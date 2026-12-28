@@ -2032,6 +2032,9 @@ typedef void (APIENTRYP PFNGLMULTITEXCOORD4SVARBPROC) (GLenum target, const GLsh
 #else  /* GL_GLEXT_LEGACY */
 
 #ifdef __APPLE__ // __DARLING__
+#if !defined(GL_GLEXT_FUNCTION_POINTERS) && !defined(GL_GLEXT_PROTOTYPES)
+#define GL_GLEXT_PROTOTYPES 1
+#endif
 #include <OpenGL/glext.h>
 #else
 #include <GL/glext.h>

@@ -866,6 +866,14 @@ static void activateWindow(WindowRef window)
 	mainWindowChosen(window);
 }
 
+// A window that the program selects, or shows in front, gets the keys: the window system is asked for them (CoreGraphics
+// decides whether this program may ask). Not for a window that did not become the active one.
+static void requestKeyboardFocus(WindowRef window)
+{
+	if (window == g_activeWindow && !window->screen && !window->foreign)
+		_CGSRequestWindowKeyboardFocus(connection(), window->cgsWindow);
+}
+
 #pragma mark CoreGraphics events
 
 #ifndef __LP64__
@@ -2691,7 +2699,10 @@ void ShowWindow(WindowRef window)
 	// (Window Manager Reference, ShowWindow: the frontmost window that becomes visible is activated, one that is not frontmost
 	// is not). With no active window the window that appears is it.
 	if (!g_activeWindow || frontActivatable() == window)
+	{
 		activateWindow(window);
+		requestKeyboardFocus(window);
+	}
 }
 
 void HideWindow(WindowRef window)
@@ -2776,7 +2787,10 @@ void SelectWindow(WindowRef window)
 	if (sheet && sheet->visible)
 		SelectWindow(sheet);
 	else
+	{
 		activateWindow(window);
+		requestKeyboardFocus(window);
+	}
 }
 
 // The window of the application that is behind this one and on the screen, or NULL
@@ -7087,6 +7101,41 @@ static unsigned be16(const unsigned char* p)
 	return (unsigned) p[0] << 8 | p[1];
 }
 
+// The content color of a window from a window color table resource, or a dialog or alert color table, which have the
+// same format (Inside Macintosh: Macintosh Toolbox Essentials, Dialog Manager)
+void _HIWindowApplyColorTable(WindowRef window, OSType type, short resID)
+{
+	// The color table: its header is the seed (4), flags (2) and the number of entries less one (2), then the
+	// entries of a part code and a color each; the part 0 is the content
+	Handle colors = GetResource(type, resID);
+
+	if (colors && *colors && GetHandleSize(colors) >= 8)
+	{
+		Size n = GetHandleSize(colors);
+		unsigned char* table = malloc(n);
+
+		if (table)
+		{
+			memcpy(table, *colors, n);
+			unsigned count = be16(table + 6) + 1;
+
+			for (unsigned i = 0; i < count && 8 + (i + 1) * 8 <= (unsigned) n; i++)
+			{
+				const unsigned char* entry = table + 8 + i * 8;
+
+				if (be16(entry) == 0)
+				{
+					RGBColor color = { be16(entry + 2), be16(entry + 4), be16(entry + 6) };
+
+					SetWindowContentColor(window, &color);
+					break;
+				}
+			}
+			free(table);
+		}
+	}
+}
+
 // A window from a 'WIND' resource: bounds, procID, visibility, close box, reference constant and title, and
 // the position word that may end it (Macintosh Toolbox Essentials, 'WIND' resource), then the window as
 // NewWindow() makes it. The 'wctb' resource of the same ID gives the color of the content (entry 0). The storage
@@ -7132,35 +7181,7 @@ static WindowRef windowFromResource(short windowID, WindowRef behind)
 	if (!window)
 		return NULL;
 
-	// The color table: its header is the seed (4), flags (2) and the number of entries less one (2), then the
-	// entries of a part code and a color each; the part 0 is the content
-	Handle colors = GetResource('wctb', windowID);
-
-	if (colors && *colors && GetHandleSize(colors) >= 8)
-	{
-		Size n = GetHandleSize(colors);
-		unsigned char* table = malloc(n);
-
-		if (table)
-		{
-			memcpy(table, *colors, n);
-			unsigned count = be16(table + 6) + 1;
-
-			for (unsigned i = 0; i < count && 8 + (i + 1) * 8 <= (unsigned) n; i++)
-			{
-				const unsigned char* entry = table + 8 + i * 8;
-
-				if (be16(entry) == 0)
-				{
-					RGBColor color = { be16(entry + 2), be16(entry + 4), be16(entry + 6) };
-
-					SetWindowContentColor(window, &color);
-					break;
-				}
-			}
-			free(table);
-		}
-	}
+	_HIWindowApplyColorTable(window, 'wctb', windowID);
 	return window;
 }
 

@@ -246,6 +246,12 @@ EXPORT CFStringRef CFPhoneNumberCopyFormattedRepresentation(CFPhoneNumberRef num
 	return CFPhoneNumberCreateString(NULL, number, kStyleFormatted);
 }
 
+// For CommunicationsFilter. Not a name of macOS.
+EXPORT CFStringRef _DarlingCFPhoneNumberGetCountry(CFPhoneNumberRef number)
+{
+	return number->country;
+}
+
 EXPORT CFStringRef CFPhoneNumberCopyUnformattedRepresentation(CFPhoneNumberRef number)
 {
 	return CFPhoneNumberCreateString(NULL, number, kStyleUnformatted);

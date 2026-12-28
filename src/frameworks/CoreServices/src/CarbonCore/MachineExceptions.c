@@ -7,6 +7,7 @@
 // a hardware exception takes the usual path of signals and Mach exceptions, as if no handler had been installed.
 // The routine pointers (UPPs) are the routines themselves.
 // Reference: Machine Exceptions in the Carbon Core reference; MachineExceptions.h (deprecated in Mac OS X 10.8).
+#include <CarbonCore/MixedModeCallable.h>
 #include <CarbonCore/MachineExceptions.h>
 
 static ExceptionHandlerTPP g_handler;
@@ -27,5 +28,5 @@ void DisposeExceptionHandlerUPP(ExceptionHandlerUPP userUPP)
 
 OSStatus InvokeExceptionHandlerUPP(ExceptionInformation *theException, ExceptionHandlerUPP userUPP)
 {
-	return userUPP(theException);
+	return _MixedModeCallableProc(userUPP)(theException);
 }

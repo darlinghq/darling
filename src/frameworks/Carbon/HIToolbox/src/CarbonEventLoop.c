@@ -52,6 +52,7 @@ static void initLoop(struct OpaqueEventLoopRef* loop, CFRunLoopRef runLoop)
 {
 	pthread_mutex_init(&loop->queue.lock, NULL);
 	loop->queue.loop = loop;
+	atomic_init(&loop->queue.posted, 0);
 	atomic_init(&loop->quitRequested, false);
 	loop->runLoop = (CFRunLoopRef) CFRetain(runLoop);
 
@@ -314,6 +315,37 @@ static OSStatus waitOnce(Boolean (*match)(EventRef, void*), void* info, bool pur
 	if (atomic_exchange(&loop->quitRequested, false))
 		return eventLoopQuitErr;
 	return eventLoopTimedOutErr;
+}
+
+// For the classic launcher (not an Apple API): waits this long, ending early only when an event is posted to the queue or a quit is
+// requested. It takes no event, and those already queued do not end it. A source that was handled does not end it: the reply to a
+// question to the window server fires the source of its connection without any event.
+void _HIWaitForNewEvent(EventTimeout seconds)
+{
+	struct OpaqueEventLoopRef* loop = _HIEventLoopForCurrentThread();
+	unsigned int posted = atomic_load(&loop->queue.posted);
+	EventTime deadline = _HICurrentTime() + seconds;
+	EventTime remaining = seconds;
+
+	_HIEventStreamWillWait(loop, kCFRunLoopDefaultMode);
+
+	do
+	{
+		bool flushPending = _HIWindowsFlushPorts();
+
+		_HIRunEventPollProcs(&loop->queue);
+		CFTimeInterval limit = remaining;
+		if (atomic_load(&loop->queue.posted) != posted || atomic_load(&loop->quitRequested))
+			limit = 0;
+		if (flushPending && limit > 0.02)
+			limit = 0.02;
+		CFRunLoopRunInMode(kCFRunLoopDefaultMode, limit, true);
+		_HIRunEventPollProcs(&loop->queue);
+
+		if (atomic_load(&loop->queue.posted) != posted || atomic_exchange(&loop->quitRequested, false))
+			return;
+		remaining = deadline - _HICurrentTime();
+	} while (remaining > 0);
 }
 
 OSStatus _HIReceiveNextEventMatchingWithOptions(HIEventMatchProc match, void* info, CFStringRef runLoopMode, EventTimeout timeout, OptionBits options, EventRef* outEvent)

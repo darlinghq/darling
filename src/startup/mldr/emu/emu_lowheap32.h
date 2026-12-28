@@ -47,6 +47,10 @@ extern "C" {
 // reaches the low heap through the free_host_block elf call, which Darwin's free() makes for a pointer no zone owns.
 void emu_lowheap32_enable(void);
 bool emu_lowheap32_enabled(void);
+// Around a fork() of a 32-bit guest: holds the guest allocator's lock. With the low heap enabled they do nothing, as
+// its atfork handlers take that lock after the heap's.
+void emu_lowheap32_fork_lock(void);
+void emu_lowheap32_fork_unlock(bool is_child);
 // Whether `p` is a block of the low heap.
 bool emu_lowheap32_owns(const void* p);
 // Bytes the low heap holds from the guest allocator now.

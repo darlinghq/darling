@@ -30,16 +30,16 @@ static const struct { const char *name, *super; } kClasses[34] = {
 	{"VKWKDataDetectorInfo", "NSObject"}, {"VKWKLineInfo", "VKWKTextInfo"}, {"VKWKTextInfo", "NSObject"},
 };
 
-/* 20 function stubs, then 12 guessed constants (never called), then 7 strings. */
+/* 18 function stubs and the two functions that remove a background, then 12 guessed constants (never called), then 7 strings. */
 static const char *const kSymbols[39] = {
 	"VKCDistanceSquared", "VKCFlipPoint", "VKCNormalizedPointInRect", "VKCNormalizedSubrectInRect",
 	"VKCRectFromNormalizedSubrect", "VKMNearlyEqualVKQuads", "vk_cgImagePropertyOrientationFromVKOrientation",
-	"vk_cgImageRemoveBackground", "vk_cgImageRemoveBackgroundIsValidSize",
-	"vk_cgImageRemoveBackgroundWithDownsizing", "vk_clockwiseRotationsFromUpToMatchOrientation",
+	"vk_cgImageRemoveBackgroundIsValidSize", "vk_clockwiseRotationsFromUpToMatchOrientation",
 	"vk_counterClockwiseRotationsFromUpToMatchOrientation", "vk_imageOrientationFromTransform",
 	"vk_orientationApplyToRectAtPoint", "vk_orientationByRotatingLeft", "vk_orientationByRotatingRight",
 	"vk_orientationFromCGImagePropertyOrientation", "vk_swapLeftAndRightImageOrientation",
 	"vk_transformFromImageOrientation", "vk_transformToImageOrientation",
+	"vk_cgImageRemoveBackground", "vk_cgImageRemoveBackgroundWithDownsizing",
 	"VKCImageRemoveBackgroundMaxAspectRatio", "VKCImageRemoveBackgroundMaxLength",
 	"VKCImageRemoveBackgroundMaxResolution", "VKCImageRemoveBackgroundMinAspectRatio",
 	"VKMMininumQuadSideLength", "VKMMultiplyQuadSideLengthScaler", "VKMenuTagCopyImage", "VKMenuTagCopySubject",
@@ -139,7 +139,7 @@ int main(void)
 
 		for (size_t i = 0; i < 39; ++i) {
 			void *address = own_symbol(image, info.dli_fbase, "", kSymbols[i]);
-			if (address && i < 20)
+			if (address && i < 18) // visionkitcore_analyzer.m has the two that remove a background
 				expect(((void *(*)(void))address)() == NULL, "stub result", kSymbols[i]);
 		}
 

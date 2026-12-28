@@ -47,7 +47,8 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 // https://github.com/nathanday/ndalias/blob/master/Classes/NDResourceFork.m
 
 static std::unordered_map<ResFileRefNum, Resources*> g_resources;
-static std::mutex g_resourcesLock;
+// recursive: loading a compressed resource runs its decompressor, which the Resource Manager finds for itself
+static std::recursive_mutex g_resourcesLock;
 
 // The resource chain: the open files the lookups search, topmost first. A file that is open but not in the chain
 // (after DetachResourceFile) stays in g_resources only.
@@ -70,7 +71,7 @@ static void clearCaches();
 // the length of what was read; *forkLength is -1 for every other resource file, whose length is the length of its file.
 bool _ResourceFileForRefNum(ResFileRefNum refNum, std::string* path, bool* resourceFork, SInt8* permissions, int64_t* forkLength)
 {
-	std::unique_lock<std::mutex> l(g_resourcesLock);
+	std::unique_lock<std::recursive_mutex> l(g_resourcesLock);
 	auto it = g_resources.find(refNum);
 
 	if (it == g_resources.end())
@@ -96,7 +97,7 @@ bool _ResourceFileForkContents(ResFileRefNum refNum, std::vector<uint8_t>* conte
 	std::string file;
 	bool resourceFork;
 	{
-		std::unique_lock<std::mutex> l(g_resourcesLock);
+		std::unique_lock<std::recursive_mutex> l(g_resourcesLock);
 		auto it = g_resources.find(refNum);
 
 		if (it == g_resources.end())
@@ -104,6 +105,7 @@ bool _ResourceFileForkContents(ResFileRefNum refNum, std::vector<uint8_t>* conte
 		file = it->second->file();
 		resourceFork = it->second->isResourceFork();
 	}
+	file = fsContentPath(file);
 	if (resourceFork)
 	{
 		ssize_t size = ::getxattr(file.c_str(), "com.apple.ResourceFork", nullptr, 0, 0, 0);
@@ -144,7 +146,7 @@ extern "C" OSErr __ResourceFileStandsFor(ResFileRefNum refNum, const char* path)
 	if (!path || !*path)
 		return paramErr;
 
-	std::unique_lock<std::mutex> l(g_resourcesLock);
+	std::unique_lock<std::recursive_mutex> l(g_resourcesLock);
 	auto it = g_resources.find(refNum);
 
 	if (it == g_resources.end())
@@ -242,7 +244,7 @@ static void openAppResourceFile()
 			if (FSOpenResourceFile(&ref, dataFork.length, dataFork.unicode, fsRdPerm, &refNum) == noErr)
 			{
 				{
-					std::unique_lock<std::mutex> l(g_resourcesLock);
+					std::unique_lock<std::recursive_mutex> l(g_resourcesLock);
 					g_appResFile = refNum;
 				}
 				UseResFile(refNum);
@@ -281,7 +283,7 @@ static void openAppResourceFile()
 	{
 		ResFileRefNum refNum = kResFileNotOpened;
 		{
-			std::unique_lock<std::mutex> l(g_resourcesLock);
+			std::unique_lock<std::recursive_mutex> l(g_resourcesLock);
 			auto global = g_resources.find(g_appResFile);
 
 			if (global != g_resources.end())
@@ -378,7 +380,7 @@ OSErr FSOpenResourceFile(const FSRef* ref, UniCharCount forkNameLength, const Un
 
 		auto resources = std::make_unique<Resources>(path, permissions, resourceFork);
 		{
-			std::unique_lock<std::mutex> l(g_resourcesLock);
+			std::unique_lock<std::recursive_mutex> l(g_resourcesLock);
 			*refNum = kResFileNotOpened;
 			rv = registerResourceFile(resources, *refNum);
 		}
@@ -480,7 +482,7 @@ static CFBundleRefNum openBundleResourceMap(CFBundleRef bundle)
 		if (!resources)
 			return kResFileNotOpened;
 
-		std::unique_lock<std::mutex> lock(g_resourcesLock);
+		std::unique_lock<std::recursive_mutex> lock(g_resourcesLock);
 		ResFileRefNum refNum;
 		if (registerResourceFile(resources, refNum) != noErr)
 			return kResFileNotOpened;
@@ -502,7 +504,7 @@ static SInt32 openBundleResourceFiles(CFBundleRef bundle, CFBundleRefNum* global
 		if (!files.global && !files.localized)
 			return files.error;
 
-		std::unique_lock<std::mutex> lock(g_resourcesLock);
+		std::unique_lock<std::recursive_mutex> lock(g_resourcesLock);
 		bool succeeded = false;
 		auto openFile = [&](std::unique_ptr<Resources>& resource, CFBundleRefNum* result) {
 			if (!resource)
@@ -619,8 +621,10 @@ static void makeEmptyResourceFork(uint8_t (&fork)[kEmptyResourceForkSize])
 }
 
 // Gives a file that has no resource fork the fork of a resource file without resources
-static OSErr writeEmptyResourceFork(const char* path)
+static OSErr writeEmptyResourceFork(const char* named)
 {
+	const std::string content = fsContentPath(named);
+	const char* path = content.c_str();
 	if (getxattr(path, "com.apple.ResourceFork", NULL, 0, 0, 0) >= 0)
 		return noErr;
 
@@ -649,8 +653,10 @@ static OSErr forkFromName(UniCharCount forkNameLength, const UniChar* forkName, 
 }
 
 // Writes the empty resource map into the named fork of an existing file, which must not have data in it
-static OSErr createResourceMapInFork(const char* path, bool resourceFork)
+static OSErr createResourceMapInFork(const char* named, bool resourceFork)
 {
+	const std::string content = fsContentPath(named);
+	const char* path = content.c_str();
 	struct stat st;
 	if (::stat(path, &st) != 0)
 		return errno == ENOENT ? fnfErr : ioErr;
@@ -832,7 +838,7 @@ OSErr FSCreateResourceFork(const FSRef* ref, UniCharCount forkNameLength, const 
 
 ResFileRefNum HomeResFile(Handle resource)
 {
-	std::unique_lock<std::mutex> l(g_resourcesLock);
+	std::unique_lock<std::recursive_mutex> l(g_resourcesLock);
 
 	if (resource)
 	{
@@ -858,7 +864,7 @@ ResFileRefNum CurResFile(void)
 
 void UseResFile(ResFileRefNum ref)
 {
-	std::unique_lock<std::mutex> l(g_resourcesLock);
+	std::unique_lock<std::recursive_mutex> l(g_resourcesLock);
 
 	if (ref == kResFileNotOpened)
 	{
@@ -884,7 +890,7 @@ void UseResFile(ResFileRefNum ref)
 OSErr GetTopResourceFile(ResFileRefNum* refNum)
 {
 	ensureAppResourceFile();
-	std::unique_lock<std::mutex> l(g_resourcesLock);
+	std::unique_lock<std::recursive_mutex> l(g_resourcesLock);
 
 	if (!refNum)
 		return paramErr;
@@ -902,7 +908,7 @@ OSErr GetTopResourceFile(ResFileRefNum* refNum)
 OSErr GetNextResourceFile(ResFileRefNum curRefNum, ResFileRefNum* nextRefNum)
 {
 	ensureAppResourceFile();
-	std::unique_lock<std::mutex> l(g_resourcesLock);
+	std::unique_lock<std::recursive_mutex> l(g_resourcesLock);
 
 	if (!nextRefNum)
 		return paramErr;
@@ -922,7 +928,7 @@ OSErr GetNextResourceFile(ResFileRefNum curRefNum, ResFileRefNum* nextRefNum)
 OSErr InsertResourceFile(ResFileRefNum refNum, RsrcChainLocation where)
 {
 	ensureAppResourceFile();
-	std::unique_lock<std::mutex> l(g_resourcesLock);
+	std::unique_lock<std::recursive_mutex> l(g_resourcesLock);
 
 	if (g_resources.find(refNum) == g_resources.end())
 		return resFNotFound;
@@ -969,7 +975,7 @@ OSErr InsertResourceFile(ResFileRefNum refNum, RsrcChainLocation where)
 OSErr DetachResourceFile(ResFileRefNum refNum)
 {
 	ensureAppResourceFile();
-	std::unique_lock<std::mutex> l(g_resourcesLock);
+	std::unique_lock<std::recursive_mutex> l(g_resourcesLock);
 	auto it = std::find(g_chain.begin(), g_chain.end(), refNum);
 
 	// QUIRK: a file that is not in the chain (a detached one included) gives resFNotFound, not the resNotFound that
@@ -997,7 +1003,7 @@ Boolean FSResourceFileAlreadyOpen(const FSRef* resourceFileRef, Boolean* inChain
 	if (!resourceFileRef || FSRefMakePath(resourceFileRef, (UInt8*) path, sizeof(path) - 1) != noErr)
 		return false;
 
-	std::unique_lock<std::mutex> l(g_resourcesLock);
+	std::unique_lock<std::recursive_mutex> l(g_resourcesLock);
 
 	// A file in the chain wins over a detached instance of the same file
 	for (ResFileRefNum candidate : g_chain)
@@ -1027,7 +1033,7 @@ Boolean FSResourceFileAlreadyOpen(const FSRef* resourceFileRef, Boolean* inChain
 
 void CloseResFile(ResFileRefNum refNum)
 {
-	std::unique_lock<std::mutex> l(g_resourcesLock);
+	std::unique_lock<std::recursive_mutex> l(g_resourcesLock);
 	auto it = g_resources.find(refNum);
 
 	if (g_currentResFile == refNum)
@@ -1088,7 +1094,7 @@ static std::set<ResType>& allTypes()
 ResourceCount CountTypes(void)
 {
 	ensureAppResourceFile();
-	std::unique_lock<std::mutex> l(g_resourcesLock);
+	std::unique_lock<std::recursive_mutex> l(g_resourcesLock);
 	std::set<ResType>& resTypes = allTypes();
 
 	return resTypes.size();
@@ -1097,7 +1103,7 @@ ResourceCount CountTypes(void)
 ResourceCount Count1Types(void)
 {
 	ensureAppResourceFile();
-	std::unique_lock<std::mutex> l(g_resourcesLock);
+	std::unique_lock<std::recursive_mutex> l(g_resourcesLock);
 
 	if (!g_currentResources)
 	{
@@ -1130,15 +1136,15 @@ static Resources::ResourceData* findResourceDataByHandle(Handle res, Resources**
 // touch. -1 when the handle is not a resource.
 long GetResourceSizeOnDisk(Handle res)
 {
-	std::unique_lock<std::mutex> l(g_resourcesLock);
+	std::unique_lock<std::recursive_mutex> l(g_resourcesLock);
 	auto data = findResourceDataByHandle(res);
 	if (!data)
 		return -1;
 	g_lastError = noErr;
-	return (long) data->dataBacking.size();
+	return (long) data->size();
 }
 
-// The data is not stored compressed here, so the size on disk is the largest the resource can be in memory.
+// For a resource stored compressed both sizes are the unpacked one, which is what a program makes room for.
 long GetMaxResourceSize(Handle res)
 {
 	return GetResourceSizeOnDisk(res);
@@ -1154,7 +1160,7 @@ void SetResPurge(Boolean install)
 #if !__LP64__
 long RsrcMapEntry(Handle res)
 {
-	std::unique_lock<std::mutex> l(g_resourcesLock);
+	std::unique_lock<std::recursive_mutex> l(g_resourcesLock);
 	auto data = findResourceDataByHandle(res);
 	if (!data)
 		return 0;
@@ -1176,7 +1182,7 @@ static ResFileRefNum openResourceForkOf(const FSRef* ref, SInt8 permission)
 	if (FSRefMakePath(ref, (UInt8*) path, sizeof(path)) != noErr)
 		return kResFileNotOpened;
 
-	std::unique_lock<std::mutex> l(g_resourcesLock);
+	std::unique_lock<std::recursive_mutex> l(g_resourcesLock);
 
 	for (auto const& [refNum, resources] : g_resources)
 	{
@@ -1297,7 +1303,7 @@ ResFileRefNum OpenResFile(ConstStr255Param fileName)
 
 ResAttributes GetResAttrs(Handle res)
 {
-	std::unique_lock<std::mutex> l(g_resourcesLock);
+	std::unique_lock<std::recursive_mutex> l(g_resourcesLock);
 	auto data = findResourceDataByHandle(res);
 
 	if (!data)
@@ -1311,7 +1317,7 @@ ResAttributes GetResAttrs(Handle res)
 // Observed on macOS 10.14.4 (i386), tier 2. Test: tests/src/carboncore_get_res_info.c
 void GetResInfo(Handle res, ResID* resId, ResType* type, Str255 name)
 {
-	std::unique_lock<std::mutex> l(g_resourcesLock);
+	std::unique_lock<std::recursive_mutex> l(g_resourcesLock);
 	auto data = findResourceDataByHandle(res);
 
 	g_lastError = data ? noErr : resNotFound;
@@ -1330,7 +1336,7 @@ void GetResInfo(Handle res, ResID* resId, ResType* type, Str255 name)
 
 void SetResInfo(Handle res, ResID theID, ConstStr255Param name)
 {
-	std::unique_lock<std::mutex> l(g_resourcesLock);
+	std::unique_lock<std::recursive_mutex> l(g_resourcesLock);
 	Resources* resources;
 	auto data = findResourceDataByHandle(res, &resources);
 
@@ -1354,15 +1360,16 @@ void SetResInfo(Handle res, ResID theID, ConstStr255Param name)
 		data->id = theID;
 	}
 
-	// Pascal string
-	std::string cname((char*) &name[1], name[0]);
-	data->name = cname;
+	// Pascal string. QUIRK: a NULL name leaves the name as it is (the reference takes a string; black-box observation of
+	// macOS 26.7.3, tier 2). Test: tests/src/resource_manager_null_name.c
+	if (name)
+		data->name = std::string((const char*) &name[1], name[0]);
 	resources->markChanged();
 }
 
 void SetResAttrs(Handle res, ResAttributes attrs)
 {
-	std::unique_lock<std::mutex> l(g_resourcesLock);
+	std::unique_lock<std::recursive_mutex> l(g_resourcesLock);
 	auto data = findResourceDataByHandle(res);
 
 	if (!data)
@@ -1378,7 +1385,7 @@ void SetResAttrs(Handle res, ResAttributes attrs)
 
 void GetIndType(ResType* type, ResourceIndex index)
 {
-	std::unique_lock<std::mutex> l(g_resourcesLock);
+	std::unique_lock<std::recursive_mutex> l(g_resourcesLock);
 	std::set<ResType>& resTypes = allTypes();
 
 	if (index < 1 || index > resTypes.size())
@@ -1397,7 +1404,7 @@ void GetIndType(ResType* type, ResourceIndex index)
 
 void Get1IndType(ResType* type, ResourceIndex index)
 {
-	std::unique_lock<std::mutex> l(g_resourcesLock);
+	std::unique_lock<std::recursive_mutex> l(g_resourcesLock);
 
 	if (!g_currentResources)
 	{
@@ -1525,7 +1532,7 @@ static Resources::ResourceData* findNamedResource(Resources& file, ResType type,
 ResourceCount CountResources(ResType type)
 {
 	ensureAppResourceFile();
-	std::unique_lock<std::mutex> l(g_resourcesLock);
+	std::unique_lock<std::recursive_mutex> l(g_resourcesLock);
 	auto& allRes = resourcesOfType(type);
 
 	return allRes.size();
@@ -1534,7 +1541,7 @@ ResourceCount CountResources(ResType type)
 ResourceCount Count1Resources(ResType type)
 {
 	ensureAppResourceFile();
-	std::unique_lock<std::mutex> l(g_resourcesLock);
+	std::unique_lock<std::recursive_mutex> l(g_resourcesLock);
 	
 	if (!g_currentResources)
 	{
@@ -1551,10 +1558,18 @@ ResourceCount Count1Resources(ResType type)
 	return it->second.resources.size();
 }
 
+// The handle of a resource that was found, with ResError() set
+static Handle handleOf(Resources::ResourceData* resource)
+{
+	Handle h = resource->getHandle();
+	g_lastError = h ? noErr : resource->unpackError();
+	return h;
+}
+
 Handle GetIndResource(ResType type, ResourceIndex index)
 {
 	ensureAppResourceFile();
-	std::unique_lock<std::mutex> l(g_resourcesLock);
+	std::unique_lock<std::recursive_mutex> l(g_resourcesLock);
 	auto& allRes = resourcesOfType(type);
 
 	if (index < 1 || index > allRes.size())
@@ -1564,7 +1579,7 @@ Handle GetIndResource(ResType type, ResourceIndex index)
 	}
 
 	g_lastError = noErr;
-	return allRes[index-1]->getHandle();
+	return handleOf(allRes[index-1]);
 }
 
 // The 'FOND' resource that follows the given one in the order GetIndResource counts them in (the resource chain, topmost file
@@ -1572,7 +1587,7 @@ Handle GetIndResource(ResType type, ResourceIndex index)
 Handle GetNextFOND(Handle fondHandle)
 {
 	ensureAppResourceFile();
-	std::unique_lock<std::mutex> l(g_resourcesLock);
+	std::unique_lock<std::recursive_mutex> l(g_resourcesLock);
 	Resources::ResourceData* given = findResourceDataByHandle(fondHandle);
 
 	if (!given || given->type != 'FOND')
@@ -1584,13 +1599,13 @@ Handle GetNextFOND(Handle fondHandle)
 	auto& all = resourcesOfType('FOND');
 	auto it = std::find(all.begin(), all.end(), given);
 	g_lastError = noErr;
-	return it == all.end() || ++it == all.end() ? nullptr : (*it)->getHandle();
+	return it == all.end() || ++it == all.end() ? nullptr : handleOf(*it);
 }
 
 Handle Get1IndResource(ResType type, ResourceIndex index)
 {
 	ensureAppResourceFile();
-	std::unique_lock<std::mutex> l(g_resourcesLock);
+	std::unique_lock<std::recursive_mutex> l(g_resourcesLock);
 
 	if (!g_currentResources)
 	{
@@ -1613,7 +1628,7 @@ Handle Get1IndResource(ResType type, ResourceIndex index)
 
 	g_lastError = noErr;
 
-	return it->second.resources[index-1]->getHandle();
+	return handleOf(it->second.resources[index-1].get());
 }
 
 // Set by the classic launcher for its process (_ResourceManagerSetClassicLookupErrors): classic programs get the Resource Manager
@@ -1623,6 +1638,14 @@ static bool g_classicLookupErrors = false;
 extern "C" void _ResourceManagerSetClassicLookupErrors(Boolean classic)
 {
 	g_classicLookupErrors = classic;
+	Resources::setClassic(classic);
+}
+
+// The launcher of classic programs runs the 68K code of the 'dcmp' resources
+extern "C" void _ResourceManagerSetDecompressor(Resources::Decompressor decompressor)
+{
+	std::unique_lock<std::recursive_mutex> l(g_resourcesLock);
+	Resources::setDecompressor(decompressor);
 }
 
 // What ResError() reports when GetResource or Get1Resource finds nothing.
@@ -1640,7 +1663,7 @@ static OSErr typedLookupMiss(bool typePresent)
 Handle GetResource(ResType type, ResID resId)
 {
 	ensureAppResourceFile();
-	std::unique_lock<std::mutex> l(g_resourcesLock);
+	std::unique_lock<std::recursive_mutex> l(g_resourcesLock);
 	auto& allRes = resourcesOfTypeMap(type);
 
 	auto it = allRes.find(resId);
@@ -1651,13 +1674,13 @@ Handle GetResource(ResType type, ResID resId)
 	}
 
 	g_lastError = noErr;
-	return it->second->getHandle();
+	return handleOf(it->second);
 }
 
 Handle Get1Resource(ResType type, ResID resId)
 {
 	ensureAppResourceFile();
-	std::unique_lock<std::mutex> l(g_resourcesLock);
+	std::unique_lock<std::recursive_mutex> l(g_resourcesLock);
 
 	if (!g_currentResources)
 	{
@@ -1680,19 +1703,19 @@ Handle Get1Resource(ResType type, ResID resId)
 	}
 
 	g_lastError = noErr;
-	return it->second->getHandle();
+	return handleOf(it->second);
 }
 
 Handle GetNamedResource(ResType type, ConstStr255Param name)
 {
 	ensureAppResourceFile();
-	std::unique_lock<std::mutex> l(g_resourcesLock);
+	std::unique_lock<std::recursive_mutex> l(g_resourcesLock);
 	for (auto const& [refNum, resources] : chainSnapshot())
 	{
 		if (Resources::ResourceData* found = findNamedResource(*resources, type, name))
 		{
 			g_lastError = noErr;
-			return found->getHandle();
+			return handleOf(found);
 		}
 	}
 	g_lastError = resNotFound;
@@ -1702,7 +1725,7 @@ Handle GetNamedResource(ResType type, ConstStr255Param name)
 Handle Get1NamedResource(ResType type, ConstStr255Param name)
 {
 	ensureAppResourceFile();
-	std::unique_lock<std::mutex> l(g_resourcesLock);
+	std::unique_lock<std::recursive_mutex> l(g_resourcesLock);
 
 	if (!g_currentResources)
 	{
@@ -1712,12 +1735,12 @@ Handle Get1NamedResource(ResType type, ConstStr255Param name)
 
 	Resources::ResourceData* found = findNamedResource(*g_currentResources, type, name);
 	g_lastError = found ? noErr : resNotFound;
-	return found ? found->getHandle() : nullptr;
+	return found ? handleOf(found) : nullptr;
 }
 
 ResFileAttributes GetResFileAttrs(ResFileRefNum refNum)
 {
-	std::unique_lock<std::mutex> l(g_resourcesLock);
+	std::unique_lock<std::recursive_mutex> l(g_resourcesLock);
 	auto it = g_resources.find(refNum);
 
 	if (it == g_resources.end())
@@ -1732,7 +1755,7 @@ ResFileAttributes GetResFileAttrs(ResFileRefNum refNum)
 
 void SetResFileAttrs(ResFileRefNum refNum, ResFileAttributes attrs)
 {
-	std::unique_lock<std::mutex> l(g_resourcesLock);
+	std::unique_lock<std::recursive_mutex> l(g_resourcesLock);
 	auto it = g_resources.find(refNum);
 
 	if (it == g_resources.end())
@@ -1747,7 +1770,7 @@ void SetResFileAttrs(ResFileRefNum refNum, ResFileAttributes attrs)
 
 void ChangedResource(Handle res)
 {
-	std::unique_lock<std::mutex> l(g_resourcesLock);
+	std::unique_lock<std::recursive_mutex> l(g_resourcesLock);
 	auto data = findResourceDataByHandle(res);
 	if (!data)
 		return; // g_lastError is resNotFound
@@ -1777,7 +1800,7 @@ static void clearCaches()
 
 void WriteResource(Handle res)
 {
-	std::unique_lock<std::mutex> l(g_resourcesLock);
+	std::unique_lock<std::recursive_mutex> l(g_resourcesLock);
 	Resources* resources;
 	auto data = findResourceDataByHandle(res, &resources);
 
@@ -1792,7 +1815,7 @@ void WriteResource(Handle res)
 
 void UpdateResFile(ResFileRefNum refNum)
 {
-	std::unique_lock<std::mutex> l(g_resourcesLock);
+	std::unique_lock<std::recursive_mutex> l(g_resourcesLock);
 	auto it = g_resources.find(refNum);
 
 	if (it == g_resources.end())
@@ -1809,19 +1832,19 @@ void UpdateResFile(ResFileRefNum refNum)
 // handle and resNotFound for any other handle (never a resource, detached, or NULL).
 void LoadResource(Handle res)
 {
-	std::unique_lock<std::mutex> l(g_resourcesLock);
+	std::unique_lock<std::recursive_mutex> l(g_resourcesLock);
 
 	Resources::ResourceData* rd = findResourceDataByHandle(res);
 	if (!rd)
 		return; // g_lastError is resNotFound
 
 	rd->load();
-	g_lastError = noErr;
+	g_lastError = rd->unpackError();
 }
 
 void DetachResource(Handle res)
 {
-	std::unique_lock<std::mutex> l(g_resourcesLock);
+	std::unique_lock<std::recursive_mutex> l(g_resourcesLock);
 	Resources* resources;
 	auto data = findResourceDataByHandle(res, &resources);
 
@@ -1836,7 +1859,7 @@ void DetachResource(Handle res)
 
 void RemoveResource(Handle res)
 {
-	std::unique_lock<std::mutex> l(g_resourcesLock);
+	std::unique_lock<std::recursive_mutex> l(g_resourcesLock);
 
 	if (!g_currentResources)
 	{
@@ -1856,7 +1879,7 @@ void RemoveResource(Handle res)
 
 void ReleaseResource(Handle res)
 {
-	std::unique_lock<std::mutex> l(g_resourcesLock);
+	std::unique_lock<std::recursive_mutex> l(g_resourcesLock);
 	Resources* resources;
 	auto data = findResourceDataByHandle(res, &resources);
 
@@ -1893,7 +1916,7 @@ SInt16 LMGetSysMap(void)
 
 void AddResource(Handle data, ResType type, ResID resId, ConstStr255Param name)
 {
-	std::unique_lock<std::mutex> l(g_resourcesLock);
+	std::unique_lock<std::recursive_mutex> l(g_resourcesLock);
 
 	if (!g_currentResources)
 	{
@@ -1914,7 +1937,9 @@ void AddResource(Handle data, ResType type, ResID resId, ConstStr255Param name)
 		return;
 	}
 
-	std::string cname((char*) &name[1], name[0]);
+	// QUIRK: a NULL name is no name (the reference asks for an empty string; black-box observation of macOS 26.7.3,
+	// tier 2). Test: tests/src/resource_manager_null_name.c
+	std::string cname = name ? std::string((const char*) &name[1], name[0]) : std::string();
 	g_currentResources->add(type, resId, cname.c_str(), data);
 	// The Resource Manager reports a successful call in ResError, which the failure of an earlier one (a GetResource that found
 	// nothing) must not leave behind.
@@ -1923,7 +1948,7 @@ void AddResource(Handle data, ResType type, ResID resId, ConstStr255Param name)
 
 void ReadPartialResource(Handle res, long offset, void* buffer, long count)
 {
-	std::unique_lock<std::mutex> l(g_resourcesLock);
+	std::unique_lock<std::recursive_mutex> l(g_resourcesLock);
 	Size resLen = 0;
 	if (res)
 		resLen = GetHandleSize(res);
@@ -1940,7 +1965,7 @@ void ReadPartialResource(Handle res, long offset, void* buffer, long count)
 
 void WritePartialResource(Handle res, long offset, const void* buffer, long count)
 {
-	std::unique_lock<std::mutex> l(g_resourcesLock);
+	std::unique_lock<std::recursive_mutex> l(g_resourcesLock);
 	if (!res)
 	{
 		g_lastError = resNotFound;
@@ -1969,7 +1994,7 @@ void WritePartialResource(Handle res, long offset, const void* buffer, long coun
 
 ResID UniqueID(ResType type)
 {
-	std::unique_lock<std::mutex> l(g_resourcesLock);
+	std::unique_lock<std::recursive_mutex> l(g_resourcesLock);
 	std::set<ResID> allIds;
 
 	for (auto const& [refNum, resources] : chainSnapshot())
@@ -1998,7 +2023,7 @@ ResID UniqueID(ResType type)
 
 ResID Unique1ID(ResType type)
 {
-	std::unique_lock<std::mutex> l(g_resourcesLock);
+	std::unique_lock<std::recursive_mutex> l(g_resourcesLock);
 
 	if (!g_currentResources)
 	{

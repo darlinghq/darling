@@ -97,6 +97,7 @@ struct OpaqueEventQueueRef
 	struct OpaqueEventRef* head[4];
 	struct OpaqueEventRef* tail[4];
 	ItemCount count;
+	atomic_uint posted;   // how many events have been put into the queue
 	struct OpaqueEventLoopRef* loop;
 };
 
@@ -313,5 +314,8 @@ ItemCount _HIWindowsCopyScreenList(struct HIScreenWindow** list);
 bool _HIIsControl(ControlRef control);
 // The Help Manager (HelpManager.c, 32-bit only) drops what it keeps for a control, window or menu that goes away
 void _HIHelpForget(void* object);
+
+// MacWindows.c: the content color of a window from a 'wctb', 'dctb' or 'actb' resource
+void _HIWindowApplyColorTable(WindowRef window, OSType type, short resID);
 
 #endif

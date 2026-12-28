@@ -1272,26 +1272,160 @@ static void SCDisplayStreamStopped(SCStream *stream, CGDisplayStreamRef displayS
 @synthesize sdrImage = _sdrImage, hdrImage = _hdrImage, fileURL = _fileURL;
 @end
 
+/* Keeps the first frame of a stream, or the error that ended the stream before it. */
+@interface DarlingScreenshotOutput : NSObject <SCStreamOutput, SCStreamDelegate> {
+@public
+    dispatch_semaphore_t _done;
+    CMSampleBufferRef _sample;
+    NSError *_error;
+}
+@end
+
+@implementation DarlingScreenshotOutput
+
+- (instancetype)init
+{
+    self = [super init];
+    if (self != nil)
+        _done = dispatch_semaphore_create(0);
+    return self;
+}
+
+- (void)dealloc
+{
+    dispatch_release(_done);
+    if (_sample != NULL)
+        CFRelease(_sample);
+    [_error release];
+    [super dealloc];
+}
+
+- (void)finishWithSample:(CMSampleBufferRef)sample error:(NSError *)error
+{
+    @synchronized (self) {
+        if (_sample != NULL || _error != nil)
+            return;
+        if (sample != NULL)
+            _sample = (CMSampleBufferRef) CFRetain(sample);
+        _error = [error retain];
+    }
+    dispatch_semaphore_signal(_done);
+}
+
+- (void)stream:(SCStream *)stream didOutputSampleBuffer:(CMSampleBufferRef)sampleBuffer ofType:(SCStreamOutputType)type
+{
+    [self finishWithSample: sampleBuffer error: nil];
+}
+
+- (void)stream:(SCStream *)stream didStopWithError:(NSError *)error
+{
+    [self finishWithSample: NULL error: error];
+}
+
+@end
+
+/* The first frame of a stream with the filter and the configuration. The caller releases it. */
+static CMSampleBufferRef SCCopyScreenshotSample(SCContentFilter *filter, SCStreamConfiguration *configuration,
+                                                NSError **error)
+{
+    DarlingScreenshotOutput *output = [[[DarlingScreenshotOutput alloc] init] autorelease];
+    SCStream *stream;
+
+    if (filter == nil || configuration == nil) {
+        *error = SCMakeError(SCStreamErrorInvalidParameter, @"A content filter and a configuration are required.");
+        return NULL;
+    }
+    stream = [[[SCStream alloc] initWithFilter: filter configuration: configuration delegate: output] autorelease];
+    [stream addStreamOutput: output type: SCStreamOutputTypeScreen sampleHandlerQueue: NULL error: NULL];
+    *error = [stream startCaptureSynchronously];
+    if (*error != nil)
+        return NULL;
+    /* A source that is running delivers its first frame at once; one that never does must not leave the
+     * client waiting. */
+    dispatch_semaphore_wait(output->_done, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC));
+    [stream stopCaptureSynchronously];
+    [output finishWithSample: NULL error: SCMakeError(SCStreamErrorNoCaptureSource, @"The stream delivered no frame.")];
+    *error = [[output->_error retain] autorelease];
+    return output->_sample != NULL ? (CMSampleBufferRef) CFRetain(output->_sample) : NULL;
+}
+
+static void SCCaptureScreenshot(SCContentFilter *filter, SCStreamConfiguration *configuration,
+                                void (^handler)(CMSampleBufferRef, NSError *))
+{
+    filter = [[filter copy] autorelease];
+    configuration = [[configuration copy] autorelease];
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+        @autoreleasepool {
+            NSError *error = nil;
+            CMSampleBufferRef sample = SCCopyScreenshotSample(filter, configuration, &error);
+
+            handler(sample, error);
+            if (sample != NULL)
+                CFRelease(sample);
+        }
+    });
+}
+
+static void SCReleaseImagePixels(void *info, const void *data, size_t size)
+{
+    CVPixelBufferUnlockBaseAddress((CVPixelBufferRef) info, kCVPixelBufferLock_ReadOnly);
+    CVPixelBufferRelease((CVPixelBufferRef) info);
+}
+
+/* An image that keeps the pixel buffer and shows its pixels, which are in the color space of the display. */
+static CGImageRef SCCreateImage(CVPixelBufferRef pixels)
+{
+    size_t height = CVPixelBufferGetHeight(pixels), rowBytes = CVPixelBufferGetBytesPerRow(pixels);
+    OSType format = CVPixelBufferGetPixelFormatType(pixels);
+    CGBitmapInfo info = (CGBitmapInfo) (format == kCVPixelFormatType_32BGRA || format == kCVPixelFormatType_32ARGB
+        ? kCGImageAlphaPremultipliedFirst : kCGImageAlphaPremultipliedLast);
+    CGDataProviderRef provider;
+    CGColorSpaceRef space;
+    CGImageRef image;
+
+    info |= format == kCVPixelFormatType_32BGRA || format == kCVPixelFormatType_32ABGR
+        ? kCGBitmapByteOrder32Little : kCGBitmapByteOrder32Big;
+    if (CVPixelBufferLockBaseAddress(pixels, kCVPixelBufferLock_ReadOnly) != kCVReturnSuccess)
+        return NULL;
+    provider = CGDataProviderCreateWithData(CVPixelBufferRetain(pixels), CVPixelBufferGetBaseAddress(pixels),
+        rowBytes * height, SCReleaseImagePixels);
+    space = CGColorSpaceCreateDeviceRGB();
+    image = CGImageCreate(CVPixelBufferGetWidth(pixels), height, 8, 32, rowBytes, space, info, provider, NULL, false,
+        kCGRenderingIntentDefault);
+    CGColorSpaceRelease(space);
+    CGDataProviderRelease(provider);
+    return image;
+}
+
 @implementation SCScreenshotManager
 
 + (void)captureImageWithFilter:(SCContentFilter *)contentFilter
                  configuration:(SCStreamConfiguration *)config
              completionHandler:(void (^)(CGImageRef, NSError *))completionHandler
 {
-    (void) contentFilter;
-    (void) config;
-    SCDispatchScreenshotErrorCompletion((void (^)(id, NSError *)) completionHandler,
-        SCUnavailableError());
+    if (completionHandler == nil)
+        return;
+    /* CoreGraphics reads no image with 10 bits per component. The pixels of the screen have 8, so nothing is lost. */
+    if (config.pixelFormat == kCVPixelFormatType_ARGB2101010LEPacked) {
+        config = [[config copy] autorelease];
+        config.pixelFormat = kCVPixelFormatType_32BGRA;
+    }
+    SCCaptureScreenshot(contentFilter, config, ^(CMSampleBufferRef sample, NSError *error) {
+        CGImageRef image = sample != NULL ? SCCreateImage(CMSampleBufferGetImageBuffer(sample)) : NULL;
+
+        if (image == NULL && error == nil)
+            error = SCMakeError(SCStreamErrorInternalError, @"The image could not be created.");
+        completionHandler(image, error);
+        CGImageRelease(image);
+    });
 }
 
 + (void)captureSampleBufferWithFilter:(SCContentFilter *)contentFilter
                         configuration:(SCStreamConfiguration *)config
-                    completionHandler:(void (^)(void *, NSError *))completionHandler
+                    completionHandler:(void (^)(CMSampleBufferRef, NSError *))completionHandler
 {
-    (void) contentFilter;
-    (void) config;
-    SCDispatchScreenshotErrorCompletion((void (^)(id, NSError *)) completionHandler,
-        SCUnavailableError());
+    if (completionHandler != nil)
+        SCCaptureScreenshot(contentFilter, config, completionHandler);
 }
 
 + (void)captureImageInRect:(CGRect)rect completionHandler:(void (^)(CGImageRef, NSError *))completionHandler

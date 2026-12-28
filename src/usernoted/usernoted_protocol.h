@@ -37,7 +37,8 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #define UN_KEY_BODY "body"
 #define UN_KEY_APP_ICON "app-icon"
 #define UN_KEY_ACTIONS "actions"              // array of string pairs: [id, title, id, title...]
-#define UN_KEY_IMAGE_PATH "image-path"
+#define UN_KEY_IMAGE_PATH "image-path"        // of a file of the client
+#define UN_KEY_IMAGE_DATA "image-data"        // or the image itself (PNG)
 #define UN_KEY_SOUND_FILE "sound-file"
 #define UN_KEY_URGENCY "urgency"              // int64 (0: low, 1: normal, 2: critical)
 #define UN_KEY_CATEGORY_ID "category-id"

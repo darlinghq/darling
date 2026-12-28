@@ -19,6 +19,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 #ifndef _CS_RESOURCES_IMPL_H
 #define _CS_RESOURCES_IMPL_H
+#include <CarbonCore/MacErrors.h>
 #include <CarbonCore/Resources.h>
 #include <CarbonCore/MacMemory.h>
 #include <string>
@@ -49,13 +50,24 @@ public:
 		ResourceData(ResourceData&& that);
 		~ResourceData();
 
+		// NULL when the resource is stored compressed and cannot be unpacked (unpackError says why)
 		Handle getHandle();
+		// How long the resource is once unpacked, which is its stored length unless it is stored compressed
+		size_t size() const;
+		OSErr unpackError() const;
 		// Fills the handle again if it was emptied (EmptyHandle) or made empty by SetResLoad(false)
 		void load();
 		void flipLoadedData();
 		void releaseHandle(bool freeMemory);
 		void dataChanged();
 private:
+		bool compressed() const;
+		// The resource's bytes: dataBacking, or what its decompressor makes of it; NULL if that fails
+		const std::vector<uint8_t>* content();
+		std::vector<uint8_t> unpacked;
+		OSErr failed = noErr;
+		// set while the decompressor runs: it may ask for this very resource, as its own code or that of one it uses
+		bool unpacking = false;
 		Handle data = nullptr;
 	};
 
@@ -91,6 +103,11 @@ private:
 	void add(ResType type, ResID id, const char* name, Handle data);
 	bool remove(Handle data);
 
+	// Unpacks a compressed resource: packed is the whole stored data, header included, out has the unpacked length the header gives
+	typedef OSErr (*Decompressor)(SInt16 dcmpID, const uint8_t* packed, size_t packedLength, uint8_t* out, size_t outLength);
+	// For a process of the classic Mac OS, the only one whose Resource Manager knows compressed resources
+	static void setClassic(bool classic);
+	static void setDecompressor(Decompressor decompressor);
 	static void setCreateHandles(bool create);
 	static bool createHandles();
 private:

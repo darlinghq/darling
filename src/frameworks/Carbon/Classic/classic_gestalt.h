@@ -25,10 +25,10 @@ enum classic_status classic_gestalt_init(enum classic_kind kind, enum classic_mo
 int16_t classic_gestalt_new(const struct classic_glue_env *env, uint32_t selector, uint32_t proc, uint32_t proc_info);
 
 /* NewGestalt and ReplaceGestalt as the traps $A3AD and $A5AD make them, for a 68k program (selector in D0, the address of the selector function
-   in A0; ReplaceGestalt gives the old function's address in A0): the function is entered with the selector in D0 and returns the response
-   in A0 and the OSErr in D0 (Inside Macintosh: Operating System Utilities, Gestalt Manager). Results as classic_gestalt_new; *old is the
-   previous function's address (0 for a selector of the table). The function runs through env->call68k_regs. */
-int16_t classic_gestalt_new_reg(const struct classic_glue_env *env, uint32_t selector, uint32_t proc);
+   in A0; ReplaceGestalt gives the old function's address in A0). The function is a Pascal function (selector: OSType; VAR response: LongInt):
+   OSErr (Inside Macintosh: Operating System Utilities, Gestalt Manager), run through env->call68k. Results as classic_gestalt_new; *old is the
+   previous function's address (0 for a selector of the table). */
+int16_t classic_gestalt_new_68k(const struct classic_glue_env *env, uint32_t selector, uint32_t proc);
 int16_t classic_gestalt_replace(const struct classic_glue_env *env, uint32_t selector, uint32_t proc, uint32_t *old);
 
 /* Forgets every registered selector function: each holds an engine of the launch that is ending */

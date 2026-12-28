@@ -23,7 +23,7 @@ enum {
 	FX_HELLO_CODE_LEN = 96, FX_HELLO_DATA_LEN = 32, FX_HELLO_LOADER_LEN = 120, FX_HELLO_STRINGS = 104,
 	FX_HELLO_DATA_AT = FX_CODE_AT + FX_HELLO_CODE_LEN,
 	FX_HELLO_LEN = FX_HELLO_DATA_AT + FX_HELLO_DATA_LEN + FX_HELLO_LOADER_LEN,
-	FX_MAX = 2560,  /* the size of the largest fixture, rounded up */
+	FX_MAX = 8192,  /* the size of the largest fixture, rounded up */
 	/* lifecycle and init-fails: code is three routines of 96 bytes, data is 48 bytes, the loader is 128 */
 	FX_LC_CODE_LEN = 288, FX_LC_DATA_LEN = 48, FX_LC_LOADER_LEN = 128, FX_LC_STRINGS = 108,
 	FX_LC_LEN = FX_CODE_AT + FX_LC_CODE_LEN + FX_LC_DATA_LEN + FX_LC_LOADER_LEN,
@@ -307,7 +307,7 @@ static uint32_t fx_fzero(unsigned f)
 }
 
 struct fx_asm {
-	uint32_t w[256];
+	uint32_t w[1024];
 	unsigned n;
 };
 

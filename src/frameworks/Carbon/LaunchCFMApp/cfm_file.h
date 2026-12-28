@@ -16,6 +16,7 @@ struct cfm_file {
 	const uint8_t *fork;  /* the resource fork of a MacBinary file, in the same region; NULL if the file has none */
 	size_t fork_length;
 	int wrapped;          /* the file is a MacBinary file: its resource fork is in it (fork), whether or not it has one */
+	int unpacked;         /* the File Manager presents the forks of the MacBinary file at path (cfm_unpack.h) */
 	int regular;          /* path is an existing regular file, empty or read, and not a truncated MacBinary file */
 };
 
