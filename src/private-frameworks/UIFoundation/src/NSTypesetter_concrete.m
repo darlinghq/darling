@@ -271,7 +271,8 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
 
     *above = *below = 0;
     if (attachment == nil || [layoutManager _attachmentLinesHaveFontRoom]) {
-        NSFont *font = [target substituteFontForFont: NSFontAttributeInDictionary(attributes)];
+        NSDictionary *metrics = [layoutManager _lineMetricsAttributesAtIndex: range.location] ?: attributes;
+        NSFont *font = [target substituteFontForFont: NSFontAttributeInDictionary(metrics)];
         *above = _fontAscender;
         CGFloat height = _fontDefaultLineHeight;
         if (font != _font) {
