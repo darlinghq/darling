@@ -196,6 +196,46 @@ static int test_pty(void)
 	return 0;
 }
 
+/* 64-bit division, remainder and shifts: on i386 these are calls into libSystem. The host computes the same expressions natively.
+ * Division by zero and INT64_MIN / -1 are not defined and not run. minsize makes clang call the shift helpers too. */
+__attribute__((noinline, minsize)) static void div64_row(unsigned long long a, unsigned long long b, unsigned long long out[7])
+{
+	volatile unsigned long long va = a, vb = b;
+	volatile int n = (int)(b & 63);
+	int ovf = va == 0x8000000000000000ULL && vb == ~0ULL;
+	out[0] = va / vb;
+	out[1] = va % vb;
+	out[2] = ovf ? 0 : (unsigned long long)((long long)va / (long long)vb); /* volatile reads: the quotient and remainder stay two calls */
+	out[3] = ovf ? 0 : (unsigned long long)((long long)va % (long long)vb);
+	out[4] = va << n;
+	out[5] = va >> n;
+	out[6] = (unsigned long long)((long long)va >> n);
+}
+
+static void test_div64(void)
+{
+	static const unsigned long long edge[][2] = {
+		{ 7, 2 }, { -7ULL, 2 }, { 7, -2ULL }, { -7ULL, -2ULL }, { 3, 10 }, { -3ULL, 10 }, { 0, 5 },
+		{ 0x8000000000000000ULL, 1 }, { 0x8000000000000000ULL, 2 }, { 0x123456789abcdef0ULL, 0x100000001ULL },
+		{ -81985529216486896LL, 0x300000000ULL }, { ~0ULL, 0x8000000000000001ULL }, { ~0ULL, ~0ULL - 1 }, { 5, 0x500000000ULL },
+		{ 0xfedcba9876543210ULL, 32 }, { 0xfedcba9876543210ULL, 63 }, { 0xfedcba9876543210ULL, 64 },
+	};
+	unsigned long long r[7], h = 0, x = 0x9e3779b97f4a7c15ULL;
+	for (unsigned i = 0; i < sizeof edge / sizeof edge[0]; i++) {
+		div64_row(edge[i][0], edge[i][1], r);
+		printf("div64 %llx %llx: %llx %llx %llx %llx %llx %llx %llx\n", edge[i][0], edge[i][1], r[0], r[1], r[2], r[3], r[4], r[5], r[6]);
+	}
+	for (int i = 0; i < 10000; i++) {
+		unsigned long long v[2];
+		for (int k = 0; k < 2; k++) { x ^= x << 13; x ^= x >> 7; x ^= x << 17; v[k] = x; }
+		if (i & 1) v[1] >>= v[0] & 63; /* small divisors too */
+		if (!v[1]) v[1] = 1;
+		div64_row(v[0], v[1], r);
+		for (int k = 0; k < 7; k++) h = (h ^ r[k]) * 0x100000001b3ULL;
+	}
+	printf("div64 10000 pairs %llx\n", h);
+}
+
 int main(int argc, char **argv)
 {
 	if (argc == 2 && strcmp(argv[1], "pty") == 0) exit(test_pty());
@@ -309,6 +349,8 @@ int main(int argc, char **argv)
 	lldiv_t q1 = lldiv(dv_min, dv_one);
 	lldiv_t q2 = lldiv(42LL, dv_neg);
 	printf("lldiv=%lld,%lld,%lld,%lld\n", q1.quot, q1.rem, q2.quot, q2.rem);
+
+	test_div64();
 
 	/* 10. mkdir/rmdir/rename/readlink/ftruncate/umask/issetugid */
 	if (mkdir(dpath, 0755) != 0) return 60;

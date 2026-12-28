@@ -29,5 +29,6 @@ exports:
                        _semaphore_timedwait, _swtch_pri, _mach_timebase_info, _host_get_clock_service, _clock_get_time,
                        _opendir, _readdir, _closedir, _rewinddir, _dirfd,
                        _scanf, _fscanf, _sscanf, _vscanf, _vfscanf, _vsscanf,
-                       _getopt, _optarg, _optind, _opterr, _optopt, _optreset ]
+                       _getopt, _optarg, _optind, _opterr, _optopt, _optreset,
+                       ___udivdi3, ___umoddi3, ___divdi3, ___moddi3, ___ashldi3, ___lshrdi3, ___ashrdi3 ]
 ...

@@ -114,6 +114,12 @@ mut_lib() {
 	echo "  ok: mutation '$name' caught (rc=$rc)"
 }
 
+mut_lib moddi3_divisor_sign "libc/glue/divdi3_i386.c" \
+	'import sys,pathlib; p=pathlib.Path(sys.argv[1]); s=p.read_text(); s1=s.replace("return (s64)(n < 0 ? 0ull - r : r);", "return (s64)(d < 0 ? 0ull - r : r);", 1); assert s1!=s; p.write_text(s1)'
+
+mut_lib umoddi3_hidden "libSystem_i386.tbd" \
+	'import sys,pathlib; p=pathlib.Path(sys.argv[1]); s=p.read_text(); s1=s.replace("___umoddi3, ", "", 1); assert s1!=s; p.write_text(s1)'
+
 mut_lib setjmp_drop_ebx "libc/glue/setjmp_i386.s" \
 	'import sys,pathlib; p=pathlib.Path(sys.argv[1]); s=p.read_text(); s1=s.replace("movl %ebx, 0(%eax)", "nop", 1); assert s1!=s; p.write_text(s1)'
 
