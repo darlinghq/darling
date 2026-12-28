@@ -8,6 +8,7 @@
 #include "cfm_mixedmode.h"
 #include "cfm_mm68k.h"
 #include "classic_callable.h"
+#include "classic_be.h"
 #include "classic_controls.h"
 #include "classic_lists.h"
 #include "classic_windows.h"
@@ -118,6 +119,29 @@ static const char *call_back_68k(void *ctx, uint32_t proc, uint32_t proc_info, c
 	return cfm_mm68k_call_code(ctx, proc, proc_info, words, result);
 }
 
+/* The stubs of the System's 'LDEF' 0 and 'CDEF' 0 (ClassicSystem.rsrc, Lists.r and Controls.r), for the 68K definitions of a PowerPC
+   application that call them: _Pack0 with a selector that is not one of the package's, then the return address of the caller of the
+   definition and the definition's parameters in Pascal order (classic_run.c, serve_standard_ldef and serve_standard_cdef). A guest address
+   is a host address in this process. 1 when the selector on the stack is one of the two. */
+static int serve_standard_definition(uint32_t args_at)
+{
+	const uint8_t *sp = (const uint8_t *)(uintptr_t)args_at;
+
+	switch (classic_get16(sp)) {
+	case 0x7FFF:  /* message, selected, the cell's rectangle, the cell, dataOffset, dataLen, the list */
+		classic_standard_ldef((int16_t)classic_get16(sp + 24), sp[22], (void *)(uintptr_t)classic_get32(sp + 18), classic_get32(sp + 14),
+			(int16_t)classic_get16(sp + 12), (int16_t)classic_get16(sp + 10), (void *)(uintptr_t)classic_get32(sp + 6));
+		return 1;
+	case 0x7FFE:  /* the parameter, the message, the control, the variation code, then the result */
+		classic_put32((uint8_t *)(uintptr_t)args_at + 18,
+			(uint32_t)classic_standard_cdef((int16_t)classic_get16(sp + 16), (void *)(uintptr_t)classic_get32(sp + 12),
+				(int16_t)classic_get16(sp + 10), (void *)(uintptr_t)classic_get32(sp + 6)));
+		return 1;
+	default:
+		return 0;
+	}
+}
+
 /* A trap that the generated glue serves is served by the Darling function the glue calls; the glue of a trap that the classic layer serves
    with its own functions (a 68k launch's Memory Manager and shadow ports, `own`) is not used here, where memory and ports are Carbon's.
    Any other trap is served by the routine of its name (classic_trapcall). */
@@ -126,8 +150,13 @@ static int serve_trap(void *ctx, uint16_t word, uint32_t d[8], uint32_t a[8], ui
 	const struct classic_trapcall_env env = { .ctx = ctx, .guest = trap_guest, .call = trap_named, .call_struct = trap_named_struct };
 	/* a guest address is a host address in this process */
 	const struct classic_glue_env genv = { .base = NULL, .lowmem = cfm_mm68k_lowmem(&mm), .call68k = call_back_68k, .call_ctx = &mm };
-	const struct classic_glue *g = classic_glue_find(word);
+	const struct classic_glue *g;
 
+	if (word == 0xA9E7u && serve_standard_definition(args_at)) {
+		*popped = 2;
+		return 1;
+	}
+	g = classic_glue_find(word);
 	if (g == NULL)
 		g = classic_glue_find_selector(&genv, word, d[0], args_at, 0);
 	if (g != NULL && !g->own) {

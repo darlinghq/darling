@@ -17,6 +17,7 @@ You should have received a copy of the GNU General Public License
 along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#include <CarbonCore/MixedModeCallable.h>
 #include <CarbonCore/MacMemory.h>
 #include <CarbonCore/MacErrors.h>
 #include <CarbonCore/MacRecordHeap.h>
@@ -949,9 +950,9 @@ UserFnUPP NewUserFnUPP(UserFnProcPtr userRoutine) { return userRoutine; }
 void DisposeGrowZoneUPP(GrowZoneUPP userUPP) { (void) userUPP; }
 void DisposePurgeUPP(PurgeUPP userUPP) { (void) userUPP; }
 void DisposeUserFnUPP(UserFnUPP userUPP) { (void) userUPP; }
-long InvokeGrowZoneUPP(Size cbNeeded, GrowZoneUPP userUPP) { return userUPP(cbNeeded); }
-void InvokePurgeUPP(Handle blockToPurge, PurgeUPP userUPP) { userUPP(blockToPurge); }
-void InvokeUserFnUPP(void* parameter, UserFnUPP userUPP) { userUPP(parameter); }
+long InvokeGrowZoneUPP(Size cbNeeded, GrowZoneUPP userUPP) { return _MixedModeCallableProc(userUPP)(cbNeeded); }
+void InvokePurgeUPP(Handle blockToPurge, PurgeUPP userUPP) { _MixedModeCallableProc(userUPP)(blockToPurge); }
+void InvokeUserFnUPP(void* parameter, UserFnUPP userUPP) { _MixedModeCallableProc(userUPP)(parameter); }
 
 OSErr HandToHand(Handle* h)
 {

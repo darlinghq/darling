@@ -1,0 +1,120 @@
+/*
+This file is part of Darling.
+
+Copyright (C) 2026 Darling contributors
+
+Darling is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+Darling is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with Darling.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
+// The JIT of the 68k engine: blocks of 68020 integer code translated with SLJIT, run by m68k_ctx::Run in place of the
+// interpreter. A block writes the guest's registers back after every instruction, and leaves whatever it was not built
+// for to the interpreter. One object per context; without SLJIT in the build there is none.
+
+#ifndef _MLDR_EMU_M68K_JIT_H_
+#define _MLDR_EMU_M68K_JIT_H_
+
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+
+#include "Moira.h"
+
+// emu_m68k.cpp: copies guest memory under a fault guard; false when a byte of it cannot be read
+bool m68k_guarded_copy(void* dst, const void* src, size_t n);
+
+namespace m68k_jit
+{
+constexpr uint32_t kMaxInsns = 64;
+// the longest instruction of the compiled set has 4 bytes; the interpreter has fetched 4 bytes past each
+constexpr uint32_t kMaxSource = 4 * kMaxInsns + 4;
+
+// What compiled code shares with the engine
+struct State
+{
+	// the instructions that the run's budget still allows
+	uint64_t left;
+	// where the program goes on after a block
+	uint32_t next;
+	// the instruction that a fault of the block is at, and the instructions of the pass before it
+	uint32_t pc;
+	uint32_t done;
+	bool active;
+};
+
+using Code = void (*)(moira::Registers*, State*);
+
+struct Block
+{
+	uint32_t pc;
+	uint32_t visits;
+	// 0: not translated. Without code: the instruction at pc is not one that can be compiled.
+	uint32_t nbytes;
+	uint32_t ninsns;
+	Code code;
+	// the guest's bytes that the block was translated from
+	uint8_t source[kMaxSource];
+};
+
+// Translates the block at b.pc into the `size` bytes at `buffer`, with SLJIT's work memory in `pool`, and fills b.
+// Returns the bytes of code.
+size_t Translate(Block& b, uint32_t mask, const uint8_t* lowmem, void* pool, void* buffer, size_t size);
+}
+
+#if M68K_JIT
+class M68kJit
+{
+public:
+	// The JIT as DARLING_M68K_JIT asks for it; null when that is off, or no executable memory is to be had
+	static std::unique_ptr<M68kJit> Create(moira::Registers* reg, const uint8_t* lowmem);
+	~M68kJit();
+
+	// Runs the block at pc, where `opcode` is and `second` follows it, if there is one and `left` covers it; `next` is
+	// then where the program goes on
+	bool Run(uint32_t pc, uint16_t opcode, uint16_t second, uint32_t mask, uint64_t& left, uint32_t& next);
+	// Drops all blocks, and with them the code in the arena
+	void Flush();
+	// After a fault: whether compiled code raised it. pc is then the instruction, and left what remained before it.
+	bool Faulted(uint64_t& left, uint32_t& pc);
+	void Stats(uint64_t& blocks, uint64_t& instructions) const { blocks = m_compiled; instructions = m_instructions; }
+
+private:
+	M68kJit(moira::Registers* reg, const uint8_t* lowmem, uint32_t threshold);
+	void Compile(m68k_jit::Block& b, uint32_t mask);
+
+	moira::Registers* const m_reg;
+	const uint8_t* const m_lowmem;
+	const uint32_t m_threshold;
+	m68k_jit::State m_state {};
+	// left when the block was entered
+	uint64_t m_entry = 0;
+	uint64_t m_compiled = 0;
+	uint64_t m_instructions = 0;
+	m68k_jit::Block* m_blocks;
+	uint8_t* m_pool;
+	uint8_t* m_arena;
+	size_t m_used = 0;
+};
+#else
+class M68kJit
+{
+public:
+	static std::unique_ptr<M68kJit> Create(moira::Registers*, const uint8_t*) { return nullptr; }
+	bool Run(uint32_t, uint16_t, uint16_t, uint32_t, uint64_t&, uint32_t&) { return false; }
+	void Flush() {}
+	bool Faulted(uint64_t&, uint32_t&) { return false; }
+	void Stats(uint64_t&, uint64_t&) const {}
+};
+#endif
+
+#endif // _MLDR_EMU_M68K_JIT_H_

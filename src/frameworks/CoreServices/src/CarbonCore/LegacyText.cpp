@@ -20,6 +20,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 // Calls of the Script Manager, the Text Encoding Converter and the Unicode utilities of Classic that Apple's libraries
 // still bind to.
 
+#include <CarbonCore/MixedModeCallable.h>
 #include <CarbonCore/MacErrors.h>
 #include <CarbonCore/Script.h>
 #include <CarbonCore/TextCommon.h>
@@ -263,7 +264,7 @@ EXPORT OSStatus UCTypeSelectFindItem(UCTypeSelectRef ref, UInt32 listSize, void*
 	{
 		CFStringRef item = nullptr;
 		UCTypeSelectOptions options = 0;
-		if (!userUPP(i, listDataPtr, refcon, &item, &options) || !item)
+		if (!_MixedModeCallableProc(userUPP)(i, listDataPtr, refcon, &item, &options) || !item)
 			break;
 		any = true;
 		CFRetain(item);

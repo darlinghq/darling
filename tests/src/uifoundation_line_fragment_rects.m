@@ -58,6 +58,11 @@ static void checkLines(const char *name, NSString *string, NSUInteger lineLength
                        line.size.height, top, expected);
                 failures++;
             }
+            if (!near(line.origin.x, 0) || !near(line.size.width, 300)) {
+                printf("FAIL %s: glyph %lu has a line from %g, width %g, expected the whole line\n", name, (unsigned long) glyph,
+                       line.origin.x, line.size.width);
+                failures++;
+            }
             if (!near(used.origin.y, top + before) || !near(used.size.height, height + 5)) {
                 printf("FAIL %s: glyph %lu has a used part at %g, height %g, expected %g and %g\n", name, (unsigned long) glyph,
                        used.origin.y, used.size.height, top + before, height + 5);

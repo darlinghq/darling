@@ -45,6 +45,7 @@
 #include <HIToolbox/MacApplication.h>
 #include <CoreGraphics/CoreGraphics.h>
 #include <CoreGraphics/CoreGraphicsPrivate.h>
+#import <CoreGraphics/CGSConnection.h>
 #import <CoreGraphics/CGSNativeConnection.h>
 #import <CoreGraphics/CGSWindow.h>
 #include <CoreText/CoreText.h>
@@ -164,6 +165,18 @@ static struct MenuWindow* createScreenMenuWindow(CGRect frame, CGWindowLevel lev
 	return win;
 }
 
+static void menuDismissed(CGSWindow* window, const CGSToplevelEvent* event, void* info);
+
+// A menu that is tracked holds the pointer and the keyboard of the window system where it can, so that a click anywhere
+// else reaches the tracking and ends it. Asked for before the window is shown.
+static void holdMenuInput(const struct MenuWindow* win)
+{
+	CGSWindow* window = [_CGSConnectionForID(win->connection) windowForId: win->window];
+
+	[window setToplevelEventProc: menuDismissed info: NULL];
+	[window setToplevelHoldsInputForMenu: YES];
+}
+
 static struct MenuWindow* createMenuWindow(CGRect frame, CGWindowLevel level)
 {
 	if (_HIClassicScreenOn())
@@ -209,6 +222,8 @@ static struct MenuWindow* createMenuWindow(CGRect frame, CGWindowLevel level)
 			return NULL;
 		}
 		CGSSetWindowLevel(connection, win->window, level);
+		if (level == kCGPopUpMenuWindowLevel)
+			holdMenuInput(win);
 	}
 	else
 	{
@@ -230,6 +245,8 @@ static struct MenuWindow* createMenuWindow(CGRect frame, CGWindowLevel level)
 		if (error == kCGErrorSuccess)
 			error = _CGSWindowSetStyle(connection, win->window,
 				kCGSWindowStyleBorderless | kCGSWindowStyleNoFocus | kCGSWindowStyleUtility);
+		if (error == kCGErrorSuccess && level == kCGPopUpMenuWindowLevel)
+			holdMenuInput(win);
 		if (error == kCGErrorSuccess)
 			error = CGSAddSurface(connection, win->window, &surface);
 		if (error == kCGErrorSuccess)
@@ -1392,6 +1409,45 @@ struct Tracking
 // The tracking that runs now (the innermost, when a handler of the events starts another), for GetMenuTrackingData
 static struct Tracking* g_tracking;
 
+// What wakes the tracking loop after a dismissal: an event of this framework's own, which nothing else takes for input
+enum
+{
+	kDismissalEventClass = 'HImd',
+	kDismissalEventKind = 1,
+};
+
+static Boolean dismissalFilter(EventRef event, void* info)
+{
+	return GetEventClass(event) == kDismissalEventClass;
+}
+
+// A menu that the window system dismissed (a press outside the program, under a grab) ends the tracking it belongs to.
+// The whole of it, also when it is a submenu: the grab is one for the chain of menus, and is gone with any of them. A
+// menu that is no longer a level of the tracking (closed by the tracking itself) says nothing about it.
+static void menuDismissed(CGSWindow* window, const CGSToplevelEvent* event, void* info)
+{
+	struct Tracking* tracking = g_tracking;
+	EventRef wake = NULL;
+
+	if (event->kind != kCGSToplevelEventDismissed || !tracking || tracking->done)
+		return;
+	for (int depth = 0; depth < tracking->depth; depth++)
+	{
+		const struct MenuWindow* menu = tracking->levels[depth].window;
+
+		if (menu && menu->window == [window windowId])
+		{
+			tracking->done = true;
+			if (CreateEvent(NULL, kDismissalEventClass, kDismissalEventKind, _HICurrentTime(), kEventAttributeNone, &wake) == noErr)
+			{
+				PostEventToQueue(GetMainEventQueue(), wake, kEventPriorityHigh);
+				ReleaseEvent(wake);
+			}
+			return;
+		}
+	}
+}
+
 // ---- Menus of a menu definition function of the application ----
 //
 // A menu that has a menu definition function (SetMenuDefinition: the classic 'MDEF' of Inside Macintosh volume I and Macintosh
@@ -1885,7 +1941,7 @@ static Boolean trackingFilter(EventRef event, void* info)
 {
 	OSType eventClass = GetEventClass(event);
 
-	return eventClass == kEventClassMouse || eventClass == kEventClassKeyboard;
+	return eventClass == kEventClassMouse || eventClass == kEventClassKeyboard || eventClass == kDismissalEventClass;
 }
 
 // Runs the tracking until a choice or a cancellation. The mouse button is down when it starts
@@ -1928,6 +1984,12 @@ static void runTracking(struct Tracking* tracking, bool mouseDown, CGPoint start
 		OSType eventClass = GetEventClass(event);
 		UInt32 kind = GetEventKind(event);
 
+		// Input that arrived with the dismissal is not for the menus
+		if (tracking->done)
+		{
+			ReleaseEvent(event);
+			break;
+		}
 		if (eventClass == kEventClassMouse)
 		{
 			HIPoint location;
@@ -2007,6 +2069,11 @@ static void runTracking(struct Tracking* tracking, bool mouseDown, CGPoint start
 		}
 		ReleaseEvent(event);
 	}
+	// The wake of a dismissal that other input overtook does not stay in the queue
+	EventRef wake;
+
+	while (_HIReceiveNextEventMatching(dismissalFilter, NULL, NULL, kEventDurationNoWait, true, &wake) == noErr)
+		ReleaseEvent(wake);
 	g_tracking = outer;
 }
 

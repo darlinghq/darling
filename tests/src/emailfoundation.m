@@ -148,7 +148,7 @@ static const struct { const char *sym; const char *val; } kExpectedStrings[] = {
 
 static const char *const kFunctions[] = {
 	"EFARC4NormallyDistributedRandomDouble", "EFARC4NormallyDistributedRandomDoubleInRange", "EFARC4NormallyDistributedRandomDoubleWithMinimum",
-	"EFArraysAreEqual", "EFAtomicObjectLoad", "EFAtomicObjectRelease", "EFAtomicObjectReleaseIfIdentical", "EFAtomicObjectSetIfIdentical",
+	"EFAtomicObjectLoad", "EFAtomicObjectRelease", "EFAtomicObjectReleaseIfIdentical", "EFAtomicObjectSetIfIdentical",
 	"EFAtomicObjectSetIfNil", "EFAtomicSetOnceObjectLoad", "EFAtomicSetOnceObjectRelease", "EFAttributedStringsAreEqual",
 	"EFBundleIdentifierForXPCConnection", "EFComparatorFromSortDescriptors", "EFContentProtectionDumpDiagnosticState",
 	"EFContentProtectionGetDeviceLockState", "EFContentProtectionGetObservedState", "EFContentProtectionSimulateState",
@@ -156,12 +156,12 @@ static const char *const kFunctions[] = {
 	"EFDecodeCacheableInstance", "EFDeviceUnlockedSinceBoot", "EFDictionarysAreEqual", "EFEncodeCacheableInstance", "EFFetchSignpostLog",
 	"EFFrameworkVersion", "EFGetFileIsPurgeableFD", "EFIsCustomerBuild", "EFIsRunningUnitTests", "EFIsSeedBuild",
 	"EFLogRegisterStateCaptureBlock", "EFMarkFileAsPurgeable", "EFMarkFileAsPurgeableFD", "EFMurmurHash3Data", "EFMurmurHash3Mix", "EFMurmurHash3String",
-	"EFNonContainerizedHomeDirectory", "EFNumbersAreEqual", "EFObjectsAreEqual", "EFPostUTF8FormData", "EFProductName", "EFProtectedDataAvailable",
+	"EFNumbersAreEqual", "EFPostUTF8FormData", "EFProductName", "EFProtectedDataAvailable",
 	"EFProtectedDataAvailableInState", "EFRegisterContentProtectionObserver", "EFRoundUnsignedInteger", "EFSQLStringForCollation",
 	"EFSQLStringForConflictResolution", "EFSQLStringForOrderDirection", "EFSQLVerboseDebugLoggingEnabled", "EFSaveTailspin", "EFSetsAreEqual",
-	"EFStringWithInt", "EFStringWithInt64", "EFStringWithUInt64", "EFStringWithUnsignedInteger", "EFStringsAreEqual", "EFSystemBuildVersion",
+	"EFStringWithInt", "EFStringWithInt64", "EFStringWithUInt64", "EFStringWithUnsignedInteger", "EFSystemBuildVersion",
 	"EFSystemVersion", "EFUnregisterContentProtectionObserver", "EFVerboseVersion", "EFVerifyFileProtectionType", "_DiagnosticStateDictionary",
-	"_EFARC4NormallyDistributedRandomDouble", "_EFLocalizedString", "_EFLocalizedStringFromTable", "_EFRepairString", "_ef_log_EFNetworkStatus",
+	"_EFARC4NormallyDistributedRandomDouble", "_EFRepairString", "_ef_log_EFNetworkStatus",
 	"_ef_log_EFObservable", "_ef_log_EFProtectedFile", "_ef_log_EFSQLQueryGenerator", "_ef_xpc_activity_register", "describableObjectForExpression",
 	"ef_xpc_activity_register", "ef_xpc_activity_register_withcriteria", "ef_xpc_activity_run_if_necessary", "operatorDescriptionForPredicate",
 	"test_setUse32BitMurmurHash3", "test_unsetUse32BitMurmurHash3",
@@ -471,6 +471,126 @@ static int check_class(void *h, const void *fbase, const char *name)
 	return f;
 }
 
+static int seenByOwner;
+/* Observes itself and drops the token in -dealloc. */
+@interface TokenOwner : NSObject { EFCancelationToken *_token; }
+@property (nonatomic, copy) NSString *k;
+@end
+@implementation TokenOwner
+- (instancetype)init
+{
+	if ((self = [super init])) @autoreleasepool {
+		_token = [[self ef_observeKeyPath:@"k" options:NSKeyValueObservingOptionNew autoCancelToken:YES usingBlock:^(__unused NSDictionary *change) { ++seenByOwner; }] retain];
+	}
+	return self;
+}
+- (void)dealloc
+{
+	[_token release];
+	self.k = @"late";
+	[_k release];
+	[super dealloc];
+}
+@end
+
+/* Changes seen while a token lives, is added to another one, is dropped, or is cancelled. */
+static int check_observing(void)
+{
+	NSMutableDictionary *object = [NSMutableDictionary dictionary]; __block int seen = 0; __block id last = nil; int f = 0;
+	void (^block)(NSDictionary *) = ^(NSDictionary *change) { ++seen; last = change[NSKeyValueChangeNewKey]; };
+	EFCancelationToken *all = [EFCancelationToken new];
+	@autoreleasepool { [all addCancelable:[object ef_observeKeyPath:@"k" options:NSKeyValueObservingOptionNew autoCancelToken:YES usingBlock:block]]; }
+	[object setValue:@1 forKey:@"k"];
+	if (seen != 1 || ![last isEqual:@1]) { fprintf(stderr, "FAIL change not seen\n"); ++f; }
+	[all cancel]; [object setValue:@2 forKey:@"k"];
+	if (seen != 1) { fprintf(stderr, "FAIL seen after cancel\n"); ++f; }
+	@autoreleasepool { [all addCancelable:[object ef_observeKeyPath:@"k" options:NSKeyValueObservingOptionNew autoCancelToken:YES usingBlock:block]]; }
+	EFCancelationToken *more;
+	@autoreleasepool { more = [[object ef_observeKeyPath:@"k" options:NSKeyValueObservingOptionNew autoCancelToken:YES usingBlock:block] retain]; }
+	[all addCancelable:more]; [more release]; // not in a pool: only the token may keep it
+	[all release]; [object setValue:@3 forKey:@"k"];
+	if (seen != 1) { fprintf(stderr, "FAIL seen after the token is gone\n"); ++f; }
+	EFCancelationToken *kept;
+	@autoreleasepool { kept = [[object ef_observeKeyPath:@"k" options:NSKeyValueObservingOptionNew autoCancelToken:NO usingBlock:block] retain]; }
+	[kept release]; [object setValue:@4 forKey:@"k"];
+	if (seen != 2) { fprintf(stderr, "FAIL observation without auto cancel ended\n"); ++f; }
+	@autoreleasepool { [[kept retain] cancel]; } // the object still has it
+	[object setValue:@5 forKey:@"k"];
+	if (seen != 2) { fprintf(stderr, "FAIL seen after cancel without auto cancel\n"); ++f; }
+	[kept cancel]; [kept release];
+	__block EFCancelationToken *inside; __block int calls = 0;
+	@autoreleasepool { inside = [object ef_observeKeyPath:@"k" options:NSKeyValueObservingOptionNew autoCancelToken:NO usingBlock:^(__unused NSDictionary *change) { ++calls; [inside cancel]; }]; }
+	[object setValue:@6 forKey:@"k"]; [object setValue:@7 forKey:@"k"];
+	if (calls != 1) { fprintf(stderr, "FAIL cancel in the block: %d calls\n", calls); ++f; }
+	EFCancelationToken *late;
+	@autoreleasepool {
+		TokenOwner *owner = [TokenOwner new]; owner.k = @"early"; [owner release];
+		NSMutableDictionary *gone = [NSMutableDictionary new];
+		late = [[gone ef_observeKeyPath:@"k" options:0 autoCancelToken:NO usingBlock:block] retain]; [gone release];
+	}
+	[late cancel]; [late release]; // its object is gone
+	BOOL raised = NO;
+	@autoreleasepool { // an array cannot be observed; the token must not try to end that
+		@try { [@[] ef_observeKeyPath:@"k" options:0 autoCancelToken:YES usingBlock:block]; } @catch (NSException *exception) { raised = YES; }
+	}
+	if (!raised) { fprintf(stderr, "FAIL array observed\n"); ++f; }
+	NSObject *holder = [NSObject new]; // its token goes with its other associated objects
+	@autoreleasepool { objc_setAssociatedObject(holder, &seenByOwner, [holder ef_observeKeyPath:@"description" options:0 autoCancelToken:YES usingBlock:block], OBJC_ASSOCIATION_RETAIN); }
+	[holder release];
+	if (seenByOwner != 1) { fprintf(stderr, "FAIL owner of its token: %d changes\n", seenByOwner); ++f; }
+	return f;
+}
+
+static int check_locked(void)
+{
+	NSMutableArray *object = [NSMutableArray array];
+	EFLocked *locked = [[NSClassFromString(@"EFLocked") alloc] initWithObject:object], *empty = [[NSClassFromString(@"EFLocked") alloc] initWithObject:nil];
+	int f = 0;
+	if ([locked getObject] != object || [empty getObject]) { fprintf(stderr, "FAIL locked object\n"); ++f; }
+	dispatch_apply(100, dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^(size_t i) {
+		[locked performWhileLocked:^(NSMutableArray *outer) {
+			[locked performWhileLocked:^(NSMutableArray *inner) { if (inner == outer) [inner addObject:@(i)]; }];
+		}];
+	});
+	if (object.count != 100) { fprintf(stderr, "FAIL changes under the lock: %lu\n", (unsigned long)object.count); ++f; }
+	[locked release]; [empty release];
+	return f;
+}
+
+static int check_schedulers(void)
+{
+	Class cls = NSClassFromString(@"EFScheduler");
+	dispatch_queue_t queue = dispatch_queue_create("test", DISPATCH_QUEUE_SERIAL);
+	static char key;
+	dispatch_queue_set_specific(queue, &key, &key, NULL);
+	__block int f = 0;
+	__block BOOL ran = NO;
+	[[cls mainThreadScheduler] performSyncBlock:^{ ran = NSThread.isMainThread; }];
+	if (!ran) { fprintf(stderr, "FAIL sync on the main thread\n"); ++f; }
+	ran = NO;
+	[[cls dispatchQueueSchedulerWithQueue:queue] performSyncBlock:^{ ran = dispatch_get_specific(&key) == &key; }];
+	if (!ran) { fprintf(stderr, "FAIL sync on a queue\n"); ++f; }
+	dispatch_group_t group = dispatch_group_create();
+	NSMutableArray *order = [NSMutableArray array];
+	EFScheduler *serial = [cls serialDispatchQueueSchedulerWithName:@"serial" qualityOfService:NSQualityOfServiceUtility];
+	EFScheduler *plain = [cls serialDispatchQueueSchedulerWithName:nil qualityOfService:NSQualityOfServiceDefault];
+	for (int i = 0; i < 50; ++i) { dispatch_group_enter(group); [serial performBlock:^{ [order addObject:@(i)]; dispatch_group_leave(group); }]; }
+	for (EFScheduler *scheduler in @[plain ?: (id)@"", [cls globalAsyncScheduler] ?: (id)@""]) {
+		if (![scheduler isKindOfClass:cls]) { fprintf(stderr, "FAIL no scheduler\n"); ++f; continue; }
+		dispatch_group_enter(group);
+		[scheduler performBlock:^{ if (NSThread.isMainThread) abort(); dispatch_group_leave(group); }];
+	}
+	if (dispatch_group_wait(group, dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC))) { fprintf(stderr, "FAIL blocks did not run\n"); ++f; }
+	for (int i = 0; i < 50; ++i) if ((int)order.count != 50 || [order[i] intValue] != i) { fprintf(stderr, "FAIL order of a serial scheduler\n"); ++f; break; }
+	ran = NO;
+	[[cls mainThreadScheduler] performBlock:^{ ran = NSThread.isMainThread; }];
+	if (ran) { fprintf(stderr, "FAIL block on the main thread ran at once\n"); ++f; }
+	for (int i = 0; i < 100 && !ran; ++i) [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
+	if (!ran) { fprintf(stderr, "FAIL block on the main thread\n"); ++f; }
+	dispatch_release(group); dispatch_release(queue);
+	return f;
+}
+
 int main(void)
 {
 	@autoreleasepool {
@@ -515,6 +635,37 @@ int main(void)
 		NSMutableArray *array = [NSMutableArray arrayWithObject:@"a"];
 		if ([array ef_addObjectIfAbsent:[NSMutableString stringWithString:@"a"]] || ![array ef_addObjectIfAbsent:@"b"]
 			|| ![array isEqual:(@[@"a", @"b"])]) { fprintf(stderr, "FAIL ef_addObjectIfAbsent:\n"); ++f; }
+		NSString *a = @"a", *a2 = [NSMutableString stringWithString:@"a"];
+		if (!EFStringsAreEqual(a, a2) || EFStringsAreEqual(a, @"b") || EFStringsAreEqual(a, nil) || EFStringsAreEqual(nil, a) || !EFStringsAreEqual(nil, nil)
+			|| !EFObjectsAreEqual(@1, @1) || EFObjectsAreEqual(@1, a) || !EFArraysAreEqual(@[a], @[a2]) || EFArraysAreEqual(@[a], @[])) {
+			fprintf(stderr, "FAIL equality\n"); ++f;
+		}
+		NSURL *home = EFNonContainerizedHomeDirectory();
+		if (![home isKindOfClass:NSURL.class] || !home.isFileURL || ![home.path isEqual:NSHomeDirectory()]) { fprintf(stderr, "FAIL home directory\n"); ++f; }
+		if (_EFLocalizedString(a) != a || _EFLocalizedStringFromTable(a) != a) { fprintf(stderr, "FAIL localized string\n"); ++f; }
+		BOOL (^isA)(id) = ^BOOL(id object) { return [object isEqual:@"a"]; };
+		array = [NSMutableArray arrayWithObjects:@"a", @"b", nil];
+		NSMutableSet *set = [NSMutableSet setWithArray:array];
+		if ([array ef_all:isA] || ![@[@"a", @"a"] ef_all:isA] || ![@[] ef_all:isA] || ![array ef_any:isA] || [@[@"b"] ef_any:isA] || [@[] ef_any:isA]
+			|| ![[array ef_filter:isA] isEqual:@[@"a"]] || ![[set ef_filter:isA] isEqual:[NSSet setWithObject:@"a"]]
+			|| ![[array ef_compactMap:^id(id object) { return isA(object) ? @1 : nil; }] isEqual:@[@1]]) { fprintf(stderr, "FAIL tests of collections\n"); ++f; }
+		[array ef_addOptionalObject:nil]; [array ef_addOptionalObject:@"b"]; [set ef_removeObjectsInArray:@[@"a", @"c"]];
+		if (![array isEqual:(@[@"a", @"b", @"b"])] || ![set isEqual:[NSSet setWithObject:@"b"]]) { fprintf(stderr, "FAIL changes of collections\n"); ++f; }
+		if (EFIsNotNull(nil) || EFIsNotNull(NSNull.null) || !EFIsNotNull(a) || !EFIsNull(nil) || !EFIsNull(NSNull.null) || EFIsNull(a)) { fprintf(stderr, "FAIL null blocks\n"); ++f; }
+		NSError *error = [NSError errorWithDomain:a code:3 userInfo:nil];
+		if (!error.ef_match(@"a", 3) || error.ef_match(@"a", 4) || error.ef_match(@"b", 3)) { fprintf(stderr, "FAIL ef_match\n"); ++f; }
+		f += check_observing();
+		NSArray *numbers = @[@1, @2, @3];
+		if (![[numbers ef_shortDescriptionStringWithLimit:3] isEqual:@"[1, 2, 3]"] || ![[numbers ef_shortDescriptionStringWithLimit:2] isEqual:@"[1, 2; 3 in all]"]
+			|| ![[@[] ef_shortDescriptionStringWithLimit:0] isEqual:@"[]"] || ![[@[@{@"description": @"x"}] ef_shortDescriptionStringWithLimit:9] containsString:@"="]) { fprintf(stderr, "FAIL short description\n"); ++f; }
+		NSMutableDictionary *optional = [NSMutableDictionary dictionaryWithObject:@1 forKey:@"a"];
+		[optional ef_setOptionalObject:nil forKey:@"a"];
+		[optional ef_setOptionalObject:@2 forKey:@"b"];
+		if (![optional isEqual:@{@"a": @1, @"b": @2}]) { fprintf(stderr, "FAIL optional object\n"); ++f; }
+		f += check_locked();
+		f += check_schedulers();
+		EFDevice *device = [NSClassFromString(@"EFDevice") currentDevice];
+		if (!device || device != [NSClassFromString(@"EFDevice") currentDevice] || device.isInternal || !device.isRunningNative) { fprintf(stderr, "FAIL device\n"); ++f; }
 		int classes = 0;
 		for (int i = 0; i < kExpectedCount; ++i) {
 			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) continue;

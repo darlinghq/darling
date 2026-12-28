@@ -217,17 +217,64 @@ Boolean FigVideoFormatDescriptionContainsAlphaChannel(CMFormatDescriptionRef vid
 	return CFBooleanGetValue((CFBooleanRef)value);
 }
 
+/* The decoder configuration record with the parameter sets of a video, or NULL if there is none of that length. */
+static CFDataRef parameterSetRecord(CMFormatDescriptionRef videoDesc, CFStringRef atomName, CFIndex minimumLength)
+{
+	CFDictionaryRef atoms = videoDesc ? (CFDictionaryRef)CMFormatDescriptionGetExtension(videoDesc,
+		kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms) : NULL;
+	if (atoms == NULL || CFGetTypeID(atoms) != CFDictionaryGetTypeID())
+		return NULL;
+	CFDataRef record = CFDictionaryGetValue(atoms, atomName);
+	if (record == NULL || CFGetTypeID(record) != CFDataGetTypeID() || CFDataGetLength(record) < minimumLength)
+		return NULL;
+	return record;
+}
+
+/* Reads count sets, each after its length of two bytes, and keeps the one that brings *index to 0. False if the record
+   ends before them. */
+static Boolean readParameterSets(const uint8_t **p, const uint8_t *end, unsigned count, size_t wanted, size_t *index,
+	const uint8_t **found, size_t *foundSize)
+{
+	while (count-- > 0) {
+		if (end - *p < 2)
+			return false;
+		size_t size = ((size_t)(*p)[0] << 8) | (*p)[1];
+		*p += 2;
+		if ((size_t)(end - *p) < size)
+			return false;
+		if ((*index)++ == wanted) {
+			*found = *p;
+			*foundSize = size;
+		}
+		*p += size;
+	}
+	return true;
+}
+
+static OSStatus returnParameterSet(const uint8_t *found, size_t foundSize, size_t index, size_t count, int nalLength,
+	const uint8_t **parameterSetPointerOut, size_t *parameterSetSizeOut, size_t *parameterSetCountOut,
+	int *NALUnitHeaderLengthOut)
+{
+	if (parameterSetCountOut != NULL)
+		*parameterSetCountOut = count;
+	if (NALUnitHeaderLengthOut != NULL)
+		*NALUnitHeaderLengthOut = nalLength;
+	if (parameterSetPointerOut != NULL)
+		*parameterSetPointerOut = found;
+	if (parameterSetSizeOut != NULL)
+		*parameterSetSizeOut = foundSize;
+	if (index >= count && (parameterSetPointerOut != NULL || parameterSetSizeOut != NULL))
+		return kCMFormatDescriptionBridgeError_InvalidParameter;
+	return noErr;
+}
+
 /* The parameter sets of an avcC atom among the extensions' sample description atoms. */
 OSStatus CMVideoFormatDescriptionGetH264ParameterSetAtIndex(CMFormatDescriptionRef videoDesc, size_t parameterSetIndex,
 	const uint8_t **parameterSetPointerOut, size_t *parameterSetSizeOut, size_t *parameterSetCountOut,
 	int *NALUnitHeaderLengthOut)
 {
-	CFDictionaryRef atoms = videoDesc ? (CFDictionaryRef)CMFormatDescriptionGetExtension(videoDesc,
-		kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms) : NULL;
-	if (atoms == NULL || CFGetTypeID(atoms) != CFDictionaryGetTypeID())
-		return kCMFormatDescriptionError_InvalidParameter;
-	CFDataRef avcC = CFDictionaryGetValue(atoms, CFSTR("avcC"));
-	if (avcC == NULL || CFGetTypeID(avcC) != CFDataGetTypeID() || CFDataGetLength(avcC) < 7)
+	CFDataRef avcC = parameterSetRecord(videoDesc, CFSTR("avcC"), 7);
+	if (avcC == NULL)
 		return kCMFormatDescriptionError_InvalidParameter;
 	const uint8_t *p = CFDataGetBytePtr(avcC), *end = p + CFDataGetLength(avcC);
 	int nalLength = (p[4] & 3) + 1;
@@ -244,38 +291,39 @@ OSStatus CMVideoFormatDescriptionGetH264ParameterSetAtIndex(CMFormatDescriptionR
 			p += 3;
 		}
 		unsigned n = kind == 0 ? (*p++ & 0x1f) : *p++;
-		for (unsigned i = 0; i < n; i++) {
-			if (end - p < 2)
-				return kCMFormatDescriptionError_InvalidParameter;
-			size_t size = ((size_t)p[0] << 8) | p[1];
-			p += 2;
-			if ((size_t)(end - p) < size)
-				return kCMFormatDescriptionError_InvalidParameter;
-			if (count++ == parameterSetIndex) {
-				found = p;
-				foundSize = size;
-			}
-			p += size;
-		}
+		if (!readParameterSets(&p, end, n, parameterSetIndex, &count, &found, &foundSize))
+			return kCMFormatDescriptionError_InvalidParameter;
 	}
-	if (parameterSetCountOut != NULL)
-		*parameterSetCountOut = count;
-	if (NALUnitHeaderLengthOut != NULL)
-		*NALUnitHeaderLengthOut = nalLength;
-	if (parameterSetPointerOut == NULL && parameterSetSizeOut == NULL)
-		return noErr;
-	if (parameterSetIndex >= count) {
-		if (parameterSetPointerOut != NULL)
-			*parameterSetPointerOut = NULL;
-		if (parameterSetSizeOut != NULL)
-			*parameterSetSizeOut = 0;
+	return returnParameterSet(found, foundSize, parameterSetIndex, count, nalLength, parameterSetPointerOut,
+		parameterSetSizeOut, parameterSetCountOut, NALUnitHeaderLengthOut);
+}
+
+/* The parameter sets of an hvcC atom, in arrays by their types */
+OSStatus CMVideoFormatDescriptionGetHEVCParameterSetAtIndex(CMFormatDescriptionRef videoDesc, size_t parameterSetIndex,
+	const uint8_t **parameterSetPointerOut, size_t *parameterSetSizeOut, size_t *parameterSetCountOut,
+	int *NALUnitHeaderLengthOut)
+{
+	CFDataRef hvcC = parameterSetRecord(videoDesc, CFSTR("hvcC"), 0);
+	if (hvcC == NULL)
+		return kCMFormatDescriptionError_InvalidParameter;
+	const uint8_t *p = CFDataGetBytePtr(hvcC), *end = p + CFDataGetLength(hvcC);
+	if (end - p < 23 || p[0] != 1)
 		return kCMFormatDescriptionBridgeError_InvalidParameter;
+	int nalLength = (p[21] & 3) + 1;
+	unsigned arrays = p[22];
+	const uint8_t *found = NULL;
+	size_t foundSize = 0, count = 0;
+	p += 23;
+	while (arrays-- > 0) {
+		if (end - p < 3)
+			return kCMFormatDescriptionBridgeError_InvalidParameter;
+		unsigned n = (unsigned)p[1] << 8 | p[2];
+		p += 3;
+		if (!readParameterSets(&p, end, n, parameterSetIndex, &count, &found, &foundSize))
+			return kCMFormatDescriptionBridgeError_InvalidParameter;
 	}
-	if (parameterSetPointerOut != NULL)
-		*parameterSetPointerOut = found;
-	if (parameterSetSizeOut != NULL)
-		*parameterSetSizeOut = foundSize;
-	return noErr;
+	return returnParameterSet(found, foundSize, parameterSetIndex, count, nalLength, parameterSetPointerOut,
+		parameterSetSizeOut, parameterSetCountOut, NALUnitHeaderLengthOut);
 }
 
 static void *copyBytes(const void *bytes, size_t size)
@@ -1007,6 +1055,22 @@ OSStatus CMSampleBufferCreateWithMakeDataReadyHandler(CFAllocatorRef allocator, 
 	return status;
 }
 
+/* Gives a copy the attachments of the samples from `first` on, each in a dictionary of its own, and those of the
+   buffer. */
+static void copyAttachments(CMSampleBufferRef original, CMSampleBufferRef copy, CMItemCount first)
+{
+	if (original->attachments != NULL) {
+		CFArrayRef attachments = CMSampleBufferGetSampleAttachmentsArray(copy, true);
+		for (CMItemCount i = 0; i < copy->numSamples; i++) {
+			CFMutableDictionaryRef dict = CFDictionaryCreateMutableCopy(NULL, 0,
+				CFArrayGetValueAtIndex(original->attachments, first + i));
+			CFArraySetValueAtIndex((CFMutableArrayRef)attachments, i, dict);
+			CFRelease(dict);
+		}
+	}
+	CMPropagateAttachments(original, copy);
+}
+
 /* The status codes and the readiness of a copy are the ones of macOS 26.7.3 (black-box).
    Test: tests/src/coremedia_sample_buffer_data.c */
 OSStatus CMSampleBufferCreateCopyWithNewTiming(CFAllocatorRef allocator, CMSampleBufferRef originalSBuf,
@@ -1029,16 +1093,7 @@ OSStatus CMSampleBufferCreateCopyWithNewTiming(CFAllocatorRef allocator, CMSampl
 	copy->dataReady = CMSampleBufferDataIsReady(originalSBuf);
 	if (!copy->dataReady)
 		copy->tracked = (CMSampleBufferRef)CFRetain(originalSBuf);
-	if (originalSBuf->attachments != NULL) {
-		CFArrayRef attachments = CMSampleBufferGetSampleAttachmentsArray(copy, true);
-		for (CMItemCount i = 0; i < originalSBuf->numSamples; i++) {
-			CFMutableDictionaryRef dict = CFDictionaryCreateMutableCopy(NULL, 0,
-				CFArrayGetValueAtIndex(originalSBuf->attachments, i));
-			CFArraySetValueAtIndex((CFMutableArrayRef)attachments, i, dict);
-			CFRelease(dict);
-		}
-	}
-	CMPropagateAttachments(originalSBuf, copy);
+	copyAttachments(originalSBuf, copy, 0);
 	*sampleBufferOut = copy;
 	return noErr;
 }
@@ -1383,6 +1438,19 @@ CFArrayRef CMSampleBufferGetSampleAttachmentsArray(CMSampleBufferRef sbuf, Boole
 	return sbuf->attachments;
 }
 
+/* The timing of one sample; a single entry for many samples gives the first one's, the others follow it. */
+static CMSampleTimingInfo timingOfSample(CMSampleBufferRef sbuf, CMItemCount index)
+{
+	CMSampleTimingInfo timing = sbuf->timing[sbuf->numTiming == 1 ? 0 : index];
+	if (sbuf->numTiming == 1 && CMTIME_IS_NUMERIC(timing.duration)) {
+		CMTime step = CMTimeMultiply(timing.duration, (int32_t)index);
+		timing.presentationTimeStamp = CMTimeAdd(timing.presentationTimeStamp, step);
+		if (CMTIME_IS_VALID(timing.decodeTimeStamp))
+			timing.decodeTimeStamp = CMTimeAdd(timing.decodeTimeStamp, step);
+	}
+	return timing;
+}
+
 /* Each sample in turn, as a sample buffer of its own sharing the data through a block buffer that
    refers to the parent's. */
 OSStatus CMSampleBufferCallForEachSample(CMSampleBufferRef sbuf,
@@ -1402,13 +1470,7 @@ OSStatus CMSampleBufferCallForEachSample(CMSampleBufferRef sbuf,
 	size_t offset = 0;
 	for (CMItemCount i = 0; i < sbuf->numSamples; i++) {
 		size_t size = sbuf->sizes[sbuf->numSizes == 1 ? 0 : i];
-		CMSampleTimingInfo timing = sbuf->timing[sbuf->numTiming == 1 ? 0 : i];
-		if (sbuf->numTiming == 1 && CMTIME_IS_NUMERIC(timing.duration)) {
-			CMTime step = CMTimeMultiply(timing.duration, (int32_t)i);
-			timing.presentationTimeStamp = CMTimeAdd(timing.presentationTimeStamp, step);
-			if (CMTIME_IS_VALID(timing.decodeTimeStamp))
-				timing.decodeTimeStamp = CMTimeAdd(timing.decodeTimeStamp, step);
-		}
+		CMSampleTimingInfo timing = timingOfSample(sbuf, i);
 		CMBlockBufferRef block = NULL;
 		OSStatus status = noErr;
 		size_t dataLength = CMBlockBufferGetDataLength(sbuf->dataBuffer);
@@ -1430,6 +1492,68 @@ OSStatus CMSampleBufferCallForEachSample(CMSampleBufferRef sbuf,
 			return status;
 		offset += size;
 	}
+	return noErr;
+}
+
+/* The new buffer refers to the data of the original, it does not copy the bytes. A range of a buffer that has no data
+   yet does not get the data attached to the original later, as with CMSampleBufferCreateCopyWithNewTiming.
+   QUIRK: the documentation says nothing about the ranges and buffers below. An empty range that starts at a sample
+   gives a buffer without samples and data, one that starts at the end is out of range, and a buffer with data but no
+   sample sizes is refused even for all its samples; planar audio with sizes is copied like any other. Black-box
+   observation on macOS 26.7.3 (tier 2). Test: tests/src/coremedia_sample_buffer_data.c */
+OSStatus CMSampleBufferCopySampleBufferForRange(CFAllocatorRef allocator, CMSampleBufferRef sbuf, CFRange sampleRange,
+	CMSampleBufferRef *sampleBufferOut)
+{
+	if (sampleBufferOut != NULL)
+		*sampleBufferOut = NULL;
+	if (sbuf == NULL || sampleBufferOut == NULL)
+		return kCMSampleBufferError_RequiredParameterMissing;
+	CMItemCount first = sampleRange.location, count = sampleRange.length;
+	if (first < 0 || count < 0 || first >= sbuf->numSamples || count > sbuf->numSamples - first)
+		return kCMSampleBufferError_SampleIndexOutOfRange;
+	Boolean whole = count == sbuf->numSamples;
+	if (sbuf->dataBuffer != NULL && sbuf->numSizes == 0)
+		return kCMSampleBufferError_BufferHasNoSampleSizes;
+
+	// one entry stays one entry, at the time of the first sample of the range
+	CMSampleTimingInfo firstTiming;
+	const CMSampleTimingInfo *timing = NULL;
+	CMItemCount numTiming = 0;
+	if (count != 0 && sbuf->numTiming == 1) {
+		firstTiming = timingOfSample(sbuf, first);
+		timing = &firstTiming;
+		numTiming = 1;
+	} else if (count != 0 && sbuf->numTiming > 1) {
+		timing = sbuf->timing + first;
+		numTiming = count;
+	}
+	OSStatus status;
+	struct opaqueCMSampleBuffer *copy = newSampleBuffer(allocator, sbuf->formatDescription, count, numTiming, timing,
+		count == 0 ? 0 : sbuf->numSizes > 1 ? count : sbuf->numSizes, sbuf->numSizes > 1 ? sbuf->sizes + first : sbuf->sizes, &status);
+	if (copy == NULL)
+		return status;
+	if (sbuf->dataBuffer != NULL && count != 0 && whole) {
+		copy->dataBuffer = (CMBlockBufferRef)CFRetain(sbuf->dataBuffer);
+	} else if (sbuf->dataBuffer != NULL && count != 0) {
+		size_t offset = 0, length = 0;
+		for (CMItemCount i = 0; i < first + count; i++) {
+			size_t size = sbuf->sizes[sbuf->numSizes == 1 ? 0 : i];
+			*(i < first ? &offset : &length) += size;
+		}
+		status = length == 0 ? newBlockBuffer(NULL, 0, &copy->dataBuffer)
+			: CMBlockBufferCreateWithBufferReference(NULL, sbuf->dataBuffer, offset, length, 0, &copy->dataBuffer);
+		if (status != noErr) {
+			CFRelease(copy);
+			return status;
+		}
+	}
+	if (sbuf->imageBuffer != NULL)
+		copy->imageBuffer = (CVImageBufferRef)CFRetain(sbuf->imageBuffer);
+	copy->dataReady = CMSampleBufferDataIsReady(sbuf);
+	if (!copy->dataReady)
+		copy->tracked = (CMSampleBufferRef)CFRetain(sbuf);
+	copyAttachments(sbuf, copy, first);
+	*sampleBufferOut = copy;
 	return noErr;
 }
 

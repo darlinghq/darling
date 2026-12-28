@@ -2,13 +2,17 @@
 //
 // A pure Carbon process (no AppKit): the events of the process's CoreGraphics event stream reach
 // the Carbon event loop. A thread that waits in ReceiveNextEvent, RunCurrentEventLoop or
-// RunApplicationEventLoop reads what CGEventPost() posted, from any thread, after the event taps
-// have seen it, and finds it in the main queue as a Carbon event of the right class, kind and
-// parameters; mouse moves coalesce (adding up their deltas); the handlers of the application target run in
-// RunApplicationEventLoop. Also, HIToolbox sits on CoreGraphics and does not depend on AppKit.
+// RunApplicationEventLoop reads what the process posted to itself with CGEventPostToPid(), from any
+// thread, after the event taps of the annotated session have seen it, and finds it in the main queue
+// as a Carbon event of the right class, kind and parameters; mouse moves coalesce (adding up their
+// deltas); the handlers of the application target run in RunApplicationEventLoop. Also, HIToolbox sits
+// on CoreGraphics and does not depend on AppKit.
 //
-// Darling's behaviour: on macOS the posting of events needs the accessibility permission, and an
-// event that is only posted goes nowhere. The program is for Darling.
+// The events are posted to the process and not with CGEventPost(): that one gives them to the window
+// system, which sends them to the window under the pointer or with the focus, and this program has none.
+//
+// Darling's behaviour: on macOS the posting of events needs the accessibility permission. The program is
+// for Darling.
 #include <Carbon/Carbon.h>
 #include <ApplicationServices/ApplicationServices.h>
 #include <dlfcn.h>
@@ -29,7 +33,7 @@ static int failures;
 
 static void post(CGEventRef event)
 {
-	CGEventPost(kCGSessionEventTap, event);
+	CGEventPostToPid(getpid(), event);
 	CFRelease(event);
 }
 
@@ -347,7 +351,7 @@ static CGEventRef tapCallback(CGEventTapProxy proxy, CGEventType type, CGEventRe
 
 static void testTap(void)
 {
-	CFMachPortRef port = CGEventTapCreate(kCGSessionEventTap, kCGHeadInsertEventTap, kCGEventTapOptionDefault,
+	CFMachPortRef port = CGEventTapCreate(kCGAnnotatedSessionEventTap, kCGHeadInsertEventTap, kCGEventTapOptionDefault,
 		CGEventMaskBit(kCGEventLeftMouseDown) | CGEventMaskBit(kCGEventLeftMouseUp), tapCallback, NULL);
 
 	CHECK(port != NULL);
