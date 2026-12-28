@@ -136,7 +136,7 @@ add_test(NAME classic_nm1_check COMMAND ${Python3_EXECUTABLE} -B -I ${CLASSIC_RO
 # classic_glue_mocks.c holds weak stand-ins of every Darling function the glue calls (a test's own definition replaces one), and the
 # record of the last call they made (classic_mock_last), for the tests that run 68k code through the glue (check_glue_68k.c).
 add_library(classic_glue STATIC classic_glue.c classic_adb.c classic_callback.c classic_callable.c classic_gestalt.c classic_events.c classic_strings.c classic_fixconv.c classic_toolutil.c ${CLASSIC_GEN_DIR}/classic_glue_gen.c
-	classic_components.c ${CLASSIC_TESTS}/component_mocks.c ${CLASSIC_GEN_DIR}/classic_glue_mocks.c)
+	classic_components.c ${CLASSIC_TESTS}/component_mocks.c ${CLASSIC_TESTS}/vbl_mocks.c ${CLASSIC_GEN_DIR}/classic_glue_mocks.c)
 add_dependencies(classic_glue classic_gen_tables)
 # -pthread, not find_package(Threads): see src/libpef/tests/CMakeLists.txt (FindThreads can fail under the Darwin target flags).
 target_compile_options(classic_glue PUBLIC -pthread)

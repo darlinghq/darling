@@ -794,6 +794,17 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 	}
 	if (host->observe_mouse != NULL)
 		host->observe_mouse(host->ctx, classic_mouse_observe);
+	/* programs walk the VBL queue through low memory (Inside Macintosh: Processes, "Vertical Retrace Manager", VBLQueue), so it lives there */
+	{
+		uint8_t *header = classic_lowmem_at(&l->img, "VBLQueue", 10, &e);
+
+		if (header == NULL) {
+			classic_launch_free(l);
+			res_guard_restore(&guard, 1);
+			return fail(&io, e.message);
+		}
+		classic_tb_set_vbl_header(classic_tb_process(), header);
+	}
 	classic_vbl_bind(&l->env);
 	classic_callable_install();
 	classic_sound_bind(&l->env);
