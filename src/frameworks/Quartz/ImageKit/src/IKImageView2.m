@@ -110,12 +110,13 @@
     }
 }
 
-// Not through -setZoomFactor:, which Preview overrides to call this method.
+// Not through the simpler setters: Preview overrides -setZoomFactor: to call this method.
 - (void)setZoomFactor:(CGFloat)zoomFactor centeredAtImagePoint:(NSPoint)point
     animate:(BOOL)animate stickyFit:(BOOL)stickyFit
 {
     if (stickyFit) {
-        [self setStickyZoomToFit: YES];
+        _canvas->_autoresizes = YES;
+        [_canvas zoomToFit];
     } else {
         [_canvas setZoomFactor: zoomFactor center: NULL];
         [self ik_centerImagePoint: point];

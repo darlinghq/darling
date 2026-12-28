@@ -302,6 +302,12 @@ static void testView2(CGImageRef image)
 	[self setZoomFactor: zoomFactor centeredAtImagePoint: [self convertPointToImage: NSMakePoint(100, 50)]
 		animate: NO stickyFit: NO];
 }
+- (void)setStickyZoomToFit:(BOOL)flag
+{
+	if (++calls > 3)
+		return;
+	[self setZoomFactor: 1 centeredAtImagePoint: NSZeroPoint animate: NO stickyFit: flag];
+}
 @end
 
 static void testPreview(CGImageRef image)
@@ -370,6 +376,8 @@ static void testPreview(CGImageRef image)
 	CHECK(zooming->calls == 0 && near([zooming zoomFactor], 20));
 	[zooming setZoomFactor: 10];
 	CHECK(zooming->calls == 1 && near([zooming zoomFactor], 10));
+	[zooming setStickyZoomToFit: YES];
+	CHECK(zooming->calls == 2 && near([zooming zoomFactor], 5) && [zooming stickyZoomToFit]);
 	// A center far outside the picture means there is none.
 	[zooming setImageURL: url imageAtIndex: 0 withDisplayProperties:
 		[NSDictionary dictionaryWithObjectsAndKeys: twenty, kIKInitialZoomFactor, no, kIKKeepZoomToFitSticky, nil]];
