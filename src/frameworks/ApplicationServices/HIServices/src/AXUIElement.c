@@ -16,18 +16,9 @@
  You should have received a copy of the GNU General Public License
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
-#include <HIServices/AXUIElement.h>
-#include <CoreFoundation/CFRuntime.h>
+#include "AXUIElementInternal.h"
 #include <pthread.h>
 #include <unistd.h>
-
-struct __AXUIElement {
-	CFRuntimeBase base;
-	Boolean systemWide;
-	pid_t pid;
-	// Seconds to wait for an answer, 0 for globalTimeout
-	float timeout;
-};
 
 // 0 for the default
 static float globalTimeout;
@@ -35,13 +26,13 @@ static float globalTimeout;
 static Boolean elementEqual(CFTypeRef a, CFTypeRef b)
 {
 	const struct __AXUIElement *x = a, *y = b;
-	return x->systemWide == y->systemWide && x->pid == y->pid;
+	return x->systemWide == y->systemWide && x->pid == y->pid && x->token == y->token && x->pidVersion == y->pidVersion;
 }
 
 static CFHashCode elementHash(CFTypeRef cf)
 {
 	const struct __AXUIElement *element = cf;
-	return element->pid;
+	return element->pid + (CFHashCode) element->token * 31;
 }
 
 static CFStringRef elementCopyDescription(CFTypeRef cf)
@@ -49,7 +40,9 @@ static CFStringRef elementCopyDescription(CFTypeRef cf)
 	const struct __AXUIElement *element = cf;
 	if (element->systemWide)
 		return CFStringCreateWithFormat(NULL, NULL, CFSTR("<AXUIElement System Wide %p>"), cf);
-	return CFStringCreateWithFormat(NULL, NULL, CFSTR("<AXUIElement Application %p> {pid=%d}"), cf, element->pid);
+	if (element->token == 0)
+		return CFStringCreateWithFormat(NULL, NULL, CFSTR("<AXUIElement Application %p> {pid=%d}"), cf, element->pid);
+	return CFStringCreateWithFormat(NULL, NULL, CFSTR("<AXUIElement %p> {pid=%d}"), cf, element->pid);
 }
 
 static const CFRuntimeClass elementClass = {
@@ -70,7 +63,7 @@ CFTypeID AXUIElementGetTypeID(void)
 	return elementTypeID;
 }
 
-static AXUIElementRef createElement(Boolean systemWide, pid_t pid)
+static AXUIElementRef createElement(Boolean systemWide, pid_t pid, UInt32 pidVersion, uint64_t token)
 {
 	struct __AXUIElement *element = (struct __AXUIElement *) _CFRuntimeCreateInstance(NULL,
 		AXUIElementGetTypeID(), sizeof(struct __AXUIElement) - sizeof(CFRuntimeBase), NULL);
@@ -78,6 +71,8 @@ static AXUIElementRef createElement(Boolean systemWide, pid_t pid)
 		return NULL;
 	element->systemWide = systemWide;
 	element->pid = pid;
+	element->token = token;
+	element->pidVersion = pidVersion;
 	element->timeout = 0;
 	return element;
 }
@@ -85,12 +80,17 @@ static AXUIElementRef createElement(Boolean systemWide, pid_t pid)
 // The process does not have to exist: requests to the element fail then
 AXUIElementRef AXUIElementCreateApplication(pid_t pid)
 {
-	return createElement(false, pid);
+	return createElement(false, pid, 0, 0);
+}
+
+AXUIElementRef axElementCreate(pid_t pid, UInt32 pidVersion, uint64_t token)
+{
+	return createElement(false, pid, token != 0 ? pidVersion : 0, token);
 }
 
 AXUIElementRef AXUIElementCreateSystemWide(void)
 {
-	return createElement(true, 0);
+	return createElement(true, 0, 0, 0);
 }
 
 static Boolean isElement(AXUIElementRef element)

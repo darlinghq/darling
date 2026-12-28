@@ -14,6 +14,7 @@ set(FRAMEWORK_VERSION "A")
 generate_sdk_framework(ReminderKit
 	VERSION ${FRAMEWORK_VERSION}
 	HEADER "include/ReminderKit"
+	MODULE_MAP "module.modulemap"
 	PRIVATE
 )
 

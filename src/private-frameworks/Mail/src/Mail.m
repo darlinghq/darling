@@ -356,6 +356,35 @@ MAIL_FWD_CLASS(MFLibraryIMAPStore)
 }
 @end
 
+@implementation MFSpecialMailbox (Shared)
+static MFSpecialMailbox *specialMailbox(Class cls, SEL selector, NSString *name)
+{
+	MFSpecialMailbox *mailbox = DarlingStubSharedObjectForSelector(cls, selector);
+	objc_setAssociatedObject(mailbox, @selector(displayName), name, OBJC_ASSOCIATION_RETAIN);
+	objc_setAssociatedObject(mailbox, @selector(persistentUIIdentifier), NSStringFromSelector(selector), OBJC_ASSOCIATION_RETAIN);
+	return mailbox;
+}
++ (MFSpecialMailbox *)inboxMailbox { return specialMailbox(self, _cmd, @"Inbox"); }
++ (MFSpecialMailbox *)outboxMailbox { return specialMailbox(self, _cmd, @"Outbox"); }
++ (MFSpecialMailbox *)draftsMailbox { return specialMailbox(self, _cmd, @"Drafts"); }
++ (MFSpecialMailbox *)sentMessagesMailbox { return specialMailbox(self, _cmd, @"Sent"); }
++ (MFSpecialMailbox *)junkMailbox { return specialMailbox(self, _cmd, @"Junk"); }
++ (MFSpecialMailbox *)trashMailbox { return specialMailbox(self, _cmd, @"Trash"); }
++ (MFSpecialMailbox *)archiveMailbox { return specialMailbox(self, _cmd, @"Archive"); }
++ (MFSpecialMailbox *)flagsMailbox { return specialMailbox(self, _cmd, @"Flagged"); }
++ (MFSpecialMailbox *)VIPSendersMailbox { return specialMailbox(self, _cmd, @"VIPs"); }
++ (MFSpecialMailbox *)readLaterMailbox { return specialMailbox(self, _cmd, @"Read Later"); }
++ (MFSpecialMailbox *)followUpMailbox { return specialMailbox(self, _cmd, @"Follow Up"); }
++ (MFSpecialMailbox *)sendLaterMailbox { return specialMailbox(self, _cmd, @"Send Later"); }
+- (NSString *)displayName { return objc_getAssociatedObject(self, @selector(displayName)); }
+- (NSString *)displayNameUsingAccountNameIfSpecial:(BOOL)useAccountName allowOrphanedAlertString:(BOOL)allowAlert { return self.displayName; }
+- (NSString *)persistentUIIdentifier { return objc_getAssociatedObject(self, @selector(persistentUIIdentifier)); }
+- (BOOL)isSpecialMailbox { return self.persistentUIIdentifier != nil; }
+- (BOOL)isDraftsMailbox { return [self.persistentUIIdentifier isEqual:@"draftsMailbox"]; }
+- (BOOL)isOutbox { return [self.persistentUIIdentifier isEqual:@"outboxMailbox"]; }
+- (BOOL)isSentMailbox { return [self.persistentUIIdentifier isEqual:@"sentMessagesMailbox"]; }
+@end
+
 @implementation MFSnippetManager (Shared)
 + (MFSnippetManager *)sharedInstance { return DarlingStubSharedObject(self); }
 @end

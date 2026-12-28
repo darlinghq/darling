@@ -50,6 +50,8 @@ darling_guest_test(launchservicesd_malformed_requests LIBRARIES CoreFoundation)
 darling_guest_test(launchservices_open_relative_path LIBRARIES AppKit CoreServices)
 # LaunchServices: the kind of a file without an extension follows its Finder type
 darling_guest_test(launchservices_kind_type_code ARC LIBRARIES Foundation CoreServices)
+# File Manager: the startup volume as a classic program sees it (the parameter block calls exist only in the 32-bit interfaces)
+darling_guest_test(file_manager_classic_volume ARCHS i386 LIBRARIES CoreServices)
 # Icon Services and NSWorkspace: the icons in the resources of a file of the classic Mac OS
 darling_guest_test(classic_file_icon LIBRARIES AppKit ApplicationServices CoreServices)
 
@@ -66,11 +68,17 @@ endforeach()
 # LaunchServices: the accessibility ports that launchservicesd keeps
 darling_guest_test(launchservices_accessibility_ports LIBRARIES CoreServices CoreFoundation)
 
+# HIServices: the encoding of accessibility messages between processes
+darling_guest_test(accessibility_codec LIBRARIES ApplicationServices CoreFoundation)
+
 # HIToolbox: a window has at most one activate event waiting for the program
 darling_guest_test(classic_activate_events DISPLAY ARCHS i386 LIBRARIES Carbon)
 
 # QuickDraw: what a picture records of CopyBits
 darling_guest_test(qd_picture_bitmap_copy ARCHS i386 LIBRARIES Carbon)
+
+# QuickDraw: CopyBits under complex regions, scaled and overlapping
+darling_guest_test(qd_copybits_clip_scale ARCHS i386 LIBRARIES Carbon)
 
 # HIToolbox: the last selected window stays active whenever the window system reports the focus
 darling_guest_test(carbon_select_window_focus DISPLAY LIBRARIES Carbon)
@@ -87,6 +95,7 @@ darling_guest_test(carbon_dialog_default_button DISPLAY ARCHS i386 LIBRARIES Car
 
 # HIToolbox: a window that comes in front on the classic screen has its own background
 darling_guest_test(classic_screen_dialog DISPLAY ARCHS i386 LIBRARIES Carbon)
+darling_guest_test(classic_unexpected_quit DISPLAY)
 if (TARGET classic_screen_dialog_i386)
 	target_link_options(classic_screen_dialog_i386 PRIVATE -Wl,-sdk_version,10.5)
 endif()
@@ -94,6 +103,7 @@ endif()
 # UIFoundation: NSLayoutManager lays out bidirectional text in display order
 darling_guest_test(uifoundation_bidi_layout DISPLAY LIBRARIES AppKit)
 darling_guest_test(uifoundation_justified_last_line DISPLAY LIBRARIES AppKit)
+darling_guest_test(uifoundation_rtl_trailing_space DISPLAY LIBRARIES AppKit)
 darling_guest_test(uifoundation_justified_bidi DISPLAY LIBRARIES AppKit)
 darling_guest_test(uifoundation_emoji_sequences DISPLAY LIBRARIES AppKit)
 # UIFoundation: the flow layout keeps three private options that lay out nothing
@@ -395,9 +405,11 @@ foreach (entry IN ITEMS
 		"quartzcore_corner_radii_equal|cocotron/tests/quartzcore-corner-radii-equal.m|QuartzCore|"
 		"quartzcore_emitter_cell_key_paths|cocotron/tests/quartzcore-emitter-cell-key-paths.m|CoreGraphics,QuartzCore|"
 		"quartzcore_emitter_cell|cocotron/tests/quartzcore-emitter-cell.m|AppKit,CoreGraphics,QuartzCore|"
+		"quartzcore_layer_lifetime|cocotron/tests/quartzcore-layer-lifetime.m|Foundation,CoreGraphics,OpenGL,QuartzCore|DISPLAY"
 		"quartzcore_layer_mask|cocotron/tests/quartzcore-layer-mask.m|CoreGraphics,OpenGL,QuartzCore|"
 		"quartzcore_layer_own_surface_copy|cocotron/tests/quartzcore-layer-own-surface-copy.m|CoreGraphics,QuartzCore|"
 		"quartzcore_layer_shadow|cocotron/tests/quartzcore-layer-shadow.m|CoreGraphics,OpenGL,QuartzCore|"
+		"quartzcore_layer_threads|cocotron/tests/quartzcore-layer-threads.m|Foundation,CoreGraphics,OpenGL,QuartzCore|DISPLAY"
 		"quartzcore_metal_layer_busy_main_thread|cocotron/tests/quartzcore-metal-layer-busy-main-thread.m|AppKit,CoreGraphics,Metal,QuartzCore|DISPLAY"
 		"quartzcore_metal_layer_no_window|cocotron/tests/quartzcore-metal-layer-no-window.m|AppKit,CoreGraphics,Metal,QuartzCore|DISPLAY"
 		"quartzcore_named_key_paths|cocotron/tests/quartzcore-named-key-paths.m|CoreGraphics,QuartzCore|"
@@ -481,6 +493,7 @@ foreach (entry IN ITEMS
 		"coregraphics_font_smoothing_baseline|cocotron/tests/coregraphics-font-smoothing-baseline.m|Foundation,ApplicationServices|"
 		"coregraphics_pdf_form_limits|cocotron/tests/coregraphics-pdf-form-limits.m|Foundation,CoreGraphics|"
 		"quartzcore_shadow_reuse|cocotron/tests/quartzcore-shadow-reuse.m|Foundation,QuartzCore,OpenGL,CoreGraphics|DISPLAY"
+		"quartzcore_shadow_shapes|cocotron/tests/quartzcore-shadow-shapes.m|Foundation,QuartzCore,OpenGL,CoreGraphics|DISPLAY"
 		"foundation_nsbundle_localizations_matching|foundation/tests/nsbundle-localizations-matching.m|Foundation|"
 		"foundation_nsbundle_principal_class_main|foundation/tests/nsbundle-principal-class-main.m|Foundation|"
 		"foundation_nsfilehandle_handler_when_closed|foundation/tests/nsfilehandle-handler-when-closed.m|Foundation|"
@@ -525,7 +538,43 @@ foreach (entry IN ITEMS
 		"appkit_visual_format|cocotron/tests/appkit-visual-format.m|Foundation,AppKit|DISPLAY"
 		"xpc_string_wire|libxpc/test/string-wire.c||"
 		"appkit_box_content_view|cocotron/tests/appkit-box-content-view.m|AppKit|DISPLAY"
-		"appkit_nib_custom_view_attributes|cocotron/tests/appkit-nib-custom-view-attributes.m|AppKit,QuartzCore|DISPLAY")
+		"appkit_nib_custom_view_attributes|cocotron/tests/appkit-nib-custom-view-attributes.m|AppKit,QuartzCore|DISPLAY"
+		"coregraphics_style_create_shadow|cocotron/tests/coregraphics-style-create-shadow.c|CoreGraphics,CoreFoundation|"
+		"coregraphics_cgs_event_port|cocotron/tests/coregraphics-cgs-event-port.m|AppKit,CoreGraphics|DISPLAY"
+		"coregraphics_targa_image_source|cocotron/tests/coregraphics-targa-image-source.m|CoreGraphics,ImageIO,CoreFoundation|"
+		"appkit_ci_color_from_ns_color|cocotron/tests/appkit-ci-color-from-ns-color.m|AppKit,QuartzCore|DISPLAY"
+		"appkit_accessibility_value_types|cocotron/tests/appkit-accessibility-value-types.m|AppKit|DISPLAY"
+		"appkit_textview_accessibility_element|cocotron/tests/appkit-textview-accessibility-element.m|AppKit|DISPLAY"
+		"appkit_subview_change_cost|cocotron/tests/appkit-subview-change-cost.m|AppKit,QuartzCore|DISPLAY"
+		"quartzcore_filter_key_paths|cocotron/tests/quartzcore-filter-key-paths.m|QuartzCore,CoreImage|"
+		"quartzcore_layer_filters|cocotron/tests/quartzcore-layer-filters.m|Foundation,CoreGraphics,CoreImage,OpenGL,QuartzCore|DISPLAY"
+		"foundation_nsxml_resolve_namespaces|foundation/tests/nsxml-resolve-namespaces.m|Foundation|"
+		"xnu_sendfile_no_sigpipe|xnu/darling/tests/sendfile-no-sigpipe.c||"
+		"xnu_siginfo_handler|xnu/darling/tests/siginfo-handler.c||"
+		"libxpc_listener_cancel_ends_peers|libxpc/test/listener-cancel-ends-peers.c||"
+		"libkqueue_kevent_interrupted_timeout|libkqueue/tests/kevent-interrupted-timeout.c||"
+		"network_nw_framer_message|libnetwork/tests/nw-framer-message.c|Network|"
+		"network_nw_framer_not_ready|libnetwork/tests/nw-framer-not-ready.c|Network|"
+		"network_nw_framer_object_values|libnetwork/tests/nw-framer-object-values.m|Network|"
+		"appkit_accessibility_actions|cocotron/tests/appkit-accessibility-actions.m|AppKit|DISPLAY"
+		"appkit_collection_view_display_calls|cocotron/tests/appkit-collection-view-display-calls.m|AppKit|DISPLAY"
+		"appkit_light_system_font|cocotron/tests/appkit-light-system-font.m|AppKit|DISPLAY"
+		"appkit_menu_keys_empty_submenu|cocotron/tests/appkit-menu-keys-empty-submenu.m|AppKit|DISPLAY"
+		"appkit_popover_touchbar_item|cocotron/tests/appkit-popover-touchbar-item.m|AppKit|DISPLAY"
+		"appkit_secure_event_input|cocotron/tests/appkit-secure-event-input.m|AppKit,Carbon|DISPLAY"
+		"appkit_segmented_control_alignment|cocotron/tests/appkit-segmented-control-alignment.m|AppKit|DISPLAY"
+		"appkit_system_symbol_glyphs|cocotron/tests/appkit-system-symbol-glyphs.m|AppKit|DISPLAY"
+		"appkit_table_column_autobinding|cocotron/tests/appkit-table-column-autobinding.m|AppKit|DISPLAY"
+		"appkit_table_scroll_document|cocotron/tests/appkit-table-scroll-document.m|AppKit|DISPLAY"
+		"appkit_table_view_reuse|cocotron/tests/appkit-table-view-reuse.m|AppKit|DISPLAY"
+		"appkit_touchbar_customization|cocotron/tests/appkit-touchbar-customization.m|AppKit|DISPLAY"
+		"appkit_unbound_keys_insert_nothing|cocotron/tests/appkit-unbound-keys-insert-nothing.m|AppKit|DISPLAY"
+		"appkit_window_application_defined_event|cocotron/tests/appkit-window-application-defined-event.m|AppKit|DISPLAY"
+		"appkit_argument_documents_non_document_apps|cocotron/tests/appkit-argument-documents-non-document-apps.m|AppKit|DISPLAY"
+		"quartzcore_metal_layer_change_while_rendering|cocotron/tests/quartzcore-metal-layer-change-while-rendering.m|AppKit,Metal,QuartzCore|DISPLAY"
+		"xnu_terminal_stop|xnu/darling/tests/terminal-stop.c||"
+		"xnu_sigcont_handler|xnu/darling/tests/sigcont-handler.c||"
+		"darlingserver_raise_stop|darlingserver/tests/raise-stop.c||")
 	string(REPLACE "|" ";" entry "${entry};")
 	list(GET entry 0 name)
 	list(GET entry 1 source)
@@ -564,6 +613,13 @@ foreach (entry IN ITEMS
 		add_test(NAME ${target} COMMAND ${runner} $<TARGET_FILE:${target}>)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
 	endforeach()
+endforeach()
+
+# sys/socket.h declares sendfile() only without _POSIX_C_SOURCE. Undeclared, a 32-bit program passes its offset as an int.
+foreach (arch IN ITEMS x86_64 i386)
+	if (TARGET xnu_sendfile_no_sigpipe_${arch})
+		target_compile_options(xnu_sendfile_no_sigpipe_${arch} PRIVATE -U_POSIX_C_SOURCE)
+	endif()
 endforeach()
 
 # With the capture backend built in, a capture can still fail where access is granted.
@@ -755,6 +811,7 @@ darling_guest_test(auhal_buffer_frame_size_range LIBRARIES AudioToolbox AudioUni
 darling_guest_test(audioconverter_surplus ARCHS x86_64 i386 arm64 LIBRARIES AudioToolbox CoreFoundation)
 darling_guest_test(audioconverter_fill_buffer ARCHS x86_64 i386 arm64 LIBRARIES AudioToolbox CoreFoundation)
 darling_guest_test(audiounit_surplus_render ARCHS x86_64 i386 arm64 LIBRARIES AudioToolbox AudioUnit CoreFoundation)
+darling_guest_test(audiounit_callback_buffer ARCHS x86_64 i386 arm64 LIBRARIES AudioToolbox AudioUnit CoreFoundation)
 
 # libsqlite3
 darling_guest_test(sqlite_wal_synchronous LIBRARIES sqlite3)
@@ -1072,6 +1129,26 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET AuthenticationServices_x86_64)
 	set_tests_properties(authenticationservices_swift_x86_64 PROPERTIES TIMEOUT 120)
 endif()
 
+# The Swift API of CoreSpotlight
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET CoreSpotlight_x86_64 AND TARGET swiftFoundation)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	add_darling_swift_object(corespotlight_swift_test
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/corespotlight_swift_results.swift"
+		MODULES CoreSpotlight Foundation
+		FLAGS -DDARLING)
+	add_darling_executable(corespotlight_swift_results_x86_64 ARCHS x86_64 SOURCES ${corespotlight_swift_test_OBJECT})
+	set_target_properties(corespotlight_swift_results_x86_64 PROPERTIES LINKER_LANGUAGE C)
+	set_property(TARGET corespotlight_swift_results_x86_64 APPEND_STRING PROPERTY LINK_FLAGS
+		" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+	add_dependencies(corespotlight_swift_results_x86_64 CoreSpotlight swiftFoundation)
+	target_link_libraries(corespotlight_swift_results_x86_64 CoreSpotlight Foundation objc
+		"${swift_dir}/libswiftCore.dylib" swiftFoundation)
+	add_test(NAME corespotlight_swift_results_x86_64
+		COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:corespotlight_swift_results_x86_64>)
+	set_tests_properties(corespotlight_swift_results_x86_64 PROPERTIES TIMEOUT 120)
+endif()
+
 # The Swift API of CloudKitCode
 if (SWIFT_TOOLCHAIN_FOUND AND TARGET CloudKit_x86_64 AND TARGET swiftCloudKit AND TARGET swiftCloudKitCode)
 	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
@@ -1196,6 +1273,30 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftTelephonyUtilities AND "x86_64" IN_LIS
 	set_tests_properties(telephonyutilities_swift_x86_64 PROPERTIES TIMEOUT 120)
 endif()
 
+# What RemindersAppIntents answers without reminders
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftRemindersAppIntents AND "x86_64" IN_LIST DARLING_ARCHS)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	set(rai_dir "${CMAKE_SOURCE_DIR}/src/private-frameworks/RemindersAppIntents")
+	add_darling_swift_object(remindersappintents_swift_test PROGRAM
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/reminders_appintents_swift.swift"
+		MODULES Foundation AppKit AppIntents RemindersAppIntents
+		FLAGS
+			-Xcc -fmodule-map-file=${rai_dir}/shims/module.modulemap
+			-Xcc -I${rai_dir}/../ReminderKit/include
+			-D DARLING)
+	add_darling_executable(remindersappintents_swift_x86_64 ARCHS x86_64 SOURCES ${remindersappintents_swift_test_OBJECT})
+	set_target_properties(remindersappintents_swift_x86_64 PROPERTIES LINKER_LANGUAGE C)
+	set_property(TARGET remindersappintents_swift_x86_64 APPEND_STRING PROPERTY LINK_FLAGS
+		" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+	add_dependencies(remindersappintents_swift_x86_64 swiftRemindersAppIntents swiftFoundation)
+	target_link_libraries(remindersappintents_swift_x86_64 swiftRemindersAppIntents swiftAppIntents swiftAppKit Foundation
+		ReminderKit objc "${swift_dir}/libswiftCore.dylib" "${swift_dir}/libswift_Concurrency.dylib" swiftFoundation)
+	add_test(NAME remindersappintents_swift_x86_64
+		COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:remindersappintents_swift_x86_64>)
+	set_tests_properties(remindersappintents_swift_x86_64 PROPERTIES TIMEOUT 120)
+endif()
+
 # Handles of LiveCommunicationKit
 if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftLiveCommunicationKit AND DARLING_ARCHS_64BIT)
 	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
@@ -1309,6 +1410,9 @@ darling_guest_test(image_data_sections_words ARCHS i386)
 
 # AGL: textures from the windows of other contexts
 darling_guest_test(agl_surface_texture DISPLAY LIBRARIES Carbon AGL OpenGL)
+
+# AGL: renderer information is CGL's
+darling_guest_test(agl_renderer_info DISPLAY LIBRARIES Carbon AGL OpenGL)
 
 # AppKit: a Cocoa window's WindowRef works with AGL
 darling_guest_test(appkit_window_ref DISPLAY LIBRARIES Cocoa Carbon AGL OpenGL CoreGraphics)
@@ -1550,6 +1654,8 @@ if (TARGET AppleMediaServicesUI AND TARGET swiftAppKit AND "x86_64" IN_LIST DARL
 		MODULES AppKit Foundation
 		SUBDIR_MODULES AppleMediaServicesUI/AppleMediaServicesUI
 		FLAGS -Xcc "-fmodule-map-file=${CMAKE_SOURCE_DIR}/src/private-frameworks/AppleMediaServicesUI/swift/shims/module.modulemap"
+			-Xcc "-fmodule-map-file=${CMAKE_SOURCE_DIR}/src/private-frameworks/AppleMediaServices/swift/shims/module.modulemap"
+			-Xcc "-I${CMAKE_SOURCE_DIR}/src/private-frameworks/AppleMediaServices/swift/shims"
 			-Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols)
 	add_darling_executable(applemediaservicesui_swift_x86_64 ARCHS x86_64 SOURCES ${applemediaservicesui_swift_test_OBJECT})
 	set_target_properties(applemediaservicesui_swift_x86_64 PROPERTIES LINKER_LANGUAGE C)
@@ -1804,6 +1910,14 @@ if (TARGET CalendarFoundation AND DARLING_ARCHS_64BIT)
 		target_link_libraries(${target} system objc Foundation CalendarFoundation)
 		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+
+		set(target calendarfoundation_runtime_test_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/calendarfoundation_runtime.m)
+		target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}/src/private-frameworks/CalendarFoundation/include")
+		target_compile_options(${target} PRIVATE -fno-objc-arc)
+		target_link_libraries(${target} system objc Foundation CalendarFoundation)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
 	endforeach()
 endif()
 
@@ -1919,6 +2033,37 @@ endif()
 # Private names of Mac Catalyst frameworks that single applications link (64-bit only)
 if (TARGET MessageUI AND TARGET IntentsUI)
 	darling_guest_test(apps_private_catalyst_names ARCHS x86_64)
+endif()
+
+# The names of EventKit, CalendarLink and CalendarUIKitInternal that are Swift
+if (TARGET swiftCalendarLink AND TARGET swiftCalendarUIKitInternal)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	add_darling_swift_object(calendar_leftovers_test PROGRAM
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/calendar_leftovers.swift"
+		MODULES Foundation EventKit CalendarLink CalendarUIKitInternal
+		FLAGS -Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols
+			-F "${DARLING_SWIFT_SDK}/System/Library/PrivateFrameworks")
+	set(previous)
+	foreach (arch IN ITEMS x86_64 arm64)
+		if (NOT arch IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
+		set(target calendar_leftovers_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${calendar_leftovers_test_OBJECT})
+		set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C)
+		if (previous)
+			add_dependencies(${target} ${previous}) # they share the Swift object
+		endif()
+		set(previous ${target})
+		set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+		add_dependencies(${target} swiftCalendarLink swiftCalendarUIKitInternal EventKit ReminderKit swiftFoundation)
+		target_link_libraries(${target} swiftCalendarLink swiftCalendarUIKitInternal EventKit ReminderKit Foundation objc
+			"${swift_dir}/libswiftCore.dylib" "${swift_dir}/libswift_Concurrency.dylib" swiftFoundation)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+	endforeach()
 endif()
 
 # The drawing model of PencilKit, from Swift
@@ -2096,6 +2241,11 @@ if (TARGET VisionKitCore AND DARLING_ARCHS_64BIT)
 	endforeach()
 endif()
 
+# VisionKitCore's image analyzer, for images in which there is nothing to find
+if (TARGET VisionKitCore AND DARLING_ARCHS_64BIT)
+	darling_guest_test(visionkitcore_analyzer DISPLAY ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES AppKit CoreGraphics)
+endif()
+
 # iCloudQuotaUI minimal stub (LP64-only)
 if (TARGET iCloudQuotaUI AND DARLING_ARCHS_64BIT)
 	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
@@ -2129,6 +2279,18 @@ if (TARGET AOSUI AND TARGET CallsSearch AND TARGET CharacterPicker AND TARGET Co
 	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
 		add_dependencies(private_stub_views_${arch} AOSUI CallsSearch CharacterPicker ContactsAutocompleteUI IntentsCore
 			LoginUIKit TeaSnappy)
+	endforeach()
+endif()
+
+# Libraries that export nothing: each one has to load from its install path
+if (TARGET ManagedConfiguration AND TARGET NewsDaemon AND TARGET NewsKit AND TARGET NewsUserEvents
+		AND TARGET ProactiveEventTracker AND TARGET ShareKit AND TARGET SilexVideo AND TARGET SilexWeb AND TARGET SocialLayer
+		AND TARGET TVAppServices AND DARLING_ARCHS_64BIT)
+	darling_guest_test(load_only_libraries ARCHS ${DARLING_ARCHS_64BIT})
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(load_only_libraries_${arch} ManagedConfiguration NewsDaemon NewsKit NewsUserEvents
+			ProactiveEventTracker ShareKit SilexVideo
+			SilexWeb SocialLayer TVAppServices)
 	endforeach()
 endif()
 
@@ -2196,6 +2358,22 @@ if (TARGET CallHistory AND DARLING_ARCHS_64BIT)
 	endforeach()
 endif()
 
+# Names and texts of ScreenReaderCore
+if (TARGET ScreenReaderCore AND DARLING_ARCHS_64BIT)
+	darling_guest_test(screenreadercore ARCHS ${DARLING_ARCHS_64BIT})
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(screenreadercore_${arch} ScreenReaderCore)
+	endforeach()
+endif()
+
+# Names, texts and functions of ScreenReader and the frameworks in it
+if (TARGET ScreenReaderFramework AND DARLING_ARCHS_64BIT)
+	darling_guest_test(screenreader ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES CoreGraphics)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(screenreader_${arch} ScreenReaderFramework ScreenReaderOutput BrailleTranslation)
+	endforeach()
+endif()
+
 # The classes and constants of small private frameworks
 if (TARGET FMCoreLite AND TARGET FMF AND TARGET FindMyDevice AND TARGET BluetoothManager AND TARGET BluetoothServices AND TARGET BackgroundTaskManagement AND TARGET CloudDocs AND TARGET CloudSharing AND TARGET FamilyCircleUI AND TARGET CoreBluetoothUI AND TARGET CoreMediaStream
 		AND DARLING_ARCHS_64BIT)
@@ -2203,6 +2381,8 @@ if (TARGET FMCoreLite AND TARGET FMF AND TARGET FindMyDevice AND TARGET Bluetoot
 	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
 		add_dependencies(small_private_frameworks_${arch} FMCoreLite FMF FindMyDevice BluetoothManager BluetoothServices BackgroundTaskManagement CloudDocs CloudSharing FamilyCircleUI CoreBluetoothUI CoreMediaStream)
 	endforeach()
+	# the functions of the small private frameworks
+	darling_guest_test(small_private_functions ARC ARCHS ${DARLING_ARCHS_64BIT})
 endif()
 
 # The names and functions of Navigation
@@ -2222,11 +2402,48 @@ if (TARGET CoreRoutine AND TARGET GeoAnalytics AND TARGET MapsSupport AND TARGET
 	endforeach()
 endif()
 
+
 # AMPDesktopUI, for Music and TV
 if (TARGET AMPDesktopUI AND DARLING_ARCHS_64BIT)
 	darling_guest_test(private_stub_ampdesktopui DISPLAY ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES AppKit QuartzCore CoreGraphics)
 	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
 		add_dependencies(private_stub_ampdesktopui_${arch} AMPDesktopUI)
+	endforeach()
+endif()
+
+# Private frameworks of Maps, News and Weather
+if (TARGET MapsSync AND (TARGET swiftTeaFoundation OR TARGET TeaFoundation) AND DARLING_ARCHS_64BIT)
+	# The target of the framework has the other name when it has a Swift half.
+	if (TARGET swiftTeaFoundation)
+		set(tea_target swiftTeaFoundation)
+	else()
+		set(tea_target TeaFoundation)
+	endif()
+	darling_guest_test(private_stub_mapssync ARCHS ${DARLING_ARCHS_64BIT})
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(private_stub_mapssync_${arch} MapsSync ${tea_target})
+	endforeach()
+endif()
+
+# The Swift names of TeaFoundation
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftTeaFoundation AND "x86_64" IN_LIST DARLING_ARCHS)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	foreach (topic di async lifecycle collections)
+		add_darling_swift_object(teafoundation_${topic}_test PROGRAM
+			SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/teafoundation_${topic}_swift.swift"
+			MODULES Foundation Combine TeaFoundation
+			FLAGS -Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap
+				-Xcc -fmodule-map-file=${CMAKE_SOURCE_DIR}/src/private-frameworks/TeaFoundation/shim/module.modulemap)
+		set(test teafoundation_${topic}_swift_x86_64)
+		add_darling_executable(${test} ARCHS x86_64 SOURCES ${teafoundation_${topic}_test_OBJECT})
+		set_target_properties(${test} PROPERTIES LINKER_LANGUAGE C)
+		set_property(TARGET ${test} APPEND_STRING PROPERTY LINK_FLAGS
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+		add_dependencies(${test} swiftTeaFoundation)
+		target_link_libraries(${test} swiftTeaFoundation swiftCombine Foundation objc "${swift_dir}/libswiftCore.dylib" swiftFoundation)
+		add_test(NAME ${test} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${test}>)
+		set_tests_properties(${test} PROPERTIES TIMEOUT 120)
 	endforeach()
 endif()
 
@@ -2784,6 +3001,41 @@ if (TARGET PhotosUI AND "x86_64" IN_LIST DARLING_ARCHS)
 	darling_guest_test(photosui_framework ARCHS x86_64 LIBRARIES AppKit)
 	add_dependencies(photosui_framework_x86_64 PhotosUI)
 endif()
+# TeaUI, a Mac Catalyst framework written in Swift (64-bit only, and only with a Swift toolchain)
+if (TARGET TeaUI)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	add_darling_swift_object(teaui_swift_test PROGRAM
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/teaui_swift.swift"
+		MODULES Foundation CoreGraphics ObjectiveC Darwin
+		SUBDIR_MODULES iOSSupport/TeaUI iOSSupport/UIKit
+		FLAGS -F "${DARLING_SWIFT_SDK}/System/iOSSupport/System/Library/Frameworks"
+			-Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap
+			-Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols)
+	# The linker has to find what UIKit re-exports by install name.
+	set(reexports)
+	foreach (name IN ITEMS UIKitCore PrintKitUI ShareSheet DocumentManager)
+		string(APPEND reexports " -Wl,-dylib_file,/System/iOSSupport/System/Library/PrivateFrameworks/${name}.framework/Versions/A/${name}:${CMAKE_BINARY_DIR}/src/private-frameworks/${name}/${name}")
+	endforeach()
+	set(previous)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(target teaui_swift_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${teaui_swift_test_OBJECT})
+		set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C)
+		if (previous)
+			add_dependencies(${target} ${previous}) # they share the Swift object
+		endif()
+		set(previous ${target})
+		set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\" ${reexports}")
+		add_dependencies(${target} TeaUI)
+		target_link_libraries(${target} TeaUI UIKit Foundation objc "${swift_dir}/libswiftCore.dylib" swiftFoundation
+			swiftCoreGraphics swiftObjectiveC swiftDarwin)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+	endforeach()
+endif()
+
 # PromotedContentUI (64-bit only, and only with a Swift toolchain)
 if (TARGET PromotedContentUI AND "x86_64" IN_LIST DARLING_ARCHS)
 	darling_guest_test(promoted_content_ui ARCHS x86_64)
@@ -2983,6 +3235,7 @@ darling_guest_test(mediaplayer_string_constants LIBRARIES MediaPlayer)
 darling_guest_test(launchservices_calendar_mail_symbols ARC LIBRARIES CoreServices CoreFoundation)
 darling_guest_test(mobileasset_constants LIBRARIES MobileAsset)
 darling_guest_test(quicklook_constants LIBRARIES QuickLook CoreFoundation)
+darling_guest_test(quicklook_thumbnails ARCHS x86_64 i386 arm64 LIBRARIES QuickLook QuickLookThumbnailing UniformTypeIdentifiers ImageIO CoreGraphics)
 darling_guest_test(avfoundation_asset_downloads LIBRARIES AVFoundation)
 if (TARGET AVFoundation AND TARGET MobileGestalt AND TARGET CoreServices)
 	darling_guest_test(avf_mobilegestalt_ls_strings)
@@ -3126,6 +3379,7 @@ foreach (entry IN ITEMS Accounts:accounts-extra-constants AuthKit:authkit-symbol
 endforeach()
 darling_guest_test(contactsui_launch_notification LIBRARIES ContactsUI)
 darling_guest_test(coreimage_filter_name_copy LIBRARIES CoreImage)
+darling_guest_test(coreimage_register_filter LIBRARIES CoreImage)
 darling_guest_test(coreimage_generators LIBRARIES CoreImage CoreGraphics)
 darling_guest_test(coreimage_gaussian_blur LIBRARIES CoreImage CoreGraphics)
 # these include headers of private frameworks
@@ -3271,6 +3525,9 @@ darling_guest_test(screencapturekit_shareable_content DISPLAY ARCHS x86_64 LIBRA
 # The rectangles in the attachments of a frame
 darling_guest_test(screencapturekit_frame_rectangles DISPLAY ARCHS x86_64 LIBRARIES ScreenCaptureKit AppKit CoreGraphics
 	CoreMedia CoreVideo)
+# Screenshots: one frame of a stream
+darling_guest_test(screencapturekit_screenshot DISPLAY ARCHS x86_64 LIBRARIES ScreenCaptureKit AppKit CoreGraphics
+	CoreMedia CoreVideo)
 
 # CommonCrypto: one buffer for CCCrypt input and output
 darling_guest_test(commoncrypto_cbc_in_place)
@@ -3347,23 +3604,50 @@ if (TARGET PreferencePanes AND TARGET DarlingPane AND "x86_64" IN_LIST DARLING_A
 	set_tests_properties(darling_prefpane_scroll_x86_64 PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
 endif()
 
-# AppIntents: IntentPerson and its handles
+# AppIntents: IntentPerson and its handles, the protocol that configures a widget
 if (TARGET swiftAppIntents AND TARGET swiftFoundation AND "x86_64" IN_LIST DARLING_ARCHS)
 	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
 	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
-	add_darling_swift_object(appintents_person_test
-		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/appintents_person.swift"
+	foreach (name IN ITEMS person widget_configuration)
+		add_darling_swift_object(appintents_${name}_test
+			SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/appintents_${name}.swift"
+			MODULES AppIntents Foundation
+			FLAGS -Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols)
+		add_darling_executable(appintents_${name}_x86_64 ARCHS x86_64 SOURCES ${appintents_${name}_test_OBJECT})
+		set_target_properties(appintents_${name}_x86_64 PROPERTIES LINKER_LANGUAGE C)
+		set_property(TARGET appintents_${name}_x86_64 APPEND_STRING PROPERTY LINK_FLAGS
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+		add_dependencies(appintents_${name}_x86_64 swiftAppIntents swiftFoundation)
+		target_link_libraries(appintents_${name}_x86_64 swiftAppIntents Foundation objc
+			"${swift_dir}/libswiftCore.dylib" "${swift_dir}/libswift_Concurrency.dylib" swiftFoundation)
+		add_test(NAME appintents_${name}_x86_64 COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:appintents_${name}_x86_64>)
+		set_tests_properties(appintents_${name}_x86_64 PROPERTIES TIMEOUT 60)
+	endforeach()
+endif()
+
+# AppIntents: behavior intents, indexed, copyable and shareable entities, Duration properties
+if (TARGET swiftAppIntents AND TARGET swiftFoundation)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	add_darling_swift_object(appintents_behaviors_test
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/appintents_behaviors.swift"
 		MODULES AppIntents Foundation
-		FLAGS -Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols)
-	add_darling_executable(appintents_person_x86_64 ARCHS x86_64 SOURCES ${appintents_person_test_OBJECT})
-	set_target_properties(appintents_person_x86_64 PROPERTIES LINKER_LANGUAGE C)
-	set_property(TARGET appintents_person_x86_64 APPEND_STRING PROPERTY LINK_FLAGS
-		" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
-	add_dependencies(appintents_person_x86_64 swiftAppIntents swiftFoundation)
-	target_link_libraries(appintents_person_x86_64 swiftAppIntents Foundation objc
-		"${swift_dir}/libswiftCore.dylib" "${swift_dir}/libswift_Concurrency.dylib" swiftFoundation)
-	add_test(NAME appintents_person_x86_64 COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:appintents_person_x86_64>)
-	set_tests_properties(appintents_person_x86_64 PROPERTIES TIMEOUT 60)
+		FLAGS -D DARLING -Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols)
+	foreach (arch IN ITEMS x86_64 arm64)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
+		set(target appintents_behaviors_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${appintents_behaviors_test_OBJECT})
+		set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C)
+		set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+		add_dependencies(${target} swiftAppIntents swiftFoundation)
+		target_link_libraries(${target} swiftAppIntents CoreSpotlight Foundation objc
+			"${swift_dir}/libswiftCore.dylib" "${swift_dir}/libswift_Concurrency.dylib" swiftFoundation)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endforeach()
 endif()
 
 # HarfBuzz: the copy built into Darling shapes its own test cases as upstream expects, on every slice
@@ -3579,6 +3863,11 @@ if (TARGET MailUI AND DARLING_ARCHS_64BIT)
 	endforeach()
 endif()
 
+# What MailUI adds to AppKit classes
+if (TARGET MailUI AND DARLING_ARCHS_64BIT)
+	darling_guest_test(mailui_appkit DISPLAY ARCHS arm64 x86_64 LIBRARIES AppKit Foundation)
+endif()
+
 # The Swift API of MailUI
 if (TARGET swiftSwiftUI AND TARGET swiftAppIntents AND TARGET swiftCoreLocation AND TARGET MailUI AND "x86_64" IN_LIST DARLING_ARCHS)
 	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
@@ -3686,6 +3975,39 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftAppAnalytics)
 	endforeach()
 endif()
 
+# Small private Swift frameworks: AppSubscriptions, FaceTimeMacHelperCore, TelephonyUI, ScreenContinuityServices, SPShared
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftAppSubscriptions)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	set(helper_dir "${CMAKE_SOURCE_DIR}/src/private-frameworks/FaceTimeMacHelperCore/include")
+	set(modules AppAnalytics AppSubscriptions FaceTimeMacHelperCore TelephonyUI ScreenContinuityServices SPShared)
+	add_darling_swift_object(small_swift_frameworks_test PROGRAM
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/small_swift_frameworks.swift"
+		MODULES ${modules} Combine Foundation CoreGraphics Dispatch Darwin
+		FLAGS -Xcc -fmodule-map-file=${helper_dir}/module.modulemap
+			-Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap)
+	foreach (arch IN ITEMS x86_64 arm64)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
+		set(target small_swift_frameworks_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${small_swift_frameworks_test_OBJECT})
+		set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C)
+		set(link_flags " -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${swift_dir}\"")
+		string(APPEND link_flags " \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\"")
+		foreach (module IN LISTS modules)
+			string(APPEND link_flags " \"-Wl,-L,${CMAKE_BINARY_DIR}/src/private-frameworks/${module}\"")
+			add_dependencies(${target} swift${module})
+			target_link_libraries(${target} swift${module})
+		endforeach()
+		set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS "${link_flags}")
+		target_link_libraries(${target} Foundation objc swiftCombine swiftFoundation
+			"${swift_dir}/libswiftCore.dylib" "${swift_dir}/libswift_Concurrency.dylib")
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+	endforeach()
+endif()
+
 # UIFoundation: a layout manager is given the range of a text storage edit
 darling_guest_test(uifoundation_text_storage_edited_range DISPLAY ARCHS x86_64 i386 arm64 LIBRARIES AppKit)
 if (COMPONENT_gui_stubs)
@@ -3734,6 +4056,12 @@ foreach (arch IN ITEMS x86_64 i386)
 	endif()
 endforeach()
 darling_guest_test(accessibility_value LIBRARIES CoreFoundation ApplicationServices)
+# HIServices: AXUIElement without requests, and the errors of requests that cannot be sent
+darling_guest_test(accessibility_element LIBRARIES CoreFoundation ApplicationServices)
+darling_guest_test(accessibility_client_errors LIBRARIES CoreFoundation ApplicationServices)
+
+# vImage: the half-float vector names
+darling_guest_test(vimage_vector_half LIBRARIES Accelerate)
 
 # The Swift overlays of CoreMedia, CoreGraphics paths and CoreText line heights
 if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftCoreMedia AND TARGET swiftCoreText AND "x86_64" IN_LIST DARLING_ARCHS)
@@ -3772,6 +4100,59 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftCoreMedia AND TARGET swiftCoreText AND
 	endforeach()
 endif()
 
+# Further Swift overlays. An entry is name|modules|module map.
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftCloudKit AND TARGET swiftGroupActivities AND TARGET swiftTeaDB AND "x86_64" IN_LIST DARLING_ARCHS)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	foreach (entry IN ITEMS
+			"cloudkit|CloudKit,Foundation|"
+			"group_activities|GroupActivities,Combine,Foundation|"
+			"appstate|AppState|"
+			"teadb|TeaDB|"
+			"coredata_store_type|CoreData,Foundation|"
+			"extensionfoundation|ExtensionFoundation,Foundation|"
+			"foundation_undo_messages|Foundation|"
+			"uttype_passes|UniformTypeIdentifiers,Foundation|"
+			"appkit_text_formatting|AppKit,Foundation|"
+			"mlmodelspecification|MLModelSpecification,Foundation|"
+			"universalhid|UniversalHID,Foundation|UniversalHID/shims/module.modulemap")
+		string(REPLACE "|" ";" entry "${entry};")
+		list(GET entry 0 name)
+		list(GET entry 1 modules)
+		list(GET entry 2 modulemap)
+		string(REPLACE "," ";" modules "${modules}")
+		set(flags -Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap)
+		if (modulemap)
+			list(APPEND flags -Xcc -fmodule-map-file=${swift_dir}/overlays/${modulemap})
+		endif()
+		set(target ${name}_swift_x86_64)
+		add_darling_swift_object(${name}_swift_test PROGRAM
+			SOURCES "${swift_dir}/overlays/tests/${name}.swift"
+			MODULES ${modules}
+			FLAGS ${flags})
+		add_darling_executable(${target} ARCHS x86_64 SOURCES ${${name}_swift_test_OBJECT})
+		set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C)
+		set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+		set(libraries Foundation objc "${swift_dir}/libswiftCore.dylib")
+		foreach (module IN LISTS modules)
+			# An overlay without a C framework of its own has only the swift target.
+			if (TARGET ${module} OR NOT TARGET swift${module})
+				list(APPEND libraries ${module})
+			endif()
+			if (TARGET swift${module})
+				list(APPEND libraries swift${module})
+			endif()
+		endforeach()
+		list(REMOVE_DUPLICATES libraries)
+		target_link_libraries(${target} ${libraries})
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+	endforeach()
+	# These two print their result and always exit with 0.
+	set_tests_properties(appstate_swift_x86_64 teadb_swift_x86_64 PROPERTIES FAIL_REGULAR_EXPRESSION "FAIL" PASS_REGULAR_EXPRESSION "PASS")
+endif()
+
 # CoreMedia H.264 parameter sets, VideoToolbox compression sizes
 darling_guest_test(coremedia_h264_parameter_sets LIBRARIES CoreMedia CoreFoundation)
 darling_guest_test(videotoolbox_compression_sizes LIBRARIES VideoToolbox CoreMedia CoreVideo CoreFoundation)
@@ -3788,8 +4169,6 @@ foreach (arch IN ITEMS x86_64 i386)
 	set_tests_properties(${target} PROPERTIES TIMEOUT 120)
 endforeach()
 
-# HIServices: AXUIElement objects and their errors
-darling_guest_test(accessibility_element LIBRARIES CoreFoundation ApplicationServices)
 # VideoToolbox: the frames that a compression session holds back
 darling_guest_test(videotoolbox_encoder_delay LIBRARIES VideoToolbox CoreMedia CoreVideo CoreFoundation)
 
@@ -3874,6 +4253,42 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftMapsIntelligence)
 			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
 		add_dependencies(${target} swiftMapsIntelligence swiftFoundation)
 		target_link_libraries(${target} swiftMapsIntelligence Foundation objc
+			"${swift_dir}/libswiftCore.dylib" "${swift_dir}/libswift_Concurrency.dylib" swiftFoundation)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+	endforeach()
+endif()
+
+# QuickTime: the graphics importers as components, by file type and file name extension
+darling_guest_test(quicktime_graphics_importer_registry ARCHS i386 LIBRARIES QuickTime CoreServices)
+
+# CoreMedia: format descriptions of HEVC parameter sets
+darling_guest_test(coremedia_hevc_parameter_sets LIBRARIES CoreMedia CoreFoundation)
+
+# The raw values of StoreKit 2's offer and renewal types
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET StoreKit AND "x86_64" IN_LIST DARLING_ARCHS)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	add_darling_swift_object(storekit_offer_values_test PROGRAM
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/storekit_offer_values.swift"
+		MODULES Foundation StoreKit
+		FLAGS -Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap)
+	set(previous)
+	foreach (arch IN ITEMS x86_64 arm64)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
+		set(target storekit_offer_values_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${storekit_offer_values_test_OBJECT})
+		set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C)
+		if (previous)
+			add_dependencies(${target} ${previous}) # they share the Swift object
+		endif()
+		set(previous ${target})
+		set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+		add_dependencies(${target} StoreKit swiftFoundation)
+		target_link_libraries(${target} StoreKit Foundation objc
 			"${swift_dir}/libswiftCore.dylib" "${swift_dir}/libswift_Concurrency.dylib" swiftFoundation)
 		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 120)

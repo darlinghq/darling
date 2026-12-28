@@ -350,3 +350,24 @@ organisation: `main` is the upstream history, `master` is upstream plus Darling'
 - Licence: the "Old MIT" licence (`src/external/harfbuzz/COPYING`); individual files carry their copyright notices.
 - Use: built as a static library with hidden symbols, to be linked into CoreText for text shaping.
   The tests run the shaping cases and fonts in `test/shape/data/in-house`, which are not installed.
+
+## Moira, `src/external/moira` (submodule)
+
+- Copyright (c) 2019 - 2026 Dirk W. Hoffmann
+- Source: <https://github.com/darlinghq/darling-moira>, commit `6f8e7707b46fa531ae0b8e6783993e50bbc2d548`: the `Moira`
+  directory and `LICENSE` of <https://github.com/dirkwhoffmann/Moira> commit `6fe859828f40`, unmodified, and a README.
+- Licence: MIT (`src/external/moira/Moira/LICENSE`).
+- `Moira/FPU/FpuEnv.cpp` follows Berkeley SoftFloat, Release 3e, by John R. Hauser, under the BSD 3-clause licence:
+  "Copyright 2011, 2012, 2013, 2014, 2015, 2016, 2018 The Regents of the University of California. All rights
+  reserved." The full notice is in that file and in `src/startup/mldr/emu/m68k/LICENSE-SoftFloat`.
+- Use: the 68k interpreter of the classic Mac OS layer, built as a static library into `libdarling-m68k.so`. The build
+  installs both licence texts under `usr/share/licenses/darling-moira`.
+
+## SLJIT, `src/external/sljit` (submodule)
+
+- Copyright Zoltan Herczeg.
+- Source: <https://github.com/zherczeg/sljit>, commit `763ae05ee8d75f6ba15aca28273fca5ffb5a31b1`, unmodified.
+- Licence: BSD 2-clause (`src/external/sljit/LICENSE`).
+- Use: the code generator of the 68k JIT. `sljit_src/sljitLir.c` and the files it includes are built into
+  `libdarling-m68k.so`, configured by `src/startup/mldr/emu/m68k/sljitConfigPre.h`, with hidden symbols. The build
+  installs the licence text under `usr/share/licenses/darling-sljit`.
