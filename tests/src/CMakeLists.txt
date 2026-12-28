@@ -3661,11 +3661,12 @@ if (TARGET PreferencePanes AND TARGET DarlingPane AND "x86_64" IN_LIST DARLING_A
 	set_tests_properties(darling_prefpane_scroll_x86_64 PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
 endif()
 
-# AppIntents: IntentPerson and its handles, the protocol that configures a widget
+# AppIntents: IntentPerson and its handles, the protocol that configures a widget, the types of mail intents, URLs,
+# focus filters, updates
 if (TARGET swiftAppIntents AND TARGET swiftFoundation AND "x86_64" IN_LIST DARLING_ARCHS)
 	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
 	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
-	foreach (name IN ITEMS person widget_configuration)
+	foreach (name IN ITEMS person widget_configuration mail urls focus updates)
 		add_darling_swift_object(appintents_${name}_test
 			SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/appintents_${name}.swift"
 			MODULES AppIntents Foundation
