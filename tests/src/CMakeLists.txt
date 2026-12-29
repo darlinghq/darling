@@ -5544,6 +5544,9 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swift_AppIntents_AppKit)
 	endforeach()
 endif()
 
+# A document printed to a PDF file through a printing session
+darling_guest_test(carbon_print_document ARCHS i386 x86_64 LIBRARIES Carbon)
+
 # Legacy graphics interfaces and their callback ABI.
 darling_guest_test(graphics_carbon_callbacks ARCHS i386 LIBRARIES Carbon ApplicationServices)
 darling_guest_test(graphics_carbon_state ARCHS i386 LIBRARIES Carbon ApplicationServices)
