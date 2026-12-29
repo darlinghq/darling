@@ -3912,10 +3912,11 @@ static void calcDefinitionRegions(WindowRef window)
 	SetPort(saved);
 	window->defCalculating = false;
 
-	// The regions are in global coordinates and the content region is the window's content (Inside Macintosh volume I, Window
-	// Manager, "The Calculate-Regions Routine"). A definition that found the content elsewhere (one that offsets the portRect
-	// by the portBits.bounds of a GrafPort, run for a window with a color port, gets local coordinates) calculated the right
-	// frame at the wrong place: both regions move to the content, where FindWindow tests them and wDraw draws into them.
+	// QUIRK: regions calculated with a content region of the window's size at another place are moved to the content. Seen with a
+	// definition that offsets the portRect by offset 8 of the window record (portBits.bounds of a GrafPort, grafVars of a color
+	// port) and runs for a color window. The documentation has both regions in global coordinates (Inside Macintosh volume I,
+	// Window Manager, "The Calculate-Regions Routine") and does not say what becomes of others. Evidence: inference only (a
+	// shipped program with such a definition; no Mac OS with 68k windows to observe). Test: tests/src/carbon_window_own_definition.c
 	GetRegionBounds(fields->contRgn, &bounds);
 	if (bounds.right - bounds.left == window->content.right - window->content.left &&
 		bounds.bottom - bounds.top == window->content.bottom - window->content.top &&
