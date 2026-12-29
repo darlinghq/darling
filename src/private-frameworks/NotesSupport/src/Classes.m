@@ -78,9 +78,16 @@ IC_SHARED(sharedInstance)
 @end
 
 @implementation ICDateHeadersUtilities
+static NSInteger defaultDateHeadersType;
+
 + (NSInteger)defaultDateHeadersType
 {
-	return 0;
+	return __atomic_load_n(&defaultDateHeadersType, __ATOMIC_RELAXED);
+}
+
++ (void)setDefaultDateHeadersType:(NSInteger)type
+{
+	__atomic_store_n(&defaultDateHeadersType, type, __ATOMIC_RELAXED);
 }
 @end
 
@@ -290,6 +297,12 @@ IC_SHARED(sharedIndexer)
 {
 	if (key != nil)
 		[[ICAppGroupDefaults sharedAppGroupDefaults] setObject:object forKey:key];
+}
+
++ (void)setBool:(BOOL)value forKey:(NSString *)key
+{
+	if (key != nil)
+		[[ICAppGroupDefaults sharedAppGroupDefaults] setBool:value forKey:key];
 }
 @end
 

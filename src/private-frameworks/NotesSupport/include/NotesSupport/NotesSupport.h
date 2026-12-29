@@ -157,6 +157,7 @@ typedef NS_ENUM(NSInteger, ICIndexState) {
 @end
 @interface ICDateHeadersUtilities : NSObject
 + (NSInteger)defaultDateHeadersType;
++ (void)setDefaultDateHeadersType:(NSInteger)type;
 @end
 @interface ICDeviceSupport : NSObject
 + (BOOL)isRunningUnitTests;
@@ -215,6 +216,7 @@ typedef NS_ENUM(NSInteger, ICIndexState) {
 + (void)synchronizeSettingsWithUserDefaultsForKeys:(id)keys;
 + (id)objectForKey:(NSString *)key;
 + (void)setObject:(id)object forKey:(NSString *)key;
++ (void)setBool:(BOOL)value forKey:(NSString *)key;
 @end
 @interface ICStateHandler : NSObject
 + (void)addStateHandlerWithName:(NSString *)name sysdiagnoseOnly:(BOOL)sysdiagnoseOnly stateBlock:(id)stateBlock;

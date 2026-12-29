@@ -233,6 +233,14 @@ static void checkMethods(void)
 	expect([ICSettingsUtilities objectForKey:settingsKey] == nil, "settings object cleared");
 	expect([ICSettingsUtilities objectForKey:nil] == nil, "nil settings key returns nil");
 	[ICSettingsUtilities setObject:@"ignored" forKey:nil];
+	NSString *boolKey = @"com.darlinghq.notessupport.test.boolKey";
+	[ICSettingsUtilities setBool:YES forKey:boolKey];
+	expect([[ICSettingsUtilities objectForKey:boolKey] boolValue], "settings bool stored as YES");
+	[ICSettingsUtilities setBool:NO forKey:boolKey];
+	expect([ICSettingsUtilities objectForKey:boolKey] != nil && ![[ICSettingsUtilities objectForKey:boolKey] boolValue], "settings bool stored as NO");
+	[ICSettingsUtilities setObject:nil forKey:boolKey];
+	expect([ICSettingsUtilities objectForKey:boolKey] == nil, "settings bool cleared");
+	[ICSettingsUtilities setBool:YES forKey:nil];
 	NSMutableAttributedString *multi = [[[NSMutableAttributedString alloc] initWithString:@" \t\nab\n "] autorelease];
 	[multi addAttribute:@"k" value:@"first" range:NSMakeRange(3, 1)];
 	[multi addAttribute:@"k" value:@"second" range:NSMakeRange(4, 1)];
@@ -281,6 +289,10 @@ static void checkMethods(void)
 	expect([ICNoteListSortUtilities currentNoteListSortType] == 0, "default note list sort type");
 	expect([ICNoteListSortUtilities tagForSortType:2] == 2, "note list sort type tag");
 	expect([ICDateHeadersUtilities defaultDateHeadersType] == 0, "default date headers type");
+	[ICDateHeadersUtilities setDefaultDateHeadersType:2];
+	expect([ICDateHeadersUtilities defaultDateHeadersType] == 2, "setDefaultDateHeadersType updates defaultDateHeadersType");
+	[ICDateHeadersUtilities setDefaultDateHeadersType:0];
+	expect([ICDateHeadersUtilities defaultDateHeadersType] == 0, "setDefaultDateHeadersType restores default");
 	NSUndoManager *sharedUndo = [NSUndoManager shared];
 	expect(sharedUndo != nil && [sharedUndo isKindOfClass:[NSUndoManager class]] && sharedUndo == [NSUndoManager shared], "shared undo manager");
 	trackedDeallocated = 0;

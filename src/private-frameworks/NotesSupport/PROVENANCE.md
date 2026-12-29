@@ -65,7 +65,7 @@ Added from the list of methods that Notes was seen to call in a guest run. The n
 | `reindexIfNecessaryWithDelegate:` (`ICSearchIndexer`) | GUESS: do nothing |
 | `setValue:` (`ICMutableBool`) | GUESS: sets `boolValue` |
 | `ic_isEarlierThanDate:` (`NSDate`) | returns `YES` when `[self compare:other] == NSOrderedAscending` (`NO` for `nil`) |
-| `defaultDateHeadersType` (`ICDateHeadersUtilities`), `currentNoteListSortType`, `tagForSortType:` (`ICNoteListSortUtilities`) | GUESS: `0` and identity tag |
+| `defaultDateHeadersType` (`ICDateHeadersUtilities`), `currentNoteListSortType`, `tagForSortType:` (`ICNoteListSortUtilities`) | GUESS: defaults to `0` (updated by `setDefaultDateHeadersType:`), `0`, and identity tag |
 | `modernViewContext`, `setModernViewContext:`, `legacyViewContext`, `setLegacyViewContext:`, `makeModernBackgroundContext`, `setMakeModernBackgroundContext:`, `makeLegacyBackgroundContext`, `setMakeLegacyBackgroundContext:`, `modernBackgroundContext`, `legacyBackgroundContext` (`ICPersistenceConfiguration`) | GUESS: retains view contexts, copies background-context factory blocks without invoking them, and returns `nil` for background contexts |
 | `shared` (`NSUndoManager`) | GUESS: shared `NSUndoManager` singleton |
 | `ic_stringByReplacingCharactersInSet:withString:` (`NSString`) | replaces each character in `set` with `replacement` (`@""` when `replacement` is `nil`; unchanged copy when `set` is `nil`). GUESS: per-character replacement rather than coalescing consecutive runs |
@@ -73,3 +73,5 @@ Added from the list of methods that Notes was seen to call in a guest run. The n
 | `ic_trimmedString` (`NSString`) | GUESS: trims leading and trailing `whitespaceAndNewlineCharacterSet` characters |
 | `universalTypeIdentifier` (`ICArchive`) | GUESS: returns `@"public.archive"`, a standard declared archive UTI |
 | `ic_map:` (`NSArray`) | GUESS: maps each element via `id (^)(id)` block, omitting `nil` results (returns empty array for `nil` block) |
+| `setBool:forKey:` (`ICSettingsUtilities`) | GUESS: writes a boolean via `[ICAppGroupDefaults sharedAppGroupDefaults]` (ignores `nil` key) |
+| `setDefaultDateHeadersType:` (`ICDateHeadersUtilities`) | GUESS: stores the integer read back by `defaultDateHeadersType` |
