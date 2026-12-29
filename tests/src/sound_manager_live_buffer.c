@@ -1,7 +1,8 @@
 /* The samples of a sound header stay in the program's memory and are read when they are played (Inside Macintosh: Sound has the
    program keep them locked while the sound plays): a program may write into a buffer ahead of the place that is being played,
    and may queue one buffer again and again. A sound whose callBackCmd has run is over for the program, which may reuse the
-   memory at once. Memory that is given back while a sound is queued must not end the process.
+   memory at once. Memory that is given back while a sound is queued must not end the process; compressed sounds are decoded
+   when they are queued, so they are heard even then.
 
    No sound device is read: the helper library (sound_manager_live_buffer_device.c) keeps the output unit from starting and hands
    the render callback to the test, which takes the samples itself. */
@@ -72,6 +73,56 @@ static void chain_callback(SndChannelPtr ch, SndCommand* cmd)
 	memset(chain, 128 + chain_next++, sizeof(chain));
 	play(ch, &chain_header);
 	SndDoCommand(ch, &back, true);
+}
+
+/* A compressed sound whose header and packets are given back while it is queued is heard as it was: it is decoded when queued */
+static void compressed_then_gone(OSType format, short compressionID, unsigned packetBytes, unsigned packetFrames)
+{
+	enum { packets = 64 };
+	static float reference[2 * 2048];
+	const UInt32 frames = packets * packetFrames < 1024 ? packets * packetFrames : 1024;
+	SndChannelPtr ch = NULL;
+	int pass, loud = 0;
+	UInt32 i;
+
+	CHECK(SndNewChannel(&ch, sampledSynth, initMono, NULL) == noErr);
+	for (pass = 0; pass < 2; pass++)
+	{
+		vm_address_t memory = 0;
+		CmpSoundHeader* h;
+		unsigned char* data;
+
+		CHECK(vm_allocate(mach_task_self(), &memory, 2 * vm_page_size, VM_FLAGS_ANYWHERE) == KERN_SUCCESS);
+		h = (CmpSoundHeader*) memory;
+		data = (unsigned char*) memory + vm_page_size;
+		for (i = 0; i < packets * packetBytes; i++)
+			data[i] = (i % packetBytes) < 2 && format == 'ima4' ? 0 : (unsigned char) (0x35 + 7 * i);
+		h->samplePtr = (Ptr) data;
+		h->numChannels = 1;
+		h->sampleRate = RATE;
+		h->encode = cmpSH;
+		h->baseFrequency = 60;
+		h->numFrames = packets;
+		h->format = format;
+		h->compressionID = compressionID;
+		h->sampleSize = 16;
+		play(ch, h);
+		if (pass == 1)
+			CHECK(vm_deallocate(mach_task_self(), memory, 2 * vm_page_size) == KERN_SUCCESS);
+		render(frames);
+		if (pass == 0)
+		{
+			memcpy(reference, out, frames * 2 * sizeof(float));
+			CHECK(vm_deallocate(mach_task_self(), memory, 2 * vm_page_size) == KERN_SUCCESS);
+			SndCommand quiet = { quietCmd, 0, 0 };
+			CHECK(SndDoImmediate(ch, &quiet) == noErr);
+		}
+	}
+	for (i = 0; i < 2 * frames; i++)
+		loud += reference[i] != 0;
+	CHECK(loud > 0);
+	CHECK(memcmp(reference, out, frames * 2 * sizeof(float)) == 0);
+	CHECK(SndDisposeChannel(ch, true) == noErr);
 }
 
 int main(void)
@@ -160,6 +211,9 @@ int main(void)
 		CHECK(seen[i] == (int) sizeof(chain));
 	}
 	CHECK(SndDisposeChannel(ch, true) == noErr);
+
+	compressed_then_gone('ima4', fixedCompression, 34, 64);
+	compressed_then_gone('MAC3', threeToOne, 2, 6);
 
 	printf("sound_manager_live_buffer: %d failures\n", failures);
 	return failures != 0;
