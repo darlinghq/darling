@@ -507,6 +507,13 @@ static void syncFromPasteboard(DragRef drag)
 			continue;
 		for (CFIndex j = 0; j < CFArrayGetCount(flavors); j++)
 		{
+			PasteboardFlavorFlags flavorFlags = 0;
+
+			// the conversions the pasteboard offers on its own are not flavors of the drag (10.14)
+			if (PasteboardGetItemFlavorFlags(drag->pasteboard, item, CFArrayGetValueAtIndex(flavors, j), &flavorFlags) == noErr &&
+				(flavorFlags & kPasteboardFlavorSystemTranslated))
+				continue;
+
 			CFStringRef tag = UTTypeCopyPreferredTagWithClass(CFArrayGetValueAtIndex(flavors, j), kUTTagClassOSType);
 
 			if (!tag)
