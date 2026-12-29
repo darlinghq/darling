@@ -1865,11 +1865,13 @@ static void lockContextState(CGLContextObj context) {
 
 static CGLError bindCurrentContext(CGLContextObj context);
 
-// The release of the context that this thread has bound, ahead of binding another one.
-static void releaseBeforeBind(CGLContextObj next) {
+// The release of the context that this thread has bound, ahead of binding another one. Returns whether it released:
+// if the other one then cannot be bound, the caller has to see to the previous one (see restoreBinding).
+static int releaseBeforeBind(CGLContextObj next) {
     CGLContextObj previous = CGLGetCurrentContext();
     if (previous == NULL || next == NULL || previous == next)
-        return;
+        return 0;
+    int released = 0;
     pthread_mutex_lock(&g_bindingMutex);
     if (threadHoldsBinding(previous) &&
         makeCurrent(previous, previous->egl_display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT)) {
@@ -1877,6 +1879,29 @@ static void releaseBeforeBind(CGLContextObj next) {
         previous->release_count++;
         gl_tls_bound = NULL;
         pthread_cond_broadcast(&g_bindingCond);
+        released = 1;
+    }
+    pthread_mutex_unlock(&g_bindingMutex);
+    return released;
+}
+
+// A context that could not be made current leaves the current one as it was: binds that one again. One that other
+// threads use stays without the binding, as it does between calls, and so does one that a thread took meanwhile: its
+// next GL call gets it.
+static void restoreBinding(CGLContextObj context) {
+    pthread_mutex_lock(&g_bindingMutex);
+    int bind = !context->multi_thread && context->binding != CGL_BINDING_BOUND;
+    pthread_mutex_unlock(&g_bindingMutex);
+    int bound = bind && bindCurrentContext(context) == kCGLNoError;
+    pthread_mutex_lock(&g_bindingMutex);
+    if (bound) {
+        context->binding = CGL_BINDING_BOUND;
+        context->binding_thread = pthread_self();
+        context->binding_thread_is_main = pthread_main_np();
+        context->bind_count++;
+        gl_tls_bound = context;
+    } else if (context->binding == CGL_BINDING_FREE) {
+        context->binding = CGL_BINDING_PARKED;
     }
     pthread_mutex_unlock(&g_bindingMutex);
 }
@@ -2018,7 +2043,7 @@ static int requestRelease(CGLContextObj context) {
 // rectangle textures; used inside this framework.
 static CGLError setCurrentContextEx(CGLContextObj context, int may_wait) {
     CGLContextObj previous = CGLGetCurrentContext();
-    releaseBeforeBind(context);
+    int released = releaseBeforeBind(context);
     CGLError error = bindCurrentContext(context);
     // A bind that fails because another thread holds the context asks that
     // thread to release it; the thread that got released may bind it again
@@ -2076,8 +2101,11 @@ static CGLError setCurrentContextEx(CGLContextObj context, int may_wait) {
         pthread_setspecific(get_current_context_key(), context);
         gl_tls_bound = NULL;
         error = kCGLNoError;
+        released = 0;
     }
     pthread_mutex_unlock(&g_bindingMutex);
+    if (error != kCGLNoError && released)
+        restoreBinding(previous);
     return error;
 }
 
@@ -7604,7 +7632,7 @@ static void remakeWindowSurfaceForOpacity(CGLContextObj context) {
     if (native == NULL || opaque == was_opaque)
         return;
 
-    makeCurrent(CGLGetCurrentContext(), display, EGL_NO_SURFACE, EGL_NO_SURFACE, context->egl_context);
+    makeCurrent(context, display, EGL_NO_SURFACE, EGL_NO_SURFACE, context->egl_context);
     p_eglDestroySurface(display, old);
     EGLSurface surface = createWindowSurface(display, config, (EGLNativeWindowType) native, opaque);
     if (window != NULL) {
@@ -7626,7 +7654,7 @@ static void remakeWindowSurfaceForOpacity(CGLContextObj context) {
                                                 memory_order_acquire);
     }
     pthread_mutex_unlock(&g_activeContextsMutex);
-    if (surface != EGL_NO_SURFACE && makeCurrent(CGLGetCurrentContext(), display, surface, surface, context->egl_context))
+    if (surface != EGL_NO_SURFACE && makeCurrent(context, display, surface, surface, context->egl_context))
         p_eglSwapInterval(display, egl_swap_interval(context));
 }
 
