@@ -2970,14 +2970,20 @@ if (TARGET NewsPersonalization AND TARGET NewsAds AND TARGET NewsAnalytics AND T
 endif()
 
 # The Swift names of NewsArticles, NewsFeed and NewsUI2
-if (SWIFT_TOOLCHAIN_FOUND AND TARGET NewsArticles AND TARGET NewsFeed AND TARGET NewsUI2 AND DARLING_ARCHS_64BIT)
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET NewsArticles AND TARGET NewsFeed AND TARGET NewsUI2
+		AND TARGET swiftTeaFoundation AND TARGET swiftTeaSettings AND TARGET swiftAppIntents
+		AND TARGET swiftFoundation AND TARGET swiftDispatch AND TARGET swiftCoreGraphics
+		AND TARGET swiftQuartzCore AND TARGET UIKitCore AND DARLING_ARCHS_64BIT)
 	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
 	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
 	add_darling_swift_object(news_ui_swift_test PROGRAM
 		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/news_ui_swift.swift"
-		MODULES Foundation Combine TeaFoundation
-		SUBDIR_MODULES iOSSupport/NewsArticles iOSSupport/NewsFeed iOSSupport/NewsUI2
-		FLAGS -Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap
+		MODULES Foundation Dispatch CoreGraphics QuartzCore Combine AppIntents TeaFoundation TeaSettings
+		SUBDIR_MODULES iOSSupport/UIKit iOSSupport/NewsArticles iOSSupport/NewsFeed iOSSupport/NewsUI2
+		FLAGS -F "${DARLING_SWIFT_SDK}/System/iOSSupport/System/Library/Frameworks"
+			-disable-cross-import-overlays
+			-Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols
+			-Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap
 			-Xcc -fmodule-map-file=${CMAKE_SOURCE_DIR}/src/private-frameworks/TeaFoundation/shim/module.modulemap)
 	set(previous)
 	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
@@ -2990,9 +2996,49 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET NewsArticles AND TARGET NewsFeed AND TARGET
 		set(previous ${test})
 		set_property(TARGET ${test} APPEND_STRING PROPERTY LINK_FLAGS
 			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
-		add_dependencies(${test} NewsArticles NewsFeed NewsUI2)
-		target_link_libraries(${test} NewsArticles NewsFeed NewsUI2 swiftTeaFoundation swiftCombine Foundation objc
-			"${swift_dir}/libswiftCore.dylib" swiftFoundation)
+		add_dependencies(${test} NewsArticles NewsFeed NewsUI2 UIKitCore swiftTeaFoundation swiftTeaSettings
+			swiftAppIntents swiftFoundation swiftDispatch swiftCoreGraphics swiftQuartzCore)
+		target_link_libraries(${test} NewsArticles NewsFeed NewsUI2 UIKitCore QuartzCore CoreGraphics
+			swiftTeaFoundation swiftTeaSettings swiftAppIntents swiftCombine Foundation objc
+			"${swift_dir}/libswiftCore.dylib" "${swift_dir}/libswift_Concurrency.dylib"
+			swiftFoundation swiftDispatch swiftCoreGraphics swiftQuartzCore)
+		add_test(NAME ${test} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${test}>)
+		set_tests_properties(${test} PROPERTIES TIMEOUT 120)
+	endforeach()
+endif()
+
+# Expanded Swift APIs of NewsArticles and NewsFeed
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET NewsArticles AND TARGET NewsFeed
+		AND TARGET swiftTeaFoundation AND TARGET swiftTeaSettings AND TARGET swiftAppIntents
+		AND TARGET swiftFoundation AND TARGET swiftDispatch AND TARGET swiftCoreGraphics
+		AND TARGET swiftQuartzCore AND TARGET swiftDarwin AND TARGET UIKitCore AND DARLING_ARCHS_64BIT)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	add_darling_swift_object(newsfeed_articles_swift_test PROGRAM
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/newsfeed_articles_swift.swift"
+		MODULES Darwin Foundation Dispatch CoreGraphics QuartzCore Combine AppIntents TeaFoundation TeaSettings
+		SUBDIR_MODULES iOSSupport/UIKit iOSSupport/NewsArticles iOSSupport/NewsFeed
+		FLAGS -F "${DARLING_SWIFT_SDK}/System/iOSSupport/System/Library/Frameworks"
+			-disable-cross-import-overlays
+			-Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols
+			-Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap
+			-Xcc -fmodule-map-file=${CMAKE_SOURCE_DIR}/src/private-frameworks/TeaFoundation/shim/module.modulemap)
+	set(previous)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(test newsfeed_articles_swift_${arch})
+		add_darling_executable(${test} ARCHS ${arch} SOURCES ${newsfeed_articles_swift_test_OBJECT})
+		set_target_properties(${test} PROPERTIES LINKER_LANGUAGE C)
+		if (previous)
+			add_dependencies(${test} ${previous})
+		endif()
+		set(previous ${test})
+		set_property(TARGET ${test} APPEND_STRING PROPERTY LINK_FLAGS
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+		add_dependencies(${test} NewsArticles NewsFeed UIKitCore swiftTeaFoundation swiftTeaSettings swiftAppIntents
+			swiftFoundation swiftDispatch swiftCoreGraphics swiftQuartzCore swiftDarwin)
+		target_link_libraries(${test} NewsArticles NewsFeed UIKitCore QuartzCore CoreGraphics Foundation objc system
+			"${swift_dir}/libswiftCore.dylib" "${swift_dir}/libswift_Concurrency.dylib"
+			swiftTeaFoundation swiftTeaSettings swiftAppIntents swiftFoundation swiftDispatch swiftCoreGraphics swiftQuartzCore swiftDarwin)
 		add_test(NAME ${test} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${test}>)
 		set_tests_properties(${test} PROPERTIES TIMEOUT 120)
 	endforeach()
