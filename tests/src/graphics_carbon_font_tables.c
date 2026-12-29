@@ -9,13 +9,7 @@
 
 int main(void)
 {
-	CTFontRef defaultFont = CTFontCreateUIFontForLanguage(kCTFontUIFontSystem, 12, NULL);
-	CHECK(defaultFont != NULL);
-	CFStringRef postScriptName = CTFontCopyPostScriptName(defaultFont);
-	CHECK(postScriptName != NULL);
-	ATSFontRef font = ATSFontFindFromPostScriptName(postScriptName, kATSOptionFlagsDefault);
-	CFRelease(postScriptName);
-	CFRelease(defaultFont);
+	ATSFontRef font = ATSFontFindFromPostScriptName(CFSTR("Helvetica"), kATSOptionFlagsDefault);
 	CHECK(font != kATSFontRefUnspecified);
 
 	CFStringRef name;

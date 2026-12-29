@@ -423,6 +423,8 @@ static void images(void)
 	CHECK(CMUnembedImage(&spec, &spec, true) == noErr);
 	CHECK(CMCountImageProfiles(&spec, &count) == noErr && count == 0);
 	CHECK(CMCloseProfile(profile) == noErr);
+	// The image destination may have put a new file in the place of the one the reference was made for
+	CHECK(FSpMakeFSRef(&spec, &file) == noErr);
 	CHECK(FSDeleteObject(&file) == noErr);
 	CHECK(rmdir(path) == 0);
 }
