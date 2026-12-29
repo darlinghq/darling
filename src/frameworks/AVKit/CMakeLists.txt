@@ -186,6 +186,7 @@ add_framework(AVKit
         src/AVVolumeImageValueTransformer.m
         src/AVAssetIdentifier.m
         src/AVTimecode.m
+        src/AVTimeRangeMark.m
         src/AVVolumeControlView.m
         src/AVVolumeControlSlider.m
 

@@ -349,18 +349,25 @@ UInt16 GetMenuType(MenuRef theMenu)
 
 void CalcMenuSize(MenuRef theMenu)
 {
-	// The size of a standard menu is worked out when the menu is shown. A menu definition function of the application sets
-	// the menu's width and height itself when it gets the size message (Inside Macintosh volume I and Macintosh Toolbox
+	// menuWidth and menuHeight of the menu are computed: from the items for a standard menu; a menu definition function of
+	// the application sets them itself when it gets the size message (Inside Macintosh volume I and Macintosh Toolbox
 	// Essentials, Menu Manager, "CalcMenuSize" and "The Menu Definition Procedure").
+	if (!isMenu(theMenu))
+		return;
 #if !__LP64__
-	if (isMenu(theMenu) && theMenu->defProc)
+	if (theMenu->defProc)
 	{
 		Rect none = { 0, 0, 0, 0 };
 		short item = 0;
 
 		InvokeMenuDefUPP(kMenuSizeMsg, theMenu, &none, (Point) { 0, 0 }, &item, (MenuDefUPP) theMenu->defProc);
+		return;
 	}
 #endif
+	SInt16 width = 0, height = 0;
+
+	_HIMenuStandardSize(theMenu, &width, &height);
+	_HISetMenuSize(theMenu, width, height);
 }
 
 #if !__LP64__

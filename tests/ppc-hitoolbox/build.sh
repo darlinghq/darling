@@ -34,7 +34,7 @@ F=$ROOT/System/Library/Frameworks
 # name Carbon, and reach HIToolbox, ApplicationServices, CoreServices and CoreFoundation through its re-exports
 LIBS="$F/Carbon.framework/Versions/A/Carbon"
 
-TESTS="carbon_application_event_loop carbon_cgevent_stream carbon_command_focus_window carbon_controls
+TESTS="carbon_application_event_loop carbon_cgevent_stream carbon_command_focus_window carbon_controls carbon_dialog_first_selection
 	carbon_event_additions carbon_event_legacy_names carbon_event_queue carbon_getkeys carbon_hotkeys carbon_hotkeys_stream
 	carbon_key_events carbon_keyboard_constants carbon_menu_look carbon_menu_strip carbon_menus carbon_menus_gui carbon_menus_nib
 	carbon_menus_same_id carbon_mouse_tracking_parameters carbon_popup_quick_click carbon_standard_menus

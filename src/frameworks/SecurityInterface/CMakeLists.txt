@@ -31,6 +31,8 @@ add_framework(SecurityInterface
         src/SFCertificateView_ivars.m
         src/SFFlippedView.m
         src/SFCertificateView.m
+        src/SFCertificateText.m
+        src/SFTrustSettings.m
         src/SFChooseIdentityPanel_ivars.m
         src/SFChooseIdentityPanel.m
         src/SFKeychainSavePanel_ivars.m
@@ -73,4 +75,7 @@ add_framework(SecurityInterface
         system
         objc
         Foundation
+        CoreFoundation
+        AppKit
+        Security
 )

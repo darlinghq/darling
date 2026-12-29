@@ -7,6 +7,7 @@ set(CarbonCore_SRCS
 	StringCompare.cpp
 	MacMemory.cpp
 	MacRecordHeap.c
+	InterruptLevel.c
 	Collections.cpp
 	LegacyText.cpp
 	MixedModeCallable.c
@@ -103,7 +104,7 @@ if (ENABLE_TESTS)
 			set_tests_properties(${component_test} PROPERTIES TIMEOUT 90)
 		endforeach ()
 		# The Resource, File and Memory Managers, through CoreServices as programs use them
-		foreach (test IN ITEMS carboncore_named_resource_case.c carboncore_get_res_info.c carboncore_create_resource_file.c resource_manager_lookup_errors.c resource_manager_written_on_close.c script_manager_64bit.c file_manager_finder_info.c macmemory_operator_new.cpp)
+		foreach (test IN ITEMS carboncore_named_resource_case.c carboncore_get_res_info.c carboncore_create_resource_file.c resource_manager_lookup_errors.c resource_manager_written_on_close.c script_manager_64bit.c resource_manager_null_name.c file_manager_finder_info.c macmemory_operator_new.cpp)
 			get_filename_component(manager_test ${test} NAME_WE)
 			set(manager_test ${manager_test}_${arch})
 			add_darling_executable(${manager_test} ARCHS ${arch} SOURCES ${CMAKE_SOURCE_DIR}/tests/src/${test})

@@ -338,8 +338,8 @@ static void call_term(const struct cfm_fragment *f, const struct cfm_host *host,
 	host->call(host->ctx, tvect, 0);
 }
 
-int16_t cfm_get_mem_fragment(struct cfm_fragments *f, const uint8_t *memory, uint32_t length, const char *name, uint32_t options,
-	struct cfm_connection **connection, uint32_t *main_address)
+static int16_t get_fragment(struct cfm_fragments *f, const uint8_t *memory, uint32_t length, const uint8_t *file_spec, uint32_t offset,
+	const char *name, uint32_t options, struct cfm_connection **connection, uint32_t *main_address)
 {
 	const struct cfm_host *host = f->resolve.host;
 	struct cfm_connection *c = NULL;
@@ -376,7 +376,7 @@ int16_t cfm_get_mem_fragment(struct cfm_fragments *f, const uint8_t *memory, uin
 	}
 	/* the names the resolver keeps point into the container, so it lives in memory of its own */
 	container = map_bytes(host, length, &container_at);
-	block = map_bytes(host, CFM_INIT_BLOCK_AREA, &block_at);
+	block = map_bytes(host, CFM_INIT_BLOCK_AREA + CFM_FSSPEC_SIZE, &block_at);
 	frag = calloc(1, sizeof *frag);
 	if (container == NULL || block == NULL || frag == NULL) {
 		free(frag);
@@ -416,6 +416,10 @@ int16_t cfm_get_mem_fragment(struct cfm_fragments *f, const uint8_t *memory, uin
 		int code;
 
 		cfm_init_block_fill(block, block_at, container_at, length, name);
+		if (file_spec != NULL) {
+			memcpy(block + CFM_INIT_BLOCK_AREA, file_spec, CFM_FSSPEC_SIZE);
+			cfm_init_block_disk(block, block_at + CFM_INIT_BLOCK_AREA, offset, length);
+		}
 		/* the routine runs with the lock let go, so that it can call back in (await_init keeps the other threads out) */
 		c->initializing = 1;
 		if (f->init_depth++ == 0)
@@ -445,6 +449,18 @@ done:
 out:
 	pthread_mutex_unlock(&f->lock);
 	return result;
+}
+
+int16_t cfm_get_mem_fragment(struct cfm_fragments *f, const uint8_t *memory, uint32_t length, const char *name, uint32_t options,
+	struct cfm_connection **connection, uint32_t *main_address)
+{
+	return get_fragment(f, memory, length, NULL, 0, name, options, connection, main_address);
+}
+
+int16_t cfm_get_disk_fragment(struct cfm_fragments *f, const uint8_t *memory, uint32_t length, const uint8_t *file_spec,
+	uint32_t offset, const char *name, uint32_t options, struct cfm_connection **connection, uint32_t *main_address)
+{
+	return get_fragment(f, memory, length, file_spec, offset, name, options, connection, main_address);
 }
 
 /* Ends a connection that the caller took out of the table with the lock held, so that no other thread finds it and it is the caller's
