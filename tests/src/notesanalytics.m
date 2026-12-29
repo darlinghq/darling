@@ -16,6 +16,12 @@ static void expect(BOOL ok, const char *what)
 	}
 }
 
+static void checkMethods(void)
+{
+	expect([ICNAController sharedController] != nil && [ICNAController sharedController] == [ICNAController sharedController], "analytics controller");
+	expect(![ICNAEventReporter isOptedInForAnalytics], "no analytics opt-in");
+}
+
 int main(void)
 {
 	@autoreleasepool {
@@ -31,6 +37,7 @@ int main(void)
 		expect([[[[ICNAOptedInObject alloc] init] autorelease] isKindOfClass:[NSObject class]], "ICNAOptedInObject");
 		expect([[[[ICNASnapshotBackgroundTask alloc] init] autorelease] isKindOfClass:[NSObject class]], "ICNASnapshotBackgroundTask");
 		expect([[[[ICNASnapshotReporter alloc] init] autorelease] isKindOfClass:[NSObject class]], "ICNASnapshotReporter");
+		checkMethods();
 	}
 	return failures ? 1 : 0;
 }

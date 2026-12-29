@@ -116,6 +116,8 @@ darling_guest_test(accessibility_codec LIBRARIES ApplicationServices CoreFoundat
 
 # HIToolbox: the classic launcher's wait for a new event
 darling_guest_test(carbon_wait_for_new_event LIBRARIES Carbon)
+# The Text Encoding Converter and the Unicode bases of the versions of the standard
+darling_guest_test(carbon_tec_unicode_versions LIBRARIES Carbon)
 
 # HIServices: a process that answers accessibility requests
 darling_guest_test(accessibility_server LIBRARIES ApplicationServices CoreServices CoreFoundation)
@@ -1955,6 +1957,17 @@ if (TARGET BiometricKit AND DARLING_ARCHS_64BIT)
 	endforeach()
 endif()
 
+# NetworkExtension personal VPN API (64-bit only)
+if (TARGET NetworkExtension AND DARLING_ARCHS_64BIT)
+	darling_guest_test(networkextension_vpn ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES NetworkExtension)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		if (TARGET networkextension_vpn_${arch})
+			target_include_directories(networkextension_vpn_${arch} PRIVATE
+				"${CMAKE_SOURCE_DIR}/src/frameworks/NetworkExtension/include")
+		endif()
+	endforeach()
+endif()
+
 # WritingTools minimal stub (LP64-only)
 if (TARGET WritingTools AND DARLING_ARCHS_64BIT)
 	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
@@ -3039,6 +3052,14 @@ if (TARGET MapsUI AND DARLING_ARCHS_64BIT)
 	endforeach()
 endif()
 
+# The names of PassKitCore, and that PassKit re-exports them
+if (TARGET PassKitCore AND TARGET PassKit AND DARLING_ARCHS_64BIT)
+	darling_guest_test(passkitcore ARCHS ${DARLING_ARCHS_64BIT})
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(passkitcore_${arch} PassKitCore PassKit)
+	endforeach()
+endif()
+
 # The functions of PhotosFormats
 if (TARGET PhotosFormats AND DARLING_ARCHS_64BIT)
 	darling_guest_test(photosformats_functions ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES UniformTypeIdentifiers)
@@ -3986,6 +4007,7 @@ darling_guest_test(coreimage_filter_name_copy LIBRARIES CoreImage)
 darling_guest_test(coreimage_register_filter LIBRARIES CoreImage)
 darling_guest_test(coreimage_generators LIBRARIES CoreImage CoreGraphics)
 darling_guest_test(coreimage_gaussian_blur LIBRARIES CoreImage CoreGraphics)
+darling_guest_test(coreimage_planar_buffer LIBRARIES CoreImage CoreGraphics CoreVideo)
 # these include headers of private frameworks
 foreach (name IN ITEMS ConfigurationProfiles:configurationprofiles_constants SkyLight:skylight_plugin_power
 		MobileAsset:mobileasset_constants CacheDelete:cachedelete_copy_purgeable_space CacheDelete:cachedelete_purge_space)
@@ -4136,6 +4158,8 @@ endif()
 
 # ScreenCaptureKit: a new configuration while an output is busy
 darling_guest_test(screencapturekit_restart DISPLAY ARCHS x86_64 LIBRARIES ScreenCaptureKit CoreGraphics CoreMedia CoreVideo Foundation)
+# ScreenCaptureKit: a stop while the stream starts
+darling_guest_test(screencapturekit_stop_while_starting DISPLAY ARCHS x86_64 LIBRARIES ScreenCaptureKit CoreMedia Foundation)
 # ScreenCaptureKit: stream outputs, applications and windows
 darling_guest_test(screencapturekit_stream_outputs DISPLAY ARCHS x86_64 LIBRARIES ScreenCaptureKit CoreGraphics CoreMedia CoreVideo Foundation)
 darling_guest_test(screencapturekit_pixel_scale_type DISPLAY ARCHS x86_64 LIBRARIES ScreenCaptureKit CoreGraphics Foundation)
@@ -5480,6 +5504,37 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftSettings)
 		add_dependencies(${target} swiftSettings swiftSwiftUI swiftAppKit swiftFoundation)
 		target_link_libraries(${target} swiftSettings AppKit CoreServices Foundation objc
 			"${swift_dir}/libswiftCore.dylib" "${swift_dir}/libswift_Concurrency.dylib" swiftFoundation swiftAppKit swiftSwiftUI)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+	endforeach()
+endif()
+
+# AppIntents visual state and _AppIntents_AppKit annotations and symbol image initializer
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET swift_AppIntents_AppKit)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	add_darling_swift_object(appintents_visual_state_test PROGRAM
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/appintents_visual_state.swift"
+		MODULES AppIntents _AppIntents_AppKit AppKit Foundation ObjectiveC Darwin
+		FLAGS -Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols
+			-Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap)
+	set(previous)
+	foreach (arch IN ITEMS x86_64 arm64)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
+		set(target appintents_visual_state_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${appintents_visual_state_test_OBJECT})
+		set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C)
+		if (previous)
+			add_dependencies(${target} ${previous})
+		endif()
+		set(previous ${target})
+		set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+		add_dependencies(${target} swift_AppIntents_AppKit swiftAppIntents swiftAppKit swiftFoundation swiftObjectiveC swiftDarwin)
+		target_link_libraries(${target} swift_AppIntents_AppKit swiftAppIntents AppKit Foundation objc
+			"${swift_dir}/libswiftCore.dylib" "${swift_dir}/libswift_Concurrency.dylib" swiftAppKit swiftFoundation swiftObjectiveC swiftDarwin)
 		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
 	endforeach()

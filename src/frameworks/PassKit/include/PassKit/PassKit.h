@@ -28,6 +28,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 FOUNDATION_EXPORT NSString * const PKPassKitErrorDomain;
 FOUNDATION_EXPORT NSString * const PKPaymentErrorDomain;
+FOUNDATION_EXPORT NSString * const PKPassLibraryDidChangeNotification;
 FOUNDATION_EXPORT NSString * const PKPaymentErrorContactFieldUserInfoKey;
 FOUNDATION_EXPORT NSString * const PKPaymentErrorPostalAddressUserInfoKey;
 

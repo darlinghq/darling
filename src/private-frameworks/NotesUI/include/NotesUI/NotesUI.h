@@ -5,6 +5,7 @@
 #define NOTESUI_H
 
 #import <AppKit/AppKit.h>
+#import <CoreData/CoreData.h>
 #import <NotesUI/NotesUIConstants.h>
 
 __attribute__((visibility("default")))
@@ -37,6 +38,7 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface ICAttachmentPreviewGenerator : NSObject
++ (instancetype)sharedGenerator;
 @end
 
 __attribute__((visibility("default")))
@@ -73,6 +75,7 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface ICCollaborationController : NSObject
++ (instancetype)sharedInstance;
 @end
 
 __attribute__((visibility("default")))
@@ -121,6 +124,7 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface ICInvitationsCoreDataIndexer : ICCoreDataIndexer
+- (instancetype)initWithModernManagedObjectContext:(NSManagedObjectContext *)context sectionIdentifier:(id)sectionIdentifier;
 @end
 
 __attribute__((visibility("default")))
@@ -152,7 +156,7 @@ __attribute__((visibility("default")))
 @end
 
 __attribute__((visibility("default")))
-@interface ICMFontManager : NSObject
+@interface ICMFontManager : NSFontManager
 @end
 
 __attribute__((visibility("default")))
@@ -169,6 +173,8 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface ICManagedObjectContextChangeController : NSObject
+// The delegate is not retained.
+- (instancetype)initWithDelegate:(id)delegate;
 @end
 
 __attribute__((visibility("default")))
@@ -185,6 +191,7 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface ICMentionNotificationController : NSObject
++ (instancetype)sharedController;
 @end
 
 __attribute__((visibility("default")))
@@ -201,6 +208,7 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface ICNoteSectionIdentifier : NSObject
+- (instancetype)initWithNoteSectionType:(NSInteger)noteSectionType;
 @end
 
 __attribute__((visibility("default")))
@@ -277,6 +285,7 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface ICTextStyle : NSObject
++ (NSArray *)defaultTextStyles;
 @end
 
 __attribute__((visibility("default")))
@@ -313,6 +322,19 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface UserStyleSheetGenerator : NSObject
+@end
+
+// Not exported: Notes' nib creates it by class name.
+@interface ICCollapsibleActivityView : NSView
+@property (nonatomic) BOOL collapsed;
+@end
+
+@interface NSImage (ICSystemImages)
++ (void)ic_cacheSystemImages;
+@end
+
+@interface NSFont (ICSingleLineA)
+- (NSFont *)ic_fontWithSingleLineA;
 @end
 
 #endif
