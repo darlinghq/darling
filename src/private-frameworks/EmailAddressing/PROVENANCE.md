@@ -1,6 +1,6 @@
 # EmailAddressing.framework Clean-Room Provenance
 
-Minimal Darling forwarding-stub implementation (`version A`, `compatibility_version 1.0.0`, `current_version 1.0.0`). Provides link/load compatibility and `<darling-stub-forwarding.h>` forwarding only, not email address parsing, generation, or set behavior.
+Minimal Darling forwarding-stub implementation (`version A`, `compatibility_version 1.0.0`, `current_version 1.0.0`). Provides link/load compatibility, `<darling-stub-forwarding.h>` forwarding, and two `EAEmailAddressParser` parsing helpers (`rawAddressFromFullAddress:`, `addressDomainFromAddress:`), not full email address generation or set behavior.
 
 | Fact | Rung | Source |
 |---|---|---|
@@ -13,6 +13,7 @@ Minimal Darling forwarding-stub implementation (`version A`, `compatibility_vers
 | Direct superclasses (`NSObject` for `EAEmailAddressGenerator`, `EAEmailAddressLists`, `EAEmailAddressParser`, `_EAEmailAddress`; `NSMutableSet` for `EAEmailAddressSet`; `NSEnumerator` for `_EAEmailAddressSetEnumerator`) | Rung 4 | Darling guest black-box runtime probe (collected in a Darling guest) |
 | Observed LP64 `instanceSize` (`EAEmailAddressGenerator`: `8`, `EAEmailAddressLists`: `8`, `EAEmailAddressParser`: `8`, `EAEmailAddressSet`: `16`, `_EAEmailAddress`: `16`, `_EAEmailAddressSetEnumerator`: `80`) | Rung 4 | Darling guest black-box runtime probe (reference note only; NOT mimicked or padded in this stub) |
 | Forwarding-stub behavior (`<darling-stub-forwarding.h>`, MRC, superclass-first `methodSignatureForSelector:` and `errno`-preserving `forwardInvocation:` on `+` and `-`) | Rung 6 | Darling repository convention |
+| `+[EAEmailAddressParser rawAddressFromFullAddress:]` and `+[EAEmailAddressParser addressDomainFromAddress:]` | Rung 4 for the selectors, GUESS for parsing behavior | Mail called both in a Darling guest while opening a compose window; RFC 5322 angle-addr, comment-stripping, and domain extraction are our own implementation |
 
-Zero ivars, properties, protocols, or methods beyond forwarding are fabricated.
-Internal layout, properties, protocols, and methods of all 6 classes remain unknown.
+Zero ivars, properties, protocols, or methods beyond forwarding and the two parser methods above are fabricated.
+Internal layout, properties, protocols, and remaining methods of all 6 classes remain unknown.
