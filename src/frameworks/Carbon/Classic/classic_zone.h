@@ -161,5 +161,6 @@ void classic_zone_reserve(struct classic_zone *z, int32_t need);
    plain addresses; publish: the master pointers get their flag bytes again. Both before and after every trap. */
 void classic_zone_absorb(struct classic_zone *z);
 void classic_zone_publish(struct classic_zone *z);
+int classic_zone_published(const struct classic_zone *z);
 
 #endif
