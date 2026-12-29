@@ -48,7 +48,10 @@ int main(void)
 	// added resources are in the file after CloseResFile, without UpdateResFile or WriteResource
 	CHECK(FSOpenResourceFile(&ref, 0, NULL, fsRdWrPerm, &refNum) == noErr);
 	Handle first = bytes("first"), second = bytes("second");
+	// GetResFileAttrs says whether there is something to write
+	CHECK((GetResFileAttrs(refNum) & mapChanged) == 0);
 	AddResource(first, 'blob', 129, "\p");
+	CHECK(GetResFileAttrs(refNum) & mapChanged);
 	AddResource(second, 'blab', 130, "\p");
 	CHECK(ResError() == noErr);
 	CHECK(GetResAttrs(first) == resChanged);
@@ -60,12 +63,27 @@ int main(void)
 	CHECK(holds(read, "first"));
 	CHECK(holds(Get1Resource('blab', 130), "second"));
 	CHECK(read && GetResAttrs(read) == 0);
+	CHECK((GetResFileAttrs(refNum) & mapChanged) == 0);
+	Handle third = bytes("third");
+	AddResource(third, 'blub', 131, "\p");
+	CHECK(GetResFileAttrs(refNum) & mapChanged);
+	UpdateResFile(refNum);
+	CHECK((GetResFileAttrs(refNum) & mapChanged) == 0);
+	SetResInfo(third, 132, "\pthird");
+	CHECK(GetResFileAttrs(refNum) & mapChanged);
+	UpdateResFile(refNum);
+	CHECK((GetResFileAttrs(refNum) & mapChanged) == 0);
+	RemoveResource(third);
+	CHECK(GetResFileAttrs(refNum) & mapChanged);
+	DisposeHandle(third);
+	UpdateResFile(refNum);
 	// a change marked with ChangedResource survives ReleaseResource and is written on close
 	if (read)
 	{
 		SetHandleSize(read, 3);
 		memcpy(*read, "new", 3);
 		ChangedResource(read);
+		CHECK(GetResFileAttrs(refNum) & mapChanged);
 		ReleaseResource(read);
 	}
 	CloseResFile(refNum);

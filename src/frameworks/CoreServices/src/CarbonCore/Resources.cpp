@@ -1839,7 +1839,9 @@ ResFileAttributes GetResFileAttrs(ResFileRefNum refNum)
 	}
 
 	g_lastError = noErr;
-	return it->second->attributes();
+	// mapChanged: there is something that UpdateResFile or CloseResFile has to write
+	ResFileAttributes attrs = it->second->attributes() & ~mapChanged;
+	return it->second->changed() ? attrs | mapChanged : attrs;
 }
 
 void SetResFileAttrs(ResFileRefNum refNum, ResFileAttributes attrs)
@@ -1854,7 +1856,10 @@ void SetResFileAttrs(ResFileRefNum refNum, ResFileAttributes attrs)
 	}
 
 	g_lastError = noErr;
-	it->second->setAttributes(attrs);
+	it->second->setAttributes(attrs & ~mapChanged);
+	// a file marked with mapChanged is written; clearing the bit takes no pending change back
+	if (attrs & mapChanged)
+		it->second->markChanged();
 }
 
 void ChangedResource(Handle res)
