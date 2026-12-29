@@ -209,6 +209,10 @@ static UIColor *rgba(const uint8_t *c)
  * them through resolvedColorWithTraitCollection: (sRGB, 8 bits). */
 #include "UIColorSystemValues.h"
 
+/* Private system color.
+ * GUESS: opaque black in both light and dark styles (not yet measured on macOS). */
+SYSTEM_COLOR(systemBlackColor, { 0, 0, 0, 255 }, { 0, 0, 0, 255 })
+
 + (UIColor *)tintColor
 {
 	return [self systemBlueColor];
@@ -223,6 +227,7 @@ static UIColor *rgba(const uint8_t *c)
 	if ([name isEqualToString:@#color]) \
 		return [UIColor color];
 #include "UIColorSystemValues.h"
+	SYSTEM_COLOR(systemBlackColor)
 	SYSTEM_COLOR(tintColor)
 	SYSTEM_COLOR(blackColor)
 	SYSTEM_COLOR(whiteColor)
