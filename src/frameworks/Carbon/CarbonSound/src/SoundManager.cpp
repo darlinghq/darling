@@ -1255,7 +1255,8 @@ OSErr enqueue(Channel* ch, Item item, bool noWait, bool atFront)
 
 		if (atFront)
 		{
-			// An immediate sound replaces the one that is playing.
+			// An immediate sound replaces the one that is playing, with what was sent ahead unless it comes from such a callback.
+			dropCommitted(ch);
 			auto first = firstUncommitted(ch);
 			if (first != ch->items.end() && first->kind == Kind::Audio)
 				first = ch->items.erase(first);

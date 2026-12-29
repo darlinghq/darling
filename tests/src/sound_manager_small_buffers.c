@@ -264,6 +264,96 @@ static void stops_chain(void)
 	CHECK(SndDisposeChannel(chan, true) == noErr);
 }
 
+static ExtSoundHeader* make_piece(long frames, long rate)
+{
+	ExtSoundHeader* header = (ExtSoundHeader*) calloc(1, sizeof(ExtSoundHeader) + frames * 2);
+	header->encode = extSH;
+	header->numChannels = 1;
+	header->sampleSize = 16;
+	header->sampleRate = (UnsignedFixed) rate << 16;
+	header->numFrames = frames;
+	return header;
+}
+
+static volatile int g_held, g_replaced;
+
+// a chain that holds the channel, from its sixth callback, with a sound that has been sent ahead still to be played
+static void hold_chain(SndChannelPtr chan, SndCommand* cmd)
+{
+	SndCommand pause = { pauseCmd, 0, 0 };
+	if (cmd->param1 == 1)
+		g_replaced = 1;
+	else if (g_held)
+		return;
+	else if (++g_calls < 6)
+		CHECK(queue_piece(chan) == noErr);
+	else
+	{
+		CHECK(SndDoImmediate(chan, &pause) == noErr);
+		g_held = 1;
+	}
+}
+
+// how long a sound given with bufferCmd to a held chain takes until the callBackCmd behind it
+static double replace_in_chain(ExtSoundHeader* sound, Boolean quiet_first)
+{
+	SndCommand quiet = { quietCmd, 0, 0 }, resume = { resumeCmd, 0, 0 };
+	SndCommand play = { bufferCmd, 0, (long) sound }, back = { callBackCmd, 1, 0 };
+	SndChannelPtr chan = NULL;
+	double start = now(), took;
+
+	g_calls = g_held = g_replaced = 0;
+	g_queued = 0;
+	g_total = 1000;
+	CHECK(SndNewChannel(&chan, sampledSynth, initMono, NewSndCallBackUPP(hold_chain)) == noErr);
+	CHECK(queue_piece(chan) == noErr);
+	CHECK(queue_piece(chan) == noErr);
+	while (!g_held && now() - start < 10)
+		usleep(1000);
+	CHECK(g_held);
+	if (quiet_first)
+		CHECK(SndDoImmediate(chan, &quiet) == noErr);
+	CHECK(SndDoImmediate(chan, &play) == noErr);
+	CHECK(SndDoCommand(chan, &back, true) == noErr);
+	start = now();
+	CHECK(SndDoImmediate(chan, &resume) == noErr);
+	while (!g_replaced && now() - start < 10)
+		usleep(1000);
+	took = now() - start;
+	CHECK(g_replaced);
+	CHECK(SndDisposeChannel(chan, true) == noErr);
+	return took;
+}
+
+static int by_value(const void* a, const void* b)
+{
+	return (*(const double*) a > *(const double*) b) - (*(const double*) a < *(const double*) b);
+}
+
+// bufferCmd given at once from outside the callback replaces what was sent ahead, as quietCmd does: the new sound is played next.
+// At 4000 Hz a request of the device lasts long (1024 frames: 256 ms), and a new sound of four requests shows any rest before it.
+static void replaces_chain(void)
+{
+	enum { TRIES = 8 };
+	ExtSoundHeader* sound = make_piece(4096, 4000);
+	double plain[TRIES], quieted[TRIES];
+	int i;
+
+	g_piece = make_piece(300, 4000);
+	// the start of a stream at a new rate may take a while: not timed
+	replace_in_chain(sound, false);
+	for (i = 0; i < TRIES; i++)
+	{
+		plain[i] = replace_in_chain(sound, false);
+		quieted[i] = replace_in_chain(sound, true);
+	}
+	// (the median: a server may hold a single stream back)
+	qsort(plain, TRIES, sizeof(double), by_value);
+	qsort(quieted, TRIES, sizeof(double), by_value);
+	printf("bufferCmd in a chain: its callBackCmd after %.2f s, %.2f s with a quietCmd before it\n", plain[TRIES / 2], quieted[TRIES / 2]);
+	CHECK(plain[TRIES / 2] < quieted[TRIES / 2] + 0.12);
+}
+
 int main(void)
 {
 	SndChannelPtr probe = NULL;
@@ -288,6 +378,7 @@ int main(void)
 	chained(512);
 	chained(2048);
 	stops_chain();
+	replaces_chain();
 	printf(g_failures ? "FAIL: small sound buffers\n" : "PASS: small sound buffers\n");
 	return g_failures != 0;
 }
