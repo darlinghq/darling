@@ -4887,6 +4887,16 @@ darling_guest_test(gamekit_authenticate LIBRARIES GameKit)
 # VideoToolbox: the frames that a compression session holds back
 darling_guest_test(videotoolbox_encoder_delay LIBRARIES VideoToolbox CoreMedia CoreVideo CoreFoundation)
 
+# The FFmpeg wrappers of /usr/lib/native: log functions, and callbacks in the fields of FFmpeg's objects
+darling_guest_test(ffmpeg_log_bridge ARCHS x86_64 arm64 LIBRARIES avutil avformat)
+darling_guest_test(ffmpeg_object_callbacks ARCHS x86_64 arm64 LIBRARIES avcodec avformat avutil)
+find_package(FFmpeg)
+foreach (arch x86_64 arm64)
+	if (TARGET ffmpeg_object_callbacks_${arch})
+		target_include_directories(ffmpeg_object_callbacks_${arch} PRIVATE ${FFMPEG_INCLUDE_DIR})
+	endif()
+endforeach()
+
 # LaunchServices: the initial event of a launched application (the source is in tests/)
 foreach (arch IN ITEMS x86_64 i386)
 	if (NOT "${arch}" IN_LIST DARLING_ARCHS)

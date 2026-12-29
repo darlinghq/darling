@@ -91,6 +91,7 @@ struct darling_pw_stream
 	struct pw_context* context;
 	struct pw_core* core;
 	struct pw_stream* stream;
+	struct spa_hook listener;
 
 	struct darling_pw_stream_config config;
 	struct darling_pw_stream_events events;
@@ -1318,6 +1319,7 @@ int darling_pw_stream_create(const struct darling_pw_stream_config* config,
 	size_t n_params = 0, i;
 	uint32_t target_id;
 	const char* name;
+	int remote = remote_fd >= 0;
 	int flags = PW_STREAM_FLAG_AUTOCONNECT | PW_STREAM_FLAG_MAP_BUFFERS;
 
 	/* Ownership of remote_fd transfers to this function on entry: every exit
@@ -1401,10 +1403,14 @@ int darling_pw_stream_create(const struct darling_pw_stream_config* config,
 	if (config->target_object && config->target_object[0] != '\0')
 		pw_properties_set(props, PW_KEY_TARGET_OBJECT, config->target_object);
 
-	stream->stream = pw_stream_new_simple(pw_thread_loop_get_loop(stream->loop),
-		name, props, &stream_events, stream);
+	/* A simple stream makes a connection of its own to the daemon, whatever the remote of the portal is. */
+	stream->stream = remote
+		? pw_stream_new(stream->core, name, props)
+		: pw_stream_new_simple(pw_thread_loop_get_loop(stream->loop), name, props, &stream_events, stream);
 	if (!stream->stream)
 		goto fail;
+	if (remote)
+		pw_stream_add_listener(stream->stream, &stream->listener, &stream_events, stream);
 
 	if (config->media == DARLING_PW_MEDIA_AUDIO)
 	{

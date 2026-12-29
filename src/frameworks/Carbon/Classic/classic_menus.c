@@ -971,7 +971,8 @@ static uint8_t *block_of(const void *h)
    Test: tests/m68k-classic/menusize1. */
 static void size_record(void *h)
 {
-	const uint8_t *rec, *p, *end;
+	const uint8_t *p, *end;
+	uint8_t *copy;
 	int zone = classic_mem_peek() != NULL && classic_mem_peek()->zone != NULL;
 	void *m;
 	int32_t size;
@@ -979,16 +980,23 @@ static void size_record(void *h)
 	uint16_t n = 0;
 
 	if (h == NULL || menus_env == NULL || (size = zone ? classic24_GetHandleSize(h) : GetHandleSize(h)) <= CLASSIC_MENUINFO_DATA
-		|| (rec = block_of(h)) == NULL)
+		|| block_of(h) == NULL)
 		return;
-	proc = classic_get32(rec + CLASSIC_MENUINFO_PROC);
-	if (proc != 0 && proc != standard_definition())
+	/* a copy, made first: the calls below load resources and allocate, which may move the program's block or purge it */
+	if ((copy = malloc((size_t)size)) == NULL)
 		return;
-	rec = block_of(h);  /* loading the definition's resource may have moved the record */
-	end = rec + size;
-	p = rec + CLASSIC_MENUINFO_DATA;
-	if (p + 1 + p[0] > end || (m = NewMenu((int16_t)classic_get16(rec), p)) == NULL)
+	memcpy(copy, block_of(h), (size_t)size);
+	proc = classic_get32(copy + CLASSIC_MENUINFO_PROC);
+	if (proc != 0 && proc != standard_definition()) {
+		free(copy);
 		return;
+	}
+	end = copy + size;
+	p = copy + CLASSIC_MENUINFO_DATA;
+	if (p + 1 + p[0] > end || (m = NewMenu((int16_t)classic_get16(copy), p)) == NULL) {
+		free(copy);
+		return;
+	}
 	/* menuData: the title, then per item its text, icon number, keyboard equivalent, mark and style, and a zero byte after the last one */
 	for (p += 1 + p[0]; p < end && p[0] != 0 && p + 1 + p[0] + 4 <= end; p += 1 + p[0] + 4) {
 		const uint8_t *q = p + 1 + p[0];
@@ -1000,8 +1008,11 @@ static void size_record(void *h)
 		SetItemStyle(m, n, q[3]);
 	}
 	CalcMenuSize(m);
-	classic_put16(block_of(h) + 2, GetMenuWidth(m));
-	classic_put16(block_of(h) + 4, GetMenuHeight(m));
+	free(copy);
+	if (block_of(h) != NULL) {  /* not purged meanwhile */
+		classic_put16(block_of(h) + 2, GetMenuWidth(m));
+		classic_put16(block_of(h) + 4, GetMenuHeight(m));
+	}
 	DisposeMenu(m);
 }
 

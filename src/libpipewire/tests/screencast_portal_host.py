@@ -29,10 +29,11 @@ PROBE = r"""
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <time.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
-enum { PORTAL_OK, PORTAL_DENY, PORTAL_CANCEL, PORTAL_NO_STREAMS };
+enum { PORTAL_OK, PORTAL_DENY, PORTAL_CANCEL, PORTAL_NO_STREAMS, PORTAL_SLOW, PORTAL_VANISH };
 
 #define SCREENCAST_IFACE "org.freedesktop.portal.ScreenCast"
 #define REQUEST_IFACE "org.freedesktop.portal.Request"
@@ -311,6 +312,10 @@ static void serve_portal(int mode, int ready_fd)
 					send_response(connection, 0, NULL);
 				else if (dbus_message_is_method_call(message, SCREENCAST_IFACE, "Start"))
 				{
+					/* The portal dies with the dialog open: the reply is out, no response follows. */
+					if (mode == PORTAL_VANISH) _exit(0);
+					/* The user takes longer than any other call may. */
+					if (mode == PORTAL_SLOW) sleep(3);
 					if (mode == PORTAL_NO_STREAMS) send_response(connection, 0, NULL);
 					else send_response(connection, 0, build_start_response);
 				}
@@ -415,8 +420,16 @@ int main(int argc, char **argv)
 		CHECK(session != NULL);
 		if (session)
 		{
-			CHECK(darling_screencast_session_fd(session) >= 0);
-			CHECK(fcntl(darling_screencast_session_fd(session), F_GETFD) >= 0);
+			int first = darling_screencast_session_fd(session), second;
+
+			CHECK(first >= 0);
+			CHECK(fcntl(first, F_GETFD) >= 0);
+			/* Each stream gets a connection of its own: the session's, then new ones. */
+			CHECK(darling_screencast_session_take_fd(session) == first);
+			second = darling_screencast_session_take_fd(session);
+			CHECK(second >= 0 && second != first);
+			close(first);
+			close(second);
 			streams = darling_screencast_session_streams(session, &stream_count);
 			CHECK(stream_count == 1);
 			if (stream_count == 1)
@@ -433,8 +446,8 @@ int main(int argc, char **argv)
 		}
 	}
 	count = record_lines(lines, 12);
-	CHECK(count == 8);
-	if (count == 8)
+	CHECK(count == 9);
+	if (count == 9)
 	{
 		CHECK(strcmp(lines[0], "Get\torg.freedesktop.portal.ScreenCast\tAvailableSourceTypes") == 0);
 		CHECK(strcmp(lines[1], "Get\torg.freedesktop.portal.ScreenCast\tAvailableCursorModes") == 0);
@@ -443,7 +456,8 @@ int main(int argc, char **argv)
 		CHECK(strcmp(lines[4], "SelectSources\t" SESSION_PATH "\t3\t2\t1\trestore-me") == 0);
 		CHECK(strcmp(lines[5], "Start\t" SESSION_PATH "\tosa{sv}") == 0);
 		CHECK(strcmp(lines[6], "OpenPipeWireRemote\t" SESSION_PATH) == 0);
-		CHECK(strcmp(lines[7], "Close\t" SESSION_PATH) == 0);
+		CHECK(strcmp(lines[7], "OpenPipeWireRemote\t" SESSION_PATH) == 0);
+		CHECK(strcmp(lines[8], "Close\t" SESSION_PATH) == 0);
 	}
 	stop_portal(portal);
 
@@ -466,6 +480,38 @@ int main(int argc, char **argv)
 	CHECK(portal > 0);
 	CHECK(darling_screencast_session_create(&api, &config,
 		&(struct darling_screencast_session *) { NULL }) == DARLING_SCREENCAST_NO_STREAMS);
+	stop_portal(portal);
+
+	reset();
+	portal = start_portal(PORTAL_SLOW);
+	CHECK(portal > 0);
+	CHECK(darling_screencast_session_create(&api, &config,
+		&(struct darling_screencast_session *) { NULL }) != DARLING_SCREENCAST_OK);
+	stop_portal(portal);
+
+	reset();
+	config.dialog_timeout_ms = 10000;
+	portal = start_portal(PORTAL_SLOW);
+	CHECK(portal > 0);
+	{
+		struct darling_screencast_session *session = NULL;
+
+		CHECK(darling_screencast_session_create(&api, &config, &session) == DARLING_SCREENCAST_OK);
+		darling_screencast_session_destroy(session);
+	}
+	stop_portal(portal);
+
+	/* A portal that leaves the bus ends the wait long before the dialog timeout. */
+	reset();
+	portal = start_portal(PORTAL_VANISH);
+	CHECK(portal > 0);
+	{
+		struct darling_screencast_session *session = NULL;
+		time_t started = time(NULL);
+
+		CHECK(darling_screencast_session_create(&api, &config, &session) == DARLING_SCREENCAST_FAILED);
+		CHECK(time(NULL) - started < 5);
+	}
 	stop_portal(portal);
 
 	if (failures == 0)
