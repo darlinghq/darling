@@ -2644,6 +2644,11 @@ if (TARGET ContactsUI_iOSSupport)
 	darling_guest_test(contactsui_catalyst_names ARCHS x86_64)
 endif()
 
+# The Mac Catalyst AVKit is 64-bit only
+if (TARGET AVKit_iOSSupport)
+	darling_guest_test(avkit_catalyst_route_picker ARCHS x86_64)
+endif()
+
 # The Mac Catalyst OnBoardingKit (64-bit only)
 if (TARGET OnBoardingKit_iOSSupport)
 	darling_guest_test(onboardingkit_catalyst DISPLAY ARC ARCHS x86_64 arm64 LIBRARIES UIKitCore CoreGraphics)
