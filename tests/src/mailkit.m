@@ -142,9 +142,17 @@ static int check_compose_models(void)
 	int f = 0;
 	MEAppExtensionsController *ctrl1 = [MEAppExtensionsController sharedInstance];
 	MEAppExtensionsController *ctrl2 = [MEAppExtensionsController sharedInstance];
-	if (!ctrl1 || ctrl1 != ctrl2 || ![ctrl1 isKindOfClass:[MEAppExtensionsController class]]) {
-		fprintf(stderr, "FAIL MEAppExtensionsController sharedInstance\n"); ++f;
+	MEAppExtensionsController *ctrlAlloc = [[MEAppExtensionsController alloc] init];
+	NSMethodSignature *secSig = [ctrl1 methodSignatureForSelector:@selector(hasSecurityExtensionsEnabled)];
+	const char *secRet = secSig ? [secSig methodReturnType] : "";
+	if (!ctrl1 || ctrl1 != ctrl2 || ![ctrl1 isKindOfClass:[MEAppExtensionsController class]] ||
+	    !ctrlAlloc || ![ctrl1 respondsToSelector:@selector(hasSecurityExtensionsEnabled)] ||
+	    !secSig || [secSig numberOfArguments] != 2 ||
+	    (strcmp(secRet, @encode(BOOL)) != 0) ||
+	    [ctrl1 hasSecurityExtensionsEnabled] || [ctrlAlloc hasSecurityExtensionsEnabled]) {
+		fprintf(stderr, "FAIL MEAppExtensionsController sharedInstance/hasSecurityExtensionsEnabled\n"); ++f;
 	}
+	[ctrlAlloc release];
 
 	MEMessageRecipients *rec = [[[MEMessageRecipients alloc]
 		initWithStringsTo:[NSArray arrayWithObjects:@"to1@example.com", @"to2@example.com", nil]

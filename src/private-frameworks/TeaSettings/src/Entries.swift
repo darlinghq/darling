@@ -206,6 +206,12 @@ public struct SettingsBundle: Groupable, Resettable {
 	public let label: String
 	let groups: [Group]
 
+	// GUESS: public initializer for downstream frameworks defining SettingsBundle constants.
+	public init(label: String, groups: [Group] = []) {
+		self.label = label
+		self.groups = groups
+	}
+
 	public func callAsFunction(title: String, additionalGroups: [Group]) -> SettingsBundle {
 		SettingsBundle(label: title, groups: groups + additionalGroups)
 	}

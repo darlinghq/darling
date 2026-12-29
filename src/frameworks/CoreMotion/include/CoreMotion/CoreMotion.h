@@ -57,7 +57,29 @@ FOUNDATION_EXPORT NSString * const CMErrorDomain;
 @property (readonly) CMRotationRate rotationRate;
 @end
 
+typedef struct {
+	double x;
+	double y;
+	double z;
+	double w;
+} CMQuaternion;
+
+typedef NS_OPTIONS(NSUInteger, CMAttitudeReferenceFrame) {
+	CMAttitudeReferenceFrameXArbitraryZVertical = 1 << 0,
+	CMAttitudeReferenceFrameXArbitraryCorrectedZVertical = 1 << 1,
+	CMAttitudeReferenceFrameXMagneticNorthZVertical = 1 << 2,
+	CMAttitudeReferenceFrameXTrueNorthZVertical = 1 << 3,
+};
+
+@interface CMAttitude : NSObject <NSCopying, NSSecureCoding>
+@property (readonly) double roll;
+@property (readonly) double pitch;
+@property (readonly) double yaw;
+@property (readonly) CMQuaternion quaternion;
+@end
+
 @interface CMDeviceMotion : CMLogItem
+@property (readonly) CMAttitude *attitude;
 @property (readonly) CMAcceleration gravity;
 @property (readonly) CMAcceleration userAcceleration;
 @property (readonly) CMRotationRate rotationRate;
@@ -95,6 +117,8 @@ typedef void (^CMAltitudeHandler)(CMAltitudeData * _Nullable altitudeData, NSErr
 - (void)stopGyroUpdates;
 - (void)startDeviceMotionUpdates;
 - (void)startDeviceMotionUpdatesToQueue:(NSOperationQueue *)queue withHandler:(CMDeviceMotionHandler)handler;
+- (void)startDeviceMotionUpdatesUsingReferenceFrame:(CMAttitudeReferenceFrame)referenceFrame;
+- (void)startDeviceMotionUpdatesUsingReferenceFrame:(CMAttitudeReferenceFrame)referenceFrame toQueue:(NSOperationQueue *)queue withHandler:(CMDeviceMotionHandler)handler NS_SWIFT_NAME(startDeviceMotionUpdates(using:to:withHandler:));
 - (void)stopDeviceMotionUpdates;
 @end
 

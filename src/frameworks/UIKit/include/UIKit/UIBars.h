@@ -20,6 +20,7 @@
 #define UIKIT_UIBARS_H
 
 #import <UIKit/UIView.h>
+#import <UIKit/UIControl.h>
 #import <UIKit/UIImage.h>
 #import <UIKit/UIAppearance.h>
 
@@ -66,8 +67,11 @@ typedef NS_ENUM(NSInteger, UIBarButtonSystemItem) {
 @property (nullable, nonatomic, copy) NSString *title;
 @property (nullable, nonatomic, strong) UIImage *image;
 @property (nonatomic) NSInteger tag;
-- (void)setTitleTextAttributes:(nullable NSDictionary<NSAttributedStringKey, id> *)attributes forState:(NSUInteger)state;
-- (nullable NSDictionary<NSAttributedStringKey, id> *)titleTextAttributesForState:(NSUInteger)state;
+@property (nullable, nonatomic, copy) NSString *accessibilityIdentifier;
+@property (nullable, nonatomic, copy) NSString *accessibilityLabel;
+@property (nullable, nonatomic, copy) NSString *accessibilityHint;
+- (void)setTitleTextAttributes:(nullable NSDictionary<NSAttributedStringKey, id> *)attributes forState:(UIControlState)state NS_SWIFT_NAME(setTitleTextAttributes(_:for:));
+- (nullable NSDictionary<NSAttributedStringKey, id> *)titleTextAttributesForState:(UIControlState)state NS_SWIFT_NAME(titleTextAttributes(for:));
 @end
 
 @interface UIBarItem (UIAppearance) <UIAppearance>
@@ -86,6 +90,9 @@ typedef NS_ENUM(NSInteger, UIBarButtonSystemItem) {
 @property (nullable, nonatomic) SEL action;
 @property (nullable, nonatomic, weak) id target;
 @property (nullable, nonatomic, strong) UIColor *tintColor;
+@property (nullable, nonatomic, copy) NSString *accessibilityIdentifier;
+@property (nullable, nonatomic, copy) NSString *accessibilityLabel;
+@property (nullable, nonatomic, copy) NSString *accessibilityHint;
 @end
 
 @interface UIBarButtonItemGroup : NSObject

@@ -24,6 +24,9 @@ NSErrorDomain const ASWebAuthenticationSessionErrorDomain = @"com.apple.Authenti
 
 @implementation ASWebAuthenticationSession
 
+// Not implemented: reading or writing these goes to the stub forwarding below.
+@dynamic presentationContextProvider, prefersEphemeralWebBrowserSession, canStart;
+
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);

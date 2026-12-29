@@ -37,7 +37,7 @@ extension _UIKitNumericRawRepresentable {
     }
 }
 
-extension UIWindowLevel: _UIKitNumericRawRepresentable {}
+extension UIWindow.Level: _UIKitNumericRawRepresentable {}
 
 extension UIContentSizeCategory {
     private static let ordered: [UIContentSizeCategory] = [

@@ -152,9 +152,27 @@ MAILSUPPORT_EXPORT @interface MSUserNotificationCenterAnalyticsLogger : NSObject
 MAILSUPPORT_EXPORT @interface MSWebKitWebViewConfigurationFactory : NSObject @end
 
 /* The name comes from a message that Mail sends; the result is inferred from the name. */
+@class WKWebView;
 @class WKWebViewConfiguration;
 @interface MSWebKitWebViewConfigurationFactory (Configuration)
 + (WKWebViewConfiguration *)commonWebViewConfiguration;
+@end
+
+@interface MSCustomProtocolURLSchemeHandler (SchemeHandler)
++ (instancetype)sharedHandler;
+- (void)webView:(WKWebView *)webView startURLSchemeTask:(id)urlSchemeTask;
+- (void)webView:(WKWebView *)webView stopURLSchemeTask:(id)urlSchemeTask;
+@end
+
+@interface MSRichLinkGenerator (Generator)
++ (instancetype)linkGenerator;
+@end
+
+@interface MSUserNotificationCenterAnalyticsLogger (Analytics)
+- (instancetype)initWithCoreAnalyticsCollector:(id)collector;
+- (id)coreAnalyticsCollector;
+- (void)setGeneratedSummarySupported:(BOOL)supported;
+- (BOOL)isGeneratedSummarySupported;
 @end
 
 MAILSUPPORT_EXPORT @interface MSFlagChangeTriageAction : MSTriageAction @end
