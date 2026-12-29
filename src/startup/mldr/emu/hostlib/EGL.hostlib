@@ -30,7 +30,6 @@ proc eglQueryDevicesEXT eglQueryDeviceStringEXT eglQueryDisplayAttribEXT eglQuer
 fn eglCreateImageKHR 5:upto=64
 fn eglCreateSyncKHR 3:upto=64
 fn eglGetPlatformDisplayEXT 3:upto=64
-fn eglQueryDevicesEXT 2:out 2:count=1 3:out
 fn eglQueryDmaBufModifiersEXT 4:out 4:count=3 5:out 5:count=3 6:out
 # what a device handle points to, for the thunk that returns one as an EGLAttrib
 source typedef struct darling_egl_device DarlingEGLDevice;

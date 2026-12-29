@@ -397,9 +397,37 @@ static int thunk_jpeg_create_decompress(struct emu_i386_state* st, void* host_fn
 	return jpeg_create(st, host_fn, "jpeg_CreateDecompress", "struct jpeg_decompress_struct");
 }
 
+// EGL's device handles are pointers. One above 4 GiB is given a guest address that stands for it, which the functions
+// taking a device turn back into the handle.
+static uint32_t guest_egl_device(const void* device)
+{
+	return (uintptr_t)device < EMU_GUEST32_TOP ? (uint32_t)(uintptr_t)device
+		: emu_hostlib32_host_object(&emu_hl_lib_EGL, "DarlingEGLDevice", (void*)device);
+}
+
+// eglQueryDevicesEXT: an array of device handles
+static int thunk_egl_query_devices(struct emu_i386_state* st, void* host_fn)
+{
+	enum { kMaxDevices = 64 };
+	uint32_t a[3]; // max_devices, devices, num_devices
+	if (guest_args(st, a, 3) != 0)
+		return -EFAULT;
+	unsigned (*query)(int, void**, int*) = (unsigned (*)(int, void**, int*))host_fn;
+	void* devices[kMaxDevices];
+	int max = (int)a[0], count = 0;
+	if (a[1] != 0 && max > kMaxDevices)
+		max = kMaxDevices;
+	st->eax = query(max, a[1] != 0 ? devices : NULL, a[2] != 0 ? &count : NULL);
+	if (st->eax == 0 || a[2] == 0)
+		return 0;
+	for (int i = 0; a[1] != 0 && i < count && i < max; i++)
+		if (emu_hostlib32_write_u32(a[1] + 4u * (uint32_t)i, guest_egl_device(devices[i])) != 0)
+			return -EFAULT;
+	return emu_hostlib32_write_u32(a[2], (uint32_t)count);
+}
+
 // eglQueryDisplayAttribEXT: the value is an EGLAttrib, as wide as a pointer, and for EGL_DEVICE_EXT it is one, a device
-// handle. A handle above 4 GiB is given a guest address that stands for it, which the functions taking a device turn
-// back into the handle.
+// handle.
 static int thunk_egl_query_display_attrib(struct emu_i386_state* st, void* host_fn)
 {
 	enum { kDeviceAttrib = 0x322C };   // EGL_DEVICE_EXT
@@ -413,8 +441,8 @@ static int thunk_egl_query_display_attrib(struct emu_i386_state* st, void* host_
 	if (st->eax == 0 || a[2] == 0)
 		return 0;
 	uint32_t guest_value = (uint32_t)value;
-	if (a[1] == kDeviceAttrib && (uintptr_t)value >= EMU_GUEST32_TOP)
-		guest_value = emu_hostlib32_host_object(&emu_hl_lib_EGL, "DarlingEGLDevice", (void*)value);
+	if (a[1] == kDeviceAttrib)
+		guest_value = guest_egl_device((void*)value);
 	return emu_hostlib32_write_u32(a[2], guest_value);
 }
 
@@ -426,6 +454,7 @@ static const struct emu_dlsym32_thunk g_thunks[] = {
 	{ "TIFFGetFieldDefaulted", thunk_tiff_get_field, true },
 	{ "TIFFSetWarningHandler", thunk_tiff_set_warning_handler, true },
 	{ "png_get_rows", thunk_png_get_rows, true },
+	{ "eglQueryDevicesEXT", thunk_egl_query_devices, true },
 	{ "eglQueryDisplayAttribEXT", thunk_egl_query_display_attrib, true },
 };
 
