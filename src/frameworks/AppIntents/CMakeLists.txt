@@ -37,6 +37,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
 			src/EntityQueryProperties.swift
 			src/EntityPropertyQuery.swift
 			src/IntentResults.swift
+			src/IntentDonation.swift
 			src/SystemIntents.swift
 			src/BehaviorIntents.swift
 			src/IndexedEntity.swift
