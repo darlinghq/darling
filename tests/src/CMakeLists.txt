@@ -974,6 +974,9 @@ endforeach()
 # CoreGraphics: a placed toplevel window is exactly at its frame and, when it takes keyboard input, gets the keyboard by a
 # click only. The test runs its own KWin with two outputs (the click is checked by hand, see coregraphics.py).
 list(GET DARLING_TEST_RUNNER 0 darling_launcher)
+# It builds a helper from KWin's fake input protocol: cocotron's copy of it, or the one of plasma-wayland-protocols.
+find_file(KWIN_FAKE_INPUT_XML NAMES kwin-fake-input.xml plasma-wayland-protocols/fake-input.xml
+	HINTS ${CMAKE_SOURCE_DIR}/src/external/cocotron/tests PATHS /usr/share /usr/local/share)
 foreach (arch IN ITEMS x86_64 i386)
 	if (NOT "${arch}" IN_LIST DARLING_ARCHS)
 		continue()
@@ -983,11 +986,11 @@ foreach (arch IN ITEMS x86_64 i386)
 	add_darling_executable(${target} ARCHS ${arch} SOURCES ${dir}/coregraphics.m)
 	target_link_libraries(${target} system objc Foundation CoreGraphics)
 	add_test(NAME ${target} COMMAND sh -c
-		"command -v kwin_wayland && command -v kscreen-doctor && command -v gdbus || exit 77; exec python3 \"$@\""
+		"command -v kwin_wayland && command -v kscreen-doctor && command -v gdbus || exit 77; [ -f \"$KWIN_FAKE_INPUT_XML\" ] || { echo 'skipped: the protocol XML of KWin fake input was not found at configure time'; exit 77; }; exec python3 \"$@\""
 		sh ${dir}/coregraphics.py $<TARGET_FILE:${target}> kwin)
 	set_tests_properties(${target} PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE
 		# The test reads the window stack from what KWin's scripts print, which Qt logs only when told to.
-		ENVIRONMENT "DARLING=${darling_launcher};PYTHONUNBUFFERED=1;QT_LOGGING_RULES=kwin_scripting.debug=true;QT_FORCE_STDERR_LOGGING=1")
+		ENVIRONMENT "DARLING=${darling_launcher};PYTHONUNBUFFERED=1;QT_LOGGING_RULES=kwin_scripting.debug=true;QT_FORCE_STDERR_LOGGING=1;KWIN_FAKE_INPUT_XML=${KWIN_FAKE_INPUT_XML}")
 endforeach()
 
 # libdispatch: data objects are destroyed with their last reference, dispatch's or Objective-C's
