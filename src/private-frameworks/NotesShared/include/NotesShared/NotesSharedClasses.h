@@ -73,6 +73,7 @@ __attribute__((visibility("default")))
 __attribute__((visibility("default")))
 @interface ICBackgroundTaskScheduler : NSObject
 + (instancetype)sharedScheduler;
+- (void)registerTask:(id)task;
 @end
 
 __attribute__((visibility("default")))
@@ -92,6 +93,8 @@ __attribute__((visibility("default")))
 + (instancetype)sharedConfiguration;
 + (void)loadSharedConfigurationWithCompletionHandler:(id)completionHandler;
 - (BOOL)fastSyncEnabled;
+- (BOOL)requestUserNotificationAuthorizationAtLaunch;
+- (NSUInteger)launchTaskMaxRetries;
 @end
 
 __attribute__((visibility("default")))

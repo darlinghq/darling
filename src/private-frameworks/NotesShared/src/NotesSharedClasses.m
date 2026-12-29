@@ -79,6 +79,11 @@ IC_SHARED(sharedState)
 
 @implementation ICBackgroundTaskScheduler
 IC_SHARED(sharedScheduler)
+
+- (void)registerTask:(id)task
+{
+	(void)task;
+}
 @end
 
 @implementation ICBackgroundTranscriptionHelper
@@ -101,6 +106,16 @@ IC_SHARED(sharedConfiguration)
 - (BOOL)fastSyncEnabled
 {
 	return NO;
+}
+
+- (BOOL)requestUserNotificationAuthorizationAtLaunch
+{
+	return NO;
+}
+
+- (NSUInteger)launchTaskMaxRetries
+{
+	return 3;
 }
 @end
 
