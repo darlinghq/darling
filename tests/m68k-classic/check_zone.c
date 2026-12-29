@@ -122,6 +122,35 @@ static int churn(uint32_t addr_mask)
 	return !bad;
 }
 
+/* Blocks of many sizes made, disposed of, resized and locked at random: the blocks that are moved out of the way of a locked block
+   that grows end up with headers that still lead through the zone */
+static int grow_locked(uint32_t seed)
+{
+	uint32_t h[16] = { 0 }, r = seed * 7919u;
+	int step;
+
+	fresh();
+	for (step = 0; step < 4000; step++) {
+		r = r * 1103515245u + 12345u;
+		const unsigned i = (r >> 16) % 16u;
+		const int32_t n = (int32_t)((r >> 8) % 300u);
+
+		if (h[i] == 0) {
+			h[i] = classic_zone_new_handle(&z, n, 0);
+		} else if ((r & 3u) == 0) {
+			classic_zone_dispose_handle(&z, h[i]);
+			h[i] = 0;
+		} else if ((r & 3u) == 1) {
+			classic_zone_set_handle_size(&z, h[i], n);
+		} else {
+			classic_zone_set_flags(&z, h[i], CLASSIC_FLAG_LOCKED, (r & 4u) != 0 ? CLASSIC_FLAG_LOCKED : 0);
+		}
+		if (!walk())
+			return 0;
+	}
+	return 1;
+}
+
 int main(void)
 {
 	uint32_t h1, h2, h3, p1, p2, big[256];
@@ -568,6 +597,9 @@ int main(void)
 	}
 	CHECK("24-bit: the headers lead through the zone after any call, and blocks keep their bytes", churn(0x00FFFFFFu));
 	CHECK("32-bit: the headers lead through the zone after any call, and blocks keep their bytes", churn(0));
+	classic_zone_free(&z);
+
+	CHECK("headers lead through the zone after blocks have moved out of the way of a locked one", grow_locked(12));
 	classic_zone_free(&z);
 
 	printf("%d checks, %d failures\n", checks, failures);
