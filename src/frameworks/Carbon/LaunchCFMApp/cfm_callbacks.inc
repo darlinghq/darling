@@ -503,6 +503,7 @@
 { "_OSKextSetLoadAuditFunction", 0x1u },
 { "_OSKextSetPersonalityPatcherFunction", 0x1u },
 { "_PyDict_DelItemIf", 0x4u },
+{ "_QDSetClassicAddressMask", 0x2u },
 { "_SC_CFMachPortCreateWithPort", 0x4u },
 { "_Unwind_Backtrace", 0x1u },
 { "_Unwind_ForcedUnwind", 0x2u },
