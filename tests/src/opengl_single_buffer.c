@@ -269,6 +269,9 @@ int main(int argc, char** argv)
 	CHECK(aglSetCurrentContext(context));
 	glGetIntegerv(GL_DOUBLEBUFFER, &value);
 	CHECK(value == GL_TRUE);
+	GLboolean flag = GL_FALSE;
+	glGetBooleanv(GL_DOUBLEBUFFER, &flag);
+	CHECK(flag == GL_TRUE);
 	glGetIntegerv(GL_DRAW_BUFFER, &value);
 	CHECK(value == GL_BACK);
 	color(1, 1, 0);
