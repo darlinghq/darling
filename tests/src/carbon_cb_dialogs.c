@@ -14,6 +14,24 @@ static Boolean filter(DialogRef dialog, EventRecord* event, short* item, void* c
 	return true;
 }
 
+static void test_parameters(void)
+{
+	Str255 saved[4], longest, roundTrip, word, empty;
+	const unsigned char hello[] = { 5, 'h', 'e', 'l', 'l', 'o' };
+
+	GetParamText(saved[0], saved[1], saved[2], saved[3]);
+	memset(longest, 'a', sizeof(longest));
+	longest[0] = 255;
+	ParamText(hello, longest, (ConstStr255Param) "\0", hello);
+	GetParamText(word, roundTrip, empty, NULL);
+	CHECK(memcmp(word, hello, sizeof(hello)) == 0);
+	CHECK(memcmp(roundTrip, longest, sizeof(longest)) == 0);
+	CHECK(empty[0] == 0);
+	GetParamText(NULL, NULL, NULL, word);
+	CHECK(memcmp(word, hello, sizeof(hello)) == 0);
+	ParamText(saved[0], saved[1], saved[2], saved[3]);
+}
+
 static void test_items(void)
 {
 	const Rect bounds = { 40, 40, 170, 260 }, box = { 8, 8, 24, 95 };
@@ -115,6 +133,7 @@ int main(void)
 	CHECK(upp != NULL);
 	CHECK(InvokeModalFilterYDUPP(NULL, &event, &item, &item, upp) && item == 3);
 	DisposeModalFilterYDUPP(upp);
+	test_parameters();
 	test_items();
 	test_sheet();
 	if (!failures)
