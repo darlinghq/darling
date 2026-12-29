@@ -3912,6 +3912,21 @@ static void calcDefinitionRegions(WindowRef window)
 	SetPort(saved);
 	window->defCalculating = false;
 
+	// The regions are in global coordinates and the content region is the window's content (Inside Macintosh volume I, Window
+	// Manager, "The Calculate-Regions Routine"). A definition that found the content elsewhere (one that offsets the portRect
+	// by the portBits.bounds of a GrafPort, run for a window with a color port, gets local coordinates) calculated the right
+	// frame at the wrong place: both regions move to the content, where FindWindow tests them and wDraw draws into them.
+	GetRegionBounds(fields->contRgn, &bounds);
+	if (bounds.right - bounds.left == window->content.right - window->content.left &&
+		bounds.bottom - bounds.top == window->content.bottom - window->content.top &&
+		(bounds.left != window->content.left || bounds.top != window->content.top))
+	{
+		short dh = window->content.left - bounds.left, dv = window->content.top - bounds.top;
+
+		OffsetRgn(fields->strucRgn, dh, dv);
+		OffsetRgn(fields->contRgn, dh, dv);
+	}
+
 	GetRegionBounds(fields->strucRgn, &bounds);
 	if (EmptyRect(&bounds))
 		bounds = window->content;

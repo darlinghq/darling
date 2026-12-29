@@ -15,10 +15,11 @@ typedef SInt32 (*DefProc)(SInt16, WindowRef, SInt16, SInt32);
 typedef Boolean (*Resolver)(SInt16, DefProc*, WindowClass*, WindowAttributes*);
 extern void _HISetClassicWindowDefinitions(Resolver resolver);
 
-enum { kOwnProc = 128 * 16, kTitle = 16, kEdge = 4, kBox = 10 };
+enum { kOwnProc = 128 * 16, kLocalProc = kOwnProc + 1, kTitle = 16, kEdge = 4, kBox = 10 };
 
 // The WindowRecord's strucRgn and hilited, after the 108 bytes of its port (Inside Macintosh volume I, "The Window Record")
 static RgnHandle structureRegion(WindowRef window) { RgnHandle r; memcpy(&r, (char*) window + 114, sizeof(r)); return r; }
+static RgnHandle contentRegion(WindowRef window) { RgnHandle r; memcpy(&r, (char*) window + 118, sizeof(r)); return r; }
 static Boolean isHilited(WindowRef window) { return ((char*) window)[111] != 0; }
 
 static Rect contentOf(WindowRef window)
@@ -41,7 +42,14 @@ static SInt32 definition(SInt16 variation, WindowRef window, SInt16 message, SIn
 	Rect all = {content.top - kTitle, content.left - kEdge, content.bottom + kEdge, content.right + kEdge};
 	Rect box = {all.top + 3, all.left + 6, all.top + 3 + kBox, all.left + 6 + kBox};
 
-	if (message == 2)   // wCalcRgns
+	if (message == 2 && variation == 1) {   // wCalcRgns that answers in local coordinates
+		Rect r;
+		GetPortBounds(GetWindowPort(window), &r);
+		RectRgn(contentRegion(window), &r);
+		InsetRect(&r, -kEdge, -kEdge);
+		r.top -= kTitle - kEdge;
+		RectRgn(structureRegion(window), &r);
+	} else if (message == 2)   // wCalcRgns
 		RectRgn(structureRegion(window), &all);
 	else if (message == 0 && param == 0) {   // wDraw
 		RGBColor blue = {0, 0, 0xffff}, gray = {0x8000, 0x8000, 0x8000}, yellow = {0xffff, 0xffff, 0};
@@ -65,7 +73,7 @@ static SInt32 definition(SInt16 variation, WindowRef window, SInt16 message, SIn
 
 static Boolean resolve(SInt16 procID, DefProc* proc, WindowClass* cls, WindowAttributes* attributes)
 {
-	if (procID != kOwnProc)
+	if (procID != kOwnProc && procID != kLocalProc)
 		return false;
 	*proc = definition;
 	*cls = kDocumentWindowClass;
@@ -101,6 +109,15 @@ int main(void)
 	GetWindowBounds(own, kWindowStructureRgn, &structure);
 	printf("STRUCTURE %d %d %d %d\n", structure.left - second.left, structure.top - second.top, structure.right - second.right,
 		structure.bottom - second.bottom);
+	// regions calculated away from the content keep their shape and belong to the content
+	WindowRef local = NewWindow(NULL, &second, "\plocal", false, kLocalProc, (WindowRef) -1, false, 0);
+	Rect content, where;
+	GetWindowBounds(local, kWindowStructureRgn, &structure);
+	GetRegionBounds(contentRegion(local), &content);
+	GetWindowBounds(local, kWindowContentRgn, &where);
+	printf("LOCAL %d %d %d %d %d %d\n", structure.left - where.left, structure.top - where.top, structure.right - where.right,
+		structure.bottom - where.bottom, content.left - where.left, content.top - where.top);
+	DisposeWindow(local);
 	// the frame follows the highlighting
 	for (int step = 0; step < 2; step++) {
 		HiliteWindow(own, step != 0);
