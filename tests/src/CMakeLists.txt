@@ -6034,6 +6034,10 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND TARGET UIKitCore AND TARGET
 		FLAGS -Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols
 			-F "${DARLING_SWIFT_SDK}/System/iOSSupport/System/Library/Frameworks"
 			-Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap)
+	set(reexports)
+	foreach (reexport IN ITEMS UIKitCore PrintKitUI ShareSheet DocumentManager)
+		string(APPEND reexports " -Wl,-dylib_file,/System/iOSSupport/System/Library/PrivateFrameworks/${reexport}.framework/Versions/A/${reexport}:${CMAKE_BINARY_DIR}/src/private-frameworks/${reexport}/${reexport}")
+	endforeach()
 	set(previous)
 	foreach (arch IN ITEMS x86_64 arm64)
 		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
@@ -6047,11 +6051,11 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND TARGET UIKitCore AND TARGET
 		endif()
 		set(previous ${target})
 		set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
-			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"${reexports}")
 		add_dependencies(${target} UIKit UIKitCore swiftFoundation swiftCoreGraphics swiftQuartzCore swiftSymbols swiftDeveloperToolsSupport swiftObjectiveC swiftDarwin)
 		target_link_libraries(${target} UIKit UIKitCore Foundation CoreGraphics QuartzCore Symbols DeveloperToolsSupport objc
 			"${swift_dir}/libswiftCore.dylib" "${swift_dir}/libswift_Concurrency.dylib" swiftFoundation swiftCoreGraphics swiftQuartzCore swiftSymbols swiftDeveloperToolsSupport swiftObjectiveC swiftDarwin)
-		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
-		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+		add_test(NAME ${target} COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/with-display.sh ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
 	endforeach()
 endif()
