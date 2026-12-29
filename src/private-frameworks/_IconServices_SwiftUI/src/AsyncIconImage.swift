@@ -55,7 +55,7 @@ public struct AsyncIconImage<Content: View>: View {
         let sel = #selector(ISIcon.cgImage(forDescriptor:))
         guard icon.responds(to: sel),
               let cgImage = icon.cgImage(forDescriptor: activeDescriptor),
-              CFGetTypeID(cgImage) == CGImage.typeID else {
+              CFGetTypeID(cgImage) == CGImageGetTypeID() else {
             return .empty
         }
         return .success(Image(decorative: cgImage, scale: 1.0, orientation: .up))
