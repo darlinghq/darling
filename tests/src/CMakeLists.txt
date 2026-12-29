@@ -403,6 +403,7 @@ foreach (entry IN ITEMS
 		"appkit_textview_marked_undo|cocotron/tests/appkit-textview-marked-undo.m|AppKit|DISPLAY"
 		"appkit_textview_character_steps|cocotron/tests/appkit-textview-character-steps.m|AppKit|DISPLAY"
 		"appkit_table_modifier_clicks|cocotron/tests/appkit-table-modifier-clicks.m|AppKit|DISPLAY"
+		"appkit_table_type_select|cocotron/tests/appkit-table-type-select.m|AppKit|DISPLAY"
 		"appkit_tab_view_controller|cocotron/tests/appkit-tab-view-controller.m|AppKit|DISPLAY"
 		"appkit_tab_view_controller_window|cocotron/tests/appkit-tab-view-controller-window.m|AppKit|DISPLAY"
 		"appkit_tab_view_controller_toolbar|cocotron/tests/appkit-tab-view-controller-toolbar.m|AppKit|DISPLAY"
@@ -2047,6 +2048,32 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET PhotosUI_macOS AND DARLING_ARCHS_64BIT)
 		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
 	endforeach()
+endif()
+
+# Folder keyboard selection through the window and both item views.
+if (TARGET Finder)
+	darling_guest_test(finder_window DISPLAY ARC ARCHS x86_64 LIBRARIES AppKit CoreServices ImageIO)
+	if (TARGET finder_window_x86_64)
+		set(folder_view_sources "${CMAKE_SOURCE_DIR}/src/Finder")
+		target_include_directories(finder_window_x86_64 PRIVATE "${folder_view_sources}")
+		target_sources(finder_window_x86_64 PRIVATE
+			"${folder_view_sources}/FinderContextMenu.m"
+			"${folder_view_sources}/FinderDirectory.m"
+			"${folder_view_sources}/FinderDrop.m"
+			"${folder_view_sources}/FinderDSStore.m"
+			"${folder_view_sources}/FinderFileOperation.m"
+			"${folder_view_sources}/FinderFolderStyle.m"
+			"${folder_view_sources}/FinderFreeformLayout.m"
+			"${folder_view_sources}/FinderIconViewController.m"
+			"${folder_view_sources}/FinderInfoPanelController.m"
+			"${folder_view_sources}/FinderInfoResourceDecoder.c"
+			"${folder_view_sources}/FinderItemActions.m"
+			"${folder_view_sources}/FinderListViewController.m"
+			"${folder_view_sources}/FinderTypeSelect.m"
+			"${folder_view_sources}/FinderOperationQueue.m"
+			"${folder_view_sources}/FinderSidebarController.m"
+			"${folder_view_sources}/FinderWindowController.m")
+	endif()
 endif()
 
 # FinderKit stub (LP64-only)
