@@ -111,6 +111,22 @@ Boolean QDPortIsLive(const struct QDPort *port)
 	return false;
 }
 
+Boolean _QDIsPortPixels(const void *address)
+{
+	const char *at = address;
+
+	for (struct QDPort *p = gPorts; p; p = p->next)
+	{
+		if ((p->ownsPixels || p->screenMapped) && p->pixels != NULL && at >= (const char *) p->pixels
+				&& at < (const char *) p->pixels + p->length)
+			return true;
+		if (p->bitsRedirected && (p->ownBits.ownsPixels || p->ownBits.screenMapped) && p->ownBits.pixels != NULL
+				&& at >= (const char *) p->ownBits.pixels && at < (const char *) p->ownBits.pixels + p->ownBits.length)
+			return true;
+	}
+	return false;
+}
+
 // A BitMap that stands for a color port: the portBits field of a color port holds the handle of its pixel map in the place of
 // baseAddr and the two high bits of portVersion (0xC000) in the place of rowBytes, so a program that passes
 // (BitMap *) &port->portBits, or a BitMap of its own with a pixel map handle in baseAddr and the two high bits of rowBytes

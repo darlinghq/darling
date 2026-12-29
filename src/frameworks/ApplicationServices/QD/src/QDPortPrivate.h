@@ -110,6 +110,12 @@ struct QDPort {
 	SInt8 pixelsState;      // lock (0x80) and purge (0x40) flags of the pixels (GetPixelsState)
 	PixMapHandle pixMapOverride; // the pixel map that SetPortPix gave the port, which GetPortPixMap returns, or NULL
 	Ptr heldPixels;         // the pixels the port owned when SetPortPix replaced them, freed with the port
+	// the handle in the record's portPixMap that was not taken (QDCallerPorts.c), with the master pointer and the map it led to,
+	// as far as they could be read
+	PixMapHandle refusedHandle;
+	PixMapPtr refusedMaster;
+	Boolean refusedReadable;
+	PixMap refusedMap;
 	Boolean colorNumbers;    // a basic port of the classic launcher: fgColor and bkColor of the record are color numbers
 	Boolean grafPortLayout;  // a window port of the classic launcher made by NewWindow: the record starts as a GrafPort (portBits at offset 2), not a CGrafPort
 	short chExtraState;      // chExtra and fracHPen as QuickDraw keeps them, which a GrafPort layout has no place for in the record
@@ -186,8 +192,11 @@ QD_HIDDEN void _QDPortAdoptPixMap(struct QDPort *p, PixMapHandle pm);
 QD_HIDDEN Boolean _QDReadable(const void *p, size_t n);
 // The base address a program put in a pixel map: with 24-bit addresses it may carry flag bytes in its high byte (classic environment)
 QD_HIDDEN Ptr _QDStripBaseAddress(Ptr base);
-// For the classic environment, exported on purpose like the other _QD calls (not an Apple API): the bits of an address that count
-void _QDSetClassicAddressMask(uint32_t mask);
+// Whether p points into pixels that a port owns or shows the screen through
+QD_HIDDEN Boolean _QDIsPortPixels(const void *p);
+// For the classic environment, exported on purpose like the other _QD calls (not an Apple API): the bits of an address that
+// count, and whether an address is in the program's own memory
+void _QDSetClassicAddressMask(uint32_t mask, Boolean (*programOwns)(const void *));
 // Sets the pixel at x, y of the port (local coordinates of its pixel map) to the nearest color the map has, if the pixel is inside
 // the port's visible region and clip. For the drawing that has no Quartz context to go through (the maps of fewer than 16 bits).
 QD_HIDDEN void QDPortPlot(struct QDPort *p, int x, int y, RGBColor c);

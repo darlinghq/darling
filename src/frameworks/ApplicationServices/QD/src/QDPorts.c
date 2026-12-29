@@ -532,12 +532,12 @@ void SetPortPix(PixMapHandle pm) {
 	usePixMapOn(PORT_FROM(gCurrentPort), pm);
 }
 
-// For the ports in the program's own storage (QDCallerPorts.c): a program that puts a pixel map of its own into the portPixMap field of its
-// CGrafPort record gets what SetPortPix gives, except that the current port is not the one named and the error is not recorded.
 static uint32_t gAddressMask;
+static Boolean (*gProgramOwns)(const void *);
 
-void _QDSetClassicAddressMask(uint32_t mask) {
+void _QDSetClassicAddressMask(uint32_t mask, Boolean (*programOwns)(const void *)) {
 	gAddressMask = mask;
+	gProgramOwns = programOwns;
 }
 
 // A write to a pipe fails where the source cannot be read, instead of faulting
@@ -551,15 +551,18 @@ Boolean _QDReadable(const void *p, size_t n) {
 	return ok;
 }
 
-// A 24-bit program's master pointers keep flag bytes in their high byte, and it may copy one into a baseAddr. An address
-// that can be read as it is stays: pixels of Darling's own may lie above the 24 bits.
+// A 24-bit program's master pointers keep flag bytes in their high byte, and it may copy one into a baseAddr. The bits that
+// count are used when they lead into the program's own memory; pixels of Darling's own may lie above the 24 bits, and an
+// address inside pixels QuickDraw handed out stays as it is.
 Ptr _QDStripBaseAddress(Ptr base) {
 	Ptr stripped = (Ptr) ((uintptr_t) base & gAddressMask);
-	if (gAddressMask != 0 && stripped != base && !_QDReadable(base, 1) && _QDReadable(stripped, 1))
+	if (gAddressMask != 0 && stripped != base && gProgramOwns != NULL && gProgramOwns(stripped) && !_QDIsPortPixels(base))
 		return stripped;
 	return base;
 }
 
+// For the ports in the program's own storage (QDCallerPorts.c): a program that puts a pixel map of its own into the portPixMap field of its
+// CGrafPort record gets what SetPortPix gives, except that the current port is not the one named and the error is not recorded.
 void _QDPortAdoptPixMap(struct QDPort *p, PixMapHandle pm) {
 	QDErr saved = gQDError;
 

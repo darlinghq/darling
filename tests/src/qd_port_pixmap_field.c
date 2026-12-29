@@ -6,6 +6,7 @@
 #include <Carbon/Carbon.h>
 #include <stdio.h>
 #include <string.h>
+#include <sys/mman.h>
 
 #ifdef __LP64__
 int main(void)
@@ -87,6 +88,53 @@ static void check_port(CGrafPtr port)
 	DisposePixMap(offscreen);
 }
 
+/* For the classic environment (not an Apple API): with a mask, a base address that leads, stripped, into the program's memory is
+   stripped, even where something else is mapped at the address as it is */
+extern void _QDSetClassicAddressMask(uint32_t mask, Boolean (*programOwns)(const void *));
+
+static uint8_t *program_block;
+
+static Boolean in_program_block(const void *address)
+{
+	return (const uint8_t *) address >= program_block && (const uint8_t *) address < program_block + 0x1000;
+}
+
+static void flagged_base(void)
+{
+	GWorldPtr world;
+	CGrafPtr was;
+	GDHandle device;
+	Rect bounds = { 0, 0, HEIGHT, WIDTH };
+	UInt8 *low = mmap((void *) 0x20000000, 0x1000, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
+	UInt8 *high = mmap((void *) 0x60000000, 0x1000, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
+
+	CHECK(low == (void *) 0x20000000 && high == (void *) 0x60000000);
+	if (low != (void *) 0x20000000 || high != (void *) 0x60000000 || NewGWorld(&world, 32, &bounds, NULL, NULL, 0) != noErr)
+		return;
+	program_block = low;
+	memset(low, 0x80, 0x1000);
+	memset(high, 0x80, 0x1000);
+	PixMapHandle own = GetGWorldPixMap(world);
+	PixMapHandle map = (PixMapHandle) NewHandleClear(sizeof(PixMap));
+	**map = **own;
+	(*map)->baseAddr = (Ptr) high;  /* 0x40000000 is the "flag byte": the program's memory is at low */
+	(*map)->rowBytes = (short) (64 | 0x8000);
+	_QDSetClassicAddressMask(0x3FFFFFFF, in_program_block);
+	GetGWorld(&was, &device);
+	SetGWorld(world, NULL);
+	SetPortPix(map);
+	PaintRect(&bounds);  /* black */
+	CHECK(low[1] == 0 && low[2] == 0);
+	CHECK(high[1] == 0x80 && high[2] == 0x80);
+	SetPortPix(own);
+	SetGWorld(was, device);
+	_QDSetClassicAddressMask(0, NULL);
+	DisposeHandle((Handle) map);
+	DisposeGWorld(world);
+	munmap(low, 0x1000);
+	munmap(high, 0x1000);
+}
+
 int main(void)
 {
 	const Rect bounds = {0, 0, HEIGHT, WIDTH}, onScreen = {100, 100, 100 + HEIGHT, 100 + WIDTH};
@@ -104,6 +152,7 @@ int main(void)
 		check_port(GetWindowPort(window));
 		DisposeWindow(window);
 	}
+	flagged_base();
 	if (!failed)
 		printf("OK\n");
 	return failed;

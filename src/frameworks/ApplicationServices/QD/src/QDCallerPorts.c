@@ -228,20 +228,44 @@ Boolean QDCallerPortSetBits(const BitMap *bm) {
 // approved by the maintainer. Tests: tests/src/qd_port_pixmap_field.c, tests/m68k-classic/portmap1.
 // The field can name anything, such as a handle the program has disposed of: a map is taken only when it and the two ends
 // of its pixels can be read and its rows fit, else the port stays as it was.
+// A handle that was not taken stays in the field, so that every call that names the port sees it again: it is not tested
+// again (which takes system calls) while it, its master pointer and the map are what they were.
+static Boolean refusedBefore(const struct QDPort *p, PixMapHandle stored) {
+	if (stored != p->refusedHandle)
+		return false;
+	if (p->refusedMaster == NULL)
+		return true;
+	return *stored == p->refusedMaster && (!p->refusedReadable || memcmp(*stored, &p->refusedMap, sizeof(PixMap)) == 0);
+}
+
 static void takeStoredPixMap(struct QDPort *p) {
 	if (p == NULL || !QDPortIsLive(p) || p->grafPortLayout)
 		return;
 	PixMapHandle stored = p->portPixMap;
-	if (stored == NULL || stored == (p->pixMapOverride ? p->pixMapOverride : &p->pixMapPtr)
-			|| !_QDReadable(stored, sizeof *stored) || !_QDReadable(*stored, sizeof(PixMap)))
+	if (stored == NULL || stored == (p->pixMapOverride ? p->pixMapOverride : &p->pixMapPtr)) {
+		p->refusedHandle = NULL;
+		return;
+	}
+	if (refusedBefore(p, stored))
+		return;
+	p->refusedHandle = stored;
+	p->refusedMaster = NULL;
+	p->refusedReadable = false;
+	if (!_QDReadable(stored, sizeof *stored))
+		return;
+	p->refusedMaster = *stored;
+	if (!_QDReadable(*stored, sizeof(PixMap)))
 		return;
 	const PixMap *map = *stored;
+	p->refusedMap = *map;
+	p->refusedReadable = true;
 	long width = map->bounds.right - map->bounds.left, height = map->bounds.bottom - map->bounds.top;
 	long rowBytes = map->rowBytes & 0x3FFF;
 	short depth = map->pixelSize;
 	if (!(depth == 1 || depth == 2 || depth == 4 || depth == 8 || depth == 16 || depth == 32) || width <= 0 || height <= 0
 			|| width * depth > rowBytes * 8 || !_QDReadable(_QDStripBaseAddress(map->baseAddr), (size_t) (rowBytes * height)))
 		return;
+	p->refusedHandle = NULL;
 	_QDPortAdoptPixMap(p, stored);
 }
 
