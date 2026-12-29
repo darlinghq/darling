@@ -338,7 +338,7 @@ static void openAppResourceFile()
 	CFRelease(directory);
 }
 
-static void ensureAppResourceFile()
+static void ensureAppResourceFile(bool preserveResError = false)
 {
 	// (the opening itself uses the calls that come here)
 	if (g_appResourceFileDone || g_openingAppResourceFile)
@@ -348,11 +348,36 @@ static void ensureAppResourceFile()
 
 	if (!g_appResourceFileDone)
 	{
+		OSErr error = g_lastError;
+
 		g_openingAppResourceFile = true;
 		openAppResourceFile();
+		if (preserveResError)
+			g_lastError = error;
 		g_openingAppResourceFile = false;
 		g_appResourceFileDone = true;
 	}
+}
+
+// Reads a resource prefix from one map without selecting the map or loading a handle.
+// kResFileNotOpened selects the application's own map.
+extern "C" Boolean _ResourceManagerReadResourcePrefix(ResFileRefNum refNum, ResType type, ResID id, UInt8* bytes, size_t length)
+{
+	if (refNum == kResFileNotOpened)
+		ensureAppResourceFile(true);
+	std::unique_lock<ResourcesLock> lock(g_resourcesLock);
+	auto file = g_resources.find(refNum == kResFileNotOpened ? g_appResFile : refNum);
+	if (file == g_resources.end())
+		return false;
+	auto& resources = file->second->data();
+	auto matchingType = resources.find(type);
+	if (matchingType == resources.end())
+		return false;
+	auto resource = matchingType->second.idMap.find(id);
+	if (resource == matchingType->second.idMap.end() || resource->second->dataBacking.size() < length)
+		return false;
+	memcpy(bytes, resource->second->dataBacking.data(), length);
+	return true;
 }
 
 // Like FSpOpenResFile, opens the resource fork (data-fork resource files are opened with
@@ -1714,6 +1739,18 @@ static OSErr decompressUnlocked(SInt16 dcmpID, const uint8_t* packed, size_t pac
 	return error;
 }
 
+// For the launcher of classic programs, which keeps resources of its own behind the Resource Manager's: what it writes into them is
+// ordered against the Resource Manager's own reading and writing by this lock.
+extern "C" void _ResourceManagerLock(void)
+{
+	g_resourcesLock.lock();
+}
+
+extern "C" void _ResourceManagerUnlock(void)
+{
+	g_resourcesLock.unlock();
+}
+
 // The launcher of classic programs runs the 68K code of the 'dcmp' resources
 extern "C" void _ResourceManagerSetDecompressor(Resources::Decompressor decompressor)
 {
@@ -1839,7 +1876,9 @@ ResFileAttributes GetResFileAttrs(ResFileRefNum refNum)
 	}
 
 	g_lastError = noErr;
-	return it->second->attributes();
+	// mapChanged: there is something that UpdateResFile or CloseResFile has to write
+	ResFileAttributes attrs = it->second->attributes() & ~mapChanged;
+	return it->second->changed() ? attrs | mapChanged : attrs;
 }
 
 void SetResFileAttrs(ResFileRefNum refNum, ResFileAttributes attrs)
@@ -1854,7 +1893,10 @@ void SetResFileAttrs(ResFileRefNum refNum, ResFileAttributes attrs)
 	}
 
 	g_lastError = noErr;
-	it->second->setAttributes(attrs);
+	it->second->setAttributes(attrs & ~mapChanged);
+	// a file marked with mapChanged is written; clearing the bit takes no pending change back
+	if (attrs & mapChanged)
+		it->second->markChanged();
 }
 
 void ChangedResource(Handle res)

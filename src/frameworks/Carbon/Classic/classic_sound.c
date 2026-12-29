@@ -24,6 +24,7 @@ CLASSIC_LATE(int16_t, GetSoundPreference, (int32_t type, void *name, void *setti
 CLASSIC_LATE(int16_t, SetupSndHeader, (void *sound, int16_t channels, int32_t rate, int16_t sample_size, int32_t compression,
 	int16_t base_note, long bytes, void *header_length), (sound, channels, rate, sample_size, compression, base_note, bytes, header_length))
 CLASSIC_LATE(int16_t, SndRecord, (void *filter, uint32_t corner, uint32_t quality, void *sound), (filter, corner, quality, sound))
+CLASSIC_LATE(int16_t, SndRecordToFile, (void *filter, uint32_t corner, uint32_t quality, int16_t ref_num), (filter, corner, quality, ref_num))
 CLASSIC_LATE(void *, NewHandle, (long size), (size))
 CLASSIC_LATE(long, GetHandleSize, (void *h), (h))
 CLASSIC_LATE_VOID(DisposeHandle, (void *h), (h))
@@ -49,6 +50,12 @@ static const struct classic_glue_env *sound_env;
    queue full is dropped. A machine with no sound output gets no channel (the launcher asks for the Sound Manager's null output, so there is one). */
 enum { SAMPLED_SYNTH = 5, INIT_MONO = 0x0080, SND_HEADER_BYTES = 22, MIDDLE_C = 60 };
 
+/* The Sound Manager reads a sound's samples when it plays them, so each run stays in its buffer for as long as it may wait in the channel's
+   queue (of 128 commands) */
+enum { DRIVER_BUFFERS = 129 };
+
+static uint8_t driver_buffers[DRIVER_BUFFERS][SND_HEADER_BYTES + CLASSIC_SD_MAX_RUN];
+static int driver_buffer;
 static void *driver_channel;
 static int driver_channel_failed;
 
@@ -64,16 +71,18 @@ static void driver_sink(const uint8_t *samples, size_t count)
 		driver_channel_failed = 1;
 		return;
 	}
-	if (!(buf = calloc(1, SND_HEADER_BYTES + count)))
+	if (count > CLASSIC_SD_MAX_RUN)
 		return;
+	buf = driver_buffers[driver_buffer];
+	memset(buf, 0, SND_HEADER_BYTES);
 	classic_put32(buf + 4, (uint32_t) count);
 	classic_put32(buf + 8, (uint32_t) (CLASSIC_SD_RATE * 65536.0));  /* sampleRate, unsigned Fixed */
 	buf[20] = 0;  /* encode: stdSH */
 	buf[21] = MIDDLE_C;
 	memcpy(buf + SND_HEADER_BYTES, samples, count);
 	cmd.param2 = (int32_t) (uintptr_t) buf;
-	(void) SndDoCommand(driver_channel, &cmd, 1);
-	free(buf);  /* the Sound Manager has converted the samples when the command returns */
+	if (SndDoCommand(driver_channel, &cmd, 1) == 0)
+		driver_buffer = (driver_buffer + 1) % DRIVER_BUFFERS;
 }
 
 /* The completion routine of a write call: a register-based 68k routine, the result a word in D0 and the block's address in A0 (uppIOCompletionProcInfo,
@@ -362,4 +371,11 @@ int16_t classic_SndRecord(uint32_t filter, uint32_t corner, uint32_t quality, vo
 	/* CarbonSound shows no dialog, as it cannot record, so the program's filter is not handed to it */
 	(void)filter;
 	return SndRecord(NULL, corner, quality, sound);
+}
+
+int16_t classic_SndRecordToFile(uint32_t filter, uint32_t corner, uint32_t quality, int16_t ref_num)
+{
+	/* as SndRecord above */
+	(void)filter;
+	return SndRecordToFile(NULL, corner, quality, ref_num);
 }

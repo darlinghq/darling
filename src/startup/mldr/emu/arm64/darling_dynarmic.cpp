@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+#include "darling_debug.h"
 #include "emu_arm64_backend.h"
 
 #include <cstdint>
@@ -76,6 +77,8 @@ constexpr uint64_t save_threshold = 64;
 // While the program runs, it saves its cache at these times too: many programs never exit by themselves.
 constexpr int64_t first_save_delay = int64_t{20} * 1000000000;
 constexpr int64_t save_interval = int64_t{60} * 1000000000;
+// Blocks of a shared cache that has no translations yet are recorded sooner: they can be made while programs still start.
+constexpr int64_t record_interval = int64_t{3} * 1000000000;
 constexpr char cache_magic[8] = {'D', 'A', 'R', 'L', 'J', 'C', '0', '2'};
 constexpr char cache_suffix[] = ".jit";
 
@@ -251,8 +254,11 @@ struct aot_store {
 	// records (darling_emu_arm64_shared_cache_open), and the caches this process mapped.
 	std::string shared_directory;
 	std::vector<darling_emu_arm64_image> shared_caches;
-	// The blocks this process had translated itself when it last wrote records.
+	// The blocks this process had translated itself when it last wrote records, and one writer of them at a time.
 	uint64_t recorded_growth = 0;
+	std::mutex record_mutex;
+	// When to record next, until the program's cache is first saved, which records too
+	std::atomic<int64_t> next_record{INT64_MAX};
 	// By UUID and CPU type: looked up once per process.
 	std::map<std::array<uint8_t, 20>, entry> seen;
 	std::mutex mutex;
@@ -347,6 +353,7 @@ private:
 };
 
 void invalidate_all(darling_emu_arm64_process& process, uint64_t address, size_t size, bool everything);
+void record_shared_cache_blocks(darling_emu_arm64_process& process, uint64_t growth);
 
 // The images whose translations go to the cache file (one per program: its main image is the file's key).
 struct persistent_cache {
@@ -481,6 +488,9 @@ struct darling_emu_arm64 {
 	A64::Jit jit;
 
 	bool running = false;
+
+	// Compared before each instruction while the state has DARLING_EMU_ARM64_PSTATE_DEBUG.
+	darling_debug::armed_registers debug;
 
 	// Instructions are fetched one at a time (by the translator, and by the interpreter for every instruction it
 	// runs), and each memory callback looks up the guest's mappings under their lock. The callback reads a short run
@@ -944,6 +954,7 @@ void darling_emu_arm64_fork_finish(darling_emu_arm64* survivor, bool child)
 		process.resetting = false;
 		process.running = 0;
 		survivor->running = false;
+		survivor->debug = {};
 		process.monitor.Clear();
 		survivor->jit.ClearExclusiveState();
 		survivor->jit.ClearHalt(interrupt_halt);
@@ -953,8 +964,10 @@ void darling_emu_arm64_fork_finish(darling_emu_arm64* survivor, bool child)
 			new (&process.cache->mutex) std::mutex;
 			new (&process.cache->save_mutex) std::mutex;
 		}
-		if (process.aot)
+		if (process.aot) {
 			new (&process.aot->mutex) std::mutex;
+			new (&process.aot->record_mutex) std::mutex;
+		}
 		process.run_mutex = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
 		process.run_changed = (pthread_cond_t)PTHREAD_COND_INITIALIZER;
 		return;
@@ -963,6 +976,48 @@ void darling_emu_arm64_fork_finish(darling_emu_arm64* survivor, bool child)
 	pthread_mutex_unlock(&process.run_mutex);
 	process.mutex.unlock();
 }
+
+void darling_emu_arm64_set_debug_registers(darling_emu_arm64* cpu, const darling_emu_arm64_debug_registers* registers)
+{
+	cpu->debug.set(*registers);
+}
+
+namespace {
+
+// The registers of a CPU between two instructions, for darling_debug::decode_access.
+struct stopped_registers {
+	const A64::Jit& jit;
+
+	uint64_t x(unsigned n) const { return n == 31 ? 0 : jit.GetRegister(n); }
+	uint64_t sp() const { return jit.GetSP(); }
+	// DCZID_EL0, whose default Dynarmic uses (darling_emu_arm64_process::config)
+	uint32_t dc_zva_size() const { return 4u << (A64::UserConfig{}.dczid_el0 & 15); }
+};
+
+// Whether the next instruction is at a breakpoint or accesses a watched byte. It must not run then.
+bool stops_before_instruction(darling_emu_arm64& cpu)
+{
+	const uint64_t pc = cpu.jit.GetPC();
+	if (cpu.debug.breaks_at(pc)) {
+		cpu.event = darling_emu_arm64_exit{DARLING_EMU_ARM64_DEBUG_HIT, 0, pc};
+		return true;
+	}
+	if (!cpu.debug.watches())
+		return false;
+	const auto instruction = cpu.process.callbacks.MemoryReadCode(pc);
+	if (!instruction) // running it reports the fault
+		return false;
+	auto access = darling_debug::decode_access(*instruction, pc, stopped_registers{cpu.jit});
+	if (!access)
+		return false;
+	access->address = data_address(access->address);
+	const auto watched = cpu.debug.hit(*access);
+	if (watched)
+		cpu.event = darling_emu_arm64_exit{DARLING_EMU_ARM64_DEBUG_HIT, 0, *watched};
+	return watched.has_value();
+}
+
+} // namespace
 
 darling_emu_arm64_exit darling_emu_arm64_run(darling_emu_arm64* cpu, darling_emu_arm64_state* state)
 {
@@ -995,17 +1050,28 @@ darling_emu_arm64_exit darling_emu_arm64_run(darling_emu_arm64* cpu, darling_emu
 		vectors[i] = {state->v[i][0], state->v[i][1]};
 	jit.SetVectors(vectors);
 
+	const bool step = state->pstate & DARLING_EMU_ARM64_PSTATE_SS;
+	const bool debug = (state->pstate & DARLING_EMU_ARM64_PSTATE_DEBUG) && cpu->debug.any();
+	const bool one = step || debug;
+	bool stepped = false;
 	Dynarmic::HaltReason halt;
 	do {
-		halt = jit.Run();
+		if (debug && stops_before_instruction(*cpu))
+			break;
+		halt = one ? jit.Step() : jit.Run();
+		stepped = step && Dynarmic::Has(halt, Dynarmic::HaltReason::Step);
 		if (Dynarmic::Has(halt, code_low_halt))
 			reset_shared_code(*cpu);
-	} while (!cpu->event && !Dynarmic::Has(halt, interrupt_halt));
+	} while (!cpu->event && !stepped && !Dynarmic::Has(halt, interrupt_halt));
 
 	jit.ClearExclusiveState();
 	state->pc = jit.GetPC();
 	state->sp = jit.GetSP();
 	state->pstate = jit.GetPstate();
+	if (step && (cpu->event ? cpu->event->reason != DARLING_EMU_ARM64_SVC : !stepped))
+		state->pstate |= DARLING_EMU_ARM64_PSTATE_SS;
+	if (debug)
+		state->pstate |= DARLING_EMU_ARM64_PSTATE_DEBUG;
 	state->fpcr = jit.GetFpcr();
 	state->fpsr = jit.GetFpsr();
 	state->tpidr = cpu->tpidr;
@@ -1020,8 +1086,16 @@ darling_emu_arm64_exit darling_emu_arm64_run(darling_emu_arm64* cpu, darling_emu
 		auto& next = process.cache->next_save;
 		int64_t due = next.load(std::memory_order_relaxed);
 		const int64_t now = monotonic_now();
-		if (now >= due && next.compare_exchange_strong(due, now + save_interval))
+		if (now >= due && next.compare_exchange_strong(due, now + save_interval)) {
+			if (process.aot)
+				process.aot->next_record = INT64_MAX;
 			save_cache(process);
+		} else if (process.aot) {
+			auto& next_record = process.aot->next_record;
+			due = next_record.load(std::memory_order_relaxed);
+			if (now >= due && next_record.compare_exchange_strong(due, now + record_interval))
+				record_shared_cache_blocks(process, A64::Jit::ImageCacheGrowth(*process.code));
+		}
 	}
 	pthread_mutex_lock(&process.run_mutex);
 	cpu->running = false;
@@ -1029,7 +1103,8 @@ darling_emu_arm64_exit darling_emu_arm64_run(darling_emu_arm64* cpu, darling_emu
 		pthread_cond_broadcast(&process.run_changed);
 	pthread_mutex_unlock(&process.run_mutex);
 	running_cpu = outer;
-	return cpu->event.value_or(darling_emu_arm64_exit{DARLING_EMU_ARM64_INTERRUPTED, 0, state->pc});
+	return cpu->event.value_or(
+		darling_emu_arm64_exit{stepped ? DARLING_EMU_ARM64_STEPPED : DARLING_EMU_ARM64_INTERRUPTED, 0, state->pc});
 }
 
 void darling_emu_arm64_invalidate(darling_emu_arm64_process* process, uint64_t address, size_t size)
@@ -1133,12 +1208,15 @@ void remove_recorded(int fd, std::vector<uint64_t>& blocks)
 	blocks.resize(kept);
 }
 
-// Adds the blocks this process translated from shared caches to their records. Called with the cache's save lock.
+// Adds the blocks this process translated from shared caches to their records.
 void record_shared_cache_blocks(darling_emu_arm64_process& process, uint64_t growth)
 {
-	if (!process.aot || process.aot->shared_directory.empty() || growth < process.aot->recorded_growth + save_threshold)
+	if (!process.aot || process.aot->shared_directory.empty())
 		return;
 	auto& aot = *process.aot;
+	std::lock_guard record_lock(aot.record_mutex);
+	if (growth < aot.recorded_growth + save_threshold)
+		return;
 	std::vector<darling_emu_arm64_image> caches;
 	{
 		std::lock_guard lock(aot.mutex);
@@ -1311,6 +1389,8 @@ void map_image_translations(darling_emu_arm64_process* process, const darling_em
 		invalidate_all(*process, image->address, image->size, false);
 		return;
 	}
+	// Translations of everything else (generated code, a shared cache) stay apart from those the cache file takes.
+	A64::Jit::ExpectToSave(*process->code, image->address, image->address + image->size);
 	auto& cache = *process->cache;
 	std::unique_lock lock(cache.mutex);
 	const auto [first, last] = cache.overlapping(image->address, image->size);
@@ -1518,7 +1598,10 @@ void darling_emu_arm64_map_shared_cache(darling_emu_arm64_process* process, cons
 		if (std::none_of(aot.shared_caches.begin(), aot.shared_caches.end(), [&](const auto& c) { return same_image(c, *image); }))
 			aot.shared_caches.push_back(*image);
 	}
+	const uint64_t regions = aot.regions;
 	aot_map(*process, aot.shared_directory + "/" + aot.directory.substr(aot.directory.rfind('/') + 1), *image);
+	if (aot.regions == regions)
+		aot.next_record = monotonic_now() + record_interval;
 }
 
 long darling_emu_arm64_aot_open(darling_emu_arm64_process* process, const char* directory)

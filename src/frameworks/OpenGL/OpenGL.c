@@ -717,6 +717,8 @@ struct _CGLContextObject {
     CGLPrivateObj priv;
     void *stak;
     GLuint retain_count;
+    // held for the host's eglMakeCurrent that binds or releases this context, see makeCurrent
+    pthread_mutex_t make_current_lock;
     pthread_mutex_t lock;
     EGLDisplay egl_display;
     EGLConfig egl_config;
@@ -817,6 +819,8 @@ struct _CGLContextObject {
     // over a swap.
     int single_buffered;
     int front_dirty;
+    // the program's draw framebuffer: drawing into a framebuffer object leaves the drawable as it was
+    GLuint draw_framebuffer;
     int drawable_hidden;
     struct {
         GLuint framebuffer, renderbuffers[2];
@@ -825,8 +829,17 @@ struct _CGLContextObject {
         int extension;
     } kept;
     // The main thread waits for a thread other than the main thread to
-    // release the binding (at its next CGLLockContext or CGLUnlockContext).
+    // release the binding (where that thread is between uses of the context,
+    // see releaseWantedBinding). handoff_timed_out: it did not come to such a
+    // place in time, and is not waited for again until it does.
     int release_wanted;
+    int handoff_timed_out;
+    // Counts the successful binds: a thread that gave the binding up to the
+    // main thread waits for the main thread's.
+    unsigned bind_count;
+    // A glViewport of a thread that did not get the binding, made later.
+    int viewport_deferred;
+    GLint deferred_viewport[4];
     // Counts how often the binding was given up (parked or freed), so that a
     // thread that waited for one can tell it happened even if the binding was
     // taken again before the thread woke up. Guarded by g_bindingMutex.
@@ -836,6 +849,21 @@ struct _CGLContextObject {
     unsigned lock_depth;
     pthread_t lock_owner;
 };
+
+// eglMakeCurrent on behalf of owner, the context it binds or releases (NULL: none of ours). A release and a bind of
+// the same context exclude each other: EGL calls a context free for another thread before the releasing thread's
+// driver is done with it, and a bind that overlaps the release can be left without window-system buffers (Mesa then
+// crashes at the next glBindFramebuffer of 0). Nothing else is locked while this lock is held. A bind does not release
+// the thread's previous context on the way (see releaseBeforeBind), so one call never concerns two contexts.
+static EGLBoolean makeCurrent(CGLContextObj owner, EGLDisplay display, EGLSurface draw, EGLSurface read,
+    EGLContext context) {
+    if (owner != NULL)
+        pthread_mutex_lock(&owner->make_current_lock);
+    EGLBoolean done = p_eglMakeCurrent(display, draw, read, context);
+    if (owner != NULL)
+        pthread_mutex_unlock(&owner->make_current_lock);
+    return done;
+}
 
 _Static_assert(offsetof(struct _CGLContextObject, rend) == offsetof(struct _CGLContextObjectPublic, rend) &&
                offsetof(struct _CGLContextObject, disp) == offsetof(struct _CGLContextObjectPublic, disp) &&
@@ -1240,6 +1268,8 @@ struct _CGLWindow {
     // shown opaque (see presentsOpaque).
     int for_context;
     int opaque;
+    // whether the surface has been swapped (guarded by g_windowsMutex)
+    int swapped;
     struct _CGLWindow *next;
 };
 
@@ -1265,6 +1295,26 @@ static void postWindowDidSwap(EGLSurface surface) {
             kCGLWindowDidSwapNotification, native, NULL, true);
 }
 
+// Before the first swap of a window surface, tells whoever presents the native window that it is about to get its
+// first frame, so that a surface which was never presented can be kept out of sight. Posted like the one above.
+static void postWindowWillFirstSwap(EGLSurface surface) {
+    void *native = NULL;
+    pthread_mutex_lock(&g_windowsMutex);
+    for (struct _CGLWindow *window = g_windows; window != NULL; window = window->next) {
+        if (window->surface == surface && !window->swapped) {
+            window->swapped = 1;
+            native = window->native_window;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&g_windowsMutex);
+    if (native != NULL)
+        CFNotificationCenterPostNotification(CFNotificationCenterGetLocalCenter(),
+            kCGLWindowWillFirstSwapNotification, native, NULL, true);
+}
+
+static void announceFrontBufferDrawing(void);
+
 static CGLWindowRef createWindow(EGLDisplay owner, EGLConfig owner_config, void *native_window, int for_context,
                                  int opaque) {
     if (!native_window || owner == EGL_NO_DISPLAY)
@@ -1276,6 +1326,7 @@ static CGLWindowRef createWindow(EGLDisplay owner, EGLConfig owner_config, void 
     window->config = owner_config;
     window->for_context = for_context;
     window->opaque = opaque;
+    window->swapped = 0;
     window->surface = createWindowSurface(owner, owner_config, (EGLNativeWindowType) native_window, opaque);
     if (window->surface == EGL_NO_SURFACE) {
         free(window);
@@ -1375,7 +1426,7 @@ CGL_EXPORT void CGLDestroyWindow(CGLWindowRef ref) {
         int held = threadHoldsBinding(current);
         pthread_mutex_unlock(&g_bindingMutex);
         if (held)
-            p_eglMakeCurrent(current->egl_display, EGL_NO_SURFACE, EGL_NO_SURFACE, current->egl_context);
+            makeCurrent(current, current->egl_display, EGL_NO_SURFACE, EGL_NO_SURFACE, current->egl_context);
     }
 
     pthread_mutex_lock(&g_windowsMutex);
@@ -1524,7 +1575,7 @@ static CGLError bindCurrentContext(CGLContextObj context) {
             // private backing surface that is used when EGL lacks surfaceless contexts.
             const EGLint pbufferAttribs[] = { EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE };
             EGLSurface pbuf = p_eglCreatePbufferSurface(context->egl_display, context->egl_config, pbufferAttribs);
-            if (pbuf != EGL_NO_SURFACE && p_eglMakeCurrent(context->egl_display, pbuf, pbuf, context->egl_context)) {
+            if (pbuf != EGL_NO_SURFACE && makeCurrent(context, context->egl_display, pbuf, pbuf, context->egl_context)) {
                 context->fallback_pbuffer = pbuf;
                 atomic_store_explicit(&context->egl_surface, pbuf, memory_order_release);
                 surface = pbuf;
@@ -1536,7 +1587,7 @@ static CGLError bindCurrentContext(CGLContextObj context) {
                 EGLint numPbuf = 0;
                 if (p_eglChooseConfig(context->egl_display, pbufConfAttrs, &pbufConfig, 1, &numPbuf) && numPbuf > 0) {
                     pbuf = p_eglCreatePbufferSurface(context->egl_display, pbufConfig, pbufferAttribs);
-                    if (pbuf != EGL_NO_SURFACE && p_eglMakeCurrent(context->egl_display, pbuf, pbuf, context->egl_context)) {
+                    if (pbuf != EGL_NO_SURFACE && makeCurrent(context, context->egl_display, pbuf, pbuf, context->egl_context)) {
                         context->fallback_pbuffer = pbuf;
                         atomic_store_explicit(&context->egl_surface, pbuf, memory_order_release);
                         surface = pbuf;
@@ -1550,7 +1601,7 @@ static CGLError bindCurrentContext(CGLContextObj context) {
                 }
             }
         } else {
-            if (!p_eglMakeCurrent(context->egl_display, surface, surface, context->egl_context)) {
+            if (!makeCurrent(context, context->egl_display, surface, surface, context->egl_context)) {
                 return kCGLBadContext;
             }
         }
@@ -1563,7 +1614,7 @@ static CGLError bindCurrentContext(CGLContextObj context) {
         CGLContextObj current = CGLGetCurrentContext();
         if (!current)
             return kCGLNoError;
-        if (!p_eglMakeCurrent(current->egl_display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT))
+        if (!makeCurrent(current, current->egl_display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT))
             return kCGLBadContext;
         pthread_setspecific(get_current_context_key(), NULL);
     }
@@ -1625,6 +1676,43 @@ static CGLError bindCurrentContext(CGLContextObj context) {
 // loop; a refused thread draws with no context, which crashes the host GL
 // driver, so it is better to wait. Only the first refusal of a request waits.
 #define HANDOFF_WAIT_SECONDS 10
+// How long the main thread waits for another thread: that one hands the context
+// over at the end of a frame at the latest, and the main thread's user interface
+// stands still while it waits.
+#define HANDOFF_FRAME_WAIT_SECONDS 1
+
+static int threadHoldsBinding(CGLContextObj context);
+static void (*host_viewport)(GLint, GLint, GLsizei, GLsizei);
+static void *gl_native_symbol(const char *name);
+
+// Called with g_bindingMutex held, on the thread that holds the binding.
+static void applyDeferredViewport(CGLContextObj context) {
+    if (!context->viewport_deferred)
+        return;
+    if (!host_viewport)
+        host_viewport = (__typeof__(host_viewport)) gl_native_symbol("glViewport");
+    host_viewport(context->deferred_viewport[0], context->deferred_viewport[1], context->deferred_viewport[2],
+                  context->deferred_viewport[3]);
+    context->viewport_deferred = 0;
+}
+
+// A glViewport that found the context held by another thread, which did not
+// hand it over in time, is not lost: it is made by the next thread to bind the
+// context or by the holder where it would hand it over. This is what a
+// -reshape on the main thread amounts to for a view that a thread of its own
+// draws into.
+void gl_defer_viewport(int x, int y, int width, int height) {
+    CGLContextObj context = CGLGetCurrentContext();
+    if (context == NULL)
+        return;
+    pthread_mutex_lock(&g_bindingMutex);
+    context->deferred_viewport[0] = x;
+    context->deferred_viewport[1] = y;
+    context->deferred_viewport[2] = width;
+    context->deferred_viewport[3] = height;
+    context->viewport_deferred = 1;
+    pthread_mutex_unlock(&g_bindingMutex);
+}
 
 static int threadHoldsBinding(CGLContextObj context) {
     return context->binding == CGL_BINDING_BOUND && pthread_equal(context->binding_thread, pthread_self());
@@ -1646,7 +1734,7 @@ static void releaseRequestedBinding(CGLContextObj context) {
     }
     context->release_pending = 0;
     if (threadHoldsBinding(context) &&
-        p_eglMakeCurrent(context->egl_display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT)) {
+        makeCurrent(context, context->egl_display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT)) {
         context->binding = CGL_BINDING_PARKED;
         context->release_count++;
         if (gl_tls_bound == context)
@@ -1800,6 +1888,47 @@ static void lockContextState(CGLContextObj context) {
 
 static CGLError bindCurrentContext(CGLContextObj context);
 
+// The release of the context that this thread has bound, ahead of binding another one. Returns whether it released:
+// if the other one then cannot be bound, the caller has to see to the previous one (see restoreBinding).
+static int releaseBeforeBind(CGLContextObj next) {
+    CGLContextObj previous = CGLGetCurrentContext();
+    if (previous == NULL || next == NULL || previous == next)
+        return 0;
+    int released = 0;
+    pthread_mutex_lock(&g_bindingMutex);
+    if (threadHoldsBinding(previous) &&
+        makeCurrent(previous, previous->egl_display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT)) {
+        previous->binding = CGL_BINDING_FREE;
+        previous->release_count++;
+        gl_tls_bound = NULL;
+        pthread_cond_broadcast(&g_bindingCond);
+        released = 1;
+    }
+    pthread_mutex_unlock(&g_bindingMutex);
+    return released;
+}
+
+// A context that could not be made current leaves the current one as it was: binds that one again. One that other
+// threads use stays without the binding, as it does between calls, and so does one that a thread took meanwhile: its
+// next GL call gets it.
+static void restoreBinding(CGLContextObj context) {
+    pthread_mutex_lock(&g_bindingMutex);
+    int bind = !context->multi_thread && context->binding != CGL_BINDING_BOUND;
+    pthread_mutex_unlock(&g_bindingMutex);
+    int bound = bind && bindCurrentContext(context) == kCGLNoError;
+    pthread_mutex_lock(&g_bindingMutex);
+    if (bound) {
+        context->binding = CGL_BINDING_BOUND;
+        context->binding_thread = pthread_self();
+        context->binding_thread_is_main = pthread_main_np();
+        context->bind_count++;
+        gl_tls_bound = context;
+    } else if (context->binding == CGL_BINDING_FREE) {
+        context->binding = CGL_BINDING_PARKED;
+    }
+    pthread_mutex_unlock(&g_bindingMutex);
+}
+
 static struct timespec handoffDeadline(void) {
     struct timeval now;
     gettimeofday(&now, NULL);
@@ -1811,23 +1940,58 @@ static struct timespec handoffDeadline(void) {
     return deadline;
 }
 
+// How long the thread that gave the binding up for the main thread waits for
+// the main thread to have taken it, so that it does not take it back first.
+#define HANDOFF_TAKE_MILLISECONDS 100
+
 // Gives the binding up on the calling thread, which is not the main thread,
-// if the main thread is waiting for it. Called where this thread enters or
-// leaves the context's lock, i.e. between uses of the context.
+// if the main thread is waiting for it. Called where this thread is between
+// uses of the context: where it enters or leaves the context's lock, and, for
+// a thread that does not lock, where it flushes (a frame is done) or makes
+// the context current again. In the ordinary case this is a test of two flags.
 static void releaseWantedBinding(CGLContextObj context) {
+    if (!__atomic_load_n(&context->release_wanted, __ATOMIC_RELAXED) &&
+        !__atomic_load_n(&context->handoff_timed_out, __ATOMIC_RELAXED))
+        return;
     if (pthread_main_np())
         return;
     pthread_mutex_lock(&g_bindingMutex);
-    if (context->release_wanted && threadHoldsBinding(context) &&
-        p_eglMakeCurrent(context->egl_display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT)) {
-        context->binding = CGL_BINDING_PARKED;
-        context->release_count++;
-        if (gl_tls_bound == context)
-            gl_tls_bound = NULL;
-        context->release_wanted = 0;
-        pthread_cond_broadcast(&g_bindingCond);
+    if (threadHoldsBinding(context)) {
+        context->handoff_timed_out = 0;
+        applyDeferredViewport(context);
+        if (context->release_wanted &&
+            makeCurrent(context, context->egl_display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT)) {
+            unsigned binds = context->bind_count;
+            context->binding = CGL_BINDING_PARKED;
+            context->release_count++;
+            if (gl_tls_bound == context)
+                gl_tls_bound = NULL;
+            context->release_wanted = 0;
+            pthread_cond_broadcast(&g_bindingCond);
+            struct timeval now;
+            gettimeofday(&now, NULL);
+            long nanoseconds = (now.tv_usec + HANDOFF_TAKE_MILLISECONDS * 1000L) * 1000;
+            struct timespec deadline = { now.tv_sec + nanoseconds / 1000000000, nanoseconds % 1000000000 };
+            while (context->bind_count == binds) {
+                if (pthread_cond_timedwait(&g_bindingCond, &g_bindingMutex, &deadline) != 0)
+                    break;
+            }
+        }
     }
     pthread_mutex_unlock(&g_bindingMutex);
+}
+
+// The same where a thread may be inside the context's lock, which keeps the
+// binding until the lock is left.
+static void releaseWantedBindingUnlocked(CGLContextObj context) {
+    if (!__atomic_load_n(&context->release_wanted, __ATOMIC_RELAXED) &&
+        !__atomic_load_n(&context->handoff_timed_out, __ATOMIC_RELAXED))
+        return;
+    pthread_mutex_lock(&g_bindingMutex);
+    int in_lock = context->lock_depth > 0 && pthread_equal(context->lock_owner, pthread_self());
+    pthread_mutex_unlock(&g_bindingMutex);
+    if (!in_lock)
+        releaseWantedBinding(context);
 }
 
 // Called when binding was refused because another thread holds the context.
@@ -1853,13 +2017,23 @@ static int requestRelease(CGLContextObj context) {
             pthread_mutex_unlock(&g_bindingMutex);
             return 0;
         }
+        // A thread that did not come to hand the context over is not waited
+        // for again until it does.
+        if (context->handoff_timed_out) {
+            pthread_mutex_unlock(&g_bindingMutex);
+            return 0;
+        }
         context->release_wanted = 1;
+        struct timeval now;
+        gettimeofday(&now, NULL);
+        struct timespec short_deadline = { now.tv_sec + HANDOFF_FRAME_WAIT_SECONDS, (long) now.tv_usec * 1000 };
         while (context->release_count == start && context->release_wanted) {
-            if (pthread_cond_timedwait(&g_bindingCond, &g_bindingMutex, &deadline) != 0)
+            if (pthread_cond_timedwait(&g_bindingCond, &g_bindingMutex, &short_deadline) != 0)
                 break;
         }
         context->release_wanted = 0;
         released = context->release_count != start;
+        context->handoff_timed_out = !released;
         pthread_mutex_unlock(&g_bindingMutex);
         return released;
     }
@@ -1892,6 +2066,7 @@ static int requestRelease(CGLContextObj context) {
 // rectangle textures; used inside this framework.
 static CGLError setCurrentContextEx(CGLContextObj context, int may_wait) {
     CGLContextObj previous = CGLGetCurrentContext();
+    int released = releaseBeforeBind(context);
     CGLError error = bindCurrentContext(context);
     // A bind that fails because another thread holds the context asks that
     // thread to release it; the thread that got released may bind it again
@@ -1929,14 +2104,38 @@ static CGLError setCurrentContextEx(CGLContextObj context, int may_wait) {
             context->binding = CGL_BINDING_BOUND;
             context->binding_thread = pthread_self();
             context->binding_thread_is_main = pthread_main_np();
+            context->bind_count++;
+            if (context->multi_thread) {
+                applyDeferredViewport(context);
+                pthread_cond_broadcast(&g_bindingCond);
+            }
         }
         gl_tls_bound = context;
+    } else if (context != NULL && pthread_main_np() && context->handoff_timed_out) {
+        // Another thread did not hand the context over in time. As on macOS
+        // it is the main thread current context nevertheless, without the
+        // binding (parked): its next GL call that can get the binding does.
+        if (previous != NULL && previous != context && threadHoldsBinding(previous) &&
+            makeCurrent(previous, previous->egl_display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT)) {
+            previous->binding = CGL_BINDING_FREE;
+            previous->release_count++;
+            pthread_cond_broadcast(&g_bindingCond);
+        }
+        pthread_setspecific(get_current_context_key(), context);
+        gl_tls_bound = NULL;
+        error = kCGLNoError;
+        released = 0;
     }
     pthread_mutex_unlock(&g_bindingMutex);
+    if (error != kCGLNoError && released)
+        restoreBinding(previous);
     return error;
 }
 
 static CGLError setCurrentContext(CGLContextObj context) {
+    // making the context current again is a place to hand it over
+    if (context != NULL && context == CGLGetCurrentContext())
+        releaseWantedBindingUnlocked(context);
     return setCurrentContextEx(context, 1);
 }
 
@@ -1961,7 +2160,7 @@ static int setCurrentContextLazily(CGLContextObj context) {
     if (previous != NULL && previous != context) {
         pthread_mutex_lock(&g_bindingMutex);
         if (threadHoldsBinding(previous) &&
-            p_eglMakeCurrent(previous->egl_display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT)) {
+            makeCurrent(previous, previous->egl_display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT)) {
             previous->binding = CGL_BINDING_FREE;
             previous->release_count++;
             if (gl_tls_bound == previous)
@@ -1983,7 +2182,7 @@ CGLError CGLSetCurrentContext(CGLContextObj context) {
     // A context that becomes current is about to be used, so rectangle
     // textures specified from surfaces the CPU has written since get the
     // new contents.
-    if (error == kCGLNoError && context != NULL) {
+    if (error == kCGLNoError && context != NULL && GL_BOUND_HERE()) {
         refreshRectangleTextures(context);
         updateCurrentSurfaceTextures(context);
     }
@@ -2332,7 +2531,7 @@ void gl_release_transient(void) {
         return;
     pthread_mutex_lock(&g_bindingMutex);
     if (threadHoldsBinding(context) &&
-        p_eglMakeCurrent(context->egl_display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT)) {
+        makeCurrent(context, context->egl_display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT)) {
         context->binding = CGL_BINDING_PARKED;
         context->release_count++;
         gl_tls_bound = NULL;
@@ -2701,7 +2900,7 @@ CGLError CGLClearDrawable(CGLContextObj ctx)
         }
         if (held) {
             // Disassociate any surface from the current thread's EGL context
-            p_eglMakeCurrent(ctx->egl_display, EGL_NO_SURFACE, EGL_NO_SURFACE, ctx->egl_context);
+            makeCurrent(ctx, ctx->egl_display, EGL_NO_SURFACE, EGL_NO_SURFACE, ctx->egl_context);
         }
         // Leaving fullscreen: the surface is unbound now, so it can go together with its window.
         destroyFullScreen(ctx, fullscreen_connection, fullscreen_window, fullscreen_surface);
@@ -2713,7 +2912,7 @@ CGLError CGLClearDrawable(CGLContextObj ctx)
             const EGLint pbufferAttribs[] = { EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE };
             EGLSurface pbuf = p_eglCreatePbufferSurface(ctx->egl_display, ctx->egl_config, pbufferAttribs);
             if (pbuf != EGL_NO_SURFACE
-                && (!held || p_eglMakeCurrent(ctx->egl_display, pbuf, pbuf, ctx->egl_context))) {
+                && (!held || makeCurrent(ctx, ctx->egl_display, pbuf, pbuf, ctx->egl_context))) {
                 lockContextState(ctx);
                 ctx->fallback_pbuffer = pbuf;
                 atomic_store_explicit(&ctx->egl_surface, pbuf, memory_order_release);
@@ -2932,18 +3131,23 @@ static CGLError createContext(CGLPixelFormatObj pixelFormat, CGLContextObj share
     context->single_buffered = !cgl_gles_mode && pixelFormat &&
         !attributes_have(pixelFormat->attributes, kCGLPFADoubleBuffer, NULL);
     context->front_dirty = 0;
+    context->draw_framebuffer = 0;
     context->drawable_hidden = 0;
     memset(&context->kept, 0, sizeof(context->kept));
     if (context->single_buffered)
         atomic_store_explicit(&gl_any_single_buffered, 1, memory_order_relaxed);
     context->profile = profile == kCGLOGLPVersion_Legacy ? 0 : profile;
     pthread_mutex_init(&context->profile_lock, NULL);
+    pthread_mutex_init(&context->make_current_lock, NULL);
     context->profile_strings = NULL;
     context->enables = 0;
     context->binding = CGL_BINDING_FREE;
     context->multi_thread = 0;
     context->release_pending = 0;
     context->release_wanted = 0;
+    context->handoff_timed_out = 0;
+    context->bind_count = 0;
+    context->viewport_deferred = 0;
     context->binding_thread_is_main = 0;
     context->lock_depth = 0;
     atomic_init(&context->dmabuf_import, 0);
@@ -3054,6 +3258,7 @@ static CGLError release_context(CGLContextObj context) {
         CGLReleasePixelFormat(context->pixel_format);
     freeProfileStrings(context->profile_strings);
     pthread_mutex_destroy(&context->profile_lock);
+    pthread_mutex_destroy(&context->make_current_lock);
 
     p_eglDestroyContext(context->egl_display, context->egl_context);
 
@@ -3146,10 +3351,14 @@ static void presentSingleBuffered(CGLContextObj context);
 static void readBackOffScreen(CGLContextObj context);
 static void readBackCurrentOffScreen(void);
 
+static void flushCurrent(void);
+static void finishCurrent(void);
+static void releaseWantedBindingUnlocked(CGLContextObj context);
+
 static CGLError flushDrawable(CGLContextObj context) {
     EGLSurface surf = atomic_load_explicit(&context->egl_surface, memory_order_acquire);
     if (surf == EGL_NO_SURFACE) {
-        glFlush();
+        flushCurrent();
         return kCGLNoError;
     }
     // Swapping needs the context bound on this thread; a thread without it
@@ -3160,7 +3369,7 @@ static CGLError flushDrawable(CGLContextObj context) {
     pthread_mutex_unlock(&g_bindingMutex);
     if (!bound_here)
         return kCGLBadContext;
-    glFinish();
+    finishCurrent();
     // Re-check after glFinish() in case CGLDestroyWindow cleared the surface concurrently
     EGLSurface surf_after = atomic_load_explicit(&context->egl_surface, memory_order_acquire);
     if (surf_after == EGL_NO_SURFACE || surf_after != surf) {
@@ -3177,6 +3386,7 @@ static CGLError flushDrawable(CGLContextObj context) {
     }
     if (context->paced)
         cgl_swap_pace(&context->pacer, context->swap_interval);
+    postWindowWillFirstSwap(surf);
     EGLBoolean ok = p_eglSwapBuffers(context->egl_display, surf);
     if (ok)
         postWindowDidSwap(surf);
@@ -3194,6 +3404,8 @@ CGLError CGLFlushDrawable(CGLContextObj context) {
     if (!GL_BOUND_HERE() && CGLGetCurrentContext() == context)
         acquired = gl_acquire_binding();
     CGLError error = flushDrawable(context);
+    if (CGLGetCurrentContext() == context)
+        releaseWantedBindingUnlocked(context);
     if (acquired == 2)
         gl_release_transient();
     return error;
@@ -4185,6 +4397,7 @@ const GLubyte *override_glGetStringi(GLenum name, GLuint index) {
 
 static CGLContextObj singleBufferedWindow(void);
 static void singleBufferedState(GLenum pname, GLint *params);
+static int doubleBufferedWindow(void);
 
 void override_glGetIntegerv(GLenum pname, GLint *params) {
     if (pname == GL_MAJOR_VERSION || pname == GL_MINOR_VERSION || pname == GL_NUM_EXTENSIONS) {
@@ -4205,6 +4418,8 @@ void override_glGetIntegerv(GLenum pname, GLint *params) {
     host_glGetIntegerv(pname, params);
     if ((pname == GL_DOUBLEBUFFER || pname == GL_DRAW_BUFFER || pname == GL_READ_BUFFER) && singleBufferedWindow())
         singleBufferedState(pname, params);
+    else if (pname == GL_DOUBLEBUFFER && doubleBufferedWindow())
+        *params = GL_TRUE;
 }
 
 static enum dmabuf_import dmabuf_import(CGLContextObj context) {
@@ -4535,7 +4750,7 @@ static int probeRenderPitch(CGLContextObj context, enum dmabuf_import support, i
     EGLContext probe = p_eglCreateContext(display,
         contextsNeedNoConfig(display) ? EGL_NO_CONFIG_KHR : context->egl_config, EGL_NO_CONTEXT, NULL);
     if (probe != EGL_NO_CONTEXT && _IOSurfaceGetDMABuf(surface, 0, &buffer)
-        && p_eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, probe)) {
+        && makeCurrent(CGLGetCurrentContext(), display, EGL_NO_SURFACE, EGL_NO_SURFACE, probe)) {
         EGLImageKHR image = importLinear(display, support, CGL_DRM_FORMAT_ARGB8888,
             (GLsizei) (buffer.bytesPerRow / 4), CGL_PITCH_PROBE_HEIGHT, &buffer);
         if (image != EGL_NO_IMAGE_KHR) {
@@ -4552,7 +4767,7 @@ static int probeRenderPitch(CGLContextObj context, enum dmabuf_import support, i
             cleared = 1;
             p_eglDestroyImageKHR(display, image);
         }
-        p_eglMakeCurrent(previousDisplay, draw, read, previous);
+        makeCurrent(CGLGetCurrentContext(), previousDisplay, draw, read, previous);
     }
     // The memory is read with the caller's context current again: a lock runs
     // the framework's write-back, which looks at the current context.
@@ -6418,7 +6633,8 @@ static CGLContextObj singleBufferedWindow(void) {
 // What the generated gl* functions call before a draw call, once there is a single-buffered context.
 void gl_note_drawing(void) {
     CGLContextObj context = CGLGetCurrentContext();
-    if (context && context->single_buffered)
+    // no query here: a list of vertices may be called between glBegin and glEnd
+    if (context && context->single_buffered && context->draw_framebuffer == 0)
         context->front_dirty = 1;
 }
 
@@ -6564,6 +6780,7 @@ static void swapKeepingContents(CGLContextObj context, EGLSurface surface) {
     copyKept(context, mask, 0);
     // never wait for the display: a program may flush many times a frame
     p_eglSwapInterval(context->egl_display, 0);
+    postWindowWillFirstSwap(surface);
     if (p_eglSwapBuffers(context->egl_display, surface))
         postWindowDidSwap(surface);
     copyKept(context, mask, 1);
@@ -6602,6 +6819,18 @@ CGL_EXPORT void _CGLSetDrawableHidden(CGLContextObj context, int hidden) {
         context->drawable_hidden = hidden;
 }
 
+// The current context, if it is double buffered, draws to a window and has the window's buffers bound. The host does
+// not always answer GL_TRUE to GL_DOUBLEBUFFER for such a context (NVIDIA's driver on Wayland answers GL_FALSE),
+// although every window surface it gets here has a back buffer.
+static int doubleBufferedWindow(void) {
+    CGLContextObj context = CGLGetCurrentContext();
+    GLint framebuffer = 0;
+    if (cgl_gles_mode || !context || !context->pixel_format || context->single_buffered || !hasWindowDrawable(context))
+        return 0;
+    host_glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &framebuffer);
+    return framebuffer == 0;
+}
+
 // The host's answer says "back" where the context has its front buffer.
 static void singleBufferedState(GLenum pname, GLint *params) {
     if (pname == GL_DOUBLEBUFFER) {
@@ -6625,6 +6854,8 @@ void override_glGetBooleanv(GLenum pname, GLboolean *params) {
         return;
     }
     host_glGetBooleanv(pname, params);
+    if (pname == GL_DOUBLEBUFFER && doubleBufferedWindow())
+        *params = GL_TRUE;
 }
 
 // The buffer of the host that stands for the one a single-buffered context named: the front buffers are the host's back
@@ -6663,60 +6894,72 @@ void override_glReadBuffer(GLenum mode) {
     host_glReadBuffer(singleBufferedBuffer(mode, GL_READ_FRAMEBUFFER_BINDING));
 }
 
+static int awaitsFirstSwap(EGLSurface surface) {
+    int awaits = 0;
+    pthread_mutex_lock(&g_windowsMutex);
+    for (struct _CGLWindow *window = g_windows; window != NULL && !awaits; window = window->next)
+        awaits = window->surface == surface && !window->swapped;
+    pthread_mutex_unlock(&g_windowsMutex);
+    return awaits;
+}
 
+// Drawing into the front buffer of a double-buffered context is seen without a swap, so glFlush() and glFinish()
+// announce such a window like its first swap, before the host's call brings the drawing to it.
+static void announceFrontBufferDrawing(void) {
+    CGLContextObj context = CGLGetCurrentContext();
+    if (cgl_gles_mode || !context || context->single_buffered || !GL_BOUND_HERE() || !hasWindowDrawable(context))
+        return;
+    EGLSurface surface = atomic_load_explicit(&context->egl_surface, memory_order_acquire);
+    if (!awaitsFirstSwap(surface))
+        return;
+    GLint framebuffer = 0, buffer = GL_NONE;
+    host_glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &framebuffer);
+    host_glGetIntegerv(GL_DRAW_BUFFER, &buffer);
+    if (framebuffer != 0)
+        return;
+    switch (buffer) {
+    case GL_FRONT:
+    case GL_FRONT_LEFT:
+    case GL_FRONT_RIGHT:
+    case GL_FRONT_AND_BACK:
+    case GL_LEFT:
+    case GL_RIGHT:
+        postWindowWillFirstSwap(surface);
+    }
+}
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-void override_glFlush(void) {
+static void flushCurrent(void) {
     writeBackCurrentContext();
+    announceFrontBufferDrawing();
     host_glFlush();
     readBackCurrentOffScreen();
     captureCurrentSurfaceImage();
     presentCurrentSingleBuffered();
 }
 
-void override_glFinish(void) {
+static void handOverAfterFlush(void) {
+    CGLContextObj context = CGLGetCurrentContext();
+    if (context != NULL)
+        releaseWantedBindingUnlocked(context);
+}
+
+void override_glFlush(void) {
+    flushCurrent();
+    handOverAfterFlush();
+}
+
+static void finishCurrent(void) {
     writeBackCurrentContext();
     presentCurrentSingleBuffered();
+    announceFrontBufferDrawing();
     host_glFinish();
     readBackCurrentOffScreen();
     captureCurrentSurfaceImage();
+}
+
+void override_glFinish(void) {
+    finishCurrent();
+    handOverAfterFlush();
 }
 
 // The copies are made before the fence, so waiting for it covers them.
@@ -6731,22 +6974,45 @@ static void noteCurrentDrawFramebuffer(GLenum target) {
         noteDrawFramebuffer(context);
 }
 
+// Only single-buffered contexts need it, and each is created, which sets the flag, before it can bind anything.
+static void trackDrawFramebuffer(GLenum target, GLuint framebuffer) {
+    if (!atomic_load_explicit(&gl_any_single_buffered, memory_order_relaxed))
+        return;
+    CGLContextObj context = CGLGetCurrentContext();
+    if (context != NULL && target != GL_READ_FRAMEBUFFER)
+        context->draw_framebuffer = framebuffer;
+}
+
+// deleting the bound framebuffer binds the window's
+static void trackDeletedFramebuffers(GLsizei n, const GLuint *framebuffers) {
+    if (!atomic_load_explicit(&gl_any_single_buffered, memory_order_relaxed))
+        return;
+    CGLContextObj context = CGLGetCurrentContext();
+    for (GLsizei i = 0; context != NULL && i < n; i++)
+        if (framebuffers[i] == context->draw_framebuffer)
+            context->draw_framebuffer = 0;
+}
+
 void override_glBindFramebuffer(GLenum target, GLuint framebuffer) {
+    trackDrawFramebuffer(target, framebuffer);
     noteCurrentDrawFramebuffer(target);
     host_glBindFramebuffer(target, framebuffer);
 }
 
 void override_glBindFramebufferEXT(GLenum target, GLuint framebuffer) {
+    trackDrawFramebuffer(target, framebuffer);
     noteCurrentDrawFramebuffer(target);
     host_glBindFramebufferEXT(target, framebuffer);
 }
 
 void override_glDeleteFramebuffers(GLsizei n, const GLuint *framebuffers) {
+    trackDeletedFramebuffers(n, framebuffers);
     noteCurrentDrawFramebuffer(GL_DRAW_FRAMEBUFFER);
     host_glDeleteFramebuffers(n, framebuffers);
 }
 
 void override_glDeleteFramebuffersEXT(GLsizei n, const GLuint *framebuffers) {
+    trackDeletedFramebuffers(n, framebuffers);
     noteCurrentDrawFramebuffer(GL_DRAW_FRAMEBUFFER);
     host_glDeleteFramebuffersEXT(n, framebuffers);
 }
@@ -7404,7 +7670,7 @@ static void remakeWindowSurfaceForOpacity(CGLContextObj context) {
     if (native == NULL || opaque == was_opaque)
         return;
 
-    p_eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, context->egl_context);
+    makeCurrent(context, display, EGL_NO_SURFACE, EGL_NO_SURFACE, context->egl_context);
     p_eglDestroySurface(display, old);
     EGLSurface surface = createWindowSurface(display, config, (EGLNativeWindowType) native, opaque);
     if (window != NULL) {
@@ -7426,7 +7692,7 @@ static void remakeWindowSurfaceForOpacity(CGLContextObj context) {
                                                 memory_order_acquire);
     }
     pthread_mutex_unlock(&g_activeContextsMutex);
-    if (surface != EGL_NO_SURFACE && p_eglMakeCurrent(display, surface, surface, context->egl_context))
+    if (surface != EGL_NO_SURFACE && makeCurrent(context, display, surface, surface, context->egl_context))
         p_eglSwapInterval(display, egl_swap_interval(context));
 }
 
@@ -8202,7 +8468,7 @@ CGLError CGLTexImagePBuffer(CGLContextObj context, CGLPBufferObj pbuffer, GLenum
         return kCGLBadContext;
     EGLSurface drawable = atomic_load_explicit(&context->egl_surface, memory_order_acquire);
     CGLError result = kCGLNoError;
-    if (!p_eglMakeCurrent(context->egl_display, drawable != EGL_NO_SURFACE ? drawable : source, source,
+    if (!makeCurrent(context, context->egl_display, drawable != EGL_NO_SURFACE ? drawable : source, source,
                           context->egl_context)) {
         result = kCGLBadMatch;
     } else {
@@ -8218,7 +8484,7 @@ CGLError CGLTexImagePBuffer(CGLContextObj context, CGLPBufferObj pbuffer, GLenum
                          levelSize(pbuffer->height, level), 0);
         if (read_framebuffer != 0)
             glBindFramebuffer(GL_READ_FRAMEBUFFER, (GLuint) read_framebuffer);
-        p_eglMakeCurrent(context->egl_display, drawable, drawable, context->egl_context);
+        makeCurrent(context, context->egl_display, drawable, drawable, context->egl_context);
     }
     leaveContext(context, &scope);
     return result;

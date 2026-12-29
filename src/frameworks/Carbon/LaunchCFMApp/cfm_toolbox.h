@@ -122,6 +122,8 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_ppost_event);
 CFM_TOOLBOX_ROUTINE(cfm_tb_get_scrap);
 CFM_TOOLBOX_ROUTINE(cfm_tb_put_scrap);
 CFM_TOOLBOX_ROUTINE(cfm_tb_zero_scrap);
+CFM_TOOLBOX_ROUTINE(cfm_tb_info_scrap);
+CFM_TOOLBOX_ROUTINE(cfm_tb_system_task);
 
 /* The classic layer's environment for the calls of one bridge environment */
 struct classic_tb_env;

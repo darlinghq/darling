@@ -4650,6 +4650,26 @@ static OSStatus controlHandler(EventHandlerCallRef call, EventRef event, void* u
 }
 
 #ifndef __LP64__
+static bool treeHolds(ControlRef c, const void* control)
+{
+	if (c == control)
+		return true;
+	for (ControlRef child = c->firstChild; child; child = child->next)
+	{
+		if (treeHolds(child, control))
+			return true;
+	}
+	return false;
+}
+
+// Whether `control` is one of the window's controls; the pointer is only compared
+Boolean _HIControlIsInWindow(const void* control, WindowRef window)
+{
+	ControlRef root = IsValidWindowPtr(window) ? _HIWindowGetRootControl(window) : NULL;
+
+	return root && treeHolds(root, control);
+}
+
 ControlPartCode HandleControlClick(ControlRef inControl, Point inWhere, EventModifiers inModifiers, ControlActionUPP inAction)
 {
 	if (!isControl(inControl) || !inControl->window)
@@ -5529,6 +5549,7 @@ static OSStatus createToggle(int cls, WindowRef window, const Rect* boundsRect, 
 	c->max = 2;
 	c->value = initialValue;
 	c->autoToggle = autoToggle;
+	c->varCode = cls == kClassRadioButton ? 2 : 1;  // checkBoxProc and radioButProc; pushButProc is 0
 	return finishControl(window, c, boundsRect, outControl);
 }
 
@@ -6363,6 +6384,9 @@ ControlRef NewControl(WindowRef owningWindow, const Rect* boundsRect, ConstStr25
 	if (status != noErr || !c)
 		return NULL;
 	c->refCon = controlReference;
+	// the variation code is the low four bits of the definition ID (Control Manager, "Control Definition IDs"), for the
+	// System's controls as for those of a program's definition function
+	c->varCode = requestedProcID & 15;
 	if (c->cls == kClassTabs)
 	{
 		// the initial value of a tab control made this way is the ID of the 'tab#' resource that names its tabs
