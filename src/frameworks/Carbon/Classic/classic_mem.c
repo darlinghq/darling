@@ -1022,6 +1022,7 @@ static void *rh_new_ptr(void *ctx, long size)
 	struct classic_mem *m = ctx;
 	uint32_t raw, p = 0;
 
+	CLASSIC_ZONE_LOCKED(m->zone);  /* before record_lock: a thread that holds the zone's may make a record */
 	pthread_mutex_lock(&record_lock);
 	raw = size >= 0 && size <= INT32_MAX - 12 ? record_block(m, (int32_t)size + 12) : 0;
 	if (!raw)  /* from the top of the zone, out of the way of the program's own nonrelocatable blocks */
@@ -1041,6 +1042,7 @@ static void rh_dispose_ptr(void *ctx, void *p)
 	uint32_t raw = *(uint32_t *)((uint8_t *)p - 4);
 	struct classic_zone *region;
 
+	CLASSIC_ZONE_LOCKED(m->zone);  /* before record_lock: a thread that holds the zone's may make a record */
 	pthread_mutex_lock(&record_lock);
 	if ((region = record_zone(m, raw))) {
 		classic_zone_dispose_ptr(region, raw);
@@ -1059,6 +1061,7 @@ static void **rh_new_handle(void *ctx, long size)
 	struct classic_mem *m = ctx;
 	uint32_t h;
 
+	CLASSIC_ZONE_LOCKED(m->zone);  /* before record_lock: a thread that holds the zone's may make a record */
 	pthread_mutex_lock(&record_lock);
 	h = classic_zone_new_pinned_handle(m->zone, (int32_t)size);
 	sync_zone(m);
@@ -1074,6 +1077,7 @@ static long rh_set_handle_size(void *ctx, void **h, long size)
 	long err;
 	int state;
 
+	CLASSIC_ZONE_LOCKED(m->zone);  /* before record_lock: a thread that holds the zone's may make a record */
 	pthread_mutex_lock(&record_lock);
 	old = classic_zone_handle_size(m->zone, z);
 	state = classic_zone_get_state(m->zone, z);
@@ -1095,6 +1099,7 @@ static void rh_dispose_handle(void *ctx, void **h)
 	struct classic_mem *m = ctx;
 	uint32_t z = guest(m, h);
 
+	CLASSIC_ZONE_LOCKED(m->zone);  /* before record_lock: a thread that holds the zone's may make a record */
 	pthread_mutex_lock(&record_lock);
 	classic_reshandles_forget(&m->rh, z);
 	classic_zone_dispose_handle(m->zone, z);
@@ -1119,6 +1124,7 @@ static long rh_handle_size(void *ctx, void **h)
 	struct classic_mem *m = ctx;
 	int32_t size;
 
+	CLASSIC_ZONE_LOCKED(m->zone);  /* before record_lock: a thread that holds the zone's may make a record */
 	pthread_mutex_lock(&record_lock);
 	size = classic_zone_handle_size(m->zone, guest(m, h));
 	pthread_mutex_unlock(&record_lock);

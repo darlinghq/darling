@@ -32,6 +32,31 @@ CLASSIC_LATE_VOID(_HIDialogsRelease, (void *window, int16_t *edit_field), (windo
 CLASSIC_LATE(uint8_t, IsDialogEvent, (const void *event), (event))
 CLASSIC_LATE(uint8_t, DialogSelect, (const void *event, void *dialog, void *hit), (event, dialog, hit))
 CLASSIC_LATE(int16_t, FindDialogItem, (void *dialog, uint32_t point), (dialog, point))
+CLASSIC_LATE(uint8_t, StdFilterProc, (void *dialog, void *event, void *hit), (dialog, event, hit))
+
+enum { PARAM_ERR = -50 };
+
+static uint32_t std_filter_stub;
+
+void classic_dialogs_set_std_filter(uint32_t address)
+{
+	std_filter_stub = address;
+}
+
+/* Inside Macintosh: Macintosh Toolbox Essentials, Dialog Manager, GetStdFilterProc: the standard filter procedure, for a filter procedure that
+   leaves the events it does not handle itself to it */
+int16_t classic_GetStdFilterProc(void *proc)
+{
+	if (proc == NULL || std_filter_stub == 0)
+		return PARAM_ERR;
+	classic_put32(proc, std_filter_stub);
+	return 0;
+}
+
+uint8_t classic_StdFilterProc(void *dialog, void *event, void *hit)
+{
+	return StdFilterProc(dialog, event, hit);
+}
 
 /* an event record: what (2 bytes), message (4 bytes), ... */
 enum { UPDATE_EVT = 6, ACTIVATE_EVT = 8 };
@@ -60,6 +85,7 @@ enum { USER_ITEM_PROC_INFO = 0x000002C0 };
 /* A handle of the zone whose master pointer is the block's address (Darling's code reads through it): the block's size, else -1 */
 static int32_t program_handle_size(struct classic_mem *zone, uint32_t handle)
 {
+	CLASSIC_ZONE_LOCKED(zone->zone);
 	int32_t size = handle != 0 ? classic_zone_handle_size(zone->zone, handle) : -1;
 
 	if (size < 0 || classic_get32(cg_host(classic_windows_env(), handle)) != classic_zone_deref(zone->zone, handle))
