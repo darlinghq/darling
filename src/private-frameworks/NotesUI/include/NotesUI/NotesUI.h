@@ -181,6 +181,7 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface ICMWindow : NSWindow
+- (void)disableFirstResponderChanges;
 @end
 
 __attribute__((visibility("default")))
@@ -271,6 +272,7 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface ICSearchResultRegexMatchFinder : NSObject
+- (instancetype)initWithSearchString:(NSString *)searchString;
 @end
 
 __attribute__((visibility("default")))
@@ -279,6 +281,7 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface ICSectionedSearchResults : NSObject
+- (void)clear;
 @end
 
 __attribute__((visibility("default")))

@@ -195,3 +195,5 @@ Added from the list of methods that Notes was seen to call in a guest run. The n
 | `ICFlippedView` (`isFlipped`) | GUESS: `NSView` subclass returning `YES` from `isFlipped`, named by Notes' Help nibs; not exported |
 | `ic_fontByAddingSymbolicTraits:` (`NSFont`) | merges `traits` into `fontDescriptor.symbolicTraits` and converts via `+fontWithDescriptor:size:`, falling back to `self` |
 | `ic_firstItemIndexPath` (`NSCollectionView`) | returns `[NSIndexPath indexPathForItem:0 inSection:section]` for the first non-empty section, or `nil` when empty |
+| `disableFirstResponderChanges` (`ICMWindow`), `clear` (`ICSectionedSearchResults`) | GUESS: do nothing |
+| `initWithSearchString:` (`ICSearchResultRegexMatchFinder`) | GUESS: copies the search string and releases it on `dealloc` |

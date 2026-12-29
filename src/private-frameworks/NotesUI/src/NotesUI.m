@@ -206,6 +206,9 @@ IC_SHARED(sharedMigrator)
 @end
 
 @implementation ICMWindow
+- (void)disableFirstResponderChanges
+{
+}
 @end
 
 @implementation ICMZoomController
@@ -318,13 +321,31 @@ IC_SHARED(sharedInstance)
 @implementation ICSearchResultConfiguration
 @end
 
-@implementation ICSearchResultRegexMatchFinder
+@implementation ICSearchResultRegexMatchFinder {
+	NSString *_searchString;
+}
+
+- (instancetype)initWithSearchString:(NSString *)searchString
+{
+	if ((self = [super init]))
+		_searchString = [searchString copy];
+	return self;
+}
+
+- (void)dealloc
+{
+	[_searchString release];
+	[super dealloc];
+}
 @end
 
 @implementation ICSearchUserInput
 @end
 
 @implementation ICSectionedSearchResults
+- (void)clear
+{
+}
 @end
 
 @implementation ICSystemPaperTextAttachment

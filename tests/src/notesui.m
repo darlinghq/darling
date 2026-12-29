@@ -9,10 +9,16 @@
 
 static int trackedDeallocated;
 
-@interface TrackedObject : NSObject
+@interface TrackedObject : NSObject <NSCopying>
 @end
 
 @implementation TrackedObject
+- (id)copyWithZone:(NSZone *)zone
+{
+	(void)zone;
+	return [[TrackedObject alloc] init];
+}
+
 - (void)dealloc
 {
 	++trackedDeallocated;
@@ -342,6 +348,24 @@ static void checkMethods(void)
 	NSIndexPath *firstPath = [cv ic_firstItemIndexPath];
 	expect(firstPath != nil && [firstPath section] == 1 && [firstPath item] == 0, "first item index path skips empty section 0");
 	[cv setDataSource:nil];
+
+	ICMWindow *icmWin = [[[ICMWindow alloc] initWithContentRect:NSMakeRect(0, 0, 100, 100) styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:YES] autorelease];
+	[icmWin disableFirstResponderChanges];
+	NSMutableString *mutQuery = [NSMutableString stringWithString:@"notes"];
+	ICSearchResultRegexMatchFinder *regexFinder = [[[ICSearchResultRegexMatchFinder alloc] initWithSearchString:mutQuery] autorelease];
+	[mutQuery appendString:@"!"];
+	expect(regexFinder != nil && [[regexFinder valueForKey:@"searchString"] isEqualToString:@"notes"], "regex match finder copies search string");
+	trackedDeallocated = 0;
+	TrackedObject *trackedQuery = [[TrackedObject alloc] init];
+	ICSearchResultRegexMatchFinder *ownedFinder = [[ICSearchResultRegexMatchFinder alloc] initWithSearchString:(NSString *)trackedQuery];
+	[trackedQuery release];
+	expect(ownedFinder != nil && trackedDeallocated == 1, "regex match finder retains its copied search string");
+	[ownedFinder release];
+	expect(trackedDeallocated == 2, "regex match finder releases copied search string on dealloc");
+	ICSearchResultRegexMatchFinder *nilRegexFinder = [[[ICSearchResultRegexMatchFinder alloc] initWithSearchString:nil] autorelease];
+	expect(nilRegexFinder != nil && [nilRegexFinder valueForKey:@"searchString"] == nil, "regex match finder handles nil search string");
+	ICSectionedSearchResults *sectionedResults = [[[ICSectionedSearchResults alloc] init] autorelease];
+	[sectionedResults clear];
 }
 
 int main(void)
