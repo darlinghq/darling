@@ -83,6 +83,7 @@ enum {
     kCGLPFAAllowOfflineRenderers = 96,
     kCGLPFAAcceleratedCompute = 97,
     kCGLPFAOpenGLProfile = 99,
+    kCGLPFASupportsAutomaticGraphicsSwitching = 101,
     kCGLPFAVirtualScreenCount = 128,
 };
 

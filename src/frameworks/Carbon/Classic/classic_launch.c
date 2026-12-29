@@ -8,6 +8,8 @@
 
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
+#include <unistd.h>
 
 #include "../LaunchCFMApp/cfm_initblock.h"
 #include "../LaunchCFMApp/cfm_resfork.h"
@@ -50,6 +52,24 @@ struct res_guard {
 	void (*close)(int16_t);
 	int16_t prev_ref, prev_err;
 };
+
+#ifdef CLASSIC_RUN_LOOP
+static void bind_scrap(const struct cfm_host *host, uint8_t *lowmem)
+{
+	classic_scrap_bind(lowmem);
+	if (host->find_routine) {
+		/* Start the display's clipboard bridge before the first scrap lookup. */
+		uint32_t (*main_display)(void) = (uint32_t (*)(void))host->find_routine(host->ctx, "CGMainDisplayID");
+		void (*set_refresh)(void (*)(int)) =
+			(void (*)(void (*)(int)))host->find_routine(host->ctx, "_HIClassicSetScrapRefresh");
+
+		if (main_display)
+			main_display();
+		if (set_refresh)
+			set_refresh(classic_scrap_refresh);
+	}
+}
+#endif
 
 /* 24-bit addressing: the 1-bit screen (qd.screenBits.baseAddr, a direct write to it) is a block of the display's own mapping above
    16 MiB, which the program cannot address, so the block goes in a region below 16 MiB that CoreGraphics is asked to use instead
@@ -230,6 +250,21 @@ static uint8_t *seg_at(void *ctx, uint32_t address, uint32_t length)
 	struct classic_launch *l = ctx;
 
 	return classic_image_at(&l->img, address, length);
+}
+
+/* The heap of a 32-bit program may be Carbon's own memory, which only the host's page tables tell from nothing; a 24-bit program's memory is
+   all in the image and its zone */
+static int seg_runs(void *ctx, uint32_t address, uint32_t length)
+{
+	struct classic_launch *l = ctx;
+	uintptr_t start;
+
+	if (classic_image_at(&l->img, address, length) != NULL || (l->mem.zone != NULL && classic_zone_owns(l->mem.zone, address)))
+		return 1;
+	if (l->img.addr24 || address < CLASSIC_LOWMEM_SIZE)
+		return 0;
+	start = address & ~((uintptr_t)sysconf(_SC_PAGESIZE) - 1);
+	return msync((void *)start, address - start + length, MS_ASYNC) == 0;
 }
 
 /* A change of a zone handle's lock bit made while a trap is served: the flag bytes the 68k stored into its master pointers are read first and
@@ -582,6 +617,39 @@ static enum classic_status make_init_block(struct classic_launch *l, const struc
 	return CLASSIC_OK;
 }
 
+/* Mac OS Runtime Architectures, chapter 1: the PowerPC application is a member with that architecture, the application usage, the data
+   fork locator and an update level of kIsCompleteCFrag (an update is not a fragment of its own). Of several, the first in resource order
+   (GUESS L13). The two locator words hold an offset and length here. */
+static int select_ppc(void *ctx, const struct classic_cfrg_member *m)
+{
+	struct classic_ppc_range *ppc = ctx;
+
+	if (m->arch != CLASSIC_FOURCC('p', 'w', 'p', 'c') || m->update != 0 || m->usage != 1 || m->where != 1)
+		return 0;
+	ppc->found = 1;
+	ppc->offset = m->type;
+	ppc->length = m->id;
+	return 1;
+}
+
+int classic_ppc_application(const char *path, const struct cfm_host *host, struct classic_ppc_range *ppc, FILE *err)
+{
+	static struct classic_carbon_host carbon;
+	struct launch_io io = { host, err, path };
+	struct classic_res res = { &carbon, res_get };
+	struct res_guard guard;
+	struct classic_error e;
+	int present;
+	enum classic_status st;
+
+	res_guard_save(&guard, host);
+	st = classic_carbon_host_bind(&carbon, host, &e);
+	if (st == CLASSIC_OK)
+		st = classic_cfrg_walk(&res, select_ppc, ppc, &present, &e);
+	res_guard_restore(&guard, 0);
+	return st == CLASSIC_OK ? 0 : fail(&io, e.message);
+}
+
 int classic_launch_prepare(struct classic_launch *l, const char *path, const struct cfm_file *file, const struct cfm_host *host,
 	FILE *err)
 {
@@ -590,7 +658,7 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 	struct classic_res res = { &l->carbon, res_get };
 	struct desk_res desk = { .carbon = &l->carbon };
 	struct classic_res desk_resources = { &desk, desk_res_get };
-	struct classic_segio segio = { l, seg_at, seg_load, seg_release };
+	struct classic_segio segio = { l, seg_at, seg_runs, seg_load, seg_release };
 	struct classic_options opt = { 0 };
 	struct res_guard guard;
 	struct classic_error e;
@@ -619,6 +687,13 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 	if (classic_carbon_host_bind(&l->carbon, host, &e) || classic_kind(&res, &kind, &e)) {
 		res_guard_restore(&guard, 1);
 		return fail(&io, e.message);
+	}
+	if (kind == CLASSIC_KIND_PPC) {
+		int present;
+		enum classic_status st = classic_cfrg_walk(&res, select_ppc, &l->ppc, &present, &e);
+
+		res_guard_restore(&guard, 1);
+		return st == CLASSIC_OK ? CLASSIC_LAUNCH_NOT_CLASSIC : fail(&io, e.message);
 	}
 	if (kind == CLASSIC_KIND_CODE && !res_get(&l->carbon, CLASSIC_RES_CODE, 0, &code0, &code0_length)
 		&& classic_carbon_host_count1_resources(&l->carbon, 0x44525652u) > 0) {
@@ -774,7 +849,14 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 	l->mirror.screen_before = classic_screen_before;
 	l->mirror.screen_after = classic_screen_after;
 	classic_menus_bind(&l->env, l->img.lowmem.host);
-	classic_scrap_bind(l->img.lowmem.host);
+	bind_scrap(host, l->img.lowmem.host);
+	if (host->find_routine) {
+		void (*set_suspend_resume)(uint8_t) =
+			(void (*)(uint8_t))host->find_routine(host->ctx, "_HIClassicSetSuspendResumeEvents");
+
+		if (set_suspend_resume)
+			set_suspend_resume(!l->img.size_found || (l->img.size_flags & CLASSIC_SIZE_ACCEPT_SUSPEND_RESUME) != 0);
+	}
 	classic_print_bind(l->img.lowmem.host);
 	classic_init_bind(&l->qd, l->img.a5, l->img.lowmem.host, depth);
 	classic_init_screen();
@@ -794,8 +876,25 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 	}
 	if (host->observe_mouse != NULL)
 		host->observe_mouse(host->ctx, classic_mouse_observe);
+	/* programs walk the VBL queue through low memory (Inside Macintosh: Processes, "Vertical Retrace Manager", VBLQueue), so it lives there */
+	{
+		uint8_t *header = classic_lowmem_at(&l->img, "VBLQueue", 10, &e);
+
+		if (header == NULL) {
+			classic_launch_free(l);
+			res_guard_restore(&guard, 1);
+			return fail(&io, e.message);
+		}
+		classic_tb_set_vbl_header(classic_tb_process(), header);
+	}
 	classic_vbl_bind(&l->env);
 	classic_callable_install();
+	{
+		uint8_t *task = classic_NewPtrSysClear(14);
+
+		if (task != NULL)
+			classic_tb_set_vbl_system_task(classic_tb_process(), cg_guest(&l->env, task), task);
+	}
 	classic_sound_bind(&l->env);
 #endif
 	if (l->mem.zone)  /* the master pointers the setup made carry their flag bytes when the 68k first looks */
@@ -906,12 +1005,16 @@ int classic_process_lowmem(const char *path, const struct cfm_host *host, int16_
 		fprintf(err, "LaunchCFMApp: %s: %s\n", path, e.message);
 		return 0;
 	}
+#ifdef CLASSIC_RUN_LOOP
+	bind_scrap(host, block);
+#endif
 	if (host->observe_mouse != NULL)
 		host->observe_mouse(host->ctx, classic_mouse_observe);
 	return 1;
 }
 
-int classic_launch(const char *path, const struct cfm_file *file, const struct cfm_host *host, FILE *err)
+int classic_launch(const char *path, const struct cfm_file *file, const struct cfm_host *host, FILE *err,
+	struct classic_ppc_range *ppc)
 {
 	static struct classic_launch state;  /* the Memory Manager and the accessors point into it for the life of the process */
 	static struct launch_io io;  /* as long as state: a thread of the run may use the host */
@@ -920,6 +1023,8 @@ int classic_launch(const char *path, const struct cfm_file *file, const struct c
 	io = (struct launch_io){ host, err, path };
 	classic_launch_free(&state);
 	status = classic_launch_prepare(&state, path, file, host, err);
+	if (status == CLASSIC_LAUNCH_NOT_CLASSIC)
+		*ppc = state.ppc;
 	if (status != 0)
 		return status;
 	state.ppc_host = host;

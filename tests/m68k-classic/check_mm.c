@@ -460,8 +460,8 @@ static void check_imports(void)
 	uint32_t upp, upp2;
 	enum classic_mm_status st;
 
-	CHECK("the table is the four of InterfaceLib, the 30 of AppearanceLib and the 11 of NavigationLib", CLASSIC_MM_IMPORT_COUNT == 45 && CLASSIC_MM_APPEARANCE_FIRST == 4
-		&& CLASSIC_MM_NAVIGATION_FIRST == 34 && CLASSIC_MM_NAVIGATION_COUNT == 11);
+	CHECK("the table is the five of InterfaceLib, the 30 of AppearanceLib and the 11 of NavigationLib", CLASSIC_MM_IMPORT_COUNT == 46 && CLASSIC_MM_APPEARANCE_FIRST == 5
+		&& CLASSIC_MM_NAVIGATION_FIRST == 35 && CLASSIC_MM_NAVIGATION_COUNT == 11);
 	CHECK("an Appearance import is found in AppearanceLib and nowhere else, and the others are not there",
 		classic_mm_import_find("AppearanceLib", "RegisterAppearanceClient") >= CLASSIC_MM_APPEARANCE_FIRST
 		&& classic_mm_import_find("AppearanceLib", "UnregisterAppearanceClient") >= CLASSIC_MM_APPEARANCE_FIRST

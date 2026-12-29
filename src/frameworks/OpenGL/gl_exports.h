@@ -4,6 +4,7 @@
 #ifndef GL_EXPORTS_H
 #define GL_EXPORTS_H
 
+#include <stdatomic.h>
 #include <stddef.h>
 
 // The wrapper of the host's libGL, which holds the real functions (OpenGL.framework re-exports
@@ -33,6 +34,9 @@ extern __thread void *gl_tls_bound;
 // thread that goes on to wait somewhere never keeps the others from the context.
 void gl_release_transient(void);
 
+// glViewport of a thread that did not get the binding (see OpenGL.c).
+void gl_defer_viewport(int x, int y, int width, int height);
+
 // Makes the calling thread hold the host binding of its current context (the
 // binding may have been given to another thread, or released). Returns 0 when
 // the thread has no current context or could not get the binding: the call
@@ -49,5 +53,14 @@ extern void *gl_trampoline_functions[];
 extern void *gl_real_functions[];
 void *gl_resolve_real(unsigned index);
 #define GL_REAL(index) (gl_real_functions[index] != NULL ? gl_real_functions[index] : gl_resolve_real(index))
+
+// Set once a single-buffered context exists; the draw calls then note what they do (see gen/draw-names.txt).
+extern atomic_int gl_any_single_buffered;
+void gl_note_drawing(void);
+#define GL_NOTE_DRAWING() \
+    do { \
+        if (__builtin_expect(atomic_load_explicit(&gl_any_single_buffered, memory_order_relaxed), 0)) \
+            gl_note_drawing(); \
+    } while (0)
 
 #endif

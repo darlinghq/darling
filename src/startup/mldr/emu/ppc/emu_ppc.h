@@ -36,6 +36,8 @@ enum emu_ppc_model {
 
 // The processor of this process: DARLING_PPC_CPU (G3 or G4), or the default, a G4 on x86-64 hosts and a G3 on others
 enum emu_ppc_model emu_ppc_model(void);
+// "no backend library NAME" if the backend is in none of the places it is looked for, else NULL
+const char* emu_ppc_missing_backend(void);
 
 // PowerPC guests (lr->emulated_ppc): 32-bit PowerPC Mach-O images run by the PowerPC CPU backend
 // (emu_ppc_backend.h) in this 64-bit mldr, in the guest memory of the 32-bit guests (emu_guest_alloc32.h).

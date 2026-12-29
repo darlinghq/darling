@@ -16,10 +16,18 @@ extern "C" {
 
 // 11: CNTVCT_EL0 and CNTPCT_EL0 count CLOCK_MONOTONIC in mach time units (24 MHz), and CNTFRQ_EL0 says so.
 // 12: translations return through the host's stack; saved ones have another format.
-#define DARLING_EMU_ARM64_ABI_VERSION 13
+// 14: a state with DARLING_EMU_ARM64_PSTATE_SS runs one instruction.
+// 15: breakpoint and watchpoint registers (darling_emu_arm64_set_debug_registers).
+#define DARLING_EMU_ARM64_ABI_VERSION 15
 
 struct darling_emu_arm64;
 struct darling_emu_arm64_process;
+
+// PSTATE.SS, the software step bit, at its place in SPSR_EL1: darling_emu_arm64_run runs one instruction.
+#define DARLING_EMU_ARM64_PSTATE_SS (1u << 21)
+// Darling's own bit, reserved in SPSR_EL1: the thread's breakpoint and watchpoint registers are armed. darlingserver sets
+// it in the state a signal handler returns with (duct-tape/src/thread.c), as it does PSTATE.SS.
+#define DARLING_EMU_ARM64_PSTATE_DEBUG (1u << 27)
 
 struct darling_emu_arm64_state {
 	uint64_t x[31];
@@ -33,6 +41,14 @@ struct darling_emu_arm64_state {
 	uint32_t fpsr;
 };
 
+// DBGBVR<n>_EL1, DBGBCR<n>_EL1, DBGWVR<n>_EL1 and DBGWCR<n>_EL1, in the layout of Darwin's ARM_DEBUG_STATE64. The enable,
+// byte address select, load/store control and address mask fields are used.
+#define DARLING_EMU_ARM64_DEBUG_REGISTERS 16
+struct darling_emu_arm64_debug_registers {
+	uint64_t bvr[DARLING_EMU_ARM64_DEBUG_REGISTERS], bcr[DARLING_EMU_ARM64_DEBUG_REGISTERS];
+	uint64_t wvr[DARLING_EMU_ARM64_DEBUG_REGISTERS], wcr[DARLING_EMU_ARM64_DEBUG_REGISTERS];
+};
+
 enum darling_emu_arm64_stop {
 	DARLING_EMU_ARM64_SVC,
 	DARLING_EMU_ARM64_FETCH_FAULT,
@@ -41,6 +57,10 @@ enum darling_emu_arm64_stop {
 	DARLING_EMU_ARM64_ILLEGAL,
 	DARLING_EMU_ARM64_BREAKPOINT,
 	DARLING_EMU_ARM64_INTERRUPTED,
+	DARLING_EMU_ARM64_STEPPED, // the state had PSTATE.SS, and its instruction is done; address is the next one
+	// An armed breakpoint or watchpoint: the instruction at the state's pc has not run. address is the breakpoint's, or
+	// the first byte that is watched and about to be accessed.
+	DARLING_EMU_ARM64_DEBUG_HIT,
 };
 
 struct darling_emu_arm64_exit {
@@ -125,9 +145,15 @@ void darling_emu_arm64_fork_finish(struct darling_emu_arm64* survivor, bool chil
 // call state.pc is the resume address. Calls on the same CPU are serialized by
 // the caller. Invalidate translations after changing executable mappings.
 // The memory callbacks of a CPU are called on the thread running it.
+// With PSTATE.SS in the state it runs one instruction at most, and the bit is gone once that is done (a supervisor
+// call's stop still says SVC). After a fault or an interruption that came before the instruction, the bit is still set.
 struct darling_emu_arm64_exit darling_emu_arm64_run(struct darling_emu_arm64* cpu,
 	struct darling_emu_arm64_state* state);
 void darling_emu_arm64_invalidate(struct darling_emu_arm64_process* process, uint64_t address, size_t size);
+// Gives the CPU the breakpoints and watchpoints it stops at while the state it runs has DARLING_EMU_ARM64_PSTATE_DEBUG.
+// It then runs one instruction at a time. Without the bit nothing is compared. The child of a fork has none.
+void darling_emu_arm64_set_debug_registers(struct darling_emu_arm64* cpu,
+	const struct darling_emu_arm64_debug_registers* registers);
 
 // Persistent translation cache: translations of guest code mapped from files are written to a file and reused by later
 // processes of the same program, so code is not translated again in every process.

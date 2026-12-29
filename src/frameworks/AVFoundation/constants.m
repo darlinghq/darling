@@ -39,6 +39,7 @@ const float AVCaptureISOCurrent = 0x1.fffffep+127f;
 NSString *const AVCaptureSessionDidStartRunningNotification = @"AVCaptureSessionDidStartRunningNotification";
 NSString *const AVCaptureSessionDidStopRunningNotification = @"AVCaptureSessionDidStopRunningNotification";
 NSString *const AVCaptureSessionErrorKey = @"AVCaptureSessionErrorKey";
+NSString *const AVCaptureSessionInterruptionReasonKey = @"AVCaptureSessionInterruptionReasonKey";
 
 // The strings are the ones Apple's library holds (macOS 26.6.2, 25G83),
 // read with dlsym inside Darling.

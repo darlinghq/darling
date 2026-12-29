@@ -1,7 +1,7 @@
 /*
  This file is part of Darling.
 
- Copyright (C) 2019 Lubos Dolezel
+ Copyright (C) 2026 Lubos Dolezel
 
  Darling is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by
@@ -17,8 +17,25 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#ifndef _MKOverlay_H_
+#define _MKOverlay_H_
 
-@protocol MKOverlay
+#import <MapKit/MKAnnotation.h>
+#import <MapKit/MKGeometry.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+@protocol MKOverlay <MKAnnotation>
+
+@property (nonatomic, readonly) CLLocationCoordinate2D coordinate;
+@property (nonatomic, readonly) MKMapRect boundingMapRect;
+
+@optional
+- (BOOL)intersectsMapRect:(MKMapRect)mapRect;
+- (BOOL)canReplaceMapContent;
 
 @end
+
+NS_ASSUME_NONNULL_END
+
+#endif

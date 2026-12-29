@@ -1,49 +1,44 @@
 #include <DebugSymbols/DebugSymbols.h>
+#include <limits.h>
 
 const char* SYSTEM_DSYMS_DIR = "/System/Library/Caches/dsym/uuid";
 
+// Takes over path. Returns its URL if there is something at it, NULL otherwise.
+static CFURLRef existingPathURL(CFStringRef path)
+{
+	CFURLRef url = CFURLCreateWithFileSystemPath(NULL, path, kCFURLPOSIXPathStyle, false);
+	char buffer[PATH_MAX];
+
+	CFRelease(path);
+	if (url != NULL && (!CFURLGetFileSystemRepresentation(url, true, (UInt8*) buffer, sizeof(buffer)) || access(buffer, F_OK) != 0))
+	{
+		CFRelease(url);
+		url = NULL;
+	}
+	return url;
+}
+
 CFURLRef DBGCopyFullDSYMURLForUUID(CFUUIDRef uuid, CFURLRef exec_url)
 {
+	CFURLRef url = NULL;
+
 	// Look up by UUID
 	if (uuid != NULL)
 	{
 		CFStringRef uuidString = CFUUIDCreateString(NULL, uuid);
-		CFStringRef dsymPath = CFStringCreateWithFormat(NULL, NULL, CFSTR("%s/%@.dSYM"), SYSTEM_DSYMS_DIR, uuidString);
-
+		url = existingPathURL(CFStringCreateWithFormat(NULL, NULL, CFSTR("%s/%@.dSYM"), SYSTEM_DSYMS_DIR, uuidString));
 		CFRelease(uuidString);
-
-		if (access(CFStringGetCStringPtr(dsymPath, kCFStringEncodingUTF8), F_OK) == 0)
-		{
-			// printf("Found debug symbols: %s\n", CFStringGetCStringPtr(dsymPath, kCFStringEncodingUTF8));
-			CFURLRef url = CFURLCreateWithFileSystemPath(NULL, dsymPath, kCFURLPOSIXPathStyle, false);
-			CFRelease(dsymPath);
-			return url;
-		}
-
-		fprintf(stderr, "Didn't find debug symbols at %s based on UUID\n",CFStringGetCStringPtr(dsymPath, kCFStringEncodingUTF8));
-		CFRelease(dsymPath);
 	}
-
 
 	// Try looking next to the executable
-	if (exec_url != NULL)
+	if (url == NULL && exec_url != NULL)
 	{
 		CFStringRef exec_path = CFURLCopyFileSystemPath(exec_url, kCFURLPOSIXPathStyle);
-		CFStringRef dsymPath = CFStringCreateWithFormat(NULL, NULL, CFSTR("%@.dSYM"), exec_path);
+		url = existingPathURL(CFStringCreateWithFormat(NULL, NULL, CFSTR("%@.dSYM"), exec_path));
 		CFRelease(exec_path);
-
-		if (access(CFStringGetCStringPtr(dsymPath, kCFStringEncodingUTF8), F_OK) == 0)
-		{
-			CFURLRef url = CFURLCreateWithFileSystemPath(NULL, dsymPath, kCFURLPOSIXPathStyle, false);
-			CFRelease(dsymPath);
-			return url;
-		}
-		fprintf(stderr, "Debug symbols not found at %s\n", CFStringGetCStringPtr(dsymPath, kCFStringEncodingUTF8));
-
-		CFRelease(dsymPath);
 	}
 
-	return NULL;
+	return url;
 }
 
 CFDictionaryRef DBGCopyDSYMPropertyLists(CFURLRef dsym_url)

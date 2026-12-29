@@ -1,7 +1,7 @@
 /*
  This file is part of Darling.
 
- Copyright (C) 2019 Lubos Dolezel
+ Copyright (C) 2026 Lubos Dolezel
 
  Darling is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by
@@ -17,8 +17,30 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#ifndef _MKUserLocation_H_
+#define _MKUserLocation_H_
 
-@interface MKUserLocation : NSObject
+#import <CoreLocation/CoreLocation.h>
+#import <MapKit/MKAnnotation.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+// The annotation of the user's place. Darling's map view does not locate the user, so there is no location.
+@interface MKUserLocation : NSObject <MKAnnotation>
+{
+@private
+    NSString *_title;
+    NSString *_subtitle;
+}
+
+@property (nonatomic, readonly, getter=isUpdating) BOOL updating;
+@property (nonatomic, readonly, nullable) CLLocation *location;
+@property (nonatomic, readonly, nullable) CLHeading *heading;
+@property (nonatomic, copy, nullable) NSString *title;
+@property (nonatomic, copy, nullable) NSString *subtitle;
 
 @end
+
+NS_ASSUME_NONNULL_END
+
+#endif
