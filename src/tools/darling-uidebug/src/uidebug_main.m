@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Lê Đình Quốc Hưng @bobbyshop-vui
+// Made by Lê Đình Quốc Hưng @bobbyshop-vui
 // libdarlinguidebug: entry point, control socket and command dispatcher. Loaded with DYLD_INSERT_LIBRARIES; it does nothing
 // unless DARLING_UIDEBUG is set to a value other than "" or "0".
 #import "uidebug.h"

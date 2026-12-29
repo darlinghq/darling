@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Lê Đình Quốc Hưng @bobbyshop-vui
+// Made by Lê Đình Quốc Hưng @bobbyshop-vui
 // Internal header of libdarlinguidebug: a command-driven inspector for AppKit processes. It only uses the public
 // AppKit, Foundation, QuartzCore, CoreGraphics and ImageIO APIs and the Objective-C runtime.
 #import <Foundation/Foundation.h>

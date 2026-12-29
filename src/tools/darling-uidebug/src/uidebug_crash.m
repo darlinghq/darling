@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Lê Đình Quốc Hưng @bobbyshop-vui
+// Made by Lê Đình Quốc Hưng @bobbyshop-vui
 // crashlog and watchdog: off unless DARLING_UIDEBUG_CRASHLOG / DARLING_UIDEBUG_WATCHDOG is set or the `crashlog` command is used.
 //  - Fatal signals (SIGSEGV, SIGBUS, SIGILL, SIGABRT, SIGFPE) and uncaught NSExceptions write a log with the backtrace of every
 //    thread, the window/view state, and the recent trace lines. The signal handler itself only calls write(), open(), backtrace()

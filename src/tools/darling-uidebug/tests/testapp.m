@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Lê Đình Quốc Hưng @bobbyshop-vui
+// Made by Lê Đình Quốc Hưng @bobbyshop-vui
 // A small AppKit program for trying darling-uidebug: normal, hidden, transparent and covered controls, a text field,
 // a label and a view that draws a solid colour. Prints "action: <name>" on stdout when a button acts.
 #import <Cocoa/Cocoa.h>

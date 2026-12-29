@@ -1,4 +1,4 @@
-# Copyright (C) 2026 Lê Đình Quốc Hưng @bobbyshop-vui
+# Made by Lê Đình Quốc Hưng @bobbyshop-vui
 project(darling-uidebug)
 
 # Debugging aid for AppKit applications: an injectable inspector library and its command line client.

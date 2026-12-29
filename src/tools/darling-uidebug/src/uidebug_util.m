@@ -1,4 +1,4 @@
-// Copyright (C) 2026 Lê Đình Quốc Hưng @bobbyshop-vui
+// Made by Lê Đình Quốc Hưng @bobbyshop-vui
 // Shared helpers of libdarlinguidebug: argument parsing, window and view lookup, geometry, JSON and main-thread hand-off.
 #import "uidebug.h"
 #import <math.h>
