@@ -58,7 +58,26 @@ check "neither translated again" [ "$(identity "$first")" = "$before" ]
 other=$(identity "$second")
 make "$work/cache" 1 0x180000000 1300 > /dev/null
 check "a record that grew by more than a fifth" run
-check "all files of the cache are translated again" eval '[ "$(identity "$first")" != "$before" ] && [ "$(identity "$second")" != "$other" ]'
+check "only its new blocks are translated" grep -q "/cache: 300 more blocks recorded, 300 translated" "$work/out"
+check "and only this file is written again" eval '[ "$(identity "$first")" != "$before" ] && [ "$(identity "$second")" = "$other" ]'
+blocks() { python3 -I -c 'import struct, sys; print(struct.unpack("<Q", open(sys.argv[1], "rb").read(4096 + 136)[4096 + 128:])[0])' "$dir/$build/$1.aot"; }
+check "the file has the old blocks and the new ones" [ "$(blocks "$first")" = 1300 ]
+make "$work/cache" 1 0x180000000 2000 > /dev/null
+check "a record that grew again" run
+check "the file has all blocks" [ "$(blocks "$first")" = 2000 ]
+before=$(identity "$first")
+check "nothing to add" run
+check "the file stays" [ "$(identity "$first")" = "$before" ]
+
+# Nothing to add to: a file that is damaged, or its place is not known. Then everything is translated.
+echo damaged > "$dir/$build/$first.aot"
+make "$work/cache" 1 0x180000000 3000 > /dev/null
+check "a damaged file" run
+check "all blocks of all files are translated again" eval '[ "$(blocks "$first")" = 3000 ] && [ "$(identity "$second")" != "$other" ]'
+other=$(identity "$second")
+echo "24000 $(cut -d " " -f 2 "$dir/$build/$first.size")" > "$dir/$build/$first.size"
+check "a file without a place" run
+check "all are translated again then too" eval '[ "$(blocks "$first")" = 3000 ] && [ "$(identity "$second")" != "$other" ]'
 
 # A cache file written again with the same UUID: the loader does not use the old translations.
 before=$(identity "$first")

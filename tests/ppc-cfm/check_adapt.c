@@ -24,6 +24,7 @@ static void test_rows(void)
 		{ "CarbonLib", "MPCreateTask", 0 }, { "ThreadsLib", "NewThread", 1 }, { "CarbonLib", "NewThread", 1 },
 		{ "ThreadsLib", "SetThreadScheduler", 0 }, { "ThreadsLib", "SetThreadSwitcher", 1 }, { "ThreadsLib", "SetThreadTerminator", 1 },
 		{ "CarbonLib", "SetThreadScheduler", 0 }, { "CarbonLib", "SetThreadSwitcher", 1 }, { "CarbonLib", "SetThreadTerminator", 1 },
+		{ "CarbonLib", "LMSetLvl2DT", 0 }, { "CarbonLib", "MPRemoteCallCFM", 0 },
 	};
 	unsigned i;
 
@@ -49,7 +50,8 @@ static void test_rows(void)
    procedure pointer would convert a number, and a typo in a row would do it quietly */
 static void test_rows_are_flagged(void)
 {
-	static const char *const names[] = { "qsort", "bsearch", "atexit", "signal", "MPCreateTask", "NewThread", "NewThread" };
+	static const char *const names[] = { "qsort", "bsearch", "atexit", "signal", "MPCreateTask", "NewThread", "NewThread",
+		"LMSetLvl2DT", "MPRemoteCallCFM" };
 	unsigned i, param;
 
 	for (i = 0; i < sizeof names / sizeof names[0]; i++) {
@@ -125,6 +127,7 @@ static void fake_flush(void *ctx, uint32_t address, uint32_t length)
 static const struct { const char *path, *name; uint32_t address; } functions[] = {
 	{ LIBSYSTEM, "qsort", 0x50000010u }, { LIBSYSTEM, "bsearch", 0x50000020u }, { LIBSYSTEM, "atexit", 0x50000030u },
 	{ LIBSYSTEM, "signal", 0x50000040u }, { CARBONCORE, "MPCreateTask", 0x50000050u }, { CARBONCORE, "NewThread", 0x50000060u },
+	{ CARBONCORE, "LMSetLvl2DT", 0x50000070u }, { CARBONCORE, "MPRemoteCallCFM", 0x50000080u },
 };
 static int hide_functions;  /* the images have none of them */
 
@@ -265,7 +268,7 @@ static void test_tables(void)
 	unsigned i;
 
 	CHECK("cfm_callbacks.inc is strictly sorted, as the search needs", cfm_callbacks_in_order());
-	CHECK("the adapters are numbered after the bridge routines, from 0", cfm_adapter_count() == 13 && cfm_adapter_at(0) != NULL
+	CHECK("the adapters are numbered after the bridge routines, from 0", cfm_adapter_count() == 15 && cfm_adapter_at(0) != NULL
 		&& cfm_adapter_at(cfm_adapter_count()) == NULL);
 	for (i = 0; i < cfm_adapter_count(); i++)
 		CHECK("a routine of an adapter finds its number again, and its parameter is a register an adapter sees",
@@ -304,6 +307,13 @@ static void test_other_rows(void)
 	CHECK("and from the images of CarbonLib, which has the Thread Manager too", a->routine.fn(&g.env, args, &r) == NULL
 		&& invoked.code == 0x50000060u && invoked.args[0] == 1 && cfm_upp_is_thunk(&g.upp, invoked.args[1])
 		&& invoked.args[2] == 0x99);
+	a = row("CarbonLib", "LMSetLvl2DT");
+	memset(args, 0, sizeof args); args[0] = VECTOR; args[1] = 2;
+	CHECK("LMSetLvl2DT preserves the address for the getter", a != NULL && a->routine.fn(&g.env, args, &r) == NULL
+		&& invoked.code == 0x50000070u && invoked.args[0] == VECTOR && invoked.args[1] == 2);
+	a = row("CarbonLib", "MPRemoteCallCFM");
+	CHECK("MPRemoteCallCFM passes a callable thunk", a != NULL && a->routine.fn(&g.env, args, &r) == NULL
+		&& invoked.code == 0x50000080u && cfm_upp_is_thunk(&g.upp, invoked.args[0]) && invoked.args[1] == 2);
 }
 
 static void test_signal(void)

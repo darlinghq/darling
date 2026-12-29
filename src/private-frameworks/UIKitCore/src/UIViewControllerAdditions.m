@@ -299,9 +299,12 @@ static _UIViewControllerExtras *extras(UIViewController *controller)
 	_UIViewControllerExtras *info = extras(self);
 	if (info->_contentScrollViews == nil)
 		info->_contentScrollViews = [[NSMutableDictionary alloc] init];
-	/* Weak: the controller does not keep the scroll view alive. */
-	[info->_contentScrollViews setValue:scrollView != nil ? [NSValue valueWithNonretainedObject:scrollView] : nil
-	                             forKey:(id)@(edge)];
+	/* Weak: the controller does not keep the scroll view alive. One entry per edge, so that
+	 * setting several edges at once answers for each of them. */
+	for (NSUInteger bit = NSDirectionalRectEdgeTop; bit <= NSDirectionalRectEdgeTrailing; bit <<= 1)
+		if (edge & bit)
+			[info->_contentScrollViews setValue:scrollView != nil ? [NSValue valueWithNonretainedObject:scrollView] : nil
+			                             forKey:(id)@(bit)];
 }
 
 - (UIScrollView *)contentScrollViewForEdge:(NSDirectionalRectEdge)edge

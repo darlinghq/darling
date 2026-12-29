@@ -192,6 +192,61 @@ ByteCount MPGetAllocatedBlockSize(LogicalAddress object);
 void MPBlockCopy(LogicalAddress source, LogicalAddress destination, ByteCount size);
 void MPBlockClear(LogicalAddress address, ByteCount size);
 
+#if !__LP64__
+enum {
+	kMPTaskStateRegisters = 0, kMPTaskStateFPU = 1, kMPTaskStateVectors = 2,
+	kMPTaskStateMachine = 3, kMPTaskState32BitMemoryException = 4, kMPTaskStateTaskInfo = 5
+};
+enum {
+	kMPTaskPropagate = 0, kMPTaskResumeStep = 1, kMPTaskResumeBranch = 2,
+	kMPTaskResumeMask = 0, kMPTaskPropagateMask = 1 << kMPTaskPropagate,
+	kMPTaskResumeStepMask = 1 << kMPTaskResumeStep, kMPTaskResumeBranchMask = 1 << kMPTaskResumeBranch
+};
+enum { kMPTaskBlocked = 0, kMPTaskReady = 1, kMPTaskRunning = 2, kMPTaskInfoVersion = 3 };
+
+#pragma pack(push, 4)
+typedef struct MPTaskInfoVersion2 {
+	PBVersion version;
+	OSType name, queueName;
+	UInt16 runState, lastCPU;
+	UInt32 weight;
+	MPProcessID processID;
+	AbsoluteTime cpuTime, schedTime, creationTime;
+	ItemCount codePageFaults, dataPageFaults, preemptions;
+	MPCpuID cpuID;
+} MPTaskInfoVersion2;
+
+typedef struct MPTaskInfo {
+	PBVersion version;
+	OSType name, queueName;
+	UInt16 runState, lastCPU;
+	UInt32 weight;
+	MPProcessID processID;
+	AbsoluteTime cpuTime, schedTime, creationTime;
+	ItemCount codePageFaults, dataPageFaults, preemptions;
+	MPCpuID cpuID;
+	MPOpaqueID blockedObject;
+	MPAddressSpaceID spaceID;
+	LogicalAddress stackBase, stackLimit, stackCurr;
+} MPTaskInfo;
+#pragma pack(pop)
+
+typedef UInt32 MPDebuggerLevel;
+enum {
+	kMPLowLevelDebugger = 0x00000000,
+	kMPMidLevelDebugger = 0x10000000,
+	kMPHighLevelDebugger = 0x20000000
+};
+
+OSStatus MPSetExceptionHandler(MPTaskID task, MPQueueID exceptionQ);
+OSStatus MPDisposeTaskException(MPTaskID task, OptionBits action);
+OSStatus MPExtractTaskState(MPTaskID task, MPTaskStateKind kind, void* info);
+OSStatus MPSetTaskState(MPTaskID task, MPTaskStateKind kind, void* info);
+OSStatus MPThrowException(MPTaskID task, MPExceptionKind kind);
+OSStatus MPRegisterDebugger(MPQueueID queue, MPDebuggerLevel level);
+OSStatus MPUnregisterDebugger(MPQueueID queue);
+#endif
+
 typedef void* (*MPRemoteProcedure)(void* parameter);
 typedef UInt8 MPRemoteContext;
 enum {
@@ -202,6 +257,10 @@ enum {
 };
 
 void* MPRemoteCall(MPRemoteProcedure remoteProc, void* parameter, MPRemoteContext context);
+#if !__LP64__
+void MPDataToCode(LogicalAddress address, ByteCount size);
+void* MPRemoteCallCFM(MPRemoteProcedure remoteProc, void* parameter, MPRemoteContext context);
+#endif
 Boolean _MPIsFullyInitialized(void);
 void _MPLibraryVersion(const char** versionCString, UInt32* major, UInt32* minor, UInt32* release, UInt32* revision);
 Boolean _MPLibraryIsCompatible(const char* versionCString, UInt32 major, UInt32 minor, UInt32 release, UInt32 revision);
