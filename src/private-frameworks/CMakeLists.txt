@@ -496,6 +496,7 @@ if (COMPONENT_gui)
 		# The implementation behind the iOSSupport UIKit umbrella, and its AppKit bridge.
 		darling_add_unit(pfw-UIKitMacHelper UIKitMacHelper)
 		darling_add_unit(pfw-UIKitCore UIKitCore)
+		darling_add_unit(pfw-Home Home)
 		darling_add_unit(pfw-PrintKitUI PrintKitUI)
 		darling_add_unit(pfw-ShareSheet ShareSheet)
 		if (TARGET MapKit_iOSSupport)
