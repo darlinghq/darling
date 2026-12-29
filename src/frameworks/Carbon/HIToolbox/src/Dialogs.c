@@ -42,7 +42,6 @@
 // alert icons and sounds, and the later stages of an alert (each alert is at stage 1).
 
 #include "HIAdoptedDialog.h"
-Boolean _HIControlIsInWindow(const void* control, WindowRef window); // Controls.c
 #include <HIToolbox/Dialogs.h>
 #include <HIToolbox/TextEdit.h>
 #include <HIToolbox/CarbonEvents.h>
@@ -127,6 +126,8 @@ typedef struct DialogItem
 } DialogItem;
 
 struct OpaqueDialogPtr;
+
+Boolean _HIControlIsInWindow(const void* control, WindowRef window); // Controls.c
 
 struct OldItems
 {
@@ -1991,8 +1992,8 @@ uint8_t _HIDialogsAdopt(void* darlingWindow, const struct _HIAdoptedItem* items,
 	{
 		int kind = items[i].type & ~itemDisable;
 
-		if ((kind == kControlDialogItem || kind == kButtonDialogItem || kind == kCheckBoxDialogItem || kind == kRadioButtonDialogItem) &&
-			items[i].handle && !_HIControlIsInWindow(items[i].handle, window))
+		// ctrlItem plus btnCtrl, chkCtrl, radCtrl or resCtrl (4 to 7)
+		if (kind >= kButtonDialogItem && kind <= kButtonDialogItem + 3 && items[i].handle && !_HIControlIsInWindow(items[i].handle, window))
 			return false;
 	}
 
