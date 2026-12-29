@@ -24,6 +24,7 @@ add_framework(NetAppsUtilities
 	VERSION ${FRAMEWORK_VERSION}
 
 	SOURCES
+		src/NAFuture.m
 		src/NetAppsUtilities.m
 
 	DEPENDENCIES
