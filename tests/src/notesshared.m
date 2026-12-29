@@ -190,8 +190,19 @@ static void checkMethods(void)
 	ICParticipantUpdater *updater = [[ICParticipantUpdater alloc] initWithManagedObjectContext:(NSManagedObjectContext *)updaterCtx];
 	[updaterCtx release];
 	expect(updater != nil && [updater valueForKey:@"managedObjectContext"] == updaterCtx && trackedDeallocated == 0, "participant updater retains context");
+	__block int updateCalls = 0;
+	TrackedObject *updateCompletion = [[TrackedObject alloc] init];
+	void (^updateBlock)(void) = ^{
+		(void)updateCompletion;
+		++updateCalls;
+	};
+	[updater updateWithCompletion:updateBlock];
+	[updater updateWithCompletion:updateCompletion];
+	[updater updateWithCompletion:nil];
+	[updateCompletion release];
+	expect(updateCalls == 0 && trackedDeallocated == 1, "updateWithCompletion does not invoke or retain block/argument");
 	[updater release];
-	expect(trackedDeallocated == 1, "participant updater releases context on dealloc");
+	expect(trackedDeallocated == 2, "participant updater releases context on dealloc");
 	ICParticipantUpdater *nilUpdater = [[[ICParticipantUpdater alloc] initWithManagedObjectContext:nil] autorelease];
 	expect(nilUpdater != nil && [nilUpdater valueForKey:@"managedObjectContext"] == nil, "participant updater handles nil context");
 	expect([ICDeviceMigrationState deviceMigrationStateWithDeviceIdentifier:@"d" context:nil] == nil, "no device migration state");

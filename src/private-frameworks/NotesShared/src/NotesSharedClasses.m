@@ -356,6 +356,11 @@ static void *sharedNoteContext;
 	return self;
 }
 
+- (void)updateWithCompletion:(id)completion
+{
+	(void)completion;
+}
+
 - (void)dealloc
 {
 	[_managedObjectContext release];

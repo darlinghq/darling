@@ -267,6 +267,7 @@ __attribute__((visibility("default")))
 __attribute__((visibility("default")))
 @interface ICParticipantUpdater : NSObject
 - (instancetype)initWithManagedObjectContext:(NSManagedObjectContext *)context;
+- (void)updateWithCompletion:(id)completion;
 @end
 
 __attribute__((visibility("default")))
