@@ -257,6 +257,48 @@ static void testCopies(ATSUFontID font)
 		ATSUDisposeStyle(all[i]);
 }
 
+// The width of "abcde1gfi" at 100 points with one feature of the style (type 0: none). The expected widths are those
+// of Mac OS X 10.14.4 with the same fonts.
+static double width(ATSUFontID font, ATSUFontFeatureType type, ATSUFontFeatureSelector selector)
+{
+	static const UniChar text[] = {'a', 'b', 'c', 'd', 'e', '1', 'g', 'f', 'i'};
+	ATSUStyle style = styleWith(font);
+	Fixed size = 100 << 16;
+	ATSUAttributeTag tag = kATSUSizeTag;
+	ByteCount bytes = sizeof(size);
+	ATSUAttributeValuePtr value = &size;
+	ATSUSetAttributes(style, 1, &tag, &bytes, &value);
+	if (type)
+		set(style, type, selector);
+	ATSUTextLayout layout = NULL;
+	UniCharCount length = 9;
+	ATSUTextMeasurement before = 0, after = 0, ascent, descent;
+	ATSUCreateTextLayoutWithTextPtr(text, 0, 9, 9, 1, &length, &style, &layout);
+	ATSUGetUnjustifiedBounds(layout, 0, 9, &before, &after, &ascent, &descent);
+	ATSUDisposeTextLayout(layout);
+	ATSUDisposeStyle(style);
+	return after / 65536.0;
+}
+
+static void testLayout(ATSUFontID font, ATSUFontID openType)
+{
+	static const struct {
+		ATSUFontFeatureType type;
+		ATSUFontFeatureSelector selector;
+		int width;
+	} cases[] = {{0, 0, 461}, {1, 3, 441}, {1, 4, 481}, {6, 0, 481}, {6, 1, 461}, {10, 1, 481}, {10, 2, 482},
+			{35, 2, 482}, {35, 4, 481}};
+	for (unsigned i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+		double got = width(font, cases[i].type, cases[i].selector);
+		if (got < cases[i].width - 0.1 || got > cases[i].width + 0.1) {
+			printf("FAIL: width with feature %d,%d: %.2f, expected %d\n", cases[i].type, cases[i].selector, got,
+					cases[i].width);
+			failures++;
+		}
+	}
+	expect("quirk_opentype_font_ignores_features", width(openType, 1, 3) == width(openType, 0, 0));
+}
+
 int main(int argc, char** argv)
 {
 	if (argc < 2) {
@@ -266,12 +308,14 @@ int main(int argc, char** argv)
 	// before the first use of ATS, which reads the fonts once
 	registerFont(argv[1], "DarlingFeatureTest");
 	registerFont(argv[1], "DarlingDefaultTest");
+	registerFont(argv[1], "DarlingOpenTypeTest");
 	ATSUFontID font = fontNamed(CFSTR("DarlingFeatureTest-Regular")), other = fontNamed(CFSTR("DarlingDefaultTest-Regular"));
 	expect("the fonts", font != kATSUInvalidFontID && other != kATSUInvalidFontID);
 
 	testFont(font, other);
 	testSettings(font);
 	testCopies(font);
+	testLayout(font, fontNamed(CFSTR("DarlingOpenTypeTest-Regular")));
 	if (failures == 0)
 		printf("PASS\n");
 	return failures ? 1 : 0;

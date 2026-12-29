@@ -1648,6 +1648,31 @@ darling_guest_test(agl_surface_texture DISPLAY LIBRARIES Carbon AGL OpenGL)
 # AGL: renderer information is CGL's
 darling_guest_test(agl_renderer_info DISPLAY LIBRARIES Carbon AGL OpenGL)
 
+# OpenGL: i386 and PowerPC programs find the same renderer as x86_64 ones
+if ("i386" IN_LIST DARLING_ARCHS AND "x86_64" IN_LIST DARLING_ARCHS)
+	set(cgl_renderer_programs "")
+	foreach(arch x86_64 i386)
+		add_darling_executable(cgl_renderer_accelerated_${arch} ARCHS ${arch}
+			SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/cgl_renderer_accelerated.c)
+		target_link_libraries(cgl_renderer_accelerated_${arch} system OpenGL)
+		list(APPEND cgl_renderer_programs $<TARGET_FILE:cgl_renderer_accelerated_${arch}>)
+	endforeach()
+	if (DARLING_PPC AND TARGET OpenGL_ppc)
+		darling_ppc_executable(cgl_renderer_accelerated_ppc
+			SOURCES cgl_renderer_accelerated.c
+			START_FILE crt1.10.5
+			LIBRARIES OpenGL system)
+		add_custom_target(cgl_renderer_accelerated_ppc_build ALL)
+		add_dependencies(cgl_renderer_accelerated_ppc_build cgl_renderer_accelerated_ppc_ppc)
+		list(APPEND cgl_renderer_programs "$<TARGET_PROPERTY:cgl_renderer_accelerated_ppc_ppc,PPC_FILE>")
+	endif()
+	string(REPLACE ";" " " cgl_renderer_runner "${DARLING_TEST_RUNNER}")
+	add_test(NAME cgl_renderer_accelerated COMMAND ${CMAKE_COMMAND} -E env "DARLING_RUNNER=${cgl_renderer_runner}"
+		sh ${CMAKE_CURRENT_SOURCE_DIR}/with-display.sh sh ${CMAKE_CURRENT_SOURCE_DIR}/cgl_renderer_accelerated.sh
+		${cgl_renderer_programs})
+	set_tests_properties(cgl_renderer_accelerated PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 240)
+endif()
+
 # AppKit: a Cocoa window's WindowRef works with AGL
 darling_guest_test(appkit_window_ref DISPLAY LIBRARIES Cocoa Carbon AGL OpenGL CoreGraphics)
 # CoreGraphics: windows that own each other do not end the connection to the window system
@@ -5143,6 +5168,23 @@ if (DARLING_PPC AND TARGET OpenGL_ppc)
 		"$<TARGET_PROPERTY:opengl_apple_ycbcr_422_ppc_ppc,PPC_FILE>")
 endif()
 
+# QuickDraw cursors: the image made for the window system, in both byte orders (QuickDraw cursors are 32-bit only)
+if ("i386" IN_LIST DARLING_ARCHS)
+	add_darling_executable(qd_cursor_image_i386 ARCHS i386 SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/qd_cursor_image.c)
+	target_link_libraries(qd_cursor_image_i386 system objc ApplicationServices CoreServices)
+	add_test(NAME qd_cursor_image_i386 COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:qd_cursor_image_i386>)
+endif()
+if (DARLING_PPC AND TARGET ApplicationServices_ppc)
+	darling_ppc_executable(qd_cursor_image_ppc
+		SOURCES qd_cursor_image.c
+		START_FILE crt1.10.5
+		LIBRARIES ApplicationServices CoreServices objc system)
+	add_custom_target(qd_cursor_image_ppc_build ALL)
+	add_dependencies(qd_cursor_image_ppc_build qd_cursor_image_ppc_ppc)
+	add_test(NAME qd_cursor_image_ppc COMMAND ${DARLING_TEST_RUNNER}
+		"$<TARGET_PROPERTY:qd_cursor_image_ppc_ppc,PPC_FILE>")
+endif()
+
 # OpenGL: single-buffered contexts on windows
 darling_guest_test(opengl_single_buffer DISPLAY LIBRARIES Carbon AGL OpenGL)
 darling_guest_test(opengl_single_buffer_view DISPLAY LIBRARIES AppKit OpenGL CoreFoundation)
@@ -5188,4 +5230,10 @@ foreach (arch IN ITEMS x86_64 i386)
 	add_test(NAME coretext_font_features_${arch} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:coretext_font_features_${arch}>
 		"/Volumes/SystemRoot${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/font-features")
 	set_tests_properties(coretext_font_features_${arch} PROPERTIES TIMEOUT 120)
+	add_darling_executable(coretext_font_feature_settings_${arch} ARCHS ${arch}
+		SOURCES ${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/coretext-font-feature-settings.m)
+	target_link_libraries(coretext_font_feature_settings_${arch} system objc Foundation CoreFoundation CoreText)
+	add_test(NAME coretext_font_feature_settings_${arch} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:coretext_font_feature_settings_${arch}>
+		"/Volumes/SystemRoot${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/font-features")
+	set_tests_properties(coretext_font_feature_settings_${arch} PROPERTIES TIMEOUT 120)
 endforeach()
