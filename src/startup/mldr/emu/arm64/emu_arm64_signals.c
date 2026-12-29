@@ -539,6 +539,8 @@ bool emu_arm64_signal_frame(struct emu_arm64_vm* vm, struct emu_arm64_sigstack* 
 	if (stack->flags & ARM64_SS_AUTODISARM)
 		*stack = (struct emu_arm64_sigstack){0};
 
+	// The frame has PSTATE.SS, for the instruction the signal came before; the handler runs without it.
+	state->pstate &= ~DARLING_EMU_ARM64_PSTATE_SS;
 	state->sp = address;
 	state->pc = action->handler;
 	state->x[0] = info->si_signo;
@@ -562,7 +564,7 @@ bool emu_arm64_signal_restore(struct emu_arm64_vm* vm, struct emu_arm64_sigstack
 	if (!emu_arm64_vm_read(vm, address, &context, sizeof(context), false) ||
 		!emu_arm64_vm_read(vm, state->sp + offsetof(struct arm64_signal_frame, call_errno),
 			&saved_errno, sizeof(saved_errno), false) ||
-		(context.pstate & ~((uint64_t)ARM64_PSTATE_NZCV)) || (context.pc & 3))
+		(context.pstate & ~((uint64_t)ARM64_PSTATE_NZCV | DARLING_EMU_ARM64_PSTATE_SS)) || (context.pc & 3))
 		return false;
 
 	// This backend exposes only FPSIMD for now. Reject malformed or

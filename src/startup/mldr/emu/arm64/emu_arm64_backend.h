@@ -16,10 +16,14 @@ extern "C" {
 
 // 11: CNTVCT_EL0 and CNTPCT_EL0 count CLOCK_MONOTONIC in mach time units (24 MHz), and CNTFRQ_EL0 says so.
 // 12: translations return through the host's stack; saved ones have another format.
-#define DARLING_EMU_ARM64_ABI_VERSION 13
+// 14: a state with DARLING_EMU_ARM64_PSTATE_SS runs one instruction.
+#define DARLING_EMU_ARM64_ABI_VERSION 14
 
 struct darling_emu_arm64;
 struct darling_emu_arm64_process;
+
+// PSTATE.SS, the software step bit, at its place in SPSR_EL1: darling_emu_arm64_run runs one instruction.
+#define DARLING_EMU_ARM64_PSTATE_SS (1u << 21)
 
 struct darling_emu_arm64_state {
 	uint64_t x[31];
@@ -41,6 +45,7 @@ enum darling_emu_arm64_stop {
 	DARLING_EMU_ARM64_ILLEGAL,
 	DARLING_EMU_ARM64_BREAKPOINT,
 	DARLING_EMU_ARM64_INTERRUPTED,
+	DARLING_EMU_ARM64_STEPPED, // the state had PSTATE.SS, and its instruction is done; address is the next one
 };
 
 struct darling_emu_arm64_exit {
@@ -125,6 +130,8 @@ void darling_emu_arm64_fork_finish(struct darling_emu_arm64* survivor, bool chil
 // call state.pc is the resume address. Calls on the same CPU are serialized by
 // the caller. Invalidate translations after changing executable mappings.
 // The memory callbacks of a CPU are called on the thread running it.
+// With PSTATE.SS in the state it runs one instruction at most, and the bit is gone once that is done (a supervisor
+// call's stop still says SVC). After a fault or an interruption that came before the instruction, the bit is still set.
 struct darling_emu_arm64_exit darling_emu_arm64_run(struct darling_emu_arm64* cpu,
 	struct darling_emu_arm64_state* state);
 void darling_emu_arm64_invalidate(struct darling_emu_arm64_process* process, uint64_t address, size_t size);
