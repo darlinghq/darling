@@ -48,6 +48,9 @@ darling_guest_test(launchservicesd_malformed_requests LIBRARIES CoreFoundation)
 
 # LaunchServices: applications and documents named by relative paths, by open(1) and by the API
 darling_guest_test(launchservices_open_relative_path LIBRARIES AppKit CoreServices)
+# LaunchServices: items opened before launchservicesd has registered the applications, in a prefix of its own
+add_test(NAME launchservices_first_start COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/../launchservices-first-start.sh)
+set_tests_properties(launchservices_first_start PROPERTIES TIMEOUT 900 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
 # LaunchServices: the kind of a file without an extension follows its Finder type
 darling_guest_test(launchservices_kind_type_code ARC LIBRARIES Foundation CoreServices)
 # File Manager: the startup volume as a classic program sees it (the parameter block calls exist only in the 32-bit interfaces)
@@ -538,6 +541,7 @@ foreach (entry IN ITEMS
 		"appkit_menu_bar_first_screen|cocotron/tests/appkit-menu-bar-first-screen.m|AppKit|DISPLAY"
 		"appkit_menu_bar_overflow|cocotron/tests/appkit-menu-bar-overflow.m|AppKit|DISPLAY"
 		"appkit_menu_minimum_width|cocotron/tests/appkit-menu-minimum-width.m|AppKit|DISPLAY"
+		"appkit_menu_title_colours|cocotron/tests/appkit-menu-title-colours.m|AppKit|DISPLAY"
 		"appkit_menu_top_bar_click|cocotron/tests/appkit-menu-top-bar-click.m|AppKit|DISPLAY"
 		"appkit_nsimage_nowin_selectors|cocotron/tests/appkit-nsimage-nowin-selectors.m|AppKit|"
 		"appkit_opengl_swap_while_main_thread_waits|cocotron/tests/appkit-opengl-swap-while-main-thread-waits.m|AppKit,OpenGL|DISPLAY"
@@ -2638,6 +2642,11 @@ endif()
 # The Mac Catalyst ContactsUI is 64-bit only
 if (TARGET ContactsUI_iOSSupport)
 	darling_guest_test(contactsui_catalyst_names ARCHS x86_64)
+endif()
+
+# The Mac Catalyst AVKit is 64-bit only
+if (TARGET AVKit_iOSSupport)
+	darling_guest_test(avkit_catalyst_route_picker ARCHS x86_64)
 endif()
 
 # The Mac Catalyst OnBoardingKit (64-bit only)
