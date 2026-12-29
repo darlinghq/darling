@@ -86,19 +86,33 @@ static int is_pef(const struct cfm_file *file)
 	return file->length >= 8 && memcmp(file->data, "Joy!peff", 8) == 0;
 }
 
+/* Narrows the file to the fragment that cfrg 0 names; nonzero when the range or what is in it is no PowerPC PEF */
+static const char *select_fragment(const struct cfm_file *file, const struct classic_ppc_range *ppc, struct cfm_file *container)
+{
+	if (ppc->offset >= file->length || ppc->length > file->length - ppc->offset)
+		return "cfrg 0 application outside the data fork";
+	*container = *file;
+	container->data += ppc->offset;
+	container->address += ppc->offset;
+	container->length = ppc->length ? ppc->length : file->length - ppc->offset;
+	if (container->length < 12 || memcmp(container->data, "Joy!peffpwpc", 12) != 0)
+		return "cfrg 0 application is not a PowerPC PEF";
+	return NULL;
+}
+
 /* A data-fork locator gives the initializer the file containing the fragment. Keep the FSSpec after the
    Pascal name in the same guest page. If the file cannot be represented by an FSSpec, retain the memory locator. */
 static void locate_on_disk(const struct cfm_host *host, const char *path, uint8_t *block, uint32_t at,
 	uint32_t offset, uint32_t length)
 {
-	enum { FSREF_SIZE = 80, FSSPEC_SIZE = 70 };  /* Files.h, 32-bit PowerPC */
+	enum { FSREF_SIZE = 80 };  /* Files.h, 32-bit PowerPC */
 	typedef int32_t (*make_ref_fn)(const uint8_t *, void *, uint8_t *);
 	typedef int32_t (*catalog_fn)(const void *, uint32_t, void *, void *, void *, void *);
 	make_ref_fn make_ref;
 	catalog_fn catalog;
 	_Alignas(uint32_t) uint8_t ref[FSREF_SIZE];
 
-	_Static_assert(CFM_INIT_BLOCK_AREA + FSSPEC_SIZE <= CFM_PAGE_SIZE, "the file specification fits the block page");
+	_Static_assert(CFM_INIT_BLOCK_AREA + CFM_FSSPEC_SIZE <= CFM_PAGE_SIZE, "the file specification fits the block page");
 	if (host->find_routine == NULL)
 		return;
 	make_ref = (make_ref_fn)host->find_routine(host->ctx, "FSPathMakeRef");
@@ -117,7 +131,7 @@ void cfm_main_set_fragments(struct cfm_fragments *fragments)
 
 int cfm_main(int argc, char **argv, const struct cfm_host *host, FILE *err)
 {
-	const char *path, *base;
+	const char *path, *base, *what;
 	struct cfm_file file, container;
 	struct classic_ppc_range ppc = { 0 };
 	struct cfm_fragment fragment;
@@ -170,16 +184,8 @@ int cfm_main(int argc, char **argv, const struct cfm_host *host, FILE *err)
 			return fail(err, path, msg);
 	}
 	container = file;
-	if (ppc.found) {
-		/* Keep the complete file for resource and screen setup. Only the selected bytes belong to the PEF. */
-		if (ppc.offset >= file.length || ppc.length > file.length - ppc.offset)
-			return fail(err, path, "cfrg 0 application outside the data fork");
-		container.data += ppc.offset;
-		container.address += ppc.offset;
-		container.length = ppc.length ? ppc.length : file.length - ppc.offset;
-		if (container.length < 12 || memcmp(container.data, "Joy!peffpwpc", 12) != 0)
-			return fail(err, path, "cfrg 0 application is not a PowerPC PEF");
-	}
+	if (ppc.found && (what = select_fragment(&file, &ppc, &container)) != NULL)
+		return fail(err, path, what);
 	/* a container that cannot be read is refused before its resource fork is opened */
 	if (!readable(&container) && cfm_prepare(container.data, container.length, host, &fragment, &e) != CFM_OK)
 		return fail_error(err, path, &e);
@@ -195,6 +201,16 @@ int cfm_main(int argc, char **argv, const struct cfm_host *host, FILE *err)
 	default:
 		break;
 	}
+	/* a data fork that starts with a PEF container: cfrg 0, when the application has one, still says which fragment to run */
+	if (!ppc.found && app_refnum != 0) {
+		status = classic_ppc_application(path, host, &ppc, err);
+		if (status != 0) {
+			failed = 1;
+			return status;
+		}
+		if (ppc.found && (what = select_fragment(&file, &ppc, &container)) != NULL)
+			return fail(err, path, what);
+	}
 	/* before the imports are bound: the heap decides what the program's Memory Manager routines are */
 	set_partition(&container, host, path);
 	if (cfm_prepare(container.data, container.length, host, &fragment, &e) != CFM_OK)
@@ -203,8 +219,9 @@ int cfm_main(int argc, char **argv, const struct cfm_host *host, FILE *err)
 		return fail(err, path, "cannot map memory for the fragment initialization block");
 	base = strrchr(path, '/');
 	cfm_init_block_fill(block, block_address, container.address, (uint32_t)container.length, base != NULL ? base + 1 : path);
-	if (ppc.found && (!file.wrapped || file.unpacked))
-		locate_on_disk(host, path, block, block_address, ppc.offset, (uint32_t)container.length);
+	/* the fragment is one of the file's data fork, unless the MacBinary file that holds it could not be unpacked */
+	if (!file.wrapped || file.unpacked)
+		locate_on_disk(host, path, block, block_address, ppc.found ? ppc.offset : 0, (uint32_t)container.length);
 	if (!imports_carbonlib(&container) && host->find_routine != NULL) {
 		void (*classic_dialogs)(uint8_t) = (void (*)(uint8_t))host->find_routine(host->ctx, "_HIDialogsSetClassicProgram");
 

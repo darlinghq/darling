@@ -89,6 +89,7 @@ enum classic_status classic_cfrg_walk(const struct classic_res *res, classic_cfr
 		uint32_t size = classic_get16(d + at + size_at);
 
 		m.arch = classic_get32(d + at);
+		m.update = d[at + 7];
 		m.usage = d[at + 22];
 		m.where = d[at + 23];
 		m.type = classic_get32(d + at + 24);

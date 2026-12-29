@@ -109,6 +109,10 @@ void classic_launch_free(struct classic_launch *l);
 int classic_launch(const char *path, const struct cfm_file *file, const struct cfm_host *host, FILE *err,
 	struct classic_ppc_range *ppc);
 
+/* The same range for an application whose data fork starts with a PEF container: reads cfrg 0 of the current resource file, which the
+   caller has made the application's. Returns 0, or an exit status after saying on err what is wrong with the resource. */
+int classic_ppc_application(const char *path, const struct cfm_host *host, struct classic_ppc_range *ppc, FILE *err);
+
 /* The low-memory window of a PowerPC (PEF) application of the classic Toolbox, which reads the system's global variables at their
    fixed addresses: maps a backing store of CLASSIC_LOWMEM_SIZE bytes through host, fills it (CurApName from the base name of path,
    CurApRefNum from app_refnum, and the other globals classic_lowmem_fill_process sets) and registers it with host->register_lowmem. 1 if the window is

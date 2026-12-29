@@ -643,6 +643,32 @@ static void check_embedded_pef(void)
 	new_host(&h);
 	CHECK("a non-PEF range is rejected", run_main(path, &h) == 1 && !pef_calls && said("PowerPC PEF"));
 
+	/* cfrg 0 decides also when the data fork starts with a container: here that one is not the application */
+	{
+		enum { SECOND = 2048 };
+		uint8_t fat[SECOND + FX_MAX] = { 0 };
+		uint32_t second = (uint32_t)fixture_build("hello", fat + SECOND, FX_MAX);
+		char fat_path[TMP_PATH], fat_side[TMP_PATH];
+
+		fixture_build("init-fails", fat, SECOND);
+
+		tmp_write("fat", fat, SECOND + second, fat_path);
+		classic_put32(member + 24, SECOND);
+		classic_put32(member + 28, second);
+		tmp_write("fat.rsrc", fork, make_rsrc(fork, &item, 1), fat_side);
+		new_host(&h);
+		CHECK("a leading PEF gives way to the fragment cfrg 0 names", run_main(fat_path, &h) == 0 && pef_calls == 1);
+		member[7] = 1;  /* an update is no application: the next member is taken, which names the second container */
+		classic_put32(member + 24, 0);
+		classic_put32(member + 28, 0);
+		classic_put32(member + MEMBER_SIZE + 24, SECOND);
+		overwrite_file(fat_side, fork, make_rsrc(fork, &item, 1));
+		new_host(&h);
+		CHECK("an update member is passed over", run_main(fat_path, &h) == 0 && pef_calls == 1);
+		member[7] = 0;
+		classic_put32(member + MEMBER_SIZE + 24, 0);
+	}
+
 	length = (uint32_t)fixture_build("lifecycle", data + OFFSET, FX_MAX);
 	classic_put32(member + 24, OFFSET);
 	classic_put32(member + 28, length);
@@ -656,6 +682,21 @@ static void check_embedded_pef(void)
 		&& classic_get32(init_block + 16) == (uint32_t)(uintptr_t)init_block + CFM_INIT_BLOCK_AREA
 		&& !memcmp(init_block + CFM_INIT_BLOCK_AREA, disk_spec, sizeof disk_spec));
 	cfm_posix_run_term();
+	/* a file that is one container, with no cfrg 0, is a disk fragment too */
+	{
+		char bare[TMP_PATH];
+		uint32_t n = (uint32_t)fixture_build("lifecycle", data, FX_MAX);
+
+		tmp_write("bare", data, n, bare);
+		disk_path = bare;
+		new_host(&h);
+		CHECK("the whole data fork has a disk locator from offset 0", run_main(bare, &h) == 0 && init_block
+			&& classic_get32(init_block + 12) == 1 && classic_get32(init_block + 20) == 0 && classic_get32(init_block + 24) == n);
+		cfm_posix_run_term();
+		memcpy(data, "SVCT", 4);
+		memset(data + 4, 0, OFFSET - 4);
+		fixture_build("lifecycle", data + OFFSET, FX_MAX);
+	}
 	disk_path = NULL;
 	new_host(&h);
 	CHECK("a file without an FSSpec keeps its memory locator", run_main(path, &h) == 0 && init_block

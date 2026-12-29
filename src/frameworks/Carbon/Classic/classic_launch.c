@@ -599,18 +599,37 @@ static enum classic_status make_init_block(struct classic_launch *l, const struc
 	return CLASSIC_OK;
 }
 
-/* Mac OS Runtime Architectures, chapter 1, and Multiverse.r (kApplicationCFrag, kDataForkCFragLocator).
-   Take the first matching entry in resource order. The two locator words hold an offset and length here. */
+/* Mac OS Runtime Architectures, chapter 1: the PowerPC application is a member with that architecture, the application usage, the data
+   fork locator and an update level of kIsCompleteCFrag (an update is not a fragment of its own). Of several, the first in resource order
+   (GUESS L13). The two locator words hold an offset and length here. */
 static int select_ppc(void *ctx, const struct classic_cfrg_member *m)
 {
 	struct classic_ppc_range *ppc = ctx;
 
-	if (m->arch != CLASSIC_FOURCC('p', 'w', 'p', 'c') || m->usage != 1 || m->where != 1)
+	if (m->arch != CLASSIC_FOURCC('p', 'w', 'p', 'c') || m->update != 0 || m->usage != 1 || m->where != 1)
 		return 0;
 	ppc->found = 1;
 	ppc->offset = m->type;
 	ppc->length = m->id;
 	return 1;
+}
+
+int classic_ppc_application(const char *path, const struct cfm_host *host, struct classic_ppc_range *ppc, FILE *err)
+{
+	static struct classic_carbon_host carbon;
+	struct launch_io io = { host, err, path };
+	struct classic_res res = { &carbon, res_get };
+	struct res_guard guard;
+	struct classic_error e;
+	int present;
+	enum classic_status st;
+
+	res_guard_save(&guard, host);
+	st = classic_carbon_host_bind(&carbon, host, &e);
+	if (st == CLASSIC_OK)
+		st = classic_cfrg_walk(&res, select_ppc, ppc, &present, &e);
+	res_guard_restore(&guard, 0);
+	return st == CLASSIC_OK ? 0 : fail(&io, e.message);
 }
 
 int classic_launch_prepare(struct classic_launch *l, const char *path, const struct cfm_file *file, const struct cfm_host *host,

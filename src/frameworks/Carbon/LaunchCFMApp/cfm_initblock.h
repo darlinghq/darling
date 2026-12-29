@@ -35,6 +35,7 @@ _Static_assert(offsetof(struct cfm_init_block, lib_name) == 28, "lib_name is at 
 enum {
 	CFM_INIT_BLOCK_SIZE = sizeof(struct cfm_init_block),
 	CFM_INIT_NAME_MAX = 255,  /* a Pascal string holds 255 bytes */
+	CFM_FSSPEC_SIZE = 70,     /* Files.h: vRefNum, parID and a Str63 */
 	/* what cfm_init_block_fill writes: the block and, right after it, the length byte and the bytes of the name */
 	CFM_INIT_BLOCK_AREA = CFM_INIT_BLOCK_SIZE + 1 + CFM_INIT_NAME_MAX,
 };
