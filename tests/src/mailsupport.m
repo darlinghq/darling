@@ -546,6 +546,12 @@ int main(void)
 		id made = [NSClassFromString(@"MSUserNotificationCenterAnalyticsLogger") alloc];
 		if ([made performSelector:NSSelectorFromString(@"initWithDarling:test:") withObject:nil withObject:nil] != made || [made performSelector:NSSelectorFromString(@"initialDarlingTest")]) { fprintf(stderr, "FAIL unknown initializer\n"); ++f; }
 		[made release];
+		if (NSClassFromString(@"WKWebViewConfiguration") != Nil ||
+		    ![MSWebKitWebViewConfigurationFactory respondsToSelector:@selector(commonWebViewConfiguration)] ||
+		    [MSWebKitWebViewConfigurationFactory commonWebViewConfiguration] != nil ||
+		    NSClassFromString(@"WKWebViewConfiguration") != Nil) {
+			fprintf(stderr, "FAIL commonWebViewConfiguration without WebKit\n"); ++f;
+		}
 		for (int i = 0; i < kExpectedCount; ++i) f += check_sym_owner(dlsym(h, kExpectedSyms[i] + 1), hdr, kExpectedSyms[i] + 1);
 		for (int i = 0; swift_n && i < kSwiftCount; ++i) { // without the name: property descriptors can share an address
 			Dl_info di; const void *p = dlsym(h, kSwiftNames[i] + 1);

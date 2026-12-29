@@ -1102,6 +1102,8 @@ OSStatus VTSessionSetProperty(VTSessionRef session, CFStringRef propertyKey, CFT
 		return VTDecompressionSessionSetProperty((VTDecompressionSessionRef)session, propertyKey, propertyValue);
 	if (CFGetTypeID(session) == VTCompressionSessionGetTypeID())
 		return VTCompressionSessionSetPropertyInternal(session, propertyKey, propertyValue);
+	if (CFGetTypeID(session) == VTPixelTransferSessionGetTypeID())
+		return VTPixelTransferSessionSetPropertyInternal(session, propertyKey, propertyValue);
 	return kVTInvalidSessionErr;
 }
 
@@ -1113,6 +1115,8 @@ OSStatus VTSessionSetProperties(VTSessionRef session, CFDictionaryRef propertyDi
 		return VTDecompressionSessionSetProperties((VTDecompressionSessionRef)session, propertyDictionary);
 	if (CFGetTypeID(session) == VTCompressionSessionGetTypeID())
 		return VTCompressionSessionSetPropertiesInternal(session, propertyDictionary);
+	if (CFGetTypeID(session) == VTPixelTransferSessionGetTypeID())
+		return VTPixelTransferSessionSetPropertiesInternal(session, propertyDictionary);
 	return kVTInvalidSessionErr;
 }
 
@@ -1127,6 +1131,8 @@ OSStatus VTSessionCopyProperty(VTSessionRef session, CFStringRef propertyKey, CF
 		return VTDecompressionSessionCopyProperty((VTDecompressionSessionRef)session, propertyKey, allocator, propertyValueOut);
 	if (CFGetTypeID(session) == VTCompressionSessionGetTypeID())
 		return VTCompressionSessionCopyPropertyInternal(session, propertyKey, allocator, propertyValueOut);
+	if (CFGetTypeID(session) == VTPixelTransferSessionGetTypeID())
+		return VTPixelTransferSessionCopyPropertyInternal(session, propertyKey, propertyValueOut);
 	return kVTInvalidSessionErr;
 }
 
@@ -1140,6 +1146,8 @@ OSStatus VTSessionCopySupportedPropertyDictionary(VTSessionRef session, CFDictio
 		return VTDecompressionSessionCopySupportedPropertyDictionary((VTDecompressionSessionRef)session, supportedPropertyDictionaryOut);
 	if (CFGetTypeID(session) == VTCompressionSessionGetTypeID())
 		return VTCompressionSessionCopySupportedPropertyDictionaryInternal(session, supportedPropertyDictionaryOut);
+	if (CFGetTypeID(session) == VTPixelTransferSessionGetTypeID())
+		return VTPixelTransferSessionCopySupportedPropertyDictionaryInternal(session, supportedPropertyDictionaryOut);
 	return kVTInvalidSessionErr;
 }
 
@@ -2184,22 +2192,4 @@ Boolean VTIsStereoMVHEVCDecodeSupported(void)
 // because their effect is unknown.
 void VTApplyRestrictions(int restrictions)
 {
-}
-
-#pragma mark - Pixel Transfer Stubs
-
-OSStatus VTPixelTransferSessionCreate(CFAllocatorRef allocator, VTPixelTransferSessionRef *pixelTransferSessionOut)
-{
-	if (pixelTransferSessionOut != NULL)
-		*pixelTransferSessionOut = NULL;
-	return kVTPixelTransferNotSupportedErr;
-}
-
-void VTPixelTransferSessionInvalidate(VTPixelTransferSessionRef session) { }
-CFTypeID VTPixelTransferSessionGetTypeID(void) { return 0; }
-
-OSStatus VTPixelTransferSessionTransferImage(VTPixelTransferSessionRef session, CVPixelBufferRef sourceBuffer,
-	CVPixelBufferRef destinationBuffer)
-{
-	return kVTInvalidSessionErr;
 }

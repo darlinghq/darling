@@ -42,6 +42,10 @@
 	.set JT_LENGTH, JT_ENTRIES * 8
 	.set ENTRY_OFFSET, 0
 
+	.set _NewWindow, 0xA913
+	.set _SetPort, 0xA873
+	.set _EraseRect, 0xA8A3
+	.set _GetPixel, 0xA865
 	.set _DisposeHandle, 0xA023
 	.set _GetResource, 0xA9A0
 	.set _GetRMenu, 0xA9BF
@@ -57,7 +61,9 @@
 	.set G_BLOCK, -384		| long: the handle made after it
 	.set G_RECT, -392		| a Rect
 	.set G_ITEM, -394		| word
-	.set BELOW_A5, 396
+	.set G_WINDOW, -398		| long: the window the standard definition draws into
+	.set G_BOUNDS, -406		| a Rect, the window's
+	.set BELOW_A5, 408
 	.set ABOVE_A5, JT_OFFSET + JT_LENGTH
 	.set BLOCK_SIZE, 270		| the size of a menu record with a Str255 title
 
@@ -70,7 +76,11 @@
 	.set R_STACK, 12		| 1: the procedure behind the handle returns and pops its parameters
 	.set R_ITEMS, 14		| the number of items of the GetMenu menu afterwards
 	.set R_BLOCK, 16		| 1: a handle made after DisposeHandle of a menu keeps its bytes through later menu calls
-	.set RECORD_SIZE, 20
+	.set R_DRAW, 20			| 1: the draw message left ink in the first row
+	.set R_CHOOSE, 22		| the item the choose message gives for a point in the first row
+	.set R_OUTSIDE, 24		| and for a point below the menu, after that
+	.set R_DISABLED, 26		| and for the first row once the item is disabled
+	.set RECORD_SIZE, 28
 	.set RECORD_MAGIC, 0x4D444631
 
 	.set PB_SIZE, 128

@@ -12,9 +12,22 @@ NSString *const kICNASubtrackerNameAppDelegate = @"kICNASubtrackerNameAppDelegat
 NSString *const kICNASubtrackerNameDeleteDecisionController = @"kICNASubtrackerNameDeleteDecisionController";
 
 @implementation ICNAController
++ (instancetype)sharedController
+{
+	static id instance;
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{
+		instance = [[self alloc] init];
+	});
+	return instance;
+}
 @end
 
 @implementation ICNAEventReporter
++ (BOOL)isOptedInForAnalytics
+{
+	return NO;
+}
 @end
 
 @implementation ICNAOptedInObject

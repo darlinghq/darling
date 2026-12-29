@@ -290,6 +290,33 @@ PaletteHandle GetPalette(WindowRef srcWindow)
 	return p;
 }
 
+// The application's default palette: the one set with SetPalette((WindowPtr) -1, ...), else the 'pltt' resource with ID 0 of
+// the application's own resource file, read when first needed. NULL with neither.
+static PaletteHandle defaultPalette(void)
+{
+	static Boolean looked;
+	PaletteHandle p = GetPalette((WindowRef) -1);
+	if (p || looked)
+		return p;
+	looked = true;
+	short current = CurResFile();
+	UseResFile(LMGetCurApRefNum());
+	if (ResError() == noErr && Get1Resource('pltt', 0))
+		p = GetNewPalette(0);
+	UseResFile(current);
+	if (p)
+		NSetPalette((WindowRef) -1, p, pmNoUpdates);
+	return p;
+}
+
+// The palette whose colors a window asks of the screen: its own, else the application's default one (Advanced Color Imaging,
+// "Palette Manager", "Designating a Default Palette for Your Application"). NULL with neither.
+static PaletteHandle shownPalette(WindowRef window)
+{
+	PaletteHandle p = GetPalette(window);
+	return p ? p : defaultPalette();
+}
+
 // The color table of the main screen when it is indexed, NULL otherwise.
 static CTabHandle screenTable(GDHandle *device)
 {
@@ -325,23 +352,30 @@ static Boolean reservedEntry(CTabHandle table, short i)
 
 void ActivatePalette(WindowRef srcWindow)
 {
-	PaletteHandle p = GetPalette(srcWindow);
+	PaletteHandle p = shownPalette(srcWindow);
 	GDHandle gd;
 	CTabHandle table = screenTable(&gd);
 	if (!p || !*p || !table)
 		return;
+	// a table that already has the colors is left alone: the screen's users are not told of a change
+	Boolean changed = false;
 	for (short i = 0; i < (*p)->pmEntries && i <= (*table)->ctSize; i++)
-		if (!reservedEntry(table, i) && installed((*p)->pmInfo[i].ciUsage, gd) && !_QDDeviceEntryMarked(gd, i, kQDEntryProtected))
+		if (!reservedEntry(table, i) && installed((*p)->pmInfo[i].ciUsage, gd) && !_QDDeviceEntryMarked(gd, i, kQDEntryProtected)
+				&& memcmp(&(*table)->ctTable[i].rgb, &(*p)->pmInfo[i].ciRGB, sizeof(RGBColor)) != 0) {
 			(*table)->ctTable[i].rgb = (*p)->pmInfo[i].ciRGB;
-	CTabChanged(table);
-	QDDeviceTableChanged(gd);
+			changed = true;
+		}
+	if (changed) {
+		CTabChanged(table);
+		QDDeviceTableChanged(gd);
+	}
 }
 
 // Changes the color of an animated entry of the window's palette, and that of the screen's color table, without telling the
 // screen's users: true when the screen's table changed (and *device is its device).
 static Boolean animateEntryQuietly(WindowRef dstWindow, short dstEntry, const RGBColor *srcRGB, GDHandle *device)
 {
-	PaletteHandle p = GetPalette(dstWindow);
+	PaletteHandle p = shownPalette(dstWindow);
 	if (!p || !*p || !srcRGB || dstEntry < 0 || dstEntry >= (*p)->pmEntries || !((*p)->pmInfo[dstEntry].ciUsage & pmAnimated))
 		return false;
 	(*p)->pmInfo[dstEntry].ciRGB = *srcRGB;
@@ -361,16 +395,17 @@ void AnimateEntry(WindowRef dstWindow, short dstEntry, const RGBColor *srcRGB)
 		QDDeviceTableChanged(gd);
 }
 
-// The colors srcIndex ... of the table go to the animated entries dstEntry ... (dstLength + 1 of them). The screen is told once
+// The colors srcIndex ... of the table go to the animated entries dstEntry ... (dstLength of them: Apple's PaletteAnimation
+// sample shifts a table of 256 colors down by one with source index 2, destination 1 and length 256 - 2). The screen is told once
 // for all of them: what it does about a change of its table (the framebuffer's palette, every window shown again) is the same
 // work however many entries changed, and a program that fades the whole palette calls this many times a second.
 void AnimatePalette(WindowRef dstWindow, CTabHandle srcCTab, short srcIndex, short dstEntry, short dstLength)
 {
-	if (!srcCTab || !*srcCTab || dstLength < 0 || srcIndex < 0 || srcIndex + dstLength > (*srcCTab)->ctSize)
+	if (!srcCTab || !*srcCTab || dstLength <= 0 || srcIndex < 0 || srcIndex + dstLength > (*srcCTab)->ctSize + 1)
 		return;
 	GDHandle gd = NULL;
 	Boolean changed = false;
-	for (short i = 0; i <= dstLength; i++)
+	for (short i = 0; i < dstLength; i++)
 		if (animateEntryQuietly(dstWindow, (short) (dstEntry + i), &(*srcCTab)->ctTable[srcIndex + i].rgb, &gd))
 			changed = true;
 	if (changed)

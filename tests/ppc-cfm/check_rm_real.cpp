@@ -82,6 +82,12 @@ extern "C" int cfm_test_setxattr(const char*, const char*, const void*, size_t, 
 	return -1;
 }
 
+extern "C" int cfm_test_removexattr(const char*, const char*, int)
+{
+	errno = ENOTSUP;
+	return -1;
+}
+
 // ---- the Resource Manager as far as the launcher uses it: the open resource files, and the current one ----
 
 static std::vector<Resources *> open_files;

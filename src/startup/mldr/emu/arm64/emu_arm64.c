@@ -99,6 +99,8 @@ struct emu_arm64_thread {
 	uint64_t tpidrro;
 	struct darling_thread_create_callbacks callbacks;
 	struct emu_arm64_signals signals;
+	// A callback from host code ended with a single step; the thread stops when the call that ran it is done.
+	bool stepped_callback;
 	// What get_errno returns: errno after the last elfcall. The guest asks for it with a second call, and a signal
 	// handler of the guest can run in between; host calls made to deliver the signal change the host's errno.
 	int call_errno;
@@ -112,6 +114,7 @@ static __typeof__(darling_emu_arm64_run)* run_cpu;
 static __typeof__(darling_emu_arm64_interrupt)* interrupt_cpu;
 static __typeof__(darling_emu_arm64_destroy)* destroy_cpu;
 static __typeof__(darling_emu_arm64_invalidate)* invalidate_cpu;
+static __typeof__(darling_emu_arm64_set_debug_registers)* set_cpu_debug_registers;
 static __typeof__(darling_emu_arm64_fork_prepare)* prepare_cpu_fork;
 static __typeof__(darling_emu_arm64_fork_lock)* lock_cpu_fork;
 static __typeof__(darling_emu_arm64_fork_finish)* finish_cpu_fork;
@@ -1083,8 +1086,9 @@ static long guest_futex(const uint64_t* x)
 		// A relative timeout is measured the same on either clock.
 		const clockid_t clock = op == FUTEX_WAIT_BITSET && realtime ? CLOCK_REALTIME : CLOCK_MONOTONIC;
 		const long result = emu_arm64_vm_futex_wait(&guest_vm, x[0], flags, x[2], x[3] ? &absolute : NULL, clock);
-		// A handler ends a wait with a relative timeout even with SA_RESTART; starting it again would extend it.
-		return result == -EMU_ARM64_RESTART && op == FUTEX_WAIT && x[3] ? -EINTR : result;
+		// A handler ends a wait with a timeout even with SA_RESTART (only the kernel itself could go on with what is left of
+		// it); futex_waitv, which waits here, would start again.
+		return result == -EMU_ARM64_RESTART && x[3] ? -EINTR : result;
 	}
 	default:
 		return -ENOSYS;
@@ -2381,6 +2385,8 @@ static long linux_syscall(struct darling_emu_arm64_state* state)
 			(int)x[0], x[1], x[2], x[3]);
 	case 136: // rt_sigpending
 		return emu_arm64_signal_pending_mask(&guest_vm, &current_thread->signals, x[0], x[1]);
+	case 137: // rt_sigtimedwait
+		return emu_arm64_signal_timedwait(&guest_vm, &current_thread->signals, x[0], x[1], x[2], x[3]);
 	case 154: // setpgid
 		return io_result(syscall(SYS_setpgid, (pid_t)x[0], (pid_t)x[1]));
 	case 155: // getpgid
@@ -2739,6 +2745,7 @@ static void load_backend(void)
 	interrupt_cpu = dlsym(backend, "darling_emu_arm64_interrupt");
 	destroy_cpu = dlsym(backend, "darling_emu_arm64_destroy");
 	invalidate_cpu = dlsym(backend, "darling_emu_arm64_invalidate");
+	set_cpu_debug_registers = dlsym(backend, "darling_emu_arm64_set_debug_registers");
 	prepare_cpu_fork = dlsym(backend, "darling_emu_arm64_fork_prepare");
 	lock_cpu_fork = dlsym(backend, "darling_emu_arm64_fork_lock");
 	finish_cpu_fork = dlsym(backend, "darling_emu_arm64_fork_finish");
@@ -2752,7 +2759,7 @@ static void load_backend(void)
 	remember_shared_cache_file = dlsym(backend, "darling_emu_arm64_shared_cache_remember_file");
 	if (!version || version() != DARLING_EMU_ARM64_ABI_VERSION ||
 		!create_process || !create_cpu || !run_cpu || !interrupt_cpu || !destroy_cpu || !invalidate_cpu ||
-		!prepare_cpu_fork || !lock_cpu_fork || !finish_cpu_fork || !open_code_cache || !map_code_image ||
+		!set_cpu_debug_registers || !prepare_cpu_fork || !lock_cpu_fork || !finish_cpu_fork || !open_code_cache || !map_code_image ||
 		!save_code_cache) {
 		fprintf(stderr, "mldr: %s needs ARM64 backend ABI %u\n", BACKEND_LIB, DARLING_EMU_ARM64_ABI_VERSION);
 		exit(1);
@@ -2818,6 +2825,14 @@ static int guest_fault_signal(const struct darling_emu_arm64_exit* stop, siginfo
 		info->si_signo = SIGTRAP;
 		info->si_code = TRAP_BRKPT;
 		break;
+	case DARLING_EMU_ARM64_STEPPED:
+		info->si_signo = SIGTRAP;
+		info->si_code = TRAP_TRACE;
+		break;
+	case DARLING_EMU_ARM64_DEBUG_HIT:
+		info->si_signo = SIGTRAP;
+		info->si_code = TRAP_HWBKPT;
+		break;
 	case DARLING_EMU_ARM64_ILLEGAL:
 		info->si_signo = SIGILL;
 		info->si_code = ILL_ILLOPC;
@@ -2830,6 +2845,19 @@ static int guest_fault_signal(const struct darling_emu_arm64_exit* stop, siginfo
 }
 
 static bool run_hostlib_callback(const struct darling_emu_arm64_state* caller, struct darling_emu_arm64_state* call);
+
+// A supervisor call or a call of a host function is done. True, and the stop of a single step in stop, if the thread
+// steps: over this instruction, or over the end of guest code that the call ran.
+static bool end_step(struct emu_arm64_thread* thread, struct darling_emu_arm64_state* state, bool step,
+	struct darling_emu_arm64_exit* stop)
+{
+	if (!step && !thread->stepped_callback)
+		return false;
+	thread->stepped_callback = false;
+	state->pstate &= ~DARLING_EMU_ARM64_PSTATE_SS;
+	*stop = (struct darling_emu_arm64_exit){ DARLING_EMU_ARM64_STEPPED, 0, state->pc };
+	return true;
+}
 
 static struct darling_emu_arm64_exit run_guest(struct darling_emu_arm64_state* state, bool callback)
 {
@@ -2849,7 +2877,15 @@ static struct darling_emu_arm64_exit run_guest(struct darling_emu_arm64_state* s
 			if (!deliver_signal(thread, state, &action, &info, thread->signals.mask))
 				return (struct darling_emu_arm64_exit) { DARLING_EMU_ARM64_WRITE_FAULT, 0, state->sp };
 		}
-		const struct darling_emu_arm64_exit stop = run_cpu(thread->memory.cpu, state);
+		// PSTATE.SS, which a debugger sets through the signal frame (or a handler finds in it): run one instruction, then
+		// raise SIGTRAP with TRAP_TRACE, as Linux does for a stepped thread.
+		const bool step = state->pstate & DARLING_EMU_ARM64_PSTATE_SS;
+		// A breakpoint or watchpoint could not be reported while SIGTRAP is blocked, and would end the process.
+		const uint32_t held = thread->signals.mask & UINT64_C(1) << (SIGTRAP - 1)
+			? state->pstate & DARLING_EMU_ARM64_PSTATE_DEBUG : 0;
+		state->pstate &= ~held;
+		struct darling_emu_arm64_exit stop = run_cpu(thread->memory.cpu, state);
+		state->pstate |= held;
 		thread->tpidr = state->tpidr;
 		thread->tpidrro = state->tpidrro;
 		if (stop.reason == DARLING_EMU_ARM64_INTERRUPTED)
@@ -2862,15 +2898,22 @@ static struct darling_emu_arm64_exit run_guest(struct darling_emu_arm64_state* s
 			state->pc = stop.address;
 		// A branch to a host function the guest holds a pointer to (one a host library gave it)
 		if (stop.reason == DARLING_EMU_ARM64_FETCH_FAULT &&
-			emu_arm64_hostcall_enter_host(&guest_vm, state, run_hostlib_callback, stop.address))
-			continue;
+			emu_arm64_hostcall_enter_host(&guest_vm, state, run_hostlib_callback, stop.address)) {
+			if (!end_step(thread, state, step, &stop))
+				continue;
+		}
 		const int signum = guest_fault_signal(&stop, &info);
 		if (signum && emu_arm64_signal_get_action(signum, &action) &&
 			deliver_signal(thread, state, &action, &info, thread->signals.mask))
 			continue;
-		if (stop.reason != DARLING_EMU_ARM64_SVC || stop.immediate != 0 ||
-			(callback && stop.address == (uintptr_t)&elfcalls->callback_return))
+		const bool returns = callback && stop.address == (uintptr_t)&elfcalls->callback_return;
+		if (stop.reason != DARLING_EMU_ARM64_SVC || stop.immediate != 0 || returns) {
+			// the step goes on in the code that made the host call
+			if (returns && step)
+				thread->stepped_callback = true;
 			return stop;
+		}
+		bool restart = false;
 		if (state->x[8] - DARLING_EMU_DLSYM_SYSCALL_BASE < DARLING_EMU_DLSYM_MAX_SLOTS) {
 			uintptr_t fault_address;
 			const int error = emu_arm64_hostlib_dispatch(&guest_vm, state, stop.address, &fault_address,
@@ -2899,17 +2942,31 @@ static struct darling_emu_arm64_exit run_guest(struct darling_emu_arm64_state* s
 				return (struct darling_emu_arm64_exit) { DARLING_EMU_ARM64_WRITE_FAULT, 0, state->sp };
 		} else if (state->x[8] == 139) { // rt_sigreturn
 			uint64_t mask;
+			struct darling_emu_arm64_debug_registers debug;
+			bool has_debug;
 			if (!emu_arm64_signal_restore(&guest_vm, &thread->signals.stack, state, &mask,
-					&thread->call_errno) ||
+					&thread->call_errno, &debug, &has_debug) ||
 				!emu_arm64_signal_set_mask(&thread->signals, mask))
 				return (struct darling_emu_arm64_exit) { DARLING_EMU_ARM64_READ_FAULT, 0, state->sp };
+			if (has_debug)
+				set_cpu_debug_registers(thread->memory.cpu, &debug);
 		} else {
 			const long result = linux_syscall(state);
 			// execve and a call that a signal ended before the guest's handler ran start again after it.
-			if (((state->x[8] == 221 || state->x[8] == 281) && result == -EINTR) || result == -EMU_ARM64_RESTART)
+			restart = ((state->x[8] == 221 || state->x[8] == 281) && result == -EINTR) || result == -EMU_ARM64_RESTART;
+			if (restart)
 				state->pc = stop.address;
 			else
 				state->x[0] = result;
+		}
+		if (restart) {
+			if (step)
+				state->pstate |= DARLING_EMU_ARM64_PSTATE_SS;
+		} else if (end_step(thread, state, step, &stop)) {
+			info = (siginfo_t){0};
+			if (!emu_arm64_signal_get_action(guest_fault_signal(&stop, &info), &action) ||
+				!deliver_signal(thread, state, &action, &info, thread->signals.mask))
+				return stop;
 		}
 	}
 }
@@ -3005,6 +3062,7 @@ static void stop_thread(struct darling_emu_arm64_state state)
 	case DARLING_EMU_ARM64_WRITE_FAULT:
 		emu_arm64_signal_fatal(SIGSEGV);
 	case DARLING_EMU_ARM64_BREAKPOINT:
+	case DARLING_EMU_ARM64_STEPPED:
 		emu_arm64_signal_fatal(SIGTRAP);
 	case DARLING_EMU_ARM64_ILLEGAL:
 		emu_arm64_signal_fatal(SIGILL);

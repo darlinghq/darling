@@ -119,13 +119,14 @@ int settingsd_dbus_init(void) {
         return -4;
     }
 
-    // Subscribe to SettingChanged signal from the portal
+    // Subscribe to SettingChanged signal from the portal. The bus can refuse a rule, and libdbus aborts when a set error
+    // is passed on, so none is asked for.
     s_api->bus_add_match(s_conn,
         "type='signal',sender='" PORTAL_NAME "',path='" PORTAL_PATH "',interface='" PORTAL_INTERFACE "',member='SettingChanged'",
-        &err);
+        NULL);
     s_api->bus_add_match(s_conn,
         "type='signal',interface='org.freedesktop.DBus.Local',member='Disconnected'",
-        &err);
+        NULL);
     s_api->connection_flush(s_conn);
     s_api->error_free(&err);
 

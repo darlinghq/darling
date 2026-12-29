@@ -15,6 +15,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND TARGET EventKit AND TARGET 
 		PRIVATE_FRAMEWORK
 		SOURCES src/CalendarUIKitInternal.swift
 		NATIVE_SOURCES src/CalendarUIKitInternal.m
+		NATIVE_FLAGS -fno-objc-arc
 		MODULES Foundation EventKit
 		FLAGS -F "${DARLING_SWIFT_SDK}/System/Library/PrivateFrameworks"
 			-Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols

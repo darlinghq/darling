@@ -145,3 +145,14 @@ GUESSES: an account's `AccountID.Authority` is `synced` with the account's Core 
 ### Values we chose
 
 `ManagedEntityContextType` raw values `html`, `modern`; `CallerOrigin` texts "You", "Someone"; `FastSync.MessageVersion.current` 1; logger subsystem `com.apple.Notes` with the member name as category; `ICNotesVersionUnknown` and `ICCRMergeResultUnknown` = 0.
+
+## Methods
+
+Added from the list of methods that Notes was seen to call in a guest run. The names and the receiving classes come from that list; every argument and return type not spelled out by a name is a GUESS.
+
+| Method | Behaviour |
+|---|---|
+| `startSharedContextWithOptions:`, `sharedContext` (`ICNoteContext`) | GUESS: the start makes one instance, `sharedContext` is `nil` before it; the options are ignored |
+| `sharedState`, `sharedContext` (`ICCloudContext`) | GUESS: one instance, made on first use |
+| `initializeDownloaderAfterDelayIfNecessary`, `setShareNotifierEnabled:`, `refreshBiometricsContext`, `refreshHasPasscode` | GUESS: do nothing |
+| `ic_containsFaultingManagedObjects:` (`NSManagedObject`) | GUESS: `YES` if any object of the collection is a fault |

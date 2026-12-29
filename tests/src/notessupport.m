@@ -3,7 +3,11 @@
 /* Copyright (C) 2026 Darling Developers */
 
 #import <NotesSupport/NotesSupport.h>
+#include <dispatch/dispatch.h>
+#include <fcntl.h>
 #include <stdio.h>
+#include <string.h>
+#include <unistd.h>
 
 static int failures;
 
@@ -23,6 +27,8 @@ static BOOL sameRect(CGRect a, CGFloat x, CGFloat y, CGFloat w, CGFloat h)
 @interface Target : NSObject {
 @public
 	int fired;
+	BOOL onMainThread;
+	dispatch_semaphore_t done;
 }
 @end
 
@@ -30,7 +36,10 @@ static BOOL sameRect(CGRect a, CGFloat x, CGFloat y, CGFloat w, CGFloat h)
 - (void)fire:(id)sender
 {
 	(void)sender;
+	onMainThread = [NSThread isMainThread];
 	++fired;
+	if (done)
+		dispatch_semaphore_signal(done);
 }
 @end
 
@@ -56,6 +65,160 @@ static int ownerFired, ownerDeallocated;
 	[super dealloc];
 }
 @end
+
+@interface Observed : NSObject
+@property (nonatomic, assign) NSString *value;
+@end
+
+@implementation Observed
+@end
+
+@interface Observer : NSObject {
+@public
+	NSDictionary *change;
+	void *context;
+}
+@end
+
+@implementation Observer
+- (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object change:(NSDictionary *)newChange context:(void *)newContext
+{
+	(void)keyPath;
+	(void)object;
+	change = [newChange retain];
+	context = newContext;
+}
+
+- (void)dealloc
+{
+	[change release];
+	[super dealloc];
+}
+@end
+
+static void runFor(NSTimeInterval seconds)
+{
+	[[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:seconds]];
+}
+
+@interface Rearming : Target {
+@public
+	ICSelectorDelayer *delayer;
+}
+@end
+
+@implementation Rearming
+- (void)fire:(id)sender
+{
+	[super fire:sender];
+	if (fired == 1)
+		[delayer requestFire];
+}
+@end
+
+static void checkDelayerModes(void)
+{
+	Target *last = [[Target alloc] init];
+	Target *first = [[Target alloc] init];
+	ICSelectorDelayer *restarting = [[ICSelectorDelayer alloc] initWithTarget:last selector:@selector(fire:) delay:0.6
+	    waitToFireUntilRequestsStop:YES callOnMainThread:YES];
+	ICSelectorDelayer *keeping = [[ICSelectorDelayer alloc] initWithTarget:first selector:@selector(fire:) delay:0.6
+	    waitToFireUntilRequestsStop:NO callOnMainThread:YES];
+	[restarting requestFire];
+	[keeping requestFire];
+	runFor(0.4);
+	[restarting requestFire];
+	[keeping requestFire];
+	runFor(0.4);
+	expect(last->fired == 0, "a request restarts the delay");
+	expect(first->fired == 1, "the first delay is kept");
+	runFor(0.6);
+	expect(last->fired == 1 && first->fired == 1, "one firing for both requests");
+	[keeping requestFire];
+	runFor(0.8);
+	expect(first->fired == 2, "fires again for a later request");
+	expect(last->onMainThread && first->onMainThread, "fires on the main thread");
+
+	Rearming *rearming = [[Rearming alloc] init];
+	rearming->delayer = [[ICSelectorDelayer alloc] initWithTarget:rearming selector:@selector(fire:) delay:0.05
+	    waitToFireUntilRequestsStop:NO callOnMainThread:YES];
+	[rearming->delayer requestFire];
+	runFor(0.5);
+	expect(rearming->fired == 2, "a request from the callback arrives");
+	[rearming->delayer release];
+	[rearming release];
+	[restarting release];
+	[keeping release];
+
+	last->done = dispatch_semaphore_create(0);
+	ICSelectorDelayer *background = [[ICSelectorDelayer alloc] initWithTarget:last selector:@selector(fire:) delay:0.05
+	    waitToFireUntilRequestsStop:YES callOnMainThread:NO];
+	[background requestFire];
+	long waited = dispatch_semaphore_wait(last->done, dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC));
+	expect(waited == 0 && last->fired == 2 && !last->onMainThread, "fires off the main thread");
+	if (waited == 0) {
+		dispatch_release(last->done);
+		last->done = NULL;
+	}
+	[background release];
+	[last release];
+	[first release];
+}
+
+static void checkAssert(void)
+{
+	int ends[2];
+	char output[1024] = {0};
+	if (pipe(ends) != 0) {
+		expect(NO, "pipe");
+		return;
+	}
+	fcntl(ends[0], F_SETFL, O_NONBLOCK);
+	int saved = dup(STDERR_FILENO);
+	dup2(ends[1], STDERR_FILENO);
+	[ICAssert handleFailedAssertWithCondition:"x" functionName:"f" simulateCrash:YES showAlert:YES format:@"value %d %@", 7, @"seven"];
+	dup2(saved, STDERR_FILENO);
+	close(saved);
+	close(ends[1]);
+	ssize_t length = read(ends[0], output, sizeof(output) - 1);
+	close(ends[0]);
+	expect(length > 0 && strstr(output, "value 7 seven") != NULL, "assertion message is logged");
+}
+
+static void checkMethods(void)
+{
+	expect([ICLaunchConfiguration currentConfiguration] != nil && [ICLaunchConfiguration currentConfiguration] == [ICLaunchConfiguration currentConfiguration], "current configuration");
+	expect([ICModelAvailabilityManager sharedInstance] != nil && [ICModelAvailabilityManager sharedInstance] == [ICModelAvailabilityManager sharedInstance], "model availability manager");
+	expect([ICWidget sharedWidget] != nil && [ICWidget sharedWidget] == [ICWidget sharedWidget], "shared widget");
+	expect([ICReachability sharedReachabilityForInternetConnection] != nil && [ICReachability sharedReachabilityForInternetConnection] == [ICReachability sharedReachabilityForInternetConnection], "shared reachability");
+	expect([ICAppGroupDefaults sharedAppGroupDefaults] == [NSUserDefaults standardUserDefaults], "app group defaults");
+	[ICNoteListSortUtilities upgradeLegacySortTypeToNewSortTypeIfNecessary];
+	expect([[ICNoteListSortUtilities sortDescriptorsForCurrentTypeIncludingPinnedNotes:YES] isEqual:[NSArray array]], "sort descriptors");
+	[ICSettingsUtilities synchronizeSettingsWithUserDefaultsForKeys:[NSArray arrayWithObject:@"k"]];
+	expect([[ICArchive userDefaultsKey] isEqual:@"userDefaultsKey"], "archive key");
+
+	NSArray *letters = [NSArray arrayWithObjects:@"a", @"b", @"c", nil];
+	BOOL (^notA)(id, NSUInteger, BOOL *) = ^BOOL(id object, NSUInteger index, BOOL *stop) {
+		(void)index;
+		(void)stop;
+		return ![object isEqual:@"a"];
+	};
+	expect([[letters ic_objectsPassingTest:notA] isEqual:[NSArray arrayWithObjects:@"b", @"c", nil]], "objects passing test");
+	expect([[letters ic_objectPassingTest:notA] isEqual:@"b"], "object passing test");
+	expect([[NSArray array] ic_objectPassingTest:notA] == nil, "no object passing test");
+
+	Observed *observed = [[Observed alloc] init];
+	Observer *observer = [[Observer alloc] init];
+	static int marker;
+	observed.value = @"old";
+	[observed ic_addObserver:observer forKeyPath:@"value" context:&marker];
+	observed.value = @"new";
+	expect([[observer->change objectForKey:NSKeyValueChangeOldKey] isEqual:@"old"] && [[observer->change objectForKey:NSKeyValueChangeNewKey] isEqual:@"new"], "old and new values are observed");
+	expect(observer->context == &marker, "observer context");
+	[observed removeObserver:observer forKeyPath:@"value"];
+	[observer release];
+	[observed release];
+}
 
 int main(void)
 {
@@ -104,6 +267,10 @@ int main(void)
 	expect(ownerDeallocated == 0, "a pending request keeps the target alive");
 	[[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.5]];
 	expect(ownerFired == 1 && ownerDeallocated == 1, "the target is released after the request fires");
+
+	checkDelayerModes();
+	checkAssert();
+	checkMethods();
 
 	ICMutableBool *flag = [[ICMutableBool alloc] init];
 	expect(!flag.boolValue, "flag starts off");

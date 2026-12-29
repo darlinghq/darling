@@ -270,11 +270,15 @@ add_test(NAME classic_blocks COMMAND test_classic_blocks)
 add_library(classic_zone STATIC classic_zone.c)
 target_include_directories(classic_zone PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(classic_zone PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
+if (CLASSIC_ZONE_CHECK)  # the option of LaunchCFMApp
+	target_compile_definitions(classic_zone PUBLIC CLASSIC_ZONE_CHECK)
+endif ()
 add_executable(test_classic_zone ${CLASSIC_TESTS}/check_zone.c)
 target_compile_options(test_classic_zone PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
 target_include_directories(test_classic_zone PRIVATE ${CLASSIC_TESTS})
-target_link_libraries(test_classic_zone PRIVATE classic_zone classic_image)
+target_link_libraries(test_classic_zone PRIVATE classic_zone classic_image pthread)
 add_test(NAME classic_zone COMMAND test_classic_zone)
+set_tests_properties(classic_zone PROPERTIES TIMEOUT 120)
 
 # The decoder of classic QuickDraw region data (QD's QDClassicRegion.h).
 add_executable(test_classic_region ${CLASSIC_TESTS}/check_classic_region.c)
@@ -287,6 +291,9 @@ add_library(classic_mem STATIC classic_mem.c classic_ppcmem.c classic_zone.c cla
 target_include_directories(classic_mem PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(classic_mem PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
 target_link_libraries(classic_mem PUBLIC classic_blocks classic_image classic_glue classic_grafport)
+if (CLASSIC_ZONE_CHECK)
+	target_compile_definitions(classic_mem PUBLIC CLASSIC_ZONE_CHECK)
+endif ()
 
 # Shadow GrafPort and CGrafPort manager (plan task T1a).
 add_library(classic_grafport STATIC classic_grafport.c classic_grafport_traps.c classic_grafport_sync.c classic_qdprocs.c)
@@ -367,10 +374,15 @@ target_link_libraries(test_classic_files PRIVATE classic_mem)
 add_test(NAME classic_files COMMAND test_classic_files)
 
 # DRVR resources and Desk Manager dispatch on a synthetic driver resource and guest memory.
-add_executable(test_classic_driver ${CLASSIC_TESTS}/check_driver.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_driver.c)
+add_executable(test_classic_driver ${CLASSIC_TESTS}/check_driver.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_driver.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_floppy.c)
 target_compile_options(test_classic_driver PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
-target_include_directories(test_classic_driver PRIVATE ${CLASSIC_TESTS} ${CMAKE_CURRENT_SOURCE_DIR})
+target_include_directories(test_classic_driver PRIVATE ${CLASSIC_TESTS} ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/src/external/darling-dmg/include)
 add_test(NAME classic_driver COMMAND test_classic_driver)
+# The Disk Driver (classic_floppy.c) on tracks made by the test: good, damaged, missing and doubled sectors.
+add_executable(test_classic_floppy ${CLASSIC_TESTS}/check_floppy.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_floppy.c)
+target_compile_options(test_classic_floppy PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_classic_floppy PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_SOURCE_DIR}/src/external/darling-dmg/include)
+add_test(NAME classic_floppy COMMAND test_classic_floppy)
 # The Sound Driver (classic_sounddrv.c): the synthesizers' records rendered and measured, the Device Manager calls and the volume, with the hardware ticked by hand.
 add_executable(test_classic_sounddrv ${CLASSIC_TESTS}/check_sounddrv.c ${CMAKE_CURRENT_SOURCE_DIR}/classic_sounddrv.c)
 target_compile_options(test_classic_sounddrv PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
