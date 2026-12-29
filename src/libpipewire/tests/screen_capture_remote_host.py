@@ -59,8 +59,16 @@ static void *hang_up(void *listener)
 	return NULL;
 }
 
+/* How often it has been called, once the last call has been counted. */
+static int calls(int *bus)
+{
+	usleep(100000);
+	return __atomic_load_n(&bus[1], __ATOMIC_SEQ_CST);
+}
+
 int main(int argc, char **argv)
 {
+	int own;
 	struct darling_pw_stream_config config = { .media = DARLING_PW_MEDIA_VIDEO, .capture = 1, .name = "test",
 		.role = "Screen", .rgb_only = 1, .start_inactive = 1 };
 	struct darling_pw_stream *streams[2] = { NULL, NULL };
@@ -75,14 +83,17 @@ int main(int argc, char **argv)
 	snprintf(variable, sizeof(variable), "unix:path=%s/bus", argv[1]);
 	setenv("DBUS_SESSION_BUS_ADDRESS", variable, 1);
 
-	/* No daemon where it has to be: the portal is not asked. */
+	/* libpipewire can ask the bus on its own (its real-time module does). */
 	setenv("XDG_RUNTIME_DIR", argv[2], 1);
+	CHECK(!darling_pw_can_connect());
+	own = calls(bus);
+	/* No daemon where it has to be: the portal is not asked. */
 	CHECK(!darling_screen_capture_available());
-	CHECK(__atomic_load_n(&bus[1], __ATOMIC_SEQ_CST) == 0);
+	CHECK(calls(bus) == 2 * own);
 	/* No place to look for one: the portal is asked. */
 	unsetenv("XDG_RUNTIME_DIR");
 	CHECK(!darling_screen_capture_available());
-	CHECK(__atomic_load_n(&bus[1], __ATOMIC_SEQ_CST) > 0);
+	CHECK(calls(bus) > 2 * own);
 
 	/* The streams are on the portal's connections, two at the same time. */
 	for (int i = 0; i < 2; i++)
