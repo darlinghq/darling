@@ -17,25 +17,24 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#import <WebKit/WKSecurityOrigin.h>
-#import <darling-stub-forwarding.h>
+#import "WKNavigationValues.h"
+#import <objc/runtime.h>
+
+static char schemeKey, hostKey, portKey;
 
 @implementation WKSecurityOrigin
 
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+- (instancetype)_initWithURL:(NSURL *)URL {
+    if ((self = [super init])) {
+        objc_setAssociatedObject(self, &schemeKey, URL.scheme.lowercaseString ?: @"", OBJC_ASSOCIATION_COPY_NONATOMIC);
+        objc_setAssociatedObject(self, &hostKey, URL.host.lowercaseString ?: @"", OBJC_ASSOCIATION_COPY_NONATOMIC);
+        objc_setAssociatedObject(self, &portKey, URL.port, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    return self;
 }
 
-- (void)forwardInvocation:(NSInvocation *)anInvocation {
-    DarlingStubForwardInvocation(self, anInvocation);
-}
-
-+ (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
-}
-
-+ (void)forwardInvocation:(NSInvocation *)anInvocation {
-    DarlingStubForwardInvocation(self, anInvocation);
-}
+- (NSString *)protocol { return objc_getAssociatedObject(self, &schemeKey); }
+- (NSString *)host { return objc_getAssociatedObject(self, &hostKey); }
+- (NSInteger)port { return [objc_getAssociatedObject(self, &portKey) integerValue]; }
 
 @end

@@ -18,6 +18,7 @@
 */
 
 #import <WebKit/WKWebViewConfiguration.h>
+#import <WebKit/WKWebView.h>
 #import "WKStubForwarding.h"
 
 // The new implementation is 64-bit only, like WebKit2 on macOS; the 32-bit slice keeps the stub.
@@ -48,7 +49,20 @@
         _userContentController = [WKUserContentController new];
         _websiteDataStore = [WKWebsiteDataStore defaultDataStore];
         _defaultWebpagePreferences = [WKWebpagePreferences new];
+        _allowsAirPlayForMediaPlayback = YES;
         _allowsPictureInPictureMediaPlayback = YES;
+        _showsSystemScreenTimeBlockingView = YES;
+        _upgradeKnownHostsToHTTPS = YES;
+#ifdef DARLING_WEBKIT_UIKIT
+        _mediaTypesRequiringUserActionForPlayback = WKAudiovisualMediaTypeAudio;
+        _writingToolsBehavior = UIWritingToolsBehaviorLimited;
+#else
+        // This framework provides the setting on every supported deployment target.
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunguarded-availability-new"
+        _writingToolsBehavior = NSWritingToolsBehaviorLimited;
+#pragma clang diagnostic pop
+#endif
         _schemeHandlers = [NSMutableDictionary new];
     }
     return self;
@@ -71,7 +85,99 @@
     copy.limitsNavigationsToAppBoundDomains = _limitsNavigationsToAppBoundDomains;
     [copy->_schemeHandlers addEntriesFromDictionary:_schemeHandlers];
     copy->_allowUniversalAccess = _allowUniversalAccess;
+    copy->_webExtensionController = _webExtensionController;
+    copy->_showsSystemScreenTimeBlockingView = _showsSystemScreenTimeBlockingView;
+    copy->_upgradeKnownHostsToHTTPS = _upgradeKnownHostsToHTTPS;
+    copy->_allowsInlinePredictions = _allowsInlinePredictions;
+    copy->_supportsAdaptiveImageGlyph = _supportsAdaptiveImageGlyph;
+    copy->_writingToolsBehavior = _writingToolsBehavior;
+#ifdef DARLING_WEBKIT_UIKIT
+    copy->_dataDetectorTypes = _dataDetectorTypes;
+    copy->_ignoresViewportScaleLimits = _ignoresViewportScaleLimits;
+#else
+    copy->_userInterfaceDirectionPolicy = _userInterfaceDirectionPolicy;
+#endif
     return copy;
+}
+
+- (void)setDefaultWebpagePreferences:(WKWebpagePreferences *)preferences {
+    _defaultWebpagePreferences = preferences ? [preferences copy] : [WKWebpagePreferences new];
+}
+
+#ifdef DARLING_WEBKIT_UIKIT
+- (WKSelectionGranularity)selectionGranularity { return WKSelectionGranularityCharacter; }
+- (void)setSelectionGranularity:(WKSelectionGranularity)granularity {}
+
+- (BOOL)mediaPlaybackRequiresUserAction {
+    return _mediaTypesRequiringUserActionForPlayback == WKAudiovisualMediaTypeAll;
+}
+
+- (void)setMediaPlaybackRequiresUserAction:(BOOL)requiresGesture {
+    self.mediaTypesRequiringUserActionForPlayback = requiresGesture ? WKAudiovisualMediaTypeAll : WKAudiovisualMediaTypeNone;
+}
+
+- (BOOL)requiresUserActionForMediaPlayback { return self.mediaPlaybackRequiresUserAction; }
+- (void)setRequiresUserActionForMediaPlayback:(BOOL)requiresGesture { self.mediaPlaybackRequiresUserAction = requiresGesture; }
+- (BOOL)mediaPlaybackAllowsAirPlay { return self.allowsAirPlayForMediaPlayback; }
+- (void)setMediaPlaybackAllowsAirPlay:(BOOL)allowsAirPlay { self.allowsAirPlayForMediaPlayback = allowsAirPlay; }
+#endif
+
+static NSArray<NSString *> *boolConfigurationKeys(void) {
+    return @[@"suppressesIncrementalRendering", @"allowsAirPlayForMediaPlayback",
+        @"showsSystemScreenTimeBlockingView", @"upgradeKnownHostsToHTTPS",
+        @"limitsNavigationsToAppBoundDomains", @"allowsInlinePredictions", @"supportsAdaptiveImageGlyph",
+        @"allowsInlineMediaPlayback", @"allowsPictureInPictureMediaPlayback",
+#ifdef DARLING_WEBKIT_UIKIT
+        @"ignoresViewportScaleLimits",
+#endif
+    ];
+}
+
+static NSArray<NSString *> *integerConfigurationKeys(void) {
+    return @[@"mediaTypesRequiringUserActionForPlayback", @"writingToolsBehavior",
+#ifdef DARLING_WEBKIT_UIKIT
+        @"dataDetectorTypes",
+#else
+        @"userInterfaceDirectionPolicy",
+#endif
+    ];
+}
+
++ (BOOL)supportsSecureCoding { return YES; }
+
+- (void)encodeWithCoder:(NSCoder *)coder {
+    [coder encodeObject:_processPool forKey:@"processPool"];
+    [coder encodeObject:_preferences forKey:@"preferences"];
+    [coder encodeObject:_userContentController forKey:@"userContentController"];
+    [coder encodeObject:_websiteDataStore forKey:@"websiteDataStore"];
+    [coder encodeObject:_applicationNameForUserAgent forKey:@"applicationNameForUserAgent"];
+    for (NSString *key in boolConfigurationKeys()) {
+        [coder encodeBool:[[self valueForKey:key] boolValue] forKey:key];
+    }
+    for (NSString *key in integerConfigurationKeys()) {
+        [coder encodeInteger:[[self valueForKey:key] integerValue] forKey:key];
+    }
+}
+
+- (instancetype)initWithCoder:(NSCoder *)coder {
+    if ((self = [self init])) {
+        _processPool = [coder decodeObjectOfClass:[WKProcessPool class] forKey:@"processPool"] ?: _processPool;
+        _preferences = [coder decodeObjectOfClass:[WKPreferences class] forKey:@"preferences"] ?: _preferences;
+        _userContentController = [coder decodeObjectOfClass:[WKUserContentController class] forKey:@"userContentController"] ?: _userContentController;
+        _websiteDataStore = [coder decodeObjectOfClass:[WKWebsiteDataStore class] forKey:@"websiteDataStore"] ?: _websiteDataStore;
+        _applicationNameForUserAgent = [[coder decodeObjectOfClass:[NSString class] forKey:@"applicationNameForUserAgent"] copy];
+        for (NSString *key in boolConfigurationKeys()) {
+            if ([coder containsValueForKey:key]) {
+                [self setValue:[NSNumber numberWithBool:[coder decodeBoolForKey:key]] forKey:key];
+            }
+        }
+        for (NSString *key in integerConfigurationKeys()) {
+            if ([coder containsValueForKey:key]) {
+                [self setValue:[NSNumber numberWithInteger:[coder decodeIntegerForKey:key]] forKey:key];
+            }
+        }
+    }
+    return self;
 }
 
 - (void)setURLSchemeHandler:(id <WKURLSchemeHandler>)urlSchemeHandler forURLScheme:(NSString *)urlScheme {
@@ -92,8 +198,6 @@
 - (BOOL)_allowUniversalAccessFromFileURLs { return _allowUniversalAccess; }
 - (void)_setAllowUniversalAccessFromFileURLs:(BOOL)flag { _allowUniversalAccess = flag; }
 
-WK_FORWARD_UNIMPLEMENTED_SELECTORS
-
 @end
 
 #else
@@ -102,6 +206,7 @@ WK_FORWARD_UNIMPLEMENTED_SELECTORS
 // header's, which has none) and manual reference counting: the values are associated objects.
 #pragma clang diagnostic ignored "-Wobjc-property-implementation"
 #pragma clang diagnostic ignored "-Wincomplete-implementation"
+#pragma clang diagnostic ignored "-Wprotocol"
 #import <objc/runtime.h>
 
 static char kProcessPool, kPreferences, kContentController, kDataStore, kSchemeHandlers, kApplicationName,

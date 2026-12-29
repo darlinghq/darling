@@ -24,6 +24,7 @@
 #import <AppKit/AppKit.h>
 #import "WKRHostedView.h"
 #import "WKRModernHostedView.h"
+#import <WebKit/WKWebsiteDataStore.h>
 #import "WKRRunnerDownload.h"
 #import "WKRCookies.h"
 #include <stdatomic.h>
@@ -88,6 +89,33 @@ static void quit(void)
     exit(0);
 }
 
+static WKWebsiteDataStore *dataStoreForCatalyst(NSString *name, BOOL persistent)
+{
+    if (!name) {
+        return persistent ? WKWebsiteDataStore.defaultDataStore : nil;
+    }
+    NSUUID *identifier = [[NSUUID alloc] initWithUUIDString:name];
+    if (!identifier) {
+        return nil;
+    }
+    if (persistent) {
+        if (@available(macOS 14.0, *)) {
+            return [WKWebsiteDataStore dataStoreForIdentifier:identifier];
+        }
+        return nil;
+    }
+    static NSMutableDictionary<NSUUID *, WKWebsiteDataStore *> *transientStores;
+    if (!transientStores) {
+        transientStores = [NSMutableDictionary new];
+    }
+    WKWebsiteDataStore *store = transientStores[identifier];
+    if (!store) {
+        store = [WKWebsiteDataStore nonPersistentDataStore];
+        transientStores[identifier] = store;
+    }
+    return store;
+}
+
 static void handleViewCreate(WKRChannel *channel, WKRMessage *message)
 {
     WKRReader *r = &message->body;
@@ -102,6 +130,16 @@ static void handleViewCreate(WKRChannel *channel, WKRMessage *message)
     if (r->failed || message->header.viewID == 0 || gViews[key] != nil) {
         WKRChannelReplyStatus(channel, message, WKR_STATUS_BAD_MESSAGE);
         return;
+    }
+    if (message->msgID == WKR_MSG_VIEW_CREATE_CATALYST) {
+        BOOL persistent = WKRReadU32(r) != 0;
+        NSString *identifier = stringFromReader(r);
+        WKWebsiteDataStore *store = r->failed ? nil : dataStoreForCatalyst(identifier, persistent);
+        if (!store || kind != WKR_VIEW_KIND_MODERN) {
+            WKRChannelReplyStatus(channel, message, WKR_STATUS_BAD_MESSAGE);
+            return;
+        }
+        [WKRModernHostedView prepareWebsiteDataStore:store];
     }
     // The reply goes first: the view's first surface follows it.
     WKRChannelReplyStatus(channel, message, WKR_STATUS_OK);
@@ -138,6 +176,7 @@ static void handleMessage(WKRChannel *channel, WKRMessage *message, void *contex
             quit();
             return;
         case WKR_MSG_VIEW_CREATE:
+        case WKR_MSG_VIEW_CREATE_CATALYST:
             handleViewCreate(channel, message);
             return;
         case WKR_MSG_VIEW_DESTROY: {

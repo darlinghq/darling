@@ -17,11 +17,49 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#import <Foundation/Foundation.h>
 #import <WebKit/WKFindConfiguration.h>
-#import "WKStubForwarding.h"
+#import <WebKit/WKFindResult.h>
+#import <objc/runtime.h>
+
+static char backwardsKey, caseSensitiveKey, noWrapKey, matchFoundKey;
 
 @implementation WKFindConfiguration
 
-WK_FORWARD_UNIMPLEMENTED_SELECTORS
+- (BOOL)backwards { return [objc_getAssociatedObject(self, &backwardsKey) boolValue]; }
+- (void)setBackwards:(BOOL)value {
+    objc_setAssociatedObject(self, &backwardsKey, [NSNumber numberWithBool:value], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+- (BOOL)caseSensitive { return [objc_getAssociatedObject(self, &caseSensitiveKey) boolValue]; }
+- (void)setCaseSensitive:(BOOL)value {
+    objc_setAssociatedObject(self, &caseSensitiveKey, [NSNumber numberWithBool:value], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+- (BOOL)wraps { return ![objc_getAssociatedObject(self, &noWrapKey) boolValue]; }
+- (void)setWraps:(BOOL)value {
+    objc_setAssociatedObject(self, &noWrapKey, [NSNumber numberWithBool:!value], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
+
+- (id)copyWithZone:(NSZone *)zone {
+    WKFindConfiguration *copy = [[[self class] allocWithZone:zone] init];
+    copy.backwards = self.backwards;
+    copy.caseSensitive = self.caseSensitive;
+    copy.wraps = self.wraps;
+    return copy;
+}
+
+@end
+
+@implementation WKFindResult
+
+- (instancetype)_initWithMatchFound:(BOOL)found {
+    if ((self = [super init])) {
+        objc_setAssociatedObject(self, &matchFoundKey, [NSNumber numberWithBool:found], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    return self;
+}
+
+- (BOOL)matchFound { return [objc_getAssociatedObject(self, &matchFoundKey) boolValue]; }
 
 @end
