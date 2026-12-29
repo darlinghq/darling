@@ -36,9 +36,21 @@
 static NSMutableDictionary *gOverlays; // window pointer string -> overlay view
 static NSTimer *gTimer;
 
+// Whether a view is of the named class; classes this AppKit does not have are never matched.
+static BOOL UIDIsKindOfNamed(NSView *view, NSString *name) {
+    Class cls = NSClassFromString(name);
+    return cls != Nil && [view isKindOfClass: cls];
+}
+
 // Kind label of a view for colouring: button, text, label, image, scroll or custom.
 static NSString *UIDKindOf(NSView *view) {
-    if ([view isKindOfClass: [NSButton class]] || [view isKindOfClass: [NSSegmentedControl class]]) return @"button";
+    if ([view isKindOfClass: [NSPopUpButton class]]) return @"popup";
+    if ([view isKindOfClass: [NSSegmentedControl class]]) return @"segmented";
+    if (UIDIsKindOfNamed(view, @"NSSlider")) return @"slider";
+    if (UIDIsKindOfNamed(view, @"NSStepper")) return @"stepper";
+    if (UIDIsKindOfNamed(view, @"NSProgressIndicator")) return @"progress";
+    if (UIDIsKindOfNamed(view, @"NSTableView") || UIDIsKindOfNamed(view, @"NSOutlineView")) return @"table";
+    if ([view isKindOfClass: [NSButton class]]) return @"button";
     if ([view isKindOfClass: [NSTextView class]]) return @"text";
     if ([view isKindOfClass: [NSTextField class]]) return [(NSTextField *) view isEditable] ? @"text" : @"label";
     if ([view isKindOfClass: [NSImageView class]]) return @"image";
@@ -54,6 +66,12 @@ static NSColor *UIDKindColor(NSString *kind) {
     if ([kind isEqualToString: @"label"]) return [NSColor colorWithCalibratedRed: 0.5 green: 0.5 blue: 0.5 alpha: 1.0];
     if ([kind isEqualToString: @"image"]) return [NSColor colorWithCalibratedRed: 1.0 green: 0.55 blue: 0.0 alpha: 1.0];
     if ([kind isEqualToString: @"scroll"]) return [NSColor colorWithCalibratedRed: 0.6 green: 0.2 blue: 0.8 alpha: 1.0];
+    if ([kind isEqualToString: @"popup"]) return [NSColor colorWithCalibratedRed: 0.0 green: 0.75 blue: 1.0 alpha: 1.0];
+    if ([kind isEqualToString: @"segmented"]) return [NSColor colorWithCalibratedRed: 0.35 green: 0.3 blue: 0.9 alpha: 1.0];
+    if ([kind isEqualToString: @"slider"]) return [NSColor colorWithCalibratedRed: 0.95 green: 0.3 blue: 0.6 alpha: 1.0];
+    if ([kind isEqualToString: @"stepper"]) return [NSColor colorWithCalibratedRed: 0.7 green: 0.45 blue: 0.2 alpha: 1.0];
+    if ([kind isEqualToString: @"progress"]) return [NSColor colorWithCalibratedRed: 0.4 green: 0.8 blue: 0.4 alpha: 1.0];
+    if ([kind isEqualToString: @"table"]) return [NSColor colorWithCalibratedRed: 0.3 green: 0.3 blue: 0.3 alpha: 1.0];
     if ([kind isEqualToString: @"box"]) return [NSColor colorWithCalibratedRed: 0.0 green: 0.65 blue: 0.65 alpha: 1.0];
     if ([kind isEqualToString: @"hidden"]) return [NSColor colorWithCalibratedRed: 1.0 green: 0.0 blue: 0.0 alpha: 1.0];
     return [NSColor colorWithCalibratedRed: 0.9 green: 0.8 blue: 0.0 alpha: 1.0];
@@ -165,7 +183,7 @@ NSString *UIDCmdHighlight(UIDArgs *args, NSString **err) {
     }
     if ([sub isEqualToString: @"off"]) return [NSString stringWithFormat: @"removed %lu overlay(s)\n", (unsigned long) UIDRemoveOverlays(only)];
     if ([sub isEqualToString: @"status"]) {
-        return [NSString stringWithFormat: @"%lu overlay(s) active (kinds: button text label image scroll box custom hidden)\n", (unsigned long) [gOverlays count]];
+        return [NSString stringWithFormat: @"%lu overlay(s) active (kinds: button text label image scroll box popup segmented slider stepper progress table custom hidden)\n", (unsigned long) [gOverlays count]];
     }
     if (![sub isEqualToString: @"on"] && ![sub isEqualToString: @"view"] && ![sub isEqualToString: @"class"] && ![sub isEqualToString: @"at"]) {
         if (err) *err = @"usage: highlight on [kind ...] [--outline] [--no-labels] [--window=N] | highlight view <viewid> | highlight class <ClassName> [--subclasses] | highlight at <x> <y> | highlight off | highlight status";
@@ -179,7 +197,7 @@ NSString *UIDCmdHighlight(UIDArgs *args, NSString **err) {
     config->subclasses = [args->flags containsObject: @"subclasses"];
     config->outline = [args->flags containsObject: @"outline"];
     config->labels = ![args->flags containsObject: @"no-labels"];
-    NSArray *allKinds = @[@"button", @"text", @"label", @"image", @"scroll", @"box", @"custom", @"hidden"];
+    NSArray *allKinds = @[@"button", @"text", @"label", @"image", @"scroll", @"box", @"popup", @"segmented", @"slider", @"stepper", @"progress", @"table", @"custom", @"hidden"];
     NSArray *extra = [p subarrayWithRange: NSMakeRange(1, [p count] - 1)];
     if ([sub isEqualToString: @"view"]) {
         if ([extra count] != 1) {
