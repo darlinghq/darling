@@ -85,6 +85,10 @@ int main(void)
 	CHECK(PBHGetVInfoSync(&vol) == noErr);
 	CHECK(vol.volumeParam.ioVDrvInfo == 1 && vol.volumeParam.ioVDRefNum == 0);
 
+	// UnmountVol: a volume that is not there, and the startup volume, which cannot be taken away
+	CHECK(UnmountVol(NULL, -32000) == nsvErr);
+	CHECK(UnmountVol(NULL, -100) == fBsyErr);
+
 	if (failures == 0)
 		printf("file_manager_classic_volume: OK\n");
 	return failures != 0;

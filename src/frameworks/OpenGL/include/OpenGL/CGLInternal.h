@@ -32,6 +32,8 @@ CGL_EXPORT void CGLDestroyWindow(CGLWindowRef window);
 // observes it, so that a client that swaps through CGL directly, not through
 // AppKit, is presented too.
 #define kCGLWindowDidSwapNotification CFSTR("CGLWindowDidSwapNotification")
+// Posted once, before the first swap of the CGL window of the native window.
+#define kCGLWindowWillFirstSwapNotification CFSTR("CGLWindowWillFirstSwapNotification")
 
 // Refresh rate of the output the context presents on, in millihertz (the unit
 // wl_output reports). A Wayland context keeps its swap interval in software
