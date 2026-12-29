@@ -2,8 +2,7 @@
 //
 // This file is part of Darling. Darling is free software under the GNU General Public License, version 3 or later.
 //
-// UIImageReader, UITextItem / UITextItemMenuConfiguration Swift overlays, UITextView.selectedRanges,
-// and UIViewController.setContentScrollView(_:).
+// UIImageReader, UITextItem / UITextItemMenuConfiguration Swift overlays, and UITextView.selectedRanges.
 
 import CoreGraphics
 import Foundation
@@ -99,11 +98,5 @@ extension UITextView {
     public var selectedRanges: [NSRange] {
         get { __selectedRanges.map { $0.rangeValue() } }
         set { __selectedRanges = newValue.map { NSValue(range: $0) } }
-    }
-}
-
-extension UIViewController {
-    public func setContentScrollView(_ scrollView: UIScrollView?) {
-        setContentScrollView(scrollView, for: .all)
     }
 }

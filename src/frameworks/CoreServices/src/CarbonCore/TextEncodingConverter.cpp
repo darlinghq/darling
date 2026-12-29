@@ -18,27 +18,49 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 #include <CarbonCore/TextEncodingConverter.h>
+#include <CarbonCore/UnicodeConverter.h>
+#include <algorithm>
+#include <new>
+#include <vector>
 #include <unicode/ucnv.h>
 #include <unicode/normalizer2.h>
 #include <CarbonCore/MacErrors.h>
 #include <CarbonCore/MacMemory.h>
 #include <ctype.h>
 #include <string.h>
+#include "TextEncodingInternal.h"
 
 struct OpaqueTECObjectRef
 {
 	UConverter* inputConverter;
 	UConverter* outputConverter;
+#if !__LP64__
+	TextEncoding inputEncoding;
+	TextEncoding outputEncoding;
+	std::vector<TextEncoding> path;
+	std::vector<TECObjectRef> stages;
+	std::vector<UInt8> pendingOutput;
+	size_t outputOffset = 0;
+	size_t flushStage = 0;
+	UnicodeToTextRunInfo runConverter = nullptr;
+#endif
 	const UNormalizer2* normalizer;
+	std::vector<UChar> normalizationTail;
+	std::vector<UChar> normalized;
+	size_t normalizedOffset = 0;
+	bool normalizationFlushed = false;
 	UChar buffer[4096];
 	size_t bufferUsed;
+	UChar* pivotSource;
+	UChar* pivotTarget;
+	OptionBits options = 0;
 };
 
 // The Unicode bases name a version of the standard (kTextEncodingUnicodeV2_0 and its like); the converter is the same for all.
 // QUIRK: the bases accepted are not the ones of the constants alone: 0x101 (kTextEncodingUnicodeV1_1) is refused, and versions
 // past the headers' last are accepted. Observed on Mac OS X 10.14.4 (i386, tier 2): every base from 0x100 to 0x12F, as source
 // and destination. Test: tests/src/carbon_tec_unicode_versions.c
-static bool isUnicodeVersionBase(TextEncodingBase base)
+bool isUnicodeVersionBase(TextEncodingBase base)
 {
 	static const TextEncodingBase versions[] = { 0x100, 0x103, 0x104, 0x105, 0x106, 0x108, 0x10a, 0x10b, 0x10d, 0x10e,
 		0x110, 0x111, 0x112, 0x113, 0x114, 0x115 };
@@ -110,6 +132,12 @@ static UConverter* createConverter(TextEncodingBase base, TextEncodingFormat for
 			return ucnv_open("ISO-8859-1", &error);
 		case kTextEncodingWindowsLatin1:
 			return ucnv_open("windows-1252", &error);
+		case kTextEncodingISO_2022_JP:
+			return ucnv_open("ISO-2022-JP", &error);
+		case kTextEncodingShiftJIS:
+			return ucnv_open("Shift_JIS", &error);
+		case kTextEncodingEUC_JP:
+			return ucnv_open("EUC-JP", &error);
 		case kTextEncodingUS_ASCII:
 			return ucnv_open("US-ASCII", &error);
 		default:
@@ -126,12 +154,22 @@ static void unpackEncoding(TextEncoding enc, TextEncodingBase* base, TextEncodin
 
 OSStatus TECCreateConverter(TECObjectRef *newEncodingConverter, TextEncoding inputEncoding, TextEncoding outputEncoding)
 {
+	if (!newEncodingConverter)
+		return paramErr;
 	TextEncodingFormat format;
 	TextEncodingBase base;
 	TextEncodingVariant variant;
-	OpaqueTECObjectRef* obj = new OpaqueTECObjectRef;
+	*newEncodingConverter = nullptr;
+	OpaqueTECObjectRef* obj = new (std::nothrow) OpaqueTECObjectRef{};
+	if (!obj)
+		return memFullErr;
+	obj->pivotTarget = obj->pivotSource = obj->buffer;
 
 	obj->inputConverter = obj->outputConverter = NULL;
+#if !__LP64__
+	obj->inputEncoding = inputEncoding;
+	obj->outputEncoding = outputEncoding;
+#endif
 	obj->normalizer = NULL;
 	obj->bufferUsed = 0;
 
@@ -155,7 +193,7 @@ OSStatus TECCreateConverter(TECObjectRef *newEncodingConverter, TextEncoding inp
 		return kTextUnsupportedEncodingErr;
 	}
 
-	if (base == kTextEncodingUnicodeDefault)
+	if (isUnicodeVersionBase(base))
 	{
 		switch (variant)
 		{
@@ -173,11 +211,13 @@ OSStatus TECCreateConverter(TECObjectRef *newEncodingConverter, TextEncoding inp
 				obj->normalizer = unorm2_getNFCInstance(&error);
 				break; 
 			}
+			// ICU's canonical forms provide the normalization. The HFS-specific exclusions are unavailable here.
 			case kUnicodeHFSPlusDecompVariant:
 			case kUnicodeHFSPlusCompVariant:
 			{
 				UErrorCode error = U_ZERO_ERROR;
-				obj->normalizer = unorm2_getNFKDInstance(&error);
+				obj->normalizer = variant == kUnicodeHFSPlusDecompVariant
+					? unorm2_getNFDInstance(&error) : unorm2_getNFCInstance(&error);
 				break;
 			}
 		}
@@ -187,87 +227,230 @@ OSStatus TECCreateConverter(TECObjectRef *newEncodingConverter, TextEncoding inp
 	return noErr;
 }
 
-OSStatus TECConvertText(TECObjectRef encodingConverter, ConstTextPtr inputBuffer,
-		ByteCount inputBufferLength, ByteCount *actualInputLength,
-		TextPtr outputBuffer, ByteCount outputBufferLength, ByteCount *actualOutputLength)
+static UErrorCode convertNormalized(TECObjectRef converter, const char*& source, const char* limit,
+	char*& output, const char* outputLimit, bool flush)
 {
-	if (actualInputLength != NULL)
-		*actualInputLength = 0;
-	if (actualOutputLength != NULL)
-		*actualOutputLength = 0;
-
-	while (outputBufferLength > 0)
+	for (;;)
 	{
-		if (encodingConverter->bufferUsed > 0)
+		auto& normalized = converter->normalized;
+		const UChar empty = 0;
+		const UChar* first = normalized.empty() ? &empty : normalized.data();
+		const UChar* next = first + converter->normalizedOffset;
+		UErrorCode error = U_ZERO_ERROR;
+		ucnv_fromUnicode(converter->outputConverter, &output, outputLimit, &next, first + normalized.size(),
+			nullptr, converter->normalizationFlushed, &error);
+		if (U_FAILURE(error))
 		{
-			// flush buffer
-			UErrorCode error = U_ZERO_ERROR;
-			char* target = (char*) outputBuffer;
-			const UChar* source = encodingConverter->buffer;
-			ByteCount inputUsed;
+			converter->normalizedOffset = next - first;
+			return error;
+		}
+		converter->normalizedOffset = 0;
+		normalized.clear();
+		if (converter->normalizationFlushed)
+		{
+			converter->normalizationFlushed = false;
+			return U_ZERO_ERROR;
+		}
 
-			ucnv_fromUnicode(encodingConverter->outputConverter,
-					&target, target + outputBufferLength,
-					&source, source + encodingConverter->bufferUsed,
-					NULL, false, &error);
+		UChar decoded[512];
+		UChar* decodedEnd = decoded;
+		ucnv_toUnicode(converter->inputConverter, &decodedEnd, decoded + sizeof(decoded) / sizeof(*decoded),
+			&source, limit, nullptr, flush, &error);
+		// Keep what was decoded ahead of an error: the input it came from is already consumed.
+		auto& tail = converter->normalizationTail;
+		tail.insert(tail.end(), decoded, decodedEnd);
+		if (U_FAILURE(error) && error != U_BUFFER_OVERFLOW_ERROR)
+			return error;
+		converter->normalizationFlushed = flush && error != U_BUFFER_OVERFLOW_ERROR;
 
-			if (error != U_ZERO_ERROR && error != U_BUFFER_OVERFLOW_ERROR)
-				return paramErr;
-
-			ByteCount bytesWritten = target - ((char*)outputBuffer);
-			if (actualOutputLength != NULL)
-				*actualOutputLength += bytesWritten;
-
-			inputUsed = source - encodingConverter->buffer;
-			if (inputUsed < encodingConverter->bufferUsed)
+		// Keep the last normalization segment until another boundary or the end of the stream.
+		size_t cut = 0;
+		if (converter->normalizationFlushed)
+			cut = tail.size();
+		else if (!tail.empty())
+		{
+			size_t i = tail.size();
+			if (U16_IS_LEAD(tail.back()))
+				--i;
+			while (i)
 			{
-				memmove(encodingConverter->buffer,
-						encodingConverter->buffer + inputUsed,
-						(encodingConverter->bufferUsed - inputUsed) * sizeof(UChar));
+				UChar32 scalar;
+				U16_PREV(tail.data(), 0, i, scalar);
+				if (unorm2_hasBoundaryBefore(converter->normalizer, scalar))
+				{
+					cut = i;
+					break;
+				}
 			}
-			encodingConverter->bufferUsed -= inputUsed;
-			outputBuffer += bytesWritten;
-			outputBufferLength -= bytesWritten;
-
-			if (error == U_BUFFER_OVERFLOW_ERROR)
-				break;
 		}
 
-		if (inputBufferLength <= 0)
-			break;
-
-		// Consume input
+		if (cut)
 		{
-			UChar* target = encodingConverter->buffer + encodingConverter->bufferUsed;
-			const char* source = (const char*) inputBuffer;
-			UErrorCode error = U_ZERO_ERROR;
-
-			ucnv_toUnicode(encodingConverter->inputConverter,
-					&target, encodingConverter->buffer + (sizeof(encodingConverter->buffer) / sizeof(encodingConverter->buffer[0])),
-					&source, source + inputBufferLength,
-					NULL, false, &error);
-
-			if (error != U_ZERO_ERROR && error != U_BUFFER_OVERFLOW_ERROR)
-				return paramErr;
-
-			encodingConverter->bufferUsed += target - (encodingConverter->buffer + encodingConverter->bufferUsed);
-			ByteCount inConsumed = source - ((const char*)inputBuffer);
-			if (actualInputLength != NULL)
-				*actualInputLength += inConsumed;
-			inputBufferLength -= inConsumed;
-			inputBuffer = (ConstTextPtr) source;
+			UErrorCode sizing = U_ZERO_ERROR;
+			int32_t count = unorm2_normalize(converter->normalizer, tail.data(), cut, nullptr, 0, &sizing);
+			if (U_FAILURE(sizing) && sizing != U_BUFFER_OVERFLOW_ERROR)
+				return sizing;
+			normalized.resize(count);
+			sizing = U_ZERO_ERROR;
+			unorm2_normalize(converter->normalizer, tail.data(), cut, normalized.data(), count, &sizing);
+			if (U_FAILURE(sizing))
+				return sizing;
+			tail.erase(tail.begin(), tail.begin() + cut);
 		}
-
-		// TODO: normalize
-		// Normalization may cause the data to no longer fit into our internal buffer :-/
+		else if (!converter->normalizationFlushed && error != U_BUFFER_OVERFLOW_ERROR)
+			return U_ZERO_ERROR;
 	}
-
-	return noErr;
 }
 
-OSStatus TECFlushText(TECObjectRef encodingConverter, TextPtr outputBuffer, ByteCount outputBufferLength, ByteCount *actualOutputLength)
+static OSStatus convertStage(TECObjectRef converter, ConstTextPtr input, ByteCount length, ByteCount* read,
+	TextPtr output, ByteCount capacity, ByteCount* written, bool flush)
 {
-	return TECConvertText(encodingConverter, NULL, 0, NULL, outputBuffer, outputBufferLength, actualOutputLength);
+	char empty = 0;
+	const char* source = input ? reinterpret_cast<const char*>(input) : &empty;
+	const char* start = source;
+	char* target = output ? reinterpret_cast<char*>(output) : &empty;
+	char* outStart = target;
+	UErrorCode error = U_ZERO_ERROR;
+	if (converter->normalizer)
+	{
+		try
+		{
+			error = convertNormalized(converter, source, start + length, target, outStart + capacity, flush);
+		}
+		catch (const std::bad_alloc&)
+		{
+			error = U_MEMORY_ALLOCATION_ERROR;
+		}
+	}
+	else
+		ucnv_convertEx(converter->outputConverter, converter->inputConverter, &target, outStart + capacity,
+			&source, start + length, converter->buffer, &converter->pivotSource, &converter->pivotTarget,
+			converter->buffer + sizeof(converter->buffer) / sizeof(*converter->buffer), false, flush, &error);
+	if (read)
+		*read = source - start;
+	if (written)
+		*written = target - outStart;
+	if (error == U_MEMORY_ALLOCATION_ERROR)
+		return memFullErr;
+	if (error == U_BUFFER_OVERFLOW_ERROR)
+		return kTECOutputBufferFullStatus;
+	if (error == U_TRUNCATED_CHAR_FOUND)
+		return kTECIncompleteElementErr;
+	if (error == U_INVALID_CHAR_FOUND)
+		return kTECUnmappableElementErr;
+	return U_FAILURE(error) ? (OSStatus) kTextMalformedInputErr : noErr;
+}
+
+#if !__LP64__
+static OSStatus appendStage(TECObjectRef stage, ConstTextPtr input, ByteCount length, bool flush, std::vector<UInt8>& output)
+{
+	UInt8 bytes[4096];
+	OSStatus status;
+	do
+	{
+		ByteCount read = 0, written = 0;
+		status = convertStage(stage, input, length, &read, bytes, sizeof(bytes), &written, flush);
+		output.insert(output.end(), bytes, bytes + written);
+		if (read)
+			input += read;
+		length -= read;
+	} while (status == kTECOutputBufferFullStatus);
+	return status;
+}
+
+static OSStatus runPath(TECObjectRef converter, ConstTextPtr input, ByteCount length, ByteCount* read,
+	TextPtr output, ByteCount capacity, ByteCount* written, bool flush)
+{
+	ByteCount consumed = 0, produced = 0;
+	OSStatus status = noErr;
+	try
+	{
+		for (;;)
+		{
+			auto& pending = converter->pendingOutput;
+			size_t copied = std::min<size_t>(capacity - produced, pending.size() - converter->outputOffset);
+			if (copied)
+			{
+				memcpy(output + produced, pending.data() + converter->outputOffset, copied);
+				produced += copied;
+				converter->outputOffset += copied;
+			}
+			if (converter->outputOffset < pending.size())
+			{
+				status = kTECOutputBufferFullStatus;
+				break;
+			}
+			pending.clear();
+			converter->outputOffset = 0;
+
+			if (consumed == length && (!flush || converter->flushStage == converter->stages.size()))
+				break;
+			if (produced == capacity)
+			{
+				status = kTECOutputBufferFullStatus;
+				break;
+			}
+			std::vector<UInt8> running;
+			size_t first = flush ? converter->flushStage++ : 0;
+			ByteCount chunk = std::min<ByteCount>(length - consumed, 1024);
+			ConstTextPtr data = chunk ? input + consumed : nullptr;
+			for (size_t step = first; step < converter->stages.size(); ++step)
+			{
+				std::vector<UInt8> next;
+				status = appendStage(converter->stages[step], data, chunk, flush && step == first, next);
+				if (status != noErr)
+					break;
+				running.swap(next);
+				data = running.data();
+				chunk = running.size();
+			}
+			if (status != noErr)
+				break;
+			pending.swap(running);
+			consumed += std::min<ByteCount>(length - consumed, 1024);
+		}
+	}
+	catch (const std::bad_alloc&)
+	{
+		status = memFullErr;
+	}
+	if (read)
+		*read = consumed;
+	if (written)
+		*written = produced;
+	if (flush && status == noErr)
+		converter->flushStage = 0;
+	return status;
+}
+#endif
+
+OSStatus TECConvertText(TECObjectRef encodingConverter, ConstTextPtr inputBuffer, ByteCount inputBufferLength,
+	ByteCount* actualInputLength, TextPtr outputBuffer, ByteCount outputBufferLength, ByteCount* actualOutputLength)
+{
+	if (!encodingConverter || (inputBufferLength && !inputBuffer) || (outputBufferLength && !outputBuffer))
+		return paramErr;
+#if !__LP64__
+	if (encodingConverter->runConverter)
+		return paramErr;
+	if (!encodingConverter->stages.empty())
+		return runPath(encodingConverter, inputBuffer, inputBufferLength, actualInputLength, outputBuffer, outputBufferLength,
+			actualOutputLength, false);
+#endif
+	return convertStage(encodingConverter, inputBuffer, inputBufferLength, actualInputLength, outputBuffer, outputBufferLength,
+		actualOutputLength, false);
+}
+
+OSStatus TECFlushText(TECObjectRef encodingConverter, TextPtr outputBuffer, ByteCount outputBufferLength, ByteCount* actualOutputLength)
+{
+	if (!encodingConverter || (outputBufferLength && !outputBuffer))
+		return paramErr;
+#if !__LP64__
+	if (encodingConverter->runConverter)
+		return paramErr;
+	if (!encodingConverter->stages.empty())
+		return runPath(encodingConverter, nullptr, 0, nullptr, outputBuffer, outputBufferLength, actualOutputLength, true);
+#endif
+	return convertStage(encodingConverter, nullptr, 0, nullptr, outputBuffer, outputBufferLength, actualOutputLength, true);
 }
 
 OSStatus TECClearConverterContextInfo(TECObjectRef conv)
@@ -275,6 +458,20 @@ OSStatus TECClearConverterContextInfo(TECObjectRef conv)
 	if (!conv)
 		return paramErr;
 	conv->bufferUsed = 0;
+	conv->pivotTarget = conv->pivotSource = conv->buffer;
+	conv->normalizationTail.clear();
+	conv->normalized.clear();
+	conv->normalizedOffset = 0;
+	conv->normalizationFlushed = false;
+#if !__LP64__
+	if (conv->runConverter)
+		ResetUnicodeToTextRunInfo(conv->runConverter);
+	for (TECObjectRef stage : conv->stages)
+		TECClearConverterContextInfo(stage);
+	conv->pendingOutput.clear();
+	conv->outputOffset = 0;
+	conv->flushStage = 0;
+#endif
 	if (conv->inputConverter)
 		ucnv_reset(conv->inputConverter);
 	if (conv->outputConverter)
@@ -353,6 +550,14 @@ OSStatus TECGetTextEncodingFromInternetName(TextEncoding *encoding, ConstStr255P
 
 OSStatus TECDisposeConverter(TECObjectRef conv)
 {
+	if (!conv)
+		return paramErr;
+#if !__LP64__
+	for (TECObjectRef stage : conv->stages)
+		TECDisposeConverter(stage);
+	if (conv->runConverter)
+		DisposeUnicodeToTextRunInfo(&conv->runConverter);
+#endif
 	ucnv_close(conv->inputConverter);
 	ucnv_close(conv->outputConverter);
 	delete conv;
@@ -370,4 +575,421 @@ OSStatus TECGetWebTextEncodings(RegionCode locale, TextEncoding *availableEncodi
 	if (actualAvailableEncodings != NULL)
 		*actualAvailableEncodings = 0;
 	return kTECMissingTableErr;
+}
+
+#if !__LP64__
+static bool supportedEncoding(TextEncoding encoding)
+{
+	UConverter* converter = createConverter(GetTextEncodingBase(encoding), GetTextEncodingFormat(encoding));
+	if (!converter)
+		return false;
+	ucnv_close(converter);
+	return true;
+}
+
+OSStatus TECCountDestinationTextEncodings(TextEncoding inputEncoding, ItemCount* numberOfEncodings)
+{
+	if (!numberOfEncodings)
+		return paramErr;
+	*numberOfEncodings = 0;
+	if (!supportedEncoding(inputEncoding))
+		return kTextUnsupportedEncodingErr;
+	return TECCountAvailableTextEncodings(numberOfEncodings);
+}
+
+OSStatus TECGetDestinationTextEncodings(TextEncoding inputEncoding, TextEncoding destinationEncodings[],
+	ItemCount maxDestinationEncodings, ItemCount* actualDestinationEncodings)
+{
+	if (!actualDestinationEncodings || (!destinationEncodings && maxDestinationEncodings))
+		return paramErr;
+	*actualDestinationEncodings = 0;
+	if (!supportedEncoding(inputEncoding))
+		return kTextUnsupportedEncodingErr;
+	return TECGetAvailableTextEncodings(destinationEncodings, maxDestinationEncodings, actualDestinationEncodings);
+}
+
+OSStatus TECGetTextEncodingInternetName(TextEncoding textEncoding, Str255 encodingName)
+{
+	if (!encodingName)
+		return paramErr;
+	encodingName[0] = 0;
+	TextEncodingBase base = GetTextEncodingBase(textEncoding);
+	TextEncodingFormat format = GetTextEncodingFormat(textEncoding);
+	UConverter* converter = createConverter(base, format);
+	if (!converter)
+		return kTextUnsupportedEncodingErr;
+
+	UErrorCode error = U_ZERO_ERROR;
+	const char* internalName = ucnv_getName(converter, &error);
+	const char* name = nullptr;
+	if (U_SUCCESS(error))
+		name = ucnv_getStandardName(internalName, "IANA", &error);
+	// The native-endian formats carry the IANA name of the generic UTF encoding.
+	if (isUnicodeVersionBase(base) && format == kUnicodeUTF16Format)
+		name = "UTF-16";
+	else if (isUnicodeVersionBase(base) && format == kUnicodeUTF32Format)
+		name = "UTF-32";
+	OSStatus result = kTextUnsupportedEncodingErr;
+	if (name && strlen(name) <= 255)
+	{
+		encodingName[0] = (UInt8) strlen(name);
+		memcpy(encodingName + 1, name, encodingName[0]);
+		result = noErr;
+	}
+	ucnv_close(converter);
+	return result;
+}
+
+OSStatus TECGetEncodingList(TECObjectRef encodingConverter, ItemCount* numEncodings, Handle* encodingList)
+{
+	if (!encodingConverter || !numEncodings || !encodingList)
+		return paramErr;
+	*numEncodings = 0;
+	*encodingList = nullptr;
+	const TextEncoding path[] = { encodingConverter->inputEncoding, encodingConverter->outputEncoding };
+	auto& configured = encodingConverter->path;
+	ItemCount count = configured.empty() ? 2 : configured.size();
+	OSErr result = PtrToHand(configured.empty() ? path : configured.data(), encodingList, count * sizeof(*path));
+	if (result == noErr)
+		*numEncodings = count;
+	return result;
+}
+
+OSStatus TECCountWebTextEncodings(RegionCode locale, ItemCount* numberEncodings)
+{
+	if (!numberEncodings)
+		return paramErr;
+	return TECGetWebTextEncodings(locale, nullptr, 0, numberEncodings);
+}
+
+OSStatus TECCountDirectTextEncodingConversions(ItemCount* numberOfEncodings)
+{
+	if (!numberOfEncodings)
+		return paramErr;
+	ItemCount count;
+	OSStatus status = TECCountAvailableTextEncodings(&count);
+	*numberOfEncodings = status == noErr ? count * count : 0;
+	return status;
+}
+
+OSStatus TECGetDirectTextEncodingConversions(TECConversionInfo availableConversions[],
+	ItemCount maxAvailableConversions, ItemCount* actualAvailableConversions)
+{
+	if (!actualAvailableConversions || (!availableConversions && maxAvailableConversions))
+		return paramErr;
+	*actualAvailableConversions = 0;
+	TextEncoding encodings[64];
+	ItemCount count;
+	OSStatus status = TECGetAvailableTextEncodings(encodings, sizeof(encodings) / sizeof(*encodings), &count);
+	if (status != noErr)
+		return status;
+	for (ItemCount i = 0; i < count; ++i)
+	{
+		for (ItemCount j = 0; j < count && *actualAvailableConversions < maxAvailableConversions; ++j)
+			availableConversions[(*actualAvailableConversions)++] = {encodings[i], encodings[j], 0, 0};
+	}
+	return noErr;
+}
+
+OSStatus TECCreateConverterFromPath(TECObjectRef* newEncodingConverter, const TextEncoding inPath[], ItemCount inEncodings)
+{
+	if (!newEncodingConverter)
+		return paramErr;
+	*newEncodingConverter = nullptr;
+	if (!inPath || inEncodings < 2)
+		return paramErr;
+	if (inEncodings == 2)
+		return TECCreateConverter(newEncodingConverter, inPath[0], inPath[1]);
+	TECObjectRef converter = new (std::nothrow) OpaqueTECObjectRef{};
+	if (!converter)
+		return memFullErr;
+	OSStatus status = noErr;
+	try
+	{
+		converter->path.assign(inPath, inPath + inEncodings);
+		converter->stages.reserve(inEncodings - 1);
+		for (ItemCount i = 1; i < inEncodings; ++i)
+		{
+			TECObjectRef stage;
+			status = TECCreateConverter(&stage, inPath[i - 1], inPath[i]);
+			if (status != noErr)
+				break;
+			converter->stages.push_back(stage);
+		}
+	}
+	catch (const std::bad_alloc&)
+	{
+		status = memFullErr;
+	}
+	if (status != noErr)
+		TECDisposeConverter(converter);
+	else
+		*newEncodingConverter = converter;
+	return status;
+}
+
+// The character sets of ISO-2022-JP, as Mac OS X 10.14.4 lists them
+static const TextEncoding japaneseSubEncodings[] = {kTextEncodingUS_ASCII, 0x0622 /* JIS X0208-90 */, kTextEncodingJIS_X0201_76};
+
+OSStatus TECCountSubTextEncodings(TextEncoding inputEncoding, ItemCount* numberOfEncodings)
+{
+	if (!numberOfEncodings)
+		return paramErr;
+	*numberOfEncodings = 0;
+	if (!supportedEncoding(inputEncoding))
+		return kTextUnsupportedEncodingErr;
+	if (GetTextEncodingBase(inputEncoding) == kTextEncodingISO_2022_JP)
+		*numberOfEncodings = sizeof(japaneseSubEncodings) / sizeof(*japaneseSubEncodings);
+	return noErr;
+}
+
+OSStatus TECGetSubTextEncodings(TextEncoding inputEncoding, TextEncoding subEncodings[],
+	ItemCount maxSubEncodings, ItemCount* actualSubEncodings)
+{
+	if (!actualSubEncodings || (!subEncodings && maxSubEncodings))
+		return paramErr;
+	ItemCount count;
+	OSStatus status = TECCountSubTextEncodings(inputEncoding, &count);
+	*actualSubEncodings = std::min(count, maxSubEncodings);
+	for (ItemCount i = 0; i < *actualSubEncodings; ++i)
+		subEncodings[i] = japaneseSubEncodings[i];
+	return status;
+}
+
+OSStatus TECCreateOneToManyConverter(TECObjectRef* newEncodingConverter, TextEncoding inputEncoding,
+	ItemCount numOutputEncodings, const TextEncoding outputEncodings[])
+{
+	if (!newEncodingConverter)
+		return paramErr;
+	*newEncodingConverter = nullptr;
+	if (!numOutputEncodings || !outputEncodings)
+		return paramErr;
+	TECObjectRef converter = new (std::nothrow) OpaqueTECObjectRef{};
+	if (!converter)
+		return memFullErr;
+	converter->inputConverter = createConverter(GetTextEncodingBase(inputEncoding), GetTextEncodingFormat(inputEncoding));
+	OSStatus status = kTECNoConversionPathErr;
+	if (converter->inputConverter)
+	{
+		try
+		{
+			converter->path.push_back(inputEncoding);
+			converter->path.insert(converter->path.end(), outputEncodings, outputEncodings + numOutputEncodings);
+			status = CreateUnicodeToTextRunInfoByEncoding(numOutputEncodings, outputEncodings, &converter->runConverter);
+		}
+		catch (const std::bad_alloc&)
+		{
+			status = memFullErr;
+		}
+	}
+	if (status != noErr)
+		TECDisposeConverter(converter);
+	else
+		*newEncodingConverter = converter;
+	return status;
+}
+
+static OSStatus convertRuns(TECObjectRef converter, ConstTextPtr input, ByteCount length, ByteCount* read,
+	TextPtr output, ByteCount capacity, ByteCount* written, TextEncodingRun runs[], ItemCount maxRuns, ItemCount* runCount, bool flush)
+{
+	if (!converter || !converter->runConverter || !written || !runCount || (!input && length)
+		|| (!output && capacity) || (!runs && maxRuns))
+		return paramErr;
+	*written = 0;
+	*runCount = 0;
+	if (read)
+		*read = 0;
+	const char empty = 0;
+	const char* start = input ? reinterpret_cast<const char*>(input) : &empty;
+	const char* source = start;
+	// Each character may take a different encoding of the list, so the text is converted in runs.
+	OptionBits flags = kUnicodeKeepInfoMask | kUnicodeTextRunMask | kUnicodeKeepSameEncodingMask;
+	OSStatus result = noErr;
+	if (!(converter->options & kTECDisableFallbacksMask))
+		flags |= kUnicodeUseFallbacksMask;
+	if (!(converter->options & kTECDisableLooseMappingsMask))
+		flags |= kUnicodeLooseMappingsMask;
+
+	for (;;)
+	{
+		UChar* target = converter->buffer + converter->bufferUsed;
+		UErrorCode error = U_ZERO_ERROR;
+		ucnv_toUnicode(converter->inputConverter, &target, converter->buffer + sizeof(converter->buffer) / sizeof(*target),
+			&source, start + length, nullptr, flush, &error);
+		if (read)
+			*read = source - start;
+		converter->bufferUsed = target - converter->buffer;
+		if (error == U_TRUNCATED_CHAR_FOUND)
+			return kTECIncompleteElementErr;
+		if (U_FAILURE(error) && error != U_BUFFER_OVERFLOW_ERROR)
+			return kTextMalformedInputErr;
+		if (!converter->bufferUsed)
+			return result;
+		if (*written == capacity)
+			return kTECOutputBufferFullStatus;
+		if (*runCount == maxRuns)
+			return kTECArrayFullErr;
+
+		// Keep a surrogate at the end of one ICU buffer with the rest of its character.
+		size_t units = converter->bufferUsed;
+		if (error == U_BUFFER_OVERFLOW_ERROR && U16_IS_LEAD(converter->buffer[units - 1]))
+			--units;
+		ByteCount consumed = 0, produced = 0;
+		ItemCount count = 0;
+		OSStatus status = ConvertFromUnicodeToTextRun(converter->runConverter, units * sizeof(UChar), converter->buffer, flags,
+			0, nullptr, nullptr, nullptr, capacity - *written, &consumed, &produced, output + *written,
+			maxRuns - *runCount, &count, runs + *runCount);
+		for (ItemCount i = 0; i < count; ++i)
+			runs[*runCount + i].offset += *written;
+		// A run goes on from the last one of the text converted before it.
+		if (count && *runCount && runs[*runCount].textEncoding == runs[*runCount - 1].textEncoding)
+		{
+			--count;
+			memmove(runs + *runCount, runs + *runCount + 1, count * sizeof(*runs));
+		}
+		*runCount += count;
+		*written += produced;
+		size_t readUnits = consumed / sizeof(UChar);
+		converter->bufferUsed -= readUnits;
+		memmove(converter->buffer, converter->buffer + readUnits, converter->bufferUsed * sizeof(UChar));
+		// A used fallback does not stop the conversion; it is reported at the end.
+		if (status == kTECUsedFallbacksStatus)
+		{
+			// Without progress the substitute did not fit.
+			if (!readUnits)
+				return kTECOutputBufferFullStatus;
+			result = status;
+		}
+		else if (status == kTECBufferBelowMinimumSizeErr && *written)
+			return kTECOutputBufferFullStatus;
+		else if (status != noErr)
+			return status;
+		if (!converter->bufferUsed && source == start + length && error != U_BUFFER_OVERFLOW_ERROR)
+			return result;
+	}
+}
+
+OSStatus TECConvertTextToMultipleEncodings(TECObjectRef encodingConverter, ConstTextPtr inputBuffer,
+	ByteCount inputBufferLength, ByteCount* actualInputLength, TextPtr outputBuffer, ByteCount outputBufferLength,
+	ByteCount* actualOutputLength, TextEncodingRun outEncodingsBuffer[], ItemCount maxOutEncodingRuns, ItemCount* actualOutEncodingRuns)
+{
+	return convertRuns(encodingConverter, inputBuffer, inputBufferLength, actualInputLength, outputBuffer, outputBufferLength,
+		actualOutputLength, outEncodingsBuffer, maxOutEncodingRuns, actualOutEncodingRuns, false);
+}
+
+OSStatus TECFlushMultipleEncodings(TECObjectRef encodingConverter, TextPtr outputBuffer, ByteCount outputBufferLength,
+	ByteCount* actualOutputLength, TextEncodingRun outEncodingsBuffer[], ItemCount maxOutEncodingRuns, ItemCount* actualOutEncodingRuns)
+{
+	return convertRuns(encodingConverter, nullptr, 0, nullptr, outputBuffer, outputBufferLength,
+		actualOutputLength, outEncodingsBuffer, maxOutEncodingRuns, actualOutEncodingRuns, true);
+}
+#endif
+
+OSStatus TECSetBasicOptions(TECObjectRef encodingConverter, OptionBits controlFlags)
+{
+	if (!encodingConverter || (controlFlags & ~(kTECDisableFallbacksMask | kTECDisableLooseMappingsMask)))
+		return paramErr;
+	encodingConverter->options = controlFlags;
+#if !__LP64__
+	for (TECObjectRef stage : encodingConverter->stages)
+		TECSetBasicOptions(stage, controlFlags);
+#endif
+	// The options govern the mapping to the destination only; malformed input is treated as before.
+	UErrorCode status = U_ZERO_ERROR;
+	if (encodingConverter->outputConverter)
+	{
+		UConverter* output = encodingConverter->outputConverter;
+		ucnv_setFallback(output, !(controlFlags & kTECDisableLooseMappingsMask));
+		ucnv_setFromUCallBack(output, controlFlags & kTECDisableFallbacksMask ? UCNV_FROM_U_CALLBACK_STOP : UCNV_FROM_U_CALLBACK_SUBSTITUTE,
+			nullptr, nullptr, nullptr, &status);
+	}
+	return U_FAILURE(status) ? (OSStatus) kTECCorruptConverterErr : noErr;
+}
+
+struct InternetEncoding
+{
+	TextEncoding encoding;
+	const char* name;
+	SInt32 mib;
+};
+
+static const InternetEncoding* internetEncodings()
+{
+	static const InternetEncoding entries[] = {
+		{kTextEncodingUS_ASCII, "US-ASCII", 3},
+		{kTextEncodingISOLatin1, "ISO-8859-1", 4},
+		{kTextEncodingShiftJIS, "Shift_JIS", 17},
+		{kTextEncodingEUC_JP, "EUC-JP", 18},
+		{kTextEncodingISO_2022_JP, "ISO-2022-JP", 39},
+		{kTextEncodingMacRoman, "macintosh", 2027},
+		{kTextEncodingWindowsLatin1, "windows-1252", 2252},
+		{CreateTextEncoding(kTextEncodingUnicodeDefault, 0, kUnicodeUTF7Format), "UTF-7", 1012},
+		{CreateTextEncoding(kTextEncodingUnicodeDefault, 0, kUnicodeUTF8Format), "UTF-8", 106},
+		{CreateTextEncoding(kTextEncodingUnicodeDefault, 0, kUnicodeUTF16Format), "UTF-16", 1015},
+		{CreateTextEncoding(kTextEncodingUnicodeDefault, 0, kUnicodeUTF16BEFormat), "UTF-16BE", 1013},
+		{CreateTextEncoding(kTextEncodingUnicodeDefault, 0, kUnicodeUTF16LEFormat), "UTF-16LE", 1014},
+		{CreateTextEncoding(kTextEncodingUnicodeDefault, 0, kUnicodeUTF32Format), "UTF-32", 1017},
+		{CreateTextEncoding(kTextEncodingUnicodeDefault, 0, kUnicodeUTF32BEFormat), "UTF-32BE", 1018},
+		{CreateTextEncoding(kTextEncodingUnicodeDefault, 0, kUnicodeUTF32LEFormat), "UTF-32LE", 1019},
+		{kTextEncodingUnknown, nullptr, kTEC_MIBEnumDontCare}
+	};
+	return entries;
+}
+
+OSStatus TECCopyTextEncodingInternetNameAndMIB(TextEncoding textEncoding, TECInternetNameUsageMask usage,
+	CFStringRef* encodingNamePtr, SInt32* mibEnumPtr)
+{
+	if ((!encodingNamePtr && !mibEnumPtr) || usage > kTECInternetNameTolerantUsageMask)
+		return paramErr;
+	if (encodingNamePtr)
+		*encodingNamePtr = nullptr;
+	if (mibEnumPtr)
+		*mibEnumPtr = kTEC_MIBEnumDontCare;
+	TextEncodingBase base = GetTextEncodingBase(textEncoding);
+	if (isUnicodeVersionBase(base))
+		base = kTextEncodingUnicodeDefault;
+	TextEncoding encoding = CreateTextEncoding(base, 0, GetTextEncodingFormat(textEncoding));
+	for (const InternetEncoding* row = internetEncodings(); row->name; ++row)
+	{
+		if (row->encoding != encoding)
+			continue;
+		if (encodingNamePtr)
+		{
+			*encodingNamePtr = CFStringCreateWithCString(nullptr, row->name, kCFStringEncodingASCII);
+			if (!*encodingNamePtr)
+				return memFullErr;
+		}
+		if (mibEnumPtr)
+			*mibEnumPtr = row->mib;
+		return noErr;
+	}
+	return kTextUnsupportedEncodingErr;
+}
+
+OSStatus TECGetTextEncodingFromInternetNameOrMIB(TextEncoding* textEncodingPtr, TECInternetNameUsageMask usage,
+	CFStringRef encodingName, SInt32 mibEnum)
+{
+	if (!textEncodingPtr || usage > kTECInternetNameTolerantUsageMask || (!encodingName && mibEnum == kTEC_MIBEnumDontCare))
+		return paramErr;
+	*textEncodingPtr = kTextEncodingUnknown;
+	char name[256] = {};
+	bool hasName = encodingName && CFStringGetCString(encodingName, name, sizeof(name), kCFStringEncodingASCII);
+	for (const InternetEncoding* row = internetEncodings(); row->name; ++row)
+	{
+		if (mibEnum != kTEC_MIBEnumDontCare && mibEnum != row->mib)
+			continue;
+		if (encodingName && (!hasName || (usage == kTECInternetNameStrictUsageMask
+			? strcasecmp(row->name, name) : ucnv_compareNames(row->name, name))))
+			continue;
+		*textEncodingPtr = ResolveDefaultTextEncoding(row->encoding);
+		return noErr;
+	}
+	if (hasName && mibEnum == kTEC_MIBEnumDontCare && usage != kTECInternetNameStrictUsageMask)
+	{
+		Str255 pascalName;
+		pascalName[0] = strlen(name);
+		memcpy(pascalName + 1, name, pascalName[0]);
+		return TECGetTextEncodingFromInternetName(textEncodingPtr, pascalName);
+	}
+	return kTextUnsupportedEncodingErr;
 }

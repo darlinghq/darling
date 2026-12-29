@@ -371,3 +371,10 @@ organisation: `main` is the upstream history, `master` is upstream plus Darling'
 - Use: the code generator of the 68k JIT. `sljit_src/sljitLir.c` and the files it includes are built into
   `libdarling-m68k.so`, configured by `src/startup/mldr/emu/m68k/sljitConfigPre.h`, with hidden symbols. The build
   installs the licence text under `usr/share/licenses/darling-sljit`.
+
+## MediaPipe Selfie Segmentation, `src/frameworks/Vision/Resources`
+
+- Source: Google's MediaPipe Selfie Segmentation models, general and landscape, float16/1.
+  The resource README records the publisher URLs, hashes and conversion changes.
+- Licence: Apache 2.0 (`src/frameworks/Vision/Resources/PersonSegmentation-LICENSE.txt`).
+- Use: packed weights installed as Vision framework resources for person segmentation.

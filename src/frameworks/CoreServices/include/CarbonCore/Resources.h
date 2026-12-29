@@ -116,6 +116,14 @@ Handle Get1NamedResource(ResType type, ConstStr255Param name);
 Handle GetNextFOND(Handle fondHandle);
 
 void LoadResource(Handle res);
+#if !__LP64__
+typedef void (*ResErrProcPtr)(OSErr thErr);
+typedef ResErrProcPtr ResErrUPP;
+ResErrUPP NewResErrUPP(ResErrProcPtr userRoutine);
+void DisposeResErrUPP(ResErrUPP userUPP);
+void InvokeResErrUPP(OSErr thErr, ResErrUPP userUPP);
+void MacLoadResource(Handle theResource);
+#endif
 void ReleaseResource(Handle res);
 void DetachResource(Handle res);
 
@@ -130,6 +138,8 @@ void AddResource(Handle data, ResType type, ResID resId, ConstStr255Param name);
 long GetResourceSizeOnDisk(Handle res);
 
 #if !__LP64__
+Boolean FSpResourceFileAlreadyOpen(const FSSpec* resourceFile, Boolean* inChain, SInt16* refNum);
+OSErr FSpOpenOrphanResFile(const FSSpec* spec, SignedByte permission, SInt16* refNum);
 ResFileRefNum FSpOpenResFile(const FSSpec* spec, SInt8 permission);
 ResFileRefNum HOpenResFile(FSVolumeRefNum vRefNum, SInt32 dirID, ConstStr255Param fileName, SInt8 permission);
 void FSpCreateResFile(const FSSpec* spec, OSType creator, OSType fileType, ScriptCode scriptTag);

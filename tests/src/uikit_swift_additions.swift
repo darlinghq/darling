@@ -222,11 +222,13 @@ struct UIKitSwiftAdditionsTest {
         let vc = UIViewController()
         let scrollView = UIScrollView(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
         vc.setContentScrollView(scrollView)
-        let setMatch = vc.contentScrollView(for: .all) === scrollView
+        let setMatch = vc.contentScrollView(for: .top) === scrollView
+            && vc.contentScrollView(for: .bottom) === scrollView
         vc.setContentScrollView(nil)
-        let clearedMatch = vc.contentScrollView(for: .all) == nil
+        let clearedMatch = vc.contentScrollView(for: .top) == nil
+            && vc.contentScrollView(for: .bottom) == nil
         check(setMatch && clearedMatch,
-              "UIViewController.setContentScrollView(_:) sets and clears scroll view for .all")
+              "UIViewController.setContentScrollView(_:) sets and clears scroll view for .top and .bottom")
 
         // 6. UIPointerAccessory.Position + arrow(_:)
         let positions: [UIPointerAccessory.Position] = [.topLeft, .topRight, .bottomLeft, .bottomRight]
