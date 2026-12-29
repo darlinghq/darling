@@ -32,7 +32,7 @@ PROBE = r"""
 #include <sys/wait.h>
 #include <unistd.h>
 
-enum { PORTAL_OK, PORTAL_DENY, PORTAL_CANCEL, PORTAL_NO_STREAMS };
+enum { PORTAL_OK, PORTAL_DENY, PORTAL_CANCEL, PORTAL_NO_STREAMS, PORTAL_SLOW };
 
 #define SCREENCAST_IFACE "org.freedesktop.portal.ScreenCast"
 #define REQUEST_IFACE "org.freedesktop.portal.Request"
@@ -311,6 +311,8 @@ static void serve_portal(int mode, int ready_fd)
 					send_response(connection, 0, NULL);
 				else if (dbus_message_is_method_call(message, SCREENCAST_IFACE, "Start"))
 				{
+					/* The user takes longer than any other call may. */
+					if (mode == PORTAL_SLOW) sleep(3);
 					if (mode == PORTAL_NO_STREAMS) send_response(connection, 0, NULL);
 					else send_response(connection, 0, build_start_response);
 				}
@@ -466,6 +468,25 @@ int main(int argc, char **argv)
 	CHECK(portal > 0);
 	CHECK(darling_screencast_session_create(&api, &config,
 		&(struct darling_screencast_session *) { NULL }) == DARLING_SCREENCAST_NO_STREAMS);
+	stop_portal(portal);
+
+	reset();
+	portal = start_portal(PORTAL_SLOW);
+	CHECK(portal > 0);
+	CHECK(darling_screencast_session_create(&api, &config,
+		&(struct darling_screencast_session *) { NULL }) != DARLING_SCREENCAST_OK);
+	stop_portal(portal);
+
+	reset();
+	config.dialog_timeout_ms = 10000;
+	portal = start_portal(PORTAL_SLOW);
+	CHECK(portal > 0);
+	{
+		struct darling_screencast_session *session = NULL;
+
+		CHECK(darling_screencast_session_create(&api, &config, &session) == DARLING_SCREENCAST_OK);
+		darling_screencast_session_destroy(session);
+	}
 	stop_portal(portal);
 
 	if (failures == 0)

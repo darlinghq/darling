@@ -67,6 +67,9 @@ struct darling_screencast_config
 	uint32_t persist_mode;
 	/* Optional single-use token from a previous session. */
 	const char* restore_token;
+	/* How long the user has for the dialog that Start() shows. Zero means the timeout of the api, which every
+	 * other call has: those are answered without the user. */
+	int dialog_timeout_ms;
 };
 
 struct darling_screencast_stream

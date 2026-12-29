@@ -30,7 +30,9 @@
 #include <darling_dbus.h>
 
 #define PROBE_TIMEOUT_MS 1500
-#define CONSENT_TIMEOUT_MS 15000
+#define CALL_TIMEOUT_MS 15000
+/* The user reads the dialog, and may have another one to answer first. */
+#define DIALOG_TIMEOUT_MS 120000
 
 struct portal_cache
 {
@@ -165,9 +167,9 @@ static int portal_error(int result)
 }
 
 /* Called with portal_mutex held. */
-static int ensure_portal_session(int show_cursor, int timeout_ms)
+static int ensure_portal_session(int show_cursor)
 {
-	struct darling_screencast_portal_api api = portal_api_for(timeout_ms);
+	struct darling_screencast_portal_api api = portal_api_for(CALL_TIMEOUT_MS);
 	struct darling_screencast_config config;
 	struct portal_cache* cache = &portal_sessions[show_cursor ? 1 : 0];
 	uint32_t source_types = 0, cursor_modes = 0;
@@ -196,6 +198,7 @@ static int ensure_portal_session(int show_cursor, int timeout_ms)
 	else if (cursor_modes & DARLING_SCREENCAST_CURSOR_HIDDEN)
 		config.cursor_mode = DARLING_SCREENCAST_CURSOR_HIDDEN;
 	config.persist_mode = 1;
+	config.dialog_timeout_ms = DIALOG_TIMEOUT_MS;
 
 	result = darling_screencast_session_create(&api, &config, &session);
 	if (result != DARLING_SCREENCAST_OK)
@@ -212,7 +215,7 @@ int darling_screen_capture_request_access(void)
 	int result;
 
 	pthread_mutex_lock(&portal_mutex);
-	result = ensure_portal_session(0, CONSENT_TIMEOUT_MS);
+	result = ensure_portal_session(0);
 	pthread_mutex_unlock(&portal_mutex);
 	return result;
 }
@@ -390,7 +393,7 @@ int darling_screen_capture_open(int32_t x, int32_t y, uint32_t width, uint32_t h
 		return -EINVAL;
 
 	pthread_mutex_lock(&portal_mutex);
-	result = ensure_portal_session(show_cursor, CONSENT_TIMEOUT_MS);
+	result = ensure_portal_session(show_cursor);
 	if (result != 0)
 	{
 		pthread_mutex_unlock(&portal_mutex);
