@@ -6781,11 +6781,16 @@ OSStatus GetWindowGroupLevel(WindowGroupRef group, SInt32* level)
 	return noErr;
 }
 
+// The group that contains the groups that were given no other one. It is not counted: a program gets it from
+// GetWindowGroupParent() and may release it.
+static struct OpaqueWindowGroupRef g_rootGroup = { .retainCount = 1 };
+
 OSStatus RetainWindowGroup(WindowGroupRef group)
 {
 	if (!group)
 		return windowGroupInvalidErr;
-	atomic_fetch_add(&group->retainCount, 1);
+	if (group != &g_rootGroup)
+		atomic_fetch_add(&group->retainCount, 1);
 	return noErr;
 }
 
@@ -6793,7 +6798,7 @@ OSStatus ReleaseWindowGroup(WindowGroupRef group)
 {
 	if (!group)
 		return windowGroupInvalidErr;
-	if (atomic_fetch_sub(&group->retainCount, 1) == 1)
+	if (group != &g_rootGroup && atomic_fetch_sub(&group->retainCount, 1) == 1)
 	{
 		if (group->parent)
 			ReleaseWindowGroup(group->parent);
@@ -6801,9 +6806,6 @@ OSStatus ReleaseWindowGroup(WindowGroupRef group)
 	}
 	return noErr;
 }
-
-// The group that contains the groups that were given no other one.
-static struct OpaqueWindowGroupRef g_rootGroup = { .retainCount = 1 };
 
 static bool groupHasWindows(WindowGroupRef group)
 {
@@ -6820,20 +6822,22 @@ static bool groupHasWindows(WindowGroupRef group)
 	return found;
 }
 
+// The parent is only recorded: it has no effect yet on the order or the level of the windows of the group.
 OSStatus SetWindowGroupParent(WindowGroupRef group, WindowGroupRef newParent)
 {
 	// a group with windows cannot be moved (as documented for this function)
 	if (!group || !newParent || group == &g_rootGroup || groupHasWindows(group))
 		return windowGroupInvalidErr;
-	// The root group is not counted. A group that was made to contain itself, directly or not, is never freed;
-	// macOS takes that too.
+	// A group may be made to contain itself, directly or not (as on Mac OS X 10.14.4); it is then never freed.
+	// Nothing follows the chain of parents.
 	if (newParent != &g_rootGroup)
 		atomic_fetch_add(&newParent->retainCount, 1);
 	else
 		newParent = NULL;
-	if (group->parent)
-		ReleaseWindowGroup(group->parent);
+	WindowGroupRef oldParent = group->parent;
 	group->parent = newParent;
+	if (oldParent)
+		ReleaseWindowGroup(oldParent);
 	return noErr;
 }
 

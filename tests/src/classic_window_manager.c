@@ -291,6 +291,10 @@ static void test_classic_window_groups(void)
 	WindowGroupRef outer = NULL;
 	CHECK(CreateWindowGroup(0, &outer) == noErr);
 	CHECK(GetWindowGroupParent(group) != NULL && GetWindowGroupParent(group) != outer);
+	// the root group is nobody's to free
+	WindowGroupRef root = GetWindowGroupParent(group);
+	CHECK(RetainWindowGroup(root) == noErr && ReleaseWindowGroup(root) == noErr && ReleaseWindowGroup(root) == noErr);
+	CHECK(GetWindowGroupLevel(root, &level) == noErr && GetWindowGroupParent(outer) == root);
 	CHECK(SetWindowGroupParent(group, outer) == noErr);
 	CHECK(GetWindowGroupParent(group) == outer);
 	CHECK(SetWindowGroupParent(group, NULL) == windowGroupInvalidErr);
