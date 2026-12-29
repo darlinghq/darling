@@ -23,6 +23,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <sys/sysctl.h>
 #include <mach/machine.h>
 #include <CarbonCore/Gestalt.h>
+#include <CarbonCore/MixedModeCallable.h>
 #include <map>
 #include <mutex>
 
@@ -150,6 +151,15 @@ static bool processorSelector(OSType type, SInt32* value)
 // Selectors an application installs or replaces. They are the process's own: nothing is shared with
 // other processes.
 static std::mutex g_gestaltLock;
+
+#if !__LP64__
+SelectorFunctionUPP NewSelectorFunctionUPP(SelectorFunctionProcPtr userRoutine) { return userRoutine; }
+void DisposeSelectorFunctionUPP(SelectorFunctionUPP userUPP) { (void) userUPP; }
+OSErr InvokeSelectorFunctionUPP(OSType selector, long* response, SelectorFunctionUPP userUPP)
+{
+	return _MixedModeCallableProc(userUPP)(selector, response);
+}
+#endif
 static std::map<OSType, SInt32>& gestaltOverrides()
 {
 	static auto* m = new std::map<OSType, SInt32>;
@@ -263,7 +273,7 @@ OSErr Gestalt(OSType type, SInt32* value)
 			function = it->second;
 	}
 	if (function)  // called without the lock: it may call Gestalt itself
-		return function(type, value);
+		return _MixedModeCallableProc(function)(type, value);
 #ifdef __ppc__
 	if (processorSelector(type, value))
 		return noErr;

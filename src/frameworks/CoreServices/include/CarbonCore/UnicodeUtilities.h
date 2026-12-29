@@ -210,6 +210,12 @@ enum {
 };
 typedef Boolean (*IndexToUCStringProcPtr)(UInt32 index, void* listDataPtr, void* refcon, CFStringRef* outString, UCTypeSelectOptions* tsOptions);
 typedef IndexToUCStringProcPtr IndexToUCStringUPP;
+#if !__LP64__
+IndexToUCStringUPP NewIndexToUCStringUPP(IndexToUCStringProcPtr userRoutine);
+void DisposeIndexToUCStringUPP(IndexToUCStringUPP userUPP);
+Boolean InvokeIndexToUCStringUPP(UInt32 index, void* listDataPtr, void* refcon, CFStringRef* outString,
+	UCTypeSelectOptions* tsOptions, IndexToUCStringUPP userUPP);
+#endif
 
 OSStatus UCTypeSelectCreateSelector(LocaleRef locale, LocaleOperationVariant opVariant, uint32_t options, UCTypeSelectRef* newSelector);
 OSStatus UCTypeSelectFlushSelectorData(UCTypeSelectRef ref);
@@ -217,6 +223,14 @@ OSStatus UCTypeSelectReleaseSelector(UCTypeSelectRef* ref);
 Boolean UCTypeSelectWouldResetBuffer(UCTypeSelectRef inRef, CFStringRef inText, double inEventTime);
 OSStatus UCTypeSelectAddKeyToSelector(UCTypeSelectRef inRef, CFStringRef inText, double inEventTime, Boolean* updateFlag);
 OSStatus UCTypeSelectFindItem(UCTypeSelectRef ref, UInt32 listSize, void* listDataPtr, void* refcon, IndexToUCStringUPP userUPP, UInt32* closestItem);
+
+typedef SInt32 UCTypeSelectCompareResult;
+typedef UInt16 UCTSWalkDirection;
+enum { kUCTSDirectionNext = 0, kUCTSDirectionPrevious = 1 };
+
+OSStatus UCTypeSelectCompare(UCTypeSelectRef ref, CFStringRef inText, UCTypeSelectCompareResult* result);
+OSStatus UCTypeSelectWalkList(UCTypeSelectRef ref, CFStringRef currSelect, UCTSWalkDirection direction, UInt32 listSize,
+	void* listDataPtr, void* refcon, IndexToUCStringUPP userUPP, UInt32* closestItem);
 
 // Text boundaries (deprecated since Mac OS X 10.6)
 typedef struct OpaqueTextBreakLocatorRef* TextBreakLocatorRef;
