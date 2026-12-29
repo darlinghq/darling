@@ -213,3 +213,6 @@ const CFStringRef kVTH264EntropyMode_CABAC = CFSTR("CABAC");
 const CFStringRef kVTH264EntropyMode_CAVLC = CFSTR("CAVLC");
 const CFStringRef kVTVideoEncoderSpecification_RequiredEncoderGPURegistryID = CFSTR("RequiredEncoderGPURegistryID");
 const CFStringRef kVTPropertySupportedValueListKey = CFSTR("SupportedValueList");
+// Private compression property key. GUESS: follows the kVTCompressionPropertyKey_<Suffix> ->
+// "<Suffix>" naming convention; not observed on macOS.
+const CFStringRef kVTCompressionPropertyKey_ThrottleForBackground = CFSTR("ThrottleForBackground");
