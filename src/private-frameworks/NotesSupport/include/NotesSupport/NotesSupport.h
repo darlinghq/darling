@@ -135,6 +135,9 @@ typedef NS_ENUM(NSInteger, ICIndexState) {
 + (instancetype)sharedInstance;
 + (void)registerStateHandler;
 - (NSArray *)allICloudACAccounts;
+- (BOOL)primaryICloudAccountEnabled;
+- (BOOL)didChooseToMigratePrimaryICloudAccount;
+- (id)primaryICloudACAccount;
 @end
 @interface ICAppGroupDefaults : NSObject
 + (NSUserDefaults *)sharedAppGroupDefaults;

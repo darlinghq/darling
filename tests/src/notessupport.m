@@ -212,6 +212,9 @@ static void checkMethods(void)
 	ICAccountUtilities *accountUtilities = [ICAccountUtilities sharedInstance];
 	expect(accountUtilities != nil && accountUtilities == [ICAccountUtilities sharedInstance], "shared account utilities");
 	expect([[accountUtilities allICloudACAccounts] isEqual:[NSArray array]], "no iCloud ACAccounts");
+	expect(![accountUtilities primaryICloudAccountEnabled], "primary iCloud account disabled");
+	expect(![accountUtilities didChooseToMigratePrimaryICloudAccount], "primary iCloud account not migrated");
+	expect([accountUtilities primaryICloudACAccount] == nil, "no primary iCloud ACAccount");
 	[ICAccountUtilities registerStateHandler];
 	[ICIndexerStateHandler registerStateHandler];
 	[ICStateHandler addStateHandlerWithName:@"test" sysdiagnoseOnly:YES stateBlock:nil];

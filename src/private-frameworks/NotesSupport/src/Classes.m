@@ -23,6 +23,21 @@ IC_SHARED(sharedInstance)
 {
 	return [NSArray array];
 }
+
+- (BOOL)primaryICloudAccountEnabled
+{
+	return NO;
+}
+
+- (BOOL)didChooseToMigratePrimaryICloudAccount
+{
+	return NO;
+}
+
+- (id)primaryICloudACAccount
+{
+	return nil;
+}
 @end
 
 @implementation ICAppGroupDefaults
