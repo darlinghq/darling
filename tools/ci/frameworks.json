@@ -414,6 +414,7 @@
   "pfw-PerformanceAnalysis": {"dirs": ["src/private-frameworks/PerformanceAnalysis"], "deps": []},
   "pfw-PhoneNumbers": {"dirs": ["src/private-frameworks/PhoneNumbers"], "deps": []},
   "pfw-PhotosensitivityProcessing": {"dirs": ["src/private-frameworks/PhotosensitivityProcessing"], "deps": []},
+  "pfw-PhysicsKit": {"dirs": ["src/private-frameworks/PhysicsKit"], "deps": ["libcxx"]},
   "pfw-PlugInKit": {"dirs": ["src/private-frameworks/PlugInKit"], "deps": []},
   "pfw-PosterModel": {"dirs": ["src/private-frameworks/PosterModel"], "deps": []},
   "pfw-PosterFuturesKit": {"dirs": ["src/private-frameworks/PosterFuturesKit"], "deps": []},
