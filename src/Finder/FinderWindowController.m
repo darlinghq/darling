@@ -432,6 +432,9 @@ static void FinderFolderEvents(ConstFSEventStreamRef stream, void *info, size_t 
     [alert addButtonWithTitle:@"Cancel"];
     [alert layout];
     alert.window.initialFirstResponder = field;
+    // Return in the field is Go
+    field.target = alert.buttons[0];
+    field.action = @selector(performClick:);
     [alert beginSheetModalForWindow:self.window completionHandler:^(NSModalResponse response) {
         NSString *path = [field stringValue];
         if (response != NSAlertFirstButtonReturn || [path length] == 0)
