@@ -39,6 +39,7 @@
 #include <CoreGraphics/CGSServerSPI.h>
 #include "HIToolboxInternal.h"
 #include "ClassicClose.h"
+#include "LeafCompare.h"
 #include <stdlib.h>
 #include <time.h>
 #include <sys/param.h>
@@ -1135,30 +1136,6 @@ static void takeDirectRow(const struct ScreenPixels* s, int y, int x0, int x1, c
 	}
 }
 
-// Whether two rows of the same length are equal. Words at a time when both are aligned for it: this runs over the whole screen at
-// each call the program makes, and the library's byte comparison is several times slower than the words.
-static bool rowsEqual(const uint8_t* a, const uint8_t* b, size_t length)
-{
-	if ((((uintptr_t) a | (uintptr_t) b | length) & 3) != 0)
-		return memcmp(a, b, length) == 0;
-
-	const uint32_t* wa = (const uint32_t*) a;
-	const uint32_t* wb = (const uint32_t*) b;
-	size_t words = length / 4, i = 0;
-
-	for (; i + 4 <= words; i += 4)
-	{
-		if ((wa[i] ^ wb[i]) | (wa[i + 1] ^ wb[i + 1]) | (wa[i + 2] ^ wb[i + 2]) | (wa[i + 3] ^ wb[i + 3]))
-			return false;
-	}
-	for (; i < words; i++)
-	{
-		if (wa[i] != wb[i])
-			return false;
-	}
-	return true;
-}
-
 // A window's port has the screen's pixels laid out for it (QDPorts.c: a window of the classic launcher gets a buffer of the display's
 // size, its pixel map's bounds the display in the window's local coordinates), because on a Mac a window's pixel map is the screen's
 // memory (Inside Macintosh: Imaging With QuickDraw, "The PixMap Record"): a program that computes the address of a pixel from the pixel
@@ -1404,14 +1381,13 @@ static bool syncDirect(void)
 	if (writes && writes == g_screen.comparedWrites && !pushed)
 		return false;
 	g_screen.comparedWrites = writes;
-	for (int y = 0; y < s.height; y++)
+	// the shadow has the block's layout (shadowEnsure)
+	for (int y = 0; (y = leafNextDifferentRow(s.base, g_screen.shadow, s.rowBytes, y, s.height)) < s.height; y++)
 	{
 		const uint8_t* now = s.base + (size_t) y * s.rowBytes;
 		uint8_t* then = g_screen.shadow + (size_t) y * s.rowBytes;
 		size_t first = 0, last = s.rowBytes;
 
-		if (rowsEqual(now, then, s.rowBytes))
-			continue;
 		changed = true;
 		while (now[first] == then[first])
 			first++;

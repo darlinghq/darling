@@ -37,11 +37,7 @@ GenericOutputAU::~GenericOutputAU()
 
 void GenericOutputAU::Cleanup()
 {
-	if (m_converter)
-	{
-		AudioConverterDispose(m_converter);
-		m_converter = nullptr;
-	}
+	m_converter.Dispose();
 	m_running = false;
 	AUBase::Cleanup();
 }
@@ -64,7 +60,7 @@ OSStatus GenericOutputAU::Initialize()
 	const CAStreamBasicDescription& out = GetStreamFormat(kAudioUnitScope_Output, 0);
 	if (sameFormat(in, out))
 		return noErr;
-	return AudioConverterNew(&in, &out, &m_converter);
+	return m_converter.Create(in, out, GetMaxFramesPerSlice());
 }
 
 OSStatus GenericOutputAU::Start()
@@ -109,26 +105,8 @@ OSStatus GenericOutputAU::GetProperty(AudioUnitPropertyID inID, AudioUnitScope i
 
 OSStatus GenericOutputAU::Reset(AudioUnitScope inScope, AudioUnitElement inElement)
 {
-	m_resetConverter = true;
+	m_converter.RequestReset();
 	return AUBase::Reset(inScope, inElement);
-}
-
-OSStatus GenericOutputAU::InputProc(AudioConverterRef inAudioConverter, UInt32* ioNumberDataPackets, AudioBufferList* ioData,
-	AudioStreamPacketDescription** outDataPacketDescription, void* inUserData)
-{
-	GenericOutputAU* self = static_cast<GenericOutputAU*>(inUserData);
-	if (outDataPacketDescription)
-		*outDataPacketDescription = nullptr;
-	OSStatus s = self->GetInput(0)->PullInputWithBufferList(*self->m_pullActionFlags, self->m_pullTimeStamp, 0, *ioNumberDataPackets, ioData);
-	if (s != noErr)
-	{
-		*ioNumberDataPackets = 0;
-		return s;
-	}
-	const CAStreamBasicDescription& in = self->GetStreamFormat(kAudioUnitScope_Input, 0);
-	if (ioData->mNumberBuffers > 0 && in.mBytesPerFrame > 0)
-		*ioNumberDataPackets = ioData->mBuffers[0].mDataByteSize / in.mBytesPerFrame;
-	return noErr;
 }
 
 OSStatus GenericOutputAU::Render(AudioUnitRenderActionFlags& ioActionFlags, const AudioTimeStamp& inTimeStamp, UInt32 inNumberFrames)
@@ -153,14 +131,5 @@ OSStatus GenericOutputAU::Render(AudioUnitRenderActionFlags& ioActionFlags, cons
 		return noErr;
 	}
 
-	m_pullActionFlags = &ioActionFlags;
-	m_pullTimeStamp = inTimeStamp;
-	UInt32 packets = inNumberFrames;
-	if (m_resetConverter.exchange(false))
-	{
-		OSStatus s = AudioConverterReset(m_converter);
-		if (s != noErr)
-			return s;
-	}
-	return AudioConverterFillComplexBuffer(m_converter, InputProc, this, &packets, &out, nullptr);
+	return m_converter.Render(*GetInput(0), ioActionFlags, inTimeStamp, inNumberFrames, out);
 }

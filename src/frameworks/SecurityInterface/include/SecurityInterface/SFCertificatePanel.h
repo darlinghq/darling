@@ -2,6 +2,7 @@
  This file is part of Darling.
 
  Copyright (C) 2017 Lubos Dolezel
+ Copyright (C) 2026 Darling Team
 
  Darling is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by
@@ -17,8 +18,63 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <AppKit/AppKit.h>
+#import <Security/Security.h>
+#import <SecurityInterface/SFCertificateView.h>
 
-@interface SFCertificatePanel : NSObject
+// Shows one or more certificates in a panel or sheet.
+@interface SFCertificatePanel : NSPanel
+{
+@private
+    SFCertificateView *_certificateView;
+    NSArray *_chain;
+    SecTrustRef _trust;
+    NSArray *_policies;
+    NSString *_defaultButtonTitle;
+    NSString *_alternateButtonTitle;
+    NSString *_helpAnchor;
+    NSTableView *_chainTable;
+    BOOL _hidesHelp;
+    BOOL _showsGroup;
+    NSUInteger _shownIndex;
+    NSMutableDictionary *_trustChoices;
+}
 
++ (SFCertificatePanel *)sharedCertificatePanel;
+
+- (NSInteger)runModalForTrust:(SecTrustRef)trust showGroup:(BOOL)showGroup;
+- (NSInteger)runModalForCertificates:(NSArray *)certificates showGroup:(BOOL)showGroup;
+
+// The selector has the form -createPanelDidEnd:(NSWindow *)sheet returnCode:(NSInteger)returnCode contextInfo:(void *)contextInfo.
+- (void)beginSheetForWindow:(NSWindow *)docWindow
+              modalDelegate:(id)delegate
+             didEndSelector:(SEL)didEndSelector
+                contextInfo:(void *)contextInfo
+               certificates:(NSArray *)certificates
+                  showGroup:(BOOL)showGroup;
+- (void)beginSheetForWindow:(NSWindow *)docWindow
+              modalDelegate:(id)delegate
+             didEndSelector:(SEL)didEndSelector
+                contextInfo:(void *)contextInfo
+                      trust:(SecTrustRef)trust
+                  showGroup:(BOOL)showGroup;
+
+- (void)setPolicies:(id)policies;
+- (NSArray *)policies;
+
+- (void)setDefaultButtonTitle:(NSString *)title;
+- (void)setAlternateButtonTitle:(NSString *)title;
+
+- (void)setShowsHelp:(BOOL)showsHelp;
+- (BOOL)showsHelp;
+
+- (void)setHelpAnchor:(NSString *)anchor;
+- (NSString *)helpAnchor;
+
+- (SFCertificateView *)certificateView;
+
+@end
+
+@interface NSObject (SFCertificatePanelDelegate)
+- (BOOL)certificatePanelShowHelp:(SFCertificatePanel *)sender;
 @end

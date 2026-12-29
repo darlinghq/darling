@@ -17,6 +17,7 @@ You should have received a copy of the GNU General Public License
 along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#include <CarbonCore/MixedModeCallable.h>
 #include <cstddef>
 #include <cstring>
 #include "ComponentManager.h"
@@ -486,7 +487,9 @@ std::vector<Component> ComponentManager::findMatching(const ComponentDescription
 		{
 			if (!cd->componentSubType || cd->componentSubType == d.cd.componentSubType)
 			{
-				if (!cd->componentType || cd->componentType == d.cd.componentType)
+				// The flags count only in the bits the mask names
+				if ((!cd->componentType || cd->componentType == d.cd.componentType)
+					&& !((cd->componentFlags ^ d.cd.componentFlags) & cd->componentFlagsMask))
 				{
 					rv.push_back(d.component);
 				}
@@ -669,7 +672,7 @@ OSStatus ComponentManager::dispatch(ComponentParameters* cp)
 		storage = it->second.storage;
 	}
 
-	return entryPoint(cp, storage);
+	return _MixedModeCallableProc(entryPoint)(cp, storage);
 }
 
 Handle ComponentManager::getStorage(ComponentInstance ci)

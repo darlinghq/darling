@@ -20,6 +20,9 @@ struct classic_segio {
 	void *ctx;
 	/* The host pointer of [address, address + length) of the guest, as the 68k sees it; NULL if the range is not guest memory. */
 	uint8_t *(*at)(void *ctx, uint32_t address, uint32_t length);
+	/* Whether the 68k may go on at [address, address + length), which need not be memory the loader knows: a patch of a trap lies in a
+	   block of the program's heap. NULL: what at() knows. */
+	int (*runs)(void *ctx, uint32_t address, uint32_t length);
 	/* Loads the resource CODE id and locks it: guest memory holding its bytes, which does not move or get purged until
 	   release. The block lies at or above 64 KiB and below the model's address limit (the image's). Nonzero on success. */
 	int (*load)(void *ctx, int16_t id, uint8_t **host, uint32_t *address, uint32_t *length);

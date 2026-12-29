@@ -37,6 +37,38 @@ static void expect(const char* what, int ok)
 }
 
 #ifndef __LP64__
+// A 'clut' resource whose ctSize is -1 is a table with no entries (ctSize is the number of entries minus one, Inside
+// Macintosh volume V, "Color QuickDraw"); GetCTable gives it like any other.
+static void emptyTableResource(void)
+{
+	static const unsigned char empty[8] = {0x12, 0x34, 0x56, 0x78, 0, 0, 0xFF, 0xFF};
+	const char* path = "/tmp/qd_color_tables.rsrc";
+	FSRef ref;
+	FSSpec spec;
+
+	fclose(fopen(path, "w"));
+	if (FSPathMakeRef((const UInt8*) path, &ref, NULL) != noErr
+			|| FSGetCatalogInfo(&ref, 0, NULL, NULL, &spec, NULL) != noErr) {
+		expect("a resource file for the empty table", 0);
+		return;
+	}
+	FSpCreateResFile(&spec, 'TEST', 'rsrc', 0);
+	short file = FSpOpenResFile(&spec, fsRdWrPerm);
+	Handle h = NewHandle(sizeof(empty));
+	memcpy(*h, empty, sizeof(empty));
+	AddResource(h, 'clut', 1000, "\p");
+	expect("the empty 'clut' is added", file != -1 && ResError() == noErr);
+
+	CTabHandle t = GetCTable(1000);
+	expect("GetCTable of a table with no entries", t != NULL);
+	if (t) {
+		expect("the empty table has its seed and size", (*t)->ctSeed == 0x12345678 && (*t)->ctSize == -1);
+		DisposeCTable(t);
+	}
+	CloseResFile(file);
+	remove(path);
+}
+
 static unsigned int checksum(CTabHandle t)
 {
 	unsigned int h = 2166136261u;
@@ -105,6 +137,7 @@ int main(void)
 		DisposeCTable(g4);
 	}
 	expect("an ID with no table", GetCTable(12345) == NULL);
+	emptyTableResource();
 
 	// The seed
 	SInt32 s1 = GetCTSeed(), s2 = GetCTSeed();

@@ -87,14 +87,14 @@
 #ifdef __MAC_OS_X_VERSION_MIN_REQUIRED
     /* make sure a default max version is set */
     #ifndef __MAC_OS_X_VERSION_MAX_ALLOWED
-        #define __MAC_OS_X_VERSION_MAX_ALLOWED __MAC_10_15
+        #define __MAC_OS_X_VERSION_MAX_ALLOWED __MAC_13_5
     #endif
 #endif /* __MAC_OS_X_VERSION_MIN_REQUIRED */
 
 #ifdef __IPHONE_OS_VERSION_MIN_REQUIRED
     /* make sure a default max version is set */
     #ifndef __IPHONE_OS_VERSION_MAX_ALLOWED
-        #define __IPHONE_OS_VERSION_MAX_ALLOWED     __IPHONE_13_0
+        #define __IPHONE_OS_VERSION_MAX_ALLOWED     __IPHONE_16_0
     #endif
     /* make sure a valid min is set */
     #if __IPHONE_OS_VERSION_MIN_REQUIRED < __IPHONE_2_0
@@ -4445,6 +4445,7 @@
     #define __API_AVAILABLE_PLATFORM_watchos(x) watchos,introduced=x
     #define __API_AVAILABLE_PLATFORM_tvos(x) tvos,introduced=x
     #define __API_AVAILABLE_PLATFORM_bridgeos(x) bridgeos,introduced=x
+    #define __API_AVAILABLE_PLATFORM_visionos(x) visionos,introduced=x
     
     #define __API_AVAILABLE_PLATFORM_macCatalyst(x) macCatalyst,introduced=x
     #define __API_AVAILABLE_PLATFORM_macCatalyst(x) macCatalyst,introduced=x
@@ -4497,6 +4498,7 @@
     #define __API_DEPRECATED_PLATFORM_watchos(x,y) watchos,introduced=x,deprecated=y
     #define __API_DEPRECATED_PLATFORM_tvos(x,y) tvos,introduced=x,deprecated=y
     #define __API_DEPRECATED_PLATFORM_bridgeos(x,y) bridgeos,introduced=x,deprecated=y
+    #define __API_DEPRECATED_PLATFORM_visionos(x,y) visionos,introduced=x,deprecated=y
     
     #define __API_DEPRECATED_PLATFORM_macCatalyst(x,y) macCatalyst,introduced=x,deprecated=y
     #define __API_DEPRECATED_PLATFORM_macCatalyst(x,y) macCatalyst,introduced=x,deprecated=y
@@ -4582,6 +4584,7 @@
     #define __API_UNAVAILABLE_PLATFORM_watchos watchos,unavailable
     #define __API_UNAVAILABLE_PLATFORM_tvos tvos,unavailable
     #define __API_UNAVAILABLE_PLATFORM_bridgeos bridgeos,unavailable
+    #define __API_UNAVAILABLE_PLATFORM_visionos visionos,unavailable
     
     #define __API_UNAVAILABLE_PLATFORM_macCatalyst macCatalyst,unavailable
     #define __API_UNAVAILABLE_PLATFORM_macCatalyst macCatalyst,unavailable
