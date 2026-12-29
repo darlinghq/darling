@@ -73,11 +73,11 @@ foreach(h IN LISTS CLASSIC_DARLING_HEADERS)
 endforeach()
 add_custom_command(OUTPUT ${CLASSIC_GEN_HEADERS} ${CLASSIC_CFM68K_MARSHAL_HEADER} ${CLASSIC_APPEARANCE_IMPORTS_HEADER} ${CLASSIC_NAVIGATION_IMPORTS_HEADER} ${CLASSIC_GEN_DIR}/GUESS.tsv
 		${CLASSIC_GEN_DIR}/classic_glue_gen.c ${CLASSIC_GEN_DIR}/classic_glue_check.c ${CLASSIC_GEN_DIR}/classic_glue_mocks.c
-	COMMAND ${Python3_EXECUTABLE} -I ${CLASSIC_ROOT}/tools/classic-gen/gen.py --defs ${CLASSIC_DEFS} --extra-defs ${CLASSIC_EXTRA_DEFS} --extra-defs ${CLASSIC_COMPONENTS_DEFS} --extra-defs ${CLASSIC_ROOT}/tools/classic-gen/device-manager-extra.yaml --extra-defs ${CLASSIC_APPEARANCE_DEFS} --extra-defs ${CLASSIC_QUICKTIME_DEFS} --defs ${CLASSIC_ROOT}/tools/classic-gen/appearance-101.yaml --defs ${CLASSIC_ROOT}/tools/classic-gen/navigation-10.yaml
+	COMMAND ${Python3_EXECUTABLE} -I ${CLASSIC_ROOT}/tools/classic-gen/gen.py --defs ${CLASSIC_DEFS} --extra-defs ${CLASSIC_EXTRA_DEFS} --extra-defs ${CLASSIC_COMPONENTS_DEFS} --extra-defs ${CLASSIC_ROOT}/tools/classic-gen/device-manager-extra.yaml --extra-defs ${CLASSIC_ROOT}/tools/classic-gen/sound-extra.yaml --extra-defs ${CLASSIC_APPEARANCE_DEFS} --extra-defs ${CLASSIC_QUICKTIME_DEFS} --defs ${CLASSIC_ROOT}/tools/classic-gen/appearance-101.yaml --defs ${CLASSIC_ROOT}/tools/classic-gen/navigation-10.yaml
 		--out ${CLASSIC_GEN_DIR} --mapping ${CMAKE_CURRENT_SOURCE_DIR}/trap-status.tsv
 		--glue ${CLASSIC_GEN_DIR}/classic_glue_gen.c --check ${CLASSIC_GEN_DIR}/classic_glue_check.c
 		--mocks ${CLASSIC_GEN_DIR}/classic_glue_mocks.c ${CLASSIC_CHECK_HEADER_ARGS}
-	DEPENDS ${CLASSIC_GEN_TOOL} ${CLASSIC_EXTRA_DEFS} ${CLASSIC_COMPONENTS_DEFS} ${CLASSIC_APPEARANCE_DEFS} ${CLASSIC_QUICKTIME_DEFS}
+	DEPENDS ${CLASSIC_GEN_TOOL} ${CLASSIC_EXTRA_DEFS} ${CLASSIC_COMPONENTS_DEFS} ${CLASSIC_ROOT}/tools/classic-gen/sound-extra.yaml ${CLASSIC_APPEARANCE_DEFS} ${CLASSIC_QUICKTIME_DEFS}
 		${CMAKE_CURRENT_SOURCE_DIR}/trap-status.tsv ${CLASSIC_DEFS_FILES} ${CLASSIC_IMPORT_DEFS}
 	COMMENT "classic-gen: trap and low-memory tables"
 	VERBATIM)

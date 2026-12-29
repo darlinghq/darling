@@ -165,6 +165,9 @@ static int formatAttributeTakesValue(GLint attribute)
 	}
 }
 
+// OpenGL: a single-buffered context is presented by glFlush(), which a hidden drawable must not be
+extern void _CGLSetDrawableHidden(CGLContextObj context, int hidden);
+
 static int formatAttributeIsBoolean(GLint attribute)
 {
 	switch (attribute) {
@@ -690,6 +693,7 @@ static void sizeSurface(AGLContext ctx)
 	if (shown != ctx->surfaceShown) {
 		CGSOrderSurface(connection, ctx->surfaceWindow, ctx->surface, shown ? (ctx->surfaceOrder < 0 ? -1 : 1) : 0, 0);
 		ctx->surfaceShown = shown;
+		_CGLSetDrawableHidden(ctx->cgl, !shown);
 	}
 }
 
@@ -703,6 +707,7 @@ static void dropSurface(AGLContext ctx)
 	ctx->surface = 0;
 	ctx->surfaceWindow = 0;
 	ctx->surfaceShown = 0;
+	_CGLSetDrawableHidden(ctx->cgl, 1);
 	ctx->surfaceRect = CGRectNull;
 }
 
@@ -774,6 +779,7 @@ static void leaveWindow(AGLContext ctx)
 	ctx->surface = 0;
 	ctx->surfaceWindow = 0;
 	ctx->surfaceShown = 0;
+	_CGLSetDrawableHidden(ctx->cgl, 1);
 	ctx->surfaceRect = CGRectNull;
 	ctx->window = NULL;
 	ctx->drawable = NULL;
@@ -817,6 +823,7 @@ static GLboolean attachWindow(AGLContext ctx, WindowRef window, HIViewRef view)
 	ctx->surfaceWindow = wid;
 	ctx->surface = surface;
 	ctx->surfaceShown = 0;
+	_CGLSetDrawableHidden(ctx->cgl, 1);
 	ctx->surfaceRect = CGRectNull;
 	if (view)
 		watchViews(ctx, view);
