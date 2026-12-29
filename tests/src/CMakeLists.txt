@@ -4757,6 +4757,36 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftAppSubscriptions)
 	endforeach()
 endif()
 
+# GameServices and ShimGameServices private Swift frameworks
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftGameServices AND TARGET swiftShimGameServices)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	add_darling_swift_object(gameservices_test PROGRAM
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/gameservices.swift"
+		MODULES GameServices ShimGameServices Darwin
+		FLAGS -Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap)
+	set(previous)
+	foreach (arch IN ITEMS x86_64 arm64)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
+		set(target gameservices_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${gameservices_test_OBJECT})
+		set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C)
+		if (previous)
+			add_dependencies(${target} ${previous}) # they share the Swift object
+		endif()
+		set(previous ${target})
+		set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${CMAKE_BINARY_DIR}/src/private-frameworks/GameServices\" \"-Wl,-L,${CMAKE_BINARY_DIR}/src/private-frameworks/ShimGameServices\" \"-Wl,-L,${swift_dir}\"")
+		add_dependencies(${target} swiftGameServices swiftShimGameServices swiftDarwin)
+		target_link_libraries(${target} swiftGameServices swiftShimGameServices swiftDarwin objc
+			"${swift_dir}/libswiftCore.dylib")
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+	endforeach()
+endif()
+
 # UIFoundation: a layout manager is given the range of a text storage edit
 darling_guest_test(uifoundation_text_storage_edited_range DISPLAY ARCHS x86_64 i386 arm64 LIBRARIES AppKit)
 if (COMPONENT_gui_stubs)
