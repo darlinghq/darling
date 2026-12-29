@@ -125,17 +125,5 @@ setbit:
 	move.l d0,G_RECORD + R_BITS(a5)
 	rts
 
-clear_pb:
-	lea G_PB(a5),a0
-	moveq #PB_SIZE / 4 - 1,d0
-1:	clr.l (a0)+
-	dbra d0,1b
-	rts
-
-set_name:
-	lea result_name(pc),a0
-	move.l a0,G_PB + IO_NAMEPTR(a5)
-	rts
-
 result_name:	.byte 11
 	.ascii "MPL1.result"

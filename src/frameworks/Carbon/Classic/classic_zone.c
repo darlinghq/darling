@@ -312,13 +312,22 @@ static struct classic_zone_master *slot_of(const struct classic_zone *z, uint32_
 	return c != NULL ? &c->m[(h - c->addr) / 4] : NULL;
 }
 
-/* A master pointer's entry in the table, or what guest memory holds for it, changes: its block is published anew */
+#ifdef CLASSIC_ZONE_CHECK
+/* Counts the changes: a check in which it moved met another thread's change (below) and says nothing */
+static volatile unsigned changes;
+#endif
+
+/* A master pointer's entry in the table, or what guest memory holds for it, changes: its block is published anew. Called after the change
+   to the table: a trap's Memory Manager call runs without the engine's lock, so another thread may be publishing the block meanwhile. */
 static void touch(const struct classic_zone *z, uint32_t h)
 {
 	struct classic_zone_chunk *c = chunk_of(z, h);
 
 	if (c != NULL)
 		c->changed = 1;
+#ifdef CLASSIC_ZONE_CHECK
+	changes++;
+#endif
 }
 
 /* the master pointers carry flag bytes while they are published, in a zone of 24-bit addressing only: with 32-bit addressing the
@@ -1401,7 +1410,8 @@ static void absorb_block(struct classic_zone_chunk *c, uint8_t *p, int addr24)
 
 #ifdef CLASSIC_ZONE_CHECK
 /* For the tests: the table and the block are as going through every master pointer would have left them */
-static void check_absorbed(const struct classic_zone_chunk *c, const uint8_t *p, const uint8_t *before, const uint8_t *flags, int addr24)
+static void check_absorbed(const struct classic_zone_chunk *c, const uint8_t *p, const uint8_t *before, const uint8_t *flags, int addr24,
+	unsigned seen)
 {
 	unsigned j;
 
@@ -1410,20 +1420,20 @@ static void check_absorbed(const struct classic_zone_chunk *c, const uint8_t *p,
 		const uint32_t v = classic_get32(before + 4u * j);
 
 		if (m->used && (m->flags != (addr24 && (m->data != 0 || v != 0) ? (uint8_t)(v >> 24) : flags[j])
-				|| classic_get32(p + 4u * j) != m->data))
+				|| classic_get32(p + 4u * j) != m->data) && changes == seen)
 			abort();
 	}
 }
 
 /* For the tests: a block that is not published anew has the entries it was published with */
-static void check_unchanged(const struct classic_zone_chunk *c)
+static void check_unchanged(const struct classic_zone_chunk *c, unsigned seen)
 {
 	unsigned j;
 
 	for (j = 0; j < CLASSIC_ZONE_MASTERS; j++) {
 		const struct classic_zone_master *m = &c->m[j], *was = &c->published_m[j];
 
-		if (m->used != was->used || (m->used && (m->data != was->data || m->flags != was->flags)))
+		if ((m->used != was->used || (m->used && (m->data != was->data || m->flags != was->flags))) && changes == seen && !c->changed)
 			abort();
 	}
 }
@@ -1444,6 +1454,7 @@ void classic_zone_absorb(struct classic_zone *z)
 		uint8_t *p = host(z, c->addr);
 #ifdef CLASSIC_ZONE_CHECK
 		uint8_t before[MASTER_BYTES], flags[CLASSIC_ZONE_MASTERS];
+		const unsigned seen = changes;
 		unsigned n;
 
 		memcpy(before, p, MASTER_BYTES);
@@ -1452,7 +1463,7 @@ void classic_zone_absorb(struct classic_zone *z)
 #endif
 		if (!c->changed && unwritten(c, p)) {
 #ifdef CLASSIC_ZONE_CHECK
-			check_unchanged(c);
+			check_unchanged(c, seen);
 #endif
 			/* as published: only the flag bytes are to be taken out again */
 			for (k = 0; k < 2; k++) {
@@ -1469,7 +1480,7 @@ void classic_zone_absorb(struct classic_zone *z)
 			absorb_block(c, p, addr24);
 		}
 #ifdef CLASSIC_ZONE_CHECK
-		check_absorbed(c, p, before, flags, addr24);
+		check_absorbed(c, p, before, flags, addr24, seen);
 #endif
 	}
 }
@@ -1486,8 +1497,12 @@ void classic_zone_publish(struct classic_zone *z)
 	for (i = 0; i < z->nchunks; i++) {
 		struct classic_zone_chunk *c = &z->chunks[i];
 		uint8_t *p = host(z, c->addr);
+#ifdef CLASSIC_ZONE_CHECK
+		const unsigned seen = changes;
+#endif
 
 		if (c->changed) {
+			c->changed = 0;  /* first: a change made while the block is gone through has it gone through again */
 			c->flagged[0] = c->flagged[1] = 0;
 			if (addr24)
 				for (j = 0; j < CLASSIC_ZONE_MASTERS; j++) {
@@ -1500,13 +1515,12 @@ void classic_zone_publish(struct classic_zone *z)
 						c->flagged[j / 32u] |= 1u << (j % 32u);
 				}
 			memcpy(c->shadow, p, MASTER_BYTES);
-			c->changed = 0;
 #ifdef CLASSIC_ZONE_CHECK
 			memcpy(c->published_m, c->m, sizeof c->m);
 #endif
 		} else {
 #ifdef CLASSIC_ZONE_CHECK
-			check_unchanged(c);
+			check_unchanged(c, seen);
 #endif
 			for (k = 0; k < 2; k++) {
 				uint32_t bits;
