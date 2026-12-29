@@ -124,6 +124,7 @@ SCStreamFrameInfo const SCStreamFrameInfoPresenterOverlayContentRect = @"Present
     NSMutableArray *_outputs;
     BOOL _capturing;
     CGDisplayStreamRef _displayStream;
+    CGDisplayStreamRef _startingStream; /* inside CGDisplayStreamStart(), whose caller ends it if it was stopped meanwhile */
     NSNumber *_streamedWindow;
 }
 - (NSError *)startCaptureSynchronously;
@@ -1151,6 +1152,8 @@ static void SCDisplayStreamStopped(SCStream *stream, CGDisplayStreamRef displayS
     __block CGDisplayStreamRef displayStream;
     NSMutableDictionary *properties;
     dispatch_queue_t queue;
+    CGError status;
+    BOOL stopped;
 
     if (__atomic_load_n(&_capturing, __ATOMIC_ACQUIRE))
         return nil;
@@ -1209,15 +1212,33 @@ static void SCDisplayStreamStopped(SCStream *stream, CGDisplayStreamRef displayS
     if (displayStream == NULL)
         return SCMakeError(SCStreamErrorFailedToStart, @"The display stream could not be created.");
 
-    __atomic_store_n(&_displayStream, displayStream, __ATOMIC_RELEASE);
-    __atomic_store_n(&_capturing, YES, __ATOMIC_RELEASE);
-    SCSetStreamedWindow(self, _filter->_targetWindow);
-    if (CGDisplayStreamStart(displayStream) != kCGErrorSuccess) {
-        SCSetStreamedWindow(self, nil);
-        __atomic_store_n(&_capturing, NO, __ATOMIC_RELEASE);
-        __atomic_store_n(&_displayStream, NULL, __ATOMIC_RELEASE);
+    /* The start may wait for the user. A stop meanwhile only takes _displayStream away. */
+    CFRetain(displayStream);
+    @synchronized (self) {
+        if (_capturing) { /* another start came first, and this one has nothing to do */
+            CFRelease(displayStream);
+            CFRelease(displayStream);
+            return nil;
+        }
+        _startingStream = displayStream;
+        __atomic_store_n(&_displayStream, displayStream, __ATOMIC_RELEASE);
+        __atomic_store_n(&_capturing, YES, __ATOMIC_RELEASE);
+        SCSetStreamedWindow(self, _filter->_targetWindow);
+    }
+    status = CGDisplayStreamStart(displayStream);
+    @synchronized (self) {
+        if (_startingStream == displayStream)
+            _startingStream = NULL;
+        stopped = __atomic_load_n(&_displayStream, __ATOMIC_ACQUIRE) != displayStream;
+        if (!stopped && status != kCGErrorSuccess)
+            [self stopCaptureSynchronously];
+    }
+    if (stopped)
         CGDisplayStreamStop(displayStream);
-        CFRelease(displayStream);
+    CFRelease(displayStream);
+    if (stopped)
+        return SCMakeError(SCStreamErrorUserStopped, @"The stream was stopped before it had started.");
+    if (status != kCGErrorSuccess) {
         /* Without permission (or without any capture service) the client sees
          * the error for a denied screen recording request. */
         return CGPreflightScreenCaptureAccess() ? SCMakeError(SCStreamErrorFailedToStart,
@@ -1228,13 +1249,18 @@ static void SCDisplayStreamStopped(SCStream *stream, CGDisplayStreamRef displayS
 
 - (void)stopCaptureSynchronously
 {
-    CGDisplayStreamRef displayStream =
-        __atomic_exchange_n(&_displayStream, NULL, __ATOMIC_ACQ_REL);
+    CGDisplayStreamRef displayStream;
+    BOOL starting;
 
-    __atomic_store_n(&_capturing, NO, __ATOMIC_RELEASE);
-    SCSetStreamedWindow(self, nil);
+    @synchronized (self) {
+        displayStream = __atomic_exchange_n(&_displayStream, NULL, __ATOMIC_ACQ_REL);
+        starting = displayStream == _startingStream;
+        __atomic_store_n(&_capturing, NO, __ATOMIC_RELEASE);
+        SCSetStreamedWindow(self, nil);
+    }
     if (displayStream != NULL) {
-        CGDisplayStreamStop(displayStream);
+        if (!starting)
+            CGDisplayStreamStop(displayStream);
         CFRelease(displayStream);
     }
 }
