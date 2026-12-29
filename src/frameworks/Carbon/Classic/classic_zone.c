@@ -76,6 +76,7 @@ struct classic_zone_warning *classic_zone_take_warning(void)
 {
 	struct classic_zone_warning *w;
 
+	CLASSIC_ZONE_NOT_HELD();  /* the lock does not nest: classic_zone_lock() alone counts a holder's calls */
 	ZONE_MUTEX_LOCK();
 	w = owed;
 	if (w != NULL && (owed = w->next) == NULL)

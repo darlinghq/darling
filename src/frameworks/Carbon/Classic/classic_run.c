@@ -998,6 +998,7 @@ static void tstate_release(void *p)
 {
 	struct tstate *t = p;
 
+	CLASSIC_ZONE_NOT_HELD();  /* a thread that ended holding the zone's lock would leave every other waiting */
 	pthread_mutex_lock(&states_lock);
 	if (live_run != NULL && t->gen == live_run->gen) {
 		t->next = live_run->free_states;

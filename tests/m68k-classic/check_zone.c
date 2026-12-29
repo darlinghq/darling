@@ -154,6 +154,18 @@ static int grow_locked(uint32_t seed)
 	return 1;
 }
 
+/* The lock under the zone does not nest, so the zone counts: a holder takes it again and holds it until its last release */
+static int nested_lock(void)
+{
+	struct classic_zone_lock outer = classic_zone_lock(&z), inner = classic_zone_lock(&z);
+	int held = classic_zone_held_here();
+
+	classic_zone_unlock(&inner);
+	held = held && classic_zone_held_here();
+	classic_zone_unlock(&outer);
+	return held && !classic_zone_held_here();
+}
+
 /* What a program's thread and a sound callback's do at once: the Memory Manager calls of a trap, which runs without the engine's lock.
    Each works on handles of its own and counts the answers that are not its own. */
 static void *memory_calls(void *arg)
@@ -710,6 +722,7 @@ int main(void)
 	classic_zone_free(&z);
 
 	CHECK("headers lead through the zone after blocks have moved out of the way of a locked one", grow_locked(12));
+	CHECK("a thread that holds the zone's lock takes it again", nested_lock());
 	CHECK("Memory Manager calls of two threads at once leave the zone whole", two_threads());
 	CHECK("24-bit: the flag bits the program writes and the zone's are both kept", flags_of_both());
 	CHECK("a warning that is due is queued with the block's bytes", purge_warnings());
