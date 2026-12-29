@@ -87,7 +87,9 @@ enum classic_mm_import {
 	CLASSIC_MM_APPEARANCE_COUNT = 30,
 	CLASSIC_MM_NAVIGATION_FIRST = CLASSIC_MM_APPEARANCE_FIRST + CLASSIC_MM_APPEARANCE_COUNT,  /* the NavigationLib imports, by name */
 	CLASSIC_MM_NAVIGATION_COUNT = 11,
-	CLASSIC_MM_IMPORT_COUNT = CLASSIC_MM_NAVIGATION_FIRST + CLASSIC_MM_NAVIGATION_COUNT,
+	/* no program imports it by this route: the routine that _GetStdFilterProc gives a 68k program the address of (classic_dialogs.c) */
+	CLASSIC_MM_STD_FILTER_PROC = CLASSIC_MM_NAVIGATION_FIRST + CLASSIC_MM_NAVIGATION_COUNT,
+	CLASSIC_MM_IMPORT_COUNT,
 };
 
 const char *classic_mm_import_name(enum classic_mm_import which);

@@ -159,6 +159,8 @@ enum classic_mm_status classic_mm_collect_args(cfm_rd_read read, void *ctx, uint
    byte, so it is passed as a word with the value in the low-order byte (IM: Operating System Utilities, Trap Manager, the text after Table 8-1; GUESS M6),
    as the generated tables have it: the frame is read as a word and classic_mm_import_args keeps the low byte. */
 enum { PROC_INFO_NEW = 0x30 | 3 << 6 | 3 << 8 | 2 << 10, PROC_INFO_DISPOSE = 3 << 6 };
+/* Boolean (DialogPtr, EventRecord *, INTEGER *), Pascal: a 1-byte result (code 1 at bit 4) and three 4-byte parameters */
+enum { PROC_INFO_STD_FILTER = 0x10 | 3 << 6 | 3 << 8 | 3 << 10 };
 
 /* proc_info is the Pascal procedure information of a call that the import table collects the arguments of; 0 for the ones that read their own */
 static const struct { const char *library, *symbol; uint32_t proc_info; } imports[CLASSIC_MM_APPEARANCE_FIRST] = {
@@ -192,6 +194,8 @@ static int import_row(int which, const char **library, const char **symbol, uint
 		const struct classic_appearance_import *a = &classic_appearance_imports[which - CLASSIC_MM_APPEARANCE_FIRST];
 
 		*library = a->library, *symbol = a->name, *proc_info = a->proc_info;
+	} else if (which == CLASSIC_MM_STD_FILTER_PROC) {
+		*library = "InterfaceLib", *symbol = "StdFilterProc", *proc_info = PROC_INFO_STD_FILTER;
 	} else {
 		const struct classic_navigation_import *n = &classic_navigation_imports[which - CLASSIC_MM_NAVIGATION_FIRST];
 
@@ -291,7 +295,7 @@ enum classic_mm_status classic_mm_import_args(cfm_rd_read read, void *ctx, enum 
 		c.proc_info = proc_info;
 		if (which == CLASSIC_MM_NEW_ROUTINE_DESCRIPTOR)
 			c.a.args[2] &= 0xFFu;  /* the isa: the low-order byte of its word (PROC_INFO_NEW) */
-		if (which >= CLASSIC_MM_NAVIGATION_FIRST)  /* a C frame: collect_args read longs and pops none; the callee pops the generated figure */
+		if (which >= CLASSIC_MM_NAVIGATION_FIRST && which != CLASSIC_MM_STD_FILTER_PROC)  /* a C frame: collect_args read longs and pops none; the callee pops the generated figure */
 			c.a.pop = classic_navigation_imports[which - CLASSIC_MM_NAVIGATION_FIRST].callee_pops;
 	}
 	}
