@@ -227,6 +227,15 @@ struct DoubleBuffering
 	std::unique_ptr<CompressedStream> compressed; // null: the buffers hold plain samples
 	std::vector<float> decoded; // the current buffer of a compressed sound, left and right
 	bool isDecoded = false;
+	// Buffers shorter than what the device asks for at a time are read ahead of it (see takeBuffer)
+	bool readAhead = false;
+	std::deque<float> ahead;  // taken from the buffers and not rendered yet, left and right at the output's rate
+	size_t slice = 1024;      // the frames the render callback asks for at a time
+	unsigned depth = 1;       // the slices to read ahead: more than one once the device has asked for more at once
+	size_t lastBuffer = 0;    // the frames of output of the buffer taken last
+	bool ended = false;       // the buffer marked as the last one has been taken
+	int priming = 3;          // renders that may still wait for the first slice to be there
+	std::chrono::steady_clock::time_point nextTake; // buffers are taken at about the rate of the sound
 };
 
 struct Channel
@@ -324,6 +333,87 @@ static inline void clearBufferReady(SndDoubleBufferPtr buffer)
 		__atomic_and_fetch(flagsLow(buffer), (UInt16) ~dbBufferReady, __ATOMIC_RELEASE);
 }
 
+// The left and right value of frame `at` of a buffer (of the decoded samples, for a compressed sound)
+void readFrame(const DoubleBuffering& db, const uint8_t* data, size_t at, unsigned channels, unsigned bits, float value[2])
+{
+	if (db.compressed)
+	{
+		value[0] = db.decoded[2 * at];
+		value[1] = db.decoded[2 * at + 1];
+		return;
+	}
+	for (unsigned c = 0; c < channels; c++)
+	{
+		if (bits == 16)
+		{
+			const uint8_t* p = data + (at * channels + c) * 2;
+			value[c] = (int16_t) ((p[0] << 8) | p[1]) / 32768.0f;
+		}
+		else
+			value[c] = (data[at * channels + c] - 128) / 128.0f;
+	}
+	if (channels == 1)
+		value[1] = value[0];
+}
+
+// The frames of output that a buffer of a double-buffered sound holds
+size_t outputFrames(const DoubleBuffering& db, const SndDoubleBuffer* buffer)
+{
+	const SInt64 total = (SInt64) buffer->dbNumFrames * (db.compressed ? db.compressed->packetFrames() : 1);
+	return total > 0 ? (size_t) (total / db.step) : 0;
+}
+
+// The device asks for samples a slice at a time, and the application's two buffers may hold less than that: its double-back routine
+// cannot run while the slice is put together. Such buffers are taken ahead of the device, as many as one slice needs; a device that
+// asks for several slices in a row (a sound server may) makes that depth grow. Called with ch->mutex held: whether the next one is wanted.
+bool wantsBuffer(Channel* ch)
+{
+	// none of a channel that is being disposed of: the application may free its buffers when that call returns
+	if (ch->disposing || !ch->doubleBuffering || !ch->doubleBuffering->readAhead)
+		return false;
+	DoubleBuffering& db = *ch->doubleBuffering;
+	return !db.ended && db.ahead.size() / 2 < db.depth * db.slice && (loadFlags(db.header.dbhBufferPtr[db.current]) & dbBufferReady);
+}
+
+// Copies the next buffer, which the application has marked ready, clears the flag and asks for the application's routine (on the callback
+// thread) to fill it again. Called with ch->mutex held, when wantsBuffer() says so.
+void takeBuffer(Channel* ch)
+{
+	DoubleBuffering& db = *ch->doubleBuffering;
+	const unsigned channels = db.header.dbhNumChannels, bits = db.header.dbhSampleSize;
+	SndDoubleBufferPtr buffer = db.header.dbhBufferPtr[db.current];
+	const SInt32 flags = loadFlags(buffer);
+	const SInt64 total = (SInt64) buffer->dbNumFrames * (db.compressed ? db.compressed->packetFrames() : 1);
+	const uint8_t* data = (const uint8_t*) buffer->dbSoundData;
+
+	if (db.compressed && total > 0)
+		db.compressed->decode(data, buffer->dbNumFrames, &db.decoded);
+	while (total > 0 && (size_t) db.position < (size_t) total)
+	{
+		float value[2];
+		readFrame(db, data, (size_t) db.position, channels, bits, value);
+		db.ahead.push_back(value[0]);
+		db.ahead.push_back(value[1]);
+		db.position += db.step;
+	}
+	db.position = total > 0 ? db.position - total : 0;
+	db.lastBuffer = outputFrames(db, buffer);
+
+	// Taken faster than the sound plays them (the slice is there with time to spare) but not at once: the routine is not called
+	// in bursts. The times are a schedule, so that a wait that ends late is made up for. An empty buffer counts as a
+	// millisecond, so that a routine that only ever marks such ones does not spin.
+	const auto length = std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+		std::chrono::duration<double>(std::max(0.6 * db.lastBuffer / ch->outputRate, 0.001)));
+	db.nextTake += length;
+
+	clearBufferReady(buffer);
+	if (flags & dbLastBuffer)
+		db.ended = true;
+	else
+		ch->doubleBackDue.push_back(buffer);
+	db.current ^= 1;
+}
+
 // Plays the double-buffered sound into out; returns the frames produced. A buffer is played when the application has marked it ready; when
 // it has been played the flag is cleared and the application's routine is asked (on the callback thread) to fill it again. A buffer that
 // is not ready when its turn comes is waited for, with silence. Called with ch->mutex held.
@@ -332,6 +422,32 @@ UInt32 renderDoubleBuffering(Channel* ch, float* out, UInt32 frames)
 	DoubleBuffering& db = *ch->doubleBuffering;
 	const unsigned channels = db.header.dbhNumChannels, bits = db.header.dbhSampleSize;
 	UInt32 produced = 0;
+
+	db.slice = frames;
+	if (db.readAhead)
+	{
+		if (db.priming && !db.ended && db.ahead.size() / 2 < frames)
+			db.priming--;
+		else
+		{
+			db.priming = 0;
+			produced = std::min<size_t>(frames, db.ahead.size() / 2);
+			for (UInt32 i = 0; i < produced; i++)
+			{
+				out[2 * i] = db.ahead[2 * i] * ch->volumeLeft;
+				out[2 * i + 1] = db.ahead[2 * i + 1] * ch->volumeRight;
+			}
+			db.ahead.erase(db.ahead.begin(), db.ahead.begin() + 2 * produced);
+			if (produced < frames && !db.ended)
+				db.depth = std::min(db.depth + 1, 3u);
+		}
+		// the schedule of takes starts again with each request: time in which nothing was wanted is not made up for
+		db.nextTake = std::max(db.nextTake, std::chrono::steady_clock::now());
+		if (db.ended && db.ahead.empty())
+			ch->doubleBuffering.reset();
+		ch->changed.notify_all();
+		return produced;
+	}
 
 	while (produced < frames)
 	{
@@ -363,31 +479,12 @@ UInt32 renderDoubleBuffering(Channel* ch, float* out, UInt32 frames)
 
 		const uint8_t* data = (const uint8_t*) buffer->dbSoundData;
 		float value[2];
-		if (db.compressed)
+		if (db.compressed && !db.isDecoded)
 		{
-			if (!db.isDecoded)
-			{
-				db.compressed->decode(data, buffer->dbNumFrames, &db.decoded);
-				db.isDecoded = true;
-			}
-			value[0] = db.decoded[2 * at];
-			value[1] = db.decoded[2 * at + 1];
+			db.compressed->decode(data, buffer->dbNumFrames, &db.decoded);
+			db.isDecoded = true;
 		}
-		else
-		{
-			for (unsigned c = 0; c < channels; c++)
-			{
-				if (bits == 16)
-				{
-					const uint8_t* p = data + (at * channels + c) * 2;
-					value[c] = (int16_t) ((p[0] << 8) | p[1]) / 32768.0f;
-				}
-				else
-					value[c] = (data[at * channels + c] - 128) / 128.0f;
-			}
-			if (channels == 1)
-				value[1] = value[0];
-		}
+		readFrame(db, data, at, channels, bits, value);
 		out[2 * produced] = value[0] * ch->volumeLeft;
 		out[2 * produced + 1] = value[1] * ch->volumeRight;
 		produced++;
@@ -762,8 +859,21 @@ void callbackLoop(std::shared_ptr<Channel> ch)
 	std::unique_lock<std::mutex> lock(ch->mutex);
 	for (;;)
 	{
-		ch->changed.wait(lock, [&] { return ch->disposing || !ch->due.empty() || !ch->doubleBackDue.empty()
-			|| (ch->items.empty() && !ch->doubleBuffering && ch->started); });
+		const auto takeNow = [&] { return wantsBuffer(ch.get()) && std::chrono::steady_clock::now() >= ch->doubleBuffering->nextTake; };
+		const auto work = [&] { return ch->disposing || !ch->due.empty() || !ch->doubleBackDue.empty() || takeNow()
+			|| (ch->items.empty() && !ch->doubleBuffering && ch->started); };
+		while (!work())
+		{
+			if (wantsBuffer(ch.get()))
+				ch->changed.wait_until(lock, ch->doubleBuffering->nextTake);
+			else
+				ch->changed.wait(lock);
+		}
+		if (takeNow())
+		{
+			takeBuffer(ch.get());
+			continue;
+		}
 
 		if (!ch->doubleBackDue.empty() || !ch->due.empty())
 		{
@@ -1645,7 +1755,9 @@ OSErr SndPlayDoubleBuffer(SndChannelPtr chan, SndDoubleBufferHeaderPtr theParams
 		if (!ch->started)
 			ch->outputRate = sourceRate;
 		db->step = sourceRate / ch->outputRate;
+		DoubleBuffering& sound = *db;
 		ch->doubleBuffering = std::move(db);
+		sound.readAhead = outputFrames(sound, theParams->dbhBufferPtr[0]) < sound.slice;
 		if (ch->pausedByRate)
 		{
 			ch->paused = ch->pausedByRate = false;
