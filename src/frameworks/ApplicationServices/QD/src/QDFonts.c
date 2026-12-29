@@ -379,7 +379,7 @@ static FMGeneration g_generation;
 short GetDefFontSize(void)
 {
 	short size = LMGetSysFontSize();
-	return size ? size : 12;
+	return size ? size : 13; // Mac OS X 10.14.4 answers 13
 }
 
 FMGeneration FMGetGeneration(void)

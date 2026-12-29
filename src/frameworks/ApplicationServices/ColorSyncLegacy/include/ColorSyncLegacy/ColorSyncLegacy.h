@@ -29,7 +29,10 @@ extern "C" {
 
 #include <ColorSyncLegacy/CMTypes.h>
 
+// 32-bit code has mac68k alignment; the 64-bit records are naturally aligned, as in Apple's header
+#ifndef __LP64__
 #pragma pack(push, 2)
+#endif
 enum {
 	cmNoProfileBase = 0,
 	cmFileBasedProfile = 1,
@@ -47,7 +50,12 @@ struct CMPtrLocation { Ptr p; };
 struct CMProcedureLocation { CMProfileAccessUPP proc; void *refCon; };
 typedef struct CMProcedureLocation CMProcedureLocation;
 #endif
-enum { CS_MAX_PATH = 256, cmOriginalProfileLocationSize = 72, cmCurrentProfileLocationSize = 258 };
+#ifdef __LP64__
+enum { CS_MAX_PATH = 1024 };
+#else
+enum { CS_MAX_PATH = 256 };
+#endif
+enum { cmOriginalProfileLocationSize = 72, cmCurrentProfileLocationSize = 258 };
 struct CMPathLocation { char path[CS_MAX_PATH]; };
 struct CMBufferLocation { void* buffer; UInt32 size; };
 typedef struct CMFileLocation CMFileLocation;
@@ -73,7 +81,9 @@ struct CMProfileLocation {
 	CMProfLoc u;
 };
 typedef struct CMProfileLocation CMProfileLocation;
+#ifndef __LP64__
 #pragma pack(pop)
+#endif
 
 // The ID of a display, as the legacy calls take it (a CGDirectDisplayID)
 typedef UInt32 CMDisplayIDType;
@@ -147,6 +157,30 @@ enum {
 
 OSErr CMFlattenProfile(CMProfileRef prof, UInt32 flags, CMFlattenUPP proc, void* refCon, Boolean* cmmNotFound);
 
+#ifdef __LP64__
+void* CMGetDefaultProfileBySpace(void);
+void* CMGetDefaultProfileByUse(void);
+void* CMGetSystemProfile(void);
+void* CWCheckBitmap(void);
+void* CWCheckColors(void);
+void* CWConcatColorWorld(void);
+void* CWDisposeColorWorld(void);
+void* CWMatchBitmap(void);
+void* CWMatchColors(void);
+void* DisposeCMBitmapCallBackUPP(void);
+void* DisposeCMConcatCallBackUPP(void);
+void* DisposeCMFlattenUPP(void);
+void* DisposeCMProfileAccessUPP(void);
+void* InvokeCMBitmapCallBackUPP(void);
+void* InvokeCMConcatCallBackUPP(void);
+void* InvokeCMFlattenUPP(void);
+void* InvokeCMProfileAccessUPP(void);
+void* NCWNewColorWorld(void);
+void* NewCMBitmapCallBackUPP(void);
+void* NewCMConcatCallBackUPP(void);
+void* NewCMFlattenUPP(void);
+void* NewCMProfileAccessUPP(void);
+#endif
 void* CMConvertDoubleXYZToD50(void);
 void* CMConvertRGBFloatBitmap(void);
 void* CMConvertXYZFloatBitmap(void);

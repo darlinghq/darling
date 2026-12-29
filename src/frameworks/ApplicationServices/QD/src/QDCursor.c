@@ -104,7 +104,7 @@ void SetCursor(const Cursor *crsr)
 	CGImageRef image = cursor ? CGImageRetain(g_cursorImage) : NULL;
 	pthread_mutex_unlock(&g_cursorLock);
 	if (cursor) {
-		gQDError = (OSErr) QDSelectCursor(cursor, image, crsr->hotSpot);
+		(void) QDSelectCursor(cursor, image, crsr->hotSpot);
 		CGImageRelease(image);
 		CGSCursorRelease(cursor);
 	}
@@ -326,7 +326,7 @@ void SetCCursor(CCrsrHandle cCrsr)
 		g_colorCursorHotSpot = hotSpot;
 		pthread_mutex_unlock(&g_cursorLock);
 	}
-	gQDError = (OSErr) QDSelectCursor(cursor, selected, hotSpot);
+	(void) QDSelectCursor(cursor, selected, hotSpot);
 	CGImageRelease(selected);
 	CGSCursorRelease(cursor);
 }

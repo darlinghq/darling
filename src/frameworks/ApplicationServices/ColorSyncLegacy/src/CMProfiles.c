@@ -109,7 +109,7 @@ CMError NCMUnflattenProfile(CMProfileLocation *targetLocation, CMFlattenUPP proc
 	if (preferredCMMnotfound)
 		*preferredCMMnotfound = false;
 	CMFlattenProcPtr spool = _MixedModeCallableProc(proc);
-	long size = 0;
+	SInt32 size = 0;
 	CMError status = spool(cmOpenReadSpool, &size, NULL, refCon);
 	if (status != noErr)
 		return status;
@@ -124,7 +124,7 @@ CMError NCMUnflattenProfile(CMProfileLocation *targetLocation, CMFlattenUPP proc
 			size = total - CFDataGetLength(data);
 		if (size == 0)
 			break;
-		long requested = size;
+		SInt32 requested = size;
 		status = spool(cmReadSpool, &size, bytes, refCon);
 		if (status != noErr)
 			break;

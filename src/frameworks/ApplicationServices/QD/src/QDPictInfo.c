@@ -227,7 +227,7 @@ static OSErr addPixMap(struct QDPictStats *s, PixMapHandle pmh)
 	int width = pm->bounds.right - pm->bounds.left, height = pm->bounds.bottom - pm->bounds.top;
 	size_t rowBytes = pm->rowBytes & 0x3FFF;
 	int depth = pm->pixelSize;
-	if (!base || width <= 0 || height <= 0 || rowBytes == 0)
+	if (!base || width <= 0 || height <= 0 || rowBytes < ((size_t) width * depth + 7) / 8)
 		return paramErr;
 	if (depth != 1 && depth != 2 && depth != 4 && depth != 8 && depth != 16 && depth != 32)
 		return paramErr;

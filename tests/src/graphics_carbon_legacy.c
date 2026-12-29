@@ -39,7 +39,9 @@ static void quickDrawState(void)
 	RGBColor pixel;
 	GetCPixel(1, 1, &pixel);
 	CHECK(pixel.red == 0 && pixel.green == 0 && pixel.blue == 0);
-	CHECK(QDDisposeRegionBits(snapshot) == noErr);
+	CHECK(QDDisposeRegionBits(snapshot) == paramErr); // the restore disposed of them
+	snapshot = QDSaveRegionBits(region);
+	CHECK(snapshot != NULL && QDDisposeRegionBits(snapshot) == noErr);
 	CHECK(QDRestoreRegionBits(region, NULL) != noErr);
 	Point pattern = {3, 5}, actual;
 	QDSetPatternOrigin(pattern);
@@ -166,6 +168,11 @@ static void styledText(FMFont font)
 	CHECK(ATSUSetTabArray(layout, &tab, 1) == noErr);
 	CHECK(ATSUGetTabArray(layout, 1, &got, &count) == noErr && count == 1 && got.tabPosition == tab.tabPosition);
 	CHECK(ATSUSetTabArray(NULL, &tab, 1) != noErr);
+	ATSUTab unsorted[3] = {{100 << 16, kATSULeftTab}, {50 << 16, kATSURightTab}, {200 << 16, kATSUDecimalTab}};
+	ATSUTab sorted[3];
+	CHECK(ATSUSetTabArray(layout, unsorted, 3) == noErr);
+	CHECK(ATSUGetTabArray(layout, 3, sorted, &count) == noErr && count == 3);
+	CHECK(sorted[0].tabPosition == 50 << 16 && sorted[1].tabPosition == 100 << 16 && sorted[2].tabPosition == 200 << 16);
 	void *records = NULL;
 	CHECK(ATSUDirectGetLayoutDataArrayPtrFromTextLayout(layout, 0,
 		kATSUDirectDataLayoutRecordATSLayoutRecordCurrent, &records, &count) == noErr);
@@ -308,15 +315,31 @@ static void color(void)
 	CHECK(back.rgb.red == 65535 && back.rgb.green == 0 && back.rgb.blue == 0);
 	CHECK(CMConvertRGBToHLS(&source, &altered, 1) == noErr);
 	CHECK(CMConvertHLSToRGB(&altered, &back, 1) == noErr && back.rgb.red == 65535);
-	CHECK(CMConvertRGBToGray(&source, &altered, 1) == noErr && altered.gray.gray > 0);
+	CHECK(CMConvertRGBToGray(&source, &altered, 1) == noErr && altered.gray.gray == 19712);
+	// values measured on Mac OS X 10.14.4
+	source.rgb = (CMRGBColor) {0, 65535, 0};
+	CHECK(CMConvertRGBToGray(&source, &altered, 1) == noErr && altered.gray.gray == 38655);
+	source.XYZ = (CMXYZColor) {13000, 7000, 600};
+	CHECK(CMConvertXYZToLab(&source, NULL, &altered, 1) == noErr);
+	CHECK(abs(altered.Lab.L - 34822) <= 32 && abs(altered.Lab.a - 51453) <= 32 && abs(altered.Lab.b - 48988) <= 32);
+	CHECK(CMConvertXYZToLuv(&source, NULL, &altered, 1) == cmRangeOverFlow);
+	CHECK(altered.Luv.u == 65280 && abs(altered.Luv.v - 39465) <= 32);
+	CHECK(CMConvertXYZToYxy(&source, &altered, 1) == noErr);
+	CHECK(altered.Yxy.capY == 14000 && altered.Yxy.x == 41357 && altered.Yxy.y == 22269);
+	source.XYZ = (CMXYZColor) {0, 0, 0};
+	CHECK(CMConvertXYZToLuv(&source, NULL, &altered, 1) == noErr);
+	CHECK(altered.Luv.L == 0 && altered.Luv.u == 0 && altered.Luv.v == 0);
+	CHECK(sizeof(CMMultichannel5Color) == 6 && sizeof(CMMultichannel7Color) == 8);
 	CHECK(CMConvertRGBToHSV(NULL, &altered, 1) != noErr);
 	CMXYZColor white = {31595, 32768, 27030};
 	source.XYZ = white;
 	CHECK(CMConvertXYZToLab(&source, &white, &altered, 1) == noErr);
+	CHECK(altered.Lab.L == 65280 && altered.Lab.a == 32768 && altered.Lab.b == 32768);
 	CHECK(CMConvertLabToXYZ(&altered, &white, &back, 1) == noErr);
 	CHECK(abs(back.XYZ.Y - source.XYZ.Y) <= 2);
-	CHECK(CMConvertXYZToYxy(&source, &altered, 1) == noErr);
-	CHECK(CMConvertYxyToXYZ(&altered, &back, 1) == noErr && back.XYZ.Y == source.XYZ.Y);
+	// a Y word of 0x8000 (1.0) is one more than capY holds
+	CHECK(CMConvertXYZToYxy(&source, &altered, 1) == cmRangeOverFlow && altered.Yxy.capY == 65535);
+	CHECK(CMConvertYxyToXYZ(&altered, &back, 1) == noErr && abs(back.XYZ.Y - source.XYZ.Y) <= 1);
 	CHECK(CMConvertXYZToLuv(&source, &white, &altered, 1) == noErr);
 	CHECK(CMConvertLuvToXYZ(&altered, &white, &back, 1) == noErr && abs(back.XYZ.Y - source.XYZ.Y) <= 2);
 	CHECK(CMConvertXYZToXYZ(&source, &white, &back, &white, cmBradfordChromaticAdaptation, 1) == noErr);
@@ -412,11 +435,11 @@ static void dictionaries(void)
 	CHECK(DCMNewDictionary(NULL, &spec, 0, NULL, false, 0, &dictionary) == dcmNoAccessMethodErr);
 	CHECK(DCMDeriveNewDictionary(NULL, &spec, 0, false, 0, &dictionary) == dcmNotDictionaryErr);
 	CHECK(DCMRegisterDictionaryFile(NULL, &dictionary) == dcmParamErr);
-	CHECK(DCMGetFileFromDictionaryID(NULL, &spec) == dcmNotDictionaryErr);
+	CHECK(DCMGetFileFromDictionaryID(NULL, &spec) == dcmDictionaryNotOpenErr);
 	CHECK(DCMGetDictionaryIDFromFile(&spec, NULL) == dcmParamErr);
-	CHECK(LAOpenDictionary(NULL, &spec) == laEnvironmentNotFoundErr);
-	CHECK(LACloseDictionary(NULL, &spec) == laEnvironmentNotFoundErr);
-	CHECK(LAListAvailableDictionaries(NULL, 0, &count, NULL, NULL) == laEnvironmentNotFoundErr);
+	CHECK(LAOpenDictionary(NULL, &spec) == paramErr);
+	CHECK(LACloseDictionary(NULL, &spec) == paramErr);
+	CHECK(LAListAvailableDictionaries(NULL, 0, &count, NULL, NULL) == paramErr);
 	CHECK(LAAddNewWord(NULL, &spec, NULL) == paramErr);
 }
 

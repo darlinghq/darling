@@ -83,7 +83,9 @@ static OSStatus rebuildRegistry(void)
 		if (stored)
 			CFNumberGetValue(stored, kCFNumberSInt32Type, &id);
 		if (id) {
-			CFArraySetValueAtIndex(descriptors, id - 1, descriptor);
+			// of the faces that have one PostScript name, the first stands for it
+			if (CFArrayGetValueAtIndex(descriptors, id - 1) == kCFNull)
+				CFArraySetValueAtIndex(descriptors, id - 1, descriptor);
 		} else {
 			id = (SInt32) CFArrayGetCount(descriptors) + 1;
 			CFNumberRef number = CFNumberCreate(NULL, kCFNumberSInt32Type, &id);

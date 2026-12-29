@@ -25,12 +25,14 @@ static OSStatus getMetrics(ATSUStyle style, ItemCount count, const GlyphID *glyp
 	ATSUGetAttribute(style, kATSUVerticalCharacterTag, sizeof(direction), &direction, NULL);
 	CTFontOrientation orientation = direction ? kCTFontOrientationVertical : kCTFontOrientationHorizontal;
 	CFIndex glyphCount = CTFontGetGlyphCount(font);
-	const UInt8 *bytes = (const UInt8 *) glyphIDs + offset;
+	// iInputOffset is the distance in bytes from one glyph ID to the next (0: the IDs are packed)
+	const UInt8 *bytes = (const UInt8 *) glyphIDs;
+	ByteOffset stride = offset ? offset : sizeof(GlyphID);
 	OSStatus status = noErr;
 
 	for (ItemCount i = 0; i < count; i++) {
 		CGGlyph glyph;
-		memcpy(&glyph, bytes + i * sizeof(glyph), sizeof(glyph));
+		memcpy(&glyph, bytes + (size_t) i * stride, sizeof(glyph));
 		if (glyph >= glyphCount) {
 			status = kATSInvalidGlyphAccess;
 			break;

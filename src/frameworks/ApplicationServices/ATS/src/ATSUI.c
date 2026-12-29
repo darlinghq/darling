@@ -2719,8 +2719,7 @@ OSStatus ATSUSetTabArray(ATSUTextLayout iTextLayout, const ATSUTab iTabs[], Item
 	if (iTabCount && !iTabs)
 		return paramErr;
 	for (ItemCount i = 0; i < iTabCount; i++)
-		if (iTabs[i].tabType >= kATSUNumberTabTypes || iTabs[i].tabPosition < 0 ||
-				(i > 0 && iTabs[i].tabPosition <= iTabs[i - 1].tabPosition))
+		if (iTabs[i].tabType >= kATSUNumberTabTypes || iTabs[i].tabPosition < 0)
 			return paramErr;
 
 	ATSUTab *tabs = NULL;
@@ -2733,12 +2732,19 @@ OSStatus ATSUSetTabArray(ATSUTextLayout iTextLayout, const ATSUTab iTabs[], Item
 			if (stops) CFRelease(stops);
 			return memFullErr;
 		}
-		memcpy(tabs, iTabs, iTabCount * sizeof(*tabs));
+		// QUIRK: the tabs are kept and returned in the order of their positions, whatever order they were
+		// given in. Black-box observation on Mac OS X 10.14.4; test graphics_carbon_legacy.
+		for (ItemCount i = 0; i < iTabCount; i++) {
+			ItemCount j = i;
+			for (; j > 0 && tabs[j - 1].tabPosition > iTabs[i].tabPosition; j--)
+				tabs[j] = tabs[j - 1];
+			tabs[j] = iTabs[i];
+		}
 		static const CTTextAlignment alignments[] = {
 			kCTLeftTextAlignment, kCTCenterTextAlignment, kCTRightTextAlignment, kCTRightTextAlignment
 		};
 		for (ItemCount i = 0; i < iTabCount; i++) {
-			CTTextTabRef stop = CTTextTabCreate(alignments[iTabs[i].tabType], UNFIXED(iTabs[i].tabPosition), NULL);
+			CTTextTabRef stop = CTTextTabCreate(alignments[tabs[i].tabType], UNFIXED(tabs[i].tabPosition), NULL);
 			if (!stop) {
 				CFRelease(stops);
 				free(tabs);

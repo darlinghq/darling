@@ -105,10 +105,13 @@ struct __PMPrintSession
 	PMPageFormat format;
 	CFMutableDictionaryRef data;	// PMSessionSetDataInSession
 #ifndef __LP64__
-	Boolean quickDraw, colorSync;
+	Boolean colorSync;
 	GrafPtr quickDrawPage, savedPort;
 	struct GDevice **savedDevice;
 	PMRect quickDrawDestination;
+	// the current page, for a QuickDraw port that is asked for
+	PMRect quickDrawFrame;
+	OSStatus quickDrawStatus;
 	PMIdleUPP idle;
 #endif
 };
@@ -121,7 +124,7 @@ CFTypeID PMPrinterTypeID(void);
 void PMRegisterClasses(void);
 #ifndef __LP64__
 void PMDisposeQuickDrawPage(struct __PMPrintSession *session);
-OSStatus PMCreateQuickDrawPage(struct __PMPrintSession *session, PMPageFormat format, const PMRect *frame);
+void PMPrepareQuickDrawPage(struct __PMPrintSession *session, PMPageFormat format, const PMRect *frame);
 OSStatus PMDrawQuickDrawPage(struct __PMPrintSession *session);
 #endif
 void* PMNewObject(CFTypeID type, size_t size);

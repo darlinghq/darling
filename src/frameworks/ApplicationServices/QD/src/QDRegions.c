@@ -905,7 +905,11 @@ OSStatus QDRegionToRects(RgnHandle rgn, QDRegionParseDirection dir, RegionToRect
 {
 	QDRegionParseDirection vertical = dir & (kQDParseRegionFromTop | kQDParseRegionFromBottom);
 	QDRegionParseDirection horizontal = dir & (kQDParseRegionFromLeft | kQDParseRegionFromRight);
-	if (!proc || dir != (vertical | horizontal) ||
+	// QUIRK: one of each pair of directions has to be named; a callback's error on the first message ends the
+	// call, one on a rectangle only ends the rectangles (the call then returns what the last message gives), and
+	// the first and last messages carry no region. Black-box observation on Mac OS X 10.14.4; test
+	// graphics_carbon_state.
+	if (!proc || dir != (vertical | horizontal) || !vertical || !horizontal ||
 			vertical == (kQDParseRegionFromTop | kQDParseRegionFromBottom) ||
 			horizontal == (kQDParseRegionFromLeft | kQDParseRegionFromRight))
 		return paramErr;
@@ -918,7 +922,11 @@ OSStatus QDRegionToRects(RgnHandle rgn, QDRegionParseDirection dir, RegionToRect
 
 	Boolean bottomUp = vertical == kQDParseRegionFromBottom;
 	Boolean rightToLeft = horizontal == kQDParseRegionFromRight;
-	status = InvokeRegionToRectsUPP(kQDRegionToRectsMsgInit, rgn, NULL, userData, proc);
+	status = InvokeRegionToRectsUPP(kQDRegionToRectsMsgInit, NULL, NULL, userData, proc);
+	if (status != noErr) {
+		free(rects);
+		return status;
+	}
 	for (int32_t next = bottomUp ? count : 0; status == noErr && (bottomUp ? next > 0 : next < count);) {
 		int32_t first = bottomUp ? next - 1 : next;
 		int32_t last = first + 1;
@@ -934,9 +942,7 @@ OSStatus QDRegionToRects(RgnHandle rgn, QDRegionParseDirection dir, RegionToRect
 		next = bottomUp ? first : last;
 	}
 	free(rects);
-	// GUESS: always give the callback a chance to release its state after initialization was attempted.
-	OSStatus end = InvokeRegionToRectsUPP(kQDRegionToRectsMsgTerminate, rgn, NULL, userData, proc);
-	return status == noErr ? end : status;
+	return InvokeRegionToRectsUPP(kQDRegionToRectsMsgTerminate, NULL, NULL, userData, proc);
 }
 
 OSStatus ClipCGContextToRegion(CGContextRef gc, const Rect *portRect, RgnHandle region)
@@ -948,6 +954,10 @@ OSStatus ClipCGContextToRegion(CGContextRef gc, const Rect *portRect, RgnHandle 
 	OSStatus status = regionRectangles(region, &count, &rects);
 	if (status != noErr)
 		return status;
+	if (!count) { // clipping to an empty path would leave the clip as it was
+		CGContextClipToRect(gc, CGRectZero);
+		return noErr;
+	}
 	CGContextBeginPath(gc);
 	for (int32_t i = 0; i < count; i++) {
 		const IRect *r = &rects[i];

@@ -338,7 +338,7 @@ void CharExtra(Fixed extra)
 	p->chExtra = value < -32768 ? -32768 : value > 32767 ? 32767 : (short) value;
 }
 
-static Boolean gFractionalWidths;
+static UInt8 gFractionalWidths; // the byte as set: LMGetFractEnable reads it back
 static Boolean gScalingDisabled;
 
 UInt8 _QDGetFractEnable(void)
@@ -348,7 +348,7 @@ UInt8 _QDGetFractEnable(void)
 
 void _QDSetFractEnable(UInt8 value)
 {
-	gFractionalWidths = value != 0;
+	gFractionalWidths = value;
 }
 
 void SetFractEnable(Boolean fractEnable)

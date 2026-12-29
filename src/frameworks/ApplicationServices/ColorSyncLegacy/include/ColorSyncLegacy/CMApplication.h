@@ -54,9 +54,19 @@ typedef struct CMLabColor { UInt16 L, a, b; } CMLabColor;
 typedef struct CMLuvColor { UInt16 L, u, v; } CMLuvColor;
 typedef struct CMYxyColor { UInt16 capY, x, y; } CMYxyColor;
 typedef struct CMGrayColor { UInt16 gray; } CMGrayColor;
-typedef struct CMMultichannel5Color { UInt8 components[5]; } CMMultichannel5Color;
+typedef struct CMMultichannel5Color {
+	UInt8 components[5];
+#ifndef __LP64__
+	UInt8 padding; // the 32-bit records have even sizes
+#endif
+} CMMultichannel5Color;
 typedef struct CMMultichannel6Color { UInt8 components[6]; } CMMultichannel6Color;
-typedef struct CMMultichannel7Color { UInt8 components[7]; } CMMultichannel7Color;
+typedef struct CMMultichannel7Color {
+	UInt8 components[7];
+#ifndef __LP64__
+	UInt8 padding; // the 32-bit records have even sizes
+#endif
+} CMMultichannel7Color;
 typedef struct CMMultichannel8Color { UInt8 components[8]; } CMMultichannel8Color;
 typedef struct CMNamedColor { UInt32 namedColorIndex; } CMNamedColor;
 typedef union CMColor {

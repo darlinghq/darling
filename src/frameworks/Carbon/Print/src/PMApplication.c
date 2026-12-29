@@ -24,7 +24,7 @@
 
 OSStatus PMSessionBeginDocument(PMPrintSession printSession, PMPrintSettings printSettings, PMPageFormat pageFormat)
 {
-	return PMSessionBeginDocumentNoDialog(printSession, printSettings, pageFormat);
+	return PMSessionBeginCGDocumentNoDialog(printSession, printSettings, pageFormat);
 }
 
 OSStatus PMSessionEndDocument(PMPrintSession printSession)

@@ -8,6 +8,7 @@
 #include <CoreServices/CoreServices.h>
 #include <QD/QD.h>
 #include <QD/Video.h>
+#include <ColorSyncLegacy/CMTypes.h>
 
 #ifndef __LP64__
 #ifdef __cplusplus

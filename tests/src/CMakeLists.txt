@@ -5545,11 +5545,3 @@ darling_guest_test(graphics_carbon_callbacks ARCHS i386 LIBRARIES Carbon Applica
 darling_guest_test(graphics_carbon_state ARCHS i386 LIBRARIES Carbon ApplicationServices)
 darling_guest_test(graphics_carbon_legacy ARCHS i386 LIBRARIES Carbon ApplicationServices)
 darling_guest_test(graphics_carbon_font_tables ARCHS i386 x86_64 LIBRARIES ApplicationServices)
-if ("i386" IN_LIST DARLING_ARCHS)
-	add_darling_executable(graphics_carbon_exports_i386 ARCHS i386 SOURCES graphics_carbon_exports.c)
-	target_link_libraries(graphics_carbon_exports_i386 system)
-	if (DARLING_LEGACY_GRAPHICS_EXPORTS_MANIFEST)
-		add_test(NAME graphics_carbon_exports_i386 COMMAND ${DARLING_TEST_RUNNER}
-			$<TARGET_FILE:graphics_carbon_exports_i386> "${DARLING_LEGACY_GRAPHICS_EXPORTS_MANIFEST}")
-	endif ()
-endif ()

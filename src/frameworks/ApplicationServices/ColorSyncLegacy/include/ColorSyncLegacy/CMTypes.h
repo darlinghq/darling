@@ -10,7 +10,7 @@
 typedef struct OpaqueCMProfileRef* CMProfileRef;
 typedef Boolean (*CMProfileFilterProcPtr)(CMProfileRef prof, void* refCon);
 typedef CMProfileFilterProcPtr CMProfileFilterUPP;
-typedef OSErr (*CMFlattenProcPtr)(long command, long *size, void *data, void *refCon);
+typedef OSErr (*CMFlattenProcPtr)(SInt32 command, SInt32 *size, void *data, void *refCon);
 typedef CMFlattenProcPtr CMFlattenUPP;
 
 #ifndef __LP64__
@@ -55,7 +55,7 @@ void DisposeCMConcatCallBackUPP(CMConcatCallBackUPP userUPP);
 Boolean InvokeCMConcatCallBackUPP(long progress, void *refCon, CMConcatCallBackUPP userUPP);
 CMFlattenUPP NewCMFlattenUPP(CMFlattenProcPtr userRoutine);
 void DisposeCMFlattenUPP(CMFlattenUPP userUPP);
-OSErr InvokeCMFlattenUPP(long command, long *size, void *data, void *refCon, CMFlattenUPP userUPP);
+OSErr InvokeCMFlattenUPP(SInt32 command, SInt32 *size, void *data, void *refCon, CMFlattenUPP userUPP);
 CMProfileAccessUPP NewCMProfileAccessUPP(CMProfileAccessProcPtr userRoutine);
 void DisposeCMProfileAccessUPP(CMProfileAccessUPP userUPP);
 OSErr InvokeCMProfileAccessUPP(long command, long offset, long *size, void *data, void *refCon, CMProfileAccessUPP userUPP);

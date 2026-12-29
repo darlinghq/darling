@@ -36,7 +36,7 @@ CMFlattenUPP NewCMFlattenUPP(CMFlattenProcPtr userRoutine)
 
 void DisposeCMFlattenUPP(CMFlattenUPP userUPP) { }
 
-OSErr InvokeCMFlattenUPP(long command, long *size, void *data, void *refCon, CMFlattenUPP userUPP)
+OSErr InvokeCMFlattenUPP(SInt32 command, SInt32 *size, void *data, void *refCon, CMFlattenUPP userUPP)
 {
 	return _MixedModeCallableProc(userUPP)(command, size, data, refCon);
 }

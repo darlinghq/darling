@@ -3,6 +3,7 @@
  */
 #ifndef __LP64__
 #include <ColorSyncLegacy/CMApplication.h>
+#include <CarbonCore/MacErrors.h>
 #include <math.h>
 
 static UInt16 channel(double value)
@@ -11,6 +12,10 @@ static UInt16 channel(double value)
 }
 
 static const CMXYZColor kD50 = {31595, 32768, 27030};
+
+// The 16-bit L*a*b* and L*u*v* encoding, measured on Mac OS X 10.14.4: L* 100 is 0xFF00, and the colour
+// components have 0x8000 for zero and 256 units for one.
+#define L_UNITS 652.8
 
 static double labCurve(double value)
 {
@@ -36,8 +41,8 @@ CMError CMConvertXYZToLab(const CMColor *src, const CMXYZColor *white, CMColor *
 		double x = labCurve((double) src[i].XYZ.X / white->X);
 		double y = labCurve((double) src[i].XYZ.Y / white->Y);
 		double z = labCurve((double) src[i].XYZ.Z / white->Z);
-		dst[i].Lab = (CMLabColor) { channel((116 * y - 16) * 655.35),
-			channel((500 * (x - y) + 128) * 257), channel((200 * (y - z) + 128) * 257) };
+		dst[i].Lab = (CMLabColor) { channel((116 * y - 16) * L_UNITS),
+			channel(500 * (x - y) * 256 + 32768), channel(200 * (y - z) * 256 + 32768) };
 	}
 	return noErr;
 }
@@ -52,9 +57,9 @@ CMError CMConvertLabToXYZ(const CMColor *src, const CMXYZColor *white, CMColor *
 		return paramErr;
 	for (UInt32 i = 0; i < count; i++) {
 		CMLabColor a = src[i].Lab;
-		double y = (a.L / 655.35 + 16) / 116;
-		double x = y + (a.a / 257.0 - 128) / 500;
-		double z = y - (a.b / 257.0 - 128) / 200;
+		double y = (a.L / L_UNITS + 16) / 116;
+		double x = y + (a.a - 32768) / 256.0 / 500;
+		double z = y - (a.b - 32768) / 256.0 / 200;
 		dst[i].XYZ = (CMXYZColor) { channel(white->X * labInverse(x)),
 			channel(white->Y * labInverse(y)), channel(white->Z * labInverse(z)) };
 	}
@@ -76,16 +81,22 @@ CMError CMConvertXYZToLuv(const CMColor *src, const CMXYZColor *white, CMColor *
 		return paramErr;
 	double wu, wv;
 	uv(*white, &wu, &wv);
-	// GUESS: word encoding maps the conventional L*u*v* ranges onto unsigned words.
+	CMError status = noErr;
 	for (UInt32 i = 0; i < count; i++) {
 		double u, v;
 		uv(src[i].XYZ, &u, &v);
 		double l = 116 * labCurve((double) src[i].XYZ.Y / white->Y) - 16;
-		dst[i].Luv = (CMLuvColor) { channel(l * 655.35),
-			channel((13 * l * (u - wu) + 134) * 65535 / 354),
-			channel((13 * l * (v - wv) + 140) * 65535 / 262) };
+		// QUIRK: black has all three words zero, and a component outside the range is clipped to 0 or
+		// 0xFF00 with cmRangeOverFlow. Black-box observation on Mac OS X 10.14.4; test graphics_carbon_legacy.
+		double cu = 13 * l * (u - wu) * 256 + 32768, cv = 13 * l * (v - wv) * 256 + 32768;
+		if (!src[i].XYZ.Y)
+			cu = cv = 0;
+		if (cu < 0 || cu > 65280 || cv < 0 || cv > 65280)
+			status = cmRangeOverFlow;
+		dst[i].Luv = (CMLuvColor) { channel(l * L_UNITS),
+			channel(fmin(cu, 65280)), channel(fmin(cv, 65280)) };
 	}
-	return noErr;
+	return status;
 }
 
 CMError CMConvertLuvToXYZ(const CMColor *src, const CMXYZColor *white, CMColor *dst, UInt32 count)
@@ -98,9 +109,9 @@ CMError CMConvertLuvToXYZ(const CMColor *src, const CMXYZColor *white, CMColor *
 	uv(*white, &wu, &wv);
 	for (UInt32 i = 0; i < count; i++) {
 		CMLuvColor in = src[i].Luv;
-		double l = in.L / 655.35;
-		double u = l ? wu + (in.u * 354.0 / 65535 - 134) / (13 * l) : 0;
-		double v = l ? wv + (in.v * 262.0 / 65535 - 140) / (13 * l) : 0;
+		double l = in.L / L_UNITS;
+		double u = l ? wu + (in.u - 32768) / 256.0 / (13 * l) : 0;
+		double v = l ? wv + (in.v - 32768) / 256.0 / (13 * l) : 0;
 		double y = white->Y * labInverse((l + 16) / 116);
 		dst[i].XYZ = (CMXYZColor) { channel(v > 0 ? 9 * y * u / (4 * v) : 0),
 			channel(y), channel(v > 0 ? y * (12 - 3 * u - 20 * v) / (4 * v) : 0) };
@@ -108,17 +119,23 @@ CMError CMConvertLuvToXYZ(const CMColor *src, const CMXYZColor *white, CMColor *
 	return noErr;
 }
 
+// QUIRK: XYZ words count from 0x8000 for 1.0, but capY counts from 0 to 0xFFFF, so it is twice the Y word;
+// a Y above 1.0 is clipped with cmRangeOverFlow. Black-box observation on Mac OS X 10.14.4; test
+// graphics_carbon_legacy.
 CMError CMConvertXYZToYxy(const CMColor *src, CMColor *dst, UInt32 count)
 {
 	if ((!src || !dst) && count)
 		return paramErr;
+	CMError status = noErr;
 	for (UInt32 i = 0; i < count; i++) {
 		CMXYZColor in = src[i].XYZ;
 		double sum = in.X + (double) in.Y + in.Z;
-		dst[i].Yxy = (CMYxyColor) { in.Y, channel(sum ? 65535.0 * in.X / sum : 0),
+		if (2.0 * in.Y > 65535)
+			status = cmRangeOverFlow;
+		dst[i].Yxy = (CMYxyColor) { channel(2.0 * in.Y), channel(sum ? 65535.0 * in.X / sum : 0),
 			channel(sum ? 65535.0 * in.Y / sum : 0) };
 	}
-	return noErr;
+	return status;
 }
 
 CMError CMConvertYxyToXYZ(const CMColor *src, CMColor *dst, UInt32 count)
@@ -127,8 +144,9 @@ CMError CMConvertYxyToXYZ(const CMColor *src, CMColor *dst, UInt32 count)
 		return paramErr;
 	for (UInt32 i = 0; i < count; i++) {
 		CMYxyColor in = src[i].Yxy;
-		double factor = in.y ? (double) in.capY / in.y : 0;
-		dst[i].XYZ = (CMXYZColor) { channel(factor * in.x), in.capY,
+		double y = in.capY / 2.0;
+		double factor = in.y ? y / in.y : 0;
+		dst[i].XYZ = (CMXYZColor) { channel(factor * in.x), channel(y),
 			channel(factor * (65535 - in.x - in.y)) };
 	}
 	return noErr;
@@ -224,7 +242,8 @@ CMError CMConvertRGBToGray(const CMColor *src, CMColor *dst, UInt32 count)
 		return paramErr;
 	for (UInt32 i = 0; i < count; i++) {
 		CMRGBColor color = src[i].rgb;
-		dst[i].gray.gray = channel(0.299 * color.red + 0.587 * color.green + 0.114 * color.blue);
+		// Weights and rounding as measured on Mac OS X 10.14.4.
+		dst[i].gray.gray = (77u * color.red + 151u * color.green + 28u * color.blue + 128) >> 8;
 	}
 	return noErr;
 }

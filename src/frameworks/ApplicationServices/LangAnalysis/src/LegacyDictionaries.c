@@ -5,7 +5,8 @@
 #include <LangAnalysis/LanguageAnalysis.h>
 #include <CarbonCore/MacErrors.h>
 
-// Darling has no dictionary access methods or analysis environments.
+// Darling has no dictionary access methods or analysis environments. Mac OS X 10.14.4 refuses a NULL
+// analysis environment with paramErr.
 OSStatus DCMNewDictionary(DCMAccessMethodID accessMethodID, const FSSpec *newDictionaryFile,
         ScriptCode scriptTag, const AEDesc *listOfFieldInfoRecords, Boolean invisible,
         ItemCount recordCapacity, DCMDictionaryID *newDictionary)
@@ -34,7 +35,10 @@ OSStatus DCMRegisterDictionaryFile(const FSSpec *dictionaryFile, DCMDictionaryID
 
 OSStatus DCMGetFileFromDictionaryID(DCMDictionaryID dictionaryID, FSSpec *fileRef)
 {
-    return fileRef ? dcmNotDictionaryErr : dcmParamErr;
+    if (!fileRef)
+        return dcmParamErr;
+    // Mac OS X 10.14.4 answers for a NULL dictionary that it is not open.
+    return dictionaryID ? dcmNotDictionaryErr : dcmDictionaryNotOpenErr;
 }
 
 OSStatus DCMGetDictionaryIDFromFile(const FSSpec *fileRef, DCMDictionaryID *dictionaryID)
@@ -44,24 +48,24 @@ OSStatus DCMGetDictionaryIDFromFile(const FSSpec *fileRef, DCMDictionaryID *dict
 
 OSStatus LAOpenDictionary(LAEnvironmentRef environ, const FSSpec *dictionary)
 {
-    return dictionary ? laEnvironmentNotFoundErr : paramErr;
+    return environ && dictionary ? laEnvironmentNotFoundErr : paramErr;
 }
 
 OSStatus LACloseDictionary(LAEnvironmentRef environ, const FSSpec *dictionary)
 {
-    return dictionary ? laEnvironmentNotFoundErr : paramErr;
+    return environ && dictionary ? laEnvironmentNotFoundErr : paramErr;
 }
 
 OSStatus LAListAvailableDictionaries(LAEnvironmentRef environ, ItemCount maxCount,
         ItemCount *actualCount, FSSpec dictionaryList[], Boolean opened[])
 {
-    if (!actualCount || (maxCount && !dictionaryList))
+    if (!environ || !actualCount || (maxCount && !dictionaryList))
         return paramErr;
     return laEnvironmentNotFoundErr;
 }
 
 OSStatus LAAddNewWord(LAEnvironmentRef environ, const FSSpec *dictionary, const AEDesc *dataList)
 {
-    return dictionary && dataList ? laEnvironmentNotFoundErr : paramErr;
+    return environ && dictionary && dataList ? laEnvironmentNotFoundErr : paramErr;
 }
 #endif

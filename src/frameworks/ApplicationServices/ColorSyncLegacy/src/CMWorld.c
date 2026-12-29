@@ -184,8 +184,10 @@ static void loadColor(const struct CMStage *stage, const CMColor *color, CGFloat
 	UInt16 words[4];
 	size_t count = CGColorSpaceGetNumberOfComponents(stage->space);
 	memcpy(words, color, count * sizeof(*words));
+	// XYZ words are unsigned 1.15, all others span the whole range
+	double one = stage->signature == cmXYZData ? 32768.0 : 65535.0;
 	for (size_t i = 0; i < count; i++)
-		components[i] = words[i] / 65535.0;
+		components[i] = words[i] / one;
 	if (stage->signature == cmLabData) {
 		components[0] *= 100;
 		components[1] = components[1] * 255 - 128;
@@ -208,7 +210,7 @@ static void storeColor(const struct CMStage *stage, CMColor *color, CGFloat *com
 	UInt16 words[4];
 	size_t count = CGColorSpaceGetNumberOfComponents(stage->space);
 	for (size_t i = 0; i < count; i++)
-		words[i] = quantize(components[i]);
+		words[i] = quantize(stage->signature == cmXYZData ? components[i] * (32768.0 / 65535) : components[i]);
 	memcpy(color, words, count * sizeof(*words));
 }
 

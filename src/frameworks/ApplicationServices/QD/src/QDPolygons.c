@@ -74,6 +74,11 @@ static Boolean appendPoint(PolyHandle poly, Point pt)
 	return true;
 }
 
+// A line that the pen draws while the polygon is open: the first one starts the polygon at the pen's old location,
+// every one adds its end point. Moving the pen without drawing adds nothing.
+// QUIRK: the polygon continues from the last end point whatever the pen did in between: a MoveTo between two lines
+// leaves the polygon one connected path. Observed on Mac OS X 10.14.4 (i386, tier 2).
+// Test: tests/src/qd_polygons.c (polygon_moveto_is_not_recorded)
 void QDPolyDefLine(struct QDPort *port, Point from, Point to)
 {
 	PolyHandle poly = (PolyHandle) port->polySave;
@@ -83,12 +88,15 @@ void QDPolyDefLine(struct QDPort *port, Point from, Point to)
 		gQDError = cNoMemErr;
 }
 
+// Starts saving the lines of the current port. The pen is hidden for as long as the polygon is open (ClosePoly shows it
+// again), so that the lines are not drawn. A polygon that is still open in the port is given up.
 PolyHandle OpenPoly(void)
 {
 	struct QDPort *p = QDPortCurrent();
 	if (!p)
 		return NULL;
 	QDPolyDefDispose(p);
+	// the program reads the polygon's handle (polySize, polyBBox, polyPoints): it is made where the program can reach it
 	PolyHandle poly = (PolyHandle) _RecordNewMMHandle(kPolyHeader);
 	if (!poly) {
 		gQDError = cNoMemErr;
@@ -101,6 +109,8 @@ PolyHandle OpenPoly(void)
 	return poly;
 }
 
+// Ends the definition and works out the bounding rectangle, which holds the smallest and largest coordinates of the
+// points (not enlarged by the pen). Without an OpenPoly in the current port this does nothing.
 void ClosePoly(void)
 {
 	struct QDPort *p = QDPortCurrent();

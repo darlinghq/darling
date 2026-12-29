@@ -7,12 +7,14 @@
 #include <CarbonCore/MacErrors.h>
 #include <CarbonCore/Script.h>
 #include <CoreFoundation/CoreFoundation.h>
+#include <CoreServices/FileManager.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 enum { kReferenceMagic = 'FNSR', kProfileMagic = 'FNSP', kVersion = 1, kGroups = 10 };
@@ -532,8 +534,17 @@ static OSStatus writeProfile(FNSFontProfile profile, CFArrayRef references)
 	int length = snprintf(temporary, sizeof(temporary), "%s.XXXXXX", profile->path);
 	OSStatus status = ioErr;
 	if (length >= 0 && (size_t) length < sizeof(temporary)) {
+		// the new file takes over the type, creator and permissions of the one it replaces
+		FSRef ref;
+		FSCatalogInfo info;
+		Boolean haveInfo = FSPathMakeRef((const UInt8 *) profile->path, &ref, NULL) == noErr &&
+			FSGetCatalogInfo(&ref, kFSCatInfoFinderInfo, &info, NULL, NULL, NULL) == noErr;
+		struct stat st;
+		Boolean haveStat = stat(profile->path, &st) == 0;
 		int file = mkstemp(temporary);
 		if (file >= 0) {
+			if (haveStat)
+				(void) fchmod(file, st.st_mode & 0777);
 			CFIndex length = CFDataGetLength(data);
 			const UInt8 *bytes = CFDataGetBytePtr(data);
 			CFIndex offset = 0;
@@ -546,9 +557,11 @@ static OSStatus writeProfile(FNSFontProfile profile, CFArrayRef references)
 				offset += written;
 			}
 			int closed = close(file);
-			if (offset == length && !closed && !rename(temporary, profile->path))
+			if (offset == length && !closed && !rename(temporary, profile->path)) {
 				status = noErr;
-			else
+				if (haveInfo && FSPathMakeRef((const UInt8 *) profile->path, &ref, NULL) == noErr)
+					FSSetCatalogInfo(&ref, kFSCatInfoFinderInfo, &info);
+			} else
 				unlink(temporary);
 		}
 	}

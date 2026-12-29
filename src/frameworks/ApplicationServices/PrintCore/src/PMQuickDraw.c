@@ -21,7 +21,8 @@ OSStatus PMGetColorMode(PMPrintSettings printSettings, PMColorMode *colorMode)
 	CFTypeRef value = NULL;
 	OSStatus status = PMPrintSettingsGetValue(printSettings, kPrintColorMode, &value);
 	if (status == kPMKeyNotFound) {
-		// GUESS: the PDF path starts in color unless the caller specifies a mode.
+		// The PDF path starts in color. Mac OS X 10.14.4 also answers color for settings that never had a
+		// mode, but with kPMKeyNotFound, which would make a caller treat the settings as unusable.
 		*colorMode = kPMColor;
 		return noErr;
 	}
@@ -104,38 +105,15 @@ void _PMRunSessionIdleProc(PMPrintSession printSession)
 
 OSStatus PMSessionBeginDocumentNoDialog(PMPrintSession printSession, PMPrintSettings printSettings, PMPageFormat pageFormat)
 {
-	OSStatus status = PMSessionBeginCGDocumentNoDialog(printSession, printSettings, pageFormat);
-	if (status == noErr)
-		PMAsSession(printSession)->quickDraw = true;
-	return status;
+	return PMSessionBeginCGDocumentNoDialog(printSession, printSettings, pageFormat);
 }
 
-OSStatus PMGetGrafPtr(PMPrintContext printContext, GrafPtr *grafPort)
+static OSStatus createQuickDrawPage(struct __PMPrintSession *session)
 {
-	struct __PMPrintSession *session = PMAsSession((PMPrintSession) printContext);
-	if (!session)
-		return kPMInvalidPrintSession;
-	if (!grafPort)
-		return kPMInvalidParameter;
-	if (!session->inPage || !session->quickDrawPage)
-		return kPMOutOfScope;
-	*grafPort = session->quickDrawPage;
-	return noErr;
-}
-
-OSStatus PMCreateQuickDrawPage(struct __PMPrintSession *session, PMPageFormat format, const PMRect *frame)
-{
-	PMRect page, paper;
-	OSStatus status = PMGetAdjustedPaperRect(format, &paper);
-	if (status != noErr)
-		return status;
-	if (frame) {
-		page = *frame;
-	} else {
-		status = PMGetAdjustedPageRect(format, &page);
-		if (status != noErr)
-			return status;
-	}
+	if (session->quickDrawStatus != noErr)
+		return session->quickDrawStatus;
+	PMRect page = session->quickDrawFrame;
+	OSStatus status;
 	double width = ceil(page.right - page.left), height = ceil(page.bottom - page.top);
 	if (!(width >= 1 && height >= 1 && width < 4096 && height <= SHRT_MAX))
 		return kPMValueOutOfRange;
@@ -152,20 +130,56 @@ OSStatus PMCreateQuickDrawPage(struct __PMPrintSession *session, PMPageFormat fo
 	if (status != noErr)
 		return status;
 
-	struct __PMPageFormat *applied = PMAsPageFormat(format);
-	double scale = applied->appliedScale / 100;
-	if (applied->hasResolution && applied->appliedResolution > 0)
-		scale *= 72 / applied->appliedResolution;
-	session->quickDrawDestination = (PMRect) {
-		(page.top - paper.top) * scale, (page.left - paper.left) * scale,
-		(page.bottom - paper.top) * scale, (page.right - paper.left) * scale
-	};
 	GetGWorld(&session->savedPort, &session->savedDevice);
 	SetGWorld(world, NULL);
 	EraseRect(&bounds);
 	SetGWorld(session->savedPort, session->savedDevice);
 	session->quickDrawPage = world;
 	return noErr;
+}
+
+OSStatus PMGetGrafPtr(PMPrintContext printContext, GrafPtr *grafPort)
+{
+	struct __PMPrintSession *session = PMAsSession((PMPrintSession) printContext);
+	if (!session)
+		return kPMInvalidPrintSession;
+	if (!grafPort)
+		return kPMInvalidParameter;
+	if (!session->inPage)
+		return kPMOutOfScope;
+	if (!session->quickDrawPage) {
+		OSStatus status = createQuickDrawPage(session);
+		if (status != noErr)
+			return status;
+	}
+	*grafPort = session->quickDrawPage;
+	return noErr;
+}
+
+// Remembers where a QuickDraw page of the page that begins goes. Nothing is drawn or allocated here: a
+// document that draws with Quartz only must not be covered by an empty QuickDraw page.
+void PMPrepareQuickDrawPage(struct __PMPrintSession *session, PMPageFormat format, const PMRect *frame)
+{
+	PMRect page, paper;
+	session->quickDrawStatus = PMGetAdjustedPaperRect(format, &paper);
+	if (session->quickDrawStatus != noErr)
+		return;
+	if (frame) {
+		page = *frame;
+	} else {
+		session->quickDrawStatus = PMGetAdjustedPageRect(format, &page);
+		if (session->quickDrawStatus != noErr)
+			return;
+	}
+	struct __PMPageFormat *applied = PMAsPageFormat(format);
+	double scale = applied->appliedScale / 100;
+	if (applied->hasResolution && applied->appliedResolution > 0)
+		scale *= 72 / applied->appliedResolution;
+	session->quickDrawFrame = page;
+	session->quickDrawDestination = (PMRect) {
+		(page.top - paper.top) * scale, (page.left - paper.left) * scale,
+		(page.bottom - paper.top) * scale, (page.right - paper.left) * scale
+	};
 }
 
 void PMDisposeQuickDrawPage(struct __PMPrintSession *session)

@@ -648,6 +648,141 @@ void* _CWColorWorldSetProperty(void)
     return NULL;
 }
 
+#ifdef __LP64__
+// The 32-bit slices implement these; the 64-bit ones keep exporting them as before
+void* CMGetDefaultProfileBySpace(void)
+{
+    if (verbose) puts("STUB: CMGetDefaultProfileBySpace called");
+    return NULL;
+}
+
+void* CMGetDefaultProfileByUse(void)
+{
+    if (verbose) puts("STUB: CMGetDefaultProfileByUse called");
+    return NULL;
+}
+
+void* CMGetSystemProfile(void)
+{
+    if (verbose) puts("STUB: CMGetSystemProfile called");
+    return NULL;
+}
+
+void* CWCheckBitmap(void)
+{
+    if (verbose) puts("STUB: CWCheckBitmap called");
+    return NULL;
+}
+
+void* CWCheckColors(void)
+{
+    if (verbose) puts("STUB: CWCheckColors called");
+    return NULL;
+}
+
+void* CWConcatColorWorld(void)
+{
+    if (verbose) puts("STUB: CWConcatColorWorld called");
+    return NULL;
+}
+
+void* CWDisposeColorWorld(void)
+{
+    if (verbose) puts("STUB: CWDisposeColorWorld called");
+    return NULL;
+}
+
+void* CWMatchBitmap(void)
+{
+    if (verbose) puts("STUB: CWMatchBitmap called");
+    return NULL;
+}
+
+void* CWMatchColors(void)
+{
+    if (verbose) puts("STUB: CWMatchColors called");
+    return NULL;
+}
+
+void* DisposeCMBitmapCallBackUPP(void)
+{
+    if (verbose) puts("STUB: DisposeCMBitmapCallBackUPP called");
+    return NULL;
+}
+
+void* DisposeCMConcatCallBackUPP(void)
+{
+    if (verbose) puts("STUB: DisposeCMConcatCallBackUPP called");
+    return NULL;
+}
+
+void* DisposeCMFlattenUPP(void)
+{
+    if (verbose) puts("STUB: DisposeCMFlattenUPP called");
+    return NULL;
+}
+
+void* DisposeCMProfileAccessUPP(void)
+{
+    if (verbose) puts("STUB: DisposeCMProfileAccessUPP called");
+    return NULL;
+}
+
+void* InvokeCMBitmapCallBackUPP(void)
+{
+    if (verbose) puts("STUB: InvokeCMBitmapCallBackUPP called");
+    return NULL;
+}
+
+void* InvokeCMConcatCallBackUPP(void)
+{
+    if (verbose) puts("STUB: InvokeCMConcatCallBackUPP called");
+    return NULL;
+}
+
+void* InvokeCMFlattenUPP(void)
+{
+    if (verbose) puts("STUB: InvokeCMFlattenUPP called");
+    return NULL;
+}
+
+void* InvokeCMProfileAccessUPP(void)
+{
+    if (verbose) puts("STUB: InvokeCMProfileAccessUPP called");
+    return NULL;
+}
+
+void* NCWNewColorWorld(void)
+{
+    if (verbose) puts("STUB: NCWNewColorWorld called");
+    return NULL;
+}
+
+void* NewCMBitmapCallBackUPP(void)
+{
+    if (verbose) puts("STUB: NewCMBitmapCallBackUPP called");
+    return NULL;
+}
+
+void* NewCMConcatCallBackUPP(void)
+{
+    if (verbose) puts("STUB: NewCMConcatCallBackUPP called");
+    return NULL;
+}
+
+void* NewCMFlattenUPP(void)
+{
+    if (verbose) puts("STUB: NewCMFlattenUPP called");
+    return NULL;
+}
+
+void* NewCMProfileAccessUPP(void)
+{
+    if (verbose) puts("STUB: NewCMProfileAccessUPP called");
+    return NULL;
+}
+#endif
+
 Boolean _CMIsProfile(const void* prof)
 {
     return prof != NULL && CFGetTypeID(prof) == ColorSyncProfileGetTypeID();
@@ -970,7 +1105,7 @@ void DisposeCMProfileFilterUPP(CMProfileFilterUPP userUPP) { }
 
 Boolean InvokeCMProfileFilterUPP(CMProfileRef prof, void *refCon, CMProfileFilterUPP userUPP)
 {
-	return userUPP(prof, refCon);
+	return _MixedModeCallableProc(userUPP)(prof, refCon);
 }
 #endif
 
@@ -1014,7 +1149,7 @@ OSErr CMFlattenProfile(CMProfileRef prof, UInt32 flags, CMFlattenUPP proc, void*
     if (data == NULL)
         return cmInvalidProfile;
 
-    long size = CFDataGetLength(data);
+    SInt32 size = CFDataGetLength(data);
     OSErr err = _MixedModeCallableProc(proc)(cmOpenWriteSpool, &size, NULL, refCon);
 
     if (err == noErr)

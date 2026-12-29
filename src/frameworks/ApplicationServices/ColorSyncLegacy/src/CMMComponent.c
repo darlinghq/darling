@@ -248,6 +248,7 @@ CMError CMMNewLinkProfile(UInt32 *cmmStorage, CMProfileRef *prof, const CMProfil
 {
 	if (!state(cmmStorage) || !prof || !targetLocation || !profileSet || profileSet->count < 2)
 		return paramErr;
+	*prof = NULL;
 	NCMConcatProfileSet *set = convertSet(profileSet);
 	if (!set)
 		return memFullErr;
@@ -300,7 +301,7 @@ static CMError writeSpool(CMFlattenUPP proc, void *context, const char *text)
 	if (!proc)
 		return paramErr;
 	CMFlattenProcPtr spool = _MixedModeCallableProc(proc);
-	long size = strlen(text);
+	SInt32 size = strlen(text);
 	CMError status = spool(cmOpenWriteSpool, &size, NULL, context);
 	if (status != noErr)
 		return status;

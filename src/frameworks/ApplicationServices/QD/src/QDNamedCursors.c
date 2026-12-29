@@ -13,8 +13,8 @@ extern CGError CGSSetCursorScale(CGSConnectionID connection, float scale);
 extern CGError CGSGetCursorScale(CGSConnectionID connection, float *scale);
 
 static const char systemNames[][128] = {
-	"com.apple.cursor.arrow", "com.apple.cursor.ibeam", "com.apple.cursor.ibeam-xor",
-	"com.apple.cursor.alias", "com.apple.cursor.copy", "com.apple.cursor.move"
+	"com.apple.coregraphics.Arrow", "com.apple.coregraphics.IBeam", "com.apple.coregraphics.IBeamXOR",
+	"com.apple.coregraphics.Alias", "com.apple.coregraphics.Copy", "com.apple.coregraphics.Move"
 };
 
 struct NamedCursor {
@@ -43,7 +43,7 @@ static int systemCursor(const char *name)
 
 const char *QDGetCursorNameForSystemCursor(QDXSystemCursorID cursorID)
 {
-	// GUESS: callers use the returned name as a key; these keys are reserved for the corresponding pointers.
+	// The names Mac OS X 10.14.4 returns (black-box observation).
 	return cursorID < kQDXNumberOfSystemCursors ? systemNames[cursorID] : NULL;
 }
 

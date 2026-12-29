@@ -50,6 +50,7 @@ static OSStatus initDialog(PMPrintSession session, PMPageFormat format, PMPrintS
 	UInt32 copies;
 	if (!result)
 		return kPMInvalidParameter;
+	*result = NULL;
 	if (PMSessionError(session) == kPMInvalidPrintSession)
 		return kPMInvalidPrintSession;
 	if (PMGetScale(format, &scale) != noErr)
@@ -61,7 +62,7 @@ static OSStatus initDialog(PMPrintSession session, PMPageFormat format, PMPrintS
 		return memFullErr;
 	AlertStdCFStringAlertParamRec params;
 	GetStandardAlertDefaultParams(&params, kStdCFStringAlertVersionOne);
-	params.cancelText = (CFStringRef) -2;
+	params.cancelText = kAlertDefaultCancelText;
 	params.cancelButton = kAlertStdAlertCancelButton;
 	// GUESS: the Carbon accessory dialog precedes the session panel so custom items have a DialogRef.
 	OSStatus status = CreateStandardAlert(kAlertPlainAlert,
@@ -151,6 +152,7 @@ OSStatus PMSessionPrintDialogMain(PMPrintSession printSession, PMPrintSettings p
 {
 	if (!accepted)
 		return kPMInvalidParameter;
+	*accepted = false;
 	PMDialog dialog = pendingDialog(printSession, constPageFormat, printSettings);
 	if (!dialog && !myInitProc)
 		return PMSessionPrintDialog(printSession, printSettings, constPageFormat, accepted);
@@ -175,6 +177,7 @@ OSStatus PMSessionPageSetupDialogMain(PMPrintSession printSession, PMPageFormat 
 {
 	if (!accepted)
 		return kPMInvalidParameter;
+	*accepted = false;
 	PMDialog dialog = pendingDialog(printSession, pageFormat, NULL);
 	if (!dialog && !myInitProc)
 		return PMSessionPageSetupDialog(printSession, pageFormat, accepted);
@@ -198,10 +201,11 @@ OSStatus PMBeginDocument(PMPrintSettings printSettings, PMPageFormat pageFormat,
 {
 	if (!printContext)
 		return kPMInvalidParameter;
+	*printContext = NULL;
 	PMPrintSession session = _PMCopyLegacySession();
 	if (!session)
 		return kPMOutOfScope;
-	OSStatus status = PMSessionBeginDocument(session, printSettings, pageFormat);
+	OSStatus status = PMSessionBeginDocumentNoDialog(session, printSettings, pageFormat);
 	if (status != noErr)
 		PMRelease(session);
 	else

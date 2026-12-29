@@ -52,6 +52,8 @@ static void writeRect(UInt8 *bytes, size_t offset, PMRect rect)
 OSStatus PMSessionMakeOldPrintRecord(PMPrintSession printSession, PMPrintSettings printSettings,
 		PMPageFormat pageFormat, Handle *printRecordHandle)
 {
+	if (printRecordHandle)
+		*printRecordHandle = NULL;
 	if (!PMAsSession(printSession))
 		return kPMInvalidPrintSession;
 	if (!PMAsSettings(printSettings))
@@ -117,6 +119,10 @@ OSStatus PMSessionMakeOldPrintRecord(PMPrintSession printSession, PMPrintSetting
 OSStatus PMSessionConvertOldPrintRecord(PMPrintSession printSession, Handle printRecordHandle,
 		PMPrintSettings *printSettings, PMPageFormat *pageFormat)
 {
+	if (printSettings)
+		*printSettings = NULL;
+	if (pageFormat)
+		*pageFormat = NULL;
 	if (!PMAsSession(printSession))
 		return kPMInvalidPrintSession;
 	if (!printSettings || !pageFormat || !printRecordHandle)

@@ -12,6 +12,8 @@
 #include <CarbonCore/MacRecordHeap.h>
 
 static __thread struct QDPort *gPutPicPort;
+// The port of the last OpenPicture: ClosePicture ends that picture when the current port has none.
+static struct QDPort *gPicturePort;
 
 // The standard procedure of the picture output: the bytes become part of the picture being defined.
 static void rec_append(struct QDPort *p, const void *data, size_t n)
@@ -172,6 +174,7 @@ Handle QDRecordOpen(const Rect *srcRect, Fixed hRes, Fixed vRes, short version)
 	Handle h = _RecordNewMMHandle(0);
 	if (!h) { gQDError = cNoMemErr; return NULL; }
 	p->picSave = h; p->picSaveFailed = false;
+	gPicturePort = p;
 	Rect frame = *srcRect;
 	if (version == -2 && hRes && hRes != 0x00480000) {           // picFrame is at 72 dpi
 		frame.right = (short) (frame.left + (int32_t) ((int64_t) (srcRect->right - srcRect->left) * 0x00480000 / hRes));
@@ -194,6 +197,7 @@ Handle QDRecordOpen(const Rect *srcRect, Fixed hRes, Fixed vRes, short version)
 void QDRecordClose(void)
 {
 	struct QDPort *p = current();
+	if ((!p || !p->picSave) && gPicturePort && QDPortIsLive(gPicturePort)) p = gPicturePort;
 	if (!p || !p->picSave) { gQDError = paramErr; return; }
 	rec_align(p);
 	rec_u16(p, 0x00FF);

@@ -1796,7 +1796,13 @@ OSStatus QDRestoreRegionBits(RgnHandle region, QDRegionBitsRef regionBits)
 			if (destination)
 				copyRawPixel(destination, shift, (const uint8_t *) &saved->pixels[index], 0, saved->depth);
 		}
+	// QUIRK: restoring disposes of the saved bits (on Mac OS X 10.14.4 a second restore or a dispose of them
+	// crashes). Here such a call gets paramErr. Test: graphics_carbon_legacy.
+	*findSavedBits(saved) = saved->next;
 	pthread_mutex_unlock(&gSavedBitsLock);
+	free(saved->present);
+	free(saved->pixels);
+	free(saved);
 	QDScreenDrawingEnd();
 	return noErr;
 }

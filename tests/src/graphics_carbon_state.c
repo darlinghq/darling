@@ -27,10 +27,10 @@ static OSStatus collect(UInt16 message, RgnHandle region, const Rect* rect, void
 {
 	struct rects* seen = context;
 	if (message == kQDRegionToRectsMsgInit) {
-		CHECK(region && !rect);
+		CHECK(!region && !rect);
 		seen->initialized++;
 	} else if (message == kQDRegionToRectsMsgTerminate) {
-		CHECK(region && !rect);
+		CHECK(!region && !rect);
 		seen->terminated++;
 	} else {
 		CHECK(message == kQDRegionToRectsMsgParse && rect && seen->count < 2);
@@ -73,6 +73,8 @@ static void testQuickDraw(void)
 	CHECK(QDRegionToRects(joined, kQDParseRegionFromTopLeft, upp, &seen) == noErr);
 	CHECK(seen.initialized == 1 && seen.terminated == 1 && seen.count == 2);
 	CHECK(MacEqualRect(&first, &seen.values[0]) && MacEqualRect(&second, &seen.values[1]));
+	// a single direction is refused (Mac OS X 10.14.4)
+	CHECK(QDRegionToRects(joined, kQDParseRegionFromTop, upp, &seen) == paramErr);
 	DisposeRegionToRectsUPP(upp);
 	MacCopyRgn(r1, joined);
 	CHECK(MacEqualRgn(r1, joined));
