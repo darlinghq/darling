@@ -1,0 +1,318 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Copyright (C) 2026 Darling Developers */
+
+#ifndef NOTESUI_H
+#define NOTESUI_H
+
+#import <AppKit/AppKit.h>
+#import <NotesUI/NotesUIConstants.h>
+
+__attribute__((visibility("default")))
+@interface ICAccessibility : NSObject
+@end
+
+__attribute__((visibility("default")))
+@interface ICActivityStreamSelection : NSObject
+@end
+
+__attribute__((visibility("default")))
+@interface ICAddAttachmentsManager : NSObject
+@end
+
+__attribute__((visibility("default")))
+@interface ICAddAttachmentsManagerAttachmentInfo : NSObject
+@end
+
+__attribute__((visibility("default")))
+@interface ICAppGroupDefaultsController : NSObject
+@end
+
+__attribute__((visibility("default")))
+@interface ICAttachmentBrickView : NSView
+@end
+
+__attribute__((visibility("default")))
+@interface ICAttachmentInsertionController : NSObject
+@end
+
+__attribute__((visibility("default")))
+@interface ICAttachmentPreviewGenerator : NSObject
+@end
+
+__attribute__((visibility("default")))
+@interface ICAudioController : NSObject
+@end
+
+__attribute__((visibility("default")))
+@interface ICAudioRecordingManager : NSObject
+@end
+
+__attribute__((visibility("default")))
+@interface ICAuthentication : NSObject
+@end
+
+__attribute__((visibility("default")))
+@interface ICAuthenticationAlert : NSAlert
+@end
+
+__attribute__((visibility("default")))
+@interface ICAuthenticationPrompt : NSObject
+@end
+
+__attribute__((visibility("default")))
+@interface ICCalculateGraphExpressionAttachmentView : NSView
+@end
+
+__attribute__((visibility("default")))
+@interface ICCalculateGraphExpressionTextAttachment : NSTextAttachment
+@end
+
+__attribute__((visibility("default")))
+@interface ICCalculatePreviewBehaviorMenu : NSMenu
+@end
+
+__attribute__((visibility("default")))
+@interface ICCollaborationController : NSObject
+@end
+
+__attribute__((visibility("default")))
+@interface ICCollaboratorAvatarsView : NSView
+@end
+
+__attribute__((visibility("default")))
+@interface ICCopyModernNotesToLegacyAccountOperation : NSOperation
+@end
+
+__attribute__((visibility("default")))
+@interface ICCreateNoteAction : NSObject
+@end
+
+__attribute__((visibility("default")))
+@interface ICDocCamPDFGenerator : NSObject
+@end
+
+__attribute__((visibility("default")))
+@interface ICExpansionState : NSObject
+@end
+
+// Not exported: the common base of the *CoreDataIndexer classes, which Swift extends.
+@interface ICCoreDataIndexer : NSObject
+@end
+
+__attribute__((visibility("default")))
+@interface ICFolderCoreDataIndexer : ICCoreDataIndexer
+@end
+
+__attribute__((visibility("default")))
+@interface ICFolderListSectionIdentifier : NSObject
+@end
+
+__attribute__((visibility("default")))
+@interface ICGalleryAttachmentUtilities : NSObject
+@end
+
+__attribute__((visibility("default")))
+@interface ICHelp : NSObject
+@end
+
+__attribute__((visibility("default")))
+@interface ICInlineAttachmentView : NSView
+@end
+
+__attribute__((visibility("default")))
+@interface ICInvitationsCoreDataIndexer : ICCoreDataIndexer
+@end
+
+__attribute__((visibility("default")))
+@interface ICLabel : NSTextField
+@end
+
+__attribute__((visibility("default")))
+@interface ICLegacyNoteUtilities : NSObject
+@end
+
+__attribute__((visibility("default")))
+@interface ICLocalizationUtilities : NSObject
+@end
+
+__attribute__((visibility("default")))
+@interface ICLockedNotesModeMigrator : NSObject
+@end
+
+__attribute__((visibility("default")))
+@interface ICLongRunningTaskController : NSObject
+@end
+
+__attribute__((visibility("default")))
+@interface ICMAlertSheetTouchBarController : NSObject
+@end
+
+__attribute__((visibility("default")))
+@interface ICMDatePickerDebugWindowController : NSWindowController
+@end
+
+__attribute__((visibility("default")))
+@interface ICMFontManager : NSObject
+@end
+
+__attribute__((visibility("default")))
+@interface ICMProgressWindowController : NSWindowController
+@end
+
+__attribute__((visibility("default")))
+@interface ICMWindow : NSWindow
+@end
+
+__attribute__((visibility("default")))
+@interface ICMZoomController : NSObject
+@end
+
+__attribute__((visibility("default")))
+@interface ICManagedObjectContextChangeController : NSObject
+@end
+
+__attribute__((visibility("default")))
+@interface ICMarkdownRepresentation : NSObject
+@end
+
+__attribute__((visibility("default")))
+@interface ICMediaTime : NSObject
+@end
+
+__attribute__((visibility("default")))
+@interface ICMediaTimeFormatter : NSFormatter
+@end
+
+__attribute__((visibility("default")))
+@interface ICMentionNotificationController : NSObject
+@end
+
+__attribute__((visibility("default")))
+@interface ICMoveAlertUtilities : NSObject
+@end
+
+__attribute__((visibility("default")))
+@interface ICMoveDecision : NSObject
+@end
+
+__attribute__((visibility("default")))
+@interface ICNoteLockManager : NSObject
+@end
+
+__attribute__((visibility("default")))
+@interface ICNoteSectionIdentifier : NSObject
+@end
+
+__attribute__((visibility("default")))
+@interface ICNoteTimelineController : NSObject
+@end
+
+__attribute__((visibility("default")))
+@interface ICNoteTimelineSectionIdentifier : NSObject
+@end
+
+__attribute__((visibility("default")))
+@interface ICNotesImporterClient : NSObject
+@end
+
+__attribute__((visibility("default")))
+@interface ICPaperSearchIndexer : NSObject
+@end
+
+__attribute__((visibility("default")))
+@interface ICPaperSearchIndexerBackgroundTask : NSObject
+@end
+
+__attribute__((visibility("default")))
+@interface ICPasswordUtilities : NSObject
+@end
+
+__attribute__((visibility("default")))
+@interface ICRecentNotesCoreDataIndexer : ICCoreDataIndexer
+@end
+
+__attribute__((visibility("default")))
+@interface ICSearchResult : NSObject
+@end
+
+__attribute__((visibility("default")))
+@interface ICSearchResultConfiguration : NSObject
+@end
+
+__attribute__((visibility("default")))
+@interface ICSearchResultRegexMatchFinder : NSObject
+@end
+
+__attribute__((visibility("default")))
+@interface ICSearchUserInput : NSObject
+@end
+
+__attribute__((visibility("default")))
+@interface ICSectionedSearchResults : NSObject
+@end
+
+__attribute__((visibility("default")))
+@interface ICSystemPaperTextAttachment : NSTextAttachment
+@end
+
+__attribute__((visibility("default")))
+@interface ICSystemPaperThumbnailService : NSObject
+@end
+
+__attribute__((visibility("default")))
+@interface ICTTTextContentStorage : NSTextContentStorage
+@end
+
+__attribute__((visibility("default")))
+@interface ICTagAllTagsItemIdentifier : NSObject
+@end
+
+__attribute__((visibility("default")))
+@interface ICTextAttachment : NSTextAttachment
+@end
+
+__attribute__((visibility("default")))
+@interface ICTextController : NSObject
+@end
+
+__attribute__((visibility("default")))
+@interface ICTextStyle : NSObject
+@end
+
+__attribute__((visibility("default")))
+@interface ICThumbnailConfiguration : NSObject
+@end
+
+__attribute__((visibility("default")))
+@interface ICThumbnailDescription : NSObject
+@end
+
+__attribute__((visibility("default")))
+@interface ICThumbnailGeneratorNote : NSObject
+@end
+
+__attribute__((visibility("default")))
+@interface ICThumbnailService : NSObject
+@end
+
+__attribute__((visibility("default")))
+@interface ICTodoButton : NSButton
+@end
+
+__attribute__((visibility("default")))
+@interface ICUnifiedNoteContext : NSObject
+@end
+
+__attribute__((visibility("default")))
+@interface ICVirtualSmartFolderItemIdentifier : NSObject
+@end
+
+__attribute__((visibility("default")))
+@interface NoteAttachmentPresentation : NSObject
+@end
+
+__attribute__((visibility("default")))
+@interface UserStyleSheetGenerator : NSObject
+@end
+
+#endif

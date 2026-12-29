@@ -53,8 +53,10 @@ int main(void)
 	CHECK("its S = 0 report is vector 10's stub", img.support.address + CLASSIC_DISPATCH_OFFSET + CLASSIC_DISPATCH_REPORT_AT == classic_stub_address(&img, 1 + CLASSIC_LINE_A_VECTOR)
 		&& img.stubs[1 + CLASSIC_LINE_A_VECTOR].kind == CLASSIC_STUB_VECTOR && img.stubs[1 + CLASSIC_LINE_A_VECTOR].index == CLASSIC_LINE_A_VECTOR);
 	CHECK("stub 0 returns", img.stubs[0].kind == CLASSIC_STUB_RETURN);
-	CHECK("vectors 0 and 1, the reset stack pointer and program counter, read as zero, the null link of an empty queue",
-		classic_get32(classic_image_at(&img, 0, 4)) == 0 && classic_get32(classic_image_at(&img, 4, 4)) == 0);
+	CHECK("the long at address 0 is the address of the spare block, even and of 64 KiB of zeros; vector 1 reads as zero",
+		classic_get32(classic_image_at(&img, 0, 4)) == img.spare.address && img.spare.address % 2 == 0 && img.spare.length >= CLASSIC_SPARE_SIZE
+		&& classic_image_at(&img, img.spare.address, CLASSIC_SPARE_SIZE) == img.spare.host && img.spare.host[0] == 0
+		&& !memcmp(img.spare.host, img.spare.host + 1, CLASSIC_SPARE_SIZE - 1) && classic_get32(classic_image_at(&img, 4, 4)) == 0);
 	CHECK("the import stubs follow the trap stubs, in the order of enum classic_mm_import, the Navigation calls' last", img.import_first + CLASSIC_IMPORT_STUBS == img.nstubs
 		&& img.stubs[img.import_first].kind == CLASSIC_STUB_IMPORT && img.stubs[img.import_first].index == 0
 		&& img.stubs[img.import_first + 2].kind == CLASSIC_STUB_IMPORT && img.stubs[img.import_first + 2].index == 2
