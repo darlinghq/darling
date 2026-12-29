@@ -122,12 +122,19 @@ void _HIMenuStripsChanged(void);
 // The application became the active one: it owns the menu bar from now on
 void _HIMenuBarActivated(void);
 void _HIMenuChanged(MenuRef menu);
+#if !__LP64__
+void _HIRedrawTrackingMenu(MenuRef menu);
+#endif
 // The menu is a Window menu: the list of the application's windows is kept at the end of it (or after the
 // list markers of the standard Window menu), made when the menu opens
 void _HIMenuMakeWindowMenu(MenuRef menu);
 
 #ifdef __cplusplus
 }
+#endif
+
+#if !__LP64__
+enum { kHIMenuBalloonCreator = 'DrHM', kHIMenuBalloonStatesTag = 'blns' };
 #endif
 
 #endif

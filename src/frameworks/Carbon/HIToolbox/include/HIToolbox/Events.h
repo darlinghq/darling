@@ -22,6 +22,10 @@ OSStatus SetEventMask(EventMask a);
 
 extern UInt8 LMGetKbdType(void);
 extern UInt8 LMGetKbdLast(void);
+#if !__LP64__
+void LMSetKbdLast(UInt8 value);
+void LMSetKbdType(UInt8 value);
+#endif
 
 enum {
   kVK_ANSI_A                    = 0x00,

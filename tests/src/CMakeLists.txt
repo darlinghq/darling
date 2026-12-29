@@ -192,6 +192,23 @@ darling_guest_test(carbon_dialog_color_table DISPLAY ARCHS i386 LIBRARIES Carbon
 
 # HIToolbox: the first edit text item of a dialog that is first shown has no selection
 darling_guest_test(carbon_dialog_first_selection DISPLAY ARCHS i386 LIBRARIES Carbon)
+
+darling_guest_test(carbon_cb_dialogs DISPLAY ARCHS i386 LIBRARIES Carbon)
+darling_guest_test(carbon_cb_controls DISPLAY ARCHS i386 LIBRARIES Carbon)
+darling_guest_test(carbon_cb_control_definitions DISPLAY ARCHS i386 LIBRARIES Carbon)
+darling_guest_test(carbon_cb_menus DISPLAY ARCHS i386 LIBRARIES Carbon)
+darling_guest_test(carbon_cb_appearance DISPLAY ARCHS i386 LIBRARIES Carbon)
+darling_guest_test(carbon_cb_textedit ARCHS i386 LIBRARIES Carbon)
+darling_guest_test(carbon_cb_upps ARCHS i386 LIBRARIES Carbon)
+darling_guest_test(carbon_cb_drag ARCHS i386 LIBRARIES Carbon ApplicationServices)
+darling_guest_test(carbon_cb_events ARCHS i386 LIBRARIES Carbon)
+darling_guest_test(carbon_cb_keyboards DISPLAY ARCHS i386 LIBRARIES Carbon)
+darling_guest_test(carbon_cb_lists DISPLAY ARCHS i386 LIBRARIES Carbon)
+darling_guest_test(carbon_cb_machelp DISPLAY ARCHS i386 LIBRARIES Carbon)
+darling_guest_test(carbon_cb_tsmte DISPLAY ARCHS i386 LIBRARIES Carbon)
+darling_guest_test(carbon_cb_text_services ARCHS i386 LIBRARIES Carbon)
+darling_guest_test(carbon_cb_translation ARCHS i386 LIBRARIES Carbon)
+darling_guest_test(carbon_cb_type_select ARCHS i386 LIBRARIES Carbon)
 darling_guest_test(qd_color_tables ARCHS i386 LIBRARIES Carbon)
 # QuickDraw: the colors of an indexed screen follow the palette of the front window, else the application's default one
 darling_guest_test(qd_window_palette DISPLAY ARCHS i386 LIBRARIES Carbon)

@@ -1141,6 +1141,7 @@ static bool stripsPolicy(void)
 }
 
 static bool g_barRequested;        // DrawMenuBar() was called: the application has a menu bar to show
+static bool g_barInvalid = true;
 static char g_stripOwner;          // identifies this framework to _CGSMenuStripSetCarried()
 static CFAbsoluteTime g_notOwnedSince;   // the menu bar owner is another application since then, or 0
 static CFRunLoopTimerRef g_hideTimer;
@@ -1325,6 +1326,7 @@ void _HIMenuBarActivated(void)
 
 void _HIMenuBarChanged(void)
 {
+	g_barInvalid = true;
 	// What is on screen is brought up to date by DrawMenuBar(), as the Menu Manager always did; the
 	// windows only take or give up the room for their strips
 	if (g_barRequested)
@@ -1340,7 +1342,7 @@ void _HIRedrawMenuBar(void)
 
 void _HIMenuChanged(MenuRef menu)
 {
-	// As _HIMenuBarChanged(): the bar and the menus that are open follow at DrawMenuBar()
+	g_barInvalid = true;
 }
 
 // FlashMenuBar on the classic screen (Inside Macintosh volume I, Menu Manager): inverts the title of the menu, or the whole menu
@@ -1379,12 +1381,21 @@ void DrawMenuBar(void)
 {
 	g_barRequested = true;
 	refreshMenuBars();
+	g_barInvalid = false;
 }
 
 void InvalMenuBar(void)
 {
+	g_barInvalid = true;
 	_HIRedrawMenuBar();
 }
+
+#if !__LP64__
+Boolean IsMenuBarInvalid(MenuRef rootMenu)
+{
+	return (!rootMenu || GetMenuType(rootMenu) == kMenuTypeBar) && g_barInvalid;
+}
+#endif
 
 // ---------------------------------------------------------------------------------------
 // Tracking
@@ -1535,6 +1546,25 @@ static void redrawLevel(struct Level* level)
 		drawMenu(level->window, level->menu, &level->layout, level->hilited);
 	presentMenuWindow(level->window);
 }
+
+#if !__LP64__
+void _HIRedrawTrackingMenu(MenuRef menu)
+{
+	if (!g_tracking)
+		return;
+	for (int i = 0; i < g_tracking->depth; i++)
+	{
+		struct Level* level = &g_tracking->levels[i];
+
+		if (level->menu == menu)
+		{
+			level->drawn = false;
+			redrawLevel(level);
+			return;
+		}
+	}
+}
+#endif
 
 static void closeLevels(struct Tracking* tracking, int toDepth)
 {
@@ -1829,6 +1859,16 @@ static void trackPoint(struct Tracking* tracking, CGPoint point)
 		setHilite(tracking, tracking->depth - 1, 0);
 }
 
+#if !__LP64__
+// GUESS: begin with three flashes, the usual classic menu setting.
+static short g_menuFlashCount = 3;
+
+void SetMenuFlashCount(short count)
+{
+	g_menuFlashCount = count > 0 ? count : 0;
+}
+#endif
+
 static void chooseItem(struct Tracking* tracking, int depth)
 {
 	struct Level* level = &tracking->levels[depth];
@@ -1846,6 +1886,21 @@ static void chooseItem(struct Tracking* tracking, int depth)
 		if (!itemSelectable(&info, level->menu) || info.submenu)
 			return;
 	}
+#if !__LP64__
+	if (!level->defined)
+	{
+		MenuItemIndex chosen = level->hilited;
+		for (short i = 0; i < g_menuFlashCount; i++)
+		{
+			level->hilited = 0;
+			redrawLevel(level);
+			Delay(2, NULL);
+			level->hilited = chosen;
+			redrawLevel(level);
+			Delay(2, NULL);
+		}
+	}
+#endif
 	tracking->chosen = true;
 	tracking->chosenMenu = level->menu;
 	tracking->chosenItem = level->hilited;

@@ -145,8 +145,15 @@ OSStatus GetStandardAlertDefaultParams(AlertStdCFStringAlertParamPtr param, UInt
 OSStatus CreateStandardAlert(AlertType alertType, CFStringRef error, CFStringRef explanation, const AlertStdCFStringAlertParamRec* param, DialogRef* outAlert);
 OSStatus RunStandardAlert(DialogRef inAlert, ModalFilterUPP filterProc, DialogItemIndex* outItemHit);
 #ifndef __LP64__
+typedef Boolean (*ModalFilterYDProcPtr)(DialogRef theDialog, EventRecord* theEvent, short* itemHit, void* yourDataPtr);
+typedef ModalFilterYDProcPtr ModalFilterYDUPP;
+ModalFilterYDUPP NewModalFilterYDUPP(ModalFilterYDProcPtr userRoutine);
+void DisposeModalFilterYDUPP(ModalFilterYDUPP userUPP);
+Boolean InvokeModalFilterYDUPP(DialogRef theDialog, EventRecord* theEvent, short* itemHit, void* yourDataPtr, ModalFilterYDUPP userUPP);
+
 OSStatus CreateStandardSheet(AlertType alertType, CFStringRef error, CFStringRef explanation, const AlertStdCFStringAlertParamRec* param,
 	EventTargetRef notifyTarget, DialogRef* outSheet);
+OSStatus CloseStandardSheet(DialogRef inSheet, UInt32 inResultCommand);
 #endif
 
 #ifndef __LP64__
@@ -202,6 +209,8 @@ Boolean DialogSelect(const EventRecord* theEvent, DialogRef* theDialog, DialogIt
 
 void GetDialogItem(DialogRef theDialog, DialogItemIndex itemNo, DialogItemType* itemType, Handle* item, Rect* box);
 void SetDialogItem(DialogRef theDialog, DialogItemIndex itemNo, DialogItemType itemType, Handle item, const Rect* box);
+OSStatus InsertDialogItem(DialogRef theDialog, DialogItemIndex afterItem, DialogItemType itemType, Handle itemHandle, const Rect* box);
+OSStatus RemoveDialogItems(DialogRef theDialog, DialogItemIndex itemNo, DialogItemIndex amountToRemove, Boolean disposeItemData);
 void GetDialogItemText(Handle item, Str255 text);
 void SetDialogItemText(Handle item, ConstStr255Param text);
 void HideDialogItem(DialogRef theDialog, DialogItemIndex itemNo);

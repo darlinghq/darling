@@ -34,6 +34,7 @@
 #include <HIToolbox/CarbonEventsCore.h>
 #include <HIToolbox/CarbonEvents.h>
 #include <HIToolbox/Events.h>
+#include <HIToolbox/HITheme.h>
 #include <HIToolbox/TextInputSources.h>
 #include <HIToolbox/MacApplication.h>
 #include <CoreFoundation/CFRuntime.h>
@@ -65,6 +66,7 @@ struct MenuItemProperty
 	OSType creator;
 	OSType tag;
 	ByteCount size;
+	UInt32 attributes;
 	void* data;
 };
 
@@ -91,6 +93,7 @@ struct MenuItem
 	CFDataRef pascalText;   // the bytes the item text was set from with a Pascal string, or NULL
 	struct MenuItemProperty* properties;
 	ItemCount propertyCount;
+	bool invalid;
 };
 
 struct OpaqueMenuRef
@@ -99,6 +102,8 @@ struct OpaqueMenuRef
 	MenuID menuID;
 	MenuAttributes attributes;
 	CFStringRef title;
+	UInt32 titleIconType;
+	void* titleIcon;
 	Boolean enabled;
 	struct MenuItem* items;
 	ItemCount count;
@@ -112,6 +117,7 @@ struct OpaqueMenuRef
 	bool inBar;
 	// The standard Window menu (CreateStandardWindowMenu()): the window list is kept up to date when it opens
 	bool isWindowMenu;
+	bool sizeInvalid;
 	// The menu definition function of the application that sizes, draws and tracks the menu (SetMenuDefinition), or NULL
 	void* defProc;
 };
@@ -179,6 +185,8 @@ static void menuFinalize(CFTypeRef cf)
 	free(menu->items);
 	if (menu->title)
 		CFRelease(menu->title);
+	if (menu->titleIconType == kMenuCGImageRefType && menu->titleIcon)
+		CGImageRelease(menu->titleIcon);
 	if (menu->target)
 		_HIDestroyEventTarget(menu->target);
 #ifndef __LP64__
@@ -245,6 +253,7 @@ static MenuRef newMenu(MenuID menuID, MenuAttributes attributes)
 	menu->menuID = menuID;
 	menu->attributes = attributes;
 	menu->enabled = true;
+	menu->sizeInvalid = true;
 	return menu;
 }
 
@@ -312,8 +321,31 @@ OSStatus CopyMenuTitleAsCFString(MenuRef inMenu, CFStringRef* outString)
 
 OSStatus SetMenuTitleIcon(MenuRef inMenu, UInt32 inType, void* inIcon)
 {
-	// Icons are not drawn; the title text stays
-	return isMenu(inMenu) ? noErr : paramErr;
+	if (!isMenu(inMenu) || inType > kMenuIconResourceType)
+		return paramErr;
+	lockMenus();
+	if (inType == kMenuCGImageRefType && inIcon)
+		CGImageRetain(inIcon);
+	if (inMenu->titleIconType == kMenuCGImageRefType && inMenu->titleIcon)
+		CGImageRelease(inMenu->titleIcon);
+	inMenu->titleIconType = inType;
+	inMenu->titleIcon = inType == kMenuNoIcon ? NULL : inIcon;
+	unlockMenus();
+	_HIMenuChanged(inMenu);
+	return noErr;
+}
+
+OSStatus GetMenuTitleIcon(MenuRef inMenu, UInt32* outType, void** outIcon)
+{
+	if (!isMenu(inMenu))
+		return menuInvalidErr;
+	if (!outType || !outIcon)
+		return paramErr;
+	lockMenus();
+	*outType = inMenu->titleIconType;
+	*outIcon = inMenu->titleIcon;
+	unlockMenus();
+	return noErr;
 }
 
 UInt16 GetMenuWidth(MenuRef menu)
@@ -354,6 +386,7 @@ void CalcMenuSize(MenuRef theMenu)
 	// Essentials, Menu Manager, "CalcMenuSize" and "The Menu Definition Procedure").
 	if (!isMenu(theMenu))
 		return;
+	theMenu->sizeInvalid = false;
 #if !__LP64__
 	if (theMenu->defProc)
 	{
@@ -1201,6 +1234,7 @@ OSStatus SetMenuItemProperty(MenuRef menu, MenuItemIndex item, OSType propertyCr
 		list[entry->propertyCount].creator = propertyCreator;
 		list[entry->propertyCount].tag = propertyTag;
 		list[entry->propertyCount].size = propertySize;
+		list[entry->propertyCount].attributes = 0;
 		list[entry->propertyCount].data = data;
 		entry->propertyCount++;
 	}
@@ -2553,3 +2587,668 @@ void _HISetMenuSize(MenuRef menu, SInt16 width, SInt16 height)
 	if (height >= 0)
 		menu->height = height;
 }
+
+#if !__LP64__
+Boolean GetMenuExcludesMarkColumn(MenuRef menu)
+{
+	return isMenu(menu) && (menu->attributes & kMenuAttrExcludesMarkColumn) != 0;
+}
+
+OSStatus SetMenuExcludesMarkColumn(MenuRef menu, Boolean excludesMark)
+{
+	OSStatus status = ChangeMenuAttributes(menu, excludesMark ? kMenuAttrExcludesMarkColumn : 0,
+		excludesMark ? 0 : kMenuAttrExcludesMarkColumn);
+
+	if (status == noErr)
+	{
+		InvalidateMenuSize(menu);
+		_HIMenuChanged(menu);
+	}
+	return status;
+}
+
+Boolean IsValidMenu(MenuRef inMenu)
+{
+	return isMenu(inMenu);
+}
+
+OSStatus CreateCustomMenu(const MenuDefSpec* inDefSpec, MenuID inMenuID, MenuAttributes inMenuAttributes, MenuRef* outMenuRef)
+{
+	if (!inDefSpec || !outMenuRef)
+		return paramErr;
+	*outMenuRef = NULL;
+
+	MenuRef menu;
+	OSStatus status = CreateNewMenu(inMenuID, inMenuAttributes, &menu);
+
+	if (status == noErr)
+	{
+		status = SetMenuDefinition(menu, inDefSpec);
+		if (status == noErr)
+			*outMenuRef = menu;
+		else
+			ReleaseMenu(menu);
+	}
+	return status;
+}
+
+OSStatus InvalidateMenuSize(MenuRef inMenu)
+{
+	if (!isMenu(inMenu))
+		return menuInvalidErr;
+	inMenu->sizeInvalid = true;
+	return noErr;
+}
+
+Boolean IsMenuSizeInvalid(MenuRef inMenu)
+{
+	return isMenu(inMenu) && inMenu->sizeInvalid;
+}
+
+OSStatus EraseMenuBackground(MenuRef inMenu, const Rect* inEraseRect, CGContextRef inContext)
+{
+	if (!isMenu(inMenu))
+		return menuInvalidErr;
+	if (!inEraseRect)
+		return paramErr;
+	ThemeMenuType type = GetMenuType(inMenu) == kMenuTypeHierarchical ? kThemeMenuTypeHierarchical : kThemeMenuTypePullDown;
+
+	if (!inContext)
+		return DrawThemeMenuBackground(inEraseRect, type);
+
+	HIRect bounds = CGRectMake(inEraseRect->left, inEraseRect->top,
+		inEraseRect->right - inEraseRect->left, inEraseRect->bottom - inEraseRect->top);
+	HIThemeMenuDrawInfo info = { .menuType = type };
+
+	return HIThemeDrawMenuBackground(&bounds, &info, inContext, kHIThemeOrientationNormal);
+}
+
+static OSStatus copyMenuItem(struct MenuItem* to, const struct MenuItem* from)
+{
+	*to = *from;
+	to->properties = NULL;
+	to->propertyCount = 0;
+	if (to->title)
+		CFRetain(to->title);
+	if (to->submenu)
+		CFRetain((CFTypeRef) to->submenu);
+	if (to->pascalText)
+		CFRetain(to->pascalText);
+	if (!from->propertyCount)
+		return noErr;
+	to->properties = calloc(from->propertyCount, sizeof(*to->properties));
+	if (!to->properties)
+		return memFullErr;
+	for (ItemCount i = 0; i < from->propertyCount; i++)
+	{
+		const struct MenuItemProperty* source = &from->properties[i];
+		void* bytes = malloc(source->size ? source->size : 1);
+
+		if (!bytes)
+			return memFullErr;
+		if (source->size)
+			memcpy(bytes, source->data, source->size);
+		to->properties[i] = *source;
+		to->properties[i].data = bytes;
+		to->propertyCount++;
+	}
+	return noErr;
+}
+
+OSStatus CopyMenuItems(MenuRef inSourceMenu, MenuItemIndex inFirstItem, ItemCount inNumItems, MenuRef inDestMenu, MenuItemIndex inInsertAfter)
+{
+	if (!isMenu(inSourceMenu) || !isMenu(inDestMenu))
+		return menuInvalidErr;
+
+	lockMenus();
+	OSStatus status = paramErr;
+	struct MenuItem* copies = NULL;
+	ItemCount count = 0;
+
+	if (!inFirstItem || inFirstItem - 1u > inSourceMenu->count || inNumItems > inSourceMenu->count - (inFirstItem - 1u) ||
+		inInsertAfter > inDestMenu->count || inNumItems > UINT16_MAX - inDestMenu->count)
+		goto finish;
+	status = noErr;
+	if (!inNumItems)
+		goto finish;
+	copies = calloc(inNumItems, sizeof(*copies));
+	if (!copies)
+	{
+		status = memFullErr;
+		goto finish;
+	}
+
+	// Copy before inserting, since both ranges can be in the same menu.
+	while (count < inNumItems && status == noErr)
+	{
+		status = copyMenuItem(&copies[count], itemAt(inSourceMenu, inFirstItem + count));
+		count++;
+	}
+	if (status != noErr)
+		goto finish;
+
+	ItemCount total = inDestMenu->count + inNumItems;
+	struct MenuItem* items = realloc(inDestMenu->items, total * sizeof(*items));
+
+	if (!items)
+	{
+		status = memFullErr;
+		goto finish;
+	}
+	inDestMenu->items = items;
+	inDestMenu->capacity = total;
+	memmove(items + inInsertAfter + inNumItems, items + inInsertAfter, (inDestMenu->count - inInsertAfter) * sizeof(*items));
+	memcpy(items + inInsertAfter, copies, inNumItems * sizeof(*items));
+	inDestMenu->count = total;
+	count = 0;
+	inDestMenu->sizeInvalid = true;
+
+finish:
+	for (ItemCount i = 0; i < count; i++)
+		freeItem(&copies[i]);
+	free(copies);
+	unlockMenus();
+	if (status == noErr && inNumItems)
+		_HIMenuChanged(inDestMenu);
+	return status;
+}
+
+OSStatus DuplicateMenu(MenuRef inSourceMenu, MenuRef* outMenu)
+{
+	if (!outMenu)
+		return paramErr;
+	*outMenu = NULL;
+	if (!isMenu(inSourceMenu))
+		return menuInvalidErr;
+
+	lockMenus();
+	MenuRef copy = newMenu(inSourceMenu->menuID, inSourceMenu->attributes);
+	OSStatus status = memFullErr;
+
+	if (copy)
+	{
+		copy->enabled = inSourceMenu->enabled;
+		copy->fontID = inSourceMenu->fontID;
+		copy->fontSize = inSourceMenu->fontSize;
+		copy->defProc = inSourceMenu->defProc;
+		copy->title = inSourceMenu->title ? CFRetain(inSourceMenu->title) : NULL;
+		copy->titleIconType = inSourceMenu->titleIconType;
+		copy->titleIcon = inSourceMenu->titleIcon;
+		if (copy->titleIconType == kMenuCGImageRefType && copy->titleIcon)
+			CGImageRetain(copy->titleIcon);
+		status = CopyMenuItems(inSourceMenu, 1, inSourceMenu->count, copy, 0);
+		if (status == noErr)
+			*outMenu = copy;
+		else
+			ReleaseMenu(copy);
+	}
+	unlockMenus();
+	return status;
+}
+
+void EnableMenuItemIcon(MenuRef theMenu, MenuItemIndex item)
+{
+	ChangeMenuItemAttributes(theMenu, item, 0, kMenuItemAttrIconDisabled);
+}
+
+void DisableMenuItemIcon(MenuRef theMenu, MenuItemIndex item)
+{
+	ChangeMenuItemAttributes(theMenu, item, kMenuItemAttrIconDisabled, 0);
+}
+
+Boolean IsMenuItemIconEnabled(MenuRef menu, MenuItemIndex item)
+{
+	MenuItemAttributes attributes;
+
+	return GetMenuItemAttributes(menu, item, &attributes) == noErr && !(attributes & kMenuItemAttrIconDisabled);
+}
+
+OSStatus GetMenuItemPropertyAttributes(MenuRef menu, MenuItemIndex item, OSType propertyCreator, OSType propertyTag, UInt32* attributes)
+{
+	if (!isItem(menu, item) || !attributes)
+		return itemFailure(menu);
+	lockMenus();
+	struct MenuItemProperty* property = findProperty(itemAt(menu, item), propertyCreator, propertyTag);
+
+	if (property)
+		*attributes = property->attributes;
+	unlockMenus();
+	return property ? noErr : menuPropertyNotFoundErr;
+}
+
+OSStatus ChangeMenuItemPropertyAttributes(MenuRef menu, MenuItemIndex item, OSType propertyCreator, OSType propertyTag, UInt32 attributesToSet, UInt32 attributesToClear)
+{
+	if (!isItem(menu, item))
+		return itemFailure(menu);
+	lockMenus();
+	struct MenuItemProperty* property = findProperty(itemAt(menu, item), propertyCreator, propertyTag);
+
+	if (property)
+		property->attributes = (property->attributes | attributesToSet) & ~attributesToClear;
+	unlockMenus();
+	return property ? noErr : menuPropertyNotFoundErr;
+}
+
+static void setAllItemsEnabled(MenuRef menu, bool enabled)
+{
+	if (!isMenu(menu))
+		return;
+	lockMenus();
+	for (ItemCount i = 0; i < menu->count; i++)
+	{
+		if (enabled)
+			menu->items[i].attributes &= ~kMenuItemAttrDisabled;
+		else
+			menu->items[i].attributes |= kMenuItemAttrDisabled;
+	}
+	unlockMenus();
+	_HIMenuChanged(menu);
+}
+
+void DisableAllMenuItems(MenuRef theMenu)
+{
+	setAllItemsEnabled(theMenu, false);
+}
+
+void EnableAllMenuItems(MenuRef theMenu)
+{
+	setAllItemsEnabled(theMenu, true);
+}
+
+OSStatus SetMenuCommandMark(MenuRef inMenu, MenuCommand inCommandID, UniChar inMark)
+{
+	MenuRef menu;
+	MenuItemIndex index;
+
+	lockMenus();
+	OSStatus status = findCommand(inMenu, inCommandID, 1, &menu, &index);
+
+	if (status == noErr)
+		itemAt(menu, index)->mark = inMark;
+	unlockMenus();
+	if (status == noErr)
+		_HIMenuChanged(menu);
+	return status;
+}
+
+OSStatus GetMenuCommandMark(MenuRef inMenu, MenuCommand inCommandID, UniChar* outMark)
+{
+	if (!outMark)
+		return paramErr;
+
+	MenuRef menu;
+	MenuItemIndex index;
+
+	lockMenus();
+	OSStatus status = findCommand(inMenu, inCommandID, 1, &menu, &index);
+
+	if (status == noErr)
+		*outMark = itemAt(menu, index)->mark;
+	unlockMenus();
+	return status;
+}
+
+OSStatus GetMenuCommandProperty(MenuRef inMenu, MenuCommand inCommandID, OSType inPropertyCreator, OSType inPropertyTag,
+	ByteCount inBufferSize, ByteCount* outActualSize, void* inPropertyBuffer)
+{
+	MenuRef menu;
+	MenuItemIndex index;
+
+	lockMenus();
+	OSStatus status = findCommand(inMenu, inCommandID, 1, &menu, &index);
+
+	if (status == noErr)
+		status = GetMenuItemProperty(menu, index, inPropertyCreator, inPropertyTag, inBufferSize, outActualSize, inPropertyBuffer);
+	unlockMenus();
+	return status;
+}
+
+OSStatus GetMenuCommandPropertySize(MenuRef inMenu, MenuCommand inCommandID, OSType inPropertyCreator, OSType inPropertyTag, ByteCount* outSize)
+{
+	MenuRef menu;
+	MenuItemIndex index;
+
+	lockMenus();
+	OSStatus status = findCommand(inMenu, inCommandID, 1, &menu, &index);
+
+	if (status == noErr)
+		status = GetMenuItemPropertySize(menu, index, inPropertyCreator, inPropertyTag, outSize);
+	unlockMenus();
+	return status;
+}
+
+OSStatus SetMenuCommandProperty(MenuRef inMenu, MenuCommand inCommandID, OSType inPropertyCreator, OSType inPropertyTag,
+	ByteCount inPropertySize, const void* inPropertyData)
+{
+	MenuRef menu;
+	MenuItemIndex index;
+
+	lockMenus();
+	OSStatus status = findCommand(inMenu, inCommandID, 1, &menu, &index);
+
+	if (status == noErr)
+		status = SetMenuItemProperty(menu, index, inPropertyCreator, inPropertyTag, inPropertySize, inPropertyData);
+	unlockMenus();
+	return status;
+}
+
+OSStatus RemoveMenuCommandProperty(MenuRef inMenu, MenuCommand inCommandID, OSType inPropertyCreator, OSType inPropertyTag)
+{
+	MenuRef menu;
+	MenuItemIndex index;
+
+	lockMenus();
+	OSStatus status = findCommand(inMenu, inCommandID, 1, &menu, &index);
+
+	if (status == noErr)
+		status = RemoveMenuItemProperty(menu, index, inPropertyCreator, inPropertyTag);
+	unlockMenus();
+	return status;
+}
+
+OSStatus InvalidateMenuEnabling(MenuRef inMenu)
+{
+	// Opening a menu always asks its handlers to enable items. There is no cached result to clear.
+	return isMenu(inMenu) ? noErr : menuInvalidErr;
+}
+
+Boolean IsMenuItemInvalid(MenuRef inMenu, MenuItemIndex inItem)
+{
+	return isItem(inMenu, inItem) && itemAt(inMenu, inItem)->invalid;
+}
+
+OSStatus InvalidateMenuItems(MenuRef inMenu, MenuItemIndex inFirstItem, ItemCount inNumItems)
+{
+	if (!isMenu(inMenu))
+		return menuInvalidErr;
+	if (inFirstItem == 0 || inFirstItem - 1u > inMenu->count || inNumItems > inMenu->count - (inFirstItem - 1u))
+		return paramErr;
+	lockMenus();
+	for (ItemCount i = 0; i < inNumItems; i++)
+		itemAt(inMenu, inFirstItem + i)->invalid = true;
+	unlockMenus();
+	return noErr;
+}
+
+OSStatus UpdateInvalidMenuItems(MenuRef inMenu)
+{
+	if (!isMenu(inMenu))
+		return menuInvalidErr;
+
+	bool redraw = false;
+
+	lockMenus();
+	for (ItemCount i = 0; i < inMenu->count; i++)
+	{
+		redraw |= inMenu->items[i].invalid;
+		inMenu->items[i].invalid = false;
+	}
+	unlockMenus();
+	if (redraw)
+		_HIRedrawTrackingMenu(inMenu);
+	return noErr;
+}
+#endif
+
+#if !__LP64__
+OSStatus ScrollMenuImage(MenuRef inMenu, const Rect* inScrollRect, int inHScroll, int inVScroll, CGContextRef inContext)
+{
+	if (!isMenu(inMenu))
+		return menuInvalidErr;
+	if (!inScrollRect)
+		return paramErr;
+	if (EmptyRect(inScrollRect) || (!inHScroll && !inVScroll))
+		return noErr;
+	if (!inContext)
+	{
+		RgnHandle update = NewRgn();
+		if (!update)
+			return memFullErr;
+		int width = inScrollRect->right - inScrollRect->left;
+		int height = inScrollRect->bottom - inScrollRect->top;
+		ScrollRect(inScrollRect, MAX(-width, MIN(inHScroll, width)), MAX(-height, MIN(inVScroll, height)), update);
+		DisposeRgn(update);
+		return noErr;
+	}
+	CGImageRef image = CGBitmapContextCreateImage(inContext);
+	if (!image)
+		return paramErr;
+	CGRect clip = CGRectMake(inScrollRect->left, inScrollRect->top,
+		inScrollRect->right - inScrollRect->left, inScrollRect->bottom - inScrollRect->top);
+	CGRect overlap = CGRectIntersection(clip, CGRectOffset(clip, inHScroll, inVScroll));
+	CGAffineTransform transform = CGContextGetCTM(inContext);
+	CGSize delta = CGSizeApplyAffineTransform(CGSizeMake(inHScroll, inVScroll), transform);
+	CGRect imageBounds = CGRectMake(delta.width, delta.height, CGImageGetWidth(image), CGImageGetHeight(image));
+
+	CGContextSaveGState(inContext);
+	CGContextClipToRect(inContext, overlap);
+	CGContextConcatCTM(inContext, CGAffineTransformInvert(transform));
+	CGContextSetBlendMode(inContext, kCGBlendModeCopy);
+	CGContextDrawImage(inContext, imageBounds, image);
+	CGContextRestoreGState(inContext);
+	CGImageRelease(image);
+	return noErr;
+}
+
+static OSStatus resolveDataItem(MenuRef* menu, MenuItemID item, Boolean command, MenuItemIndex* index)
+{
+	if (command)
+		return findCommand(*menu, item, 1, menu, index);
+	if (item > UINT16_MAX || !isItem(*menu, item))
+		return itemFailure(*menu);
+	*index = item;
+	return noErr;
+}
+
+static OSStatus copyItemProperties(const struct MenuItem* item, Collection* result)
+{
+	Collection properties = NewCollection();
+	if (!properties)
+		return memFullErr;
+	OSStatus status = noErr;
+
+	// GUESS: represent the creator and tag as the collection tag and item ID.
+	for (ItemCount i = 0; i < item->propertyCount && status == noErr; i++)
+	{
+		const struct MenuItemProperty* property = &item->properties[i];
+		status = AddCollectionItem(properties, property->creator, property->tag, property->size, property->data);
+		if (status == noErr && property->attributes)
+			status = SetCollectionItemInfo(properties, property->creator, property->tag,
+				property->attributes, property->attributes);
+	}
+	if (status == noErr)
+		*result = properties;
+	else
+		DisposeCollection(properties);
+	return status;
+}
+
+static OSStatus setItemProperties(Collection collection, struct MenuItem* copy)
+{
+	if (!collection)
+		return noErr;
+	SInt32 count = CountCollectionItems(collection);
+	if (!count)
+		return noErr;
+	if (count < 0)
+		return paramErr;
+	copy->properties = calloc(count, sizeof(*copy->properties));
+	if (!copy->properties)
+		return memFullErr;
+
+	for (SInt32 i = 1; i <= count; i++)
+	{
+		struct MenuItemProperty* property = &copy->properties[i - 1];
+		SInt32 tag, size, attributes;
+		OSStatus status = GetIndexedCollectionItemInfo(collection, i, &property->creator, &tag, &size, &attributes);
+		if (status != noErr)
+			return status;
+		property->tag = tag;
+		property->size = size;
+		property->attributes = attributes;
+		property->data = malloc(size ? size : 1);
+		if (!property->data)
+			return memFullErr;
+		copy->propertyCount++;
+		status = GetIndexedCollectionItem(collection, i, &size, property->data);
+		if (status != noErr)
+			return status;
+	}
+	return noErr;
+}
+
+OSStatus CopyMenuItemData(MenuRef inMenu, MenuItemID inItem, Boolean inIsCommandID, MenuItemDataPtr ioData)
+{
+	if (!ioData || (ioData->whichData & ~((UInt64) kMenuItemDataAllDataVersionTwo)))
+		return paramErr;
+	MenuItemDataFlags flags = ioData->whichData;
+	if ((flags & kMenuItemDataText) && !ioData->text)
+		return paramErr;
+
+	lockMenus();
+	MenuItemIndex index;
+	OSStatus status = resolveDataItem(&inMenu, inItem, inIsCommandID, &index);
+	if (status != noErr)
+	{
+		unlockMenus();
+		return status;
+	}
+	const struct MenuItem* item = itemAt(inMenu, index);
+
+	if (flags & kMenuItemDataProperties)
+		status = copyItemProperties(item, &ioData->properties);
+	if (status == noErr)
+	{
+		if (flags & kMenuItemDataText)
+			GetMenuItemText(inMenu, index, ioData->text);
+		if (flags & kMenuItemDataMark)
+			ioData->mark = item->mark;
+		if (flags & kMenuItemDataCmdKey)
+			ioData->cmdKey = item->attributes & kMenuItemAttrUseVirtualKey ? 0 : item->commandKey;
+		if (flags & kMenuItemDataCmdKeyGlyph)
+			ioData->cmdKeyGlyph = item->glyph;
+		if (flags & kMenuItemDataCmdKeyModifiers)
+			ioData->cmdKeyModifiers = item->modifiers;
+		if (flags & kMenuItemDataStyle)
+			ioData->style = item->style;
+		if (flags & kMenuItemDataEnabled)
+			ioData->enabled = !(item->attributes & kMenuItemAttrDisabled);
+		if (flags & kMenuItemDataIconEnabled)
+			ioData->iconEnabled = !(item->attributes & kMenuItemAttrIconDisabled);
+		if (flags & kMenuItemDataIconID)
+			ioData->iconID = item->iconID;
+		if (flags & kMenuItemDataIconHandle)
+		{
+			ioData->iconType = item->iconType;
+			ioData->iconHandle = item->icon;
+		}
+		if (flags & kMenuItemDataCommandID)
+			ioData->cmdID = item->command;
+		if (flags & kMenuItemDataTextEncoding)
+			ioData->encoding = item->textEncoding;
+		if (flags & kMenuItemDataSubmenuID)
+			ioData->submenuID = submenuIDOf(item);
+		if (flags & kMenuItemDataSubmenuHandle)
+			ioData->submenuHandle = submenuOf(item);
+		if (flags & kMenuItemDataFontID)
+			ioData->fontID = item->fontID;
+		if (flags & kMenuItemDataRefcon)
+			ioData->refcon = item->refCon;
+		if (flags & kMenuItemDataAttributes)
+			ioData->attr = item->attributes;
+		if (flags & kMenuItemDataCFString)
+			ioData->cfText = item->title ? CFRetain(item->title) : NULL;
+		if (flags & kMenuItemDataIndent)
+			ioData->indent = item->indent;
+		if (flags & kMenuItemDataCmdVirtualKey)
+			ioData->cmdVirtualKey = item->attributes & kMenuItemAttrUseVirtualKey ? item->commandKey : 0;
+	}
+	unlockMenus();
+	return status;
+}
+
+OSStatus SetMenuItemData(MenuRef inMenu, MenuItemID inItem, Boolean inIsCommandID, const MenuItemDataRec* inData)
+{
+	if (!inData || (inData->whichData & ~((UInt64) kMenuItemDataAllDataVersionTwo)))
+		return paramErr;
+	MenuItemDataFlags flags = inData->whichData;
+	if (((flags & kMenuItemDataText) && !inData->text) ||
+	    ((flags & kMenuItemDataCFString) && (!inData->cfText || CFGetTypeID(inData->cfText) != CFStringGetTypeID())) ||
+	    ((flags & kMenuItemDataSubmenuHandle) && inData->submenuHandle && !isMenu(inData->submenuHandle)))
+		return paramErr;
+
+	lockMenus();
+	MenuItemIndex index;
+	OSStatus status = resolveDataItem(&inMenu, inItem, inIsCommandID, &index);
+	if (status != noErr)
+	{
+		unlockMenus();
+		return status;
+	}
+
+	struct MenuItem properties = { 0 };
+	if (flags & kMenuItemDataProperties)
+		status = setItemProperties(inData->properties, &properties);
+	if (status != noErr)
+	{
+		freeItem(&properties);
+		unlockMenus();
+		return status;
+	}
+
+	struct MenuItem* item = itemAt(inMenu, index);
+	if (flags & kMenuItemDataAttributes)
+		item->attributes = inData->attr;
+	if (flags & kMenuItemDataTextEncoding)
+		SetMenuItemTextEncoding(inMenu, index, inData->encoding);
+	if (flags & kMenuItemDataCFString)
+		SetMenuItemTextWithCFString(inMenu, index, inData->cfText);
+	else if (flags & kMenuItemDataText)
+		SetMenuItemText(inMenu, index, inData->text);
+	if (flags & kMenuItemDataMark)
+		item->mark = inData->mark;
+	if (flags & kMenuItemDataCmdKey)
+		SetMenuItemCommandKey(inMenu, index, false, inData->cmdKey);
+	if (flags & kMenuItemDataCmdVirtualKey)
+		SetMenuItemCommandKey(inMenu, index, true, inData->cmdVirtualKey);
+	if (flags & kMenuItemDataCmdKeyGlyph)
+		item->glyph = inData->cmdKeyGlyph;
+	if (flags & kMenuItemDataCmdKeyModifiers)
+		item->modifiers = inData->cmdKeyModifiers;
+	if (flags & kMenuItemDataStyle)
+		item->style = inData->style;
+	if (flags & kMenuItemDataEnabled)
+		ChangeMenuItemAttributes(inMenu, index, inData->enabled ? 0 : kMenuItemAttrDisabled,
+			inData->enabled ? kMenuItemAttrDisabled : 0);
+	if (flags & kMenuItemDataIconEnabled)
+		ChangeMenuItemAttributes(inMenu, index, inData->iconEnabled ? 0 : kMenuItemAttrIconDisabled,
+			inData->iconEnabled ? kMenuItemAttrIconDisabled : 0);
+	if (flags & kMenuItemDataIconID)
+		item->iconID = inData->iconID;
+	if (flags & kMenuItemDataIconHandle)
+		SetMenuItemIconHandle(inMenu, index, inData->iconType, inData->iconHandle);
+	if (flags & kMenuItemDataCommandID)
+		item->command = inData->cmdID;
+	if (flags & kMenuItemDataSubmenuHandle)
+		SetMenuItemHierarchicalMenu(inMenu, index, inData->submenuHandle);
+	else if (flags & kMenuItemDataSubmenuID)
+		SetMenuItemHierarchicalID(inMenu, index, inData->submenuID);
+	if (flags & kMenuItemDataFontID)
+		item->fontID = inData->fontID;
+	if (flags & kMenuItemDataRefcon)
+		item->refCon = inData->refcon;
+	if (flags & kMenuItemDataIndent)
+		item->indent = inData->indent;
+	if (flags & kMenuItemDataProperties)
+	{
+		struct MenuItem old = { .properties = item->properties, .propertyCount = item->propertyCount };
+		item->properties = properties.properties;
+		item->propertyCount = properties.propertyCount;
+		freeItem(&old);
+	}
+	inMenu->sizeInvalid = true;
+	unlockMenus();
+	_HIMenuChanged(inMenu);
+	return noErr;
+}
+#endif

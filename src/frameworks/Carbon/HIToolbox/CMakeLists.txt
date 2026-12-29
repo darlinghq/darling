@@ -23,6 +23,7 @@ add_framework(HIToolbox
 		src/Events.cpp
 		src/ClassicEvents.c
 		src/HelpManager.c
+		src/BalloonHelpResources.c
 		src/CursorDevices.c
 		src/ListManager.c
 		src/ScrapManager.c
@@ -40,16 +41,31 @@ add_framework(HIToolbox
 		src/ClassicText.c
 		src/TextInputSources.c
 		src/TextServices.c
+		src/TextServiceComponents.c
 		src/IBCarbonRuntime.c
 		src/IBCarbonNib.c
 		src/IBCarbonWindows.c
 		src/Controls.c
+		src/ControlsUPP.c
+		src/ControlHierarchy.c
+		src/ControlDefinitions.c
 		src/DataBrowser.c
+		src/DataBrowserUPP.c
 		src/Dialogs.c
 		src/TextEdit.c
+		src/TextEditUPP.c
+		src/TSMTE.c
+		include/HIToolbox/TSMTE.h
+		src/Translation.c
+		include/HIToolbox/Translation.h
+		include/HIToolbox/TranslationExtensions.h
+		src/TypeSelect.c
+		include/HIToolbox/TypeSelect.h
 		src/MacTextEditor.c
 		src/Menus.c
+		src/ContextualMenuPlugin.c
 		src/MenusClassic.c
+		src/MenusAliases.c
 		src/MenusFonts.c
 		src/MenuTracking.m
 		src/MouseTracking.c
@@ -59,6 +75,7 @@ add_framework(HIToolbox
 		src/DragManager.c
 		src/HITheme.c
 		src/AppearanceClassic.c
+		src/AppearanceUPP.c
 		src/constants.c
 
 	DEPENDENCIES
@@ -91,11 +108,11 @@ if (DARLING_PPC)
 	set(cg_ppc_mirror "${CMAKE_BINARY_DIR}/src/external/cocotron/CoreGraphics/ppc-mirror/coregraphics")
 	set(o2_ppc_mirror "${CMAKE_BINARY_DIR}/src/external/cocotron/Onyx2D/ppc-mirror/onyx2d")
 	set(hit_ppc_sources "")
-	foreach (source IN ITEMS HIShortcuts.c ClassicEvents.c HelpManager.c CursorDevices.c ListManager.c ScrapManager.c CarbonEventsCore.c
+	foreach (source IN ITEMS HIShortcuts.c ClassicEvents.c HelpManager.c BalloonHelpResources.c CursorDevices.c ListManager.c ScrapManager.c CarbonEventsCore.c
 			CarbonEventQueue.c CarbonEventLoop.c CarbonEventStream.c CarbonEvents.c CarbonEventTargets.c
-			CarbonApplicationEvents.c ToolboxObjectClass.c MacWindows.c ClassicScreen.c ClassicText.c TextInputSources.c TextServices.c IBCarbonRuntime.c IBCarbonNib.c
-			IBCarbonWindows.c Controls.c DataBrowser.c Dialogs.c TextEdit.c MacTextEditor.c Menus.c MenusClassic.c MenusFonts.c MenuTracking.m
-			MouseTracking.c NotificationManager.c LowMemToolbox.c WindowsLowLevel.c DragManager.c HITheme.c AppearanceClassic.c constants.c)
+			CarbonApplicationEvents.c ToolboxObjectClass.c MacWindows.c ClassicScreen.c ClassicText.c TextInputSources.c TextServices.c TextServiceComponents.c IBCarbonRuntime.c IBCarbonNib.c
+			IBCarbonWindows.c Controls.c ControlsUPP.c ControlHierarchy.c ControlDefinitions.c DataBrowser.c DataBrowserUPP.c Dialogs.c TextEdit.c TextEditUPP.c TSMTE.c MacTextEditor.c Menus.c ContextualMenuPlugin.c MenusClassic.c MenusAliases.c MenusFonts.c MenuTracking.m
+			MouseTracking.c NotificationManager.c LowMemToolbox.c WindowsLowLevel.c DragManager.c HITheme.c AppearanceClassic.c AppearanceUPP.c Translation.c TypeSelect.c constants.c)
 		list(APPEND hit_ppc_sources "${hit_ppc_mirror}/${source}")
 	endforeach ()
 	darling_ppc_mirror(hitoolbox_ppc_mirror_target "${CMAKE_CURRENT_SOURCE_DIR}/src" "${hit_ppc_mirror}"

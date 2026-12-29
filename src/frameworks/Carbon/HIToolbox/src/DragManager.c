@@ -101,6 +101,7 @@ struct DragOutline
 struct OpaqueDragRef
 {
 	struct OpaqueDragRef* next;   // the list of drags that exist
+	PasteboardRef pasteboard;
 	struct DragItem* items;
 	UInt16 itemCount, itemCapacity;
 
@@ -342,6 +343,55 @@ OSErr NewDrag(DragRef* theDrag)
 	return noErr;
 }
 
+OSStatus NewDragWithPasteboard(PasteboardRef inPasteboard, DragRef* outDrag)
+{
+	if (!outDrag)
+		return paramErr;
+	*outDrag = NULL;
+
+	PasteboardRef pasteboard = inPasteboard;
+	OSStatus status;
+
+	if (pasteboard)
+	{
+		if (CFGetTypeID(pasteboard) != PasteboardGetTypeID())
+			return paramErr;
+		CFRetain(pasteboard);
+	}
+	else
+	{
+		status = PasteboardCreate(kPasteboardUniqueName, &pasteboard);
+		if (status != noErr)
+			return status;
+		status = PasteboardClear(pasteboard);
+		if (status != noErr)
+		{
+			CFRelease(pasteboard);
+			return status;
+		}
+	}
+	status = NewDrag(outDrag);
+	if (status == noErr)
+		(*outDrag)->pasteboard = pasteboard;
+	else
+		CFRelease(pasteboard);
+	return status;
+}
+
+OSStatus GetDragPasteboard(DragRef inDrag, PasteboardRef* outPasteboard)
+{
+	if (!outPasteboard)
+		return paramErr;
+	*outPasteboard = NULL;
+	if (!validDrag(inDrag))
+		return badDragRefErr;
+	// The older flavor-based drags do not have a Pasteboard Manager object.
+	if (!inDrag->pasteboard)
+		return unimpErr;
+	*outPasteboard = inDrag->pasteboard;
+	return noErr;
+}
+
 OSErr DisposeDrag(DragRef theDrag)
 {
 	pthread_mutex_lock(&g_lock);
@@ -371,6 +421,8 @@ OSErr DisposeDrag(DragRef theDrag)
 		free(theDrag->items[i].flavors);
 	}
 	free(theDrag->items);
+	if (theDrag->pasteboard)
+		CFRelease(theDrag->pasteboard);
 	if (theDrag->dropLocation.dataHandle)
 		AEDisposeDesc(&theDrag->dropLocation);
 	if (theDrag->cgImage)
@@ -383,6 +435,30 @@ OSErr DisposeDrag(DragRef theDrag)
 
 #pragma mark Items and flavors
 
+static CFStringRef copyDragFlavorType(FlavorType type)
+{
+	CFStringRef tag = UTCreateStringForOSType(type);
+
+	if (!tag)
+		return NULL;
+	CFStringRef flavor = UTTypeCreatePreferredIdentifierForTag(kUTTagClassOSType, tag, NULL);
+
+	CFRelease(tag);
+	return flavor;
+}
+
+static OSErr copyPasteboardDragData(PasteboardRef pasteboard, DragItemRef item, FlavorType type, CFDataRef* data)
+{
+	CFStringRef flavor = copyDragFlavorType(type);
+
+	if (!flavor)
+		return badDragFlavorErr;
+	OSStatus status = PasteboardCopyItemFlavorData(pasteboard, (PasteboardItemID) (uintptr_t) item, flavor, data);
+
+	CFRelease(flavor);
+	return status == noErr ? noErr : cantGetFlavorErr;
+}
+
 OSErr AddDragItemFlavor(DragRef theDrag, DragItemRef theItemRef, FlavorType theType, const void* dataPtr, Size dataSize,
 	FlavorFlags theFlags)
 {
@@ -390,6 +466,27 @@ OSErr AddDragItemFlavor(DragRef theDrag, DragItemRef theItemRef, FlavorType theT
 		return badDragRefErr;
 	if (dataPtr && dataSize < 0)
 		return paramErr;
+	if (theDrag->pasteboard)
+	{
+		CFStringRef flavor = copyDragFlavorType(theType);
+		CFDataRef data = dataPtr ? CFDataCreate(NULL, dataPtr, dataSize) : NULL;
+
+		if (!flavor || (dataPtr && !data))
+		{
+			if (flavor)
+				CFRelease(flavor);
+			if (data)
+				CFRelease(data);
+			return memFullErr;
+		}
+		OSStatus status = PasteboardPutItemFlavor(theDrag->pasteboard, (PasteboardItemID) (uintptr_t) theItemRef, flavor,
+			data, theFlags);
+
+		CFRelease(flavor);
+		if (data)
+			CFRelease(data);
+		return status == duplicatePasteboardFlavorErr ? duplicateFlavorErr : (OSErr) status;
+	}
 
 	struct DragItem* item = findItem(theDrag, theItemRef);
 
@@ -471,6 +568,18 @@ OSErr CountDragItems(DragRef theDrag, UInt16* numItems)
 		return badDragRefErr;
 	if (!numItems)
 		return paramErr;
+	if (theDrag->pasteboard)
+	{
+		ItemCount count;
+		OSStatus status = PasteboardGetItemCount(theDrag->pasteboard, &count);
+
+		if (status != noErr)
+			return (OSErr) status;
+		if (count > UINT16_MAX)
+			return paramErr;
+		*numItems = (UInt16) count;
+		return noErr;
+	}
 	*numItems = theDrag->itemCount;
 	return noErr;
 }
@@ -481,6 +590,15 @@ OSErr GetDragItemReferenceNumber(DragRef theDrag, UInt16 index, DragItemRef* the
 		return badDragRefErr;
 	if (!theItemRef)
 		return paramErr;
+	if (theDrag->pasteboard)
+	{
+		PasteboardItemID item;
+
+		if (PasteboardGetItemIdentifier(theDrag->pasteboard, index, &item) != noErr)
+			return badDragItemErr;
+		*theItemRef = (DragItemRef) (uintptr_t) item;
+		return noErr;
+	}
 	if (index == 0 || index > theDrag->itemCount)
 		return badDragItemErr;
 	*theItemRef = theDrag->items[index - 1].ref;
@@ -549,6 +667,20 @@ static OSErr keepPromise(DragRef drag, DragItemRef ref, FlavorType type, struct 
 
 OSErr GetFlavorDataSize(DragRef theDrag, DragItemRef theItemRef, FlavorType theType, Size* dataSize)
 {
+	if (validDrag(theDrag) && theDrag->pasteboard)
+	{
+		if (!dataSize)
+			return paramErr;
+		CFDataRef data;
+		OSErr status = copyPasteboardDragData(theDrag->pasteboard, theItemRef, theType, &data);
+
+		if (status == noErr)
+		{
+			*dataSize = CFDataGetLength(data);
+			CFRelease(data);
+		}
+		return status;
+	}
 	struct DragFlavor* flavor;
 	OSErr err = lookUp(theDrag, theItemRef, theType, NULL, &flavor);
 
@@ -565,6 +697,26 @@ OSErr GetFlavorDataSize(DragRef theDrag, DragItemRef theItemRef, FlavorType theT
 
 OSErr GetFlavorData(DragRef theDrag, DragItemRef theItemRef, FlavorType theType, void* dataPtr, Size* dataSize, UInt32 dataOffset)
 {
+	if (validDrag(theDrag) && theDrag->pasteboard)
+	{
+		if (!dataSize || *dataSize < 0 || (*dataSize > 0 && !dataPtr))
+			return paramErr;
+		CFDataRef data;
+		OSErr status = copyPasteboardDragData(theDrag->pasteboard, theItemRef, theType, &data);
+
+		if (status == noErr)
+		{
+			Size length = CFDataGetLength(data);
+			Size remaining = dataOffset < (UInt32) length ? length - (Size) dataOffset : 0;
+
+			if (*dataSize > remaining)
+				*dataSize = remaining;
+			if (*dataSize)
+				CFDataGetBytes(data, CFRangeMake(dataOffset, *dataSize), dataPtr);
+			CFRelease(data);
+		}
+		return status;
+	}
 	struct DragFlavor* flavor;
 	OSErr err = lookUp(theDrag, theItemRef, theType, NULL, &flavor);
 
