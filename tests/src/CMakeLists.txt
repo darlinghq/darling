@@ -1638,6 +1638,31 @@ darling_guest_test(agl_surface_texture DISPLAY LIBRARIES Carbon AGL OpenGL)
 # AGL: renderer information is CGL's
 darling_guest_test(agl_renderer_info DISPLAY LIBRARIES Carbon AGL OpenGL)
 
+# OpenGL: i386 and PowerPC programs find the same renderer as x86_64 ones
+if (TARGET OpenGL_i386)
+	set(cgl_renderer_programs "")
+	foreach(arch x86_64 i386)
+		add_darling_executable(cgl_renderer_accelerated_${arch} ARCHS ${arch}
+			SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/cgl_renderer_accelerated.c)
+		target_link_libraries(cgl_renderer_accelerated_${arch} system OpenGL)
+		list(APPEND cgl_renderer_programs $<TARGET_FILE:cgl_renderer_accelerated_${arch}>)
+	endforeach()
+	if (DARLING_PPC AND TARGET OpenGL_ppc)
+		darling_ppc_executable(cgl_renderer_accelerated_ppc
+			SOURCES cgl_renderer_accelerated.c
+			START_FILE crt1.10.5
+			LIBRARIES OpenGL system)
+		add_custom_target(cgl_renderer_accelerated_ppc_build ALL)
+		add_dependencies(cgl_renderer_accelerated_ppc_build cgl_renderer_accelerated_ppc_ppc)
+		list(APPEND cgl_renderer_programs "$<TARGET_PROPERTY:cgl_renderer_accelerated_ppc_ppc,PPC_FILE>")
+	endif()
+	string(REPLACE ";" " " cgl_renderer_runner "${DARLING_TEST_RUNNER}")
+	add_test(NAME cgl_renderer_accelerated COMMAND ${CMAKE_COMMAND} -E env "DARLING_RUNNER=${cgl_renderer_runner}"
+		sh ${CMAKE_CURRENT_SOURCE_DIR}/with-display.sh sh ${CMAKE_CURRENT_SOURCE_DIR}/cgl_renderer_accelerated.sh
+		${cgl_renderer_programs})
+	set_tests_properties(cgl_renderer_accelerated PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 240)
+endif()
+
 # AppKit: a Cocoa window's WindowRef works with AGL
 darling_guest_test(appkit_window_ref DISPLAY LIBRARIES Cocoa Carbon AGL OpenGL CoreGraphics)
 # CoreGraphics: windows that own each other do not end the connection to the window system

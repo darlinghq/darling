@@ -40,6 +40,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <string.h>
 
 extern const struct emu_hl_library emu_hl_lib_FreeType;
+extern const struct emu_hl_library emu_hl_lib_EGL;
 
 static int guest_args(const struct emu_i386_state* st, uint32_t* w, size_t n)
 {
@@ -396,6 +397,27 @@ static int thunk_jpeg_create_decompress(struct emu_i386_state* st, void* host_fn
 	return jpeg_create(st, host_fn, "jpeg_CreateDecompress", "struct jpeg_decompress_struct");
 }
 
+// eglQueryDisplayAttribEXT: the value is an EGLAttrib, as wide as a pointer, and for EGL_DEVICE_EXT it is one, a device
+// handle. A handle above 4 GiB is given a guest address that stands for it, which the functions taking a device turn
+// back into the handle.
+static int thunk_egl_query_display_attrib(struct emu_i386_state* st, void* host_fn)
+{
+	enum { kDeviceAttrib = 0x322C };   // EGL_DEVICE_EXT
+	uint32_t a[3];
+	if (guest_args(st, a, 3) != 0)
+		return -EFAULT;
+	unsigned (*query)(void*, int, intptr_t*) = (unsigned (*)(void*, int, intptr_t*))host_fn;
+	void* display = a[0] != 0 ? emu_hostlib32_host_of(&emu_hl_lib_EGL, a[0]) : NULL;
+	intptr_t value = 0;
+	st->eax = query(display, (int)a[1], a[2] != 0 ? &value : NULL);
+	if (st->eax == 0 || a[2] == 0)
+		return 0;
+	uint32_t guest_value = (uint32_t)value;
+	if (a[1] == kDeviceAttrib && (uintptr_t)value >= EMU_GUEST32_TOP)
+		guest_value = emu_hostlib32_host_object(&emu_hl_lib_EGL, "DarlingEGLDevice", (void*)value);
+	return emu_hostlib32_write_u32(a[2], guest_value);
+}
+
 static const struct emu_dlsym32_thunk g_thunks[] = {
 	{ "FT_Get_Sfnt_Table", thunk_ft_get_sfnt_table, true },
 	{ "TIFFGetField", thunk_tiff_get_field, true },
@@ -404,6 +426,7 @@ static const struct emu_dlsym32_thunk g_thunks[] = {
 	{ "TIFFGetFieldDefaulted", thunk_tiff_get_field, true },
 	{ "TIFFSetWarningHandler", thunk_tiff_set_warning_handler, true },
 	{ "png_get_rows", thunk_png_get_rows, true },
+	{ "eglQueryDisplayAttribEXT", thunk_egl_query_display_attrib, true },
 };
 
 extern const struct emu_dlsym32_thunk emu_hostlib32_x11_thunks[];
