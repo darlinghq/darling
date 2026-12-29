@@ -38,7 +38,11 @@ MAILKIT_EXPORT @interface MEContentRuleListManager : NSObject @end
 MAILKIT_EXPORT @interface MEDecodeContext : NSObject @end
 MAILKIT_EXPORT @interface MEDecodedMessage : NSObject @end
 MAILKIT_EXPORT @interface MEDecodedMessageBanner : NSObject @end
-MAILKIT_EXPORT @interface MEEmailAddress : NSObject @end
+MAILKIT_EXPORT @interface MEEmailAddress : NSObject <NSCopying>
+- (instancetype)initWithRawString:(NSString *)rawString;
+- (NSString *)rawString;
+- (NSString *)addressString;
+@end
 MAILKIT_EXPORT @interface MEEncodedOutgoingMessage : NSObject @end
 MAILKIT_EXPORT @interface MEExtensionManager : NSObject
 + (void)reloadContentBlockerWithIdentifier:(NSString *)identifier completionHandler:(void (^)(NSError *error))completionHandler;
@@ -51,7 +55,16 @@ MAILKIT_EXPORT @interface MEMessageActionDecision : NSObject @end
 MAILKIT_EXPORT @interface MEMessageActionDestination : NSObject @end
 MAILKIT_EXPORT @interface MEMessageActionFlagChange : NSObject @end
 MAILKIT_EXPORT @interface MEMessageEncodingResult : NSObject @end
-MAILKIT_EXPORT @interface MEMessageRecipients : NSObject @end
+MAILKIT_EXPORT @interface MEMessageRecipients : NSObject
+- (instancetype)initWithStringsTo:(NSArray<NSString *> *)to
+                               cc:(NSArray<NSString *> *)cc
+                              bcc:(NSArray<NSString *> *)bcc
+                          replyTo:(NSArray<NSString *> *)replyTo;
+- (NSArray<MEEmailAddress *> *)to;
+- (NSArray<MEEmailAddress *> *)cc;
+- (NSArray<MEEmailAddress *> *)bcc;
+- (NSArray<MEEmailAddress *> *)replyTo;
+@end
 MAILKIT_EXPORT @interface MEMessageSecurityInformation : NSObject @end
 MAILKIT_EXPORT @interface MEMessageSenderMetadata : NSObject @end
 MAILKIT_EXPORT @interface MEMessageSigner : NSObject @end

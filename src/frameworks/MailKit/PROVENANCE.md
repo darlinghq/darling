@@ -1,6 +1,6 @@
 # MailKit.framework Clean-Room Provenance
 
-Minimal LP64 Darling forwarding-stub implementation (`version A`, `compatibility_version 1.0.0`, `current_version 1.0.0`). Provides link/load compatibility, 13 `NSString` constants, 1 other symbol, and minimal catch-all forwarding for 30 classes only, not MailKit functionality.
+Minimal LP64 Darling implementation (`version A`, `compatibility_version 1.0.0`, `current_version 1.0.0`). Provides link/load compatibility, 13 `NSString` constants, 1 other symbol, catch-all forwarding for 30 classes, and clean-room implementations of `MEExtensionManager` reload handlers, `MEEmailAddress`, and `MEMessageRecipients`.
 
 | Fact | Rung | Source |
 |---|---|---|
@@ -15,6 +15,11 @@ Minimal LP64 Darling forwarding-stub implementation (`version A`, `compatibility
 | Observed LP64 `instanceSize` values (`8` to `160` bytes across the 30 classes; 29 classes exceed `8` bytes) | Rung 4 | Darling guest black-box runtime probe (reference note only; NOT mimicked or padded in this stub; zero-ivar `8`-byte layout is `GUESS`) |
 | Forwarding-stub behavior: an unknown method is logged and returns zero, and `errno` is kept | Rung 6 / GUESS | Darling repository convention (`<darling-stub-forwarding.h>`) |
 
-Zero ivars, properties, protocols, or methods beyond forwarding are fabricated.
-The guest probe saw 19 of the classes conform to `NSCopying`, `NSMutableCopying`, `NSCoding` or `NSSecureCoding` (`MEAddressAnnotation`, `MEComposeContext`, `MEComposeSession`, `MEDecodeContext`, `MEDecodedMessage`, `MEDecodedMessageBanner`, `MEEmailAddress`, `MEEncodedOutgoingMessage`, `MEMessage`, `MEMessageAction`, `MEMessageActionDecision`, `MEMessageActionDestination`, `MEMessageActionFlagChange`, `MEMessageEncodingResult`, `MEMessageRecipients`, `MEMessageSecurityInformation`, `MEMessageSenderMetadata`, `MEMessageSigner`, `MEOutgoingMessageEncodingStatus`); in this stub they do not.
-Apple documents much of the public API of this framework (<https://developer.apple.com/documentation/mailkit>). Of its methods, properties and protocols only the two reload methods of `MEExtensionManager` are implemented: they call the completion handler once, asynchronously, with `NSFeatureUnsupportedError` (our choice; the documentation names no error). The internal layout of all 30 classes and the meaning of the other symbol remain unknown. The function returns `NULL`, so a caller that expects a structure or a floating-point result gets an undefined value.
+Zero ivars are added; per-instance state for the implemented model classes is stored via Objective-C associated objects.
+The guest probe saw 19 of the classes conform to `NSCopying`, `NSMutableCopying`, `NSCoding` or `NSSecureCoding` (`MEAddressAnnotation`, `MEComposeContext`, `MEComposeSession`, `MEDecodeContext`, `MEDecodedMessage`, `MEDecodedMessageBanner`, `MEEmailAddress`, `MEEncodedOutgoingMessage`, `MEMessage`, `MEMessageAction`, `MEMessageActionDecision`, `MEMessageActionDestination`, `MEMessageActionFlagChange`, `MEMessageEncodingResult`, `MEMessageRecipients`, `MEMessageSecurityInformation`, `MEMessageSenderMetadata`, `MEMessageSigner`, `MEOutgoingMessageEncodingStatus`); of those, only `MEEmailAddress` declares `NSCopying` here.
+Apple documents much of the public API of this framework (<https://developer.apple.com/documentation/mailkit>). Implemented methods cover:
+- `MEExtensionManager` reload methods (Rung 5 public API; asynchronous `NSFeatureUnsupportedError` choice is `GUESS`).
+- `MEEmailAddress` (`initWithRawString:`, `rawString`, `addressString`, `NSCopying`: Rung 5 public API; RFC 5322 extraction rules and `rawString`-based `isEqual:`/`hash` are `GUESS`).
+- `MEMessageRecipients` (`initWithStringsTo:cc:bcc:replyTo:`: Rung 4 Darling guest observation of Mail compose; `to`/`cc`/`bcc`/`replyTo` accessors and array conversion are `GUESS`).
+
+The internal layout of all 30 classes and the meaning of the other symbol remain unknown. The function returns `NULL`, so a caller that expects a structure or a floating-point result gets an undefined value.
