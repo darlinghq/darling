@@ -395,16 +395,17 @@ void AnimateEntry(WindowRef dstWindow, short dstEntry, const RGBColor *srcRGB)
 		QDDeviceTableChanged(gd);
 }
 
-// The colors srcIndex ... of the table go to the animated entries dstEntry ... (dstLength + 1 of them). The screen is told once
+// The colors srcIndex ... of the table go to the animated entries dstEntry ... (dstLength of them: Apple's PaletteAnimation
+// sample shifts a table of 256 colors down by one with source index 2, destination 1 and length 256 - 2). The screen is told once
 // for all of them: what it does about a change of its table (the framebuffer's palette, every window shown again) is the same
 // work however many entries changed, and a program that fades the whole palette calls this many times a second.
 void AnimatePalette(WindowRef dstWindow, CTabHandle srcCTab, short srcIndex, short dstEntry, short dstLength)
 {
-	if (!srcCTab || !*srcCTab || dstLength < 0 || srcIndex < 0 || srcIndex + dstLength > (*srcCTab)->ctSize)
+	if (!srcCTab || !*srcCTab || dstLength <= 0 || srcIndex < 0 || srcIndex + dstLength > (*srcCTab)->ctSize + 1)
 		return;
 	GDHandle gd = NULL;
 	Boolean changed = false;
-	for (short i = 0; i <= dstLength; i++)
+	for (short i = 0; i < dstLength; i++)
 		if (animateEntryQuietly(dstWindow, (short) (dstEntry + i), &(*srcCTab)->ctTable[srcIndex + i].rgb, &gd))
 			changed = true;
 	if (changed)

@@ -15,6 +15,7 @@
 // port without QuickDraw knowing about it.
 #ifndef __LP64__
 
+#include <unistd.h>
 #include <QD/QD.h>
 #include <CarbonCore/MacMemory.h>
 #include <CarbonCore/MacRecordHeap.h>
@@ -247,11 +248,23 @@ static QDErr worldArguments(GWorldPtr *offscreenGWorld, short PixelDepth, const 
 	return noErr;
 }
 
-static QDErr newWorld(GWorldPtr *offscreenGWorld, short PixelDepth, const Rect *boundsRect, CTabHandle cTable, GWorldFlags flags,
-		Boolean systemPixels) {
+static QDErr newWorld(GWorldPtr *offscreenGWorld, short PixelDepth, const Rect *boundsRect, CTabHandle cTable,
+		GDHandle device, GWorldFlags flags, Boolean systemPixels) {
 	QDErr err = worldArguments(offscreenGWorld, PixelDepth, boundsRect);
 	if (err != noErr)
 		return gQDError = err;
+	// With noNewDevice the world is one for the device given: it has that device's depth and color table, whatever depth and
+	// table are passed, and the device stays the caller's (Imaging With QuickDraw, "Offscreen Graphics Worlds", NewGWorld, the
+	// noNewDevice flag; Mac OS X 10.14.4 answers the same). Depth 0 takes the screen's, as without the flag.
+	if (!(flags & noNewDevice) || PixelDepth == 0 || !device || !*device || !(*device)->gdPMap || !*(*device)->gdPMap)
+		device = NULL;
+	else if (device == GetMainDevice()) {
+		// (the depth 0 way shares the screen's table, so the changes that SetEntries makes show in the world)
+		PixelDepth = 0;
+	} else {
+		PixelDepth = (*(*device)->gdPMap)->pixelSize;
+		cTable = PixelDepth <= 8 ? (*(*device)->gdPMap)->pmTable : NULL;
+	}
 	struct QDPort *port = _RecordNewPtr(sizeof(struct QDPort));
 	if (port == NULL)
 		return gQDError = cNoMemErr;
@@ -259,6 +272,10 @@ static QDErr newWorld(GWorldPtr *offscreenGWorld, short PixelDepth, const Rect *
 	if (err != noErr) {
 		_RecordDisposePtr(port);
 		return gQDError = err;
+	}
+	if (device) {
+		port->device = device;
+		port->deviceBorrowed = true;
 	}
 	*offscreenGWorld = (GWorldPtr) port;
 	return gQDError = noErr;
@@ -268,17 +285,17 @@ static QDErr newWorld(GWorldPtr *offscreenGWorld, short PixelDepth, const Rect *
 // 32 bits unless SetDepth changed that; depth 24 is a 32-bit pixel with three components; a depth
 // other than 0, 1, 2, 4, 8, 16, 24 and 32 is cDepthErr. A world of depth 1, 2, 4 or 8 has the color table cTable (copied; the standard
 // table of the depth, as GetCTable gives it, when cTable is NULL), and the world of depth 0 on a display of 8 bits shares the table
-// of the display, so that the changes that SetEntries makes show in it.
+// of the display, so that the changes that SetEntries makes show in it. See newWorld for the noNewDevice flag.
 QDErr NewGWorld(GWorldPtr *offscreenGWorld, short PixelDepth, const Rect *boundsRect,
 		CTabHandle cTable, GDHandle aGDevice, GWorldFlags flags) {
-	return newWorld(offscreenGWorld, PixelDepth, boundsRect, cTable, flags, (flags & useTempMem) != 0);
+	return newWorld(offscreenGWorld, PixelDepth, boundsRect, cTable, aGDevice, flags, (flags & useTempMem) != 0);
 }
 
 // A world that the system makes for its own drawing, or for a port that has no pixel image on a Mac (OpenPort, OpenCPort, CreateNewPort:
 // the port draws into the screen): what NewGWorld makes, except that the pixels are a record, as a window's are, and not a block of the
 // program's heap, which they would take room from (not an Apple API, exported on purpose like _QDPortInitInStorage, for the Toolbox).
 QDErr _QDNewSystemGWorld(GWorldPtr *offscreenGWorld, short PixelDepth, const Rect *boundsRect) {
-	return newWorld(offscreenGWorld, PixelDepth, boundsRect, NULL, 0, true);
+	return newWorld(offscreenGWorld, PixelDepth, boundsRect, NULL, NULL, 0, true);
 }
 
 // The port of a window of the Window Manager (HIToolbox, MacWindows.c), which a window has as the first bytes of its own
@@ -458,6 +475,21 @@ PixMapHandle GetPortPixMap(CGrafPtr port) {
 	return p->pixMapOverride ? p->pixMapOverride : &p->pixMapPtr;
 }
 
+// The port's own pixels are kept aside while it draws into memory of the program (QDPortRestoreOwnBits brings them back).
+static void setAsideOwnBits(struct QDPort *p) {
+	if (p->bitsRedirected)
+		return;
+	p->ownBits.pixels = p->pixels;
+	p->ownBits.pixMap = p->pixMap;
+	p->ownBits.length = p->length;
+	p->ownBits.rowBytes = p->rowBytes;
+	p->ownBits.ownsPixels = p->ownsPixels;
+	p->ownBits.screenMapped = p->screenMapped;
+	p->ownBits.screenMappedByMmap = p->screenMappedByMmap;
+	p->ownPixMapPtr = &p->ownBits.pixMap;
+	p->bitsRedirected = true;
+}
+
 // The port draws into the pixel map from now on: its pixels, depth and color table. The handle stays the caller's, and
 // GetPortPixMap returns it; the port's rectangle does not change. The fields of the pixel map are read now, so a
 // later change to them takes effect with another call. Pixels the port owned are kept until the port is disposed of.
@@ -470,18 +502,36 @@ static void usePixMapOn(struct QDPort *p, PixMapHandle pm) {
 		gQDError = paramErr;
 		return;
 	}
+	// The handle of the port's own map, after another one: the port draws into its own pixels again
+	if (pm == &p->pixMapPtr && p->bitsRedirected) {
+		QDPortRestoreOwnBits(p);
+		p->pixMapOverride = NULL;
+		if (!p->grafPortLayout)
+			p->portPixMap = pm;
+		gQDError = noErr;
+		return;
+	}
 	PixMap local = **pm; // a copy: the port's own map is the one that a program edits in place, and setting the pixels up changes it
+	local.baseAddr = _QDStripBaseAddress(local.baseAddr);
 	const PixMap *src = &local;
 	switch (src->pixelSize) {
 		case 1: case 2: case 4: case 8: case 16: case 32: break;
 		default: gQDError = cDepthErr; return;
 	}
-	QDPortUnmapScreen(p); // the pixels of the program's map replace the display's memory
-	if (p->ownsPixels) {
-		QDPixelsDispose(p->heldPixels);
-		p->heldPixels = p->pixels;
-		p->ownsPixels = false;
+	if (pm != &p->pixMapPtr) {
+		// the port's own pixels stay as they are, for when the program gives the port its own map again
+		setAsideOwnBits(p);
+	} else {
+		// the program's changes to the port's own map: its new pixels replace the port's
+		QDPortUnmapScreen(p);
+		if (p->ownsPixels) {
+			QDPixelsDispose(p->heldPixels);
+			p->heldPixels = p->pixels;
+		}
 	}
+	p->ownsPixels = false;
+	p->screenMapped = false;
+	p->screenMappedByMmap = false;
 	p->pixMap = local;
 	p->pixels = src->baseAddr;
 	p->rowBytes = (size_t) (src->rowBytes & 0x3FFF);
@@ -496,6 +546,35 @@ static void usePixMapOn(struct QDPort *p, PixMapHandle pm) {
 
 void SetPortPix(PixMapHandle pm) {
 	usePixMapOn(PORT_FROM(gCurrentPort), pm);
+}
+
+static uint32_t gAddressMask;
+static Boolean (*gProgramOwns)(const void *);
+
+void _QDSetClassicAddressMask(uint32_t mask, Boolean (*programOwns)(const void *)) {
+	gAddressMask = mask;
+	gProgramOwns = programOwns;
+}
+
+// A write to a pipe fails where the source cannot be read, instead of faulting
+Boolean _QDReadable(const void *p, size_t n) {
+	int fds[2];
+	if (p == NULL || n == 0 || pipe(fds) != 0)
+		return false;
+	Boolean ok = write(fds[1], p, 1) == 1 && write(fds[1], (const char *) p + n - 1, 1) == 1;
+	close(fds[0]);
+	close(fds[1]);
+	return ok;
+}
+
+// A 24-bit program's master pointers keep flag bytes in their high byte, and it may copy one into a baseAddr. The bits that
+// count are used when they lead into the program's own memory; pixels of Darling's own may lie above the 24 bits, and an
+// address inside pixels QuickDraw handed out stays as it is.
+Ptr _QDStripBaseAddress(Ptr base) {
+	Ptr stripped = (Ptr) ((uintptr_t) base & gAddressMask);
+	if (gAddressMask != 0 && stripped != base && gProgramOwns != NULL && gProgramOwns(stripped) && !_QDIsPortPixels(base))
+		return stripped;
+	return base;
 }
 
 // For the ports in the program's own storage (QDCallerPorts.c): a program that puts a pixel map of its own into the portPixMap field of its
@@ -1035,17 +1114,7 @@ Boolean _QDPortSetBitMap(CGrafPtr port, Ptr baseAddr, short rowBytes, const Rect
 	if (rowBytes <= 0 || (rowBytes & 0xC000) != 0 || bounds->right <= bounds->left || bounds->bottom <= bounds->top
 		|| (bounds->right - bounds->left + 7) / 8 > rowBytes)
 		return false;
-	if (!p->bitsRedirected) {
-		p->ownBits.pixels = p->pixels;
-		p->ownBits.pixMap = p->pixMap;
-		p->ownBits.length = p->length;
-		p->ownBits.rowBytes = p->rowBytes;
-		p->ownBits.ownsPixels = p->ownsPixels;
-		p->ownBits.screenMapped = p->screenMapped;
-		p->ownBits.screenMappedByMmap = p->screenMappedByMmap;
-		p->ownPixMapPtr = &p->ownBits.pixMap;
-		p->bitsRedirected = true;
-	}
+	setAsideOwnBits(p);
 	p->pixels = baseAddr;
 	p->rowBytes = (size_t) rowBytes;
 	p->length = (size_t) rowBytes * (size_t) (bounds->bottom - bounds->top);

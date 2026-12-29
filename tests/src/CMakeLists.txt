@@ -106,6 +106,9 @@ darling_guest_test(carbon_wait_for_new_event LIBRARIES Carbon)
 # HIServices: a process that answers accessibility requests
 darling_guest_test(accessibility_server LIBRARIES ApplicationServices CoreServices CoreFoundation)
 
+# HIServices: accessibility requests to other processes
+darling_guest_test(accessibility_requests LIBRARIES ApplicationServices CoreServices CoreFoundation)
+
 # Carbon Scrap Manager over the clipboard of a second process.
 darling_guest_test(classic_foreign_scrap ARCHS i386 LIBRARIES Carbon AppKit)
 if (TEST classic_foreign_scrap_i386)
@@ -131,6 +134,17 @@ darling_guest_test(qd_palette_recompose DISPLAY ARCHS i386 LIBRARIES Carbon)
 if (TARGET qd_palette_recompose_i386)
 	# SetDepth changes the screen only for a program linked against an SDK before 10.6
 	target_link_options(qd_palette_recompose_i386 PRIVATE -Wl,-sdk_version,10.5)
+endif()
+
+# QuickDraw: a pixel map stored in the portPixMap field of a port
+darling_guest_test(qd_port_pixmap_field DISPLAY ARCHS i386 LIBRARIES Carbon)
+# the same from a 68k program, with 32-bit and with 24-bit addresses; it makes a window, so it needs a display
+if (DARLING_PPC)
+	foreach (flags 0080 4000)
+		add_test(NAME classic_portmap1_${flags}_run COMMAND sh -c "test -n \"$DISPLAY$WAYLAND_DISPLAY\" || exit 77; SIZE_FLAGS=${flags} exec sh \"$0\" portmap1 \"$1\""
+			${CMAKE_SOURCE_DIR}/tests/m68k-classic/run-fixture.sh ${CMAKE_CURRENT_BINARY_DIR}/m68k/portmap1-${flags})
+		set_tests_properties(classic_portmap1_${flags}_run PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
+	endforeach()
 endif()
 
 # QuickDraw: what a picture records of CopyBits
