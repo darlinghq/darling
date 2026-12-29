@@ -182,3 +182,5 @@ Added from the list of methods that Notes was seen to call in a guest run. The n
 | `ICBackgroundColor` (`NSColor`) | GUESS: `[NSColor textBackgroundColor]` |
 | `ic_isRTL`, `setIc_backgroundColor:` (`NSView`) | checks `NSUserInterfaceLayoutDirectionRightToLeft`; enables layer backing and sets `layer.backgroundColor` |
 | `ic_itemWithIdentifier:`, `ic_indexOfItemWithIdentifier:`, `ic_removeItemWithIdentifier:`, `ic_insertItemWithIdentifier:atIndex:` (`NSToolbar`) | finds, removes and inserts toolbar items by identifier |
+| `observe`, `updateIfNeededWithCompletion:` (`ICSystemPaperThumbnailService`) | GUESS: do nothing; the completion handler is not invoked because its exact block signature is unknown |
+| `generatePreviewsIfNeeded` (`ICAttachmentPreviewGenerator`), `deleteAllDocCamPDFs` (`ICDocCamPDFGenerator`) | GUESS: do nothing |

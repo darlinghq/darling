@@ -40,6 +40,7 @@ __attribute__((visibility("default")))
 @interface ICAttachmentPreviewGenerator : NSObject
 + (instancetype)sharedGenerator;
 - (void)generateMissingOrOutdatedAttachmentMetaDataIfNeededInContext:(id)context;
+- (void)generatePreviewsIfNeeded;
 @end
 
 __attribute__((visibility("default")))
@@ -96,6 +97,7 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface ICDocCamPDFGenerator : NSObject
++ (void)deleteAllDocCamPDFs;
 @end
 
 __attribute__((visibility("default")))
@@ -277,6 +279,8 @@ __attribute__((visibility("default")))
 __attribute__((visibility("default")))
 @interface ICSystemPaperThumbnailService : NSObject
 + (instancetype)sharedService;
+- (void)observe;
+- (void)updateIfNeededWithCompletion:(id)completion;
 @end
 
 __attribute__((visibility("default")))

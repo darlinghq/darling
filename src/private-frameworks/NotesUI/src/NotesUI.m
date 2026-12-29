@@ -41,6 +41,10 @@ IC_SHARED(sharedGenerator)
 {
 	(void)context;
 }
+
+- (void)generatePreviewsIfNeeded
+{
+}
 @end
 
 @implementation ICAudioController
@@ -94,6 +98,9 @@ IC_SHARED(sharedInstance)
 @end
 
 @implementation ICDocCamPDFGenerator
++ (void)deleteAllDocCamPDFs
+{
+}
 @end
 
 @implementation ICExpansionState
@@ -294,6 +301,15 @@ IC_SHARED(sharedController)
 
 @implementation ICSystemPaperThumbnailService
 IC_SHARED(sharedService)
+
+- (void)observe
+{
+}
+
+- (void)updateIfNeededWithCompletion:(id)completion
+{
+	(void)completion;
+}
 @end
 
 @implementation ICTTTextContentStorage
