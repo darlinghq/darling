@@ -19,7 +19,7 @@ public final class ContainerEnviromentProvider {
 
 	// GUESS: checks launch arguments for automation/performance suites, defaulting to .normal.
 	public func enviroment(for application: UIApplication, processInfo: ProcessInfo) -> Container.Environment {
-		let args = (processInfo.arguments() as? [String]) ?? []
+		let args = (processInfo.arguments as? [String]) ?? []
 		if args.contains("-TeaAutomation") || args.contains("--automation") {
 			return .testing(`_`: .automation)
 		}
