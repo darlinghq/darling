@@ -24,3 +24,20 @@ add_framework(MapsSuggestions
 )
 
 target_compile_options(MapsSuggestions PRIVATE -fvisibility=hidden -fno-objc-arc)
+
+if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND TARGET swiftFoundation)
+	set(DARLING_SWIFT_STDLIB_MODULES "${DARLING_SWIFT_SOURCE_DIR}/stdlib-modules")
+	add_darling_swift_object(MapsSuggestions
+		SOURCES
+			swift/MapsSuggestions.swift
+		MODULES Foundation
+		MODULE_SUBDIR MapsSuggestions
+		FLAGS -enable-library-evolution -Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols
+			-Xcc -fmodule-map-file=${DARLING_SWIFT_SOURCE_DIR}/overlays/shims/overlay-shims.modulemap)
+	target_sources(MapsSuggestions PRIVATE ${MapsSuggestions_OBJECT})
+	set_property(TARGET MapsSuggestions APPEND_STRING PROPERTY LINK_FLAGS
+		" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${DARLING_SWIFT_SOURCE_DIR}\"")
+	target_link_libraries(MapsSuggestions PRIVATE
+		"${DARLING_SWIFT_SOURCE_DIR}/libswiftCore.dylib")
+	add_dependencies(MapsSuggestions swiftFoundation)
+endif()
