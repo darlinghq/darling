@@ -50,9 +50,11 @@
 #ifdef DARLING_WEBKIT_UIKIT
         // QUIRK: a Mac Catalyst program does not suspend inactive views. Observed on macOS
         // 26.7.3 (black box). Test: tests/src/wkwebview_values.m.
-        if (@available(macOS 14.0, iOS 17.0, *)) {
-            _inactiveSchedulingPolicy = WKInactiveSchedulingPolicyNone;
-        }
+        // Not @available: its runtime helper is not linked into the frameworks.
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunguarded-availability-new"
+        _inactiveSchedulingPolicy = WKInactiveSchedulingPolicyNone;
+#pragma clang diagnostic pop
 #endif
     }
     return self;
