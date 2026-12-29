@@ -18,7 +18,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 // The disk image types DiskImageMounter declares, looked up by the tags macOS 10.14.4 reports for them. HFS type
-// codes are case sensitive: 'dImg' and 'dimg' are different images. .dsk, .image, .2mg and .hdv have no type on macOS; their
+// codes are case sensitive: 'dImg' and 'dimg' are different images. .dsk, .image, .2mg, .hdv and .moof have no type on macOS; their
 // type here is Darling's own.
 
 #include <CoreServices/CoreServices.h>
@@ -54,6 +54,7 @@ int main(void)
 	checkTag(kUTTagClassFilenameExtension, "image", "org.darlinghq.disk-image-classic");
 	checkTag(kUTTagClassFilenameExtension, "2mg", "org.darlinghq.disk-image-classic");
 	checkTag(kUTTagClassFilenameExtension, "hdv", "org.darlinghq.disk-image-classic");
+	checkTag(kUTTagClassFilenameExtension, "moof", "org.darlinghq.disk-image-classic");
 	checkTag(kUTTagClassOSType, "devi", "com.apple.disk-image-udif");
 	checkTag(kUTTagClassOSType, "rohd", "com.apple.disk-image-ndif");
 	checkTag(kUTTagClassOSType, "dimg", "com.apple.disk-image-ndif");
