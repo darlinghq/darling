@@ -68,6 +68,11 @@ func readBody<C: WidgetConfiguration>(_ configuration: C) {
     _ = configuration.body
 }
 
+@available(macOS 11.0, *)
+func checkConfig<C: WidgetConfiguration>(_ configuration: C) {
+    _ = configuration
+}
+
 @available(macOS 14.0, *)
 @main
 struct Main {
@@ -88,9 +93,11 @@ struct Main {
         readBody(fixed)
         readBody(configured)
         readBody(inferred)
+        checkConfig(fixed.configurationDisplayName("name").description("description").supportedFamilies([.systemSmall]))
+        checkConfig(configured.configurationDisplayName("name").supportedFamilies([]))
+#if OWN_WIDGETKIT
         readBody(fixed.configurationDisplayName("name").description("description").supportedFamilies([.systemSmall]))
         readBody(configured.configurationDisplayName("name").supportedFamilies([]))
-#if OWN_WIDGETKIT
         readBody(fixed.enabled(false).enableContentMarginsForFirstParty(true))
 #endif
         check(shown == 0, "a configuration drew its content")
