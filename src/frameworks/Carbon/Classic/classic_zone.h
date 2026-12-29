@@ -82,6 +82,12 @@ struct classic_zone_chunk {
 #endif
 };
 
+struct classic_zone_warning {
+	struct classic_zone_warning *next;
+	uint32_t master, token, size;
+	uint8_t bytes[];
+};
+
 struct classic_zone {
 	const struct classic_glue_env *env;
 	uint32_t base, size, reserve;  /* the region's guest address, the part that is the zone now, the part that is mapped */
@@ -94,10 +100,10 @@ struct classic_zone {
 	size_t free_chunk;  /* no chunk before this one has an unused master pointer */
 	uint32_t pin;  /* a master pointer that compaction and purging leave alone (the block being grown) */
 	int published;  /* the master pointers in guest memory carry their flag bytes (between publish and absorb) */
-	/* NULL, or told of a purged block, with its master pointer and a copy of its bytes (the Resource Manager's purge warning
-	   procedure, SetResPurge). It is called by the thread that purged, when that thread has let go of the zone's lock, so it may call the
-	   Resource Manager and the zone. */
-	void (*purge_warn)(void *ctx, uint32_t master, const uint8_t *bytes, uint32_t size);
+	/* NULL, or asked before a block is purged whether a warning is due for it (the Resource Manager's purge warning procedure,
+	   SetResPurge): 0 if not, else a token that the warning carries. It runs under the zones' lock and may only look things up. The warning,
+	   with a copy of the block's bytes, is queued (classic_zone_take_warning). */
+	uint32_t (*purge_due)(void *ctx, uint32_t master);
 	void *purge_ctx;
 	/* set by the owner: no block moves for the sake of another (a PowerPC program's heap, where Darling's frameworks may hold a
 	   dereferenced pointer over an allocation). A block still moves when its own size changes. */
@@ -120,6 +126,10 @@ struct classic_zone_lock classic_zone_lock(const struct classic_zone *z);
 void classic_zone_unlock(struct classic_zone_lock *lock);
 /* whether the calling thread holds it */
 int classic_zone_held_here(void);
+
+/* The oldest queued purge warning, which is the caller's to free, or NULL; and whether there is one */
+struct classic_zone_warning *classic_zone_take_warning(void);
+int classic_zone_warnings_pending(void);
 
 /* The checking build stops where a lock or a framework is entered with the zones' lock held */
 #ifdef CLASSIC_ZONE_CHECK

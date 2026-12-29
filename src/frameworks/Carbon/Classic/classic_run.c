@@ -2165,6 +2165,7 @@ static void run_app_term(struct run *r)
 /* The end of the process by ExitToShell: the quit, then exit. The one place that ends the process for a quit, so that no path skips the term. */
 static void quit_exit(struct run *r, int status)
 {
+	classic_reshandles_run_warnings(&r->l->mem);
 	run_app_term(r);
 	classic_driver_goodbye();
 	print_unserved(r);
