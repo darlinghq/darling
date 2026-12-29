@@ -4,7 +4,7 @@
  * Intel VMX-specific entry points: VMCS and shadow-VMCS field access,
  * capability queries and APIC address configuration.
  *
- * Copyright (C) 2026 Lê Đình Quốc Hưng @bobbyshop-vui
+ * Made by Lê Đình Quốc Hưng @bobbyshop-vui
  * SPDX-License-Identifier: MIT
  */
 

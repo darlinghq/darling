@@ -7,7 +7,7 @@
  * vGICv3 (KVM_DEV_TYPE_ARM_VGIC_V3); configuration and register traffic are
  * forwarded through the backend interface.
  *
- * Copyright (C) 2026 Lê Đình Quốc Hưng @bobbyshop-vui
+ * Made by Lê Đình Quốc Hưng @bobbyshop-vui
  * SPDX-License-Identifier: MIT
  */
 

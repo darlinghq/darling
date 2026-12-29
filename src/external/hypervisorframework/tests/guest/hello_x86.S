@@ -1,4 +1,4 @@
-/* Copyright (C) 2026 Lê Đình Quốc Hưng @bobbyshop-vui */
+/* Made by Lê Đình Quốc Hưng @bobbyshop-vui */
 /*
  * hello_x86.S — minimal x86_64 long-mode guest for the KVM end-to-end test.
  *

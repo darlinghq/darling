@@ -1,4 +1,4 @@
-# Copyright (C) 2026 Lê Đình Quốc Hưng @bobbyshop-vui
+# Made by Lê Đình Quốc Hưng @bobbyshop-vui
 #
 # CMakeLists.txt — Hypervisor.framework (portable reimplementation)
 #

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (C) 2026 Lê Đình Quốc Hưng @bobbyshop-vui
+# Made by Lê Đình Quốc Hưng @bobbyshop-vui
 #
 # verify-kvm-qemu.sh — run the KVM test suite on a machine that has no
 # /dev/kvm, by booting an arm64 Linux guest under QEMU with emulated EL2.

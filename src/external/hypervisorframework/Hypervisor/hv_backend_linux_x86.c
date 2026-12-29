@@ -20,7 +20,7 @@
  *                               fields are synthesised from the KVM exit
  *   hv_vmx_read_capability      host VMX capability MSRs via KVM_GET_MSRS
  *
- * Copyright (C) 2026 Lê Đình Quốc Hưng @bobbyshop-vui
+ * Made by Lê Đình Quốc Hưng @bobbyshop-vui
  * SPDX-License-Identifier: MIT
  */
 

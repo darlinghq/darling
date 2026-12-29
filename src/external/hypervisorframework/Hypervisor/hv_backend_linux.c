@@ -19,7 +19,7 @@
  * The system-register encoding is shared between the two ABIs, so the
  * translation is a wrap, not a table.
  *
- * Copyright (C) 2026 Lê Đình Quốc Hưng @bobbyshop-vui
+ * Made by Lê Đình Quốc Hưng @bobbyshop-vui
  * SPDX-License-Identifier: MIT
  */
 

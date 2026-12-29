@@ -5,7 +5,7 @@
  * indices exposed by the Hypervisor.framework x86_64 interface. Values match
  * the Apple public header so clients can use their existing VMX constants.
  *
- * Copyright (C) 2026 Lê Đình Quốc Hưng @bobbyshop-vui
+ * Made by Lê Đình Quốc Hưng @bobbyshop-vui
  * SPDX-License-Identifier: MIT
  */
 

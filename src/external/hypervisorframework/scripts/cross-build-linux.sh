@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (C) 2026 Lê Đình Quốc Hưng @bobbyshop-vui
+# Made by Lê Đình Quốc Hưng @bobbyshop-vui
 #
 # cross-build-linux.sh — build libHypervisor.so and the test binary for
 # arm64 Linux (glibc) from macOS, so the KVM end-to-end test can be run on a

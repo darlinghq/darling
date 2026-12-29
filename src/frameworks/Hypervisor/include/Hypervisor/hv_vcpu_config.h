@@ -1,7 +1,7 @@
 /*
  * hv_vcpu_config.h — Hypervisor.framework (portable reimplementation)
  *
- * Copyright (C) 2026 Lê Đình Quốc Hưng @bobbyshop-vui
+ * Made by Lê Đình Quốc Hưng @bobbyshop-vui
  * SPDX-License-Identifier: MIT
  */
 

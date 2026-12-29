@@ -4,7 +4,7 @@
  * Scalar types, option flags, I/O-notifier message layout and VM-exit
  * information codes for the x86_64 slice.
  *
- * Copyright (C) 2026 Lê Đình Quốc Hưng @bobbyshop-vui
+ * Made by Lê Đình Quốc Hưng @bobbyshop-vui
  * SPDX-License-Identifier: MIT
  */
 

@@ -4,7 +4,7 @@
  * Umbrella header. Selects the public API surface for the target
  * architecture: the arm64 slice (KVM/GICv3) or the x86_64 slice (VMX).
  *
- * Copyright (C) 2026 Lê Đình Quốc Hưng @bobbyshop-vui
+ * Made by Lê Đình Quốc Hưng @bobbyshop-vui
  * SPDX-License-Identifier: MIT
  */
 

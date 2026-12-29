@@ -12,7 +12,7 @@
  *   3. memory tests     — map / unmap / protect and slot bookkeeping
  *   4. run loop test    — create a guest, hv_vcpu_run(), observe the exit
  *
- * Copyright (C) 2026 Lê Đình Quốc Hưng @bobbyshop-vui
+ * Made by Lê Đình Quốc Hưng @bobbyshop-vui
  * SPDX-License-Identifier: MIT
  */
 

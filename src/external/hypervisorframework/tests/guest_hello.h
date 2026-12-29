@@ -1,4 +1,4 @@
-/* Copyright (C) 2026 Lê Đình Quốc Hưng @bobbyshop-vui */
+/* Made by Lê Đình Quốc Hưng @bobbyshop-vui */
 /*
  * guest_hello.h — GENERATED from tests/guest/hello.S, do not edit by hand.
  *

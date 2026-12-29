@@ -4,7 +4,7 @@
  * State snapshots for the virtual interrupt controllers: local APIC, the
  * 8259A pair (ATPIC) and the IOAPIC.
  *
- * Copyright (C) 2026 Lê Đình Quốc Hưng @bobbyshop-vui
+ * Made by Lê Đình Quốc Hưng @bobbyshop-vui
  * SPDX-License-Identifier: MIT
  */
 
