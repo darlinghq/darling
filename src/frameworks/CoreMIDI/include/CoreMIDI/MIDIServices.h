@@ -97,6 +97,38 @@ typedef MIDIObjectRef MIDIEndpointRef;
 typedef MIDIObjectRef MIDIDeviceRef;
 typedef MIDIObjectRef MIDIEntityRef;
 typedef uint64_t MIDITimeStamp;
+typedef SInt32 MIDIUniqueID;
+
+typedef CF_ENUM(SInt32, MIDIObjectType) {
+    kMIDIObjectType_Other = -1,
+    kMIDIObjectType_Device = 0,
+    kMIDIObjectType_Entity = 1,
+    kMIDIObjectType_Source = 2,
+    kMIDIObjectType_Destination = 3,
+    kMIDIObjectType_ExternalDevice = 0x10,
+    kMIDIObjectType_ExternalEntity = 0x11,
+    kMIDIObjectType_ExternalSource = 0x12,
+    kMIDIObjectType_ExternalDestination = 0x13
+};
+
+enum {
+    kMIDIInvalidClient = -10830,
+    kMIDIInvalidPort = -10831,
+    kMIDIWrongEndpointType = -10832,
+    kMIDINoConnection = -10833,
+    kMIDIUnknownEndpoint = -10834,
+    kMIDIUnknownProperty = -10835,
+    kMIDIWrongPropertyType = -10836,
+    kMIDINoCurrentSetup = -10837,
+    kMIDIMessageSendErr = -10838,
+    kMIDIServerStartErr = -10839,
+    kMIDISetupFormatErr = -10840,
+    kMIDIWrongThread = -10841,
+    kMIDIObjectNotFound = -10842,
+    kMIDIIDNotUnique = -10843,
+    kMIDINotPermitted = -10844,
+    kMIDIUnknownError = -10845
+};
 
 /* MIDI 1.0 packet lists. */
 
@@ -159,10 +191,41 @@ extern MIDIEndpointRef MIDIGetDestination(ItemCount destIndex0);
 extern ItemCount MIDIEntityGetNumberOfSources(MIDIEntityRef entity);
 extern ItemCount MIDIEntityGetNumberOfDestinations(MIDIEntityRef entity);
 
-/* Sending: there is nowhere to send to yet. */
+/* Sending & receiving */
 
+typedef void (*MIDIReadProc)(const MIDIPacketList *pktlist, void *readProcRefCon, void *srcConnRefCon);
+#if __BLOCKS__
+typedef void (^MIDIReadBlock)(const MIDIPacketList *pktlist, void *srcConnRefCon);
+#endif
+
+extern OSStatus MIDIInputPortCreate(MIDIClientRef client, CFStringRef portName, MIDIReadProc readProc, void *refCon, MIDIPortRef *outPort);
+#if __BLOCKS__
+extern OSStatus MIDIInputPortCreateWithBlock(MIDIClientRef client, CFStringRef portName, MIDIPortRef *outPort, MIDIReadBlock readBlock);
+#endif
 extern OSStatus MIDIOutputPortCreate(MIDIClientRef client, CFStringRef portName, MIDIPortRef *outPort);
+extern OSStatus MIDIPortDispose(MIDIPortRef port);
+extern OSStatus MIDIPortConnectSource(MIDIPortRef port, MIDIEndpointRef source, void *connRefCon);
+extern OSStatus MIDIPortDisconnectSource(MIDIPortRef port, MIDIEndpointRef source);
+extern OSStatus MIDISourceCreate(MIDIClientRef client, CFStringRef name, MIDIEndpointRef *outSrc);
+extern OSStatus MIDIDestinationCreate(MIDIClientRef client, CFStringRef name, MIDIReadProc readProc, void *refCon, MIDIEndpointRef *outDest);
+#if __BLOCKS__
+extern OSStatus MIDIDestinationCreateWithBlock(MIDIClientRef client, CFStringRef name, MIDIEndpointRef *outDest, MIDIReadBlock readBlock);
+#endif
+extern OSStatus MIDIEndpointDispose(MIDIEndpointRef endpt);
 extern OSStatus MIDISend(MIDIPortRef port, MIDIEndpointRef dest, const MIDIPacketList *pktlist);
+extern OSStatus MIDIReceived(MIDIEndpointRef src, const MIDIPacketList *pktlist);
+
+extern OSStatus MIDIObjectGetIntegerProperty(MIDIObjectRef obj, CFStringRef propertyID, SInt32 *outValue);
+extern OSStatus MIDIObjectSetIntegerProperty(MIDIObjectRef obj, CFStringRef propertyID, SInt32 value);
+extern OSStatus MIDIObjectGetStringProperty(MIDIObjectRef obj, CFStringRef propertyID, CFStringRef *str);
+extern OSStatus MIDIObjectSetStringProperty(MIDIObjectRef obj, CFStringRef propertyID, CFStringRef str);
+extern OSStatus MIDIObjectGetDataProperty(MIDIObjectRef obj, CFStringRef propertyID, CFDataRef *outData);
+extern OSStatus MIDIObjectSetDataProperty(MIDIObjectRef obj, CFStringRef propertyID, CFDataRef data);
+extern OSStatus MIDIObjectGetDictionaryProperty(MIDIObjectRef obj, CFStringRef propertyID, CFDictionaryRef *outDict);
+extern OSStatus MIDIObjectSetDictionaryProperty(MIDIObjectRef obj, CFStringRef propertyID, CFDictionaryRef dict);
+extern OSStatus MIDIObjectGetProperties(MIDIObjectRef obj, CFPropertyListRef *outProperties, Boolean deep);
+extern OSStatus MIDIObjectRemoveProperty(MIDIObjectRef obj, CFStringRef propertyID);
+extern OSStatus MIDIObjectFindByUniqueID(MIDIUniqueID inUniqueID, MIDIObjectRef *outObject, MIDIObjectType *outObjectType);
 
 extern MIDIPacket *MIDIPacketListInit(MIDIPacketList *pktlist);
 extern MIDIPacket *MIDIPacketListAdd(MIDIPacketList *pktlist, ByteCount listSize,
