@@ -2865,6 +2865,15 @@ if (TARGET GridZero AND TARGET LibraryRepair AND TARGET Mondrian AND TARGET Neut
 	endforeach()
 endif()
 
+# Private frameworks of Photos for image editing
+if (TARGET NeutrinoCore AND TARGET NeutrinoKit AND TARGET PAImaging AND TARGET PAImagingCore AND TARGET PhotoImaging
+		AND DARLING_ARCHS_64BIT)
+	darling_guest_test(private_stub_imaging ARCHS ${DARLING_ARCHS_64BIT})
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(private_stub_imaging_${arch} NeutrinoCore NeutrinoKit PAImaging PAImagingCore PhotoImaging)
+	endforeach()
+endif()
+
 # The functions of PhotosFormats
 if (TARGET PhotosFormats AND DARLING_ARCHS_64BIT)
 	darling_guest_test(photosformats_functions ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES UniformTypeIdentifiers)
