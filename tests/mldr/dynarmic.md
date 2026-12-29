@@ -45,7 +45,7 @@ AArch64 system calls of each kind the backend forwards: extended attributes,
 and ioctl requests, inotify, timer descriptors and POSIX timers, identity,
 limits and scheduling, memory locking, `mincore` and `mremap`, System V shared
 memory, semaphores and messages, `sendmmsg` and `recvmmsg`, a new process with
-`clone` and `waitid`, and the calls that fail by design. Compile it with
+`clone` and `waitid`, `rt_sigtimedwait`, and the calls that fail by design. Compile it with
 `clang -target arm64-apple-macos11 -ffreestanding -fno-builtin -nostdlib -O1 -c`,
 link it with `"$ld64" -arch arm64 -static -e __start -platform_version macos 11.0 11.0`,
 sign it and run it from the prefix. Expect `PASS` and status 0; it exits with
