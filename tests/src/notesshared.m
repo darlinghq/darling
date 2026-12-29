@@ -215,6 +215,18 @@ static void checkMethods(void)
 	[ICShareNotifier setShareNotifierEnabled:YES];
 	[ICLocalAuthentication refreshBiometricsContext];
 	[ICLocalAuthentication refreshHasPasscode];
+	expect(![ICLocalAuthentication biometricsAvailable] && ![ICLocalAuthentication biometricsEnrolled] && ![ICLocalAuthentication biometricsLockedOut], "no biometrics available");
+	expect(![authState isAuthenticated] && ![authState biometricsEnabledForAccount:nil], "not authenticated and biometrics disabled");
+	ICCloudNotificationsController *cloudNotif = [ICCloudNotificationsController sharedController];
+	expect(cloudNotif != nil && cloudNotif == [ICCloudNotificationsController sharedController], "shared cloud notifications controller");
+	expect(![ICCryptoStrategyFactory shouldAuthenticateWithCustomPasswordForObject:nil], "no custom password auth");
+	expect([ICDefaultAccountUtilities accountToAddSmartFolderWithModernContext:workerCtx] == nil, "no smart folder account");
+	expect([ICDefaultAccountUtilities defaultAccountWithHTMLNoteContext:nil] == nil, "no default HTML account");
+	expect([ICLegacyAccountUtilities legacyAccountForPrimaryICloudAccountWithContext:nil] == nil, "no legacy primary iCloud account");
+	expect([ICAccount defaultAccountInContext:workerCtx] == nil && [ICAccount localAccountInContext:workerCtx] == nil, "no default or local account");
+	expect([[ICAccount allActiveAccountsInContextSortedByAccountType:workerCtx] isEqual:[NSArray array]], "no sorted active accounts");
+	expect(![ICNote containsUnduplicatableNotes:nil] && ![ICNote containsUnduplicatableNotes:[NSArray array]], "no unduplicatable notes");
+	expect([ICNote noteWithUUID:@"u" context:workerCtx] == nil && [ICNote newEmptyNoteWithUUID:@"u" folder:nil] == nil, "no note lookup or creation without store");
 	Fault *no = [[[Fault alloc] init] autorelease];
 	Fault *yes = [[[Fault alloc] init] autorelease];
 	yes->fault = YES;

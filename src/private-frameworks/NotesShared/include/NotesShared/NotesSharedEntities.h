@@ -29,8 +29,11 @@ __attribute__((visibility("default")))
 __attribute__((visibility("default")))
 @interface ICAccount : ICNoteContainer
 + (NSArray *)allActiveAccountsInContext:(NSManagedObjectContext *)context;
++ (NSArray *)allActiveAccountsInContextSortedByAccountType:(NSManagedObjectContext *)context;
 + (NSArray *)allActiveCloudKitAccountsInContext:(NSManagedObjectContext *)context;
 + (ICAccount *)cloudKitAccountInContext:(NSManagedObjectContext *)context;
++ (ICAccount *)defaultAccountInContext:(NSManagedObjectContext *)context;
++ (ICAccount *)localAccountInContext:(NSManagedObjectContext *)context;
 + (BOOL)isCloudKitAccountAvailable;
 @end
 
@@ -101,6 +104,9 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface ICNote : ICCloudSyncingObject
++ (BOOL)containsUnduplicatableNotes:(id)notes;
++ (ICNote *)noteWithUUID:(NSString *)uuid context:(NSManagedObjectContext *)context;
++ (ICNote *)newEmptyNoteWithUUID:(NSString *)uuid folder:(id)folder;
 + (NSArray *)notesMatchingPredicate:(NSPredicate *)predicate context:(NSManagedObjectContext *)context;
 + (void)enumerateNotesInContext:(NSManagedObjectContext *)context
                       batchSize:(NSUInteger)batchSize

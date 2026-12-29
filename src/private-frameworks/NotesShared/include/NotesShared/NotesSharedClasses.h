@@ -66,6 +66,8 @@ __attribute__((visibility("default")))
 + (instancetype)sharedState;
 - (void)setDeauthenticationTimerRunLoopModes:(id)modes;
 - (void)extendDeauthenticationTimer;
+- (BOOL)isAuthenticated;
+- (BOOL)biometricsEnabledForAccount:(id)account;
 @end
 
 __attribute__((visibility("default")))
@@ -110,6 +112,7 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface ICCloudNotificationsController : NSObject
++ (instancetype)sharedController;
 @end
 
 __attribute__((visibility("default")))
@@ -134,6 +137,7 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface ICCryptoStrategyFactory : NSObject
++ (BOOL)shouldAuthenticateWithCustomPasswordForObject:(id)object;
 @end
 
 __attribute__((visibility("default")))
@@ -159,6 +163,8 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface ICDefaultAccountUtilities : NSObject
++ (id)accountToAddSmartFolderWithModernContext:(NSManagedObjectContext *)context;
++ (id)defaultAccountWithHTMLNoteContext:(NSManagedObjectContext *)context;
 @end
 
 __attribute__((visibility("default")))
@@ -187,6 +193,7 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface ICLegacyAccountUtilities : NSObject
++ (id)legacyAccountForPrimaryICloudAccountWithContext:(NSManagedObjectContext *)context;
 @end
 
 __attribute__((visibility("default")))
@@ -205,6 +212,9 @@ __attribute__((visibility("default")))
 @interface ICLocalAuthentication : NSObject
 + (void)refreshBiometricsContext;
 + (void)refreshHasPasscode;
++ (BOOL)biometricsAvailable;
++ (BOOL)biometricsEnrolled;
++ (BOOL)biometricsLockedOut;
 @end
 
 __attribute__((visibility("default")))

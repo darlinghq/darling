@@ -76,6 +76,17 @@ IC_SHARED(sharedState)
 {
 }
 
+- (BOOL)isAuthenticated
+{
+	return NO;
+}
+
+- (BOOL)biometricsEnabledForAccount:(id)account
+{
+	(void)account;
+	return NO;
+}
+
 - (void)dealloc
 {
 	[_deauthenticationTimerRunLoopModes release];
@@ -150,6 +161,7 @@ IC_SHARED(sharedContext)
 @end
 
 @implementation ICCloudNotificationsController
+IC_SHARED(sharedController)
 @end
 
 @implementation ICCloudThrottlingPolicy
@@ -168,6 +180,11 @@ IC_SHARED(sharedContext)
 @end
 
 @implementation ICCryptoStrategyFactory
++ (BOOL)shouldAuthenticateWithCustomPasswordForObject:(id)object
+{
+	(void)object;
+	return NO;
+}
 @end
 
 @implementation ICDataPersister
@@ -189,6 +206,17 @@ IC_SHARED(sharedContext)
 @end
 
 @implementation ICDefaultAccountUtilities
++ (id)accountToAddSmartFolderWithModernContext:(NSManagedObjectContext *)context
+{
+	(void)context;
+	return nil;
+}
+
++ (id)defaultAccountWithHTMLNoteContext:(NSManagedObjectContext *)context
+{
+	(void)context;
+	return nil;
+}
 @end
 
 @implementation ICFilterSelection
@@ -210,6 +238,11 @@ IC_SHARED(sharedContext)
 @end
 
 @implementation ICLegacyAccountUtilities
++ (id)legacyAccountForPrimaryICloudAccountWithContext:(NSManagedObjectContext *)context
+{
+	(void)context;
+	return nil;
+}
 @end
 
 @implementation ICLegacyAttachmentFileWrapper
@@ -228,6 +261,21 @@ IC_SHARED(sharedContext)
 
 + (void)refreshHasPasscode
 {
+}
+
++ (BOOL)biometricsAvailable
+{
+	return NO;
+}
+
++ (BOOL)biometricsEnrolled
+{
+	return NO;
+}
+
++ (BOOL)biometricsLockedOut
+{
+	return NO;
 }
 @end
 

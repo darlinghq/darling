@@ -59,6 +59,12 @@
 	return [NSArray array];
 }
 
++ (NSArray *)allActiveAccountsInContextSortedByAccountType:(NSManagedObjectContext *)context
+{
+	(void)context;
+	return [NSArray array];
+}
+
 + (NSArray *)allActiveCloudKitAccountsInContext:(NSManagedObjectContext *)context
 {
 	(void)context;
@@ -66,6 +72,18 @@
 }
 
 + (ICAccount *)cloudKitAccountInContext:(NSManagedObjectContext *)context
+{
+	(void)context;
+	return nil;
+}
+
++ (ICAccount *)defaultAccountInContext:(NSManagedObjectContext *)context
+{
+	(void)context;
+	return nil;
+}
+
++ (ICAccount *)localAccountInContext:(NSManagedObjectContext *)context
 {
 	(void)context;
 	return nil;
@@ -184,6 +202,26 @@
 @end
 
 @implementation ICNote
++ (BOOL)containsUnduplicatableNotes:(id)notes
+{
+	(void)notes;
+	return NO;
+}
+
++ (ICNote *)noteWithUUID:(NSString *)uuid context:(NSManagedObjectContext *)context
+{
+	(void)uuid;
+	(void)context;
+	return nil;
+}
+
++ (ICNote *)newEmptyNoteWithUUID:(NSString *)uuid folder:(id)folder
+{
+	(void)uuid;
+	(void)folder;
+	return nil;
+}
+
 + (NSArray *)notesMatchingPredicate:(NSPredicate *)predicate context:(NSManagedObjectContext *)context
 {
 	(void)predicate;
