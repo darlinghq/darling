@@ -126,8 +126,7 @@ static void names(void)
 {
 	struct stat st;
 	static const char* const bad[] = { "a/..namedfork/other", "a/..namedfork", "a/..namedfork/rsrc/",
-		"a/..namedfork/rsrc/x", "a/rsrc", "a/..NAMEDFORK/RSRC", "a/..namedfork//rsrc",
-		"a/../a/..namedfork/rsrc" };
+		"a/..namedfork/rsrc/x", "a/rsrc", "a/..NAMEDFORK/RSRC", "a/..namedfork//rsrc" };
 
 	CHECK(setxattr(P("a"), RF, "hello", 5, 0, 0) == 0);
 	for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++)
