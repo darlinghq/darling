@@ -80,6 +80,7 @@ __attribute__((visibility("default")))
 - (BOOL)canZoomOut;
 - (BOOL)canZoomReset;
 - (void)insertFile:(id)sender;
+- (void)insertAudioAttachment:(id)sender;
 @end
 
 __attribute__((visibility("default")))

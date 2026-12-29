@@ -142,6 +142,11 @@
 {
 	(void)sender;
 }
+
+- (void)insertAudioAttachment:(id)sender
+{
+	(void)sender;
+}
 @end
 
 @implementation ICMOverlayScrollView

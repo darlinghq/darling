@@ -94,4 +94,4 @@ Added from the list of methods that Notes was seen to call in a guest run. The n
 | `sharedController` (`ICSharedWithYouController`) | GUESS: one instance, made on first use |
 | `setManagedObjectContext:` (`ICSharedWithYouController`) | GUESS: retains the managed object context and releases it on `dealloc` |
 | `validateUserInterfaceItem:`, `wantsNoteUndoManager`, `canZoomIn`, `canZoomOut`, `canZoomReset` (`ICMNoteEditorController`), `shouldResumeLastQuickNote` (`ICPaperCommonUtilities`) | GUESS: return `NO` |
-| `insertFile:` (`ICMNoteEditorController`) | GUESS: do nothing (observed via AppKit supplemental target validation during Edit menu update) |
+| `insertFile:`, `insertAudioAttachment:` (`ICMNoteEditorController`) | GUESS: do nothing (observed via AppKit supplemental target validation during Edit menu update) |

@@ -107,6 +107,7 @@ static void checkMethods(void)
 	expect(![first wantsNoteUndoManager], "does not want note undo manager without note");
 	expect(![first canZoomIn] && ![first canZoomOut] && ![first canZoomReset], "cannot zoom without note");
 	[first insertFile:nil];
+	[first insertAudioAttachment:nil];
 	expect(![ICPaperCommonUtilities shouldResumeLastQuickNote], "does not resume last quick note");
 	ICSharedWithYouController *shared = [ICSharedWithYouController sharedController];
 	expect(shared != nil && shared == [ICSharedWithYouController sharedController], "shared with you controller");
