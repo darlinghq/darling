@@ -65,6 +65,10 @@ if (DARLING_PPC)
 	add_test(NAME cfm_macbinary_pef COMMAND /bin/bash ${CMAKE_SOURCE_DIR}/tests/ppc-cfm/check_macbinary_pef.sh
 		$<TARGET_FILE:make_pef_cfm_fixture> ${CMAKE_CURRENT_BINARY_DIR}/macbinary-pef)
 	set_tests_properties(cfm_macbinary_pef PROPERTIES TIMEOUT 600)
+	# fragments at offsets of a data fork, named by cfrg 0: the launch, the disk locator, GetDiskFragment and UnmountVol
+	add_test(NAME cfm_cfrgdisk_pef COMMAND /bin/bash ${CMAKE_SOURCE_DIR}/tests/ppc-cfm/check_cfrgdisk_pef.sh
+		$<TARGET_FILE:make_pef_cfm_fixture> ${CMAKE_CURRENT_BINARY_DIR}/cfrgdisk-pef)
+	set_tests_properties(cfm_cfrgdisk_pef PROPERTIES TIMEOUT 600)
 	# CalcMenuSize on a menu record of the program's own
 	add_test(NAME classic_menusize1_run COMMAND sh ${CMAKE_SOURCE_DIR}/tests/m68k-classic/run-fixture.sh
 		menusize1 ${CMAKE_CURRENT_BINARY_DIR}/m68k/menusize1)
@@ -232,6 +236,9 @@ foreach (name IN ITEMS carbon_popup_quick_click carbon_window_placement carbon_m
 		endif()
 	endforeach()
 endforeach()
+
+# HIToolbox: the classic Window Manager of 32-bit programs
+darling_guest_test(classic_window_manager DISPLAY ARCHS i386 LIBRARIES Carbon)
 
 # QuartzCore
 foreach (name IN ITEMS autoresizing contents_center contents_rect corner_radius_clip property_types

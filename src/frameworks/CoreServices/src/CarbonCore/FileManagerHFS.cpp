@@ -1921,6 +1921,15 @@ OSErr PBUnmountVol(ParmBlkPtr paramBlock)
 	return paramBlock->ioParam.ioResult = (OSErr) FSEjectVolumeSync(vol.vRefNum, 0, nullptr);
 }
 
+// File Manager Reference: PBUnmountVol with the arguments spelled out
+OSErr UnmountVol(ConstStr63Param volName, FSVolumeRefNum vRefNum)
+{
+	ParamBlockRec pb = {};
+	pb.ioParam.ioNamePtr = const_cast<StringPtr>(volName);
+	pb.ioParam.ioVRefNum = vRefNum;
+	return PBUnmountVol(&pb);
+}
+
 // Mounting a volume from the description an AppleShare client keeps is not available
 OSErr PBVolumeMount(ParmBlkPtr paramBlock)
 {
