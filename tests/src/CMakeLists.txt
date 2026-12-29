@@ -6180,6 +6180,16 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftAVFoundation AND TARGET swiftCoreMedia
 	endforeach()
 endif()
 
+# Private frameworks of App Store, Books, Find My and Podcasts
+if (TARGET AppStoreDaemon AND TARGET AppStoreFoundation AND TARGET BookKit AND TARGET FMCore
+		AND TARGET PodcastServices AND DARLING_ARCHS_64BIT)
+	darling_guest_test(private_stub_services ARCHS ${DARLING_ARCHS_64BIT})
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(private_stub_services_${arch} AppStoreDaemon AppStoreFoundation BookKit FMCore
+			PodcastServices)
+	endforeach()
+endif()
+
 # It builds a helper from KWin's fake input protocol: cocotron's copy of it, or the one of plasma-wayland-protocols.
 find_file(KWIN_FAKE_INPUT_XML NAMES kwin-fake-input.xml plasma-wayland-protocols/fake-input.xml
 	HINTS ${CMAKE_SOURCE_DIR}/src/external/cocotron/tests PATHS /usr/share /usr/local/share)
