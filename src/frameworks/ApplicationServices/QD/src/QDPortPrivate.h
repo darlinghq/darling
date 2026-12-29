@@ -351,6 +351,8 @@ Boolean _QDWindowPortsComposeOnScreen(void);
 // from all of them (QDDrawing.c; the Window Manager calls it)
 void _QDWindowPortsShownChanged(void);
 OSStatus QDBeginCGContextIn(CGrafPtr inPort, CGContextRef *outContext, const Rect *area);
+// For QuickDraw drawing into a port while a context of QDBeginCGContext() is open on it (before and after)
+void QDSynchronizeCGContexts(CGrafPtr port);
 void QDWindowPortsTakeScreenWrites(const char *screen, const char *before, size_t screenRowBytes, size_t depth, int left, int top, int right, int bottom);
 void SetCPixel(short h, short v, const RGBColor *c);
 void CopyBits(const BitMap *srcBits, const BitMap *dstBits, const Rect *srcRect, const Rect *dstRect,
