@@ -1240,6 +1240,8 @@ struct _CGLWindow {
     // shown opaque (see presentsOpaque).
     int for_context;
     int opaque;
+    // whether the surface has been swapped (guarded by g_windowsMutex)
+    int swapped;
     struct _CGLWindow *next;
 };
 
@@ -1265,6 +1267,24 @@ static void postWindowDidSwap(EGLSurface surface) {
             kCGLWindowDidSwapNotification, native, NULL, true);
 }
 
+// Before the first swap of a window surface, tells whoever presents the native window that it is about to get its
+// first frame, so that a surface which was never presented can be kept out of sight. Posted like the one above.
+static void postWindowWillFirstSwap(EGLSurface surface) {
+    void *native = NULL;
+    pthread_mutex_lock(&g_windowsMutex);
+    for (struct _CGLWindow *window = g_windows; window != NULL; window = window->next) {
+        if (window->surface == surface && !window->swapped) {
+            window->swapped = 1;
+            native = window->native_window;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&g_windowsMutex);
+    if (native != NULL)
+        CFNotificationCenterPostNotification(CFNotificationCenterGetLocalCenter(),
+            kCGLWindowWillFirstSwapNotification, native, NULL, true);
+}
+
 static CGLWindowRef createWindow(EGLDisplay owner, EGLConfig owner_config, void *native_window, int for_context,
                                  int opaque) {
     if (!native_window || owner == EGL_NO_DISPLAY)
@@ -1276,6 +1296,7 @@ static CGLWindowRef createWindow(EGLDisplay owner, EGLConfig owner_config, void 
     window->config = owner_config;
     window->for_context = for_context;
     window->opaque = opaque;
+    window->swapped = 0;
     window->surface = createWindowSurface(owner, owner_config, (EGLNativeWindowType) native_window, opaque);
     if (window->surface == EGL_NO_SURFACE) {
         free(window);
@@ -3177,6 +3198,7 @@ static CGLError flushDrawable(CGLContextObj context) {
     }
     if (context->paced)
         cgl_swap_pace(&context->pacer, context->swap_interval);
+    postWindowWillFirstSwap(surf);
     EGLBoolean ok = p_eglSwapBuffers(context->egl_display, surf);
     if (ok)
         postWindowDidSwap(surf);
@@ -6564,6 +6586,7 @@ static void swapKeepingContents(CGLContextObj context, EGLSurface surface) {
     copyKept(context, mask, 0);
     // never wait for the display: a program may flush many times a frame
     p_eglSwapInterval(context->egl_display, 0);
+    postWindowWillFirstSwap(surface);
     if (p_eglSwapBuffers(context->egl_display, surface))
         postWindowDidSwap(surface);
     copyKept(context, mask, 1);
