@@ -128,9 +128,9 @@ static CGRect integralRect(double minX, double minY, double maxX, double maxY)
 - (CIPixel) pixelAtX: (double) x y: (double) y {
     return _pixel;
 }
-- (void) getPixels: (CIPixel *) out count: (long) count x: (double) x y: (double) y dx: (double) dx dy: (double) dy {
+- (void) getPixels: (CIPixel *) dst count: (long) count x: (double) x y: (double) y dx: (double) dx dy: (double) dy {
     for (long i = 0; i < count; i++) {
-        out[i] = _pixel;
+        dst[i] = _pixel;
     }
 }
 @end
@@ -197,17 +197,17 @@ static CIPixel bitmapPixel(const CIBitmapNode *node, double x, double y)
     return bitmapPixel(self, x, y);
 }
 
-- (void) getPixels: (CIPixel *) out count: (long) count x: (double) x y: (double) y dx: (double) dx dy: (double) dy {
+- (void) getPixels: (CIPixel *) dst count: (long) count x: (double) x y: (double) y dx: (double) dx dy: (double) dy {
     double left = x - _originX - 0.5, bottom = y - _originY - 0.5;
     if (dx == 1 && dy == 0 && left == floor(left) && bottom == floor(bottom) && fabs(left) < 1e9 && fabs(bottom) < 1e9) {
         // Each pixel is one of the bitmap's.
         for (long i = 0; i < count; i++) {
-            out[i] = texel(self, (long) left + i, (long) bottom);
+            dst[i] = texel(self, (long) left + i, (long) bottom);
         }
         return;
     }
     for (long i = 0; i < count; i++) {
-        out[i] = bitmapPixel(self, x + i * dx, y + i * dy);
+        dst[i] = bitmapPixel(self, x + i * dx, y + i * dy);
     }
 }
 
@@ -340,8 +340,8 @@ enum { kGradientLinear, kGradientRadial, kGradientGaussian };
     return [_input pixelAtX: _inverse.a * x + _inverse.c * y + _inverse.tx
                           y: _inverse.b * x + _inverse.d * y + _inverse.ty];
 }
-- (void) getPixels: (CIPixel *) out count: (long) count x: (double) x y: (double) y dx: (double) dx dy: (double) dy {
-    [_input getPixels: out count: count x: _inverse.a * x + _inverse.c * y + _inverse.tx
+- (void) getPixels: (CIPixel *) dst count: (long) count x: (double) x y: (double) y dx: (double) dx dy: (double) dy {
+    [_input getPixels: dst count: count x: _inverse.a * x + _inverse.c * y + _inverse.tx
                     y: _inverse.b * x + _inverse.d * y + _inverse.ty
                    dx: _inverse.a * dx + _inverse.c * dy dy: _inverse.b * dx + _inverse.d * dy];
 }
@@ -388,23 +388,23 @@ static CIPixel covered(CIPixel p, double part)
     double part = coverage(self, x, y);
     return part <= 0 ? kClear : covered([_input pixelAtX: x y: y], part);
 }
-- (void) getPixels: (CIPixel *) out count: (long) count x: (double) x y: (double) y dx: (double) dx dy: (double) dy {
+- (void) getPixels: (CIPixel *) dst count: (long) count x: (double) x y: (double) y dx: (double) dx dy: (double) dy {
     // A line meets the rectangle in one piece.
     long first = 0, end = count;
     while (first < end && coverage(self, x + first * dx, y + first * dy) <= 0) {
-        out[first++] = kClear;
+        dst[first++] = kClear;
     }
     while (end > first && coverage(self, x + (end - 1) * dx, y + (end - 1) * dy) <= 0) {
-        out[--end] = kClear;
+        dst[--end] = kClear;
     }
     if (first == end) {
         return;
     }
-    [_input getPixels: out + first count: end - first x: x + first * dx y: y + first * dy dx: dx dy: dy];
+    [_input getPixels: dst + first count: end - first x: x + first * dx y: y + first * dy dx: dx dy: dy];
     for (long i = first; i < end; i++) {
         double part = coverage(self, x + i * dx, y + i * dy);
         if (part < 1) {
-            out[i] = covered(out[i], part);
+            dst[i] = covered(dst[i], part);
         }
     }
 }
@@ -437,13 +437,13 @@ static CIPixel over(CIPixel top, CIPixel bottom)
     CIPixel top = [_top pixelAtX: x y: y];
     return top.a >= 1 ? top : over(top, [_bottom pixelAtX: x y: y]);
 }
-- (void) getPixels: (CIPixel *) out count: (long) count x: (double) x y: (double) y dx: (double) dx dy: (double) dy {
-    [_top getPixels: out count: count x: x y: y dx: dx dy: dy];
+- (void) getPixels: (CIPixel *) dst count: (long) count x: (double) x y: (double) y dx: (double) dx dy: (double) dy {
+    [_top getPixels: dst count: count x: x y: y dx: dx dy: dy];
     long first = 0, end = count;
-    while (first < end && out[first].a >= 1) {
+    while (first < end && dst[first].a >= 1) {
         first++;
     }
-    while (end > first && out[end - 1].a >= 1) {
+    while (end > first && dst[end - 1].a >= 1) {
         end--;
     }
     if (first == end) {
@@ -456,8 +456,8 @@ static CIPixel over(CIPixel top, CIPixel bottom)
     }
     [_bottom getPixels: bottom count: end - first x: x + first * dx y: y + first * dy dx: dx dy: dy];
     for (long i = first; i < end; i++) {
-        if (out[i].a < 1) {
-            out[i] = over(out[i], bottom[i - first]);
+        if (dst[i].a < 1) {
+            dst[i] = over(dst[i], bottom[i - first]);
         }
     }
     free(bottom);
@@ -559,9 +559,9 @@ static void convolve(const CIPixel *in, CIPixel *out, long length, long step, co
 @end
 
 @implementation CIImageNode
-- (void) getPixels: (CIPixel *) out count: (long) count x: (double) x y: (double) y dx: (double) dx dy: (double) dy {
+- (void) getPixels: (CIPixel *) dst count: (long) count x: (double) x y: (double) y dx: (double) dx dy: (double) dy {
     for (long i = 0; i < count; i++) {
-        out[i] = [self pixelAtX: x + i * dx y: y + i * dy];
+        dst[i] = [self pixelAtX: x + i * dx y: y + i * dy];
     }
 }
 
