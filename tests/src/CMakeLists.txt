@@ -4165,6 +4165,21 @@ if (TARGET IconFoundation)
 endif()
 darling_guest_test(videotoolbox_decoder_extension_props LIBRARIES VideoToolbox CoreFoundation)
 darling_guest_test(file_manager_unicode LIBRARIES CoreServices CoreFoundation)
+foreach (test IN ITEMS carboncore_lowmem_accessors carboncore_memory_zones carboncore_file_parameter_blocks
+		carboncore_resource_accessors carboncore_alias_accessors carboncore_folder_accessors
+		carboncore_collection_handles carboncore_pascal_strings carboncore_component_calls
+		carboncore_file_security_accessors carboncore_text_encoding_queries carboncore_legacy_callbacks carboncore_clock_setters)
+	darling_guest_test(${test} ARCHS i386 LIBRARIES CoreServices CoreFoundation)
+endforeach ()
+darling_guest_test(carboncore_volume_identity ARCHS x86_64 i386 LIBRARIES CoreServices CoreFoundation)
+foreach (test IN ITEMS carboncore_avl_tree carboncore_collection_stream carboncore_folder_tables carboncore_async_parameter_blocks
+		carboncore_volume_operations carboncore_fork_parameters carboncore_multiprocessing_info carboncore_classic_records)
+	darling_guest_test(${test} ARCHS i386 LIBRARIES CoreServices CoreFoundation)
+endforeach ()
+foreach (test IN ITEMS carboncore_component_registration carboncore_text_paths carboncore_file_operations)
+	darling_guest_test(${test} ARCHS x86_64 i386 LIBRARIES CoreServices CoreFoundation)
+endforeach ()
+darling_guest_test(carboncore_export_audit ARCHS i386 LIBRARIES system)
 darling_guest_test(fs_move_copy_options LIBRARIES CoreServices CoreFoundation)
 darling_guest_test(fs_copy_metadata LIBRARIES CoreServices CoreFoundation)
 # Both architectures move files of the same names to the one Trash of the prefix.
