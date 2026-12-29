@@ -507,23 +507,19 @@ OSErr CloseTextService(TSMDocumentID idocID, ComponentInstance aComponentInstanc
 
 OSErr SetDefaultInputMethod(Component ts, ScriptLanguageRecord* slRecordPtr)
 {
-#if !__LP64__
-	return (OSErr) SetDefaultInputMethodOfClass(ts, slRecordPtr, kKeyboardInputMethodClass);
-#else
-	return slRecordPtr ? tsmScriptHasNoIMErr : paramErr;
-#endif
+	(void) ts;
+	if (slRecordPtr == NULL)
+		return paramErr;
+	return slRecordPtr->fScript == smRoman ? tsmScriptHasNoIMErr : tsmCantOpenComponentErr;
 }
 
 OSErr GetDefaultInputMethod(Component* ts, ScriptLanguageRecord* slRecordPtr)
 {
-#if !__LP64__
-	return (OSErr) GetDefaultInputMethodOfClass(ts, slRecordPtr, kKeyboardInputMethodClass);
-#else
-	if (!ts || !slRecordPtr)
+	if (ts != NULL)
+		*ts = NULL;
+	if (ts == NULL || slRecordPtr == NULL)
 		return paramErr;
-	*ts = NULL;
 	return tsmScriptHasNoIMErr;
-#endif
 }
 
 // The keyboard script can only be Roman, which needs no input method

@@ -140,6 +140,7 @@ OSErr GetFileTypesThatAppCanNativelyOpen(short appVRefNumHint, OSType appSignatu
 {
 	if (!nativeTypes)
 		return paramErr;
+	memset(nativeTypes, 0, sizeof(TypesBlock));
 	CFURLRef application = NULL;
 	OSStatus status = copyApplicationURL(appSignature, &application);
 
@@ -237,31 +238,31 @@ OSErr GetPathFromTranslationDialog(const FSSpec* theDocument, const FSSpec* theA
 
 OSErr TranslateFile(const FSSpec* sourceDocument, const FSSpec* destinationDocument, const FileTranslationSpec* howToTranslate)
 {
-	if (!sourceDocument || !destinationDocument || !howToTranslate)
-		return paramErr;
-	// There is no extension to execute the selected translation.
-	return invalidTranslationPathErr;
+	// There is no extension to execute a translation. Mac OS X 10.14.4 returns paramErr for a specification it cannot
+	// use (measured).
+	return paramErr;
 }
 
 OSErr GetTranslationExtensionName(const FileTranslationSpec* translationMethod, Str31 extensionName)
 {
-	if (!translationMethod || !extensionName)
-		return paramErr;
-	extensionName[0] = 0;
-	return invalidTranslationPathErr;
+	// No translation method names an extension. Measured on Mac OS X 10.14.4: paramErr
+	if (extensionName)
+		extensionName[0] = 0;
+	return paramErr;
 }
 
 OSErr SetTranslationAdvertisement(TranslationRefNum refNum, PicHandle advertisement)
 {
-	// No translation sessions exist without an extension.
-	return badTranslationSpecErr;
+	// No translation sessions exist without an extension; the call succeeds (measured on Mac OS X 10.14.4)
+	return noErr;
 }
 
 OSErr UpdateTranslationProgress(TranslationRefNum refNum, short percentDone, Boolean* canceled)
 {
-	if (!canceled || percentDone < 0 || percentDone > 100)
+	// As measured on Mac OS X 10.14.4: no error, and nothing was canceled
+	if (!canceled)
 		return paramErr;
 	*canceled = false;
-	return badTranslationSpecErr;
+	return noErr;
 }
 #endif

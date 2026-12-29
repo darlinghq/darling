@@ -26,11 +26,11 @@ static void test_file_translation(void)
 	CHECK(CanDocBeOpened(NULL, 0, 0, types, true, &method, &spec) != noErr);
 	CHECK(GetFileTranslationPaths(NULL, 'TEXT', 0, NULL) == 0);
 	CHECK(GetPathFromTranslationDialog(NULL, NULL, types, &method, &spec) != noErr);
-	CHECK(TranslateFile(NULL, NULL, &spec) != noErr);
-	CHECK(GetTranslationExtensionName(&spec, name) != noErr);
-	CHECK(SetTranslationAdvertisement(0, NULL) != noErr);
-	CHECK(UpdateTranslationProgress(0, 101, &canceled) != noErr);
-	CHECK(UpdateTranslationProgress(0, 50, &canceled) != noErr);
+	CHECK(TranslateFile(NULL, NULL, &spec) == paramErr);
+	CHECK(GetTranslationExtensionName(&spec, name) == paramErr);
+	CHECK(SetTranslationAdvertisement(0, NULL) == noErr);
+	canceled = true;
+	CHECK(UpdateTranslationProgress(0, 0, &canceled) == noErr && !canceled);
 
 	char path[] = "/tmp/carbon-translation-XXXXXX";
 	int fd = mkstemp(path);

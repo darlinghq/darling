@@ -445,10 +445,10 @@ typedef OSStatus (*ControlColorProcPtr)(ControlRef inControl, SInt16 inMessage, 
 typedef ControlColorProcPtr ControlColorUPP;
 typedef UInt32 ClickActivationResult;
 enum {
-	kActivateAndIgnoreClick = 1,
-	kActivateAndHandleClick = 2,
-	kDoNotActivateAndIgnoreClick = 3,
-	kDoNotActivateAndHandleClick = 4,
+	kDoNotActivateAndIgnoreClick = 0,
+	kDoNotActivateAndHandleClick = 1,
+	kActivateAndIgnoreClick = 2,
+	kActivateAndHandleClick = 3,
 };
 
 ControlDefUPP NewControlDefUPP(ControlDefProcPtr userRoutine);

@@ -175,7 +175,8 @@ OSStatus GetDefaultInputMethodOfClass(Component* aComp, ScriptLanguageRecord* sl
 		}
 	}
 	*aComp = component;
-	return component ? noErr : tsmScriptHasNoIMErr;
+	// Measured on Mac OS X 10.14.4 i386 for a class with no component
+	return component ? noErr : tsmDefaultIsNotInputMethodErr;
 }
 
 OSStatus SetDefaultInputMethodOfClass(Component aComp, ScriptLanguageRecord* slRecPtr, TextServiceClass tsClass)

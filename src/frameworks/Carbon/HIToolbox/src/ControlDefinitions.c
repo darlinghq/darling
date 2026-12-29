@@ -8,6 +8,7 @@ OSErr GetBevelButtonMenuHandle(ControlRef inButton, MenuHandle* outHandle)
 {
 	if (!outHandle)
 		return paramErr;
+	*outHandle = NULL;
 	return (OSErr) GetControlData(inButton, kControlEntireControl, kControlBevelButtonMenuHandleTag, sizeof(*outHandle), outHandle, NULL);
 }
 

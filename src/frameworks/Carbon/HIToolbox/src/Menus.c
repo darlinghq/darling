@@ -321,7 +321,7 @@ OSStatus CopyMenuTitleAsCFString(MenuRef inMenu, CFStringRef* outString)
 
 OSStatus SetMenuTitleIcon(MenuRef inMenu, UInt32 inType, void* inIcon)
 {
-	if (!isMenu(inMenu) || inType > kMenuIconResourceType)
+	if (!isMenu(inMenu))
 		return paramErr;
 	lockMenus();
 	if (inType == kMenuCGImageRefType && inIcon)
@@ -337,10 +337,12 @@ OSStatus SetMenuTitleIcon(MenuRef inMenu, UInt32 inType, void* inIcon)
 
 OSStatus GetMenuTitleIcon(MenuRef inMenu, UInt32* outType, void** outIcon)
 {
-	if (!isMenu(inMenu))
-		return menuInvalidErr;
 	if (!outType || !outIcon)
 		return paramErr;
+	*outType = kMenuNoIcon;
+	*outIcon = NULL;
+	if (!isMenu(inMenu))
+		return menuInvalidErr;
 	lockMenus();
 	*outType = inMenu->titleIconType;
 	*outIcon = inMenu->titleIcon;
@@ -825,6 +827,7 @@ static OSStatus insertItem(MenuRef menu, ItemCount position, CFStringRef title, 
 		CFRetain(item->title);
 	}
 	menu->count++;
+	menu->sizeInvalid = true;
 	if (outNewItem)
 		*outNewItem = (MenuItemIndex) (position + 1);
 	unlockMenus();
@@ -1234,7 +1237,8 @@ OSStatus SetMenuItemProperty(MenuRef menu, MenuItemIndex item, OSType propertyCr
 		list[entry->propertyCount].creator = propertyCreator;
 		list[entry->propertyCount].tag = propertyTag;
 		list[entry->propertyCount].size = propertySize;
-		list[entry->propertyCount].attributes = 0;
+		// a new property is persistent (measured on Mac OS X 10.14.4 i386)
+		list[entry->propertyCount].attributes = kMenuItemPropertyPersistent;
 		list[entry->propertyCount].data = data;
 		entry->propertyCount++;
 	}
@@ -3047,14 +3051,15 @@ static OSStatus copyItemProperties(const struct MenuItem* item, Collection* resu
 		return memFullErr;
 	OSStatus status = noErr;
 
-	// GUESS: represent the creator and tag as the collection tag and item ID.
+	// The creator and tag are the collection tag and item ID, and a persistent property is a persistent item
+	// (measured on Mac OS X 10.14.4 i386)
 	for (ItemCount i = 0; i < item->propertyCount && status == noErr; i++)
 	{
 		const struct MenuItemProperty* property = &item->properties[i];
 		status = AddCollectionItem(properties, property->creator, property->tag, property->size, property->data);
-		if (status == noErr && property->attributes)
-			status = SetCollectionItemInfo(properties, property->creator, property->tag,
-				property->attributes, property->attributes);
+		if (status == noErr)
+			status = SetCollectionItemInfo(properties, property->creator, property->tag, kCollectionPersistenceMask,
+				property->attributes & kMenuItemPropertyPersistent ? kCollectionPersistenceMask : 0);
 	}
 	if (status == noErr)
 		*result = properties;
@@ -3085,7 +3090,7 @@ static OSStatus setItemProperties(Collection collection, struct MenuItem* copy)
 			return status;
 		property->tag = tag;
 		property->size = size;
-		property->attributes = attributes;
+		property->attributes = attributes & kCollectionPersistenceMask ? kMenuItemPropertyPersistent : 0;
 		property->data = malloc(size ? size : 1);
 		if (!property->data)
 			return memFullErr;
@@ -3159,7 +3164,13 @@ OSStatus CopyMenuItemData(MenuRef inMenu, MenuItemID inItem, Boolean inIsCommand
 		if (flags & kMenuItemDataCFString)
 			ioData->cfText = item->title ? CFRetain(item->title) : NULL;
 		if (flags & kMenuItemDataIndent)
-			ioData->indent = item->indent;
+		{
+			// Mac OS X 10.14.4 takes the flag out of a record for an item with no indent (measured)
+			if (item->indent)
+				ioData->indent = item->indent;
+			else
+				ioData->whichData &= ~(MenuItemDataFlags) kMenuItemDataIndent;
+		}
 		if (flags & kMenuItemDataCmdVirtualKey)
 			ioData->cmdVirtualKey = item->attributes & kMenuItemAttrUseVirtualKey ? item->commandKey : 0;
 	}
@@ -3197,6 +3208,16 @@ OSStatus SetMenuItemData(MenuRef inMenu, MenuItemID inItem, Boolean inIsCommandI
 	}
 
 	struct MenuItem* item = itemAt(inMenu, index);
+	// A copied record carries both keys, one of them zero: set only the kind that the item uses
+	bool virtualKey = (flags & kMenuItemDataCmdVirtualKey) != 0;
+	bool characterKey = (flags & kMenuItemDataCmdKey) != 0;
+	if (virtualKey && characterKey)
+	{
+		virtualKey = ((flags & kMenuItemDataAttributes) ? inData->attr : item->attributes) & kMenuItemAttrUseVirtualKey;
+		if (!(flags & kMenuItemDataAttributes) && inData->cmdVirtualKey && !inData->cmdKey)
+			virtualKey = true;
+		characterKey = !virtualKey;
+	}
 	if (flags & kMenuItemDataAttributes)
 		item->attributes = inData->attr;
 	if (flags & kMenuItemDataTextEncoding)
@@ -3207,9 +3228,10 @@ OSStatus SetMenuItemData(MenuRef inMenu, MenuItemID inItem, Boolean inIsCommandI
 		SetMenuItemText(inMenu, index, inData->text);
 	if (flags & kMenuItemDataMark)
 		item->mark = inData->mark;
-	if (flags & kMenuItemDataCmdKey)
+	// An item whose submenu is named by its mark reads as having no command key: writing that back keeps the submenu
+	if (characterKey && !(item->submenuByMark && !inData->cmdKey))
 		SetMenuItemCommandKey(inMenu, index, false, inData->cmdKey);
-	if (flags & kMenuItemDataCmdVirtualKey)
+	if (virtualKey)
 		SetMenuItemCommandKey(inMenu, index, true, inData->cmdVirtualKey);
 	if (flags & kMenuItemDataCmdKeyGlyph)
 		item->glyph = inData->cmdKeyGlyph;

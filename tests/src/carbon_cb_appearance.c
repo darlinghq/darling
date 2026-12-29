@@ -50,7 +50,7 @@ int main(void)
 	SInt32 position = 0, value = 0;
 
 	CHECK(GetThemeTrackDragRect(&track, &bounds) == noErr);
-	CHECK(GetThemeTrackThumbPositionFromOffset(&track, (Point) { 20, 50 }, &position) == noErr);
+	CHECK(GetThemeTrackThumbPositionFromOffset(&track, (Point) { 0, 0 }, &position) == noErr);
 	CHECK(GetThemeTrackLiveValue(&track, position, &value) == noErr && value >= 0 && value <= 100);
 	if (region)
 	{
@@ -58,6 +58,8 @@ int main(void)
 		CHECK(GetThemeTrackThumbPositionFromRegion(&track, region, &position) == noErr);
 		CHECK(GetThemeTrackLiveValue(&track, position, &value) == noErr && value >= 0 && value <= 100);
 	}
+	value = 0;
+	CHECK(GetThemeTrackLiveValue(&track, -1, &value) == paramErr && value == 50);
 	CHECK(!HitTestThemeScrollBarArrows(&box, kThemeTrackActive, 0, true, (Point) { -1, -1 }, &bounds, NULL));
 
 	ThemeButtonDrawInfo button = { kThemeStateActive, kThemeButtonOff, kThemeAdornmentNone };

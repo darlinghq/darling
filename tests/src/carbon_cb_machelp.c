@@ -38,6 +38,7 @@ int main(void)
 	CHECK(HMGetHelpMenu(&menu, &start) == noErr && menu && start > 0);
 	if (menu)
 	{
+		// Mac OS X 10.14.4 returns noErr for any ID and stores nothing, so it does not pass this check
 		CHECK(HMSetMenuHelpFromBalloonRsrc(menu, 32127) == resNotFound);
 		CHECK(HMInstallMenuTitleContentCallback(menu, title) == noErr);
 		CHECK(HMInstallMenuItemContentCallback(menu, item) == noErr);

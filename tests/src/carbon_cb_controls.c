@@ -76,7 +76,7 @@ static void test_control_drag(WindowRef window, ControlRef pane)
 		RemoveEventHandler(handler);
 	CHECK(SetAutomaticControlDragTrackingEnabledForWindow(window, false) == noErr);
 	CHECK(IsAutomaticControlDragTrackingEnabledForWindow(window, &tracks) == noErr && !tracks);
-	CHECK(DumpControlHierarchy(window, NULL) == noErr);
+	CHECK(DumpControlHierarchy(window, NULL) == paramErr);
 }
 
 int main(void)
@@ -97,9 +97,7 @@ int main(void)
 	CHECK(CreateUserPaneControl(window, &box, kControlSupportsFocus, &pane) == noErr);
 	if (!pane)
 	{
-		if (pane)
-		test_control_drag(window, pane);
-	DisposeWindow(window);
+		DisposeWindow(window);
 		return 1;
 	}
 
@@ -189,6 +187,7 @@ int main(void)
 		}
 		DeleteMenu(320);
 	}
+	test_control_drag(window, pane);
 	DisposeWindow(window);
 	CHECK(!IsValidControlHandle(pane));
 	DisposeControlDefUPP(def);

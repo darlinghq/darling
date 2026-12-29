@@ -159,6 +159,7 @@ struct OpaqueControlRef
 #ifndef __LP64__
 	OSType kindOverride;
 	ControlRef groupTitle;
+	EventHandlerRef groupTitleHandler;
 	UInt16 arrowOrientation, iconAlignment;
 	UInt32 scrollDelay, scrollInterval;
 	UInt16 scrollAmount;
@@ -350,6 +351,7 @@ static ControlRef newControl(int cls, CGRect frame)
 	InstallEventHandler(c->target, controlHandler, sizeof(kControlHandlerTypes) / sizeof(kControlHandlerTypes[0]),
 		kControlHandlerTypes, c, NULL);
 #if !__LP64__
+	c->bevelTextAlign = kControlBevelButtonAlignTextCenter;
 	c->nextLiveControl = g_liveControls;
 	g_liveControls = c;
 #endif
@@ -1040,6 +1042,11 @@ void _HIControlsWindowCreated(WindowRef window)
 static void disposeTree(ControlRef c)
 {
 #ifndef __LP64__
+	if (c->groupTitle)
+	{
+		RemoveEventHandler(c->groupTitleHandler);
+		c->groupTitle = NULL;
+	}
 	if (c->automaticDrag && c->window)
 		SetAutomaticControlDragTrackingEnabledForWindow(c->window, false);
 	disposeExtraData(c);
@@ -1662,26 +1669,69 @@ OSStatus HIViewRender(HIViewRef inView)
 // Values
 // ------------------------------------------------------------------------------------------------
 
+#ifndef __LP64__
+// Makes the radio button at position (from 1) the only selected one of a radio group; 0 selects none. The handlers of
+// the program run for every change and may add or dispose of controls, so the buttons are collected first.
+static void selectRadioButton(ControlRef group, SInt32 position)
+{
+	UInt32 count = 0, i = 0;
+
+	for (ControlRef child = group->firstChild; child; child = child->next)
+		count += child->cls == kClassRadioButton;
+	if (!count)
+		return;
+
+	ControlRef* buttons = malloc(count * sizeof(*buttons));
+
+	if (!buttons)
+		return;
+	for (ControlRef child = group->firstChild; child; child = child->next)
+	{
+		if (child->cls == kClassRadioButton)
+			buttons[i++] = child;
+	}
+	for (i = 0; i < count; i++)
+	{
+		if (IsValidControlHandle(buttons[i]))
+			HIViewSetValue(buttons[i], (SInt32) (i + 1) == position);
+	}
+	free(buttons);
+}
+#endif
+
 static void valueChanged(ControlRef c)
 {
 #ifndef __LP64__
 	if (c->groupTitle && c->groupTitle->value != c->value)
+	{
 		HIViewSetValue(c->groupTitle, c->value);
+		if (!IsValidControlHandle(c))
+			return;
+	}
 	if (c->cls == kClassRadioButton && c->value && c->parent && c->parent->cls == kClassRadioGroup)
 	{
 		ControlRef group = c->parent;
-		SInt32 position = 0;
+		SInt32 position = 0, count = 0;
+
 		for (ControlRef child = group->firstChild; child; child = child->next)
 		{
 			if (child->cls != kClassRadioButton)
 				continue;
-			position++;
+			count++;
 			if (child == c)
-				group->value = position;
-			else if (child->value)
-				HIViewSetValue(child, 0);
+				position = count;
 		}
-		sendNotification(group, kEventControlValueFieldChanged);
+		group->max = count;
+		if (group->value != position)
+		{
+			group->value = position;
+			selectRadioButton(group, position);
+			if (!IsValidControlHandle(group) || !IsValidControlHandle(c))
+				return;
+			sendNotification(group, kEventControlValueFieldChanged);
+			if (!IsValidControlHandle(c))
+				return;
+		}
 	}
 #endif
 	sendNotification(c, kEventControlValueFieldChanged);
@@ -1715,21 +1765,22 @@ OSStatus HIViewSetValue(HIViewRef inView, SInt32 inValue)
 		return paramErr;
 	syncRecord(inView);
 #ifndef __LP64__
+	if (inView->groupTitle)
+	{
+		// the limits are those of the check box or pop-up button that is the title
+		inView->min = inView->groupTitle->min;
+		inView->max = inView->groupTitle->max;
+	}
 	if (inView->cls == kClassRadioGroup)
 	{
 		SInt32 count = 0;
+
 		for (ControlRef child = inView->firstChild; child; child = child->next)
-		{
-			if (child->cls == kClassRadioButton)
-				count++;
-		}
+			count += child->cls == kClassRadioButton;
 		inView->max = count;
-		SInt32 position = 0;
-		for (ControlRef child = inView->firstChild; child; child = child->next)
-		{
-			if (child->cls == kClassRadioButton)
-				HIViewSetValue(child, ++position == inValue);
-		}
+		selectRadioButton(inView, clampValue(inView, inValue));
+		if (!IsValidControlHandle(inView))
+			return noErr;
 	}
 #endif
 	inValue = clampValue(inView, inValue);
@@ -2172,10 +2223,10 @@ OSStatus GetControlKind(ControlRef inControl, ControlKind* outControlKind)
 			outControlKind->signature = 'appl';
 			outControlKind->kind = inControl->unicodeText ? 'eutx' : kKinds[i].kind;
 #ifndef __LP64__
-			// QUIRK: a control of a toolbox object class has the kind 'base'. Not documented. Evidence: black-box observation on
-			// macOS 10.14.4 i386 (tier 2). Test: test_quirk_object_class_kind in tests/src/carbon_object_class.c
 			if (inControl->kindOverride)
 				outControlKind->kind = inControl->kindOverride;
+			// QUIRK: a control of a toolbox object class has the kind 'base'. Not documented. Evidence: black-box observation on
+			// macOS 10.14.4 i386 (tier 2). Test: test_quirk_object_class_kind in tests/src/carbon_object_class.c
 			if (inControl->objectClass)
 				outControlKind->kind = 'base';
 #endif
@@ -2798,28 +2849,28 @@ static CGRect bevelGraphicRect(ControlRef c, CGRect area, CGFloat width, CGFloat
 
 	switch (c->bevelGraphicAlign)
 	{
-		case kControlBevelButtonAlignGraphicSysDirection:
-		case kControlBevelButtonAlignGraphicLeft:
-		case kControlBevelButtonAlignGraphicTopLeft:
-		case kControlBevelButtonAlignGraphicBottomLeft:
+		case kControlBevelButtonAlignSysDirection:
+		case kControlBevelButtonAlignLeft:
+		case kControlBevelButtonAlignTopLeft:
+		case kControlBevelButtonAlignBottomLeft:
 			x = 0;
 			break;
-		case kControlBevelButtonAlignGraphicRight:
-		case kControlBevelButtonAlignGraphicTopRight:
-		case kControlBevelButtonAlignGraphicBottomRight:
+		case kControlBevelButtonAlignRight:
+		case kControlBevelButtonAlignTopRight:
+		case kControlBevelButtonAlignBottomRight:
 			x = area.size.width - width;
 			break;
 	}
 	switch (c->bevelGraphicAlign)
 	{
-		case kControlBevelButtonAlignGraphicTop:
-		case kControlBevelButtonAlignGraphicTopLeft:
-		case kControlBevelButtonAlignGraphicTopRight:
+		case kControlBevelButtonAlignTop:
+		case kControlBevelButtonAlignTopLeft:
+		case kControlBevelButtonAlignTopRight:
 			y = 0;
 			break;
-		case kControlBevelButtonAlignGraphicBottom:
-		case kControlBevelButtonAlignGraphicBottomLeft:
-		case kControlBevelButtonAlignGraphicBottomRight:
+		case kControlBevelButtonAlignBottom:
+		case kControlBevelButtonAlignBottomLeft:
+		case kControlBevelButtonAlignBottomRight:
 			y = area.size.height - height;
 			break;
 	}
@@ -3031,9 +3082,9 @@ static void drawBevelContent(ControlRef c, CGContextRef ctx, CGRect rect, bool d
 	CGRect text = rect;
 	int align = 0;
 
-	if (c->bevelTextAlign == kControlBevelButtonAlignLeft || c->bevelTextAlign == kControlBevelButtonAlignSysDirection)
+	if (c->bevelTextAlign == kControlBevelButtonAlignTextFlushLeft || c->bevelTextAlign == kControlBevelButtonAlignTextSysDirection)
 		align = -1;
-	else if (c->bevelTextAlign == kControlBevelButtonAlignRight)
+	else if (c->bevelTextAlign == kControlBevelButtonAlignTextFlushRight)
 		align = 1;
 	if (c->title && c->content.contentType != kControlNoContent)
 	{
@@ -4852,12 +4903,16 @@ static OSStatus defaultHit(ControlRef c, EventRef event)
 {
 	// What the standard control does when it is hit: check boxes and radio buttons that toggle by themselves, and bevel
 	// buttons that toggle or stick, change their value
-	if ((c->cls == kClassCheckBox || c->cls == kClassRadioButton) && c->autoToggle)
-	{
-		// A radio button in a group remains selected when clicked again.
-		bool grouped = c->cls == kClassRadioButton && c->parent && c->parent->cls == kClassRadioGroup;
-		HIViewSetValue(c, grouped || c->value != 1 ? 1 : 0);
-	}
+	// (a radio group selects its buttons itself, and a selected one stays selected when clicked again)
+	bool grouped = false;
+#ifndef __LP64__
+	grouped = c->cls == kClassRadioButton && c->parent && c->parent->cls == kClassRadioGroup;
+#endif
+	if (grouped)
+		HIViewSetValue(c, 1);
+	else if ((c->cls == kClassCheckBox || c->cls == kClassRadioButton) && c->autoToggle)
+		// (a mixed check box becomes checked)
+		HIViewSetValue(c, c->value == 1 ? 0 : 1);
 	else if (c->cls == kClassDisclosureTriangle && c->autoToggle)
 		HIViewSetValue(c, c->value ? 0 : 1);
 	else if (c->cls == kClassBevelButton && !c->menu && (c->behavior & kControlBehaviorToggles))
@@ -5260,14 +5315,10 @@ OSStatus GetControlClickActivation(ControlRef inControl, Point inWhere, EventMod
 {
 	if (!outResult)
 		return paramErr;
+	*outResult = kActivateAndIgnoreClick;
 	OSStatus status = sendControlMouseRequest(inControl, kEventControlGetClickActivation, inWhere, inModifiers, outResult);
 
-	if (status == eventNotHandledErr)
-	{
-		*outResult = kActivateAndIgnoreClick;
-		return noErr;
-	}
-	return status;
+	return status == eventNotHandledErr ? noErr : status;
 }
 
 OSStatus HandleControlSetCursor(ControlRef control, Point localPoint, EventModifiers modifiers, Boolean* cursorWasSet)
@@ -5994,8 +6045,6 @@ OSStatus SetControlData(ControlRef inControl, ControlPartCode inPart, ResType in
 
 				if (tag)
 				{
-					if (inPart != kControlEntireControl)
-						return errInvalidPartCode;
 					if (inSize != (Size) tag->size)
 						return errDataSizeMismatch;
 					memcpy((char*) c + tag->offset, inData, tag->size);
@@ -6187,7 +6236,7 @@ OSStatus GetControlData(ControlRef inControl, ControlPartCode inPart, ResType in
 		case kClassBevelButton:
 			if (inTagName == kControlBevelButtonMenuValueTag)
 				return copyData(&c->menuValue, sizeof(SInt16), inBufferSize, inBuffer, outActualSize);
-			if (inTagName == kControlBevelButtonMenuRefTag)
+			if (inTagName == kControlBevelButtonMenuRefTag && c->menu)
 				return copyData(&c->menu, sizeof(MenuRef), inBufferSize, inBuffer, outActualSize);
 			if (inTagName == kControlBevelButtonContentTag)
 				return copyData(&c->content, sizeof(ControlButtonContentInfo), inBufferSize, inBuffer, outActualSize);
@@ -6197,8 +6246,6 @@ OSStatus GetControlData(ControlRef inControl, ControlPartCode inPart, ResType in
 
 				if (tag)
 				{
-					if (inPart != kControlEntireControl)
-						return errInvalidPartCode;
 					return copyData((char*) c + tag->offset, tag->size, inBufferSize, inBuffer, outActualSize);
 				}
 			}
@@ -6672,7 +6719,8 @@ static OSStatus finishTitledGroup(ControlRef group, ControlRef title, ControlRef
 	OSStatus status = HIViewAddSubview(group, title);
 
 	if (status == noErr)
-		status = InstallEventHandler(title->target, groupTitleChanged, sizeof(events) / sizeof(events[0]), events, group, NULL);
+		status = InstallEventHandler(title->target, groupTitleChanged, sizeof(events) / sizeof(events[0]), events, group,
+			&group->groupTitleHandler);
 	if (status == noErr)
 	{
 		group->groupTitle = title;
@@ -6698,6 +6746,10 @@ OSStatus CreateCheckGroupBoxControl(WindowRef window, const Rect* boundsRect, CF
 	Rect header = { 0, 9, 18, MAX(9, boundsRect->right - boundsRect->left - 9) };
 
 	status = CreateCheckBoxControl(NULL, &header, title, initialValue, autoToggle, &checkbox);
+	// QUIRK: a check group box has the maximum 2, the mixed state. Not documented. Evidence: black-box observation on Mac OS X 10.14.4 i386 (tier 2).
+	// Test: tests/src/carbon_cb_control_definitions.c
+	if (status == noErr)
+		checkbox->max = 2;
 	if (status == noErr)
 		status = finishTitledGroup(group, checkbox, outControl);
 	if (status != noErr)
@@ -6715,6 +6767,9 @@ OSStatus CreatePopupGroupBoxControl(WindowRef window, const Rect* boundsRect, CF
 	if (!outControl || !boundsRect)
 		return paramErr;
 	*outControl = NULL;
+	// (-12345: the menu is the program's to supply later)
+	if (menuID != -12345 && !GetMenuHandle(menuID) && !GetResource('MENU', menuID))
+		return resNotFound;
 	ControlRef group, button = NULL;
 	OSStatus status = createGroupBox(window, boundsRect, NULL, primary, &group);
 	if (status != noErr)
@@ -6775,6 +6830,7 @@ OSStatus CreateRadioGroupControl(WindowRef window, const Rect* boundsRect, Contr
 
 	if (status != noErr)
 		return status;
+	c->min = -1;
 	c->max = 0;
 	return finishControl(window, c, boundsRect, outControl);
 }
@@ -6832,7 +6888,12 @@ OSStatus CreateScrollingTextBoxControl(WindowRef window, const Rect* boundsRect,
 	c->scrollDelay = delayBeforeAutoScroll;
 	c->scrollInterval = delayBetweenAutoScroll;
 	c->scrollAmount = autoScrollAmount;
+	// QUIRK: a missing text resource is no error: the box is empty. Not documented. Evidence: black-box observation on
+	// Mac OS X 10.14.4 i386 (tier 2). Test: tests/src/carbon_cb_control_definitions.c
+	c->textResource = contentResID;
 	status = setScrollingTextResource(c, contentResID);
+	if (status == resNotFound)
+		status = noErr;
 	if (status == noErr && autoScroll)
 		status = animateScrollingText(c, true);
 	if (status == noErr)

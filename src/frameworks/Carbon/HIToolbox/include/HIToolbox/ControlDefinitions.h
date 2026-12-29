@@ -273,22 +273,23 @@ typedef SInt16 ControlButtonGraphicAlignment;
 typedef SInt16 ControlButtonTextAlignment;
 typedef SInt16 ControlButtonTextPlacement;
 enum {
-	kControlBevelButtonAlignGraphicSysDirection = -1,
-	kControlBevelButtonAlignGraphicCenter = 0,
-	kControlBevelButtonAlignGraphicLeft = 1,
-	kControlBevelButtonAlignGraphicRight = 2,
-	kControlBevelButtonAlignGraphicTop = 3,
-	kControlBevelButtonAlignGraphicBottom = 4,
-	kControlBevelButtonAlignGraphicTopLeft = 5,
-	kControlBevelButtonAlignGraphicBottomLeft = 6,
-	kControlBevelButtonAlignGraphicTopRight = 7,
-	kControlBevelButtonAlignGraphicBottomRight = 8,
-};
-enum {
 	kControlBevelButtonAlignSysDirection = -1,
 	kControlBevelButtonAlignCenter = 0,
 	kControlBevelButtonAlignLeft = 1,
 	kControlBevelButtonAlignRight = 2,
+	kControlBevelButtonAlignTop = 3,
+	kControlBevelButtonAlignBottom = 4,
+	kControlBevelButtonAlignTopLeft = 5,
+	kControlBevelButtonAlignBottomLeft = 6,
+	kControlBevelButtonAlignTopRight = 7,
+	kControlBevelButtonAlignBottomRight = 8,
+};
+// The values of TextEdit's justification constants
+enum {
+	kControlBevelButtonAlignTextSysDirection = 0,
+	kControlBevelButtonAlignTextCenter = 1,
+	kControlBevelButtonAlignTextFlushRight = -1,
+	kControlBevelButtonAlignTextFlushLeft = -2,
 };
 enum {
 	kControlBevelButtonPlaceSysDirection = -1,
@@ -518,7 +519,7 @@ OSStatus SetDataBrowserColumnViewDisplayType(ControlRef browser, DataBrowserProp
 OSStatus GetDataBrowserColumnViewDisplayType(ControlRef browser, DataBrowserPropertyType* propertyType);
 
 typedef OptionBits DataBrowserDragFlags;
-typedef UInt32 DataBrowserTrackingResult;
+typedef SInt16 DataBrowserTrackingResult;
 
 typedef void (*ControlEditTextValidationProcPtr)(ControlRef control);
 typedef ControlEditTextValidationProcPtr ControlEditTextValidationUPP;

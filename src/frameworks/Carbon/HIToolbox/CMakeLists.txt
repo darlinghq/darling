@@ -55,12 +55,8 @@ add_framework(HIToolbox
 		src/TextEdit.c
 		src/TextEditUPP.c
 		src/TSMTE.c
-		include/HIToolbox/TSMTE.h
 		src/Translation.c
-		include/HIToolbox/Translation.h
-		include/HIToolbox/TranslationExtensions.h
 		src/TypeSelect.c
-		include/HIToolbox/TypeSelect.h
 		src/MacTextEditor.c
 		src/Menus.c
 		src/ContextualMenuPlugin.c

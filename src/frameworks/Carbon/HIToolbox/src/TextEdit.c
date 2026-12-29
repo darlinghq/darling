@@ -409,7 +409,8 @@ TERecalcUPP TEGetRecalcHook(void)
 
 void TESetRecalcHook(TERecalcUPP value)
 {
-	g_recalcHook = value;
+	// Putting back the hook that was read before restores the ordinary path
+	g_recalcHook = value == defaultRecalc ? NULL : value;
 }
 
 static void layout(TEHandle h)
@@ -419,7 +420,10 @@ static void layout(TEHandle h)
 	unsigned short changeLength = p->changeLength;
 
 	p->changeLength = 0;
-	InvokeTERecalcUPP(*h, changeLength, &lineStart, &first, &last, TEGetRecalcHook());
+	if (!g_recalcHook)
+		layoutLines(h);
+	else
+		InvokeTERecalcUPP(*h, changeLength, &lineStart, &first, &last, g_recalcHook);
 }
 
 static short effectiveLineHeight(TEHandle h)
@@ -657,7 +661,7 @@ TEDoTextUPP TEGetDoTextHook(void)
 
 void TESetDoTextHook(TEDoTextUPP value)
 {
-	g_doTextHook = value;
+	g_doTextHook = value == defaultDoText ? NULL : value;
 }
 
 static void redraw(TEHandle h, const Rect* area, bool erase)
@@ -1255,7 +1259,7 @@ TEFindWordUPP TEGetFindWordHook(void)
 
 void TESetFindWordHook(TEFindWordUPP value)
 {
-	g_findWordHook = value;
+	g_findWordHook = value == defaultFindWord ? NULL : value;
 }
 
 void TEClick(Point pt, Boolean fExtend, TEHandle hTE)

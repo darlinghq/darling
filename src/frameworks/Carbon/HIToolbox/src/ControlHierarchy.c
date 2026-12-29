@@ -5,7 +5,6 @@
 #if !__LP64__
 #include <CarbonCore/Files.h>
 #include <CarbonCore/MacErrors.h>
-#include <stdio.h>
 
 static void appendControl(ControlRef control, CFMutableStringRef text, unsigned level)
 {
@@ -51,6 +50,8 @@ OSErr DumpControlHierarchy(WindowRef inWindow, const FSSpec* inDumpFile)
 {
 	if (!IsValidWindowPtr(inWindow))
 		return errInvalidWindowPtr;
+	if (!inDumpFile)
+		return paramErr;
 	ControlRef root = NULL;
 	OSErr status = GetRootControl(inWindow, &root);
 
@@ -70,29 +71,25 @@ OSErr DumpControlHierarchy(WindowRef inWindow, const FSSpec* inDumpFile)
 		return memFullErr;
 	long length = CFDataGetLength(bytes);
 
-	if (inDumpFile)
-	{
-		FSIORefNum file;
-		status = FSpOpenDF(inDumpFile, fsWrPerm, &file);
-		if (status == fnfErr)
-		{
-			status = FSpCreate(inDumpFile, 0, 'TEXT', smSystemScript);
-			if (status == noErr)
-				status = FSpOpenDF(inDumpFile, fsWrPerm, &file);
-		}
-		if (status == noErr)
-		{
-			status = FSWrite(file, &length, CFDataGetBytePtr(bytes));
-			if (status == noErr)
-				status = SetEOF(file, length);
-			OSErr closeStatus = FSClose(file);
+	FSIORefNum file;
 
-			if (status == noErr)
-				status = closeStatus;
-		}
+	status = FSpOpenDF(inDumpFile, fsWrPerm, &file);
+	if (status == fnfErr)
+	{
+		status = FSpCreate(inDumpFile, 0, 'TEXT', smSystemScript);
+		if (status == noErr)
+			status = FSpOpenDF(inDumpFile, fsWrPerm, &file);
 	}
-	else if (fwrite(CFDataGetBytePtr(bytes), 1, length, stdout) != (size_t) length)
-		status = ioErr;
+	if (status == noErr)
+	{
+		status = FSWrite(file, &length, CFDataGetBytePtr(bytes));
+		if (status == noErr)
+			status = SetEOF(file, length);
+		OSErr closeStatus = FSClose(file);
+
+		if (status == noErr)
+			status = closeStatus;
+	}
 	CFRelease(bytes);
 	return status;
 }

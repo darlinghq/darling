@@ -1342,6 +1342,7 @@ void _HIRedrawMenuBar(void)
 
 void _HIMenuChanged(MenuRef menu)
 {
+	// As _HIMenuBarChanged(): the bar and the menus that are open follow at DrawMenuBar()
 	g_barInvalid = true;
 }
 
@@ -1860,8 +1861,8 @@ static void trackPoint(struct Tracking* tracking, CGPoint point)
 }
 
 #if !__LP64__
-// GUESS: begin with three flashes, the usual classic menu setting.
-static short g_menuFlashCount = 3;
+// A chosen item blinks only in an application that asked for it
+static short g_menuFlashCount;
 
 void SetMenuFlashCount(short count)
 {

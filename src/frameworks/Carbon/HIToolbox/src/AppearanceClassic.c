@@ -1821,7 +1821,6 @@ OSStatus GetTheme(Collection ioCollection)
 		return paramErr;
 	ThemeScrollBarArrowStyle arrows;
 	ThemeScrollBarThumbStyle thumb;
-	Boolean sounds = false;
 
 	GetThemeScrollBarArrowStyle(&arrows);
 	GetThemeScrollBarThumbStyle(&thumb);
@@ -1829,9 +1828,6 @@ OSStatus GetTheme(Collection ioCollection)
 
 	if (status == noErr)
 		status = AddCollectionItem(ioCollection, kThemeScrollBarThumbStyleTag, 0, sizeof(thumb), &thumb);
-	// The theme has no soundtrack.
-	if (status == noErr)
-		status = AddCollectionItem(ioCollection, kThemeSoundsEnabledTag, 0, sizeof(sounds), &sounds);
 	return status;
 }
 
@@ -1881,18 +1877,37 @@ OSStatus GetThemeTrackDragRect(const ThemeTrackDrawInfo* drawInfo, Rect* dragRec
 	return status;
 }
 
+// QUIRK: the result is the position of the thumb of the current value, moved by the offset along the track. Not
+// documented. Evidence: black-box observation on Mac OS X 10.14.4 i386 (tier 2). Test:
+// tests/src/carbon_cb_appearance.c
 OSStatus GetThemeTrackThumbPositionFromOffset(const ThemeTrackDrawInfo* drawInfo, Point thumbOffset, SInt32* relativePosition)
 {
 	if (!drawInfo || !relativePosition)
 		return paramErr;
 	HIThemeTrackDrawInfo info = trackInfo(drawInfo);
-	HIPoint point = CGPointMake(thumbOffset.h, thumbOffset.v);
-	CGFloat position;
-	OSStatus status = HIThemeGetTrackThumbPositionFromOffset(&info, &point, &position);
+	HIShapeRef shape;
 
-	// GUESS: the 32-bit interface uses the same relative distance as HITheme, in whole pixels.
+	info.attributes |= kThemeTrackShowThumb;
+	OSStatus status = HIThemeGetTrackThumbShape(&info, &shape);
+
+	if (status != noErr)
+		return status;
+	HIRect thumb;
+
+	HIShapeGetBounds(shape, &thumb);
+	CFRelease(shape);
+
+	CGFloat position;
+
+	status = HIThemeGetTrackThumbPositionFromBounds(&info, &thumb, &position);
 	if (status == noErr)
-		*relativePosition = (SInt32) lround(position);
+	{
+		Boolean horizontal = (info.attributes & kThemeTrackHorizontal) != 0;
+		long length = lround(horizontal ? info.bounds.size.width : info.bounds.size.height);
+		long moved = lround(position) + (horizontal ? thumbOffset.h : thumbOffset.v);
+
+		*relativePosition = (SInt32) (moved < 0 ? 0 : moved > length ? length : moved);
+	}
 	return status;
 }
 
@@ -1918,7 +1933,19 @@ OSStatus GetThemeTrackLiveValue(const ThemeTrackDrawInfo* drawInfo, SInt32 relat
 	if (!drawInfo || !value)
 		return paramErr;
 	HIThemeTrackDrawInfo info = trackInfo(drawInfo);
+	HIRect far = CGRectMake(1000000, 1000000, 0, 0);
+	CGFloat travel;
+	OSStatus status = HIThemeGetTrackThumbPositionFromBounds(&info, &far, &travel);
 
+	if (status != noErr)
+		return status;
+	// QUIRK: a position outside the travel of the thumb gives paramErr and stores the current value. Not documented.
+	// Evidence: black-box observation on Mac OS X 10.14.4 i386 (tier 2). Test: tests/src/carbon_cb_appearance.c
+	if (relativePosition < 0 || relativePosition > lround(travel))
+	{
+		*value = drawInfo->value;
+		return paramErr;
+	}
 	return HIThemeGetTrackLiveValue(&info, relativePosition, value);
 }
 
@@ -1976,7 +2003,7 @@ OSStatus DrawThemeScrollBarDelimiters(ThemeWindowType flavor, const Rect* inCont
 {
 	HIThemeScrollBarDelimitersDrawInfo info = { 0, state, flavor, attributes };
 
-	return drawInPort(inContRect, state, (uintptr_t) &info, 0, drawDelimiters);
+	return drawInPort(inContRect, activeOrInactive(state), (uintptr_t) &info, 0, drawDelimiters);
 }
 
 static HIThemeButtonDrawInfo buttonInfo(ThemeButtonKind kind, const ThemeButtonDrawInfo* drawInfo)

@@ -15,16 +15,20 @@ typedef struct {
 	size_t left;
 } ResourceReader;
 
+// The layouts are those of the compiled 'hmnu' and 'hdlg' resources (Inside Macintosh: More Macintosh Toolbox, Help Manager,
+// "The Menu Help Resource" and "The Dialog-Item Help Resource"): a header, a missing-items component and then one component
+// for the menu title and each item ('hmnu'), or for each dialog item ('hdlg'). A component begins with its size and the type of
+// its four messages, one for each state.
+// Mac OS X 10.14.4 returns noErr from HMSetMenuHelpFromBalloonRsrc for any menu and resource and stores nothing (measured);
+// the conversion here is the documented one.
 typedef struct {
-	HMHelpContentRec content;
+	Boolean skip;
 	HMHelpContent states[4];
-	Boolean present;
 } BalloonHelpItem;
 
 enum {
 	kBalloonResourceVersion = 2,
-	kBalloonSkipItem = 256,
-	kBalloonTrackControl = 512
+	kBalloonSkipItem = 256
 };
 
 static const UInt8* takeBytes(ResourceReader* reader, size_t count)
@@ -97,15 +101,16 @@ static OSStatus readMessage(ResourceReader* reader, UInt16 type, HMHelpContent* 
 			}
 			return noErr;
 		case khmmPict:
-			return hmOperationUnsupported;
+			// A help tag shows no picture
+			return takeBytes(reader, 2) ? noErr : paramErr;
 	}
 	return hmUnknownHelpType;
 }
 
-static OSStatus readItem(ResourceReader* reader, Boolean dialog, unsigned messages, BalloonHelpItem* result)
+static OSStatus readItem(ResourceReader* reader, Boolean dialog, BalloonHelpItem* result)
 {
 	UInt16 size, type;
-	// GUESS: the byte count includes the length word and bounds each item independently.
+	// The size counts its own two bytes
 	if (!readWord(reader, &size) || size < 4)
 		return paramErr;
 	const UInt8* bytes = takeBytes(reader, size - 2);
@@ -115,35 +120,55 @@ static OSStatus readItem(ResourceReader* reader, Boolean dialog, unsigned messag
 	if (!readWord(&item, &type))
 		return paramErr;
 
-	result->content.version = kMacHelpVersion;
-	result->content.content[0].contentType = kHMNoContent;
-	result->content.content[1].contentType = kHMNoContent;
-	if (type == kBalloonSkipItem)
-		return noErr;
-	if (dialog && !(type & kBalloonTrackControl))
-	{
-		UInt16 y, x;
-		if (!readWord(&item, &y) || !readWord(&item, &x) || !readRect(&item, &result->content.absHotRect))
-			return paramErr;
-	}
-	type &= ~kBalloonTrackControl;
-	for (unsigned i = 0; i < sizeof(result->states) / sizeof(result->states[0]); i++)
+	for (unsigned i = 0; i < 4; i++)
 		result->states[i].contentType = kHMNoContent;
-	for (unsigned i = 0; i < messages; i++)
+	// Items compared by name or using named resources are not converted
+	if (type != khmmString && type != khmmStringRes && type != khmmPict && type != khmmTERes && type != khmmSTRRes)
 	{
-		HMHelpContent message = { .contentType = kHMNoContent };
-		OSStatus status = readMessage(&item, type, &message);
+		result->skip = true;
+		return noErr;
+	}
+	// The balloon tip and the alternate rectangle mean nothing to a help tag
+	if (dialog && !takeBytes(&item, 12))
+		return paramErr;
+	for (unsigned i = 0; i < 4; i++)
+	{
+		OSStatus status = readMessage(&item, type, &result->states[i]);
 		if (status != noErr)
 			return status;
-		result->states[i] = message;
-		if (i == 0)
-			result->content.content[kHMMinimumContentIndex] = message;
 	}
-	result->present = true;
 	return noErr;
 }
 
-static OSStatus loadBalloonHelp(ResType resourceType, SInt16 resourceID, unsigned limit, BalloonHelpItem** records, unsigned* count)
+// The messages for the component at position: an empty message, and an item the resource does not reach, get the
+// missing-items one. False when there is nothing to show.
+static Boolean resolveItem(const BalloonHelpItem* items, unsigned count, unsigned position, HMHelpContent states[4])
+{
+	const BalloonHelpItem* item = position < count ? &items[position] : &items[0];
+	Boolean any = false;
+
+	if (item->skip)
+		return false;
+	for (unsigned i = 0; i < 4; i++)
+	{
+		states[i] = item->states[i];
+		if (states[i].contentType == kHMNoContent && !items[0].skip)
+			states[i] = items[0].states[i];
+		any |= states[i].contentType != kHMNoContent;
+	}
+	return any;
+}
+
+static void makeContent(const HMHelpContent* message, HMHelpContentRec* content)
+{
+	memset(content, 0, sizeof(*content));
+	content->version = kMacHelpVersion;
+	content->content[kHMMinimumContentIndex] = *message;
+	content->content[kHMMaximumContentIndex].contentType = kHMNoContent;
+}
+
+static OSStatus loadBalloonHelp(ResType resourceType, SInt16 resourceID, BalloonHelpItem** records, unsigned* count,
+	SInt16* firstIndex)
 {
 	Handle resource = GetResource(resourceType, resourceID);
 	if (!resource)
@@ -152,25 +177,28 @@ static OSStatus loadBalloonHelp(ResType resourceType, SInt16 resourceID, unsigne
 	SignedByte state = HGetState(resource);
 	HLock(resource);
 	ResourceReader reader = { (const UInt8*) *resource, GetHandleSize(resource) };
-	UInt16 version, entries;
+	UInt16 version, index = 0, entries;
 	OSStatus status = paramErr;
 	Boolean dialog = resourceType == 'hdlg';
 	BalloonHelpItem* items = NULL;
 
+	// The header: version; for 'hdlg' the index of its first item; options, balloon definition, variant and count
 	if (readWord(&reader, &version))
 	{
 		if (version != kBalloonResourceVersion)
 			status = hmWrongVersion;
-		// GUESS: the options, definition ID and variant precede the item count.
-		else if (takeBytes(&reader, 8) && readWord(&reader, &entries))
+		else if ((!dialog || readWord(&reader, &index)) && takeBytes(&reader, 8) && readWord(&reader, &entries)
+			&& entries >= 1 && entries <= reader.left / 4)
 		{
-			unsigned length = MIN((unsigned) entries + 1, limit + 1);
-			items = calloc(length, sizeof(*items));
+			items = calloc(entries, sizeof(*items));
 			status = items ? noErr : memFullErr;
-			for (unsigned i = 0; i < length && status == noErr; i++)
-				status = readItem(&reader, dialog, i == 0 ? 1 : (dialog ? 1 : 4), &items[i]);
+			for (unsigned i = 0; i < entries && status == noErr; i++)
+				status = readItem(&reader, dialog, &items[i]);
 			if (status == noErr)
-				*count = length;
+			{
+				*count = entries;
+				*firstIndex = (SInt16) index;
+			}
 		}
 	}
 	HSetState(resource, state);
@@ -188,18 +216,23 @@ OSStatus HMSetMenuHelpFromBalloonRsrc(MenuRef inMenu, SInt16 inHmnuRsrcID)
 		return paramErr;
 	BalloonHelpItem* items;
 	unsigned count;
-	OSStatus status = loadBalloonHelp('hmnu', inHmnuRsrcID, CountMenuItems(inMenu), &items, &count);
+	SInt16 first;
+	OSStatus status = loadBalloonHelp('hmnu', inHmnuRsrcID, &items, &count, &first);
 	if (status != noErr)
 		return status;
-	for (unsigned i = 0; i < count && status == noErr; i++)
+	unsigned menuItems = CountMenuItems(inMenu);
+	// Item 0 is the menu title
+	for (unsigned i = 0; i <= menuItems && status == noErr; i++)
 	{
-		if (!items[i].present)
+		HMHelpContent states[4];
+		HMHelpContentRec content;
+
+		if (!resolveItem(items, count, i + 1, states))
 			continue;
-		if (i == 0)
-			status = HMSetMenuItemHelpContent(inMenu, i, &items[i].content);
-		else
-			status = SetMenuItemProperty(inMenu, i, kHIMenuBalloonCreator, kHIMenuBalloonStatesTag,
-				sizeof(items[i].states), items[i].states);
+		makeContent(&states[0], &content);
+		status = HMSetMenuItemHelpContent(inMenu, i, &content);
+		if (status == noErr && i)
+			status = SetMenuItemProperty(inMenu, i, kHIMenuBalloonCreator, kHIMenuBalloonStatesTag, sizeof(states), states);
 	}
 	free(items);
 	return status;
@@ -209,25 +242,29 @@ OSStatus HMSetDialogHelpFromBalloonRsrc(DialogRef inDialog, SInt16 inHdlgRsrcID,
 {
 	if (!inDialog || inItemStart < 1)
 		return paramErr;
-	WindowRef window = GetDialogWindow(inDialog);
-	if (!window)
-		return paramErr;
 	SInt16 limit = CountDITL(inDialog);
 	if (inItemStart > limit + 1)
 		return paramErr;
 
 	BalloonHelpItem* items;
 	unsigned count;
-	OSStatus status = loadBalloonHelp('hdlg', inHdlgRsrcID, limit + 1 - inItemStart, &items, &count);
+	SInt16 first;
+	OSStatus status = loadBalloonHelp('hdlg', inHdlgRsrcID, &items, &count, &first);
 	if (status != noErr)
 		return status;
-	if (items[0].present)
-		status = HMSetWindowHelpContent(window, &items[0].content);
-	for (unsigned i = 1; i < count && status == noErr; i++)
+	for (int item = inItemStart; item <= limit && status == noErr; item++)
 	{
+		// The first component after the missing-items one is for item inItemStart plus the index of the header
+		int position = item - inItemStart - first + 1;
+		HMHelpContent states[4];
+		HMHelpContentRec content;
 		ControlRef control;
-		if (items[i].present && GetDialogItemAsControl(inDialog, inItemStart + i - 1, &control) == noErr)
-			status = HMSetControlHelpContent(control, &items[i].content);
+
+		if (!resolveItem(items, count, position >= 1 ? (unsigned) position : count, states)
+			|| states[0].contentType == kHMNoContent || GetDialogItemAsControl(inDialog, item, &control) != noErr)
+			continue;
+		makeContent(&states[0], &content);
+		status = HMSetControlHelpContent(control, &content);
 	}
 	free(items);
 	return status;

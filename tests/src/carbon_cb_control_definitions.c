@@ -36,15 +36,15 @@ static void test_bevel(WindowRef window, const Rect* box)
 		CHECK(GetControlData(button, 0, kControlBevelButtonTransformTag, sizeof(transform), &transform, &size) == noErr);
 		CHECK(transform == kTransformSelected);
 
-		CHECK(SetBevelButtonGraphicAlignment(button, kControlBevelButtonAlignGraphicRight, -2, 4) == noErr);
+		CHECK(SetBevelButtonGraphicAlignment(button, kControlBevelButtonAlignRight, -2, 4) == noErr);
 		CHECK(GetControlData(button, 0, kControlBevelButtonGraphicAlignTag, sizeof(graphic), &graphic, NULL) == noErr);
-		CHECK(graphic == kControlBevelButtonAlignGraphicRight);
+		CHECK(graphic == kControlBevelButtonAlignRight);
 		CHECK(GetControlData(button, 0, kControlBevelButtonGraphicOffsetTag, sizeof(offset), &offset, NULL) == noErr);
 		CHECK(offset.h == -2 && offset.v == 4);
 
-		CHECK(SetBevelButtonTextAlignment(button, kControlBevelButtonAlignRight, 5) == noErr);
+		CHECK(SetBevelButtonTextAlignment(button, kControlBevelButtonAlignTextFlushRight, 5) == noErr);
 		CHECK(GetControlData(button, 0, kControlBevelButtonTextAlignTag, sizeof(text), &text, NULL) == noErr);
-		CHECK(text == kControlBevelButtonAlignRight);
+		CHECK(text == kControlBevelButtonAlignTextFlushRight);
 		CHECK(GetControlData(button, 0, kControlBevelButtonTextOffsetTag, sizeof(textOffset), &textOffset, NULL) == noErr);
 		CHECK(textOffset == 5);
 
@@ -116,7 +116,7 @@ static void test_browser(WindowRef window, const Rect* box)
 		CHECK(GetDataBrowserColumnViewPath(browser, path) != noErr);
 		DisposeHandle(path);
 	}
-	CHECK(GetDataBrowserColumnViewPathLength(browser, &pathLength) != noErr);
+	CHECK(GetDataBrowserColumnViewPathLength(browser, &pathLength) == errDataNotSupported);
 	CHECK(SetDataBrowserColumnViewPath(browser, 1, &item) != noErr);
 	CHECK(SetDataBrowserColumnViewDisplayType(browser, kDataBrowserTextType) != noErr);
 	CHECK(GetDataBrowserColumnViewDisplayType(browser, &displayType) != noErr);
@@ -176,6 +176,7 @@ static void test_browser_state(WindowRef window, const Rect* bounds)
 
 	Boolean useDefault;
 	float value;
+	CHECK(DataBrowserGetMetric(browser, kDataBrowserMetricCellContentInset, &useDefault, &value) == noErr && useDefault && value == 12);
 	CHECK(DataBrowserSetMetric(browser, kDataBrowserMetricCellContentInset, false, 8) == noErr);
 	CHECK(DataBrowserGetMetric(browser, kDataBrowserMetricCellContentInset, &useDefault, &value) == noErr);
 	CHECK(!useDefault && value == 8);
@@ -187,6 +188,7 @@ static void test_browser_state(WindowRef window, const Rect* bounds)
 	CHECK(SetDataBrowserCustomCallbacks(browser, &custom) == noErr);
 	CHECK(GetDataBrowserCustomCallbacks(browser, &custom) == noErr && custom.u.v1.drawItemCallback == NULL);
 	DataBrowserTableViewHiliteStyle hilite;
+	CHECK(GetDataBrowserTableViewHiliteStyle(browser, &hilite) == noErr && hilite == kDataBrowserTableViewMinimalHilite);
 	CHECK(SetDataBrowserTableViewHiliteStyle(browser, kDataBrowserTableViewFillHilite) == noErr);
 	CHECK(GetDataBrowserTableViewHiliteStyle(browser, &hilite) == noErr && hilite == kDataBrowserTableViewFillHilite);
 
@@ -196,6 +198,9 @@ static void test_browser_state(WindowRef window, const Rect* bounds)
 	if (saved)
 	{
 		UInt16 width;
+		CHECK(CFDictionaryContainsKey(saved, CFSTR("SORTCOL")) && CFDictionaryContainsKey(saved, CFSTR("COLUMNS")) &&
+			CFDictionaryContainsKey(saved, CFSTR("SORTDIR")) && CFDictionaryContainsKey(saved, CFSTR("COLWIDS")));
+		CHECK(SetDataBrowserUserState(browser, NULL) == paramErr);
 		CHECK(SetDataBrowserTableViewNamedColumnWidth(browser, 'txt1', 160) == noErr);
 		CHECK(SetDataBrowserUserState(browser, saved) == noErr);
 		CHECK(GetDataBrowserTableViewNamedColumnWidth(browser, 'txt1', &width) == noErr && width == 140);
@@ -203,6 +208,9 @@ static void test_browser_state(WindowRef window, const Rect* bounds)
 	}
 
 	DataBrowserPropertyID property;
+	CFStringRef none = NULL;
+	CHECK(GetDataBrowserEditItem(browser, &item, &property) == noErr && item == 0 && property == 0);
+	CHECK(CopyDataBrowserEditText(browser, &none) == errDataNotSupported && none == NULL);
 	CHECK(SetDataBrowserEditItem(browser, items[1], 'txt1') == noErr);
 	CHECK(GetDataBrowserEditItem(browser, &item, &property) == noErr && item == items[1] && property == 'txt1');
 	CHECK(SetDataBrowserEditText(browser, CFSTR("Changed")) == noErr);
@@ -304,11 +312,13 @@ static void test_constructors(WindowRef window, const Rect* bounds)
 		Size actual;
 		CHECK(GetControlKind(group, &kind) == noErr && kind.kind == kControlKindCheckGroupBox);
 		CHECK(GetControl32BitValue(group) == 1);
+		CHECK(GetControl32BitMinimum(group) == 0 && GetControl32BitMaximum(group) == 2);
 		CHECK(GetControlData(group, kControlEntireControl, kControlGroupBoxTitleRectTag, sizeof(title), &title, &actual) == noErr);
 		CHECK(actual == sizeof(title) && !EmptyRect(&title));
 		CHECK(GetControlData(group, kControlEntireControl, kControlGroupBoxTitleRectTag, 1, &title, NULL) != noErr);
 	}
-	CHECK(CreatePopupGroupBoxControl(window, bounds, CFSTR("Open"), false, 0, false, 30, 0, 0, &popup) == noErr);
+	CHECK(CreatePopupGroupBoxControl(window, bounds, CFSTR("Open"), false, 32124, false, 30, 0, 0, &popup) == resNotFound);
+	CHECK(CreatePopupGroupBoxControl(window, bounds, CFSTR("Open"), false, -12345, false, 30, 0, 0, &popup) == noErr);
 	if (popup)
 		CHECK(GetControlKind(popup, &kind) == noErr && kind.kind == kControlKindPopupGroupBox);
 	CHECK(CreatePopupArrowControl(window, bounds, kControlPopupArrowOrientationNorth, kControlPopupArrowSizeSmall, &arrow) == noErr);
@@ -319,7 +329,10 @@ static void test_constructors(WindowRef window, const Rect* bounds)
 		CHECK(GetControlKind(push, &kind) == noErr && kind.kind == kControlKindPushIconButton);
 	CHECK(CreateRadioGroupControl(window, bounds, &radio) == noErr);
 	if (radio)
+	{
 		CHECK(GetControlKind(radio, &kind) == noErr && kind.kind == kControlKindRadioGroup);
+		CHECK(GetControl32BitMinimum(radio) == -1 && GetControl32BitMaximum(radio) == 0);
+	}
 	CHECK(CreateScrollingTextBoxControl(window, NULL, 0, false, 0, 1, 1, &scroller) != noErr);
 }
 

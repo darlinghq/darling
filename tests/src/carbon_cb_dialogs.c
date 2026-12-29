@@ -51,7 +51,7 @@ static void test_items(void)
 		return;
 	}
 
-	CHECK(InsertDialogItem(dialog, 2, kStaticTextDialogItem, data, &box) != noErr);
+	CHECK(InsertDialogItem(dialog, -1, kStaticTextDialogItem, data, &box) == paramErr);
 	status = InsertDialogItem(dialog, 0, kStaticTextDialogItem | itemDisable, data, &box);
 
 	CHECK(status == noErr);
@@ -68,7 +68,9 @@ static void test_items(void)
 		CHECK(EqualRect(&box, &actual));
 		GetDialogItemText(item, text);
 		CHECK(text[0] == 3 && memcmp(text + 1, "abc", 3) == 0);
-		CHECK(RemoveDialogItems(dialog, 1, 2, false) != noErr);
+		CHECK(RemoveDialogItems(dialog, 0, 1, false) == paramErr);
+		CHECK(RemoveDialogItems(dialog, 1, 0, false) == paramErr);
+		CHECK(RemoveDialogItems(dialog, 2, 1, false) == noErr && CountDITL(dialog) == 1);
 		status = RemoveDialogItems(dialog, 1, 1, false);
 		CHECK(status == noErr && CountDITL(dialog) == 0);
 		if (status == noErr)

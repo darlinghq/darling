@@ -440,6 +440,8 @@ OSStatus GetMenuDefinition(MenuRef menu, MenuDefSpecPtr outDefSpec);
 OSStatus RegisterMenuDefinition(SInt16 inResID, MenuDefSpecPtr inDefSpec);
 #endif
 
+enum { kMenuItemPropertyPersistent = 0x00000001 };
+
 #if !__LP64__
 typedef UInt32 MenuItemID;
 typedef UInt64 MenuItemDataFlags;

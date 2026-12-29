@@ -45,6 +45,7 @@ static void test_menu_data(MenuRef menu)
 	CHECK(SetMenuItemData(menu, 1, false, &values) == noErr);
 	CHECK(CopyMenuItemData(menu, 1, false, &copied) == noErr);
 	CHECK(copied.cfText && CFEqual(copied.cfText, values.cfText) && copied.indent == 3 && copied.refcon == 0x5678);
+	CHECK(copied.whichData & kMenuItemDataIndent);
 	if (copied.cfText)
 		CFRelease(copied.cfText);
 	CHECK(CopyMenuItemData(menu, 1000, false, &copied) != noErr);
@@ -132,8 +133,25 @@ int main(void)
 	EnableMenuItemIcon(menu, 1);
 	CHECK(IsMenuItemIconEnabled(menu, 1));
 
-	CHECK(GetMenuItemPropertyAttributes(menu, 1, creator, tag, &attributes) == menuPropertyNotFoundErr);
+	attributes = 0x55;
+	CHECK(GetMenuItemPropertyAttributes(menu, 1, creator, tag, &attributes) == menuPropertyNotFoundErr && attributes == 0x55);
 	CHECK(SetMenuItemProperty(menu, 1, creator, tag, 0, NULL) == noErr);
+	CHECK(GetMenuItemPropertyAttributes(menu, 1, creator, tag, &attributes) == noErr && attributes == 1);
+
+	MenuItemDataRec record = { .whichData = kMenuItemDataProperties | kMenuItemDataIndent };
+	CHECK(CopyMenuItemData(menu, 1, false, &record) == noErr && record.properties);
+	CHECK(!(record.whichData & kMenuItemDataIndent));
+	if (record.properties)
+	{
+		SInt32 index = 0, size = -1, flags = 0;
+		CHECK(GetCollectionItemInfo(record.properties, creator, tag, &index, &size, &flags) == noErr);
+		CHECK(size == 0 && flags == kCollectionPersistenceMask);
+		DisposeCollection(record.properties);
+	}
+	CalcMenuSize(menu);
+	CHECK(!IsMenuSizeInvalid(menu));
+	CHECK(AppendMenuItemTextWithCFString(menu, CFSTR("Three"), 0, 0, NULL) == noErr && IsMenuSizeInvalid(menu));
+	DeleteMenuItem(menu, 3);
 	CHECK(ChangeMenuItemPropertyAttributes(menu, 1, creator, tag, 1, 0) == noErr);
 	CHECK(GetMenuItemPropertyAttributes(menu, 1, creator, tag, &attributes) == noErr && (attributes & 1));
 	UInt32 data = 123, read = 0;

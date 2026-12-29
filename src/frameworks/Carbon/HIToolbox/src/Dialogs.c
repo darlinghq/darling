@@ -92,6 +92,9 @@ void InvokeUserItemUPP(DialogRef theDialog, DialogItemIndex itemNo, UserItemUPP 
 }
 
 #ifndef __LP64__
+// the size of an 'ICON'
+enum { kIconSize = 128 };
+
 ModalFilterYDUPP NewModalFilterYDUPP(ModalFilterYDProcPtr userRoutine)
 {
 	return userRoutine;
@@ -912,7 +915,9 @@ static bool drawItems(Dialog* d, int only)
 		{
 			CIconHandle icon = item->image ? (CIconHandle) item->image : GetCIcon(item->resourceID);
 
-			if (icon)
+			if (item->image && GetHandleSize(item->image) == kIconSize)
+				PlotIcon(&item->bounds, item->image);
+			else if (icon)
 			{
 				PlotCIcon(&item->bounds, icon);
 				if (!item->image)
@@ -1594,13 +1599,19 @@ static void disposeItemData(DialogItem* item)
 {
 	if (item->text)
 		_RecordDisposeMMHandle(item->text);
-	if (item->image)
-	{
-		if (kindOf(item) == iconItem)
-			DisposeCIcon((CIconHandle) item->image);
-		else
-			_RecordDisposeMMHandle(item->image);
-	}
+}
+
+// The picture or icon the program inserted stays its own, unless it asks for it to be disposed of with the item
+static void disposeItemImage(DialogItem* item)
+{
+	if (!item->image)
+		return;
+	if (HomeResFile(item->image) >= 0)
+		ReleaseResource(item->image);
+	else if (kindOf(item) == iconItem && GetHandleSize(item->image) != kIconSize)
+		DisposeCIcon((CIconHandle) item->image);
+	else
+		DisposeHandle(item->image);
 }
 
 static void disposeItems(Dialog* d)
@@ -2215,6 +2226,8 @@ void SetDialogItem(DialogRef theDialog, DialogItemIndex itemNo, DialogItemType i
 		it->type = itemType;
 	if (kindOf(it) == userItem)
 		it->proc = (UserItemUPP) item;
+	else if (it->image && item)
+		it->image = item;
 	if (box)
 	{
 		it->bounds = *box;
@@ -2238,7 +2251,8 @@ static OSStatus prepareInsertedItem(Dialog* d, DialogItem* item, Handle handle)
 			return noErr;
 		case statText:
 		case editText:
-			if (!handle)
+			// (static text may be without a handle)
+			if (!handle && kindOf(item) == editText)
 				return paramErr;
 			item->text = handle;
 			if (kindOf(item) == statText)
@@ -2253,12 +2267,16 @@ static OSStatus prepareInsertedItem(Dialog* d, DialogItem* item, Handle handle)
 			status = CreateUserPaneControl(d->window, &item->bounds, 0, &item->data);
 			break;
 		case picItem:
+			if (!handle)
+				return paramErr;
 			item->image = handle;
 			status = CreatePictureControl(d->window, &item->bounds,
 				&(ControlButtonContentInfo) { kControlContentPictHandle, { .picture = handle } }, true, &item->data);
 			break;
 		case iconItem:
-			// GUESS: an explicit icon handle is a color icon, the form accepted by the icon control.
+			// an 'ICON' (128 bytes) or a color icon
+			if (!handle)
+				return paramErr;
 			item->image = handle;
 			status = CreateIconControl(d->window, &item->bounds,
 				&(ControlButtonContentInfo) { kControlContentCIconHandle, { .cIconHandle = handle } }, true, &item->data);
@@ -2277,8 +2295,10 @@ OSStatus InsertDialogItem(DialogRef theDialog, DialogItemIndex afterItem, Dialog
 {
 	Dialog* d = dialogOf(theDialog);
 
-	if (!d || !box || afterItem < 0 || afterItem > d->count)
+	if (!d || !box || afterItem < 0)
 		return paramErr;
+	if (afterItem > d->count)
+		afterItem = d->count;
 	// Adopted dialogs use an item list maintained by the classic environment.
 	if (d->adopted)
 		return unimpErr;
@@ -2287,7 +2307,9 @@ OSStatus InsertDialogItem(DialogRef theDialog, DialogItemIndex afterItem, Dialog
 
 	DialogItem item = { .type = itemType, .bounds = *box };
 
-	if (kindOf(&item) != kUserDialogItem && itemOfHandle(itemHandle, NULL))
+	// (a picture or icon can be shown by several items)
+	if (kindOf(&item) != kUserDialogItem && kindOf(&item) != picItem && kindOf(&item) != iconItem &&
+	    itemOfHandle(itemHandle, NULL))
 		return paramErr;
 
 	DialogItem* grown = realloc(d->items, (d->count + 1) * sizeof(*grown));
@@ -2330,12 +2352,16 @@ OSStatus RemoveDialogItems(DialogRef theDialog, DialogItemIndex itemNo, DialogIt
 {
 	Dialog* d = dialogOf(theDialog);
 
-	if (!itemOf(d, itemNo) || amountToRemove < 0 || amountToRemove > d->count - itemNo + 1)
+	// QUIRK: a first item past the end removes nothing without an error; an amount past the end removes the rest. Not
+	// documented. Evidence: black-box observation on Mac OS X 10.14.4 i386 (tier 2). Test: tests/src/carbon_cb_dialogs.c
+	if (!d || itemNo < 1 || amountToRemove <= 0)
 		return paramErr;
+	if (itemNo > d->count)
+		return noErr;
 	if (d->adopted)
 		return unimpErr;
-	if (amountToRemove == 0)
-		return noErr;
+	if (amountToRemove > d->count - itemNo + 1)
+		amountToRemove = d->count - itemNo + 1;
 
 	int first = itemNo - 1;
 	int tail = first + amountToRemove;
@@ -2368,7 +2394,10 @@ OSStatus RemoveDialogItems(DialogRef theDialog, DialogItemIndex itemNo, DialogIt
 				HideControl(removed[i].control);
 		}
 		if (disposeItemDataFlag)
+		{
 			disposeItemData(&removed[i]);
+			disposeItemImage(&removed[i]);
+		}
 		if (removed[i].string)
 			CFRelease(removed[i].string);
 	}
@@ -3338,8 +3367,12 @@ OSStatus CloseStandardSheet(DialogRef inSheet, UInt32 inResultCommand)
 	Dialog* d = dialogOf(inSheet);
 	WindowRef parent = NULL;
 
-	if (!d || !d->sheetHandler)
+	if (!d)
 		return paramErr;
+	// QUIRK: CloseStandardSheet() of a dialog that is no standard sheet returns noErr. Not documented. Evidence:
+	// black-box observation on Mac OS X 10.14.4 i386 (tier 2). Test: tests/src/carbon_cb_dialogs.c
+	if (!d->sheetHandler)
+		return noErr;
 	EventTargetRef notify = d->notifyTarget;
 
 	if (GetSheetWindowParent(d->window, &parent) == noErr)
