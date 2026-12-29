@@ -33,5 +33,6 @@ int32_t classic_SoundDispatchSelector4(void);
 
 /* SndRecord with a 68k filter procedure (its address) and the Point as the integer with its memory image */
 int16_t classic_SndRecord(uint32_t filter, uint32_t corner, uint32_t quality, void *sound);
+int16_t classic_SndRecordToFile(uint32_t filter, uint32_t corner, uint32_t quality, int16_t ref_num);
 
 #endif

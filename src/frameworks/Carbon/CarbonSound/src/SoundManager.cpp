@@ -87,6 +87,7 @@ struct Item
 	size_t position = 0;       // frames already played
 	SndCommand command = {};
 	bool isSound = false;      // sampled sound (Kind::Audio is also the silence of a waitCmd)
+	bool committed = false;    // its callBackCmd has been sent ahead: to the application this sound is over (see chainDue)
 };
 
 // The compressed sample formats that are played. The data is a sequence of packets of packetBytes bytes, one per channel in turn, each
@@ -227,6 +228,15 @@ struct DoubleBuffering
 	std::unique_ptr<CompressedStream> compressed; // null: the buffers hold plain samples
 	std::vector<float> decoded; // the current buffer of a compressed sound, left and right
 	bool isDecoded = false;
+	// Buffers shorter than what the device asks for at a time are read ahead of it (see takeBuffer)
+	bool readAhead = false;
+	std::deque<float> ahead;  // taken from the buffers and not rendered yet, left and right at the output's rate
+	size_t slice = 1024;      // the frames the render callback asks for at a time
+	unsigned depth = 1;       // the slices to read ahead: more than one once the device has asked for more at once
+	size_t lastBuffer = 0;    // the frames of output of the buffer taken last
+	bool ended = false;       // the buffer marked as the last one has been taken
+	int priming = 3;          // renders that may still wait for the first slice to be there
+	std::chrono::steady_clock::time_point nextTake; // buffers are taken at about the rate of the sound
 };
 
 struct Channel
@@ -239,6 +249,10 @@ struct Channel
 	std::condition_variable changed;
 	std::deque<Item> items;
 	std::deque<SndCommand> due; // callbacks to make
+	bool chains = false;       // a sound has been queued from the channel's callback: the application plays one after another
+	size_t slice = 1024;       // the frames the render callback asked for last
+	unsigned chainDepth = 1;   // the slices to have queued for such a chain: more than one once the device has asked for more at once
+	std::chrono::steady_clock::time_point nextChain; // its callbacks are sent ahead at about the rate of the sound
 	std::unique_ptr<DoubleBuffering> doubleBuffering;
 	std::deque<SndDoubleBufferPtr> doubleBackDue; // buffers whose double-back routine is to be called
 	bool paused = false;
@@ -324,6 +338,155 @@ static inline void clearBufferReady(SndDoubleBufferPtr buffer)
 		__atomic_and_fetch(flagsLow(buffer), (UInt16) ~dbBufferReady, __ATOMIC_RELEASE);
 }
 
+// The left and right value of frame `at` of a buffer (of the decoded samples, for a compressed sound)
+void readFrame(const DoubleBuffering& db, const uint8_t* data, size_t at, unsigned channels, unsigned bits, float value[2])
+{
+	if (db.compressed)
+	{
+		value[0] = db.decoded[2 * at];
+		value[1] = db.decoded[2 * at + 1];
+		return;
+	}
+	for (unsigned c = 0; c < channels; c++)
+	{
+		if (bits == 16)
+		{
+			const uint8_t* p = data + (at * channels + c) * 2;
+			value[c] = (int16_t) ((p[0] << 8) | p[1]) / 32768.0f;
+		}
+		else
+			value[c] = (data[at * channels + c] - 128) / 128.0f;
+	}
+	if (channels == 1)
+		value[1] = value[0];
+}
+
+// The frames of output that a buffer of a double-buffered sound holds
+size_t outputFrames(const DoubleBuffering& db, const SndDoubleBuffer* buffer)
+{
+	const SInt64 total = (SInt64) buffer->dbNumFrames * (db.compressed ? db.compressed->packetFrames() : 1);
+	return total > 0 ? (size_t) (total / db.step) : 0;
+}
+
+// the channel whose callBackCmd routine this thread is running
+thread_local Channel* t_callbackChannel = nullptr;
+
+// The queue as the application knows it starts after the sounds whose callbacks have already been made.
+std::deque<Item>::iterator firstUncommitted(Channel* ch)
+{
+	return std::find_if(ch->items.begin(), ch->items.end(), [](const Item& item) { return !item.committed; });
+}
+
+// Sounds whose callbacks are already made are over for the application: a command that stops what is playing stops them too,
+// unless it comes from such a callback, which must not cut off the sound it was made for.
+void dropCommitted(Channel* ch)
+{
+	if (t_callbackChannel != ch)
+		ch->items.erase(ch->items.begin(), firstUncommitted(ch));
+}
+
+// quietCmd: the sound that is playing, as the application knows it, stops
+void dropCurrent(Channel* ch)
+{
+	auto first = firstUncommitted(ch);
+	if (first != ch->items.end() && first->kind == Kind::Audio)
+		ch->items.erase(first);
+	dropCommitted(ch);
+}
+
+// A sound shorter than what the device asks for at a time, with a callBackCmd behind it in which the next one is queued: the
+// render callback would reach the end of the queue before the application's routine has run. Once the application has shown that
+// it plays such a chain, the command is sent while there is still less than a slice (chainDepth of them) to be played before it.
+// Returns the command's place in the queue, or end(). Called with ch->mutex held.
+std::deque<Item>::iterator chainDue(Channel* ch)
+{
+	if (!ch->chains || ch->disposing || ch->paused || ch->doubleBuffering || !ch->due.empty())
+		return ch->items.end();
+	size_t remaining = 0, fresh = 0;
+	for (auto it = ch->items.begin(); it != ch->items.end(); ++it)
+	{
+		if (it->kind == Kind::Audio)
+		{
+			remaining += it->frames.size() / 2 - it->position;
+			if (!it->committed)
+				fresh += it->frames.size() / 2;
+		}
+		else if (it->kind == Kind::Callback)
+			// (also with nothing before it: a sound that ended with a request leaves its callBackCmd at the head)
+			return fresh < ch->slice && remaining < ch->chainDepth * ch->slice ? it : ch->items.end();
+		else if (it->kind != Kind::Volume)
+			break;
+	}
+	return ch->items.end();
+}
+
+// Moves the callBackCmd that chainDue() found to the callbacks to make. Called with ch->mutex held.
+void sendAhead(Channel* ch, std::deque<Item>::iterator callback, Float64 rate)
+{
+	size_t fresh = 0;
+	for (auto it = ch->items.begin(); it != callback; ++it)
+		if (it->kind == Kind::Audio && !it->committed)
+		{
+			it->committed = true;
+			fresh += it->frames.size() / 2;
+		}
+	ch->due.push_back(callback->command);
+	ch->items.erase(callback);
+	ch->nextChain = std::chrono::steady_clock::now()
+		+ std::chrono::microseconds(std::max<long long>((long long) (0.6e6 * fresh / rate), 1000));
+}
+
+// The device asks for samples a slice at a time, and the application's two buffers may hold less than that: its double-back routine
+// cannot run while the slice is put together. Such buffers are taken ahead of the device, as many as one slice needs; a device that
+// asks for several slices in a row (a sound server may) makes that depth grow. Called with ch->mutex held: whether the next one is wanted.
+bool wantsBuffer(Channel* ch)
+{
+	// none of a channel that is being disposed of: the application may free its buffers when that call returns
+	if (ch->disposing || !ch->doubleBuffering || !ch->doubleBuffering->readAhead)
+		return false;
+	DoubleBuffering& db = *ch->doubleBuffering;
+	return !db.ended && db.ahead.size() / 2 < db.depth * db.slice && (loadFlags(db.header.dbhBufferPtr[db.current]) & dbBufferReady);
+}
+
+// Copies the next buffer, which the application has marked ready, clears the flag and asks for the application's routine (on the callback
+// thread) to fill it again. Called with ch->mutex held, when wantsBuffer() says so.
+void takeBuffer(Channel* ch)
+{
+	DoubleBuffering& db = *ch->doubleBuffering;
+	const unsigned channels = db.header.dbhNumChannels, bits = db.header.dbhSampleSize;
+	SndDoubleBufferPtr buffer = db.header.dbhBufferPtr[db.current];
+	const SInt32 flags = loadFlags(buffer);
+	const SInt64 total = (SInt64) buffer->dbNumFrames * (db.compressed ? db.compressed->packetFrames() : 1);
+	const uint8_t* data = (const uint8_t*) buffer->dbSoundData;
+
+	if (db.compressed && total > 0)
+		db.compressed->decode(data, buffer->dbNumFrames, &db.decoded);
+	while (total > 0 && (size_t) db.position < (size_t) total)
+	{
+		float value[2];
+		readFrame(db, data, (size_t) db.position, channels, bits, value);
+		db.ahead.push_back(value[0]);
+		db.ahead.push_back(value[1]);
+		db.position += db.step;
+	}
+	db.position = total > 0 ? db.position - total : 0;
+	db.lastBuffer = outputFrames(db, buffer);
+
+	// Taken faster than the sound plays them (the slice is there with time to spare) but not at once: the routine is not called
+	// in bursts. The times are a schedule, so that a wait that ends late is made up for. An empty buffer counts as a
+	// millisecond, so that a routine that only ever marks such ones does not spin.
+	const auto length = std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+		std::chrono::duration<double>(std::max(0.6 * db.lastBuffer / ch->outputRate, 0.001)));
+	db.nextTake += length;
+
+	clearBufferReady(buffer);
+	if (flags & dbLastBuffer)
+		db.ended = true;
+	else
+		ch->doubleBackDue.push_back(buffer);
+	db.current ^= 1;
+}
+
 // Plays the double-buffered sound into out; returns the frames produced. A buffer is played when the application has marked it ready; when
 // it has been played the flag is cleared and the application's routine is asked (on the callback thread) to fill it again. A buffer that
 // is not ready when its turn comes is waited for, with silence. Called with ch->mutex held.
@@ -332,6 +495,32 @@ UInt32 renderDoubleBuffering(Channel* ch, float* out, UInt32 frames)
 	DoubleBuffering& db = *ch->doubleBuffering;
 	const unsigned channels = db.header.dbhNumChannels, bits = db.header.dbhSampleSize;
 	UInt32 produced = 0;
+
+	db.slice = frames;
+	if (db.readAhead)
+	{
+		if (db.priming && !db.ended && db.ahead.size() / 2 < frames)
+			db.priming--;
+		else
+		{
+			db.priming = 0;
+			produced = std::min<size_t>(frames, db.ahead.size() / 2);
+			for (UInt32 i = 0; i < produced; i++)
+			{
+				out[2 * i] = db.ahead[2 * i] * ch->volumeLeft;
+				out[2 * i + 1] = db.ahead[2 * i + 1] * ch->volumeRight;
+			}
+			db.ahead.erase(db.ahead.begin(), db.ahead.begin() + 2 * produced);
+			if (produced < frames && !db.ended)
+				db.depth = std::min(db.depth + 1, 3u);
+		}
+		// the schedule of takes starts again with each request: time in which nothing was wanted is not made up for
+		db.nextTake = std::max(db.nextTake, std::chrono::steady_clock::now());
+		if (db.ended && db.ahead.empty())
+			ch->doubleBuffering.reset();
+		ch->changed.notify_all();
+		return produced;
+	}
 
 	while (produced < frames)
 	{
@@ -363,31 +552,12 @@ UInt32 renderDoubleBuffering(Channel* ch, float* out, UInt32 frames)
 
 		const uint8_t* data = (const uint8_t*) buffer->dbSoundData;
 		float value[2];
-		if (db.compressed)
+		if (db.compressed && !db.isDecoded)
 		{
-			if (!db.isDecoded)
-			{
-				db.compressed->decode(data, buffer->dbNumFrames, &db.decoded);
-				db.isDecoded = true;
-			}
-			value[0] = db.decoded[2 * at];
-			value[1] = db.decoded[2 * at + 1];
+			db.compressed->decode(data, buffer->dbNumFrames, &db.decoded);
+			db.isDecoded = true;
 		}
-		else
-		{
-			for (unsigned c = 0; c < channels; c++)
-			{
-				if (bits == 16)
-				{
-					const uint8_t* p = data + (at * channels + c) * 2;
-					value[c] = (int16_t) ((p[0] << 8) | p[1]) / 32768.0f;
-				}
-				else
-					value[c] = (data[at * channels + c] - 128) / 128.0f;
-			}
-			if (channels == 1)
-				value[1] = value[0];
-		}
+		readFrame(db, data, at, channels, bits, value);
 		out[2 * produced] = value[0] * ch->volumeLeft;
 		out[2 * produced + 1] = value[1] * ch->volumeRight;
 		produced++;
@@ -451,6 +621,7 @@ OSStatus renderCallback(void* refCon, AudioUnitRenderActionFlags* flags, const A
 	std::lock_guard<std::mutex> lock(ch->mutex);
 	UInt32 produced = 0;
 	bool consumed = false;
+	ch->slice = frames;
 
 	if (ch->doubleBuffering && !ch->paused)
 	{
@@ -486,6 +657,9 @@ OSStatus renderCallback(void* refCon, AudioUnitRenderActionFlags* flags, const A
 				break;
 			}
 			case Kind::Callback:
+				// reached before it could be sent ahead: the device takes more at a time than one slice
+				if (ch->chains && produced > 0 && produced < frames && ch->chainDepth < 3)
+					ch->chainDepth++;
 				ch->due.push_back(item.command);
 				ch->items.pop_front();
 				consumed = true;
@@ -511,7 +685,8 @@ OSStatus renderCallback(void* refCon, AudioUnitRenderActionFlags* flags, const A
 
 	if (produced == 0 && flags)
 		*flags |= kAudioUnitRenderAction_OutputIsSilence;
-	if (consumed)
+	// (a chain's next callback may be due for what has just been played)
+	if (consumed || (ch->chains && produced > 0))
 		ch->changed.notify_all();
 	return noErr;
 }
@@ -762,8 +937,29 @@ void callbackLoop(std::shared_ptr<Channel> ch)
 	std::unique_lock<std::mutex> lock(ch->mutex);
 	for (;;)
 	{
-		ch->changed.wait(lock, [&] { return ch->disposing || !ch->due.empty() || !ch->doubleBackDue.empty()
-			|| (ch->items.empty() && !ch->doubleBuffering && ch->started); });
+		const auto takeNow = [&] { return wantsBuffer(ch.get()) && std::chrono::steady_clock::now() >= ch->doubleBuffering->nextTake; };
+		const auto chainNow = [&] { return std::chrono::steady_clock::now() >= ch->nextChain && chainDue(ch.get()) != ch->items.end(); };
+		const auto work = [&] { return ch->disposing || !ch->due.empty() || !ch->doubleBackDue.empty() || takeNow() || chainNow()
+			|| (ch->items.empty() && !ch->doubleBuffering && ch->started); };
+		while (!work())
+		{
+			if (wantsBuffer(ch.get()))
+				ch->changed.wait_until(lock, ch->doubleBuffering->nextTake);
+			else if (chainDue(ch.get()) != ch->items.end())
+				ch->changed.wait_until(lock, ch->nextChain);
+			else
+				ch->changed.wait(lock);
+		}
+		if (takeNow())
+		{
+			takeBuffer(ch.get());
+			continue;
+		}
+		if (chainNow())
+		{
+			sendAhead(ch.get(), chainDue(ch.get()), ch->outputRate);
+			continue;
+		}
 
 		if (!ch->doubleBackDue.empty() || !ch->due.empty())
 		{
@@ -792,8 +988,10 @@ void callbackLoop(std::shared_ptr<Channel> ch)
 				// the channel's callBack field is the program's to set, so the routine is read from it
 				if (SndCallBackUPP callback = ch->chan->callBack)
 				{
+					t_callbackChannel = ch.get();
 					InvokeSndCallBackUPP(ch->chan, &cmd, callback);
 					takeDirectCommands(ch.get());
+					t_callbackChannel = nullptr;
 				}
 			}
 			else
@@ -1035,6 +1233,8 @@ OSErr enqueue(Channel* ch, Item item, bool noWait, bool atFront)
 			ch->rateBeforePause = 0;
 			ch->changed.notify_all();
 		}
+		if (item.isSound && t_callbackChannel == ch)
+			ch->chains = true;
 		if (item.kind == Kind::Audio)
 			needStart = true;
 		else if (ch->items.empty() && !ch->paused)
@@ -1055,10 +1255,12 @@ OSErr enqueue(Channel* ch, Item item, bool noWait, bool atFront)
 
 		if (atFront)
 		{
-			// An immediate sound replaces the one that is playing.
-			if (!ch->items.empty() && ch->items.front().kind == Kind::Audio)
-				ch->items.pop_front();
-			ch->items.push_front(std::move(item));
+			// An immediate sound replaces the one that is playing, with what was sent ahead unless it comes from such a callback.
+			dropCommitted(ch);
+			auto first = firstUncommitted(ch);
+			if (first != ch->items.end() && first->kind == Kind::Audio)
+				first = ch->items.erase(first);
+			ch->items.insert(first, std::move(item));
 		}
 		else
 			ch->items.push_back(std::move(item));
@@ -1100,8 +1302,7 @@ OSErr submit(Channel* ch, const SndCommand& cmd, bool noWait, bool immediate)
 				return enqueue(ch, std::move(item), noWait, false);
 			}
 			std::lock_guard<std::mutex> lock(ch->mutex);
-			if (!ch->items.empty() && ch->items.front().kind == Kind::Audio)
-				ch->items.pop_front();
+			dropCurrent(ch);
 			ch->doubleBuffering.reset();
 			ch->doubleBackDue.clear();
 			ch->changed.notify_all();
@@ -1113,10 +1314,11 @@ OSErr submit(Channel* ch, const SndCommand& cmd, bool noWait, bool immediate)
 			if (immediate)
 			{
 				std::lock_guard<std::mutex> lock(ch->mutex);
-				if (!ch->items.empty() && ch->items.front().kind == Kind::Audio)
-					ch->items.erase(ch->items.begin() + 1, ch->items.end());
-				else
-					ch->items.clear();
+				auto first = firstUncommitted(ch);
+				if (first != ch->items.end() && first->kind == Kind::Audio)
+					++first;
+				ch->items.erase(first, ch->items.end());
+				dropCommitted(ch);
 				ch->changed.notify_all();
 				return noErr;
 			}
@@ -1514,6 +1716,9 @@ OSErr SndDisposeChannel(SndChannelPtr chan, Boolean quietNow)
 		cutShort = ch->doubleBuffering != nullptr;
 		ch->doubleBuffering.reset();
 		ch->doubleBackDue.clear();
+		// Disposed of by a callback that was sent ahead: the sound it belongs to plays out first.
+		if (fromCallback)
+			ch->changed.wait_for(lock, std::chrono::seconds(1), [&] { return ch->paused || ch->items.empty() || !ch->items.front().committed; });
 		if (quietNow || fromCallback)
 		{
 			for (const Item& item : ch->items)
@@ -1645,7 +1850,9 @@ OSErr SndPlayDoubleBuffer(SndChannelPtr chan, SndDoubleBufferHeaderPtr theParams
 		if (!ch->started)
 			ch->outputRate = sourceRate;
 		db->step = sourceRate / ch->outputRate;
+		DoubleBuffering& sound = *db;
 		ch->doubleBuffering = std::move(db);
+		sound.readAhead = outputFrames(sound, theParams->dbhBufferPtr[0]) < sound.slice;
 		if (ch->pausedByRate)
 		{
 			ch->paused = ch->pausedByRate = false;
@@ -1675,7 +1882,7 @@ OSErr SndChannelStatus(SndChannelPtr chan, short theLength, SCStatus* theStatus)
 	memset(&status, 0, sizeof(status));
 	{
 		std::lock_guard<std::mutex> lock(ch->mutex);
-		status.scChannelBusy = !ch->items.empty() || !ch->due.empty() || ch->doubleBuffering;
+		status.scChannelBusy = firstUncommitted(ch.get()) != ch->items.end() || !ch->due.empty() || ch->doubleBuffering;
 		status.scChannelPaused = ch->paused;
 	}
 	memcpy(theStatus, &status, std::min<size_t>(theLength, sizeof(status)));

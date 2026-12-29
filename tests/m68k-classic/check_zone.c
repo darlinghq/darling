@@ -5,6 +5,8 @@
 #include "classic_test.h"
 #include "classic_zone.h"
 
+#include <pthread.h>
+
 #define BASE 0x00100000u
 #define ZSIZE 0x4000u  /* 16 KiB: small enough to fill */
 
@@ -177,6 +179,65 @@ static void quiet_calls(uint32_t addr_mask)
 			master_word(last) == classic_zone_deref(&z, last));
 	}
 	classic_zone_free(&z);
+}
+
+/* The engine's lock, as classic_run.c gives it to the glue: a mutex and which thread has it */
+static pthread_mutex_t engine = PTHREAD_MUTEX_INITIALIZER;
+static __thread int engine_held;
+
+static void engine_enter(void *ctx) { pthread_mutex_lock(ctx); engine_held = 1; }
+static void engine_leave(void *ctx) { engine_held = 0; pthread_mutex_unlock(ctx); }
+static int engine_has(void *ctx) { (void)ctx; return engine_held; }
+
+/* What a program's thread and a sound callback's do at once: the Memory Manager calls of a trap, which runs without the engine's lock.
+   Each works on handles of its own and counts the answers that are not its own. */
+static void *memory_calls(void *arg)
+{
+	uint32_t h[8] = { 0 }, seed = (uint32_t)(uintptr_t)arg;
+	int32_t size[8] = { 0 };
+	uintptr_t wrong = 0;
+	int step;
+
+	for (step = 0; step < 200000 && wrong == 0; step++) {
+		seed = seed * 1103515245u + 12345u;
+		const unsigned i = (seed >> 16) % 8u;
+		const int32_t n = (int32_t)((seed >> 8) % 300u);
+
+		if (h[i] == 0) {
+			h[i] = classic_zone_new_handle(&z, n, 0);
+			size[i] = n;
+		} else if ((seed & 3u) == 0) {
+			classic_zone_dispose_handle(&z, h[i]);
+			h[i] = 0;
+		} else if ((seed & 3u) == 1) {
+			classic_zone_set_handle_size(&z, h[i], n);
+			if (classic_zone_handle_size(&z, h[i]) == n)
+				size[i] = n;
+		} else if ((seed & 3u) == 2) {
+			classic_zone_set_flags(&z, h[i], CLASSIC_FLAG_LOCKED, (seed & 4u) ? CLASSIC_FLAG_LOCKED : 0);
+		} else {
+			wrong += classic_zone_handle_size(&z, h[i]) != size[i];
+		}
+	}
+	return (void *)wrong;
+}
+
+static int two_threads(void)
+{
+	pthread_t a, b;
+	void *wrong_a = NULL, *wrong_b = NULL;
+
+	fresh();
+	env.call_ctx = &engine;
+	env.host_enter = engine_enter;
+	env.host_leave = engine_leave;
+	env.host_held = engine_has;
+	if (pthread_create(&a, NULL, memory_calls, (void *)1) || pthread_create(&b, NULL, memory_calls, (void *)2))
+		return 0;
+	pthread_join(a, &wrong_a);
+	pthread_join(b, &wrong_b);
+	classic_zone_publish(&z);
+	return wrong_a == NULL && wrong_b == NULL && walk();
 }
 
 int main(void)
@@ -629,6 +690,8 @@ int main(void)
 
 	quiet_calls(0x00FFFFFFu);
 	quiet_calls(0);
+
+	CHECK("Memory Manager calls of two threads at once leave the zone whole", two_threads());
 
 	printf("%d checks, %d failures\n", checks, failures);
 	return failures != 0;
