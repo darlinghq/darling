@@ -484,6 +484,7 @@
 { "_CGSSetWindowEventProc", 0x1u },
 { "_GCC_specific_handler", 0x10u },
 { "_HIAddEventPollProc", 0x1u },
+{ "_HIClassicSetScrapRefresh", 0x1u },
 { "_HIFlushEventsMatching", 0x2u },
 { "_HIQueueTakeMatching", 0x2u },
 { "_HIReceiveNextEventMatching", 0x1u },

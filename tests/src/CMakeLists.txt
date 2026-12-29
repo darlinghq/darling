@@ -66,6 +66,9 @@ if (DARLING_PPC)
 		set_tests_properties(classic_floppy1_${flags}_run PROPERTIES TIMEOUT 400 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE
 			ENVIRONMENT "SIZE_FLAGS=${flags}")
 	endforeach()
+	add_test(NAME classic_scrap2_run COMMAND sh ${CMAKE_SOURCE_DIR}/tests/m68k-classic/scrap2/run.sh
+		${CMAKE_CURRENT_BINARY_DIR}/m68k/scrap2)
+	set_tests_properties(classic_scrap2_run PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
 	# shuts the prefix down between two starts
 	set_tests_properties(classic_macbin1_run PROPERTIES RUN_SERIAL TRUE)
 	# the same own-file checks with a PEF program, on both PowerPC cores
@@ -109,6 +112,20 @@ darling_guest_test(carbon_wait_for_new_event LIBRARIES Carbon)
 
 # HIServices: a process that answers accessibility requests
 darling_guest_test(accessibility_server LIBRARIES ApplicationServices CoreServices CoreFoundation)
+
+# Carbon Scrap Manager over the clipboard of a second process.
+darling_guest_test(classic_foreign_scrap ARCHS i386 LIBRARIES Carbon AppKit)
+if (TEST classic_foreign_scrap_i386)
+	set_tests_properties(classic_foreign_scrap_i386 PROPERTIES RUN_SERIAL TRUE)
+endif ()
+
+# CoreGraphics offers a lazy UTF-8 view to native clipboard clients.
+darling_guest_test(coregraphics_legacy_selection LIBRARIES CoreGraphics CoreFoundation)
+foreach (arch IN ITEMS x86_64 i386)
+	if (TEST coregraphics_legacy_selection_${arch})
+		set_tests_properties(coregraphics_legacy_selection_${arch} PROPERTIES RUN_SERIAL TRUE)
+	endif ()
+endforeach ()
 
 # HIToolbox: a window has at most one activate event waiting for the program
 darling_guest_test(classic_activate_events DISPLAY ARCHS i386 LIBRARIES Carbon)
@@ -410,6 +427,7 @@ foreach (entry IN ITEMS
 		"appkit_textview_marked_undo|cocotron/tests/appkit-textview-marked-undo.m|AppKit|DISPLAY"
 		"appkit_textview_character_steps|cocotron/tests/appkit-textview-character-steps.m|AppKit|DISPLAY"
 		"appkit_table_modifier_clicks|cocotron/tests/appkit-table-modifier-clicks.m|AppKit|DISPLAY"
+		"appkit_table_type_select|cocotron/tests/appkit-table-type-select.m|AppKit|DISPLAY"
 		"appkit_tab_view_controller|cocotron/tests/appkit-tab-view-controller.m|AppKit|DISPLAY"
 		"appkit_tab_view_controller_window|cocotron/tests/appkit-tab-view-controller-window.m|AppKit|DISPLAY"
 		"appkit_tab_view_controller_toolbar|cocotron/tests/appkit-tab-view-controller-toolbar.m|AppKit|DISPLAY"
@@ -2054,6 +2072,32 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET PhotosUI_macOS AND DARLING_ARCHS_64BIT)
 		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
 	endforeach()
+endif()
+
+# Folder keyboard selection through the window and both item views.
+if (TARGET Finder)
+	darling_guest_test(finder_window DISPLAY ARC ARCHS x86_64 LIBRARIES AppKit CoreServices ImageIO)
+	if (TARGET finder_window_x86_64)
+		set(folder_view_sources "${CMAKE_SOURCE_DIR}/src/Finder")
+		target_include_directories(finder_window_x86_64 PRIVATE "${folder_view_sources}")
+		target_sources(finder_window_x86_64 PRIVATE
+			"${folder_view_sources}/FinderContextMenu.m"
+			"${folder_view_sources}/FinderDirectory.m"
+			"${folder_view_sources}/FinderDrop.m"
+			"${folder_view_sources}/FinderDSStore.m"
+			"${folder_view_sources}/FinderFileOperation.m"
+			"${folder_view_sources}/FinderFolderStyle.m"
+			"${folder_view_sources}/FinderFreeformLayout.m"
+			"${folder_view_sources}/FinderIconViewController.m"
+			"${folder_view_sources}/FinderInfoPanelController.m"
+			"${folder_view_sources}/FinderInfoResourceDecoder.c"
+			"${folder_view_sources}/FinderItemActions.m"
+			"${folder_view_sources}/FinderListViewController.m"
+			"${folder_view_sources}/FinderTypeSelect.m"
+			"${folder_view_sources}/FinderOperationQueue.m"
+			"${folder_view_sources}/FinderSidebarController.m"
+			"${folder_view_sources}/FinderWindowController.m")
+	endif()
 endif()
 
 # FinderKit stub (LP64-only)
