@@ -1,7 +1,7 @@
 | SPDX-License-Identifier: GPL-3.0-only
 | Copyright (C) 2026 Lubos Dolezel
 | 'CODE' 1 of the standard filter fixture: a pure 68k application that asks for the standard filter procedure (GetStdFilterProc), calls it itself
-| with a Return key and with a letter, and passes it to ModalDialog with a Return key posted; what it saw goes to "SFP1.result" in its folder.
+| with a Return key and with a letter, and passes it to ModalDialog, where the test presses Return; what it saw goes to "SFP1.result" in its folder.
 	.include "stdfilter1.inc"
 	.text
 seg1_start:
@@ -54,9 +54,6 @@ main:
 	lea G_RECORD + R_LETTER(a5),a2
 	bsr filter_key
 
-	move.w #KEY_DOWN,a0
-	moveq #13,d0
-	.word _PostEvent
 	clr.w G_ITEM(a5)
 	move.l G_PROC(a5),-(sp)
 	pea G_ITEM(a5)

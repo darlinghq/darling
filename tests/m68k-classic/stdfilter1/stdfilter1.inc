@@ -13,7 +13,6 @@
 	.set _GetNewDialog, 0xA97C
 	.set _ModalDialog, 0xA991
 	.set _DialogDispatch, 0xAA68	| the selector in D0
-	.set _PostEvent, 0xA02F
 	.set _HCreate, 0xA208
 	.set _HOpen, 0xA200
 	.set _Write, 0xA003
@@ -46,7 +45,7 @@
 	.set R_RETURN, 10		| byte: what the procedure answered for a Return key
 	.set R_RETURN_ITEM, 12		| word: the item it hit
 	.set R_LETTER, 14		| byte: what it answered for the letter a
-	.set R_MODAL_ITEM, 16		| word: the item of ModalDialog with that procedure, after a posted Return
+	.set R_MODAL_ITEM, 16		| word: the item of ModalDialog with that procedure, after the user's Return
 	.set RECORD_SIZE, 18
 	.set RECORD_MAGIC, 0x53465031
 
