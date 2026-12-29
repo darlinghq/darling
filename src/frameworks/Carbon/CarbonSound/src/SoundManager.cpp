@@ -368,7 +368,8 @@ size_t outputFrames(const DoubleBuffering& db, const SndDoubleBuffer* buffer)
 // asks for several slices in a row (a sound server may) makes that depth grow. Called with ch->mutex held: whether the next one is wanted.
 bool wantsBuffer(Channel* ch)
 {
-	if (!ch->doubleBuffering || !ch->doubleBuffering->readAhead)
+	// none of a channel that is being disposed of: the application may free its buffers when that call returns
+	if (ch->disposing || !ch->doubleBuffering || !ch->doubleBuffering->readAhead)
 		return false;
 	DoubleBuffering& db = *ch->doubleBuffering;
 	return !db.ended && db.ahead.size() / 2 < db.depth * db.slice && (loadFlags(db.header.dbhBufferPtr[db.current]) & dbBufferReady);
@@ -413,7 +414,7 @@ void takeBuffer(Channel* ch)
 	db.current ^= 1;
 }
 
-// Plays the double-buffered sound into out; A buffer is played when the application has marked it ready; when
+// Plays the double-buffered sound into out; returns the frames produced. A buffer is played when the application has marked it ready; when
 // it has been played the flag is cleared and the application's routine is asked (on the callback thread) to fill it again. A buffer that
 // is not ready when its turn comes is waited for, with silence. Called with ch->mutex held.
 UInt32 renderDoubleBuffering(Channel* ch, float* out, UInt32 frames)
