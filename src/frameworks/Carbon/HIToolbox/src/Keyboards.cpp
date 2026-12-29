@@ -108,11 +108,10 @@ OSStatus KLGetKeyboardLayoutProperty(KeyboardLayoutRef iKeyboardLayout, Keyboard
 
 	if (!source)
 		return kKLInvalidKeyboardLayoutRefErr;
-	static const UInt32 kind = kKLuchrKind;
-
 	switch (iPropertyTag)
 	{
 		case kKLName:
+		case kKLLocalizedName:
 			*oValue = TISGetInputSourceProperty(source, kTISPropertyLocalizedName);
 			break;
 		case kKLuchrData:
@@ -124,10 +123,14 @@ OSStatus KLGetKeyboardLayoutProperty(KeyboardLayoutRef iKeyboardLayout, Keyboard
 			break;
 		}
 		case kKLKind:
-			*oValue = &kind;
+			// A number is returned in the pointer itself; the callers pass the address of an SInt32
+			*oValue = reinterpret_cast<const void*>(static_cast<uintptr_t>(kKLuchrKind));
 			break;
 		case kKLIdentifier:
 		case kKLKCHRData:
+		case kKLIcon:
+		case kKLGroupIdentifier:
+		case kKLLanguageCode:
 			// A backend Unicode layout has no classic resource ID or KCHR data.
 			break;
 		default:

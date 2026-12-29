@@ -12,6 +12,8 @@ int main(void)
 	KeyboardLayoutRef current = NULL, layout = NULL;
 	const void* value = NULL;
 
+	// the tag numbers of the public header
+	CHECK(kKLuchrData == 1 && kKLIdentifier == 2 && kKLLocalizedName == 4 && kKLName == 5 && kKLKind == 7);
 	CHECK(KLGetKeyboardLayoutCount(&count) == noErr && count >= 0);
 	CHECK(KLGetKeyboardLayoutCount(NULL) != noErr);
 	CHECK(KLGetKeyboardLayoutAtIndex(count, &layout) != noErr);
@@ -25,6 +27,8 @@ int main(void)
 			CHECK(KLGetKeyboardLayoutProperty(current, kKLName, &value) == noErr && value);
 			if (value)
 				CHECK(KLGetKeyboardLayoutWithName(value, &layout) == noErr && layout);
+			// the kind is a number returned in the pointer itself
+			CHECK(KLGetKeyboardLayoutProperty(current, kKLKind, &value) == noErr && (uintptr_t) value <= kKLKCHRuchrKind);
 			CHECK(KLGetKeyboardLayoutProperty(current, (KeyboardLayoutPropertyTag) 1234567, &value) != noErr);
 			CHECK(KLSetCurrentKeyboardLayout(current) == noErr);
 		}

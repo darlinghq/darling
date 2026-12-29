@@ -26,11 +26,15 @@ typedef SInt32 KeyboardLayoutIdentifier;
 typedef UInt32 KeyboardLayoutPropertyTag;
 
 enum {
-	kKLIdentifier = 0,
-	kKLName = 1,
-	kKLKCHRData = 2,
-	kKLuchrData = 3,
-	kKLKind = 4,
+	kKLKCHRData = 0,
+	kKLuchrData = 1,
+	kKLIdentifier = 2,
+	kKLIcon = 3,
+	kKLLocalizedName = 4,
+	kKLName = 5,
+	kKLGroupIdentifier = 6,
+	kKLKind = 7,
+	kKLLanguageCode = 9,
 };
 enum {
 	kKLKCHRKind = 0,
