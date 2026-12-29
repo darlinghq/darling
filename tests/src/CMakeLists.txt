@@ -4746,6 +4746,9 @@ if (TARGET swiftNotesSiriUI)
 	darling_swift_framework_test(notessiriui_swift NotesSiriUI SWIFTUI)
 endif()
 
+# GameKit: authentication of a player who cannot sign in
+darling_guest_test(gamekit_authenticate LIBRARIES GameKit)
+
 # VideoToolbox: the frames that a compression session holds back
 darling_guest_test(videotoolbox_encoder_delay LIBRARIES VideoToolbox CoreMedia CoreVideo CoreFoundation)
 
