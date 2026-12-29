@@ -582,3 +582,220 @@ NSNotificationName const NEVPNConfigurationChangeNotification = @"com.apple.netw
 }
 
 @end
+
+@interface NEVPNConnection ()
+- (instancetype)_initWithManager:(NEVPNManager *)manager;
+- (void)_setStatus:(NEVPNStatus)status;
+@end
+
+@implementation NEVPNConnection {
+	NEVPNStatus _status;
+}
+
+- (instancetype)_initWithManager:(NEVPNManager *)manager
+{
+	if (!(self = [super init]))
+		return nil;
+	_manager = manager;
+	_status = NEVPNStatusInvalid;
+	return self;
+}
+
+- (NEVPNStatus)status
+{
+	@synchronized(self) {
+		return _status;
+	}
+}
+
+- (void)_setStatus:(NEVPNStatus)status
+{
+	BOOL changed = NO;
+	@synchronized(self) {
+		if (_status != status) {
+			_status = status;
+			changed = YES;
+		}
+	}
+	if (changed)
+		[[NSNotificationCenter defaultCenter] postNotificationName:NEVPNStatusDidChangeNotification object:self];
+}
+
+- (BOOL)startVPNTunnelAndReturnError:(NSError * _Nullable * _Nullable)error
+{
+	return [self startVPNTunnelWithOptions:nil andReturnError:error];
+}
+
+- (BOOL)startVPNTunnelWithOptions:(NSDictionary<NSString *, NSObject *> *)options
+                   andReturnError:(NSError * _Nullable * _Nullable)error
+{
+	(void)options;
+	NEVPNManager *mgr = _manager;
+	NEVPNError code = NEVPNErrorConnectionFailed;
+	if (!mgr || !mgr.protocolConfiguration || self.status == NEVPNStatusInvalid)
+		code = NEVPNErrorConfigurationInvalid;
+	else if (!mgr.isEnabled)
+		code = NEVPNErrorConfigurationDisabled;
+	if (error)
+		*error = [NSError errorWithDomain:NEVPNErrorDomain code:code userInfo:nil];
+	return NO;
+}
+
+- (void)stopVPNTunnel
+{
+}
+
+@end
+
+@implementation NEVPNManager {
+	dispatch_queue_t _queue;
+	BOOL _enabled;
+	BOOL _onDemandEnabled;
+	NSString *_localizedDescription;
+	NEVPNProtocol *_protocolConfiguration;
+	NSArray<NEOnDemandRule *> *_onDemandRules;
+	BOOL _hasSaved;
+	BOOL _savedEnabled;
+	BOOL _savedOnDemandEnabled;
+	NSString *_savedDescription;
+	NEVPNProtocol *_savedProtocol;
+	NSArray<NEOnDemandRule *> *_savedOnDemandRules;
+}
+
++ (NEVPNManager *)sharedManager
+{
+	static NEVPNManager *shared;
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{
+		shared = [[NEVPNManager alloc] _initShared];
+	});
+	return shared;
+}
+
+- (instancetype)_initShared
+{
+	if (!(self = [super init]))
+		return nil;
+	_queue = dispatch_queue_create("org.darlinghq.NetworkExtension.NEVPNManager", DISPATCH_QUEUE_SERIAL);
+	// macOS 26 [NEVPNManager sharedManager].isEnabled defaults to YES before preferences are saved.
+	_enabled = YES;
+	_connection = [[NEVPNConnection alloc] _initWithManager:self];
+	return self;
+}
+
+- (BOOL)isEnabled { @synchronized(self) { return _enabled; } }
+- (void)setEnabled:(BOOL)enabled { @synchronized(self) { _enabled = enabled; } }
+
+- (BOOL)isOnDemandEnabled { @synchronized(self) { return _onDemandEnabled; } }
+- (void)setOnDemandEnabled:(BOOL)onDemandEnabled { @synchronized(self) { _onDemandEnabled = onDemandEnabled; } }
+
+- (NSString *)localizedDescription { @synchronized(self) { return _localizedDescription; } }
+- (void)setLocalizedDescription:(NSString *)localizedDescription { @synchronized(self) { _localizedDescription = [localizedDescription copy]; } }
+
+- (NEVPNProtocol *)protocolConfiguration { @synchronized(self) { return _protocolConfiguration; } }
+- (void)setProtocolConfiguration:(NEVPNProtocol *)protocolConfiguration { @synchronized(self) { _protocolConfiguration = protocolConfiguration; } }
+
+- (NSArray<NEOnDemandRule *> *)onDemandRules { @synchronized(self) { return _onDemandRules; } }
+- (void)setOnDemandRules:(NSArray<NEOnDemandRule *> *)onDemandRules { @synchronized(self) { _onDemandRules = [onDemandRules copy]; } }
+
+- (NEVPNProtocol *)protocol
+{
+	return self.protocolConfiguration;
+}
+
+- (void)setProtocol:(NEVPNProtocol *)protocol
+{
+	self.protocolConfiguration = protocol;
+}
+
+- (void)loadFromPreferencesWithCompletionHandler:(void (^)(NSError * _Nullable))completionHandler
+{
+	dispatch_async(_queue, ^{
+		@synchronized(self) {
+			if (self->_hasSaved) {
+				self->_enabled = self->_savedEnabled;
+				self->_onDemandEnabled = self->_savedOnDemandEnabled;
+				self->_localizedDescription = [self->_savedDescription copy];
+				self->_protocolConfiguration = [self->_savedProtocol copy];
+				self->_onDemandRules = self->_savedOnDemandRules
+					? [[NSArray alloc] initWithArray:self->_savedOnDemandRules copyItems:YES]
+					: nil;
+			}
+		}
+		if (completionHandler) {
+			dispatch_async(dispatch_get_main_queue(), ^{
+				completionHandler(nil);
+			});
+		}
+	});
+}
+
+- (void)saveToPreferencesWithCompletionHandler:(void (^)(NSError * _Nullable))completionHandler
+{
+	BOOL enabled;
+	BOOL onDemandEnabled;
+	NSString *desc;
+	NEVPNProtocol *proto;
+	NSArray<NEOnDemandRule *> *rules;
+	@synchronized(self) {
+		enabled = _enabled;
+		onDemandEnabled = _onDemandEnabled;
+		desc = [_localizedDescription copy];
+		proto = [_protocolConfiguration copy];
+		rules = _onDemandRules
+			? [[NSArray alloc] initWithArray:_onDemandRules copyItems:YES]
+			: nil;
+	}
+	dispatch_async(_queue, ^{
+		if (!proto) {
+			if (completionHandler) {
+				NSError *err = [NSError errorWithDomain:NEVPNErrorDomain code:NEVPNErrorConfigurationInvalid userInfo:nil];
+				dispatch_async(dispatch_get_main_queue(), ^{
+					completionHandler(err);
+				});
+			}
+			return;
+		}
+		@synchronized(self) {
+			self->_hasSaved = YES;
+			self->_savedEnabled = enabled;
+			self->_savedOnDemandEnabled = onDemandEnabled;
+			self->_savedDescription = desc;
+			self->_savedProtocol = proto;
+			self->_savedOnDemandRules = rules;
+		}
+		dispatch_async(dispatch_get_main_queue(), ^{
+			[self->_connection _setStatus:NEVPNStatusDisconnected];
+			[[NSNotificationCenter defaultCenter] postNotificationName:NEVPNConfigurationChangeNotification object:self];
+			if (completionHandler)
+				completionHandler(nil);
+		});
+	});
+}
+
+- (void)removeFromPreferencesWithCompletionHandler:(void (^)(NSError * _Nullable))completionHandler
+{
+	dispatch_async(_queue, ^{
+		@synchronized(self) {
+			self->_hasSaved = NO;
+			self->_savedEnabled = YES;
+			self->_savedOnDemandEnabled = NO;
+			self->_savedDescription = nil;
+			self->_savedProtocol = nil;
+			self->_savedOnDemandRules = nil;
+			self->_enabled = YES;
+			self->_onDemandEnabled = NO;
+			self->_localizedDescription = nil;
+			self->_protocolConfiguration = nil;
+			self->_onDemandRules = nil;
+		}
+		dispatch_async(dispatch_get_main_queue(), ^{
+			[self->_connection _setStatus:NEVPNStatusInvalid];
+			[[NSNotificationCenter defaultCenter] postNotificationName:NEVPNConfigurationChangeNotification object:self];
+			if (completionHandler)
+				completionHandler(nil);
+		});
+	});
+}
+
+@end
