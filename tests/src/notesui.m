@@ -19,15 +19,31 @@ static void expect(BOOL ok, const char *what)
 static void checkMethods(void)
 {
 	expect([[ICTextStyle defaultTextStyles] isEqual:[NSArray array]], "default text styles");
-	expect([ICMentionNotificationController sharedController] != nil && [ICMentionNotificationController sharedController] == [ICMentionNotificationController sharedController], "mention notification controller");
-	expect([ICCollaborationController sharedInstance] != nil && [ICCollaborationController sharedInstance] == [ICCollaborationController sharedInstance], "collaboration controller");
-	expect([ICAttachmentPreviewGenerator sharedGenerator] != nil && [ICAttachmentPreviewGenerator sharedGenerator] == [ICAttachmentPreviewGenerator sharedGenerator], "preview generator");
+	ICMentionNotificationController *mentions = [ICMentionNotificationController sharedController];
+	expect(mentions != nil && mentions == [ICMentionNotificationController sharedController], "mention notification controller");
+	[mentions listenForReachabilityChange];
+	ICCollaborationController *collab = [ICCollaborationController sharedInstance];
+	expect(collab != nil && collab == [ICCollaborationController sharedInstance], "collaboration controller");
+	id collabDelegate = [[[NSObject alloc] init] autorelease];
+	id analyticsDelegate = [[[NSObject alloc] init] autorelease];
+	[collab setCollaborationControllerDelegate:collabDelegate];
+	[collab setCollaborationAnalyticsDelegate:analyticsDelegate];
+	expect([collab valueForKey:@"collaborationControllerDelegate"] == collabDelegate && [collab valueForKey:@"collaborationAnalyticsDelegate"] == analyticsDelegate, "collaboration delegates kept");
+	[collab setCollaborationControllerDelegate:nil];
+	[collab setCollaborationAnalyticsDelegate:nil];
+	expect([collab valueForKey:@"collaborationControllerDelegate"] == nil && [collab valueForKey:@"collaborationAnalyticsDelegate"] == nil, "collaboration delegates cleared");
+	ICAttachmentPreviewGenerator *generator = [ICAttachmentPreviewGenerator sharedGenerator];
+	expect(generator != nil && generator == [ICAttachmentPreviewGenerator sharedGenerator], "preview generator");
+	[generator generateMissingOrOutdatedAttachmentMetaDataIfNeededInContext:nil];
 
 	ICNoteSectionIdentifier *section = [[[ICNoteSectionIdentifier alloc] initWithNoteSectionType:3] autorelease];
 	expect([[section valueForKey:@"noteSectionType"] integerValue] == 3, "section type is kept");
 	id context = [[[NSObject alloc] init] autorelease];
-	id indexer = [[[ICInvitationsCoreDataIndexer alloc] initWithModernManagedObjectContext:context sectionIdentifier:section] autorelease];
+	ICInvitationsCoreDataIndexer *indexer = [[[ICInvitationsCoreDataIndexer alloc] initWithModernManagedObjectContext:context sectionIdentifier:section] autorelease];
 	expect([indexer valueForKey:@"modernManagedObjectContext"] == context && [indexer valueForKey:@"sectionIdentifier"] == section, "indexer arguments are kept");
+	[indexer setShouldIncludeOutlineParentItems:YES];
+	[indexer setDelegate:section];
+	expect([[indexer valueForKey:@"shouldIncludeOutlineParentItems"] boolValue] && [indexer valueForKey:@"delegate"] == section, "indexer options and delegate kept");
 	id controller = [[[ICManagedObjectContextChangeController alloc] initWithDelegate:section] autorelease];
 	expect([controller valueForKey:@"delegate"] == section, "delegate is kept");
 
@@ -37,6 +53,40 @@ static void checkMethods(void)
 	expect([fonts convertFont:font toHaveTrait:NSBoldFontMask] != nil, "font trait");
 	expect([font ic_fontWithSingleLineA] == font, "single line a");
 	[NSImage ic_cacheSystemImages];
+	expect([NSImage ic_systemImageNamed:@"plus"] != nil, "system image named");
+	expect([NSImage ic_systemImageNamed:@""] == nil, "empty system image name");
+	expect([NSImage ic_systemImageNamed:nil] == nil, "nil system image name");
+
+	NSView *parent = [[[NSView alloc] initWithFrame:NSMakeRect(0, 0, 20, 20)] autorelease];
+	NSView *child = [[[NSView alloc] initWithFrame:NSMakeRect(0, 0, 5, 5)] autorelease];
+	[child ic_addAnchorsToFillSuperview];
+	expect([child translatesAutoresizingMaskIntoConstraints], "anchors no-op without superview");
+	[parent addSubview:child];
+	[child ic_addAnchorsToFillSuperview];
+	NSArray *constraints = [parent constraints];
+	unsigned int edges = 0;
+	for (NSLayoutConstraint *c in constraints) {
+		BOOL matched = ([c firstItem] == child && [c secondItem] == parent)
+			|| ([c firstItem] == parent && [c secondItem] == child);
+		if (matched && [c firstAttribute] == [c secondAttribute]) {
+			if ([c firstAttribute] == NSLayoutAttributeLeading)
+				edges |= 1u << 0;
+			else if ([c firstAttribute] == NSLayoutAttributeTrailing)
+				edges |= 1u << 1;
+			else if ([c firstAttribute] == NSLayoutAttributeTop)
+				edges |= 1u << 2;
+			else if ([c firstAttribute] == NSLayoutAttributeBottom)
+				edges |= 1u << 3;
+		}
+	}
+	expect(![child translatesAutoresizingMaskIntoConstraints] && [constraints count] == 4 && edges == 0xFu, "anchors fill all four edges of superview");
+
+	NSMenu *menu = [[[NSMenu alloc] initWithTitle:@""] autorelease];
+	NSMenuItem *firstItem = [[[NSMenuItem alloc] initWithTitle:@"First" action:NULL keyEquivalent:@""] autorelease];
+	NSMenuItem *secondItem = [[[NSMenuItem alloc] initWithTitle:@"Second" action:NULL keyEquivalent:@""] autorelease];
+	[menu ic_addItems:[NSArray arrayWithObjects:firstItem, secondItem, nil]];
+	[menu ic_addItems:nil];
+	expect([[menu itemArray] count] == 2 && [menu itemAtIndex:0] == firstItem && [menu itemAtIndex:1] == secondItem, "menu adds items");
 
 	ICCollapsibleActivityView *view = [[[NSClassFromString(@"ICCollapsibleActivityView") alloc] initWithFrame:NSMakeRect(0, 0, 10, 10)] autorelease];
 	expect([view isKindOfClass:[NSView class]] && !view.collapsed && !view.hidden, "collapsible view starts shown");

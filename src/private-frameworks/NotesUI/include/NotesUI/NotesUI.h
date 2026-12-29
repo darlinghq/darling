@@ -39,6 +39,7 @@ __attribute__((visibility("default")))
 __attribute__((visibility("default")))
 @interface ICAttachmentPreviewGenerator : NSObject
 + (instancetype)sharedGenerator;
+- (void)generateMissingOrOutdatedAttachmentMetaDataIfNeededInContext:(id)context;
 @end
 
 __attribute__((visibility("default")))
@@ -76,6 +77,9 @@ __attribute__((visibility("default")))
 __attribute__((visibility("default")))
 @interface ICCollaborationController : NSObject
 + (instancetype)sharedInstance;
+// Delegates are not retained.
+- (void)setCollaborationControllerDelegate:(id)delegate;
+- (void)setCollaborationAnalyticsDelegate:(id)delegate;
 @end
 
 __attribute__((visibility("default")))
@@ -125,6 +129,9 @@ __attribute__((visibility("default")))
 __attribute__((visibility("default")))
 @interface ICInvitationsCoreDataIndexer : ICCoreDataIndexer
 - (instancetype)initWithModernManagedObjectContext:(NSManagedObjectContext *)context sectionIdentifier:(id)sectionIdentifier;
+- (void)setShouldIncludeOutlineParentItems:(BOOL)shouldInclude;
+// The delegate is not retained.
+- (void)setDelegate:(id)delegate;
 @end
 
 __attribute__((visibility("default")))
@@ -192,6 +199,7 @@ __attribute__((visibility("default")))
 __attribute__((visibility("default")))
 @interface ICMentionNotificationController : NSObject
 + (instancetype)sharedController;
+- (void)listenForReachabilityChange;
 @end
 
 __attribute__((visibility("default")))
@@ -331,10 +339,19 @@ __attribute__((visibility("default")))
 
 @interface NSImage (ICSystemImages)
 + (void)ic_cacheSystemImages;
++ (instancetype)ic_systemImageNamed:(NSString *)name;
 @end
 
 @interface NSFont (ICSingleLineA)
 - (NSFont *)ic_fontWithSingleLineA;
+@end
+
+@interface NSView (ICAnchors)
+- (void)ic_addAnchorsToFillSuperview;
+@end
+
+@interface NSMenu (ICItems)
+- (void)ic_addItems:(NSArray *)items;
 @end
 
 #endif

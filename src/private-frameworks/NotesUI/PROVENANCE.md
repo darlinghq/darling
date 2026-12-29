@@ -169,3 +169,9 @@ Added from the list of methods that Notes was seen to call in a guest run. The n
 | `ic_cacheSystemImages` (`NSImage`) | GUESS: nothing |
 | `ic_fontWithSingleLineA` (`NSFont`) | GUESS: returns the font itself. Darling's `+fontWithDescriptor:size:` drops font feature settings |
 | `setCollapsed:` | GUESS: the receiver is `ICCollapsibleActivityView`, a class that Notes' nib names, here an `NSView` subclass that hides itself. It is not exported |
+| `listenForReachabilityChange` (`ICMentionNotificationController`), `generateMissingOrOutdatedAttachmentMetaDataIfNeededInContext:` (`ICAttachmentPreviewGenerator`) | GUESS: do nothing |
+| `setCollaborationControllerDelegate:`, `setCollaborationAnalyticsDelegate:` (`ICCollaborationController`), `setDelegate:` (`ICInvitationsCoreDataIndexer`) | GUESS: unretained delegate setters |
+| `setShouldIncludeOutlineParentItems:` (`ICInvitationsCoreDataIndexer`) | GUESS: stores a `BOOL` flag |
+| `ic_systemImageNamed:` (`NSImage`) | delegates to `+imageWithSystemSymbolName:accessibilityDescription:` (`nil` description); `nil` for a `nil` name |
+| `ic_addAnchorsToFillSuperview` (`NSView`) | disables autoresizing mask translation and activates leading, trailing, top and bottom constraints to `superview` (no-op without a superview) |
+| `ic_addItems:` (`NSMenu`) | adds each item in the array to the menu in order |

@@ -35,6 +35,11 @@
 
 @implementation ICAttachmentPreviewGenerator
 IC_SHARED(sharedGenerator)
+
+- (void)generateMissingOrOutdatedAttachmentMetaDataIfNeededInContext:(id)context
+{
+	(void)context;
+}
 @end
 
 @implementation ICAudioController
@@ -61,8 +66,21 @@ IC_SHARED(sharedGenerator)
 @implementation ICCalculatePreviewBehaviorMenu
 @end
 
-@implementation ICCollaborationController
+@implementation ICCollaborationController {
+	id _collaborationControllerDelegate;
+	id _collaborationAnalyticsDelegate;
+}
 IC_SHARED(sharedInstance)
+
+- (void)setCollaborationControllerDelegate:(id)delegate
+{
+	_collaborationControllerDelegate = delegate;
+}
+
+- (void)setCollaborationAnalyticsDelegate:(id)delegate
+{
+	_collaborationAnalyticsDelegate = delegate;
+}
 @end
 
 @implementation ICCollaboratorAvatarsView
@@ -101,6 +119,8 @@ IC_SHARED(sharedInstance)
 @implementation ICInvitationsCoreDataIndexer {
 	NSManagedObjectContext *_modernManagedObjectContext;
 	id _sectionIdentifier;
+	BOOL _shouldIncludeOutlineParentItems;
+	id _delegate;
 }
 
 - (instancetype)initWithModernManagedObjectContext:(NSManagedObjectContext *)context sectionIdentifier:(id)sectionIdentifier
@@ -110,6 +130,16 @@ IC_SHARED(sharedInstance)
 		_sectionIdentifier = [sectionIdentifier retain];
 	}
 	return self;
+}
+
+- (void)setShouldIncludeOutlineParentItems:(BOOL)shouldInclude
+{
+	_shouldIncludeOutlineParentItems = shouldInclude;
+}
+
+- (void)setDelegate:(id)delegate
+{
+	_delegate = delegate;
 }
 
 - (void)dealloc
@@ -176,6 +206,10 @@ IC_SHARED(sharedInstance)
 
 @implementation ICMentionNotificationController
 IC_SHARED(sharedController)
+
+- (void)listenForReachabilityChange
+{
+}
 @end
 
 @implementation ICMoveAlertUtilities
@@ -303,6 +337,13 @@ IC_SHARED(sharedController)
 + (void)ic_cacheSystemImages
 {
 }
+
++ (instancetype)ic_systemImageNamed:(NSString *)name
+{
+	if (name == nil)
+		return nil;
+	return [self imageWithSystemSymbolName:name accessibilityDescription:nil];
+}
 @end
 
 @implementation NSFont (ICSingleLineA)
@@ -310,5 +351,30 @@ IC_SHARED(sharedController)
 - (NSFont *)ic_fontWithSingleLineA
 {
 	return self;
+}
+@end
+
+@implementation NSView (ICAnchors)
+- (void)ic_addAnchorsToFillSuperview
+{
+	NSView *superview = [self superview];
+	if (superview == nil)
+		return;
+	[self setTranslatesAutoresizingMaskIntoConstraints:NO];
+	[NSLayoutConstraint activateConstraints:[NSArray arrayWithObjects:
+		[[self leadingAnchor] constraintEqualToAnchor:[superview leadingAnchor]],
+		[[self trailingAnchor] constraintEqualToAnchor:[superview trailingAnchor]],
+		[[self topAnchor] constraintEqualToAnchor:[superview topAnchor]],
+		[[self bottomAnchor] constraintEqualToAnchor:[superview bottomAnchor]],
+		nil]];
+}
+@end
+
+@implementation NSMenu (ICItems)
+- (void)ic_addItems:(NSArray *)items
+{
+	for (NSMenuItem *item in items) {
+		[self addItem:item];
+	}
 }
 @end
