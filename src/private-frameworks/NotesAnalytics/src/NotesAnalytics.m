@@ -56,8 +56,39 @@ NSString *const kICNASubtrackerNameDeleteDecisionController = @"kICNASubtrackerN
 @implementation ICNAOptedInObject
 @end
 
-@implementation ICNASnapshotBackgroundTask
+@implementation ICNASnapshotBackgroundTask {
+	id _analyticsController;
+	id _eventReporter;
+	id _snapshotReporter;
+}
+
+- (instancetype)initWithAnalyticsController:(id)controller eventReporter:(id)eventReporter snapshotReporter:(id)snapshotReporter
+{
+	if ((self = [super init])) {
+		_analyticsController = [controller retain];
+		_eventReporter = [eventReporter retain];
+		_snapshotReporter = [snapshotReporter retain];
+	}
+	return self;
+}
+
+- (void)dealloc
+{
+	[_analyticsController release];
+	[_eventReporter release];
+	[_snapshotReporter release];
+	[super dealloc];
+}
 @end
 
 @implementation ICNASnapshotReporter
++ (instancetype)sharedReporter
+{
+	static id instance;
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{
+		instance = [[self alloc] init];
+	});
+	return instance;
+}
 @end

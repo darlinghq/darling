@@ -37,10 +37,12 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface ICNASnapshotBackgroundTask : NSObject
+- (instancetype)initWithAnalyticsController:(id)controller eventReporter:(id)eventReporter snapshotReporter:(id)snapshotReporter;
 @end
 
 __attribute__((visibility("default")))
 @interface ICNASnapshotReporter : NSObject
++ (instancetype)sharedReporter;
 @end
 
 #endif
