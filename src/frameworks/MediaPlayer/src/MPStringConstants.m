@@ -64,3 +64,4 @@ NSString *const MPModelRelationshipPodcastEpisodePodcast = @"MPModelRelationship
 NSString *const MPMusicPlayerControllerPlaybackStateDidChangeNotification = @"MPMusicPlayerControllerPlaybackStateDidChangeNotification";
 NSString *const _MPNowPlayingCollectionInfoKeyIdentifiers = @"_MPNowPlayingCollectionInfoKeyIdentifiers";
 NSString *const _MPNowPlayingInfoPropertyiTunesStoreIdentifier = @"_MPNowPlayingInfoPropertyiTunesStoreIdentifier";
+NSString *const MPNowPlayingInfoPropertyExternalContentIdentifier = @"MPNowPlayingInfoPropertyExternalContentIdentifier";

@@ -53,6 +53,12 @@ typedef NS_ENUM(NSInteger, FinderViewStyle) {
 // Go > Enclosing Folder (Command-Up): the folder's enclosing folder, with the folder selected in it
 - (IBAction)goToEnclosingFolder:(id)sender;
 
+// Go > Go to Folder (Shift-Command-G): asks for a path and goes there
+- (IBAction)goToFolder:(id)sender;
+// Goes to the path, which may start with ~ and may be relative to the folder shown: a folder is shown in the window,
+// anything else is selected in its enclosing folder. NO if nothing is there.
+- (BOOL)goToPath:(NSString *)path;
+
 // File > Open (Command-O) and Go > Selected Item (Command-Down): each selected item, as if double-clicked
 - (IBAction)openSelection:(id)sender;
 

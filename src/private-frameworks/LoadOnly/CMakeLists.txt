@@ -8,7 +8,7 @@ set(DYLIB_COMPAT_VERSION "1.0.0")
 set(DYLIB_CURRENT_VERSION "1.0.0")
 set(DARLING_LIB_64BIT_ONLY TRUE)
 
-foreach (name IN ITEMS NewsDaemon ProactiveEventTracker ShareKit TVAppServices)
+foreach (name IN ITEMS AppStoreDaemon NewsDaemon ProactiveEventTracker ShareKit TVAppServices)
 	add_framework(${name}
 		CURRENT_VERSION
 		PRIVATE
@@ -23,7 +23,7 @@ foreach (name IN ITEMS NewsDaemon ProactiveEventTracker ShareKit TVAppServices)
 endforeach()
 
 # Mac Catalyst
-foreach (name IN ITEMS ManagedConfiguration NewsKit NewsUserEvents SilexVideo SilexWeb SocialLayer)
+foreach (name IN ITEMS ManagedConfiguration NewsKit NewsUserEvents SilexVideo SilexWeb SocialLayer Weather)
 	add_framework(${name}
 		CURRENT_VERSION
 		PRIVATE

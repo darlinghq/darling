@@ -469,6 +469,18 @@ static int16_t dhook_yd(int16_t item, void *dialog, void *yd)
 	return item;
 }
 
+/* A hook that asks for the list to be rebuilt (sfHookRebuildList, 101) at its first null event */
+static int rebuilds;
+static int16_t rebuild_hook(int16_t item, void *dialog)
+{
+	(void)dialog;
+	if (item == 100 && rebuilds == 1) {
+		rebuilds = 0;
+		return 101;
+	}
+	return item;
+}
+
 /* A hook that reads the reply record the Custom call was given (it is the data pointer): what it describes at each call */
 static struct { uint8_t is_folder; uint8_t name[16]; uint32_t parent; int16_t vol; uint32_t type; } reply_seen[16];
 static int nreply_seen;
@@ -650,6 +662,20 @@ static void dialog_tests(void)
 			if (n == 0 || shown[n - 1] != cat_dir_seen[k])
 				shown[n++] = cat_dir_seen[k];
 		CHECK("a click in the folder's name goes to its parent, and so does Command-Up Arrow", n == 5 && !memcmp(shown, dirs, sizeof dirs));
+	}
+	/* a hook that answers sfHookRebuildList has the folder shown read again */
+	{
+		struct step idle[] = { { S_NULL }, { S_ITEM, 3 } };
+		int reads_without;
+
+		rebuilds = 0;
+		begin(idle, 2);
+		classic_sf_SFGetFile(0, NULL, NULL, 1, types, (void *)rebuild_hook, sf);
+		reads_without = cat_dirs_seen;
+		rebuilds = 1;
+		begin(idle, 2);
+		classic_sf_SFGetFile(0, NULL, NULL, 1, types, (void *)rebuild_hook, sf);
+		CHECK("the hook item sfHookRebuildList reads the folder again, and the dialog stays", rebuilds == 0 && cat_dirs_seen > reads_without && sf[0] == 0);
 	}
 	/* the reply of a Custom call describes the selection while its hook runs (sfFile, sfIsFolder), and (-1,-1) centers the dialog */
 	{

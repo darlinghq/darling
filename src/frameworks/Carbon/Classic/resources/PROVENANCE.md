@@ -206,8 +206,11 @@ protected bits. The launcher must not rely on any of them.
 - **WDEF-1 (own, GUESS)**: `'WDEF'` 0 and 1 are stubs of Darling's own that pop the parameters and answer 0; no System file or ROM byte was
   used. Darling draws its standard windows itself. A program that calls a standard definition for a message gets nothing drawn and `wNoHit`; the
   regions that `wCalcRgns` would set are not set by it.
-- **MDEF-1 (own, GUESS)**: `'MDEF'` 0 is a stub of Darling's own that pops the parameters and returns; no System file or ROM byte was used. Darling
-  draws its standard menus itself. A program's menu definition that calls the standard one for a message gets nothing done.
+- **MDEF-1 (own)**: the code of `'MDEF'` 0 is a five-instruction 68k stub, not Apple's definition (no System file or ROM byte was used or opened). It hands
+  the call to Darling through `_Pack0` with the selector $7FFD, which is not a selector of the List Manager package (GUESS: nothing a real System serves is
+  shadowed). The size, draw and choose messages work on the menu record, as Inside Macintosh describes them; the row height (16 pixels), the places of
+  mark, text and command key inside a row and the look of a disabled row are Darling's own (GUESS), and icons and submenu contents are not drawn. The
+  pop-up message only places the rectangle. Darling draws its own standard menus without the resource.
 - **CDEF-1 (own)**: the code of `'CDEF'` 0 is a five-instruction 68k stub, not Apple's definition (no System file or ROM byte was used or opened). It reaches Darling's standard buttons (HIToolbox Controls.c) through `_Pack0` with the selector $7FFE, which is not a selector of the List Manager package. Darling draws the title itself, so a program that patches `_DrawText` around the call to restyle the title gets the plain one.
 - **LDEF-1 (own)**: the code of `'LDEF'` 0 is a five-instruction 68k stub, not Apple's definition (no System file or ROM byte was used or opened). It
   hands the call to Darling's standard list definition (the text of the cell, hilited when selected, outlined when the list is inactive;

@@ -53,6 +53,24 @@ struct res_guard {
 	int16_t prev_ref, prev_err;
 };
 
+#ifdef CLASSIC_RUN_LOOP
+static void bind_scrap(const struct cfm_host *host, uint8_t *lowmem)
+{
+	classic_scrap_bind(lowmem);
+	if (host->find_routine) {
+		/* Start the display's clipboard bridge before the first scrap lookup. */
+		uint32_t (*main_display)(void) = (uint32_t (*)(void))host->find_routine(host->ctx, "CGMainDisplayID");
+		void (*set_refresh)(void (*)(int)) =
+			(void (*)(void (*)(int)))host->find_routine(host->ctx, "_HIClassicSetScrapRefresh");
+
+		if (main_display)
+			main_display();
+		if (set_refresh)
+			set_refresh(classic_scrap_refresh);
+	}
+}
+#endif
+
 /* 24-bit addressing: the 1-bit screen (qd.screenBits.baseAddr, a direct write to it) is a block of the display's own mapping above
    16 MiB, which the program cannot address, so the block goes in a region below 16 MiB that CoreGraphics is asked to use instead
    (_CGSDisplaySetFramebufferMemory). The region is the size of the 1-bit block: Inside Macintosh gives the rows a whole number of
@@ -831,7 +849,14 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 	l->mirror.screen_before = classic_screen_before;
 	l->mirror.screen_after = classic_screen_after;
 	classic_menus_bind(&l->env, l->img.lowmem.host);
-	classic_scrap_bind(l->img.lowmem.host);
+	bind_scrap(host, l->img.lowmem.host);
+	if (host->find_routine) {
+		void (*set_suspend_resume)(uint8_t) =
+			(void (*)(uint8_t))host->find_routine(host->ctx, "_HIClassicSetSuspendResumeEvents");
+
+		if (set_suspend_resume)
+			set_suspend_resume(!l->img.size_found || (l->img.size_flags & CLASSIC_SIZE_ACCEPT_SUSPEND_RESUME) != 0);
+	}
 	classic_print_bind(l->img.lowmem.host);
 	classic_init_bind(&l->qd, l->img.a5, l->img.lowmem.host, depth);
 	classic_init_screen();
@@ -980,6 +1005,9 @@ int classic_process_lowmem(const char *path, const struct cfm_host *host, int16_
 		fprintf(err, "LaunchCFMApp: %s: %s\n", path, e.message);
 		return 0;
 	}
+#ifdef CLASSIC_RUN_LOOP
+	bind_scrap(host, block);
+#endif
 	if (host->observe_mouse != NULL)
 		host->observe_mouse(host->ctx, classic_mouse_observe);
 	return 1;

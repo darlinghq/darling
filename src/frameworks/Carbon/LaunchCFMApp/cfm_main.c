@@ -201,6 +201,13 @@ int cfm_main(int argc, char **argv, const struct cfm_host *host, FILE *err)
 	default:
 		break;
 	}
+	if (host->find_routine != NULL) {
+		void (*set_resource_file)(int16_t) =
+			(void (*)(int16_t))host->find_routine(host->ctx, "_HIClassicSetSuspendResumeResourceFile");
+
+		if (set_resource_file != NULL)
+			set_resource_file(app_refnum != 0 ? app_refnum : -1);
+	}
 	/* a data fork that starts with a PEF container: cfrg 0, when the application has one, still says which fragment to run */
 	if (!ppc.found && app_refnum != 0) {
 		status = classic_ppc_application(path, host, &ppc, err);

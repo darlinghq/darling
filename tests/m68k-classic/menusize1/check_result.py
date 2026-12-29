@@ -13,10 +13,11 @@ try:
     data = open(path, "rb").read()
 except OSError:
     data = b""
-if len(data) != 16:
-    bad.append("the result record is %d bytes, not 16 (the application did not reach its end)" % len(data))
+if len(data) != 20:
+    bad.append("the result record is %d bytes, not 20 (the application did not reach its end)" % len(data))
 else:
     magic, cw, ch, mw, mh, result = struct.unpack(">4shhhhh", data[:14])
+    pw, ph = struct.unpack(">hh", data[16:20])
     if magic != b"MSZ1":
         bad.append("bad magic %r" % magic)
     if result != 0:
@@ -25,6 +26,8 @@ else:
         bad.append("the menu GetMenu made has the size %d x %d" % (mw, mh))
     if (cw, ch) != (mw, mh):
         bad.append("CalcMenuSize left a copy of the menu's record at %d x %d, not %d x %d" % (cw, ch, mw, mh))
+    if (pw, ph) != (mw, mh):
+        bad.append("CalcMenuSize on the purgeable copy gave %d x %d, not %d x %d" % (pw, ph, mw, mh))
 if bad:
     print("FAIL: menusize1")
     for b in bad:

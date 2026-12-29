@@ -25,6 +25,11 @@ EMAILADDRESSING_EXPORT
 @interface EAEmailAddressParser : NSObject
 @end
 
+@interface EAEmailAddressParser (Parsing)
++ (NSString *)rawAddressFromFullAddress:(NSString *)fullAddress;
++ (NSString *)addressDomainFromAddress:(NSString *)address;
+@end
+
 EMAILADDRESSING_EXPORT
 @interface EAEmailAddressSet : NSMutableSet
 @end

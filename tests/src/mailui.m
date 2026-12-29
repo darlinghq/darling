@@ -532,9 +532,10 @@ static int check_macho(const uint8_t *base, size_t sz)
 				if (ends_with(nm, "/libSystem.B.dylib") || strcmp(nm, "libSystem.B.dylib") == 0) ++has_sys;
 				else if (ends_with(nm, "/libobjc.A.dylib") || strcmp(nm, "libobjc.A.dylib") == 0) ++has_objc;
 				else if (strstr(nm, "/Foundation.framework/") && ends_with(nm, "/Foundation")) ++has_fnd;
-				else if (strstr(nm, "/AppKit.framework/") && ends_with(nm, "/AppKit")) ++has_ext;
-				else if (strstr(nm, "/MailSupport.framework/") && ends_with(nm, "/MailSupport")) ++has_ext;
-				else if (strstr(nm, "/OnBoardingKit.framework/") && ends_with(nm, "/OnBoardingKit")) ++has_ext;
+				else if (strstr(nm, "/AppKit.framework/") && ends_with(nm, "/AppKit")) has_ext |= 1u << 0;
+				else if (strstr(nm, "/MailSupport.framework/") && ends_with(nm, "/MailSupport")) has_ext |= 1u << 1;
+				else if (strstr(nm, "/OnBoardingKit.framework/") && ends_with(nm, "/OnBoardingKit")) has_ext |= 1u << 2;
+				else if (strstr(nm, "/WebKit.framework/") && ends_with(nm, "/WebKit")) has_ext |= 1u << 3;
 				else { fprintf(stderr, "FAIL macho: unexpected dep %s\n", nm); ++f; }
 			}
 		} else if (lc->cmd == LC_SYMTAB && lc->cmdsize >= sizeof(st)) { ++sym_n; memcpy(&st, lc, sizeof(st)); }
@@ -548,8 +549,8 @@ static int check_macho(const uint8_t *base, size_t sz)
 		}
 		off += lc->cmdsize;
 	}
-	if (off != mh->sizeofcmds || id_n != 1 || extra_n != 0 || load_n != 6 || has_sys != 1 || has_objc != 1 ||
-	    has_fnd != 1 || has_ext != 3 || sym_n != 1 || dysym_n != 1 || (swift_dep && !swift_n) || csig_n != 1 || csig_ok != 1) {
+	if (off != mh->sizeofcmds || id_n != 1 || extra_n != 0 || load_n != 7 || has_sys != 1 || has_objc != 1 ||
+	    has_fnd != 1 || has_ext != 0xFu || sym_n != 1 || dysym_n != 1 || (swift_dep && !swift_n) || csig_n != 1 || csig_ok != 1) {
 		fprintf(stderr, "FAIL macho: id=%u load=%u(%u,%u,%u,%u) extra=%u nextdef=%u csig=%u/%u\n",
 		        id_n, load_n, has_sys, has_objc, has_fnd, has_ext, extra_n, nextdef, csig_ok, csig_n);
 		return f + 1;
@@ -773,6 +774,15 @@ int main(void)
 		[list release];
 		NSImage *flag = [NSClassFromString(@"MUIFlagIconFactory") iconForFlag:1];
 		if (![flag isKindOfClass:[NSImage class]] || ![flag isTemplate]) { fprintf(stderr, "FAIL icon of a flag\n"); ++f; }
+		// MailUI loads WebKit, so MailSupport finds the class of the web view configuration here.
+		Class factory = NSClassFromString(@"MSWebKitWebViewConfigurationFactory"), poolClass = NSClassFromString(@"WKProcessPool");
+		id first = [factory performSelector:NSSelectorFromString(@"commonWebViewConfiguration")];
+		id second = [factory performSelector:NSSelectorFromString(@"commonWebViewConfiguration")];
+		if (![first isKindOfClass:NSClassFromString(@"WKWebViewConfiguration")] || !second || first == second) { fprintf(stderr, "FAIL web view configuration\n"); ++f; }
+		id pool = [poolClass performSelector:NSSelectorFromString(@"mui_processPool")];
+		if (![pool isKindOfClass:poolClass] || pool != [poolClass performSelector:NSSelectorFromString(@"mui_processPool")]) { fprintf(stderr, "FAIL process pool\n"); ++f; }
+		id prefix = [poolClass performSelector:NSSelectorFromString(@"mui_remoteContentProxySchemePrefix")];
+		if (![prefix isKindOfClass:[NSString class]] || [prefix length] == 0) { fprintf(stderr, "FAIL scheme prefix\n"); ++f; }
 		int classes = 0;
 		for (int i = 0; i < kExpectedCount; ++i) {
 			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) continue;

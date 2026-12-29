@@ -10,6 +10,7 @@
 
 #import <Foundation/Foundation.h>
 #import <MailCore/MailCore.h>
+#include <dispatch/dispatch.h>
 #include <dlfcn.h>
 #include <mach-o/getsect.h>
 #include <errno.h>
@@ -644,10 +645,38 @@ int main(void)
 		const char *subsystem = MCLogSubsystem();
 		if (!subsystem || strcmp(subsystem, "com.apple.mail")) { fprintf(stderr, "FAIL MCLogSubsystem\n"); ++f; }
 		if (MCUnifiedFractionDoneIndeterminateValue != -1.0 || MCUnifiedFractionDoneInvisibleValue != 2.0) { fprintf(stderr, "FAIL C constants\n"); ++f; }
-		for (NSArray *shared in @[@[@"MCDisplayNameManager", @"sharedInstance"], @[@"MCProgressManager", @"sharedInstance"]]) {
+		for (NSArray *shared in @[@[@"MCDisplayNameManager", @"sharedInstance"], @[@"MCProgressManager", @"sharedInstance"], @[@"MCSharedPreferencesController", @"sharedInstance"]]) {
 			Class cls = NSClassFromString(shared[0]); id object = [cls performSelector:NSSelectorFromString(shared[1])];
 			if (![object isKindOfClass:cls] || object != [cls performSelector:NSSelectorFromString(shared[1])]) { fprintf(stderr, "FAIL shared %s\n", [shared[0] UTF8String]); ++f; }
 		}
+		MCActivityMonitor *mon = [MCActivityMonitor currentMonitor];
+		if (![mon isKindOfClass:[MCActivityMonitor class]] || mon != [MCActivityMonitor currentMonitor] ||
+		    ![mon respondsToSelector:@selector(postActivityStarting)] ||
+		    ![mon respondsToSelector:@selector(postActivityFinished)]) { fprintf(stderr, "FAIL currentMonitor\n"); ++f; }
+		NSMutableString *taskName = [NSMutableString stringWithString:@"Compose"];
+		[mon setTaskName:taskName];
+		[taskName appendString:@"-mutated"];
+		[mon setPriority:7];
+		[mon setCanBeCancelled:YES];
+		[mon postActivityStarting];
+		[mon postActivityFinished];
+		if (![[mon taskName] isEqualToString:@"Compose"] || [mon priority] != 7 || ![mon canBeCancelled]) { fprintf(stderr, "FAIL monitor properties\n"); ++f; }
+		__block MCActivityMonitor *otherMon = nil;
+		dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+		dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+			@autoreleasepool {
+				otherMon = [[MCActivityMonitor currentMonitor] retain];
+				dispatch_semaphore_signal(sem);
+			}
+		});
+		dispatch_semaphore_wait(sem, DISPATCH_TIME_FOREVER);
+		dispatch_release(sem);
+		if (![otherMon isKindOfClass:[MCActivityMonitor class]] || otherMon == mon) { fprintf(stderr, "FAIL per-thread monitor\n"); ++f; }
+		[otherMon release];
+		MCInvocationQueue *iq = [[MCInvocationQueue alloc] initWithMaxConcurrentOperationCount:3];
+		if (![iq isKindOfClass:[MCInvocationQueue class]] || [iq maxConcurrentOperationCount] != 3) { fprintf(stderr, "FAIL MCInvocationQueue init\n"); ++f; }
+		[iq release];
+		if (![@"" containsOnlyWhitespace] || ![@" \t\r\n " containsOnlyWhitespace] || ![@"\u00a0\u2003" containsOnlyWhitespace] || [@"a" containsOnlyWhitespace] || [@" a " containsOnlyWhitespace]) { fprintf(stderr, "FAIL containsOnlyWhitespace\n"); ++f; }
 		NSDictionary *numbers = @{@"n": @3, @"s": @"4", @"no": @NO, @"a": @[]};
 		if ([numbers integerForKey:@"n"] != 3 || [numbers integerForKey:@"s"] != 4 || [numbers integerForKey:@"a"] || [numbers integerForKey:@"none"]
 			|| ![numbers boolForKey:@"n"] || [numbers boolForKey:@"no"] || [numbers boolForKey:@"a"] || [numbers boolForKey:@"none"]) { fprintf(stderr, "FAIL numbers of a dictionary\n"); ++f; }

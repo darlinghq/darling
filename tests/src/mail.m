@@ -611,7 +611,7 @@ int main(void)
 			if (fn && fn()) { fprintf(stderr, "FAIL %s returned a value\n", kFunctions[i]); ++f; }
 		}
 		if (MFLibraryLoadConversationFlags != 32 || MFLibraryLoadIncludeConversations != 32768 || MFLibraryLoadIncludeToCCInfo != 262144 || MFLibraryLoadLabels != 16 || MFLibraryLoadMessageGlobalData != 1048576 || MFLibraryLoadSender != 4 || MFLibraryLoadSenderBucketData != 2097152 || MFLibraryLoadSubject != 2 || MFLibraryLoadTo != 8 || MFPOPAccountDeleteMessagesOnServerIntervalDefaultValue != 7) { fprintf(stderr, "FAIL C constants\n"); ++f; }
-		for (NSArray *shared in @[@[@"MFLibrary", @"defaultLibrary"], @[@"MFSnippetManager", @"sharedInstance"], @[@"MFUserProfileProvider_macOS", @"defaultProvider"], @[@"MFVIPSendersController", @"sharedInstance"]]) {
+		for (NSArray *shared in @[@[@"MFLibrary", @"defaultLibrary"], @[@"MFDefaults", @"sharedInstance"], @[@"MFSignatureManager", @"sharedInstance"], @[@"MFLocalAccount", @"localAccount"], @[@"MFSnippetManager", @"sharedInstance"], @[@"MFUserProfileProvider_macOS", @"defaultProvider"], @[@"MFVIPSendersController", @"sharedInstance"]]) {
 			Class cls = NSClassFromString(shared[0]); id object = [cls performSelector:NSSelectorFromString(shared[1])];
 			if (![object isKindOfClass:cls] || object != [cls performSelector:NSSelectorFromString(shared[1])]) { fprintf(stderr, "FAIL shared %s\n", [shared[0] UTF8String]); ++f; }
 		}
@@ -624,8 +624,20 @@ int main(void)
 			NSString *title = [mailbox displayName], *identifier = [mailbox persistentUIIdentifier];
 			if (!title.length || [mailboxes containsObject:title] || !identifier.length || [mailboxes containsObject:identifier] || ![title isEqual:[mailbox displayNameUsingAccountNameIfSpecial:NO allowOrphanedAlertString:NO]]) { fprintf(stderr, "FAIL name of %s\n", name.UTF8String); ++f; }
 			if (title && identifier) [mailboxes addObjectsFromArray:@[title, identifier]];
-			if (![mailbox isSpecialMailbox] || [mailbox isDraftsMailbox] != [name isEqual:@"draftsMailbox"] || [mailbox isOutbox] != [name isEqual:@"outboxMailbox"] || [mailbox isSentMailbox] != [name isEqual:@"sentMessagesMailbox"]) { fprintf(stderr, "FAIL kind of %s\n", name.UTF8String); ++f; }
+			if (![mailbox isSpecialMailbox] || [mailbox isDraftsMailbox] != [name isEqual:@"draftsMailbox"] || [mailbox isOutbox] != [name isEqual:@"outboxMailbox"] || [mailbox isSentMailbox] != [name isEqual:@"sentMessagesMailbox"] || [mailbox selfOrOnlyVisibleChildHidingGmail:YES] != mailbox) { fprintf(stderr, "FAIL kind of %s\n", name.UTF8String); ++f; }
 		}
+		NSArray *addrs = [MFMailAccount allEmailAddressesIncludingDisplayName:YES];
+		if (![addrs isKindOfClass:[NSArray class]] || [addrs count] != 0 ||
+		    ![MFMailAccount respondsToSelector:@selector(accountContainingEmailAddress:)] ||
+		    [MFMailAccount accountContainingEmailAddress:@"user@example.com"] != nil ||
+		    ![MFMailAccount respondsToSelector:@selector(preferredEmailAddressToReplyToMessage:)] ||
+		    [MFMailAccount preferredEmailAddressToReplyToMessage:nil] != nil ||
+		    ![MFMailAccount respondsToSelector:@selector(refreshAllEmailAliases)] ||
+		    ![MFMailbox respondsToSelector:@selector(mailboxWithIdentifier:)] ||
+		    [MFMailbox mailboxWithIdentifier:@"unknown"] != nil) {
+			fprintf(stderr, "FAIL compose mail helpers\n"); ++f;
+		}
+		[MFMailAccount refreshAllEmailAliases];
 		id plain = [special new];
 		if ([plain displayName] || [plain isSpecialMailbox] || [plain isDraftsMailbox]) { fprintf(stderr, "FAIL mailbox that is not shared\n"); ++f; }
 		[plain release];
