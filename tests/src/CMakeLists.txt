@@ -3014,6 +3014,36 @@ if (TARGET VoiceShortcutClient AND TARGET ContentKit AND DARLING_ARCHS_64BIT)
 	endforeach()
 endif()
 
+# Swift APIs of ToolKit and VoiceShortcutClient
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET ToolKit AND TARGET VoiceShortcutClient AND TARGET swiftos AND TARGET swiftDarwin AND DARLING_ARCHS_64BIT)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	add_darling_swift_object(shortcuts_swift_test PROGRAM
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/shortcuts_swift.swift"
+		MODULES Darwin os
+		SUBDIR_MODULES ToolKit/ToolKit VoiceShortcutClient/VoiceShortcutClient
+		FLAGS -Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols
+			-Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap
+			-Xcc -fmodule-map-file=${CMAKE_SOURCE_DIR}/src/private-frameworks/VoiceShortcutClient/shim/module.modulemap)
+	set(previous)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(target shortcuts_swift_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${shortcuts_swift_test_OBJECT})
+		set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C)
+		if (previous)
+			add_dependencies(${target} ${previous})
+		endif()
+		set(previous ${target})
+		set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+		add_dependencies(${target} ToolKit VoiceShortcutClient swiftos swiftDarwin)
+		target_link_libraries(${target} ToolKit VoiceShortcutClient objc system
+			"${swift_dir}/libswiftCore.dylib" "$<TARGET_FILE:swiftos>" "$<TARGET_FILE:swiftDarwin>")
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+	endforeach()
+endif()
+
 # The names and functions of NewsCore
 if (TARGET NewsCore AND DARLING_ARCHS_64BIT)
 	darling_guest_test(newscore ARCHS ${DARLING_ARCHS_64BIT})
