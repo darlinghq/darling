@@ -807,6 +807,8 @@ OSErr FBCGetMatchedWords(FBCSearchSession theSession, UInt32 hitNumber, UInt32* 
 {
 	if (!wordCount || !list)
 		return kFBCbadParam;
+	*wordCount = 0;
+	*list = NULL;
 	OSErr status = getHit(theSession, hitNumber, NULL, NULL, NULL);
 	if (status != noErr)
 		return status;
@@ -820,6 +822,8 @@ OSErr FBCGetTopicWords(FBCSearchSession theSession, UInt32 hitNumber, UInt32* wo
 {
 	if (!wordCount || !list)
 		return kFBCbadParam;
+	*wordCount = 0;
+	*list = NULL;
 	OSErr status = getHit(theSession, hitNumber, NULL, NULL, NULL);
 	// Search Kit has no topic-word classification. Its complete term list is different.
 	return status == noErr ? kFBCanalysisNotAvailable : status;

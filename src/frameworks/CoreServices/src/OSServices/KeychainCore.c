@@ -893,7 +893,7 @@ OSStatus KCSetData(KCItemRef item, UInt32 length, const void* data)
 	return status;
 }
 
-OSStatus KCUpdateItem(KCItemRef item)
+static OSStatus writeItem(KCItemRef item, Boolean addNew)
 {
 	if (!item)
 		return paramErr;
@@ -918,6 +918,13 @@ OSStatus KCUpdateItem(KCItemRef item)
 	}
 	changes->committing = true;
 	SecKeychainItemRef native = legacy ? legacy->native : item;
+	// Only KCAddItem() puts a new item into a keychain. GUESS: the error of an update before that.
+	if (!native && !addNew) {
+		changes->committing = false;
+		pthread_mutex_unlock(&itemLock);
+		CFRelease(item);
+		return errKCInvalidItemRef;
+	}
 	pthread_mutex_unlock(&itemLock);
 
 	// Security can dispatch notifications while persisting the changes.
@@ -953,6 +960,17 @@ OSStatus KCUpdateItem(KCItemRef item)
 	}
 	CFRelease(item);
 	return status;
+}
+
+OSStatus KCUpdateItem(KCItemRef item)
+{
+	return writeItem(item, false);
+}
+
+// Private to KCAddItem() in SecurityHI: the staged values of a new item are kept here.
+OSStatus _KCAddNewItem(KCItemRef item)
+{
+	return writeItem(item, true);
 }
 
 OSStatus KCReleaseItem(KCItemRef* item)

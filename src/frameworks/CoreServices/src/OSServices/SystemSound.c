@@ -17,11 +17,30 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <OSServices/SystemSound.h>
 
 #if !__LP64__
+#include <AudioToolbox/AudioFile.h>
 #include <AudioToolbox/AudioServices.h>
 #include <CarbonCore/MacErrors.h>
+#include <CarbonCore/MixedModeCallable.h>
+#include <dlfcn.h>
 #include <pthread.h>
 #include <stdlib.h>
-#include <CarbonCore/MixedModeCallable.h>
+
+// AudioToolbox is above Core Services, so it is loaded when a sound call first needs it.
+static void* audioToolbox;
+
+static void openAudioToolbox(void)
+{
+	audioToolbox = dlopen("/System/Library/Frameworks/AudioToolbox.framework/AudioToolbox", RTLD_LAZY | RTLD_LOCAL);
+}
+
+static void* loadAudioToolbox(const char* symbol)
+{
+	static pthread_once_t once = PTHREAD_ONCE_INIT;
+	pthread_once(&once, openAudioToolbox);
+	return audioToolbox ? dlsym(audioToolbox, symbol) : NULL;
+}
+
+#define AUDIO_FUNCTION(name) __typeof__(&name) name = loadAudioToolbox(#name)
 
 SystemSoundCompletionUPP NewSystemSoundCompletionUPP(SystemSoundCompletionProcPtr userRoutine)
 {
@@ -74,30 +93,38 @@ static void completeSound(SystemSoundID id, void* context)
 
 static OSStatus systemSoundResult(OSStatus status)
 {
-	return status == noErr || status == paramErr || status == memFullErr ? status : kSystemSoundUnspecifiedError;
+	// A file that is not a sound is 'typ?' (black-box observation on macOS 10.14.4).
+	return status == noErr || status == paramErr || status == memFullErr ||
+		status == kAudioFileUnsupportedFileTypeError ? status : kSystemSoundUnspecifiedError;
 }
 
 void AlertSoundPlay(void)
 {
-	AudioServicesPlayAlertSound(kSystemSoundID_UserPreferredAlert);
+	AlertSoundPlayCustomSound(kSystemSoundID_UserPreferredAlert);
 }
 
 void AlertSoundPlayCustomSound(SystemSoundActionID inAction)
 {
-	AudioServicesPlayAlertSound(inAction);
+	AUDIO_FUNCTION(AudioServicesPlayAlertSound);
+	if (AudioServicesPlayAlertSound)
+		AudioServicesPlayAlertSound(inAction);
 }
 
 void SystemSoundPlay(SystemSoundActionID inAction)
 {
-	AudioServicesPlaySystemSound(inAction);
+	AUDIO_FUNCTION(AudioServicesPlaySystemSound);
+	if (AudioServicesPlaySystemSound)
+		AudioServicesPlaySystemSound(inAction);
 }
 
 OSStatus SystemSoundGetActionID(const FSRef* userFile, SystemSoundActionID* outAction)
 {
-	if (outAction)
-		*outAction = 0;
+	// The output is left alone on failure, as observed on macOS 10.14.4.
 	if (!userFile || !outAction)
 		return paramErr;
+	AUDIO_FUNCTION(AudioServicesCreateSystemSoundID);
+	if (!AudioServicesCreateSystemSoundID)
+		return kSystemSoundUnspecifiedError;
 	FSRef ref = *userFile;
 	CFURLRef url = CFURLCreateFromFSRef(NULL, &ref);
 	if (!url)
@@ -109,6 +136,9 @@ OSStatus SystemSoundGetActionID(const FSRef* userFile, SystemSoundActionID* outA
 
 OSStatus SystemSoundRemoveActionID(SystemSoundActionID inAction)
 {
+	AUDIO_FUNCTION(AudioServicesDisposeSystemSoundID);
+	if (!AudioServicesDisposeSystemSoundID)
+		return kSystemSoundUnspecifiedError;
 	pthread_mutex_lock(&completionLock);
 	OSStatus status = AudioServicesDisposeSystemSoundID(inAction);
 	if (status == noErr || inAction != kSystemSoundID_UserPreferredAlert) {
@@ -128,6 +158,9 @@ OSStatus SystemSoundSetCompletionRoutine(SystemSoundActionID inAction, CFRunLoop
 {
 	if (!inCompletionRoutine)
 		return paramErr;
+	AUDIO_FUNCTION(AudioServicesAddSystemSoundCompletion);
+	if (!AudioServicesAddSystemSoundCompletion)
+		return kSystemSoundUnspecifiedError;
 	SoundCompletion* entry = malloc(sizeof(*entry));
 	if (!entry)
 		return memFullErr;
@@ -151,6 +184,9 @@ OSStatus SystemSoundSetCompletionRoutine(SystemSoundActionID inAction, CFRunLoop
 
 void SystemSoundRemoveCompletionRoutine(SystemSoundActionID inAction)
 {
+	AUDIO_FUNCTION(AudioServicesRemoveSystemSoundCompletion);
+	if (!AudioServicesRemoveSystemSoundCompletion)
+		return;
 	pthread_mutex_lock(&completionLock);
 	SoundCompletion** slot = completionSlot(inAction);
 	SoundCompletion* entry = *slot;

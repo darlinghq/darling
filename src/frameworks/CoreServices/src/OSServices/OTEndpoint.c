@@ -98,15 +98,15 @@ void CloseOpenTransportInContext(OTClientContextPtr cookie)
 			if (*link == cookie) {
 				context = *link;
 				*link = context->next;
-				--gOTInitCount;
 				break;
 			}
 		}
-	} else if (defaultClientCount) {
-		--gOTInitCount;
-		if (--defaultClientCount == 0)
-			defaultClient.notifier = NULL;
+	} else if (defaultClientCount && --defaultClientCount == 0) {
+		defaultClient.notifier = NULL;
 	}
+	// Every close counts, also one that does not use the cookie of its initialisation.
+	if (gOTInitCount > 0)
+		gOTInitCount--;
 	pthread_mutex_unlock(&gOTLock);
 	free(context);
 }
@@ -119,8 +119,7 @@ OSStatus OTRegisterAsClientInContext(OTClientName name, OTNotifyUPP proc, OTClie
 	struct OpaqueOTClientContextPtr* context = OTFindClientContext(clientContext);
 	OSStatus status = context ? kOTNoError : kOTBadReferenceErr;
 	if (context) {
-		// Darling has no transport hardware changes to notify registered clients about.
-		memcpy(context->name, name, (size_t) name[0] + 1);
+		// Darling has no transport hardware changes to notify registered clients about, so the name is not kept.
 		context->notifier = proc;
 	}
 	pthread_mutex_unlock(&gOTLock);
@@ -134,7 +133,6 @@ OSStatus OTUnregisterAsClientInContext(OTClientContextPtr clientContext)
 	OSStatus status = context && context->notifier ? kOTNoError : kOTBadReferenceErr;
 	if (status == kOTNoError) {
 		context->notifier = NULL;
-		context->name[0] = 0;
 	}
 	pthread_mutex_unlock(&gOTLock);
 	return status;

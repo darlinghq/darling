@@ -15,6 +15,7 @@ static void testIndex(void)
 	assert(index && doc);
 	assert(SKIndexGetDocumentState(index, doc) == kSKDocumentStateNotIndexed);
 	assert(SKIndexAddDocumentWithText(index, doc, CFSTR("one two"), false));
+	assert(SKIndexGetDocumentState(index, doc) == kSKDocumentStateAddPending);
 	assert(SKIndexFlush(index));
 	assert(SKIndexGetDocumentState(index, doc) == kSKDocumentStateIndexed);
 	SKDocumentID id = SKIndexGetDocumentID(index, doc);
@@ -22,6 +23,7 @@ static void testIndex(void)
 	assert(copy && CFEqual(copy, doc));
 	CFRelease(copy);
 	assert(SKIndexRemoveDocument(index, doc));
+	assert(SKIndexGetDocumentState(index, doc) == kSKDocumentStateNotIndexed);
 	assert(SKIndexFlush(index));
 	assert(SKIndexCopyDocumentForDocumentID(index, id) == NULL);
 	assert(SKIndexCopyDocumentForDocumentID(index, 0) == NULL);
@@ -143,6 +145,15 @@ static void testProcesses(void)
 	assert(plain.highLongOfPSN == alternate.highLongOfPSN && plain.lowLongOfPSN == alternate.lowLongOfPSN);
 }
 
+// Mac OS X 10.14.4 returns unimpErr for the first and last call here; the documented behaviour of earlier
+// systems is what is tested, so 10.14 does not pass this part.
+static void testLaunchServicesLifetime(void)
+{
+	assert(LSInit(kLSInitializeDefaults) == noErr);
+	assert(LSInit(0) == noErr);
+	assert(LSTerm() == noErr);
+}
+
 #endif
 
 int main(void)
@@ -152,6 +163,7 @@ int main(void)
 #if !__LP64__
 	testFindByContent();
 	testProcesses();
+	testLaunchServicesLifetime();
 #endif
 	return 0;
 }

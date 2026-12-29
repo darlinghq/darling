@@ -104,7 +104,7 @@ static Boolean appendValue(CFMutableStringRef out, CFTypeRef value, const WSCode
 				SInt32 number;
 				if (!CFNumberGetValue(value, kCFNumberSInt32Type, &number))
 					return false;
-				CFStringAppendFormat(out, NULL, CFSTR("<int>%d</int>"), (int) number);
+				CFStringAppendFormat(out, NULL, CFSTR("<i4>%d</i4>"), (int) number);
 				break;
 			}
 			case eWSDoubleType: {
@@ -166,7 +166,7 @@ CFDataRef WSXMLRPCRequest(CFStringRef method, CFDictionaryRef parameters, CFArra
 	CFMutableStringRef xml = CFStringCreateMutable(NULL, 0);
 	if (!xml)
 		return NULL;
-	CFStringAppend(xml, CFSTR("<?xml version=\"1.0\"?><methodCall><methodName>"));
+	CFStringAppend(xml, CFSTR("<?xml version=\"1.0\" encoding=\"utf-8\"?><methodCall><methodName>"));
 	Boolean ok = appendEscaped(xml, method);
 	CFStringAppend(xml, CFSTR("</methodName><params>"));
 	for (CFIndex i = 0; ok && i < count; ++i) {
@@ -186,8 +186,8 @@ CFDataRef WSXMLRPCReply(CFTypeRef value, Boolean fault, const WSCodec* codec)
 	CFMutableStringRef xml = CFStringCreateMutable(NULL, 0);
 	if (!xml)
 		return NULL;
-	CFStringAppend(xml, fault ? CFSTR("<?xml version=\"1.0\"?><methodResponse><fault>") :
-		CFSTR("<?xml version=\"1.0\"?><methodResponse><params><param>"));
+	CFStringAppend(xml, fault ? CFSTR("<?xml version=\"1.0\" encoding=\"utf-8\"?><methodResponse><fault>") :
+		CFSTR("<?xml version=\"1.0\" encoding=\"utf-8\"?><methodResponse><params><param>"));
 	Boolean ok = appendValue(xml, value, codec, 0);
 	CFStringAppend(xml, fault ? CFSTR("</fault></methodResponse>") : CFSTR("</param></params></methodResponse>"));
 	CFDataRef data = ok ? CFStringCreateExternalRepresentation(NULL, xml, kCFStringEncodingUTF8, 0) : NULL;
@@ -428,16 +428,21 @@ static CFDictionaryRef readRequest(CFXMLTreeRef root, CFXMLTreeRef document, con
 		CFTypeRef value = CFEqual(tag, CFSTR("param")) ? readValue(child(item, CFSTR("value")), document, codec, 0) : NULL;
 		if (!value)
 			goto done;
-		// GUESS: XML-RPC has positional arguments, so use their decimal positions as dictionary keys.
-		CFStringRef name = CFStringCreateWithFormat(NULL, NULL, CFSTR("%ld"), (long) CFArrayGetCount(order));
+		// XML-RPC arguments are positional; 10.14.4 names them anon0, anon1, ...
+		CFStringRef name = CFStringCreateWithFormat(NULL, NULL, CFSTR("anon%ld"), (long) CFArrayGetCount(order));
 		CFDictionarySetValue(values, name, value);
 		CFArrayAppendValue(order, name);
 		CFRelease(name);
 		CFRelease(value);
 	}
-	const void* keys[] = { kWSMethodName, kWSMethodParameters, kWSMethodParameterOrder };
-	const void* objects[] = { method, values, order };
-	result = CFDictionaryCreate(NULL, keys, objects, 3, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+	SInt32 utf8 = kCFStringEncodingUTF8;
+	CFNumberRef encoding = CFNumberCreate(NULL, kCFNumberSInt32Type, &utf8);
+	if (!encoding)
+		goto done;
+	const void* keys[] = { kWSMethodName, kWSMethodParameters, kWSMethodParameterOrder, CFSTR("/WSTextEncoding") };
+	const void* objects[] = { method, values, order, encoding };
+	result = CFDictionaryCreate(NULL, keys, objects, 4, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+	CFRelease(encoding);
 done:
 	if (method) CFRelease(method);
 	if (values) CFRelease(values);

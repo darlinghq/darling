@@ -64,3 +64,90 @@ void* SecEditTrustAsSheet(void)
     if (verbose) puts("STUB: SecEditTrustAsSheet called");
     return NULL;
 }
+
+// The 32-bit calls are in KeychainHI.c. The 64-bit library keeps exporting the names.
+#if __LP64__
+void* KCAddAppleSharePassword(void)
+{
+    if (verbose) puts("STUB: KCAddAppleSharePassword called");
+    return NULL;
+}
+
+void* KCAddGenericPassword(void)
+{
+    if (verbose) puts("STUB: KCAddGenericPassword called");
+    return NULL;
+}
+
+void* KCAddInternetPassword(void)
+{
+    if (verbose) puts("STUB: KCAddInternetPassword called");
+    return NULL;
+}
+
+void* KCAddInternetPasswordWithPath(void)
+{
+    if (verbose) puts("STUB: KCAddInternetPasswordWithPath called");
+    return NULL;
+}
+
+void* KCAddItem(void)
+{
+    if (verbose) puts("STUB: KCAddItem called");
+    return NULL;
+}
+
+void* KCChangeSettings(void)
+{
+    if (verbose) puts("STUB: KCChangeSettings called");
+    return NULL;
+}
+
+void* KCCreateKeychain(void)
+{
+    if (verbose) puts("STUB: KCCreateKeychain called");
+    return NULL;
+}
+
+void* KCUnlock(void)
+{
+    if (verbose) puts("STUB: KCUnlock called");
+    return NULL;
+}
+
+void* kcaddapplesharepassword(void)
+{
+    if (verbose) puts("STUB: kcaddapplesharepassword called");
+    return NULL;
+}
+
+void* kcaddgenericpassword(void)
+{
+    if (verbose) puts("STUB: kcaddgenericpassword called");
+    return NULL;
+}
+
+void* kcaddinternetpassword(void)
+{
+    if (verbose) puts("STUB: kcaddinternetpassword called");
+    return NULL;
+}
+
+void* kcaddinternetpasswordwithpath(void)
+{
+    if (verbose) puts("STUB: kcaddinternetpasswordwithpath called");
+    return NULL;
+}
+
+void* kccreatekeychain(void)
+{
+    if (verbose) puts("STUB: kccreatekeychain called");
+    return NULL;
+}
+
+void* kcunlock(void)
+{
+    if (verbose) puts("STUB: kcunlock called");
+    return NULL;
+}
+#endif

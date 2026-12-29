@@ -437,19 +437,19 @@ CFDataRef WSMethodInvocationCopySerialization(WSMethodInvocationRef invocation)
 		CFRelease(archive);
 		return NULL;
 	}
-	// GUESS: Serialize the invocation as a property list of its URL, method and configuration.
-	CFDictionarySetValue(archive, CFSTR("URL"), CFURLGetString(url));
-	CFDictionarySetValue(archive, CFSTR("Method"), invocation->name);
-	CFDictionarySetValue(archive, CFSTR("Protocol"), kWSXMLRPCProtocol);
+	// The keys and the XML format are those of 10.14.4.
+	CFDictionarySetValue(archive, CFSTR("ServiceURL"), CFURLGetString(url));
+	CFDictionarySetValue(archive, CFSTR("MethodName"), invocation->name);
+	CFDictionarySetValue(archive, CFSTR("ProtocolType"), kWSXMLRPCProtocol);
 	CFArrayRef order;
 	CFDictionaryRef params = WSMethodInvocationCopyParameters(invocation, &order);
-	if (params) CFDictionarySetValue(archive, CFSTR("Parameters"), params);
-	if (order) CFDictionarySetValue(archive, CFSTR("Order"), order);
+	if (params) CFDictionarySetValue(archive, CFSTR("ParamValues"), params);
+	if (order) CFDictionarySetValue(archive, CFSTR("ParamOrder"), order);
 	pthread_mutex_lock(&stateLock);
 	CFDictionaryRef properties = CFDictionaryCreateCopy(NULL, invocation->protocol->properties);
 	pthread_mutex_unlock(&stateLock);
 	if (properties) CFDictionarySetValue(archive, CFSTR("Properties"), properties);
-	CFDataRef result = CFPropertyListCreateData(NULL, archive, kCFPropertyListBinaryFormat_v1_0, 0, NULL);
+	CFDataRef result = CFPropertyListCreateData(NULL, archive, kCFPropertyListXMLFormat_v1_0, 0, NULL);
 	if (properties) CFRelease(properties);
 	if (params) CFRelease(params);
 	if (order) CFRelease(order);
@@ -472,13 +472,13 @@ WSMethodInvocationRef WSMethodInvocationCreateFromSerialization(CFDataRef contra
 		if (archive) CFRelease(archive);
 		return NULL;
 	}
-	CFStringRef urlString = CFDictionaryGetValue(archive, CFSTR("URL"));
+	CFStringRef urlString = CFDictionaryGetValue(archive, CFSTR("ServiceURL"));
 	CFURLRef url = hasType(urlString, CFStringGetTypeID()) ? CFURLCreateWithString(NULL, urlString, NULL) : NULL;
-	WSMethodInvocationRef ref = WSMethodInvocationCreate(url, CFDictionaryGetValue(archive, CFSTR("Method")),
-		CFDictionaryGetValue(archive, CFSTR("Protocol")));
+	WSMethodInvocationRef ref = WSMethodInvocationCreate(url, CFDictionaryGetValue(archive, CFSTR("MethodName")),
+		CFDictionaryGetValue(archive, CFSTR("ProtocolType")));
 	if (ref) {
-		WSMethodInvocationSetParameters(ref, CFDictionaryGetValue(archive, CFSTR("Parameters")),
-			CFDictionaryGetValue(archive, CFSTR("Order")));
+		WSMethodInvocationSetParameters(ref, CFDictionaryGetValue(archive, CFSTR("ParamValues")),
+			CFDictionaryGetValue(archive, CFSTR("ParamOrder")));
 		CFDictionaryRef properties = CFDictionaryGetValue(archive, CFSTR("Properties"));
 		if (hasType(properties, CFDictionaryGetTypeID()))
 			CFDictionaryApplyFunction(properties, restoreProperty, ref);

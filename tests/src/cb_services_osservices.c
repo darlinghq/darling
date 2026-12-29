@@ -132,6 +132,10 @@ static void testKeychainEdits(void)
 	const char second[] = "replacement";
 	assert(KCNewItem('test', 0, 0, NULL, &item) != noErr && !item);
 	assert(KCNewItem(kGenericPasswordKCItemClass, 0, sizeof(first), first, &item) == noErr && item);
+#ifdef DARLING
+	// Updating an item that was never added writes nothing to a keychain.
+	assert(KCUpdateItem(item) == errKCInvalidItemRef);
+#endif
 
 	KCAttribute attr = { kServiceKCItemAttr, strlen(service), service };
 	assert(KCSetAttribute(item, &attr) == noErr);
@@ -606,6 +610,7 @@ static void testHardwareServices(void)
 	request.scsiPBLength = sizeof(request);
 	request.scsiFunctionCode = SCSIBusInquiry;
 	assert(SCSIAction(&request) == scsiNoHBA);
+	action = 0;
 	assert(SystemSoundGetActionID(NULL, &action) != noErr);
 	assert(SystemSoundRemoveActionID(action) != noErr);
 	assert(SystemSoundSetCompletionRoutine(action, NULL, NULL, sound, &action) != noErr);
@@ -659,6 +664,11 @@ static void testSystemSound(void)
 	CFStringRef mode = CFSTR("CBServicesPlaybackMode");
 	SystemSoundCompletionUPP callback = NewSystemSoundCompletionUPP(playbackFinished);
 	assert(SystemSoundSetCompletionRoutine(playback.action, playback.loop, mode, callback, &playback) == noErr);
+	assert(SystemSoundSetCompletionRoutine(playback.action, playback.loop, mode, callback, &playback) ==
+		kSystemSoundUnspecifiedError);
+	SystemSoundActionID again = 0;
+	assert(SystemSoundGetActionID(&file, &again) == noErr && again != playback.action);
+	assert(SystemSoundRemoveActionID(again) == noErr);
 	SystemSoundPlay(playback.action);
 	CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.3, false);
 	assert(!playback.completions);
@@ -696,7 +706,8 @@ static void testSystemSound(void)
 	assert(SystemSoundGetActionID(&file, &second) == noErr && second);
 	assert(SystemSoundRemoveActionID(second) == noErr);
 	assert(ftruncate(fd, 1) == 0 && close(fd) == 0);
-	assert(SystemSoundGetActionID(&file, &second) != noErr && !second);
+	second = 0;
+	assert(SystemSoundGetActionID(&file, &second) == 'typ?' && !second);
 	assert(unlink(aiffPath) == 0);
 }
 

@@ -552,7 +552,9 @@ OTPortRef OTSetBusTypeInPortRef(OTPortRef ref, OTBusType busType)
 	return (ref & ~UINT32_C(0x3c000000)) | ((UInt32) busType << 26);
 }
 
-// Unregistered hardware references have no device type. See OTGetIndexedPort.
+// A reference made by OTCreatePortRef gives back its parts, as documented. Any other reference has no device type,
+// as every reference has on 10.14.4 (tier 2 black-box observation, vd-upstream/mac-probes/rl1203-ot-utils.c).
+// Test: tests/src/open_transport_utilities.c
 OTDeviceType OTGetDeviceTypeFromPortRef(OTPortRef ref)
 {
 	return constructedPort(ref) ? (ref >> 16) & 1023 : kOTNoDeviceType;

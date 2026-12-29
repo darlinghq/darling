@@ -501,7 +501,12 @@ OSStatus NSLGetErrorStringsFromResource(OSStatus theErr, const FSSpec* fileSpecP
 	if (!fileSpecPtr || !errorString || !solutionString)
 		return kNSLErrNullPtrError;
 	ResFileRefNum saved = CurResFile();
-	ResFileRefNum file = FSpOpenResFile(fileSpecPtr, fsRdPerm);
+	// An access path of our own: FSpOpenResFile() would give back the program's open one, which is closed below.
+	FSRef fileRef;
+	OSStatus openStatus = FSpMakeFSRef(fileSpecPtr, &fileRef);
+	if (openStatus != noErr)
+		return openStatus;
+	ResFileRefNum file = FSOpenResFile(&fileRef, fsRdPerm);
 	if (file == -1)
 		return ResError();
 	UseResFile(file);

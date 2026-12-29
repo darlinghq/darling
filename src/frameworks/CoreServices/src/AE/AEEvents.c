@@ -1037,7 +1037,15 @@ static void receiveEvent(CFMachPortRef port, void* msg, CFIndex size, void* info
 		return;
 	AppleEvent event;
 	AEInitializeDesc(&event);
-	if (decodeMachEvent(message, &event) != noErr) {
+	OSStatus status = decodeMachEvent(message, &event);
+	if (status != noErr) {
+		// The sender of an event that cannot be read is told why.
+		if (message->msgh_id == LSD_MACH_MSGID_EVENT && message->msgh_remote_port != MACH_PORT_NULL) {
+			AppleEvent noReply;
+			AEInitializeDesc(&noReply);
+			answerMachMessage(message->msgh_remote_port, (OSErr) status, &noReply);
+			message->msgh_remote_port = MACH_PORT_NULL;
+		}
 		mach_msg_destroy(message);
 		return;
 	}

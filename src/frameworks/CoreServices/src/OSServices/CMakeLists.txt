@@ -32,11 +32,10 @@ add_framework(OSServices
 
 	DEPENDENCIES
 		CarbonCore
-		AudioToolbox
 		CoreFoundation
 		system
 )
 
 if (DARLING_PPC)
-	darling_ppc_framework(OSServices PARENT CoreServices SOURCES KeychainCore.c NSLCore.c Power.c SystemSound.c SCSI.c OTUtils.c OTEngine.c OTEndpoint.c OTInet.c OTOptions.c OTProtocol.c OTNBP.c OTAlloc.c LIBRARIES CoreFoundation CarbonCore AudioToolbox)
+	darling_ppc_framework(OSServices PARENT CoreServices SOURCES KeychainCore.c NSLCore.c Power.c SystemSound.c SCSI.c OTUtils.c OTEngine.c OTEndpoint.c OTInet.c OTOptions.c OTProtocol.c OTNBP.c OTAlloc.c LIBRARIES CoreFoundation CarbonCore)
 endif ()

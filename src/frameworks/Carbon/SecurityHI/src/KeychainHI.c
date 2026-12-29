@@ -52,6 +52,8 @@ static PasswordString cString(const char* text)
 	return text ? (PasswordString) { text, strlen(text) } : (PasswordString) { 0 };
 }
 
+extern OSStatus _KCAddNewItem(KCItemRef item);
+
 OSStatus KCAddItem(KCItemRef item)
 {
 	KCRef keychain;
@@ -60,7 +62,7 @@ OSStatus KCAddItem(KCItemRef item)
 		KCReleaseKeychain(&keychain);
 		return errKCDuplicateItem;
 	}
-	return status == errKCDataNotAvailable ? KCUpdateItem(item) : status;
+	return status == errKCDataNotAvailable ? _KCAddNewItem(item) : status;
 }
 
 static OSStatus addGeneric(PasswordString service, PasswordString account, UInt32 length,

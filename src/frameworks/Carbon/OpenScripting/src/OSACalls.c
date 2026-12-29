@@ -311,8 +311,7 @@ OSAError OSAGetAppTerminology(ComponentInstance scriptingComponent, long modeFla
 	if (didLaunch)
 		*didLaunch = false;
 	AEInitializeDesc(terminologyList);
-	enum { kASSelectGetAppTerminology = 0x110a };
-	return REQUEST(scriptingComponent, kASSelectGetAppTerminology, modeFlags, L(fileSpec), L(terminologyID),
+	return REQUEST(scriptingComponent, kDarlingOSASelectGetAppTerminology, modeFlags, L(fileSpec), L(terminologyID),
 		L(didLaunch), L(terminologyList));
 }
 

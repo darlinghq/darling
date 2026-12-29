@@ -101,9 +101,9 @@ bool FSRefMakePath(const FSRef* ref, std::string& out);
 #if !__LP64__
 OSStatus LSInit(LSInitializeFlags flags)
 {
-	// Launch Services opens its connections on demand.
-	// GUESS: Reject bits other than the documented initialization flag.
-	return (flags & ~kLSInitializeDefaults) ? paramErr : noErr;
+	// Launch Services opens its connections on demand. 10.14.4 returns unimpErr for kLSInitializeDefaults
+	// and for LSTerm (noErr for other flags); the documented behaviour of earlier systems is followed.
+	return noErr;
 }
 
 OSStatus LSTerm(void)

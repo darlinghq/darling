@@ -28,10 +28,19 @@ static void testDescriptors(void)
 	assert(AEGetDescDataRange(&external, buffer, 1, 3) == noErr);
 	assert(memcmp(buffer, "xte_", sizeof(buffer)) == 0);
 	assert(AEGetDescDataRange(&external, buffer, sizeof(input), 0) == noErr);
-	assert(AEGetDescDataRange(&external, buffer, sizeof(input), 1) != noErr);
+	// A range past the end copies what there is; an offset past the end and a negative length fail.
+	assert(AEGetDescDataRange(&external, buffer, sizeof(input), 1) == noErr);
+	assert(memcmp(buffer, "xte_", sizeof(buffer)) == 0);
+	assert(AEGetDescDataRange(&external, buffer, sizeof(input) + 1, 0) == errAEBufferTooSmall);
+	assert(AEGetDescDataRange(&external, buffer, 0, -1) == errAEBufferTooSmall);
 	assert(AEGetDescDataRange(&external, buffer, -1, 1) != noErr);
 	assert(disposed == 1);
 	assert(AEDisposeDesc(&external) == noErr && disposed == 2);
+	// The type does not have to be a flat one.
+	assert(AECreateDescFromExternalPtr(typeAEList, input, sizeof(input), dispose, 123, &external) == noErr);
+	assert(external.descriptorType == typeAEList && AEDisposeDesc(&external) == noErr && disposed == 3);
+	assert(AECreateDescFromExternalPtr(typeChar, NULL, 0, dispose, 123, &external) == paramErr);
+	assert(external.descriptorType == typeNull && disposed == 3);
 	DisposeAEDisposeExternalUPP(dispose);
 }
 

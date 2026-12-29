@@ -229,7 +229,7 @@ OSErr ModemStatus(Byte* status)
 
 long GetCPUSpeed(void)
 {
-	// GUESS: Report the available sysctl clock rate in MHz, the unit of the speed selectors.
+	// The clock rate is in MHz (black-box observation of the speed calls on macOS 10.14.4).
 	uint64_t hz = 0;
 	size_t size = sizeof(hz);
 	if (sysctlbyname("hw.cpufrequency", &hz, &size, NULL, 0) != 0)

@@ -61,7 +61,7 @@ add_framework(AudioToolbox
 		CoreFoundation
 		CoreAudio
 		Foundation
-		CarbonCore
+		CoreServices
 		CoreMIDI
 		objc
 		avformat
@@ -107,7 +107,7 @@ if (DARLING_PPC)
 		INSTALL_NAME /System/Library/Frameworks/AudioToolbox.framework/Versions/A/AudioToolbox
 		COMPATIBILITY_VERSION 1.0.0
 		CURRENT_VERSION 1.0.0
-		LIBRARIES system cxx CoreFoundation CoreAudio Foundation CarbonCore objc
+		LIBRARIES system cxx CoreFoundation CoreAudio Foundation CarbonCore CoreServices objc
 			avformat swresample avcodec avutil gcc_s_1
 		STATIC_LIBGCC)
 	add_dependencies(AudioToolbox_ppc cf_ppc_mirror foundation_include_ppc_mirror)

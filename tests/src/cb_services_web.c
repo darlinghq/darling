@@ -4,6 +4,7 @@
 #include <WebServicesCore/WebServicesCore.h>
 #undef NDEBUG
 #include <assert.h>
+#include <string.h>
 
 static void testDiagnostics(void)
 {
@@ -16,7 +17,7 @@ static void testDiagnostics(void)
 	CFNetDiagnosticSetName(fromStream, CFSTR("Local stream"));
 	CFStringRef text = NULL;
 	CFNetDiagnosticStatus status = CFNetDiagnosticCopyNetworkStatusPassively(fromStream, &text);
-	assert(status != kCFNetDiagnosticErr);
+	assert(status == kCFNetDiagnosticConnectionUp);
 	if (text) CFRelease(text);
 #ifdef DARLING
 	assert(CFNetDiagnosticDiagnoseProblemInteractively(fromURL) == kCFNetDiagnosticErr);
@@ -106,6 +107,11 @@ static void testWebServices(void)
 	assert(request);
 	result = WSProtocolHandlerCopyRequestDictionary(protocol, request);
 	assert(result && CFEqual(CFDictionaryGetValue(result, kWSMethodName), CFSTR("method")));
+	CFDictionaryRef arguments = CFDictionaryGetValue(result, kWSMethodParameters);
+	assert(arguments && CFDictionaryGetValue(arguments, CFSTR("anon0")));
+	SInt32 encoding = 0;
+	CFNumberRef number = CFDictionaryGetValue(result, CFSTR("/WSTextEncoding"));
+	assert(number && CFNumberGetValue(number, kCFNumberSInt32Type, &encoding) && encoding == kCFStringEncodingUTF8);
 	CFRelease(result);
 	CFRelease(request);
 	CFRelease(protocol);
@@ -124,7 +130,13 @@ static void testWebServices(void)
 	CFRelease(result);
 	CFRelease(copiedOrder);
 	CFDataRef data = WSMethodInvocationCopySerialization(invocation);
-	assert(data);
+	assert(data && CFDataGetLength(data) > 5 && memcmp(CFDataGetBytePtr(data), "<?xml", 5) == 0);
+	CFDictionaryRef archive = CFPropertyListCreateWithData(NULL, data, kCFPropertyListImmutable, NULL, NULL);
+	assert(archive && CFEqual(CFDictionaryGetValue(archive, CFSTR("MethodName")), CFSTR("method")));
+	assert(CFEqual(CFDictionaryGetValue(archive, CFSTR("ProtocolType")), CFSTR("XML-RPC")));
+	assert(CFDictionaryGetValue(archive, CFSTR("ServiceURL")) && CFDictionaryGetValue(archive, CFSTR("ParamValues")));
+	assert(CFDictionaryGetValue(archive, CFSTR("ParamOrder")) && CFDictionaryGetValue(archive, CFSTR("Properties")));
+	CFRelease(archive);
 	WSMethodInvocationRef copy = WSMethodInvocationCreateFromSerialization(data);
 	assert(copy);
 	CFRelease(copy);

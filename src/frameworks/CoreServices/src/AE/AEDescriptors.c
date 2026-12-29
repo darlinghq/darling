@@ -755,11 +755,10 @@ OSStatus AECreateDescFromExternalPtr(OSType descriptorType, const void* dataPtr,
 	if (theDesc == NULL)
 		return paramErr;
 	AEInitializeDesc(theDesc);
-	if (dataLength < 0 || (dataLength != 0 && dataPtr == NULL))
+	// Measured on 10.14.4: NULL data is paramErr, and every type is taken, including 'list', 'reco' and 'aevt'.
+	// The bytes stay flat data whatever the type says.
+	if (dataLength < 0 || dataPtr == NULL)
 		return paramErr;
-	// GUESS: Structured descriptors need the list or event constructors. External bytes are flat data.
-	if (kindForType(descriptorType) != kAEKindData)
-		return errAEWrongDataType;
 
 	AEStorage* storage = _RecordNewPtr(sizeof(*storage));
 	if (storage == NULL)
@@ -885,7 +884,8 @@ OSErr AEGetDescData(const AEDesc* desc, void* dataPtr, Size maximumSize)
 
 OSStatus AEGetDescDataRange(const AEDesc* dataDesc, void* buffer, Size offset, Size length)
 {
-	if (dataDesc == NULL || (length != 0 && buffer == NULL) || offset < 0 || length < 0)
+	// 10.14.4 reads before the data for a negative offset; that is not copied here.
+	if (dataDesc == NULL || offset < 0 || (length > 0 && buffer == NULL))
 		return paramErr;
 	const uint8_t* bytes;
 	Size size;
@@ -896,9 +896,12 @@ OSStatus AEGetDescDataRange(const AEDesc* dataDesc, void* buffer, Size offset, S
 			return errAENotAEDesc;
 		size = 0;
 	}
-	// GUESS: Reject the whole request when its range exceeds the descriptor, since there is no actual size output.
-	if (offset > size || length > size - offset)
+	// Measured on 10.14.4: an offset past the end and a negative length fail; a range that runs past the end
+	// copies what there is.
+	if (offset > size || length < 0)
 		return errAEBufferTooSmall;
+	if (length > size - offset)
+		length = size - offset;
 	if (length)
 		memmove(buffer, bytes + offset, length);
 	return noErr;

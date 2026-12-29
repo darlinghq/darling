@@ -75,7 +75,9 @@ CFNetDiagnosticRef CFNetDiagnosticCreateWithStreams(CFAllocatorRef alloc, CFRead
 
 CFNetDiagnosticRef CFNetDiagnosticCreateWithURL(CFAllocatorRef alloc, CFURLRef url)
 {
-	if (!url || CFGetTypeID(url) != CFURLGetTypeID())
+	// 10.14.4 gives NULL for a mailto: URL.
+	// GUESS: the reason is that such a URL names no location (it cannot be decomposed).
+	if (!url || CFGetTypeID(url) != CFURLGetTypeID() || !CFURLCanBeDecomposed(url))
 		return NULL;
 	CFNetDiagnosticRef details = createDiagnostic(alloc);
 	if (details)
@@ -120,8 +122,8 @@ static CFNetDiagnosticStatus defaultRouteStatus(void)
 		return kCFNetDiagnosticConnectionIndeterminate;
 	if (!(flags & kSCNetworkReachabilityFlagsReachable))
 		return kCFNetDiagnosticConnectionDown;
-	// GUESS: A route alone leaves the specific host or stream indeterminate.
-	return kCFNetDiagnosticConnectionIndeterminate;
+	// Measured on 10.14.4: a passive check reports the connection up for any address while there is a route.
+	return kCFNetDiagnosticConnectionUp;
 }
 
 CFNetDiagnosticStatus CFNetDiagnosticCopyNetworkStatusPassively(CFNetDiagnosticRef details, CFStringRef* description)
@@ -138,6 +140,7 @@ CFNetDiagnosticStatus CFNetDiagnosticCopyNetworkStatusPassively(CFNetDiagnosticR
 
 	if (description) {
 		CFStringRef text = status == kCFNetDiagnosticConnectionDown ? CFSTR("No network route is available.") :
+			status == kCFNetDiagnosticConnectionUp ? CFSTR("A network route is available.") :
 			CFSTR("The connection status cannot be determined.");
 		*description = CFStringCreateCopy(CFGetAllocator(details), text);
 	}

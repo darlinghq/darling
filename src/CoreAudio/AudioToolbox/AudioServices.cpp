@@ -22,6 +22,8 @@
 #include <AudioToolbox/ExtendedAudioFile.h>
 #include <CarbonCore/MacErrors.h>
 #include <CoreAudio/CoreAudioTypes.h>
+#include <limits.h>
+#include <unistd.h>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -106,17 +108,18 @@ bool isAudioFile(ExtAudioFileRef file)
 	AudioFileTypeID type = 0;
 	size = sizeof(type);
 	OSStatus status = AudioFileGetProperty(audioFile, kAudioFilePropertyFileFormat, &size, &type);
-	return status == noErr && (type == kAudioFileAIFFType || type == kAudioFileAIFCType || type == kAudioFileWAVEType);
+	return status == noErr && (type == kAudioFileAIFFType || type == kAudioFileAIFCType || type == kAudioFileWAVEType ||
+		type == kAudioFileCAFType);
 }
 
 bool readSamples(ExtAudioFileRef file, Sound& sound)
 {
 	AudioStreamBasicDescription format = {};
 	UInt32 size = sizeof(format);
-	// GUESS: Limit decoded system sounds to mono or stereo at rates up to 192 kHz.
+	// macOS 10.14.4 registers 6 channels and 384 kHz (black-box observation). GUESS: the upper limits.
 	if (ExtAudioFileGetProperty(file, kExtAudioFileProperty_FileDataFormat, &size, &format) != noErr ||
-		format.mChannelsPerFrame < 1 || format.mChannelsPerFrame > 2 ||
-		!std::isfinite(format.mSampleRate) || format.mSampleRate < 1 || format.mSampleRate > 192000)
+		format.mChannelsPerFrame < 1 || format.mChannelsPerFrame > 8 ||
+		!std::isfinite(format.mSampleRate) || format.mSampleRate < 1 || format.mSampleRate > 384000)
 		return false;
 
 	// System sounds are short clips. Check both the reported and decoded frame counts.
@@ -130,17 +133,20 @@ bool readSamples(ExtAudioFileRef file, Sound& sound)
 		&sound.format) != noErr)
 		return false;
 
-	SInt16 samples[4096 * 2];
 	UInt32 channels = sound.format.mChannelsPerFrame;
+	std::vector<SInt16> samples(4096 * channels);
+	// Bound the memory of one sound, which a 32-bit process has to be able to hold.
+	const size_t maxSamples = 32 * 1024 * 1024;
 	for (;;) {
 		UInt32 frames = 4096;
-		AudioBufferList buffer = { 1, { { channels, frames * channels * static_cast<UInt32>(sizeof(SInt16)), samples } } };
+		AudioBufferList buffer = { 1, { { channels, frames * channels * static_cast<UInt32>(sizeof(SInt16)), samples.data() } } };
 		if (ExtAudioFileRead(file, &frames, &buffer) != noErr ||
-			frames > 4096 || sound.samples.size() / channels + frames > static_cast<UInt64>(maxFrames))
+			frames > 4096 || sound.samples.size() / channels + frames > static_cast<UInt64>(maxFrames) ||
+			sound.samples.size() + frames * channels > maxSamples)
 			return false;
 		if (!frames)
 			return !sound.samples.empty();
-		sound.samples.insert(sound.samples.end(), samples, samples + frames * channels);
+		sound.samples.insert(sound.samples.end(), samples.begin(), samples.begin() + frames * channels);
 	}
 }
 
@@ -297,10 +303,8 @@ OSStatus AudioServicesAddSystemSoundCompletion(SystemSoundID id, CFRunLoopRef lo
 
 OSStatus AudioServicesCreateSystemSoundID(CFURLRef url, SystemSoundID* out)
 {
-	if (!out)
-		return paramErr;
-	*out = 0;
-	if (!url || CFGetTypeID(url) != CFURLGetTypeID())
+	// The output is written only on success.
+	if (!out || !url || CFGetTypeID(url) != CFURLGetTypeID())
 		return paramErr;
 
 	CFStringRef scheme = CFURLCopyScheme(url);
@@ -309,15 +313,22 @@ OSStatus AudioServicesCreateSystemSoundID(CFURLRef url, SystemSoundID* out)
 		CFRelease(scheme);
 	if (!local)
 		return kAudioServicesSystemSoundUnspecifiedError;
+	// A file that can be read but is not a sound is 'typ?', as on macOS 10.14.4.
 	ExtAudioFileRef file;
-	if (ExtAudioFileOpenURL(url, &file) != noErr)
-		return kAudioServicesSystemSoundUnspecifiedError;
+	if (ExtAudioFileOpenURL(url, &file) != noErr) {
+		UInt8 path[PATH_MAX];
+		bool readable = CFURLGetFileSystemRepresentation(url, true, path, sizeof(path)) &&
+			access(reinterpret_cast<const char*>(path), R_OK) == 0;
+		return readable ? kAudioFileUnsupportedFileTypeError : kAudioServicesSystemSoundUnspecifiedError;
+	}
 	// The decoder owns the file until registration has finished.
 	std::unique_ptr<std::remove_pointer<ExtAudioFileRef>::type, decltype(&ExtAudioFileDispose)> guard(file,
 		ExtAudioFileDispose);
 	try {
 		auto sound = std::make_shared<Sound>();
-		if (!isAudioFile(file) || !readSamples(file, *sound))
+		if (!isAudioFile(file))
+			return kAudioFileUnsupportedFileTypeError;
+		if (!readSamples(file, *sound))
 			return kAudioServicesSystemSoundUnspecifiedError;
 		auto& state = sounds();
 		std::lock_guard<std::mutex> lock(state.lock);

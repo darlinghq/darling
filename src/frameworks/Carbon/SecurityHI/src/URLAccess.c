@@ -22,6 +22,8 @@
 //
 // QUIRK: Transfers report paramErr on macOS 10.14.4 i386, where the service is gone.
 // Evidence: tier 2 black-box calls. Test: tests/src/carbon_url_access.c.
+// 10.14.4 returns paramErr from URLNewReference() too. The reference and property calls here follow the
+// documentation of the releases that had the service instead.
 #include <SecurityHI/URLAccess.h>
 
 URLNotifyUPP NewURLNotifyUPP(URLNotifyProcPtr userRoutine) { return userRoutine; }
@@ -67,8 +69,6 @@ struct OpaqueURLReference {
 	URLReference next;
 	CFURLRef url;
 	CFDataRef properties[propertyCount];
-	char* secret;
-	Size secretSize;
 	Boolean secure;
 };
 
@@ -81,14 +81,6 @@ static URLReference* findURL(URLReference ref)
 	while (*slot && *slot != ref)
 		slot = &(*slot)->next;
 	return slot;
-}
-
-static void clearPassword(URLReference ref)
-{
-	volatile char* bytes = ref->secret;
-	for (Size i = 0; i < ref->secretSize; ++i)
-		bytes[i] = 0;
-	free(ref->secret);
 }
 
 OSStatus URLNewReference(const char* url, URLReference* urlRef)
@@ -144,7 +136,6 @@ OSStatus URLDisposeReference(URLReference urlRef)
 	for (int i = 0; i < propertyCount; ++i)
 		if (ref->properties[i])
 			CFRelease(ref->properties[i]);
-	clearPassword(ref);
 	CFRelease(ref->url);
 	free(ref);
 	return noErr;
@@ -261,16 +252,7 @@ OSStatus URLSetProperty(URLReference urlRef, const char* property, void* propert
 	else if (index < 0)
 		status = kURLUnknownPropertyError;
 	else if (index == password) {
-		char* secret = bufferSize ? malloc(bufferSize) : NULL;
-		if (bufferSize && !secret)
-			status = memFullErr;
-		else {
-			if (bufferSize)
-				memcpy(secret, propertyBuffer, bufferSize);
-			clearPassword(ref);
-			ref->secret = secret;
-			ref->secretSize = bufferSize;
-		}
+		// Settable only. Nothing transfers, so the password is not kept.
 	} else if (index == userName || index == authType || index == connectTimeout ||
 		index == requestMethod || index == requestHeader || index == requestBody || index == userAgent) {
 		if (index == connectTimeout && bufferSize != sizeof(UInt32))

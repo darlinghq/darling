@@ -116,7 +116,7 @@ enum {
 	kSignatureKCItemAttr = 'ssig',
 	kProtocolKCItemAttr = 'ptcl',
 	kSubjectKCItemAttr = 'subj',
-	kCommonNameKCItemAttr = 0x00636e20,
+	kCommonNameKCItemAttr = 'cn  ',
 	kIssuerKCItemAttr = 'issu',
 	kSerialNumberKCItemAttr = 'snbr',
 	kEMailKCItemAttr = 'mail',

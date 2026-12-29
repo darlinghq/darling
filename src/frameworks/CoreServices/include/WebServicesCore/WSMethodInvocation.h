@@ -42,6 +42,7 @@ extern const CFStringRef kWSMethodInvocationResult;
 extern const CFStringRef kWSFaultString;
 extern const CFStringRef kWSFaultCode;
 extern const CFStringRef kWSFaultExtra;
+extern const CFStringRef kWSHTTPMessage;
 
 typedef struct OpaqueWSMethodInvocationRef* WSMethodInvocationRef;
 typedef void (*WSMethodInvocationCallBackProcPtr)(WSMethodInvocationRef invocation, void* info, CFDictionaryRef outRef);
