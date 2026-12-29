@@ -14,9 +14,11 @@ import UniformTypeIdentifiers
 
 private struct FailingTransferable: Transferable {
     enum ImportError: Error { case rejected }
+    nonisolated(unsafe) static var invoked = false
 
     static var transferRepresentation: some TransferRepresentation {
         DataRepresentation(importedContentType: .png) { _ in
+            Self.invoked = true
             throw ImportError.rejected
         }
     }
@@ -120,14 +122,28 @@ struct PhotosUISwiftUITest {
             check(false, "async loadTransferable(Data.self) threw: \(error)")
         }
 
-        // 5. Error propagation from throwing Transferable importer
+        // 5. Error propagation from throwing Transferable importer and failing NSItemProvider
         do {
             _ = try await pngItem.loadTransferable(type: FailingTransferable.self)
             check(false, "throwing Transferable unexpectedly succeeded")
-        } catch FailingTransferable.ImportError.rejected {
-            check(true, "throwing Transferable propagates importer error")
+        } catch TransferableError.importFailed {
+            check(FailingTransferable.invoked, "throwing Transferable ran importer and propagated TransferableError.importFailed")
         } catch {
             check(false, "throwing Transferable threw unexpected error: \(error)")
+        }
+
+        let failingProvider = NSItemProvider()
+        let expectedProviderError = NSError(domain: "PhotosUITestDomain", code: 42, userInfo: nil)
+        failingProvider.registerDataRepresentation(forTypeIdentifier: UTType.png.identifier, visibility: .all) { completion in
+            completion(nil, expectedProviderError)
+            return nil
+        }
+        let failingItem = PhotosPickerItem(itemProvider: failingProvider, itemIdentifier: nil)
+        do {
+            _ = try await failingItem.loadTransferable(type: Data.self)
+            check(false, "failing NSItemProvider unexpectedly succeeded")
+        } catch let err as NSError {
+            check(err.domain == "PhotosUITestDomain" && err.code == 42, "failing NSItemProvider propagates provider error")
         }
 
         // 6. View.photosPicker(...) modifier construction

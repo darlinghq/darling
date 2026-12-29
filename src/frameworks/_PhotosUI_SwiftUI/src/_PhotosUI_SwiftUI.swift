@@ -108,10 +108,11 @@ public struct PhotosPickerItem: Equatable, Hashable, Sendable {
     ) -> Progress {
         nonisolated(unsafe) let handler = completionHandler
         let imported = T.importedContentTypes()
-        let matched = supportedContentTypes.first { registered in
-            imported.contains { registered.conforms(to: $0) }
-        }
-        guard let matchedType = matched else {
+        let registered = supportedContentTypes
+        let matched: (registered: UTType, imported: UTType)? = imported.lazy.compactMap { importedType in
+            registered.first(where: { $0.conforms(to: importedType) }).map { ($0, importedType) }
+        }.first
+        guard let matched else {
             let progress = Progress(totalUnitCount: 1)
             progress.completedUnitCount = 1
             DispatchQueue.global().async {
@@ -120,14 +121,14 @@ public struct PhotosPickerItem: Equatable, Hashable, Sendable {
             return progress
         }
         let provider = providerBox.provider
-        return provider.loadDataRepresentation(forTypeIdentifier: matchedType.identifier) { data, error in
+        return provider.loadDataRepresentation(forTypeIdentifier: matched.registered.identifier) { data, error in
             guard let data else {
                 handler(.failure(error ?? CocoaError(.fileReadUnknown)))
                 return
             }
             Task {
                 do {
-                    let value = try await T(importing: data, contentType: matchedType)
+                    let value = try await T(importing: data, contentType: matched.imported)
                     handler(.success(value))
                 } catch {
                     handler(.failure(error))
