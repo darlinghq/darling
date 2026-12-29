@@ -137,6 +137,12 @@ darling_guest_test(carbon_dialog_default_button DISPLAY ARCHS i386 LIBRARIES Car
 # HIToolbox: the content color of a dialog and an alert from their color tables
 darling_guest_test(carbon_dialog_color_table DISPLAY ARCHS i386 LIBRARIES Carbon)
 darling_guest_test(qd_color_tables ARCHS i386 LIBRARIES Carbon)
+# QuickDraw: the colors of an indexed screen follow the palette of the front window, else the application's default one
+darling_guest_test(qd_window_palette DISPLAY ARCHS i386 LIBRARIES Carbon)
+if (TARGET qd_window_palette_i386)
+	# the 8-bit screen is offered to programs linked against an SDK before 10.6
+	target_link_options(qd_window_palette_i386 PRIVATE -Wl,-sdk_version,10.5)
+endif()
 
 # A push button title on the classic screen is bounded by the control, not by the theme's label rectangle.
 darling_guest_test(classic_screen_button_title DISPLAY ARCHS i386 LIBRARIES Carbon)
