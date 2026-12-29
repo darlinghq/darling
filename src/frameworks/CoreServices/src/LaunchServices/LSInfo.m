@@ -141,8 +141,7 @@ static NSString* const kHandlerOrderSQL = @" order by case when AD.rank='Darling
 	@" case when AD.rank='Owner' then 1 when AD.rank='Default' then 2 when AD.rank='Alternate' then 3"
 	@" else 5 end asc, bundle.id asc";
 
-OSStatus
-LSFindApplicationForInfo(
+static OSStatus findRegisteredApplication(
   OSType inCreator,
   CFStringRef inBundleID,
   CFStringRef inName,
@@ -191,6 +190,25 @@ LSFindApplicationForInfo(
 	} LS_END_DATABASE;
 
 	return retval;
+}
+
+OSStatus
+LSFindApplicationForInfo(
+  OSType inCreator,
+  CFStringRef inBundleID,
+  CFStringRef inName,
+  FSRef * outAppRef,
+  CFURLRef * outAppURL)
+{
+	OSStatus status = findRegisteredApplication(inCreator, inBundleID, inName, outAppRef, outAppURL);
+
+	// As for the handler of an item: it may not be registered yet
+	if (status == kLSApplicationNotFoundErr || status == fnfErr)
+	{
+		_LSWaitForRegistrations();
+		status = findRegisteredApplication(inCreator, inBundleID, inName, outAppRef, outAppURL);
+	}
+	return status;
 }
 
 static CFArrayRef copyRegisteredApplications(CFStringRef inBundleIdentifier, CFErrorRef  _Nullable *outError)
