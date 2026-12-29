@@ -2381,6 +2381,8 @@ static long linux_syscall(struct darling_emu_arm64_state* state)
 			(int)x[0], x[1], x[2], x[3]);
 	case 136: // rt_sigpending
 		return emu_arm64_signal_pending_mask(&guest_vm, &current_thread->signals, x[0], x[1]);
+	case 137: // rt_sigtimedwait
+		return emu_arm64_signal_timedwait(&guest_vm, &current_thread->signals, x[0], x[1], x[2], x[3]);
 	case 154: // setpgid
 		return io_result(syscall(SYS_setpgid, (pid_t)x[0], (pid_t)x[1]));
 	case 155: // getpgid

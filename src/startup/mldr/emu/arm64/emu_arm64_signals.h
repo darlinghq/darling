@@ -58,6 +58,9 @@ bool emu_arm64_signal_get_action(int signum, struct emu_arm64_sigaction* action)
 // On success the guest mask stays temporary and the caller enters the handler.
 long emu_arm64_signal_suspend(struct emu_arm64_vm* vm, struct emu_arm64_signals* thread,
 	uintptr_t mask_address, size_t mask_size, struct emu_arm64_sigaction* action, siginfo_t* info);
+// rt_sigtimedwait: takes a signal of the set, which can be recorded here already or still wait in the host kernel.
+long emu_arm64_signal_timedwait(struct emu_arm64_vm* vm, struct emu_arm64_signals* thread,
+	uintptr_t set_address, uintptr_t info_address, uintptr_t timeout_address, size_t set_size);
 void emu_arm64_signal_fatal(int signum) __attribute__((noreturn));
 // The default action of a signal the guest left at SIG_DFL.
 void emu_arm64_signal_default(int signum);
