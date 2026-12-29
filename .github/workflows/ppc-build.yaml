@@ -2,7 +2,7 @@ name: PowerPC slice build
 
 # Builds Darling's PowerPC slice (DARLING_PPC) with the toolchain of tools/ppc-toolchain and runs the PowerPC tests:
 #
-#   - the thin ppc slices (ppc-slices) and the ppc LaunchCFMApp program, linked with Darling's own ld64,
+#   - the thin ppc slices (ppc-slices), the ppc LaunchCFMApp program, and the big-endian ICU data (icu_data_ppc),
 #   - ppc_slice_thin, ppc_slice_thin_fixture and ppc_aggregate_targets, which check the files that produced,
 #   - the interpreter side (darling-ppc) and its mldr_ppc_* tests, configured by DARLING_EMU_GUESTS,
 #   - the 68k engine (Moira, src/external/moira) and its mldr_m68k_engine test, configured by the same guest.
@@ -197,8 +197,8 @@ jobs:
     - name: Build ld64
       run: ccache --zero-stats && cmake --build build --target x86_64-apple-darwin20-ld 2>&1 | tee "$LOGS/build-ld64.log"
 
-    - name: Build the ppc slices and LaunchCFMApp
-      run: cmake --build build --target ppc-slices LaunchCFMApp_ppc -- -k 0 2>&1 | tee "$LOGS/build-ppc-slices.log"
+    - name: Build the ppc slices, LaunchCFMApp and big-endian ICU data
+      run: cmake --build build --target ppc-slices LaunchCFMApp_ppc icu_data_ppc -- -k 0 2>&1 | tee "$LOGS/build-ppc-slices.log"
 
     - name: Build the PowerPC interpreter tests and the 68k engine test
       run: cmake --build build --target mldr_ppc_backend_test mldr_ppc_align_test mldr_ppc_power_test mldr_ppc_commpage_test mldr_ppc_lowmem_test mldr_m68k_engine_test test_cfm_m68k_launch test_cfm_m68k_call test_cfm_m68k_imports test_cfm_ppc_to_m68k 2>&1 | tee "$LOGS/build-mldr-ppc.log"
@@ -206,10 +206,13 @@ jobs:
     # A first ninja run that regenerates the build graph exits with work left over, so check there is none.
     - name: Check that the build is complete
       run: |
-        out=$(ninja -C build ppc-slices LaunchCFMApp_ppc mldr_ppc_backend_test mldr_ppc_align_test mldr_ppc_power_test mldr_ppc_commpage_test mldr_ppc_lowmem_test mldr_m68k_engine_test test_cfm_m68k_launch test_cfm_m68k_call test_cfm_m68k_imports test_cfm_ppc_to_m68k)
+        out=$(ninja -C build ppc-slices LaunchCFMApp_ppc icu_data_ppc mldr_ppc_backend_test mldr_ppc_align_test mldr_ppc_power_test mldr_ppc_commpage_test mldr_ppc_lowmem_test mldr_m68k_engine_test test_cfm_m68k_launch test_cfm_m68k_call test_cfm_m68k_imports test_cfm_ppc_to_m68k)
         echo "$out"
         [[ $out == *"no work to do"* ]]
         "$HOME/ppc-toolchain/bin/powerpc-apple-darwin8-lipo" -archs build/src/frameworks/Carbon/LaunchCFMApp/ppc/LaunchCFMApp | grep -qx ppc
+        shopt -s nullglob
+        icudt_files=(build/src/external/icu/darling/icudt*b.dat)
+        (( ${#icudt_files[@]} == 1 )) && [[ -f ${icudt_files[0]} && -s ${icudt_files[0]} ]]
 
     - name: Run the ppc slice tests
       run: |
@@ -234,7 +237,7 @@ jobs:
         grep -qE 'tests passed(, 0 tests failed)? out of 7' "$LOGS/ctest-mldr-m68k.log"
         if grep -qE 'did not run|Skipped|Not Run' "$LOGS/ctest-mldr-m68k.log"; then echo "::error::a 68k engine test did not run"; exit 1; fi
 
-    - name: Package the ppc slices and LaunchCFMApp
+    - name: Package the ppc slices, LaunchCFMApp and big-endian ICU data
       if: success()
       run: |
         set -euo pipefail
@@ -242,6 +245,11 @@ jobs:
         launch=build/src/frameworks/Carbon/LaunchCFMApp/ppc/LaunchCFMApp
         gcc_s_private=build/src/external/libstdcxx/ppc/prebuilt/libgcc_s.1.1.dylib
         gcc_license=src/external/libstdcxx/GCC-RUNTIME-LICENSE.md
+        shopt -s nullglob
+        icudt_files=(build/src/external/icu/darling/icudt*b.dat)
+        (( ${#icudt_files[@]} == 1 )) || { echo "::error::expected 1 big-endian ICU data file, found ${#icudt_files[@]}"; exit 1; }
+        icudt_be="${icudt_files[0]}"
+        icudt_name="$(basename "$icudt_be")"
         [[ -s $manifest ]] || { echo "::error::missing or empty $manifest"; exit 1; }
         stage="$RUNNER_TEMP/ppc-stage"
         archive="$RUNNER_TEMP/ppc-slices.tar.gz"
@@ -296,7 +304,8 @@ jobs:
         for entry in \
           "$launch|System/Library/Frameworks/Carbon.framework/Versions/A/Support/LaunchCFMApp" \
           "$gcc_s_private|usr/lib/darling/libdarling_gcc_s.1.dylib" \
-          "$gcc_license|usr/share/licenses/gcc-runtime/GCC-RUNTIME-LICENSE.md"; do
+          "$gcc_license|usr/share/licenses/gcc-runtime/GCC-RUNTIME-LICENSE.md" \
+          "$icudt_be|usr/share/icu/$icudt_name"; do
           src="${entry%%|*}"
           rel="${entry#*|}"
           [[ -f $src && -s $src ]] || { echo "::error::missing or empty required file: $src"; exit 1; }
@@ -308,7 +317,7 @@ jobs:
         cp "$manifest" "$stage/ppc-slices.manifest"
         tar --numeric-owner --owner=0 --group=0 -czf "$archive" -C "$stage" .
         ls -lh "$archive"
-        echo "staged $count manifest slices + 3 extras ($(find "$stage" -type f | wc -l) files total)"
+        echo "staged $count manifest slices + 4 extras ($(find "$stage" -type f | wc -l) files total)"
         rm -rf "$stage"
 
     - name: Upload the ppc slices
@@ -360,7 +369,8 @@ jobs:
       if: failure() || cancelled()
       run: |
         mkdir -p "$LOGS/failure"
-        find build "$HOME/ppc-toolchain-work" -name 'config.log' -o -name 'CMakeError.log' -o -name 'CMakeOutput.log' \
+        find build "$HOME/ppc-toolchain-work" -name 'config.log' -o -name 'configure.log' -o -name 'make.log' \
+          -o -name 'CMakeError.log' -o -name 'CMakeOutput.log' \
           -o -name 'LastTest.log' -o -name '.ninja_log' 2>/dev/null | tar -czf "$LOGS/failure/logs.tar.gz" -T - || true
 
     - name: Upload the logs of a failure
