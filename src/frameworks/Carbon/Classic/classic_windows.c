@@ -9,12 +9,15 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/time.h>
+#include <time.h>
 
 #include "classic_auxwin.h"
 #include "classic_be.h"
+#include "classic_events.h"
 #include "classic_glue.h"
 #include "classic_grafport.h"
 #include "classic_grafport_internal.h"
+#include "classic_idle_trace.h"
 #include "classic_internal.h"
 #include "classic_late.h"
 #include "classic_mem.h"
@@ -35,6 +38,7 @@ CLASSIC_LATE_VOID(DisposeWindow, (void *window), (window))
 CLASSIC_LATE_VOID(SetWindowKind, (void *window, int16_t kind), (window, kind))
 CLASSIC_LATE_VOID(SetWRefCon, (void *window, int32_t ref_con), (window, ref_con))
 CLASSIC_LATE(uint8_t, GetNextEvent, (int16_t mask, void *event), (mask, event))
+CLASSIC_LATE(uint8_t, EventAvail, (int16_t mask, void *event), (mask, event))
 CLASSIC_LATE(uint8_t, WaitNextEvent, (int16_t mask, void *event, int32_t sleep, void *mouse_rgn), (mask, event, sleep, mouse_rgn))
 CLASSIC_LATE(void *, FrontWindow, (void), ())
 CLASSIC_LATE_VOID(GetGWorld, (void *port, void *gdh), (port, gdh))
@@ -59,6 +63,18 @@ CLASSIC_LATE(uint8_t, _HIClassicScreenRepaintChanged, (void), ())
 CLASSIC_LATE_VOID(_HIClassicScreenAcceptBlock, (void), ())
 CLASSIC_LATE(uint8_t, _QDFlushChangedPorts, (void), ())
 CLASSIC_LATE(uint8_t, _QDWindowPortsComposeOnScreen, (void), ())
+/* HIToolbox (ClassicEvents.c): WaitNextEvent with a time in seconds, and the clock that TickCount counts in microseconds */
+CLASSIC_LATE(uint8_t, _HIWaitNextEventFor, (int16_t mask, void *event, double seconds), (mask, event, seconds))
+CLASSIC_LATE_VOID(Microseconds, (uint64_t *microseconds), (microseconds))
+/* HIToolbox (CarbonEventLoop.c): lets at most that long pass, ending early for a new event, and takes none */
+CLASSIC_LATE_VOID(_HIWaitForNewEvent, (double seconds), (seconds))
+/* CoreGraphics: the main display's memory, which is qd.screenBits */
+CLASSIC_LATE(uint32_t, _CGSDisplayFramebufferGeneration, (void), ())
+CLASSIC_LATE(uint64_t, _CGSDisplayFramebufferWrites, (uint32_t display), (display))
+CLASSIC_LATE(uint32_t, CGMainDisplayID, (void), ())
+CLASSIC_LATE(void *, CGDisplayBaseAddress, (uint32_t display), (display))
+CLASSIC_LATE(size_t, CGDisplayBytesPerRow, (uint32_t display), (display))
+CLASSIC_LATE(size_t, CGDisplayPixelsHigh, (uint32_t display), (display))
 
 enum { UPDATE_EVT = 6, ACTIVATE_EVT = 8 };
 
@@ -72,6 +88,7 @@ enum { UPDATE_EVT = 6, ACTIVATE_EVT = 8 };
 static int screen_depth;
 /* Whether the screen changed since the last poll for events (classic_GetNextEvent), by what the program drew or by what it wrote into it */
 static int screen_changed;
+enum { SCREEN_CHECKED = 1, SCREEN_FLUSHED = 2 };
 
 static void check_definitions(void);
 static void unwatch_definition(void *window);
@@ -81,7 +98,7 @@ void classic_screen_before(void)
 	if (screen_depth == 0)
 		check_definitions();
 	if (screen_depth++ == 0 && _HIClassicScreenOn() && _HIClassicScreenCheck())
-		screen_changed = 1;
+		screen_changed |= SCREEN_CHECKED;
 }
 
 void classic_screen_after(void)
@@ -92,14 +109,14 @@ void classic_screen_after(void)
 		/* a call that changed the screen's depth (SetDepth) has the screen painted again now, not at the next call, where it would clear
 		   what the program wrote into the new screen in between */
 		if (_HIClassicScreenRepaintChanged())
-			screen_changed = 1;
+			screen_changed |= SCREEN_CHECKED;
 		if (_QDFlushChangedPorts())
-			screen_changed = 1;
+			screen_changed |= SCREEN_FLUSHED;
 		_HIClassicScreenAcceptBlock();
-	} else if (screen_depth == 0) {
+	} else if (screen_depth == 0 && _QDWindowPortsComposeOnScreen()) {
 		/* with windows of the window system the windows' pixels are buffers of their own: what QuickDraw drew in them during the call
 		   is composed into the screen's memory, which the program reads and writes through portBits and qd.screenBits */
-		_QDWindowPortsComposeOnScreen();
+		screen_changed |= SCREEN_FLUSHED;
 	}
 }
 
@@ -125,6 +142,11 @@ void *classic_window_guest(const void *window)
 }
 
 static const struct classic_glue_env *wdef_env;
+
+const struct classic_glue_env *classic_windows_env(void)
+{
+	return wdef_env;
+}
 
 enum { WDEF_TYPE = 0x57444546 };
 
@@ -411,14 +433,64 @@ static void event_window(uint8_t *event)
 /* A program that waits for something to happen asks GetNextEvent again and again (Inside Macintosh volume I, Event Manager: "the program
    polls"), and on a Mac of the time that cost nothing but the processor's idle time. Here the polling is as much work as the program
    itself (the 68k code runs in an interpreter, each call crosses into the host), so a program that is only polling would use a whole
-   processor. A program is taken to be waiting when its last calls to GetNextEvent, one right after the other, found no event, and
-   between them it drew nothing, wrote nothing into the screen, and had little time (the time between the calls is short): then the
-   call waits for an event, as WaitNextEvent does with its sleep time, for two ticks at most, which ends at once when an event arrives. A
-   program that draws, or that works for longer between its polls, is not slowed. Only on the classic screen, where the changes of the
-   screen are known. */
-enum { IDLE_POLLS = 8, IDLE_POLL_BUSY_NS = 20000000, IDLE_WAIT_TICKS = 2 };
+   processor. A program is taken to be waiting when its last calls to GetNextEvent found no event and between them it drew nothing and
+   wrote nothing into the screen: 8 calls less than 20 ms apart on the classic screen, 100 ms of them with windows of the window system,
+   where a program may also write into the screen's memory with no trap. The call then waits for an event, but only up to the next tick,
+   which a program that paces by ticks sees. It does not wait when the program worked itself since the last call returned: 50,000 instructions
+   or more, or 1 ms of CPU time when it also ran a trap that is not just a question, which instructions do not measure; nor before
+   its thread, the calls included, has used a quarter as much processor time since the last wait as that wait lasted, so that a program
+   which computes between its polls keeps at least a fifth of its speed.
+   Button and its siblings wait in the same way, on either screen only after 100 ms in which also no trap ran that is not just a question
+   (a loop that measures a tick must not wait), and only if the answer is the one given last: they read first, so that a change is given at
+   once, wait, and read again. EventAvail, GetOSEvent, OSEventAvail and WaitNextEvent with no sleep wait only when they found nothing,
+   and then ask again. A loop that makes several of these calls waits once a round: a call waits only if it was already made since
+   the last wait. TickCount never waits, since programs time the machine with it. */
+enum { IDLE_POLLS = 8, IDLE_POLL_BUSY_NS = 20000000 };
+enum { IDLE_QUIET_NS = 100000000, IDLE_OWN_WORK_NS = 1000000, IDLE_OWN_WORK_INSNS = 50000, IDLE_RUN_SHARE = 4 };
 static unsigned idle_polls;
-static uint64_t last_poll_ns;
+static uint64_t last_poll_ns, quiet_since, last_look, last_worked;
+/* the polling calls, and those made since the last wait */
+enum { ASKS_GNE, ASKS_BUTTON, ASKS_STILL_DOWN, ASKS_WAIT_MOUSE_UP, ASKS_MOUSE, ASKS_KEYS, ASKS_EVENT_AVAIL, ASKS_GET_OS_EVENT, ASKS_OS_EVENT_AVAIL, ASKS_WNE };
+static unsigned asked;
+/* the thread's CPU time when the last poll returned and when the last wait ended, and how long that wait was */
+static uint64_t poll_returned_cpu, wait_ended_cpu, last_wait_ns;
+/* what the program ran since the last poll returned (classic_windows.h); an engine that does not count instructions reports none */
+static uint64_t program_insns;
+static int program_worked, engine_counts;
+
+void classic_program_ran(uint32_t instructions)
+{
+	program_insns += instructions;
+	engine_counts |= instructions != 0;
+}
+
+void classic_program_worked(void)
+{
+	program_worked = 1;
+}
+
+static unsigned program_depth;
+static pthread_t program_thread;
+static int program_thread_known;
+
+void classic_program_enter(void)
+{
+	if (program_depth++ == 0) {
+		program_thread = pthread_self();
+		program_thread_known = 1;
+	}
+}
+
+void classic_program_leave(void)
+{
+	program_depth--;
+}
+
+/* A routine called back in the middle of a call, or one that another thread runs: it is not the application's own loop */
+static int in_callback(void)
+{
+	return program_depth > 1 || (program_thread_known && !pthread_equal(pthread_self(), program_thread));
+}
 
 static uint64_t monotonic_ns(void)
 {
@@ -428,29 +500,352 @@ static uint64_t monotonic_ns(void)
 	return (uint64_t)tv.tv_sec * 1000000000u + (uint64_t)tv.tv_usec * 1000u;
 }
 
-static int program_is_waiting(void)
+/* CPU time of the calling thread: one system call. It stays 0 if that fails, and then only one wait is ever taken. */
+static uint64_t thread_cpu_ns(void)
 {
-	uint64_t now = monotonic_ns();
-	int waiting = _HIClassicScreenOn() && !screen_changed && now - last_poll_ns < IDLE_POLL_BUSY_NS;
+	struct timespec ts = { 0, 0 };
 
-	screen_changed = 0;
-	last_poll_ns = now;
-	idle_polls = waiting ? idle_polls + 1 : 0;
-	return waiting && idle_polls >= IDLE_POLLS;
+	clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts);
+	return (uint64_t)ts.tv_sec * 1000000000u + (uint64_t)ts.tv_nsec;
 }
 
-uint8_t classic_GetNextEvent(int16_t mask, void *event)
+/* Whether HIToolbox has _HIWaitNextEventFor: with an older one, which has not, no call waits */
+static int has_timed_wait(void)
+{
+	static int has = -1;
+
+	if (has < 0)
+		has = classic_glue_import_data("_HIWaitNextEventFor") != NULL;
+	return has;
+}
+
+/* Whether the screen's memory is as it was at the last look: CoreGraphics' count of the writes, or a copy where it cannot count. */
+static int screen_memory_unchanged(void)
+{
+	static uint32_t seen_generation;
+	static uint64_t seen_writes;
+	static uint8_t *copy;
+	static size_t copy_size;
+	static int known;
+	uint32_t display = CGMainDisplayID(), generation = _CGSDisplayFramebufferGeneration();
+	uint64_t writes = _CGSDisplayFramebufferWrites(display);
+	int unchanged = known && generation == seen_generation;
+
+	known = 0;
+	if (writes != 0) {
+		unchanged = unchanged && writes == seen_writes;
+		seen_writes = writes;
+		free(copy);
+		copy = NULL;
+	} else {
+		const uint8_t *base = CGDisplayBaseAddress(display);
+		size_t size = CGDisplayBytesPerRow(display) * CGDisplayPixelsHigh(display);
+
+		/* the size is the block's only if the display did not change while they were asked for */
+		if (base == NULL || size == 0 || _CGSDisplayFramebufferGeneration() != generation)
+			return 0;
+		unchanged = unchanged && copy != NULL && copy_size == size && memcmp(copy, base, size) == 0;
+		if (!unchanged) {
+			if (copy == NULL || copy_size != size) {
+				free(copy);
+				if ((copy = malloc(size)) == NULL)
+					return 0;
+				copy_size = size;
+			}
+			memcpy(copy, base, size);
+		}
+		seen_writes = 0;
+	}
+	seen_generation = generation;
+	known = 1;
+	return unchanged;
+}
+
+/* What every polling call notes first: whether something happened since the one before */
+static void note_asking(uint64_t now)
+{
+	if (screen_changed || now - last_poll_ns >= IDLE_POLL_BUSY_NS) {
+		idle_polls = 0;
+		quiet_since = now;
+	}
+	if (program_worked)
+		last_worked = now;
+	screen_changed = 0;
+	last_poll_ns = now;
+}
+
+/* Whether this call may be the one that waits in this round of the program's loop */
+static int asked_before(unsigned call)
+{
+	int before = (asked & 1u << call) != 0;
+
+	asked |= 1u << call;
+	return before;
+}
+
+/* Whether the program worked itself since its last polling call returned, or has not run long enough since its last wait */
+static int program_runs(uint64_t cpu)
+{
+	uint64_t own = cpu - poll_returned_cpu;
+
+	if (program_insns >= IDLE_OWN_WORK_INSNS || (own >= IDLE_OWN_WORK_NS && (program_worked || !engine_counts))) {
+		if (classic_idle_traced)
+			classic_idle_trace_count(CLASSIC_IDLE_OWN_WORK);
+		return 1;
+	}
+	if (cpu - wait_ended_cpu < last_wait_ns / IDLE_RUN_SHARE) {
+		if (classic_idle_traced)
+			classic_idle_trace_count(CLASSIC_IDLE_AFTER_WAIT);
+		return 1;
+	}
+	return 0;
+}
+
+/* With windows of the window system a program may write into the screen's memory with no trap: it is looked at 10 times a second at most */
+static int memory_written(uint64_t now)
+{
+	if (last_look > quiet_since && now - last_look < IDLE_QUIET_NS)
+		return 0;
+	last_look = now;
+	if (screen_memory_unchanged())
+		return 0;
+	quiet_since = now;
+	if (classic_idle_traced)
+		classic_idle_trace_count(CLASSIC_IDLE_DIRECT_WRITE);
+	return 1;
+}
+
+static int program_is_waiting(void)
+{
+	int on = _HIClassicScreenOn(), before;
+	uint64_t now = monotonic_ns(), cpu = thread_cpu_ns();
+
+	if (classic_idle_traced) {
+		classic_idle_trace_own(cpu - poll_returned_cpu);
+		if (screen_changed & SCREEN_CHECKED)
+			classic_idle_trace_count(CLASSIC_IDLE_SCREEN_CHECK);
+		if (screen_changed & SCREEN_FLUSHED)
+			classic_idle_trace_count(CLASSIC_IDLE_PORT_FLUSH);
+		if (now - last_poll_ns >= IDLE_POLL_BUSY_NS)
+			classic_idle_trace_count(CLASSIC_IDLE_BETWEEN_POLLS);
+	}
+
+	int busy = screen_changed || now - last_poll_ns >= IDLE_POLL_BUSY_NS;
+
+	note_asking(now);
+	before = asked_before(ASKS_GNE);
+	idle_polls = busy ? 0 : idle_polls + 1;
+	if (on ? idle_polls < IDLE_POLLS : now - quiet_since < IDLE_QUIET_NS) {
+		if (classic_idle_traced && !busy)
+			classic_idle_trace_count(CLASSIC_IDLE_STREAK);
+		return 0;
+	}
+	if (!has_timed_wait() || !before || program_runs(cpu))
+		return 0;
+	return on || !memory_written(now);
+}
+
+/* The same for Button and its siblings, whose glue does not look at the classic screen: it is looked at here before a wait */
+static int may_wait_asking(unsigned call)
+{
+	int on = _HIClassicScreenOn(), before;
+	uint64_t now = monotonic_ns(), cpu = thread_cpu_ns();
+
+	note_asking(now);
+	before = asked_before(call);
+	if (now - quiet_since < IDLE_QUIET_NS || now - last_worked < IDLE_QUIET_NS || !before
+		|| classic_glue_import_data("_HIWaitForNewEvent") == NULL || program_runs(cpu))
+		return 0;
+	if (on) {
+		classic_screen_before();
+		classic_screen_after();
+		return !screen_changed;
+	}
+	return !memory_written(now);
+}
+
+/* An event ends the quiet */
+static void event_came(void)
+{
+	idle_polls = 0;
+	quiet_since = monotonic_ns();
+}
+
+/* The time to the next change of TickCount (OSUtils.cpp counts it from Microseconds) */
+static double to_next_tick(void)
+{
+	uint64_t now, edge;
+
+	Microseconds(&now);
+	edge = ((now * 60 / 1000000 + 1) * 1000000 + 59) / 60;
+	return (double)(edge - now) / 1e6;
+}
+
+static void waited(unsigned call, uint64_t start)
+{
+	last_poll_ns = monotonic_ns();
+	last_wait_ns = last_poll_ns - start;
+	wait_ended_cpu = thread_cpu_ns();
+	asked = 1u << call;
+	if (classic_idle_traced)
+		classic_idle_trace_count(CLASSIC_IDLE_WAITED);
+}
+
+/* What the program does from here to its next polling call is its own */
+static void asking_done(void)
+{
+	poll_returned_cpu = thread_cpu_ns();
+	program_insns = 0;
+	program_worked = 0;
+}
+
+static void wait_asking(unsigned call)
+{
+	uint64_t start = monotonic_ns();
+
+	_HIWaitForNewEvent(to_next_tick());
+	waited(call, start);
+}
+
+/* A call that looks for an event, after it has looked once: with nothing there, whether it waited and is to look again */
+static int waited_for_event(unsigned call, uint8_t got)
+{
+	if (got || !may_wait_asking(call))
+		return 0;
+	wait_asking(call);
+	return 1;
+}
+
+static uint8_t event_asked(uint8_t got)
+{
+	asking_done();
+	if (got)
+		event_came();
+	return got;
+}
+
+static uint8_t ask_event(unsigned call, uint8_t (*look)(int16_t mask, void *event), int16_t mask, void *event)
+{
+	if (in_callback())
+		return look(mask, event);
+
+	uint8_t got = look(mask, event);
+
+	if (waited_for_event(call, got))
+		got = look(mask, event);
+	return event_asked(got);
+}
+
+uint8_t classic_EventAvail(int16_t mask, void *event)
+{
+	uint8_t got = ask_event(ASKS_EVENT_AVAIL, EventAvail, mask, event);
+
+	if (got && event)
+		event_window(event);
+	return got;
+}
+
+uint8_t classic_GetOSEvent(int16_t mask, void *event)
+{
+	return ask_event(ASKS_GET_OS_EVENT, ClassicGetOSEvent, mask, event);
+}
+
+uint8_t classic_OSEventAvail(int16_t mask, void *event)
+{
+	return ask_event(ASKS_OS_EVENT_AVAIL, ClassicOSEventAvail, mask, event);
+}
+
+/* Reads the state that a call asks for, into answer; an answer like the last one given waits, and is read again */
+static void ask_state(unsigned call, void (*read)(void *answer), void *out, void *last, size_t size)
+{
+	uint32_t answer[4];  /* room for the largest, a KeyMap */
+
+	if (in_callback()) {
+		read(out);
+		return;
+	}
+	read(answer);
+	if (may_wait_asking(call) && memcmp(answer, last, size) == 0) {
+		wait_asking(call);
+		read(answer);
+	}
+	if (memcmp(answer, last, size) != 0)
+		event_came();
+	memcpy(last, answer, size);
+	if (out != NULL)
+		memcpy(out, answer, size);
+	asking_done();
+}
+
+static void read_button(void *answer) { *(uint8_t *)answer = ClassicButton(); }
+static void read_still_down(void *answer) { *(uint8_t *)answer = ClassicStillDown(); }
+static void read_wait_mouse_up(void *answer) { *(uint8_t *)answer = ClassicWaitMouseUp(); }
+
+uint8_t classic_Button(void)
+{
+	static uint8_t last;
+	uint8_t down;
+
+	ask_state(ASKS_BUTTON, read_button, &down, &last, 1);
+	return down;
+}
+
+uint8_t classic_StillDown(void)
+{
+	static uint8_t last;
+	uint8_t down;
+
+	ask_state(ASKS_STILL_DOWN, read_still_down, &down, &last, 1);
+	return down;
+}
+
+uint8_t classic_WaitMouseUp(void)
+{
+	static uint8_t last;
+	uint8_t down;
+
+	ask_state(ASKS_WAIT_MOUSE_UP, read_wait_mouse_up, &down, &last, 1);
+	return down;
+}
+
+/* a Point and a KeyMap, as the calls write them */
+void classic_GetMouse(void *where)
+{
+	static uint8_t last[4];
+
+	ask_state(ASKS_MOUSE, ClassicGetMouse, where, last, sizeof last);
+}
+
+void classic_GetKeys(void *keys)
+{
+	static uint8_t last[16];
+
+	ask_state(ASKS_KEYS, ClassicGetKeys, keys, last, sizeof last);
+}
+
+static uint8_t polled_next_event(int16_t mask, void *event)
 {
 	uint8_t got;
 
 	if (program_is_waiting()) {
-		got = WaitNextEvent(mask, event, IDLE_WAIT_TICKS, NULL);
-		last_poll_ns = monotonic_ns();
+		uint64_t start = monotonic_ns();
+
+		got = _HIWaitNextEventFor(mask, event, to_next_tick());
+		waited(ASKS_GNE, start);
 	} else {
 		got = GetNextEvent(mask, event);
 	}
-	if (got)
-		idle_polls = 0;
+	event_asked(got);
+	return got;
+}
+
+uint8_t classic_GetNextEvent(int16_t mask, void *event)
+{
+	/* a callback's poll leaves what the waits go by alone */
+	uint8_t got = in_callback() ? GetNextEvent(mask, event) : polled_next_event(mask, event);
+
+	if (got && classic_idle_traced)
+		classic_idle_trace_count(CLASSIC_IDLE_EVENT);
 	if (got && event)
 		event_window(event);
 	if (got && event && classic_desk_event != NULL && classic_desk_event(event))
@@ -460,7 +855,21 @@ uint8_t classic_GetNextEvent(int16_t mask, void *event)
 
 uint8_t classic_WaitNextEvent(int16_t mask, void *event, int32_t sleep, void *mouse_rgn)
 {
-	uint8_t got = classic_WaitNextEventRaw(mask, event, sleep, mouse_rgn);
+	uint8_t got;
+
+	if (classic_idle_traced)
+		classic_idle_trace_wne(sleep);
+	got = classic_WaitNextEventRaw(mask, event, sleep, mouse_rgn);
+	/* before the desk layer takes the event: one that it handles is no reason to wait */
+	if (in_callback()) {
+		/* a callback's call leaves what the waits go by alone */
+	} else if (sleep == 0) {
+		if (waited_for_event(ASKS_WNE, got))
+			got = classic_WaitNextEventRaw(mask, event, sleep, mouse_rgn);
+		event_asked(got);
+	} else if (got) {
+		event_came();
+	}
 
 	if (got && event && classic_desk_event != NULL && classic_desk_event(event))
 		return 0;

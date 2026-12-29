@@ -21,4 +21,5 @@ formats: [run 52008022713](https://github.com/cristim/darling/actions/runs/52008
 | Country of a calling code that several countries share | measured for 1, 7, 39, 44, 61, 212, 358 and 379, a guess for others |
 | `+800` gives the country `xt` | measured, not done here |
 | Swift API of the framework | missing |
+| `_DarlingCFPhoneNumberGetCountry` | only in Darling, for CommunicationsFilter |
 | Dylib versions `1.0.0`, 64-bit only | guess |

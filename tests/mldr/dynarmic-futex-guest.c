@@ -25,8 +25,8 @@ static long sc(long n, long a, long b, long c, long d, long e, long f)
 	return x0;
 }
 
-enum { NR_write = 64, NR_futex = 98, NR_clock_gettime = 113, NR_exit_group = 94 };
-enum { EAGAIN = 11, EINVAL = 22, ENOSYS = 38, ETIMEDOUT = 110 };
+enum { NR_write = 64, NR_futex = 98, NR_setitimer = 103, NR_clock_gettime = 113, NR_exit_group = 94, NR_rt_sigaction = 134 };
+enum { EINTR = 4, EAGAIN = 11, EINVAL = 22, ENOSYS = 38, ETIMEDOUT = 110 };
 enum {
 	FUTEX_WAIT = 0, FUTEX_WAKE = 1, FUTEX_WAIT_BITSET = 9, FUTEX_WAKE_BITSET = 10,
 	FUTEX_PRIVATE_FLAG = 128, FUTEX_CLOCK_REALTIME = 256,
@@ -90,6 +90,29 @@ static int bitset_wait_times_out(long flags, int clock)
 	return waited >= 30000000L && waited < 5000000000L;
 }
 
+static volatile u32 alarm_word;
+static volatile int alarms;
+
+static void on_alarm(int signum)
+{
+	(void)signum;
+	alarms++;
+	alarm_word = 1;
+}
+
+// A wait on alarm_word during which on_alarm, a handler with SA_RESTART, runs
+static long wait_with_alarm(long op, const struct ts* timeout)
+{
+	const struct { void (*handler)(int); u32 flags, pad; u64 restorer, mask; } action = { on_alarm, 0x10000000, 0, 0, 0 };
+	const struct { long interval[2], value[2]; } timer = { { 0, 0 }, { 0, 100000 } };
+	alarm_word = 0;
+	alarms = 0;
+	sc(NR_rt_sigaction, 14 /* SIGALRM */, (long)&action, 0, 8, 0, 0);
+	sc(NR_setitimer, 0 /* ITIMER_REAL */, (long)&timer, 0, 0, 0, 0);
+	const long result = futex(&alarm_word, op | FUTEX_PRIVATE_FLAG, 0, timeout, MATCH_ANY);
+	return alarms == 1 ? result : 0;
+}
+
 __attribute__((noreturn)) void _start(void)
 {
 	static volatile u32 word;
@@ -127,6 +150,14 @@ __attribute__((noreturn)) void _start(void)
 	CHECK(14, futex(&word, FUTEX_WAIT | FUTEX_PRIVATE_FLAG, 0, &relative, 0) == -ETIMEDOUT);
 	const long waited = ns_of(now(CLOCK_MONOTONIC)) - ns_of(start);
 	CHECK(15, waited >= 20000000L && waited < 5000000000L);
+
+	// A handler ends a wait with a timeout, also with SA_RESTART. Without one the wait starts again, and finds the
+	// word changed.
+	const struct ts ten_seconds = {10, 0}, deadline = later(CLOCK_MONOTONIC, 0);
+	const struct ts far = {deadline.sec + 10, deadline.nsec};
+	CHECK(16, wait_with_alarm(FUTEX_WAIT, &ten_seconds) == -EINTR);
+	CHECK(17, wait_with_alarm(FUTEX_WAIT_BITSET, &far) == -EINTR);
+	CHECK(18, wait_with_alarm(FUTEX_WAIT, 0) == -EAGAIN);
 
 	if (!failed)
 		say("PASS\n");

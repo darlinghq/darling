@@ -6,6 +6,7 @@
 #include <pthread.h>
 #include <stddef.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <unistd.h>
 
 #include <stdlib.h>
@@ -20,12 +21,15 @@
 #include "classic_driver.h"
 #include "classic_init.h"
 #include "classic_internal.h"
+#include "classic_late.h"
 #include "classic_fixconv.h"
 #include "classic_toolutil.h"
 #include "classic_gestalt.h"
+#include "classic_idle_trace.h"
 #include "classic_mm.h"
 #include "classic_mem.h"
 #include "classic_menus.h"
+#include "classic_controls.h"
 #include "classic_lists.h"
 #include "classic_rfork.h"
 #include "classic_reshandle.h"
@@ -37,6 +41,7 @@
 #include "classic_zone.h"
 #include "classic_windows.h"
 #include "classic_callable.h"
+#include "classic_dcmp.h"
 #include "emu_m68k.h"
 #include "classic_trace.h"
 
@@ -108,6 +113,9 @@ struct run {
 		struct classic_rfork file;
 		uint32_t map_handle;    /* the handle of the copy of the map, in the system heap */
 		uint32_t mark;          /* the file mark of the Read calls on its file reference number */
+		uint32_t loading[NEST_MAX];  /* the handles whose load is running the routine in the vector */
+		unsigned nloading;
+		uint32_t default_stub;  /* the address of the vector's own routine, 0 before it is looked up */
 	} cl;
 	/* The traps that had no routine in this run, when DARLING_M68K_UNSERVED=report (the untranslated-trap report) */
 	struct unserved {
@@ -120,6 +128,12 @@ struct run {
 	} *unserved;
 	unsigned nunserved, unserved_cap;
 	int report_unserved, unserved_printed;
+	/* the last traps served, for the report of a run that ends on an error: the stub, the address after the trap word, and D0 and A0
+	   as the program passed them (a selector, a pointer) */
+	struct recent {
+		uint32_t stub, ret, d0, a0;
+	} recent[8];
+	unsigned nrecent;
 	struct tstate *serving; /* the state that serves the trap now (the engine's thread's), for a routine of the loader that runs the program's code */
 };
 
@@ -551,6 +565,8 @@ static int serve_modeswitch(struct run *r, struct tstate *t);
 static int serve_mm_dispatch(struct run *r, struct tstate *t);
 static int serve_cfm(struct run *r, struct tstate *t);
 static int serve_standard_ldef(struct run *r, struct tstate *t, const struct classic_stub *st);
+static int serve_app_package(struct run *r, struct tstate *t, const struct classic_stub *st);
+static int serve_standard_cdef(struct run *r, struct tstate *t, const struct classic_stub *st);
 static int serve_gestalt_register(struct run *r, struct tstate *t, const struct classic_stub *st);
 static int serve_mm_import(struct run *r, struct tstate *t, const struct classic_stub *st);
 
@@ -558,6 +574,8 @@ static int serve_mm_import(struct run *r, struct tstate *t, const struct classic
 static int resource_stub_serve(struct run *r, struct tstate *t, const struct classic_stub *st);
 static int serve_checkload_read(struct run *r, struct tstate *t, const struct classic_stub *st);
 static int serve_resource(struct run *r, struct tstate *t, const struct classic_stub *st);
+
+static void remember_trap(struct run *r, const struct tstate *t, const struct classic_stub *st, uint32_t n);
 
 static int serve_native(struct run *r, struct tstate *t, uint32_t n)
 {
@@ -572,6 +590,8 @@ static int serve_native(struct run *r, struct tstate *t, uint32_t n)
 	st = &l->img.stubs[n];
 	if (t == &r->main)
 		r->serving = t;
+	if (st->name != NULL && (st->kind == CLASSIC_STUB_TOOLBOX || st->kind == CLASSIC_STUB_OS))
+		remember_trap(r, t, st, n);
 	switch (classic_segload_serve(&l->seg, st, t->regs, &e)) {
 	case CLASSIC_NATIVE_DONE:
 		return 1;
@@ -635,7 +655,8 @@ static int serve_native(struct run *r, struct tstate *t, uint32_t n)
 		cg_rts(&env, (struct classic_regs *)t->regs, 4);
 		return 1;
 	}
-	if (resource_stub_serve(r, t, st) || serve_checkload_read(r, t, st) || serve_standard_ldef(r, t, st))
+	if (resource_stub_serve(r, t, st) || serve_checkload_read(r, t, st) || serve_standard_ldef(r, t, st)
+		|| serve_standard_cdef(r, t, st) || serve_app_package(r, t, st))
 		return 1;
 	switch (serve_resource(r, t, st)) {
 	case 1:
@@ -701,6 +722,102 @@ static uint32_t exception_pc(const struct run *r, const struct tstate *t, unsign
 	return p != NULL ? classic_get32(p) : 0;
 }
 
+/* Keeps the trap that reached a native stub among the last ones; the return address is found as trap_site finds it. */
+static void remember_trap(struct run *r, const struct tstate *t, const struct classic_stub *st, uint32_t n)
+{
+	uint32_t sp = reg32(t, offsetof(struct m68k_regs, a) + 4 * 7), dispatcher, ret;
+	const uint8_t *p = guest_word(r, sp);
+
+	if (p == NULL)
+		return;
+	ret = classic_get32(p);
+	dispatcher = r->l->img.support.address + CLASSIC_DISPATCH_OFFSET;
+	if (st->kind == CLASSIC_STUB_OS && ret >= dispatcher && ret - dispatcher < CLASSIC_DISPATCH_SIZE) {
+		p = guest_word(r, sp + CLASSIC_DISPATCH_SAVED);
+		ret = p != NULL ? classic_get32(p) : 0;
+	}
+	/* at the stub D0 and A0 are still what the program passed */
+	r->recent[r->nrecent % 8] = (struct recent){ n, ret, reg32(t, offsetof(struct m68k_regs, d)),
+		reg32(t, offsetof(struct m68k_regs, a)) };
+	r->nrecent++;
+}
+
+/* Whether the two bytes at a host address can be read: the kernel refuses to copy from an address that cannot. */
+static int readable_word(const void *p)
+{
+	int fds[2], ok;
+
+	if (pipe(fds) != 0)
+		return 0;
+	ok = write(fds[1], p, 2) == 2;
+	close(fds[0]);
+	close(fds[1]);
+	return ok;
+}
+
+/* The count words at a guest address, as far as they can be read, in text. */
+static const char *words_at(const struct run *r, uint32_t address, unsigned count, char *line, size_t cap)
+{
+	size_t used = 0;
+	unsigned i;
+
+	for (i = 0; i < count; i++) {
+		const uint32_t at = address + 2 * i;
+		const uint8_t *p = classic_image_at(&r->l->img, at, 2);
+
+		if (p == NULL)
+			p = cg_host(&r->l->env, at);
+		if (p == NULL || !readable_word(p))
+			break;
+		used += snprintf(line + used, cap - used, " %04x", classic_get16(p));
+	}
+	return used ? line : " not readable";
+}
+
+/* What a run that the program cannot go on with leaves to be found out by: the instruction words at the pc, the registers and the
+   last traps. */
+static void report_state(struct run *r, struct tstate *t, uint32_t pc)
+{
+	const uint32_t sp = reg32(t, offsetof(struct m68k_regs, a) + 4 * 7);
+	char line[256], at[48];
+	size_t used;
+	unsigned i, count = r->nrecent < 8 ? r->nrecent : 8;
+
+	if (pc >= 16)
+		fprintf(r->err, "  instruction words before 0x%08x:%s\n", pc, words_at(r, pc - 16, 8, line, sizeof line));
+	fprintf(r->err, "  instruction words at 0x%08x:%s\n", pc, words_at(r, pc, 8, line, sizeof line));
+	for (i = 0; i < 16; i += 8) {
+		unsigned k;
+
+		used = 0;
+		for (k = 0; k < 8; k++)
+			used += snprintf(line + used, sizeof line - used, " %08x",
+				reg32(t, offsetof(struct m68k_regs, d) + 4 * (i + k)));
+		fprintf(r->err, "  %s:%s\n", i ? "A0-A7" : "D0-D7", line);
+	}
+	/* an exception's frame and the return addresses above it */
+	fprintf(r->err, "  stack at A7:%s\n", words_at(r, sp, 24, line, sizeof line));
+	for (i = 0; i < count; i++) {
+		const struct recent *last = &r->recent[(r->nrecent - count + i) % 8];
+
+		const uint8_t *word = NULL;
+
+		if (last->stub >= r->l->img.nstubs || r->l->img.stubs[last->stub].name == NULL)
+			continue;
+		if (last->ret >= 2) {
+			word = classic_image_at(&r->l->img, last->ret - 2, 2);
+			if (word == NULL)
+				word = cg_host(&r->l->env, last->ret - 2);
+		}
+		/* as for trap_site: a place is named only where a trap word stands */
+		if (word != NULL && readable_word(word) && (classic_get16(word) & 0xF000) == 0xA000)
+			fprintf(r->err, "  trap %s from %s (D0=0x%08x A0=0x%08x)\n", r->l->img.stubs[last->stub].name,
+				where(r, last->ret - 2, at, sizeof at), last->d0, last->a0);
+		else
+			fprintf(r->err, "  trap %s (D0=0x%08x A0=0x%08x)\n", r->l->img.stubs[last->stub].name, last->d0, last->a0);
+	}
+}
+
 static void report_stub(struct run *r, struct tstate *t, uint32_t n)
 {
 	const struct classic_launch *l = r->l;
@@ -722,6 +839,10 @@ static void report_stub(struct run *r, struct tstate *t, uint32_t n)
 		fprintf(r->err, "LaunchCFMApp: %s: the trap %s is not served yet (stub pc 0x%08x)\n", r->path, st->name, pc);
 	else
 		fprintf(r->err, "LaunchCFMApp: %s: native stub %u has no routine (pc 0x%08x)\n", r->path, n, pc);
+	/* the pc of interest: that of the exception, or the trap's */
+	site = st != NULL && st->kind == CLASSIC_STUB_VECTOR ? exception_pc(r, t, st->index)
+		: st != NULL && st->name != NULL ? trap_site(r, t, st) : 0;
+	report_state(r, t, site != 0 ? site : pc);
 }
 
 
@@ -799,6 +920,7 @@ static int engine_held_by_me(struct run *r)
 
 static void engine_lock(struct run *r)
 {
+	CLASSIC_ZONE_NOT_HELD();
 	pthread_mutex_lock(&r->lock);
 	r->owner = pthread_self();
 	r->held = 1;
@@ -878,6 +1000,7 @@ static void tstate_release(void *p)
 {
 	struct tstate *t = p;
 
+	CLASSIC_ZONE_NOT_HELD();  /* a thread that ended holding the zone's lock would leave every other waiting */
 	pthread_mutex_lock(&states_lock);
 	if (live_run != NULL && t->gen == live_run->gen) {
 		t->next = live_run->free_states;
@@ -954,18 +1077,65 @@ static void start_registers(struct run *r)
 /* The ways the engine's run ends */
 enum { PUMP_RETURN, PUMP_EXIT, PUMP_FAIL };
 
-/* Runs the engine on the register block of r until the 68k code returns to the return stub (PUMP_RETURN: the end of the application's
-   entry point, or of a routine called back from the Toolbox), calls ExitToShell (PUMP_EXIT) or stops (PUMP_FAIL, reported on r->err) */
+/* serve_native with the trap counted (classic_idle_trace.h); only records, the engine lock is held here */
+static int serve_traced(struct run *r, struct tstate *t, uint32_t n)
+{
+	const struct classic_stub *st = n < r->l->img.nstubs ? &r->l->img.stubs[n] : NULL;
+	int served;
+
+	if (st == NULL || (st->kind != CLASSIC_STUB_TOOLBOX && st->kind != CLASSIC_STUB_OS && st->kind != CLASSIC_STUB_IMPORT))
+		return serve_native(r, t, n);
+	classic_idle_trace_enter(st->name);
+	served = serve_native(r, t, n);
+	classic_idle_trace_exit();
+	return served;
+}
+
+/* A trap whose glue says it only asks; everything else, also what is served without the glue, is the program at work */
+static int trap_is_neutral(const struct run *r, const struct tstate *t, uint32_t n)
+{
+	const struct classic_stub *st = n < r->l->img.nstubs ? &r->l->img.stubs[n] : NULL;
+	const struct classic_glue *g;
+
+	if (st == NULL || (st->kind != CLASSIC_STUB_TOOLBOX && st->kind != CLASSIC_STUB_OS))
+		return 0;
+	g = classic_glue_find(trap_word(t, st));
+	return g != NULL && g->idle_neutral;
+}
+
+static int run_engine(struct run *r, struct tstate *t);
+
 static int pump(struct run *r, struct tstate *t)
 {
+	int st, own = t == &r->main;
+
+	if (own)
+		classic_program_enter();
+	st = run_engine(r, t);
+	if (own)
+		classic_program_leave();
+	return st;
+}
+
+/* Runs the engine on the register block of r until the 68k code returns to the return stub (PUMP_RETURN: the end of the application's
+   entry point, or of a routine called back from the Toolbox), calls ExitToShell (PUMP_EXIT) or stops (PUMP_FAIL, reported on r->err) */
+static int run_engine(struct run *r, struct tstate *t)
+{
 	for (;;) {
+		/* the threads share the engine, whose lock is held: only the application's own runs are its work */
+		uint32_t ran = m68k_instructions(r->ctx);
 		uint32_t event = m68k_run(r->ctx, t->regs_at, CLASSIC_RUN_BUDGET);
 		uint32_t pc = reg32(t, offsetof(struct m68k_regs, pc));
 		char at[48];
 
+		if (t == &r->main)
+			classic_program_ran(m68k_instructions(r->ctx) - ran);
 		switch (M68K_EVENT_KIND(event)) {
 		case M68K_EVENT_NATIVE: {
-			int served = serve_native(r, t, M68K_EVENT_ARG(event));
+			if (t == &r->main && !trap_is_neutral(r, t, M68K_EVENT_ARG(event)))
+				classic_program_worked();
+			int served = classic_idle_traced && t == &r->main ? serve_traced(r, t, M68K_EVENT_ARG(event))
+				: serve_native(r, t, M68K_EVENT_ARG(event));
 
 			if (served == 1)
 				continue;
@@ -994,6 +1164,7 @@ static int pump(struct run *r, struct tstate *t)
 			fprintf(r->err, "LaunchCFMApp: %s: memory fault accessing 0x%08x (%s, %u bytes) at pc %s\n", r->path,
 				m68k_fault_address(r->ctx), (M68K_EVENT_ARG(event) & M68K_FAULT_WRITE) ? "write" : "read",
 				M68K_EVENT_ARG(event) & 0xFFu, where(r, pc, at, sizeof at));
+			report_state(r, t, pc);
 			return PUMP_FAIL;
 		default:
 			stop(r, "the engine ended the run unexpectedly", pc);
@@ -1344,14 +1515,15 @@ static uint32_t resource_hook_routine(struct run *r)
 {
 	const struct classic_image *img = &r->l->img;
 	struct classic_trapaddr_regs ta = { 0xFC, 0xA346, 0 };  /* GetOSTrapAddress */
-	uint32_t i, stub = 0;
+	uint32_t i;
 
 	if (classic_trapaddr(img, &ta) != CLASSIC_TRAPADDR_OK)
 		return 0;
-	for (i = 0; i < img->nstubs; i++)
+	/* every load of a resource asks, so the stubs' names are searched once */
+	for (i = 0; r->cl.default_stub == 0 && i < img->nstubs; i++)
 		if (img->stubs[i].kind == CLASSIC_STUB_OS && img->stubs[i].name != NULL && !strcmp(img->stubs[i].name, "ResourceStub"))
-			stub = classic_stub_address(img, i);
-	return ta.a0 != stub ? ta.a0 : 0;
+			r->cl.default_stub = classic_stub_address(img, i);
+	return ta.a0 != r->cl.default_stub ? ta.a0 : 0;
 }
 
 /* The address of the block of a handle: a zone handle of a 24-bit application keeps flag bytes in its master pointer, so the zone says */
@@ -1518,7 +1690,7 @@ static uint32_t run_resource_hook(struct run *r, struct tstate *t, uint32_t hook
 	uint32_t saved_at = t->regs_at, sp, ref;
 	int st;
 
-	if (t != &r->main || t->depth >= NEST_MAX)
+	if (t != &r->main || t->depth >= NEST_MAX || r->cl.nloading >= NEST_MAX)
 		return handle;
 	if (t->nest[t->depth].regs == NULL
 		&& !r->host->map(r->host->ctx, REG_BLOCK_BYTES, &t->nest[t->depth].regs, &t->nest[t->depth].regs_at))
@@ -1537,7 +1709,10 @@ static uint32_t run_resource_hook(struct run *r, struct tstate *t, uint32_t hook
 	t->regs = (uint8_t *)regs;
 	t->regs_at = t->nest[t->depth].regs_at;
 	t->depth++;
+	/* the routine asks the default routine for the resource it was given: the Resource Manager must then not ask for it again */
+	r->cl.loading[r->cl.nloading++] = handle;
 	st = pump(r, t);
+	r->cl.nloading--;
 	t->depth--;
 	t->regs = saved_regs;
 	t->regs_at = saved_at;
@@ -1629,6 +1804,88 @@ static int checked_resource(void *ctx, uint32_t type, int16_t id, const uint8_t 
 	if (took)
 		engine_unlock(r);
 	return found;
+}
+
+/* The Resource Manager loads a resource into its empty handle, whether the program asked for it (GetResource, LoadResource) or the Toolbox
+   did (GetPicture, GetCIcon, GetMenu, the Dialog Manager's item list): CarbonCore asks here first, and the routine in the $A0FC vector runs as
+   it does for the getter traps (serve_resource, whose QUIRK comment says what is known about the routine). A program that patches the vector to
+   keep its resources packed gets every resource of its file unpacked. With no patch this only reads the vector. Where the program's heap is a
+   zone, the routine gets the zone handle of the resource, and the bytes it leaves there go to the Carbon handle that the Toolbox reads.
+   QUIRK: that the Toolbox's own loads run the vector too. Not in Apple's documentation. Evidence (tier 4, two independent compatibility
+   projects, facts only): Executor (https://github.com/autc04/executor, MIT, src/res/resOpen.cpp: its one resource loading routine, used by all
+   of its Toolbox, calls a patched ResourceStub with A2 and A3 at the reference and A4 at the map's handle and takes the handle from A0) and
+   systemless (https://github.com/benletchford/systemless, GPL-3.0-or-later). Test: tests/m68k-classic/rsrchook1.
+   Threads other than the application's are not covered: the file is read for them. */
+static struct run *loader_run;
+
+static void resource_loader(void *handle)
+{
+	struct run *r = loader_run;
+	const struct classic_res_ops *o;
+	struct tstate *t;
+	uint32_t hook, guest, offset = 0, got, size;
+	void *zone_handle = NULL;
+	int made = 0, took;
+	unsigned i;
+
+	if (r == NULL || !pthread_equal(pthread_self(), r->main_thread) || (hook = resource_hook_routine(r)) == 0)
+		return;
+	took = !engine_held_by_me(r);
+	if (took)
+		engine_relock(r);
+	if (r->l->mem.zone != NULL) {
+		/* a resource of another file gets no zone handle */
+		o = checkload_ops(r);
+		if (o->home_file == NULL || o->home_file(o->ctx, handle) != r->l->carbon.app_ref)
+			goto done;
+		classic_mirror_before(&r->l->mirror);
+		zone_handle = classic_reshandles_lend(handle, &made);
+		classic_mirror_after(&r->l->mirror);
+		if (zone_handle == NULL)
+			goto done;
+		guest = cg_guest(&r->l->env, zone_handle);
+	} else {
+		guest = cg_guest(&r->l->env, handle);
+	}
+	for (i = 0; i < r->cl.nloading; i++)
+		if (r->cl.loading[i] == guest)
+			goto done;
+	if (checkload_reference(r, guest, &offset) == 0)
+		goto done;
+	t = r->serving != NULL ? r->serving : &r->main;
+	got = run_resource_hook(r, t, hook, guest, offset);
+	/* The routine, or another thread meanwhile, may have closed the file or released or detached the resource: the handle is then
+	   not a resource any more, and may be no handle at all */
+	o = checkload_ops(r);
+	if (o->home_file != NULL && o->home_file(o->ctx, handle) == -1)
+		goto done;
+	/* a routine may store another handle in the reference: the Toolbox holds this one, which gets the bytes */
+	if (r->l->mem.zone != NULL) {
+		if (got == 0 || master_of(r, got) == 0)
+			got = guest;
+		if (master_of(r, got) != 0) {
+			size = (uint32_t)classic_zone_handle_size(r->l->mem.zone, got);
+			classic_resource_set(handle, cg_host(&r->l->env, master_of(r, got)), (int32_t)size);
+		}
+	} else if (got != 0 && got != guest && master_of(r, got) != 0 && master_of(r, guest) == 0) {
+		classic_resource_copy(handle, cg_host(&r->l->env, got));
+	}
+done:
+	if (made) {
+		/* the map's handle field and the lent handle are the resource's only while it is still one */
+		o = checkload_ops(r);
+		if (o->home_file != NULL && o->home_file(o->ctx, handle) == -1)
+			made = 0;
+		else if (offset != 0)
+			classic_put32(cg_host(&r->l->env, master_of(r, r->cl.map_handle) + offset + 8), 0);
+	}
+	if (made) {
+		classic_mirror_before(&r->l->mirror);
+		classic_reshandles_take_back(zone_handle);
+		classic_mirror_after(&r->l->mirror);
+	}
+	if (took)
+		engine_unlock(r);
 }
 
 static int segment_code_hook(void *ctx, int16_t id, const uint8_t **data, uint32_t *size, uint32_t *handle)
@@ -1822,6 +2079,16 @@ static int serve_mm_import(struct run *r, struct tstate *t, const struct classic
 			cg_set_d(regs, 0, (uint16_t)classic_gestalt_new(env, c.a.args[0], c.a.args[1], target.proc_info));
 		break;
 	}
+	case CLASSIC_MM_STD_FILTER_PROC:
+		classic_mirror_before(&r->l->mirror);
+		if (env->host_leave)
+			env->host_leave(env->call_ctx);
+		result = classic_StdFilterProc(cg_ptr(env, c.a.args[0]), cg_ptr(env, c.a.args[1]), cg_ptr(env, c.a.args[2]));
+		if (env->host_enter)
+			env->host_enter(env->call_ctx);
+		classic_mirror_after(&r->l->mirror);
+		put_result(env, regs, &c.a, result);
+		break;
 	default:
 		if (st->index >= CLASSIC_MM_NAVIGATION_FIRST) {  /* the C frame: the result is in D0, the callee pops (GUESS C143) */
 			cg_set_d(regs, 0, call_import(r, st->index, &c.a));
@@ -1911,9 +2178,12 @@ static void run_app_term(struct run *r)
 /* The end of the process by ExitToShell: the quit, then exit. The one place that ends the process for a quit, so that no path skips the term. */
 static void quit_exit(struct run *r, int status)
 {
+	classic_reshandles_run_warnings(&r->l->mem);
 	run_app_term(r);
 	classic_driver_goodbye();
 	print_unserved(r);
+	if (classic_idle_traced)
+		classic_idle_trace_end();
 	exit(status);
 }
 
@@ -2014,10 +2284,84 @@ static const char *run_call68k(void *ctx, uint32_t proc, uint32_t proc_info, con
 		return "the run of the program has ended";
 	}
 	t = tstate_of(r);
+	/* A call from inside a trap has the zone's master pointers without their flag bytes, and the Toolbox code that called reads through
+	   them: the routine's own traps publish the flag bytes again, so they are taken back when it returns */
+	struct classic_zone *zone = r->l->mem.zone;
+	int plain = zone != NULL && !classic_zone_published(zone);
 	why = t != NULL ? call_routine_on(r, t, proc, proc_info, args, bufs, nbufs, result, 0) : "no memory for the registers of the thread";
+	if (plain)
+		classic_zone_absorb(zone);
 	if (took)
 		engine_unlock(r);
 	return why;
+}
+
+CLASSIC_LATE(void *, GetResource, (uint32_t type, int16_t id), (type, id))
+CLASSIC_LATE_VOID(HLock, (void *h), (h))
+CLASSIC_LATE_VOID(HNoPurge, (void *h), (h))
+
+/* _Pack1 (Inside Macintosh volume I, Package Manager: a package is a 'PACK' resource that its trap brings in and jumps to). Darling builds the
+   System's packages in and has none with the ID 1, so this one is what the resource chain has, that is a program's own 'PACK' 1: its first byte is
+   entered with the stack and the registers as the caller left them at the trap, so the routine returns to the caller itself. 0 when there is no such
+   resource: the trap is then reported like any other that is not served.
+   Test: tests/m68k-classic/pack1. */
+static int serve_app_package(struct run *r, struct tstate *t, const struct classic_stub *st)
+{
+	enum { PACK_TYPE = 0x5041434B, APP_PACKAGE_ID = 1 };
+	const struct classic_glue_env env = r->l->env;
+	uint32_t code = 0, handle;
+	void *h;
+
+	if (st->kind != CLASSIC_STUB_TOOLBOX || st->name == NULL || strcmp(st->name, "Pack1"))
+		return 0;
+	classic_mirror_before(&r->l->mirror);
+	/* a program that keeps its resources packed has the routine in the Resource Manager's check-load vector unpack the code (classic_glue.h) */
+	if (!classic_checked_code(&env, PACK_TYPE, APP_PACKAGE_ID, &code, &handle)) {
+		if (r->l->mem.zone != NULL) {
+			if ((h = classic24_GetResource((int32_t)PACK_TYPE, APP_PACKAGE_ID)) != NULL)
+				classic24_HLock(h);
+		} else if ((h = GetResource(PACK_TYPE, APP_PACKAGE_ID)) != NULL) {
+			HNoPurge(h);
+			HLock(h);
+		}
+		if (h != NULL)
+			code = classic_get32(h) & (env.addr_mask ? env.addr_mask : 0xFFFFFFFFu);
+	}
+	classic_mirror_after(&r->l->mirror);
+	if (code == 0)
+		return 0;
+	classic_put32(t->regs + offsetof(struct m68k_regs, pc), code);
+	return 1;
+}
+
+/* The stub of the System's 'CDEF' 0 (ClassicSystem.rsrc, Controls.r) reaches Darling's standard buttons the same way, with its own selector. The
+   stack on entry: the stub's return address, the selector, the return address of the caller of the definition, its parameters (a control definition
+   function, Pascal order: the parameter, the message, the control, the variation code) and the 4 bytes of its result. 1 when it was that call. */
+enum { STANDARD_CDEF_SELECTOR = 0x7FFE };
+
+static int serve_standard_cdef(struct run *r, struct tstate *t, const struct classic_stub *st)
+{
+	struct classic_regs *regs = (struct classic_regs *)t->regs;
+	const struct classic_glue_env env = r->l->env;
+	uint32_t param, result;
+	int16_t message;
+	uint8_t *sp;
+
+	if (st->kind != CLASSIC_STUB_TOOLBOX || st->name == NULL || strcmp(st->name, "Pack0"))
+		return 0;
+	sp = cg_host(&env, cg_a(regs, 7));
+	if (classic_get16(sp + 4) != STANDARD_CDEF_SELECTOR)
+		return 0;
+	param = classic_get32(sp + 10);
+	message = (int16_t)classic_get16(sp + 14);
+	classic_mirror_before(&r->l->mirror);
+	/* the parameter of calcCRgns (2), calcCntlRgn (10) and calcThumbRgn (11) is a region; the others are values */
+	result = (uint32_t)classic_standard_cdef((int16_t)classic_get16(sp + 20), cg_ptr(&env, classic_get32(sp + 16)), message,
+		message == 2 || message == 10 || message == 11 ? cg_ptr(&env, param) : (void *)(uintptr_t)param);
+	classic_mirror_after(&r->l->mirror);
+	classic_put32(sp + 22, result);
+	cg_rts(&env, regs, 2);
+	return 1;
 }
 
 /* The stub of the System's 'LDEF' 0 (ClassicSystem.rsrc, Lists.r) reaches Darling's standard list definition through _Pack0 with a selector that is not
@@ -2045,69 +2389,6 @@ static int serve_standard_ldef(struct run *r, struct tstate *t, const struct cla
 	return 1;
 }
 
-/* A register-based routine on the engine, for classic_gestalt.h: D0 in, D0 and A0 out. The registers of the trap being served are the starting
-   point, as in call_routine_on; like run_call68k it takes the engine lock if the Toolbox function that called it runs without it. */
-static const char *call_register_routine(struct run *r, struct tstate *t, uint32_t proc, uint32_t d0, uint32_t *d0_out, uint32_t *a0_out)
-{
-	const struct classic_glue_env *env = &r->l->env;
-	struct m68k_regs *regs;
-	uint8_t *saved_regs = t->regs;
-	uint32_t saved_at = t->regs_at, sp;
-	int st;
-
-	if (t != &r->main || t->depth >= NEST_MAX)
-		return "the routine cannot be run from here";
-	if (t->nest[t->depth].regs == NULL
-		&& !r->host->map(r->host->ctx, REG_BLOCK_BYTES, &t->nest[t->depth].regs, &t->nest[t->depth].regs_at))
-		return "no memory for the engine's registers";
-	regs = (struct m68k_regs *)t->nest[t->depth].regs;
-	memcpy(regs, saved_regs, sizeof *regs);
-	sp = (classic_get32((const uint8_t *)&regs->a[7]) - 4) & ~1u;
-	classic_put32(cg_host(env, sp), classic_stub_address(&r->l->img, 0));
-	classic_put32((uint8_t *)&regs->a[7], sp);
-	classic_put32((uint8_t *)&regs->d[0], d0);
-	classic_put32((uint8_t *)&regs->pc, proc);
-	t->regs = (uint8_t *)regs;
-	t->regs_at = t->nest[t->depth].regs_at;
-	t->depth++;
-	st = pump(r, t);
-	t->depth--;
-	t->regs = saved_regs;
-	t->regs_at = saved_at;
-	if (st == PUMP_EXIT)
-		quit_exit(r, 0);
-	if (st != PUMP_RETURN) {
-		print_unserved(r);
-		exit(CLASSIC_EXIT_FAILURE);
-	}
-	*d0_out = classic_get32((const uint8_t *)&regs->d[0]);
-	*a0_out = classic_get32((const uint8_t *)&regs->a[0]);
-	return NULL;
-}
-
-static const char *run_call68k_regs(void *ctx, uint32_t proc, uint32_t d0, uint32_t *d0_out, uint32_t *a0_out)
-{
-	struct run *r = ctx;
-	int took = !engine_held_by_me(r);
-	struct tstate *t;
-	const char *why;
-
-	if (took) {
-		__sync_fetch_and_add(&r->waiting, 1);
-		engine_lock(r);
-		__sync_fetch_and_sub(&r->waiting, 1);
-	}
-	if (took && r->ended) {
-		engine_unlock(r);
-		return "the run of the program has ended";
-	}
-	t = tstate_of(r);
-	why = t != NULL ? call_register_routine(r, t, proc, d0, d0_out, a0_out) : "no memory for the registers of the thread";
-	if (took)
-		engine_unlock(r);
-	return why;
-}
-
 /* NewGestalt ($A3AD) and ReplaceGestalt ($A5AD) of a 68k program share the stub of Gestalt (the slot of the trap number); the trap word in D1
    tells them apart. D0 is the selector, A0 the address of the selector function; D0 gives the result, and ReplaceGestalt gives the old
    function's address in A0. 1 when it was one of the two. */
@@ -2122,7 +2403,7 @@ static int serve_gestalt_register(struct run *r, struct tstate *t, const struct 
 	if (st->kind != CLASSIC_STUB_OS || st->name == NULL || strcmp(st->name, "Gestalt") || (op != 0x3AD && op != 0x5AD))
 		return 0;
 	if (op == 0x3AD) {
-		err = classic_gestalt_new_reg(&env, cg_d(regs, 0), cg_a(regs, 0));
+		err = classic_gestalt_new_68k(&env, cg_d(regs, 0), cg_a(regs, 0));
 	} else {
 		err = classic_gestalt_replace(&env, cg_d(regs, 0), cg_a(regs, 0), &old);
 		cg_set_a(regs, 0, old);
@@ -2527,6 +2808,9 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 	struct classic_error e;
 	int status;
 
+	/* The trap dispatcher and the stubs are in ROM on a Macintosh: nothing may change them here either. A write to them ends the run with
+	   its report, instead of a failure somewhere later. */
+	mprotect(l->img.support.host, l->img.support.length, PROT_READ);
 	pthread_mutex_init(&r.lock, NULL);
 	r.report_unserved = getenv(CLASSIC_UNSERVED_ENV) != NULL && !strcmp(getenv(CLASSIC_UNSERVED_ENV), "report");
 	if (pthread_once(&states_once, states_key_make) != 0 || !states_key_ok || !host->map(host->ctx, REG_BLOCK_BYTES, &r.main.regs, &r.main.regs_at)) {
@@ -2548,6 +2832,7 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 		return CLASSIC_EXIT_FAILURE;
 	}
 	bind_engine_stubs(&r);
+	classic_idle_trace_init();
 	/* with DARLING_M68K_TRACE=traps set, the engine's trace names each trap and says how it is served */
 	if (classic_trace_attach(host, &l->img, r.ctx, &e) != CLASSIC_OK)
 		fprintf(err, "LaunchCFMApp: %s: the trace tables could not be made: %s\n", path, e.message);
@@ -2558,7 +2843,6 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 	pthread_mutex_unlock(&states_lock);
 	l->env.call68k = run_call68k;
 	l->env.call68k_irq = run_call68k_irq;
-	l->env.call68k_regs = run_call68k_regs;
 	l->env.is_68k_address = run_is_68k_address;
 	l->env.powerpc_callable = run_powerpc_callable;
 	l->env.read_guest = guest_read;
@@ -2569,7 +2853,11 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 	l->code_hook = segment_code_hook;
 	l->env.checked_resource = checked_resource;
 	l->code_hook_ctx = &r;
+	loader_run = &r;
+	classic_resource_loader_install(resource_loader);
 	classic_callable_begin(&l->env);
+	classic_dialogs_set_std_filter(classic_stub_address(&l->img, l->img.import_first + CLASSIC_MM_STD_FILTER_PROC));
+	classic_dcmp_install();
 	route_mixed_mode(&r);
 	engine_lock(&r);
 	take_reopen_events();
@@ -2591,6 +2879,8 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 		classic_driver_goodbye();
 	r.ended = 1;
 	print_unserved(&r);
+	if (classic_idle_traced)
+		classic_idle_trace_end();
 	engine_unlock(&r);
 	unroute_mixed_mode(&r);
 	classic_callable_end();  /* Timer's service thread may be inside run_is_68k_address or a fire that waits for the mask */
@@ -2605,7 +2895,6 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 	pthread_mutex_unlock(&states_lock);
 	l->env.call68k = NULL;
 	l->env.call68k_irq = NULL;
-	l->env.call68k_regs = NULL;
 	l->env.is_68k_address = NULL;
 	l->env.powerpc_callable = NULL;
 	l->env.call_ctx = NULL;
@@ -2615,6 +2904,8 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 	l->code_hook = NULL;
 	l->env.checked_resource = NULL;
 	l->code_hook_ctx = NULL;
+	classic_resource_loader_install(NULL);
+	loader_run = NULL;
 	free(r.cl.fork);
 	free(r.unserved);
 	classic_gestalt_reset();  /* its selector functions hold &r, which ends here */

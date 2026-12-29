@@ -1452,6 +1452,7 @@ void* WKPreferencesSetQTKitEnabled(void);
 void* WKPreferencesSetRequestAnimationFrameEnabled(void);
 void* WKPreferencesSetResourceTimingEnabled(void);
 void* WKPreferencesSetResourceUsageOverlayVisible(void);
+void WKPreferencesSetRestrictedHTTPResponseAccess(const void *preferences, bool enabled);
 void* WKPreferencesSetSansSerifFontFamily(void);
 void* WKPreferencesSetScrollingPerformanceLoggingEnabled(void);
 void* WKPreferencesSetSelectTrailingWhitespaceEnabled(void);
