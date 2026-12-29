@@ -3912,6 +3912,23 @@ static void calcDefinitionRegions(WindowRef window)
 	SetPort(saved);
 	window->defCalculating = false;
 
+	// QUIRK: regions calculated with a content region of the window's size at another place are moved to the content. Seen with a
+	// definition that offsets the portRect by offset 8 of the window record (portBits.bounds of a GrafPort, grafVars of a color
+	// port) and runs for a color window. The documentation has both regions in global coordinates (Inside Macintosh volume I,
+	// Window Manager, "The Calculate-Regions Routine") and does not say what becomes of others. Evidence: inference,
+	// approved by the maintainer, not observed on a Mac (a shipped program has such a definition).
+	// Test: tests/src/carbon_window_own_definition.c
+	GetRegionBounds(fields->contRgn, &bounds);
+	if (bounds.right - bounds.left == window->content.right - window->content.left &&
+		bounds.bottom - bounds.top == window->content.bottom - window->content.top &&
+		(bounds.left != window->content.left || bounds.top != window->content.top))
+	{
+		short dh = window->content.left - bounds.left, dv = window->content.top - bounds.top;
+
+		OffsetRgn(fields->strucRgn, dh, dv);
+		OffsetRgn(fields->contRgn, dh, dv);
+	}
+
 	GetRegionBounds(fields->strucRgn, &bounds);
 	if (EmptyRect(&bounds))
 		bounds = window->content;
