@@ -4971,6 +4971,7 @@ endif()
 # OpenGL: single-buffered contexts on windows
 darling_guest_test(opengl_single_buffer DISPLAY LIBRARIES Carbon AGL OpenGL)
 darling_guest_test(opengl_single_buffer_view DISPLAY LIBRARIES AppKit OpenGL)
+darling_guest_test(opengl_context_handover DISPLAY LIBRARIES Carbon AGL OpenGL)
 if (DARLING_PPC AND TARGET AGL_ppc)
 	darling_ppc_executable(opengl_single_buffer_ppc
 		SOURCES opengl_single_buffer.c
@@ -4980,6 +4981,14 @@ if (DARLING_PPC AND TARGET AGL_ppc)
 	add_dependencies(opengl_single_buffer_ppc_build opengl_single_buffer_ppc_ppc)
 	add_test(NAME opengl_single_buffer_ppc COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/with-display.sh ${DARLING_TEST_RUNNER}
 		"$<TARGET_PROPERTY:opengl_single_buffer_ppc_ppc,PPC_FILE>")
+	darling_ppc_executable(opengl_context_handover_ppc
+		SOURCES opengl_context_handover.c
+		START_FILE crt1.10.5
+		LIBRARIES Carbon AGL OpenGL system)
+	add_custom_target(opengl_context_handover_ppc_build ALL)
+	add_dependencies(opengl_context_handover_ppc_build opengl_context_handover_ppc_ppc)
+	add_test(NAME opengl_context_handover_ppc COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/with-display.sh ${DARLING_TEST_RUNNER}
+		"$<TARGET_PROPERTY:opengl_context_handover_ppc_ppc,PPC_FILE>")
 endif()
 # they read the window from the display, which another test must not cover meanwhile
 foreach (arch IN ITEMS x86_64 i386 ppc)
