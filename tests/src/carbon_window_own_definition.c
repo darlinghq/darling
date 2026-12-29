@@ -97,6 +97,7 @@ int main(void)
 {
 #ifndef __LP64__
 	setvbuf(stdout, NULL, _IONBF, 0);
+	int failed = 0;
 	_HISetClassicWindowDefinitions(resolve);
 	Rect first = {120, 120, 300, 400}, second = {170, 180, 250, 340};
 	WindowRef plain = NewWindow(NULL, &first, "\pplain", true, documentProc, (WindowRef) -1, false, 0);
@@ -117,6 +118,11 @@ int main(void)
 	GetWindowBounds(local, kWindowContentRgn, &where);
 	printf("LOCAL %d %d %d %d %d %d\n", structure.left - where.left, structure.top - where.top, structure.right - where.right,
 		structure.bottom - where.bottom, content.left - where.left, content.top - where.top);
+	if (structure.left - where.left != -kEdge || structure.top - where.top != -kTitle || structure.right - where.right != kEdge ||
+		structure.bottom - where.bottom != kEdge || content.left != where.left || content.top != where.top) {
+		printf("FAIL regions calculated in local coordinates\n");
+		failed = 1;
+	}
 	DisposeWindow(local);
 	// the frame follows the highlighting
 	for (int step = 0; step < 2; step++) {
@@ -167,7 +173,9 @@ int main(void)
 		paint(plain, 0xffff, 0);
 		paint(own, 0, 0xffff);
 	}
-#endif
 	printf("DONE\n");
+	return failed;
+#else
 	return 0;
+#endif
 }
