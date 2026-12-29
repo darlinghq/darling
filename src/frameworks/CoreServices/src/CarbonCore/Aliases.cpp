@@ -19,19 +19,21 @@
 
 #include <CarbonCore/Aliases.h>
 #include <CarbonCore/MacRecordHeap.h>
+#include <CarbonCore/MixedModeCallable.h>
 
 // --- Alias records ---
 //
 // FSNewAlias remembers where an item is: its name, the volume it is on and its path, plus the
 // creation dates and the directory flag when they are known. FSCopyAliasInfo reads that back
 // without touching the file system. The record is a handle of the size GetAliasSize reports,
-// starting with the user type (always 0 here) and the record size as big-endian numbers, followed
+// starting with the user type and the record size as big-endian numbers, followed
 // by a private layout.
 
 #include <CarbonCore/DateTimeUtils.h>
 #include <CarbonCore/Files.h>
 #include <CarbonCore/MacMemory.h>
 #include <CarbonCore/Resources.h>
+#include <CarbonCore/TextCommon.h>
 #include <CoreFoundation/CoreFoundation.h>
 #include "FileManagerInternal.h"
 #include <sys/stat.h>
@@ -88,7 +90,8 @@ std::string utf8FromUniStr(const HFSUniStr255& name)
 	return result;
 }
 
-OSErr makeAlias(const FSRef* target, bool withInfo, AliasHandle* inAlias)
+// With missingLeaf (a UTF-8 HFS name) the target is an item of that name that the folder "target" does not have
+OSErr makeAlias(const FSRef* target, bool withInfo, AliasHandle* inAlias, const char* missingLeaf = nullptr)
 {
 	if (inAlias == NULL)
 		return paramErr;
@@ -121,6 +124,17 @@ OSErr makeAlias(const FSRef* target, bool withInfo, AliasHandle* inAlias)
 	FSVolumeRefNum volumeRef = catalog.volume;
 	if (FSGetVolumeInfo(volumeRef, 0, NULL, withInfo ? (kFSVolInfoCreateDate | kFSVolInfoFlags) : kFSVolInfoNone, &volume, &volumeName, NULL) != noErr)
 		volumeName.length = 0;
+	std::string missingName, missingPath;
+	if (missingLeaf) {
+		missingName = missingLeaf;
+		missingPath = std::string(resolved);
+		if (missingPath.back() != '/')
+			missingPath += '/';
+		for (char c : missingName)
+			missingPath += c == '/' ? ':' : c;
+		catalog.nodeFlags = 0;
+		memset(&catalog.createDate, 0, sizeof catalog.createDate);
+	}
 	if (withInfo) {
 		body.flags |= kAliasHasInfo;
 		body.volumeCreateDate = volume.createDate;
@@ -131,9 +145,9 @@ OSErr makeAlias(const FSRef* target, bool withInfo, AliasHandle* inAlias)
 			body.flags |= kAliasBootVolume;
 	}
 
-	std::string name = utf8FromUniStr(targetName);
+	std::string name = missingLeaf ? missingName : utf8FromUniStr(targetName);
 	std::string volumeNameText = utf8FromUniStr(volumeName);
-	std::string pathText = resolved;
+	std::string pathText = missingLeaf ? missingPath : resolved;
 	body.targetNameLength = (uint16_t) name.size();
 	body.volumeNameLength = (uint16_t) volumeNameText.size();
 	body.pathLength = (uint16_t) pathText.size();
@@ -336,6 +350,61 @@ OSErr FSNewAliasMinimal(const FSRef* target, AliasHandle* inAlias)
 	return makeAlias(target, false, inAlias);
 }
 
+static OSErr newAliasUnicode(const FSRef* targetParentRef, UniCharCount targetNameLength, const UniChar* targetName,
+	AliasHandle* inAlias, Boolean* isDirectory, bool withInfo)
+{
+	if (!inAlias)
+		return paramErr;
+	*inAlias = nullptr;
+
+	FSRef target;
+	OSStatus result = FSMakeFSRefUnicode(targetParentRef, targetNameLength, targetName, kTextEncodingUnknown, &target);
+	// QUIRK: for a target that does not exist the alias is made all the same, and the result stays fnfErr. Observed with
+	// FSNewAliasUnicode on Mac OS X 10.14.4 (i386, tier 2). Test: carboncore_alias_accessors.
+	if (result == fnfErr && targetParentRef && targetName && targetNameLength && targetNameLength <= 255)
+	{
+		if (isDirectory)
+			*isDirectory = false;
+		char leaf[255 * 4 + 1];
+		CFStringRef string = CFStringCreateWithCharacters(nullptr, targetName, targetNameLength);
+		const bool converted = string && CFStringGetCString(string, leaf, sizeof leaf, kCFStringEncodingUTF8);
+		if (string)
+			CFRelease(string);
+		if (converted)
+		{
+			const OSErr made = makeAlias(targetParentRef, withInfo, inAlias, leaf);
+			return made != noErr ? made : (OSErr) fnfErr;
+		}
+	}
+	if (result != noErr)
+		return (OSErr) result;
+
+	FSCatalogInfo info;
+	if (isDirectory)
+	{
+		result = FSGetCatalogInfo(&target, kFSCatInfoNodeFlags, &info, nullptr, nullptr, nullptr);
+		if (result != noErr)
+			return (OSErr) result;
+	}
+	result = makeAlias(&target, withInfo, inAlias);
+	if (result == noErr && isDirectory)
+		*isDirectory = (info.nodeFlags & kFSNodeIsDirectoryMask) != 0;
+	return (OSErr) result;
+}
+
+OSErr FSNewAliasUnicode(const FSRef* fromFile, const FSRef* targetParentRef, UniCharCount targetNameLength,
+	const UniChar* targetName, AliasHandle* inAlias, Boolean* isDirectory)
+{
+	(void) fromFile;
+	return newAliasUnicode(targetParentRef, targetNameLength, targetName, inAlias, isDirectory, true);
+}
+
+OSErr FSNewAliasMinimalUnicode(const FSRef* targetParentRef, UniCharCount targetNameLength, const UniChar* targetName,
+	AliasHandle* inAlias, Boolean* isDirectory)
+{
+	return newAliasUnicode(targetParentRef, targetNameLength, targetName, inAlias, isDirectory, false);
+}
+
 OSStatus FSCopyAliasInfo(AliasHandle inAlias, HFSUniStr255* targetName, HFSUniStr255* volumeName,
 	CFStringRef* pathString, FSAliasInfoBitmap* whichInfo, FSAliasInfo* info)
 {
@@ -387,19 +456,35 @@ OSErr FSResolveAlias(const FSRef* fromFile, AliasHandle alias, FSRef* target, Bo
 	return parseClassicAlias(alias, &classic) ? resolveClassicAlias(fromFile, classic, target) : (OSErr)paramErr;
 }
 
+OSErr FSResolveAliasWithMountFlags(const FSRef* fromFile, AliasHandle inAlias, FSRef* target, Boolean* wasChanged,
+	unsigned long mountFlags)
+{
+	// The alias resolver has no volume-mount service.
+	(void) mountFlags;
+	return FSResolveAlias(fromFile, inAlias, target, wasChanged);
+}
+
+OSErr FSFollowFinderAlias(FSRef* fromFile, AliasHandle alias, Boolean logon, FSRef* target, Boolean* wasChanged)
+{
+	(void) logon;
+	return FSResolveAlias(fromFile, alias, target, wasChanged);
+}
+
 // Records the item again in an existing alias, which is how an alias is brought up to date
 OSErr FSUpdateAlias(const FSRef* fromFile, const FSRef* target, AliasHandle alias, Boolean* wasChanged)
 {
 	AliasHandle fresh = NULL;
 	if (wasChanged)
 		*wasChanged = false;
-	if (!target || !alias || !*alias)
+	if (!target || !alias || !*alias || GetHandleSize((Handle) alias) < (Size) kAliasHeaderSize)
 		return paramErr;
 	OSErr err = makeAlias(target, true, &fresh);
 	if (err != noErr)
 		return err;
+	SetAliasUserTypeWithPtr(*fresh, GetAliasUserTypeFromPtr(*alias));
 	Size oldSize = GetAliasSize(alias), newSize = GetAliasSize(fresh);
-	bool changed = oldSize != newSize || memcmp(*alias, *fresh, (size_t) newSize) != 0;
+	bool changed = oldSize != newSize || GetHandleSize((Handle) alias) < newSize
+		|| memcmp(*alias, *fresh, (size_t) newSize) != 0;
 	if (changed)
 	{
 		err = _RecordSetMMHandleSize((Handle) alias, (size_t) newSize) == 0 ? (OSErr) noErr : (OSErr) memFullErr;
@@ -414,10 +499,42 @@ OSErr FSUpdateAlias(const FSRef* fromFile, const FSRef* target, AliasHandle alia
 
 Size GetAliasSize(AliasHandle alias)
 {
-	if (alias == NULL || *alias == NULL)
+	return GetAliasSizeFromPtr(alias ? *alias : nullptr);
+}
+
+Size GetAliasSizeFromPtr(const AliasRecord* alias)
+{
+	return alias ? (Size) (((unsigned) alias->hidden[4] << 8) | alias->hidden[5]) : 0;
+}
+
+OSType GetAliasUserTypeFromPtr(const AliasRecord* alias)
+{
+	if (!alias)
 		return 0;
-	const uint8_t* bytes = (const uint8_t*) *alias;
-	return (Size) (((unsigned) bytes[4] << 8) | bytes[5]);
+	const UInt8* bytes = alias->hidden;
+	return (UInt32) bytes[0] << 24 | (UInt32) bytes[1] << 16 | (UInt32) bytes[2] << 8 | bytes[3];
+}
+
+void SetAliasUserTypeWithPtr(AliasPtr alias, OSType userType)
+{
+	if (alias)
+	{
+		for (unsigned i = 0; i < 4; ++i)
+			alias->hidden[i] = (UInt8) (userType >> (24 - 8 * i));
+	}
+}
+
+OSType GetAliasUserType(AliasHandle alias)
+{
+	if (!alias || GetHandleSize((Handle) alias) < (Size) kAliasHeaderSize)
+		return 0;
+	return GetAliasUserTypeFromPtr(*alias);
+}
+
+void SetAliasUserType(AliasHandle alias, OSType userType)
+{
+	if (alias && GetHandleSize((Handle) alias) >= (Size) kAliasHeaderSize)
+		SetAliasUserTypeWithPtr(*alias, userType);
 }
 
 // --- Alias files ---
@@ -666,6 +783,28 @@ OSStatus FSMatchAliasBulk(const FSRef* fromFile, unsigned long rulesMask, AliasH
 #ifndef __LP64__
 #include <CarbonCore/Aliases.h>
 
+AliasFilterUPP NewAliasFilterUPP(AliasFilterProcPtr userRoutine) { return userRoutine; }
+void DisposeAliasFilterUPP(AliasFilterUPP userUPP) { (void) userUPP; }
+Boolean InvokeAliasFilterUPP(CInfoPBPtr cpbPtr, Boolean* quitFlag, Ptr myDataPtr, AliasFilterUPP userUPP)
+{
+	return _MixedModeCallableProc(userUPP)(cpbPtr, quitFlag, myDataPtr);
+}
+
+OSErr FSMatchAlias(const FSRef* fromFile, unsigned long rulesMask, AliasHandle inAlias, short* aliasCount,
+	FSRef* aliasList, Boolean* needsUpdate, AliasFilterUPP aliasFilter, void* yourDataPtr)
+{
+	// The shared search returns the direct match. There are no additional candidates to filter.
+	(void) aliasFilter;
+	(void) yourDataPtr;
+	return (OSErr) FSMatchAliasBulk(fromFile, rulesMask, inAlias, aliasCount, aliasList, needsUpdate, nullptr, nullptr);
+}
+
+OSErr FSMatchAliasNoUI(const FSRef* fromFile, unsigned long rulesMask, AliasHandle inAlias, short* aliasCount,
+	FSRef* aliasList, Boolean* needsUpdate, AliasFilterUPP aliasFilter, void* yourDataPtr)
+{
+	return FSMatchAlias(fromFile, rulesMask | kARMNoUI, inAlias, aliasCount, aliasList, needsUpdate, aliasFilter, yourDataPtr);
+}
+
 #ifdef __cplusplus
 extern "C"
 #endif
@@ -795,6 +934,12 @@ OSErr ResolveAlias(const FSSpec* fromFile, AliasHandle alias, FSSpec* target, Bo
     return FSGetCatalogInfo(&targetRef, kFSCatInfoNone, NULL, NULL, target, NULL);
 }
 
+OSErr ResolveAliasWithMountFlags(const FSSpec* fromFile, AliasHandle alias, FSSpec* target, Boolean* wasChanged,
+	unsigned long mountFlags)
+{
+	(void) mountFlags;
+	return ResolveAlias(fromFile, alias, target, wasChanged);
+}
 
 // The classic match: FSMatchAliasBulk with file specifications. The filter is not called for the one match
 // (see FSMatchAliasBulk), so it is not passed on.
@@ -890,6 +1035,12 @@ OSErr ResolveAliasFileWithMountFlags(FSSpec* theSpec, Boolean resolveAliasChains
 OSErr ResolveAliasFile(FSSpec* theSpec, Boolean resolveAliasChains, Boolean* targetIsFolder, Boolean* wasAliased)
 {
 	return ResolveAliasFileWithMountFlags(theSpec, resolveAliasChains, targetIsFolder, wasAliased, 0);
+}
+
+OSErr ResolveAliasFileWithMountFlagsNoUI(FSSpec* theSpec, Boolean resolveAliasChains, Boolean* targetIsFolder,
+	Boolean* wasAliased, unsigned long mountFlags)
+{
+	return ResolveAliasFileWithMountFlags(theSpec, resolveAliasChains, targetIsFolder, wasAliased, mountFlags | kResolveAliasFileNoUI);
 }
 
 #endif

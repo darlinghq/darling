@@ -20,7 +20,7 @@
 #ifndef _CC_ALIASES_H
 #define _CC_ALIASES_H
 
-#include <CoreServices/FileManager.h>
+#include <CarbonCore/Files.h>
 #include <CoreFoundation/CFString.h>
 
 #ifdef __cplusplus
@@ -58,6 +58,7 @@ enum {
 	kFSAliasInfoVolumeFlags = 0x00000040
 };
 
+#pragma pack(push, 2)
 struct FSAliasInfo {
 	UTCDateTime volumeCreateDate;
 	UTCDateTime targetCreateDate;
@@ -73,15 +74,27 @@ struct FSAliasInfo {
 	Boolean volumeHasPersistentFileIDs;
 	Boolean isDirectory;
 };
+#pragma pack(pop)
 typedef struct FSAliasInfo FSAliasInfo;
 typedef FSAliasInfo *FSAliasInfoPtr;
 
 OSErr FSNewAlias(const FSRef *fromFile, const FSRef *target, AliasHandle *inAlias);
 OSErr FSNewAliasMinimal(const FSRef *target, AliasHandle *inAlias);
+OSErr FSNewAliasUnicode(const FSRef* fromFile, const FSRef* targetParentRef, UniCharCount targetNameLength,
+	const UniChar* targetName, AliasHandle* inAlias, Boolean* isDirectory);
+OSErr FSNewAliasMinimalUnicode(const FSRef* targetParentRef, UniCharCount targetNameLength, const UniChar* targetName,
+	AliasHandle* inAlias, Boolean* isDirectory);
 OSStatus FSCopyAliasInfo(AliasHandle inAlias, HFSUniStr255 *targetName, HFSUniStr255 *volumeName,
 	CFStringRef *pathString, FSAliasInfoBitmap *whichInfo, FSAliasInfo *info);
 Size GetAliasSize(AliasHandle alias);
+Size GetAliasSizeFromPtr(const AliasRecord* alias);
+OSType GetAliasUserType(AliasHandle alias);
+void SetAliasUserType(AliasHandle alias, OSType userType);
+OSType GetAliasUserTypeFromPtr(const AliasRecord* alias);
+void SetAliasUserTypeWithPtr(AliasPtr alias, OSType userType);
 OSErr FSResolveAlias(const FSRef* fromFile, AliasHandle alias, FSRef* target, Boolean* wasChanged);
+OSErr FSResolveAliasWithMountFlags(const FSRef* fromFile, AliasHandle inAlias, FSRef* target, Boolean* wasChanged, unsigned long mountFlags);
+OSErr FSFollowFinderAlias(FSRef* fromFile, AliasHandle alias, Boolean logon, FSRef* target, Boolean* wasChanged);
 OSErr FSUpdateAlias(const FSRef* fromFile, const FSRef* target, AliasHandle alias, Boolean* wasChanged);
 
 // Rules of the matching calls
@@ -109,10 +122,13 @@ OSErr NewAlias( const FSSpec* fromFile, const FSSpec* target, AliasHandle* resul
 OSErr NewAliasMinimal(const FSSpec* target, AliasHandle* alias);
 OSErr NewAliasMinimalFromFullPath(short fullPathLength, const void* fullPath, ConstStr32Param zoneName, ConstStr31Param serverName, AliasHandle* alias);
 OSErr ResolveAlias(const FSSpec* fromFile, AliasHandle alias, FSSpec* target, Boolean* wasChanged);
+OSErr ResolveAliasWithMountFlags(const FSSpec* fromFile, AliasHandle alias, FSSpec* target, Boolean* wasChanged, unsigned long mountFlags);
 OSErr ResolveAliasFile(FSSpec *theSpec, Boolean resolveAliasChains, Boolean *targetIsFolder, Boolean *wasAliased);
 // Resolves the alias of a Finder alias file (fromFile is that file) without updating the alias record; logon is not used
 OSErr FollowFinderAlias(const FSSpec* fromFile, AliasHandle alias, Boolean logon, FSSpec* target, Boolean* wasChanged);
 OSErr ResolveAliasFileWithMountFlags(FSSpec *theSpec, Boolean resolveAliasChains, Boolean *targetIsFolder, Boolean *wasAliased, unsigned long mountFlags);
+OSErr ResolveAliasFileWithMountFlagsNoUI(FSSpec* theSpec, Boolean resolveAliasChains, Boolean* targetIsFolder,
+	Boolean* wasAliased, unsigned long mountFlags);
 OSErr IsAliasFile(const FSSpec *fileFSSpec, Boolean *aliasFileFlag, Boolean *folderFlag);
 
 typedef short AliasInfoType;
@@ -124,8 +140,15 @@ enum {
 	asiParentName = 1
 };
 typedef FSSpec* FSSpecArrayPtr;
-typedef Boolean (*AliasFilterProcPtr)(void* cpbPtr, Boolean* quitFlag, Ptr myDataPtr);
+typedef Boolean (*AliasFilterProcPtr)(CInfoPBPtr cpbPtr, Boolean* quitFlag, Ptr myDataPtr);
 typedef AliasFilterProcPtr AliasFilterUPP;
+AliasFilterUPP NewAliasFilterUPP(AliasFilterProcPtr userRoutine);
+void DisposeAliasFilterUPP(AliasFilterUPP userUPP);
+Boolean InvokeAliasFilterUPP(CInfoPBPtr cpbPtr, Boolean* quitFlag, Ptr myDataPtr, AliasFilterUPP userUPP);
+OSErr FSMatchAlias(const FSRef* fromFile, unsigned long rulesMask, AliasHandle inAlias, short* aliasCount,
+	FSRef* aliasList, Boolean* needsUpdate, AliasFilterUPP aliasFilter, void* yourDataPtr);
+OSErr FSMatchAliasNoUI(const FSRef* fromFile, unsigned long rulesMask, AliasHandle inAlias, short* aliasCount,
+	FSRef* aliasList, Boolean* needsUpdate, AliasFilterUPP aliasFilter, void* yourDataPtr);
 OSErr MatchAlias(const FSSpec* fromFile, unsigned long rulesMask, AliasHandle alias, short* aliasCount,
 	FSSpecArrayPtr aliasList, Boolean* needsUpdate, AliasFilterUPP aliasFilter, void* yourDataPtr);
 OSErr MatchAliasNoUI(const FSSpec* fromFile, unsigned long rulesMask, AliasHandle alias, short* aliasCount,

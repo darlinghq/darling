@@ -475,6 +475,77 @@ typedef TECInfoPtr* TECInfoHandle;
 
 OSStatus TECGetInfo(TECInfoHandle* tecInfo);
 
+TextEncoding ResolveDefaultTextEncoding(TextEncoding encoding);
+OSStatus GetTextEncodingName(TextEncoding iEncoding, TextEncodingNameSelector iNamePartSelector, RegionCode iPreferredRegion,
+	TextEncoding iPreferredEncoding, ByteCount iOutputBufLen, ByteCount* oNameLength, RegionCode* oActualRegion,
+	TextEncoding* oActualEncoding, TextPtr oEncodingName);
+OSStatus NearestMacTextEncodings(TextEncoding generalEncoding, TextEncoding* bestMacEncoding, TextEncoding* alternateMacEncoding);
+
+typedef SInt32 UCCharPropertyType;
+enum {
+	kUCCharPropTypeGenlCategory = 1,
+	kUCCharPropTypeCombiningClass = 2,
+	kUCCharPropTypeBidiCategory = 3,
+	kUCCharPropTypeDecimalDigitValue = 4
+};
+typedef UInt32 UCCharPropertyValue;
+enum {
+	kUCGenlCatOtherNotAssigned = 0,
+	kUCGenlCatOtherControl = 1,
+	kUCGenlCatOtherFormat = 2,
+	kUCGenlCatOtherSurrogate = 3,
+	kUCGenlCatOtherPrivateUse = 4,
+	kUCGenlCatMarkNonSpacing = 5,
+	kUCGenlCatMarkSpacingCombining = 6,
+	kUCGenlCatMarkEnclosing = 7,
+	kUCGenlCatNumberDecimalDigit = 8,
+	kUCGenlCatNumberLetter = 9,
+	kUCGenlCatNumberOther = 10,
+	kUCGenlCatSeparatorSpace = 11,
+	kUCGenlCatSeparatorLine = 12,
+	kUCGenlCatSeparatorParagraph = 13,
+	kUCGenlCatLetterUppercase = 14,
+	kUCGenlCatLetterLowercase = 15,
+	kUCGenlCatLetterTitlecase = 16,
+	kUCGenlCatLetterModifier = 17,
+	kUCGenlCatLetterOther = 18,
+	kUCGenlCatPunctConnector = 20,
+	kUCGenlCatPunctDash = 21,
+	kUCGenlCatPunctOpen = 22,
+	kUCGenlCatPunctClose = 23,
+	kUCGenlCatPunctInitialQuote = 24,
+	kUCGenlCatPunctFinalQuote = 25,
+	kUCGenlCatPunctOther = 26,
+	kUCGenlCatSymbolMath = 28,
+	kUCGenlCatSymbolCurrency = 29,
+	kUCGenlCatSymbolModifier = 30,
+	kUCGenlCatSymbolOther = 31
+};
+enum {
+	kUCBidiCatNotApplicable = 0,
+	kUCBidiCatLeftRight = 1,
+	kUCBidiCatRightLeft = 2,
+	kUCBidiCatEuroNumber = 3,
+	kUCBidiCatEuroNumberSeparator = 4,
+	kUCBidiCatEuroNumberTerminator = 5,
+	kUCBidiCatArabicNumber = 6,
+	kUCBidiCatCommonNumberSeparator = 7,
+	kUCBidiCatBlockSeparator = 8,
+	kUCBidiCatSegmentSeparator = 9,
+	kUCBidiCatWhitespace = 10,
+	kUCBidiCatOtherNeutral = 11,
+	kUCBidiCatRightLeftArabic = 12,
+	kUCBidiCatLeftRightEmbedding = 13,
+	kUCBidiCatRightLeftEmbedding = 14,
+	kUCBidiCatLeftRightOverride = 15,
+	kUCBidiCatRightLeftOverride = 16,
+	kUCBidiCatPopDirectionalFormat = 17,
+	kUCBidiCatNonSpacingMark = 18,
+	kUCBidiCatBoundaryNeutral = 19
+};
+
+OSStatus UCGetCharProperty(const UniChar* charPtr, UniCharCount textLength, UCCharPropertyType propType, UCCharPropertyValue* propValue);
+
 #ifdef __cplusplus
 }
 #endif
