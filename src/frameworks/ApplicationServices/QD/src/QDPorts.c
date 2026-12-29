@@ -248,11 +248,23 @@ static QDErr worldArguments(GWorldPtr *offscreenGWorld, short PixelDepth, const 
 	return noErr;
 }
 
-static QDErr newWorld(GWorldPtr *offscreenGWorld, short PixelDepth, const Rect *boundsRect, CTabHandle cTable, GWorldFlags flags,
-		Boolean systemPixels) {
+static QDErr newWorld(GWorldPtr *offscreenGWorld, short PixelDepth, const Rect *boundsRect, CTabHandle cTable,
+		GDHandle device, GWorldFlags flags, Boolean systemPixels) {
 	QDErr err = worldArguments(offscreenGWorld, PixelDepth, boundsRect);
 	if (err != noErr)
 		return gQDError = err;
+	// With noNewDevice the world is one for the device given: it has that device's depth and color table, whatever depth and
+	// table are passed, and the device stays the caller's (Imaging With QuickDraw, "Offscreen Graphics Worlds", NewGWorld, the
+	// noNewDevice flag; Mac OS X 10.14.4 answers the same). Depth 0 takes the screen's, as without the flag.
+	if (!(flags & noNewDevice) || PixelDepth == 0 || !device || !*device || !(*device)->gdPMap || !*(*device)->gdPMap)
+		device = NULL;
+	else if (device == GetMainDevice()) {
+		// (the depth 0 way shares the screen's table, so the changes that SetEntries makes show in the world)
+		PixelDepth = 0;
+	} else {
+		PixelDepth = (*(*device)->gdPMap)->pixelSize;
+		cTable = PixelDepth <= 8 ? (*(*device)->gdPMap)->pmTable : NULL;
+	}
 	struct QDPort *port = _RecordNewPtr(sizeof(struct QDPort));
 	if (port == NULL)
 		return gQDError = cNoMemErr;
@@ -260,6 +272,10 @@ static QDErr newWorld(GWorldPtr *offscreenGWorld, short PixelDepth, const Rect *
 	if (err != noErr) {
 		_RecordDisposePtr(port);
 		return gQDError = err;
+	}
+	if (device) {
+		port->device = device;
+		port->deviceBorrowed = true;
 	}
 	*offscreenGWorld = (GWorldPtr) port;
 	return gQDError = noErr;
@@ -269,17 +285,17 @@ static QDErr newWorld(GWorldPtr *offscreenGWorld, short PixelDepth, const Rect *
 // 32 bits unless SetDepth changed that; depth 24 is a 32-bit pixel with three components; a depth
 // other than 0, 1, 2, 4, 8, 16, 24 and 32 is cDepthErr. A world of depth 1, 2, 4 or 8 has the color table cTable (copied; the standard
 // table of the depth, as GetCTable gives it, when cTable is NULL), and the world of depth 0 on a display of 8 bits shares the table
-// of the display, so that the changes that SetEntries makes show in it.
+// of the display, so that the changes that SetEntries makes show in it. See newWorld for the noNewDevice flag.
 QDErr NewGWorld(GWorldPtr *offscreenGWorld, short PixelDepth, const Rect *boundsRect,
 		CTabHandle cTable, GDHandle aGDevice, GWorldFlags flags) {
-	return newWorld(offscreenGWorld, PixelDepth, boundsRect, cTable, flags, (flags & useTempMem) != 0);
+	return newWorld(offscreenGWorld, PixelDepth, boundsRect, cTable, aGDevice, flags, (flags & useTempMem) != 0);
 }
 
 // A world that the system makes for its own drawing, or for a port that has no pixel image on a Mac (OpenPort, OpenCPort, CreateNewPort:
 // the port draws into the screen): what NewGWorld makes, except that the pixels are a record, as a window's are, and not a block of the
 // program's heap, which they would take room from (not an Apple API, exported on purpose like _QDPortInitInStorage, for the Toolbox).
 QDErr _QDNewSystemGWorld(GWorldPtr *offscreenGWorld, short PixelDepth, const Rect *boundsRect) {
-	return newWorld(offscreenGWorld, PixelDepth, boundsRect, NULL, 0, true);
+	return newWorld(offscreenGWorld, PixelDepth, boundsRect, NULL, NULL, 0, true);
 }
 
 // The port of a window of the Window Manager (HIToolbox, MacWindows.c), which a window has as the first bytes of its own
