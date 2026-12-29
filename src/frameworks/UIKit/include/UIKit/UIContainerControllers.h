@@ -164,7 +164,7 @@ UIKIT_EXTERN UIPageViewControllerOptionsKey const UIPageViewControllerOptionInte
 
 @interface UIViewController (UIContainerItems)
 @property (nonatomic, readonly, strong) UINavigationItem *navigationItem;
-@property (nullable, nonatomic, strong) UITabBarItem *tabBarItem;
+@property (null_resettable, nonatomic, strong) UITabBarItem *tabBarItem;
 @property (nullable, nonatomic, readonly, strong) UITabBarController *tabBarController;
 @property (nullable, nonatomic, readonly, strong) UISplitViewController *splitViewController;
 @property (nullable, nonatomic, copy) NSArray<__kindof UIBarButtonItem *> *toolbarItems;
