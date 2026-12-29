@@ -40,6 +40,7 @@
 	.set _TESetSelect, 0xA9D1
 	.set _GetHandleSize, 0xA025
 	.set _DialogSelect, 0xA980
+	.set _IsDialogEvent, 0xA97F
 	.set _GetPtrSize, 0xA021
 
 	.set JT_OFFSET, 32
@@ -94,7 +95,10 @@
 	.set R_SETRECT, 104
 	.set R_SETPROC, 108
 	.set R_SETKIND, 112
-	.set RECORD_SIZE, 116
+	.set R_ISDIALOG, 116
+	.set R_OWNKIND, 120
+	.set R_PLAIN, 124
+	.set RECORD_SIZE, 128
 	.set RECORD_MAGIC, 0x444C5231		| 'DLR1'
 
 	.set PB_SIZE, 128
