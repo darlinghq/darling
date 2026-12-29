@@ -10,6 +10,7 @@
 
 #import <Foundation/Foundation.h>
 #import <EmailDaemon/EmailDaemon.h>
+#include <dispatch/dispatch.h>
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -783,6 +784,121 @@ static int check_class(void *h, const void *fbase, const char *name)
 	return f;
 }
 
+@interface MockEDProbe : NSObject { @public int *deallocFlag; }
+@end
+@implementation MockEDProbe
+- (void)dealloc { if (deallocFlag) *deallocFlag = 1; [super dealloc]; }
+@end
+
+@interface MockEDListener : NSXPCListener {
+@public
+	int resumeCount;
+	int *deallocFlag;
+	NSXPCListenerEndpoint *mockEndpoint;
+}
+@end
+@implementation MockEDListener
+- (void)resume { __sync_fetch_and_add(&resumeCount, 1); }
+- (NSXPCListenerEndpoint *)endpoint { return mockEndpoint; }
+- (void)dealloc { if (deallocFlag) *deallocFlag = 1; [mockEndpoint release]; [super dealloc]; }
+@end
+
+__attribute__((noinline))
+static void install_proxy_handler(EDSyncableSettings *settings, int *outCalls, id *outPayload)
+{
+	int tag = 77;
+	[settings setProxyChangeHandler:^(NSDictionary *info) {
+		if (tag == 77) { *outCalls += 1; *outPayload = info; }
+	}];
+}
+
+__attribute__((noinline))
+static void scrub_stack(void)
+{
+	volatile char pad[512];
+	for (size_t i = 0; i < sizeof(pad); ++i) pad[i] = 0x5a;
+}
+
+static int check_daemon_compose_helpers(void)
+{
+	int f = 0;
+	if (![EDServer instancesRespondToSelector:@selector(initWithDaemonInterfaceFactory:listener:)] ||
+	    ![EDServer instancesRespondToSelector:@selector(serverXPCEndpoint)] ||
+	    ![EDServer instancesRespondToSelector:@selector(start)] ||
+	    ![EDSyncableSettings instancesRespondToSelector:@selector(setProxyChangeHandler:)] ||
+	    ![EDSyncableSettings instancesRespondToSelector:@selector(beginSyncing)]) {
+		fprintf(stderr, "FAIL EmailDaemon selectors missing\n"); return 1;
+	}
+
+	int factoryDead = 0, listenerDead = 0, resumed = 0, fieldsOk = 0;
+	EDServer *srv = nil;
+	NSXPCListenerEndpoint *mockEp = [[NSXPCListenerEndpoint alloc] init];
+	@autoreleasepool {
+		MockEDProbe *factory = [[MockEDProbe alloc] init];
+		factory->deallocFlag = &factoryDead;
+		MockEDListener *ml = [[MockEDListener alloc] init];
+		ml->deallocFlag = &listenerDead;
+		ml->mockEndpoint = [mockEp retain];
+		srv = [[EDServer alloc] initWithDaemonInterfaceFactory:factory listener:ml];
+		fieldsOk = (srv != nil && [srv daemonInterfaceFactory] == factory && [srv listener] == ml &&
+		            [srv serverXPCEndpoint] == mockEp);
+		dispatch_apply(8, dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^(size_t idx) {
+			(void)idx;
+			@autoreleasepool { [srv start]; }
+		});
+		resumed = ml->resumeCount;
+		[factory release];
+		[ml release];
+	}
+	if (!fieldsOk || factoryDead || listenerDead || resumed != 1) {
+		fprintf(stderr, "FAIL EDServer retain/endpoint/start\n"); ++f;
+	}
+	[srv release];
+	if (!factoryDead || !listenerDead) { fprintf(stderr, "FAIL EDServer release\n"); ++f; }
+	[mockEp release];
+
+	NSXPCListener *anon = [NSXPCListener anonymousListener];
+	EDServer *realSrv = [[EDServer alloc] initWithDaemonInterfaceFactory:nil listener:anon];
+	NSXPCListenerEndpoint *realEp = [realSrv serverXPCEndpoint];
+	[realSrv start];
+	if (!realSrv || !realEp || ![realEp isKindOfClass:[NSXPCListenerEndpoint class]]) {
+		fprintf(stderr, "FAIL EDServer real listener\n"); ++f;
+	}
+	[anon invalidate];
+	[realSrv release];
+
+	EDServer *badSrv = [[EDServer alloc] initWithDaemonInterfaceFactory:nil listener:(id)[NSNumber numberWithInt:1]];
+	EDServer *bareSrv = [[EDServer alloc] init];
+	[badSrv start];
+	[bareSrv start];
+	if (!badSrv || [badSrv daemonInterfaceFactory] != nil || [badSrv listener] != nil || [badSrv serverXPCEndpoint] != nil ||
+	    !bareSrv || [bareSrv listener] != nil || [bareSrv serverXPCEndpoint] != nil) {
+		fprintf(stderr, "FAIL EDServer bad/bare\n"); ++f;
+	}
+
+	EDSyncableSettings *settings = [[EDSyncableSettings alloc] init];
+	int calls = 0;
+	id payload = nil;
+	install_proxy_handler(settings, &calls, &payload);
+	scrub_stack();
+	void (^blk)(NSDictionary *) = [settings proxyChangeHandler];
+	NSDictionary *dict = [NSDictionary dictionaryWithObject:@"v" forKey:@"k"];
+	if (blk) blk(dict);
+	[settings beginSyncing];
+	if (!blk || calls != 1 || payload != dict) { fprintf(stderr, "FAIL EDSyncableSettings handler\n"); ++f; }
+	[settings setProxyChangeHandler:(id)[NSNumber numberWithInt:1]];
+	if ([settings proxyChangeHandler] != nil) { fprintf(stderr, "FAIL EDSyncableSettings non-block number\n"); ++f; }
+	install_proxy_handler(settings, &calls, &payload);
+	[settings setProxyChangeHandler:(id)[[[NSObject alloc] init] autorelease]];
+	if ([settings proxyChangeHandler] != nil) { fprintf(stderr, "FAIL EDSyncableSettings non-copying obj\n"); ++f; }
+	install_proxy_handler(settings, &calls, &payload);
+	[settings setProxyChangeHandler:nil];
+	if ([settings proxyChangeHandler] != nil) { fprintf(stderr, "FAIL EDSyncableSettings clear\n"); ++f; }
+
+	[settings release]; [bareSrv release]; [badSrv release];
+	return f;
+}
+
 int main(void)
 {
 	@autoreleasepool {
@@ -823,6 +939,7 @@ int main(void)
 			f += check_class(h, hdr, kExpectedSyms[i] + 14); ++classes;
 		}
 		if (classes != kClassCount) { fprintf(stderr, "FAIL class table\n"); ++f; }
+		f += check_daemon_compose_helpers();
 		dlclose(h);
 		if (f != 0) { fprintf(stderr, "FAIL emaildaemon_test: %d\n", f); return 1; }
 		printf("PASS: emaildaemon_test\n");
