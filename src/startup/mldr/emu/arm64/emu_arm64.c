@@ -114,6 +114,7 @@ static __typeof__(darling_emu_arm64_run)* run_cpu;
 static __typeof__(darling_emu_arm64_interrupt)* interrupt_cpu;
 static __typeof__(darling_emu_arm64_destroy)* destroy_cpu;
 static __typeof__(darling_emu_arm64_invalidate)* invalidate_cpu;
+static __typeof__(darling_emu_arm64_set_debug_registers)* set_cpu_debug_registers;
 static __typeof__(darling_emu_arm64_fork_prepare)* prepare_cpu_fork;
 static __typeof__(darling_emu_arm64_fork_lock)* lock_cpu_fork;
 static __typeof__(darling_emu_arm64_fork_finish)* finish_cpu_fork;
@@ -2744,6 +2745,7 @@ static void load_backend(void)
 	interrupt_cpu = dlsym(backend, "darling_emu_arm64_interrupt");
 	destroy_cpu = dlsym(backend, "darling_emu_arm64_destroy");
 	invalidate_cpu = dlsym(backend, "darling_emu_arm64_invalidate");
+	set_cpu_debug_registers = dlsym(backend, "darling_emu_arm64_set_debug_registers");
 	prepare_cpu_fork = dlsym(backend, "darling_emu_arm64_fork_prepare");
 	lock_cpu_fork = dlsym(backend, "darling_emu_arm64_fork_lock");
 	finish_cpu_fork = dlsym(backend, "darling_emu_arm64_fork_finish");
@@ -2757,7 +2759,7 @@ static void load_backend(void)
 	remember_shared_cache_file = dlsym(backend, "darling_emu_arm64_shared_cache_remember_file");
 	if (!version || version() != DARLING_EMU_ARM64_ABI_VERSION ||
 		!create_process || !create_cpu || !run_cpu || !interrupt_cpu || !destroy_cpu || !invalidate_cpu ||
-		!prepare_cpu_fork || !lock_cpu_fork || !finish_cpu_fork || !open_code_cache || !map_code_image ||
+		!set_cpu_debug_registers || !prepare_cpu_fork || !lock_cpu_fork || !finish_cpu_fork || !open_code_cache || !map_code_image ||
 		!save_code_cache) {
 		fprintf(stderr, "mldr: %s needs ARM64 backend ABI %u\n", BACKEND_LIB, DARLING_EMU_ARM64_ABI_VERSION);
 		exit(1);
@@ -2826,6 +2828,10 @@ static int guest_fault_signal(const struct darling_emu_arm64_exit* stop, siginfo
 	case DARLING_EMU_ARM64_STEPPED:
 		info->si_signo = SIGTRAP;
 		info->si_code = TRAP_TRACE;
+		break;
+	case DARLING_EMU_ARM64_DEBUG_HIT:
+		info->si_signo = SIGTRAP;
+		info->si_code = TRAP_HWBKPT;
 		break;
 	case DARLING_EMU_ARM64_ILLEGAL:
 		info->si_signo = SIGILL;
@@ -2931,10 +2937,14 @@ static struct darling_emu_arm64_exit run_guest(struct darling_emu_arm64_state* s
 				return (struct darling_emu_arm64_exit) { DARLING_EMU_ARM64_WRITE_FAULT, 0, state->sp };
 		} else if (state->x[8] == 139) { // rt_sigreturn
 			uint64_t mask;
+			struct darling_emu_arm64_debug_registers debug;
+			bool has_debug;
 			if (!emu_arm64_signal_restore(&guest_vm, &thread->signals.stack, state, &mask,
-					&thread->call_errno) ||
+					&thread->call_errno, &debug, &has_debug) ||
 				!emu_arm64_signal_set_mask(&thread->signals, mask))
 				return (struct darling_emu_arm64_exit) { DARLING_EMU_ARM64_READ_FAULT, 0, state->sp };
+			if (has_debug)
+				set_cpu_debug_registers(thread->memory.cpu, &debug);
 		} else {
 			const long result = linux_syscall(state);
 			// execve and a call that a signal ended before the guest's handler ran start again after it.

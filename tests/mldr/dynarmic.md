@@ -129,6 +129,14 @@ the address after each step over an ordinary instruction, a branch, a load and
 a system call, and that a breakpoint and a faulting load do not count as a step.
 Prints `PASS` and exits 0, or exits with the number of the failed check.
 
+`dynarmic-debug-registers-guest.c` is built the same way and reports the same
+way. It arms breakpoint and watchpoint registers as darlingserver does for
+`ARM_DEBUG_STATE64`: a signal handler returns with bit 27 in the saved `pstate`
+and the registers in a record of Darling's own. While they are armed, the thread
+runs one instruction at a time and its accesses are compared before each one
+(about 0.05 microseconds per instruction). Memory that system calls read or
+write is not compared, and neither is anything in signal handlers.
+
 The probes cover delivery at guest execution boundaries and return from
 handlers. Guest syscall restart behavior under signals and other realtime
 signal APIs are outside these probes.

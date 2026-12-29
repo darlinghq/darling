@@ -23,6 +23,7 @@
 enum {
 	ARM64_SIGSTACK_MIN = 5120,
 	ARM64_FPSIMD_MAGIC = 0x46508001,
+	ARM64_DEBUG_MAGIC = 0x44425201, // Darling's own
 	ARM64_SA_RESTORER = 0x04000000,
 	ARM64_SS_AUTODISARM = 0x80000000u,
 	ARM64_PSTATE_NZCV = 0xf0000000u,
@@ -32,6 +33,13 @@ struct arm64_fpsimd_record {
 	uint32_t type, size;
 	uint32_t fpsr, fpcr;
 	uint64_t v[32][2];
+};
+
+// Not a record of Linux: the breakpoint and watchpoint registers darlingserver arms, which the guest's handler puts
+// behind the FPSIMD record when it sets DARLING_EMU_ARM64_PSTATE_DEBUG (sigexc.c).
+struct arm64_debug_record {
+	uint32_t type, size;
+	struct darling_emu_arm64_debug_registers registers;
 };
 
 struct arm64_signal_context {
@@ -584,8 +592,9 @@ bool emu_arm64_signal_frame(struct emu_arm64_vm* vm, struct emu_arm64_sigstack* 
 	if (stack->flags & ARM64_SS_AUTODISARM)
 		*stack = (struct emu_arm64_sigstack){0};
 
-	// The frame has PSTATE.SS, for the instruction the signal came before; the handler runs without it.
-	state->pstate &= ~DARLING_EMU_ARM64_PSTATE_SS;
+	// The frame has PSTATE.SS, for the instruction the signal came before; the handler runs without it. It runs without
+	// the breakpoints and watchpoints too: it is Darling's own, which macOS has in the kernel (SIGTRAP is blocked in it).
+	state->pstate &= ~(DARLING_EMU_ARM64_PSTATE_SS | DARLING_EMU_ARM64_PSTATE_DEBUG);
 	state->sp = address;
 	state->pc = action->handler;
 	state->x[0] = info->si_signo;
@@ -599,7 +608,8 @@ bool emu_arm64_signal_frame(struct emu_arm64_vm* vm, struct emu_arm64_sigstack* 
 }
 
 bool emu_arm64_signal_restore(struct emu_arm64_vm* vm, struct emu_arm64_sigstack* stack,
-	struct darling_emu_arm64_state* state, uint64_t* mask, int* call_errno)
+	struct darling_emu_arm64_state* state, uint64_t* mask, int* call_errno,
+	struct darling_emu_arm64_debug_registers* debug, bool* has_debug)
 {
 	if ((state->sp & 15) || state->sp > UINTPTR_MAX - sizeof(struct arm64_signal_frame))
 		return false;
@@ -609,18 +619,24 @@ bool emu_arm64_signal_restore(struct emu_arm64_vm* vm, struct emu_arm64_sigstack
 	if (!emu_arm64_vm_read(vm, address, &context, sizeof(context), false) ||
 		!emu_arm64_vm_read(vm, state->sp + offsetof(struct arm64_signal_frame, call_errno),
 			&saved_errno, sizeof(saved_errno), false) ||
-		(context.pstate & ~((uint64_t)ARM64_PSTATE_NZCV | DARLING_EMU_ARM64_PSTATE_SS)) || (context.pc & 3))
+		(context.pstate & ~((uint64_t)ARM64_PSTATE_NZCV | DARLING_EMU_ARM64_PSTATE_SS |
+			DARLING_EMU_ARM64_PSTATE_DEBUG)) || (context.pc & 3))
 		return false;
 
-	// This backend exposes only FPSIMD for now. Reject malformed or
+	// This backend exposes only FPSIMD (and debug registers) for now. Reject malformed or
 	// unsupported records before applying any register changes.
 	struct arm64_fpsimd_record fpsimd;
 	memcpy(&fpsimd, context.records, sizeof(fpsimd));
+	struct arm64_debug_record record;
+	memcpy(&record, context.records + sizeof(fpsimd), sizeof(record));
+	*has_debug = record.type == ARM64_DEBUG_MAGIC && record.size == sizeof(record);
 	uint64_t terminator;
-	memcpy(&terminator, context.records + sizeof(fpsimd), sizeof(terminator));
+	memcpy(&terminator, context.records + sizeof(fpsimd) + (*has_debug ? sizeof(record) : 0), sizeof(terminator));
 	if (fpsimd.type != ARM64_FPSIMD_MAGIC || fpsimd.size != sizeof(fpsimd) || terminator)
 		return false;
 
+	if (*has_debug)
+		*debug = record.registers;
 	update_stack(stack, &context.stack, state->sp);
 	*mask = context.mask;
 	*call_errno = saved_errno;
