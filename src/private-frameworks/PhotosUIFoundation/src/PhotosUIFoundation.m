@@ -249,3 +249,322 @@ EXPORT os_log_t PXAssertGetLog(void)
 	dispatch_once(&once, ^{ log = os_log_create("PhotosUIFoundation", "assert"); });
 	return log;
 }
+
+// MARK: Texts and fonts
+
+enum { maxFormatArguments = 16 };
+
+// The kinds of the arguments of a format: @, i (integer), f (floating point), s, S or p. NO if the format is not understood.
+// PhotoFoundation compares formats, too, but there they must be the same. Here fewer arguments and other integer lengths fit.
+static BOOL readFormat(NSString *format, char kinds[maxFormatArguments])
+{
+	memset(kinds, 0, maxFormatArguments);
+	int next = 0;
+	for (const char *c = [format UTF8String]; c && *c; c++) {
+		if (*c != '%') continue;
+		if (*++c == '%') continue;
+		int position = 0;
+		size_t digits = strspn(c, "0123456789");
+		if (digits && c[digits] == '$') {
+			position = atoi(c);
+			c += digits + 1;
+		}
+		c += strspn(c, "0123456789+-# '.hlqjzt");
+		char kind = !*c ? 0 : strchr("diouxXcCDOU", *c) ? 'i' : strchr("aAeEfFgG", *c) ? 'f' : strchr("@sSp", *c) ? *c : 0;
+		if (!position) position = ++next;
+		if (!kind || position < 1 || position > maxFormatArguments) return NO;
+		kinds[position - 1] = kind;
+	}
+	return YES;
+}
+
+static NSString *validatedString(NSString *format, NSString *valid, NSLocale *locale, va_list arguments)
+{
+	char kinds[maxFormatArguments], allowed[maxFormatArguments];
+	BOOL fits = readFormat(format, kinds) && readFormat(valid, allowed);
+	for (int i = 0; fits && i < maxFormatArguments; i++) fits = !kinds[i] || kinds[i] == allowed[i];
+	if (fits) return [[[NSString alloc] initWithFormat:format locale:locale arguments:arguments] autorelease];
+	// macOS returns a text of its own here.
+	NSLog(@"the format \"%@\" does not fit \"%@\"", format, valid);
+	return format;
+}
+
+EXPORT NSString *PXStringWithValidatedFormat(NSString *format, NSString *validFormatSpecifiers, ...)
+{
+	va_list arguments;
+	va_start(arguments, validFormatSpecifiers);
+	NSString *result = validatedString(format, validFormatSpecifiers, nil, arguments);
+	va_end(arguments);
+	return result;
+}
+
+EXPORT NSString *PXLocalizedStringWithValidatedFormat(NSString *format, NSString *validFormatSpecifiers, ...)
+{
+	va_list arguments;
+	va_start(arguments, validFormatSpecifiers);
+	NSString *result = validatedString(format, validFormatSpecifiers, [NSLocale currentLocale], arguments);
+	va_end(arguments);
+	return result;
+}
+
+// GUESS: other languages than English use the same format, and the settings of the formatter do not matter.
+EXPORT NSString *PXLocalizedVideoDuration(NSTimeInterval duration, NSDateComponentsFormatter *formatter)
+{
+	if (!(fabs(duration) < 1e18)) {
+		NSLog(@"PXLocalizedVideoDuration: %g is not a duration", duration);
+		duration = 0;
+	}
+	long seconds = lround(fabs(duration)), minutes = seconds / 60;
+	const char *sign = duration < 0 && seconds ? "-" : "";
+	if (minutes < 60) return [NSString stringWithFormat:@"%s%ld:%02ld", sign, minutes, seconds % 60];
+	return [NSString stringWithFormat:@"%s%ld:%02ld:%02ld", sign, minutes / 60, minutes % 60, seconds % 60];
+}
+
+// The text is our own. What the numbers mean is not known.
+EXPORT NSString *PXDebugDescriptionFromSystemAuthenticationType(NSInteger type)
+{
+	return [NSString stringWithFormat:@"authentication type %ld", (long)type];
+}
+
+EXPORT NSFont *PXMonospacedNumberFontWithSize(CGFloat size)
+{
+	return [NSFont monospacedDigitSystemFontOfSize:size weight:NSFontWeightRegular];
+}
+
+// No weight that was tried changes the font on macOS.
+EXPORT NSFont *PXMonospacedNumberFontWithSizeAndWeight(CGFloat size, NSInteger weight)
+{
+	return PXMonospacedNumberFontWithSize(size);
+}
+
+// GUESS: every style has the size of the system font, and bold is the only trait that is needed. macOS has more sizes.
+EXPORT NSFont *PXFontWithTextStyleSymbolicTraits(NSInteger style, uint32_t traits)
+{
+	if (style < 1 || style > 12) {
+		// macOS aborts for 0.
+		NSLog(@"PXFontWithTextStyleSymbolicTraits: %ld is not a text style", (long)style);
+	}
+	if (traits & ~NSFontBoldTrait) NSLog(@"PXFontWithTextStyleSymbolicTraits: only bold is done, not all of %#x", traits);
+	return traits & NSFontBoldTrait ? [NSFont boldSystemFontOfSize:[NSFont systemFontSize]] : [NSFont systemFontOfSize:[NSFont systemFontSize]];
+}
+
+// macOS 26 says YES. It is about the look of its controls, which AppKit does not have here.
+EXPORT BOOL PXSolariumEnabled(void)
+{
+	return NO;
+}
+
+// Stubs: the arguments and results are not known. NULL also reads as nil, NO or an integer 0.
+#define STUB(name) \
+	EXPORT void *name(void) \
+	{ \
+		NSLog(@"STUB: " #name " does nothing"); \
+		return NULL; \
+	}
+STUB(PXPresentationEnvironmentForSender)
+STUB(PXViewSpecContextForMemoryTile)
+STUB(PXViewSpecOptionsWithTitleFontName)
+
+// MARK: Numbers, points and sizes
+
+EXPORT const CGSize PXSizeNull = { INFINITY, INFINITY };
+
+// Measured as the largest of the first value and the smaller one of the others.
+// GUESS: the first one is the lower limit.
+EXPORT CGFloat PXClamp(CGFloat minimum, CGFloat value, CGFloat maximum)
+{
+	CGFloat limited = value < maximum ? value : maximum;
+	return limited > minimum ? limited : minimum;
+}
+
+EXPORT CGFloat PXDegreesToRadians(CGFloat degrees)
+{
+	return degrees * M_PI / 180;
+}
+
+EXPORT CGFloat PXRadiansToDegrees(CGFloat radians)
+{
+	return radians * 180 / M_PI;
+}
+
+EXPORT BOOL PXFloatEqualToFloatWithTolerance(CGFloat a, CGFloat b, CGFloat tolerance)
+{
+	return fabs(a - b) <= tolerance;
+}
+
+EXPORT BOOL PXFloatApproximatelyEqualToFloat(CGFloat a, CGFloat b)
+{
+	return PXFloatEqualToFloatWithTolerance(a, b, 1e-5f);
+}
+
+EXPORT BOOL PXFloatGreaterThanFloat(CGFloat a, CGFloat b)
+{
+	return a - b > FLT_EPSILON;
+}
+
+EXPORT CGPoint PXPointAdd(CGPoint a, CGPoint b)
+{
+	return CGPointMake(a.x + b.x, a.y + b.y);
+}
+
+EXPORT CGPoint PXPointFloorToPixel(CGPoint point, CGFloat scale)
+{
+	return CGPointMake(floor(point.x * scale) / scale, floor(point.y * scale) / scale);
+}
+
+EXPORT BOOL PXPointIsNull(CGPoint point)
+{
+	return point.x == INFINITY && point.y == INFINITY;
+}
+
+EXPORT BOOL PXSizeIsEmpty(CGSize size)
+{
+	return size.width == 0 || size.height == 0;
+}
+
+EXPORT CGFloat PXSizeGetArea(CGSize size)
+{
+	return size.width * size.height;
+}
+
+EXPORT CGFloat PXSizeGetAspectRatio(CGSize size)
+{
+	return PXSizeIsEmpty(size) ? 1 : fabs(size.width / size.height);
+}
+
+EXPORT CGSize PXSizeScale(CGSize size, CGFloat scale)
+{
+	return CGSizeMake(size.width * scale, size.height * scale);
+}
+
+EXPORT CGSize PXSizeCeilingToPixel(CGSize size, CGFloat scale)
+{
+	return CGSizeMake(ceil(size.width * scale) / scale, ceil(size.height * scale) / scale);
+}
+
+EXPORT BOOL PXSizeApproximatelyEqualToSize(CGSize a, CGSize b)
+{
+	return PXFloatApproximatelyEqualToFloat(a.width, b.width) && PXFloatApproximatelyEqualToFloat(a.height, b.height);
+}
+
+// One larger side is enough.
+EXPORT BOOL PXSizeLargerThanSize(CGSize a, CGSize b)
+{
+	return a.width > b.width || a.height > b.height;
+}
+
+static CGSize sizeWithRatio(CGFloat ratio, CGSize size, BOOL fill)
+{
+	if (PXSizeIsEmpty(size)) return CGSizeZero;
+	BOOL wider = ratio > size.width / size.height;
+	return wider == fill ? CGSizeMake(size.height * ratio, size.height) : CGSizeMake(size.width, size.width / ratio);
+}
+
+EXPORT CGSize PXSizeWithAspectRatioFillingSize(CGFloat ratio, CGSize size)
+{
+	return sizeWithRatio(ratio, size, YES);
+}
+
+EXPORT CGSize PXSizeWithAspectRatioFittingSize(CGFloat ratio, CGSize size)
+{
+	return sizeWithRatio(ratio, size, NO);
+}
+
+// MARK: Rectangles
+// GUESS: the order of points, rectangles and numbers in the arguments. It makes no difference on x86_64, where this was measured.
+
+EXPORT const CGRect PXRectUnit = { { 0, 0 }, { 1, 1 } };
+
+EXPORT CGRect PXRectWithOriginAndSize(CGPoint origin, CGSize size)
+{
+	return (CGRect){ origin, size };
+}
+
+EXPORT CGRect PXRectWithCenterAndSize(CGPoint center, CGSize size)
+{
+	return CGRectMake(center.x - size.width / 2, center.y - size.height / 2, size.width, size.height);
+}
+
+EXPORT CGPoint PXRectGetCenter(CGRect rect)
+{
+	return CGPointMake(rect.origin.x + rect.size.width / 2, rect.origin.y + rect.size.height / 2);
+}
+
+EXPORT CGRect PXRectWithAspectRatioFillingRect(CGFloat ratio, CGRect rect)
+{
+	return PXRectWithCenterAndSize(PXRectGetCenter(rect), PXSizeWithAspectRatioFillingSize(ratio, rect.size));
+}
+
+EXPORT CGRect PXRectWithAspectRatioFittingRect(CGFloat ratio, CGRect rect)
+{
+	return PXRectWithCenterAndSize(PXRectGetCenter(rect), PXSizeWithAspectRatioFittingSize(ratio, rect.size));
+}
+
+EXPORT CGPoint PXRectClampPoint(CGRect rect, CGPoint point)
+{
+	return CGPointMake(PXClamp(rect.origin.x, point.x, rect.origin.x + rect.size.width), PXClamp(rect.origin.y, point.y, rect.origin.y + rect.size.height));
+}
+
+// From a part of the space, in fractions of its size, to its place in the space
+EXPORT CGRect PXRectDenormalize(CGRect rect, CGRect space)
+{
+	return CGRectMake(space.origin.x + rect.origin.x * space.size.width, space.origin.y + rect.origin.y * space.size.height, rect.size.width * space.size.width, rect.size.height * space.size.height);
+}
+
+// A side of the space that is 0 does not divide.
+EXPORT CGRect PXRectNormalize(CGRect rect, CGRect space)
+{
+	CGFloat x = rect.origin.x - space.origin.x, y = rect.origin.y - space.origin.y, w = space.size.width, h = space.size.height;
+	return CGRectMake(w ? x / w : x, h ? y / h : y, w ? rect.size.width / w : 0, h ? rect.size.height / h : 0);
+}
+
+EXPORT CGRect PXRectFlippedVertically(CGRect rect, CGRect space)
+{
+	rect.origin.y = space.origin.y + space.size.height - (rect.origin.y + rect.size.height);
+	return rect;
+}
+
+// The edges are rounded, not the size.
+EXPORT CGRect PXRectRoundToPixel(CGRect rect, CGFloat scale)
+{
+	CGFloat x = round(rect.origin.x * scale) / scale, y = round(rect.origin.y * scale) / scale;
+	return CGRectMake(x, y, round((rect.origin.x + rect.size.width) * scale) / scale - x, round((rect.origin.y + rect.size.height) * scale) / scale - y);
+}
+
+// The inset is at most half of the shorter side.
+EXPORT CGRect PXRectSafeInset(CGRect rect, CGFloat inset)
+{
+	inset = fmin(inset, fmin(rect.size.width, rect.size.height) / 2);
+	return CGRectIsNull(rect) ? rect : CGRectInset(CGRectStandardize(rect), inset, inset);
+}
+
+// MARK: Edge insets
+
+typedef struct {
+	CGFloat top, left, bottom, right;
+} PXEdgeInsets;
+
+EXPORT const PXEdgeInsets PXEdgeInsetsZero = { 0, 0, 0, 0 };
+// GUESS: its numbers are not known.
+EXPORT const PXEdgeInsets PXEdgeInsetsTouch = { 0, 0, 0, 0 };
+
+EXPORT PXEdgeInsets PXEdgeInsetsMake(CGFloat top, CGFloat left, CGFloat bottom, CGFloat right)
+{
+	return (PXEdgeInsets){ top, left, bottom, right };
+}
+
+// Only the given edges are added: 1 is the top one, 2 left, 4 bottom, 8 right.
+EXPORT PXEdgeInsets PXEdgeInsetsAdd(PXEdgeInsets a, PXEdgeInsets b, NSUInteger edges)
+{
+	return PXEdgeInsetsMake(a.top + (edges & 1 ? b.top : 0), a.left + (edges & 2 ? b.left : 0), a.bottom + (edges & 4 ? b.bottom : 0), a.right + (edges & 8 ? b.right : 0));
+}
+
+EXPORT PXEdgeInsets PXEdgeInsetsByFlippingVertically(PXEdgeInsets insets)
+{
+	return PXEdgeInsetsMake(insets.bottom, insets.left, insets.top, insets.right);
+}
+
+EXPORT CGRect PXEdgeInsetsInsetRect(CGRect rect, PXEdgeInsets insets)
+{
+	return CGRectMake(rect.origin.x + insets.left, rect.origin.y + insets.top, rect.size.width - insets.left - insets.right, rect.size.height - insets.top - insets.bottom);
+}
