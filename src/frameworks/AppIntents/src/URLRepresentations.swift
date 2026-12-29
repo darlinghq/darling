@@ -47,13 +47,24 @@ public protocol CustomURLRepresentationParameterConvertible {
 @available(macOS 15.0, iOS 18.0, watchOS 11.0, tvOS 18.0, *)
 public struct EntityURLRepresentation<Entity>: ExpressibleByStringInterpolation, Sendable where Entity: AppEntity {
     /// Collects the parts of the URL.
-    // The interpolation of other properties than deferred ones is not here: its signature is not known.
     public struct StringInterpolation: StringInterpolationProtocol {
+        /// Placeholder tokens that can be interpolated into an entity URL representation.
+        public enum Token: Hashable, Sendable {
+            case id
+        }
+
         /// Starts without parts.
         public init(literalCapacity: Int, interpolationCount: Int) {}
 
         /// Adds text.
         public mutating func appendLiteral(_ literal: String) {}
+
+        /// Adds a token such as `.id`.
+        public mutating func appendInterpolation(_ token: Token) {}
+
+        /// Adds the value of an entity property.
+        public mutating func appendInterpolation<Value, Path>(_ keyPath: Path)
+            where Value: _IntentValue, Value: Sendable, Path: KeyPath<Entity, EntityProperty<Value>> {}
 
         /// Adds the value of a deferred property.
         @available(macOS 26.0, iOS 26.0, watchOS 26.0, tvOS 26.0, *)

@@ -131,6 +131,7 @@ DARLING_STUB_CLASS(FCTaskScheduler)
 
 @interface NSArray (FCAdditions)
 - (NSArray *)fc_subarrayUpToCountInclusive:(NSUInteger)count;
+- (BOOL)fc_containsObjectPassingTest:(BOOL (^)(id obj))test;
 @end
 
 @implementation NSArray (FCAdditions)
@@ -141,6 +142,37 @@ DARLING_STUB_CLASS(FCTaskScheduler)
 	NSUInteger total = [self count];
 	if (count >= total) return [NSArray arrayWithArray:self];
 	return [self subarrayWithRange:NSMakeRange(0, count)];
+}
+
+// GUESS from the name: returns YES if any element satisfies test, short-circuiting on the first match.
+- (BOOL)fc_containsObjectPassingTest:(BOOL (^)(id obj))test
+{
+	if (!test) return NO;
+	for (id obj in self) {
+		if (test(obj)) return YES;
+	}
+	return NO;
+}
+
+@end
+
+@interface NSOperationQueue (FCAdditions)
++ (NSOperationQueue *)fc_sharedConcurrentQueue;
+@end
+
+@implementation NSOperationQueue (FCAdditions)
+
+// GUESS from the name: returns a singleton concurrent NSOperationQueue shared across callers.
++ (NSOperationQueue *)fc_sharedConcurrentQueue
+{
+	static NSOperationQueue *queue;
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{
+		queue = [[NSOperationQueue alloc] init];
+		[queue setName:@"org.darlinghq.NewsCore.sharedConcurrentQueue"];
+		[queue setMaxConcurrentOperationCount:NSOperationQueueDefaultMaxConcurrentOperationCount];
+	});
+	return queue;
 }
 
 @end
