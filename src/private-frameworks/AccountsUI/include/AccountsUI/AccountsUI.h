@@ -37,4 +37,11 @@ ACUI_CLASS(ACUIAccountSetupViewController, ACUIViewController)
 ACUI_CLASS(ACUICredentialPromptViewController, ACUIViewController)
 ACUI_CLASS(ACUIWebAuthViewController, ACUIViewController) ACUI_CLASS(ACUIWebLoginViewController, ACUIViewController)
 
+@interface ACUISetupManagerViewController (Darling)
+- (BOOL)cancelWillQuit;
+- (void)setCancelWillQuit:(BOOL)cancelWillQuit;
+- (NSArray *)dataclassFilter;
+- (void)setDataclassFilter:(NSArray *)dataclassFilter;
+@end
+
 #endif

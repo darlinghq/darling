@@ -279,6 +279,7 @@ option(DARLING_SKIP_EMPTY_SLICES
 	"Skip, instead of failing on, the libraries none of whose slices is in DARLING_ARCHS (for a build of some slices only)" OFF)
 option(DEBIAN_PACKAGING "Packaging for Debian" OFF)
 option(ENABLE_TESTS "Install in-prefix unit tests" OFF)
+option(DARLING_BUILD_UIDEBUG "Build and install darling-uidebug, an inspector for AppKit applications" OFF)
 option(REGENERATE_SDK "Regenerate Header Files For Open Source SDK" OFF)
 option(ADHOC_CODESIGN "Ad-hoc sign every Mach-O image Darling builds" ON)
 option(DARLING_PPC "Build a 32-bit PowerPC slice of a whitelist of libraries (needs the GCC toolchain in DARLING_PPC_TOOLCHAIN)" OFF)

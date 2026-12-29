@@ -675,16 +675,110 @@ typedef NS_ENUM(NSInteger, INUpcomingMediaPredictionMode) {
 - (instancetype)init NS_UNAVAILABLE;
 @end
 
-@class INMediaSearch;
+typedef NS_ENUM(NSInteger, INMediaReference) {
+	INMediaReferenceUnknown = 0,
+	INMediaReferenceCurrentlyPlaying,
+	INMediaReferenceMy,
+};
+
+@interface INMediaSearch : NSObject <NSCopying, NSSecureCoding>
+@property (readonly) INMediaItemType mediaType;
+@property (readonly) INMediaReference reference;
+@property (readonly, copy, nullable) NSString *mediaName;
+@property (readonly, copy, nullable) NSString *artistName;
+@property (readonly, copy, nullable) NSString *albumName;
+@property (readonly, copy, nullable) NSArray<NSString *> *genreNames;
+@property (readonly, copy, nullable) NSArray<NSString *> *moodNames;
+@property (readonly, copy, nullable) NSString *mediaIdentifier;
+@end
+
+@interface INMediaItemResolutionResult : INIntentResolutionResult
++ (instancetype)successWithResolvedMediaItem:(INMediaItem *)resolvedMediaItem NS_SWIFT_NAME(success(with:));
++ (NSArray<INMediaItemResolutionResult *> *)successesWithResolvedMediaItems:(NSArray<INMediaItem *> *)resolvedMediaItems;
++ (instancetype)disambiguationWithMediaItemsToDisambiguate:(NSArray<INMediaItem *> *)mediaItemsToDisambiguate;
++ (instancetype)confirmationRequiredWithMediaItemToConfirm:(nullable INMediaItem *)mediaItemToConfirm;
+@end
+
+@interface INPlayMediaMediaItemResolutionResult : INMediaItemResolutionResult
+- (instancetype)initWithMediaItemResolutionResult:(INMediaItemResolutionResult *)mediaItemResolutionResult;
++ (NSArray<INPlayMediaMediaItemResolutionResult *> *)successesWithResolvedMediaItems:(NSArray<INMediaItem *> *)resolvedMediaItems;
+@end
+
+@class INPlayMediaIntent, INPlayMediaIntentResponse;
+@protocol INPlayMediaIntentHandling <NSObject>
+- (void)handlePlayMedia:(INPlayMediaIntent *)intent completion:(void (^)(INPlayMediaIntentResponse *response))completion NS_SWIFT_ASYNC_NAME(handle(intent:));
+@optional
+- (void)resolveMediaItemsForPlayMedia:(INPlayMediaIntent *)intent withCompletion:(void (^)(NSArray<INPlayMediaMediaItemResolutionResult *> *resolutionResults))completion NS_SWIFT_ASYNC_NAME(resolveMediaItems(for:));
+@end
+
+@interface INMediaDestination : NSObject <NSCopying, NSSecureCoding>
+@property (readonly, copy, nullable) NSString *playlistName;
+@end
+
+typedef NS_ENUM(NSInteger, INAddMediaIntentResponseCode) {
+	INAddMediaIntentResponseCodeUnspecified = 0,
+	INAddMediaIntentResponseCodeReady,
+	INAddMediaIntentResponseCodeInProgress,
+	INAddMediaIntentResponseCodeSuccess,
+	INAddMediaIntentResponseCodeHandleInApp,
+	INAddMediaIntentResponseCodeFailure,
+	INAddMediaIntentResponseCodeFailureRequiringAppLaunch,
+};
+
+@interface INAddMediaIntent : INIntent
+@property (readonly, copy, nullable) NSArray<INMediaItem *> *mediaItems;
+@property (readonly, copy, nullable) INMediaSearch *mediaSearch;
+@property (readonly, copy, nullable) INMediaDestination *mediaDestination;
+@end
+
+@interface INAddMediaIntentResponse : INIntentResponse
+@property (readonly) INAddMediaIntentResponseCode code;
+- (instancetype)initWithCode:(INAddMediaIntentResponseCode)code userActivity:(nullable NSUserActivity *)userActivity;
+@end
+
+@interface INAddMediaMediaItemResolutionResult : INMediaItemResolutionResult
+- (instancetype)initWithMediaItemResolutionResult:(INMediaItemResolutionResult *)mediaItemResolutionResult;
+@end
+
+@protocol INAddMediaIntentHandling <NSObject>
+- (void)handleAddMedia:(INAddMediaIntent *)intent completion:(void (^)(INAddMediaIntentResponse *response))completion NS_SWIFT_ASYNC_NAME(handle(intent:));
+@optional
+- (void)resolveMediaItemsForAddMedia:(INAddMediaIntent *)intent withCompletion:(void (^)(NSArray<INAddMediaMediaItemResolutionResult *> *resolutionResults))completion NS_SWIFT_ASYNC_NAME(resolveMediaItems(for:));
+@end
+
+typedef NS_ENUM(NSInteger, INSearchForMediaIntentResponseCode) {
+	INSearchForMediaIntentResponseCodeUnspecified = 0,
+	INSearchForMediaIntentResponseCodeReady,
+	INSearchForMediaIntentResponseCodeContinueInApp,
+	INSearchForMediaIntentResponseCodeInProgress,
+	INSearchForMediaIntentResponseCodeSuccess,
+	INSearchForMediaIntentResponseCodeFailure,
+	INSearchForMediaIntentResponseCodeFailureRequiringAppLaunch,
+};
+
+@interface INSearchForMediaIntent : INIntent
+@property (readonly, copy, nullable) NSArray<INMediaItem *> *mediaItems;
+@property (readonly, copy, nullable) INMediaSearch *mediaSearch;
+@end
+
+@interface INSearchForMediaIntentResponse : INIntentResponse
+@property (readonly) INSearchForMediaIntentResponseCode code;
+@property (copy, nullable) NSArray<INMediaItem *> *mediaItems;
+- (instancetype)initWithCode:(INSearchForMediaIntentResponseCode)code userActivity:(nullable NSUserActivity *)userActivity;
+@end
+
+@protocol INSearchForMediaIntentHandling <NSObject>
+- (void)handleSearchForMedia:(INSearchForMediaIntent *)intent completion:(void (^)(INSearchForMediaIntentResponse *response))completion NS_SWIFT_ASYNC_NAME(handle(intent:));
+@end
 
 @interface INPlayMediaIntent : INIntent
 @property (readonly, copy, nullable) NSArray<INMediaItem *> *mediaItems;
 @property (readonly, copy, nullable) INMediaItem *mediaContainer;
-@property (readonly, copy, nullable) NSNumber *playShuffled;
+@property (readonly, copy, nullable) NSNumber *playShuffled NS_REFINED_FOR_SWIFT;
 @property (readonly) INPlaybackRepeatMode playbackRepeatMode;
-@property (readonly, copy, nullable) NSNumber *resumePlayback;
+@property (readonly, copy, nullable) NSNumber *resumePlayback NS_REFINED_FOR_SWIFT;
 @property (readonly) INPlaybackQueueLocation playbackQueueLocation;
-@property (readonly, copy, nullable) NSNumber *playbackSpeed;
+@property (readonly, copy, nullable) NSNumber *playbackSpeed NS_REFINED_FOR_SWIFT;
 @property (readonly, copy, nullable) INMediaSearch *mediaSearch;
 - (instancetype)initWithMediaItems:(nullable NSArray<INMediaItem *> *)mediaItems mediaContainer:(nullable INMediaItem *)mediaContainer playShuffled:(nullable NSNumber *)playShuffled playbackRepeatMode:(INPlaybackRepeatMode)playbackRepeatMode resumePlayback:(nullable NSNumber *)resumePlayback playbackQueueLocation:(INPlaybackQueueLocation)playbackQueueLocation playbackSpeed:(nullable NSNumber *)playbackSpeed mediaSearch:(nullable INMediaSearch *)mediaSearch;
 - (instancetype)initWithMediaItems:(nullable NSArray<INMediaItem *> *)mediaItems mediaContainer:(nullable INMediaItem *)mediaContainer playShuffled:(nullable NSNumber *)playShuffled playbackRepeatMode:(INPlaybackRepeatMode)playbackRepeatMode resumePlayback:(nullable NSNumber *)resumePlayback;

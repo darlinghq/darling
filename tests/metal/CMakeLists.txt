@@ -95,3 +95,26 @@ foreach (name IN LISTS metal_tests)
 		COMMAND ${runner} $<TARGET_FILE:darling> exec $<TARGET_FILE:metal_${name}_test> ${arguments})
 	set_tests_properties(metal_${name} PROPERTIES TIMEOUT 90 SKIP_RETURN_CODE 77)
 endforeach()
+
+# Metal Performance Shaders: further guest programs of darling-metal, one per architecture
+if (TARGET MetalPerformanceShaders)
+	foreach (name IN ITEMS mps_cnn1 mps_cnn1_api mps_cnn2 mps_cnn2_api mps_core mps_filters mps_filters_surface
+			mps_graph mps_graph_api mps_image_add mps_image_area_max mps_image_gaussian_blur mps_image_gaussian_pyramid
+			mps_image_guided_filter mps_image_histogram mps_image_scale mps_image_tent mps_matrix_kernels
+			mps_matrix_multiply mps_measured mps_ndarray mps_ndarray_kernel_surface mps_ndarray_kernels mps_ray mps_rnn
+			mps_rnn_api)
+		foreach (arch IN ITEMS x86_64 i386 arm64)
+			if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+				continue()
+			endif()
+			set(target ${name}_${arch})
+			add_darling_executable(${target} ARCHS ${arch} SOURCES "${CMAKE_SOURCE_DIR}/src/external/metal/test/guest/${name}.m")
+			target_link_libraries(${target} system objc Foundation Metal MetalPerformanceShaders)
+			# The tests name their own functions check(), which AssertMacros.h would take over.
+			target_compile_definitions(${target} PRIVATE __ASSERT_MACROS_DEFINE_VERSIONS_WITHOUT_UNDERSCORES=0)
+			target_compile_options(${target} PRIVATE -fno-objc-arc)
+			add_test(NAME ${target} COMMAND $<TARGET_FILE:darling> exec $<TARGET_FILE:${target}>)
+			set_tests_properties(${target} PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
+		endforeach()
+	endforeach()
+endif()

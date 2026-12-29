@@ -7,6 +7,7 @@
 
 #include "cfm_mixedmode.h"
 #include "cfm_mm68k.h"
+#include "classic_menus.h"
 #include "classic_callable.h"
 #include "classic_be.h"
 #include "classic_controls.h"
@@ -119,10 +120,10 @@ static const char *call_back_68k(void *ctx, uint32_t proc, uint32_t proc_info, c
 	return cfm_mm68k_call_code(ctx, proc, proc_info, words, result);
 }
 
-/* The stubs of the System's 'LDEF' 0 and 'CDEF' 0 (ClassicSystem.rsrc, Lists.r and Controls.r), for the 68K definitions of a PowerPC
+/* The stubs of the System's 'LDEF' 0, 'CDEF' 0 and 'MDEF' 0 (ClassicSystem.rsrc, Lists.r, Controls.r and Windows.r), for the 68K definitions of a PowerPC
    application that call them: _Pack0 with a selector that is not one of the package's, then the return address of the caller of the
-   definition and the definition's parameters in Pascal order (classic_run.c, serve_standard_ldef and serve_standard_cdef). A guest address
-   is a host address in this process. 1 when the selector on the stack is one of the two. */
+   definition and the definition's parameters in Pascal order (classic_run.c, serve_standard_ldef, serve_standard_cdef and serve_standard_mdef). A guest address
+   is a host address in this process. 1 when the selector on the stack is one of the three. */
 static int serve_standard_definition(uint32_t args_at)
 {
 	const uint8_t *sp = (const uint8_t *)(uintptr_t)args_at;
@@ -136,6 +137,11 @@ static int serve_standard_definition(uint32_t args_at)
 		classic_put32((uint8_t *)(uintptr_t)args_at + 18,
 			(uint32_t)classic_standard_cdef((int16_t)classic_get16(sp + 16), (void *)(uintptr_t)classic_get32(sp + 12),
 				(int16_t)classic_get16(sp + 10), (void *)(uintptr_t)classic_get32(sp + 6)));
+		return 1;
+	case 0x7FFD:  /* message, the menu, the rectangle, the point, which item */
+		classic_standard_mdef((int16_t)classic_get16(sp + 22), (void *)(uintptr_t)classic_get32(sp + 18),
+			(void *)(uintptr_t)classic_get32(sp + 14), (int16_t)classic_get16(sp + 10), (int16_t)classic_get16(sp + 12),
+			(void *)(uintptr_t)classic_get32(sp + 6));
 		return 1;
 	default:
 		return 0;
@@ -223,6 +229,7 @@ const char *cfm_native_attach_m68k(struct cfm_native *n)
 	classic_controls_bind(&definitions_env);
 	classic_windows_bind(&definitions_env, NULL);
 	classic_lists_bind(&definitions_env);
+	classic_menus_bind_cfm(&definitions_env);
 	classic_files_publish_tables(&definitions_env);
 	/* 68K routines that Darling calls back pass this gate (classic_cb_invoke), on the program's threads and on Darling's (the Sound Manager's).
 	   It stays open: this engine lasts as long as the process. A classic application's engine opens it again for its own run. */
