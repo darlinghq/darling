@@ -6027,6 +6027,14 @@ endif()
 
 # AVFoundation capture names, CoreVideo extended pixels and the person segmentation request
 darling_guest_test(avfoundation_capture_missing LIBRARIES AVFoundation)
+# AVFoundation re-exports AVFAudio, which the linker has to find in the build tree
+foreach (arch IN ITEMS x86_64 i386)
+	if (TARGET avfoundation_capture_missing_${arch})
+		set_property(TARGET avfoundation_capture_missing_${arch} APPEND_STRING PROPERTY LINK_FLAGS
+			" -Wl,-dylib_file,/System/Library/Frameworks/AVFAudio.framework/Versions/A/AVFAudio:${CMAKE_BINARY_DIR}/src/frameworks/AVFAudio/AVFAudio")
+		add_dependencies(avfoundation_capture_missing_${arch} AVFAudio)
+	endif()
+endforeach()
 darling_guest_test(corevideo_extended_pixels LIBRARIES CoreVideo CoreFoundation)
 darling_guest_test(vision_person_segmentation LIBRARIES Vision CoreGraphics CoreVideo CoreMedia)
 
@@ -6045,8 +6053,14 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftAVFoundation AND TARGET swiftCoreMedia
 		list(GET entry 1 modules)
 		string(REPLACE "," ";" modules "${modules}")
 		set(target ${name}_swift_x86_64)
+		set(sources "${swift_dir}/overlays/tests/${name}.swift")
+		if (name STREQUAL cloudkit_zone_results)
+			# The async calls of CKDatabase are in the CloudKit framework's Swift object, which has no module
+			# to import: the test compiles their source.
+			list(APPEND sources "${CMAKE_SOURCE_DIR}/src/frameworks/CloudKit/src/CKDatabaseAsync.swift")
+		endif()
 		add_darling_swift_object(${name}_swift_test PROGRAM
-			SOURCES "${swift_dir}/overlays/tests/${name}.swift"
+			SOURCES ${sources}
 			MODULES ${modules}
 			FLAGS -Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap)
 		add_darling_executable(${target} ARCHS x86_64 SOURCES ${${name}_swift_test_OBJECT})
