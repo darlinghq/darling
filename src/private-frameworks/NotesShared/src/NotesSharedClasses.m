@@ -323,6 +323,7 @@ IC_SHARED(sharedController)
 
 @implementation ICNoteContext {
 	NSManagedObjectContext *_workerManagedObjectContext;
+	NSManagedObjectContext *_snapshotManagedObjectContext;
 }
 static void *sharedNoteContext;
 
@@ -330,6 +331,7 @@ static void *sharedNoteContext;
 {
 	if ((self = [super init])) {
 		_workerManagedObjectContext = [[NSManagedObjectContext alloc] initWithConcurrencyType:NSPrivateQueueConcurrencyType];
+		_snapshotManagedObjectContext = [[NSManagedObjectContext alloc] initWithConcurrencyType:NSPrivateQueueConcurrencyType];
 	}
 	return self;
 }
@@ -337,6 +339,7 @@ static void *sharedNoteContext;
 - (void)dealloc
 {
 	[_workerManagedObjectContext release];
+	[_snapshotManagedObjectContext release];
 	[super dealloc];
 }
 
@@ -372,6 +375,11 @@ static void *sharedNoteContext;
 - (NSManagedObjectContext *)workerManagedObjectContext
 {
 	return _workerManagedObjectContext;
+}
+
+- (NSManagedObjectContext *)snapshotManagedObjectContext
+{
+	return _snapshotManagedObjectContext;
 }
 
 - (id)persistentContainer

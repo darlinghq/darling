@@ -61,8 +61,20 @@ static void checkMethods(void)
 		ranOnWorker = YES;
 	}];
 	expect(ranOnWorker, "worker context executes performBlockAndWait:");
+	NSManagedObjectContext *snapshotCtx = [context snapshotManagedObjectContext];
+	expect(snapshotCtx != nil && [snapshotCtx isKindOfClass:[NSManagedObjectContext class]]
+	    && [snapshotCtx concurrencyType] == NSPrivateQueueConcurrencyType
+	    && [snapshotCtx persistentStoreCoordinator] == nil
+	    && snapshotCtx != workerCtx
+	    && snapshotCtx == [context snapshotManagedObjectContext], "empty private-queue snapshot managed object context");
+	__block BOOL ranOnSnapshot = NO;
+	[snapshotCtx performBlockAndWait:^{
+		ranOnSnapshot = YES;
+	}];
+	expect(ranOnSnapshot, "snapshot context executes performBlockAndWait:");
 	ICNoteContext *standaloneNoteCtx = [[ICNoteContext alloc] init];
 	expect([standaloneNoteCtx workerManagedObjectContext] != nil && [standaloneNoteCtx workerManagedObjectContext] != workerCtx, "standalone note context has its own worker context");
+	expect([standaloneNoteCtx snapshotManagedObjectContext] != nil && [standaloneNoteCtx snapshotManagedObjectContext] != snapshotCtx, "standalone note context has its own snapshot context");
 	[standaloneNoteCtx release];
 	__block int willSaveCount = 0;
 	id willSaveObs = [[NSNotificationCenter defaultCenter] addObserverForName:NSManagedObjectContextWillSaveNotification

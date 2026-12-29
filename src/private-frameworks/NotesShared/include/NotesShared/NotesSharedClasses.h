@@ -258,6 +258,7 @@ __attribute__((visibility("default")))
 + (void)markOldTrashedNotesForDeletionInContext:(NSManagedObjectContext *)context;
 - (NSManagedObjectContext *)managedObjectContext;
 - (NSManagedObjectContext *)workerManagedObjectContext;
+- (NSManagedObjectContext *)snapshotManagedObjectContext;
 - (id)persistentContainer;
 - (NSError *)databaseOpenError;
 - (id)primaryICloudACAccount;
