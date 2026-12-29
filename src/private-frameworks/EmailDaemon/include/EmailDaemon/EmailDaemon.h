@@ -543,4 +543,19 @@ EMAILDAEMON_EXPORT @interface EDMessageQueryHandler : EDMessageRepositoryQueryHa
 EMAILDAEMON_EXPORT @interface EDPrecomputedThreadQueryHandler : EDMessageRepositoryQueryHandler @end
 EMAILDAEMON_EXPORT @interface _EDLazyWrappedMessage : _EDWrappedMessage @end
 
+@interface EDServer (Compose)
+- (instancetype)initWithDaemonInterfaceFactory:(id)daemonInterfaceFactory
+                                      listener:(NSXPCListener *)listener;
+- (id)daemonInterfaceFactory;
+- (NSXPCListener *)listener;
+- (NSXPCListenerEndpoint *)serverXPCEndpoint;
+- (void)start;
+@end
+
+@interface EDSyncableSettings (Compose)
+- (void)setProxyChangeHandler:(void (^)(NSDictionary *))proxyChangeHandler;
+- (void (^)(NSDictionary *))proxyChangeHandler;
+- (void)beginSyncing;
+@end
+
 #endif

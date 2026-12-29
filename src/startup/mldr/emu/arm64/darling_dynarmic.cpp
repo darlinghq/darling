@@ -1659,6 +1659,30 @@ long darling_emu_arm64_aot_translate(darling_emu_arm64* cpu, const darling_emu_a
 		!A64::Jit::BeginImageRegion(*process.code, region->region_offset, region->region_size, region->pool_offset,
 			region->pool_size))
 		return -1;
+	aot_file_header header{};
+	std::memcpy(header.magic, aot_magic, sizeof(header.magic));
+	header.abi_version = DARLING_EMU_ARM64_ABI_VERSION;
+	header.build_id = backend_build_id();
+	header.config_hash = config_hash(process.config(), process.flags);
+	header.image = *image;
+	header.code_start = code_start;
+	header.code_end = code_end;
+	uint8_t key[16];
+	aot_key(header, key);
+	char name[32];
+	std::snprintf(name, sizeof(name), "%016llx", static_cast<unsigned long long>(backend_build_id()));
+	const std::string sub = std::string(directory) + "/" + name;
+	const std::string path = aot_path(sub, *image);
+	if (region->extend) {
+		const int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+		const size_t blocks = fd >= 0 ? A64::Jit::ExtendImageRegion(*process.code, fd, aot_region_offset, key, header.build_id) : 0;
+		if (fd >= 0)
+			close(fd);
+		if (!blocks) {
+			A64::Jit::EndImageRegion(*process.code);
+			return -1;
+		}
+	}
 	darling_emu_arm64* const outer = running_cpu;
 	running_cpu = cpu;
 	// Every seed and every block a translation leads to directly (branch targets, return addresses after calls)
@@ -1699,24 +1723,10 @@ long darling_emu_arm64_aot_translate(darling_emu_arm64* cpu, const darling_emu_a
 	region->region_used = A64::Jit::ImageRegionUsed(*process.code, &region->pool_used);
 	region->blocks = static_cast<uint64_t>(translated);
 	region->file_size = 0;
-	long result = -1;
+	long result = !failed && region->extend ? 0 : -1;
 	int error = 0;
 	if (!failed && translated) {
-		aot_file_header header{};
-		std::memcpy(header.magic, aot_magic, sizeof(header.magic));
-		header.abi_version = DARLING_EMU_ARM64_ABI_VERSION;
-		header.build_id = backend_build_id();
-		header.config_hash = config_hash(process.config(), process.flags);
-		header.image = *image;
-		header.code_start = code_start;
-		header.code_end = code_end;
-		uint8_t key[16];
-		aot_key(header, key);
-		char name[32];
-		std::snprintf(name, sizeof(name), "%016llx", static_cast<unsigned long long>(backend_build_id()));
-		const std::string sub = std::string(directory) + "/" + name;
 		mkdir(sub.c_str(), 0755);
-		const std::string path = aot_path(sub, *image);
 		const std::string temporary = path + ".tmp." + std::to_string(getpid());
 		const int fd = open(temporary.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC | O_NOFOLLOW, 0644);
 		FILE* file = fd >= 0 ? fdopen(fd, "wb") : nullptr;
