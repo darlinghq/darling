@@ -39,6 +39,10 @@
 #include <HIToolbox/Events.h>
 #include <HIToolbox/HITheme.h>
 #include <HIToolbox/HIObject.h>
+#include <HIToolbox/HIShape.h>
+#include <HIToolbox/HIArchive.h>
+#include <HIToolbox/HIToolbar.h>
+#include <HIToolbox/HITextUtils.h>
 #include <HIToolbox/Lists.h>
 #include <HIToolbox/Keyboards.h>
 #include <HIToolbox/MacApplication.h>

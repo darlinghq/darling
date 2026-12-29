@@ -9,6 +9,7 @@ set(CarbonCore_SRCS
 	MacRecordHeap.c
 	InterruptLevel.c
 	Collections.cpp
+	CollectionsFlatten.c
 	LegacyText.cpp
 	MixedModeCallable.c
 	MacLocales.cpp

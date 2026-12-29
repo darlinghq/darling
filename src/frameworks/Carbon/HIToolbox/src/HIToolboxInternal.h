@@ -43,6 +43,9 @@
 #include <stdbool.h>
 
 // An event. The queue fields belong to CarbonEventQueue.c.
+__attribute__((visibility("hidden"))) OSStatus _HISetEventCFParameter(EventRef event, EventParamName name,
+	EventParamType type, CFTypeRef value);
+
 struct EventParameter;
 struct OpaqueEventRef
 {
@@ -51,6 +54,7 @@ struct OpaqueEventRef
 	UInt32 kind;
 	EventTime time;
 	EventAttributes attributes;
+	CFAllocatorRef allocator;
 	struct EventParameter* parameters;
 	CGEventRef cgEvent;   // for the events made from a CGEvent
 
@@ -58,6 +62,13 @@ struct OpaqueEventRef
 	struct OpaqueEventRef* queueNext;
 	EventPriority queuePriority;
 };
+
+#if !__LP64__
+__attribute__((visibility("hidden"))) void _HITrackMouseRegions(WindowRef window, HIPoint global, EventTime time);
+__attribute__((visibility("hidden"))) void _HIForgetMouseRegions(WindowRef window);
+#endif
+
+__attribute__((visibility("hidden"))) OSStatus _HIInstallStandardWindowHandler(EventTargetRef target);
 
 // The event being dispatched by the calling thread (see GetCurrentEvent). Returns the
 // previous value, to be restored.
@@ -111,6 +122,7 @@ struct OpaqueEventLoopRef
 
 struct OpaqueEventLoopRef* _HIEventLoopForCurrentThread(void);
 struct OpaqueEventLoopRef* _HIMainEventLoop(void);
+__attribute__((visibility("hidden"))) void _HINoteUserEvent(EventRef event);
 void _HIWakeEventLoop(struct OpaqueEventLoopRef* loop);
 // Drops a quit of the current thread's event loop that no wait has seen yet
 void _HIClearEventLoopQuit(void);

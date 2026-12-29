@@ -266,7 +266,7 @@ static EventMask maskOfKind(EventKind what)
 	// A high-level event has the mask of the network events (the kind 23 is out of the range of a mask)
 	if (what == kHighLevelEvent)
 		return highLevelEventMask;
-	return what == nullEvent ? 0 : (EventMask) (1 << what);
+	return what > nullEvent && what < 16 ? (EventMask) (1U << what) : 0;
 }
 
 static EventModifiers modifiersOf(EventRef event)
@@ -521,6 +521,13 @@ static void postGoAwayClick(EventRef close)
 		return;
 	postClassicMouse(mouseDown, where, 0);
 	postClassicMouse(mouseUp, where, btnState);
+}
+
+Boolean IsEventInMask(EventRef inEvent, EventMask inMask)
+{
+	EventRecord record;
+
+	return ConvertEventRefToEventRecord(inEvent, &record) && (maskOfKind(record.what) & inMask) != 0;
 }
 
 static int classify(EventRef event, EventMask mask)

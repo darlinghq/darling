@@ -98,6 +98,9 @@ struct MenuItem
 
 struct OpaqueMenuRef
 {
+#if !__LP64__
+	struct OpaqueControlRef* contentView;
+#endif
 	CFRuntimeBase base;
 	MenuID menuID;
 	MenuAttributes attributes;
@@ -176,6 +179,18 @@ static void freeItem(struct MenuItem* item)
 	free(item->properties);
 }
 
+#if !__LP64__
+struct OpaqueControlRef* _HIMenuContentView(MenuRef menu)
+{
+	return menu->contentView;
+}
+
+void _HISetMenuContentView(MenuRef menu, struct OpaqueControlRef* view)
+{
+	menu->contentView = view;
+}
+#endif
+
 static void menuFinalize(CFTypeRef cf)
 {
 	MenuRef menu = (MenuRef) cf;
@@ -191,6 +206,11 @@ static void menuFinalize(CFTypeRef cf)
 		_HIDestroyEventTarget(menu->target);
 #ifndef __LP64__
 	_HIHelpForget(menu);
+	if (menu->contentView)
+	{
+		_HIClearMenuViewOwner(menu->contentView);
+		CFRelease(menu->contentView);
+	}
 #endif
 }
 
@@ -1990,6 +2010,37 @@ static MenuRef servicesMenu(void)
 
 	pthread_once(&once, makeServicesMenu);
 	return g_servicesMenu;
+}
+
+OSStatus CopyServicesMenuCommandKeys(CFArrayRef* outCommandKeyArray)
+{
+	if (!outCommandKeyArray)
+		return paramErr;
+	*outCommandKeyArray = NULL;
+	MenuRef menu = servicesMenu();
+	if (!menu)
+		return memFullErr;
+
+	// The Carbon Services menu has no registered services.
+	CFMutableArrayRef keys = CFArrayCreateMutable(NULL, 0, &kCFTypeArrayCallBacks);
+	if (!keys)
+		return memFullErr;
+	for (ItemCount i = 1; i <= CountMenuItems(menu); i++)
+	{
+		UInt16 key;
+		if (GetMenuItemCommandKey(menu, i, false, &key) != noErr || !key)
+			continue;
+		CFStringRef string = CFStringCreateWithCharacters(NULL, &key, 1);
+		if (!string)
+		{
+			CFRelease(keys);
+			return memFullErr;
+		}
+		CFArrayAppendValue(keys, string);
+		CFRelease(string);
+	}
+	*outCommandKeyArray = keys;
+	return noErr;
 }
 
 // The application menu is the one with the Apple menu's ID, or else the first of the menu bar

@@ -30,6 +30,8 @@
 #include "MenusInternal.h"
 #include "HIToolboxPrivate.h"
 #include <CarbonCore/MacErrors.h>
+#include <CarbonCore/MixedModeCallable.h>
+#include <math.h>
 #include <AE/AE.h>
 #include <AE/AEPrivate.h>
 #include <HIServices/Processes.h>
@@ -594,14 +596,64 @@ struct __EventLoopTimer
 	struct OpaqueEventLoopRef* loop;
 	CFRunLoopTimerRef timer;   // NULL while the timer is not scheduled
 	EventLoopTimerProcPtr proc;
+	EventLoopIdleTimerProcPtr idleProc;
 	void* userData;
 	EventTimerInterval interval;
-	int running;               // calls of the timer function in progress
-	bool removed;
+	EventTimerInterval idleDelay;
+	bool idling;
+	bool stopIdling;
+	atomic_uint references;
 };
 
 static pthread_mutex_t g_timerLock = PTHREAD_MUTEX_INITIALIZER;
 static struct __EventLoopTimer* g_timers;
+// GUESS: report zero until an input event has arrived in this process.
+static EventTime g_lastUserEventTime;
+
+static OSStatus scheduleTimer(struct __EventLoopTimer* timer, EventTimerInterval delay);
+
+static const void* retainTimer(const void* info)
+{
+	struct __EventLoopTimer* timer = (struct __EventLoopTimer*) info;
+	atomic_fetch_add(&timer->references, 1);
+	return info;
+}
+
+static void releaseTimer(const void* info)
+{
+	struct __EventLoopTimer* timer = (struct __EventLoopTimer*) info;
+	if (atomic_fetch_sub(&timer->references, 1) == 1)
+		free(timer);
+}
+
+EventTime GetLastUserEventTime(void)
+{
+	pthread_mutex_lock(&g_timerLock);
+	EventTime time = g_lastUserEventTime;
+	pthread_mutex_unlock(&g_timerLock);
+	return time;
+}
+
+void _HINoteUserEvent(EventRef event)
+{
+	if (!(event->attributes & kEventAttributeUserEvent) &&
+		(!event->cgEvent || (event->eventClass != kEventClassMouse && event->eventClass != kEventClassKeyboard)))
+		return;
+
+	pthread_mutex_lock(&g_timerLock);
+	if (event->time > g_lastUserEventTime)
+	{
+		g_lastUserEventTime = event->time;
+		for (struct __EventLoopTimer* timer = g_timers; timer; timer = timer->next)
+		{
+			if (!timer->idleProc)
+				continue;
+			timer->stopIdling |= timer->idling;
+			scheduleTimer(timer, timer->stopIdling ? 0 : timer->idleDelay);
+		}
+	}
+	pthread_mutex_unlock(&g_timerLock);
+}
 
 static bool timerIsLive(struct __EventLoopTimer* timer)
 {
@@ -616,65 +668,111 @@ static bool timerIsLive(struct __EventLoopTimer* timer)
 static void timerFired(CFRunLoopTimerRef cfTimer, void* info)
 {
 	struct __EventLoopTimer* timer = info;
+	EventLoopIdleTimerMessage message = 0;
 
 	pthread_mutex_lock(&g_timerLock);
-	if (timer->removed)
+	if (cfTimer != timer->timer)
 	{
 		pthread_mutex_unlock(&g_timerLock);
 		return;
 	}
-	timer->running++;
+	if (timer->idleProc)
+	{
+		EventTimerInterval next;
+		if (timer->stopIdling)
+		{
+			message = kEventLoopIdleTimerStopped;
+			timer->stopIdling = timer->idling = false;
+			next = timer->idleDelay;
+		}
+		else
+		{
+			message = timer->idling ? kEventLoopIdleTimerIdling : kEventLoopIdleTimerStarted;
+			timer->idling = true;
+			next = timer->interval > 0 ? timer->interval : -1;
+		}
+		scheduleTimer(timer, next);
+	}
 	pthread_mutex_unlock(&g_timerLock);
 
-	timer->proc(timer, timer->userData);
-
-	pthread_mutex_lock(&g_timerLock);
-	bool freeIt = --timer->running == 0 && timer->removed;
-	pthread_mutex_unlock(&g_timerLock);
-	if (freeIt)
-		free(timer);
+	if (timer->idleProc)
+		InvokeEventLoopIdleTimerUPP(timer, message, timer->userData, timer->idleProc);
+	else
+		InvokeEventLoopTimerUPP(timer, timer->userData, timer->proc);
 }
 
-// With g_timerLock held. The timer fires after the delay, then at its interval.
-static void scheduleTimer(struct __EventLoopTimer* timer, EventTimerInterval delay)
+// With g_timerLock held. Build the new schedule before invalidating the old one.
+static OSStatus scheduleTimer(struct __EventLoopTimer* timer, EventTimerInterval delay)
 {
+	CFRunLoopTimerRef next = NULL;
+	if (delay >= 0)
+	{
+		CFRunLoopTimerContext context = {
+			.version = 0, .info = timer, .retain = retainTimer, .release = releaseTimer,
+		};
+		next = CFRunLoopTimerCreate(NULL, CFAbsoluteTimeGetCurrent() + delay,
+			timer->idleProc ? 0 : timer->interval, 0, 0, timerFired, &context);
+		if (!next)
+			return memFullErr;
+	}
 	if (timer->timer)
 	{
 		CFRunLoopTimerInvalidate(timer->timer);
 		CFRelease(timer->timer);
-		timer->timer = NULL;
 	}
-	if (delay < 0)
-		return;
-
-	CFRunLoopTimerContext context = { .version = 0, .info = timer };
-	timer->timer = CFRunLoopTimerCreate(NULL, CFAbsoluteTimeGetCurrent() + delay, timer->interval, 0, 0, timerFired, &context);
-	CFRunLoopAddTimer(timer->loop->runLoop, timer->timer, kCFRunLoopCommonModes);
-	// A timer that is added to the loop of another thread has to be noticed by it
-	CFRunLoopWakeUp(timer->loop->runLoop);
+	timer->timer = next;
+	if (next)
+	{
+		CFRunLoopAddTimer(timer->loop->runLoop, next, kCFRunLoopCommonModes);
+		CFRunLoopWakeUp(timer->loop->runLoop);
+	}
+	return noErr;
 }
 
-OSStatus InstallEventLoopTimer(EventLoopRef inEventLoop, EventTimerInterval inFireDelay, EventTimerInterval inInterval, EventLoopTimerUPP inTimerProc, void* inTimerData, EventLoopTimerRef* outTimer)
+static OSStatus installTimer(EventLoopRef loop, EventTimerInterval delay, EventTimerInterval interval,
+	EventLoopTimerUPP proc, EventLoopIdleTimerUPP idleProc, void* data, EventLoopTimerRef* outTimer)
 {
-	if (!inEventLoop || !inTimerProc || !outTimer || inInterval < 0)
+	if (!outTimer)
+		return paramErr;
+	*outTimer = NULL;
+	if (!loop || (!proc && !idleProc) || !isfinite(delay) || !isfinite(interval) ||
+		interval < 0 || (idleProc && delay < 0))
 		return paramErr;
 
 	struct __EventLoopTimer* timer = calloc(1, sizeof(*timer));
 	if (!timer)
 		return memFullErr;
-	timer->loop = inEventLoop;
-	timer->proc = inTimerProc;
-	timer->userData = inTimerData;
-	timer->interval = inInterval;
+	atomic_init(&timer->references, 1);
+	timer->loop = loop;
+	timer->proc = proc;
+	timer->idleProc = idleProc;
+	timer->userData = data;
+	timer->interval = interval;
+	timer->idleDelay = delay;
 
 	pthread_mutex_lock(&g_timerLock);
-	timer->next = g_timers;
-	g_timers = timer;
-	scheduleTimer(timer, inFireDelay);
+	OSStatus status = scheduleTimer(timer, delay);
+	if (status == noErr)
+	{
+		timer->next = g_timers;
+		g_timers = timer;
+		*outTimer = timer;
+	}
 	pthread_mutex_unlock(&g_timerLock);
+	if (status != noErr)
+		releaseTimer(timer);
+	return status;
+}
 
-	*outTimer = timer;
-	return noErr;
+OSStatus InstallEventLoopTimer(EventLoopRef inEventLoop, EventTimerInterval inFireDelay, EventTimerInterval inInterval, EventLoopTimerUPP inTimerProc, void* inTimerData, EventLoopTimerRef* outTimer)
+{
+	return installTimer(inEventLoop, inFireDelay, inInterval, inTimerProc, NULL, inTimerData, outTimer);
+}
+
+OSStatus InstallEventLoopIdleTimer(EventLoopRef inEventLoop, EventTimerInterval inDelay, EventTimerInterval inInterval,
+	EventLoopIdleTimerUPP inTimerProc, void* inTimerData, EventLoopTimerRef* outTimer)
+{
+	return installTimer(inEventLoop, inDelay, inInterval, NULL, inTimerProc, inTimerData, outTimer);
 }
 
 OSStatus RemoveEventLoopTimer(EventLoopTimerRef inTimer)
@@ -689,10 +787,7 @@ OSStatus RemoveEventLoopTimer(EventLoopTimerRef inTimer)
 
 		*link = inTimer->next;
 		scheduleTimer(inTimer, -1);
-		inTimer->removed = true;
-		// A timer function that removes its own timer is still running: the last call frees it
-		if (inTimer->running == 0)
-			free(inTimer);
+		releaseTimer(inTimer);
 		result = noErr;
 		break;
 	}
@@ -705,11 +800,8 @@ OSStatus SetEventLoopTimerNextFireTime(EventLoopTimerRef inTimer, EventTimerInte
 	OSStatus result = paramErr;
 
 	pthread_mutex_lock(&g_timerLock);
-	if (inTimer && timerIsLive(inTimer))
-	{
-		scheduleTimer(inTimer, inNextFire);
-		result = noErr;
-	}
+	if (inTimer && timerIsLive(inTimer) && isfinite(inNextFire))
+		result = scheduleTimer(inTimer, inNextFire);
 	pthread_mutex_unlock(&g_timerLock);
 	return result;
 }
@@ -721,4 +813,27 @@ EventLoopTimerUPP NewEventLoopTimerUPP(EventLoopTimerProcPtr userRoutine)
 
 void DisposeEventLoopTimerUPP(EventLoopTimerUPP userUPP)
 {
+}
+
+
+void InvokeEventLoopTimerUPP(EventLoopTimerRef inTimer, void* inUserData, EventLoopTimerUPP userUPP)
+{
+	if (userUPP)
+		_MixedModeCallableProc(userUPP)(inTimer, inUserData);
+}
+
+EventLoopIdleTimerUPP NewEventLoopIdleTimerUPP(EventLoopIdleTimerProcPtr userRoutine)
+{
+	return userRoutine;
+}
+
+void DisposeEventLoopIdleTimerUPP(EventLoopIdleTimerUPP userUPP)
+{
+}
+
+void InvokeEventLoopIdleTimerUPP(EventLoopTimerRef inTimer, EventLoopIdleTimerMessage inState,
+	void* inUserData, EventLoopIdleTimerUPP userUPP)
+{
+	if (userUPP)
+		_MixedModeCallableProc(userUPP)(inTimer, inState, inUserData);
 }

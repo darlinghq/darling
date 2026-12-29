@@ -123,6 +123,30 @@ darling_guest_test(carbon_wait_for_new_event LIBRARIES Carbon)
 # The Text Encoding Converter and the Unicode bases of the versions of the standard
 darling_guest_test(carbon_tec_unicode_versions LIBRARIES Carbon)
 
+# Carbon HIToolbox public API tests
+set(carbon_hi_tests carbon_hiobject carbon_hiarchive carbon_hishape_clip carbon_hitextutils)
+set(carbon_hi_display_tests carbon_hiview_apis carbon_higeometry carbon_hitoolbar carbon_hievent_tracking
+	carbon_himacwindows carbon_himlte carbon_hiview_controls carbon_hievent_accessibility carbon_macapplication)
+foreach(name IN LISTS carbon_hi_tests)
+	darling_guest_test(${name} ARCHS i386 LIBRARIES Carbon CoreFoundation CoreGraphics)
+endforeach()
+foreach(name IN LISTS carbon_hi_display_tests)
+	darling_guest_test(${name} DISPLAY ARCHS i386 LIBRARIES Carbon CoreFoundation CoreGraphics)
+endforeach()
+darling_guest_test(carbon_hievent_core DISPLAY ARCHS i386 x86_64 LIBRARIES Carbon CoreFoundation)
+darling_guest_test(carbon_hiview_exports ARCHS i386 LIBRARIES Carbon)
+foreach(name IN LISTS carbon_hi_tests carbon_hi_display_tests)
+	if (TARGET ${name}_i386)
+		target_sources(${name}_i386 PRIVATE carbon_hiview_check.h)
+		target_compile_definitions(${name}_i386 PRIVATE DARLING=1)
+	endif()
+endforeach()
+foreach(arch IN ITEMS i386 x86_64)
+	if (TARGET carbon_hievent_core_${arch})
+		target_sources(carbon_hievent_core_${arch} PRIVATE carbon_hiview_check.h)
+	endif()
+endforeach()
+
 # HIServices: a process that answers accessibility requests
 darling_guest_test(accessibility_server LIBRARIES ApplicationServices CoreServices CoreFoundation)
 

@@ -49,6 +49,11 @@ CFTypeID _HIMenuGetTypeID(void);
 // Pascal text of items in the item's text encoding (the 32-bit calls SetMenuItemText and GetMenuItemText)
 void _HIMenuItemSetPascalText(MenuRef menu, MenuItemIndex index, ConstStr255Param text);
 void _HIMenuItemGetPascalText(MenuRef menu, MenuItemIndex index, Str255 text);
+#if !__LP64__
+struct OpaqueControlRef* _HIMenuContentView(MenuRef menu);
+void _HISetMenuContentView(MenuRef menu, struct OpaqueControlRef* view);
+void _HIClearMenuViewOwner(struct OpaqueControlRef* view);
+#endif
 bool _HIIsMenu(MenuRef menu);
 void _HILockMenus(void);
 void _HIUnlockMenus(void);

@@ -362,6 +362,7 @@ typedef struct ControlButtonContentInfo {
 	} u;
 } ControlButtonContentInfo;
 typedef ControlButtonContentInfo* ControlButtonContentInfoPtr;
+typedef ControlButtonContentInfo ControlImageContentInfo;
 
 typedef UInt16 ControlSliderOrientation;
 enum {
