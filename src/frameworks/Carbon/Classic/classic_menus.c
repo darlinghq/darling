@@ -58,6 +58,7 @@ CLASSIC_LATE(int16_t, GetMenuID, (void *m), (m))
 CLASSIC_LATE(uint16_t, GetMenuWidth, (void *m), (m))
 CLASSIC_LATE(uint16_t, GetMenuHeight, (void *m), (m))
 CLASSIC_LATE_VOID(GetMenuTitle, (void *m, uint8_t *title), (m, title))
+CLASSIC_LATE_VOID(SetMenuTitle, (void *m, const uint8_t *title), (m, title))
 CLASSIC_LATE_VOID(SetMenuID, (void *m, int16_t id), (m, id))
 CLASSIC_LATE_VOID(SetMenuWidth, (void *m, int16_t w), (m, w))
 CLASSIC_LATE_VOID(SetMenuHeight, (void *m, int16_t h), (m, h))
@@ -87,6 +88,53 @@ CLASSIC_LATE_VOID(_HIResetMenuColors, (void), ())
 CLASSIC_LATE_VOID(SetMenuBar, (void *list), (list))
 CLASSIC_LATE_VOID(DisposeHandle, (void *h), (h))
 CLASSIC_LATE(int32_t, GetHandleSize, (void *h), (h))
+#ifdef CLASSIC_LATE_BIND
+CLASSIC_LATE(void *, NewHandle, (int32_t size), (size))
+CLASSIC_LATE(void *, NewHandleClear, (int32_t size), (size))
+CLASSIC_LATE_VOID(SetHandleSize, (void *h, int32_t size), (h, size))
+#endif
+
+/* The records are handles of the program's: of the classic layer's heap (classic_mem.h) in a 68k program, of Carbon's Memory Manager
+   in a PowerPC program of CFM, which has no such heap. */
+static void *menu_new_handle(int32_t size)
+{
+#ifdef CLASSIC_LATE_BIND
+	if (classic_mem_peek() == NULL)
+		return NewHandle(size);
+#endif
+	return classic_NewHandle(size);
+}
+
+static void *menu_new_handle_clear(int32_t size)
+{
+#ifdef CLASSIC_LATE_BIND
+	if (classic_mem_peek() == NULL)
+		return NewHandleClear(size);
+#endif
+	return classic_NewHandleClear(size);
+}
+
+static void menu_set_handle_size(void *h, int32_t size)
+{
+#ifdef CLASSIC_LATE_BIND
+	if (classic_mem_peek() == NULL) {
+		SetHandleSize(h, size);
+		return;
+	}
+#endif
+	classic_SetHandleSize(h, size);
+}
+
+static void menu_dispose_handle(void *h)
+{
+#ifdef CLASSIC_LATE_BIND
+	if (classic_mem_peek() == NULL) {
+		DisposeHandle(h);
+		return;
+	}
+#endif
+	classic_DisposeHandle(h);
+}
 CLASSIC_LATE_VOID(ReleaseResource, (void *h), (h))
 #endif
 
@@ -234,7 +282,7 @@ static void write_items(struct entry *e)
 		uint32_t at;
 		struct classic_error err;
 
-		classic_SetHandleSize(e->handle, size);
+		menu_set_handle_size(e->handle, size);
 		/* a failed SetHandleSize leaves MemErr set and the handle as it was: it keeps the record it has */
 		if (size > e->size && lowmem != NULL && classic_lowmem_address("MemErr", 2, &at, &err) == CLASSIC_OK && classic_get16(lowmem + at) != 0)
 			return;
@@ -261,7 +309,7 @@ static void *handle_of(void *menu)
 		entries = grown;
 		capentries = n;
 	}
-	h = classic_NewHandleClear(CLASSIC_MENUINFO_SIZE);
+	h = menu_new_handle_clear(CLASSIC_MENUINFO_SIZE);
 	if (h == NULL)
 		return NULL;
 	RetainMenu(menu);
@@ -302,6 +350,8 @@ static void push(struct entry *e)
 		SetMenuWidth(e->menu, now.width);
 	if (now.height != e->last.height)
 		SetMenuHeight(e->menu, now.height);
+	if (memcmp(now.title, e->last.title, (size_t)now.title[0] + 1) != 0)
+		SetMenuTitle(e->menu, now.title);
 	for (i = 0; i <= 31; i++) {
 		uint32_t bit = CLASSIC_MENU_FLAG(i);
 
@@ -405,9 +455,9 @@ static void mc_pull(void)
 	}
 	_HIMenuColorsCopy(words, count);
 	if (mc_handle == NULL)
-		mc_handle = classic_NewHandleClear((int32_t)size);
+		mc_handle = menu_new_handle_clear((int32_t)size);
 	else if (size != mc_size)
-		classic_SetHandleSize(mc_handle, (int32_t)size);
+		menu_set_handle_size(mc_handle, (int32_t)size);
 	data = mc_handle ? (uint8_t *)(uintptr_t)classic_get32(mc_handle) : NULL;
 	if (data != NULL) {
 		uint32_t at;
@@ -434,7 +484,7 @@ void *classic_menu_GetMCInfo(void)
 	uint8_t *copy;
 
 	mc_pull();
-	if (mc_handle == NULL || (copy = classic_NewHandle((int32_t)mc_size)) == NULL)
+	if (mc_handle == NULL || (copy = menu_new_handle((int32_t)mc_size)) == NULL)
 		return NULL;
 	memcpy((uint8_t *)(uintptr_t)classic_get32(copy), mc_agreed, mc_size);
 	return copy;
@@ -466,7 +516,7 @@ void classic_menu_DisposeMCInfo(void *table)
 		mc_size = 0;
 		mc_store_global("MenuCInfo", 0);
 	}
-	classic_DisposeHandle(table);
+	menu_dispose_handle(table);
 }
 
 /* A pointer into the table that MenuCInfo holds */
@@ -511,7 +561,7 @@ static void write_menu_list(void)
 	struct classic_error err;
 	size_t size;
 
-	if (menus_env == NULL || lowmem == NULL || classic_lowmem_address("MenuList", 4, &at, &err) != CLASSIC_OK)
+	if (menus_env == NULL || classic_lowmem_address("MenuList", 4, &at, &err) != CLASSIC_OK)
 		return;
 	nbar = _HICopyMenuBarMenus(&bar);
 	nhier = _HICopyHierarchicalMenus(&hier);
@@ -520,7 +570,7 @@ static void write_menu_list(void)
 	titles = calloc(nbar + 1, 1);
 	image = malloc(size);
 	if (menu_list == NULL)
-		menu_list = classic_NewHandleClear((int32_t)(menu_list_size = CLASSIC_MENULIST_SIZE(0, 0)));
+		menu_list = menu_new_handle_clear((int32_t)(menu_list_size = CLASSIC_MENULIST_SIZE(0, 0)));
 	if (handles != NULL && titles != NULL && image != NULL && menu_list != NULL) {
 		for (i = 0; i < nbar + nhier; i++) {
 			void *menu = i < nbar ? bar[i] : hier[i - nbar], *h = handle_of(menu);
@@ -532,12 +582,14 @@ static void write_menu_list(void)
 		}
 		classic_menu_list_write(image, handles, titles, (unsigned)nbar, handles + nbar, (unsigned)nhier);
 		if (menu_list_size != size) {
-			classic_SetHandleSize(menu_list, (int32_t)size);
+			menu_set_handle_size(menu_list, (int32_t)size);
 			menu_list_size = size;
 		}
 		if (classic_get32(menu_list) != 0) {
 			memcpy((void *)(uintptr_t)classic_get32(menu_list), image, size);
-			classic_put32(lowmem + at, cg_guest(menus_env, menu_list));
+			/* a CFM program has no low memory of this layer: it has the list from GetMenuBar */
+			if (lowmem != NULL)
+				classic_put32(lowmem + at, cg_guest(menus_env, menu_list));
 		}
 	}
 	for (i = 0; i < nbar; i++)
@@ -624,8 +676,8 @@ static void mdef_call(unsigned n, int16_t message, void *menu, struct mdef_rect 
 	bufs[0] = (struct classic_cb_buf){ 2, rect_be, sizeof rect_be, 0 };
 	bufs[1] = (struct classic_cb_buf){ 4, item_be, sizeof item_be, 0 };
 	/* thePort is the port the Menu Manager made current for the definition, and what it was again afterwards */
-	gp = classic_grafport_active();
-	slot = gp->the_port_slot;
+	gp = classic_grafport_installed();  /* none in a PowerPC program of CFM: its ports are Carbon's */
+	slot = gp != NULL ? gp->the_port_slot : NULL;
 	if (slot) {
 		port_was = classic_get32(slot);
 		classic_grafport_update_slot(gp);
@@ -642,6 +694,9 @@ static void mdef_call(unsigned n, int16_t message, void *menu, struct mdef_rect 
 	rect->bottom = (int16_t)classic_get16(rect_be + 4);
 	rect->right = (int16_t)classic_get16(rect_be + 6);
 	*item = (int16_t)classic_get16(item_be);
+	/* the definition may have disposed of menus, this one too, which moves the entries */
+	if ((e = find_menu(menu)) == NULL)
+		return;
 	/* what the definition wrote in the record (menuWidth and menuHeight for mSizeMsg) goes to the menu */
 	push(e);
 	pull(e);
@@ -761,7 +816,7 @@ void classic_menu_DisposeMenu(void *handle)
 		return;
 	record = e->handle;
 	forget(e);
-	classic_DisposeHandle(record);
+	menu_dispose_handle(record);
 }
 
 /* ---- menu lists: the handles of GetNewMBar, GetMenuBar and SetMenuBar ----
@@ -774,7 +829,7 @@ void classic_menu_DisposeMenu(void *handle)
 static void *new_menu_list(const uint32_t *bar, const uint8_t *titles, unsigned nbar, const uint32_t *hier, unsigned nhier)
 {
 	size_t size = CLASSIC_MENULIST_SIZE(nbar, nhier);
-	uint8_t **h = classic_NewHandleClear((int32_t)size);
+	uint8_t **h = menu_new_handle_clear((int32_t)size);
 
 	if (h != NULL)
 		classic_menu_list_write(*h, bar, titles, nbar, hier, nhier);
@@ -824,7 +879,7 @@ void *classic_menu_GetMenuBar(void)
 	void *list;
 
 	write_menu_list();
-	if (menu_list == NULL || classic_get32(menu_list) == 0 || (list = classic_NewHandleClear((int32_t)menu_list_size)) == NULL)
+	if (menu_list == NULL || classic_get32(menu_list) == 0 || (list = menu_new_handle_clear((int32_t)menu_list_size)) == NULL)
 		return NULL;
 	memcpy(*(uint8_t **)list, (const void *)(uintptr_t)classic_get32(menu_list), menu_list_size);
 	return list;
@@ -1205,6 +1260,225 @@ void classic_menu_SetMenuFlash(int16_t count)
 
 	if (lowmem != NULL && classic_lowmem_address("MenuFlash", 2, &at, &err) == CLASSIC_OK)
 		classic_put16(lowmem + at, (uint16_t)count);
+}
+
+/* ---- PowerPC programs of InterfaceLib ----
+
+   Their MenuHandle is the same MenuInfo record (Macintosh Toolbox Essentials, Menu Manager, "The Menu Record"), so the routines of
+   InterfaceLib that take or return one reach the functions above, or Carbon's with the handle translated. Carbon programs, which have
+   CarbonLib, keep the opaque MenuRef. The records are brought up to date around each of these calls, as around a 68k trap. */
+
+void classic_menus_bind_cfm(const struct classic_glue_env *env)
+{
+	if (menus_env != NULL)
+		return;  /* a 68k program's own, which loads PowerPC code */
+	menus_env = env;
+	lowmem = (uint8_t *)(uintptr_t)env->lowmem;  /* 0: no block of its own */
+	classic_mem_set_dispose_notify(handle_disposed);
+}
+
+#define SYNCED(ret, name, params, call) \
+	static ret cfm_##name params \
+	{ \
+		ret r; \
+		classic_menus_before(); \
+		r = classic_menu_##call; \
+		classic_menus_after(); \
+		return r; \
+	}
+#define SYNCED_VOID(name, params, call) \
+	static void cfm_##name params \
+	{ \
+		classic_menus_before(); \
+		classic_menu_##call; \
+		classic_menus_after(); \
+	}
+SYNCED(void *, NewMenu, (int16_t id, const uint8_t *title), NewMenu(id, title))
+SYNCED(void *, GetMenu, (int16_t id), GetMenu(id))
+SYNCED(void *, GetMenuHandle, (int16_t id), GetMenuHandle(id))
+SYNCED(void *, GetNewMBar, (int16_t id), GetNewMBar(id))
+SYNCED(void *, GetMenuBar, (void), GetMenuBar())
+SYNCED_VOID(SetMenuBar, (void *list), SetMenuBar(list))
+SYNCED_VOID(DisposeMenu, (void *h), DisposeMenu(h))
+SYNCED_VOID(AppendMenu, (void *h, const uint8_t *data), AppendMenu(h, data))
+SYNCED_VOID(AppendResMenu, (void *h, uint32_t type), AppendResMenu(h, type))
+SYNCED_VOID(InsertResMenu, (void *h, uint32_t type, int16_t after), InsertResMenu(h, type, after))
+SYNCED_VOID(InsertMenuItem, (void *h, const uint8_t *text, int16_t after), InsertMenuItem(h, text, after))
+SYNCED_VOID(DeleteMenuItem, (void *h, int16_t item), DeleteMenuItem(h, item))
+SYNCED_VOID(CalcMenuSize, (void *h), CalcMenuSize(h))
+SYNCED_VOID(GetMenuItemText, (void *h, int16_t item, uint8_t *text), GetMenuItemText(h, item, text))
+SYNCED_VOID(SetMenuItemText, (void *h, int16_t item, const uint8_t *text), SetMenuItemText(h, item, text))
+SYNCED_VOID(GetItemCmd, (void *h, int16_t item, void *cmd), GetItemCmd(h, item, cmd))
+SYNCED_VOID(SetItemCmd, (void *h, int16_t item, int16_t cmd), SetItemCmd(h, item, cmd))
+SYNCED_VOID(GetItemMark, (void *h, int16_t item, void *mark), GetItemMark(h, item, mark))
+SYNCED_VOID(SetItemMark, (void *h, int16_t item, int16_t mark), SetItemMark(h, item, mark))
+SYNCED_VOID(GetItemStyle, (void *h, int16_t item, void *style), GetItemStyle(h, item, style))
+SYNCED_VOID(SetItemStyle, (void *h, int16_t item, int16_t style), SetItemStyle(h, item, style))
+SYNCED_VOID(InsertMenu, (void *h, int16_t before), InsertMenu(h, before))
+SYNCED_VOID(EnableItem, (void *h, int16_t item), EnableItem(h, item))
+SYNCED_VOID(DisableItem, (void *h, int16_t item), DisableItem(h, item))
+SYNCED_VOID(CheckItem, (void *h, int16_t item, uint8_t checked), CheckItem(h, item, checked))
+SYNCED(int16_t, CountMItems, (void *h), CountMItems(h))
+SYNCED(int32_t, PopUpMenuSelect, (void *h, int16_t top, int16_t left, int16_t item), PopUpMenuSelect(h, top, left, item))
+SYNCED(int32_t, MenuSelect, (uint32_t point), MenuSelect(point))
+SYNCED(int32_t, MenuKey, (int16_t key), MenuKey(key))
+SYNCED_VOID(SetItemIcon, (void *h, int16_t item, uint8_t icon), SetItemIcon(h, item, icon))
+SYNCED_VOID(GetItemIcon, (void *h, int16_t item, void *icon), GetItemIcon(h, item, icon))
+SYNCED_VOID(SetMenuFlash, (int16_t count), SetMenuFlash(count))
+
+/* The routines that Carbon runs as they are, with the MenuHandles among the arguments translated: menus is the mask of the arguments
+   that are MenuHandles, out the argument that receives one (-1: none), gives whether the result is one. A handle that is not a menu's
+   record reaches Carbon as NULL. Every argument is a word in a register or, from the ninth on, on the stack. */
+static uint32_t forward(const char *name, void **fn, unsigned menus, int out, int gives, uint32_t a[10])
+{
+	uint32_t (*f)(uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t, uint32_t);
+	uint32_t r;
+	int i;
+
+	if (*fn == NULL)
+		*fn = classic_glue_import(name);
+	f = (__typeof__(f))*fn;
+	classic_menus_before();
+	for (i = 0; i < 10; i++)
+		if (menus >> i & 1)
+			a[i] = (uint32_t)(uintptr_t)menu_of((const void *)(uintptr_t)a[i]);
+	r = f(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8], a[9]);
+	if (out >= 0 && a[out] != 0) {
+		void **at = (void **)(uintptr_t)a[out];
+
+		*at = handle_of(*at);
+	}
+	if (gives)
+		r = (uint32_t)(uintptr_t)handle_of((void *)(uintptr_t)r);
+	classic_menus_after();
+	return r;
+}
+
+#define CFM_FORWARDS(X) \
+	X(ChangeMenuAttributes, 1, -1, 0) X(ChangeMenuItemAttributes, 1, -1, 0) X(CopyMenuItemTextAsCFString, 1, -1, 0) \
+	X(CopyMenuTitleAsCFString, 1, -1, 0) X(CountMenuItemsWithCommandID, 1, -1, 0) X(DisableMenuCommand, 1, -1, 0) \
+	X(EnableMenuCommand, 1, -1, 0) X(GetIndMenuItemWithCommandID, 1, -1, 0) X(IsMenuCommandEnabled, 1, -1, 0) \
+	X(IsMenuItemEnabled, 1, -1, 0) X(MenuHasEnabledItems, 1, -1, 0) X(GetFontFamilyFromMenuSelection, 1, -1, 0) \
+	X(GetMenuAttributes, 1, -1, 0) X(GetMenuDefinition, 1, -1, 0) X(GetMenuFont, 1, -1, 0) X(GetMenuHeight, 1, -1, 0) \
+	X(GetMenuID, 1, -1, 0) X(GetMenuItemAttributes, 1, -1, 0) X(GetMenuItemCommandID, 1, -1, 0) \
+	X(GetMenuItemCommandKey, 1, -1, 0) X(GetMenuItemFontID, 1, -1, 0) X(GetMenuItemHierarchicalID, 1, -1, 0) \
+	X(GetMenuItemIconHandle, 1, -1, 0) X(GetMenuItemIndent, 1, -1, 0) X(GetMenuItemKeyGlyph, 1, -1, 0) \
+	X(GetMenuItemModifiers, 1, -1, 0) X(GetMenuItemProperty, 1, -1, 0) X(GetMenuItemPropertySize, 1, -1, 0) \
+	X(GetMenuItemRefCon, 1, -1, 0) X(GetMenuItemTextEncoding, 1, -1, 0) X(GetMenuRetainCount, 1, -1, 0) \
+	X(GetMenuTitle, 1, -1, 0) X(GetMenuType, 1, -1, 0) X(GetMenuWidth, 1, -1, 0) X(InsertFontResMenu, 1, -1, 0) \
+	X(InsertIntlResMenu, 1, -1, 0) X(AppendMenuItemText, 1, -1, 0) X(AppendMenuItemTextWithCFString, 1, -1, 0) \
+	X(InsertMenuItemText, 1, -1, 0) X(InsertMenuItemTextWithCFString, 1, -1, 0) X(ReleaseMenu, 1, -1, 0) X(RetainMenu, 1, -1, 0) \
+	X(RemoveMenuItemProperty, 1, -1, 0) X(SetMenuFont, 1, -1, 0) X(SetMenuHeight, 1, -1, 0) X(SetMenuID, 1, -1, 0) \
+	X(SetMenuItemCommandID, 1, -1, 0) X(SetMenuItemCommandKey, 1, -1, 0) X(SetMenuItemFontID, 1, -1, 0) \
+	X(SetMenuItemHierarchicalID, 1, -1, 0) X(SetMenuItemIconHandle, 1, -1, 0) X(SetMenuItemIndent, 1, -1, 0) \
+	X(SetMenuItemKeyGlyph, 1, -1, 0) X(SetMenuItemModifiers, 1, -1, 0) X(SetMenuItemProperty, 1, -1, 0) \
+	X(SetMenuItemRefCon, 1, -1, 0) X(SetMenuItemTextEncoding, 1, -1, 0) X(SetMenuItemTextWithCFString, 1, -1, 0) \
+	X(SetMenuTitle, 1, -1, 0) X(SetMenuTitleIcon, 1, -1, 0) X(SetMenuTitleWithCFString, 1, -1, 0) X(SetMenuWidth, 1, -1, 0) \
+	X(SetMenuDefinition, 1, -1, 0) X(EnableMenuItem, 1, -1, 0) X(DisableMenuItem, 1, -1, 0) X(CheckMenuItem, 1, -1, 0) \
+	X(CountMenuItems, 1, -1, 0) X(UpdateStandardFontMenu, 1, -1, 0) X(SetRootMenu, 1, -1, 0) \
+	X(ContextualMenuSelect, 1, -1, 0) X(CreateStandardFontMenu, 1, -1, 0) X(HMGetMenuItemHelpContent, 1, -1, 0) \
+	X(HMSetMenuItemHelpContent, 1, -1, 0) X(SetMenuItemHierarchicalMenu, 5, -1, 0) X(GetMenuItemHierarchicalMenu, 1, 2, 0) \
+	X(CreateNewMenu, 0, 2, 0) X(CreateStandardWindowMenu, 0, 1, 0) X(HMGetHelpMenuHandle, 0, 0, 0) \
+	X(AcquireRootMenu, 0, -1, 1) X(GetControlPopupMenuHandle, 0, -1, 1) X(SetControlPopupMenuHandle, 2, -1, 0) \
+	/* no MenuHandle of their own, but they show or change what the records say */ \
+	X(DrawMenuBar, 0, -1, 0) X(InvalMenuBar, 0, -1, 0) X(HiliteMenu, 0, -1, 0) X(FlashMenuBar, 0, -1, 0) \
+	X(ClearMenuBar, 0, -1, 0) X(DeleteMenu, 0, -1, 0) X(MenuEvent, 0, -1, 0)
+
+#define FORWARD(name, menus, out, gives) \
+	static uint32_t cfm_##name(uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3, uint32_t a4, uint32_t a5, uint32_t a6, uint32_t a7, \
+		uint32_t a8, uint32_t a9) \
+	{ \
+		static void *fn; \
+		uint32_t a[10] = { a0, a1, a2, a3, a4, a5, a6, a7, a8, a9 }; \
+		return forward(#name, &fn, menus, out, gives, a); \
+	}
+CFM_FORWARDS(FORWARD)
+
+/* GetControlData and SetControlData with a tag whose data is a popup control's menu (Appearance Manager: kControlPopupButtonMenuRefTag
+   'mref', kControlPopupButtonMenuHandleTag 'mhan'; bevel button: kControlBevelButtonMenuRefTag 'mhnd', the owned one 'omrf') */
+static bool menu_tag(uint32_t tag)
+{
+	return tag == 0x6D726566u || tag == 0x6D68616Eu || tag == 0x6D686E64u || tag == 0x6F6D7266u;
+}
+
+static int32_t cfm_SetControlData(void *control, int16_t part, uint32_t tag, int32_t size, const void *data)
+{
+	static int32_t (*f)(void *, int16_t, uint32_t, int32_t, const void *);
+	void *menu;
+	int32_t r;
+
+	if (!f)
+		f = (__typeof__(f))classic_glue_import("SetControlData");
+	classic_menus_before();
+	if (menu_tag(tag) && size == (int32_t)sizeof menu && data != NULL) {
+		menu = menu_of(*(void *const *)data);
+		data = &menu;
+	}
+	r = f(control, part, tag, size, data);
+	classic_menus_after();
+	return r;
+}
+
+static int32_t cfm_GetControlData(void *control, int16_t part, uint32_t tag, int32_t size, void *data, int32_t *actual)
+{
+	static int32_t (*f)(void *, int16_t, uint32_t, int32_t, void *, int32_t *);
+	int32_t r;
+
+	if (!f)
+		f = (__typeof__(f))classic_glue_import("GetControlData");
+	r = f(control, part, tag, size, data, actual);
+	if (r == 0 && menu_tag(tag) && size == (int32_t)sizeof(void *) && data != NULL) {
+		*(void **)data = handle_of(*(void **)data);
+		classic_menus_after();
+	}
+	return r;
+}
+
+/* DisposeHandle of a MenuHandle is DisposeMenu; other handles go to the program's Memory Manager */
+static void (*next_dispose_handle)(void *);
+
+static void cfm_DisposeHandle(void *h)
+{
+	if (find_handle(h) != NULL) {
+		classic_menu_DisposeMenu(h);
+		return;
+	}
+	if (next_dispose_handle == NULL)
+		next_dispose_handle = (void (*)(void *))classic_glue_import("DisposeHandle");
+	next_dispose_handle(h);
+}
+
+classic_ppcmem_fn classic_menu_cfm_routine(const char *name, classic_ppcmem_fn next)
+{
+#define ROW(n, f) { #n, (classic_ppcmem_fn)cfm_##f },
+#define SAME(n) ROW(n, n)
+#define FORWARD_ROW(name, menus, out, gives) SAME(name)
+	static const struct { const char *name; classic_ppcmem_fn fn; } rows[] = {
+		SAME(NewMenu) SAME(GetMenu) ROW(GetRMenu, GetMenu) SAME(GetMenuHandle) ROW(GetMHandle, GetMenuHandle)
+		SAME(GetNewMBar) SAME(GetMenuBar) SAME(SetMenuBar) SAME(DisposeMenu) SAME(AppendMenu) SAME(AppendResMenu)
+		ROW(AddResMenu, AppendResMenu) SAME(InsertResMenu) SAME(InsertMenuItem) ROW(InsMenuItem, InsertMenuItem)
+		SAME(DeleteMenuItem) ROW(DelMenuItem, DeleteMenuItem) SAME(CalcMenuSize) SAME(GetMenuItemText)
+		ROW(GetItem, GetMenuItemText) SAME(SetMenuItemText) ROW(SetItem, SetMenuItemText) SAME(GetItemCmd) SAME(SetItemCmd)
+		SAME(GetItemMark) SAME(SetItemMark) SAME(GetItemStyle) SAME(SetItemStyle) SAME(InsertMenu) SAME(EnableItem)
+		SAME(DisableItem) SAME(CheckItem) SAME(CountMItems) SAME(PopUpMenuSelect) SAME(MenuSelect) SAME(MenuKey)
+		SAME(SetItemIcon) SAME(GetItemIcon) SAME(SetMenuFlash) SAME(SetControlData) SAME(GetControlData)
+		CFM_FORWARDS(FORWARD_ROW)
+	};
+	size_t i;
+
+	if (menus_env == NULL)
+		return NULL;
+	if (strcmp(name, "DisposeHandle") == 0) {
+		next_dispose_handle = (void (*)(void *))next;
+		return (classic_ppcmem_fn)cfm_DisposeHandle;
+	}
+	for (i = 0; i < sizeof rows / sizeof rows[0]; i++)
+		if (strcmp(rows[i].name, name) == 0)
+			return rows[i].fn;
+	return NULL;
+#undef ROW
+#undef SAME
+#undef FORWARD_ROW
 }
 
 #else

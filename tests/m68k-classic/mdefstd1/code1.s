@@ -160,8 +160,40 @@ main:
 	dbra d0,6b
 	move.w #1,G_RECORD + R_BLOCK(a5)
 done:
+	| a menu whose definition is our own code, which disposes of another menu while it sizes this one
+	lea own_mdef(pc),a0
+	moveq #own_mdef_end - own_mdef,d0
+	.word 0xA9E3			| _PtrToHand
+	tst.w d0
+	bne 8f
+	move.l a0,G_OWN(a5)
+	move.l G_GET(a5),a1
+	move.l (a1),a1
+	move.l 6(a1),d4
+	move.l a0,6(a1)			| menuProc
+	move.l G_GET(a5),-(sp)
+	.word _CalcMenuSize
+	move.l G_GET(a5),a1
+	move.l (a1),a1
+	move.l d4,6(a1)
+	clr.w -(sp)
+	move.l G_GET(a5),-(sp)
+	.word _CountMItems
+	cmp.w #1,(sp)+
+	bne 8f
+	move.w #1,G_RECORD + R_GONE(a5)
+8:
 	bsr write_result
 	.word _ExitToShell
+
+| the definition: DisposeMenu(G_NEW), then pop the 18 bytes of parameters
+own_mdef:
+	move.l G_NEW(a5),-(sp)
+	.word 0xA932			| _DisposeMenu
+	move.l (sp)+,a0
+	lea 18(sp),sp
+	jmp (a0)
+own_mdef_end:
 
 | MyMenu(d6, the GetMenu menu, G_RECT, d7, G_ITEM) through menuProc (d4)
 call_mdef:

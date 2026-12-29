@@ -415,7 +415,9 @@ which writes one file per library into the root under
 are removed. Without arguments it translates dyld and the libraries Cocoa,
 Swift, WebKit and other common frameworks load, directly or not (`-a`: every
 arm64 library with a system install name); it can be run by hand with
-library paths relative to the root. Up to 8 processes (one per CPU; `-jN`: N, at most 16)
+library paths relative to the root. Every run replaces all files: after one
+with library paths only those libraries have translations, until it is run
+without them again. Up to 8 processes (one per CPU; `-jN`: N, at most 16)
 share the libraries, each with its own part of the area. Run by hand it needs
 the rights to write there (an installation usually belongs to root): it tries
 that before it translates anything, and ends with an error that names the

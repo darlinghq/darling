@@ -21,7 +21,14 @@
 #define _MEDIAPLAYER_MEDIAPLAYER_H_
 
 #import <Foundation/Foundation.h>
+#import <TargetConditionals.h>
+#import <AVFoundation/AVFoundation.h>
 #import <AppKit/NSImage.h>
+#if TARGET_OS_IPHONE
+#import <UIKit/UIView.h>
+#import <UIKit/UIControl.h>
+#import <UIKit/UIImage.h>
+#endif
 
 #ifndef MP_EXTERN
 #define MP_EXTERN FOUNDATION_EXPORT
@@ -96,6 +103,16 @@ MP_EXTERN NSString *const MPNowPlayingInfoPropertyIsLiveStream;
 MP_EXTERN NSString *const MPNowPlayingInfoPropertyAssetURL;
 
 @interface MPMediaItemArtwork : NSObject {
+#if TARGET_OS_IPHONE
+    UIImage *_image;
+    CGRect _bounds;
+    UIImage *_Nullable (^_requestHandler)(CGSize size);
+}
+- (instancetype) initWithBoundsSize: (CGSize) boundsSize requestHandler: (UIImage *_Nullable (^)(CGSize size)) requestHandler;
+- (instancetype) initWithImage: (UIImage *) image;
+- (nullable UIImage *) imageWithSize: (CGSize) size;
+@property(readonly) CGRect bounds;
+#else
     NSImage *_image;
     NSRect _bounds;
     NSImage *_Nullable (^_requestHandler)(NSSize size);
@@ -104,6 +121,7 @@ MP_EXTERN NSString *const MPNowPlayingInfoPropertyAssetURL;
 - (instancetype) initWithImage: (NSImage *) image;
 - (nullable NSImage *) imageWithSize: (NSSize) size;
 @property(readonly) NSRect bounds;
+#endif
 @end
 
 @interface MPNowPlayingInfoCenter : NSObject {
@@ -189,6 +207,14 @@ MP_EXTERN NSString *const MPNowPlayingInfoPropertyAssetURL;
 }
 @property(readonly) NSTimeInterval positionTime;
 @end
+
+@interface MPChangePlaybackRateCommandEvent : MPRemoteCommandEvent {
+    float _playbackRate;
+}
+@property(readonly) float playbackRate;
+@end
+
+MP_EXTERN NSString *const MPNowPlayingInfoPropertyExternalContentIdentifier;
 
 @interface MPSkipIntervalCommandEvent : MPRemoteCommandEvent {
     NSTimeInterval _interval;
@@ -488,6 +514,19 @@ typedef NS_ENUM(NSInteger, MPMusicShuffleMode) {
 @interface MPMusicPlayerApplicationController : MPMusicPlayerController
 - (void) performQueueTransaction: (void (^)(MPMusicPlayerControllerMutableQueue *queue)) queueTransaction completionHandler: (void (^)(MPMusicPlayerControllerQueue *queue, NSError *_Nullable error)) completionHandler;
 @end
+
+#if TARGET_OS_IPHONE
+@interface MPVolumeView : UIView
+@property (nonatomic) BOOL showsVolumeSlider;
+@property (nonatomic) BOOL showsRouteButton;
+@property (nonatomic, readonly, getter=areWirelessRoutesAvailable) BOOL wirelessRoutesAvailable;
+@property (nonatomic, readonly, getter=isWirelessRouteActive) BOOL wirelessRouteActive;
+- (void)setMinimumVolumeSliderImage:(nullable UIImage *)image forState:(UIControlState)state;
+- (void)setMaximumVolumeSliderImage:(nullable UIImage *)image forState:(UIControlState)state;
+- (void)setVolumeThumbImage:(nullable UIImage *)image forState:(UIControlState)state;
+- (void)setRouteButtonImage:(nullable UIImage *)image forState:(UIControlState)state;
+@end
+#endif
 
 NS_ASSUME_NONNULL_END
 

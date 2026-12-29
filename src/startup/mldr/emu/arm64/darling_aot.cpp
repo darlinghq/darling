@@ -15,7 +15,9 @@
 //   root: the Darling root (<prefix>/libexec/darling). Without libraries: dyld and the libraries Cocoa, Swift and
 //   other common applications load (the frameworks in `roots` and everything they link), most used first, as far as
 //   the area for translations goes; with -a every arm64 library under usr/lib and System/Library with a system
-//   install name. A library is given by its path in the root (usr/lib/libobjc.A.dylib).
+//   install name. A library is given by its path in the root (usr/lib/libobjc.A.dylib). The files share one area, whose
+//   places are given out anew in each run, so the files of an earlier run are removed: with a list of libraries, only
+//   those have translations afterwards.
 //
 // Usage: darling-aot [-v] --shared-cache <directory> <cache file>...
 //   Translates the blocks that programs recorded as needed from the files of a dyld shared cache. directory: where
@@ -842,7 +844,8 @@ int main(int argc, char** argv)
 			arg = argc;
 	}
 	if (arg >= argc) {
-		std::fprintf(stderr, "usage: %s [-v] [-a] [-jN] <darling root> [library ...]\n       %s [-v] --shared-cache <directory> <cache file>...\n       %s [-v] --update <directory>\n",
+		std::fprintf(stderr, "usage: %s [-v] [-a] [-jN] <darling root> [library ...]\n       %s [-v] --shared-cache <directory> <cache file>...\n       %s [-v] --update <directory>\n"
+			"The first form replaces all translations of the root: with a list, only those libraries have some afterwards.\n",
 			argv[0], argv[0], argv[0]);
 		return 2;
 	}

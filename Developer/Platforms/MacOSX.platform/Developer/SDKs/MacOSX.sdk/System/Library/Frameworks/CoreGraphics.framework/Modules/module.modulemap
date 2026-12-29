@@ -23,7 +23,10 @@ framework module CoreGraphics [extern_c] [system] {
   header "CGEventTypes.h"
   header "CGFont.h"
   header "CGFunction.h"
-  header "CGGeometry.h"
+  module CGGeometry {
+    header "CGGeometry.h"
+    export *
+  }
   header "CGGradient.h"
   header "CGImage.h"
   header "CGLayer.h"

@@ -18,7 +18,10 @@
 */
 
 #include <Foundation/Foundation.h>
+#include <TargetConditionals.h>
 
+#if !TARGET_OS_IPHONE
 @interface NSXPCInterface (AuthenticationServicesExtras)
 
 @end
+#endif

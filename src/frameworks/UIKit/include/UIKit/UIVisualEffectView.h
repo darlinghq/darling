@@ -45,7 +45,7 @@ typedef NS_ENUM(NSInteger, UIBlurEffectStyle) {
 	UIBlurEffectStyleSystemMaterialDark,
 	UIBlurEffectStyleSystemThickMaterialDark,
 	UIBlurEffectStyleSystemChromeMaterialDark,
-};
+} NS_SWIFT_NAME(UIBlurEffect.Style);
 
 @interface UIVisualEffect : NSObject <NSCopying>
 @end
