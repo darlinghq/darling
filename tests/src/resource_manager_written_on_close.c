@@ -1,11 +1,12 @@
 // Copyright (C) 2026 Lubos Dolezel
-// CloseResFile writes what was added or changed, and FSCreateResourceFile puts an empty map into an existing file whose named
+// CloseResFile writes what was added or changed, a resource fork ends where its header says after it got shorter, and FSCreateResourceFile puts an empty map into an existing file whose named
 // fork is empty. The result codes are those of macOS 10.14.4.
 #include <CoreServices/CoreServices.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/xattr.h>
 #include <unistd.h>
 
 #define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); failed = 1; } } while (0)
@@ -97,6 +98,40 @@ int main(void)
 	fclose(fopen(path, "w"));
 	CHECK(FSOpenResourceFile(&ref, 0, NULL, fsRdPerm, &refNum) == eofErr);
 	CHECK(ResError() == eofErr);
+
+	// a resource fork that gets shorter ends where its header says
+	{
+		char forked[256];
+		const UniChar other[] = { 'r' };
+		FSRef forkedRef;
+		unsigned char fork[4096];
+
+		snprintf(forked, sizeof(forked), "%s/r", dir);
+		fclose(fopen(forked, "w"));
+		CHECK(FSCreateResourceFile(&dirRef, 1, other, kFSCatInfoNone, NULL, forkName.length, forkName.unicode, &forkedRef, NULL) == noErr);
+		CHECK(FSOpenResourceFile(&forkedRef, forkName.length, forkName.unicode, fsRdWrPerm, &refNum) == noErr);
+		Handle large = NewHandleClear(1000);
+		AddResource(large, 'blob', 128, "\p");
+		CloseResFile(refNum);
+		CHECK(FSOpenResourceFile(&forkedRef, forkName.length, forkName.unicode, fsRdWrPerm, &refNum) == noErr);
+		large = Get1Resource('blob', 128);
+		CHECK(large != NULL);
+		if (large)
+		{
+			SetHandleSize(large, 10);
+			ChangedResource(large);
+		}
+		CloseResFile(refNum);
+		ssize_t length = getxattr(forked, "com.apple.ResourceFork", fork, sizeof(fork), 0, 0);
+		CHECK(length >= 16);
+		if (length >= 16)
+		{
+			unsigned long mapOffset = (unsigned long) fork[4] << 24 | fork[5] << 16 | fork[6] << 8 | fork[7];
+			unsigned long mapLength = (unsigned long) fork[12] << 24 | fork[13] << 16 | fork[14] << 8 | fork[15];
+			CHECK((unsigned long) length == mapOffset + mapLength);
+		}
+		unlink(forked);
+	}
 
 	unlink(path);
 	rmdir(dir);
