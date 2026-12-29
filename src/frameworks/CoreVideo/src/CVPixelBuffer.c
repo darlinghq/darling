@@ -132,6 +132,8 @@ static const struct __CVFormat formats[] = {
 	{ 0x00000018, 0, { 3 }, { 1 }, { 1 } }, // kCVPixelFormatType_24RGB
 	{ '24BG', 0, { 3 }, { 1 }, { 1 } },
 	{ 'L008', 0, { 1 }, { 1 }, { 1 } },
+	{ 'L00h', 0, { 2 }, { 1 }, { 1 } },
+	{ 'L00f', 0, { 4 }, { 1 }, { 1 } },
 	{ 0x00000008, 0, { 1 }, { 1 }, { 1 } }, // kCVPixelFormatType_8Indexed
 	{ 'RGhA', 0, { 8 }, { 1 }, { 1 } },
 	{ '2vuy', 0, { 2 }, { 1 }, { 1 } },
