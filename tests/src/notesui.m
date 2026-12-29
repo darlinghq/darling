@@ -243,6 +243,46 @@ static void checkMethods(void)
 	expect([optCrEv ic_isReturnOrEnterPressed] && [modRightEv ic_isRightArrowPressed], "modified key events match charactersIgnoringModifiers");
 	expect(![flagsChangedEv ic_isDeletePressed] && ![flagsChangedEv ic_isForwardDeletePressed] && ![flagsChangedEv ic_isRightArrowPressed] && ![flagsChangedEv ic_isReturnOrEnterPressed], "flagsChanged event rejected even with matching chars");
 	expect(![mouseEv ic_isDeletePressed] && ![mouseEv ic_isForwardDeletePressed] && ![mouseEv ic_isRightArrowPressed] && ![mouseEv ic_isReturnOrEnterPressed], "non-key mouse event");
+
+	ICAppGroupDefaultsController *defaultsCtrl = [ICAppGroupDefaultsController sharedAppGroupDefaultsController];
+	expect(defaultsCtrl != nil && defaultsCtrl == [ICAppGroupDefaultsController sharedAppGroupDefaultsController], "shared app group defaults controller");
+	ICLockedNotesModeMigrator *migrator = [ICLockedNotesModeMigrator sharedMigrator];
+	expect(migrator != nil && migrator == [ICLockedNotesModeMigrator sharedMigrator], "shared locked notes mode migrator");
+	ICPasswordUtilities *pwUtils = [ICPasswordUtilities sharedInstance];
+	expect(pwUtils != nil && pwUtils == [ICPasswordUtilities sharedInstance], "shared password utilities");
+	expect(![ICLocalizationUtilities supportsRTL], "RTL not enabled by default");
+	expect(![NSAppearance ic_alwaysShowLightContent], "always show light content defaults NO");
+	NSArray *zoomFactors = [ICMZoomController globalZoomFactors];
+	NSInteger zoomIdx = [ICMZoomController globalZoomFactorIndex];
+	expect([zoomFactors count] > 0 && zoomIdx >= 0 && (NSUInteger)zoomIdx < [zoomFactors count] && [[zoomFactors objectAtIndex:(NSUInteger)zoomIdx] doubleValue] == 1.0, "default global zoom factor 1.0 at valid index");
+	expect([ICTextStyle noteDefaultNamedStyle] == 0, "default note named style");
+	NSImageView *imgView = [[[NSImageView alloc] initWithFrame:NSMakeRect(0, 0, 16, 16)] autorelease];
+	[imgView ic_setImageWithSystemImageName:@"plus" symbolFont:[NSFont systemFontOfSize:12] symbolScale:1];
+	expect([imgView image] != nil, "system image applied to image view");
+	[imgView ic_setImageWithSystemImageName:@"__darling_no_such_symbol__" symbolFont:nil symbolScale:0];
+	expect([imgView image] == nil, "unknown system image clears image view");
+	[imgView ic_setImageWithSystemImageName:@"plus" symbolFont:nil symbolScale:0];
+	[imgView ic_setImageWithSystemImageName:nil symbolFont:nil symbolScale:0];
+	expect([imgView image] == nil, "nil system image clears image view");
+
+	NSWindow *frWin = [[[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 100, 100) styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:YES] autorelease];
+	NSView *outer = [[[NSView alloc] initWithFrame:NSMakeRect(0, 0, 80, 80)] autorelease];
+	NSTextView *inner = [[[NSTextView alloc] initWithFrame:NSMakeRect(0, 0, 40, 20)] autorelease];
+	NSTextField *field = [[[NSTextField alloc] initWithFrame:NSMakeRect(0, 24, 40, 20)] autorelease];
+	NSView *sibling = [[[NSView alloc] initWithFrame:NSMakeRect(0, 0, 20, 20)] autorelease];
+	expect(![outer ic_isFirstResponder] && ![outer ic_containsFirstResponder], "detached view is not first responder");
+	[outer addSubview:inner];
+	[outer addSubview:field];
+	[[frWin contentView] addSubview:outer];
+	[[frWin contentView] addSubview:sibling];
+	expect([frWin makeFirstResponder:inner], "inner text view accepts first responder");
+	expect([inner ic_isFirstResponder] && [inner ic_containsFirstResponder], "first responder view matches both checks");
+	expect(![outer ic_isFirstResponder] && [outer ic_containsFirstResponder], "ancestor contains first responder");
+	expect(![sibling ic_isFirstResponder] && ![sibling ic_containsFirstResponder], "sibling does not contain first responder");
+	expect([frWin makeFirstResponder:field], "field accepts first responder via field editor");
+	expect([field ic_containsFirstResponder] && [outer ic_containsFirstResponder] && ![sibling ic_containsFirstResponder], "field and ancestor contain active field editor");
+	expect([frWin makeFirstResponder:frWin], "window becomes first responder");
+	expect(![outer ic_containsFirstResponder] && ![inner ic_isFirstResponder], "non-view first responder returns NO");
 }
 
 int main(void)

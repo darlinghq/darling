@@ -26,6 +26,7 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface ICAppGroupDefaultsController : NSObject
++ (instancetype)sharedAppGroupDefaultsController;
 @end
 
 __attribute__((visibility("default")))
@@ -146,10 +147,12 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface ICLocalizationUtilities : NSObject
++ (BOOL)supportsRTL;
 @end
 
 __attribute__((visibility("default")))
 @interface ICLockedNotesModeMigrator : NSObject
++ (instancetype)sharedMigrator;
 @end
 
 __attribute__((visibility("default")))
@@ -180,6 +183,8 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface ICMZoomController : NSObject
++ (NSArray *)globalZoomFactors;
++ (NSInteger)globalZoomFactorIndex;
 @end
 
 __attribute__((visibility("default")))
@@ -246,6 +251,7 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface ICPasswordUtilities : NSObject
++ (instancetype)sharedInstance;
 @end
 
 __attribute__((visibility("default")))
@@ -302,6 +308,7 @@ __attribute__((visibility("default")))
 __attribute__((visibility("default")))
 @interface ICTextStyle : NSObject
 + (NSArray *)defaultTextStyles;
++ (NSInteger)noteDefaultNamedStyle;
 @end
 
 __attribute__((visibility("default")))
@@ -357,6 +364,7 @@ __attribute__((visibility("default")))
 
 @interface NSAppearance (ICDarkMode)
 + (BOOL)ic_darkModeEnabled;
++ (BOOL)ic_alwaysShowLightContent;
 - (BOOL)ic_isDark;
 @end
 
@@ -368,6 +376,12 @@ __attribute__((visibility("default")))
 - (void)ic_addAnchorsToFillSuperview;
 - (BOOL)ic_isRTL;
 - (void)setIc_backgroundColor:(NSColor *)color;
+- (BOOL)ic_isFirstResponder;
+- (BOOL)ic_containsFirstResponder;
+@end
+
+@interface NSImageView (ICSystemImages)
+- (void)ic_setImageWithSystemImageName:(NSString *)name symbolFont:(NSFont *)font symbolScale:(NSInteger)scale;
 @end
 
 @interface NSMenu (ICItems)

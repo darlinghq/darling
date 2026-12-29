@@ -26,6 +26,7 @@
 @end
 
 @implementation ICAppGroupDefaultsController
+IC_SHARED(sharedAppGroupDefaultsController)
 @end
 
 @implementation ICAttachmentBrickView
@@ -165,9 +166,14 @@ IC_SHARED(sharedInstance)
 @end
 
 @implementation ICLocalizationUtilities
++ (BOOL)supportsRTL
+{
+	return NO;
+}
 @end
 
 @implementation ICLockedNotesModeMigrator
+IC_SHARED(sharedMigrator)
 @end
 
 @implementation ICLongRunningTaskController
@@ -193,6 +199,15 @@ IC_SHARED(sharedInstance)
 @end
 
 @implementation ICMZoomController
++ (NSArray *)globalZoomFactors
+{
+	return [NSArray arrayWithObject:[NSNumber numberWithDouble:1.0]];
+}
+
++ (NSInteger)globalZoomFactorIndex
+{
+	return 0;
+}
 @end
 
 @implementation ICManagedObjectContextChangeController {
@@ -276,6 +291,7 @@ IC_SHARED(sharedController)
 @end
 
 @implementation ICPasswordUtilities
+IC_SHARED(sharedInstance)
 @end
 
 @implementation ICRecentNotesCoreDataIndexer
@@ -332,6 +348,11 @@ IC_SHARED(sharedService)
 		NSLog(@"NotesUI: defaultTextStyles is not implemented");
 	});
 	return [NSArray array];
+}
+
++ (NSInteger)noteDefaultNamedStyle
+{
+	return 0;
 }
 @end
 
@@ -411,6 +432,11 @@ IC_SHARED(sharedService)
 {
 	return [[NSAppearance currentDrawingAppearance] ic_isDark];
 }
+
++ (BOOL)ic_alwaysShowLightContent
+{
+	return NO;
+}
 @end
 
 @implementation NSColor (ICNotesColors)
@@ -444,6 +470,38 @@ IC_SHARED(sharedService)
 {
 	[self setWantsLayer:YES];
 	[[self layer] setBackgroundColor:[color CGColor]];
+}
+
+- (BOOL)ic_isFirstResponder
+{
+	NSWindow *window = [self window];
+	return window != nil && [window firstResponder] == self;
+}
+
+- (BOOL)ic_containsFirstResponder
+{
+	NSWindow *window = [self window];
+	if (window == nil)
+		return NO;
+	NSResponder *responder = [window firstResponder];
+	if (responder == self)
+		return YES;
+	if (![responder isKindOfClass:[NSView class]])
+		return NO;
+	for (NSView *view = (NSView *)responder; view != nil; view = [view superview]) {
+		if (view == self)
+			return YES;
+	}
+	return NO;
+}
+@end
+
+@implementation NSImageView (ICSystemImages)
+- (void)ic_setImageWithSystemImageName:(NSString *)name symbolFont:(NSFont *)font symbolScale:(NSInteger)scale
+{
+	(void)font;
+	(void)scale;
+	[self setImage:[NSImage ic_systemImageNamed:name]];
 }
 @end
 

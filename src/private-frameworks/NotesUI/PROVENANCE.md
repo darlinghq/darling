@@ -185,3 +185,8 @@ Added from the list of methods that Notes was seen to call in a guest run. The n
 | `observe`, `updateIfNeededWithCompletion:` (`ICSystemPaperThumbnailService`) | GUESS: do nothing; the completion handler is not invoked because its exact block signature is unknown |
 | `generatePreviewsIfNeeded` (`ICAttachmentPreviewGenerator`), `deleteAllDocCamPDFs` (`ICDocCamPDFGenerator`) | GUESS: do nothing |
 | `ic_isDeletePressed`, `ic_isForwardDeletePressed`, `ic_isRightArrowPressed`, `ic_isReturnOrEnterPressed` (`NSEvent`) | checks key-down/key-up single-character `charactersIgnoringModifiers` against AppKit delete, forward-delete, right-arrow and return/enter characters. GUESS: accepts `NSEventTypeKeyUp`, ignores modifier flags, and includes `NSBackspaceCharacter` and `NSNewlineCharacter` |
+| `sharedAppGroupDefaultsController` (`ICAppGroupDefaultsController`), `sharedMigrator` (`ICLockedNotesModeMigrator`), `sharedInstance` (`ICPasswordUtilities`) | GUESS: one instance, made on first use |
+| `supportsRTL` (`ICLocalizationUtilities`), `ic_alwaysShowLightContent` (`NSAppearance`) | GUESS: `NO` |
+| `globalZoomFactors`, `globalZoomFactorIndex` (`ICMZoomController`), `noteDefaultNamedStyle` (`ICTextStyle`) | GUESS: `@[@1.0]`, `0`, and `0` |
+| `ic_isFirstResponder`, `ic_containsFirstResponder` (`NSView`) | checks whether `window.firstResponder` equals the receiver or is a descendant view. GUESS: `ic_isFirstResponder` checks direct responder equality (without field-editor delegation) and `ic_containsFirstResponder` includes the receiver itself |
+| `ic_setImageWithSystemImageName:symbolFont:symbolScale:` (`NSImageView`) | sets the image from `+[NSImage ic_systemImageNamed:]`; GUESS: `symbolFont` and `symbolScale` are ignored |
