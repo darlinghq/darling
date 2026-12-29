@@ -23,6 +23,8 @@
 
 @class CIColor;
 
+enum { kCIImageNodeLine = 256 };
+
 /* A colour in the working space of the CPU renderer: linear sRGB, premultiplied by alpha. */
 typedef struct {
     float r, g, b, a;
@@ -35,6 +37,8 @@ typedef struct {
     CGRect _extent;
 }
 - (CIPixel) pixelAtX: (double) x y: (double) y;
+/* The colours of up to kCIImageNodeLine points, the first at x, y and each of the others dx, dy from the one before. */
+- (void) getPixels: (CIPixel *) dst count: (long) count x: (double) x y: (double) y dx: (double) dx dy: (double) dy;
 /* The node to take pixels of the area from. It is another one if a part of this one has to be computed for a
    whole area at once, as a blur has. */
 - (CIImageNode *) nodeForArea: (CGRect) area;
