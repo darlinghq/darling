@@ -6,9 +6,10 @@ mkdir -p "$out"
 out=$(mktemp -d "$out/run.XXXXXX")
 sh "$here/build.sh" "$out"
 cd "$out"
-printf 'Caf\303\251\r\nA' | darling exec /usr/bin/pbcopy
+printf 'Caf\303\251\r\nA' > copy.in
+darling shell /usr/bin/pbcopy < copy.in
 darling shell /System/Library/Frameworks/Carbon.framework/Versions/A/Support/LaunchCFMApp "/Volumes/SystemRoot$out/scrap2"
-darling exec /usr/bin/pbpaste > paste.out
+darling shell /usr/bin/pbpaste > paste.out
 python3 -B -I - <<'PY'
 from pathlib import Path
 import struct
