@@ -49,6 +49,14 @@ public protocol _SequenceIntentValue: _IntentValue {
 extension Array: _SequenceIntentValue where Element: _IntentValue {
 }
 
+/// A type that can represent itself as one of several underlying intent value types (used by `@UnionValue`).
+// GUESS: availability matches macOS 15 / iOS 18 union value parameters; protocol requirements match imported descriptors.
+@available(macOS 15.0, iOS 18.0, watchOS 11.0, tvOS 18.0, *)
+public protocol _IntentValueRepresentable: _IntentValue {
+    static var allIntentValueTypes: [any _IntentValue.Type] { get }
+    var asIntentValue: any _IntentValue { get }
+}
+
 /// Converts a value of one type to another.
 // Nothing in Darling resolves values.
 @available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)

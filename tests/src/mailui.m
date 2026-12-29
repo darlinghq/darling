@@ -783,6 +783,63 @@ int main(void)
 		if (![pool isKindOfClass:poolClass] || pool != [poolClass performSelector:NSSelectorFromString(@"mui_processPool")]) { fprintf(stderr, "FAIL process pool\n"); ++f; }
 		id prefix = [poolClass performSelector:NSSelectorFromString(@"mui_remoteContentProxySchemePrefix")];
 		if (![prefix isKindOfClass:[NSString class]] || [prefix length] == 0) { fprintf(stderr, "FAIL scheme prefix\n"); ++f; }
+		MUIWKWebViewConfigurationManager *cfg1 = nil, *cfg2 = nil;
+		@autoreleasepool {
+			cfg1 = [MUIWKWebViewConfigurationManager sharedInstance];
+			cfg2 = [MUIWKWebViewConfigurationManager sharedInstance];
+		}
+		if (![MUIWKWebViewConfigurationManager respondsToSelector:@selector(sharedInstance)] ||
+		    ![MUIWKWebViewConfigurationManager respondsToSelector:@selector(appendCommonStyles:)] ||
+		    !cfg1 || cfg1 != cfg2 || ![cfg1 isKindOfClass:[MUIWKWebViewConfigurationManager class]]) {
+			fprintf(stderr, "FAIL MUIWKWebViewConfigurationManager\n"); ++f;
+		}
+		[MUIWKWebViewConfigurationManager appendCommonStyles:nil];
+		[MUIWKWebViewConfigurationManager appendCommonStyles:[NSMutableString string]];
+		if (![MUIiCloudMailCleanupService respondsToSelector:@selector(isFeatureAvailable)] ||
+		    [MUIiCloudMailCleanupService isFeatureAvailable]) {
+			fprintf(stderr, "FAIL MUIiCloudMailCleanupService isFeatureAvailable\n"); ++f;
+		}
+		if (![[MUIRichTableRowView reusableIdentifier] isEqualToString:@"MUIRichTableRowView"] ||
+		    ![[RichMessageCellView reusableIdentifier] isEqualToString:@"RichMessageCellView"] ||
+		    ![[RichMessageChildCellView reusableIdentifier] isEqualToString:@"RichMessageChildCellView"]) {
+			fprintf(stderr, "FAIL reusableIdentifier\n"); ++f;
+		}
+		NSArray<NSColor *> *quotes = [NSColor quotingColorList];
+		if (![quotes isKindOfClass:[NSArray class]] || [quotes isKindOfClass:[NSMutableArray class]] || [quotes count] != 3) {
+			fprintf(stderr, "FAIL quotingColorList count/immutability\n"); ++f;
+		} else {
+			for (id qc in quotes) {
+				if (![qc isKindOfClass:[NSColor class]]) {
+					fprintf(stderr, "FAIL quotingColorList element class\n"); ++f; continue;
+				}
+				NSString *css = [(NSColor *)qc cssColorString];
+				if (![css isKindOfClass:[NSString class]] || ![css hasPrefix:@"rgb("] || ![css hasSuffix:@")"]) {
+					fprintf(stderr, "FAIL quotingColorList cssColorString: %s\n", [css UTF8String]); ++f;
+				}
+			}
+		}
+		NSString *opaqueCss = [[NSColor colorWithSRGBRed:1.0 green:0.0 blue:0.5 alpha:1.0] cssColorString];
+		NSString *alphaCss = [[NSColor colorWithSRGBRed:0.0 green:1.0 blue:0.0 alpha:0.5] cssColorString];
+		NSString *whiteCss = [[NSColor colorWithCalibratedWhite:1.0 alpha:1.0] cssColorString];
+		NSString *negZeroCss = [[NSColor colorWithSRGBRed:-0.5 green:1.5 blue:NAN alpha:-0.0] cssColorString];
+		NSString *tinyAlphaCss = [[NSColor colorWithSRGBRed:0.0 green:0.0 blue:0.0 alpha:1e-5] cssColorString];
+		NSString *milliAlphaCss = [[NSColor colorWithSRGBRed:0.0 green:0.0 blue:0.0 alpha:0.001] cssColorString];
+		NSString *nearOneCss = [[NSColor colorWithSRGBRed:0.0 green:0.0 blue:0.0 alpha:0.9999] cssColorString];
+		NSImage *patImg = [[[NSImage alloc] initWithSize:NSMakeSize(2, 2)] autorelease];
+		NSString *patCss = [[NSColor colorWithPatternImage:patImg] cssColorString];
+		if (![opaqueCss isEqualToString:@"rgb(255, 0, 128)"] ||
+		    ![alphaCss isEqualToString:@"rgba(0, 255, 0, 0.5)"] ||
+		    ![whiteCss isEqualToString:@"rgb(255, 255, 255)"] ||
+		    ![negZeroCss isEqualToString:@"rgba(0, 255, 0, 0)"] ||
+		    ![tinyAlphaCss isEqualToString:@"rgba(0, 0, 0, 0)"] ||
+		    ![milliAlphaCss isEqualToString:@"rgba(0, 0, 0, 0.001)"] ||
+		    ![nearOneCss isEqualToString:@"rgb(0, 0, 0)"] ||
+		    ![patCss isEqualToString:@"rgb(0, 0, 0)"]) {
+			fprintf(stderr, "FAIL cssColorString values: %s | %s | %s | %s | %s | %s | %s | %s\n",
+			        [opaqueCss UTF8String], [alphaCss UTF8String], [whiteCss UTF8String],
+			        [negZeroCss UTF8String], [tinyAlphaCss UTF8String], [milliAlphaCss UTF8String],
+			        [nearOneCss UTF8String], [patCss UTF8String]); ++f;
+		}
 		int classes = 0;
 		for (int i = 0; i < kExpectedCount; ++i) {
 			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) continue;
