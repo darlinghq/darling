@@ -32,6 +32,44 @@ extension CKDatabase {
     }
 }
 
+// The forms of the query calls that answer through a completion handler, with one result per matching record.
+@available(macOS 12.0, *)
+extension CKDatabase {
+    public func fetch(withQuery query: CKQuery, inZoneWith zoneID: CKRecordZone.ID? = nil,
+                      desiredKeys: [String]? = nil, resultsLimit: Int = CKQueryOperation.maximumResults,
+                      completionHandler: @escaping (Result<(matchResults: [(CKRecord.ID, Result<CKRecord, Error>)],
+                                                            queryCursor: CKQueryOperation.Cursor?), Error>) -> Void) {
+        let operation = CKQueryOperation(query: query)
+        operation.zoneID = zoneID
+        answer(operation, desiredKeys, resultsLimit, completionHandler)
+    }
+
+    public func fetch(withCursor queryCursor: CKQueryOperation.Cursor, desiredKeys: [String]? = nil,
+                      resultsLimit: Int = CKQueryOperation.maximumResults,
+                      completionHandler: @escaping (Result<(matchResults: [(CKRecord.ID, Result<CKRecord, Error>)],
+                                                            queryCursor: CKQueryOperation.Cursor?), Error>) -> Void) {
+        answer(CKQueryOperation(cursor: queryCursor), desiredKeys, resultsLimit, completionHandler)
+    }
+
+    private func answer(_ operation: CKQueryOperation, _ desiredKeys: [String]?, _ resultsLimit: Int,
+                        _ completionHandler: @escaping (Result<(matchResults: [(CKRecord.ID, Result<CKRecord, Error>)],
+                                                                queryCursor: CKQueryOperation.Cursor?), Error>) -> Void) {
+        operation.__desiredKeys = desiredKeys
+        operation.resultsLimit = resultsLimit
+        // The operation calls its blocks one after the other.
+        var matches: [(CKRecord.ID, Result<CKRecord, Error>)] = []
+        operation.recordFetchedBlock = { matches.append(($0.recordID, .success($0))) }
+        operation.queryCompletionBlock = { cursor, error in
+            if let error {
+                completionHandler(.failure(error))
+            } else {
+                completionHandler(.success((matchResults: matches, queryCursor: cursor)))
+            }
+        }
+        add(operation)
+    }
+}
+
 @available(macOS 12.0, *)
 extension CKDatabase {
     public func records(for ids: [CKRecord.ID], desiredKeys: [String]? = nil) async throws
@@ -51,21 +89,9 @@ extension CKDatabase {
                         resultsLimit: Int = CKQueryOperation.maximumResults) async throws
         -> (matchResults: [(CKRecord.ID, Result<CKRecord, Error>)], queryCursor: CKQueryOperation.Cursor?) {
         try await withCheckedThrowingContinuation { continuation in
-            let operation = CKQueryOperation(query: query)
-            operation.zoneID = zoneID
-            operation.__desiredKeys = desiredKeys
-            operation.resultsLimit = resultsLimit
-            // The operation calls its blocks one after the other.
-            var matches: [(CKRecord.ID, Result<CKRecord, Error>)] = []
-            operation.recordFetchedBlock = { matches.append(($0.recordID, .success($0))) }
-            operation.queryCompletionBlock = { cursor, error in
-                if let error {
-                    continuation.resume(throwing: error)
-                } else {
-                    continuation.resume(returning: (matchResults: matches, queryCursor: cursor))
-                }
+            fetch(withQuery: query, inZoneWith: zoneID, desiredKeys: desiredKeys, resultsLimit: resultsLimit) {
+                continuation.resume(with: $0)
             }
-            add(operation)
         }
     }
 

@@ -90,6 +90,24 @@ func finish(_ modify: CKModifyRecordsOperation, _ saved: [CKRecord]?, _ deleted:
               "query: an error is thrown")
 
         answer = { operation in
+            let sent = operation as! CKQueryOperation
+            check(sent.zoneID == nil && sent.resultsLimit == 3, "query handler: zone and limit are passed on")
+            finish(sent, [record(all[2])], nil, nil)
+        }
+        let handled = await withCheckedContinuation { continuation in
+            database.fetch(withQuery: query, resultsLimit: 3) { continuation.resume(returning: $0) }
+        }
+        check((try? handled.get())?.matchResults.map(\.0) == [all[2]], "query handler: the records arrive")
+        answer = { operation in
+            check((operation as! CKQueryOperation).cursor === cursor, "cursor handler: the cursor is passed on")
+            finish(operation as! CKQueryOperation, [], nil, error(.networkFailure))
+        }
+        let resumed = await withCheckedContinuation { continuation in
+            database.fetch(withCursor: cursor) { continuation.resume(returning: $0) }
+        }
+        check(code(resumed) == CKError.Code.networkFailure.rawValue, "cursor handler: an error is passed on")
+
+        answer = { operation in
             let modify = operation as! CKModifyRecordsOperation
             check(modify.recordsToSave?.map(\.recordID) == [all[0], all[1]] && modify.recordIDsToDelete == [all[2], all[1]],
                   "modify: both lists are passed on")
