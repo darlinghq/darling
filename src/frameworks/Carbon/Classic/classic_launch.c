@@ -599,6 +599,20 @@ static enum classic_status make_init_block(struct classic_launch *l, const struc
 	return CLASSIC_OK;
 }
 
+/* Mac OS Runtime Architectures, chapter 1, and Multiverse.r (kApplicationCFrag, kDataForkCFragLocator).
+   Take the first matching entry in resource order. The two locator words hold an offset and length here. */
+static int select_ppc(void *ctx, const struct classic_cfrg_member *m)
+{
+	struct classic_ppc_range *ppc = ctx;
+
+	if (m->arch != CLASSIC_FOURCC('p', 'w', 'p', 'c') || m->usage != 1 || m->where != 1)
+		return 0;
+	ppc->found = 1;
+	ppc->offset = m->type;
+	ppc->length = m->id;
+	return 1;
+}
+
 int classic_launch_prepare(struct classic_launch *l, const char *path, const struct cfm_file *file, const struct cfm_host *host,
 	FILE *err)
 {
@@ -636,6 +650,13 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 	if (classic_carbon_host_bind(&l->carbon, host, &e) || classic_kind(&res, &kind, &e)) {
 		res_guard_restore(&guard, 1);
 		return fail(&io, e.message);
+	}
+	if (kind == CLASSIC_KIND_PPC) {
+		int present;
+		enum classic_status st = classic_cfrg_walk(&res, select_ppc, &l->ppc, &present, &e);
+
+		res_guard_restore(&guard, 1);
+		return st == CLASSIC_OK ? CLASSIC_LAUNCH_NOT_CLASSIC : fail(&io, e.message);
 	}
 	if (kind == CLASSIC_KIND_CODE && !res_get(&l->carbon, CLASSIC_RES_CODE, 0, &code0, &code0_length)
 		&& classic_carbon_host_count1_resources(&l->carbon, 0x44525652u) > 0) {
@@ -945,7 +966,8 @@ int classic_process_lowmem(const char *path, const struct cfm_host *host, int16_
 	return 1;
 }
 
-int classic_launch(const char *path, const struct cfm_file *file, const struct cfm_host *host, FILE *err)
+int classic_launch(const char *path, const struct cfm_file *file, const struct cfm_host *host, FILE *err,
+	struct classic_ppc_range *ppc)
 {
 	static struct classic_launch state;  /* the Memory Manager and the accessors point into it for the life of the process */
 	static struct launch_io io;  /* as long as state: a thread of the run may use the host */
@@ -954,6 +976,8 @@ int classic_launch(const char *path, const struct cfm_file *file, const struct c
 	io = (struct launch_io){ host, err, path };
 	classic_launch_free(&state);
 	status = classic_launch_prepare(&state, path, file, host, err);
+	if (status == CLASSIC_LAUNCH_NOT_CLASSIC)
+		*ppc = state.ppc;
 	if (status != 0)
 		return status;
 	state.ppc_host = host;
