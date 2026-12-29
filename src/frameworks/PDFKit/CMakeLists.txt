@@ -73,10 +73,6 @@ add_framework(PDFKit
         src/PDFAnnotationCircle.m
         src/PDFTileSurface.m
         src/TileRenderRequest.m
-        src/PDFTextCMap.m
-        src/PDFTextEncoding.m
-        src/PDFTextFont.m
-        src/PDFPageText.m
         src/PDFTilePoolPrivate.m
         src/PDFTilePool.m
         src/PDFAnnotationStampPrivateVars.m
@@ -202,4 +198,8 @@ add_framework(PDFKit
         CoreGraphics
         AppKit
         Onyx2D
+        CorePDF
 )
+
+# The text of a page is read in CorePDF, which PDFKit is built on.
+target_include_directories(PDFKit PRIVATE ../../private-frameworks/CorePDF/include)

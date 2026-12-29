@@ -18,7 +18,8 @@
 */
 
 
-// Characters that one glyph, or a few glyphs placed by CoreText, stand for together: an emoji sequence. As NSLayoutManager
+// Characters that one glyph, or a few glyphs placed by CoreText, stand for together: an emoji sequence, or a cluster of a
+// script whose letters join or move, as Arabic and those of India. As NSLayoutManager
 // does on macOS 26.7.3 (black-box), glyph indexes stay character indexes; the first character has the glyph, the others
 // have null glyphs that take no room. Test: tests/src/uifoundation_emoji_sequences.m
 
@@ -34,6 +35,7 @@
     CGGlyph *_glyphs;
     CGPoint *_positions; // from the start of the sequence, y up
     CTFontRef *_fonts; // one for each glyph
+    id _shared; // the sequence that owns the arrays above, when another does
 }
 @end
 

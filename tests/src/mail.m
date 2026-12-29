@@ -615,6 +615,20 @@ int main(void)
 			Class cls = NSClassFromString(shared[0]); id object = [cls performSelector:NSSelectorFromString(shared[1])];
 			if (![object isKindOfClass:cls] || object != [cls performSelector:NSSelectorFromString(shared[1])]) { fprintf(stderr, "FAIL shared %s\n", [shared[0] UTF8String]); ++f; }
 		}
+		Class special = NSClassFromString(@"MFSpecialMailbox");
+		NSMutableSet *mailboxes = [NSMutableSet set];
+		for (NSString *name in @[@"inboxMailbox", @"outboxMailbox", @"draftsMailbox", @"sentMessagesMailbox", @"junkMailbox", @"trashMailbox", @"archiveMailbox", @"flagsMailbox", @"VIPSendersMailbox", @"readLaterMailbox", @"followUpMailbox", @"sendLaterMailbox"]) {
+			id mailbox = [special performSelector:NSSelectorFromString(name)]; NSValue *pointer = [NSValue valueWithNonretainedObject:mailbox];
+			if (![mailbox isKindOfClass:special] || [mailboxes containsObject:pointer] || mailbox != [special performSelector:NSSelectorFromString(name)]) { fprintf(stderr, "FAIL special mailbox %s\n", name.UTF8String); ++f; }
+			[mailboxes addObject:pointer];
+			NSString *title = [mailbox displayName], *identifier = [mailbox persistentUIIdentifier];
+			if (!title.length || [mailboxes containsObject:title] || !identifier.length || [mailboxes containsObject:identifier] || ![title isEqual:[mailbox displayNameUsingAccountNameIfSpecial:NO allowOrphanedAlertString:NO]]) { fprintf(stderr, "FAIL name of %s\n", name.UTF8String); ++f; }
+			if (title && identifier) [mailboxes addObjectsFromArray:@[title, identifier]];
+			if (![mailbox isSpecialMailbox] || [mailbox isDraftsMailbox] != [name isEqual:@"draftsMailbox"] || [mailbox isOutbox] != [name isEqual:@"outboxMailbox"] || [mailbox isSentMailbox] != [name isEqual:@"sentMessagesMailbox"]) { fprintf(stderr, "FAIL kind of %s\n", name.UTF8String); ++f; }
+		}
+		id plain = [special new];
+		if ([plain displayName] || [plain isSpecialMailbox] || [plain isDraftsMailbox]) { fprintf(stderr, "FAIL mailbox that is not shared\n"); ++f; }
+		[plain release];
 		NSString *uuid = [[NSClassFromString(@"MFLibrary") defaultLibrary] databaseUUIDString];
 		if (!uuid || ![[[[NSUUID alloc] initWithUUIDString:uuid] autorelease].UUIDString isEqual:uuid] || ![uuid isEqual:[[[NSClassFromString(@"MFLibrary") new] autorelease] databaseUUIDString]]) { fprintf(stderr, "FAIL UUID of the database\n"); ++f; }
 		int classes = 0;

@@ -879,16 +879,14 @@ void* VTRegisterPixelTransferCapability(void)
     return NULL;
 }
 
-void* VTRegisterProfessionalVideoWorkflowVideoDecoders(void)
+void VTRegisterProfessionalVideoWorkflowVideoDecoders(void)
 {
     if (verbose) puts("STUB: VTRegisterProfessionalVideoWorkflowVideoDecoders called");
-    return NULL;
 }
 
-void* VTRegisterProfessionalVideoWorkflowVideoEncoders(void)
+void VTRegisterProfessionalVideoWorkflowVideoEncoders(void)
 {
     if (verbose) puts("STUB: VTRegisterProfessionalVideoWorkflowVideoEncoders called");
-    return NULL;
 }
 
 void* VTRegisterVideoDecoder(void)

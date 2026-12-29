@@ -1,7 +1,7 @@
 /*
  This file is part of Darling.
 
- Copyright (C) 2019 Lubos Dolezel
+ Copyright (C) 2026 Lubos Dolezel
 
  Darling is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by
@@ -17,8 +17,51 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#ifndef _MKOverlayPathRenderer_H_
+#define _MKOverlayPathRenderer_H_
 
-@interface MKOverlayPathRenderer : NSObject
+#import <MapKit/MKOverlayRenderer.h>
+#import <MapKit/MKPlatformTypes.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+@interface MKOverlayPathRenderer : MKOverlayRenderer
+{
+@private
+    MKPlatformColor *_fillColor;
+    MKPlatformColor *_strokeColor;
+    CGFloat _lineWidth;
+    CGLineJoin _lineJoin;
+    CGLineCap _lineCap;
+    CGFloat _miterLimit;
+    CGFloat _lineDashPhase;
+    NSArray<NSNumber *> *_lineDashPattern;
+    CGPathRef _path;
+}
+
+@property (strong, nullable) MKPlatformColor *fillColor;
+@property (strong, nullable) MKPlatformColor *strokeColor;
+// In points of the screen, whatever the zoom.
+@property CGFloat lineWidth;
+@property CGLineJoin lineJoin;
+@property CGLineCap lineCap;
+@property CGFloat miterLimit;
+@property CGFloat lineDashPhase;
+@property (copy, nullable) NSArray<NSNumber *> *lineDashPattern;
+// Made by -createPath when it is first asked for.
+@property (null_resettable) CGPathRef path;
+
+// For subclasses: sets the path.
+- (void)createPath;
+- (void)invalidatePath;
+
+- (void)applyStrokePropertiesToContext:(CGContextRef)context atZoomScale:(MKZoomScale)zoomScale;
+- (void)applyFillPropertiesToContext:(CGContextRef)context atZoomScale:(MKZoomScale)zoomScale;
+- (void)strokePath:(CGPathRef)path inContext:(CGContextRef)context;
+- (void)fillPath:(CGPathRef)path inContext:(CGContextRef)context;
 
 @end
+
+NS_ASSUME_NONNULL_END
+
+#endif

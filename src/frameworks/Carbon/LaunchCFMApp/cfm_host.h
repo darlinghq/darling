@@ -63,7 +63,7 @@ struct cfm_host {
 	   sync, icbi, sync, isync. An interpreter has nothing to do; required (non-NULL) wherever code is written at
 	   run time (cfm_upp.h, cfm_stdclib.h). */
 	void (*flush)(void *ctx, uint32_t address, uint32_t length);
-	/* Opens the file at path as the Resource Manager of the process does (FSOpenResFile: its resource fork; or, with data_fork
+	/* Opens the file at path as the Resource Manager of the process does (FSOpenResFile: its resource fork, read only, or with data_fork 2 for writing where it can be; or, with data_fork
 	   set, FSOpenResourceFile with the data fork name) and makes it the current resource file, so that the application's
 	   GetResource and Get1Resource find what is in it. On CFM_RESFORK_FAILED, err holds a sentence (at most cap bytes). May be
 	   NULL in a host that has no Resource Manager; the launch then goes on with no resource file. */

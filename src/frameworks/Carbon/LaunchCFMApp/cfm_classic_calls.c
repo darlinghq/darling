@@ -999,6 +999,17 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_vinstall)
 	return m;
 }
 
+/* GetVBLQHdr (Inside Macintosh: Processes, Vertical Retrace Manager): the header of the queue that VInstall and VRemove work on */
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_vbl_q_hdr)
+{
+	NEED_CLASSIC("GetVBLQHdr");
+
+	(void)args;
+	/* the header is in the launcher's own memory, which the program addresses as it is */
+	*result = (uint32_t)(uintptr_t)classic_tb_vbl_queue_header(tb);
+	return NULL;
+}
+
 CFM_TOOLBOX_ROUTINE(cfm_tb_vremove)
 {
 	NEED_CLASSIC("VRemove");

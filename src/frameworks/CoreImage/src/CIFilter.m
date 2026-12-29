@@ -18,6 +18,7 @@
 */
 
 #import <CoreImage/CIFilter.h>
+#import <CoreImage/CIFilterConstructor.h>
 #import <CoreImage/CIColor.h>
 #import <CoreImage/CIImage.h>
 #import <CoreImage/CIVector.h>
@@ -224,6 +225,30 @@ static NSString *archiveKey(NSString *parameter) {
     [super dealloc];
 }
 
+// The constructors of the registered filters by name; used with the class locked.
+static NSMutableDictionary<NSString *, id<CIFilterConstructor>> *constructors;
+
+// Source: https://developer.apple.com/documentation/coreimage/cifilter-swift.class/registername(_:constructor:classattributes:)
+// and https://developer.apple.com/documentation/coreimage/cifilterconstructor
+// A second registration of a name replaces the first (observed on macOS 26.7.3).
+// GUESS: without a name or a constructor nothing is registered.
+// The attributes (display name and categories) are not kept: -attributes does not give them, and there is no list
+// of filters by category yet.
+// Test: tests/src/coreimage_register_filter.m
++ (void) registerFilterName: (NSString *) name
+                constructor: (id<CIFilterConstructor>) constructor
+            classAttributes: (NSDictionary<NSString *, id> *) attributes {
+    if (name == nil || constructor == nil) {
+        return;
+    }
+    @synchronized ([CIFilter class]) {
+        if (constructors == nil) {
+            constructors = [NSMutableDictionary new];
+        }
+        [constructors setObject: constructor forKey: name];
+    }
+}
+
 + (CIFilter *) filterWithName: (NSString *) name {
     return [self filterWithName: name setDefaults: YES];
 }
@@ -232,12 +257,26 @@ static NSString *archiveKey(NSString *parameter) {
 // setDefaults YES gives inputIntensity 1; NO gives a non-nil filter whose inputIntensity is nil;
 // +filterWithName: behaves like YES; an unknown name gives nil.
 // Test: tests/src/coreimage_filter_with_name_set_defaults.m
+//
+// QUIRK: a registered constructor comes before a class of the name, one of Core Image too, and its nil is the answer. Its
+// filter gets the defaults. Not documented; black-box observation on macOS 26.7.3 through the public API (tier 2).
+// Test: tests/src/coreimage_register_filter.m
 + (CIFilter *) filterWithName: (NSString *) name setDefaults: (BOOL) setDefaults {
-    Class filterClass = NSClassFromString(name);
-    if (filterClass == Nil || filterClass == [CIFilter class] || ![filterClass isSubclassOfClass: [CIFilter class]]) {
-        return nil;
+    id<CIFilterConstructor> constructor;
+    @synchronized ([CIFilter class]) {
+        constructor = name != nil ? [[[constructors objectForKey: name] retain] autorelease] : nil;
     }
-    CIFilter *filter = [[[filterClass alloc] init] autorelease];
+    CIFilter *filter;
+    if (constructor != nil) {
+        // Not called with the class locked: a constructor may ask for other filters.
+        filter = [constructor filterWithName: name];
+    } else {
+        Class filterClass = NSClassFromString(name);
+        if (filterClass == [CIFilter class] || ![filterClass isSubclassOfClass: [CIFilter class]]) {
+            return nil;
+        }
+        filter = [[[filterClass alloc] init] autorelease];
+    }
     if (setDefaults) {
         [filter setDefaults];
     }

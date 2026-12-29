@@ -404,8 +404,13 @@ CALENDARFOUNDATION_EXPORT void *mt_log_reminders_notification_action(void);
 CALENDARFOUNDATION_EXPORT void *mt_log_usage(void);
 CALENDARFOUNDATION_EXPORT void *timezonesAreEquivalent(void);
 
+CALENDARFOUNDATION_EXPORT NSInteger CALPreferenceMajorVersion(void);
+
+@interface NSDate (CalendarFoundation)
++ (NSDate *)CalSimulatedDateForNow;
+@end
+
 /* GUESS: data by the page the probe saw or by the name (see PROVENANCE.md); type and value. */
-CALENDARFOUNDATION_EXPORT extern const void *CALPreferenceMajorVersion;
 CALENDARFOUNDATION_EXPORT extern const void *CALPreferenceMajorVersion_WeekStartMigration;
 CALENDARFOUNDATION_EXPORT extern const void *CALWIDGET_MAX_DAYS_PER_ENTRY;
 CALENDARFOUNDATION_EXPORT extern const double CalTimeInterval_OneDayInSeconds;
@@ -447,7 +452,10 @@ CALENDARFOUNDATION_EXPORT @interface CalConferenceUtilities : NSObject @end
 CALENDARFOUNDATION_EXPORT @interface CalContactsProvider : NSObject @end
 CALENDARFOUNDATION_EXPORT @interface CalCrashReporter : NSObject @end
 CALENDARFOUNDATION_EXPORT @interface CalDarwinNotificationListener : NSObject @end
-CALENDARFOUNDATION_EXPORT @interface CalDateLocalization : NSObject @end
+CALENDARFOUNDATION_EXPORT @interface CalDateLocalization : NSObject
++ (BOOL)uses24HourTime;
+- (BOOL)uses24HourTime;
+@end
 // From startDate up to, but not including, endDate. Accepts nil dates and an end before the start.
 CALENDARFOUNDATION_EXPORT @interface CalDateRange : NSObject <NSCopying, NSSecureCoding> {
 @private
@@ -527,7 +535,10 @@ CALENDARFOUNDATION_EXPORT @interface CalUMCalendarDataContainerProvider : NSObje
 CALENDARFOUNDATION_EXPORT @interface CalVirtualConference : NSObject @end
 CALENDARFOUNDATION_EXPORT @interface CalVirtualConferenceJoinMethod : NSObject @end
 CALENDARFOUNDATION_EXPORT @interface CalWeakWrapperProxyObject : NSObject @end
-CALENDARFOUNDATION_EXPORT @interface CalWellKnownPaths : NSObject @end
+CALENDARFOUNDATION_EXPORT @interface CalWellKnownPaths : NSObject
++ (NSString *)calendarFileHandlerPath;
+- (NSString *)calendarFileHandlerPath;
+@end
 CALENDARFOUNDATION_EXPORT @interface CalWidgetUtils : NSObject @end
 CALENDARFOUNDATION_EXPORT @interface CalendarColors : NSObject @end
 CALENDARFOUNDATION_EXPORT @interface CaliCalendarAnonymizer : NSObject @end

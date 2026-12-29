@@ -49,12 +49,16 @@ int16_t TrackControl(void *c, uint32_t start, void *action)
    SetControlAction was given */
 static struct { void *item; uint16_t type; } dialog_item;
 
-void SetDialogItem(void *dp, int16_t itemno, int16_t type, void *item, const void *r)
+/* the glue calls the classic layer's function, with the 68k value of the item besides */
+static uint32_t dialog_item_raw;
+
+void classic_SetDialogItem(void *dp, int16_t itemno, int16_t type, void *item, const void *r, uint32_t raw)
 {
 	(void)dp;
 	(void)itemno;
 	(void)r;
 	dialog_item.item = item;
+	dialog_item_raw = raw;
 	dialog_item.type = (uint16_t)type;
 }
 
@@ -252,6 +256,7 @@ int main(void)
 	((void (*)(void *, int16_t))dialog_item.item)(dialog, 3);
 	CHECK("... which runs the user item procedure with the dialog and the item number", eng.calls == 1 && eng.proc == 0x00600000u
 		&& eng.proc_info == 0x000002C0u && eng.args[0] == cg_guest(&cenv, dialog) && eng.args[1] == 3);
+	CHECK("... and the classic layer got the 68k address as well", dialog_item_raw == 0x00600000u);
 	set_dialog_item(128, 0x00600000u);
 	CHECK("SetDialogItem with a disabled userItem is a procedure as well", dialog_item.item != NULL && (uintptr_t)dialog_item.item != 0x00600000u
 		&& dialog_item.type == 128);
@@ -262,6 +267,22 @@ int main(void)
 	CHECK("SetDialogItem with a control type: not a procedure", eng.calls == 1);
 	set_dialog_item(0, 0);
 	CHECK("SetDialogItem with a NIL user item procedure: NIL", dialog_item.item == NULL);
+
+	/* the items of several dialogs keep their procedures, however many others are set later */
+	{
+		void *kept[100];
+		unsigned i, wrong = 0;
+
+		for (i = 0; i < 100; i++) {
+			set_dialog_item(0, 0x00A00000u + 16 * i);
+			kept[i] = dialog_item.item;
+		}
+		for (i = 0; i < 100; i++) {
+			((void (*)(void *, int16_t))kept[i])(dialog, 1);
+			wrong += eng.proc != 0x00A00000u + 16 * i;
+		}
+		CHECK("100 user item procedures: each item still runs its own", wrong == 0);
+	}
 
 	/* GetControlAction: the procedure SetControlAction was given comes back as the 68k routine, NIL and -1 as themselves */
 	set_control_action(0x00800000u);

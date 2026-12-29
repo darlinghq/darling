@@ -47,7 +47,34 @@
 - (void)dealloc
 {
     free(_coordinates);
+    free(_points);
     [super dealloc];
+}
+
+- (instancetype)_initWithPoints:(const MKMapPoint *)points count:(NSUInteger)count
+{
+    CLLocationCoordinate2D *coordinates = points != NULL && count > 0 ? calloc(count, sizeof(*coordinates)) : NULL;
+    for (NSUInteger i = 0; coordinates != NULL && i < count; i++)
+        coordinates[i] = MKCoordinateForMapPoint(points[i]);
+    self = [self _initWithCoordinates:coordinates count:count];
+    free(coordinates);
+    // The points stay as they are, also beyond the ends of the world.
+    if (self != nil && count > 0 && (_points = calloc(count, sizeof(*_points))) != NULL)
+        memcpy(_points, points, count * sizeof(*_points));
+    return self;
+}
+
+- (MKMapPoint *)points
+{
+    @synchronized (self)
+    {
+        if (_points == NULL && _pointCount > 0 && (_points = calloc(_pointCount, sizeof(*_points))) != NULL)
+        {
+            for (NSUInteger i = 0; i < _pointCount; i++)
+                _points[i] = MKMapPointForCoordinate(_coordinates[i]);
+        }
+        return _points;
+    }
 }
 
 - (NSUInteger)pointCount
@@ -72,22 +99,25 @@
     }
 }
 
-- (void)_extendBounds:(DarlingMKBounds *)bounds
+- (MKMapRect)_boundingRect
 {
+    const MKMapPoint *points = [self points];
+    if (points == NULL)
+        return MKMapRectNull;
+    double minX = INFINITY, maxX = -INFINITY, minY = INFINITY, maxY = -INFINITY;
     for (NSUInteger i = 0; i < _pointCount; i++)
     {
-        bounds->minLatitude = fmin(bounds->minLatitude, _coordinates[i].latitude);
-        bounds->maxLatitude = fmax(bounds->maxLatitude, _coordinates[i].latitude);
-        bounds->minLongitude = fmin(bounds->minLongitude, _coordinates[i].longitude);
-        bounds->maxLongitude = fmax(bounds->maxLongitude, _coordinates[i].longitude);
+        minX = fmin(minX, points[i].x);
+        maxX = fmax(maxX, points[i].x);
+        minY = fmin(minY, points[i].y);
+        maxY = fmax(maxY, points[i].y);
     }
+    return MKMapRectMake(minX, minY, maxX - minX, maxY - minY);
 }
 
 - (CLLocationCoordinate2D)coordinate
 {
-    DarlingMKBounds bounds = DarlingMKEmptyBounds();
-    [self _extendBounds:&bounds];
-    return DarlingMKBoundsCenter(bounds);
+    return DarlingMKRectCenter([self _boundingRect]);
 }
 
 @end

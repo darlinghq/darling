@@ -21,7 +21,7 @@
 #include <AVFAudio/AVAudioMixing.h>
 #include <AVFAudio/AVAudioNode.h>
 
-@class AVAudioPCMBuffer, AVAudioTime;
+@class AVAudioFile, AVAudioPCMBuffer, AVAudioTime;
 
 typedef NS_OPTIONS(NSUInteger, AVAudioPlayerNodeBufferOptions) {
 	AVAudioPlayerNodeBufferLoops = 1UL << 0,
@@ -29,7 +29,7 @@ typedef NS_OPTIONS(NSUInteger, AVAudioPlayerNodeBufferOptions) {
 	AVAudioPlayerNodeBufferInterruptsAtLoop = 1UL << 2
 };
 
-// Plays float32 PCM buffers through an AVAudioEngine. The engine applies the volume; pan, rate
+// Plays float32 PCM buffers and audio files through an AVAudioEngine. The engine applies the volume; pan, rate
 // and the 3D mixing properties are stored and clamped to their documented ranges, but nothing
 // applies them yet.
 NS_ASSUME_NONNULL_BEGIN
@@ -53,6 +53,11 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)scheduleBuffer:(AVAudioPCMBuffer *)buffer completionHandler:(AVAudioNodeCompletionHandler __nullable)completionHandler;
 - (void)scheduleBuffer:(AVAudioPCMBuffer *)buffer atTime:(AVAudioTime * __nullable)when
 	options:(AVAudioPlayerNodeBufferOptions)options completionHandler:(AVAudioNodeCompletionHandler __nullable)completionHandler;
+- (void)scheduleFile:(AVAudioFile *)file atTime:(AVAudioTime * __nullable)when
+	completionHandler:(AVAudioNodeCompletionHandler __nullable)completionHandler;
+- (void)scheduleSegment:(AVAudioFile *)file startingFrame:(AVAudioFramePosition)startFrame
+	frameCount:(AVAudioFrameCount)numberFrames atTime:(AVAudioTime * __nullable)when
+	completionHandler:(AVAudioNodeCompletionHandler __nullable)completionHandler;
 - (void)play;
 - (void)pause;
 - (void)stop;

@@ -22,7 +22,7 @@
 #import <MapKit/MKZoomControl.h>
 #import <objc/runtime.h>
 
-// MKMapView cannot zoom, rotate or pitch yet, so these controls draw nothing and
+// MKMapView draws no map yet, so these controls draw nothing and
 // have nothing to click. They only keep their map view, without retaining it.
 
 @implementation MKCompassButton

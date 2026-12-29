@@ -18,7 +18,22 @@
 */
 
 #include <Foundation/Foundation.h>
+#include <dispatch/dispatch.h>
+#include <CoreMedia/CMSampleBuffer.h>
+#import <AVFoundation/AVCaptureOutput.h>
+#import <AVFoundation/AVCaptureConnection.h>
 
-@interface AVCaptureAudioDataOutput : NSObject
+@protocol AVCaptureAudioDataOutputSampleBufferDelegate <NSObject>
+@optional
+- (void)captureOutput:(AVCaptureOutput *)output didOutputSampleBuffer:(CMSampleBufferRef)sampleBuffer fromConnection:(AVCaptureConnection *)connection;
+@end
+
+@interface AVCaptureAudioDataOutput : AVCaptureOutput
+
+- (void)setSampleBufferDelegate:(id<AVCaptureAudioDataOutputSampleBufferDelegate>)sampleBufferDelegate queue:(dispatch_queue_t)sampleBufferDelegateQueue;
+
+@property(nonatomic, assign, readonly) id<AVCaptureAudioDataOutputSampleBufferDelegate> sampleBufferDelegate;
+@property(nonatomic, readonly) dispatch_queue_t sampleBufferDelegateQueue;
+@property(nonatomic, copy) NSDictionary<NSString *, id> *audioSettings;
 
 @end

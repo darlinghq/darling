@@ -1,0 +1,27 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Copyright (C) 2026 Darling Developers */
+
+#import <NotesAnalytics/NotesAnalytics.h>
+
+NSString *const ICNAAppSessionDidRestartNotification = @"ICNAAppSessionDidRestartNotification";
+NSString *const ICNAAppSessionWillRestartNotification = @"ICNAAppSessionWillRestartNotification";
+NSString *const ICNAEventReporterLostSessionNotification = @"ICNAEventReporterLostSessionNotification";
+NSString *const kICInternalSettingsAllowSnapshotEveryLaunch = @"kICInternalSettingsAllowSnapshotEveryLaunch";
+NSString *const kICNADebugDataName = @"kICNADebugDataName";
+NSString *const kICNASubtrackerNameAppDelegate = @"kICNASubtrackerNameAppDelegate";
+NSString *const kICNASubtrackerNameDeleteDecisionController = @"kICNASubtrackerNameDeleteDecisionController";
+
+@implementation ICNAController
+@end
+
+@implementation ICNAEventReporter
+@end
+
+@implementation ICNAOptedInObject
+@end
+
+@implementation ICNASnapshotBackgroundTask
+@end
+
+@implementation ICNASnapshotReporter
+@end

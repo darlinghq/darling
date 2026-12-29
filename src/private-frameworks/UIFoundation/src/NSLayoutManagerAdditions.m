@@ -186,7 +186,8 @@ static const char limitsSuspiciousKey;
     NSUInteger count = 0;
     for (NSUInteger index = line.location; index < NSMaxRange(line); index++, count++) {
         if (positions != NULL)
-            positions[count] = [self locationForGlyphAtIndex: index].x;
+            positions[count] = [self lineFragmentRectForGlyphAtIndex: index effectiveRange: NULL].origin.x +
+                               [self locationForGlyphAtIndex: index].x;
         if (characterIndexes != NULL)
             characterIndexes[count] = index;
     }
