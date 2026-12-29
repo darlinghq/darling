@@ -12,6 +12,7 @@
 #include <unistd.h>
 
 #include "../../src/frameworks/Carbon/LaunchCFMApp/cfm_host_posix.h"
+#include "../../src/frameworks/Carbon/LaunchCFMApp/cfm_initblock.h"
 #include "../../src/frameworks/Carbon/LaunchCFMApp/cfm_main.h"
 #include "../ppc-cfm/cfm_tmp.h"
 #include "classic_gestalt.h"
@@ -148,9 +149,31 @@ static int16_t cc_Count1Resources(uint32_t type)
 	return count;
 }
 
+/* A synthetic data fork with a classic file specification. Both APIs receive host pointers. */
+static const char *disk_path;
+static const uint8_t disk_spec[70] = { 0xff, 0x9c, 0, 0, 0, 2, 8, 'e', 'm', 'b', 'e', 'd', 'd', 'e', 'd' };
+
+static int32_t make_ref(const uint8_t *path, void *ref, uint8_t *directory)
+{
+	(void)directory;
+	if (!disk_path || strcmp(disk_path, (const char *)path))
+		return -43;
+	memset(ref, 0x5a, 80);
+	return 0;
+}
+
+static int32_t catalog(const void *ref, uint32_t which, void *info, void *name, void *spec, void *parent)
+{
+	if (((const uint8_t *)ref)[79] != 0x5a || which || info || name || !spec || parent)
+		return -50;
+	memcpy(spec, disk_spec, sizeof disk_spec);
+	return 0;
+}
+
 static cfm_routine fake_find_routine(void *ctx, const char *name)
 {
 	static const struct { const char *n; cfm_routine fn; } tab[] = {
+		{ "FSPathMakeRef", (cfm_routine)make_ref }, { "FSGetCatalogInfo", (cfm_routine)catalog },
 		{ "MemError", (cfm_routine)cc_MemError }, { "LMSetMemErr", (cfm_routine)cc_LMSetMemErr }, { "ResError", (cfm_routine)cc_ResError },
 		{ "LMSetResErr", (cfm_routine)cc_LMSetResErr }, { "CurResFile", (cfm_routine)cc_CurResFile }, { "UseResFile", (cfm_routine)cc_UseResFile },
 		{ "CloseResFile", (cfm_routine)cc_CloseResFile }, { "SetResLoad", (cfm_routine)cc_SetResLoad }, { "LMGetResLoad", (cfm_routine)cc_LMGetResLoad },
@@ -623,6 +646,22 @@ static void check_embedded_pef(void)
 	length = (uint32_t)fixture_build("lifecycle", data + OFFSET, FX_MAX);
 	classic_put32(member + 24, OFFSET);
 	classic_put32(member + 28, length);
+	overwrite_file(path, data, OFFSET + length + 16);
+	overwrite_file(side, fork, make_rsrc(fork, &item, 1));
+	disk_path = path;
+	new_host(&h);
+	CHECK("the embedded application's initializer runs", run_main(path, &h) == 0 && pef_calls == 2);
+	CHECK("the disk locator gives the original file, offset and length", init_block && classic_get32(init_block + 12) == 1
+		&& classic_get32(init_block + 20) == OFFSET && classic_get32(init_block + 24) == length
+		&& classic_get32(init_block + 16) == (uint32_t)(uintptr_t)init_block + CFM_INIT_BLOCK_AREA
+		&& !memcmp(init_block + CFM_INIT_BLOCK_AREA, disk_spec, sizeof disk_spec));
+	cfm_posix_run_term();
+	disk_path = NULL;
+	new_host(&h);
+	CHECK("a file without an FSSpec keeps its memory locator", run_main(path, &h) == 0 && init_block
+		&& classic_get32(init_block + 12) == 0 && classic_get32(init_block + 20) == length);
+	cfm_posix_run_term();
+
 	size_t fork_length = make_rsrc(fork, &item, 1);
 	tmp_write("embedded.bin", wrapped, tmp_macbinary_forked(wrapped, data, OFFSET + length + 16, fork, fork_length), bin);
 	new_host(&h);

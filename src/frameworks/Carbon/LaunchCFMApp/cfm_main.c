@@ -86,6 +86,28 @@ static int is_pef(const struct cfm_file *file)
 	return file->length >= 8 && memcmp(file->data, "Joy!peff", 8) == 0;
 }
 
+/* A data-fork locator gives the initializer the file containing the fragment. Keep the FSSpec after the
+   Pascal name in the same guest page. If the file cannot be represented by an FSSpec, retain the memory locator. */
+static void locate_on_disk(const struct cfm_host *host, const char *path, uint8_t *block, uint32_t at,
+	uint32_t offset, uint32_t length)
+{
+	enum { FSREF_SIZE = 80, FSSPEC_SIZE = 70 };  /* Files.h, 32-bit PowerPC */
+	typedef int32_t (*make_ref_fn)(const uint8_t *, void *, uint8_t *);
+	typedef int32_t (*catalog_fn)(const void *, uint32_t, void *, void *, void *, void *);
+	make_ref_fn make_ref;
+	catalog_fn catalog;
+	_Alignas(uint32_t) uint8_t ref[FSREF_SIZE];
+
+	_Static_assert(CFM_INIT_BLOCK_AREA + FSSPEC_SIZE <= CFM_PAGE_SIZE, "the file specification fits the block page");
+	if (host->find_routine == NULL)
+		return;
+	make_ref = (make_ref_fn)host->find_routine(host->ctx, "FSPathMakeRef");
+	catalog = (catalog_fn)host->find_routine(host->ctx, "FSGetCatalogInfo");
+	if (make_ref && catalog && make_ref((const uint8_t *)path, ref, NULL) == 0
+		&& catalog(ref, 0, NULL, NULL, block + CFM_INIT_BLOCK_AREA, NULL) == 0)
+		cfm_init_block_disk(block, at + CFM_INIT_BLOCK_AREA, offset, length);
+}
+
 static struct cfm_fragments *program_table;
 
 void cfm_main_set_fragments(struct cfm_fragments *fragments)
@@ -181,6 +203,8 @@ int cfm_main(int argc, char **argv, const struct cfm_host *host, FILE *err)
 		return fail(err, path, "cannot map memory for the fragment initialization block");
 	base = strrchr(path, '/');
 	cfm_init_block_fill(block, block_address, container.address, (uint32_t)container.length, base != NULL ? base + 1 : path);
+	if (ppc.found && (!file.wrapped || file.unpacked))
+		locate_on_disk(host, path, block, block_address, ppc.offset, (uint32_t)container.length);
 	if (!imports_carbonlib(&container) && host->find_routine != NULL) {
 		void (*classic_dialogs)(uint8_t) = (void (*)(uint8_t))host->find_routine(host->ctx, "_HIDialogsSetClassicProgram");
 

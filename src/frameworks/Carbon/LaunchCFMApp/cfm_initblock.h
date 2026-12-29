@@ -44,4 +44,7 @@ enum {
    is at the guest address at. The minimal block of GUESS L1: the fragment is in memory, not in place, with the ids 1. */
 void cfm_init_block_fill(uint8_t *b, uint32_t at, uint32_t container, uint32_t container_length, const char *name);
 
+/* Replace the memory locator of a filled block. file_spec is the address of an FSSpec in guest memory. */
+void cfm_init_block_disk(uint8_t *b, uint32_t file_spec, uint32_t offset, uint32_t length);
+
 #endif
