@@ -60,3 +60,5 @@ Added from the list of methods that Notes was seen to call in a guest run. The n
 | `ic_stringByTrimmingLeadingTrailingWhitespace` (`NSAttributedString`) | trims leading and trailing whitespace and newline characters while preserving attributes |
 | `allICloudACAccounts` (`ICAccountUtilities`) | GUESS: empty array |
 | `reindexIfNecessaryWithDelegate:` (`ICSearchIndexer`) | GUESS: do nothing |
+| `setValue:` (`ICMutableBool`) | GUESS: sets `boolValue` |
+| `ic_isEarlierThanDate:` (`NSDate`) | returns `YES` when `[self compare:other] == NSOrderedAscending` (`NO` for `nil`) |

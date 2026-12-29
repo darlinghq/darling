@@ -110,6 +110,7 @@ typedef NS_ENUM(NSInteger, ICIndexState) {
 
 @interface ICMutableBool : NSObject
 @property (nonatomic) BOOL boolValue;
+- (void)setValue:(BOOL)value;
 @end
 
 @interface ICSelectorDelayer : NSObject
@@ -225,4 +226,8 @@ typedef NS_ENUM(NSInteger, ICIndexState) {
 
 @interface NSAttributedString (ICTrimming)
 - (NSAttributedString *)ic_stringByTrimmingLeadingTrailingWhitespace;
+@end
+
+@interface NSDate (ICComparison)
+- (BOOL)ic_isEarlierThanDate:(NSDate *)other;
 @end

@@ -120,3 +120,10 @@ static pthread_mutex_t icObserverContextsLock = PTHREAD_MUTEX_INITIALIZER;
 	return [self attributedSubstringFromRange:NSMakeRange(start, end - start)];
 }
 @end
+
+@implementation NSDate (ICComparison)
+- (BOOL)ic_isEarlierThanDate:(NSDate *)other
+{
+	return other != nil && [self compare:other] == NSOrderedAscending;
+}
+@end

@@ -202,6 +202,10 @@ IC_SHARED(sharedWidget)
 @end
 
 @implementation ICMutableBool
+- (void)setValue:(BOOL)value
+{
+	_boolValue = value;
+}
 @end
 
 @implementation ICSelectorDelayer {

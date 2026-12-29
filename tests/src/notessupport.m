@@ -251,6 +251,12 @@ static void checkMethods(void)
 	expect([[[onlySpace ic_stringByTrimmingLeadingTrailingWhitespace] string] length] == 0, "all-whitespace trims to empty");
 	NSAttributedString *emptyAttr = [[[NSAttributedString alloc] init] autorelease];
 	expect([[[emptyAttr ic_stringByTrimmingLeadingTrailingWhitespace] string] length] == 0, "empty attributed string trims to empty");
+	NSDate *earlier = [NSDate dateWithTimeIntervalSinceReferenceDate:100];
+	NSDate *later = [NSDate dateWithTimeIntervalSinceReferenceDate:200];
+	expect([earlier ic_isEarlierThanDate:later], "earlier date is earlier than later date");
+	expect(![later ic_isEarlierThanDate:earlier], "later date is not earlier than earlier date");
+	expect(![earlier ic_isEarlierThanDate:earlier], "same date is not earlier than itself");
+	expect(![earlier ic_isEarlierThanDate:nil], "nil date is not later");
 	ICModelAvailabilityManager *availability = [ICModelAvailabilityManager sharedInstance];
 	expect(availability != nil && availability == [ICModelAvailabilityManager sharedInstance], "model availability manager");
 	[availability fetchAndCacheAsyncAvailabilities:nil];
@@ -397,6 +403,10 @@ int main(void)
 	expect(!flag.boolValue, "flag starts off");
 	flag.boolValue = YES;
 	expect(flag.boolValue, "flag is set");
+	[flag setValue:NO];
+	expect(!flag.boolValue, "setValue:NO clears flag");
+	[flag setValue:YES];
+	expect(flag.boolValue, "setValue:YES sets flag");
 	[flag release];
 
 	NSMutableString *key = [NSMutableString stringWithString:@"k"];
