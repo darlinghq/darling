@@ -154,6 +154,26 @@ static OSStatus pathCurve(const Float32Point* first, const Float32Point* control
 	return noErr;
 }
 
+// The extent in y of the points handed out for an outline.
+static float outlineTop, outlineBottom;
+
+static OSStatus outlinePoint(const Float32Point* point, void* data)
+{
+	(void)data;
+	if (point->y < outlineTop)
+		outlineTop = point->y;
+	if (point->y > outlineBottom)
+		outlineBottom = point->y;
+	return noErr;
+}
+
+static OSStatus outlineCurve(const Float32Point* first, const Float32Point* control, const Float32Point* last, void* data)
+{
+	(void)first;
+	(void)control;
+	return outlinePoint(last, data);
+}
+
 static Boolean redraw(ATSUTextLayout layout, UniCharArrayOffset offset, UniCharCount length,
 		ATSTrapezoid* trapezoids, ItemCount count)
 {
@@ -274,6 +294,28 @@ int main(void)
 	OSStatus callbackResult;
 	CHECK(ATSUGlyphGetCubicPaths(style, 0, move, line, curve, close, &callbacks, &callbackResult) == noErr);
 	CHECK(callbackResult == noErr);
+
+	// The outline of an L stands on the baseline, with y growing downwards
+	ATSUFontID font;
+	CHECK(ATSUFindFontFromName("Helvetica", 9, kFontPostscriptName, kFontNoPlatform, kFontNoScript,
+		kFontNoLanguage, &font) == noErr);
+	Fixed size = Long2Fix(100);
+	ATSUAttributeTag tags[] = {kATSUFontTag, kATSUSizeTag};
+	ByteCount sizes[] = {sizeof(font), sizeof(size)};
+	ATSUAttributeValuePtr values[] = {&font, &size};
+	CHECK(ATSUSetAttributes(style, 2, tags, sizes, values) == noErr);
+	CGFontRef graphicsFont = CGFontCreateWithFontName(CFSTR("Helvetica"));
+	CHECK(graphicsFont != NULL);
+	CGGlyph letter = CGFontGetGlyphWithGlyphName(graphicsFont, CFSTR("L"));
+	CGFontRelease(graphicsFont);
+	CHECK(letter != 0);
+	ATSCubicMoveToUPP outlineMove = NewATSCubicMoveToUPP(outlinePoint);
+	ATSCubicCurveToUPP outlineTo = NewATSCubicCurveToUPP(outlineCurve);
+	CHECK(ATSUGlyphGetCubicPaths(style, letter, outlineMove, outlineMove, outlineTo, close, &callbacks,
+		&callbackResult) == noErr);
+	CHECK(outlineTop < -50 && outlineBottom < 1);
+	DisposeATSCubicMoveToUPP(outlineMove);
+	DisposeATSCubicCurveToUPP(outlineTo);
 	DisposeATSCubicMoveToUPP(move);
 	DisposeATSCubicLineToUPP(line);
 	DisposeATSCubicCurveToUPP(curve);

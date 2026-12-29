@@ -29,9 +29,11 @@ struct QuadraticPath {
 	Boolean cubic;
 };
 
+// ATSUI's glyph coordinates have y growing downwards from the baseline, as QuickDraw's (observed with all three
+// path functions on Mac OS X 10.14.4); Core Text's paths have it growing upwards.
 static Float32Point point(CGPoint p)
 {
-	return (Float32Point) { (Float32) p.x, (Float32) p.y };
+	return (Float32Point) { (Float32) p.x, (Float32) -p.y };
 }
 
 static void callCubic(void *info, const CGPathElement *element)

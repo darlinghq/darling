@@ -6,8 +6,7 @@
 // frameRect..fillRect 0x30-0x34 (FillPat 0x0A before fillRect), and CopyBits into the port as DirectBitsRect 0x9A
 // (32-bit pixels, packType 4: PackBits component planes; packType 1 when rowBytes < 8).
 // Not recorded: clip changes (ClipRect, SetClip), BackPat, regions (FillRgn,
-// PaintRgn, EraseRgn), ScrollRect, SetCPixel, FillCRect, CopyBits wider than 4095 pixels. This QuickDraw draws no
-// text, ovals, arcs, round rectangles or polygons, so pictures contain none of them.
+// PaintRgn, EraseRgn), ScrollRect, SetCPixel, FillCRect, CopyBits wider than 4095 pixels, and text.
 #include <CarbonCore/MacMemory.h>
 #include <CarbonCore/MacRecordHeap.h>
 
