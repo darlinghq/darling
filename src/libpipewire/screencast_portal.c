@@ -686,6 +686,16 @@ int darling_screencast_session_fd(const struct darling_screencast_session* sessi
 	return session ? session->fd : -1;
 }
 
+int darling_screencast_session_take_fd(struct darling_screencast_session* session)
+{
+	int fd = session->fd;
+
+	session->fd = -1;
+	if (fd < 0)
+		open_remote(&session->api, session->connection, session->handle, &fd);
+	return fd;
+}
+
 const struct darling_screencast_stream* darling_screencast_session_streams(
 	const struct darling_screencast_session* session, uint32_t* count)
 {

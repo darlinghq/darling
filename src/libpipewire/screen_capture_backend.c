@@ -127,12 +127,19 @@ static struct darling_screencast_portal_api portal_api_for(int timeout_ms)
 	return api;
 }
 
+/* Without a PipeWire daemon there is nothing to capture into. A program that has no runtime directory cannot look for
+ * one, but needs none of its own either: the portal gives it a connection. */
+static int daemon_is_missing(void)
+{
+	return getenv("XDG_RUNTIME_DIR") != NULL && !darling_pw_can_connect();
+}
+
 int darling_screen_capture_available(void)
 {
 	struct darling_screencast_portal_api api = portal_api_for(PROBE_TIMEOUT_MS);
 	uint32_t sources = 0;
 
-	if (!api.dbus || !darling_pw_can_connect())
+	if (!api.dbus || daemon_is_missing())
 		return 0;
 	return darling_screencast_portal_properties(&api, &sources, NULL, NULL)
 		== DARLING_SCREENCAST_OK && sources != 0;
@@ -180,9 +187,8 @@ static int ensure_portal_session(int show_cursor)
 		return 0;
 	if (!api.dbus)
 		return -ENODEV;
-	/* Without a PipeWire daemon there is nothing to capture into; do not put a
-	 * consent dialog in front of the user for a stream that cannot start. */
-	if (!darling_pw_can_connect())
+	/* Do not put a consent dialog in front of the user for a stream that cannot start. */
+	if (daemon_is_missing())
 		return -ENODEV;
 
 	if (darling_screencast_portal_properties(&api, &source_types, &cursor_modes, NULL)
@@ -404,11 +410,11 @@ int darling_screen_capture_open(int32_t x, int32_t y, uint32_t width, uint32_t h
 	stream = &portal_sessions[show_cursor ? 1 : 0].streams[index];
 	node_id = stream->node_id;
 	count = portal_sessions[show_cursor ? 1 : 0].count;
-	fd = dup(darling_screencast_session_fd(portal_sessions[show_cursor ? 1 : 0].session));
+	fd = darling_screencast_session_take_fd(portal_sessions[show_cursor ? 1 : 0].session);
 	pthread_mutex_unlock(&portal_mutex);
 
 	if (fd < 0)
-		return -errno;
+		return -EIO;
 	if (index >= count)
 	{
 		close(fd);
