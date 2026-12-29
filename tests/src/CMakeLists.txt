@@ -5125,14 +5125,14 @@ endif()
 # QuickDraw cursors: the image made for the window system, in both byte orders (QuickDraw cursors are 32-bit only)
 if (TARGET ApplicationServices_i386)
 	add_darling_executable(qd_cursor_image_i386 ARCHS i386 SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/qd_cursor_image.c)
-	target_link_libraries(qd_cursor_image_i386 system objc ApplicationServices)
+	target_link_libraries(qd_cursor_image_i386 system objc ApplicationServices CoreServices)
 	add_test(NAME qd_cursor_image_i386 COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:qd_cursor_image_i386>)
 endif()
 if (DARLING_PPC AND TARGET ApplicationServices_ppc)
 	darling_ppc_executable(qd_cursor_image_ppc
 		SOURCES qd_cursor_image.c
 		START_FILE crt1.10.5
-		LIBRARIES ApplicationServices objc system)
+		LIBRARIES ApplicationServices CoreServices objc system)
 	add_custom_target(qd_cursor_image_ppc_build ALL)
 	add_dependencies(qd_cursor_image_ppc_build qd_cursor_image_ppc_ppc)
 	add_test(NAME qd_cursor_image_ppc COMMAND ${DARLING_TEST_RUNNER}
