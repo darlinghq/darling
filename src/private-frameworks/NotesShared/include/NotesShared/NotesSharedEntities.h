@@ -45,6 +45,7 @@ __attribute__((visibility("default")))
 __attribute__((visibility("default")))
 @interface ICAttachment : ICBaseAttachment
 + (NSPredicate *)predicateForAllPaperKitBackedAttachments;
++ (NSPredicate *)predicateForAttachmentBrowserWithContext:(NSManagedObjectContext *)context;
 + (void)enumerateAttachmentsInContext:(NSManagedObjectContext *)context
                             batchSize:(NSUInteger)batchSize
                           visibleOnly:(BOOL)visibleOnly

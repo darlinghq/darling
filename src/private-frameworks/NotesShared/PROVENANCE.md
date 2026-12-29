@@ -179,3 +179,4 @@ Added from the list of methods that Notes was seen to call in a guest run. The n
 | `defaultAccountInContext:`, `localAccountInContext:` (`ICAccount`), `noteWithUUID:context:`, `newEmptyNoteWithUUID:folder:` (`ICNote`), `accountToAddSmartFolderWithModernContext:`, `defaultAccountWithHTMLNoteContext:` (`ICDefaultAccountUtilities`), `legacyAccountForPrimaryICloudAccountWithContext:` (`ICLegacyAccountUtilities`) | GUESS: `nil` (no note storage wired) |
 | `allActiveAccountsInContextSortedByAccountType:` (`ICAccount`) | GUESS: empty array (no note storage wired) |
 | `isSubscribedToMentionNotificationsForAccount:` (`ICCloudNotificationsController`) | GUESS: `NO` |
+| `predicateForAttachmentBrowserWithContext:` (`ICAttachment`) | GUESS: `[NSPredicate predicateWithValue:NO]` (no note storage wired) |

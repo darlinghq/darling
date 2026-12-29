@@ -110,6 +110,12 @@
 	return [NSPredicate predicateWithValue:NO];
 }
 
++ (NSPredicate *)predicateForAttachmentBrowserWithContext:(NSManagedObjectContext *)context
+{
+	(void)context;
+	return [NSPredicate predicateWithValue:NO];
+}
+
 + (void)enumerateAttachmentsInContext:(NSManagedObjectContext *)context
                             batchSize:(NSUInteger)batchSize
                           visibleOnly:(BOOL)visibleOnly

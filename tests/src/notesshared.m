@@ -228,6 +228,8 @@ static void checkMethods(void)
 	expect([[ICAccount allActiveAccountsInContextSortedByAccountType:workerCtx] isEqual:[NSArray array]], "no sorted active accounts");
 	expect(![ICNote containsUnduplicatableNotes:nil] && ![ICNote containsUnduplicatableNotes:[NSArray array]], "no unduplicatable notes");
 	expect([ICNote noteWithUUID:@"u" context:workerCtx] == nil && [ICNote newEmptyNoteWithUUID:@"u" folder:nil] == nil, "no note lookup or creation without store");
+	NSPredicate *attBrowserPred = [ICAttachment predicateForAttachmentBrowserWithContext:workerCtx];
+	expect(attBrowserPred != nil && ![attBrowserPred evaluateWithObject:[[[NSObject alloc] init] autorelease]], "attachment browser predicate evaluates false without store");
 	Fault *no = [[[Fault alloc] init] autorelease];
 	Fault *yes = [[[Fault alloc] init] autorelease];
 	yes->fault = YES;
