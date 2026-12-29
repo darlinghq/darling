@@ -119,7 +119,7 @@ def macho_architectures(path):
                 for _ in range(count):
                     entry = handle.read(entry_size)
                     if len(entry) < entry_size:
-                        break
+                        return None
                     cpu = struct.unpack((">" if byte_order == "big" else "<") + "I", entry[:4])[0]
                     name = CPU_TYPES.get(cpu)
                     if name is not None and name not in names:
