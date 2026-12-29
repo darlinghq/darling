@@ -35,7 +35,7 @@ void ObscureCursor(void)
 // What the image of a cursor looks like at 16 by 16: premultiplied RGBA pixels
 static CGImageRef imageOfCursor(const Cursor *c)
 {
-	static const uint32_t kBlack = 0xFF000000, kWhite = 0xFFFFFFFF;  // as little-endian ABGR-ordered words below
+	static const uint32_t kBlack = 0xFF000000, kWhite = 0xFFFFFFFF;  // ARGB in host byte order, as the context below reads it
 	uint32_t pixels[16 * 16];
 	for (int y = 0; y < 16; y++) {
 		unsigned short data = (unsigned short) c->data[y], mask = (unsigned short) c->mask[y];
@@ -50,7 +50,7 @@ static CGImageRef imageOfCursor(const Cursor *c)
 		}
 	}
 	CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
-	CGContextRef context = CGBitmapContextCreate(pixels, 16, 16, 8, 16 * 4, space, kCGBitmapByteOrder32Little | kCGImageAlphaPremultipliedFirst);
+	CGContextRef context = CGBitmapContextCreate(pixels, 16, 16, 8, 16 * 4, space, kCGBitmapByteOrder32Host | kCGImageAlphaPremultipliedFirst);
 	CGColorSpaceRelease(space);
 	if (!context)
 		return NULL;
@@ -288,7 +288,7 @@ void SetCCursor(CCrsrHandle cCrsr)
 	pthread_mutex_unlock(&g_cursorLock);
 	if (!cursor) {
 		CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
-		CGContextRef context = CGBitmapContextCreate(pixels, 16, 16, 8, 16 * 4, space, kCGBitmapByteOrder32Little | kCGImageAlphaPremultipliedFirst);
+		CGContextRef context = CGBitmapContextCreate(pixels, 16, 16, 8, 16 * 4, space, kCGBitmapByteOrder32Host | kCGImageAlphaPremultipliedFirst);
 		CGColorSpaceRelease(space);
 		if (!context)
 			return;

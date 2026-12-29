@@ -2926,6 +2926,245 @@ static void test_single_step(void)
 	darling_emu_arm64_destroy_process(process);
 }
 
+// Breakpoint and watchpoint registers: what each kind of instruction accesses, one case per encoding.
+enum { LOAD = 1, STORE = 2 };
+#define WATCH_BASE 0x7000100000ull
+#define WATCH_STACK 0x7000200000ull
+static const struct {
+	uint32_t instruction;
+	uint64_t address;
+	uint32_t size;
+	int access;
+} debug_accesses[] = {
+#define BASE WATCH_BASE
+#define STACK WATCH_STACK
+	{0xf9400040, BASE, 8, LOAD}, // ldr x0, [x2]
+	{0xf9002040, BASE + 64, 8, STORE}, // str x0, [x2, #64]
+	{0x39400c40, BASE + 3, 1, LOAD}, // ldrb w0, [x2, #3]
+	{0x79000c40, BASE + 6, 2, STORE}, // strh w0, [x2, #6]
+	{0xb9800440, BASE + 4, 4, LOAD}, // ldrsw x0, [x2, #4]
+	{0x38dfb040, BASE - 5, 1, LOAD}, // ldrsb w0, [x2, #-5]
+	{0xb81f9040, BASE - 7, 4, STORE}, // stur w0, [x2, #-7]
+	{0xf8410440, BASE, 8, LOAD}, // ldr x0, [x2], #16
+	{0xf81f0c40, BASE - 16, 8, STORE}, // str x0, [x2, #-16]!
+	{0xf8408840, BASE + 8, 8, LOAD}, // ldtr x0, [x2, #8]
+	{0x38009840, BASE + 9, 1, STORE}, // sttrb w0, [x2, #9]
+	{0xf8636840, BASE - 24, 8, LOAD}, // ldr x0, [x2, x3]
+	{0xf8637840, BASE - 192, 8, LOAD}, // ldr x0, [x2, x3, lsl #3]
+	{0xb8245840, BASE + 48, 4, STORE}, // str w0, [x2, w4, uxtw #2]
+	{0x7865d840, BASE - 32, 2, LOAD}, // ldrh w0, [x2, w5, sxtw #1]
+	{0x3823e840, BASE - 24, 1, STORE}, // strb w0, [x2, x3, sxtx]
+	{0xf94013e0, STACK + 32, 8, LOAD}, // ldr x0, [sp, #32]
+	{0xa9bf07e0, STACK - 16, 16, STORE}, // stp x0, x1, [sp, #-16]!
+	{0xa8c107e0, STACK, 16, LOAD}, // ldp x0, x1, [sp], #16
+	{0x297f0440, BASE - 8, 8, LOAD}, // ldp w0, w1, [x2, #-8]
+	{0x69410440, BASE + 8, 8, LOAD}, // ldpsw x0, x1, [x2, #8]
+	{0xa8020440, BASE + 32, 16, STORE}, // stnp x0, x1, [x2, #32]
+	{0xac420440, BASE + 64, 32, LOAD}, // ldnp q0, q1, [x2, #64]
+	{0x6d008440, BASE + 8, 16, STORE}, // stp d0, d1, [x2, #8]
+	{0x2d408440, BASE + 4, 8, LOAD}, // ldp s0, s1, [x2, #4]
+	{0xadbf0440, BASE - 32, 32, STORE}, // stp q0, q1, [x2, #-32]!
+	{0x3dc00440, BASE + 16, 16, LOAD}, // ldr q0, [x2, #16]
+	{0x3c9ff040, BASE - 1, 16, STORE}, // stur q0, [x2, #-1]
+	{0xfd400440, BASE + 8, 8, LOAD}, // ldr d0, [x2, #8]
+	{0x3d000440, BASE + 1, 1, STORE}, // str b0, [x2, #1]
+	{0x7c236840, BASE - 24, 2, STORE}, // str h0, [x2, x3]
+	{0x3ce37840, BASE - 384, 16, LOAD}, // ldr q0, [x2, x3, lsl #4]
+	{0x58000080, CODE + 16, 8, LOAD}, // ldr x0, .+16
+	{0x18ffffc0, CODE - 8, 4, LOAD}, // ldr w0, .-8
+	{0x98000020, CODE + 4, 4, LOAD}, // ldrsw x0, .+4
+	{0x9c000100, CODE + 32, 16, LOAD}, // ldr q0, .+32
+	{0x5c000040, CODE + 8, 8, LOAD}, // ldr d0, .+8
+	{0x4c407040, BASE, 16, LOAD}, // ld1 {v0.16b}, [x2]
+	{0x0c9fa040, BASE, 16, STORE}, // st1 {v0.8b, v1.8b}, [x2], #16
+	{0x4c406c40, BASE, 48, LOAD}, // ld1 {v0.2d, v1.2d, v2.2d}, [x2]
+	{0x4c9f2840, BASE, 64, STORE}, // st1 {v0.4s, v1.4s, v2.4s, v3.4s}, [x2], #64
+	{0x4c408840, BASE, 32, LOAD}, // ld2 {v0.4s, v1.4s}, [x2]
+	{0x0c834040, BASE, 24, STORE}, // st3 {v0.8b, v1.8b, v2.8b}, [x2], x3
+	{0x4c400040, BASE, 64, LOAD}, // ld4 {v0.16b, v1.16b, v2.16b, v3.16b}, [x2]
+	{0x0d401440, BASE, 1, LOAD}, // ld1 {v0.b}[5], [x2]
+	{0x0d005840, BASE, 2, STORE}, // st1 {v0.h}[3], [x2]
+	{0x4ddf8040, BASE, 4, LOAD}, // ld1 {v0.s}[2], [x2], #4
+	{0x4d008440, BASE, 8, STORE}, // st1 {v0.d}[1], [x2]
+	{0x0d609040, BASE, 8, LOAD}, // ld2 {v0.s, v1.s}[1], [x2]
+	{0x0d006840, BASE, 6, STORE}, // st3 {v0.h, v1.h, v2.h}[1], [x2]
+	{0x4d60a440, BASE, 32, LOAD}, // ld4 {v0.d, v1.d, v2.d, v3.d}[1], [x2]
+	{0x4d40c840, BASE, 4, LOAD}, // ld1r {v0.4s}, [x2]
+	{0x4d60cc40, BASE, 16, LOAD}, // ld2r {v0.2d, v1.2d}, [x2]
+	{0x0d40e040, BASE, 3, LOAD}, // ld3r {v0.8b, v1.8b, v2.8b}, [x2]
+	{0x0d60e440, BASE, 8, LOAD}, // ld4r {v0.4h, v1.4h, v2.4h, v3.4h}, [x2]
+	{0xc85f7c40, BASE, 8, LOAD}, // ldxr x0, [x2]
+	{0x085ffc40, BASE, 1, LOAD}, // ldaxrb w0, [x2]
+	{0x88067c40, BASE, 4, STORE}, // stxr w6, w0, [x2]
+	{0x4806fc40, BASE, 2, STORE}, // stlxrh w6, w0, [x2]
+	{0xc87f0440, BASE, 16, LOAD}, // ldxp x0, x1, [x2]
+	{0x887f8440, BASE, 8, LOAD}, // ldaxp w0, w1, [x2]
+	{0xc8260440, BASE, 16, STORE}, // stxp w6, x0, x1, [x2]
+	{0x88268440, BASE, 8, STORE}, // stlxp w6, w0, w1, [x2]
+	{0xc8dffc40, BASE, 8, LOAD}, // ldar x0, [x2]
+	{0x089ffc40, BASE, 1, STORE}, // stlrb w0, [x2]
+	{0x88df7c40, BASE, 4, LOAD}, // ldlar w0, [x2]
+	{0xc89f7c40, BASE, 8, STORE}, // stllr x0, [x2]
+	{0xb8bfc040, BASE, 4, LOAD}, // ldapr w0, [x2]
+	{0xd95f7040, BASE - 9, 8, LOAD}, // ldapur x0, [x2, #-9]
+	{0x59005040, BASE + 5, 2, STORE}, // stlurh w0, [x2, #5]
+	{0x19801040, BASE + 1, 1, LOAD}, // ldapursb x0, [x2, #1]
+	{0xc8a07c41, BASE, 8, LOAD | STORE}, // cas x0, x1, [x2]
+	{0x08e0fc41, BASE, 1, LOAD | STORE}, // casalb w0, w1, [x2]
+	{0x48207c46, BASE, 16, LOAD | STORE}, // casp x0, x1, x6, x7, [x2]
+	{0x0860fc46, BASE, 8, LOAD | STORE}, // caspal w0, w1, w6, w7, [x2]
+	{0xf8208041, BASE, 8, LOAD | STORE}, // swp x0, x1, [x2]
+	{0x78e08041, BASE, 2, LOAD | STORE}, // swpalh w0, w1, [x2]
+	{0xb8200041, BASE, 4, LOAD | STORE}, // ldadd w0, w1, [x2]
+	{0xf820305f, BASE, 8, LOAD | STORE}, // stset x0, [x2]
+	{0x38e06041, BASE, 1, LOAD | STORE}, // ldumaxalb w0, w1, [x2]
+	{0xf87ff440, BASE - 8, 8, LOAD}, // ldraa x0, [x2, #-8]
+	{0xf8bffc40, BASE + 4088, 8, LOAD}, // ldrab x0, [x2, #4088]!
+	{0xd50b7428, BASE, 64, STORE}, // dc zva, x8
+	{0xf9800040, BASE, 0, 0}, // prfm pldl1keep, [x2]
+	{0xf89ff040, BASE, 0, 0}, // prfum pldl1keep, [x2, #-1]
+	{0xd8000040, BASE, 0, 0}, // prfm pldl1keep, .+8
+	{0xd50b7b22, BASE, 0, 0}, // dc cvau, x2
+	{0x91002040, BASE, 0, 0}, // add x0, x2, #8
+	{0x1e622820, BASE, 0, 0}, // fadd d0, d1, d2
+	{0xd61f0040, BASE, 0, 0}, // br x2
+	{0xd503201f, BASE, 0, 0}, // nop
+#undef BASE
+#undef STACK
+};
+
+static struct darling_emu_arm64_debug_registers watch_byte(uint64_t address, int access)
+{
+	struct darling_emu_arm64_debug_registers registers = {0};
+	registers.wvr[3] = address & ~7ull;
+	registers.wcr[3] = 1 | (2 << 1) | access << 3 | 1ull << (5 + (address & 7));
+	return registers;
+}
+
+static struct darling_emu_arm64_state debug_state(uint64_t tag)
+{
+	return (struct darling_emu_arm64_state){
+		.pc = CODE, .sp = WATCH_STACK, .pstate = DARLING_EMU_ARM64_PSTATE_DEBUG | DARLING_EMU_ARM64_PSTATE_SS,
+		.x = {[2] = WATCH_BASE | tag, [3] = (uint64_t)-24, [4] = 0xffffffff0000000cull, [5] = 0xfffffff0u,
+			[8] = WATCH_BASE + 35},
+	};
+}
+
+static void test_debug_registers(void)
+{
+	struct memory memory = {0};
+	const struct darling_emu_arm64_memory callbacks = {
+		.context = &memory, .read = read_memory, .write = write_memory, .compare_exchange = compare_exchange,
+	};
+	struct darling_emu_arm64_process* process = darling_emu_arm64_create_process(1, code_flags, 0);
+	CHECK(process);
+	struct darling_emu_arm64* cpu = darling_emu_arm64_create(process, &callbacks);
+	CHECK(cpu);
+	struct darling_emu_arm64_debug_registers registers;
+	struct darling_emu_arm64_state state;
+	struct darling_emu_arm64_exit stop;
+
+	for (size_t i = 0; i < sizeof(debug_accesses) / sizeof(debug_accesses[0]); ++i) {
+		const uint64_t first = debug_accesses[i].address, last = first + debug_accesses[i].size - 1;
+		const int access = debug_accesses[i].access;
+		memory.code[0] = debug_accesses[i].instruction;
+		darling_emu_arm64_invalidate(process, CODE, 4);
+		if (!access) {
+			// watched: the 2 GiB around the base
+			registers = (struct darling_emu_arm64_debug_registers){.wvr = {WATCH_BASE}, .wcr = {31ull << 24 | 0x1ffd}};
+			darling_emu_arm64_set_debug_registers(cpu, &registers);
+			state = debug_state(0);
+			CHECK(darling_emu_arm64_run(cpu, &state).reason != DARLING_EMU_ARM64_DEBUG_HIT);
+			continue;
+		}
+		const uint64_t bytes[] = {first - 1, first, last, last + 1};
+		for (int j = 0; j < 4; ++j) {
+			const bool inside = j == 1 || j == 2;
+			for (int kind = LOAD; kind <= (LOAD | STORE); ++kind) {
+				registers = watch_byte(bytes[j], kind);
+				darling_emu_arm64_set_debug_registers(cpu, &registers);
+				state = debug_state(j == 1 ? 0xab00000000000000ull : 0);
+				const struct darling_emu_arm64_state before = state;
+				stop = darling_emu_arm64_run(cpu, &state);
+				if (inside && (kind & access)) {
+					CHECK(stop.reason == DARLING_EMU_ARM64_DEBUG_HIT && stop.address == bytes[j]);
+					// nothing has happened yet, and the step is still to be done
+					CHECK(memcmp(&state, &before, sizeof(state)) == 0);
+				} else {
+					CHECK(stop.reason != DARLING_EMU_ARM64_DEBUG_HIT);
+				}
+			}
+		}
+	}
+
+	const uint32_t code[] = {
+		0x91000400, // add x0, x0, #1
+		0xf9400041, // ldr x1, [x2]
+		0xf9000043, // str x3, [x2]
+		0xd1000484, // sub x4, x4, #1
+		0xb5ffff84, // cbnz x4, -16
+		0xd4000001, // svc #0
+	};
+	memcpy(memory.code, code, sizeof(code));
+	darling_emu_arm64_invalidate(process, CODE, sizeof(code));
+	const struct darling_emu_arm64_state start = {
+		.pc = CODE, .x = {0, 0, DATA, 9, 3}, .pstate = DARLING_EMU_ARM64_PSTATE_DEBUG,
+	};
+	atomic_store(&memory.data, 5);
+
+	// the last breakpoint register, and a store watchpoint next to it
+	registers = (struct darling_emu_arm64_debug_registers){
+		.bvr = {[15] = CODE + 12}, .bcr = {[15] = 0x1e5},
+		.wvr = {[7] = DATA}, .wcr = {[7] = 1 | STORE << 3 | 0xff << 5},
+	};
+	darling_emu_arm64_set_debug_registers(cpu, &registers);
+	state = start;
+	stop = darling_emu_arm64_run(cpu, &state);
+	CHECK(stop.reason == DARLING_EMU_ARM64_DEBUG_HIT && stop.address == DATA && state.pc == CODE + 8);
+	CHECK(state.x[0] == 1 && state.x[1] == 5 && atomic_load(&memory.data) == 5);
+	CHECK(state.pstate & DARLING_EMU_ARM64_PSTATE_DEBUG);
+	// still armed: it hits again without having run the store
+	CHECK(darling_emu_arm64_run(cpu, &state).address == DATA && atomic_load(&memory.data) == 5);
+	registers.wcr[7] &= ~1ull;
+	darling_emu_arm64_set_debug_registers(cpu, &registers);
+	stop = darling_emu_arm64_run(cpu, &state);
+	CHECK(stop.reason == DARLING_EMU_ARM64_DEBUG_HIT && stop.address == CODE + 12 && state.pc == CODE + 12);
+	CHECK(atomic_load(&memory.data) == 9);
+
+	// nothing of the program is hit: it runs to its end, supervisor call included, and stays armed
+	registers = watch_byte(DATA + 8, LOAD | STORE);
+	darling_emu_arm64_set_debug_registers(cpu, &registers);
+	state = start;
+	stop = darling_emu_arm64_run(cpu, &state);
+	CHECK(stop.reason == DARLING_EMU_ARM64_SVC && state.x[0] == 3 && state.pc == CODE + 24);
+	CHECK(state.pstate & DARLING_EMU_ARM64_PSTATE_DEBUG);
+
+	// the registers do nothing in a state without the bit
+	registers = watch_byte(DATA, LOAD | STORE);
+	darling_emu_arm64_set_debug_registers(cpu, &registers);
+	state = start;
+	state.pstate = 0;
+	CHECK(darling_emu_arm64_run(cpu, &state).reason == DARLING_EMU_ARM64_SVC && state.x[0] == 3 && !state.pstate);
+	// and the bit does nothing without an enabled register
+	registers = (struct darling_emu_arm64_debug_registers){.bvr = {CODE}, .wvr = {DATA}, .wcr = {0xff << 5}};
+	darling_emu_arm64_set_debug_registers(cpu, &registers);
+	state = start;
+	CHECK(darling_emu_arm64_run(cpu, &state).reason == DARLING_EMU_ARM64_SVC && state.x[0] == 3);
+
+	// byte address select: from the word that wvr names, and with a gap
+	registers = (struct darling_emu_arm64_debug_registers){.wvr = {DATA + 4}, .wcr = {1 | LOAD << 3 | 0xf4 << 5}};
+	darling_emu_arm64_set_debug_registers(cpu, &registers);
+	state = start;
+	CHECK(darling_emu_arm64_run(cpu, &state).address == DATA + 6);
+	registers = (struct darling_emu_arm64_debug_registers){.wvr = {DATA}, .wcr = {1 | LOAD << 3 | 0x88 << 5}};
+	darling_emu_arm64_set_debug_registers(cpu, &registers);
+	state = start;
+	CHECK(darling_emu_arm64_run(cpu, &state).address == DATA + 3);
+
+	darling_emu_arm64_destroy(cpu);
+	darling_emu_arm64_destroy_process(process);
+}
+
 int main(void)
 {
 	// The program's fault handlers come first; the backend's handler chains to them (DARLING_EMU_ARM64_DIRECT_MEMORY).
@@ -2943,9 +3182,11 @@ int main(void)
 	code_flags = 0;
 	test_process();
 	test_single_step();
+	test_debug_registers();
 	code_flags = DARLING_EMU_ARM64_PRIVATE_CODE;
 	test_process();
 	test_single_step();
+	test_debug_registers();
 	test_persistent_cache();
 	test_persistent_cache_partial_remap();
 	test_aot_translations();
