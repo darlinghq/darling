@@ -151,7 +151,8 @@ static int seek(const struct disk *disk, const struct place *place)
 
 /* QUIRK: when a track has a sector more than once, the copy that passes the head next is read, so reads that follow each other get the copies in
    turn. Not documented. Evidence: inference, approved by the maintainer, not observed on a Mac: a driver that waits for a sector's address
-   field sees the copies in the order of the rotation. OS versions: not known.
+   field sees the copies in the order of the rotation. The driver of the emulator PCE (https://www.hampa.ch/pce/) also gives the copies in turn,
+   one per read; that shows how another project does it, not what a Mac did. OS versions: not known.
    Tests: tests/m68k-classic/check_floppy.c ("the copy that passes first" to "sector 5 lies between them"), tests/m68k-classic/floppy1.
    The entries are given from the one that passes the head next, for one revolution, as offsets in floppy.track; returns their number. */
 static unsigned entries_from_head(const struct disk *disk, uint32_t *entries)
@@ -190,7 +191,8 @@ static int16_t data_field_error(const uint8_t *entry)
 
 /* QUIRK: the bytes and tags of a sector that is answered with an error (badDCksum, badDBtSlp) are in the program's buffers, but ioActCount does
    not count them. Not documented. Evidence: inference, approved by the maintainer, not observed on a Mac: the checksum follows the data on
-   the disk, so the driver knows of the error only when it has read them. OS versions: not known.
+   the disk, so the driver knows of the error only when it has read them. The drivers of other emulators do not settle it: PCE leaves the
+   buffer as it was, none of them reports a bad checksum as such. OS versions: not known.
    Tests: tests/m68k-classic/check_floppy.c ("the data checksum", "the bytes are in the buffer"), tests/m68k-classic/floppy1 */
 static int delivers_damaged_data(const uint8_t *entry)
 {
@@ -199,7 +201,8 @@ static int delivers_damaged_data(const uint8_t *entry)
 
 /* QUIRK: a sector that cannot be read is tried once for each of its copies on the track; every failed try is a soft error in DrvSts. The number of
    tries is not documented. Evidence: inference, approved by the maintainer, not observed on a Mac: DrvSts counts soft errors, the ones that a
-   retry gets over, so the driver retries, and the same copy of a recorded disk is the same at the next try. OS versions: not known.
+   retry gets over, so the driver retries, and the same copy of a recorded disk is the same at the next try. The drivers of the emulators
+   Basilisk II, Mini vMac and PCE try once and count nothing, so they do not help. OS versions: not known.
    Tests: tests/m68k-classic/check_floppy.c ("one soft error", "a bad copy first", "both bad"), tests/m68k-classic/floppy1 */
 static int tries_again(unsigned next, unsigned entries)
 {
