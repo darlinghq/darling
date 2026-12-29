@@ -16,9 +16,41 @@ static void expect(BOOL ok, const char *what)
 	}
 }
 
+static void checkMethods(void)
+{
+	expect([[ICTextStyle defaultTextStyles] isEqual:[NSArray array]], "default text styles");
+	expect([ICMentionNotificationController sharedController] != nil && [ICMentionNotificationController sharedController] == [ICMentionNotificationController sharedController], "mention notification controller");
+	expect([ICCollaborationController sharedInstance] != nil && [ICCollaborationController sharedInstance] == [ICCollaborationController sharedInstance], "collaboration controller");
+	expect([ICAttachmentPreviewGenerator sharedGenerator] != nil && [ICAttachmentPreviewGenerator sharedGenerator] == [ICAttachmentPreviewGenerator sharedGenerator], "preview generator");
+
+	ICNoteSectionIdentifier *section = [[[ICNoteSectionIdentifier alloc] initWithNoteSectionType:3] autorelease];
+	expect([[section valueForKey:@"noteSectionType"] integerValue] == 3, "section type is kept");
+	id context = [[[NSObject alloc] init] autorelease];
+	id indexer = [[[ICInvitationsCoreDataIndexer alloc] initWithModernManagedObjectContext:context sectionIdentifier:section] autorelease];
+	expect([indexer valueForKey:@"modernManagedObjectContext"] == context && [indexer valueForKey:@"sectionIdentifier"] == section, "indexer arguments are kept");
+	id controller = [[[ICManagedObjectContextChangeController alloc] initWithDelegate:section] autorelease];
+	expect([controller valueForKey:@"delegate"] == section, "delegate is kept");
+
+	NSFont *font = [NSFont systemFontOfSize:12];
+	NSFontManager *fonts = [NSFontManager sharedFontManager];
+	expect([fonts isKindOfClass:[ICMFontManager class]], "shared font manager class");
+	expect([fonts convertFont:font toHaveTrait:NSBoldFontMask] != nil, "font trait");
+	expect([font ic_fontWithSingleLineA] == font, "single line a");
+	[NSImage ic_cacheSystemImages];
+
+	ICCollapsibleActivityView *view = [[[NSClassFromString(@"ICCollapsibleActivityView") alloc] initWithFrame:NSMakeRect(0, 0, 10, 10)] autorelease];
+	expect([view isKindOfClass:[NSView class]] && !view.collapsed && !view.hidden, "collapsible view starts shown");
+	view.collapsed = YES;
+	expect(view.collapsed && view.hidden, "collapsed view is hidden");
+	view.collapsed = NO;
+	expect(!view.collapsed && !view.hidden, "expanded view is shown");
+}
+
 int main(void)
 {
 	@autoreleasepool {
+		// Before anything makes the shared manager.
+		[NSFontManager setFontManagerFactory:[ICMFontManager class]];
 		expect([ICAccessibilityElementToFocusForLayoutChangeKey isEqualToString:@"ICAccessibilityElementToFocusForLayoutChangeKey"], "ICAccessibilityElementToFocusForLayoutChangeKey");
 		expect(ICAccessibilityPostAnnouncementNotification() == NULL, "ICAccessibilityPostAnnouncementNotification");
 		expect(ICAccessibilityPostHighPriorityAnnouncementNotification() == NULL, "ICAccessibilityPostHighPriorityAnnouncementNotification");
@@ -93,7 +125,7 @@ int main(void)
 		expect([ICLongRunningTaskController superclass] == [NSObject class], "ICLongRunningTaskController superclass");
 		expect([ICMAlertSheetTouchBarController superclass] == [NSObject class], "ICMAlertSheetTouchBarController superclass");
 		expect([ICMDatePickerDebugWindowController superclass] == [NSWindowController class], "ICMDatePickerDebugWindowController superclass");
-		expect([ICMFontManager superclass] == [NSObject class], "ICMFontManager superclass");
+		expect([ICMFontManager superclass] == [NSFontManager class], "ICMFontManager superclass");
 		expect([ICMProgressWindowController superclass] == [NSWindowController class], "ICMProgressWindowController superclass");
 		expect([ICMWindow superclass] == [NSWindow class], "ICMWindow superclass");
 		expect([ICMZoomController superclass] == [NSObject class], "ICMZoomController superclass");
@@ -139,6 +171,7 @@ int main(void)
 		expect([joined isEqualToString:@"a, b"], "accessibility string");
 		expect([ICTintColorForICFilterType(0) isEqual:[NSColor controlAccentColor]], "tint color");
 		expect(ICAccessibilityNeedsAccessibilityElements() == NO, "accessibility elements");
+		checkMethods();
 	}
 	return failures ? 1 : 0;
 }

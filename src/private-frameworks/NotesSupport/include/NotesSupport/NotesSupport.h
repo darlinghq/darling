@@ -115,8 +115,13 @@ typedef NS_ENUM(NSInteger, ICIndexState) {
 
 @interface ICSelectorDelayer : NSObject
 - (instancetype)initWithTarget:(id)target selector:(SEL)selector delay:(NSTimeInterval)delay;
-/* Sends the selector once, `delay` after the last request.
- * The target is kept alive until then. */
+- (instancetype)initWithTarget:(id)target
+                      selector:(SEL)selector
+                         delay:(NSTimeInterval)delay
+   waitToFireUntilRequestsStop:(BOOL)waitToFireUntilRequestsStop
+              callOnMainThread:(BOOL)callOnMainThread;
+/* Sends the selector once, `delay` after the last request, or after the first one
+ * if the delayer does not wait for requests to stop. The target is kept alive until then. */
 - (void)requestFire;
 @end
 
@@ -124,15 +129,22 @@ typedef NS_ENUM(NSInteger, ICIndexState) {
 @interface ICNoCopyDictionary : NSMutableDictionary
 @end
 
-/* The methods of these classes are not known. */
+/* Only the methods that Notes was seen to call are declared. */
 
 @interface ICAccountUtilities : NSObject
 @end
 @interface ICAppGroupDefaults : NSObject
++ (NSUserDefaults *)sharedAppGroupDefaults;
 @end
 @interface ICArchive : NSObject
++ (NSString *)userDefaultsKey;
 @end
 @interface ICAssert : NSObject
++ (void)handleFailedAssertWithCondition:(const void *)condition
+                           functionName:(const void *)functionName
+                          simulateCrash:(BOOL)simulateCrash
+                              showAlert:(BOOL)showAlert
+                                 format:(NSString *)format, ...;
 @end
 @interface ICBaseSearchIndexerDataSource : NSObject
 @end
@@ -145,10 +157,14 @@ typedef NS_ENUM(NSInteger, ICIndexState) {
 @interface ICIndexerStateHandler : NSObject
 @end
 @interface ICLaunchConfiguration : NSObject
++ (instancetype)currentConfiguration;
 @end
 @interface ICModelAvailabilityManager : NSObject
++ (instancetype)sharedInstance;
 @end
 @interface ICNoteListSortUtilities : NSObject
++ (void)upgradeLegacySortTypeToNewSortTypeIfNecessary;
++ (NSArray *)sortDescriptorsForCurrentTypeIncludingPinnedNotes:(BOOL)includingPinnedNotes;
 @end
 @interface ICNoteSnippetUtilities : NSObject
 @end
@@ -157,14 +173,26 @@ typedef NS_ENUM(NSInteger, ICIndexState) {
 @interface ICPersistenceConfiguration : NSObject
 @end
 @interface ICReachability : NSObject
++ (instancetype)sharedReachabilityForInternetConnection;
 @end
 @interface ICSearchIndexer : NSObject
 @end
 @interface ICSettingsUtilities : NSObject
++ (void)synchronizeSettingsWithUserDefaultsForKeys:(id)keys;
 @end
 @interface ICStateHandler : NSObject
 @end
 @interface ICUtilities : NSObject
 @end
 @interface ICWidget : NSObject
++ (instancetype)sharedWidget;
+@end
+
+@interface NSObject (ICObservation)
+- (void)ic_addObserver:(NSObject *)observer forKeyPath:(NSString *)keyPath context:(void *)context;
+@end
+
+@interface NSArray (ICPassingTest)
+- (NSArray *)ic_objectsPassingTest:(BOOL (^)(id object, NSUInteger index, BOOL *stop))test;
+- (id)ic_objectPassingTest:(BOOL (^)(id object, NSUInteger index, BOOL *stop))test;
 @end

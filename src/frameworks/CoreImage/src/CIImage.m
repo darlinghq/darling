@@ -23,6 +23,7 @@
 #import <darling-stub-forwarding.h>
 #import <CoreImage/CIColor.h>
 #import "CIImageNode.h"
+#import "CIPlanarBuffer.h"
 #include <math.h>
 
 // The most pixels a side of a computed image may have to be kept as a CGImage.
@@ -56,16 +57,23 @@ NSString *const kCIImageColorSpace = @"CIImageColorSpace";
     return [[[self alloc] initWithCVPixelBuffer: pixelBuffer] autorelease];
 }
 
-/* The pixels are copied, so the buffer can be reused at once. The image is in the generic RGB space: the
-   pixel buffer's own colour attachments are not read. */
+/* 32BGRA, 420v and 420f; any other format gives nil. The pixels are copied, so the buffer can be reused at once. The
+   image is in the generic RGB space: of the buffer's colour attachments only the matrix of 4:2:0 pixels is read. */
 - (instancetype) initWithCVPixelBuffer: (CVPixelBufferRef) pixelBuffer {
 #if defined(__ppc__)
     [self release];
     return nil;
 #else
-    if (pixelBuffer == NULL || CVPixelBufferGetPixelFormatType(pixelBuffer) != kCVPixelFormatType_32BGRA) {
+    BOOL planar = pixelBuffer != NULL && CIPlanarBufferIsSupported(pixelBuffer);
+    if (pixelBuffer == NULL || (!planar && CVPixelBufferGetPixelFormatType(pixelBuffer) != kCVPixelFormatType_32BGRA)) {
         [self release];
         return nil;
+    }
+    if (planar) {
+        uint8_t *rgba = CIPlanarBufferCopyRGBA(pixelBuffer);
+        CIImageNode *node = rgba ? [CIImageNode nodeWithRGBA: rgba width: CVPixelBufferGetWidth(pixelBuffer)
+                                                      height: CVPixelBufferGetHeight(pixelBuffer)] : nil;
+        return [self _initWithNode: node];
     }
     CGImageRef image = NULL;
     CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();

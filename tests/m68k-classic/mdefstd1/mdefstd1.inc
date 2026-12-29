@@ -63,7 +63,8 @@
 	.set G_ITEM, -394		| word
 	.set G_WINDOW, -398		| long: the window the standard definition draws into
 	.set G_BOUNDS, -406		| a Rect, the window's
-	.set BELOW_A5, 408
+	.set G_OWN, -410		| long: the handle of a definition of our own
+	.set BELOW_A5, 416
 	.set ABOVE_A5, JT_OFFSET + JT_LENGTH
 	.set BLOCK_SIZE, 270		| the size of a menu record with a Str255 title
 
@@ -80,7 +81,8 @@
 	.set R_CHOOSE, 22		| the item the choose message gives for a point in the first row
 	.set R_OUTSIDE, 24		| and for a point below the menu, after that
 	.set R_DISABLED, 26		| and for the first row once the item is disabled
-	.set RECORD_SIZE, 28
+	.set R_GONE, 28			| 1: a definition that disposes of another menu returns and the menu it sizes keeps its item
+	.set RECORD_SIZE, 32
 	.set RECORD_MAGIC, 0x4D444631
 
 	.set PB_SIZE, 128

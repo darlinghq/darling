@@ -78,3 +78,11 @@ Each of these constants holds its own name, because the real value is not known:
 Types and signatures are read from the mangled names in Notes' import list. `CollaboratorStatus` keeps `participantID`; `collaboratorStatuses` is stored. The two `Bool` getters of `AuthorHighlightsUpdater` return `false`; every other member logs once and returns `nil` or nothing.
 
 GUESS: the classes are `final` with no superclass; `include/NotesEditor/NotesEditorSwiftTypes.h` declares `ICTTTextEditFilter` and `ICAuthorHighlightsController` as `NSObject` subclasses.
+
+## Methods
+
+Added from the list of methods that Notes was seen to call in a guest run. The names and the receiving classes come from that list; every argument and return type not spelled out by a name is a GUESS.
+
+| Method | Behaviour |
+|---|---|
+| `editorControllerWithIdentifier:options:` | GUESS: a new controller with an empty view, since `-view` raises without a nib; both arguments are ignored |
