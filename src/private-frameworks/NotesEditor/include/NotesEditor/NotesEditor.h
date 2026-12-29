@@ -81,6 +81,11 @@ __attribute__((visibility("default")))
 - (BOOL)canZoomReset;
 - (void)insertFile:(id)sender;
 - (void)insertAudioAttachment:(id)sender;
+- (void)closeStylePopoverIfNecessary;
+- (BOOL)isSettingNote;
+- (id)invitation;
+- (id)searchRegexFinder;
+- (void)scrollToFirstSearchMatchIfNecessaryForSearchResult:(id)result;
 @end
 
 __attribute__((visibility("default")))
@@ -97,6 +102,7 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface ICMovieController : NSObject
++ (void)pauseIfPlaying;
 @end
 
 __attribute__((visibility("default")))

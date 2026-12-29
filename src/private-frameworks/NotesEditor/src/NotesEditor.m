@@ -147,6 +147,30 @@
 {
 	(void)sender;
 }
+
+- (void)closeStylePopoverIfNecessary
+{
+}
+
+- (BOOL)isSettingNote
+{
+	return NO;
+}
+
+- (id)invitation
+{
+	return nil;
+}
+
+- (id)searchRegexFinder
+{
+	return nil;
+}
+
+- (void)scrollToFirstSearchMatchIfNecessaryForSearchResult:(id)result
+{
+	(void)result;
+}
 @end
 
 @implementation ICMOverlayScrollView
@@ -159,6 +183,9 @@
 @end
 
 @implementation ICMovieController
++ (void)pauseIfPlaying
+{
+}
 @end
 
 @implementation ICNoteBaseUserActivityState
