@@ -6056,7 +6056,9 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftAVFoundation AND TARGET swiftCoreMedia
 		set(sources "${swift_dir}/overlays/tests/${name}.swift")
 		if (name STREQUAL cloudkit_zone_results)
 			# The async calls of CKDatabase are in the CloudKit framework's Swift object, which has no module
-			# to import: the test compiles their source.
+			# to import: the test compiles their source. Its top level code then has to be in main.swift.
+			configure_file("${sources}" "${CMAKE_CURRENT_BINARY_DIR}/${name}/main.swift" COPYONLY)
+			set(sources "${CMAKE_CURRENT_BINARY_DIR}/${name}/main.swift")
 			list(APPEND sources "${CMAKE_SOURCE_DIR}/src/frameworks/CloudKit/src/CKDatabaseAsync.swift")
 		endif()
 		add_darling_swift_object(${name}_swift_test PROGRAM
