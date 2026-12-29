@@ -218,6 +218,20 @@ static void checkMethods(void)
 	ICParticipantUpdater *nilUpdater = [[[ICParticipantUpdater alloc] initWithManagedObjectContext:nil] autorelease];
 	expect(nilUpdater != nil && [nilUpdater valueForKey:@"managedObjectContext"] == nil, "participant updater handles nil context");
 	expect([ICDeviceMigrationState deviceMigrationStateWithDeviceIdentifier:@"d" context:nil] == nil, "no device migration state");
+	[ICSearchProfiler logProfilingWithMessage:@"search profile test"];
+	[ICSearchProfiler logProfilingWithMessage:nil];
+	NSOperationQueue *searchQueue = nil;
+	NSOperationQueue *unnamedQueue = nil;
+	@autoreleasepool {
+		searchQueue = [ICSearchQueryOperation newOperationQueueWithName:@"notes.search.test"];
+		unnamedQueue = [ICSearchQueryOperation newOperationQueueWithName:nil];
+	}
+	expect(searchQueue != nil && [searchQueue isKindOfClass:[NSOperationQueue class]]
+	    && [[searchQueue name] isEqualToString:@"notes.search.test"], "newOperationQueueWithName returns +1 named queue");
+	expect(unnamedQueue != nil && [unnamedQueue isKindOfClass:[NSOperationQueue class]]
+	    && searchQueue != unnamedQueue, "newOperationQueueWithName returns distinct +1 queue for nil name");
+	[searchQueue release];
+	[unnamedQueue release];
 	expect([[ICDeviceMigrationState deviceMigrationStatesByAccountIDInContext:nil] isEqual:[NSDictionary dictionary]], "no migration states by account");
 	[ICMigrationUtilities fetchAndSetMigrationStateForAccountID:@"a" withCompletionHandler:nil];
 	[ICMigrationUtilities updateAllLegacyAccountMigrationStatesInContext:nil];

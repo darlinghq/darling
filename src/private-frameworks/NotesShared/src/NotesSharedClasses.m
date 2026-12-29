@@ -458,9 +458,20 @@ static void *sharedNoteContext;
 @end
 
 @implementation ICSearchProfiler
++ (void)logProfilingWithMessage:(NSString *)message
+{
+	(void)message;
+}
 @end
 
 @implementation ICSearchQueryOperation
++ (NSOperationQueue *)newOperationQueueWithName:(NSString *)name
+{
+	NSOperationQueue *queue = [[NSOperationQueue alloc] init];
+	if (name != nil)
+		[queue setName:name];
+	return queue;
+}
 @end
 
 @implementation ICSearchSuggestion

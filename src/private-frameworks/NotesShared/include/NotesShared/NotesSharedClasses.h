@@ -317,10 +317,12 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface ICSearchProfiler : NSObject
++ (void)logProfilingWithMessage:(NSString *)message;
 @end
 
 __attribute__((visibility("default")))
 @interface ICSearchQueryOperation : NSOperation
++ (NSOperationQueue *)newOperationQueueWithName:(NSString *)name;
 @end
 
 __attribute__((visibility("default")))
