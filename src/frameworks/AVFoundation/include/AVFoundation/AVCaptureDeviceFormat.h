@@ -21,4 +21,8 @@
 
 @interface AVCaptureDeviceFormat : NSObject
 
+// AVCaptureColorSpace values, narrowest first.
+@property (nonatomic, readonly) NSArray<NSNumber *> *supportedColorSpaces NS_REFINED_FOR_SWIFT;
+@property (nonatomic, readonly, getter=isMultiCamSupported) BOOL multiCamSupported;
+
 @end

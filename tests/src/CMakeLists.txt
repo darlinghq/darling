@@ -86,6 +86,10 @@ if (DARLING_PPC)
 	add_test(NAME cfm_menus_pef COMMAND /bin/bash ${CMAKE_SOURCE_DIR}/tests/ppc-cfm/check_menus_pef.sh
 		$<TARGET_FILE:make_pef_cfm_fixture> ${CMAKE_CURRENT_BINARY_DIR}/menus-pef)
 	set_tests_properties(cfm_menus_pef PROPERTIES TIMEOUT 600)
+	# SANE in the 68K code of a PowerPC application (PEF)
+	add_test(NAME cfm_sane68k_pef COMMAND /bin/bash ${CMAKE_SOURCE_DIR}/tests/ppc-cfm/check_sane68k_pef.sh
+		$<TARGET_FILE:make_pef_cfm_fixture> ${CMAKE_CURRENT_BINARY_DIR}/sane68k-pef)
+	set_tests_properties(cfm_sane68k_pef PROPERTIES TIMEOUT 600)
 	# CalcMenuSize on a menu record of the program's own
 	add_test(NAME classic_menusize1_run COMMAND sh ${CMAKE_SOURCE_DIR}/tests/m68k-classic/run-fixture.sh
 		menusize1 ${CMAKE_CURRENT_BINARY_DIR}/m68k/menusize1)
@@ -238,6 +242,11 @@ endif()
 
 # HIToolbox: a window that comes in front on the classic screen has its own background
 darling_guest_test(classic_screen_dialog DISPLAY ARCHS i386 LIBRARIES Carbon)
+# HIToolbox: what a control draws with QuickDraw is kept on a screen of 256 colours
+darling_guest_test(carbon_control_draw_8bit DISPLAY ARCHS i386 LIBRARIES Carbon)
+if (TARGET carbon_control_draw_8bit_i386)
+	target_link_options(carbon_control_draw_8bit_i386 PRIVATE -Wl,-sdk_version,10.5)
+endif()
 darling_guest_test(classic_unexpected_quit DISPLAY)
 if (TARGET classic_screen_dialog_i386)
 	target_link_options(classic_screen_dialog_i386 PRIVATE -Wl,-sdk_version,10.5)
@@ -326,6 +335,51 @@ foreach (arch IN ITEMS x86_64 i386)
 	target_link_libraries(${target} CoreServices)
 	add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
 	set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+endforeach()
+
+# libsystem_kernel: <file>/..namedfork/rsrc, also of files on a mounted MFS image
+set(namedfork_images "${CMAKE_CURRENT_BINARY_DIR}/classic-images")
+add_custom_command(OUTPUT "${namedfork_images}/mfs.dsk"
+	COMMAND python3 -I "${CMAKE_SOURCE_DIR}/tests/fixtures/make-classic-images.py" "${namedfork_images}"
+	DEPENDS "${CMAKE_SOURCE_DIR}/tests/fixtures/make-classic-images.py")
+add_custom_target(namedfork_images ALL DEPENDS "${namedfork_images}/mfs.dsk")
+foreach (arch IN ITEMS x86_64 i386)
+	if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+		continue()
+	endif()
+	set(target namedfork_rsrc_${arch})
+	add_darling_executable(${target} ARCHS ${arch} SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/namedfork_rsrc.c")
+	target_link_libraries(${target} system)
+	add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}> "/Volumes/SystemRoot${namedfork_images}/mfs.dsk")
+	set_tests_properties(${target} PROPERTIES TIMEOUT 240 RUN_SERIAL TRUE)
+endforeach()
+if (DARLING_PPC)
+	darling_ppc_executable(namedfork_rsrc_ppc
+		SOURCES namedfork_rsrc.c
+		START_FILE crt1.10.5
+		LIBRARIES system)
+	add_custom_target(namedfork_rsrc_ppc_build ALL)
+	add_dependencies(namedfork_rsrc_ppc_build namedfork_rsrc_ppc_ppc)
+	add_test(NAME namedfork_rsrc_ppc COMMAND ${DARLING_TEST_RUNNER} "$<TARGET_PROPERTY:namedfork_rsrc_ppc_ppc,PPC_FILE>"
+		"/Volumes/SystemRoot${namedfork_images}/mfs.dsk")
+	set_tests_properties(namedfork_rsrc_ppc PROPERTIES TIMEOUT 600 RUN_SERIAL TRUE)
+endif()
+
+# Extended attributes on attached disk images: a "._" file on APFS says nothing about its neighbour, and an HFS+ image
+# with large resource forks is attached twice. Alone, since both programs of a test mount the same volume name.
+foreach (test apfs_sidecar:apfs-sidecar-test.dmg dmg_hfs_attach_again:hfs-large-fork-test.dmg)
+	string(REPLACE ":" ";" test ${test})
+	list(GET test 0 name)
+	list(GET test 1 image)
+	foreach (arch x86_64 i386)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
+		add_darling_executable(${name}_${arch} ARCHS ${arch} SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/${name}.c")
+		add_test(NAME ${name}_${arch} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${name}_${arch}>
+			/Volumes/SystemRoot${CMAKE_SOURCE_DIR}/tests/fixtures/${image})
+		set_tests_properties(${name}_${arch} PROPERTIES TIMEOUT 240 RUN_SERIAL TRUE)
+	endforeach()
 endforeach()
 
 # libsystem_kernel: the condition flags in the context of a signal
@@ -551,6 +605,8 @@ foreach (entry IN ITEMS
 		"appkit_menu_bar_overflow|cocotron/tests/appkit-menu-bar-overflow.m|AppKit|DISPLAY"
 		"appkit_menu_minimum_width|cocotron/tests/appkit-menu-minimum-width.m|AppKit|DISPLAY"
 		"appkit_menu_title_colours|cocotron/tests/appkit-menu-title-colours.m|AppKit|DISPLAY"
+		"appkit_run_update_rate|cocotron/tests/appkit-run-update-rate.m|AppKit|DISPLAY"
+		"appkit_gl_flush_pacing|cocotron/tests/appkit-gl-flush-pacing.m|AppKit,OpenGL|DISPLAY"
 		"appkit_window_menu_strip_app_name|cocotron/tests/appkit-window-menu-strip-app-name.m|AppKit|DISPLAY"
 		"appkit_menu_top_bar_click|cocotron/tests/appkit-menu-top-bar-click.m|AppKit|DISPLAY"
 		"appkit_nsimage_nowin_selectors|cocotron/tests/appkit-nsimage-nowin-selectors.m|AppKit|"
@@ -1884,7 +1940,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET UIKitCore AND "x86_64" IN_LIST DARLING_ARCH
 		darling_uikit_swift_test(uikit_${name})
 	endforeach()
 	foreach (name IN ITEMS content_unavailable_swift shapes_swift slider_track swift_books swift_books_private
-			swift_small_additions symbol_effects)
+			swift_small_additions swift_scroll_view_menu symbol_effects)
 		darling_uikit_swift_test(uikit_${name} DISPLAY)
 	endforeach()
 	darling_uikit_swift_test(uikit_asset_catalog_swift
@@ -3969,6 +4025,22 @@ darling_guest_test(cloudkit_participant_id ARC LIBRARIES CloudKit)
 darling_guest_test(cloudkit_value_conversions ARC LIBRARIES CloudKit)
 darling_guest_test(protocolbuffer_reader ARC)
 darling_guest_test(vision_track_legacy_facecore LIBRARIES Vision CoreGraphics)
+if (TARGET Vision AND TARGET CoreImage)
+	darling_guest_test(vision_person_segmentation_masks ARCHS arm64 x86_64 i386
+		LIBRARIES Vision CoreGraphics CoreImage CoreMedia CoreVideo ImageIO IOSurface)
+	set(vision_portrait "${CMAKE_SOURCE_DIR}/src/libdarlinginference/tests/portrait.rgb")
+	set_source_files_properties("${vision_portrait}" PROPERTIES HEADER_FILE_ONLY TRUE)
+	foreach (arch IN ITEMS arm64 x86_64 i386)
+		if (TARGET vision_person_segmentation_masks_${arch})
+			set(target vision_person_segmentation_masks_${arch})
+			# Exercise the supported Vision selectors on every slice Darling builds.
+			target_compile_options(${target} PRIVATE -Wno-unguarded-availability-new)
+			target_sources(${target} PRIVATE "${vision_portrait}")
+			set_property(TARGET ${target} APPEND PROPERTY LINK_DEPENDS "${vision_portrait}")
+			target_link_options(${target} PRIVATE "LINKER:-sectcreate,__DATA,__vnportrait,${vision_portrait}")
+		endif()
+	endforeach()
+endif()
 darling_guest_test(quicklookui_warping_window_effect LIBRARIES QuickLookUI)
 foreach (arch IN ITEMS x86_64 i386)
 	if ("${arch}" IN_LIST DARLING_ARCHS)
@@ -4163,6 +4235,21 @@ if (TARGET IconFoundation)
 endif()
 darling_guest_test(videotoolbox_decoder_extension_props LIBRARIES VideoToolbox CoreFoundation)
 darling_guest_test(file_manager_unicode LIBRARIES CoreServices CoreFoundation)
+foreach (test IN ITEMS carboncore_lowmem_accessors carboncore_memory_zones carboncore_file_parameter_blocks
+		carboncore_resource_accessors carboncore_alias_accessors carboncore_folder_accessors
+		carboncore_collection_handles carboncore_pascal_strings carboncore_component_calls
+		carboncore_file_security_accessors carboncore_text_encoding_queries carboncore_legacy_callbacks carboncore_clock_setters)
+	darling_guest_test(${test} ARCHS i386 LIBRARIES CoreServices CoreFoundation)
+endforeach ()
+darling_guest_test(carboncore_volume_identity ARCHS x86_64 i386 LIBRARIES CoreServices CoreFoundation)
+foreach (test IN ITEMS carboncore_avl_tree carboncore_collection_stream carboncore_folder_tables carboncore_async_parameter_blocks
+		carboncore_volume_operations carboncore_fork_parameters carboncore_multiprocessing_info carboncore_classic_records)
+	darling_guest_test(${test} ARCHS i386 LIBRARIES CoreServices CoreFoundation)
+endforeach ()
+foreach (test IN ITEMS carboncore_component_registration carboncore_text_paths carboncore_file_operations)
+	darling_guest_test(${test} ARCHS x86_64 i386 LIBRARIES CoreServices CoreFoundation)
+endforeach ()
+darling_guest_test(carboncore_export_audit ARCHS i386 LIBRARIES system)
 darling_guest_test(fs_move_copy_options LIBRARIES CoreServices CoreFoundation)
 darling_guest_test(fs_copy_metadata LIBRARIES CoreServices CoreFoundation)
 # Both architectures move files of the same names to the one Trash of the prefix.
@@ -6018,6 +6105,64 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND TARGET swiftAppIntents AND 
 		add_dependencies(${target} swiftAppIntents swiftFoundation swiftObjectiveC swiftDarwin)
 		target_link_libraries(${target} swiftAppIntents Foundation objc
 			"${swift_dir}/libswiftCore.dylib" "${swift_dir}/libswift_Concurrency.dylib" swiftFoundation swiftObjectiveC swiftDarwin)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+	endforeach()
+endif()
+
+# AVFoundation capture names, CoreVideo extended pixels and the person segmentation request
+darling_guest_test(avfoundation_capture_missing LIBRARIES AVFoundation)
+# AVFoundation re-exports AVFAudio, which the linker has to find in the build tree
+foreach (arch IN ITEMS x86_64 i386)
+	if (TARGET avfoundation_capture_missing_${arch})
+		set_property(TARGET avfoundation_capture_missing_${arch} APPEND_STRING PROPERTY LINK_FLAGS
+			" -Wl,-dylib_file,/System/Library/Frameworks/AVFAudio.framework/Versions/A/AVFAudio:${CMAKE_BINARY_DIR}/src/frameworks/AVFAudio/AVFAudio")
+		add_dependencies(avfoundation_capture_missing_${arch} AVFAudio)
+	endif()
+endforeach()
+darling_guest_test(corevideo_extended_pixels LIBRARIES CoreVideo CoreFoundation)
+darling_guest_test(vision_person_segmentation LIBRARIES Vision CoreGraphics CoreVideo CoreMedia)
+
+# The Swift overlay members over those frameworks
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftAVFoundation AND TARGET swiftCoreMedia AND TARGET swiftCloudKit
+		AND TARGET swiftMetal AND "x86_64" IN_LIST DARLING_ARCHS)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	foreach (entry IN ITEMS
+			"avfoundation_capture_values|AVFoundation,CoreMedia,Foundation"
+			"coremedia_sync|CoreMedia,Foundation"
+			"cloudkit_zone_results|CloudKit,Foundation"
+			"metal_counter_range|Metal,Foundation")
+		string(REPLACE "|" ";" entry "${entry}")
+		list(GET entry 0 name)
+		list(GET entry 1 modules)
+		string(REPLACE "," ";" modules "${modules}")
+		set(target ${name}_swift_x86_64)
+		set(sources "${swift_dir}/overlays/tests/${name}.swift")
+		if (name STREQUAL cloudkit_zone_results)
+			# The async calls of CKDatabase are in the CloudKit framework's Swift object, which has no module
+			# to import: the test compiles their source. Its top level code then has to be in main.swift.
+			configure_file("${sources}" "${CMAKE_CURRENT_BINARY_DIR}/${name}/main.swift" COPYONLY)
+			set(sources "${CMAKE_CURRENT_BINARY_DIR}/${name}/main.swift")
+			list(APPEND sources "${CMAKE_SOURCE_DIR}/src/frameworks/CloudKit/src/CKDatabaseAsync.swift")
+		endif()
+		add_darling_swift_object(${name}_swift_test PROGRAM
+			SOURCES ${sources}
+			MODULES ${modules}
+			FLAGS -Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap)
+		add_darling_executable(${target} ARCHS x86_64 SOURCES ${${name}_swift_test_OBJECT})
+		set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C)
+		set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+		set(libraries objc "${swift_dir}/libswiftCore.dylib")
+		foreach (module IN LISTS modules)
+			list(APPEND libraries ${module})
+			if (TARGET swift${module})
+				list(APPEND libraries swift${module})
+			endif()
+		endforeach()
+		list(REMOVE_DUPLICATES libraries)
+		target_link_libraries(${target} ${libraries})
 		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
 	endforeach()

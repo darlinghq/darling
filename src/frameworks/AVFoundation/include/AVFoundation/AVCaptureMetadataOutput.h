@@ -54,7 +54,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 // A barcode a metadata output recognized.
 @interface AVMetadataMachineReadableCodeObject : AVMetadataObject
-@property (readonly) NSArray<NSDictionary *> *corners;
+@property (readonly) NSArray<NSDictionary *> *corners NS_REFINED_FOR_SWIFT;
 @property (readonly, nullable) NSString *stringValue;
 @property (readonly, nullable) id descriptor;
 @end

@@ -137,6 +137,12 @@ int64_t S64BitwiseNor(int64_t v1)
 	return ~v1;
 }
 
+#if !__LP64__
+SInt64 S64BitwiseNot(SInt64 value) { return ~value; }
+UInt32 U32SetU(UInt64 value) { return (UInt32) value; }
+UInt64 U64BitwiseNot(UInt64 value) { return ~value; }
+#endif
+
 int64_t S64ShiftRight(int64_t v, uint32_t shift)
 {
 	return v >> shift;

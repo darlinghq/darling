@@ -17,10 +17,20 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#import <AVFoundation/AVCaptureDevice.h>
 #import <AVFoundation/AVCaptureDeviceFormat.h>
 #import <darling-stub-forwarding.h>
 
 @implementation AVCaptureDeviceFormat
+
+// The cameras of the host deliver no wide color.
+- (NSArray<NSNumber *> *)supportedColorSpaces {
+    return @[ @(AVCaptureColorSpace_sRGB) ];
+}
+
+- (BOOL)isMultiCamSupported {
+    return NO;
+}
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
