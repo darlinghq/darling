@@ -59,6 +59,13 @@ if (DARLING_PPC)
 			${fixture} ${CMAKE_CURRENT_BINARY_DIR}/m68k/${fixture})
 		set_tests_properties(classic_${fixture}_run PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
 	endforeach()
+	# the Disk Driver over two attached floppy images, with 32-bit and 24-bit addressing: alone, since it counts the drives
+	foreach (flags 0080 4000)
+		add_test(NAME classic_floppy1_${flags}_run COMMAND sh ${CMAKE_SOURCE_DIR}/tests/m68k-classic/run-fixture.sh
+			floppy1 ${CMAKE_CURRENT_BINARY_DIR}/m68k/floppy1-${flags})
+		set_tests_properties(classic_floppy1_${flags}_run PROPERTIES TIMEOUT 400 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE
+			ENVIRONMENT "SIZE_FLAGS=${flags}")
+	endforeach()
 	add_test(NAME classic_scrap2_run COMMAND sh ${CMAKE_SOURCE_DIR}/tests/m68k-classic/scrap2/run.sh
 		${CMAKE_CURRENT_BINARY_DIR}/m68k/scrap2)
 	set_tests_properties(classic_scrap2_run PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
@@ -189,6 +196,15 @@ if (TARGET qd_window_palette_i386)
 	# the 8-bit screen is offered to programs linked against an SDK before 10.6
 	target_link_options(qd_window_palette_i386 PRIVATE -Wl,-sdk_version,10.5)
 endif()
+
+# QuickDraw: worlds made with noNewDevice, and AnimatePalette on the screen of 256 colors
+foreach (test IN ITEMS qd_gworld_no_new_device qd_animate_palette_batch)
+	darling_guest_test(${test} DISPLAY ARCHS i386 LIBRARIES Carbon)
+	if (TARGET ${test}_i386)
+		# SetDepth is declared for SDKs before 10.6
+		target_link_options(${test}_i386 PRIVATE -Wl,-sdk_version,10.5)
+	endif ()
+endforeach ()
 
 # Carbon: the windows are stacked as the window list has them; tests/carbon-window-list-order.sh looks at the screen
 darling_guest_test(carbon_window_list_order DISPLAY ARCHS i386 LIBRARIES Carbon)
@@ -1716,6 +1732,33 @@ if ("i386" IN_LIST DARLING_ARCHS AND "x86_64" IN_LIST DARLING_ARCHS)
 		${cgl_renderer_programs})
 	set_tests_properties(cgl_renderer_accelerated PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 240)
 endif()
+
+# X11: 32-bit pixel words in both byte orders (window icon, screen capture)
+set(word_order_variants "")
+foreach (arch IN ITEMS x86_64 i386)
+	if (arch IN_LIST DARLING_ARCHS)
+		list(APPEND word_order_variants ${arch})
+		add_darling_executable(appkit_x11_word_order_${arch} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/appkit_x11_word_order.c)
+		target_link_libraries(appkit_x11_word_order_${arch} system objc CoreFoundation ApplicationServices AppKit)
+		set(word_order_program_${arch} $<TARGET_FILE:appkit_x11_word_order_${arch}>)
+	endif()
+endforeach()
+if (DARLING_PPC AND TARGET AppKit_ppc)
+	list(APPEND word_order_variants ppc)
+	darling_ppc_executable(appkit_x11_word_order_ppc
+		SOURCES appkit_x11_word_order.c
+		START_FILE crt1.10.5
+		LIBRARIES AppKit ApplicationServices CoreFoundation objc system)
+	add_custom_target(appkit_x11_word_order_ppc_build ALL)
+	add_dependencies(appkit_x11_word_order_ppc_build appkit_x11_word_order_ppc_ppc)
+	set(word_order_program_ppc "$<TARGET_PROPERTY:appkit_x11_word_order_ppc_ppc,PPC_FILE>")
+endif()
+string(REPLACE ";" " " word_order_runner "${DARLING_TEST_RUNNER}")
+foreach (arch IN LISTS word_order_variants)
+	add_test(NAME appkit_x11_word_order_${arch} COMMAND ${CMAKE_COMMAND} -E env "DARLING_RUNNER=${word_order_runner}"
+		sh ${CMAKE_CURRENT_SOURCE_DIR}/appkit_x11_word_order.sh ${word_order_program_${arch}})
+	set_tests_properties(appkit_x11_word_order_${arch} PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120)
+endforeach()
 
 # AppKit: a Cocoa window's WindowRef works with AGL
 darling_guest_test(appkit_window_ref DISPLAY LIBRARIES Cocoa Carbon AGL OpenGL CoreGraphics)
@@ -4890,6 +4933,16 @@ darling_guest_test(gamekit_authenticate LIBRARIES GameKit)
 
 # VideoToolbox: the frames that a compression session holds back
 darling_guest_test(videotoolbox_encoder_delay LIBRARIES VideoToolbox CoreMedia CoreVideo CoreFoundation)
+
+# The FFmpeg wrappers of /usr/lib/native: log functions, and callbacks in the fields of FFmpeg's objects
+darling_guest_test(ffmpeg_log_bridge ARCHS x86_64 arm64 LIBRARIES avutil avformat)
+darling_guest_test(ffmpeg_object_callbacks ARCHS x86_64 arm64 LIBRARIES avcodec avformat avutil)
+find_package(FFmpeg)
+foreach (arch x86_64 arm64)
+	if (TARGET ffmpeg_object_callbacks_${arch})
+		target_include_directories(ffmpeg_object_callbacks_${arch} PRIVATE ${FFMPEG_INCLUDE_DIR})
+	endif()
+endforeach()
 
 # LaunchServices: the initial event of a launched application (the source is in tests/)
 foreach (arch IN ITEMS x86_64 i386)

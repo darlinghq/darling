@@ -26,6 +26,19 @@ main:
 	move.l (a3),a0
 	move.l 2(a0),G_RECORD + R_COPY(a5)
 
+	move.l a3,a0				| the same with the record purgeable: the Menu Manager's own allocations may purge it
+	.word _HPurge
+	move.l (a3),d0
+	beq 1f
+	move.l d0,a0
+	clr.l 2(a0)
+	move.l a3,-(sp)
+	.word _CalcMenuSize
+	move.l (a3),d0
+	beq 1f
+	move.l d0,a0
+	move.l 2(a0),G_RECORD + R_PURGEABLE(a5)
+1:
 	clr.l -(sp)
 	move.w #128,-(sp)
 	.word _GetMenu

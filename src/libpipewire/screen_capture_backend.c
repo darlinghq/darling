@@ -30,7 +30,9 @@
 #include <darling_dbus.h>
 
 #define PROBE_TIMEOUT_MS 1500
-#define CONSENT_TIMEOUT_MS 15000
+#define CALL_TIMEOUT_MS 15000
+/* The user reads the dialog, and may have another one to answer first. */
+#define DIALOG_TIMEOUT_MS 120000
 
 struct portal_cache
 {
@@ -125,12 +127,19 @@ static struct darling_screencast_portal_api portal_api_for(int timeout_ms)
 	return api;
 }
 
+/* Without a PipeWire daemon there is nothing to capture into. A program that has no runtime directory cannot look for
+ * one, but needs none of its own either: the portal gives it a connection. */
+static int daemon_is_missing(void)
+{
+	return getenv("XDG_RUNTIME_DIR") != NULL && !darling_pw_can_connect();
+}
+
 int darling_screen_capture_available(void)
 {
 	struct darling_screencast_portal_api api = portal_api_for(PROBE_TIMEOUT_MS);
 	uint32_t sources = 0;
 
-	if (!api.dbus || !darling_pw_can_connect())
+	if (!api.dbus || daemon_is_missing())
 		return 0;
 	return darling_screencast_portal_properties(&api, &sources, NULL, NULL)
 		== DARLING_SCREENCAST_OK && sources != 0;
@@ -165,9 +174,9 @@ static int portal_error(int result)
 }
 
 /* Called with portal_mutex held. */
-static int ensure_portal_session(int show_cursor, int timeout_ms)
+static int ensure_portal_session(int show_cursor)
 {
-	struct darling_screencast_portal_api api = portal_api_for(timeout_ms);
+	struct darling_screencast_portal_api api = portal_api_for(CALL_TIMEOUT_MS);
 	struct darling_screencast_config config;
 	struct portal_cache* cache = &portal_sessions[show_cursor ? 1 : 0];
 	uint32_t source_types = 0, cursor_modes = 0;
@@ -178,9 +187,8 @@ static int ensure_portal_session(int show_cursor, int timeout_ms)
 		return 0;
 	if (!api.dbus)
 		return -ENODEV;
-	/* Without a PipeWire daemon there is nothing to capture into; do not put a
-	 * consent dialog in front of the user for a stream that cannot start. */
-	if (!darling_pw_can_connect())
+	/* Do not put a consent dialog in front of the user for a stream that cannot start. */
+	if (daemon_is_missing())
 		return -ENODEV;
 
 	if (darling_screencast_portal_properties(&api, &source_types, &cursor_modes, NULL)
@@ -196,6 +204,7 @@ static int ensure_portal_session(int show_cursor, int timeout_ms)
 	else if (cursor_modes & DARLING_SCREENCAST_CURSOR_HIDDEN)
 		config.cursor_mode = DARLING_SCREENCAST_CURSOR_HIDDEN;
 	config.persist_mode = 1;
+	config.dialog_timeout_ms = DIALOG_TIMEOUT_MS;
 
 	result = darling_screencast_session_create(&api, &config, &session);
 	if (result != DARLING_SCREENCAST_OK)
@@ -212,7 +221,7 @@ int darling_screen_capture_request_access(void)
 	int result;
 
 	pthread_mutex_lock(&portal_mutex);
-	result = ensure_portal_session(0, CONSENT_TIMEOUT_MS);
+	result = ensure_portal_session(0);
 	pthread_mutex_unlock(&portal_mutex);
 	return result;
 }
@@ -390,7 +399,7 @@ int darling_screen_capture_open(int32_t x, int32_t y, uint32_t width, uint32_t h
 		return -EINVAL;
 
 	pthread_mutex_lock(&portal_mutex);
-	result = ensure_portal_session(show_cursor, CONSENT_TIMEOUT_MS);
+	result = ensure_portal_session(show_cursor);
 	if (result != 0)
 	{
 		pthread_mutex_unlock(&portal_mutex);
@@ -401,11 +410,11 @@ int darling_screen_capture_open(int32_t x, int32_t y, uint32_t width, uint32_t h
 	stream = &portal_sessions[show_cursor ? 1 : 0].streams[index];
 	node_id = stream->node_id;
 	count = portal_sessions[show_cursor ? 1 : 0].count;
-	fd = dup(darling_screencast_session_fd(portal_sessions[show_cursor ? 1 : 0].session));
+	fd = darling_screencast_session_take_fd(portal_sessions[show_cursor ? 1 : 0].session);
 	pthread_mutex_unlock(&portal_mutex);
 
 	if (fd < 0)
-		return -errno;
+		return -EIO;
 	if (index >= count)
 	{
 		close(fd);
