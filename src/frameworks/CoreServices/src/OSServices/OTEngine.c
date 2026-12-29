@@ -21,6 +21,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 // delivers notifications and runs tasks, and the blocking-call machinery.
 
 #include "OTInternal.h"
+#include <CarbonCore/MixedModeCallable.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -245,6 +246,7 @@ static void freeProvider(OTProv* p)
 		q = n;
 	}
 	pthread_mutex_destroy(&p->nlock);
+	free(p->rest);
 	p->magic = 0;
 	free(p);
 }
@@ -260,8 +262,9 @@ void OTCallNotifier(OTProv* p, OTEventCode code, OTResult result, void* cookie)
 	pthread_mutex_lock(&p->nlock);
 	p->nthread = pthread_self();
 	p->ndepth++;
+	// the notifier of a program that runs PEF code may be a routine descriptor, which is not a function (MixedModeCallable.h)
 	if (p->notify)
-		p->notify(p->nctx, code, result, cookie);
+		_MixedModeCallableProc(p->notify)(p->nctx, code, result, cookie);
 	else
 		(void) ctx;
 	p->ndepth--;

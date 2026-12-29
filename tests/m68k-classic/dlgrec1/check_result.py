@@ -18,9 +18,9 @@ FIELDS = [
     ("badcount", 0, "a list that says more items than its handle holds was taken"),
     ("short", 0, "a block that holds a WindowRecord only was taken for a dialog record"),
     ("done", 1, "the program did not reach its end"),
-    ("otherkind", 0, "DialogSelect took the events of a window whose kind is not dialogKind"),
+    ("otherkind", 0, "DialogSelect took the events of a window whose kind is negative (a desk accessory's)"),
     ("typed", 2, "DialogSelect did not report the edit text item for a key"),
-    ("length", 6, "the typed character is not in the edit text item's handle"),
+    ("length", 7, "a typed character is not in the edit text item's handle"),
     ("field", 1, "editField of the record is no longer the edit text item"),
     ("clicked", 3, "DialogSelect did not report the user item for a click in it"),
     ("ptrsize", 156, "SetPtrSize did not shrink the storage (the check of a WindowRecord only needs that)"),
@@ -35,6 +35,9 @@ FIELDS = [
     ("setrect", 12, "SetDialogItem did not store the rectangle in the list"),
     ("setproc", 1, "SetDialogItem did not store the user item's procedure in the list"),
     ("setkind", 136, "GetDialogItem did not give the type and handle that SetDialogItem stored for another kind"),
+    ("isdialog", 0, "IsDialogEvent took an event of a window whose kind is not dialogKind"),
+    ("ownkind", 2, "DialogSelect did not type into a program's own dialog record whose window kind is the program's"),
+    ("plain", 0, "DialogSelect took the events of a plain window of the program's own kind"),
 ]
 
 path, rc = sys.argv[1], int(sys.argv[2])

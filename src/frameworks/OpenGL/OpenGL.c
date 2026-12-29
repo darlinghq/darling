@@ -1251,6 +1251,8 @@ struct _CGLWindow {
     // shown opaque (see presentsOpaque).
     int for_context;
     int opaque;
+    // whether the surface has been swapped (guarded by g_windowsMutex)
+    int swapped;
     struct _CGLWindow *next;
 };
 
@@ -1276,6 +1278,26 @@ static void postWindowDidSwap(EGLSurface surface) {
             kCGLWindowDidSwapNotification, native, NULL, true);
 }
 
+// Before the first swap of a window surface, tells whoever presents the native window that it is about to get its
+// first frame, so that a surface which was never presented can be kept out of sight. Posted like the one above.
+static void postWindowWillFirstSwap(EGLSurface surface) {
+    void *native = NULL;
+    pthread_mutex_lock(&g_windowsMutex);
+    for (struct _CGLWindow *window = g_windows; window != NULL; window = window->next) {
+        if (window->surface == surface && !window->swapped) {
+            window->swapped = 1;
+            native = window->native_window;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&g_windowsMutex);
+    if (native != NULL)
+        CFNotificationCenterPostNotification(CFNotificationCenterGetLocalCenter(),
+            kCGLWindowWillFirstSwapNotification, native, NULL, true);
+}
+
+static void announceFrontBufferDrawing(void);
+
 static CGLWindowRef createWindow(EGLDisplay owner, EGLConfig owner_config, void *native_window, int for_context,
                                  int opaque) {
     if (!native_window || owner == EGL_NO_DISPLAY)
@@ -1287,6 +1309,7 @@ static CGLWindowRef createWindow(EGLDisplay owner, EGLConfig owner_config, void 
     window->config = owner_config;
     window->for_context = for_context;
     window->opaque = opaque;
+    window->swapped = 0;
     window->surface = createWindowSurface(owner, owner_config, (EGLNativeWindowType) native_window, opaque);
     if (window->surface == EGL_NO_SURFACE) {
         free(window);
@@ -3299,6 +3322,7 @@ static CGLError flushDrawable(CGLContextObj context) {
     }
     if (context->paced)
         cgl_swap_pace(&context->pacer, context->swap_interval);
+    postWindowWillFirstSwap(surf);
     EGLBoolean ok = p_eglSwapBuffers(context->egl_display, surf);
     if (ok)
         postWindowDidSwap(surf);
@@ -4309,6 +4333,7 @@ const GLubyte *override_glGetStringi(GLenum name, GLuint index) {
 
 static CGLContextObj singleBufferedWindow(void);
 static void singleBufferedState(GLenum pname, GLint *params);
+static int doubleBufferedWindow(void);
 
 void override_glGetIntegerv(GLenum pname, GLint *params) {
     if (pname == GL_MAJOR_VERSION || pname == GL_MINOR_VERSION || pname == GL_NUM_EXTENSIONS) {
@@ -4329,6 +4354,8 @@ void override_glGetIntegerv(GLenum pname, GLint *params) {
     host_glGetIntegerv(pname, params);
     if ((pname == GL_DOUBLEBUFFER || pname == GL_DRAW_BUFFER || pname == GL_READ_BUFFER) && singleBufferedWindow())
         singleBufferedState(pname, params);
+    else if (pname == GL_DOUBLEBUFFER && doubleBufferedWindow())
+        *params = GL_TRUE;
 }
 
 static enum dmabuf_import dmabuf_import(CGLContextObj context) {
@@ -6689,6 +6716,7 @@ static void swapKeepingContents(CGLContextObj context, EGLSurface surface) {
     copyKept(context, mask, 0);
     // never wait for the display: a program may flush many times a frame
     p_eglSwapInterval(context->egl_display, 0);
+    postWindowWillFirstSwap(surface);
     if (p_eglSwapBuffers(context->egl_display, surface))
         postWindowDidSwap(surface);
     copyKept(context, mask, 1);
@@ -6727,6 +6755,18 @@ CGL_EXPORT void _CGLSetDrawableHidden(CGLContextObj context, int hidden) {
         context->drawable_hidden = hidden;
 }
 
+// The current context, if it is double buffered, draws to a window and has the window's buffers bound. The host does
+// not always answer GL_TRUE to GL_DOUBLEBUFFER for such a context (NVIDIA's driver on Wayland answers GL_FALSE),
+// although every window surface it gets here has a back buffer.
+static int doubleBufferedWindow(void) {
+    CGLContextObj context = CGLGetCurrentContext();
+    GLint framebuffer = 0;
+    if (cgl_gles_mode || !context || !context->pixel_format || context->single_buffered || !hasWindowDrawable(context))
+        return 0;
+    host_glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &framebuffer);
+    return framebuffer == 0;
+}
+
 // The host's answer says "back" where the context has its front buffer.
 static void singleBufferedState(GLenum pname, GLint *params) {
     if (pname == GL_DOUBLEBUFFER) {
@@ -6750,6 +6790,8 @@ void override_glGetBooleanv(GLenum pname, GLboolean *params) {
         return;
     }
     host_glGetBooleanv(pname, params);
+    if (pname == GL_DOUBLEBUFFER && doubleBufferedWindow())
+        *params = GL_TRUE;
 }
 
 // The buffer of the host that stands for the one a single-buffered context named: the front buffers are the host's back
@@ -6788,48 +6830,43 @@ void override_glReadBuffer(GLenum mode) {
     host_glReadBuffer(singleBufferedBuffer(mode, GL_READ_FRAMEBUFFER_BINDING));
 }
 
+static int awaitsFirstSwap(EGLSurface surface) {
+    int awaits = 0;
+    pthread_mutex_lock(&g_windowsMutex);
+    for (struct _CGLWindow *window = g_windows; window != NULL && !awaits; window = window->next)
+        awaits = window->surface == surface && !window->swapped;
+    pthread_mutex_unlock(&g_windowsMutex);
+    return awaits;
+}
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+// Drawing into the front buffer of a double-buffered context is seen without a swap, so glFlush() and glFinish()
+// announce such a window like its first swap, before the host's call brings the drawing to it.
+static void announceFrontBufferDrawing(void) {
+    CGLContextObj context = CGLGetCurrentContext();
+    if (cgl_gles_mode || !context || context->single_buffered || !GL_BOUND_HERE() || !hasWindowDrawable(context))
+        return;
+    EGLSurface surface = atomic_load_explicit(&context->egl_surface, memory_order_acquire);
+    if (!awaitsFirstSwap(surface))
+        return;
+    GLint framebuffer = 0, buffer = GL_NONE;
+    host_glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &framebuffer);
+    host_glGetIntegerv(GL_DRAW_BUFFER, &buffer);
+    if (framebuffer != 0)
+        return;
+    switch (buffer) {
+    case GL_FRONT:
+    case GL_FRONT_LEFT:
+    case GL_FRONT_RIGHT:
+    case GL_FRONT_AND_BACK:
+    case GL_LEFT:
+    case GL_RIGHT:
+        postWindowWillFirstSwap(surface);
+    }
+}
 
 static void flushCurrent(void) {
     writeBackCurrentContext();
+    announceFrontBufferDrawing();
     host_glFlush();
     readBackCurrentOffScreen();
     captureCurrentSurfaceImage();
@@ -6850,6 +6887,7 @@ void override_glFlush(void) {
 static void finishCurrent(void) {
     writeBackCurrentContext();
     presentCurrentSingleBuffered();
+    announceFrontBufferDrawing();
     host_glFinish();
     readBackCurrentOffScreen();
     captureCurrentSurfaceImage();

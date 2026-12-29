@@ -782,6 +782,8 @@ int main(void)
 	quiet_calls(0);
 
 	CHECK("headers lead through the zone after blocks have moved out of the way of a locked one", grow_locked(12));
+	classic_zone_free(&z);
+
 	CHECK("a thread that holds the zone's lock takes it again", nested_lock());
 	CHECK("Memory Manager calls of two threads at once leave the zone whole", two_threads());
 	CHECK("24-bit: the flag bits the program writes and the zone's are both kept", flags_of_both());

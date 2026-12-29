@@ -722,7 +722,14 @@ OSErr Resources::save()
 
 		bool ok;
 		if (m_resourceFork)
-			ok = setxattr(content.c_str(), "com.apple.ResourceFork", fork.data(), fork.size(), 0, 0) == 0;
+		{
+			// setxattr() writes the resource fork from its position and leaves what was behind it (setxattr(2)): a fork
+			// that got shorter is removed first, or the file would not end where its header says
+			const ssize_t was = ::getxattr(content.c_str(), "com.apple.ResourceFork", nullptr, 0, 0, 0);
+
+			ok = was <= static_cast<ssize_t>(fork.size()) || removexattr(content.c_str(), "com.apple.ResourceFork", 0) == 0;
+			ok = ok && setxattr(content.c_str(), "com.apple.ResourceFork", fork.data(), fork.size(), 0, 0) == 0;
+		}
 		else
 		{
 			int fd = ::open(content.c_str(), O_WRONLY | O_TRUNC);
