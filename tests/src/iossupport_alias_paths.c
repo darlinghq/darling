@@ -11,10 +11,11 @@
 #include <stdlib.h>
 #include <string.h>
 
-struct fw { const char *dir; const char *name; };
+struct fw { const char *dir; const char *name; int optional; };
 
 static const struct fw frameworks[] = {
 	{ "Frameworks", "AuthenticationServices" },
+	{ "Frameworks", "JavaScriptCore", 1 }, // only built with the jsc component
 	{ "Frameworks", "PDFKit" },
 	{ "Frameworks", "SceneKit" },
 	{ "Frameworks", "WebKit" },
@@ -35,6 +36,10 @@ int main(void)
 		         frameworks[i].dir, frameworks[i].name, frameworks[i].name);
 
 		if (!realpath(normal, real_normal)) {
+			if (frameworks[i].optional) {
+				printf("SKIP: %s is not installed\n", frameworks[i].name);
+				continue;
+			}
 			printf("FAIL: %s: normal path does not resolve\n", frameworks[i].name);
 			failures++;
 			continue;
