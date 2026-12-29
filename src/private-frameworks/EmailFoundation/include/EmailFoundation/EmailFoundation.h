@@ -273,6 +273,14 @@ EMAILFOUNDATION_EXPORT @interface _EFSamplingObservable : EFObservable @end
 - (BOOL)isRunningNative;
 @end
 
+@interface EFObserver (Observers)
++ (id)observerWithResultBlock:(void (^)(id result))resultBlock;
++ (id)observerWithResultBlock:(void (^)(id result))resultBlock completionBlock:(void (^)(void))completionBlock failureBlock:(void (^)(NSError *error))failureBlock;
+- (void)observerDidReceiveResult:(id)result;
+- (void)observerDidComplete;
+- (void)observerDidFailWithError:(NSError *)error;
+@end
+
 @interface NSObject (EmailFoundationAdditions)
 - (EFCancelationToken *)ef_observeKeyPath:(NSString *)keyPath options:(NSKeyValueObservingOptions)options autoCancelToken:(BOOL)autoCancel usingBlock:(void (^)(NSDictionary *change))block;
 @end

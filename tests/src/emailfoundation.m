@@ -611,6 +611,83 @@ static int check_schedulers(void)
 	return f;
 }
 
+static id make_stack_block_observer(NSMutableArray *sink, int tag)
+{
+	return [EFObserver observerWithResultBlock:^(id result) {
+		[sink addObject:[NSString stringWithFormat:@"%d:%@", tag, result]];
+	}];
+}
+
+static void scrub_stack(void)
+{
+	volatile char buf[512];
+	for (size_t i = 0; i < sizeof(buf); ++i) buf[i] = (char)0xA5;
+}
+
+static int check_observable_observer(void)
+{
+	int f = 0;
+	NSMutableArray *stackSink = [NSMutableArray array];
+	id stackObs = make_stack_block_observer(stackSink, 7);
+	scrub_stack();
+	if (![stackObs isKindOfClass:[EFObserver class]] || ![stackObs isKindOfClass:[_EFBlockObserver class]]) {
+		fprintf(stderr, "FAIL EFObserver class\n"); ++f;
+	}
+	[stackObs observerDidReceiveResult:@"hi"];
+	[stackObs observerDidComplete];
+	[stackObs observerDidReceiveResult:@"ignored"];
+	if (![stackSink isEqual:(@[@"7:hi"])]) { fprintf(stderr, "FAIL stack block observer\n"); ++f; }
+
+	__block int compCount = 0, failCount = 0;
+	__block NSError *seenErr = nil;
+	NSMutableArray *vals = [NSMutableArray array];
+	id fullObs = [EFObserver observerWithResultBlock:^(id result) {
+		[vals addObject:result ?: [NSNull null]];
+	} completionBlock:^{
+		++compCount;
+	} failureBlock:^(NSError *error) {
+		++failCount;
+		seenErr = error;
+	}];
+	[fullObs observerDidReceiveResult:@1];
+	[fullObs observerDidReceiveResult:nil];
+	[fullObs observerDidComplete];
+	[fullObs observerDidComplete];
+	[fullObs observerDidFailWithError:[NSError errorWithDomain:@"d" code:1 userInfo:nil]];
+	[fullObs observerDidReceiveResult:@2];
+	if (![vals isEqual:(@[@1, [NSNull null]])] || compCount != 1 || failCount != 0 || seenErr != nil) {
+		fprintf(stderr, "FAIL EFObserver completion lifecycle\n"); ++f;
+	}
+
+	__block int fComp = 0, fFail = 0;
+	__block NSError *fErr = nil;
+	NSError *boom = [NSError errorWithDomain:@"EFTest" code:42 userInfo:nil];
+	id failObs = [EFObserver observerWithResultBlock:nil completionBlock:^{ ++fComp; } failureBlock:^(NSError *error) { ++fFail; fErr = error; }];
+	[failObs observerDidReceiveResult:@"noop"];
+	[failObs observerDidFailWithError:boom];
+	[failObs observerDidFailWithError:boom];
+	[failObs observerDidComplete];
+	if (fComp != 0 || fFail != 1 || fErr != boom) { fprintf(stderr, "FAIL EFObserver failure lifecycle\n"); ++f; }
+
+	__block id reentrantObs = nil;
+	__block int reentrantResults = 0, reentrantCompletions = 0;
+	reentrantObs = [EFObserver observerWithResultBlock:^(__unused id result) {
+		++reentrantResults;
+		[reentrantObs observerDidComplete];
+	} completionBlock:^{
+		++reentrantCompletions;
+	} failureBlock:nil];
+	[reentrantObs observerDidReceiveResult:@"a"];
+	[reentrantObs observerDidReceiveResult:@"b"];
+	if (reentrantResults != 1 || reentrantCompletions != 1) { fprintf(stderr, "FAIL EFObserver reentrant complete\n"); ++f; }
+
+	id rawBlockObs = [[_EFBlockObserver new] autorelease];
+	[rawBlockObs observerDidReceiveResult:@"x"];
+	[rawBlockObs observerDidComplete];
+	[rawBlockObs observerDidFailWithError:nil];
+	return f;
+}
+
 int main(void)
 {
 	@autoreleasepool {
@@ -696,6 +773,7 @@ int main(void)
 		if (![optional isEqual:@{@"a": @1, @"b": @2}]) { fprintf(stderr, "FAIL optional object\n"); ++f; }
 		f += check_locked();
 		f += check_schedulers();
+		f += check_observable_observer();
 		EFDevice *device = [NSClassFromString(@"EFDevice") currentDevice];
 		if (!device || device != [NSClassFromString(@"EFDevice") currentDevice] || device.isInternal || !device.isRunningNative) { fprintf(stderr, "FAIL device\n"); ++f; }
 		int classes = 0;

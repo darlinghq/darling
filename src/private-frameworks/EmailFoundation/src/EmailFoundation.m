@@ -358,6 +358,115 @@ EMAILFOUNDATION_FWD_CLASS(_EFSamplingObservable)
 - (BOOL)isRunningNative { return YES; }
 @end
 
+__attribute__((visibility("hidden"))) @interface DarlingEFBlockObserverState : NSObject {
+@public
+	void (^_resultBlock)(id);
+	void (^_completionBlock)(void);
+	void (^_failureBlock)(NSError *);
+	BOOL _terminated;
+}
+@end
+
+@implementation DarlingEFBlockObserverState
+- (void)dealloc
+{
+	[_resultBlock release];
+	[_completionBlock release];
+	[_failureBlock release];
+	[super dealloc];
+}
+@end
+
+static DarlingEFBlockObserverState *ef_block_observer_state_retain(id self)
+{
+	DarlingEFBlockObserverState *state = nil;
+	@autoreleasepool {
+		state = [objc_getAssociatedObject(self, @selector(observerDidReceiveResult:)) retain];
+	}
+	return state;
+}
+
+static void ef_block_observer_terminate(id self, BOOL isFailure, NSError *error)
+{
+	DarlingEFBlockObserverState *state = ef_block_observer_state_retain(self);
+	if (!state) return;
+	void (^resultBlock)(id) = nil;
+	void (^completionBlock)(void) = nil;
+	void (^failureBlock)(NSError *) = nil;
+	BOOL shouldInvoke = NO;
+	@synchronized (state) {
+		if (!state->_terminated) {
+			state->_terminated = YES;
+			shouldInvoke = YES;
+			resultBlock = state->_resultBlock; state->_resultBlock = nil;
+			completionBlock = state->_completionBlock; state->_completionBlock = nil;
+			failureBlock = state->_failureBlock; state->_failureBlock = nil;
+		}
+	}
+	@try {
+		if (shouldInvoke) {
+			if (isFailure) {
+				if (failureBlock) failureBlock(error);
+			} else if (completionBlock) {
+				completionBlock();
+			}
+		}
+	} @finally {
+		[resultBlock release];
+		[completionBlock release];
+		[failureBlock release];
+		[state release];
+	}
+}
+
+// GUESS: PROVENANCE.md says why.
+@implementation EFObserver (Observers)
++ (id)observerWithResultBlock:(void (^)(id result))resultBlock
+{
+	return [self observerWithResultBlock:resultBlock completionBlock:nil failureBlock:nil];
+}
++ (id)observerWithResultBlock:(void (^)(id result))resultBlock completionBlock:(void (^)(void))completionBlock failureBlock:(void (^)(NSError *error))failureBlock
+{
+	_EFBlockObserver *observer = [[_EFBlockObserver new] autorelease];
+	DarlingEFBlockObserverState *state = [DarlingEFBlockObserverState new];
+	state->_resultBlock = [resultBlock copy];
+	state->_completionBlock = [completionBlock copy];
+	state->_failureBlock = [failureBlock copy];
+	objc_setAssociatedObject(observer, @selector(observerDidReceiveResult:), state, OBJC_ASSOCIATION_RETAIN);
+	[state release];
+	return observer;
+}
+- (void)observerDidReceiveResult:(id)result { (void)result; }
+- (void)observerDidComplete {}
+- (void)observerDidFailWithError:(NSError *)error { (void)error; }
+@end
+
+@implementation _EFBlockObserver (Observers)
+- (void)observerDidReceiveResult:(id)result
+{
+	DarlingEFBlockObserverState *state = ef_block_observer_state_retain(self);
+	if (!state) return;
+	void (^block)(id) = nil;
+	@synchronized (state) {
+		if (!state->_terminated) block = [state->_resultBlock retain];
+	}
+	@try {
+		if (block) block(result);
+	} @finally {
+		[block release];
+		[state release];
+	}
+}
+- (void)observerDidComplete
+{
+	ef_block_observer_terminate(self, NO, nil);
+}
+- (void)observerDidFailWithError:(NSError *)error
+{
+	ef_block_observer_terminate(self, YES, error);
+}
+@end
+
 // The observed object, not retained. DarlingEFObservedEnd clears it.
 __attribute__((visibility("hidden"))) @interface DarlingEFObserved : NSObject {
 @public
