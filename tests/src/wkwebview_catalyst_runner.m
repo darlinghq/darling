@@ -1,5 +1,6 @@
 // Copyright (C) 2026 Lubos Dolezel
 
+#import <AppKit/NSApplication.h>
 #import <AppKit/NSEvent.h>
 #import <UIKit/UIApplication.h>
 #import <UIKit/UIApplicationDelegate.h>
