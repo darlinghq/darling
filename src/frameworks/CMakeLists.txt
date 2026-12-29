@@ -236,6 +236,7 @@ if (COMPONENT_gui_stubs)
 	darling_add_unit(fw-PushKit PushKit)
 	# Mac Catalyst frameworks of /System/iOSSupport, on UIKit
 	darling_add_unit(fw-ARKit ARKit)
+	darling_add_unit(fw-CarPlay CarPlay)
 	darling_add_unit(fw-EventKitUI EventKitUI)
 	darling_add_unit(fw-ExtensionKit ExtensionKit)
 	darling_add_unit(fw-IntentsUI IntentsUI)

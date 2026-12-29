@@ -6022,3 +6022,11 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND TARGET swiftAppIntents AND 
 		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
 	endforeach()
 endif()
+
+# CarPlay (Mac Catalyst /System/iOSSupport)
+if (TARGET CarPlay AND DARLING_ARCHS_64BIT)
+	darling_guest_test(carplay_load ARCHS ${DARLING_ARCHS_64BIT})
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(carplay_load_${arch} CarPlay)
+	endforeach()
+endif()
