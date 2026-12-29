@@ -28,6 +28,8 @@ add_framework(CommonPanels
 		objc
 		Foundation
 		CoreServices
+		CoreFoundation
+		HIToolbox
 )
 
 # The ppc slice (opt-in, see cmake/darling_ppc.cmake)
@@ -46,7 +48,7 @@ if (DARLING_PPC)
 		INSTALL_NAME /System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/CommonPanels.framework/Versions/A/CommonPanels
 		COMPATIBILITY_VERSION ${DYLIB_COMPAT_VERSION}
 		CURRENT_VERSION ${DYLIB_CURRENT_VERSION}
-		LIBRARIES system objc CoreFoundation Foundation CoreServices
+		LIBRARIES system objc CoreFoundation Foundation CoreServices HIToolbox
 		STATIC_LIBGCC)
 	add_dependencies(CommonPanels_ppc cf_ppc_mirror foundation_ppc_mirror_target)
 	darling_ppc_merge(CommonPanels CommonPanels)

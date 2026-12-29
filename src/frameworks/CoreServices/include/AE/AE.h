@@ -157,10 +157,16 @@ enum {
 };
 typedef UInt32 AEBuildErrorCode;
 
+#if !__LP64__
+#pragma pack(push, 2)
+#endif
 typedef struct AEBuildError {
 	AEBuildErrorCode fError;
 	UInt32 fErrorPos;
 } AEBuildError;
+#if !__LP64__
+#pragma pack(pop)
+#endif
 
 OSStatus AEBuildDesc(AEDesc *dst, AEBuildError *error, const char *src, ...);
 OSStatus vAEBuildDesc(AEDesc *dst, AEBuildError *error, const char *src, va_list args);

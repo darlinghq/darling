@@ -4,9 +4,19 @@
 #include <Ink/Ink.h>
 #undef NDEBUG
 #include <assert.h>
+#include <stddef.h>
+#include <limits.h>
+#include <stdio.h>
 #include <unistd.h>
+#include <string.h>
 
 #if !__LP64__
+
+_Static_assert(_Alignof(AEDesc) == 2 && sizeof(AEDesc) == 8, "AEDesc layout");
+_Static_assert(_Alignof(AEArrayData) == 2 && sizeof(AEArrayData) == 12, "AEArrayData layout");
+_Static_assert(_Alignof(AEBuildError) == 2 && sizeof(AEBuildError) == 8, "AEBuildError layout");
+_Static_assert(_Alignof(URLCallbackInfo) == 2 && offsetof(URLCallbackInfo, systemEvent) == 16,
+	"URLCallbackInfo layout");
 
 static void colorChanged(long data, PMColor* color)
 {
@@ -51,9 +61,36 @@ static void testPanels(void)
 	assert(NSLGetDefaultDialogOptions(&options) == noErr);
 	assert(options.dialogOptionFlags == kNSLDefaultNSLDlogOptions);
 #ifdef DARLING
-	char* selected = NULL;
-	assert(NSLStandardGetURL(&options, notify, &observed, filter, "http", &selected) == kNSLUILibraryNotAvailable);
-	assert(NSLSaveURLAliasToFolder(0, "http:", "Link") == kNSLNotImplementedYet);
+	char* selected = (char*) &options;
+	options.dialogOptionFlags |= kNSLNoURLTEField;
+	assert(NSLStandardGetURL(&options, notify, &observed, filter, "http", &selected) == kNSLNoPluginsFound);
+	assert(!selected);
+	assert(NSLSaveURLAliasToFolder(kTemporaryFolderType, "http:", "Link") == kNSLBadURLSyntax);
+	assert(NSLSaveURLAliasToFolder(kTemporaryFolderType, "http://example.invalid/", "/Link") == bdNamErr);
+	FSRef folder;
+	UInt8 directory[PATH_MAX];
+	assert(FSFindFolder(kUserDomain, kTemporaryFolderType, false, &folder) == noErr);
+	assert(FSRefMakePath(&folder, directory, sizeof(directory)) == noErr);
+	char label[64], path[PATH_MAX];
+	int length = snprintf(label, sizeof(label), "cb-location-%ld", (long) getpid());
+	assert(length > 0 && (size_t) length < sizeof(label));
+	length = snprintf(path, sizeof(path), "%s/%s.webloc", (const char*) directory, label);
+	assert(length > 0 && (size_t) length < sizeof(path));
+	assert(NSLSaveURLAliasToFolder(kTemporaryFolderType, "http://example.invalid/", label) == noErr);
+	assert(NSLSaveURLAliasToFolder(kTemporaryFolderType, "http://example.invalid/", label) == dupFNErr);
+	CFURLRef file = CFURLCreateFromFileSystemRepresentation(NULL, (const UInt8*) path, length, false);
+	assert(file);
+	CFReadStreamRef stream = CFReadStreamCreateWithFile(NULL, file);
+	assert(stream && CFReadStreamOpen(stream));
+	CFPropertyListRef plist = CFPropertyListCreateFromStream(NULL, stream, 0, kCFPropertyListImmutable, NULL, NULL);
+	assert(plist && CFGetTypeID(plist) == CFDictionaryGetTypeID());
+	CFStringRef stored = CFDictionaryGetValue(plist, CFSTR("URL"));
+	assert(stored && CFEqual(stored, CFSTR("http://example.invalid/")));
+	CFRelease(plist);
+	CFReadStreamClose(stream);
+	CFRelease(stream);
+	CFRelease(file);
+	assert(unlink(path) == 0);
 #endif
 	assert(NSLFreeURL(NULL) == NULL);
 	DisposeNSLEventUPP(notify);
@@ -174,7 +211,7 @@ static void testRendering(void)
 	assert(HRNewReferenceInWindow(&renderer, kHRRendererHTML32Type, NULL) != noErr && !renderer);
 	assert(HRDisposeReference(renderer) != noErr);
 	NumVersion version;
-	assert(HRGetHTMLRenderingLibVersion(&version) == unimpErr);
+	assert(HRGetHTMLRenderingLibVersion(&version) == noErr && version.majorRev != 0);
 	assert(HRFreeMemory(16) == 0);
 	HRScreenConfigurationChanged();
 	assert(!HRIsHREvent(NULL));
@@ -224,6 +261,32 @@ static void testRendering(void)
 	HRUnregisterURLToFSSpecUPP(renderer);
 	HRRegisterURLToFSRefUPP(refUPP, renderer, NULL);
 	HRUnregisterURLToFSRefUPP(renderer);
+
+	GWorldPtr offscreen = NULL;
+	Rect bounds = { 0, 0, 64, 64 };
+	assert(NewGWorld(&offscreen, 32, &bounds, NULL, NULL, 0) == noErr && offscreen);
+	assert(HRNewReference(&renderer, 'bad!', (GrafPtr) offscreen) == paramErr && !renderer);
+	assert(HRNewReference(&renderer, kHRRendererHTML32Type, (GrafPtr) offscreen) == noErr && renderer);
+	assert(HRSetGrafPtr(renderer, (GrafPtr) offscreen) == noErr);
+	assert(HRSetRenderingRect(renderer, &bounds) == noErr);
+	assert(HRSetRenderingRect(renderer, NULL) == paramErr);
+	assert(HRSetScrollbarState(renderer, eHRScrollbarAuto, eHRScrollbarOff) == noErr);
+	assert(HRSetScrollbarState(renderer, eHRScrollbarOn, 99) == paramErr);
+	assert(HRActivate(renderer) == noErr && HRDeactivate(renderer) == noErr);
+	Point offset = { 4, 8 };
+	assert(HRScrollToLocation(renderer, &offset) == noErr);
+	assert(HRScrollToImageLocation32(renderer, 65536, 32768) == noErr);
+	assert(HRSetDrawBorder(renderer, true) == noErr && HRSetDrawBorder(renderer, false) == noErr);
+	assert(HRSetGrowboxCutout(renderer, true) == noErr);
+	assert(HRForceQuickdraw(renderer, true) == noErr);
+	assert(HRDraw(renderer, NULL) == unimpErr);
+	UInt32 height = 99, width = 99;
+	assert(HRGetRenderedImageSize32(renderer, &height, &width) == unimpErr && !height && !width);
+	HRRegisterWasURLVisitedUPP(visit, renderer, NULL);
+	HRUnregisterWasURLVisitedUPP(renderer);
+	assert(HRDisposeReference(renderer) == noErr);
+	assert(HRActivate(renderer) == paramErr);
+	DisposeGWorld(offscreen);
 #endif
 	DisposeHRWasURLVisitedUPP(visit);
 	DisposeHRWasCFURLVisitedUPP(visitCF);
@@ -244,7 +307,25 @@ int main(void)
 #ifdef DARLING
 	assert(InkTextInsertAlternatesInMenu(NULL, NULL, 0) == 0);
 	Size size = -1;
-	assert(URLGetPropertySize(NULL, "url", &size) == kURLInvalidURLReferenceError && size == -1);
+	assert(URLGetPropertySize(NULL, "url", &size) == kURLInvalidURLReferenceError && size == 0);
+	URLReference reference = NULL;
+	assert(URLNewReference("https://example.invalid/test", &reference) == noErr && reference);
+	assert(URLGetPropertySize(reference, kURLHost, &size) == noErr && size == sizeof("example.invalid"));
+	char host[sizeof("example.invalid") + 1];
+	memset(host, 0x7f, sizeof(host));
+	assert(URLGetProperty(reference, kURLHost, host, size - 1) == kURLPropertyBufferTooSmallError);
+	assert(host[0] == 0x7f);
+	assert(URLGetProperty(reference, kURLHost, host, size) == noErr && !strcmp(host, "example.invalid"));
+	assert(host[size] == 0x7f);
+	char body[] = { 'a', 0, 'b' };
+	assert(URLSetProperty(reference, kURLHTTPRequestBody, body, sizeof(body)) == noErr);
+	assert(URLGetPropertySize(reference, kURLHTTPRequestBody, &size) == noErr && size == sizeof(body));
+	assert(URLGetProperty(reference, kURLHTTPRequestBody, host, size) == noErr && !memcmp(host, body, size));
+	assert(URLSetProperty(reference, kURLHost, body, sizeof(body)) == kURLUnsettablePropertyError);
+	assert(URLGetPropertySize(reference, kURLResourceSize, &size) == kURLPropertyNotYetKnownError && size == 0);
+	assert(URLGetPropertySize(reference, "unknown", &size) == kURLUnknownPropertyError && size == 0);
+	assert(URLDisposeReference(reference) == noErr);
+	assert(URLGetPropertySize(reference, kURLHost, &size) == kURLInvalidURLReferenceError && size == 0);
 #endif
 	return 0;
 }

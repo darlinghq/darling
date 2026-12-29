@@ -40,6 +40,9 @@ typedef Ptr AEDataStorageType;
 
 typedef AEDataStorageType* AEDataStorage;
 
+#if !__LP64__
+#pragma pack(push, 2)
+#endif
 struct AEDesc {
 	DescType            descriptorType;
 	AEDataStorage       dataHandle;
@@ -48,13 +51,14 @@ struct AEDesc {
 typedef struct AEDesc                   AEDesc;
 typedef AEDesc *                        AEDescPtr;
 
-typedef AEDesc AEAddressDesc;
-
 struct AEKeyDesc {
 	AEKeyword           descKey;
 	AEDesc              descContent;
 };
 typedef struct AEKeyDesc                AEKeyDesc;
+#if !__LP64__
+#pragma pack(pop)
+#endif
 
 typedef AEDesc                          AEDescList;
 typedef AEDescList                      AERecord;
@@ -178,6 +182,9 @@ enum {
 	kAEKeyDescArray = 4,
 };
 
+#if !__LP64__
+#pragma pack(push, 2)
+#endif
 union AEArrayData {
 	short AEDataArray[1];
 	char AEPackedArray[1];
@@ -186,6 +193,9 @@ union AEArrayData {
 	AEKeyDesc AEKeyDescArray[1];
 };
 typedef union AEArrayData               AEArrayData;
+#if !__LP64__
+#pragma pack(pop)
+#endif
 typedef AEArrayData *                   AEArrayDataPointer;
 
 // User interaction (AEInteraction.h)

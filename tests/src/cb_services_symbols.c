@@ -58,7 +58,10 @@ static const struct {
 	  "DisposeHRWasCFURLVisitedUPP DisposeHRNewURLUPP DisposeHRNewCFURLUPP DisposeHRURLToFSSpecUPP "
 	  "DisposeHRURLToFSRefUPP InvokeHRWasURLVisitedUPP InvokeHRWasCFURLVisitedUPP InvokeHRNewURLUPP "
 	  "InvokeHRNewCFURLUPP InvokeHRURLToFSSpecUPP InvokeHRURLToFSRefUPP InkTextInsertAlternatesInMenu "
-	  "URLGetPropertySize "
+	  "URLGetPropertySize KCAddItem KCAddAppleSharePassword KCAddGenericPassword KCAddInternetPassword "
+	  "KCAddInternetPasswordWithPath KCUnlock KCCreateKeychain KCChangeSettings "
+	  "kcaddapplesharepassword kcaddgenericpassword kcaddinternetpassword kcaddinternetpasswordwithpath "
+	  "kcunlock kccreatekeychain "
 	},
 #endif
 #if !__LP64__

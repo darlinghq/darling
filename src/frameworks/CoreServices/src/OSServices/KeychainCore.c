@@ -21,12 +21,14 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <CarbonCore/MacErrors.h>
 #include <CarbonCore/MixedModeCallable.h>
 #include <CoreFoundation/CoreFoundation.h>
+#include <CoreFoundation/CFRuntime.h>
 #include <Security/SecKeychain.h>
 #include <Security/SecKeychainItem.h>
 #include <Security/SecKeychainSearch.h>
 #include <dlfcn.h>
 #include <limits.h>
 #include <pthread.h>
+#include <stdlib.h>
 #include <string.h>
 
 static void* securityFramework;
@@ -169,13 +171,21 @@ OSStatus KCGetStatus(KCRef keychain, UInt32* keychainStatus)
 	return SecKeychainGetStatus ? SecKeychainGetStatus(keychain, keychainStatus) : errKCNotAvailable;
 }
 
+static OSStatus copyNativeItem(KCItemRef item, SecKeychainItemRef* native);
+
 OSStatus KCGetKeychain(KCItemRef item, KCRef* keychain)
 {
 	if (!keychain)
 		return paramErr;
 	*keychain = NULL;
 	SECURITY_FUNCTION(SecKeychainItemCopyKeychain);
-	return SecKeychainItemCopyKeychain ? SecKeychainItemCopyKeychain(item, keychain) : errKCNotAvailable;
+	SecKeychainItemRef native;
+	OSStatus status = copyNativeItem(item, &native);
+	if (status == noErr) {
+		status = SecKeychainItemCopyKeychain ? SecKeychainItemCopyKeychain(native, keychain) : errKCNotAvailable;
+		CFRelease(native);
+	}
+	return status;
 }
 
 static OSStatus copyKeychainName(KCRef keychain, CFStringRef* name)
@@ -298,6 +308,8 @@ static OSStatus copyValue(void* destination, UInt32 capacity, UInt32* actualLeng
 
 OSStatus KCGetData(KCItemRef item, UInt32 maxLength, void* data, UInt32* actualLength)
 {
+	if (actualLength)
+		*actualLength = 0;
 	if (!data && !actualLength)
 		return paramErr;
 	SECURITY_FUNCTION(SecKeychainItemCopyContent);
@@ -308,12 +320,14 @@ OSStatus KCGetData(KCItemRef item, UInt32 maxLength, void* data, UInt32* actualL
 	// Security authorizes the read before the legacy caller sees any bytes or length.
 	UInt32 length = 0;
 	void* value = NULL;
-	OSStatus status = SecKeychainItemCopyContent(item, NULL, NULL, &length, &value);
+	SecKeychainItemRef native;
+	OSStatus status = copyNativeItem(item, &native);
 	if (status != noErr)
 		return status;
-	if (length && !value)
-		return errKCDataNotAvailable;
-	status = copyValue(data, maxLength, actualLength, value, length);
+	status = SecKeychainItemCopyContent(native, NULL, NULL, &length, &value);
+	CFRelease(native);
+	if (status == noErr)
+		status = length && !value ? errKCDataNotAvailable : copyValue(data, maxLength, actualLength, value, length);
 	if (value) {
 		clearSecret(value, length);
 		SecKeychainItemFreeContent(NULL, value);
@@ -341,10 +355,12 @@ static OSStatus findGeneric(KCString service, KCString account, UInt32 maxLength
 	KCItemRef* outItem)
 {
 	SECURITY_FUNCTION(SecKeychainFindGenericPassword);
-	if (!SecKeychainFindGenericPassword)
-		return errKCNotAvailable;
+	if (actualLength)
+		*actualLength = 0;
 	if (outItem)
 		*outItem = NULL;
+	if (!SecKeychainFindGenericPassword)
+		return errKCNotAvailable;
 	KCItemRef item = NULL;
 	OSStatus status = SecKeychainFindGenericPassword(NULL, service.length, service.bytes, account.length, account.bytes,
 		NULL, NULL, &item);
@@ -355,10 +371,12 @@ static OSStatus findInternet(KCString server, KCString domain, KCString account,
 	OSType protocol, OSType authType, UInt32 maxLength, void* data, UInt32* actualLength, KCItemRef* outItem)
 {
 	SECURITY_FUNCTION(SecKeychainFindInternetPassword);
-	if (!SecKeychainFindInternetPassword)
-		return errKCNotAvailable;
+	if (actualLength)
+		*actualLength = 0;
 	if (outItem)
 		*outItem = NULL;
+	if (!SecKeychainFindInternetPassword)
+		return errKCNotAvailable;
 	KCItemRef item = NULL;
 	OSStatus status = SecKeychainFindInternetPassword(NULL, server.length, server.bytes, domain.length, domain.bytes,
 		account.length, account.bytes, path.length, path.bytes, port, protocol, authType, NULL, NULL, &item);
@@ -420,10 +438,12 @@ static OSStatus findAppleShare(AFPServerSignature* signature, KCString address, 
 {
 	SECURITY_FUNCTION(SecKeychainSearchCreateFromAttributes);
 	SECURITY_FUNCTION(SecKeychainSearchCopyNext);
-	if (!SecKeychainSearchCreateFromAttributes || !SecKeychainSearchCopyNext)
-		return errKCNotAvailable;
+	if (actualLength)
+		*actualLength = 0;
 	if (outItem)
 		*outItem = NULL;
+	if (!SecKeychainSearchCreateFromAttributes || !SecKeychainSearchCopyNext)
+		return errKCNotAvailable;
 	KCAttribute attributes[5];
 	KCAttributeList list = { 0, attributes };
 	if (signature)
@@ -458,42 +478,380 @@ OSStatus kcfindapplesharepassword(AFPServerSignature* serverSignature, const cha
 		cString(accountName), maxLength, passwordData, actualLength, item);
 }
 
+typedef struct Callback {
+	struct Callback* next;
+	UInt64 serial;
+	KCCallbackUPP proc;
+	KCEventMask mask;
+	void* context;
+} Callback;
+
+static pthread_mutex_t callbackLock = PTHREAD_MUTEX_INITIALIZER;
+static Callback* callbacks;
+static UInt64 callbackSerial;
+static Boolean callbackInstalled;
+static Boolean callbackInstalling;
+
+enum {
+	legacySecurityEvents = kLockKCEventMask | kUnlockKCEventMask | kAddKCEventMask |
+		kDeleteKCEventMask | kUpdateKCEventMask | kPasswordChangedKCEventMask |
+		kDefaultChangedKCEventMask | kDataAccessKCEventMask | (1 << kKeychainListChangedKCEvent)
+};
+
+static OSStatus securityCallback(SecKeychainEvent event, SecKeychainCallbackInfo* info, void* context)
+{
+	if (event >= 16 || !(legacySecurityEvents & (1U << event)))
+		return noErr;
+
+	pthread_mutex_lock(&callbackLock);
+	UInt64 ceiling = callbackSerial;
+	while (ceiling) {
+		Callback* entry = callbacks;
+		while (entry && (entry->serial > ceiling || !(entry->mask & (1U << event))))
+			entry = entry->next;
+		if (!entry)
+			break;
+		KCCallbackUPP proc = entry->proc;
+		void* userContext = entry->context;
+		ceiling = entry->serial - 1;
+		pthread_mutex_unlock(&callbackLock);
+
+		// Security supplies a Unix PID and no classic event record.
+		// GUESS: Use version zero for the classic record.
+		KCCallbackInfo legacy = { 0 };
+		if (info) {
+			legacy.item = info->item;
+			legacy.keychain = info->keychain;
+		}
+		InvokeKCCallbackUPP(event, &legacy, userContext, proc);
+		pthread_mutex_lock(&callbackLock);
+	}
+	pthread_mutex_unlock(&callbackLock);
+	return noErr;
+}
+
+static Callback** callbackSlot(KCCallbackUPP proc)
+{
+	Callback** slot = &callbacks;
+	while (*slot && (*slot)->proc != proc)
+		slot = &(*slot)->next;
+	return slot;
+}
+
 OSStatus KCAddCallback(KCCallbackUPP callbackProc, KCEventMask eventMask, void* userContext)
 {
-	// Security callbacks lack the classic process and event records.
-	return callbackProc ? errKCNotAvailable : paramErr;
+	if (!callbackProc)
+		return paramErr;
+	if (!(eventMask & legacySecurityEvents))
+		return errKCNotAvailable;
+	SECURITY_FUNCTION(SecKeychainAddCallback);
+	if (!SecKeychainAddCallback)
+		return errKCNotAvailable;
+
+	Callback* entry = malloc(sizeof(*entry));
+	if (!entry)
+		return memFullErr;
+	pthread_mutex_lock(&callbackLock);
+	OSStatus status = noErr;
+	if (*callbackSlot(callbackProc))
+		status = errKCDuplicateCallback;
+	else if (callbackInstalling)
+		status = errKCNotAvailable;
+	else if (!callbackInstalled) {
+		callbackInstalling = true;
+		pthread_mutex_unlock(&callbackLock);
+		status = SecKeychainAddCallback(securityCallback, legacySecurityEvents, NULL);
+		pthread_mutex_lock(&callbackLock);
+		callbackInstalled = status == noErr;
+		callbackInstalling = false;
+	}
+	if (status == noErr) {
+		*entry = (Callback) { callbacks, ++callbackSerial, callbackProc, eventMask, userContext };
+		callbacks = entry;
+	}
+	pthread_mutex_unlock(&callbackLock);
+	if (status != noErr)
+		free(entry);
+	return status;
 }
 
 OSStatus KCRemoveCallback(KCCallbackUPP callbackProc)
 {
-	return callbackProc ? errKCNotAvailable : paramErr;
+	if (!callbackProc)
+		return paramErr;
+	pthread_mutex_lock(&callbackLock);
+	Callback** slot = callbackSlot(callbackProc);
+	Callback* entry = *slot;
+	if (entry)
+		*slot = entry->next;
+	pthread_mutex_unlock(&callbackLock);
+	if (!entry)
+		return errKCInvalidCallback;
+	free(entry);
+	return noErr;
+}
+
+typedef struct ItemChanges {
+	KCAttributeList attributes;
+	void* data;
+	UInt32 length;
+	Boolean committing;
+} ItemChanges;
+
+typedef struct LegacyItem {
+	CFRuntimeBase base;
+	SecKeychainItemRef native;
+	KCItemClass itemClass;
+	ItemChanges changes;
+} LegacyItem;
+
+typedef struct NativeChanges {
+	struct NativeChanges* next;
+	SecKeychainItemRef item;
+	ItemChanges changes;
+} NativeChanges;
+
+static pthread_mutex_t itemLock = PTHREAD_MUTEX_INITIALIZER;
+static CFTypeID legacyItemType;
+static pthread_once_t legacyItemOnce = PTHREAD_ONCE_INIT;
+static NativeChanges* pendingChanges;
+
+static void clearChanges(ItemChanges* changes)
+{
+	for (UInt32 i = 0; i < changes->attributes.count; ++i) {
+		KCAttribute* attr = &changes->attributes.attr[i];
+		clearSecret(attr->data, attr->length);
+		free(attr->data);
+	}
+	free(changes->attributes.attr);
+	clearSecret(changes->data, changes->length);
+	free(changes->data);
+	*changes = (ItemChanges) { 0 };
+}
+
+static void finalizeLegacyItem(CFTypeRef ref)
+{
+	LegacyItem* item = (LegacyItem*) ref;
+	clearChanges(&item->changes);
+	if (item->native)
+		CFRelease(item->native);
+}
+
+static void registerLegacyItem(void)
+{
+	static const CFRuntimeClass itemClass = {
+		.className = "KCItem",
+		.finalize = finalizeLegacyItem,
+	};
+	legacyItemType = _CFRuntimeRegisterClass(&itemClass);
+}
+
+static LegacyItem* legacyItem(KCItemRef item)
+{
+	return item && CFGetTypeID(item) == legacyItemType ? (LegacyItem*) item : NULL;
+}
+
+static OSStatus validateItem(KCItemRef item, LegacyItem** legacy)
+{
+	*legacy = NULL;
+	if (!item)
+		return errKCInvalidItemRef;
+	pthread_once(&legacyItemOnce, registerLegacyItem);
+	*legacy = legacyItem(item);
+	if (*legacy)
+		return noErr;
+	SECURITY_FUNCTION(SecKeychainItemGetTypeID);
+	if (!SecKeychainItemGetTypeID)
+		return errKCNotAvailable;
+	return CFGetTypeID(item) == SecKeychainItemGetTypeID() ? noErr : errKCInvalidItemRef;
+}
+
+static OSStatus copyNativeItem(KCItemRef item, SecKeychainItemRef* native)
+{
+	LegacyItem* legacy;
+	OSStatus status = validateItem(item, &legacy);
+	if (status != noErr)
+		return status;
+	pthread_mutex_lock(&itemLock);
+	*native = legacy ? legacy->native : item;
+	if (*native)
+		CFRetain(*native);
+	pthread_mutex_unlock(&itemLock);
+	return *native ? noErr : errKCDataNotAvailable;
+}
+
+static NativeChanges** nativeChangesSlot(KCItemRef item)
+{
+	NativeChanges** slot = &pendingChanges;
+	while (*slot && (*slot)->item != item)
+		slot = &(*slot)->next;
+	return slot;
+}
+
+static ItemChanges* changesForItem(KCItemRef item, LegacyItem* legacy)
+{
+	if (legacy)
+		return &legacy->changes;
+	NativeChanges** slot = nativeChangesSlot(item);
+	if (!*slot) {
+		*slot = calloc(1, sizeof(**slot));
+		if (*slot)
+			(*slot)->item = (SecKeychainItemRef) CFRetain(item);
+	}
+	return *slot ? &(*slot)->changes : NULL;
+}
+
+static void discardNativeChanges(KCItemRef ref)
+{
+	pthread_mutex_lock(&itemLock);
+	NativeChanges** slot = nativeChangesSlot(ref);
+	NativeChanges* entry = *slot;
+	if (entry && !entry->changes.committing)
+		*slot = entry->next;
+	else
+		entry = NULL;
+	pthread_mutex_unlock(&itemLock);
+	if (entry) {
+		clearChanges(&entry->changes);
+		CFRelease(entry->item);
+		free(entry);
+	}
 }
 
 OSStatus KCNewItem(KCItemClass itemClass, OSType itemCreator, UInt32 length, const void* data, KCItemRef* item)
 {
-	if (!item || (length && !data))
+	if (!item)
 		return paramErr;
 	*item = NULL;
-	// Security creates persistent items directly and has no uncommitted item interface.
-	return errKCNotAvailable;
+	if (length && !data)
+		return paramErr;
+	if (itemClass != kGenericPasswordKCItemClass && itemClass != kInternetPasswordKCItemClass &&
+		itemClass != kAppleSharePasswordKCItemClass && itemClass != kCertificateKCItemClass)
+		return errKCNoSuchClass;
+	pthread_once(&legacyItemOnce, registerLegacyItem);
+	LegacyItem* ref = (LegacyItem*) _CFRuntimeCreateInstance(NULL, legacyItemType,
+		sizeof(*ref) - sizeof(CFRuntimeBase), NULL);
+	if (!ref)
+		return memFullErr;
+	ref->native = NULL;
+	ref->itemClass = itemClass;
+	ref->changes = (ItemChanges) { 0 };
+	KCItemRef value = (KCItemRef) ref;
+	OSStatus status = KCSetData(value, length, data);
+	if (status == noErr && itemCreator) {
+		KCAttribute creator = { kCreatorKCItemAttr, sizeof(itemCreator), &itemCreator };
+		status = KCSetAttribute(value, &creator);
+	}
+	if (status == noErr)
+		*item = value;
+	else
+		CFRelease(value);
+	return status;
+}
+
+static KCAttribute* findAttribute(KCAttributeList* list, KCAttrType tag)
+{
+	for (UInt32 i = 0; i < list->count; ++i)
+		if (list->attr[i].tag == tag)
+			return &list->attr[i];
+	return NULL;
+}
+
+static OSStatus stageAttribute(ItemChanges* changes, const KCAttribute* attr)
+{
+	if (!changes)
+		return memFullErr;
+	if (changes->committing)
+		return errKCReadOnly;
+	void* data = malloc(attr->length ? attr->length : 1);
+	if (!data)
+		return memFullErr;
+	if (attr->length)
+		memcpy(data, attr->data, attr->length);
+	KCAttributeList* list = &changes->attributes;
+	KCAttribute* entry = findAttribute(list, attr->tag);
+	if (!entry) {
+		if (list->count >= SIZE_MAX / sizeof(*entry)) {
+			clearSecret(data, attr->length);
+			free(data);
+			return errKCDataTooLarge;
+		}
+		KCAttribute* attributes = realloc(list->attr, (list->count + 1) * sizeof(*entry));
+		if (!attributes) {
+			clearSecret(data, attr->length);
+			free(data);
+			return memFullErr;
+		}
+		list->attr = attributes;
+		entry = &attributes[list->count++];
+	} else {
+		clearSecret(entry->data, entry->length);
+		free(entry->data);
+	}
+	*entry = (KCAttribute) { attr->tag, attr->length, data };
+	return noErr;
 }
 
 OSStatus KCSetAttribute(KCItemRef item, KCAttribute* attr)
 {
-	return item && attr ? errKCNotAvailable : paramErr;
+	if (!item || !attr || (attr->length && !attr->data))
+		return paramErr;
+	LegacyItem* legacy;
+	OSStatus status = validateItem(item, &legacy);
+	if (status != noErr)
+		return status;
+	if (attr->tag == kClassKCItemAttr)
+		return errKCReadOnlyAttr;
+	if ((attr->tag == kCreatorKCItemAttr || attr->tag == kTypeKCItemAttr) && attr->length != sizeof(OSType))
+		return paramErr;
+	pthread_mutex_lock(&itemLock);
+	status = stageAttribute(changesForItem(item, legacy), attr);
+	pthread_mutex_unlock(&itemLock);
+	return status;
 }
 
 OSStatus KCGetAttribute(KCItemRef item, KCAttribute* attr, UInt32* actualLength)
 {
+	if (actualLength)
+		*actualLength = 0;
 	if (!attr)
 		return paramErr;
+	LegacyItem* legacy;
+	OSStatus status = validateItem(item, &legacy);
+	if (status != noErr)
+		return status;
+
+	pthread_mutex_lock(&itemLock);
+	NativeChanges* nativeChanges = legacy ? NULL : *nativeChangesSlot(item);
+	ItemChanges* changes = legacy ? &legacy->changes : nativeChanges ? &nativeChanges->changes : NULL;
+	KCAttribute* pending = changes ? findAttribute(&changes->attributes, attr->tag) : NULL;
+	if (legacy && attr->tag == kClassKCItemAttr)
+		status = copyValue(attr->data, attr->length, actualLength, &legacy->itemClass, sizeof(legacy->itemClass));
+	else if (pending)
+		status = copyValue(attr->data, attr->length, actualLength, pending->data, pending->length);
+	else
+		status = errKCNoSuchAttr;
+	Boolean useNative = !pending && (!legacy || (legacy->native && attr->tag != kClassKCItemAttr));
+	pthread_mutex_unlock(&itemLock);
+	if (!useNative)
+		return status;
+
 	SECURITY_FUNCTION(SecKeychainItemCopyContent);
 	SECURITY_FUNCTION(SecKeychainItemFreeContent);
 	if (!SecKeychainItemCopyContent || !SecKeychainItemFreeContent)
 		return errKCNotAvailable;
+	SecKeychainItemRef native;
+	status = copyNativeItem(item, &native);
+	if (status != noErr)
+		return status;
 	KCAttribute result = { .tag = attr->tag };
 	KCAttributeList list = { 1, &result };
-	OSStatus status = SecKeychainItemCopyContent(item, NULL, &list, NULL, NULL);
+	SecItemClass itemClass;
+	Boolean classQuery = attr->tag == kClassKCItemAttr;
+	status = SecKeychainItemCopyContent(native, classQuery ? &itemClass : NULL, classQuery ? NULL : &list, NULL, NULL);
+	CFRelease(native);
+	if (status == noErr && classQuery)
+		return copyValue(attr->data, attr->length, actualLength, &itemClass, sizeof(itemClass));
 	if (status == noErr) {
 		status = result.length && !result.data ? errKCNoSuchAttr :
 			copyValue(attr->data, attr->length, actualLength, result.data, result.length);
@@ -504,21 +862,113 @@ OSStatus KCGetAttribute(KCItemRef item, KCAttribute* attr, UInt32* actualLength)
 
 OSStatus KCSetData(KCItemRef item, UInt32 length, const void* data)
 {
-	return item && (!length || data) ? errKCNotAvailable : paramErr;
+	if (!item || (length && !data))
+		return paramErr;
+	LegacyItem* legacy;
+	OSStatus status = validateItem(item, &legacy);
+	if (status != noErr)
+		return status;
+	void* copy = malloc(length ? length : 1);
+	if (!copy)
+		return memFullErr;
+	if (length)
+		memcpy(copy, data, length);
+	pthread_mutex_lock(&itemLock);
+	ItemChanges* changes = changesForItem(item, legacy);
+	if (!changes)
+		status = memFullErr;
+	else if (changes->committing)
+		status = errKCReadOnly;
+	else {
+		void* old = changes->data;
+		UInt32 oldLength = changes->length;
+		changes->data = copy;
+		changes->length = length;
+		copy = old;
+		length = oldLength;
+	}
+	pthread_mutex_unlock(&itemLock);
+	clearSecret(copy, copy ? length : 0);
+	free(copy);
+	return status;
 }
 
 OSStatus KCUpdateItem(KCItemRef item)
 {
-	return item ? errKCNotAvailable : paramErr;
+	if (!item)
+		return paramErr;
+	LegacyItem* legacy;
+	OSStatus status = validateItem(item, &legacy);
+	if (status != noErr)
+		return status;
+	SECURITY_FUNCTION(SecKeychainItemCreateFromContent);
+	SECURITY_FUNCTION(SecKeychainItemModifyContent);
+	SECURITY_FUNCTION(SecKeychainItemModifyAttributesAndData);
+
+	CFRetain(item);
+	pthread_mutex_lock(&itemLock);
+	NativeChanges* pending = legacy ? NULL : *nativeChangesSlot(item);
+	ItemChanges* changes = legacy ? &legacy->changes : pending ? &pending->changes : NULL;
+	if (!changes || changes->committing) {
+		// A persisted item with no staged edits has nothing to write.
+		OSStatus result = changes ? errKCReadOnly : noErr;
+		pthread_mutex_unlock(&itemLock);
+		CFRelease(item);
+		return result;
+	}
+	changes->committing = true;
+	SecKeychainItemRef native = legacy ? legacy->native : item;
+	pthread_mutex_unlock(&itemLock);
+
+	// Security can dispatch notifications while persisting the changes.
+	SecKeychainItemRef created = NULL;
+	if (!native) {
+		status = SecKeychainItemCreateFromContent ?
+			SecKeychainItemCreateFromContent(legacy->itemClass, &changes->attributes,
+				changes->length, changes->data, NULL, NULL, &created) : errKCNotAvailable;
+		if (status == noErr && !created)
+			status = errKCNotAvailable;
+	} else if (changes->attributes.count || changes->data) {
+		KCAttributeList* attributes = changes->attributes.count ? &changes->attributes : NULL;
+		if (SecKeychainItemModifyContent)
+			status = SecKeychainItemModifyContent(native, attributes, changes->length, changes->data);
+		else if (SecKeychainItemModifyAttributesAndData)
+			status = SecKeychainItemModifyAttributesAndData(native, attributes, changes->length, changes->data);
+		else
+			status = errKCNotAvailable;
+	}
+	pthread_mutex_lock(&itemLock);
+	if (status == noErr) {
+		if (created)
+			legacy->native = created;
+		clearChanges(changes);
+		if (pending)
+			*nativeChangesSlot(item) = pending->next;
+	} else
+		changes->committing = false;
+	pthread_mutex_unlock(&itemLock);
+	if (status == noErr && pending) {
+		CFRelease(pending->item);
+		free(pending);
+	}
+	CFRelease(item);
+	return status;
 }
 
 OSStatus KCReleaseItem(KCItemRef* item)
 {
 	if (!item)
 		return paramErr;
-	SECURITY_FUNCTION(SecKeychainItemGetTypeID);
-	return SecKeychainItemGetTypeID ? releaseReference(item, SecKeychainItemGetTypeID(), errKCInvalidItemRef)
-		: errKCNotAvailable;
+	LegacyItem* legacy;
+	OSStatus status = validateItem(*item, &legacy);
+	if (status != noErr)
+		return status;
+	KCItemRef ref = *item;
+	*item = NULL;
+	if (!legacy)
+		discardNativeChanges(ref);
+	CFRelease(ref);
+	return noErr;
 }
 
 OSStatus KCCopyItem(KCItemRef item, KCRef destKeychain, KCItemRef* copy)
@@ -527,7 +977,15 @@ OSStatus KCCopyItem(KCItemRef item, KCRef destKeychain, KCItemRef* copy)
 		return paramErr;
 	*copy = NULL;
 	SECURITY_FUNCTION(SecKeychainItemCreateCopy);
-	return SecKeychainItemCreateCopy ? SecKeychainItemCreateCopy(item, destKeychain, NULL, copy) : errKCNotAvailable;
+	if (!SecKeychainItemCreateCopy)
+		return errKCNotAvailable;
+	SecKeychainItemRef native;
+	OSStatus status = copyNativeItem(item, &native);
+	if (status == noErr) {
+		status = SecKeychainItemCreateCopy(native, destKeychain, NULL, copy);
+		CFRelease(native);
+	}
+	return status;
 }
 
 OSStatus KCFindFirstItem(KCRef keychain, const KCAttributeList* attrList, KCSearchRef* search, KCItemRef* item)
@@ -594,7 +1052,17 @@ OSStatus KCDeleteItem(KCItemRef item)
 	if (!item)
 		return errKCInvalidItemRef;
 	SECURITY_FUNCTION(SecKeychainItemDelete);
-	return SecKeychainItemDelete ? SecKeychainItemDelete(item) : errKCNotAvailable;
+	if (!SecKeychainItemDelete)
+		return errKCNotAvailable;
+	SecKeychainItemRef native;
+	OSStatus status = copyNativeItem(item, &native);
+	if (status == noErr) {
+		status = SecKeychainItemDelete(native);
+		if (status == noErr)
+			discardNativeChanges(native);
+		CFRelease(native);
+	}
+	return status;
 }
 
 OSStatus KCLock(KCRef keychain)

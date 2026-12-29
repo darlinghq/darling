@@ -20,33 +20,105 @@
 #include <CarbonCore/MixedModeCallable.h>
 #include <CoreFoundation/CoreFoundation.h>
 #include <limits.h>
+#include <pthread.h>
+#include <string.h>
 #include <stdlib.h>
 
-// WebKit depends on Carbon. Carbon cannot use it to create a legacy rendering reference.
-OSStatus HRGetHTMLRenderingLibVersion(NumVersion*returnVers)
+struct OpaqueHRReference {
+	HRReference next;
+	GrafPtr port;
+	WindowRef window;
+	ControlRef control;
+	Rect bounds;
+	SInt32 horizontal, vertical;
+	HRScrollbarState horizontalBar, verticalBar;
+	Boolean active, quickdraw, border, growbox;
+	HRWasURLVisitedUPP wasURLVisited;
+	HRWasCFURLVisitedUPP wasCFURLVisited;
+	HRNewURLUPP newURL;
+	HRNewCFURLUPP newCFURL;
+	HRURLToFSSpecUPP urlToFSSpec;
+	HRURLToFSRefUPP urlToFSRef;
+	void* wasURLVisitedContext;
+	void* wasCFURLVisitedContext;
+	void* newURLContext;
+	void* newCFURLContext;
+	void* urlToFSSpecContext;
+	void* urlToFSRefContext;
+};
+
+static pthread_mutex_t referenceLock = PTHREAD_MUTEX_INITIALIZER;
+static HRReference references;
+
+static HRReference* referenceSlot(HRReference ref)
 {
-	return returnVers ? unimpErr : paramErr;
+	HRReference* slot = &references;
+	while (*slot && *slot != ref)
+		slot = &(*slot)->next;
+	return slot;
 }
 
-OSStatus HRNewReference(HRReference*hrRef, OSType rendererType, GrafPtr grafPtr)
+OSStatus HRGetHTMLRenderingLibVersion(NumVersion* returnVers)
 {
-	if (hrRef == NULL)
+	if (!returnVers)
 		return paramErr;
-	*hrRef = NULL;
-	return grafPtr && rendererType == kHRRendererHTML32Type ? unimpErr : paramErr;
+	// GUESS: Advertise the HTML 3.2 reference interface at version 1.0.
+	*returnVers = (NumVersion) { .majorRev = 1, .stage = 0x80 };
+	return noErr;
 }
 
-OSStatus HRNewReferenceInWindow(HRReference*hrRef, OSType rendererType, WindowRef inWindowRef)
+static OSStatus newReference(HRReference* out, OSType renderer, GrafPtr port, WindowRef window)
 {
-	if (hrRef == NULL)
+	if (!out)
 		return paramErr;
-	*hrRef = NULL;
-	return inWindowRef && rendererType == kHRRendererHTML32Type ? unimpErr : paramErr;
+	*out = NULL;
+	if ((!port && !window) || renderer != kHRRendererHTML32Type)
+		return paramErr;
+
+	HRReference ref = calloc(1, sizeof(*ref));
+	if (!ref)
+		return memFullErr;
+	ref->port = port;
+	ref->window = window;
+	// GUESS: Choose automatic scrollbars until the caller sets a policy.
+	ref->horizontalBar = ref->verticalBar = eHRScrollbarAuto;
+	pthread_mutex_lock(&referenceLock);
+	ref->next = references;
+	references = ref;
+	pthread_mutex_unlock(&referenceLock);
+	*out = ref;
+	return noErr;
+}
+
+OSStatus HRNewReference(HRReference* hrRef, OSType rendererType, GrafPtr grafPtr)
+{
+	return newReference(hrRef, rendererType, grafPtr, NULL);
+}
+
+OSStatus HRNewReferenceInWindow(HRReference* hrRef, OSType rendererType, WindowRef inWindowRef)
+{
+	return newReference(hrRef, rendererType, NULL, inWindowRef);
 }
 
 OSStatus HRDisposeReference(HRReference hrRef)
 {
-	return hrRef ? unimpErr : paramErr;
+	pthread_mutex_lock(&referenceLock);
+	HRReference* slot = referenceSlot(hrRef);
+	HRReference ref = *slot;
+	if (ref)
+		*slot = ref->next;
+	pthread_mutex_unlock(&referenceLock);
+	free(ref);
+	return ref ? noErr : paramErr;
+}
+
+// Drawing and document loading require a renderer. WebKit depends on Carbon.
+static OSStatus unavailable(HRReference hrRef)
+{
+	pthread_mutex_lock(&referenceLock);
+	Boolean valid = *referenceSlot(hrRef) != NULL;
+	pthread_mutex_unlock(&referenceLock);
+	return valid ? unimpErr : paramErr;
 }
 
 SInt32 HRFreeMemory(Size inBytesNeeded)
@@ -65,223 +137,378 @@ Boolean HRIsHREvent(const EventRecord*eventRecord)
 
 OSStatus HRSetGrafPtr(HRReference hrRef, GrafPtr grafPtr)
 {
-	return hrRef ? unimpErr : paramErr;
+	if (!grafPtr)
+		return paramErr;
+	pthread_mutex_lock(&referenceLock);
+	HRReference ref = *referenceSlot(hrRef);
+	if (ref) {
+		ref->port = grafPtr;
+		ref->window = NULL;
+	}
+	pthread_mutex_unlock(&referenceLock);
+	return ref ? noErr : paramErr;
 }
 
 OSStatus HRSetWindowRef(HRReference hrRef, WindowRef windowRef)
 {
-	return hrRef ? unimpErr : paramErr;
+	if (!windowRef)
+		return paramErr;
+	pthread_mutex_lock(&referenceLock);
+	HRReference ref = *referenceSlot(hrRef);
+	if (ref) {
+		ref->window = windowRef;
+		ref->port = NULL;
+	}
+	pthread_mutex_unlock(&referenceLock);
+	return ref ? noErr : paramErr;
 }
 
 OSStatus HRSetEmbeddingControl(HRReference hrRef, ControlRef controlRef)
 {
-	return hrRef ? unimpErr : paramErr;
+	pthread_mutex_lock(&referenceLock);
+	HRReference ref = *referenceSlot(hrRef);
+	if (ref) {
+		ref->control = controlRef;
+	}
+	pthread_mutex_unlock(&referenceLock);
+	return ref ? noErr : paramErr;
 }
 
 OSStatus HRActivate(HRReference hrRef)
 {
-	return hrRef ? unimpErr : paramErr;
+	pthread_mutex_lock(&referenceLock);
+	HRReference ref = *referenceSlot(hrRef);
+	if (ref) {
+		ref->active = true;
+	}
+	pthread_mutex_unlock(&referenceLock);
+	return ref ? noErr : paramErr;
 }
 
 OSStatus HRDeactivate(HRReference hrRef)
 {
-	return hrRef ? unimpErr : paramErr;
+	pthread_mutex_lock(&referenceLock);
+	HRReference ref = *referenceSlot(hrRef);
+	if (ref) {
+		ref->active = false;
+	}
+	pthread_mutex_unlock(&referenceLock);
+	return ref ? noErr : paramErr;
 }
 
 OSStatus HRDraw(HRReference hrRef, RgnHandle updateRgnH)
 {
-	return hrRef ? unimpErr : paramErr;
+	return unavailable(hrRef);
 }
 
 OSStatus HRDrawInPort(HRReference hrRef, RgnHandle updateRgnH, CGrafPtr grafPtr)
 {
-	return hrRef ? unimpErr : paramErr;
+	return unavailable(hrRef);
 }
 
 OSStatus HRSetRenderingRect(HRReference hrRef, const Rect*renderingRect)
 {
-	return hrRef ? unimpErr : paramErr;
+	if (!renderingRect)
+		return paramErr;
+	pthread_mutex_lock(&referenceLock);
+	HRReference ref = *referenceSlot(hrRef);
+	if (ref) {
+		ref->bounds = *renderingRect;
+	}
+	pthread_mutex_unlock(&referenceLock);
+	return ref ? noErr : paramErr;
 }
 
 OSStatus HRGetRenderedImageSize(HRReference hrRef, Point*renderingSize)
 {
-	return hrRef ? unimpErr : paramErr;
+	if (!renderingSize)
+		return paramErr;
+	*renderingSize = (Point) { 0 };
+	return unavailable(hrRef);
 }
 
 OSStatus HRGetRenderedImageSize32(HRReference hrRef, UInt32*height, UInt32*width)
 {
-	return hrRef ? unimpErr : paramErr;
+	if (height)
+		*height = 0;
+	if (width)
+		*width = 0;
+	return height && width ? unavailable(hrRef) : paramErr;
 }
 
 OSStatus HRScrollToLocation(HRReference hrRef, Point*location)
 {
-	return hrRef ? unimpErr : paramErr;
+	return location ? HRScrollToImageLocation32(hrRef, location->h, location->v) : paramErr;
 }
 
 OSStatus HRScrollToImageLocation32(HRReference hrRef, SInt32 h, SInt32 v)
 {
-	return hrRef ? unimpErr : paramErr;
+	pthread_mutex_lock(&referenceLock);
+	HRReference ref = *referenceSlot(hrRef);
+	if (ref) {
+		ref->horizontal = h;
+		ref->vertical = v;
+	}
+	pthread_mutex_unlock(&referenceLock);
+	return ref ? noErr : paramErr;
 }
 
 OSStatus HRForceQuickdraw(HRReference hrRef, Boolean forceQuickdraw)
 {
-	return hrRef ? unimpErr : paramErr;
+	pthread_mutex_lock(&referenceLock);
+	HRReference ref = *referenceSlot(hrRef);
+	if (ref) {
+		ref->quickdraw = forceQuickdraw;
+	}
+	pthread_mutex_unlock(&referenceLock);
+	return ref ? noErr : paramErr;
 }
 
 OSStatus HRSetScrollbarState(HRReference hrRef, HRScrollbarState hScrollbarState, HRScrollbarState
 	vScrollbarState)
 {
-	return hrRef ? unimpErr : paramErr;
+	if (hScrollbarState < eHRScrollbarOn || hScrollbarState > eHRScrollbarAuto ||
+		vScrollbarState < eHRScrollbarOn || vScrollbarState > eHRScrollbarAuto)
+		return paramErr;
+	pthread_mutex_lock(&referenceLock);
+	HRReference ref = *referenceSlot(hrRef);
+	if (ref) {
+		ref->horizontalBar = hScrollbarState;
+		ref->verticalBar = vScrollbarState;
+	}
+	pthread_mutex_unlock(&referenceLock);
+	return ref ? noErr : paramErr;
 }
 
 OSStatus HRSetDrawBorder(HRReference hrRef, Boolean drawBorder)
 {
-	return hrRef ? unimpErr : paramErr;
+	pthread_mutex_lock(&referenceLock);
+	HRReference ref = *referenceSlot(hrRef);
+	if (ref) {
+		ref->border = drawBorder;
+	}
+	pthread_mutex_unlock(&referenceLock);
+	return ref ? noErr : paramErr;
 }
 
 OSStatus HRSetGrowboxCutout(HRReference hrRef, Boolean allowCutout)
 {
-	return hrRef ? unimpErr : paramErr;
+	pthread_mutex_lock(&referenceLock);
+	HRReference ref = *referenceSlot(hrRef);
+	if (ref) {
+		ref->growbox = allowCutout;
+	}
+	pthread_mutex_unlock(&referenceLock);
+	return ref ? noErr : paramErr;
 }
 
 OSStatus HRGoToFile(HRReference hrRef, const FSSpec*fsspec, Boolean addToHistory, Boolean forceRefresh)
 {
-	return hrRef ? unimpErr : paramErr;
+	return unavailable(hrRef);
 }
 
 OSStatus HRGoToURL(HRReference hrRef, const char*url, Boolean addToHistory, Boolean forceRefresh)
 {
-	return hrRef ? unimpErr : paramErr;
+	return unavailable(hrRef);
 }
 
 OSStatus HRGoToAnchor(HRReference hrRef, const char*anchorName)
 {
-	return hrRef ? unimpErr : paramErr;
+	return unavailable(hrRef);
 }
 
 OSStatus HRGoToPtr(HRReference hrRef, char*buffer, UInt32 bufferSize, Boolean addToHistory, Boolean
 	forceRefresh)
 {
-	return hrRef ? unimpErr : paramErr;
+	return unavailable(hrRef);
 }
 
 OSStatus HRGoToFSRef(HRReference hrRef, const FSRef*fref, Boolean addToHistory, Boolean forceRefresh)
 {
-	return hrRef ? unimpErr : paramErr;
+	return unavailable(hrRef);
 }
 
 OSStatus HRGoToCFURL(HRReference hrRef, CFURLRef url, Boolean addToHistory, Boolean forceRefresh)
 {
-	return hrRef ? unimpErr : paramErr;
+	return unavailable(hrRef);
 }
 
 OSStatus HRGoToAnchorCFString(HRReference hrRef, CFStringRef anchorName)
 {
-	return hrRef ? unimpErr : paramErr;
+	return unavailable(hrRef);
 }
 
 OSStatus HRGoToData(HRReference hrRef, CFDataRef data, Boolean addToHistory, Boolean forceRefresh)
 {
-	return hrRef ? unimpErr : paramErr;
+	return unavailable(hrRef);
 }
 
 OSStatus HRGetRootURL(HRReference hrRef, Handle rootURLH)
 {
-	return hrRef ? unimpErr : paramErr;
+	return unavailable(hrRef);
 }
 
 OSStatus HRGetBaseURL(HRReference hrRef, Handle baseURLH)
 {
-	return hrRef ? unimpErr : paramErr;
+	return unavailable(hrRef);
 }
 
 OSStatus HRGetHTMLURL(HRReference hrRef, Handle HTMLURLH)
 {
-	return hrRef ? unimpErr : paramErr;
+	return unavailable(hrRef);
 }
 
 OSStatus HRGetTitle(HRReference hrRef, StringPtr title)
 {
-	return hrRef ? unimpErr : paramErr;
+	if (!title)
+		return paramErr;
+	title[0] = 0;
+	return unavailable(hrRef);
 }
 
 OSStatus HRGetHTMLFile(HRReference hrRef, FSSpec*fsspec)
 {
-	return hrRef ? unimpErr : paramErr;
+	if (!fsspec)
+		return paramErr;
+	memset(fsspec, 0, sizeof(*fsspec));
+	return unavailable(hrRef);
 }
 
 OSStatus HRGetRootURLAsCFString(HRReference hrRef, CFStringRef*rootString)
 {
-	return hrRef ? unimpErr : paramErr;
+	if (!rootString)
+		return paramErr;
+	*rootString = NULL;
+	return unavailable(hrRef);
 }
 
 OSStatus HRGetBaseURLAsCFString(HRReference hrRef, CFStringRef*baseString)
 {
-	return hrRef ? unimpErr : paramErr;
+	if (!baseString)
+		return paramErr;
+	*baseString = NULL;
+	return unavailable(hrRef);
 }
 
 OSStatus HRGetHTMLURLAsCFURL(HRReference hrRef, CFURLRef*theURL)
 {
-	return hrRef ? unimpErr : paramErr;
+	if (!theURL)
+		return paramErr;
+	*theURL = NULL;
+	return unavailable(hrRef);
 }
 
 OSStatus HRGetTitleAsCFString(HRReference hrRef, CFStringRef*title)
 {
-	return hrRef ? unimpErr : paramErr;
+	if (!title)
+		return paramErr;
+	*title = NULL;
+	return unavailable(hrRef);
 }
 
 OSStatus HRGetHTMLFileAsFSRef(HRReference hrRef, FSRef*fref)
 {
-	return hrRef ? unimpErr : paramErr;
+	if (!fref)
+		return paramErr;
+	memset(fref, 0, sizeof(*fref));
+	return unavailable(hrRef);
 }
 
 void HRRegisterWasURLVisitedUPP(HRWasURLVisitedUPP inWasURLVisitedUPP, HRReference hrRef, void*inRefCon)
 {
+	pthread_mutex_lock(&referenceLock);
+	HRReference ref = *referenceSlot(hrRef);
+	if (ref) {
+		ref->wasURLVisited = inWasURLVisitedUPP;
+		ref->wasURLVisitedContext = inRefCon;
+	}
+	pthread_mutex_unlock(&referenceLock);
 }
 
 void HRUnregisterWasURLVisitedUPP(HRReference hrRef)
 {
+	HRRegisterWasURLVisitedUPP(NULL, hrRef, NULL);
 }
 
 void HRRegisterWasCFURLVisitedUPP(HRWasCFURLVisitedUPP inWasCFURLVisitedUPP, HRReference hrRef,
 	void*inRefCon)
 {
+	pthread_mutex_lock(&referenceLock);
+	HRReference ref = *referenceSlot(hrRef);
+	if (ref) {
+		ref->wasCFURLVisited = inWasCFURLVisitedUPP;
+		ref->wasCFURLVisitedContext = inRefCon;
+	}
+	pthread_mutex_unlock(&referenceLock);
 }
 
 void HRUnregisterWasCFURLVisitedUPP(HRReference hrRef)
 {
+	HRRegisterWasCFURLVisitedUPP(NULL, hrRef, NULL);
 }
 
 void HRRegisterNewURLUPP(HRNewURLUPP inNewURLUPP, HRReference hrRef, void*inRefCon)
 {
+	pthread_mutex_lock(&referenceLock);
+	HRReference ref = *referenceSlot(hrRef);
+	if (ref) {
+		ref->newURL = inNewURLUPP;
+		ref->newURLContext = inRefCon;
+	}
+	pthread_mutex_unlock(&referenceLock);
 }
 
 void HRUnregisterNewURLUPP(HRReference hrRef)
 {
+	HRRegisterNewURLUPP(NULL, hrRef, NULL);
 }
 
 void HRRegisterNewCFURLUPP(HRNewCFURLUPP inURLUPP, HRReference hrRef, void*inRefCon)
 {
+	pthread_mutex_lock(&referenceLock);
+	HRReference ref = *referenceSlot(hrRef);
+	if (ref) {
+		ref->newCFURL = inURLUPP;
+		ref->newCFURLContext = inRefCon;
+	}
+	pthread_mutex_unlock(&referenceLock);
 }
 
 void HRUnregisterNewCFURLUPP(HRReference hrRef)
 {
+	HRRegisterNewCFURLUPP(NULL, hrRef, NULL);
 }
 
 void HRRegisterURLToFSSpecUPP(HRURLToFSSpecUPP inURLToFSSpecUPP, HRReference hrRef, void*inRefCon)
 {
+	pthread_mutex_lock(&referenceLock);
+	HRReference ref = *referenceSlot(hrRef);
+	if (ref) {
+		ref->urlToFSSpec = inURLToFSSpecUPP;
+		ref->urlToFSSpecContext = inRefCon;
+	}
+	pthread_mutex_unlock(&referenceLock);
 }
 
 void HRUnregisterURLToFSSpecUPP(HRReference hrRef)
 {
+	HRRegisterURLToFSSpecUPP(NULL, hrRef, NULL);
 }
 
 void HRRegisterURLToFSRefUPP(HRURLToFSRefUPP inURLToFSRefUPP, HRReference hrRef, void*inRefCon)
 {
+	pthread_mutex_lock(&referenceLock);
+	HRReference ref = *referenceSlot(hrRef);
+	if (ref) {
+		ref->urlToFSRef = inURLToFSRefUPP;
+		ref->urlToFSRefContext = inRefCon;
+	}
+	pthread_mutex_unlock(&referenceLock);
 }
 
 void HRUnregisterURLToFSRefUPP(HRReference hrRef)
 {
+	HRRegisterURLToFSRefUPP(NULL, hrRef, NULL);
 }
 
 HRWasURLVisitedUPP NewHRWasURLVisitedUPP(HRWasURLVisitedProcPtr userRoutine)
@@ -374,10 +601,11 @@ OSStatus InvokeHRURLToFSRefUPP(CFStringRef rootString, CFStringRef linkString, F
 
 OSStatus HRUtilCreateFullCFURL(CFStringRef rootString, CFStringRef linkString, CFURLRef* url)
 {
+	if (url)
+		*url = NULL;
 	if (!url || !linkString || CFGetTypeID(linkString) != CFStringGetTypeID() ||
 		(rootString && CFGetTypeID(rootString) != CFStringGetTypeID()))
 		return paramErr;
-	*url = NULL;
 	CFURLRef base = rootString ? CFURLCreateWithString(NULL, rootString, NULL) : NULL;
 	if (rootString && !base)
 		return paramErr;
@@ -482,6 +710,8 @@ OSStatus HRUtilGetFSRefFromURL(CFStringRef rootString, CFStringRef linkString, F
 
 OSStatus HRUtilGetURLFromFSRef(const FSRef* fileRef, CFURLRef* url)
 {
+	if (url)
+		*url = NULL;
 	if (!fileRef || !url)
 		return paramErr;
 	FSRef ref = *fileRef;

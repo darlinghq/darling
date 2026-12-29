@@ -51,6 +51,9 @@ enum {
 	kURLResumeDownloadFlag = 1 << 13
 };
 
+#if !__LP64__
+#pragma pack(push, 2)
+#endif
 struct URLCallbackInfo {
 	UInt32 version;
 	URLReference urlRef;
@@ -59,6 +62,37 @@ struct URLCallbackInfo {
 	struct EventRecord* systemEvent;
 };
 typedef struct URLCallbackInfo URLCallbackInfo;
+#if !__LP64__
+#pragma pack(pop)
+#endif
+
+#if !__LP64__
+enum { kURLNullState = 0 };
+#define kURLURL "URLString"
+#define kURLResourceSize "URLResourceSize"
+#define kURLLastModifiedTime "URLLastModifiedTime"
+#define kURLMIMEType "URLMIMEType"
+#define kURLFileType "URLFileType"
+#define kURLFileCreator "URLFileCreator"
+#define kURLCharacterSet "URLCharacterSet"
+#define kURLResourceName "URLResourceName"
+#define kURLHost "URLHost"
+#define kURLAuthType "URLAuthType"
+#define kURLUserName "URLUserName"
+#define kURLPassword "URLPassword"
+#define kURLStatusString "URLStatusString"
+#define kURLIsSecure "URLIsSecure"
+#define kURLCertificate "URLCertificate"
+#define kURLTotalItems "URLTotalItems"
+#define kURLConnectTimeout "URLConnectTimeout"
+#define kURLHTTPRequestMethod "URLHTTPRequestMethod"
+#define kURLHTTPRequestHeader "URLHTTPRequestHeader"
+#define kURLHTTPRequestBody "URLHTTPRequestBody"
+#define kURLHTTPRespHeader "URLHTTPRespHeader"
+#define kURLHTTPUserAgent "URLHTTPUserAgent"
+#define kURLHTTPRedirectedURL "URLHTTPRedirectedURL"
+#define kURLSSLCipherSuite "URLSSLCipherSuite"
+#endif
 
 typedef OSStatus (*URLNotifyProcPtr)(void* userContext, URLEvent event, URLCallbackInfo* callbackInfo);
 typedef OSStatus (*URLSystemEventProcPtr)(void* userContext, struct EventRecord* event);

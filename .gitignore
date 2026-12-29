@@ -33,6 +33,9 @@ Module.symvers
 # (anchored to the top level only -- this used to be unanchored and silently
 # ignored any "tests" directory anywhere in the tree, e.g. src/CoreAudio/**/tests/)
 /tests/*
+!/tests/src/
+/tests/src/*
+!/tests/src/cb_services_nsl_dialog.c
 !/tests/adhoc-sign/
 !/tests/adhoc-sign/**
 !/tests/coreaudio/

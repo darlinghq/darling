@@ -148,6 +148,31 @@ enum {
 	upsIsPowerSource = 3,
 };
 
+enum {
+	chargerConnBit = 0,
+	hiChargeBit = 1,
+	chargeOverFlowBit = 2,
+	batteryDeadBit = 3,
+	batteryLowBit = 4,
+	connChangedBit = 5,
+	chargerConnMask = 1 << chargerConnBit,
+	hiChargeMask = 1 << hiChargeBit,
+	chargeOverFlowMask = 1 << chargeOverFlowBit,
+	batteryDeadMask = 1 << batteryDeadBit,
+	batteryLowMask = 1 << batteryLowBit,
+	connChangedMask = 1 << connChangedBit,
+	modemOnBit = 0,
+	ringWakeUpBit = 2,
+	modemInstalledBit = 3,
+	ringDetectBit = 4,
+	modemOnHookBit = 5,
+	modemOnMask = 1 << modemOnBit,
+	ringWakeUpMask = 1 << ringWakeUpBit,
+	modemInstalledMask = 1 << modemInstalledBit,
+	ringDetectMask = 1 << ringDetectBit,
+	modemOnHookMask = 1 << modemOnHookBit,
+};
+
 short PMSelectorCount(void);
 OSErr DisableWUTime(void);
 OSErr SetWUTime(long wuTime);

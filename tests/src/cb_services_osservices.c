@@ -1,19 +1,38 @@
 /* Copyright (C) 2026 Lubos Dolezel */
 
 #include <CoreServices/CoreServices.h>
+#include <AudioToolbox/AudioServices.h>
 #include <OSServices/OSServices.h>
 #undef NDEBUG
 #include <assert.h>
 #include <Security/SecKeychain.h>
+#include <Security/SecKeychainItem.h>
 #include <unistd.h>
 #include <string.h>
 #include <stdlib.h>
+#include <stdio.h>
+#include <SecurityHI/KeychainHI.h>
 
 #if !__LP64__
 
 static OSStatus kcCallback(KCEvent event, KCCallbackInfo* info, void* context)
 {
 	assert(event == kLockKCEvent && info == context);
+	return noErr;
+}
+
+static OSStatus recordKeychainEvent(KCEvent event, KCCallbackInfo* info, void* context)
+{
+	assert(info);
+	if (event == kAddKCEvent)
+		__sync_add_and_fetch((unsigned*) context, 1);
+	return noErr;
+}
+
+static OSStatus recordSecurityEvent(SecKeychainEvent event, SecKeychainCallbackInfo* info, void* context)
+{
+	if (event == kSecAddEvent)
+		__sync_add_and_fetch((unsigned*) context, 1);
 	return noErr;
 }
 
@@ -29,6 +48,10 @@ static void testKeychain(void)
 	SecKeychainRef temporary = NULL;
 	if (SecKeychainCreate(path, 1, "x", false, NULL, &temporary) == noErr) {
 		assert(KCLock(temporary) == noErr);
+		Str255 password = { 1, 'x' };
+		assert(KCUnlock(temporary, password) == noErr);
+		assert(KCLock(temporary) == noErr);
+		assert(kcunlock(temporary, "x") == noErr);
 		assert(SecKeychainDelete(temporary) == noErr);
 		CFRelease(temporary);
 	}
@@ -86,7 +109,8 @@ static void testKeychain(void)
 	assert(KCFindFirstItem(NULL, NULL, &search, &item) != noErr);
 	assert(KCFindNextItem(NULL, &item) != noErr);
 	assert(KCReleaseSearch(NULL) != noErr);
-	assert(KCNewItem(kGenericPasswordKCItemClass, 0, 0, NULL, &item) == errKCNotAvailable);
+	assert(KCNewItem(kGenericPasswordKCItemClass, 0, 0, NULL, &item) == noErr && item);
+	assert(KCReleaseItem(&item) == noErr && !item);
 	assert(KCSetAttribute(NULL, NULL) != noErr);
 	assert(KCGetAttribute(NULL, NULL, NULL) != noErr);
 	assert(KCSetData(NULL, 0, NULL) != noErr);
@@ -98,9 +122,154 @@ static void testKeychain(void)
 #endif
 }
 
+static void testKeychainEdits(void)
+{
+	KCItemRef item = NULL;
+	char service[64];
+	snprintf(service, sizeof(service), "cb-service-%ld", (long) getpid());
+	const char account[] = "account";
+	const char first[] = "initial";
+	const char second[] = "replacement";
+	assert(KCNewItem('test', 0, 0, NULL, &item) != noErr && !item);
+	assert(KCNewItem(kGenericPasswordKCItemClass, 0, sizeof(first), first, &item) == noErr && item);
+
+	KCAttribute attr = { kServiceKCItemAttr, strlen(service), service };
+	assert(KCSetAttribute(item, &attr) == noErr);
+	attr = (KCAttribute) { kAccountKCItemAttr, sizeof(account) - 1, (void*) account };
+	assert(KCSetAttribute(item, &attr) == noErr);
+	assert(KCSetData(item, sizeof(second), second) == noErr);
+	OSType creator = 'test';
+	KCAttribute badSize = { kCreatorKCItemAttr, sizeof(creator) - 1, &creator };
+#ifdef DARLING
+	assert(KCSetAttribute(item, &badSize) == paramErr);
+	assert(KCSetAttribute((KCItemRef) CFSTR("Wrong type"), &attr) == errKCInvalidItemRef);
+#endif
+	UInt32 length = 99;
+	char result[sizeof(second) + 1];
+	memset(result, 0x7f, sizeof(result));
+	attr = (KCAttribute) { kAccountKCItemAttr, sizeof(account) - 2, result };
+	assert(KCGetAttribute(item, &attr, &length) == errKCBufferTooSmall);
+	assert(length == sizeof(account) - 1 && result[0] == 0x7f);
+	attr.length = length;
+	assert(KCGetAttribute(item, &attr, &length) == noErr);
+	assert(memcmp(result, account, length) == 0 && result[length] == 0x7f);
+
+#ifdef DARLING
+	assert(KCGetData(item, sizeof(result), result, &length) == errKCDataNotAvailable && !length);
+#endif
+	KCCallbackUPP callback = NewKCCallbackUPP(recordKeychainEvent);
+	unsigned events = 0, securityEvents = 0;
+	OSStatus nativeCallback = SecKeychainAddCallback(recordSecurityEvent, kSecAddEventMask, &securityEvents);
+	OSStatus callbackStatus = KCAddCallback(callback, kAddKCEventMask, &events);
+	if (callbackStatus == noErr)
+		assert(KCAddCallback(callback, kAddKCEventMask, &events) == errKCDuplicateCallback);
+
+	Boolean allowed = KCIsInteractionAllowed();
+	if (KCSetInteractionAllowed(false) == noErr) {
+		KCRef keychain = NULL;
+		if (KCGetDefaultKeychain(&keychain) == noErr) {
+			UInt32 keychainState = 0;
+			if (KCGetStatus(keychain, &keychainState) == noErr &&
+				(keychainState & (kUnlockStateKCStatus | kWrPermKCStatus)) ==
+				(kUnlockStateKCStatus | kWrPermKCStatus)) {
+				assert(KCAddItem(item) == noErr);
+				if (nativeCallback == noErr && callbackStatus == noErr) {
+					for (unsigned i = 0; i < 20; ++i) {
+						if (__sync_fetch_and_add(&events, 0) && __sync_fetch_and_add(&securityEvents, 0))
+							break;
+						CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.1, false);
+					}
+					if (__sync_fetch_and_add(&securityEvents, 0))
+						assert(__sync_fetch_and_add(&events, 0) > 0);
+				}
+				assert(KCGetData(item, sizeof(second) - 1, result, &length) == errKCBufferTooSmall);
+				assert(length == sizeof(second));
+				assert(KCGetData(item, sizeof(result), result, &length) == noErr);
+				assert(length == sizeof(second) && memcmp(result, second, length) == 0);
+				assert(KCSetData(item, sizeof(first), first) == noErr);
+				assert(KCGetData(item, sizeof(result), result, &length) == noErr);
+				assert(length == sizeof(second) && memcmp(result, second, length) == 0);
+				assert(KCUpdateItem(item) == noErr);
+				SecKeychainItemRef native = NULL;
+				assert(SecKeychainFindGenericPassword(keychain, strlen(service), service,
+					sizeof(account) - 1, account, NULL, NULL, &native) == noErr);
+				UInt32 bytes;
+				void* data;
+				assert(SecKeychainItemCopyContent(native, NULL, NULL, &bytes, &data) == noErr);
+				assert(bytes == sizeof(first) && memcmp(data, first, bytes) == 0);
+				SecKeychainItemFreeContent(NULL, data);
+				CFRelease(native);
+				assert(KCDeleteItem(item) == noErr);
+			}
+			assert(KCReleaseKeychain(&keychain) == noErr);
+		}
+		assert(KCSetInteractionAllowed(allowed) == noErr);
+	}
+	if (callbackStatus == noErr) {
+		assert(KCRemoveCallback(callback) == noErr);
+		assert(KCRemoveCallback(callback) == errKCInvalidCallback);
+	}
+	if (nativeCallback == noErr)
+		assert(SecKeychainRemoveCallback(recordSecurityEvent) == noErr);
+	DisposeKCCallbackUPP(callback);
+	assert(KCReleaseItem(&item) == noErr && !item);
+}
+
 static void mgrNotify(NSLPluginAsyncInfo* info) { info->searchResult = 1; }
 static void clientNotify(NSLClientAsyncInfo* info) { info->totalItems = 2; }
 static void* threadEntry(void* context) { return context; }
+
+#ifdef DARLING
+static void testNSLErrorResource(void)
+{
+	char path[] = "/tmp/cb-services-strings-XXXXXX";
+	int fd = mkstemp(path);
+	assert(fd >= 0);
+	assert(close(fd) == 0);
+	FSRef ref;
+	FSSpec spec;
+	assert(FSPathMakeRef((const UInt8*) path, &ref, NULL) == noErr);
+	assert(FSGetCatalogInfo(&ref, kFSCatInfoNone, NULL, NULL, &spec, NULL) == noErr);
+	FSpCreateResFile(&spec, 'test', 'rsrc', 0);
+	assert(ResError() == noErr);
+	ResFileRefNum file = FSpOpenResFile(&spec, fsRdWrPerm);
+	assert(file != -1);
+	const UInt8 data[] = { 0, 3, 5, '-', '4', '1', '8', '1', 4, 'N', 'o', 'n', 'e', 0 };
+	Handle strings;
+	assert(PtrToHand(data, &strings, sizeof(data)) == noErr);
+	AddResource(strings, 'STR#', 128, (ConstStr255Param) "");
+	assert(ResError() == noErr);
+	CloseResFile(file);
+
+	char error[256], solution[256];
+	assert(NSLGetErrorStringsFromResource(kNSLNoPluginsFound, &spec, 128, error, solution) == noErr);
+	assert(!strcmp(error, "None") && !solution[0]);
+	assert(NSLGetErrorStringsFromResource(kNSLNoPluginsFound, &spec, 129, error, solution) == resNotFound);
+	assert(!error[0] && !solution[0]);
+	assert(unlink(path) == 0);
+}
+#endif
+
+static void testKeychainHI(void)
+{
+#ifdef DARLING
+	Str255 name = { 4, 't', 'e', 's', 't' };
+	KCItemRef item = NULL;
+	assert(KCAddItem(NULL) == errKCInvalidItemRef);
+	assert(KCAddGenericPassword(name, name, 1, NULL, &item) == paramErr && !item);
+	assert(kcaddgenericpassword("test", "test", 1, NULL, &item) == paramErr && !item);
+	assert(KCAddInternetPassword(name, NULL, name, 0, 0, 0, 1, NULL, &item) == paramErr && !item);
+	assert(kcaddinternetpassword("test", NULL, "test", 0, 0, 0, 1, NULL, &item) == paramErr && !item);
+	assert(KCAddInternetPasswordWithPath(name, NULL, name, name, 0, 0, 0, 1, NULL, &item) == paramErr && !item);
+	assert(kcaddinternetpasswordwithpath("test", NULL, "test", "/", 0, 0, 0, 1, NULL, &item) == paramErr && !item);
+	assert(KCAddAppleSharePassword(NULL, name, name, name, name, 1, NULL, &item) == paramErr && !item);
+	assert(kcaddapplesharepassword(NULL, "test", "test", "test", "test", 1, NULL, &item) == paramErr && !item);
+	KCRef keychain = NULL;
+	assert(KCCreateKeychain(name, &keychain) == errKCNotAvailable && !keychain);
+	assert(kccreatekeychain("test", &keychain) == errKCNotAvailable && !keychain);
+	assert(KCChangeSettings(NULL) == errKCNotAvailable);
+#endif
+}
 
 static void testNSL(void)
 {
@@ -166,6 +335,18 @@ static void testNSL(void)
 	assert(NSLErrorToString((NSLError) { kNSLNoPluginsFound, 0 }, error, solution) == noErr && error[0]);
 	assert(NSLGetErrorStringsFromResource(kNSLNoPluginsFound, NULL, 0, error, solution) != noErr);
 	assert(NSLParseServiceRegistrationPB(NULL, &copy, &length, &text, &decodedLength) != noErr);
+	const char registration[] = "Region\0http\0http://example.invalid/";
+	NSLTypedDataPtr block = malloc(sizeof(*block) + sizeof(registration));
+	assert(block);
+	*block = (NSLTypedData) { kNSLDataType, sizeof(registration) };
+	memcpy(block + 1, registration, sizeof(registration));
+	assert(NSLParseServiceRegistrationPB(block, &copy, &length, &text, &decodedLength) == noErr);
+	assert(length == sizeof("Region") + sizeof("http") && decodedLength == strlen("http://example.invalid/"));
+	assert(strcmp(text, "http://example.invalid/") == 0 && copy == (NSLNeighborhood) (block + 1));
+	--block->lengthOfData;
+	assert(NSLParseServiceRegistrationPB(block, &copy, &length, &text, &decodedLength) == kNSLBadDataTypeErr);
+	assert(!copy && !length && !text && !decodedLength);
+	assert(NSLFreeTypedDataPtr(block) == NULL);
 	NSLCloseNavigationAPI(clientRef);
 	ThreadID thread;
 	OSErr status = NSLNewThread(kCooperativeThread, threadEntry, NULL, 0, 0, NULL, &thread);
@@ -292,37 +473,55 @@ static void testPower(void)
 	short batteries = BatteryCount();
 	assert(batteries >= 0);
 #ifdef DARLING
-	assert(features == 0 && batteries == 0);
+	assert(features == 0);
 	long wake;
 	Byte enabled, level;
-	assert(DisableWUTime() != noErr);
-	assert(SetWUTime(0) != noErr);
-	assert(GetWUTime(&wake, &enabled) != noErr);
-	assert(BatteryStatus(&enabled, &level) != noErr);
-	assert(ModemStatus(&enabled) != noErr);
+	assert(DisableWUTime() == noErr);
+	assert(GetWUTime(&wake, &enabled) == noErr && !enabled);
+	assert(SetWUTime(12345) == noErr);
+	assert(GetWUTime(&wake, &enabled) == noErr && wake == 12345 && enabled);
+	assert(BatteryStatus(&enabled, &level) == noErr);
+	if (!batteries)
+		assert((enabled & chargerConnMask) && !level);
+	assert(ModemStatus(&enabled) == noErr && !enabled);
 	assert(GetCPUSpeed() >= 0);
+	DisableIdle();
 	assert(IdleUpdate() == 0);
 	EnableIdle();
-	DisableIdle();
+	SleepQRec second = { .sleepQType = slpQType };
+	sleep.sleepQType = slpQType;
 	SleepQInstall(&sleep);
+	SleepQInstall(&second);
+	assert(sleep.sleepQLink == &second);
 	SleepQRemove(&sleep);
+	assert(!sleep.sleepQLink);
+	SleepQRemove(&second);
 	AOn();
 	AOnIgnoreModem();
 	BOn();
 	AOff();
 	BOff();
 	assert(GetSleepTimeout() == 0);
-	SetSleepTimeout(1);
+	SetSleepTimeout(255);
+	assert(GetSleepTimeout() == 255);
+	SetSleepTimeout(0);
 	assert(GetHardDiskTimeout() == 0);
-	SetHardDiskTimeout(1);
+	SetHardDiskTimeout(42);
+	assert(GetHardDiskTimeout() == 42);
+	SetHardDiskTimeout(0);
 	assert(!HardDiskPowered());
 	SpinDownHardDisk();
 	assert(IsSpindownDisabled());
 	SetSpindownDisable(false);
-	assert(HardDiskQInstall(&disk) != noErr && HardDiskQRemove(&disk) != noErr);
+	assert(!IsSpindownDisabled());
+	assert(HardDiskQInstall(&disk) == paramErr && HardDiskQRemove(&disk) == paramErr);
+	disk.hdQType = HDPwrQType;
+	assert(HardDiskQInstall(&disk) == noErr && HardDiskQInstall(&disk) == qErr);
+	assert(HardDiskQRemove(&disk) == noErr && HardDiskQRemove(&disk) == qErr);
 	BatteryInfo battery;
 	GetScaledBatteryInfo(0, &battery);
-	assert(battery.flags == 0);
+	if (!batteries)
+		assert(battery.flags == (1 << chargerConnected) && battery.batteryLevel == 0);
 	assert(GetIntModemInfo() == 0);
 	SetIntModemState(0);
 	assert(MaximumProcessorSpeed() >= MinimumProcessorSpeed());
@@ -333,29 +532,50 @@ static void testPower(void)
 	SetSCSIDiskModeAddress(1);
 	WakeupTime timer;
 	GetWakeupTimer(&timer);
-	assert(!timer.wakeEnabled);
+	assert(timer.wakeEnabled && timer.wakeTime == 12345);
+	timer.wakeTime = 54321;
 	SetWakeupTimer(&timer);
+	assert(GetWUTime(&wake, &enabled) == noErr && enabled && wake == 54321);
+	assert(DisableWUTime() == noErr);
+	GetWakeupTimer(&timer);
+	assert(!timer.wakeEnabled && timer.wakeTime == 54321);
 	assert(!IsProcessorCyclingEnabled());
 	EnableProcessorCycling(true);
-	assert(GetBatteryVoltage(0) == 0);
 	BatteryTimeRec times;
 	GetBatteryTimes(0, &times);
-	assert(times.expectedBatteryTime == (unsigned long) -1);
+	if (!batteries)
+		assert(GetBatteryVoltage(0) == 0 && times.expectedBatteryTime == (unsigned long) -1);
 	assert(GetDimmingTimeout() == 0);
-	SetDimmingTimeout(1);
+	SetDimmingTimeout(19);
+	assert(GetDimmingTimeout() == 19);
 	DimmingControl(true);
+	assert(!IsDimmingControlDisabled());
+	DimmingControl(false);
 	assert(IsDimmingControlDisabled());
+	AutoSleepControl(false);
 	assert(IsAutoSlpControlDisabled());
-	assert(PMgrStateQInstall(&power) != noErr && PMgrStateQRemove(&power) != noErr);
-	assert(DelaySystemIdle() != noErr);
-	StartupTime startup = { 0 };
-	assert(GetStartupTimer(&startup) != noErr && SetStartupTimer(&startup) != noErr);
-	ActivityInfo activity = { 0 };
-	assert(GetLastActivity(&activity) != noErr);
+	AutoSleepControl(true);
+	assert(!IsAutoSlpControlDisabled());
+	assert(PMgrStateQInstall(&power) == paramErr && PMgrStateQRemove(&power) == paramErr);
+	power.pmQType = PMgrStateQType;
+	assert(PMgrStateQInstall(&power) == noErr && PMgrStateQInstall(&power) == qErr);
+	assert(PMgrStateQRemove(&power) == noErr && PMgrStateQRemove(&power) == qErr);
+	assert(DelaySystemIdle() == noErr);
+	StartupTime startup = { 123456, true, 0 };
+	assert(SetStartupTimer(&startup) == noErr);
+	memset(&startup, 0, sizeof(startup));
+	assert(GetStartupTimer(&startup) == noErr && startup.startTime == 123456 && startup.startEnabled);
+	ActivityInfo activity = { .ActivityType = IdleActivity };
+	assert(GetLastActivity(&activity) == noErr);
+	assert((UInt32) (TickCount() - activity.ActivityTime) < 60);
+	activity.ActivityType = 255;
+	assert(GetLastActivity(&activity) == paramErr && activity.ActivityTime == 0);
 	SoundMixerByte mixer = 0;
 	assert(GetSoundMixerState(&mixer) != noErr && SetSoundMixerState(&mixer) != noErr);
 	assert(!GetDimSuspendState());
 	SetDimSuspendState(true);
+	assert(GetDimSuspendState());
+	SetDimSuspendState(false);
 #endif
 }
 
@@ -397,14 +617,103 @@ static void testHardwareServices(void)
 	DisposeSystemSoundCompletionUPP(sound);
 }
 
+typedef struct Playback {
+	SystemSoundActionID action;
+	unsigned completions;
+	CFRunLoopRef loop;
+} Playback;
+
+static OSStatus playbackFinished(SystemSoundActionID action, void* context)
+{
+	Playback* playback = context;
+	assert(playback->action == action && playback->loop == CFRunLoopGetCurrent());
+	++playback->completions;
+	if (playback->completions == 2)
+		SystemSoundRemoveCompletionRoutine(action);
+	CFRunLoopStop(playback->loop);
+	return noErr;
+}
+
+static void testSystemSound(void)
+{
+	// A 100 ms mono WAVE, with a square wave at 400 Hz.
+	static const UInt8 header[] = {
+		'R', 'I', 'F', 'F', 0x64, 0x06, 0, 0, 'W', 'A', 'V', 'E',
+		'f', 'm', 't', ' ', 16, 0, 0, 0, 1, 0, 1, 0,
+		0x40, 0x1f, 0, 0, 0x80, 0x3e, 0, 0, 2, 0, 16, 0,
+		'd', 'a', 't', 'a', 0x40, 0x06, 0, 0
+	};
+	UInt8 samples[1600] = { 0 };
+	for (unsigned i = 0; i < sizeof(samples) / 2; ++i)
+		samples[i * 2 + 1] = i % 20 < 10 ? 16 : 240;
+	char path[] = "/tmp/cb-services-sound-XXXXXX";
+	int fd = mkstemp(path);
+	assert(fd >= 0);
+	assert(write(fd, header, sizeof(header)) == sizeof(header));
+	assert(write(fd, samples, sizeof(samples)) == sizeof(samples));
+	assert(close(fd) == 0);
+	FSRef file;
+	assert(FSPathMakeRef((const UInt8*) path, &file, NULL) == noErr);
+	Playback playback = { .loop = CFRunLoopGetCurrent() };
+	assert(SystemSoundGetActionID(&file, &playback.action) == noErr && playback.action);
+	CFStringRef mode = CFSTR("CBServicesPlaybackMode");
+	SystemSoundCompletionUPP callback = NewSystemSoundCompletionUPP(playbackFinished);
+	assert(SystemSoundSetCompletionRoutine(playback.action, playback.loop, mode, callback, &playback) == noErr);
+	SystemSoundPlay(playback.action);
+	CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.3, false);
+	assert(!playback.completions);
+	CFRunLoopRunInMode(mode, 5, false);
+	assert(playback.completions == 1);
+#ifdef DARLING
+	AudioServicesPlaySystemSound(playback.action);
+#else
+	AlertSoundPlayCustomSound(playback.action);
+#endif
+	CFRunLoopRunInMode(mode, 5, false);
+	assert(playback.completions == 2);
+	AlertSoundPlayCustomSound(playback.action);
+	CFRunLoopRunInMode(mode, 0.3, false);
+	assert(playback.completions == 2);
+	assert(SystemSoundRemoveActionID(playback.action) == noErr);
+	assert(SystemSoundRemoveActionID(playback.action) != noErr);
+	DisposeSystemSoundCompletionUPP(callback);
+	assert(unlink(path) == 0);
+
+	static const UInt8 aiff[] = {
+		'F', 'O', 'R', 'M', 0, 0, 0, 0x4e, 'A', 'I', 'F', 'F',
+		'C', 'O', 'M', 'M', 0, 0, 0, 18, 0, 1, 0, 0, 0, 16, 0, 16,
+		0x40, 0x0b, 0xfa, 0, 0, 0, 0, 0, 0, 0,
+		'S', 'S', 'N', 'D', 0, 0, 0, 0x28, 0, 0, 0, 0, 0, 0, 0, 0,
+		0, 0, 0, 1, 0, 2, 0, 3, 0, 4, 0, 5, 0, 6, 0, 7,
+		0, 8, 0, 7, 0, 6, 0, 5, 0, 4, 0, 3, 0, 2, 0, 1
+	};
+	char aiffPath[] = "/tmp/cb-services-aiff-XXXXXX";
+	fd = mkstemp(aiffPath);
+	assert(fd >= 0);
+	assert(write(fd, aiff, sizeof(aiff)) == sizeof(aiff));
+	assert(FSPathMakeRef((const UInt8*) aiffPath, &file, NULL) == noErr);
+	SystemSoundActionID second = 0;
+	assert(SystemSoundGetActionID(&file, &second) == noErr && second);
+	assert(SystemSoundRemoveActionID(second) == noErr);
+	assert(ftruncate(fd, 1) == 0 && close(fd) == 0);
+	assert(SystemSoundGetActionID(&file, &second) != noErr && !second);
+	assert(unlink(aiffPath) == 0);
+}
+
 int main(void)
 {
 	testKeychain();
+	testKeychainEdits();
+	testKeychainHI();
 	testNSL();
+#ifdef DARLING
+	testNSLErrorResource();
+#endif
 	testTransport();
 	testAppleTalk();
 	testPower();
 	testHardwareServices();
+	testSystemSound();
 	assert(LSInit(kLSInitializeDefaults) == noErr);
 	assert(LSTerm() == noErr);
 	return 0;

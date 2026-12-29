@@ -19,6 +19,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #if !__LP64__
 
 #include <CarbonCore/MixedModeCallable.h>
+#include <CarbonCore/Resources.h>
 #include <limits.h>
 #include <stdlib.h>
 #include <string.h>
@@ -137,10 +138,13 @@ OSStatus NSLHexDecodeText(const char* encodedText, UInt16 encodedTextLen, char* 
 
 static char* listText(NSLServicesList list)
 {
-	if (!list || GetHandleSize(list) < (Size) sizeof(NSLServicesListHeader) + 1)
+	if (!list)
+		return NULL;
+	Size size = GetHandleSize(list);
+	if (size < (Size) sizeof(NSLServicesListHeader) + 1 || !*list)
 		return NULL;
 	NSLServicesListHeader* header = (NSLServicesListHeader*) *list;
-	if (header->logicalLen >= (size_t) GetHandleSize(list) - sizeof(*header))
+	if (header->logicalLen >= (size_t) size - sizeof(*header))
 		return NULL;
 	char* text = (char*) (header + 1);
 	return text[header->logicalLen] == 0 ? text : NULL;
@@ -300,6 +304,10 @@ NSLTypedDataPtr NSLFreeTypedDataPtr(NSLTypedDataPtr nslTypeData)
 
 OSStatus NSLParseServicesRequestPB(NSLTypedDataPtr data, char** serviceListPtr, UInt16* serviceListLen)
 {
+	if (serviceListPtr)
+		*serviceListPtr = NULL;
+	if (serviceListLen)
+		*serviceListLen = 0;
 	if (!data || !serviceListPtr || !serviceListLen)
 		return kNSLErrNullPtrError;
 	if (data->dataType != kNSLDataType || !data->lengthOfData || data->lengthOfData > UINT16_MAX)
@@ -315,11 +323,19 @@ OSStatus NSLParseServicesRequestPB(NSLTypedDataPtr data, char** serviceListPtr, 
 Boolean NSLGetNextUrl(NSLClientAsyncInfoPtr infoPtr, char** urlPtr, long* urlLength)
 {
 	// No discovery plugin supplies result buffers.
+	if (urlPtr)
+		*urlPtr = NULL;
+	if (urlLength)
+		*urlLength = 0;
 	return false;
 }
 
 Boolean NSLGetNextNeighborhood(NSLClientAsyncInfoPtr infoPtr, NSLNeighborhood* neighborhood, long* neighborhoodLength)
 {
+	if (neighborhood)
+		*neighborhood = NULL;
+	if (neighborhoodLength)
+		*neighborhoodLength = 0;
 	return false;
 }
 
@@ -385,19 +401,132 @@ NSLError NSLDeleteRequest(NSLRequestRef ref) { return nslError(kNSLBadReferenceE
 OSStatus NSLParseServiceRegistrationPB(NSLTypedDataPtr newDataPtr, NSLNeighborhood* neighborhoodPtr,
 	UInt16* neighborhoodLen, char** urlPtr, UInt16* urlLen)
 {
-	// No discovery plugin generates registration parameter blocks.
-	return newDataPtr ? kNSLNotImplementedYet : kNSLErrNullPtrError;
+	if (neighborhoodPtr)
+		*neighborhoodPtr = NULL;
+	if (neighborhoodLen)
+		*neighborhoodLen = 0;
+	if (urlPtr)
+		*urlPtr = NULL;
+	if (urlLen)
+		*urlLen = 0;
+	if (!newDataPtr || !neighborhoodPtr || !neighborhoodLen || !urlPtr || !urlLen)
+		return kNSLErrNullPtrError;
+	size_t size = newDataPtr->lengthOfData;
+	if (newDataPtr->dataType != kNSLDataType || size < 4 || size > UINT16_MAX)
+		return kNSLBadDataTypeErr;
+
+	// GUESS: Registration data contains the opaque neighborhood followed by its URL.
+	char* first = (char*) (newDataPtr + 1);
+	char* end = first + size;
+	char* nameEnd = memchr(first, 0, size - 2);
+	if (!nameEnd)
+		return kNSLBadDataTypeErr;
+	char* protocolEnd = memchr(nameEnd + 1, 0, end - nameEnd - 2);
+	if (!protocolEnd)
+		return kNSLBadDataTypeErr;
+	char* url = protocolEnd + 1;
+	if (memchr(url, 0, end - url) != end - 1)
+		return kNSLBadDataTypeErr;
+	char* scheme;
+	UInt16 schemeLength;
+	OSStatus status = NSLGetServiceFromURL(url, &scheme, &schemeLength);
+	if (status != noErr)
+		return status;
+	*neighborhoodPtr = (NSLNeighborhood) first;
+	*neighborhoodLen = url - first;
+	*urlPtr = url;
+	*urlLen = end - url - 1;
+	return noErr;
+}
+
+static const UInt8* nextResourceString(const UInt8** cursor, const UInt8* end)
+{
+	const UInt8* string = *cursor;
+	if (string >= end || (size_t) (end - string - 1) < string[0])
+		return NULL;
+	*cursor += string[0] + 1;
+	return string;
+}
+
+static void copyResourceString(char* out, const UInt8* string)
+{
+	memcpy(out, string + 1, string[0]);
+	out[string[0]] = 0;
+}
+
+static OSStatus copyErrorStrings(OSStatus status, const UInt8* bytes, Size size,
+	char* errorString, char* solutionString)
+{
+	if (size < 2)
+		return resNotFound;
+	UInt16 count = ((UInt16) bytes[0] << 8) | bytes[1];
+	const UInt8* end = bytes + size;
+	const UInt8* cursor = bytes + 2;
+	// GUESS: Treat STR# as a single pair or a table of decimal error, message and solution triples.
+	if (count == 2) {
+		const UInt8* message = nextResourceString(&cursor, end);
+		const UInt8* solution = nextResourceString(&cursor, end);
+		if (message && solution) {
+			copyResourceString(errorString, message);
+			copyResourceString(solutionString, solution);
+			return noErr;
+		}
+	}
+	for (UInt16 i = 0; count % 3 == 0 && i < count; i += 3) {
+		const UInt8* number = nextResourceString(&cursor, end);
+		const UInt8* message = nextResourceString(&cursor, end);
+		const UInt8* solution = nextResourceString(&cursor, end);
+		if (!number || !message || !solution)
+			break;
+		char text[256];
+		copyResourceString(text, number);
+		char* tail;
+		long code = strtol(text, &tail, 10);
+		if (tail != text && !*tail && code == status) {
+			copyResourceString(errorString, message);
+			copyResourceString(solutionString, solution);
+			return noErr;
+		}
+	}
+	return resNotFound;
 }
 
 OSStatus NSLGetErrorStringsFromResource(OSStatus theErr, const FSSpec* fileSpecPtr, SInt16 errorResID,
 	char* errorString, char* solutionString)
 {
-	// Resource-backed localization of plugin errors is unavailable.
-	return fileSpecPtr && errorString && solutionString ? kNSLNotImplementedYet : kNSLErrNullPtrError;
+	if (errorString)
+		*errorString = 0;
+	if (solutionString)
+		*solutionString = 0;
+	if (!fileSpecPtr || !errorString || !solutionString)
+		return kNSLErrNullPtrError;
+	ResFileRefNum saved = CurResFile();
+	ResFileRefNum file = FSpOpenResFile(fileSpecPtr, fsRdPerm);
+	if (file == -1)
+		return ResError();
+	UseResFile(file);
+	Handle strings = Get1Resource('STR#', errorResID);
+	OSStatus status = resNotFound;
+	if (strings) {
+		Size size = GetHandleSize(strings);
+		SInt8 state = HGetState(strings);
+		HLock(strings);
+		if (*strings)
+			status = copyErrorStrings(theErr, (const UInt8*) *strings, size, errorString, solutionString);
+		HSetState(strings, state);
+		ReleaseResource(strings);
+	}
+	CloseResFile(file);
+	UseResFile(saved);
+	return status;
 }
 
 OSStatus NSLGetServiceFromURL(char* theURL, char** svcString, UInt16* svcLen)
 {
+	if (svcString)
+		*svcString = NULL;
+	if (svcLen)
+		*svcLen = 0;
 	if (!theURL || !svcString || !svcLen)
 		return kNSLErrNullPtrError;
 	size_t length = strcspn(theURL, ":");
