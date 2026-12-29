@@ -246,7 +246,7 @@ enum {
 	DIMMED = 255,  /* the hilite state of an inactive control */
 	DT_USER = 0, DT_BUTTON = 4, DT_STATIC = 8, DT_EDIT = 16, DT_DISABLED = 128,
 	EV_NULL = 0, EV_MOUSE_DOWN = 1, EV_KEY_DOWN = 3, EV_AUTO_KEY = 5, EV_MESSAGE = 2, EV_WHEN = 6, EV_WHERE = 10, EV_MODIFIERS = 14, CMD_KEY = 0x100,
-	HOOK_NULL_EVENT = 100,
+	HOOK_NULL_EVENT = 100, HOOK_REBUILD_LIST = 101,
 	KEY_UP = 0x1E, KEY_DOWN = 0x1F,
 	ROW_H = 14, DLG_W = 348, DLG_H_GET = 162, DLG_H_PUT = 176, BTN_LEFT = 248, BTN_RIGHT = 340,
 	MAX_ITEMS = 12, CI_INDEX = 28, DOUBLE_CLICK_TICKS = 30, MAX_ENTRIES = 4096,
@@ -843,6 +843,11 @@ static int process_item(struct sfdlg *s, int item)
 	if (item == s->it_cancel) {
 		s->good = 0;
 		return 1;
+	}
+	/* a dialog hook returns this pseudo item to have the folder read again, as after it made a folder or a file there */
+	if (item == HOOK_REBUILD_LIST) {
+		show_directory(s);
+		return 0;
 	}
 	if (item == s->it_list && s->enter && s->sel >= 0 && s->sel < s->count && s->entries[s->sel].is_dir) {
 		s->dir = s->entries[s->sel].dir_id;
