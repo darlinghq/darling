@@ -5479,6 +5479,15 @@ foreach (arch IN ITEMS x86_64 i386)
 	set_tests_properties(coretext_font_feature_settings_${arch} PROPERTIES TIMEOUT 120)
 endforeach()
 
+if (TARGET ParallelCompression AND DARLING_ARCHS_64BIT)
+	darling_guest_test(libparallelcompression_fail_loud ARCHS ${DARLING_ARCHS_64BIT})
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		if (TARGET libparallelcompression_fail_loud_${arch})
+			add_dependencies(libparallelcompression_fail_loud_${arch} ParallelCompression)
+		endif()
+	endforeach()
+endif()
+
 # AudioSession re-exports AVAudioSession and AVAudioSessionInterruptionNotification from AVFAudio
 if (TARGET AudioSession)
 	darling_guest_test(audiosession_reexport ARCHS ${DARLING_ARCHS})
