@@ -29,6 +29,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND TARGET swiftSwiftUI)
 			src/Data.swift
 			src/AEDescCodable.swift
 			src/Extension.swift
+			src/Host.swift
 		MODULES
 			SwiftUI
 			AppKit

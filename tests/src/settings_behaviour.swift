@@ -123,5 +123,12 @@ check(Log.shared === Log.shared, "one log")
 Log.shared.notice("behaviour test", function: #function, file: #file, line: #line)
 check(SettingsExtension.UIExtensionPointIdentifier == "com.apple.Settings.extension.ui", "extension point identifier")
 
+MainActor.assumeIsolated {
+    let host = SettingsExtensionHostViewController.shared
+    check(host === SettingsExtensionHostViewController.shared, "one host controller")
+    _ = SettingsExtensionHostView(controller: host)
+    _ = SettingsExtensionHostView()
+}
+
 print(failures == 0 ? "PASS all" : "FAIL \(failures)")
 exit(failures == 0 ? 0 : 1)
