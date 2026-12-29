@@ -1296,8 +1296,6 @@ static void postWindowWillFirstSwap(EGLSurface surface) {
             kCGLWindowWillFirstSwapNotification, native, NULL, true);
 }
 
-// Drawing into the front buffer of a double-buffered context is seen without a swap, so glFlush() and glFinish()
-// announce such a window like its first swap, before the host's call brings the drawing to it.
 static void announceFrontBufferDrawing(void);
 
 static CGLWindowRef createWindow(EGLDisplay owner, EGLConfig owner_config, void *native_window, int for_context,
@@ -4335,6 +4333,7 @@ const GLubyte *override_glGetStringi(GLenum name, GLuint index) {
 
 static CGLContextObj singleBufferedWindow(void);
 static void singleBufferedState(GLenum pname, GLint *params);
+static int doubleBufferedWindow(void);
 
 void override_glGetIntegerv(GLenum pname, GLint *params) {
     if (pname == GL_MAJOR_VERSION || pname == GL_MINOR_VERSION || pname == GL_NUM_EXTENSIONS) {
@@ -4355,6 +4354,8 @@ void override_glGetIntegerv(GLenum pname, GLint *params) {
     host_glGetIntegerv(pname, params);
     if ((pname == GL_DOUBLEBUFFER || pname == GL_DRAW_BUFFER || pname == GL_READ_BUFFER) && singleBufferedWindow())
         singleBufferedState(pname, params);
+    else if (pname == GL_DOUBLEBUFFER && doubleBufferedWindow())
+        *params = GL_TRUE;
 }
 
 static enum dmabuf_import dmabuf_import(CGLContextObj context) {
@@ -6754,6 +6755,18 @@ CGL_EXPORT void _CGLSetDrawableHidden(CGLContextObj context, int hidden) {
         context->drawable_hidden = hidden;
 }
 
+// The current context, if it is double buffered, draws to a window and has the window's buffers bound. The host does
+// not always answer GL_TRUE to GL_DOUBLEBUFFER for such a context (NVIDIA's driver on Wayland answers GL_FALSE),
+// although every window surface it gets here has a back buffer.
+static int doubleBufferedWindow(void) {
+    CGLContextObj context = CGLGetCurrentContext();
+    GLint framebuffer = 0;
+    if (cgl_gles_mode || !context || !context->pixel_format || context->single_buffered || !hasWindowDrawable(context))
+        return 0;
+    host_glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &framebuffer);
+    return framebuffer == 0;
+}
+
 // The host's answer says "back" where the context has its front buffer.
 static void singleBufferedState(GLenum pname, GLint *params) {
     if (pname == GL_DOUBLEBUFFER) {
@@ -6777,6 +6790,8 @@ void override_glGetBooleanv(GLenum pname, GLboolean *params) {
         return;
     }
     host_glGetBooleanv(pname, params);
+    if (pname == GL_DOUBLEBUFFER && doubleBufferedWindow())
+        *params = GL_TRUE;
 }
 
 // The buffer of the host that stands for the one a single-buffered context named: the front buffers are the host's back
@@ -6814,46 +6829,6 @@ void override_glDrawBuffer(GLenum mode) {
 void override_glReadBuffer(GLenum mode) {
     host_glReadBuffer(singleBufferedBuffer(mode, GL_READ_FRAMEBUFFER_BINDING));
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 static int awaitsFirstSwap(EGLSurface surface) {
     int awaits = 0;
