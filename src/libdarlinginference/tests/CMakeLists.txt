@@ -3,7 +3,6 @@
 cmake_minimum_required(VERSION 3.19)
 project(darling-inference-tests C CXX)
 enable_testing()
-find_package(Threads REQUIRED)
 
 set(inference ${CMAKE_CURRENT_SOURCE_DIR}/..)
 set(resources ${inference}/../frameworks/Vision/Resources)
@@ -23,7 +22,9 @@ add_library(inference_host STATIC
 target_include_directories(inference_host PUBLIC ${inference}/include)
 target_compile_features(inference_host PUBLIC cxx_std_17)
 target_compile_options(inference_host PRIVATE -Wall -Wextra -Werror -fvisibility=hidden -fvisibility-inlines-hidden)
-target_link_libraries(inference_host PUBLIC Threads::Threads)
+# -pthread, not find_package(Threads): see src/libpef/tests/CMakeLists.txt (FindThreads can fail under the Darwin target flags).
+target_compile_options(inference_host PUBLIC -pthread)
+target_link_options(inference_host PUBLIC -pthread)
 
 add_executable(test_inference test_inference.cpp ${fixtures} README.md)
 target_compile_options(test_inference PRIVATE -Wall -Wextra -Werror)
