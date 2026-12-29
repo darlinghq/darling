@@ -389,7 +389,11 @@ static void write_master(const struct classic_zone *z, struct classic_zone_maste
 	const int addr24 = z->env->addr_mask != 0;
 	uint8_t *p = host(z, master);
 	uint32_t seen, word, value;
+	const uint32_t there = classic_get32(p);
 
+	/* most masters hold what they are to hold already, and the flag byte the zone wrote: nothing to take over, nothing to write */
+	if (there == (addr24 && flags && data != 0 ? (uint32_t)s->flags << 24 | data : data) && (!addr24 || (uint8_t)(there >> 24) == s->written))
+		return;
 	memcpy(&seen, p, 4);
 	do {
 		const uint32_t v = classic_get32((const uint8_t *)&seen);
