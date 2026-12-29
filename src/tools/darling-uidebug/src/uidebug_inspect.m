@@ -270,7 +270,7 @@ NSString *UIDCmdTree(UIDArgs *args, NSString **err) {
 // ---------------------------------------------------------------- buttons
 
 // Why a control cannot be seen or used; an empty array means nothing found.
-static NSArray *UIDHiddenReasons(NSControl *control) {
+static NSArray *UIDHiddenReasons(NSView *control) {
     NSMutableArray *reasons = [NSMutableArray array];
     NSWindow *window = [control window];
     if (window == nil) {
@@ -290,7 +290,7 @@ static NSArray *UIDHiddenReasons(NSControl *control) {
     if (frame.size.width <= 0 || frame.size.height <= 0) [reasons addObject: @"empty frame"];
     if (![window isVisible]) [reasons addObject: @"window not visible"];
     if ([window isMiniaturized]) [reasons addObject: @"window miniaturized"];
-    if (![control isEnabled]) [reasons addObject: @"disabled"];
+    if ([control isKindOfClass: [NSControl class]] && ![(NSControl *) control isEnabled]) [reasons addObject: @"disabled"];
     if ([reasons count] > 0 && ![[reasons objectAtIndex: 0] isEqualToString: @"disabled"]) return reasons;
     NSRect visible = [control visibleRect];
     if (NSIsEmptyRect(visible)) {
@@ -333,9 +333,9 @@ NSString *UIDCmdButtons(UIDArgs *args, NSString **err) {
         NSView *root = [window contentView];
         if (root == nil) continue;
         UIDWalkViews(root, ^(NSView *view, NSView *parent, int depth) {
-            if (![view isKindOfClass: [NSControl class]]) return;
+            if (![view isKindOfClass: [NSControl class]] && ![view isKindOfClass: [NSBox class]]) return;
             if (buttonsOnly && ![view isKindOfClass: [NSButton class]]) return;
-            NSArray *reasons = UIDHiddenReasons((NSControl *) view);
+            NSArray *reasons = UIDHiddenReasons(view);
             BOOL problem = NO;
             for (NSString *r in reasons) if (![r isEqualToString: @"disabled"]) problem = YES;
             if (onlyHidden && !problem) return;
