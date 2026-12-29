@@ -182,6 +182,35 @@ static void quiet_calls(uint32_t addr_mask)
 	classic_zone_free(&z);
 }
 
+/* Blocks of many sizes made, disposed of, resized and locked at random: the blocks that are moved out of the way of a locked block
+   that grows end up with headers that still lead through the zone */
+static int grow_locked(uint32_t seed)
+{
+	uint32_t h[16] = { 0 }, r = seed * 7919u;
+	int step;
+
+	fresh();
+	for (step = 0; step < 4000; step++) {
+		r = r * 1103515245u + 12345u;
+		const unsigned i = (r >> 16) % 16u;
+		const int32_t n = (int32_t)((r >> 8) % 300u);
+
+		if (h[i] == 0) {
+			h[i] = classic_zone_new_handle(&z, n, 0);
+		} else if ((r & 3u) == 0) {
+			classic_zone_dispose_handle(&z, h[i]);
+			h[i] = 0;
+		} else if ((r & 3u) == 1) {
+			classic_zone_set_handle_size(&z, h[i], n);
+		} else {
+			classic_zone_set_flags(&z, h[i], CLASSIC_FLAG_LOCKED, (r & 4u) != 0 ? CLASSIC_FLAG_LOCKED : 0);
+		}
+		if (!walk())
+			return 0;
+	}
+	return 1;
+}
+
 /* What a program's thread and a sound callback's do at once: the Memory Manager calls of a trap, which runs without the engine's lock.
    Each works on handles of its own and counts the answers that are not its own. */
 static void *memory_calls(void *arg)
@@ -740,6 +769,7 @@ int main(void)
 	quiet_calls(0x00FFFFFFu);
 	quiet_calls(0);
 
+	CHECK("headers lead through the zone after blocks have moved out of the way of a locked one", grow_locked(12));
 	CHECK("Memory Manager calls of two threads at once leave the zone whole", two_threads());
 	CHECK("24-bit: the flag bits the program writes and the zone's are both kept", flags_of_both());
 	CHECK("a warning that is due is queued with the block's bytes", purge_warnings());

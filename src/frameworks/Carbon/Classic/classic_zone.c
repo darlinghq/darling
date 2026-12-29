@@ -1,12 +1,12 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Copyright (C) 2026 Lubos Dolezel */
 /* Sources: Inside Macintosh volume II, "The Memory Manager"; Inside Macintosh: Memory. See classic_zone.h. */
-#ifndef __APPLE__
-#define _DEFAULT_SOURCE 1  /* recursive mutexes, for the host tests */
-#endif
 #include "classic_zone.h"
 
 #include <pthread.h>
+#ifdef __APPLE__
+#include <os/lock.h>
+#endif
 #include <stdlib.h>
 #include <string.h>
 
@@ -30,65 +30,63 @@ static uint8_t *host(const struct classic_zone *z, uint32_t a)
 
 /* ---- the zone's lock (classic_zone.h) ---- */
 
-static pthread_mutex_t zone_mutex;
-static pthread_once_t zone_once = PTHREAD_ONCE_INIT;
-/* changed by the holder only, so a thread can ask whether it is the holder */
+/* Taken and let go of several times in every trap of the Memory Manager, nearly always by the one thread there is */
+#ifdef __APPLE__
+static os_unfair_lock zone_mutex = OS_UNFAIR_LOCK_INIT;
+#define ZONE_MUTEX_LOCK() os_unfair_lock_lock(&zone_mutex)
+#define ZONE_MUTEX_UNLOCK() os_unfair_lock_unlock(&zone_mutex)
+#else  /* the host tests */
+static pthread_mutex_t zone_mutex = PTHREAD_MUTEX_INITIALIZER;
+#define ZONE_MUTEX_LOCK() pthread_mutex_lock(&zone_mutex)
+#define ZONE_MUTEX_UNLOCK() pthread_mutex_unlock(&zone_mutex)
+#endif
+/* the holder, 0 between holders: a thread reads its own identity there exactly while it holds the lock */
 static pthread_t zone_owner;
-static unsigned zone_depth;
+static unsigned zone_depth;  /* the holder's */
 
 /* The purged blocks whose warning is still to be given, oldest first */
 static struct classic_zone_warning *owed, **owed_end = &owed;
 
-static void zone_mutex_init(void)
+int classic_zone_held_here(void)
 {
-	pthread_mutexattr_t recursive;
-
-	pthread_mutexattr_init(&recursive);
-	pthread_mutexattr_settype(&recursive, PTHREAD_MUTEX_RECURSIVE);
-	pthread_mutex_init(&zone_mutex, &recursive);
-	pthread_mutexattr_destroy(&recursive);
+	return pthread_equal(__atomic_load_n(&zone_owner, __ATOMIC_RELAXED), pthread_self());
 }
 
 struct classic_zone_lock classic_zone_lock(const struct classic_zone *z)
 {
 	if (z == NULL)
 		return (struct classic_zone_lock){ 0 };
-	pthread_once(&zone_once, zone_mutex_init);
-	pthread_mutex_lock(&zone_mutex);
-	zone_owner = pthread_self();
+	if (!classic_zone_held_here()) {
+		ZONE_MUTEX_LOCK();
+		__atomic_store_n(&zone_owner, pthread_self(), __ATOMIC_RELAXED);
+	}
 	zone_depth++;
 	return (struct classic_zone_lock){ 1 };
 }
 
 void classic_zone_unlock(struct classic_zone_lock *lock)
 {
-	if (!lock->held)
+	if (!lock->held || --zone_depth != 0)
 		return;
-	zone_depth--;
-	pthread_mutex_unlock(&zone_mutex);
+	__atomic_store_n(&zone_owner, (pthread_t)0, __ATOMIC_RELAXED);
+	ZONE_MUTEX_UNLOCK();
 }
 
 struct classic_zone_warning *classic_zone_take_warning(void)
 {
 	struct classic_zone_warning *w;
 
-	pthread_once(&zone_once, zone_mutex_init);
-	pthread_mutex_lock(&zone_mutex);
+	ZONE_MUTEX_LOCK();
 	w = owed;
 	if (w != NULL && (owed = w->next) == NULL)
 		owed_end = &owed;
-	pthread_mutex_unlock(&zone_mutex);
+	ZONE_MUTEX_UNLOCK();
 	return w;
 }
 
 int classic_zone_warnings_pending(void)
 {
 	return __atomic_load_n(&owed, __ATOMIC_ACQUIRE) != NULL;
-}
-
-int classic_zone_held_here(void)
-{
-	return zone_depth != 0 && pthread_equal(zone_owner, pthread_self());
 }
 
 /* ---- block headers ---- */
@@ -1076,6 +1074,9 @@ static int clear_above(struct classic_zone *z, uint32_t start, uint32_t need)
 		if (k >= z->count || block_at(z, k)->addr - head >= end)
 			return 1;
 		moved = *block_at(z, k);
+		/* without the slack it may hold already: what its new place adds comes on top, and the header of a 24-bit zone has four bits
+		   for both together */
+		moved.size = round_up(moved.req);
 		for (j = 0; j < z->count; j++) {
 			uint32_t from;
 
