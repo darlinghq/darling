@@ -168,6 +168,7 @@ static const struct { const char *library, *symbol; uint32_t proc_info; } import
 	[CLASSIC_MM_DISPOSE_ROUTINE_DESCRIPTOR] = { "InterfaceLib", "DisposeRoutineDescriptor", PROC_INFO_DISPOSE },
 	[CLASSIC_MM_CALL_UNIVERSAL_PROC] = { "InterfaceLib", "CallUniversalProc", 0 },
 	[CLASSIC_MM_NEW_GESTALT] = { "InterfaceLib", "NewGestalt", 0 },
+	[CLASSIC_MM_STD_FILTER_PROC] = { "InterfaceLib", "StdFilterProc", PROC_INFO_STD_FILTER },
 };
 
 /* The 30 of AppearanceLib are the generated rows (GUESS C109, C124, C125: names, procedure information and frames from
@@ -194,8 +195,6 @@ static int import_row(int which, const char **library, const char **symbol, uint
 		const struct classic_appearance_import *a = &classic_appearance_imports[which - CLASSIC_MM_APPEARANCE_FIRST];
 
 		*library = a->library, *symbol = a->name, *proc_info = a->proc_info;
-	} else if (which == CLASSIC_MM_STD_FILTER_PROC) {
-		*library = "InterfaceLib", *symbol = "StdFilterProc", *proc_info = PROC_INFO_STD_FILTER;
 	} else {
 		const struct classic_navigation_import *n = &classic_navigation_imports[which - CLASSIC_MM_NAVIGATION_FIRST];
 
@@ -295,7 +294,7 @@ enum classic_mm_status classic_mm_import_args(cfm_rd_read read, void *ctx, enum 
 		c.proc_info = proc_info;
 		if (which == CLASSIC_MM_NEW_ROUTINE_DESCRIPTOR)
 			c.a.args[2] &= 0xFFu;  /* the isa: the low-order byte of its word (PROC_INFO_NEW) */
-		if (which >= CLASSIC_MM_NAVIGATION_FIRST && which != CLASSIC_MM_STD_FILTER_PROC)  /* a C frame: collect_args read longs and pops none; the callee pops the generated figure */
+		if (which >= CLASSIC_MM_NAVIGATION_FIRST)  /* a C frame: collect_args read longs and pops none; the callee pops the generated figure */
 			c.a.pop = classic_navigation_imports[which - CLASSIC_MM_NAVIGATION_FIRST].callee_pops;
 	}
 	}
