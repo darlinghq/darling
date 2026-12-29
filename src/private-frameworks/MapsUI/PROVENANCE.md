@@ -20,5 +20,5 @@ instruction listings, or method or instance variable lists were read.
 | Methods of the classes | unknown, they are stubs that log every message that their superclass does not have |
 | Contents of the settings (`MapsUIConfig_...`) | unknown, here a number and a pointer that are 0 |
 | `HTMLStringForPhoto`, `MUHTMLStringForAnnotatedSnapshotImageWithMapItems`, `annotatedSnapshotImageWithMapItems`, `imageWithPlaceholderAndLoadHandler` | unknown, they log the call and return nil. On macOS the last one returned an `LPImage` for a load handler without a placeholder; that log was deleted for the same reason |
-| 13 Swift names (`EdgeLayout`, `ItemPreloader`, `ConstraintLayout`, `RNGEOConversions` and two string properties) | missing |
+| 13 Swift names (`EdgeLayout`, `ItemPreloader`, `ConstraintLayout`, `RNGEOConversions` and two string properties) | names from Maps import records; implementations are guesses (no Apple binary or header inspected) |
 | Dylib versions `1.0.0` | guess |
