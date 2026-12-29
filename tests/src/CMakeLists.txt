@@ -106,6 +106,9 @@ darling_guest_test(carbon_wait_for_new_event LIBRARIES Carbon)
 # HIServices: a process that answers accessibility requests
 darling_guest_test(accessibility_server LIBRARIES ApplicationServices CoreServices CoreFoundation)
 
+# HIServices: accessibility requests to other processes
+darling_guest_test(accessibility_requests LIBRARIES ApplicationServices CoreServices CoreFoundation)
+
 # Carbon Scrap Manager over the clipboard of a second process.
 darling_guest_test(classic_foreign_scrap ARCHS i386 LIBRARIES Carbon AppKit)
 if (TEST classic_foreign_scrap_i386)
