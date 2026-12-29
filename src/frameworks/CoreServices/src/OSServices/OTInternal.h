@@ -92,6 +92,10 @@ typedef struct OTProv {
 	OTPending* pend;
 	OTSequence nextSeq;
 	int waiter;
+	// the part of a datagram that did not fit the reader's buffer, for its next calls (T_MORE)
+	char* rest;
+	size_t restLen;
+	size_t restAt;
 } OTProv;
 
 extern pthread_mutex_t gOTLock;

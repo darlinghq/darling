@@ -149,15 +149,40 @@ static int listInterfaces(IfEntry* out, int max)
 	return n;
 }
 
-// The interfaces other than the loopback come first, as the primary interface is the first non-loopback one.
+// The address that a datagram to another network would be sent from, so the one of the interface of the default route; 0 with no
+// such route. Connecting a datagram socket only chooses the route and sends nothing (192.0.2.1 is documentation space, RFC 5737).
+static in_addr_t routedAddress(void)
+{
+	struct sockaddr_in to, from;
+	socklen_t length = sizeof(from);
+	in_addr_t address = 0;
+	int fd = socket(AF_INET, SOCK_DGRAM, 0);
+	if (fd < 0)
+		return 0;
+	memset(&to, 0, sizeof(to));
+	to.sin_len = sizeof(to);
+	to.sin_family = AF_INET;
+	to.sin_port = htons(9);
+	to.sin_addr.s_addr = htonl(0xC0000201);
+	if (connect(fd, (struct sockaddr*) &to, sizeof(to)) == 0 && getsockname(fd, (struct sockaddr*) &from, &length) == 0)
+		address = from.sin_addr.s_addr;
+	close(fd);
+	return address;
+}
+
+// The primary interface comes first: the one of the default route, else the first that is not the loopback, which is last.
 static int orderedInterfaces(IfEntry* out, int max)
 {
 	IfEntry all[32];
 	int n = listInterfaces(all, 32), k = 0;
-	for (int pass = 0; pass < 2; pass++)
+	in_addr_t routed = routedAddress();
+	for (int pass = 0; pass < 3; pass++)
 		for (int i = 0; i < n && k < max; i++)
-			if (all[i].isLoopback == pass)
+		{
+			int rank = all[i].isLoopback ? 2 : all[i].addr.s_addr == routed ? 0 : 1;
+			if (rank == pass)
 				out[k++] = all[i];
+		}
 	return k;
 }
 
