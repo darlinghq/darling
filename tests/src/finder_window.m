@@ -114,7 +114,9 @@ static void freshKey(NSView *view, NSString *text)
 
 static void expectSelection(FinderWindowController *controller, NSString *name, NSString *message)
 {
-    NSArray<NSString *> *selection = [controller.selectedItems valueForKey:@"lastPathComponent"];
+    // File names come back decomposed; compare composed.
+    NSArray<NSString *> *selection = [[controller.selectedItems valueForKey:@"lastPathComponent"]
+        valueForKey:@"precomposedStringWithCanonicalMapping"];
     expect([selection isEqual:@[ name ]], [NSString stringWithFormat:@"%@ (%@)", message, selection]);
 }
 
@@ -194,6 +196,10 @@ static void checkTypeSelectInView(FinderWindowController *controller, FinderView
 
     freshKey(view, @"n");
     expectSelection(controller, @"North", @"first space-related match");
+    type(window, @"o");
+    type(window, @"r");
+    type(window, @"t");
+    type(window, @"h");
     type(window, @" ");
     type(window, @"s");
     expectSelection(controller, @"North Star", @"space extends an active search");
