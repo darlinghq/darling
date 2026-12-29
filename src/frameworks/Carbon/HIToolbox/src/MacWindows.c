@@ -246,6 +246,7 @@ struct OpaqueWindowGroupRef
 	atomic_int retainCount;
 	SInt32 level;
 	WindowGroupAttributes attributes;
+	struct OpaqueWindowGroupRef* parent;   // retained; NULL: the group is in the root group
 };
 
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -6780,11 +6781,16 @@ OSStatus GetWindowGroupLevel(WindowGroupRef group, SInt32* level)
 	return noErr;
 }
 
+// The group that contains the groups that were given no other one. It is not counted: a program gets it from
+// GetWindowGroupParent() and may release it.
+static struct OpaqueWindowGroupRef g_rootGroup = { .retainCount = 1 };
+
 OSStatus RetainWindowGroup(WindowGroupRef group)
 {
 	if (!group)
 		return windowGroupInvalidErr;
-	atomic_fetch_add(&group->retainCount, 1);
+	if (group != &g_rootGroup)
+		atomic_fetch_add(&group->retainCount, 1);
 	return noErr;
 }
 
@@ -6792,8 +6798,65 @@ OSStatus ReleaseWindowGroup(WindowGroupRef group)
 {
 	if (!group)
 		return windowGroupInvalidErr;
-	if (atomic_fetch_sub(&group->retainCount, 1) == 1)
+	if (group != &g_rootGroup && atomic_fetch_sub(&group->retainCount, 1) == 1)
+	{
+		if (group->parent)
+			ReleaseWindowGroup(group->parent);
 		free(group);
+	}
+	return noErr;
+}
+
+static bool groupHasWindows(WindowGroupRef group)
+{
+	bool found = false;
+
+	pthread_mutex_lock(&g_lock);
+	for (struct OpaqueWindowPtr* w = g_windows; w && !found; w = w->next)
+	{
+		WindowGroupRef of = w->group ? w->group : (w->windowClass < kClassGroupCount ? g_classGroups[w->windowClass] : NULL);
+
+		found = of == group;
+	}
+	pthread_mutex_unlock(&g_lock);
+	return found;
+}
+
+// The parent is only recorded: it has no effect yet on the order or the level of the windows of the group.
+OSStatus SetWindowGroupParent(WindowGroupRef group, WindowGroupRef newParent)
+{
+	// a group with windows cannot be moved (as documented for this function)
+	if (!group || !newParent || group == &g_rootGroup || groupHasWindows(group))
+		return windowGroupInvalidErr;
+	// A group may be made to contain itself, directly or not (as on Mac OS X 10.14.4); it is then never freed.
+	// Nothing follows the chain of parents.
+	if (newParent != &g_rootGroup)
+		atomic_fetch_add(&newParent->retainCount, 1);
+	else
+		newParent = NULL;
+	WindowGroupRef oldParent = group->parent;
+	group->parent = newParent;
+	if (oldParent)
+		ReleaseWindowGroup(oldParent);
+	return noErr;
+}
+
+WindowGroupRef GetWindowGroupParent(WindowGroupRef group)
+{
+	if (!group || group == &g_rootGroup)
+		return NULL;
+	return group->parent ? group->parent : &g_rootGroup;
+}
+
+// A window of ours is drawn when its program flushes it, so there is nothing to hold back: the pair only says that
+// several windows are about to change together.
+OSStatus DisableScreenUpdates(void)
+{
+	return noErr;
+}
+
+OSStatus EnableScreenUpdates(void)
+{
 	return noErr;
 }
 

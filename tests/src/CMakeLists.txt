@@ -65,6 +65,10 @@ if (DARLING_PPC)
 	add_test(NAME cfm_macbinary_pef COMMAND /bin/bash ${CMAKE_SOURCE_DIR}/tests/ppc-cfm/check_macbinary_pef.sh
 		$<TARGET_FILE:make_pef_cfm_fixture> ${CMAKE_CURRENT_BINARY_DIR}/macbinary-pef)
 	set_tests_properties(cfm_macbinary_pef PROPERTIES TIMEOUT 600)
+	# fragments at offsets of a data fork, named by cfrg 0: the launch, the disk locator, GetDiskFragment and UnmountVol
+	add_test(NAME cfm_cfrgdisk_pef COMMAND /bin/bash ${CMAKE_SOURCE_DIR}/tests/ppc-cfm/check_cfrgdisk_pef.sh
+		$<TARGET_FILE:make_pef_cfm_fixture> ${CMAKE_CURRENT_BINARY_DIR}/cfrgdisk-pef)
+	set_tests_properties(cfm_cfrgdisk_pef PROPERTIES TIMEOUT 600)
 endif()
 
 # Icon Services and NSWorkspace: the icons in the resources of a file of the classic Mac OS
@@ -179,6 +183,8 @@ darling_guest_test(uifoundation_rtl_trailing_space DISPLAY LIBRARIES AppKit)
 darling_guest_test(appkit_label_text_overhang DISPLAY LIBRARIES AppKit)
 darling_guest_test(uifoundation_justified_bidi DISPLAY LIBRARIES AppKit)
 darling_guest_test(uifoundation_emoji_sequences DISPLAY LIBRARIES AppKit)
+# UIFoundation: the scripting properties of NSTextStorage
+darling_guest_test(uifoundation_text_storage_scripting LIBRARIES AppKit)
 darling_guest_test(uifoundation_layoutmanager_background_runs DISPLAY LIBRARIES AppKit)
 darling_guest_test(uifoundation_script_shaping DISPLAY LIBRARIES AppKit)
 # UIFoundation: the flow layout keeps three private options that lay out nothing
@@ -228,6 +234,9 @@ foreach (name IN ITEMS carbon_popup_quick_click carbon_window_placement carbon_m
 		endif()
 	endforeach()
 endforeach()
+
+# HIToolbox: the classic Window Manager of 32-bit programs
+darling_guest_test(classic_window_manager DISPLAY ARCHS i386 LIBRARIES Carbon)
 
 # QuartzCore
 foreach (name IN ITEMS autoresizing contents_center contents_rect corner_radius_clip property_types
@@ -645,6 +654,8 @@ foreach (entry IN ITEMS
 		"appkit_text_begin_editing|cocotron/tests/appkit-text-begin-editing.m|AppKit|DISPLAY"
 		"appkit_textview_transpose|cocotron/tests/appkit-textview-transpose.m|AppKit|DISPLAY"
 		"appkit_window_perform_close|cocotron/tests/appkit-window-perform-close.m|AppKit|DISPLAY"
+		"appkit_opengl_unpresented_surface|cocotron/tests/appkit-opengl-unpresented-surface.m|Cocoa,OpenGL,QuartzCore|DISPLAY X11"
+		"coregraphics_cgs_window_lifetime|cocotron/tests/coregraphics-cgs-window-lifetime.c|CoreGraphics,CoreFoundation,AppKit|DISPLAY"
 		"coregraphics_cgs_app_unresponsive|cocotron/tests/coregraphics-cgs-app-unresponsive.c|CoreGraphics|DISPLAY"
 		"coregraphics_cgs_session_properties|cocotron/tests/coregraphics-cgs-session-properties.c|CoreGraphics,CoreFoundation|"
 		"cg_display_stream_windows|cocotron/tests/cg-display-stream-windows.m|Cocoa,CoreGraphics,IOSurface|DISPLAY X11"

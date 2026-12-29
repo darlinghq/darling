@@ -934,6 +934,9 @@ static int clear_above(struct classic_zone *z, uint32_t start, uint32_t need)
 		if (k >= z->count || block_at(z, k)->addr - head >= end)
 			return 1;
 		moved = *block_at(z, k);
+		/* without the slack it may hold already: what its new place adds comes on top, and the header of a 24-bit zone has four bits
+		   for both together */
+		moved.size = round_up(moved.req);
 		for (j = 0; j < z->count; j++) {
 			uint32_t from;
 
