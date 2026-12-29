@@ -39,6 +39,29 @@
 #include "HIToolboxInternal.h"
 #include "MenusInternal.h"
 
+#ifndef __LP64__
+static UInt32 suspendedClipboard;
+
+static Boolean prepareSuspendResume(EventRef event, UInt32 kind)
+{
+	if (!_HIClassicEventsEnabled() || !_HIClassicAcceptsSuspendResume())
+		return false;
+	if (kind == kEventAppDeactivated)
+		suspendedClipboard = _HIScrapClipboardGeneration();
+	else if (kind == kEventAppActivated)
+	{
+		UInt32 current = _HIScrapClipboardGeneration();
+		Boolean convert = current != 0 && suspendedClipboard != 0 && current != suspendedClipboard;
+
+		SetEventParameter(event, kHIParamConvertClipboard, typeBoolean, sizeof(convert), &convert);
+		suspendedClipboard = 0;
+	}
+	else
+		return false;
+	return true;
+}
+#endif
+
 static void sendApplicationEvent(UInt32 kind, pid_t front)
 {
 	EventRef event;
@@ -56,10 +79,12 @@ static void sendApplicationEvent(UInt32 kind, pid_t front)
 		}
 		SetEventParameter(event, kEventParamProcessID, typeProcessSerialNumber, sizeof(psn), &psn);
 	}
-	SendEventToEventTarget(event, _HIApplicationEventTarget());
-	// A program that takes its events from the classic Event Manager gets them as suspend and resume events
 #ifndef __LP64__
-	if (_HIClassicEventsEnabled() && (kind == kEventAppActivated || kind == kEventAppDeactivated))
+	Boolean classic = prepareSuspendResume(event, kind);
+#endif
+	SendEventToEventTarget(event, _HIApplicationEventTarget());
+#ifndef __LP64__
+	if (classic)
 		PostEventToQueue(GetMainEventQueue(), event, kEventPriorityStandard);
 #endif
 	ReleaseEvent(event);

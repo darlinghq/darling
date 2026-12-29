@@ -19,7 +19,7 @@ enum {
 	CS_KILL_IO = 1, CS_VOLUME = 2,
 	LM_SD_VOLUME = 0x260, LM_SOUND_PTR = 0x262, LM_SOUND_BASE = 0x266, LM_CUR_PITCH = 0x280,
 	TICK_NS = 16625000,                   /* 60.15 Hz */
-	CHUNK_TICKS = 4,                       /* ticks gathered before the sink gets them: about 66 ms, so that the output does not run dry between calls */
+	CHUNK_TICKS = CLASSIC_SD_RUN_TICKS,                     /* ticks gathered before the sink gets them: about 66 ms, so that the output does not run dry between calls */
 	FT_REC_SIZE = 50, TONE_SIZE = 6,
 	MAX_SAMPLES = 1 << 26,                 /* a sound longer than 50 minutes is cut */
 };

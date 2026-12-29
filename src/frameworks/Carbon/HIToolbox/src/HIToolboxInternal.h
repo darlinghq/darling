@@ -149,6 +149,15 @@ EventTargetRef _HIApplicationEventTarget(void);
 
 // The classic Event Manager (ClassicEvents.c, MacWindows.c)
 Boolean _HIClassicEventsEnabled(void);
+#ifndef __LP64__
+void _HIClassicSetSuspendResumeEvents(Boolean accepts);
+void _HIClassicSetSuspendResumeResourceFile(SInt16 file);
+void _HIClassicSetScrapRefresh(void (*refresh)(int));
+Boolean _HIClassicAcceptsSuspendResume(void);
+UInt32 _HIScrapClipboardGeneration(void);
+OSStatus _HIClearClipboardScrap(UInt32* generation);
+#define kHIParamConvertClipboard 'cvcb'
+#endif
 Boolean _HIWindowIsClassic(WindowRef window);
 // Whether _HIDialogsSetClassicProgram() was called for a program of the classic Mac OS (Dialogs.c)
 Boolean _HIDialogsClassicProgram(void);
