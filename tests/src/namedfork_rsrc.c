@@ -202,6 +202,26 @@ static void reading(void)
 	close(fd);
 }
 
+// Darling's own limit on open forks (macOS has none): the open beyond it fails and, asked to truncate, leaves the fork
+static void open_limit(void)
+{
+#define MANY 200
+	int fds[MANY], n = 0;
+
+	make("many", "data");
+	CHECK(setxattr(P("many"), RF, "hello", 5, 0, 0) == 0);
+	while (n < MANY && (fds[n] = open(F("many"), O_RDONLY)) >= 0)
+		n++;
+	if (n < MANY)
+	{
+		CHECK(errno == ENFILE);
+		FAILS(open(F("many"), O_WRONLY | O_TRUNC), ENFILE);
+		CHECK(holds("many", "hello", 5));
+	}
+	while (n > 0)
+		close(fds[--n]);
+}
+
 static void writing(void)
 {
 	struct stat st;
@@ -438,6 +458,7 @@ int main(int argc, char** argv)
 	reading();
 	refused();
 	writing();
+	open_limit();
 	large();
 	if (argc > 1)
 		image(argv[1]);
