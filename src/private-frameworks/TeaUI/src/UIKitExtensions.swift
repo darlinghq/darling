@@ -80,9 +80,9 @@ extension UIFont {
 	// GUESS: clamps the scaled system font size to maxSize (when positive) and applies symbolic traits.
 	public static func scaledSystemFont(
 		ofSize size: CGFloat,
-		style: UIFontTextStyle,
+		style: UIFont.TextStyle,
 		maxSize: CGFloat,
-		weight: UIFontWeight,
+		weight: UIFont.Weight,
 		traits: UIFontDescriptor.SymbolicTraits
 	) -> UIFont {
 		let clamped = maxSize > 0 ? min(size, maxSize) : size
@@ -90,7 +90,7 @@ extension UIFont {
 		if traits.isEmpty {
 			return base
 		}
-		if let descriptor = base.fontDescriptor().withSymbolicTraits(traits) {
+		if let descriptor = base.fontDescriptor.withSymbolicTraits(traits) {
 			return UIFont(descriptor: descriptor, size: clamped)
 		}
 		return base
@@ -99,14 +99,14 @@ extension UIFont {
 	// GUESS: applies symbolic traits on top of UIFont.monospacedDigitSystemFont(ofSize:weight:).
 	public static func monospacedDigitSystemFont(
 		ofSize size: CGFloat,
-		weight: UIFontWeight,
+		weight: UIFont.Weight,
 		traits: UIFontDescriptor.SymbolicTraits
 	) -> UIFont {
 		let base = UIFont.monospacedDigitSystemFont(ofSize: size, weight: weight)
 		if traits.isEmpty {
 			return base
 		}
-		if let descriptor = base.fontDescriptor().withSymbolicTraits(traits) {
+		if let descriptor = base.fontDescriptor.withSymbolicTraits(traits) {
 			return UIFont(descriptor: descriptor, size: size)
 		}
 		return base

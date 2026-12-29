@@ -73,6 +73,9 @@ add_framework(TeaUI
 		src/TeaUI.m
 	DEPENDENCIES
 		UIKitCore
+		# UIFont comes from AppKit, which UIKitCore re-exports. It is named here because the AppKit stand-in that
+		# SwiftUI brings has the same install name and would be found in its place.
+		AppKit
 		system
 		objc
 		Foundation
