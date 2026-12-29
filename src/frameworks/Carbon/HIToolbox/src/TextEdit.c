@@ -1382,7 +1382,10 @@ OSErr TEFromScrap(void)
 
 	if (!data)
 		return memFullErr;
+	Size capacity = size;
 	status = GetScrapFlavorData(scrap, 'TEXT', &size, data);
+	if (status == noErr && size > capacity)
+		status = noTypeErr;
 	if (status == noErr)
 		putScrap(data, size);
 	free(data);

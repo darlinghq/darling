@@ -338,7 +338,7 @@ static void openAppResourceFile()
 	CFRelease(directory);
 }
 
-static void ensureAppResourceFile()
+static void ensureAppResourceFile(bool preserveResError = false)
 {
 	// (the opening itself uses the calls that come here)
 	if (g_appResourceFileDone || g_openingAppResourceFile)
@@ -348,11 +348,36 @@ static void ensureAppResourceFile()
 
 	if (!g_appResourceFileDone)
 	{
+		OSErr error = g_lastError;
+
 		g_openingAppResourceFile = true;
 		openAppResourceFile();
+		if (preserveResError)
+			g_lastError = error;
 		g_openingAppResourceFile = false;
 		g_appResourceFileDone = true;
 	}
+}
+
+// Reads a resource prefix from one map without selecting the map or loading a handle.
+// kResFileNotOpened selects the application's own map.
+extern "C" Boolean _ResourceManagerReadResourcePrefix(ResFileRefNum refNum, ResType type, ResID id, UInt8* bytes, size_t length)
+{
+	if (refNum == kResFileNotOpened)
+		ensureAppResourceFile(true);
+	std::unique_lock<ResourcesLock> lock(g_resourcesLock);
+	auto file = g_resources.find(refNum == kResFileNotOpened ? g_appResFile : refNum);
+	if (file == g_resources.end())
+		return false;
+	auto& resources = file->second->data();
+	auto matchingType = resources.find(type);
+	if (matchingType == resources.end())
+		return false;
+	auto resource = matchingType->second.idMap.find(id);
+	if (resource == matchingType->second.idMap.end() || resource->second->dataBacking.size() < length)
+		return false;
+	memcpy(bytes, resource->second->dataBacking.data(), length);
+	return true;
 }
 
 // Like FSpOpenResFile, opens the resource fork (data-fork resource files are opened with
