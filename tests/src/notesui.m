@@ -49,6 +49,8 @@ static void checkMethods(void)
 	ICAttachmentPreviewGenerator *generator = [ICAttachmentPreviewGenerator sharedGenerator];
 	expect(generator != nil && generator == [ICAttachmentPreviewGenerator sharedGenerator], "preview generator");
 	[generator generateMissingOrOutdatedAttachmentMetaDataIfNeededInContext:nil];
+	ICSystemPaperThumbnailService *paperThumbs = [ICSystemPaperThumbnailService sharedService];
+	expect(paperThumbs != nil && paperThumbs == [ICSystemPaperThumbnailService sharedService] && [paperThumbs isKindOfClass:[ICSystemPaperThumbnailService class]], "shared system paper thumbnail service");
 
 	ICNoteSectionIdentifier *section = [[[ICNoteSectionIdentifier alloc] initWithNoteSectionType:3] autorelease];
 	expect([[section valueForKey:@"noteSectionType"] integerValue] == 3, "section type is kept");

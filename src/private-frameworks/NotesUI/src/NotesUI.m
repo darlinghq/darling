@@ -293,6 +293,7 @@ IC_SHARED(sharedController)
 @end
 
 @implementation ICSystemPaperThumbnailService
+IC_SHARED(sharedService)
 @end
 
 @implementation ICTTTextContentStorage

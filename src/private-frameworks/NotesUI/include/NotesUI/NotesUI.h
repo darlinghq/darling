@@ -276,6 +276,7 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface ICSystemPaperThumbnailService : NSObject
++ (instancetype)sharedService;
 @end
 
 __attribute__((visibility("default")))

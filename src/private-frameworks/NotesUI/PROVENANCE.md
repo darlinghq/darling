@@ -162,7 +162,7 @@ Added from the list of methods that Notes was seen to call in a guest run. The n
 
 | Method | Behaviour |
 |---|---|
-| `sharedController`, `sharedInstance`, `sharedGenerator` | GUESS: one instance, made on first use |
+| `sharedController`, `sharedInstance`, `sharedGenerator`, `sharedService` | GUESS: one instance, made on first use |
 | `defaultTextStyles` | logs once that it is not implemented and returns an empty array |
 | `initWithNoteSectionType:`, `initWithModernManagedObjectContext:sectionIdentifier:`, `initWithDelegate:` | GUESS: keep the arguments; the delegate is not retained, the type is an `NSInteger` |
 | `convertFont:toHaveTrait:` | GUESS: what `NSFontManager` does, by inheritance |
