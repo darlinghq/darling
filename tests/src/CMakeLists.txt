@@ -5628,3 +5628,15 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swift_AppIntents_AppKit)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
 	endforeach()
 endif()
+
+# DDActionsManager: one shared object under concurrent first use
+if (TARGET DataDetectors)
+	darling_guest_test(datadetectors_shared_manager ARCHS x86_64 i386 LIBRARIES DataDetectors)
+	foreach (arch IN ITEMS x86_64 i386)
+		if (TARGET datadetectors_shared_manager_${arch})
+			target_include_directories(datadetectors_shared_manager_${arch} PRIVATE
+				"${CMAKE_SOURCE_DIR}/src/private-frameworks/DataDetectors/include")
+			target_compile_options(datadetectors_shared_manager_${arch} PRIVATE -fno-objc-arc)
+		endif()
+	endforeach()
+endif()
