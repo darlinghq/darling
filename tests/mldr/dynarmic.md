@@ -121,6 +121,14 @@ signal delivery during a mask change. It checks pending SIGUSR1, timer-driven
 SIGALRM, and the original mask in both the handler frame and the resumed guest.
 Expect status 57.
 
+`dynarmic-single-step-guest.c` is built like `dynarmic-linux-syscalls-guest.c`.
+It steps through code the way darlingserver asks for it when a debugger sets
+`MDSCR_EL1.SS`: a signal handler returns with PSTATE.SS (bit 21) in the saved
+`pstate`, one instruction runs, and SIGTRAP with `TRAP_TRACE` follows. It checks
+the address after each step over an ordinary instruction, a branch, a load and
+a system call, and that a breakpoint and a faulting load do not count as a step.
+Prints `PASS` and exits 0, or exits with the number of the failed check.
+
 The probes cover delivery at guest execution boundaries and return from
 handlers. Guest syscall restart behavior under signals and other realtime
 signal APIs are outside these probes.

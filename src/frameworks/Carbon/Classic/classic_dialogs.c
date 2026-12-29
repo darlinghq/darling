@@ -60,6 +60,7 @@ enum { USER_ITEM_PROC_INFO = 0x000002C0 };
 /* A handle of the zone whose master pointer is the block's address (Darling's code reads through it): the block's size, else -1 */
 static int32_t program_handle_size(struct classic_mem *zone, uint32_t handle)
 {
+	CLASSIC_ZONE_LOCKED(zone->zone);
 	int32_t size = handle != 0 ? classic_zone_handle_size(zone->zone, handle) : -1;
 
 	if (size < 0 || classic_get32(cg_host(classic_windows_env(), handle)) != classic_zone_deref(zone->zone, handle))

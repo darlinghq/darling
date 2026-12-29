@@ -1003,17 +1003,22 @@ darling_emu_arm64_exit darling_emu_arm64_run(darling_emu_arm64* cpu, darling_emu
 		vectors[i] = {state->v[i][0], state->v[i][1]};
 	jit.SetVectors(vectors);
 
+	const bool step = state->pstate & DARLING_EMU_ARM64_PSTATE_SS;
+	bool stepped = false;
 	Dynarmic::HaltReason halt;
 	do {
-		halt = jit.Run();
+		halt = step ? jit.Step() : jit.Run();
+		stepped = step && Dynarmic::Has(halt, Dynarmic::HaltReason::Step);
 		if (Dynarmic::Has(halt, code_low_halt))
 			reset_shared_code(*cpu);
-	} while (!cpu->event && !Dynarmic::Has(halt, interrupt_halt));
+	} while (!cpu->event && !stepped && !Dynarmic::Has(halt, interrupt_halt));
 
 	jit.ClearExclusiveState();
 	state->pc = jit.GetPC();
 	state->sp = jit.GetSP();
 	state->pstate = jit.GetPstate();
+	if (step && (cpu->event ? cpu->event->reason != DARLING_EMU_ARM64_SVC : !stepped))
+		state->pstate |= DARLING_EMU_ARM64_PSTATE_SS;
 	state->fpcr = jit.GetFpcr();
 	state->fpsr = jit.GetFpsr();
 	state->tpidr = cpu->tpidr;
@@ -1045,7 +1050,8 @@ darling_emu_arm64_exit darling_emu_arm64_run(darling_emu_arm64* cpu, darling_emu
 		pthread_cond_broadcast(&process.run_changed);
 	pthread_mutex_unlock(&process.run_mutex);
 	running_cpu = outer;
-	return cpu->event.value_or(darling_emu_arm64_exit{DARLING_EMU_ARM64_INTERRUPTED, 0, state->pc});
+	return cpu->event.value_or(
+		darling_emu_arm64_exit{stepped ? DARLING_EMU_ARM64_STEPPED : DARLING_EMU_ARM64_INTERRUPTED, 0, state->pc});
 }
 
 void darling_emu_arm64_invalidate(darling_emu_arm64_process* process, uint64_t address, size_t size)

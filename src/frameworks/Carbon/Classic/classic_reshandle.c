@@ -140,16 +140,22 @@ static int add_pair(struct classic_reshandles *r, uint32_t z, void *h)
 		r->pairs = n;
 		r->cap = cap;
 	}
-	r->pairs[r->count++] = (struct classic_res_pair){ z, h, 0 };
+	static uint32_t serials;  /* never the same for two pairs, and never 0 */
+
+	if (++serials == 0)
+		serials = 1;
+	r->pairs[r->count++] = (struct classic_res_pair){ z, h, 0, serials };
 	return 1;
 }
 
 /* The zone handle the 68K gets for Carbon handle h: the one it already has, else a new one with a copy. NULL with MemError set. */
 static void *zone_handle_for(struct classic_mem *m, void *h)
 {
-	int i = pair_index_h(&m->rh, h);
+	int i;
 	uint32_t z;
 
+	classic_reshandles_run_warnings(m);
+	i = pair_index_h(&m->rh, h);
 	if (i >= 0) {
 		z = m->rh.pairs[i].z;
 		if (classic_zone_deref(m->zone, z) == 0 && carbon_data(h))  /* purged since: loaded again */
@@ -194,6 +200,7 @@ static void *carbon_for(struct classic_mem *m, void *zh, uint32_t *z)
 {
 	void *h;
 
+	classic_reshandles_run_warnings(m);
 	*z = guest_of(m, zh);
 	h = classic_reshandles_carbon(&m->rh, *z);
 	if (!h)
@@ -316,24 +323,24 @@ void classic24_WriteResource(void *zh)
 		m->rh.pairs[pair_index_z(&m->rh, z)].changed = 0;
 }
 
-/* The purge warning procedure: the Memory Manager is about to purge the block at addr, so a changed resource's bytes go to Carbon and
-   into its file. It runs inside an allocation, so it takes the bytes as given and leaves ResError as it was. */
-static void purge_warning(void *ctx, uint32_t z, uint32_t addr, uint32_t size)
+/* The purge warning procedure: the Memory Manager has purged a changed resource, so the bytes it had go to Carbon and into its file.
+   It follows an allocation, so it takes the bytes as given and leaves ResError as it was. */
+static void purge_warning(struct classic_mem *m, const struct classic_zone_warning *w)
 {
-	struct classic_mem *m = ctx;
 	const struct classic_res_ops *o = ops_of(m);
-	int i = pair_index_z(&m->rh, z);
+	int i = pair_index_z(&m->rh, w->master);
 	int16_t saved;
 	void *h;
 
-	if (i < 0 || !m->rh.pairs[i].changed || !o)
+	/* the pair may be gone, or its place taken by another resource */
+	if (i < 0 || m->rh.pairs[i].serial != w->token || !o)
 		return;
 	h = m->rh.pairs[i].h;
 	saved = m->carbon->res_error(m->carbon->ctx);
-	m->carbon->set_handle_size(m->carbon->ctx, h, (int32_t)size);
+	m->carbon->set_handle_size(m->carbon->ctx, h, (int32_t)w->size);
 	if (m->carbon->mem_error(m->carbon->ctx) == 0) {
-		if (size > 0 && carbon_data(h))
-			memcpy(carbon_data(h), host_of(m, addr), size);
+		if (w->size > 0 && carbon_data(h))
+			memcpy(carbon_data(h), w->bytes, w->size);
 		if (o->changed)
 			o->changed(o->ctx, h);
 		if (o->write)
@@ -343,13 +350,41 @@ static void purge_warning(void *ctx, uint32_t z, uint32_t addr, uint32_t size)
 	m->carbon->set_res_error(m->carbon->ctx, saved);
 }
 
+/* Whoever takes a warning off the queue holds the Resource Manager's lock until it is written: a thread that looks at the resources
+   afterwards finds either the warning still queued, and gives it itself, or the resource written. */
+void classic_reshandles_run_warnings(struct classic_mem *m)
+{
+	const struct classic_res_ops *o = ops_of(m);
+	struct classic_zone_warning *w;
+
+	CLASSIC_ZONE_NOT_HELD();
+	if (o == NULL)
+		return;
+	if (o->lock)
+		o->lock(o->ctx);
+	while ((w = classic_zone_take_warning()) != NULL) {
+		purge_warning(m, w);
+		free(w);
+	}
+	if (o->unlock)
+		o->unlock(o->ctx);
+}
+
+static uint32_t purge_due(void *ctx, uint32_t z)
+{
+	const struct classic_mem *m = ctx;
+	const int i = pair_index_z(&m->rh, z);
+
+	return i >= 0 && m->rh.pairs[i].changed ? m->rh.pairs[i].serial : 0;
+}
+
 void classic_SetResPurge(uint8_t install)
 {
 	struct classic_mem *m = heap24();
 
 	if (m->zone) {
 		m->zone->purge_ctx = m;
-		m->zone->purge_warn = install ? purge_warning : NULL;
+		m->zone->purge_due = install ? purge_due : NULL;
 	}
 	res_error(m, 0);
 }
