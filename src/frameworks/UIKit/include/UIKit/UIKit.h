@@ -19,6 +19,7 @@
 
 #import <Foundation/Foundation.h>
 #import <CoreGraphics/CoreGraphics.h>
+#import <AppKit/NSShadow.h>
 
 #import <UIKit/UIKitDefines.h>
 #import <UIKit/UIResponder.h>

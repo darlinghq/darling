@@ -89,6 +89,24 @@ CS_AVAILABLE(10_13, 9_0) CS_TVOS_UNAVAILABLE
 
 @end
 
+@interface CSSearchableItemAttributeSet (CSMedia)
+@property (nullable, strong) NSDate *addedDate;
+@property (nullable, strong) NSNumber *duration;
+@property (nullable, strong, getter=isStreamable) NSNumber *streamable;
+@property (nullable, strong) NSNumber *deliveryType;
+@property (nullable, strong, getter=isLocal) NSNumber *local;
+@property (nullable, strong) NSNumber *playCount;
+@property (nullable, copy) NSArray<NSString *> *codecs;
+@property (nullable, copy) NSArray<NSString *> *languages;
+@property (nullable, strong) NSNumber *audioBitRate;
+@property (nullable, strong) NSNumber *audioChannelCount;
+@property (nullable, strong) NSNumber *audioSampleRate;
+@property (nullable, copy) NSString *genre;
+@property (nullable, strong) NSNumber *audioTrackNumber;
+@property (nullable, copy) NSString *artist;
+@property (nullable, copy) NSString *album;
+@end
+
 #if __OBJC2__
 CS_AVAILABLE(10_13, 9_0) CS_TVOS_UNAVAILABLE
 @interface NSUserActivity (CSSearchableItemAttributeSet)
