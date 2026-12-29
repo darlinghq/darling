@@ -54,7 +54,7 @@ darling_guest_test(launchservices_kind_type_code ARC LIBRARIES Foundation CoreSe
 darling_guest_test(file_manager_classic_volume ARCHS i386 LIBRARIES CoreServices)
 # 68k programs for the classic launcher that need no window system (tests/m68k-classic), run through the darling of PATH
 if (DARLING_PPC)
-	foreach (fixture drvq1 gestalt68k1 macbin1 dcmp1 patchseg1 topmap1 unloadseg1 snddisp4 dlgrec1)
+	foreach (fixture drvq1 gestalt68k1 macbin1 dcmp1 patchseg1 topmap1 unloadseg1 snddisp4 aevent1 dlgrec1)
 		add_test(NAME classic_${fixture}_run COMMAND sh ${CMAKE_SOURCE_DIR}/tests/m68k-classic/run-fixture.sh
 			${fixture} ${CMAKE_CURRENT_BINARY_DIR}/m68k/${fixture})
 		set_tests_properties(classic_${fixture}_run PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
@@ -136,6 +136,13 @@ darling_guest_test(carbon_dialog_default_button DISPLAY ARCHS i386 LIBRARIES Car
 
 # HIToolbox: the content color of a dialog and an alert from their color tables
 darling_guest_test(carbon_dialog_color_table DISPLAY ARCHS i386 LIBRARIES Carbon)
+darling_guest_test(qd_color_tables ARCHS i386 LIBRARIES Carbon)
+# QuickDraw: the colors of an indexed screen follow the palette of the front window, else the application's default one
+darling_guest_test(qd_window_palette DISPLAY ARCHS i386 LIBRARIES Carbon)
+if (TARGET qd_window_palette_i386)
+	# the 8-bit screen is offered to programs linked against an SDK before 10.6
+	target_link_options(qd_window_palette_i386 PRIVATE -Wl,-sdk_version,10.5)
+endif()
 
 # A push button title on the classic screen is bounded by the control, not by the theme's label rectangle.
 darling_guest_test(classic_screen_button_title DISPLAY ARCHS i386 LIBRARIES Carbon)
@@ -508,6 +515,7 @@ foreach (entry IN ITEMS
 		"coretext_font_book_names|cocotron/tests/coretext-font-book-names.m|CoreGraphics,CoreText|"
 		"coretext_font_collection_copy_attribute|cocotron/tests/coretext-font-collection-copy-attribute.m|CoreText|"
 		"coretext_font_compare|cocotron/tests/coretext-font-compare.m|CoreText|X86_64"
+		"coretext_font_manager_bundle_identifier|cocotron/tests/coretext-font-manager-bundle-identifier.c|CoreText,CoreFoundation|"
 		"coretext_font_for_uncovered_text|cocotron/tests/coretext-font-for-uncovered-text.c|CoreGraphics,CoreText|"
 		"coretext_font_weight_class|cocotron/tests/coretext-font-weight-class.m|CoreText|"
 		"coretext_line_kerning|cocotron/tests/coretext-line-kerning.m|CoreGraphics,CoreText|"
@@ -707,6 +715,7 @@ foreach (entry IN ITEMS
 		"appkit_light_system_font|cocotron/tests/appkit-light-system-font.m|AppKit|DISPLAY"
 		"appkit_menu_keys_empty_submenu|cocotron/tests/appkit-menu-keys-empty-submenu.m|AppKit|DISPLAY"
 		"appkit_popover_touchbar_item|cocotron/tests/appkit-popover-touchbar-item.m|AppKit|DISPLAY"
+		"appkit_image_iconref|cocotron/tests/appkit-image-iconref.m|AppKit,ApplicationServices|DISPLAY"
 		"appkit_secure_event_input|cocotron/tests/appkit-secure-event-input.m|AppKit,Carbon|DISPLAY"
 		"appkit_segmented_control_alignment|cocotron/tests/appkit-segmented-control-alignment.m|AppKit|DISPLAY"
 		"appkit_system_symbol_glyphs|cocotron/tests/appkit-system-symbol-glyphs.m|AppKit|DISPLAY"
@@ -738,7 +747,17 @@ foreach (entry IN ITEMS
 		"xnu_select_unix2003|xnu/darling/tests/select-unix2003.c||"
 		"xnu_thread_names|xnu/darling/tests/thread-names.c||"
 		"appkit_button_alternate_title|cocotron/tests/appkit-button-alternate-title.m|AppKit|DISPLAY"
-		"coregraphics_cgevent_source_flags_window_system|cocotron/tests/cgevent-source-flags-window-system.m|ApplicationServices|DISPLAY")
+		"coregraphics_cgevent_source_flags_window_system|cocotron/tests/cgevent-source-flags-window-system.m|ApplicationServices|DISPLAY"
+		"appkit_scroll_view_delegate|cocotron/tests/appkit-scroll-view-delegate.m|AppKit|DISPLAY"
+		"appkit_popup_set_title|cocotron/tests/appkit-popup-set-title.m|AppKit|DISPLAY"
+		"appkit_tracking_area_no_moved_during_drag|cocotron/tests/appkit-tracking-area-no-moved-during-drag.m|AppKit,ApplicationServices|X11"
+		"appkit_image_item_provider|cocotron/tests/appkit-image-item-provider.m|AppKit|X86_64,ARC"
+		"appkit_text_delegate_protocols|cocotron/tests/appkit-text-delegate-protocols.m|AppKit|DISPLAY"
+		"quartzcore_layer_animation_redraws|cocotron/tests/quartzcore-layer-animation-redraws.m|AppKit,QuartzCore|DISPLAY"
+		"quartzcore_layer_dynamic_overrides|cocotron/tests/quartzcore-layer-dynamic-overrides.m|QuartzCore,CoreGraphics|"
+		"quartzcore_layer_dynamic_properties|cocotron/tests/quartzcore-layer-dynamic-properties.m|AppKit,QuartzCore|DISPLAY"
+		"foundation_nsitemprovider_type_conformance|foundation/tests/nsitemprovider-type-conformance.m|CoreServices|X86_64,ARC"
+		"foundation_nsitemprovider_load_object|foundation/tests/nsitemprovider-load-object.m|CoreServices|X86_64")
 	string(REPLACE "|" ";" entry "${entry};")
 	list(GET entry 0 name)
 	list(GET entry 1 source)
@@ -783,6 +802,13 @@ endforeach()
 foreach (arch IN ITEMS x86_64 i386)
 	if (TARGET xnu_sendfile_no_sigpipe_${arch})
 		target_compile_options(xnu_sendfile_no_sigpipe_${arch} PRIVATE -U_POSIX_C_SOURCE)
+	endif()
+endforeach()
+
+# These check more than on macOS when they know that they run on Darling.
+foreach (name IN ITEMS appkit_image_item_provider foundation_nsitemprovider_type_conformance)
+	if (TARGET ${name}_x86_64)
+		target_compile_definitions(${name}_x86_64 PRIVATE DARLING=1)
 	endif()
 endforeach()
 
@@ -1933,13 +1959,35 @@ endif()
 # The macOS PhotosUI, not the iOSSupport one of the same name (LP64-only)
 if (TARGET PhotosUI_macOS AND DARLING_ARCHS_64BIT)
 	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
-		set(target photosui_project_${arch})
-		add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/photosui_project.m)
-		target_include_directories(${target} BEFORE PRIVATE "${CMAKE_SOURCE_DIR}/src/frameworks/PhotosUI/macos/include")
-		target_compile_options(${target} PRIVATE -fobjc-arc)
-		target_link_libraries(${target} system objc Foundation AppKit Photos PhotosUI_macOS)
+		foreach (name IN ITEMS project picker)
+			set(target photosui_${name}_${arch})
+			add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/photosui_${name}.m)
+			target_include_directories(${target} BEFORE PRIVATE "${CMAKE_SOURCE_DIR}/src/frameworks/PhotosUI/macos/include")
+			target_compile_options(${target} PRIVATE -fobjc-arc)
+			target_link_libraries(${target} system objc Foundation AppKit Photos PhotosUI_macOS)
+			add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+			set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+		endforeach()
+	endforeach()
+endif()
+
+# The Swift API of the photo picker
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET PhotosUI_macOS AND DARLING_ARCHS_64BIT)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	add_darling_swift_object(photosui_picker_swift_test
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/photosui_picker_swift.swift"
+		MODULES Foundation PhotosUI)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(target photosui_picker_swift_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${photosui_picker_swift_test_OBJECT})
+		set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C)
+		set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+		add_dependencies(${target} PhotosUI_macOS swiftFoundation)
+		target_link_libraries(${target} PhotosUI_macOS AppKit Photos Foundation objc "${swift_dir}/libswiftCore.dylib" swiftFoundation)
 		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
-		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
 	endforeach()
 endif()
 
@@ -3828,6 +3876,9 @@ darling_guest_test(bad_address_signal ARCHS x86_64 arm64)
 if ("i386" IN_LIST DARLING_ARCHS)
 	darling_guest_test(sound_manager_info ARCHS i386 LIBRARIES Carbon CoreFoundation)
 	darling_guest_test(sound_manager_rate_cmd ARCHS i386 LIBRARIES Carbon)
+	darling_guest_test(sound_manager_compressed_header ARCHS i386 LIBRARIES Carbon CoreFoundation AudioToolbox)
+	darling_guest_test(sound_manager_mace ARCHS i386 LIBRARIES Carbon CoreFoundation AudioToolbox)
+	darling_guest_test(sound_manager_qdesign ARCHS i386 LIBRARIES Carbon CoreFoundation AudioToolbox)
 endif()
 
 # ScreenCaptureKit: a new configuration while an output is busy
@@ -4618,6 +4669,95 @@ if (TARGET NotesHTML AND DARLING_ARCHS_64BIT)
 	endforeach()
 endif()
 
+# A Swift test of a private framework. HEADERS: the frameworks whose Objective-C headers it needs, SWIFTUI: it sees SwiftUI.
+function(darling_swift_framework_test name framework)
+	cmake_parse_arguments(TEST "SWIFTUI" "" "HEADERS;LIBRARIES" ${ARGN})
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	set(flags -Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap)
+	foreach (dep IN LISTS TEST_HEADERS)
+		set(include_dir "${CMAKE_SOURCE_DIR}/src/private-frameworks/${dep}/include")
+		list(APPEND flags -Xcc "-I${include_dir}")
+		if (EXISTS "${include_dir}/module.modulemap")
+			list(APPEND flags -Xcc "-fmodule-map-file=${include_dir}/module.modulemap")
+		endif()
+	endforeach()
+	if (TEST_SWIFTUI)
+		get_directory_property(swiftui_flags DIRECTORY "${swift_dir}" DEFINITION osui_swiftui_test_flags)
+		list(APPEND flags ${swiftui_flags})
+	endif()
+	add_darling_swift_object(${name}_test SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/${name}.swift" FLAGS ${flags})
+	set(link_flags " -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET}")
+	foreach (dir IN ITEMS "${CMAKE_BINARY_DIR}/src/external/swift" "${swift_dir}"
+			"${CMAKE_BINARY_DIR}/src/private-frameworks/${framework}" "${CMAKE_BINARY_DIR}/src/private-frameworks/NotesShared")
+		string(APPEND link_flags " \"-Wl,-L,${dir}\"")
+	endforeach()
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_darling_executable(${name}_${arch} ARCHS ${arch} SOURCES ${${name}_test_OBJECT})
+		set_target_properties(${name}_${arch} PROPERTIES LINKER_LANGUAGE C)
+		set_property(TARGET ${name}_${arch} APPEND_STRING PROPERTY LINK_FLAGS "${link_flags}")
+		add_dependencies(${name}_${arch} swift${framework} swiftFoundation)
+		target_link_libraries(${name}_${arch} swift${framework} ${TEST_LIBRARIES} Foundation objc
+			"${swift_dir}/libswiftCore.dylib" swiftFoundation)
+		add_test(NAME ${name}_${arch} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${name}_${arch}>)
+		set_tests_properties(${name}_${arch} PROPERTIES TIMEOUT 120)
+	endforeach()
+endfunction()
+
+# NotesShared (Swift and Objective-C, LP64-only)
+if (TARGET swiftNotesShared)
+	darling_guest_test(notesshared ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES swiftNotesShared CoreData system)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		target_include_directories(notesshared_${arch} PRIVATE "${CMAKE_SOURCE_DIR}/src/private-frameworks/NotesShared/include")
+	endforeach()
+endif()
+
+if (TARGET swiftNotesShared)
+	darling_swift_framework_test(notesshared_swift NotesShared
+		HEADERS NotesShared
+		LIBRARIES CoreData)
+endif()
+
+# NotesUI (LP64-only)
+if (TARGET swiftNotesUI AND DARLING_ARCHS_64BIT)
+	darling_guest_test(notesui DISPLAY ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES swiftNotesUI AppKit system)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		target_include_directories(notesui_${arch} PRIVATE "${CMAKE_SOURCE_DIR}/src/private-frameworks/NotesUI/include")
+	endforeach()
+endif()
+
+if (TARGET swiftNotesUI)
+	darling_swift_framework_test(notesui_swift NotesUI SWIFTUI
+		HEADERS NotesUI NotesShared NotesHTML
+		LIBRARIES swiftNotesShared AppKit)
+endif()
+
+# NotesEditor (LP64-only)
+if (TARGET swiftNotesEditor AND DARLING_ARCHS_64BIT)
+	darling_guest_test(noteseditor DISPLAY ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES swiftNotesEditor AppKit system)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		target_include_directories(noteseditor_${arch} PRIVATE "${CMAKE_SOURCE_DIR}/src/private-frameworks/NotesEditor/include")
+	endforeach()
+endif()
+
+if (TARGET swiftNotesEditor)
+	darling_swift_framework_test(noteseditor_swift NotesEditor
+		HEADERS NotesEditor NotesShared
+		LIBRARIES swiftNotesShared AppKit)
+endif()
+
+# NotesSiriUI (LP64-only)
+if (TARGET swiftNotesSiriUI AND DARLING_ARCHS_64BIT)
+	darling_guest_test(notessiriui ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES system)
+endif()
+
+if (TARGET swiftNotesSiriUI)
+	darling_swift_framework_test(notessiriui_swift NotesSiriUI SWIFTUI)
+endif()
+
+# GameKit: authentication of a player who cannot sign in
+darling_guest_test(gamekit_authenticate LIBRARIES GameKit)
+
 # VideoToolbox: the frames that a compression session holds back
 darling_guest_test(videotoolbox_encoder_delay LIBRARIES VideoToolbox CoreMedia CoreVideo CoreFoundation)
 
@@ -4971,6 +5111,8 @@ endif()
 # OpenGL: single-buffered contexts on windows
 darling_guest_test(opengl_single_buffer DISPLAY LIBRARIES Carbon AGL OpenGL)
 darling_guest_test(opengl_single_buffer_view DISPLAY LIBRARIES AppKit OpenGL)
+darling_guest_test(opengl_context_handover DISPLAY LIBRARIES Carbon AGL OpenGL)
+darling_guest_test(opengl_subwindow_follows_window DISPLAY LIBRARIES AppKit OpenGL)
 if (DARLING_PPC AND TARGET AGL_ppc)
 	darling_ppc_executable(opengl_single_buffer_ppc
 		SOURCES opengl_single_buffer.c
@@ -4980,10 +5122,20 @@ if (DARLING_PPC AND TARGET AGL_ppc)
 	add_dependencies(opengl_single_buffer_ppc_build opengl_single_buffer_ppc_ppc)
 	add_test(NAME opengl_single_buffer_ppc COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/with-display.sh ${DARLING_TEST_RUNNER}
 		"$<TARGET_PROPERTY:opengl_single_buffer_ppc_ppc,PPC_FILE>")
+	darling_ppc_executable(opengl_context_handover_ppc
+		SOURCES opengl_context_handover.c
+		START_FILE crt1.10.5
+		LIBRARIES Carbon AGL OpenGL system)
+	add_custom_target(opengl_context_handover_ppc_build ALL)
+	add_dependencies(opengl_context_handover_ppc_build opengl_context_handover_ppc_ppc)
+	add_test(NAME opengl_context_handover_ppc COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/with-display.sh ${DARLING_TEST_RUNNER}
+		"$<TARGET_PROPERTY:opengl_context_handover_ppc_ppc,PPC_FILE>")
 endif()
 # they read the window from the display, which another test must not cover meanwhile
 foreach (arch IN ITEMS x86_64 i386 ppc)
-	if (TEST opengl_single_buffer_${arch})
-		set_tests_properties(opengl_single_buffer_${arch} PROPERTIES RUN_SERIAL TRUE)
-	endif()
+	foreach (name IN ITEMS opengl_single_buffer opengl_single_buffer_view opengl_subwindow_follows_window)
+		if (TEST ${name}_${arch})
+			set_tests_properties(${name}_${arch} PROPERTIES RUN_SERIAL TRUE)
+		endif()
+	endforeach()
 endforeach()
