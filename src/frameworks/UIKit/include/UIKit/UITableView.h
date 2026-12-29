@@ -39,6 +39,8 @@ __attribute__((visibility("default")))
 @class UINib;
 @class UITableView, UITableViewCell, UITableViewHeaderFooterView, UIContextualAction, UISwipeActionsConfiguration, UITableViewRowAction, UIContextMenuInteraction;
 
+UIKIT_EXTERN const CGFloat UITableViewAutomaticDimension NS_SWIFT_NAME(UITableView.automaticDimension);
+
 typedef NS_ENUM(NSInteger, UITableViewStyle) {
 	UITableViewStylePlain,
 	UITableViewStyleGrouped,
@@ -68,14 +70,14 @@ typedef NS_ENUM(NSInteger, UITableViewCellStyle) {
 	UITableViewCellStyleValue1,
 	UITableViewCellStyleValue2,
 	UITableViewCellStyleSubtitle,
-};
+} NS_SWIFT_NAME(UITableViewCell.CellStyle);
 
 typedef NS_ENUM(NSInteger, UITableViewCellSelectionStyle) {
 	UITableViewCellSelectionStyleNone,
 	UITableViewCellSelectionStyleBlue,
 	UITableViewCellSelectionStyleGray,
 	UITableViewCellSelectionStyleDefault,
-};
+} NS_SWIFT_NAME(UITableViewCell.SelectionStyle);
 
 typedef NS_ENUM(NSInteger, UITableViewCellAccessoryType) {
 	UITableViewCellAccessoryNone,

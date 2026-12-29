@@ -130,7 +130,8 @@ typedef NS_ENUM(NSInteger, UIViewAnimationCurve) {
 - (void)willRemoveSubview:(UIView *)subview;
 - (void)willMoveToSuperview:(nullable UIView *)newSuperview;
 - (void)didMoveToSuperview;
-- (void)willMoveToWindow:(nullable UIWindow *)newWindow;
+- (void)willMoveToWindow:(nullable UIWindow *)newWindow NS_SWIFT_NAME(willMove(toWindow:));
+- (UIView *)forBaselineLayout;
 - (void)didMoveToWindow;
 
 - (BOOL)isDescendantOfView:(UIView *)view;

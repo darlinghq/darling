@@ -125,7 +125,7 @@ UIKIT_DECLARE_TRAIT(UITraitLayoutDirection)
 + (UITraitCollection *)traitCollectionWithTraitsFromCollections:(NSArray<UITraitCollection *> *)traitCollections;
 
 - (BOOL)containsTraitsInCollection:(nullable UITraitCollection *)trait;
-- (BOOL)hasDifferentColorAppearanceComparedToTraitCollection:(nullable UITraitCollection *)traitCollection;
+- (BOOL)hasDifferentColorAppearanceComparedToTraitCollection:(nullable UITraitCollection *)traitCollection NS_SWIFT_NAME(hasDifferentColorAppearance(comparedTo:));
 - (void)performAsCurrentTraitCollection:(void (NS_NOESCAPE ^)(void))actions;
 
 @end

@@ -580,6 +580,9 @@ void ldtox80(const long double* x, extended80* x80)
 
 extern "C" {
 const double_t pi = 3.14159265358979323846264338327950288L;
+#if !__LP64__
+double scalbl(double x, double n) { return scalb(x, n); }
+#endif
 }
 
 static relop relationOf(bool greater, bool less, bool equal)

@@ -345,6 +345,7 @@ endif()
 
 # host tests of the ASTC decoder (src/libtexturecodec): plain C, they need no Darling build
 add_subdirectory(${CMAKE_SOURCE_DIR}/src/libtexturecodec/tests ${CMAKE_CURRENT_BINARY_DIR}/texturecodec-tests)
+add_subdirectory(${CMAKE_SOURCE_DIR}/src/libdarlinginference/tests ${CMAKE_CURRENT_BINARY_DIR}/inference-tests)
 
 # host tests of the libate codec (src/libate): they need no Darling build
 add_subdirectory(${CMAKE_SOURCE_DIR}/src/libate/tests ${CMAKE_CURRENT_BINARY_DIR}/ate-tests)
@@ -498,6 +499,7 @@ if (HAVE_PIPEWIRE_LIBRARY)
 endif ()
 # the texture decoder of ImageIO; static, so it has no components
 darling_add_unit(core libtexturecodec)
+darling_add_unit(core libdarlinginference)
 
 # add the Mach-O build of libsimple now
 darling_add_unit(core libsimple "${CMAKE_CURRENT_BINARY_DIR}/libsimple-darling")
@@ -741,7 +743,7 @@ if (COMPONENT_cli OR COMPONENT_dev_gui_common)
 	add_subdirectory(libCRFSuite)
 	add_subdirectory(libIOReport)
 	add_subdirectory(libmis)
-	add_subdirectory(libCoreEntitlements)
+	darling_add_unit(security libCoreEntitlements)
 	add_subdirectory(libChineseTokenizer)
 	add_subdirectory(libCTGreenTeaLogger)
 	add_subdirectory(libspindump)

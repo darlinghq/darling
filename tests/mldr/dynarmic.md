@@ -415,7 +415,9 @@ which writes one file per library into the root under
 are removed. Without arguments it translates dyld and the libraries Cocoa,
 Swift, WebKit and other common frameworks load, directly or not (`-a`: every
 arm64 library with a system install name); it can be run by hand with
-library paths relative to the root. Up to 8 processes (one per CPU; `-jN`: N, at most 16)
+library paths relative to the root. Every run replaces all files: after one
+with library paths only those libraries have translations, until it is run
+without them again. Up to 8 processes (one per CPU; `-jN`: N, at most 16)
 share the libraries, each with its own part of the area. Run by hand it needs
 the rights to write there (an installation usually belongs to root): it tries
 that before it translates anything, and ends with an error that names the
@@ -469,9 +471,12 @@ have kept changing for ten (as with a booted Simulator device), `darlingserver` 
 lowest priority; not while the computer runs on its battery. It finds the cache
 files through links that the programs leave next to the records
 (`<cache UUID>-100000c.file`). It translates all files of a cache when one of
-them has no translations of this backend build, when its record has grown by
-more than a fifth since they were made, or when the cache file was written
-again. It does nothing with less than 2 GiB of free space on the disk. Before
+them has no translations of this backend build, or when the cache file was
+written again. When only a record has grown, by more than a fifth since the
+translations were made, it adds the new blocks to that file: the old
+translations are taken over, and jumps from them to the new ones are linked.
+For that each file has a part of the space, by the size of its record; when
+one is full and would now get a quarter more, all are translated again. It does nothing with less than 2 GiB of free space on the disk. Before
 that it removes what other backend builds made, so only one build's translations
 stay. A running process of another build keeps the files it has mapped; when it
 maps a cache later, it translates what it runs.

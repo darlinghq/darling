@@ -19,6 +19,7 @@
 
 #import <Foundation/Foundation.h>
 #import <CoreGraphics/CGGeometry.h>
+#import <CoreMedia/CMTime.h>
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -52,10 +53,55 @@ extern AVMetadataObjectType const AVMetadataObjectTypeQRCode API_AVAILABLE(macos
 extern AVMetadataObjectType const AVMetadataObjectTypeSalientObject API_AVAILABLE(macos(10.15));
 extern AVMetadataObjectType const AVMetadataObjectTypeUPCECode API_AVAILABLE(macos(10.15));
 
-@interface AVMetadataObject : NSObject
+@interface AVMetadataObject : NSObject <NSCopying> {
+@private
+    CMTime _time;
+    CMTime _duration;
+    CGRect _bounds;
+    AVMetadataObjectType _type;
+}
 
+@property (readonly) CMTime time;
+@property (readonly) CMTime duration;
 @property (readonly) CGRect bounds;
 @property (readonly) AVMetadataObjectType type;
+
+@end
+
+// Darling recognizes nothing in captured video, so no metadata object is ever made.
+API_AVAILABLE(macos(10.15))
+@interface AVMetadataBodyObject : AVMetadataObject {
+@private
+    NSInteger _bodyID;
+}
+
+@property (readonly) NSInteger bodyID;
+
+@end
+
+API_AVAILABLE(macos(10.15))
+@interface AVMetadataHumanBodyObject : AVMetadataBodyObject
+@end
+
+API_AVAILABLE(macos(14.0))
+@interface AVMetadataHumanFullBodyObject : AVMetadataBodyObject
+@end
+
+API_AVAILABLE(macos(10.15))
+@interface AVMetadataCatBodyObject : AVMetadataBodyObject
+@end
+
+API_AVAILABLE(macos(10.15))
+@interface AVMetadataDogBodyObject : AVMetadataBodyObject
+@end
+
+API_AVAILABLE(macos(10.15))
+@interface AVMetadataSalientObject : AVMetadataObject {
+@private
+    NSInteger _objectID;
+}
+
+@property (readonly) NSInteger objectID;
 
 @end
 

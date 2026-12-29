@@ -19,9 +19,6 @@
 
 // The parts of the picker's Swift API that only the macOS framework has here, following Apple's public documentation.
 
-import AppKit
-import Foundation
-
 extension PHPickerFilter {
     public static var depthEffectPhotos: PHPickerFilter { PHPickerFilter(__PHPickerFilter.depthEffectPhotos) }
     public static var bursts: PHPickerFilter { PHPickerFilter(__PHPickerFilter.bursts) }
@@ -38,29 +35,5 @@ extension PHPickerFilter {
 
     public static func not(_ filter: PHPickerFilter) -> PHPickerFilter {
         PHPickerFilter(__PHPickerFilter.notFilter(ofSubfilter: filter.object))
-    }
-}
-
-extension PHPickerConfiguration {
-    /// The settings that can change while the picker is shown; nil leaves a setting as it is.
-    public struct Update: Equatable, Hashable, Sendable {
-        public var selectionLimit: Int?
-        public var edgesWithoutContentMargins: NSDirectionalRectEdge? {
-            get { edges.map { NSDirectionalRectEdge(rawValue: $0) } }
-            set { edges = newValue?.rawValue }
-        }
-        private var edges: UInt?
-
-        public init() {}
-    }
-}
-
-extension PHPickerViewController {
-    public func updatePicker(using configuration: PHPickerConfiguration.Update) {
-        // An update object always has both values, and edges are not used here.
-        guard let selectionLimit = configuration.selectionLimit else { return }
-        let update = __PHPickerUpdateConfiguration()
-        update.selectionLimit = selectionLimit
-        __updatePicker(using: update)
     }
 }

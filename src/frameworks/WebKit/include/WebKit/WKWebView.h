@@ -4,7 +4,12 @@
 */
 
 #import <Foundation/Foundation.h>
+#import <TargetConditionals.h>
+#if TARGET_OS_IPHONE
+#import <UIKit/UIView.h>
+#else
 #import <AppKit/NSView.h>
+#endif
 #import <WebKit/WKError.h>
 #import <WebKit/WKNavigation.h>
 #import <WebKit/WKNavigationDelegate.h>
@@ -16,7 +21,13 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+#if TARGET_OS_IPHONE
+@class UIScrollView;
+@interface WKWebView : UIView
+@property (nonatomic, readonly, strong) UIScrollView *scrollView;
+#else
 @interface WKWebView : NSView
+#endif
 
 @property (nonatomic, readonly, copy) WKWebViewConfiguration *configuration;
 @property (nullable, nonatomic, weak) id <WKNavigationDelegate> navigationDelegate;

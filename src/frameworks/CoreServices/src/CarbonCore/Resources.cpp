@@ -18,6 +18,8 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 #include <CarbonCore/Resources.h>
+#include <CarbonCore/LowMem.h>
+#include <CarbonCore/MixedModeCallable.h>
 #include <sys/xattr.h>
 #include <CoreServices/FileManager.h>
 #include <CoreFoundation/CFString.h>
@@ -209,7 +211,7 @@ static std::vector<std::pair<ResFileRefNum, Resources*>> chainSnapshot()
 	return rv;
 }
 
-static OSErr registerResourceFile(std::unique_ptr<Resources>& resources, ResFileRefNum& refNum);
+static OSErr registerResourceFile(std::unique_ptr<Resources>& resources, ResFileRefNum& refNum, bool inChain = true);
 
 // The Localized.rsrc of the preferred localization of a bundle's Resources directory that has one, opened with `open`.
 template <typename Open>
@@ -396,7 +398,7 @@ ResFileRefNum FSOpenResFile(const FSRef* ref, SInt8 permissions)
 }
 
 // Called with g_resourcesLock held. The caller retains ownership if insertion fails.
-static OSErr registerResourceFile(std::unique_ptr<Resources>& resources, ResFileRefNum& refNum)
+static OSErr registerResourceFile(std::unique_ptr<Resources>& resources, ResFileRefNum& refNum, bool inChain)
 {
 	const auto maximum = std::numeric_limits<ResFileRefNum>::max();
 	if (g_resources.size() >= static_cast<size_t>(maximum))
@@ -405,10 +407,11 @@ static OSErr registerResourceFile(std::unique_ptr<Resources>& resources, ResFile
 	while (g_resources.count(g_nextRefNum))
 		g_nextRefNum = g_nextRefNum == maximum ? 1 : g_nextRefNum + 1;
 
-	if (g_chain.size() == g_chain.capacity())
+	if (inChain && g_chain.size() == g_chain.capacity())
 		g_chain.reserve(g_chain.size() * 2 + 1);
 	g_resources.emplace(g_nextRefNum, resources.get());
-	g_chain.insert(g_chain.begin(), g_nextRefNum);
+	if (inChain)
+		g_chain.insert(g_chain.begin(), g_nextRefNum);
 	resources.release();
 	refNum = g_nextRefNum;
 	g_nextRefNum = g_nextRefNum == maximum ? 1 : g_nextRefNum + 1;
@@ -417,7 +420,8 @@ static OSErr registerResourceFile(std::unique_ptr<Resources>& resources, ResFile
 }
 
 // Should return eofErr if given fork doesn't exist / is empty
-OSErr FSOpenResourceFile(const FSRef* ref, UniCharCount forkNameLength, const UniChar* forkName, SInt8 permissions, ResFileRefNum* refNum)
+static OSErr openResourceFile(const FSRef* ref, UniCharCount forkNameLength, const UniChar* forkName, SInt8 permissions,
+	ResFileRefNum* refNum, bool inChain)
 {
 	ensureAppResourceFile();
 	bool resourceFork = false;
@@ -446,10 +450,10 @@ OSErr FSOpenResourceFile(const FSRef* ref, UniCharCount forkNameLength, const Un
 		{
 			std::unique_lock<ResourcesLock> l(g_resourcesLock);
 			*refNum = kResFileNotOpened;
-			rv = registerResourceFile(resources, *refNum);
+			rv = registerResourceFile(resources, *refNum, inChain);
 		}
 		// The file becomes the current resource file, as with FSOpenResFile (macOS 10.14.4, i386; test: carbonlib_legacy_calls)
-		if (rv == noErr)
+		if (rv == noErr && inChain)
 			UseResFile(*refNum);
 		g_lastError = rv;
 		return rv;
@@ -465,6 +469,10 @@ OSErr FSOpenResourceFile(const FSRef* ref, UniCharCount forkNameLength, const Un
 	}
 }
 
+OSErr FSOpenResourceFile(const FSRef* ref, UniCharCount forkNameLength, const UniChar* forkName, SInt8 permissions, ResFileRefNum* refNum)
+{
+	return openResourceFile(ref, forkNameLength, forkName, permissions, refNum, true);
+}
 
 struct BundleResourceFiles
 {
@@ -1254,6 +1262,29 @@ long RsrcMapEntry(Handle res)
 #endif
 
 #if !__LP64__
+Boolean FSpResourceFileAlreadyOpen(const FSSpec* resourceFile, Boolean* inChain, SInt16* refNum)
+{
+	FSRef ref;
+	bool valid = resourceFile && FSpMakeFSRef(resourceFile, &ref) == noErr;
+	return FSResourceFileAlreadyOpen(valid ? &ref : nullptr, inChain, refNum);
+}
+
+OSErr FSpOpenOrphanResFile(const FSSpec* spec, SignedByte permission, SInt16* refNum)
+{
+	if (!refNum)
+		return g_lastError = paramErr;
+	*refNum = kResFileNotOpened;
+
+	FSRef ref;
+	OSErr error = spec ? FSpMakeFSRef(spec, &ref) : (OSErr) paramErr;
+	if (error != noErr)
+		return g_lastError = error;
+
+	HFSUniStr255 forkName;
+	FSGetResourceForkName(&forkName);
+	return openResourceFile(&ref, forkName.length, forkName.unicode, permission, refNum, false);
+}
+
 // The resource fork that a call of FSpOpenResFile, HOpenResFile, OpenRFPerm or OpenResFile finds open already (Inside Macintosh: More Macintosh
 // Toolbox, Resource Manager): the calls give back its file reference number instead of opening the fork a second time, and do not make it the
 // current resource file. Only a request for read-only access to a fork that was opened with other access gets an access path of its own. The
@@ -1972,6 +2003,13 @@ void LoadResource(Handle res)
 	g_lastError = rd->load() ? rd->unpackError() : resNotFound;
 }
 
+#if !__LP64__
+ResErrUPP NewResErrUPP(ResErrProcPtr userRoutine) { return userRoutine; }
+void DisposeResErrUPP(ResErrUPP userUPP) { (void) userUPP; }
+void InvokeResErrUPP(OSErr thErr, ResErrUPP userUPP) { _MixedModeCallableProc(userUPP)(thErr); }
+void MacLoadResource(Handle theResource) { LoadResource(theResource); }
+#endif
+
 void DetachResource(Handle res)
 {
 	std::unique_lock<ResourcesLock> l(g_resourcesLock);
@@ -2039,10 +2077,13 @@ void LMSetResLoad(Boolean value)
 	SetResLoad(value);
 }
 
-SInt16 LMGetSysMap(void)
-{
-	return kSystemResFile;
-}
+// Darling has no classic System file. Keep its map number for the LowMem accessors.
+static SInt16 g_sysMap = kSystemResFile;
+
+SInt16 LMGetSysMap(void) { return g_sysMap; }
+#if !__LP64__
+void LMSetSysMap(SInt16 value) { g_sysMap = value; }
+#endif
 
 void AddResource(Handle data, ResType type, ResID resId, ConstStr255Param name)
 {
