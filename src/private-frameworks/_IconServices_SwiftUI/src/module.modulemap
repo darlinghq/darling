@@ -1,0 +1,4 @@
+module IconServicesShims {
+    header "IconServicesShims.h"
+    export *
+}

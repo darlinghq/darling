@@ -494,7 +494,7 @@
   "pfw-VisionKitCore": {"dirs": ["src/private-frameworks/VisionKitCore"], "deps": ["gui-cluster"]},
   "pfw-WatchListKit": {"dirs": ["src/private-frameworks/WatchListKit"], "deps": []},
   "pfw-WritingTools": {"dirs": ["src/private-frameworks/WritingTools"], "deps": []},
-  "pfw-_IconServices_SwiftUI": {"dirs": ["src/private-frameworks/_IconServices_SwiftUI"], "deps": []},
+  "pfw-_IconServices_SwiftUI": {"dirs": ["src/private-frameworks/_IconServices_SwiftUI"], "deps": ["pfw-IconServices"]},
   "pfw-iCalendar": {"dirs": ["src/private-frameworks/iCalendar"], "deps": []},
   "pfw-iCloudQuotaUI": {"dirs": ["src/private-frameworks/iCloudQuotaUI"], "deps": ["gui-cluster", "pfw-AppleAccount"]},
   "pfw-iLifeMediaBrowser": {"dirs": ["src/private-frameworks/iLifeMediaBrowser"], "deps": []},
