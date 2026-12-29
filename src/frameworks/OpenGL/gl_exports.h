@@ -34,6 +34,9 @@ extern __thread void *gl_tls_bound;
 // thread that goes on to wait somewhere never keeps the others from the context.
 void gl_release_transient(void);
 
+// glViewport of a thread that did not get the binding (see OpenGL.c).
+void gl_defer_viewport(int x, int y, int width, int height);
+
 // Makes the calling thread hold the host binding of its current context (the
 // binding may have been given to another thread, or released). Returns 0 when
 // the thread has no current context or could not get the binding: the call

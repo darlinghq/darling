@@ -101,6 +101,8 @@ enum classic_status classic_kind(const struct classic_res *res, enum classic_kin
 #define CLASSIC_TOOLBOX_TABLE 0xE00u   /* 1024 longs, indexed by the low 10 bits of a Toolbox trap word */
 #define CLASSIC_TOOLBOX_SLOTS 1024u
 
+#define CLASSIC_SPARE_SIZE 0x10000u
+
 struct classic_region {
 	uint8_t *host;
 	uint32_t address, length;
@@ -143,6 +145,7 @@ struct classic_image {
 	   the Darling identity block ROMBase points at, then nstubs stubs of one ILLEGAL word each, stub n at
 	   native_base + 2 * n. The engine is created with native_base and nstubs. */
 	struct classic_region support;
+	struct classic_region spare;  /* CLASSIC_SPARE_SIZE zero-filled bytes whose address is the long at address 0 (classic_traps.c) */
 	uint32_t dispatcher, native_base, nstubs;
 	uint32_t import_first;       /* the id of the first import stub: the stub of import n is import_first + n */
 	struct classic_stub *stubs;  /* nstubs entries, host-side; freed by classic_image_free */

@@ -1370,6 +1370,11 @@ void classic_zone_absorb(struct classic_zone *z)
 	}
 }
 
+int classic_zone_published(const struct classic_zone *z)
+{
+	return z->published;
+}
+
 void classic_zone_publish(struct classic_zone *z)
 {
 	size_t i;

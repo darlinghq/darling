@@ -1890,6 +1890,17 @@ static void test_shared_cache_translations(void)
 	struct stat st;
 	CHECK(stat(record, &st) == 0 && (st.st_mode & 077) == 0);
 
+	// They are also recorded while the process runs, a few seconds after it mapped a cache without translations.
+	CHECK(unlink(record) == 0);
+	struct aot_process running = shared_cache_start(directory, &cache, &program);
+	CHECK(aot_run(&running) == CACHE_BLOCKS);
+	CHECK(aot_run(&running) == CACHE_BLOCKS);
+	CHECK(stat(record, &st) == -1);
+	usleep(3200 * 1000);
+	CHECK(aot_run(&running) == CACHE_BLOCKS);
+	CHECK(stat(record, &st) == 0 && st.st_size == (off_t)(count * sizeof(blocks[0])));
+	aot_stop(&running);
+
 	// The recorded blocks are translated, and nothing else.
 	static const struct darling_emu_arm64_memory callbacks = {NULL, cache_read, cache_write, cache_exchange, 0};
 	struct darling_emu_arm64_process* process =

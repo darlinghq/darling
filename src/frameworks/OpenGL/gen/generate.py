@@ -170,6 +170,8 @@ with open(os.path.join(root, 'gli_thunks.inc'), 'w') as f:
         f.write('static %s gli_%s(%s) {\n' % (ret, name, pdecl))
         void = ret.strip() == 'void'
         f.write('    int acquired = gli_enter(rend);\n')
+        if any(n == 'glViewport' for _, n in names_of.get(name, [])):
+            f.write('    if (!acquired) {\n        gl_defer_viewport(%s);\n        return;\n    }\n' % pnames)
         override = override_of.get(name)
         if override:
             f.write('    extern %s override_%s(%s);\n' % (ret, override, ptypes))

@@ -76,6 +76,8 @@ constexpr uint64_t save_threshold = 64;
 // While the program runs, it saves its cache at these times too: many programs never exit by themselves.
 constexpr int64_t first_save_delay = int64_t{20} * 1000000000;
 constexpr int64_t save_interval = int64_t{60} * 1000000000;
+// Blocks of a shared cache that has no translations yet are recorded sooner: they can be made while programs still start.
+constexpr int64_t record_interval = int64_t{3} * 1000000000;
 constexpr char cache_magic[8] = {'D', 'A', 'R', 'L', 'J', 'C', '0', '2'};
 constexpr char cache_suffix[] = ".jit";
 
@@ -251,8 +253,11 @@ struct aot_store {
 	// records (darling_emu_arm64_shared_cache_open), and the caches this process mapped.
 	std::string shared_directory;
 	std::vector<darling_emu_arm64_image> shared_caches;
-	// The blocks this process had translated itself when it last wrote records.
+	// The blocks this process had translated itself when it last wrote records, and one writer of them at a time.
 	uint64_t recorded_growth = 0;
+	std::mutex record_mutex;
+	// When to record next, until the program's cache is first saved, which records too
+	std::atomic<int64_t> next_record{INT64_MAX};
 	// By UUID and CPU type: looked up once per process.
 	std::map<std::array<uint8_t, 20>, entry> seen;
 	std::mutex mutex;
@@ -347,6 +352,7 @@ private:
 };
 
 void invalidate_all(darling_emu_arm64_process& process, uint64_t address, size_t size, bool everything);
+void record_shared_cache_blocks(darling_emu_arm64_process& process, uint64_t growth);
 
 // The images whose translations go to the cache file (one per program: its main image is the file's key).
 struct persistent_cache {
@@ -953,8 +959,10 @@ void darling_emu_arm64_fork_finish(darling_emu_arm64* survivor, bool child)
 			new (&process.cache->mutex) std::mutex;
 			new (&process.cache->save_mutex) std::mutex;
 		}
-		if (process.aot)
+		if (process.aot) {
 			new (&process.aot->mutex) std::mutex;
+			new (&process.aot->record_mutex) std::mutex;
+		}
 		process.run_mutex = (pthread_mutex_t)PTHREAD_MUTEX_INITIALIZER;
 		process.run_changed = (pthread_cond_t)PTHREAD_COND_INITIALIZER;
 		return;
@@ -1020,8 +1028,16 @@ darling_emu_arm64_exit darling_emu_arm64_run(darling_emu_arm64* cpu, darling_emu
 		auto& next = process.cache->next_save;
 		int64_t due = next.load(std::memory_order_relaxed);
 		const int64_t now = monotonic_now();
-		if (now >= due && next.compare_exchange_strong(due, now + save_interval))
+		if (now >= due && next.compare_exchange_strong(due, now + save_interval)) {
+			if (process.aot)
+				process.aot->next_record = INT64_MAX;
 			save_cache(process);
+		} else if (process.aot) {
+			auto& next_record = process.aot->next_record;
+			due = next_record.load(std::memory_order_relaxed);
+			if (now >= due && next_record.compare_exchange_strong(due, now + record_interval))
+				record_shared_cache_blocks(process, A64::Jit::ImageCacheGrowth(*process.code));
+		}
 	}
 	pthread_mutex_lock(&process.run_mutex);
 	cpu->running = false;
@@ -1133,12 +1149,15 @@ void remove_recorded(int fd, std::vector<uint64_t>& blocks)
 	blocks.resize(kept);
 }
 
-// Adds the blocks this process translated from shared caches to their records. Called with the cache's save lock.
+// Adds the blocks this process translated from shared caches to their records.
 void record_shared_cache_blocks(darling_emu_arm64_process& process, uint64_t growth)
 {
-	if (!process.aot || process.aot->shared_directory.empty() || growth < process.aot->recorded_growth + save_threshold)
+	if (!process.aot || process.aot->shared_directory.empty())
 		return;
 	auto& aot = *process.aot;
+	std::lock_guard record_lock(aot.record_mutex);
+	if (growth < aot.recorded_growth + save_threshold)
+		return;
 	std::vector<darling_emu_arm64_image> caches;
 	{
 		std::lock_guard lock(aot.mutex);
@@ -1311,6 +1330,8 @@ void map_image_translations(darling_emu_arm64_process* process, const darling_em
 		invalidate_all(*process, image->address, image->size, false);
 		return;
 	}
+	// Translations of everything else (generated code, a shared cache) stay apart from those the cache file takes.
+	A64::Jit::ExpectToSave(*process->code, image->address, image->address + image->size);
 	auto& cache = *process->cache;
 	std::unique_lock lock(cache.mutex);
 	const auto [first, last] = cache.overlapping(image->address, image->size);
@@ -1518,7 +1539,10 @@ void darling_emu_arm64_map_shared_cache(darling_emu_arm64_process* process, cons
 		if (std::none_of(aot.shared_caches.begin(), aot.shared_caches.end(), [&](const auto& c) { return same_image(c, *image); }))
 			aot.shared_caches.push_back(*image);
 	}
+	const uint64_t regions = aot.regions;
 	aot_map(*process, aot.shared_directory + "/" + aot.directory.substr(aot.directory.rfind('/') + 1), *image);
+	if (aot.regions == regions)
+		aot.next_record = monotonic_now() + record_interval;
 }
 
 long darling_emu_arm64_aot_open(darling_emu_arm64_process* process, const char* directory)
