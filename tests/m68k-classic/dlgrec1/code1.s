@@ -54,6 +54,7 @@ main:
 	moveq #5,d0
 	.word _PtrToHand
 	move.l a0,G_LABEL(a5)
+	.word _HLock				| the static text's handle carries a flag byte in 24-bit mode
 	lea label+1(pc),a0
 	moveq #5,d0
 	.word _PtrToHand
