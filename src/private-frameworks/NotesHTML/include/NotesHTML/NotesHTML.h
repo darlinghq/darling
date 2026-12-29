@@ -54,6 +54,7 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface NFAccount : NSManagedObject
++ (NSArray *)allAccountsWithContext:(NSManagedObjectContext *)context;
 @end
 
 __attribute__((visibility("default")))

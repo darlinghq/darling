@@ -49,6 +49,7 @@ static void checkMethods(void)
 	expect([NFPersistenceManager managedObjectContext] == nil, "no HTML store context");
 	expect([ICNFMCNetworkController sharedInstance] != nil && [ICNFMCNetworkController sharedInstance] == [ICNFMCNetworkController sharedInstance], "network controller");
 	expect([ICNFMCNetworkController networkStatus] == 0, "network status");
+	expect([[NFAccount allAccountsWithContext:nil] isEqual:[NSArray array]], "no legacy HTML accounts");
 }
 
 int main(void)
