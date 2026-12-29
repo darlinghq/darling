@@ -35,10 +35,10 @@
 //    flavor may be replaced (that is how a promise keeper supplies the data);
 //  - PasteboardSynchronize returns kPasteboardModified when the contents changed since the reference last saw them,
 //    otherwise kPasteboardClientIsOwner if this process cleared the current contents, otherwise 0.
-// Not covered here: the translated flavors that macOS adds (for example UTF-16 and legacy text for UTF-8 text).
 
 #include <HIServices/Pasteboard.h>
 #include <CoreServices/CoreServices.h>
+#include <CarbonCore/Script.h>
 #include <CoreFoundation/CFPasteboard_Private.h>
 #include <CoreFoundation/CFRuntime.h>
 #include <pthread.h>
@@ -136,6 +136,7 @@ OSStatus PasteboardCreate(CFStringRef name, PasteboardRef *out) {
 
 PasteboardSyncFlags PasteboardSynchronize(PasteboardRef ref) {
 	CFIndex current = CFPasteboardGetChangeCount(ref->pasteboard);
+	if (current == 0) return 0;
 	PasteboardSyncFlags flags = 0;
 	pthread_mutex_lock(&gLock);
 	if (current != ref->seen) flags = kPasteboardModified;
@@ -155,7 +156,7 @@ static OSStatus requireSynchronized(PasteboardRef ref) {
 	return stale ? badPasteboardSyncErr : noErr;
 }
 
-OSStatus PasteboardClear(PasteboardRef ref) {
+OSStatus _HIPasteboardClearWithGeneration(PasteboardRef ref, CFIndex *generation) {
 	CFIndex count = DarlingPasteboardBeginGeneration(ref->pasteboard);
 	if (count == 0) return ioErr;
 	pthread_mutex_lock(&gLock);
@@ -165,7 +166,12 @@ OSStatus PasteboardClear(PasteboardRef ref) {
 	CFDictionarySetValue(gCleared, ref->name, value);
 	CFRelease(value);
 	pthread_mutex_unlock(&gLock);
+	if (generation != NULL) *generation = count;
 	return noErr;
+}
+
+OSStatus PasteboardClear(PasteboardRef ref) {
+	return _HIPasteboardClearWithGeneration(ref, NULL);
 }
 
 OSStatus PasteboardCopyName(PasteboardRef ref, CFStringRef *name) {
@@ -192,19 +198,130 @@ OSStatus PasteboardGetItemIdentifier(PasteboardRef ref, CFIndex index, Pasteboar
 	return translateStatus(status, paramErr);
 }
 
+// Pasteboard Manager Reference, kPasteboardFlavorSystemTranslated. These are views of an
+// item's stored text, so a caller can still write any of these flavors explicitly.
+enum TextFlavor { textUTF8, textUTF16External, textUTF16, textMac, textFlavorCount };
+
+static CFStringRef textFlavor(enum TextFlavor index) {
+	switch (index) {
+		case textUTF8: return CFSTR("public.utf8-plain-text");
+		case textUTF16External: return CFSTR("public.utf16-external-plain-text");
+		case textUTF16: return CFSTR("public.utf16-plain-text");
+		case textMac: return CFSTR("com.apple.traditional-mac-plain-text");
+		default: return NULL;
+	}
+}
+
+static enum TextFlavor textFlavorIndex(CFStringRef type) {
+	if (type != NULL) {
+		for (enum TextFlavor i = 0; i < textFlavorCount; ++i) {
+			if (CFEqual(type, textFlavor(i))) return i;
+		}
+	}
+	return textFlavorCount;
+}
+
+static CFStringEncoding textEncoding(enum TextFlavor flavor) {
+	switch (flavor) {
+		case textUTF8: return kCFStringEncodingUTF8;
+		case textUTF16External: return kCFStringEncodingUTF16;
+		case textUTF16:
+#if __BIG_ENDIAN__
+			return kCFStringEncodingUTF16BE;
+#else
+			return kCFStringEncodingUTF16LE;
+#endif
+		case textMac: {
+			CFStringEncoding encoding = (CFStringEncoding)GetScriptManagerVariable(smSysScript);
+			return CFStringIsEncodingAvailable(encoding) ? encoding : kCFStringEncodingMacRoman;
+		}
+		default: return kCFStringEncodingInvalidId;
+	}
+}
+
+static CFDataRef translateText(CFDataRef source, enum TextFlavor from, enum TextFlavor to) {
+	CFStringRef decoded = CFDataGetLength(source) == 0 ? CFRetain(CFSTR("")) :
+		CFStringCreateFromExternalRepresentation(NULL, source, textEncoding(from));
+	if (decoded == NULL) return NULL;
+	CFStringRef text = decoded;
+	if (from == textMac || to == textMac) {
+		CFMutableStringRef lines = CFStringCreateMutableCopy(NULL, 0, decoded);
+		CFRelease(decoded);
+		if (lines == NULL) return NULL;
+		// Inside Macintosh: Text (TextEdit) uses CR as the paragraph break.
+		// Collapse CRLF first so it never produces two breaks.
+		CFStringRef newline = to == textMac ? CFSTR("\r") : CFSTR("\n");
+		CFStringFindAndReplace(lines, CFSTR("\r\n"), newline, CFRangeMake(0, CFStringGetLength(lines)), 0);
+		CFStringFindAndReplace(lines, to == textMac ? CFSTR("\n") : CFSTR("\r"), newline,
+			CFRangeMake(0, CFStringGetLength(lines)), 0);
+		if (to == textMac) CFStringNormalize(lines, kCFStringNormalizationFormC);
+		text = lines;
+	}
+
+	CFStringEncoding encoding = textEncoding(to);
+	CFRange range = CFRangeMake(0, CFStringGetLength(text));
+	CFIndex length = 0;
+	Boolean external = to == textUTF16External;
+	UInt8 lossByte = to == textMac ? '?' : 0;
+	CFDataRef data = NULL;
+	if (CFStringGetBytes(text, range, encoding, lossByte, external, NULL, 0, &length) == range.length) {
+		CFMutableDataRef bytes = CFDataCreateMutable(NULL, length);
+		if (bytes != NULL) {
+			CFDataSetLength(bytes, length);
+			CFIndex used = 0;
+			if (CFStringGetBytes(text, range, encoding, lossByte, external, CFDataGetMutableBytePtr(bytes),
+				length, &used) == range.length && used == length)
+				data = bytes;
+			else
+				CFRelease(bytes);
+		}
+	}
+	CFRelease(text);
+	return data;
+}
+
 OSStatus PasteboardCopyItemFlavors(PasteboardRef ref, PasteboardItemID item, CFArrayRef *types) {
 	OSStatus err = requireSynchronized(ref);
 	if (err != noErr) return err;
 	if (types == NULL) return paramErr;
 	*types = NULL;
-	return translateStatus(CFPasteboardCopyFlavorsForItem(ref->pasteboard, (CFPasteboardItemID)(uintptr_t)item, types), paramErr);
+	CFArrayRef stored = NULL;
+	CFPasteboardStatus status = CFPasteboardCopyFlavorsForItem(ref->pasteboard, (CFPasteboardItemID)(uintptr_t)item, &stored);
+	if (status != kCFPasteboardSuccess) return translateStatus(status, paramErr);
+	CFRange range = CFRangeMake(0, CFArrayGetCount(stored));
+	unsigned mask = 0;
+	for (CFIndex i = 0; i < range.length; ++i) {
+		enum TextFlavor flavor = textFlavorIndex(CFArrayGetValueAtIndex(stored, i));
+		if (flavor != textFlavorCount) mask |= 1u << flavor;
+	}
+	if (mask != 0 && mask != (1u << textFlavorCount) - 1) {
+		CFMutableArrayRef expanded = CFArrayCreateMutableCopy(NULL, 0, stored);
+		CFRelease(stored);
+		if (expanded == NULL) return memFullErr;
+		for (enum TextFlavor i = 0; i < textFlavorCount; ++i) {
+			if (!(mask & (1u << i))) CFArrayAppendValue(expanded, textFlavor(i));
+		}
+		stored = expanded;
+	}
+	*types = stored;
+	return noErr;
 }
 
 OSStatus PasteboardGetItemFlavorFlags(PasteboardRef ref, PasteboardItemID item, CFStringRef type, PasteboardFlavorFlags *flags) {
 	OSStatus err = requireSynchronized(ref);
 	if (err != noErr) return err;
+	CFPasteboardItemID id = (CFPasteboardItemID)(uintptr_t)item;
 	CFPasteboardFlavorFlags value = 0;
-	CFPasteboardStatus status = CFPasteboardGetDataFlags(ref->pasteboard, (CFPasteboardItemID)(uintptr_t)item, type, &value);
+	CFPasteboardStatus status = CFPasteboardGetDataFlags(ref->pasteboard, id, type, &value);
+	enum TextFlavor wanted = textFlavorIndex(type);
+	if (status == kCFPasteboardBadFlavor && wanted != textFlavorCount) {
+		for (enum TextFlavor i = 0; i < textFlavorCount; ++i) {
+			if (i == wanted) continue;
+			status = CFPasteboardGetDataFlags(ref->pasteboard, id, textFlavor(i), &value);
+			if (status != kCFPasteboardBadFlavor) break;
+		}
+		if (status == kCFPasteboardSuccess) value |= kPasteboardFlavorSystemTranslated;
+	}
 	if (status == kCFPasteboardSuccess && flags != NULL) *flags = (PasteboardFlavorFlags)value;
 	return translateStatus(status, paramErr);
 }
@@ -214,10 +331,43 @@ OSStatus PasteboardCopyItemFlavorData(PasteboardRef ref, PasteboardItemID item, 
 	if (err != noErr) return err;
 	if (data == NULL) return paramErr;
 	*data = NULL;
-	return translateStatus(DarlingPasteboardCopyData(ref->pasteboard, (CFPasteboardItemID)(uintptr_t)item, type, data), badPasteboardFlavorErr);
+	CFPasteboardItemID id = (CFPasteboardItemID)(uintptr_t)item;
+	CFPasteboardStatus status = DarlingPasteboardCopyData(ref->pasteboard, id, type, data);
+	enum TextFlavor wanted = textFlavorIndex(type);
+	if (status != kCFPasteboardBadFlavor || wanted == textFlavorCount)
+		return translateStatus(status, badPasteboardFlavorErr);
+
+	// Try the stored Unicode flavors before legacy text. Fetch only text data, including
+	// promises, and leave the store and the original flavor bytes alone.
+	for (enum TextFlavor i = 0; i < textFlavorCount; ++i) {
+		if (i == wanted) continue;
+		CFDataRef source = NULL;
+		status = DarlingPasteboardCopyData(ref->pasteboard, id, textFlavor(i), &source);
+		if (status == kCFPasteboardBadFlavor || status == kCFPasteboardNoProvider) continue;
+		if (status != kCFPasteboardSuccess) return translateStatus(status, badPasteboardFlavorErr);
+		*data = translateText(source, i, wanted);
+		CFRelease(source);
+		if (*data != NULL) {
+			err = requireSynchronized(ref);
+			if (err != noErr) {
+				CFRelease(*data);
+				*data = NULL;
+			}
+			return err;
+		}
+	}
+	return badPasteboardFlavorErr;
 }
 
 // ---- promises ----
+
+struct ActivePromise {
+	struct ActivePromise *previous;
+	PasteboardRef ref;
+	CFPasteboardItemID item;
+	CFStringRef flavor;
+};
+static _Thread_local struct ActivePromise *activePromise;
 
 // Asks the promise keeper of the reference that made the promise
 static CFPasteboardStatus callKeeper(CFPasteboardRef pasteboard, CFPasteboardItemID item, CFStringRef flavor, void *info) {
@@ -227,7 +377,15 @@ static CFPasteboardStatus callKeeper(CFPasteboardRef pasteboard, CFPasteboardIte
 	void *context = ref->keeperContext;
 	pthread_mutex_unlock(&gLock);
 	if (keeper == NULL) return kCFPasteboardNoProvider;
-	return keeper(ref, (PasteboardItemID)(uintptr_t)item, flavor, context) == noErr ? kCFPasteboardSuccess : kCFPasteboardNoProvider;
+	for (struct ActivePromise *active = activePromise; active != NULL; active = active->previous) {
+		if (active->ref == ref && active->item == item && CFEqual(active->flavor, flavor))
+			return kCFPasteboardNoProvider;
+	}
+	struct ActivePromise active = { activePromise, ref, item, flavor };
+	activePromise = &active;
+	OSStatus status = keeper(ref, (PasteboardItemID)(uintptr_t)item, flavor, context);
+	activePromise = active.previous;
+	return status == noErr ? kCFPasteboardSuccess : kCFPasteboardNoProvider;
 }
 
 static void releaseKeeperRef(void *info) {

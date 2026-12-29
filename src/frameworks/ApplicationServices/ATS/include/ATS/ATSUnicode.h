@@ -29,6 +29,15 @@ typedef const UniChar *ConstUniCharArrayPtr;
 typedef FourCharCode ATSUFontVariationAxis;
 typedef Fixed ATSUFontVariationValue;
 typedef UInt16 ATSUFontFallbackMethod;
+typedef UInt16 ATSUFontFeatureType;
+typedef UInt16 ATSUFontFeatureSelector;
+typedef UInt16 ATSUStyleComparison;
+enum {
+	kATSUStyleUnequal = 0,
+	kATSUStyleContains = 1,
+	kATSUStyleEquals = 2,
+	kATSUStyleContainedBy = 3,
+};
 typedef UInt32 FontNameCode;
 typedef UInt32 FontPlatformCode;
 typedef UInt32 FontScriptCode;
@@ -233,7 +242,15 @@ OSStatus ATSUGetAllAttributes(ATSUStyle iStyle, ATSUAttributeInfo oAttributeInfo
 OSStatus ATSUCopyAttributes(ATSUStyle iSourceStyle, ATSUStyle iDestinationStyle);
 OSStatus ATSUOverwriteAttributes(ATSUStyle iSourceStyle, ATSUStyle iDestinationStyle);
 OSStatus ATSUUnderwriteAttributes(ATSUStyle iSourceStyle, ATSUStyle iDestinationStyle);
-OSStatus ATSUCompareStyles(ATSUStyle iFirstStyle, ATSUStyle iSecondStyle, Boolean *oEqual);
+OSStatus ATSUCompareStyles(ATSUStyle iFirstStyle, ATSUStyle iSecondStyle, ATSUStyleComparison *oComparison);
+OSStatus ATSUSetFontFeatures(ATSUStyle iStyle, ItemCount iFeatureCount, const ATSUFontFeatureType iType[],
+		const ATSUFontFeatureSelector iSelector[]);
+OSStatus ATSUGetFontFeature(ATSUStyle iStyle, ItemCount iFeatureIndex, ATSUFontFeatureType *oFeatureType,
+		ATSUFontFeatureSelector *oFeatureSelector);
+OSStatus ATSUGetAllFontFeatures(ATSUStyle iStyle, ItemCount iMaximumFeatureCount, ATSUFontFeatureType oFeatureType[],
+		ATSUFontFeatureSelector oFeatureSelector[], ItemCount *oActualFeatureCount);
+OSStatus ATSUClearFontFeatures(ATSUStyle iStyle, ItemCount iFeatureCount, const ATSUFontFeatureType iType[],
+		const ATSUFontFeatureSelector iSelector[]);
 OSStatus ATSUSetVariations(ATSUStyle iStyle, ItemCount iVariationCount, const ATSUFontVariationAxis iAxes[],
 		const ATSUFontVariationValue iValue[]);
 OSStatus ATSUClearFontVariations(ATSUStyle iStyle, ItemCount iAxisCount, const ATSUFontVariationAxis iAxes[]);
@@ -368,6 +385,15 @@ OSStatus ATSUCountFontInstances(ATSUFontID iFontID, ItemCount *oInstances);
 OSStatus ATSUGetFontInstance(ATSUFontID iFontID, ItemCount iFontInstanceIndex, ItemCount iMaximumVariations,
 		ATSUFontVariationAxis oAxes[], ATSUFontVariationValue oValues[], ItemCount *oActualVariationCount);
 OSStatus ATSUGetFontInstanceNameCode(ATSUFontID iFontID, ItemCount iInstanceIndex, FontNameCode *oNameCode);
+OSStatus ATSUCountFontFeatureTypes(ATSUFontID iFontID, ItemCount *oTypeCount);
+OSStatus ATSUGetFontFeatureTypes(ATSUFontID iFontID, ItemCount iMaximumTypes, ATSUFontFeatureType oTypes[],
+		ItemCount *oActualTypeCount);
+OSStatus ATSUCountFontFeatureSelectors(ATSUFontID iFontID, ATSUFontFeatureType iType, ItemCount *oSelectorCount);
+OSStatus ATSUGetFontFeatureSelectors(ATSUFontID iFontID, ATSUFontFeatureType iType, ItemCount iMaximumSelectors,
+		ATSUFontFeatureSelector oSelectors[], Boolean oSelectorIsOnByDefault[], ItemCount *oActualSelectorCount,
+		Boolean *oIsMutuallyExclusive);
+OSStatus ATSUGetFontFeatureNameCode(ATSUFontID iFontID, ATSUFontFeatureType iType, ATSUFontFeatureSelector iSelector,
+		FontNameCode *oNameCode);
 OSStatus ATSUCountFontVariations(ATSUFontID iFontID, ItemCount *oVariationCount);
 OSStatus ATSUGetIndFontVariation(ATSUFontID iFontID, ItemCount iVariationIndex, ATSUFontVariationAxis *oATSUFontVariationAxis,
 		ATSUFontVariationValue *oMinimumValue, ATSUFontVariationValue *oMaximumValue, ATSUFontVariationValue *oDefaultValue);

@@ -143,6 +143,11 @@ void *classic_window_guest(const void *window)
 
 static const struct classic_glue_env *wdef_env;
 
+const struct classic_glue_env *classic_windows_env(void)
+{
+	return wdef_env;
+}
+
 enum { WDEF_TYPE = 0x57444546 };
 
 static bool set_port_bits(void *window, uint32_t base, uint16_t row_bytes, const int16_t *bounds)

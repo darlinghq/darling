@@ -499,7 +499,7 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "LMGetFinderName", cfm_tb_get_finder_name },
 	{ "InterfaceLib", "GetDefFontSize", cfm_tb_get_def_font_size },
 	{ "InterfaceLib", "MeasureText", cfm_tb_measure_text },
-	{ "InterfaceLib", "SystemTask", nothing_to_do },  /* PowerPC bridge limitation (GUESS T5) */
+	{ "InterfaceLib", "SystemTask", cfm_tb_system_task },
 	{ "InterfaceLib", "SystemClick", nothing_to_do },
 	{ "InterfaceLib", "CloseDeskAcc", nothing_to_do },
 	{ "InterfaceLib", "SystemEdit", cfm_tb_system_edit },
@@ -507,6 +507,7 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "GetScrap", cfm_tb_get_scrap },
 	{ "InterfaceLib", "PutScrap", cfm_tb_put_scrap },
 	{ "InterfaceLib", "ZeroScrap", cfm_tb_zero_scrap },
+	{ "InterfaceLib", "InfoScrap", cfm_tb_info_scrap },
 	/* the classic-only calls of cfm_classic_calls.c */
 	{ "InterfaceLib", "NewPtrSysClear", cfm_tb_new_ptr_sys_clear },
 	{ "InterfaceLib", "LockMemory", cfm_tb_lock_memory },
