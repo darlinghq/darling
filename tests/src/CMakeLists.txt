@@ -2732,14 +2732,15 @@ if (TARGET AOSUI AND TARGET CallsSearch AND TARGET CharacterPicker AND TARGET Co
 endif()
 
 # Libraries that export nothing: each one has to load from its install path
-if (TARGET ManagedConfiguration AND TARGET NewsDaemon AND TARGET NewsKit AND TARGET NewsUserEvents
-		AND TARGET ProactiveEventTracker AND TARGET ShareKit AND TARGET SilexVideo AND TARGET SilexWeb AND TARGET SocialLayer
-		AND TARGET TVAppServices AND DARLING_ARCHS_64BIT)
+if (TARGET AppStoreDaemon AND TARGET ManagedConfiguration AND TARGET NewsDaemon AND TARGET NewsKit
+		AND TARGET NewsUserEvents AND TARGET ProactiveEventTracker AND TARGET ShareKit AND TARGET SilexVideo
+		AND TARGET SilexWeb AND TARGET SocialLayer AND TARGET TVAppServices AND TARGET Weather
+		AND DARLING_ARCHS_64BIT)
 	darling_guest_test(load_only_libraries ARCHS ${DARLING_ARCHS_64BIT})
 	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
-		add_dependencies(load_only_libraries_${arch} ManagedConfiguration NewsDaemon NewsKit NewsUserEvents
-			ProactiveEventTracker ShareKit SilexVideo
-			SilexWeb SocialLayer TVAppServices)
+		add_dependencies(load_only_libraries_${arch} AppStoreDaemon ManagedConfiguration NewsDaemon NewsKit
+			NewsUserEvents ProactiveEventTracker ShareKit SilexVideo
+			SilexWeb SocialLayer TVAppServices Weather)
 	endforeach()
 endif()
 
@@ -2891,6 +2892,49 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftTeaFoundation AND "x86_64" IN_LIST DAR
 			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
 		add_dependencies(${test} swiftTeaFoundation)
 		target_link_libraries(${test} swiftTeaFoundation swiftCombine Foundation objc "${swift_dir}/libswiftCore.dylib" swiftFoundation)
+		add_test(NAME ${test} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${test}>)
+		set_tests_properties(${test} PROPERTIES TIMEOUT 120)
+	endforeach()
+endif()
+
+# Names that programs import from NewsUI2, NewsFeed, NewsArticles, NewsAssemblies and PersonalizationPortrait
+if (TARGET NewsPersonalization AND TARGET NewsAds AND TARGET NewsAnalytics AND TARGET NewsEngagement
+		AND TARGET NewsSubscription AND TARGET PersonalizationPortrait AND DARLING_ARCHS_64BIT)
+	darling_guest_test(news_ui_libraries ARCHS ${DARLING_ARCHS_64BIT})
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(news_ui_libraries_${arch} NewsPersonalization NewsAds
+			NewsAnalytics NewsEngagement NewsSubscription PersonalizationPortrait)
+		if (TARGET NewsUI2 AND TARGET NewsFeed AND TARGET NewsArticles)
+			target_compile_definitions(news_ui_libraries_${arch} PRIVATE HAVE_NEWS_SWIFT_FRAMEWORKS)
+			add_dependencies(news_ui_libraries_${arch} NewsUI2 NewsFeed NewsArticles)
+		endif()
+	endforeach()
+endif()
+
+# The Swift names of NewsArticles, NewsFeed and NewsUI2
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET NewsArticles AND TARGET NewsFeed AND TARGET NewsUI2 AND DARLING_ARCHS_64BIT)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	add_darling_swift_object(news_ui_swift_test PROGRAM
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/news_ui_swift.swift"
+		MODULES Foundation Combine TeaFoundation
+		SUBDIR_MODULES iOSSupport/NewsArticles iOSSupport/NewsFeed iOSSupport/NewsUI2
+		FLAGS -Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap
+			-Xcc -fmodule-map-file=${CMAKE_SOURCE_DIR}/src/private-frameworks/TeaFoundation/shim/module.modulemap)
+	set(previous)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(test news_ui_swift_${arch})
+		add_darling_executable(${test} ARCHS ${arch} SOURCES ${news_ui_swift_test_OBJECT})
+		set_target_properties(${test} PROPERTIES LINKER_LANGUAGE C)
+		if (previous)
+			add_dependencies(${test} ${previous}) # they share the Swift object
+		endif()
+		set(previous ${test})
+		set_property(TARGET ${test} APPEND_STRING PROPERTY LINK_FLAGS
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+		add_dependencies(${test} NewsArticles NewsFeed NewsUI2)
+		target_link_libraries(${test} NewsArticles NewsFeed NewsUI2 swiftTeaFoundation swiftCombine Foundation objc
+			"${swift_dir}/libswiftCore.dylib" swiftFoundation)
 		add_test(NAME ${test} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${test}>)
 		set_tests_properties(${test} PROPERTIES TIMEOUT 120)
 	endforeach()
