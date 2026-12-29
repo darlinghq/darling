@@ -6167,3 +6167,34 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftAVFoundation AND TARGET swiftCoreMedia
 		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
 	endforeach()
 endif()
+
+# AppIntents Wave 6: updatable entity properties, _DeferredIntentValue, and generated dialog builders
+if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND TARGET swiftAppIntents AND TARGET swiftFoundation AND TARGET swiftObjectiveC AND TARGET swiftDarwin)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	add_darling_swift_object(appintents_updatable_dialog_test
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/appintents_updatable_dialog.swift"
+		MODULES AppIntents Foundation ObjectiveC Darwin
+		FLAGS -Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols
+			-Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap)
+	set(previous)
+	foreach (arch IN ITEMS x86_64 arm64)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
+		set(target appintents_updatable_dialog_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${appintents_updatable_dialog_test_OBJECT})
+		set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C)
+		if (previous)
+			add_dependencies(${target} ${previous})
+		endif()
+		set(previous ${target})
+		set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+		add_dependencies(${target} swiftAppIntents swiftFoundation swiftObjectiveC swiftDarwin)
+		target_link_libraries(${target} swiftAppIntents Foundation objc
+			"${swift_dir}/libswiftCore.dylib" "${swift_dir}/libswift_Concurrency.dylib" swiftFoundation swiftObjectiveC swiftDarwin)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+	endforeach()
+endif()
