@@ -173,6 +173,28 @@ int main(void)
 		printf("title: %s\n", webView.title ? [webView.title UTF8String] : "(nil)");
 		CHECK(spinUntil(^BOOL { return centreIs(webView, 0, 160, 0); }, 20));
 
+		// Mouse and key events reach the page of a WKWebView.
+		CHECK([webView loadHTMLString:@"<title>Input</title><body style='margin:0'><input id=i "
+			"style='position:fixed;left:0;top:0;width:100vw;height:100vh' onclick='window.clicks=(window.clicks||0)+1'>"
+			baseURL:nil] != nil);
+		CHECK(spinUntil(^BOOL { return delegate->finished > 3 || delegate->failed > 0; }, 60));
+		CHECK(waitForTitle(webView, @"Input"));
+		NSPoint middle = NSMakePoint(kWidth / 2, kHeight / 2);
+		for (NSEventType type = NSLeftMouseDown; type <= NSLeftMouseUp; type++) {
+			[window sendEvent:[NSEvent mouseEventWithType:type location:middle modifierFlags:0 timestamp:0
+				windowNumber:[window windowNumber] context:nil eventNumber:0 clickCount:1 pressure:1]];
+			spin(0.2);
+		}
+		CHECK(spinUntil(^BOOL { return [evaluate(webView, @"window.clicks", NULL) intValue] == 1; }, 20));
+		for (NSEventType type = NSKeyDown; type <= NSKeyUp; type++) {
+			[[window firstResponder] tryToPerform:type == NSKeyDown ? @selector(keyDown:) : @selector(keyUp:)
+				with:[NSEvent keyEventWithType:type location:middle modifierFlags:0 timestamp:0
+					windowNumber:[window windowNumber] context:nil characters:@"a" charactersIgnoringModifiers:@"a"
+					isARepeat:NO keyCode:0]];
+			spin(0.2);
+		}
+		CHECK(spinUntil(^BOOL { return [evaluate(webView, @"document.getElementById('i').value", NULL) isEqual:@"a"]; }, 20));
+
 		[window close];
 		[webView release];
 		[delegate release];
