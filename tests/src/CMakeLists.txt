@@ -59,6 +59,13 @@ if (DARLING_PPC)
 			${fixture} ${CMAKE_CURRENT_BINARY_DIR}/m68k/${fixture})
 		set_tests_properties(classic_${fixture}_run PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
 	endforeach()
+	# the Disk Driver over two attached floppy images, with 32-bit and 24-bit addressing: alone, since it counts the drives
+	foreach (flags 0080 4000)
+		add_test(NAME classic_floppy1_${flags}_run COMMAND sh ${CMAKE_SOURCE_DIR}/tests/m68k-classic/run-fixture.sh
+			floppy1 ${CMAKE_CURRENT_BINARY_DIR}/m68k/floppy1-${flags})
+		set_tests_properties(classic_floppy1_${flags}_run PROPERTIES TIMEOUT 400 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE
+			ENVIRONMENT "SIZE_FLAGS=${flags}")
+	endforeach()
 	# shuts the prefix down between two starts
 	set_tests_properties(classic_macbin1_run PROPERTIES RUN_SERIAL TRUE)
 	# the same own-file checks with a PEF program, on both PowerPC cores

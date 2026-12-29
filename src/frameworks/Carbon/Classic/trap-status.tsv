@@ -1459,7 +1459,7 @@ FSpRstFLock	darling		fn=classic_FSpRstFLock ptrs=none
 FSpCatMove	darling		fn=classic_FSpCatMove ptrs=none,none
 FSpExchangeFiles	darling		fn=classic_FSpExchangeFiles ptrs=none,none
 PBOffLine	darling	the startup volume stays on line (GUESS F4)	fn=classic_PBOffLine ptrs=ioNamePtr
-PBMountVol	darling	Darling has no disk drives (GUESS F5)	fn=classic_PBMountVol ptrs=ioNamePtr
+PBMountVol	darling	a drive number names a mounted volume or nothing (GUESS F5)	fn=classic_PBMountVol ptrs=ioNamePtr
 PBHGetVInfoAsync	darling		fn=classic_PBHGetVInfoAsync ptrs=ioNamePtr
 PBSetVInfoAsync	darling		fn=classic_PBSetVInfoAsync ptrs=ioNamePtr
 PBHRenameAsync	darling		fn=classic_PBHRenameAsync ptrs=ioNamePtr,ioMisc

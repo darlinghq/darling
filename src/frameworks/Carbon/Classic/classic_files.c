@@ -13,6 +13,7 @@
 
 #include "classic_be.h"
 #include "classic_driver.h"
+#include "classic_floppy.h"
 #include "classic_glue.h"
 #include "classic_late.h"
 #include "classic_toolbox.h"
@@ -26,6 +27,7 @@ extern int classic_driver_open_named(const uint8_t *, void *, int16_t *, int16_t
 extern int classic_driver_has_ref(int16_t) __attribute__((weak));
 extern int16_t classic_driver_close(int16_t) __attribute__((weak));
 extern int16_t classic_driver_dispatch(void *, enum classic_driver_call) __attribute__((weak));
+extern int classic_floppy_empty_drive(int16_t) __attribute__((weak));
 
 enum {
 	PB_IORESULT = 16, PB_IONAMEPTR = 18, PB_IOVREFNUM = 22, PB_IOREFNUM = 24,
@@ -41,8 +43,8 @@ enum {
 	ROOT_DIR_ID = 2,                                        /* fsRtDirID */
 	STARTUP_VREF = -100,                                    /* kBootVolumeRefNum: the startup volume */
 	FSSPEC_SIZE = 70,
-	PB_IOVDRVINFO = 72,                                     /* ioVDrvInfo of VolumeParam: the drive number of the volume */
-	VOL_ONLIN_ERR = -55, NS_DRV_ERR = -56,
+	PB_IOVDRVINFO = 66,                                     /* ioVDrvInfo of VolumeParam: the drive number of the volume */
+	VOL_ONLIN_ERR = -55, NS_DRV_ERR = -56, OFF_LIN_ERR = -65,
 	READ_ERR = -19, NSV_ERR = -35, FNF_ERR = -43, PARAM_ERR = -50, TMWDO_ERR = -121, EOF_ERR = -39, FRAG_NO_MEMORY = -2809, FS_FROM_START = 1,
 };
 
@@ -499,9 +501,9 @@ int16_t classic_PBEject(void *pb) { return volume_style(PBUnmountVol, pb, 0); }
    that is not there), the result codes the book lists for OffLine (GUESS.tsv F4). */
 int16_t classic_PBOffLine(void *pb) { return volume_style(PBUnmountVol, pb, 0); }
 
-/* MountVol mounts the volume in the drive that ioVRefNum numbers. Darling has no disk drives: the only drive number that exists is the one the
-   startup volume reports in ioVDrvInfo (when it is not 0), and that volume is on line already (volOnLinErr); any other number names no drive
-   (nsDrvErr), both result codes of the book's list for MountVol (GUESS.tsv F5). */
+/* MountVol mounts the volume in the drive that ioVRefNum numbers. A volume is on a drive (ioVDrvInfo) while it is mounted, so that a number
+   which names one gives volOnLinErr. A floppy drive without a disk gives offLinErr, and any other number names no drive (nsDrvErr): result
+   codes of the book's list for MountVol (GUESS.tsv F5). */
 int16_t classic_PBMountVol(void *block)
 {
 	uint8_t *pb = block, info[128];
@@ -511,10 +513,11 @@ int16_t classic_PBMountVol(void *block)
 		return PARAM_ERR;
 	drive = (int16_t)classic_get16(pb + PB_IOVREFNUM);
 	memset(info, 0, sizeof info);
+	classic_put16(info + PB_IOVREFNUM, (uint16_t)drive);
 	err = PBHGetVInfoSync(info);
 	if (err == 0 && drive != 0 && drive == (int16_t)classic_get16(info + PB_IOVDRVINFO))
 		return finish(pb, VOL_ONLIN_ERR);
-	return finish(pb, NS_DRV_ERR);
+	return finish(pb, classic_floppy_empty_drive != NULL && classic_floppy_empty_drive(drive) ? OFF_LIN_ERR : NS_DRV_ERR);
 }
 
 /* PBGetVol: the default volume's name (at ioNamePtr) and its reference number: the working directory reference number of the default directory
