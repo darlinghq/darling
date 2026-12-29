@@ -28,6 +28,15 @@ int main(void)
 	CHECK(buffer != NULL);
 	CHECK(ATSFontGetTableDirectory(font, size, buffer, &actual) == noErr && actual == size);
 	CHECK(ATSFontGetTableDirectory(font, size, buffer, NULL) != noErr);
+	// One 16 byte record for each table the header counts, with the 'name' table among them
+	ByteCount tables = (ByteCount) (buffer[4] << 8 | buffer[5]), names = 0;
+	CHECK(size == 12 + tables * 16);
+	for (ByteCount i = 0; i < tables; i++) {
+		const UInt8 *tag = buffer + 12 + i * 16;
+		if (tag[0] == 'n' && tag[1] == 'a' && tag[2] == 'm' && tag[3] == 'e')
+			names++;
+	}
+	CHECK(names == 1);
 	free(buffer);
 	CHECK(ATSFontGetVerticalMetrics(font, kATSOptionFlagsDefault, NULL) != noErr);
 	puts("ATS font table access passed");
