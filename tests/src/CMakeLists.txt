@@ -1047,11 +1047,11 @@ foreach (arch IN ITEMS x86_64 i386)
 	add_darling_executable(${target} ARCHS ${arch} SOURCES ${dir}/coregraphics.m)
 	target_link_libraries(${target} system objc Foundation CoreGraphics)
 	add_test(NAME ${target} COMMAND sh -c
-		"command -v kwin_wayland && command -v kscreen-doctor && command -v gdbus || exit 77; exec python3 \"$@\""
+		"command -v kwin_wayland && command -v kscreen-doctor && command -v gdbus || exit 77; [ -f \"$KWIN_FAKE_INPUT_XML\" ] || { echo 'skipped: the protocol XML of KWin fake input was not found at configure time'; exit 77; }; exec python3 \"$@\""
 		sh ${dir}/coregraphics.py $<TARGET_FILE:${target}> kwin)
 	set_tests_properties(${target} PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE
 		# The test reads the window stack from what KWin's scripts print, which Qt logs only when told to.
-		ENVIRONMENT "DARLING=${darling_launcher};PYTHONUNBUFFERED=1;QT_LOGGING_RULES=kwin_scripting.debug=true;QT_FORCE_STDERR_LOGGING=1")
+		ENVIRONMENT "DARLING=${darling_launcher};PYTHONUNBUFFERED=1;QT_LOGGING_RULES=kwin_scripting.debug=true;QT_FORCE_STDERR_LOGGING=1;KWIN_FAKE_INPUT_XML=${KWIN_FAKE_INPUT_XML}")
 endforeach()
 
 # libdispatch: data objects are destroyed with their last reference, dispatch's or Objective-C's
@@ -3925,13 +3925,26 @@ endif()
 if (TARGET TeaUI)
 	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
 	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	set(teaui_test_modules Foundation CoreGraphics ObjectiveC Darwin Dispatch TeaFoundation TeaSettings)
+	set(teaui_test_flags
+		-F "${DARLING_SWIFT_SDK}/System/iOSSupport/System/Library/Frameworks"
+		-Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap
+		-Xcc -fmodule-map-file=${CMAKE_SOURCE_DIR}/src/private-frameworks/TeaFoundation/shim/module.modulemap
+		-Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols
+	)
+	set(teaui_test_libs TeaUI UIKit Foundation objc "${swift_dir}/libswiftCore.dylib" swiftFoundation
+		swiftCoreGraphics swiftObjectiveC swiftDarwin swiftDispatch swiftTeaFoundation swiftTeaSettings)
+	if (TARGET swiftSwiftUI)
+		get_directory_property(swiftui_flags DIRECTORY "${swift_dir}" DEFINITION osui_swiftui_test_flags)
+		list(APPEND teaui_test_modules SwiftUI)
+		list(APPEND teaui_test_flags ${swiftui_flags} -DHAVE_SWIFTUI)
+		list(APPEND teaui_test_libs swiftSwiftUI)
+	endif()
 	add_darling_swift_object(teaui_swift_test PROGRAM
 		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/teaui_swift.swift"
-		MODULES Foundation CoreGraphics ObjectiveC Darwin
+		MODULES ${teaui_test_modules}
 		SUBDIR_MODULES iOSSupport/TeaUI iOSSupport/UIKit
-		FLAGS -F "${DARLING_SWIFT_SDK}/System/iOSSupport/System/Library/Frameworks"
-			-Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap
-			-Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols)
+		FLAGS ${teaui_test_flags})
 	# The linker has to find what UIKit re-exports by install name.
 	set(reexports)
 	foreach (name IN ITEMS UIKitCore PrintKitUI ShareSheet DocumentManager)
@@ -3949,8 +3962,7 @@ if (TARGET TeaUI)
 		set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
 			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\" ${reexports}")
 		add_dependencies(${target} TeaUI)
-		target_link_libraries(${target} TeaUI UIKit Foundation objc "${swift_dir}/libswiftCore.dylib" swiftFoundation
-			swiftCoreGraphics swiftObjectiveC swiftDarwin)
+		target_link_libraries(${target} ${teaui_test_libs})
 		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
 	endforeach()
@@ -6167,6 +6179,124 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftAVFoundation AND TARGET swiftCoreMedia
 		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
 	endforeach()
 endif()
+
+# DDActionsManager: one shared object under concurrent first use
+if (TARGET DataDetectors)
+	darling_guest_test(datadetectors_shared_manager ARCHS x86_64 i386 LIBRARIES DataDetectors)
+	foreach (arch IN ITEMS x86_64 i386)
+		if (TARGET datadetectors_shared_manager_${arch})
+			target_include_directories(datadetectors_shared_manager_${arch} PRIVATE
+				"${CMAKE_SOURCE_DIR}/src/private-frameworks/DataDetectors/include")
+			target_compile_options(datadetectors_shared_manager_${arch} PRIVATE -fno-objc-arc)
+		endif()
+	endforeach()
+endif()
+
+# Private frameworks of App Store, Books, Find My and Podcasts
+if (TARGET AppStoreDaemon AND TARGET AppStoreFoundation AND TARGET BookKit AND TARGET FMCore
+		AND TARGET PodcastServices AND DARLING_ARCHS_64BIT)
+	darling_guest_test(private_stub_services ARCHS ${DARLING_ARCHS_64BIT})
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(private_stub_services_${arch} AppStoreDaemon AppStoreFoundation BookKit FMCore
+			PodcastServices)
+	endforeach()
+endif()
+
+# It builds a helper from KWin's fake input protocol: cocotron's copy of it, or the one of plasma-wayland-protocols.
+find_file(KWIN_FAKE_INPUT_XML NAMES kwin-fake-input.xml plasma-wayland-protocols/fake-input.xml
+	HINTS ${CMAKE_SOURCE_DIR}/src/external/cocotron/tests PATHS /usr/share /usr/local/share)
+
+# NAScheduler of NetAppsUtilities
+if (TARGET NetAppsUtilities)
+	darling_guest_test(netapps_scheduler ARCHS x86_64 i386 arm64)
+endif()
+
+# Classes of small libraries that Home and Journal import
+if (TARGET HomeUICommon AND TARGET PhotosUICore_iOSSupport AND DARLING_ARCHS_64BIT)
+	darling_guest_test(catalyst_small_classes ARCHS ${DARLING_ARCHS_64BIT})
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(catalyst_small_classes_${arch} HomeUICommon PhotosUICore_iOSSupport)
+	endforeach()
+endif()
+
+darling_guest_test(colorsync_bt1886_key ARCHS ${DARLING_ARCHS} LIBRARIES CoreFoundation)
+foreach (arch IN LISTS DARLING_ARCHS)
+	if (TARGET colorsync_bt1886_key_${arch} AND TARGET ColorSync)
+		add_dependencies(colorsync_bt1886_key_${arch} ColorSync)
+	endif()
+endforeach()
+
+if (TARGET IOSurfaceAccelerator AND DARLING_ARCHS_64BIT)
+	darling_guest_test(iosurfaceaccelerator_fail_loud ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES CoreFoundation)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		if (TARGET iosurfaceaccelerator_fail_loud_${arch})
+			add_dependencies(iosurfaceaccelerator_fail_loud_${arch} IOSurfaceAccelerator)
+		endif()
+	endforeach()
+endif()
+
+if (TARGET CoreOCModules AND DARLING_ARCHS_64BIT)
+	darling_guest_test(coreocmodules_fail_loud ARCHS ${DARLING_ARCHS_64BIT})
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		if (TARGET coreocmodules_fail_loud_${arch})
+			add_dependencies(coreocmodules_fail_loud_${arch} CoreOCModules)
+		endif()
+	endforeach()
+endif()
+
+if (TARGET AudioStatistics AND DARLING_ARCHS_64BIT)
+	darling_guest_test(libaudiostatistics_fail_loud ARCHS ${DARLING_ARCHS_64BIT})
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		if (TARGET libaudiostatistics_fail_loud_${arch})
+			add_dependencies(libaudiostatistics_fail_loud_${arch} AudioStatistics)
+		endif()
+	endforeach()
+endif()
+
+if (TARGET ParallelCompression AND DARLING_ARCHS_64BIT)
+	darling_guest_test(libparallelcompression_fail_loud ARCHS ${DARLING_ARCHS_64BIT})
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		if (TARGET libparallelcompression_fail_loud_${arch})
+			add_dependencies(libparallelcompression_fail_loud_${arch} ParallelCompression)
+		endif()
+	endforeach()
+endif()
+
+# AudioSession re-exports AVAudioSession and AVAudioSessionInterruptionNotification from AVFAudio
+if (TARGET AudioSession)
+	darling_guest_test(audiosession_reexport ARCHS ${DARLING_ARCHS})
+	foreach (arch IN LISTS DARLING_ARCHS)
+		if (TARGET audiosession_reexport_${arch})
+			add_dependencies(audiosession_reexport_${arch} AudioSession)
+		endif()
+	endforeach()
+endif()
+
+# The placeholders for libraries that applications import
+if (TARGET tailspin AND DARLING_ARCHS_64BIT)
+	darling_guest_test(libtailspin_placeholder ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES CoreFoundation)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(libtailspin_placeholder_${arch} tailspin)
+	endforeach()
+endif()
+foreach (name IN ITEMS ktrace PhysicsKit)
+	if (TARGET ${name} AND DARLING_ARCHS_64BIT)
+		string(TOLOWER ${name} test)
+		set(test ${test}_placeholder)
+		darling_guest_test(${test} ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES ${name})
+		foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+			target_include_directories(${test}_${arch} PRIVATE ${CMAKE_SOURCE_DIR}/src/private-frameworks/${name}/include)
+		endforeach()
+	endif()
+endforeach()
+
+# Frameworks reachable under /System/iOSSupport
+if (TARGET AuthenticationServices AND TARGET PDFKit AND TARGET SceneKit AND DARLING_ARCHS_64BIT)
+	darling_guest_test(iossupport_alias_paths ARCHS ${DARLING_ARCHS_64BIT})
+endif()
+
+# VideoToolbox: VTPixelTransferSession
+darling_guest_test(videotoolbox_pixel_transfer LIBRARIES VideoToolbox CoreMedia CoreVideo CoreFoundation)
 
 # AppIntents Wave 6: updatable entity properties, _DeferredIntentValue, and generated dialog builders
 if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND TARGET swiftAppIntents AND TARGET swiftFoundation AND TARGET swiftObjectiveC AND TARGET swiftDarwin)
