@@ -125,6 +125,63 @@ static int churn(uint32_t addr_mask)
 	return !bad;
 }
 
+/* Calls that the program makes no write between, and writes after many of them: a block of master pointers is read through only when it
+   was written, so both a block that was and one that was not must come out as the Memory Manager documents. 70 handles need a second
+   block of master pointers. */
+static void quiet_calls(uint32_t addr_mask)
+{
+	enum { N = 70 };
+	uint32_t h[N], first, last, moved_from;
+	int i, k, good = 1;
+
+	fresh_mode(addr_mask);
+	first = classic_zone_new_handle(&z, 100, 0);
+	for (i = 0; i < N; i++)
+		h[i] = classic_zone_new_handle(&z, 8, 0);
+	last = h[N - 1];
+	classic_zone_set_flags(&z, h[1], CLASSIC_FLAG_PURGEABLE, CLASSIC_FLAG_PURGEABLE);
+	classic_zone_set_flags(&z, last, CLASSIC_FLAG_PURGEABLE, CLASSIC_FLAG_PURGEABLE);
+	for (k = 0; k < 3; k++) {
+		classic_zone_publish(&z);
+		if (addr_mask != 0)
+			good = good && (master_word(h[1]) >> 24) == CLASSIC_FLAG_PURGEABLE && (master_word(last) >> 24) == CLASSIC_FLAG_PURGEABLE;
+		classic_zone_absorb(&z);
+		good = good && master_word(h[1]) == classic_zone_deref(&z, h[1]) && master_word(last) == classic_zone_deref(&z, last)
+			&& classic_zone_get_state(&z, h[1]) == CLASSIC_FLAG_PURGEABLE && classic_zone_get_state(&z, last) == CLASSIC_FLAG_PURGEABLE;
+	}
+	CHECK("calls with nothing written keep the flags and the addresses", good);
+	classic_zone_publish(&z);
+	if (addr_mask != 0) {
+		at(last)[0] = CLASSIC_FLAG_LOCKED;  /* a store of the whole byte: locked, no longer purgeable */
+		classic_zone_absorb(&z);
+		CHECK("a flag byte stored after quiet calls is the handle's flags", classic_zone_get_state(&z, last) == CLASSIC_FLAG_LOCKED
+			&& classic_zone_get_state(&z, h[1]) == CLASSIC_FLAG_PURGEABLE && master_word(last) == classic_zone_deref(&z, last));
+		classic_zone_publish(&z);
+		classic_zone_absorb(&z);
+		classic_zone_publish(&z);
+		at(first)[0] = CLASSIC_FLAG_LOCKED;
+		classic_zone_absorb(&z);
+		CHECK("in the first block too", classic_zone_get_state(&z, first) == CLASSIC_FLAG_LOCKED);
+		/* the lock the program stored holds through a compaction */
+		classic_zone_dispose_handle(&z, h[0]);
+		moved_from = classic_zone_deref(&z, last);
+		classic_zone_compact(&z, ZSIZE);
+		CHECK("a handle locked by a store does not move", classic_zone_deref(&z, last) == moved_from);
+		classic_zone_publish(&z);
+		CHECK("and is published with its flag", (master_word(last) >> 24) == CLASSIC_FLAG_LOCKED);
+		at(last)[0] = 0;
+		at(first)[0] = 0;
+		classic_zone_absorb(&z);
+		CHECK("cleared by a store", classic_zone_get_state(&z, last) == 0 && classic_zone_get_state(&z, first) == 0);
+	} else {
+		classic_put32(at(last), 0x12345678u);
+		classic_zone_absorb(&z);
+		CHECK("32-bit: a master pointer overwritten after quiet calls is the address again",
+			master_word(last) == classic_zone_deref(&z, last));
+	}
+	classic_zone_free(&z);
+}
+
 /* Blocks of many sizes made, disposed of, resized and locked at random: the blocks that are moved out of the way of a locked block
    that grows end up with headers that still lead through the zone */
 static int grow_locked(uint32_t seed)
@@ -720,6 +777,9 @@ int main(void)
 	CHECK("24-bit: the headers lead through the zone after any call, and blocks keep their bytes", churn(0x00FFFFFFu));
 	CHECK("32-bit: the headers lead through the zone after any call, and blocks keep their bytes", churn(0));
 	classic_zone_free(&z);
+
+	quiet_calls(0x00FFFFFFu);
+	quiet_calls(0);
 
 	CHECK("headers lead through the zone after blocks have moved out of the way of a locked one", grow_locked(12));
 	classic_zone_free(&z);

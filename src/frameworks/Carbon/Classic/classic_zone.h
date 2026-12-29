@@ -73,6 +73,13 @@ struct classic_zone_master {
 struct classic_zone_chunk {
 	uint32_t addr;  /* the 64 master pointers, a nonrelocatable block of the zone */
 	struct classic_zone_master m[CLASSIC_ZONE_MASTERS];
+	/* The block in guest memory as it was last published: while it still holds these bytes the program has written none of them */
+	uint32_t shadow[CLASSIC_ZONE_MASTERS];
+	uint32_t flagged[2];  /* 24-bit: the master pointers that are published with a flag byte, one bit each */
+	uint8_t changed;  /* the table differs from what was published: absorb and publish go through every master pointer */
+#ifdef CLASSIC_ZONE_CHECK
+	struct classic_zone_master published_m[CLASSIC_ZONE_MASTERS];
+#endif
 };
 
 struct classic_zone_warning {
