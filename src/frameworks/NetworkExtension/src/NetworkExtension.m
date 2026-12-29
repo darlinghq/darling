@@ -140,3 +140,219 @@ NSErrorDomain const NEHotspotConfigurationErrorDomain = @"NEHotspotConfiguration
 }
 
 @end
+
+// Personal VPN preferences are kept in memory per process; starting a tunnel fails with NEVPNErrorDomain
+// because Darling does not manage host network tunnels.
+
+NSErrorDomain const NEVPNErrorDomain = @"NEVPNErrorDomain";
+NSNotificationName const NEVPNStatusDidChangeNotification = @"com.apple.networkextension.statuschanged";
+NSNotificationName const NEVPNConfigurationChangeNotification = @"com.apple.networkextension.app-configuration-changed";
+
+@implementation NEProxyServer
+
++ (BOOL)supportsSecureCoding { return YES; }
+
+- (instancetype)initWithAddress:(NSString *)address port:(NSInteger)port
+{
+	if (!(self = [super init]))
+		return nil;
+	_address = [address copy];
+	_port = port;
+	return self;
+}
+
+- (instancetype)initWithCoder:(NSCoder *)coder
+{
+	NSString *addr = [coder decodeObjectOfClass:[NSString class] forKey:@"address"] ?: @"";
+	if (!(self = [self initWithAddress:addr port:[coder decodeIntegerForKey:@"port"]]))
+		return nil;
+	_authenticationRequired = [coder decodeBoolForKey:@"authenticationRequired"];
+	_username = [[coder decodeObjectOfClass:[NSString class] forKey:@"username"] copy];
+	_password = [[coder decodeObjectOfClass:[NSString class] forKey:@"password"] copy];
+	return self;
+}
+
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+	[coder encodeObject:_address forKey:@"address"];
+	[coder encodeInteger:_port forKey:@"port"];
+	[coder encodeBool:_authenticationRequired forKey:@"authenticationRequired"];
+	[coder encodeObject:_username forKey:@"username"];
+	[coder encodeObject:_password forKey:@"password"];
+}
+
+- (id)copyWithZone:(NSZone *)zone
+{
+	NEProxyServer *copy = [[NEProxyServer allocWithZone:zone] initWithAddress:_address port:_port];
+	copy.authenticationRequired = _authenticationRequired;
+	copy.username = _username;
+	copy.password = _password;
+	return copy;
+}
+
+@end
+
+@implementation NEProxySettings
+
++ (BOOL)supportsSecureCoding { return YES; }
+
+- (instancetype)initWithCoder:(NSCoder *)coder
+{
+	if (!(self = [super init]))
+		return nil;
+	NSSet *strArray = [NSSet setWithObjects:[NSArray class], [NSString class], nil];
+	_autoProxyConfigurationEnabled = [coder decodeBoolForKey:@"autoProxyConfigurationEnabled"];
+	_proxyAutoConfigurationURL = [[coder decodeObjectOfClass:[NSURL class] forKey:@"proxyAutoConfigurationURL"] copy];
+	_proxyAutoConfigurationJavaScript = [[coder decodeObjectOfClass:[NSString class] forKey:@"proxyAutoConfigurationJavaScript"] copy];
+	_HTTPEnabled = [coder decodeBoolForKey:@"HTTPEnabled"];
+	_HTTPServer = [[coder decodeObjectOfClass:[NEProxyServer class] forKey:@"HTTPServer"] copy];
+	_HTTPSEnabled = [coder decodeBoolForKey:@"HTTPSEnabled"];
+	_HTTPSServer = [[coder decodeObjectOfClass:[NEProxyServer class] forKey:@"HTTPSServer"] copy];
+	_excludeSimpleHostnames = [coder decodeBoolForKey:@"excludeSimpleHostnames"];
+	_exceptionList = [[coder decodeObjectOfClasses:strArray forKey:@"exceptionList"] copy];
+	_matchDomains = [[coder decodeObjectOfClasses:strArray forKey:@"matchDomains"] copy];
+	return self;
+}
+
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+	[coder encodeBool:_autoProxyConfigurationEnabled forKey:@"autoProxyConfigurationEnabled"];
+	[coder encodeObject:_proxyAutoConfigurationURL forKey:@"proxyAutoConfigurationURL"];
+	[coder encodeObject:_proxyAutoConfigurationJavaScript forKey:@"proxyAutoConfigurationJavaScript"];
+	[coder encodeBool:_HTTPEnabled forKey:@"HTTPEnabled"];
+	[coder encodeObject:_HTTPServer forKey:@"HTTPServer"];
+	[coder encodeBool:_HTTPSEnabled forKey:@"HTTPSEnabled"];
+	[coder encodeObject:_HTTPSServer forKey:@"HTTPSServer"];
+	[coder encodeBool:_excludeSimpleHostnames forKey:@"excludeSimpleHostnames"];
+	[coder encodeObject:_exceptionList forKey:@"exceptionList"];
+	[coder encodeObject:_matchDomains forKey:@"matchDomains"];
+}
+
+- (id)copyWithZone:(NSZone *)zone
+{
+	NEProxySettings *copy = [[NEProxySettings allocWithZone:zone] init];
+	copy.autoProxyConfigurationEnabled = _autoProxyConfigurationEnabled;
+	copy.proxyAutoConfigurationURL = _proxyAutoConfigurationURL;
+	copy.proxyAutoConfigurationJavaScript = _proxyAutoConfigurationJavaScript;
+	copy.HTTPEnabled = _HTTPEnabled;
+	copy.HTTPServer = _HTTPServer;
+	copy.HTTPSEnabled = _HTTPSEnabled;
+	copy.HTTPSServer = _HTTPSServer;
+	copy.excludeSimpleHostnames = _excludeSimpleHostnames;
+	copy.exceptionList = _exceptionList;
+	copy.matchDomains = _matchDomains;
+	return copy;
+}
+
+@end
+
+@implementation NEOnDemandRule {
+@protected
+	NEOnDemandRuleAction _action;
+}
+
++ (BOOL)supportsSecureCoding { return YES; }
+
+- (NEOnDemandRuleAction)action { return _action; }
+
+- (instancetype)initWithCoder:(NSCoder *)coder
+{
+	if (!(self = [self init]))
+		return nil;
+	NSSet *strArray = [NSSet setWithObjects:[NSArray class], [NSString class], nil];
+	if ([coder containsValueForKey:@"action"]) {
+		NSInteger decoded = [coder decodeIntegerForKey:@"action"];
+		if (decoded != 0)
+			_action = decoded;
+	}
+	_DNSSearchDomainMatch = [[coder decodeObjectOfClasses:strArray forKey:@"DNSSearchDomainMatch"] copy];
+	_DNSServerAddressMatch = [[coder decodeObjectOfClasses:strArray forKey:@"DNSServerAddressMatch"] copy];
+	_interfaceTypeMatch = [coder decodeIntegerForKey:@"interfaceTypeMatch"];
+	_SSIDMatch = [[coder decodeObjectOfClasses:strArray forKey:@"SSIDMatch"] copy];
+	_probeURL = [[coder decodeObjectOfClass:[NSURL class] forKey:@"probeURL"] copy];
+	return self;
+}
+
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+	[coder encodeInteger:_action forKey:@"action"];
+	[coder encodeObject:_DNSSearchDomainMatch forKey:@"DNSSearchDomainMatch"];
+	[coder encodeObject:_DNSServerAddressMatch forKey:@"DNSServerAddressMatch"];
+	[coder encodeInteger:_interfaceTypeMatch forKey:@"interfaceTypeMatch"];
+	[coder encodeObject:_SSIDMatch forKey:@"SSIDMatch"];
+	[coder encodeObject:_probeURL forKey:@"probeURL"];
+}
+
+- (id)copyWithZone:(NSZone *)zone
+{
+	NEOnDemandRule *copy = [[[self class] allocWithZone:zone] init];
+	copy->_action = _action;
+	copy.DNSSearchDomainMatch = _DNSSearchDomainMatch;
+	copy.DNSServerAddressMatch = _DNSServerAddressMatch;
+	copy.interfaceTypeMatch = _interfaceTypeMatch;
+	copy.SSIDMatch = _SSIDMatch;
+	copy.probeURL = _probeURL;
+	return copy;
+}
+
+@end
+
+@implementation NEOnDemandRuleConnect
+- (instancetype)init
+{
+	if ((self = [super init]))
+		_action = NEOnDemandRuleActionConnect;
+	return self;
+}
+@end
+
+@implementation NEOnDemandRuleDisconnect
+- (instancetype)init
+{
+	if ((self = [super init]))
+		_action = NEOnDemandRuleActionDisconnect;
+	return self;
+}
+@end
+
+@implementation NEOnDemandRuleIgnore
+- (instancetype)init
+{
+	if ((self = [super init]))
+		_action = NEOnDemandRuleActionIgnore;
+	return self;
+}
+@end
+
+@implementation NEOnDemandRuleEvaluateConnection
+
+- (instancetype)init
+{
+	if ((self = [super init]))
+		_action = NEOnDemandRuleActionEvaluateConnection;
+	return self;
+}
+
+- (instancetype)initWithCoder:(NSCoder *)coder
+{
+	if (!(self = [super initWithCoder:coder]))
+		return nil;
+	NSSet *classes = [NSSet setWithObjects:[NSArray class], [NSString class], [NSURL class], [NSDictionary class], nil];
+	_connectionRules = [[coder decodeObjectOfClasses:classes forKey:@"connectionRules"] copy];
+	return self;
+}
+
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+	[super encodeWithCoder:coder];
+	[coder encodeObject:_connectionRules forKey:@"connectionRules"];
+}
+
+- (id)copyWithZone:(NSZone *)zone
+{
+	NEOnDemandRuleEvaluateConnection *copy = [super copyWithZone:zone];
+	copy.connectionRules = _connectionRules;
+	return copy;
+}
+
+@end
