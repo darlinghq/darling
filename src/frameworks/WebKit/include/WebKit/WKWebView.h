@@ -174,6 +174,7 @@ typedef NS_OPTIONS(NSUInteger, WKWebViewDataType) {
 
 @end
 
+#if !defined(DARLING_WEBKIT_UIKIT) && !TARGET_OS_MACCATALYST && !TARGET_OS_IPHONE
 @interface WKWebView (WKIBActions)
 
 - (IBAction)goBack:(nullable id)sender;
@@ -183,5 +184,6 @@ typedef NS_OPTIONS(NSUInteger, WKWebViewDataType) {
 - (IBAction)stopLoading:(nullable id)sender;
 
 @end
+#endif
 
 NS_ASSUME_NONNULL_END

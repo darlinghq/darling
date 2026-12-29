@@ -1,5 +1,11 @@
 // Copyright (C) 2026 Lubos Dolezel
 
+#ifdef DARLING_WEBKIT_UIKIT
+#import <UIKit/UIColor.h>
+#else
+#import <AppKit/AppKit.h>
+#endif
+#import <WebKit/WebKit.h>
 #import <WebKit/WKContentRuleList.h>
 #import <WebKit/WKContentRuleListStore.h>
 #import <WebKit/WKError.h>
@@ -7,6 +13,7 @@
 #import <WebKit/WKHTTPCookieStore.h>
 #import <WebKit/WKWebExtensionMatchPattern.h>
 #import <WebKit/WKWebViewConfiguration.h>
+#import <WebKit/WKWebView.h>
 #import <WebKit/WKWebsiteDataRecord.h>
 #include <stdio.h>
 
@@ -41,6 +48,29 @@ static void testValueObjects(void)
 	WKWebViewConfiguration *configuration = [WKWebViewConfiguration new];
 	check(configuration.allowsAirPlayForMediaPlayback && !configuration.suppressesIncrementalRendering,
 	      "configuration starts with documented defaults");
+	check(configuration.upgradeKnownHostsToHTTPS && configuration.writingToolsBehavior == 0
+	      && configuration.preferences.javaScriptEnabled && !configuration.preferences.elementFullscreenEnabled,
+	      "settings start as macOS has them");
+#ifdef DARLING_WEBKIT_UIKIT
+	check([configuration.applicationNameForUserAgent isEqualToString:@"Mobile/15E148"]
+	      && configuration.mediaTypesRequiringUserActionForPlayback == WKAudiovisualMediaTypeAudio
+	      && configuration.allowsInlineMediaPlayback && configuration.selectionGranularity == WKSelectionGranularityDynamic
+	      && !configuration.preferences.javaScriptCanOpenWindowsAutomatically
+	      && configuration.preferences.inactiveSchedulingPolicy == WKInactiveSchedulingPolicyNone,
+	      "settings start as a Mac Catalyst program has them");
+#else
+	check(!configuration.applicationNameForUserAgent && configuration.preferences.javaScriptCanOpenWindowsAutomatically
+	      && configuration.mediaTypesRequiringUserActionForPlayback == WKAudiovisualMediaTypeNone
+	      && configuration.preferences.inactiveSchedulingPolicy == WKInactiveSchedulingPolicySuspend,
+	      "settings start as a macOS program has them");
+#endif
+	WKWebView *view = [[WKWebView alloc] initWithFrame:CGRectMake(0, 0, 120, 80) configuration:configuration];
+	CGColorRef under = view.underPageBackgroundColor.CGColor;
+	const CGFloat *parts = CGColorGetComponents(under);
+	check(CGColorGetNumberOfComponents(under) == 4 && parts[0] == 1 && parts[1] == 1 && parts[2] == 1 && parts[3] == 1
+	      && !view.themeColor, "a view without a page is white and has no theme color");
+	check([view.customUserAgent isEqualToString:@""] && [view.title isEqualToString:@""] && !view.URL
+	      && view.pageZoom == 1 && view.allowsLinkPreview, "a view without a page starts as macOS has it");
 	configuration.preferences.minimumFontSize = 21;
 	configuration.applicationNameForUserAgent = @"Test";
 	configuration.suppressesIncrementalRendering = YES;
@@ -115,7 +145,8 @@ static void testCookies(void)
 	}];
 	check(!done, "setting a cookie completes asynchronously");
 	waitFor(^BOOL { return done; });
-	check(observer.changes == 1, "setting the cookie changed the store once");
+	// macOS may tell the observer after the completion handler, and does not promise one call a change.
+	waitFor(^BOOL { return observer.changes > 0; });
 	done = NO;
 	[store getAllCookies:^(NSArray<NSHTTPCookie *> *cookies) {
 		check(cookies.count == 1 && [cookies.firstObject.name isEqualToString:@"k"], "the cookie can be read back");
@@ -131,6 +162,7 @@ static void testCookies(void)
 		}];
 	waitFor(^BOOL { return done; });
 	[store removeObserver:observer];
+	NSUInteger changes = observer.changes;
 	done = NO;
 	[store deleteCookie:cookie completionHandler:^{
 		[store getAllCookies:^(NSArray<NSHTTPCookie *> *cookies) {
@@ -139,7 +171,7 @@ static void testCookies(void)
 		}];
 	}];
 	waitFor(^BOOL { return done; });
-	check(observer.changes == 1, "a removed observer receives no more notifications");
+	check(observer.changes == changes, "a removed observer receives no more notifications");
 }
 
 static void testRuleLists(void)

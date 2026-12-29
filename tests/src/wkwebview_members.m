@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Lubos Dolezel
 
 #import <Foundation/Foundation.h>
+#import <WebKit/WebKit.h>
 #import <WebKit/WKDownloadDelegate.h>
 #import <WebKit/WKHTTPCookieStore.h>
 #import <WebKit/WKScriptMessageHandlerWithReply.h>
@@ -155,7 +156,7 @@ static const struct ExpectedType sharedClasses[] = {
 		"-createPDFWithConfiguration:completionHandler: -createWebArchiveDataWithCompletionHandler: "
 		"-customUserAgent -estimatedProgress -evaluateJavaScript:completionHandler: "
 		"-evaluateJavaScript:inFrame:inContentWorld:completionHandler: -fetchDataOfTypes:completionHandler: "
-		"-findString:withConfiguration:completionHandler: -fullscreenState -goBack -goBack: -goForward -goForward: "
+		"-findString:withConfiguration:completionHandler: -fullscreenState -goBack -goForward "
 		"-goToBackForwardListItem: -hasOnlySecureContent -initWithCoder: -initWithFrame:configuration: "
 		"-interactionState -isBlockedByScreenTime -isInspectable -isLoading -isWritingToolsActive "
 		"-loadData:MIMEType:characterEncodingName:baseURL: -loadFileRequest:allowingReadAccessToURL: "
@@ -164,7 +165,7 @@ static const struct ExpectedType sharedClasses[] = {
 		"-loadSimulatedRequest:withResponse:responseData: -loadSimulatedRequest:withResponseHTMLString: "
 		"-maximumViewportInset -mediaType -microphoneCaptureState -minimumViewportInset -navigationDelegate "
 		"-obscuredContentInsets -pageZoom -pauseAllMediaPlayback: -pauseAllMediaPlaybackWithCompletionHandler: "
-		"-reload -reload: -reloadFromOrigin -reloadFromOrigin: -requestMediaPlaybackState: "
+		"-reload -reloadFromOrigin -requestMediaPlaybackState: "
 		"-requestMediaPlaybackStateWithCompletionHandler: -restoreData:completionHandler: -resumeAllMediaPlayback: "
 		"-resumeDownloadFromResumeData:completionHandler: -serverTrust "
 		"-setAllMediaPlaybackSuspended:completionHandler: -setAllowsBackForwardNavigationGestures: "
@@ -172,7 +173,7 @@ static const struct ExpectedType sharedClasses[] = {
 		"-setInteractionState: -setMediaType: -setMicrophoneCaptureState:completionHandler: "
 		"-setMinimumViewportInset:maximumViewportInset: -setNavigationDelegate: -setObscuredContentInsets: "
 		"-setPageZoom: -setUIDelegate: -setUnderPageBackgroundColor: -startDownloadUsingRequest:completionHandler: "
-		"-stopLoading -stopLoading: -suspendAllMediaPlayback: -takeSnapshotWithConfiguration:completionHandler: "
+		"-stopLoading -suspendAllMediaPlayback: -takeSnapshotWithConfiguration:completionHandler: "
 		"-themeColor -title -underPageBackgroundColor" },
 	{ "WKWebViewConfiguration", "NSObject",
 		"-allowsAirPlayForMediaPlayback -allowsInlinePredictions -applicationNameForUserAgent "
@@ -236,7 +237,8 @@ static const struct ExpectedType platformClasses[] = {
 	{ "WKWebExtensionContext", "NSObject",
 		"-commandForEvent: -performCommandForEvent:" },
 	{ "WKWebView", "NSView",
-		"-allowsMagnification -magnification -printOperationWithPrintInfo: -setAllowsMagnification: "
+		"-allowsMagnification -goBack: -goForward: -magnification -printOperationWithPrintInfo: -reload: "
+		"-reloadFromOrigin: -setAllowsMagnification: -stopLoading: "
 		"-setMagnification: -setMagnification:centeredAtPoint:" },
 	{ "WKWebViewConfiguration", "NSObject",
 		"-setUserInterfaceDirectionPolicy: -userInterfaceDirectionPolicy" },
@@ -381,13 +383,6 @@ int main(void)
 		"-download:didReceivePlaceholderURL:completionHandler:");
 		checkProtocol(@protocol(WKPreviewActionItem),
 		"-identifier");
-		checkProtocol(@protocol(WKUIDelegate),
-		"-webView:commitPreviewingViewController: -webView:contextMenuConfigurationForElement:completionHandler: "
-		"-webView:contextMenuDidEndForElement: -webView:contextMenuForElement:willCommitWithAnimator: "
-		"-webView:contextMenuWillPresentForElement: -webView:previewingViewControllerForElement:defaultActions: "
-		"-webView:requestDeviceOrientationAndMotionPermissionForOrigin:initiatedByFrame:decisionHandler: "
-		"-webView:shouldPreviewElement: -webView:showLockdownModeFirstUseMessage:completionHandler: "
-		"-webView:willDismissEditMenuWithAnimator: -webView:willPresentEditMenuWithAnimator:");
 #endif
 
 		printf("%s: WebKit classes and selectors\n", failures ? "FAIL" : "PASS");

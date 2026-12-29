@@ -47,6 +47,13 @@
         _fraudulentWebsiteWarningEnabled = YES;
         _siteSpecificQuirksModeEnabled = YES;
         _textInteractionEnabled = YES;
+#ifdef DARLING_WEBKIT_UIKIT
+        // QUIRK: a Mac Catalyst program does not suspend inactive views. Observed on macOS
+        // 26.7.3 (black box). Test: tests/src/wkwebview_values.m.
+        if (@available(macOS 14.0, iOS 17.0, *)) {
+            _inactiveSchedulingPolicy = WKInactiveSchedulingPolicyNone;
+        }
+#endif
     }
     return self;
 }

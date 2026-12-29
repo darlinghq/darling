@@ -27,6 +27,10 @@
 @implementation WKWebViewConfiguration {
     NSMutableDictionary<NSString *, id <WKURLSchemeHandler>> *_schemeHandlers;
     BOOL _allowUniversalAccess;
+#ifdef DARLING_WEBKIT_UIKIT
+    // Only kept: selection is by character whatever it says.
+    WKSelectionGranularity _selectionGranularity;
+#endif
 }
 
 @synthesize processPool = _processPool;
@@ -54,14 +58,12 @@
         _showsSystemScreenTimeBlockingView = YES;
         _upgradeKnownHostsToHTTPS = YES;
 #ifdef DARLING_WEBKIT_UIKIT
+        // QUIRK: these Mac Catalyst defaults differ from the macOS ones and, for the user agent
+        // name, are not documented. Observed on macOS 26.7.3 (black box). Test:
+        // tests/src/wkwebview_values.m.
         _mediaTypesRequiringUserActionForPlayback = WKAudiovisualMediaTypeAudio;
-        _writingToolsBehavior = UIWritingToolsBehaviorLimited;
-#else
-        // This framework provides the setting on every supported deployment target.
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wunguarded-availability-new"
-        _writingToolsBehavior = NSWritingToolsBehaviorLimited;
-#pragma clang diagnostic pop
+        _allowsInlineMediaPlayback = YES;
+        _applicationNameForUserAgent = @"Mobile/15E148";
 #endif
         _schemeHandlers = [NSMutableDictionary new];
     }
@@ -93,6 +95,7 @@
     copy->_writingToolsBehavior = _writingToolsBehavior;
 #ifdef DARLING_WEBKIT_UIKIT
     copy->_dataDetectorTypes = _dataDetectorTypes;
+    copy->_selectionGranularity = _selectionGranularity;
     copy->_ignoresViewportScaleLimits = _ignoresViewportScaleLimits;
 #else
     copy->_userInterfaceDirectionPolicy = _userInterfaceDirectionPolicy;
@@ -105,8 +108,8 @@
 }
 
 #ifdef DARLING_WEBKIT_UIKIT
-- (WKSelectionGranularity)selectionGranularity { return WKSelectionGranularityCharacter; }
-- (void)setSelectionGranularity:(WKSelectionGranularity)granularity {}
+- (WKSelectionGranularity)selectionGranularity { return _selectionGranularity; }
+- (void)setSelectionGranularity:(WKSelectionGranularity)granularity { _selectionGranularity = granularity; }
 
 - (BOOL)mediaPlaybackRequiresUserAction {
     return _mediaTypesRequiringUserActionForPlayback == WKAudiovisualMediaTypeAll;

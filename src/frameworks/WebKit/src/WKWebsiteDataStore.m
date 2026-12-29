@@ -192,7 +192,8 @@ static NSURL *identifiedDirectory(NSUUID *identifier) {
             NSMutableDictionary<NSString *, NSMutableSet<NSString *> *> *domainsByName = [NSMutableDictionary dictionary];
             for (NSHTTPCookie *cookie in [_httpCookieStore _cookies]) {
                 NSString *domain = cookie.domain.lowercaseString;
-                // GUESS: use the cookie host when no public suffix service is available here.
+                // macOS names a record by the registrable domain (observed on 26.7.3). There is no
+                // public suffix list here, and a guess could group unrelated sites: use the host.
                 NSString *name = [domain hasPrefix:@"."] ? [domain substringFromIndex:1] : domain;
                 NSMutableSet *domains = domainsByName[name];
                 if (!domains) {

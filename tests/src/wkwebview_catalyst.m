@@ -96,6 +96,10 @@ int main(void)
 		check([scroll isKindOfClass:UIScrollView.class] && scroll.superview == view,
 		      "the view owns a UIKit scroll view");
 		check(CGRectEqualToRect(scroll.frame, view.bounds), "the scroll view fills the initial bounds");
+		check(!scroll.delegate && scroll.alwaysBounceVertical && scroll.bounces
+		      && scroll.contentInsetAdjustmentBehavior == UIScrollViewContentInsetAdjustmentAlways,
+		      "the scroll view starts with the values of a web view");
+		check(![view respondsToSelector:@selector(goBack:)], "Mac Catalyst has no action methods");
 		ScrollDelegate *scrollDelegate = [ScrollDelegate new];
 		scroll.delegate = scrollDelegate;
 		view.frame = CGRectMake(0, 0, 260, 145);

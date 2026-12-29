@@ -167,6 +167,8 @@ static void completeWithError(void (^handler)(NSError *), WKErrorCode code) {
 - (void)_setUpWithConfiguration:(WKWebViewConfiguration *)configuration {
     _configuration = [(configuration ?: [WKWebViewConfiguration new]) copy];
     _title = @"";
+    // macOS reads an empty string, not nil, before a user agent is set (observed on 26.7.3).
+    _customUserAgent = @"";
     _pendingHistoryItems = [NSMapTable weakToStrongObjectsMapTable];
     _allowsLinkPreview = YES;
     _pageZoom = 1.0;
@@ -176,7 +178,11 @@ static void completeWithError(void (^handler)(NSError *), WKErrorCode code) {
 #ifdef DARLING_WEBKIT_UIKIT
     CGRect viewport = (CGRect){CGPointZero, self.bounds.size};
     _scrollView = [[WKRUIKitScrollView alloc] initWithFrame:viewport];
-    _scrollView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    // QUIRK: the scroll view of a web view starts with these values, not those of a plain
+    // UIScrollView. Observed on macOS 26.7.3 (black box). Test: tests/src/wkwebview_catalyst.m.
+    _scrollView.contentInsetAdjustmentBehavior = UIScrollViewContentInsetAdjustmentAlways;
+    _scrollView.alwaysBounceVertical = YES;
+    _scrollView.backgroundColor = self.underPageBackgroundColor;
     [self addSubview:_scrollView];
 
     _pageView = [[WKRUIKitPageView alloc] initWithFrame:viewport host:self];
@@ -220,6 +226,7 @@ static void completeWithError(void (^handler)(NSError *), WKErrorCode code) {
 
 - (void)layoutSubviews {
     [super layoutSubviews];
+    _scrollView.frame = self.bounds;
     if ([_backend respondsToSelector:@selector(hostViewGeometryDidChange)]) {
         [(id<WKWebViewRemoteBackend>)_backend hostViewGeometryDidChange];
     }
@@ -609,8 +616,14 @@ static void completeWithError(void (^handler)(NSError *), WKErrorCode code) {
 }
 
 - (WKViewColor *)underPageBackgroundColor {
-    // GUESS: use an opaque white background when there is no document color.
-    return _underPageBackgroundColor ?: _pageBackgroundColor ?: [WKViewColor whiteColor];
+    // QUIRK: without a page the color is opaque white in sRGB. Observed on macOS 26.7.3 (black
+    // box). Test: tests/src/wkwebview_values.m.
+#ifdef DARLING_WEBKIT_UIKIT
+    WKViewColor *white = [WKViewColor colorWithRed:1 green:1 blue:1 alpha:1];
+#else
+    WKViewColor *white = [WKViewColor colorWithSRGBRed:1 green:1 blue:1 alpha:1];
+#endif
+    return _underPageBackgroundColor ?: _pageBackgroundColor ?: white;
 }
 
 - (void)setUnderPageBackgroundColor:(WKViewColor *)color {
@@ -674,6 +687,7 @@ static void completeWithError(void (^handler)(NSError *), WKErrorCode code) {
 }
 #endif
 
+#ifndef DARLING_WEBKIT_UIKIT
 #pragma mark - Actions
 
 - (IBAction)goBack:(id)sender {
@@ -695,6 +709,7 @@ static void completeWithError(void (^handler)(NSError *), WKErrorCode code) {
 - (IBAction)stopLoading:(id)sender {
     [self stopLoading];
 }
+#endif
 
 #pragma mark - WKWebViewBackendClient
 
