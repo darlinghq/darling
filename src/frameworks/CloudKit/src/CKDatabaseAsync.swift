@@ -136,6 +136,43 @@ extension CKDatabase {
     }
 }
 
+// The record zones asked for by ID, with one result per zone.
+@available(macOS 12.0, *)
+extension CKDatabase {
+    public func fetch(withRecordZoneIDs zoneIDs: [CKRecordZone.ID],
+                      completionHandler: @escaping (Result<[CKRecordZone.ID: Result<CKRecordZone, Error>], Error>) -> Void) {
+        let operation = CKFetchRecordZonesOperation(recordZoneIDs: zoneIDs)
+        operation.fetchRecordZonesCompletionBlock = { zones, error in
+            var partial: [AnyHashable: Error] = [:]
+            if let error {
+                let details = error as NSError
+                guard details.domain == CKErrorDomain, details.code == CKError.Code.partialFailure.rawValue else {
+                    completionHandler(.failure(error))
+                    return
+                }
+                partial = details.userInfo[CKPartialErrorsByItemIDKey] as? [AnyHashable: Error] ?? [:]
+            }
+            var results: [CKRecordZone.ID: Result<CKRecordZone, Error>] = [:]
+            for id in zoneIDs {
+                if let zone = zones?[id] {
+                    results[id] = .success(zone)
+                } else {
+                    results[id] = .failure(partial[id] ?? CKError(.internalError))
+                }
+            }
+            completionHandler(.success(results))
+        }
+        add(operation)
+    }
+
+    public func recordZones(for ids: [CKRecordZone.ID]) async throws
+        -> [CKRecordZone.ID: Result<CKRecordZone, Error>] {
+        try await withCheckedThrowingContinuation { continuation in
+            fetch(withRecordZoneIDs: ids) { continuation.resume(with: $0) }
+        }
+    }
+}
+
 private var queryResultKey: UInt8 = 0
 private var recordMatchedKey: UInt8 = 0
 

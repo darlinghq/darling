@@ -36,6 +36,10 @@ Boolean EqualString(ConstStr255Param str1, ConstStr255Param str2, Boolean caseSe
 // levels of TextOrder. itl2Handle is not used.
 short CompareText(const void* aPtr, const void* bPtr, short aLen, short bLen, Handle itl2Handle);
 short CompareString(ConstStr255Param aStr, ConstStr255Param bStr, Handle itl2Handle);
+#if !__LP64__
+short MacCompareString(ConstStr255Param aStr, ConstStr255Param bStr, Handle itl2Handle);
+short MacReplaceText(Handle baseText, Handle substitutionText, Str15 key);
+#endif
 
 // The order of two Pascal strings of the given scripts and languages, as TextOrder
 short StringOrder(ConstStr255Param aStr, ConstStr255Param bStr, ScriptCode aScript, ScriptCode bScript, LangCode aLang, LangCode bLang);

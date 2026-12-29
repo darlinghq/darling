@@ -77,6 +77,8 @@ static ItemCount availableEncodings(TextEncoding* out, ItemCount max)
 {
 	const TextEncoding all[] = {
 		kTextEncodingMacRoman, kTextEncodingWindowsLatin1, kTextEncodingISOLatin1, kTextEncodingUS_ASCII,
+		kTextEncodingISO_2022_JP, kTextEncodingShiftJIS, kTextEncodingEUC_JP,
+		CreateTextEncoding(kTextEncodingUnicodeDefault, kUnicodeNoSubset, kUnicodeUTF7Format),
 		CreateTextEncoding(kTextEncodingUnicodeDefault, kUnicodeNoSubset, kUnicodeUTF8Format),
 		CreateTextEncoding(kTextEncodingUnicodeDefault, kUnicodeNoSubset, kUnicodeUTF16Format),
 		CreateTextEncoding(kTextEncodingUnicodeDefault, kUnicodeNoSubset, kUnicodeUTF16BEFormat),
@@ -123,31 +125,20 @@ EXPORT OSStatus TECGetMailTextEncodings(RegionCode locale, TextEncoding availabl
 	return kTECMissingTableErr;
 }
 
-EXPORT OSStatus TECCreateSniffer(TECSnifferObjectRef* encodingSniffer, const TextEncoding testEncodings[], ItemCount numTextEncodings)
-{
-	if (encodingSniffer)
-		*encodingSniffer = nullptr;
-	return kTECMissingTableErr;
-}
-
-EXPORT OSStatus TECSniffTextEncoding(TECSnifferObjectRef encodingSniffer, ConstTextPtr inputBuffer, ByteCount inputBufferLength, TextEncoding testEncodings[], ItemCount numTextEncodings, ItemCount numErrsArray[], ItemCount maxErrs, ItemCount numFeaturesArray[], ItemCount maxFeatures)
-{
-	return paramErr;
-}
-
-EXPORT OSStatus TECDisposeSniffer(TECSnifferObjectRef encodingSniffer)
-{
-	return paramErr;
-}
-
-EXPORT OSStatus TECClearSnifferContextInfo(TECSnifferObjectRef encodingSniffer)
-{
-	return paramErr;
-}
 
 }
 
 // ---- Unicode type select ----
+
+#if !__LP64__
+EXPORT IndexToUCStringUPP NewIndexToUCStringUPP(IndexToUCStringProcPtr userRoutine) { return userRoutine; }
+EXPORT void DisposeIndexToUCStringUPP(IndexToUCStringUPP userUPP) { (void) userUPP; }
+EXPORT Boolean InvokeIndexToUCStringUPP(UInt32 index, void* listDataPtr, void* refcon, CFStringRef* outString,
+	UCTypeSelectOptions* tsOptions, IndexToUCStringUPP userUPP)
+{
+	return _MixedModeCallableProc(userUPP)(index, listDataPtr, refcon, outString, tsOptions);
+}
+#endif
 
 // Inference: the buffer is discarded when a key comes more than a second after the one before (the type-select timeout
 // is not documented in the header; the keyboard's initial key repeat delay is of that order).
@@ -388,6 +379,74 @@ EXPORT OSStatus UCDisposeTextBreakLocator(TextBreakLocatorRef* breakRef)
 	delete *breakRef;
 	*breakRef = nullptr;
 	return noErr;
+}
+
+}
+
+extern "C" {
+
+// QUIRK: the typed text and the items are ordered as the locale orders them, the case included ("b" before "B"), and the
+// result says where the typed text stands to the given one; a prefix is not "equal". Observed on Mac OS X 10.14.4 (i386,
+// tier 2). Test: carboncore_text_paths.
+EXPORT OSStatus UCTypeSelectCompare(UCTypeSelectRef ref, CFStringRef inText, UCTypeSelectCompareResult* result)
+{
+	if (!ref || !inText || !result || !CFStringGetLength(inText))
+		return paramErr;
+	std::lock_guard<std::mutex> guard(ref->lock);
+	if (CFStringGetLength(ref->buffer) == 0)
+		return kUCTSNoKeysAddedToObjectErr;
+	*result = CFStringCompare(ref->buffer, inText, kCFCompareLocalized);
+	return noErr;
+}
+
+// QUIRK: the walk goes from the given text to its neighbour in alphabetical order, whatever was typed: the first item after
+// it (or before it); at the end of the list the walk stays on the last (or first) item. Observed on Mac OS X 10.14.4 (i386,
+// tier 2). Test: carboncore_text_paths.
+EXPORT OSStatus UCTypeSelectWalkList(UCTypeSelectRef ref, CFStringRef currSelect, UCTSWalkDirection direction, UInt32 listSize,
+	void* listDataPtr, void* refcon, IndexToUCStringUPP userUPP, UInt32* closestItem)
+{
+	if (!ref || !userUPP || !closestItem || direction > kUCTSDirectionPrevious || !listSize
+		|| !currSelect || !CFStringGetLength(currSelect))
+		return paramErr;
+
+	const bool next = direction == kUCTSDirectionNext;
+	const CFStringCompareFlags flags = kCFCompareCaseInsensitive | kCFCompareLocalized;
+	// the closest item beyond the given text, and the one at the end of the order, for when nothing is beyond it
+	CFStringRef beyond = nullptr, end = nullptr;
+	UInt32 beyondIndex = 0, endIndex = 0;
+	auto take = [](CFStringRef& best, UInt32& bestIndex, CFStringRef item, UInt32 index) {
+		CFRetain(item);
+		if (best)
+			CFRelease(best);
+		best = item;
+		bestIndex = index;
+	};
+	for (UInt32 i = 0; i < listSize; ++i)
+	{
+		CFStringRef item = nullptr;
+		UCTypeSelectOptions options = 0;
+		if (!_MixedModeCallableProc(userUPP)(i, listDataPtr, refcon, &item, &options) || !item)
+			break;
+		const CFComparisonResult towardsEnd = next ? kCFCompareGreaterThan : kCFCompareLessThan;
+		const CFComparisonResult towardsStart = next ? kCFCompareLessThan : kCFCompareGreaterThan;
+		if (!end || CFStringCompare(item, end, flags) == towardsEnd)
+			take(end, endIndex, item, i);
+		if (CFStringCompare(item, currSelect, flags) == towardsEnd
+			&& (!beyond || CFStringCompare(item, beyond, flags) == towardsStart))
+			take(beyond, beyondIndex, item, i);
+		if (options & kUCTSOptionsReleaseStringMask)
+			CFRelease(item);
+	}
+	OSStatus status = noErr;
+	if (!end)
+		status = kUCTSSearchListErr;
+	else
+		*closestItem = beyond ? beyondIndex : endIndex;
+	if (beyond)
+		CFRelease(beyond);
+	if (end)
+		CFRelease(end);
+	return status;
 }
 
 }
