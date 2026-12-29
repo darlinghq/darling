@@ -5102,7 +5102,7 @@ endif()
 
 # OpenGL: single-buffered contexts on windows
 darling_guest_test(opengl_single_buffer DISPLAY LIBRARIES Carbon AGL OpenGL)
-darling_guest_test(opengl_single_buffer_view DISPLAY LIBRARIES AppKit OpenGL)
+darling_guest_test(opengl_single_buffer_view DISPLAY LIBRARIES AppKit OpenGL CoreFoundation)
 if (DARLING_PPC AND TARGET AGL_ppc)
 	darling_ppc_executable(opengl_single_buffer_ppc
 		SOURCES opengl_single_buffer.c
