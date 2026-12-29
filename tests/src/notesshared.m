@@ -1,4 +1,4 @@
-// CFLAGS: -Isrc/private-frameworks/NotesShared/include -fno-objc-arc -Wall -Wextra -framework Foundation -F/System/Library/PrivateFrameworks -framework NotesShared -framework CoreData -lobjc
+// CFLAGS: -Isrc/private-frameworks/NotesShared/include -fno-objc-arc -fblocks -Wall -Wextra -framework Foundation -F/System/Library/PrivateFrameworks -framework NotesShared -framework CoreData -lobjc
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Copyright (C) 2026 Darling Developers */
 
@@ -51,11 +51,50 @@ static void checkMethods(void)
 	expect([ICNoteContext sharedContext] == context, "shared note context");
 	expect([ICNoteContext hasSharedContext], "hasSharedContext true after start");
 	expect([context managedObjectContext] == nil, "no managed object context yet");
-	expect([context workerManagedObjectContext] == nil, "no worker managed object context yet");
+	NSManagedObjectContext *workerCtx = [context workerManagedObjectContext];
+	expect(workerCtx != nil && [workerCtx isKindOfClass:[NSManagedObjectContext class]]
+	    && [workerCtx concurrencyType] == NSPrivateQueueConcurrencyType
+	    && [workerCtx persistentStoreCoordinator] == nil
+	    && workerCtx == [context workerManagedObjectContext], "empty private-queue worker managed object context");
+	__block BOOL ranOnWorker = NO;
+	[workerCtx performBlockAndWait:^{
+		ranOnWorker = YES;
+	}];
+	expect(ranOnWorker, "worker context executes performBlockAndWait:");
+	ICNoteContext *standaloneNoteCtx = [[ICNoteContext alloc] init];
+	expect([standaloneNoteCtx workerManagedObjectContext] != nil && [standaloneNoteCtx workerManagedObjectContext] != workerCtx, "standalone note context has its own worker context");
+	[standaloneNoteCtx release];
+	__block int willSaveCount = 0;
+	id willSaveObs = [[NSNotificationCenter defaultCenter] addObserverForName:NSManagedObjectContextWillSaveNotification
+	    object:workerCtx queue:nil usingBlock:^(NSNotification *note) {
+		(void)note;
+		++willSaveCount;
+	}];
+	expect([workerCtx ic_save] && willSaveCount == 0, "ic_save returns YES without saving when context has no changes");
+	[[NSNotificationCenter defaultCenter] removeObserver:willSaveObs];
+	NSEntityDescription *saveEntity = [[[NSEntityDescription alloc] init] autorelease];
+	[saveEntity setName:@"ICSaveTestEntity"];
+	[saveEntity setManagedObjectClassName:@"NSManagedObject"];
+	NSManagedObjectModel *saveModel = [[[NSManagedObjectModel alloc] init] autorelease];
+	[saveModel setEntities:[NSArray arrayWithObject:saveEntity]];
+	NSPersistentStoreCoordinator *saveCoord = [[[NSPersistentStoreCoordinator alloc] initWithManagedObjectModel:saveModel] autorelease];
+	expect([saveCoord addPersistentStoreWithType:NSInMemoryStoreType configuration:nil URL:nil options:nil error:NULL] != nil, "in-memory store for ic_save test");
+	NSManagedObjectContext *backedCtx = [[[NSManagedObjectContext alloc] initWithConcurrencyType:NSMainQueueConcurrencyType] autorelease];
+	[backedCtx setPersistentStoreCoordinator:saveCoord];
+	NSManagedObject *insertedBacked = [[[NSManagedObject alloc] initWithEntity:saveEntity insertIntoManagedObjectContext:backedCtx] autorelease];
+	expect(insertedBacked != nil && [backedCtx hasChanges], "backed context has pending insert");
+	expect([backedCtx ic_save] && ![backedCtx hasChanges], "ic_save commits dirty backed context and clears hasChanges");
+	NSManagedObjectContext *unbackedCtx = [[[NSManagedObjectContext alloc] initWithConcurrencyType:NSMainQueueConcurrencyType] autorelease];
+	NSManagedObject *insertedUnbacked = [[[NSManagedObject alloc] initWithEntity:saveEntity insertIntoManagedObjectContext:unbackedCtx] autorelease];
+	expect(insertedUnbacked != nil && [unbackedCtx hasChanges], "unbacked context has pending insert");
+	expect(![unbackedCtx ic_save], "ic_save returns NO for dirty context without store");
+	expect([context persistentContainer] == nil, "no persistent container");
 	expect([context databaseOpenError] == nil, "no database open error");
 	expect([context primaryICloudACAccount] == nil, "no primary iCloud account");
+	[ICNoteContext markOldTrashedNotesForDeletionInContext:workerCtx];
 	ICAuthenticationState *authState = [ICAuthenticationState sharedState];
 	expect(authState != nil && authState == [ICAuthenticationState sharedState], "authentication state");
+	[authState extendDeauthenticationTimer];
 	NSArray *modes = [NSArray arrayWithObject:NSDefaultRunLoopMode];
 	[authState setDeauthenticationTimerRunLoopModes:modes];
 	expect([authState valueForKey:@"deauthenticationTimerRunLoopModes"] == modes, "run loop modes kept");
@@ -101,8 +140,60 @@ static void checkMethods(void)
 	expect([cloudConfig launchTaskMaxRetries] == 3, "positive launch task retry limit");
 	[ICCloudConfiguration loadSharedConfigurationWithCompletionHandler:nil];
 	expect([ICCloudSyncingObject temporaryAssetDirectoryURL] == nil, "no temporary asset directory");
+	expect(![ICCloudSyncingObject hasAnySharedObjectInContext:workerCtx], "no shared objects");
+	NSPredicate *visiblePred = [ICCloudSyncingObject predicateForVisibleObjects];
+	NSPredicate *pwPred = [ICCloudSyncingObject predicateForPasswordProtectedObjects];
+	NSPredicate *unmarkedPred = [ICCloudSyncingObject predicateForUnmarkedForDeletionObjects];
+	NSPredicate *paperPred = [ICAttachment predicateForAllPaperKitBackedAttachments];
+	expect(visiblePred != nil && [visiblePred evaluateWithObject:nil], "predicateForVisibleObjects is true predicate");
+	expect(pwPred != nil && ![pwPred evaluateWithObject:nil], "predicateForPasswordProtectedObjects is false predicate");
+	expect(unmarkedPred != nil && [unmarkedPred evaluateWithObject:nil], "predicateForUnmarkedForDeletionObjects is true predicate");
+	expect(paperPred != nil && ![paperPred evaluateWithObject:nil], "predicateForAllPaperKitBackedAttachments is false predicate");
+	expect([ICFolder predicateForVisibleObjects] != nil && [ICMedia predicateForVisibleObjects] != nil && [ICAttachment predicateForVisibleObjects] != nil, "subclasses inherit predicateForVisibleObjects");
 	expect([[ICAccount allActiveAccountsInContext:nil] isEqual:[NSArray array]], "no active accounts");
+	expect([[ICAccount allActiveCloudKitAccountsInContext:workerCtx] isEqual:[NSArray array]], "no active CloudKit accounts");
+	expect([ICAccount cloudKitAccountInContext:workerCtx] == nil, "no CloudKit account object");
 	expect(![ICAccount isCloudKitAccountAvailable], "no CloudKit account");
+	expect([[ICNote notesMatchingPredicate:visiblePred context:workerCtx] isEqual:[NSArray array]], "no matching notes");
+	expect([[ICAttachment attachmentsMatchingPredicate:visiblePred context:workerCtx] isEqual:[NSArray array]], "no matching attachments");
+	expect([[ICInlineAttachment attachmentsMatchingPredicate:visiblePred context:workerCtx] isEqual:[NSArray array]], "no matching inline attachments");
+	expect([[ICLegacyTombstone ic_objectsMatchingPredicate:visiblePred context:workerCtx] isEqual:[NSArray array]], "no legacy tombstones");
+	expect([[ICNote ic_objectsMatchingPredicate:visiblePred context:workerCtx] isEqual:[NSArray array]], "no ic_objectsMatchingPredicate notes");
+	expect([[ICFolder ic_objectsMatchingPredicate:visiblePred context:workerCtx] isEqual:[NSArray array]], "no ic_objectsMatchingPredicate folders");
+	expect([[ICCloudSyncingObject ic_objectsMatchingPredicate:visiblePred context:workerCtx] isEqual:[NSArray array]], "no ic_objectsMatchingPredicate cloud objects");
+	expect([[ICNote ic_objectIDsMatchingPredicate:visiblePred context:workerCtx] isEqual:[NSArray array]], "no note objectIDs");
+	expect([[ICAttachment ic_objectIDsMatchingPredicate:visiblePred sortDescriptors:nil context:workerCtx] isEqual:[NSArray array]], "no attachment objectIDs");
+	expect([[ICNote ic_objectIDsMatchingPredicate:visiblePred sortDescriptors:nil context:workerCtx] isEqual:[NSArray array]], "no sorted note objectIDs");
+	BOOL hashtagSentinel = YES;
+	[ICHashtag regenerateStandardizedContentForAllHashtagsInContext:workerCtx hasChanges:&hashtagSentinel];
+	expect(hashtagSentinel == YES, "hashtag regeneration does not dereference hasChanges");
+	[ICHashtag regenerateStandardizedContentForAllHashtagsInContext:workerCtx hasChanges:(void *)0x1];
+	[ICHashtag regenerateStandardizedContentForAllHashtagsInContext:workerCtx hasChanges:NULL];
+	__block int enumCalls = 0;
+	void (^countBlock)(id, BOOL *) = ^(id obj, BOOL *stop) {
+		(void)obj;
+		(void)stop;
+		++enumCalls;
+	};
+	[ICMedia enumerateMediaInContext:workerCtx batchSize:10 saveAfterBatch:NO usingBlock:countBlock];
+	[ICAttachmentPreviewImage enumerateAttachmentPreviewImagesInContext:workerCtx batchSize:10 saveAfterBatch:NO usingBlock:countBlock];
+	[ICAttachment enumerateAttachmentsInContext:workerCtx batchSize:10 visibleOnly:YES saveAfterBatch:NO usingBlock:countBlock];
+	[ICInlineAttachment enumerateInlineAttachmentsInContext:workerCtx typeUTI:nil tokenContentIdentifier:nil batchSize:10 visibleOnly:YES saveAfterBatch:NO usingBlock:countBlock];
+	[ICNote enumerateNotesInContext:workerCtx batchSize:10 visibleOnly:YES saveAfterBatch:NO usingBlock:countBlock];
+	[ICMedia ic_enumerateObjectsMatchingPredicate:visiblePred sortDescriptors:nil relationshipKeyPathsForPrefetching:nil context:workerCtx batchSize:10 saveAfterBatch:NO usingBlock:countBlock];
+	[ICAttachment ic_enumerateObjectsMatchingPredicate:visiblePred sortDescriptors:nil relationshipKeyPathsForPrefetching:nil context:workerCtx batchSize:10 saveAfterBatch:NO usingBlock:countBlock];
+	[ICNote enumerateAllCloudObjectsInContext:workerCtx predicate:visiblePred sortDescriptors:nil relationshipKeyPathsForPrefetching:nil batchSize:10 saveAfterBatch:NO usingBlock:countBlock];
+	expect(enumCalls == 0, "empty enumeration helpers do not invoke block");
+	[ICAttachmentModel deletePreviewItemHardLinkURLsWithContext:workerCtx];
+	trackedDeallocated = 0;
+	TrackedObject *updaterCtx = [[TrackedObject alloc] init];
+	ICParticipantUpdater *updater = [[ICParticipantUpdater alloc] initWithManagedObjectContext:(NSManagedObjectContext *)updaterCtx];
+	[updaterCtx release];
+	expect(updater != nil && [updater valueForKey:@"managedObjectContext"] == updaterCtx && trackedDeallocated == 0, "participant updater retains context");
+	[updater release];
+	expect(trackedDeallocated == 1, "participant updater releases context on dealloc");
+	ICParticipantUpdater *nilUpdater = [[[ICParticipantUpdater alloc] initWithManagedObjectContext:nil] autorelease];
+	expect(nilUpdater != nil && [nilUpdater valueForKey:@"managedObjectContext"] == nil, "participant updater handles nil context");
 	expect([ICDeviceMigrationState deviceMigrationStateWithDeviceIdentifier:@"d" context:nil] == nil, "no device migration state");
 	expect([[ICDeviceMigrationState deviceMigrationStatesByAccountIDInContext:nil] isEqual:[NSDictionary dictionary]], "no migration states by account");
 	[ICMigrationUtilities fetchAndSetMigrationStateForAccountID:@"a" withCompletionHandler:nil];
