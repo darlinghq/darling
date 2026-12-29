@@ -1639,7 +1639,7 @@ darling_guest_test(agl_surface_texture DISPLAY LIBRARIES Carbon AGL OpenGL)
 darling_guest_test(agl_renderer_info DISPLAY LIBRARIES Carbon AGL OpenGL)
 
 # OpenGL: i386 and PowerPC programs find the same renderer as x86_64 ones
-if (TARGET OpenGL_i386)
+if ("i386" IN_LIST DARLING_ARCHS AND "x86_64" IN_LIST DARLING_ARCHS)
 	set(cgl_renderer_programs "")
 	foreach(arch x86_64 i386)
 		add_darling_executable(cgl_renderer_accelerated_${arch} ARCHS ${arch}
