@@ -103,7 +103,55 @@
 
 @end
 
+@implementation PHPickerUpdateConfiguration
+
++ (BOOL)supportsSecureCoding { return YES; }
+
+- (instancetype)init
+{
+	if (!(self = [super init]))
+		return nil;
+	_selectionLimit = 1;
+	_edgesWithoutContentMargins = NSDirectionalRectEdgeAll;
+	return self;
+}
+
+- (instancetype)initWithCoder:(NSCoder *)coder
+{
+	if (!(self = [super init]))
+		return nil;
+	_selectionLimit = [coder decodeIntegerForKey: @"selectionLimit"];
+	_edgesWithoutContentMargins = (NSDirectionalRectEdge)[coder decodeIntegerForKey: @"edgesWithoutContentMargins"];
+	return self;
+}
+
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+	[coder encodeInteger: _selectionLimit forKey: @"selectionLimit"];
+	[coder encodeInteger: (NSInteger)_edgesWithoutContentMargins forKey: @"edgesWithoutContentMargins"];
+}
+
+- (id)copyWithZone:(NSZone *)zone
+{
+	PHPickerUpdateConfiguration *copy = [[PHPickerUpdateConfiguration allocWithZone: zone] init];
+	copy.selectionLimit = _selectionLimit;
+	copy.edgesWithoutContentMargins = _edgesWithoutContentMargins;
+	return copy;
+}
+
+@end
+
 @implementation PHPickerResult
+
+- (instancetype)_initWithItemProvider:(NSItemProvider *)itemProvider assetIdentifier:(NSString *)assetIdentifier
+{
+	if (!(self = [super init]))
+		return nil;
+	_itemProvider = itemProvider;
+	_assetIdentifier = [assetIdentifier copy];
+	return self;
+}
+
 @end
 
 @implementation PHPickerViewController
@@ -114,6 +162,12 @@
 		return nil;
 	_configuration = [configuration copy];
 	return self;
+}
+
+- (void)updatePickerUsingConfiguration:(PHPickerUpdateConfiguration *)configuration
+{
+	NSParameterAssert(configuration != nil);
+	NSParameterAssert(configuration.selectionLimit >= 0);
 }
 
 - (void)viewDidAppear:(BOOL)animated
