@@ -7,9 +7,15 @@ out=$(mktemp)
 DARLING_APPKIT_BACKEND=x11 $DARLING_RUNNER "$1" >"$out" 2>&1 </dev/null &
 pid=$!
 for _ in $(seq 300); do grep -q '^READY$' "$out" && break; kill -0 $pid 2>/dev/null || break; sleep 0.1; done
-id=$(xdotool search --name '^word-order-test$' | head -1)
-# the first size of the icon: width, height, then its pixels
-icon=$([ -n "$id" ] && xprop -len 1000000 -id "$id" -notype -f _NET_WM_ICON 32c _NET_WM_ICON)
+# the first size of the icon: width, height, then its pixels. The window can be a moment behind the program.
+icon= id=
+for _ in $(seq 50); do
+	id=$(xdotool search --name '^word-order-test$' | head -1)
+	[ -n "$id" ] && icon=$(xprop -len 1000000 -id "$id" -notype -f _NET_WM_ICON 32c _NET_WM_ICON)
+	case $icon in *=*) break ;; esac
+	sleep 0.1
+done
+echo "window ${id:-none}: $(echo "$icon" | cut -c1-80)"
 wait $pid; status=$?
 cat "$out"; rm -f "$out"
 pixel=$(echo "$icon" | sed 's/.*= //' | awk -F', ' '{ w = $1; print $(3 + int(w * w / 2 + w / 2)) }')
