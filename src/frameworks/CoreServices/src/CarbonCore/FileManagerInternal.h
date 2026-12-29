@@ -117,6 +117,10 @@ static inline OSStatus fsRefOfItem(const uint8_t* path, FSRef* ref, Boolean* isD
 	return FSPathMakeRefWithOptions(path, kFSPathMakeRefDoNotFollowLeafSymlink, ref, isDirectory);
 }
 
+__attribute__((visibility("hidden"))) OSStatus folderRefAtPath(const char* path, Boolean createFolder, FSRef* location);
+__attribute__((visibility("hidden"))) OSStatus findBuiltInFolder(long volume, OSType type, Boolean create, FSRef* location);
+__attribute__((visibility("hidden"))) void appendBuiltInFolderTypes(std::vector<OSType>& types);
+
 // The directory a (volume, directory ID) pair names: the default directory for ID 0 (the root of the volume when another volume
 // than the default one is named), the root of the volume for fsRtDirID, else a directory seen before (FileManagerHFS.cpp)
 OSErr hfsBaseDirectory(SInt16 vRefNum, SInt32 dirID, std::string& path);
