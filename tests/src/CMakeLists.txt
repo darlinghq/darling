@@ -337,6 +337,23 @@ foreach (arch IN ITEMS x86_64 i386)
 	set_tests_properties(${target} PROPERTIES TIMEOUT 120)
 endforeach()
 
+# Extended attributes on attached disk images: a "._" file on APFS says nothing about its neighbour, and an HFS+ image
+# with large resource forks is attached twice. Alone, since both programs of a test mount the same volume name.
+foreach (test apfs_sidecar:apfs-sidecar-test.dmg dmg_hfs_attach_again:hfs-large-fork-test.dmg)
+	string(REPLACE ":" ";" test ${test})
+	list(GET test 0 name)
+	list(GET test 1 image)
+	foreach (arch x86_64 i386)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
+		add_darling_executable(${name}_${arch} ARCHS ${arch} SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/${name}.c")
+		add_test(NAME ${name}_${arch} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${name}_${arch}>
+			/Volumes/SystemRoot${CMAKE_SOURCE_DIR}/tests/fixtures/${image})
+		set_tests_properties(${name}_${arch} PROPERTIES TIMEOUT 240 RUN_SERIAL TRUE)
+	endforeach()
+endforeach()
+
 # libsystem_kernel: the condition flags in the context of a signal
 darling_guest_test(flags_across_signals ARCHS arm64 x86_64 LIBRARIES)
 
