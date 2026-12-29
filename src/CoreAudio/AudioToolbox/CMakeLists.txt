@@ -18,6 +18,7 @@ set(audiotoolbox_sources
 	AudioQueueBase.cpp
 	AudioQueue.cpp
 	AudioServices.cpp
+	AudioSession.cpp
 	AudioQueueOutput.cpp
 	AudioQueueInput.cpp
 	AUGraph.cpp
