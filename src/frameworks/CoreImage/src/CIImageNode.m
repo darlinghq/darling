@@ -604,17 +604,23 @@ static void convolve(const CIPixel *in, CIPixel *out, long length, long step, co
     CGContextDrawImage(context, CGRectMake(0, 0, width, height), image);
     CGContextRelease(context);
 
+    CIBitmapNode *node = (CIBitmapNode *) [self nodeWithRGBA: data width: width height: height];
+    node->_originX = origin.x;
+    node->_originY = origin.y;
+    node->_nearest = nearest;
+    node->_extent.origin = origin;
+    return node;
+}
+
++ (CIImageNode *) nodeWithRGBA: (uint8_t *) data width: (size_t) width height: (size_t) height {
     CIBitmapNode *node = [[[CIBitmapNode alloc] init] autorelease];
     node->_data = data;
     node->_width = width;
     node->_height = height;
-    node->_originX = origin.x;
-    node->_originY = origin.y;
-    node->_nearest = nearest;
     for (int i = 0; i < 256; i++) {
         node->_linear[i] = toLinear(i / 255.0);
     }
-    node->_extent = CGRectMake(origin.x, origin.y, width, height);
+    node->_extent = CGRectMake(0, 0, width, height);
     return node;
 }
 

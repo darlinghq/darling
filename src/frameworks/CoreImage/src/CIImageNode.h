@@ -45,6 +45,8 @@ typedef struct {
 
 + (CIImageNode *) nodeWithColor: (CIColor *) color;
 + (CIImageNode *) nodeWithCGImage: (CGImageRef) image origin: (CGPoint) origin nearest: (BOOL) nearest;
+/* Takes over the pixels, allocated with malloc: premultiplied RGBA without padding, the top row first. */
++ (CIImageNode *) nodeWithRGBA: (uint8_t *) data width: (size_t) width height: (size_t) height;
 + (CIImageNode *) linearGradientFrom: (CGPoint) point0 to: (CGPoint) point1
                               color0: (CIColor *) color0 color1: (CIColor *) color1 smooth: (BOOL) smooth;
 + (CIImageNode *) radialGradientAt: (CGPoint) center radius0: (double) radius0 radius1: (double) radius1
