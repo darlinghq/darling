@@ -1,0 +1,4 @@
+module GeoServicesShim {
+	header "GeoServicesShim.h"
+	export *
+}

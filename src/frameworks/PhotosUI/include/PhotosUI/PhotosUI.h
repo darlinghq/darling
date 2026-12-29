@@ -79,6 +79,12 @@ NS_REFINED_FOR_SWIFT
 @end
 
 NS_REFINED_FOR_SWIFT
+@interface PHPickerUpdateConfiguration : NSObject <NSCopying, NSSecureCoding>
+@property (nonatomic) NSInteger selectionLimit;
+@property (nonatomic) NSDirectionalRectEdge edgesWithoutContentMargins;
+@end
+
+NS_REFINED_FOR_SWIFT
 @interface PHPickerResult : NSObject
 @property (nonatomic, readonly) NSItemProvider *itemProvider;
 @property (nonatomic, readonly, nullable) NSString *assetIdentifier;
@@ -94,6 +100,7 @@ NS_REFINED_FOR_SWIFT
 @property (nonatomic, copy, readonly) PHPickerConfiguration *configuration NS_REFINED_FOR_SWIFT;
 @property (nonatomic, weak, nullable) id<PHPickerViewControllerDelegate> delegate NS_REFINED_FOR_SWIFT;
 - (instancetype)initWithConfiguration:(PHPickerConfiguration *)configuration NS_DESIGNATED_INITIALIZER NS_REFINED_FOR_SWIFT;
+- (void)updatePickerUsingConfiguration:(PHPickerUpdateConfiguration *)configuration NS_REFINED_FOR_SWIFT;
 - (instancetype)initWithNibName:(nullable NSString *)nibNameOrNil bundle:(nullable NSBundle *)nibBundleOrNil NS_UNAVAILABLE;
 - (nullable instancetype)initWithCoder:(NSCoder *)coder NS_UNAVAILABLE;
 @end
