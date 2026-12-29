@@ -29,6 +29,7 @@
 
 #pragma once
 #include <CoreGraphics/CGContext.h>
+#import <Foundation/Foundation.h>
 
 CF_IMPLICIT_BRIDGING_ENABLED
 

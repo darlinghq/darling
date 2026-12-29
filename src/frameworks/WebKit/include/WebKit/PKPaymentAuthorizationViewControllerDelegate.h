@@ -17,4 +17,8 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#import <PassKit/PassKit.h>
+#include <Foundation/Foundation.h>
+
+@protocol PKPaymentAuthorizationViewControllerDelegate
+
+@end
