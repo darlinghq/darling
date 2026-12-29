@@ -147,3 +147,5 @@ public final class SettingActions {
 		SettingAction("Restart", nil).then(.killProcess)
 	}
 }
+
+public final class Presets {}
