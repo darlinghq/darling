@@ -1624,6 +1624,16 @@ static uint32_t cycle_frames(const struct darling_pw_stream* stream)
 	return (uint32_t) frames;
 }
 
+/* A video source marks a buffer whose memory holds no picture, or an old one, for example when only the pointer moved. */
+static int has_no_picture(struct spa_buffer* buffer)
+{
+	const struct spa_chunk* chunk = buffer->datas[0].chunk;
+	const struct spa_meta_header* header = spa_buffer_find_meta_data(buffer, SPA_META_Header, sizeof(*header));
+
+	return (chunk && ((chunk->flags & SPA_CHUNK_FLAG_CORRUPTED) || chunk->size == 0))
+		|| (header && (header->flags & SPA_META_HEADER_FLAG_CORRUPTED));
+}
+
 int darling_pw_stream_dequeue(struct darling_pw_stream* stream,
 	struct darling_pw_buffer* out, void** cookie)
 {
@@ -1638,16 +1648,20 @@ int darling_pw_stream_dequeue(struct darling_pw_stream* stream,
 	memset(out, 0, sizeof(*out));
 	out->pts_ns = -1;
 
-	buffer = pw_stream_dequeue_buffer(stream->stream);
-	if (!buffer)
-		return 0;
-	stream->unplayed -= (uintptr_t) buffer->user_data;
-	buffer->user_data = NULL;
-	data = &buffer->buffer->datas[0];
-	if (!data->data)
+	for (;;)
 	{
+		buffer = pw_stream_dequeue_buffer(stream->stream);
+		if (!buffer)
+			return 0;
+		stream->unplayed -= (uintptr_t) buffer->user_data;
+		buffer->user_data = NULL;
+		data = &buffer->buffer->datas[0];
+		if (data->data && !(stream->config.capture && stream->config.media == DARLING_PW_MEDIA_VIDEO
+				&& has_no_picture(buffer->buffer)))
+			break;
 		pw_stream_queue_buffer(stream->stream, buffer);
-		return 0;
+		if (!data->data)
+			return 0;
 	}
 
 	planes = buffer->buffer->n_datas;
