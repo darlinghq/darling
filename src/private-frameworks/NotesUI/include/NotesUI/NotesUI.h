@@ -46,6 +46,7 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface ICAudioController : NSObject
++ (void)pauseIfPlaying;
 @end
 
 __attribute__((visibility("default")))
@@ -354,6 +355,10 @@ __attribute__((visibility("default")))
 @property (nonatomic) BOOL collapsed;
 @end
 
+// Not exported: Notes' Help nibs create it by class name.
+@interface ICFlippedView : NSView
+@end
+
 @interface NSImage (ICSystemImages)
 + (void)ic_cacheSystemImages;
 + (instancetype)ic_systemImageNamed:(NSString *)name;
@@ -362,6 +367,7 @@ __attribute__((visibility("default")))
 @interface NSFont (ICSingleLineA)
 - (NSFont *)ic_fontWithSingleLineA;
 - (NSFont *)ic_fontConvertedToSize:(CGFloat)size;
+- (NSFont *)ic_fontByAddingSymbolicTraits:(NSFontDescriptorSymbolicTraits)traits;
 @end
 
 @interface NSAppearance (ICDarkMode)
@@ -402,6 +408,10 @@ __attribute__((visibility("default")))
 - (BOOL)ic_isForwardDeletePressed;
 - (BOOL)ic_isRightArrowPressed;
 - (BOOL)ic_isReturnOrEnterPressed;
+@end
+
+@interface NSCollectionView (ICItems)
+- (NSIndexPath *)ic_firstItemIndexPath;
 @end
 
 #endif

@@ -191,3 +191,7 @@ Added from the list of methods that Notes was seen to call in a guest run. The n
 | `ic_isFirstResponder`, `ic_containsFirstResponder` (`NSView`) | checks whether `window.firstResponder` equals the receiver or is a descendant view. GUESS: `ic_isFirstResponder` checks direct responder equality (without field-editor delegation) and `ic_containsFirstResponder` includes the receiver itself |
 | `ic_setImageWithSystemImageName:symbolFont:symbolScale:` (`NSImageView`) | sets the image from `+[NSImage ic_systemImageNamed:]`; GUESS: `symbolFont` and `symbolScale` are ignored |
 | `displayedSheet` (`ICPasswordUtilities`), `account:supportsMode:` (`ICLockedNotesModeMigrator`) | GUESS: `nil` and `NO` |
+| `pauseIfPlaying` (`ICAudioController`) | GUESS: do nothing |
+| `ICFlippedView` (`isFlipped`) | GUESS: `NSView` subclass returning `YES` from `isFlipped`, named by Notes' Help nibs; not exported |
+| `ic_fontByAddingSymbolicTraits:` (`NSFont`) | merges `traits` into `fontDescriptor.symbolicTraits` and converts via `+fontWithDescriptor:size:`, falling back to `self` |
+| `ic_firstItemIndexPath` (`NSCollectionView`) | returns `[NSIndexPath indexPathForItem:0 inSection:section]` for the first non-empty section, or `nil` when empty |

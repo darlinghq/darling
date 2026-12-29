@@ -20,6 +20,39 @@ static int trackedDeallocated;
 }
 @end
 
+@interface TestCollectionDataSource : NSObject <NSCollectionViewDataSource> {
+@public
+	NSInteger sections;
+	NSInteger itemsInSection0;
+	NSInteger itemsInSection1;
+}
+@end
+
+@implementation TestCollectionDataSource
+- (NSInteger)numberOfSectionsInCollectionView:(NSCollectionView *)collectionView
+{
+	(void)collectionView;
+	return sections;
+}
+
+- (NSInteger)collectionView:(NSCollectionView *)collectionView numberOfItemsInSection:(NSInteger)section
+{
+	(void)collectionView;
+	if (section == 0)
+		return itemsInSection0;
+	if (section == 1)
+		return itemsInSection1;
+	return 0;
+}
+
+- (NSCollectionViewItem *)collectionView:(NSCollectionView *)collectionView itemForRepresentedObjectAtIndexPath:(NSIndexPath *)indexPath
+{
+	(void)collectionView;
+	(void)indexPath;
+	return [[[NSCollectionViewItem alloc] init] autorelease];
+}
+@end
+
 static int failures;
 
 static void expect(BOOL ok, const char *what)
@@ -290,6 +323,25 @@ static void checkMethods(void)
 	expect([field ic_containsFirstResponder] && [outer ic_containsFirstResponder] && ![sibling ic_containsFirstResponder], "field and ancestor contain active field editor");
 	expect([frWin makeFirstResponder:frWin], "window becomes first responder");
 	expect(![outer ic_containsFirstResponder] && ![inner ic_isFirstResponder], "non-view first responder returns NO");
+
+	[ICAudioController pauseIfPlaying];
+	ICFlippedView *flippedView = [[[NSClassFromString(@"ICFlippedView") alloc] initWithFrame:NSMakeRect(0, 0, 10, 10)] autorelease];
+	expect(flippedView != nil && [flippedView isKindOfClass:[NSView class]] && [flippedView isFlipped], "ICFlippedView is flipped NSView");
+	NSFont *baseFont = [NSFont systemFontOfSize:13];
+	NSFont *boldFont = [baseFont ic_fontByAddingSymbolicTraits:NSFontDescriptorTraitBold];
+	expect(boldFont != nil && [boldFont pointSize] == [baseFont pointSize], "font with added symbolic trait keeps point size");
+	expect(([[boldFont fontDescriptor] symbolicTraits] & NSFontDescriptorTraitBold) != 0, "font gains bold symbolic trait");
+	NSCollectionView *cv = [[[NSCollectionView alloc] initWithFrame:NSMakeRect(0, 0, 100, 100)] autorelease];
+	TestCollectionDataSource *ds = [[[TestCollectionDataSource alloc] init] autorelease];
+	[cv setDataSource:ds];
+	ds->sections = 0;
+	expect([cv ic_firstItemIndexPath] == nil, "empty collection view has nil first item index path");
+	ds->sections = 2;
+	ds->itemsInSection0 = 0;
+	ds->itemsInSection1 = 3;
+	NSIndexPath *firstPath = [cv ic_firstItemIndexPath];
+	expect(firstPath != nil && [firstPath section] == 1 && [firstPath item] == 0, "first item index path skips empty section 0");
+	[cv setDataSource:nil];
 }
 
 int main(void)

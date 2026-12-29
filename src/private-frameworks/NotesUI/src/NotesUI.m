@@ -49,6 +49,9 @@ IC_SHARED(sharedGenerator)
 @end
 
 @implementation ICAudioController
++ (void)pauseIfPlaying
+{
+}
 @end
 
 @implementation ICAudioRecordingManager
@@ -403,6 +406,13 @@ IC_SHARED(sharedService)
 }
 @end
 
+@implementation ICFlippedView
+- (BOOL)isFlipped
+{
+	return YES;
+}
+@end
+
 @implementation NSImage (ICSystemImages)
 + (void)ic_cacheSystemImages
 {
@@ -428,6 +438,14 @@ IC_SHARED(sharedService)
 	if (!(size > 0))
 		return self;
 	NSFont *converted = [[NSFontManager sharedFontManager] convertFont:self toSize:size];
+	return converted != nil ? converted : self;
+}
+
+- (NSFont *)ic_fontByAddingSymbolicTraits:(NSFontDescriptorSymbolicTraits)traits
+{
+	NSFontDescriptor *desc = [self fontDescriptor];
+	NSFontDescriptor *updated = [desc fontDescriptorWithSymbolicTraits:[desc symbolicTraits] | traits];
+	NSFont *converted = updated != nil ? [NSFont fontWithDescriptor:updated size:[self pointSize]] : nil;
 	return converted != nil ? converted : self;
 }
 @end
@@ -600,5 +618,17 @@ static BOOL icEventSingleChar(NSEvent *event, unichar *outChar)
 {
 	unichar ch = 0;
 	return icEventSingleChar(self, &ch) && (ch == NSCarriageReturnCharacter || ch == NSEnterCharacter || ch == NSNewlineCharacter);
+}
+@end
+
+@implementation NSCollectionView (ICItems)
+- (NSIndexPath *)ic_firstItemIndexPath
+{
+	NSInteger sections = [self numberOfSections];
+	for (NSInteger section = 0; section < sections; ++section) {
+		if ([self numberOfItemsInSection:section] > 0)
+			return [NSIndexPath indexPathForItem:0 inSection:section];
+	}
+	return nil;
 }
 @end
