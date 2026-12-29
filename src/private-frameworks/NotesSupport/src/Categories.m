@@ -127,3 +127,15 @@ static pthread_mutex_t icObserverContextsLock = PTHREAD_MUTEX_INITIALIZER;
 	return other != nil && [self compare:other] == NSOrderedAscending;
 }
 @end
+
+@implementation NSUndoManager (ICShared)
++ (NSUndoManager *)shared
+{
+	static NSUndoManager *instance;
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{
+		instance = [[NSUndoManager alloc] init];
+	});
+	return instance;
+}
+@end

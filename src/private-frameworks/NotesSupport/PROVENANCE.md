@@ -65,3 +65,6 @@ Added from the list of methods that Notes was seen to call in a guest run. The n
 | `reindexIfNecessaryWithDelegate:` (`ICSearchIndexer`) | GUESS: do nothing |
 | `setValue:` (`ICMutableBool`) | GUESS: sets `boolValue` |
 | `ic_isEarlierThanDate:` (`NSDate`) | returns `YES` when `[self compare:other] == NSOrderedAscending` (`NO` for `nil`) |
+| `defaultDateHeadersType` (`ICDateHeadersUtilities`), `currentNoteListSortType`, `tagForSortType:` (`ICNoteListSortUtilities`) | GUESS: `0` and identity tag |
+| `modernViewContext`, `setModernViewContext:`, `legacyViewContext`, `setLegacyViewContext:`, `makeModernBackgroundContext`, `setMakeModernBackgroundContext:`, `makeLegacyBackgroundContext`, `setMakeLegacyBackgroundContext:`, `modernBackgroundContext`, `legacyBackgroundContext` (`ICPersistenceConfiguration`) | GUESS: retains view contexts, copies background-context factory blocks without invoking them, and returns `nil` for background contexts |
+| `shared` (`NSUndoManager`) | GUESS: shared `NSUndoManager` singleton |

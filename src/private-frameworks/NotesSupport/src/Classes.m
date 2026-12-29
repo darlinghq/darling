@@ -74,6 +74,10 @@ IC_SHARED(sharedInstance)
 @end
 
 @implementation ICDateHeadersUtilities
++ (NSInteger)defaultDateHeadersType
+{
+	return 0;
+}
 @end
 
 @implementation ICDeviceSupport
@@ -152,6 +156,16 @@ IC_SHARED(sharedInstance)
 	});
 	return [NSArray array];
 }
+
++ (NSInteger)currentNoteListSortType
+{
+	return 0;
+}
+
++ (NSInteger)tagForSortType:(NSInteger)sortType
+{
+	return sortType;
+}
 @end
 
 @implementation ICNoteSnippetUtilities
@@ -160,7 +174,79 @@ IC_SHARED(sharedInstance)
 @implementation ICPaths
 @end
 
-@implementation ICPersistenceConfiguration
+@implementation ICPersistenceConfiguration {
+	id _modernViewContext;
+	id _legacyViewContext;
+	id _makeModernBackgroundContext;
+	id _makeLegacyBackgroundContext;
+}
+
+- (void)dealloc
+{
+	[_modernViewContext release];
+	[_legacyViewContext release];
+	[_makeModernBackgroundContext release];
+	[_makeLegacyBackgroundContext release];
+	[super dealloc];
+}
+
+- (id)modernViewContext
+{
+	return _modernViewContext;
+}
+
+- (void)setModernViewContext:(id)context
+{
+	id previous = _modernViewContext;
+	_modernViewContext = [context retain];
+	[previous release];
+}
+
+- (id)legacyViewContext
+{
+	return _legacyViewContext;
+}
+
+- (void)setLegacyViewContext:(id)context
+{
+	id previous = _legacyViewContext;
+	_legacyViewContext = [context retain];
+	[previous release];
+}
+
+- (id)makeModernBackgroundContext
+{
+	return _makeModernBackgroundContext;
+}
+
+- (void)setMakeModernBackgroundContext:(id)block
+{
+	id previous = _makeModernBackgroundContext;
+	_makeModernBackgroundContext = [block copy];
+	[previous release];
+}
+
+- (id)makeLegacyBackgroundContext
+{
+	return _makeLegacyBackgroundContext;
+}
+
+- (void)setMakeLegacyBackgroundContext:(id)block
+{
+	id previous = _makeLegacyBackgroundContext;
+	_makeLegacyBackgroundContext = [block copy];
+	[previous release];
+}
+
+- (id)modernBackgroundContext
+{
+	return nil;
+}
+
+- (id)legacyBackgroundContext
+{
+	return nil;
+}
 @end
 
 @implementation ICReachability

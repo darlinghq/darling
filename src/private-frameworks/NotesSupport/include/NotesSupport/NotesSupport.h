@@ -155,6 +155,7 @@ typedef NS_ENUM(NSInteger, ICIndexState) {
 @interface ICBaseSearchIndexerDataSource : NSObject
 @end
 @interface ICDateHeadersUtilities : NSObject
++ (NSInteger)defaultDateHeadersType;
 @end
 @interface ICDeviceSupport : NSObject
 + (BOOL)isRunningUnitTests;
@@ -181,12 +182,24 @@ typedef NS_ENUM(NSInteger, ICIndexState) {
 @interface ICNoteListSortUtilities : NSObject
 + (void)upgradeLegacySortTypeToNewSortTypeIfNecessary;
 + (NSArray *)sortDescriptorsForCurrentTypeIncludingPinnedNotes:(BOOL)includingPinnedNotes;
++ (NSInteger)currentNoteListSortType;
++ (NSInteger)tagForSortType:(NSInteger)sortType;
 @end
 @interface ICNoteSnippetUtilities : NSObject
 @end
 @interface ICPaths : NSObject
 @end
 @interface ICPersistenceConfiguration : NSObject
+- (id)modernViewContext;
+- (void)setModernViewContext:(id)context;
+- (id)legacyViewContext;
+- (void)setLegacyViewContext:(id)context;
+- (id)makeModernBackgroundContext;
+- (void)setMakeModernBackgroundContext:(id)block;
+- (id)makeLegacyBackgroundContext;
+- (void)setMakeLegacyBackgroundContext:(id)block;
+- (id)modernBackgroundContext;
+- (id)legacyBackgroundContext;
 @end
 @interface ICReachability : NSObject
 + (instancetype)sharedReachabilityForInternetConnection;
@@ -235,4 +248,8 @@ typedef NS_ENUM(NSInteger, ICIndexState) {
 
 @interface NSDate (ICComparison)
 - (BOOL)ic_isEarlierThanDate:(NSDate *)other;
+@end
+
+@interface NSUndoManager (ICShared)
++ (NSUndoManager *)shared;
 @end
