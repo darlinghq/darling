@@ -5,6 +5,7 @@
 // An argument names a directory to load the frameworks from instead of the system.
 #include <dlfcn.h>
 #include <objc/runtime.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -120,6 +121,7 @@ static const char *const classes[][2] = {
 int main(int argc, char **argv)
 {
 	int failures = 0;
+	void *homeui_handle = NULL;
 	for (unsigned i = 0; i < sizeof(libraries) / sizeof(libraries[0]); i++) {
 		const char *name = libraries[i].library;
 		char path[1024];
@@ -133,6 +135,8 @@ int main(int argc, char **argv)
 			failures++;
 			continue;
 		}
+		if (strcmp(name, "HomeUI") == 0)
+			homeui_handle = handle;
 		int wanted = 0, missing = 0;
 		for (const char *const *symbol = libraries[i].names; *symbol; symbol++, wanted++) {
 			if (!dlsym(handle, *symbol)) {
@@ -142,6 +146,16 @@ int main(int argc, char **argv)
 		}
 		printf("%s: %d of %d names\n", name, wanted - missing, wanted);
 		failures += missing;
+	}
+	// Swift ABI ProtocolContextDescriptorFlags bit 0 (ContextDescriptorFlags bit 16): 1 = Any (non-class-bound), 0 = Class.
+	// Note: not yet verified directly on macOS 26; inferred from 5-word indirect existential passed to the setter at runtime.
+	if (homeui_handle) {
+		const uint32_t *proto_flags = dlsym(homeui_handle, "$s6HomeUI36DashboardPresentationManagerDelegateMp");
+		if (!proto_flags || ((*proto_flags >> 16) & 1u) != 1u) {
+			printf("FAIL DashboardPresentationManagerDelegate class constraint: flags=0x%08x, wanted bit 16 == 1 (Any)\n",
+				proto_flags ? *proto_flags : 0u);
+			failures++;
+		}
 	}
 	for (unsigned i = 0; i < sizeof(classes) / sizeof(classes[0]); i++) {
 		Class cls = objc_getClass(classes[i][0]);

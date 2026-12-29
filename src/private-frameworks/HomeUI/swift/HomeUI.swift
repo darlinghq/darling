@@ -167,7 +167,7 @@ public struct SidebarTabElementBuilder {
 	}
 }
 
-public protocol DashboardPresentationManagerDelegate: AnyObject {
+public protocol DashboardPresentationManagerDelegate {
 	func didUpdateDashboarContext(dashboardContext: DashboardContext)
 }
 
@@ -179,8 +179,16 @@ open class DashboardPresentationManager: NSObject {
 		super.init()
 	}
 
-	/// Never called: nothing changes the dashboard here.
-	open weak var delegate: DashboardPresentationManagerDelegate?
+	/// Stub: logs and discards assigned delegates, and always returns nil (avoids a retain cycle on shared).
+	open var delegate: DashboardPresentationManagerDelegate? {
+		get {
+			stub()
+			return nil
+		}
+		set {
+			stub()
+		}
+	}
 }
 
 /// Whether it is an Objective-C protocol on macOS is not known.
