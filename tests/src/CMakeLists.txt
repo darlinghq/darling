@@ -110,6 +110,14 @@ endif()
 
 # QuickDraw: a pixel map stored in the portPixMap field of a port
 darling_guest_test(qd_port_pixmap_field DISPLAY ARCHS i386 LIBRARIES Carbon)
+# the same from a 68k program, with 32-bit and with 24-bit addresses; it makes a window, so it needs a display
+if (DARLING_PPC)
+	foreach (flags 0080 4000)
+		add_test(NAME classic_portmap1_${flags}_run COMMAND sh -c "test -n \"$DISPLAY$WAYLAND_DISPLAY\" || exit 77; SIZE_FLAGS=${flags} exec sh \"$0\" portmap1 \"$1\""
+			${CMAKE_SOURCE_DIR}/tests/m68k-classic/run-fixture.sh ${CMAKE_CURRENT_BINARY_DIR}/m68k/portmap1-${flags})
+		set_tests_properties(classic_portmap1_${flags}_run PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
+	endforeach()
+endif()
 
 # QuickDraw: what a picture records of CopyBits
 darling_guest_test(qd_picture_bitmap_copy ARCHS i386 LIBRARIES Carbon)

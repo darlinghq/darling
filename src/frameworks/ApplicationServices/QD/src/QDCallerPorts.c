@@ -29,7 +29,7 @@
 // from the record right after a drawing call sees the value of the last of those calls. portRect, the pixel map or BitMap and the
 // region handles do not change by drawing.
 // A pixel map of the program's own stored in the portPixMap field of a CGrafPort record is the port's pixels from then on, as SetPortPix would
-// make them (GUESS: the book names SetPortPix for this; storing the handle in the record is what a program does that reads the record's layout).
+// make them (the QUIRK at takeStoredPixMap below).
 // Test: tests/ppc-appservices/qdcp.c
 #ifndef __LP64__
 
@@ -221,15 +221,28 @@ Boolean QDCallerPortSetBits(const BitMap *bm) {
 	return false;
 }
 
-// A program may store a pixel map in the portPixMap field of a color port it got from QuickDraw or the Window Manager, too: the port
-// draws into that map from the next call that names it, and into its own pixels once its own handle is back in the field (GUESS, as
-// for the records above: the book names SetPortPix for this). Test: tests/src/qd_port_pixmap_field.c
+// QUIRK: a pixel map stored in the portPixMap field of a color port's record (one the program got from QuickDraw or the
+// Window Manager, too) is what the port draws into from the next call that names it, and the port's own pixels once its own
+// handle is back in the field. Evidence: inference from Inside Macintosh: Imaging With QuickDraw (the record layout: a
+// port draws into the map its portPixMap leads to; the book names SetPortPix for changing it), not observed on a Mac,
+// approved by the maintainer. Tests: tests/src/qd_port_pixmap_field.c, tests/m68k-classic/portmap1.
+// The field can name anything, such as a handle the program has disposed of: a map is taken only when it and the two ends
+// of its pixels can be read and its rows fit, else the port stays as it was.
 static void takeStoredPixMap(struct QDPort *p) {
 	if (p == NULL || !QDPortIsLive(p) || p->grafPortLayout)
 		return;
 	PixMapHandle stored = p->portPixMap;
-	if (stored != NULL && stored != (p->pixMapOverride ? p->pixMapOverride : &p->pixMapPtr) && *stored != NULL && (*stored)->baseAddr != NULL)
-		_QDPortAdoptPixMap(p, stored);
+	if (stored == NULL || stored == (p->pixMapOverride ? p->pixMapOverride : &p->pixMapPtr)
+			|| !_QDReadable(stored, sizeof *stored) || !_QDReadable(*stored, sizeof(PixMap)))
+		return;
+	const PixMap *map = *stored;
+	long width = map->bounds.right - map->bounds.left, height = map->bounds.bottom - map->bounds.top;
+	long rowBytes = map->rowBytes & 0x3FFF;
+	short depth = map->pixelSize;
+	if (!(depth == 1 || depth == 2 || depth == 4 || depth == 8 || depth == 16 || depth == 32) || width <= 0 || height <= 0
+			|| width * depth > rowBytes * 8 || !_QDReadable(_QDStripBaseAddress(map->baseAddr), (size_t) (rowBytes * height)))
+		return;
+	_QDPortAdoptPixMap(p, stored);
 }
 
 struct QDPort *QDPortResolve(const void *address) {

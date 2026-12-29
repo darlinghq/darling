@@ -35,6 +35,7 @@ CLASSIC_LATE(void *, NewCWindow, (void *storage, void *bounds, void *title, uint
 	int32_t ref_con), (storage, bounds, title, visible, proc, behind, go_away, ref_con))
 CLASSIC_LATE(void *, GetNewCWindow, (int16_t id, void *storage, void *behind), (id, storage, behind))
 CLASSIC_LATE_VOID(DisposeWindow, (void *window), (window))
+CLASSIC_LATE_VOID(_QDSetClassicAddressMask, (uint32_t mask), (mask))
 CLASSIC_LATE_VOID(SetWindowKind, (void *window, int16_t kind), (window, kind))
 CLASSIC_LATE_VOID(SetWRefCon, (void *window, int32_t ref_con), (window, ref_con))
 CLASSIC_LATE(uint8_t, GetNextEvent, (int16_t mask, void *event), (mask, event))
@@ -1125,4 +1126,6 @@ void classic_windows_bind(const struct classic_glue_env *env, uint8_t *low)
 	low_memory = low;
 	_HISetClassicWindowDefinitions((void *)wdef_resolve);
 	_HISetWindowListObserver((void *)window_list_changed);
+	/* with 24-bit addressing a base address the program puts in a pixel map may carry flag bytes, which QuickDraw is to ignore */
+	_QDSetClassicAddressMask(env->addr_mask);
 }

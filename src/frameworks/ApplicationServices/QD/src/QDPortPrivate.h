@@ -182,6 +182,12 @@ QD_HIDDEN void QDPortDisposeState(struct QDPort *port);
 QD_HIDDEN struct QDPort *QDPortFromPixMap(const void *bits);
 QD_HIDDEN struct QDPort *QDPortFromPixMapHandle(PixMapHandle pm);
 QD_HIDDEN void _QDPortAdoptPixMap(struct QDPort *p, PixMapHandle pm);
+// Whether both ends of the n bytes at p can be read, without faulting where they cannot
+QD_HIDDEN Boolean _QDReadable(const void *p, size_t n);
+// The base address a program put in a pixel map: with 24-bit addresses it may carry flag bytes in its high byte (classic environment)
+QD_HIDDEN Ptr _QDStripBaseAddress(Ptr base);
+// For the classic environment, exported on purpose like the other _QD calls (not an Apple API): the bits of an address that count
+void _QDSetClassicAddressMask(uint32_t mask);
 // Sets the pixel at x, y of the port (local coordinates of its pixel map) to the nearest color the map has, if the pixel is inside
 // the port's visible region and clip. For the drawing that has no Quartz context to go through (the maps of fewer than 16 bits).
 QD_HIDDEN void QDPortPlot(struct QDPort *p, int x, int y, RGBColor c);

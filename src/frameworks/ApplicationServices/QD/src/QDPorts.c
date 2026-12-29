@@ -15,6 +15,7 @@
 // port without QuickDraw knowing about it.
 #ifndef __LP64__
 
+#include <unistd.h>
 #include <QD/QD.h>
 #include <CarbonCore/MacMemory.h>
 #include <CarbonCore/MacRecordHeap.h>
@@ -495,6 +496,7 @@ static void usePixMapOn(struct QDPort *p, PixMapHandle pm) {
 		return;
 	}
 	PixMap local = **pm; // a copy: the port's own map is the one that a program edits in place, and setting the pixels up changes it
+	local.baseAddr = _QDStripBaseAddress(local.baseAddr);
 	const PixMap *src = &local;
 	switch (src->pixelSize) {
 		case 1: case 2: case 4: case 8: case 16: case 32: break;
@@ -532,6 +534,32 @@ void SetPortPix(PixMapHandle pm) {
 
 // For the ports in the program's own storage (QDCallerPorts.c): a program that puts a pixel map of its own into the portPixMap field of its
 // CGrafPort record gets what SetPortPix gives, except that the current port is not the one named and the error is not recorded.
+static uint32_t gAddressMask;
+
+void _QDSetClassicAddressMask(uint32_t mask) {
+	gAddressMask = mask;
+}
+
+// A write to a pipe fails where the source cannot be read, instead of faulting
+Boolean _QDReadable(const void *p, size_t n) {
+	int fds[2];
+	if (p == NULL || n == 0 || pipe(fds) != 0)
+		return false;
+	Boolean ok = write(fds[1], p, 1) == 1 && write(fds[1], (const char *) p + n - 1, 1) == 1;
+	close(fds[0]);
+	close(fds[1]);
+	return ok;
+}
+
+// A 24-bit program's master pointers keep flag bytes in their high byte, and it may copy one into a baseAddr. An address
+// that can be read as it is stays: pixels of Darling's own may lie above the 24 bits.
+Ptr _QDStripBaseAddress(Ptr base) {
+	Ptr stripped = (Ptr) ((uintptr_t) base & gAddressMask);
+	if (gAddressMask != 0 && stripped != base && !_QDReadable(base, 1) && _QDReadable(stripped, 1))
+		return stripped;
+	return base;
+}
+
 void _QDPortAdoptPixMap(struct QDPort *p, PixMapHandle pm) {
 	QDErr saved = gQDError;
 
