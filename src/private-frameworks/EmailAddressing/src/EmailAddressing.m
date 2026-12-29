@@ -44,3 +44,160 @@ EA_FWD_CLASS(_EAEmailAddress)
 EA_FWD_CLASS(_EAEmailAddressSetEnumerator)
 
 #undef EA_FWD_CLASS
+
+static NSString *stripRFC5322Comments(NSString *input)
+{
+	NSUInteger len = [input length];
+	NSMutableString *out = nil;
+	BOOL inQuote = NO;
+	BOOL escaped = NO;
+	NSUInteger commentDepth = 0;
+	NSUInteger spanStart = 0;
+
+	for (NSUInteger i = 0; i < len; ++i) {
+		unichar ch = [input characterAtIndex:i];
+		if (escaped) {
+			escaped = NO;
+			continue;
+		}
+		if (ch == '\\' && (inQuote || commentDepth > 0)) {
+			escaped = YES;
+			continue;
+		}
+		if (commentDepth == 0 && ch == '"') {
+			inQuote = !inQuote;
+			continue;
+		}
+		if (!inQuote) {
+			if (ch == '(') {
+				if (commentDepth == 0) {
+					if (out == nil) {
+						out = [NSMutableString stringWithCapacity:len];
+					}
+					if (i > spanStart) {
+						[out appendString:[input substringWithRange:NSMakeRange(spanStart, i - spanStart)]];
+					}
+				}
+				++commentDepth;
+				continue;
+			}
+			if (ch == ')' && commentDepth > 0) {
+				--commentDepth;
+				if (commentDepth == 0) {
+					spanStart = i + 1;
+				}
+				continue;
+			}
+		}
+	}
+	if (out == nil) {
+		return input;
+	}
+	if (commentDepth == 0 && spanStart < len) {
+		[out appendString:[input substringWithRange:NSMakeRange(spanStart, len - spanStart)]];
+	}
+	return out;
+}
+
+/* GUESS: RFC 5322 addr-spec and domain extraction; PROVENANCE.md says why. */
+@implementation EAEmailAddressParser (Parsing)
++ (NSString *)rawAddressFromFullAddress:(NSString *)fullAddress
+{
+	if (fullAddress == nil) {
+		return nil;
+	}
+	NSUInteger len = [fullAddress length];
+	BOOL inQuote = NO;
+	BOOL escaped = NO;
+	NSUInteger commentDepth = 0;
+	NSUInteger openAngle = NSNotFound;
+	NSUInteger lastStart = NSNotFound;
+	NSUInteger lastEnd = NSNotFound;
+
+	for (NSUInteger i = 0; i < len; ++i) {
+		unichar ch = [fullAddress characterAtIndex:i];
+		if (escaped) {
+			escaped = NO;
+			continue;
+		}
+		if (ch == '\\' && (inQuote || commentDepth > 0)) {
+			escaped = YES;
+			continue;
+		}
+		if (commentDepth == 0 && ch == '"') {
+			inQuote = !inQuote;
+			continue;
+		}
+		if (!inQuote) {
+			if (ch == '(') {
+				++commentDepth;
+				continue;
+			}
+			if (ch == ')' && commentDepth > 0) {
+				--commentDepth;
+				continue;
+			}
+			if (commentDepth == 0) {
+				if (ch == '<') {
+					openAngle = i;
+				} else if (ch == '>' && openAngle != NSNotFound) {
+					lastStart = openAngle + 1;
+					lastEnd = i;
+					openAngle = NSNotFound;
+				}
+			}
+		}
+	}
+
+	NSString *candidate = (lastStart != NSNotFound)
+		? [fullAddress substringWithRange:NSMakeRange(lastStart, lastEnd - lastStart)]
+		: fullAddress;
+	NSString *uncommented = stripRFC5322Comments(candidate);
+	NSString *trimmed = [uncommented stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+	return [trimmed length] > 0 ? trimmed : nil;
+}
+
++ (NSString *)addressDomainFromAddress:(NSString *)address
+{
+	NSString *raw = [self rawAddressFromFullAddress:address];
+	if (raw == nil) {
+		return nil;
+	}
+	NSUInteger len = [raw length];
+	BOOL inQuote = NO;
+	BOOL escaped = NO;
+	NSUInteger atIndex = NSNotFound;
+
+	for (NSUInteger i = 0; i < len; ++i) {
+		unichar ch = [raw characterAtIndex:i];
+		if (escaped) {
+			escaped = NO;
+			continue;
+		}
+		if (ch == '\\' && inQuote) {
+			escaped = YES;
+			continue;
+		}
+		if (ch == '"') {
+			inQuote = !inQuote;
+			continue;
+		}
+		if (!inQuote && ch == '@') {
+			if (atIndex != NSNotFound) {
+				return nil;
+			}
+			atIndex = i;
+		}
+	}
+
+	if (atIndex == NSNotFound || atIndex == 0 || atIndex + 1 >= len) {
+		return nil;
+	}
+	NSCharacterSet *ws = [NSCharacterSet whitespaceAndNewlineCharacterSet];
+	NSString *domain = [[raw substringFromIndex:atIndex + 1] stringByTrimmingCharactersInSet:ws];
+	if ([domain length] == 0 || [domain rangeOfCharacterFromSet:ws].location != NSNotFound) {
+		return nil;
+	}
+	return domain;
+}
+@end

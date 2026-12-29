@@ -10,8 +10,9 @@ runner):
 | Fact | Status |
 |---|---|
 | Names and superclasses of the classes | from the imported names, measured |
-| Methods of the classes | unknown, except for `NFUnfairLock` they are stubs that log every message that their superclass does not have |
-| `NFUnfairLock` | conforms to `NSLocking`, [run 52069755725](https://github.com/cristim/darling/actions/runs/52069755725). That it wraps an `os_unfair_lock`, and that it has no other methods, are guesses from the name |
+| Methods of the classes | mostly unknown; except for `NFUnfairLock` and `NFLazy` below, they are stubs that log every message that their superclass does not have |
+| `NFUnfairLock` | conforms to `NSLocking`, [run 52069755725](https://github.com/cristim/darling/actions/runs/52069755725); `-initWithOptions:` selector observed at runtime. Wrapping `os_unfair_lock` for `options == 0` and a recursive `pthread_mutex_t` for non-zero options are guesses from the names |
+| `NFLazy` (`-initWithConstructor:`, `-value`) | `-initWithConstructor:` selector observed at runtime; evaluating the constructor block once on first `-value` access and caching the result are guesses from the names |
 | `NFInternalBuild` | NO, [run 52069755725](https://github.com/cristim/darling/actions/runs/52069755725) |
 | `NFDeviceHasExtendedColorDisplay` | YES on the runner, [run 52069755725](https://github.com/cristim/darling/actions/runs/52069755725). Here NO, a stub that does not ask the displays |
 | `NFDevicePlatform` | the same text at each call, [run 52069755725](https://github.com/cristim/darling/actions/runs/52069755725), equal to `hw.machine`, [run 52070887191](https://github.com/cristim/darling/actions/runs/52070887191) |

@@ -5,6 +5,7 @@
 #import <darling-stub-forwarding.h>
 #include <dispatch/dispatch.h>
 #include <errno.h>
+#include <objc/message.h>
 #include <objc/runtime.h>
 
 #if __has_feature(objc_arc)
@@ -740,5 +741,156 @@ EMAIL_FWD_CLASS(EMThread)
 		objc_setAssociatedObject(self, @selector(initWithUserDefaults:keyPath:keyRepresentsDisabled:handler:), token, OBJC_ASSOCIATION_RETAIN);
 	}
 	return self;
+}
+@end
+
+static char kEMSessionCacheKey;
+static char kEMSchemeSessionKey;
+static char kEMSchemePrefixKey;
+static char kEMSchemeAllowProxyingKey;
+static char kEMScriptHandlerNameKey;
+static char kEMScriptHandlerBlockKey;
+
+@implementation EMHideMyEmail (Compose)
++ (instancetype)sharedInstance
+{
+	return DarlingStubSharedObject(self);
+}
+@end
+
+@implementation EMRemoteContentURLSession (Compose)
+- (instancetype)initWithCache:(EMRemoteContentURLCache *)cache
+{
+	self = [super init];
+	if (self == nil) return nil;
+	objc_setAssociatedObject(self, &kEMSessionCacheKey, [cache isKindOfClass:[NSURLCache class]] ? cache : nil, OBJC_ASSOCIATION_RETAIN);
+	return self;
+}
+
+- (EMRemoteContentURLCache *)cache
+{
+	return objc_getAssociatedObject(self, &kEMSessionCacheKey);
+}
+@end
+
+@implementation EMRemoteContentURLSchemeHandler (Compose)
+- (instancetype)initWithSession:(EMRemoteContentURLSession *)session
+                   schemePrefix:(NSString *)schemePrefix
+                  allowProxying:(BOOL)allowProxying
+{
+	self = [super init];
+	if (self == nil) return nil;
+	objc_setAssociatedObject(self, &kEMSchemeSessionKey, [session isKindOfClass:[EMRemoteContentURLSession class]] ? session : nil, OBJC_ASSOCIATION_RETAIN);
+	objc_setAssociatedObject(self, &kEMSchemePrefixKey, [schemePrefix isKindOfClass:[NSString class]] ? schemePrefix : nil, OBJC_ASSOCIATION_COPY);
+	objc_setAssociatedObject(self, &kEMSchemeAllowProxyingKey, [NSNumber numberWithBool:allowProxying], OBJC_ASSOCIATION_RETAIN);
+	return self;
+}
+
+- (EMRemoteContentURLSession *)session { return objc_getAssociatedObject(self, &kEMSchemeSessionKey); }
+- (NSString *)schemePrefix { return objc_getAssociatedObject(self, &kEMSchemePrefixKey); }
+- (BOOL)allowProxying { return [objc_getAssociatedObject(self, &kEMSchemeAllowProxyingKey) boolValue]; }
+
+static NSString *EmailNormalizedURLScheme(NSString *prefix, NSString *suffix)
+{
+	if ([prefix length] == 0) return nil;
+	NSString *scheme = [[prefix stringByAppendingString:suffix] lowercaseString];
+	NSUInteger len = [scheme length];
+	if (len == 0) return nil;
+	unichar c0 = [scheme characterAtIndex:0];
+	if (c0 < 'a' || c0 > 'z') return nil;
+	for (NSUInteger i = 1; i < len; ++i) {
+		unichar c = [scheme characterAtIndex:i];
+		if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '+' || c == '-' || c == '.')) return nil;
+	}
+	return scheme;
+}
+
+- (NSString *)remoteContentHTTPScheme
+{
+	return EmailNormalizedURLScheme([self schemePrefix], @"http");
+}
+
+- (NSString *)remoteContentHTTPSScheme
+{
+	return EmailNormalizedURLScheme([self schemePrefix], @"https");
+}
+
+- (void)setOnWebViewConfiguration:(id)configuration
+{
+	SEL setSel = NSSelectorFromString(@"setURLSchemeHandler:forURLScheme:");
+	if (configuration == nil || ![configuration respondsToSelector:setSel]) return;
+	SEL getSel = NSSelectorFromString(@"urlSchemeHandlerForURLScheme:");
+	BOOL canQuery = [configuration respondsToSelector:getSel];
+	Class wkCls = NSClassFromString(@"WKWebView");
+	SEL handlesSel = NSSelectorFromString(@"handlesURLScheme:");
+	BOOL canCheckBuiltIn = (wkCls != Nil && [wkCls respondsToSelector:handlesSel]);
+	NSString *schemes[2] = { [self remoteContentHTTPScheme], [self remoteContentHTTPSScheme] };
+	for (int i = 0; i < 2; ++i) {
+		if (schemes[i] == nil) continue;
+		if (canCheckBuiltIn && ((BOOL (*)(id, SEL, id))objc_msgSend)(wkCls, handlesSel, schemes[i])) continue;
+		if (canQuery && [configuration performSelector:getSel withObject:schemes[i]] != nil) continue;
+		@try {
+			[configuration performSelector:setSel withObject:self withObject:schemes[i]];
+		} @catch (NSException *e) {
+			if (![[e name] isEqualToString:NSInvalidArgumentException]) @throw;
+			NSLog(@"EMRemoteContentURLSchemeHandler: skipped scheme %@: %@", schemes[i], e);
+		}
+	}
+}
+
+- (void)webView:(id)webView startURLSchemeTask:(id)urlSchemeTask
+{
+	(void)webView;
+	SEL failSel = NSSelectorFromString(@"didFailWithError:");
+	if (urlSchemeTask != nil && [urlSchemeTask respondsToSelector:failSel]) {
+		NSError *err = [NSError errorWithDomain:NSURLErrorDomain code:NSURLErrorCancelled userInfo:nil];
+		[urlSchemeTask performSelector:failSel withObject:err];
+	}
+}
+
+- (void)webView:(id)webView stopURLSchemeTask:(id)urlSchemeTask
+{
+	(void)webView;
+	(void)urlSchemeTask;
+}
+@end
+
+@implementation EMWebViewScriptHandler (Compose)
++ (instancetype)addScriptHandlerForWebView:(id)webView
+                                       key:(NSString *)key
+                                   handler:(void (^)(id body))handler
+{
+	if (webView == nil || handler == nil || ![key isKindOfClass:[NSString class]] || [key length] == 0) return nil;
+	EMWebViewScriptHandler *scriptHandler = [[[self alloc] init] autorelease];
+	if (scriptHandler == nil) return nil;
+	objc_setAssociatedObject(scriptHandler, &kEMScriptHandlerNameKey, key, OBJC_ASSOCIATION_COPY);
+	objc_setAssociatedObject(scriptHandler, &kEMScriptHandlerBlockKey, (id)handler, OBJC_ASSOCIATION_COPY);
+
+	SEL cfgSel = NSSelectorFromString(@"configuration");
+	SEL uccSel = NSSelectorFromString(@"userContentController");
+	SEL rmSel = NSSelectorFromString(@"removeScriptMessageHandlerForName:");
+	SEL addSel = NSSelectorFromString(@"addScriptMessageHandler:name:");
+	id cfg = [webView respondsToSelector:cfgSel] ? [webView performSelector:cfgSel] : nil;
+	id ucc = (cfg != nil && [cfg respondsToSelector:uccSel]) ? [cfg performSelector:uccSel] : nil;
+	if (ucc != nil && [ucc respondsToSelector:addSel]) {
+		if ([ucc respondsToSelector:rmSel]) {
+			[ucc performSelector:rmSel withObject:[scriptHandler name]];
+		}
+		[ucc performSelector:addSel withObject:scriptHandler withObject:[scriptHandler name]];
+	}
+	return scriptHandler;
+}
+
+- (NSString *)name { return objc_getAssociatedObject(self, &kEMScriptHandlerNameKey); }
+- (void (^)(id body))handler { return (void (^)(id body))objc_getAssociatedObject(self, &kEMScriptHandlerBlockKey); }
+
+- (void)userContentController:(id)userContentController didReceiveScriptMessage:(id)message
+{
+	(void)userContentController;
+	void (^blk)(id body) = [self handler];
+	if (blk == nil || message == nil) return;
+	SEL bodySel = NSSelectorFromString(@"body");
+	id body = [message respondsToSelector:bodySel] ? [message performSelector:bodySel] : nil;
+	blk(body);
 }
 @end

@@ -141,8 +141,7 @@ static inline void CalendarUIForwardInvocation(id receiver, NSInvocation *invoca
 }
 
 // Some of AppKit's own stub classes return a signature for every selector, so ask super only for real methods.
-#define CALENDARUI_FWD_CLASS(Cls) \
-	CALENDARUI_EXPORT @implementation Cls \
+#define CALENDARUI_FWD_METHODS \
 	+ (NSMethodSignature *)methodSignatureForSelector:(SEL)s { \
 		NSMethodSignature *sig = [super methodSignatureForSelector:s]; \
 		return sig ? sig : DarlingStubMethodSignature(s); \
@@ -151,14 +150,100 @@ static inline void CalendarUIForwardInvocation(id receiver, NSInvocation *invoca
 	- (NSMethodSignature *)methodSignatureForSelector:(SEL)s { \
 		return class_getInstanceMethod(object_getClass(self), s) ? [super methodSignatureForSelector:s] : DarlingStubMethodSignature(s); \
 	} \
-	- (void)forwardInvocation:(NSInvocation *)inv { CalendarUIForwardInvocation(self, inv); } \
+	- (void)forwardInvocation:(NSInvocation *)inv { CalendarUIForwardInvocation(self, inv); }
+
+#define CALENDARUI_FWD_CLASS(Cls) \
+	CALENDARUI_EXPORT @implementation Cls \
+	CALENDARUI_FWD_METHODS \
 	@end
+
+static BOOL CalUIViewsShareAncestor(NSView *a, NSView *b)
+{
+	if (!a || !b) return NO;
+	for (NSView *va = a; va != nil; va = [va superview]) {
+		for (NSView *vb = b; vb != nil; vb = [vb superview]) {
+			if (va == vb) return YES;
+		}
+	}
+	return NO;
+}
+
+static void CalUIDisableMaskForDescendant(NSView *view, NSView *otherView)
+{
+	if (view == otherView) return;
+	if ([otherView isDescendantOf:view]) [otherView setTranslatesAutoresizingMaskIntoConstraints:NO];
+	else [view setTranslatesAutoresizingMaskIntoConstraints:NO];
+}
+
+// GUESS: creates and activates matching Auto Layout constraints; nil views or missing superviews return nil or empty arrays.
+CALENDARUI_EXPORT @implementation CalUIAutoLayout
++ (NSLayoutConstraint *)alignView:(NSView *)view toView:(NSView *)otherView withAttribute:(NSLayoutAttribute)attribute
+{
+	if (!view || !otherView) return nil;
+	CalUIDisableMaskForDescendant(view, otherView);
+	NSLayoutConstraint *c = [NSLayoutConstraint constraintWithItem:view
+		attribute:attribute relatedBy:NSLayoutRelationEqual
+		toItem:otherView attribute:attribute multiplier:1.0 constant:0.0];
+	if (CalUIViewsShareAncestor(view, otherView)) [c setActive:YES];
+	return c;
+}
+
++ (NSLayoutConstraint *)setHeight:(CGFloat)height forView:(NSView *)view
+{
+	if (!view) return nil;
+	[view setTranslatesAutoresizingMaskIntoConstraints:NO];
+	NSLayoutConstraint *c = [NSLayoutConstraint constraintWithItem:view
+		attribute:NSLayoutAttributeHeight relatedBy:NSLayoutRelationEqual
+		toItem:nil attribute:NSLayoutAttributeNotAnAttribute multiplier:1.0 constant:height];
+	[c setActive:YES];
+	return c;
+}
+
++ (NSArray<NSLayoutConstraint *> *)spanWidthOfView:(NSView *)view withView:(NSView *)otherView
+{
+	if (!view || !otherView) return [NSArray array];
+	CalUIDisableMaskForDescendant(view, otherView);
+	NSLayoutConstraint *leading = [NSLayoutConstraint constraintWithItem:view
+		attribute:NSLayoutAttributeLeading relatedBy:NSLayoutRelationEqual
+		toItem:otherView attribute:NSLayoutAttributeLeading multiplier:1.0 constant:0.0];
+	NSLayoutConstraint *trailing = [NSLayoutConstraint constraintWithItem:view
+		attribute:NSLayoutAttributeTrailing relatedBy:NSLayoutRelationEqual
+		toItem:otherView attribute:NSLayoutAttributeTrailing multiplier:1.0 constant:0.0];
+	NSArray<NSLayoutConstraint *> *constraints = [NSArray arrayWithObjects:leading, trailing, nil];
+	if (CalUIViewsShareAncestor(view, otherView)) [NSLayoutConstraint activateConstraints:constraints];
+	return constraints;
+}
+
++ (NSArray<NSLayoutConstraint *> *)fillContainerWithView:(NSView *)view
+{
+	NSView *container = [view superview];
+	if (!view || !container) return [NSArray array];
+	[view setTranslatesAutoresizingMaskIntoConstraints:NO];
+	NSArray<NSLayoutConstraint *> *constraints = [NSArray arrayWithObjects:
+		[NSLayoutConstraint constraintWithItem:view attribute:NSLayoutAttributeLeading relatedBy:NSLayoutRelationEqual toItem:container attribute:NSLayoutAttributeLeading multiplier:1.0 constant:0.0],
+		[NSLayoutConstraint constraintWithItem:view attribute:NSLayoutAttributeTrailing relatedBy:NSLayoutRelationEqual toItem:container attribute:NSLayoutAttributeTrailing multiplier:1.0 constant:0.0],
+		[NSLayoutConstraint constraintWithItem:view attribute:NSLayoutAttributeTop relatedBy:NSLayoutRelationEqual toItem:container attribute:NSLayoutAttributeTop multiplier:1.0 constant:0.0],
+		[NSLayoutConstraint constraintWithItem:view attribute:NSLayoutAttributeBottom relatedBy:NSLayoutRelationEqual toItem:container attribute:NSLayoutAttributeBottom multiplier:1.0 constant:0.0],
+		nil];
+	[NSLayoutConstraint activateConstraints:constraints];
+	return constraints;
+}
+
+CALENDARUI_FWD_METHODS
+@end
+
+@implementation NSImage (CalendarUI)
+// GUESS: delegates to the public system-symbol lookup with no accessibility description.
++ (NSImage *)calSymbolImageNamed:(NSString *)name
+{
+	return name ? [self imageWithSystemSymbolName:name accessibilityDescription:nil] : nil;
+}
+@end
 
 CALENDARUI_FWD_CLASS(CALSoundFile)
 CALENDARUI_FWD_CLASS(CALSoundFileManager)
 CALENDARUI_FWD_CLASS(CachedMenuElement)
 CALENDARUI_FWD_CLASS(CalUIAlarmUtilities)
-CALENDARUI_FWD_CLASS(CalUIAutoLayout)
 CALENDARUI_FWD_CLASS(CalUICalendarColorSwatch)
 CALENDARUI_FWD_CLASS(CalUICalendarPickerTouchBarItemController)
 CALENDARUI_FWD_CLASS(CalUICandidateTouchBar)
@@ -327,7 +412,15 @@ CALENDARUI_FWD_CLASS(CalUIListViewCellBackground)
 CALENDARUI_FWD_CLASS(CalUIListViewReminderCell)
 CALENDARUI_FWD_CLASS(CalUIListViewTimedEventCell)
 CALENDARUI_FWD_CLASS(CalUISuggestionsField)
-CALENDARUI_FWD_CLASS(CalUITimeZonePicker)
+// GUESS: initializes as a zero-frame non-pulldown pop-up button for toolbar placement.
+CALENDARUI_EXPORT @implementation CalUITimeZonePicker
+- (instancetype)initForToolbar
+{
+	return [self initWithFrame:NSZeroRect pullsDown:NO];
+}
+
+CALENDARUI_FWD_METHODS
+@end
 CALENDARUI_FWD_CLASS(CalUIViewWithCornerRadius)
 CALENDARUI_FWD_CLASS(EKCalendarViewController)
 CALENDARUI_FWD_CLASS(EKEventViewControllerDefaultImpl)
@@ -425,3 +518,4 @@ CALENDARUI_FWD_CLASS(EKUIProposeNewTimeSummaryGadget)
 CALENDARUI_FWD_CLASS(EKUITravelTimeSummaryGadget)
 
 #undef CALENDARUI_FWD_CLASS
+#undef CALENDARUI_FWD_METHODS

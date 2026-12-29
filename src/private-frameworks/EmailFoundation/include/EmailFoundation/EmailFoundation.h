@@ -261,6 +261,7 @@ EMAILFOUNDATION_EXPORT @interface _EFSamplingObservable : EFObservable @end
 + (EFScheduler *)mainThreadScheduler;
 + (EFScheduler *)globalAsyncScheduler;
 + (EFScheduler *)dispatchQueueSchedulerWithQueue:(dispatch_queue_t)queue;
++ (EFScheduler *)serialDispatchQueueSchedulerWithName:(NSString *)name;
 + (EFScheduler *)serialDispatchQueueSchedulerWithName:(NSString *)name qualityOfService:(NSQualityOfService)qualityOfService;
 - (void)performBlock:(dispatch_block_t)block;
 - (void)performSyncBlock:(dispatch_block_t)block;
@@ -284,7 +285,9 @@ EMAILFOUNDATION_EXPORT @interface _EFSamplingObservable : EFObservable @end
 - (BOOL)ef_all:(BOOL (^)(id object))test;
 - (BOOL)ef_any:(BOOL (^)(id object))test;
 - (NSArray *)ef_filter:(BOOL (^)(id object))test;
+- (NSArray *)ef_map:(id (^)(id object))map;
 - (NSArray *)ef_compactMap:(id (^)(id object))map;
+- (NSArray *)ef_arrayByAddingAbsentObjectsFromArray:(NSArray *)otherArray;
 - (NSString *)ef_shortDescriptionStringWithLimit:(NSUInteger)limit;
 @end
 
