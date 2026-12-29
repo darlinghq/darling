@@ -246,6 +246,7 @@ struct OpaqueWindowGroupRef
 	atomic_int retainCount;
 	SInt32 level;
 	WindowGroupAttributes attributes;
+	struct OpaqueWindowGroupRef* parent;   // retained; NULL: the group is in the root group
 };
 
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -6626,7 +6627,65 @@ OSStatus ReleaseWindowGroup(WindowGroupRef group)
 	if (!group)
 		return windowGroupInvalidErr;
 	if (atomic_fetch_sub(&group->retainCount, 1) == 1)
+	{
+		if (group->parent)
+			ReleaseWindowGroup(group->parent);
 		free(group);
+	}
+	return noErr;
+}
+
+// The group that contains the groups that were given no other one.
+static struct OpaqueWindowGroupRef g_rootGroup = { .retainCount = 1 };
+
+static bool groupHasWindows(WindowGroupRef group)
+{
+	bool found = false;
+
+	pthread_mutex_lock(&g_lock);
+	for (struct OpaqueWindowPtr* w = g_windows; w && !found; w = w->next)
+	{
+		WindowGroupRef of = w->group ? w->group : (w->windowClass < kClassGroupCount ? g_classGroups[w->windowClass] : NULL);
+
+		found = of == group;
+	}
+	pthread_mutex_unlock(&g_lock);
+	return found;
+}
+
+OSStatus SetWindowGroupParent(WindowGroupRef group, WindowGroupRef newParent)
+{
+	// a group with windows cannot be moved (as documented for this function)
+	if (!group || !newParent || group == &g_rootGroup || groupHasWindows(group))
+		return windowGroupInvalidErr;
+	// The root group is not counted. A group that was made to contain itself, directly or not, is never freed;
+	// macOS takes that too.
+	if (newParent != &g_rootGroup)
+		atomic_fetch_add(&newParent->retainCount, 1);
+	else
+		newParent = NULL;
+	if (group->parent)
+		ReleaseWindowGroup(group->parent);
+	group->parent = newParent;
+	return noErr;
+}
+
+WindowGroupRef GetWindowGroupParent(WindowGroupRef group)
+{
+	if (!group || group == &g_rootGroup)
+		return NULL;
+	return group->parent ? group->parent : &g_rootGroup;
+}
+
+// A window of ours is drawn when its program flushes it, so there is nothing to hold back: the pair only says that
+// several windows are about to change together.
+OSStatus DisableScreenUpdates(void)
+{
+	return noErr;
+}
+
+OSStatus EnableScreenUpdates(void)
+{
 	return noErr;
 }
 

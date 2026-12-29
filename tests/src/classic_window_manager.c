@@ -287,6 +287,23 @@ static void test_classic_window_groups(void)
 	CHECK(SetWindowGroup(window, classGroup) == noErr);
 	CHECK(GetWindowGroup(window) == classGroup);
 	CHECK(SetWindowGroup(NULL, group) == errInvalidWindowPtr);
+
+	WindowGroupRef outer = NULL;
+	CHECK(CreateWindowGroup(0, &outer) == noErr);
+	CHECK(GetWindowGroupParent(group) != NULL && GetWindowGroupParent(group) != outer);
+	CHECK(SetWindowGroupParent(group, outer) == noErr);
+	CHECK(GetWindowGroupParent(group) == outer);
+	CHECK(SetWindowGroupParent(group, NULL) == windowGroupInvalidErr);
+	CHECK(SetWindowGroupParent(NULL, outer) == windowGroupInvalidErr);
+	CHECK(GetWindowGroupParent(NULL) == NULL);
+	CHECK(SetWindowGroup(window, group) == noErr);
+	CHECK(SetWindowGroupParent(group, outer) == windowGroupInvalidErr);
+	CHECK(SetWindowGroup(window, classGroup) == noErr);
+	// the inner group keeps its parent alive
+	CHECK(ReleaseWindowGroup(outer) == noErr);
+	CHECK(GetWindowGroupLevel(GetWindowGroupParent(group), &level) == noErr);
+	CHECK(DisableScreenUpdates() == noErr && EnableScreenUpdates() == noErr);
+
 	CHECK(ReleaseWindowGroup(group) == noErr);
 	DisposeWindow(window);
 }
