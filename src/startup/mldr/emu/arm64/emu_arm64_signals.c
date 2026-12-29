@@ -15,6 +15,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/syscall.h>
+#include <time.h>
 #include <ucontext.h>
 
 // The wire offsets are defined by Linux arch/arm64/include/uapi/asm/{signal,
@@ -444,6 +445,50 @@ long emu_arm64_signal_suspend(struct emu_arm64_vm* vm, struct emu_arm64_signals*
 			return -error;
 		}
 	}
+}
+
+long emu_arm64_signal_timedwait(struct emu_arm64_vm* vm, struct emu_arm64_signals* thread,
+	uintptr_t set_address, uintptr_t info_address, uintptr_t timeout_address, size_t set_size)
+{
+	uint64_t set;
+	struct timespec timeout;
+	if (set_size != sizeof(set))
+		return -EINVAL;
+	if (!emu_arm64_vm_read(vm, set_address, &set, sizeof(set), false) ||
+			(timeout_address && !emu_arm64_vm_read(vm, timeout_address, &timeout, sizeof(timeout), false)))
+		return -EFAULT;
+	set &= ~(signal_bit(SIGKILL) | signal_bit(SIGSTOP));
+
+	// The host never blocks the fault signals otherwise. Blocked for the wait, one that is sent stays in the kernel.
+	const uint64_t faults = set & FAULT_SIGNALS;
+	if (faults && syscall(SYS_rt_sigprocmask, SIG_BLOCK, &faults, NULL, sizeof(faults)) < 0)
+		return -errno;
+
+	siginfo_t info;
+	long result;
+	const uint64_t recorded = atomic_load(&thread->captured) & set;
+	if (recorded) {
+		const unsigned int index = (unsigned int)__builtin_ctzll(recorded);
+		info = thread->pending[index];
+		atomic_fetch_and(&thread->captured, ~signal_bit(index + 1));
+		result = index + 1;
+	} else if (timeout_address && !timeout.tv_sec && !timeout.tv_nsec) {
+		// Does not wait, so a signal outside the set cannot end it.
+		result = syscall(SYS_rt_sigtimedwait, &set, &info, &timeout, sizeof(set));
+		if (result < 0)
+			result = -errno;
+	} else {
+		result = emu_arm64_blocking_call(SYS_rt_sigtimedwait, (long)&set, (long)&info,
+			timeout_address ? (long)&timeout : 0, sizeof(set), 0, 0);
+		// Linux does not restart this call after a handler, whatever its SA_RESTART says.
+		if (result == -EMU_ARM64_RESTART)
+			result = -EINTR;
+	}
+	if ((recorded || faults) && !emu_arm64_signal_set_mask(thread, thread->mask))
+		return -errno;
+	if (result > 0 && info_address && !emu_arm64_vm_write(vm, info_address, &info, sizeof(info)))
+		return -EFAULT;
+	return result;
 }
 
 static bool on_signal_stack(const struct emu_arm64_sigstack* stack, uintptr_t sp)
