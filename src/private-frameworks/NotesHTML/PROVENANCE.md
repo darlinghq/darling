@@ -62,3 +62,4 @@ Added from the list of methods that Notes was seen to call in a guest run. The n
 | `persistentStoreCoordinator`, `managedObjectContext` | GUESS: `nil`, there is no HTML store |
 | `sharedInstance`, `networkStatus` | GUESS: one instance, made on first use; status 0 |
 | `allAccountsWithContext:`, `allEnabledAccountsWithContext:` (`NFAccount`) | GUESS: return an empty array (no legacy HTML accounts) |
+| `containsUnduplicatableNotes:` (`NFNote`) | GUESS: returns `NO` |

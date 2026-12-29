@@ -92,6 +92,7 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface NFNote : NSManagedObject
++ (BOOL)containsUnduplicatableNotes:(id)notes;
 @end
 
 __attribute__((visibility("default")))

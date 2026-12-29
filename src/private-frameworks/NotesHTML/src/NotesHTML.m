@@ -108,6 +108,11 @@ void *ICNFMCDebugLog(void)
 @end
 
 @implementation NFNote
++ (BOOL)containsUnduplicatableNotes:(id)notes
+{
+	(void)notes;
+	return NO;
+}
 @end
 
 @implementation NFEWSNote
