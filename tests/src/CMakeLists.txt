@@ -3618,13 +3618,26 @@ endif()
 if (TARGET TeaUI)
 	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
 	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	set(teaui_test_modules Foundation CoreGraphics ObjectiveC Darwin Dispatch TeaFoundation TeaSettings)
+	set(teaui_test_flags
+		-F "${DARLING_SWIFT_SDK}/System/iOSSupport/System/Library/Frameworks"
+		-Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap
+		-Xcc -fmodule-map-file=${CMAKE_SOURCE_DIR}/src/private-frameworks/TeaFoundation/shim/module.modulemap
+		-Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols
+	)
+	set(teaui_test_libs TeaUI UIKit Foundation objc "${swift_dir}/libswiftCore.dylib" swiftFoundation
+		swiftCoreGraphics swiftObjectiveC swiftDarwin swiftDispatch swiftTeaFoundation swiftTeaSettings)
+	if (TARGET swiftSwiftUI)
+		get_directory_property(swiftui_flags DIRECTORY "${swift_dir}" DEFINITION osui_swiftui_test_flags)
+		list(APPEND teaui_test_modules SwiftUI)
+		list(APPEND teaui_test_flags ${swiftui_flags} -DHAVE_SWIFTUI)
+		list(APPEND teaui_test_libs swiftSwiftUI)
+	endif()
 	add_darling_swift_object(teaui_swift_test PROGRAM
 		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/teaui_swift.swift"
-		MODULES Foundation CoreGraphics ObjectiveC Darwin
+		MODULES ${teaui_test_modules}
 		SUBDIR_MODULES iOSSupport/TeaUI iOSSupport/UIKit
-		FLAGS -F "${DARLING_SWIFT_SDK}/System/iOSSupport/System/Library/Frameworks"
-			-Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap
-			-Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols)
+		FLAGS ${teaui_test_flags})
 	# The linker has to find what UIKit re-exports by install name.
 	set(reexports)
 	foreach (name IN ITEMS UIKitCore PrintKitUI ShareSheet DocumentManager)
@@ -3642,8 +3655,7 @@ if (TARGET TeaUI)
 		set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
 			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\" ${reexports}")
 		add_dependencies(${target} TeaUI)
-		target_link_libraries(${target} TeaUI UIKit Foundation objc "${swift_dir}/libswiftCore.dylib" swiftFoundation
-			swiftCoreGraphics swiftObjectiveC swiftDarwin)
+		target_link_libraries(${target} ${teaui_test_libs})
 		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
 	endforeach()
