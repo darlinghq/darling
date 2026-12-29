@@ -336,6 +336,8 @@ static NSString *FinderFolderKey(NSURL *url)
     [go addItemWithTitle:@"Selected Item"
                   action:@selector(openSelection:)
            keyEquivalent:[NSString stringWithFormat:@"%C", (unichar) NSDownArrowFunctionKey]];
+    NSMenuItem *goToFolder = [go addItemWithTitle:@"Go to Folder…" action:@selector(goToFolder:) keyEquivalent:@"g"];
+    goToFolder.keyEquivalentModifierMask = NSEventModifierFlagShift | NSEventModifierFlagCommand;
     [[main addItemWithTitle:@"Go" action:NULL keyEquivalent:@""] setSubmenu:go];
 
     NSMenu *window = [[NSMenu alloc] initWithTitle:@"Window"];

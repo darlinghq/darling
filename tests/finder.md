@@ -10,12 +10,13 @@ In-process tests, in the guest (`build/tmp/helpers/src-test.sh <mode> <file>`; e
 - `tests/src/finder_directory.m`: the folder model. Visible items (no names starting with `.`, nothing with
   `NSURLIsHiddenKey`), their order, and the errors for a missing or unreadable folder. It passes unchanged on macOS
   10.14.4 and 26.7.3; the order it checks is the one macOS gives.
-- `tests/src/finder_window.m` (needs a display): a window's title and size, its icon view's items and labels, selecting
-  items, switching to the list view and back (the selection stays), showing another folder (the view stays), the
-  history (back, forward, the enclosing folder with the folder it came from selected), opening the selection, a
-  folder of 2000 items (scrolling to the last one shows it), a window whose folder is removed closing, going to a
-  folder that can't be read (the window stays, with an alert sheet; a history entry whose folder has gone is
-  dropped), and nothing in a window pointing at its controller once that has gone. It passes unchanged on both Macs.
+- `tests/src/finder_window.m` (needs a display): a window's title and size, its icon view's items and labels,
+  selecting items, switching to the list view and back (the selection stays), showing another folder (the view stays),
+  the history (back, forward, the enclosing folder with the folder it came from selected), opening the selection,
+  going to a path (absolute, relative, with ~, a file, one that is not there), a folder of 2000 items (scrolling to
+  the last one shows it), a window whose folder is removed closing, going to a folder that can't be read (the window
+  stays, with an alert sheet; a history entry whose folder has gone is dropped), and nothing in a window pointing at
+  its controller once that has gone. It passes unchanged on both Macs.
 - `tests/src/finder_sidebar_width.m` (needs a display): the sidebar's width. Its divider cannot be dragged (not on the
   divider and not within the points beside it), a window of another size changes the items' width and not the
   sidebar's, and hiding and showing the sidebar (Command-Option-S) still works.
