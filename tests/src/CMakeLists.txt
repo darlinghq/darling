@@ -59,6 +59,9 @@ if (DARLING_PPC)
 			${fixture} ${CMAKE_CURRENT_BINARY_DIR}/m68k/${fixture})
 		set_tests_properties(classic_${fixture}_run PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
 	endforeach()
+	add_test(NAME classic_scrap2_run COMMAND sh ${CMAKE_SOURCE_DIR}/tests/m68k-classic/scrap2/run.sh
+		${CMAKE_CURRENT_BINARY_DIR}/m68k/scrap2)
+	set_tests_properties(classic_scrap2_run PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
 	# shuts the prefix down between two starts
 	set_tests_properties(classic_macbin1_run PROPERTIES RUN_SERIAL TRUE)
 	# the same own-file checks with a PEF program, on both PowerPC cores
@@ -102,6 +105,20 @@ darling_guest_test(carbon_wait_for_new_event LIBRARIES Carbon)
 
 # HIServices: a process that answers accessibility requests
 darling_guest_test(accessibility_server LIBRARIES ApplicationServices CoreServices CoreFoundation)
+
+# Carbon Scrap Manager over the clipboard of a second process.
+darling_guest_test(classic_foreign_scrap ARCHS i386 LIBRARIES Carbon AppKit)
+if (TEST classic_foreign_scrap_i386)
+	set_tests_properties(classic_foreign_scrap_i386 PROPERTIES RUN_SERIAL TRUE)
+endif ()
+
+# CoreGraphics offers a lazy UTF-8 view to native clipboard clients.
+darling_guest_test(coregraphics_legacy_selection LIBRARIES CoreGraphics CoreFoundation)
+foreach (arch IN ITEMS x86_64 i386)
+	if (TEST coregraphics_legacy_selection_${arch})
+		set_tests_properties(coregraphics_legacy_selection_${arch} PROPERTIES RUN_SERIAL TRUE)
+	endif ()
+endforeach ()
 
 # HIToolbox: a window has at most one activate event waiting for the program
 darling_guest_test(classic_activate_events DISPLAY ARCHS i386 LIBRARIES Carbon)
