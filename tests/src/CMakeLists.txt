@@ -541,6 +541,7 @@ foreach (entry IN ITEMS
 		"appkit_menu_bar_first_screen|cocotron/tests/appkit-menu-bar-first-screen.m|AppKit|DISPLAY"
 		"appkit_menu_bar_overflow|cocotron/tests/appkit-menu-bar-overflow.m|AppKit|DISPLAY"
 		"appkit_menu_minimum_width|cocotron/tests/appkit-menu-minimum-width.m|AppKit|DISPLAY"
+		"appkit_menu_title_colours|cocotron/tests/appkit-menu-title-colours.m|AppKit|DISPLAY"
 		"appkit_menu_top_bar_click|cocotron/tests/appkit-menu-top-bar-click.m|AppKit|DISPLAY"
 		"appkit_nsimage_nowin_selectors|cocotron/tests/appkit-nsimage-nowin-selectors.m|AppKit|"
 		"appkit_opengl_swap_while_main_thread_waits|cocotron/tests/appkit-opengl-swap-while-main-thread-waits.m|AppKit,OpenGL|DISPLAY"
