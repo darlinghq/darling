@@ -43,6 +43,7 @@
 #include <darling/commpage_caps.h>
 #endif
 #include <uuid/uuid.h>
+#include <pthread.h>
 #include "LSDProtocol.h"
 #include "LSDMachProtocol.h"
 #if !LSD_USE_MACH_TRANSPORT
@@ -604,12 +605,51 @@ static CFURLRef copy_scheme_handler_app(CFURLRef url)
 	return app;
 }
 
+/*
+ * launchservicesd registers the installed applications when it starts, and answers requests only after that. When the
+ * system has just started (above all a new prefix, whose database is empty) a lookup made before then finds no
+ * handler, so such a lookup waits for one answer and is made again. A process asks once: later lookups that find
+ * nothing are about items that no application handles. A daemon that does not answer in time is not waited for again.
+ */
+__attribute__((visibility("hidden"))) void _LSWaitForRegistrations(void);
+
+static void ask_for_registrations(void)
+{
+	lsd_message_t request = lsd_message_create(LSD_OP_SYNC);
+	lsd_reply_t reply = lsd_request(request, 15000);
+
+	lsd_release(request);
+	if (reply != NULL)
+		lsd_release(reply);
+}
+
+void _LSWaitForRegistrations(void)
+{
+	static pthread_once_t once = PTHREAD_ONCE_INIT;
+
+	/* The daemon makes lookups of its own, and is the one that would have to answer */
+	if (strcmp(getprogname(), "launchservicesd") != 0)
+		pthread_once(&once, ask_for_registrations);
+}
+
 /* The application that opens the item: for a document the handler registered for its type, for another URL the one for its scheme. */
-static CFURLRef copy_handler_app(CFURLRef url)
+static CFURLRef copy_registered_app(CFURLRef url)
 {
 	if (is_file_url(url))
 		return LSCopyDefaultApplicationURLForURL(url, kLSRolesAll, NULL);
 	return copy_scheme_handler_app(url);
+}
+
+static CFURLRef copy_handler_app(CFURLRef url)
+{
+	CFURLRef app = copy_registered_app(url);
+
+	if (app == NULL)
+	{
+		_LSWaitForRegistrations();
+		app = copy_registered_app(url);
+	}
+	return app;
 }
 
 /* Items that are documents or URLs for a scheme (not links the host desktop opens), grouped by handling application. */
@@ -784,7 +824,7 @@ static OSStatus open_from_url_spec(const LSLaunchURLSpec *inLaunchSpec, const st
 			if (is_application_url(url) || _LSIsClassicApplicationURL(url))
 				temp = deliver_items(url, NULL, newInstance, print, params, outLaunchedURL, outApplicationPID);
 			else if (is_folder_without_handler(url))
-				/* There is no Finder in the prefix, so a folder is shown by the host's file manager. */
+				/* No application is registered for folders (Finder is not installed): the host's file manager shows it. */
 				temp = _LSOpenFileOnHost(url, FALSE);
 			else
 			{

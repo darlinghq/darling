@@ -16,6 +16,7 @@
 #include <errno.h>
 #include <link.h>
 #include <pthread.h>
+#include <stdarg.h>
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -1168,11 +1169,26 @@ static bool shadow_back(struct emu_arm64_vm* vm, struct shadow* s, uintptr_t* fa
 
 // --- guest calls of host functions ---
 
+// A guest function in a field of a host object, which has a host stub in its place while the host is called.
+struct lent_function {
+	uint64_t* field;
+	uint64_t guest;
+	uint64_t stub;
+	uintptr_t object;
+	uintptr_t holder;   // where the pointer to the object is, if the host was given the address of that; or 0
+};
+
+#define MAX_LENT 32
+
 struct call_state {
 	struct shadow* temporary[MAX_ARGS];
 	unsigned ntemporary;
 	struct shadow* back[MAX_ARGS];
 	unsigned nback;
+	bool host_objects;    // the guest writes to the library's own objects
+	bool frees_object;    // the function frees the object it is given
+	struct lent_function lent[MAX_LENT];
+	unsigned nlent;
 };
 
 static uint32_t pointer_count(const struct emu_hl_ann* anns, size_t nanns, unsigned arg, const uint64_t* args,
@@ -1192,6 +1208,82 @@ static uint32_t pointer_count(const struct emu_hl_ann* anns, size_t nanns, unsig
 	return any ? (count > UINT32_MAX ? UINT32_MAX : (uint32_t)count) : 1;
 }
 
+// FFmpeg's objects are the host's, and the guest writes to their fields itself, callbacks as well (get_buffer2 of a
+// codec context, interrupt_callback and io_open of a format context). The host cannot call a guest function by its
+// address, so for the time of a call to which the object is passed those fields have host stubs. Then the guest's
+// functions are put back, as the guest may read the field. What FFmpeg copied from the field meanwhile (the codec
+// contexts of its threads) keeps the stub. A guest function sees the stub in the field if it is called back.
+// Only the object that is passed is seen to, not others it points to.
+static void lend_functions(struct emu_arm64_vm* vm, const struct emu_hl_library* lib, uint16_t type, uint8_t* data,
+	uintptr_t object, uintptr_t holder, struct call_state* cs)
+{
+	const struct emu_hl_type* t = type_of(lib, type);
+	if (!(props(lib, type) & P_FUNCTIONS))
+		return;
+	if (t->kind == EMU_HL_ARRAY) {
+		for (uint32_t i = 0; i < t->count; ++i)
+			lend_functions(vm, lib, t->ref, data + (size_t)i * host_size(lib, t->ref), object, holder, cs);
+	} else if (t->kind == EMU_HL_STRUCT) {
+		for (uint32_t f = t->first; f < t->first + t->count; ++f) {
+			if (!lib->fields[f].bits)
+				lend_functions(vm, lib, lib->fields[f].type, data + lib->fields[f].offset_bits[EMU_HL_ABI_X86_64] / 8,
+					object, holder, cs);
+		}
+	} else if (t->kind == EMU_HL_POINTER) {
+		uint64_t* field = (uint64_t*)data;
+		const uint64_t guest = *field;
+		if (!guest || !in_guest(vm, guest, 4))
+			return;
+		const uint64_t stub = function_to_host(vm, lib, type, guest);
+		if (stub == guest)
+			return;
+		*field = stub;
+		if (!cs->frees_object && cs->nlent < MAX_LENT)
+			cs->lent[cs->nlent++] = (struct lent_function){ field, guest, stub, object, holder };
+	}
+}
+
+static void lend_argument(struct emu_arm64_vm* vm, const struct emu_hl_library* lib, uint16_t pointee, uintptr_t value,
+	struct call_state* cs)
+{
+	uintptr_t object = value, holder = 0;
+	if (type_of(lib, pointee)->kind == EMU_HL_POINTER) {
+		// the address of a pointer to the object (avformat_open_input(), avcodec_free_context())
+		pointee = type_of(lib, pointee)->ref;
+		holder = value;
+		if (type_of(lib, pointee)->kind != EMU_HL_STRUCT || !(props(lib, pointee) & P_FUNCTIONS) ||
+			!emu_arm64_vm_read(vm, holder, &object, sizeof(object), false))
+			return;
+	}
+	const uint8_t p = props(lib, pointee);
+	if (object && type_of(lib, pointee)->kind == EMU_HL_STRUCT && (p & P_FUNCTIONS) && (p & P_IDENTICAL) &&
+		!in_guest(vm, object, 1))
+		lend_functions(vm, lib, pointee, (uint8_t*)object, object, holder, cs);
+}
+
+static void lent_functions_back(struct emu_arm64_vm* vm, const struct call_state* cs)
+{
+	for (unsigned i = 0; i < cs->nlent; ++i) {
+		const struct lent_function* l = &cs->lent[i];
+		uintptr_t object;
+		// The function cleared the pointer to the object when it freed the object.
+		if (l->holder && (!emu_arm64_vm_read(vm, l->holder, &object, sizeof(object), false) || object != l->object))
+			continue;
+		if (*l->field == l->stub)
+			*l->field = l->guest;
+	}
+}
+
+static void host_objects(const struct emu_hl_library* lib, const struct emu_hl_func* func, struct call_state* cs)
+{
+	static const char* const frees[] = { "avformat_free_context", "avio_close", "avio_close_dyn_buf" };
+	if (strcmp(lib->name, "ffmpeg") != 0)
+		return;
+	cs->host_objects = true;
+	for (size_t i = 0; func && i < sizeof(frees) / sizeof(*frees); ++i)
+		cs->frees_object |= !strcmp(emu_hl_name(lib, func->name), frees[i]);
+}
+
 // A pointer argument from the guest: the host gets it as it is, or a copy of what it points to if that has another
 // layout or function pointers in it.
 static int pointer_in(struct emu_arm64_vm* vm, const struct emu_hl_library* lib, uint16_t pointer_type,
@@ -1209,6 +1301,8 @@ static int pointer_in(struct emu_arm64_vm* vm, const struct emu_hl_library* lib,
 	}
 	if (find_ann(anns, nanns, arg, EMU_HL_A_ASIS))
 		return 0;
+	if (cs->host_objects)
+		lend_argument(vm, lib, pointee, *value, cs);
 	const uint8_t p = props(lib, pointee);
 	if ((p & P_IDENTICAL) && !(p & P_FUNCTIONS))
 		return 0;
@@ -1336,6 +1430,47 @@ static bool printf_kinds(const char* format, char* kinds, size_t capacity, size_
 	return true;
 }
 
+// A va_list from the guest, for a host function that takes one. The arguments of a Darwin ARM64 va_list are one
+// 8-byte slot each, in order, integers, pointers and doubles alike, which is how the System V x86-64 convention keeps
+// the arguments that did not fit in registers (its overflow area). The host's va_list is set up with every register
+// already used, so that the host takes all of them from the guest's slots. The format tells how many slots there are.
+bool emu_arm64_hostcall_va_list(struct emu_arm64_vm* vm, uintptr_t format, uintptr_t args,
+	struct emu_arm64_sysv_va_list* out)
+{
+	char text[1024];
+	char kinds[MAX_ARGS];
+	size_t count;
+	if (emu_arm64_vm_read_string(vm, format, text, sizeof(text)) != 0 ||
+		!printf_kinds(text, kinds, sizeof(kinds), &count))
+		return false;
+	if (count && !emu_arm64_vm_access(vm, args, count * 8, PROT_READ))
+		return false;
+	out->gp_offset = 6 * 8;
+	out->fp_offset = 6 * 8 + 8 * 16;
+	out->overflow_arg_area = (void*)args;
+	out->reg_save_area = NULL;
+	return true;
+}
+
+// The other way, for a guest function that takes a va_list from the host: the host's arguments, read with the
+// format, as Darwin ARM64 va_list slots.
+bool emu_arm64_hostcall_darwin_va_list(const char* format, va_list args, uint64_t* slots, size_t capacity)
+{
+	char kinds[MAX_ARGS];
+	size_t count;
+	if (!format || !printf_kinds(format, kinds, sizeof(kinds), &count) || count > capacity)
+		return false;
+	for (size_t i = 0; i < count; ++i) {
+		if (kinds[i] == 'd') {
+			const double value = va_arg(args, double);
+			memcpy(&slots[i], &value, sizeof(value));
+		} else {
+			slots[i] = va_arg(args, uint64_t);
+		}
+	}
+	return true;
+}
+
 // The variadic arguments of a host function. Darling's ARM64 code passes them as AAPCS64 on Linux takes them, in
 // the argument registers as if they were named, since it calls the same host functions natively on ARM64 hosts
 // (where Darwin's stack-only variadic convention would not reach them): they are read on from the named ones.
@@ -1391,8 +1526,8 @@ static int read_variadic(struct emu_arm64_vm* vm, const struct emu_hl_library* l
 }
 
 int emu_arm64_hostcall_invoke(struct emu_arm64_vm* vm, struct darling_emu_arm64_state* state,
-	const struct emu_hl_library* lib, uint16_t fn_type, const struct emu_hl_ann* anns, size_t nanns,
-	const void* target, uintptr_t* fault_address)
+	const struct emu_hl_library* lib, const struct emu_hl_func* func, uint16_t fn_type, const struct emu_hl_ann* anns,
+	size_t nanns, const void* target, uintptr_t* fault_address)
 {
 	const struct emu_hl_type* fn = type_of(lib, fn_type);
 	const char* why;
@@ -1410,6 +1545,7 @@ int emu_arm64_hostcall_invoke(struct emu_arm64_vm* vm, struct darling_emu_arm64_
 		error = -ENOMEM;
 		goto done;
 	}
+	host_objects(lib, func, cs);
 	// The named arguments as the guest passed them, then (with every count argument known) the host's view of them.
 	struct darwin_in d = { vm, state, 0, 0, state->sp, fault_address };
 	uint64_t named[MAX_ARGS] = {0};
@@ -1454,13 +1590,16 @@ int emu_arm64_hostcall_invoke(struct emu_arm64_vm* vm, struct darling_emu_arm64_
 	}
 	if (!error && a->failed)
 		error = -ENOSYS;
-	if (error)
+	if (error) {
+		lent_functions_back(vm, cs);
 		goto done;
+	}
 
 	a->f.stack = a->stack;
 	a->f.nstack = a->nstack;
 	emu_arm64_sysv_call(target, &a->f);
 
+	lent_functions_back(vm, cs);
 	for (unsigned i = 0; i < cs->nback; ++i) {
 		if (!shadow_back(vm, cs->back[i], fault_address))
 			error = -EFAULT;
@@ -1690,7 +1829,7 @@ bool emu_arm64_hostcall_enter_host(struct emu_arm64_vm* vm, struct darling_emu_a
 	if (lib) {
 		const struct emu_hl_ann* anns = described ? lib->anns + described->ann_first : NULL;
 		const size_t nanns = described ? described->ann_count : 0;
-		error = emu_arm64_hostcall_invoke(vm, state, lib, type, anns, nanns, (const void*)target, &fault);
+		error = emu_arm64_hostcall_invoke(vm, state, lib, described, type, anns, nanns, (const void*)target, &fault);
 	} else {
 		emu_arm64_hostcall_untyped(state, (const void*)target);
 	}

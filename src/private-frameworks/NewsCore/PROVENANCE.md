@@ -18,7 +18,9 @@ method or instance variable lists were read.
 | Which account actions the numbers 3 and 6 stand for | unknown; the numbers from -2 to 24 were measured |
 | Places in the home directory | measured; that they are in `NSHomeDirectory()` in a sandboxed app too is a guess |
 | The 12 log objects | on macOS they are empty until the framework is used; here they are made at once. Subsystem and categories are guesses |
-| Methods of the classes | unknown, they are stubs that log every message that their superclass does not have |
+| Methods of the classes | mostly unknown; except for `FCOperation` and `FCTaskScheduler` below, they are stubs that log every message that their superclass does not have |
+| `FCTaskScheduler` (`+lowPriorityQueue`, `+scheduleLowPriorityBlock:`, `+pushHighPriorityTaskInFlight`, `+popHighPriorityTaskInFlight`) | `+lowPriorityQueue`, `+scheduleLowPriorityBlock:`, and `+pushHighPriorityTaskInFlight` observed at runtime (`+popHighPriorityTaskInFlight` inferred by symmetry); returning a serial utility queue, dispatching scheduled blocks onto it, and treating push/pop as no-ops are guesses from the names |
+| `NSArray` (`-fc_subarrayUpToCountInclusive:`) | selector name observed at runtime; returning an immutable prefix of at most `count` elements is a guess from the name |
 | `FCOperation` | on macOS an operation of this class finishes without doing anything (run 52039617340). What it calls in its subclasses is unknown; here they log that they are stubs and are canceled |
 | `FCAggregateFetchResultWithFetchResults`, `FCUpdateSharedAudioPlaybackState`, `FCThumbnailForHeadlineMinimumSize`, `FCURLForContainerizedUserAccountDocumentDirectory` | unknown, they log the call and return nil. With nil or an empty list the first and the last crash on macOS, the third gives nil, the second was not called |
 | `FCPersonalizationBaselineClicksMultiplerForTagID` | unknown, it crashes on macOS without the objects of News. Here it logs the call and returns 1; that it returns a number is a guess from the name |

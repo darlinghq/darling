@@ -54,13 +54,14 @@ check() {
 next() {
 	while read -r -t 90 line <&3; do
 		case $line in "$1"*) echo "$line"; return;; esac
-		case $line in STRUCTURE*) structure=$line; echo "$line" > "$work/structure";; esac
+		case $line in STRUCTURE*) echo "$line" > "$work/structure";; LOCAL*) echo "$line" > "$work/local";; esac
 	done
 }
 
 exec 3< <("$@" 2>&1 < /dev/null)
 next "HILITE 0" > /dev/null
 check "structure region" "$(cat "$work/structure" 2>/dev/null)" "STRUCTURE -4 -16 4 4"
+check "regions calculated in local coordinates" "$(cat "$work/local" 2>/dev/null)" "LOCAL -4 -16 4 4 0 0"
 sleep 2; capture
 check "gray frame while not highlighted: width and height" "$(find_color 808080 | cut -d' ' -f3,4)" "168 100"
 next "HILITE 1" > /dev/null

@@ -34,6 +34,7 @@ No Apple binary, resource, private header or cache was read or inspected.
 | `ICCopyModernNotesToLegacyAccountOperation` | `NSOperation` | `...Operation` |
 | `ICInlineAttachmentView` | `NSView` | `...View` |
 | `ICLabel` | `NSTextField` | GUESS: an AppKit label is a text field |
+| `ICMFontManager` | `NSFontManager` | GUESS: a font manager that AppKit can make with `+setFontManagerFactory:` |
 | `ICMDatePickerDebugWindowController` | `NSWindowController` | `...WindowController` |
 | `ICMProgressWindowController` | `NSWindowController` | `...WindowController` |
 | `ICMWindow` | `NSWindow` | `...Window` |
@@ -70,7 +71,6 @@ These derive from `NSObject` because the name does not show an AppKit base:
 - `ICLockedNotesModeMigrator`
 - `ICLongRunningTaskController`
 - `ICMAlertSheetTouchBarController`
-- `ICMFontManager`
 - `ICMZoomController`
 - `ICManagedObjectContextChangeController`
 - `ICMarkdownRepresentation`
@@ -155,3 +155,17 @@ Types, signatures and conformances are read from the mangled names in Notes' imp
 GUESS: the views are SwiftUI views with an empty body (only `AvatarThumbnailView` and `ActivityStreamPanelView` show the conformance); `ActivityStreamPanelView`'s generic parameter conforms to `ActivityStreamControlling`; `ActivityStream.Item`, `ActivityStreamItemConvertible` and `ICTTTextStorage.Selection` have no members or cases; `ActivityStream.Layout.primaryFont` is `.body`; sizes are zero.
 
 `include/NotesUI/NotesUISwiftTypes.h` declares the class, protocol and option set that only the Swift names mention. Their members, superclasses and the option `ICNoteAttributeOptionsNone` are GUESS.
+
+## Methods
+
+Added from the list of methods that Notes was seen to call in a guest run. The names and the receiving classes come from that list; every argument and return type not spelled out by a name is a GUESS.
+
+| Method | Behaviour |
+|---|---|
+| `sharedController`, `sharedInstance`, `sharedGenerator` | GUESS: one instance, made on first use |
+| `defaultTextStyles` | logs once that it is not implemented and returns an empty array |
+| `initWithNoteSectionType:`, `initWithModernManagedObjectContext:sectionIdentifier:`, `initWithDelegate:` | GUESS: keep the arguments; the delegate is not retained, the type is an `NSInteger` |
+| `convertFont:toHaveTrait:` | GUESS: what `NSFontManager` does, by inheritance |
+| `ic_cacheSystemImages` (`NSImage`) | GUESS: nothing |
+| `ic_fontWithSingleLineA` (`NSFont`) | GUESS: returns the font itself. Darling's `+fontWithDescriptor:size:` drops font feature settings |
+| `setCollapsed:` | GUESS: the receiver is `ICCollapsibleActivityView`, a class that Notes' nib names, here an `NSView` subclass that hides itself. It is not exported |

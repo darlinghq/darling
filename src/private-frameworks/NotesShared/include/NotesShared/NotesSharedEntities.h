@@ -66,4 +66,8 @@ __attribute__((visibility("default")))
 @interface ICNoteData : NSManagedObject
 @end
 
+@interface NSManagedObject (ICFaulting)
++ (BOOL)ic_containsFaultingManagedObjects:(id<NSFastEnumeration>)objects;
+@end
+
 #endif

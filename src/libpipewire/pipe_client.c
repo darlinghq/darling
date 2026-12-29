@@ -91,6 +91,7 @@ struct darling_pw_stream
 	struct pw_context* context;
 	struct pw_core* core;
 	struct pw_stream* stream;
+	struct spa_hook listener;
 
 	struct darling_pw_stream_config config;
 	struct darling_pw_stream_events events;
@@ -1318,6 +1319,7 @@ int darling_pw_stream_create(const struct darling_pw_stream_config* config,
 	size_t n_params = 0, i;
 	uint32_t target_id;
 	const char* name;
+	int remote = remote_fd >= 0;
 	int flags = PW_STREAM_FLAG_AUTOCONNECT | PW_STREAM_FLAG_MAP_BUFFERS;
 
 	/* Ownership of remote_fd transfers to this function on entry: every exit
@@ -1401,10 +1403,14 @@ int darling_pw_stream_create(const struct darling_pw_stream_config* config,
 	if (config->target_object && config->target_object[0] != '\0')
 		pw_properties_set(props, PW_KEY_TARGET_OBJECT, config->target_object);
 
-	stream->stream = pw_stream_new_simple(pw_thread_loop_get_loop(stream->loop),
-		name, props, &stream_events, stream);
+	/* A simple stream makes a connection of its own to the daemon, whatever the remote of the portal is. */
+	stream->stream = remote
+		? pw_stream_new(stream->core, name, props)
+		: pw_stream_new_simple(pw_thread_loop_get_loop(stream->loop), name, props, &stream_events, stream);
 	if (!stream->stream)
 		goto fail;
+	if (remote)
+		pw_stream_add_listener(stream->stream, &stream->listener, &stream_events, stream);
 
 	if (config->media == DARLING_PW_MEDIA_AUDIO)
 	{
@@ -1624,6 +1630,16 @@ static uint32_t cycle_frames(const struct darling_pw_stream* stream)
 	return (uint32_t) frames;
 }
 
+/* A video source marks a buffer whose memory holds no picture, or an old one, for example when only the pointer moved. */
+static int has_no_picture(struct spa_buffer* buffer)
+{
+	const struct spa_chunk* chunk = buffer->datas[0].chunk;
+	const struct spa_meta_header* header = spa_buffer_find_meta_data(buffer, SPA_META_Header, sizeof(*header));
+
+	return (chunk && ((chunk->flags & SPA_CHUNK_FLAG_CORRUPTED) || chunk->size == 0))
+		|| (header && (header->flags & SPA_META_HEADER_FLAG_CORRUPTED));
+}
+
 int darling_pw_stream_dequeue(struct darling_pw_stream* stream,
 	struct darling_pw_buffer* out, void** cookie)
 {
@@ -1638,16 +1654,20 @@ int darling_pw_stream_dequeue(struct darling_pw_stream* stream,
 	memset(out, 0, sizeof(*out));
 	out->pts_ns = -1;
 
-	buffer = pw_stream_dequeue_buffer(stream->stream);
-	if (!buffer)
-		return 0;
-	stream->unplayed -= (uintptr_t) buffer->user_data;
-	buffer->user_data = NULL;
-	data = &buffer->buffer->datas[0];
-	if (!data->data)
+	for (;;)
 	{
+		buffer = pw_stream_dequeue_buffer(stream->stream);
+		if (!buffer)
+			return 0;
+		stream->unplayed -= (uintptr_t) buffer->user_data;
+		buffer->user_data = NULL;
+		data = &buffer->buffer->datas[0];
+		if (data->data && !(stream->config.capture && stream->config.media == DARLING_PW_MEDIA_VIDEO
+				&& has_no_picture(buffer->buffer)))
+			break;
 		pw_stream_queue_buffer(stream->stream, buffer);
-		return 0;
+		if (!data->data)
+			return 0;
 	}
 
 	planes = buffer->buffer->n_datas;
