@@ -6027,9 +6027,6 @@ endif()
 find_file(KWIN_FAKE_INPUT_XML NAMES kwin-fake-input.xml plasma-wayland-protocols/fake-input.xml
 	HINTS ${CMAKE_SOURCE_DIR}/src/external/cocotron/tests PATHS /usr/share /usr/local/share)
 
-	endforeach()
-endif()
-
 # NAScheduler of NetAppsUtilities
 if (TARGET NetAppsUtilities)
 	darling_guest_test(netapps_scheduler ARCHS x86_64 i386 arm64)
@@ -6040,6 +6037,8 @@ if (TARGET HomeUICommon AND TARGET PhotosUICore_iOSSupport AND DARLING_ARCHS_64B
 	darling_guest_test(catalyst_small_classes ARCHS ${DARLING_ARCHS_64BIT})
 	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
 		add_dependencies(catalyst_small_classes_${arch} HomeUICommon PhotosUICore_iOSSupport)
+	endforeach()
+endif()
 
 darling_guest_test(colorsync_bt1886_key ARCHS ${DARLING_ARCHS} LIBRARIES CoreFoundation)
 foreach (arch IN LISTS DARLING_ARCHS)
