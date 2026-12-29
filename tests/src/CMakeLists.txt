@@ -2311,6 +2311,25 @@ if (TARGET CalendarFoundation AND DARLING_ARCHS_64BIT)
 	endforeach()
 endif()
 
+if (TARGET CalendarFoundation AND TARGET CalendarUI AND TARGET CalendarUIKit AND DARLING_ARCHS_64BIT)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(target calendar_window_methods_test_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/calendar_window_methods.m)
+		target_include_directories(${target} PRIVATE
+			"${CMAKE_SOURCE_DIR}/src/private-frameworks/CalendarFoundation/include"
+			"${CMAKE_SOURCE_DIR}/src/private-frameworks/CalendarUI/include"
+			"${CMAKE_SOURCE_DIR}/src/private-frameworks/CalendarUIKit/include")
+		target_compile_options(${target} PRIVATE -fno-objc-arc)
+		target_link_libraries(${target} system objc Foundation AppKit CalendarFoundation CalendarUI CalendarUIKit)
+		if (TARGET swiftCalendarUIKitInternal)
+			target_compile_definitions(${target} PRIVATE HAVE_CALENDAR_UIKIT_INTERNAL)
+			add_dependencies(${target} swiftCalendarUIKitInternal)
+		endif()
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+	endforeach()
+endif()
+
 # MediaStream minimal stub (LP64-only)
 if (TARGET MediaStream AND DARLING_ARCHS_64BIT)
 	foreach (arch IN ITEMS x86_64 arm64)
