@@ -49,6 +49,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
 			src/AppEntityUIElement.swift
 			src/AppEntityVisualState.swift
 			src/UpdatingIntents.swift
+			src/UpdatableEntityProperties.swift
 			src/SceneIntents.swift
 			src/WidgetConfigurationIntent.swift
 			src/AssistantProtocols.swift
