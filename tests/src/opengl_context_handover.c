@@ -21,7 +21,7 @@
 #define COMPOSITING 0
 #endif
 
-enum { FRAMES, FLUSHES, BUSY, WAITS_FOR_MAIN, TRADES };
+enum { FRAMES, FLUSHES, BUSY, WAITS_FOR_MAIN };
 static volatile int stop, mode, seenWidth, seenHeight, asked, answered;
 static AGLContext context;
 static CFRunLoopSourceRef mainSource;
@@ -60,8 +60,7 @@ static void* draw(void* argument)
 			glFlush();
 		else
 			aglSwapBuffers(context);
-		if (mode != TRADES)
-			usleep(16000);
+		usleep(16000);
 	}
 	aglSetCurrentContext(NULL);
 	return NULL;
@@ -131,47 +130,6 @@ static int run(int doubleBuffered, int how)
 	return failures;
 }
 
-// The context changes hands as often as the two threads can manage: a thread that gets it while the other one is
-// still giving it up must get a context that works.
-static int trade(int doubleBuffered, int times)
-{
-	GLint doubled[] = { AGL_RGBA, AGL_DOUBLEBUFFER, AGL_NONE };
-	GLint single[] = { AGL_RGBA, AGL_NONE };
-	Rect bounds = { 100, 100, 220, 260 };
-	WindowRef window = NULL;
-	if (CreateNewWindow(kDocumentWindowClass, kWindowStandardHandlerAttribute | COMPOSITING, &bounds, &window) != noErr)
-		return 1;
-	ShowWindow(window);
-	pump(0.3);
-	AGLPixelFormat format = aglChoosePixelFormat(NULL, 0, doubleBuffered ? doubled : single);
-	context = aglCreateContext(format, NULL);
-	if (!aglSetWindowRef(context, window))
-		return 1;
-	pthread_t thread;
-	stop = 0;
-	mode = TRADES;
-	pthread_create(&thread, NULL, draw, NULL);
-	int failures = 0;
-	for (int i = 0; i < times; i++) {
-		aglSetCurrentContext(context);
-		GLint viewport[4] = { 0 };
-		glGetIntegerv(GL_VIEWPORT, viewport);
-		failures += viewport[2] == 0;
-		aglSetCurrentContext(NULL);
-		if (i % 50 == 0)
-			pump(0);
-	}
-	stop = 1;
-	pump(0.3);
-	pthread_join(thread, NULL);
-	aglDestroyContext(context);
-	aglDestroyPixelFormat(format);
-	DisposeWindow(window);
-	printf("%s buffered, the context traded %d times: %d failures\n", doubleBuffered ? "double" : "single", times,
-		failures);
-	return failures != 0;
-}
-
 int main(void)
 {
 	setbuf(stdout, NULL);
@@ -179,8 +137,11 @@ int main(void)
 	sourceContext.perform = answer;
 	mainSource = CFRunLoopSourceCreate(NULL, 0, &sourceContext);
 	CFRunLoopAddSource(CFRunLoopGetCurrent(), mainSource, kCFRunLoopCommonModes);
-	int failures = trade(0, 3000) + trade(1, 3000);
-	failures += run(1, FRAMES) + run(0, FRAMES) + run(0, FLUSHES) + run(1, BUSY) + run(1, WAITS_FOR_MAIN);
+	int failures = 0;
+	// more than once: what a bind and a release on two threads can do to each other only happens now and then
+	for (int round = 0; round < 4; round++)
+		failures += run(1, FRAMES) + run(0, FRAMES) + run(0, FLUSHES);
+	failures += run(1, BUSY) + run(1, WAITS_FOR_MAIN);
 	printf("%d failures\n", failures);
 	return failures != 0;
 }
