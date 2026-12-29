@@ -629,6 +629,7 @@ foreach (entry IN ITEMS
 		"xnu_ignored_signal_writes|xnu/darling/tests/ignored-signal-writes.c||"
 		"xnu_stop_continue_order|xnu/darling/tests/stop-continue-order.c||"
 		"xnu_tracer_exit_status|xnu/darling/tests/tracer-exit-status.c||"
+		"xnu_ptrace_attach_starting|xnu/darling/tests/ptrace-attach-starting.c||"
 		"libkqueue_signal_two_kqueues|libkqueue/tests/signal-two-kqueues.c||"
 		"appkit_bitmap_context_defaults|cocotron/tests/appkit-bitmap-context-defaults.m|AppKit|"
 		"appkit_font_descriptor_matching|cocotron/tests/appkit-font-descriptor-matching.m|AppKit,CoreText|DISPLAY"
