@@ -1135,7 +1135,10 @@ static void draw_text_pixels(struct QDPort *p, const void *text, short byteCount
 	QDPortTakeScreenWrites(p, &box);
 	struct QDBitmapFont bf;
 	if (QDBitmapFontOpen(p->txFont, p->txSize, p->txFace, &bf)) {
+		if ((p->txMode & 3) != 2)
+			QDPortColorsBegin(p);
 		draw_bitmap_text(p, &bf, (const unsigned char *) text, byteCount);
+		QDPortColorsEnd();
 		QDBitmapFontClose(&bf);
 		return;
 	}
@@ -1147,6 +1150,8 @@ static void draw_text_pixels(struct QDPort *p, const void *text, short byteCount
 	if (p->pixMap.pixelSize < 16) {
 		const RGBColor black = { 0, 0, 0 };
 		double offset = 0;
+		if ((p->txMode & 3) != 2)
+			QDPortColorsBegin(p);
 		for (int i = 0; i < pieces; i++) {
 			CTLineRef line = create_line(p, text, (short) i, length, &black);
 			if (!line)
@@ -1160,6 +1165,7 @@ static void draw_text_pixels(struct QDPort *p, const void *text, short byteCount
 			if (pieces > 1)
 				offset += width + extra_of(extras, ((const unsigned char *) text)[i]);
 		}
+		QDPortColorsEnd();
 		return;
 	}
 	if (QDBeginCGContextIn((CGrafPtr) gCurrentPort, &ctx, &box) != noErr || !ctx)
