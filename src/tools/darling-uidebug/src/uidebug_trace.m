@@ -37,7 +37,7 @@ static FILE *gFile;
 static BOOL gToStderr;
 static NSMutableDictionary *gCounts;   // label -> NSNumber
 
-// Opens the trace file or stderr as the sink; Example (#bybylang): sink = open(getEnv("DARLING_UIDEBUG_TRACE_FILE"), fmAppend)
+// Opens the trace file or stderr as the sink; Example: sink = open(getEnv("DARLING_UIDEBUG_TRACE_FILE"), fmAppend)
 static void UIDTraceSetup(void) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{
@@ -48,7 +48,7 @@ static void UIDTraceSetup(void) {
     });
 }
 
-// Appends a line to the trace when the level is high enough; Example (#bybylang): if level <= traceLevel: sink.writeLine(uptime() & " " & text)
+// Appends a line to the trace when the level is high enough; Example: if level <= traceLevel: sink.writeLine(uptime() & " " & text)
 void UIDTraceLog(int level, NSString *format, ...) {
     UIDTraceSetup();
     if (level > gLevel || gLevel <= 0) return;
@@ -71,10 +71,10 @@ void UIDTraceLog(int level, NSString *format, ...) {
     if ([gFollowers count]) {
         NSData *data = [[line stringByAppendingString: @"\n"] dataUsingEncoding: NSUTF8StringEncoding];
         for (NSNumber *fd in [[gFollowers copy] autorelease]) {
-            // Writes the bytes to the descriptor; Example (#bybylang): fd.write(data)
+            // Writes the bytes to the descriptor; Example: fd.write(data)
             ssize_t written = write([fd intValue], [data bytes], [data length]);
             if (written != (ssize_t) [data length]) {
-                // Closes the descriptor; Example (#bybylang): [fd intValue].close()
+                // Closes the descriptor; Example: [fd intValue].close()
                 close([fd intValue]);
                 [gFollowers removeObject: fd];
             }
@@ -83,7 +83,7 @@ void UIDTraceLog(int level, NSString *format, ...) {
     [gLock unlock];
 }
 
-// The most recent trace lines, oldest first; Example (#bybylang): ring[^count..^1]
+// The most recent trace lines, oldest first; Example: ring[^count..^1]
 NSArray *UIDTraceRecent(NSUInteger count) {
     UIDTraceSetup();
     [gLock lock];
@@ -93,7 +93,7 @@ NSArray *UIDTraceRecent(NSUInteger count) {
     return tail;
 }
 
-// Adds a socket that receives every new trace line; Example (#bybylang): followers.add(fd)
+// Adds a socket that receives every new trace line; Example: followers.add(fd)
 void UIDTraceAddFollower(int fd) {
     UIDTraceSetup();
     [gLock lock];
@@ -101,7 +101,7 @@ void UIDTraceAddFollower(int fd) {
     [gLock unlock];
 }
 
-// Counts one event kind; Example (#bybylang): counts[key] += 1
+// Counts one event kind; Example: counts[key] += 1
 static void UIDCount(NSString *key) {
     UIDTraceSetup();
     [gLock lock];
@@ -111,7 +111,7 @@ static void UIDCount(NSString *key) {
 
 // ---------------------------------------------------------------- hooks
 
-// Name of an event type for the trace; Example (#bybylang): case type: of 1: "LeftMouseDown" else: $type
+// Name of an event type for the trace; Example: case type: of 1: "LeftMouseDown" else: $type
 static NSString *UIDEventTypeName(NSInteger type) {
     switch (type) {
         case 1: return @"leftMouseDown"; case 2: return @"leftMouseUp"; case 3: return @"rightMouseDown"; case 4: return @"rightMouseUp";
@@ -124,7 +124,7 @@ static NSString *UIDEventTypeName(NSInteger type) {
     }
 }
 
-// Events that arrive in large numbers and are only logged at level 3; Example (#bybylang): type in {mouseMoved, mouseDragged}
+// Events that arrive in large numbers and are only logged at level 3; Example: type in {mouseMoved, mouseDragged}
 static BOOL UIDEventIsNoisy(NSInteger type) {
     return type == 5 || type == 6 || type == 7 || type == 27 || type == 22 || type == 12 || type == 16 || type == 17 || type == 8 || type == 9;
 }
@@ -132,13 +132,13 @@ static BOOL UIDEventIsNoisy(NSInteger type) {
 static IMP gOrigSendAction, gOrigSendEvent, gOrigOrderWindow, gOrigReportException;
 static BOOL gHooksInstalled;
 
-// Short label of a window for the trace; Example (#bybylang): w.title & "#" & w.windowNumber
+// Short label of a window for the trace; Example: w.title & "#" & w.windowNumber
 static NSString *UIDWindowLabel(NSWindow *window) {
     if (window == nil) return @"none";
     return [NSString stringWithFormat: @"window[%ld] #%ld \"%@\"", (long) UIDWindowIndex(window), (long) [window windowNumber], [window title]];
 }
 
-// Hooks a void, argument-less method that is a display call; calls are counted per window and logged at level 3; Example (#bybylang): swizzle(cls, sel, proc (self) = count(self); orig(self))
+// Hooks a void, argument-less method that is a display call; calls are counted per window and logged at level 3; Example: swizzle(cls, sel, proc (self) = count(self); orig(self))
 static void UIDHookDisplay(Class cls, SEL sel, BOOL isView) {
     Method method = class_getInstanceMethod(cls, sel);
     if (!method) return;
@@ -157,7 +157,7 @@ static void UIDHookDisplay(Class cls, SEL sel, BOOL isView) {
     method_setImplementation(method, replacement);
 }
 
-// Installs every hook once; needs NSApp to find the application class that is really in use; Example (#bybylang): for cls, sel in hooks: hookDisplay(cls, sel)
+// Installs every hook once; needs NSApp to find the application class that is really in use; Example: for cls, sel in hooks: hookDisplay(cls, sel)
 static BOOL UIDInstallHooks(NSString **err) {
     if (gHooksInstalled) return YES;
     if (!UIDRequireApp(err)) return NO;
@@ -239,19 +239,19 @@ static NSMutableSet *gHookedKeys;
 static NSMutableArray *gObjcHooks; // each: @{@"key", method pointer, original pointer, replacement pointer, @"added"}
 
 // Whether a method's type encoding can be traced by the fixed-shape trampoline: up to four integer-class arguments,
-// and a void, integer or object return. Floating-point, struct and larger signatures would be forwarded wrongly, so they are refused; Example (#bybylang): if returnType in {void, int, id}: ok
+// and a void, integer or object return. Floating-point, struct and larger signatures would be forwarded wrongly, so they are refused; Example: if returnType in {void, int, id}: ok
 static BOOL UIDTraceableSignature(Method method, NSString **why) {
     const char *types = method_getTypeEncoding(method);
     unsigned count = method_getNumberOfArguments(method);
     if (count > 6) { *why = @"more than 4 arguments"; return NO; }
     char ret[64];
-    // Reads the encoded type of a method return or argument; Example (#bybylang): typ = method.argType(i)
+    // Reads the encoded type of a method return or argument; Example: typ = method.argType(i)
     method_getReturnType(method, ret, sizeof(ret));
     if (!strchr("vcCsSiIlLqQB@#:*^", ret[0]) || ret[0] == '{') { *why = [NSString stringWithFormat: @"return type %s", ret]; return NO; }
-    // Loops i over the items; Example (#bybylang): for i in 2 ..< n
+    // Loops i over the items; Example: for i in 2 ..< n
     for (unsigned i = 2; i < count; i++) {
         char arg[64];
-        // Reads the encoded type of a method return or argument; Example (#bybylang): typ = method.argType(i)
+        // Reads the encoded type of a method return or argument; Example: typ = method.argType(i)
         method_getArgumentType(method, i, arg, sizeof(arg));
         if (!strchr("cCsSiIlLqQB@#:*^", arg[0])) { *why = [NSString stringWithFormat: @"argument %u of type %s", i - 2, arg]; return NO; }
     }
@@ -259,7 +259,7 @@ static BOOL UIDTraceableSignature(Method method, NSString **why) {
     return YES;
 }
 
-// Short text of one traced argument; objects are named by class (strings show their text) and are never sent -description; Example (#bybylang): case kind: of '@': className(v) of 'i': $int(v)
+// Short text of one traced argument; objects are named by class (strings show their text) and are never sent -description; Example: case kind: of '@': className(v) of 'i': $int(v)
 static NSString *UIDArgText(char kind, uintptr_t value) {
     switch (kind) {
         case '@': {
@@ -275,7 +275,7 @@ static NSString *UIDArgText(char kind, uintptr_t value) {
     }
 }
 
-// Hooks the named methods of a class and logs their calls; Example (#bybylang): for sel in selectors: hookMethod(cls, sel, logCall)
+// Hooks the named methods of a class and logs their calls; Example: for sel in selectors: hookMethod(cls, sel, logCall)
 static NSString *UIDTraceObjc(NSString *className, NSArray *selectorNames, BOOL classMethods, NSString **err) {
     Class cls = NSClassFromString(className);
     if (cls == Nil) {
@@ -289,9 +289,9 @@ static NSString *UIDTraceObjc(NSString *className, NSArray *selectorNames, BOOL 
     } else {
         unsigned count = 0;
         Method *list = class_copyMethodList(target, &count);
-        // Loops i over the items; Example (#bybylang): for i in 0 ..< n
+        // Loops i over the items; Example: for i in 0 ..< n
         for (unsigned i = 0; i < count; i++) [selectors addObject: NSStringFromSelector(method_getName(list[i]))];
-        // Releases the buffer list; Example (#bybylang): dealloc(list)
+        // Releases the buffer list; Example: dealloc(list)
         free(list);
     }
     if (gHookedKeys == nil) { gHookedKeys = [[NSMutableSet alloc] init]; gObjcHooks = [[NSMutableArray alloc] init]; }
@@ -314,12 +314,12 @@ static NSString *UIDTraceObjc(NSString *className, NSArray *selectorNames, BOOL 
         const char *types = method_getTypeEncoding(method);
         unsigned argc = method_getNumberOfArguments(method);
         char kinds[8] = {0};
-        // Reads the encoded type of a method return or argument; Example (#bybylang): typ = method.argType(i)
+        // Reads the encoded type of a method return or argument; Example: typ = method.argType(i)
         for (unsigned i = 2; i < argc && i < 8; i++) { char buf[64]; method_getArgumentType(method, i, buf, sizeof(buf)); kinds[i - 2] = buf[0]; }
         NSString *label = key;
         // The block keeps its own copy of the argument kinds (a C array cannot be captured); it lives as long as the hook.
         char *kindsCopy = malloc(sizeof(kinds));
-        // Copies the bytes into kindsCopy; Example (#bybylang): copyMem(kindsCopy, src, size)
+        // Copies the bytes into kindsCopy; Example: copyMem(kindsCopy, src, size)
         memcpy(kindsCopy, kinds, sizeof(kinds));
         IMP replacement = imp_implementationWithBlock(^uintptr_t(id self, uintptr_t a, uintptr_t b, uintptr_t c, uintptr_t d) {
             if (gLevel > 0) {
@@ -334,18 +334,18 @@ static NSString *UIDTraceObjc(NSString *className, NSArray *selectorNames, BOOL 
         unsigned ownCount = 0;
         BOOL own = NO;
         Method *own_list = class_copyMethodList(target, &ownCount);
-        // Loops i over the items; Example (#bybylang): for i in 0 ..< n
+        // Loops i over the items; Example: for i in 0 ..< n
         for (unsigned i = 0; i < ownCount; i++) if (method_getName(own_list[i]) == sel) own = YES;
-        // Releases the buffer own_list; Example (#bybylang): dealloc(own_list)
+        // Releases the buffer own_list; Example: dealloc(own_list)
         free(own_list);
         Method hookedMethod = method;
         if (own) method_setImplementation(method, replacement);
         else if (!class_addMethod(target, sel, replacement, types)) { [report appendFormat: @"  skipped %@: cannot override it\n", selName]; continue; }
         else hookedMethod = class_getInstanceMethod(target, sel);
         [gHookedKeys addObject: key];
-        // Casts the pointer to the type the callee expects; Example (#bybylang): cast[pointer](x)
+        // Casts the pointer to the type the callee expects; Example: cast[pointer](x)
         [gObjcHooks addObject: @{@"key": key, @"method": [NSValue valueWithPointer: hookedMethod], @"original": [NSValue valueWithPointer: (void *) original],
-                                 // Casts the pointer to the type the callee expects; Example (#bybylang): cast[pointer](x)
+                                 // Casts the pointer to the type the callee expects; Example: cast[pointer](x)
                                  @"replacement": [NSValue valueWithPointer: (void *) replacement]}];
         hooked++;
     }
@@ -353,7 +353,7 @@ static NSString *UIDTraceObjc(NSString *className, NSArray *selectorNames, BOOL 
     return report;
 }
 
-// Restores every method hooked by `trace objc` or `trace watchdraw`; Example (#bybylang): for h in hooks: restore(h)
+// Restores every method hooked by `trace objc` or `trace watchdraw`; Example: for h in hooks: restore(h)
 static NSUInteger UIDTraceObjcClear(void) {
     NSUInteger n = [gObjcHooks count];
     for (NSDictionary *h in gObjcHooks) {
@@ -367,7 +367,7 @@ static NSUInteger UIDTraceObjcClear(void) {
 
 // ---------------------------------------------------------------- command
 
-// Text of the current trace level and hooks; Example (#bybylang): "level " & traceLevel
+// Text of the current trace level and hooks; Example: "level " & traceLevel
 static NSString *UIDTraceStatus(void) {
     UIDTraceSetup();
     return [NSString stringWithFormat: @"trace level %d (0 off, 1 actions+windows+objc, 2 +events, 3 +mouse-move/scroll and every display call); hooks %@; "
@@ -375,7 +375,7 @@ static NSString *UIDTraceStatus(void) {
             (unsigned long) [gRing count], (unsigned long) [gFollowers count], gFile ? @"open" : @"none", (unsigned long) [gObjcHooks count]];
 }
 
-// The trace command: levels, follow, objc and watchdraw; Example (#bybylang): case sub: of "level": traceLevel = parseInt(arg) of "objc": traceObjc(cls, sels)
+// The trace command: levels, follow, objc and watchdraw; Example: case sub: of "level": traceLevel = parseInt(arg) of "objc": traceObjc(cls, sels)
 NSString *UIDCmdTrace(UIDArgs *args, NSString **err) {
     UIDTraceSetup();
     NSArray *p = args->positional;
@@ -462,9 +462,9 @@ NSString *UIDCmdTrace(UIDArgs *args, NSString **err) {
         });
         method_setImplementation(method, replacement);
         [gHookedKeys addObject: key];
-        // Casts the pointer to the type the callee expects; Example (#bybylang): cast[pointer](x)
+        // Casts the pointer to the type the callee expects; Example: cast[pointer](x)
         [gObjcHooks addObject: @{@"key": key, @"method": [NSValue valueWithPointer: method], @"original": [NSValue valueWithPointer: (void *) original],
-                                 // Casts the pointer to the type the callee expects; Example (#bybylang): cast[pointer](x)
+                                 // Casts the pointer to the type the callee expects; Example: cast[pointer](x)
                                  @"replacement": [NSValue valueWithPointer: (void *) replacement]}];
         (void) selectorName;
         return [NSString stringWithFormat: @"watching -drawRect: of %@ (implemented at the method owner; inherited drawRect: affects the owner class)\n", className];
@@ -487,14 +487,14 @@ NSString *UIDCmdTrace(UIDArgs *args, NSString **err) {
     return nil;
 }
 
-// Honours DARLING_UIDEBUG_TRACE (level), DARLING_UIDEBUG_TRACE_FILE and DARLING_UIDEBUG_TRACE_STDERR at launch; Example (#bybylang): traceLevel = parseInt(getEnv("DARLING_UIDEBUG_TRACE"))
+// Honours DARLING_UIDEBUG_TRACE (level), DARLING_UIDEBUG_TRACE_FILE and DARLING_UIDEBUG_TRACE_STDERR at launch; Example: traceLevel = parseInt(getEnv("DARLING_UIDEBUG_TRACE"))
 void UIDTraceStartFromEnvironment(void) {
     UIDTraceSetup();
     const char *level = getenv("DARLING_UIDEBUG_TRACE");
     const char *file = getenv("DARLING_UIDEBUG_TRACE_FILE");
     if (file && *file) gFile = fopen(file, "a");
     const char *toStderr = getenv("DARLING_UIDEBUG_TRACE_STDERR");
-    // Compares text; Example (#bybylang): a == b
+    // Compares text; Example: a == b
     gToStderr = toStderr && *toStderr && strcmp(toStderr, "0") != 0;
     int wanted = level ? atoi(level) : 0;
     if (wanted < 1) return;
