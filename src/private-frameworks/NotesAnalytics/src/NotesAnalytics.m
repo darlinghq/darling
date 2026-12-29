@@ -11,7 +11,10 @@ NSString *const kICNADebugDataName = @"kICNADebugDataName";
 NSString *const kICNASubtrackerNameAppDelegate = @"kICNASubtrackerNameAppDelegate";
 NSString *const kICNASubtrackerNameDeleteDecisionController = @"kICNASubtrackerNameDeleteDecisionController";
 
-@implementation ICNAController
+@implementation ICNAController {
+	id _appDelegate;
+}
+
 + (instancetype)sharedController
 {
 	static id instance;
@@ -20,6 +23,26 @@ NSString *const kICNASubtrackerNameDeleteDecisionController = @"kICNASubtrackerN
 		instance = [[self alloc] init];
 	});
 	return instance;
+}
+
+- (id)appDelegate
+{
+	return _appDelegate;
+}
+
+- (void)setAppDelegate:(id)appDelegate
+{
+	_appDelegate = appDelegate;
+}
+
+- (void)startAppSession
+{
+}
+
+- (void)startSessionWithReferralURL:(id)referralURL referralApplication:(id)referralApplication
+{
+	(void)referralURL;
+	(void)referralApplication;
 }
 @end
 

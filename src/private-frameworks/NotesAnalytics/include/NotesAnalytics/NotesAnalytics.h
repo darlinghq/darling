@@ -19,6 +19,11 @@ __attribute__((visibility("default"))) extern NSString *const kICNASubtrackerNam
 __attribute__((visibility("default")))
 @interface ICNAController : NSObject
 + (instancetype)sharedController;
+// The delegate is not retained.
+- (id)appDelegate;
+- (void)setAppDelegate:(id)appDelegate;
+- (void)startAppSession;
+- (void)startSessionWithReferralURL:(id)referralURL referralApplication:(id)referralApplication;
 @end
 
 __attribute__((visibility("default")))

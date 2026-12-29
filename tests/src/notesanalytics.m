@@ -18,7 +18,16 @@ static void expect(BOOL ok, const char *what)
 
 static void checkMethods(void)
 {
-	expect([ICNAController sharedController] != nil && [ICNAController sharedController] == [ICNAController sharedController], "analytics controller");
+	ICNAController *controller = [ICNAController sharedController];
+	expect(controller != nil && controller == [ICNAController sharedController], "analytics controller");
+	expect([controller appDelegate] == nil, "app delegate starts nil");
+	id delegate = [[[NSObject alloc] init] autorelease];
+	[controller setAppDelegate:delegate];
+	expect([controller appDelegate] == delegate, "app delegate is kept");
+	[controller setAppDelegate:nil];
+	expect([controller appDelegate] == nil, "app delegate clears");
+	[controller startAppSession];
+	[controller startSessionWithReferralURL:nil referralApplication:nil];
 	expect(![ICNAEventReporter isOptedInForAnalytics], "no analytics opt-in");
 }
 

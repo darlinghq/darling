@@ -32,3 +32,5 @@ Added from the list of methods that Notes was seen to call in a guest run. The n
 |---|---|
 | `sharedController` | GUESS: one instance, made on first use |
 | `isOptedInForAnalytics` | `NO`: nothing is recorded |
+| `appDelegate`, `setAppDelegate:` | GUESS: unretained delegate property |
+| `startAppSession`, `startSessionWithReferralURL:referralApplication:` | GUESS: do nothing (no analytics recorded) |
