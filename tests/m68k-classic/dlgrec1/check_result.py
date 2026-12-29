@@ -28,6 +28,13 @@ FIELDS = [
     ("ctrl", 1, "GetDialogItem did not give the button's control"),
     ("found", 3, "FindDialogItem did not find the button"),
     ("gone", 1, "the program did not get past the user item that closed its window"),
+    ("selfield", 1, "SelectDialogItemText did not give the record to the edit text item"),
+    ("sellength", 1, "a key did not replace the text that SelectDialogItemText selected"),
+    ("hidden", 16394, "HideDialogItem did not move the item's rectangle in the list"),
+    ("shown", 10, "ShowDialogItem did not move the item's rectangle back"),
+    ("setrect", 12, "SetDialogItem did not store the rectangle in the list"),
+    ("setproc", 1, "SetDialogItem did not store the user item's procedure in the list"),
+    ("setkind", 136, "GetDialogItem did not give the type and handle that SetDialogItem stored for another kind"),
 ]
 
 path, rc = sys.argv[1], int(sys.argv[2])
