@@ -223,6 +223,9 @@ if (TARGET qd_window_palette_i386)
 	target_link_options(qd_window_palette_i386 PRIVATE -Wl,-sdk_version,10.5)
 endif()
 
+# QuickDraw: the pixel values in the port record are the ones drawn with
+darling_guest_test(qd_port_pixel_value DISPLAY ARCHS i386 LIBRARIES Carbon)
+
 # QuickDraw: worlds made with noNewDevice, and AnimatePalette on the screen of 256 colors
 foreach (test IN ITEMS qd_gworld_no_new_device qd_animate_palette_batch)
 	darling_guest_test(${test} DISPLAY ARCHS i386 LIBRARIES Carbon)
@@ -2481,6 +2484,11 @@ endif()
 # IOSurface shared by Metal and OpenGL
 if (TARGET Metal)
 	darling_guest_test(cgl_iosurface_metal_write ARCHS x86_64 i386 arm64 LIBRARIES Metal IOSurface OpenGL CoreFoundation)
+endif()
+
+# Image to columns and its adjoint in MPSGraph
+if (TARGET MetalPerformanceShadersGraph)
+	darling_guest_test(mpsgraph_imtocol ARCHS x86_64 i386 arm64 LIBRARIES Metal MetalPerformanceShaders MetalPerformanceShadersGraph)
 endif()
 
 # PencilKit (64-bit only)
