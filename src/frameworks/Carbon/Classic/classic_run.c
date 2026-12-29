@@ -21,6 +21,7 @@
 #include "classic_driver.h"
 #include "classic_init.h"
 #include "classic_internal.h"
+#include "classic_late.h"
 #include "classic_fixconv.h"
 #include "classic_toolutil.h"
 #include "classic_gestalt.h"
@@ -564,6 +565,7 @@ static int serve_modeswitch(struct run *r, struct tstate *t);
 static int serve_mm_dispatch(struct run *r, struct tstate *t);
 static int serve_cfm(struct run *r, struct tstate *t);
 static int serve_standard_ldef(struct run *r, struct tstate *t, const struct classic_stub *st);
+static int serve_app_package(struct run *r, struct tstate *t, const struct classic_stub *st);
 static int serve_standard_cdef(struct run *r, struct tstate *t, const struct classic_stub *st);
 static int serve_gestalt_register(struct run *r, struct tstate *t, const struct classic_stub *st);
 static int serve_mm_import(struct run *r, struct tstate *t, const struct classic_stub *st);
@@ -654,7 +656,7 @@ static int serve_native(struct run *r, struct tstate *t, uint32_t n)
 		return 1;
 	}
 	if (resource_stub_serve(r, t, st) || serve_checkload_read(r, t, st) || serve_standard_ldef(r, t, st)
-		|| serve_standard_cdef(r, t, st))
+		|| serve_standard_cdef(r, t, st) || serve_app_package(r, t, st))
 		return 1;
 	switch (serve_resource(r, t, st)) {
 	case 1:
@@ -2292,6 +2294,44 @@ static const char *run_call68k(void *ctx, uint32_t proc, uint32_t proc_info, con
 	if (took)
 		engine_unlock(r);
 	return why;
+}
+
+CLASSIC_LATE(void *, GetResource, (uint32_t type, int16_t id), (type, id))
+CLASSIC_LATE_VOID(HLock, (void *h), (h))
+CLASSIC_LATE_VOID(HNoPurge, (void *h), (h))
+
+/* _Pack1 (Inside Macintosh volume I, Package Manager: a package is a 'PACK' resource that its trap brings in and jumps to). Darling builds the
+   System's packages in and has none with the ID 1, so this one is what the resource chain has, that is a program's own 'PACK' 1: its first byte is
+   entered with the stack and the registers as the caller left them at the trap, so the routine returns to the caller itself. 0 when there is no such
+   resource: the trap is then reported like any other that is not served.
+   Test: tests/m68k-classic/pack1. */
+static int serve_app_package(struct run *r, struct tstate *t, const struct classic_stub *st)
+{
+	enum { PACK_TYPE = 0x5041434B, APP_PACKAGE_ID = 1 };
+	const struct classic_glue_env env = r->l->env;
+	uint32_t code = 0, handle;
+	void *h;
+
+	if (st->kind != CLASSIC_STUB_TOOLBOX || st->name == NULL || strcmp(st->name, "Pack1"))
+		return 0;
+	classic_mirror_before(&r->l->mirror);
+	/* a program that keeps its resources packed has the routine in the Resource Manager's check-load vector unpack the code (classic_glue.h) */
+	if (!classic_checked_code(&env, PACK_TYPE, APP_PACKAGE_ID, &code, &handle)) {
+		if (r->l->mem.zone != NULL) {
+			if ((h = classic24_GetResource((int32_t)PACK_TYPE, APP_PACKAGE_ID)) != NULL)
+				classic24_HLock(h);
+		} else if ((h = GetResource(PACK_TYPE, APP_PACKAGE_ID)) != NULL) {
+			HNoPurge(h);
+			HLock(h);
+		}
+		if (h != NULL)
+			code = classic_get32(h) & (env.addr_mask ? env.addr_mask : 0xFFFFFFFFu);
+	}
+	classic_mirror_after(&r->l->mirror);
+	if (code == 0)
+		return 0;
+	classic_put32(t->regs + offsetof(struct m68k_regs, pc), code);
+	return 1;
 }
 
 /* The stub of the System's 'CDEF' 0 (ClassicSystem.rsrc, Controls.r) reaches Darling's standard buttons the same way, with its own selector. The
