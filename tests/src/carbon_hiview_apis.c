@@ -120,8 +120,8 @@ int main(void)
 
 	HIViewRef field = NULL, other = NULL;
 	Rect fieldRect = { 0, 0, 20, 40 };
-	CHECK(CreateEditUnicodeTextControl(window, &fieldRect, CFSTR("a"), false, NULL, &field) == noErr);
-	CHECK(CreateEditUnicodeTextControl(window, &fieldRect, CFSTR("b"), false, NULL, &other) == noErr);
+	CHECK(CreateUserPaneControl(window, &fieldRect, kControlSupportsFocus, &field) == noErr);
+	CHECK(CreateUserPaneControl(window, &fieldRect, kControlSupportsFocus, &other) == noErr);
 	CHECK(HIViewAddSubview(parent, field) == noErr && HIViewAddSubview(parent, other) == noErr);
 	// focus is for views that can be seen
 	ShowWindow(window);
