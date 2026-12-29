@@ -8,11 +8,21 @@
 #include <string.h>
 
 #include "classic_blocks.h"
+#include "classic_glue.h"
 #include "classic_internal.h"
 #include "classic_mem.h"
 #include "classic_zone.h"
 
 static struct classic_mem *installed;
+
+/* A window's storage is the program's own block. The trap glue names Darling's window by it in every pointer argument; the Memory
+   Manager's calls are about the block. */
+static void *own_block(void *p)
+{
+	void *storage = classic_alias_count ? classic_alias_storage(p) : NULL;
+
+	return storage != NULL ? storage : p;
+}
 
 void classic_mem_install(struct classic_mem *m)
 {
@@ -375,6 +385,8 @@ void classic_DisposePtr(void *p)
 {
 	struct classic_mem *m = heap();
 
+	p = own_block(p);
+
 	if (m->zone) {
 		classic_zone_dispose_ptr(m->zone, guest(m, p));
 		set_err(m, m->zone->err);
@@ -724,6 +736,7 @@ void classic_SetPtrSize(void *p, int32_t size)
 	struct classic_mem_block *b;
 	struct classic_mem_block next;
 
+	p = own_block(p);
 	if (m->zone) {
 		classic_zone_set_ptr_size(m->zone, guest(m, p), size);
 		set_err(m, m->zone->err);
@@ -1009,6 +1022,7 @@ static void *rh_new_ptr(void *ctx, long size)
 	struct classic_mem *m = ctx;
 	uint32_t raw, p = 0;
 
+	CLASSIC_ZONE_LOCKED(m->zone);  /* before record_lock: a thread that holds the zone's may make a record */
 	pthread_mutex_lock(&record_lock);
 	raw = size >= 0 && size <= INT32_MAX - 12 ? record_block(m, (int32_t)size + 12) : 0;
 	if (!raw)  /* from the top of the zone, out of the way of the program's own nonrelocatable blocks */
@@ -1028,6 +1042,7 @@ static void rh_dispose_ptr(void *ctx, void *p)
 	uint32_t raw = *(uint32_t *)((uint8_t *)p - 4);
 	struct classic_zone *region;
 
+	CLASSIC_ZONE_LOCKED(m->zone);  /* before record_lock: a thread that holds the zone's may make a record */
 	pthread_mutex_lock(&record_lock);
 	if ((region = record_zone(m, raw))) {
 		classic_zone_dispose_ptr(region, raw);
@@ -1046,6 +1061,7 @@ static void **rh_new_handle(void *ctx, long size)
 	struct classic_mem *m = ctx;
 	uint32_t h;
 
+	CLASSIC_ZONE_LOCKED(m->zone);  /* before record_lock: a thread that holds the zone's may make a record */
 	pthread_mutex_lock(&record_lock);
 	h = classic_zone_new_pinned_handle(m->zone, (int32_t)size);
 	sync_zone(m);
@@ -1061,6 +1077,7 @@ static long rh_set_handle_size(void *ctx, void **h, long size)
 	long err;
 	int state;
 
+	CLASSIC_ZONE_LOCKED(m->zone);  /* before record_lock: a thread that holds the zone's may make a record */
 	pthread_mutex_lock(&record_lock);
 	old = classic_zone_handle_size(m->zone, z);
 	state = classic_zone_get_state(m->zone, z);
@@ -1082,6 +1099,7 @@ static void rh_dispose_handle(void *ctx, void **h)
 	struct classic_mem *m = ctx;
 	uint32_t z = guest(m, h);
 
+	CLASSIC_ZONE_LOCKED(m->zone);  /* before record_lock: a thread that holds the zone's may make a record */
 	pthread_mutex_lock(&record_lock);
 	classic_reshandles_forget(&m->rh, z);
 	classic_zone_dispose_handle(m->zone, z);
@@ -1106,6 +1124,7 @@ static long rh_handle_size(void *ctx, void **h)
 	struct classic_mem *m = ctx;
 	int32_t size;
 
+	CLASSIC_ZONE_LOCKED(m->zone);  /* before record_lock: a thread that holds the zone's may make a record */
 	pthread_mutex_lock(&record_lock);
 	size = classic_zone_handle_size(m->zone, guest(m, h));
 	pthread_mutex_unlock(&record_lock);
@@ -1167,7 +1186,7 @@ int32_t classic24_GetHandleSize(void *h)
 int32_t classic24_GetPtrSize(void *p)
 {
 	struct classic_mem *m = heap();
-	int32_t size = classic_zone_ptr_size(m->zone, guest(m, p));
+	int32_t size = classic_zone_ptr_size(m->zone, guest(m, own_block(p)));
 
 	set_err(m, m->zone->err);
 	return size < 0 ? 0 : size;

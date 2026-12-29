@@ -25,6 +25,7 @@ set(mldr_sources
 	interpreter_path.c
 	dylinker_path.c
 	fat_slice.c
+	slice_choice.c
 	exec_target.c
 	emu/emu_external.c
 	emu/ppc/emu_ppc_model.c
@@ -222,6 +223,17 @@ add_executable(mldr_fat_slice_test ${CMAKE_SOURCE_DIR}/tests/mldr/fat_slice.c fa
 target_include_directories(mldr_fat_slice_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 add_test(NAME mldr_fat_slice COMMAND mldr_fat_slice_test)
 
+add_executable(mldr_slice_choice_test ${CMAKE_SOURCE_DIR}/tests/mldr/slice_choice.c slice_choice.c dylinker_path.c fat_slice.c)
+target_include_directories(mldr_slice_choice_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(mldr_slice_choice_test PRIVATE -ldl)
+# its checks of mldr itself are written for the arm64 loader with these guests; without them the test counts as skipped
+set(mldr_slice_choice_loader "")
+if (CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64" AND "ppc" IN_LIST DARLING_EMU_GUESTS AND "i386" IN_LIST DARLING_EMU_GUESTS)
+	set(mldr_slice_choice_loader $<TARGET_FILE:mldr>)
+endif()
+add_test(NAME mldr_slice_choice COMMAND mldr_slice_choice_test ${mldr_slice_choice_loader})
+set_tests_properties(mldr_slice_choice PROPERTIES SKIP_RETURN_CODE 77)
+
 add_executable(mldr_exec_target_test ${CMAKE_SOURCE_DIR}/tests/mldr/exec_target.c exec_target.c)
 target_include_directories(mldr_exec_target_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 add_test(NAME mldr_exec_target COMMAND mldr_exec_target_test)
@@ -404,6 +416,16 @@ if (DARLING_EMU_GUESTS)
 		-Wl,--dynamic-list=${CMAKE_CURRENT_SOURCE_DIR}/emu/lowheap.dynlist)
 	target_link_libraries(mldr_emu_lowheap32_test PRIVATE -ldl)
 	add_test(NAME mldr_emu_lowheap32 COMMAND mldr_emu_lowheap32_test)
+
+	add_executable(mldr_emu_lowheap32_fork_test ${CMAKE_SOURCE_DIR}/tests/mldr/lowheap32_fork.c emu/emu_lowheap32.c
+		emu/emu_guest_alloc32.c)
+	target_include_directories(mldr_emu_lowheap32_fork_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+	target_compile_options(mldr_emu_lowheap32_fork_test PRIVATE -pthread)
+	target_link_options(mldr_emu_lowheap32_fork_test PRIVATE -pthread
+		-Wl,--dynamic-list=${CMAKE_CURRENT_SOURCE_DIR}/emu/lowheap.dynlist)
+	target_link_libraries(mldr_emu_lowheap32_fork_test PRIVATE -ldl)
+	add_test(NAME mldr_emu_lowheap32_fork COMMAND mldr_emu_lowheap32_fork_test)
+	set_tests_properties(mldr_emu_lowheap32_fork PROPERTIES TIMEOUT 60)
 
 	# the same for a ppc guest, with the free_host_block elf call of elfcalls.c (which the test includes)
 	add_executable(mldr_emu_lowheap32_ppc_test ${CMAKE_SOURCE_DIR}/tests/mldr/lowheap32_ppc.c emu/emu_lowheap32.c
@@ -644,6 +666,32 @@ if (DARLING_EMU_PPC)
 		set_tests_properties(mldr_ppc_backend_jit PROPERTIES
 			ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-ppc>;DARLING_PPC_CORE=jit;DARLING_PPC_INTERPRETED_HITS=0")
 	endif()
+
+	# the native copy and compare calls, with their guest code compiled for ppc32 (the test loads the object), on each core
+	set(PPC_COPY_GUEST ${CMAKE_CURRENT_BINARY_DIR}/ppc_native_copy_guest.o)
+	add_custom_command(OUTPUT ${PPC_COPY_GUEST}
+		COMMAND ${CMAKE_C_COMPILER} --target=powerpc-linux-gnu -mcpu=750 -O2 -ffreestanding -fno-builtin -fno-pic
+			-I${CMAKE_SOURCE_DIR}/src/frameworks/CoreServices/src/CarbonCore
+			-c -o ${PPC_COPY_GUEST} ${CMAKE_SOURCE_DIR}/tests/mldr/ppc_native_copy_guest.c
+		DEPENDS ${CMAKE_SOURCE_DIR}/tests/mldr/ppc_native_copy_guest.c
+			${CMAKE_SOURCE_DIR}/src/frameworks/CoreServices/src/CarbonCore/LeafMove.h
+			${CMAKE_SOURCE_DIR}/src/frameworks/CoreServices/src/CarbonCore/LeafCompare.h
+		VERBATIM)
+	add_custom_target(mldr_ppc_native_copy_guest DEPENDS ${PPC_COPY_GUEST})
+	add_executable(mldr_ppc_native_copy_test ${CMAKE_SOURCE_DIR}/tests/mldr/ppc_native_copy.c)
+	add_dependencies(mldr_ppc_native_copy_test mldr_ppc_native_copy_guest)
+	target_include_directories(mldr_ppc_native_copy_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+	target_compile_options(mldr_ppc_native_copy_test PRIVATE -pthread)
+	target_link_options(mldr_ppc_native_copy_test PRIVATE -pthread)
+	target_link_libraries(mldr_ppc_native_copy_test PRIVATE darling-ppc)
+	foreach (core interpreter cached jit)
+		if (core STREQUAL jit AND NOT EXISTS ${DOLPHIN_PPC_DIR}/Source/Core/Core/PowerPC/${PPC_JIT_SOURCE})
+			continue()
+		endif()
+		add_test(NAME mldr_ppc_native_copy_${core} COMMAND mldr_ppc_native_copy_test ${PPC_COPY_GUEST})
+		set_tests_properties(mldr_ppc_native_copy_${core} PROPERTIES
+			ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-ppc>;DARLING_PPC_CORE=${core};DARLING_PPC_INTERPRETED_HITS=0")
+	endforeach()
 
 	# misaligned floating-point loads and stores, lmw and stmw: the backend raises the alignment exception, and mldr's
 	# emu_ppc_align.c carries the access out

@@ -156,6 +156,11 @@ int main(void)
 		printf("FAIL: AVPlayerItemNewErrorLogEntryNotification\n");
 		g_failures++;
 	}
+	// macOS 26.7.3, black-box observation
+	if (![AVCaptureSessionInterruptionReasonKey isEqualToString:@"AVCaptureSessionInterruptionReasonKey"]) {
+		printf("FAIL: AVCaptureSessionInterruptionReasonKey\n");
+		g_failures++;
+	}
 	printf(g_failures ? "FAILED\n" : "OK\n");
 	return g_failures ? 1 : 0;
 }

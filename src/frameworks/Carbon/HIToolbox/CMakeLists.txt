@@ -78,6 +78,10 @@ add_framework(HIToolbox
 		Info.plist Info.plist
 )
 
+# LeafCompare.h, for quoted includes only, so that it adds nothing to the search for framework headers
+set(hit_leaf_include "-iquote${CMAKE_CURRENT_SOURCE_DIR}/../../CoreServices/src/CarbonCore")
+target_compile_options(HIToolbox PRIVATE ${hit_leaf_include})
+
 # The ppc slice (opt-in, see cmake/darling_ppc.cmake): the same sources, from a copy without the annotations GCC does
 # not know (the Objective-C ones)
 if (DARLING_PPC)
@@ -109,7 +113,7 @@ if (DARLING_PPC)
 			"${cg_ppc_mirror}/include" "${o2_ppc_mirror}/include"
 			"${cf_ppc_mirror_dir}/corefoundation" "${cf_ppc_mirror_dir}/corefoundation/include"
 			"${fnd_ppc_mirror}/include" "${fnd_ppc_mirror}/include/Foundation"
-		COMPILE_OPTIONS -fconstant-cfstrings
+		COMPILE_OPTIONS -fconstant-cfstrings ${hit_leaf_include}
 		OUTPUT_NAME HIToolbox
 		INSTALL_NAME /System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/HIToolbox.framework/Versions/A/HIToolbox
 		COMPATIBILITY_VERSION ${DYLIB_COMPAT_VERSION}

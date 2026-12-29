@@ -95,6 +95,10 @@ run_test mldr_rpc_arch_test "$cc" "${mldr_cflags[@]}" "$root/tests/mldr/rpc_arch
 run_test mldr_tsd_rewrite_test "$cc" "${mldr_cflags[@]}" "$root/tests/mldr/tsd_rewrite.c" "$root/src/startup/mldr/tsd_rewrite.c"
 run_test mldr_segment_mapping_test "$cc" "${mldr_cflags[@]}" "$root/tests/mldr/segment_mapping.c" "$root/src/startup/mldr/exec_policy.c" "$root/src/startup/mldr/tsd_rewrite.c" "$root/src/startup/mldr/dylinker_path.c" "$root/src/startup/mldr/fat_slice.c"
 
+# which slice of a universal program this installation can run
+run_test mldr_slice_choice_test "$cc" "${mldr_cflags[@]}" -DSLICE_CHOICE_UNITS_ONLY "$root/tests/mldr/slice_choice.c" "$root/src/startup/mldr/slice_choice.c" "$root/src/startup/mldr/dylinker_path.c" "$root/src/startup/mldr/fat_slice.c" -ldl
+covered_ctest+=(mldr_slice_choice)
+
 # the emulator backend bridge: the dlsym bridge and callback thunks, and the shim search order
 run_test mldr_emu_bridge_test "$cc" "${mldr_cflags[@]}" \
 	"$root/tests/mldr/emu_bridge.c" "$emu_dir/emu_elfcalls.c" "$emu_dir/emu_syscall.c" "$emu_dir/emu_guest_common.c" -ldl
@@ -137,6 +141,13 @@ run_test mldr_emu_hostlib32_indeterminate_ptr_test "$cc" "${mldr_cflags[@]}" "$r
 	"$emu_dir/emu_aapcs64_invoke.S" "${hostlib_srcs[@]}" "${lowheap_ldflags[@]}" -ldl -lm
 covered_ctest+=(mldr_emu_hostlib32_indeterminate_ptr)
 
+# a string of a file that a host library has mapped above 4 GiB, with the host heap below it
+run_test mldr_emu_hostlib32_mapped_string_test "$cc" "${mldr_cflags[@]}" "$root/tests/mldr/emu_hostlib32_mapped_string.c" \
+	"$emu_dir/emu_x11_thunks.c" "$emu_dir/emu_dlsym32.c" "$emu_dir/emu_dlsym32_sigs.c" "$emu_dir/emu_dlsym32_gl_sigs.c" \
+	"$emu_dir/emu_guest_alloc32.c" "$emu_dir/emu_hostobj32.c" "$emu_dir/emu_x11_layout.c" \
+	"$emu_dir/emu_aapcs64_invoke.S" "${hostlib_srcs[@]}" "${lowheap_ldflags[@]}" -ldl -lm
+covered_ctest+=(mldr_emu_hostlib32_mapped_string)
+
 # Wayland and xkbcommon opaque handles above 4 GiB with lowheap32 disabled
 if "$cc" "${mldr_cflags[@]}" -shared -DMOCK_WL_LIB=1 -o "$out/libmldr_mock_wl.so" "$root/tests/mldr/emu_hostlib32_wayland_handles.c" > "$out/mldr_mock_wl.log" 2>&1; then
 	run_test mldr_emu_hostlib32_wayland_handles_test "$cc" "${mldr_cflags[@]}" "$root/tests/mldr/emu_hostlib32_wayland_handles.c" \
@@ -167,6 +178,11 @@ covered_ctest+=(mldr_emu_dlsym32_string_args)
 run_test mldr_emu_lowheap32_test "$cc" "${mldr_cflags[@]}" "$root/tests/mldr/lowheap32.c" "$emu_dir/emu_lowheap32.c" \
 	"$emu_dir/emu_guest_alloc32.c" "${lowheap_ldflags[@]}" -ldl
 covered_ctest+=(mldr_emu_lowheap32)
+
+# fork() while another thread's low heap maps and unmaps memory
+run_test mldr_emu_lowheap32_fork_test "$cc" "${mldr_cflags[@]}" "$root/tests/mldr/lowheap32_fork.c" "$emu_dir/emu_lowheap32.c" \
+	"$emu_dir/emu_guest_alloc32.c" "${lowheap_ldflags[@]}" -ldl
+covered_ctest+=(mldr_emu_lowheap32_fork)
 
 # the same for a ppc guest: enabled for it and not for i386 under FEX, and the free_host_block elf call (elfcalls.c is
 # included by the test; the darlingserver header it includes comes from a stub, as the submodule is not needed here)
@@ -313,7 +329,7 @@ if [ -f "$dolphin_ppc_dir/CMakeLists.txt" ]; then
 		/^else\(\)/ {listed = 0}
 		listed && match($0, /Source\/[A-Za-z0-9_\/]*\.cpp/) {print substr($0, RSTART, RLENGTH)}' "$dolphin_ppc_dir/CMakeLists.txt")
 fi
-covered_ctest+=(mldr_ppc_backend mldr_ppc_backend_interpreter mldr_ppc_backend_cached mldr_ppc_backend_jit mldr_ppc_align mldr_ppc_power mldr_ppc_lowmem_)
+covered_ctest+=(mldr_ppc_backend mldr_ppc_backend_interpreter mldr_ppc_backend_cached mldr_ppc_backend_jit mldr_ppc_native_copy_ mldr_ppc_align mldr_ppc_power mldr_ppc_lowmem_)
 if [ -f "$dolphin_ppc_dir/CMakeLists.txt" ]; then
 	echo "== building dolphin-ppc from $dolphin_ppc_dir"
 	ppc_obj=$out/ppc_backend_obj
@@ -340,6 +356,29 @@ if [ -f "$dolphin_ppc_dir/CMakeLists.txt" ]; then
 			DARLING_PPC_INTERPRETED_HITS=0 DARLING_PPC_CORE=$core LD_LIBRARY_PATH=$out run_test "mldr_ppc_backend_${core}_test" "$cc" "${mldr_cflags[@]}" \
 				"$root/tests/mldr/ppc_backend.c" "-L$out" -ldarling-ppc
 		done
+		# the native copy and compare calls, with their guest code compiled for ppc32, on each core
+		if "$cc" --target=powerpc-linux-gnu -mcpu=750 -O2 -ffreestanding -fno-builtin -fno-pic -Wall \
+			"-I$root/src/frameworks/CoreServices/src/CarbonCore" -c -o "$out/ppc_native_copy_guest.o" \
+			"$root/tests/mldr/ppc_native_copy_guest.c"; then
+			for core in "${ppc_cores[@]}"; do
+				echo "== mldr_ppc_native_copy_${core}_test"
+				if "$cc" "${mldr_cflags[@]}" "$root/tests/mldr/ppc_native_copy.c" "-L$out" -ldarling-ppc \
+					-o "$out/ppc_native_copy_test"; then
+					if DARLING_PPC_CORE=$core LD_LIBRARY_PATH=$out "$out/ppc_native_copy_test" "$out/ppc_native_copy_guest.o"; then
+						passed=$((passed + 1))
+					else
+						echo "FAIL mldr_ppc_native_copy_${core}_test (run)"
+						failed+=("mldr_ppc_native_copy_${core}_test")
+					fi
+				else
+					echo "FAIL mldr_ppc_native_copy_${core}_test (build)"
+					failed+=("mldr_ppc_native_copy_${core}_test")
+				fi
+			done
+		else
+			echo "FAIL mldr_ppc_native_copy_test (guest build)"
+			failed+=(mldr_ppc_native_copy_test)
+		fi
 		# misaligned floating-point and multiple-word accesses: the test links emu_ppc_align.c against the same backend
 		LD_LIBRARY_PATH=$out run_test mldr_ppc_align_test "$cc" "${mldr_cflags[@]}" "$root/tests/mldr/ppc_align.c" \
 			"$emu_dir/ppc/emu_ppc_align.c" "-L$out" -ldarling-ppc -lm
@@ -426,6 +465,7 @@ launcher_test ids ids.c launcher-ids.c
 launcher_test hostlink hostlink.c launcher-hostlink.c
 launcher_test env env.c launcher-env.c
 launcher_test locale locale.c launcher-locale.c
+launcher_test timezone timezone.c launcher-timezone.c
 launcher_test openargs openargs.c launcher-openargs.c
 launcher_test pulse pulse.c launcher-pulse.c
 launcher_test tmp tmp.c launcher-tmp.c

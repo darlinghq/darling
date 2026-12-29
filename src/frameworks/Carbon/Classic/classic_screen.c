@@ -326,15 +326,19 @@ static int read_depth(const struct routines *r, const char *key)
 }
 
 /* The depth the user set: ClassicScreenDepth.<creator>, else ClassicScreenDepth; CLASSIC_DEPTH_AUTOMATIC for "auto" or no setting */
-static int setting_depth(const struct routines *r, uint32_t creator)
+static int setting_depth(const struct routines *r, uint32_t creator, char setting[48])
 {
 	char key[48];
 	int depth = 0;
 
 	if (app_key(creator, CLASSIC_SCREEN_DEPTH_KEY, key, sizeof key))
 		depth = read_depth(r, key);
-	if (!depth)
+	if (depth)
+		snprintf(setting, 48, "%s", key);
+	else {
 		depth = read_depth(r, CLASSIC_SCREEN_DEPTH_KEY);
+		snprintf(setting, 48, "%s", CLASSIC_SCREEN_DEPTH_KEY);
+	}
 	return depth ? depth : CLASSIC_DEPTH_AUTOMATIC;
 }
 
@@ -405,16 +409,19 @@ static const char *depth_name(int depth)
 }
 
 int classic_screen_depth_note(char *text, size_t size, const char *name, uint32_t creator, int depth, int remembered, const char *evidence,
-	int width, int height, int size_set)
+	int width, int height, int size_set, const char *setting, int automatic)
 {
-	char who[32], why[160], code[5], screen[64];
+	char who[32], why[192], code[5], screen[64];
 	int printable = creator_code(creator, code);
 
 	if (printable)
 		snprintf(who, sizeof who, "creator '%s'", code);
 	else
 		snprintf(who, sizeof who, "no creator code");
-	if (remembered)
+	if (setting)
+		snprintf(why, sizeof why, "the setting %s for %s says so (Automatic would give %s)", setting,
+			strchr(setting, '.') ? "this program" : "every program", depth_name(automatic));
+	else if (remembered)
 		snprintf(why, sizeof why, "it switched to that depth when it ran before");
 	else if (depth == 1)
 		snprintf(why, sizeof why, "it has no colour resources");
@@ -525,14 +532,19 @@ enum depth_source { DEPTH_SETTING, DEPTH_REMEMBERED, DEPTH_AUTOMATIC };
 /* The depth of a 68K application: the setting (setting_depth) or, when it says automatic, the remembered one, or the rule of
    classic_screen_auto_depth. *source says which; evidence gets the colour resources found for the rule (the line of
    classic_screen_depth_note is printed by the caller, once the size is known). *size_depth is the depth that decides the size of the
-   screen: the setting's or the rule's, not the remembered one, since the program made its switch on a screen of that size. */
+   screen: the setting's or the rule's, not the remembered one, since the program made its switch on a screen of that size.
+   When a setting decided, setting gets its key and *automatic the depth that Automatic would have given. */
 static int choose_68k_depth(const struct routines *r, uint32_t creator, char *evidence, size_t evidence_size, enum depth_source *source,
-	int *size_depth)
+	int *size_depth, char setting[48], int *automatic)
 {
-	int depth = setting_depth(r, creator);
+	int depth = setting_depth(r, creator, setting);
 
 	*source = DEPTH_SETTING;
-	if (depth == CLASSIC_DEPTH_AUTOMATIC) {
+	if (depth != CLASSIC_DEPTH_AUTOMATIC) {
+		*automatic = remembered_depth(r, creator);
+		if (!*automatic)
+			*automatic = classic_screen_auto_depth(colour_evidence(r, evidence, evidence_size));
+	} else {
 		*source = DEPTH_AUTOMATIC;
 		depth = classic_screen_auto_depth(colour_evidence(r, evidence, evidence_size));
 	}
@@ -546,13 +558,17 @@ static int choose_68k_depth(const struct routines *r, uint32_t creator, char *ev
 
 /* The depth of a PowerPC application: ClassicScreenDepth.<creator>, else ClassicScreenDepth, else the remembered one; 0 with none of them
    (Automatic leaves the screen at the display's depth) */
-static int choose_powerpc_depth(const struct routines *r, uint32_t creator, enum depth_source *source)
+static int choose_powerpc_depth(const struct routines *r, uint32_t creator, enum depth_source *source, char setting[48], int *automatic)
 {
-	int depth = setting_depth(r, creator);
+	int depth = setting_depth(r, creator, setting);
 
 	*source = DEPTH_SETTING;
-	if (depth != CLASSIC_DEPTH_AUTOMATIC)
+	if (depth != CLASSIC_DEPTH_AUTOMATIC) {
+		*automatic = remembered_depth(r, creator);
+		if (!*automatic)
+			*automatic = CLASSIC_DISPLAY_DEPTH;
 		return depth;
+	}
 	depth = remembered_depth(r, creator);
 	*source = depth ? DEPTH_REMEMBERED : DEPTH_AUTOMATIC;
 	return depth;
@@ -634,7 +650,8 @@ int classic_screen_choose(const char *path, const struct cfm_file *file, const s
 	uint16_t flags = 0;
 	enum depth_source source;
 	int has_size, wanted, width, height, scale, depth, size_depth = 0, size_set, started;
-	char key[48], app_spec[32], global_spec[32], evidence[128];
+	char key[48], app_spec[32], global_spec[32], evidence[128], setting[48];
+	int automatic = 0;
 	const char *size_app = NULL, *size_global = NULL;
 
 	if (depth_out)
@@ -651,8 +668,8 @@ int classic_screen_choose(const char *path, const struct cfm_file *file, const s
 	wanted = classic_screen_wanted(app, global, desk, has_size, flags);
 	/* the depth: a 68K application's is set by the launch (classic_init_screen), a PowerPC application's here */
 	evidence[0] = 0;
-	depth = powerpc ? choose_powerpc_depth(&r, creator, &source)
-		: choose_68k_depth(&r, creator, evidence, sizeof evidence, &source, &size_depth);
+	depth = powerpc ? choose_powerpc_depth(&r, creator, &source, setting, &automatic)
+		: choose_68k_depth(&r, creator, evidence, sizeof evidence, &source, &size_depth, setting, &automatic);
 	if (depth_out)
 		*depth_out = depth;
 	/* the size and the scale: the application's own setting, then the one for every application */
@@ -662,10 +679,11 @@ int classic_screen_choose(const char *path, const struct cfm_file *file, const s
 		size_global = global_spec;
 	size_set = classic_screen_pick_size(size_app, size_global, wanted, powerpc, !powerpc && classic_screen_colour_era_depth(size_depth), carbon,
 		&width, &height);
-	if (log && (source == DEPTH_REMEMBERED || (source == DEPTH_AUTOMATIC && !powerpc))) {
+	if (log && (source == DEPTH_REMEMBERED || (source == DEPTH_AUTOMATIC && !powerpc) || (source == DEPTH_SETTING && depth != automatic))) {
 		char note[512];
 
-		classic_screen_depth_note(note, sizeof note, name, creator, depth, source == DEPTH_REMEMBERED, evidence, width, height, size_set);
+		classic_screen_depth_note(note, sizeof note, name, creator, depth, source == DEPTH_REMEMBERED, evidence, width, height, size_set,
+			source == DEPTH_SETTING ? setting : NULL, automatic);
 		fputs(note, log);
 	}
 	/* MBarHeight is the height of the menu bar (Inside Macintosh volume I, Menu Manager: 20 pixels). A program reads it to

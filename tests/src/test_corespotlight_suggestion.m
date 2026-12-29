@@ -19,6 +19,11 @@ static int g_failures = 0;
 } while (0)
 
 #ifdef DARLING
+// Not in the public API; Mail sends it.
+@interface CSSuggestion (Private)
++ (instancetype)emptySuggestion;
+@end
+
 // A suggestion as an archive holds it; there is no public way to build one.
 static CSSuggestion *decodeSuggestion(NSString *text, NSInteger kind)
 {
@@ -39,6 +44,9 @@ int main(void)
         CHECK(suggestion.localizedAttributedSuggestion != nil);
         CHECK(suggestion.suggestionKind == CSSuggestionKindNone);
 #ifdef DARLING
+        CSSuggestion *none = [CSSuggestion emptySuggestion];
+        CHECK([none isKindOfClass:[CSSuggestion class]] && none.suggestionKind == CSSuggestionKindNone);
+        CHECK(none.localizedAttributedSuggestion != nil && none.localizedAttributedSuggestion.length == 0);
         // macOS does not answer NSOrderedSame here.
         CHECK([suggestion compare:suggestion] == NSOrderedSame);
 #endif

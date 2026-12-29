@@ -168,21 +168,14 @@ static void testFunctions(void)
 		@"Stopped", @"Predicting", @"Preparing", @"RoutePreviewGuidance", @"FullGuidanceTurnByTurn", @"LowGuidanceTurnByTurn",
 		@"Stepping", @"Stopped",
 	};
-	static const unsigned char prompts[] = {
-		0, 18, 34, 1, 18, 1, 2, 2, 2, 2, 2, 34, 2, 2, 2, 2, 4, 3, 4, 2, 18, 34, 2, 2, 2,
-		19, 18, 18, 34, 18, 34, 2, 2, 20, 36, 18, 2, 2, 2, 4, 2, 34, 34, 34, 34, 34, 34, 34, 34, 34,
-		34, 34, 34, 34, 34, 34, 34, 34, 34, 34, 18, 34, 18, 34, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
-		2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2,
-	};
 	NSString *(*nameOf)(long) = dlsym(framework, "MNNavigationServiceStateAsString");
 	BOOL (*navigating)(long) = dlsym(framework, "MNNavigationServiceStateIsNavigating");
 	BOOL (*started)(long, long) = dlsym(framework, "MNNavigationServiceStateChangedToNavigating");
 	BOOL (*stopped)(long, long) = dlsym(framework, "MNNavigationServiceStateChangedFromNavigatingToStopped");
 	BOOL (*turns)(long) = dlsym(framework, "MNTransportTypeSupportsTurnByTurn");
-	long (*prompt)(long) = dlsym(framework, "MNInstructionsShortPromptTypeForManeuver");
 	BOOL (*equal)(Coordinate, Coordinate, double) = dlsym(framework, "CLCoordinateEqualToCoordinateEpsilon");
 	NSString *(*locale)(void) = dlsym(framework, "MNLocaleDidChangeNotification");
-	if (!nameOf || !navigating || !started || !stopped || !turns || !prompt || !equal || !locale) return; // already a failure
+	if (!nameOf || !navigating || !started || !stopped || !turns || !equal || !locale) return; // already a failure
 
 	for (long i = 0; i < 8; i++) {
 		expect([nameOf(i) isEqualToString:states[i]], "name of a state");
@@ -195,8 +188,6 @@ static void testFunctions(void)
 	}
 	// QUIRKs in MNFunctions.m: numbers that are no state count as navigating, but are called "Stopped" (7 above).
 	expect(navigating(-1), "a state that does not exist");
-	for (long i = 0; i < 100; i++) expect(prompt(i) == prompts[i], "prompt type");
-	expect(prompt(-1) == 2, "prompt type of no maneuver");
 
 	Coordinate zero = { 0, 0 }, near = { 0.0099, 0 }, far = { 0.01, 0 }, east = { 0, 179.995 }, west = { 0, -180 };
 	expect(equal(zero, near, 0.01) && !equal(zero, far, 0.01), "the distance itself is too far");

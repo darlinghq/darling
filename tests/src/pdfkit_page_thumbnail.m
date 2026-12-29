@@ -2,12 +2,17 @@
 // -[PDFPage thumbnailOfSize:forBox:]: the size fits the asked one with the page's aspect ratio, the page is
 // upright on white, turned by its rotation and cut to the box, and a size without an area gives an empty image.
 // The documentation does not say how the size is used; the sizes expected here are this implementation's reading.
+// The private -[PDFPage imageOfSize:forBox:withOptions:] gives the same image, whatever the options.
 // Prints OK, or the failures with a non-zero exit status.
 #import <AppKit/AppKit.h>
 #import <Foundation/Foundation.h>
 #import <PDFKit/PDFKit.h>
 #include <math.h>
 #include <stdio.h>
+
+@interface PDFPage (Private)
+- (NSImage *)imageOfSize:(NSSize)size forBox:(PDFDisplayBox)box withOptions:(NSDictionary *)options;
+@end
 
 static int failures;
 #define CHECK(cond) do { if (!(cond)) { printf("FAIL line %d: %s\n", __LINE__, #cond); failures++; } } while (0)
@@ -105,6 +110,15 @@ int main(void)
 		CHECK(isColor(image, 10, 10, NO));
 		CHECK(isColor(image, 90, 40, NO));
 		CHECK(hasSize([cropped thumbnailOfSize:NSMakeSize(100, 100) forBox:media], 100, 100));
+
+		// instancesRespondToSelector: tells the method from PDFKit's stub, which answers every other selector.
+		CHECK([PDFPage instancesRespondToSelector:@selector(imageOfSize:forBox:withOptions:)]);
+		image = [cropped imageOfSize:NSMakeSize(100, 100) forBox:crop withOptions:nil];
+		CHECK(hasSize(image, 100, 50));
+		CHECK(isColor(image, 10, 40, YES));
+		CHECK(isColor(image, 90, 40, NO));
+		image = [cropped imageOfSize:NSMakeSize(100, 100) forBox:media withOptions:[NSDictionary dictionaryWithObject:@"value" forKey:@"key"]];
+		CHECK(hasSize(image, 100, 100));
 
 		[portrait setRotation:90];
 		CHECK(hasSize([portrait thumbnailOfSize:NSMakeSize(50, 50) forBox:media], 50, 25));

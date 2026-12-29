@@ -37,9 +37,11 @@
 // record, which GetDialogTextEditHandle() returns: it is moved over the item that has the focus (SelectDialogItemText(),
 // a click, Tab) and gets the text of the item, which gets the text back when the focus goes or the text is asked for.
 //
-// Not available: the color tables of 'dctb' and 'actb' resources (dialogs are drawn with the theme's colors), the
+// Of the color tables of 'dctb' and 'actb' resources the content color is applied (the frame and controls keep the
+// theme's colors). Not available: the item color tables of 'ictb' resources, the
 // alert icons and sounds, and the later stages of an alert (each alert is at stage 1).
 
+#include "HIAdoptedDialog.h"
 #include <HIToolbox/Dialogs.h>
 #include <HIToolbox/TextEdit.h>
 #include <HIToolbox/CarbonEvents.h>
@@ -125,6 +127,14 @@ typedef struct DialogItem
 
 struct OpaqueDialogPtr;
 
+Boolean _HIControlIsInWindow(const void* control, WindowRef window); // Controls.c
+
+struct OldItems
+{
+	struct OldItems* next;
+	DialogItem* items;
+};
+
 typedef struct Dialog
 {
 	WindowRef window;
@@ -140,6 +150,7 @@ typedef struct Dialog
 	int teItem;						// the item the record is over, or -1
 	Handle ownedItems;				// the list of items NewDialog() was given: the dialog owns it
 	SInt16 alertIcon;				// the icon drawn in the corner of a standard alert, or -1
+	bool marksDefault;				// an alert, or SetDialogDefaultItem() was called: the default button is shown as such
 	SInt16 timeoutButton;			// SetDialogTimeout()
 	UInt32 timeoutSeconds;
 	UInt32 timeoutStart;
@@ -150,6 +161,10 @@ typedef struct Dialog
 	EventHandlerRef sheetHandler;
 	EventLoopTimerRef sheetTimer;	// the button that was hit is being acted on
 	UInt32 sheetCommand;
+	bool adopted;					// over a record that the program made (HIAdoptedDialog.h)
+	int holds;						// the calls on such a record that are under way
+	TEHandle programTE;				// its textH: another record in te is ours
+	struct OldItems* oldItems;		// lists that a call inside such a call replaced: the outer one may still be reading them
 	struct Dialog* next;
 } Dialog;
 
@@ -180,6 +195,18 @@ static void syncRecordFields(Dialog* d)
 }
 
 static Dialog* g_dialogs;
+// A program of the classic Mac OS (68k, or a fragment that imports InterfaceLib and not CarbonLib)
+static bool g_classicProgram;
+
+void _HIDialogsSetClassicProgram(Boolean classic)
+{
+	g_classicProgram = classic;
+}
+
+Boolean _HIDialogsClassicProgram(void)
+{
+	return g_classicProgram;
+}
 static SInt16 g_dialogFont;
 static SInt16 g_alertStage;
 static unsigned char g_paramText[4][256];
@@ -222,6 +249,8 @@ static DialogItem* itemOfHandle(Handle h, Dialog** owner)
 {
 	for (Dialog* d = g_dialogs; d && h; d = d->next)
 	{
+		if (d->adopted)
+			continue;	// its handles are the program's and can have changed since the record was read
 		for (int i = 0; i < d->count; i++)
 		{
 			if (d->items[i].text == h || (Handle) d->items[i].control == h || (Handle) d->items[i].data == h)
@@ -271,7 +300,8 @@ static CTFontRef copyDialogFont(SInt16 font);
 // The record that edits the edit text (a DialogRecord\x27s textH)
 static void ensureTE(Dialog* d)
 {
-	if (d->te)
+	// the record of an adopted dialog is the program's, and so is what it lacks
+	if (d->te || d->adopted)
 		return;
 
 	int first = -1;
@@ -376,6 +406,12 @@ static DialogItem* itemOfControl(Dialog* d, ControlRef control)
 }
 
 static void redrawItem(Dialog* d, int index);
+
+// The window of a record of the program's own can be disposed of by the program's procedures, during a call on it
+static bool windowGone(Dialog* d)
+{
+	return d->adopted && !IsValidWindowPtr(d->window);
+}
 static void setItemControlBounds(DialogItem* item);
 
 static CFStringRef copyItemText(ControlRef control, void* refCon)
@@ -793,14 +829,42 @@ static void drawIcon(CGContextRef ctx, const DialogItem* item)
 	free(checked);
 }
 
+// The bold outline of the default button of a classic program: a round-cornered frame with a pen of 3 pixels whose outer edge is 4
+// pixels outside the button, its corner diameter half the frame's height and 2; gray while the button cannot be used ("Macintosh
+// Toolbox Essentials", "Using an Application-Defined Item to Draw the Bold Outline for a Default Button"). The Dialog Manager
+// draws it in alerts (same book) and for the item of SetDialogDefaultItem() (Dialog Manager Reference), in no other dialog.
+static void drawDefaultOutline(CGContextRef ctx, Dialog* d, DialogItem* item)
+{
+	CGRect frame = CGRectInset(cgRect(&item->bounds), -4, -4);
+	CGFloat radius = (floor(frame.size.height / 2) + 2) / 2;
+	CGFloat shade = IsControlEnabled(item->control) && IsWindowHilited(d->window) ? 0 : 0.5;
+	CGPathRef path = CGPathCreateWithRoundedRect(CGRectInset(frame, 1.5, 1.5), radius - 1.5, radius - 1.5, NULL);
+
+	CGContextSetRGBStrokeColor(ctx, shade, shade, shade, 1);
+	CGContextSetLineWidth(ctx, 3);
+	CGContextAddPath(ctx, path);
+	CGContextStrokePath(ctx);
+	CGPathRelease(path);
+}
+
+// Another program's default button is the window's default button, which its control draws
+static void markDefaultButton(Dialog* d)
+{
+	DialogItem* item = d->defaultItem > 0 && d->defaultItem <= d->count ? &d->items[d->defaultItem - 1] : NULL;
+
+	if (!g_classicProgram && d->marksDefault)
+		SetWindowDefaultButton(d->window, item && kindOf(item) == kButtonDialogItem ? item->control : NULL);
+}
+
 // The items the Dialog Manager draws (not the controls), into the dialog's port; only: one item, or -1 for all
-static void drawItems(Dialog* d, int only)
+// Whether the window is still there afterwards
+static bool drawItems(Dialog* d, int only)
 {
 	CGrafPtr port = GetWindowPort(d->window);
 	GrafPtr saved = NULL;
 
 	if (!port)
-		return;
+		return true;
 	GetPort(&saved);
 	SetPort((GrafPtr) port);
 
@@ -837,7 +901,16 @@ static void drawItems(Dialog* d, int only)
 			}
 		}
 		else if (kindOf(item) == userItem && item->proc)
+		{
 			InvokeUserItemUPP(refOf(d), (DialogItemIndex) (i + 1), item->proc);
+			if (windowGone(d))
+			{
+				DisposeRgn(clip);
+				if (saved != (GrafPtr) port)
+					SetPort(saved);
+				return false;
+			}
+		}
 		else if (kindOf(item) == editText && d->te && d->teItem == i)
 		{
 			TEUpdate(&item->bounds, d->te);
@@ -910,19 +983,16 @@ static void drawItems(Dialog* d, int only)
 			}
 			else if (kindOf(item) == iconItem)
 				drawIcon(ctx, item);
-			else if (i + 1 == d->defaultItem && item->control && kindOf(item) == kButtonDialogItem)
-			{
-				// The outline of the default button
-				CGContextSetRGBStrokeColor(ctx, 0, 0, 0, 1);
-				CGContextSetLineWidth(ctx, 3);
-				CGContextStrokeRect(ctx, CGRectInset(cgRect(&item->bounds), -2.5, -2.5));
-			}
+			else if (g_classicProgram && d->marksDefault && i + 1 == d->defaultItem && item->control &&
+				kindOf(item) == kButtonDialogItem)
+				drawDefaultOutline(ctx, d, item);
 		}
 		if (font)
 			CFRelease(font);
 		endContext(port, ctx);
 	}
 	SetPort(saved);
+	return true;
 }
 
 // Draws an item again now: its area is erased, then drawn
@@ -948,17 +1018,16 @@ static void redrawItem(Dialog* d, int index)
 	SetPort((GrafPtr) port);
 	EraseRect(&area);
 	SetPort(saved);
-	drawItems(d, index);
-	QDFlushPortBuffer(port, NULL);
+	if (drawItems(d, index))
+		QDFlushPortBuffer(port, NULL);
 }
 
 void DrawDialog(DialogRef theDialog)
 {
 	Dialog* d = dialogOf(theDialog);
 
-	if (!d)
+	if (!d || !drawItems(d, -1))
 		return;
-	drawItems(d, -1);
 	DrawControls(d->window);
 	QDFlushPortBuffer(GetWindowPort(d->window), NULL);
 }
@@ -981,13 +1050,17 @@ void UpdateDialog(DialogRef theDialog, RgnHandle updateRgn)
 	GetClip(clip);
 	SectRgn(clip, updateRgn, part);
 	SetClip(part);
-	drawItems(d, -1);
-	UpdateControls(d->window, updateRgn);
-	SetClip(clip);
+	if (drawItems(d, -1))
+	{
+		UpdateControls(d->window, updateRgn);
+		SetClip(clip);
+		QDFlushPortBuffer(port, NULL);
+		SetPort(saved);
+	}
+	else if (saved != (GrafPtr) port)
+		SetPort(saved);
 	DisposeRgn(part);
 	DisposeRgn(clip);
-	QDFlushPortBuffer(port, NULL);
-	SetPort(saved);
 }
 
 #pragma mark Events
@@ -1050,7 +1123,16 @@ static void setFocus(Dialog* d, int index)
 	syncRecordFields(d);
 	if (index >= 0)
 	{
+		// the record was over no item yet
+		bool first = old < 0 && d->teItem != index;
+
 		loadTE(d, index);
+		// QUIRK: when a dialog's first edit text item gets the focus by itself, its text is not selected and the insertion
+		// point is before it, so that a typed character is added there. Only SelectDialogItemText() and a later move of the
+		// focus select text. Not documented. Evidence: black-box observation on Mac OS X 10.14.4 i386 (tier 2) with
+		// NewDialog, GetNewDialog and Alert. Test: tests/src/carbon_dialog_first_selection.c, tests/m68k-classic/dlgsel1
+		if (first && d->te && d->teItem == index)
+			TESetSelect(0, 0, d->te);
 		if (d->te)
 			TEActivate(d->te);
 	}
@@ -1088,9 +1170,12 @@ static DialogItemIndex mouseDownItem(Dialog* d, Point local, UInt32 modifiers)
 	if (d->items[index].control)
 	{
 		d->hit = 0;
-		HandleControlClick(d->items[index].control, local, modifiers, NULL);
+		ControlPartCode part = HandleControlClick(d->items[index].control, local, modifiers, NULL);
+
 		hit = d->hit;
 		d->hit = 0;
+		if (d->adopted && !hit && part != kControlNoPart && isEnabled(d, (DialogItemIndex) (index + 1)))
+			hit = (DialogItemIndex) (index + 1);
 	}
 	else
 		hit = clickItem(d, local);
@@ -1401,31 +1486,50 @@ static Dialog* dialogAt(Point global)
 	return NULL;
 }
 
-static Dialog* dialogOfEvent(const EventRecord* e)
+// Events belong to a dialog by the window's kind (Inside Macintosh volume I, Dialog Manager, IsDialogEvent): a window that a program
+// made a dialog record of itself and gave another kind keeps its events
+static Dialog* ofDialogKind(Dialog* d)
+{
+	return d && d->adopted && GetWindowKind(d->window) != kDialogWindowKind ? NULL : d;
+}
+
+// QUIRK: DialogSelect() works on a record that the program made whatever the windowKind of its window, as long as that is not
+// negative. Documented (Macintosh Toolbox Essentials, "Dialog Manager"): IsDialogEvent() looks at windowKind to tell whether the
+// active window is a dialog (p. 6-138); DialogSelect(), which a program may call without IsDialogEvent() (pp. 6-89 to 6-92),
+// states no condition (p. 6-139). Inferred (tier: inference, not observed on a Mac): programs that keep a kind of their own in
+// windowKind and call DialogSelect() for such a window expect it to work. Open doubt: Technical Note 5 says that with the kind
+// of a desk accessory (negative) restored "the Dialog Manager will ignore" the event, which may mean more than IsDialogEvent();
+// negative kinds therefore stay ignored. System 7 and later interfaces. Test: tests/m68k-classic/dlgrec1.
+static Dialog* ofSelectableKind(Dialog* d)
+{
+	return d && d->adopted && GetWindowKind(d->window) < 0 ? NULL : d;
+}
+
+static Dialog* dialogOfEvent(const EventRecord* e, Dialog* (*ofKind)(Dialog*))
 {
 	switch (e->what)
 	{
 		case mouseDown:
-			return dialogAt(e->where);
+			return ofKind(dialogAt(e->where));
 		case updateEvt:
 		case activateEvt:
-			return dialogOf((DialogRef) e->message);
+			return ofKind(dialogOf((DialogRef) e->message));
 		case keyDown:
 		case autoKey:
 		case nullEvent:
-			return dialogOf((DialogRef) FrontWindow());
+			return ofKind(dialogOf((DialogRef) FrontWindow()));
 	}
 	return NULL;
 }
 
 Boolean IsDialogEvent(const EventRecord* theEvent)
 {
-	return theEvent && dialogOfEvent(theEvent) != NULL;
+	return theEvent && dialogOfEvent(theEvent, ofDialogKind) != NULL;
 }
 
 Boolean DialogSelect(const EventRecord* theEvent, DialogRef* theDialog, DialogItemIndex* itemHit)
 {
-	Dialog* d = theEvent ? dialogOfEvent(theEvent) : NULL;
+	Dialog* d = theEvent ? dialogOfEvent(theEvent, ofSelectableKind) : NULL;
 
 	if (!d)
 		return false;
@@ -1439,7 +1543,8 @@ Boolean DialogSelect(const EventRecord* theEvent, DialogRef* theDialog, DialogIt
 		case updateEvt:
 			BeginUpdate(d->window);
 			DrawDialog(refOf(d));
-			EndUpdate(d->window);
+			if (!windowGone(d))
+				EndUpdate(d->window);
 			return false;
 		case mouseDown:
 		{
@@ -1835,6 +1940,10 @@ DialogRef GetNewDialog(SInt16 dialogID, void* dStorage, WindowRef behind)
 			SRefCon refCon = (SRefCon) (uintptr_t) ((UInt32) be16(raw + 14) << 16 | be16(raw + 16));
 
 			d = makeDialog(&bounds, cls, attributes, raw + 20, (SInt16) be16(raw + 18), position, raw[10] != 0, behind, refCon, (SInt16) be16(raw + 8));
+			// The dialog color table of the same ID, when there is one, gives the colors of the dialog's window (Macintosh
+			// Toolbox Essentials, Dialog Manager, "Including Color in Your Alert and Dialog Boxes")
+			if (d)
+				_HIWindowApplyColorTable(d->window, 'dctb', dialogID);
 		}
 	}
 	free(raw);
@@ -1891,6 +2000,124 @@ DialogRef GetDialogFromWindow(WindowRef window)
 }
 
 #pragma mark Items
+
+uint8_t _HIDialogsAdopt(void* darlingWindow, const struct _HIAdoptedItem* items, int count, void* textH, int16_t editField, int16_t aDefItem)
+{
+	WindowRef window = darlingWindow;
+	Dialog* d = dialogOf((DialogRef) window);
+
+	if (!window || count < 0 || (d && !d->adopted))
+		return false;
+
+	// a control item is a control of this window: nothing else is taken for one
+	for (int i = 0; i < count; i++)
+	{
+		int kind = items[i].type & ~itemDisable;
+
+		// ctrlItem plus btnCtrl, chkCtrl, radCtrl or resCtrl (4 to 7)
+		if (kind >= kButtonDialogItem && kind <= kButtonDialogItem + 3 && items[i].handle && !_HIControlIsInWindow(items[i].handle, window))
+			return false;
+	}
+
+	DialogItem* list = calloc(count ? count : 1, sizeof(DialogItem));
+	struct OldItems* old = d && d->holds > 0 ? malloc(sizeof(*old)) : NULL;
+
+	if (!list || (d && d->holds > 0 && !old))
+	{
+		free(list);
+		free(old);
+		return false;
+	}
+	if (!d)
+	{
+		d = calloc(1, sizeof(Dialog));
+		if (!d)
+		{
+			free(list);
+			return false;
+		}
+		d->window = window;
+		d->adopted = true;
+		d->font = g_dialogFont;
+		d->alertIcon = -1;
+		d->eventMask = everyEvent;
+		d->next = g_dialogs;
+		g_dialogs = d;
+	}
+	for (int i = 0; i < count; i++)
+	{
+		DialogItem* item = &list[i];
+
+		item->type = items[i].type;
+		item->bounds = (Rect) { items[i].top, items[i].left, items[i].bottom, items[i].right };
+		item->resourceID = items[i].resourceID;
+		item->proc = (UserItemUPP) items[i].proc;
+		if (isTextItem(item))
+			item->text = items[i].handle;
+		else
+			item->control = (ControlRef) items[i].handle;
+	}
+	d->programTE = (TEHandle) textH;
+	// Inside a call that is under way (a user item procedure that asks about its own dialog) the list it reads stays until the
+	// outermost call is done, and the focus is the one that call has
+	bool nested = old != NULL;
+
+	if (old)
+	{
+		old->items = d->items;
+		old->next = d->oldItems;
+		d->oldItems = old;
+	}
+	else
+		free(d->items);
+	d->items = list;
+	d->count = (DialogItemIndex) count;
+	d->defaultItem = aDefItem;
+	if (!nested || d->te != (TEHandle) textH)
+	{
+		d->te = (TEHandle) textH;
+		// the record is over the edit text item that editField names, when it names one
+		d->teItem = textH && editField >= 0 && editField < count && kindOf(&list[editField]) == editText ? editField : -1;
+		d->focus = (DialogItemIndexZeroBased) d->teItem;
+	}
+	if (d->teItem >= count)
+		d->teItem = -1;
+	if (d->focus >= count)
+		d->focus = -1;
+	d->holds++;
+	return true;
+}
+
+void _HIDialogsRelease(void* window, int16_t* editField)
+{
+	for (Dialog** slot = &g_dialogs; *slot; slot = &(*slot)->next)
+	{
+		Dialog* d = *slot;
+
+		if ((void*) d->window == window && d->adopted)
+		{
+			if (editField)
+				*editField = (int16_t) d->focus;
+			if (--d->holds == 0)
+			{
+				*slot = d->next;
+				if (d->te && d->te != d->programTE)
+					TEDispose(d->te);
+				while (d->oldItems)
+				{
+					struct OldItems* old = d->oldItems;
+
+					d->oldItems = old->next;
+					free(old->items);
+					free(old);
+				}
+				free(d->items);
+				free(d);
+			}
+			return;
+		}
+	}
+}
 
 void GetDialogItem(DialogRef theDialog, DialogItemIndex itemNo, DialogItemType* itemType, Handle* item, Rect* box)
 {
@@ -2048,7 +2275,9 @@ OSStatus SetDialogDefaultItem(DialogRef theDialog, DialogItemIndex newItem)
 	if (!d || newItem < 0 || newItem > d->count)
 		return paramErr;
 	d->defaultItem = newItem;
+	d->marksDefault = true;
 	syncRecordFields(d);
+	markDefaultButton(d);
 	if (IsWindowVisible(d->window))
 		InvalWindowRect(d->window, &(Rect) { -32768, -32768, 32767, 32767 });
 	return noErr;
@@ -2131,6 +2360,10 @@ DialogItemIndex Alert(SInt16 alertID, ModalFilterUPP modalFilter)
 
 	Dialog* d = makeDialog(&bounds, kAlertWindowClass, 0, NULL, itemsID, position, false, (WindowRef) -1, 0, -1);
 
+	// and so the alert color table of an alert
+	if (d)
+		_HIWindowApplyColorTable(d->window, 'actb', alertID);
+
 	if (!d)
 		return -1;
 	d->defaultItem = (stage & 8) ? 2 : 1;
@@ -2141,6 +2374,8 @@ DialogItemIndex Alert(SInt16 alertID, ModalFilterUPP modalFilter)
 
 	if (other <= d->count && kindOf(&d->items[other - 1]) == kButtonDialogItem)
 		d->cancelItem = other;
+	d->marksDefault = true;
+	markDefaultButton(d);
 	ShowWindow(d->window);
 	SelectWindow(d->window);
 
@@ -2828,6 +3063,8 @@ static OSStatus createStandardAlert(AlertType alertType, CFStringRef error, CFSt
 	if (!param.helpButton)
 		HideControl(d->items[3].control);
 	d->defaultItem = param.defaultButton && shown[param.defaultButton - 1] ? param.defaultButton : 0;
+	d->marksDefault = true;
+	markDefaultButton(d);
 	d->cancelItem = param.cancelButton && shown[param.cancelButton - 1] ? param.cancelButton : 0;
 
 	*result = d;
@@ -2923,8 +3160,6 @@ OSStatus CreateStandardSheet(AlertType alertType, CFStringRef error, CFStringRef
 		return status;
 	_HIWindowClearClassic(d->window);
 	d->notifyTarget = notifyTarget;
-	if (d->defaultItem)
-		SetWindowDefaultButton(d->window, d->items[d->defaultItem - 1].control);
 	if (d->cancelItem)
 		SetWindowCancelButton(d->window, d->items[d->cancelItem - 1].control);
 	status = InstallEventHandler(GetWindowEventTarget(d->window), sheetButtonHandler, 1, &kHit, d, &d->sheetHandler);
