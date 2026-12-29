@@ -96,6 +96,22 @@ struct classic_zone {
 	int16_t err;
 };
 
+/* The zone's tables are one set for all the threads of the program, so whoever reads or changes them holds the engine's lock, the one
+   under which 68k code runs (classic_glue_env host_enter): every function below that takes a zone does so itself, and a caller that needs
+   the zone to stay as it is between two of them does it around both. It may be taken again by the thread that has it; a zone without the
+   hooks, or NULL, has nothing to take. */
+struct classic_zone_lock {
+	void (*leave)(void *ctx);
+	void *ctx;
+};
+
+struct classic_zone_lock classic_zone_lock(const struct classic_zone *z);
+void classic_zone_unlock(struct classic_zone_lock *lock);
+
+/* Holds the lock until the end of the enclosing block */
+#define CLASSIC_ZONE_LOCKED(z) \
+	struct classic_zone_lock zone_held __attribute__((cleanup(classic_zone_unlock), unused)) = classic_zone_lock(z)
+
 /* The zone is the size bytes at guest address base of the reserve mapped there (size <= reserve). 1 on success. */
 int classic_zone_init(struct classic_zone *z, const struct classic_glue_env *env, uint32_t base, uint32_t reserve, uint32_t size);
 void classic_zone_free(struct classic_zone *z);

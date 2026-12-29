@@ -24,6 +24,30 @@ static uint8_t *host(const struct classic_zone *z, uint32_t a)
 	return cg_host(z->env, a);
 }
 
+/* ---- the engine's lock (classic_zone.h) ---- */
+
+/* A Toolbox function that a trap calls runs without the engine's lock (classic_glue_env host_leave), and a routine that another thread
+   calls back may run meanwhile. Taking that lock, and none of the zone's own, also keeps the program's own stores into master pointers out
+   of the way of a change, and gives no second lock to order against it. Nothing in the zone waits for another thread. The hooks are copied:
+   the run takes them away when it ends. */
+struct classic_zone_lock classic_zone_lock(const struct classic_zone *z)
+{
+	const struct classic_glue_env *env = z ? z->env : NULL;
+	void (*enter)(void *) = env ? env->host_enter : NULL, (*leave)(void *) = env ? env->host_leave : NULL;
+	void *ctx = env ? env->call_ctx : NULL;
+
+	if (enter == NULL || leave == NULL || (env->host_held != NULL && env->host_held(ctx)))
+		return (struct classic_zone_lock){ NULL, NULL };
+	enter(ctx);
+	return (struct classic_zone_lock){ leave, ctx };
+}
+
+void classic_zone_unlock(struct classic_zone_lock *lock)
+{
+	if (lock->leave != NULL)
+		lock->leave(lock->ctx);
+}
+
 /* ---- block headers ---- */
 
 /* The bytes of the header in front of each block's contents (Inside Macintosh: Memory, "Block Headers"). The addresses and sizes of the
@@ -480,6 +504,7 @@ int classic_zone_init(struct classic_zone *z, const struct classic_glue_env *env
 
 void classic_zone_set_record(struct classic_zone *z, uint32_t record)
 {
+	CLASSIC_ZONE_LOCKED(z);
 	size_t i;
 
 	z->record = record;
@@ -496,6 +521,7 @@ void classic_zone_free(struct classic_zone *z)
 
 int classic_zone_owns(const struct classic_zone *z, uint32_t address)
 {
+	CLASSIC_ZONE_LOCKED(z);
 	return z->count != 0 && address >= z->base && address - z->base < z->reserve;
 }
 
@@ -598,6 +624,7 @@ static int hold_above(struct classic_zone *z, uint32_t size)
 
 int classic_zone_resize(struct classic_zone *z, uint32_t size)
 {
+	CLASSIC_ZONE_LOCKED(z);
 	const uint32_t was_held = z->held;
 
 	release_held(z);
@@ -617,6 +644,7 @@ int classic_zone_resize(struct classic_zone *z, uint32_t size)
 
 void classic_zone_more_masters(struct classic_zone *z)
 {
+	CLASSIC_ZONE_LOCKED(z);
 	uint32_t at;
 
 	z->err = 0;
@@ -678,6 +706,7 @@ static uint32_t alloc_master(struct classic_zone *z)
 
 uint32_t classic_zone_new_ptr(struct classic_zone *z, int32_t size, int clear)
 {
+	CLASSIC_ZONE_LOCKED(z);
 	uint32_t at;
 
 	z->err = 0;
@@ -693,6 +722,7 @@ uint32_t classic_zone_new_ptr(struct classic_zone *z, int32_t size, int clear)
 
 uint32_t classic_zone_new_empty_handle(struct classic_zone *z)
 {
+	CLASSIC_ZONE_LOCKED(z);
 	z->err = 0;
 	uint32_t m = alloc_master(z);
 
@@ -703,6 +733,7 @@ uint32_t classic_zone_new_empty_handle(struct classic_zone *z)
 
 uint32_t classic_zone_new_handle(struct classic_zone *z, int32_t size, int clear)
 {
+	CLASSIC_ZONE_LOCKED(z);
 	uint32_t master, at, saved_pin = z->pin;
 
 	z->err = 0;
@@ -774,6 +805,7 @@ static uint32_t alloc_high(struct classic_zone *z, uint32_t size, uint8_t kind, 
 
 uint32_t classic_zone_new_pinned_handle(struct classic_zone *z, int32_t size)
 {
+	CLASSIC_ZONE_LOCKED(z);
 	uint32_t master, at, saved_pin = z->pin;
 
 	z->err = 0;
@@ -801,6 +833,7 @@ uint32_t classic_zone_new_pinned_handle(struct classic_zone *z, int32_t size)
 
 uint32_t classic_zone_new_ptr_high(struct classic_zone *z, int32_t size)
 {
+	CLASSIC_ZONE_LOCKED(z);
 	uint32_t at;
 
 	z->err = 0;
@@ -816,6 +849,7 @@ uint32_t classic_zone_new_ptr_high(struct classic_zone *z, int32_t size)
 
 void classic_zone_dispose_ptr(struct classic_zone *z, uint32_t p)
 {
+	CLASSIC_ZONE_LOCKED(z);
 	size_t i = p ? find(z, p) : NO_BLOCK;
 
 	z->err = 0;
@@ -830,6 +864,7 @@ void classic_zone_dispose_ptr(struct classic_zone *z, uint32_t p)
 
 void classic_zone_dispose_handle(struct classic_zone *z, uint32_t h)
 {
+	CLASSIC_ZONE_LOCKED(z);
 	struct classic_zone_master *s;
 
 	z->err = 0;
@@ -849,6 +884,7 @@ void classic_zone_dispose_handle(struct classic_zone *z, uint32_t h)
 
 int32_t classic_zone_ptr_size(struct classic_zone *z, uint32_t p)
 {
+	CLASSIC_ZONE_LOCKED(z);
 	size_t i = find(z, p);
 
 	z->err = 0;
@@ -862,6 +898,7 @@ int32_t classic_zone_ptr_size(struct classic_zone *z, uint32_t p)
 /* GUESS Z4: a purged or empty handle is 0 bytes long, without an error */
 int32_t classic_zone_handle_size(struct classic_zone *z, uint32_t h)
 {
+	CLASSIC_ZONE_LOCKED(z);
 	struct classic_zone_master *s;
 	size_t i;
 
@@ -1010,6 +1047,7 @@ static int grow_fixed(struct classic_zone *z, uint32_t start, uint32_t req)
    Macintosh: Memory, "Introduction to Memory Management", heap fragmentation, and MoveHHi). Nothing is purged. */
 void classic_zone_move_hhi(struct classic_zone *z, uint32_t h)
 {
+	CLASSIC_ZONE_LOCKED(z);
 	const uint32_t head = header_bytes(z);
 	struct classic_zone_master *s;
 	struct classic_zone_block self, *list;
@@ -1087,6 +1125,7 @@ void classic_zone_move_hhi(struct classic_zone *z, uint32_t h)
 
 void classic_zone_set_ptr_size(struct classic_zone *z, uint32_t p, int32_t size)
 {
+	CLASSIC_ZONE_LOCKED(z);
 	size_t i = find(z, p);
 
 	z->err = 0;
@@ -1100,6 +1139,7 @@ void classic_zone_set_ptr_size(struct classic_zone *z, uint32_t p, int32_t size)
 
 void classic_zone_reallocate_handle(struct classic_zone *z, uint32_t h, int32_t size)
 {
+	CLASSIC_ZONE_LOCKED(z);
 	struct classic_zone_master *s;
 	uint32_t at, saved_pin = z->pin;
 
@@ -1127,6 +1167,7 @@ void classic_zone_reallocate_handle(struct classic_zone *z, uint32_t h, int32_t 
 
 void classic_zone_set_handle_size(struct classic_zone *z, uint32_t h, int32_t size)
 {
+	CLASSIC_ZONE_LOCKED(z);
 	struct classic_zone_master *s;
 	size_t i;
 	uint32_t at, saved_pin = z->pin;
@@ -1170,6 +1211,7 @@ void classic_zone_set_handle_size(struct classic_zone *z, uint32_t h, int32_t si
 
 void classic_zone_empty_handle(struct classic_zone *z, uint32_t h)
 {
+	CLASSIC_ZONE_LOCKED(z);
 	struct classic_zone_master *s;
 
 	z->err = 0;
@@ -1191,6 +1233,7 @@ void classic_zone_empty_handle(struct classic_zone *z, uint32_t h)
 
 uint32_t classic_zone_recover_handle(struct classic_zone *z, uint32_t p)
 {
+	CLASSIC_ZONE_LOCKED(z);
 	size_t i = p ? find(z, p) : NO_BLOCK;
 
 	z->err = 0;
@@ -1203,6 +1246,7 @@ uint32_t classic_zone_recover_handle(struct classic_zone *z, uint32_t p)
 
 void classic_zone_pin(struct classic_zone *z, uint32_t h)
 {
+	CLASSIC_ZONE_LOCKED(z);
 	struct classic_zone_master *s;
 
 	z->err = 0;
@@ -1224,6 +1268,7 @@ static void flags_changed(struct classic_zone *z, const struct classic_zone_mast
 
 int classic_zone_get_state(struct classic_zone *z, uint32_t h)
 {
+	CLASSIC_ZONE_LOCKED(z);
 	struct classic_zone_master *s;
 
 	z->err = 0;
@@ -1233,6 +1278,7 @@ int classic_zone_get_state(struct classic_zone *z, uint32_t h)
 
 void classic_zone_set_state(struct classic_zone *z, uint32_t h, uint8_t flags)
 {
+	CLASSIC_ZONE_LOCKED(z);
 	struct classic_zone_master *s;
 
 	z->err = 0;
@@ -1245,6 +1291,7 @@ void classic_zone_set_state(struct classic_zone *z, uint32_t h, uint8_t flags)
 
 void classic_zone_set_flags(struct classic_zone *z, uint32_t h, uint8_t mask, uint8_t value)
 {
+	CLASSIC_ZONE_LOCKED(z);
 	struct classic_zone_master *s;
 
 	z->err = 0;
@@ -1257,6 +1304,7 @@ void classic_zone_set_flags(struct classic_zone *z, uint32_t h, uint8_t mask, ui
 
 uint32_t classic_zone_deref(const struct classic_zone *z, uint32_t h)
 {
+	CLASSIC_ZONE_LOCKED(z);
 	const struct classic_zone_master *s = slot_of(z, h);
 
 	return s && s->used ? s->data : 0;
@@ -1266,6 +1314,7 @@ uint32_t classic_zone_deref(const struct classic_zone *z, uint32_t h)
 
 int32_t classic_zone_free_mem(struct classic_zone *z)
 {
+	CLASSIC_ZONE_LOCKED(z);
 	const uint32_t head = header_bytes(z);
 	uint32_t sum;
 
@@ -1276,12 +1325,14 @@ int32_t classic_zone_free_mem(struct classic_zone *z)
 
 int32_t classic_zone_max_block(struct classic_zone *z)
 {
+	CLASSIC_ZONE_LOCKED(z);
 	z->err = 0;
 	return (int32_t)largest_free(z);
 }
 
 void classic_zone_purge_space(struct classic_zone *z, int32_t *total, int32_t *contig)
 {
+	CLASSIC_ZONE_LOCKED(z);
 	const uint32_t head = header_bytes(z);
 	uint32_t sum = 0, run = 0, best = 0;
 	size_t i;
@@ -1308,6 +1359,7 @@ void classic_zone_purge_space(struct classic_zone *z, int32_t *total, int32_t *c
 
 int32_t classic_zone_max_mem(struct classic_zone *z)
 {
+	CLASSIC_ZONE_LOCKED(z);
 	size_t i;
 
 	z->err = 0;
@@ -1319,6 +1371,7 @@ int32_t classic_zone_max_mem(struct classic_zone *z)
 
 int32_t classic_zone_compact(struct classic_zone *z, int32_t need)
 {
+	CLASSIC_ZONE_LOCKED(z);
 	z->err = 0;
 	if (need < 0 || largest_free(z) < (uint32_t)need)
 		compact_all(z);
@@ -1327,6 +1380,7 @@ int32_t classic_zone_compact(struct classic_zone *z, int32_t need)
 
 int32_t classic_zone_purge(struct classic_zone *z, int32_t need)
 {
+	CLASSIC_ZONE_LOCKED(z);
 	z->err = 0;
 	make_room(z, need < 0 ? UINT32_MAX : (uint32_t)need);
 	return (int32_t)largest_free(z);
@@ -1334,6 +1388,7 @@ int32_t classic_zone_purge(struct classic_zone *z, int32_t need)
 
 void classic_zone_reserve(struct classic_zone *z, int32_t need)
 {
+	CLASSIC_ZONE_LOCKED(z);
 	z->err = 0;
 	if (need < 0 || !make_room(z, round_up((uint32_t)need)))
 		z->err = CLASSIC_ERR_MEMFULL;
@@ -1344,6 +1399,7 @@ void classic_zone_reserve(struct classic_zone *z, int32_t need)
 /* Both run around every trap, over every master pointer of the zone, so a block of them (contiguous in guest memory) is found once */
 void classic_zone_absorb(struct classic_zone *z)
 {
+	CLASSIC_ZONE_LOCKED(z);
 	const int addr24 = z->env->addr_mask != 0;
 	size_t i;
 	unsigned j;
@@ -1372,6 +1428,7 @@ void classic_zone_absorb(struct classic_zone *z)
 
 void classic_zone_publish(struct classic_zone *z)
 {
+	CLASSIC_ZONE_LOCKED(z);
 	size_t i;
 	unsigned j;
 
