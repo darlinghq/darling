@@ -131,6 +131,8 @@ typedef NS_ENUM(NSInteger, ICIndexState) {
 /* Only the methods that Notes was seen to call are declared. */
 
 @interface ICAccountUtilities : NSObject
++ (instancetype)sharedInstance;
++ (void)registerStateHandler;
 @end
 @interface ICAppGroupDefaults : NSObject
 + (NSUserDefaults *)sharedAppGroupDefaults;
@@ -150,15 +152,18 @@ typedef NS_ENUM(NSInteger, ICIndexState) {
 @interface ICDateHeadersUtilities : NSObject
 @end
 @interface ICDeviceSupport : NSObject
++ (BOOL)isRunningUnitTests;
 @end
 @interface ICFolderCustomNoteSortType : NSObject
 + (NSArray *)sortTypeOrderValues;
 + (NSInteger)tagForSortTypeDirection:(NSInteger)direction;
 @end
 @interface ICIndexerStateHandler : NSObject
++ (void)registerStateHandler;
 @end
 @interface ICLaunchConfiguration : NSObject
 + (instancetype)currentConfiguration;
+- (NSUInteger)environment;
 - (NSString *)cloudAccountArchiveName;
 - (NSString *)localAccountArchiveName;
 @end
@@ -182,11 +187,15 @@ typedef NS_ENUM(NSInteger, ICIndexState) {
 - (BOOL)startNotifier;
 @end
 @interface ICSearchIndexer : NSObject
++ (instancetype)sharedIndexer;
 @end
 @interface ICSettingsUtilities : NSObject
 + (void)synchronizeSettingsWithUserDefaultsForKeys:(id)keys;
++ (id)objectForKey:(NSString *)key;
++ (void)setObject:(id)object forKey:(NSString *)key;
 @end
 @interface ICStateHandler : NSObject
++ (void)addStateHandlerWithName:(NSString *)name sysdiagnoseOnly:(BOOL)sysdiagnoseOnly stateBlock:(id)stateBlock;
 @end
 @interface ICUtilities : NSObject
 @end
@@ -210,4 +219,8 @@ typedef NS_ENUM(NSInteger, ICIndexState) {
 - (NSArray *)ic_objectsOfClass:(Class)cls;
 - (NSArray *)ic_objectsPassingTest:(BOOL (^)(id object, NSUInteger index, BOOL *stop))test;
 - (id)ic_objectPassingTest:(BOOL (^)(id object, NSUInteger index, BOOL *stop))test;
+@end
+
+@interface NSAttributedString (ICTrimming)
+- (NSAttributedString *)ic_stringByTrimmingLeadingTrailingWhitespace;
 @end

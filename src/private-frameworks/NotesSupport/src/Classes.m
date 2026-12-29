@@ -13,6 +13,11 @@
 	}
 
 @implementation ICAccountUtilities
+IC_SHARED(sharedInstance)
+
++ (void)registerStateHandler
+{
+}
 @end
 
 @implementation ICAppGroupDefaults
@@ -52,6 +57,10 @@
 @end
 
 @implementation ICDeviceSupport
++ (BOOL)isRunningUnitTests
+{
+	return NO;
+}
 @end
 
 @implementation ICFolderCustomNoteSortType
@@ -67,10 +76,18 @@
 @end
 
 @implementation ICIndexerStateHandler
++ (void)registerStateHandler
+{
+}
 @end
 
 @implementation ICLaunchConfiguration
 IC_SHARED(currentConfiguration)
+
+- (NSUInteger)environment
+{
+	return 0;
+}
 
 - (NSString *)cloudAccountArchiveName
 {
@@ -131,15 +148,33 @@ IC_SHARED(sharedReachabilityForInternetConnection)
 @end
 
 @implementation ICSearchIndexer
+IC_SHARED(sharedIndexer)
 @end
 
 @implementation ICSettingsUtilities
 + (void)synchronizeSettingsWithUserDefaultsForKeys:(id)keys
 {
 }
+
++ (id)objectForKey:(NSString *)key
+{
+	return key != nil ? [[ICAppGroupDefaults sharedAppGroupDefaults] objectForKey:key] : nil;
+}
+
++ (void)setObject:(id)object forKey:(NSString *)key
+{
+	if (key != nil)
+		[[ICAppGroupDefaults sharedAppGroupDefaults] setObject:object forKey:key];
+}
 @end
 
 @implementation ICStateHandler
++ (void)addStateHandlerWithName:(NSString *)name sysdiagnoseOnly:(BOOL)sysdiagnoseOnly stateBlock:(id)stateBlock
+{
+	(void)name;
+	(void)sysdiagnoseOnly;
+	(void)stateBlock;
+}
 @end
 
 @implementation ICUtilities

@@ -193,8 +193,43 @@ static void checkMethods(void)
 {
 	ICLaunchConfiguration *config = [ICLaunchConfiguration currentConfiguration];
 	expect(config != nil && config == [ICLaunchConfiguration currentConfiguration], "current configuration");
+	expect([config environment] == 0, "default launch environment");
 	expect([config cloudAccountArchiveName] == nil, "no cloud launch archive");
 	expect([config localAccountArchiveName] == nil, "no local launch archive");
+	expect(![ICDeviceSupport isRunningUnitTests], "not running unit tests");
+	expect([ICAccountUtilities sharedInstance] != nil && [ICAccountUtilities sharedInstance] == [ICAccountUtilities sharedInstance], "shared account utilities");
+	[ICAccountUtilities registerStateHandler];
+	[ICIndexerStateHandler registerStateHandler];
+	[ICStateHandler addStateHandlerWithName:@"test" sysdiagnoseOnly:YES stateBlock:nil];
+	expect([ICSearchIndexer sharedIndexer] != nil && [ICSearchIndexer sharedIndexer] == [ICSearchIndexer sharedIndexer], "shared search indexer");
+	NSString *settingsKey = @"com.darlinghq.notessupport.test.key";
+	[ICSettingsUtilities setObject:@"v1" forKey:settingsKey];
+	expect([[ICSettingsUtilities objectForKey:settingsKey] isEqual:@"v1"], "settings object stored");
+	[ICSettingsUtilities setObject:nil forKey:settingsKey];
+	expect([ICSettingsUtilities objectForKey:settingsKey] == nil, "settings object cleared");
+	expect([ICSettingsUtilities objectForKey:nil] == nil, "nil settings key returns nil");
+	[ICSettingsUtilities setObject:@"ignored" forKey:nil];
+	NSMutableAttributedString *multi = [[[NSMutableAttributedString alloc] initWithString:@" \t\nab\n "] autorelease];
+	[multi addAttribute:@"k" value:@"first" range:NSMakeRange(3, 1)];
+	[multi addAttribute:@"k" value:@"second" range:NSMakeRange(4, 1)];
+	NSAttributedString *trimmed = [multi ic_stringByTrimmingLeadingTrailingWhitespace];
+	expect([[trimmed string] isEqual:@"ab"]
+	    && [[trimmed attribute:@"k" atIndex:0 effectiveRange:NULL] isEqual:@"first"]
+	    && [[trimmed attribute:@"k" atIndex:1 effectiveRange:NULL] isEqual:@"second"], "trimmed attributed string keeps attribute offsets");
+	NSAttributedString *leadOnly = [[[NSAttributedString alloc] initWithString:@"  hi"] autorelease];
+	expect([[[leadOnly ic_stringByTrimmingLeadingTrailingWhitespace] string] isEqual:@"hi"], "leading-only whitespace trimmed");
+	NSAttributedString *trailOnly = [[[NSAttributedString alloc] initWithString:@"hi \n"] autorelease];
+	expect([[[trailOnly ic_stringByTrimmingLeadingTrailingWhitespace] string] isEqual:@"hi"], "trailing-only whitespace trimmed");
+	NSAttributedString *noSpace = [[[NSAttributedString alloc] initWithString:@"plain"] autorelease];
+	expect([[[noSpace ic_stringByTrimmingLeadingTrailingWhitespace] string] isEqual:@"plain"], "unpadded immutable string preserved");
+	NSMutableAttributedString *mutPlain = [[[NSMutableAttributedString alloc] initWithString:@"keep"] autorelease];
+	NSAttributedString *mutTrimmed = [mutPlain ic_stringByTrimmingLeadingTrailingWhitespace];
+	[[mutPlain mutableString] appendString:@"!"];
+	expect([[mutTrimmed string] isEqual:@"keep"], "no-whitespace trim returns independent copy");
+	NSAttributedString *onlySpace = [[[NSAttributedString alloc] initWithString:@" \n\t "] autorelease];
+	expect([[[onlySpace ic_stringByTrimmingLeadingTrailingWhitespace] string] length] == 0, "all-whitespace trims to empty");
+	NSAttributedString *emptyAttr = [[[NSAttributedString alloc] init] autorelease];
+	expect([[[emptyAttr ic_stringByTrimmingLeadingTrailingWhitespace] string] length] == 0, "empty attributed string trims to empty");
 	ICModelAvailabilityManager *availability = [ICModelAvailabilityManager sharedInstance];
 	expect(availability != nil && availability == [ICModelAvailabilityManager sharedInstance], "model availability manager");
 	[availability fetchAndCacheAsyncAvailabilities:nil];

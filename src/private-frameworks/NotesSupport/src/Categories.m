@@ -98,3 +98,25 @@ static pthread_mutex_t icObserverContextsLock = PTHREAD_MUTEX_INITIALIZER;
 	return index == NSNotFound ? nil : [self objectAtIndex:index];
 }
 @end
+
+@implementation NSAttributedString (ICTrimming)
+- (NSAttributedString *)ic_stringByTrimmingLeadingTrailingWhitespace
+{
+	NSString *text = [self string];
+	NSUInteger length = [text length];
+	if (length == 0)
+		return [[[NSAttributedString alloc] init] autorelease];
+	NSCharacterSet *whitespace = [NSCharacterSet whitespaceAndNewlineCharacterSet];
+	NSUInteger start = 0;
+	while (start < length && [whitespace characterIsMember:[text characterAtIndex:start]])
+		++start;
+	NSUInteger end = length;
+	while (end > start && [whitespace characterIsMember:[text characterAtIndex:end - 1]])
+		--end;
+	if (start == 0 && end == length)
+		return [[self copy] autorelease];
+	if (start == end)
+		return [[[NSAttributedString alloc] init] autorelease];
+	return [self attributedSubstringFromRange:NSMakeRange(start, end - start)];
+}
+@end

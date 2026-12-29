@@ -52,3 +52,9 @@ Added from the list of methods that Notes was seen to call in a guest run. The n
 | `ic_shouldIgnoreObserveValue:ofObject:forKeyPath:` (`NSObject`) | GUESS: returns `YES` when both old and new values in the change dictionary are present and equal, `NO` otherwise |
 | `ic_objectsOfClass:`, `ic_arrayFromNonNilObject:` (`NSArray`) | inferred from the names: elements matching `isKindOfClass:`, or a one-element/empty array |
 | `sortTypeOrderValues`, `tagForSortTypeDirection:` (`ICFolderCustomNoteSortType`) | GUESS: returns an empty array and the direction value itself |
+| `environment` (`ICLaunchConfiguration`) | GUESS: returns `0` |
+| `isRunningUnitTests` (`ICDeviceSupport`) | returns `NO` |
+| `sharedInstance` (`ICAccountUtilities`), `sharedIndexer` (`ICSearchIndexer`) | GUESS: one instance, made on first use |
+| `registerStateHandler` (`ICAccountUtilities`, `ICIndexerStateHandler`), `addStateHandlerWithName:sysdiagnoseOnly:stateBlock:` (`ICStateHandler`) | GUESS: do nothing |
+| `objectForKey:`, `setObject:forKey:` (`ICSettingsUtilities`) | GUESS: read and write via `[ICAppGroupDefaults sharedAppGroupDefaults]` |
+| `ic_stringByTrimmingLeadingTrailingWhitespace` (`NSAttributedString`) | trims leading and trailing whitespace and newline characters while preserving attributes |
