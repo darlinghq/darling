@@ -7,6 +7,18 @@
 #include <stdio.h>
 
 static int failures;
+static int trackedDeallocated;
+
+@interface TrackedObject : NSObject
+@end
+
+@implementation TrackedObject
+- (void)dealloc
+{
+	++trackedDeallocated;
+	[super dealloc];
+}
+@end
 
 static void expect(BOOL ok, const char *what)
 {
@@ -91,7 +103,28 @@ static void checkMethods(void)
 	expect(![first isEditingTableCell], "not editing table cell");
 	expect(![first canAddPhoto], "cannot add photo without note");
 	expect([first passwordViewController] == nil, "no password view controller");
-	expect([ICSharedWithYouController sharedController] != nil && [ICSharedWithYouController sharedController] == [ICSharedWithYouController sharedController], "shared with you controller");
+	ICSharedWithYouController *shared = [ICSharedWithYouController sharedController];
+	expect(shared != nil && shared == [ICSharedWithYouController sharedController], "shared with you controller");
+	[shared setManagedObjectContext:nil];
+	trackedDeallocated = 0;
+	ICSharedWithYouController *owned = [[ICSharedWithYouController alloc] init];
+	TrackedObject *firstCtx = [[TrackedObject alloc] init];
+	TrackedObject *secondCtx = [[TrackedObject alloc] init];
+	[owned setManagedObjectContext:(NSManagedObjectContext *)firstCtx];
+	[firstCtx release];
+	expect([owned valueForKey:@"managedObjectContext"] == firstCtx && trackedDeallocated == 0, "shared with you controller retains context");
+	[owned setManagedObjectContext:(NSManagedObjectContext *)firstCtx];
+	expect([owned valueForKey:@"managedObjectContext"] == firstCtx && trackedDeallocated == 0, "self-assignment keeps context alive");
+	[owned setManagedObjectContext:(NSManagedObjectContext *)secondCtx];
+	[secondCtx release];
+	expect([owned valueForKey:@"managedObjectContext"] == secondCtx && trackedDeallocated == 1, "replacing context releases previous");
+	[owned setManagedObjectContext:nil];
+	expect([owned valueForKey:@"managedObjectContext"] == nil && trackedDeallocated == 2, "clearing context releases it");
+	TrackedObject *thirdCtx = [[TrackedObject alloc] init];
+	[owned setManagedObjectContext:(NSManagedObjectContext *)thirdCtx];
+	[thirdCtx release];
+	[owned release];
+	expect(trackedDeallocated == 3, "dealloc releases context");
 }
 
 int main(void)

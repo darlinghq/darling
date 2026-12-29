@@ -92,3 +92,4 @@ Added from the list of methods that Notes was seen to call in a guest run. The n
 | `canStyleTextForFomatter:`, `isShowingPasswordScreen`, `canAddTable`, `isEditingTableCell`, `canAddPhoto` | GUESS: returns `NO` (note the observed selector spelling `canStyleTextForFomatter:`) |
 | `passwordViewController` (`ICMNoteEditorController`) | GUESS: returns `nil` (no password lock screen active) |
 | `sharedController` (`ICSharedWithYouController`) | GUESS: one instance, made on first use |
+| `setManagedObjectContext:` (`ICSharedWithYouController`) | GUESS: retains the managed object context and releases it on `dealloc` |

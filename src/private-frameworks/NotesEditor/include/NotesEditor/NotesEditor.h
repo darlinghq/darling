@@ -7,6 +7,8 @@
 #import <AppKit/AppKit.h>
 #import <NotesEditor/NotesEditorConstants.h>
 
+@class NSManagedObjectContext;
+
 __attribute__((visibility("default")))
 @interface ICAttachmentSharingServicePickerController : NSObject
 @end
@@ -105,6 +107,7 @@ __attribute__((visibility("default")))
 __attribute__((visibility("default")))
 @interface ICSharedWithYouController : NSObject
 + (instancetype)sharedController;
+- (void)setManagedObjectContext:(NSManagedObjectContext *)managedObjectContext;
 @end
 
 __attribute__((visibility("default")))

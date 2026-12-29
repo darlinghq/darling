@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Copyright (C) 2026 Darling Developers */
 
+#import <CoreData/CoreData.h>
 #import <NotesEditor/NotesEditor.h>
 
 @implementation ICAttachmentSharingServicePickerController
@@ -133,7 +134,10 @@
 @implementation ICPaperCommonUtilities
 @end
 
-@implementation ICSharedWithYouController
+@implementation ICSharedWithYouController {
+	NSManagedObjectContext *_managedObjectContext;
+}
+
 + (instancetype)sharedController
 {
 	static id instance;
@@ -142,6 +146,19 @@
 		instance = [[self alloc] init];
 	});
 	return instance;
+}
+
+- (void)setManagedObjectContext:(NSManagedObjectContext *)managedObjectContext
+{
+	NSManagedObjectContext *previous = _managedObjectContext;
+	_managedObjectContext = [managedObjectContext retain];
+	[previous release];
+}
+
+- (void)dealloc
+{
+	[_managedObjectContext release];
+	[super dealloc];
 }
 @end
 
