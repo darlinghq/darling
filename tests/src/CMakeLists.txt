@@ -3052,6 +3052,11 @@ if (TARGET MapsUI AND DARLING_ARCHS_64BIT)
 	endforeach()
 endif()
 
+# NAScheduler of NetAppsUtilities
+if (TARGET NetAppsUtilities)
+	darling_guest_test(netapps_scheduler ARCHS x86_64 i386 arm64)
+endif()
+
 # Classes of small libraries that Home and Journal import
 if (TARGET HomeUICommon AND TARGET PhotosUICore_iOSSupport AND DARLING_ARCHS_64BIT)
 	darling_guest_test(catalyst_small_classes ARCHS ${DARLING_ARCHS_64BIT})
