@@ -6,6 +6,7 @@
 #include "classic_zone.h"
 
 #include <pthread.h>
+#include <stdlib.h>
 
 #define BASE 0x00100000u
 #define ZSIZE 0x4000u  /* 16 KiB: small enough to fill */
@@ -197,38 +198,37 @@ static int flags_of_both(void)
 }
 
 static struct {
-	uint32_t master, size;
-	int calls, held, bytes_right;
+	int calls;
 } warned;
 
-static void warn(void *ctx, uint32_t master, const uint8_t *bytes, uint32_t size)
+static uint32_t due(void *ctx, uint32_t master)
 {
-	(void)ctx;
 	warned.calls++;
-	warned.master = master;
-	warned.size = size;
-	warned.held = classic_zone_held_here();
-	warned.bytes_right = size == 100 && bytes[0] == 0x5A && bytes[99] == 0x5A;
-	classic_zone_dispose_handle(&z, classic_zone_new_handle(&z, 200, 0));  /* it may use the Memory Manager */
+	return master == *(const uint32_t *)ctx ? 7u : 0;
 }
 
 static int purge_warnings(void)
 {
-	uint32_t h;
+	struct classic_zone_warning *w;
+	uint32_t h, other;
 	int ok;
 
 	fresh();
-	z.purge_warn = warn;
 	h = classic_zone_new_handle(&z, 100, 0);
+	other = classic_zone_new_handle(&z, 60, 0);
 	memset(at(classic_zone_deref(&z, h)), 0x5A, 100);
 	classic_zone_set_flags(&z, h, CLASSIC_FLAG_PURGEABLE, CLASSIC_FLAG_PURGEABLE);
+	classic_zone_set_flags(&z, other, CLASSIC_FLAG_PURGEABLE, CLASSIC_FLAG_PURGEABLE);
+	z.purge_due = due;
+	z.purge_ctx = &h;
 	memset(&warned, 0, sizeof warned);
-	{
-		CLASSIC_ZONE_LOCKED(&z);
-		classic_zone_purge(&z, ZSIZE);
-		ok = classic_zone_deref(&z, h) == 0 && warned.calls == 0;  /* not while the lock is held */
-	}
-	ok &= warned.calls == 1 && warned.master == h && warned.bytes_right && !warned.held && walk();
+	ok = !classic_zone_warnings_pending();
+	classic_zone_purge(&z, ZSIZE);
+	ok &= classic_zone_deref(&z, h) == 0 && classic_zone_deref(&z, other) == 0 && warned.calls == 2 && classic_zone_warnings_pending();
+	w = classic_zone_take_warning();
+	ok &= w != NULL && w->master == h && w->token == 7 && w->size == 100 && w->bytes[0] == 0x5A && w->bytes[99] == 0x5A;
+	free(w);
+	ok &= classic_zone_take_warning() == NULL && !classic_zone_warnings_pending() && walk();
 	return ok;
 }
 
@@ -682,7 +682,7 @@ int main(void)
 
 	CHECK("Memory Manager calls of two threads at once leave the zone whole", two_threads());
 	CHECK("24-bit: the flag bits the program writes and the zone's are both kept", flags_of_both());
-	CHECK("a purge warning gets the block's bytes once the zone's lock is let go of", purge_warnings());
+	CHECK("a warning that is due is queued with the block's bytes", purge_warnings());
 
 	printf("%d checks, %d failures\n", checks, failures);
 	return failures != 0;

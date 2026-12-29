@@ -1,6 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Copyright (C) 2026 Lubos Dolezel */
 /* Sources: Inside Macintosh volume II, "The Memory Manager"; Inside Macintosh: Memory. See classic_zone.h. */
+#ifndef __APPLE__
+#define _DEFAULT_SOURCE 1  /* recursive mutexes, for the host tests */
+#endif
 #include "classic_zone.h"
 
 #include <pthread.h>
@@ -33,16 +36,8 @@ static pthread_once_t zone_once = PTHREAD_ONCE_INIT;
 static pthread_t zone_owner;
 static unsigned zone_depth;
 
-/* The purge warnings the holder owes: the blocks are purged, the procedure hears of them when the holder has let go */
-struct purged {
-	struct purged *next;
-	void (*warn)(void *ctx, uint32_t master, const uint8_t *bytes, uint32_t size);
-	void *ctx;
-	uint32_t master, size;
-	uint8_t bytes[];
-};
-
-static struct purged *owed, **owed_end = &owed;
+/* The purged blocks whose warning is still to be given, oldest first */
+static struct classic_zone_warning *owed, **owed_end = &owed;
 
 static void zone_mutex_init(void)
 {
@@ -67,23 +62,28 @@ struct classic_zone_lock classic_zone_lock(const struct classic_zone *z)
 
 void classic_zone_unlock(struct classic_zone_lock *lock)
 {
-	struct purged *p = NULL;
-
 	if (!lock->held)
 		return;
-	if (--zone_depth == 0) {
-		p = owed;
-		owed = NULL;
-		owed_end = &owed;
-	}
+	zone_depth--;
 	pthread_mutex_unlock(&zone_mutex);
-	while (p != NULL) {
-		struct purged *next = p->next;
+}
 
-		p->warn(p->ctx, p->master, p->bytes, p->size);
-		free(p);
-		p = next;
-	}
+struct classic_zone_warning *classic_zone_take_warning(void)
+{
+	struct classic_zone_warning *w;
+
+	pthread_once(&zone_once, zone_mutex_init);
+	pthread_mutex_lock(&zone_mutex);
+	w = owed;
+	if (w != NULL && (owed = w->next) == NULL)
+		owed_end = &owed;
+	pthread_mutex_unlock(&zone_mutex);
+	return w;
+}
+
+int classic_zone_warnings_pending(void)
+{
+	return __atomic_load_n(&owed, __ATOMIC_ACQUIRE) != NULL;
 }
 
 int classic_zone_held_here(void)
@@ -485,19 +485,21 @@ static size_t next_purgeable(const struct classic_zone *z)
 	return NO_BLOCK;
 }
 
-/* 0 if there is no memory to keep the bytes for the warning: the block stays */
+/* 0 if there is no memory to keep the bytes for a warning that is due: the block stays */
 static int purge_block(struct classic_zone *z, size_t i)
 {
-	if (z->purge_warn) {
-		const struct classic_zone_block *b = block_at(z, i);
-		struct purged *p = malloc(sizeof *p + b->req);
+	const struct classic_zone_block *b = block_at(z, i);
+	const uint32_t token = z->purge_due != NULL ? z->purge_due(z->purge_ctx, b->master) : 0;
 
-		if (p == NULL)
+	if (token != 0) {
+		struct classic_zone_warning *w = malloc(sizeof *w + b->req);
+
+		if (w == NULL)
 			return 0;
-		*p = (struct purged){ .warn = z->purge_warn, .ctx = z->purge_ctx, .master = b->master, .size = b->req };
-		memcpy(p->bytes, host(z, b->addr), b->req);
-		*owed_end = p;
-		owed_end = &p->next;
+		*w = (struct classic_zone_warning){ .master = b->master, .token = token, .size = b->req };
+		memcpy(w->bytes, host(z, b->addr), b->req);
+		*owed_end = w;
+		owed_end = &w->next;
 	}
 	set_data(z, block_at(z, i)->master, 0);
 	free_block(z, i);
