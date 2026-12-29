@@ -316,6 +316,7 @@ static void checkMethods(void)
 	expect(trackedDeallocated == 5, "persistence config dealloc releases remaining contexts and copied blocks");
 	[ICSettingsUtilities synchronizeSettingsWithUserDefaultsForKeys:[NSArray arrayWithObject:@"k"]];
 	expect([[ICArchive userDefaultsKey] isEqual:@"userDefaultsKey"], "archive key");
+	expect([[ICArchive universalTypeIdentifier] isEqualToString:@"public.archive"], "archive universal type identifier");
 
 	NSCharacterSet *punct = [NSCharacterSet characterSetWithCharactersInString:@",;"];
 	expect([[@"a,b;c" ic_stringByReplacingCharactersInSet:punct withString:@"-"] isEqualToString:@"a-b-c"], "replace characters in set");

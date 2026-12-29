@@ -144,6 +144,7 @@ typedef NS_ENUM(NSInteger, ICIndexState) {
 @end
 @interface ICArchive : NSObject
 + (NSString *)userDefaultsKey;
++ (NSString *)universalTypeIdentifier;
 @end
 @interface ICAssert : NSObject
 + (void)handleFailedAssertWithCondition:(const void *)condition

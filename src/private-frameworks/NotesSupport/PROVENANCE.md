@@ -71,3 +71,4 @@ Added from the list of methods that Notes was seen to call in a guest run. The n
 | `ic_stringByReplacingCharactersInSet:withString:` (`NSString`) | replaces each character in `set` with `replacement` (`@""` when `replacement` is `nil`; unchanged copy when `set` is `nil`). GUESS: per-character replacement rather than coalescing consecutive runs |
 | `ic_stringByRemovingAttachmentCharacters` (`NSString`) | removes `U+FFFC` (`NSAttachmentCharacter`) occurrences. GUESS: only `U+FFFC` is stripped |
 | `ic_trimmedString` (`NSString`) | GUESS: trims leading and trailing `whitespaceAndNewlineCharacterSet` characters |
+| `universalTypeIdentifier` (`ICArchive`) | GUESS: returns `@"public.archive"`, a standard declared archive UTI |

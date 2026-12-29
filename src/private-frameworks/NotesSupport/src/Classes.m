@@ -52,6 +52,10 @@ IC_SHARED(sharedInstance)
 {
 	return @"userDefaultsKey";
 }
++ (NSString *)universalTypeIdentifier
+{
+	return @"public.archive";
+}
 @end
 
 @implementation ICAssert
