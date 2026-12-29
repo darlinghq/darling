@@ -3240,6 +3240,9 @@ static void plotBevelIcon(ControlRef c, const Rect* area, SInt16 transform)
 		width = (*color)->iconPMap.bounds.right - (*color)->iconPMap.bounds.left;
 		height = (*color)->iconPMap.bounds.bottom - (*color)->iconPMap.bounds.top;
 	}
+	// an IconRef has every size: it is scaled into a smaller place
+	if (c->content.contentType == kControlContentIconRef)
+		width = height = MIN(width, MIN(area->right - area->left, area->bottom - area->top));
 	rectToQD(bevelGraphicRect(c, rectFromQD(area), width, height), &dst);
 	switch (c->content.contentType)
 	{
@@ -3255,6 +3258,9 @@ static void plotBevelIcon(ControlRef c, const Rect* area, SInt16 transform)
 			break;
 		case kControlContentICONRes:
 			PlotIcon(&dst, plain);
+			break;
+		case kControlContentIconRef:
+			PlotIconRef(&dst, kAlignAbsoluteCenter, transform, kIconServicesNormalUsageFlag, c->content.u.iconRef);
 			break;
 		default:
 			break;
@@ -3366,7 +3372,7 @@ static void drawBevelContent(ControlRef c, CGContextRef ctx, CGRect rect, bool d
 		drawBevelPicture(c, rect);
 	else if (c->window && (c->content.contentType == kControlContentIconSuiteRes || c->content.contentType == kControlContentIconSuiteHandle ||
 		c->content.contentType == kControlContentCIconRes || c->content.contentType == kControlContentCIconHandle ||
-		c->content.contentType == kControlContentICONRes))
+		c->content.contentType == kControlContentICONRes || c->content.contentType == kControlContentIconRef))
 		drawBevelIcon(c, rect, dim, c->hilite != 0 && c->hilite != kControlInactivePart && c->hilite != kControlDisabledPart);
 #endif
 	if (c->title)
