@@ -53,10 +53,7 @@ static inline void MailKitForwardInvocation(id receiver, NSInvocation *invocatio
 	@end
 
 MAILKIT_FWD_CLASS(MEAddressAnnotation)
-MAILKIT_FWD_CLASS(MEComposeContext)
 MAILKIT_FWD_CLASS(MEComposeExtensionValidationError)
-MAILKIT_FWD_CLASS(MEComposeExtensionsHelper)
-MAILKIT_FWD_CLASS(MEComposeSession)
 MAILKIT_FWD_CLASS(MEContentRuleListManager)
 MAILKIT_FWD_CLASS(MEDecodeContext)
 MAILKIT_FWD_CLASS(MEDecodedMessage)
@@ -97,7 +94,6 @@ MAILKIT_FWD_CLASS(MEMessageSenderMetadata)
 MAILKIT_FWD_CLASS(MEMessageSigner)
 MAILKIT_FWD_CLASS(MEOutgoingMessageEncodingStatus)
 MAILKIT_FWD_CLASS(MERemoteExtension)
-MAILKIT_FWD_CLASS(MESecureMessageCompositionHandler)
 MAILKIT_FWD_CLASS(MEExtensionHostContext)
 MAILKIT_FWD_CLASS(MEExtensionViewController)
 MAILKIT_FWD_CLASS(MERemoteExtensionContext)
@@ -121,6 +117,19 @@ static char kMEMessageDateReceivedKey;
 static char kMEMessageHeadersKey;
 static char kMEMessageRawDataKey;
 static char kMEMessageSenderMetadataKey;
+static char kMEContextIDKey;
+static char kMEContextActionKey;
+static char kMEContextOriginalMessageKey;
+static char kMEContextShouldSignKey;
+static char kMEContextIsSignedKey;
+static char kMEContextShouldEncryptKey;
+static char kMEContextIsEncryptedKey;
+static char kMESessionIDKey;
+static char kMESessionComposeContextKey;
+static char kMESessionMailMessageKey;
+static char kMEHelperComposeSessionKey;
+static char kMEHelperExtensionsControllerKey;
+static char kMESecureExtensionsControllerKey;
 
 static BOOL MailKitIsCommentBoundary(unichar c, NSCharacterSet *ws)
 {
@@ -462,6 +471,101 @@ MAILKIT_FWD_METHODS
 - (NSDictionary<NSString *, NSArray<NSString *> *> *)headers { return objc_getAssociatedObject(self, &kMEMessageHeadersKey); }
 - (NSData *)rawData { return objc_getAssociatedObject(self, &kMEMessageRawDataKey); }
 - (MEMessageSenderMetadata *)senderMetadata { return objc_getAssociatedObject(self, &kMEMessageSenderMetadataKey); }
+@end
+
+MAILKIT_EXPORT @implementation MEComposeContext
+MAILKIT_FWD_METHODS
+- (instancetype)initWithAction:(NSInteger)action
+               originalMessage:(MEMessage *)originalMessage
+                    shouldSign:(BOOL)shouldSign
+                      isSigned:(BOOL)isSigned
+                 shouldEncrypt:(BOOL)shouldEncrypt
+                   isEncrypted:(BOOL)isEncrypted
+{
+	self = [super init];
+	if (self == nil) return nil;
+	objc_setAssociatedObject(self, &kMEContextIDKey, [NSUUID UUID], OBJC_ASSOCIATION_RETAIN);
+	objc_setAssociatedObject(self, &kMEContextActionKey, [NSNumber numberWithInteger:action], OBJC_ASSOCIATION_RETAIN);
+	objc_setAssociatedObject(self, &kMEContextOriginalMessageKey, originalMessage, OBJC_ASSOCIATION_RETAIN);
+	objc_setAssociatedObject(self, &kMEContextShouldSignKey, [NSNumber numberWithBool:shouldSign], OBJC_ASSOCIATION_RETAIN);
+	objc_setAssociatedObject(self, &kMEContextIsSignedKey, [NSNumber numberWithBool:isSigned], OBJC_ASSOCIATION_RETAIN);
+	objc_setAssociatedObject(self, &kMEContextShouldEncryptKey, [NSNumber numberWithBool:shouldEncrypt], OBJC_ASSOCIATION_RETAIN);
+	objc_setAssociatedObject(self, &kMEContextIsEncryptedKey, [NSNumber numberWithBool:isEncrypted], OBJC_ASSOCIATION_RETAIN);
+	return self;
+}
+
+- (NSUUID *)contextID
+{
+	NSUUID *cid = objc_getAssociatedObject(self, &kMEContextIDKey);
+	if (cid != nil) return cid;
+	@synchronized (self) {
+		cid = objc_getAssociatedObject(self, &kMEContextIDKey);
+		if (cid == nil) {
+			cid = [NSUUID UUID];
+			objc_setAssociatedObject(self, &kMEContextIDKey, cid, OBJC_ASSOCIATION_RETAIN);
+		}
+		return cid;
+	}
+}
+
+- (NSInteger)action { return [objc_getAssociatedObject(self, &kMEContextActionKey) integerValue]; }
+- (MEMessage *)originalMessage { return objc_getAssociatedObject(self, &kMEContextOriginalMessageKey); }
+- (BOOL)shouldSign { return [objc_getAssociatedObject(self, &kMEContextShouldSignKey) boolValue]; }
+- (BOOL)isSigned { return [objc_getAssociatedObject(self, &kMEContextIsSignedKey) boolValue]; }
+- (BOOL)shouldEncrypt { return [objc_getAssociatedObject(self, &kMEContextShouldEncryptKey) boolValue]; }
+- (BOOL)isEncrypted { return [objc_getAssociatedObject(self, &kMEContextIsEncryptedKey) boolValue]; }
+@end
+
+MAILKIT_EXPORT @implementation MEComposeSession
+MAILKIT_FWD_METHODS
+- (instancetype)initWithSessionID:(NSUUID *)sessionID
+                   composeContext:(MEComposeContext *)composeContext
+                      mailMessage:(MEMessage *)mailMessage
+{
+	self = [super init];
+	if (self == nil) return nil;
+	objc_setAssociatedObject(self, &kMESessionIDKey, [sessionID isKindOfClass:[NSUUID class]] ? sessionID : nil, OBJC_ASSOCIATION_COPY);
+	objc_setAssociatedObject(self, &kMESessionComposeContextKey, composeContext, OBJC_ASSOCIATION_RETAIN);
+	objc_setAssociatedObject(self, &kMESessionMailMessageKey, mailMessage, OBJC_ASSOCIATION_RETAIN);
+	return self;
+}
+
+- (NSUUID *)sessionID { return objc_getAssociatedObject(self, &kMESessionIDKey); }
+- (MEComposeContext *)composeContext { return objc_getAssociatedObject(self, &kMESessionComposeContextKey); }
+- (MEMessage *)mailMessage { return objc_getAssociatedObject(self, &kMESessionMailMessageKey); }
+@end
+
+MAILKIT_EXPORT @implementation MEComposeExtensionsHelper
+MAILKIT_FWD_METHODS
+- (instancetype)initWithComposeSession:(MEComposeSession *)composeSession
+                  extensionsController:(MEAppExtensionsController *)extensionsController
+                          iconReloader:(id)iconReloader
+{
+	(void)iconReloader;
+	self = [super init];
+	if (self == nil) return nil;
+	objc_setAssociatedObject(self, &kMEHelperComposeSessionKey, composeSession, OBJC_ASSOCIATION_RETAIN);
+	objc_setAssociatedObject(self, &kMEHelperExtensionsControllerKey, extensionsController, OBJC_ASSOCIATION_RETAIN);
+	return self;
+}
+
+- (MEComposeSession *)composeSession { return objc_getAssociatedObject(self, &kMEHelperComposeSessionKey); }
+- (MEAppExtensionsController *)extensionsController { return objc_getAssociatedObject(self, &kMEHelperExtensionsControllerKey); }
+@end
+
+MAILKIT_EXPORT @implementation MESecureMessageCompositionHandler
+MAILKIT_FWD_METHODS
+- (instancetype)initWithSMIMEImplementation:(id)smimeImplementation
+                       extensionsController:(MEAppExtensionsController *)extensionsController
+{
+	(void)smimeImplementation;
+	self = [super init];
+	if (self == nil) return nil;
+	objc_setAssociatedObject(self, &kMESecureExtensionsControllerKey, extensionsController, OBJC_ASSOCIATION_RETAIN);
+	return self;
+}
+
+- (MEAppExtensionsController *)extensionsController { return objc_getAssociatedObject(self, &kMESecureExtensionsControllerKey); }
 @end
 
 #undef MAILKIT_FWD_METHODS

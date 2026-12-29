@@ -201,7 +201,61 @@ static int check_compose_models(void)
 		fprintf(stderr, "FAIL MEMessage nil/bad/bare\n"); ++f;
 	}
 
-	[bareMsg release]; [msgBadFrom release]; [msg2 release]; [msg release];
+	NSMutableSet *seenCids = [NSMutableSet set];
+	MEComposeContext *ctx1 = nil;
+	for (int bit = 0; bit < 4; ++bit) {
+		NSInteger act = (NSInteger)0x100000001LL + bit;
+		MEComposeContext *c = [[MEComposeContext alloc] initWithAction:act originalMessage:(bit == 0 ? msg : nil)
+			shouldSign:(bit == 0) isSigned:(bit == 1) shouldEncrypt:(bit == 2) isEncrypted:(bit == 3)];
+		NSUUID *cid = [c contextID];
+		if (!c || !cid || cid != [c contextID] || [seenCids containsObject:cid] ||
+		    [c action] != act || [c originalMessage] != (bit == 0 ? msg : nil) ||
+		    [c shouldSign] != (bit == 0) || [c isSigned] != (bit == 1) ||
+		    [c shouldEncrypt] != (bit == 2) || [c isEncrypted] != (bit == 3)) {
+			fprintf(stderr, "FAIL MEComposeContext bit=%d\n", bit); ++f;
+		}
+		if (cid) [seenCids addObject:cid];
+		if (bit == 0) ctx1 = c; else [c release];
+	}
+	MEComposeContext *bareCtx = [[MEComposeContext alloc] init];
+	NSUUID *raceCidsArr[8] = {0};
+	NSUUID **raceCids = raceCidsArr;
+	dispatch_apply(8, dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^(size_t idx) {
+		raceCids[idx] = [bareCtx contextID];
+	});
+	if (!bareCtx || !raceCids[0] || [bareCtx action] != 0 || [bareCtx originalMessage] != nil ||
+	    [bareCtx shouldSign] || [bareCtx isSigned] || [bareCtx shouldEncrypt] || [bareCtx isEncrypted]) {
+		fprintf(stderr, "FAIL bare MEComposeContext\n"); ++f;
+	}
+	for (int i = 1; i < 8; ++i)
+		if (raceCids[i] != raceCids[0]) { fprintf(stderr, "FAIL contextID race\n"); ++f; }
+
+	NSUUID *sid = [NSUUID UUID];
+	MEComposeSession *sess = [[MEComposeSession alloc] initWithSessionID:sid composeContext:ctx1 mailMessage:msg];
+	MEComposeSession *badSess = [[MEComposeSession alloc] initWithSessionID:(id)bad composeContext:nil mailMessage:nil];
+	MEComposeSession *bareSess = [[MEComposeSession alloc] init];
+	if (!sess || ![[sess sessionID] isEqual:sid] || [sess composeContext] != ctx1 || [sess mailMessage] != msg ||
+	    !badSess || [badSess sessionID] != nil || !bareSess || [bareSess sessionID] != nil ||
+	    [bareSess composeContext] != nil || [bareSess mailMessage] != nil) {
+		fprintf(stderr, "FAIL MEComposeSession\n"); ++f;
+	}
+
+	NSObject *reloader = [[[NSObject alloc] init] autorelease];
+	MEComposeExtensionsHelper *helper = [[MEComposeExtensionsHelper alloc]
+		initWithComposeSession:sess extensionsController:ctrl1 iconReloader:reloader];
+	MEComposeExtensionsHelper *bareHelper = [[MEComposeExtensionsHelper alloc] init];
+	MESecureMessageCompositionHandler *sec = [[MESecureMessageCompositionHandler alloc]
+		initWithSMIMEImplementation:reloader extensionsController:ctrl1];
+	MESecureMessageCompositionHandler *bareSec = [[MESecureMessageCompositionHandler alloc] init];
+	if (!helper || [helper composeSession] != sess || [helper extensionsController] != ctrl1 ||
+	    !bareHelper || [bareHelper composeSession] != nil || [bareHelper extensionsController] != nil ||
+	    !sec || [sec extensionsController] != ctrl1 || !bareSec || [bareSec extensionsController] != nil) {
+		fprintf(stderr, "FAIL helper/secure handler\n"); ++f;
+	}
+
+	[bareSec release]; [sec release]; [bareHelper release]; [helper release];
+	[bareSess release]; [badSess release]; [sess release];
+	[bareCtx release]; [ctx1 release]; [bareMsg release]; [msgBadFrom release]; [msg2 release]; [msg release];
 	return f;
 }
 

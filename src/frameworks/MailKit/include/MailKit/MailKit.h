@@ -28,7 +28,11 @@ MAILKIT_EXPORT extern NSString * const MEVisibleMessagesReload;
 /* GUESS: signatures unknown. */
 MAILKIT_EXPORT void *MEMailExtensionsLog(void);
 
+@class MEAppExtensionsController;
+@class MEComposeContext;
+@class MEComposeSession;
 @class MEEmailAddress;
+@class MEMessage;
 @class MEMessageRecipients;
 @class MEMessageSenderMetadata;
 
@@ -36,10 +40,37 @@ MAILKIT_EXPORT @interface MEAddressAnnotation : NSObject @end
 MAILKIT_EXPORT @interface MEAppExtensionsController : NSObject
 + (instancetype)sharedInstance;
 @end
-MAILKIT_EXPORT @interface MEComposeContext : NSObject @end
+MAILKIT_EXPORT @interface MEComposeContext : NSObject
+- (instancetype)initWithAction:(NSInteger)action
+               originalMessage:(MEMessage *)originalMessage
+                    shouldSign:(BOOL)shouldSign
+                      isSigned:(BOOL)isSigned
+                 shouldEncrypt:(BOOL)shouldEncrypt
+                   isEncrypted:(BOOL)isEncrypted;
+- (NSUUID *)contextID;
+- (NSInteger)action;
+- (MEMessage *)originalMessage;
+- (BOOL)shouldSign;
+- (BOOL)isSigned;
+- (BOOL)shouldEncrypt;
+- (BOOL)isEncrypted;
+@end
 MAILKIT_EXPORT @interface MEComposeExtensionValidationError : NSObject @end
-MAILKIT_EXPORT @interface MEComposeExtensionsHelper : NSObject @end
-MAILKIT_EXPORT @interface MEComposeSession : NSObject @end
+MAILKIT_EXPORT @interface MEComposeExtensionsHelper : NSObject
+- (instancetype)initWithComposeSession:(MEComposeSession *)composeSession
+                  extensionsController:(MEAppExtensionsController *)extensionsController
+                          iconReloader:(id)iconReloader;
+- (MEComposeSession *)composeSession;
+- (MEAppExtensionsController *)extensionsController;
+@end
+MAILKIT_EXPORT @interface MEComposeSession : NSObject
+- (instancetype)initWithSessionID:(NSUUID *)sessionID
+                   composeContext:(MEComposeContext *)composeContext
+                      mailMessage:(MEMessage *)mailMessage;
+- (NSUUID *)sessionID;
+- (MEComposeContext *)composeContext;
+- (MEMessage *)mailMessage;
+@end
 MAILKIT_EXPORT @interface MEContentRuleListManager : NSObject @end
 MAILKIT_EXPORT @interface MEDecodeContext : NSObject @end
 MAILKIT_EXPORT @interface MEDecodedMessage : NSObject @end
@@ -104,7 +135,11 @@ MAILKIT_EXPORT @interface MEMessageSenderMetadata : NSObject @end
 MAILKIT_EXPORT @interface MEMessageSigner : NSObject @end
 MAILKIT_EXPORT @interface MEOutgoingMessageEncodingStatus : NSObject @end
 MAILKIT_EXPORT @interface MERemoteExtension : NSObject @end
-MAILKIT_EXPORT @interface MESecureMessageCompositionHandler : NSObject @end
+MAILKIT_EXPORT @interface MESecureMessageCompositionHandler : NSObject
+- (instancetype)initWithSMIMEImplementation:(id)smimeImplementation
+                       extensionsController:(MEAppExtensionsController *)extensionsController;
+- (MEAppExtensionsController *)extensionsController;
+@end
 MAILKIT_EXPORT @interface MEExtensionHostContext : NSExtensionContext @end
 MAILKIT_EXPORT @interface MEExtensionViewController : NSViewController @end
 MAILKIT_EXPORT @interface MERemoteExtensionContext : NSExtensionContext @end
