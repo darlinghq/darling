@@ -1713,6 +1713,33 @@ if ("i386" IN_LIST DARLING_ARCHS AND "x86_64" IN_LIST DARLING_ARCHS)
 	set_tests_properties(cgl_renderer_accelerated PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 240)
 endif()
 
+# X11: 32-bit pixel words in both byte orders (window icon, screen capture)
+set(word_order_variants "")
+foreach (arch IN ITEMS x86_64 i386)
+	if (arch IN_LIST DARLING_ARCHS)
+		list(APPEND word_order_variants ${arch})
+		add_darling_executable(appkit_x11_word_order_${arch} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/appkit_x11_word_order.c)
+		target_link_libraries(appkit_x11_word_order_${arch} system objc CoreFoundation ApplicationServices AppKit)
+		set(word_order_program_${arch} $<TARGET_FILE:appkit_x11_word_order_${arch}>)
+	endif()
+endforeach()
+if (DARLING_PPC AND TARGET AppKit_ppc)
+	list(APPEND word_order_variants ppc)
+	darling_ppc_executable(appkit_x11_word_order_ppc
+		SOURCES appkit_x11_word_order.c
+		START_FILE crt1.10.5
+		LIBRARIES AppKit ApplicationServices CoreFoundation objc system)
+	add_custom_target(appkit_x11_word_order_ppc_build ALL)
+	add_dependencies(appkit_x11_word_order_ppc_build appkit_x11_word_order_ppc_ppc)
+	set(word_order_program_ppc "$<TARGET_PROPERTY:appkit_x11_word_order_ppc_ppc,PPC_FILE>")
+endif()
+string(REPLACE ";" " " word_order_runner "${DARLING_TEST_RUNNER}")
+foreach (arch IN LISTS word_order_variants)
+	add_test(NAME appkit_x11_word_order_${arch} COMMAND ${CMAKE_COMMAND} -E env "DARLING_RUNNER=${word_order_runner}"
+		sh ${CMAKE_CURRENT_SOURCE_DIR}/appkit_x11_word_order.sh ${word_order_program_${arch}})
+	set_tests_properties(appkit_x11_word_order_${arch} PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120)
+endforeach()
+
 # AppKit: a Cocoa window's WindowRef works with AGL
 darling_guest_test(appkit_window_ref DISPLAY LIBRARIES Cocoa Carbon AGL OpenGL CoreGraphics)
 # CoreGraphics: windows that own each other do not end the connection to the window system
