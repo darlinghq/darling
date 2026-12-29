@@ -817,6 +817,8 @@ struct _CGLContextObject {
     // over a swap.
     int single_buffered;
     int front_dirty;
+    // the program's draw framebuffer: drawing into a framebuffer object leaves the drawable as it was
+    GLuint draw_framebuffer;
     int drawable_hidden;
     struct {
         GLuint framebuffer, renderbuffers[2];
@@ -1293,6 +1295,10 @@ static void postWindowWillFirstSwap(EGLSurface surface) {
         CFNotificationCenterPostNotification(CFNotificationCenterGetLocalCenter(),
             kCGLWindowWillFirstSwapNotification, native, NULL, true);
 }
+
+// Drawing into the front buffer of a double-buffered context is seen without a swap, so glFlush() and glFinish()
+// announce such a window like its first swap, before the host's call brings the drawing to it.
+static void announceFrontBufferDrawing(void);
 
 static CGLWindowRef createWindow(EGLDisplay owner, EGLConfig owner_config, void *native_window, int for_context,
                                  int opaque) {
@@ -3065,6 +3071,7 @@ static CGLError createContext(CGLPixelFormatObj pixelFormat, CGLContextObj share
     context->single_buffered = !cgl_gles_mode && pixelFormat &&
         !attributes_have(pixelFormat->attributes, kCGLPFADoubleBuffer, NULL);
     context->front_dirty = 0;
+    context->draw_framebuffer = 0;
     context->drawable_hidden = 0;
     memset(&context->kept, 0, sizeof(context->kept));
     if (context->single_buffered)
@@ -6561,7 +6568,8 @@ static CGLContextObj singleBufferedWindow(void) {
 // What the generated gl* functions call before a draw call, once there is a single-buffered context.
 void gl_note_drawing(void) {
     CGLContextObj context = CGLGetCurrentContext();
-    if (context && context->single_buffered)
+    // no query here: a list of vertices may be called between glBegin and glEnd
+    if (context && context->single_buffered && context->draw_framebuffer == 0)
         context->front_dirty = 1;
 }
 
@@ -6847,8 +6855,43 @@ void override_glReadBuffer(GLenum mode) {
 
 
 
+static int awaitsFirstSwap(EGLSurface surface) {
+    int awaits = 0;
+    pthread_mutex_lock(&g_windowsMutex);
+    for (struct _CGLWindow *window = g_windows; window != NULL && !awaits; window = window->next)
+        awaits = window->surface == surface && !window->swapped;
+    pthread_mutex_unlock(&g_windowsMutex);
+    return awaits;
+}
+
+// Drawing into the front buffer of a double-buffered context is seen without a swap, so glFlush() and glFinish()
+// announce such a window like its first swap, before the host's call brings the drawing to it.
+static void announceFrontBufferDrawing(void) {
+    CGLContextObj context = CGLGetCurrentContext();
+    if (cgl_gles_mode || !context || context->single_buffered || !GL_BOUND_HERE() || !hasWindowDrawable(context))
+        return;
+    EGLSurface surface = atomic_load_explicit(&context->egl_surface, memory_order_acquire);
+    if (!awaitsFirstSwap(surface))
+        return;
+    GLint framebuffer = 0, buffer = GL_NONE;
+    host_glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &framebuffer);
+    host_glGetIntegerv(GL_DRAW_BUFFER, &buffer);
+    if (framebuffer != 0)
+        return;
+    switch (buffer) {
+    case GL_FRONT:
+    case GL_FRONT_LEFT:
+    case GL_FRONT_RIGHT:
+    case GL_FRONT_AND_BACK:
+    case GL_LEFT:
+    case GL_RIGHT:
+        postWindowWillFirstSwap(surface);
+    }
+}
+
 static void flushCurrent(void) {
     writeBackCurrentContext();
+    announceFrontBufferDrawing();
     host_glFlush();
     readBackCurrentOffScreen();
     captureCurrentSurfaceImage();
@@ -6869,6 +6912,7 @@ void override_glFlush(void) {
 static void finishCurrent(void) {
     writeBackCurrentContext();
     presentCurrentSingleBuffered();
+    announceFrontBufferDrawing();
     host_glFinish();
     readBackCurrentOffScreen();
     captureCurrentSurfaceImage();
@@ -6891,22 +6935,45 @@ static void noteCurrentDrawFramebuffer(GLenum target) {
         noteDrawFramebuffer(context);
 }
 
+// Only single-buffered contexts need it, and each is created, which sets the flag, before it can bind anything.
+static void trackDrawFramebuffer(GLenum target, GLuint framebuffer) {
+    if (!atomic_load_explicit(&gl_any_single_buffered, memory_order_relaxed))
+        return;
+    CGLContextObj context = CGLGetCurrentContext();
+    if (context != NULL && target != GL_READ_FRAMEBUFFER)
+        context->draw_framebuffer = framebuffer;
+}
+
+// deleting the bound framebuffer binds the window's
+static void trackDeletedFramebuffers(GLsizei n, const GLuint *framebuffers) {
+    if (!atomic_load_explicit(&gl_any_single_buffered, memory_order_relaxed))
+        return;
+    CGLContextObj context = CGLGetCurrentContext();
+    for (GLsizei i = 0; context != NULL && i < n; i++)
+        if (framebuffers[i] == context->draw_framebuffer)
+            context->draw_framebuffer = 0;
+}
+
 void override_glBindFramebuffer(GLenum target, GLuint framebuffer) {
+    trackDrawFramebuffer(target, framebuffer);
     noteCurrentDrawFramebuffer(target);
     host_glBindFramebuffer(target, framebuffer);
 }
 
 void override_glBindFramebufferEXT(GLenum target, GLuint framebuffer) {
+    trackDrawFramebuffer(target, framebuffer);
     noteCurrentDrawFramebuffer(target);
     host_glBindFramebufferEXT(target, framebuffer);
 }
 
 void override_glDeleteFramebuffers(GLsizei n, const GLuint *framebuffers) {
+    trackDeletedFramebuffers(n, framebuffers);
     noteCurrentDrawFramebuffer(GL_DRAW_FRAMEBUFFER);
     host_glDeleteFramebuffers(n, framebuffers);
 }
 
 void override_glDeleteFramebuffersEXT(GLsizei n, const GLuint *framebuffers) {
+    trackDeletedFramebuffers(n, framebuffers);
     noteCurrentDrawFramebuffer(GL_DRAW_FRAMEBUFFER);
     host_glDeleteFramebuffersEXT(n, framebuffers);
 }

@@ -4650,6 +4650,26 @@ static OSStatus controlHandler(EventHandlerCallRef call, EventRef event, void* u
 }
 
 #ifndef __LP64__
+static bool treeHolds(ControlRef c, const void* control)
+{
+	if (c == control)
+		return true;
+	for (ControlRef child = c->firstChild; child; child = child->next)
+	{
+		if (treeHolds(child, control))
+			return true;
+	}
+	return false;
+}
+
+// Whether `control` is one of the window's controls; the pointer is only compared
+Boolean _HIControlIsInWindow(const void* control, WindowRef window)
+{
+	ControlRef root = IsValidWindowPtr(window) ? _HIWindowGetRootControl(window) : NULL;
+
+	return root && treeHolds(root, control);
+}
+
 ControlPartCode HandleControlClick(ControlRef inControl, Point inWhere, EventModifiers inModifiers, ControlActionUPP inAction)
 {
 	if (!isControl(inControl) || !inControl->window)

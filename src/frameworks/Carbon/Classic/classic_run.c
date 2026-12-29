@@ -2269,7 +2269,13 @@ static const char *run_call68k(void *ctx, uint32_t proc, uint32_t proc_info, con
 		return "the run of the program has ended";
 	}
 	t = tstate_of(r);
+	/* A call from inside a trap has the zone's master pointers without their flag bytes, and the Toolbox code that called reads through
+	   them: the routine's own traps publish the flag bytes again, so they are taken back when it returns */
+	struct classic_zone *zone = r->l->mem.zone;
+	int plain = zone != NULL && !classic_zone_published(zone);
 	why = t != NULL ? call_routine_on(r, t, proc, proc_info, args, bufs, nbufs, result, 0) : "no memory for the registers of the thread";
+	if (plain)
+		classic_zone_absorb(zone);
 	if (took)
 		engine_unlock(r);
 	return why;
