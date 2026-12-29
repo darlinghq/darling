@@ -124,6 +124,7 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface ICHelp : NSObject
++ (void)presentWithTopic:(NSString *)topic;
 @end
 
 __attribute__((visibility("default")))
@@ -255,6 +256,7 @@ __attribute__((visibility("default")))
 __attribute__((visibility("default")))
 @interface ICPasswordUtilities : NSObject
 + (instancetype)sharedInstance;
++ (void)showReauthenticateTouchIDSheetInWindow:(NSWindow *)window completionHandler:(id)completionHandler;
 - (id)displayedSheet;
 @end
 
@@ -376,6 +378,7 @@ __attribute__((visibility("default")))
 @interface NSAppearance (ICDarkMode)
 + (BOOL)ic_darkModeEnabled;
 + (BOOL)ic_alwaysShowLightContent;
++ (void)setIc_alwaysShowLightContent:(BOOL)alwaysShowLightContent;
 - (BOOL)ic_isDark;
 @end
 

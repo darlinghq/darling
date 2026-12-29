@@ -366,6 +366,25 @@ static void checkMethods(void)
 	expect(nilRegexFinder != nil && [nilRegexFinder valueForKey:@"searchString"] == nil, "regex match finder handles nil search string");
 	ICSectionedSearchResults *sectionedResults = [[[ICSectionedSearchResults alloc] init] autorelease];
 	[sectionedResults clear];
+	[ICHelp presentWithTopic:ICHelpTopicSettings];
+	[ICHelp presentWithTopic:nil];
+	__block int touchIDCalls = 0;
+	trackedDeallocated = 0;
+	TrackedObject *touchIDCapture = [[TrackedObject alloc] init];
+	void (^touchIDCompletion)(void) = [^{
+		(void)touchIDCapture;
+		++touchIDCalls;
+	} copy];
+	[ICPasswordUtilities showReauthenticateTouchIDSheetInWindow:icmWin completionHandler:touchIDCompletion];
+	[ICPasswordUtilities showReauthenticateTouchIDSheetInWindow:nil completionHandler:nil];
+	[touchIDCompletion release];
+	[touchIDCapture release];
+	expect(touchIDCalls == 0 && trackedDeallocated == 1, "Touch ID reauth sheet does not invoke or retain completion");
+	expect(![NSAppearance ic_alwaysShowLightContent], "alwaysShowLightContent defaults to NO");
+	[NSAppearance setIc_alwaysShowLightContent:YES];
+	expect([NSAppearance ic_alwaysShowLightContent], "setIc_alwaysShowLightContent:YES updates getter");
+	[NSAppearance setIc_alwaysShowLightContent:NO];
+	expect(![NSAppearance ic_alwaysShowLightContent], "setIc_alwaysShowLightContent:NO restores getter");
 }
 
 int main(void)

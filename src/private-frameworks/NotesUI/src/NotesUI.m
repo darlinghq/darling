@@ -123,6 +123,10 @@ IC_SHARED(sharedInstance)
 @end
 
 @implementation ICHelp
++ (void)presentWithTopic:(NSString *)topic
+{
+	(void)topic;
+}
 @end
 
 @implementation ICInlineAttachmentView
@@ -306,6 +310,12 @@ IC_SHARED(sharedController)
 @implementation ICPasswordUtilities
 IC_SHARED(sharedInstance)
 
++ (void)showReauthenticateTouchIDSheetInWindow:(NSWindow *)window completionHandler:(id)completionHandler
+{
+	(void)window;
+	(void)completionHandler;
+}
+
 - (id)displayedSheet
 {
 	return nil;
@@ -484,9 +494,16 @@ IC_SHARED(sharedService)
 	return [[NSAppearance currentDrawingAppearance] ic_isDark];
 }
 
+static BOOL alwaysShowLightContent;
+
 + (BOOL)ic_alwaysShowLightContent
 {
-	return NO;
+	return __atomic_load_n(&alwaysShowLightContent, __ATOMIC_RELAXED);
+}
+
++ (void)setIc_alwaysShowLightContent:(BOOL)value
+{
+	__atomic_store_n(&alwaysShowLightContent, value ? YES : NO, __ATOMIC_RELAXED);
 }
 @end
 

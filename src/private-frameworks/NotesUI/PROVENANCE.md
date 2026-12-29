@@ -186,7 +186,7 @@ Added from the list of methods that Notes was seen to call in a guest run. The n
 | `generatePreviewsIfNeeded` (`ICAttachmentPreviewGenerator`), `deleteAllDocCamPDFs` (`ICDocCamPDFGenerator`) | GUESS: do nothing |
 | `ic_isDeletePressed`, `ic_isForwardDeletePressed`, `ic_isRightArrowPressed`, `ic_isReturnOrEnterPressed` (`NSEvent`) | checks key-down/key-up single-character `charactersIgnoringModifiers` against AppKit delete, forward-delete, right-arrow and return/enter characters. GUESS: accepts `NSEventTypeKeyUp`, ignores modifier flags, and includes `NSBackspaceCharacter` and `NSNewlineCharacter` |
 | `sharedAppGroupDefaultsController` (`ICAppGroupDefaultsController`), `sharedMigrator` (`ICLockedNotesModeMigrator`), `sharedInstance` (`ICPasswordUtilities`) | GUESS: one instance, made on first use |
-| `supportsRTL` (`ICLocalizationUtilities`), `ic_alwaysShowLightContent` (`NSAppearance`) | GUESS: `NO` |
+| `supportsRTL` (`ICLocalizationUtilities`), `ic_alwaysShowLightContent` (`NSAppearance`) | GUESS: `NO` (`ic_alwaysShowLightContent` defaults to `NO`, updated by `setIc_alwaysShowLightContent:`) |
 | `globalZoomFactors`, `globalZoomFactorIndex` (`ICMZoomController`), `noteDefaultNamedStyle` (`ICTextStyle`) | GUESS: `@[@1.0]`, `0`, and `0` |
 | `ic_isFirstResponder`, `ic_containsFirstResponder` (`NSView`) | checks whether `window.firstResponder` equals the receiver or is a descendant view. GUESS: `ic_isFirstResponder` checks direct responder equality (without field-editor delegation) and `ic_containsFirstResponder` includes the receiver itself |
 | `ic_setImageWithSystemImageName:symbolFont:symbolScale:` (`NSImageView`) | sets the image from `+[NSImage ic_systemImageNamed:]`; GUESS: `symbolFont` and `symbolScale` are ignored |
@@ -197,3 +197,5 @@ Added from the list of methods that Notes was seen to call in a guest run. The n
 | `ic_firstItemIndexPath` (`NSCollectionView`) | returns `[NSIndexPath indexPathForItem:0 inSection:section]` for the first non-empty section, or `nil` when empty |
 | `disableFirstResponderChanges` (`ICMWindow`), `clear` (`ICSectionedSearchResults`) | GUESS: do nothing |
 | `initWithSearchString:` (`ICSearchResultRegexMatchFinder`) | GUESS: copies the search string and releases it on `dealloc` |
+| `presentWithTopic:` (`ICHelp`), `showReauthenticateTouchIDSheetInWindow:completionHandler:` (`ICPasswordUtilities`) | GUESS: do nothing; `completionHandler` is not invoked because its exact block signature is unknown |
+| `setIc_alwaysShowLightContent:` (`NSAppearance`) | GUESS: stores the boolean read back by `ic_alwaysShowLightContent` |
