@@ -9,7 +9,14 @@
 
 int main(void)
 {
-	ATSFontRef font = ATSFontFindFromPostScriptName(CFSTR("Helvetica"), kATSOptionFlagsDefault);
+	// Helvetica, or the installed font that stands in for it
+	CTFontRef helvetica = CTFontCreateWithName(CFSTR("Helvetica"), 12, NULL);
+	CHECK(helvetica != NULL);
+	CFStringRef postScriptName = CTFontCopyPostScriptName(helvetica);
+	CHECK(postScriptName != NULL);
+	ATSFontRef font = ATSFontFindFromPostScriptName(postScriptName, kATSOptionFlagsDefault);
+	CFRelease(postScriptName);
+	CFRelease(helvetica);
 	CHECK(font != kATSFontRefUnspecified);
 
 	CFStringRef name;

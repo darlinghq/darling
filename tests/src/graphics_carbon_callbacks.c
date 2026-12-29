@@ -296,18 +296,23 @@ int main(void)
 	CHECK(callbackResult == noErr);
 
 	// The outline of an L stands on the baseline, with y growing downwards
-	ATSUFontID font;
-	CHECK(ATSUFindFontFromName("Helvetica", 9, kFontPostscriptName, kFontNoPlatformCode, kFontNoScriptCode,
-		kFontNoLanguageCode, &font) == noErr);
+	// Helvetica, or the installed font that stands in for it
+	CTFontRef helvetica = CTFontCreateWithName(CFSTR("Helvetica"), 100, NULL);
+	CHECK(helvetica != NULL);
+	CFStringRef postScriptName = CTFontCopyPostScriptName(helvetica);
+	CHECK(postScriptName != NULL);
+	ATSUFontID font = ATSFontFindFromPostScriptName(postScriptName, kATSOptionFlagsDefault);
+	CFRelease(postScriptName);
+	CHECK(font != kATSFontRefUnspecified);
 	Fixed size = Long2Fix(100);
 	ATSUAttributeTag tags[] = {kATSUFontTag, kATSUSizeTag};
 	ByteCount sizes[] = {sizeof(font), sizeof(size)};
 	ATSUAttributeValuePtr values[] = {&font, &size};
 	CHECK(ATSUSetAttributes(style, 2, tags, sizes, values) == noErr);
-	CGFontRef graphicsFont = CGFontCreateWithFontName(CFSTR("Helvetica"));
-	CHECK(graphicsFont != NULL);
-	CGGlyph letter = CGFontGetGlyphWithGlyphName(graphicsFont, CFSTR("L"));
-	CGFontRelease(graphicsFont);
+	UniChar character = 'L';
+	CGGlyph letter = 0;
+	CHECK(CTFontGetGlyphsForCharacters(helvetica, &character, &letter, 1));
+	CFRelease(helvetica);
 	CHECK(letter != 0);
 	ATSCubicMoveToUPP outlineMove = NewATSCubicMoveToUPP(outlinePoint);
 	ATSCubicCurveToUPP outlineTo = NewATSCubicCurveToUPP(outlineCurve);
