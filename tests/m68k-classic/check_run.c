@@ -2646,7 +2646,7 @@ static void check_vbl_irq(enum classic_model model, const char *label)
 	snprintf(what, sizeof what, "%s: not while the application, inside a trap, had the mask at 7", label);
 	CHECK(what, vbl.in_trap == 0);
 	snprintf(what, sizeof what, "%s: VRemove stops the timer", label);
-	CHECK(what, classic_VRemove((void *)(uintptr_t)vbl.task) == 0);
+	CHECK(what, classic_VRemove(vbl.task) == 0);
 	teardown(&s);
 }
 
@@ -2671,7 +2671,7 @@ static void check_vbl_end(enum classic_model model, const char *label)
 	CHECK(what, run_at(&s, APP(&s)) == 0);
 	snprintf(what, sizeof what, "%s: the run did not end while a VBL tick thread was inside call68k_irq", label);
 	CHECK(what, vbl_in && vbl_done);
-	(void)classic_VRemove((void *)(uintptr_t)vbl.task);
+	(void)classic_VRemove(vbl.task);
 	teardown(&s);
 }
 
