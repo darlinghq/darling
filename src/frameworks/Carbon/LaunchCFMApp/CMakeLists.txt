@@ -71,6 +71,14 @@ if (EXISTS ${classic_defs})
 	endif ()
 endif ()
 
+# For the tests only: the Memory Manager checks every trap's handling of the master pointers against going through all of them,
+# and aborts on a difference (classic_zone.c). Off in a product build.
+option(CLASSIC_ZONE_CHECK "Check the classic Memory Manager's master pointer handling (for tests; slow)" OFF)
+set(classic_zone_check "")
+if (CLASSIC_ZONE_CHECK)
+	set(classic_zone_check -DCLASSIC_ZONE_CHECK)
+endif ()
+
 darling_ppc_executable(LaunchCFMApp
 	SOURCES
 		launchcfmapp.c cfm_quit_alert.c cfm_appheap.c cfm_main.c cfm_file.c cfm_unpack.c cfm_initblock.c cfm_host_posix.c cfm_launch.c cfm_layout.c cfm_resolve.c cfm_libmap.c
@@ -82,7 +90,7 @@ darling_ppc_executable(LaunchCFMApp
 		cfm_pkg1.c cfm_pkg2.c cfm_pkg3.c cfm_pkg4.c cfm_pkg5.c cfm_pkg6.c cfm_pkg7.c
 		${libpef_dir}/pef.c ${libpef_dir}/pef_pidata.c ${libpef_dir}/pef_loader.c ${libpef_dir}/pef_reloc.c
 		${libpef_dir}/pef_prepare.c ${libpef_dir}/pef_exports.c
-	DEFINITIONS -DCLASSIC_LATE_BIND -DCLASSIC_RUN_LOOP
+	DEFINITIONS -DCLASSIC_LATE_BIND -DCLASSIC_RUN_LOOP ${classic_zone_check}
 	COMPILE_DEPENDS ${classic_depends}
 	INCLUDE_DIRECTORIES ${libpef_dir}/include ${libpef_dir} ${CMAKE_CURRENT_SOURCE_DIR}
 		${CMAKE_SOURCE_DIR}/src/startup/mldr/emu/m68k

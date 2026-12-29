@@ -58,6 +58,9 @@ bool emu_arm64_signal_get_action(int signum, struct emu_arm64_sigaction* action)
 // On success the guest mask stays temporary and the caller enters the handler.
 long emu_arm64_signal_suspend(struct emu_arm64_vm* vm, struct emu_arm64_signals* thread,
 	uintptr_t mask_address, size_t mask_size, struct emu_arm64_sigaction* action, siginfo_t* info);
+// rt_sigtimedwait: takes a signal of the set, which can be recorded here already or still wait in the host kernel.
+long emu_arm64_signal_timedwait(struct emu_arm64_vm* vm, struct emu_arm64_signals* thread,
+	uintptr_t set_address, uintptr_t info_address, uintptr_t timeout_address, size_t set_size);
 void emu_arm64_signal_fatal(int signum) __attribute__((noreturn));
 // The default action of a signal the guest left at SIG_DFL.
 void emu_arm64_signal_default(int signum);
@@ -70,7 +73,10 @@ long emu_arm64_signal_stack(struct emu_arm64_vm* vm, struct emu_arm64_sigstack* 
 bool emu_arm64_signal_frame(struct emu_arm64_vm* vm, struct emu_arm64_sigstack* stack,
 	struct darling_emu_arm64_state* state, const struct emu_arm64_sigaction* action,
 	const siginfo_t* info, uint64_t mask, uintptr_t default_restorer, int call_errno);
+// The handler runs without PSTATE.SS and DARLING_EMU_ARM64_PSTATE_DEBUG, which the frame keeps. debug: the breakpoint and
+// watchpoint registers the frame brings, if *has_debug is set.
 bool emu_arm64_signal_restore(struct emu_arm64_vm* vm, struct emu_arm64_sigstack* stack,
-	struct darling_emu_arm64_state* state, uint64_t* mask, int* call_errno);
+	struct darling_emu_arm64_state* state, uint64_t* mask, int* call_errno,
+	struct darling_emu_arm64_debug_registers* debug, bool* has_debug);
 
 #endif

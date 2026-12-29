@@ -599,6 +599,39 @@ static enum classic_status make_init_block(struct classic_launch *l, const struc
 	return CLASSIC_OK;
 }
 
+/* Mac OS Runtime Architectures, chapter 1: the PowerPC application is a member with that architecture, the application usage, the data
+   fork locator and an update level of kIsCompleteCFrag (an update is not a fragment of its own). Of several, the first in resource order
+   (GUESS L13). The two locator words hold an offset and length here. */
+static int select_ppc(void *ctx, const struct classic_cfrg_member *m)
+{
+	struct classic_ppc_range *ppc = ctx;
+
+	if (m->arch != CLASSIC_FOURCC('p', 'w', 'p', 'c') || m->update != 0 || m->usage != 1 || m->where != 1)
+		return 0;
+	ppc->found = 1;
+	ppc->offset = m->type;
+	ppc->length = m->id;
+	return 1;
+}
+
+int classic_ppc_application(const char *path, const struct cfm_host *host, struct classic_ppc_range *ppc, FILE *err)
+{
+	static struct classic_carbon_host carbon;
+	struct launch_io io = { host, err, path };
+	struct classic_res res = { &carbon, res_get };
+	struct res_guard guard;
+	struct classic_error e;
+	int present;
+	enum classic_status st;
+
+	res_guard_save(&guard, host);
+	st = classic_carbon_host_bind(&carbon, host, &e);
+	if (st == CLASSIC_OK)
+		st = classic_cfrg_walk(&res, select_ppc, ppc, &present, &e);
+	res_guard_restore(&guard, 0);
+	return st == CLASSIC_OK ? 0 : fail(&io, e.message);
+}
+
 int classic_launch_prepare(struct classic_launch *l, const char *path, const struct cfm_file *file, const struct cfm_host *host,
 	FILE *err)
 {
@@ -636,6 +669,13 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 	if (classic_carbon_host_bind(&l->carbon, host, &e) || classic_kind(&res, &kind, &e)) {
 		res_guard_restore(&guard, 1);
 		return fail(&io, e.message);
+	}
+	if (kind == CLASSIC_KIND_PPC) {
+		int present;
+		enum classic_status st = classic_cfrg_walk(&res, select_ppc, &l->ppc, &present, &e);
+
+		res_guard_restore(&guard, 1);
+		return st == CLASSIC_OK ? CLASSIC_LAUNCH_NOT_CLASSIC : fail(&io, e.message);
 	}
 	if (kind == CLASSIC_KIND_CODE && !res_get(&l->carbon, CLASSIC_RES_CODE, 0, &code0, &code0_length)
 		&& classic_carbon_host_count1_resources(&l->carbon, 0x44525652u) > 0) {
@@ -945,7 +985,8 @@ int classic_process_lowmem(const char *path, const struct cfm_host *host, int16_
 	return 1;
 }
 
-int classic_launch(const char *path, const struct cfm_file *file, const struct cfm_host *host, FILE *err)
+int classic_launch(const char *path, const struct cfm_file *file, const struct cfm_host *host, FILE *err,
+	struct classic_ppc_range *ppc)
 {
 	static struct classic_launch state;  /* the Memory Manager and the accessors point into it for the life of the process */
 	static struct launch_io io;  /* as long as state: a thread of the run may use the host */
@@ -954,6 +995,8 @@ int classic_launch(const char *path, const struct cfm_file *file, const struct c
 	io = (struct launch_io){ host, err, path };
 	classic_launch_free(&state);
 	status = classic_launch_prepare(&state, path, file, host, err);
+	if (status == CLASSIC_LAUNCH_NOT_CLASSIC)
+		*ppc = state.ppc;
 	if (status != 0)
 		return status;
 	state.ppc_host = host;

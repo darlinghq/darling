@@ -77,8 +77,8 @@ int16_t __cfm_find_symbol(void *connection, const uint8_t *sym_name, void **addr
 	return 0;
 }
 
-int16_t __cfm_get_mem_fragment(const void *memory, uint32_t length, const uint8_t *frag_name, uint32_t options, void **connection,
-	void **main_address, uint8_t *err_message)
+static int16_t get_fragment(const void *memory, uint32_t length, const void *file_spec, uint32_t offset, const uint8_t *frag_name,
+	uint32_t options, void **connection, void **main_address, uint8_t *err_message)
 {
 	const struct cfm_fragment_loader *l = __atomic_load_n(&loader, __ATOMIC_ACQUIRE);
 	char name[LIBRARY_NAME_MAX + 1];
@@ -94,7 +94,9 @@ int16_t __cfm_get_mem_fragment(const void *memory, uint32_t length, const uint8_
 		return CFM_HOOK_PARAM_ERR;
 	if (l == NULL || l->get_mem_fragment == NULL)
 		return CFM_HOOK_NO_LIBRARY_ERR;
-	result = l->get_mem_fragment(l->ctx, memory, length, name, options, &found, &main_found);
+	result = file_spec != NULL && l->get_disk_fragment != NULL
+		? l->get_disk_fragment(l->ctx, memory, length, file_spec, offset, name, options, &found, &main_found)
+		: l->get_mem_fragment(l->ctx, memory, length, name, options, &found, &main_found);
 	if (result != 0) {
 		if (err_message != NULL && frag_name != NULL)
 			memcpy(err_message, frag_name, 1u + frag_name[0]);
@@ -103,6 +105,18 @@ int16_t __cfm_get_mem_fragment(const void *memory, uint32_t length, const uint8_
 	*connection = found;
 	*main_address = main_found;
 	return 0;
+}
+
+int16_t __cfm_get_mem_fragment(const void *memory, uint32_t length, const uint8_t *frag_name, uint32_t options, void **connection,
+	void **main_address, uint8_t *err_message)
+{
+	return get_fragment(memory, length, NULL, 0, frag_name, options, connection, main_address, err_message);
+}
+
+int16_t __cfm_get_disk_fragment(const void *memory, uint32_t length, const void *file_spec, uint32_t offset, const uint8_t *frag_name,
+	uint32_t options, void **connection, void **main_address, uint8_t *err_message)
+{
+	return get_fragment(memory, length, file_spec, offset, frag_name, options, connection, main_address, err_message);
 }
 
 int16_t __cfm_close_connection(void *connection)

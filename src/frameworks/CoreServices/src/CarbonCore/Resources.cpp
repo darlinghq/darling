@@ -1714,6 +1714,18 @@ static OSErr decompressUnlocked(SInt16 dcmpID, const uint8_t* packed, size_t pac
 	return error;
 }
 
+// For the launcher of classic programs, which keeps resources of its own behind the Resource Manager's: what it writes into them is
+// ordered against the Resource Manager's own reading and writing by this lock.
+extern "C" void _ResourceManagerLock(void)
+{
+	g_resourcesLock.lock();
+}
+
+extern "C" void _ResourceManagerUnlock(void)
+{
+	g_resourcesLock.unlock();
+}
+
 // The launcher of classic programs runs the 68K code of the 'dcmp' resources
 extern "C" void _ResourceManagerSetDecompressor(Resources::Decompressor decompressor)
 {

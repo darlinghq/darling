@@ -737,6 +737,21 @@ static void computeLayout(MenuRef menu, struct MenuLayout* layout)
 	layout->height = y + menuPadding() + (_HIClassicScreenOn() ? 1 : 0);	// (the shadow)
 }
 
+// menuWidth and menuHeight of a standard menu (CalcMenuSize): its width as it is drawn, and the height of its items
+void _HIMenuStandardSize(MenuRef menu, SInt16* width, SInt16* height)
+{
+	struct MenuLayout layout;
+	CGFloat h = 0;
+
+	computeLayout(menu, &layout);
+	for (ItemCount i = 0; i < layout.count; i++)
+		if (layout.items[i].visible)
+			h += layout.items[i].height;
+	*width = (SInt16) layout.width;
+	*height = (SInt16) ceil(h);
+	free(layout.items);
+}
+
 // A pixel of the bitmap (32-bit, the first row the top one) of a menu of the classic screen
 static uint8_t* bitmapPixel(struct MenuWindow* win, size_t x, size_t y)
 {

@@ -149,11 +149,7 @@ main:
 	and.l #1,d0
 	move.l d0,G_RECORD + R_GOT3(a5)
 
-| typing and clicking: DialogSelect with events the program makes itself. A window whose kind is not dialogKind keeps its events
-	bsr key_event
-	bsr select
-	move.l d0,G_RECORD + R_OTHERKIND(a5)
-	move.w #2,108(a2)			| dialogKind
+| typing and clicking: DialogSelect with events the program makes itself
 
 	lea G_RECT(a5),a0			| the record over the edit text item
 	move.w #40,(a0)+
@@ -174,6 +170,24 @@ main:
 	move.l 160(a2),-(sp)
 	.word _TESetSelect
 	move.w #1,164(a2)			| editField: the second item
+
+| a window whose kind is negative is a desk accessory's and keeps its events; one with a kind of the program's own is not a
+| dialog event (IsDialogEvent), but DialogSelect, called on it, works on the record
+	move.w #-5,108(a2)
+	bsr key_event
+	bsr select
+	move.l d0,G_RECORD + R_OTHERKIND(a5)
+	move.w #135,108(a2)
+	bsr key_event
+	clr.w -(sp)
+	pea G_EVENT(a5)
+	.word _IsDialogEvent
+	moveq #0,d0
+	move.b (sp)+,d0
+	move.l d0,G_RECORD + R_ISDIALOG(a5)
+	bsr select
+	move.l d0,G_RECORD + R_OWNKIND(a5)
+	move.w #2,108(a2)			| dialogKind
 
 	bsr key_event
 	bsr select
@@ -286,6 +300,11 @@ main:
 	move.l a3,-(sp)
 	.word _DrawDialog
 	move.l G_CALLS(a5),G_RECORD + R_SHORT(a5)
+	move.w #135,108(a2)			| a plain window of the program's own kind
+	bsr key_event
+	bsr select
+	move.l d0,G_RECORD + R_PLAIN(a5)
+	move.w #2,108(a2)
 
 	move.l a2,a0
 	move.l #170,d0
