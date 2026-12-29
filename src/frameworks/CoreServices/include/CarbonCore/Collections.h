@@ -26,7 +26,8 @@ extern "C" {
 #endif
 
 // The Collection Manager (deprecated since Mac OS X 10.8): a collection holds items, each with a four-character tag, an ID
-// that is unique among the items of the tag, a block of data and attribute bits.
+// that is unique among the items of the tag, a block of data and attribute bits. The calls that flatten a collection
+// and the ones on handles are not implemented.
 
 enum {
 	kCollectionDontWantTag = 0,
@@ -84,7 +85,6 @@ OSErr GetIndexedCollectionTag(Collection c, SInt32 tagIndex, CollectionTag* tag)
 SInt32 CountTaggedCollectionItems(Collection c, CollectionTag tag);
 OSErr GetTaggedCollectionItem(Collection c, CollectionTag tag, SInt32 whichItem, SInt32* itemSize, void* itemData);
 OSErr GetTaggedCollectionItemInfo(Collection c, CollectionTag tag, SInt32 whichItem, SInt32* id, SInt32* itemIndex, SInt32* itemSize, SInt32* attributes);
-OSErr UnflattenCollectionFromHdl(Collection collection, Handle flattened);
 void PurgeCollection(Collection c, SInt32 whichAttributes, SInt32 matchingAttributes);
 void PurgeCollectionTag(Collection c, CollectionTag tag);
 // swift_private: a Swift function called EmptyCollection would hide the standard library's EmptyCollection type

@@ -1861,8 +1861,8 @@ OSStatus CreateNewWindow(WindowClass cls, WindowAttributes attr, const Rect* rec
 	window->hostShift = window->clamped ? hostShift : CGPointZero;
 	atomic_init(&window->retainCount, 1);
 #if !__LP64__
-	// GUESS: ordinary windows start in the independent activation scope.
-	window->activationScope = kWindowActivationScopeIndependent;
+	// as on 10.14: document windows and sheets have the scope All, floating and utility windows Independent
+	window->activationScope = cls == kDocumentWindowClass || cls == kSheetWindowClass ? kWindowActivationScopeAll : kWindowActivationScopeIndependent;
 #endif
 	window->cgsWindow = wid;
 	window->windowClass = cls;
@@ -1957,8 +1957,8 @@ WindowRef _HIWindowCreateForeign(CGSWindowID wid, const Rect* content)
 	window->foreign = true;
 	atomic_init(&window->retainCount, 1);
 #if !__LP64__
-	// GUESS: ordinary windows start in the independent activation scope.
-	window->activationScope = kWindowActivationScopeIndependent;
+	// a document window: the scope All (10.14)
+	window->activationScope = kWindowActivationScopeAll;
 #endif
 	window->cgsWindow = wid;
 	window->windowClass = kDocumentWindowClass;

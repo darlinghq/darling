@@ -821,9 +821,9 @@ OSStatus InstallStandardEventHandler(EventTargetRef inTarget)
 {
 	if (!isTarget(inTarget))
 		return paramErr;
-	if (inTarget == &g_applicationTarget || inTarget == &g_dispatcherTarget)
-		return eventHandlerAlreadyInstalledErr;
-	return _HIInstallStandardWindowHandler(inTarget);
+	// noErr for every kind of target, as on 10.14; only windows have something of ours to install
+	OSStatus status = _HIInstallStandardWindowHandler(inTarget);
+	return status == paramErr || status == eventHandlerAlreadyInstalledErr ? noErr : status;
 }
 
 OSStatus InstallEventHandler(EventTargetRef inTarget, EventHandlerUPP inHandler, ItemCount inNumTypes, const EventTypeSpec* inList, void* inUserData, EventHandlerRef* outRef)
