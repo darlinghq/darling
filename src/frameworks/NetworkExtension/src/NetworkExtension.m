@@ -326,6 +326,8 @@ NSNotificationName const NEVPNConfigurationChangeNotification = @"com.apple.netw
 
 @implementation NEOnDemandRuleEvaluateConnection
 
++ (BOOL)supportsSecureCoding { return YES; }
+
 - (instancetype)init
 {
 	if ((self = [super init]))
@@ -421,6 +423,8 @@ NSNotificationName const NEVPNConfigurationChangeNotification = @"com.apple.netw
 
 @implementation NEVPNProtocolIPSec
 
++ (BOOL)supportsSecureCoding { return YES; }
+
 - (instancetype)initWithCoder:(NSCoder *)coder
 {
 	if (!(self = [super initWithCoder:coder]))
@@ -503,6 +507,8 @@ NSNotificationName const NEVPNConfigurationChangeNotification = @"com.apple.netw
 @end
 
 @implementation NEVPNProtocolIKEv2
+
++ (BOOL)supportsSecureCoding { return YES; }
 
 - (instancetype)init
 {

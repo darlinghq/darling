@@ -83,16 +83,19 @@ int main(void)
 		NSError *archErr = nil;
 		NSData *ikeData = [NSKeyedArchiver archivedDataWithRootObject:ike requiringSecureCoding:YES error:&archErr];
 		expect(ikeData != nil && archErr == nil, "archive IKEv2 protocol");
+		archErr = nil;
 		NEVPNProtocolIKEv2 *ikeDecoded = [NSKeyedUnarchiver unarchivedObjectOfClass:[NEVPNProtocolIKEv2 class] fromData:ikeData error:&archErr];
 		expect(ikeDecoded != nil && archErr == nil, "unarchive IKEv2 protocol");
 		expect([ikeDecoded.serverAddress isEqualToString:@"vpn.example.test"], "decoded serverAddress");
 		expect(ikeDecoded.IKESecurityAssociationParameters.diffieHellmanGroup == NEVPNIKEv2DiffieHellmanGroup20, "decoded IKE DH");
 		expect(ikeDecoded.proxySettings.HTTPServer.port == 8080, "decoded proxy port");
 
+		archErr = nil;
 		NSData *evalData = [NSKeyedArchiver archivedDataWithRootObject:evalRule requiringSecureCoding:YES error:&archErr];
 		expect(evalData != nil && archErr == nil, "archive eval rule");
+		archErr = nil;
 		NEOnDemandRuleEvaluateConnection *evalDecoded = [NSKeyedUnarchiver unarchivedObjectOfClass:[NEOnDemandRuleEvaluateConnection class] fromData:evalData error:&archErr];
-		expect(evalDecoded != nil && evalDecoded.action == NEOnDemandRuleActionEvaluateConnection, "decoded eval rule action");
+		expect(evalDecoded != nil && archErr == nil && evalDecoded.action == NEOnDemandRuleActionEvaluateConnection, "decoded eval rule action");
 		expect(evalDecoded.connectionRules.count == 1 && [evalDecoded.connectionRules[0] isEqualToString:@"example.test"], "decoded connectionRules");
 
 		NEVPNManager *mgr = [NEVPNManager sharedManager];
