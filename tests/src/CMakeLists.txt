@@ -5539,3 +5539,35 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swift_AppIntents_AppKit)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
 	endforeach()
 endif()
+
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET swift_PhotosUI_SwiftUI AND TARGET PhotosUI_macOS)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	get_directory_property(swiftui_flags DIRECTORY "${swift_dir}" DEFINITION osui_swiftui_test_flags)
+	add_darling_swift_object(photosui_swiftui_test
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/photosui_swiftui.swift"
+		MODULES _PhotosUI_SwiftUI PhotosUI SwiftUI CoreTransferable UniformTypeIdentifiers AppKit Foundation Dispatch Darwin
+		FLAGS ${swiftui_flags} -Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols
+			-Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap)
+	set(previous)
+	foreach (arch IN ITEMS x86_64 arm64)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
+		set(target photosui_swiftui_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${photosui_swiftui_test_OBJECT})
+		set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C)
+		if (previous)
+			add_dependencies(${target} ${previous})
+		endif()
+		set(previous ${target})
+		set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+		add_dependencies(${target} swift_PhotosUI_SwiftUI PhotosUI_macOS swiftSwiftUI swiftCoreTransferable swiftUniformTypeIdentifiers swiftAppKit swiftFoundation swiftDispatch swiftDarwin)
+		target_link_libraries(${target} swift_PhotosUI_SwiftUI PhotosUI_macOS AppKit Foundation objc
+			"${swift_dir}/libswiftCore.dylib" "${swift_dir}/libswift_Concurrency.dylib"
+			swiftSwiftUI swiftCoreTransferable swiftUniformTypeIdentifiers swiftAppKit swiftFoundation swiftDispatch swiftDarwin)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+	endforeach()
+endif()
