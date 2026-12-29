@@ -29,6 +29,8 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <sys/attr.h>
 #include <sys/mount.h>
 #include <sys/stat.h>
+#include <sys/xattr.h>
+#include <darling-dmg/floppy_tracks.h>
 #include <mutex>
 #include <CoreFoundation/CoreFoundation.h>
 #include <dlfcn.h>
@@ -42,6 +44,7 @@ namespace
 		std::string name;
 		fsid_t fsid;
 		bool readOnly;
+		bool floppyChecked = false;  // whether the volume was looked at for a floppy drive
 	};
 
 	// A mount that is not a volume (a hidden one, such as the host's file systems below /Volumes/SystemRoot) and the volume that
@@ -57,6 +60,17 @@ namespace
 	std::vector<KnownVolume> g_known;
 	std::vector<HiddenMount> g_hidden;
 	FSVolumeRefNum g_nextRefNum = kBootVolumeRefNum - 1;
+
+	// The floppy drives a classic program sees (fsClassicFloppyDrive)
+	struct FloppyDrive
+	{
+		bool exists;
+		FSVolumeRefNum vRefNum;  // 0: no disk in it
+		std::string mountPoint;
+		fsid_t fsid;
+		uint8_t disk[DARLING_FLOPPY_DISK_SIZE];
+	};
+	FloppyDrive g_floppyDrives[kClassicFloppyDrives];
 
 	// The name getattrlist gives for the mount point; the last component of its path when it gives none
 	std::string volumeNameOf(const char* mountPoint)
@@ -105,6 +119,40 @@ namespace
 		v.readOnly = known.readOnly;
 		v.info = sf;
 		return v;
+	}
+
+	// Takes the disks of volumes that went away out of the floppy drives and puts a new volume whose image has a floppy's tracks into the
+	// first free one
+	void updateFloppyDrivesLocked()
+	{
+		for (FloppyDrive& drive : g_floppyDrives)
+		{
+			bool there = false;
+			for (const KnownVolume& k : g_known)
+				there |= k.vRefNum == drive.vRefNum;
+			if (!there)
+				drive.vRefNum = 0;
+		}
+		for (KnownVolume& k : g_known)
+		{
+			if (k.floppyChecked || k.vRefNum == kBootVolumeRefNum)
+				continue;
+			k.floppyChecked = true;
+			uint8_t disk[DARLING_FLOPPY_DISK_SIZE];
+			if (getxattr(k.mountPoint.c_str(), DARLING_FLOPPY_DISK_XATTR, disk, sizeof(disk), 0, 0) != (ssize_t) sizeof(disk)
+				|| disk[DARLING_FLOPPY_DISK_VERSION] != DARLING_FLOPPY_VERSION)
+				continue;
+			for (FloppyDrive& drive : g_floppyDrives)
+				if (!drive.vRefNum)
+				{
+					drive.exists = true;
+					drive.vRefNum = k.vRefNum;
+					drive.mountPoint = k.mountPoint;
+					drive.fsid = k.fsid;
+					memcpy(drive.disk, disk, sizeof(disk));
+					break;
+				}
+		}
 	}
 
 	// Updates the known volumes to the mounts there are now: volumes that went away are forgotten (a volume that is
@@ -180,6 +228,8 @@ namespace
 		}
 		g_known = next;
 		g_hidden.clear();
+		if (g_fsClassicProgram)
+			updateFloppyDrivesLocked();
 		if (current)
 			*current = listed;
 	}
@@ -321,6 +371,102 @@ bool fsPathIsVolumeRoot(const std::string& path, const struct stat& st)
 	// a mount point of a hidden file system (such as /proc) is no volume's root
 	FSVolume vol;
 	return fsVolumeForPath(path, vol) && vol.mountPoint == path;
+}
+
+// ---- Floppy drives ---------------------------------------------------------------------------
+//
+// A classic program finds the disk of an attached image that has a floppy's tracks as recorded in a floppy drive. The Disk Driver of the
+// classic layer (Classic/classic_floppy.c) reads the tracks through the functions below, which it finds by name.
+
+SInt16 fsClassicDriveNumber(FSVolumeRefNum vRefNum)
+{
+	if (vRefNum != kBootVolumeRefNum)
+	{
+		std::lock_guard<std::mutex> lock(g_volumesLock);
+		for (int i = 0; i < kClassicFloppyDrives; i++)
+			if (g_floppyDrives[i].vRefNum == vRefNum)
+				return (SInt16) (i + 1);
+	}
+	return (SInt16) (kClassicFirstDrive + (kBootVolumeRefNum - vRefNum));
+}
+
+SInt16 fsClassicDriverRefNum(FSVolumeRefNum vRefNum)
+{
+	return fsClassicDriveNumber(vRefNum) < kClassicFirstDrive ? kClassicFloppyDriverRefNum : kClassicDiskDriverRefNum;
+}
+
+// The drive with the volume that is in it now, or null if there is no such drive. Called with the lock held.
+static FloppyDrive* floppyDriveLocked(SInt16 number)
+{
+	if (number < 1 || number > kClassicFloppyDrives)
+		return nullptr;
+	FloppyDrive& drive = g_floppyDrives[number - 1];
+	struct statfs sf;
+	// the mounts are only listed again when the disk is not there or is another one
+	if (!drive.vRefNum || ::statfs(drive.mountPoint.c_str(), &sf) != 0 || !sameFilesystem(sf.f_fsid, drive.fsid))
+		refreshLocked(nullptr);
+	return drive.exists ? &drive : nullptr;
+}
+
+bool fsClassicFloppyDrive(SInt16 number, FSVolumeRefNum* vRefNum, uint32_t* blocks)
+{
+	std::lock_guard<std::mutex> lock(g_volumesLock);
+	const FloppyDrive* drive = floppyDriveLocked(number);
+	if (!drive)
+		return false;
+	*vRefNum = drive->vRefNum;
+	if (blocks)
+		*blocks = !drive->vRefNum ? 0 : drive->disk[DARLING_FLOPPY_DISK_SIDES]
+			* (drive->disk[DARLING_FLOPPY_DISK_ENCODING] == DARLING_FLOPPY_MFM ? 1440 : 800);
+	return true;
+}
+
+SInt16 fsClassicVolumeOfDrive(SInt16 number)
+{
+	FSVolumeRefNum vRefNum;
+	if (!g_fsClassicProgram || number <= 0)
+		return number;
+	if (number >= kClassicFirstDrive)
+		return (SInt16) (kBootVolumeRefNum - (number - kClassicFirstDrive));
+	return fsClassicFloppyDrive(number, &vRefNum, nullptr) && vRefNum ? vRefNum : number;
+}
+
+// The disk in a floppy drive: 1 with its description (darling-dmg/floppy_tracks.h) and a number that no other disk has had, 0 if the
+// drive is empty, -1 if there is no such drive
+extern "C" int _FSGetFloppyDisk(SInt16 number, uint8_t* disk, SInt16* identity)
+{
+	std::lock_guard<std::mutex> lock(g_volumesLock);
+	const FloppyDrive* drive = floppyDriveLocked(number);
+	if (!drive)
+		return -1;
+	if (!drive->vRefNum)
+		return 0;
+	memcpy(disk, drive->disk, sizeof(drive->disk));
+	*identity = drive->vRefNum;
+	return 1;
+}
+
+// One side of a cylinder of the disk in the drive, in the form of darling-dmg/floppy_tracks.h: its length, or -1 if it cannot be read
+extern "C" SInt32 _FSReadFloppyTrack(SInt16 number, UInt32 cylinder, UInt32 side, void* buffer, UInt32 size)
+{
+	std::string mountPoint;
+	{
+		std::lock_guard<std::mutex> lock(g_volumesLock);
+		const FloppyDrive* drive = floppyDriveLocked(number);
+		if (!drive || !drive->vRefNum)
+			return -1;
+		mountPoint = drive->mountPoint;
+	}
+	char name[64];
+	snprintf(name, sizeof(name), DARLING_FLOPPY_TRACK_XATTR_FORMAT, (unsigned) cylinder, (unsigned) side);
+	return (SInt32) getxattr(mountPoint.c_str(), name, buffer, size, 0, 0);
+}
+
+// Takes the disk out of the drive as the Finder does: false if its volume is in use
+extern "C" Boolean _FSEjectFloppy(SInt16 number)
+{
+	FSVolumeRefNum vRefNum;
+	return fsClassicFloppyDrive(number, &vRefNum, nullptr) && vRefNum && FSEjectVolumeSync(vRefNum, 0, nullptr) == noErr;
 }
 
 // ---- Eject -----------------------------------------------------------------------------------

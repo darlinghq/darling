@@ -77,6 +77,8 @@ add_framework(CarbonCore
 		icucore
 		iconv
 )
+# the attributes of a mounted floppy image (floppy_tracks.h)
+target_include_directories(CarbonCore PRIVATE ${CMAKE_SOURCE_DIR}/src/external/darling-dmg/include)
 
 if (ENABLE_TESTS AND "i386" IN_LIST DARLING_ARCHS)
 	add_darling_executable(carboncore_classic_alias_test ARCHS i386 SOURCES
@@ -124,6 +126,7 @@ if (DARLING_PPC)
 		SOURCES ${CarbonCore_SRCS} CFMLoaderHook.c
 		COMPILE_DEPENDS "${cf_ppc_mirror_dir}/corefoundation.stamp"
 		INCLUDE_DIRECTORIES "${cf_ppc_mirror_dir}/corefoundation" "${cf_ppc_mirror_dir}/corefoundation/include"
+			${CMAKE_SOURCE_DIR}/src/external/darling-dmg/include
 		DEFINITIONS -DU_SHOW_CPLUSPLUS_API=1
 		# as the other slices: C++ exceptions (the resource file parser) and run-time type information
 		COMPILE_OPTIONS -std=gnu++17 -fexceptions -frtti
