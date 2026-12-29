@@ -183,3 +183,4 @@ Added from the list of methods that Notes was seen to call in a guest run. The n
 | `snapshotManagedObjectContext` (`ICNoteContext`) | GUESS: an empty `NSPrivateQueueConcurrencyType` `NSManagedObjectContext` with no persistent store (unblocks import/snapshot callers without wiring note storage) |
 | `logProfilingWithMessage:` (`ICSearchProfiler`) | GUESS: do nothing |
 | `newOperationQueueWithName:` (`ICSearchQueryOperation`) | GUESS: returns a newly allocated (+1) `NSOperationQueue` with `name` set when non-nil |
+| `updateSubscriptionPreferenceForMentionNotifications:forAccount:` (`ICCloudNotificationsController`) | GUESS: do nothing |

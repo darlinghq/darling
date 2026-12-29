@@ -168,6 +168,12 @@ IC_SHARED(sharedController)
 	(void)account;
 	return NO;
 }
+
+- (void)updateSubscriptionPreferenceForMentionNotifications:(BOOL)enabled forAccount:(id)account
+{
+	(void)enabled;
+	(void)account;
+}
 @end
 
 @implementation ICCloudThrottlingPolicy

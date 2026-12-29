@@ -246,6 +246,13 @@ static void checkMethods(void)
 	ICCloudNotificationsController *cloudNotif = [ICCloudNotificationsController sharedController];
 	expect(cloudNotif != nil && cloudNotif == [ICCloudNotificationsController sharedController], "shared cloud notifications controller");
 	expect(![cloudNotif isSubscribedToMentionNotificationsForAccount:nil] && ![cloudNotif isSubscribedToMentionNotificationsForAccount:[NSNull null]], "not subscribed to mention notifications");
+	trackedDeallocated = 0;
+	TrackedObject *mentionAccount = [[TrackedObject alloc] init];
+	[cloudNotif updateSubscriptionPreferenceForMentionNotifications:YES forAccount:mentionAccount];
+	expect(![cloudNotif isSubscribedToMentionNotificationsForAccount:mentionAccount], "mention notification preference remains unsubscribed");
+	[cloudNotif updateSubscriptionPreferenceForMentionNotifications:NO forAccount:nil];
+	[mentionAccount release];
+	expect(trackedDeallocated == 1, "updateSubscriptionPreferenceForMentionNotifications does not retain account");
 	expect(![ICCryptoStrategyFactory shouldAuthenticateWithCustomPasswordForObject:nil], "no custom password auth");
 	expect([ICDefaultAccountUtilities accountToAddSmartFolderWithModernContext:workerCtx] == nil, "no smart folder account");
 	expect([ICDefaultAccountUtilities defaultAccountWithHTMLNoteContext:nil] == nil, "no default HTML account");
