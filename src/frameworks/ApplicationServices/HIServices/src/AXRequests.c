@@ -18,8 +18,10 @@
 */
 // The requests of AXUIElement.h
 #include "AXTransport.h"
+#include "AXUIElementInternal.h"
 #include <HIServices/AXValue.h>
 #include <CoreGraphics/CoreGraphics.h>
+#include <CoreGraphics/CoreGraphicsPrivate.h>
 
 // The result, if there is one, is only stored on success.
 static AXError request(AXUIElementRef element, AXOperation operation, CFStringRef name, CFTypeRef argument,
@@ -98,7 +100,12 @@ AXError AXUIElementSetAttributeValue(AXUIElementRef element, CFStringRef attribu
 {
 	if (element == NULL || attribute == NULL || value == NULL)
 		return kAXErrorIllegalArgument;
-	return request(element, kAXOperationSetValue, attribute, value, NULL);
+	const AXError error = request(element, kAXOperationSetValue, attribute, value, NULL);
+	// The application activates itself, but the window system can want the consent of the process that has the focus.
+	if (error == kAXErrorSuccess && element->token == 0 && CFEqual(attribute, CFSTR("AXFrontmost")) &&
+			CFEqual(value, kCFBooleanTrue))
+		_CGSGiveFocusToProcess(element->pid);
+	return error;
 }
 
 AXError AXUIElementCopyParameterizedAttributeNames(AXUIElementRef element, CFArrayRef *names)
