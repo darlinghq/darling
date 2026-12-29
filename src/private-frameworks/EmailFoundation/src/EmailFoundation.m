@@ -324,6 +324,10 @@ EMAILFOUNDATION_FWD_CLASS(_EFSamplingObservable)
 }
 + (EFScheduler *)mainThreadScheduler { return [self dispatchQueueSchedulerWithQueue:dispatch_get_main_queue()]; }
 + (EFScheduler *)globalAsyncScheduler { return [self dispatchQueueSchedulerWithQueue:dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0)]; }
++ (EFScheduler *)serialDispatchQueueSchedulerWithName:(NSString *)name
+{
+	return [self serialDispatchQueueSchedulerWithName:name qualityOfService:NSQualityOfServiceDefault];
+}
 + (EFScheduler *)serialDispatchQueueSchedulerWithName:(NSString *)name qualityOfService:(NSQualityOfService)qualityOfService
 {
 	qos_class_t qos = qualityOfService == NSQualityOfServiceDefault ? QOS_CLASS_DEFAULT : (qos_class_t)qualityOfService; // the other values are the same
@@ -465,10 +469,31 @@ __attribute__((visibility("hidden"))) @interface DarlingEFObservedEnd : NSObject
 	for (id object in self) if (test(object)) [result addObject:object];
 	return result;
 }
+- (NSArray *)ef_map:(id (^)(id object))map
+{
+	NSMutableArray *result = [NSMutableArray arrayWithCapacity:self.count];
+	for (id object in self) {
+		id mapped = map(object);
+		[result addObject:mapped ? mapped : [NSNull null]];
+	}
+	return result;
+}
 - (NSArray *)ef_compactMap:(id (^)(id object))map
 {
 	NSMutableArray *result = [NSMutableArray array];
 	for (id object in self) [result ef_addOptionalObject:map(object)];
+	return result;
+}
+- (NSArray *)ef_arrayByAddingAbsentObjectsFromArray:(NSArray *)otherArray
+{
+	NSMutableArray *result = [NSMutableArray arrayWithArray:self];
+	NSMutableSet *seen = [NSMutableSet setWithArray:self];
+	for (id object in otherArray) {
+		if (![seen containsObject:object]) {
+			[seen addObject:object];
+			[result addObject:object];
+		}
+	}
 	return result;
 }
 - (NSString *)ef_shortDescriptionStringWithLimit:(NSUInteger)limit
