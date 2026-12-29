@@ -1,3 +1,4 @@
+// Copyright (C) 2026 Lê Đình Quốc Hưng @bobbyshop-vui
 // The trace command: a time-ordered log of actions, events, window changes, display calls and chosen Objective-C calls.
 // Everything is installed through the public Objective-C runtime (method_setImplementation) and notifications, and only
 // after the trace is switched on with the command or DARLING_UIDEBUG_TRACE.

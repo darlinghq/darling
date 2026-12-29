@@ -1,3 +1,4 @@
+// Copyright (C) 2026 Lê Đình Quốc Hưng @bobbyshop-vui
 // The snap command: renders a window two independent ways and compares them.
 //  1. The view way: -[NSView cacheDisplayInRect:toBitmapImageRep:] on the window's frame view. It runs the drawing code
 //     of the views and does not involve the window system or the compositor.

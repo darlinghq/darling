@@ -1,3 +1,4 @@
+// Copyright (C) 2026 Lê Đình Quốc Hưng @bobbyshop-vui
 // The highlight command: a transparent overlay view on top of each window that outlines and tints the views by kind,
 // and marks views that are hidden, transparent, empty or clipped (which are normally invisible), with small coordinate labels.
 // The overlay ignores the mouse and is removed by `highlight off`.

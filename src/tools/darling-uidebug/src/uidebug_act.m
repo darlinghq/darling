@@ -1,3 +1,4 @@
+// Copyright (C) 2026 Lê Đình Quốc Hưng @bobbyshop-vui
 // The commands that act on the UI: click (public NSEvent path), perform (-performClick:) and sendaction (-sendAction:to:from:).
 #import "uidebug.h"
 

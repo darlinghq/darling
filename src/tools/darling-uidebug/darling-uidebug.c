@@ -1,3 +1,4 @@
+// Copyright (C) 2026 Lê Đình Quốc Hưng @bobbyshop-vui
 // darling-uidebug: command line client of libdarlinguidebug. `run` starts an application with the library injected;
 // every other command is sent to the control socket of a running instrumented process.
 #include <dirent.h>

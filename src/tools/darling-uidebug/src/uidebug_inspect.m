@@ -1,3 +1,4 @@
+// Copyright (C) 2026 Lê Đình Quốc Hưng @bobbyshop-vui
 // The read-only inspection commands: tree, buttons, hit and layers.
 #import "uidebug.h"
 #import <QuartzCore/QuartzCore.h>
