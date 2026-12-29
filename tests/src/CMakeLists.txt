@@ -2854,6 +2854,16 @@ if (TARGET MapsUI AND DARLING_ARCHS_64BIT)
 	endforeach()
 endif()
 
+# NAFuture of NetAppsUtilities
+if (TARGET NetAppsUtilities)
+	darling_guest_test(netapps_future ARCHS x86_64 i386 arm64)
+	foreach (arch IN ITEMS x86_64 i386 arm64)
+		if ("${arch}" IN_LIST DARLING_ARCHS)
+			add_dependencies(netapps_future_${arch} NetAppsUtilities)
+		endif()
+	endforeach()
+endif()
+
 # The functions of PhotosFormats
 if (TARGET PhotosFormats AND DARLING_ARCHS_64BIT)
 	darling_guest_test(photosformats_functions ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES UniformTypeIdentifiers)
