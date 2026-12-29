@@ -60,6 +60,7 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface ICAuthenticationState : NSObject
++ (instancetype)sharedState;
 @end
 
 __attribute__((visibility("default")))
@@ -88,6 +89,7 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface ICCloudContext : NSObject
++ (instancetype)sharedContext;
 @end
 
 __attribute__((visibility("default")))
@@ -184,6 +186,8 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface ICLocalAuthentication : NSObject
++ (void)refreshBiometricsContext;
++ (void)refreshHasPasscode;
 @end
 
 __attribute__((visibility("default")))
@@ -216,6 +220,9 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface ICNoteContext : NSObject
++ (instancetype)startSharedContextWithOptions:(NSUInteger)options;
+// nil until started.
++ (instancetype)sharedContext;
 @end
 
 __attribute__((visibility("default")))
@@ -260,6 +267,7 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface ICRemoteFileAttachmentDownloader : NSObject
++ (void)initializeDownloaderAfterDelayIfNecessary;
 @end
 
 __attribute__((visibility("default")))
@@ -288,6 +296,7 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface ICShareNotifier : NSObject
++ (void)setShareNotifierEnabled:(BOOL)enabled;
 @end
 
 __attribute__((visibility("default")))

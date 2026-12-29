@@ -16,6 +16,38 @@ static void expect(BOOL ok, const char *what)
 	}
 }
 
+@interface Fault : NSObject {
+@public
+	BOOL fault;
+}
+@end
+
+@implementation Fault
+- (BOOL)isFault
+{
+	return fault;
+}
+@end
+
+static void checkMethods(void)
+{
+	expect([ICNoteContext sharedContext] == nil, "no context before the start");
+	ICNoteContext *context = [ICNoteContext startSharedContextWithOptions:0];
+	expect(context != nil && [ICNoteContext startSharedContextWithOptions:1] == context, "start makes one context");
+	expect([ICNoteContext sharedContext] == context, "shared note context");
+	expect([ICAuthenticationState sharedState] != nil && [ICAuthenticationState sharedState] == [ICAuthenticationState sharedState], "authentication state");
+	expect([ICCloudContext sharedContext] != nil && [ICCloudContext sharedContext] == [ICCloudContext sharedContext], "cloud context");
+	[ICRemoteFileAttachmentDownloader initializeDownloaderAfterDelayIfNecessary];
+	[ICShareNotifier setShareNotifierEnabled:YES];
+	[ICLocalAuthentication refreshBiometricsContext];
+	[ICLocalAuthentication refreshHasPasscode];
+	Fault *no = [[[Fault alloc] init] autorelease];
+	Fault *yes = [[[Fault alloc] init] autorelease];
+	yes->fault = YES;
+	expect(![NSManagedObject ic_containsFaultingManagedObjects:[NSArray arrayWithObject:no]], "no faulting object");
+	expect([NSManagedObject ic_containsFaultingManagedObjects:[NSSet setWithObjects:no, yes, nil]], "a faulting object");
+}
+
 int main(void)
 {
 	@autoreleasepool {
@@ -190,6 +222,7 @@ int main(void)
 		expect([ICTagSelection superclass] == [NSObject class], "ICTagSelection superclass");
 		expect([ICUTType superclass] == [NSObject class], "ICUTType superclass");
 		expect([NotesAssistantAccountManager superclass] == [NSObject class], "NotesAssistantAccountManager superclass");
+		checkMethods();
 	}
 	return failures ? 1 : 0;
 }
