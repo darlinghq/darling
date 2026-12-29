@@ -479,6 +479,7 @@ foreach (entry IN ITEMS
 		"appkit_image_resource_capital_extension|cocotron/tests/appkit-image-resource-capital-extension.m|AppKit|DISPLAY"
 		"appkit_label_whole_pixels|cocotron/tests/appkit-label-whole-pixels.m|AppKit|DISPLAY"
 		"appkit_launch_own_event_handlers|cocotron/tests/appkit-launch-own-event-handlers.m|AppKit,CoreServices|DISPLAY"
+		"appkit_launch_events_before_run|cocotron/tests/appkit-launch-events-before-run.m|AppKit,CoreServices|DISPLAY"
 		"appkit_layer_backed_translucent_window|cocotron/tests/appkit-layer-backed-translucent-window.m|AppKit,QuartzCore|DISPLAY"
 		"appkit_mail_constants|cocotron/tests/appkit-mail-constants.m|AppKit|DISPLAY"
 		"appkit_mail_private_classes|cocotron/tests/appkit-mail-private-classes.m|AppKit,CoreGraphics|DISPLAY"
