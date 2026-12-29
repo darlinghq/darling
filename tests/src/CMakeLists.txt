@@ -5479,6 +5479,16 @@ foreach (arch IN ITEMS x86_64 i386)
 	set_tests_properties(coretext_font_feature_settings_${arch} PROPERTIES TIMEOUT 120)
 endforeach()
 
+# AudioSession re-exports AVAudioSession and AVAudioSessionInterruptionNotification from AVFAudio
+if (TARGET AudioSession)
+	darling_guest_test(audiosession_reexport ARCHS ${DARLING_ARCHS})
+	foreach (arch IN LISTS DARLING_ARCHS)
+		if (TARGET audiosession_reexport_${arch})
+			add_dependencies(audiosession_reexport_${arch} AudioSession)
+		endif()
+	endforeach()
+endif()
+
 # The Swift API of Settings (private)
 if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftSettings)
 	darling_guest_test(settings_names ARCHS ${DARLING_ARCHS_64BIT})
