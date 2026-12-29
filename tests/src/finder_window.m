@@ -196,6 +196,25 @@ int main(int argc, char **argv)
         spin();
         expect([[controller.folderURL path] isEqual: other], @"goBack: from there returns");
 
+        // Go to Folder: an absolute or a relative path of a folder is shown, a file is selected where it is
+        expect([controller goToPath: dir] && [[controller.folderURL path] isEqual: dir], @"goToPath: shows a folder");
+        spin();
+        expect([controller goToPath: @"Other"] && [[controller.folderURL path] isEqual: other],
+               @"goToPath: a relative path starts at the folder shown");
+        spin();
+        NSString *file = [other stringByAppendingPathComponent: @"file"];
+        [[NSData data] writeToFile: file atomically: NO];
+        expect([controller goToPath: file] && [[controller.folderURL path] isEqual: other],
+               @"goToPath: a file shows its folder");
+        spin();
+        [controller reloadFolder];
+        expect([controller goToPath: file] && [names(controller.selectedItems) isEqual: (@[ @"file" ])],
+               @"goToPath: and selects the file");
+        expect(![controller goToPath: [dir stringByAppendingPathComponent: @"nothing"]]
+               && [[controller.folderURL path] isEqual: other], @"goToPath: says NO for a path that is not there");
+        [[NSFileManager defaultManager] removeItemAtPath: file error: NULL];
+        [controller reloadFolder];
+
         // Opening the selection: a folder is shown in the window
         [controller goToEnclosingFolder: nil];
         spin();
