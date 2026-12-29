@@ -2058,6 +2058,10 @@ static void gli_vertex_pointer(GLIContext rend, GLint a0, GLenum a1, GLsizei a2,
 }
 static void gli_viewport(GLIContext rend, GLint a0, GLint a1, GLsizei a2, GLsizei a3) {
     int acquired = gli_enter(rend);
+    if (!acquired) {
+        gl_defer_viewport(a0, a1, a2, a3);
+        return;
+    }
     ((void (*)(GLint, GLint, GLsizei, GLsizei)) gli_host(335))(a0, a1, a2, a3);
     if (acquired == 2)
         gl_release_transient();

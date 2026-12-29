@@ -54,7 +54,7 @@ darling_guest_test(launchservices_kind_type_code ARC LIBRARIES Foundation CoreSe
 darling_guest_test(file_manager_classic_volume ARCHS i386 LIBRARIES CoreServices)
 # 68k programs for the classic launcher that need no window system (tests/m68k-classic), run through the darling of PATH
 if (DARLING_PPC)
-	foreach (fixture drvq1 gestalt68k1 macbin1 dcmp1 patchseg1 topmap1 unloadseg1 snddisp4)
+	foreach (fixture drvq1 gestalt68k1 macbin1 dcmp1 patchseg1 topmap1 unloadseg1 snddisp4 aevent1 dlgrec1 sndcalls1)
 		add_test(NAME classic_${fixture}_run COMMAND sh ${CMAKE_SOURCE_DIR}/tests/m68k-classic/run-fixture.sh
 			${fixture} ${CMAKE_CURRENT_BINARY_DIR}/m68k/${fixture})
 		set_tests_properties(classic_${fixture}_run PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
@@ -515,6 +515,7 @@ foreach (entry IN ITEMS
 		"coretext_font_book_names|cocotron/tests/coretext-font-book-names.m|CoreGraphics,CoreText|"
 		"coretext_font_collection_copy_attribute|cocotron/tests/coretext-font-collection-copy-attribute.m|CoreText|"
 		"coretext_font_compare|cocotron/tests/coretext-font-compare.m|CoreText|X86_64"
+		"coretext_font_manager_bundle_identifier|cocotron/tests/coretext-font-manager-bundle-identifier.c|CoreText,CoreFoundation|"
 		"coretext_font_for_uncovered_text|cocotron/tests/coretext-font-for-uncovered-text.c|CoreGraphics,CoreText|"
 		"coretext_font_weight_class|cocotron/tests/coretext-font-weight-class.m|CoreText|"
 		"coretext_line_kerning|cocotron/tests/coretext-line-kerning.m|CoreGraphics,CoreText|"
@@ -714,6 +715,7 @@ foreach (entry IN ITEMS
 		"appkit_light_system_font|cocotron/tests/appkit-light-system-font.m|AppKit|DISPLAY"
 		"appkit_menu_keys_empty_submenu|cocotron/tests/appkit-menu-keys-empty-submenu.m|AppKit|DISPLAY"
 		"appkit_popover_touchbar_item|cocotron/tests/appkit-popover-touchbar-item.m|AppKit|DISPLAY"
+		"appkit_image_iconref|cocotron/tests/appkit-image-iconref.m|AppKit,ApplicationServices|DISPLAY"
 		"appkit_secure_event_input|cocotron/tests/appkit-secure-event-input.m|AppKit,Carbon|DISPLAY"
 		"appkit_segmented_control_alignment|cocotron/tests/appkit-segmented-control-alignment.m|AppKit|DISPLAY"
 		"appkit_system_symbol_glyphs|cocotron/tests/appkit-system-symbol-glyphs.m|AppKit|DISPLAY"
@@ -5108,7 +5110,9 @@ endif()
 
 # OpenGL: single-buffered contexts on windows
 darling_guest_test(opengl_single_buffer DISPLAY LIBRARIES Carbon AGL OpenGL)
-darling_guest_test(opengl_single_buffer_view DISPLAY LIBRARIES AppKit OpenGL)
+darling_guest_test(opengl_single_buffer_view DISPLAY LIBRARIES AppKit OpenGL CoreFoundation)
+darling_guest_test(opengl_context_handover DISPLAY LIBRARIES Carbon AGL OpenGL)
+darling_guest_test(opengl_subwindow_follows_window DISPLAY LIBRARIES AppKit OpenGL)
 if (DARLING_PPC AND TARGET AGL_ppc)
 	darling_ppc_executable(opengl_single_buffer_ppc
 		SOURCES opengl_single_buffer.c
@@ -5118,10 +5122,20 @@ if (DARLING_PPC AND TARGET AGL_ppc)
 	add_dependencies(opengl_single_buffer_ppc_build opengl_single_buffer_ppc_ppc)
 	add_test(NAME opengl_single_buffer_ppc COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/with-display.sh ${DARLING_TEST_RUNNER}
 		"$<TARGET_PROPERTY:opengl_single_buffer_ppc_ppc,PPC_FILE>")
+	darling_ppc_executable(opengl_context_handover_ppc
+		SOURCES opengl_context_handover.c
+		START_FILE crt1.10.5
+		LIBRARIES Carbon AGL OpenGL system)
+	add_custom_target(opengl_context_handover_ppc_build ALL)
+	add_dependencies(opengl_context_handover_ppc_build opengl_context_handover_ppc_ppc)
+	add_test(NAME opengl_context_handover_ppc COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/with-display.sh ${DARLING_TEST_RUNNER}
+		"$<TARGET_PROPERTY:opengl_context_handover_ppc_ppc,PPC_FILE>")
 endif()
 # they read the window from the display, which another test must not cover meanwhile
 foreach (arch IN ITEMS x86_64 i386 ppc)
-	if (TEST opengl_single_buffer_${arch})
-		set_tests_properties(opengl_single_buffer_${arch} PROPERTIES RUN_SERIAL TRUE)
-	endif()
+	foreach (name IN ITEMS opengl_single_buffer opengl_single_buffer_view opengl_subwindow_follows_window)
+		if (TEST ${name}_${arch})
+			set_tests_properties(${name}_${arch} PROPERTIES RUN_SERIAL TRUE)
+		endif()
+	endforeach()
 endforeach()
