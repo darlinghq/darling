@@ -263,6 +263,8 @@ static void checkMethods(void)
 	ICModelAvailabilityManager *availability = [ICModelAvailabilityManager sharedInstance];
 	expect(availability != nil && availability == [ICModelAvailabilityManager sharedInstance], "model availability manager");
 	[availability fetchAndCacheAsyncAvailabilities:nil];
+	expect(![availability supportsCallTranscription], "call transcription unsupported");
+	expect(![availability supportsPrivateCloudComputeSummary], "private cloud compute summary unsupported");
 	ICWidget *widget = [ICWidget sharedWidget];
 	expect(widget != nil && widget == [ICWidget sharedWidget], "shared widget");
 	[widget setReloadsTimelinesAutomatically:YES];

@@ -45,6 +45,7 @@ Added from the list of methods that Notes was seen to call in a guest run. The n
 | `ic_objectsPassingTest:`, `ic_objectPassingTest:` (`NSArray`) | GUESS: the block of the public `NSArray` test methods; the first match or `nil` |
 | `cloudAccountArchiveName`, `localAccountArchiveName` (`ICLaunchConfiguration`) | GUESS: `nil` (no launch archive configured) |
 | `fetchAndCacheAsyncAvailabilities:` (`ICModelAvailabilityManager`) | GUESS: do nothing; argument is not dereferenced |
+| `supportsCallTranscription`, `supportsPrivateCloudComputeSummary` (`ICModelAvailabilityManager`) | GUESS: `NO` |
 | `ic_didAddObserverForContext:inScope:` (`NSObject`) | GUESS: returns `YES` if `ic_addObserver:forKeyPath:context:` registered the receiver as an observer for that context; `scope` is ignored and not dereferenced |
 | `setReloadsTimelinesAutomatically:` (`ICWidget`) | GUESS: stores a `BOOL` flag |
 | `currentReachabilityStatus`, `startNotifier` (`ICReachability`) | GUESS: returns `0` and `NO` (no network monitoring yet) |

@@ -175,6 +175,8 @@ typedef NS_ENUM(NSInteger, ICIndexState) {
 @interface ICModelAvailabilityManager : NSObject
 + (instancetype)sharedInstance;
 - (void)fetchAndCacheAsyncAvailabilities:(id)argument;
+- (BOOL)supportsCallTranscription;
+- (BOOL)supportsPrivateCloudComputeSummary;
 @end
 @interface ICNoteListSortUtilities : NSObject
 + (void)upgradeLegacySortTypeToNewSortTypeIfNecessary;

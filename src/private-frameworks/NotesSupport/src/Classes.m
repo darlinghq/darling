@@ -127,6 +127,16 @@ IC_SHARED(sharedInstance)
 {
 	(void)argument;
 }
+
+- (BOOL)supportsCallTranscription
+{
+	return NO;
+}
+
+- (BOOL)supportsPrivateCloudComputeSummary
+{
+	return NO;
+}
 @end
 
 @implementation ICNoteListSortUtilities
