@@ -19,7 +19,9 @@
 
 #import <QTKit/QTTime.h>
 #import <QTKit/QTTimeRange.h>
+#if !defined(__ppc__)
 #import "QTCMTime.h"
+#endif
 #import <limits.h>
 #import <math.h>
 #import <stdio.h>

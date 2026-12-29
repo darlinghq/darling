@@ -54,6 +54,7 @@ extern NSString *const AVAudioSessionRouteChangeNotification;
 extern NSString *const AVAudioSessionMediaServicesWereLostNotification;
 extern NSString *const AVAudioSessionMediaServicesWereResetNotification;
 extern NSString *const AVAudioSessionSilenceSecondaryAudioHintNotification;
+extern NSString *const AVAudioSessionSpatialPlaybackCapabilitiesChangedNotification;
 
 /* Notification userInfo Keys */
 extern NSString *const AVAudioSessionInterruptionTypeKey;
@@ -62,6 +63,7 @@ extern NSString *const AVAudioSessionInterruptionReasonKey;
 extern NSString *const AVAudioSessionRouteChangeReasonKey;
 extern NSString *const AVAudioSessionRouteChangePreviousRouteKey;
 extern NSString *const AVAudioSessionSilenceSecondaryAudioHintTypeKey;
+extern NSString *const AVAudioSessionSpatialAudioEnabledKey;
 
 /* Port types */
 extern NSString *const AVAudioSessionPortBuiltInMic;
@@ -147,6 +149,13 @@ extern NSString *const AVAudioSessionPolarPatternSubcardioid;
 - (NSString *)mode;
 
 - (double)sampleRate;
+- (BOOL)setPreferredSampleRate:(double)sampleRate error:(NSError **)outError;
+@property (readonly) double preferredSampleRate;
+@property (readonly) NSTimeInterval inputLatency;
+@property (readonly) NSTimeInterval outputLatency;
+@property (readonly) NSTimeInterval IOBufferDuration;
+- (BOOL)setPreferredIOBufferDuration:(NSTimeInterval)duration error:(NSError **)outError;
+@property (readonly) NSTimeInterval preferredIOBufferDuration;
 - (NSInteger)inputNumberOfChannels;
 - (NSInteger)outputNumberOfChannels;
 

@@ -1,0 +1,5 @@
+module NotesEditor {
+	header "NotesEditor/NotesEditor.h"
+	header "NotesEditor/NotesEditorSwiftTypes.h"
+	export *
+}

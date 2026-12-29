@@ -27,6 +27,8 @@ NS_ASSUME_NONNULL_BEGIN
 {
 @private
     MKMapItemIdentifier *_mapItemIdentifier;
+    id _place;
+    MKMapItem *_mapItem;
     BOOL _cancelled;
     BOOL _loading;
 }

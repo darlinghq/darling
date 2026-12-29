@@ -12,9 +12,14 @@ int main(void)
     @autoreleasepool {
         UNUserNotificationCenter *center = [UNUserNotificationCenter currentNotificationCenter];
         __block int calls = 0;
-        __block BOOL sawError = NO;
-        [center setBadgeCount:3 withCompletionHandler:^(NSError *error) { calls++; sawError = error != nil; }];
-        BOOL synchronous = calls != 0;
+        __block BOOL returned = NO;
+        __block BOOL sawError = NO, synchronous = NO;
+        [center setBadgeCount:3 withCompletionHandler:^(NSError *error) {
+            synchronous = [NSThread isMainThread] && !returned;
+            sawError = error != nil;
+            calls++;
+        }];
+        returned = YES;
         [center setBadgeCount:0 withCompletionHandler:nil];
         NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:5];
         while (calls == 0 && [deadline timeIntervalSinceNow] > 0)

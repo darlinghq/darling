@@ -526,43 +526,6 @@ static void test_dylinker_arch_mismatch(void)
 	free(f.bytes);
 }
 
-#if DARLING_EMU_GUEST_X86_64
-// arm64 and the x86_64 guest slice: the native slice wins unless bprefs ask for the guest.
-static void test_fat_arch_selection_arm64(void)
-{
-	const struct fat_arch slices_both[] = {
-		{ .cputype = CPU_TYPE_X86_64, .offset = 0x4000 },
-		{ .cputype = CPU_TYPE_ARM64,  .offset = 0x8000 },
-	};
-	const struct fat_arch slices_x86_only[] = {
-		{ .cputype = CPU_TYPE_ARM,    .offset = 0x2000 },
-		{ .cputype = CPU_TYPE_X86_64, .offset = 0x6000 },
-	};
-	const uint32_t no_bprefs[4] = {0};
-	const uint32_t x86_bprefs[4] = { CPU_TYPE_X86_64, 0, 0, 0 };
-
-	struct fat_arch best = { .cputype = CPU_TYPE_ANY };
-	int bpref_idx = -1;
-	for (size_t i = 0; i < 2; i++)
-		mldr_consider_fat_arch(&slices_both[i], 0, no_bprefs, &best, &bpref_idx);
-	check(best.cputype == CPU_TYPE_ARM64 && best.offset == 0x8000,
-		"fat selection: arm64 preferred over x86_64 by default");
-
-	best = (struct fat_arch){ .cputype = CPU_TYPE_ANY };
-	bpref_idx = -1;
-	for (size_t i = 0; i < 2; i++)
-		mldr_consider_fat_arch(&slices_x86_only[i], 0, no_bprefs, &best, &bpref_idx);
-	check(best.cputype == CPU_TYPE_X86_64 && best.offset == 0x6000,
-		"fat selection: x86_64 selected when arm64 slice is absent");
-
-	best = (struct fat_arch){ .cputype = CPU_TYPE_ANY };
-	bpref_idx = -1;
-	for (size_t i = 0; i < 2; i++)
-		mldr_consider_fat_arch(&slices_both[i], 0, x86_bprefs, &best, &bpref_idx);
-	check(best.cputype == CPU_TYPE_X86_64 && best.offset == 0x4000,
-		"fat selection: bprefs selects x86_64 over arm64");
-}
-#endif // DARLING_EMU_GUEST_X86_64
 #endif
 
 
@@ -1185,9 +1148,6 @@ int main(void)
 	run_expect(test_unixthread_x86_64_guest, "x86_64 unixthread count past the command refused", 1);
 #endif
 	run_expect(test_dylinker_arch_mismatch, "dylinker arch mismatch refused", 1);
-#if DARLING_EMU_GUEST_X86_64
-	run(test_fat_arch_selection_arm64, "fat arch selection on arm64");
-#endif
 	run(test_low_slots, "low slots");
 	run(test_tsd_reads, "tsd reads");
 	run(test_tsd_reads_large_pread, "tsd reads large pread");

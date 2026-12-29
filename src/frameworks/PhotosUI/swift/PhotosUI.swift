@@ -18,8 +18,8 @@
 */
 
 // The Swift API of the photo picker over the Objective-C classes, following Apple's public PhotosUI
-// documentation. Darling has no photo library browser: a presented picker finishes with no results, the
-// outcome of a cancelled one.
+// documentation, for both frameworks. Darling has no photo library: the picker of the UIKit framework finishes with no
+// results, the outcome of a cancelled one, and the one of the macOS framework lists files.
 
 @_exported import PhotosUI // Clang module
 import Foundation
@@ -61,7 +61,14 @@ public struct PHPickerConfiguration: Sendable {
         case continuousAndOrdered
     }
 
-    let object: __PHPickerConfiguration
+    // Copied before each change, so that the structure is a value.
+    private(set) var object: __PHPickerConfiguration
+
+    private mutating func change(_ body: (__PHPickerConfiguration) -> Void) {
+        let copy = object.copy() as! __PHPickerConfiguration
+        body(copy)
+        object = copy
+    }
 
     public init() {
         object = __PHPickerConfiguration()
@@ -75,42 +82,42 @@ public struct PHPickerConfiguration: Sendable {
 
     public var preferredAssetRepresentationMode: AssetRepresentationMode {
         get { AssetRepresentationMode(rawValue: object.preferredAssetRepresentationMode.rawValue) ?? .automatic }
-        set { object.preferredAssetRepresentationMode = .init(rawValue: newValue.rawValue)! }
+        set { change { $0.preferredAssetRepresentationMode = .init(rawValue: newValue.rawValue)! } }
     }
 
     public var selection: Selection {
         get { Selection(rawValue: object.selection.rawValue) ?? .default }
-        set { object.selection = .init(rawValue: newValue.rawValue)! }
+        set { change { $0.selection = .init(rawValue: newValue.rawValue)! } }
     }
 
     public var selectionLimit: Int {
         get { object.selectionLimit }
-        set { object.selectionLimit = newValue }
+        set { change { $0.selectionLimit = newValue } }
     }
 
     public var filter: PHPickerFilter? {
         get { object.filter.map { PHPickerFilter($0) } }
-        set { object.filter = newValue?.object }
+        set { change { $0.filter = newValue?.object } }
     }
 
     public var preselectedAssetIdentifiers: [String] {
         get { object.preselectedAssetIdentifiers }
-        set { object.preselectedAssetIdentifiers = newValue }
+        set { change { $0.preselectedAssetIdentifiers = newValue } }
     }
 
     public var mode: PHPickerMode {
         get { PHPickerMode(rawValue: object.mode.rawValue) }
-        set { object.mode = .init(rawValue: newValue.rawValue)! }
+        set { change { $0.mode = .init(rawValue: newValue.rawValue)! } }
     }
 
     public var edgesWithoutContentMargins: NSDirectionalRectEdge {
         get { object.edgesWithoutContentMargins }
-        set { object.edgesWithoutContentMargins = newValue }
+        set { change { $0.edgesWithoutContentMargins = newValue } }
     }
 
     public var disabledCapabilities: PHPickerCapabilities {
         get { object.disabledCapabilities }
-        set { object.disabledCapabilities = newValue }
+        set { change { $0.disabledCapabilities = newValue } }
     }
 }
 

@@ -147,6 +147,9 @@ CM_EXPORT OSStatus CMSampleBufferCreateCopyWithNewTiming(CFAllocatorRef allocato
 	CMItemCount numSampleTimingEntries, const CMSampleTimingInfo *sampleTimingArray,
 	CF_RETURNS_RETAINED CMSampleBufferRef *sampleBufferOut)
 	CF_SWIFT_NAME(CMSampleBufferCreateCopyWithNewTiming(allocator:sampleBuffer:sampleTimingEntryCount:sampleTimingArray:sampleBufferOut:));
+CM_EXPORT OSStatus CMSampleBufferCopySampleBufferForRange(CFAllocatorRef allocator, CMSampleBufferRef sbuf,
+	CFRange sampleRange, CF_RETURNS_RETAINED CMSampleBufferRef *sampleBufferOut)
+	CF_SWIFT_NAME(CMSampleBufferCopySampleBufferForRange(allocator:sampleBuffer:sampleRange:sampleBufferOut:));
 CM_EXPORT OSStatus CMSampleBufferCreateForImageBuffer(CFAllocatorRef allocator, CVImageBufferRef imageBuffer,
 	Boolean dataReady, CMSampleBufferMakeDataReadyCallback makeDataReadyCallback, void *makeDataReadyRefcon,
 	CMVideoFormatDescriptionRef formatDescription, const CMSampleTimingInfo *sampleTiming,

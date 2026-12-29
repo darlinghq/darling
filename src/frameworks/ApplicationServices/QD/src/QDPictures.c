@@ -425,6 +425,47 @@ static Boolean quicktime_image(struct reader *r, struct QDPort *port, const stru
 	return ok;
 }
 
+/* Passes over an operation that draws nothing here, by the data size that the table of picture opcodes gives it (Imaging With
+   QuickDraw, appendix A, "Picture Opcodes"): the reserved opcodes, which a later system or another program may have written, and
+   the state of text and highlighting that is not implemented (PnLocHFrac, ChExtra, HiliteMode, HiliteColor, lineJustify,
+   glyphState). Opcodes $0017 to $0019 have no size in the table. False for an opcode that this does not know how to pass over. */
+static bool pass_over(struct reader *r, unsigned op)
+{
+	uint32_t n;
+
+	if (op == 0x001C || (op >= 0x003D && op <= 0x003F) || (op >= 0x004D && op <= 0x004F) || (op >= 0x005D && op <= 0x005F)
+		|| (op >= 0x007D && op <= 0x007F) || (op >= 0x008D && op <= 0x008F) || (op >= 0x00B0 && op <= 0x00CF)
+		|| (op >= 0x8000 && op <= 0x80FF))
+		n = 0;
+	else if (op == 0x0015 || op == 0x0016)
+		n = 2;
+	else if (op >= 0x006D && op <= 0x006F)
+		n = 4;
+	else if (op == 0x001D)
+		n = 6;
+	else if ((op >= 0x0035 && op <= 0x0037) || (op >= 0x0045 && op <= 0x0047) || (op >= 0x0055 && op <= 0x0057))
+		n = 8;
+	else if (op >= 0x0065 && op <= 0x0067)
+		n = 12;
+	else if ((op >= 0x0024 && op <= 0x0027) || (op >= 0x002D && op <= 0x002F) || (op >= 0x0092 && op <= 0x0097)
+		|| (op >= 0x009C && op <= 0x009F) || (op >= 0x00A2 && op <= 0x00AF))
+		n = u16(r);
+	else if ((op >= 0x0075 && op <= 0x0077) || (op >= 0x0085 && op <= 0x0087)) {
+		/* a polygon or a region: its size counts the size word */
+		n = u16(r);
+		if (n < 2)
+			return false;
+		n -= 2;
+	} else if ((op >= 0x00D0 && op <= 0x00FE) || (op >= 0x8100 && op <= 0x81FF) || (op >= 0x8202 && op <= 0xFFFF))
+		n = u32(r);
+	else if (op >= 0x0100 && op <= 0x7FFF && op != 0x02FF && op != 0x0C00)
+		n = 2 * (op >> 8);
+	else
+		return false;
+	skip(r, n);
+	return !r->bad;
+}
+
 static QDErr play(const uint8_t *data, size_t size, const Rect *dstRect)
 {
 	struct QDPort *port = PORT_FROM(gCurrentPort);
@@ -618,7 +659,9 @@ static QDErr play(const uint8_t *data, size_t size, const Rect *dstRect)
 				if (op == 0x8200) return noErr;
 				break;
 			default:
-				return kQDPictUnsupportedOpcode;
+				if (!pass_over(&r, op))
+					return kQDPictUnsupportedOpcode;
+				break;
 		}
 	}
 	return kQDPictUnsupportedOpcode;

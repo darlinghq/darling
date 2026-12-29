@@ -45,7 +45,7 @@ AArch64 system calls of each kind the backend forwards: extended attributes,
 and ioctl requests, inotify, timer descriptors and POSIX timers, identity,
 limits and scheduling, memory locking, `mincore` and `mremap`, System V shared
 memory, semaphores and messages, `sendmmsg` and `recvmmsg`, a new process with
-`clone` and `waitid`, and the calls that fail by design. Compile it with
+`clone` and `waitid`, `rt_sigtimedwait`, and the calls that fail by design. Compile it with
 `clang -target arm64-apple-macos11 -ffreestanding -fno-builtin -nostdlib -O1 -c`,
 link it with `"$ld64" -arch arm64 -static -e __start -platform_version macos 11.0 11.0`,
 sign it and run it from the prefix. Expect `PASS` and status 0; it exits with
@@ -120,6 +120,28 @@ Use the static smoke commands with `dynarmic-sigsuspend-guest.S` to test
 signal delivery during a mask change. It checks pending SIGUSR1, timer-driven
 SIGALRM, and the original mask in both the handler frame and the resumed guest.
 Expect status 57.
+
+`dynarmic-single-step-guest.c` is built like `dynarmic-linux-syscalls-guest.c`.
+It steps through code the way darlingserver asks for it when a debugger sets
+`MDSCR_EL1.SS`: a signal handler returns with PSTATE.SS (bit 21) in the saved
+`pstate`, one instruction runs, and SIGTRAP with `TRAP_TRACE` follows. It checks
+the address after each step over an ordinary instruction, a branch, a load and
+a system call, and that a breakpoint and a faulting load do not count as a step.
+Prints `PASS` and exits 0, or exits with the number of the failed check.
+
+`dynarmic-debug-registers-guest.c` is built the same way and reports the same
+way. It arms breakpoint and watchpoint registers as darlingserver does for
+`ARM_DEBUG_STATE64`: a signal handler returns with bit 27 in the saved `pstate`
+and the registers in a record of Darling's own. While they are armed, the thread
+runs one instruction at a time and its accesses are compared before each one
+(about 0.05 microseconds per instruction). Memory that system calls read or
+write is not compared, and neither is anything while SIGTRAP is blocked. A signal
+handler starts without the registers; darling-xnu gives them back to the handlers
+of the program. The guest test also runs `LDAXR`/`STLXR` loops and `CASAL`: a loop
+on memory that isn't watched ends as usual, but one whose lock word is watched
+starts again after every hit until the register is disarmed, because the return
+from the exception loses the exclusive state, as `ERET` does on a processor. The
+same goes for a debugger that single-steps every instruction of such a loop.
 
 The probes cover delivery at guest execution boundaries and return from
 handlers. Guest syscall restart behavior under signals and other realtime
@@ -221,6 +243,8 @@ uses for its thread waits:
 - The `EINVAL` of an empty bit set or a malformed timeout, and the `ENOSYS` of
   `FUTEX_CLOCK_REALTIME` on a wake.
 - The relative timeout of `FUTEX_WAIT`.
+- Signal handlers with `SA_RESTART`: they end a wait with a timeout (`EINTR`),
+  and one without starts again.
 
 ## Host functions by name
 
@@ -447,9 +471,10 @@ files through links that the programs leave next to the records
 (`<cache UUID>-100000c.file`). It translates all files of a cache when one of
 them has no translations of this backend build, when its record has grown by
 more than a fifth since they were made, or when the cache file was written
-again. It does nothing with less than 2 GiB of free space on the disk. Afterwards
-it removes what other backend builds made from the same cache files, except
-for files that a process still has mapped.
+again. It does nothing with less than 2 GiB of free space on the disk. Before
+that it removes what other backend builds made, so only one build's translations
+stay. A running process of another build keeps the files it has mapped; when it
+maps a cache later, it translates what it runs.
 
 The server stops it after 15 minutes or at 1.5 GiB of memory, and it ends with
 the server. A stopped update leaves no half file behind that a program would

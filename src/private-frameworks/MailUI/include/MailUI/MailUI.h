@@ -259,6 +259,12 @@ MAILUI_EXPORT @interface MUIAppleIntelligenceOnboardingWindowController : NSWind
 MAILUI_EXPORT @interface MUIAttachmentInfo : MSAttachmentInfo @end
 MAILUI_EXPORT @interface MUICollectionCellView : NSView @end
 MAILUI_EXPORT @interface MUICollectionView : NSView @end
+@interface MUICollectionView (Layout)
+- (BOOL)_tryToEncapsulateSubtreeLayout;
+@end
+@interface MUIFlagIconFactory (Icon)
++ (NSImage *)iconForFlag:(NSInteger)flag;
+@end
 MAILUI_EXPORT @interface MUIMenuItem : NSMenuItem @end
 MAILUI_EXPORT @interface MUIMessageListTableCellView : NSTableCellView @end
 MAILUI_EXPORT @interface MUIResultSuggestion : MUISearchSuggestion @end

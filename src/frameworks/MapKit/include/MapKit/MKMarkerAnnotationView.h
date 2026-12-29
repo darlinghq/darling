@@ -27,7 +27,7 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-// Holds the marker's configuration. It does not draw a marker.
+// Draws a balloon with a glyph. The map view draws the title below it, but not the subtitle. Nothing is animated.
 @interface MKMarkerAnnotationView : MKAnnotationView
 {
 @private
@@ -36,6 +36,9 @@ NS_ASSUME_NONNULL_BEGIN
     MKPlatformImage *_glyphImage;
     MKPlatformColor *_glyphTintColor;
     MKPlatformImage *_selectedGlyphImage;
+    MKPlatformImage *_tintedGlyph;
+    CGSize _tintedGlyphSize;
+    CGFloat _tintedGlyphScale;
     MKFeatureVisibility _titleVisibility;
     MKFeatureVisibility _subtitleVisibility;
     BOOL _animatesWhenAdded;

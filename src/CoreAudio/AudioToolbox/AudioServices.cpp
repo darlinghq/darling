@@ -18,6 +18,7 @@
 */
 
 #include <AudioToolbox/AudioServices.h>
+#include <CoreAudio/CoreAudioTypes.h>
 #include <Block.h>
 #include <dispatch/dispatch.h>
 
@@ -94,4 +95,11 @@ OSStatus AudioServicesGetProperty(AudioServicesPropertyID inPropertyID, UInt32 i
 OSStatus AudioServicesSetProperty(AudioServicesPropertyID inPropertyID, UInt32 inSpecifierSize, const void *inSpecifier, UInt32 inPropertyDataSize, const void *inPropertyData)
 {
     return kAudioServicesUnsupportedPropertyError;
+}
+
+// Not in the public headers, so its parameters are unknown and none is read.
+// GUESS: the result is an OSStatus. Darling has no spatializer to configure, so no mode can be set.
+extern "C" OSStatus AudioSetSpatializationMode(void)
+{
+    return kAudio_UnimplementedError;
 }

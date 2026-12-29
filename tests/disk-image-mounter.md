@@ -86,7 +86,7 @@ Observed on macOS 10.14.4 (18E2034) with `UTTypeCreateAllIdentifiersForTag`, `UT
 | `com.apple.disk-image-smi` | smi | | Self-Mounting Disk Image |
 | `com.apple.disk-image-raw` | | hdrv, DDim, devr | Generic Disk Image |
 
-`.dsk` and `.image` have no type there and no handler. Darling declares `org.darlinghq.disk-image-classic` for
+`.dsk`, `.image`, `.2mg`, `.2img` and `.hdv` have no type there and no handler. Darling declares `org.darlinghq.disk-image-classic` for
 them, claimed with the rank `DarlingFallback`: every other application claiming these extensions comes first.
 An application of the platform comes before a user's application whatever the ranks, on macOS too (a user's
 application claiming `img` with rank Owner does not take it from DiskImageMounter).
