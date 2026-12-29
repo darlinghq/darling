@@ -100,16 +100,19 @@ static enum cfm_resfork_status fake_open_resource_file(void *ctx, const char *pa
 static struct {
 	unsigned calls;
 	char path[TMP_PATH];
-	const struct cfm_file *file;
+	int has_file, wrapped;
 	const struct cfm_host *host;
 	int result;
 } cl;
 
-int classic_launch(const char *path, const struct cfm_file *file, const struct cfm_host *host, FILE *err)
+int classic_launch(const char *path, const struct cfm_file *file, const struct cfm_host *host, FILE *err,
+	struct classic_ppc_range *ppc)
 {
+	(void)ppc;
 	cl.calls++;
 	snprintf(cl.path, sizeof cl.path, "%s", path);
-	cl.file = file;
+	cl.has_file = file != NULL;
+	cl.wrapped = file && file->wrapped;
 	cl.host = host;
 	if (cl.result != CLASSIC_LAUNCH_NOT_CLASSIC)
 		fprintf(err, "classic: %s\n", path);
@@ -423,7 +426,7 @@ static void test_classic_handoff(void)
 	tmp_write("empty", NULL, 0, path);
 	cl.result = 7;
 	CHECK("an empty data fork goes to the classic back end, with the path and the host, and its status is the exit status",
-		run(path, &h) == 7 && cl.calls == 1 && strcmp(cl.path, path) == 0 && cl.file == NULL && cl.host == &h && said("classic: "));
+		run(path, &h) == 7 && cl.calls == 1 && strcmp(cl.path, path) == 0 && !cl.has_file && cl.host == &h && said("classic: "));
 	CHECK("nothing of the PEF path ran", call_count == 0 && rf.calls == 0);
 	cl.result = CLASSIC_EXIT_RUN_LOOP_PENDING;
 	CHECK("a pending run loop's status passes through", run(path, &h) == CLASSIC_EXIT_RUN_LOOP_PENDING && cl.calls == 2);
@@ -434,7 +437,7 @@ static void test_classic_handoff(void)
 	tmp_write("text", text, sizeof text, path);
 	cl.result = 9;
 	CHECK("a file that is not a container goes to the back end too", run(path, &h) == 9 && cl.calls == 4
-		&& strcmp(cl.path, path) == 0 && cl.file == NULL);
+		&& strcmp(cl.path, path) == 0 && !cl.has_file);
 	cl.result = CLASSIC_LAUNCH_NOT_CLASSIC;
 	CHECK("and fails as before when the back end does not take it", run(path, &h) == 1 && cl.calls == 5
 		&& said("neither a PEF container nor a MacBinary file"));
@@ -445,7 +448,7 @@ static void test_classic_handoff(void)
 
 	tmp_write("nopef.bin", wrapped, tmp_macbinary(wrapped, text, sizeof text), path);
 	CHECK("a MacBinary file whose data fork is not a container is offered to the back end with its unwrapped forks, then refused by libpef",
-		run(path, &h) == 1 && cl.calls == 6 && cl.file != NULL && cl.file->wrapped && said(path) && !said("classic:"));
+		run(path, &h) == 1 && cl.calls == 6 && cl.has_file && cl.wrapped && said(path) && !said("classic:"));
 	CHECK("none of them ran anything", call_count == 0);
 }
 

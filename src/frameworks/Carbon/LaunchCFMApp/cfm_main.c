@@ -96,7 +96,8 @@ void cfm_main_set_fragments(struct cfm_fragments *fragments)
 int cfm_main(int argc, char **argv, const struct cfm_host *host, FILE *err)
 {
 	const char *path, *base;
-	struct cfm_file file;
+	struct cfm_file file, container;
+	struct classic_ppc_range ppc = { 0 };
 	struct cfm_fragment fragment;
 	struct cfm_error e;
 	char msg[200], sysmsg[200];
@@ -136,17 +137,29 @@ int cfm_main(int argc, char **argv, const struct cfm_host *host, FILE *err)
 	/* a regular file whose data fork is not a PEF container (a classic CODE application's is empty, bare or in MacBinary) goes to
 	   the classic back end's kind check. A PEF container, CFM-68K ones included, stays here. */
 	if (!loaded || !is_pef(&file)) {
-		status = classic_launch(path, loaded ? &file : NULL, host, err);
+		status = classic_launch(path, loaded ? &file : NULL, host, err, &ppc);
 		if (status != CLASSIC_LAUNCH_NOT_CLASSIC) {
 			/* the classic back end ends with this status when it could not prepare the program or had to stop it */
 			failed = status == CLASSIC_EXIT_FAILURE;
 			return status;
 		}
-		if (!loaded)
+		/* The strict reader released a bare non-PEF file. Only a data-fork application needs it back. */
+		if (!loaded && (!ppc.found || !cfm_file_load_application(path, host, &file, msg, sizeof msg)))
 			return fail(err, path, msg);
 	}
+	container = file;
+	if (ppc.found) {
+		/* Keep the complete file for resource and screen setup. Only the selected bytes belong to the PEF. */
+		if (ppc.offset >= file.length || ppc.length > file.length - ppc.offset)
+			return fail(err, path, "cfrg 0 application outside the data fork");
+		container.data += ppc.offset;
+		container.address += ppc.offset;
+		container.length = ppc.length ? ppc.length : file.length - ppc.offset;
+		if (container.length < 12 || memcmp(container.data, "Joy!peffpwpc", 12) != 0)
+			return fail(err, path, "cfrg 0 application is not a PowerPC PEF");
+	}
 	/* a container that cannot be read is refused before its resource fork is opened */
-	if (!readable(&file) && cfm_prepare(file.data, file.length, host, &fragment, &e) != CFM_OK)
+	if (!readable(&container) && cfm_prepare(container.data, container.length, host, &fragment, &e) != CFM_OK)
 		return fail_error(err, path, &e);
 	switch (cfm_resfork_open(path, &file, host, msg, sizeof msg)) {
 	case CFM_RESFORK_FAILED:
@@ -161,14 +174,14 @@ int cfm_main(int argc, char **argv, const struct cfm_host *host, FILE *err)
 		break;
 	}
 	/* before the imports are bound: the heap decides what the program's Memory Manager routines are */
-	set_partition(&file, host, path);
-	if (cfm_prepare(file.data, file.length, host, &fragment, &e) != CFM_OK)
+	set_partition(&container, host, path);
+	if (cfm_prepare(container.data, container.length, host, &fragment, &e) != CFM_OK)
 		return fail_error(err, path, &e);
 	if (!host->map(host->ctx, CFM_PAGE_SIZE, &block, &block_address))
 		return fail(err, path, "cannot map memory for the fragment initialization block");
 	base = strrchr(path, '/');
-	cfm_init_block_fill(block, block_address, file.address, (uint32_t)file.length, base != NULL ? base + 1 : path);
-	if (!imports_carbonlib(&file) && host->find_routine != NULL) {
+	cfm_init_block_fill(block, block_address, container.address, (uint32_t)container.length, base != NULL ? base + 1 : path);
+	if (!imports_carbonlib(&container) && host->find_routine != NULL) {
 		void (*classic_dialogs)(uint8_t) = (void (*)(uint8_t))host->find_routine(host->ctx, "_HIDialogsSetClassicProgram");
 
 		if (classic_dialogs != NULL)
@@ -183,12 +196,12 @@ int cfm_main(int argc, char **argv, const struct cfm_host *host, FILE *err)
 		failed = 1;
 		return 1;
 	}
-	classic_process_screen(path, &file, host, imports_carbonlib(&file));
+	classic_process_screen(path, &file, host, imports_carbonlib(&container));
 	cfm_host_window_ports_on_screen(host);
 	cfm_host_classic_pixels(host);
 	/* the program is one of the process's fragment connections: programs find their own with GetDiskFragment to look up what
 	   they export */
-	if (program_table != NULL && !cfm_fragments_add_program(program_table, &fragment, file.data, (uint32_t)file.length))
+	if (program_table != NULL && !cfm_fragments_add_program(program_table, &fragment, container.data, (uint32_t)container.length))
 		return fail(err, path, "no memory for the connection to the program");
 	if (cfm_run(&fragment, host, block_address, &result, &e) != CFM_OK)
 		return fail_error(err, path, &e);
