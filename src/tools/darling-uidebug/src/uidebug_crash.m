@@ -1,4 +1,22 @@
-// Made by Lê Đình Quốc Hưng @bobbyshop-vui
+/*
+This file is part of Darling.
+
+Made by Lê Đình Quốc Hưng @bobbyshop-vui
+
+Darling is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+Darling is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with Darling.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
 // crashlog and watchdog: off unless DARLING_UIDEBUG_CRASHLOG / DARLING_UIDEBUG_WATCHDOG is set or the `crashlog` command is used.
 //  - Fatal signals (SIGSEGV, SIGBUS, SIGILL, SIGABRT, SIGFPE) and uncaught NSExceptions write a log with the backtrace of every
 //    thread, the window/view state, and the recent trace lines. The signal handler itself only calls write(), open(), backtrace()

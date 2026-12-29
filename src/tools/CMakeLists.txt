@@ -39,6 +39,8 @@ if (COMPONENT_gui)
 	target_link_libraries(open CoreServices Foundation AppKit)
 	install(TARGETS open DESTINATION libexec/darling/usr/bin)
 
-	# libdarlinguidebug and darling-uidebug: opt-in inspector for AppKit applications
-	add_subdirectory(darling-uidebug)
+	# libdarlinguidebug and darling-uidebug: an inspector for AppKit applications, for developers
+	if (DARLING_BUILD_UIDEBUG)
+		add_subdirectory(darling-uidebug)
+	endif()
 endif()

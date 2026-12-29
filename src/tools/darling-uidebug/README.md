@@ -7,6 +7,11 @@ when I pressed it" and "why did the application freeze or crash".
 It uses only public AppKit, Foundation, QuartzCore, CoreGraphics and ImageIO APIs and the public
 Objective-C runtime. It works for any application. It does nothing unless it is switched on.
 
+## Building
+
+The tool is for developers and is not built by default. Configure Darling with
+`-DDARLING_BUILD_UIDEBUG=ON` to build and install it with the `gui` component.
+
 ## Parts
 
 | Part | Installed as | Role |

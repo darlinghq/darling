@@ -1,4 +1,22 @@
-// Made by Lê Đình Quốc Hưng @bobbyshop-vui
+/*
+This file is part of Darling.
+
+Made by Lê Đình Quốc Hưng @bobbyshop-vui
+
+Darling is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+Darling is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License
+along with Darling.  If not, see <http://www.gnu.org/licenses/>.
+*/
+
 // The snap command: renders a window two independent ways and compares them.
 //  1. The view way: -[NSView cacheDisplayInRect:toBitmapImageRep:] on the window's frame view. It runs the drawing code
 //     of the views and does not involve the window system or the compositor.
