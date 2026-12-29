@@ -131,3 +131,16 @@ DARLING_STUB_CLASS_OF(HUWallpaperPickerInlineViewController, UICollectionViewCon
 DARLING_STUB_SUBCLASS(HUWallpaperPickerViewController, HUTableViewController)
 DARLING_STUB_CLASS_OF(HUWallpaperThumbnailCell, UITableViewCell)
 DARLING_STUB_CLASS_OF(HUWallpaperView, UIImageView)
+
+/* QUIRK: private +[UIColor hf_keyColor] returns systemOrangeColor.
+ * Evidence: Darling arm64 runtime observation (macOS 26 binary, no shared cache;
+ * not yet directly measured on macOS 26). Category placement (HomeUI vs Home) and
+ * color value are GUESS; tested by homeui_framework (testCategories). */
+@implementation UIColor (HFAdditions)
+
++ (UIColor *)hf_keyColor
+{
+	return [UIColor systemOrangeColor];
+}
+
+@end

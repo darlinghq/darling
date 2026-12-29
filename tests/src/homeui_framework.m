@@ -11,6 +11,7 @@
 #include <math.h>
 #include <objc/runtime.h>
 #include <stdio.h>
+#include <string.h>
 
 // For a framework of ours that was built on a Mac: ROOT is its folder.
 #ifndef ROOT
@@ -149,6 +150,24 @@ static void testSizes(void)
 	}
 }
 
+#ifdef DARLING
+// Not yet directly measured on macOS 26; verifies HomeUI attaches +[UIColor hf_keyColor] and returns a UIColor.
+static void testCategories(void)
+{
+	Class colorClass = objc_getClass("UIColor");
+	SEL sel = sel_registerName("hf_keyColor");
+	Method m = colorClass ? class_getClassMethod(colorClass, sel) : NULL;
+	expect(m != NULL && [colorClass respondsToSelector:sel], "UIColor respondsToSelector:hf_keyColor");
+	if (m) {
+		Dl_info info = { 0 };
+		expect(dladdr((const void *)method_getImplementation(m), &info) && info.dli_fname && strstr(info.dli_fname, "HomeUI.framework/"),
+			"UIColor hf_keyColor IMP originates from HomeUI");
+		id keyColor = [colorClass performSelector:sel];
+		expect(keyColor != nil && [keyColor isKindOfClass:colorClass], "UIColor hf_keyColor returns UIColor");
+	}
+}
+#endif
+
 int main(void)
 {
 	setvbuf(stdout, NULL, _IONBF, 0);
@@ -161,6 +180,9 @@ int main(void)
 		testNames();
 		testFunctions();
 		testSizes();
+#ifdef DARLING
+		testCategories();
+#endif
 	}
 	puts(failures ? "FAILED" : "PASS");
 	return failures != 0;
