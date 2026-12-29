@@ -27,6 +27,8 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #import <Foundation/NSBundle.h>
 #import <Foundation/NSDictionary.h>
 #import <Foundation/NSSet.h>
+#include <limits.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #import <Foundation/NSAutoreleasePool.h>
 #import "LSDatabase.h"
@@ -746,6 +748,21 @@ static Boolean extensionIsPackageLocked(FMDatabase* db, NSString* extension)
 	return [known boolValue];
 }
 
+// QUIRK: a directory whose name has an extension is a package when it holds Contents/PkgInfo, a file of at least 8
+// bytes (its size is that of a type and a creator code). The extension need not be known, and the bytes do not matter.
+// Without an extension, with a shorter file, or with PkgInfo in another place it is not one.
+// Not documented. Evidence: black-box observation on Mac OS X 10.14.4 (tier 2).
+// Test: launchservices_item_info_package (the *.vdunk entries).
+static Boolean directoryHasPkgInfo(NSString* path)
+{
+	char file[PATH_MAX];
+	struct stat st;
+
+	if (![[path stringByAppendingPathComponent: @"Contents/PkgInfo"] getFileSystemRepresentation: file maxLength: sizeof(file)])
+		return false;
+	return stat(file, &st) == 0 && S_ISREG(st.st_mode) && st.st_size >= 8;
+}
+
 __attribute__((visibility("hidden")))
 Boolean _LSDirectoryIsPackage(CFURLRef url)
 {
@@ -771,6 +788,8 @@ Boolean _LSDirectoryIsPackage(CFURLRef url)
 		// Outside the database block: the type queries below take the database themselves.
 		if (!result)
 			result = [mainBundlePackageExtensions() containsObject: [extension lowercaseString]];
+		if (!result)
+			result = directoryHasPkgInfo(path);
 	}
 	[pool drain];
 	return result;
