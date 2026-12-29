@@ -3904,6 +3904,16 @@ if ("i386" IN_LIST DARLING_ARCHS)
 	darling_guest_test(sound_manager_compressed_header ARCHS i386 LIBRARIES Carbon CoreFoundation AudioToolbox)
 	darling_guest_test(sound_manager_mace ARCHS i386 LIBRARIES Carbon CoreFoundation AudioToolbox)
 	darling_guest_test(sound_manager_qdesign ARCHS i386 LIBRARIES Carbon CoreFoundation AudioToolbox)
+	# the samples of a sound are read when they are played: a helper library hands the output unit's render callback to the test
+	if ("i386" IN_LIST DARLING_ARCHS)
+		set(DARLING_LIB_ARCHS i386)
+		set(DYLIB_INSTALL_NAME "@executable_path/libsound_manager_live_buffer_device.dylib")
+		add_darling_library(sound_manager_live_buffer_device ${CMAKE_CURRENT_LIST_DIR}/sound_manager_live_buffer_device.c)
+		target_link_libraries(sound_manager_live_buffer_device system AudioToolbox)
+		unset(DYLIB_INSTALL_NAME)
+		unset(DARLING_LIB_ARCHS)
+		darling_guest_test(sound_manager_live_buffer ARCHS i386 LIBRARIES Carbon AudioToolbox sound_manager_live_buffer_device)
+	endif()
 endif()
 
 # ScreenCaptureKit: a new configuration while an output is busy
