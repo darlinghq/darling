@@ -98,10 +98,10 @@ struct MenuItem
 
 struct OpaqueMenuRef
 {
+	CFRuntimeBase base;
 #if !__LP64__
 	struct OpaqueControlRef* contentView;
 #endif
-	CFRuntimeBase base;
 	MenuID menuID;
 	MenuAttributes attributes;
 	CFStringRef title;

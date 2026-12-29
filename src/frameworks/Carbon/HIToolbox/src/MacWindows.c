@@ -277,6 +277,8 @@ struct OpaqueWindowGroupRef
 static pthread_mutex_t g_groupLock = PTHREAD_MUTEX_INITIALIZER;
 static WindowGroupRef g_groups;
 
+static struct OpaqueWindowGroupRef g_rootGroup;
+
 static void clearGroupOwners(WindowRef window)
 {
 	pthread_mutex_lock(&g_groupLock);
@@ -874,10 +876,6 @@ static void setActive(WindowRef window, bool active)
 		return;
 	window->active = active;
 	window->hilited = active;
-#if !__LP64__
-	if (window->group)
-		applyWindowGroupLevel(window);
-#endif
 	syncRecord(window);
 	repaintFrameOnScreen(window);
 	_HIControlsWindowActivationChanged(window);
@@ -928,8 +926,6 @@ static bool canActivate(WindowRef window)
 #if !__LP64__
 	if (window->activationScope == kWindowActivationScopeNone)
 		return false;
-	if (window->activationScope == kWindowActivationScopeAll)
-		return !(window->attributes & kWindowNoActivatesAttribute);
 #endif
 	return !isFloating(window) && layerOfClass(window->windowClass) < 3 &&
 		!(window->attributes & kWindowNoActivatesAttribute);
@@ -943,7 +939,7 @@ static WindowRef frontActivatable(void)
 	pthread_mutex_lock(&g_lock);
 	for (struct OpaqueWindowPtr* w = g_windows; w; w = w->next)
 	{
-		if (w->visible && !w->collapsed && !w->appHidden && canActivate(w)
+		if (w->visible && !w->collapsed && canActivate(w)
 #if !__LP64__
 			&& !w->groupHidden
 #endif
@@ -2179,6 +2175,10 @@ static void destroyWindow(WindowRef window)
 	clearGroupOwners(window);
 	if (window->group)
 		ReleaseWindowGroup(window->group);
+#if !__LP64__
+	// Windows that were hidden with this one as their group's owner come back
+	updateGroupVisibility(&g_rootGroup);
+#endif
 	if (window->updateRegion)
 		DisposeRgn(window->updateRegion);
 	if (window->updateSavedVisible)
@@ -3352,7 +3352,7 @@ OSStatus CollapseWindow(WindowRef window, Boolean collapse)
 
 	window->collapsed = collapse;
 #if !__LP64__
-	updateGroupVisibility(windowGroupWithAttribute(window, kWindowGroupAttrHideOnCollapse));
+	updateGroupVisibility(&g_rootGroup);
 #endif
 	if (window->visible && !window->appHidden)
 		orderWindowSystem(window, collapse ? kCGSOrderOut : kCGSOrderAbove);
@@ -3868,10 +3868,6 @@ OSStatus SetWindowTitleWithCFString(WindowRef window, CFStringRef title)
 
 	if (window->title)
 		CFRelease(window->title);
-	if (window->alternateTitle)
-		CFRelease(window->alternateTitle);
-	if (window->group)
-		ReleaseWindowGroup(window->group);
 	window->title = copy;
 	syncRecordTitle(window);
 	if (window->cgsWindow)
@@ -4218,7 +4214,7 @@ static void drawWithDefinition(WindowRef window, const Rect* clip, SInt32 part)
 
 	if (!window->screen)
 	{
-		world = GetWindowStructurePort(window);
+		world = newFrameWorld(&structure);
 		if (world)
 		{
 			g_wmgrPort = world;
@@ -4259,7 +4255,10 @@ static void drawWithDefinition(WindowRef window, const Rect* clip, SInt32 part)
 			showDefinitionFrame(window, world);
 	}
 	if (world)
+	{
 		g_wmgrPort = screenPort;
+		DisposeGWorld(world);
+	}
 	if (savedClip)
 		DisposeRgn(savedClip);
 	if (area)
@@ -6214,8 +6213,12 @@ OSStatus TrackWindowProxyDrag(WindowRef window, Point startPt)
 	OSStatus status = BeginWindowProxyDrag(window, &drag, outline);
 	if (status == noErr)
 	{
+		// The window keeps the drag: hold it while the application's drag handlers run
+		RetainWindow(window);
+		SetRectRgn(outline, startPt.h - 8, startPt.v - 8, startPt.h + 8, startPt.v + 8);
 		status = TrackWindowProxyFromExistingDrag(window, startPt, drag, outline);
 		EndWindowProxyDrag(window, drag);
+		ReleaseWindow(window);
 	}
 	DisposeRgn(outline);
 	return status;
@@ -6866,7 +6869,8 @@ OSStatus CreateCustomWindow(const WindowDefSpec* def, WindowClass cls, WindowAtt
 			else
 			{
 				HIViewRef view = def->u.rootView;
-				if (!HIViewIsValid(view) || HIViewGetSuperview(view) || HIViewGetWindow(view))
+				// only a view made through HIObject can be counted; the standard controls are not CF objects here
+				if (!_HIViewIsObject(view) || HIViewGetSuperview(view) || HIViewGetWindow(view))
 					return paramErr;
 				definition = (HIObjectRef) CFRetain(view);
 				attributes |= kWindowCompositingAttribute;
@@ -6882,9 +6886,12 @@ OSStatus CreateCustomWindow(const WindowDefSpec* def, WindowClass cls, WindowAtt
 				if (def->defType == kWindowDefHIView)
 				{
 					HIViewRef view = (HIViewRef) definition;
+					// one reference for the root view to take over, the other stays with the window
+					CFRetain(view);
 					status = HIViewAddSubview(HIViewGetRoot(window), view);
 					if (status != noErr)
 					{
+						CFRelease(view);
 						DisposeWindow(window);
 						*outWindow = NULL;
 						return status;
@@ -7809,12 +7816,6 @@ OSStatus GetWindowRegion(WindowRef window, WindowRegionCode code, RgnHandle regi
 			box = growBoxOf(window);
 			break;
 		case kWindowTitleProxyIconRgn:
-			if (window->proxy && hasTitleBar(window))
-			{
-				Rect bar = titleBarOf(window);
-				// GUESS: center the proxy within the leading title inset.
-				box = (Rect) { bar.top + 3, bar.left + 28, bar.top + 19, bar.left + 44 };
-			}
 			break;
 		case kWindowStructureRgn:
 			box = structureOf(window);
@@ -9345,6 +9346,7 @@ OSStatus SetWindowGroupOwner(WindowGroupRef inGroup, WindowRef inWindow)
 	pthread_mutex_lock(&g_groupLock);
 	inGroup->owner = inWindow;
 	pthread_mutex_unlock(&g_groupLock);
+	updateGroupVisibility(&g_rootGroup);
 	return noErr;
 }
 

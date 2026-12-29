@@ -338,7 +338,6 @@ OSStatus HIScrollViewCreate(OptionBits options, HIViewRef* result)
 		if (!status)
 		{
 			status = HIViewAddSubview(control, view->grow);
-			CFRelease(view->grow);
 			if (status)
 				view->grow = NULL;
 		}

@@ -119,7 +119,7 @@ OSStatus RegisterWindowDefinition(SInt16 id, const WindowDefSpec* spec)
 	}
 	if ((spec->defType == kWindowDefProcPtr && !spec->u.defProc) ||
 		(spec->defType == kWindowDefObjectClass && !spec->u.classRef) ||
-		(spec->defType == kWindowDefHIView && !HIViewIsValid(spec->u.rootView)) || spec->defType > kWindowDefHIView)
+		(spec->defType == kWindowDefHIView && !_HIViewIsObject(spec->u.rootView)) || spec->defType > kWindowDefHIView)
 		return paramErr;
 	if (!*link)
 	{
@@ -241,7 +241,15 @@ OSStatus CreateWindowFromResource(SInt16 id, WindowRef* outWindow)
 	*outWindow = NULL;
 	Handle resource = GetResource('wind', id);
 	if (resource)
+	{
+		if (!*resource)
+		{
+			LoadResource(resource);
+			if (!*resource)
+				return ResError() ? ResError() : resNotFound;
+		}
 		return createCollectionResourceWindow(resource, outWindow);
+	}
 	resource = GetResource('WIND', id);
 	if (!resource)
 		return ResError() ? ResError() : resNotFound;
@@ -254,7 +262,7 @@ OSStatus CreateWindowFromResource(SInt16 id, WindowRef* outWindow)
 	Size size = GetHandleSize(resource);
 	if (size < 19)
 		return errCorruptWindowDescription;
-	unsigned char data[274];
+	unsigned char data[276];
 	// Read the packed fields before calling the Window Manager or Resource Manager again.
 	size_t copied = (size_t) size < sizeof(data) ? (size_t) size : sizeof(data);
 	memcpy(data, *resource, copied);
@@ -325,16 +333,8 @@ static void applyWindowGroupLevel(WindowRef window)
 		group = g_classGroups[window->windowClass];
 	if (!group || !window->cgsWindow)
 		return;
-	WindowGroupRef fixed = windowGroupWithAttribute(window, kWindowGroupAttrFixedLevel);
-	if (fixed)
-		group = fixed;
-	CGWindowLevel level = group->level;
-	// GUESS: use the promoted level while the group is active and the inactive level when it loses activation.
-	if (window->active && group->hasPromotedLevel)
-		level = group->promotedLevel;
-	else if (!window->active && group->hasInactiveLevel)
-		level = group->inactiveLevel;
-	CGSSetWindowLevel(connection(), window->cgsWindow, level);
+	// The inactive and promoted levels are only recorded: nothing here tells when they apply
+	CGSSetWindowLevel(connection(), window->cgsWindow, group->level);
 }
 
 OSStatus SetWindowGroupLevelOfType(WindowGroupRef group, UInt32 type, CGWindowLevel level)
@@ -409,6 +409,9 @@ static WindowRef* copyWindowGroupMembers(WindowGroupRef group, size_t* count)
 				member = g_classGroups[window->windowClass];
 			if (!group || (member && groupContainsGroup(group, member)))
 			{
+				// (not one that is being disposed of)
+				if (atomic_load(&window->retainCount) <= 0)
+					continue;
 				atomic_fetch_add(&window->retainCount, 1);
 				result[(*count)++] = window;
 			}
@@ -511,6 +514,8 @@ static bool bringGroupWindowsToFront(WindowRef window)
 	arrangingWindowGroup = true;
 	for (size_t i = count; i > 0; i--)
 		BringToFront(members[i - 1]);
+	// The window that was asked for ends in front of its group
+	BringToFront(window);
 	arrangingWindowGroup = false;
 	releaseWindowGroupMembers(members, count);
 	return true;
@@ -754,8 +759,10 @@ OSStatus GetWindowFeatures(WindowRef window, UInt32* features)
 		value |= kWindowIsOpaque;
 	if (window->defProc && window->defReady)
 	{
-		UInt32 custom = window->defProc(window->defVariation, window, 7, 0);
-		value |= custom;
+		UInt32 custom = 0;
+		// kWindowMsgGetFeatures: the parameter points to the bits, which the definition fills in
+		if (window->defProc(window->defVariation, window, 7, (SInt32) &custom) != 0)
+			value |= custom;
 	}
 	*features = (value | window->featuresSet) & ~window->featuresCleared;
 	return noErr;
@@ -1055,11 +1062,14 @@ static void removeWindowToolbarView(WindowRef window)
 	window->toolbarVisible = false;
 	layoutWindowToolbar(window);
 	window->toolbarView = NULL;
-	if (window->ownsToolbarView)
+	const bool owned = window->ownsToolbarView;
+	if (owned)
 		_HIToolbarDetachView(view);
 	window->ownsToolbarView = false;
+	// removing hands the reference back: to the window for its own view, else to the application
 	HIViewRemoveFromSuperview(view);
-	CFRelease(view);
+	if (owned)
+		CFRelease(view);
 }
 
 OSStatus HIWindowSetToolbarView(WindowRef window, void* viewPointer)
@@ -1077,7 +1087,6 @@ OSStatus HIWindowSetToolbarView(WindowRef window, void* viewPointer)
 		OSStatus status = HIViewAddSubview(root, view);
 		if (status != noErr)
 			return status;
-		CFRetain(view);
 	}
 	removeWindowToolbarView(window);
 	window->toolbarView = view;
@@ -1099,7 +1108,7 @@ OSStatus SetWindowToolbar(WindowRef window, HIToolbarRef toolbar)
 	OSStatus status = toolbar ? _HIToolbarCreateView(toolbar, window, &view) : noErr;
 	if (status == noErr)
 		status = HIWindowSetToolbarView(window, view);
-	if (view)
+	if (view && status != noErr)
 		CFRelease(view);
 	if (status == noErr)
 	{
@@ -1145,7 +1154,11 @@ static void disposeWindowExtras(WindowRef window)
 {
 	if (window->definitionObject)
 		CFRelease(window->definitionObject);
-	removeWindowToolbarView(window);
+	// an application's own toolbar view goes with the other views of the window
+	if (window->ownsToolbarView)
+		removeWindowToolbarView(window);
+	else
+		window->toolbarView = NULL;
 	if (window->toolbar)
 		CFRelease(window->toolbar);
 	if (window->proxyDrag)

@@ -90,6 +90,14 @@ static OSStatus sendObjectEvent(EventTargetRef target, UInt32 kind, OptionBits o
 	return status;
 }
 
+void _HIObjectSendDestruct(HIObjectRef object)
+{
+	struct HIObjectState* state = findObject(object);
+
+	if (state)
+		sendObjectEvent(state->target, kEventHIObjectDestruct, kEventTargetSendToAllHandlers);
+}
+
 static void finalizeObject(CFTypeRef object)
 {
 	struct HIObjectState* state = findObject((HIObjectRef) object);
@@ -97,11 +105,15 @@ static void finalizeObject(CFTypeRef object)
 	if (!state)
 		return;
 	_HIAccessibilityForgetObject((HIObjectRef) object);
-	sendObjectEvent(state->target, kEventHIObjectDestruct, kEventTargetSendToAllHandlers);
+	// A view sends kEventHIObjectDestruct itself, after its dispose notification
 	if (state->isView)
 		_HIFinalizeObjectView((ControlRef) object);
-	else if (!state->externalTarget)
-		_HIDestroyEventTarget(state->target);
+	else
+	{
+		sendObjectEvent(state->target, kEventHIObjectDestruct, kEventTargetSendToAllHandlers);
+		if (!state->externalTarget)
+			_HIDestroyEventTarget(state->target);
+	}
 
 	pthread_mutex_lock(&registryLock);
 	struct HIObjectState** link = &objects;

@@ -247,6 +247,8 @@ enum {
 	typeCFArrayRef = 'cfar',
 	typeCFBooleanRef = 'cftf',
 	typeCFDictionaryRef = 'cfdc',
+	typeCFMutableArrayRef = 'cfma',
+	typeCFNumberRef = 'cfnb',
 	typeCFMutableStringRef = 'cfms',
 	typeCFStringRef = 'cfst',
 	typeCFTypeRef = 'cfty',

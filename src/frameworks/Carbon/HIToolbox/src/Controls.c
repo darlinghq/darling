@@ -399,9 +399,13 @@ ControlRef _HICreateObjectView(void)
 	if (!c)
 		return NULL;
 	c->hiObject = true;
-	// GUESS: start a detached base view with the same state as a detached user pane.
 	if (initControl(c, kClassUserPane, CGRectZero))
+	{
+		// as on 10.14: a view made through HIObject starts hidden, without features, and is not archived
+		c->visible = false;
+		c->objectAttributes.archivingIgnored = true;
 		return c;
+	}
 	_HIDestroyEventTarget(c->target);
 	CFRelease(c);
 	return NULL;
@@ -968,10 +972,7 @@ OSStatus HIViewAddSubview(HIViewRef inParent, HIViewRef inNewChild)
 		invalidateControl(inNewChild);
 		unlinkControl(inNewChild);
 	}
-#if !__LP64__
-	else if (inNewChild->hiObject)
-		CFRetain(inNewChild);
-#endif
+	// the container takes over the reference of its new child; disposing the container releases it
 	linkControl(inParent, inNewChild, NULL);
 	setWindowOf(inNewChild, inParent->window);
 	EventRef added = createNotification(inParent, kEventControlAddedSubControl);
@@ -984,7 +985,7 @@ OSStatus HIViewAddSubview(HIViewRef inParent, HIViewRef inNewChild)
 	windowChangedFor(inNewChild);
 	invalidateControl(inNewChild);
 #if !__LP64__
-	if (inNewChild->layout)
+	if (isLiveView(inNewChild) && inNewChild->layout)
 		HIViewApplyLayout(inNewChild);
 #endif
 	return noErr;
@@ -1009,11 +1010,12 @@ OSStatus HIViewRemoveFromSuperview(HIViewRef inView)
 	invalidateControl(inView);
 	unlinkControl(inView);
 	setWindowOf(inView, NULL);
-#if !__LP64__
-	if (inView->hiObject)
-		CFRelease(inView);
-#endif
 	return noErr;
+}
+
+bool _HIViewIsObject(ControlRef view)
+{
+	return isControl(view) && view->hiObject;
 }
 
 HIViewRef HIViewGetSuperview(HIViewRef inView)
@@ -1149,6 +1151,12 @@ static void disposeTree(ControlRef c);
 static void clearControl(ControlRef c)
 {
 #ifndef __LP64__
+	// kEventHIObjectDestruct frees the data of the class handlers: they get the dispose notification first
+	if (c->hiObject)
+	{
+		sendNotification(c, kEventControlDispose);
+		_HIObjectSendDestruct((HIObjectRef) c);
+	}
 	if (c->groupTitle)
 	{
 		RemoveEventHandler(c->groupTitleHandler);
@@ -1181,7 +1189,8 @@ static void clearControl(ControlRef c)
 		if (root && root->cancelButton == c)
 			root->cancelButton = NULL;
 	}
-	sendNotification(c, kEventControlDispose);
+	if (!c->hiObject)
+		sendNotification(c, kEventControlDispose);
 #ifndef __LP64__
 	free(c->layout);
 	c->layout = NULL;
@@ -1230,6 +1239,12 @@ static void disposeTree(ControlRef c)
 #if !__LP64__
 	if (c->hiObject)
 	{
+		// clearControl() runs later and no longer knows the window
+		if (c->automaticDrag && c->window)
+		{
+			SetAutomaticControlDragTrackingEnabledForWindow(c->window, false);
+			c->automaticDrag = false;
+		}
 		unlinkControl(c);
 		setWindowOf(c, NULL);
 		CFRelease(c);
@@ -1305,19 +1320,23 @@ void _HIControlsWindowResized(WindowRef window, int width, int height)
 	if (!root)
 		return;
 	root->frame.size = CGSizeMake(width, height + root->structureTop);
+	ControlRef content = NULL;
+
 	// The content view of a compositing window follows
 	for (ControlRef c = root->firstChild; c; c = c->next)
 	{
 		if (c->id.signature == kHIViewWindowContentID.signature && c->id.id == kHIViewWindowContentID.id)
 		{
 			c->frame = CGRectMake(0, root->structureTop, width, height);
-#if !__LP64__
-			_HIViewLayoutSubviews(c);
-#endif
+			content = c;
 		}
 	}
 #if !__LP64__
-	_HIViewLayoutSubviews(root);
+	if (content && isLiveView(content))
+		_HIViewLayoutSubviews(content);
+	// the application's handlers may have disposed of the window
+	if (IsValidWindowPtr(window) && (root = _HIWindowGetRootControl(window)))
+		_HIViewLayoutSubviews(root);
 #endif
 }
 
@@ -1797,15 +1816,16 @@ OSStatus HIViewSetNeedsDisplay(HIViewRef inView, Boolean inNeedsDisplay)
 {
 	if (!isView(inView))
 		return paramErr;
-#if !__LP64__
-	HIRect bounds;
-	HIViewGetBounds(inView, &bounds);
-	return HIViewSetNeedsDisplayInRect(inView, &bounds, inNeedsDisplay);
-#else
 	if (inNeedsDisplay)
 		invalidateControl(inView);
-	return noErr;
+#if !__LP64__
+	else if (inView->displayDamage)
+	{
+		CFRelease(inView->displayDamage);
+		inView->displayDamage = NULL;
+	}
 #endif
+	return noErr;
 }
 
 OSStatus HIViewSetNeedsDisplayInRect(HIViewRef inView, const HIRect* inRect, Boolean inNeedsDisplay)
@@ -5177,7 +5197,7 @@ static OSStatus defaultHit(ControlRef c, EventRef event)
 			EventTargetRef target = c->target;
 #if !__LP64__
 			if (c->viewAttributes & kHIViewAttributeSendCommandToUserFocus)
-				target = GetEventDispatcherTarget();
+				target = GetUserFocusEventTarget();
 #endif
 			if (SendEventToEventTarget(command, target) == noErr)
 				result = noErr;
@@ -8353,12 +8373,12 @@ OSStatus HIViewGetIndexedSubview(HIViewRef inView, CFIndex inSubviewIndex, HIVie
 	if (!outSubview)
 		return paramErr;
 	*outSubview = NULL;
-	if (!isLiveView(inView) || inSubviewIndex < 0)
+	if (!isLiveView(inView) || inSubviewIndex < 1)
 		return paramErr;
-	// GUESS: index from zero in the same order as GetFirstSubview and GetNextView.
-	ControlRef subview = HIViewGetFirstSubview(inView);
-	while (subview && inSubviewIndex-- > 0)
-		subview = HIViewGetNextView(subview);
+	// counted from 1, from the back (10.14)
+	ControlRef subview = inView->firstChild;
+	while (subview && --inSubviewIndex > 0)
+		subview = subview->next;
 
 	*outSubview = subview;
 	return subview ? noErr : paramErr;
@@ -8580,11 +8600,14 @@ OSStatus HIViewChangeFeatures(HIViewRef inView, HIViewFeatures inFeaturesToSet, 
 {
 	if (!isLiveView(inView))
 		return paramErr;
-	// These features affect traversal and drawing of custom views.
-	const HIViewFeatures supported = kHIViewFeatureDoesNotDraw | kHIViewFeatureIgnoresClicks;
+	// Bits above 31 are dropped and some of the lower ones are refused (measured on 10.14). Of the accepted ones only
+	// DoesNotDraw and IgnoresClicks change what a view does.
+	const HIViewFeatures accepted = 0xFB834D03;
 
-	if ((inFeaturesToSet | inFeaturesToClear) & ~supported)
-		return unimpErr;
+	inFeaturesToSet &= 0xFFFFFFFF;
+	inFeaturesToClear &= 0xFFFFFFFF;
+	if ((inFeaturesToSet | inFeaturesToClear) & ~accepted)
+		return paramErr;
 	inView->viewFeaturesSet = (inView->viewFeaturesSet & ~inFeaturesToClear) | inFeaturesToSet;
 	inView->viewFeaturesCleared = (inView->viewFeaturesCleared | inFeaturesToClear) & ~inFeaturesToSet;
 	changed(inView);
@@ -8727,7 +8750,7 @@ OSStatus HIViewGetSizeConstraints(HIViewRef inView, HISize* outMinSize, HISize* 
 	EventRef event = createNotification(inView, kEventControlGetSizeConstraints);
 	if (!event)
 		return memFullErr;
-	// GUESS: a view without a sizing handler has no minimum or maximum constraint.
+	// a view without a sizing handler has no constraints to report: eventNotHandledErr (10.14)
 	HISize minimum = CGSizeZero, maximum = CGSizeMake(FLT_MAX, FLT_MAX);
 	SetEventParameter(event, kEventParamMinimumSize, typeHISize, sizeof(minimum), &minimum);
 	SetEventParameter(event, kEventParamMaximumSize, typeHISize, sizeof(maximum), &maximum);
@@ -8738,7 +8761,7 @@ OSStatus HIViewGetSizeConstraints(HIViewRef inView, HISize* outMinSize, HISize* 
 		GetEventParameter(event, kEventParamMaximumSize, typeHISize, NULL, sizeof(maximum), NULL, &maximum);
 	}
 	ReleaseEvent(event);
-	if (status != noErr && status != eventNotHandledErr)
+	if (status != noErr)
 		return status;
 	if (outMinSize)
 		*outMinSize = minimum;

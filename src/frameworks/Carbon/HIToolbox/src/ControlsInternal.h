@@ -100,6 +100,7 @@ void _HIWindowSetRootControl(WindowRef window, ControlRef root);
 __attribute__((visibility("hidden"))) HILayoutInfo* _HIViewLayoutInfo(HIViewRef view, bool allocate);
 __attribute__((visibility("hidden"))) unsigned* _HIViewLayoutSuspension(HIViewRef view);
 __attribute__((visibility("hidden"))) OSStatus _HIViewLayoutSubviews(HIViewRef view);
+__attribute__((visibility("hidden"))) bool _HIViewIsObject(ControlRef view);
 __attribute__((visibility("hidden"))) void _HIControlSetKind(ControlRef control, OSType kind);
 __attribute__((visibility("hidden"))) void _HIControlAddFeatures(ControlRef control, UInt32 features);
 

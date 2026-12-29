@@ -624,6 +624,32 @@ static ByteCount coerceGeometry(EventParamType from, const void* data, ByteCount
 // another, text into other encodings). A program written for the QuickDraw form of the mouse location
 // (typeQDPoint) so gets the location of an event that holds the HIPoint. The type the caller gets back is the one
 // it asked for. A value that cannot be coerced is errAECoercionFail, and a wildcard desired type is not accepted.
+OSStatus _HIGetEventCFParameter(EventRef event, EventParamName name, CFTypeRef* value)
+{
+	const struct EventParameter* parameter = findParameter(event, name);
+
+	if (!parameter)
+		return eventParameterNotFoundErr;
+	switch (parameter->type)
+	{
+		case typeCFTypeRef:
+		case typeCFStringRef:
+		case typeCFMutableStringRef:
+		case typeCFArrayRef:
+		case typeCFMutableArrayRef:
+		case typeCFDictionaryRef:
+		case typeCFBooleanRef:
+		case typeCFNumberRef:
+			break;
+		default:
+			return errAECoercionFail;
+	}
+	if (parameter->size != sizeof(*value))
+		return paramErr;
+	memcpy(value, parameter->data, sizeof(*value));
+	return noErr;
+}
+
 OSStatus GetEventParameter(EventRef inEvent, EventParamName inName, EventParamType inDesiredType, EventParamType* outActualType, ByteCount inBufferSize, ByteCount* outActualSize, void* outData)
 {
 	if (!inEvent)

@@ -214,15 +214,20 @@ static OSStatus segmentEvent(EventHandlerCallRef call, EventRef event, void* dat
 		{
 			Point point;
 			MouseTrackingResult tracking;
+			HIViewRef held = (HIViewRef) CFRetain(view->view);
 			do
 			{
 				if (TrackMouseLocation((GrafPtr) -1, &point, &tracking) != noErr)
+				{
+					CFRelease(held);
 					return hiSetPart(event, 0);
+				}
 			} while (tracking != kMouseTrackingMouseUp && tracking != kMouseTrackingUserCancelled);
 			location = CGPointMake(point.h, point.v);
 			HIPointConvert(&location, kHICoordSpace72DPIGlobal, NULL, kHICoordSpaceView, view->view);
 			if (tracking != kMouseTrackingMouseUp || partAt(view, location) != part)
 				part = 0;
+			CFRelease(held);
 		}
 		return hiSetPart(event, part);
 	}

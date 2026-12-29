@@ -2377,6 +2377,9 @@ OSStatus HIMenuGetContentView(MenuRef inMenu, UInt16 inMenuType, struct OpaqueCo
 	if (!_HIIsMenu(inMenu))
 		return menuInvalidErr;
 #if !__LP64__
+	// A menu with a definition function of the application's own has no content view
+	if (_HIMenuDefinition(inMenu))
+		return noErr;
 	HIViewRef view = _HIMenuContentView(inMenu);
 	if (!view)
 	{

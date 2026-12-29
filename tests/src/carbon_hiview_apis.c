@@ -31,10 +31,8 @@ int main(void)
 	CHECK(HIViewSetVisible(child, true) == noErr);
 	CHECK(HIViewPlaceInSuperviewAt(child, 8, 11) == noErr);
 
-#if defined(DARLING)
-	CHECK(HIViewGetIndexedSubview(parent, 0, &found) == noErr && found == child);
-	CHECK(HIViewGetIndexedSubview(parent, 1, &found) != noErr);
-#endif
+	CHECK(HIViewGetIndexedSubview(parent, 1, &found) == noErr && found == child);
+	CHECK(HIViewGetIndexedSubview(parent, 0, &found) != noErr);
 	HIViewID id = { 'tstV', 9 }, returnedID;
 	CHECK(HIViewSetID(child, id) == noErr && HIViewGetID(child, &returnedID) == noErr);
 	CHECK(returnedID.signature == id.signature && returnedID.id == id.id);
@@ -91,8 +89,7 @@ int main(void)
 	CGImageRelease(copy);
 
 	HISize minimum, maximum;
-	CHECK(HIViewGetSizeConstraints(child, &minimum, &maximum) == noErr);
-	CHECK(minimum.width <= maximum.width && minimum.height <= maximum.height);
+	CHECK(HIViewGetSizeConstraints(child, &minimum, &maximum) == eventNotHandledErr);
 
 	CHECK(HIViewReshapeStructure(child) == noErr);
 	CHECK(HIViewRegionChanged(child, kHIViewStructureMetaPart) == noErr);

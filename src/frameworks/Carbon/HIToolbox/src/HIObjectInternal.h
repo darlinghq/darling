@@ -25,6 +25,7 @@ __attribute__((visibility("hidden"))) bool _HIObjectIsManaged(HIObjectRef object
 __attribute__((visibility("hidden"))) void _HIObjectAdoptEventTarget(HIObjectRef object, EventTargetRef target);
 __attribute__((visibility("hidden"))) ControlRef _HICreateObjectView(void);
 __attribute__((visibility("hidden"))) void _HIFinalizeObjectView(ControlRef view);
+__attribute__((visibility("hidden"))) void _HIObjectSendDestruct(HIObjectRef object);
 __attribute__((visibility("hidden"))) EventTargetRef _HIExistingObjectTarget(HIObjectRef object);
 #endif
 #endif

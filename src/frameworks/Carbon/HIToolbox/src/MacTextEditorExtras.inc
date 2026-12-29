@@ -783,7 +783,7 @@ static OSStatus textAccessibilityEvent(Object* o, EventRef event)
 	if (kind == kEventAccessibleGetAllAttributeNames)
 	{
 		CFMutableArrayRef names;
-		OSStatus status = GetEventParameter(event, kEventParamAccessibleAttributeNames, typeCFArrayRef, NULL,
+		OSStatus status = GetEventParameter(event, kEventParamAccessibleAttributeNames, typeCFMutableArrayRef, NULL,
 			sizeof(names), NULL, &names);
 		if (status != noErr)
 			return status;

@@ -255,9 +255,9 @@ OSStatus HIToolbarCreate(CFStringRef inIdentifier, OptionBits inAttributes, HITo
 	state->identifier = CFStringCreateCopy(NULL, inIdentifier);
 	state->items = CFArrayCreateMutable(NULL, 0, &kCFTypeArrayCallBacks);
 	state->attributes = inAttributes;
-	// GUESS: the display settings start as Default until explicitly set.
-	state->mode = kHIToolbarDisplayModeDefault;
-	state->size = kHIToolbarDisplaySizeDefault;
+	// icon and label, regular size (10.14)
+	state->mode = kHIToolbarDisplayModeIconAndLabel;
+	state->size = kHIToolbarDisplaySizeRegular;
 	if (!state->identifier || !state->items)
 	{
 		CFRelease(toolbar);
@@ -1246,6 +1246,7 @@ static OSStatus drawToolbar(struct ToolbarView* view, EventRef event)
 static void toolbarPerformItem(struct ToolbarView* view, HIToolbarItemRef item)
 {
 	HIToolbarRef reference = (HIToolbarRef) CFRetain(view->toolbar);
+	HIViewRef held = (HIViewRef) CFRetain(view->view);
 	CFRetain(item);
 	CFArrayRef selectable = toolbarIdentifiers(reference, kEventToolbarGetSelectableIdentifiers);
 	if (selectable && view->toolbar == reference &&
@@ -1287,6 +1288,7 @@ static void toolbarPerformItem(struct ToolbarView* view, HIToolbarItemRef item)
 		hiSendCommand(view->view, state->command, state->attributes & kHIToolbarItemSendCmdToUserFocus);
 	CFRelease(item);
 	CFRelease(reference);
+	CFRelease(held);
 }
 
 static OSStatus toolbarViewEvent(EventHandlerCallRef call, EventRef event, void* data)
@@ -1326,15 +1328,20 @@ static OSStatus toolbarViewEvent(EventHandlerCallRef call, EventRef event, void*
 		{
 			Point point;
 			MouseTrackingResult tracking;
+			HIViewRef held = (HIViewRef) CFRetain(view->view);
 			do
 			{
 				if (TrackMouseLocation((GrafPtr) -1, &point, &tracking) != noErr)
+				{
+					CFRelease(held);
 					return hiSetPart(event, 0);
+				}
 			} while (tracking != kMouseTrackingMouseUp && tracking != kMouseTrackingUserCancelled);
 			location = CGPointMake(point.h, point.v);
 			HIPointConvert(&location, kHICoordSpace72DPIGlobal, NULL, kHICoordSpaceView, view->view);
 			if (!view->toolbar || tracking != kMouseTrackingMouseUp || toolbarPartAt(view, location) != part)
 				part = 0;
+			CFRelease(held);
 		}
 		return hiSetPart(event, part);
 	}

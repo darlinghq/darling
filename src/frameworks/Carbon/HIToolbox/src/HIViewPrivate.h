@@ -82,7 +82,7 @@ static inline OSStatus hiSendCommand(HIViewRef view, UInt32 commandID, Boolean u
 	{
 		status = SetEventParameter(event, kEventParamDirectObject, typeHICommand, sizeof(command), &command);
 		if (status == noErr)
-			status = SendEventToEventTarget(event, userFocus ? GetEventDispatcherTarget() : HIViewGetEventTarget(view));
+			status = SendEventToEventTarget(event, userFocus ? GetUserFocusEventTarget() : HIViewGetEventTarget(view));
 		ReleaseEvent(event);
 	}
 	return status;

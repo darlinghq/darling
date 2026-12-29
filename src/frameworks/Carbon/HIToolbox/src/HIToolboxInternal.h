@@ -45,6 +45,8 @@
 // An event. The queue fields belong to CarbonEventQueue.c.
 __attribute__((visibility("hidden"))) OSStatus _HISetEventCFParameter(EventRef event, EventParamName name,
 	EventParamType type, CFTypeRef value);
+// The value of a parameter that holds a CF object; an error for a parameter of another type
+__attribute__((visibility("hidden"))) OSStatus _HIGetEventCFParameter(EventRef event, EventParamName name, CFTypeRef* value);
 
 struct EventParameter;
 struct OpaqueEventRef

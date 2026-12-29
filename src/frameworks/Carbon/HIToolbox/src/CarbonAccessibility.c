@@ -141,32 +141,25 @@ static AXError sendAccessibilityEvent(AXServerToken token, UInt32 kind, CFString
 	}
 	if (status == noErr && point)
 		status = SetEventParameter(event, kEventParamMouseLocation, typeHIPoint, sizeof(*point), point);
-	if (status == noErr && resultType == typeCFArrayRef)
-		status = _HISetEventCFParameter(event, resultName, resultType, *(CFArrayRef*) result);
+	// A mutable array or string that the handler fills in is passed to it
+	const bool filled = resultType == typeCFMutableArrayRef || resultType == typeCFMutableStringRef;
+	if (status == noErr && filled)
+		status = _HISetEventCFParameter(event, resultName, resultType, *(CFTypeRef*) result);
 	if (status == noErr)
 		status = SendEventToEventTargetWithOptions(event, HIObjectGetEventTarget(object), kEventTargetDontPropagate);
-	if (status == noErr && result)
+	if (status == noErr && result && !filled)
 	{
 		if (resultType == typeBoolean)
 			status = GetEventParameter(event, resultName, resultType, NULL, size, NULL, result);
 		else
 		{
 			CFTypeRef value = NULL;
-			status = GetEventParameter(event, resultName, typeWildCard, NULL, sizeof(value), NULL, &value);
+			status = _HIGetEventCFParameter(event, resultName, &value);
 			if (status == noErr)
 			{
-				if (resultType == typeCFArrayRef && value && CFGetTypeID(value) != CFArrayGetTypeID())
-					status = paramErr;
-				else if (resultType == typeCFStringRef && value && CFGetTypeID(value) != CFStringGetTypeID())
-					status = paramErr;
-				else
-				{
-					if (value)
-						CFRetain(value);
-					if (*(CFTypeRef*) result)
-						CFRelease(*(CFTypeRef*) result);
-					*(CFTypeRef*) result = value;
-				}
+				if (value)
+					CFRetain(value);
+				*(CFTypeRef*) result = value;
 			}
 		}
 	}
@@ -184,7 +177,7 @@ static AXError copyNames(AXServerToken token, CFArrayRef* result, UInt32 kind, E
 	if (!values)
 		return kAXErrorFailure;
 	AXError error = sendAccessibilityEvent(token, kind, NULL, NULL, NULL,
-		resultName, typeCFArrayRef, &values, sizeof(values));
+		resultName, typeCFMutableArrayRef, &values, sizeof(values));
 	if (error == kAXErrorAttributeUnsupported)
 		error = kAXErrorSuccess;
 	if (error == kAXErrorSuccess)
@@ -320,8 +313,19 @@ static AXError performAction(AXServerToken token, CFStringRef action)
 static AXError describeAction(AXServerToken token, CFStringRef action, CFStringRef* result)
 {
 	*result = NULL;
+	CFMutableStringRef description = CFStringCreateMutable(NULL, 0);
+	if (!description)
+		return kAXErrorFailure;
 	AXError error = sendAccessibilityEvent(token, kEventAccessibleGetNamedActionDescription, action, NULL, NULL,
-		kEventParamAccessibleActionDescription, typeCFStringRef, result, sizeof(*result));
+		kEventParamAccessibleActionDescription, typeCFMutableStringRef, &description, sizeof(description));
+	if (error == kAXErrorSuccess && CFStringGetLength(description) > 0)
+		*result = description;
+	else
+	{
+		CFRelease(description);
+		if (error == kAXErrorSuccess)
+			error = kAXErrorActionUnsupported;
+	}
 	if (error == kAXErrorActionUnsupported)
 	{
 		*result = HICopyAccessibilityActionDescription(action);

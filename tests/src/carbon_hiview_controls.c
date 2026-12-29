@@ -65,7 +65,6 @@ static int testScrolling(WindowRef window, HIViewRef parent)
 	CHECK(HIGrowBoxViewSetTransparent(grow, true) == noErr && HIGrowBoxViewIsTransparent(grow));
 	CHECK(HIGrowBoxViewSetTransparent(grow, false) == noErr && !HIGrowBoxViewIsTransparent(grow));
 	RemoveEventHandler(handler);
-	CFRelease(scroll);
 	return 0;
 }
 
@@ -116,8 +115,6 @@ static int testFields(HIViewRef parent)
 	CHECK(HIMenuViewGetMenu(menuView) == menu);
 #endif
 	ReleaseMenu(menu);
-	CFRelease(search);
-	CFRelease(combo);
 	return 0;
 }
 
@@ -141,9 +138,9 @@ static int testSegments(WindowRef window, HIViewRef parent)
 	CHECK(HISegmentedViewSetSegmentLabel(view, 2, CFSTR("Choice")) == noErr);
 	CHECK(HISegmentedViewCopySegmentLabel(view, 2, &label) == noErr && CFEqual(label, CFSTR("Choice")));
 	CFRelease(label);
-	Boolean fixed = false;
-	CHECK(HISegmentedViewSetSegmentContentWidth(view, 2, true, 44) == noErr);
-	CHECK(HISegmentedViewGetSegmentContentWidth(view, 2, &fixed) == 44 && fixed);
+	Boolean fixed = true; // outAutoCalculated
+	CHECK(HISegmentedViewSetSegmentContentWidth(view, 2, false, 44) == noErr);
+	CHECK(HISegmentedViewGetSegmentContentWidth(view, 2, &fixed) == 44 && !fixed);
 
 	CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
 	CGContextRef context = CGBitmapContextCreate(NULL, 4, 4, 8, 16, space, (CGBitmapInfo) kCGImageAlphaPremultipliedLast);
@@ -175,7 +172,6 @@ static int testSegments(WindowRef window, HIViewRef parent)
 	CHECK(HIViewSetNeedsDisplay(view, true) == noErr && HIViewFlashDirtyArea(window) == noErr);
 	CHECK(HISegmentedViewSetSegmentCount(view, 1) == noErr && HISegmentedViewGetSegmentCount(view) == 1);
 	CHECK(HISegmentedViewSetSegmentLabel(view, 2, CFSTR("No segment")) != noErr);
-	CFRelease(view);
 	return 0;
 }
 

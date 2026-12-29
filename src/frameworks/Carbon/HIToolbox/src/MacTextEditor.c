@@ -2915,10 +2915,12 @@ static Boolean canRestoreAction(Object* o, const History* history, UInt32 comman
 	if (outName)
 	{
 		const Snapshot* snapshot = &history->items[history->count - 1];
-		CFStringRef name = snapshot->actionName ? snapshot->actionName : actionName(snapshot->action);
+		// Retained: the application's mapper can clear the undo history
+		CFStringRef name = CFRetain(snapshot->actionName ? snapshot->actionName : actionName(snapshot->action));
 		CFStringRef mapped = InvokeTXNActionNameMapperUPP(name, command, o->actionNameData, o->actionNameMapper);
 
 		*outName = CFRetain(mapped ? mapped : name);
+		CFRelease(name);
 	}
 	return true;
 }

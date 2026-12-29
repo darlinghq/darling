@@ -83,7 +83,8 @@ OSStatus HIArchiveEncodeCFType(HIArchiveRef inEncoder, CFStringRef inKey, CFType
 	if (inEncoder->encoded)
 		return hiArchiveEncodingCompleteErr;
 
-	if (CFGetTypeID(inCFType) == _HIObjectTypeID())
+	// The standard controls are not CF objects: views are looked up before CFGetTypeID()
+	if (_HIControlObjectAttributes((HIObjectRef) inCFType) || CFGetTypeID(inCFType) == _HIObjectTypeID())
 	{
 		if (HIObjectIsArchivingIgnored((HIObjectRef) inCFType))
 			return hiArchiveHIObjectIgnoresArchivingErr;

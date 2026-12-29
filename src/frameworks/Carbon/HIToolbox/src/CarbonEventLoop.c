@@ -31,7 +31,6 @@
 #include "HIToolboxPrivate.h"
 #include <CarbonCore/MacErrors.h>
 #include <CarbonCore/MixedModeCallable.h>
-#include <math.h>
 #include <AE/AE.h>
 #include <AE/AEPrivate.h>
 #include <HIServices/Processes.h>
@@ -735,8 +734,7 @@ static OSStatus installTimer(EventLoopRef loop, EventTimerInterval delay, EventT
 	if (!outTimer)
 		return paramErr;
 	*outTimer = NULL;
-	if (!loop || (!proc && !idleProc) || !isfinite(delay) || !isfinite(interval) ||
-		interval < 0 || (idleProc && delay < 0))
+	if (!loop || (!proc && !idleProc) || interval < 0 || (idleProc && delay < 0))
 		return paramErr;
 
 	struct __EventLoopTimer* timer = calloc(1, sizeof(*timer));
@@ -800,7 +798,7 @@ OSStatus SetEventLoopTimerNextFireTime(EventLoopTimerRef inTimer, EventTimerInte
 	OSStatus result = paramErr;
 
 	pthread_mutex_lock(&g_timerLock);
-	if (inTimer && timerIsLive(inTimer) && isfinite(inNextFire))
+	if (inTimer && timerIsLive(inTimer))
 		result = scheduleTimer(inTimer, inNextFire);
 	pthread_mutex_unlock(&g_timerLock);
 	return result;

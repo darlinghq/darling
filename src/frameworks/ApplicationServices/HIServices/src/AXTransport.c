@@ -455,15 +455,17 @@ static AXError startServer(const AXServerCallbacks *callbacks, _Atomic(const AXS
 			ownPIDVersion = token.val[7];
 			CFRunLoopAddSource(CFRunLoopGetMain(), requestSource, kCFRunLoopCommonModes);
 			pthread_t thread;
+			// Before the thread: a request must not find no one to answer it
+			atomic_store(slot, callbacks);
 			if (pthread_create(&thread, NULL, receiveRequests, (void *) (uintptr_t) port) == 0)
 			{
 				pthread_detach(thread);
-				atomic_store(slot, callbacks);
 				_LSCheckInAccessibilityPort(port);
 				error = kAXErrorSuccess;
 			}
 			else
 			{
+				atomic_store(slot, NULL);
 				CFRunLoopSourceInvalidate(requestSource);
 				CFRelease(requestSource);
 			}
