@@ -298,13 +298,13 @@ void classic_SetDialogItem(void *dialog, int16_t number, int16_t type, void *ite
 	p = list_item(dialog, number);
 	if (p == NULL)
 		return;
-	if ((type & 0x7F) == (p[12] & 0x7F))
-		p[12] = (uint8_t)type;
-	/* a user item's handle field is the routine itself; an icon's and a picture's handle is not read by Darling's drawing */
-	if ((p[12] & 0x7F) == ITEM_USER)
+	/* type, handle and rectangle, also for an item of another kind (the next call reads the list again, and takes a button only
+	   when its handle is a control of the window); a user item's handle field is the routine itself */
+	p[12] = (uint8_t)type;
+	if ((type & 0x7F) == ITEM_USER)
 		classic_put32(p, raw_item);
-	else if (item != NULL)
-		classic_put32(p, cg_guest(classic_windows_env(), item));
+	else
+		classic_put32(p, item != NULL ? cg_guest(classic_windows_env(), item) : 0);
 	if (box != NULL)
 		memcpy(p + 4, box, 8);
 }

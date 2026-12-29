@@ -93,7 +93,8 @@
 	.set R_SHOWN, 100
 	.set R_SETRECT, 104
 	.set R_SETPROC, 108
-	.set RECORD_SIZE, 112
+	.set R_SETKIND, 112
+	.set RECORD_SIZE, 116
 	.set RECORD_MAGIC, 0x444C5231		| 'DLR1'
 
 	.set PB_SIZE, 128

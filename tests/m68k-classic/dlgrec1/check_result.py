@@ -34,6 +34,7 @@ FIELDS = [
     ("shown", 10, "ShowDialogItem did not move the item's rectangle back"),
     ("setrect", 12, "SetDialogItem did not store the rectangle in the list"),
     ("setproc", 1, "SetDialogItem did not store the user item's procedure in the list"),
+    ("setkind", 136, "GetDialogItem did not give the type and handle that SetDialogItem stored for another kind"),
 ]
 
 path, rc = sys.argv[1], int(sys.argv[2])

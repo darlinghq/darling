@@ -246,6 +246,20 @@ main:
 	seq d0
 	and.l #1,d0
 	move.l d0,G_RECORD + R_SETPROC(a5)
+	move.l a3,-(sp)				| another kind: the type goes into the list with the handle
+	move.w #3,-(sp)
+	move.w #136,-(sp)			| statText, disabled
+	move.l G_LABEL(a5),-(sp)
+	pea G_RECT(a5)
+	.word _SetDItem
+	moveq #3,d5
+	bsr get_item
+	moveq #0,d0
+	move.l G_HANDLE(a5),d1
+	cmp.l G_LABEL(a5),d1
+	bne 1f
+	move.w G_TYPE(a5),d0
+1:	move.l d0,G_RECORD + R_SETKIND(a5)
 	move.l a3,-(sp)				| the first procedure again
 	move.w #3,-(sp)
 	clr.w -(sp)
