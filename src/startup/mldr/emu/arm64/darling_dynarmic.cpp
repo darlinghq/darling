@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+#include "darling_debug.h"
 #include "emu_arm64_backend.h"
 
 #include <cstdint>
@@ -488,6 +489,9 @@ struct darling_emu_arm64 {
 
 	bool running = false;
 
+	// Compared before each instruction while the state has DARLING_EMU_ARM64_PSTATE_DEBUG.
+	darling_debug::armed_registers debug;
+
 	// Instructions are fetched one at a time (by the translator, and by the interpreter for every instruction it
 	// runs), and each memory callback looks up the guest's mappings under their lock. The callback reads a short run
 	// of instructions at once instead, and later fetches in it are answered from this copy until the code may have
@@ -950,6 +954,7 @@ void darling_emu_arm64_fork_finish(darling_emu_arm64* survivor, bool child)
 		process.resetting = false;
 		process.running = 0;
 		survivor->running = false;
+		survivor->debug = {};
 		process.monitor.Clear();
 		survivor->jit.ClearExclusiveState();
 		survivor->jit.ClearHalt(interrupt_halt);
@@ -971,6 +976,48 @@ void darling_emu_arm64_fork_finish(darling_emu_arm64* survivor, bool child)
 	pthread_mutex_unlock(&process.run_mutex);
 	process.mutex.unlock();
 }
+
+void darling_emu_arm64_set_debug_registers(darling_emu_arm64* cpu, const darling_emu_arm64_debug_registers* registers)
+{
+	cpu->debug.set(*registers);
+}
+
+namespace {
+
+// The registers of a CPU between two instructions, for darling_debug::decode_access.
+struct stopped_registers {
+	const A64::Jit& jit;
+
+	uint64_t x(unsigned n) const { return n == 31 ? 0 : jit.GetRegister(n); }
+	uint64_t sp() const { return jit.GetSP(); }
+	// DCZID_EL0, whose default Dynarmic uses (darling_emu_arm64_process::config)
+	uint32_t dc_zva_size() const { return 4u << (A64::UserConfig{}.dczid_el0 & 15); }
+};
+
+// Whether the next instruction is at a breakpoint or accesses a watched byte. It must not run then.
+bool stops_before_instruction(darling_emu_arm64& cpu)
+{
+	const uint64_t pc = cpu.jit.GetPC();
+	if (cpu.debug.breaks_at(pc)) {
+		cpu.event = darling_emu_arm64_exit{DARLING_EMU_ARM64_DEBUG_HIT, 0, pc};
+		return true;
+	}
+	if (!cpu.debug.watches())
+		return false;
+	const auto instruction = cpu.process.callbacks.MemoryReadCode(pc);
+	if (!instruction) // running it reports the fault
+		return false;
+	auto access = darling_debug::decode_access(*instruction, pc, stopped_registers{cpu.jit});
+	if (!access)
+		return false;
+	access->address = data_address(access->address);
+	const auto watched = cpu.debug.hit(*access);
+	if (watched)
+		cpu.event = darling_emu_arm64_exit{DARLING_EMU_ARM64_DEBUG_HIT, 0, *watched};
+	return watched.has_value();
+}
+
+} // namespace
 
 darling_emu_arm64_exit darling_emu_arm64_run(darling_emu_arm64* cpu, darling_emu_arm64_state* state)
 {
@@ -1003,17 +1050,28 @@ darling_emu_arm64_exit darling_emu_arm64_run(darling_emu_arm64* cpu, darling_emu
 		vectors[i] = {state->v[i][0], state->v[i][1]};
 	jit.SetVectors(vectors);
 
+	const bool step = state->pstate & DARLING_EMU_ARM64_PSTATE_SS;
+	const bool debug = (state->pstate & DARLING_EMU_ARM64_PSTATE_DEBUG) && cpu->debug.any();
+	const bool one = step || debug;
+	bool stepped = false;
 	Dynarmic::HaltReason halt;
 	do {
-		halt = jit.Run();
+		if (debug && stops_before_instruction(*cpu))
+			break;
+		halt = one ? jit.Step() : jit.Run();
+		stepped = step && Dynarmic::Has(halt, Dynarmic::HaltReason::Step);
 		if (Dynarmic::Has(halt, code_low_halt))
 			reset_shared_code(*cpu);
-	} while (!cpu->event && !Dynarmic::Has(halt, interrupt_halt));
+	} while (!cpu->event && !stepped && !Dynarmic::Has(halt, interrupt_halt));
 
 	jit.ClearExclusiveState();
 	state->pc = jit.GetPC();
 	state->sp = jit.GetSP();
 	state->pstate = jit.GetPstate();
+	if (step && (cpu->event ? cpu->event->reason != DARLING_EMU_ARM64_SVC : !stepped))
+		state->pstate |= DARLING_EMU_ARM64_PSTATE_SS;
+	if (debug)
+		state->pstate |= DARLING_EMU_ARM64_PSTATE_DEBUG;
 	state->fpcr = jit.GetFpcr();
 	state->fpsr = jit.GetFpsr();
 	state->tpidr = cpu->tpidr;
@@ -1045,7 +1103,8 @@ darling_emu_arm64_exit darling_emu_arm64_run(darling_emu_arm64* cpu, darling_emu
 		pthread_cond_broadcast(&process.run_changed);
 	pthread_mutex_unlock(&process.run_mutex);
 	running_cpu = outer;
-	return cpu->event.value_or(darling_emu_arm64_exit{DARLING_EMU_ARM64_INTERRUPTED, 0, state->pc});
+	return cpu->event.value_or(
+		darling_emu_arm64_exit{stepped ? DARLING_EMU_ARM64_STEPPED : DARLING_EMU_ARM64_INTERRUPTED, 0, state->pc});
 }
 
 void darling_emu_arm64_invalidate(darling_emu_arm64_process* process, uint64_t address, size_t size)

@@ -1123,7 +1123,16 @@ static void setFocus(Dialog* d, int index)
 	syncRecordFields(d);
 	if (index >= 0)
 	{
+		// the record was over no item yet
+		bool first = old < 0 && d->teItem != index;
+
 		loadTE(d, index);
+		// QUIRK: when a dialog's first edit text item gets the focus by itself, its text is not selected and the insertion
+		// point is before it, so that a typed character is added there. Only SelectDialogItemText() and a later move of the
+		// focus select text. Not documented. Evidence: black-box observation on Mac OS X 10.14.4 i386 (tier 2) with
+		// NewDialog, GetNewDialog and Alert. Test: tests/src/carbon_dialog_first_selection.c, tests/m68k-classic/dlgsel1
+		if (first && d->te && d->teItem == index)
+			TESetSelect(0, 0, d->te);
 		if (d->te)
 			TEActivate(d->te);
 	}
@@ -1484,31 +1493,43 @@ static Dialog* ofDialogKind(Dialog* d)
 	return d && d->adopted && GetWindowKind(d->window) != kDialogWindowKind ? NULL : d;
 }
 
-static Dialog* dialogOfEvent(const EventRecord* e)
+// QUIRK: DialogSelect() works on a record that the program made whatever the windowKind of its window, as long as that is not
+// negative. Documented (Macintosh Toolbox Essentials, "Dialog Manager"): IsDialogEvent() looks at windowKind to tell whether the
+// active window is a dialog (p. 6-138); DialogSelect(), which a program may call without IsDialogEvent() (pp. 6-89 to 6-92),
+// states no condition (p. 6-139). Inferred (tier: inference, not observed on a Mac): programs that keep a kind of their own in
+// windowKind and call DialogSelect() for such a window expect it to work. Open doubt: Technical Note 5 says that with the kind
+// of a desk accessory (negative) restored "the Dialog Manager will ignore" the event, which may mean more than IsDialogEvent();
+// negative kinds therefore stay ignored. System 7 and later interfaces. Test: tests/m68k-classic/dlgrec1.
+static Dialog* ofSelectableKind(Dialog* d)
+{
+	return d && d->adopted && GetWindowKind(d->window) < 0 ? NULL : d;
+}
+
+static Dialog* dialogOfEvent(const EventRecord* e, Dialog* (*ofKind)(Dialog*))
 {
 	switch (e->what)
 	{
 		case mouseDown:
-			return ofDialogKind(dialogAt(e->where));
+			return ofKind(dialogAt(e->where));
 		case updateEvt:
 		case activateEvt:
-			return ofDialogKind(dialogOf((DialogRef) e->message));
+			return ofKind(dialogOf((DialogRef) e->message));
 		case keyDown:
 		case autoKey:
 		case nullEvent:
-			return ofDialogKind(dialogOf((DialogRef) FrontWindow()));
+			return ofKind(dialogOf((DialogRef) FrontWindow()));
 	}
 	return NULL;
 }
 
 Boolean IsDialogEvent(const EventRecord* theEvent)
 {
-	return theEvent && dialogOfEvent(theEvent) != NULL;
+	return theEvent && dialogOfEvent(theEvent, ofDialogKind) != NULL;
 }
 
 Boolean DialogSelect(const EventRecord* theEvent, DialogRef* theDialog, DialogItemIndex* itemHit)
 {
-	Dialog* d = theEvent ? dialogOfEvent(theEvent) : NULL;
+	Dialog* d = theEvent ? dialogOfEvent(theEvent, ofSelectableKind) : NULL;
 
 	if (!d)
 		return false;

@@ -54,7 +54,7 @@ darling_guest_test(launchservices_kind_type_code ARC LIBRARIES Foundation CoreSe
 darling_guest_test(file_manager_classic_volume ARCHS i386 LIBRARIES CoreServices)
 # 68k programs for the classic launcher that need no window system (tests/m68k-classic), run through the darling of PATH
 if (DARLING_PPC)
-	foreach (fixture drvq1 gestalt68k1 macbin1 dcmp1 patchseg1 topmap1 unloadseg1 snddisp4 aevent1 dlgrec1 sndcalls1)
+	foreach (fixture drvq1 gestalt68k1 macbin1 dcmp1 patchseg1 topmap1 unloadseg1 snddisp4 aevent1 dlgrec1 sndcalls1 pack1 dlgsel1)
 		add_test(NAME classic_${fixture}_run COMMAND sh ${CMAKE_SOURCE_DIR}/tests/m68k-classic/run-fixture.sh
 			${fixture} ${CMAKE_CURRENT_BINARY_DIR}/m68k/${fixture})
 		set_tests_properties(classic_${fixture}_run PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
@@ -65,6 +65,14 @@ if (DARLING_PPC)
 	add_test(NAME cfm_macbinary_pef COMMAND /bin/bash ${CMAKE_SOURCE_DIR}/tests/ppc-cfm/check_macbinary_pef.sh
 		$<TARGET_FILE:make_pef_cfm_fixture> ${CMAKE_CURRENT_BINARY_DIR}/macbinary-pef)
 	set_tests_properties(cfm_macbinary_pef PROPERTIES TIMEOUT 600)
+	# fragments at offsets of a data fork, named by cfrg 0: the launch, the disk locator, GetDiskFragment and UnmountVol
+	add_test(NAME cfm_cfrgdisk_pef COMMAND /bin/bash ${CMAKE_SOURCE_DIR}/tests/ppc-cfm/check_cfrgdisk_pef.sh
+		$<TARGET_FILE:make_pef_cfm_fixture> ${CMAKE_CURRENT_BINARY_DIR}/cfrgdisk-pef)
+	set_tests_properties(cfm_cfrgdisk_pef PROPERTIES TIMEOUT 600)
+	# CalcMenuSize on a menu record of the program's own
+	add_test(NAME classic_menusize1_run COMMAND sh ${CMAKE_SOURCE_DIR}/tests/m68k-classic/run-fixture.sh
+		menusize1 ${CMAKE_CURRENT_BINARY_DIR}/m68k/menusize1)
+	set_tests_properties(classic_menusize1_run PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
 endif()
 
 # Icon Services and NSWorkspace: the icons in the resources of a file of the classic Mac OS
@@ -136,6 +144,9 @@ darling_guest_test(carbon_dialog_default_button DISPLAY ARCHS i386 LIBRARIES Car
 
 # HIToolbox: the content color of a dialog and an alert from their color tables
 darling_guest_test(carbon_dialog_color_table DISPLAY ARCHS i386 LIBRARIES Carbon)
+
+# HIToolbox: the first edit text item of a dialog that is first shown has no selection
+darling_guest_test(carbon_dialog_first_selection DISPLAY ARCHS i386 LIBRARIES Carbon)
 darling_guest_test(qd_color_tables ARCHS i386 LIBRARIES Carbon)
 # QuickDraw: the colors of an indexed screen follow the palette of the front window, else the application's default one
 darling_guest_test(qd_window_palette DISPLAY ARCHS i386 LIBRARIES Carbon)
@@ -179,6 +190,8 @@ darling_guest_test(uifoundation_rtl_trailing_space DISPLAY LIBRARIES AppKit)
 darling_guest_test(appkit_label_text_overhang DISPLAY LIBRARIES AppKit)
 darling_guest_test(uifoundation_justified_bidi DISPLAY LIBRARIES AppKit)
 darling_guest_test(uifoundation_emoji_sequences DISPLAY LIBRARIES AppKit)
+# UIFoundation: the scripting properties of NSTextStorage
+darling_guest_test(uifoundation_text_storage_scripting LIBRARIES AppKit)
 darling_guest_test(uifoundation_layoutmanager_background_runs DISPLAY LIBRARIES AppKit)
 darling_guest_test(uifoundation_script_shaping DISPLAY LIBRARIES AppKit)
 # UIFoundation: the flow layout keeps three private options that lay out nothing
@@ -228,6 +241,9 @@ foreach (name IN ITEMS carbon_popup_quick_click carbon_window_placement carbon_m
 		endif()
 	endforeach()
 endforeach()
+
+# HIToolbox: the classic Window Manager of 32-bit programs
+darling_guest_test(classic_window_manager DISPLAY ARCHS i386 LIBRARIES Carbon)
 
 # QuartzCore
 foreach (name IN ITEMS autoresizing contents_center contents_rect corner_radius_clip property_types
@@ -463,6 +479,7 @@ foreach (entry IN ITEMS
 		"appkit_image_resource_capital_extension|cocotron/tests/appkit-image-resource-capital-extension.m|AppKit|DISPLAY"
 		"appkit_label_whole_pixels|cocotron/tests/appkit-label-whole-pixels.m|AppKit|DISPLAY"
 		"appkit_launch_own_event_handlers|cocotron/tests/appkit-launch-own-event-handlers.m|AppKit,CoreServices|DISPLAY"
+		"appkit_launch_events_before_run|cocotron/tests/appkit-launch-events-before-run.m|AppKit,CoreServices|DISPLAY"
 		"appkit_layer_backed_translucent_window|cocotron/tests/appkit-layer-backed-translucent-window.m|AppKit,QuartzCore|DISPLAY"
 		"appkit_mail_constants|cocotron/tests/appkit-mail-constants.m|AppKit|DISPLAY"
 		"appkit_mail_private_classes|cocotron/tests/appkit-mail-private-classes.m|AppKit,CoreGraphics|DISPLAY"
@@ -629,6 +646,7 @@ foreach (entry IN ITEMS
 		"xnu_ignored_signal_writes|xnu/darling/tests/ignored-signal-writes.c||"
 		"xnu_stop_continue_order|xnu/darling/tests/stop-continue-order.c||"
 		"xnu_tracer_exit_status|xnu/darling/tests/tracer-exit-status.c||"
+		"xnu_ptrace_attach_starting|xnu/darling/tests/ptrace-attach-starting.c||"
 		"libkqueue_signal_two_kqueues|libkqueue/tests/signal-two-kqueues.c||"
 		"appkit_bitmap_context_defaults|cocotron/tests/appkit-bitmap-context-defaults.m|AppKit|"
 		"appkit_font_descriptor_matching|cocotron/tests/appkit-font-descriptor-matching.m|AppKit,CoreText|DISPLAY"
@@ -644,6 +662,8 @@ foreach (entry IN ITEMS
 		"appkit_text_begin_editing|cocotron/tests/appkit-text-begin-editing.m|AppKit|DISPLAY"
 		"appkit_textview_transpose|cocotron/tests/appkit-textview-transpose.m|AppKit|DISPLAY"
 		"appkit_window_perform_close|cocotron/tests/appkit-window-perform-close.m|AppKit|DISPLAY"
+		"appkit_opengl_unpresented_surface|cocotron/tests/appkit-opengl-unpresented-surface.m|Cocoa,OpenGL,QuartzCore|DISPLAY X11"
+		"coregraphics_cgs_window_lifetime|cocotron/tests/coregraphics-cgs-window-lifetime.c|CoreGraphics,CoreFoundation,AppKit|DISPLAY"
 		"coregraphics_cgs_app_unresponsive|cocotron/tests/coregraphics-cgs-app-unresponsive.c|CoreGraphics|DISPLAY"
 		"coregraphics_cgs_session_properties|cocotron/tests/coregraphics-cgs-session-properties.c|CoreGraphics,CoreFoundation|"
 		"cg_display_stream_windows|cocotron/tests/cg-display-stream-windows.m|Cocoa,CoreGraphics,IOSurface|DISPLAY X11"
@@ -808,6 +828,13 @@ endforeach()
 foreach (arch IN ITEMS x86_64 i386)
 	if (TARGET xnu_sendfile_no_sigpipe_${arch})
 		target_compile_options(xnu_sendfile_no_sigpipe_${arch} PRIVATE -U_POSIX_C_SOURCE)
+	endif()
+endforeach()
+
+# sys/ptrace.h needs caddr_t, which sys/types.h defines only without _POSIX_C_SOURCE.
+foreach (arch IN ITEMS x86_64 i386)
+	if (TARGET xnu_ptrace_attach_starting_${arch})
+		target_compile_options(xnu_ptrace_attach_starting_${arch} PRIVATE -U_POSIX_C_SOURCE "SHELL:-include sys/types.h")
 	endif()
 endforeach()
 
@@ -1628,6 +1655,31 @@ darling_guest_test(agl_surface_texture DISPLAY LIBRARIES Carbon AGL OpenGL)
 
 # AGL: renderer information is CGL's
 darling_guest_test(agl_renderer_info DISPLAY LIBRARIES Carbon AGL OpenGL)
+
+# OpenGL: i386 and PowerPC programs find the same renderer as x86_64 ones
+if ("i386" IN_LIST DARLING_ARCHS AND "x86_64" IN_LIST DARLING_ARCHS)
+	set(cgl_renderer_programs "")
+	foreach(arch x86_64 i386)
+		add_darling_executable(cgl_renderer_accelerated_${arch} ARCHS ${arch}
+			SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/cgl_renderer_accelerated.c)
+		target_link_libraries(cgl_renderer_accelerated_${arch} system OpenGL)
+		list(APPEND cgl_renderer_programs $<TARGET_FILE:cgl_renderer_accelerated_${arch}>)
+	endforeach()
+	if (DARLING_PPC AND TARGET OpenGL_ppc)
+		darling_ppc_executable(cgl_renderer_accelerated_ppc
+			SOURCES cgl_renderer_accelerated.c
+			START_FILE crt1.10.5
+			LIBRARIES OpenGL system)
+		add_custom_target(cgl_renderer_accelerated_ppc_build ALL)
+		add_dependencies(cgl_renderer_accelerated_ppc_build cgl_renderer_accelerated_ppc_ppc)
+		list(APPEND cgl_renderer_programs "$<TARGET_PROPERTY:cgl_renderer_accelerated_ppc_ppc,PPC_FILE>")
+	endif()
+	string(REPLACE ";" " " cgl_renderer_runner "${DARLING_TEST_RUNNER}")
+	add_test(NAME cgl_renderer_accelerated COMMAND ${CMAKE_COMMAND} -E env "DARLING_RUNNER=${cgl_renderer_runner}"
+		sh ${CMAKE_CURRENT_SOURCE_DIR}/with-display.sh sh ${CMAKE_CURRENT_SOURCE_DIR}/cgl_renderer_accelerated.sh
+		${cgl_renderer_programs})
+	set_tests_properties(cgl_renderer_accelerated PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 240)
+endif()
 
 # AppKit: a Cocoa window's WindowRef works with AGL
 darling_guest_test(appkit_window_ref DISPLAY LIBRARIES Cocoa Carbon AGL OpenGL CoreGraphics)
@@ -5114,9 +5166,28 @@ if (DARLING_PPC AND TARGET OpenGL_ppc)
 		"$<TARGET_PROPERTY:opengl_apple_ycbcr_422_ppc_ppc,PPC_FILE>")
 endif()
 
+# QuickDraw cursors: the image made for the window system, in both byte orders (QuickDraw cursors are 32-bit only)
+if ("i386" IN_LIST DARLING_ARCHS)
+	add_darling_executable(qd_cursor_image_i386 ARCHS i386 SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/qd_cursor_image.c)
+	target_link_libraries(qd_cursor_image_i386 system objc ApplicationServices CoreServices)
+	add_test(NAME qd_cursor_image_i386 COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:qd_cursor_image_i386>)
+endif()
+if (DARLING_PPC AND TARGET ApplicationServices_ppc)
+	darling_ppc_executable(qd_cursor_image_ppc
+		SOURCES qd_cursor_image.c
+		START_FILE crt1.10.5
+		LIBRARIES ApplicationServices CoreServices objc system)
+	add_custom_target(qd_cursor_image_ppc_build ALL)
+	add_dependencies(qd_cursor_image_ppc_build qd_cursor_image_ppc_ppc)
+	add_test(NAME qd_cursor_image_ppc COMMAND ${DARLING_TEST_RUNNER}
+		"$<TARGET_PROPERTY:qd_cursor_image_ppc_ppc,PPC_FILE>")
+endif()
+
 # OpenGL: single-buffered contexts on windows
 darling_guest_test(opengl_single_buffer DISPLAY LIBRARIES Carbon AGL OpenGL)
 darling_guest_test(opengl_single_buffer_view DISPLAY LIBRARIES AppKit OpenGL CoreFoundation)
+# A context that cannot be made current leaves the current one working
+darling_guest_test(opengl_context_switch_refused LIBRARIES OpenGL)
 darling_guest_test(opengl_context_handover DISPLAY LIBRARIES Carbon AGL OpenGL)
 darling_guest_test(opengl_subwindow_follows_window DISPLAY LIBRARIES AppKit OpenGL)
 if (DARLING_PPC AND TARGET AGL_ppc)
@@ -5144,4 +5215,23 @@ foreach (arch IN ITEMS x86_64 i386 ppc)
 			set_tests_properties(${name}_${arch} PROPERTIES RUN_SERIAL TRUE)
 		endif()
 	endforeach()
+endforeach()
+
+# Core Text: the features of a font, with the fonts of cocotron's test fixtures
+foreach (arch IN ITEMS x86_64 i386)
+	if (NOT "${arch}" IN_LIST DARLING_ARCHS OR NOT TARGET CoreText_${arch})
+		continue()
+	endif()
+	add_darling_executable(coretext_font_features_${arch} ARCHS ${arch}
+		SOURCES ${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/coretext-font-features.m)
+	target_link_libraries(coretext_font_features_${arch} system objc Foundation CoreFoundation CoreText)
+	add_test(NAME coretext_font_features_${arch} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:coretext_font_features_${arch}>
+		"/Volumes/SystemRoot${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/font-features")
+	set_tests_properties(coretext_font_features_${arch} PROPERTIES TIMEOUT 120)
+	add_darling_executable(coretext_font_feature_settings_${arch} ARCHS ${arch}
+		SOURCES ${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/coretext-font-feature-settings.m)
+	target_link_libraries(coretext_font_feature_settings_${arch} system objc Foundation CoreFoundation CoreText)
+	add_test(NAME coretext_font_feature_settings_${arch} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:coretext_font_feature_settings_${arch}>
+		"/Volumes/SystemRoot${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/font-features")
+	set_tests_properties(coretext_font_feature_settings_${arch} PROPERTIES TIMEOUT 120)
 endforeach()

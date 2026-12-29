@@ -5,8 +5,16 @@
 #include "classic_launch.h"
 #include "classic_ppcmem.h"
 
-int classic_launch(const char *path, const struct cfm_file *file, const struct cfm_host *host, FILE *err)
+int classic_ppc_application(const char *path, const struct cfm_host *host, struct classic_ppc_range *ppc, FILE *err)
 {
+	(void)path; (void)host; (void)ppc; (void)err;
+	return 0;
+}
+
+int classic_launch(const char *path, const struct cfm_file *file, const struct cfm_host *host, FILE *err,
+	struct classic_ppc_range *ppc)
+{
+	(void)ppc;
 	(void)path; (void)file; (void)host; (void)err;
 	return CLASSIC_LAUNCH_NOT_CLASSIC;
 }
