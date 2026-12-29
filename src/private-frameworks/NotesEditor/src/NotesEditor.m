@@ -111,6 +111,37 @@
 {
 	return nil;
 }
+
+- (BOOL)validateUserInterfaceItem:(id)item
+{
+	(void)item;
+	return NO;
+}
+
+- (BOOL)wantsNoteUndoManager
+{
+	return NO;
+}
+
+- (BOOL)canZoomIn
+{
+	return NO;
+}
+
+- (BOOL)canZoomOut
+{
+	return NO;
+}
+
+- (BOOL)canZoomReset
+{
+	return NO;
+}
+
+- (void)insertFile:(id)sender
+{
+	(void)sender;
+}
 @end
 
 @implementation ICMOverlayScrollView
@@ -132,6 +163,10 @@
 @end
 
 @implementation ICPaperCommonUtilities
++ (BOOL)shouldResumeLastQuickNote
+{
+	return NO;
+}
 @end
 
 @implementation ICSharedWithYouController {

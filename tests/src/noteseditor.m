@@ -103,6 +103,11 @@ static void checkMethods(void)
 	expect(![first isEditingTableCell], "not editing table cell");
 	expect(![first canAddPhoto], "cannot add photo without note");
 	expect([first passwordViewController] == nil, "no password view controller");
+	expect(![first validateUserInterfaceItem:nil], "validateUserInterfaceItem returns NO without note");
+	expect(![first wantsNoteUndoManager], "does not want note undo manager without note");
+	expect(![first canZoomIn] && ![first canZoomOut] && ![first canZoomReset], "cannot zoom without note");
+	[first insertFile:nil];
+	expect(![ICPaperCommonUtilities shouldResumeLastQuickNote], "does not resume last quick note");
 	ICSharedWithYouController *shared = [ICSharedWithYouController sharedController];
 	expect(shared != nil && shared == [ICSharedWithYouController sharedController], "shared with you controller");
 	[shared setManagedObjectContext:nil];

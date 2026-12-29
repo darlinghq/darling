@@ -74,6 +74,12 @@ __attribute__((visibility("default")))
 - (BOOL)isEditingTableCell;
 - (BOOL)canAddPhoto;
 - (NSViewController *)passwordViewController;
+- (BOOL)validateUserInterfaceItem:(id)item;
+- (BOOL)wantsNoteUndoManager;
+- (BOOL)canZoomIn;
+- (BOOL)canZoomOut;
+- (BOOL)canZoomReset;
+- (void)insertFile:(id)sender;
 @end
 
 __attribute__((visibility("default")))
@@ -102,6 +108,7 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface ICPaperCommonUtilities : NSObject
++ (BOOL)shouldResumeLastQuickNote;
 @end
 
 __attribute__((visibility("default")))
