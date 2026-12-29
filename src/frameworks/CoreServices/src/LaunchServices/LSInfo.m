@@ -44,11 +44,14 @@ __attribute__((visibility("hidden"))) extern BOOL _LSPackageProviderInstalled;
 
 LSDatabaseRef getDatabaseQueue(void)
 {
-	static dispatch_once_t pred;
+	static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 	static FMDatabaseQueue* db;
-	dispatch_once(&pred, ^{
+
+	// Not there before launchservicesd has first run in a new prefix, so a failure is tried again
+	pthread_mutex_lock(&lock);
+	if (db == nil)
 		db = [[FMDatabaseQueue databaseQueueWithPath: LS_DATABASE_PATH flags:SQLITE_OPEN_READONLY] retain];
-	});
+	pthread_mutex_unlock(&lock);
 	return db;
 }
 
@@ -60,6 +63,8 @@ static pthread_mutex_t g_databaseLock = PTHREAD_MUTEX_INITIALIZER;
 
 static void openDatabase(void)
 {
+	if (g_database != nil)
+		return;
 	FMDatabase* db = [[FMDatabase alloc] initWithPath: LS_DATABASE_PATH];
 	if ([db openWithFlags: SQLITE_OPEN_READONLY])
 		g_database = db;
@@ -69,8 +74,12 @@ static void openDatabase(void)
 
 LSDatabaseRef getDatabaseQueue(void)
 {
-	static pthread_once_t once = PTHREAD_ONCE_INIT;
-	pthread_once(&once, openDatabase);
+	static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
+
+	// Not there before launchservicesd has first run in a new prefix, so a failure is tried again
+	pthread_mutex_lock(&lock);
+	openDatabase();
+	pthread_mutex_unlock(&lock);
 	return g_database;
 }
 
@@ -184,7 +193,7 @@ LSFindApplicationForInfo(
 	return retval;
 }
 
-CFArrayRef LSCopyApplicationURLsForBundleIdentifier(CFStringRef inBundleIdentifier, CFErrorRef  _Nullable *outError)
+static CFArrayRef copyRegisteredApplications(CFStringRef inBundleIdentifier, CFErrorRef  _Nullable *outError)
 {
 	if (!inBundleIdentifier)
 	{
@@ -229,6 +238,21 @@ CFArrayRef LSCopyApplicationURLsForBundleIdentifier(CFStringRef inBundleIdentifi
 	} LS_END_DATABASE;
 
 	return retval;
+}
+
+CFArrayRef LSCopyApplicationURLsForBundleIdentifier(CFStringRef inBundleIdentifier, CFErrorRef  _Nullable *outError)
+{
+	CFArrayRef applications = copyRegisteredApplications(inBundleIdentifier, outError);
+
+	// As for the handler of an item: it may not be registered yet
+	if (applications == NULL && inBundleIdentifier != NULL)
+	{
+		_LSWaitForRegistrations();
+		if (outError && *outError)
+			CFRelease(*outError);
+		applications = copyRegisteredApplications(inBundleIdentifier, outError);
+	}
+	return applications;
 }
 
 // All the applications Launch Services knows about, as file URLs of their bundles, in a new array the caller releases;
