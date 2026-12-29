@@ -42,6 +42,7 @@
 // alert icons and sounds, and the later stages of an alert (each alert is at stage 1).
 
 #include "HIAdoptedDialog.h"
+Boolean _HIControlIsInWindow(const void* control, WindowRef window); // Controls.c
 #include <HIToolbox/Dialogs.h>
 #include <HIToolbox/TextEdit.h>
 #include <HIToolbox/CarbonEvents.h>
@@ -127,6 +128,12 @@ typedef struct DialogItem
 
 struct OpaqueDialogPtr;
 
+struct OldItems
+{
+	struct OldItems* next;
+	DialogItem* items;
+};
+
 typedef struct Dialog
 {
 	WindowRef window;
@@ -155,6 +162,7 @@ typedef struct Dialog
 	UInt32 sheetCommand;
 	bool adopted;					// over a record that the program made (HIAdoptedDialog.h)
 	int holds;						// the calls on such a record that are under way
+	struct OldItems* oldItems;		// lists that a call inside such a call replaced: the outer one may still be reading them
 	struct Dialog* next;
 } Dialog;
 
@@ -396,6 +404,12 @@ static DialogItem* itemOfControl(Dialog* d, ControlRef control)
 }
 
 static void redrawItem(Dialog* d, int index);
+
+// The window of a record of the program's own can be disposed of by the program's procedures, during a call on it
+static bool windowGone(Dialog* d)
+{
+	return d->adopted && !IsValidWindowPtr(d->window);
+}
 static void setItemControlBounds(DialogItem* item);
 
 static CFStringRef copyItemText(ControlRef control, void* refCon)
@@ -841,13 +855,14 @@ static void markDefaultButton(Dialog* d)
 }
 
 // The items the Dialog Manager draws (not the controls), into the dialog's port; only: one item, or -1 for all
-static void drawItems(Dialog* d, int only)
+// Whether the window is still there afterwards
+static bool drawItems(Dialog* d, int only)
 {
 	CGrafPtr port = GetWindowPort(d->window);
 	GrafPtr saved = NULL;
 
 	if (!port)
-		return;
+		return true;
 	GetPort(&saved);
 	SetPort((GrafPtr) port);
 
@@ -884,7 +899,16 @@ static void drawItems(Dialog* d, int only)
 			}
 		}
 		else if (kindOf(item) == userItem && item->proc)
+		{
 			InvokeUserItemUPP(refOf(d), (DialogItemIndex) (i + 1), item->proc);
+			if (windowGone(d))
+			{
+				DisposeRgn(clip);
+				if (saved != (GrafPtr) port)
+					SetPort(saved);
+				return false;
+			}
+		}
 		else if (kindOf(item) == editText && d->te && d->teItem == i)
 		{
 			TEUpdate(&item->bounds, d->te);
@@ -966,6 +990,7 @@ static void drawItems(Dialog* d, int only)
 		endContext(port, ctx);
 	}
 	SetPort(saved);
+	return true;
 }
 
 // Draws an item again now: its area is erased, then drawn
@@ -991,17 +1016,16 @@ static void redrawItem(Dialog* d, int index)
 	SetPort((GrafPtr) port);
 	EraseRect(&area);
 	SetPort(saved);
-	drawItems(d, index);
-	QDFlushPortBuffer(port, NULL);
+	if (drawItems(d, index))
+		QDFlushPortBuffer(port, NULL);
 }
 
 void DrawDialog(DialogRef theDialog)
 {
 	Dialog* d = dialogOf(theDialog);
 
-	if (!d)
+	if (!d || !drawItems(d, -1))
 		return;
-	drawItems(d, -1);
 	DrawControls(d->window);
 	QDFlushPortBuffer(GetWindowPort(d->window), NULL);
 }
@@ -1024,13 +1048,17 @@ void UpdateDialog(DialogRef theDialog, RgnHandle updateRgn)
 	GetClip(clip);
 	SectRgn(clip, updateRgn, part);
 	SetClip(part);
-	drawItems(d, -1);
-	UpdateControls(d->window, updateRgn);
-	SetClip(clip);
+	if (drawItems(d, -1))
+	{
+		UpdateControls(d->window, updateRgn);
+		SetClip(clip);
+		QDFlushPortBuffer(port, NULL);
+		SetPort(saved);
+	}
+	else if (saved != (GrafPtr) port)
+		SetPort(saved);
 	DisposeRgn(part);
 	DisposeRgn(clip);
-	QDFlushPortBuffer(port, NULL);
-	SetPort(saved);
 }
 
 #pragma mark Events
@@ -1131,9 +1159,12 @@ static DialogItemIndex mouseDownItem(Dialog* d, Point local, UInt32 modifiers)
 	if (d->items[index].control)
 	{
 		d->hit = 0;
-		HandleControlClick(d->items[index].control, local, modifiers, NULL);
+		ControlPartCode part = HandleControlClick(d->items[index].control, local, modifiers, NULL);
+
 		hit = d->hit;
 		d->hit = 0;
+		if (d->adopted && !hit && part != kControlNoPart && isEnabled(d, (DialogItemIndex) (index + 1)))
+			hit = (DialogItemIndex) (index + 1);
 	}
 	else
 		hit = clickItem(d, local);
@@ -1489,7 +1520,8 @@ Boolean DialogSelect(const EventRecord* theEvent, DialogRef* theDialog, DialogIt
 		case updateEvt:
 			BeginUpdate(d->window);
 			DrawDialog(refOf(d));
-			EndUpdate(d->window);
+			if (!windowGone(d))
+				EndUpdate(d->window);
 			return false;
 		case mouseDown:
 		{
@@ -1954,10 +1986,25 @@ uint8_t _HIDialogsAdopt(void* darlingWindow, const struct _HIAdoptedItem* items,
 	if (!window || count < 0 || (d && !d->adopted))
 		return false;
 
-	DialogItem* list = calloc(count ? count : 1, sizeof(DialogItem));
+	// a control item is a control of this window: nothing else is taken for one
+	for (int i = 0; i < count; i++)
+	{
+		int kind = items[i].type & ~itemDisable;
 
-	if (!list)
+		if ((kind == kControlDialogItem || kind == kButtonDialogItem || kind == kCheckBoxDialogItem || kind == kRadioButtonDialogItem) &&
+			items[i].handle && !_HIControlIsInWindow(items[i].handle, window))
+			return false;
+	}
+
+	DialogItem* list = calloc(count ? count : 1, sizeof(DialogItem));
+	struct OldItems* old = d && d->holds > 0 ? malloc(sizeof(*old)) : NULL;
+
+	if (!list || (d && d->holds > 0 && !old))
+	{
+		free(list);
+		free(old);
 		return false;
+	}
 	if (!d)
 	{
 		d = calloc(1, sizeof(Dialog));
@@ -1987,14 +2034,32 @@ uint8_t _HIDialogsAdopt(void* darlingWindow, const struct _HIAdoptedItem* items,
 		else
 			item->control = (ControlRef) items[i].handle;
 	}
-	free(d->items);
+	// Inside a call that is under way (a user item procedure that asks about its own dialog) the list it reads stays until the
+	// outermost call is done, and the focus is the one that call has
+	bool nested = old != NULL;
+
+	if (old)
+	{
+		old->items = d->items;
+		old->next = d->oldItems;
+		d->oldItems = old;
+	}
+	else
+		free(d->items);
 	d->items = list;
 	d->count = (DialogItemIndex) count;
-	d->te = (TEHandle) textH;
 	d->defaultItem = aDefItem;
-	// the record is over the edit text item that editField names, when it names one
-	d->teItem = textH && editField >= 0 && editField < count && kindOf(&list[editField]) == editText ? editField : -1;
-	d->focus = (DialogItemIndexZeroBased) d->teItem;
+	if (!nested || d->te != (TEHandle) textH)
+	{
+		d->te = (TEHandle) textH;
+		// the record is over the edit text item that editField names, when it names one
+		d->teItem = textH && editField >= 0 && editField < count && kindOf(&list[editField]) == editText ? editField : -1;
+		d->focus = (DialogItemIndexZeroBased) d->teItem;
+	}
+	if (d->teItem >= count)
+		d->teItem = -1;
+	if (d->focus >= count)
+		d->focus = -1;
 	d->holds++;
 	return true;
 }
@@ -2012,6 +2077,14 @@ void _HIDialogsRelease(void* window, int16_t* editField)
 			if (--d->holds == 0)
 			{
 				*slot = d->next;
+				while (d->oldItems)
+				{
+					struct OldItems* old = d->oldItems;
+
+					d->oldItems = old->next;
+					free(old->items);
+					free(old);
+				}
 				free(d->items);
 				free(d);
 			}

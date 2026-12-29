@@ -17,6 +17,7 @@ for n in 0 1; do
 	"$TC/m68k-elf-objcopy" -O binary -j .text "$OUT/code$n.elf" "$OUT/code$n.bin"
 done
 python3 -B -I "$HERE/../common/mkrsrc.py" "$OUT/dlgrec1.rsrc" CODE:0="$OUT/code0.bin" CODE:1:0x20="$OUT/code1.bin" \
+	"DITL:128=hex:000400000000000a000a001e00788800000000000028000a003c00781000000000000050000a006e003c00000000000000500082006400dc040000000000007d000a009100788800" \
 	"SIZE:-1=hex:${SIZE_FLAGS:-0080}00080000""00060000"
 : > "$OUT/dlgrec1"
 echo "fixture: $OUT/dlgrec1, $OUT/dlgrec1.rsrc"

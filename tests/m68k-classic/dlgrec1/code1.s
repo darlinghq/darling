@@ -59,15 +59,44 @@ main:
 	.word _PtrToHand
 	move.l a0,G_EDIT(a5)
 
-	lea list(pc),a0
-	moveq #LIST_SIZE,d0
-	.word _PtrToHand
-	move.l a0,a4				| the items handle
+	clr.w G_CLOSE(a5)
+
+	clr.l -(sp)				| the button: a control of the window, not a handle of the zone
+	move.l a3,-(sp)
+	lea G_RECT(a5),a0
+	move.w #80,(a0)+
+	move.w #130,(a0)+
+	move.w #100,(a0)+
+	move.w #220,(a0)
+	pea G_RECT(a5)
+	pea title(pc)
+	move.w #0x0100,-(sp)			| visible
+	clr.w -(sp)				| value
+	clr.w -(sp)				| min
+	move.w #1,-(sp)				| max
+	clr.w -(sp)				| pushButProc
+	clr.l -(sp)				| refCon
+	.word _NewControl
+	move.l (sp)+,G_CONTROL(a5)
+
+	clr.l -(sp)				| the items handle: the 'DITL' resource, locked, with its bits set
+	move.l #0x4449544C,-(sp)
+	move.w #128,-(sp)
+	.word _GetResource
+	move.l (sp)+,a4
+	move.l a4,a0
+	.word _HLock
+	move.l a4,a0
+	.word _HNoPurge
+	move.l a4,a0
+	.word _HSetRBit
 	move.l (a4),a0
 	move.l G_LABEL(a5),2(a0)
 	move.l G_EDIT(a5),2+14(a0)
 	lea user_item(pc),a1
 	move.l a1,2+28(a0)
+	move.l G_CONTROL(a5),2+42(a0)
+	move.l G_LABEL(a5),2+56(a0)
 
 	move.l a4,156(a2)			| items
 	clr.l 160(a2)				| textH
@@ -85,6 +114,24 @@ main:
 	move.w #40,d5				| the edit text's rectangle
 	bsr any_black
 	move.l d0,G_RECORD + R_EDIT(a5)
+
+	move.w #125,d5				| the static text behind the user item, drawn after its procedure's calls
+	bsr any_black
+	move.l d0,G_RECORD + R_AFTER(a5)
+	move.w #4,d5
+	bsr get_item
+	move.l G_HANDLE(a5),d0
+	cmp.l G_CONTROL(a5),d0
+	seq d0
+	and.l #1,d0
+	move.l d0,G_RECORD + R_CTRL(a5)
+	clr.w -(sp)				| FindDialogItem in the button
+	move.l a3,-(sp)
+	move.l #0x005A00AF,-(sp)		| 90,175
+	.word _FindDItem
+	moveq #0,d0
+	move.w (sp)+,d0
+	move.l d0,G_RECORD + R_FOUND(a5)
 
 	move.w #1,d5
 	bsr get_item
@@ -148,13 +195,13 @@ main:
 	move.l d0,G_RECORD + R_CLICKED(a5)
 
 	move.l (a4),a0				| the list says six items, its handle holds three
-	move.w #5,(a0)
+	move.w #6,(a0)
 	clr.l G_CALLS(a5)
 	move.l a3,-(sp)
 	.word _DrawDialog
 	move.l G_CALLS(a5),G_RECORD + R_BADCOUNT(a5)
 	move.l (a4),a0
-	move.w #2,(a0)
+	move.w #4,(a0)
 
 	move.l a2,a0				| the block holds a WindowRecord only; the fields are still behind it
 	move.l #156,d0
@@ -167,8 +214,16 @@ main:
 	.word _DrawDialog
 	move.l G_CALLS(a5),G_RECORD + R_SHORT(a5)
 
+	move.l a2,a0
+	move.l #170,d0
+	.word _SetPtrSize
+	move.w #1,G_CLOSE(a5)			| the user item procedure closes the window during the call
 	move.l a3,-(sp)
-	.word _CloseWindow
+	.word _DrawDialog
+	move.l a3,-(sp)				| no window any more: nothing happens
+	.word _DrawDialog
+	moveq #1,d0
+	move.l d0,G_RECORD + R_GONE(a5)
 	moveq #1,d0
 	move.l d0,G_RECORD + R_DONE(a5)
 	bsr write_result
@@ -244,6 +299,20 @@ user_item:
 	seq d0
 	and.l #1,d0
 	move.l d0,G_RECORD + R_USERWIN(a5)
+	movem.l d5/a0,-(sp)
+	tst.w G_CLOSE(a5)
+	beq 1f
+	move.l a3,-(sp)
+	.word _CloseWindow
+	bra 2f
+1:	moveq #4,d5				| the procedure asks about its own dialog and sets a text
+	bsr get_item
+	moveq #1,d5
+	bsr get_item
+	move.l G_HANDLE(a5),-(sp)
+	pea label(pc)
+	.word _SetIText
+2:	movem.l (sp)+,d5/a0
 	move.l (sp)+,a0
 	addq.l #6,sp
 	jmp (a0)
@@ -295,7 +364,7 @@ label:	.byte 5
 title:	.byte 1
 	.ascii "T"
 	.even
-list:	.word 2
+list:	.word 4
 	.long 0
 	.word 10, 10, 30, 120
 	.byte 136, 0				| statText + itemDisable
@@ -305,4 +374,10 @@ list:	.word 2
 	.long 0
 	.word 80, 10, 110, 60
 	.byte 0, 0				| userItem
+	.long 0
+	.word 80, 130, 100, 220
+	.byte 4, 0				| button
+	.long 0
+	.word 125, 10, 145, 120
+	.byte 136, 0				| statText + itemDisable
 	.set LIST_SIZE, . - list

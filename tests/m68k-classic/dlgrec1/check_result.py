@@ -24,6 +24,10 @@ FIELDS = [
     ("field", 1, "editField of the record is no longer the edit text item"),
     ("clicked", 3, "DialogSelect did not report the user item for a click in it"),
     ("ptrsize", 156, "SetPtrSize did not shrink the storage (the check of a WindowRecord only needs that)"),
+    ("after", 1, "the item behind the user item was not drawn after the user item's own Dialog Manager calls"),
+    ("ctrl", 1, "GetDialogItem did not give the button's control"),
+    ("found", 3, "FindDialogItem did not find the button"),
+    ("gone", 1, "the program did not get past the user item that closed its window"),
 ]
 
 path, rc = sys.argv[1], int(sys.argv[2])

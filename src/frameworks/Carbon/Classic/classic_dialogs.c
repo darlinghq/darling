@@ -115,8 +115,7 @@ static int dialog_items(void *storage, struct _HIAdoptedItem *items, uint32_t *h
 		case ITEM_CHECKBOX:
 		case ITEM_RADIO:
 		case ITEM_CONTROL:
-			if (handle != 0 && program_handle_size(zone, handle) < 0)
-				return -1;
+			/* a ControlHandle is Darling's control, not a handle of the zone: _HIDialogsAdopt knows the window's */
 			item->handle = handle != 0 ? cg_host(classic_windows_env(), handle) : NULL;
 			break;
 		case ITEM_USER:
@@ -153,7 +152,7 @@ static void adopted_user_item(void *dialog, int16_t number)
 
 /* Before a Dialog Manager call that was handed `window` as a dialog; true if its record is one of the program's own making, and then
    release_dialog(window) follows the call */
-static bool adopt_dialog(void *window, uint32_t *handles)
+static bool adopt_dialog(void *window, uint32_t *handles, int *counted)
 {
 	struct _HIAdoptedItem items[MAX_DIALOG_ITEMS];
 	uint32_t own[MAX_DIALOG_ITEMS];
@@ -168,6 +167,8 @@ static bool adopt_dialog(void *window, uint32_t *handles)
 	count = dialog_items(storage, items, handles);
 	if (count < 0)
 		return false;
+	if (counted != NULL)
+		*counted = count;
 	for (i = 0; i < count; i++)
 		if ((items[i].type & 0x7F) == ITEM_USER && handles[i] != 0)
 			items[i].proc = (void *)adopted_user_item;
@@ -213,7 +214,7 @@ uint8_t classic_IsDialogEvent(const void *event)
 	if (event == NULL || classic_windows_env() == NULL)
 		return IsDialogEvent(event);
 	window = event_dialog(event, copy);
-	if (!adopt_dialog(window, NULL))
+	if (!adopt_dialog(window, NULL, NULL))
 		return IsDialogEvent(event);
 	res = IsDialogEvent(copy);
 	release_dialog(window);
@@ -228,7 +229,7 @@ uint8_t classic_DialogSelect(const void *event, void *dialog, void *hit)
 	if (event == NULL || classic_windows_env() == NULL)
 		return DialogSelect(event, dialog, hit);
 	window = event_dialog(event, copy);
-	if (!adopt_dialog(window, NULL))
+	if (!adopt_dialog(window, NULL, NULL))
 		return DialogSelect(event, dialog, hit);
 	res = DialogSelect(copy, dialog, hit);
 	release_dialog(window);
@@ -239,7 +240,7 @@ uint8_t classic_DialogSelect(const void *event, void *dialog, void *hit)
 
 int16_t classic_FindDialogItem(void *dialog, uint32_t point)
 {
-	bool adopted = adopt_dialog(dialog, NULL);
+	bool adopted = adopt_dialog(dialog, NULL, NULL);
 	int16_t res = FindDialogItem(dialog, point);
 
 	if (adopted)
@@ -250,11 +251,12 @@ int16_t classic_FindDialogItem(void *dialog, uint32_t point)
 void classic_GetDialogItem(void *dialog, int16_t number, void *type, void *item, void *box)
 {
 	uint32_t handles[MAX_DIALOG_ITEMS];
-	bool adopted = adopt_dialog(dialog, handles);
+	int count = 0;
+	bool adopted = adopt_dialog(dialog, handles, &count);
 
 	GetDialogItem(dialog, number, type, item, box);
 	/* the item of a user item is the program's procedure, not what Darling calls for it */
-	if (adopted && item != NULL && type != NULL && number >= 1 && (classic_get16(type) & 0x7F) == ITEM_USER)
+	if (adopted && item != NULL && type != NULL && number >= 1 && number <= count && (classic_get16(type) & 0x7F) == ITEM_USER)
 		classic_put32(item, handles[number - 1]);
 	if (adopted)
 		release_dialog(dialog);
@@ -262,7 +264,7 @@ void classic_GetDialogItem(void *dialog, int16_t number, void *type, void *item,
 
 void classic_UpdateDialog(void *dialog, void *region)
 {
-	bool adopted = adopt_dialog(dialog, NULL);
+	bool adopted = adopt_dialog(dialog, NULL, NULL);
 
 	UpdateDialog(dialog, region);
 	if (adopted)
@@ -271,7 +273,7 @@ void classic_UpdateDialog(void *dialog, void *region)
 
 void classic_DrawDialog(void *dialog)
 {
-	bool adopted = adopt_dialog(dialog, NULL);
+	bool adopted = adopt_dialog(dialog, NULL, NULL);
 
 	DrawDialog(dialog);
 	if (adopted)

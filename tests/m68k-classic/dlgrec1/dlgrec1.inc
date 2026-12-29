@@ -24,6 +24,13 @@
 	.set _GetPixel, 0xA865
 	.set _SetPtrSize, 0xA020
 	.set _CloseWindow, 0xA92D
+	.set _GetResource, 0xA9A0
+	.set _NewControl, 0xA954
+	.set _FindDItem, 0xA984
+	.set _SetIText, 0xA98F
+	.set _HLock, 0xA029
+	.set _HNoPurge, 0xA04A
+	.set _HSetRBit, 0xA067
 	.set _TENew, 0xA9D2
 	.set _TESetText, 0xA9CF
 	.set _TESetSelect, 0xA9D1
@@ -47,6 +54,8 @@
 	.set G_EVENT, -436		| an EventRecord
 	.set G_HIT, -438
 	.set G_DIALOG, -444
+	.set G_CONTROL, -448		| the button the program makes
+	.set G_CLOSE, -450		| not 0: the user item procedure closes its window
 	.set G_QD, -660			| the QuickDraw globals: thePort at G_QD + 202
 	.set BELOW_A5, 660
 	.set ABOVE_A5, JT_OFFSET + JT_LENGTH
@@ -70,7 +79,11 @@
 	.set R_FIELD, 60
 	.set R_CLICKED, 64
 	.set R_PTRSIZE, 68
-	.set RECORD_SIZE, 72
+	.set R_AFTER, 72
+	.set R_CTRL, 76
+	.set R_FOUND, 80
+	.set R_GONE, 84
+	.set RECORD_SIZE, 88
 	.set RECORD_MAGIC, 0x444C5231		| 'DLR1'
 
 	.set PB_SIZE, 128
