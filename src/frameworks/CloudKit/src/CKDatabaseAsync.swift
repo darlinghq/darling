@@ -6,6 +6,7 @@
 
 @_exported import CloudKit // Clang module
 import Foundation
+import ObjectiveC
 
 @available(macOS 12.0, *)
 extension CKDatabase {
@@ -84,6 +85,16 @@ extension CKDatabase {
         }
     }
 
+    public func records(continuingMatchFrom queryCursor: CKQueryOperation.Cursor, desiredKeys: [String]? = nil,
+                        resultsLimit: Int = CKQueryOperation.maximumResults) async throws
+        -> (matchResults: [(CKRecord.ID, Result<CKRecord, Error>)], queryCursor: CKQueryOperation.Cursor?) {
+        try await withCheckedThrowingContinuation { continuation in
+            fetch(withCursor: queryCursor, desiredKeys: desiredKeys, resultsLimit: resultsLimit) {
+                continuation.resume(with: $0)
+            }
+        }
+    }
+
     public func records(matching query: CKQuery, inZoneWith zoneID: CKRecordZone.ID? = nil,
                         desiredKeys: [String]? = nil,
                         resultsLimit: Int = CKQueryOperation.maximumResults) async throws
@@ -122,6 +133,32 @@ extension CKDatabase {
     public func configuredWith<R>(configuration: CKOperation.Configuration? = nil, group: CKOperationGroup? = nil,
                                   body: (CKDatabase) async throws -> R) async rethrows -> R {
         try await body(self)
+    }
+}
+
+private var queryResultKey: UInt8 = 0
+private var recordMatchedKey: UInt8 = 0
+
+// The Result-typed blocks of the query operation, each a view of one of its Objective-C blocks.
+extension CKQueryOperation {
+    public var queryResultBlock: ((Result<CKQueryOperation.Cursor?, Error>) -> Void)? {
+        get { objc_getAssociatedObject(self, &queryResultKey) as? (Result<CKQueryOperation.Cursor?, Error>) -> Void }
+        set {
+            objc_setAssociatedObject(self, &queryResultKey, newValue, .OBJC_ASSOCIATION_RETAIN)
+            queryCompletionBlock = newValue.map { block in
+                { cursor, error in block(error.map { .failure($0) } ?? .success(cursor)) }
+            }
+        }
+    }
+
+    public var recordMatchedBlock: ((CKRecord.ID, Result<CKRecord, Error>) -> Void)? {
+        get { objc_getAssociatedObject(self, &recordMatchedKey) as? (CKRecord.ID, Result<CKRecord, Error>) -> Void }
+        set {
+            objc_setAssociatedObject(self, &recordMatchedKey, newValue, .OBJC_ASSOCIATION_RETAIN)
+            recordFetchedBlock = newValue.map { block in
+                { record in block(record.recordID, .success(record)) }
+            }
+        }
     }
 }
 

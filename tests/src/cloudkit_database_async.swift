@@ -107,6 +107,19 @@ func finish(_ modify: CKModifyRecordsOperation, _ saved: [CKRecord]?, _ deleted:
         }
         check(code(resumed) == CKError.Code.networkFailure.rawValue, "cursor handler: an error is passed on")
 
+        answer = { finish($0 as! CKQueryOperation, [record(all[0])], cursor, nil) }
+        let continued = try await database.records(continuingMatchFrom: cursor)
+        check(continued.matchResults.map(\.0) == [all[0]] && continued.queryCursor === cursor,
+              "continued query: records and cursor")
+        let operation = CKQueryOperation(query: query)
+        var matched: [CKRecord.ID] = []
+        var ended = 0
+        operation.recordMatchedBlock = { id, result in if succeeded(result) { matched.append(id) } }
+        operation.queryResultBlock = { if case .success(nil) = $0 { ended += 1 } }
+        check(operation.recordMatchedBlock != nil && operation.queryResultBlock != nil, "result blocks: read back")
+        finish(operation, [record(all[2])], nil, nil)
+        check(matched == [all[2]] && ended == 1, "result blocks: a record and the end of the query")
+
         answer = { operation in
             let modify = operation as! CKModifyRecordsOperation
             check(modify.recordsToSave?.map(\.recordID) == [all[0], all[1]] && modify.recordIDsToDelete == [all[2], all[1]],
