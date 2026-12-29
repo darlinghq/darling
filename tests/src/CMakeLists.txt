@@ -3041,6 +3041,14 @@ if (TARGET MapsUI AND DARLING_ARCHS_64BIT)
 	endforeach()
 endif()
 
+# The names of PassKitCore, and that PassKit re-exports them
+if (TARGET PassKitCore AND TARGET PassKit AND DARLING_ARCHS_64BIT)
+	darling_guest_test(passkitcore ARCHS ${DARLING_ARCHS_64BIT})
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(passkitcore_${arch} PassKitCore PassKit)
+	endforeach()
+endif()
+
 # The functions of PhotosFormats
 if (TARGET PhotosFormats AND DARLING_ARCHS_64BIT)
 	darling_guest_test(photosformats_functions ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES UniformTypeIdentifiers)
