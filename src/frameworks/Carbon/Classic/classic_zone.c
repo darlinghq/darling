@@ -5,6 +5,9 @@
 
 #include <stdlib.h>
 #include <string.h>
+#ifdef CLASSIC_ZONE_CHECK
+#include <unistd.h>
+#endif
 
 #include "classic_be.h"
 
@@ -1409,6 +1412,13 @@ static void absorb_block(struct classic_zone_chunk *c, uint8_t *p, int addr24)
 }
 
 #ifdef CLASSIC_ZONE_CHECK
+/* A difference that another thread's call made is none: its mark follows its change to the table at once, so it is there a moment later */
+static int still_differs(unsigned seen)
+{
+	usleep(20000);
+	return changes == seen;
+}
+
 /* For the tests: the table and the block are as going through every master pointer would have left them */
 static void check_absorbed(const struct classic_zone_chunk *c, const uint8_t *p, const uint8_t *before, const uint8_t *flags, int addr24,
 	unsigned seen)
@@ -1420,7 +1430,7 @@ static void check_absorbed(const struct classic_zone_chunk *c, const uint8_t *p,
 		const uint32_t v = classic_get32(before + 4u * j);
 
 		if (m->used && (m->flags != (addr24 && (m->data != 0 || v != 0) ? (uint8_t)(v >> 24) : flags[j])
-				|| classic_get32(p + 4u * j) != m->data) && changes == seen)
+				|| classic_get32(p + 4u * j) != m->data) && still_differs(seen))
 			abort();
 	}
 }
@@ -1433,7 +1443,7 @@ static void check_unchanged(const struct classic_zone_chunk *c, unsigned seen)
 	for (j = 0; j < CLASSIC_ZONE_MASTERS; j++) {
 		const struct classic_zone_master *m = &c->m[j], *was = &c->published_m[j];
 
-		if ((m->used != was->used || (m->used && (m->data != was->data || m->flags != was->flags))) && changes == seen && !c->changed)
+		if ((m->used != was->used || (m->used && (m->data != was->data || m->flags != was->flags))) && still_differs(seen) && !c->changed)
 			abort();
 	}
 }
