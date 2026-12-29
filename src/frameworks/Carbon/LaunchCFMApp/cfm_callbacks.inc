@@ -478,6 +478,7 @@
 { "_CFStringCreateWithFormatAndArgumentsAux2", 0x6u },
 { "_CFStringCreateWithFormatAndArgumentsReturningMetadata", 0x6u },
 { "_CFURLSetPackageProvider", 0x1u },
+{ "_CFURLSetPackageTypeProvider", 0x1u },
 { "_CGSAddFrontProcessObserver", 0x1u },
 { "_CGSDisplaySetFramebufferDamageHandler", 0x2u },
 { "_CGSSetWindowEventProc", 0x1u },

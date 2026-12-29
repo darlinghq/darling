@@ -195,6 +195,78 @@ main:
 	bsr select
 	move.l d0,G_RECORD + R_CLICKED(a5)
 
+| SelectDialogItemText gives the edit text item the record and selects its text, so that a key replaces it
+	move.w #-1,164(a2)
+	move.l a3,-(sp)
+	move.w #2,-(sp)
+	clr.w -(sp)
+	move.w #32767,-(sp)
+	.word _SelIText
+	moveq #0,d0
+	move.w 164(a2),d0
+	move.l d0,G_RECORD + R_SELFIELD(a5)
+	bsr key_event
+	bsr select
+	move.l G_EDIT(a5),a0
+	.word _GetHandleSize
+	move.l d0,G_RECORD + R_SELLENGTH(a5)
+
+| HideDialogItem, ShowDialogItem and SetDialogItem keep what they change in the program's item list
+	move.l a3,-(sp)
+	move.w #1,-(sp)
+	.word _HideDItem
+	move.l (a4),a0
+	moveq #0,d0
+	move.w 2+6(a0),d0
+	move.l d0,G_RECORD + R_HIDDEN(a5)
+	move.l a3,-(sp)
+	move.w #1,-(sp)
+	.word _ShowDItem
+	move.l (a4),a0
+	moveq #0,d0
+	move.w 2+6(a0),d0
+	move.l d0,G_RECORD + R_SHOWN(a5)
+	lea G_RECT(a5),a0
+	move.w #80,(a0)+
+	move.w #12,(a0)+
+	move.w #110,(a0)+
+	move.w #62,(a0)
+	move.l a3,-(sp)
+	move.w #3,-(sp)
+	clr.w -(sp)				| userItem
+	pea other_item(pc)
+	pea G_RECT(a5)
+	.word _SetDItem
+	move.l (a4),a0
+	moveq #0,d0
+	move.w 2+28+6(a0),d0
+	move.l d0,G_RECORD + R_SETRECT(a5)
+	lea other_item(pc),a1
+	cmp.l 2+28(a0),a1
+	seq d0
+	and.l #1,d0
+	move.l d0,G_RECORD + R_SETPROC(a5)
+	move.l a3,-(sp)				| another kind: the type goes into the list with the handle
+	move.w #3,-(sp)
+	move.w #136,-(sp)			| statText, disabled
+	move.l G_LABEL(a5),-(sp)
+	pea G_RECT(a5)
+	.word _SetDItem
+	moveq #3,d5
+	bsr get_item
+	moveq #0,d0
+	move.l G_HANDLE(a5),d1
+	cmp.l G_LABEL(a5),d1
+	bne 1f
+	move.w G_TYPE(a5),d0
+1:	move.l d0,G_RECORD + R_SETKIND(a5)
+	move.l a3,-(sp)				| the first procedure again
+	move.w #3,-(sp)
+	clr.w -(sp)
+	pea user_item(pc)
+	pea G_RECT(a5)
+	.word _SetDItem
+
 	move.l (a4),a0				| the list says six items, its handle holds three
 	move.w #6,(a0)
 	clr.l G_CALLS(a5)
@@ -289,6 +361,12 @@ any_black:
 	blt 1b
 	move.l d7,d0
 	rts
+
+| a second user item procedure, which does nothing
+other_item:
+	move.l (sp)+,a0
+	addq.l #6,sp
+	jmp (a0)
 
 | PROCEDURE (theWindow: WindowPtr; itemNo: INTEGER)
 user_item:

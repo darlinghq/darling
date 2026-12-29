@@ -410,7 +410,23 @@ static bool isFloating(WindowRef window)
 static Rect structureOf(WindowRef window);
 #ifndef __LP64__
 static void calcDefinitionRegions(WindowRef window);
+static void paintDefinitionFrame(WindowRef window);
 #endif
+
+// Whether the window's frame is the program's: its window definition function calculates, draws and hit-tests it
+static bool usesDefinition(WindowRef window)
+{
+	return window->defProc && window->defReady;
+}
+
+// What the window of the window system holds around the content, on each side: the frame that the window's own definition
+// calculated, else the menu strip above the content (0 for none)
+static Rect hostMarginsOf(WindowRef window)
+{
+	if (!window->screen && usesDefinition(window))
+		return window->defInsets;
+	return (Rect) { (short) window->stripHeight, 0, 0, 0 };
+}
 static struct HIClassicFrame classicFrameOf(WindowRef window);
 
 // Takes the window out of the list (lock held)
@@ -771,8 +787,15 @@ static void scheduleUpdate(WindowRef window)
 // The frame of a window of the classic screen shows whether the window is highlighted: it is painted again when that changes
 static void repaintFrameOnScreen(WindowRef window)
 {
-	if (!window->screen || !window->visible || window->collapsed || window->appHidden)
+	if (!window->visible || window->collapsed || window->appHidden)
 		return;
+	if (!window->screen)
+	{
+#ifndef __LP64__
+		paintDefinitionFrame(window);
+#endif
+		return;
+	}
 
 	Rect structure = structureOf(window);
 
@@ -965,6 +988,13 @@ static void windowBoundsChanged(WindowRef window, const Rect* now, UInt32 flags)
 			_QDResizePort(window->port, now->right - now->left, now->bottom - now->top);
 		contentGainedPixels(window, &shownBefore);
 	}
+	if (usesDefinition(window))
+	{
+		// the definition works from the port's place, which has only now moved
+		syncRecord(window);
+		if (now->right - now->left != previous.right - previous.left || now->bottom - now->top != previous.bottom - previous.top)
+			repaintFrameOnScreen(window);
+	}
 #endif
 	screenUncovered(before);
 	if (now->right - now->left != previous.right - previous.left || now->bottom - now->top != previous.bottom - previous.top)
@@ -1131,8 +1161,10 @@ static void cgsWindowEvent(CGSWindowEventKind kind, CGSWindowID wid, CGRect rect
 			window->staleHostPending = false;
 			window->hostFrame = rect;
 
-			Rect now = { (short) (rect.origin.y - offset.y) + window->stripHeight, (short) (rect.origin.x - offset.x),
-				(short) (rect.origin.y - offset.y + rect.size.height), (short) (rect.origin.x - offset.x + rect.size.width) };
+			Rect margins = hostMarginsOf(window);
+			Rect now = { (short) (rect.origin.y - offset.y) + margins.top, (short) (rect.origin.x - offset.x) + margins.left,
+				(short) (rect.origin.y - offset.y + rect.size.height) - margins.bottom,
+				(short) (rect.origin.x - offset.x + rect.size.width) - margins.right };
 
 			windowBoundsChanged(window, &now, 0);
 			break;
@@ -1376,15 +1408,18 @@ static void portFlushed(CFNotificationCenterRef center, void* observer, CFNotifi
 
 	GetPortBounds((CGrafPtr) object, &portRect);
 
-	CGRect area = whole ? CGRectMake(0, window->stripHeight, portRect.right - portRect.left, portRect.bottom - portRect.top) :
-		CGRectMake(part.left - portRect.left, part.top - portRect.top + window->stripHeight, part.right - part.left, part.bottom - part.top);
+	Rect margins = hostMarginsOf(window);
+	CGRect content = CGRectMake(margins.left, margins.top, portRect.right - portRect.left, portRect.bottom - portRect.top);
+	CGRect area = whole ? content :
+		CGRectMake(part.left - portRect.left + margins.left, part.top - portRect.top + margins.top, part.right - part.left, part.bottom - part.top);
 	CGPoint origin;
 
-	area = CGRectIntersection(area, CGRectMake(0, window->stripHeight, portRect.right - portRect.left, portRect.bottom - portRect.top));
+	area = CGRectIntersection(area, content);
 	if (CGRectIsNull(area) || !clipToHostWindow(window, &area, &origin))
 		return;
-	part = (Rect) { (short) (area.origin.y - window->stripHeight + portRect.top), (short) (area.origin.x + portRect.left),
-		(short) (area.origin.y - window->stripHeight + portRect.top + area.size.height), (short) (area.origin.x + portRect.left + area.size.width) };
+	part = (Rect) { (short) (area.origin.y - margins.top + portRect.top), (short) (area.origin.x - margins.left + portRect.left),
+		(short) (area.origin.y - margins.top + portRect.top + area.size.height),
+		(short) (area.origin.x - margins.left + portRect.left + area.size.width) };
 
 	CGImageRef image = createImageOfPort((CGrafPtr) object, &part);
 
@@ -1621,12 +1656,11 @@ static struct HIClassicFrame classicFrameOf(WindowRef window)
 
 static Rect frameOfWindow(WindowRef window)
 {
+	// the frame the window's own definition calculated, or that of the standard definition
+	if (usesDefinition(window))
+		return window->defInsets;
 	if (window->screen)
 	{
-		// the frame the window's own definition calculated, or that of the standard definition
-		if (window->defProc && window->defReady)
-			return window->defInsets;
-
 		struct HIClassicFrame classic = classicFrameOf(window);
 
 		return _HIClassicFrameInsets(&classic);
@@ -2677,6 +2711,9 @@ void ShowWindow(WindowRef window)
 	// behind it, as CalcVisBehind does). A window that NewWindow puts behind the others is placed while it is still hidden, which
 	// gives it an empty visible region until it is shown.
 	screenUncovered(before);
+#ifndef __LP64__
+	paintDefinitionFrame(window);
+#endif
 
 	// Everything in it is to be drawn
 	Rect all = { 0, 0, window->content.bottom - window->content.top, window->content.right - window->content.left };
@@ -3670,7 +3707,10 @@ OSStatus SetWindowTitleWithCFString(WindowRef window, CFStringRef title)
 	window->title = copy;
 	syncRecordTitle(window);
 	if (window->cgsWindow)
+	{
 		CGSSetWindowTitle(connection(), window->cgsWindow, copy ? copy : CFSTR(""));
+		repaintFrameOnScreen(window);
+	}
 	else if (window->visible)
 		repaintOnScreen(window);   // the frame shows the title
 	return noErr;
@@ -3840,20 +3880,20 @@ static Rect structureOf(WindowRef window)
 }
 
 #ifndef __LP64__
-// ---- The application's own window definition on the classic screen ----
+// ---- The application's own window definition ----
 //
-// A window of the classic screen made with a definition function of the application ('WDEF', _HISetClassicWindowDefinitions) has no
+// A window made with a definition function of the application ('WDEF', _HISetClassicWindowDefinitions) has no
 // frame of ours: the function calculates the window's regions (wCalcRgns: the structure and content regions of the window record,
 // in global coordinates), draws the frame (wDraw, into the Window Manager port, whose clipping region the Window Manager has set
 // to the part that may be drawn) and says which part of the window a point is in (wHit), as Inside Macintosh volume I, Window
 // Manager, "Defining Your Own Windows", describes. The structure is what the function calculated; the content is the
-// program's rectangle.
+// program's rectangle. A window of the window system has no frame of the window system's then: it is as large as the structure.
 
 // The structure region the definition calculates for the window (the window record's strucRgn), as how far it reaches past the
 // content on each side
 static void calcDefinitionRegions(WindowRef window)
 {
-	if (!window->screen || !window->defProc || !window->defReady || window->defCalculating || !window->port)
+	if (!usesDefinition(window) || window->defCalculating || !window->port)
 		return;
 
 	struct ClassicWindowFields* fields = classicFields(window);
@@ -3908,9 +3948,75 @@ static void bindWMgrPortToScreen(void);
 static bool trackMouseStep(Point* where);
 void _HIWindowGetWMgrPort(GrafPtr* wPort);
 
+// The bytes of the structure around the content that the definition drew in the Window Manager port, put into the window of the
+// window system
+static void showDefinitionFrame(WindowRef window, CGrafPtr wmgr)
+{
+	Rect structure = structureOf(window), content = window->content, screen;
+
+	GetPortBounds(wmgr, &screen);
+
+	const Rect bands[] = {
+		{ structure.top, structure.left, content.top, structure.right },
+		{ content.bottom, structure.left, structure.bottom, structure.right },
+		{ content.top, structure.left, content.bottom, content.left },
+		{ content.top, content.right, content.bottom, structure.right },
+	};
+
+	for (int i = 0; i < 4; i++)
+	{
+		Rect band;
+
+		if (!SectRect(&bands[i], &screen, &band))
+			continue;
+
+		CGRect area = CGRectMake(band.left - structure.left, band.top - structure.top, band.right - band.left, band.bottom - band.top);
+		CGPoint place;
+
+		if (!clipToHostWindow(window, &area, &place))
+			continue;
+		band = (Rect) { (short) (structure.top + area.origin.y), (short) (structure.left + area.origin.x),
+			(short) (structure.top + area.origin.y + area.size.height), (short) (structure.left + area.origin.x + area.size.width) };
+
+		CGImageRef image = createImageOfPort(wmgr, &band);
+
+		if (image)
+		{
+			_CGSWindowDrawImage(connection(), window->cgsWindow, image, place);
+			CGImageRelease(image);
+		}
+	}
+}
+
+// Declared here, explained at _HIWindowGetWMgrPort
+static CGrafPtr g_wmgrPort;
+
+// The port that stands for the Window Manager port while the definition of a window of the window system draws its frame: a world
+// of the screen's depth that covers the structure, in global coordinates, white to begin with
+static CGrafPtr newFrameWorld(const Rect* structure)
+{
+	GDHandle device = GetMainDevice();
+	GWorldPtr world = NULL;
+
+	if (!device || !(*device)->gdPMap || _QDNewSystemGWorld(&world, (*(*device)->gdPMap)->pixelSize, structure) != noErr || !world)
+		return NULL;
+
+	CGrafPtr savedPort;
+	GDHandle savedDevice;
+
+	LockPixels(GetGWorldPixMap(world));
+	GetGWorld(&savedPort, &savedDevice);
+	SetGWorld(world, NULL);
+	EraseRect(structure);
+	SetGWorld(savedPort, savedDevice);
+	return world;
+}
+
 // wDraw: the definition draws the window's frame, or with part (wInGoAway, wInZoomIn, wInZoomOut) highlights that box. The
-// Window Manager port is the current port, its pixels the screen's, and its clipping region the part of the screen in clip
-// (global coordinates), as it is the Window Manager's ClipAbove that sets it up for the classic Window Manager.
+// Window Manager port is the current port and its clipping region the part that may be drawn in clip (global coordinates), as
+// the Window Manager's ClipAbove sets it up for the classic Window Manager. On the classic screen the port's pixels are the
+// screen's; else the port is a world of the frame's size (the whole frame is drawn first, then the box highlighted), which is
+// shown in the window of the window system. The definition may leave the port, its pen and its colors as it likes.
 static void drawWithDefinition(WindowRef window, const Rect* clip, SInt32 part)
 {
 	GrafPtr wmgr = NULL;
@@ -3918,19 +4024,55 @@ static void drawWithDefinition(WindowRef window, const Rect* clip, SInt32 part)
 	GDHandle savedDevice;
 	RgnHandle savedClip = NewRgn(), area = NewRgn();
 
-	_HIWindowGetWMgrPort(&wmgr);
+	CGrafPtr screenPort = g_wmgrPort, world = NULL;
+	Rect structure = structureOf(window);
+
+	if (!window->screen)
+	{
+		world = newFrameWorld(&structure);
+		if (world)
+		{
+			g_wmgrPort = world;
+			wmgr = (GrafPtr) world;
+		}
+	}
+	else
+		_HIWindowGetWMgrPort(&wmgr);
 	if (wmgr && savedClip && area)
 	{
-		bindWMgrPortToScreen();
+		PenState pen;
+		RGBColor fore, back;
+
+		if (window->screen)
+			bindWMgrPortToScreen();
 		GetGWorld(&savedPort, &savedDevice);
 		SetGWorld((CGrafPtr) wmgr, NULL);
 		GetPortClipRegion((CGrafPtr) wmgr, savedClip);
+		GetPenState(&pen);
+		GetForeColor(&fore);
+		GetBackColor(&back);
 		RectRgn(area, clip);
 		SetPortClipRegion((CGrafPtr) wmgr, area);
 		PenNormal();
-		window->defProc(window->defVariation, window, kHIClassicWindowMsgDraw, part);
+		window->defProc(window->defVariation, window, kHIClassicWindowMsgDraw, window->screen ? part : 0);
+		if (!window->screen && part)
+		{
+			SetGWorld((CGrafPtr) wmgr, NULL);
+			window->defProc(window->defVariation, window, kHIClassicWindowMsgDraw, part);
+		}
+		SetGWorld((CGrafPtr) wmgr, NULL);
+		SetPenState(&pen);
+		RGBForeColor(&fore);
+		RGBBackColor(&back);
 		SetPortClipRegion((CGrafPtr) wmgr, savedClip);
 		_HIRestorePortAndDevice(savedPort, savedDevice);
+		if (world && window->cgsWindow)
+			showDefinitionFrame(window, world);
+	}
+	if (world)
+	{
+		g_wmgrPort = screenPort;
+		DisposeGWorld(world);
 	}
 	if (savedClip)
 		DisposeRgn(savedClip);
@@ -3938,10 +4080,32 @@ static void drawWithDefinition(WindowRef window, const Rect* clip, SInt32 part)
 		DisposeRgn(area);
 }
 
+// The frame of a window of the window system that has a definition of its own, all of it
+static void paintDefinitionFrame(WindowRef window)
+{
+	if (window->screen || !usesDefinition(window) || !window->visible || window->collapsed || window->appHidden)
+		return;
+
+	Rect structure = structureOf(window);
+
+	drawWithDefinition(window, &structure, 0);
+}
+
+// The window of the window system of a window that has a definition of its own, once the definition can be asked: without a
+// frame of the window system's, and as large as the structure
+static void adoptDefinitionFrame(WindowRef window)
+{
+	if (window->screen || !usesDefinition(window) || !window->cgsWindow)
+		return;
+	_CGSWindowSetStyle(connection(), window->cgsWindow, kCGSWindowStyleBorderless);
+	syncRecord(window);
+	applyBounds(window, &window->content, 0);
+}
+
 // For the classic screen's painter (ClassicScreen.c): the definition draws the frame of the window in clip
 void _HIWindowDrawWithDefinition(WindowRef window, const Rect* clip)
 {
-	if (IsValidWindowPtr(window) && window->screen && window->defProc && window->defReady)
+	if (IsValidWindowPtr(window) && window->screen && usesDefinition(window))
 		drawWithDefinition(window, clip, 0);
 }
 
@@ -3972,7 +4136,8 @@ static Boolean trackBoxWithDefinition(WindowRef window, Point start, WindowPartC
 
 		if (in != lit)
 		{
-			drawWithDefinition(window, &everything, part == inGoAway ? 4 : (now == inZoomIn ? 5 : 6));
+			// the classic screen's box is inverted again to put it out; the frame of a window of the window system is drawn anew
+			drawWithDefinition(window, &everything, !window->screen && !in ? 0 : part == inGoAway ? 4 : (now == inZoomIn ? 5 : 6));
 			lit = in;
 		}
 		down = trackMouseStep(&where);
@@ -3981,7 +4146,7 @@ static Boolean trackBoxWithDefinition(WindowRef window, Point start, WindowPartC
 	bool inLast = last == part || (part == inZoomOut && last == inZoomIn);
 
 	if (lit)
-		drawWithDefinition(window, &everything, part == inGoAway ? 4 : (last == inZoomIn ? 5 : 6));
+		drawWithDefinition(window, &everything, !window->screen ? 0 : part == inGoAway ? 4 : (last == inZoomIn ? 5 : 6));
 	return inLast;
 }
 #endif
@@ -4076,10 +4241,11 @@ static OSStatus applyBounds(WindowRef window, const Rect* content, UInt32 flags)
 		return noErr;
 	}
 
-	// The window system's window holds the strip above the content
+	// The window system's window holds the strip above the content, or the frame of the window's own definition around it
 	CGPoint hostOffset = _HIClassicHostOffset();
-	CGRect frame = CGRectMake(content->left + hostOffset.x, content->top - window->stripHeight + hostOffset.y,
-		content->right - content->left, content->bottom - content->top + window->stripHeight);
+	Rect margins = hostMarginsOf(window);
+	CGRect frame = CGRectMake(content->left - margins.left + hostOffset.x, content->top - margins.top + hostOffset.y,
+		content->right - content->left + margins.left + margins.right, content->bottom - content->top + margins.top + margins.bottom);
 	CGSRegionRef region = NULL;
 	CGRect before = window->hostFrame;
 	CGRect asked = setHostFrame(window, frame);
@@ -4130,8 +4296,9 @@ static OSStatus applyBounds(WindowRef window, const Rect* content, UInt32 flags)
 			else
 			{
 				window->hostFrame = place;
-				now = (Rect) { (short) (place.origin.y - hostOffset.y) + window->stripHeight, (short) (place.origin.x - hostOffset.x),
-					(short) (place.origin.y - hostOffset.y + place.size.height), (short) (place.origin.x - hostOffset.x + place.size.width) };
+				now = (Rect) { (short) (place.origin.y - hostOffset.y) + margins.top, (short) (place.origin.x - hostOffset.x) + margins.left,
+					(short) (place.origin.y - hostOffset.y + place.size.height) - margins.bottom,
+					(short) (place.origin.x - hostOffset.x + place.size.width) - margins.right };
 
 				// The window system's place is only where it shows the window: a window that is partly outside the screens there has no
 				// pixels outside (the pixels of a window of the classic Mac OS are the screen's memory under it), so when the place the
@@ -7060,6 +7227,7 @@ void _HIWindowUseClassicDefinition(WindowRef window, SInt16 procID)
 	window->defProc(window->defVariation, window, kHIClassicWindowMsgNew, 0);
 	window->defReady = true;
 	syncRecord(window);
+	adoptDefinitionFrame(window);
 }
 
 // NewCWindow() with the position word of a window resource (0: none), which moves the window before it is shown
@@ -7119,6 +7287,7 @@ static WindowRef newClassicWindow(const Rect* boundsRect, ConstStr255Param title
 		window->defReady = true;
 		// the structure the definition calculates (the window is not shown yet)
 		syncRecord(window);
+		adoptDefinitionFrame(window);
 	}
 	if (position)
 		_HIWindowPositionByWord(window, parent, position);
@@ -7413,7 +7582,7 @@ WindowPartCode FindWindow(Point thePoint, WindowRef* window)
 		if (!inRect(&structure, thePoint))
 			continue;
 		found = w;
-		if (w->screen && w->defProc && w->defReady)
+		if (usesDefinition(w))
 		{
 			// The application's own definition says what part the point is in (asked below, without the lock)
 			askDefinition = true;
@@ -7563,6 +7732,8 @@ static void dragOnScreen(WindowRef window, Point start, const Rect* boundsRect)
 		SelectWindow(window);
 }
 
+extern CGError _CGSWindowBeginMove(CGSConnectionID connection, CGSWindowID window);
+
 void DragWindow(WindowRef window, Point startPt, const Rect* boundsRect)
 {
 	if (!IsValidWindowPtr(window))
@@ -7577,8 +7748,22 @@ void DragWindow(WindowRef window, Point startPt, const Rect* boundsRect)
 	if (!(GetCurrentKeyModifiers() & cmdKey))
 		SelectWindow(window);
 
+	// A window whose frame is its own definition's has no title bar of the window system's to be dragged by: the window
+	// system is asked to move it (where it cannot, as for a window attached to another one, the program's loop below does)
 	Rect origin = window->content;
 	Point end = startPt;
+
+	if (usesDefinition(window))
+	{
+		if (_CGSWindowBeginMove(connection(), window->cgsWindow) == kCGErrorSuccess)
+			return;
+		// As the Window Manager does, the window moves when the button is let go: a window system may report the pointer
+		// relative to where the window was when the button went down, which a window that moves under it would follow twice
+		end = trackUntilMouseUp(startPt);
+		if (!boundsRect || PtInRect(end, boundsRect))
+			MoveWindow(window, origin.left + (end.h - startPt.h), origin.top + (end.v - startPt.v), false);
+		return;
+	}
 
 	while (trackMouseStep(&end))
 		MoveWindow(window, origin.left + (end.h - startPt.h), origin.top + (end.v - startPt.v), false);
@@ -7739,7 +7924,7 @@ static Boolean trackBox(WindowRef window, Point start, int left)
 			return true;
 	}
 #ifndef __LP64__
-	if (window->screen && window->defProc && window->defReady)
+	if (usesDefinition(window))
 		return left == kCollapseBoxLeft ? false : trackBoxWithDefinition(window, start, left == kCloseBoxLeft ? inGoAway : inZoomOut);
 #endif
 	if (!hasTitleBar(window))

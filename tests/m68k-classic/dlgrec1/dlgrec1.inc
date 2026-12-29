@@ -28,6 +28,10 @@
 	.set _NewControl, 0xA954
 	.set _FindDItem, 0xA984
 	.set _SetIText, 0xA98F
+	.set _SelIText, 0xA97E
+	.set _HideDItem, 0xA827
+	.set _ShowDItem, 0xA828
+	.set _SetDItem, 0xA98E
 	.set _HLock, 0xA029
 	.set _HNoPurge, 0xA04A
 	.set _HSetRBit, 0xA067
@@ -83,7 +87,14 @@
 	.set R_CTRL, 76
 	.set R_FOUND, 80
 	.set R_GONE, 84
-	.set RECORD_SIZE, 88
+	.set R_SELFIELD, 88
+	.set R_SELLENGTH, 92
+	.set R_HIDDEN, 96
+	.set R_SHOWN, 100
+	.set R_SETRECT, 104
+	.set R_SETPROC, 108
+	.set R_SETKIND, 112
+	.set RECORD_SIZE, 116
 	.set RECORD_MAGIC, 0x444C5231		| 'DLR1'
 
 	.set PB_SIZE, 128
