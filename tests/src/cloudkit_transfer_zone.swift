@@ -43,8 +43,8 @@ private struct ShareableDoc: Transferable, Sendable {
     enum Mode: Sendable {
         case existing(CKShare)
         case prepared(CKShare, AtomicCounter)
-        case failExporter
-        case failPrepare
+        case failExporter(AtomicCounter)
+        case failPrepare(AtomicCounter)
     }
 
     let mode: Mode
@@ -62,11 +62,13 @@ private struct ShareableDoc: Transferable, Sendable {
                     counter.increment()
                     return share
                 }
-            case .failExporter:
+            case .failExporter(let counter):
+                counter.increment()
                 throw SampleExportError.exporterFailed
-            case .failPrepare:
+            case .failPrepare(let counter):
                 return .prepareShare(container: doc.container) {
                     await Task.yield()
+                    counter.increment()
                     throw SampleExportError.preparationFailed
                 }
             }
@@ -159,28 +161,32 @@ struct CloudKitTransferZoneTest {
             check(false, "CKShareTransferRepresentation .prepareShare threw unexpectedly: \(error)")
         }
 
-        // 4. Error propagation: exporter throw and preparationHandler throw
-        let failExporterDoc = ShareableDoc(mode: .failExporter, container: container, options: options)
+        // 4. Error propagation: CoreTransferable translates exporter/preparation throws to TransferableError.exportFailed
+        let failExporterCounter = AtomicCounter()
+        let failExporterDoc = ShareableDoc(mode: .failExporter(failExporterCounter), container: container, options: options)
         var caughtExporter = false
         do {
             _ = try await failExporterDoc.exported(as: shareType)
-        } catch let err as SampleExportError where err == .exporterFailed {
+        } catch TransferableError.exportFailed {
             caughtExporter = true
         } catch {
             caughtExporter = false
         }
-        check(caughtExporter, "CKShareTransferRepresentation propagates exporter error")
+        check(failExporterCounter.value == 1 && caughtExporter,
+              "CKShareTransferRepresentation runs failing exporter and surfaces TransferableError.exportFailed")
 
-        let failPrepDoc = ShareableDoc(mode: .failPrepare, container: container, options: options)
+        let failPrepCounter = AtomicCounter()
+        let failPrepDoc = ShareableDoc(mode: .failPrepare(failPrepCounter), container: container, options: options)
         var caughtPrep = false
         do {
             _ = try await failPrepDoc.exported(as: shareType)
-        } catch let err as SampleExportError where err == .preparationFailed {
+        } catch TransferableError.exportFailed {
             caughtPrep = true
         } catch {
             caughtPrep = false
         }
-        check(caughtPrep, "CKShareTransferRepresentation propagates preparationHandler error")
+        check(failPrepCounter.value == 1 && caughtPrep,
+              "CKShareTransferRepresentation runs failing preparationHandler and surfaces TransferableError.exportFailed")
 
         if let h = handle { dlclose(h) }
         print("cloudkit_transfer_zone: \(passed) passed, \(failed) failed")
