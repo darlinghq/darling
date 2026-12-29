@@ -128,6 +128,21 @@ class AppInfoTest(unittest.TestCase):
         # The older entry is not a PNG and is not a warning on its own.
         self.assertEqual(app["warnings"], [])
 
+    def test_short_fat_table_does_not_report_a_partial_architecture_list(self):
+        for order in (">", "<"):
+            for magic, layout in ((0xCAFEBABE, "IIIII"), (0xCAFEBABF, "IIQQII")):
+                with self.subTest(order=order, magic=magic):
+                    # Two entries promised, but the final byte of the second is missing.
+                    entry = struct.Struct(order + layout)
+                    header = struct.pack(order + "II", magic, 2)
+                    table = b"".join(struct.pack(order + "I", cpu).ljust(entry.size, b"\x00")
+                                     for cpu in (0x01000007, 0x0100000C))
+                    bundle = self.make_bundle(name="Test%d%s.app" % (magic, order), plist={},
+                                              executable=header + table[:-1])
+                    app = self.json_of(str(bundle))["apps"][0]
+                    self.assertIsNone(app["architectures"])
+                    self.assertTrue(app["warnings"])
+
     def test_icon_out_writes_the_largest_png(self):
         small, large = png(64, 64, b"\x01"), png(512, 512, b"\x02")
         icon = icns([(b"ic07", small), (b"ic09", large)])
