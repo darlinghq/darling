@@ -108,6 +108,9 @@ if (TARGET qd_palette_recompose_i386)
 	target_link_options(qd_palette_recompose_i386 PRIVATE -Wl,-sdk_version,10.5)
 endif()
 
+# QuickDraw: a pixel map stored in the portPixMap field of a port
+darling_guest_test(qd_port_pixmap_field DISPLAY ARCHS i386 LIBRARIES Carbon)
+
 # QuickDraw: what a picture records of CopyBits
 darling_guest_test(qd_picture_bitmap_copy ARCHS i386 LIBRARIES Carbon)
 darling_guest_test(qd_picture_reserved ARCHS i386 LIBRARIES Carbon)

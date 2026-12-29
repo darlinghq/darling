@@ -458,6 +458,21 @@ PixMapHandle GetPortPixMap(CGrafPtr port) {
 	return p->pixMapOverride ? p->pixMapOverride : &p->pixMapPtr;
 }
 
+// The port's own pixels are kept aside while it draws into memory of the program (QDPortRestoreOwnBits brings them back).
+static void setAsideOwnBits(struct QDPort *p) {
+	if (p->bitsRedirected)
+		return;
+	p->ownBits.pixels = p->pixels;
+	p->ownBits.pixMap = p->pixMap;
+	p->ownBits.length = p->length;
+	p->ownBits.rowBytes = p->rowBytes;
+	p->ownBits.ownsPixels = p->ownsPixels;
+	p->ownBits.screenMapped = p->screenMapped;
+	p->ownBits.screenMappedByMmap = p->screenMappedByMmap;
+	p->ownPixMapPtr = &p->ownBits.pixMap;
+	p->bitsRedirected = true;
+}
+
 // The port draws into the pixel map from now on: its pixels, depth and color table. The handle stays the caller's, and
 // GetPortPixMap returns it; the port's rectangle does not change. The fields of the pixel map are read now, so a
 // later change to them takes effect with another call. Pixels the port owned are kept until the port is disposed of.
@@ -470,18 +485,35 @@ static void usePixMapOn(struct QDPort *p, PixMapHandle pm) {
 		gQDError = paramErr;
 		return;
 	}
+	// The handle of the port's own map, after another one: the port draws into its own pixels again
+	if (pm == &p->pixMapPtr && p->bitsRedirected) {
+		QDPortRestoreOwnBits(p);
+		p->pixMapOverride = NULL;
+		if (!p->grafPortLayout)
+			p->portPixMap = pm;
+		gQDError = noErr;
+		return;
+	}
 	PixMap local = **pm; // a copy: the port's own map is the one that a program edits in place, and setting the pixels up changes it
 	const PixMap *src = &local;
 	switch (src->pixelSize) {
 		case 1: case 2: case 4: case 8: case 16: case 32: break;
 		default: gQDError = cDepthErr; return;
 	}
-	QDPortUnmapScreen(p); // the pixels of the program's map replace the display's memory
-	if (p->ownsPixels) {
-		QDPixelsDispose(p->heldPixels);
-		p->heldPixels = p->pixels;
-		p->ownsPixels = false;
+	if (pm != &p->pixMapPtr) {
+		// the port's own pixels stay as they are, for when the program gives the port its own map again
+		setAsideOwnBits(p);
+	} else {
+		// the program's changes to the port's own map: its new pixels replace the port's
+		QDPortUnmapScreen(p);
+		if (p->ownsPixels) {
+			QDPixelsDispose(p->heldPixels);
+			p->heldPixels = p->pixels;
+		}
 	}
+	p->ownsPixels = false;
+	p->screenMapped = false;
+	p->screenMappedByMmap = false;
 	p->pixMap = local;
 	p->pixels = src->baseAddr;
 	p->rowBytes = (size_t) (src->rowBytes & 0x3FFF);
@@ -1035,17 +1067,7 @@ Boolean _QDPortSetBitMap(CGrafPtr port, Ptr baseAddr, short rowBytes, const Rect
 	if (rowBytes <= 0 || (rowBytes & 0xC000) != 0 || bounds->right <= bounds->left || bounds->bottom <= bounds->top
 		|| (bounds->right - bounds->left + 7) / 8 > rowBytes)
 		return false;
-	if (!p->bitsRedirected) {
-		p->ownBits.pixels = p->pixels;
-		p->ownBits.pixMap = p->pixMap;
-		p->ownBits.length = p->length;
-		p->ownBits.rowBytes = p->rowBytes;
-		p->ownBits.ownsPixels = p->ownsPixels;
-		p->ownBits.screenMapped = p->screenMapped;
-		p->ownBits.screenMappedByMmap = p->screenMappedByMmap;
-		p->ownPixMapPtr = &p->ownBits.pixMap;
-		p->bitsRedirected = true;
-	}
+	setAsideOwnBits(p);
 	p->pixels = baseAddr;
 	p->rowBytes = (size_t) rowBytes;
 	p->length = (size_t) rowBytes * (size_t) (bounds->bottom - bounds->top);

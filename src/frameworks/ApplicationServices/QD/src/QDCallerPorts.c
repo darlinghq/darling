@@ -221,12 +221,25 @@ Boolean QDCallerPortSetBits(const BitMap *bm) {
 	return false;
 }
 
+// A program may store a pixel map in the portPixMap field of a color port it got from QuickDraw or the Window Manager, too: the port
+// draws into that map from the next call that names it, and into its own pixels once its own handle is back in the field (GUESS, as
+// for the records above: the book names SetPortPix for this). Test: tests/src/qd_port_pixmap_field.c
+static void takeStoredPixMap(struct QDPort *p) {
+	if (p == NULL || !QDPortIsLive(p) || p->grafPortLayout)
+		return;
+	PixMapHandle stored = p->portPixMap;
+	if (stored != NULL && stored != (p->pixMapOverride ? p->pixMapOverride : &p->pixMapPtr) && *stored != NULL && (*stored)->baseAddr != NULL)
+		_QDPortAdoptPixMap(p, stored);
+}
+
 struct QDPort *QDPortResolve(const void *address) {
-	if (gCallers == NULL || address == NULL)
+	if (address == NULL)
+		return NULL;
+	struct QDCallerPort *c = gCallers != NULL ? find(address) : NULL;
+	if (c == NULL) {
+		takeStoredPixMap((struct QDPort *) address);
 		return (struct QDPort *) address;
-	struct QDCallerPort *c = find(address);
-	if (c == NULL)
-		return (struct QDPort *) address;
+	}
 	takeOver(c);
 	return c->port;
 }
