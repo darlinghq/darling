@@ -5262,7 +5262,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftSettings)
 		set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
 			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
 		add_dependencies(${target} swiftSettings swiftSwiftUI swiftAppKit swiftFoundation)
-		target_link_libraries(${target} swiftSettings AppKit Foundation objc
+		target_link_libraries(${target} swiftSettings AppKit CoreServices Foundation objc
 			"${swift_dir}/libswiftCore.dylib" "${swift_dir}/libswift_Concurrency.dylib" swiftFoundation swiftAppKit swiftSwiftUI)
 		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 120)

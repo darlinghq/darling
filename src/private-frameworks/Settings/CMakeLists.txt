@@ -27,6 +27,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND TARGET swiftSwiftUI)
 		PRIVATE_FRAMEWORK
 		SOURCES
 			src/Data.swift
+			src/AEDescCodable.swift
 		MODULES
 			SwiftUI
 			AppKit
@@ -35,7 +36,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND TARGET swiftSwiftUI)
 		FLAGS
 			${swiftui_flags}
 			-Xcc -fmodule-map-file=${DARLING_TOP_DIRECTORY}/src/external/swift/overlays/shims/overlay-shims.modulemap
-		LIBRARIES AppKit Foundation
+		LIBRARIES AppKit CoreServices Foundation
 	)
 else()
 	add_framework(Settings

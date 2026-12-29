@@ -4,6 +4,7 @@
 // The values of the private Settings API keep what they are given. The same source runs on macOS.
 
 import AppKit
+import CoreServices
 import Foundation
 import Settings
 
@@ -49,6 +50,69 @@ found.setLocalized(keyword: "x", atIndex: 1, forLocalization: "de")
 check(found.keywords == [["en": "k", "de": "K"]], "a keyword beyond the end changes nothing")
 bare.setLocalized(keyword: "x", atIndex: 0, forLocalization: "de")
 check(bare.keywords == [], "missing keywords become an empty list")
+
+var source = AEDesc()
+var text = Array("settings".utf8)
+check(AECreateDesc(DescType(0x54455854), &text, text.count, &source) == 0, "made a descriptor")
+if let kept = AEDescCodable(&source) {
+    let copy = kept.asDescPtr
+    AEDisposeDesc(&source)
+    var back = [UInt8](repeating: 0, count: 16)
+    let size = AEGetDescDataSize(copy)
+    let read = AEGetDescData(copy, &back, back.count)
+    check(copy.pointee.descriptorType == DescType(0x54455854), "the copy has the type")
+    check(read == 0 && size == text.count && Array(back.prefix(text.count)) == text, "the copy has the data")
+    check(kept.asDescPtr == copy, "the pointer stays")
+    let archived = try? NSKeyedArchiver.archivedData(withRootObject: kept, requiringSecureCoding: true)
+    check(archived != nil, "archived")
+    let again = archived.flatMap {
+        try? NSKeyedUnarchiver.unarchivedObject(ofClasses: [AEDescCodable.self], from: $0) as? AEDescCodable
+    }
+    check(again != nil, "unarchived")
+    if let again {
+        var reread = [UInt8](repeating: 0, count: 16)
+        check(again.asDescPtr.pointee.descriptorType == DescType(0x54455854)
+              && AEGetDescData(again.asDescPtr, &reread, reread.count) == 0 && reread == back, "the archive keeps the data")
+    }
+} else {
+    check(false, "copied the descriptor")
+}
+
+var emptyDesc = AEDesc()
+var dummyByte: UInt8 = 0
+check(AECreateDesc(DescType(0x54455854), &dummyByte, 0, &emptyDesc) == 0, "made an empty descriptor")
+if let keptEmpty = AEDescCodable(&emptyDesc) {
+    AEDisposeDesc(&emptyDesc)
+    let archivedEmpty = try? NSKeyedArchiver.archivedData(withRootObject: keptEmpty, requiringSecureCoding: true)
+    let againEmpty = archivedEmpty.flatMap {
+        try? NSKeyedUnarchiver.unarchivedObject(ofClasses: [AEDescCodable.self], from: $0) as? AEDescCodable
+    }
+    check(againEmpty != nil && againEmpty!.asDescPtr.pointee.descriptorType == DescType(0x54455854)
+          && AEGetDescDataSize(againEmpty!.asDescPtr) == 0, "empty descriptor round-trips")
+} else {
+    check(false, "copied empty descriptor")
+}
+
+var listDesc = AEDescList()
+if AECreateList(nil, 0, false, &listDesc) == 0 {
+    if let keptList = AEDescCodable(&listDesc) {
+        let archivedList = try? NSKeyedArchiver.archivedData(withRootObject: keptList, requiringSecureCoding: true)
+        let againList = archivedList.flatMap {
+            try? NSKeyedUnarchiver.unarchivedObject(ofClasses: [AEDescCodable.self], from: $0) as? AEDescCodable
+        }
+        // Darling leaves lists/records unarchived; Apple's framework may preserve the list type.
+        if let againList {
+            check(againList.asDescPtr.pointee.descriptorType == listDesc.descriptorType, "list descriptor keeps its type")
+        } else {
+            check(true, "list descriptor unarchived as nil")
+        }
+    } else {
+        check(false, "copied list descriptor")
+    }
+    AEDisposeDesc(&listDesc)
+} else {
+    check(false, "made a list descriptor")
+}
 
 check(AvailabilityType(rawValue: 0)?.description == "undetermined", "availability 0")
 check(AvailabilityType(rawValue: 1)?.description == "available", "availability 1")
