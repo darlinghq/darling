@@ -43,6 +43,8 @@ static void test_device_of_another_world(void)
 		return;
 	pm = GetGWorldPixMap(w);
 	CHECK((**pm).pixelSize == 8);
+	if ((**pm).pixelSize != 8)
+		return;
 	CHECK((**(**pm).pmTable).ctSeed == (**(**(**device).gdPMap).pmTable).ctSeed);
 	CHECK((**(**pm).pmTable).ctTable[1].rgb.red == 0x4321);
 	CHECK(GetGWorldDevice(w) == device);
