@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Copyright (C) 2026 Darling Developers */
 
+#import <CoreData/CoreData.h>
 #import <NotesShared/NotesSharedClasses.h>
 #import <NotesShared/NotesSharedSwiftTypes.h>
 
@@ -32,6 +33,10 @@
 @end
 
 @implementation ICAttachmentModel
++ (void)deletePreviewItemHardLinkURLsWithContext:(NSManagedObjectContext *)context
+{
+	(void)context;
+}
 @end
 
 @implementation ICAttachmentAudioModel
@@ -65,6 +70,10 @@ IC_SHARED(sharedState)
 	id previous = _deauthenticationTimerRunLoopModes;
 	_deauthenticationTimerRunLoopModes = [modes retain];
 	[previous release];
+}
+
+- (void)extendDeauthenticationTimer
+{
 }
 
 - (void)dealloc
@@ -258,8 +267,24 @@ IC_SHARED(sharedContext)
 @implementation ICNoteAllAccountVisibilityTesting
 @end
 
-@implementation ICNoteContext
+@implementation ICNoteContext {
+	NSManagedObjectContext *_workerManagedObjectContext;
+}
 static void *sharedNoteContext;
+
+- (instancetype)init
+{
+	if ((self = [super init])) {
+		_workerManagedObjectContext = [[NSManagedObjectContext alloc] initWithConcurrencyType:NSPrivateQueueConcurrencyType];
+	}
+	return self;
+}
+
+- (void)dealloc
+{
+	[_workerManagedObjectContext release];
+	[super dealloc];
+}
 
 + (instancetype)startSharedContextWithOptions:(NSUInteger)options
 {
@@ -280,12 +305,22 @@ static void *sharedNoteContext;
 	return [self sharedContext] != nil;
 }
 
++ (void)markOldTrashedNotesForDeletionInContext:(NSManagedObjectContext *)context
+{
+	(void)context;
+}
+
 - (NSManagedObjectContext *)managedObjectContext
 {
 	return nil;
 }
 
 - (NSManagedObjectContext *)workerManagedObjectContext
+{
+	return _workerManagedObjectContext;
+}
+
+- (id)persistentContainer
 {
 	return nil;
 }
@@ -310,7 +345,22 @@ static void *sharedNoteContext;
 @implementation ICOutlineState
 @end
 
-@implementation ICParticipantUpdater
+@implementation ICParticipantUpdater {
+	NSManagedObjectContext *_managedObjectContext;
+}
+
+- (instancetype)initWithManagedObjectContext:(NSManagedObjectContext *)context
+{
+	if ((self = [super init]))
+		_managedObjectContext = [context retain];
+	return self;
+}
+
+- (void)dealloc
+{
+	[_managedObjectContext release];
+	[super dealloc];
+}
 @end
 
 @implementation ICParticipantsFilterTypeSelection

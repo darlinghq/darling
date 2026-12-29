@@ -30,6 +30,7 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface ICAttachmentModel : NSObject
++ (void)deletePreviewItemHardLinkURLsWithContext:(NSManagedObjectContext *)context;
 @end
 
 __attribute__((visibility("default")))
@@ -64,6 +65,7 @@ __attribute__((visibility("default")))
 @interface ICAuthenticationState : NSObject
 + (instancetype)sharedState;
 - (void)setDeauthenticationTimerRunLoopModes:(id)modes;
+- (void)extendDeauthenticationTimer;
 @end
 
 __attribute__((visibility("default")))
@@ -242,8 +244,10 @@ __attribute__((visibility("default")))
 // nil until started.
 + (instancetype)sharedContext;
 + (BOOL)hasSharedContext;
++ (void)markOldTrashedNotesForDeletionInContext:(NSManagedObjectContext *)context;
 - (NSManagedObjectContext *)managedObjectContext;
 - (NSManagedObjectContext *)workerManagedObjectContext;
+- (id)persistentContainer;
 - (NSError *)databaseOpenError;
 - (id)primaryICloudACAccount;
 @end
@@ -262,6 +266,7 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface ICParticipantUpdater : NSObject
+- (instancetype)initWithManagedObjectContext:(NSManagedObjectContext *)context;
 @end
 
 __attribute__((visibility("default")))
