@@ -13,6 +13,7 @@ runner):
 | Fact | Status |
 |---|---|
 | Names and superclasses of the classes | from the imported names, measured, [run 52079404905](https://github.com/cristim/darling/actions/runs/52079404905). Not imported, only measured as superclasses: `NUAdjustment`, `NUBrushStroke`, `NUColorSampler`, `NUImageExportFormat`, `NUImageRenderRequest` |
+| `NUAutoCalculator` | not imported. Superclass of classes in `PhotoImaging`, measured with [run 52079404905](https://github.com/cristim/darling/actions/runs/52079404905) |
 | Methods of the classes | unknown, they are stubs that log every message that their superclass does not have |
 | Text of `NUErrorDomain` | unknown, 7 characters. It is not equal to our guess, so here it is the name of the constant |
 | `NUPixelPointZero`, `NUPixelSizeZero` | guessed; macOS only told that the guesses are equal, [run 52080747455](https://github.com/cristim/darling/actions/runs/52080747455) |
