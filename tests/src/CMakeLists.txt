@@ -812,6 +812,13 @@ foreach (arch IN ITEMS x86_64 i386)
 	endif()
 endforeach()
 
+# sys/ptrace.h needs caddr_t, which sys/types.h defines only without _POSIX_C_SOURCE.
+foreach (arch IN ITEMS x86_64 i386)
+	if (TARGET xnu_ptrace_attach_starting_${arch})
+		target_compile_options(xnu_ptrace_attach_starting_${arch} PRIVATE -U_POSIX_C_SOURCE "SHELL:-include sys/types.h")
+	endif()
+endforeach()
+
 # These check more than on macOS when they know that they run on Darling.
 foreach (name IN ITEMS appkit_image_item_provider foundation_nsitemprovider_type_conformance)
 	if (TARGET ${name}_x86_64)
