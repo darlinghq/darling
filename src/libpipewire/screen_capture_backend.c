@@ -167,8 +167,7 @@ static int portal_error(int result)
 	switch (result)
 	{
 		case DARLING_SCREENCAST_OK: return 0;
-		case DARLING_SCREENCAST_DENIED:
-		case DARLING_SCREENCAST_CANCELLED: return -EACCES;
+		case DARLING_SCREENCAST_CANCELLED: return -EACCES; /* the user said no */
 		case DARLING_SCREENCAST_NOT_AVAILABLE: return -ENODEV;
 		case DARLING_SCREENCAST_NO_STREAMS: return -ENODATA;
 		default: return -EIO;
