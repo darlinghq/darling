@@ -206,6 +206,9 @@ if (TARGET qd_window_palette_i386)
 	target_link_options(qd_window_palette_i386 PRIVATE -Wl,-sdk_version,10.5)
 endif()
 
+# QuickDraw: the pixel values in the port record are the ones drawn with
+darling_guest_test(qd_port_pixel_value DISPLAY ARCHS i386 LIBRARIES Carbon)
+
 # QuickDraw: worlds made with noNewDevice, and AnimatePalette on the screen of 256 colors
 foreach (test IN ITEMS qd_gworld_no_new_device qd_animate_palette_batch)
 	darling_guest_test(${test} DISPLAY ARCHS i386 LIBRARIES Carbon)
