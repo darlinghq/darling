@@ -69,11 +69,31 @@ static void reset(void)
 	memset(begun_title, 0, sizeof begun_title);
 }
 
+static int valid_utf8(const char *text)
+{
+	const unsigned char *p = (const unsigned char *)text;
+
+	while (*p) {
+		unsigned more = *p >= 0xF0 && *p < 0xF8 ? 3 : *p >= 0xE0 && *p < 0xF0 ? 2 : *p >= 0xC2 && *p < 0xE0 ? 1 : *p < 0x80 ? 0 : 4;
+
+		if (more == 4)
+			return 0;
+		for (p++; more; more--, p++)
+			if ((*p & 0xC0) != 0x80)
+				return 0;
+	}
+	return 1;
+}
+
 static const void *f_string_create(const void *allocator, const char *text, uint32_t encoding)
 {
-	struct value *v = calloc(1, sizeof *v);
+	struct value *v;
 
-	(void)allocator; (void)encoding;
+	(void)allocator;
+	/* CFStringCreateWithCString gives NULL for bytes that are not valid in the encoding asked for (UTF-8 here) */
+	if (encoding == 0x08000100u && !valid_utf8(text))
+		return NULL;
+	v = calloc(1, sizeof *v);
 	v->kind = K_STRING;
 	snprintf(v->text, sizeof v->text, "%s", text);
 	return v;
@@ -888,6 +908,26 @@ int main(void)
 	reset();
 	choose();
 	CHECK("a program with no creator code is not recorded", known_writes == 2);
+	/* a program whose file name has a character that is more than one byte in UTF-8 (the trademark sign): the launcher's own name for
+	   a 68K program is in Mac OS Roman, where it is one byte that is no UTF-8, and the program is still recorded under the file's name */
+	{
+		struct cfm_host host;
+
+		reset();
+		memcpy(bndl, "INDY", 4);
+		have_bndl = 1;
+		memset(&host, 0, sizeof host);
+		host.find_routine = find;
+		classic_screen_choose("/games/Indy 3/Indy\xE2\x84\xA2", NULL, &host, "Indy\xAA", NULL, 0, 0, 0, NULL, NULL);
+		CHECK("a program with a trademark sign in its name is recorded under the file's name",
+			known_writes == 3 && known_name("INDY") != NULL && !strcmp(known_name("INDY"), "Indy\xE2\x84\xA2"));
+		reset();
+		memcpy(bndl, "INDY", 4);
+		have_bndl = 1;
+		classic_screen_choose("", NULL, &host, "Odd\xAA", NULL, 0, 0, 0, NULL, NULL);
+		CHECK("a program with no path is recorded under the name it was given",
+			known_writes == 4 && known_name("INDY") != NULL && !strcmp(known_name("INDY"), "Odd\xAA"));
+	}
 	CHECK("pick scale: the application's first", classic_screen_pick_scale(1, 4) == 1);
 	CHECK("pick scale: then the global one", classic_screen_pick_scale(0, 4) == 4);
 	CHECK("pick scale: the default", classic_screen_pick_scale(0, 0) == 2 && classic_screen_pick_scale(5, -1) == 2);
