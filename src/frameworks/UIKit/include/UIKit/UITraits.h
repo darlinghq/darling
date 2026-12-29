@@ -147,6 +147,8 @@ typedef void (^UITraitMutations)(id<UIMutableTraits> mutableTraits);
 @property (nonatomic, readonly) UIHDRHeadroomUsageLimit hdrHeadroomUsageLimit;
 @property (nonatomic, readonly) BOOL resolvesNaturalAlignmentWithBaseWritingDirection;
 
+/* For Swift: the trait is unspecified in the result. */
+- (UITraitCollection *)darlingTraitsWithoutTrait:(Class)trait;
 + (UITraitCollection *)traitCollectionWithTraits:(NS_NOESCAPE UITraitMutations)mutations;
 - (UITraitCollection *)traitCollectionByModifyingTraits:(NS_NOESCAPE UITraitMutations)mutations NS_REFINED_FOR_SWIFT;
 + (UITraitCollection *)traitCollectionWithCGFloatValue:(CGFloat)value forTrait:(UICGFloatTrait)trait;

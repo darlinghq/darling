@@ -53,6 +53,7 @@ static const struct { const char *name; const char *const *images; size_t count;
 	{ "InterfaceLib", toolbox, N(toolbox) },
 	{ "AppearanceLib", toolbox, N(toolbox) },
 	{ "DisplayLib", toolbox, N(toolbox) },
+	{ "CodeFragmentMgr", carboncore, N(carboncore) },
 	{ "NetSprocketLib", carboncore, N(carboncore) },
 	{ "DriverServicesLib", carboncore, N(carboncore) },
 	{ "NameRegistryLib", carboncore, N(carboncore) },

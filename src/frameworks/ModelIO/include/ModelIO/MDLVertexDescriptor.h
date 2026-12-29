@@ -23,12 +23,14 @@
 
 // Names of the default vertex attributes.
 FOUNDATION_EXPORT NSString * const MDLVertexAttributeAnisotropy;
+FOUNDATION_EXPORT NSString * const MDLVertexAttributeAOCoord;
 FOUNDATION_EXPORT NSString * const MDLVertexAttributeBinormal;
 FOUNDATION_EXPORT NSString * const MDLVertexAttributeBitangent;
 FOUNDATION_EXPORT NSString * const MDLVertexAttributeColor;
 FOUNDATION_EXPORT NSString * const MDLVertexAttributeEdgeCrease;
 FOUNDATION_EXPORT NSString * const MDLVertexAttributeJointIndices;
 FOUNDATION_EXPORT NSString * const MDLVertexAttributeJointWeights;
+FOUNDATION_EXPORT NSString * const MDLVertexAttributeLightmapCoord;
 FOUNDATION_EXPORT NSString * const MDLVertexAttributeNormal;
 FOUNDATION_EXPORT NSString * const MDLVertexAttributeOcclusionValue;
 FOUNDATION_EXPORT NSString * const MDLVertexAttributePosition;

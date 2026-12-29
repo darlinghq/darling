@@ -11,6 +11,7 @@
 
 #include <DrawSprocket/DrawSprocket.h>
 #include <HIToolbox/MacWindows.h>
+#include <HIToolbox/Menus.h>
 #include <CoreGraphics/CGWindow.h>
 #include <stdio.h>
 #include <string.h>
@@ -55,6 +56,11 @@ int main(void)
 	CGrafPtr front = NULL;
 	Boolean busy = true;
 
+	// The final release 2.0.3, as on Mac OS X 10.14.4
+	NumVersion version = DSpGetVersion();
+	CHECK(version.majorRev == 2 && version.minorAndBugRev == 0x03 && version.stage == finalStage && version.nonRelRev == 0,
+		"DrawSprocket is version 2.0.3");
+
 	CHECK(DSpContext_FadeGamma(kDSpEveryContext, 100, NULL) == noErr,
 		"fade can apply to every context");
 
@@ -79,7 +85,8 @@ int main(void)
 		CHECK(DSpContext_GetFrontBuffer(context, &front) == noErr && front != NULL, "get front buffer");
 		CHECK(front && GetWindowFromPort(front) != NULL, "front buffer is a window port");
 
-		// The display is the active context's, wherever the program's own windows are in the order of the windows; an alert is in front
+		// The context covers the displays like a window in front of what was there; what the program opens afterwards is in front of it,
+		// an alert too
 		Rect bounds = { 40, 60, 140, 260 };
 		WindowRef own = NULL, alert = NULL;
 		Point sprocket = { -1, -1 }, global = { -2, -2 };
@@ -91,7 +98,15 @@ int main(void)
 		ShowWindow(own);
 		BringToFront(own);
 		CHECK(IsWindowVisible(own) && FrontWindow() == own && GetNextWindow(own) == cover, "the program's window is the front one");
-		CHECK(!onScreen(own) && onScreen(cover), "but the context has the display");
+		CHECK(onScreen(own) && onScreen(cover), "and is shown over the context");
+		// drawing into the back buffer and swapping leaves the window where it is
+		CHECK(DSpContext_SwapBuffers(context, NULL, NULL) == noErr && onScreen(own) && FrontWindow() == own,
+			"a swap with a window open");
+		SelectWindow(cover);
+		CHECK(!onScreen(own) && onScreen(cover), "the context brought to the front hides it");
+		SelectWindow(own);
+		CHECK(onScreen(own), "and it comes back when brought to the front");
+		SelectWindow(cover);
 		bounds.right += 20;
 		CHECK(CreateNewWindow(kMovableAlertWindowClass, kWindowNoAttributes, &bounds, &alert) == noErr, "create an alert");
 		ShowWindow(alert);
@@ -103,6 +118,9 @@ int main(void)
 		Rect all = { 0, 0, 10, 10 };
 
 		CHECK(!CheckUpdate(&update) || (WindowRef)update.message == own, "the context asks for no update");
+		// CheckUpdate() reports the frontmost window that has an update: the program's own, which has not been drawn yet, must be done with
+		BeginUpdate(own);
+		EndUpdate(own);
 		InvalWindowRect(GetWindowFromPort(front), &all);
 		busy = false;
 		CHECK(CheckUpdate(&update) && (WindowRef)update.message == GetWindowFromPort(front), "an invalid part of the context");
@@ -126,6 +144,56 @@ int main(void)
 		DisposeWindow(own);
 		CHECK(DSpContext_Release(context) == noErr, "release context");
 		CHECK(DSpContext_Dispose(context) == noErr, "dispose context");
+	}
+	// An active context's display has the depth the context asks for, so the program can write its pixels into the back buffer
+	{
+		GDHandle main = GetMainDevice();
+		short before = (*(*main)->gdPMap)->pixelSize;
+		CGrafPtr back = NULL;
+
+		context = NULL;
+		wanted.displayDepthMask = wanted.backBufferDepthMask = kDSpDepthMask_16;
+		wanted.displayBestDepth = wanted.backBufferBestDepth = 16;
+		CHECK(DSpFindBestContext(&wanted, &context) == noErr && context, "find a 16-bit context");
+		if (context) {
+			CHECK(DSpContext_Reserve(context, &wanted) == noErr, "reserve a 16-bit context");
+			CHECK(DSpContext_SetState(context, kDSpContextState_Active) == noErr, "activate it");
+			CHECK(DSpContext_GetBackBuffer(context, kDSpBufferKind_Normal, &back) == noErr && back &&
+				(*GetPortPixMap(back))->pixelSize == 16, "the back buffer has 16-bit pixels");
+			CHECK((*(*main)->gdPMap)->pixelSize == 16, "the display has the context's depth");
+			CHECK(!IsMenuBarVisible(), "the menu bar is hidden");
+			CHECK(DSpContext_SetState(context, kDSpContextState_Inactive) == noErr, "make it inactive");
+			CHECK((*(*main)->gdPMap)->pixelSize == before, "the display has its depth again");
+			CHECK(IsMenuBarVisible(), "the menu bar is shown again");
+			CHECK(DSpContext_SetState(context, kDSpContextState_Active) == noErr, "activate it again");
+			CHECK(DSpContext_Dispose(context) == noErr, "dispose the active context");
+			CHECK((*(*main)->gdPMap)->pixelSize == before, "disposing restores the depth");
+		}
+	}
+	// A window from before the context became active stays covered; one opened afterwards is shown
+	{
+		Rect bounds = { 40, 60, 140, 260 }, later = { 60, 80, 160, 300 };
+		WindowRef before = NULL, after = NULL;
+		CGrafPtr front = NULL;
+
+		CHECK(CreateNewWindow(kDocumentWindowClass, kWindowNoAttributes, &bounds, &before) == noErr, "a window before the context");
+		ShowWindow(before);
+		context = NULL;
+		wanted.displayDepthMask = wanted.backBufferDepthMask = kDSpDepthMask_32;
+		wanted.displayBestDepth = wanted.backBufferBestDepth = 32;
+		CHECK(DSpFindBestContext(&wanted, &context) == noErr && context, "find a context");
+		if (context) {
+			CHECK(DSpContext_Reserve(context, &wanted) == noErr, "reserve it");
+			CHECK(DSpContext_SetState(context, kDSpContextState_Active) == noErr, "activate it");
+			CHECK(DSpContext_GetFrontBuffer(context, &front) == noErr && !onScreen(before), "the earlier window is covered");
+			CHECK(CreateNewWindow(kPlainWindowClass, kWindowNoAttributes, &later, &after) == noErr, "a window while active");
+			ShowWindow(after);
+			CHECK(onScreen(after) && !onScreen(before), "the later window is shown, the earlier one is not");
+			CHECK(DSpContext_Dispose(context) == noErr, "dispose the context");
+			CHECK(onScreen(before) && onScreen(after), "both are shown afterwards");
+			DisposeWindow(after);
+		}
+		DisposeWindow(before);
 	}
 	CHECK(DSpShutdown() == noErr, "shutdown");
 	return failures ? 1 : 0;

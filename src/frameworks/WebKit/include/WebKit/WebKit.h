@@ -149,6 +149,7 @@
 #import <WebKit/WKObject.h>
 #import <WebKit/WKOpenPanelParameters.h>
 #import <WebKit/WKObservablePageState.h>
+#import <WebKit/WKPDFConfiguration.h>
 #import <WebKit/WKPreferences.h>
 #import <WebKit/WKPrintingView.h>
 #import <WebKit/WKProcessGroup.h>
@@ -1451,6 +1452,7 @@ void* WKPreferencesSetQTKitEnabled(void);
 void* WKPreferencesSetRequestAnimationFrameEnabled(void);
 void* WKPreferencesSetResourceTimingEnabled(void);
 void* WKPreferencesSetResourceUsageOverlayVisible(void);
+void WKPreferencesSetRestrictedHTTPResponseAccess(const void *preferences, bool enabled);
 void* WKPreferencesSetSansSerifFontFamily(void);
 void* WKPreferencesSetScrollingPerformanceLoggingEnabled(void);
 void* WKPreferencesSetSelectTrailingWhitespaceEnabled(void);

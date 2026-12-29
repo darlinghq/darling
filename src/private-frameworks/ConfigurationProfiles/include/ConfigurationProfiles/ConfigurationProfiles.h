@@ -45,6 +45,8 @@
 #import <ConfigurationProfiles/CPCompositorWatcher.h>
 #import <ConfigurationProfiles/MCTeslaConfiguration.h>
 
+extern NSString *const CPProfilePreferencesChangedNotification;
+
 void* BZip2Compress(void);
 void* BZip2Decompress(void);
 void* CPCreateProvisioningDictionaries(void);

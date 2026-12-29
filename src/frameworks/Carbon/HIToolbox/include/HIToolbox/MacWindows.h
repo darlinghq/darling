@@ -340,6 +340,10 @@ Rect* GetWindowPortBounds(WindowRef window, Rect * bounds);
 OSStatus SetWindowContentColor(WindowRef a, const RGBColor * b);
 OSStatus GetWindowContentColor(WindowRef window, RGBColor* color);
 OSStatus SetWindowGroup(WindowRef a, WindowGroupRef b);
+OSStatus SetWindowGroupParent(WindowGroupRef inGroup, WindowGroupRef inNewGroup);
+WindowGroupRef GetWindowGroupParent(WindowGroupRef inGroup);
+OSStatus DisableScreenUpdates(void);
+OSStatus EnableScreenUpdates(void);
 WindowGroupRef GetWindowGroup(WindowRef window);
 OSStatus SetWindowGroupLevel(WindowGroupRef a, SInt32 b);
 OSStatus GetWindowGroupLevel(WindowGroupRef a, SInt32 * b);
@@ -416,6 +420,7 @@ OSStatus SetWindowProxyCreatorAndType(WindowRef window, OSType fileCreator, OSTy
 #ifndef __LP64__
 OSStatus SetWindowProxyFSSpec(WindowRef window, const FSSpec* inFile);
 OSStatus GetWindowProxyFSSpec(WindowRef window, FSSpec* outFile);
+OSStatus TrackWindowProxyDrag(WindowRef window, Point startPt);
 #endif
 OSStatus HIWindowSetProxyFSRef(WindowRef window, const FSRef* inRef);
 OSStatus HIWindowGetProxyFSRef(WindowRef window, FSRef* outRef);

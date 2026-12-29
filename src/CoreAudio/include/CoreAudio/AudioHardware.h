@@ -201,10 +201,10 @@ OSStatus AudioHardwareCreateAggregateDevice(CFDictionaryRef, AudioObjectID* outD
 OSStatus AudioHardwareDestroyAggregateDevice(AudioObjectID inDeviceID);
 
 typedef OSStatus (*AudioDeviceIOProc)(AudioObjectID inObjectID,
-		const AudioTimeStamp* inNow, const AudioBufferList* inInputData,
-		const AudioTimeStamp* inInputTime,
-		AudioBufferList* outOutputData, const AudioTimeStamp* inOutputTime,
-		void* inClientData);
+		const AudioTimeStamp* _Nonnull inNow, const AudioBufferList* _Nonnull inInputData,
+		const AudioTimeStamp* _Nonnull inInputTime,
+		AudioBufferList* _Nonnull outOutputData, const AudioTimeStamp* _Nonnull inOutputTime,
+		void* _Nullable inClientData);
 
 typedef AudioDeviceIOProc AudioDeviceIOProcID;
 
@@ -215,9 +215,9 @@ OSStatus AudioDeviceAddIOProc(AudioDeviceID inDevice, AudioDeviceIOProc inProc, 
 
 #ifdef __BLOCKS__
 
-typedef void (^AudioDeviceIOBlock)(const AudioTimeStamp* inNow, const AudioBufferList* inInputData,
-		const AudioTimeStamp* inInputTime,
-		AudioBufferList* outOutputData, const AudioTimeStamp* inOutputTime);
+typedef void (^AudioDeviceIOBlock)(const AudioTimeStamp* _Nonnull inNow, const AudioBufferList* _Nonnull inInputData,
+		const AudioTimeStamp* _Nonnull inInputTime,
+		AudioBufferList* _Nonnull outOutputData, const AudioTimeStamp* _Nonnull inOutputTime);
 
 OSStatus AudioDeviceCreateIOProcIDWithBlock(AudioDeviceIOProcID* outIOProcID,
 		AudioObjectID inDevice, dispatch_queue_t inDispatchQueue,
@@ -246,6 +246,21 @@ struct AudioHardwareIOProcStreamUsage
 OSStatus AudioDeviceGetProperty(AudioDeviceID inDevice, UInt32 inChannel, Boolean isInput, AudioDevicePropertyID inPropertyID, UInt32* ioPropertyDataSize, void* outPropertyData);
 OSStatus AudioDeviceGetPropertyInfo(AudioDeviceID inDevice, UInt32 inChannel, Boolean isInput, AudioDevicePropertyID inPropertyID, UInt32* outSize, Boolean* outWritable);
 OSStatus AudioDeviceSetProperty(AudioDeviceID inDevice, const AudioTimeStamp *inWhen, UInt32 inChannel, Boolean isInput, AudioDevicePropertyID inPropertyID, UInt32 inPropertyDataSize, const void *inPropertyData);
+
+// Deprecated: the AudioObject functions on a stream object do the same, with the channel as the element.
+typedef OSStatus (*AudioStreamPropertyListenerProc)(AudioStreamID inStream, UInt32 inChannel,
+		AudioDevicePropertyID inPropertyID, void* inClientData);
+
+OSStatus AudioStreamGetProperty(AudioStreamID inStream, UInt32 inChannel, AudioDevicePropertyID inPropertyID,
+		UInt32* ioPropertyDataSize, void* outPropertyData);
+OSStatus AudioStreamGetPropertyInfo(AudioStreamID inStream, UInt32 inChannel, AudioDevicePropertyID inPropertyID,
+		UInt32* outSize, Boolean* outWritable);
+OSStatus AudioStreamSetProperty(AudioStreamID inStream, const AudioTimeStamp* inWhen, UInt32 inChannel,
+		AudioDevicePropertyID inPropertyID, UInt32 inPropertyDataSize, const void* inPropertyData);
+OSStatus AudioStreamAddPropertyListener(AudioStreamID inStream, UInt32 inChannel, AudioDevicePropertyID inPropertyID,
+		AudioStreamPropertyListenerProc inProc, void* inClientData);
+OSStatus AudioStreamRemovePropertyListener(AudioStreamID inStream, UInt32 inChannel, AudioDevicePropertyID inPropertyID,
+		AudioStreamPropertyListenerProc inProc);
 
 OSStatus AudioDeviceGetCurrentTime(AudioObjectID inDevice, AudioTimeStamp* outTime);
 

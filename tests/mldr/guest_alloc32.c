@@ -81,7 +81,51 @@ static void test_placement(void)
 	check(hint == (long)(sp.window_lo + 8 * unit), "a free hint is honoured");
 	long taken = emu_guest32_mmap(&sp, (uint32_t)(sp.window_lo + 8 * unit), U, PROT_RW, ANON, -1, 0);
 	check(!is_error(taken) && taken != hint, "a hint that is taken is replaced by another address");
+	long low = emu_guest32_mmap(&sp, 0x1000, U, PROT_RW, ANON, -1, 0);
+	check(!is_error(low) && low >= (long)sp.window_lo, "a hint below 64 KiB is not taken");
 	check(emu_guest32_mmap(&sp, 0, 0, PROT_RW, ANON, -1, 0) == -EINVAL, "a zero length is EINVAL");
+}
+
+// QUIRK test: a 32-bit process of macOS has its memory below 2 GiB (see find_gap).
+static void test_quirk_placement_below_2g(void)
+{
+	struct emu_guest_space32 sp;
+	emu_guest32_init(&sp, 0x80000000ULL - 4 * unit, 0x80000000ULL + 4 * unit);
+	long low = emu_guest32_mmap(&sp, 0, U, PROT_RW, ANON, -1, 0);
+	check(low == (long)sp.window_lo, "a mapping is placed from the bottom, below 2 GiB");
+	long across = emu_guest32_mmap(&sp, 0, 6 * U, PROT_RW, ANON, -1, 0);
+	check(across == (long)(sp.window_hi - 6 * unit), "a request that only fits across 2 GiB is placed, not refused");
+	emu_guest32_munmap(&sp, (uint32_t)across, 6 * U);
+	long rest = emu_guest32_mmap(&sp, 0, 3 * U, PROT_RW, ANON, -1, 0);
+	check(rest == low + (long)unit, "all the room below 2 GiB is used");
+	long above = emu_guest32_mmap(&sp, 0, U, PROT_RW, ANON, -1, 0);
+	check(above == (long)(sp.window_hi - unit), "and then the window above, when the part below is full");
+	emu_guest32_munmap(&sp, (uint32_t)rest, 3 * U);
+	emu_guest32_munmap(&sp, (uint32_t)low, U);
+	emu_guest32_munmap(&sp, (uint32_t)above, U);
+}
+
+// How much the default window gives: in pieces of 64 MiB until it is full, and in one large piece after a small one.
+static void test_capacity(void)
+{
+	struct emu_guest_space32 sp;
+	emu_guest32_init(&sp, EMU_GUEST32_WINDOW_LO, EMU_GUEST32_WINDOW_HI);
+	static long at[64];
+	int n = 0;
+	const uint32_t piece = 64u << 20;
+	while (n < 64 && !is_error(at[n] = emu_guest32_mmap(&sp, 0, piece, PROT_NONE, ANON | MAP_NORESERVE, -1, 0)))
+		n++;
+	printf("capacity: %d pieces of 64 MiB\n", n);
+	check(n >= 40, "more than 2.5 GiB can be mapped");
+	for (int i = 0; i < n; i++)
+		emu_guest32_munmap(&sp, (uint32_t)at[i], piece);
+	long small = emu_guest32_mmap(&sp, 0, U, PROT_RW, ANON, -1, 0);
+	long large = emu_guest32_mmap(&sp, 0, 0x90000000u, PROT_NONE, ANON | MAP_NORESERVE, -1, 0);
+	printf("capacity: one piece of 2.25 GiB %s\n", is_error(large) ? "refused" : "mapped");
+	check(!is_error(small) && !is_error(large), "one mapping of 2.25 GiB fits beside a small one");
+	if (!is_error(large))
+		emu_guest32_munmap(&sp, (uint32_t)large, 0x90000000u);
+	emu_guest32_munmap(&sp, (uint32_t)small, U);
 }
 
 static void test_window_exhaustion_and_foreign(void)
@@ -289,6 +333,147 @@ static void test_partly_own_range(void)
 	check(m > 0 && emu_guest32_munmap(&sp, (uint32_t)(m - unit), (uint32_t)(2 * unit)) == 0, "munmap over an own mapping and an empty neighbour succeeds");
 }
 
+static int is_mapped(long at)
+{
+	return msync((void*)((uintptr_t)at & ~(uintptr_t)(unit - 1)), unit, MS_ASYNC) == 0;
+}
+
+static int holds(long at, uint32_t len, uint8_t value)
+{
+	for (uint32_t i = 0; i < len; i++) {
+		// a page that is gone is a failed check, not a crash
+		if ((i == 0 || (at + i) % unit == 0) && !is_mapped(at + i))
+			return 0;
+		if (((volatile uint8_t*)at)[i] != value)
+			return 0;
+	}
+	return 1;
+}
+
+// The guest maps and unmaps in 4 KiB pages; on a host with larger ones, what it still uses must survive.
+static void test_guest_pieces(void)
+{
+	const uint32_t K = 4096;
+	if (unit == K) {
+		printf("SKIP: the host's page is the guest's, there are no pieces to keep\n");
+		return;
+	}
+	struct emu_guest_space32 sp;
+	window(&sp, 32);
+	long a = emu_guest32_mmap(&sp, 0, 4 * U, PROT_RW, ANON, -1, 0);
+	memset((void*)a, 0x11, 4 * unit);
+	check(emu_guest32_munmap(&sp, a, K) == 0 && is_mapped(a + K) && holds(a + K, 4 * U - K, 0x11),
+		"giving back the first 4 KiB keeps the rest and its contents");
+	long b = emu_guest32_mmap(&sp, 0, K, PROT_RW, ANON, -1, 0);
+	check(!is_error(b) && (b + (long)unit <= a || b >= a + 4 * (long)unit), "the next mapping does not land there");
+	check(emu_guest32_munmap(&sp, b, K) == 0 && !is_mapped(b) && sp.count == 1,
+		"4 KiB mapped and given back free the host page");
+	emu_guest32_munmap(&sp, a + K, 4 * U - K);
+	check(sp.count == 0 && sp.released_count == 0, "giving back the rest leaves nothing tracked");
+
+	long p = emu_guest32_mmap(&sp, 0, U, PROT_RW, ANON, -1, 0);
+	memset((void*)p, 0x22, unit);
+	const uint32_t pieces = U / K;
+	int kept = 1;
+	// the odd pieces from the top, then the even ones from the top
+	for (uint32_t n = 0; n < pieces; n++) {
+		const uint32_t i = n < pieces / 2 ? pieces - 1 - 2 * n : 2 * (pieces - 1 - n);
+		kept &= is_mapped(p) && holds(p + i * K, K, 0x22);
+		kept &= emu_guest32_munmap(&sp, p + i * K, K) == 0;
+	}
+	check(kept && !is_mapped(p) && sp.count == 0 && sp.released_count == 0,
+		"pieces given back in mixed order: the page goes with the last one");
+	long again = emu_guest32_mmap(&sp, 0, U, PROT_RW, ANON, -1, 0);
+	check(again == p && holds(again, U, 0), "and is handed out again, reading as zero");
+	emu_guest32_munmap(&sp, again, U);
+
+	long m = emu_guest32_mmap(&sp, 0, 3 * U, PROT_RW, ANON, -1, 0);
+	memset((void*)m, 0x33, 3 * unit);
+	check(emu_guest32_munmap(&sp, m + U - K, U + 2 * K) == 0 && is_mapped(m) && !is_mapped(m + U) &&
+		is_mapped(m + 2 * U) && holds(m, U - K, 0x33) && holds(m + 2 * U + K, U - K, 0x33),
+		"an munmap from inside one host page to inside another frees only the pages between");
+	emu_guest32_munmap(&sp, m, U - K);
+	emu_guest32_munmap(&sp, m + 2 * U + K, U - K);
+	check(sp.count == 0 && sp.released_count == 0, "and the edge pages go with their last pieces");
+
+	long r = emu_guest32_mmap(&sp, 0, 3 * U, PROT_RW, ANON, -1, 0);
+	memset((void*)r, 0x44, 3 * unit);
+	check(emu_guest32_mremap(&sp, r, 2 * U + K, K, 0, 0) == r && is_mapped(r) && !is_mapped(r + U) &&
+		holds(r, K, 0x44) && holds(r + 2 * U + K, U - K, 0x44),
+		"an mremap shrink releases only what it names");
+	check(emu_guest32_mremap(&sp, r, K, K, 0, 0) == r && emu_guest32_munmap(&sp, r, K) == 0 && !is_mapped(r),
+		"and the page goes once its last piece does");
+	emu_guest32_munmap(&sp, r + 2 * U + K, U - K);
+	check(sp.count == 0 && sp.released_count == 0, "so does the page with the other end");
+
+	check(emu_guest32_munmap(&sp, (uint32_t)(sp.window_lo + K), K) == 0 && sp.released_count == 0,
+		"munmap of a piece of a hole succeeds");
+	void* host = mmap((void*)(uintptr_t)(sp.window_lo + 4 * unit), unit, PROT_RW, ANON | MAP_FIXED_NOREPLACE, -1, 0);
+	long below = emu_guest32_mmap(&sp, (uint32_t)(sp.window_lo + 3 * unit), U, PROT_RW, ANON | MAP_FIXED_NOREPLACE, -1, 0);
+	check(host != MAP_FAILED && emu_guest32_munmap(&sp, below + K, U) == -EINVAL && sp.released_count == 0 &&
+		is_mapped(below) && is_mapped((long)(uintptr_t)host), "an munmap that reaches a host mapping changes nothing");
+	emu_guest32_munmap(&sp, below, U);
+	munmap(host, unit);
+}
+
+static int nothing_tracked(const struct emu_guest_space32* sp)
+{
+	return sp->count == 0 && sp->released_count == 0;
+}
+
+// The same for mappings that are replaced, grown or moved while their host page holds other pieces.
+static void test_guest_pieces_remapped(void)
+{
+	const uint32_t K = 4096;
+	if (unit == K) {
+		printf("SKIP: the host's page is the guest's, there are no pieces to remap\n");
+		return;
+	}
+	struct emu_guest_space32 sp;
+	window(&sp, 16);
+	const int fixed = ANON | MAP_FIXED;
+	long p = emu_guest32_mmap(&sp, 0, U, PROT_RW, ANON, -1, 0);
+	emu_guest32_munmap(&sp, p, 2 * K);
+	check(emu_guest32_mmap(&sp, p, K, PROT_RW, fixed, -1, 0) == p && emu_guest32_munmap(&sp, p, K) == 0 && is_mapped(p),
+		"MAP_FIXED into a partly released page keeps the pieces after it in use");
+	emu_guest32_mmap(&sp, p, K, PROT_RW, fixed, -1, 0);
+	check(emu_guest32_munmap(&sp, p + 2 * K, U - 2 * K) == 0 && is_mapped(p), "and what it maps is in use again");
+	check(emu_guest32_munmap(&sp, p, K) == 0 && !is_mapped(p) && nothing_tracked(&sp), "until it is given back");
+
+	p = (long)(sp.window_lo + 4 * unit);
+	check(emu_guest32_mmap(&sp, p, K, PROT_RW, fixed, -1, 0) == p && emu_guest32_munmap(&sp, p, K) == 0 &&
+		!is_mapped(p) && nothing_tracked(&sp), "a MAP_FIXED on free ground is given back whole by what was asked");
+
+	p = emu_guest32_mmap(&sp, 0, U, PROT_RW, ANON, -1, 0);
+	check(emu_guest32_mremap(&sp, p, K, 2 * K, 0, 0) == p && emu_guest32_munmap(&sp, p, 2 * K) == 0 && is_mapped(p),
+		"an mremap inside a host page keeps the other pieces in use");
+	check(emu_guest32_munmap(&sp, p + 2 * K, U - 2 * K) == 0 && !is_mapped(p) && nothing_tracked(&sp), "to the last one");
+
+	p = emu_guest32_mmap(&sp, 0, K, PROT_RW, ANON, -1, 0);
+	check(emu_guest32_mremap(&sp, p, K, 2 * K, 0, 0) == p && emu_guest32_munmap(&sp, p, K) == 0 && is_mapped(p),
+		"a piece gained by mremap is in use");
+	check(emu_guest32_munmap(&sp, p + K, K) == 0 && !is_mapped(p) && nothing_tracked(&sp), "and goes like any other");
+
+	p = (long)(sp.window_lo + 4 * unit);
+	emu_guest32_mmap(&sp, p, K, PROT_RW, fixed, -1, 0);
+	check(emu_guest32_mremap(&sp, p, K, U + K, 0, 0) == p && emu_guest32_munmap(&sp, p, U + K) == 0 && !is_mapped(p) &&
+		!is_mapped(p + U) && nothing_tracked(&sp), "a mapping grown in place is given back whole");
+
+	emu_guest32_mmap(&sp, p, K, PROT_RW, fixed, -1, 0);
+	const long blocker = emu_guest32_mmap(&sp, p + U, K, PROT_RW, fixed, -1, 0);
+	const long moved = emu_guest32_mremap(&sp, p, K, U + K, MREMAP_MAYMOVE, 0);
+	check(!is_error(moved) && moved != p && emu_guest32_munmap(&sp, moved, U + K) == 0 && !is_mapped(moved) &&
+		!is_mapped(moved + U), "so is one that grew by moving");
+	check(emu_guest32_munmap(&sp, blocker, K) == 0 && nothing_tracked(&sp), "and nothing of either stays tracked");
+
+	p = emu_guest32_mmap(&sp, 0, 2 * U, PROT_RW, ANON, -1, 0);
+	check(emu_guest32_mremap(&sp, p + K, 2 * K, K, 0, 0) == -EINVAL && sp.released_count == 0,
+		"a shrink at an address inside a host page is EINVAL and releases nothing");
+	check(emu_guest32_mremap(&sp, p, 2 * U, 0, 0, 0) == -EINVAL && is_mapped(p), "an mremap to nothing is EINVAL");
+	emu_guest32_munmap(&sp, p, 2 * U);
+	check(emu_guest32_mremap(&sp, p, 2 * U, K, 0, 0) == -EFAULT && nothing_tracked(&sp), "a shrink of a hole is EFAULT");
+}
+
 // Linux ignores a hint it cannot use: below vm.mmap_min_addr the host says EPERM (to a process without CAP_SYS_RAWIO).
 static void test_unusable_hint(void)
 {
@@ -350,6 +535,8 @@ int main(void)
 	unit = page > 4096 ? (uint64_t)page : 4096;
 	test_top_of_space();
 	test_placement();
+	test_quirk_placement_below_2g();
+	test_capacity();
 	test_window_exhaustion_and_foreign();
 	test_taken_places();
 	test_mremap();
@@ -358,6 +545,8 @@ int main(void)
 	test_guest_maps_directly();
 	test_unreadable_maps();
 	test_partly_own_range();
+	test_guest_pieces();
+	test_guest_pieces_remapped();
 	test_unusable_hint();
 	test_host_convention();
 	if (failures) {

@@ -79,6 +79,93 @@ main:
 	move.w #FS_AT_MARK,IO_POSMODE(a0)
 	.word _Read
 	move.w d0,G_RECORD + R_READ2_ERR(a5)
+	| four more resource files, each opened by another call, and the chain of maps after each step
+	pea second_name(pc)
+	.word _CreateResFile
+	pea third_name(pc)
+	.word _CreateResFile
+	pea fourth_name(pc)
+	.word _CreateResFile
+	pea fifth_name(pc)
+	.word _CreateResFile
+	subq.w #2,sp
+	pea second_name(pc)
+	.word _OpenResFile
+	move.w (sp)+,G_RECORD + R_REFS(a5)
+	subq.w #2,sp
+	clr.w -(sp)
+	clr.l -(sp)
+	pea third_name(pc)
+	move.b #3,-(sp)
+	.word _HOpenResFile
+	move.w (sp)+,G_RECORD + R_REFS + 2(a5)
+	subq.w #2,sp
+	pea fourth_name(pc)
+	clr.w -(sp)
+	move.b #3,-(sp)
+	.word _OpenRFPerm
+	move.w (sp)+,G_RECORD + R_REFS + 4(a5)
+	subq.w #2,sp
+	clr.w -(sp)
+	clr.l -(sp)
+	pea fifth_name(pc)
+	pea G_SPEC(a5)
+	moveq #1,d0
+	.word _HighLevelHFSDispatch		| FSMakeFSSpec
+	addq.w #2,sp
+	subq.w #2,sp
+	pea G_SPEC(a5)
+	move.b #3,-(sp)
+	moveq #13,d0
+	.word _HighLevelHFSDispatch		| FSpOpenResFile
+	move.w (sp)+,G_RECORD + R_REFS + 6(a5)
+	lea G_RECORD + R_OPENED(a5),a2
+	bsr chain
+	move.w G_RECORD + R_REFS + 2(a5),-(sp)
+	.word _CloseResFile
+	lea G_RECORD + R_MIDDLE(a5),a2
+	bsr chain
+	move.w G_RECORD + R_REFS + 6(a5),-(sp)
+	.word _CloseResFile
+	lea G_RECORD + R_TOP(a5),a2
+	bsr chain
+	move.w G_RECORD + R_REFS(a5),-(sp)
+	.word _UseResFile
+	move.w LM_CUR_MAP,G_RECORD + R_CURMAP(a5)
+	lea G_RECORD + R_USED(a5),a2
+	bsr chain
+	move.w G_RECORD + R_REFS(a5),-(sp)
+	.word _CloseResFile
+	move.w G_RECORD + R_REFS + 4(a5),-(sp)
+	.word _CloseResFile
+	lea G_RECORD + R_CLOSED(a5),a2
+	bsr chain
+	| a program that writes the chain itself, or disposes of a map: closing the files goes on working
+	subq.w #2,sp
+	pea second_name(pc)
+	.word _OpenResFile
+	move.w (sp)+,d4
+	subq.w #2,sp
+	pea third_name(pc)
+	.word _OpenResFile
+	move.w (sp)+,d5
+	bsr top_map
+	move.l #0x00FFFFF0,16(a1)	| the next handle of the top map: garbage
+	move.w d4,-(sp)
+	.word _CloseResFile
+	bsr top_map
+	clr.l 16(a1)			| and NIL
+	move.w d5,-(sp)
+	.word _CloseResFile
+	subq.w #2,sp
+	pea fourth_name(pc)
+	.word _OpenResFile
+	move.w (sp)+,d6
+	move.l LM_TOP_MAP_HNDL,a0
+	.word _DisposeHandle
+	move.w d6,-(sp)
+	.word _CloseResFile
+	move.l #1,G_RECORD + R_SURVIVED(a5)
 	| the result file
 	bsr clear_pb
 	bsr set_name
@@ -107,6 +194,29 @@ main:
 finish:
 	.word _ExitToShell
 
+| the block of the map TopMapHndl leads to, in a1
+top_map:
+	move.l LM_TOP_MAP_HNDL,a1
+	move.l (a1),d0
+	.word _StripAddress
+	move.l d0,a1
+	rts
+
+| writes the reference numbers of the maps TopMapHndl leads to, at most six, to (a2)
+chain:
+	move.l LM_TOP_MAP_HNDL,d0
+	moveq #5,d3
+1:	tst.l d0
+	beq 2f
+	move.l d0,a1
+	move.l (a1),d0
+	.word _StripAddress
+	move.l d0,a1
+	move.w 20(a1),(a2)+
+	move.l 16(a1),d0
+	dbra d3,1b
+2:	rts
+
 clear_pb:
 	lea G_PB(a5),a0
 	moveq #PB_SIZE / 4 - 1,d0
@@ -123,3 +233,15 @@ set_name:
 
 result_name:	.byte 14
 	.ascii "TOPMAP1.result"
+	.even
+second_name:	.byte 14
+	.ascii "TOPMAP1.second"
+	.even
+third_name:	.byte 13
+	.ascii "TOPMAP1.third"
+	.even
+fourth_name:	.byte 14
+	.ascii "TOPMAP1.fourth"
+	.even
+fifth_name:	.byte 13
+	.ascii "TOPMAP1.fifth"

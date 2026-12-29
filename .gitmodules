@@ -502,6 +502,9 @@
 [submodule "src/external/moira"]
 	path = src/external/moira
 	url = ../darling-moira.git
+[submodule "src/external/sljit"]
+	path = src/external/sljit
+	url = https://github.com/zherczeg/sljit.git
 [submodule "src/external/OpenSwiftUI"]
 	path = src/external/OpenSwiftUI
 	url = ../OpenSwiftUI.git
@@ -578,3 +581,12 @@
 	path = src/external/skcms
 	url = ../darling-skcms.git
 	branch = darling-v0.13.0
+[submodule "src/external/swift-protobuf"]
+	path = src/external/swift-protobuf
+	url = https://github.com/apple/swift-protobuf.git
+[submodule "src/external/swift-collections"]
+	path = src/external/swift-collections
+	url = https://github.com/apple/swift-collections.git
+[submodule "src/external/harfbuzz"]
+	path = src/external/harfbuzz
+	url = ../darling-harfbuzz.git

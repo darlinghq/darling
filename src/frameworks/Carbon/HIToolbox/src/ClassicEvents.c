@@ -76,6 +76,13 @@ static void servicePoll(void)
 #define servicePoll() ((void) 0)
 #endif
 
+// For the classic layer's calls that let time pass without looking at the input (Delay): what the program drew is on a
+// Mac's screen at once, so it is shown before the wait.
+void _HIClassicShowDrawing(void)
+{
+	servicePoll();
+}
+
 // The state of the keys: bit n of the map, counted from the lowest bit of the first byte, is set while the key
 // with the virtual key code n is down. The keyboard is read once for all the keys: programs poll this for every
 // frame, and on a slow processor (an emulated one) a question for each of the 128 keys is most of a frame.
@@ -95,6 +102,7 @@ void GetKeys(KeyMap theKeys)
 #include <AE/AEPrivate.h>
 #include <CarbonCore/MacErrors.h>
 #include <CarbonCore/MixedModeCallable.h>
+#include <HIServices/Processes.h>
 #include <pthread.h>
 #include <stdatomic.h>
 
@@ -442,6 +450,33 @@ Boolean ConvertEventRefToEventRecord(EventRef inEvent, EventRecord* outEvent)
 	return converted;
 }
 
+static void postClassicMouse(EventKind kind, Point where, UInt16 modifiers)
+{
+	EventRef event;
+	UInt32 message = 0;
+
+	if (CreateEvent(NULL, kHIEventClassClassic, kind, 0, kEventAttributeNone, &event) != noErr)
+		return;
+	SetEventParameter(event, kHIParamClassicMessage, typeUInt32, sizeof(message), &message);
+	SetEventParameter(event, kHIParamClassicWhere, typeQDPoint, sizeof(where), &where);
+	SetEventParameter(event, kHIParamClassicModifiers, typeUInt16, sizeof(modifiers), &modifiers);
+	PostEventToQueue(GetMainEventQueue(), event, kEventPriorityStandard);
+	ReleaseEvent(event);
+}
+
+// A close request of the window system that no handler took, for a classic window (see _HIWindowClickGoAway)
+static void postGoAwayClick(EventRef close)
+{
+	WindowRef window = NULL;
+	Point where;
+
+	if (GetEventParameter(close, kEventParamDirectObject, typeWindowRef, NULL, sizeof(window), NULL, &window) != noErr ||
+		!_HIWindowClickGoAway(window, &where))
+		return;
+	postClassicMouse(mouseDown, where, 0);
+	postClassicMouse(mouseUp, where, btnState);
+}
+
 static int classify(EventRef event, EventMask mask)
 {
 	EventRecord record;
@@ -490,6 +525,13 @@ static void aePoll(EventQueueRef queue, void* info)
 		SetEventParameter(event, kEventParamAEEventID, typeType, sizeof(eventID), &eventID);
 		PostEventToQueue(queue, event, kEventPriorityStandard);
 		ReleaseEvent(event);
+		// An application that is opened again comes to the front, whether or not it looks at the event
+		if (eventClass == kCoreEventClass && eventID == kAEReopenApplication)
+		{
+			ProcessSerialNumber current = { 0, kCurrentProcess };
+
+			SetFrontProcess(&current);
+		}
 	}
 }
 
@@ -530,7 +572,7 @@ static Boolean nullRecord(EventRecord* record, RgnHandle mouseRgn, Point* lastMo
 // from the last known position of the mouse (g_lastMouse), which every question about the mouse updates
 static Point g_mouseMovedAt;
 
-static Boolean waitNextEvent(EventMask eventMask, EventRecord* theEvent, UInt32 sleep, void* mouseRgn)
+static Boolean waitNextEvent(EventMask eventMask, EventRecord* theEvent, EventTime sleep, void* mouseRgn)
 {
 	EventRecord scratch;
 
@@ -539,7 +581,7 @@ static Boolean waitNextEvent(EventMask eventMask, EventRecord* theEvent, UInt32 
 	enable();
 
 	struct MatchInfo match = { eventMask, true };
-	EventTime deadline = _HICurrentTime() + sleep / 60.0;
+	EventTime deadline = _HICurrentTime() + sleep;
 
 	for (;;)
 	{
@@ -590,16 +632,29 @@ static Boolean waitNextEvent(EventMask eventMask, EventRecord* theEvent, UInt32 
 			ReleaseEvent(event);
 			return true;
 		}
-		SendEventToEventTarget(event, GetEventDispatcherTarget());
+		if (SendEventToEventTarget(event, GetEventDispatcherTarget()) == eventNotHandledErr &&
+			GetEventClass(event) == kEventClassWindow && GetEventKind(event) == kEventWindowClose)
+			postGoAwayClick(event);
 		ReleaseEvent(event);
 	}
+}
+
+// For the classic launcher (not an Apple API): WaitNextEvent with a time in seconds, which ends between whole ticks from now
+Boolean _HIWaitNextEventFor(EventMask eventMask, EventRecord* theEvent, EventTime seconds)
+{
+	observeMouse(false);
+
+	Boolean result = waitNextEvent(eventMask, theEvent, seconds, NULL);
+
+	observeMouse(true);
+	return result;
 }
 
 Boolean WaitNextEvent(EventMask eventMask, EventRecord* theEvent, UInt32 sleep, void* mouseRgn)
 {
 	observeMouse(false);
 
-	Boolean result = waitNextEvent(eventMask, theEvent, sleep, mouseRgn);
+	Boolean result = waitNextEvent(eventMask, theEvent, sleep / 60.0, mouseRgn);
 
 	observeMouse(true);
 	return result;
@@ -710,6 +765,41 @@ Boolean InvokeAEFilterUPP(EventRecord* theEvent, SInt32 returnID, AETransactionI
 }
 
 #pragma mark Posting and flushing
+
+// Whether the event is an activate or deactivate event of the window `info` that the program has not read yet
+static Boolean activationOfWindow(EventRef event, void* info)
+{
+	OSType cls = GetEventClass(event);
+	UInt32 kind = GetEventKind(event);
+
+	if (cls == kEventClassWindow && (kind == kEventWindowActivated || kind == kEventWindowDeactivated))
+	{
+		WindowRef window = NULL;
+
+		return GetEventParameter(event, kEventParamDirectObject, typeWindowRef, NULL, sizeof(window), NULL, &window) == noErr &&
+			window == info;
+	}
+	if (cls == kHIEventClassClassic && kind == activateEvt)
+	{
+		UInt32 message = 0;
+
+		return GetEventParameter(event, kHIParamClassicMessage, typeUInt32, NULL, sizeof(message), NULL, &message) == noErr &&
+			message == (UInt32) (unsigned long) info;
+	}
+	return false;
+}
+
+// QUIRK: a window has at most one activate event waiting for the program, the latest one: a program that selects windows
+// before it asks for events gets no activate event for a window that was deactivated again, only its deactivation. Inside
+// Macintosh: Toolbox Essentials ("Event Manager") describes activate events as something the Window Manager leaves pending
+// rather than queues, without saying what is replaced. Evidence: black-box observation on macOS 26.7.3 x86_64 (tier 2;
+// CreateNewWindow windows read with WaitNextEvent). Without this, a program that answers an activate event with
+// SelectWindow() is kept busy for ever by the events of the windows it showed before its event loop.
+// Test: tests/src/classic_activate_events.c
+void _HIDropPendingActivation(WindowRef window)
+{
+	_HIFlushEventsMatching(GetMainEventQueue(), activationOfWindow, window, NULL);
+}
 
 // An activate event record for a window whose Carbon events are not the record's source
 void _HIPostActivateRecord(WindowRef window, Boolean active)

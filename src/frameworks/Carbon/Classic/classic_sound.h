@@ -28,7 +28,11 @@ int16_t classic_GetSoundPreference(int32_t type, void *name, void *settings);
 int16_t classic_SetupSndHeader(void *sound, int16_t channels, int32_t rate, int16_t sample_size, int32_t compression, int16_t base_note,
 	int32_t bytes, void *header_length);
 
+/* The function behind the _SoundDispatch selector $00000004 (the quirk is at its definition) */
+int32_t classic_SoundDispatchSelector4(void);
+
 /* SndRecord with a 68k filter procedure (its address) and the Point as the integer with its memory image */
 int16_t classic_SndRecord(uint32_t filter, uint32_t corner, uint32_t quality, void *sound);
+int16_t classic_SndRecordToFile(uint32_t filter, uint32_t corner, uint32_t quality, int16_t ref_num);
 
 #endif

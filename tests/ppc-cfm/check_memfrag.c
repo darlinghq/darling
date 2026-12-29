@@ -256,6 +256,26 @@ static void test_lifecycle(void)
 	CHECK("a bad option is paramErr", cfm_get_mem_fragment(&fr, file, (uint32_t)len, "Lib", 3, &c, &main_at) == CFM_FRAG_PARAM);
 	CHECK("a find of a name that was never made is not found", cfm_get_mem_fragment(&fr, file, (uint32_t)len, "Lib", CFM_LOAD_FIND, &c, &main_at)
 		== CFM_FRAG_NO_LIBRARY);
+	{
+		struct cfm_fragment program;
+		struct cfm_error program_error;
+		struct cfm_connection *own = NULL, *other = NULL;
+		size_t before = fr.count;
+
+		CHECK("the program is prepared", cfm_prepare_library(file, len, &h, &program, &program_error) == CFM_OK
+			&& cfm_fragments_add_program(&fr, &program, file, (uint32_t)len));
+		CHECK("kFindCFrag with no name finds the program by its container", cfm_get_mem_fragment(&fr, file, (uint32_t)len, "",
+			CFM_LOAD_FIND, &own, &main_at) == CFM_FRAG_OK && own != NULL && main_at == program.entries.main.address
+			&& fr.count == before + 1);
+		CHECK("but not from other bytes", cfm_get_mem_fragment(&fr, file, (uint32_t)len - 1, "", CFM_LOAD_FIND, &other,
+			&main_at) == CFM_FRAG_NO_LIBRARY && other == NULL);
+		CHECK("closing it ends nothing", cfm_close_connection(&fr, own) == CFM_FRAG_OK && fr.count == before + 1);
+		cfm_fragments_release_all(&fr);
+		CHECK("and the process's end leaves it", fr.count == before + 1);
+		cfm_fragments_destroy(&fr);
+		cfm_fragment_free(&program);
+		CHECK("the table starts again", cfm_fragments_init(&fr, &h));
+	}
 	CHECK("a container is prepared", cfm_get_mem_fragment(&fr, file, (uint32_t)len, "Lib", CFM_LOAD_REFERENCE, &c, &main_at) == CFM_FRAG_OK
 		&& c != NULL && fr.count == 1);
 	CHECK("main is the vector of the fragment's main", main_at != 0 && fk.call_count == 1);
@@ -275,6 +295,46 @@ static void test_lifecycle(void)
 }
 
 /* the references a fragment's connection holds: kReferenceCFrag and a private copy make one, kFindCFrag none (RT pp. 1-12, 1-13; GUESS G1) */
+/* The initialization block of the fragment made last, in the fake's memory (the third region of its load) */
+static const uint8_t *block_of(const struct fake *f, uint32_t address)
+{
+	unsigned i;
+
+	for (i = 0; i < FAKE_MAPS; i++)
+		if (f->mem[i] != zeros && address >= f->map_addr[i] && address - f->map_addr[i] < f->map_len[i])
+			return f->mem[i] + (address - f->map_addr[i]);
+	return zeros;
+}
+
+static uint32_t be32(const uint8_t *p)
+{
+	return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
+}
+
+static void test_disk_fragment(void)
+{
+	struct fake fk;
+	struct cfm_host h;
+	struct cfm_fragments fr;
+	struct cfm_connection *c = NULL;
+	uint8_t file[CAP], spec[CFM_FSSPEC_SIZE];
+	const uint8_t *block;
+	uint32_t main_at = 0, i;
+	size_t len = fixture_build("lifecycle", file, sizeof file);
+
+	for (i = 0; i < sizeof spec; i++)
+		spec[i] = (uint8_t)(i + 1);
+	fake_init(&fk);
+	h = host_of(&fk);
+	cfm_fragments_init(&fr, &h);
+	CHECK("a fragment of a file is made", cfm_get_disk_fragment(&fr, file, (uint32_t)len, spec, 4096, "Lib", CFM_LOAD_REFERENCE, &c,
+		&main_at) == CFM_FRAG_OK && fk.call_count == 1);
+	block = block_of(&fk, fk.call_arg[0]);
+	CHECK("its initialization routine gets the disk locator with a copy of the file specification", be32(block + 12) == 1
+		&& be32(block + 16) == fk.call_arg[0] + CFM_INIT_BLOCK_AREA && be32(block + 20) == 4096 && be32(block + 24) == len
+		&& memcmp(block_of(&fk, be32(block + 16)), spec, sizeof spec) == 0);
+}
+
 static void test_counts(void)
 {
 	struct fake fk;
@@ -970,6 +1030,7 @@ int main(void)
 {
 	alarm(60);   /* a call that waits for a lock its own caller holds ends the test, it does not hang it */
 	test_lifecycle();
+	test_disk_fragment();
 	test_counts();
 	test_hooks();
 	test_init_reentry();

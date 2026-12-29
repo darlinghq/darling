@@ -93,6 +93,9 @@ private:
 	bool m_customMap = false;
 	bool m_resample = false;
 	bool m_flushing = false;
+	// Input the callback supplied beyond the request; its buffers stay valid until the next callback
+	std::vector<uint8_t*> m_pending;
+	UInt32 m_pendingFrames = 0;
 	UInt32 m_quality = kAudioConverterQuality_Medium;
 	UInt32 m_complexity = kAudioConverterSampleRateConverterComplexity_Normal;
 	UInt32 m_primeMethod = kConverterPrimeMethod_Normal;

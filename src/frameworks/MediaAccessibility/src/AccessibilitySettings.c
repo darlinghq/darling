@@ -21,6 +21,7 @@
 // Audible media, video accommodation and image caption entry points of MediaAccessibility.
 // No system settings UI exists, so these report the defaults observed on macOS 26.7.3.
 
+#include <ImageIO/ImageIO.h>
 #include <MediaAccessibility/MediaAccessibility.h>
 #include <CoreFoundation/CoreFoundation.h>
 
@@ -42,4 +43,20 @@ bool MADimFlashingLightsEnabled(void)
 CFStringRef MAImageCaptioningCopyMetadataTagPath(void)
 {
 	return CFSTR("Iptc4xmpExt:ArtworkContentDescription");
+}
+
+// QUIRK: a NULL caption stores an empty one, and NULL metadata fails with an error of code 0.
+// Tier 2 (black-box), macOS 26, tests/src/mediaaccessibility_caption_metadata.m.
+bool MAImageCaptioningSetCaptionIntoMetadata(CGMutableImageMetadataRef metadata, CFStringRef caption, CFErrorRef *error)
+{
+	CFStringRef path = MAImageCaptioningCopyMetadataTagPath();
+	bool stored = metadata != NULL &&
+		CGImageMetadataSetValueWithPath(metadata, NULL, path, caption != NULL ? caption : CFSTR(""));
+	CFRelease(path);
+	if (!stored && error != NULL)
+	{
+		// GUESS: the domain.
+		*error = CFErrorCreate(kCFAllocatorDefault, kCFErrorDomainOSStatus, 0, NULL);
+	}
+	return stored;
 }

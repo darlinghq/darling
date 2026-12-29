@@ -55,3 +55,8 @@ typedef NS_ENUM(NSInteger, UINSToolbarItemPresentationSize) {
 	UINSToolbarItemPresentationSizeSmall = 1,
 	UINSToolbarItemPresentationSizeLarge = 3,
 };
+
+/* Not in the public API. Only the name of the type is known; its raw type and this value are assumptions. */
+typedef NS_ENUM(NSInteger, _UIUserInterfacePresentationSemanticContext) {
+	_UIUserInterfacePresentationSemanticContextUnspecified = 0,
+};

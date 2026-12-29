@@ -22,13 +22,15 @@ except OSError:
 if len(data) != 16:
     bad.append("the result record is %d bytes, not 16 (the application did not reach its end)" % len(data))
 else:
-    magic, loops, zero, runs, again, err = struct.unpack(">4sHHHHh", data[:14])
+    magic, loops, zero, runs, again, err, queue = struct.unpack(">4sHHHHhH", data)
     if magic != b"VBR1":
         bad.append("bad magic %r" % magic)
     if err != 0:
         bad.append("a VInstall or a VRemove failed (%d)" % err)
     if loops < 100 or runs < 5:
         bad.append("the task was installed %d times and ran %d times: too few to say anything" % (loops, runs))
+    if queue != 0:
+        bad.append("VBLQueue in low memory did not hold the task's queue (bits %d: successor of the system's element, tail, more or less than that element after VRemove, qLink, A0 of the task)" % queue)
     if zero != 0:
         bad.append("%d of %d removed tasks had a vblCount of 0: counted down to 0, but never run" % (zero, loops))
     if again < 15:

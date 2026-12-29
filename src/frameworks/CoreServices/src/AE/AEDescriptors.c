@@ -12,6 +12,7 @@
 
 #include <AE/AE.h>
 #include <CarbonCore/MacRecordHeap.h>
+#include <CarbonCore/MixedModeCallable.h>
 #ifndef __LP64__
 #include <CarbonCore/Endian.h>
 #include <CarbonCore/Files.h>
@@ -607,14 +608,14 @@ static Boolean coerceWithHandlers(const AEDesc* desc, DescType toType, AEDesc* r
 				continue;
 
 			if (entry.fromTypeIsDesc) {
-				*err = entry.handler(desc, toType, entry.refcon, result);
+				*err = _MixedModeCallableProc(entry.handler)(desc, toType, entry.refcon, result);
 			} else {
 				const uint8_t* bytes = NULL;
 				Size size = 0;
 				// a list or record has no bytes to point at
 				if (desc->dataHandle != NULL && !dataOf(desc, &bytes, &size))
 					continue;
-				*err = ((AECoercePtrUPP) entry.handler)(fromType, bytes, size, toType, entry.refcon, result);
+				*err = _MixedModeCallableProc((AECoercePtrUPP) entry.handler)(fromType, bytes, size, toType, entry.refcon, result);
 			}
 			if (*err != errAECoercionFail)
 				return true;
@@ -635,7 +636,7 @@ void DisposeAECoerceDescUPP(AECoerceDescUPP userUPP)
 
 OSErr InvokeAECoerceDescUPP(const AEDesc* fromDesc, DescType toType, SRefCon handlerRefcon, AEDesc* toDesc, AECoerceDescUPP userUPP)
 {
-	return userUPP(fromDesc, toType, handlerRefcon, toDesc);
+	return _MixedModeCallableProc(userUPP)(fromDesc, toType, handlerRefcon, toDesc);
 }
 
 AECoercePtrUPP NewAECoercePtrUPP(AECoercePtrProcPtr userRoutine)
@@ -650,7 +651,7 @@ void DisposeAECoercePtrUPP(AECoercePtrUPP userUPP)
 OSErr InvokeAECoercePtrUPP(DescType typeCode, const void* dataPtr, Size dataSize, DescType toType, SRefCon handlerRefcon,
 	AEDesc* result, AECoercePtrUPP userUPP)
 {
-	return userUPP(typeCode, dataPtr, dataSize, toType, handlerRefcon, result);
+	return _MixedModeCallableProc(userUPP)(typeCode, dataPtr, dataSize, toType, handlerRefcon, result);
 }
 
 static OSErr coerceDesc(const AEDesc* desc, DescType desiredType, AEDesc* result)
@@ -1397,6 +1398,22 @@ static OSErr findAttribute(const AppleEvent* theAppleEvent, AEKeyword keyword, A
 		return errAEWrongDataType;
 	*item = findItem(storage->attributes, storage->attributeCount, keyword);
 	return *item ? noErr : errAEDescNotFound;
+}
+
+// A flattened event may hold a keyword more than once
+void _AEDeleteAttribute(AppleEvent* event, AEKeyword keyword)
+{
+	AEStorage* storage = storageOf(event);
+	if (!isEvent(storage))
+		return;
+	long kept = 0;
+	for (long i = 0; i < storage->attributeCount; i++) {
+		if (storage->attributes[i].key == keyword)
+			AEDisposeDesc(&storage->attributes[i].desc);
+		else
+			storage->attributes[kept++] = storage->attributes[i];
+	}
+	storage->attributeCount = kept;
 }
 
 OSErr AEGetAttributeDesc(const AppleEvent* theAppleEvent, AEKeyword keyword, DescType desiredType, AEDesc* result)

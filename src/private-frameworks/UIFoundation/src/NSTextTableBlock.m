@@ -19,43 +19,111 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 #import "UIFoundation-ExtraIvars.h"
 #import <AppKit/NSTextTableBlock.h>
+#import <AppKit/NSTextTable.h>
+#import <Foundation/NSCoder.h>
+#import <Foundation/NSException.h>
+#include <limits.h>
+#include <stdint.h>
+
+@interface NSTextBlock (UIFoundationCoding)
+- initWithCoder: (NSCoder *) coder;
+- (void) encodeWithCoder: (NSCoder *) coder;
+@end
 
 @implementation NSTextTableBlock
 
++ (BOOL) supportsSecureCoding {
+    return YES;
+}
+
 - initWithTable: (NSTextTable *) table
-           startingRow: (int) startingRow
-               rowSpan: (int) rowSpan
-        startingColumn: (int) startingColumn
-            columnSpan: (int) columnSpan
+           startingRow: (NSInteger) startingRow
+               rowSpan: (NSInteger) rowSpan
+        startingColumn: (NSInteger) startingColumn
+            columnSpan: (NSInteger) columnSpan
 {
-    UIF_EXTRA_NSTextTableBlock(self)->_table = table;
-    UIF_EXTRA_NSTextTableBlock(self)->_startingRow = startingRow;
-    UIF_EXTRA_NSTextTableBlock(self)->_rowSpan = rowSpan;
-    UIF_EXTRA_NSTextTableBlock(self)->_startingColumn = startingColumn;
-    UIF_EXTRA_NSTextTableBlock(self)->_columnSpan = columnSpan;
+    if ((self = [super init]) != nil) {
+        UIF_EXTRA_NSTextTableBlock(self)->_table = [table retain];
+        UIF_EXTRA_NSTextTableBlock(self)->_startingRow = startingRow;
+        UIF_EXTRA_NSTextTableBlock(self)->_rowSpan = rowSpan;
+        UIF_EXTRA_NSTextTableBlock(self)->_startingColumn = startingColumn;
+        UIF_EXTRA_NSTextTableBlock(self)->_columnSpan = columnSpan;
+    }
     return self;
+}
+
+- initWithCoder: (NSCoder *) coder {
+    if ((self = [super initWithCoder: coder]) != nil) {
+        @try {
+            int64_t row = [coder decodeInt64ForKey: @"NSRowNum"];
+            int64_t rowSpan = [coder decodeInt64ForKey: @"NSRowSpan"];
+            int64_t column = [coder decodeInt64ForKey: @"NSColNum"];
+            int64_t columnSpan = [coder decodeInt64ForKey: @"NSColSpan"];
+            NSTextTable *table = [coder decodeObjectOfClass: [NSTextTable class] forKey: @"NSTable"];
+            if (table == nil || row < 0 || column < 0 || rowSpan <= 0 || columnSpan <= 0 ||
+                row > INT_MAX || column > INT_MAX || rowSpan > INT_MAX || columnSpan > INT_MAX)
+                [NSException raise: NSInvalidArgumentException format: @"invalid NSTextTableBlock archive"];
+            UIF_EXTRA_NSTextTableBlock(self)->_table = [table retain];
+            UIF_EXTRA_NSTextTableBlock(self)->_startingRow = (int) row;
+            UIF_EXTRA_NSTextTableBlock(self)->_rowSpan = (int) rowSpan;
+            UIF_EXTRA_NSTextTableBlock(self)->_startingColumn = (int) column;
+            UIF_EXTRA_NSTextTableBlock(self)->_columnSpan = (int) columnSpan;
+        } @catch (NSException *exception) {
+            [self release];
+            @throw;
+        }
+    }
+    return self;
+}
+
+// The copy is another cell of the same table.
+- (id) copyWithZone: (NSZone *) zone {
+    NSTextTableBlock *copy = [super copyWithZone: zone];
+    if (copy != nil) {
+        UIF_EXTRA_NSTextTableBlock(copy)->_table = [UIF_EXTRA_NSTextTableBlock(self)->_table retain];
+        UIF_EXTRA_NSTextTableBlock(copy)->_startingRow = UIF_EXTRA_NSTextTableBlock(self)->_startingRow;
+        UIF_EXTRA_NSTextTableBlock(copy)->_rowSpan = UIF_EXTRA_NSTextTableBlock(self)->_rowSpan;
+        UIF_EXTRA_NSTextTableBlock(copy)->_startingColumn = UIF_EXTRA_NSTextTableBlock(self)->_startingColumn;
+        UIF_EXTRA_NSTextTableBlock(copy)->_columnSpan = UIF_EXTRA_NSTextTableBlock(self)->_columnSpan;
+    }
+    return copy;
+}
+
+- (void) encodeWithCoder: (NSCoder *) coder {
+    [super encodeWithCoder: coder];
+    // QUIRK: keyed table blocks always write the table and all four row and column fields under these names.
+    // Evidence: a public-API archive from macOS 26.7.3 (tier 2). Test: uifoundation_paragraph_style_coding.
+    [coder encodeObject: UIF_EXTRA_NSTextTableBlock(self)->_table forKey: @"NSTable"];
+    [coder encodeInt: UIF_EXTRA_NSTextTableBlock(self)->_startingRow forKey: @"NSRowNum"];
+    [coder encodeInt: UIF_EXTRA_NSTextTableBlock(self)->_rowSpan forKey: @"NSRowSpan"];
+    [coder encodeInt: UIF_EXTRA_NSTextTableBlock(self)->_startingColumn forKey: @"NSColNum"];
+    [coder encodeInt: UIF_EXTRA_NSTextTableBlock(self)->_columnSpan forKey: @"NSColSpan"];
 }
 
 - (NSTextTable *) table {
     return UIF_EXTRA_NSTextTableBlock(self)->_table;
 }
 
-- (int) startingRow {
+- (NSInteger) startingRow {
     return UIF_EXTRA_NSTextTableBlock(self)->_startingRow;
 }
 
-- (int) rowSpan {
+- (NSInteger) rowSpan {
     return UIF_EXTRA_NSTextTableBlock(self)->_rowSpan;
 }
 
-- (int) startingColumn {
+- (NSInteger) startingColumn {
     return UIF_EXTRA_NSTextTableBlock(self)->_startingColumn;
 }
 
-- (int) columnSpan {
+- (NSInteger) columnSpan {
     return UIF_EXTRA_NSTextTableBlock(self)->_columnSpan;
 }
 
-UIF_EXTRA_DEALLOC(NSTextTableBlock)
+- (void) dealloc {
+    [UIF_EXTRA_NSTextTableBlock(self)->_table release];
+    UIF_EXTRA_FREE(NSTextTableBlock, self);
+    [super dealloc];
+}
 
 @end

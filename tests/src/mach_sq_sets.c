@@ -31,7 +31,6 @@
 #include <pthread.h>
 #include <sched.h>
 #include <sys/event.h>
-#include <sys/resource.h>
 #include <sys/wait.h>
 #include <mach/mach_time.h>
 
@@ -101,11 +100,13 @@ static void send_ids(mach_port_t port, const int* ids, int n)
 
 // ---- locality ----------------------------------------------------------------------------
 
-static long voluntary_switches(void)
+// the messages of this task that darlingserver carried; those a task keeps in its shared queues are not among them
+static long server_messages(void)
 {
-	struct rusage r;
-	getrusage(RUSAGE_SELF, &r);
-	return r.ru_nvcsw;
+	task_events_info_data_t info;
+	mach_msg_type_number_t count = TASK_EVENTS_INFO_COUNT;
+	SQ_KR(task_info(mach_task_self(), TASK_EVENTS_INFO, (task_info_t) &info, &count), "TASK_EVENTS_INFO");
+	return (long) info.messages_sent + info.messages_received;
 }
 
 static void test_local(void)
@@ -118,24 +119,23 @@ static void test_local(void)
 	if (!sq_server_only())
 		SQ_CHECK(sq_region_mapped() == 1, "no shared region");
 
-	long before = voluntary_switches();
+	const long before = server_messages();
 	for (int i = 0; i < 2000; i++)
 	{
 		SQ_KR(sq_send((i & 1) ? a : b, i), "send");
 		SQ_KR(rx(set, &buffer, 0, 1000), "receive");
 		SQ_CHECK(buffer.header.msgh_id == i, "id %d", buffer.header.msgh_id);
 	}
-	long switches = voluntary_switches() - before;
-	// every call that goes to the server waits for its reply: 4000 calls, a switch for most of them
+	const long messages = server_messages() - before;
 	if (sq_server_only())
-		SQ_CHECK(switches > 1000, "the kill switch: only %ld voluntary switches", switches);
+		SQ_CHECK(messages >= 4000, "the kill switch: the server carried only %ld of 4000 messages", messages);
 	else
-		SQ_CHECK(switches < 200, "a send and a receive through a set blocked %ld times: they went to the server", switches);
+		SQ_CHECK(messages < 200, "a send and a receive through a set: the server carried %ld of 4000 messages", messages);
 
 	sq_destroy(set);
 	sq_destroy(a);
 	sq_destroy(b);
-	printf("ok local (%ld voluntary switches for 2000 send+receive pairs)\n", switches);
+	printf("ok local (the server carried %ld messages of 2000 send+receive pairs)\n", messages);
 }
 
 // ---- which message ---------------------------------------------------------------------------

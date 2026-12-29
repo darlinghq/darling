@@ -24,6 +24,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #endif
 
 #include <signal.h>
+#include <stdlib.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -59,18 +60,25 @@ static uint64_t be64(const uint8_t* p)
 
 int main(void)
 {
+	const int g4 = emu_ppc_model() == EMU_PPC_MODEL_G4;
 	uint32_t address = emu_ppc_commpage_setup();
 	check(address == 0xffff8000U, "the commpage is at 0xffff8000");
 	const uint8_t* page = (const uint8_t*)(uintptr_t)address;
 
 	check(memcmp(page, "commpage 32-bit", 16) == 0, "signature");
-	check(be16(page + 0x1e) == 4, "version 4");
+	check(be16(page + 0x1e) == 6, "version 6");
+	const char* native_min = getenv("DARLING_PPC_NATIVE_COPY_MIN");
+	check(be32(page + 0x30) == (native_min != NULL ? (uint32_t)strtoul(native_min, NULL, 10) : 64),
+		"the shortest copy for the native copy call");
+	const char* compare_min = getenv("DARLING_PPC_NATIVE_COMPARE_MIN");
+	check(be32(page + 0x34) == (compare_min != NULL ? (uint32_t)strtoul(compare_min, NULL, 10) : 128),
+		"the shortest comparison for the native compare call");
 	long host_page_size = sysconf(_SC_PAGESIZE);
 	// Only exercises the fix where the host page size is not 4096 (the CI arm runner's is): a hardcoded 12 passes there.
 	check(page[0x28] < 32 && (1L << page[0x28]) == host_page_size, "the kernel page shift is the host's");
 
 	uint32_t caps = be32(page + 0x20);
-	check((caps & 0x00000001U) == 0, "no AltiVec in the capabilities");
+	check(((caps & 0x00000001U) != 0) == g4, "AltiVec capability follows the selected CPU");
 	check((caps & 0x00000004U) != 0, "32-byte cache lines in the capabilities");
 	check((caps & 0x00000800U) != 0, "the TSD base in a register (SPR 259)");
 	long ncpus = sysconf(_SC_NPROCESSORS_ONLN);
@@ -78,15 +86,16 @@ int main(void)
 		ncpus = 255;
 	check(page[0x21] == (uint8_t)ncpus && ((caps >> 16) & 0xff) == (uint32_t)ncpus, "the number of processors");
 	check(((caps & 0x00008000U) != 0) == (ncpus == 1), "uniprocessor flag");
-	check(caps == (0x00000004U | 0x00000800U | 0x08000000U | 0x10000000U | 0x20000000U | ((uint32_t)ncpus << 16) | (ncpus == 1 ? 0x00008000U : 0)),
+	check(caps == (0x00000004U | 0x00000800U | 0x08000000U | 0x10000000U | 0x20000000U |
+		(g4 ? 0x00000001U | 0x00000040U | 0x00000100U : 0) | ((uint32_t)ncpus << 16) | (ncpus == 1 ? 0x00008000U : 0)),
 		"the capabilities word is exactly as built");
-	check(page[0x24] == 0 && page[0x25] == 0, "no AltiVec, not 64-bit");
+	check(page[0x24] == (g4 ? 0xff : 0) && page[0x25] == 0, "AltiVec byte and 64-bit byte");
 	check(be16(page + 0x26) == 32, "cache line size");
 	check(be32(page + 0x2c) == 40, "a time base tick is 40 ns");
 	int unused_zero = 1;
 	for (int i = 0x29; i < 0x40; i++)
-		unused_zero &= (i >= 0x2c && i < 0x30) || page[i] == 0;
-	check(unused_zero, "0x029-0x02b and 0x030-0x03f are unused");
+		unused_zero &= (i >= 0x2c && i < 0x38) || page[i] == 0;
+	check(unused_zero, "0x029-0x02b and 0x038-0x03f are unused");
 
 	double d;
 	uint64_t bits = be64(page + 0x40);

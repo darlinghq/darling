@@ -314,6 +314,8 @@ const CFStringRef kCMFormatDescriptionExtension_FormatName = CFSTR("FormatName")
 const CFStringRef kCMFormatDescriptionExtension_FullRangeVideo = CFSTR("FullRangeVideo");
 const CFStringRef kCMFormatDescriptionExtension_MasteringDisplayColorVolume = CFSTR("MasteringDisplayColorVolume");
 const CFStringRef kCMFormatDescriptionExtension_BitsPerComponent = CFSTR("BitsPerComponent");
+// Value observed via clean-room black-box probe (in6-probe7-20261226) on macOS 26.
+const CFStringRef kFigFormatDescriptionExtension_BitsPerComponent = CFSTR("BitsPerComponent");
 const CFStringRef kCMFormatDescriptionExtension_AmbientViewingEnvironment = CFSTR("AmbientViewingEnvironment");
 const CFStringRef kCMSampleAttachmentKey_IsDependedOnByOthers = CFSTR("IsDependedOnByOthers");
 
@@ -959,28 +961,8 @@ void* CMSampleBufferCallBlockForEachSample(void) {
     return NULL;
 }
 
-void* CMSampleBufferCopyPCMDataIntoAudioBufferList(void) {
-    if (verbose) puts("STUB: CMSampleBufferCopyPCMDataIntoAudioBufferList called");
-    return NULL;
-}
-
-void* CMSampleBufferCopySampleBufferForRange(void) {
-    if (verbose) puts("STUB: CMSampleBufferCopySampleBufferForRange called");
-    return NULL;
-}
-
 void* CMSampleBufferCreateCopy(void) {
     if (verbose) puts("STUB: CMSampleBufferCreateCopy called");
-    return NULL;
-}
-
-void* CMSampleBufferCreateCopyWithNewTiming(void) {
-    if (verbose) puts("STUB: CMSampleBufferCreateCopyWithNewTiming called");
-    return NULL;
-}
-
-void* CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer(void) {
-    if (verbose) puts("STUB: CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer called");
     return NULL;
 }
 
@@ -1029,33 +1011,8 @@ void* CMSampleBufferGetSampleTimingInfoArray(void) {
     return NULL;
 }
 
-void* CMSampleBufferHasDataFailed(void) {
-    if (verbose) puts("STUB: CMSampleBufferHasDataFailed called");
-    return NULL;
-}
-
 void* CMSampleBufferInvalidate(void) {
     if (verbose) puts("STUB: CMSampleBufferInvalidate called");
-    return NULL;
-}
-
-void* CMSampleBufferSetDataBuffer(void) {
-    if (verbose) puts("STUB: CMSampleBufferSetDataBuffer called");
-    return NULL;
-}
-
-void* CMSampleBufferSetDataBufferFromAudioBufferList(void) {
-    if (verbose) puts("STUB: CMSampleBufferSetDataBufferFromAudioBufferList called");
-    return NULL;
-}
-
-void* CMSampleBufferSetDataFailed(void) {
-    if (verbose) puts("STUB: CMSampleBufferSetDataFailed called");
-    return NULL;
-}
-
-void* CMSampleBufferSetDataReady(void) {
-    if (verbose) puts("STUB: CMSampleBufferSetDataReady called");
     return NULL;
 }
 
@@ -1344,16 +1301,6 @@ void* CMVideoFormatDescriptionCreateFromBigEndianImageDescriptionData(void) {
     return NULL;
 }
 
-void* CMVideoFormatDescriptionCreateFromH264ParameterSets(void) {
-    if (verbose) puts("STUB: CMVideoFormatDescriptionCreateFromH264ParameterSets called");
-    return NULL;
-}
-
-void* CMVideoFormatDescriptionCreateFromHEVCParameterSets(void) {
-    if (verbose) puts("STUB: CMVideoFormatDescriptionCreateFromHEVCParameterSets called");
-    return NULL;
-}
-
 void* CMVideoFormatDescriptionGetCleanAperture(void) {
     if (verbose) puts("STUB: CMVideoFormatDescriptionGetCleanAperture called");
     return NULL;
@@ -1361,11 +1308,6 @@ void* CMVideoFormatDescriptionGetCleanAperture(void) {
 
 void* CMVideoFormatDescriptionGetExtensionKeysCommonWithImageBuffers(void) {
     if (verbose) puts("STUB: CMVideoFormatDescriptionGetExtensionKeysCommonWithImageBuffers called");
-    return NULL;
-}
-
-void* CMVideoFormatDescriptionGetHEVCParameterSetAtIndex(void) {
-    if (verbose) puts("STUB: CMVideoFormatDescriptionGetHEVCParameterSetAtIndex called");
     return NULL;
 }
 
@@ -7683,3 +7625,15 @@ void* fig_post_a_symptom_guts(void) {
     if (verbose) puts("STUB: fig_post_a_symptom_guts called");
     return NULL;
 }
+
+// Private byte stream names.
+// QUIRK: the notification name is "AvailableLengthChanged". Evidence: black-box comparison with our guess on
+// macOS 26.7.3 (tier 2). Test: tests/src/coremedia_byte_stream_names.c
+const CFStringRef kCMByteStreamNotification_AvailableLengthChanged = CFSTR("AvailableLengthChanged");
+// GUESS: the values of the keys are ours and may differ from macOS. Darling has no byte streams that answer to them.
+const CFStringRef kCMByteStreamProperty_AvailableLength = CFSTR("kCMByteStreamProperty_AvailableLength");
+const CFStringRef kCMByteStreamProperty_EntireLength = CFSTR("kCMByteStreamProperty_EntireLength");
+const CFStringRef kCMByteStreamProperty_EntireLengthAvailableOnDemand = CFSTR("kCMByteStreamProperty_EntireLengthAvailableOnDemand");
+const CFStringRef kCMByteStreamProperty_ThroughputStatistics = CFSTR("kCMByteStreamProperty_ThroughputStatistics");
+const CFStringRef kCMByteStreamProperty_URL = CFSTR("kCMByteStreamProperty_URL");
+const CFStringRef kCMByteStreamThroughputStatisticsKey_AverageReadBytesPerSecond = CFSTR("kCMByteStreamThroughputStatisticsKey_AverageReadBytesPerSecond");

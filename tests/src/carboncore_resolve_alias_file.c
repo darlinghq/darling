@@ -45,7 +45,19 @@ static OSErr spec(const char* rel, FSSpec* s)
 	if (e) return e;
 	e = FSGetCatalogInfo(&parent, kFSCatInfoNodeID | kFSCatInfoVolume, &info, NULL, NULL, NULL);
 	if (e) return e;
+	// FSMakeFSSpec would take the slash that a leading colon becomes as the start of a POSIX path
+	if (leaf[0] == ':')
+	{
+		char path[900];
+		FSRef ref;
+		snprintf(path, sizeof path, "%s/%s", dir, leaf);
+		e = FSPathMakeRef((const UInt8*) path, &ref, NULL);
+		return e ? e : FSGetCatalogInfo(&ref, kFSCatInfoNone, NULL, NULL, s, NULL);
+	}
 	pstr(ps, leaf);
+	// a colon in the BSD name is a slash in the HFS name
+	for (int i = 1; i <= ps[0]; i++)
+		if (ps[i] == ':') ps[i] = '/';
 	return FSMakeFSSpec(info.volume, info.nodeID, ps, s);
 }
 
@@ -127,6 +139,8 @@ int main(void)
 	P("%s/d", g_dir); mkdir(p, 0755);
 	P("%s/d/inner.txt", g_dir); close(creat(p, 0644));
 	P("%s/gone.txt", g_dir); close(creat(p, 0644));
+	P("%s/go:ne", g_dir); close(creat(p, 0644));
+	P("%s/:lead", g_dir); close(creat(p, 0644));
 	P("%s/sym", g_dir); symlink("t.txt", p);
 	P("%s/symd", g_dir); symlink("d", p);
 	P("%s/symbad", g_dir); symlink("nothere", p);
@@ -137,6 +151,10 @@ int main(void)
 	mkalias("ainner", "d/inner.txt");
 	mkalias("agone", "gone.txt");
 	mkalias("achaingone", "agone");
+	mkalias("aslash", "go:ne");
+	P("%s/go:ne", g_dir); unlink(p);
+	mkalias("alead", ":lead");
+	P("%s/:lead", g_dir); unlink(p);
 	P("%s/gone.txt", g_dir); unlink(p);
 	P("%s/sym2a", g_dir); symlink("a1", p);
 	mkalias("aloop2", "t.txt");
@@ -191,6 +209,14 @@ int main(void)
 	// QUIRK pin (resolve_alias_file_quirk_missing_target_spec): an alias file to a missing item changes the spec to name it
 	EXPECT("agone", true, fnfErr, "gone.txt", 0, 0);
 	EXPECT("agone", false, fnfErr, "gone.txt", 0, 0);
+	EXPECT("aslash", true, fnfErr, "go/ne", 0, 0);
+	{	// a name with a leading slash stays a name in the folder, not a POSIX path
+		FSSpec s; Boolean f = 7, w = 7;
+		CHECK(spec("alead", &s) == noErr);
+		const SInt32 parent = s.parID;
+		CHECK(ResolveAliasFile(&s, true, &f, &w) == fnfErr && s.parID == parent
+			&& s.name[0] == 5 && memcmp(s.name + 1, "/lead", 5) == 0);
+	}
 	EXPECT("achaingone", true, fnfErr, "gone.txt", 0, 1);
 	EXPECT("achaingone", false, noErr, "agone", 0, 1);
 	// QUIRK pin (resolve_alias_file_quirk_no_alias_resource): an alias file without 'alis' 0 gives -1, one without a resource fork eofErr

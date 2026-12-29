@@ -62,6 +62,9 @@ const CFStringRef _kLSASNKey = CFSTR("LSASN");
 const CFStringRef _kLSParentASNKey = CFSTR("LSParentASN");
 
 const CFStringRef kLSItemContentType = CFSTR("LSItemContentType");
+// Value observed via clean-room black-box probe (in6-probe7-20261226, p-contactsui-cs) on macOS 26.
+// Only the key string is provided; no behavior is claimed.
+const CFStringRef LSReferrerURLKey = CFSTR("ReferrerURL");
 
 const CFStringRef kLSSharedFileListFavoriteItems = CFSTR("com.apple.LSSharedFileList.FavoriteItems");
 const CFStringRef kLSSharedFileListFavoriteVolumes = CFSTR("com.apple.LSSharedFileList.FavoriteVolumes");
@@ -265,3 +268,4 @@ const CFStringRef _kLSExecutableFilenameLowerCaseKey = CFSTR("LSExecutableFilena
 const CFStringRef _kLSLaunchBeforeTranslocationLaunchBundlePathKey = CFSTR("LSLaunchBeforeTranslocationLaunchBundlePathKey");
 const CFStringRef _kLSOpenOptionAddToRecentsKey = CFSTR("_kLSOpenOptionAddToRecentsKey");
 const CFStringRef _kLSOpenOptionHideKey = CFSTR("_kLSOpenOptionHideKey");
+const CFStringRef _kLSApplicationTypeToRestoreKey = CFSTR("LSApplicationTypeToRestore");

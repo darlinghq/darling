@@ -8,6 +8,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "cfm_appheap.h"
+#include "cfm_quit_alert.h"
 #include "cfm_gate.h"
 #include "cfm_fragments_carbon.h"
 #include "cfm_host_posix.h"
@@ -28,8 +30,8 @@ static uint32_t call(uint32_t tvect, uint32_t arg)
 }
 
 /* A 68000 or 68010 reaches 24 address bits (Inside Macintosh: Memory, "The 24-bit memory model"): everything of a classic application
-   must lie in the first 16 MiB, so for those two models the maps are placed from 4 MiB up, after the process's own image and
-   below the top of that space (GUESS L8: the launcher's own pages sit below 4 MiB). Any other model, and every PowerPC
+   must lie in the first 16 MiB, so for those two models the maps are placed from 4 MiB up, inside the low memory that
+   cfm_posix_reserve_low holds (GUESS L8: what lies below 4 MiB is left to the program's stray accesses). Any other model, and every PowerPC
    program, maps where the system chooses. */
 static uintptr_t map_hint(void)
 {
@@ -53,9 +55,12 @@ static void set_process_path(const char *app)
 
 static int program_routine(void *ctx, const char *name, uint32_t *address)
 {
+	/* the heap of a 68k program, else that of a classic PowerPC program */
 	classic_ppcmem_fn fn = classic_ppcmem_routine(name);
 
 	(void)ctx;
+	if (fn == NULL)
+		fn = (classic_ppcmem_fn)cfm_appheap_routine(name);
 	return fn != NULL && cfm_posix_guest_address((const void *)(uintptr_t)fn, address);
 }
 
@@ -69,10 +74,16 @@ int main(int argc, char **argv)
 	static struct cfm_fragments fragments;
 	const char *why;
 	uint32_t dispatch, hook, set_app, null_output;
+	int status;
 
-	if (argc > 1)
+	if (cfm_quit_alert_run(argc, argv, &status))
+		return status;
+	if (argc > 1) {
 		set_process_path(argv[1]);
+		cfm_quit_alert_arm(argv[1]);
+	}
 	cfm_posix_init(&posix_state, map_hint(), call, &host);
+	cfm_posix_reserve_low(&posix_state);
 	why = cfm_native_init(&native, &host, cfm_native_find_in_toolbox, &host, argc > 1 ? argv[1] : NULL);
 	if (why != NULL) {
 		fprintf(stderr, "LaunchCFMApp: %s\n", why);
@@ -102,6 +113,7 @@ int main(int argc, char **argv)
 		return 1;
 	}
 	native.env.fragments = &fragments;
+	cfm_main_set_fragments(&fragments);
 	/* CarbonCore is found at its install path, so that LaunchCFMApp does not link it; a program without it can still run */
 	if (host.open_library(host.ctx, CARBONCORE) && host.lookup(host.ctx, CARBONCORE, "__cfm_register_fragment_loader", &hook))
 		cfm_fragments_register_with_carbon(&fragments, (cfm_register_loader_fn)(uintptr_t)hook);
@@ -114,5 +126,8 @@ int main(int argc, char **argv)
 	   time (CarbonSound, _SndSetNullOutputWhenUnavailable) */
 	if (host.open_library(host.ctx, CARBONSOUND_IMAGE) && host.lookup(host.ctx, CARBONSOUND_IMAGE, "_SndSetNullOutputWhenUnavailable", &null_output))
 		((void (*)(int))(uintptr_t)null_output)(1);
-	return cfm_main(argc, argv, &host, stderr);
+	status = cfm_main(argc, argv, &host, stderr);
+	if (cfm_main_failed())
+		cfm_quit_alert(status);
+	return status;
 }

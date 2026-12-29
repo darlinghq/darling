@@ -81,11 +81,13 @@
 @end
 
 @interface UIStatusBarManager ()
+@property (nonatomic, copy) void (^debugMenuHandler)(void); /* private; kept, never called */
 - (instancetype)_init;
 @end
 
 static const void *const titlebarKey = &titlebarKey;
 static const void *const restrictionsKey = &restrictionsKey;
+static const void *const statusBarManagerKey = &statusBarManagerKey;
 
 @implementation UITitlebar {
 	__weak UIWindowScene *_scene;
@@ -265,7 +267,12 @@ static const void *const restrictionsKey = &restrictionsKey;
 
 - (UIStatusBarManager *)statusBarManager
 {
-	return [[UIStatusBarManager alloc] _init];
+	UIStatusBarManager *manager = objc_getAssociatedObject(self, statusBarManagerKey);
+	if (manager == nil) {
+		manager = [[UIStatusBarManager alloc] _init];
+		objc_setAssociatedObject(self, statusBarManagerKey, manager, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+	}
+	return manager;
 }
 
 /* A Mac window is wider than tall or not; there is no rotation. */

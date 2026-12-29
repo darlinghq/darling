@@ -26,7 +26,7 @@
 //   pre-filled with 0xAA so that a missing string NUL or vector NULL shows.
 // For an emulated arm64 process (an x86-64 host with the arm64 guest), it checks
 // that the vector names the TSD slot and the CPU number word of the thread
-// pointer page. Every 64-bit process, native x86-64 too, gets
+// pointer page, and has "ptrauth_disabled=1" for an arm64e program. Every 64-bit process, native x86-64 too, gets
 // "MallocNanoZone=1", which turns libmalloc's nano zone on.
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
@@ -189,7 +189,14 @@ int main(void)
 	check(vector_has(apple, count, expected), "emulated arm64: CPU number offset present");
 	check(vector_has_prefix(apple, count, "elf_calls_size="), "emulated arm64: elf_calls_size present");
 	check(vector_has(apple, count, "elf_calls=5000"), "emulated arm64: the emulated elf_calls table");
+	check(!vector_has_prefix(apple, count, "ptrauth_disabled"), "emulated arm64, not told: no ptrauth_disabled");
 	check_common(apple, count, "emulated arm64");
+	// An emulated arm64e process: the emulated CPU has the address keys off.
+	count = build_apple_vector(false, true, apple, 16, &terminated, true);
+	check(count == 8 && terminated, "emulated arm64e: 8 entries, NULL after the last");
+	check(vector_has(apple, count, "ptrauth_disabled=1"), "emulated arm64e: ptrauth_disabled=1 present");
+	check(vector_has(apple, count, expected), "emulated arm64e: CPU number offset present");
+	check_common(apple, count, "emulated arm64e");
 #endif
 	return failures ? 1 : 0;
 #else

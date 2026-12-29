@@ -16,10 +16,14 @@ extern "C" {
 
 // 11: CNTVCT_EL0 and CNTPCT_EL0 count CLOCK_MONOTONIC in mach time units (24 MHz), and CNTFRQ_EL0 says so.
 // 12: translations return through the host's stack; saved ones have another format.
-#define DARLING_EMU_ARM64_ABI_VERSION 12
+// 14: a state with DARLING_EMU_ARM64_PSTATE_SS runs one instruction.
+#define DARLING_EMU_ARM64_ABI_VERSION 14
 
 struct darling_emu_arm64;
 struct darling_emu_arm64_process;
+
+// PSTATE.SS, the software step bit, at its place in SPSR_EL1: darling_emu_arm64_run runs one instruction.
+#define DARLING_EMU_ARM64_PSTATE_SS (1u << 21)
 
 struct darling_emu_arm64_state {
 	uint64_t x[31];
@@ -41,6 +45,7 @@ enum darling_emu_arm64_stop {
 	DARLING_EMU_ARM64_ILLEGAL,
 	DARLING_EMU_ARM64_BREAKPOINT,
 	DARLING_EMU_ARM64_INTERRUPTED,
+	DARLING_EMU_ARM64_STEPPED, // the state had PSTATE.SS, and its instruction is done; address is the next one
 };
 
 struct darling_emu_arm64_exit {
@@ -125,6 +130,8 @@ void darling_emu_arm64_fork_finish(struct darling_emu_arm64* survivor, bool chil
 // call state.pc is the resume address. Calls on the same CPU are serialized by
 // the caller. Invalidate translations after changing executable mappings.
 // The memory callbacks of a CPU are called on the thread running it.
+// With PSTATE.SS in the state it runs one instruction at most, and the bit is gone once that is done (a supervisor
+// call's stop still says SVC). After a fault or an interruption that came before the instruction, the bit is still set.
 struct darling_emu_arm64_exit darling_emu_arm64_run(struct darling_emu_arm64* cpu,
 	struct darling_emu_arm64_state* state);
 void darling_emu_arm64_invalidate(struct darling_emu_arm64_process* process, uint64_t address, size_t size);
@@ -180,6 +187,24 @@ void darling_emu_arm64_cache_get_stats(struct darling_emu_arm64_process* process
 // of a library whose recorded mapping (address, file, offset) is the one reported, and its translations are used.
 long darling_emu_arm64_aot_open(struct darling_emu_arm64_process* process, const char* directory);
 
+// Shared caches (dyld's: many libraries in one file, mapped at the same address in every process). They are too big to
+// translate as a whole, so the processes of a user record which blocks they translated themselves, and darling-aot
+// --shared-cache translates the recorded ones for all of them.
+//
+// Opens directory (private to the user) for the records and the translations made from them. Needs the store
+// (darling_emu_arm64_aot_open); records are written when the persistent cache is saved. Returns 0 or -1.
+long darling_emu_arm64_shared_cache_open(struct darling_emu_arm64_process* process, const char* directory);
+// darling_emu_arm64_map_image for the code of a shared cache: image has the UUID of the cache file's header.
+void darling_emu_arm64_map_shared_cache(struct darling_emu_arm64_process* process,
+	const struct darling_emu_arm64_image* image);
+// The name of the record of a cache file: guest addresses (uint64_t) in the order they were first needed, with a few
+// duplicates where processes wrote at the same time.
+int darling_emu_arm64_shared_cache_record_name(const struct darling_emu_arm64_image* image, char* buffer, size_t size);
+// Leaves a symbolic link to the cache file open as fd next to its record (<UUID>-<CPU type>.file), for darling-aot
+// --update. The path is this process's; a link to a cache file that moved is replaced.
+void darling_emu_arm64_shared_cache_remember_file(struct darling_emu_arm64_process* process,
+	const struct darling_emu_arm64_image* image, int fd);
+
 struct darling_emu_arm64_aot_stats {
 	uint64_t regions;    // library files loaded
 	uint64_t blocks;     // blocks they hold
@@ -200,11 +225,14 @@ struct darling_emu_arm64_aot_region {
 	uint64_t region_offset, region_size, pool_offset, pool_size;
 	// Out: bytes of each used, blocks translated, bytes of the file written.
 	uint64_t region_used, pool_used, blocks, file_size;
+	// In: translate the seeds only, not what they lead to.
+	uint32_t seeds_only;
 };
 // Translates the guest code in [code_start, code_end) reachable from seeds (guest addresses: function starts and other
 // entry points) through direct branches and calls, without running it, and writes the library's file for image (the
 // mapping processes will report) into directory/<build name>. The CPU's memory callbacks read the code. No CPU of the
-// process may run. Returns the blocks translated, -1 on failure (nothing written).
+// process may run. Returns the blocks translated, -1 on failure (nothing written), -2 when it was translated but the
+// file could not be written (errno says why; an older file stays).
 long darling_emu_arm64_aot_translate(struct darling_emu_arm64* cpu, const struct darling_emu_arm64_image* image,
 	uint64_t code_start, uint64_t code_end, const uint64_t* seeds, size_t seed_count,
 	struct darling_emu_arm64_aot_region* region, const char* directory);

@@ -121,6 +121,12 @@
 
 static UIMHApplicationDelegate *sDelegate;
 
+/* The AppKit delegate, not the application's own UIApplicationDelegate. */
+id UINSSharedApplicationDelegate(void)
+{
+	return sDelegate;
+}
+
 @implementation UIMHApplication
 
 + (void)runWithClient:(id<UIMHApplicationClient>)client

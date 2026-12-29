@@ -70,18 +70,34 @@ extern NSString *const kCICategoryReduction;
 extern NSString *const kCICategoryTransition;
 
 @class CIImage;
+@protocol CIFilterConstructor;
 
-@interface CIFilter : NSObject <NSSecureCoding>
+@interface CIFilter : NSObject <NSSecureCoding, NSCopying>
+{
+@private
+    void *_priv[8];
+}
 
-// The filter of that name: only the ones that are implemented (CILanczosScaleTransform); nil for any other name.
+// The filter of that name; nil for one that is not implemented.
 + (CIFilter *) filterWithName: (NSString *) name;
 + (CIFilter *) filterWithName: (NSString *) name withInputParameters: (NSDictionary *) parameters;
 // NO leaves the input parameters without values, YES is what +filterWithName: does.
 + (CIFilter *) filterWithName: (NSString *) name setDefaults: (BOOL) setDefaults;
+// +filterWithName: then asks the constructor, which is retained, for the filters of that name.
++ (void) registerFilterName: (NSString *) name
+                constructor: (id<CIFilterConstructor>) constructor
+            classAttributes: (NSDictionary<NSString *, id> *) attributes;
 // Nil for a filter that has no output (the base class).
 @property (nonatomic, readonly) CIImage *outputImage;
 
+// The name a filter has in the key paths of a layer, "filters.<name>.<key>"; at first that of its class.
+@property (atomic, readwrite, copy) NSString *name;
+// Whether Core Animation applies the filter. Core Image itself does not look at it.
+@property (getter=isEnabled) BOOL enabled;
+
 @property (nonatomic, readonly) NSArray<NSString *> *inputKeys;
+@property (nonatomic, readonly) NSArray<NSString *> *outputKeys;
+@property (nonatomic, readonly) NSDictionary<NSString *, id> *attributes;
 
 - (void) setDefaults;
 

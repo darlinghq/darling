@@ -203,6 +203,12 @@ int MobileGestalt_get_cpuSubType(id device)
     return localCPUValue(device, "hw.cpusubtype");
 }
 
+// WAPI is the Wi-Fi security standard of phones sold in China. False on a Mac with macOS 26.7.3 as well.
+Boolean MobileGestalt_get_wapiCapability(id device)
+{
+    return false;
+}
+
 static int verbose = 0;
 
 __attribute__((constructor))
@@ -403,3 +409,10 @@ void* _MGWriteCache(void)
     if (verbose) puts("STUB: _MGWriteCache called");
     return NULL;
 }
+
+// Read with dlsym on macOS 26.7.3. Test: tests/src/avf_mobilegestalt_ls_strings.m
+NSString *const kMGQDiskUsageTotalDataAvailable = @"TotalDataAvailable";
+NSString *const kMGQDiskUsageTotalDataCapacity = @"TotalDataCapacity";
+NSString *const kMGQDiskUsageTotalDiskCapacity = @"TotalDiskCapacity";
+NSString *const kMGQDiskUsageTotalSystemAvailable = @"TotalSystemAvailable";
+NSString *const kMGQDiskUsageTotalSystemCapacity = @"TotalSystemCapacity";

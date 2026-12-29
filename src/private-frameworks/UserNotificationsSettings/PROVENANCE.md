@@ -4,9 +4,11 @@ Minimal Darling forwarding-stub implementation (`version A`, `compatibility_vers
 
 | Fact | Rung | Source |
 |---|---|---|
-| Framework name, version `A`, `LC_ID_DYLIB` `1.0.0`/`1.0.0`, 6 load deps (`CoreServices`, `Foundation`, `UserNotifications`, `libobjc.A.dylib`, `libSystem.B.dylib`, `CoreFoundation`) | Rung 5 | Export trie / load command metadata |
-| 46 exported symbol names (12 classes, 12 metaclasses, 12 `_OBJC_IVAR_$_UNNotificationSystemSettings.*` ivars, 8 string constants, 2 version symbols) | Rung 5 | Export trie (names only) |
-| `_OBJC_CLASS_$_UNNotificationSettingsCenter` bound by `AppPredictionClient.framework` | Rung 5 | dyld bind table |
+| Framework name `UserNotificationsSettings` | Rung 5 | The image whose exported symbol names are listed below |
+| `compatibility_version 1.0.0`, `current_version 1.0.0` | GUESS | Darling's default; not a claim about Apple's version |
+| Bundle version `A` | GUESS | Standard framework layout convention |
+| Linked libraries: `libSystem` (C library), `libobjc` (class runtime), `Foundation` (`NSObject`, `NSString`, `NSInvocation`), `CoreFoundation` (the class of constant strings) | Own code | What this stub's source uses |
+| 46 exported symbol names (12 classes, 12 metaclasses, 12 `_OBJC_IVAR_$_UNNotificationSystemSettings.*` ivars, 8 string constants, 2 version symbols) | Rung 5 | Exported symbol names only |
 | Direct superclasses (`UNMutableNotificationSystemSettings : UNNotificationSystemSettings`, `UNNotificationSourceMuteAssertion : UNNotificationMuteAssertion`, `UNNotificationThreadsMuteAssertion : UNNotificationMuteAssertion`, other 9 `: NSObject`), 64-bit `instanceSize` values, and exact UTF-8 values of 8 string constants | Rung 4 | Clean-room guest probe (`dlopen`, Objective-C runtime class metadata, and `dlsym` string values) |
 | 12 `UNNotificationSystemSettings` ivar types (`id`, 8 bytes on LP64), declaration order, ownership, nullability, and `@protected` access modifier | GUESS | Names from Rung 5; 64-bit `instanceSize` `104` (`8 + 12 * 8`) from Rung 4 |
 | Omission of unexported private ivars on 8 classes whose probed 64-bit `instanceSize` exceeds their superclass size with zero exported ivars | GUESS | Private layouts are unknown; zero extra ivar symbols exported |

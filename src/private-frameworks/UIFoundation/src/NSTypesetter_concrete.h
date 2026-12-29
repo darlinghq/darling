@@ -21,8 +21,20 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSParagraphStyle.h>
 #import <AppKit/NSTextContainer.h>
 #import <AppKit/NSTypesetter.h>
+#import "NSLayoutManager-Private.h"
 
 @class NSRangeArray;
+
+// The distance from the top of a line of the font to its baseline: the ascender rounded to the nearest point.
+//
+// QUIRK: macOS places the baseline at the rounded ascender, not the rounded-up one. Not documented. Evidence:
+// black-box observation of -[NSLayoutManager defaultBaselineOffsetForFont:] and of the rows text is drawn in
+// on macOS 10.14.4 and 26.7.3 (tier 2), for the system font at every size from 6 to 36 points. Some fonts with
+// screen metrics, Helvetica for one, have a lower baseline there; that is not covered.
+// Test: appkit_layout_baseline
+static inline CGFloat NSLineBaselineOffsetForFont(NSFont *font) {
+    return floor([font ascender] + 0.5);
+}
 
 // AppKit's NSTextContainer.h does not declare the macOS 10.11+ variant yet; UIFoundation
 // implements it in NSTextContainer.m.
@@ -62,6 +74,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     CGFloat _fontAscender;
     CGFloat _fontDefaultLineHeight;
     NSPoint (*_positionOfGlyph)(NSFont *, SEL, NSGlyph, NSGlyph, BOOL *);
+    _UIFKerning _kerning;
     NSTextAlignment _alignment;
     NSLineBreakMode _lineBreakMode;
     CGFloat _whitespaceAdvancement;
@@ -73,6 +86,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
     NSRect _wordWrapScanRect;
     NSRect _fullLineRect;
     CGFloat _maxAscender;
+    CGFloat _maxDescender;
+    CGFloat _lineHeight; // as the paragraph style wants it; the container can have less room
 
     NSRange _wordWrapRange;
     CGFloat _wordWrapWidth;
