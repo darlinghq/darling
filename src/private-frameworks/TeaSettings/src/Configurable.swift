@@ -39,7 +39,7 @@ private func observe<A: Settable>(_ setting: Setting<A>, defaultValue: A?, _ onC
 	var last = initial
 	var delivering = false
 	var pending = false
-	_ = NotificationCenter.default.addObserver(forName: NSNotificationName.NSUserDefaultsDidChange, object: nil, queue: nil) { _ in
+	_ = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: nil) { _ in
 		// One thread at a time reads and delivers, so that an older value never follows a newer one. A change
 		// that arrives meanwhile, also one made by the callback, makes that thread read again. No lock is
 		// held while reading or calling.
