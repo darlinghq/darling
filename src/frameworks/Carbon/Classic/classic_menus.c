@@ -971,7 +971,7 @@ static uint8_t *block_of(const void *h)
    Test: tests/m68k-classic/menusize1. */
 static void size_record(void *h)
 {
-	const uint8_t *rec, *p, *end;
+	const uint8_t *p, *end;
 	uint8_t *copy;
 	int zone = classic_mem_peek() != NULL && classic_mem_peek()->zone != NULL;
 	void *m;
@@ -980,15 +980,17 @@ static void size_record(void *h)
 	uint16_t n = 0;
 
 	if (h == NULL || menus_env == NULL || (size = zone ? classic24_GetHandleSize(h) : GetHandleSize(h)) <= CLASSIC_MENUINFO_DATA
-		|| (rec = block_of(h)) == NULL)
+		|| block_of(h) == NULL)
 		return;
-	proc = classic_get32(rec + CLASSIC_MENUINFO_PROC);
-	if (proc != 0 && proc != standard_definition())
-		return;
-	/* a copy: the calls below allocate, which may move the program's block or purge it */
+	/* a copy, made first: the calls below load resources and allocate, which may move the program's block or purge it */
 	if ((copy = malloc((size_t)size)) == NULL)
 		return;
-	memcpy(copy, block_of(h), (size_t)size);  /* loading the definition's resource may have moved the record */
+	memcpy(copy, block_of(h), (size_t)size);
+	proc = classic_get32(copy + CLASSIC_MENUINFO_PROC);
+	if (proc != 0 && proc != standard_definition()) {
+		free(copy);
+		return;
+	}
 	end = copy + size;
 	p = copy + CLASSIC_MENUINFO_DATA;
 	if (p + 1 + p[0] > end || (m = NewMenu((int16_t)classic_get16(copy), p)) == NULL) {
