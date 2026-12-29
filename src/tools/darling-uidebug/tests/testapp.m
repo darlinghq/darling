@@ -51,6 +51,13 @@ int main(int argc, char **argv) {
         [normal setAction: @selector(normalPressed:)];
         [content addSubview: normal];
 
+        NSBox *box = [[NSBox alloc] initWithFrame: NSMakeRect(420, 200, 160, 90)];
+        [box setTitle: @"Group"];
+        NSButton *inBox = [[NSButton alloc] initWithFrame: NSMakeRect(10, 10, 100, 28)];
+        [inBox setTitle: @"In box"];
+        [[box contentView] addSubview: inBox];
+        [content addSubview: box];
+
         NSButton *hidden = [[NSButton alloc] initWithFrame: NSMakeRect(150, 250, 120, 28)];
         [hidden setTitle: @"Hidden"];
         [hidden setTarget: controller];

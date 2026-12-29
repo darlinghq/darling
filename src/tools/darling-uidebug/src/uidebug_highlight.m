@@ -10,6 +10,9 @@
 @public
     NSMutableSet *kinds;        // button, text, label, image, scroll, custom, hidden
     NSMutableSet *viewIDs;      // when not empty, only these views
+    NSMutableSet *ancestorIDs;  // enclosing views of a picked view, drawn as a faint outline
+    NSMutableSet *classNames;   // when not empty, only views of these classes
+    BOOL subclasses;            // classNames also match subclasses
     BOOL outline;
     BOOL labels;
 }
@@ -18,6 +21,8 @@
 - (void) dealloc {
     [kinds release];
     [viewIDs release];
+    [ancestorIDs release];
+    [classNames release];
     [super dealloc];
 }
 @end
@@ -49,6 +54,7 @@ static NSColor *UIDKindColor(NSString *kind) {
     if ([kind isEqualToString: @"label"]) return [NSColor colorWithCalibratedRed: 0.5 green: 0.5 blue: 0.5 alpha: 1.0];
     if ([kind isEqualToString: @"image"]) return [NSColor colorWithCalibratedRed: 1.0 green: 0.55 blue: 0.0 alpha: 1.0];
     if ([kind isEqualToString: @"scroll"]) return [NSColor colorWithCalibratedRed: 0.6 green: 0.2 blue: 0.8 alpha: 1.0];
+    if ([kind isEqualToString: @"box"]) return [NSColor colorWithCalibratedRed: 0.0 green: 0.65 blue: 0.65 alpha: 1.0];
     if ([kind isEqualToString: @"hidden"]) return [NSColor colorWithCalibratedRed: 1.0 green: 0.0 blue: 0.0 alpha: 1.0];
     return [NSColor colorWithCalibratedRed: 0.9 green: 0.8 blue: 0.0 alpha: 1.0];
 }
@@ -84,17 +90,30 @@ static NSString *UIDInvisibleReason(NSView *view) {
     __block int drawn = 0;
     UIDWalkViews(root, ^(NSView *view, NSView *parent, int depth) {
         if (view == self || drawn >= 3000) return;
-        if (config->viewIDs.count && ![config->viewIDs containsObject: UIDViewID(view)]) return;
+        BOOL context = NO;
+        if (config->viewIDs.count && ![config->viewIDs containsObject: UIDViewID(view)]) {
+            context = [config->ancestorIDs containsObject: UIDViewID(view)];
+            if (!context) return;
+        }
+        if (config->classNames.count) {
+            BOOL match = NO;
+            for (NSString *name in config->classNames) {
+                Class cls = NSClassFromString(name);
+                if (config->subclasses ? [view isKindOfClass: cls] : [view isMemberOfClass: cls]) { match = YES; break; }
+            }
+            if (!match) return;
+        }
         NSString *reason = UIDInvisibleReason(view);
         NSString *kind = reason ? @"hidden" : UIDKindOf(view);
-        if (config->viewIDs.count == 0 && ![config->kinds containsObject: kind]) return;
+        if (config->viewIDs.count == 0 && config->classNames.count == 0 && ![config->kinds containsObject: kind]) return;
         NSRect rect = [self convertRect: [view bounds] fromView: view];
         if (rect.size.width < 1 && rect.size.height < 1) {
             rect.size = NSMakeSize(3, 3);
         }
         NSColor *color = UIDKindColor(kind);
         NSBezierPath *path = [NSBezierPath bezierPathWithRect: NSInsetRect(rect, 0.5, 0.5)];
-        if (!config->outline) {
+        if (context) color = [color colorWithAlphaComponent: 0.35];
+        if (!config->outline && !context) {
             [[color colorWithAlphaComponent: 0.18] setFill];
             [path fill];
         }
@@ -105,7 +124,7 @@ static NSString *UIDInvisibleReason(NSView *view) {
             [path setLineDash: dash count: 2 phase: 0];
         }
         [path stroke];
-        if (config->labels) {
+        if (config->labels && !context) {
             NSRect screen = UIDViewScreenRect(view);
             NSString *label = [NSString stringWithFormat: @"%@%@ %g,%g %gx%g", reason ? [NSString stringWithFormat: @"%@ ", reason] : @"",
                                NSStringFromClass([view class]), screen.origin.x, screen.origin.y, screen.size.width, screen.size.height];
@@ -146,18 +165,21 @@ NSString *UIDCmdHighlight(UIDArgs *args, NSString **err) {
     }
     if ([sub isEqualToString: @"off"]) return [NSString stringWithFormat: @"removed %lu overlay(s)\n", (unsigned long) UIDRemoveOverlays(only)];
     if ([sub isEqualToString: @"status"]) {
-        return [NSString stringWithFormat: @"%lu overlay(s) active (kinds: button text label image scroll custom hidden)\n", (unsigned long) [gOverlays count]];
+        return [NSString stringWithFormat: @"%lu overlay(s) active (kinds: button text label image scroll box custom hidden)\n", (unsigned long) [gOverlays count]];
     }
-    if (![sub isEqualToString: @"on"] && ![sub isEqualToString: @"view"]) {
-        if (err) *err = @"usage: highlight on [kind ...] [--outline] [--no-labels] [--window=N] | highlight view <viewid> | highlight off | highlight status";
+    if (![sub isEqualToString: @"on"] && ![sub isEqualToString: @"view"] && ![sub isEqualToString: @"class"] && ![sub isEqualToString: @"at"]) {
+        if (err) *err = @"usage: highlight on [kind ...] [--outline] [--no-labels] [--window=N] | highlight view <viewid> | highlight class <ClassName> [--subclasses] | highlight at <x> <y> | highlight off | highlight status";
         return nil;
     }
     UIDHighlightConfig *config = [[[UIDHighlightConfig alloc] init] autorelease];
     config->kinds = [[NSMutableSet alloc] init];
     config->viewIDs = [[NSMutableSet alloc] init];
+    config->ancestorIDs = [[NSMutableSet alloc] init];
+    config->classNames = [[NSMutableSet alloc] init];
+    config->subclasses = [args->flags containsObject: @"subclasses"];
     config->outline = [args->flags containsObject: @"outline"];
     config->labels = ![args->flags containsObject: @"no-labels"];
-    NSArray *allKinds = @[@"button", @"text", @"label", @"image", @"scroll", @"custom", @"hidden"];
+    NSArray *allKinds = @[@"button", @"text", @"label", @"image", @"scroll", @"box", @"custom", @"hidden"];
     NSArray *extra = [p subarrayWithRange: NSMakeRange(1, [p count] - 1)];
     if ([sub isEqualToString: @"view"]) {
         if ([extra count] != 1) {
@@ -168,6 +190,31 @@ NSString *UIDCmdHighlight(UIDArgs *args, NSString **err) {
         if (view == nil) return nil;
         [config->viewIDs addObject: UIDViewID(view)];
         only = only ?: [view window];
+    } else if ([sub isEqualToString: @"class"]) {
+        if ([extra count] != 1 || NSClassFromString([extra objectAtIndex: 0]) == nil) {
+            if (err) *err = [extra count] == 1 ? [NSString stringWithFormat: @"unknown class '%@'", [extra objectAtIndex: 0]] : @"usage: highlight class <ClassName> [--subclasses]";
+            return nil;
+        }
+        [config->classNames addObject: [extra objectAtIndex: 0]];
+    } else if ([sub isEqualToString: @"at"]) {
+        if ([extra count] != 2) {
+            if (err) *err = @"usage: highlight at <x> <y> (screen coordinates, as in hit)";
+            return nil;
+        }
+        NSPoint point = NSMakePoint([[extra objectAtIndex: 0] doubleValue], [[extra objectAtIndex: 1] doubleValue]);
+        NSView *picked = nil;
+        for (NSWindow *window in UIDOrderedWindows()) {
+            if (![window isVisible] || [window contentView] == nil) continue;
+            NSView *top = [[window contentView] superview] ?: [window contentView];
+            picked = [top hitTest: [top convertPoint: UIDScreenToWindow(window, point) fromView: nil]];
+            if (picked) { only = window; break; }
+        }
+        if (picked == nil) {
+            if (err) *err = @"no view at that point";
+            return nil;
+        }
+        [config->viewIDs addObject: UIDViewID(picked)];
+        for (NSView *v = [picked superview]; v != nil; v = [v superview]) [config->ancestorIDs addObject: UIDViewID(v)];
     } else if ([extra count] == 0 || [extra containsObject: @"all"]) {
         [config->kinds addObjectsFromArray: allKinds];
     } else {

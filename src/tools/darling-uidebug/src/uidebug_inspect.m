@@ -75,6 +75,12 @@ static void UIDAddKindDetails(NSView *view, NSMutableDictionary *m) {
         [m setObject: labels forKey: @"segments"];
         [m setObject: @([segments selectedSegment]) forKey: @"selectedSegment"];
     }
+    if ([view isKindOfClass: [NSBox class]]) {
+        NSBox *box = (NSBox *) view;
+        [m setObject: [box title] ?: @"" forKey: @"title"];
+        NSView *content = [box contentView];
+        [m setObject: content ? [NSString stringWithFormat: @"%@ %@", UIDClassName(content), UIDViewID(content)] : @"nil" forKey: @"contentView"];
+    }
     if ([view isKindOfClass: [NSScrollView class]]) {
         NSView *document = [(NSScrollView *) view documentView];
         [m setObject: document ? [NSString stringWithFormat: @"%@ %@", UIDClassName(document), UIDViewID(document)] : @"nil" forKey: @"documentView"];

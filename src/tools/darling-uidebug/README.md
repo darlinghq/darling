@@ -54,7 +54,7 @@ hex address printed by `tree` and `buttons`; it is only valid while the view liv
 | Command | What it does |
 |---------|--------------|
 | `help`, `ping` | Command list; check that the main thread answers. |
-| `tree [window]` | Every window (title, level, visible/key/main, order, backing scale, screen, delegate) and its view tree: class, id, frame in the parent, in the window and on the screen, hidden/alpha/opaque, layer (wantsLayer, contents present, bounds), NSControl state (enabled, title, state, target, action), text, image, pop-up and segment details, accessibility label and role. |
+| `tree [window]` | Every window (title, level, visible/key/main, order, backing scale, screen, delegate) and its view tree: class, id, frame in the parent, in the window and on the screen, hidden/alpha/opaque, layer (wantsLayer, contents present, bounds), NSControl state (enabled, title, state, target, action), text, image, pop-up and segment details, accessibility label and role.  An NSBox shows its `title` and `contentView`. |
 | `buttons [window] [--hidden] [--buttons-only]` | Every NSControl with its screen frame and the reasons it cannot be seen: hidden, ancestor hidden, alpha 0, empty frame, window not visible, clipped away, covered by another view or window. `--hidden` lists only those. |
 | `hit <x> <y>` | The visible windows at the point, front to back, and the chain of views from the hit view up. |
 | `layers [window]` | The CALayer tree: frame, bounds, hidden, opacity, contents (CGImage size or class), scale, delegate. |
@@ -62,8 +62,10 @@ hex address printed by `tree` and `buttons`; it is only valid while the view liv
 | `click <x> <y>` or `click <viewid>` | Sends a left mouse down and up through `-[NSApplication sendEvent:]` at the point (or the view's centre). Warns when the view under the point is not the requested one. The effect happens after the command returns; use `trace`. |
 | `perform <viewid>` | `-performClick:` on an enabled NSButton. |
 | `sendaction <viewid>` | `-[NSApplication sendAction:to:from:]` with the control's own action and target; reports the result. |
-| `highlight on [kind...] [--outline] [--no-labels] [--window=N]` | Puts a transparent overlay on top of each visible window that tints and outlines views by kind (`button` blue, `text` green, `label` grey, `image` orange, `scroll` purple, `custom` yellow) and marks views that are hidden, alpha 0 or empty in red with a dashed border (`hidden`), each with a small label of class and screen frame. `--outline` draws frames only. The overlay ignores the mouse, is refreshed twice a second and is not part of `tree`. A snapshot taken while it is on includes it. |
+| `highlight on [kind...] [--outline] [--no-labels] [--window=N]` | Puts a transparent overlay on top of each visible window that tints and outlines views by kind (`button` blue, `text` green, `label` grey, `image` orange, `scroll` purple, `box` teal for NSBox, `custom` yellow) and marks views that are hidden, alpha 0 or empty in red with a dashed border (`hidden`), each with a small label of class and screen frame. `--outline` draws frames only. The overlay ignores the mouse, is refreshed twice a second and is not part of `tree`. A snapshot taken while it is on includes it. |
 | `highlight view <viewid>` | Highlights one view. |
+| `highlight class <ClassName> [--subclasses]` | Highlights every view of that class (for example `NSBox`); `--subclasses` includes subclasses. |
+| `highlight at <x> <y>` | Picks the view under a screen point, like the element picker in a browser's devtools: the view is tinted and labelled, its enclosing views get a faint outline. |
 | `highlight off [--window=N]`, `highlight status` | Removes the overlays; shows how many exist. |
 | `trace ...` | See below. |
 | `crashlog ...` | See below. |
