@@ -467,6 +467,233 @@ static void ef_block_observer_terminate(id self, BOOL isFailure, NSError *error)
 }
 @end
 
+__attribute__((visibility("hidden"))) @interface DarlingEFSubscriptionBox : NSObject {
+@public
+	id _observer;
+}
+@end
+
+@implementation DarlingEFSubscriptionBox
+- (void)dealloc
+{
+	[_observer release];
+	[super dealloc];
+}
+@end
+
+__attribute__((visibility("hidden"))) @interface DarlingEFManualState : NSObject {
+@public
+	NSMutableArray *_boxes;
+	int _terminalState; // 0 = open, 1 = completed, 2 = failed
+	NSError *_failureError;
+}
+@end
+
+@implementation DarlingEFManualState
+- (instancetype)init
+{
+	if ((self = [super init])) _boxes = [NSMutableArray new];
+	return self;
+}
+- (void)dealloc
+{
+	[_boxes release];
+	[_failureError release];
+	[super dealloc];
+}
+@end
+
+__attribute__((visibility("hidden"))) @interface DarlingEFSubscriptionCanceler : NSObject {
+@public
+	DarlingEFManualState *_state;
+	DarlingEFSubscriptionBox *_box;
+}
+@end
+
+@implementation DarlingEFSubscriptionCanceler
+- (void)cancel
+{
+	DarlingEFManualState *state = nil;
+	DarlingEFSubscriptionBox *box = nil;
+	@synchronized (self) {
+		state = _state; _state = nil;
+		box = _box; _box = nil;
+	}
+	if (state && box) {
+		id droppedObserver = nil;
+		@synchronized (state) {
+			[state->_boxes removeObjectIdenticalTo:box];
+			droppedObserver = box->_observer;
+			box->_observer = nil;
+		}
+		[droppedObserver release];
+	}
+	[box release];
+	[state release];
+}
+- (void)dealloc
+{
+	[_box release];
+	[_state release];
+	[super dealloc];
+}
+@end
+
+static DarlingEFManualState *ef_manual_state_retain(id self, BOOL create)
+{
+	DarlingEFManualState *state = nil;
+	@autoreleasepool {
+		@synchronized (self) {
+			state = [objc_getAssociatedObject(self, @selector(subscribe:)) retain];
+			if (!state && create) {
+				state = [DarlingEFManualState new];
+				objc_setAssociatedObject(self, @selector(subscribe:), state, OBJC_ASSOCIATION_RETAIN);
+			}
+		}
+	}
+	return state;
+}
+
+static void ef_manual_terminate(id self, int terminalState, NSError *error)
+{
+	DarlingEFManualState *state = ef_manual_state_retain(self, YES);
+	NSError *retainedError = [error retain];
+	NSArray *snapshot = nil;
+	@synchronized (state) {
+		if (state->_terminalState != 0) {
+			[retainedError release];
+			[state release];
+			return;
+		}
+		state->_terminalState = terminalState;
+		if (terminalState == 2) state->_failureError = [retainedError retain];
+		snapshot = [state->_boxes copy];
+		[state->_boxes removeAllObjects];
+	}
+	@try {
+		for (DarlingEFSubscriptionBox *box in snapshot) {
+			id observer = nil;
+			@synchronized (state) {
+				observer = box->_observer;
+				box->_observer = nil;
+			}
+			if (!observer) continue;
+			@try {
+				if (terminalState == 1) {
+					if ([observer respondsToSelector:@selector(observerDidComplete)]) {
+						[observer observerDidComplete];
+					}
+				} else if ([observer respondsToSelector:@selector(observerDidFailWithError:)]) {
+					[observer observerDidFailWithError:retainedError];
+				}
+			} @finally {
+				[observer release];
+			}
+		}
+	} @finally {
+		for (DarlingEFSubscriptionBox *box in snapshot) {
+			id leftover = nil;
+			@synchronized (state) {
+				leftover = box->_observer;
+				box->_observer = nil;
+			}
+			[leftover release];
+		}
+		[snapshot release];
+		[retainedError release];
+		[state release];
+	}
+}
+
+// GUESS: PROVENANCE.md says why.
+@implementation EFObservable (Observables)
++ (id)observableObserver { return [[_EFManualObservable new] autorelease]; }
+- (EFCancelationToken *)subscribe:(id)observer
+{
+	(void)observer;
+	return [[EFCancelationToken new] autorelease];
+}
+@end
+
+@implementation _EFManualObservable (Observers)
+- (EFCancelationToken *)subscribe:(id)observer
+{
+	EFCancelationToken *token = [[EFCancelationToken new] autorelease];
+	if (!observer) return token;
+	DarlingEFManualState *state = ef_manual_state_retain(self, YES);
+	int terminalState = 0;
+	NSError *failureError = nil;
+	@synchronized (state) {
+		terminalState = state->_terminalState;
+		if (terminalState != 0) {
+			failureError = [state->_failureError retain];
+		} else {
+			DarlingEFSubscriptionBox *box = [DarlingEFSubscriptionBox new];
+			box->_observer = [observer retain];
+			[state->_boxes addObject:box];
+			DarlingEFSubscriptionCanceler *canceler = [DarlingEFSubscriptionCanceler new];
+			canceler->_state = [state retain];
+			canceler->_box = box;
+			[token addCancelable:canceler];
+			[canceler release];
+		}
+	}
+	@try {
+		if (terminalState == 1) {
+			if ([observer respondsToSelector:@selector(observerDidComplete)]) {
+				[observer observerDidComplete];
+			}
+		} else if (terminalState == 2) {
+			if ([observer respondsToSelector:@selector(observerDidFailWithError:)]) {
+				[observer observerDidFailWithError:failureError];
+			}
+		}
+	} @finally {
+		[failureError release];
+		[state release];
+	}
+	return token;
+}
+- (void)observerDidReceiveResult:(id)result
+{
+	DarlingEFManualState *state = ef_manual_state_retain(self, NO);
+	if (!state) return;
+	id retainedResult = [result retain];
+	NSArray *snapshot = nil;
+	@synchronized (state) {
+		if (state->_terminalState == 0 && state->_boxes.count > 0) {
+			snapshot = [state->_boxes copy];
+		}
+	}
+	@try {
+		for (DarlingEFSubscriptionBox *box in snapshot) {
+			id observer = nil;
+			@synchronized (state) { observer = [box->_observer retain]; }
+			if (!observer) continue;
+			@try {
+				if ([observer respondsToSelector:@selector(observerDidReceiveResult:)]) {
+					[observer observerDidReceiveResult:retainedResult];
+				}
+			} @finally {
+				[observer release];
+			}
+		}
+	} @finally {
+		[snapshot release];
+		[retainedResult release];
+		[state release];
+	}
+}
+- (void)observerDidComplete
+{
+	ef_manual_terminate(self, 1, nil);
+}
+- (void)observerDidFailWithError:(NSError *)error
+{
+	ef_manual_terminate(self, 2, error);
+}
+@end
+
 // The observed object, not retained. DarlingEFObservedEnd clears it.
 __attribute__((visibility("hidden"))) @interface DarlingEFObserved : NSObject {
 @public
