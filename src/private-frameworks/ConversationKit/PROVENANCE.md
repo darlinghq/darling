@@ -11,5 +11,8 @@ measured by name with public runtime functions and programs of our own on macOS 
 | The field of `ReportSpamManager`, requirements of `PowerSaverManaging` and `SpamModelable` | guess |
 | `reportFaceTimeCallSpam(call:)` reports nothing | known difference, logged |
 | Text of the notification name `showAddPeople` | guess, our own |
+| `RecentsListSuggestionFetcher` (`shared`, `startLoading()`) | names and signatures from demangled import records (`swift-demangle`); `final` class with no `NSObject` superclass and stub doing nothing and logging are `guess`, not yet measured on macOS 26 |
+| `Features` (`shared`, `lvmEverywhereEnabled`, `isFaceTimeLaunchPageEnabled`) | names and signatures from demangled import records (`swift-demangle`); `final` class with no `NSObject` superclass and flags returning `false` are `guess`, not yet measured on macOS 26 |
+| `CNKFeatures` | Objective-C class name from import records; keeping it separate from `Features` (vs `@objc(CNKFeatures)`), `NSObject` superclass, and forwarding stub behavior are `guess`, not yet measured on macOS 26 |
 | Other names of the framework, some of which FaceTime imports | missing |
 | Dylib versions `1.0.0`, 64-bit only | guess |

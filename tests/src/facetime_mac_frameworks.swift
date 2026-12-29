@@ -72,6 +72,29 @@ struct DummySpamCall: SpamModelable {}
 		}
 		expect(true, "ReportSpamManager init, call and deinit succeeded")
 
+		// Darling unmeasured stub checks (not yet directly measured on macOS 26)
+		let fetcher = RecentsListSuggestionFetcher.shared
+		expect(fetcher === RecentsListSuggestionFetcher.shared, "RecentsListSuggestionFetcher.shared is stable singleton")
+		fetcher.startLoading()
+		let features = Features.shared
+		expect(features === Features.shared, "Features.shared is stable singleton")
+		expect(!features.lvmEverywhereEnabled && !features.isFaceTimeLaunchPageEnabled, "Features flags default to false")
+		expect(dlsym(UnsafeMutableRawPointer(bitPattern: -2), "OBJC_CLASS_$_CNKFeatures") != nil,
+			"OBJC_CLASS_$_CNKFeatures symbol is exported")
+		let cnkClass: AnyClass? = NSClassFromString("CNKFeatures")
+		expect(cnkClass != nil, "CNKFeatures class exists")
+		if let cls = cnkClass as? NSObject.Type {
+			let sel = NSSelectorFromString("darlingUnknownTestSelector")
+			// Darling imports perform(_:) as non-optional Unmanaged<AnyObject>, unlike macOS Unmanaged<AnyObject>?.
+			let clsRet: UnsafeRawPointer? = unsafeBitCast(cls.perform(sel), to: UnsafeRawPointer?.self)
+			expect(clsRet == nil, "CNKFeatures class forwards unknown selector to nil")
+			let obj = cls.init()
+			let instRet: UnsafeRawPointer? = unsafeBitCast(obj.perform(sel), to: UnsafeRawPointer?.self)
+			expect(instRet == nil, "CNKFeatures instance forwards unknown selector to nil")
+		} else {
+			expect(false, "CNKFeatures inherits from NSObject")
+		}
+
 		// FaceTimeMacHelperCore & FaceTimeMac
 		expect(MemoryLayout<AlertConfiguration>.size == 88 && MemoryLayout<AlertConfiguration>.alignment == 8, "AlertConfiguration is 88 bytes align 8")
 		expect(isMacHelper(MacHelperBundle.shared), "MacHelperBundle.shared conforms to MacHelper")

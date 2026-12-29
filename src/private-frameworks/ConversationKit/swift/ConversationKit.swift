@@ -30,3 +30,24 @@ open class ReportSpamManager {
 		NSLog("STUB: ConversationKit.ReportSpamManager.reportFaceTimeCallSpam reports nothing")
 	}
 }
+
+/// Stub: loads no recents suggestions (not yet measured on macOS 26).
+public final class RecentsListSuggestionFetcher {
+	public static let shared = RecentsListSuggestionFetcher()
+
+	private init() {}
+
+	public func startLoading() {
+		NSLog("STUB: ConversationKit.RecentsListSuggestionFetcher.startLoading does nothing")
+	}
+}
+
+/// Stub: feature flags default to disabled (GUESS, not yet measured on macOS 26).
+public final class Features {
+	public static let shared = Features()
+
+	private init() {}
+
+	public var lvmEverywhereEnabled: Bool { false }
+	public var isFaceTimeLaunchPageEnabled: Bool { false }
+}

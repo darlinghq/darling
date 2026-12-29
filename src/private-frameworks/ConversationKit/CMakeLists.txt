@@ -24,6 +24,7 @@ add_framework(ConversationKit
 	CURRENT_VERSION
 	VERSION A
 	SOURCES
+		src/CNKFeatures.m
 		${ConversationKit_OBJECT}
 	DEPENDENCIES
 		system
@@ -31,6 +32,7 @@ add_framework(ConversationKit
 		Foundation
 		CoreFoundation
 )
+target_compile_options(ConversationKit PRIVATE -fvisibility=hidden -fno-objc-arc)
 set_target_properties(ConversationKit PROPERTIES LINKER_LANGUAGE C)
 set_property(TARGET ConversationKit APPEND_STRING PROPERTY LINK_FLAGS
 	" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${DARLING_SWIFT_SOURCE_DIR}\"")
