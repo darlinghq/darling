@@ -257,4 +257,5 @@ typedef NS_ENUM(NSInteger, ICIndexState) {
 @interface NSString (ICUtilities)
 - (NSString *)ic_stringByReplacingCharactersInSet:(NSCharacterSet *)set withString:(NSString *)replacement;
 - (NSString *)ic_stringByRemovingAttachmentCharacters;
+- (NSString *)ic_trimmedString;
 @end

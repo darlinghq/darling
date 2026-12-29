@@ -332,6 +332,13 @@ static void checkMethods(void)
 	expect([[withAttach ic_stringByRemovingAttachmentCharacters] isEqualToString:@"abc"], "removes U+FFFC attachment characters");
 	expect([[@"plain" ic_stringByRemovingAttachmentCharacters] isEqualToString:@"plain"], "leaves string without attachment characters unchanged");
 	expect([[@"" ic_stringByRemovingAttachmentCharacters] isEqualToString:@""], "empty string stays empty on attachment removal");
+	expect([[@"  \t hello world \n " ic_trimmedString] isEqualToString:@"hello world"], "trims surrounding whitespace and newlines");
+	expect([[@" \t\n " ic_trimmedString] isEqualToString:@""], "whitespace-only string trims to empty");
+	expect([[@"" ic_trimmedString] isEqualToString:@""], "empty string trims to empty");
+	NSMutableString *mutTrim = [NSMutableString stringWithString:@"plain"];
+	NSString *trimmedCopy = [mutTrim ic_trimmedString];
+	[mutTrim appendString:@"!"];
+	expect([trimmedCopy isEqualToString:@"plain"], "trimmed string detaches from mutable receiver");
 
 	NSArray *letters = [NSArray arrayWithObjects:@"a", @"b", @"c", nil];
 	BOOL (^notA)(id, NSUInteger, BOOL *) = ^BOOL(id object, NSUInteger index, BOOL *stop) {

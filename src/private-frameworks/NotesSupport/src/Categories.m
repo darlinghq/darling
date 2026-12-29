@@ -155,4 +155,10 @@ static pthread_mutex_t icObserverContextsLock = PTHREAD_MUTEX_INITIALIZER;
 	NSString *attachmentString = [NSString stringWithCharacters:&attachmentChar length:1];
 	return [self stringByReplacingOccurrencesOfString:attachmentString withString:@""];
 }
+
+- (NSString *)ic_trimmedString
+{
+	NSString *trimmed = [self stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+	return [[trimmed copy] autorelease];
+}
 @end
