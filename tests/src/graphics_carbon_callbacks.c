@@ -297,8 +297,8 @@ int main(void)
 
 	// The outline of an L stands on the baseline, with y growing downwards
 	ATSUFontID font;
-	CHECK(ATSUFindFontFromName("Helvetica", 9, kFontPostscriptName, kFontNoPlatform, kFontNoScript,
-		kFontNoLanguage, &font) == noErr);
+	CHECK(ATSUFindFontFromName("Helvetica", 9, kFontPostscriptName, kFontNoPlatformCode, kFontNoScriptCode,
+		kFontNoLanguageCode, &font) == noErr);
 	Fixed size = Long2Fix(100);
 	ATSUAttributeTag tags[] = {kATSUFontTag, kATSUSizeTag};
 	ByteCount sizes[] = {sizeof(font), sizeof(size)};
