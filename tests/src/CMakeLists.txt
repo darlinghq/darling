@@ -5235,3 +5235,11 @@ foreach (arch IN ITEMS x86_64 i386)
 		"/Volumes/SystemRoot${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/font-features")
 	set_tests_properties(coretext_font_feature_settings_${arch} PROPERTIES TIMEOUT 120)
 endforeach()
+
+# Geometry, collections, texts and queues of PhotosUIFoundation
+if (TARGET PhotosUIFoundation AND DARLING_ARCHS_64BIT)
+	darling_guest_test(private_photosuifoundation ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES AppKit)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(private_photosuifoundation_${arch} PhotosUIFoundation)
+	endforeach()
+endif()
