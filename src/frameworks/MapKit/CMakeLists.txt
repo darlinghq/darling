@@ -22,6 +22,8 @@ add_framework(MapKit
         src/MKStringConstants.m
         src/MKMapsAppNames.m
         src/MKGeometry.m
+        src/MKMapCameraBoundary.m
+        src/MKMapCameraZoomRange.m
         src/MKMapConfiguration.m
         src/MKPointOfInterestFilter.m
         src/MKLocalPointsOfInterestRequest.m

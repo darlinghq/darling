@@ -655,7 +655,7 @@ static void scenario_traps(void)
 static void scenario_trap_refusals(void)
 {
 	static const struct fs_call patch68k[] = {
-		{ "SetToolTrapAddress", { IMM(0x12345678), IMM(0x1C8) } },
+		{ "SetToolTrapAddress", { PTR(0), IMM(0x1C8) } },
 		{ "GetToolTrapAddress", { IMM(0x1C8) } },
 		{ "CallUniversalProc", { RES(1), IMM(0x31) } },
 	};
@@ -747,7 +747,8 @@ static const char *const new_names[] = { "PBDeleteSync", "PBGetWDInfoSync", "PBC
 	"GetToolTrapAddress", "GetToolboxTrapAddress", "SetToolTrapAddress", "SysEnvirons", "LMGetROM85", "CalcVis", "CalcVisBehind", "PaintOne", "PaintBehind",
 	"GetWMgrPort", "LMGetWindowList", "MIDISignIn", "MIDISignOut", "MIDIAddPort", "MIDIRemovePort",
 	"create", "fsopen", "fsdelete", "fsrename", "getfinfo", "setfinfo", "setflock", "rstflock", "PrOpen", "PrClose", "PrError", "PrSetError", "PrStlDialog",
-	"PrJobDialog", "PrOpenDoc", "PrCloseDoc", "PrOpenPage", "PrClosePage", "PrPicFile" };
+	"PrJobDialog", "PrOpenDoc", "PrCloseDoc", "PrOpenPage", "PrClosePage", "PrPicFile", "setwtitle", "getwtitle", "newwindow", "newcwindow",
+	"getnamedresource" };
 /* The classic routines that Carbon has but that were not bridged for classic applications (the earlier list) */
 static const char *const earlier_names[] = { "ApplicationZone", "CallUniversalProc", "CheckItem", "CloseDeskAcc", "CountMItems", "Delay",
 	"DisableItem", "DisposeMCInfo", "DisposeRoutineDescriptor", "EnableItem", "GetDefFontSize", "GetMCInfo", "GetScrap", "GetVRefNum", "GetWTitle",
@@ -771,7 +772,7 @@ static int reach(const char *const *names, unsigned n, const char *extra)
 
 static void scenario_reach(void)
 {
-	CHECK("a PEF application that imports the 59 new classic-only routines from InterfaceLib has every import resolved", reach(new_names, 59, NULL));
+	CHECK("a PEF application that imports the 64 new classic-only routines from InterfaceLib has every import resolved", reach(new_names, 64, NULL));
 	CHECK("so does one that imports the 44 routines of the earlier list (Carbon has them; the bridge serves them classic)", reach(earlier_names, 44, NULL));
 	CHECK("and an import that no bridge routine has is a missing symbol (the check can fail)", !reach(new_names, 2, "NoSuchToolboxRoutine") && strstr(fault, "NoSuchToolboxRoutine") != NULL);
 }

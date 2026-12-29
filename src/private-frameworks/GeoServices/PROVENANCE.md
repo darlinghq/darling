@@ -7,6 +7,7 @@ FindMy, Journal and Weather). Behavior was observed with `dlsym`, public types a
 | Fact | Status |
 |---|---|
 | Superclasses of the 327 classes, text of the strings with a measured value | measured, [run 52032006205](https://github.com/cristim/darling/actions/runs/52032006205) |
+| `GEOAnalyticsPipelineStateData`, which GeoAnalytics uses, is in GeoServices and derives from `PBCodable` | measured, [run 52040297212](https://github.com/cristim/darling/actions/runs/52040297212) |
 | Results of the functions in `GEOFunctions.m` | measured with chosen arguments, [run 52033251281](https://github.com/cristim/darling/actions/runs/52033251281), [run 52034123687](https://github.com/cristim/darling/actions/runs/52034123687), [run 52034988814](https://github.com/cristim/darling/actions/runs/52034988814), [run 52035198378](https://github.com/cristim/darling/actions/runs/52035198378); the cases in `tests/src/geoservices.m` again in [run 52052864306](https://github.com/cristim/darling/actions/runs/52052864306). The logs of the first runs were deleted, because they also held texts of macOS |
 | Texts for errors, results of requests and unknown kinds of requests | Darling's own wording. Only which numbers have a text of their own was taken from macOS, [run 52052864306](https://github.com/cristim/darling/actions/runs/52052864306) |
 | Their formulas and constants (sphere of 6367 km, meters per degree, 2^28 map points) | inferred: common formulas, chosen because they give the measured numbers |

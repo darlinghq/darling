@@ -45,6 +45,7 @@ add_framework(vImage
         src/vImageCurves.c
         src/vImageMultidimensionalTable.c
         src/vImageEncodeVectorOptions.c
+        src/vImageVectorHalf.c
 
     DEPENDENCIES
         system

@@ -230,8 +230,8 @@ jobs:
     # job has), which ctest counts as passed: a skip fails the job.
     - name: Run the 68k engine tests
       run: |
-        ctest --test-dir build -R '^(mldr_m68k_engine|cfm_m68k_launch|cfm_m68k_call|cfm_m68k_imports|cfm_ppc_to_m68k)$' --no-tests=error --output-on-failure 2>&1 | tee "$LOGS/ctest-mldr-m68k.log"
-        grep -qE 'tests passed(, 0 tests failed)? out of 5' "$LOGS/ctest-mldr-m68k.log"
+        ctest --test-dir build -R '^(mldr_m68k_engine|cfm_m68k_launch|cfm_m68k_call|cfm_m68k_imports|cfm_ppc_to_m68k(_eager|_off)?)$' --no-tests=error --output-on-failure 2>&1 | tee "$LOGS/ctest-mldr-m68k.log"
+        grep -qE 'tests passed(, 0 tests failed)? out of 7' "$LOGS/ctest-mldr-m68k.log"
         if grep -qE 'did not run|Skipped|Not Run' "$LOGS/ctest-mldr-m68k.log"; then echo "::error::a 68k engine test did not run"; exit 1; fi
 
     - name: Package the ppc slices and LaunchCFMApp

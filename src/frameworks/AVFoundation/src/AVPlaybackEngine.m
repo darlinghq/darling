@@ -333,9 +333,41 @@ static AVPEMedia *media_open(const char *path)
 	return media;
 }
 
+// The host's FFmpeg can lack functions that Darling was built with and nobody calls: then ask for the called ones
+// (see CoreAudio/FFmpegAvailability.h, also for av_log_set_callback).
+// tests/ffmpeg-functions.py compares the lists with the calls.
 static bool ffmpeg_available(void)
 {
-	return darling_avformat_available() && darling_avcodec_available() && darling_avutil_available();
+	static const char *const format[] = {
+		"av_read_frame", "av_seek_frame", "avformat_alloc_context", "avformat_close_input",
+		"avformat_find_stream_info", "avformat_index_get_entries_count", "avformat_index_get_entry",
+		"avformat_open_input", "avio_alloc_context", "avio_context_free",
+#if LIBAVCODEC_VERSION_INT < AV_VERSION_INT(60, 31, 102)
+		"av_stream_get_side_data",
+#endif
+	};
+	static const char *const codec[] = {
+		"av_packet_alloc", "av_packet_free", "av_packet_move_ref", "av_packet_unref",
+		"avcodec_alloc_context3", "avcodec_find_decoder", "avcodec_free_context", "avcodec_open2",
+		"avcodec_parameters_to_context",
+#if LIBAVCODEC_VERSION_INT >= AV_VERSION_INT(60, 31, 102)
+		"av_packet_side_data_get",
+#endif
+	};
+	static const char *const util[] = {
+		"av_free", "av_freep", "av_log_set_callback", "av_log_set_level", "av_malloc", "av_rescale",
+		"av_rescale_q",
+#if LIBAVUTIL_VERSION_INT >= AV_VERSION_INT(59, 39, 100)
+		"av_opt_get_array", "av_opt_get_array_size",
+#endif
+	};
+
+	return (darling_avformat_available() ||
+		(darling_avformat_available_for && darling_avformat_available_for(format, sizeof(format) / sizeof(*format)))) &&
+		(darling_avcodec_available() ||
+		(darling_avcodec_available_for && darling_avcodec_available_for(codec, sizeof(codec) / sizeof(*codec)))) &&
+		(darling_avutil_available() ||
+		(darling_avutil_available_for && darling_avutil_available_for(util, sizeof(util) / sizeof(*util))));
 }
 
 AVPEMedia *AVPEMediaOpen(const char *path)
@@ -948,9 +980,10 @@ static void decode_packet(AVPEEngine *engine, const AVPacket *packet)
 	if (status != noErr || !sample)
 		return;
 
-	// Synchronous: the frames this packet completes come out through decoded_frame before it returns (those
-	// the decoder's threads and B-frame reordering hold back come out with later packets, or in flush_decoder).
-	VTDecompressionSessionDecodeFrame(engine->session, sample, 0, NULL, NULL);
+	// Synchronous, with temporal processing: the frames this packet completes come out through decoded_frame, in
+	// presentation order, before it returns (those the decoder's threads and B-frame reordering hold back come
+	// out with later packets, or in flush_decoder).
+	VTDecompressionSessionDecodeFrame(engine->session, sample, kVTDecodeFrame_EnableTemporalProcessing, NULL, NULL);
 	CFRelease(sample);
 }
 

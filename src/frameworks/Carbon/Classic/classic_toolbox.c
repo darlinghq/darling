@@ -954,7 +954,36 @@ const struct classic_tb_trap *classic_tb_trap_of_descriptor(const struct classic
 
 static uint8_t *vbl_queue(struct classic_tb *tb)
 {
+	if (tb->vbl_header != NULL)
+		return tb->vbl_header;
 	return tb->lowmem != NULL ? tb->lowmem + tb->at_vbl_queue : tb->vbl_fallback;
+}
+
+uint8_t *classic_tb_vbl_queue_header(struct classic_tb *tb)
+{
+	return vbl_queue(tb);
+}
+
+void classic_tb_set_vbl_header(struct classic_tb *tb, uint8_t *header)
+{
+	memset(header, 0, QHDR_SIZE);
+	tb->vbl_header = header;
+}
+
+/* QUIRK: the VBL queue a 68k program finds is not empty before its first VInstall: an element of the system's is at its head, so the
+   program's own task has a predecessor. Not documented (Inside Macintosh: Processes says the Operating System's tasks are not kept in this
+   queue). Evidence: inference from one application's own code, which looks for its task only as the successor of an element (weakest tier;
+   maintainer approved 2026-12-29).
+   The element never runs (vblCount 0). Test: tests/m68k-classic/vblremove1. */
+void classic_tb_set_vbl_system_task(struct classic_tb *tb, uint32_t task, uint8_t *host)
+{
+	uint8_t *q = vbl_queue(tb);
+
+	memset(host, 0, VBL_SIZE);
+	classic_put16(host + VBL_QTYPE, V_TYPE);
+	classic_put32(q + QHDR_QHEAD, task);
+	classic_put32(q + QHDR_QTAIL, task);
+	tb->vbl_system = task;
 }
 
 /* VInstall(vblTaskPtr): appends the task to the system VBL queue (VBLQueue, a queue header in low memory whose elements are linked
@@ -975,7 +1004,7 @@ const char *classic_tb_vinstall(struct classic_tb *tb, const struct classic_tb_e
 		return NULL;
 	}
 	for (at = classic_get32(q + QHDR_QHEAD); at != 0 && hops < 65536; hops++) {
-		if (at == task) {
+		if (guest(env, at, VBL_SIZE) == t) {  /* the same element, whatever flag byte either address has */
 			*err = CLASSIC_TB_NOERR;
 			return NULL;
 		}
@@ -993,6 +1022,17 @@ const char *classic_tb_vinstall(struct classic_tb *tb, const struct classic_tb_e
 	if (!tb->timer_on && env->timer != NULL && env->timer(env->ctx, 1))
 		tb->timer_on = 1;
 	return NULL;
+}
+
+/* Whether the queue holds more than the system's element, which needs no tick */
+static int vbl_has_tasks(struct classic_tb *tb, const struct classic_tb_env *env)
+{
+	uint32_t head = classic_get32(vbl_queue(tb) + QHDR_QHEAD);
+	uint8_t *e;
+
+	if (head == 0 || head != tb->vbl_system)
+		return head != 0;
+	return (e = guest(env, head, VBL_SIZE)) != NULL && classic_get32(e + VBL_QLINK) != 0;
 }
 
 /* VRemove(vblTaskPtr): takes the task out of the queue. A task that is not in it is qErr; one that is not a VBL task, vTypErr. The
@@ -1016,12 +1056,12 @@ const char *classic_tb_vremove(struct classic_tb *tb, const struct classic_tb_en
 		if ((e = guest(env, at, VBL_SIZE)) == NULL)
 			break;
 		next = classic_get32(e + VBL_QLINK);
-		if (at == task) {
+		if (e == t) {
 			if (prev != NULL)
 				classic_put32(prev + VBL_QLINK, next);
 			else
 				classic_put32(q + QHDR_QHEAD, next);
-			if (classic_get32(q + QHDR_QTAIL) == task) {
+			if (classic_get32(q + QHDR_QTAIL) == at) {
 				uint32_t tail = 0;
 				size_t i;
 
@@ -1042,7 +1082,7 @@ const char *classic_tb_vremove(struct classic_tb *tb, const struct classic_tb_en
 		prev = e;
 		at = next;
 	}
-	if (classic_get32(q + QHDR_QHEAD) == 0 && tb->timer_on && env->timer != NULL) {
+	if (!vbl_has_tasks(tb, env) && tb->timer_on && env->timer != NULL) {
 		env->timer(env->ctx, 0);
 		tb->timer_on = 0;
 	}

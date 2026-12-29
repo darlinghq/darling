@@ -202,7 +202,7 @@ static void test_init(void)
 	CHECK("every routine is found", why == NULL);
 	if (why != NULL)
 		return;
-	CHECK("the Gestalt answers of a classic program are installed (appr and proc)", gestalt_installs == 2);
+	CHECK("the Gestalt answers of a classic program are installed (appr, proc and mach)", gestalt_installs == 3);
 	CHECK("SetGestaltValue is kept for cfm_main (the host's set_gestalt)", n.set_gestalt != NULL
 		&& (uintptr_t)n.set_gestalt == (uintptr_t)fake_find(NULL, "SetGestaltValue"));
 	CHECK("the environment has the transition vectors of Mach-O function pointers, empty", n.env.vectors == &n.vectors

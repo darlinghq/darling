@@ -894,33 +894,42 @@ void _QDSetPortBitsAreScreen(Boolean on) {
 // windows and is all there is to see.
 static Boolean gClassicScreen;
 static Boolean displayView(Boolean screenMapped, short pixelSize, Ptr *base, short *rowBytes);
+static Boolean displayMemory(short pixelSize, Ptr *base, short *rowBytes);
 
 void _QDSetClassicScreen(Boolean on) {
 	gClassicScreen = on;
 }
 
 // The bit map of a window's port is the screen's, so a transfer into it that is not one into the current port (which is clipped to the port's
-// visible region) reaches the screen also where other windows cover the window (Inside Macintosh: Imaging With QuickDraw, "CopyBits"). If
-// that is so for a part of `local` (a rectangle of the port's coordinates), gives the pixel map of the screen's memory in the port's
-// coordinates to draw into: the Window Manager takes the pixels written there into the windows that show there (ClassicScreen.c, syncDirect).
-// Where the window is visible, or on a host whose window system stacks the windows, the port's own pixels are the place.
+// visible region) reaches the screen also outside the window's rectangle and, on the classic screen, where other windows cover the window
+// (Inside Macintosh: Imaging With QuickDraw, "CopyBits"). If that is so for `local` (a rectangle of the port's coordinates), gives the pixel
+// map of the screen's memory in the port's coordinates to draw into: the pixels written there are taken into the windows that show there.
+// With windows that the host's window system stacks, only a rectangle wholly outside the window goes to the screen's memory; where the
+// window is visible, and in the rest, the port's own pixels are the place.
 Boolean QDPortCoveredScreenPixMap(struct QDPort *p, const Rect *local, PixMap *screen) {
 	Ptr base;
 	short rowBytes;
 	Rect inside;
 
-	if (!gClassicScreen || !p->isWindowPort || p->bitsRedirected || p->pixMapOverride || p->visRgn == NULL
-			|| !SectRect(local, &p->portRect, &inside) || !displayView(p->screenMapped, p->pixMap.pixelSize, &base, &rowBytes))
+	if (!p->isWindowPort || p->bitsRedirected || p->pixMapOverride || p->visRgn == NULL || EmptyRect(local))
 		return false;
-	RgnHandle covered = NewRgn();
-	if (covered == NULL)
-		return false;
-	RectRgn(covered, &inside);
-	DiffRgn(covered, p->visRgn, covered);
-	Boolean any = !EmptyRgn(covered);
-	DisposeRgn(covered);
-	if (!any)
-		return false;
+	if (!gClassicScreen) {
+		if (SectRect(local, &p->portRect, &inside) || !QDWindowPortsAreScreenMemory() || !p->screenMapped
+				|| !displayMemory(p->pixMap.pixelSize, &base, &rowBytes))
+			return false;
+	} else {
+		if (!displayView(p->screenMapped, p->pixMap.pixelSize, &base, &rowBytes))
+			return false;
+		RgnHandle covered = NewRgn();
+		if (covered == NULL)
+			return false;
+		RectRgn(covered, local);
+		DiffRgn(covered, p->visRgn, covered);
+		Boolean any = !EmptyRgn(covered);
+		DisposeRgn(covered);
+		if (!any)
+			return false;
+	}
 	*screen = p->pixMap;
 	screen->baseAddr = base;
 	screen->rowBytes = (short) (rowBytes | 0x8000);
@@ -952,9 +961,7 @@ void QDScreenDrawingEnd(void) {
 		_QDWindowPortsComposeOnScreen();
 }
 
-static Boolean displayView(Boolean screenMapped, short pixelSize, Ptr *base, short *rowBytes) {
-	if (!gPortBitsAreScreen || !screenMapped)
-		return false;
+static Boolean displayMemory(short pixelSize, Ptr *base, short *rowBytes) {
 	CGDirectDisplayID display = CGMainDisplayID();
 	void *address = CGDisplayBaseAddress(display);
 	size_t bytes = CGDisplayBytesPerRow(display);
@@ -964,6 +971,10 @@ static Boolean displayView(Boolean screenMapped, short pixelSize, Ptr *base, sho
 	*base = (Ptr) address;
 	*rowBytes = (short) bytes;
 	return true;
+}
+
+static Boolean displayView(Boolean screenMapped, short pixelSize, Ptr *base, short *rowBytes) {
+	return gPortBitsAreScreen && screenMapped && displayMemory(pixelSize, base, rowBytes);
 }
 
 void QDPortSyncBitMapView(struct QDPort *p) {
@@ -1082,17 +1093,31 @@ void _QDPortUseGrafPortLayout(CGrafPtr port) {
 	QDPortSyncBitMapView(p);
 }
 
-// The pixel at the top left of the port rectangle: the first pixel when the port has pixels of its own, else the display's memory
-// at the position of the window.
+// Whether the origin pixel is where pixMap.bounds put the port rectangle: always in the display's memory, and in pixels of the port's own
+// when the whole rectangle is inside them (SetPortBounds) and it is no window port. Else, and while redirected (SetOrigin leaves the set-aside bounds), it is the first.
+static Boolean originFollowsBounds(const struct QDPort *port) {
+	if (port->bitsRedirected)
+		return port->ownBits.screenMapped;
+	if (port->screenMapped)
+		return true;
+	if (port->isWindowPort)
+		return false;
+	const Rect *r = &port->portRect, *b = &port->pixMap.bounds;
+
+	return r->left < r->right && r->top < r->bottom && r->left >= b->left && r->top >= b->top && r->right <= b->right
+		&& r->bottom <= b->bottom && (size_t) (r->bottom - b->top) * port->rowBytes <= port->length
+		&& (size_t) (r->right - b->left) * (size_t) port->pixMap.pixelSize <= port->rowBytes * 8;
+}
+
+// The pixel at the top left of the port rectangle, in the port's pixels or the display's memory (see originFollowsBounds).
 // For 1, 2 and 4 bits a pixel it is the byte that holds that pixel, which the pixels before it in that byte (QDPortOriginSkip) precede.
 Ptr QDPortOriginPixels(const struct QDPort *port) {
 	// the window's own pixels, also while the port draws into a BitMap of the program
 	Ptr pixels = port->bitsRedirected ? port->ownBits.pixels : port->pixels;
-	Boolean mapped = port->bitsRedirected ? port->ownBits.screenMapped : port->screenMapped;
 	const PixMap *map = port->bitsRedirected ? &port->ownBits.pixMap : &port->pixMap;
 	size_t rowBytes = port->bitsRedirected ? port->ownBits.rowBytes : port->rowBytes;
 
-	if (!mapped)
+	if (!originFollowsBounds(port))
 		return pixels;
 	size_t depth = (size_t) map->pixelSize;
 	ptrdiff_t column = port->portRect.left - map->bounds.left;
@@ -1101,13 +1126,12 @@ Ptr QDPortOriginPixels(const struct QDPort *port) {
 }
 
 // The number of pixels of a row of 1, 2 or 4 bits a pixel that come before the origin pixel in its byte (0 for the other depths and for
-// a port with pixels of its own)
+// a port whose origin pixel is the first one)
 size_t QDPortOriginSkip(const struct QDPort *port) {
 	const PixMap *map = port->bitsRedirected ? &port->ownBits.pixMap : &port->pixMap;
-	Boolean mapped = port->bitsRedirected ? port->ownBits.screenMapped : port->screenMapped;
 	size_t depth = (size_t) map->pixelSize;
 
-	if (!mapped || depth >= 8)
+	if (depth >= 8 || !originFollowsBounds(port))
 		return 0;
 	return columnSkip(port->portRect.left - map->bounds.left, depth);
 }

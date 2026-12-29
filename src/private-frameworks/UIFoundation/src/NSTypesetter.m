@@ -325,7 +325,15 @@
 - (NSTypesetterControlCharacterAction) actionForControlCharacterAtIndex:
         (NSUInteger) characterIndex
 {
-    unichar c = [[UIF_EXTRA_NSTypesetter(self)->_attributedString string] characterAtIndex: characterIndex];
+    NSString *string = [UIF_EXTRA_NSTypesetter(self)->_attributedString string];
+    unichar c = [string characterAtIndex: characterIndex];
+    // A carriage return and line feed end one paragraph between them, at the line feed.
+    if (c == 0x0d && characterIndex + 1 < [string length] && [string characterAtIndex: characterIndex + 1] == 0x0a)
+        return NSTypesetterZeroAdvancementAction;
+    // These end a line but not its paragraph, as observed on macOS 26 (black-box).
+    // Test: tests/src/uifoundation_paragraph_indents.m
+    if (c == 0x000B || c == 0x0085 || c == 0x2028)
+        return NSTypesetterLineBreakAction;
     if ([[NSCharacterSet newlineCharacterSet] characterIsMember: c]) {
         return NSTypesetterParagraphBreakAction;
     }
@@ -399,6 +407,18 @@
     NSInvalidAbstractInvocation();
 }
 
+// As observed on macOS 26 (black-box), a superscript level raises by two fifths of the height of a line of the font, rounded up
+// after the levels are counted, on top of the baseline offset.
+- (CGFloat) _raiseForAttributes: (NSDictionary *) attributes inLayoutManager: (NSLayoutManager *) layoutManager {
+    CGFloat raise = [[attributes objectForKey: NSBaselineOffsetAttributeName] doubleValue];
+    int level = [[attributes objectForKey: NSSuperscriptAttributeName] intValue];
+    if (level != 0) {
+        NSFont *font = [self substituteFontForFont: NSFontAttributeInDictionary(attributes)];
+        raise += ceil(level * ceilf([layoutManager _lineHeightForFont: font]) * 2 / 5);
+    }
+    return raise;
+}
+
 - (CGFloat) baselineOffsetInLayoutManager: (NSLayoutManager *) layoutManager
                                glyphIndex: (NSUInteger) glyphIndex
 {
@@ -406,7 +426,7 @@
     NSUInteger index = [layoutManager characterIndexForGlyphAtIndex: glyphIndex];
     NSTextStorage *text = [layoutManager textStorage];
     NSDictionary *attributes = [text attributesAtIndex: index effectiveRange: NULL];
-    CGFloat raise = [[attributes objectForKey: NSBaselineOffsetAttributeName] doubleValue];
+    CGFloat raise = [self _raiseForAttributes: attributes inLayoutManager: layoutManager];
     NSTextAttachment *attachment = [attributes objectForKey: NSAttachmentAttributeName];
     if (attachment != nil && [[text string] characterAtIndex: index] == NSAttachmentCharacter) {
         id<NSTextAttachmentCell> cell = [attachment attachmentCell];
@@ -416,7 +436,7 @@
         raise += bounds.origin.y;
     }
     NSRect line = [layoutManager lineFragmentRectForGlyphAtIndex: glyphIndex effectiveRange: NULL];
-    return NSMaxY(line) - [layoutManager locationForGlyphAtIndex: glyphIndex].y - raise;
+    return NSHeight(line) - [layoutManager locationForGlyphAtIndex: glyphIndex].y - raise;
 }
 
 - (NSTextTab *) textTabForGlyphLocation: (CGFloat) location
@@ -529,8 +549,7 @@ static NSParagraphStyle *paragraphStyleAtGlyphIndex(NSTypesetter *self, NSUInteg
     }
 }
 
-- (BOOL) _hasPerGlyphData {
-    return NO;
+- (void) _movePerGlyphDataFromIndex: (NSUInteger) glyphIndex by: (NSInteger) delta {
 }
 
 #pragma mark NSGlyphStorage Protocol

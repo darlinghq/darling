@@ -132,7 +132,9 @@ struct __AGLContextRec {
 };
 
 struct __AGLRendererInfoRec {
-	int unused;
+	CGLRendererInfoObj cgl;
+	GLint index; // this renderer in CGL's list
+	GLint count;
 };
 
 static void sizeSurface(AGLContext ctx);
@@ -162,6 +164,9 @@ static int formatAttributeTakesValue(GLint attribute)
 			return 0;
 	}
 }
+
+// OpenGL: a single-buffered context is presented by glFlush(), which a hidden drawable must not be
+extern void _CGLSetDrawableHidden(CGLContextObj context, int hidden);
 
 static int formatAttributeIsBoolean(GLint attribute)
 {
@@ -407,8 +412,31 @@ AGL_EXPORT GLboolean aglGetCGLPixelFormat(AGLPixelFormat pix, void **cgl_pix)
 	return GL_TRUE;
 }
 
-// Renderer information: a single renderer describes this system's OpenGL implementation
-static struct __AGLRendererInfoRec gRenderer;
+// Renderer information is CGL's: a list of its renderers, which aglNextRendererInfo() walks
+static AGLRendererInfo queryRenderers(void)
+{
+	CGLRendererInfoObj cgl = NULL;
+	GLint count = 0;
+	CGLError error = CGLQueryRendererInfo(0xFFFFFFFFu, &cgl, &count);
+
+	if (error != kCGLNoError || count < 1) {
+		CGLDestroyRendererInfo(cgl);
+		failed(error == kCGLBadAlloc ? AGL_BAD_ALLOC : AGL_BAD_GDEV);
+		return NULL;
+	}
+	struct __AGLRendererInfoRec *list = calloc(count, sizeof(*list));
+	if (!list) {
+		CGLDestroyRendererInfo(cgl);
+		failed(AGL_BAD_ALLOC);
+		return NULL;
+	}
+	for (GLint i = 0; i < count; i++) {
+		list[i].cgl = cgl;
+		list[i].index = i;
+		list[i].count = count;
+	}
+	return list;
+}
 
 AGL_EXPORT AGLRendererInfo aglQueryRendererInfo(const AGLDevice *gdevs, GLint ndev)
 {
@@ -417,7 +445,7 @@ AGL_EXPORT AGLRendererInfo aglQueryRendererInfo(const AGLDevice *gdevs, GLint nd
 		failed(AGL_BAD_GDEV);
 		return NULL;
 	}
-	return &gRenderer;
+	return queryRenderers();
 }
 
 AGL_EXPORT AGLRendererInfo aglQueryRendererInfoForCGDirectDisplayIDs(const CGDirectDisplayID *dspIDs, GLint ndev)
@@ -440,25 +468,32 @@ AGL_EXPORT AGLRendererInfo aglQueryRendererInfoForCGDirectDisplayIDs(const CGDir
 			return NULL;
 		}
 	}
-	return &gRenderer;
+	return queryRenderers();
 }
 
 AGL_EXPORT void aglDestroyRendererInfo(AGLRendererInfo rend)
 {
-	if (rend != &gRenderer)
+	// the list is destroyed from its head, which aglQueryRendererInfo() returned
+	if (!rend || rend->index != 0) {
 		failed(AGL_BAD_RENDINFO);
+		return;
+	}
+	CGLDestroyRendererInfo(rend->cgl);
+	free(rend);
 }
 
 AGL_EXPORT AGLRendererInfo aglNextRendererInfo(AGLRendererInfo rend)
 {
-	if (rend != &gRenderer)
+	if (!rend) {
 		failed(AGL_BAD_RENDINFO);
-	return NULL;
+		return NULL;
+	}
+	return rend->index + 1 < rend->count ? rend + 1 : NULL;
 }
 
 AGL_EXPORT GLboolean aglDescribeRenderer(AGLRendererInfo rend, GLint prop, GLint *value)
 {
-	if (rend != &gRenderer) {
+	if (!rend) {
 		failed(AGL_BAD_RENDINFO);
 		return GL_FALSE;
 	}
@@ -467,10 +502,15 @@ AGL_EXPORT GLboolean aglDescribeRenderer(AGLRendererInfo rend, GLint prop, GLint
 		return GL_FALSE;
 	}
 	switch (prop) {
-		case AGL_RENDERER_ID: *value = 0; break;
-		case AGL_ACCELERATED: case AGL_WINDOW: case AGL_BACKING_STORE: case AGL_COMPLIANT: *value = 1; break;
-		case AGL_FULLSCREEN: case AGL_OFFSCREEN: *value = 1; break;
-		case AGL_ROBUST: case AGL_MP_SAFE: *value = 0; break;
+		// what CGL describes; the values of these AGL properties are CGL's
+		case AGL_RENDERER_ID: case AGL_ACCELERATED: case AGL_ROBUST: case AGL_MP_SAFE: case AGL_WINDOW:
+		case AGL_BACKING_STORE: case AGL_COMPLIANT: case AGL_FULLSCREEN: case AGL_OFFSCREEN:
+		case AGL_VIDEO_MEMORY: case AGL_TEXTURE_MEMORY: case AGL_RENDERER_COUNT:
+			if (CGLDescribeRenderer(rend->cgl, rend->index, (CGLRendererProperty) prop, value) != kCGLNoError) {
+				failed(AGL_BAD_PROPERTY);
+				return GL_FALSE;
+			}
+			break;
 		case AGL_BUFFER_MODES: *value = AGL_MONOSCOPIC_BIT | AGL_DOUBLEBUFFER_BIT | AGL_SINGLEBUFFER_BIT; break;
 		case AGL_MIN_LEVEL: case AGL_MAX_LEVEL: *value = 0; break;
 		case AGL_COLOR_MODES: *value = AGL_ARGB8888_BIT | AGL_RGB888_BIT; break;
@@ -478,8 +518,6 @@ AGL_EXPORT GLboolean aglDescribeRenderer(AGLRendererInfo rend, GLint prop, GLint
 		case AGL_DEPTH_MODES: *value = AGL_0_BIT | AGL_16_BIT | AGL_24_BIT; break;
 		case AGL_STENCIL_MODES: *value = AGL_0_BIT | AGL_8_BIT; break;
 		case AGL_MAX_AUX_BUFFERS: *value = 0; break;
-		case AGL_VIDEO_MEMORY: case AGL_TEXTURE_MEMORY: *value = 0; break;
-		case AGL_RENDERER_COUNT: *value = 1; break;
 		default:
 			failed(AGL_BAD_PROPERTY);
 			return GL_FALSE;
@@ -655,6 +693,7 @@ static void sizeSurface(AGLContext ctx)
 	if (shown != ctx->surfaceShown) {
 		CGSOrderSurface(connection, ctx->surfaceWindow, ctx->surface, shown ? (ctx->surfaceOrder < 0 ? -1 : 1) : 0, 0);
 		ctx->surfaceShown = shown;
+		_CGLSetDrawableHidden(ctx->cgl, !shown);
 	}
 }
 
@@ -668,6 +707,7 @@ static void dropSurface(AGLContext ctx)
 	ctx->surface = 0;
 	ctx->surfaceWindow = 0;
 	ctx->surfaceShown = 0;
+	_CGLSetDrawableHidden(ctx->cgl, 1);
 	ctx->surfaceRect = CGRectNull;
 }
 
@@ -739,6 +779,7 @@ static void leaveWindow(AGLContext ctx)
 	ctx->surface = 0;
 	ctx->surfaceWindow = 0;
 	ctx->surfaceShown = 0;
+	_CGLSetDrawableHidden(ctx->cgl, 1);
 	ctx->surfaceRect = CGRectNull;
 	ctx->window = NULL;
 	ctx->drawable = NULL;
@@ -782,6 +823,7 @@ static GLboolean attachWindow(AGLContext ctx, WindowRef window, HIViewRef view)
 	ctx->surfaceWindow = wid;
 	ctx->surface = surface;
 	ctx->surfaceShown = 0;
+	_CGLSetDrawableHidden(ctx->cgl, 1);
 	ctx->surfaceRect = CGRectNull;
 	if (view)
 		watchViews(ctx, view);

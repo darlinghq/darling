@@ -237,6 +237,11 @@ static BOOL hasDefaultInputDevice(void)
 	return objc_getAssociatedObject(self, &kDarlingCameraUniqueIDKey);
 }
 
+- (NSString *)modelID
+{
+	return [self uniqueID] ?: [self localizedName] ?: @"";
+}
+
 - (AVCaptureDeviceType)deviceType
 {
 	return objc_getAssociatedObject(self, &kDarlingCameraDeviceTypeKey);
@@ -245,6 +250,11 @@ static BOOL hasDefaultInputDevice(void)
 - (NSString *)localizedName
 {
 	return objc_getAssociatedObject(self, &kDarlingCameraNameKey);
+}
+
+- (BOOL)isInUseByAnotherApplication
+{
+	return NO;
 }
 
 - (NSArray<AVCaptureDeviceFormat *> *)formats

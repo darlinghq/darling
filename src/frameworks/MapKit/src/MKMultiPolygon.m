@@ -42,10 +42,10 @@
 
 - (CLLocationCoordinate2D)coordinate
 {
-    DarlingMKBounds bounds = DarlingMKEmptyBounds();
+    MKMapRect rect = MKMapRectNull;
     for (MKPolygon *polygon in _polygons)
-        [polygon _extendBounds:&bounds];
-    return DarlingMKBoundsCenter(bounds);
+        rect = MKMapRectUnion(rect, [polygon _boundingRect]);
+    return DarlingMKRectCenter(rect);
 }
 
 @end

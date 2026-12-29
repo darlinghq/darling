@@ -442,4 +442,9 @@ OSStatus CallInScrapPromises(void)
 	return scrap ? (PasteboardResolvePromises(scrap->pasteboard) == noErr ? noErr : internalScrapErr) : internalScrapErr;
 }
 
+// These move the scrap between memory and the scrap file, and do nothing when it is there already (Scrap Manager
+// Reference). Darling has no scrap file, so there is nothing to move.
+OSStatus LoadScrap(void) { return noErr; }
+OSStatus UnloadScrap(void) { return noErr; }
+
 #endif
