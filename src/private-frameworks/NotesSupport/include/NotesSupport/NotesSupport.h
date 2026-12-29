@@ -133,6 +133,7 @@ typedef NS_ENUM(NSInteger, ICIndexState) {
 @interface ICAccountUtilities : NSObject
 + (instancetype)sharedInstance;
 + (void)registerStateHandler;
+- (NSArray *)allICloudACAccounts;
 @end
 @interface ICAppGroupDefaults : NSObject
 + (NSUserDefaults *)sharedAppGroupDefaults;
@@ -188,6 +189,7 @@ typedef NS_ENUM(NSInteger, ICIndexState) {
 @end
 @interface ICSearchIndexer : NSObject
 + (instancetype)sharedIndexer;
+- (void)reindexIfNecessaryWithDelegate:(id)delegate;
 @end
 @interface ICSettingsUtilities : NSObject
 + (void)synchronizeSettingsWithUserDefaultsForKeys:(id)keys;

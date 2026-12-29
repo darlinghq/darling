@@ -44,6 +44,18 @@ static BOOL sameRect(CGRect a, CGFloat x, CGFloat y, CGFloat w, CGFloat h)
 @end
 
 static int ownerFired, ownerDeallocated;
+static int trackedDeallocated;
+
+@interface TrackedObject : NSObject
+@end
+
+@implementation TrackedObject
+- (void)dealloc
+{
+	++trackedDeallocated;
+	[super dealloc];
+}
+@end
 
 @interface Owner : NSObject {
 @public
@@ -197,11 +209,20 @@ static void checkMethods(void)
 	expect([config cloudAccountArchiveName] == nil, "no cloud launch archive");
 	expect([config localAccountArchiveName] == nil, "no local launch archive");
 	expect(![ICDeviceSupport isRunningUnitTests], "not running unit tests");
-	expect([ICAccountUtilities sharedInstance] != nil && [ICAccountUtilities sharedInstance] == [ICAccountUtilities sharedInstance], "shared account utilities");
+	ICAccountUtilities *accountUtilities = [ICAccountUtilities sharedInstance];
+	expect(accountUtilities != nil && accountUtilities == [ICAccountUtilities sharedInstance], "shared account utilities");
+	expect([[accountUtilities allICloudACAccounts] isEqual:[NSArray array]], "no iCloud ACAccounts");
 	[ICAccountUtilities registerStateHandler];
 	[ICIndexerStateHandler registerStateHandler];
 	[ICStateHandler addStateHandlerWithName:@"test" sysdiagnoseOnly:YES stateBlock:nil];
-	expect([ICSearchIndexer sharedIndexer] != nil && [ICSearchIndexer sharedIndexer] == [ICSearchIndexer sharedIndexer], "shared search indexer");
+	ICSearchIndexer *searchIndexer = [ICSearchIndexer sharedIndexer];
+	expect(searchIndexer != nil && searchIndexer == [ICSearchIndexer sharedIndexer], "shared search indexer");
+	trackedDeallocated = 0;
+	TrackedObject *indexerDelegate = [[TrackedObject alloc] init];
+	[searchIndexer reindexIfNecessaryWithDelegate:indexerDelegate];
+	[searchIndexer reindexIfNecessaryWithDelegate:nil];
+	[indexerDelegate release];
+	expect(trackedDeallocated == 1, "reindexIfNecessaryWithDelegate does not retain or leak delegate");
 	NSString *settingsKey = @"com.darlinghq.notessupport.test.key";
 	[ICSettingsUtilities setObject:@"v1" forKey:settingsKey];
 	expect([[ICSettingsUtilities objectForKey:settingsKey] isEqual:@"v1"], "settings object stored");

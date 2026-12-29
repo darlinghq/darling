@@ -58,3 +58,5 @@ Added from the list of methods that Notes was seen to call in a guest run. The n
 | `registerStateHandler` (`ICAccountUtilities`, `ICIndexerStateHandler`), `addStateHandlerWithName:sysdiagnoseOnly:stateBlock:` (`ICStateHandler`) | GUESS: do nothing |
 | `objectForKey:`, `setObject:forKey:` (`ICSettingsUtilities`) | GUESS: read and write via `[ICAppGroupDefaults sharedAppGroupDefaults]` |
 | `ic_stringByTrimmingLeadingTrailingWhitespace` (`NSAttributedString`) | trims leading and trailing whitespace and newline characters while preserving attributes |
+| `allICloudACAccounts` (`ICAccountUtilities`) | GUESS: empty array |
+| `reindexIfNecessaryWithDelegate:` (`ICSearchIndexer`) | GUESS: do nothing |

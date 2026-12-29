@@ -18,6 +18,11 @@ IC_SHARED(sharedInstance)
 + (void)registerStateHandler
 {
 }
+
+- (NSArray *)allICloudACAccounts
+{
+	return [NSArray array];
+}
 @end
 
 @implementation ICAppGroupDefaults
@@ -149,6 +154,11 @@ IC_SHARED(sharedReachabilityForInternetConnection)
 
 @implementation ICSearchIndexer
 IC_SHARED(sharedIndexer)
+
+- (void)reindexIfNecessaryWithDelegate:(id)delegate
+{
+	(void)delegate;
+}
 @end
 
 @implementation ICSettingsUtilities
