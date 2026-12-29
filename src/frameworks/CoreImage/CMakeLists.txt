@@ -17,6 +17,7 @@ include_directories(third_party/qrcodegen)
 set(CoreImage_sources
         src/CoreImage.m
         src/CIRAWFilter.m
+        src/CIPlanarBuffer.m
         third_party/qrcodegen/qrcodegen.c
         src/CIColorMatrix.m
         src/CIColorInvert.m
