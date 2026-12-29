@@ -1,6 +1,6 @@
 # MailKit.framework Clean-Room Provenance
 
-Minimal LP64 Darling implementation (`version A`, `compatibility_version 1.0.0`, `current_version 1.0.0`). Provides link/load compatibility, 13 `NSString` constants, 1 other symbol, catch-all forwarding for 30 classes, and clean-room implementations of `MEExtensionManager` reload handlers, `MEEmailAddress`, and `MEMessageRecipients`.
+Minimal LP64 Darling implementation (`version A`, `compatibility_version 1.0.0`, `current_version 1.0.0`). Provides link/load compatibility, 13 `NSString` constants, 1 other symbol, catch-all forwarding for 30 classes, and clean-room implementations of `MEExtensionManager` reload handlers and compose model/session classes.
 
 | Fact | Rung | Source |
 |---|---|---|
@@ -21,5 +21,7 @@ Apple documents much of the public API of this framework (<https://developer.app
 - `MEExtensionManager` reload methods (Rung 5 public API; asynchronous `NSFeatureUnsupportedError` choice is `GUESS`).
 - `MEEmailAddress` (`initWithRawString:`, `rawString`, `addressString`, `NSCopying`: Rung 5 public API; RFC 5322 extraction rules and `rawString`-based `isEqual:`/`hash` are `GUESS`).
 - `MEMessageRecipients` (`initWithStringsTo:cc:bcc:replyTo:`: Rung 4 Darling guest observation of Mail compose; `to`/`cc`/`bcc`/`replyTo` accessors and array conversion are `GUESS`).
+- `MEAppExtensionsController` (`sharedInstance`: Rung 4 selector; `DarlingStubSharedObject` singleton lifetime is `GUESS`).
+- `MEMessage` (documented public accessors: Rung 5 public API; `initWithState:encryptionState:signatureState:subject:recipients:from:dataSent:dateReceived:headers:rawData:senderMetadata:` selector: Rung 4 Darling guest observation of Mail compose; associated-object storage, `recipients`/`signatureState`/`senderMetadata` accessors, `nil` defaults for bare/nil `subject`/`fromAddress`, `from:` accepting `NSString` or `MEEmailAddress`, and `[to, cc, bcc]` order of `allRecipientAddresses` are `GUESS`).
 
 The internal layout of all 30 classes and the meaning of the other symbol remain unknown. The function returns `NULL`, so a caller that expects a structure or a floating-point result gets an undefined value.

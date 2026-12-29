@@ -53,7 +53,6 @@ static inline void MailKitForwardInvocation(id receiver, NSInvocation *invocatio
 	@end
 
 MAILKIT_FWD_CLASS(MEAddressAnnotation)
-MAILKIT_FWD_CLASS(MEAppExtensionsController)
 MAILKIT_FWD_CLASS(MEComposeContext)
 MAILKIT_FWD_CLASS(MEComposeExtensionValidationError)
 MAILKIT_FWD_CLASS(MEComposeExtensionsHelper)
@@ -88,7 +87,6 @@ static void MailKitReportUnsupported(void (^handler)(NSError *))
 }
 @end
 MAILKIT_FWD_CLASS(MEMailComposeToolbarItemInfo)
-MAILKIT_FWD_CLASS(MEMessage)
 MAILKIT_FWD_CLASS(MEMessageAction)
 MAILKIT_FWD_CLASS(MEMessageActionDecision)
 MAILKIT_FWD_CLASS(MEMessageActionDestination)
@@ -112,6 +110,17 @@ static char kMERecipientsToKey;
 static char kMERecipientsCcKey;
 static char kMERecipientsBccKey;
 static char kMERecipientsReplyToKey;
+static char kMEMessageStateKey;
+static char kMEMessageEncryptionStateKey;
+static char kMEMessageSignatureStateKey;
+static char kMEMessageSubjectKey;
+static char kMEMessageRecipientsKey;
+static char kMEMessageFromKey;
+static char kMEMessageDateSentKey;
+static char kMEMessageDateReceivedKey;
+static char kMEMessageHeadersKey;
+static char kMEMessageRawDataKey;
+static char kMEMessageSenderMetadataKey;
 
 static BOOL MailKitIsCommentBoundary(unichar c, NSCharacterSet *ws)
 {
@@ -364,6 +373,95 @@ MAILKIT_FWD_METHODS
 	NSArray *a = objc_getAssociatedObject(self, &kMERecipientsReplyToKey);
 	return a != nil ? a : [NSArray array];
 }
+@end
+
+MAILKIT_EXPORT @implementation MEAppExtensionsController
+MAILKIT_FWD_METHODS
++ (instancetype)sharedInstance
+{
+	return DarlingStubSharedObject(self);
+}
+@end
+
+static NSDictionary<NSString *, NSArray<NSString *> *> *MailKitCopyHeaders(NSDictionary *headers)
+{
+	if (![headers isKindOfClass:[NSDictionary class]]) return nil;
+	NSMutableDictionary *out = [NSMutableDictionary dictionaryWithCapacity:[headers count]];
+	for (id key in headers) {
+		if (![key isKindOfClass:[NSString class]]) continue;
+		id val = [headers objectForKey:key];
+		if (![val isKindOfClass:[NSArray class]]) continue;
+		NSMutableArray *vals = [NSMutableArray arrayWithCapacity:[val count]];
+		for (id item in (NSArray *)val) {
+			if ([item isKindOfClass:[NSString class]]) [vals addObject:[[item copy] autorelease]];
+		}
+		[out setObject:[[vals copy] autorelease] forKey:[[key copy] autorelease]];
+	}
+	return [[out copy] autorelease];
+}
+
+MAILKIT_EXPORT @implementation MEMessage
+MAILKIT_FWD_METHODS
+- (instancetype)initWithState:(NSInteger)state
+              encryptionState:(NSInteger)encryptionState
+               signatureState:(NSInteger)signatureState
+                      subject:(NSString *)subject
+                   recipients:(MEMessageRecipients *)recipients
+                         from:(id)from
+                     dataSent:(NSDate *)dateSent
+                 dateReceived:(NSDate *)dateReceived
+                      headers:(NSDictionary<NSString *, NSArray<NSString *> *> *)headers
+                      rawData:(NSData *)rawData
+               senderMetadata:(MEMessageSenderMetadata *)senderMetadata
+{
+	self = [super init];
+	if (self == nil) return nil;
+	objc_setAssociatedObject(self, &kMEMessageStateKey, [NSNumber numberWithInteger:state], OBJC_ASSOCIATION_RETAIN);
+	objc_setAssociatedObject(self, &kMEMessageEncryptionStateKey, [NSNumber numberWithInteger:encryptionState], OBJC_ASSOCIATION_RETAIN);
+	objc_setAssociatedObject(self, &kMEMessageSignatureStateKey, [NSNumber numberWithInteger:signatureState], OBJC_ASSOCIATION_RETAIN);
+	objc_setAssociatedObject(self, &kMEMessageSubjectKey, [subject isKindOfClass:[NSString class]] ? subject : nil, OBJC_ASSOCIATION_COPY);
+	objc_setAssociatedObject(self, &kMEMessageRecipientsKey, [recipients isKindOfClass:[MEMessageRecipients class]] ? recipients : nil, OBJC_ASSOCIATION_RETAIN);
+	MEEmailAddress *fromAddr = nil;
+	if ([from isKindOfClass:[MEEmailAddress class]]) {
+		fromAddr = from;
+	} else if ([from isKindOfClass:[NSString class]]) {
+		fromAddr = [[[MEEmailAddress alloc] initWithRawString:(NSString *)from] autorelease];
+	}
+	objc_setAssociatedObject(self, &kMEMessageFromKey, fromAddr, OBJC_ASSOCIATION_RETAIN);
+	objc_setAssociatedObject(self, &kMEMessageDateSentKey, [dateSent isKindOfClass:[NSDate class]] ? dateSent : nil, OBJC_ASSOCIATION_COPY);
+	objc_setAssociatedObject(self, &kMEMessageDateReceivedKey, [dateReceived isKindOfClass:[NSDate class]] ? dateReceived : nil, OBJC_ASSOCIATION_COPY);
+	objc_setAssociatedObject(self, &kMEMessageHeadersKey, MailKitCopyHeaders(headers), OBJC_ASSOCIATION_RETAIN);
+	objc_setAssociatedObject(self, &kMEMessageRawDataKey, [rawData isKindOfClass:[NSData class]] ? rawData : nil, OBJC_ASSOCIATION_COPY);
+	objc_setAssociatedObject(self, &kMEMessageSenderMetadataKey, senderMetadata, OBJC_ASSOCIATION_RETAIN);
+	return self;
+}
+
+- (NSInteger)state { return [objc_getAssociatedObject(self, &kMEMessageStateKey) integerValue]; }
+- (NSInteger)encryptionState { return [objc_getAssociatedObject(self, &kMEMessageEncryptionStateKey) integerValue]; }
+- (NSInteger)signatureState { return [objc_getAssociatedObject(self, &kMEMessageSignatureStateKey) integerValue]; }
+- (NSString *)subject { return objc_getAssociatedObject(self, &kMEMessageSubjectKey); }
+- (MEMessageRecipients *)recipients { return objc_getAssociatedObject(self, &kMEMessageRecipientsKey); }
+- (MEEmailAddress *)fromAddress { return objc_getAssociatedObject(self, &kMEMessageFromKey); }
+- (NSArray<MEEmailAddress *> *)toAddresses { MEMessageRecipients *r = [self recipients]; return r ? [r to] : [NSArray array]; }
+- (NSArray<MEEmailAddress *> *)ccAddresses { MEMessageRecipients *r = [self recipients]; return r ? [r cc] : [NSArray array]; }
+- (NSArray<MEEmailAddress *> *)bccAddresses { MEMessageRecipients *r = [self recipients]; return r ? [r bcc] : [NSArray array]; }
+- (NSArray<MEEmailAddress *> *)replyToAddresses { MEMessageRecipients *r = [self recipients]; return r ? [r replyTo] : [NSArray array]; }
+
+- (NSArray<MEEmailAddress *> *)allRecipientAddresses
+{
+	NSArray *to = [self toAddresses], *cc = [self ccAddresses], *bcc = [self bccAddresses];
+	NSMutableArray *all = [NSMutableArray arrayWithCapacity:[to count] + [cc count] + [bcc count]];
+	[all addObjectsFromArray:to];
+	[all addObjectsFromArray:cc];
+	[all addObjectsFromArray:bcc];
+	return [[all copy] autorelease];
+}
+
+- (NSDate *)dateSent { return objc_getAssociatedObject(self, &kMEMessageDateSentKey); }
+- (NSDate *)dateReceived { return objc_getAssociatedObject(self, &kMEMessageDateReceivedKey); }
+- (NSDictionary<NSString *, NSArray<NSString *> *> *)headers { return objc_getAssociatedObject(self, &kMEMessageHeadersKey); }
+- (NSData *)rawData { return objc_getAssociatedObject(self, &kMEMessageRawDataKey); }
+- (MEMessageSenderMetadata *)senderMetadata { return objc_getAssociatedObject(self, &kMEMessageSenderMetadataKey); }
 @end
 
 #undef MAILKIT_FWD_METHODS

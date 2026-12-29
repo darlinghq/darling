@@ -28,8 +28,14 @@ MAILKIT_EXPORT extern NSString * const MEVisibleMessagesReload;
 /* GUESS: signatures unknown. */
 MAILKIT_EXPORT void *MEMailExtensionsLog(void);
 
+@class MEEmailAddress;
+@class MEMessageRecipients;
+@class MEMessageSenderMetadata;
+
 MAILKIT_EXPORT @interface MEAddressAnnotation : NSObject @end
-MAILKIT_EXPORT @interface MEAppExtensionsController : NSObject @end
+MAILKIT_EXPORT @interface MEAppExtensionsController : NSObject
++ (instancetype)sharedInstance;
+@end
 MAILKIT_EXPORT @interface MEComposeContext : NSObject @end
 MAILKIT_EXPORT @interface MEComposeExtensionValidationError : NSObject @end
 MAILKIT_EXPORT @interface MEComposeExtensionsHelper : NSObject @end
@@ -49,7 +55,35 @@ MAILKIT_EXPORT @interface MEExtensionManager : NSObject
 + (void)reloadVisibleMessagesWithCompletionHandler:(void (^)(NSError *error))completionHandler;
 @end
 MAILKIT_EXPORT @interface MEMailComposeToolbarItemInfo : NSObject @end
-MAILKIT_EXPORT @interface MEMessage : NSObject @end
+MAILKIT_EXPORT @interface MEMessage : NSObject
+- (instancetype)initWithState:(NSInteger)state
+              encryptionState:(NSInteger)encryptionState
+               signatureState:(NSInteger)signatureState
+                      subject:(NSString *)subject
+                   recipients:(MEMessageRecipients *)recipients
+                         from:(id)from
+                     dataSent:(NSDate *)dateSent
+                 dateReceived:(NSDate *)dateReceived
+                      headers:(NSDictionary<NSString *, NSArray<NSString *> *> *)headers
+                      rawData:(NSData *)rawData
+               senderMetadata:(MEMessageSenderMetadata *)senderMetadata;
+- (NSInteger)state;
+- (NSInteger)encryptionState;
+- (NSInteger)signatureState;
+- (NSString *)subject;
+- (MEMessageRecipients *)recipients;
+- (MEEmailAddress *)fromAddress;
+- (NSArray<MEEmailAddress *> *)toAddresses;
+- (NSArray<MEEmailAddress *> *)ccAddresses;
+- (NSArray<MEEmailAddress *> *)bccAddresses;
+- (NSArray<MEEmailAddress *> *)replyToAddresses;
+- (NSArray<MEEmailAddress *> *)allRecipientAddresses;
+- (NSDate *)dateSent;
+- (NSDate *)dateReceived;
+- (NSDictionary<NSString *, NSArray<NSString *> *> *)headers;
+- (NSData *)rawData;
+- (MEMessageSenderMetadata *)senderMetadata;
+@end
 MAILKIT_EXPORT @interface MEMessageAction : NSObject @end
 MAILKIT_EXPORT @interface MEMessageActionDecision : NSObject @end
 MAILKIT_EXPORT @interface MEMessageActionDestination : NSObject @end

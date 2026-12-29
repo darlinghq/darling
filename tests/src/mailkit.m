@@ -137,6 +137,74 @@ static int check_email_address_and_recipients(void)
 	return f;
 }
 
+static int check_compose_models(void)
+{
+	int f = 0;
+	MEAppExtensionsController *ctrl1 = [MEAppExtensionsController sharedInstance];
+	MEAppExtensionsController *ctrl2 = [MEAppExtensionsController sharedInstance];
+	if (!ctrl1 || ctrl1 != ctrl2 || ![ctrl1 isKindOfClass:[MEAppExtensionsController class]]) {
+		fprintf(stderr, "FAIL MEAppExtensionsController sharedInstance\n"); ++f;
+	}
+
+	MEMessageRecipients *rec = [[[MEMessageRecipients alloc]
+		initWithStringsTo:[NSArray arrayWithObjects:@"to1@example.com", @"to2@example.com", nil]
+		               cc:[NSArray arrayWithObject:@"cc1@example.com"]
+		              bcc:[NSArray arrayWithObject:@"bcc1@example.com"]
+		          replyTo:[NSArray arrayWithObject:@"rt1@example.com"]] autorelease];
+	NSMutableString *subj = [NSMutableString stringWithString:@"Hello"];
+	NSMutableString *fromMut = [NSMutableString stringWithString:@"From <from@example.com>"];
+	NSMutableString *hstr = [NSMutableString stringWithString:@"v1"];
+	NSMutableArray *hvals = [NSMutableArray arrayWithObject:hstr];
+	NSMutableDictionary *hdrs = [NSMutableDictionary dictionaryWithObject:hvals forKey:@"x-test"];
+	NSMutableData *raw = [NSMutableData dataWithBytes:"abc" length:3];
+	NSDate *sent = [NSDate dateWithTimeIntervalSince1970:1000], *rcvd = [NSDate dateWithTimeIntervalSince1970:2000];
+	MEMessageSenderMetadata *meta = [[[MEMessageSenderMetadata alloc] init] autorelease];
+
+	MEMessage *msg = [[MEMessage alloc] initWithState:(NSInteger)0x100000001LL encryptionState:-2
+		signatureState:(NSInteger)0x200000003LL subject:subj recipients:rec from:fromMut
+		dataSent:sent dateReceived:rcvd headers:hdrs rawData:raw senderMetadata:meta];
+	[subj setString:@"Mut"]; [fromMut setString:@"bad@example.org"]; [hstr setString:@"v2"];
+	[hvals removeAllObjects]; [hdrs removeAllObjects]; [raw replaceBytesInRange:NSMakeRange(0, 1) withBytes:"X"];
+	NSArray *all = [msg allRecipientAddresses];
+	if (!msg || [msg state] != (NSInteger)0x100000001LL || [msg encryptionState] != -2 ||
+	    [msg signatureState] != (NSInteger)0x200000003LL || ![[msg subject] isEqualToString:@"Hello"] ||
+	    [msg recipients] != rec || ![[[msg fromAddress] addressString] isEqualToString:@"from@example.com"] ||
+	    [[msg toAddresses] count] != 2 || ![[[[msg toAddresses] objectAtIndex:0] addressString] isEqualToString:@"to1@example.com"] ||
+	    ![[[[msg ccAddresses] objectAtIndex:0] addressString] isEqualToString:@"cc1@example.com"] ||
+	    ![[[[msg bccAddresses] objectAtIndex:0] addressString] isEqualToString:@"bcc1@example.com"] ||
+	    ![[[[msg replyToAddresses] objectAtIndex:0] addressString] isEqualToString:@"rt1@example.com"] ||
+	    [all count] != 4 || ![[[all objectAtIndex:0] addressString] isEqualToString:@"to1@example.com"] ||
+	    ![[[all objectAtIndex:1] addressString] isEqualToString:@"to2@example.com"] ||
+	    ![[[all objectAtIndex:2] addressString] isEqualToString:@"cc1@example.com"] ||
+	    ![[[all objectAtIndex:3] addressString] isEqualToString:@"bcc1@example.com"] ||
+	    ![[msg dateSent] isEqualToDate:sent] || ![[msg dateReceived] isEqualToDate:rcvd] ||
+	    ![[[[msg headers] objectForKey:@"x-test"] objectAtIndex:0] isEqualToString:@"v1"] ||
+	    ![[msg rawData] isEqualToData:[NSData dataWithBytes:"abc" length:3]] || [msg senderMetadata] != meta) {
+		fprintf(stderr, "FAIL MEMessage full\n"); ++f;
+	}
+
+	NSNumber *bad = [NSNumber numberWithInt:1];
+	MEEmailAddress *fromObj = [[[MEEmailAddress alloc] initWithRawString:@"f2@example.com"] autorelease];
+	MEMessage *msg2 = [[MEMessage alloc] initWithState:0 encryptionState:0 signatureState:0
+		subject:(id)bad recipients:(id)bad from:fromObj dataSent:(id)bad dateReceived:(id)bad
+		headers:(id)bad rawData:(id)bad senderMetadata:nil];
+	MEMessage *msgBadFrom = [[MEMessage alloc] initWithState:0 encryptionState:0 signatureState:0
+		subject:nil recipients:nil from:bad dataSent:nil dateReceived:nil headers:nil rawData:nil senderMetadata:nil];
+	MEMessage *bareMsg = [[MEMessage alloc] init];
+	if (!msg2 || [msg2 fromAddress] != fromObj || [msg2 subject] != nil || [msg2 recipients] != nil ||
+	    [msg2 dateSent] != nil || [msg2 dateReceived] != nil || [msg2 headers] != nil || [msg2 rawData] != nil ||
+	    [msg2 senderMetadata] != nil || [[msg2 allRecipientAddresses] count] != 0 ||
+	    !msgBadFrom || [msgBadFrom fromAddress] != nil || !bareMsg || [bareMsg state] != 0 ||
+	    [bareMsg encryptionState] != 0 || [bareMsg signatureState] != 0 || [bareMsg fromAddress] != nil ||
+	    [[bareMsg toAddresses] count] != 0 || [[bareMsg ccAddresses] count] != 0 ||
+	    [[bareMsg bccAddresses] count] != 0 || [[bareMsg replyToAddresses] count] != 0) {
+		fprintf(stderr, "FAIL MEMessage nil/bad/bare\n"); ++f;
+	}
+
+	[bareMsg release]; [msgBadFrom release]; [msg2 release]; [msg release];
+	return f;
+}
+
 static const char *const kInstallName = "/System/Library/Frameworks/MailKit.framework/Versions/A/MailKit";
 static const char *const kTail = "/MailKit.framework/Versions/A/MailKit"; /* also when loaded from another folder */
 static const uint32_t kCompatVer = 0x00010000U, kCurVer = 0x00010000U; /* 1.0.0 / 1.0.0 */
@@ -492,6 +560,7 @@ int main(void)
 		if (f != 0) { fprintf(stderr, "FAIL mailkit_test: %d\n", f); return 1; }
 		if (check_reload_handlers()) { fprintf(stderr, "FAIL completion handlers\n"); return 1; }
 		if (check_email_address_and_recipients()) { fprintf(stderr, "FAIL email/recipients\n"); return 1; }
+		if (check_compose_models()) { fprintf(stderr, "FAIL compose models\n"); return 1; }
 		printf("PASS: mailkit_test\n");
 		return 0;
 	}
