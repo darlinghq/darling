@@ -1883,7 +1883,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET UIKitCore AND "x86_64" IN_LIST DARLING_ARCH
 		darling_uikit_swift_test(uikit_${name})
 	endforeach()
 	foreach (name IN ITEMS content_unavailable_swift shapes_swift slider_track swift_books swift_books_private
-			swift_small_additions symbol_effects)
+			swift_small_additions swift_scroll_view_menu symbol_effects)
 		darling_uikit_swift_test(uikit_${name} DISPLAY)
 	endforeach()
 	darling_uikit_swift_test(uikit_asset_catalog_swift
@@ -5547,6 +5547,48 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swift_AppIntents_AppKit)
 		add_dependencies(${target} swift_AppIntents_AppKit swiftAppIntents swiftAppKit swiftFoundation swiftObjectiveC swiftDarwin)
 		target_link_libraries(${target} swift_AppIntents_AppKit swiftAppIntents AppKit Foundation objc
 			"${swift_dir}/libswiftCore.dylib" "${swift_dir}/libswift_Concurrency.dylib" swiftAppKit swiftFoundation swiftObjectiveC swiftDarwin)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+	endforeach()
+endif()
+
+# AVFoundation capture names, CoreVideo extended pixels and the person segmentation request
+darling_guest_test(avfoundation_capture_missing LIBRARIES AVFoundation)
+darling_guest_test(corevideo_extended_pixels LIBRARIES CoreVideo CoreFoundation)
+darling_guest_test(vision_person_segmentation LIBRARIES Vision CoreGraphics CoreVideo CoreMedia)
+
+# The Swift overlay members over those frameworks
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftAVFoundation AND TARGET swiftCoreMedia AND TARGET swiftCloudKit
+		AND TARGET swiftMetal AND "x86_64" IN_LIST DARLING_ARCHS)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	foreach (entry IN ITEMS
+			"avfoundation_capture_values|AVFoundation,CoreMedia,Foundation"
+			"coremedia_sync|CoreMedia,Foundation"
+			"cloudkit_zone_results|CloudKit,Foundation"
+			"metal_counter_range|Metal,Foundation")
+		string(REPLACE "|" ";" entry "${entry}")
+		list(GET entry 0 name)
+		list(GET entry 1 modules)
+		string(REPLACE "," ";" modules "${modules}")
+		set(target ${name}_swift_x86_64)
+		add_darling_swift_object(${name}_swift_test PROGRAM
+			SOURCES "${swift_dir}/overlays/tests/${name}.swift"
+			MODULES ${modules}
+			FLAGS -Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap)
+		add_darling_executable(${target} ARCHS x86_64 SOURCES ${${name}_swift_test_OBJECT})
+		set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C)
+		set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+		set(libraries objc "${swift_dir}/libswiftCore.dylib")
+		foreach (module IN LISTS modules)
+			list(APPEND libraries ${module})
+			if (TARGET swift${module})
+				list(APPEND libraries swift${module})
+			endif()
+		endforeach()
+		list(REMOVE_DUPLICATES libraries)
+		target_link_libraries(${target} ${libraries})
 		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
 	endforeach()
