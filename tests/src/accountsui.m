@@ -88,6 +88,87 @@ static void check_forwarding(id target, const char *name)
 	expect([target performSelector:sel_registerName("acuiStubProbe")] == nil, "forward", name);
 }
 
+static int gACUICanaryDeallocs;
+@interface ACUIFilterCanary : NSObject
+@end
+@implementation ACUIFilterCanary
+- (void)dealloc
+{
+	++gACUICanaryDeallocs;
+	[super dealloc];
+}
+@end
+
+static void check_setup_manager_controller(void)
+{
+	Class cls = [ACUISetupManagerViewController class];
+	expect([cls instancesRespondToSelector:@selector(cancelWillQuit)], "responds", "cancelWillQuit");
+	expect([cls instancesRespondToSelector:@selector(setCancelWillQuit:)], "responds", "setCancelWillQuit:");
+	expect([cls instancesRespondToSelector:@selector(dataclassFilter)], "responds", "dataclassFilter");
+	expect([cls instancesRespondToSelector:@selector(setDataclassFilter:)], "responds", "setDataclassFilter:");
+
+	ACUISetupManagerViewController *vc1 = (ACUISetupManagerViewController *)class_createInstance(cls, 0);
+	ACUISetupManagerViewController *vc2 = (ACUISetupManagerViewController *)class_createInstance(cls, 0);
+	expect(vc1 != nil && vc2 != nil, "alloc", "ACUISetupManagerViewController");
+	if (!vc1 || !vc2) {
+		if (vc1) object_dispose(vc1);
+		if (vc2) object_dispose(vc2);
+		return;
+	}
+
+	expect(![vc1 cancelWillQuit] && ![vc2 cancelWillQuit], "default", "cancelWillQuit");
+	[vc1 setCancelWillQuit:YES];
+	expect([vc1 cancelWillQuit] && ![vc2 cancelWillQuit], "set YES", "cancelWillQuit");
+	[vc1 setCancelWillQuit:NO];
+	expect(![vc1 cancelWillQuit], "set NO", "cancelWillQuit");
+
+	expect([vc1 dataclassFilter] == nil && [vc2 dataclassFilter] == nil, "default", "dataclassFilter");
+	gACUICanaryDeallocs = 0;
+	@autoreleasepool {
+		ACUIFilterCanary *canary1 = [[[ACUIFilterCanary alloc] init] autorelease];
+		NSMutableArray *mut = [NSMutableArray arrayWithObjects:@"com.apple.Dataclass.Mail", canary1, nil];
+		[vc1 setDataclassFilter:mut];
+		[mut removeAllObjects];
+		NSArray *got = [vc1 dataclassFilter];
+		expect(got != nil && got != mut && [got count] == 2 &&
+		       [[got objectAtIndex:0] isEqualToString:@"com.apple.Dataclass.Mail"] &&
+		       [got objectAtIndex:1] == canary1 && [vc2 dataclassFilter] == nil,
+		       "copy+isolate", "dataclassFilter");
+	}
+	expect(gACUICanaryDeallocs == 0, "retained", "dataclassFilter canary1");
+
+	@autoreleasepool {
+		[vc1 setDataclassFilter:(id)@"not-an-array"];
+		expect([vc1 dataclassFilter] == nil, "reject non-array", "dataclassFilter");
+	}
+	expect(gACUICanaryDeallocs == 1, "released on non-array", "dataclassFilter canary1");
+
+	@autoreleasepool {
+		ACUIFilterCanary *canary2 = [[[ACUIFilterCanary alloc] init] autorelease];
+		[vc1 setDataclassFilter:[NSArray arrayWithObject:canary2]];
+		expect([[vc1 dataclassFilter] count] == 1, "set canary2", "dataclassFilter");
+		[vc1 setDataclassFilter:nil];
+		expect([vc1 dataclassFilter] == nil, "clear nil", "dataclassFilter");
+	}
+	expect(gACUICanaryDeallocs == 2, "released on nil", "dataclassFilter canary2");
+
+	@autoreleasepool {
+		ACUIFilterCanary *canary3 = [[[ACUIFilterCanary alloc] init] autorelease];
+		[vc1 setDataclassFilter:[NSArray arrayWithObject:canary3]];
+		expect([[vc1 dataclassFilter] count] == 1, "set canary3", "dataclassFilter");
+	}
+	expect(gACUICanaryDeallocs == 2, "retained", "dataclassFilter canary3");
+
+	@autoreleasepool {
+		object_dispose(vc1);
+		vc1 = nil;
+	}
+	expect(gACUICanaryDeallocs == 3, "released on dispose", "dataclassFilter canary3");
+
+	check_forwarding(vc2, "ACUISetupManagerViewController");
+	object_dispose(vc2);
+}
+
 int main(void)
 {
 	@autoreleasepool {
@@ -128,6 +209,7 @@ int main(void)
 		}
 
 		expect([ACUIUID isEqualToString:@"uid"], "string", "ACUIUID");
+		check_setup_manager_controller();
 		dlclose(image);
 	}
 	if (failures) {
