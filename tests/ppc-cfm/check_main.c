@@ -105,6 +105,13 @@ static struct {
 	int result;
 } cl;
 
+/* cfrg 0 of the application's resource file: none here (check_launch.c has the real one) */
+int classic_ppc_application(const char *path, const struct cfm_host *host, struct classic_ppc_range *ppc, FILE *err)
+{
+	(void)path; (void)host; (void)ppc; (void)err;
+	return 0;
+}
+
 int classic_launch(const char *path, const struct cfm_file *file, const struct cfm_host *host, FILE *err,
 	struct classic_ppc_range *ppc)
 {
