@@ -286,3 +286,12 @@ Xcode is now distributed in `.xip` files. These can be installed using `unxip`:
 cd /Applications
 unxip Xcode_11.3.xip
 ```
+
+### Debugging GUI applications
+
+`darling-uidebug` (see `src/tools/darling-uidebug/README.md`) is an opt-in inspector for AppKit
+applications. It prints the window and view tree with screen coordinates, lists controls that are
+hidden, transparent or covered, renders a window two ways to tell whether a blank window is blank
+because nothing is drawn or because the picture does not reach the screen, sends clicks, outlines
+views, traces actions and events, and writes crash and freeze logs. It does nothing unless started
+with `darling-uidebug run <program>` or `DARLING_UIDEBUG=1`.
