@@ -317,6 +317,22 @@ static void checkMethods(void)
 	[ICSettingsUtilities synchronizeSettingsWithUserDefaultsForKeys:[NSArray arrayWithObject:@"k"]];
 	expect([[ICArchive userDefaultsKey] isEqual:@"userDefaultsKey"], "archive key");
 
+	NSCharacterSet *punct = [NSCharacterSet characterSetWithCharactersInString:@",;"];
+	expect([[@"a,b;c" ic_stringByReplacingCharactersInSet:punct withString:@"-"] isEqualToString:@"a-b-c"], "replace characters in set");
+	expect([[@"a,,b" ic_stringByReplacingCharactersInSet:punct withString:@"X"] isEqualToString:@"aXXb"], "replace each consecutive character in set");
+	expect([[@"abc" ic_stringByReplacingCharactersInSet:nil withString:@"X"] isEqualToString:@"abc"], "nil character set leaves string unchanged");
+	NSMutableString *mutStr = [NSMutableString stringWithString:@"abc"];
+	NSString *detached = [mutStr ic_stringByReplacingCharactersInSet:nil withString:@"X"];
+	[mutStr appendString:@"def"];
+	expect([detached isEqualToString:@"abc"], "nil character set detaches from mutable receiver");
+	expect([[@"" ic_stringByReplacingCharactersInSet:punct withString:@"X"] isEqualToString:@""], "empty string stays empty on character-set replace");
+	expect([[@"a,b" ic_stringByReplacingCharactersInSet:punct withString:nil] isEqualToString:@"ab"], "nil replacement deletes matching characters");
+	unichar attachChars[5] = { 'a', 0xFFFC, 'b', 0xFFFC, 'c' };
+	NSString *withAttach = [NSString stringWithCharacters:attachChars length:5];
+	expect([[withAttach ic_stringByRemovingAttachmentCharacters] isEqualToString:@"abc"], "removes U+FFFC attachment characters");
+	expect([[@"plain" ic_stringByRemovingAttachmentCharacters] isEqualToString:@"plain"], "leaves string without attachment characters unchanged");
+	expect([[@"" ic_stringByRemovingAttachmentCharacters] isEqualToString:@""], "empty string stays empty on attachment removal");
+
 	NSArray *letters = [NSArray arrayWithObjects:@"a", @"b", @"c", nil];
 	BOOL (^notA)(id, NSUInteger, BOOL *) = ^BOOL(id object, NSUInteger index, BOOL *stop) {
 		(void)index;

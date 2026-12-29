@@ -139,3 +139,20 @@ static pthread_mutex_t icObserverContextsLock = PTHREAD_MUTEX_INITIALIZER;
 	return instance;
 }
 @end
+
+@implementation NSString (ICUtilities)
+- (NSString *)ic_stringByReplacingCharactersInSet:(NSCharacterSet *)set withString:(NSString *)replacement
+{
+	if (set == nil)
+		return [[self copy] autorelease];
+	NSString *rep = replacement != nil ? replacement : @"";
+	return [[self componentsSeparatedByCharactersInSet:set] componentsJoinedByString:rep];
+}
+
+- (NSString *)ic_stringByRemovingAttachmentCharacters
+{
+	unichar attachmentChar = 0xFFFC;
+	NSString *attachmentString = [NSString stringWithCharacters:&attachmentChar length:1];
+	return [self stringByReplacingOccurrencesOfString:attachmentString withString:@""];
+}
+@end

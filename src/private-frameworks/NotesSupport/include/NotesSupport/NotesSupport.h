@@ -253,3 +253,8 @@ typedef NS_ENUM(NSInteger, ICIndexState) {
 @interface NSUndoManager (ICShared)
 + (NSUndoManager *)shared;
 @end
+
+@interface NSString (ICUtilities)
+- (NSString *)ic_stringByReplacingCharactersInSet:(NSCharacterSet *)set withString:(NSString *)replacement;
+- (NSString *)ic_stringByRemovingAttachmentCharacters;
+@end
