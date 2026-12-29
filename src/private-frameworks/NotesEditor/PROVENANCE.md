@@ -90,3 +90,5 @@ Added from the list of methods that Notes was seen to call in a guest run. The n
 | `textView` | GUESS: returns `nil` until an editor text view is wired |
 | `note`, `auxiliaryResponder` | GUESS: returns `nil` (no note or auxiliary responder loaded yet) |
 | `canStyleTextForFomatter:`, `isShowingPasswordScreen`, `canAddTable`, `isEditingTableCell`, `canAddPhoto` | GUESS: returns `NO` (note the observed selector spelling `canStyleTextForFomatter:`) |
+| `passwordViewController` (`ICMNoteEditorController`) | GUESS: returns `nil` (no password lock screen active) |
+| `sharedController` (`ICSharedWithYouController`) | GUESS: one instance, made on first use |

@@ -105,6 +105,11 @@
 {
 	return NO;
 }
+
+- (NSViewController *)passwordViewController
+{
+	return nil;
+}
 @end
 
 @implementation ICMOverlayScrollView
@@ -129,6 +134,15 @@
 @end
 
 @implementation ICSharedWithYouController
++ (instancetype)sharedController
+{
+	static id instance;
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{
+		instance = [[self alloc] init];
+	});
+	return instance;
+}
 @end
 
 @implementation ICTK2MacTextView

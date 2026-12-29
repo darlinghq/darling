@@ -71,6 +71,7 @@ __attribute__((visibility("default")))
 - (NSResponder *)auxiliaryResponder;
 - (BOOL)isEditingTableCell;
 - (BOOL)canAddPhoto;
+- (NSViewController *)passwordViewController;
 @end
 
 __attribute__((visibility("default")))
@@ -103,6 +104,7 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface ICSharedWithYouController : NSObject
++ (instancetype)sharedController;
 @end
 
 __attribute__((visibility("default")))

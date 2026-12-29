@@ -90,6 +90,8 @@ static void checkMethods(void)
 	expect([first auxiliaryResponder] == nil, "no auxiliary responder");
 	expect(![first isEditingTableCell], "not editing table cell");
 	expect(![first canAddPhoto], "cannot add photo without note");
+	expect([first passwordViewController] == nil, "no password view controller");
+	expect([ICSharedWithYouController sharedController] != nil && [ICSharedWithYouController sharedController] == [ICSharedWithYouController sharedController], "shared with you controller");
 }
 
 int main(void)
