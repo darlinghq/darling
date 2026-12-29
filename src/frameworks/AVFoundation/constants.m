@@ -1136,11 +1136,6 @@ NSString *const AVCaptureDeviceTypeDeskViewCamera = @"AVCaptureDeviceTypeDeskVie
 }
 @end
 
-@interface AVCapturePhotoOutput : NSObject
-@end
-@implementation AVCapturePhotoOutput
-@end
-
 @interface AVCapturePhotoSettings : NSObject
 @end
 @implementation AVCapturePhotoSettings
