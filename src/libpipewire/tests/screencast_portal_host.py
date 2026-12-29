@@ -415,8 +415,16 @@ int main(int argc, char **argv)
 		CHECK(session != NULL);
 		if (session)
 		{
-			CHECK(darling_screencast_session_fd(session) >= 0);
-			CHECK(fcntl(darling_screencast_session_fd(session), F_GETFD) >= 0);
+			int first = darling_screencast_session_fd(session), second;
+
+			CHECK(first >= 0);
+			CHECK(fcntl(first, F_GETFD) >= 0);
+			/* Each stream gets a connection of its own: the session's, then new ones. */
+			CHECK(darling_screencast_session_take_fd(session) == first);
+			second = darling_screencast_session_take_fd(session);
+			CHECK(second >= 0 && second != first);
+			close(first);
+			close(second);
 			streams = darling_screencast_session_streams(session, &stream_count);
 			CHECK(stream_count == 1);
 			if (stream_count == 1)
@@ -433,8 +441,8 @@ int main(int argc, char **argv)
 		}
 	}
 	count = record_lines(lines, 12);
-	CHECK(count == 8);
-	if (count == 8)
+	CHECK(count == 9);
+	if (count == 9)
 	{
 		CHECK(strcmp(lines[0], "Get\torg.freedesktop.portal.ScreenCast\tAvailableSourceTypes") == 0);
 		CHECK(strcmp(lines[1], "Get\torg.freedesktop.portal.ScreenCast\tAvailableCursorModes") == 0);
@@ -443,7 +451,8 @@ int main(int argc, char **argv)
 		CHECK(strcmp(lines[4], "SelectSources\t" SESSION_PATH "\t3\t2\t1\trestore-me") == 0);
 		CHECK(strcmp(lines[5], "Start\t" SESSION_PATH "\tosa{sv}") == 0);
 		CHECK(strcmp(lines[6], "OpenPipeWireRemote\t" SESSION_PATH) == 0);
-		CHECK(strcmp(lines[7], "Close\t" SESSION_PATH) == 0);
+		CHECK(strcmp(lines[7], "OpenPipeWireRemote\t" SESSION_PATH) == 0);
+		CHECK(strcmp(lines[8], "Close\t" SESSION_PATH) == 0);
 	}
 	stop_portal(portal);
 
