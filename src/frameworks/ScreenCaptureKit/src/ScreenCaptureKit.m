@@ -693,10 +693,9 @@ static BOOL SCPixelFormatIsSupported(OSType format)
     }
 }
 
-static CGRect SCSourceRect(SCStream *stream, CGRect *displayBounds, CGDirectDisplayID *displayID)
+static CGRect SCSourceRect(SCContentFilter *filter, SCStreamConfiguration *configuration, CGRect *displayBounds,
+                           CGDirectDisplayID *displayID)
 {
-    SCContentFilter *filter = stream->_filter;
-    SCStreamConfiguration *configuration = stream->_configuration;
     CGRect bounds = CGRectZero;
     CGRect source = [filter contentRect];
     CGDirectDisplayID display = CGMainDisplayID();
@@ -771,11 +770,10 @@ static void SCSetRectAttachment(CFMutableDictionaryRef attachment, SCStreamFrame
  * it in a sample buffer. The surface belongs to the display stream's pool and
  * is only reserved for the duration of the frame handler, so the copy is what
  * lets the client keep the sample. */
-static CMSampleBufferRef SCCreateScreenSampleBuffer(SCStream *stream, IOSurfaceRef surface,
+static CMSampleBufferRef SCCreateScreenSampleBuffer(SCStreamConfiguration *configuration, IOSurfaceRef surface,
                                                     uint64_t displayTime, CGDisplayStreamUpdateRef update,
                                                     CGRect source)
 {
-    SCStreamConfiguration *configuration = stream->_configuration;
     CGSize outputSize = SCOutputSize(configuration, source);
     CVPixelBufferRef pixelBuffer = NULL;
     CMVideoFormatDescriptionRef description = NULL;
@@ -937,8 +935,9 @@ static void SCDeliverScreenSample(SCStream *stream, CGDisplayStreamRef displaySt
     [outputs release];
 }
 
-static void SCDisplayStreamFrame(SCStream *stream, CGDisplayStreamRef displayStream, IOSurfaceRef surface,
-                                 uint64_t displayTime, CGDisplayStreamUpdateRef update)
+static void SCDisplayStreamFrame(SCStream *stream, CGDisplayStreamRef displayStream, SCContentFilter *filter,
+                                 SCStreamConfiguration *configuration, IOSurfaceRef surface, uint64_t displayTime,
+                                 CGDisplayStreamUpdateRef update)
 {
     CGRect displayBounds = CGRectZero;
     CGRect source;
@@ -946,8 +945,8 @@ static void SCDisplayStreamFrame(SCStream *stream, CGDisplayStreamRef displayStr
 
     if (__atomic_load_n(&stream->_displayStream, __ATOMIC_ACQUIRE) != displayStream)
         return;
-    source = SCSourceRect(stream, &displayBounds, NULL);
-    sample = SCCreateScreenSampleBuffer(stream, surface, displayTime, update, source);
+    source = SCSourceRect(filter, configuration, &displayBounds, NULL);
+    sample = SCCreateScreenSampleBuffer(configuration, surface, displayTime, update, source);
     if (sample == NULL)
         return;
     SCDeliverScreenSample(stream, displayStream, sample);
@@ -1239,7 +1238,7 @@ static void SCDisplayStreamStopped(SCStream *stream, CGDisplayStreamRef displayS
         return SCMakeError(SCStreamErrorFailedToStart,
             @"The requested pixel format is not supported by this backend.");
 
-    source = SCSourceRect(self, &bounds, &displayID);
+    source = SCSourceRect(_filter, _configuration, &bounds, &displayID);
     if (CGRectIsEmpty(CGDisplayBounds(displayID)))
         return SCMakeError(SCStreamErrorFailedToStart, @"The requested display is not available.");
     if (CGRectIsEmpty(bounds) || CGRectIsEmpty(source))
@@ -1272,7 +1271,10 @@ static void SCDisplayStreamStopped(SCStream *stream, CGDisplayStreamRef displayS
 
     queue = dispatch_queue_create("com.apple.ScreenCaptureKit.display-stream", DISPATCH_QUEUE_SERIAL);
     /* The handler holds the stream until the display stream reports Stopped,
-     * so a stream must be stopped before it is released. */
+     * so a stream must be stopped before it is released. It keeps the filter and the configuration of this
+     * start, because an update can replace them while it makes a frame. */
+    SCContentFilter *filter = _filter;
+    SCStreamConfiguration *configuration = _configuration;
     displayStream = CGDisplayStreamCreateWithDispatchQueue(displayID,
         (size_t) outputSize.width, (size_t) outputSize.height, _configuration.pixelFormat,
         (CFDictionaryRef) properties, queue,
@@ -1281,7 +1283,7 @@ static void SCDisplayStreamStopped(SCStream *stream, CGDisplayStreamRef displayS
             if (status == kCGDisplayStreamFrameStatusStopped)
                 SCDisplayStreamStopped(self, displayStream);
             else if (status == kCGDisplayStreamFrameStatusFrameComplete)
-                SCDisplayStreamFrame(self, displayStream, surface, displayTime, update);
+                SCDisplayStreamFrame(self, displayStream, filter, configuration, surface, displayTime, update);
         });
     dispatch_release(queue);
     if (displayStream == NULL)
