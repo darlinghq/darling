@@ -40,6 +40,10 @@ UNSETTINGS_EXPORT
 @interface UNNotificationSettingsCenter : NSObject
 @end
 
+@interface UNNotificationSettingsCenter (Darling)
++ (instancetype)currentNotificationSettingsCenter;
+@end
+
 UNSETTINGS_EXPORT
 @interface UNNotificationSource : NSObject
 @end
