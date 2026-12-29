@@ -137,7 +137,11 @@ int main(void)
 	sourceContext.perform = answer;
 	mainSource = CFRunLoopSourceCreate(NULL, 0, &sourceContext);
 	CFRunLoopAddSource(CFRunLoopGetCurrent(), mainSource, kCFRunLoopCommonModes);
-	int failures = run(1, FRAMES) + run(0, FRAMES) + run(0, FLUSHES) + run(1, BUSY) + run(1, WAITS_FOR_MAIN);
+	int failures = 0;
+	// more than once: what a bind and a release on two threads can do to each other only happens now and then
+	for (int round = 0; round < 4; round++)
+		failures += run(1, FRAMES) + run(0, FRAMES) + run(0, FLUSHES);
+	failures += run(1, BUSY) + run(1, WAITS_FOR_MAIN);
 	printf("%d failures\n", failures);
 	return failures != 0;
 }
