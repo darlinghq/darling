@@ -123,6 +123,8 @@ int main(void)
 	CHECK(CreateEditUnicodeTextControl(window, &fieldRect, CFSTR("a"), false, NULL, &field) == noErr);
 	CHECK(CreateEditUnicodeTextControl(window, &fieldRect, CFSTR("b"), false, NULL, &other) == noErr);
 	CHECK(HIViewAddSubview(parent, field) == noErr && HIViewAddSubview(parent, other) == noErr);
+	// focus is for views that can be seen
+	ShowWindow(window);
 	CHECK(HIViewSetFirstSubViewFocus(parent, field) == noErr);
 	CHECK(HIViewSetNextFocus(field, other) == noErr);
 	CHECK(HIViewAdvanceFocus(parent, 0) == noErr);

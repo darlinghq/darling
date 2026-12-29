@@ -30,6 +30,13 @@ static void test_drag_of_pasteboard(void)
 	CHECK(CountDragItems(drag, &count) == noErr && count == 1);
 	CHECK(GetDragItemReferenceNumber(drag, 1, &item) == noErr && item == 7);
 	CHECK(CountDragItemFlavors(drag, item, &count) == noErr && count == 1);
+	if (count != 1)
+		for (UInt16 i = 1; i <= count && i < 8; i++)
+		{
+			FlavorType extra = 0;
+			GetFlavorType(drag, item, i, &extra);
+			printf("flavor %u %08x\n", i, (unsigned) extra);
+		}
 	CHECK(GetFlavorType(drag, item, 1, &type) == noErr && type == 'TEXT');
 	CHECK(GetFlavorData(drag, item, 'TEXT', buffer, &size, 0) == noErr && size == 5 && !memcmp(buffer, "hello", 5));
 	CHECK(DisposeDrag(drag) == noErr);

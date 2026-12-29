@@ -3,6 +3,15 @@
 #include <Carbon/Carbon.h>
 #include <stdio.h>
 
+// NewDialog wants an item list; this one has no items (count minus one)
+static Handle emptyItemList(void)
+{
+	Handle list = NULL;
+
+	PtrToHand("\xff\xff", &list, 2);
+	return list;
+}
+
 static int failures;
 #define CHECK(test) do { if (!(test)) { printf("FAIL line %d: %s\n", __LINE__, #test); failures++; } } while (0)
 
@@ -56,7 +65,7 @@ int main(void)
 		HMInstallWindowContentCallback(window, NULL);
 		DisposeWindow(window);
 	}
-	DialogRef dialog = NewDialog(NULL, &bounds, (ConstStr255Param) "\0", false, 0, (WindowRef) -1, false, 0, NULL);
+	DialogRef dialog = NewDialog(NULL, &bounds, (ConstStr255Param) "\0", false, 0, (WindowRef) -1, false, 0, emptyItemList());
 	CHECK(dialog);
 	if (dialog)
 	{

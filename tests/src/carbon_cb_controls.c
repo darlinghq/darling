@@ -154,6 +154,8 @@ int main(void)
 	ControlUserPaneKeyDownUPP key = NewControlUserPaneKeyDownUPP(keyHandler);
 
 	CHECK(SetControlData(pane, kControlEntireControl, kControlUserPaneKeyDownProcTag, sizeof(key), &key) == noErr);
+	CHECK(HandleControlKey(pane, 0, 'a', shiftKey) == 0);
+	ShowWindow(window);
 	CHECK(HandleControlKey(pane, 0, 'a', shiftKey) == 2);
 	DisposeControlUserPaneKeyDownUPP(key);
 

@@ -4,6 +4,15 @@
 #include <stdio.h>
 #include <string.h>
 
+// NewDialog wants an item list; this one has no items (count minus one)
+static Handle emptyItemList(void)
+{
+	Handle list = NULL;
+
+	PtrToHand("\xff\xff", &list, 2);
+	return list;
+}
+
 static int failures;
 #define CHECK(test) do { if (!(test)) { printf("FAIL line %d: %s\n", __LINE__, #test); failures++; } } while (0)
 
@@ -35,7 +44,7 @@ static void test_parameters(void)
 static void test_items(void)
 {
 	const Rect bounds = { 40, 40, 170, 260 }, box = { 8, 8, 24, 95 };
-	DialogRef dialog = NewDialog(NULL, &bounds, NULL, false, 1, (WindowRef) -1, false, 0, NULL);
+	DialogRef dialog = NewDialog(NULL, &bounds, NULL, false, 1, (WindowRef) -1, false, 0, emptyItemList());
 
 	CHECK(dialog != NULL);
 	if (!dialog)

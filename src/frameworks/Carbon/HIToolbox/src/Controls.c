@@ -5592,7 +5592,8 @@ OSStatus HandleControlSetCursor(ControlRef control, Point localPoint, EventModif
 
 ControlPartCode HandleControlKey(ControlRef inControl, SInt16 inKeyCode, SInt16 inCharCode, EventModifiers inModifiers)
 {
-	if (!IsValidControlHandle(inControl) || !IsControlEnabled(inControl) || !IsControlActive(inControl))
+	// a control that cannot be seen or is disabled gets no keys (10.14 does not call a pane of a hidden window)
+	if (!IsValidControlHandle(inControl) || !IsControlEnabled(inControl) || !HIViewIsVisible(inControl))
 		return kControlNoPart;
 	if (inControl->cls == kClassUserPane && inControl->paneKeyDown)
 		return _MixedModeCallableProc(inControl->paneKeyDown)(inControl, inKeyCode, inCharCode, (SInt16) inModifiers);
