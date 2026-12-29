@@ -29,6 +29,9 @@ CLASSIC_LATE_VOID(InsertResMenu, (void *m, uint32_t type, uint16_t after), (m, t
 CLASSIC_LATE_VOID(InsertMenuItem, (void *m, const uint8_t *text, uint16_t after), (m, text, after))
 CLASSIC_LATE_VOID(DeleteMenuItem, (void *m, uint16_t item), (m, item))
 CLASSIC_LATE_VOID(CalcMenuSize, (void *m), (m))
+CLASSIC_LATE_VOID(_HIStandardMenuDrawItems, (const uint8_t *items, size_t length, uint32_t enable_flags, const void *rect),
+	(items, length, enable_flags, rect))
+CLASSIC_LATE_VOID(_HIStandardMenuInvertItem, (const void *rect, int16_t item), (rect, item))
 CLASSIC_LATE_VOID(GetMenuItemText, (void *m, uint16_t item, uint8_t *text), (m, item, text))
 CLASSIC_LATE_VOID(SetMenuItemText, (void *m, uint16_t item, const uint8_t *text), (m, item, text))
 CLASSIC_LATE_VOID(GetItemCmd, (void *m, uint16_t item, int16_t *cmd), (m, item, cmd))
@@ -100,6 +103,7 @@ struct entry {
 	int32_t size;         /* the size of the record's handle */
 };
 
+enum { CLASSIC_MENU_ROW = 16 };  /* the height of an item of a standard menu on the classic screen */
 enum { MDEF_TYPE = 0x4D444546, MBAR_TYPE = 0x4D424152 };
 
 static struct entry *entries;
@@ -1025,6 +1029,77 @@ void classic_menu_CalcMenuSize(void *h)
 	else
 		size_record(h);
 }
+/* The row of the point in a standard menu at rect, 0 when it is outside or the item there cannot be chosen: a separator, a disabled item or
+   any item of a disabled menu (Inside Macintosh: Macintosh Toolbox Essentials, Menu Manager, "The Menu Definition Procedure") */
+static int16_t standard_item_at(const uint8_t *items, size_t length, uint32_t flags, const int16_t r[4], int16_t v, int16_t h)
+{
+	const uint8_t *p = items, *end = items + length;
+	int n, row;
+
+	if (v < r[0] || v >= r[2] || h < r[1] || h >= r[3])
+		return 0;
+	row = (v - r[0]) / CLASSIC_MENU_ROW + 1;
+	for (n = 1; n < row && p < end && p[0] != 0; n++)
+		p += 1 + p[0] + 4;
+	if (p >= end || p[0] == 0 || p + 1 + p[0] + 4 > end || p[1] == '-' || !(flags & 1) || (row < 32 && !(flags >> row & 1)))
+		return 0;
+	return (int16_t)row;
+}
+
+void classic_standard_mdef(int16_t message, void *menu, void *rect, int16_t v, int16_t h, void *which)
+{
+	enum { DRAW, CHOOSE, SIZE, POPUP };
+	uint8_t *copy, *rec;
+	int16_t r[4], item, old;
+	int32_t size;
+	int i;
+
+	if (message == SIZE) {
+		classic_menu_CalcMenuSize(menu);
+		return;
+	}
+	if (menu == NULL || rect == NULL || (rec = block_of(menu)) == NULL)
+		return;
+	size = classic_mem_peek() != NULL && classic_mem_peek()->zone != NULL ? classic24_GetHandleSize(menu) : GetHandleSize(menu);
+	if (size <= CLASSIC_MENUINFO_DATA || CLASSIC_MENUINFO_DATA + 1 + rec[CLASSIC_MENUINFO_DATA] > size)
+		return;
+	if (message == POPUP) {  /* the item `which` of the menu goes to the point: top and left */
+		item = which != NULL ? (int16_t)classic_get16(which) : 0;
+		r[0] = (int16_t)(v - (item > 1 ? item - 1 : 0) * CLASSIC_MENU_ROW);
+		r[1] = h;
+		r[2] = (int16_t)(r[0] + classic_get16(rec + 4));
+		r[3] = (int16_t)(h + classic_get16(rec + 2));
+		for (i = 0; i < 4; i++)
+			classic_put16((uint8_t *)rect + 2 * i, (uint16_t)r[i]);
+		return;
+	}
+	for (i = 0; i < 4; i++)
+		r[i] = (int16_t)classic_get16((const uint8_t *)rect + 2 * i);
+	/* a copy: drawing allocates, which may move the program's block or purge it */
+	if ((copy = malloc((size_t)size)) == NULL)
+		return;
+	memcpy(copy, block_of(menu), (size_t)size);
+	const uint8_t *items = copy + CLASSIC_MENUINFO_DATA + 1 + copy[CLASSIC_MENUINFO_DATA];
+	size_t length = (size_t)(copy + size - items);
+	uint32_t flags = classic_get32(copy + 10);
+	int16_t box[4] = { r[0], r[1], r[2], r[3] };  /* a Rect of the host */
+
+	if (message == DRAW) {
+		_HIStandardMenuDrawItems(items, length, flags, box);
+	} else if (message == CHOOSE && which != NULL) {
+		old = (int16_t)classic_get16(which);
+		item = standard_item_at(items, length, flags, r, v, h);
+		if (item != old) {
+			if (old > 0)
+				_HIStandardMenuInvertItem(box, old);
+			if (item > 0)
+				_HIStandardMenuInvertItem(box, item);
+			classic_put16(which, (uint16_t)item);
+		}
+	}
+	free(copy);
+}
+
 void classic_menu_GetMenuItemText(void *h, int16_t item, uint8_t *text) { MENU(h); GetMenuItemText(m, (uint16_t)item, text); }
 void classic_menu_SetMenuItemText(void *h, int16_t item, const uint8_t *text) { MENU(h); SetMenuItemText(m, (uint16_t)item, text); }
 /* The VAR results of GetItemCmd, GetItemMark and GetItemStyle are words with the value in the low byte: a Pascal CHAR or Style variable,
@@ -1178,5 +1253,6 @@ int16_t classic_menu_CountMItems(void *h) { (void)h; return 0; }
 int32_t classic_menu_PopUpMenuSelect(void *h, int16_t top, int16_t left, int16_t item) { (void)h; (void)top; (void)left; (void)item; return 0; }
 int32_t classic_menu_MenuSelect(uint32_t start_point) { (void)start_point; return 0; }
 int32_t classic_menu_MenuKey(int16_t key) { (void)key; return 0; }
+void classic_standard_mdef(int16_t message, void *menu, void *rect, int16_t v, int16_t h, void *which) { (void)message; (void)menu; (void)rect; (void)v; (void)h; (void)which; }
 
 #endif
