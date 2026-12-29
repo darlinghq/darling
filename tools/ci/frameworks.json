@@ -500,6 +500,7 @@
   "pfw-iLifeMediaBrowser": {"dirs": ["src/private-frameworks/iLifeMediaBrowser"], "deps": []},
   "pfw-icloudMCCKit": {"dirs": ["src/private-frameworks/icloudMCCKit"], "deps": []},
   "pfw-kperf": {"dirs": ["src/private-frameworks/kperf"], "deps": []},
+  "pfw-ktrace": {"dirs": ["src/private-frameworks/ktrace"], "deps": []},
   "pfw-login": {"dirs": ["src/private-frameworks/login"], "deps": []},
   "pfw-vCard": {"dirs": ["src/private-frameworks/vCard"], "deps": []},
   "pyobjc": {"dirs": ["src/external/pyobjc", "src/external/python_modules"], "deps": ["foundation", "fw-AddressBook", "fw-CoreLocation", "fw-CoreServices", "fw-InputMethodKit", "fw-ScreenSaver", "fw-ScriptingBridge", "fw-SyncServices", "fw-WebKit", "gui-cluster", "libffi"]},
