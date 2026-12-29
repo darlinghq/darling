@@ -67,6 +67,12 @@ add_framework(Vision
         src/VNGenerateForegroundInstanceMaskRequest.m
         src/VNGeneratePersonInstanceMaskRequest.m
         src/VNGeneratePersonSegmentationRequest.m
+        src/VNImageInput.m
+        src/VNImageInput.h
+        src/VNImageSampling.c
+        src/VNImageSampling.h
+        src/VNPersonMaskRefinement.c
+        src/VNPersonSegmentation.h
         src/VNStatefulRequest.m
         src/VNInstanceMaskObservation.m
         src/VNPhotosRequestHandler.m
@@ -337,10 +343,21 @@ add_framework(Vision
         src/VNImageRegistrationSignature.m
         src/VNImageRegistration.m
 
+    RESOURCES
+        person-general.pseg Resources/person-general.pseg
+        person-landscape.pseg Resources/person-landscape.pseg
+        PersonSegmentation-LICENSE.txt Resources/PersonSegmentation-LICENSE.txt
+        PersonSegmentation-README.md Resources/PersonSegmentation-README.md
+
     DEPENDENCIES
         system
         objc
         Foundation
         CoreMedia
         CoreGraphics
+        CoreImage
+        CoreVideo
+        ImageIO
+        cxx
+        darling_inference
 )

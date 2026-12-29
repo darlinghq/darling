@@ -139,7 +139,7 @@
   "fw-UserNotificationsUI": {"dirs": ["src/frameworks/UserNotificationsUI"], "deps": []},
   "fw-VideoDecodeAcceleration": {"dirs": ["src/frameworks/VideoDecodeAcceleration"], "deps": []},
   "fw-VideoToolbox": {"dirs": ["src/frameworks/VideoToolbox"], "deps": ["fw-CoreMedia", "gui-cluster"]},
-  "fw-Vision": {"dirs": ["src/frameworks/Vision"], "deps": []},
+  "fw-Vision": {"dirs": ["src/frameworks/Vision"], "deps": ["fw-CoreMedia", "gui-cluster", "libcxx"]},
   "fw-VisionKit": {"dirs": ["src/frameworks/VisionKit"], "deps": []},
   "fw-WebKit": {"dirs": ["src/frameworks/WebKit"], "deps": ["cfnetwork"]},
   "fw-dev-stubs-AppKit": {"dirs": ["src/frameworks/dev-stubs/AppKit"], "deps": []},

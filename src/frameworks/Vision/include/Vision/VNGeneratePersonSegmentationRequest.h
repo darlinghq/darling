@@ -18,9 +18,8 @@
 */
 
 #import <Vision/VNStatefulRequest.h>
+#import <Vision/VNPixelBufferObservation.h>
 #import <CoreVideo/CVPixelBuffer.h>
-
-@class VNPixelBufferObservation;
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -33,11 +32,12 @@ typedef NS_ENUM(NSUInteger, VNGeneratePersonSegmentationRequestQualityLevel) {
 API_AVAILABLE(macos(12.0))
 static const NSUInteger VNGeneratePersonSegmentationRequestRevision1 = 1;
 
-// Darling has no segmentation model: performing the request fails with VNErrorNotImplemented.
 API_AVAILABLE(macos(12.0))
 @interface VNGeneratePersonSegmentationRequest : VNStatefulRequest {
     VNGeneratePersonSegmentationRequestQualityLevel _qualityLevel;
     OSType _outputPixelFormat;
+@private
+    void *_segmentation;
 }
 
 @property (nonatomic, assign, readwrite) VNGeneratePersonSegmentationRequestQualityLevel qualityLevel;

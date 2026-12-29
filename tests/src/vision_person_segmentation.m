@@ -2,7 +2,7 @@
  * Copyright (C) 2026 Lubos Dolezel
  *
  * VNGeneratePersonSegmentationRequest: the defaults are those of macOS 26.7.3 and of the
- * documentation. Darling has no segmentation model, so performing it fails.
+ * documentation. Performing on an empty picture still produces an observation.
  */
 
 #import <Vision/Vision.h>
@@ -52,10 +52,9 @@ int main(void)
 		CGImageRef image = CGBitmapContextCreateImage(context);
 		VNImageRequestHandler *handler = [[VNImageRequestHandler alloc] initWithCGImage: image options: @{}];
 		NSError *error = nil;
-		check(![handler performRequests: @[ request ] error: &error], "performing fails");
-		check([error.domain isEqualToString: VNErrorDomain] && error.code == VNErrorNotImplemented, "with VNErrorNotImplemented");
-		check(calls == 1 && handlerError.code == VNErrorNotImplemented, "the handler gets the error");
-		check(request.results == nil, "no results");
+		check([handler performRequests: @[ request ] error: &error], "performing succeeds");
+		check(error == nil && calls == 1 && handlerError == nil, "the handler completes successfully");
+		check(request.results.count == 1, "one observation");
 		[handlerError release];
 		[handler release];
 		CGImageRelease(image);
