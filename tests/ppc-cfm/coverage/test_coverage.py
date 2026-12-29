@@ -632,7 +632,8 @@ class CallbackTable(unittest.TestCase):
                 ("CarbonLib", "NewThread"): 1,
                 ("ThreadsLib", "SetThreadScheduler"): 0, ("ThreadsLib", "SetThreadSwitcher"): 1,
                 ("ThreadsLib", "SetThreadTerminator"): 1, ("CarbonLib", "SetThreadScheduler"): 0,
-                ("CarbonLib", "SetThreadSwitcher"): 1, ("CarbonLib", "SetThreadTerminator"): 1})
+                ("CarbonLib", "SetThreadSwitcher"): 1, ("CarbonLib", "SetThreadTerminator"): 1,
+                ("CarbonLib", "LMSetLvl2DT"): 0, ("CarbonLib", "MPRemoteCallCFM"): 0})
 
 
 class CommandLine(unittest.TestCase):

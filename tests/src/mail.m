@@ -627,7 +627,20 @@ int main(void)
 			if (![mailbox isSpecialMailbox] || [mailbox isDraftsMailbox] != [name isEqual:@"draftsMailbox"] || [mailbox isOutbox] != [name isEqual:@"outboxMailbox"] || [mailbox isSentMailbox] != [name isEqual:@"sentMessagesMailbox"] || [mailbox selfOrOnlyVisibleChildHidingGmail:YES] != mailbox) { fprintf(stderr, "FAIL kind of %s\n", name.UTF8String); ++f; }
 		}
 		NSArray *addrs = [MFMailAccount allEmailAddressesIncludingDisplayName:YES];
+		NSArray *allAccs = [MFMailAccount mailAccounts], *actAccs = [MFMailAccount activeAccounts];
+		NSArray *trashBoxes = [MFMailAccount trashMailboxes], *junkBoxes = [MFMailAccount junkMailboxes];
 		if (![addrs isKindOfClass:[NSArray class]] || [addrs count] != 0 ||
+		    ![MFMailAccount respondsToSelector:@selector(mailAccounts)] ||
+		    ![MFMailAccount respondsToSelector:@selector(activeAccounts)] ||
+		    ![MFMailAccount respondsToSelector:@selector(trashMailboxes)] ||
+		    ![MFMailAccount respondsToSelector:@selector(junkMailboxes)] ||
+		    ![MFMailAccount respondsToSelector:@selector(haveAccountsBeenConfigured)] ||
+		    ![MFMailAccount respondsToSelector:@selector(completeDeferredAccountInitialization)] ||
+		    ![allAccs isKindOfClass:[NSArray class]] || [allAccs count] != 0 ||
+		    ![actAccs isKindOfClass:[NSArray class]] || [actAccs count] != 0 ||
+		    ![trashBoxes isKindOfClass:[NSArray class]] || [trashBoxes count] != 0 ||
+		    ![junkBoxes isKindOfClass:[NSArray class]] || [junkBoxes count] != 0 ||
+		    [MFMailAccount haveAccountsBeenConfigured] ||
 		    ![MFMailAccount respondsToSelector:@selector(accountContainingEmailAddress:)] ||
 		    [MFMailAccount accountContainingEmailAddress:@"user@example.com"] != nil ||
 		    ![MFMailAccount respondsToSelector:@selector(preferredEmailAddressToReplyToMessage:)] ||
@@ -637,7 +650,92 @@ int main(void)
 		    [MFMailbox mailboxWithIdentifier:@"unknown"] != nil) {
 			fprintf(stderr, "FAIL compose mail helpers\n"); ++f;
 		}
+		[MFMailAccount completeDeferredAccountInitialization];
 		[MFMailAccount refreshAllEmailAliases];
+		if (![MailFramework respondsToSelector:@selector(setUserAgent:)] ||
+		    ![MailFramework respondsToSelector:@selector(userAgent)] ||
+		    ![MailFramework respondsToSelector:@selector(bundle)]) {
+			fprintf(stderr, "FAIL MailFramework selectors missing\n"); ++f;
+		} else {
+			if ([MailFramework userAgent] != nil) { fprintf(stderr, "FAIL MailFramework initial userAgent\n"); ++f; }
+			NSMutableString *ua = [NSMutableString stringWithString:@"Mail/1.0"];
+			[MailFramework setUserAgent:ua];
+			[ua appendString:@"-mut"];
+			if (![[MailFramework userAgent] isEqualToString:@"Mail/1.0"]) { fprintf(stderr, "FAIL MailFramework userAgent copy\n"); ++f; }
+			[MailFramework setUserAgent:nil];
+			if ([MailFramework userAgent] != nil) { fprintf(stderr, "FAIL MailFramework userAgent clear\n"); ++f; }
+			NSBundle *b = [MailFramework bundle];
+			if (![b isKindOfClass:[NSBundle class]] || b != [NSBundle bundleForClass:[MailFramework class]]) {
+				fprintf(stderr, "FAIL MailFramework bundle\n"); ++f;
+			}
+		}
+		MFDefaults *defs = [MFDefaults sharedInstance];
+		if (![defs respondsToSelector:@selector(composeMode)] || [defs composeMode] != 1) {
+			fprintf(stderr, "FAIL MFDefaults composeMode default\n"); ++f;
+		}
+		[defs setComposeMode:0];
+		if ([defs composeMode] != 0) { fprintf(stderr, "FAIL MFDefaults setComposeMode:\n"); ++f; }
+		[defs setComposeMode:1];
+		MFSignatureManager *sigMgr = [MFSignatureManager sharedInstance];
+		if (![sigMgr respondsToSelector:@selector(numberOfSignatures)] ||
+		    ![sigMgr respondsToSelector:@selector(showComposeAccessoryView)] ||
+		    ![sigMgr respondsToSelector:@selector(defaultSignatureForAccount:)] ||
+		    ![sigMgr respondsToSelector:@selector(configurePopUpButton:forAccount:defaultSignature:selectionMethod:showAccount:)] ||
+		    [sigMgr numberOfSignatures] != 0 ||
+		    [sigMgr showComposeAccessoryView] ||
+		    [sigMgr defaultSignatureForAccount:[MFLocalAccount localAccount]] != nil) {
+			fprintf(stderr, "FAIL MFSignatureManager helpers\n"); ++f;
+		}
+		[sigMgr configurePopUpButton:nil forAccount:nil defaultSignature:nil selectionMethod:0 showAccount:NO];
+		MFLocalAccount *local = [MFLocalAccount localAccount];
+		MFMailbox *root1 = nil, *root2 = nil;
+		@autoreleasepool {
+			root1 = [local rootMailbox];
+			root2 = [local rootMailbox];
+		}
+		if (![[local identifier] isEqualToString:@"LocalAccountId"] ||
+		    !root1 || root1 != root2 || ![root1 isKindOfClass:[MFMailbox class]]) {
+			fprintf(stderr, "FAIL MFLocalAccount identifier/rootMailbox\n"); ++f;
+		}
+		MFSpecialMailbox *inbox = [MFSpecialMailbox inboxMailbox];
+		NSMutableArray *mc1 = nil, *mc2 = nil;
+		@autoreleasepool {
+			mc1 = [inbox mutableCopyOfChildren];
+			mc2 = [inbox mutableCopyOfChildrenIncludingHiddenChildren:YES hidingGmail:YES];
+		}
+		__block int enumCalls = 0;
+		[inbox enumerateVisibleChildrenHidingGmail:YES usingBlock:^(__unused id child, __unused NSUInteger idx, __unused BOOL *stop) { ++enumCalls; }];
+		if (![inbox respondsToSelector:@selector(account)] ||
+		    ![inbox respondsToSelector:@selector(children)] ||
+		    ![inbox respondsToSelector:@selector(mutableCopyOfChildren)] ||
+		    ![inbox respondsToSelector:@selector(mutableCopyOfChildrenIncludingHiddenChildren:hidingGmail:)] ||
+		    ![inbox respondsToSelector:@selector(displayCount)] ||
+		    ![inbox respondsToSelector:@selector(hasMessages)] ||
+		    ![inbox respondsToSelector:@selector(isPlaceholder)] ||
+		    ![inbox respondsToSelector:@selector(isSpotlightMailbox)] ||
+		    ![inbox respondsToSelector:@selector(parent)] ||
+		    ![inbox respondsToSelector:@selector(accountRelativePath)] ||
+		    ![inbox respondsToSelector:@selector(URL)] ||
+		    ![inbox respondsToSelector:@selector(userInfoObjectForKey:)] ||
+		    ![inbox respondsToSelector:@selector(enumerateVisibleChildrenHidingGmail:usingBlock:)] ||
+		    [inbox account] != local ||
+		    ![[inbox children] isKindOfClass:[NSArray class]] || [[inbox children] count] != 0 ||
+		    ![mc1 isKindOfClass:[NSMutableArray class]] || [mc1 count] != 0 ||
+		    ![mc2 isKindOfClass:[NSMutableArray class]] || [mc2 count] != 0 ||
+		    mc1 == mc2 ||
+		    [inbox displayCount] != 0 || [inbox hasMessages] || [inbox isPlaceholder] ||
+		    [inbox isSpotlightMailbox] || [inbox parent] != nil ||
+		    ![[inbox accountRelativePath] isEqualToString:@""] || [inbox URL] != nil ||
+		    [inbox userInfoObjectForKey:@"k"] != nil || enumCalls != 0) {
+			fprintf(stderr, "FAIL MFSpecialMailbox accessors\n"); ++f;
+		}
+		[mc1 addObject:@"x"];
+		[mc2 addObject:@"y"];
+		if ([mc1 count] != 1 || [mc2 count] != 1 || [[inbox children] count] != 0) {
+			fprintf(stderr, "FAIL MFSpecialMailbox mutableCopy mutability\n"); ++f;
+		}
+		[mc1 release];
+		[mc2 release];
 		id plain = [special new];
 		if ([plain displayName] || [plain isSpecialMailbox] || [plain isDraftsMailbox]) { fprintf(stderr, "FAIL mailbox that is not shared\n"); ++f; }
 		[plain release];
