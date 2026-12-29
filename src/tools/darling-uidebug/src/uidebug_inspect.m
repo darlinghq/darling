@@ -75,9 +75,31 @@ static void UIDAddKindDetails(NSView *view, NSMutableDictionary *m) {
         [m setObject: labels forKey: @"segments"];
         [m setObject: @([segments selectedSegment]) forKey: @"selectedSegment"];
     }
+    // Value, range and size of controls that only exist in some AppKit versions; looked up by name and selector.
+    id value = view;
+    Class sliderClass = NSClassFromString(@"NSSlider");
+    Class stepperClass = NSClassFromString(@"NSStepper");
+    if ((sliderClass && [view isKindOfClass: sliderClass]) || (stepperClass && [view isKindOfClass: stepperClass])) {
+        [m setObject: @([value doubleValue]) forKey: @"value"];
+        if ([value respondsToSelector: @selector(minValue)]) [m setObject: @([value minValue]) forKey: @"min"];
+        if ([value respondsToSelector: @selector(maxValue)]) [m setObject: @([value maxValue]) forKey: @"max"];
+    }
+    Class progressClass = NSClassFromString(@"NSProgressIndicator");
+    if (progressClass && [view isKindOfClass: progressClass]) {
+        [m setObject: @([value doubleValue]) forKey: @"value"];
+        [m setObject: @([value minValue]) forKey: @"min"];
+        [m setObject: @([value maxValue]) forKey: @"max"];
+        [m setObject: @([value isIndeterminate]) forKey: @"indeterminate"];
+    }
+    Class tableClass = NSClassFromString(@"NSTableView");
+    if (tableClass && [view isKindOfClass: tableClass]) {
+        [m setObject: @([value numberOfRows]) forKey: @"rows"];
+        [m setObject: @([value numberOfColumns]) forKey: @"columns"];
+        [m setObject: @([value selectedRow]) forKey: @"selectedRow"];
+    }
     if ([view isKindOfClass: [NSBox class]]) {
         NSBox *box = (NSBox *) view;
-        [m setObject: [box title] ?: @"" forKey: @"title"];
+        [m setObject: [box title] ?: @"" forKey: @"boxTitle"];
         NSView *content = [box contentView];
         [m setObject: content ? [NSString stringWithFormat: @"%@ %@", UIDClassName(content), UIDViewID(content)] : @"nil" forKey: @"contentView"];
     }
@@ -216,7 +238,7 @@ static void UIDAppendView(NSMutableString *out, NSDictionary *v, int depth) {
         if ([v objectForKey: @"stringValue"]) [line appendFormat: @" value=\"%@\"", UIDText(v, @"stringValue")];
         [line appendString: @")"];
     }
-    for (NSString *key in @[@"editable", @"placeholder", @"font", @"text", @"image", @"itemCount", @"selectedItem", @"segments", @"selectedSegment", @"documentView"]) {
+    for (NSString *key in @[@"editable", @"placeholder", @"font", @"text", @"image", @"itemCount", @"selectedItem", @"segments", @"selectedSegment", @"documentView", @"boxTitle", @"contentView", @"value", @"min", @"max", @"indeterminate", @"rows", @"columns", @"selectedRow"]) {
         id value = [v objectForKey: key];
         if (value) [line appendFormat: @" %@=%@", key, [value isKindOfClass: [NSString class]] ? [NSString stringWithFormat: @"\"%@\"", value] :
             ([value isKindOfClass: [NSArray class]] ? [NSString stringWithFormat: @"[%@]", [value componentsJoinedByString: @"|"]] : [value description])];

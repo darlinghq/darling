@@ -54,7 +54,7 @@ hex address printed by `tree` and `buttons`; it is only valid while the view liv
 | Command | What it does |
 |---------|--------------|
 | `help`, `ping` | Command list; check that the main thread answers. |
-| `tree [window]` | Every window (title, level, visible/key/main, order, backing scale, screen, delegate) and its view tree: class, id, frame in the parent, in the window and on the screen, hidden/alpha/opaque, layer (wantsLayer, contents present, bounds), NSControl state (enabled, title, state, target, action), text, image, pop-up and segment details, accessibility label and role.  An NSBox shows its `title` and `contentView`. |
+| `tree [window]` | Every window (title, level, visible/key/main, order, backing scale, screen, delegate) and its view tree: class, id, frame in the parent, in the window and on the screen, hidden/alpha/opaque, layer (wantsLayer, contents present, bounds), NSControl state (enabled, title, state, target, action), text, image, pop-up and segment details, accessibility label and role.  An NSBox shows its `boxTitle` and `contentView`; sliders, steppers, progress indicators and tables show value, range or row counts. |
 | `buttons [window] [--hidden] [--buttons-only]` | Every NSControl with its screen frame and the reasons it cannot be seen: hidden, ancestor hidden, alpha 0, empty frame, window not visible, clipped away, covered by another view or window. `--hidden` lists only those. |
 | `hit <x> <y>` | The visible windows at the point, front to back, and the chain of views from the hit view up. |
 | `layers [window]` | The CALayer tree: frame, bounds, hidden, opacity, contents (CGImage size or class), scale, delegate. |
