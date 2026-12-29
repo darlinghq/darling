@@ -10,6 +10,8 @@
 //                                 "carbon-key-events" with the tools of the window system:
 //                                   1. a, 2. Shift-b, 3. Backspace, 4. Command-a, 5. Command-q
 // The program prints "READY" when its window is up, and PASS or FAIL.
+// The session matters: keys, posted ones too, only arrive when the window manager has given the new window the keyboard
+// focus, which xfwm4 does not always do. A run that saw no key at all is most likely that.
 #include <Carbon/Carbon.h>
 #include <pthread.h>
 #include <signal.h>
@@ -111,6 +113,8 @@ static void* injector(void* arg)
 static void on_alarm(int sig)
 {
 	printf("FAIL: timed out (keys seen %d, select all %d, quit %d)\n", g_seenCount, g_selectAll, g_quit);
+	if (!g_seenCount)
+		printf("No key arrived: see whether the window manager gave the window \"carbon-key-events\" the focus.\n");
 	fflush(stdout);
 	_exit(1);
 }
