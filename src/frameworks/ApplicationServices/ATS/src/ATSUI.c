@@ -439,6 +439,10 @@ OSStatus ATSUClearAttributes(ATSUStyle iStyle, ItemCount iTagCount, const ATSUAt
 	struct OpaqueATSUStyle *s = styleOf(iStyle);
 	if (!s)
 		return kATSUInvalidStyleErr;
+	if (iTagCount == kATSUClearAll) {
+		setFree(&s->attributes);
+		return noErr;
+	}
 	if (iTagCount > 0 && !iTag)
 		return paramErr;
 	for (ItemCount i = 0; i < iTagCount; i++)

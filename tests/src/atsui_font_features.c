@@ -225,7 +225,10 @@ static void testCopies(ATSUFontID font)
 	expect("compare: equal", compare(source, same) == kATSUStyleEquals);
 	expect("compare: unequal", compare(source, other) == kATSUStyleUnequal);
 	expect("ATSUCreateAndCopyStyle", ATSUCreateAndCopyStyle(source, &copy) == noErr && has(copy, "1,2 10,1"));
-	expect("ATSUClearAttributes keeps features", ATSUClearAttributes(copy, kATSUClearAll, NULL) == noErr && has(copy, "1,2 10,1"));
+	ItemCount attributes = 9;
+	expect("ATSUClearAttributes clears all", ATSUClearAttributes(copy, kATSUClearAll, NULL) == noErr
+			&& ATSUGetAllAttributes(copy, NULL, 0, &attributes) == noErr && attributes == 0);
+	expect("ATSUClearAttributes keeps features", has(copy, "1,2 10,1"));
 	expect("ATSUClearStyle", ATSUClearStyle(copy) == noErr && has(copy, ""));
 
 	ATSUStyle target = pair(6, 0, 10, 2);
