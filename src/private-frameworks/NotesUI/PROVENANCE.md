@@ -25,6 +25,7 @@ No Apple binary, resource, private header or cache was read or inspected.
 
 | Class | Superclass | Reason |
 |---|---|---|
+| `ICAppGroupDefaultsController` | `NSUserDefaultsController` | `...DefaultsController`; runtime `NSUnknownKeyException` on key `values` during Notes Settings setup |
 | `ICAttachmentBrickView` | `NSView` | `...View` |
 | `ICAuthenticationAlert` | `NSAlert` | `...Alert` |
 | `ICCalculateGraphExpressionAttachmentView` | `NSView` | `...View` |
@@ -50,7 +51,6 @@ These derive from `NSObject` because the name does not show an AppKit base:
 - `ICActivityStreamSelection`
 - `ICAddAttachmentsManager`
 - `ICAddAttachmentsManagerAttachmentInfo`
-- `ICAppGroupDefaultsController`
 - `ICAttachmentInsertionController`
 - `ICAttachmentPreviewGenerator`
 - `ICAudioController`

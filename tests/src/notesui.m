@@ -246,6 +246,11 @@ static void checkMethods(void)
 
 	ICAppGroupDefaultsController *defaultsCtrl = [ICAppGroupDefaultsController sharedAppGroupDefaultsController];
 	expect(defaultsCtrl != nil && defaultsCtrl == [ICAppGroupDefaultsController sharedAppGroupDefaultsController], "shared app group defaults controller");
+	expect([defaultsCtrl isKindOfClass:[NSUserDefaultsController class]] && [defaultsCtrl defaults] == [NSUserDefaults standardUserDefaults], "app group defaults controller inherits NSUserDefaultsController");
+	expect([defaultsCtrl valueForKey:@"values"] != nil && [defaultsCtrl valueForKeyPath:@"values.__darling_notes_missing_key__"] == nil, "app group defaults controller is KVC-compliant for values");
+	NSObject *kvoObs = [[[NSObject alloc] init] autorelease];
+	[defaultsCtrl addObserver:kvoObs forKeyPath:@"values.__darling_notes_missing_key__" options:0 context:NULL];
+	[defaultsCtrl removeObserver:kvoObs forKeyPath:@"values.__darling_notes_missing_key__"];
 	ICLockedNotesModeMigrator *migrator = [ICLockedNotesModeMigrator sharedMigrator];
 	expect(migrator != nil && migrator == [ICLockedNotesModeMigrator sharedMigrator], "shared locked notes mode migrator");
 	expect(![migrator account:nil supportsMode:0] && ![migrator account:[NSNull null] supportsMode:1], "migrator reports mode unsupported");
@@ -335,7 +340,7 @@ int main(void)
 		expect([ICActivityStreamSelection superclass] == [NSObject class], "ICActivityStreamSelection superclass");
 		expect([ICAddAttachmentsManager superclass] == [NSObject class], "ICAddAttachmentsManager superclass");
 		expect([ICAddAttachmentsManagerAttachmentInfo superclass] == [NSObject class], "ICAddAttachmentsManagerAttachmentInfo superclass");
-		expect([ICAppGroupDefaultsController superclass] == [NSObject class], "ICAppGroupDefaultsController superclass");
+		expect([ICAppGroupDefaultsController superclass] == [NSUserDefaultsController class], "ICAppGroupDefaultsController superclass");
 		expect([ICAttachmentBrickView superclass] == [NSView class], "ICAttachmentBrickView superclass");
 		expect([ICAttachmentInsertionController superclass] == [NSObject class], "ICAttachmentInsertionController superclass");
 		expect([ICAttachmentPreviewGenerator superclass] == [NSObject class], "ICAttachmentPreviewGenerator superclass");

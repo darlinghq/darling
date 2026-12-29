@@ -25,7 +25,7 @@ __attribute__((visibility("default")))
 @end
 
 __attribute__((visibility("default")))
-@interface ICAppGroupDefaultsController : NSObject
+@interface ICAppGroupDefaultsController : NSUserDefaultsController
 + (instancetype)sharedAppGroupDefaultsController;
 @end
 
