@@ -206,6 +206,43 @@ static void checkMethods(void)
 	expect(view.collapsed && view.hidden, "collapsed view is hidden");
 	view.collapsed = NO;
 	expect(!view.collapsed && !view.hidden, "expanded view is shown");
+
+	unichar delCh = NSDeleteCharacter;
+	unichar bsCh = NSBackspaceCharacter;
+	unichar fwdDelCh = NSDeleteFunctionKey;
+	unichar rightCh = NSRightArrowFunctionKey;
+	unichar crCh = NSCarriageReturnCharacter;
+	unichar enterCh = NSEnterCharacter;
+	unichar nlCh = NSNewlineCharacter;
+	NSEvent *delEv = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:0 context:nil characters:[NSString stringWithCharacters:&delCh length:1] charactersIgnoringModifiers:[NSString stringWithCharacters:&delCh length:1] isARepeat:NO keyCode:51];
+	NSEvent *bsEv = [NSEvent keyEventWithType:NSEventTypeKeyUp location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:0 context:nil characters:[NSString stringWithCharacters:&bsCh length:1] charactersIgnoringModifiers:[NSString stringWithCharacters:&bsCh length:1] isARepeat:NO keyCode:51];
+	NSEvent *fwdDelEv = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:0 context:nil characters:[NSString stringWithCharacters:&fwdDelCh length:1] charactersIgnoringModifiers:[NSString stringWithCharacters:&fwdDelCh length:1] isARepeat:NO keyCode:117];
+	NSEvent *rightEv = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:0 context:nil characters:[NSString stringWithCharacters:&rightCh length:1] charactersIgnoringModifiers:[NSString stringWithCharacters:&rightCh length:1] isARepeat:NO keyCode:124];
+	NSEvent *crEv = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:0 context:nil characters:[NSString stringWithCharacters:&crCh length:1] charactersIgnoringModifiers:[NSString stringWithCharacters:&crCh length:1] isARepeat:NO keyCode:36];
+	NSEvent *enterEv = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:0 context:nil characters:[NSString stringWithCharacters:&enterCh length:1] charactersIgnoringModifiers:[NSString stringWithCharacters:&enterCh length:1] isARepeat:NO keyCode:76];
+	NSEvent *nlEv = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:0 context:nil characters:[NSString stringWithCharacters:&nlCh length:1] charactersIgnoringModifiers:[NSString stringWithCharacters:&nlCh length:1] isARepeat:NO keyCode:36];
+	NSEvent *letterEv = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:0 context:nil characters:@"a" charactersIgnoringModifiers:@"a" isARepeat:NO keyCode:0];
+	NSEvent *multiEv = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:0 context:nil characters:@"\r\r" charactersIgnoringModifiers:@"\r\r" isARepeat:NO keyCode:36];
+	NSEvent *emptyEv = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:0 context:nil characters:@"" charactersIgnoringModifiers:@"" isARepeat:NO keyCode:0];
+	NSString *nilStr = nil;
+	NSEvent *nilCharsEv = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:0 context:nil characters:nilStr charactersIgnoringModifiers:nilStr isARepeat:NO keyCode:0];
+	NSEvent *ctrlHEv = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:NSEventModifierFlagControl timestamp:0 windowNumber:0 context:nil characters:[NSString stringWithCharacters:&bsCh length:1] charactersIgnoringModifiers:@"h" isARepeat:NO keyCode:4];
+	NSEvent *ctrlMEv = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:NSEventModifierFlagControl timestamp:0 windowNumber:0 context:nil characters:[NSString stringWithCharacters:&crCh length:1] charactersIgnoringModifiers:@"m" isARepeat:NO keyCode:46];
+	NSEvent *optCrEv = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:NSEventModifierFlagOption timestamp:0 windowNumber:0 context:nil characters:@"" charactersIgnoringModifiers:[NSString stringWithCharacters:&crCh length:1] isARepeat:NO keyCode:36];
+	NSEvent *modRightEv = [NSEvent keyEventWithType:NSEventTypeKeyDown location:NSZeroPoint modifierFlags:(NSEventModifierFlagNumericPad | NSEventModifierFlagFunction) timestamp:0 windowNumber:0 context:nil characters:@"" charactersIgnoringModifiers:[NSString stringWithCharacters:&rightCh length:1] isARepeat:NO keyCode:124];
+	NSEvent *flagsChangedEv = [NSEvent keyEventWithType:NSEventTypeFlagsChanged location:NSZeroPoint modifierFlags:NSEventModifierFlagShift timestamp:0 windowNumber:0 context:nil characters:[NSString stringWithCharacters:&crCh length:1] charactersIgnoringModifiers:[NSString stringWithCharacters:&crCh length:1] isARepeat:NO keyCode:56];
+	NSEvent *mouseEv = [NSEvent mouseEventWithType:NSEventTypeLeftMouseDown location:NSZeroPoint modifierFlags:0 timestamp:0 windowNumber:0 context:nil eventNumber:1 clickCount:1 pressure:1.0f];
+	expect([delEv ic_isDeletePressed] && ![delEv ic_isForwardDeletePressed] && ![delEv ic_isRightArrowPressed] && ![delEv ic_isReturnOrEnterPressed], "delete key event");
+	expect([bsEv ic_isDeletePressed], "backspace keyUp event");
+	expect([fwdDelEv ic_isForwardDeletePressed] && ![fwdDelEv ic_isDeletePressed], "forward delete key event");
+	expect([rightEv ic_isRightArrowPressed] && ![rightEv ic_isDeletePressed], "right arrow key event");
+	expect([crEv ic_isReturnOrEnterPressed] && [enterEv ic_isReturnOrEnterPressed] && [nlEv ic_isReturnOrEnterPressed], "return and enter key events");
+	expect(![letterEv ic_isDeletePressed] && ![letterEv ic_isForwardDeletePressed] && ![letterEv ic_isRightArrowPressed] && ![letterEv ic_isReturnOrEnterPressed], "regular letter key event");
+	expect(![multiEv ic_isReturnOrEnterPressed] && ![emptyEv ic_isDeletePressed] && ![nilCharsEv ic_isDeletePressed], "multi-char, empty, and nil-char key events");
+	expect(![ctrlHEv ic_isDeletePressed] && ![ctrlMEv ic_isReturnOrEnterPressed], "charactersIgnoringModifiers used instead of control characters");
+	expect([optCrEv ic_isReturnOrEnterPressed] && [modRightEv ic_isRightArrowPressed], "modified key events match charactersIgnoringModifiers");
+	expect(![flagsChangedEv ic_isDeletePressed] && ![flagsChangedEv ic_isForwardDeletePressed] && ![flagsChangedEv ic_isRightArrowPressed] && ![flagsChangedEv ic_isReturnOrEnterPressed], "flagsChanged event rejected even with matching chars");
+	expect(![mouseEv ic_isDeletePressed] && ![mouseEv ic_isForwardDeletePressed] && ![mouseEv ic_isRightArrowPressed] && ![mouseEv ic_isReturnOrEnterPressed], "non-key mouse event");
 }
 
 int main(void)

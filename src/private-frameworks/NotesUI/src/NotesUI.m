@@ -494,3 +494,41 @@ IC_SHARED(sharedService)
 		[self insertItemWithItemIdentifier:identifier atIndex:(NSInteger)index];
 }
 @end
+
+static BOOL icEventSingleChar(NSEvent *event, unichar *outChar)
+{
+	NSEventType type = [event type];
+	if (type != NSEventTypeKeyDown && type != NSEventTypeKeyUp)
+		return NO;
+	NSString *chars = [event charactersIgnoringModifiers];
+	if ([chars length] != 1)
+		return NO;
+	*outChar = [chars characterAtIndex:0];
+	return YES;
+}
+
+@implementation NSEvent (ICKeys)
+- (BOOL)ic_isDeletePressed
+{
+	unichar ch = 0;
+	return icEventSingleChar(self, &ch) && (ch == NSDeleteCharacter || ch == NSBackspaceCharacter);
+}
+
+- (BOOL)ic_isForwardDeletePressed
+{
+	unichar ch = 0;
+	return icEventSingleChar(self, &ch) && ch == NSDeleteFunctionKey;
+}
+
+- (BOOL)ic_isRightArrowPressed
+{
+	unichar ch = 0;
+	return icEventSingleChar(self, &ch) && ch == NSRightArrowFunctionKey;
+}
+
+- (BOOL)ic_isReturnOrEnterPressed
+{
+	unichar ch = 0;
+	return icEventSingleChar(self, &ch) && (ch == NSCarriageReturnCharacter || ch == NSEnterCharacter || ch == NSNewlineCharacter);
+}
+@end

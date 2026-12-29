@@ -381,4 +381,11 @@ __attribute__((visibility("default")))
 - (void)ic_insertItemWithIdentifier:(NSToolbarItemIdentifier)identifier atIndex:(NSUInteger)index;
 @end
 
+@interface NSEvent (ICKeys)
+- (BOOL)ic_isDeletePressed;
+- (BOOL)ic_isForwardDeletePressed;
+- (BOOL)ic_isRightArrowPressed;
+- (BOOL)ic_isReturnOrEnterPressed;
+@end
+
 #endif
