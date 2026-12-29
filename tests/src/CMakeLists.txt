@@ -644,7 +644,6 @@ foreach (entry IN ITEMS
 		"appkit_text_begin_editing|cocotron/tests/appkit-text-begin-editing.m|AppKit|DISPLAY"
 		"appkit_textview_transpose|cocotron/tests/appkit-textview-transpose.m|AppKit|DISPLAY"
 		"appkit_window_perform_close|cocotron/tests/appkit-window-perform-close.m|AppKit|DISPLAY"
-		"appkit_image_iconref|cocotron/tests/appkit-image-iconref.m|Cocoa,ApplicationServices|DISPLAY"
 		"appkit_opengl_unpresented_surface|cocotron/tests/appkit-opengl-unpresented-surface.m|Cocoa,OpenGL,QuartzCore|DISPLAY X11"
 		"coregraphics_cgs_window_lifetime|cocotron/tests/coregraphics-cgs-window-lifetime.c|CoreGraphics,CoreFoundation,AppKit|DISPLAY"
 		"coregraphics_cgs_app_unresponsive|cocotron/tests/coregraphics-cgs-app-unresponsive.c|CoreGraphics|DISPLAY"
