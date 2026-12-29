@@ -8,7 +8,7 @@ Every exported name comes from the list of names that the Notes app imports from
 |---|---|
 | `IC*Cast`, `ICKeyPathFromSelector`, main-thread helpers | inferred from the name; the casts accept either argument order. `ICClassAndProtocolCast` checks only the class: whether the protocols are variadic arguments is not known |
 | `TSD*`, `TSUClamp` | inferred from the name. GUESS: argument order as in the name, `CGFloat` values, y grows downwards, "normalized" means relative to the rect |
-| `ICKeyPathFromSelectors` | signature unknown: logs once, returns `NULL` |
+| `ICKeyPathFromSelectors` | GUESS: variadic `NULL`-terminated `SEL` arguments joined with `"."`, returning `@""` when the first selector is `NULL` |
 | Switches (`ICInternalSettings*`, `ICDebugModeEnabled`, `ICUseCoreDataCoreSpotlightIntegration`) | `NO`, except as below |
 | `ICMutableBool`, `ICSelectorDelayer`, `ICNoCopyDictionary` | inferred from the name. GUESS: the selectors `boolValue`, `initWithTarget:selector:delay:`, `requestFire` |
 | Other classes | `NSObject` subclasses with only the methods below. GUESS: the superclass |
@@ -43,3 +43,12 @@ Added from the list of methods that Notes was seen to call in a guest run. The n
 | `initWithTarget:selector:delay:waitToFireUntilRequestsStop:callOnMainThread:` | GUESS: `YES` restarts the delay at each request, `NO` keeps the first one; off the main thread means a global queue. The short initialiser passes `YES`, `YES` |
 | `ic_addObserver:forKeyPath:context:` (`NSObject`) | GUESS: key-value observing with the new and old values |
 | `ic_objectsPassingTest:`, `ic_objectPassingTest:` (`NSArray`) | GUESS: the block of the public `NSArray` test methods; the first match or `nil` |
+| `cloudAccountArchiveName`, `localAccountArchiveName` (`ICLaunchConfiguration`) | GUESS: `nil` (no launch archive configured) |
+| `fetchAndCacheAsyncAvailabilities:` (`ICModelAvailabilityManager`) | GUESS: do nothing; argument is not dereferenced |
+| `ic_didAddObserverForContext:inScope:` (`NSObject`) | GUESS: returns `YES` if `ic_addObserver:forKeyPath:context:` registered the receiver as an observer for that context; `scope` is ignored and not dereferenced |
+| `setReloadsTimelinesAutomatically:` (`ICWidget`) | GUESS: stores a `BOOL` flag |
+| `currentReachabilityStatus`, `startNotifier` (`ICReachability`) | GUESS: returns `0` and `NO` (no network monitoring yet) |
+| `ic_addObserver:forKeyPath:context:explicitOptions:` (`NSObject`) | GUESS: registers the context on the observer and calls `addObserver:forKeyPath:options:context:` with the supplied options |
+| `ic_shouldIgnoreObserveValue:ofObject:forKeyPath:` (`NSObject`) | GUESS: returns `YES` when both old and new values in the change dictionary are present and equal, `NO` otherwise |
+| `ic_objectsOfClass:`, `ic_arrayFromNonNilObject:` (`NSArray`) | inferred from the names: elements matching `isKindOfClass:`, or a one-element/empty array |
+| `sortTypeOrderValues`, `tagForSortTypeDirection:` (`ICFolderCustomNoteSortType`) | GUESS: returns an empty array and the direction value itself |

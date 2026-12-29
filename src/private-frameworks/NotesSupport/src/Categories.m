@@ -2,18 +2,91 @@
 /* Copyright (C) 2026 Darling Developers */
 
 #import <NotesSupport/NotesSupport.h>
+#include <objc/runtime.h>
+#include <pthread.h>
+
+static char icObserverContextsKey;
+static pthread_mutex_t icObserverContextsLock = PTHREAD_MUTEX_INITIALIZER;
 
 @implementation NSObject (ICObservation)
 - (void)ic_addObserver:(NSObject *)observer forKeyPath:(NSString *)keyPath context:(void *)context
 {
-	[self addObserver:observer
-	       forKeyPath:keyPath
-	          options:NSKeyValueObservingOptionNew | NSKeyValueObservingOptionOld
-	          context:context];
+	[self ic_addObserver:observer
+	          forKeyPath:keyPath
+	             context:context
+	     explicitOptions:NSKeyValueObservingOptionNew | NSKeyValueObservingOptionOld];
+}
+
+- (void)ic_addObserver:(NSObject *)observer
+            forKeyPath:(NSString *)keyPath
+               context:(void *)context
+       explicitOptions:(NSKeyValueObservingOptions)options
+{
+	if (observer != nil) {
+		NSValue *value = [[NSValue alloc] initWithBytes:&context objCType:@encode(void *)];
+		if (value != nil) {
+			pthread_mutex_lock(&icObserverContextsLock);
+			NSMutableSet *contexts = objc_getAssociatedObject(observer, &icObserverContextsKey);
+			if (contexts == nil) {
+				contexts = [[NSMutableSet alloc] init];
+				objc_setAssociatedObject(observer, &icObserverContextsKey, contexts, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+				[contexts release];
+			}
+			[contexts addObject:value];
+			pthread_mutex_unlock(&icObserverContextsLock);
+			[value release];
+		}
+	}
+	[self addObserver:observer forKeyPath:keyPath options:options context:context];
+}
+
+- (BOOL)ic_didAddObserverForContext:(void *)context inScope:(const void *)scope
+{
+	(void)scope;
+	NSValue *value = [[NSValue alloc] initWithBytes:&context objCType:@encode(void *)];
+	if (value == nil)
+		return NO;
+	pthread_mutex_lock(&icObserverContextsLock);
+	NSMutableSet *contexts = objc_getAssociatedObject(self, &icObserverContextsKey);
+	BOOL found = [contexts containsObject:value];
+	pthread_mutex_unlock(&icObserverContextsLock);
+	[value release];
+	return found;
+}
+
+- (BOOL)ic_shouldIgnoreObserveValue:(NSDictionary *)change ofObject:(id)object forKeyPath:(NSString *)keyPath
+{
+	(void)object;
+	(void)keyPath;
+	if (change == nil)
+		return NO;
+	id oldValue = [change objectForKey:NSKeyValueChangeOldKey];
+	id newValue = [change objectForKey:NSKeyValueChangeNewKey];
+	if (oldValue == nil || newValue == nil)
+		return NO;
+	return oldValue == newValue || [oldValue isEqual:newValue];
 }
 @end
 
 @implementation NSArray (ICPassingTest)
++ (instancetype)ic_arrayFromNonNilObject:(id)object
+{
+	return object != nil ? [self arrayWithObject:object] : [self array];
+}
+
+- (NSArray *)ic_objectsOfClass:(Class)cls
+{
+	if (cls == Nil)
+		return [NSArray array];
+	NSMutableArray *result = [[NSMutableArray alloc] init];
+	for (id object in self) {
+		if ([object isKindOfClass:cls])
+			[result addObject:object];
+	}
+	NSArray *immutable = [NSArray arrayWithArray:result];
+	[result release];
+	return immutable;
+}
 - (NSArray *)ic_objectsPassingTest:(BOOL (^)(id, NSUInteger, BOOL *))test
 {
 	return [self objectsAtIndexes:[self indexesOfObjectsPassingTest:test]];

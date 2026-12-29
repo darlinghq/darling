@@ -77,7 +77,9 @@ static int ownerFired, ownerDeallocated;
 @public
 	NSDictionary *change;
 	void *context;
+	BOOL recognizedInCallback;
 }
+@property (nonatomic, assign) NSString *value;
 @end
 
 @implementation Observer
@@ -85,8 +87,10 @@ static int ownerFired, ownerDeallocated;
 {
 	(void)keyPath;
 	(void)object;
+	[change release];
 	change = [newChange retain];
 	context = newContext;
+	recognizedInCallback = [self ic_didAddObserverForContext:newContext inScope:"callback"];
 }
 
 - (void)dealloc
@@ -187,10 +191,23 @@ static void checkAssert(void)
 
 static void checkMethods(void)
 {
-	expect([ICLaunchConfiguration currentConfiguration] != nil && [ICLaunchConfiguration currentConfiguration] == [ICLaunchConfiguration currentConfiguration], "current configuration");
-	expect([ICModelAvailabilityManager sharedInstance] != nil && [ICModelAvailabilityManager sharedInstance] == [ICModelAvailabilityManager sharedInstance], "model availability manager");
-	expect([ICWidget sharedWidget] != nil && [ICWidget sharedWidget] == [ICWidget sharedWidget], "shared widget");
-	expect([ICReachability sharedReachabilityForInternetConnection] != nil && [ICReachability sharedReachabilityForInternetConnection] == [ICReachability sharedReachabilityForInternetConnection], "shared reachability");
+	ICLaunchConfiguration *config = [ICLaunchConfiguration currentConfiguration];
+	expect(config != nil && config == [ICLaunchConfiguration currentConfiguration], "current configuration");
+	expect([config cloudAccountArchiveName] == nil, "no cloud launch archive");
+	expect([config localAccountArchiveName] == nil, "no local launch archive");
+	ICModelAvailabilityManager *availability = [ICModelAvailabilityManager sharedInstance];
+	expect(availability != nil && availability == [ICModelAvailabilityManager sharedInstance], "model availability manager");
+	[availability fetchAndCacheAsyncAvailabilities:nil];
+	ICWidget *widget = [ICWidget sharedWidget];
+	expect(widget != nil && widget == [ICWidget sharedWidget], "shared widget");
+	[widget setReloadsTimelinesAutomatically:YES];
+	expect([[widget valueForKey:@"reloadsTimelinesAutomatically"] boolValue], "widget reloads timelines flag");
+	[widget setReloadsTimelinesAutomatically:NO];
+	expect(![[widget valueForKey:@"reloadsTimelinesAutomatically"] boolValue], "widget reloads timelines flag resets");
+	ICReachability *reachability = [ICReachability sharedReachabilityForInternetConnection];
+	expect(reachability != nil && reachability == [ICReachability sharedReachabilityForInternetConnection], "shared reachability");
+	expect([reachability currentReachabilityStatus] == 0, "reachability status");
+	expect(![reachability startNotifier], "reachability notifier");
 	expect([ICAppGroupDefaults sharedAppGroupDefaults] == [NSUserDefaults standardUserDefaults], "app group defaults");
 	[ICNoteListSortUtilities upgradeLegacySortTypeToNewSortTypeIfNecessary];
 	expect([[ICNoteListSortUtilities sortDescriptorsForCurrentTypeIncludingPinnedNotes:YES] isEqual:[NSArray array]], "sort descriptors");
@@ -206,16 +223,62 @@ static void checkMethods(void)
 	expect([[letters ic_objectsPassingTest:notA] isEqual:[NSArray arrayWithObjects:@"b", @"c", nil]], "objects passing test");
 	expect([[letters ic_objectPassingTest:notA] isEqual:@"b"], "object passing test");
 	expect([[NSArray array] ic_objectPassingTest:notA] == nil, "no object passing test");
+	expect([[NSArray ic_arrayFromNonNilObject:@"x"] isEqual:[NSArray arrayWithObject:@"x"]], "array from non-nil object");
+	expect([[NSArray ic_arrayFromNonNilObject:nil] isEqual:[NSArray array]], "array from nil object");
+	NSMutableArray *mutableFromObj = [NSMutableArray ic_arrayFromNonNilObject:@"x"];
+	[mutableFromObj addObject:@"y"];
+	expect([mutableFromObj isEqual:[NSArray arrayWithObjects:@"x", @"y", nil]], "mutable array from non-nil object");
+	NSMutableArray *mutableFromNil = [NSMutableArray ic_arrayFromNonNilObject:nil];
+	[mutableFromNil addObject:@"z"];
+	expect([mutableFromNil isEqual:[NSArray arrayWithObject:@"z"]], "mutable array from nil object");
+	NSArray *mixed = [NSArray arrayWithObjects:@"a", [NSNumber numberWithInt:1], @"b", nil];
+	expect([[mixed ic_objectsOfClass:[NSString class]] isEqual:[NSArray arrayWithObjects:@"a", @"b", nil]], "objects of class");
+	expect([[mixed ic_objectsOfClass:Nil] isEqual:[NSArray array]], "objects of Nil class");
+	expect([[ICFolderCustomNoteSortType sortTypeOrderValues] isEqual:[NSArray array]], "sort type order values");
+	expect([ICFolderCustomNoteSortType tagForSortTypeDirection:2] == 2, "sort type direction tag");
 
 	Observed *observed = [[Observed alloc] init];
 	Observer *observer = [[Observer alloc] init];
-	static int marker;
+	static int marker, secondMarker, explicitMarker, otherMarker;
+	expect(![observer ic_didAddObserverForContext:&marker inScope:"test"], "context not registered yet");
+	expect(![observer ic_didAddObserverForContext:NULL inScope:NULL], "NULL context not registered yet");
 	observed.value = @"old";
 	[observed ic_addObserver:observer forKeyPath:@"value" context:&marker];
+	[observed ic_addObserver:observer forKeyPath:@"value" context:&secondMarker];
+	[observed ic_addObserver:observer forKeyPath:@"value" context:NULL];
+	[observed ic_addObserver:observer forKeyPath:@"value" context:&explicitMarker explicitOptions:NSKeyValueObservingOptionInitial | NSKeyValueObservingOptionNew];
+	expect([observer ic_didAddObserverForContext:&explicitMarker inScope:"explicit"], "explicit-options context is registered");
+	expect(observer->recognizedInCallback && observer->context == &explicitMarker, "explicit-options initial notification fired");
+	[observer ic_addObserver:observer forKeyPath:@"value" context:&marker];
+	expect([observer ic_didAddObserverForContext:&marker inScope:"test"], "registered observer context is recognized");
+	expect([observer ic_didAddObserverForContext:&secondMarker inScope:NULL], "second registered context is recognized with NULL scope");
+	expect([observer ic_didAddObserverForContext:NULL inScope:NULL], "NULL context is recognized once registered");
+	expect(![observer ic_didAddObserverForContext:&otherMarker inScope:"test"], "unregistered context is rejected");
+	NSMutableString *copySame = [NSMutableString stringWithString:@"same"];
+	NSDictionary *sameChange = [NSDictionary dictionaryWithObjectsAndKeys:@"same", NSKeyValueChangeOldKey, copySame, NSKeyValueChangeNewKey, nil];
+	NSDictionary *nullChange = [NSDictionary dictionaryWithObjectsAndKeys:[NSNull null], NSKeyValueChangeOldKey, [NSNull null], NSKeyValueChangeNewKey, nil];
+	NSDictionary *nullToValueChange = [NSDictionary dictionaryWithObjectsAndKeys:[NSNull null], NSKeyValueChangeOldKey, @"x", NSKeyValueChangeNewKey, nil];
+	NSDictionary *diffChange = [NSDictionary dictionaryWithObjectsAndKeys:@"old", NSKeyValueChangeOldKey, @"new", NSKeyValueChangeNewKey, nil];
+	NSDictionary *onlyNewChange = [NSDictionary dictionaryWithObject:@"new" forKey:NSKeyValueChangeNewKey];
+	NSDictionary *onlyOldChange = [NSDictionary dictionaryWithObject:@"old" forKey:NSKeyValueChangeOldKey];
+	expect([observer ic_shouldIgnoreObserveValue:sameChange ofObject:observed forKeyPath:@"value"], "equal distinct old and new values are ignored");
+	expect([observer ic_shouldIgnoreObserveValue:nullChange ofObject:observed forKeyPath:@"value"], "null to null change is ignored");
+	expect(![observer ic_shouldIgnoreObserveValue:nullToValueChange ofObject:observed forKeyPath:@"value"], "null to value change is not ignored");
+	expect(![observer ic_shouldIgnoreObserveValue:diffChange ofObject:observed forKeyPath:@"value"], "different old and new values are not ignored");
+	expect(![observer ic_shouldIgnoreObserveValue:onlyNewChange ofObject:observed forKeyPath:@"value"], "change without old value is not ignored");
+	expect(![observer ic_shouldIgnoreObserveValue:onlyOldChange ofObject:observed forKeyPath:@"value"], "change without new value is not ignored");
+	expect(![observer ic_shouldIgnoreObserveValue:nil ofObject:observed forKeyPath:@"value"], "nil change is not ignored");
 	observed.value = @"new";
 	expect([[observer->change objectForKey:NSKeyValueChangeOldKey] isEqual:@"old"] && [[observer->change objectForKey:NSKeyValueChangeNewKey] isEqual:@"new"], "old and new values are observed");
-	expect(observer->context == &marker, "observer context");
-	[observed removeObserver:observer forKeyPath:@"value"];
+	expect(observer->recognizedInCallback, "observer context recognized inside KVO callback");
+	observer->recognizedInCallback = NO;
+	observer.value = @"self";
+	expect(observer->recognizedInCallback && observer->context == &marker, "KVO-swizzled self-observer recognizes context in callback");
+	[observer removeObserver:observer forKeyPath:@"value" context:&marker];
+	[observed removeObserver:observer forKeyPath:@"value" context:&explicitMarker];
+	[observed removeObserver:observer forKeyPath:@"value" context:NULL];
+	[observed removeObserver:observer forKeyPath:@"value" context:&secondMarker];
+	[observed removeObserver:observer forKeyPath:@"value" context:&marker];
 	[observer release];
 	[observed release];
 }
@@ -236,7 +299,9 @@ int main(void)
 	expect(ICInternalSettingsIsTextKit2Enabled(), "TextKit 2 editor");
 
 	expect([ICKeyPathFromSelector(@selector(length)) isEqual:@"length"], "key path");
-	expect(ICKeyPathFromSelectors() == NULL, "unimplemented function");
+	expect([ICKeyPathFromSelectors(NULL) isEqual:@""], "empty key path from selectors");
+	expect([ICKeyPathFromSelectors(@selector(length), NULL) isEqual:@"length"], "single key path from selectors");
+	expect([ICKeyPathFromSelectors(@selector(description), @selector(length), NULL) isEqual:@"description.length"], "joined key path from selectors");
 	expect([ICNotesAppBundleIdentifier isEqual:@"com.apple.Notes"], "bundle identifier");
 	expect([kICSearchIndexingVersionKey isEqual:@"kICSearchIndexingVersionKey"], "named constant");
 	expect(ICAttachmentNameMaxLength == 255, "name length");

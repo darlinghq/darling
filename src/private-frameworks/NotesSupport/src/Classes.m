@@ -55,6 +55,15 @@
 @end
 
 @implementation ICFolderCustomNoteSortType
++ (NSArray *)sortTypeOrderValues
+{
+	return [NSArray array];
+}
+
++ (NSInteger)tagForSortTypeDirection:(NSInteger)direction
+{
+	return direction;
+}
 @end
 
 @implementation ICIndexerStateHandler
@@ -62,10 +71,25 @@
 
 @implementation ICLaunchConfiguration
 IC_SHARED(currentConfiguration)
+
+- (NSString *)cloudAccountArchiveName
+{
+	return nil;
+}
+
+- (NSString *)localAccountArchiveName
+{
+	return nil;
+}
 @end
 
 @implementation ICModelAvailabilityManager
 IC_SHARED(sharedInstance)
+
+- (void)fetchAndCacheAsyncAvailabilities:(id)argument
+{
+	(void)argument;
+}
 @end
 
 @implementation ICNoteListSortUtilities
@@ -94,6 +118,16 @@ IC_SHARED(sharedInstance)
 
 @implementation ICReachability
 IC_SHARED(sharedReachabilityForInternetConnection)
+
+- (NSInteger)currentReachabilityStatus
+{
+	return 0;
+}
+
+- (BOOL)startNotifier
+{
+	return NO;
+}
 @end
 
 @implementation ICSearchIndexer
@@ -111,8 +145,15 @@ IC_SHARED(sharedReachabilityForInternetConnection)
 @implementation ICUtilities
 @end
 
-@implementation ICWidget
+@implementation ICWidget {
+	BOOL _reloadsTimelinesAutomatically;
+}
 IC_SHARED(sharedWidget)
+
+- (void)setReloadsTimelinesAutomatically:(BOOL)reloads
+{
+	_reloadsTimelinesAutomatically = reloads;
+}
 @end
 
 @implementation ICMutableBool

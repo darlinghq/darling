@@ -58,8 +58,7 @@ NS_SUPPORT_EXTERN id ICClassAndProtocolCast(id first, id second, ...);
 /* Key paths and threads */
 
 NS_SUPPORT_EXTERN NSString *ICKeyPathFromSelector(SEL selector);
-/* The signature is not known: logs once and returns NULL. */
-NS_SUPPORT_EXTERN void *ICKeyPathFromSelectors(void);
+NS_SUPPORT_EXTERN NSString *ICKeyPathFromSelectors(SEL first, ...) NS_REQUIRES_NIL_TERMINATION;
 NS_SUPPORT_EXTERN void dispatchMainAfterDelay(NSTimeInterval delay, dispatch_block_t block);
 NS_SUPPORT_EXTERN void performBlockOnMainThread(dispatch_block_t block);
 NS_SUPPORT_EXTERN void performBlockOnMainThreadAndWait(dispatch_block_t block);
@@ -153,14 +152,19 @@ typedef NS_ENUM(NSInteger, ICIndexState) {
 @interface ICDeviceSupport : NSObject
 @end
 @interface ICFolderCustomNoteSortType : NSObject
++ (NSArray *)sortTypeOrderValues;
++ (NSInteger)tagForSortTypeDirection:(NSInteger)direction;
 @end
 @interface ICIndexerStateHandler : NSObject
 @end
 @interface ICLaunchConfiguration : NSObject
 + (instancetype)currentConfiguration;
+- (NSString *)cloudAccountArchiveName;
+- (NSString *)localAccountArchiveName;
 @end
 @interface ICModelAvailabilityManager : NSObject
 + (instancetype)sharedInstance;
+- (void)fetchAndCacheAsyncAvailabilities:(id)argument;
 @end
 @interface ICNoteListSortUtilities : NSObject
 + (void)upgradeLegacySortTypeToNewSortTypeIfNecessary;
@@ -174,6 +178,8 @@ typedef NS_ENUM(NSInteger, ICIndexState) {
 @end
 @interface ICReachability : NSObject
 + (instancetype)sharedReachabilityForInternetConnection;
+- (NSInteger)currentReachabilityStatus;
+- (BOOL)startNotifier;
 @end
 @interface ICSearchIndexer : NSObject
 @end
@@ -186,13 +192,22 @@ typedef NS_ENUM(NSInteger, ICIndexState) {
 @end
 @interface ICWidget : NSObject
 + (instancetype)sharedWidget;
+- (void)setReloadsTimelinesAutomatically:(BOOL)reloads;
 @end
 
 @interface NSObject (ICObservation)
 - (void)ic_addObserver:(NSObject *)observer forKeyPath:(NSString *)keyPath context:(void *)context;
+- (void)ic_addObserver:(NSObject *)observer
+            forKeyPath:(NSString *)keyPath
+               context:(void *)context
+       explicitOptions:(NSKeyValueObservingOptions)options;
+- (BOOL)ic_didAddObserverForContext:(void *)context inScope:(const void *)scope;
+- (BOOL)ic_shouldIgnoreObserveValue:(NSDictionary *)change ofObject:(id)object forKeyPath:(NSString *)keyPath;
 @end
 
 @interface NSArray (ICPassingTest)
++ (instancetype)ic_arrayFromNonNilObject:(id)object;
+- (NSArray *)ic_objectsOfClass:(Class)cls;
 - (NSArray *)ic_objectsPassingTest:(BOOL (^)(id object, NSUInteger index, BOOL *stop))test;
 - (id)ic_objectPassingTest:(BOOL (^)(id object, NSUInteger index, BOOL *stop))test;
 @end
