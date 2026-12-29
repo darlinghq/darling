@@ -388,7 +388,6 @@ static void describeName(ItemCount index, FontNameCode *code, FontPlatformCode *
 	}
 }
 
-// The bytes of a name for a platform: the Macintosh one is MacRoman, the others are UTF-16 big-endian.
 // The other names of a font, those of its features among them, are the records of its 'name' table, as they are there.
 // Their indexes follow the fourteen above.
 static uint16_t be16(const UInt8 *p) {
@@ -446,6 +445,7 @@ static void copyRecordOut(const struct NameRecord *record, ByteCount max, Ptr ou
 		memcpy(out, record->bytes, record->length < max ? record->length : max);
 }
 
+// The bytes of a name for a platform: the Macintosh one is MacRoman, the others are UTF-16 big-endian.
 static CFDataRef encodeName(CFStringRef s, FontPlatformCode platform) {
 	if (platform == kFontMacintoshPlatform || platform == kFontNoPlatformCode)
 		return CFStringCreateExternalRepresentation(kCFAllocatorDefault, s, kCFStringEncodingMacRoman, '?');
@@ -598,8 +598,6 @@ OSStatus ATSUFindFontFromName(const void *iName, ByteCount iNameLength, FontName
 	return found ? noErr : kATSUInvalidFontErr;
 }
 
-// ---------------------------------------------------------------- variations
-
 // ---------------------------------------------------------------- features
 // The feature types and selectors of a font are those Core Text reads from its 'feat' table. A font without that table
 // has none here.
@@ -724,6 +722,8 @@ OSStatus ATSUGetFontFeatureNameCode(ATSUFontID iFontID, ATSUFontFeatureType iTyp
 		CFRelease(features);
 	return entry ? noErr : kATSUNotSetErr;
 }
+
+// ---------------------------------------------------------------- variations
 
 static CFArrayRef copyAxes(ATSUFontID id) {
 	CTFontDescriptorRef d = ATSFontDescriptorFromID(id);
