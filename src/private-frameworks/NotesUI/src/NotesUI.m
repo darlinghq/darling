@@ -2,6 +2,7 @@
 /* Copyright (C) 2026 Darling Developers */
 
 #import <NotesUI/NotesUI.h>
+#import <QuartzCore/CALayer.h>
 
 #define IC_SHARED(name) \
 	+(instancetype)name \
@@ -163,6 +164,10 @@ IC_SHARED(sharedInstance)
 @end
 
 @implementation ICLongRunningTaskController
++ (void)setMainWindow:(NSWindow *)window
+{
+	(void)window;
+}
 @end
 
 @implementation ICMAlertSheetTouchBarController
@@ -245,7 +250,22 @@ IC_SHARED(sharedController)
 @implementation ICPaperSearchIndexer
 @end
 
-@implementation ICPaperSearchIndexerBackgroundTask
+@implementation ICPaperSearchIndexerBackgroundTask {
+	id _noteContext;
+}
+
+- (instancetype)initWithNoteContext:(id)noteContext
+{
+	if ((self = [super init]))
+		_noteContext = [noteContext retain];
+	return self;
+}
+
+- (void)dealloc
+{
+	[_noteContext release];
+	[super dealloc];
+}
 @end
 
 @implementation ICPasswordUtilities
@@ -352,6 +372,35 @@ IC_SHARED(sharedController)
 {
 	return self;
 }
+
+- (NSFont *)ic_fontConvertedToSize:(CGFloat)size
+{
+	if (!(size > 0))
+		return self;
+	NSFont *converted = [[NSFontManager sharedFontManager] convertFont:self toSize:size];
+	return converted != nil ? converted : self;
+}
+@end
+
+@implementation NSAppearance (ICDarkMode)
+- (BOOL)ic_isDark
+{
+	NSAppearanceName match = [self bestMatchFromAppearancesWithNames:
+		[NSArray arrayWithObjects:NSAppearanceNameAqua, NSAppearanceNameDarkAqua, nil]];
+	return [match isEqualToString:NSAppearanceNameDarkAqua];
+}
+
++ (BOOL)ic_darkModeEnabled
+{
+	return [[NSAppearance currentDrawingAppearance] ic_isDark];
+}
+@end
+
+@implementation NSColor (ICNotesColors)
++ (NSColor *)ICBackgroundColor
+{
+	return [NSColor textBackgroundColor];
+}
 @end
 
 @implementation NSView (ICAnchors)
@@ -368,6 +417,17 @@ IC_SHARED(sharedController)
 		[[self bottomAnchor] constraintEqualToAnchor:[superview bottomAnchor]],
 		nil]];
 }
+
+- (BOOL)ic_isRTL
+{
+	return [self userInterfaceLayoutDirection] == NSUserInterfaceLayoutDirectionRightToLeft;
+}
+
+- (void)setIc_backgroundColor:(NSColor *)color
+{
+	[self setWantsLayer:YES];
+	[[self layer] setBackgroundColor:[color CGColor]];
+}
 @end
 
 @implementation NSMenu (ICItems)
@@ -376,5 +436,44 @@ IC_SHARED(sharedController)
 	for (NSMenuItem *item in items) {
 		[self addItem:item];
 	}
+}
+@end
+
+@implementation NSToolbar (ICItems)
+- (NSToolbarItem *)ic_itemWithIdentifier:(NSToolbarItemIdentifier)identifier
+{
+	if (identifier == nil)
+		return nil;
+	for (NSToolbarItem *item in [self items]) {
+		if ([[item itemIdentifier] isEqualToString:identifier])
+			return item;
+	}
+	return nil;
+}
+
+- (NSUInteger)ic_indexOfItemWithIdentifier:(NSToolbarItemIdentifier)identifier
+{
+	if (identifier == nil)
+		return NSNotFound;
+	NSArray *items = [self items];
+	NSUInteger count = [items count];
+	for (NSUInteger index = 0; index < count; ++index) {
+		if ([[[items objectAtIndex:index] itemIdentifier] isEqualToString:identifier])
+			return index;
+	}
+	return NSNotFound;
+}
+
+- (void)ic_removeItemWithIdentifier:(NSToolbarItemIdentifier)identifier
+{
+	NSUInteger index = [self ic_indexOfItemWithIdentifier:identifier];
+	if (index != NSNotFound)
+		[self removeItemAtIndex:(NSInteger)index];
+}
+
+- (void)ic_insertItemWithIdentifier:(NSToolbarItemIdentifier)identifier atIndex:(NSUInteger)index
+{
+	if (identifier != nil && index <= [[self items] count])
+		[self insertItemWithItemIdentifier:identifier atIndex:(NSInteger)index];
 }
 @end

@@ -148,7 +148,7 @@ Types, signatures and conformances are read from the mangled names in Notes' imp
 
 | Behaviour | Names |
 |---|---|
-| inferred from the name or from public API | `Font.systemSingleLineA`, `Color.quaternary`, `Color(NSColor)`, `ic_frame(size:)`, `withMutations`, `replace(placeholder:with:)` (every occurrence), `objectFromNib` (nib named after the class, in its bundle), `ICUnifiedNoteContext.perform(with:using:)` (the object's context), `ActivityEventResolver` (the object's context; throws without one), `$prefersViewContext` (default `false`) |
+| inferred from the name or from public API | `Font.systemSingleLineA`, `Color.quaternary`, `Color(NSColor)`, `ic_frame(size:)`, `withMutations`, `replace(placeholder:with:)` (every occurrence), `objectFromNib` (nib named after the class, in its bundle), `ICUnifiedNoteContext.perform(with:using:)` (the object's context), `ActivityEventResolver` (the object's context, or a new main-queue `NSManagedObjectContext` when `object` is `nil` or has no context), `$prefersViewContext` (default `false`) |
 | throws `CocoaError(.featureUnsupported)` after logging once | creating and appending notes, `managedObjectContext(for:)`, `ICActivityStreamDigest(object:)` |
 | returns the empty value, logging once where something is missing | everything else; the two `ActivityStream.Updater` publishers never publish |
 
@@ -175,3 +175,10 @@ Added from the list of methods that Notes was seen to call in a guest run. The n
 | `ic_systemImageNamed:` (`NSImage`) | delegates to `+imageWithSystemSymbolName:accessibilityDescription:` (`nil` description); `nil` for a `nil` name |
 | `ic_addAnchorsToFillSuperview` (`NSView`) | disables autoresizing mask translation and activates leading, trailing, top and bottom constraints to `superview` (no-op without a superview) |
 | `ic_addItems:` (`NSMenu`) | adds each item in the array to the menu in order |
+| `setMainWindow:` (`ICLongRunningTaskController`) | GUESS: do nothing |
+| `initWithNoteContext:` (`ICPaperSearchIndexerBackgroundTask`) | GUESS: retains the note context and releases it on `dealloc` |
+| `ic_fontConvertedToSize:` (`NSFont`) | converts the font via `[[NSFontManager sharedFontManager] convertFont:self toSize:]`, falling back to `self` |
+| `ic_darkModeEnabled`, `ic_isDark` (`NSAppearance`) | matches the appearance (or `[NSAppearance currentDrawingAppearance]`) against Aqua and DarkAqua |
+| `ICBackgroundColor` (`NSColor`) | GUESS: `[NSColor textBackgroundColor]` |
+| `ic_isRTL`, `setIc_backgroundColor:` (`NSView`) | checks `NSUserInterfaceLayoutDirectionRightToLeft`; enables layer backing and sets `layer.backgroundColor` |
+| `ic_itemWithIdentifier:`, `ic_indexOfItemWithIdentifier:`, `ic_removeItemWithIdentifier:`, `ic_insertItemWithIdentifier:atIndex:` (`NSToolbar`) | finds, removes and inserts toolbar items by identifier |

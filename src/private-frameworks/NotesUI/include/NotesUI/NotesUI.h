@@ -152,6 +152,8 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface ICLongRunningTaskController : NSObject
+// The window is not retained.
++ (void)setMainWindow:(NSWindow *)window;
 @end
 
 __attribute__((visibility("default")))
@@ -237,6 +239,7 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface ICPaperSearchIndexerBackgroundTask : NSObject
+- (instancetype)initWithNoteContext:(id)noteContext;
 @end
 
 __attribute__((visibility("default")))
@@ -344,14 +347,33 @@ __attribute__((visibility("default")))
 
 @interface NSFont (ICSingleLineA)
 - (NSFont *)ic_fontWithSingleLineA;
+- (NSFont *)ic_fontConvertedToSize:(CGFloat)size;
+@end
+
+@interface NSAppearance (ICDarkMode)
++ (BOOL)ic_darkModeEnabled;
+- (BOOL)ic_isDark;
+@end
+
+@interface NSColor (ICNotesColors)
++ (NSColor *)ICBackgroundColor;
 @end
 
 @interface NSView (ICAnchors)
 - (void)ic_addAnchorsToFillSuperview;
+- (BOOL)ic_isRTL;
+- (void)setIc_backgroundColor:(NSColor *)color;
 @end
 
 @interface NSMenu (ICItems)
 - (void)ic_addItems:(NSArray *)items;
+@end
+
+@interface NSToolbar (ICItems)
+- (NSToolbarItem *)ic_itemWithIdentifier:(NSToolbarItemIdentifier)identifier;
+- (NSUInteger)ic_indexOfItemWithIdentifier:(NSToolbarItemIdentifier)identifier;
+- (void)ic_removeItemWithIdentifier:(NSToolbarItemIdentifier)identifier;
+- (void)ic_insertItemWithIdentifier:(NSToolbarItemIdentifier)identifier atIndex:(NSUInteger)index;
 @end
 
 #endif

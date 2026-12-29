@@ -4,7 +4,21 @@
 
 #import <Foundation/Foundation.h>
 #import <NotesUI/NotesUI.h>
+#import <QuartzCore/CALayer.h>
 #include <stdio.h>
+
+static int trackedDeallocated;
+
+@interface TrackedObject : NSObject
+@end
+
+@implementation TrackedObject
+- (void)dealloc
+{
+	++trackedDeallocated;
+	[super dealloc];
+}
+@end
 
 static int failures;
 
@@ -52,6 +66,63 @@ static void checkMethods(void)
 	expect([fonts isKindOfClass:[ICMFontManager class]], "shared font manager class");
 	expect([fonts convertFont:font toHaveTrait:NSBoldFontMask] != nil, "font trait");
 	expect([font ic_fontWithSingleLineA] == font, "single line a");
+	NSFont *bigger = [font ic_fontConvertedToSize:18];
+	expect(bigger != nil && [bigger pointSize] == 18, "font converted to size");
+	expect([font ic_fontConvertedToSize:0] == font, "zero size keeps font");
+	expect([font ic_fontConvertedToSize:-4] == font, "negative size keeps font");
+	[ICLongRunningTaskController setMainWindow:(NSWindow *)context];
+	[ICLongRunningTaskController setMainWindow:nil];
+	trackedDeallocated = 0;
+	TrackedObject *trackedCtx = [[TrackedObject alloc] init];
+	ICPaperSearchIndexerBackgroundTask *paperTask = [[ICPaperSearchIndexerBackgroundTask alloc] initWithNoteContext:trackedCtx];
+	[trackedCtx release];
+	expect(paperTask != nil && [paperTask valueForKey:@"noteContext"] == trackedCtx && trackedDeallocated == 0, "paper indexer task retains context");
+	[paperTask release];
+	expect(trackedDeallocated == 1, "paper indexer task releases context on dealloc");
+	ICPaperSearchIndexerBackgroundTask *nilPaperTask = [[[ICPaperSearchIndexerBackgroundTask alloc] initWithNoteContext:nil] autorelease];
+	expect(nilPaperTask != nil && [nilPaperTask valueForKey:@"noteContext"] == nil, "paper indexer task handles nil context");
+	__block BOOL lightDark = YES;
+	__block BOOL darkDark = NO;
+	__block BOOL vibrantDark = NO;
+	__block BOOL hcDark = NO;
+	__block BOOL vibrantLight = YES;
+	[[NSAppearance appearanceNamed:NSAppearanceNameAqua] performAsCurrentDrawingAppearance:^{
+		lightDark = [NSAppearance ic_darkModeEnabled];
+	}];
+	[[NSAppearance appearanceNamed:NSAppearanceNameDarkAqua] performAsCurrentDrawingAppearance:^{
+		darkDark = [NSAppearance ic_darkModeEnabled];
+	}];
+	[[NSAppearance appearanceNamed:NSAppearanceNameVibrantDark] performAsCurrentDrawingAppearance:^{
+		vibrantDark = [NSAppearance ic_darkModeEnabled];
+	}];
+	[[NSAppearance appearanceNamed:NSAppearanceNameAccessibilityHighContrastDarkAqua] performAsCurrentDrawingAppearance:^{
+		hcDark = [NSAppearance ic_darkModeEnabled];
+	}];
+	[[NSAppearance appearanceNamed:NSAppearanceNameVibrantLight] performAsCurrentDrawingAppearance:^{
+		vibrantLight = [NSAppearance ic_darkModeEnabled];
+	}];
+	expect(!lightDark && darkDark && vibrantDark && hcDark && !vibrantLight, "dark mode appearance check");
+	expect(![[NSAppearance appearanceNamed:NSAppearanceNameAqua] ic_isDark], "aqua ic_isDark is NO");
+	expect([[NSAppearance appearanceNamed:NSAppearanceNameDarkAqua] ic_isDark], "dark aqua ic_isDark is YES");
+	expect([[NSAppearance appearanceNamed:NSAppearanceNameVibrantDark] ic_isDark], "vibrant dark ic_isDark is YES");
+	expect([[NSAppearance appearanceNamed:NSAppearanceNameAccessibilityHighContrastDarkAqua] ic_isDark], "high-contrast dark aqua ic_isDark is YES");
+	expect(![[NSAppearance appearanceNamed:NSAppearanceNameVibrantLight] ic_isDark], "vibrant light ic_isDark is NO");
+	expect(![[[[NSAppearance alloc] init] autorelease] ic_isDark], "unnamed appearance ic_isDark is NO");
+	expect(![(NSAppearance *)nil ic_isDark], "nil appearance ic_isDark is NO");
+	NSColor *bg = [NSColor ICBackgroundColor];
+	expect(bg != nil && [bg isEqual:[NSColor textBackgroundColor]] && [bg CGColor] != NULL, "ICBackgroundColor resolves to non-NULL CGColor");
+	NSColor *dynamicBg = [NSColor colorWithName:@"test.ic_shadowedBackgroundColor" dynamicProvider:^NSColor *(NSAppearance *appearance) {
+		return [appearance ic_isDark] ? [NSColor ICBackgroundColor] : [NSColor ICBackgroundColor];
+	}];
+	__block CGColorRef lightCG = NULL;
+	__block CGColorRef darkCG = NULL;
+	[[NSAppearance appearanceNamed:NSAppearanceNameAqua] performAsCurrentDrawingAppearance:^{
+		lightCG = [dynamicBg CGColor];
+	}];
+	[[NSAppearance appearanceNamed:NSAppearanceNameDarkAqua] performAsCurrentDrawingAppearance:^{
+		darkCG = [dynamicBg CGColor];
+	}];
+	expect(lightCG != NULL && darkCG != NULL, "ICBackgroundColor resolves inside dynamicProvider under Aqua and DarkAqua");
 	[NSImage ic_cacheSystemImages];
 	expect([NSImage ic_systemImageNamed:@"plus"] != nil, "system image named");
 	expect([NSImage ic_systemImageNamed:@""] == nil, "empty system image name");
@@ -87,6 +158,36 @@ static void checkMethods(void)
 	[menu ic_addItems:[NSArray arrayWithObjects:firstItem, secondItem, nil]];
 	[menu ic_addItems:nil];
 	expect([[menu itemArray] count] == 2 && [menu itemAtIndex:0] == firstItem && [menu itemAtIndex:1] == secondItem, "menu adds items");
+
+	[child setUserInterfaceLayoutDirection:NSUserInterfaceLayoutDirectionLeftToRight];
+	expect(![child ic_isRTL], "LTR view is not RTL");
+	[child setUserInterfaceLayoutDirection:NSUserInterfaceLayoutDirectionRightToLeft];
+	expect([child ic_isRTL], "RTL view is RTL");
+	[child setIc_backgroundColor:[NSColor ICBackgroundColor]];
+	expect([child wantsLayer] && [child layer] != nil && [[child layer] backgroundColor] != NULL, "ic_backgroundColor sets layer backgroundColor from ICBackgroundColor");
+	[child setIc_backgroundColor:nil];
+	expect([[child layer] backgroundColor] == NULL, "nil ic_backgroundColor clears layer backgroundColor");
+
+	NSToolbar *toolbar = [[[NSToolbar alloc] initWithIdentifier:@"test.toolbar"] autorelease];
+	expect([toolbar ic_itemWithIdentifier:nil] == nil, "nil toolbar identifier returns nil");
+	expect([toolbar ic_indexOfItemWithIdentifier:nil] == NSNotFound, "nil toolbar identifier index is NSNotFound");
+	expect([toolbar ic_itemWithIdentifier:NSToolbarSpaceItemIdentifier] == nil, "missing toolbar item is nil");
+	expect([toolbar ic_indexOfItemWithIdentifier:NSToolbarSpaceItemIdentifier] == NSNotFound, "missing toolbar item index is NSNotFound");
+	[toolbar ic_removeItemWithIdentifier:nil];
+	[toolbar ic_removeItemWithIdentifier:NSToolbarSpaceItemIdentifier];
+	[toolbar ic_insertItemWithIdentifier:nil atIndex:0];
+	[toolbar ic_insertItemWithIdentifier:NSToolbarSpaceItemIdentifier atIndex:0];
+	[toolbar ic_insertItemWithIdentifier:NSToolbarFlexibleSpaceItemIdentifier atIndex:1];
+	expect([toolbar ic_indexOfItemWithIdentifier:NSToolbarSpaceItemIdentifier] == 0, "first inserted toolbar item at 0");
+	expect([toolbar ic_indexOfItemWithIdentifier:NSToolbarFlexibleSpaceItemIdentifier] == 1, "second inserted toolbar item at 1");
+	NSToolbarItem *flexItem = [toolbar ic_itemWithIdentifier:NSToolbarFlexibleSpaceItemIdentifier];
+	expect(flexItem != nil && [[flexItem itemIdentifier] isEqualToString:NSToolbarFlexibleSpaceItemIdentifier], "second inserted toolbar item found by id");
+	[toolbar ic_insertItemWithIdentifier:NSToolbarFlexibleSpaceItemIdentifier atIndex:99];
+	[toolbar ic_insertItemWithIdentifier:NSToolbarFlexibleSpaceItemIdentifier atIndex:NSNotFound];
+	[toolbar ic_insertItemWithIdentifier:NSToolbarFlexibleSpaceItemIdentifier atIndex:(NSUInteger)-1];
+	expect([[toolbar items] count] == 2, "out-of-bounds toolbar inserts ignored");
+	[toolbar ic_removeItemWithIdentifier:NSToolbarSpaceItemIdentifier];
+	expect([toolbar ic_indexOfItemWithIdentifier:NSToolbarSpaceItemIdentifier] == NSNotFound && [toolbar ic_indexOfItemWithIdentifier:NSToolbarFlexibleSpaceItemIdentifier] == 0, "removed first toolbar item shifts second");
 
 	ICCollapsibleActivityView *view = [[[NSClassFromString(@"ICCollapsibleActivityView") alloc] initWithFrame:NSMakeRect(0, 0, 10, 10)] autorelease];
 	expect([view isKindOfClass:[NSView class]] && !view.collapsed && !view.hidden, "collapsible view starts shown");
