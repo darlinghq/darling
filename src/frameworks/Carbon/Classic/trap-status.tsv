@@ -1063,6 +1063,7 @@ CloseDialog	darling	Darling's CloseDialog disposes of the dialog but keeps the i
 SetDialogItem	darling	the item is the 68k user item procedure when the item type is userItem (procif=): called back through a thunk	fn=classic_SetDialogItem ptrs=none procif=item:itype:UserItemUPP procraw=item
 GetControlAction	darling	the procedure pointer the Control Manager keeps is a thunk when the application set one: given back as its 68k routine (procret=)	ptrs=none procret=ok
 SetControlAction	darling		procs=a
+GetControlVariant	darling		ptrs=none
 Alert	darling	Darling's Dialog Manager; the filter procedure is a 68k routine called back through a thunk	procs=fp
 StopAlert	darling		procs=fp
 NoteAlert	darling		procs=fp
