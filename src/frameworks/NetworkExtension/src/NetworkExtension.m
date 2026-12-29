@@ -356,3 +356,229 @@ NSNotificationName const NEVPNConfigurationChangeNotification = @"com.apple.netw
 }
 
 @end
+
+@implementation NEVPNProtocol
+
++ (BOOL)supportsSecureCoding { return YES; }
+
+- (instancetype)initWithCoder:(NSCoder *)coder
+{
+	if (!(self = [super init]))
+		return nil;
+	_serverAddress = [[coder decodeObjectOfClass:[NSString class] forKey:@"serverAddress"] copy];
+	_username = [[coder decodeObjectOfClass:[NSString class] forKey:@"username"] copy];
+	_passwordReference = [[coder decodeObjectOfClass:[NSData class] forKey:@"passwordReference"] copy];
+	_identityReference = [[coder decodeObjectOfClass:[NSData class] forKey:@"identityReference"] copy];
+	_identityData = [[coder decodeObjectOfClass:[NSData class] forKey:@"identityData"] copy];
+	_identityDataPassword = [[coder decodeObjectOfClass:[NSString class] forKey:@"identityDataPassword"] copy];
+	_disconnectOnSleep = [coder decodeBoolForKey:@"disconnectOnSleep"];
+	_proxySettings = [[coder decodeObjectOfClass:[NEProxySettings class] forKey:@"proxySettings"] copy];
+	_includeAllNetworks = [coder decodeBoolForKey:@"includeAllNetworks"];
+	_excludeLocalNetworks = [coder decodeBoolForKey:@"excludeLocalNetworks"];
+	_excludeCellularServices = [coder decodeBoolForKey:@"excludeCellularServices"];
+	_excludeAPNs = [coder decodeBoolForKey:@"excludeAPNs"];
+	_enforceRoutes = [coder decodeBoolForKey:@"enforceRoutes"];
+	return self;
+}
+
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+	[coder encodeObject:_serverAddress forKey:@"serverAddress"];
+	[coder encodeObject:_username forKey:@"username"];
+	[coder encodeObject:_passwordReference forKey:@"passwordReference"];
+	[coder encodeObject:_identityReference forKey:@"identityReference"];
+	[coder encodeObject:_identityData forKey:@"identityData"];
+	[coder encodeObject:_identityDataPassword forKey:@"identityDataPassword"];
+	[coder encodeBool:_disconnectOnSleep forKey:@"disconnectOnSleep"];
+	[coder encodeObject:_proxySettings forKey:@"proxySettings"];
+	[coder encodeBool:_includeAllNetworks forKey:@"includeAllNetworks"];
+	[coder encodeBool:_excludeLocalNetworks forKey:@"excludeLocalNetworks"];
+	[coder encodeBool:_excludeCellularServices forKey:@"excludeCellularServices"];
+	[coder encodeBool:_excludeAPNs forKey:@"excludeAPNs"];
+	[coder encodeBool:_enforceRoutes forKey:@"enforceRoutes"];
+}
+
+- (id)copyWithZone:(NSZone *)zone
+{
+	NEVPNProtocol *copy = [[[self class] allocWithZone:zone] init];
+	copy.serverAddress = _serverAddress;
+	copy.username = _username;
+	copy.passwordReference = _passwordReference;
+	copy.identityReference = _identityReference;
+	copy.identityData = _identityData;
+	copy.identityDataPassword = _identityDataPassword;
+	copy.disconnectOnSleep = _disconnectOnSleep;
+	copy.proxySettings = _proxySettings;
+	copy.includeAllNetworks = _includeAllNetworks;
+	copy.excludeLocalNetworks = _excludeLocalNetworks;
+	copy.excludeCellularServices = _excludeCellularServices;
+	copy.excludeAPNs = _excludeAPNs;
+	copy.enforceRoutes = _enforceRoutes;
+	return copy;
+}
+
+@end
+
+@implementation NEVPNProtocolIPSec
+
+- (instancetype)initWithCoder:(NSCoder *)coder
+{
+	if (!(self = [super initWithCoder:coder]))
+		return nil;
+	_authenticationMethod = [coder decodeIntegerForKey:@"authenticationMethod"];
+	_useExtendedAuthentication = [coder decodeBoolForKey:@"useExtendedAuthentication"];
+	_sharedSecretReference = [[coder decodeObjectOfClass:[NSData class] forKey:@"sharedSecretReference"] copy];
+	_localIdentifier = [[coder decodeObjectOfClass:[NSString class] forKey:@"localIdentifier"] copy];
+	_remoteIdentifier = [[coder decodeObjectOfClass:[NSString class] forKey:@"remoteIdentifier"] copy];
+	return self;
+}
+
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+	[super encodeWithCoder:coder];
+	[coder encodeInteger:_authenticationMethod forKey:@"authenticationMethod"];
+	[coder encodeBool:_useExtendedAuthentication forKey:@"useExtendedAuthentication"];
+	[coder encodeObject:_sharedSecretReference forKey:@"sharedSecretReference"];
+	[coder encodeObject:_localIdentifier forKey:@"localIdentifier"];
+	[coder encodeObject:_remoteIdentifier forKey:@"remoteIdentifier"];
+}
+
+- (id)copyWithZone:(NSZone *)zone
+{
+	NEVPNProtocolIPSec *copy = [super copyWithZone:zone];
+	copy.authenticationMethod = _authenticationMethod;
+	copy.useExtendedAuthentication = _useExtendedAuthentication;
+	copy.sharedSecretReference = _sharedSecretReference;
+	copy.localIdentifier = _localIdentifier;
+	copy.remoteIdentifier = _remoteIdentifier;
+	return copy;
+}
+
+@end
+
+@implementation NEVPNIKEv2SecurityAssociationParameters
+
++ (BOOL)supportsSecureCoding { return YES; }
+
+- (instancetype)init
+{
+	if (!(self = [super init]))
+		return nil;
+	_encryptionAlgorithm = NEVPNIKEv2EncryptionAlgorithmAES256;
+	_integrityAlgorithm = NEVPNIKEv2IntegrityAlgorithmSHA256;
+	_diffieHellmanGroup = NEVPNIKEv2DiffieHellmanGroup14;
+	_lifetimeMinutes = 60;
+	return self;
+}
+
+- (instancetype)initWithCoder:(NSCoder *)coder
+{
+	if (!(self = [self init]))
+		return nil;
+	_encryptionAlgorithm = [coder decodeIntegerForKey:@"encryptionAlgorithm"];
+	_integrityAlgorithm = [coder decodeIntegerForKey:@"integrityAlgorithm"];
+	_diffieHellmanGroup = [coder decodeIntegerForKey:@"diffieHellmanGroup"];
+	_lifetimeMinutes = [coder decodeInt32ForKey:@"lifetimeMinutes"];
+	return self;
+}
+
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+	[coder encodeInteger:_encryptionAlgorithm forKey:@"encryptionAlgorithm"];
+	[coder encodeInteger:_integrityAlgorithm forKey:@"integrityAlgorithm"];
+	[coder encodeInteger:_diffieHellmanGroup forKey:@"diffieHellmanGroup"];
+	[coder encodeInt32:_lifetimeMinutes forKey:@"lifetimeMinutes"];
+}
+
+- (id)copyWithZone:(NSZone *)zone
+{
+	NEVPNIKEv2SecurityAssociationParameters *copy = [[NEVPNIKEv2SecurityAssociationParameters allocWithZone:zone] init];
+	copy.encryptionAlgorithm = _encryptionAlgorithm;
+	copy.integrityAlgorithm = _integrityAlgorithm;
+	copy.diffieHellmanGroup = _diffieHellmanGroup;
+	copy.lifetimeMinutes = _lifetimeMinutes;
+	return copy;
+}
+
+@end
+
+@implementation NEVPNProtocolIKEv2
+
+- (instancetype)init
+{
+	if (!(self = [super init]))
+		return nil;
+	_deadPeerDetectionRate = NEVPNIKEv2DeadPeerDetectionRateMedium;
+	_certificateType = NEVPNIKEv2CertificateTypeRSA;
+	_IKESecurityAssociationParameters = [[NEVPNIKEv2SecurityAssociationParameters alloc] init];
+	_childSecurityAssociationParameters = [[NEVPNIKEv2SecurityAssociationParameters alloc] init];
+	_childSecurityAssociationParameters.lifetimeMinutes = 30;
+	return self;
+}
+
+- (instancetype)initWithCoder:(NSCoder *)coder
+{
+	if (!(self = [super initWithCoder:coder]))
+		return nil;
+	_deadPeerDetectionRate = [coder decodeIntegerForKey:@"deadPeerDetectionRate"];
+	_serverCertificateIssuerCommonName = [[coder decodeObjectOfClass:[NSString class] forKey:@"serverCertificateIssuerCommonName"] copy];
+	_serverCertificateCommonName = [[coder decodeObjectOfClass:[NSString class] forKey:@"serverCertificateCommonName"] copy];
+	_certificateType = [coder decodeIntegerForKey:@"certificateType"];
+	_useConfigurationAttributeInternalIPSubnet = [coder decodeBoolForKey:@"useConfigurationAttributeInternalIPSubnet"];
+	_IKESecurityAssociationParameters = [coder decodeObjectOfClass:[NEVPNIKEv2SecurityAssociationParameters class] forKey:@"IKESecurityAssociationParameters"]
+		?: [[NEVPNIKEv2SecurityAssociationParameters alloc] init];
+	_childSecurityAssociationParameters = [coder decodeObjectOfClass:[NEVPNIKEv2SecurityAssociationParameters class] forKey:@"childSecurityAssociationParameters"];
+	if (!_childSecurityAssociationParameters) {
+		_childSecurityAssociationParameters = [[NEVPNIKEv2SecurityAssociationParameters alloc] init];
+		_childSecurityAssociationParameters.lifetimeMinutes = 30;
+	}
+	_disableMOBIKE = [coder decodeBoolForKey:@"disableMOBIKE"];
+	_disableRedirect = [coder decodeBoolForKey:@"disableRedirect"];
+	_enablePFS = [coder decodeBoolForKey:@"enablePFS"];
+	_enableRevocationCheck = [coder decodeBoolForKey:@"enableRevocationCheck"];
+	_strictRevocationCheck = [coder decodeBoolForKey:@"strictRevocationCheck"];
+	_enableFallback = [coder decodeBoolForKey:@"enableFallback"];
+	_mtu = (NSUInteger)[coder decodeIntegerForKey:@"mtu"];
+	return self;
+}
+
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+	[super encodeWithCoder:coder];
+	[coder encodeInteger:_deadPeerDetectionRate forKey:@"deadPeerDetectionRate"];
+	[coder encodeObject:_serverCertificateIssuerCommonName forKey:@"serverCertificateIssuerCommonName"];
+	[coder encodeObject:_serverCertificateCommonName forKey:@"serverCertificateCommonName"];
+	[coder encodeInteger:_certificateType forKey:@"certificateType"];
+	[coder encodeBool:_useConfigurationAttributeInternalIPSubnet forKey:@"useConfigurationAttributeInternalIPSubnet"];
+	[coder encodeObject:_IKESecurityAssociationParameters forKey:@"IKESecurityAssociationParameters"];
+	[coder encodeObject:_childSecurityAssociationParameters forKey:@"childSecurityAssociationParameters"];
+	[coder encodeBool:_disableMOBIKE forKey:@"disableMOBIKE"];
+	[coder encodeBool:_disableRedirect forKey:@"disableRedirect"];
+	[coder encodeBool:_enablePFS forKey:@"enablePFS"];
+	[coder encodeBool:_enableRevocationCheck forKey:@"enableRevocationCheck"];
+	[coder encodeBool:_strictRevocationCheck forKey:@"strictRevocationCheck"];
+	[coder encodeBool:_enableFallback forKey:@"enableFallback"];
+	[coder encodeInteger:(NSInteger)_mtu forKey:@"mtu"];
+}
+
+- (id)copyWithZone:(NSZone *)zone
+{
+	NEVPNProtocolIKEv2 *copy = [super copyWithZone:zone];
+	copy.deadPeerDetectionRate = _deadPeerDetectionRate;
+	copy.serverCertificateIssuerCommonName = _serverCertificateIssuerCommonName;
+	copy.serverCertificateCommonName = _serverCertificateCommonName;
+	copy.certificateType = _certificateType;
+	copy.useConfigurationAttributeInternalIPSubnet = _useConfigurationAttributeInternalIPSubnet;
+	copy->_IKESecurityAssociationParameters = [_IKESecurityAssociationParameters copyWithZone:zone];
+	copy->_childSecurityAssociationParameters = [_childSecurityAssociationParameters copyWithZone:zone];
+	copy.disableMOBIKE = _disableMOBIKE;
+	copy.disableRedirect = _disableRedirect;
+	copy.enablePFS = _enablePFS;
+	copy.enableRevocationCheck = _enableRevocationCheck;
+	copy.strictRevocationCheck = _strictRevocationCheck;
+	copy.enableFallback = _enableFallback;
+	copy.mtu = _mtu;
+	return copy;
+}
+
+@end
