@@ -22,6 +22,23 @@
 
 @implementation MKCircleRenderer
 
+- (instancetype)initWithCircle:(MKCircle *)circle
+{
+    return [self initWithOverlay:circle];
+}
+
+- (MKCircle *)circle
+{
+    return (MKCircle *)self.overlay;
+}
+
+- (void)createPath
+{
+    CGPathRef path = CGPathCreateWithEllipseInRect([self rectForMapRect:self.circle.boundingMapRect], NULL);
+    self.path = path;
+    CGPathRelease(path);
+}
+
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);

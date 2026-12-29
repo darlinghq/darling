@@ -152,8 +152,8 @@ static CTabHandle tableFromResource(short ctID)
 	const unsigned char *data = (const unsigned char *) *res;
 	if (size < 8)
 		return NULL;
-	int entries = ((data[6] << 8) | data[7]) + 1;
-	if (entries < 1 || size < 8 + (long) entries * 8)
+	int entries = (short) ((data[6] << 8) | data[7]) + 1; // 0 for a table with no entries, ctSize -1
+	if (entries < 0 || size < 8 + (long) entries * 8)
 		return NULL;
 	CTabHandle t = newTable((short) entries);
 	if (!t)

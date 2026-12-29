@@ -971,6 +971,7 @@ OSErr PBDTResetSync(DTPBPtr paramBlock);
 OSErr HGetVol(StringPtr volName, FSVolumeRefNum* vRefNum, SInt32* dirID);
 OSErr HSetVol(ConstStr63Param volName, FSVolumeRefNum vRefNum, SInt32 dirID);
 OSErr FlushVol(ConstStr63Param volName, FSVolumeRefNum vRefNum);
+OSErr UnmountVol(ConstStr63Param volName, FSVolumeRefNum vRefNum);
 OSErr HOpen(FSVolumeRefNum vRefNum, SInt32 dirID, ConstStr255Param fileName, SInt8 permission, FSIORefNum* refNum);
 OSErr HOpenDF(FSVolumeRefNum vRefNum, SInt32 dirID, ConstStr255Param fileName, SInt8 permission, FSIORefNum* refNum);
 OSErr HOpenRF(FSVolumeRefNum vRefNum, SInt32 dirID, ConstStr255Param fileName, SInt8 permission, FSIORefNum* refNum);

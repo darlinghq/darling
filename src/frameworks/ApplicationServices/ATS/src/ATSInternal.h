@@ -18,5 +18,7 @@ ATS_HIDDEN CTFontDescriptorRef ATSFontDescriptorFromID(ATSUFontID id);
 ATS_HIDDEN ATSUFontID ATSFontIDFromCTFont(CTFontRef font);
 // A name of the font as a CFString (retained for the caller): one of the kFont...Name codes, or NULL
 ATS_HIDDEN CFStringRef ATSFontCopyNameString(ATSUFontID id, FontNameCode code);
+// Whether the font has the feature type and takes one selector of it at a time
+ATS_HIDDEN Boolean ATSFontFeatureIsExclusive(ATSUFontID id, ATSUFontFeatureType type);
 
 #endif

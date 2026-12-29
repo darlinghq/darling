@@ -44,6 +44,9 @@ static double now_ms(void)
 	return tv.tv_sec * 1000.0 + tv.tv_usec / 1000.0;
 }
 
+// what becomes of the sound once it plays
+enum { rateKept = 0, rateDoubled = 2, rateStoppedThenReplaced = -1 };
+
 static double playUntilIdle(SndChannelPtr chan, int rateAfterStart)
 {
 	const int rate = 22050, frames = rate * 2; // two seconds of 8-bit mono silence
@@ -62,7 +65,14 @@ static double playUntilIdle(SndChannelPtr chan, int rateAfterStart)
 	play.cmd = bufferCmd; play.param1 = 0; play.param2 = (SInt32) (intptr_t) h;
 	start = now_ms();
 	CHECK(SndDoCommand(chan, &play, 0) == noErr);
-	if (rateAfterStart != 0) {
+	if (rateAfterStart == rateStoppedThenReplaced) {
+		// a rate of 0 stops the sound that is playing, not the sound that takes its place
+		usleep(200 * 1000);
+		change.cmd = rateCmd; change.param1 = 0; change.param2 = 0;
+		CHECK(SndDoImmediate(chan, &change) == noErr);
+		start = now_ms();
+		CHECK(SndDoImmediate(chan, &play) == noErr);
+	} else if (rateAfterStart != rateKept) {
 		SInt32 current = 0;
 		SndCommand get = { getRateCmd, 0, (SInt32) (intptr_t) &current };
 		CHECK(SndDoImmediate(chan, &get) == noErr);
@@ -119,6 +129,18 @@ int main(void)
 	fast = playUntilIdle(chan, 2);
 	CHECK(normal > 1700 && normal < 3500);
 	CHECK(fast > 700 && fast < normal * 0.75);
+
+	// with the last sound over, a rate of 0 has nothing to stop: the next sound plays
+	{
+		SndCommand stop = { rateCmd, 0, 0 };
+		double later, replaced;
+		usleep(300 * 1000);
+		CHECK(SndDoImmediate(chan, &stop) == noErr);
+		later = playUntilIdle(chan, rateKept);
+		CHECK(later > 1700 && later < 3500);
+		replaced = playUntilIdle(chan, rateStoppedThenReplaced);
+		CHECK(replaced > 1700 && replaced < 3500);
+	}
 
 	// the rate multiplier: 1.0 until set, read back as set, applied to the next sound (which then plays in about half the time)
 	{

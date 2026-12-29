@@ -22,6 +22,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 #import <AppKit/NSParagraphStyle.h>
 #import <AppKit/NSTextTab.h>
+#import "NSParagraphStyle-Private.h"
 
 NSTextTabOptionKey NSTabColumnTerminatorsAttributeName =
         @"NSTabColumnTerminatorsAttributeName";
@@ -111,7 +112,7 @@ NSTextTabOptionKey NSTabColumnTerminatorsAttributeName =
                         type == NSCenterTabStopType ? NSTextAlignmentCenter :
                         type == NSDecimalTabStopType ? NSTextAlignmentNatural : NSTextAlignmentLeft;
             if ([aDecoder containsValueForKey: @"NSTextAlignment"])
-                alignment = [aDecoder decodeIntegerForKey: @"NSTextAlignment"];
+                alignment = UIFArchivedAlignment([aDecoder decodeIntegerForKey: @"NSTextAlignment"]);
             options = [aDecoder decodeObjectOfClasses: classes forKey: @"NSTabOptions"];
             if (options == nil && [aDecoder containsValueForKey: @"Options"])
                 options = [aDecoder decodeObjectOfClasses: classes forKey: @"Options"];
@@ -167,7 +168,7 @@ NSTextTabOptionKey NSTabColumnTerminatorsAttributeName =
     // type select the modern form. Evidence: public-API archives from macOS 26.7.3 (tier 2).
     // Test: uifoundation_paragraph_style_coding.
     if (alignmentForm) {
-        [aCoder encodeInteger: _alignment forKey: @"NSTextAlignment"];
+        [aCoder encodeInteger: UIFArchivedAlignment(_alignment) forKey: @"NSTextAlignment"];
         [aCoder encodeObject: _options forKey: @"NSTabOptions"];
     }
 }

@@ -23,6 +23,25 @@ void *classic_NewCWindow(void *storage, void *bounds, void *title, uint8_t visib
 void *classic_GetNewCWindow(int16_t id, void *storage, void *behind);
 void classic_CloseWindow(void *window);
 void classic_DisposeWindow(void *window);
+/* The environment of the trap that the window layer was last given (classic_windows_set_environment), NULL before that */
+struct classic_glue_env;
+const struct classic_glue_env *classic_windows_env(void);
+/* The Dialog Manager calls that also take a dialog record the program made itself in its window's storage */
+void classic_GetDialogItem(void *dialog, int16_t item, void *type, void *handle, void *box);
+/* GetStdFilterProc: the 68k program gets the address of a stub that the run loop serves with Darling's StdFilterProc, which the program
+   may hand to ModalDialog or call from a filter procedure of its own. The address is set by classic_run. */
+void classic_dialogs_set_std_filter(uint32_t address);
+int16_t classic_GetStdFilterProc(void *proc);
+uint8_t classic_StdFilterProc(void *dialog, void *event, void *hit);
+void classic_UpdateDialog(void *dialog, void *region);
+void classic_SetDialogItem(void *dialog, int16_t number, int16_t type, void *item, void *box, uint32_t raw_item);
+void classic_HideDialogItem(void *dialog, int16_t number);
+void classic_ShowDialogItem(void *dialog, int16_t number);
+void classic_SelectDialogItemText(void *dialog, int16_t number, int16_t start, int16_t end);
+void classic_DrawDialog(void *dialog);
+uint8_t classic_IsDialogEvent(const void *event);
+uint8_t classic_DialogSelect(const void *event, void *dialog, void *hit);
+int16_t classic_FindDialogItem(void *dialog, uint32_t point);
 uint8_t classic_GetNextEvent(int16_t mask, void *event);
 uint8_t classic_WaitNextEvent(int16_t mask, void *event, int32_t sleep, void *mouse_rgn);
 /* The built-in desk host performs the application's SystemEvent/SystemClick sequence itself. */
@@ -41,6 +60,22 @@ void classic_GetWMgrPort(void *port_out);
 /* GetCWMgrPort: the same port, as the colour port the Window Manager has */
 void classic_GetCWMgrPort(void *port_out);
 /* Around each trap on the classic screen: the screen's block and the windows' buffers follow each other (classic_windows.c) */
+/* The run loop tells what the application's thread did between two polls for events: the instructions its engine ran, and that it ran a
+   trap that is not idle_neutral (classic_glue.h) */
+void classic_program_ran(uint32_t instructions);
+void classic_program_worked(void);
+/* Around each run of the application's thread on the engine: a second one inside the first is a callback, in which no call waits */
+void classic_program_enter(void);
+void classic_program_leave(void);
+/* Button and its siblings (trap-status.tsv fn=): classic_events.h's calls, with the wait of a program that only asks */
+uint8_t classic_Button(void);
+uint8_t classic_StillDown(void);
+uint8_t classic_WaitMouseUp(void);
+void classic_GetMouse(void *where);
+void classic_GetKeys(void *keys);
+uint8_t classic_EventAvail(int16_t mask, void *event);
+uint8_t classic_GetOSEvent(int16_t mask, void *event);
+uint8_t classic_OSEventAvail(int16_t mask, void *event);
 void classic_screen_before(void);
 void classic_screen_after(void);
 /* InitWindows: sets the low-memory global GrayRgn (the desktop region) */
