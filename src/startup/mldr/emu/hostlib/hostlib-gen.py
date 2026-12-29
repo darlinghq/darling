@@ -39,6 +39,8 @@ The .hostlib file has one directive per line ("#" starts a comment):
                                    with where a header has a Darwin branch, such as EGL's native types)
     import <file>                  the directives of another file (include, cflags, type, asis, hostowned, field, view), relative
                                    to this one: for libraries that share headers
+    proc <function>...             functions the library does not export but hands out by name (extension functions,
+                                   through eglGetProcAddress()): described too, from their prototypes
     include <header>               a header to parse, as #include takes it
     cflags <flags>                 for the parse
     source <C declaration>         added to the parse after the includes (a typedef for a type the headers only imply,
@@ -118,7 +120,7 @@ def die(msg):
 
 def read_config(path, cfg=None, imported=False):
     if cfg is None:
-        cfg = {"includes": [], "cflags": [], "fn": {}, "field": {}, "asis": [], "hostowned": [], "type": [], "view": {}, "library": None,
+        cfg = {"includes": [], "cflags": [], "fn": {}, "field": {}, "proc": [], "asis": [], "hostowned": [], "type": [], "view": {}, "library": None,
                "soname": None, "abi": {}, "source": [], "field_opt": set(),
                "darwin-arm64": False, "darwin-arm64-skip": [], "abi-arm64-skip": {}, "darwin-arm64-cflags": []}
     for n, line in enumerate(open(path), 1):
@@ -157,6 +159,8 @@ def read_config(path, cfg=None, imported=False):
         elif word == "include":
             if rest not in cfg["includes"]:
                 cfg["includes"].append(rest)
+        elif word == "proc":
+            cfg["proc"] += rest.split()
         elif word == "source":
             cfg["source"].append(rest)
         elif word == "cflags":
@@ -675,7 +679,10 @@ def main():
 
     f64, f32 = functions(tu64), functions(tu32)
     exported = sorted({f for soname in cfg["soname"].split() for f in exported_functions(soname)})
-    names = [n for n in exported if n in f64 and n in f32]
+    for n in cfg["proc"]:
+        if n not in f64 or n not in f32:
+            die("proc function %s has no prototype" % n)
+    names = [n for n in sorted(set(exported) | set(cfg["proc"])) if n in f64 and n in f32]
     for n in cfg["fn"]:
         if n not in names:
             die("annotated function %s is not an exported function with a prototype" % n)

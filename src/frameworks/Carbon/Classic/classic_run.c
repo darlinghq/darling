@@ -918,6 +918,7 @@ static int engine_held_by_me(struct run *r)
 
 static void engine_lock(struct run *r)
 {
+	CLASSIC_ZONE_NOT_HELD();
 	pthread_mutex_lock(&r->lock);
 	r->owner = pthread_self();
 	r->held = 1;
@@ -997,6 +998,7 @@ static void tstate_release(void *p)
 {
 	struct tstate *t = p;
 
+	CLASSIC_ZONE_NOT_HELD();  /* a thread that ended holding the zone's lock would leave every other waiting */
 	pthread_mutex_lock(&states_lock);
 	if (live_run != NULL && t->gen == live_run->gen) {
 		t->next = live_run->free_states;
@@ -2085,6 +2087,16 @@ static int serve_mm_import(struct run *r, struct tstate *t, const struct classic
 			cg_set_d(regs, 0, (uint16_t)classic_gestalt_new(env, c.a.args[0], c.a.args[1], target.proc_info));
 		break;
 	}
+	case CLASSIC_MM_STD_FILTER_PROC:
+		classic_mirror_before(&r->l->mirror);
+		if (env->host_leave)
+			env->host_leave(env->call_ctx);
+		result = classic_StdFilterProc(cg_ptr(env, c.a.args[0]), cg_ptr(env, c.a.args[1]), cg_ptr(env, c.a.args[2]));
+		if (env->host_enter)
+			env->host_enter(env->call_ctx);
+		classic_mirror_after(&r->l->mirror);
+		put_result(env, regs, &c.a, result);
+		break;
 	default:
 		if (st->index >= CLASSIC_MM_NAVIGATION_FIRST) {  /* the C frame: the result is in D0, the callee pops (GUESS C143) */
 			cg_set_d(regs, 0, call_import(r, st->index, &c.a));
@@ -2174,6 +2186,7 @@ static void run_app_term(struct run *r)
 /* The end of the process by ExitToShell: the quit, then exit. The one place that ends the process for a quit, so that no path skips the term. */
 static void quit_exit(struct run *r, int status)
 {
+	classic_reshandles_run_warnings(&r->l->mem);
 	run_app_term(r);
 	classic_driver_goodbye();
 	print_unserved(r);
@@ -2816,6 +2829,7 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 	loader_run = &r;
 	classic_resource_loader_install(resource_loader);
 	classic_callable_begin(&l->env);
+	classic_dialogs_set_std_filter(classic_stub_address(&l->img, l->img.import_first + CLASSIC_MM_STD_FILTER_PROC));
 	classic_dcmp_install();
 	route_mixed_mode(&r);
 	engine_lock(&r);

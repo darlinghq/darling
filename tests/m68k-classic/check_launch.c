@@ -12,6 +12,7 @@
 #include <unistd.h>
 
 #include "../../src/frameworks/Carbon/LaunchCFMApp/cfm_host_posix.h"
+#include "../../src/frameworks/Carbon/LaunchCFMApp/cfm_initblock.h"
 #include "../../src/frameworks/Carbon/LaunchCFMApp/cfm_main.h"
 #include "../ppc-cfm/cfm_tmp.h"
 #include "classic_gestalt.h"
@@ -37,7 +38,14 @@ enum { HIGH_HINT = 0x40000000u, LOW_HINT = 0x00200000u, HINT_STEP = 0x01000000u,
 
 static struct cfm_posix posix_state;
 static unsigned pef_calls;
-static uint32_t fake_pef_call(uint32_t tvect, uint32_t arg) { (void)tvect; (void)arg; pef_calls++; return 0; }
+static const uint8_t *init_block;
+static uint32_t fake_pef_call(uint32_t tvect, uint32_t arg)
+{
+	(void)tvect;
+	if (pef_calls++ == 0)
+		init_block = (const uint8_t *)(uintptr_t)arg;
+	return 0;
+}
 static int fake_open_lib(void *ctx, const char *p) { (void)ctx; return !strcmp(p, "/usr/lib/libSystem.B.dylib"); }
 static int fake_lookup(void *ctx, const char *p, const char *n, uint32_t *a) { (void)ctx; (void)p; *a = 0x5000; return !strcmp(n, "write"); }
 
@@ -141,9 +149,31 @@ static int16_t cc_Count1Resources(uint32_t type)
 	return count;
 }
 
+/* A synthetic data fork with a classic file specification. Both APIs receive host pointers. */
+static const char *disk_path;
+static const uint8_t disk_spec[70] = { 0xff, 0x9c, 0, 0, 0, 2, 8, 'e', 'm', 'b', 'e', 'd', 'd', 'e', 'd' };
+
+static int32_t make_ref(const uint8_t *path, void *ref, uint8_t *directory)
+{
+	(void)directory;
+	if (!disk_path || strcmp(disk_path, (const char *)path))
+		return -43;
+	memset(ref, 0x5a, 80);
+	return 0;
+}
+
+static int32_t catalog(const void *ref, uint32_t which, void *info, void *name, void *spec, void *parent)
+{
+	if (((const uint8_t *)ref)[79] != 0x5a || which || info || name || !spec || parent)
+		return -50;
+	memcpy(spec, disk_spec, sizeof disk_spec);
+	return 0;
+}
+
 static cfm_routine fake_find_routine(void *ctx, const char *name)
 {
 	static const struct { const char *n; cfm_routine fn; } tab[] = {
+		{ "FSPathMakeRef", (cfm_routine)make_ref }, { "FSGetCatalogInfo", (cfm_routine)catalog },
 		{ "MemError", (cfm_routine)cc_MemError }, { "LMSetMemErr", (cfm_routine)cc_LMSetMemErr }, { "ResError", (cfm_routine)cc_ResError },
 		{ "LMSetResErr", (cfm_routine)cc_LMSetResErr }, { "CurResFile", (cfm_routine)cc_CurResFile }, { "UseResFile", (cfm_routine)cc_UseResFile },
 		{ "CloseResFile", (cfm_routine)cc_CloseResFile }, { "SetResLoad", (cfm_routine)cc_SetResLoad }, { "LMGetResLoad", (cfm_routine)cc_LMGetResLoad },
@@ -273,7 +303,7 @@ static void check_m1_sources(const char *dir)
 static void new_host_at(struct cfm_host *h, uintptr_t hint)
 {
 	uint32_t addr;
-	memset(&cc, 0, sizeof cc); cc.res_load = 1; cc.cur_res = -1; cc.next_ref = 2; pef_calls = 0;
+	memset(&cc, 0, sizeof cc); cc.res_load = 1; cc.cur_res = -1; cc.next_ref = 2; pef_calls = 0; init_block = NULL;
 	cfm_posix_init(&posix_state, hint, fake_pef_call, h);
 	h->open_library = fake_open_lib; h->lookup = fake_lookup;
 	h->open_resource_file = fake_open_rsrc; h->open_system_resources = NULL;  /* these tests run the launcher without System resources */ h->find_routine = fake_find_routine;
@@ -561,6 +591,128 @@ static void check_edges(const char *app, const uint8_t *m1_rsrc, size_t m1_len)
 	(void)app;
 }
 
+/* A PowerPC PEF inside a longer data fork. Synthetic resource and PEF,
+   using Mac OS Runtime Architectures, chapter 1, Listings 1-2 and 1-3,
+   and Carbon Code Fragment Manager Reference, pp. 12-13, 18, 23. */
+static void check_embedded_pef(void)
+{
+	enum { OFFSET = 64, MEMBER_SIZE = 48 };
+	uint8_t data[OFFSET + FX_MAX + 16] = { 0 }, table[32 + 3 * MEMBER_SIZE] = { 0 }, fork[512];
+	uint8_t wrapped[MACBINARY_HEADER + sizeof data + 128 + sizeof fork + MACBINARY_TRAILER];
+	uint8_t *member = table + 32 + MEMBER_SIZE;
+	uint32_t length = (uint32_t)fixture_build("hello", data + OFFSET, FX_MAX);
+	struct ritem item = { CLASSIC_RES_CFRG, 0, table, sizeof table };
+	char path[TMP_PATH], side[TMP_PATH], bin[TMP_PATH];
+	struct cfm_host h;
+
+	tmp_write("embedded", data, OFFSET + length + 16, path);
+	classic_put16(table + 10, 1);
+	classic_put16(table + 30, 3);
+	for (unsigned i = 0; i < 3; i++) {
+		uint8_t *m = table + 32 + MEMBER_SIZE * i;
+		memcpy(m, "pwpc", 4);
+		m[22] = i == 0 ? 0 : 1;  /* library first, then two applications */
+		m[23] = 1;
+		classic_put16(m + 42, MEMBER_SIZE);
+	}
+	classic_put32(member + 24, OFFSET);
+	classic_put32(member + 28, length);
+	tmp_write("embedded.rsrc", fork, make_rsrc(fork, &item, 1), side);
+	new_host(&h);
+	CHECK("first data-fork application wins, with its resource file current",
+		run_main(path, &h) == 0 && pef_calls == 1 && cc.open_files == 1 && cc.cur_res != -1);
+	classic_put32(member + 28, 0);
+	overwrite_file(side, fork, make_rsrc(fork, &item, 1));
+	new_host(&h);
+	CHECK("zero length means through EOF", run_main(path, &h) == 0 && pef_calls == 1);
+	classic_put32(member + 28, 12);
+	overwrite_file(side, fork, make_rsrc(fork, &item, 1));
+	new_host(&h);
+	CHECK("the PEF parser cannot read beyond the declared member", run_main(path, &h) == 1 && !pef_calls);
+	classic_put32(member + 28, UINT32_MAX);
+	overwrite_file(side, fork, make_rsrc(fork, &item, 1));
+	new_host(&h);
+	CHECK("length cannot wrap past the end of the data fork", run_main(path, &h) == 1 && !pef_calls && said("data fork"));
+	classic_put32(member + 24, UINT32_MAX);
+	classic_put32(member + 28, 0);
+	overwrite_file(side, fork, make_rsrc(fork, &item, 1));
+	new_host(&h);
+	CHECK("offset must precede EOF", run_main(path, &h) == 1 && !pef_calls && said("data fork"));
+	classic_put32(member + 24, 0);
+	overwrite_file(side, fork, make_rsrc(fork, &item, 1));
+	new_host(&h);
+	CHECK("a non-PEF range is rejected", run_main(path, &h) == 1 && !pef_calls && said("PowerPC PEF"));
+
+	/* cfrg 0 decides also when the data fork starts with a container: here that one is not the application */
+	{
+		enum { SECOND = 2048 };
+		uint8_t fat[SECOND + FX_MAX] = { 0 };
+		uint32_t second = (uint32_t)fixture_build("hello", fat + SECOND, FX_MAX);
+		char fat_path[TMP_PATH], fat_side[TMP_PATH];
+
+		fixture_build("init-fails", fat, SECOND);
+
+		tmp_write("fat", fat, SECOND + second, fat_path);
+		classic_put32(member + 24, SECOND);
+		classic_put32(member + 28, second);
+		tmp_write("fat.rsrc", fork, make_rsrc(fork, &item, 1), fat_side);
+		new_host(&h);
+		CHECK("a leading PEF gives way to the fragment cfrg 0 names", run_main(fat_path, &h) == 0 && pef_calls == 1);
+		member[7] = 1;  /* an update is no application: the next member is taken, which names the second container */
+		classic_put32(member + 24, 0);
+		classic_put32(member + 28, 0);
+		classic_put32(member + MEMBER_SIZE + 24, SECOND);
+		overwrite_file(fat_side, fork, make_rsrc(fork, &item, 1));
+		new_host(&h);
+		CHECK("an update member is passed over", run_main(fat_path, &h) == 0 && pef_calls == 1);
+		member[7] = 0;
+		classic_put32(member + MEMBER_SIZE + 24, 0);
+	}
+
+	length = (uint32_t)fixture_build("lifecycle", data + OFFSET, FX_MAX);
+	classic_put32(member + 24, OFFSET);
+	classic_put32(member + 28, length);
+	overwrite_file(path, data, OFFSET + length + 16);
+	overwrite_file(side, fork, make_rsrc(fork, &item, 1));
+	disk_path = path;
+	new_host(&h);
+	CHECK("the embedded application's initializer runs", run_main(path, &h) == 0 && pef_calls == 2);
+	CHECK("the disk locator gives the original file, offset and length", init_block && classic_get32(init_block + 12) == 1
+		&& classic_get32(init_block + 20) == OFFSET && classic_get32(init_block + 24) == length
+		&& classic_get32(init_block + 16) == (uint32_t)(uintptr_t)init_block + CFM_INIT_BLOCK_AREA
+		&& !memcmp(init_block + CFM_INIT_BLOCK_AREA, disk_spec, sizeof disk_spec));
+	cfm_posix_run_term();
+	/* a file that is one container, with no cfrg 0, is a disk fragment too */
+	{
+		char bare[TMP_PATH];
+		uint32_t n = (uint32_t)fixture_build("lifecycle", data, FX_MAX);
+
+		tmp_write("bare", data, n, bare);
+		disk_path = bare;
+		new_host(&h);
+		CHECK("the whole data fork has a disk locator from offset 0", run_main(bare, &h) == 0 && init_block
+			&& classic_get32(init_block + 12) == 1 && classic_get32(init_block + 20) == 0 && classic_get32(init_block + 24) == n);
+		cfm_posix_run_term();
+		memcpy(data, "SVCT", 4);
+		memset(data + 4, 0, OFFSET - 4);
+		fixture_build("lifecycle", data + OFFSET, FX_MAX);
+	}
+	disk_path = NULL;
+	new_host(&h);
+	CHECK("a file without an FSSpec keeps its memory locator", run_main(path, &h) == 0 && init_block
+		&& classic_get32(init_block + 12) == 0 && classic_get32(init_block + 20) == length);
+	cfm_posix_run_term();
+
+	size_t fork_length = make_rsrc(fork, &item, 1);
+	tmp_write("embedded.bin", wrapped, tmp_macbinary_forked(wrapped, data, OFFSET + length + 16, fork, fork_length), bin);
+	new_host(&h);
+	CHECK("MacBinary offsets are relative to the unwrapped data fork",
+		run_main(bin, &h) == 0 && pef_calls == 2 && cc.open_files == 1 && cc.cur_res != -1);
+	CHECK("the init block describes only the selected PEF", init_block && classic_get32(init_block + 20) == length &&
+		!memcmp((const void *)(uintptr_t)classic_get32(init_block + 16), data + OFFSET, length));
+	cfm_posix_run_term();
+}
+
 int main(int argc, char **argv)
 {
 	uint8_t m1_rsrc[2048], pef[FX_MAX], wrapped[MACBINARY_HEADER + 2048 + 128 + MACBINARY_TRAILER], aux[512];
@@ -579,6 +731,7 @@ int main(int argc, char **argv)
 		return failures != 0;
 	}
 	tmp_init("classic_launch");
+	check_embedded_pef();
 	setenv("TMPDIR", tmp_dir, 1);
 	tmp_write("m1", NULL, 0, app); tmp_write("m1.rsrc", m1_rsrc, m1_len, sidecar);
 	check_m1_launch(app);

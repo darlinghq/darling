@@ -423,7 +423,11 @@ int emu_dlsym32_marshal_call_ptrs(const void* fn, const char* sym_name, const ch
 		emu_host_call_add(&call, false, (uintptr_t)proc_name);
 		const struct emu_aapcs64_ret ret = emu_host_call_run(&call, fn);
 		const char* target_sig = ret.x0 ? emu_dlsym32_lookup_sig(proc_name) : NULL;
-		if (ret.x0 && wrap_proc && emu_dlsym32_gl_thunk_find(proc_name))
+		// A GL function with a thunk, and an EGL function that a library description covers
+		const struct emu_hl_library* egl_lib = NULL;
+		if (ret.x0 && wrap_proc && (emu_dlsym32_gl_thunk_find(proc_name)
+		    || (!target_sig && strncmp(proc_name, "egl", 3) == 0
+		        && emu_hl_find_provider(proc_name, (void*)(uintptr_t)ret.x0, &egl_lib))))
 			st->eax = emu_dlsym32_wrap((void*)(uintptr_t)ret.x0, proc_name, NULL, 0);
 		else
 			st->eax = (target_sig && wrap_proc) ? wrap_proc((void*)(uintptr_t)ret.x0, proc_name, target_sig) : 0;

@@ -37,12 +37,19 @@ struct Variation {
 	Fixed value;
 };
 
+struct Feature {
+	ATSUFontFeatureType type;
+	ATSUFontFeatureSelector selector;
+};
+
 struct OpaqueATSUStyle {
 	uint32_t magic;
 	struct AttributeSet attributes;
 	struct Variation *variations;
 	size_t variationCount;
 	URefCon refCon;
+	struct Feature *features;   // those set, in the order of type and selector
+	size_t featureCount;
 };
 
 struct Run {
@@ -229,6 +236,70 @@ static Boolean validStyleTag(ATSUAttributeTag t) { return isStyleTag(t); }
 static Boolean validLayoutTag(ATSUAttributeTag t) { return isLayoutTag(t, true); }
 static Boolean validLineTag(ATSUAttributeTag t) { return isLayoutTag(t, false); }
 
+// ---------------------------------------------------------------- font features of a style
+// QUIRK: how the functions on whole styles treat font features is not what the ATSUI Reference says for all of them:
+// ATSUCopyAttributes replaces the destination's features with the source's; ATSUOverwriteAttributes leaves them alone;
+// ATSUUnderwriteAttributes replaces them with the source's when the source has any. Features are listed in the order of
+// type and selector. Evidence: black-box observation on Mac OS X 10.14.4 (i386, tier 2) with a font made for it.
+// Test: tests/src/atsui_font_features.c (quirk_copies_of_features)
+
+static size_t featureFind(const struct OpaqueATSUStyle *s, struct Feature f)
+{
+	size_t i = 0;
+	while (i < s->featureCount && (s->features[i].type != f.type || s->features[i].selector != f.selector))
+		i++;
+	return i;
+}
+
+static void featureRemoveAt(struct OpaqueATSUStyle *s, size_t i)
+{
+	memmove(&s->features[i], &s->features[i + 1], (s->featureCount - i - 1) * sizeof(struct Feature));
+	s->featureCount--;
+}
+
+// QUIRK: a setting takes the place of those it rules out: the selector that switches it the other way (selectors pair up,
+// an even one and the odd one after it), and every selector of its type when the style's font, at the time of the call,
+// takes one of the type at a time. Not documented. Evidence: black-box observation on Mac OS X 10.14.4 (tier 2).
+// Test: tests/src/atsui_font_features.c (quirk_settings_that_replace_others)
+static OSStatus featurePut(struct OpaqueATSUStyle *s, struct Feature f)
+{
+	ATSUFontID font = kATSUInvalidFontID;
+	const struct Attribute *a = setFind(&s->attributes, kATSUFontTag);
+	if (a && a->size == sizeof(font))
+		memcpy(&font, a->data, sizeof(font));
+	Boolean exclusive = font && ATSFontFeatureIsExclusive(font, f.type);
+	for (size_t i = s->featureCount; i-- > 0;)
+		if (s->features[i].type == f.type && (exclusive || (s->features[i].selector | 1) == (f.selector | 1)))
+			featureRemoveAt(s, i);
+	struct Feature *grown = realloc(s->features, (s->featureCount + 1) * sizeof(struct Feature));
+	if (!grown)
+		return memFullErr;
+	s->features = grown;
+	size_t at = 0;
+	while (at < s->featureCount && (grown[at].type < f.type || (grown[at].type == f.type && grown[at].selector < f.selector)))
+		at++;
+	memmove(&grown[at + 1], &grown[at], (s->featureCount - at) * sizeof(struct Feature));
+	grown[at] = f;
+	s->featureCount++;
+	return noErr;
+}
+
+// The features of dst become those of src, as they are.
+static OSStatus replaceFeatures(struct OpaqueATSUStyle *dst, const struct OpaqueATSUStyle *src)
+{
+	struct Feature *copy = NULL;
+	if (src->featureCount) {
+		copy = malloc(src->featureCount * sizeof(struct Feature));
+		if (!copy)
+			return memFullErr;
+		memcpy(copy, src->features, src->featureCount * sizeof(struct Feature));
+	}
+	free(dst->features);
+	dst->features = copy;
+	dst->featureCount = src->featureCount;
+	return noErr;
+}
+
 // ---------------------------------------------------------------- styles
 
 static struct OpaqueATSUStyle *styleOf(ATSUStyle s)
@@ -280,6 +351,8 @@ OSStatus ATSUCreateAndCopyStyle(ATSUStyle iStyle, ATSUStyle *oStyle)
 		status = setCopy(&copy->attributes, &src->attributes);
 		if (status == noErr)
 			status = copyVariations(copy, src);
+		if (status == noErr)
+			status = replaceFeatures(copy, src);
 		if (status != noErr)
 			ATSUDisposeStyle(copy);
 		else
@@ -295,6 +368,7 @@ OSStatus ATSUDisposeStyle(ATSUStyle iStyle)
 		return kATSUInvalidStyleErr;
 	setFree(&s->attributes);
 	free(s->variations);
+	free(s->features);
 	s->magic = 0;
 	free(s);
 	return noErr;
@@ -309,6 +383,9 @@ OSStatus ATSUClearStyle(ATSUStyle iStyle)
 	free(s->variations);
 	s->variations = NULL;
 	s->variationCount = 0;
+	free(s->features);
+	s->features = NULL;
+	s->featureCount = 0;
 	return noErr;
 }
 
@@ -362,6 +439,10 @@ OSStatus ATSUClearAttributes(ATSUStyle iStyle, ItemCount iTagCount, const ATSUAt
 	struct OpaqueATSUStyle *s = styleOf(iStyle);
 	if (!s)
 		return kATSUInvalidStyleErr;
+	if (iTagCount == kATSUClearAll) {
+		setFree(&s->attributes);
+		return noErr;
+	}
 	if (iTagCount > 0 && !iTag)
 		return paramErr;
 	for (ItemCount i = 0; i < iTagCount; i++)
@@ -397,6 +478,8 @@ OSStatus ATSUCopyAttributes(ATSUStyle iSourceStyle, ATSUStyle iDestinationStyle)
 		return noErr;
 	ATSUClearStyle(dst);
 	OSStatus status = setCopy(&dst->attributes, &src->attributes);
+	if (status == noErr)
+		status = replaceFeatures(dst, src);
 	return status == noErr ? copyVariations(dst, src) : status;
 }
 
@@ -416,6 +499,11 @@ OSStatus ATSUUnderwriteAttributes(ATSUStyle iSourceStyle, ATSUStyle iDestination
 	struct OpaqueATSUStyle *src = styleOf(iSourceStyle), *dst = styleOf(iDestinationStyle);
 	if (!src || !dst)
 		return kATSUInvalidStyleErr;
+	if (src->featureCount) {
+		OSStatus status = replaceFeatures(dst, src);
+		if (status != noErr)
+			return status;
+	}
 	for (size_t i = 0; i < src->attributes.count; i++)
 		if (!setFind(&dst->attributes, src->attributes.items[i].tag)) {
 			OSStatus status = setPut(&dst->attributes, src->attributes.items[i].tag, src->attributes.items[i].size, src->attributes.items[i].data);
@@ -427,7 +515,7 @@ OSStatus ATSUUnderwriteAttributes(ATSUStyle iSourceStyle, ATSUStyle iDestination
 		for (size_t k = 0; k < dst->variationCount; k++)
 			has = has || dst->variations[k].axis == src->variations[i].axis;
 		if (!has) {
-			struct OpaqueATSUStyle one = {kStyleMagic, {NULL, 0}, &src->variations[i], 1};
+			struct OpaqueATSUStyle one = {kStyleMagic, {NULL, 0}, &src->variations[i], 1, 0, NULL, 0};
 			OSStatus status = copyVariations(dst, &one);
 			if (status != noErr)
 				return status;
@@ -436,25 +524,36 @@ OSStatus ATSUUnderwriteAttributes(ATSUStyle iSourceStyle, ATSUStyle iDestination
 	return noErr;
 }
 
-OSStatus ATSUCompareStyles(ATSUStyle iFirstStyle, ATSUStyle iSecondStyle, Boolean *oEqual)
+// Whether every setting of b is one of a: attributes, font variations and font features alike
+static Boolean styleContains(const struct OpaqueATSUStyle *a, const struct OpaqueATSUStyle *b)
+{
+	for (size_t i = 0; i < b->attributes.count; i++) {
+		const struct Attribute *wanted = &b->attributes.items[i], *other = setFind(&a->attributes, wanted->tag);
+		if (!other || other->size != wanted->size || memcmp(other->data, wanted->data, other->size) != 0)
+			return false;
+	}
+	for (size_t i = 0; i < b->variationCount; i++) {
+		Boolean found = false;
+		for (size_t k = 0; k < a->variationCount; k++)
+			found = found || (a->variations[k].axis == b->variations[i].axis && a->variations[k].value == b->variations[i].value);
+		if (!found)
+			return false;
+	}
+	for (size_t i = 0; i < b->featureCount; i++)
+		if (featureFind(a, b->features[i]) == a->featureCount)
+			return false;
+	return true;
+}
+
+OSStatus ATSUCompareStyles(ATSUStyle iFirstStyle, ATSUStyle iSecondStyle, ATSUStyleComparison *oComparison)
 {
 	struct OpaqueATSUStyle *a = styleOf(iFirstStyle), *b = styleOf(iSecondStyle);
 	if (!a || !b)
 		return kATSUInvalidStyleErr;
-	if (!oEqual)
+	if (!oComparison)
 		return paramErr;
-	Boolean equal = a->attributes.count == b->attributes.count && a->variationCount == b->variationCount;
-	for (size_t i = 0; equal && i < a->attributes.count; i++) {
-		const struct Attribute *other = setFind(&b->attributes, a->attributes.items[i].tag);
-		equal = other && other->size == a->attributes.items[i].size && memcmp(other->data, a->attributes.items[i].data, other->size) == 0;
-	}
-	for (size_t i = 0; equal && i < a->variationCount; i++) {
-		Boolean found = false;
-		for (size_t k = 0; k < b->variationCount; k++)
-			found = found || (b->variations[k].axis == a->variations[i].axis && b->variations[k].value == a->variations[i].value);
-		equal = found;
-	}
-	*oEqual = equal;
+	Boolean first = styleContains(a, b), second = styleContains(b, a);
+	*oComparison = first && second ? kATSUStyleEquals : (first ? kATSUStyleContains : (second ? kATSUStyleContainedBy : kATSUStyleUnequal));
 	return noErr;
 }
 
@@ -469,7 +568,7 @@ OSStatus ATSUSetVariations(ATSUStyle iStyle, ItemCount iVariationCount, const AT
 		return paramErr;
 	for (ItemCount i = 0; i < iVariationCount; i++) {
 		struct Variation v = {iAxes[i], iValue[i]};
-		struct OpaqueATSUStyle one = {kStyleMagic, {NULL, 0}, &v, 1};
+		struct OpaqueATSUStyle one = {kStyleMagic, {NULL, 0}, &v, 1, 0, NULL, 0};
 		OSStatus status = copyVariations(s, &one);
 		if (status != noErr)
 			return status;
@@ -538,6 +637,89 @@ OSStatus ATSUGetFontVariationValue(ATSUStyle iStyle, ATSUFontVariationAxis iFont
 				*oFontVariationValue = def;
 		}
 	return kATSUNotSetErr;
+}
+
+// ---------------------------------------------------------------- the font features a style has set
+// QUIRK: these five give paramErr for a NULL style, for an index past the last feature and for a call of
+// ATSUSetFontFeatures with no features. Not documented. Evidence: black-box observation on Mac OS X 10.14.4 (tier 2).
+// Test: tests/src/atsui_font_features.c (quirk_param_errors)
+
+static OSStatus checkStyle(struct OpaqueATSUStyle **s, ATSUStyle style)
+{
+	if (!style)
+		return paramErr;
+	*s = styleOf(style);
+	return *s ? noErr : kATSUInvalidStyleErr;
+}
+
+OSStatus ATSUSetFontFeatures(ATSUStyle iStyle, ItemCount iFeatureCount, const ATSUFontFeatureType iType[],
+		const ATSUFontFeatureSelector iSelector[])
+{
+	struct OpaqueATSUStyle *s;
+	OSStatus status = checkStyle(&s, iStyle);
+	if (status != noErr)
+		return status;
+	if (iFeatureCount == 0 || !iType || !iSelector)
+		return paramErr;
+	for (ItemCount i = 0; status == noErr && i < iFeatureCount; i++)
+		status = featurePut(s, (struct Feature) {iType[i], iSelector[i]});
+	return status;
+}
+
+OSStatus ATSUGetFontFeature(ATSUStyle iStyle, ItemCount iFeatureIndex, ATSUFontFeatureType *oFeatureType,
+		ATSUFontFeatureSelector *oFeatureSelector)
+{
+	struct OpaqueATSUStyle *s;
+	OSStatus status = checkStyle(&s, iStyle);
+	if (status != noErr)
+		return status;
+	if (iFeatureIndex >= s->featureCount)
+		return paramErr;
+	if (oFeatureType)
+		*oFeatureType = s->features[iFeatureIndex].type;
+	if (oFeatureSelector)
+		*oFeatureSelector = s->features[iFeatureIndex].selector;
+	return noErr;
+}
+
+OSStatus ATSUGetAllFontFeatures(ATSUStyle iStyle, ItemCount iMaximumFeatureCount, ATSUFontFeatureType oFeatureType[],
+		ATSUFontFeatureSelector oFeatureSelector[], ItemCount *oActualFeatureCount)
+{
+	struct OpaqueATSUStyle *s;
+	OSStatus status = checkStyle(&s, iStyle);
+	if (status != noErr)
+		return status;
+	for (size_t i = 0; i < s->featureCount && i < iMaximumFeatureCount; i++) {
+		if (oFeatureType)
+			oFeatureType[i] = s->features[i].type;
+		if (oFeatureSelector)
+			oFeatureSelector[i] = s->features[i].selector;
+	}
+	if (oActualFeatureCount)
+		*oActualFeatureCount = (ItemCount) s->featureCount;
+	return noErr;
+}
+
+// Clearing what is not set is no error. kATSUClearAll clears every feature.
+OSStatus ATSUClearFontFeatures(ATSUStyle iStyle, ItemCount iFeatureCount, const ATSUFontFeatureType iType[],
+		const ATSUFontFeatureSelector iSelector[])
+{
+	struct OpaqueATSUStyle *s;
+	OSStatus status = checkStyle(&s, iStyle);
+	if (status != noErr)
+		return status;
+	if (iFeatureCount == kATSUClearAll) {
+		s->featureCount = 0;
+		return noErr;
+	}
+	if (iFeatureCount > 0 && (!iType || !iSelector))
+		return paramErr;
+	for (ItemCount i = 0; i < iFeatureCount; i++) {
+		size_t at = featureFind(s, (struct Feature) {iType[i], iSelector[i]});
+		if (at < s->featureCount)
+			featureRemoveAt(s, at);
+	}
+	return noErr;
 }
 
 // ---------------------------------------------------------------- text layout objects
@@ -1118,6 +1300,43 @@ static Boolean fallbackAllowed(ATSUFontID font)
 	return allowed;
 }
 
+// The style's features as a descriptor for the font, or NULL.
+// QUIRK: the features of a style change the layout only for a font with a 'morx' or 'mort' table, though an OpenType
+// font lists features too. Not documented. Evidence: black-box observation of line widths on Mac OS X 10.14.4 (i386,
+// tier 2) with fonts made for it. Test: tests/src/atsui_font_features.c (quirk_opentype_font_ignores_features)
+static CTFontDescriptorRef copyFeatureSettings(CTFontRef font, ATSUStyle style)
+{
+	if (!font || !style || style->featureCount == 0)
+		return NULL;
+	CFDataRef table = CTFontCopyTable(font, kCTFontTableMorx, kCTFontTableOptionNoOptions);
+	if (!table)
+		table = CTFontCopyTable(font, kCTFontTableMort, kCTFontTableOptionNoOptions);
+	if (!table)
+		return NULL;
+	CFRelease(table);
+
+	CFMutableArrayRef settings = CFArrayCreateMutable(NULL, 0, &kCFTypeArrayCallBacks);
+	for (size_t i = 0; i < style->featureCount; i++) {
+		int type = style->features[i].type, selector = style->features[i].selector;
+		const void *keys[2] = { kCTFontFeatureTypeIdentifierKey, kCTFontFeatureSelectorIdentifierKey };
+		const void *values[2] = { CFNumberCreate(NULL, kCFNumberIntType, &type),
+				CFNumberCreate(NULL, kCFNumberIntType, &selector) };
+		CFDictionaryRef setting = CFDictionaryCreate(NULL, keys, values, 2, &kCFTypeDictionaryKeyCallBacks,
+				&kCFTypeDictionaryValueCallBacks);
+		CFArrayAppendValue(settings, setting);
+		CFRelease(setting);
+		CFRelease(values[0]);
+		CFRelease(values[1]);
+	}
+	const void *key = kCTFontFeatureSettingsAttribute, *value = settings;
+	CFDictionaryRef attributes = CFDictionaryCreate(NULL, &key, &value, 1, &kCFTypeDictionaryKeyCallBacks,
+			&kCFTypeDictionaryValueCallBacks);
+	CTFontDescriptorRef result = CTFontDescriptorCreateWithAttributes(attributes);
+	CFRelease(attributes);
+	CFRelease(settings);
+	return result;
+}
+
 static CTFontRef makeFont(ATSUStyle style)
 {
 	ATSUFontID id = kATSUInvalidFontID;
@@ -1152,6 +1371,15 @@ static CTFontRef makeFont(ATSUStyle style)
 			font = cascaded;
 		}
 		CFRelease(fallbacks);
+	}
+	CTFontDescriptorRef features = copyFeatureSettings(font, style);
+	if (features) {
+		CTFontRef featured = CTFontCreateCopyWithAttributes(font, points, NULL, features);
+		if (featured) {
+			CFRelease(font);
+			font = featured;
+		}
+		CFRelease(features);
 	}
 	return font;
 }
@@ -1672,7 +1900,7 @@ OSStatus ATSUStyleIsEmpty(ATSUStyle iStyle, Boolean *oIsClear)
 		return kATSUInvalidStyleErr;
 	if (!oIsClear)
 		return paramErr;
-	*oIsClear = s->attributes.count == 0 && s->variationCount == 0;
+	*oIsClear = s->attributes.count == 0 && s->variationCount == 0 && s->featureCount == 0;
 	return noErr;
 }
 
@@ -1814,6 +2042,19 @@ OSStatus ATSUGetContinuousAttributes(ATSUTextLayout iTextLayout, UniCharArrayOff
 		}
 		if (continuous) {
 			OSStatus status = setPut(&out->attributes, a->tag, a->size, a->data);
+			if (status != noErr)
+				return status;
+		}
+	}
+	for (size_t i = 0; i < base->featureCount; i++) {
+		Boolean continuous = true;
+		for (UniCharArrayOffset at = iOffset + 1; continuous && at < iOffset + iLength; at++) {
+			const struct Run *r = runAt(l, at);
+			const struct OpaqueATSUStyle *s = r ? styleOf(r->style) : NULL;
+			continuous = s && featureFind(s, base->features[i]) < s->featureCount;
+		}
+		if (continuous) {
+			OSStatus status = featurePut(out, base->features[i]);
 			if (status != noErr)
 				return status;
 		}

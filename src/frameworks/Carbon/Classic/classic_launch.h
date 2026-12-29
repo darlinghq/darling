@@ -45,7 +45,14 @@
    Manager, the mirror and the low-memory accessors point into it. */
 struct classic_cfm68k_app;
 
+/* Offset and length in the data fork, after any MacBinary header. Length zero means through EOF. */
+struct classic_ppc_range {
+	int found;
+	uint32_t offset, length;
+};
+
 struct classic_launch {
+	struct classic_ppc_range ppc;
 	enum classic_model model;
 	int16_t opened_res_ref;
 	const char *res_path;                   /* the application's path and file as classic_launch_prepare got them, which the caller keeps: where its resource fork is read from (cfm_resfork_read) */
@@ -97,8 +104,14 @@ void classic_launch_free(struct classic_launch *l);
 
 /* The hand-off of the launcher's front end (cfm_main): prepares the application and runs it to its end (classic_run.h) where the run
    loop is built in (LaunchCFMApp, CLASSIC_RUN_LOOP); the host tests, which do not link the engine, stop after the preparation with
-   CLASSIC_EXIT_RUN_LOOP_PENDING. Returns CLASSIC_LAUNCH_NOT_CLASSIC or an exit status. */
-int classic_launch(const char *path, const struct cfm_file *file, const struct cfm_host *host, FILE *err);
+   CLASSIC_EXIT_RUN_LOOP_PENDING. Returns CLASSIC_LAUNCH_NOT_CLASSIC or an exit status. The caller zeroes ppc. When declining a PowerPC
+   application, return its data-fork range there if present. */
+int classic_launch(const char *path, const struct cfm_file *file, const struct cfm_host *host, FILE *err,
+	struct classic_ppc_range *ppc);
+
+/* The same range for an application whose data fork starts with a PEF container: reads cfrg 0 of the current resource file, which the
+   caller has made the application's. Returns 0, or an exit status after saying on err what is wrong with the resource. */
+int classic_ppc_application(const char *path, const struct cfm_host *host, struct classic_ppc_range *ppc, FILE *err);
 
 /* The low-memory window of a PowerPC (PEF) application of the classic Toolbox, which reads the system's global variables at their
    fixed addresses: maps a backing store of CLASSIC_LOWMEM_SIZE bytes through host, fills it (CurApName from the base name of path,
