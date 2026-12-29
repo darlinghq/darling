@@ -748,6 +748,8 @@ if (COMPONENT_cli OR COMPONENT_dev_gui_common)
 	add_subdirectory(libCTGreenTeaLogger)
 	add_subdirectory(libspindump)
 	add_subdirectory(libLaunchServicesSupport)
+	add_subdirectory(libParallelCompression)
+	add_subdirectory(libAudioStatistics)
 	add_subdirectory(libSMC)
 	add_subdirectory(libtailspin)
 	add_subdirectory(libsystemstats)
@@ -946,6 +948,8 @@ if ((COMPONENT_jsc OR COMPONENT_webkit) AND (DARLING_ARCHS_64BIT OR NOT DARLING_
 	set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "jsc")
 
 	darling_add_unit(jsc external/WebKit/darling)
+	# Mac Catalyst binaries, such as Books, load JavaScriptCore at its /System/iOSSupport path.
+	darling_iossupport_alias(JavaScriptCore)
 endif()
 
 # The WebKit runner, the helper through which the proxy slices of WebKit.framework (i386, ppc) show

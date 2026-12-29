@@ -123,5 +123,4 @@ NAU_PAD_CLASS(NAValueThrottler, 40)
 @implementation NAValueThrottler @end
 #endif
 
-@implementation NAScheduler @end
 @implementation NAMutableTreeNode @end
