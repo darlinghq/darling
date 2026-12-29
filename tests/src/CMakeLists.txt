@@ -1957,6 +1957,17 @@ if (TARGET BiometricKit AND DARLING_ARCHS_64BIT)
 	endforeach()
 endif()
 
+# NetworkExtension personal VPN API (64-bit only)
+if (TARGET NetworkExtension AND DARLING_ARCHS_64BIT)
+	darling_guest_test(networkextension_vpn ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES NetworkExtension)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		if (TARGET networkextension_vpn_${arch})
+			target_include_directories(networkextension_vpn_${arch} PRIVATE
+				"${CMAKE_SOURCE_DIR}/src/frameworks/NetworkExtension/include")
+		endif()
+	endforeach()
+endif()
+
 # WritingTools minimal stub (LP64-only)
 if (TARGET WritingTools AND DARLING_ARCHS_64BIT)
 	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
