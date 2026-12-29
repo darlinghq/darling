@@ -188,7 +188,6 @@ static void unlink_block(struct classic_mem *m, struct classic_mem_block *b)
 static void *make(int32_t size, int clear, int handle, int sys)
 {
 	struct classic_mem *m = heap();
-	CLASSIC_ZONE_LOCKED(m->zone);
 	const struct classic_carbon *c = m->carbon;
 	struct classic_mem_block b = { .size = size, .sys = (uint8_t)(sys || in_sys_zone(m)) };
 
@@ -284,7 +283,6 @@ static int nil_handle(const void *h)
 void classic_HPurge(void *h)
 {
 	struct classic_mem *m = heap();
-	CLASSIC_ZONE_LOCKED(m->zone);
 
 	if (m->zone) {
 		classic_zone_set_flags(m->zone, guest(m, h), CLASSIC_FLAG_PURGEABLE, CLASSIC_FLAG_PURGEABLE);
@@ -302,7 +300,6 @@ void classic_HPurge(void *h)
 void classic_HNoPurge(void *h)
 {
 	struct classic_mem *m = heap();
-	CLASSIC_ZONE_LOCKED(m->zone);
 
 	if (m->zone) {
 		classic_zone_set_flags(m->zone, guest(m, h), CLASSIC_FLAG_PURGEABLE, 0);
@@ -320,7 +317,6 @@ void classic_HNoPurge(void *h)
 int8_t classic_HGetState(void *h)
 {
 	struct classic_mem *m = heap();
-	CLASSIC_ZONE_LOCKED(m->zone);
 	const struct classic_carbon *c = m->carbon;
 	int8_t state = 0;
 
@@ -343,7 +339,6 @@ int8_t classic_HGetState(void *h)
 void classic_HSetState(void *h, int8_t state)
 {
 	struct classic_mem *m = heap();
-	CLASSIC_ZONE_LOCKED(m->zone);
 	const struct classic_carbon *c = m->carbon;
 
 	if (m->zone) {
@@ -371,7 +366,6 @@ void classic_mem_set_dispose_notify(void (*notify)(void *handle))
 void classic_DisposeHandle(void *h)
 {
 	struct classic_mem *m = heap();
-	CLASSIC_ZONE_LOCKED(m->zone);
 
 	if (dispose_notify != NULL && h != NULL)
 		dispose_notify(h);
@@ -390,7 +384,6 @@ void classic_DisposeHandle(void *h)
 void classic_DisposePtr(void *p)
 {
 	struct classic_mem *m = heap();
-	CLASSIC_ZONE_LOCKED(m->zone);
 
 	p = own_block(p);
 
@@ -410,7 +403,6 @@ void classic_DisposePtr(void *p)
 void classic_ReleaseResource(void *h)
 {
 	struct classic_mem *m = heap();
-	CLASSIC_ZONE_LOCKED(m->zone);
 	const struct classic_carbon *c = m->carbon;
 
 	c->set_res_error(c->ctx, 0);
@@ -422,7 +414,6 @@ void classic_ReleaseResource(void *h)
 void classic_SetHandleSize(void *h, int32_t size)
 {
 	struct classic_mem *m = heap();
-	CLASSIC_ZONE_LOCKED(m->zone);
 	const struct classic_carbon *c = m->carbon;
 	struct classic_mem_block *b = classic_blocks_find(&m->blocks, h);
 	struct classic_mem_block cur;
@@ -463,7 +454,6 @@ void classic_SetHandleSize(void *h, int32_t size)
 static void change_block(void *h, int32_t size, void (*change)(const struct classic_carbon *, void *, int32_t))
 {
 	struct classic_mem *m = heap();
-	CLASSIC_ZONE_LOCKED(m->zone);
 	const struct classic_carbon *c = m->carbon;
 	struct classic_mem_block *b = classic_blocks_find(&m->blocks, h);
 	struct classic_mem_block cur;
@@ -510,7 +500,6 @@ static void carbon_empty(const struct classic_carbon *c, void *h, int32_t size)
 void classic_ReallocateHandle(void *h, int32_t size)
 {
 	struct classic_mem *m = heap();
-	CLASSIC_ZONE_LOCKED(m->zone);
 
 	if (m->zone) {
 		classic_zone_reallocate_handle(m->zone, guest(m, h), size);
@@ -528,7 +517,6 @@ void classic_ReallocateHandle(void *h, int32_t size)
 void classic_EmptyHandle(void *h)
 {
 	struct classic_mem *m = heap();
-	CLASSIC_ZONE_LOCKED(m->zone);
 
 	if (m->zone) {
 		classic_zone_empty_handle(m->zone, guest(m, h));
@@ -548,7 +536,6 @@ void classic_EmptyHandle(void *h)
 void *classic_GetZone(void)
 {
 	struct classic_mem *m = heap();
-	CLASSIC_ZONE_LOCKED(m->zone);
 
 	set_err(m, 0);
 	return m->the_zone ? cg_host(m->env, m->the_zone) : NULL;
@@ -557,7 +544,6 @@ void *classic_GetZone(void)
 void classic_SetZone(void *zone)
 {
 	struct classic_mem *m = heap();
-	CLASSIC_ZONE_LOCKED(m->zone);
 
 	m->the_zone = guest(m, zone);
 	set_err(m, 0);
@@ -574,7 +560,6 @@ void classic_MaxApplZone(void)
 void classic_SetApplLimit(void *limit)
 {
 	struct classic_mem *m = heap();
-	CLASSIC_ZONE_LOCKED(m->zone);
 	int64_t cap = (int64_t)m->partition + ((int64_t)guest(m, limit) - (int64_t)m->appl_limit0);
 
 	if (m->zone) {  /* the zone grows or shrinks within the address space reserved for it */
@@ -601,7 +586,6 @@ void classic_SetApplLimit(void *limit)
 void classic_MoreMasters(void)
 {
 	struct classic_mem *m = heap();
-	CLASSIC_ZONE_LOCKED(m->zone);
 
 	if (m->zone) {
 		classic_zone_more_masters(m->zone);
@@ -620,7 +604,6 @@ void classic_InitApplZone(void)
 void classic_SetApplBase(void *start)
 {
 	struct classic_mem *m = heap();
-	CLASSIC_ZONE_LOCKED(m->zone);
 
 	set_err(m, guest(m, start) == guest(m, m->app_zone) ? 0 : CLASSIC_MEM_FULL);
 }
@@ -629,7 +612,6 @@ void classic_SetApplBase(void *start)
 static int32_t room(int sys)
 {
 	struct classic_mem *m = heap();
-	CLASSIC_ZONE_LOCKED(m->zone);
 
 	set_err(m, 0);
 	if (m->zone)
@@ -644,7 +626,6 @@ int32_t classic_FreeMemSys(void) { return room(1); }
 static int32_t zone_op(int32_t (*op)(struct classic_zone *, int32_t), int32_t arg)
 {
 	struct classic_mem *m = heap();
-	CLASSIC_ZONE_LOCKED(m->zone);
 	int32_t r = op(m->zone, arg);
 
 	set_err(m, m->zone->err);
@@ -694,7 +675,6 @@ int32_t classic_CompactMemSys(int32_t needed)
 static int32_t max_block(int sys)
 {
 	struct classic_mem *m = heap();
-	CLASSIC_ZONE_LOCKED(m->zone);
 
 	if (m->zone) {
 		int32_t r = classic_zone_max_block(m->zone);
@@ -711,7 +691,6 @@ int32_t classic_MaxBlockSys(void) { return max_block(1); }
 static void purge_space(int sys, int32_t *total, int32_t *contig)
 {
 	struct classic_mem *m = heap();
-	CLASSIC_ZONE_LOCKED(m->zone);
 
 	if (m->zone) {
 		classic_zone_purge_space(m->zone, total, contig);
@@ -730,7 +709,6 @@ void classic_PurgeSpaceSys(int32_t *total, int32_t *contig) { purge_space(1, tot
 static void *zone_of(void *block, int handle)
 {
 	struct classic_mem *m = heap();
-	CLASSIC_ZONE_LOCKED(m->zone);
 	const struct classic_mem_block *b;
 
 	if (m->zone) {
@@ -754,7 +732,6 @@ void *classic_PtrZone(void *p) { return zone_of(p, 0); }
 void classic_SetPtrSize(void *p, int32_t size)
 {
 	struct classic_mem *m = heap();
-	CLASSIC_ZONE_LOCKED(m->zone);
 	const struct classic_carbon *c = m->carbon;
 	struct classic_mem_block *b;
 	struct classic_mem_block next;
@@ -790,7 +767,6 @@ void classic_SetPtrSize(void *p, int32_t size)
 void *classic_NewEmptyHandle(void)
 {
 	struct classic_mem *m = heap();
-	CLASSIC_ZONE_LOCKED(m->zone);
 	const struct classic_carbon *c = m->carbon;
 
 	if (m->zone) {
@@ -825,7 +801,6 @@ void classic_TempDisposeHandle(void *h, int16_t *err)
 void classic_TempHLock(void *h, int16_t *err)
 {
 	struct classic_mem *m = heap();
-	CLASSIC_ZONE_LOCKED(m->zone);
 	int8_t state = classic_HGetState(h);
 
 	if ((*err = m->carbon->mem_error(m->carbon->ctx)) == 0) {
@@ -837,7 +812,6 @@ void classic_TempHLock(void *h, int16_t *err)
 void classic_TempHUnlock(void *h, int16_t *err)
 {
 	struct classic_mem *m = heap();
-	CLASSIC_ZONE_LOCKED(m->zone);
 	int8_t state = classic_HGetState(h);
 
 	if ((*err = m->carbon->mem_error(m->carbon->ctx)) == 0) {
@@ -857,7 +831,6 @@ int32_t classic_TempMaxMem(int32_t *grow)
 void *classic_TempTopMem(void)
 {
 	struct classic_mem *m = heap();
-	CLASSIC_ZONE_LOCKED(m->zone);
 
 	set_err(m, 0);
 	return cg_host(m->env, classic_LMGetApplLimit(m->lm));
@@ -868,7 +841,6 @@ void *classic_TempTopMem(void)
 void classic_PurgeMem(int32_t needed)
 {
 	struct classic_mem *m = heap();
-	CLASSIC_ZONE_LOCKED(m->zone);
 
 	if (m->zone)
 		zone_op(classic_zone_purge, needed);
@@ -919,7 +891,6 @@ int classic_mem_in_zone(const struct classic_mem *m, uint32_t address)
 static void *zs_new_handle(void *ctx, int32_t size, int clear)
 {
 	struct classic_mem *m = heap();
-	CLASSIC_ZONE_LOCKED(m->zone);
 	(void)ctx;
 	uint32_t h = classic_zone_new_handle(m->zone, size, clear);
 
@@ -931,7 +902,6 @@ static void *zs_new_handle(void *ctx, int32_t size, int clear)
 static void *zs_new_ptr(void *ctx, int32_t size, int clear)
 {
 	struct classic_mem *m = heap();
-	CLASSIC_ZONE_LOCKED(m->zone);
 	(void)ctx;
 	uint32_t p = classic_zone_new_ptr(m->zone, size, clear);
 
@@ -943,7 +913,6 @@ static void *zs_new_ptr(void *ctx, int32_t size, int clear)
 static void zs_dispose_handle(void *ctx, void *h)
 {
 	struct classic_mem *m = heap();
-	CLASSIC_ZONE_LOCKED(m->zone);
 	(void)ctx;
 
 	classic_reshandles_forget(&m->rh, guest(m, h));
@@ -955,7 +924,6 @@ static void zs_dispose_handle(void *ctx, void *h)
 static void zs_dispose_ptr(void *ctx, void *p)
 {
 	struct classic_mem *m = heap();
-	CLASSIC_ZONE_LOCKED(m->zone);
 	(void)ctx;
 
 	classic_zone_dispose_ptr(m->zone, guest(m, p));
@@ -966,7 +934,6 @@ static void zs_dispose_ptr(void *ctx, void *p)
 static void zs_set_handle_size(void *ctx, void *h, int32_t size)
 {
 	struct classic_mem *m = heap();
-	CLASSIC_ZONE_LOCKED(m->zone);
 	(void)ctx;
 
 	classic_zone_set_handle_size(m->zone, guest(m, h), size);
@@ -977,7 +944,6 @@ static void zs_set_handle_size(void *ctx, void *h, int32_t size)
 static int32_t zs_handle_size(void *ctx, void *h)
 {
 	struct classic_mem *m = heap();
-	CLASSIC_ZONE_LOCKED(m->zone);
 	(void)ctx;
 	int32_t size = classic_zone_handle_size(m->zone, guest(m, h));
 
@@ -988,7 +954,6 @@ static int32_t zs_handle_size(void *ctx, void *h)
 static int8_t zs_h_get_state(void *ctx, void *h)
 {
 	struct classic_mem *m = heap();
-	CLASSIC_ZONE_LOCKED(m->zone);
 	(void)ctx;
 	int flags = classic_zone_get_state(m->zone, guest(m, h));
 
@@ -998,7 +963,6 @@ static int8_t zs_h_get_state(void *ctx, void *h)
 static void zs_h_set_state(void *ctx, void *h, int8_t flags)
 {
 	struct classic_mem *m = heap();
-	CLASSIC_ZONE_LOCKED(m->zone);
 	(void)ctx;
 
 	classic_zone_set_state(m->zone, guest(m, h), (uint8_t)flags);
@@ -1198,7 +1162,6 @@ int classic_mem_record_heap(struct classic_mem *m, struct classic_record_heap *o
 void classic24_HLock(void *h)
 {
 	struct classic_mem *m = heap();
-	CLASSIC_ZONE_LOCKED(m->zone);
 
 	classic_zone_set_flags(m->zone, guest(m, h), CLASSIC_FLAG_LOCKED, CLASSIC_FLAG_LOCKED);
 	set_err(m, m->zone->err);
@@ -1207,7 +1170,6 @@ void classic24_HLock(void *h)
 void classic24_HUnlock(void *h)
 {
 	struct classic_mem *m = heap();
-	CLASSIC_ZONE_LOCKED(m->zone);
 
 	classic_zone_set_flags(m->zone, guest(m, h), CLASSIC_FLAG_LOCKED, 0);
 	set_err(m, m->zone->err);
@@ -1224,7 +1186,6 @@ int32_t classic24_GetHandleSize(void *h)
 int32_t classic24_GetPtrSize(void *p)
 {
 	struct classic_mem *m = heap();
-	CLASSIC_ZONE_LOCKED(m->zone);
 	int32_t size = classic_zone_ptr_size(m->zone, guest(m, own_block(p)));
 
 	set_err(m, m->zone->err);
@@ -1234,7 +1195,6 @@ int32_t classic24_GetPtrSize(void *p)
 void classic24_HSetRBit(void *h)
 {
 	struct classic_mem *m = heap();
-	CLASSIC_ZONE_LOCKED(m->zone);
 
 	classic_zone_set_flags(m->zone, guest(m, h), CLASSIC_FLAG_RESOURCE, CLASSIC_FLAG_RESOURCE);
 	set_err(m, m->zone->err);
@@ -1243,7 +1203,6 @@ void classic24_HSetRBit(void *h)
 void classic24_HClrRBit(void *h)
 {
 	struct classic_mem *m = heap();
-	CLASSIC_ZONE_LOCKED(m->zone);
 
 	classic_zone_set_flags(m->zone, guest(m, h), CLASSIC_FLAG_RESOURCE, 0);
 	set_err(m, m->zone->err);
@@ -1252,7 +1211,6 @@ void classic24_HClrRBit(void *h)
 void *classic24_RecoverHandle(void *p)
 {
 	struct classic_mem *m = heap();
-	CLASSIC_ZONE_LOCKED(m->zone);
 	uint32_t h = classic_zone_recover_handle(m->zone, guest(m, p));
 
 	set_err(m, m->zone->err);
@@ -1264,7 +1222,6 @@ void *classic24_RecoverHandle(void *p)
 void classic24_MoveHHi(void *h)
 {
 	struct classic_mem *m = heap();
-	CLASSIC_ZONE_LOCKED(m->zone);
 
 	classic_zone_move_hhi(m->zone, guest(m, h));
 	set_err(m, m->zone->err);
@@ -1274,7 +1231,6 @@ void classic24_MoveHHi(void *h)
 void classic24_ReserveMem(int32_t bytes)
 {
 	struct classic_mem *m = heap();
-	CLASSIC_ZONE_LOCKED(m->zone);
 
 	classic_zone_reserve(m->zone, bytes);
 	set_err(m, m->zone->err);
@@ -1326,7 +1282,6 @@ static int16_t util_append(struct classic_mem *m, void *h, const uint8_t *from, 
 int classic_memutil(const char *name, struct classic_regs *regs)
 {
 	struct classic_mem *m = heap();
-	CLASSIC_ZONE_LOCKED(m->zone);
 	const struct classic_glue_env *env = m->env;
 	int16_t err = 0;
 	void *h;

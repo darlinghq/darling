@@ -918,6 +918,7 @@ static int engine_held_by_me(struct run *r)
 
 static void engine_lock(struct run *r)
 {
+	CLASSIC_ZONE_NOT_HELD();
 	pthread_mutex_lock(&r->lock);
 	r->owner = pthread_self();
 	r->held = 1;

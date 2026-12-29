@@ -3,6 +3,7 @@
 /* Sources: Inside Macintosh volume II, "The Memory Manager"; Inside Macintosh: Memory. See classic_zone.h. */
 #include "classic_zone.h"
 
+#include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -24,28 +25,70 @@ static uint8_t *host(const struct classic_zone *z, uint32_t a)
 	return cg_host(z->env, a);
 }
 
-/* ---- the engine's lock (classic_zone.h) ---- */
+/* ---- the zone's lock (classic_zone.h) ---- */
 
-/* A Toolbox function that a trap calls runs without the engine's lock (classic_glue_env host_leave), and a routine that another thread
-   calls back may run meanwhile. Taking that lock, and none of the zone's own, also keeps the program's own stores into master pointers out
-   of the way of a change, and gives no second lock to order against it. Nothing in the zone waits for another thread. The hooks are copied:
-   the run takes them away when it ends. */
+static pthread_mutex_t zone_mutex;
+static pthread_once_t zone_once = PTHREAD_ONCE_INIT;
+/* changed by the holder only, so a thread can ask whether it is the holder */
+static pthread_t zone_owner;
+static unsigned zone_depth;
+
+/* The purge warnings the holder owes: the blocks are purged, the procedure hears of them when the holder has let go */
+struct purged {
+	struct purged *next;
+	void (*warn)(void *ctx, uint32_t master, const uint8_t *bytes, uint32_t size);
+	void *ctx;
+	uint32_t master, size;
+	uint8_t bytes[];
+};
+
+static struct purged *owed, **owed_end = &owed;
+
+static void zone_mutex_init(void)
+{
+	pthread_mutexattr_t recursive;
+
+	pthread_mutexattr_init(&recursive);
+	pthread_mutexattr_settype(&recursive, PTHREAD_MUTEX_RECURSIVE);
+	pthread_mutex_init(&zone_mutex, &recursive);
+	pthread_mutexattr_destroy(&recursive);
+}
+
 struct classic_zone_lock classic_zone_lock(const struct classic_zone *z)
 {
-	const struct classic_glue_env *env = z ? z->env : NULL;
-	void (*enter)(void *) = env ? env->host_enter : NULL, (*leave)(void *) = env ? env->host_leave : NULL;
-	void *ctx = env ? env->call_ctx : NULL;
-
-	if (enter == NULL || leave == NULL || (env->host_held != NULL && env->host_held(ctx)))
-		return (struct classic_zone_lock){ NULL, NULL };
-	enter(ctx);
-	return (struct classic_zone_lock){ leave, ctx };
+	if (z == NULL)
+		return (struct classic_zone_lock){ 0 };
+	pthread_once(&zone_once, zone_mutex_init);
+	pthread_mutex_lock(&zone_mutex);
+	zone_owner = pthread_self();
+	zone_depth++;
+	return (struct classic_zone_lock){ 1 };
 }
 
 void classic_zone_unlock(struct classic_zone_lock *lock)
 {
-	if (lock->leave != NULL)
-		lock->leave(lock->ctx);
+	struct purged *p = NULL;
+
+	if (!lock->held)
+		return;
+	if (--zone_depth == 0) {
+		p = owed;
+		owed = NULL;
+		owed_end = &owed;
+	}
+	pthread_mutex_unlock(&zone_mutex);
+	while (p != NULL) {
+		struct purged *next = p->next;
+
+		p->warn(p->ctx, p->master, p->bytes, p->size);
+		free(p);
+		p = next;
+	}
+}
+
+int classic_zone_held_here(void)
+{
+	return zone_depth != 0 && pthread_equal(zone_owner, pthread_self());
 }
 
 /* ---- block headers ---- */
@@ -354,13 +397,39 @@ static int flagged(const struct classic_zone *z)
 
 /* the block a master pointer points at changes: the master pointer in guest memory follows at once (with its flag byte while the
    flag bytes are published) */
+/* Every write of a master pointer. The program sets and clears the flag bits of its master pointers itself, maybe while another thread is
+   in the Memory Manager, so nothing is written over unread: the bits it has changed since the zone last wrote the flag byte are taken into
+   the table, and the word is exchanged for the new one in one piece. In a zone of 32-bit addressing the high byte is address. */
+static void write_master(const struct classic_zone *z, struct classic_zone_master *s, uint32_t master, uint32_t data, int flags)
+{
+	const int addr24 = z->env->addr_mask != 0;
+	uint8_t *p = host(z, master);
+	uint32_t seen, word, value;
+
+	memcpy(&seen, p, 4);
+	do {
+		const uint32_t v = classic_get32((const uint8_t *)&seen);
+
+		if (addr24 && (v != 0 || s->data != 0)) {
+			/* a word with another address was written whole (_BlockMove): its flag byte is what the program means */
+			const uint8_t theirs = (uint8_t)(v >> 24), changed = (v & 0x00FFFFFFu) != s->data ? 0xFF : (uint8_t)(theirs ^ s->written);
+
+			s->flags = (uint8_t)((s->flags & ~changed) | (theirs & changed));
+			s->written = theirs;
+		}
+		value = addr24 && flags && data != 0 ? (uint32_t)s->flags << 24 | data : data;
+		classic_put32((uint8_t *)&word, value);
+	} while (word != seen && !__atomic_compare_exchange_n((uint32_t *)(void *)p, &seen, word, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST));
+	s->written = addr24 ? (uint8_t)(value >> 24) : 0;
+}
+
 static void set_data(struct classic_zone *z, uint32_t master, uint32_t data)
 {
 	struct classic_zone_master *s = slot_of(z, master);
 
+	write_master(z, s, master, data, flagged(z));
 	s->data = data;
 	touch(z, master);
-	classic_put32(host(z, master), flagged(z) && data ? (uint32_t)s->flags << 24 | data : data);
 }
 
 /* the slot of a handle the program passed, or NULL with the error set */
@@ -434,12 +503,23 @@ static size_t next_purgeable(const struct classic_zone *z)
 	return NO_BLOCK;
 }
 
-static void purge_block(struct classic_zone *z, size_t i)
+/* 0 if there is no memory to keep the bytes for the warning: the block stays */
+static int purge_block(struct classic_zone *z, size_t i)
 {
-	if (z->purge_warn)
-		z->purge_warn(z->purge_ctx, block_at(z, i)->master, block_at(z, i)->addr, block_at(z, i)->req);
+	if (z->purge_warn) {
+		const struct classic_zone_block *b = block_at(z, i);
+		struct purged *p = malloc(sizeof *p + b->req);
+
+		if (p == NULL)
+			return 0;
+		*p = (struct purged){ .warn = z->purge_warn, .ctx = z->purge_ctx, .master = b->master, .size = b->req };
+		memcpy(p->bytes, host(z, b->addr), b->req);
+		*owed_end = p;
+		owed_end = &p->next;
+	}
 	set_data(z, block_at(z, i)->master, 0);
 	free_block(z, i);
+	return 1;
 }
 
 /* a free block of need bytes exists after compaction and, if that is not enough, purging, one block at a time */
@@ -452,8 +532,7 @@ static int make_room(struct classic_zone *z, uint32_t need)
 	compact_all(z);
 	if (largest_free(z) >= need)
 		return 1;
-	while ((i = next_purgeable(z)) != NO_BLOCK) {
-		purge_block(z, i);
+	while ((i = next_purgeable(z)) != NO_BLOCK && purge_block(z, i)) {
 		if (largest_free(z) >= need)
 			return 1;
 	}
@@ -1053,9 +1132,8 @@ static int grow_fixed(struct classic_zone *z, uint32_t start, uint32_t req)
 	if (!clear_above(z, start, need)) {
 		compact_all(z);
 		while (!clear_above(z, start, need)) {
-			if ((p = next_purgeable(z)) == NO_BLOCK)
+			if ((p = next_purgeable(z)) == NO_BLOCK || !purge_block(z, p))
 				return 0;
-			purge_block(z, p);
 			compact_all(z);
 		}
 	}
@@ -1385,8 +1463,8 @@ int32_t classic_zone_max_mem(struct classic_zone *z)
 	size_t i;
 
 	z->err = 0;
-	while ((i = next_purgeable(z)) != NO_BLOCK)
-		purge_block(z, i);
+	while ((i = next_purgeable(z)) != NO_BLOCK && purge_block(z, i))
+		;
 	compact_all(z);
 	return (int32_t)largest_free(z);
 }
@@ -1436,27 +1514,19 @@ static int unwritten(const struct classic_zone_chunk *c, const uint8_t *p)
 }
 
 /* takes the flag bytes a block of master pointers holds and leaves the plain addresses */
-static void absorb_block(struct classic_zone_chunk *c, uint8_t *p, int addr24)
+static void absorb_block(const struct classic_zone *z, struct classic_zone_chunk *c)
 {
-	struct classic_zone_master *m = c->m;
 	unsigned j;
 
-	for (j = 0; j < CLASSIC_ZONE_MASTERS; j++, m++, p += 4) {
-		uint32_t v;
-
-		if (!m->used)
-			continue;
-		v = classic_get32(p);
-		if (addr24 && (m->data != 0 || v != 0))  /* a NIL master pointer that is still 0 has no new flags to read */
-			m->flags = (uint8_t)(v >> 24);
-		if (v != m->data)
-			classic_put32(p, m->data);
-	}
+	for (j = 0; j < CLASSIC_ZONE_MASTERS; j++)
+		if (c->m[j].used)
+			write_master(z, &c->m[j], c->addr + 4u * j, c->m[j].data, 0);
 }
 
 #ifdef CLASSIC_ZONE_CHECK
 /* For the tests: the table and the block are as going through every master pointer would have left them */
-static void check_absorbed(const struct classic_zone_chunk *c, const uint8_t *p, const uint8_t *before, const uint8_t *flags, int addr24)
+static void check_absorbed(const struct classic_zone_chunk *c, const uint8_t *p, const uint8_t *before,
+	const struct classic_zone_master *was, int addr24)
 {
 	unsigned j;
 
@@ -1464,8 +1534,11 @@ static void check_absorbed(const struct classic_zone_chunk *c, const uint8_t *p,
 		const struct classic_zone_master *m = &c->m[j];
 		const uint32_t v = classic_get32(before + 4u * j);
 
-		if (m->used && (m->flags != (addr24 && (m->data != 0 || v != 0) ? (uint8_t)(v >> 24) : flags[j])
-				|| classic_get32(p + 4u * j) != m->data))
+		const uint8_t theirs = (uint8_t)(v >> 24);
+		const uint8_t changed = !addr24 || (m->data == 0 && v == 0) ? 0
+			: (v & 0x00FFFFFFu) != m->data ? 0xFF : (uint8_t)(theirs ^ was[j].written);
+
+		if (m->used && (m->flags != (uint8_t)((was[j].flags & ~changed) | (theirs & changed)) || classic_get32(p + 4u * j) != m->data))
 			abort();
 	}
 }
@@ -1487,7 +1560,6 @@ static void check_unchanged(const struct classic_zone_chunk *c)
 void classic_zone_absorb(struct classic_zone *z)
 {
 	CLASSIC_ZONE_LOCKED(z);
-	const int addr24 = z->env->addr_mask != 0;
 	size_t i;
 	unsigned k;
 
@@ -1499,12 +1571,11 @@ void classic_zone_absorb(struct classic_zone *z)
 		struct classic_zone_chunk *c = &z->chunks[i];
 		uint8_t *p = host(z, c->addr);
 #ifdef CLASSIC_ZONE_CHECK
-		uint8_t before[MASTER_BYTES], flags[CLASSIC_ZONE_MASTERS];
-		unsigned n;
+		uint8_t before[MASTER_BYTES];
+		struct classic_zone_master was[CLASSIC_ZONE_MASTERS];
 
 		memcpy(before, p, MASTER_BYTES);
-		for (n = 0; n < CLASSIC_ZONE_MASTERS; n++)
-			flags[n] = c->m[n].flags;
+		memcpy(was, c->m, sizeof was);
 #endif
 		if (!c->changed && unwritten(c, p)) {
 #ifdef CLASSIC_ZONE_CHECK
@@ -1517,15 +1588,15 @@ void classic_zone_absorb(struct classic_zone *z)
 				for (bits = c->flagged[k]; bits != 0; bits &= bits - 1u) {
 					const unsigned j = 32u * k + (unsigned)__builtin_ctz(bits);
 
-					classic_put32(p + 4u * j, c->m[j].data);
+					write_master(z, &c->m[j], c->addr + 4u * j, c->m[j].data, 0);
 				}
 			}
 		} else {
 			c->changed = 1;
-			absorb_block(c, p, addr24);
+			absorb_block(z, c);
 		}
 #ifdef CLASSIC_ZONE_CHECK
-		check_absorbed(c, p, before, flags, addr24);
+		check_absorbed(c, p, before, was, z->env->addr_mask != 0);
 #endif
 	}
 }
@@ -1551,19 +1622,22 @@ void classic_zone_publish(struct classic_zone *z)
 		uint8_t *p = host(z, c->addr);
 
 		if (c->changed) {
+			/* what the block is expected to hold is what is written here, not what is read back afterwards, so that a store the
+			   program makes meanwhile is seen */
+			memcpy(c->shadow, p, MASTER_BYTES);
 			c->flagged[0] = c->flagged[1] = 0;
+			c->changed = 0;
 			if (addr24)
 				for (j = 0; j < CLASSIC_ZONE_MASTERS; j++) {
-					const struct classic_zone_master *m = &c->m[j];
+					struct classic_zone_master *m = &c->m[j];
 
 					if (!m->used)
 						continue;
-					classic_put32(p + 4u * j, m->data ? (uint32_t)m->flags << 24 | m->data : 0);
-					if (m->data != 0 && m->flags != 0)
+					write_master(z, m, c->addr + 4u * j, m->data, 1);
+					classic_put32((uint8_t *)&c->shadow[j], (uint32_t)m->written << 24 | m->data);
+					if (m->written != 0)
 						c->flagged[j / 32u] |= 1u << (j % 32u);
 				}
-			memcpy(c->shadow, p, MASTER_BYTES);
-			c->changed = 0;
 #ifdef CLASSIC_ZONE_CHECK
 			memcpy(c->published_m, c->m, sizeof c->m);
 #endif
@@ -1576,11 +1650,14 @@ void classic_zone_publish(struct classic_zone *z)
 
 				for (bits = c->flagged[k]; bits != 0; bits &= bits - 1u) {
 					const unsigned n = 32u * k + (unsigned)__builtin_ctz(bits);
-					const struct classic_zone_master *m = &c->m[n];
+					struct classic_zone_master *m = &c->m[n];
+					const uint8_t flags = m->flags;
 
 					/* what a call copied over a master pointer (_BlockMove) stays, as for one without flags: absorb reads it */
-					if (classic_get32(p + 4u * n) == m->data)
-						classic_put32(p + 4u * n, (uint32_t)m->flags << 24 | m->data);
+					if ((classic_get32(p + 4u * n) & 0x00FFFFFFu) == m->data)
+						write_master(z, m, c->addr + 4u * n, m->data, 1);
+					if (m->flags != flags)  /* the program's own change: the block is published anew next time */
+						c->changed = 1;
 				}
 			}
 		}

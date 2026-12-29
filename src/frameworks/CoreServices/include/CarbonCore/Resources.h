@@ -42,6 +42,13 @@ enum {
 	resChanged = 2,
 };
 
+// The attributes of a resource file (GetResFileAttrs)
+enum {
+	mapReadOnly = 128,
+	mapCompact = 64,
+	mapChanged = 32,
+};
+
 typedef SInt16 ResID;
 typedef SInt16 ResAttributes;
 typedef SInt16 ResFileAttributes;

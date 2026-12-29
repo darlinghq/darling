@@ -181,14 +181,6 @@ static void quiet_calls(uint32_t addr_mask)
 	classic_zone_free(&z);
 }
 
-/* The engine's lock, as classic_run.c gives it to the glue: a mutex and which thread has it */
-static pthread_mutex_t engine = PTHREAD_MUTEX_INITIALIZER;
-static __thread int engine_held;
-
-static void engine_enter(void *ctx) { pthread_mutex_lock(ctx); engine_held = 1; }
-static void engine_leave(void *ctx) { engine_held = 0; pthread_mutex_unlock(ctx); }
-static int engine_has(void *ctx) { (void)ctx; return engine_held; }
-
 /* What a program's thread and a sound callback's do at once: the Memory Manager calls of a trap, which runs without the engine's lock.
    Each works on handles of its own and counts the answers that are not its own. */
 static void *memory_calls(void *arg)
@@ -228,16 +220,73 @@ static int two_threads(void)
 	void *wrong_a = NULL, *wrong_b = NULL;
 
 	fresh();
-	env.call_ctx = &engine;
-	env.host_enter = engine_enter;
-	env.host_leave = engine_leave;
-	env.host_held = engine_has;
 	if (pthread_create(&a, NULL, memory_calls, (void *)1) || pthread_create(&b, NULL, memory_calls, (void *)2))
 		return 0;
 	pthread_join(a, &wrong_a);
 	pthread_join(b, &wrong_b);
 	classic_zone_publish(&z);
 	return wrong_a == NULL && wrong_b == NULL && walk();
+}
+
+/* The program sets and clears flag bits in its master pointers itself, whatever the zone is doing at the time */
+static int flags_of_both(void)
+{
+	uint32_t h, wall;
+	int ok;
+
+	fresh();
+	h = classic_zone_new_handle(&z, 40, 0);
+	classic_zone_publish(&z);
+	at(h)[0] |= CLASSIC_FLAG_PURGEABLE;  /* the program's BSET */
+	classic_zone_publish(&z);  /* with nothing absorbed since the last one */
+	ok = (master_word(h) >> 24) == CLASSIC_FLAG_PURGEABLE;
+	classic_zone_set_flags(&z, h, CLASSIC_FLAG_LOCKED, CLASSIC_FLAG_LOCKED);  /* a framework's HLock */
+	at(h)[0] |= CLASSIC_FLAG_RESOURCE;
+	classic_zone_absorb(&z);
+	ok &= classic_zone_get_state(&z, h) == (CLASSIC_FLAG_LOCKED | CLASSIC_FLAG_PURGEABLE | CLASSIC_FLAG_RESOURCE);
+	classic_zone_set_state(&z, h, 0);
+	classic_zone_publish(&z);
+	wall = classic_zone_new_ptr(&z, 4, 0);  /* the block has to move to grow */
+	at(h)[0] |= CLASSIC_FLAG_PURGEABLE;
+	classic_zone_set_handle_size(&z, h, 400);
+	ok &= wall != 0 && z.err == 0 && master_word(h) == ((uint32_t)CLASSIC_FLAG_PURGEABLE << 24 | classic_zone_deref(&z, h));
+	return ok;
+}
+
+static struct {
+	uint32_t master, size;
+	int calls, held, bytes_right;
+} warned;
+
+static void warn(void *ctx, uint32_t master, const uint8_t *bytes, uint32_t size)
+{
+	(void)ctx;
+	warned.calls++;
+	warned.master = master;
+	warned.size = size;
+	warned.held = classic_zone_held_here();
+	warned.bytes_right = size == 100 && bytes[0] == 0x5A && bytes[99] == 0x5A;
+	classic_zone_dispose_handle(&z, classic_zone_new_handle(&z, 200, 0));  /* it may use the Memory Manager */
+}
+
+static int purge_warnings(void)
+{
+	uint32_t h;
+	int ok;
+
+	fresh();
+	z.purge_warn = warn;
+	h = classic_zone_new_handle(&z, 100, 0);
+	memset(at(classic_zone_deref(&z, h)), 0x5A, 100);
+	classic_zone_set_flags(&z, h, CLASSIC_FLAG_PURGEABLE, CLASSIC_FLAG_PURGEABLE);
+	memset(&warned, 0, sizeof warned);
+	{
+		CLASSIC_ZONE_LOCKED(&z);
+		classic_zone_purge(&z, ZSIZE);
+		ok = classic_zone_deref(&z, h) == 0 && warned.calls == 0;  /* not while the lock is held */
+	}
+	ok &= warned.calls == 1 && warned.master == h && warned.bytes_right && !warned.held && walk();
+	return ok;
 }
 
 int main(void)
@@ -692,6 +741,8 @@ int main(void)
 	quiet_calls(0);
 
 	CHECK("Memory Manager calls of two threads at once leave the zone whole", two_threads());
+	CHECK("24-bit: the flag bits the program writes and the zone's are both kept", flags_of_both());
+	CHECK("a purge warning gets the block's bytes once the zone's lock is let go of", purge_warnings());
 
 	printf("%d checks, %d failures\n", checks, failures);
 	return failures != 0;

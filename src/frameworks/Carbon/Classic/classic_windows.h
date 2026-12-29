@@ -29,6 +29,10 @@ const struct classic_glue_env *classic_windows_env(void);
 /* The Dialog Manager calls that also take a dialog record the program made itself in its window's storage */
 void classic_GetDialogItem(void *dialog, int16_t item, void *type, void *handle, void *box);
 void classic_UpdateDialog(void *dialog, void *region);
+void classic_SetDialogItem(void *dialog, int16_t number, int16_t type, void *item, void *box, uint32_t raw_item);
+void classic_HideDialogItem(void *dialog, int16_t number);
+void classic_ShowDialogItem(void *dialog, int16_t number);
+void classic_SelectDialogItemText(void *dialog, int16_t number, int16_t start, int16_t end);
 void classic_DrawDialog(void *dialog);
 uint8_t classic_IsDialogEvent(const void *event);
 uint8_t classic_DialogSelect(const void *event, void *dialog, void *hit);

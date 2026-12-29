@@ -144,6 +144,12 @@ if (TARGET qd_window_palette_i386)
 	target_link_options(qd_window_palette_i386 PRIVATE -Wl,-sdk_version,10.5)
 endif()
 
+# Carbon: the windows are stacked as the window list has them; tests/carbon-window-list-order.sh looks at the screen
+darling_guest_test(carbon_window_list_order DISPLAY ARCHS i386 LIBRARIES Carbon)
+
+# Carbon: a window has the frame of the program's own window definition; tests/carbon-window-own-definition.sh looks and clicks
+darling_guest_test(carbon_window_own_definition DISPLAY ARCHS i386 LIBRARIES Carbon)
+
 # A push button title on the classic screen is bounded by the control, not by the theme's label rectangle.
 darling_guest_test(classic_screen_button_title DISPLAY ARCHS i386 LIBRARIES Carbon)
 

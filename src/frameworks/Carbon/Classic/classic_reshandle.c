@@ -317,8 +317,8 @@ void classic24_WriteResource(void *zh)
 }
 
 /* The purge warning procedure: the Memory Manager is about to purge the block at addr, so a changed resource's bytes go to Carbon and
-   into its file. It runs inside an allocation, so it takes the bytes as given and leaves ResError as it was. */
-static void purge_warning(void *ctx, uint32_t z, uint32_t addr, uint32_t size)
+   into its file. It follows an allocation, so it takes the bytes as given and leaves ResError as it was. */
+static void purge_warning(void *ctx, uint32_t z, const uint8_t *bytes, uint32_t size)
 {
 	struct classic_mem *m = ctx;
 	const struct classic_res_ops *o = ops_of(m);
@@ -326,6 +326,7 @@ static void purge_warning(void *ctx, uint32_t z, uint32_t addr, uint32_t size)
 	int16_t saved;
 	void *h;
 
+	CLASSIC_ZONE_NOT_HELD();
 	if (i < 0 || !m->rh.pairs[i].changed || !o)
 		return;
 	h = m->rh.pairs[i].h;
@@ -333,7 +334,7 @@ static void purge_warning(void *ctx, uint32_t z, uint32_t addr, uint32_t size)
 	m->carbon->set_handle_size(m->carbon->ctx, h, (int32_t)size);
 	if (m->carbon->mem_error(m->carbon->ctx) == 0) {
 		if (size > 0 && carbon_data(h))
-			memcpy(carbon_data(h), host_of(m, addr), size);
+			memcpy(carbon_data(h), bytes, size);
 		if (o->changed)
 			o->changed(o->ctx, h);
 		if (o->write)
