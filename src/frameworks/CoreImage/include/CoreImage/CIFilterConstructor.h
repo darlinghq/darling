@@ -19,6 +19,11 @@
 
 #include <Foundation/Foundation.h>
 
+@class CIFilter;
+
+// Makes the filters that an application registers with +[CIFilter registerFilterName:constructor:classAttributes:].
 @protocol CIFilterConstructor
+
+- (CIFilter *) filterWithName: (NSString *) name;
 
 @end

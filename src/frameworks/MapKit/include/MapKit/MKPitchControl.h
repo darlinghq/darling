@@ -27,7 +27,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 @class MKMapView;
 
-// Draws nothing and does not respond to clicks while MKMapView has no map. Its
+// Draws nothing and does not respond to clicks while MKMapView draws no map. Its
 // size is zero and it has no intrinsic content size.
 @interface MKPitchControl : MKPlatformView
 {

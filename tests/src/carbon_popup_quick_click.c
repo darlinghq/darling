@@ -3,10 +3,12 @@
 // A pop-up menu (PopUpMenuSelect, the menu of a pop-up button or of a bevel button) that is opened with a quick
 // click, a press and release that does not move the pointer, stays open until the next click, as the menus of the
 // menu bar do when their title is clicked; a press that moves outside the menu and is released there closes it
-// without a choice.
+// without a choice; and so does a click outside every window of the program.
+//
+// The presses that open the menus are made in a window of the program, as a click on a control is.
 //
 // Needs a window system (X11 or Wayland) and a host GL driver. The input is posted with CGEventPost() from a
-// thread of the program.
+// thread of the program, with clicks as long as a person's (about 120 ms).
 #include <Carbon/Carbon.h>
 #include <pthread.h>
 #include <signal.h>
@@ -15,12 +17,19 @@
 #include <string.h>
 #include <unistd.h>
 
+// Every 64-bit window is a compositing window
+#ifdef __LP64__
+#define COMP kWindowCompositingAttribute
+#else
+#define COMP 0
+#endif
+
 static int g_failures;
 #define CHECK(cond) do { if (!(cond)) { printf("FAIL line %d: %s\n", __LINE__, #cond); g_failures++; } } while (0)
 
 static volatile int g_phase;            // 1, 2: a pop-up menu is open (the call has not returned)
 static volatile int g_downPosted;       // the press that opens the menu was posted
-static volatile int g_stillOpen[3];     // the menu was still open after the first gesture of the phase
+static volatile int g_stillOpen[4];     // the menu was still open after the first gesture of the phase
 
 static void post(CGEventType type, double x, double y)
 {
@@ -61,6 +70,7 @@ static void* injector(void* arg)
 	usleep(200000);
 	post(kCGEventLeftMouseDown, 300, 180);
 	g_downPosted = 1;
+	usleep(120000);
 	waitForPhase(1);
 	post(kCGEventLeftMouseUp, 300, 180);
 	usleep(600000);
@@ -70,7 +80,7 @@ static void* injector(void* arg)
 		post(kCGEventMouseMoved, 320, 212);
 		usleep(200000);
 		post(kCGEventLeftMouseDown, 320, 212);
-		usleep(50000);
+		usleep(120000);
 		post(kCGEventLeftMouseUp, 320, 212);
 	}
 	// 2: a press that moves away from the menu and is released there closes it
@@ -87,6 +97,23 @@ static void* injector(void* arg)
 	post(kCGEventLeftMouseUp, 700, 600);
 	usleep(600000);
 	g_stillOpen[2] = g_phase == 2;
+	// 3: a menu opened with a quick click, then a click where the program has no window
+	g_downPosted = 0;
+	post(kCGEventMouseMoved, 300, 180);
+	usleep(200000);
+	post(kCGEventLeftMouseDown, 300, 180);
+	g_downPosted = 3;
+	usleep(120000);
+	waitForPhase(3);
+	post(kCGEventLeftMouseUp, 300, 180);
+	usleep(600000);
+	post(kCGEventMouseMoved, 900, 600);
+	usleep(200000);
+	post(kCGEventLeftMouseDown, 900, 600);
+	usleep(120000);
+	post(kCGEventLeftMouseUp, 900, 600);
+	usleep(600000);
+	g_stillOpen[3] = g_phase == 3;
 	return NULL;
 }
 
@@ -111,6 +138,24 @@ int main(void)
 	AppendMenuItemTextWithCFString(menu, CFSTR("Second"), 0, 'scnd', NULL);
 	AppendMenuItemTextWithCFString(menu, CFSTR("Third"), 0, 'thrd', NULL);
 
+	Rect bounds = { 130, 200, 260, 460 };
+	WindowRef window = NULL;
+
+	CHECK(CreateNewWindow(kDocumentWindowClass, kWindowStandardDocumentAttributes | COMP, &bounds, &window) == noErr);
+	if (window)
+	{
+		ShowWindow(window);
+		SelectWindow(window);
+	}
+	// Until the window is on the screen
+	for (int i = 0; i < 10; i++)
+	{
+		EventRef event = NULL;
+
+		if (ReceiveNextEvent(0, NULL, 0.1, true, &event) == noErr)
+			ReleaseEvent(event);
+	}
+
 	pthread_create(&thread, NULL, injector, NULL);
 
 	takePress(1);
@@ -127,6 +172,14 @@ int main(void)
 	choice = PopUpMenuSelect(menu, 200, 300, 0);
 	g_phase = 0;
 	printf("drag away: choice %08x\n", (unsigned) choice);
+	CHECK(choice == 0);
+
+	usleep(300000);
+	takePress(3);
+	g_phase = 3;
+	choice = PopUpMenuSelect(menu, 200, 300, 0);
+	g_phase = 0;
+	printf("click outside: choice %08x\n", (unsigned) choice);
 	CHECK(choice == 0);
 
 	pthread_join(thread, NULL);

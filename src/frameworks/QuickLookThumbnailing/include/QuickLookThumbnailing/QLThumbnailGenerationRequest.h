@@ -49,6 +49,7 @@ API_AVAILABLE(macos(10.15))
     QLThumbnailGenerationRequestRepresentationTypes _representationTypes;
     CGFloat _minimumDimension;
     BOOL _iconMode;
+    volatile unsigned int _cancelCount;
 }
 
 - (instancetype)initWithFileAtURL:(NSURL *)url

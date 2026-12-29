@@ -190,6 +190,10 @@ m68k_ctx* m68k_create(uint32_t model, uint32_t lowmem, uint32_t stubs, uint32_t 
 // table (vbr, at the guest's low memory with vbr 0).
 uint32_t m68k_run(m68k_ctx* ctx, uint32_t regs, uint32_t budget);
 
+// How many instructions all runs of this context have executed, counted as the budget counts them, modulo 2^32: the
+// difference between two calls is how much guest code ran in between
+uint32_t m68k_instructions(const m68k_ctx* ctx);
+
 // Frees the context. The pointer is dead afterwards: using it again (a run, m68k_fault_address) is undefined, as for any
 // freed pointer in C. Across the host-library bridge a PowerPC program's handle for the context is dead too: the bridge
 // does not refuse it.

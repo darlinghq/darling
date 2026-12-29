@@ -6,6 +6,14 @@
 #import <PDFKit/PDFView.h>
 #import <AppKit/NSScrollView.h>
 
+// The size a box is shown with on a page turned by rot, which is 0, 90, 180 or 270.
+static inline NSSize rotatedBoxSize(CGRect boxRect, NSInteger rot)
+{
+    return (rot == 90 || rot == 270)
+        ? NSMakeSize(boxRect.size.height, boxRect.size.width)
+        : NSMakeSize(boxRect.size.width, boxRect.size.height);
+}
+
 @interface PDFDocumentView (Darling)
 - (void)_darlingSetPDFView:(PDFView *)view;
 @end

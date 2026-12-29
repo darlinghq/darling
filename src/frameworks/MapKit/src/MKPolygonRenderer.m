@@ -20,7 +20,34 @@
 #import <MapKit/MKPolygonRenderer.h>
 #import <darling-stub-forwarding.h>
 
+#import "MKOverlayInternal.h"
+
 @implementation MKPolygonRenderer
+
+- (instancetype)initWithPolygon:(MKPolygon *)polygon
+{
+    return [self initWithOverlay:polygon];
+}
+
+- (MKPolygon *)polygon
+{
+    return (MKPolygon *)self.overlay;
+}
+
+- (void)createPath
+{
+    MKPolygon *polygon = self.polygon;
+    CGMutablePathRef path = CGPathCreateMutable();
+    DarlingMKAddPoints(path, self, polygon);
+    CGPathCloseSubpath(path);
+    for (MKPolygon *inner in polygon.interiorPolygons)
+    {
+        DarlingMKAddPoints(path, self, inner);
+        CGPathCloseSubpath(path);
+    }
+    self.path = path;
+    CGPathRelease(path);
+}
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {

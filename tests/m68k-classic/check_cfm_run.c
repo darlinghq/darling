@@ -769,7 +769,7 @@ static void quit_child(int fd, unsigned ending)
 static int quit_by(unsigned ending, unsigned *terms)
 {
 	int fds[2], status = 0;
-	char text[128] = "";
+	char text[8192] = "";  /* the whole report of a crash, then the term count */
 	ssize_t n, got = 0;
 	pid_t pid;
 

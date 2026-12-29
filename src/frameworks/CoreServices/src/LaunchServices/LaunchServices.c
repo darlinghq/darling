@@ -59,6 +59,7 @@ struct launch_parameters
 {
 	CFArrayRef argv;
 	CFDictionaryRef environment;
+	const AppleEvent *initialEvent; /* for a running application as well */
 };
 
 static OSStatus launch_application_pid(CFURLRef appPath, const struct launch_parameters *params, pid_t *outPid);
@@ -450,7 +451,8 @@ static OSStatus send_documents_event(pid_t pid, CFArrayRef urls, Boolean print, 
  * kAEPrintDocuments, with print), every other URL as its own kAEGetURL event. A running instance
  * receives them. Otherwise the application is launched (always, with kLSLaunchNewInstance) and the
  * events are queued in launchservicesd without waiting: the new process gets them as its first events
- * when it checks in, and a process that never does is simply launched.
+ * when it checks in, and a process that never does is simply launched. The initial event comes before
+ * those of the items, and in place of the reopen event.
  */
 static OSStatus deliver_items(CFURLRef appURL, CFArrayRef urls, Boolean newInstance, Boolean print,
 	const struct launch_parameters *params, CFURLRef *outLaunchedURL, pid_t *outApplicationPID);
@@ -526,11 +528,17 @@ static OSStatus deliver_items(CFURLRef appURL, CFArrayRef urls, Boolean newInsta
 		started = true;
 	}
 
-	CFMutableArrayRef files = CFArrayCreateMutable(kCFAllocatorDefault, 0, &kCFTypeArrayCallBacks);
-
+	if (params != NULL && params->initialEvent != NULL)
+	{
+		status = _LSDeliverEvent(params->initialEvent, pid, started);
+		if (status != noErr)
+			return status;
+	}
 	/* Opening a running application without items is a reopen. */
-	if (!started && (urls == NULL || CFArrayGetCount(urls) == 0))
+	else if (!started && (urls == NULL || CFArrayGetCount(urls) == 0))
 		send_reopen_event(pid);
+
+	CFMutableArrayRef files = CFArrayCreateMutable(kCFAllocatorDefault, 0, &kCFTypeArrayCallBacks);
 
 	for (CFIndex i = 0; urls != NULL && i < CFArrayGetCount(urls); i++)
 	{
@@ -685,23 +693,30 @@ OSStatus LSOpenFromURLSpec(const LSLaunchURLSpec *inLaunchSpec, CFURLRef *outLau
 	return _LSOpenFromURLSpecWithParameters(inLaunchSpec, NULL, NULL, outLaunchedURL, NULL);
 }
 
-static OSStatus open_from_url_spec(const LSLaunchURLSpec *inLaunchSpec, CFArrayRef argv,
-	CFDictionaryRef environment, CFURLRef *outLaunchedURL, pid_t *outApplicationPID);
+static OSStatus open_from_url_spec(const LSLaunchURLSpec *inLaunchSpec, const struct launch_parameters *params,
+	CFURLRef *outLaunchedURL, pid_t *outApplicationPID);
+
+OSStatus _LSOpenFromURLSpecWithParameters(const LSLaunchURLSpec *inLaunchSpec, CFArrayRef argv,
+	CFDictionaryRef environment, CFURLRef *outLaunchedURL, pid_t *outApplicationPID)
+{
+	return _LSOpenFromURLSpecWithInitialEvent(inLaunchSpec, argv, environment, NULL, outLaunchedURL, outApplicationPID);
+}
 
 /*
  * A URL may be relative to a base URL (a path relative to the caller's current folder, such as open gives). What leaves
  * the process, a launched program's path and the URLs of its events, has no base to resolve it against.
  */
-OSStatus _LSOpenFromURLSpecWithParameters(const LSLaunchURLSpec *inLaunchSpec, CFArrayRef argv,
-	CFDictionaryRef environment, CFURLRef *outLaunchedURL, pid_t *outApplicationPID)
+OSStatus _LSOpenFromURLSpecWithInitialEvent(const LSLaunchURLSpec *inLaunchSpec, CFArrayRef argv,
+	CFDictionaryRef environment, const AppleEvent *initialEvent, CFURLRef *outLaunchedURL, pid_t *outApplicationPID)
 {
+	const struct launch_parameters params = { argv, environment, initialEvent };
 	LSLaunchURLSpec spec;
 	CFURLRef app = NULL;
 	CFMutableArrayRef items = NULL;
 	OSStatus status;
 
 	if (inLaunchSpec == NULL)
-		return open_from_url_spec(inLaunchSpec, argv, environment, outLaunchedURL, outApplicationPID);
+		return open_from_url_spec(inLaunchSpec, &params, outLaunchedURL, outApplicationPID);
 	spec = *inLaunchSpec;
 	if (spec.appURL != NULL)
 		spec.appURL = app = CFURLCopyAbsoluteURL(spec.appURL);
@@ -717,7 +732,7 @@ OSStatus _LSOpenFromURLSpecWithParameters(const LSLaunchURLSpec *inLaunchSpec, C
 		}
 		spec.itemURLs = items;
 	}
-	status = open_from_url_spec(&spec, argv, environment, outLaunchedURL, outApplicationPID);
+	status = open_from_url_spec(&spec, &params, outLaunchedURL, outApplicationPID);
 	if (app != NULL)
 		CFRelease(app);
 	if (items != NULL)
@@ -725,10 +740,9 @@ OSStatus _LSOpenFromURLSpecWithParameters(const LSLaunchURLSpec *inLaunchSpec, C
 	return status;
 }
 
-static OSStatus open_from_url_spec(const LSLaunchURLSpec *inLaunchSpec, CFArrayRef argv,
-	CFDictionaryRef environment, CFURLRef *outLaunchedURL, pid_t *outApplicationPID)
+static OSStatus open_from_url_spec(const LSLaunchURLSpec *inLaunchSpec, const struct launch_parameters *params,
+	CFURLRef *outLaunchedURL, pid_t *outApplicationPID)
 {
-	const struct launch_parameters params = { argv, environment };
 	CFIndex count, i;
 	CFURLRef url;
 	OSStatus ret = noErr, temp;
@@ -750,7 +764,7 @@ static OSStatus open_from_url_spec(const LSLaunchURLSpec *inLaunchSpec, CFArrayR
 	if (inLaunchSpec->appURL != NULL)
 	{
 		/* The application opens all items, so it is launched once and handed the items as events. */
-		return deliver_urls(inLaunchSpec->appURL, inLaunchSpec->itemURLs, newInstance, print, &params, outLaunchedURL, outApplicationPID);
+		return deliver_urls(inLaunchSpec->appURL, inLaunchSpec->itemURLs, newInstance, print, params, outLaunchedURL, outApplicationPID);
 	}
 
 	if (count == 0)
@@ -768,7 +782,7 @@ static OSStatus open_from_url_spec(const LSLaunchURLSpec *inLaunchSpec, CFArrayR
 			 * is reopened unless a new one is asked for. Any other file is opened by its handler.
 			 */
 			if (is_application_url(url) || _LSIsClassicApplicationURL(url))
-				temp = deliver_items(url, NULL, newInstance, print, &params, outLaunchedURL, outApplicationPID);
+				temp = deliver_items(url, NULL, newInstance, print, params, outLaunchedURL, outApplicationPID);
 			else if (is_folder_without_handler(url))
 				/* There is no Finder in the prefix, so a folder is shown by the host's file manager. */
 				temp = _LSOpenFileOnHost(url, FALSE);
@@ -794,7 +808,7 @@ static OSStatus open_from_url_spec(const LSLaunchURLSpec *inLaunchSpec, CFArrayR
 
 	if (CFArrayGetCount(items) > 0)
 	{
-		temp = open_items_with_handlers(items, newInstance, print, &params, outLaunchedURL, outApplicationPID);
+		temp = open_items_with_handlers(items, newInstance, print, params, outLaunchedURL, outApplicationPID);
 		if (temp != noErr)
 			ret = temp;
 	}
@@ -1271,6 +1285,27 @@ static pid_t find_classic_instance(CFURLRef appURL)
 	return search.pid;
 }
 
+/* The job's name in the environment of its program, as launchd gives it on macOS; LaunchCFMApp knows by it that the program was
+   not started from a shell. Darling's launchd sets it only for XPC services. */
+static char **add_job_name(char **env, const char *label)
+{
+	size_t i, n = 0;
+	char **result, *entry;
+
+	for (i = 0; env[i] != NULL; i++)
+		if (strncmp(env[i], "XPC_SERVICE_NAME=", sizeof("XPC_SERVICE_NAME=") - 1) != 0)
+			env[n++] = env[i];
+		else
+			free(env[i]);
+	env[n] = NULL;
+	result = realloc(env, (n + 2) * sizeof(char *));
+	if (result == NULL || asprintf(&entry, "XPC_SERVICE_NAME=%s", label) < 0)
+		return result != NULL ? result : env;
+	result[n] = entry;
+	result[n + 1] = NULL;
+	return result;
+}
+
 static OSStatus launch_classic_pid(CFURLRef appPath, const struct launch_parameters *params, pid_t *outPid)
 {
 	char path[PATH_MAX], **env = NULL, *label = NULL, *argv[3];
@@ -1296,6 +1331,8 @@ static OSStatus launch_classic_pid(CFURLRef appPath, const struct launch_paramet
 	}
 	if (label == NULL)
 		goto cleanup;
+
+	env = add_job_name(env, label);
 
 	argv[0] = LS_CLASSIC_LAUNCHER;
 	argv[1] = path;

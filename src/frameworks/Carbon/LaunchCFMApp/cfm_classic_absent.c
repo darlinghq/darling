@@ -477,17 +477,7 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_get_mmu_mode)
 	return NULL;
 }
 
-/* GetVBLQHdr and GetFSQHdr: the vertical retrace queue of this routine's callers and the file system queue; the tasks of VInstall are not held in a
-   guest queue, and every file call completes before it returns, so both are empty */
-CFM_TOOLBOX_ROUTINE(cfm_tb_get_vbl_q_hdr)
-{
-	static uint8_t header[10] __attribute__((aligned(4)));
-
-	(void)env; (void)args;
-	*result = empty_queue(header);
-	return NULL;
-}
-
+/* GetFSQHdr: the file system queue; every file call completes before it returns, so it is empty */
 CFM_TOOLBOX_ROUTINE(cfm_tb_get_fs_q_hdr)
 {
 	static uint8_t header[10] __attribute__((aligned(4)));

@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "cfm_main.h"
+#include "cfm_appheap.h"
 #include "cfm_fragments.h"
 
 #include <string.h>
@@ -7,12 +8,21 @@
 #include "cfm_file.h"
 #include "cfm_initblock.h"
 #include "cfm_resfork.h"
+#include "cfm_unpack.h"
 #include "cfm_run.h"
 #include "cfm_toolbox.h"
 #include "classic_launch.h"
 
+static int failed;
+
+int cfm_main_failed(void)
+{
+	return failed;
+}
+
 static int fail(FILE *err, const char *path, const char *what)
 {
+	failed = 1;
 	fprintf(err, "LaunchCFMApp: %s: %s\n", path, what);
 	return 1;
 }
@@ -25,39 +35,91 @@ static int fail_error(FILE *err, const char *path, const struct cfm_error *e)
 	return fail(err, path, msg);
 }
 
-/* Nonzero when the fragment imports CarbonLib: a carbon program, which runs on Mac OS X too */
-static int imports_carbonlib(const struct cfm_fragment *f)
+static int readable(const struct cfm_file *file)
 {
+	struct pef_container container;
+	struct pef_loader loader;
+
+	return pef_open(file->data, file->length, &container) == PEF_OK && pef_loader_open(&container, &loader) == PEF_OK;
+}
+
+/* Nonzero when the fragment imports CarbonLib: a carbon program, which runs on Mac OS X too */
+static int imports_carbonlib(const struct cfm_file *file)
+{
+	struct pef_container container;
+	struct pef_loader loader;
 	struct pef_import_library library;
 	uint32_t i;
 
-	for (i = 0; i < f->loader.library_count; i++)
-		if (pef_loader_library(&f->loader, i, &library) == PEF_OK && !strcmp(library.name, "CarbonLib"))
+	if (pef_open(file->data, file->length, &container) != PEF_OK || pef_loader_open(&container, &loader) != PEF_OK)
+		return 0;
+	for (i = 0; i < loader.library_count; i++)
+		if (pef_loader_library(&loader, i, &library) == PEF_OK && !strcmp(library.name, "CarbonLib"))
 			return 1;
 	return 0;
 }
 
-/* A classic program (one that imports InterfaceLib, not CarbonLib) runs in the partition that its 'SIZE' resource -1 asks for */
-static void set_partition(const struct cfm_fragment *f, const struct cfm_host *host)
+/* A classic program (one that imports InterfaceLib, not CarbonLib) runs in the partition that its 'SIZE' resource asks for:
+   'SIZE' 0, which the Finder writes when the user changes the size in the program's information window, else the program's own
+   'SIZE' -1 (Inside Macintosh: Macintosh Toolbox Essentials, chapter 2, "The Size Resource"). The heap is a zone of that size (cfm_appheap.h). Without the zone the system's heap is held to the size. */
+static void set_partition(const struct cfm_file *file, const struct cfm_host *host, const char *path)
 {
 	uint8_t **(*get)(uint32_t type, int16_t id);
 	uint8_t **size;
+	uint32_t preferred = 0;
 
-	if (imports_carbonlib(f) || host->find_routine == NULL)
+	if (imports_carbonlib(file) || host->find_routine == NULL)
 		return;
 	get = (uint8_t **(*)(uint32_t, int16_t))host->find_routine(host->ctx, "Get1Resource");
 	/* flags (2 bytes), preferred size, minimum size (4 bytes each, big endian) */
-	if (get != NULL && (size = get(0x53495A45 /* 'SIZE' */, -1)) != NULL && *size != NULL) {
+	if (get != NULL && ((size = get(0x53495A45 /* 'SIZE' */, 0)) != NULL || (size = get(0x53495A45, -1)) != NULL) && *size != NULL) {
 		const uint8_t *s = *size;
 
-		cfm_tb_set_partition((uint32_t)s[2] << 24 | (uint32_t)s[3] << 16 | (uint32_t)s[4] << 8 | s[5],
-			(long (*)(void))host->find_routine(host->ctx, "_MemoryBytesInUse"));
+		preferred = (uint32_t)s[2] << 24 | (uint32_t)s[3] << 16 | (uint32_t)s[4] << 8 | s[5];
 	}
+	if (!cfm_appheap_init(host, path, preferred) && preferred != 0)
+		cfm_tb_set_partition(preferred, (long (*)(void))host->find_routine(host->ctx, "_MemoryBytesInUse"));
 }
 
 static int is_pef(const struct cfm_file *file)
 {
 	return file->length >= 8 && memcmp(file->data, "Joy!peff", 8) == 0;
+}
+
+/* Narrows the file to the fragment that cfrg 0 names; nonzero when the range or what is in it is no PowerPC PEF */
+static const char *select_fragment(const struct cfm_file *file, const struct classic_ppc_range *ppc, struct cfm_file *container)
+{
+	if (ppc->offset >= file->length || ppc->length > file->length - ppc->offset)
+		return "cfrg 0 application outside the data fork";
+	*container = *file;
+	container->data += ppc->offset;
+	container->address += ppc->offset;
+	container->length = ppc->length ? ppc->length : file->length - ppc->offset;
+	if (container->length < 12 || memcmp(container->data, "Joy!peffpwpc", 12) != 0)
+		return "cfrg 0 application is not a PowerPC PEF";
+	return NULL;
+}
+
+/* A data-fork locator gives the initializer the file containing the fragment. Keep the FSSpec after the
+   Pascal name in the same guest page. If the file cannot be represented by an FSSpec, retain the memory locator. */
+static void locate_on_disk(const struct cfm_host *host, const char *path, uint8_t *block, uint32_t at,
+	uint32_t offset, uint32_t length)
+{
+	enum { FSREF_SIZE = 80 };  /* Files.h, 32-bit PowerPC */
+	typedef int32_t (*make_ref_fn)(const uint8_t *, void *, uint8_t *);
+	typedef int32_t (*catalog_fn)(const void *, uint32_t, void *, void *, void *, void *);
+	make_ref_fn make_ref;
+	catalog_fn catalog;
+	_Alignas(uint32_t) uint8_t ref[FSREF_SIZE];
+
+	_Static_assert(CFM_INIT_BLOCK_AREA + CFM_FSSPEC_SIZE <= CFM_PAGE_SIZE, "the file specification fits the block page");
+	if (host->find_routine == NULL)
+		return;
+	make_ref = (make_ref_fn)host->find_routine(host->ctx, "FSPathMakeRef");
+	catalog = (catalog_fn)host->find_routine(host->ctx, "FSGetCatalogInfo");
+	if (make_ref && catalog && make_ref((const uint8_t *)path, ref, NULL) == 0
+		&& catalog(ref, 0, NULL, NULL, block + CFM_INIT_BLOCK_AREA, NULL) == 0)
+		cfm_init_block_disk(block, at + CFM_INIT_BLOCK_AREA, offset, length);
 }
 
 static struct cfm_fragments *program_table;
@@ -69,8 +131,9 @@ void cfm_main_set_fragments(struct cfm_fragments *fragments)
 
 int cfm_main(int argc, char **argv, const struct cfm_host *host, FILE *err)
 {
-	const char *path, *base;
-	struct cfm_file file;
+	const char *path, *base, *what;
+	struct cfm_file file, container;
+	struct classic_ppc_range ppc = { 0 };
 	struct cfm_fragment fragment;
 	struct cfm_error e;
 	char msg[200], sysmsg[200];
@@ -88,6 +151,8 @@ int cfm_main(int argc, char **argv, const struct cfm_host *host, FILE *err)
 	path = argv[1];
 	loaded = cfm_file_load(path, host, &file, msg, sizeof msg);
 	if (!loaded && !file.regular)
+		return fail(err, path, msg);
+	if (loaded && file.wrapped && !cfm_unpack(path, &file, host, msg, sizeof msg))
 		return fail(err, path, msg);
 	/* 68k and PowerPC programs run here get the classic Resource Manager's ResError after a lookup that finds nothing */
 	{
@@ -108,13 +173,21 @@ int cfm_main(int argc, char **argv, const struct cfm_host *host, FILE *err)
 	/* a regular file whose data fork is not a PEF container (a classic CODE application's is empty, bare or in MacBinary) goes to
 	   the classic back end's kind check. A PEF container, CFM-68K ones included, stays here. */
 	if (!loaded || !is_pef(&file)) {
-		status = classic_launch(path, loaded ? &file : NULL, host, err);
-		if (status != CLASSIC_LAUNCH_NOT_CLASSIC)
+		status = classic_launch(path, loaded ? &file : NULL, host, err, &ppc);
+		if (status != CLASSIC_LAUNCH_NOT_CLASSIC) {
+			/* the classic back end ends with this status when it could not prepare the program or had to stop it */
+			failed = status == CLASSIC_EXIT_FAILURE;
 			return status;
-		if (!loaded)
+		}
+		/* The strict reader released a bare non-PEF file. Only a data-fork application needs it back. */
+		if (!loaded && (!ppc.found || !cfm_file_load_application(path, host, &file, msg, sizeof msg)))
 			return fail(err, path, msg);
 	}
-	if (cfm_prepare(file.data, file.length, host, &fragment, &e) != CFM_OK)
+	container = file;
+	if (ppc.found && (what = select_fragment(&file, &ppc, &container)) != NULL)
+		return fail(err, path, what);
+	/* a container that cannot be read is refused before its resource fork is opened */
+	if (!readable(&container) && cfm_prepare(container.data, container.length, host, &fragment, &e) != CFM_OK)
 		return fail_error(err, path, &e);
 	switch (cfm_resfork_open(path, &file, host, msg, sizeof msg)) {
 	case CFM_RESFORK_FAILED:
@@ -128,19 +201,48 @@ int cfm_main(int argc, char **argv, const struct cfm_host *host, FILE *err)
 	default:
 		break;
 	}
+	/* a data fork that starts with a PEF container: cfrg 0, when the application has one, still says which fragment to run */
+	if (!ppc.found && app_refnum != 0) {
+		status = classic_ppc_application(path, host, &ppc, err);
+		if (status != 0) {
+			failed = 1;
+			return status;
+		}
+		if (ppc.found && (what = select_fragment(&file, &ppc, &container)) != NULL)
+			return fail(err, path, what);
+	}
+	/* before the imports are bound: the heap decides what the program's Memory Manager routines are */
+	set_partition(&container, host, path);
+	if (cfm_prepare(container.data, container.length, host, &fragment, &e) != CFM_OK)
+		return fail_error(err, path, &e);
 	if (!host->map(host->ctx, CFM_PAGE_SIZE, &block, &block_address))
 		return fail(err, path, "cannot map memory for the fragment initialization block");
 	base = strrchr(path, '/');
-	cfm_init_block_fill(block, block_address, file.address, (uint32_t)file.length, base != NULL ? base + 1 : path);
-	set_partition(&fragment, host);
-	if (!classic_process_lowmem(path, host, app_refnum, err))
+	cfm_init_block_fill(block, block_address, container.address, (uint32_t)container.length, base != NULL ? base + 1 : path);
+	/* the fragment is one of the file's data fork, unless the MacBinary file that holds it could not be unpacked */
+	if (!file.wrapped || file.unpacked)
+		locate_on_disk(host, path, block, block_address, ppc.found ? ppc.offset : 0, (uint32_t)container.length);
+	if (!imports_carbonlib(&container) && host->find_routine != NULL) {
+		void (*classic_dialogs)(uint8_t) = (void (*)(uint8_t))host->find_routine(host->ctx, "_HIDialogsSetClassicProgram");
+
+		if (classic_dialogs != NULL)
+			classic_dialogs(1);
+
+		void (*classic_volumes)(uint8_t) = (void (*)(uint8_t))host->find_routine(host->ctx, "_FSSetClassicProgram");
+
+		if (classic_volumes != NULL)
+			classic_volumes(1);
+	}
+	if (!classic_process_lowmem(path, host, app_refnum, err)) {
+		failed = 1;
 		return 1;
-	classic_process_screen(path, &file, host, imports_carbonlib(&fragment));
+	}
+	classic_process_screen(path, &file, host, imports_carbonlib(&container));
 	cfm_host_window_ports_on_screen(host);
 	cfm_host_classic_pixels(host);
 	/* the program is one of the process's fragment connections: programs find their own with GetDiskFragment to look up what
 	   they export */
-	if (program_table != NULL && !cfm_fragments_add_program(program_table, &fragment, file.data, (uint32_t)file.length))
+	if (program_table != NULL && !cfm_fragments_add_program(program_table, &fragment, container.data, (uint32_t)container.length))
 		return fail(err, path, "no memory for the connection to the program");
 	if (cfm_run(&fragment, host, block_address, &result, &e) != CFM_OK)
 		return fail_error(err, path, &e);

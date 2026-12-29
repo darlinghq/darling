@@ -213,25 +213,40 @@ static unsigned long pointerAxis(const struct ISpInput *in, int horizontal)
 	return (unsigned long) (((unsigned long long) pos * kISpAxisMaximum) / (size - 1));
 }
 
+/* QUIRK: the mouse leaves an axis need that is flagged kISpNeedFlag_Axis_AlreadyDelta to other devices, since the program reads the same
+   movement through a delta need, and a mouse that fed both would move the program twice. An inference from the flag's description in the
+   Universal Interfaces header (approved by the maintainer on 2026-12-28); no documentation says what a driver does with it.
+   Test: tests/ppc-inputsprocket/bindings.c */
+static int mouseLeavesOut(const struct ISpElement *e)
+{
+	return e->device == NULL && e->kind == kISpElementKind_Axis && (e->flags & kISpNeedFlag_Axis_AlreadyDelta);
+}
+
 static unsigned long mouseState(const struct ISpElement *e, const struct ISpInput *in)
 {
 	if (e->kind == kISpElementKind_Button && (e->label == kISpElementLabel_Btn_Fire || e->label == kISpElementLabel_Btn_MouseOne))
 		return in->button ? kISpButtonDown : kISpButtonUp;
-	if (e->kind == kISpElementKind_Axis && (e->label == kISpElementLabel_Axis_XAxis || e->label == kISpElementLabel_Axis_YAxis))
+	if (e->kind == kISpElementKind_Axis && (e->label == kISpElementLabel_Axis_XAxis || e->label == kISpElementLabel_Axis_YAxis)
+			&& !mouseLeavesOut(e))
 		return pointerAxis(in, e->label == kISpElementLabel_Axis_XAxis);
 	return idleState(e);
 }
 
 /* The mouse movement that a delta element takes, or 0. Delta data is the distance moved in inches as a Fixed ("Inside InputSprocket",
    MacTech 15.01). GUESS: a unit of pointer movement is one count of a mouse of 400 counts per inch, the resolution of the classic
-   mice. GUESS: positive to the right and down, as screen coordinates. */
+   mice. X is positive to the right. */
 #define MOUSE_COUNTS_PER_INCH 400
 static long mouseMotion(const struct ISpElement *e, const struct ISpInput *in)
 {
 	if (e->label == kISpElementLabel_Delta_X || e->label == kISpElementLabel_Delta_Cursor_X)
 		return (long) in->dx * 65536 / MOUSE_COUNTS_PER_INCH;
 	if (e->label == kISpElementLabel_Delta_Y || e->label == kISpElementLabel_Delta_Cursor_Y)
-		return (long) in->dy * 65536 / MOUSE_COUNTS_PER_INCH;
+		/* QUIRK: a Y delta is positive away from the user (up), against the screen's direction. Neither Apple's Game Sprockets Guide
+		   nor the MacTech article gives a sign. Evidence: two independent programs written for Mac OS InputSprocket agree (the
+		   published driver of one turns the value's sign round for its screen direction; the default, not inverted mouse look of the
+		   other follows the mouse only with this sign); an inference about InputSprocket from its users. Absolute axis elements are
+		   left as they were: nothing states or shows their direction. Test: tests/ppc-inputsprocket/bindings.c */
+		return -(long) in->dy * 65536 / MOUSE_COUNTS_PER_INCH;
 	return 0;
 }
 
@@ -1009,9 +1024,12 @@ static const struct {
 	ISpElementLabel label;
 	const char *name;
 } deviceElements[] = {
-	{ 0, kISpElementKind_Button, kISpElementLabel_Btn_Fire, "Mouse Button" },
+	/* QUIRK: the mouse's elements are in the order X movement, Y movement, button, pointer position: a program may read a device's elements
+	   by their place in its list. An inference from how programs written for Mac OS read them (approved by the maintainer on 2026-12-28);
+	   no documentation gives an order. Test: tests/ppc-inputsprocket/bindings.c */
 	{ 0, kISpElementKind_Delta, kISpElementLabel_Delta_X, "Mouse X Movement" },
 	{ 0, kISpElementKind_Delta, kISpElementLabel_Delta_Y, "Mouse Y Movement" },
+	{ 0, kISpElementKind_Button, kISpElementLabel_Btn_Fire, "Mouse Button" },
 	{ 0, kISpElementKind_Axis, kISpElementLabel_Axis_XAxis, "Pointer X" },
 	{ 0, kISpElementKind_Axis, kISpElementLabel_Axis_YAxis, "Pointer Y" },
 	{ 1, kISpElementKind_DPad, kISpElementLabel_Pad_Move, "Arrow Keys" },

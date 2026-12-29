@@ -88,7 +88,7 @@ if (DARLING_EMU_GUESTS)
 	endforeach()
 endif()
 
-add_executable(darling darling.c launcher-env.c launcher-hostlink.c launcher-ids.c launcher-locale.c launcher-marker.c launcher-mode.c launcher-openargs.c launcher-prefix.c launcher-pulse.c launcher-server.c launcher-status.c launcher-tmp.c launcher-path.c launcher-workdir.c muvm-trampoline.c)
+add_executable(darling darling.c launcher-env.c launcher-hostlink.c launcher-ids.c launcher-locale.c launcher-marker.c launcher-mode.c launcher-openargs.c launcher-prefix.c launcher-pulse.c launcher-server.c launcher-status.c launcher-timezone.c launcher-tmp.c launcher-path.c launcher-workdir.c muvm-trampoline.c)
 # The launcher hands emulated programs to muvm on hosts whose pages are too large for the backend; the
 # compatibility-mode backend runs on the host's own pages and needs none of it.
 if (NOT DARLING_EMU_COMPAT32)
@@ -199,6 +199,11 @@ add_test(NAME launcher_env COMMAND launcher_env_test)
 add_executable(launcher_locale_test ${CMAKE_SOURCE_DIR}/tests/launcher/locale.c launcher-locale.c)
 target_include_directories(launcher_locale_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 add_test(NAME launcher_locale COMMAND launcher_locale_test)
+
+# the time zone a prefix gets from the host's /etc/localtime, and when its own stays
+add_executable(launcher_timezone_test ${CMAKE_SOURCE_DIR}/tests/launcher/timezone.c launcher-timezone.c)
+target_include_directories(launcher_timezone_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+add_test(NAME launcher_timezone COMMAND launcher_timezone_test)
 
 # conditional links from host sockets and Kerberos configuration into the prefix
 add_executable(launcher_hostlink_test ${CMAKE_SOURCE_DIR}/tests/launcher/hostlink.c launcher-hostlink.c)

@@ -908,6 +908,54 @@ static int check_user_defaults(void)
 	if ([[NSUserDefaults standardUserDefaults] objectForKey:key]) f = 1;
 	[shared removeObjectForKey:key];
 	if (f) fprintf(stderr, "FAIL em_userDefaults: not the app group\n");
+	NSMutableSet *names = [NSMutableSet set];
+	for (NSUInteger color = 0; color < 7; ++color) if ([shared displayNameForFlagColor:color].length) [names addObject:[shared displayNameForFlagColor:color]];
+	if (names.count != 7 || [shared displayNameForFlagColor:7]) { fprintf(stderr, "FAIL names of flag colors\n"); ++f; }
+	return f;
+}
+
+static int check_layout(void)
+{
+	NSString *base = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Mail"];
+	NSURL *info = [EMPersistenceLayoutManager persistenceInfoFile];
+	if ([[EMPersistenceLayoutManager baseMailDirectoryPath] isEqualToString:base]
+	    && [[EMPersistenceLayoutManager unresolvedBaseMailDirectoryPath] isEqualToString:base]
+	    && [[EMPersistenceLayoutManager nonContainerizedBaseMailDirectoryPath] isEqualToString:base]
+	    && [info isKindOfClass:[NSURL class]] && [info isFileURL] && [[info path] isEqualToString:[base stringByAppendingPathComponent:EMFileNamePersistenceInfo]]
+	    && [[EMPersistenceLayoutManager topLevelDirectoryNameForPersistenceLayoutVersion:10] isEqualToString:@"V10"]) return 0;
+	fprintf(stderr, "FAIL EMPersistenceLayoutManager: paths\n");
+	return 1;
+}
+
+static int check_bool_observer(void)
+{
+	int f = 0;
+	NSString *key = @"DarlingEmailTestSwitch";
+	NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+	Class cls = NSClassFromString(@"EMNSUserDefaultsBoolObserver");
+	NSMutableArray *seen = [NSMutableArray array];
+	void (^handler)(NSString *, BOOL) = ^(NSString *changed, BOOL enabled) { [seen addObject:[NSString stringWithFormat:@"%d%d", [changed isEqual:key], enabled]]; };
+	[defaults removeObjectForKey:key];
+	@autoreleasepool {
+		id observer = [[cls alloc] initWithUserDefaultKey:key keyRepresentsDisabled:YES handler:handler];
+		if (!observer || seen.count) { fprintf(stderr, "FAIL observer before a change\n"); ++f; }
+		[defaults setBool:YES forKey:key];
+		[defaults setBool:NO forKey:key];
+		if (![seen isEqual:(@[@"10", @"11"])]) { fprintf(stderr, "FAIL key for disabled: %s\n", seen.description.UTF8String); ++f; }
+		[defaults setBool:NO forKey:key];
+		if (seen.count != 3) { fprintf(stderr, "FAIL same value again\n"); ++f; }
+		[observer release];
+		[seen removeAllObjects];
+		[defaults setBool:YES forKey:key];
+		if (seen.count) { fprintf(stderr, "FAIL released observer still calls\n"); ++f; }
+	}
+	@autoreleasepool {
+		id observer = [[cls alloc] initWithUserDefaults:defaults keyPath:key keyRepresentsDisabled:NO handler:handler];
+		[defaults setBool:NO forKey:key];
+		if (![seen isEqual:@[@"10"]]) { fprintf(stderr, "FAIL key for enabled: %s\n", seen.description.UTF8String); ++f; }
+		[observer release];
+	}
+	[defaults removeObjectForKey:key];
 	return f;
 }
 
@@ -931,6 +979,9 @@ int main(void)
 		(void)dlerror();
 		void *h = dlopen(path, RTLD_LAZY | RTLD_NOLOAD);
 		if (!h || dlerror()) { fprintf(stderr, "FAIL dlopen\n"); return 1; }
+		id made = [NSClassFromString(@"EMDaemonInterface") alloc];
+		if ([made performSelector:NSSelectorFromString(@"initWithDarling:test:") withObject:nil withObject:nil] != made || [made performSelector:NSSelectorFromString(@"initialDarlingTest")]) { fprintf(stderr, "FAIL unknown initializer\n"); ++f; }
+		[made release];
 		for (int i = 0; i < kExpectedCount; ++i) f += check_sym_owner(dlsym(h, kExpectedSyms[i] + 1), hdr, kExpectedSyms[i] + 1);
 		for (int i = 0; i < kStringCount; ++i) f += check_nsstring(h, hdr, kExpectedStrings[i].sym, kExpectedStrings[i].val);
 		for (size_t i = 0; i < sizeof(kConstants) / sizeof(kConstants[0]); ++i) {
@@ -957,6 +1008,8 @@ int main(void)
 		}
 		if (classes != kClassCount) { fprintf(stderr, "FAIL class table\n"); ++f; }
 		f += check_user_defaults();
+		f += check_layout();
+		f += check_bool_observer();
 		dlclose(h);
 		if (f != 0) { fprintf(stderr, "FAIL email_test: %d\n", f); return 1; }
 		printf("PASS: email_test\n");

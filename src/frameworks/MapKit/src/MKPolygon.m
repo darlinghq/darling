@@ -49,4 +49,19 @@
     return _interiorPolygons;
 }
 
++ (instancetype)polygonWithPoints:(const MKMapPoint *)points count:(NSUInteger)count
+{
+    return [[[self alloc] _initWithPoints:points count:count] autorelease];
+}
+
+- (MKMapRect)boundingMapRect
+{
+    return [self _boundingRect];
+}
+
+- (BOOL)intersectsMapRect:(MKMapRect)mapRect
+{
+    return MKMapRectIntersectsRect(self.boundingMapRect, mapRect);
+}
+
 @end
