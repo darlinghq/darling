@@ -38,10 +38,19 @@ struct context {
 	u64 end;
 };
 
+// the compiler calls it to copy a structure
+void* memcpy(void* to, const void* from, u64 size)
+{
+	for (u64 i = 0; i < size; i++)
+		((volatile char*)to)[i] = ((const char*)from)[i];
+	return to;
+}
+
 static int failed;
 #define CHECK(n, cond) do { if (!failed && !(cond)) failed = (n); } while (0)
 
-static __attribute__((aligned(64))) volatile u64 watched[8], other[8];
+static __attribute__((aligned(64))) volatile u64 area[16], other[8];
+#define watched (&area[8]) // with writable memory below
 static struct { u64 address, pc, value; } hits[32];
 static volatile int count, usr2;
 static struct debug_record wanted;
