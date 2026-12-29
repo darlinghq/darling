@@ -5479,6 +5479,13 @@ foreach (arch IN ITEMS x86_64 i386)
 	set_tests_properties(coretext_font_feature_settings_${arch} PROPERTIES TIMEOUT 120)
 endforeach()
 
+darling_guest_test(colorsync_bt1886_key ARCHS ${DARLING_ARCHS} LIBRARIES CoreFoundation)
+foreach (arch IN LISTS DARLING_ARCHS)
+	if (TARGET colorsync_bt1886_key_${arch} AND TARGET ColorSync)
+		add_dependencies(colorsync_bt1886_key_${arch} ColorSync)
+	endif()
+endforeach()
+
 if (TARGET IOSurfaceAccelerator AND DARLING_ARCHS_64BIT)
 	darling_guest_test(iosurfaceaccelerator_fail_loud ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES CoreFoundation)
 	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
