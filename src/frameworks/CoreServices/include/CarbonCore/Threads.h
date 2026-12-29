@@ -152,6 +152,9 @@ OSErr DisposeThread(ThreadID threadToDump, void* threadResult, Boolean recycleTh
 OSErr YieldToThread(ThreadID suggestedThread);
 OSErr YieldToAnyThread(void);
 OSErr GetCurrentThread(ThreadID* currentThreadID);
+#if !__LP64__
+OSErr MacGetCurrentThread(ThreadID* currentThreadID);
+#endif
 OSErr GetThreadState(ThreadID threadToGet, ThreadState* threadState);
 OSErr SetThreadState(ThreadID threadToSet, ThreadState newState, ThreadID suggestedThread);
 OSErr SetThreadStateEndCritical(ThreadID threadToSet, ThreadState newState, ThreadID suggestedThread);

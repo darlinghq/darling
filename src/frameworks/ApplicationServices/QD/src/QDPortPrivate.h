@@ -94,6 +94,7 @@ struct QDPort {
 	// More graphics state (QDPortState.c).
 	RGBColor opColor;       // the color of the blend, addPin and subPin transfer modes
 	RGBColor hiliteColor;   // the port's highlight color (HiliteColor); starts as the system one
+	long fgMapped, bkMapped; // the pixel values QuickDraw last found for fgColor and bkColor (see QDPortColorsBegin)
 	RgnHandle dirtyRgn;     // changes not yet flushed, for ports that are shown on the screen
 	Boolean isWindowPort;   // set by the Window Manager through QDPortSetGlobalOrigin: shown on the screen
 	Boolean embedded;       // the port is in storage of the Window Manager (QDPortInitInStorage): DisposeGWorld leaves it alone
@@ -238,6 +239,10 @@ QD_HIDDEN void QDFontFamiliesFlush(void);
 // Picture recording (QDRecord.inc): OpenCPicture / ClosePicture. These are internal to the framework, not exported.
 // The port record's fgColor (offset 80) and bkColor (84) after the foreground (fore) or background color of the port was set
 QD_HIDDEN void QDPortUpdateColorIndex(struct QDPort *p, Boolean fore);
+// Around drawing with the port's foreground and background colors: in an indexed color port they are the pixel values the
+// record holds (fgColor, bkColor), which a program may have set there itself
+QD_HIDDEN void QDPortColorsBegin(struct QDPort *p);
+QD_HIDDEN void QDPortColorsEnd(void);
 // The current port's foreground (fore) or background color is the palette entry that has the index of the device to itself
 QD_HIDDEN void QDPortUsePaletteIndex(Boolean fore, short entry);
 QD_HIDDEN void QDRecordColor(struct QDPort *p, Boolean fore, const RGBColor *c);
@@ -346,6 +351,8 @@ Boolean _QDWindowPortsComposeOnScreen(void);
 // from all of them (QDDrawing.c; the Window Manager calls it)
 void _QDWindowPortsShownChanged(void);
 OSStatus QDBeginCGContextIn(CGrafPtr inPort, CGContextRef *outContext, const Rect *area);
+// For QuickDraw drawing into a port while a context of QDBeginCGContext() is open on it (before and after)
+void QDSynchronizeCGContexts(CGrafPtr port);
 void QDWindowPortsTakeScreenWrites(const char *screen, const char *before, size_t screenRowBytes, size_t depth, int left, int top, int right, int bottom);
 void SetCPixel(short h, short v, const RGBColor *c);
 void CopyBits(const BitMap *srcBits, const BitMap *dstBits, const Rect *srcRect, const Rect *dstRect,
