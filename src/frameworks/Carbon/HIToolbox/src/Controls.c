@@ -1756,6 +1756,40 @@ void SetControlReference(ControlRef theControl, SInt32 data)
 	}
 }
 
+// The default control color table, which an auxiliary control record refers to while the control has none of its own (Inside
+// Macintosh: Macintosh Toolbox Essentials, "The Auxiliary Control Record"): frame, body, text and scroll box, black text in a white
+// body with a black frame. A definition function reads the colors of its parts from it. All records share the one table.
+static Handle defaultControlColorTable(void)
+{
+	// the control color table record ("The Control Color Table Record"): four ColorSpec records, ctSize 3
+	struct ControlColorTable
+	{
+		SInt32 ccSeed;
+		SInt16 ccRider;
+		SInt16 ctSize;
+		ColorSpec ctTable[4];
+	};
+	static Handle table;
+
+	if (table)
+		return table;
+	table = NewHandleClear(sizeof(struct ControlColorTable));
+	if (table)
+	{
+		struct ControlColorTable *t = (struct ControlColorTable*) *table;
+
+		t->ctSize = 3;
+		for (int part = 0; part < 4; part++)
+		{
+			UInt16 level = part == 1 || part == 3 ? 0xFFFF : 0;
+
+			t->ctTable[part].value = part;
+			t->ctTable[part].rgb.red = t->ctTable[part].rgb.green = t->ctTable[part].rgb.blue = level;
+		}
+	}
+	return table;
+}
+
 // Control Manager Reference, GetAuxiliaryControlRecord (also GetAuxCtl): the handle of the control's auxiliary control record, whose
 // acRefCon is the program's. No control here has a color table of its own (there is no SetControlColor), so the
 // answer is FALSE, which is the documented answer for a control whose color table was not changed. The record is made when
@@ -1774,6 +1808,7 @@ Boolean GetAuxiliaryControlRecord(ControlRef theControl, AuxCtlHandle* acHndl)
 		if (!h)
 			return false;
 		(*h)->acOwner = theControl;
+		(*h)->acCTable = defaultControlColorTable();
 		theControl->auxRecord = h;
 	}
 	*acHndl = theControl->auxRecord;
