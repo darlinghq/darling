@@ -6180,6 +6180,18 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftAVFoundation AND TARGET swiftCoreMedia
 	endforeach()
 endif()
 
+# DDActionsManager: one shared object under concurrent first use
+if (TARGET DataDetectors)
+	darling_guest_test(datadetectors_shared_manager ARCHS x86_64 i386 LIBRARIES DataDetectors)
+	foreach (arch IN ITEMS x86_64 i386)
+		if (TARGET datadetectors_shared_manager_${arch})
+			target_include_directories(datadetectors_shared_manager_${arch} PRIVATE
+				"${CMAKE_SOURCE_DIR}/src/private-frameworks/DataDetectors/include")
+			target_compile_options(datadetectors_shared_manager_${arch} PRIVATE -fno-objc-arc)
+		endif()
+	endforeach()
+endif()
+
 # Private frameworks of App Store, Books, Find My and Podcasts
 if (TARGET AppStoreDaemon AND TARGET AppStoreFoundation AND TARGET BookKit AND TARGET FMCore
 		AND TARGET PodcastServices AND DARLING_ARCHS_64BIT)
