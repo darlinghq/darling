@@ -75,6 +75,12 @@ void *ICNFMCDebugLog(void)
 	(void)context;
 	return [NSArray array];
 }
+
++ (NSArray *)allEnabledAccountsWithContext:(NSManagedObjectContext *)context
+{
+	(void)context;
+	return [NSArray array];
+}
 @end
 
 @implementation NFIMAPAccountProxy

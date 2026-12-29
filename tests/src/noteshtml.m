@@ -50,6 +50,7 @@ static void checkMethods(void)
 	expect([ICNFMCNetworkController sharedInstance] != nil && [ICNFMCNetworkController sharedInstance] == [ICNFMCNetworkController sharedInstance], "network controller");
 	expect([ICNFMCNetworkController networkStatus] == 0, "network status");
 	expect([[NFAccount allAccountsWithContext:nil] isEqual:[NSArray array]], "no legacy HTML accounts");
+	expect([[NFAccount allEnabledAccountsWithContext:nil] isEqual:[NSArray array]], "no enabled legacy HTML accounts");
 }
 
 int main(void)
