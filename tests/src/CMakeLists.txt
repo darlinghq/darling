@@ -2870,6 +2870,14 @@ if (TARGET HomeUI AND DARLING_ARCHS_64BIT)
 	endforeach()
 endif()
 
+# The Swift names that Home imports
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET HomeAccessoryControlUI AND TARGET HomeUI AND DARLING_ARCHS_64BIT)
+	darling_guest_test(home_swift_names ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES objc)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(home_swift_names_${arch} Home HomeUI HomeAccessoryControlUI)
+	endforeach()
+endif()
+
 # The functions of PhotosFormats
 if (TARGET PhotosFormats AND DARLING_ARCHS_64BIT)
 	darling_guest_test(photosformats_functions ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES UniformTypeIdentifiers)
