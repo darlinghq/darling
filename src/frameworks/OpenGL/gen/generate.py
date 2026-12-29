@@ -152,6 +152,8 @@ with open(os.path.join(root, 'include/OpenGL/CGLMacro.h'), 'w') as f:
     f.write('\n#endif /* _CGLMACRO_H */\n')
 
 # ---- gli_thunks.inc
+with open(os.path.join(root, 'gen', 'draw-names.txt')) as f:
+    draws = {line.strip() for line in f if line.strip() and not line.startswith('#')}
 names_of = {}
 for kind, name, target, names, cast in macros:
     if kind == 'F':
@@ -175,6 +177,8 @@ with open(os.path.join(root, 'gli_thunks.inc'), 'w') as f:
         else:
             # Laid out as the exported functions lay out theirs (gl_host_args.py): the slot calls the same host function.
             call = host_call(ret, 'gli_host(%d)' % i, [n for _, n in names_of.get(name, [])], [p[0] for p in plist])
+        if any(n in draws for _, n in names_of.get(name, [])):
+            f.write('    GL_NOTE_DRAWING();\n')
         f.write('    %s%s;\n' % ('' if void else '%s result = ' % ret, call))
         f.write('    if (acquired == 2)\n        gl_release_transient();\n')
         f.write('%s}\n' % ('' if void else '    return result;\n'))
