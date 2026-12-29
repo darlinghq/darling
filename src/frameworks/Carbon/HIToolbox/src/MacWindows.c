@@ -859,9 +859,17 @@ static void activateWindow(WindowRef window)
 		return;
 
 	WindowRef previous = g_activeWindow;
+	const bool becomes = !window->active;
 	g_activeWindow = window;
 	if (previous && previous != window)
 		setActive(previous, false);
+#ifndef __LP64__
+	// The colors of its palette are on the screen when the window that became the frontmost gets to draw (Inside Macintosh:
+	// Advanced Color Imaging, "Palette Manager", "How the Palette Manager Allocates Colors for Display": ActivatePalette is
+	// called automatically when a window becomes the frontmost window)
+	if (becomes)
+		ActivatePalette(window);
+#endif
 	setActive(window, true);
 	mainWindowChosen(window);
 }
