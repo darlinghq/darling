@@ -351,6 +351,7 @@
   "pfw-IASUtilities": {"dirs": ["src/private-frameworks/IASUtilities"], "deps": []},
   "pfw-IMAP": {"dirs": ["src/private-frameworks/IMAP"], "deps": ["gui-cluster", "pfw-MailCore"]},
   "pfw-IMTransferServices": {"dirs": ["src/private-frameworks/IMTransferServices"], "deps": []},
+  "pfw-IOSurfaceAccelerator": {"dirs": ["src/private-frameworks/IOSurfaceAccelerator"], "deps": []},
   "pfw-IOPlatformPluginFamily": {"dirs": ["src/private-frameworks/IOPlatformPluginFamily"], "deps": []},
   "pfw-IconServices": {"dirs": ["src/private-frameworks/IconServices"], "deps": ["fw-CoreServices", "gui-cluster"]},
   "pfw-IdleTimerServices": {"dirs": ["src/private-frameworks/IdleTimerServices"], "deps": []},
