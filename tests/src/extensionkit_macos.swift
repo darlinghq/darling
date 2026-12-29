@@ -102,7 +102,8 @@ func runTests() -> Int {
     let pubPlaceholder = NSView(frame: .zero)
     pubHost.placeholderView = pubPlaceholder
     check(!pubHost.isViewLoaded, "EXHostViewController pre-load placeholderView stays lazy")
-    check(pubPlaceholder.superview === pubHost.view, "EXHostViewController attaches placeholderView on view load")
+    let pubRootView: NSView = pubHost.view
+    check(pubPlaceholder.superview === pubRootView, "EXHostViewController attaches placeholderView on view load")
     pubHost.placeholderView = nil
     check(pubPlaceholder.superview == nil, "EXHostViewController clears placeholderView")
     autoreleasepool {
