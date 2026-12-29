@@ -3635,8 +3635,10 @@ void glFrustum(GLdouble a0, GLdouble a1, GLdouble a2, GLdouble a3, GLdouble a4, 
 }
 void glViewport(GLint a0, GLint a1, GLsizei a2, GLsizei a3) {
     int acquired = 1;
-    if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
+    if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding())) {
+        gl_defer_viewport(a0, a1, a2, a3);
         return;
+    }
     ((void (*)(GLint, GLint, GLsizei, GLsizei)) GL_REAL(52))(a0, a1, a2, a3);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
