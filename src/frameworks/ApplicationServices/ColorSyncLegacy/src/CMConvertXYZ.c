@@ -2,6 +2,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 #ifndef __LP64__
+#include <CarbonCore/MacErrors.h>
 #include <ColorSyncLegacy/CMApplication.h>
 
 CMError CMConvertXYZToFixedXYZ(const CMXYZColor* src, CMFixedXYZColor* dst, UInt32 count)
@@ -17,10 +18,8 @@ CMError CMConvertXYZToFixedXYZ(const CMXYZColor* src, CMFixedXYZColor* dst, UInt
 
 static UInt16 unsignedXYZ(Fixed component)
 {
-	if (component <= 0)
-		return 0;
-	if (component >= 2 * 65535)
-		return 65535;
+	if (component < 0 || component > 2 * 65535)
+		return 65535; // out of range, negative values too, as measured on Mac OS X 10.14.4
 	// GUESS: use nearest for the extra fractional bit to bound the quantization error.
 	return (UInt16) ((component + 1) / 2);
 }
@@ -29,8 +28,13 @@ CMError CMConvertFixedXYZToXYZ(const CMFixedXYZColor* src, CMXYZColor* dst, UInt
 {
 	if (count && (!src || !dst))
 		return paramErr;
-	for (UInt32 i = 0; i < count; i++)
-		dst[i] = (CMXYZColor) { unsignedXYZ(src[i].X), unsignedXYZ(src[i].Y), unsignedXYZ(src[i].Z) };
-	return noErr;
+	CMError status = noErr;
+	for (UInt32 i = 0; i < count; i++) {
+		CMFixedXYZColor in = src[i];
+		if (in.X < 0 || in.X > 2 * 65535 || in.Y < 0 || in.Y > 2 * 65535 || in.Z < 0 || in.Z > 2 * 65535)
+			status = cmRangeOverFlow;
+		dst[i] = (CMXYZColor) { unsignedXYZ(in.X), unsignedXYZ(in.Y), unsignedXYZ(in.Z) };
+	}
+	return status;
 }
 #endif

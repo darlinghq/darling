@@ -37,14 +37,19 @@ CMError CMConvertXYZToLab(const CMColor *src, const CMXYZColor *white, CMColor *
 		return paramErr;
 	if (!white->X || !white->Y || !white->Z)
 		return paramErr;
+	CMError status = noErr;
 	for (UInt32 i = 0; i < count; i++) {
 		double x = labCurve((double) src[i].XYZ.X / white->X);
 		double y = labCurve((double) src[i].XYZ.Y / white->Y);
 		double z = labCurve((double) src[i].XYZ.Z / white->Z);
-		dst[i].Lab = (CMLabColor) { channel((116 * y - 16) * L_UNITS),
-			channel(500 * (x - y) * 256 + 32768), channel(200 * (y - z) * 256 + 32768) };
+		// QUIRK: L* above 100 is clipped to 0xFF00 and a or b outside their words are clipped, with
+		// cmRangeOverFlow. Black-box observation on Mac OS X 10.14.4; test graphics_carbon_legacy.
+		double l = (116 * y - 16) * L_UNITS, a = 500 * (x - y) * 256 + 32768, b = 200 * (y - z) * 256 + 32768;
+		if (l > 65280.5 || a < -0.5 || a > 65535.5 || b < -0.5 || b > 65535.5)
+			status = cmRangeOverFlow;
+		dst[i].Lab = (CMLabColor) { channel(fmin(l, 65280)), channel(a), channel(b) };
 	}
-	return noErr;
+	return status;
 }
 
 CMError CMConvertLabToXYZ(const CMColor *src, const CMXYZColor *white, CMColor *dst, UInt32 count)
@@ -144,7 +149,7 @@ CMError CMConvertYxyToXYZ(const CMColor *src, CMColor *dst, UInt32 count)
 		return paramErr;
 	for (UInt32 i = 0; i < count; i++) {
 		CMYxyColor in = src[i].Yxy;
-		double y = in.capY / 2.0;
+		double y = in.capY >> 1;
 		double factor = in.y ? y / in.y : 0;
 		dst[i].XYZ = (CMXYZColor) { channel(factor * in.x), channel(y),
 			channel(factor * (65535 - in.x - in.y)) };
@@ -271,9 +276,9 @@ CMError CMConvertXYZToXYZ(const CMColor *src, const CMXYZColor *srcIlluminant, C
 		srcIlluminant = &kD50;
 	if (!dstIlluminant)
 		dstIlluminant = &kD50;
-	// GUESS: the default adaptation is Bradford.
+	// The default is von Kries, as measured on Mac OS X 10.14.4.
 	if (method == cmUseDefaultChromaticAdaptation)
-		method = cmBradfordChromaticAdaptation;
+		method = cmVonKriesChromaticAdaptation;
 	const double (*forward)[3] = matrices[method - 1][0];
 	const double (*inverse)[3] = matrices[method - 1][1];
 	double source[] = {srcIlluminant->X, srcIlluminant->Y, srcIlluminant->Z};
