@@ -649,6 +649,7 @@
 { "class_replaceMethod", 0x4u },
 { "classic_cfm68k_adapter_set_call", 0x2u },
 { "classic_cfrg_walk", 0x2u },
+{ "classic_floppy_bind", 0x4u },
 { "classic_mem_record_source", 0x2u },
 { "classic_mem_set_dispose_notify", 0x1u },
 { "classic_resource_loader_install", 0x1u },
