@@ -4,6 +4,7 @@
  * Main x86_64 entry points: VM and address-space lifecycle, guest memory,
  * vCPU registers and execution, MSRs, and interrupt-controller control.
  *
+ * Copyright (C) 2026 Lê Đình Quốc Hưng @bobbyshop-vui
  * SPDX-License-Identifier: MIT
  */
 

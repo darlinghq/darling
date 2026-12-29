@@ -1,4 +1,5 @@
 #!/bin/bash
+# Copyright (C) 2026 Lê Đình Quốc Hưng @bobbyshop-vui
 #
 # verify-kvm.sh — build and run the full Hypervisor.framework test suite
 # against real Linux KVM.

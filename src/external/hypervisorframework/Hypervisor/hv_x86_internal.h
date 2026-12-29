@@ -10,6 +10,7 @@
  * and have the complete, coherent state applied to the backend immediately
  * before the vCPU is run.
  *
+ * Copyright (C) 2026 Lê Đình Quốc Hưng @bobbyshop-vui
  * SPDX-License-Identifier: MIT
  */
 

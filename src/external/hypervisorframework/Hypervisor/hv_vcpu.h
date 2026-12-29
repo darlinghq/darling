@@ -3,6 +3,7 @@
  *
  * vCPU lifecycle, register access, execution and interrupt control.
  *
+ * Copyright (C) 2026 Lê Đình Quốc Hưng @bobbyshop-vui
  * SPDX-License-Identifier: MIT
  */
 

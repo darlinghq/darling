@@ -9,6 +9,7 @@
  *   - Linux: /dev/kvm via the kvm ioctl ABI (default)
  *   - macOS: the kernel hypervisor through Apple's own framework
  *
+ * Copyright (C) 2026 Lê Đình Quốc Hưng @bobbyshop-vui
  * SPDX-License-Identifier: MIT
  */
 

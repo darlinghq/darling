@@ -4,6 +4,7 @@
  * x86 architectural register identifiers. The __HV_X86_* numbers are also
  * available to assembly sources; the hv_x86_reg_t enum mirrors them for C/C++.
  *
+ * Copyright (C) 2026 Lê Đình Quốc Hưng @bobbyshop-vui
  * SPDX-License-Identifier: MIT
  */
 

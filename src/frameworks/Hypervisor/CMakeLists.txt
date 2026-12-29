@@ -1,3 +1,4 @@
+# Copyright (C) 2026 Lê Đình Quốc Hưng @bobbyshop-vui
 # Hypervisor.framework — the hv_* API surface.
 #
 # Two 64-bit slices, each with the KVM backend for its architecture on the

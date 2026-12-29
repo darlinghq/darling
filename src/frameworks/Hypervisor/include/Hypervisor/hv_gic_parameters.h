@@ -1,6 +1,7 @@
 /*
  * hv_gic_parameters.h — Hypervisor.framework (portable reimplementation)
  *
+ * Copyright (C) 2026 Lê Đình Quốc Hưng @bobbyshop-vui
  * SPDX-License-Identifier: MIT
  */
 

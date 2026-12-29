@@ -1,4 +1,5 @@
 #!/bin/bash
+# Copyright (C) 2026 Lê Đình Quốc Hưng @bobbyshop-vui
 #
 # verify-darling-x86.sh — build the x86_64 Hypervisor.framework slice for
 # Darling (x86_64-apple-darwin20) and run the x86_64 test suite inside a

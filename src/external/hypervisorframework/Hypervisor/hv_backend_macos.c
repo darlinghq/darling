@@ -21,6 +21,7 @@
  * The backend exists so the framework builds, links and exposes the x86_64
  * entry points on macOS, matching the arm64 conformance harness below.
  *
+ * Copyright (C) 2026 Lê Đình Quốc Hưng @bobbyshop-vui
  * SPDX-License-Identifier: MIT
  */
 
