@@ -293,6 +293,7 @@
   "pfw-CoreEmoji": {"dirs": ["src/private-frameworks/CoreEmoji"], "deps": []},
   "pfw-CoreFollowUp": {"dirs": ["src/private-frameworks/CoreFollowUp"], "deps": []},
   "pfw-CoreKDL": {"dirs": ["src/private-frameworks/CoreKDL"], "deps": []},
+  "pfw-CoreOCModules": {"dirs": ["src/private-frameworks/CoreOCModules"], "deps": []},
   "pfw-CorePDF": {"dirs": ["src/private-frameworks/CorePDF"], "deps": []},
   "pfw-CoreParsec": {"dirs": ["src/private-frameworks/CoreParsec"], "deps": []},
   "pfw-CoreSDB": {"dirs": ["src/private-frameworks/CoreSDB"], "deps": []},
