@@ -19,6 +19,7 @@
 
 #include "classic_carbon.h"
 #include "classic_glue.h"
+#include "classic_zone.h"
 #include "classic_grafport.h"
 #include "classic_lm.h"
 #include "classic_mem.h"
@@ -60,6 +61,8 @@ static inline const struct classic_glue *classic_mirror_call(struct classic_mirr
 {
 	const struct classic_glue *g = m->mem->zone ? classic_glue_find24(trap_word) : NULL;
 	const uint32_t d0 = cg_d(regs, 0), d2 = cg_d(regs, 2), args_at = cg_a(regs, 7) + 4;
+
+	CLASSIC_ZONE_NOT_HELD();
 
 	if (!g && m->mem->zone)
 		g = classic_glue_find_selector(env, trap_word, d0, args_at, 1);

@@ -76,7 +76,6 @@ static int dialog_items(void *storage, struct _HIAdoptedItem *items, uint32_t *h
 
 	if (zone == NULL || classic_windows_env() == NULL)
 		return -1;
-	CLASSIC_ZONE_LOCKED(zone->zone);  /* the item list stays where it is while it is read */
 	/* a window record alone (156 bytes) has nothing of a dialog after it */
 	block = classic_zone_ptr_size(zone->zone, cg_guest(classic_windows_env(), storage));
 	if (block >= 0 && block < DIALOG_RECORD_SIZE)

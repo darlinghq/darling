@@ -34,6 +34,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <stdlib.h>
 
 #include "classic_glue.h"
 
@@ -65,6 +66,7 @@ enum { CLASSIC_ZONE_PROGRAM, CLASSIC_ZONE_RECORD, CLASSIC_ZONE_HELD };
 struct classic_zone_master {
 	uint32_t data;  /* the block's address; 0 for a purged or empty handle */
 	uint8_t flags, used;
+	uint8_t written;  /* the flag byte the zone last wrote into the master pointer */
 	uint8_t pinned;  /* compaction leaves the block where it is (classic_zone_pin); the program does not see it */
 };
 
@@ -85,9 +87,10 @@ struct classic_zone {
 	size_t free_chunk;  /* no chunk before this one has an unused master pointer */
 	uint32_t pin;  /* a master pointer that compaction and purging leave alone (the block being grown) */
 	int published;  /* the master pointers in guest memory carry their flag bytes (between publish and absorb) */
-	/* NULL, or called before a purgeable block is purged with its master pointer and bytes (the Resource Manager's purge warning
-	   procedure, SetResPurge); it must not call back into the zone */
-	void (*purge_warn)(void *ctx, uint32_t master, uint32_t addr, uint32_t size);
+	/* NULL, or told of a purged block, with its master pointer and a copy of its bytes (the Resource Manager's purge warning
+	   procedure, SetResPurge). It is called by the thread that purged, when that thread has let go of the zone's lock, so it may call the
+	   Resource Manager and the zone. */
+	void (*purge_warn)(void *ctx, uint32_t master, const uint8_t *bytes, uint32_t size);
 	void *purge_ctx;
 	/* set by the owner: no block moves for the sake of another (a PowerPC program's heap, where Darling's frameworks may hold a
 	   dereferenced pointer over an allocation). A block still moves when its own size changes. */
@@ -96,17 +99,27 @@ struct classic_zone {
 	int16_t err;
 };
 
-/* The zone's tables are one set for all the threads of the program, so whoever reads or changes them holds the engine's lock, the one
-   under which 68k code runs (classic_glue_env host_enter): every function below that takes a zone does so itself, and a caller that needs
-   the zone to stay as it is between two of them does it around both. It may be taken again by the thread that has it; a zone without the
-   hooks, or NULL, has nothing to take. */
+/* The zones' tables are shared by all the threads of the program, so whoever reads or changes them holds the zones' lock: every function
+   below that takes a zone does so itself, and a caller that needs the zone to stay as it is between two of them does it around both. It may
+   be taken again by the thread that has it, and NULL has nothing to take.
+
+   The lock is a leaf: whoever holds it takes no other lock and calls nothing that does (the engine's, the Resource Manager's and the other
+   frameworks', logging). A thread may take it with any of those held. */
 struct classic_zone_lock {
-	void (*leave)(void *ctx);
-	void *ctx;
+	int held;
 };
 
 struct classic_zone_lock classic_zone_lock(const struct classic_zone *z);
 void classic_zone_unlock(struct classic_zone_lock *lock);
+/* whether the calling thread holds it */
+int classic_zone_held_here(void);
+
+/* The checking build stops where a lock or a framework is entered with the zones' lock held */
+#ifdef CLASSIC_ZONE_CHECK
+#define CLASSIC_ZONE_NOT_HELD() do { if (classic_zone_held_here()) abort(); } while (0)
+#else
+#define CLASSIC_ZONE_NOT_HELD() ((void)0)
+#endif
 
 /* Holds the lock until the end of the enclosing block */
 #define CLASSIC_ZONE_LOCKED(z) \
