@@ -8,6 +8,18 @@
 #import <WebKit/WKWebsiteDataRecord.h>
 #import <WebKit/WKWebsiteDataStore.h>
 
+// The persistent stores of an application are its own, as with ~/Library/WebKit/<application> on macOS.
+static inline NSURL *WKApplicationLibraryDirectory(void) {
+    NSString *application = [[[NSBundle mainBundle] bundleIdentifier] lastPathComponent];
+    if (![application length] || [application isEqualToString:@"."] || [application isEqualToString:@".."]) {
+        application = [[NSProcessInfo processInfo] processName];
+    }
+    NSURL *library = [[[NSFileManager defaultManager] URLsForDirectory:NSLibraryDirectory
+        inDomains:NSUserDomainMask] firstObject];
+    NSURL *webKit = [library URLByAppendingPathComponent:@"WebKit" isDirectory:YES];
+    return [webKit URLByAppendingPathComponent:application isDirectory:YES];
+}
+
 @interface WKContentRuleList ()
 - (instancetype)_initWithIdentifier:(NSString *)identifier;
 @end

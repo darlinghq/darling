@@ -2,6 +2,8 @@
 
 #import <WebKit/WKContentWorld.h>
 #import <WebKit/WKDownload.h>
+#import <WebKit/WKHTTPCookieStore.h>
+#import <WebKit/WKWebsiteDataStore.h>
 #import <WebKit/WKFindResult.h>
 #import <WebKit/WKWebView.h>
 #include <stdio.h>
@@ -39,10 +41,42 @@ static BOOL hasError(id value, NSError *error, WKErrorCode code)
 	return !value && [error.domain isEqualToString:WKErrorDomain] && error.code == code;
 }
 
+// A persistent store keeps its cookies in the application's own directory, readable by the user alone.
+static void testCookieFile(void) API_AVAILABLE(macos(14.0), ios(17.0))
+{
+	NSUUID *identifier = [NSUUID UUID];
+	WKHTTPCookieStore *store = [WKWebsiteDataStore dataStoreForIdentifier:identifier].httpCookieStore;
+	NSHTTPCookie *cookie = [NSHTTPCookie cookieWithProperties:@{
+		NSHTTPCookieName: @"k", NSHTTPCookieValue: @"v", NSHTTPCookieDomain: @"example.test",
+		NSHTTPCookiePath: @"/", NSHTTPCookieExpires: [NSDate dateWithTimeIntervalSinceNow:3600]
+	}];
+	__block BOOL done = NO;
+	[store setCookie:cookie completionHandler:^{ done = YES; }];
+	NSDate *deadline = [NSDate dateWithTimeIntervalSinceNow:5];
+	while (!done && deadline.timeIntervalSinceNow > 0)
+		[[NSRunLoop mainRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.01]];
+	NSFileManager *files = [NSFileManager defaultManager];
+	NSString *application = [NSBundle mainBundle].bundleIdentifier ?: [NSProcessInfo processInfo].processName;
+	NSString *file = [NSHomeDirectory() stringByAppendingPathComponent:
+		[NSString stringWithFormat:@"Library/WebKit/%@/WebsiteData/Stores/%@/DarlingCookies.archive",
+			application, identifier.UUIDString]];
+	NSDictionary *attributes = [files attributesOfItemAtPath:file error:NULL];
+	check(attributes != nil, "a persistent cookie is stored in the application's directory");
+	check((attributes.filePosixPermissions & 0777) == 0600, "the cookie file is private");
+	check(([files attributesOfItemAtPath:file.stringByDeletingLastPathComponent error:NULL].filePosixPermissions & 0777) == 0700,
+	      "the cookie directory is private");
+	done = NO;
+	[WKWebsiteDataStore removeDataStoreForIdentifier:identifier completionHandler:^(NSError *error) { done = YES; }];
+	deadline = [NSDate dateWithTimeIntervalSinceNow:5];
+	while (!done && deadline.timeIntervalSinceNow > 0)
+		[[NSRunLoop mainRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.01]];
+}
+
 API_AVAILABLE(macos(26.0), ios(26.0))
 int main(void)
 {
 	@autoreleasepool {
+		testCookieFile();
 		[WKWebView _setBackendClass:NSClassFromString(@"WKUnavailableWebViewBackend")];
 		WKWebView *view = [[WKWebView alloc] initWithFrame:CGRectMake(0, 0, 120, 80)
 							configuration:[WKWebViewConfiguration new]];

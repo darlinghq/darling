@@ -7,6 +7,18 @@
 
 - (void)backendDecidePolicyForNavigationAction:(WKNavigationAction *)action question:(uint32_t)question {
     id delegate = [self navigationDelegate];
+#ifdef DARLING_WEBKIT_UIKIT
+    // The variant with page preferences replaces the plain one when the delegate has both. The
+    // runner takes only the policy: changed preferences are not sent to it.
+    if ([delegate respondsToSelector:@selector(webView:decidePolicyForNavigationAction:preferences:decisionHandler:)]) {
+        [delegate webView:self decidePolicyForNavigationAction:action
+              preferences:[[[self configuration] defaultWebpagePreferences] copy]
+          decisionHandler:^(WKNavigationActionPolicy policy, WKWebpagePreferences *preferences) {
+            [[self _wkr_backend] answerPolicyQuestion:question allow:(policy == WKNavigationActionPolicyAllow)];
+        }];
+        return;
+    }
+#endif
     if ([delegate respondsToSelector:@selector(webView:decidePolicyForNavigationAction:decisionHandler:)]) {
         [delegate webView:self decidePolicyForNavigationAction:action decisionHandler:^(WKNavigationActionPolicy policy) {
             [[self _wkr_backend] answerPolicyQuestion:question allow:(policy == WKNavigationActionPolicyAllow)];

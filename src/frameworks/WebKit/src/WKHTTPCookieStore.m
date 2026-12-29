@@ -92,9 +92,14 @@ static NSArray *cookieKey(NSHTTPCookie *cookie) {
     }
     NSData *archive = [NSKeyedArchiver archivedDataWithRootObject:records requiringSecureCoding:YES error:NULL];
     NSURL *directory = [_fileURL URLByDeletingLastPathComponent];
-    if (archive && [[NSFileManager defaultManager] createDirectoryAtURL:directory
-        withIntermediateDirectories:YES attributes:nil error:NULL]) {
-        [archive writeToURL:_fileURL options:NSDataWritingAtomic error:NULL];
+    // Cookies are credentials: only the user may read them. The private directory also covers the
+    // temporary file of the atomic write.
+    NSFileManager *files = [NSFileManager defaultManager];
+    NSDictionary *private = @{NSFilePosixPermissions: @0700};
+    if (archive && [files createDirectoryAtURL:directory withIntermediateDirectories:YES attributes:private error:NULL]
+        && [files setAttributes:private ofItemAtPath:directory.path error:NULL]
+        && [archive writeToURL:_fileURL options:NSDataWritingAtomic error:NULL]) {
+        [files setAttributes:@{NSFilePosixPermissions: @0600} ofItemAtPath:_fileURL.path error:NULL];
     }
 }
 

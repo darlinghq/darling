@@ -110,9 +110,7 @@ static NSError *ruleListError(WKErrorCode code, NSError *underlying) {
     static WKContentRuleListStore *store;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        NSURL *library = [[[NSFileManager defaultManager] URLsForDirectory:NSLibraryDirectory
-            inDomains:NSUserDomainMask] firstObject];
-        store = [self storeWithURL:[library URLByAppendingPathComponent:@"WebKit/ContentRuleLists" isDirectory:YES]];
+        store = [self storeWithURL:[WKApplicationLibraryDirectory() URLByAppendingPathComponent:@"ContentRuleLists" isDirectory:YES]];
     });
     return store;
 }

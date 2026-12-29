@@ -6,6 +6,9 @@
 #import <UIKit/UIScrollView.h>
 #import <UIKit/UIViewController.h>
 #import <UIKit/UIWindow.h>
+#import <WebKit/WKNavigationAction.h>
+#import <WebKit/WKNavigationDelegate.h>
+#import <WebKit/WKWebpagePreferences.h>
 #import <WebKit/WKScriptMessage.h>
 #import <WebKit/WKScriptMessageHandler.h>
 #import <WebKit/WKWebView.h>
@@ -38,6 +41,7 @@ static BOOL showsPage(UIImage *snapshot)
 @property (nonatomic) BOOL receivedMessage;
 @property (nonatomic) BOOL snapshotPending;
 @property (nonatomic) BOOL sawSnapshot;
+@property (nonatomic) BOOL askedPolicy;
 @end
 
 @implementation RunnerTestDelegate
@@ -62,6 +66,14 @@ static BOOL showsPage(UIImage *snapshot)
 
 	[NSTimer scheduledTimerWithTimeInterval:0.1 target:self selector:@selector(checkPage:) userInfo:nil repeats:YES];
 	return YES;
+}
+
+- (void)webView:(WKWebView *)webView decidePolicyForNavigationAction:(WKNavigationAction *)action
+	preferences:(WKWebpagePreferences *)preferences
+	decisionHandler:(void (^)(WKNavigationActionPolicy, WKWebpagePreferences *))handler
+{
+	self.askedPolicy = preferences != nil;
+	handler(WKNavigationActionPolicyAllow, preferences);
 }
 
 - (void)webView:(WKWebView *)webView didFinishNavigation:(WKNavigation *)navigation
@@ -89,13 +101,13 @@ static BOOL showsPage(UIImage *snapshot)
 {
 	BOOL titleMatches = [self.webView.title isEqualToString:@"Catalyst runner"];
 	BOOL contentSizeMatches = self.webView.scrollView.contentSize.height >= 1600;
-	if (self.finished && titleMatches && self.receivedMessage && contentSizeMatches && self.sawSnapshot) {
+	if (self.finished && titleMatches && self.receivedMessage && contentSizeMatches && self.sawSnapshot && self.askedPolicy) {
 		puts("PASS: Catalyst runner delivered a title, script message, scroll geometry and rendered snapshot");
 		exit(0);
 	}
 	if (self.deadline.timeIntervalSinceNow <= 0) {
-		fprintf(stderr, "FAIL: finished=%d title=%d script=%d scroll=%d snapshot=%d\n",
-			self.finished, titleMatches, self.receivedMessage, contentSizeMatches, self.sawSnapshot);
+		fprintf(stderr, "FAIL: finished=%d title=%d script=%d scroll=%d snapshot=%d policy=%d\n",
+			self.finished, titleMatches, self.receivedMessage, contentSizeMatches, self.sawSnapshot, self.askedPolicy);
 		exit(1);
 	}
 	if (self.finished && !self.snapshotPending && !self.sawSnapshot) {

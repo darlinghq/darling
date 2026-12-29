@@ -45,9 +45,7 @@ static NSMutableDictionary<NSUUID *, WKWebsiteDataStore *> *identifiedStores(voi
 }
 
 static NSURL *websiteDataDirectory(void) {
-    NSURL *library = [[[NSFileManager defaultManager] URLsForDirectory:NSLibraryDirectory
-        inDomains:NSUserDomainMask] firstObject];
-    return [library URLByAppendingPathComponent:@"WebKit/WebsiteData" isDirectory:YES];
+    return [WKApplicationLibraryDirectory() URLByAppendingPathComponent:@"WebsiteData" isDirectory:YES];
 }
 
 static NSURL *identifiedDirectory(NSUUID *identifier) {
