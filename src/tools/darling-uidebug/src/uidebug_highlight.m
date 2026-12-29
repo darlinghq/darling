@@ -39,6 +39,7 @@ static NSString *UIDKindOf(NSView *view) {
     if ([view isKindOfClass: [NSImageView class]]) return @"image";
     if ([view isKindOfClass: [NSScrollView class]]) return @"scroll";
     if ([view isKindOfClass: [NSControl class]]) return @"button";
+    if ([view isKindOfClass: [NSBox class]]) return @"box";
     return @"custom";
 }
 
