@@ -76,6 +76,10 @@ if (DARLING_PPC)
 	add_test(NAME classic_menusize1_run COMMAND sh ${CMAKE_SOURCE_DIR}/tests/m68k-classic/run-fixture.sh
 		menusize1 ${CMAKE_CURRENT_BINARY_DIR}/m68k/menusize1)
 	set_tests_properties(classic_menusize1_run PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
+	# The standard menu definition, 'MDEF' 0, called by a program
+	add_test(NAME classic_mdefstd1_run COMMAND sh ${CMAKE_SOURCE_DIR}/tests/m68k-classic/run-fixture.sh
+		mdefstd1 ${CMAKE_CURRENT_BINARY_DIR}/m68k/mdefstd1)
+	set_tests_properties(classic_mdefstd1_run PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
 endif()
 
 # Icon Services and NSWorkspace: the icons in the resources of a file of the classic Mac OS

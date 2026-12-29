@@ -567,6 +567,7 @@ static int serve_cfm(struct run *r, struct tstate *t);
 static int serve_standard_ldef(struct run *r, struct tstate *t, const struct classic_stub *st);
 static int serve_app_package(struct run *r, struct tstate *t, const struct classic_stub *st);
 static int serve_standard_cdef(struct run *r, struct tstate *t, const struct classic_stub *st);
+static int serve_standard_mdef(struct run *r, struct tstate *t, const struct classic_stub *st);
 static int serve_gestalt_register(struct run *r, struct tstate *t, const struct classic_stub *st);
 static int serve_mm_import(struct run *r, struct tstate *t, const struct classic_stub *st);
 
@@ -656,7 +657,7 @@ static int serve_native(struct run *r, struct tstate *t, uint32_t n)
 		return 1;
 	}
 	if (resource_stub_serve(r, t, st) || serve_checkload_read(r, t, st) || serve_standard_ldef(r, t, st)
-		|| serve_standard_cdef(r, t, st) || serve_app_package(r, t, st))
+		|| serve_standard_cdef(r, t, st) || serve_standard_mdef(r, t, st) || serve_app_package(r, t, st))
 		return 1;
 	switch (serve_resource(r, t, st)) {
 	case 1:
@@ -2392,6 +2393,30 @@ static int serve_standard_ldef(struct run *r, struct tstate *t, const struct cla
 	classic_mirror_before(&r->l->mirror);
 	classic_standard_ldef((int16_t)classic_get16(sp + 28), sp[26], cg_ptr(&env, classic_get32(sp + 22)), classic_get32(sp + 18),
 		(int16_t)classic_get16(sp + 16), (int16_t)classic_get16(sp + 14), cg_ptr(&env, classic_get32(sp + 10)));
+	classic_mirror_after(&r->l->mirror);
+	cg_rts(&env, regs, 2);
+	return 1;
+}
+
+/* The stub of the System's 'MDEF' 0 (ClassicSystem.rsrc, Windows.r) reaches Darling's standard menu definition the same way, with its own selector.
+   The stack on entry: the stub's return address, the selector, the return address of the caller of the definition and its parameters (a menu
+   definition procedure, Pascal order: the message, the MenuHandle, VAR menuRect, hitPt, VAR whichItem). 1 when it was that call. */
+enum { STANDARD_MDEF_SELECTOR = 0x7FFD };
+
+static int serve_standard_mdef(struct run *r, struct tstate *t, const struct classic_stub *st)
+{
+	struct classic_regs *regs = (struct classic_regs *)t->regs;
+	const struct classic_glue_env env = r->l->env;
+	uint8_t *sp;
+
+	if (st->kind != CLASSIC_STUB_TOOLBOX || st->name == NULL || strcmp(st->name, "Pack0"))
+		return 0;
+	sp = cg_host(&env, cg_a(regs, 7));
+	if (classic_get16(sp + 4) != STANDARD_MDEF_SELECTOR)
+		return 0;
+	classic_mirror_before(&r->l->mirror);
+	classic_standard_mdef((int16_t)classic_get16(sp + 26), cg_ptr(&env, classic_get32(sp + 22)), cg_ptr(&env, classic_get32(sp + 18)),
+		(int16_t)classic_get16(sp + 14), (int16_t)classic_get16(sp + 16), cg_ptr(&env, classic_get32(sp + 10)));
 	classic_mirror_after(&r->l->mirror);
 	cg_rts(&env, regs, 2);
 	return 1;
