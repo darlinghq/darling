@@ -28,6 +28,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND TARGET swiftSwiftUI)
 		SOURCES
 			src/Data.swift
 			src/AEDescCodable.swift
+			src/Extension.swift
 		MODULES
 			SwiftUI
 			AppKit
@@ -36,7 +37,9 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND TARGET swiftSwiftUI)
 		FLAGS
 			${swiftui_flags}
 			-Xcc -fmodule-map-file=${DARLING_TOP_DIRECTORY}/src/external/swift/overlays/shims/overlay-shims.modulemap
-		LIBRARIES AppKit CoreServices Foundation
+			-Xcc -fmodule-map-file=${CMAKE_CURRENT_SOURCE_DIR}/shims/module.modulemap
+			-Xcc -I${DARLING_TOP_DIRECTORY}/src/private-frameworks/IconServices/include
+		LIBRARIES AppKit CoreServices Foundation IconServices
 	)
 else()
 	add_framework(Settings

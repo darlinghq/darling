@@ -121,5 +121,7 @@ _ = InitializationParameters(itemIdentifier: "i", anchor: "a", navigationPath: n
 _ = InitializationParameters(itemIdentifier: nil, anchor: nil, navigationPath: nil, contentWidth: nil, role: nil)
 check(Log.shared === Log.shared, "one log")
 Log.shared.notice("behaviour test", function: #function, file: #file, line: #line)
+check(SettingsExtension.UIExtensionPointIdentifier == "com.apple.Settings.extension.ui", "extension point identifier")
+
 print(failures == 0 ? "PASS all" : "FAIL \(failures)")
 exit(failures == 0 ? 0 : 1)

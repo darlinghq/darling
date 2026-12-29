@@ -5246,7 +5246,9 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftSettings)
 		MODULES Settings SwiftUI AppKit Foundation
 		PROGRAM
 		FLAGS -Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols ${swiftui_flags}
-			-Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap)
+			-Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap
+			-Xcc -fmodule-map-file=${CMAKE_SOURCE_DIR}/src/private-frameworks/Settings/shims/module.modulemap
+			-Xcc -I${CMAKE_SOURCE_DIR}/src/private-frameworks/IconServices/include)
 	set(previous)
 	foreach (arch IN ITEMS x86_64 arm64)
 		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
