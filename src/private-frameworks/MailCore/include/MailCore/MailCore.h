@@ -370,4 +370,28 @@ MAILCORE_EXPORT @interface MCRemotePlaceholderFileWrapper : MCPlaceholderFileWra
 + (MCProgressManager *)sharedInstance;
 @end
 
+@interface MCSharedPreferencesController (Shared)
++ (MCSharedPreferencesController *)sharedInstance;
+@end
+
+@interface MCActivityMonitor (Compose)
++ (MCActivityMonitor *)currentMonitor;
+- (NSString *)taskName;
+- (void)setTaskName:(NSString *)taskName;
+- (NSUInteger)priority;
+- (void)setPriority:(NSUInteger)priority;
+- (BOOL)canBeCancelled;
+- (void)setCanBeCancelled:(BOOL)canBeCancelled;
+- (void)postActivityStarting;
+- (void)postActivityFinished;
+@end
+
+@interface MCInvocationQueue (Compose)
+- (instancetype)initWithMaxConcurrentOperationCount:(NSInteger)count;
+@end
+
+@interface NSString (MailCoreAdditions)
+- (BOOL)containsOnlyWhitespace;
+@end
+
 #endif
