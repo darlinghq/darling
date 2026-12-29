@@ -111,6 +111,8 @@ static void checkMethods(void)
 	[first closeStylePopoverIfNecessary];
 	expect(![first isSettingNote] && [first invitation] == nil && [first searchRegexFinder] == nil, "editor controller idle state without note");
 	[first scrollToFirstSearchMatchIfNecessaryForSearchResult:nil];
+	[first showStyleMenu:nil];
+	[first highlightSearchMatchesForRegexFinder:nil];
 	[ICMovieController pauseIfPlaying];
 	expect(![ICPaperCommonUtilities shouldResumeLastQuickNote], "does not resume last quick note");
 	ICSharedWithYouController *shared = [ICSharedWithYouController sharedController];

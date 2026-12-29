@@ -171,6 +171,16 @@
 {
 	(void)result;
 }
+
+- (void)showStyleMenu:(id)sender
+{
+	(void)sender;
+}
+
+- (void)highlightSearchMatchesForRegexFinder:(id)finder
+{
+	(void)finder;
+}
 @end
 
 @implementation ICMOverlayScrollView

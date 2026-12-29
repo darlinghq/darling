@@ -86,6 +86,8 @@ __attribute__((visibility("default")))
 - (id)invitation;
 - (id)searchRegexFinder;
 - (void)scrollToFirstSearchMatchIfNecessaryForSearchResult:(id)result;
+- (void)showStyleMenu:(id)sender;
+- (void)highlightSearchMatchesForRegexFinder:(id)finder;
 @end
 
 __attribute__((visibility("default")))

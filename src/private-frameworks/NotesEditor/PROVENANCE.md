@@ -97,3 +97,4 @@ Added from the list of methods that Notes was seen to call in a guest run. The n
 | `insertFile:`, `insertAudioAttachment:` (`ICMNoteEditorController`) | GUESS: do nothing (observed via AppKit supplemental target validation during Edit menu update) |
 | `pauseIfPlaying` (`ICMovieController`), `closeStylePopoverIfNecessary`, `scrollToFirstSearchMatchIfNecessaryForSearchResult:` (`ICMNoteEditorController`) | GUESS: do nothing |
 | `isSettingNote`, `invitation`, `searchRegexFinder` (`ICMNoteEditorController`) | GUESS: `NO`, `nil`, and `nil` |
+| `showStyleMenu:`, `highlightSearchMatchesForRegexFinder:` (`ICMNoteEditorController`) | GUESS: do nothing |
