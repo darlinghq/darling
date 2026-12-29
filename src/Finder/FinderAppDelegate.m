@@ -259,6 +259,15 @@ static NSString *FinderFolderKey(NSURL *url)
     [self openURLs:urls];
 }
 
+// Paths named on the command line come here and not to openURLs:, which gets the documents of Apple events only
+- (void)application:(NSApplication *)application openFiles:(NSArray<NSString *> *)filenames
+{
+    NSMutableArray<NSURL *> *urls = [NSMutableArray array];
+    for (NSString *filename in filenames)
+        [urls addObject:[NSURL fileURLWithPath:filename]];
+    [self openURLs:urls];
+}
+
 // Launched without documents, or reopened with no window: a window on the home folder
 - (BOOL)applicationOpenUntitledFile:(NSApplication *)sender
 {

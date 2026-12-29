@@ -345,6 +345,30 @@ MAIL_EXPORT @interface MFLibraryIMAPStore : MFRemoteStore @end
 - (BOOL)isDraftsMailbox;
 - (BOOL)isOutbox;
 - (BOOL)isSentMailbox;
+- (MFMailbox *)selfOrOnlyVisibleChildHidingGmail:(BOOL)hidingGmail;
+@end
+
+@interface MFDefaults (Shared)
++ (MFDefaults *)sharedInstance;
+@end
+
+@interface MFSignatureManager (Shared)
++ (MFSignatureManager *)sharedInstance;
+@end
+
+@interface MFLocalAccount (Shared)
++ (MFLocalAccount *)localAccount;
+@end
+
+@interface MFMailAccount (Compose)
++ (NSArray *)allEmailAddressesIncludingDisplayName:(BOOL)includeDisplayName;
++ (MFMailAccount *)accountContainingEmailAddress:(NSString *)address;
++ (NSString *)preferredEmailAddressToReplyToMessage:(id)message;
++ (void)refreshAllEmailAliases;
+@end
+
+@interface MFMailbox (Compose)
++ (MFMailbox *)mailboxWithIdentifier:(NSString *)identifier;
 @end
 
 @interface MFSnippetManager (Shared)

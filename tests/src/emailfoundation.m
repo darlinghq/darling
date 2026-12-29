@@ -573,15 +573,35 @@ static int check_schedulers(void)
 	dispatch_group_t group = dispatch_group_create();
 	NSMutableArray *order = [NSMutableArray array];
 	EFScheduler *serial = [cls serialDispatchQueueSchedulerWithName:@"serial" qualityOfService:NSQualityOfServiceUtility];
+	EFScheduler *namedSerial = [cls serialDispatchQueueSchedulerWithName:@"named-serial"];
 	EFScheduler *plain = [cls serialDispatchQueueSchedulerWithName:nil qualityOfService:NSQualityOfServiceDefault];
+	EFScheduler *unnamedSerial = [cls serialDispatchQueueSchedulerWithName:nil];
+	NSMutableArray *namedOrder = [NSMutableArray array];
+	__block BOOL namedLabelOK = NO;
 	for (int i = 0; i < 50; ++i) { dispatch_group_enter(group); [serial performBlock:^{ [order addObject:@(i)]; dispatch_group_leave(group); }]; }
-	for (EFScheduler *scheduler in @[plain ?: (id)@"", [cls globalAsyncScheduler] ?: (id)@""]) {
+	if (![namedSerial isKindOfClass:cls]) {
+		fprintf(stderr, "FAIL no named serial scheduler\n"); ++f;
+	} else {
+		for (int i = 0; i < 20; ++i) {
+			dispatch_group_enter(group);
+			[namedSerial performBlock:^{
+				if (i == 0) namedLabelOK = strcmp(dispatch_queue_get_label(DISPATCH_CURRENT_QUEUE_LABEL), "named-serial") == 0;
+				[namedOrder addObject:@(i)];
+				dispatch_group_leave(group);
+			}];
+		}
+	}
+	for (EFScheduler *scheduler in @[plain ?: (id)@"", unnamedSerial ?: (id)@"", [cls globalAsyncScheduler] ?: (id)@""]) {
 		if (![scheduler isKindOfClass:cls]) { fprintf(stderr, "FAIL no scheduler\n"); ++f; continue; }
 		dispatch_group_enter(group);
 		[scheduler performBlock:^{ if (NSThread.isMainThread) abort(); dispatch_group_leave(group); }];
 	}
 	if (dispatch_group_wait(group, dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC))) { fprintf(stderr, "FAIL blocks did not run\n"); ++f; }
 	for (int i = 0; i < 50; ++i) if ((int)order.count != 50 || [order[i] intValue] != i) { fprintf(stderr, "FAIL order of a serial scheduler\n"); ++f; break; }
+	if ([namedSerial isKindOfClass:cls]) {
+		if (!namedLabelOK) { fprintf(stderr, "FAIL label of named serial scheduler\n"); ++f; }
+		for (int i = 0; i < 20; ++i) if ((int)namedOrder.count != 20 || [namedOrder[i] intValue] != i) { fprintf(stderr, "FAIL order of named serial scheduler\n"); ++f; break; }
+	}
 	ran = NO;
 	[[cls mainThreadScheduler] performBlock:^{ ran = NSThread.isMainThread; }];
 	if (ran) { fprintf(stderr, "FAIL block on the main thread ran at once\n"); ++f; }
@@ -649,6 +669,18 @@ int main(void)
 		if ([array ef_all:isA] || ![@[@"a", @"a"] ef_all:isA] || ![@[] ef_all:isA] || ![array ef_any:isA] || [@[@"b"] ef_any:isA] || [@[] ef_any:isA]
 			|| ![[array ef_filter:isA] isEqual:@[@"a"]] || ![[set ef_filter:isA] isEqual:[NSSet setWithObject:@"a"]]
 			|| ![[array ef_compactMap:^id(id object) { return isA(object) ? @1 : nil; }] isEqual:@[@1]]) { fprintf(stderr, "FAIL tests of collections\n"); ++f; }
+		__block int emptyMapCalls = 0;
+		NSArray *emptyMapped = [@[] ef_map:^id(id object) { ++emptyMapCalls; return object; }];
+		NSArray *mapped = [array ef_map:^id(id object) { return isA(object) ? @"A" : nil; }];
+		if (emptyMapCalls != 0 || ![emptyMapped isEqual:@[]] || ![mapped isEqual:(@[@"A", [NSNull null]])]) { fprintf(stderr, "FAIL ef_map:\n"); ++f; }
+		NSArray *base = @[@"a", @"a"];
+		NSArray *added = [base ef_arrayByAddingAbsentObjectsFromArray:@[[NSMutableString stringWithString:@"a"], @"b", @"b", @"c"]];
+		NSArray *addedNil = [base ef_arrayByAddingAbsentObjectsFromArray:nil];
+		NSArray *addedEmpty = [base ef_arrayByAddingAbsentObjectsFromArray:@[]];
+		NSMutableArray *selfAliased = [NSMutableArray arrayWithObjects:@"x", @"y", nil];
+		NSArray *addedSelf = [selfAliased ef_arrayByAddingAbsentObjectsFromArray:selfAliased];
+		[selfAliased addObject:@"z"];
+		if (![added isEqual:(@[@"a", @"a", @"b", @"c"])] || ![addedNil isEqual:base] || ![addedEmpty isEqual:base] || ![addedSelf isEqual:(@[@"x", @"y"])]) { fprintf(stderr, "FAIL ef_arrayByAddingAbsentObjectsFromArray:\n"); ++f; }
 		[array ef_addOptionalObject:nil]; [array ef_addOptionalObject:@"b"]; [set ef_removeObjectsInArray:@[@"a", @"c"]];
 		if (![array isEqual:(@[@"a", @"b", @"b"])] || ![set isEqual:[NSSet setWithObject:@"b"]]) { fprintf(stderr, "FAIL changes of collections\n"); ++f; }
 		if (EFIsNotNull(nil) || EFIsNotNull(NSNull.null) || !EFIsNotNull(a) || !EFIsNull(nil) || !EFIsNull(NSNull.null) || EFIsNull(a)) { fprintf(stderr, "FAIL null blocks\n"); ++f; }

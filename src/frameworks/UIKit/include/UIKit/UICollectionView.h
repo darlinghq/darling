@@ -35,7 +35,9 @@ __attribute__((visibility("default")))
 
 @class UINib;
 @class UICollectionView, UICollectionReusableView, UICollectionViewCell, UICollectionViewLayout,
-       UICollectionViewLayoutAttributes, UICollectionViewTransitionLayout, UIContextMenuInteraction;
+       UICollectionViewLayoutAttributes, UICollectionViewTransitionLayout, UIContextMenuInteraction,
+       UIContextMenuConfiguration;
+@protocol UIContextMenuInteractionCommitAnimating;
 
 typedef NS_ENUM(NSInteger, UICollectionViewCellDragState) {
 	UICollectionViewCellDragStateNone,
@@ -274,6 +276,8 @@ typedef NS_ENUM(NSInteger, UICollectionUpdateAction) {
 - (nullable NSIndexPath *)indexPathForPreferredFocusedViewInCollectionView:(UICollectionView *)collectionView;
 - (BOOL)collectionView:(UICollectionView *)collectionView selectionFollowsFocusForItemAtIndexPath:(NSIndexPath *)indexPath;
 - (NSIndexPath *)collectionView:(UICollectionView *)collectionView targetIndexPathForMoveFromItemAtIndexPath:(NSIndexPath *)originalIndexPath toProposedIndexPath:(NSIndexPath *)proposedIndexPath;
+- (nullable UIContextMenuConfiguration *)collectionView:(UICollectionView *)collectionView contextMenuConfigurationForItemAtIndexPath:(NSIndexPath *)indexPath point:(CGPoint)point;
+- (void)collectionView:(UICollectionView *)collectionView willPerformPreviewActionForMenuWithConfiguration:(UIContextMenuConfiguration *)configuration animator:(id<UIContextMenuInteractionCommitAnimating>)animator;
 - (NSIndexPath *)collectionView:(UICollectionView *)collectionView targetIndexPathForMoveOfItemFromOriginalIndexPath:(NSIndexPath *)originalIndexPath atCurrentIndexPath:(NSIndexPath *)currentIndexPath toProposedIndexPath:(NSIndexPath *)proposedIndexPath;
 - (CGPoint)collectionView:(UICollectionView *)collectionView targetContentOffsetForProposedContentOffset:(CGPoint)proposedContentOffset;
 - (UICollectionViewTransitionLayout *)collectionView:(UICollectionView *)collectionView transitionLayoutForOldLayout:(UICollectionViewLayout *)fromLayout newLayout:(UICollectionViewLayout *)toLayout;

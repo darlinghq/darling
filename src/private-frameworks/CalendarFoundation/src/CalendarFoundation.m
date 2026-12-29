@@ -476,7 +476,13 @@ CALENDARFOUNDATION_FWD_CLASS(CalCancelableRunLoopPerformBlock)
 CALENDARFOUNDATION_FWD_CLASS(CalCancellableSearch)
 CALENDARFOUNDATION_FWD_CLASS(CalCancellationTokenSource)
 CALENDARFOUNDATION_FWD_CLASS(CalChangeHistoryCollector)
-CALENDARFOUNDATION_FWD_CLASS(CalChronometry)
+// GUESS: returns the autoupdating current calendar; no active-calendar override state is tracked.
+CALENDARFOUNDATION_EXPORT @implementation CalChronometry
++ (NSCalendar *)activeCalendar { return [NSCalendar autoupdatingCurrentCalendar]; }
+- (NSCalendar *)activeCalendar { return [[self class] activeCalendar]; }
+
+CALENDARFOUNDATION_FWD_METHODS
+@end
 CALENDARFOUNDATION_FWD_CLASS(CalCompatibility)
 CALENDARFOUNDATION_FWD_CLASS(CalConferenceDeserializationResult)
 CALENDARFOUNDATION_FWD_CLASS(CalConferencePersistence)
@@ -499,6 +505,10 @@ CALENDARFOUNDATION_FWD_METHODS
 @implementation CalDateRange
 @synthesize startDate = _startDate, endDate = _endDate;
 
++ (instancetype)rangeWithStartDate:(NSDate *)startDate endDate:(NSDate *)endDate
+{
+	return [[[self alloc] initWithStartDate:startDate endDate:endDate] autorelease];
+}
 - (instancetype)initWithStartDate:(NSDate *)startDate endDate:(NSDate *)endDate
 {
 	if ((self = [super init])) {
@@ -572,7 +582,16 @@ CALENDARFOUNDATION_FWD_CLASS(CalLocationBundle)
 CALENDARFOUNDATION_FWD_CLASS(CalLocationManager)
 CALENDARFOUNDATION_FWD_CLASS(CalLocationManagerDelegate)
 CALENDARFOUNDATION_FWD_CLASS(CalLocationPrediction)
-CALENDARFOUNDATION_FWD_CLASS(CalMemorySensor)
+// GUESS: parameter type is NSTimeInterval and ignored; runs no memory-pressure monitor.
+CALENDARFOUNDATION_EXPORT @implementation CalMemorySensor
+- (instancetype)initWithMonitorInterval:(NSTimeInterval)interval
+{
+	(void)interval;
+	return [super init];
+}
+
+CALENDARFOUNDATION_FWD_METHODS
+@end
 CALENDARFOUNDATION_FWD_CLASS(CalMessageTracer)
 CALENDARFOUNDATION_FWD_CLASS(CalMockCalendarDataContainerInfo)
 CALENDARFOUNDATION_FWD_CLASS(CalMockCalendarDataContainerProvider)

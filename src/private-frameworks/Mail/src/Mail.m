@@ -383,6 +383,30 @@ static MFSpecialMailbox *specialMailbox(Class cls, SEL selector, NSString *name)
 - (BOOL)isDraftsMailbox { return [self.persistentUIIdentifier isEqual:@"draftsMailbox"]; }
 - (BOOL)isOutbox { return [self.persistentUIIdentifier isEqual:@"outboxMailbox"]; }
 - (BOOL)isSentMailbox { return [self.persistentUIIdentifier isEqual:@"sentMessagesMailbox"]; }
+- (MFMailbox *)selfOrOnlyVisibleChildHidingGmail:(BOOL)hidingGmail { (void)hidingGmail; return self; }
+@end
+
+@implementation MFDefaults (Shared)
++ (MFDefaults *)sharedInstance { return DarlingStubSharedObject(self); }
+@end
+
+@implementation MFSignatureManager (Shared)
++ (MFSignatureManager *)sharedInstance { return DarlingStubSharedObject(self); }
+@end
+
+@implementation MFLocalAccount (Shared)
++ (MFLocalAccount *)localAccount { return DarlingStubSharedObject(self); }
+@end
+
+@implementation MFMailAccount (Compose)
++ (NSArray *)allEmailAddressesIncludingDisplayName:(BOOL)includeDisplayName { (void)includeDisplayName; return @[]; }
++ (MFMailAccount *)accountContainingEmailAddress:(NSString *)address { (void)address; return nil; }
++ (NSString *)preferredEmailAddressToReplyToMessage:(id)message { (void)message; return nil; }
++ (void)refreshAllEmailAliases {}
+@end
+
+@implementation MFMailbox (Compose)
++ (MFMailbox *)mailboxWithIdentifier:(NSString *)identifier { (void)identifier; return nil; }
 @end
 
 @implementation MFSnippetManager (Shared)

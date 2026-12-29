@@ -33,10 +33,10 @@ NS_ASSUME_NONNULL_BEGIN
  * first enters a window. */
 @protocol UIAppearance <NSObject>
 + (instancetype)appearance;
-+ (instancetype)appearanceWhenContainedInInstancesOfClasses:(NSArray<Class<UIAppearanceContainer>> *)containerTypes;
++ (instancetype)appearanceWhenContainedInInstancesOfClasses:(NSArray<Class<UIAppearanceContainer>> *)containerTypes NS_SWIFT_NAME(appearance(whenContainedInInstancesOf:));
 + (instancetype)appearanceForTraitCollection:(UITraitCollection *)trait;
 + (instancetype)appearanceForTraitCollection:(UITraitCollection *)trait
-          whenContainedInInstancesOfClasses:(NSArray<Class<UIAppearanceContainer>> *)containerTypes;
+          whenContainedInInstancesOfClasses:(NSArray<Class<UIAppearanceContainer>> *)containerTypes NS_SWIFT_NAME(appearance(for:whenContainedInInstancesOf:));
 @end
 
 @interface UIView (UIAppearance) <UIAppearance, UIAppearanceContainer>

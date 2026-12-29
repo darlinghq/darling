@@ -4,6 +4,7 @@
 #import <MailCore/MailCore.h>
 #import <darling-stub-forwarding.h>
 #include <errno.h>
+#include <objc/runtime.h>
 
 #if __has_feature(objc_arc)
 #error "MailCore.m must be compiled with MRC (-fno-objc-arc)"
@@ -387,6 +388,49 @@ MAILCORE_FWD_CLASS(MCRemotePlaceholderFileWrapper)
 + (MCProgressManager *)sharedInstance { return DarlingStubSharedObject(self); }
 @end
 
+@implementation MCSharedPreferencesController (Shared)
++ (MCSharedPreferencesController *)sharedInstance { return DarlingStubSharedObject(self); }
+@end
+
+// GUESS: PROVENANCE.md says why.
+@implementation MCActivityMonitor (Compose)
++ (MCActivityMonitor *)currentMonitor
+{
+	NSMutableDictionary *dict = [[NSThread currentThread] threadDictionary];
+	if (dict == nil) {
+		return nil;
+	}
+	NSString *key = @"DarlingMCActivityMonitorCurrent";
+	MCActivityMonitor *monitor = [dict objectForKey:key];
+	if (monitor == nil) {
+		monitor = [[self alloc] init];
+		if (monitor != nil) {
+			[dict setObject:monitor forKey:key];
+			[monitor release];
+		}
+	}
+	return monitor;
+}
+- (NSString *)taskName { return objc_getAssociatedObject(self, @selector(taskName)); }
+- (void)setTaskName:(NSString *)taskName { objc_setAssociatedObject(self, @selector(taskName), taskName, OBJC_ASSOCIATION_COPY); }
+- (NSUInteger)priority { return [objc_getAssociatedObject(self, @selector(priority)) unsignedIntegerValue]; }
+- (void)setPriority:(NSUInteger)priority { objc_setAssociatedObject(self, @selector(priority), [NSNumber numberWithUnsignedInteger:priority], OBJC_ASSOCIATION_RETAIN); }
+- (BOOL)canBeCancelled { return [objc_getAssociatedObject(self, @selector(canBeCancelled)) boolValue]; }
+- (void)setCanBeCancelled:(BOOL)canBeCancelled { objc_setAssociatedObject(self, @selector(canBeCancelled), [NSNumber numberWithBool:canBeCancelled], OBJC_ASSOCIATION_RETAIN); }
+- (void)postActivityStarting {}
+- (void)postActivityFinished {}
+@end
+
+@implementation MCInvocationQueue (Compose)
+- (instancetype)initWithMaxConcurrentOperationCount:(NSInteger)count
+{
+	if ((self = [super init])) {
+		[self setMaxConcurrentOperationCount:count];
+	}
+	return self;
+}
+@end
+
 // GUESS: PROVENANCE.md says why.
 @implementation NSDictionary (MailCoreAdditions)
 static id numberForKey(NSDictionary *dictionary, id key, SEL value)
@@ -396,4 +440,12 @@ static id numberForKey(NSDictionary *dictionary, id key, SEL value)
 }
 - (NSInteger)integerForKey:(id)key { return [numberForKey(self, key, @selector(integerValue)) integerValue]; }
 - (BOOL)boolForKey:(id)key { return [numberForKey(self, key, @selector(boolValue)) boolValue]; }
+@end
+
+// GUESS: PROVENANCE.md says why.
+@implementation NSString (MailCoreAdditions)
+- (BOOL)containsOnlyWhitespace
+{
+	return [self rangeOfCharacterFromSet:[[NSCharacterSet whitespaceAndNewlineCharacterSet] invertedSet]].location == NSNotFound;
+}
 @end

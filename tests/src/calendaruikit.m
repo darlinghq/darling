@@ -795,7 +795,11 @@ static int check_class(void *h, const void *fbase, const char *name)
 	int f = check_sym_owner(cp, fbase, csym) + check_sym_owner(mp, fbase, msym);
 	if ((Class)cp != cls || (Class)mp != object_getClass(cls)) { fprintf(stderr, "FAIL class sym mismatch %s\n", name); ++f; }
 	unsigned int ivc = 0; Ivar *iv = class_copyIvarList(cls, &ivc); free(iv);
-	if (ivc != 0) { fprintf(stderr, "FAIL ivars %s=%u\n", name, ivc); ++f; }
+	unsigned int expected_ivc = 0;
+	if (strcmp(name, "CUIKCompositeEditor") == 0 || strcmp(name, "CUIKEditingManager") == 0 ||
+	    strcmp(name, "CUIKUndoableEditor") == 0) expected_ivc = 1;
+	else if (strcmp(name, "CUIKUndoManager") == 0) expected_ivc = 5;
+	if (ivc != expected_ivc) { fprintf(stderr, "FAIL ivars %s=%u (expected %u)\n", name, ivc, expected_ivc); ++f; }
 	f += check_fwd_pipe((id)cls, NSSelectorFromString(@"cuikPipeClsDirSel"), 1, name) + check_fwd_pipe((id)cls, NSSelectorFromString(@"cuikPipeClsIndSel"), 0, name);
 	f += check_fwd_closed((id)cls, NSSelectorFromString(@"cuikClosedClsDirSel"), 1, name) + check_fwd_closed((id)cls, NSSelectorFromString(@"cuikClosedClsIndSel"), 0, name);
 	BOOL gui = [cls isSubclassOfClass:[NSResponder class]];

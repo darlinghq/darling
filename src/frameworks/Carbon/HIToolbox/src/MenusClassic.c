@@ -859,3 +859,88 @@ void SetMenuBar(Handle menuList)
 }
 
 #endif
+
+// ---------------------------------------------------------------------------------------
+// The standard menu definition's drawing, for a classic program that calls 'MDEF' 0 (Classic/classic_menus.c): into the
+// current port, from the items of a menu record (per item: the text as a Pascal string, the icon number, the keyboard
+// equivalent, the mark and the style; a zero byte after the last one)
+// ---------------------------------------------------------------------------------------
+
+#ifndef __LP64__
+enum { kStandardRow = 16 };
+
+static Rect standardRow(const Rect* menu, short item)
+{
+	short top = (short) (menu->top + (item - 1) * kStandardRow);
+
+	return (Rect) { top, menu->left, (short) (top + kStandardRow), menu->right };
+}
+
+void _HIStandardMenuInvertItem(const Rect* menu, short item)
+{
+	Rect row = standardRow(menu, item);
+
+	InvertRect(&row);
+}
+
+void _HIStandardMenuDrawItems(const UInt8* items, size_t length, UInt32 enableFlags, const Rect* menu)
+{
+	static const Pattern gray = { { 0xAA, 0x55, 0xAA, 0x55, 0xAA, 0x55, 0xAA, 0x55 } };
+	const UInt8 *p = items, *end = items + length;
+	GrafPtr port;
+	PenState pen;
+
+	GetPort(&port);
+	short font = GetPortTextFont(port), size = GetPortTextSize(port), mode = GetPortTextMode(port);
+	Style face = GetPortTextFace(port);
+
+	GetPenState(&pen);
+	TextFont(0);
+	TextSize(0);
+	TextMode(srcOr);
+	for (short n = 1; p < end && p[0] != 0 && p + 1 + p[0] + 4 <= end; n++, p += 1 + p[0] + 4)
+	{
+		const UInt8* q = p + 1 + p[0];
+		UInt8 key = q[1], mark = q[2];
+		Rect row = standardRow(menu, n);
+
+		if (row.top >= menu->bottom)
+			break;
+		PenNormal();
+		if (p[1] == '-')
+		{
+			PenPat(&gray);
+			MoveTo(row.left, row.top + kStandardRow / 2);
+			LineTo(row.right - 1, row.top + kStandardRow / 2);
+			continue;
+		}
+		TextFace(0);
+		// A keyboard equivalent of $1B to $1F is no character: a submenu or the script or icon form of the item
+		if (mark && key != 0x1B)
+		{
+			MoveTo(row.left + 2, row.top + 12);
+			DrawChar(mark);
+		}
+		if (key && (key < 0x1B || key > 0x1F))
+		{
+			MoveTo(row.right - 26, row.top + 12);
+			DrawChar(0x11);	// the command symbol of the system font
+			DrawChar(key);
+		}
+		TextFace(q[3]);
+		MoveTo(row.left + 14, row.top + 12);
+		DrawString(p);
+		if (!(enableFlags & 1) || (n < 32 && !(enableFlags >> n & 1)))
+		{
+			PenPat(&gray);
+			PenMode(patBic);
+			PaintRect(&row);
+		}
+	}
+	SetPenState(&pen);
+	TextFont(font);
+	TextSize(size);
+	TextMode(mode);
+	TextFace(face);
+}
+#endif

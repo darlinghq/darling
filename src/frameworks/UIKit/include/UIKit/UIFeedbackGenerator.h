@@ -46,8 +46,8 @@ typedef NS_ENUM(NSInteger, UIImpactFeedbackStyle) {
 - (instancetype)initWithStyle:(UIImpactFeedbackStyle)style;
 - (void)impactOccurred;
 - (void)impactOccurredAtLocation:(CGPoint)location;
-- (void)impactOccurredWithIntensity:(CGFloat)intensity;
-- (void)impactOccurredWithIntensity:(CGFloat)intensity atLocation:(CGPoint)location;
+- (void)impactOccurredWithIntensity:(CGFloat)intensity NS_SWIFT_NAME(impactOccurred(intensity:));
+- (void)impactOccurredWithIntensity:(CGFloat)intensity atLocation:(CGPoint)location NS_SWIFT_NAME(impactOccurred(intensity:at:));
 @end
 
 typedef NS_ENUM(NSInteger, UINotificationFeedbackType) {

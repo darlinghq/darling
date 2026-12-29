@@ -1,6 +1,6 @@
 # NotesHTML.framework provenance
 
-New code with only the names that Notes imports from NotesHTML, the older HTML-based notes store. No class has methods of its own, so there are no accounts and no network activity.
+New code with only the names that Notes imports from NotesHTML, the older HTML-based notes store. There are no accounts and no network activity.
 
 | Fact | Source |
 |---|---|
@@ -52,3 +52,12 @@ The real values are not known. Each of these constants holds its own name:
 - `NFStringKeyNewNoteTitle`
 
 The entity names hold the values in the table above.
+
+## Methods
+
+Added from the list of methods that Notes was seen to call in a guest run. The names and the receiving classes come from that list; every argument and return type not spelled out by a name is a GUESS.
+
+| Method | Behaviour |
+|---|---|
+| `persistentStoreCoordinator`, `managedObjectContext` | GUESS: `nil`, there is no HTML store |
+| `sharedInstance`, `networkStatus` | GUESS: one instance, made on first use; status 0 |

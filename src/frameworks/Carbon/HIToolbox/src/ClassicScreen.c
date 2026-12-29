@@ -525,36 +525,6 @@ static uint32_t screenPixel(const struct ScreenPixels* s, int x, int y)
 	}
 }
 
-// Puts a pixel in a pixel map at (x, y) of its own coordinates, at its depth (what mapPixel reads)
-static void putMapPixel(const PixMap* map, int x, int y, uint32_t value)
-{
-	uint8_t* row = (uint8_t*) map->baseAddr + (size_t) (y - map->bounds.top) * (size_t) (map->rowBytes & 0x3FFF);
-	int column = x - map->bounds.left, depth = map->pixelSize;
-
-	switch (depth)
-	{
-		case 1:
-		case 2:
-		case 4:
-		{
-			size_t bit = (size_t) column * (size_t) depth;
-			unsigned shift = (unsigned) (8 - depth - bit % 8), mask = ((1u << depth) - 1) << shift;
-
-			row[bit / 8] = (uint8_t) ((row[bit / 8] & ~mask) | ((value << shift) & mask));
-			break;
-		}
-		case 8:
-			row[column] = (uint8_t) value;
-			break;
-		case 16:
-			((uint16_t*) row)[column] = (uint16_t) value;
-			break;
-		default:
-			((uint32_t*) row)[column] = value;
-			break;
-	}
-}
-
 // The pixel of a pixel map at (x, y) of its own coordinates, at its depth (1, 2, 4, 8, 16 or 32 bits)
 static uint32_t mapPixel(const PixMap* map, int x, int y)
 {
@@ -1090,52 +1060,6 @@ static void acceptScreen(const struct ScreenPixels* s, const Rect* r)
 	pullOutside(s, &area, NULL, 0);
 }
 
-static bool underMenu(int x, int y)
-{
-	for (unsigned i = 0; i < g_menuDownCount; i++)
-	{
-		const Rect* a = &g_menusDown[i]->area;
-
-		if (x >= a->left && x < a->right && y >= a->top && y < a->bottom)
-			return true;
-	}
-	return false;
-}
-
-// Gives the pixels of row y between x0 and x1 that a program wrote to the windows that show them
-static void takeDirectRow(const struct ScreenPixels* s, int y, int x0, int x1, const struct HIScreenWindow* list, ItemCount count)
-{
-	for (int x = x0; x < x1; x++)
-	{
-		if (underMenu(x, y))
-			continue;
-		for (ItemCount i = count; i > 0; i--)
-		{
-			const struct HIScreenWindow* w = &list[i - 1];
-
-			if (x < w->structure.left || x >= w->structure.right || y < w->structure.top || y >= w->structure.bottom)
-				continue;
-			if (x >= w->content.left && x < w->content.right && y >= w->content.top && y < w->content.bottom && w->port)
-			{
-				PixMapHandle handle = _QDPortPixMap(w->port);
-				Rect portRect;
-
-				if (handle && *handle && (*handle)->baseAddr && (*handle)->pixelSize == s->depth)
-				{
-					GetPortBounds(w->port, &portRect);
-
-					int lx = x + portRect.left - w->content.left, ly = y + portRect.top - w->content.top;
-					const PixMap* map = *handle;
-
-					if (lx >= map->bounds.left && lx < map->bounds.right && ly >= map->bounds.top && ly < map->bounds.bottom)
-						putMapPixel(map, lx, ly, screenPixel(s, x, y));
-				}
-			}
-			break;
-		}
-	}
-}
-
 // A window's port has the screen's pixels laid out for it (QDPorts.c: a window of the classic launcher gets a buffer of the display's
 // size, its pixel map's bounds the display in the window's local coordinates), because on a Mac a window's pixel map is the screen's
 // memory (Inside Macintosh: Imaging With QuickDraw, "The PixMap Record"): a program that computes the address of a pixel from the pixel
@@ -1156,6 +1080,135 @@ static const PixMap* outsideMap(const struct ScreenPixels* s, const struct HIScr
 	*dx = portRect.left - w->content.left;
 	*dy = portRect.top - w->content.top;
 	return *handle;
+}
+
+static uint8_t* mapRow(const PixMap* map, int ly)
+{
+	return (uint8_t*) map->baseAddr + (size_t) (ly - map->bounds.top) * (size_t) (map->rowBytes & 0x3FFF);
+}
+
+// Gives the pixels of row y between x0 and x1 that a program wrote to the windows that show them, a visible span at a time
+static void takeDirectRow(const struct ScreenPixels* s, int y, int x0, int x1, const struct HIScreenWindow* list, ItemCount count)
+{
+	int x = x0;
+
+	while (x < x1)
+	{
+		int end = x1;
+		bool coveredByMenu = false;
+
+		for (unsigned m = 0; m < g_menuDownCount; m++)
+		{
+			const Rect* a = &g_menusDown[m]->area;
+
+			if (y < a->top || y >= a->bottom)
+				continue;
+			if (x >= a->left && x < a->right)
+			{
+				if (a->right < end)
+					end = a->right;
+				coveredByMenu = true;
+				break;
+			}
+			if (a->left > x && a->left < end)
+				end = a->left;
+		}
+		if (coveredByMenu)
+		{
+			x = end;
+			continue;
+		}
+
+		const struct HIScreenWindow* hit = NULL;
+
+		for (ItemCount i = count; i > 0; i--)
+		{
+			const struct HIScreenWindow* w = &list[i - 1];
+
+			if (y < w->structure.top || y >= w->structure.bottom)
+				continue;
+			if (x >= w->structure.left && x < w->structure.right)
+			{
+				if (w->structure.right < end)
+					end = w->structure.right;
+				hit = w;
+				break;
+			}
+			if (w->structure.left > x && w->structure.left < end)
+				end = w->structure.left;
+		}
+		if (!hit)
+		{
+			x = end;
+			continue;
+		}
+		if (y >= hit->content.top && y < hit->content.bottom)
+		{
+			if (x < hit->content.left)
+			{
+				if (hit->content.left < end)
+					end = hit->content.left;
+				x = end;
+				continue;
+			}
+			if (x < hit->content.right)
+			{
+				if (hit->content.right < end)
+					end = hit->content.right;
+
+				int dx, dy;
+				const PixMap* map = outsideMap(s, hit, &dx, &dy);
+
+				if (map)
+				{
+					int ly = y + dy;
+
+					if (ly >= map->bounds.top && ly < map->bounds.bottom)
+					{
+						int cx0 = x, cx1 = end;
+
+						if (cx0 < map->bounds.left - dx)
+							cx0 = map->bounds.left - dx;
+						if (cx1 > map->bounds.right - dx)
+							cx1 = map->bounds.right - dx;
+						if (cx0 < cx1)
+						{
+							uint8_t* dst = mapRow(map, ly);
+							const uint8_t* src = s->base + (size_t) y * s->rowBytes;
+
+							if (s->depth < 8)
+								copyBitRun(dst, (size_t) (cx0 + dx - map->bounds.left) * (size_t) s->depth,
+									src, (size_t) cx0 * (size_t) s->depth, (size_t) (cx1 - cx0) * (size_t) s->depth);
+							else
+							{
+								size_t bytes = (size_t) s->depth / 8;
+
+								memcpy(dst + (size_t) (cx0 + dx - map->bounds.left) * bytes,
+									src + (size_t) cx0 * bytes, (size_t) (cx1 - cx0) * bytes);
+							}
+						}
+					}
+				}
+			}
+		}
+		x = end;
+	}
+}
+
+// The global rectangle where map overlaps area, in [x0, x1) x [y0, y1); false if empty or wholly inside w->content
+static bool outsideClip(const struct HIScreenWindow* w, const PixMap* map, int dx, int dy, const Rect* area,
+	int* x0, int* x1, int* y0, int* y1)
+{
+	int left = map->bounds.left - dx, right = map->bounds.right - dx;
+	int top = map->bounds.top - dy, bottom = map->bounds.bottom - dy;
+
+	*x0 = area->left > left ? area->left : left;
+	*x1 = area->right < right ? area->right : right;
+	*y0 = area->top > top ? area->top : top;
+	*y1 = area->bottom < bottom ? area->bottom : bottom;
+	if (*x0 >= *x1 || *y0 >= *y1)
+		return false;
+	return !(*x0 >= w->content.left && *x1 <= w->content.right && *y0 >= w->content.top && *y1 <= w->content.bottom);
 }
 
 // The spans of row y between x0 and x1 (global) that are outside the window's content and inside its pixel map: up to two, in spans[]
@@ -1181,11 +1234,6 @@ static int outsideSpans(const struct HIScreenWindow* w, const PixMap* map, int d
 	if (x1 > w->content.right)
 		spans[n][0] = w->content.right, spans[n][1] = x1, n++;
 	return n;
-}
-
-static uint8_t* mapRow(const PixMap* map, int ly)
-{
-	return (uint8_t*) map->baseAddr + (size_t) (ly - map->bounds.top) * (size_t) (map->rowBytes & 0x3FFF);
 }
 
 // The window ports whose buffers outside the content are known to hold the screen, with what they were when they took it
@@ -1246,14 +1294,24 @@ static void pullOutside(const struct ScreenPixels* s, const Rect* area, const st
 	}
 	for (ItemCount i = 0; i < count; i++)
 	{
-		int dx, dy, spans[2][2];
+		if (r.left >= list[i].content.left && r.right <= list[i].content.right &&
+			r.top >= list[i].content.top && r.bottom <= list[i].content.bottom)
+			continue;
+		int dx, dy, x0, x1, y0, y1, spans[2][2];
 		const PixMap* map = outsideMap(s, &list[i], &dx, &dy);
 
-		if (!map)
+		if (!map || !outsideClip(&list[i], map, dx, dy, &r, &x0, &x1, &y0, &y1))
 			continue;
-		for (int y = r.top; y < r.bottom; y++)
+		bool fullWidth = x0 >= list[i].content.left && x1 <= list[i].content.right;
+
+		for (int y = y0; y < y1; y++)
 		{
-			int n = outsideSpans(&list[i], map, dx, dy, y, r.left, r.right, spans);
+			if (fullWidth && y >= list[i].content.top && y < list[i].content.bottom)
+			{
+				y = list[i].content.bottom - 1;
+				continue;
+			}
+			int n = outsideSpans(&list[i], map, dx, dy, y, x0, x1, spans);
 			uint8_t* row = n ? mapRow(map, y + dy) : NULL;
 			const uint8_t* screen = s->base + (size_t) y * s->rowBytes;
 
@@ -1291,10 +1349,8 @@ static bool pushPixels(const struct ScreenPixels* s, const struct ScreenPixels* 
 	return wrote;
 }
 
-static bool pushOutside(const struct ScreenPixels* s)
+static bool pushOutside(const struct ScreenPixels* s, const struct HIScreenWindow* list, ItemCount count)
 {
-	struct HIScreenWindow* list = NULL;
-	ItemCount count = _HIWindowsCopyScreenList(&list);
 	Rect all = { 0, 0, (short) s->height, (short) s->width };
 	struct ScreenPixels shadow = *s;
 	bool wrote = false;
@@ -1303,47 +1359,58 @@ static bool pushOutside(const struct ScreenPixels* s)
 	shadow.base = g_screen.shadow;
 	for (ItemCount i = 0; i < count; i++)
 	{
-		int dx, dy, spans[2][2];
+		int dx, dy, x0, x1, y0, y1, spans[2][2];
 		const PixMap* map = outsideMap(s, &list[i], &dx, &dy);
 
 		if (!map)
 			continue;
+		bool hasOutside = outsideClip(&list[i], map, dx, dy, &all, &x0, &x1, &y0, &y1);
+
 		if (!outsideCurrent(&list[i], map, dx, dy))
 		{
-			pullOutside(s, &all, &list[i], 1);
+			if (hasOutside)
+				pullOutside(s, &all, &list[i], 1);
 			outsideRemember(&list[i], map, dx, dy);
 			continue;
 		}
+		if (!hasOutside)
+			continue;
 		// the bit of the map where a global x is, less the screen's: the same in both when it is a multiple of 8
 		bool aligned = (((size_t) (dx - map->bounds.left) * depth) & 7) == 0 && dx >= map->bounds.left;
+		bool fullWidth = x0 >= list[i].content.left && x1 <= list[i].content.right;
 
-		for (int y = 0; y < s->height; y++)
+		for (int y = y0; y < y1; y++)
 		{
-			int n = outsideSpans(&list[i], map, dx, dy, y, 0, s->width, spans);
+			if (fullWidth && y >= list[i].content.top && y < list[i].content.bottom)
+			{
+				y = list[i].content.bottom - 1;
+				continue;
+			}
+			int n = outsideSpans(&list[i], map, dx, dy, y, x0, x1, spans);
 			const uint8_t* row = n ? mapRow(map, y + dy) : NULL;
 			const uint8_t* then = g_screen.shadow + (size_t) y * s->rowBytes;
 
 			for (int k = 0; k < n; k++)
 			{
-				int x = spans[k][0], x1 = spans[k][1];
+				int x = spans[k][0], x1Span = spans[k][1];
 
 				if (!aligned)
 				{
-					wrote |= pushPixels(s, &shadow, map, dx, dy, y, x, x1);
+					wrote |= pushPixels(s, &shadow, map, dx, dy, y, x, x1Span);
 					continue;
 				}
 				// pixels up to a byte boundary, then whole bytes compared at once, then the rest
 				int head = x;
 
-				while (head < x1 && ((size_t) head * depth) & 7)
+				while (head < x1Span && ((size_t) head * depth) & 7)
 					head++;
 				wrote |= pushPixels(s, &shadow, map, dx, dy, y, x, head);
-				int tail = head + (int) ((((size_t) (x1 - head) * depth) / 8) * 8 / depth);
+				int tail = head + (int) ((((size_t) (x1Span - head) * depth) / 8) * 8 / depth);
 
-				if (tail > head && memcmp(row + ((size_t) (head + dx - map->bounds.left) * depth) / 8, then + ((size_t) head * depth) / 8,
-						((size_t) (tail - head) * depth) / 8) != 0)
+				if (tail > head && memcmp(row + ((size_t) (head + dx - map->bounds.left) * depth) / 8,
+						then + ((size_t) head * depth) / 8, ((size_t) (tail - head) * depth) / 8) != 0)
 					wrote |= pushPixels(s, &shadow, map, dx, dy, y, head, tail);
-				wrote |= pushPixels(s, &shadow, map, dx, dy, y, tail, x1);
+				wrote |= pushPixels(s, &shadow, map, dx, dy, y, tail, x1Span);
 			}
 		}
 	}
@@ -1359,7 +1426,6 @@ static bool pushOutside(const struct ScreenPixels* s)
 		else
 			j++;
 	}
-	free(list);
 	return wrote;
 }
 
@@ -1368,18 +1434,22 @@ static bool syncDirect(void)
 {
 	struct ScreenPixels s;
 	struct HIScreenWindow* list = NULL;
-	ItemCount count = 0;
-	bool haveList = false, changed = false;
+	ItemCount count;
+	bool changed = false;
 
 	if (!g_screen.on || !screenPixels(&s) || !shadowEnsure(&s))
 		return false;
-	bool pushed = pushOutside(&s);
+	count = _HIWindowsCopyScreenList(&list);
+	bool pushed = pushOutside(&s, list, count);
 
 	// asked before the comparison, so that a write made during it counts for the next one
 	uint64_t writes = _CGSDisplayFramebufferWrites(s.display);
 
 	if (writes && writes == g_screen.comparedWrites && !pushed)
+	{
+		free(list);
 		return false;
+	}
 	g_screen.comparedWrites = writes;
 	// the shadow has the block's layout (shadowEnsure)
 	for (int y = 0; (y = leafNextDifferentRow(s.base, g_screen.shadow, s.rowBytes, y, s.height)) < s.height; y++)
@@ -1393,20 +1463,16 @@ static bool syncDirect(void)
 			first++;
 		while (now[last - 1] == then[last - 1])
 			last--;
-		if (!haveList)
-		{
-			count = _HIWindowsCopyScreenList(&list);
-			haveList = true;
-		}
 		// the pixels of the bytes that differ
 		int x0 = (int) (first * 8 / (size_t) s.depth), x1 = (int) ((last * 8 + (size_t) s.depth - 1) / (size_t) s.depth);
 
 		if (x1 > s.width)
 			x1 = s.width;
 		takeDirectRow(&s, y, x0, x1, list, count);
-		memcpy(then, now, s.rowBytes);
+		memcpy(then + first, now + first, last - first);
 		// and the windows' buffers outside their content have it, as they have the rest of the screen
-		pullOutside(&s, &(Rect) { (short) y, (short) x0, (short) (y + 1), (short) x1 }, list, count);
+		if (count > 0)
+			pullOutside(&s, &(Rect) { (short) y, (short) x0, (short) (y + 1), (short) x1 }, list, count);
 	}
 	free(list);
 	if (changed)
