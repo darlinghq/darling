@@ -45,9 +45,11 @@
 #include "ControlsInternal.h"
 #include "HIThemeMonochrome.h"
 #include "HIToolboxInternal.h"
+#include "HIObjectInternal.h"
 #include "HIToolboxPrivate.h"
 #include "MenusInternal.h"
 #include <math.h>
+#include <float.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -113,11 +115,28 @@ struct OpaqueControlRef
 	// A ControlHandle is a pointer to a pointer to the ControlRecord (Macintosh Toolbox Essentials, Control Manager, "Control
 	// Records"): this field makes a control a handle. Every control of a classic 68k program has a
 	// record, which the program and a definition function read and write; it is NULL in other programs.
-	void* master;
+	union {
+		void* master;
+#if !__LP64__
+		CFRuntimeBase cfBase;
+#endif
+	};
 	// What Darling last wrote into that record: a field that differs from it was written by the program
 	struct ControlRecordClassic* masterShadow;
 	UInt32 magic;
 	int cls;
+	struct OpaqueControlRef* nextLive;
+	bool hiObject;          // an HIObject whose first field is a CF runtime base
+#if !__LP64__
+	HIViewFeatures viewFeaturesSet, viewFeaturesCleared;
+	OptionBits viewAttributes;
+	struct HIObjectAttributes objectAttributes;
+	OSType viewKind;
+	HILayoutInfo* layout;
+	unsigned layoutSuspended;
+	HIMutableShapeRef displayDamage;
+	ControlRef nextFocus, firstSubviewFocus;
+#endif
 	WindowRef window;
 	struct OpaqueControlRef* parent;
 	struct OpaqueControlRef* firstChild;   // the back of the children
@@ -206,7 +225,6 @@ struct OpaqueControlRef
 #ifndef __LP64__
 	Handle dataHandle;
 	ControlColorUPP colorProc;
-	ControlRef nextLiveControl;
 	bool tracksDrag;
 	bool automaticDrag;
 	ControlRef dragHit, dragReceiver;
@@ -249,10 +267,6 @@ struct OpaqueControlRef
 #endif
 };
 
-#if !__LP64__
-static ControlRef g_liveControls;
-#endif
-
 // ------------------------------------------------------------------------------------------------
 // Basics
 // ------------------------------------------------------------------------------------------------
@@ -277,6 +291,18 @@ static bool isControl(ControlRef c)
 bool _HIIsControl(ControlRef control)
 {
 	return isControl(control);
+}
+
+static ControlRef liveControls;
+
+static bool isLiveView(ControlRef c)
+{
+	for (ControlRef view = liveControls; view; view = view->nextLive)
+	{
+		if (view == c)
+			return true;
+	}
+	return false;
 }
 
 static bool isView(ControlRef c)
@@ -315,23 +341,14 @@ static CGFloat sizeFont(ControlSize size)
 	}
 }
 
-static ControlRef newControl(int cls, CGRect frame)
+static bool initControl(ControlRef c, int cls, CGRect frame)
 {
-	// a program that can address only the low part of memory gets the record there (MacRecordHeap.h)
-	ControlRef c = _RecordNewPtr(sizeof(*c));
-
-	if (!c)
-		return NULL;
 	c->magic = kControlMagic;
 #ifndef __LP64__
 	// A classic program reads its controls through their ControlHandles (Macintosh Toolbox Essentials, Control Manager,
 	// "Control Records")
-	if (g_classicControlLoader && !attachRecord(c))
-	{
-		free(c->masterShadow);
-		_RecordDisposePtr(c);
-		return NULL;
-	}
+	if (!c->hiObject && g_classicControlLoader && !attachRecord(c))
+		return false;
 #endif
 	c->cls = cls;
 	c->frame = frame;
@@ -344,19 +361,56 @@ static ControlRef newControl(int cls, CGRect frame)
 	c->size = kControlSizeAuto;
 	c->target = _HICreateEventTarget(NULL);
 	if (!c->target)
-	{
-		_RecordDisposePtr(c);
-		return NULL;
-	}
-	InstallEventHandler(c->target, controlHandler, sizeof(kControlHandlerTypes) / sizeof(kControlHandlerTypes[0]),
-		kControlHandlerTypes, c, NULL);
+		return false;
+	if (InstallEventHandler(c->target, controlHandler, GetEventTypeCount(kControlHandlerTypes),
+		kControlHandlerTypes, c, NULL) != noErr)
+		return false;
 #if !__LP64__
 	c->bevelTextAlign = kControlBevelButtonAlignTextCenter;
-	c->nextLiveControl = g_liveControls;
-	g_liveControls = c;
 #endif
-	return c;
+	c->nextLive = liveControls;
+	liveControls = c;
+	return true;
 }
+
+static ControlRef newControl(int cls, CGRect frame)
+{
+	// A classic program may need its records allocated in low memory.
+	ControlRef c = _RecordNewPtr(sizeof(*c));
+
+	if (!c)
+		return NULL;
+	if (initControl(c, cls, frame))
+		return c;
+	_HIDestroyEventTarget(c->target);
+	if (c->master)
+		_RecordDisposePtr(c->master);
+	free(c->masterShadow);
+	_RecordDisposePtr(c);
+	return NULL;
+}
+
+#if !__LP64__
+ControlRef _HICreateObjectView(void)
+{
+	ControlRef c = (ControlRef) _CFRuntimeCreateInstance(NULL, _HIObjectTypeID(),
+		sizeof(*c) - sizeof(CFRuntimeBase), NULL);
+
+	if (!c)
+		return NULL;
+	c->hiObject = true;
+	if (initControl(c, kClassUserPane, CGRectZero))
+	{
+		// as on 10.14: a view made through HIObject starts hidden, without features, and is not archived
+		c->visible = false;
+		c->objectAttributes.archivingIgnored = true;
+		return c;
+	}
+	_HIDestroyEventTarget(c->target);
+	CFRelease(c);
+	return NULL;
+}
+#endif
 
 static CGRect rectFromQD(const Rect* r)
 {
@@ -391,13 +445,47 @@ static CGRect windowFrame(ControlRef c)
 	return r;
 }
 
+#if !__LP64__
+static OSStatus updateViewDamage(ControlRef view, HIShapeRef shape, bool add)
+{
+	if (!view->displayDamage)
+	{
+		if (!add)
+			return noErr;
+		view->displayDamage = HIShapeCreateMutable();
+		if (!view->displayDamage)
+			return memFullErr;
+	}
+	return add ? HIShapeUnion(view->displayDamage, shape, view->displayDamage) :
+		HIShapeDifference(view->displayDamage, shape, view->displayDamage);
+}
+
+static OSStatus updateViewDamageRect(ControlRef view, CGRect rect, bool add)
+{
+	if (!add && !view->displayDamage)
+		return noErr;
+	HIShapeRef shape = HIShapeCreateWithRect(&rect);
+	if (!shape)
+		return memFullErr;
+	OSStatus status = updateViewDamage(view, shape, add);
+	CFRelease(shape);
+	return status;
+}
+#endif
+
 static void invalidateControl(ControlRef c)
 {
 	syncRecord(c);
 	// A view that draws nothing (HIViewSetDrawingEnabled: the Dialog Manager draws the items of a dialog that are not controls) has
 	// nothing to erase and draw again: the area is its owner's, who draws it
 	if (c->window && c->visible && c->drawingEnabled)
+	{
+#if !__LP64__
+		CGRect bounds = { c->boundsOrigin, c->frame.size };
+		updateViewDamageRect(c, bounds, true);
+#endif
 		_HIWindowInvalidateRect(c->window, windowFrame(c));
+	}
 }
 
 // Draws what is invalid now. A window that is not a compositing window shows the control as it changes.
@@ -592,7 +680,7 @@ static void controlFromRecord(ControlRef c)
 // Takes in what was written into the record, then makes the record say what the control is
 static void syncRecord(ControlRef c)
 {
-	if (!c->master)
+	if (c->hiObject || !c->master)
 		return;
 	controlFromRecord(c);
 	recordFromControl(c);
@@ -774,6 +862,15 @@ static bool latentVisible(ControlRef c)
 
 static void setWindowOf(ControlRef c, WindowRef window)
 {
+	if (c->window && c->window != window)
+	{
+		ControlRef root = _HIWindowGetRootControl(c->window);
+		if (root && root->focusControl == c)
+		{
+			root->focusControl = NULL;
+			root->focusPart = kControlFocusNoPart;
+		}
+	}
 	c->window = window;
 	_HISetEventTargetNext(c->target, window ? GetWindowEventTarget(window) : NULL);
 	for (ControlRef child = c->firstChild; child; child = child->next)
@@ -875,6 +972,7 @@ OSStatus HIViewAddSubview(HIViewRef inParent, HIViewRef inNewChild)
 		invalidateControl(inNewChild);
 		unlinkControl(inNewChild);
 	}
+	// the container takes over the reference of its new child; disposing the container releases it
 	linkControl(inParent, inNewChild, NULL);
 	setWindowOf(inNewChild, inParent->window);
 	EventRef added = createNotification(inParent, kEventControlAddedSubControl);
@@ -886,6 +984,10 @@ OSStatus HIViewAddSubview(HIViewRef inParent, HIViewRef inNewChild)
 	sendNotificationEvent(inParent, added);
 	windowChangedFor(inNewChild);
 	invalidateControl(inNewChild);
+#if !__LP64__
+	if (isLiveView(inNewChild) && inNewChild->layout)
+		HIViewApplyLayout(inNewChild);
+#endif
 	return noErr;
 }
 
@@ -909,6 +1011,11 @@ OSStatus HIViewRemoveFromSuperview(HIViewRef inView)
 	unlinkControl(inView);
 	setWindowOf(inView, NULL);
 	return noErr;
+}
+
+bool _HIViewIsObject(ControlRef view)
+{
+	return isControl(view) && view->hiObject;
 }
 
 HIViewRef HIViewGetSuperview(HIViewRef inView)
@@ -1039,9 +1146,17 @@ void _HIControlsWindowCreated(WindowRef window)
 	setWindowOf(content, window);
 }
 
-static void disposeTree(ControlRef c)
+static void disposeTree(ControlRef c);
+
+static void clearControl(ControlRef c)
 {
 #ifndef __LP64__
+	// kEventHIObjectDestruct frees the data of the class handlers: they get the dispose notification first
+	if (c->hiObject)
+	{
+		sendNotification(c, kEventControlDispose);
+		_HIObjectSendDestruct((HIObjectRef) c);
+	}
 	if (c->groupTitle)
 	{
 		RemoveEventHandler(c->groupTitleHandler);
@@ -1049,9 +1164,17 @@ static void disposeTree(ControlRef c)
 	}
 	if (c->automaticDrag && c->window)
 		SetAutomaticControlDragTrackingEnabledForWindow(c->window, false);
+	_HIForgetViewTrackingAreas(c);
 	disposeExtraData(c);
 	if (c->scrollTimer)
 		RemoveEventLoopTimer(c->scrollTimer);
+	for (ControlRef view = liveControls; view; view = view->nextLive)
+	{
+		if (view->nextFocus == c)
+			view->nextFocus = NULL;
+		if (view->firstSubviewFocus == c)
+			view->firstSubviewFocus = NULL;
+	}
 #endif
 	while (c->lastChild)
 		disposeTree(c->lastChild);
@@ -1066,21 +1189,21 @@ static void disposeTree(ControlRef c)
 		if (root && root->cancelButton == c)
 			root->cancelButton = NULL;
 	}
-	sendNotification(c, kEventControlDispose);
+	if (!c->hiObject)
+		sendNotification(c, kEventControlDispose);
 #ifndef __LP64__
+	free(c->layout);
+	c->layout = NULL;
+	if (c->displayDamage)
+		CFRelease(c->displayDamage);
+	c->displayDamage = NULL;
+	if (c->objectAttributes.customData)
+		CFRelease(c->objectAttributes.customData);
 	_HIHelpForget(c);
 	if (c->cls == kClassCustom)
 	{
 		callDefinition(c, dispCntl, 0);
 		c->defProc = NULL;
-	}
-	for (ControlRef* link = &g_liveControls; *link; link = &(*link)->nextLiveControl)
-	{
-		if (*link == c)
-		{
-			*link = c->nextLiveControl;
-			break;
-		}
 	}
 #endif
 	unlinkControl(c);
@@ -1100,12 +1223,56 @@ static void disposeTree(ControlRef c)
 	if (c->menu && c->menuOwned)
 		CFRelease((CFTypeRef) c->menu);
 	_HIDestroyEventTarget(c->target);
+	ControlRef* live = &liveControls;
+	while (*live && *live != c)
+		live = &(*live)->nextLive;
+	if (*live)
+		*live = c->nextLive;
 	c->magic = 0;
-	if (c->master)
+	if (!c->hiObject && c->master)
 		_RecordDisposePtr(c->master);
 	free(c->masterShadow);
+}
+
+static void disposeTree(ControlRef c)
+{
+#if !__LP64__
+	if (c->hiObject)
+	{
+		// clearControl() runs later and no longer knows the window
+		if (c->automaticDrag && c->window)
+		{
+			SetAutomaticControlDragTrackingEnabledForWindow(c->window, false);
+			c->automaticDrag = false;
+		}
+		unlinkControl(c);
+		setWindowOf(c, NULL);
+		CFRelease(c);
+		return;
+	}
+#endif
+	clearControl(c);
 	_RecordDisposePtr(c);
 }
+
+#if !__LP64__
+void _HIFinalizeObjectView(ControlRef view)
+{
+	clearControl(view);
+}
+
+struct HIObjectAttributes* _HIControlObjectAttributes(HIObjectRef object)
+{
+	ControlRef view = (ControlRef) object;
+	return isLiveView(view) ? &view->objectAttributes : NULL;
+}
+
+EventTargetRef _HIExistingObjectTarget(HIObjectRef object)
+{
+	ControlRef view = (ControlRef) object;
+	return isLiveView(view) ? view->target : NULL;
+}
+#endif
 
 void _HIControlsWindowDisposing(WindowRef window)
 {
@@ -1153,12 +1320,24 @@ void _HIControlsWindowResized(WindowRef window, int width, int height)
 	if (!root)
 		return;
 	root->frame.size = CGSizeMake(width, height + root->structureTop);
+	ControlRef content = NULL;
+
 	// The content view of a compositing window follows
 	for (ControlRef c = root->firstChild; c; c = c->next)
 	{
 		if (c->id.signature == kHIViewWindowContentID.signature && c->id.id == kHIViewWindowContentID.id)
+		{
 			c->frame = CGRectMake(0, root->structureTop, width, height);
+			content = c;
+		}
 	}
+#if !__LP64__
+	if (content && isLiveView(content))
+		_HIViewLayoutSubviews(content);
+	// the application's handlers may have disposed of the window
+	if (IsValidWindowPtr(window) && (root = _HIWindowGetRootControl(window)))
+		_HIViewLayoutSubviews(root);
+#endif
 }
 
 // The views below c that draw something: each is drawn again by itself
@@ -1323,7 +1502,11 @@ OSStatus HIViewSetFrame(HIViewRef inView, const HIRect* inRect)
 		SetEventParameter(event, kEventParamCurrentBounds, typeHIRect, sizeof(current), &current);
 	}
 	sendNotificationEvent(inView, event);
-	if (inView->window)
+#if !__LP64__
+	if (isLiveView(inView) && !CGSizeEqualToSize(previous.size, inView->frame.size))
+		_HIViewLayoutSubviews(inView);
+#endif
+	if (isLiveView(inView) && inView->window)
 		_HIWindowRenderNow(inView->window);
 	return noErr;
 }
@@ -1635,6 +1818,13 @@ OSStatus HIViewSetNeedsDisplay(HIViewRef inView, Boolean inNeedsDisplay)
 		return paramErr;
 	if (inNeedsDisplay)
 		invalidateControl(inView);
+#if !__LP64__
+	else if (inView->displayDamage)
+	{
+		CFRelease(inView->displayDamage);
+		inView->displayDamage = NULL;
+	}
+#endif
 	return noErr;
 }
 
@@ -1642,6 +1832,16 @@ OSStatus HIViewSetNeedsDisplayInRect(HIViewRef inView, const HIRect* inRect, Boo
 {
 	if (!isView(inView) || !inRect)
 		return paramErr;
+#if !__LP64__
+	HIRect bounds = { inView->boundsOrigin, inView->frame.size };
+	CGRect dirty = CGRectIntersection(bounds, *inRect);
+	if (!CGRectIsNull(dirty) && !CGRectIsEmpty(dirty))
+	{
+		OSStatus status = updateViewDamageRect(inView, dirty, inNeedsDisplay);
+		if (status != noErr)
+			return status;
+	}
+#endif
 	if (inNeedsDisplay && inView->window && inView->visible)
 	{
 		CGRect r = *inRect;
@@ -2212,6 +2412,20 @@ static const struct { int cls; OSType kind; } kKinds[] = {
 	{ kClassScrollingText, 'stbx' }, { kClassRadioGroup, 'rgrp' },
 };
 
+#if !__LP64__
+void _HIControlSetKind(ControlRef control, OSType kind)
+{
+	if (isView(control))
+		control->viewKind = kind;
+}
+
+void _HIControlAddFeatures(ControlRef control, UInt32 features)
+{
+	if (isView(control) && control->cls == kClassUserPane)
+		control->features |= features;
+}
+#endif
+
 OSStatus GetControlKind(ControlRef inControl, ControlKind* outControlKind)
 {
 	if (!isControl(inControl) || !outControlKind)
@@ -2229,6 +2443,8 @@ OSStatus GetControlKind(ControlRef inControl, ControlKind* outControlKind)
 			// macOS 10.14.4 i386 (tier 2). Test: test_quirk_object_class_kind in tests/src/carbon_object_class.c
 			if (inControl->objectClass)
 				outControlKind->kind = 'base';
+			if (inControl->viewKind)
+				outControlKind->kind = inControl->viewKind;
 #endif
 			return noErr;
 		}
@@ -2392,27 +2608,39 @@ static bool canTakeFocus(ControlRef c)
 }
 
 // The controls of the window that can take the focus, in the order they were added (an embedder before what it holds)
-static void collectFocusable(ControlRef c, ControlRef** list, size_t* count, size_t* capacity)
+static bool collectFocusable(ControlRef c, ControlRef** list, size_t* count, size_t* capacity)
 {
-	for (ControlRef child = c->firstChild; child; child = child->next)
+	ControlRef first = c->firstSubviewFocus && c->firstSubviewFocus->parent == c ? c->firstSubviewFocus : c->firstChild;
+	if (!first)
+		return true;
+
+	ControlRef child = first;
+	do
 	{
 		if (canTakeFocus(child))
 		{
 			if (*count == *capacity)
 			{
-				*capacity = *capacity ? *capacity * 2 : 16;
-				*list = realloc(*list, *capacity * sizeof(ControlRef));
+				size_t next = *capacity ? *capacity * 2 : 16;
+				if (next > SIZE_MAX / sizeof(**list) || next < *capacity)
+					return false;
+				ControlRef* grown = realloc(*list, next * sizeof(**list));
+				if (!grown)
+					return false;
+				*list = grown;
+				*capacity = next;
 			}
 			(*list)[(*count)++] = child;
 		}
-		collectFocusable(child, list, count, capacity);
-	}
+		if (!collectFocusable(child, list, count, capacity))
+			return false;
+		child = child->next ? child->next : c->firstChild;
+	} while (child != first);
+	return true;
 }
 
-// Moves the focus in the direction (kControlFocusNextPart or kControlFocusPrevPart): the control that has it is asked
-// first, as it may have another part to go to; then the next focusable control of the window that takes it, and round
-// at the end of the order. When there is none, the focus is gone.
-static OSErr moveFocus(WindowRef window, ControlPartCode direction)
+// The focus owner may advance its own part before focus moves to another control.
+static OSErr moveFocusIn(ControlRef scope, WindowRef window, ControlPartCode direction)
 {
 	ControlRef root = focusRootOf(window);
 
@@ -2421,7 +2649,9 @@ static OSErr moveFocus(WindowRef window, ControlPartCode direction)
 
 	ControlRef current = isControl(root->focusControl) ? root->focusControl : NULL;
 
-	if (current)
+	if (!scope)
+		scope = root;
+	if (current && isAncestor(scope, current))
 	{
 		ControlPartCode part = direction;
 
@@ -2435,14 +2665,21 @@ static OSErr moveFocus(WindowRef window, ControlPartCode direction)
 	ControlRef* list = NULL;
 	size_t count = 0, capacity = 0;
 
-	collectFocusable(root, &list, &count, &capacity);
+	if (!collectFocusable(scope, &list, &count, &capacity))
+	{
+		free(list);
+		return memFullErr;
+	}
 
 	long index = -1;
+	long preferred = -1;
 
 	for (size_t i = 0; i < count; i++)
 	{
 		if (list[i] == current)
 			index = (long) i;
+		if (current && (direction == kControlFocusNextPart ? list[i] == current->nextFocus : list[i]->nextFocus == current))
+			preferred = (long) i;
 	}
 	dropFocus(root);
 
@@ -2451,7 +2688,7 @@ static OSErr moveFocus(WindowRef window, ControlPartCode direction)
 	for (size_t tried = 0; tried < count; tried++)
 	{
 		long step = direction == kControlFocusNextPart ? 1 : -1;
-		long from = index < 0 ? (step > 0 ? -1 : (long) count) : index;
+		long from = preferred >= 0 ? preferred - step : index < 0 ? (step > 0 ? -1 : (long) count) : index;
 		long at = ((from + step * (long) (tried + 1)) % (long) count + (long) count) % (long) count;
 
 		ControlPartCode part = direction;
@@ -2466,6 +2703,11 @@ static OSErr moveFocus(WindowRef window, ControlPartCode direction)
 	}
 	free(list);
 	return result;
+}
+
+static OSErr moveFocus(WindowRef window, ControlPartCode direction)
+{
+	return moveFocusIn(NULL, window, direction);
 }
 
 OSErr AdvanceKeyboardFocus(WindowRef inWindow)
@@ -3965,7 +4207,7 @@ static void sendDrawWithPort(ControlRef c, EventRef event)
 #endif
 
 // Draws the view and its subviews, the parts that intersect the rectangle (window coordinates)
-static void drawView(ControlRef c, CGContextRef ctx, CGRect dirty, CGRect clip, bool skipOwnDrawing)
+static void drawView(ControlRef c, CGContextRef ctx, CGRect dirty, CGRect clip, bool skipOwnDrawing, bool offscreen)
 {
 	if (!c->visible)
 		return;
@@ -3980,8 +4222,16 @@ static void drawView(ControlRef c, CGContextRef ctx, CGRect dirty, CGRect clip, 
 
 	if (CGRectIsNull(part) || CGRectIsEmpty(part))
 		return;
+#if !__LP64__
+	skipOwnDrawing = skipOwnDrawing || (c->viewFeaturesSet & kHIViewFeatureDoesNotDraw);
+#endif
 	if (c->drawingEnabled && !skipOwnDrawing)
 	{
+#if !__LP64__
+		if (!offscreen && c->displayDamage)
+			updateViewDamageRect(c, CGRectOffset(part, c->boundsOrigin.x - frame.origin.x,
+				c->boundsOrigin.y - frame.origin.y), false);
+#endif
 		CGContextSaveGState(ctx);
 		CGContextClipToRect(ctx, part);
 		CGContextTranslateCTM(ctx, frame.origin.x - c->boundsOrigin.x, frame.origin.y - c->boundsOrigin.y);
@@ -4006,7 +4256,7 @@ static void drawView(ControlRef c, CGContextRef ctx, CGRect dirty, CGRect clip, 
 		CGContextRestoreGState(ctx);
 	}
 	for (ControlRef child = c->firstChild; child; child = child->next)
-		drawView(child, ctx, dirty, visible, false);
+		drawView(child, ctx, dirty, visible, false, offscreen);
 }
 
 void _HIControlsDrawWindow(WindowRef window, CGContextRef context, CGRect dirty)
@@ -4016,7 +4266,7 @@ void _HIControlsDrawWindow(WindowRef window, CGContextRef context, CGRect dirty)
 	if (!root)
 		return;
 	// A window that is not a compositing window shows its application's background: the root draws none
-	drawView(root, context, dirty, windowFrame(root), !_HIWindowIsCompositing(window));
+	drawView(root, context, dirty, windowFrame(root), !_HIWindowIsCompositing(window), false);
 }
 
 // Draws the controls of a classic window now, whole or what intersects a rectangle (window coordinates)
@@ -4028,9 +4278,9 @@ static void drawControlsNow(ControlRef root, CGRect rect, ControlRef only)
 	if (!ctx)
 		return;
 	if (only)
-		drawView(only, ctx, CGRectIntersection(rect, windowFrame(only)), windowFrame(root), false);
+		drawView(only, ctx, CGRectIntersection(rect, windowFrame(only)), windowFrame(root), false, false);
 	else
-		drawView(root, ctx, rect, windowFrame(root), true);
+		drawView(root, ctx, rect, windowFrame(root), true, false);
 	_HIWindowEndDrawing(window, ctx, rect);
 }
 
@@ -4185,6 +4435,10 @@ static ControlRef hitView(ControlRef c, CGPoint p, ControlPartCode* outPart, boo
 	if (c->cls == kClassRoot || (c->id.signature == kHIViewWindowContentID.signature && c->id.id == kHIViewWindowContentID.id))
 		return NULL;
 
+#if !__LP64__
+	if (c->viewFeaturesSet & kHIViewFeatureIgnoresClicks)
+		return NULL;
+#endif
 	ControlPartCode part;
 
 	hitTestControl(c, p, &part);
@@ -4940,7 +5194,12 @@ static OSStatus defaultHit(ControlRef c, EventRef event)
 		{
 			SetEventParameter(command, kEventParamDirectObject, typeHICommand, sizeof(hi), &hi);
 			// The hit is handled when the command it makes was
-			if (SendEventToEventTarget(command, c->target) == noErr)
+			EventTargetRef target = c->target;
+#if !__LP64__
+			if (c->viewAttributes & kHIViewAttributeSendCommandToUserFocus)
+				target = GetUserFocusEventTarget();
+#endif
+			if (SendEventToEventTarget(command, target) == noErr)
 				result = noErr;
 			ReleaseEvent(command);
 		}
@@ -5065,7 +5324,7 @@ void InvokeControlActionUPP(ControlRef theControl, ControlPartCode partCode, Con
 
 Boolean IsValidControlHandle(ControlRef theControl)
 {
-	for (ControlRef control = g_liveControls; control; control = control->nextLiveControl)
+	for (ControlRef control = liveControls; control; control = control->nextLive)
 	{
 		if (control == theControl)
 			return true;
@@ -8081,4 +8340,525 @@ OSErr SetControlFontStyle(ControlRef inControl, const ControlFontStyleRec* inSty
 		return paramErr;
 	return (OSErr) SetControlData(inControl, kControlEntireControl, kControlFontStyleTag, sizeof(*inStyle), inStyle);
 }
+#endif
+
+#if !__LP64__
+HILayoutInfo* _HIViewLayoutInfo(HIViewRef view, bool allocate)
+{
+	if (!isLiveView(view))
+		return NULL;
+	if (!view->layout && allocate)
+		view->layout = calloc(1, sizeof(*view->layout));
+	return view->layout;
+}
+
+unsigned* _HIViewLayoutSuspension(HIViewRef view)
+{
+	return isLiveView(view) ? &view->layoutSuspended : NULL;
+}
+
+CFIndex HIViewCountSubviews(HIViewRef inView)
+{
+	CFIndex count = 0;
+
+	if (!isLiveView(inView))
+		return 0;
+	for (ControlRef subview = HIViewGetFirstSubview(inView); subview; subview = HIViewGetNextView(subview))
+		count++;
+	return count;
+}
+
+OSStatus HIViewGetIndexedSubview(HIViewRef inView, CFIndex inSubviewIndex, HIViewRef* outSubview)
+{
+	if (!outSubview)
+		return paramErr;
+	*outSubview = NULL;
+	if (!isLiveView(inView) || inSubviewIndex < 1)
+		return paramErr;
+	// counted from 1, from the back (10.14)
+	ControlRef subview = inView->firstChild;
+	while (subview && --inSubviewIndex > 0)
+		subview = subview->next;
+
+	*outSubview = subview;
+	return subview ? noErr : paramErr;
+}
+
+Boolean HIViewIsLatentlyVisible(HIViewRef inView)
+{
+	return isLiveView(inView) && IsControlVisible(inView);
+}
+
+Boolean HIViewIsCompositingEnabled(HIViewRef inView)
+{
+	WindowRef window = isLiveView(inView) ? HIViewGetWindow(inView) : NULL;
+
+	return window && _HIWindowIsCompositing(window);
+}
+
+OSStatus HIViewSetText(HIViewRef inView, CFStringRef inText)
+{
+	if (!isLiveView(inView) || (inText && CFGetTypeID(inText) != CFStringGetTypeID()))
+		return paramErr;
+	return SetControlTitleWithCFString(inView, inText);
+}
+
+CFStringRef HIViewCopyText(HIViewRef inView)
+{
+	CFStringRef text = NULL;
+
+	if (isLiveView(inView))
+		CopyControlTitleAsCFString(inView, &text);
+	return text;
+}
+
+SInt32 HIViewGetViewSize(HIViewRef inView)
+{
+	return isLiveView(inView) ? GetControlViewSize(inView) : 0;
+}
+
+OSStatus HIViewSetViewSize(HIViewRef inView, SInt32 inViewSize)
+{
+	if (!isLiveView(inView))
+		return paramErr;
+	SetControlViewSize(inView, inViewSize);
+	return noErr;
+}
+
+Boolean HIViewIsValid(HIViewRef inView)
+{
+	return isLiveView(inView);
+}
+
+OSStatus HIViewSetID(HIViewRef inView, HIViewID inID)
+{
+	return isLiveView(inView) ? SetControlID(inView, &inID) : paramErr;
+}
+
+OSStatus HIViewGetID(HIViewRef inView, HIViewID* outID)
+{
+	return isLiveView(inView) ? GetControlID(inView, outID) : paramErr;
+}
+
+OSStatus HIViewGetKind(HIViewRef inView, HIViewKind* outViewKind)
+{
+	if (!isLiveView(inView) || !outViewKind)
+		return paramErr;
+	ControlKind kind;
+	OSStatus status = GetControlKind(inView, &kind);
+	if (status == noErr)
+		*outViewKind = (HIViewKind) { kind.signature, kind.kind };
+	return status;
+}
+
+OSStatus HIViewPlaceInSuperviewAt(HIViewRef inView, float inX, float inY)
+{
+	if (!isLiveView(inView) || !inView->parent)
+		return paramErr;
+	HIRect frame = inView->frame;
+	frame.origin = CGPointMake(inX, inY);
+	return HIViewSetFrame(inView, &frame);
+}
+
+OSStatus HIViewGetPartHit(HIViewRef inView, const HIPoint* inPoint, HIViewPartCode* outPart)
+{
+	if (!isLiveView(inView) || !inPoint || !outPart)
+		return paramErr;
+	CGRect frame = windowFrame(inView);
+	CGPoint windowPoint = CGPointMake(inPoint->x + frame.origin.x - inView->boundsOrigin.x,
+		inPoint->y + frame.origin.y - inView->boundsOrigin.y);
+	return hitTestControl(inView, windowPoint, outPart);
+}
+
+OSStatus HIViewGetOptimalBounds(HIViewRef inView, HIRect* outBounds, float* outBaseLineOffset)
+{
+	if (!isLiveView(inView) || !outBounds)
+		return paramErr;
+	EventRef event = createNotification(inView, kEventControlGetOptimalBounds);
+	if (!event)
+		return memFullErr;
+
+	OSStatus status = SendEventToEventTargetWithOptions(event, inView->target, kEventTargetDontPropagate);
+	if (status == noErr)
+	{
+		status = GetEventParameter(event, kEventParamControlOptimalBounds, typeHIRect, NULL,
+			sizeof(*outBounds), NULL, outBounds);
+		if (outBaseLineOffset)
+		{
+			*outBaseLineOffset = 0;
+			GetEventParameter(event, kEventParamControlOptimalBaselineOffset, typeIEEE32BitFloatingPoint,
+				NULL, sizeof(*outBaseLineOffset), NULL, outBaseLineOffset);
+		}
+	}
+	ReleaseEvent(event);
+	if (status != eventNotHandledErr)
+		return status;
+
+	Rect bounds;
+	SInt16 baseline;
+	status = GetBestControlRect(inView, &bounds, &baseline);
+	if (status == noErr)
+	{
+		*outBounds = CGRectMake(inView->boundsOrigin.x, inView->boundsOrigin.y,
+			bounds.right - bounds.left, bounds.bottom - bounds.top);
+		if (outBaseLineOffset)
+			*outBaseLineOffset = baseline;
+	}
+	return status;
+}
+
+OSStatus HIViewConvertRegion(RgnHandle ioRgn, HIViewRef inSourceView, HIViewRef inDestView)
+{
+	if (!ioRgn)
+		return paramErr;
+	HIPoint offset = CGPointZero;
+	OSStatus status = HIViewConvertPoint(&offset, inSourceView, inDestView);
+	if (status == noErr)
+	{
+		if (!isfinite(offset.x) || !isfinite(offset.y) || offset.x < INT16_MIN || offset.x > INT16_MAX ||
+			offset.y < INT16_MIN || offset.y > INT16_MAX)
+			return paramErr;
+		OffsetRgn(ioRgn, lround(offset.x), lround(offset.y));
+	}
+	return status;
+}
+
+OSStatus HIViewGetFocusPart(HIViewRef inView, HIViewPartCode* outFocusPart)
+{
+	if (!isLiveView(inView) || !outFocusPart)
+		return paramErr;
+	ControlRef root = focusRootOf(inView->window);
+
+	*outFocusPart = root && root->focusControl == inView ? root->focusPart : kHIViewNoPart;
+	return noErr;
+}
+
+OSStatus HIViewAdvanceFocus(HIViewRef inRootForFocus, EventModifiers inModifiers)
+{
+	if (!isLiveView(inRootForFocus))
+		return paramErr;
+	return moveFocusIn(inRootForFocus, inRootForFocus->window,
+		(inModifiers & shiftKey) ? kControlFocusPrevPart : kControlFocusNextPart);
+}
+
+OSStatus HIViewSetNextFocus(HIViewRef inView, HIViewRef inNextFocus)
+{
+	if (!isLiveView(inView) || (inNextFocus && (!isLiveView(inNextFocus) ||
+		inView == inNextFocus || inView->window != inNextFocus->window)))
+		return paramErr;
+	inView->nextFocus = inNextFocus;
+	return noErr;
+}
+
+OSStatus HIViewSetFirstSubViewFocus(HIViewRef inParent, HIViewRef inSubView)
+{
+	if (!isLiveView(inParent) || (inSubView && (!isLiveView(inSubView) || inSubView->parent != inParent)))
+		return paramErr;
+	inParent->firstSubviewFocus = inSubView;
+	return noErr;
+}
+
+Boolean HIViewSubtreeContainsFocus(HIViewRef inSubtreeStart)
+{
+	if (!isLiveView(inSubtreeStart))
+		return false;
+	ControlRef root = focusRootOf(inSubtreeStart->window);
+
+	return root && isAncestor(inSubtreeStart, root->focusControl);
+}
+
+OSStatus HIViewGetAttributes(HIViewRef inView, OptionBits* outAttrs)
+{
+	if (!isLiveView(inView) || !outAttrs)
+		return paramErr;
+	*outAttrs = inView->viewAttributes;
+	return noErr;
+}
+
+OSStatus HIViewChangeAttributes(HIViewRef inView, OptionBits inAttrsToSet, OptionBits inAttrsToClear)
+{
+	if (!isLiveView(inView))
+		return paramErr;
+	const OptionBits known = kHIViewAttributeSendCommandToUserFocus | kHIViewAttributeIsFieldEditor;
+	if ((inAttrsToSet | inAttrsToClear) & ~known)
+		return paramErr;
+	if (inAttrsToSet & kHIViewAttributeIsFieldEditor)
+		return unimpErr; // The Control Manager has no shared field editor.
+	inView->viewAttributes = (inView->viewAttributes & ~inAttrsToClear) | inAttrsToSet;
+	return noErr;
+}
+
+OSStatus HIViewGetFeatures(HIViewRef inView, HIViewFeatures* outFeatures)
+{
+	if (!isLiveView(inView) || !outFeatures)
+		return paramErr;
+	*outFeatures = (featuresOf(inView) | inView->viewFeaturesSet) & ~inView->viewFeaturesCleared;
+	return noErr;
+}
+
+OSStatus HIViewChangeFeatures(HIViewRef inView, HIViewFeatures inFeaturesToSet, HIViewFeatures inFeaturesToClear)
+{
+	if (!isLiveView(inView))
+		return paramErr;
+	// Bits above 31 are dropped and some of the lower ones are refused (measured on 10.14). Of the accepted ones only
+	// DoesNotDraw and IgnoresClicks change what a view does.
+	const HIViewFeatures accepted = 0xFB834D03;
+
+	inFeaturesToSet &= 0xFFFFFFFF;
+	inFeaturesToClear &= 0xFFFFFFFF;
+	if ((inFeaturesToSet | inFeaturesToClear) & ~accepted)
+		return paramErr;
+	inView->viewFeaturesSet = (inView->viewFeaturesSet & ~inFeaturesToClear) | inFeaturesToSet;
+	inView->viewFeaturesCleared = (inView->viewFeaturesCleared | inFeaturesToClear) & ~inFeaturesToSet;
+	changed(inView);
+	return noErr;
+}
+
+EventTargetRef HIViewGetEventTarget(HIViewRef inView)
+{
+	return isLiveView(inView) ? inView->target : NULL;
+}
+
+OSStatus HIViewDrawCGImage(CGContextRef inContext, const HIRect* inBounds, CGImageRef inImage)
+{
+	if (!inContext || !inBounds || !inImage)
+		return paramErr;
+	CGContextSaveGState(inContext);
+	CGContextTranslateCTM(inContext, inBounds->origin.x, inBounds->origin.y + inBounds->size.height);
+	CGContextScaleCTM(inContext, 1, -1);
+	CGContextDrawImage(inContext, CGRectMake(0, 0, inBounds->size.width, inBounds->size.height), inImage);
+	CGContextRestoreGState(inContext);
+	return noErr;
+}
+struct DirtyFlash {
+	WindowRef window;
+	CGRect bounds;
+};
+
+static void restoreDirtyFlash(EventLoopTimerRef timer, void* data)
+{
+	struct DirtyFlash* flash = data;
+	RemoveEventLoopTimer(timer);
+	_HIWindowInvalidateRect(flash->window, flash->bounds);
+	ReleaseWindow(flash->window);
+	free(flash);
+}
+
+OSStatus HIViewFlashDirtyArea(WindowRef window)
+{
+	if (!IsValidWindowPtr(window))
+		return errInvalidWindowPtr;
+	CGRect dirty = CGRectNull;
+	for (ControlRef view = liveControls; view; view = view->nextLive)
+	{
+		if (view->window == window && view->displayDamage && !HIShapeIsEmpty(view->displayDamage))
+		{
+			CGRect bounds;
+			HIShapeGetBounds(view->displayDamage, &bounds);
+			CGRect frame = windowFrame(view);
+			bounds.origin.x += frame.origin.x - view->boundsOrigin.x;
+			bounds.origin.y += frame.origin.y - view->boundsOrigin.y;
+			dirty = CGRectUnion(dirty, CGRectIntersection(bounds, frame));
+		}
+	}
+	if (CGRectIsNull(dirty) || CGRectIsEmpty(dirty))
+		return noErr;
+	struct DirtyFlash* flash = malloc(sizeof(*flash));
+	if (!flash)
+		return memFullErr;
+	*flash = (struct DirtyFlash) { window, dirty };
+	RetainWindow(window);
+	EventLoopTimerRef timer;
+	OSStatus status = InstallEventLoopTimer(GetCurrentEventLoop(), 0.1, 0, restoreDirtyFlash, flash, &timer);
+	if (status != noErr)
+	{
+		ReleaseWindow(window);
+		free(flash);
+		return status;
+	}
+	CGContextRef context = _HIWindowBeginDrawing(window);
+	if (!context)
+	{
+		RemoveEventLoopTimer(timer);
+		ReleaseWindow(window);
+		free(flash);
+		return windowWrongStateErr;
+	}
+	CGContextSetRGBFillColor(context, 1, 0.45, 0, 0.6);
+	CGContextFillRect(context, dirty);
+	_HIWindowEndDrawing(window, context, dirty);
+	return noErr;
+}
+
+Boolean HIViewGetNeedsDisplay(HIViewRef inView)
+{
+	return isLiveView(inView) && inView->displayDamage && !HIShapeIsEmpty(inView->displayDamage);
+}
+
+struct ShapeDamage {
+	HIViewRef view;
+	Boolean needsDisplay;
+};
+
+static OSStatus addShapeDamage(int message, HIShapeRef shape, const CGRect* rect, void* context)
+{
+	struct ShapeDamage* damage = context;
+	if (message != kHIShapeEnumerateRect)
+		return noErr;
+	return HIViewSetNeedsDisplayInRect(damage->view, rect, damage->needsDisplay);
+}
+
+OSStatus HIViewSetNeedsDisplayInShape(HIViewRef inView, HIShapeRef inArea, Boolean inNeedsDisplay)
+{
+	if (!isLiveView(inView) || !inArea || CFGetTypeID(inArea) != HIShapeGetTypeID())
+		return paramErr;
+	struct ShapeDamage damage = { inView, inNeedsDisplay };
+	return HIShapeEnumerate(inArea, kHIShapeParseFromTopLeft, addShapeDamage, &damage);
+}
+
+OSStatus HIViewSetNeedsDisplayInRegion(HIViewRef inView, RgnHandle inRgn, Boolean inNeedsDisplay)
+{
+	if (!isLiveView(inView) || !inRgn)
+		return paramErr;
+	if (EmptyRgn(inRgn))
+		return noErr;
+	// QuickDraw has no region rectangle iterator available to this manager.
+	if (!IsRegionRectangular(inRgn))
+		return unimpErr;
+	Rect bounds;
+	GetRegionBounds(inRgn, &bounds);
+	HIRect rect = rectFromQD(&bounds);
+	return HIViewSetNeedsDisplayInRect(inView, &rect, inNeedsDisplay);
+}
+
+OSStatus HIViewReshapeStructure(HIViewRef inView)
+{
+	// Custom shapes are queried from the view's handlers when used.
+	return isLiveView(inView) ? HIViewSetNeedsDisplay(inView, true) : paramErr;
+}
+
+OSStatus HIViewRegionChanged(HIViewRef inView, HIViewPartCode inRegionCode)
+{
+	return HIViewReshapeStructure(inView);
+}
+
+OSStatus HIViewGetSizeConstraints(HIViewRef inView, HISize* outMinSize, HISize* outMaxSize)
+{
+	if (!isLiveView(inView) || (!outMinSize && !outMaxSize))
+		return paramErr;
+
+	EventRef event = createNotification(inView, kEventControlGetSizeConstraints);
+	if (!event)
+		return memFullErr;
+	// a view without a sizing handler has no constraints to report: eventNotHandledErr (10.14)
+	HISize minimum = CGSizeZero, maximum = CGSizeMake(FLT_MAX, FLT_MAX);
+	SetEventParameter(event, kEventParamMinimumSize, typeHISize, sizeof(minimum), &minimum);
+	SetEventParameter(event, kEventParamMaximumSize, typeHISize, sizeof(maximum), &maximum);
+	OSStatus status = SendEventToEventTargetWithOptions(event, inView->target, kEventTargetDontPropagate);
+	if (status == noErr)
+	{
+		GetEventParameter(event, kEventParamMinimumSize, typeHISize, NULL, sizeof(minimum), NULL, &minimum);
+		GetEventParameter(event, kEventParamMaximumSize, typeHISize, NULL, sizeof(maximum), NULL, &maximum);
+	}
+	ReleaseEvent(event);
+	if (status != noErr)
+		return status;
+	if (outMinSize)
+		*outMinSize = minimum;
+	if (outMaxSize)
+		*outMaxSize = maximum;
+	return noErr;
+}
+
+OSStatus HIViewScrollRect(HIViewRef inView, const HIRect* inRect, float inDX, float inDY)
+{
+	if (!isLiveView(inView) || !isfinite(inDX) || !isfinite(inDY) ||
+		inDX < INT16_MIN || inDX > INT16_MAX || inDY < INT16_MIN || inDY > INT16_MAX)
+		return paramErr;
+	if (!inView->window)
+		return paramErr;
+
+	CGRect frame = windowFrame(inView);
+	CGRect scroll = inRect ? CGRectOffset(*inRect, frame.origin.x - inView->boundsOrigin.x,
+		frame.origin.y - inView->boundsOrigin.y) : frame;
+	scroll = CGRectIntersection(scroll, frame);
+	if (CGRectIsNull(scroll) || CGRectIsEmpty(scroll))
+		return noErr;
+	Rect qdRect;
+	rectToQD(scroll, &qdRect);
+	return ScrollWindowRect(inView->window, &qdRect, lroundf(inDX), lroundf(inDY), kScrollWindowInvalidate, NULL);
+}
+
+OSStatus HIViewCreateOffscreenImage(HIViewRef inView, OptionBits inOptions, HIRect* outFrame, CGImageRef* outImage)
+{
+	if (!isLiveView(inView) || !outImage)
+		return paramErr;
+	*outImage = NULL;
+	if (inOptions)
+		return paramErr;
+	CGRect frame = windowFrame(inView);
+	double width = ceil(frame.size.width), height = ceil(frame.size.height);
+
+	if (!isfinite(width) || !isfinite(height) || width <= 0 || height <= 0 || width > INT32_MAX / 4 ||
+		height > INT32_MAX / (4 * width))
+		return paramErr;
+	CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+	if (!space)
+		return memFullErr;
+	CGContextRef context = CGBitmapContextCreate(NULL, width, height, 8, 0, space, (CGBitmapInfo) kCGImageAlphaPremultipliedLast);
+	CGColorSpaceRelease(space);
+	if (!context)
+		return memFullErr;
+	CGContextTranslateCTM(context, -frame.origin.x, height + frame.origin.y);
+	CGContextScaleCTM(context, 1, -1);
+	drawView(inView, context, frame, frame, false, true);
+	*outImage = CGBitmapContextCreateImage(context);
+	CGContextRelease(context);
+	if (!*outImage)
+		return memFullErr;
+	if (outFrame)
+		*outFrame = inView->frame;
+	return noErr;
+}
+
+OSStatus HIViewCopyShape(HIViewRef inView, HIViewPartCode inPart, HIShapeRef* outShape)
+{
+	if (!isLiveView(inView) || !outShape)
+		return paramErr;
+	*outShape = NULL;
+
+	EventRef event = createNotification(inView, kEventControlGetPartRegion);
+	if (!event)
+		return memFullErr;
+	Boolean prefersShape = true;
+	OSStatus status = SetEventParameter(event, kEventParamControlPart, typeControlPartCode, sizeof(inPart), &inPart);
+	if (status == noErr)
+		status = SetEventParameter(event, kEventParamControlPrefersShape, typeBoolean, sizeof(prefersShape), &prefersShape);
+	if (status == noErr)
+		status = SendEventToEventTargetWithOptions(event, inView->target, kEventTargetDontPropagate);
+	if (status == noErr)
+		status = GetEventParameter(event, kEventParamShape, typeHIShapeRef, NULL, sizeof(*outShape), NULL, outShape);
+	ReleaseEvent(event);
+	if (status != eventNotHandledErr)
+		return status;
+
+	HIRect bounds;
+	HIViewGetBounds(inView, &bounds);
+	switch (inPart)
+	{
+		case kHIViewEntireView:
+		case kHIViewStructureMetaPart:
+		case kHIViewContentMetaPart:
+		case kHIViewClickableMetaPart:
+			*outShape = HIShapeCreateWithRect(&bounds);
+			break;
+		case kHIViewOpaqueMetaPart:
+			*outShape = HIShapeCreateEmpty();
+			break;
+		default:
+			return eventNotHandledErr;
+	}
+	return *outShape ? noErr : memFullErr;
+}
+
 #endif

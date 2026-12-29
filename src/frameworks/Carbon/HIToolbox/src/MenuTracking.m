@@ -37,6 +37,7 @@
 // frameworks has no second menu bar. A Carbon application that has no menu bar of its own (it never drew one)
 // shows nothing here, whichever frameworks its windows are from.
 
+#include "HIViewPrivate.h"
 #include <HIToolbox/Menus.h>
 #include <HIToolbox/CarbonEventsCore.h>
 #include <HIToolbox/CarbonEvents.h>
@@ -2302,14 +2303,104 @@ OSStatus GetMenuTrackingData(MenuRef theMenu, MenuTrackingData* outData)
 	return noErr;
 }
 
-// The menus here are drawn with HITheme into bitmaps, not with HIViews, so a menu has no content view: as for a
-// menu drawn by an MDEF, the result is noErr and a NULL view.
+#if !__LP64__
+struct MenuView {
+	MenuRef owner;
+};
+
+static OSStatus menuViewEvent(EventHandlerCallRef call, EventRef event, void* data)
+{
+	struct MenuView* view = data;
+	UInt32 kind = GetEventKind(event);
+	if (GetEventClass(event) == kEventClassHIObject)
+	{
+		if (kind == kEventHIObjectConstruct)
+		{
+			void* storage;
+			HIViewRef control;
+			return hiConstructStorage(event, sizeof(*view), &storage, &control);
+		}
+		if (kind == kEventHIObjectDestruct)
+		{
+			free(view);
+			return noErr;
+		}
+	}
+	if (kind == kEventControlDraw && view->owner)
+	{
+		CGContextRef context;
+		OSStatus status = GetEventParameter(event, kEventParamCGContextRef, typeCGContextRef, NULL,
+			sizeof(context), NULL, &context);
+		if (status != noErr)
+			return status;
+		struct MenuLayout layout;
+		computeLayout(view->owner, &layout);
+		struct MenuWindow drawing = { .bitmap = context, .width = layout.width, .height = layout.height };
+		drawMenu(&drawing, view->owner, &layout, 0);
+		free(layout.items);
+		return noErr;
+	}
+	return eventNotHandledErr;
+}
+
+static pthread_once_t menuViewOnce = PTHREAD_ONCE_INIT;
+static OSStatus menuViewStatus;
+
+static void registerMenuView(void)
+{
+	const EventTypeSpec events[] = {
+		{ kEventClassHIObject, kEventHIObjectDestruct }, { kEventClassControl, kEventControlDraw },
+	};
+	menuViewStatus = HIObjectRegisterSubclass(kHIMenuViewClassID, kHIViewClassID, 0,
+		menuViewEvent, GetEventTypeCount(events), events, NULL, NULL);
+}
+
+MenuRef HIMenuViewGetMenu(HIViewRef view)
+{
+	struct MenuView* data = HIObjectDynamicCast((HIObjectRef) view, kHIMenuViewClassID);
+	return data ? data->owner : NULL;
+}
+
+void _HIClearMenuViewOwner(HIViewRef view)
+{
+	struct MenuView* data = HIObjectDynamicCast((HIObjectRef) view, kHIMenuViewClassID);
+	if (data)
+		data->owner = NULL;
+}
+#endif
+
 OSStatus HIMenuGetContentView(MenuRef inMenu, UInt16 inMenuType, struct OpaqueControlRef** outView)
 {
 	if (!outView)
 		return paramErr;
 	*outView = NULL;
-	return _HIIsMenu(inMenu) ? noErr : menuInvalidErr;
+	if (!_HIIsMenu(inMenu))
+		return menuInvalidErr;
+#if !__LP64__
+	// A menu with a definition function of the application's own has no content view
+	if (_HIMenuDefinition(inMenu))
+		return noErr;
+	HIViewRef view = _HIMenuContentView(inMenu);
+	if (!view)
+	{
+		pthread_once(&menuViewOnce, registerMenuView);
+		if (menuViewStatus)
+			return menuViewStatus;
+		OSStatus status = hiCreateView(kHIMenuViewClassID, kControlKindHIStandardMenuView, NULL, &view);
+		if (status)
+			return status;
+		struct MenuView* data = HIObjectDynamicCast((HIObjectRef) view, kHIMenuViewClassID);
+		data->owner = inMenu;
+		_HISetMenuContentView(inMenu, view);
+	}
+	struct MenuLayout layout;
+	computeLayout(inMenu, &layout);
+	CGRect frame = CGRectMake(0, 0, layout.width, layout.height);
+	free(layout.items);
+	HIViewSetFrame(view, &frame);
+	*outView = view;
+#endif
+	return noErr;
 }
 
 // ---------------------------------------------------------------------------------------

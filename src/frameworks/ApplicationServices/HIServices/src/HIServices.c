@@ -95,46 +95,10 @@ AXError AXMakeProcessTrusted(void)
     return kAXErrorFailure;
 }
 
-AXError AXObserverAddNotification(void)
-{
-    if (verbose) puts("STUB: AXObserverAddNotification called");
-    return kAXErrorFailure;
-}
-
 void* AXObserverAddNotificationAsync(void)
 {
     if (verbose) puts("STUB: AXObserverAddNotificationAsync called");
     return NULL;
-}
-
-AXError AXObserverCreate(void)
-{
-    if (verbose) puts("STUB: AXObserverCreate called");
-    return kAXErrorFailure;
-}
-
-AXError AXObserverCreateWithInfoCallback(void)
-{
-    if (verbose) puts("STUB: AXObserverCreateWithInfoCallback called");
-    return kAXErrorFailure;
-}
-
-void* AXObserverGetRunLoopSource(void)
-{
-    if (verbose) puts("STUB: AXObserverGetRunLoopSource called");
-    return NULL;
-}
-
-void* AXObserverGetTypeID(void)
-{
-    if (verbose) puts("STUB: AXObserverGetTypeID called");
-    return NULL;
-}
-
-AXError AXObserverRemoveNotification(void)
-{
-    if (verbose) puts("STUB: AXObserverRemoveNotification called");
-    return kAXErrorFailure;
 }
 
 void* AXObserverRemoveNotificationAsync(void)

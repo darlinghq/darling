@@ -28,6 +28,8 @@
 #include <HIToolbox/HIGeometry.h>
 #include <QD/QD.h>
 
+#include <HIServices/AXUIElement.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -182,6 +184,7 @@ enum {
 	kEventControlGhostingFinished = 55,
 	kEventControlGetActionProcPart = 56,
 	kEventControlGetPartRegion = 101,
+	kEventControlGetSizeConstraints = 105,
 	kEventControlGetPartBounds = 102,
 	kEventControlSetData = 103,
 	kEventControlGetData = 104,
@@ -222,6 +225,8 @@ enum {
 	kEventParamControlRegion = 'crgn',
 	kEventParamControlWouldAcceptDrop = 'cldg',
 	kEventParamDragRef = 'drag',
+	kEventParamControlPrefersShape = 'cpsh',
+	kEventParamShape = 'shap',
 	kEventParamControlResult = 'crsl',
 	kEventParamControlSubControl = 'csub',
 	kEventParamCurrentBounds = 'crct',
@@ -229,6 +234,8 @@ enum {
 	kEventParamOriginalBounds = 'orct',
 	kEventParamPreviousBounds = 'prct',
 	kEventParamRgnHandle = 'rgnh',
+	kEventParamWindowFeatures = 'wftr',
+	kEventParamWindowDragHiliteFlag = 'wdhf',
 	kEventParamWindowDefPart = 'wdpc',
 	kEventParamWindowMouseLocation = 'wmou',
 	kEventParamWindowPartCode = 'wpar',
@@ -240,6 +247,8 @@ enum {
 	typeCFArrayRef = 'cfar',
 	typeCFBooleanRef = 'cftf',
 	typeCFDictionaryRef = 'cfdc',
+	typeCFMutableArrayRef = 'cfma',
+	typeCFNumberRef = 'cfnb',
 	typeCFMutableStringRef = 'cfms',
 	typeCFStringRef = 'cfst',
 	typeCFTypeRef = 'cfty',
@@ -259,6 +268,7 @@ enum {
 	typeQDPoint = 'QDpt',
 	typeQDRectangle = 'qdrt',
 	typeQDRgnHandle = 'rgnh',
+	typeVoidPtr = 'void',
 	typeWindowDefPartCode = 'wdpt',
 	typeWindowPartCode = 'wpar',
 	typeWindowRef = 'wind',
@@ -305,6 +315,7 @@ enum {
 	kTrackMouseLocationOptionDontConsumeMouseUp = (1 << 0),
 	kTrackMouseLocationOptionIncludeScrollWheel = (1 << 3)
 };
+OSStatus TrackMouseRegion(GrafPtr inPort, RgnHandle inRegion, Boolean* ioWasInRgn, MouseTrackingResult* outResult);
 OSStatus TrackMouseLocation(GrafPtr inPort, Point* outPt, MouseTrackingResult* outResult);
 OSStatus TrackMouseLocationWithOptions(GrafPtr inPort, OptionBits inOptions, EventTimeout inTimeout, Point* outPt, UInt32* outModifiers, MouseTrackingResult* outResult);
 #endif
@@ -325,6 +336,49 @@ CFStringRef CreateTypeStringWithOSType(OSType inType);
 Boolean IsUserCancelEventRef(EventRef event);
 
 #ifndef __LP64__
+Boolean IsEventInMask(EventRef inEvent, EventMask inMask);
+EventTime GetLastUserEventTime(void);
+OSStatus CopyServicesMenuCommandKeys(CFArrayRef* outCommandKeyArray);
+
+#if !__LP64__
+typedef struct OpaqueMouseTrackingRef* MouseTrackingRef;
+typedef UInt32 MouseTrackingOptions;
+
+#pragma pack(push, 2)
+typedef struct MouseTrackingRegionID {
+	OSType signature;
+	SInt32 id;
+} MouseTrackingRegionID;
+#pragma pack(pop)
+
+enum {
+	kMouseTrackingOptionsLocalClip = 0,
+	kMouseTrackingOptionsGlobalClip = 1,
+	kMouseTrackingOptionsStandard = kMouseTrackingOptionsLocalClip,
+	kEventMouseEntered = 8,
+	kEventMouseExited = 9,
+	kEventParamMouseTrackingRef = 'mtrf',
+	typeMouseTrackingRef = 'mtrf',
+};
+
+OSStatus CreateMouseTrackingRegion(WindowRef inWindow, RgnHandle inRegion, RgnHandle inClip, MouseTrackingOptions
+	inOptions, MouseTrackingRegionID inID, void* inRefCon, EventTargetRef inTargetToNotify, MouseTrackingRef*
+	outTrackingRef);
+OSStatus RetainMouseTrackingRegion(MouseTrackingRef inMouseRef);
+OSStatus ReleaseMouseTrackingRegion(MouseTrackingRef inMouseRef);
+OSStatus ChangeMouseTrackingRegion(MouseTrackingRef inMouseRef, RgnHandle inRegion, RgnHandle inClip);
+OSStatus ClipMouseTrackingRegion(MouseTrackingRef inMouseRef, RgnHandle inRegion);
+OSStatus GetMouseTrackingRegionID(MouseTrackingRef inMouseRef, MouseTrackingRegionID* outID);
+OSStatus GetMouseTrackingRegionRefCon(MouseTrackingRef inMouseRef, void** outRefCon);
+OSStatus MoveMouseTrackingRegion(MouseTrackingRef inMouseRef, SInt16 deltaH, SInt16 deltaV, RgnHandle inClip);
+OSStatus SetMouseTrackingRegionEnabled(MouseTrackingRef inMouseRef, Boolean inEnabled);
+OSStatus ClipWindowMouseTrackingRegions(WindowRef inWindow, OSType inSignature, RgnHandle inClip);
+OSStatus MoveWindowMouseTrackingRegions(WindowRef inWindow, OSType inSignature, SInt16 deltaH, SInt16 deltaV,
+	RgnHandle inClip);
+OSStatus SetWindowMouseTrackingRegionsEnabled(WindowRef inWindow, OSType inSignature, Boolean inEnabled);
+OSStatus ReleaseWindowMouseTrackingRegions(WindowRef inWindow, OSType inSignature);
+#endif
+
 typedef struct OpaqueToolboxObjectClassRef* ToolboxObjectClassRef;
 OSStatus RegisterToolboxObjectClass(CFStringRef inClassID, ToolboxObjectClassRef inBaseClass, ItemCount inNumEvents, const EventTypeSpec* inEventList, EventHandlerUPP inEventHandler, void* inEventHandlerData, ToolboxObjectClassRef* outClassRef);
 OSStatus UnregisterToolboxObjectClass(ToolboxObjectClassRef inClassRef);
@@ -333,6 +387,42 @@ OSStatus UnregisterToolboxObjectClass(ToolboxObjectClassRef inClassRef);
 OSStatus EnableSecureEventInput(void);
 OSStatus DisableSecureEventInput(void);
 Boolean IsSecureEventInputEnabled(void);
+
+#if !__LP64__
+enum {
+	kEventWindowDragHilite = 1006,
+	kEventClassAccessibility = 'acce',
+	kEventParamAccessibleObject = 'aobj',
+	kEventParamAccessibleChild = 'achl',
+	kEventParamAccessibleAttributeName = 'atnm',
+	kEventParamAccessibleAttributeNames = 'atns',
+	kEventParamAccessibleAttributeValue = 'atvl',
+	kEventParamAccessibleAttributeSettable = 'atst',
+	kEventParamAccessibleAttributeParameter = 'atpa',
+	kEventParamAccessibleActionName = 'acnm',
+	kEventParamAccessibleActionNames = 'acns',
+	kEventParamAccessibleActionDescription = 'acds',
+	kEventParamAccessibilityEventQueued = 'aequ',
+	typeCFRange = 'cfrn',
+	kEventAccessibleGetChildAtPoint = 1,
+	kEventAccessibleGetFocusedChild = 2,
+	kEventAccessibleGetAllAttributeNames = 21,
+	kEventAccessibleGetNamedAttribute = 22,
+	kEventAccessibleSetNamedAttribute = 23,
+	kEventAccessibleIsNamedAttributeSettable = 24,
+	kEventAccessibleGetAllParameterizedAttributeNames = 25,
+	kEventAccessibleGetAllActionNames = 41,
+	kEventAccessiblePerformNamedAction = 42,
+	kEventAccessibleGetNamedActionDescription = 44
+};
+
+AXUIElementRef AXUIElementCreateWithHIObjectAndIdentifier(HIObjectRef inHIObject, UInt64 inIdentifier);
+HIObjectRef AXUIElementGetHIObject(AXUIElementRef inUIElement);
+void AXUIElementGetIdentifier(AXUIElementRef inUIElement, UInt64* outIdentifier);
+void AXNotificationHIObjectNotify(CFStringRef inNotification, HIObjectRef inHIObject, UInt64 inIdentifier);
+CFStringRef HICopyAccessibilityRoleDescription(CFStringRef inRole, CFStringRef inSubrole);
+CFStringRef HICopyAccessibilityActionDescription(CFStringRef inAction);
+#endif
 
 #ifdef __cplusplus
 }
