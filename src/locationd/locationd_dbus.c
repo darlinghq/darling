@@ -399,14 +399,15 @@ static int start_portal(double desired_accuracy, double distance_threshold)
     s_portal_session_handle = strdup(handle);
     s_api->message_unref(reply);
 
-    // Add match for LocationUpdated and Response signals
+    // Add match for LocationUpdated and Response signals. The bus can refuse a rule, and libdbus aborts when a set error
+    // is passed on, so none is asked for.
     if (!s_portal_matches) {
         s_api->bus_add_match(s_conn,
-            "type='signal',sender='org.freedesktop.portal.Desktop',interface='org.freedesktop.portal.Location',member='LocationUpdated'", &err);
+            "type='signal',sender='org.freedesktop.portal.Desktop',interface='org.freedesktop.portal.Location',member='LocationUpdated'", NULL);
         s_api->bus_add_match(s_conn,
-            "type='signal',sender='org.freedesktop.portal.Desktop',interface='org.freedesktop.portal.Request',member='Response'", &err);
+            "type='signal',sender='org.freedesktop.portal.Desktop',interface='org.freedesktop.portal.Request',member='Response'", NULL);
         s_api->bus_add_match(s_conn,
-            "type='signal',sender='org.freedesktop.portal.Desktop',interface='org.freedesktop.portal.Session',member='Closed'", &err);
+            "type='signal',sender='org.freedesktop.portal.Desktop',interface='org.freedesktop.portal.Session',member='Closed'", NULL);
         s_portal_matches = 1;
     }
 
