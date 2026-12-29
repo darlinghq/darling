@@ -160,6 +160,7 @@ EXPORT CGSize IPAOrientationTransformImageSize(NSInteger orientation, CGSize siz
 }
 
 // MARK: Aspect ratios
+// GUESS: the functions that fit a size to a ratio ignore a ratio with only one zero. This was measured with two zeros.
 
 EXPORT IntSize PAAspectRatioMake(NSInteger width, NSInteger height)
 {
@@ -193,4 +194,167 @@ EXPORT IntSize PAAspectRatioConformHeight(IntSize size, IntSize ratio)
 {
 	if (ratio.width && ratio.height) size.height = MAX(size.height, (NSInteger)(size.width / PAAspectRatioValue(ratio)));
 	return size;
+}
+
+// MARK: Points and rectangles. A relative point is (0, 0) at the origin of its rectangle and (1, 1) at the opposite corner.
+// GUESS: the order of points, rectangles and numbers in the arguments. It makes no difference on x86_64, where this was measured.
+
+EXPORT CGPoint PAAbsolutePointInRect(CGPoint relative, CGRect rect)
+{
+	return CGPointMake(rect.origin.x + relative.x * rect.size.width, rect.origin.y + relative.y * rect.size.height);
+}
+
+EXPORT CGPoint PARelativePointInRect(CGPoint point, CGRect rect)
+{
+	return CGPointMake(rect.size.width ? (point.x - rect.origin.x) / rect.size.width : 0,
+		rect.size.height ? (point.y - rect.origin.y) / rect.size.height : 0);
+}
+
+// The rectangle of a size whose relative point is at an absolute one.
+static CGRect rectAt(CGPoint absolute, CGPoint relative, CGFloat width, CGFloat height)
+{
+	return CGRectMake(absolute.x - relative.x * width, absolute.y - relative.y * height, width, height);
+}
+
+EXPORT CGRect PARectRescaleRelativeXY(CGRect rect, CGPoint scale, CGPoint anchor)
+{
+	return rectAt(PAAbsolutePointInRect(anchor, rect), anchor, rect.size.width * scale.x, rect.size.height * scale.y);
+}
+
+// Moves the relative point by an offset while the relative anchor stays in its place.
+EXPORT CGRect PARectResizeByMovingRelativePoint(CGRect rect, CGPoint relative, CGPoint offset, CGPoint anchor)
+{
+	CGFloat width = rect.size.width, height = rect.size.height;
+	// GUESS: a direction in which the two are at the same place does not change.
+	if (relative.x != anchor.x) width += offset.x / (relative.x - anchor.x);
+	if (relative.y != anchor.y) height += offset.y / (relative.y - anchor.y);
+	return rectAt(PAAbsolutePointInRect(anchor, rect), anchor, width, height);
+}
+
+// The largest rectangle with the same ratio and the same place of the relative anchor that fits.
+EXPORT CGRect PARectResizeToFitInRect(CGRect rect, CGRect bounds, CGPoint anchor)
+{
+	CGPoint fixed = PAAbsolutePointInRect(anchor, rect);
+	CGFloat width = rect.size.width, height = rect.size.height;
+	CGFloat x = fmin((fixed.x - bounds.origin.x) / (anchor.x * width),
+		(bounds.origin.x + bounds.size.width - fixed.x) / ((1 - anchor.x) * width));
+	CGFloat y = fmin((fixed.y - bounds.origin.y) / (anchor.y * height),
+		(bounds.origin.y + bounds.size.height - fixed.y) / ((1 - anchor.y) * height));
+	CGFloat scale = fmin(x, y);
+	return rectAt(fixed, anchor, width * scale, height * scale);
+}
+
+// Gives the rectangle a ratio so that the relative point moves as little as possible while the relative anchor stays.
+EXPORT CGRect PARectAspectConstrain(CGRect rect, IntSize ratio, CGPoint relative, CGPoint anchor)
+{
+	double value = PAAspectRatioValue(ratio), x = relative.x - anchor.x, y = relative.y - anchor.y;
+	CGFloat height = (x * x * value * rect.size.width + y * y * rect.size.height) / (x * x * value * value + y * y);
+	return rectAt(PAAbsolutePointInRect(anchor, rect), anchor, height * value, height);
+}
+
+// Adds the smallest rectangle with the ratio that is not under the minimum size, with the same place of the relative anchor.
+EXPORT CGRect PARectEnforceMinimumSizeAndAspectRatio(CGRect rect, IntSize ratio, CGSize minimum, CGPoint anchor)
+{
+	CGFloat width = minimum.width, height = minimum.height;
+	if (ratio.width && ratio.height) {
+		width = fmax(width, height * PAAspectRatioValue(ratio));
+		height = width / PAAspectRatioValue(ratio);
+	}
+	return CGRectUnion(rect, rectAt(PAAbsolutePointInRect(anchor, rect), anchor, width, height));
+}
+
+EXPORT CGRect PFRectFromPoints(CGPoint point, CGPoint other)
+{
+	return CGRectMake(fmin(point.x, other.x), fmin(point.y, other.y), fabs(point.x - other.x), fabs(point.y - other.y));
+}
+
+// The nearest point in the rectangle.
+EXPORT CGPoint PFRectContainPoint(CGRect rect, CGPoint point)
+{
+	return CGPointMake(fmin(fmax(point.x, rect.origin.x), rect.origin.x + rect.size.width),
+		fmin(fmax(point.y, rect.origin.y), rect.origin.y + rect.size.height));
+}
+
+// The places 1 to 9 are in three rows from the highest y to the lowest and from the lowest x to the highest.
+EXPORT CGPoint PFRectPoint(CGRect rect, NSInteger place)
+{
+	if (place < 1 || place > 9) return rect.origin;
+	return PAAbsolutePointInRect(CGPointMake((place - 1) % 3 / 2.0, 1 - (place - 1) / 3 / 2.0), rect);
+}
+
+EXPORT CGRect PFRectAlignWithRect(CGRect rect, CGRect other, NSInteger place, NSInteger otherPlace)
+{
+	if (place < 1 || place > 9) return rect;
+	CGPoint from = PFRectPoint(rect, place), to = PFRectPoint(other, otherPlace);
+	return CGRectMake(rect.origin.x + to.x - from.x, rect.origin.y + to.y - from.y, rect.size.width, rect.size.height);
+}
+
+EXPORT CGPoint PFPointMapToRect(CGPoint point, CGRect from, CGRect to)
+{
+	return CGPointMake(to.origin.x + (point.x - from.origin.x) / from.size.width * to.size.width,
+		to.origin.y + (point.y - from.origin.y) / from.size.height * to.size.height);
+}
+
+EXPORT CGRect PFRectMapRect(CGRect rect, CGRect from, CGRect to)
+{
+	if (CGRectIsEmpty(from)) return rect;
+	CGPoint origin = PFPointMapToRect(rect.origin, from, to);
+	return CGRectMake(origin.x, origin.y, rect.size.width / from.size.width * to.size.width,
+		rect.size.height / from.size.height * to.size.height);
+}
+
+EXPORT CGRect PFRectScale(CGRect rect, CGFloat x, CGFloat y)
+{
+	return CGRectMake(rect.origin.x, rect.origin.y, rect.size.width * x, rect.size.height * y);
+}
+
+EXPORT CGRect PFRectUniformScale(CGRect rect, CGFloat scale)
+{
+	return PFRectScale(rect, scale, scale);
+}
+
+static CGFloat fittingScale(CGRect rect, CGRect target)
+{
+	return fmin(target.size.width / rect.size.width, target.size.height / rect.size.height);
+}
+
+static CGRect centeredScale(CGRect rect, CGRect target, CGFloat scale)
+{
+	CGPoint middle = CGPointMake(0.5, 0.5);
+	return rectAt(PAAbsolutePointInRect(middle, target), middle, rect.size.width * scale, rect.size.height * scale);
+}
+
+EXPORT CGRect PFRectScaleToFill(CGRect rect, CGRect target)
+{
+	if (CGRectIsEmpty(target)) return CGRectZero;
+	return CGRectIsEmpty(rect) ? target : PFRectUniformScale(rect, fittingScale(rect, target));
+}
+
+EXPORT CGRect PFRectCenteredScaleToFill(CGRect rect, CGRect target)
+{
+	return centeredScale(rect, target, fmax(target.size.width / rect.size.width, target.size.height / rect.size.height));
+}
+
+EXPORT CGRect PFRectCenteredScaleToContain(CGRect rect, CGRect target)
+{
+	if (CGRectIsEmpty(target)) return CGRectZero;
+	return CGRectIsEmpty(rect) ? target : PFRectCenteredScaleToFill(rect, target);
+}
+
+EXPORT CGRect PFRectCenteredScaleToFillByCropping(CGRect rect, CGRect target)
+{
+	return centeredScale(rect, target, fittingScale(rect, target));
+}
+
+// A rectangle that fits already keeps its size. macOS gives NaN for an empty one.
+EXPORT CGRect PFRectCenteredScaleToFit(CGRect rect, CGRect target)
+{
+	return centeredScale(rect, target, fmin(1, fittingScale(rect, target)));
+}
+
+EXPORT NSAffineTransform *PANSAffineTransformWithCGAffineTransform(CGAffineTransform t)
+{
+	NSAffineTransform *result = [NSAffineTransform transform];
+	[result setTransformStruct:(NSAffineTransformStruct){ t.a, t.b, t.c, t.d, t.tx, t.ty }];
+	return result;
 }
