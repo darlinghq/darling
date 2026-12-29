@@ -241,6 +241,7 @@
   "pfw-AssetCacheServices": {"dirs": ["src/private-frameworks/AssetCacheServices"], "deps": []},
   "pfw-AssetCacheServicesExtensions": {"dirs": ["src/private-frameworks/AssetCacheServicesExtensions"], "deps": []},
   "pfw-AssistantServices": {"dirs": ["src/private-frameworks/AssistantServices"], "deps": []},
+  "pfw-AudioSession": {"dirs": ["src/private-frameworks/AudioSession"], "deps": ["fw-AVFAudio"]},
   "pfw-AuthKit": {"dirs": ["src/private-frameworks/AuthKit"], "deps": []},
   "pfw-AuthKitUI": {"dirs": ["src/private-frameworks/AuthKitUI"], "deps": []},
   "pfw-AvatarKit": {"dirs": ["src/private-frameworks/AvatarKit"], "deps": []},

@@ -5289,3 +5289,13 @@ foreach (arch IN ITEMS x86_64 i386)
 		"/Volumes/SystemRoot${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/font-features")
 	set_tests_properties(coretext_font_feature_settings_${arch} PROPERTIES TIMEOUT 120)
 endforeach()
+
+# AudioSession re-exports AVAudioSession and AVAudioSessionInterruptionNotification from AVFAudio
+if (TARGET AudioSession)
+	darling_guest_test(audiosession_reexport ARCHS ${DARLING_ARCHS})
+	foreach (arch IN LISTS DARLING_ARCHS)
+		if (TARGET audiosession_reexport_${arch})
+			add_dependencies(audiosession_reexport_${arch} AudioSession)
+		endif()
+	endforeach()
+endif()
