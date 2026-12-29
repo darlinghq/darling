@@ -17,8 +17,20 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <CoreVideo/CVPixelBuffer.h>
+#import <Vision/VNObservation.h>
 
-@interface VNPixelBufferObservation : NSObject
+NS_ASSUME_NONNULL_BEGIN
+
+API_AVAILABLE(macos(10.13))
+@interface VNPixelBufferObservation : VNObservation {
+@private
+    CVPixelBufferRef _maskBuffer;
+}
+
+@property (nonatomic, readonly) CVPixelBufferRef pixelBuffer;
+@property (nonatomic, readonly, nullable) NSString *featureName API_AVAILABLE(macos(10.15));
 
 @end
+
+NS_ASSUME_NONNULL_END
