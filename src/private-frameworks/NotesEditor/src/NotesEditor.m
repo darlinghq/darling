@@ -51,6 +51,15 @@
 @end
 
 @implementation ICMNoteEditorController
++ (instancetype)editorControllerWithIdentifier:(id)identifier options:(NSUInteger)options
+{
+	ICMNoteEditorController *controller = [[[self alloc] init] autorelease];
+	// -view raises without a nib.
+	NSView *view = [[NSView alloc] initWithFrame:NSZeroRect];
+	[controller setView:view];
+	[view release];
+	return controller;
+}
 @end
 
 @implementation ICMOverlayScrollView
