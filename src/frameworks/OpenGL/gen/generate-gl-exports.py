@@ -113,7 +113,11 @@ for i, n in enumerate(order):
     out.append('%s %s(%s) {\n' % (ret, n, pdecl))
     out.append('    int acquired = 1;\n')
     out.append('    if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))\n')
-    out.append('        return%s;\n' % ('' if void else ' (%s) 0' % ret))
+    if n == 'glViewport':
+        out[-1] = out[-1].rstrip() + ' {\n'
+        out.append('        gl_defer_viewport(%s);\n        return;\n    }\n' % pnames)
+    else:
+        out.append('        return%s;\n' % ('' if void else ' (%s) 0' % ret))
     if n in draws:
         out.append('    GL_NOTE_DRAWING();\n')
     out.append('    %s%s;\n' % ('' if void else '%s result = ' % ret, call))
