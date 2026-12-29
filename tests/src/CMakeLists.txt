@@ -5166,3 +5166,16 @@ foreach (arch IN ITEMS x86_64 i386 ppc)
 		endif()
 	endforeach()
 endforeach()
+
+# Core Text: the features of a font, with the fonts of cocotron's test fixtures
+foreach (arch IN ITEMS x86_64 i386)
+	if (NOT "${arch}" IN_LIST DARLING_ARCHS OR NOT TARGET CoreText_${arch})
+		continue()
+	endif()
+	add_darling_executable(coretext_font_features_${arch} ARCHS ${arch}
+		SOURCES ${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/coretext-font-features.m)
+	target_link_libraries(coretext_font_features_${arch} system objc Foundation CoreFoundation CoreText)
+	add_test(NAME coretext_font_features_${arch} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:coretext_font_features_${arch}>
+		"/Volumes/SystemRoot${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/font-features")
+	set_tests_properties(coretext_font_features_${arch} PROPERTIES TIMEOUT 120)
+endforeach()
