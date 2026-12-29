@@ -16,6 +16,7 @@
 #include "cfm_main.h"
 #include "cfm_native.h"
 #include "cfm_native_m68k.h"
+#include "classic_menus.h"
 #include "classic_ppcmem.h"
 
 #define CARBONSOUND_IMAGE "/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/CarbonSound.framework/Versions/A/CarbonSound"
@@ -61,6 +62,13 @@ static int program_routine(void *ctx, const char *name, uint32_t *address)
 	(void)ctx;
 	if (fn == NULL)
 		fn = (classic_ppcmem_fn)cfm_appheap_routine(name);
+	/* a MenuHandle is a MenuInfo record for a program of InterfaceLib */
+	{
+		classic_ppcmem_fn menu = classic_menu_cfm_routine(name, fn);
+
+		if (menu != NULL)
+			fn = menu;
+	}
 	return fn != NULL && cfm_posix_guest_address((const void *)(uintptr_t)fn, address);
 }
 

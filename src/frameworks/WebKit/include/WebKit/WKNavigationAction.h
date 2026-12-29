@@ -19,6 +19,20 @@
 
 #include <Foundation/Foundation.h>
 
-@interface WKNavigationAction : NSObject
+@class WKFrameInfo;
 
+typedef NS_ENUM(NSInteger, WKNavigationType) {
+    WKNavigationTypeLinkActivated,
+    WKNavigationTypeFormSubmitted,
+    WKNavigationTypeBackForward,
+    WKNavigationTypeReload,
+    WKNavigationTypeFormResubmitted,
+    WKNavigationTypeOther = -1,
+};
+
+@interface WKNavigationAction : NSObject
+@property (nonatomic, readonly, copy) WKFrameInfo *sourceFrame;
+@property (nonatomic, readonly, copy) WKFrameInfo *targetFrame;
+@property (nonatomic, readonly) WKNavigationType navigationType;
+@property (nonatomic, readonly, copy) NSURLRequest *request;
 @end

@@ -203,8 +203,9 @@ bool Transport::open()
         "type='signal',sender='org.bluez',interface='org.freedesktop.DBus.Properties'",
         "type='signal',sender='org.bluez',interface='org.bluez.Device1'",
     };
+    // The bus can refuse a rule, and libdbus aborts when a set error is passed on, so none is asked for.
     for (const char *match : matches)
-        api_->bus_add_match(connection_, match, &error);
+        api_->bus_add_match(connection_, match, nullptr);
     api_->connection_flush(connection_);
     api_->error_free(&error);
 

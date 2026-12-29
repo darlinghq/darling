@@ -61,6 +61,7 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface ICMNoteEditorController : ICNoteEditorBaseViewController
++ (instancetype)editorControllerWithIdentifier:(id)identifier options:(NSUInteger)options;
 @end
 
 __attribute__((visibility("default")))

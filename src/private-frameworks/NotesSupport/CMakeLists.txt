@@ -28,6 +28,7 @@ add_darling_swift_library(NotesSupport
 		-Xcc -I${CMAKE_CURRENT_SOURCE_DIR}/include
 	NATIVE_SOURCES
 		src/Casts.m
+		src/Categories.m
 		src/Classes.m
 		src/Constants.m
 		src/Functions.m
