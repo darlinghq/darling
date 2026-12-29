@@ -334,8 +334,8 @@ if (DARLING_PPC)
 		START_FILE crt1.10.5
 		LIBRARIES system)
 	add_custom_target(namedfork_rsrc_ppc_build ALL)
-	add_dependencies(namedfork_rsrc_ppc_build namedfork_rsrc_ppc)
-	add_test(NAME namedfork_rsrc_ppc COMMAND ${DARLING_TEST_RUNNER} "$<TARGET_PROPERTY:namedfork_rsrc_ppc,PPC_FILE>"
+	add_dependencies(namedfork_rsrc_ppc_build namedfork_rsrc_ppc_ppc)
+	add_test(NAME namedfork_rsrc_ppc COMMAND ${DARLING_TEST_RUNNER} "$<TARGET_PROPERTY:namedfork_rsrc_ppc_ppc,PPC_FILE>"
 		"/Volumes/SystemRoot${namedfork_images}/mfs.dsk")
 	set_tests_properties(namedfork_rsrc_ppc PROPERTIES TIMEOUT 600 RUN_SERIAL TRUE)
 endif()
