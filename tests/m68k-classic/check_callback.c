@@ -49,12 +49,16 @@ int16_t TrackControl(void *c, uint32_t start, void *action)
    SetControlAction was given */
 static struct { void *item; uint16_t type; } dialog_item;
 
-void SetDialogItem(void *dp, int16_t itemno, int16_t type, void *item, const void *r)
+/* the glue calls the classic layer's function, with the 68k value of the item besides */
+static uint32_t dialog_item_raw;
+
+void classic_SetDialogItem(void *dp, int16_t itemno, int16_t type, void *item, const void *r, uint32_t raw)
 {
 	(void)dp;
 	(void)itemno;
 	(void)r;
 	dialog_item.item = item;
+	dialog_item_raw = raw;
 	dialog_item.type = (uint16_t)type;
 }
 
@@ -252,6 +256,7 @@ int main(void)
 	((void (*)(void *, int16_t))dialog_item.item)(dialog, 3);
 	CHECK("... which runs the user item procedure with the dialog and the item number", eng.calls == 1 && eng.proc == 0x00600000u
 		&& eng.proc_info == 0x000002C0u && eng.args[0] == cg_guest(&cenv, dialog) && eng.args[1] == 3);
+	CHECK("... and the classic layer got the 68k address as well", dialog_item_raw == 0x00600000u);
 	set_dialog_item(128, 0x00600000u);
 	CHECK("SetDialogItem with a disabled userItem is a procedure as well", dialog_item.item != NULL && (uintptr_t)dialog_item.item != 0x00600000u
 		&& dialog_item.type == 128);
