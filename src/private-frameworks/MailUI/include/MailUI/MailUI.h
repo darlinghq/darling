@@ -265,10 +265,20 @@ MAILUI_EXPORT @interface MUICollectionView : NSView @end
 @interface MUIFlagIconFactory (Icon)
 + (NSImage *)iconForFlag:(NSInteger)flag;
 @end
+@interface MUIWKWebViewConfigurationManager (Compose)
++ (instancetype)sharedInstance;
++ (void)appendCommonStyles:(id)styles;
+@end
+@interface MUIiCloudMailCleanupService (Availability)
++ (BOOL)isFeatureAvailable;
+@end
 MAILUI_EXPORT @interface MUIMenuItem : NSMenuItem @end
 MAILUI_EXPORT @interface MUIMessageListTableCellView : NSTableCellView @end
 MAILUI_EXPORT @interface MUIResultSuggestion : MUISearchSuggestion @end
 MAILUI_EXPORT @interface MUIRichTableRowView : NSTableRowView @end
+@interface MUIRichTableRowView (Reuse)
++ (NSString *)reusableIdentifier;
+@end
 MAILUI_EXPORT @interface MUISearchAtomSuggestion : MUISearchSuggestion @end
 MAILUI_EXPORT @interface MUISearchInstantAnswersSuggestion : MUISearchSuggestion @end
 MAILUI_EXPORT @interface MUIWebDocumentView : NSView @end
@@ -279,7 +289,15 @@ MAILUI_EXPORT @interface MUIGenericSuggestion : MUISearchAtomSuggestion @end
 MAILUI_EXPORT @interface MUILinkSuggestion : MUIResultSuggestion @end
 MAILUI_EXPORT @interface MUILocationSuggestion : MUIResultSuggestion @end
 MAILUI_EXPORT @interface MUIRichMessageCellBase : MUIMessageListTableCellView @end
+@interface MUIRichMessageCellBase (Reuse)
++ (NSString *)reusableIdentifier;
+@end
 MAILUI_EXPORT @interface RichMessageCellView : MUIRichMessageCellBase @end
 MAILUI_EXPORT @interface RichMessageChildCellView : MUIRichMessageCellBase @end
+
+@interface NSColor (MailUIQuoting)
++ (NSArray<NSColor *> *)quotingColorList;
+- (NSString *)cssColorString;
+@end
 
 #endif

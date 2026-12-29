@@ -20,12 +20,14 @@ The guest probes below loaded the MailUI of the macOS 26.6.2 (25G83) dyld shared
 | `-[MUICollectionView _tryToEncapsulateSubtreeLayout]` returns `YES` | Rung 4 for the message, GUESS for the `BOOL` and its meaning | Mail sent it in a Darling guest and raised an exception, which names the layout of this view, when it got zero. With `YES` Mail went on. Whether that is true of the subviews that Mail adds is not checked |
 | `+[MUIFlagIconFactory iconForFlag:]` returns the system symbol `flag` | Rung 4 for the message, the number and the image, GUESS for the picture | Mail sent it in a Darling guest with the number 1, and an `NSImage` returned by a probe was shown on the flag button of the toolbar. What the number means is not known, so every number gets the same picture |
 | `+[WKProcessPool mui_processPool]` returns one shared pool, `+[WKProcessPool mui_remoteContentProxySchemePrefix]` an own text | Rung 4 for the names, GUESS for the results | Messages that Mail sends in a Darling guest; the results are inferred from the names |
+| `+[MUIWKWebViewConfigurationManager sharedInstance]` / `appendCommonStyles:`, `+[MUIiCloudMailCleanupService isFeatureAvailable]`, `+[MUIRichTableRowView reusableIdentifier]`, and `+[MUIRichMessageCellBase reusableIdentifier]` (inherited by `RichMessageCellView` and `RichMessageChildCellView`) | Rung 4 for the messages, GUESS for the implementations | Mail sent them during startup and compose in a Darling guest; shared instance, no-op style appender, `NO` feature availability, and `NSStringFromClass(self)` reuse identifiers are our own implementation |
+| `+[NSColor quotingColorList]` and `-[NSColor cssColorString]` in `MailUIAppKit.m` | Rung 4 for the messages, GUESS for the values and formatting | Mail sent them while styling a compose web view in a Darling guest; three sRGB quoting colors (matching `kQuotingColorListExpectedCount = 3`) and standard CSS `rgb()`/`rgba()` formatting are our own implementation |
 | Forwarding-stub behavior: an unknown method is logged and leaves zero in the integer result register, and `errno` is kept | Rung 6 / GUESS | Darling repository convention (`<darling-stub-forwarding.h>`) |
 
-Zero ivars, properties, protocols, or methods beyond forwarding, `_tryToEncapsulateSubtreeLayout`, `iconForFlag:`, and `WKProcessPool (MailUI)` are fabricated.
+Zero ivars, properties, protocols, or methods beyond forwarding, the helpers above, and `MailUIAppKit.m` additions are fabricated.
 The guest probe saw 6 of the classes conform to `NSCopying`, `NSCoding` or `NSSecureCoding` (`MUIOriginalMessageInfo`, `MUISearchSuggestion`, `MUISearchSuggestionCategory`, `MUITokenAddress`, `MUIWebAttachment`, `MUIWebDocument`); in this stub they do not.
 Results in other places are not set: a floating-point result or an `NSRect` on arm64, which come back in floating-point registers, and a structure returned in memory, such as an `NSRect` on x86_64.
-Internal layout, properties, protocols, methods of all 63 classes (except the two methods above), and the meaning of the 13 other symbols remain unknown. The other functions return `NULL`, so a caller that expects a structure or a floating-point result gets an undefined value.
+Internal layout, properties, protocols, methods of all 63 classes (except the helpers above), and the meaning of the 13 other symbols remain unknown. The other functions return `NULL`, so a caller that expects a structure or a floating-point result gets an undefined value.
 The stub has the Objective-C and C names that the Mail app imports, not the rest of the `.tbd`. `MFImageGlyphComposePlainText` and `MFImageGlyphComposeRichText` are not in the `.tbd`; their names come from the imports of the app, and the guest had them.
 
 ## Swift API
@@ -47,7 +49,7 @@ The stub has the Objective-C and C names that the Mail app imports, not the rest
 
 ## Additions to AppKit classes
 
-`src/MailUIAppKit.m` adds the methods that programs send to `NSFont`, `NSColor`, `NSImage` and `NSView` and that AppKit does not have. They were observed on macOS 26 on a hosted Mac: `respondsToSelector:` for each name after loading one framework at a time (only MailUI answers), the type encoding of each method, and calls to it. No method was listed and no binary was read. Point sizes, weights, traits, color components and constraints are numbers; font names were not recorded. The test is `tests/src/mailui_appkit.m`.
+`src/MailUIAppKit.m` adds the methods that programs send to `NSFont`, `NSColor`, `NSImage` and `NSView` and that AppKit does not have. The entries below were observed on macOS 26 on a hosted Mac: `respondsToSelector:` for each name after loading one framework at a time (only MailUI answers), the type encoding of each method, and calls to it. No method was listed and no binary was read. Point sizes, weights, traits, color components and constraints are numbers; font names were not recorded. Those additions are tested in `tests/src/mailui_appkit.m`; `quotingColorList` and `cssColorString` (listed in the main table above as `GUESS`) are tested in `tests/src/mailui.m`.
 
 | Fact | Rung | Source |
 |---|---|---|
