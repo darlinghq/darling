@@ -239,6 +239,12 @@ darling_guest_test(carbon_cb_tsmte DISPLAY ARCHS i386 LIBRARIES Carbon)
 darling_guest_test(carbon_cb_text_services ARCHS i386 LIBRARIES Carbon)
 darling_guest_test(carbon_cb_translation ARCHS i386 LIBRARIES Carbon)
 darling_guest_test(carbon_cb_type_select ARCHS i386 LIBRARIES Carbon)
+
+# The same programs as PowerPC ones (built with the other Carbon window tests below)
+set(carbon_api_tests ${carbon_hi_tests} ${carbon_hi_display_tests} carbon_hievent_core carbon_hiview_exports
+	carbon_cb_dialogs carbon_cb_controls carbon_cb_control_definitions carbon_cb_menus carbon_cb_appearance
+	carbon_cb_textedit carbon_cb_upps carbon_cb_drag carbon_cb_events carbon_cb_keyboards carbon_cb_lists
+	carbon_cb_machelp carbon_cb_tsmte carbon_cb_text_services carbon_cb_translation carbon_cb_type_select)
 darling_guest_test(qd_color_tables ARCHS i386 LIBRARIES Carbon)
 # QuickDraw: the colors of an indexed screen follow the palette of the front window, else the application's default one
 darling_guest_test(qd_window_palette DISPLAY ARCHS i386 LIBRARIES Carbon)
@@ -321,7 +327,7 @@ darling_guest_test(carbon_menu_empty_bar_click DISPLAY LIBRARIES Carbon)
 darling_guest_test(carbon_menu_bar_focus DISPLAY ARCHS i386 LIBRARIES Carbon)
 list(APPEND carbon_window_tests carbon_menu_bar_focus)
 if (DARLING_PPC AND TARGET Carbon_ppc)
-	foreach (name IN LISTS carbon_window_tests)
+	foreach (name IN LISTS carbon_window_tests carbon_api_tests)
 		darling_ppc_executable(${name}
 			SOURCES ${name}.c
 			START_FILE crt1.10.5
