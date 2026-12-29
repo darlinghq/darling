@@ -156,3 +156,7 @@ Added from the list of methods that Notes was seen to call in a guest run. The n
 | `sharedState`, `sharedContext` (`ICCloudContext`) | GUESS: one instance, made on first use |
 | `initializeDownloaderAfterDelayIfNecessary`, `setShareNotifierEnabled:`, `refreshBiometricsContext`, `refreshHasPasscode` | GUESS: do nothing |
 | `ic_containsFaultingManagedObjects:` (`NSManagedObject`) | GUESS: `YES` if any object of the collection is a fault |
+| `managedObjectContext` (`ICNoteContext`) | GUESS: returns `nil` while note storage is not wired |
+| `workerManagedObjectContext`, `databaseOpenError` (`ICNoteContext`) | GUESS: return `nil` while note storage is not wired |
+| `setDeauthenticationTimerRunLoopModes:` (`ICAuthenticationState`) | GUESS: retains the modes object |
+| `setCloudContextDelegate:` (`ICCloudContext`) | GUESS: unretained delegate setter |

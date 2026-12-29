@@ -6,6 +6,8 @@
 
 #import <Foundation/Foundation.h>
 
+@class NSManagedObjectContext;
+
 __attribute__((visibility("default")))
 @interface ICAccountProxy : NSObject
 @end
@@ -61,6 +63,7 @@ __attribute__((visibility("default")))
 __attribute__((visibility("default")))
 @interface ICAuthenticationState : NSObject
 + (instancetype)sharedState;
+- (void)setDeauthenticationTimerRunLoopModes:(id)modes;
 @end
 
 __attribute__((visibility("default")))
@@ -90,6 +93,8 @@ __attribute__((visibility("default")))
 __attribute__((visibility("default")))
 @interface ICCloudContext : NSObject
 + (instancetype)sharedContext;
+// The delegate is not retained.
+- (void)setCloudContextDelegate:(id)delegate;
 @end
 
 __attribute__((visibility("default")))
@@ -223,6 +228,9 @@ __attribute__((visibility("default")))
 + (instancetype)startSharedContextWithOptions:(NSUInteger)options;
 // nil until started.
 + (instancetype)sharedContext;
+- (NSManagedObjectContext *)managedObjectContext;
+- (NSManagedObjectContext *)workerManagedObjectContext;
+- (NSError *)databaseOpenError;
 @end
 
 __attribute__((visibility("default")))

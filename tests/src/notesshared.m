@@ -29,14 +29,58 @@ static void expect(BOOL ok, const char *what)
 }
 @end
 
+static int trackedDeallocated;
+
+@interface TrackedObject : NSObject
+@end
+
+@implementation TrackedObject
+- (void)dealloc
+{
+	++trackedDeallocated;
+	[super dealloc];
+}
+@end
+
 static void checkMethods(void)
 {
 	expect([ICNoteContext sharedContext] == nil, "no context before the start");
 	ICNoteContext *context = [ICNoteContext startSharedContextWithOptions:0];
 	expect(context != nil && [ICNoteContext startSharedContextWithOptions:1] == context, "start makes one context");
 	expect([ICNoteContext sharedContext] == context, "shared note context");
-	expect([ICAuthenticationState sharedState] != nil && [ICAuthenticationState sharedState] == [ICAuthenticationState sharedState], "authentication state");
-	expect([ICCloudContext sharedContext] != nil && [ICCloudContext sharedContext] == [ICCloudContext sharedContext], "cloud context");
+	expect([context managedObjectContext] == nil, "no managed object context yet");
+	expect([context workerManagedObjectContext] == nil, "no worker managed object context yet");
+	expect([context databaseOpenError] == nil, "no database open error");
+	ICAuthenticationState *authState = [ICAuthenticationState sharedState];
+	expect(authState != nil && authState == [ICAuthenticationState sharedState], "authentication state");
+	NSArray *modes = [NSArray arrayWithObject:NSDefaultRunLoopMode];
+	[authState setDeauthenticationTimerRunLoopModes:modes];
+	expect([authState valueForKey:@"deauthenticationTimerRunLoopModes"] == modes, "run loop modes kept");
+	[authState setDeauthenticationTimerRunLoopModes:nil];
+	expect([authState valueForKey:@"deauthenticationTimerRunLoopModes"] == nil, "run loop modes cleared");
+
+	trackedDeallocated = 0;
+	ICAuthenticationState *ownedAuth = [[ICAuthenticationState alloc] init];
+	TrackedObject *firstModes = [[TrackedObject alloc] init];
+	TrackedObject *secondModes = [[TrackedObject alloc] init];
+	[ownedAuth setDeauthenticationTimerRunLoopModes:firstModes];
+	[firstModes release];
+	expect(trackedDeallocated == 0, "run loop modes retained");
+	[ownedAuth setDeauthenticationTimerRunLoopModes:firstModes];
+	expect(trackedDeallocated == 0, "self-assignment keeps modes alive");
+	[ownedAuth setDeauthenticationTimerRunLoopModes:secondModes];
+	[secondModes release];
+	expect(trackedDeallocated == 1, "replacing modes releases previous");
+	[ownedAuth release];
+	expect(trackedDeallocated == 2, "dealloc releases modes");
+
+	ICCloudContext *cloud = [ICCloudContext sharedContext];
+	expect(cloud != nil && cloud == [ICCloudContext sharedContext], "cloud context");
+	id cloudDelegate = [[[NSObject alloc] init] autorelease];
+	[cloud setCloudContextDelegate:cloudDelegate];
+	expect([cloud valueForKey:@"cloudContextDelegate"] == cloudDelegate, "cloud context delegate kept");
+	[cloud setCloudContextDelegate:nil];
+	expect([cloud valueForKey:@"cloudContextDelegate"] == nil, "cloud context delegate cleared");
 	[ICRemoteFileAttachmentDownloader initializeDownloaderAfterDelayIfNecessary];
 	[ICShareNotifier setShareNotifierEnabled:YES];
 	[ICLocalAuthentication refreshBiometricsContext];

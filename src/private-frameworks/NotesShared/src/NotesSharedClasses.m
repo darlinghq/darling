@@ -55,8 +55,23 @@
 @implementation ICAttachmentsFilterTypeSelection
 @end
 
-@implementation ICAuthenticationState
+@implementation ICAuthenticationState {
+	id _deauthenticationTimerRunLoopModes;
+}
 IC_SHARED(sharedState)
+
+- (void)setDeauthenticationTimerRunLoopModes:(id)modes
+{
+	id previous = _deauthenticationTimerRunLoopModes;
+	_deauthenticationTimerRunLoopModes = [modes retain];
+	[previous release];
+}
+
+- (void)dealloc
+{
+	[_deauthenticationTimerRunLoopModes release];
+	[super dealloc];
+}
 @end
 
 @implementation ICAutoCompleteSuggestionsItem
@@ -77,8 +92,15 @@ IC_SHARED(sharedState)
 @implementation ICCloudConfiguration
 @end
 
-@implementation ICCloudContext
+@implementation ICCloudContext {
+	id _cloudContextDelegate;
+}
 IC_SHARED(sharedContext)
+
+- (void)setCloudContextDelegate:(id)delegate
+{
+	_cloudContextDelegate = delegate;
+}
 @end
 
 @implementation ICCloudNotificationsController
@@ -196,6 +218,21 @@ static void *sharedNoteContext;
 + (instancetype)sharedContext
 {
 	return (ICNoteContext *)__atomic_load_n(&sharedNoteContext, __ATOMIC_ACQUIRE);
+}
+
+- (NSManagedObjectContext *)managedObjectContext
+{
+	return nil;
+}
+
+- (NSManagedObjectContext *)workerManagedObjectContext
+{
+	return nil;
+}
+
+- (NSError *)databaseOpenError
+{
+	return nil;
 }
 @end
 
