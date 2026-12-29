@@ -257,7 +257,7 @@ OSStatus HIToolbarCreate(CFStringRef inIdentifier, OptionBits inAttributes, HITo
 	state->attributes = inAttributes;
 	// icon and label, regular size (10.14)
 	state->mode = kHIToolbarDisplayModeIconAndLabel;
-	state->size = kHIToolbarDisplaySizeRegular;
+	state->size = kHIToolbarDisplaySizeNormal;
 	if (!state->identifier || !state->items)
 	{
 		CFRelease(toolbar);
