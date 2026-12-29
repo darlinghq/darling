@@ -328,6 +328,66 @@ static void testRatios(void)
 	RECT(PARectEnforceMinimumSizeAndAspectRatio, (CGRect, IntSize, CGSize, CGPoint), (start, make(0, 0), CGSizeMake(200, 80), P(0, 0)), 10, 20, 200, 80);
 }
 
+static void testRectangles(void)
+{
+	POINT(PAAbsolutePointInRect, (CGPoint, CGRect), (P(0.25, 0.5), start), 35, 45);
+	POINT(PARelativePointInRect, (CGPoint, CGRect), (P(0.25, 0.5), start), -0.0975, -0.39);
+	POINT(PARelativePointInRect, (CGPoint, CGRect), (P(20, 30), flat), 0, 0);
+	POINT(PFPointMapToRect, (CGPoint, CGRect, CGRect), (P(0.25, 0.5), start, big), -24.25, -71);
+	RECT(PFRectMapRect, (CGRect, CGRect, CGRect), (start, big, small), 1.66667, 7.2, 13.3333, 20);
+	RECT(PFRectMapRect, (CGRect, CGRect, CGRect), (start, flat, big), 10, 20, 100, 50);
+	RECT(PARectRescaleRelativeXY, (CGRect, CGPoint, CGPoint), (start, P(0.25, 0.5), P(3, 4)), 235, 120, 25, 25);
+	RECT(PARectRescaleRelativeXY, (CGRect, CGPoint, CGPoint), (start, P(-1, 0), P(1, 1)), 210, 70, -100, 0);
+	RECT(PARectResizeByMovingRelativePoint, (CGRect, CGPoint, CGPoint, CGPoint), (start, P(1, 1), P(20, 10), P(5, 6)), 35, 32, 95, 48);
+	RECT(PARectResizeByMovingRelativePoint, (CGRect, CGPoint, CGPoint, CGPoint), (start, P(1.5, 1), P(20, 10), P(5, 6)), 38.5714, 32, 94.2857, 48);
+	RECT(PARectResizeToFitInRect, (CGRect, CGRect, CGPoint), (start, big, P(0.25, 0.5)), 5, 15, 120, 60);
+	RECT(PARectResizeToFitInRect, (CGRect, CGRect, CGPoint), (start, corner, P(0, 0)), 10, 20, 50, 25);
+	RECT(PARectResizeToFitInRect, (CGRect, CGRect, CGPoint), (start, corner, P(0.5, 0.5)), 60, 45, 0, 0);
+	RECT(PFRectFromPoints, (CGPoint, CGPoint), (P(1, 4), P(3, 2)), 1, 2, 2, 2);
+	POINT(PFRectContainPoint, (CGRect, CGPoint), (start, P(50, 40)), 50, 40);
+	POINT(PFRectContainPoint, (CGRect, CGPoint), (start, P(0, 0)), 10, 20);
+	POINT(PFRectContainPoint, (CGRect, CGPoint), (start, P(50, 300)), 50, 70);
+	static const CGFloat places[][2] = { { 10, 20 }, { 10, 70 }, { 60, 70 }, { 110, 70 }, { 10, 45 }, { 60, 45 }, { 110, 45 }, { 10, 20 }, { 60, 20 }, { 110, 20 }, { 10, 20 } };
+	for (NSInteger i = 0; i <= 10; i++) POINT(PFRectPoint, (CGRect, NSInteger), (start, i), places[i][0], places[i][1]);
+	RECT(PFRectAlignWithRect, (CGRect, CGRect, NSInteger, NSInteger), (start, big, 1, 2), 155, 157, 100, 50);
+	RECT(PFRectAlignWithRect, (CGRect, CGRect, NSInteger, NSInteger), (start, big, 9, 7), -95, 7, 100, 50);
+	RECT(PFRectAlignWithRect, (CGRect, CGRect, NSInteger, NSInteger), (start, big, 5, 10), -45, -18, 100, 50);
+	RECT(PFRectAlignWithRect, (CGRect, CGRect, NSInteger, NSInteger), (start, big, 0, 3), 10, 20, 100, 50);
+	RECT(PFRectAlignWithRect, (CGRect, CGRect, NSInteger, NSInteger), (start, big, 10, 5), 10, 20, 100, 50);
+	RECT(PFRectScale, (CGRect, CGFloat, CGFloat), (start, -1, 0.5), 10, 20, -100, 25);
+	RECT(PFRectUniformScale, (CGRect, CGFloat), (start, -2), 10, 20, -200, -100);
+	RECT(PFRectScaleToFill, (CGRect, CGRect), (tall, big), 10, 20, 100, 200);
+	RECT(PFRectScaleToFill, (CGRect, CGRect), (flat, big), 5, 7, 300, 200);
+	RECT(PFRectScaleToFill, (CGRect, CGRect), (start, flat), 0, 0, 0, 0);
+	RECT(PFRectCenteredScaleToContain, (CGRect, CGRect), (tall, big), 5, -193, 300, 600);
+	RECT(PFRectCenteredScaleToContain, (CGRect, CGRect), (flat, big), 5, 7, 300, 200);
+	RECT(PFRectCenteredScaleToContain, (CGRect, CGRect), (start, flat), 0, 0, 0, 0);
+	RECT(PFRectCenteredScaleToFill, (CGRect, CGRect), (start, big), -45, 7, 400, 200);
+	RECT(PFRectCenteredScaleToFill, (CGRect, CGRect), (start, flat), 1, 2, 0, 0);
+	RECT(PFRectCenteredScaleToFillByCropping, (CGRect, CGRect), (tall, big), 105, 7, 100, 200);
+	RECT(PFRectCenteredScaleToFit, (CGRect, CGRect), (tall, big), 130, 57, 50, 100);
+	RECT(PFRectCenteredScaleToFit, (CGRect, CGRect), (start, corner), 0, 15, 60, 30);
+	NSAffineTransform *(*convert)(CGAffineTransform) = find("PANSAffineTransformWithCGAffineTransform");
+	NSAffineTransformStruct t = [convert(CGAffineTransformMake(1, 2, 3, 4, 5, 6)) transformStruct];
+	expect(t.m11 == 1 && t.m12 == 2 && t.m21 == 3 && t.m22 == 4 && t.tX == 5 && t.tY == 6, "PANSAffineTransformWithCGAffineTransform");
+	static const IntSize zero;
+	expect(!memcmp(find("PFZeroIntSize"), &zero, sizeof(zero)), "PFZeroIntSize");
+}
+
+static void testGeode(void)
+{
+	POINT(CGPointOffset, (CGPoint, CGPoint), (P(1, 2), P(10, 20)), 11, 22);
+	POINT(CGVectorScale, (CGPoint, CGFloat, CGFloat), (P(1, 2), 2, 3), 2, 6);
+	POINT(roundDGCurvePoint, (CGPoint), (P(0.123456789, 0.987654321)), 0.123, 0.988);
+	RECT(CGRectScale, (CGRect, CGFloat, CGFloat), (start, 2, 3), 20, 60, 200, 150);
+	expect(*(const int *)find("kDGFormatI8") == 15, "kDGFormatI8");
+	static const char *const variables[] = { "kDGAttributeMax", "kDGAttributeMin", "kDGAttributeSliderMax", "kDGAttributeSliderMin" };
+	for (int i = 0; i < 4; i++) {
+		id *variable = find(variables[i]);
+		expect(variable && !*variable, variables[i]);
+	}
+}
+
 int main(void)
 {
 	@autoreleasepool {
@@ -345,6 +405,8 @@ int main(void)
 		if (!failures) testTexts();
 		if (!failures) testOrientations();
 		if (!failures) testRatios();
+		if (!failures) testRectangles();
+		if (!failures) testGeode();
 	}
 	puts(failures ? "FAILED" : "PASS");
 	return failures != 0;
