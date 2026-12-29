@@ -4,7 +4,11 @@
 // The values of the private Settings API keep what they are given. The same source runs on macOS.
 
 import AppKit
+#if canImport(CoreServices)
 import CoreServices
+#else
+import SettingsShims
+#endif
 import Foundation
 import Settings
 

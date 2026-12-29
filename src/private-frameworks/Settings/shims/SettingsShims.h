@@ -5,6 +5,10 @@
 
 #import <Foundation/Foundation.h>
 
+#if __has_include(<AE/AE.h>)
+#import <AE/AE.h>
+#endif
+
 #if __has_include(<IconServices/ISIcon.h>)
 #import <IconServices/ISIcon.h>
 #else

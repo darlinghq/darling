@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Darling Developers
 
+#if canImport(CoreServices)
 import CoreServices
+#else
+import SettingsShims
+#endif
 import Foundation
 
 // Lists and records have no data of their own and are not archived. The keys are Darling's.
@@ -14,7 +18,7 @@ public class AEDescCodable: NSObject, NSSecureCoding {
         descriptor.initialize(to: AEDesc())
         AEInitializeDesc(descriptor)
         super.init()
-        if AEDuplicateDesc(source, descriptor) != noErr { return nil }
+        if AEDuplicateDesc(source, descriptor) != 0 { return nil }
     }
 
     public static var supportsSecureCoding: Bool { true }
@@ -30,7 +34,7 @@ public class AEDescCodable: NSObject, NSSecureCoding {
         } else {
             status = data.withUnsafeMutableBytes { AEGetDescData(descriptor, $0.baseAddress, $0.count) }
         }
-        if status != noErr { return }
+        if status != 0 { return }
         coder.encode(Int64(descriptor.pointee.descriptorType), forKey: "darlingType")
         coder.encode(data as NSData, forKey: "darlingData")
     }
@@ -50,7 +54,7 @@ public class AEDescCodable: NSObject, NSSecureCoding {
         } else {
             status = data.withUnsafeBytes { AECreateDesc(type, $0.baseAddress, $0.count, descriptor) }
         }
-        if status != noErr { return nil }
+        if status != 0 { return nil }
     }
 
     deinit {
