@@ -171,6 +171,31 @@ class AppInfoTest(unittest.TestCase):
         self.assertEqual(app["executable_relative"], "Contents/MacOS/Preview")
         self.assertEqual(app["architectures"], ["ppc"])
 
+    def test_executables_outside_the_bundle_do_not_interrupt_a_batch(self):
+        outside = self.root / "Other"
+        outside.write_bytes(thin_macho(0x0100000C))
+        absolute = self.make_bundle(name="Absolute.app", plist={"CFBundleExecutable": str(outside)})
+        relative = self.make_bundle(name="Relative.app", plist={"NSExecutable": "../../../Other"})
+        linked = self.make_bundle(name="Linked.app", plist={})
+        (linked / "Contents/MacOS/Linked").symlink_to(outside)
+        good = self.make_bundle(name="Good.app", plist={"CFBundleExecutable": "bin/Start"},
+                                executable=thin_macho(0x01000007), executable_name="Good")
+        folder = good / "Contents/MacOS/bin"
+        folder.mkdir()
+        (folder / "Start").symlink_to("../Good")
+
+        result = self.run_tool("--json", str(absolute), str(relative), str(linked), str(good))
+        self.assertEqual(result.returncode, 1)
+        apps = json.loads(result.stdout)["apps"]
+        self.assertEqual(len(apps), 4)
+        for app in apps[:3]:
+            self.assertIn("outside", app["error"])
+            self.assertIsNone(app["executable"])
+            self.assertIsNone(app["architectures"])
+        self.assertIsNone(apps[3]["error"])
+        self.assertEqual(apps[3]["executable_relative"], "Contents/MacOS/bin/Start")
+        self.assertEqual(apps[3]["architectures"], ["x86_64"])
+
     def test_xml_plist_and_missing_executable(self):
         plist = {"CFBundleExecutable": "Gone", "CFBundleName": "Gone"}
         bundle = self.make_bundle(plist=plist, executable=b"", plist_format=plistlib.FMT_XML)
