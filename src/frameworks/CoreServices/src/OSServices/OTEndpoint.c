@@ -28,6 +28,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <ctype.h>
 #include <poll.h>
 #include <sys/socket.h>
+#include <sys/uio.h>
 #include <sys/ioctl.h>
 #include <netinet/tcp.h>
 #include <arpa/inet.h>
@@ -507,6 +508,7 @@ static void recycleSocket(OTProv* p, int keepBound)
 	p->connecting = p->connectDone = 0;
 	p->eofSeen = p->ordrelPending = p->discPending = 0;
 	p->flowBlocked = 0;
+	p->restLen = p->restAt = 0;
 	p->armedData = 1;
 	p->listening = 0;
 	memset(&p->peer, 0, sizeof(p->peer));
@@ -590,7 +592,7 @@ OTResult OTLook(EndpointRef ref)
 	{
 		int n = 0;
 		ioctl(p->fd, FIONREAD, &n);
-		if (n > 0)
+		if (n > 0 || p->restAt < p->restLen)
 			ev = T_DATA;
 	}
 	RET(p, ev);
@@ -600,7 +602,9 @@ OTResult OTCountDataBytes(EndpointRef ref, OTByteCount* countPtr)
 {
 	EP(p, ref)
 	int n = 0;
-	if (p->fd >= 0)
+	if (p->restAt < p->restLen)
+		n = (int) (p->restLen - p->restAt);
+	else if (p->fd >= 0)
 		ioctl(p->fd, FIONREAD, &n);
 	if (countPtr)
 		*countPtr = n;
@@ -684,7 +688,7 @@ OSStatus OTUnbind(EndpointRef ref)
 	{
 		int waiting = 0;
 		ioctl(p->fd, FIONREAD, &waiting);
-		if (waiting > 0)
+		if (waiting > 0 || p->restAt < p->restLen)
 			RET(p, kOTLookErr);
 	}
 	freePending(p);
@@ -1234,6 +1238,25 @@ OSStatus OTSndUData(EndpointRef ref, TUnitData* udata)
 	RET(p, kOTNoError);
 }
 
+// No datagram is longer than this.
+#define DATAGRAM_MAX 65536
+
+// Gives the reader the next part of a datagram that did not fit at once. Only the first part carries the address.
+static void readRest(OTProv* p, TUnitData* udata, OTFlags* flags)
+{
+	size_t n = p->restLen - p->restAt;
+	if (n > udata->udata.maxlen)
+		n = udata->udata.maxlen;
+	if (n > 0)
+		memcpy(udata->udata.buf, p->rest + p->restAt, n);
+	p->restAt += n;
+	udata->udata.len = (OTByteCount) n;
+	udata->addr.len = 0;
+	udata->opt.len = 0;
+	if (flags && p->restAt < p->restLen)
+		*flags = T_MORE;
+}
+
 static int udpReady(OTProv* p)
 {
 	if (p->closing)
@@ -1255,14 +1278,34 @@ OSStatus OTRcvUData(EndpointRef ref, TUnitData* udata, OTFlags* flags)
 		RET(p, kOTBadDataErr);
 	if (flags)
 		*flags = 0;
+	if (p->restAt < p->restLen)
+	{
+		readRest(p, udata, flags);
+		RET(p, kOTNoError);
+	}
+	if (!p->rest)
+		p->rest = malloc(DATAGRAM_MAX);
 	for (;;)
 	{
 		struct sockaddr_in from;
-		socklen_t sl = sizeof(from);
-		ssize_t n = recvfrom(p->fd, udata->udata.buf, udata->udata.maxlen, 0, (struct sockaddr*) &from, &sl);
+		struct iovec into[2] = { { udata->udata.buf, udata->udata.maxlen }, { p->rest, p->rest ? DATAGRAM_MAX : 0 } };
+		struct msghdr msg = { 0 };
+		msg.msg_name = &from;
+		msg.msg_namelen = sizeof(from);
+		msg.msg_iov = into;
+		msg.msg_iovlen = 2;
+		ssize_t n = recvmsg(p->fd, &msg, 0);
 		if (n >= 0)
 		{
 			OSStatus e = kOTNoError;
+			if ((size_t) n > udata->udata.maxlen)
+			{
+				p->restAt = 0;
+				p->restLen = (size_t) n - udata->udata.maxlen;
+				n = udata->udata.maxlen;
+				if (flags)
+					*flags = T_MORE;
+			}
 			udata->udata.len = (OTByteCount) n;
 			udata->opt.len = 0;
 			if (udata->addr.buf)
