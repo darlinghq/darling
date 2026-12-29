@@ -179,6 +179,9 @@ static pthread_mutex_t lk = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t cv = PTHREAD_COND_INITIALIZER;
 static struct req *head, *tail;
 static int thread_on;
+static pthread_mutex_t retrace_lk = PTHREAD_MUTEX_INITIALIZER;  /* which of the two threads is the hardware's clock */
+static int retrace_on;
+static unsigned stalled;  /* the hardware thread's turns since the last retrace, under retrace_lk */
 static classic_sd_sink_fn sink;
 static classic_sd_done_fn done_hook;
 static uint8_t chunk[CHUNK_TICKS * CLASSIC_SD_TICK_SAMPLES];
@@ -313,6 +316,35 @@ void classic_sd_tick(void)
 		complete(ended, 0);
 }
 
+void classic_sd_set_retrace(int on)
+{
+	pthread_mutex_lock(&retrace_lk);
+	retrace_on = on;
+	stalled = 0;
+	pthread_mutex_unlock(&retrace_lk);
+}
+
+void classic_sd_retrace(void)
+{
+	pthread_mutex_lock(&retrace_lk);
+	stalled = 0;
+	pthread_mutex_unlock(&retrace_lk);
+	classic_sd_tick();
+}
+
+void classic_sd_timer_tick(void)
+{
+	int ours;
+
+	pthread_mutex_lock(&retrace_lk);
+	ours = !retrace_on || stalled >= CLASSIC_SD_STALL_TICKS;
+	if (!ours)
+		stalled++;
+	pthread_mutex_unlock(&retrace_lk);
+	if (ours)
+		classic_sd_tick();
+}
+
 static void *hardware(void *arg)
 {
 	struct timespec next, now, wait;
@@ -334,7 +366,7 @@ static void *hardware(void *arg)
 		}
 		if (wait.tv_sec >= 0)  /* a tick that is late is made up for at once */
 			nanosleep(&wait, NULL);
-		classic_sd_tick();
+		classic_sd_timer_tick();
 	}
 	return NULL;
 }

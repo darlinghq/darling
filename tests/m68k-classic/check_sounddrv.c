@@ -341,6 +341,39 @@ int main(void)
 		for (hi = 0, i = 0; i < heard_n; i++)
 			hi = heard[i] > hi ? heard[i] : hi;
 		CHECK("at SdVolume 3 the swing of 64 is 27", heard_n == 8 * 370 && hi == 0x80 + 64 * 3 / 7);
+		/* with the vertical retrace as the clock, a program whose VBL task is late is not made to hear a page twice: the hardware thread's
+		   turns do nothing, and each retrace takes the page the task has just written */
+		low[0x260] = 7;
+		for (heard_n = 0; heard_n == 0; )  /* up to the sink's next run, so that the runs that follow are whole */
+			classic_sd_tick();
+		heard_n = 0;
+		classic_sd_set_retrace(1);
+		for (t = 0; t < 8; t++) {
+			classic_sd_timer_tick();  /* the hardware thread's timer, ahead of the late task */
+			classic_sd_timer_tick();
+			for (i = 0; i < 370; i++)
+				buffer[2 * i] = (uint8_t)(0x90 + t);
+			classic_sd_retrace();
+		}
+		{
+			int once = heard_n == 8 * 370;
+
+			for (i = 0; once && i < heard_n; i++)
+				once = heard[i] == 0x90 + i / 370;
+			CHECK("with the retrace driving, every page is heard once and in order", once);
+		}
+		heard_n = 0;
+		for (t = 0; t < CLASSIC_SD_STALL_TICKS; t++)
+			classic_sd_timer_tick();
+		CHECK("the hardware thread stands by while the retrace is only late", heard_n == 0);
+		for (t = 0; t < 4; t++)
+			classic_sd_timer_tick();
+		CHECK("and takes over when no retrace comes", heard_n == 4 * 370);
+		classic_sd_set_retrace(0);
+		heard_n = 0;
+		for (t = 0; t < 4; t++)
+			classic_sd_timer_tick();
+		CHECK("without the retrace the hardware thread ticks", heard_n == 4 * 370);
 		/* the driver's own sound goes through the same buffer: SoundPtr and CurPitch are set while a square wave plays and cleared after */
 		heard_n = 0;
 		low[0x260] = 7;

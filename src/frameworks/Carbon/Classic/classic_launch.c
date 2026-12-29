@@ -4,6 +4,7 @@
 #include "classic_driver.h"
 #include "classic_vbl.h"
 #include "classic_sound.h"
+#include "classic_sounddrv.h"
 #include "classic_toolbox.h"
 
 #include <stdlib.h>
@@ -871,6 +872,7 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 			classic_tb_set_vbl_system_task(classic_tb_process(), cg_guest(&l->env, task), task);
 	}
 	classic_sound_bind(&l->env);
+	classic_vbl_set_retrace(classic_sd_set_retrace, classic_sd_retrace);
 #endif
 	if (l->mem.zone)  /* the master pointers the setup made carry their flag bytes when the 68k first looks */
 		classic_zone_publish(l->mem.zone);

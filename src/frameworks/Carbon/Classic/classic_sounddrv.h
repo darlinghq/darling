@@ -53,6 +53,16 @@ typedef void (*classic_sd_done_fn)(uint32_t proc, int16_t result, void *pb);
 void classic_sd_set_completion(classic_sd_done_fn fn);
 /* One tick of the hardware, which the thread calls and a test calls by hand */
 void classic_sd_tick(void);
+/* The vertical retrace as the hardware's clock. A program that fills the main buffer itself does it from a VBL task, and on a Macintosh
+   the task and the hardware's reading of the buffer are both timed by the video beam, so no tick's page is read before the task has had its
+   turn. While on, the thread that runs the VBL tasks calls classic_sd_retrace() after the tasks of each tick, and the driver's own thread
+   stands by: it takes over only when no retrace has come for CLASSIC_SD_STALL_TICKS ticks. */
+void classic_sd_set_retrace(int on);
+void classic_sd_retrace(void);
+/* The hardware thread's turn: a tick, or nothing while the retrace drives the hardware (a test calls it by hand) */
+void classic_sd_timer_tick(void);
+/* Half a second: a VBL task that does not return must not end all sound (a synchronous write waits for the hardware) */
+#define CLASSIC_SD_STALL_TICKS 30
 
 /* The Device Manager calls on the driver (pb is the parameter block, 68k layout). Write: the record of ioBuffer and ioReqCount; with async != 0 the call
    returns at once with ioResult 1 and the sound plays; else it returns when the sound has played. Control: csCode 1 (killIO) ends the sound and csCode 2 sets the

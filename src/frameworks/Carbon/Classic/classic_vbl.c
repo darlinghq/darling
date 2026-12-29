@@ -29,6 +29,9 @@ static const struct classic_glue_env *vbl_env;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static int timer_on;
 static pthread_t thread;
+static unsigned timer_gen;  /* the tick thread that is current: one that was stopped may still be asleep when the next one starts */
+static void (*retrace_on)(int);
+static void (*retrace_tick)(void);
 /* what keeps the tick going: the VBL queue has tasks (the Toolbox state's timer), the slot interrupt queue has elements */
 static int tb_timer;
 static uint32_t sint[SINT_MAX];  /* the elements, guest addresses, highest priority first */
@@ -151,14 +154,20 @@ static int64_t now_ns(void)
 	return (int64_t)ts.tv_sec * 1000000000 + ts.tv_nsec;
 }
 
+void classic_vbl_set_retrace(void (*on)(int), void (*tick)(void))
+{
+	retrace_on = on;
+	retrace_tick = tick;
+}
+
 static void *tick_thread(void *arg)
 {
 	struct classic_tb_env env = { .ctx = (void *)vbl_env, .guest = tb_guest };
 	int64_t due = now_ns();
+	const unsigned gen = (unsigned)(uintptr_t)arg;
 
-	(void)arg;
 	pthread_mutex_lock(&lock);
-	while (timer_on) {
+	while (timer_on && gen == timer_gen) {
 		int64_t now = now_ns(), wait;
 
 		due = classic_vbl_next(due, now);
@@ -170,10 +179,18 @@ static void *tick_thread(void *arg)
 			nanosleep(&ts, NULL);
 		}
 		pthread_mutex_lock(&lock);
+		if (gen != timer_gen)
+			break;
 		if (timer_on && tb_timer)
 			classic_tb_vbl_tick(classic_tb_process(), &env, run_task, (void *)vbl_env);
 		if (timer_on && nsint)
 			run_slot_interrupts();
+		/* after the tasks: the hardware reads what they have just put in the buffer */
+		if (timer_on && gen == timer_gen && retrace_tick != NULL) {
+			pthread_mutex_unlock(&lock);
+			retrace_tick();
+			pthread_mutex_lock(&lock);
+		}
 	}
 	pthread_mutex_unlock(&lock);
 	return NULL;
@@ -186,13 +203,17 @@ static int update_timer(void)
 
 	if (want && !timer_on) {
 		timer_on = 1;
-		if (pthread_create(&thread, NULL, tick_thread, NULL) != 0) {
+		if (pthread_create(&thread, NULL, tick_thread, (void *)(uintptr_t)++timer_gen) != 0) {
 			timer_on = 0;
 			return 0;
 		}
 		pthread_detach(thread);
-	} else if (!want) {
+		if (retrace_on != NULL)
+			retrace_on(1);
+	} else if (!want && timer_on) {
 		timer_on = 0;
+		if (retrace_on != NULL)
+			retrace_on(0);
 	}
 	return 1;
 }

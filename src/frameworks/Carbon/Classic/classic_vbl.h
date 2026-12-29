@@ -34,4 +34,8 @@ int16_t classic_SIntRemove(void *element, int16_t slot);
    A tick whose time has passed while the tasks of the one before ran is not made up for: an interrupt is pending once. */
 int64_t classic_vbl_next(int64_t due, int64_t now);
 
+/* What else the retrace drives: the sound hardware (classic_sounddrv.h). on(1) when the tick thread starts and on(0) when it stops, and
+   tick() after the tasks of each tick have run. Set before any task is installed. */
+void classic_vbl_set_retrace(void (*on)(int), void (*tick)(void));
+
 #endif
