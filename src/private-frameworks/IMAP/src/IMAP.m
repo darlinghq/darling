@@ -36,3 +36,18 @@ IMAP_FWD_CLASS(IMAPFramework)
 IMAP_FWD_CLASS(IMAPConnection)
 
 #undef IMAP_FWD_CLASS
+
+static char kIMAPUserAgentKey;
+
+@implementation IMAPFramework (UserAgent)
++ (void)setUserAgent:(NSString *)userAgent
+{
+	NSString *valid = [userAgent isKindOfClass:[NSString class]] ? userAgent : nil;
+	objc_setAssociatedObject([IMAPFramework class], &kIMAPUserAgentKey, valid, OBJC_ASSOCIATION_COPY);
+}
+
++ (NSString *)userAgent
+{
+	return objc_getAssociatedObject([IMAPFramework class], &kIMAPUserAgentKey);
+}
+@end
