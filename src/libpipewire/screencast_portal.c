@@ -44,6 +44,7 @@ struct darling_screencast_session
 	DBusConnection* connection;
 	char handle[MAX_HANDLE_LENGTH];
 	int fd;
+	int ended;
 	struct darling_screencast_stream* streams;
 	uint32_t stream_count;
 };
@@ -548,7 +549,7 @@ void darling_screencast_session_destroy(struct darling_screencast_session* sessi
 	if (!session)
 		return;
 	dbus = session->api.dbus;
-	if (session->handle[0] == '/')
+	if (session->handle[0] == '/' && !session->ended)
 	{
 		DBusMessage* call = dbus->message_new_method_call(DARLING_PORTAL_NAME,
 			session->handle, SESSION_INTERFACE, "Close");
@@ -695,6 +696,25 @@ int darling_screencast_session_take_fd(struct darling_screencast_session* sessio
 	if (fd < 0)
 		open_remote(&session->api, session->connection, session->handle, &fd);
 	return fd;
+}
+
+int darling_screencast_session_ended(struct darling_screencast_session* session)
+{
+	const struct darling_dbus* dbus = session->api.dbus;
+	DBusMessage* message;
+
+	if (!dbus->connection_read_write(session->connection, 0))
+		session->ended = 1;
+	while ((message = dbus->connection_pop_message(session->connection)) != NULL)
+	{
+		const char* path = dbus->message_get_path(message);
+
+		if (path && strcmp(path, session->handle) == 0
+			&& dbus->message_is_signal(message, SESSION_INTERFACE, "Closed"))
+			session->ended = 1;
+		dbus->message_unref(message);
+	}
+	return session->ended;
 }
 
 const struct darling_screencast_stream* darling_screencast_session_streams(

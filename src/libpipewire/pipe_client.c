@@ -1372,6 +1372,9 @@ int darling_pw_stream_create(const struct darling_pw_stream_config* config,
 	 * Camera portals leave target_id at zero and let that graph choose its
 	 * single stream. */
 	target_id = config->target_id;
+	/* When the user stops the sharing, the stream must not go on with another source, such as a camera. */
+	if (remote && (target_id != 0 || (config->target_object && config->target_object[0] != '\0')))
+		flags |= PW_STREAM_FLAG_DONT_RECONNECT;
 	remote_fd = -1;
 
 	name = config->name ? config->name : "Darling";
