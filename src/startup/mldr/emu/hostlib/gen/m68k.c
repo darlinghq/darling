@@ -21,6 +21,7 @@ static const char strings[] =
 	"m68k_create\0"
 	"m68k_destroy\0"
 	"m68k_fault_address\0"
+	"m68k_instructions\0"
 	"m68k_run\0"
 	"m68k_set_address_bits\0"
 	"m68k_set_stub\0"
@@ -66,13 +67,14 @@ static const struct emu_hl_func funcs[] = {
 	{ 429 /* m68k_create */, 4, 0, 0 },
 	{ 441 /* m68k_destroy */, 7, 0, 1 },
 	{ 454 /* m68k_fault_address */, 8, 1, 0 },
-	{ 473 /* m68k_run */, 9, 1, 0 },
-	{ 482 /* m68k_set_address_bits */, 10, 1, 0 },
-	{ 504 /* m68k_set_stub */, 9, 1, 0 },
-	{ 518 /* m68k_trace_dump */, 7, 1, 0 },
-	{ 534 /* m68k_trace_enabled */, 8, 1, 0 },
-	{ 553 /* m68k_trace_set_lowmem_map */, 11, 1, 0 },
-	{ 579 /* m68k_trace_set_traps */, 11, 1, 0 },
+	{ 473 /* m68k_instructions */, 8, 1, 0 },
+	{ 491 /* m68k_run */, 9, 1, 0 },
+	{ 500 /* m68k_set_address_bits */, 10, 1, 0 },
+	{ 522 /* m68k_set_stub */, 9, 1, 0 },
+	{ 536 /* m68k_trace_dump */, 7, 1, 0 },
+	{ 552 /* m68k_trace_enabled */, 8, 1, 0 },
+	{ 571 /* m68k_trace_set_lowmem_map */, 11, 1, 0 },
+	{ 597 /* m68k_trace_set_traps */, 11, 1, 0 },
 };
 
 const struct emu_hl_library emu_hl_lib_m68k = {

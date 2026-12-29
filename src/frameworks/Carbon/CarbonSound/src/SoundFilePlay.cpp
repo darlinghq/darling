@@ -32,6 +32,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 // Test: tests/src/sound_manager_file_play.c
 
 #include <CarbonSound/Sound.h>
+#include <CarbonCore/InterruptLevel.h>
 #include <CarbonCore/MixedModeCallable.h>
 #include <CoreServices/CoreServices.h>
 
@@ -410,7 +411,12 @@ void run(std::shared_ptr<Play> play, bool callCompletion)
 	// Inside Macintosh: Sound, "Completion Routines": the routine runs when the sound has finished playing, not when
 	// SndStopFilePlay stopped it. A channel that was disposed of is not passed to it.
 	if (callCompletion && !play->stop && !gone && play->completion)
+	{
+		// the routine runs at interrupt level, as a channel's callbacks do (InterruptLevel.h)
+		_CarbonInterruptLevelEnter();
 		InvokeFilePlayCompletionUPP(play->chan, play->completion);
+		_CarbonInterruptLevelLeave();
+	}
 }
 
 // An 'snd ' resource or an AIFF file, and the sample frames of the selection

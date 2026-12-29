@@ -54,7 +54,7 @@ static bool join(char path[PATH_SIZE], const char* root, const char* name, size_
 	return true;
 }
 
-static bool has_arch(const char* path, uint32_t cputype) {
+bool mldr_file_has_arch(const char* path, uint32_t cputype) {
 	uint8_t header[MLDR_FAT_MAX_HEADER];
 	struct mldr_fat_slice slice;
 	struct stat st;
@@ -82,7 +82,7 @@ static bool has_arch(const char* path, uint32_t cputype) {
 const char* mldr_dylinker_path(const struct load_results* lr, const char* name, size_t name_size, uint32_t cputype) {
 	static char path[PATH_SIZE];
 
-	if (lr->dylinker_root && join(path, lr->dylinker_root, name, name_size) && has_arch(path, cputype))
+	if (lr->dylinker_root && join(path, lr->dylinker_root, name, name_size) && mldr_file_has_arch(path, cputype))
 		return path;
 	if (!join(path, lr->root_path ? lr->root_path : "", name, name_size)) {
 		fprintf(stderr, "Dynamic loader path too long\n");

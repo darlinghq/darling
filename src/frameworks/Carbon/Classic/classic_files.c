@@ -12,6 +12,7 @@
 #include <sys/stat.h>
 
 #include "classic_be.h"
+#include "classic_driver.h"
 #include "classic_glue.h"
 #include "classic_late.h"
 #include "classic_toolbox.h"
@@ -19,6 +20,12 @@
 #include "classic_video.h"
 #include "classic_zone.h"
 #include "classic_internal.h"
+
+/* The File Manager host test links without the DRVR subsystem; a full classic launch supplies it. */
+extern int classic_driver_open_named(const uint8_t *, void *, int16_t *, int16_t *) __attribute__((weak));
+extern int classic_driver_has_ref(int16_t) __attribute__((weak));
+extern int16_t classic_driver_close(int16_t) __attribute__((weak));
+extern int16_t classic_driver_dispatch(void *, enum classic_driver_call) __attribute__((weak));
 
 enum {
 	PB_IORESULT = 16, PB_IONAMEPTR = 18, PB_IOVREFNUM = 22, PB_IOREFNUM = 24,
@@ -75,6 +82,8 @@ CLASSIC_LATE(int16_t, PBAllocContigSync, (void *pb), (pb))
 CLASSIC_LATE(int16_t, PBFlushFileSync, (void *pb), (pb))
 CLASSIC_LATE(int16_t, PBCatSearchSync, (void *pb), (pb))
 CLASSIC_LATE(int16_t, HOpenResFile, (int16_t volume, int32_t dir, const void *name, int8_t permission), (volume, dir, name, permission))
+CLASSIC_LATE(int16_t, FSpOpenResFile, (const void *spec, int8_t permission), (spec, permission))
+CLASSIC_LATE_VOID(CloseResFile, (int16_t ref), (ref))
 CLASSIC_LATE_VOID(HCreateResFile, (int16_t volume, int32_t dir, const void *name), (volume, dir, name))
 CLASSIC_LATE(int16_t, FSMakeFSSpec, (int16_t volume, int32_t dir, const void *name, void *spec), (volume, dir, name, spec))
 CLASSIC_LATE(int16_t, FSpOpenDF, (const void *spec, int8_t permission, int16_t *ref), (spec, permission, ref))
@@ -293,11 +302,19 @@ static int16_t named_PBHGetVolSync(void *pb) { return limit_name(PBHGetVolSync, 
 static int16_t serve_PBOpenSync(void *block)
 {
 	uint8_t *pb = block;
-	int16_t ref;
+	int16_t ref, result;
+	const uint8_t *name = (const uint8_t *)(uintptr_t)classic_get32(pb + PB_IONAMEPTR);
 
-	if (classic_sd_open_by_name((const uint8_t *)(uintptr_t)classic_get32(pb + PB_IONAMEPTR), &ref)) {
+	if (classic_sd_open_by_name(name, &ref)) {
 		classic_put16(pb + PB_IOREFNUM, (uint16_t)ref);
 		return finish(pb, 0);
+	}
+	/* Device names begin with a period. A desk accessory's NUL-prefixed resource name reaches OpenDeskAcc instead. */
+	if (name != NULL && name[0] >= 2 && name[1] == '.' && classic_driver_open_named != NULL
+		&& classic_driver_open_named(name, pb, &ref, &result)) {
+		if (result == 0)
+			classic_put16(pb + PB_IOREFNUM, (uint16_t)ref);
+		return finish(pb, result);
 	}
 	return old_style(PBHOpenSync, block, 0);
 }
@@ -668,32 +685,38 @@ int16_t classic_PBCloseWDSync(void *block)
 	return finish(pb, (int16_t)err);
 }
 
-/* PBWrite, PBRead and PBClose: the Sound Driver (reference number -4) takes the synthesizer records (classic_sounddrv.h) and answers no read; any
-   other reference number is an open file of Darling's File Manager. */
-static int driver_ref(const uint8_t *pb)
-{
-	return pb != NULL && classic_sd_is_driver((int16_t)classic_get16(pb + PB_IOREFNUM));
-}
-
+/* PBWrite, PBRead and PBClose: the Sound Driver (reference number -4) takes the synthesizer records (classic_sounddrv.h) and answers no read;
+   an installed resource driver's negative reference number reaches its prime or close routine; other reference numbers are open files. */
 int16_t classic_PBWriteSync(void *block)
 {
-	return driver_ref(block) ? classic_sd_write(block, 0) : PBWriteSync(block);
+	uint8_t *pb = block;
+	int16_t ref = pb != NULL ? (int16_t)classic_get16(pb + PB_IOREFNUM) : 0;
+
+	return classic_sd_is_driver(ref) ? classic_sd_write(block, 0)
+		: classic_driver_has_ref != NULL && classic_driver_has_ref(ref) ? classic_driver_dispatch(block, CLASSIC_DRIVER_WRITE) : PBWriteSync(block);
 }
 
 int16_t classic_PBReadSync(void *block)
 {
-	return driver_ref(block) ? finish(block, READ_ERR) : PBReadSync(block);
+	uint8_t *pb = block;
+	int16_t ref = pb != NULL ? (int16_t)classic_get16(pb + PB_IOREFNUM) : 0;
+
+	return classic_sd_is_driver(ref) ? finish(block, READ_ERR)
+		: classic_driver_has_ref != NULL && classic_driver_has_ref(ref) ? classic_driver_dispatch(block, CLASSIC_DRIVER_READ) : PBReadSync(block);
 }
 
 int16_t classic_PBCloseSync(void *block)
 {
-	return driver_ref(block) ? finish(block, 0) : PBCloseSync(block);
+	uint8_t *pb = block;
+	int16_t ref = pb != NULL ? (int16_t)classic_get16(pb + PB_IOREFNUM) : 0;
+
+	return classic_sd_is_driver(ref) ? finish(block, 0)
+		: classic_driver_has_ref != NULL && classic_driver_has_ref(ref) ? finish(block, classic_driver_close(ref)) : PBCloseSync(block);
 }
 
 /* PBControl, PBStatus and PBKillIO, the Device Manager calls (the reference number of the driver is at the offset of ioRefNum, the call's
-   csCode and csParam after it): the driver of a screen device (its gdRefNum) answers the video driver calls (classic_video.h). Darling has no
-   other drivers, so the answer for any other number is classic_tb_close_driver's: unitEmptyErr for a number that names an empty unit and
-   badUnitErr for any other. */
+   csCode and csParam after it): sound, open resource drivers and screen-device drivers answer in that order. An unoccupied unit gives
+   unitEmptyErr and a number outside the unit table gives badUnitErr through classic_tb_close_driver. */
 enum { DEVICE_CONTROL, DEVICE_STATUS, DEVICE_KILL_IO };
 
 static int16_t device_call(void *block, int kind)
@@ -706,6 +729,9 @@ static int16_t device_call(void *block, int kind)
 	ref = (int16_t)classic_get16(pb + PB_IOREFNUM);
 	if (classic_sd_is_driver(ref))
 		return kind == DEVICE_STATUS ? classic_sd_status(pb) : kind == DEVICE_KILL_IO ? classic_sd_kill(pb) : classic_sd_control(pb);
+	if (classic_driver_has_ref != NULL && classic_driver_has_ref(ref))
+		return classic_driver_dispatch(pb, kind == DEVICE_STATUS ? CLASSIC_DRIVER_STATUS
+			: kind == DEVICE_KILL_IO ? CLASSIC_DRIVER_KILL_IO : CLASSIC_DRIVER_CONTROL);
 	if (classic_video_driver_call(kind == DEVICE_STATUS, ref, kind == DEVICE_KILL_IO ? PB_KILL_IO_CODE : (int16_t)classic_get16(pb + PB_CSCODE),
 		pb + PB_CSPARAM, &err))
 		return finish(pb, err);
@@ -782,7 +808,7 @@ int16_t classic_OpenRFPerm(const void *name, int16_t vref, uint8_t permission)
 		LMSetResErr(err);
 		return -1;
 	}
-	return HOpenResFile(vol, dir, name, (int8_t)permission);
+	return classic_HOpenResFile(vol, dir, name, (int8_t)permission);
 }
 
 int16_t classic_OpenResFile(const void *name)
@@ -836,7 +862,10 @@ ASYNC(PBRead, classic_PBReadSync)
 ASYNC(PBClose, classic_PBCloseSync)
 int16_t classic_PBWriteAsync(void *pb)
 {
-	return driver_ref(pb) ? classic_sd_write(pb, 1) : async(classic_PBWriteSync, pb);
+	uint8_t *block = pb;
+	int16_t ref = block != NULL ? (int16_t)classic_get16(block + PB_IOREFNUM) : 0;
+
+	return classic_sd_is_driver(ref) ? classic_sd_write(pb, 1) : async(classic_PBWriteSync, pb);
 }
 ASYNC(PBSetFPos, PBSetFPosSync)
 ASYNC(PBGetFPos, PBGetFPosSync)
@@ -990,20 +1019,52 @@ static int16_t read_at(int16_t ref, uint32_t offset, void *buf, int32_t count)
 }
 
 /* TopMapHndl, the handle to the resource map of the most recently opened resource file (Inside Macintosh volume I, "The Resource Manager", and More
-   Macintosh Toolbox, "Resource Manager", the resource map): at the start that is the application's own file. The map is the one the file has, after
-   the copy of the resource header the map begins with, and with the two fields that only the map in memory has filled in: the handle to the next
-   map (none) and the file's reference number. A program may read the map to find its resources in the file and then read them from the file
-   itself, with Read on the reference number. The block is a copy that Darling's Resource Manager does not use, and the global stays on the
-   application's map (GUESS RM5). Only for a heap that is the classic layer's zone, where the program reaches the handle. */
-void classic_files_publish_top_map(struct classic_zone *zone, const struct classic_glue_env *env, int16_t ref)
+   Macintosh Toolbox, "Resource Manager", the resource map). Each map in memory has the handle to the next one, so that the maps form a chain from the
+   newest file to the application's own, and each has its file's reference number: a program finds the map of a file it opened by walking the chain.
+   The map is the one the file has, after the copy of the resource header it begins with, with those two fields filled in. The blocks are copies that
+   Darling's Resource Manager does not use: changes to the resources do not show in them (GUESS RM5). Only for a heap that is the classic layer's
+   zone, where the program reaches the handles. */
+enum { MAP_NEXT = 16, MAP_REF = 20, MAP_FIXED = 22, MAX_MAPS = 64 };
+
+static struct {
+	struct classic_zone *zone;
+	const struct classic_glue_env *env;
+	struct { int16_t ref; uint32_t handle; int32_t length; } map[MAX_MAPS];
+	int n;
+} top_maps;
+
+/* The block of a map, or NULL: a program can write the chain's handles and dispose of the blocks, so a handle is followed only if it is one of
+   the zone's with room for the map's fixed fields */
+static uint8_t *map_block(uint32_t handle)
+{
+	if (classic_zone_handle_size(top_maps.zone, handle) < MAP_FIXED)
+		return NULL;
+	return cg_host(top_maps.env, classic_zone_deref(top_maps.zone, handle));
+}
+
+/* The low memory global, or NULL */
+static uint8_t *top_map_global(void)
 {
 	struct classic_error err = { 0 };
-	uint8_t header[16], *block, *low;
-	uint32_t map_at, map_len, h, at;
-	int32_t eof = 0;
+	uint8_t *low = cg_host(top_maps.env, top_maps.env->lowmem);
+	uint32_t at;
 
-	if (zone == NULL || env == NULL || ref <= 0 || (low = cg_host(env, env->lowmem)) == NULL)
+	return low != NULL && classic_lowmem_address("TopMapHndl", 4, &at, &err) == CLASSIC_OK ? low + at : NULL;
+}
+
+/* Puts the map of a newly opened file at the head of the chain; a file that is open already keeps its place */
+static void top_map_opened(int16_t ref)
+{
+	uint8_t header[16], *block, *top;
+	uint32_t map_at, map_len, h;
+	int32_t eof = 0;
+	int i;
+
+	if (top_maps.zone == NULL || ref <= 0 || top_maps.n == MAX_MAPS || (top = top_map_global()) == NULL)
 		return;
+	for (i = 0; i < top_maps.n; i++)
+		if (top_maps.map[i].ref == ref)
+			return;
 	if (read_at(ref, 0, header, sizeof header) != 0 || GetEOF(ref, &eof) != 0)
 		goto rewind;
 	map_at = classic_get32(header + 4);
@@ -1011,21 +1072,93 @@ void classic_files_publish_top_map(struct classic_zone *zone, const struct class
 	/* the map's fixed part is 28 bytes, then the type list; all of it inside the fork */
 	if (map_len < 28 || map_at > (uint32_t)eof || map_len > (uint32_t)eof - map_at)
 		goto rewind;
-	if ((h = classic_zone_new_handle(zone, (int32_t)map_len, 1)) == 0)
+	if ((h = classic_zone_new_handle(top_maps.zone, (int32_t)map_len, 1)) == 0)
 		goto rewind;
-	block = cg_host(env, classic_zone_deref(zone, h));
-	if (read_at(ref, map_at, block, (int32_t)map_len) != 0) {
-		classic_zone_dispose_handle(zone, h);
+	block = map_block(h);
+	if (block == NULL || read_at(ref, map_at, block, (int32_t)map_len) != 0) {
+		classic_zone_dispose_handle(top_maps.zone, h);
 		goto rewind;
 	}
 	memcpy(block, header, sizeof header);
-	classic_put32(block + 16, 0);
-	classic_put16(block + 20, (uint16_t)ref);
-	if (classic_lowmem_address("TopMapHndl", 4, &at, &err) == CLASSIC_OK)
-		classic_put32(low + at, h);
+	memcpy(block + MAP_NEXT, top, 4);
+	classic_put16(block + MAP_REF, (uint16_t)ref);
+	classic_put32(top, h);
+	top_maps.map[top_maps.n].ref = ref;
+	top_maps.map[top_maps.n].length = (int32_t)map_len;
+	top_maps.map[top_maps.n++].handle = h;
 rewind:
 	/* the program finds the mark where a newly opened path has it */
 	SetFPos(ref, FS_FROM_START, 0);
+}
+
+/* Takes the map of a file that is being closed out of the chain */
+static void top_map_closed(int16_t ref)
+{
+	uint8_t *top, *link, *block, *own;
+	uint32_t h, at;
+	int i, k;
+
+	if (top_maps.zone == NULL || (top = top_map_global()) == NULL)
+		return;
+	for (i = 0; i < top_maps.n && top_maps.map[i].ref != ref; i++)
+		;
+	if (i == top_maps.n)
+		return;
+	h = top_maps.map[i].handle;
+	/* still the block made here: the program may have disposed of it, and the handle may serve something else by now */
+	own = classic_zone_handle_size(top_maps.zone, h) == top_maps.map[i].length ? map_block(h) : NULL;
+	if (own != NULL && classic_get16(own + MAP_REF) != (uint16_t)ref)
+		own = NULL;
+	if (own != NULL) {
+		link = top;
+		for (k = 0; k < MAX_MAPS && link != NULL; k++) {
+			at = classic_get32(link);
+			if (at == h) {
+				memcpy(link, own + MAP_NEXT, 4);
+				break;
+			}
+			block = at != 0 ? map_block(at) : NULL;
+			link = block != NULL ? block + MAP_NEXT : NULL;
+		}
+		classic_zone_dispose_handle(top_maps.zone, h);
+	}
+	top_maps.map[i] = top_maps.map[--top_maps.n];
+}
+
+/* Starts the chain with the application's file */
+void classic_files_publish_top_map(struct classic_zone *zone, const struct classic_glue_env *env, int16_t ref)
+{
+	uint8_t *top;
+
+	top_maps.zone = env != NULL ? zone : NULL;
+	top_maps.env = env;
+	top_maps.n = 0;
+	if (top_maps.zone == NULL || (top = top_map_global()) == NULL)
+		return;
+	classic_put32(top, 0);
+	top_map_opened(ref);
+}
+
+int16_t classic_HOpenResFile(int16_t volume, int32_t dir, const void *name, int8_t permission)
+{
+	int16_t ref = HOpenResFile(volume, dir, name, permission);
+
+	top_map_opened(ref);
+	return ref;
+}
+
+int16_t classic_FSpOpenResFile(const void *spec, int8_t permission)
+{
+	int16_t ref = FSpOpenResFile(spec, permission);
+
+	top_map_opened(ref);
+	return ref;
+}
+
+void classic_CloseResFile(int16_t ref)
+{
+	top_map_closed(ref);
+	CloseResFile(ref);
 }
 
 /* Reads length bytes of the data fork of the file a specification names, from offset (GUESS C153): length 0 is to the end of the fork. A range

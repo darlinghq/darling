@@ -7,6 +7,7 @@
 #include "emu_dlsym32.h"
 #include "emu_elfcalls32.h"
 #include "emu_guest_alloc32.h"
+#include "emu_lowheap32.h"
 #include "emu_syscall_shared.h"
 #include <errno.h>
 #include <fcntl.h>
@@ -183,6 +184,10 @@ static long sys_mmap2(struct emu_i386_state* st, const uint32_t a[6])
 static long sys_munmap(struct emu_i386_state* st, const uint32_t a[6])
 {
 	(void)st;
+	// Before the call, as in sys_mremap: a host page larger than the guest's may stay mapped for its other pieces. Give
+	// it back the write access that the backend took away to watch its code.
+	if (guest_range_ok(a[0], a[1]))
+		emu_prepare_mremap_code_range(a[0], a[1]);
 	long r = emu_guest32_munmap(emu_guest32_default(), a[0], a[1]);
 	if (r == 0) {
 		emu_protect_code_range(a[0], a[1], PROT_NONE);
@@ -564,6 +569,14 @@ static long sys_poll(struct emu_i386_state* st, const uint32_t a[6])
 	return emu_guest_host_syscall(SYS_ppoll, a[0], a[1], ms >= 0 ? HPTR(&hts) : 0, 0, 0, 0);
 }
 
+// ppoll() and pselect6() leave the time that is left in their timeout
+static void timespec_left_out(uint32_t guest, const struct timespec* left)
+{
+	struct i386_timespec gts;
+	if (guest && emu_timespec_host_to_i386(left, &gts) == 0)
+		(void)copy_out(guest, &gts, sizeof(gts));
+}
+
 static long sys_ppoll(struct emu_i386_state* st, const uint32_t a[6])
 {
 	(void)st;
@@ -586,10 +599,14 @@ static long sys_ppoll(struct emu_i386_state* st, const uint32_t a[6])
 		long rc = copy_in(&wait, a[3], sizeof(wait));
 		if (rc != 0)
 			return rc;
-		return emu_guest_masked_wait(SYS_ppoll, (long[6]){ a[0], a[1], a[2] ? HPTR(&hts) : 0, HPTR(&host_mask), 8, 0 },
+		rc = emu_guest_masked_wait(SYS_ppoll, (long[6]){ a[0], a[1], a[2] ? HPTR(&hts) : 0, HPTR(&host_mask), 8, 0 },
 			wait, &host_mask);
+		timespec_left_out(a[2], &hts);
+		return rc;
 	}
-	return emu_guest_host_syscall(SYS_ppoll, a[0], a[1], a[2] ? HPTR(&hts) : 0, 0, 0, 0);
+	long r = emu_guest_host_syscall(SYS_ppoll, a[0], a[1], a[2] ? HPTR(&hts) : 0, 0, 0, 0);
+	timespec_left_out(a[2], &hts);
+	return r;
 }
 
 static long sys_select(struct emu_i386_state* st, const uint32_t a[6])
@@ -675,6 +692,8 @@ static long sys_select(struct emu_i386_state* st, const uint32_t a[6])
 		if (emu_timeval_host_to_i386(&htv, &gtv) == 0)
 			(void)copy_out(a[4], &gtv, sizeof(gtv));
 	}
+	if (is_pselect && (r >= 0 || r == -EINTR))
+		timespec_left_out(a[4], &hts);
 out:
 	if (sets != stack_sets)
 		free(sets);
@@ -905,6 +924,18 @@ static long sys_faccessat(struct emu_i386_state* st, const uint32_t a[6])
 	(void)st;
 	long rc = check_guest_str(a[1]);
 	return rc != 0 ? rc : emu_host_syscall(SYS_faccessat, (int32_t)a[0], a[1], (int32_t)a[2], 0, 0, 0);
+}
+
+#ifndef SYS_faccessat2
+#define SYS_faccessat2 439
+#endif
+
+// The AT_* flag values are the same on i386 and the host.
+static long sys_faccessat2(struct emu_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	long rc = check_guest_str(a[1]);
+	return rc != 0 ? rc : emu_host_syscall(SYS_faccessat2, (int32_t)a[0], a[1], (int32_t)a[2], (int32_t)a[3], 0, 0);
 }
 
 static long sys_readlinkat(struct emu_i386_state* st, const uint32_t a[6])
@@ -1308,6 +1339,24 @@ static long sys_ioctl_ifconf(int fd, uint32_t guest_addr)
 	}
 }
 
+// PAGEMAP_SCAN (Linux 6.7), which libsystem_kernel's madvise() uses to find the pages that are not huge. Its argument
+// is the same for every program: 12 64-bit words, three of them addresses (the range to scan and the array of
+// regions, 24 bytes each), which have to lie below 4 GiB. A PowerPC program stores them little-endian already.
+#define EMU_PAGEMAP_SCAN 0xc0606610u // _IOWR('f', 16, struct pm_scan_arg)
+
+static long sys_ioctl_pagemap_scan(int32_t fd, uint32_t guest)
+{
+	uint64_t arg[12];
+	long rc = copy_in(arg, guest, sizeof(arg));
+	if (rc != 0)
+		return rc;
+	const uint64_t start = arg[2], end = arg[3], vec = arg[5], vec_len = arg[6];
+	if (start > EMU_GUEST32_TOP || end > EMU_GUEST32_TOP ||
+		(vec != 0 && (vec > EMU_GUEST32_TOP || vec_len > (EMU_GUEST32_TOP - vec) / 24u)))
+		return -EFAULT;
+	return emu_guest_host_syscall(SYS_ioctl, fd, EMU_PAGEMAP_SCAN, guest, 0, 0, 0);
+}
+
 // The terminal, descriptor and network ioctls. Fixed-size ones whose bytes match on both ABIs are checked
 // to lie below 4 GiB and passed through; ifreq/ifconf convert between 32-byte i386 and 40-byte host struct ifreq.
 static long sys_ioctl(struct emu_i386_state* st, const uint32_t a[6])
@@ -1346,6 +1395,8 @@ static long sys_ioctl(struct emu_i386_state* st, const uint32_t a[6])
 	case 0x8903: // FIOGETOWN
 		size = 4; // an int
 		break;
+	case EMU_PAGEMAP_SCAN:
+		return sys_ioctl_pagemap_scan((int32_t)a[0], a[2]);
 	case 0x8912: // SIOCGIFCONF
 		return sys_ioctl_ifconf((int32_t)a[0], a[2]);
 	case 0x8913: // SIOCGIFFLAGS
@@ -1766,6 +1817,33 @@ static long sys_tgkill(struct emu_i386_state* st, const uint32_t a[6])
 	return emu_host_syscall(SYS_tgkill, (int32_t)a[0], (int32_t)a[1], (int32_t)a[2], 0, 0, 0);
 }
 
+// The guest's siginfo_t holds 32-bit fields. A process may only queue one with a negative si_code for another process, or
+// any for itself: the fields are those of kill() and sigqueue(), or of a child's status.
+static long sys_rt_sigqueueinfo(struct emu_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	struct i386_siginfo ginfo;
+	long rc = copy_in(&ginfo, a[2], sizeof(ginfo));
+	if (rc != 0)
+		return rc;
+	siginfo_t hinfo;
+	memset(&hinfo, 0, sizeof(hinfo));
+	hinfo.si_signo = (int32_t)a[1];
+	hinfo.si_errno = ginfo.si_errno;
+	hinfo.si_code = ginfo.si_code;
+	const int32_t* f = ginfo.sifields;
+	hinfo.si_pid = f[0];
+	hinfo.si_uid = (uint32_t)f[1];
+	if (ginfo.si_code < 0)
+		hinfo.si_value.sival_ptr = (void*)(uintptr_t)(uint32_t)f[2];
+	else if ((int32_t)a[1] == SIGCHLD) {
+		hinfo.si_status = f[2];
+		hinfo.si_utime = f[3];
+		hinfo.si_stime = f[4];
+	}
+	return emu_host_syscall(SYS_rt_sigqueueinfo, (int32_t)a[0], (int32_t)a[1], HPTR(&hinfo), 0, 0, 0);
+}
+
 static long sys_rt_sigtimedwait(struct emu_i386_state* st, const uint32_t a[6])
 {
 	(void)st;
@@ -1898,7 +1976,7 @@ static long sys_fork(struct emu_i386_state* st, const uint32_t a[6])
 	(void)st;
 	(void)a;
 	emu_elfcalls32_fork_lock();
-	emu_guest32_fork_lock();
+	emu_lowheap32_fork_lock();
 	emu_elfcalls_fork_lock();
 	pid_t pid = fork();
 	int saved = errno;
@@ -1906,7 +1984,7 @@ static long sys_fork(struct emu_i386_state* st, const uint32_t a[6])
 	if (is_child)
 		emu_signals_after_fork_child();
 	emu_elfcalls_fork_unlock(is_child);
-	emu_guest32_fork_unlock(is_child);
+	emu_lowheap32_fork_unlock(is_child);
 	if (is_child)
 		emu_elfcalls32_fork_reset_child();
 	else
@@ -2419,6 +2497,7 @@ static const struct sys32_entry g_table[EMU_SYSCALL32_MAX] = {
 	CUSTOM(42, "pipe", sys_pipe),
 	DIRECT(60, "umask", SYS_umask),
 	CUSTOM(63, "dup2", sys_dup2),
+	DIRECT(61, "chroot", SYS_chroot),
 	DIRECT(64, "getppid", SYS_getppid),
 	CUSTOM(65, "getpgrp", sys_pgrp_prio),
 	DIRECT(66, "setsid", SYS_setsid),
@@ -2427,6 +2506,7 @@ static const struct sys32_entry g_table[EMU_SYSCALL32_MAX] = {
 	CUSTOM(78, "gettimeofday", sys_gettimeofday),
 	CUSTOM(83, "symlink", sys_symlink),
 	CUSTOM(85, "readlink", sys_readlink),
+	DIRECT(74, "sethostname", SYS_sethostname),
 	DIRECT(94, "fchmod", SYS_fchmod),
 	CUSTOM(96, "getpriority", sys_pgrp_prio),
 	CUSTOM(97, "setpriority", sys_pgrp_prio),
@@ -2435,6 +2515,7 @@ static const struct sys32_entry g_table[EMU_SYSCALL32_MAX] = {
 	CUSTOM(116, "sysinfo", sys_sysinfo),
 	DIRECT(118, "fsync", SYS_fsync),
 	CUSTOM(132, "getpgid", sys_pgrp_prio),
+	DIRECT(121, "setdomainname", SYS_setdomainname),
 	DIRECT(133, "fchdir", SYS_fchdir),
 	CUSTOM(136, "personality", sys_personality),
 	CUSTOM(140, "_llseek", sys_llseek),
@@ -2535,7 +2616,12 @@ static const struct sys32_entry g_table[EMU_SYSCALL32_MAX] = {
 	DIRECT(344, "syncfs", SYS_syncfs),
 	CUSTOM(353, "renameat2", sys_renameat),
 	CUSTOM(437, "openat2", sys_openat2),
+	CUSTOM(439, "faccessat2", sys_faccessat2),
 	DIRECT_BUF(355, "getrandom", SYS_getrandom, 0, 1),
+	// backs anonymous shared memory (MAP_SHARED | MAP_ANON); the name is a string, the flags are the same
+	DIRECT(356, "memfd_create", SYS_memfd_create),
+	// ptrace() waits for a tracee that is not its child on the pidfd
+	DIRECT(434, "pidfd_open", SYS_pidfd_open),
 
 	CUSTOM(45, "brk", sys_brk),
 	CUSTOM(91, "munmap", sys_munmap),
@@ -2566,6 +2652,7 @@ static const struct sys32_entry g_table[EMU_SYSCALL32_MAX] = {
 	CUSTOM(175, "rt_sigprocmask", sys_rt_sigprocmask),
 	CUSTOM(176, "rt_sigpending", sys_rt_sigpending),
 	CUSTOM(177, "rt_sigtimedwait", sys_rt_sigtimedwait),
+	CUSTOM(178, "rt_sigqueueinfo", sys_rt_sigqueueinfo),
 	CUSTOM(179, "rt_sigsuspend", sys_rt_sigsuspend),
 	CUSTOM(186, "sigaltstack", sys_sigaltstack),
 	CUSTOM(270, "tgkill", sys_tgkill),

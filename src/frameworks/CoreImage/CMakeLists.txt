@@ -16,6 +16,7 @@ include_directories(third_party/qrcodegen)
 
 set(CoreImage_sources
         src/CoreImage.m
+        src/CIRAWFilter.m
         third_party/qrcodegen/qrcodegen.c
         src/CIColorMatrix.m
         src/CIColorInvert.m
@@ -383,6 +384,7 @@ set(CoreImage_sources
         src/CIBlendWithBlueMask.m
         src/CIBlendWithAlphaMask.m
         src/CIImage.m
+        src/CIImageNode.m
         src/CIReedSolomon.m
         src/CIStretch.m
         src/CIGammaAdjust.m
@@ -502,4 +504,19 @@ if (DARLING_PPC AND COMPONENT_gui)
         coreimage_iio_ppc_mirror_target coregraphics_ppc_mirror_target onyx2d_ppc_mirror_target
         cf_ppc_mirror foundation_ppc_mirror_target)
     darling_ppc_merge(CoreImage CoreImage)
+endif ()
+
+if (ENABLE_TESTS)
+	set(DARLING_TEST_RUNNER "darling;exec" CACHE STRING
+		"Command list used to execute Darwin regression programs")
+	foreach (arch IN ITEMS x86_64 i386)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif ()
+		set(test coreimage_detector_constants_${arch})
+		add_darling_executable(${test} ARCHS ${arch} SOURCES ${CMAKE_SOURCE_DIR}/tests/src/coreimage_detector_constants.m)
+		target_link_libraries(${test} objc Foundation CoreImage)
+		add_test(NAME ${test} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${test}>)
+		set_tests_properties(${test} PROPERTIES TIMEOUT 90)
+	endforeach ()
 endif ()

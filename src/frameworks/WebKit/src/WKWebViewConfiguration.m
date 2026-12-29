@@ -25,15 +25,19 @@
 
 @implementation WKWebViewConfiguration {
     NSMutableDictionary<NSString *, id <WKURLSchemeHandler>> *_schemeHandlers;
+    BOOL _allowUniversalAccess;
 }
 
 @synthesize processPool = _processPool;
 @synthesize preferences = _preferences;
 @synthesize userContentController = _userContentController;
 @synthesize websiteDataStore = _websiteDataStore;
+@synthesize defaultWebpagePreferences = _defaultWebpagePreferences;
 @synthesize suppressesIncrementalRendering = _suppressesIncrementalRendering;
 @synthesize applicationNameForUserAgent = _applicationNameForUserAgent;
 @synthesize allowsAirPlayForMediaPlayback = _allowsAirPlayForMediaPlayback;
+@synthesize allowsInlineMediaPlayback = _allowsInlineMediaPlayback;
+@synthesize allowsPictureInPictureMediaPlayback = _allowsPictureInPictureMediaPlayback;
 @synthesize mediaTypesRequiringUserActionForPlayback = _mediaTypesRequiringUserActionForPlayback;
 @synthesize limitsNavigationsToAppBoundDomains = _limitsNavigationsToAppBoundDomains;
 
@@ -43,6 +47,8 @@
         _preferences = [WKPreferences new];
         _userContentController = [WKUserContentController new];
         _websiteDataStore = [WKWebsiteDataStore defaultDataStore];
+        _defaultWebpagePreferences = [WKWebpagePreferences new];
+        _allowsPictureInPictureMediaPlayback = YES;
         _schemeHandlers = [NSMutableDictionary new];
     }
     return self;
@@ -55,12 +61,16 @@
     copy.preferences = _preferences;
     copy.userContentController = _userContentController;
     copy.websiteDataStore = _websiteDataStore;
+    copy.defaultWebpagePreferences = _defaultWebpagePreferences;
     copy.suppressesIncrementalRendering = _suppressesIncrementalRendering;
     copy.applicationNameForUserAgent = _applicationNameForUserAgent;
     copy.allowsAirPlayForMediaPlayback = _allowsAirPlayForMediaPlayback;
+    copy.allowsInlineMediaPlayback = _allowsInlineMediaPlayback;
+    copy.allowsPictureInPictureMediaPlayback = _allowsPictureInPictureMediaPlayback;
     copy.mediaTypesRequiringUserActionForPlayback = _mediaTypesRequiringUserActionForPlayback;
     copy.limitsNavigationsToAppBoundDomains = _limitsNavigationsToAppBoundDomains;
     [copy->_schemeHandlers addEntriesFromDictionary:_schemeHandlers];
+    copy->_allowUniversalAccess = _allowUniversalAccess;
     return copy;
 }
 
@@ -77,6 +87,11 @@
     return _schemeHandlers[[urlScheme lowercaseString]];
 }
 
+// Programs reach this by key-value coding, as "allowUniversalAccessFromFileURLs"; on macOS
+// only the underscored accessors exist. The value is only stored: the renderer is not told.
+- (BOOL)_allowUniversalAccessFromFileURLs { return _allowUniversalAccess; }
+- (void)_setAllowUniversalAccessFromFileURLs:(BOOL)flag { _allowUniversalAccess = flag; }
+
 WK_FORWARD_UNIMPLEMENTED_SELECTORS
 
 @end
@@ -90,7 +105,7 @@ WK_FORWARD_UNIMPLEMENTED_SELECTORS
 #import <objc/runtime.h>
 
 static char kProcessPool, kPreferences, kContentController, kDataStore, kSchemeHandlers, kApplicationName,
-    kSuppresses, kAirPlay, kMediaTypes, kAppBound;
+    kSuppresses, kAirPlay, kMediaTypes, kAppBound, kUniversalAccess;
 
 #define WKR_SET(key, value, policy) objc_setAssociatedObject(self, &(key), (value), (policy))
 #define WKR_SET_NUMBER(key, number) WKR_SET(key, (number), OBJC_ASSOCIATION_RETAIN_NONATOMIC)
@@ -128,6 +143,10 @@ static char kProcessPool, kPreferences, kContentController, kDataStore, kSchemeH
 - (BOOL)limitsNavigationsToAppBoundDomains { return [WKR_GET(kAppBound) boolValue]; }
 - (void)setLimitsNavigationsToAppBoundDomains:(BOOL)flag { WKR_SET_NUMBER(kAppBound, [NSNumber numberWithBool:flag]); }
 
+// Only stored, see above.
+- (BOOL)_allowUniversalAccessFromFileURLs { return [WKR_GET(kUniversalAccess) boolValue]; }
+- (void)_setAllowUniversalAccessFromFileURLs:(BOOL)flag { WKR_SET_NUMBER(kUniversalAccess, [NSNumber numberWithBool:flag]); }
+
 // A copy refers to the same process pool, preferences, content controller and data store.
 - (id)copyWithZone:(NSZone *)zone {
     WKWebViewConfiguration *copy = [[[self class] allocWithZone:zone] init];
@@ -141,6 +160,7 @@ static char kProcessPool, kPreferences, kContentController, kDataStore, kSchemeH
     [copy setMediaTypesRequiringUserActionForPlayback:[self mediaTypesRequiringUserActionForPlayback]];
     [copy setLimitsNavigationsToAppBoundDomains:[self limitsNavigationsToAppBoundDomains]];
     [objc_getAssociatedObject(copy, &kSchemeHandlers) addEntriesFromDictionary:WKR_GET(kSchemeHandlers)];
+    [copy _setAllowUniversalAccessFromFileURLs:[self _allowUniversalAccessFromFileURLs]];
     return copy;
 }
 

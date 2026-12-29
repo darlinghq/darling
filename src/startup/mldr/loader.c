@@ -630,12 +630,6 @@ void FUNCTION_NAME(int fd, bool expect_dylinker, struct load_results* lr)
 			exit(1);
 		}
 		lr->cputype = header.cputype;
-#if DARLING_EMU_GUEST_ARM64
-		if (lr->emulated_arm64 && (header.cpusubtype & ~CPU_SUBTYPE_MASK) == CPU_SUBTYPE_ARM64E) {
-			fputs("mldr: the ARM64 backend does not yet support arm64e guests\n", stderr);
-			exit(1);
-		}
-#endif
 		setup_space(lr, true);
 #elif defined(GEN_32BIT)
 #if DARLING_EMU_GUEST32
@@ -945,7 +939,9 @@ no_slide:;
 					// 1. Map the file-backed portion of the segment
 					if (seg->filesize > 0)
 					{
-						rv = LOADER_MMAP((void*)seg_addr, seg->filesize, useprot,
+						// Whole host pages: past filesize the last one is the segment's too (zeroed below), and the guest
+						// allocator takes what was not asked for as unused.
+						rv = LOADER_MMAP((void*)seg_addr, mldr_page_roundup(seg->filesize, host_ps), useprot,
 								MAP_FIXED_NOREPLACE | MAP_PRIVATE, fd, file_offset);
 						if (rv == (void*)MAP_FAILED)
 						{

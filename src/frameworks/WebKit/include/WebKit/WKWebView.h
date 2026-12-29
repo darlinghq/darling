@@ -12,7 +12,7 @@
 #import <WebKit/WKWebViewConfiguration.h>
 #import <Security/Security.h>
 
-@class WKBackForwardList, WKBackForwardListItem;
+@class WKBackForwardList, WKBackForwardListItem, WKFrameInfo;
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -22,6 +22,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nullable, nonatomic, weak) id <WKNavigationDelegate> navigationDelegate;
 @property (nullable, nonatomic, weak) id <WKUIDelegate> UIDelegate;
 @property (nonatomic, readonly, strong) WKBackForwardList *backForwardList;
+
++ (BOOL)handlesURLScheme:(NSString *)urlScheme;
 
 - (instancetype)initWithFrame:(NSRect)frame configuration:(WKWebViewConfiguration *)configuration NS_DESIGNATED_INITIALIZER;
 - (nullable instancetype)initWithCoder:(NSCoder *)coder NS_DESIGNATED_INITIALIZER;
@@ -48,6 +50,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)stopLoading;
 
 - (void)evaluateJavaScript:(NSString *)javaScriptString completionHandler:(void (^ _Nullable)(id _Nullable, NSError * _Nullable error))completionHandler;
+- (void)evaluateJavaScript:(NSString *)javaScriptString inFrame:(nullable WKFrameInfo *)frame inContentWorld:(WKContentWorld *)contentWorld completionHandler:(void (^ _Nullable)(id _Nullable, NSError * _Nullable error))completionHandler;
 
 @property (nonatomic) BOOL allowsBackForwardNavigationGestures;
 @property (nullable, nonatomic, copy) NSString *customUserAgent;

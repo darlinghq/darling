@@ -24,6 +24,8 @@
 #import <AppKit/NSTextView.h>
 #import <CoreFoundation/CoreFoundation.h>
 #import <UIFoundation/NSLayoutManagerAdditions.h>
+#import "NSGlyphSequence.h"
+#import "NSLayoutManager-Private.h"
 #import <objc/runtime.h>
 
 static const char limitsSuspiciousKey;
@@ -106,6 +108,9 @@ static const char limitsSuspiciousKey;
     if (![self isValidGlyphIndex: glyphIndex])
         return (NSGlyphProperty) 0;
     unichar character = [[[self textStorage] string] characterAtIndex: glyphIndex];
+    _UIFGlyphSequence *sequence = [self _glyphSequenceAtCharacterIndex: glyphIndex];
+    if ((sequence != nil && glyphIndex > sequence->_range.location) || CFStringIsSurrogateLowCharacter(character))
+        return NSGlyphPropertyNull;
     if ([[NSCharacterSet controlCharacterSet] characterIsMember: character] ||
         [[NSCharacterSet newlineCharacterSet] characterIsMember: character])
         return NSGlyphPropertyControlCharacter;
@@ -181,7 +186,8 @@ static const char limitsSuspiciousKey;
     NSUInteger count = 0;
     for (NSUInteger index = line.location; index < NSMaxRange(line); index++, count++) {
         if (positions != NULL)
-            positions[count] = [self locationForGlyphAtIndex: index].x;
+            positions[count] = [self lineFragmentRectForGlyphAtIndex: index effectiveRange: NULL].origin.x +
+                               [self locationForGlyphAtIndex: index].x;
         if (characterIndexes != NULL)
             characterIndexes[count] = index;
     }

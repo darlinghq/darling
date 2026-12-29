@@ -13,6 +13,7 @@ add_framework(ShareSheet
         src/UIActivityViewController.m
         src/UIDocumentInteractionController.m
         src/UIActivityCollaborationModeRestriction.m
+        src/UIActivityItemCustomization.m
     DEPENDENCIES
         UIKitCore
         UIKitMacHelper

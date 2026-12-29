@@ -19,6 +19,7 @@
 # screen=none says the call does not draw and does not read or write the pixels of the screen or of a port (a Palette Manager call that only
 # reads or sets the entries of a palette or its usage): the classic screen is not synchronised around it, which would compare the whole screen
 # with the program's writes before the call and copy it after.
+# idle=neutral says the call only asks or converts, so that a program which calls it between its polls for events is still waiting.
 # sign=ok says the Darling function spells an integer of the same width with the other signedness than the classic type (a Carbon menu item
 # index is unsigned where Inside Macintosh's INTEGER is signed); the bits are the same, and the check does not assert the signedness.
 # status=ok says the Darling function returns the 32-bit OSStatus of Carbon's header where the trap has the 16-bit OSErr (SetDialogDefaultItem): Toolbox error codes
@@ -55,8 +56,8 @@ ClosePort	darling		fn=classic_ClosePort ptrs=none
 OpenCPort	darling	QuickDraw shadow CGrafPort in caller storage (task T1a)	fn=classic_OpenCPort ptrs=none
 InitCPort	darling		fn=classic_InitCPort ptrs=none
 CloseCPort	darling		fn=classic_CloseCPort ptrs=none
-SetPort	darling		fn=classic_SetPort ptrs=none screen=none
-GetPort	darling		fn=classic_GetPort screen=none
+SetPort	darling		fn=classic_SetPort ptrs=none screen=none idle=neutral
+GetPort	darling		fn=classic_GetPort screen=none idle=neutral
 PortSize	darling	QuickDraw port geometry over Darling's QD
 MovePortTo	darling
 SetOrigin	darling
@@ -95,8 +96,8 @@ ReleaseResource	darling		fn=classic_ReleaseResource fn24=classic24_ReleaseResour
 ResError	darling		screen=none
 PBHCreateSync	darling	File Manager over Darling's FileManagerHFS.cpp	fn=classic_PBHCreateSync ptrs=ioNamePtr
 PBHOpenSync	darling		fn=classic_PBHOpenSync ptrs=ioNamePtr,ioBuffer
-PBWriteSync	darling	the Sound Driver (reference number -4) takes synthesizer records, any other reference number is a file (classic_sounddrv.h)	fn=classic_PBWriteSync ptrs=ioNamePtr,ioBuffer
-PBCloseSync	darling		fn=classic_PBCloseSync ptrs=ioNamePtr
+PBWriteSync	darling	the Sound Driver takes synthesizer records, an open resource driver takes a prime call and other reference numbers are files	fn=classic_PBWriteSync ptrs=ioNamePtr,ioBuffer
+PBCloseSync	darling	closes an open resource driver or file	fn=classic_PBCloseSync ptrs=ioNamePtr
 SysBeep	darling	over Darling's SoundManager
 SndNewChannel	darling	the Sound Manager's channels over Darling's CarbonSound; the completion routine of the channel is a 68k routine called back through a thunk	procs=userroutinep
 SndDisposeChannel	darling		ptrs=none
@@ -113,6 +114,14 @@ SndStopFilePlay	darling		ptrs=none
 SndControl	darling		ptrs=none
 SndAddModifier	darling	the modifier routine is obsolete and never called	fn=classic_SndAddModifier ptrs=none procs=mod
 SndManagerStatus	darling	CarbonSound over the selector of _SoundDispatch
+SoundDispatchSelector4	darling	the _SoundDispatch selector $00000004 that no document names: a quirk (classic_sound.c)	fn=classic_SoundDispatchSelector4
+GetSysBeepVolumeByBookSelector	darling	the selector of Inside Macintosh: Sound	fn=GetSysBeepVolume
+SetSysBeepVolumeByBookSelector	darling	the selector of Inside Macintosh: Sound	fn=SetSysBeepVolume
+GetDefaultOutputVolumeByBookSelector	darling	the selector of Inside Macintosh: Sound	fn=GetDefaultOutputVolume
+SetDefaultOutputVolumeByBookSelector	darling	the selector of Inside Macintosh: Sound	fn=SetDefaultOutputVolume
+GetSoundHeaderOffsetByBookSelector	darling	the selector of Inside Macintosh: Sound	fn=classic_GetSoundHeaderOffset
+SPBRecordToFile	darling	CarbonSound cannot record: the call fails
+SndRecordToFile	darling	CarbonSound cannot record and calls no filter procedure (classic_sound.c)	fn=classic_SndRecordToFile procs=filterp
 SndGetSysBeepState	darling
 SndSetSysBeepState	darling
 GetSysBeepVolume	darling
@@ -214,7 +223,7 @@ NewCallBack	darling
 DisposeCallBack	darling
 GetCallBackType	darling
 GetCallBackTimeBase	darling
-TickCount	darling	over Darling's CarbonCore OSUtils.cpp plus M68K_LM_TICKS_OFFSET, after the zero-timeout run-loop pass (plan task T7)	fn=ClassicTickCount
+TickCount	darling	over Darling's CarbonCore OSUtils.cpp plus M68K_LM_TICKS_OFFSET, after the zero-timeout run-loop pass (plan task T7)	fn=ClassicTickCount idle=neutral
 Delay	darling	over Darling's CarbonCore OSUtils.cpp plus M68K_LM_TICKS_OFFSET, so that it agrees with TickCount (GUESS C123)	fn=ClassicDelay
 Gestalt	darling	the classic Gestalt, which answers from a table built for the process and leaves other selectors undefined (plan task T9)	fn=ClassicGestalt
 SysEnvirons	darling	built on the classic Gestalt answers (task T9)	fn=ClassicSysEnvirons
@@ -240,21 +249,27 @@ PurgeMemSys	darling		fn=classic_PurgeMemSys
 StripAddress	darling	32-bit addressing: the identity	fn=classic_StripAddress
 SetGrowZone	darling	Darling keeps the routine (a 68k routine called back through a thunk); its heap is the host heap, so nothing asks it to free room	procs=newgz
 # The classic Event Manager's low-level calls (plan task T7, classic_events.c). The polling traps run a zero-timeout run-loop pass first,
-# because they run no event loop of their own; the Desk Manager calls are those of a system with no desk accessories. PPostEvent has no
+# because they run no event loop of their own; the Desk Manager calls dispatch to DRVR resources. PPostEvent has no
 # line: neither Inside Macintosh nor Multiversal gives its trap word (GUESS.tsv C150).
-GetKeys	darling	also refreshes the KeyMap global	fn=ClassicGetKeys
-Button	darling		fn=ClassicButton screen=none
-StillDown	darling		fn=ClassicStillDown screen=none
-WaitMouseUp	darling		fn=ClassicWaitMouseUp
-GetMouse	darling		fn=ClassicGetMouse screen=none
-SystemTask	darling	no desk accessories: the run-loop pass is all there is to do	fn=ClassicSystemTask
-SystemClick	darling	no desk accessories: FindWindow never answers inSysWindow, and the function never reads the window	fn=ClassicSystemClick ptrs=none
-SystemEdit	darling	no desk accessories: no one takes the edit command	fn=ClassicSystemEdit
-OpenDeskAcc	darling	no desk accessories: no accessory can be opened, the result is 0	fn=ClassicOpenDeskAcc ptrs=none
+GetKeys	darling	also refreshes the KeyMap global	fn=classic_GetKeys idle=neutral
+Button	darling		fn=classic_Button screen=none idle=neutral
+StillDown	darling		fn=classic_StillDown screen=none idle=neutral
+WaitMouseUp	darling		fn=classic_WaitMouseUp idle=neutral
+GetMouse	darling		fn=classic_GetMouse screen=none idle=neutral
+SystemTask	darling	runs due accRun calls and sends accCursor to the active accessory after the run-loop pass	fn=ClassicSystemTask idle=neutral
+SystemClick	darling	selects, dispatches, drags or closes an accessory window according to the clicked part	fn=ClassicSystemClick ptrs=none
+SystemEdit	darling	dispatches the documented accessory edit control code	fn=ClassicSystemEdit
+OpenDeskAcc	darling	opens a named DRVR through the Device Manager	fn=ClassicOpenDeskAcc ptrs=none
+CloseDeskAcc	darling	calls the accessory close routine and retains a driver that refuses to close	fn=ClassicCloseDeskAcc
+SystemEvent	darling	dispatches enabled update/activate events by target window and mouse-up/keyboard events by active window	fn=ClassicSystemEvent
+SystemMenu	darling	dispatches accMenu to the accessory that owns the menu	fn=ClassicSystemMenu
 KeyTranslate	darling	Darling's KeyTranslate (HIToolbox Events.cpp) reads the KCHR as Mac data
+DrvrInstall	darling	a DCE in the unit table (classic_driver.c)	raw=classic_DrvrInstall
+DrvrInstallReserveMem	darling	DriverInstall with the ReserveMem bit of the trap word	raw=classic_DrvrInstall
+DrvrRemove	darling	removes a closed installed driver (classic_driver.c)	raw=classic_DrvrRemove
 PostEvent	darling	IM's result codes and the system event mask, then Darling's PostEvent	fn=ClassicPostEvent regs=A0,D0
-GetOSEvent	darling	Darling's GetNextEvent restricted to the OS queue's events	fn=ClassicGetOSEvent
-OSEventAvail	darling	Darling's EventAvail restricted to the OS queue's events	fn=ClassicOSEventAvail
+GetOSEvent	darling	Darling's GetNextEvent restricted to the OS queue's events	fn=classic_GetOSEvent idle=neutral
+OSEventAvail	darling	Darling's EventAvail restricted to the OS queue's events	fn=classic_OSEventAvail idle=neutral
 FlushEvents	darling	Darling's FlushEvents	fn=ClassicFlushEvents
 # The Toolbox Utilities, the fixed-point maths and the string, cursor and picture helpers: CarbonCore, QuickDraw and HIServices calls that
 # already have the classic signatures. Tested on 68k programs by tests/m68k-classic/check_glue_68k.c.
@@ -304,22 +319,22 @@ StuffHex	darling
 # QuickDraw on the current port: points, rectangles, regions and polygons, the pen, text, shapes, cursors, pictures, copying and colours.
 # Darling's QD (ApplicationServices) already has the classic signatures; a 68k port is paired with a Carbon port by the shadow GrafPort
 # (classic_grafport.h) and the mirror syncs the two around every trap.
-Random	darling	Carbon's generator; qd.randSeed is kept equal to Carbon's seed around every trap (classic_grafport_set_rand_seed_slot)
+Random	darling	Carbon's generator; qd.randSeed is kept equal to Carbon's seed around every trap (classic_grafport_set_rand_seed_slot)	idle=neutral
 AddPt	darling		screen=none
 SubPt	darling		screen=none
 DeltaPoint	darling	QuickDraw point difference (QD, QDRects.c)
 SlopeFromAngle	darling	QuickDraw angle to slope (QD, QDRects.c)
 AngleFromSlope	darling	QuickDraw slope to angle (QD, QDRects.c, QUIRK on the rounding)
 SetPt	darling		screen=none
-EqualPt	darling		screen=none
+EqualPt	darling		screen=none idle=neutral
 SetRect	darling		screen=none
-OffsetRect	darling		screen=none
+OffsetRect	darling	QUIRK on A1, tools/classic-gen/glue.py	screen=none quirk=a1-past-rect
 InsetRect	darling		screen=none
 SectRect	darling		screen=none
 UnionRect	darling		screen=none
 EqualRect	darling		screen=none
 EmptyRect	darling		screen=none
-PtInRect	darling		screen=none
+PtInRect	darling		screen=none idle=neutral
 NewRgn	darling
 OpenRgn	darling
 CloseRgn	darling
@@ -349,8 +364,8 @@ MapRgn	darling
 ScalePt	darling
 Pt2Rect	darling		screen=none
 PtToAngle	darling	clockwise angle from the rectangle's top centre to a point (QD, QDRects.c)
-LocalToGlobal	darling
-GlobalToLocal	darling
+LocalToGlobal	darling		idle=neutral
+GlobalToLocal	darling		idle=neutral
 PenMode	darling
 PenPat	darling
 PenSize	darling
@@ -497,7 +512,7 @@ ReserveMemSys	darling		fn=ReserveMem fn24=classic24_ReserveMem
 # take a file name relative to the default directory: classic_files.c resolves it.
 AddResource	darling		fn24=classic24_AddResource
 ChangedResource	darling		fn24=classic24_ChangedResource
-CloseResFile	darling
+CloseResFile	darling	classic_files.c: takes the map out of the TopMapHndl chain	fn=classic_CloseResFile
 OpenRFPerm	darling	classic_files.c: the name relative to the default directory or a working directory	fn=classic_OpenRFPerm ptrs=none
 OpenResFile	darling	the same	fn=classic_OpenResFile ptrs=none
 CreateResFile	darling	the same	fn=classic_CreateResFile ptrs=none
@@ -575,8 +590,8 @@ SetMCEntries	darling	classic_menus.c: the table in the 68k byte order, mirrored 
 SetMCInfo	darling	classic_menus.c: the table in the 68k byte order, mirrored in MenuCInfo	fn=classic_menu_SetMCInfo ptrs=none
 InitProcMenu	darling
 MenuChoice	darling
-MenuKey	darling		sign=ok
-MenuSelect	darling		sign=ok
+MenuKey	darling	accessory menu-key selections are passed to SystemMenu	fn=classic_menu_MenuKey sign=ok
+MenuSelect	darling	accessory menu selections are passed to SystemMenu	fn=classic_menu_MenuSelect sign=ok
 NewMenu	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_NewMenu ptrs=none
 PopUpMenuSelect	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_PopUpMenuSelect ptrs=none
 SetItemCmd	darling	classic_menus.c: the MenuHandle is a MenuInfo record kept in step with the Carbon menu	fn=classic_menu_SetItemCmd ptrs=none
@@ -606,7 +621,7 @@ RealFont	darling
 # FileManagerHFS: the old-style traps without the HFS flag (PBOpen, PBCreate, PBDelete, PBGetFInfo, PBSetFInfo, PBRename, PBGetVol, PBSetVol,
 # PBEject), the PBH calls, the HFSDispatch working directory calls (PBOpenWD, PBCloseWD, PBGetWDInfo) and the volume calls. The asynchronous
 # forms, PBOffLine, PBMountVol and the HFSDispatch selectors that Darling's FileManagerHFS does not have are todo.
-PBReadSync	darling		fn=classic_PBReadSync ptrs=ioNamePtr,ioBuffer
+PBReadSync	darling	uses a resource driver's prime entry or reads an open file	fn=classic_PBReadSync ptrs=ioNamePtr,ioBuffer
 PBHOpenRFSync	darling		fn=classic_PBHOpenRFSync ptrs=ioNamePtr,ioBuffer
 PBSetEOFSync	darling		ptrs=ioNamePtr
 PBGetEOFSync	darling		ptrs=ioNamePtr
@@ -627,7 +642,7 @@ PBHSetFLockSync	darling		fn=classic_PBHSetFLockSync ptrs=ioNamePtr
 PBHGetVolSync	darling		fn=classic_PBHGetVolSync ptrs=ioNamePtr
 PBHSetVolSync	darling		fn=classic_PBHSetVolSync ptrs=ioNamePtr
 PBHRenameSync	darling		fn=classic_PBHRenameSync ptrs=ioNamePtr,ioMisc
-PBOpenSync	darling	classic_files.c: the name relative to the default directory or a working directory	fn=classic_PBOpenSync ptrs=ioNamePtr,ioBuffer
+PBOpenSync	darling	opens the Sound Driver or a named DRVR before treating the name as a file relative to the default directory or a working directory	fn=classic_PBOpenSync ptrs=ioNamePtr,ioBuffer
 PBOpenRFSync	darling		fn=classic_PBOpenRFSync ptrs=ioNamePtr,ioBuffer
 PBOpenDFSync	darling		fn=classic_PBOpenDFSync ptrs=ioNamePtr,ioBuffer
 PBCreateSync	darling		fn=classic_PBCreateSync ptrs=ioNamePtr
@@ -645,12 +660,12 @@ PBCloseWDSync	darling		fn=classic_PBCloseWDSync ptrs=ioNamePtr
 PBGetWDInfoSync	darling		fn=classic_PBGetWDInfoSync ptrs=ioNamePtr
 PBGetCatInfoSync	darling		fn=classic_PBGetCatInfoSync ptrs=ioNamePtr
 PBSetCatInfoSync	darling		fn=classic_PBSetCatInfoSync ptrs=ioNamePtr
-PBControlSync	darling	the Sound Driver (reference number -4, GUESS SD4) and the screens' video drivers answer; any other unit is empty or does not exist (GUESS TB3)	fn=classic_PBControlSync ptrs=ioNamePtr
-PBStatusSync	darling	the Sound Driver (GUESS SD4) and the screens' video drivers answer; any other unit is empty or does not exist (GUESS TB3)	fn=classic_PBStatusSync ptrs=ioNamePtr
-PBKillIOSync	darling	the Sound Driver (GUESS SD4) and the screens' video drivers answer; any other unit is empty or does not exist (GUESS TB3)	fn=classic_PBKillIOSync ptrs=ioNamePtr
-PBControlAsync	darling	the Device Manager has no drivers: the unit is empty or does not exist (GUESS TB3)	fn=classic_PBControlAsync ptrs=ioNamePtr
-PBStatusAsync	darling	the Device Manager has no drivers: the unit is empty or does not exist (GUESS TB3)	fn=classic_PBStatusAsync ptrs=ioNamePtr
-PBKillIOAsync	darling	the Device Manager has no drivers: the unit is empty or does not exist (GUESS TB3)	fn=classic_PBKillIOAsync ptrs=ioNamePtr
+PBControlSync	darling	the Sound Driver, open resource drivers and screen video drivers answer; other units are empty or do not exist (GUESS TB3)	fn=classic_PBControlSync ptrs=ioNamePtr
+PBStatusSync	darling	the Sound Driver, open resource drivers and screen video drivers answer; other units are empty or do not exist (GUESS TB3)	fn=classic_PBStatusSync ptrs=ioNamePtr
+PBKillIOSync	darling	the Sound Driver, open resource drivers and screen video drivers answer; other units are empty or do not exist (GUESS TB3)	fn=classic_PBKillIOSync ptrs=ioNamePtr
+PBControlAsync	darling	resource drivers complete immediately through the existing asynchronous wrapper	fn=classic_PBControlAsync ptrs=ioNamePtr
+PBStatusAsync	darling	resource drivers complete immediately through the existing asynchronous wrapper	fn=classic_PBStatusAsync ptrs=ioNamePtr
+PBKillIOAsync	darling	resource drivers complete immediately through the existing asynchronous wrapper	fn=classic_PBKillIOAsync ptrs=ioNamePtr
 PBDirCreateSync	darling		fn=classic_PBDirCreateSync ptrs=ioNamePtr
 PBCatMoveSync	darling		fn=classic_PBCatMoveSync ptrs=ioNamePtr,ioNewName
 FSMakeFSSpec	darling		fn=classic_FSMakeFSSpec ptrs=none
@@ -705,9 +720,9 @@ PBCatSearchAsync	darling		fn=classic_PBCatSearchAsync ptrs=none
 # The Event Manager's GetNextEvent, EventAvail and WaitNextEvent (HIToolbox ClassicEvents.c). The OS-queue calls and the polling calls of
 # classic_events.c go through the same Darling event queue (GetOSEvent is GetNextEvent restricted to the OS queue's events), so the two paths
 # see one stream of events. Carbon spells the event mask unsigned; sign=ok keeps its bits.
-GetNextEvent	darling		fn=classic_GetNextEvent sign=ok
-EventAvail	darling		sign=ok
-WaitNextEvent	darling		fn=classic_WaitNextEvent sign=ok
+GetNextEvent	darling		fn=classic_GetNextEvent sign=ok idle=neutral
+EventAvail	darling		fn=classic_EventAvail sign=ok idle=neutral
+WaitNextEvent	darling		fn=classic_WaitNextEvent sign=ok idle=neutral
 # Color QuickDraw's records and tables (QDPixPat.c, QDColor.c, QDPalettes.c, QDUtils.c): pixel patterns, colour tables, pixel maps, the colour index
 # calls, PmForeColor and PmBackColor, OpenCPicture and CopyDeepMask. The GWorld calls are selector-dispatched (below); CalcCMask and SeedCFill take a ProcPtr (classic_procs.c). AddSearch, AddComp, DelSearch and DelComp stay todo.
 BackPixPat	darling
@@ -901,13 +916,13 @@ ShowWindow	darling		ptrs=none
 HideWindow	darling		ptrs=none
 ShowHide	darling		ptrs=none
 SelectWindow	darling		ptrs=none
-FrontWindow	darling		fn=classic_FrontWindow ptrs=none screen=none
+FrontWindow	darling		fn=classic_FrontWindow ptrs=none screen=none idle=neutral
 DisposeWindow	darling		fn=classic_DisposeWindow ptrs=none
 CloseWindow	darling	Darling has no CloseWindow: the window is disposed of and the application's storage stays (classic_windows.c)	fn=classic_CloseWindow ptrs=none
 BeginUpdate	darling		ptrs=none
 EndUpdate	darling		ptrs=none
 CheckUpdate	darling	checks the existing Window Manager update regions (MacWindows.c)	ptrs=none
-FindWindow	darling		fn=classic_FindWindow ptrs=none
+FindWindow	darling		fn=classic_FindWindow ptrs=none idle=neutral
 DragWindow	darling		ptrs=none
 DragGrayRgn	darling	classic_procs.c: the action procedure is a 68k routine	fn=classic_DragGrayRgn procs=proc
 DragTheRgn	darling	classic_procs.c: DragGrayRgn; the outline is gray, the DragPattern low-memory global is not applied (GUESS WB1)	fn=classic_DragTheRgn procs=proc
@@ -938,16 +953,16 @@ ClipAbove	darling		fn=_HIWindowClipAbove ptrs=none
 SaveOld	darling		fn=_HIWindowSaveOld ptrs=none
 DrawNew	darling		fn=_HIWindowDrawNew ptrs=none
 # The Vertical Retrace Manager (classic_vbl.c): a thread calls the tasks' 68k routines 60 times a second
-VInstall	darling		fn=classic_VInstall ptrs=none
+VInstall	darling		raw=classic_VInstallTrap
 InsTime	darling	registers tmAddr with classic_callable, then Darling's (task T3)	fn=classic_InsTime ptrs=none
 NMInstall	darling	registers nmResp with classic_callable, then Darling's (task T5)	fn=classic_NMInstall ptrs=none
 NMRemove	darling	Darling's on the application's own record (task T5)	fn=NMRemove ptrs=none
 InsXTime	darling	same as InsTime, then Darling's InsXTime (task T4; the drift-free delay is not served, GUESS C115)	fn=classic_InsXTime ptrs=none
 PrimeTime	darling	registers tmAddr, then Darling's (task T3)	fn=classic_PrimeTime ptrs=none
 RmvTime	darling	cancels a waiting fire, then Darling's; tmCount 0 for a task that was not active (GUESS C116)	fn=classic_RmvTime ptrs=none
-VRemove	darling		fn=classic_VRemove ptrs=none
-SlotVInstall	darling	the slot VBL queue is the system VBL queue (GUESS C108)	fn=classic_SlotVInstall ptrs=none
-SlotVRemove	darling	same (GUESS C108)	fn=classic_SlotVRemove ptrs=none
+VRemove	darling		raw=classic_VRemoveTrap
+SlotVInstall	darling	the slot VBL queue is the system VBL queue (GUESS C108)	raw=classic_VInstallTrap
+SlotVRemove	darling	same (GUESS C108)	raw=classic_VRemoveTrap
 # The slot interrupt queue (classic_vbl.c): its routines run at the same tick, for any slot (GUESS C108)
 SIntInstall	darling	the routine runs at every vertical retrace, whatever the slot (GUESS C108)	fn=classic_SIntInstall ptrs=none
 SIntRemove	darling	same (GUESS C108)	fn=classic_SIntRemove ptrs=none
@@ -1045,7 +1060,7 @@ SizeControl	darling
 TrackControl	darling	the action procedure is a 68k routine: called back through a thunk (classic_callback.h)	procs=a
 GetAuxiliaryControlRecord	darling		ptrs=none
 CloseDialog	darling	Darling's CloseDialog disposes of the dialog but keeps the item list the application gave NewDialog (GUESS CD1)	ptrs=none
-SetDialogItem	darling	the item is the 68k user item procedure when the item type is userItem (procif=): called back through a thunk	ptrs=none procif=item:itype:UserItemUPP
+SetDialogItem	darling	the item is the 68k user item procedure when the item type is userItem (procif=): called back through a thunk	fn=classic_SetDialogItem ptrs=none procif=item:itype:UserItemUPP procraw=item
 GetControlAction	darling	the procedure pointer the Control Manager keeps is a thunk when the application set one: given back as its 68k routine (procret=)	ptrs=none procret=ok
 SetControlAction	darling		procs=a
 Alert	darling	Darling's Dialog Manager; the filter procedure is a 68k routine called back through a thunk	procs=fp
@@ -1057,19 +1072,19 @@ NewDialog	darling		ptrs=none
 NewColorDialog	darling	the Color Dialog Manager call, over Darling dialogs	ptrs=none
 GetNewDialog	darling		ptrs=none
 DisposeDialog	darling		ptrs=none
-IsDialogEvent	darling	
-DialogSelect	darling	
-DrawDialog	darling		ptrs=none
-FindDialogItem	darling		ptrs=none
-UpdateDialog	darling		ptrs=none
+IsDialogEvent	darling		fn=classic_IsDialogEvent
+DialogSelect	darling		fn=classic_DialogSelect
+DrawDialog	darling		fn=classic_DrawDialog ptrs=none
+FindDialogItem	darling		fn=classic_FindDialogItem ptrs=none
+UpdateDialog	darling		fn=classic_UpdateDialog ptrs=none
 ParamText	darling	classic_init.c: the Dialog Manager's strings, also in the low-memory global DAStrings	fn=classic_ParamText ptrs=none
 ErrorSound	darling		ptrs=none procs=sp
-GetDialogItem	darling	the item of a userItem is the 68k procedure that SetDialogItem was given, not its thunk (procout=)	ptrs=none procout=item:itype:UserItemUPP
+GetDialogItem	darling	the item of a userItem is the 68k procedure that SetDialogItem was given, not its thunk (procout=)	fn=classic_GetDialogItem ptrs=none procout=item:itype:UserItemUPP
 GetDialogItemText	darling	
 SetDialogItemText	darling	
-SelectDialogItemText	darling		ptrs=none
-HideDialogItem	darling		ptrs=none
-ShowDialogItem	darling		ptrs=none
+SelectDialogItemText	darling		fn=classic_SelectDialogItemText ptrs=none
+HideDialogItem	darling		fn=classic_HideDialogItem ptrs=none
+ShowDialogItem	darling		fn=classic_ShowDialogItem ptrs=none
 # The Printing Manager (_PrGlue, 0xA8FD, the selector a long on top of the stack): the classic layer's own classic_print.c over PrintCore's session,
 # page format and print settings (the Carbon Printing Manager) and its page setup and print dialogs, writing PDF documents; the pages the program
 # draws in the printing port are 1-bit images of the page that go to the document. PrCtlCall, PrGeneral, PrDrvrDCE and PrDrvrVers answer as
@@ -1078,7 +1093,7 @@ ShowDialogItem	darling		ptrs=none
 TETextBox	darling	TextEdit: TextBox, the text drawn in a rectangle (the Carbon call has the same arguments)	ptrs=none
 DebugStr	darling	classic_init.c: no debugger is installed, so the call returns at once (GUESS C80)	fn=classic_DebugStr ptrs=none
 Debugger	darling	classic_init.c: no debugger is installed, so the call returns at once (GUESS C80)	fn=classic_Debugger
-SysError	darling	CarbonCore: reports the error and breaks into a debugger
+SysError	classic	classic_segload.c: the error code is in D0; ends the program with a report
 SetFontLock	darling	classic_init.c: Darling's fonts are never purged, so there is nothing to lock	fn=classic_SetFontLock ptrs=none
 SetFScaleDisable	darling	classic_init.c: the FScaleDisable byte in low memory (GUESS FM1)	fn=classic_SetFScaleDisable ptrs=none
 SetFractEnable	darling	classic_init.c: the FractEnable byte in low memory (GUESS FM1)	fn=classic_SetFractEnable ptrs=none
@@ -1156,7 +1171,7 @@ SetIntlResource	todo	IUSetIntl is obsolete (it sets 'INTL' resources, IM Text Ap
 IUMystery	todo	Multiversal's name for the undocumented selector 0x0012
 # The calls Darling's Carbon already implements (the Folder Manager, Alias Manager, Apple Event Manager, Drag Manager, icon utilities, List Manager,
 # TextEdit, colour conversions, Resource Manager FSp calls, process, script and text utilities). Those that take a procedure that stays registered
-# (Apple event handlers, the Drag Manager's handlers) have a larger pool of thunks (glue.py REGISTERED_UPPS).
+# (Apple event handlers, the Drag Manager's handlers) have a larger pool of thunks (glue.py STORED_UPPS).
 FindFolder	darling	Folder Manager over Darling's FindFolder	ptrs=none
 NewAlias	darling	Alias Manager over Darling's CarbonCore aliases	ptrs=none
 NewAliasMinimal	darling		ptrs=none
@@ -1197,12 +1212,13 @@ RGB2CMY	darling
 Fix2SmallFract	darling
 SmallFract2Fix	darling
 GetColor	darling
+GetStdFilterProc	darling	the 68k program gets a stub that runs Darling's StdFilterProc (classic_dialogs.c)	fn=classic_GetStdFilterProc ptrs=none
 SetDialogDefaultItem	darling		ptrs=none status=ok
 SetDialogCancelItem	darling		ptrs=none status=ok
 SetDialogTracksCursor	darling		ptrs=none status=ok
 FSpCreateResFile	darling		ptrs=none
-FSpOpenResFile	darling		ptrs=none
-HOpenResFile	darling
+FSpOpenResFile	darling	classic_files.c: adds the map to the TopMapHndl chain	fn=classic_FSpOpenResFile ptrs=none
+HOpenResFile	darling	the same	fn=classic_HOpenResFile
 HCreateResFile	darling
 WaitMouseMoved	darling
 ZoomRects	darling

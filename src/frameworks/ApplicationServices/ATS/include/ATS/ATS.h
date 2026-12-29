@@ -42,6 +42,8 @@
 #endif
 
 typedef uint32_t ATSFontRef;
+/* A font family: the family number of the Font Manager (FMFontFamily) */
+typedef uint32_t ATSFontFamilyRef;
 typedef OptionBits ATSOptionFlags;
 typedef UInt32 ATSGeneration;
 
@@ -105,6 +107,8 @@ extern "C" {
 ATSFontRef ATSFontFindFromName(CFStringRef iName, ATSOptionFlags iOptions);
 OSStatus ATSFontGetHorizontalMetrics(ATSFontRef iFont, ATSOptionFlags iOptions, ATSFontMetrics *oMetrics);
 ATSFontRef ATSFontFindFromPostScriptName(CFStringRef iName, ATSOptionFlags iOptions);
+ATSFontFamilyRef ATSFontFamilyFindFromName(CFStringRef iName, ATSOptionFlags iOptions);
+OSStatus ATSFontFamilyGetName(ATSFontFamilyRef iFamily, ATSOptionFlags iOptions, CFStringRef *oName);
 OSStatus ATSFontGetPostScriptName(ATSFontRef iFont, ATSOptionFlags iOptions, CFStringRef *oName);
 OSStatus ATSFontGetTable(ATSFontRef iFont, FourCharCode iTag, ByteOffset iOffset, ByteCount iBufferSize, void *ioBuffer, ByteCount *oSize);
 ATSGeneration ATSGetGeneration(void);

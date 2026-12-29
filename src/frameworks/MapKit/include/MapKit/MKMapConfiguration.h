@@ -22,10 +22,12 @@
 
 #import <Foundation/Foundation.h>
 
+@class MKMapConfiguration;
+
 typedef NS_ENUM(NSInteger, MKMapElevationStyle) {
     MKMapElevationStyleFlat = 0,
     MKMapElevationStyleRealistic,
-};
+} NS_SWIFT_NAME(MKMapConfiguration.ElevationStyle);
 
 NS_ASSUME_NONNULL_BEGIN
 

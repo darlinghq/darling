@@ -51,6 +51,7 @@
 #import <SkyLight/SLSecureCursorAssertionManager.h>
 #import <SkyLight/SLSessionOwner.h>
 
+extern const CFStringRef kSLSConnectionHasPluginPower;
 extern const uint32_t kSLSCaptureExtendedRange;
 extern const uint32_t kSLSCapturePrioritizeCaptureRectCenter;
 

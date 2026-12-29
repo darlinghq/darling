@@ -27,18 +27,6 @@
 #import <PDFKit/AKControllerDelegateProtocol.h>
 #import <PDFKit/AKParentAnnotationProtocol.h>
 #import <PDFKit/AKTextAnnotationProtocol.h>
-#import <PDFKit/NSAccessibility.h>
-#import <PDFKit/NSAccessibilityCustomRotorItemSearchDelegate.h>
-#import <PDFKit/NSAccessibilityElement.h>
-#import <PDFKit/NSAccessibilityElementLoading.h>
-#import <PDFKit/NSAccessibilityGroup.h>
-#import <PDFKit/NSAccessibilityRow.h>
-#import <PDFKit/NSAnimationDelegate.h>
-#import <PDFKit/NSCollectionViewDataSource.h>
-#import <PDFKit/NSCollectionViewDelegate.h>
-#import <PDFKit/NSMenuDelegate.h>
-#import <PDFKit/NSTextDelegate.h>
-#import <PDFKit/NSTextViewDelegate.h>
 #import <PDFKit/PDFAccessibilityNodeParent.h>
 #import <PDFKit/PDFDocumentPageChangeDelegate.h>
 #import <PDFKit/PDFHUDLayerControllerDelegate.h>
@@ -64,6 +52,8 @@
 #import <PDFKit/PDFViewLayoutPrivate.h>
 #import <PDFKit/PDFViewLayout.h>
 #import <PDFKit/PDFPasswordViewController.h>
+#import <PDFKit/PDFEncryptionOptionsEditor.h>
+#import <PDFKit/PDFEncryptionOptionsViewer.h>
 #import <PDFKit/PDFActionNamedPrivateVars.h>
 #import <PDFKit/PDFActionNamed.h>
 #import <PDFKit/PDFIconView.h>

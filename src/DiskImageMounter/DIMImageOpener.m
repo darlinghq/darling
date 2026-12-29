@@ -107,8 +107,14 @@
 {
     NSString *message = [NSString stringWithFormat:@"“%@” could not be opened.", [_imageURL lastPathComponent]];
     NSString *informative;
+    // Why the image could not be read, when opening it is what failed (hdiutil prints the same).
+    const char *reason = _image == NULL ? darling_dmg_open_error_message() : NULL;
     if (err == EFTYPE) {
         informative = @"The file is not a disk image this system can read.";
+        if (reason != NULL)
+            informative = [NSString stringWithFormat:@"%@\n%@", informative, [NSString stringWithUTF8String:reason]];
+    } else if (reason != NULL) {
+        informative = [NSString stringWithUTF8String:reason];
     } else {
         informative = [NSString stringWithUTF8String:strerror(err)];
         const char *messages = _image != NULL ? darling_dmg_attach_messages(_image) : NULL;

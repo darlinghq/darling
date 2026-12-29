@@ -45,7 +45,7 @@ AArch64 system calls of each kind the backend forwards: extended attributes,
 and ioctl requests, inotify, timer descriptors and POSIX timers, identity,
 limits and scheduling, memory locking, `mincore` and `mremap`, System V shared
 memory, semaphores and messages, `sendmmsg` and `recvmmsg`, a new process with
-`clone` and `waitid`, and the calls that fail by design. Compile it with
+`clone` and `waitid`, `rt_sigtimedwait`, and the calls that fail by design. Compile it with
 `clang -target arm64-apple-macos11 -ffreestanding -fno-builtin -nostdlib -O1 -c`,
 link it with `"$ld64" -arch arm64 -static -e __start -platform_version macos 11.0 11.0`,
 sign it and run it from the prefix. Expect `PASS` and status 0; it exits with
@@ -84,8 +84,18 @@ The program creates and joins a pthread. The worker checks its own
 to the parent.
 
 The ordinary pthread path requires Linux `futex_waitv`. The current backend
-supports caller-allocated pthread objects. Workqueues, signal delivery,
-general ELF symbol calls, and arm64e require further support.
+supports caller-allocated pthread objects. Workqueues, signal delivery, and
+general ELF symbol calls require further support.
+
+## arm64e programs
+
+The emulated CPU has pointer authentication with its address keys off, and mldr
+tells dyld so with `ptrauth_disabled=1` in the apple vector: signed pointers in
+an arm64e image stay plain, and `blraa`, `retaa`, `ldraa` and the like work as
+`blr`, `ret` and `ldr`. An arm64 program can load a library that only has an
+arm64e slice for the same reason. `test_pointer_authentication` in `dynarmic.c` covers the
+instructions, `arm64e-callbacks/` and `../dyld/arm64e-dlsym/` whole programs
+(both need an SDK with arm64e slices to build).
 
 ## Guest signals
 
@@ -111,6 +121,14 @@ signal delivery during a mask change. It checks pending SIGUSR1, timer-driven
 SIGALRM, and the original mask in both the handler frame and the resumed guest.
 Expect status 57.
 
+`dynarmic-single-step-guest.c` is built like `dynarmic-linux-syscalls-guest.c`.
+It steps through code the way darlingserver asks for it when a debugger sets
+`MDSCR_EL1.SS`: a signal handler returns with PSTATE.SS (bit 21) in the saved
+`pstate`, one instruction runs, and SIGTRAP with `TRAP_TRACE` follows. It checks
+the address after each step over an ordinary instruction, a branch, a load and
+a system call, and that a breakpoint and a faulting load do not count as a step.
+Prints `PASS` and exits 0, or exits with the number of the failed check.
+
 The probes cover delivery at guest execution boundaries and return from
 handlers. Guest syscall restart behavior under signals and other realtime
 signal APIs are outside these probes.
@@ -132,6 +150,14 @@ that the counter runs at 24 MHz with the 125/3 timebase, that
 `mach_absolute_time()` is the counter, that it keeps the rate of the wall clock,
 and that `mach_wait_until()` does not return before its deadline. Prints
 `PASS` and exits 0, or exits with the number of the failed check.
+
+`dynarmic-fault-access-guest.c` is built like `dynarmic-hwcaps-guest.c`. It
+loads from and stores to an inaccessible page with every access size, also with
+the acquire, release, exclusive and atomic instructions. The signal handler
+makes the page accessible, and the instruction is made again. The test checks
+that each one faults once and that the other registers and the flags keep their
+values, also while a timer interrupts all the time. Prints `PASS` and exits 0.
+With the ARM64 slices enabled, ctest runs it as `dynarmic_fault_access_arm64`.
 
 `dyld-lazy-bind-at-launch.c` is built like `dynarmic-hwcaps-guest.c`, for
 arm64 macOS 11, which links it with dyld info and lazy pointers rather than
@@ -203,6 +229,8 @@ uses for its thread waits:
 - The `EINVAL` of an empty bit set or a malformed timeout, and the `ENOSYS` of
   `FUTEX_CLOCK_REALTIME` on a wake.
 - The relative timeout of `FUTEX_WAIT`.
+- Signal handlers with `SA_RESTART`: they end a wait with a timeout (`EINTR`),
+  and one without starts again.
 
 ## Host functions by name
 
@@ -374,7 +402,10 @@ are removed. Without arguments it translates dyld and the libraries Cocoa,
 Swift, WebKit and other common frameworks load, directly or not (`-a`: every
 arm64 library with a system install name); it can be run by hand with
 library paths relative to the root. Up to 8 processes (one per CPU; `-jN`: N, at most 16)
-share the libraries, each with its own part of the area. Configure with
+share the libraries, each with its own part of the area. Run by hand it needs
+the rights to write there (an installation usually belongs to root): it tries
+that before it translates anything, and ends with an error that names the
+directory when it, or a library's file, cannot be written. Configure with
 `-DDARLING_ARM64_AOT_INSTALL=OFF` to skip the step.
 
 `darling-aot` runs nothing. It takes each library's entry points from the
@@ -397,6 +428,60 @@ or the user owns it and nobody else may write it. Code changed after it is
 mapped is translated again. Set `DARLING_ARM64_AOT=0` in a program's
 environment to translate everything as it runs. With the persistent cache on
 as well, a program's file keeps what the libraries' files do not have.
+
+### Shared caches
+
+The libraries of an iOS Simulator runtime are in a dyld shared cache, a few
+big files with all of the runtime's libraries. Its code is far too big to
+translate as a whole, and hundreds of processes run the same small part of
+it. So the programs say which part: with the persistent cache on, a process
+that mapped a shared cache where it was built to be adds the addresses of the
+blocks it had to translate to a record, one per cache file and user, at
+`/private/var/db/darling-jit/<uid>/<cache UUID>-100000c.used` (64-bit
+addresses, in the order they were first needed). Then
+
+    darling-aot -v --shared-cache <root>/private/var/db/darling-jit/<uid> <cache file>...
+
+translates the recorded blocks of the given cache files into
+`<backend build>/<cache UUID>-100000c.aot` next to the records. From then on
+every process of the user maps these translations when it maps the cache, as
+with a library's file and with the same checks. The last quarter of the area
+is kept for shared caches, the libraries have the rest. The command can be
+run again when the records have grown; what does not fit is what was needed
+last.
+
+This happens by itself. When the records have not changed for two minutes, or
+have kept changing for ten (as with a booted Simulator device), `darlingserver` starts `darling-aot --update <records>`, as the user, with the
+lowest priority; not while the computer runs on its battery. It finds the cache
+files through links that the programs leave next to the records
+(`<cache UUID>-100000c.file`). It translates all files of a cache when one of
+them has no translations of this backend build, when its record has grown by
+more than a fifth since they were made, or when the cache file was written
+again. It does nothing with less than 2 GiB of free space on the disk. Before
+that it removes what other backend builds made, so only one build's translations
+stay. A running process of another build keeps the files it has mapped; when it
+maps a cache later, it translates what it runs.
+
+The server stops it after 15 minutes or at 1.5 GiB of memory, and it ends with
+the server. A stopped update leaves no half file behind that a program would
+use; until the next one the programs translate for themselves. The server also
+does not start the job with less than 2.5 GiB of available memory.
+
+    sudo defaults write /Library/Preferences/org.darlinghq.translation TranslateSharedCaches -bool false
+
+turns all of this off: the job, also while it runs, and for programs started
+afterwards the records and the use of translations that exist. The files stay,
+and programs use them again when the setting is removed or set to true.
+
+The space for translations of shared caches is 256 MiB of code, for each cache
+of its own. One iPhone's worth of records takes up most of it. The blocks that
+were needed last are left out when it is full, and each process translates
+them for itself, as it does without the job. With several runtimes installed each
+has its own files, and a process maps those of the cache it runs with.
+
+The `mldr_aot_update` CTest runs updates with a small made-up cache: when they
+translate and when they do not, stopped updates, failed writes, little free space,
+two at once, another cache, and files of other backend builds.
 
 The `mldr_dynarmic` CTest translates code ahead of time and runs it in later
 processes without translating, with two libraries side by side; it checks

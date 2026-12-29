@@ -22,14 +22,16 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSColor.h>
 #import <AppKit/NSLayoutManager.h>
 #import <AppKit/NSTextStorage.h>
+#import <Foundation/NSCharacterSet.h>
 #import <Foundation/NSKeyedArchiver.h>
+#import <Foundation/NSValue.h>
 
 NSString *const NSTextStorageWillProcessEditingNotification =
         @"NSTextStorageWillProcessEditingNotification";
 NSString *const NSTextStorageDidProcessEditingNotification =
         @"NSTextStorageDidProcessEditingNotification";
 
-// One attribute run of a text storage: a text storage of its own whose text and attributes are those of a stretch of the
+// One attribute run (or word, paragraph or character) of a text storage: a text storage of its own whose text and attributes are those of a stretch of the
 // storage it came from. Reading and editing go through to that storage, so changing the run changes the storage; the run
 // follows its own edits (its range grows and shrinks with them). Edits of the storage made by others do not move it.
 @interface UIFTextStorageAttributeRun : NSTextStorage {
@@ -255,6 +257,11 @@ static void updateDelegateObservation(NSTextStorage *self, id delegate, BOOL add
     return NS_EXTRA(NSTextStorage, self)->_editedRange;
 }
 
+// Characters may not change after the will phase; when an edit has changed the length since, the range from before is out of date.
+static NSRange rangeForLayout(NSTextStorage *self, NSRange edited, NSInteger delta) {
+    return [self changeInLength] == delta ? edited : [self editedRange];
+}
+
 - (void) processEditing {
     NSUInteger i, count;
 
@@ -266,6 +273,11 @@ static void updateDelegateObservation(NSTextStorage *self, id delegate, BOOL add
     if ([_delegate respondsToSelector: @selector(textStorage:willProcessEditing:range:changeInLength:)])
         [_delegate textStorage: self willProcessEditing: [self editedMask] range: [self editedRange]
                 changeInLength: [self changeInLength]];
+
+    // The layout managers get the range as it is here. What fixing the attributes and the delegate add to it only counts as
+    // invalidated.
+    NSRange edited = [self editedRange];
+    NSInteger delta = [self changeInLength];
 
     // Attribute fixing (font substitution, paragraph styles) is implemented
     // by AppKit; without AppKit loaded the attributes are left as they are.
@@ -283,18 +295,20 @@ static void updateDelegateObservation(NSTextStorage *self, id delegate, BOOL add
     for (i = 0; i < count; i++) {
         NSLayoutManager *layout = [_layoutManagers objectAtIndex: i];
 
-        [layout textStorage: self
-                          edited: [self editedMask]
-                           range: [self editedRange]
-                  changeInLength: [self changeInLength]
-                invalidatedRange: [self invalidatedRange]];
+        // The method that applications override (macOS 10.11). The category that holds it may be left out (PowerPC).
+        if ([layout respondsToSelector: @selector(processEditingForTextStorage:edited:range:changeInLength:invalidatedRange:)])
+            [layout processEditingForTextStorage: self edited: [self editedMask] range: rangeForLayout(self, edited, delta)
+                                  changeInLength: [self changeInLength] invalidatedRange: [self invalidatedRange]];
+        else
+            [layout textStorage: self edited: [self editedMask] range: rangeForLayout(self, edited, delta)
+                  changeInLength: [self changeInLength] invalidatedRange: [self invalidatedRange]];
     }
 
-    // The TextKit 2 observer (macOS 12), which the category that holds it may leave out (PowerPC).
+    // The TextKit 2 observer (macOS 12), which the same category may leave out.
     if ([self respondsToSelector: @selector(textStorageObserver)])
         [[self textStorageObserver] processEditingForTextStorage: self
                                                           edited: [self editedMask]
-                                                           range: [self editedRange]
+                                                           range: rangeForLayout(self, edited, delta)
                                                   changeInLength: [self changeInLength]
                                                 invalidatedRange: [self invalidatedRange]];
 }
@@ -393,6 +407,190 @@ static void updateDelegateObservation(NSTextStorage *self, id delegate, BOOL add
 // and nothing was raised.
 // Test: tests/src/uifoundation_text_storage_attribute_runs.m
 - (void) setAttributeRuns: (NSArray *) runs {
+}
+
+// The scripting properties characters, words and paragraphs, each a list of text storages that are windows onto their
+// stretches of this storage, as attributeRuns gives them.
+- (NSArray *) _piecesOfRanges: (NSArray *) ranges {
+    NSMutableArray *pieces = [NSMutableArray arrayWithCapacity: [ranges count]];
+
+    for (NSValue *range in ranges) {
+        UIFTextStorageAttributeRun *piece = [[UIFTextStorageAttributeRun alloc] initWithTextStorage: self
+                                                                                              range: [range rangeValue]];
+        [pieces addObject: piece];
+        [piece release];
+    }
+    return pieces;
+}
+
+// QUIRK: one piece for each UTF-16 unit, so the halves of a surrogate pair and a combining mark are pieces of their own.
+// Not documented. Evidence (tier 2): black-box observation on macOS 26.7.3.
+// Test: tests/src/uifoundation_text_storage_scripting.m
+- (NSArray *) characters {
+    NSUInteger length = [self length];
+    NSMutableArray *ranges = [NSMutableArray arrayWithCapacity: length];
+
+    for (NSUInteger i = 0; i < length; i++)
+        [ranges addObject: [NSValue valueWithRange: NSMakeRange(i, 1)]];
+    return [self _piecesOfRanges: ranges];
+}
+
+// Paragraphs end after \n, \r, \r\n or U+2029, which belong to them (observed on macOS 26.7.3).
+- (NSArray *) paragraphs {
+    NSString *string = [self string];
+    NSUInteger length = [string length], start = 0;
+    NSMutableArray *ranges = [NSMutableArray array];
+
+    for (NSUInteger i = 0; i < length; i++) {
+        unichar c = [string characterAtIndex: i];
+
+        if (c != '\n' && c != '\r' && c != 0x2029)
+            continue;
+        if (c == '\r' && i + 1 < length && [string characterAtIndex: i + 1] == '\n')
+            i++;
+        [ranges addObject: [NSValue valueWithRange: NSMakeRange(start, i + 1 - start)]];
+        start = i + 1;
+    }
+    if (start < length)
+        [ranges addObject: [NSValue valueWithRange: NSMakeRange(start, length - start)]];
+    return [self _piecesOfRanges: ranges];
+}
+
+typedef enum {
+    UIFWordNone,
+    UIFWordLetters, // letters, digits and marks of the scripts not named below
+    UIFWordHan,
+    UIFWordHiragana,
+    UIFWordKatakana,
+    UIFWordPictograph,
+} UIFWordKind;
+
+static UTF32Char codePointAt(NSString *string, NSUInteger index, NSUInteger *units) {
+    unichar high = [string characterAtIndex: index];
+
+    *units = 1;
+    if (high >= 0xD800 && high <= 0xDBFF && index + 1 < [string length]) {
+        unichar low = [string characterAtIndex: index + 1];
+
+        if (low >= 0xDC00 && low <= 0xDFFF) {
+            *units = 2;
+            return 0x10000 + ((UTF32Char)(high - 0xD800) << 10) + (low - 0xDC00);
+        }
+    }
+    return high;
+}
+
+// GUESS: which symbols count as pictographs: the emoji blocks, the miscellaneous symbols, the trade mark sign and what is
+// followed by the emoji variation selector. Observed: each is a word of its own; (c), degree, arrows and check marks are not.
+static UIFWordKind wordKind(NSString *string, NSUInteger index, NSUInteger *units) {
+    UTF32Char c = codePointAt(string, index, units);
+
+    if ((c >= 0x1F000 && c <= 0x1FAFF) || (c >= 0x2600 && c <= 0x26FF) || c == 0x2122)
+        return UIFWordPictograph;
+    if (c >= 0x2000 && index + *units < [string length] && [string characterAtIndex: index + *units] == 0xFE0F)
+        return UIFWordPictograph;
+    if (![[NSCharacterSet alphanumericCharacterSet] longCharacterIsMember: c])
+        return UIFWordNone;
+    if ((c >= 0x3400 && c <= 0x9FFF) || (c >= 0xF900 && c <= 0xFAFF) || (c >= 0x20000 && c <= 0x3FFFF))
+        return UIFWordHan;
+    if (c >= 0x3040 && c <= 0x309F)
+        return UIFWordHiragana;
+    if (c >= 0x30A0 && c <= 0x30FF)
+        return UIFWordKatakana;
+    return UIFWordLetters;
+}
+
+// The end of the pictograph that starts at index, with its variation selector, skin tone, joined pictographs or the
+// second letter of a flag.
+static NSUInteger pictographEnd(NSString *string, NSUInteger index) {
+    NSUInteger length = [string length], units;
+    UTF32Char first = codePointAt(string, index, &units);
+    NSUInteger end = index + units;
+    BOOL flag = first >= 0x1F1E6 && first <= 0x1F1FF;
+
+    while (end < length) {
+        UTF32Char c = codePointAt(string, end, &units);
+
+        if (c == 0x200D && end + 1 < length) {
+            end++;
+            codePointAt(string, end, &units);
+        } else if (flag && c >= 0x1F1E6 && c <= 0x1F1FF) {
+            flag = NO;
+        } else if (c != 0xFE0F && c != 0x20E3 && (c < 0x1F3FB || c > 0x1F3FF)) {
+            break;
+        }
+        end += units;
+    }
+    return end;
+}
+
+// An apostrophe joins letters; a period or a comma joins digits.
+static BOOL joinsWord(NSString *string, NSUInteger index) {
+    if (index == 0 || index + 1 >= [string length])
+        return NO;
+    unichar c = [string characterAtIndex: index];
+    unichar before = [string characterAtIndex: index - 1], after = [string characterAtIndex: index + 1];
+    NSCharacterSet *set;
+
+    if (c == '\'' || c == 0x2019)
+        set = [NSCharacterSet letterCharacterSet];
+    else if (c == '.' || c == ',')
+        set = [NSCharacterSet decimalDigitCharacterSet];
+    else
+        return NO;
+    return [set characterIsMember: before] && [set characterIsMember: after];
+}
+
+// QUIRK: words are not those of -enumerateSubstringsInRange:options:NSStringEnumerationByWords: hyphens, underscores and
+// periods between letters separate, a run of Han characters is one word, and a pictograph is a word. Not documented.
+// Evidence (tier 2): black-box observation on macOS 26.7.3. A comma separates two letters but joins two digits.
+// Test: tests/src/uifoundation_text_storage_scripting.m
+- (NSArray *) words {
+    NSString *string = [self string];
+    NSUInteger length = [string length], start = 0, i = 0;
+    UIFWordKind current = UIFWordNone;
+    NSMutableArray *ranges = [NSMutableArray array];
+
+    while (i < length) {
+        NSUInteger units;
+        UIFWordKind kind = wordKind(string, i, &units);
+
+        if (current != UIFWordNone && kind == UIFWordNone && joinsWord(string, i)) {
+            i += units;
+            continue;
+        }
+        if (current != UIFWordNone && kind != current) {
+            [ranges addObject: [NSValue valueWithRange: NSMakeRange(start, i - start)]];
+            current = UIFWordNone;
+        }
+        if (kind == UIFWordPictograph) {
+            NSUInteger end = pictographEnd(string, i);
+
+            [ranges addObject: [NSValue valueWithRange: NSMakeRange(i, end - i)]];
+            i = end;
+            continue;
+        }
+        if (current == UIFWordNone && kind != UIFWordNone) {
+            current = kind;
+            start = i;
+        }
+        i += units;
+    }
+    if (current != UIFWordNone)
+        [ranges addObject: [NSValue valueWithRange: NSMakeRange(start, length - start)]];
+    return [self _piecesOfRanges: ranges];
+}
+
+// QUIRK: setting characters, words or paragraphs has no effect, as with attributeRuns. Not documented. Evidence (tier 2):
+// black-box observation on macOS 26.7.3.
+// Test: tests/src/uifoundation_text_storage_scripting.m
+- (void) setCharacters: (NSArray *) characters {
+}
+
+- (void) setWords: (NSArray *) words {
+}
+
+- (void) setParagraphs: (NSArray *) paragraphs {
 }
 
 @end

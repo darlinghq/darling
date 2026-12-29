@@ -23,6 +23,8 @@ typedef struct { short v, h; } ISpPoint;
 extern void GetKeys(unsigned char theKeys[16]);
 extern void GetGlobalMouse(ISpPoint *where);
 extern unsigned char Button(void);
+extern int CGAssociateMouseAndMouseCursorPosition(unsigned int connected);
+extern void CGGetLastMouseDelta(int *deltaX, int *deltaY);
 extern unsigned int CGMainDisplayID(void);
 extern unsigned long CGDisplayPixelsWide(unsigned int display);
 extern unsigned long CGDisplayPixelsHigh(unsigned int display);
@@ -125,7 +127,6 @@ static struct ISpElementList *allLists;
 static int running = 1;                    /* the flow of data: stopped by ISpSuspend, started by ISpResume */
 static unsigned long eventOrder;
 static ISpPoint lastMouse;
-static int haveLastMouse;
 
 struct ISpInput {
 	unsigned char keys[16];
@@ -212,22 +213,40 @@ static unsigned long pointerAxis(const struct ISpInput *in, int horizontal)
 	return (unsigned long) (((unsigned long long) pos * kISpAxisMaximum) / (size - 1));
 }
 
+/* QUIRK: the mouse leaves an axis need that is flagged kISpNeedFlag_Axis_AlreadyDelta to other devices, since the program reads the same
+   movement through a delta need, and a mouse that fed both would move the program twice. An inference from the flag's description in the
+   Universal Interfaces header (approved by the maintainer on 2026-12-28); no documentation says what a driver does with it.
+   Test: tests/ppc-inputsprocket/bindings.c */
+static int mouseLeavesOut(const struct ISpElement *e)
+{
+	return e->device == NULL && e->kind == kISpElementKind_Axis && (e->flags & kISpNeedFlag_Axis_AlreadyDelta);
+}
+
 static unsigned long mouseState(const struct ISpElement *e, const struct ISpInput *in)
 {
 	if (e->kind == kISpElementKind_Button && (e->label == kISpElementLabel_Btn_Fire || e->label == kISpElementLabel_Btn_MouseOne))
 		return in->button ? kISpButtonDown : kISpButtonUp;
-	if (e->kind == kISpElementKind_Axis && (e->label == kISpElementLabel_Axis_XAxis || e->label == kISpElementLabel_Axis_YAxis))
+	if (e->kind == kISpElementKind_Axis && (e->label == kISpElementLabel_Axis_XAxis || e->label == kISpElementLabel_Axis_YAxis)
+			&& !mouseLeavesOut(e))
 		return pointerAxis(in, e->label == kISpElementLabel_Axis_XAxis);
 	return idleState(e);
 }
 
-/* The mouse movement that a delta element takes, or 0 (GUESS: in pixels as a Fixed, positive to the right and down) */
+/* The mouse movement that a delta element takes, or 0. Delta data is the distance moved in inches as a Fixed ("Inside InputSprocket",
+   MacTech 15.01). GUESS: a unit of pointer movement is one count of a mouse of 400 counts per inch, the resolution of the classic
+   mice. X is positive to the right. */
+#define MOUSE_COUNTS_PER_INCH 400
 static long mouseMotion(const struct ISpElement *e, const struct ISpInput *in)
 {
 	if (e->label == kISpElementLabel_Delta_X || e->label == kISpElementLabel_Delta_Cursor_X)
-		return (long) in->dx * 65536;
+		return (long) in->dx * 65536 / MOUSE_COUNTS_PER_INCH;
 	if (e->label == kISpElementLabel_Delta_Y || e->label == kISpElementLabel_Delta_Cursor_Y)
-		return (long) in->dy * 65536;
+		/* QUIRK: a Y delta is positive away from the user (up), against the screen's direction. Neither Apple's Game Sprockets Guide
+		   nor the MacTech article gives a sign. Evidence: two independent programs written for Mac OS InputSprocket agree (the
+		   published driver of one turns the value's sign round for its screen direction; the default, not inverted mouse look of the
+		   other follows the mouse only with this sign); an inference about InputSprocket from its users. Absolute axis elements are
+		   left as they were: nothing states or shows their direction. Test: tests/ppc-inputsprocket/bindings.c */
+		return -(long) in->dy * 65536 / MOUSE_COUNTS_PER_INCH;
 	return 0;
 }
 
@@ -258,6 +277,34 @@ static unsigned long elementState(const struct ISpElement *e, const struct ISpIn
 	return idle;
 }
 
+/* An activated mouse no longer moves the cursor ("Inside InputSprocket", MacTech 15.01), so it is not stopped by the edges of the
+   screen. While ISpSuspend is in effect it moves the cursor again. */
+static int mouseDisconnected;
+
+static void updateCursor(void)
+{
+	int disconnect = MOUSE->active && running;
+	int dx, dy;
+
+	if (disconnect == mouseDisconnected)
+		return;
+	mouseDisconnected = disconnect;
+	if (disconnect) {
+		CGAssociateMouseAndMouseCursorPosition(0);
+		CGGetLastMouseDelta(&dx, &dy);     /* what moved before is not reported */
+		GetGlobalMouse(&lastMouse);        /* where the absolute elements continue from */
+	} else
+		CGAssociateMouseAndMouseCursorPosition(1);
+}
+
+/* 'at' moved by 'by', kept on a screen of 'size' pixels */
+static short moved(short at, int by, unsigned long size)
+{
+	long to = (long) at + by;
+
+	return to < 0 ? 0 : to >= (long) size ? (short) (size - 1) : (short) to;
+}
+
 static void sample(struct ISpInput *in)
 {
 	memset(in, 0, sizeof *in);
@@ -265,15 +312,12 @@ static void sample(struct ISpInput *in)
 		GetKeys(in->keys);
 	if (MOUSE->active) {
 		in->button = Button() != 0;
-		GetGlobalMouse(&in->mouse);
-		if (haveLastMouse) {
-			in->dx = in->mouse.h - lastMouse.h;
-			in->dy = in->mouse.v - lastMouse.v;
-		}
-		lastMouse = in->mouse;
-		haveLastMouse = 1;
-	} else
-		haveLastMouse = 0;
+		/* sampled only while running, so the mouse is disconnected from the cursor here */
+		CGGetLastMouseDelta(&in->dx, &in->dy);
+		lastMouse.h = moved(lastMouse.h, in->dx, CGDisplayPixelsWide(CGMainDisplayID()));
+		lastMouse.v = moved(lastMouse.v, in->dy, CGDisplayPixelsHigh(CGMainDisplayID()));
+		in->mouse = lastMouse;
+	}
 }
 
 static void push(struct ISpElement *e, ISpAbsoluteTime when, unsigned long data)
@@ -403,7 +447,7 @@ OSStatus ISpShutdown(void)
 	for (i = 0; i < DEVICES; i++)
 		devices[i].active = 0;
 	running = 1;
-	haveLastMouse = 0;
+	updateCursor();
 	return noErr;
 }
 
@@ -426,6 +470,7 @@ OSStatus ISpInit(unsigned long count, ISpNeed *needs, ISpElementReference *eleme
 		if (elements[i] != NULL && elements[i]->device == NULL)
 			applyNeed(elements[i], &needs[i]);
 	running = 1;
+	updateCursor();
 	return noErr;
 }
 
@@ -446,13 +491,14 @@ OSStatus ISpStop(void)
 OSStatus ISpSuspend(void)
 {
 	running = 0;
+	updateCursor();
 	return noErr;
 }
 
 OSStatus ISpResume(void)
 {
 	running = 1;
-	haveLastMouse = 0;                 /* movement while suspended is not reported */
+	updateCursor();
 	return noErr;
 }
 
@@ -507,9 +553,9 @@ OSStatus ISpDevices_ExtractByIdentifier(ISpDeviceIdentifier identifier, unsigned
 
 static void setActive(struct ISpDevice *d, int active)
 {
-	if (d == MOUSE && active != d->active)
-		haveLastMouse = 0;
 	d->active = active;
+	if (d == MOUSE)
+		updateCursor();
 }
 
 static OSStatus setDevices(unsigned long count, ISpDeviceReference *list, int active)
@@ -978,9 +1024,12 @@ static const struct {
 	ISpElementLabel label;
 	const char *name;
 } deviceElements[] = {
-	{ 0, kISpElementKind_Button, kISpElementLabel_Btn_Fire, "Mouse Button" },
+	/* QUIRK: the mouse's elements are in the order X movement, Y movement, button, pointer position: a program may read a device's elements
+	   by their place in its list. An inference from how programs written for Mac OS read them (approved by the maintainer on 2026-12-28);
+	   no documentation gives an order. Test: tests/ppc-inputsprocket/bindings.c */
 	{ 0, kISpElementKind_Delta, kISpElementLabel_Delta_X, "Mouse X Movement" },
 	{ 0, kISpElementKind_Delta, kISpElementLabel_Delta_Y, "Mouse Y Movement" },
+	{ 0, kISpElementKind_Button, kISpElementLabel_Btn_Fire, "Mouse Button" },
 	{ 0, kISpElementKind_Axis, kISpElementLabel_Axis_XAxis, "Pointer X" },
 	{ 0, kISpElementKind_Axis, kISpElementLabel_Axis_YAxis, "Pointer Y" },
 	{ 1, kISpElementKind_DPad, kISpElementLabel_Pad_Move, "Arrow Keys" },

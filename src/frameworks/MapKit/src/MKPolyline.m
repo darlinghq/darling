@@ -18,28 +18,28 @@
 */
 
 #import <MapKit/MKPolyline.h>
-#import <darling-stub-forwarding.h>
+#import "MKMultiPointInternal.h"
 
 @implementation MKPolyline
 
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
++ (instancetype)polylineWithCoordinates:(const CLLocationCoordinate2D *)coords count:(NSUInteger)count
 {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+    return [[[self alloc] _initWithCoordinates:coords count:count] autorelease];
 }
 
-- (void)forwardInvocation:(NSInvocation *)anInvocation
++ (instancetype)polylineWithPoints:(const MKMapPoint *)points count:(NSUInteger)count
 {
-    DarlingStubForwardInvocation(self, anInvocation);
+    return [[[self alloc] _initWithPoints:points count:count] autorelease];
 }
 
-+ (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+- (MKMapRect)boundingMapRect
 {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+    return [self _boundingRect];
 }
 
-+ (void)forwardInvocation:(NSInvocation *)anInvocation
+- (BOOL)intersectsMapRect:(MKMapRect)mapRect
 {
-    DarlingStubForwardInvocation(self, anInvocation);
+    return MKMapRectIntersectsRect(self.boundingMapRect, mapRect);
 }
 
 @end

@@ -57,6 +57,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include "interpreter_path.h"
 #include "dylinker_path.h"
 #include "fat_slice.h"
+#include "slice_choice.h"
 #include "exec_target.h"
 #include "emu/emu_external.h"
 #include "exec_policy.h"
@@ -136,6 +137,13 @@ static bool maybe_disable_ptrauth(bool arm64e)
 #else
 static bool maybe_disable_ptrauth(bool arm64e) { return false; }
 #endif
+
+bool mldr_translate_shared_caches(void)
+{
+	dserver_system_config_t config;
+
+	return dserver_rpc_get_system_config(&config, sizeof(config)) != 0 || !config.disable_shared_cache_translation;
+}
 
 static const char* dyld_path = INSTALL_PREFIX "/libexec/darling/usr/lib/dyld";
 
@@ -379,6 +387,13 @@ int main(int argc, char** argv, char** envp)
 	// that tells dyld the outcome; it needs the darlingserver connection, and it must be
 	// called from main() (see the helper).
 	mldr_load_results.ptrauth_disabled = maybe_disable_ptrauth(mldr_load_results.arm64e);
+#if DARLING_EMU_GUEST_ARM64
+	// The emulated CPU always has the address keys off (darling_dynarmic.cpp), the state the helper
+	// above gives a native arm64e process. dyld is told for arm64 programs too: it then accepts a library
+	// that has no arm64 slice but an arm64e one.
+	if (mldr_load_results.emulated_arm64)
+		mldr_load_results.ptrauth_disabled = true;
+#endif
 
 #if DARLING_EMU_GUEST_ARM64
 	if (mldr_load_results.emulated_arm64)
@@ -430,6 +445,15 @@ void load(const char* path, cpu_type_t forced_arch, bool expect_dylinker, char**
 	if (fd == -1)
 	{
 		fprintf(stderr, "Cannot open %s: %s\n", path, strerror(errno));
+		exit(1);
+	}
+
+	// forced_arch is the program's here
+	char has[64];
+	if (expect_dylinker && forced_arch != 0 && mldr_loader_lacks_arch(path, forced_arch, has, sizeof(has)))
+	{
+		fprintf(stderr, "mldr: cannot run %s: %s needs a dynamic loader of that architecture, %s has: %s\n",
+			exec_path ? exec_path : "(unknown)", mldr_arch_name(forced_arch), path, has);
 		exit(1);
 	}
 
@@ -504,6 +528,125 @@ void load(const char* path, cpu_type_t forced_arch, bool expect_dylinker, char**
 	close(fd);
 }
 
+#if (DARLING_EMU_GUEST_I386 || DARLING_EMU_GUEST_X86_64) && !DARLING_EMU_COMPAT32
+// emu/emu_engine.cpp
+size_t emu_backend_candidate_paths(char* buf, size_t buf_size, size_t max_paths, const char** out, const char* self_exe);
+
+static const char* missing_fex_backend(void)
+{
+	enum { CANDIDATES = 5 };
+	static char buf[CANDIDATES * PATH_MAX];
+	char self[PATH_MAX] = "";
+	const char* paths[CANDIDATES];
+
+	if (readlink("/proc/self/exe", self, sizeof(self) - 1) < 0)
+		self[0] = '\0';
+	const size_t count = emu_backend_candidate_paths(buf, sizeof(buf), CANDIDATES, paths, self);
+	for (size_t i = 0; i < count; i++)
+	{
+		if (mldr_library_present(paths[i]))
+			return NULL;
+	}
+	return "no FEX backend library";
+}
+#endif
+
+static const char* missing_backend(uint32_t cputype)
+{
+#if DARLING_EMU_GUEST_PPC
+	if (cputype == CPU_TYPE_POWERPC)
+		return emu_ppc_missing_backend();
+#endif
+#if DARLING_EMU_COMPAT32
+	if (cputype == CPU_TYPE_X86)
+	{
+		static char why[160];
+		return emu_compat32_supported(why, sizeof(why)) ? NULL : why;
+	}
+#endif
+#if DARLING_EMU_GUEST_ARM64
+	if (cputype == CPU_TYPE_ARM64 && mldr_emulated_cputype64(cputype))
+		return emu_arm64_missing_backend();
+#endif
+#if (DARLING_EMU_GUEST_I386 || DARLING_EMU_GUEST_X86_64) && !DARLING_EMU_COMPAT32
+	if (cputype == CPU_TYPE_X86 || cputype == CPU_TYPE_X86_64)
+		return missing_fex_backend();
+#endif
+	(void)cputype;
+	return NULL;
+}
+
+struct slice_check
+{
+	int fd;
+	struct mldr_install install;
+	char why[PATH_MAX + 64];
+};
+
+static int slice_may_run(const struct mldr_fat_slice* slice, void* context)
+{
+	struct slice_check* check = context;
+
+	return mldr_slice_can_run(check->fd, slice, &check->install, check->why, sizeof(check->why)) != MLDR_SLICE_CANNOT_RUN;
+}
+
+static int slice_seen_to_run(const struct mldr_fat_slice* slice, void* context)
+{
+	struct slice_check* check = context;
+
+	return mldr_slice_can_run(check->fd, slice, &check->install, check->why, sizeof(check->why)) == MLDR_SLICE_RUNS;
+}
+
+// Replaces a slice picked by the fallback order that this installation cannot run by the first one it can. Before
+// darlingserver names the prefix only a slice seen to run replaces it, and nothing is refused here.
+static void require_runnable_slice(int fd, const uint8_t* header, size_t length, uint64_t file_size,
+		const uint32_t* fallbacks, size_t nfallbacks, uint32_t ppc_subtype,
+		const struct load_results* lr, struct mldr_fat_slice* slice)
+{
+	static char installed[2][PATH_MAX];
+	struct slice_check check = { .fd = fd, .install = { { lr->dylinker_root, lr->root_path }, missing_backend } };
+
+	if (lr->root_path == NULL)
+	{
+		// accepted limit: a loader in the prefix's upper layer is not seen here and may differ from this one
+		// the prefix is not known yet: the installation that mldr is part of, as <root>/bin/mldr or
+		// <root>/usr/libexec/darling/mldr
+		char self[PATH_MAX - 16];
+		const ssize_t got = readlink("/proc/self/exe", self, sizeof(self) - 1);
+		if (got > 0)
+		{
+			self[got] = '\0';
+			char* slash = strrchr(self, '/');
+			if (slash != NULL)
+			{
+				*slash = '\0';
+				snprintf(installed[0], PATH_MAX, "%s/..", self);
+				snprintf(installed[1], PATH_MAX, "%s/../../..", self);
+				check.install.roots[1] = installed[0];
+				check.install.roots[2] = installed[1];
+			}
+		}
+	}
+
+	const bool root_known = lr->root_path != NULL;
+
+	if (slice_may_run(slice, &check) || mldr_fat_select_runnable(header, length, file_size, fallbacks, nfallbacks,
+			ppc_subtype, root_known ? slice_may_run : slice_seen_to_run, &check, slice) == MLDR_FAT_OK || !root_known)
+		return;
+
+	fprintf(stderr, "mldr: cannot run %s:\n", exec_path ? exec_path : "(unknown)");
+	for (size_t i = 0; i < nfallbacks; i++)
+	{
+		struct mldr_fat_slice other;
+
+		if (mldr_fat_select_chain(header, length, file_size, NULL, fallbacks[i], 0, NULL, 0, ppc_subtype, &other)
+				!= MLDR_FAT_OK || slice_may_run(&other, &check))
+			continue;
+		fprintf(stderr, "  %s: %s\n", mldr_arch_name(other.cputype), check.why);
+	}
+	exit(1);
+}
+
 static void load_fat(int fd, cpu_type_t forced_arch, bool expect_dylinker, char** argv, struct load_results* lr) {
 	uint8_t header[MLDR_FAT_MAX_HEADER];
 	struct mldr_fat_slice slice;
@@ -552,8 +695,14 @@ static void load_fat(int fd, cpu_type_t forced_arch, bool expect_dylinker, char*
 		exit(1);
 	}
 
+#if DARLING_EMU_GUEST_PPC
+	const uint32_t ppc_subtype = emu_ppc_model() == EMU_PPC_MODEL_G4 ? MLDR_PPC_SUBTYPE_7400 : MLDR_PPC_SUBTYPE_750;
+#else
+	const uint32_t ppc_subtype = 0;
+#endif
+
 	switch (mldr_fat_select_chain(header, (size_t) got, (uint64_t) st.st_size, lr->bprefs, (uint32_t) forced_arch,
-			native, fallbacks, nfallbacks, &slice))
+			native, fallbacks, nfallbacks, ppc_subtype, &slice))
 	{
 		case MLDR_FAT_OK:
 			// a slice picked by preference or force that only an external emulator runs, or one whose
@@ -583,6 +732,15 @@ static void load_fat(int fd, cpu_type_t forced_arch, bool expect_dylinker, char*
 			fprintf(stderr, "Malformed fat file header.\n");
 			exit(1);
 	}
+
+	// the native slice runs; a dynamic loader's architecture is given by its program. A forced or preferred slice
+	// is taken as given: what it lacks is reported by the loading.
+	bool preferred = false;
+	for (int i = 0; i < 4; i++)
+		preferred = preferred || lr->bprefs[i] == slice.cputype;
+	if (!expect_dylinker && slice.cputype != native && external_guest_cputype == 0 && !preferred)
+		require_runnable_slice(fd, header, (size_t) got, (uint64_t) st.st_size, fallbacks, nfallbacks, ppc_subtype,
+			lr, &slice);
 
 	// the slice offset has to be representable as a file offset (32-bit builds
 	// without large file support cannot address more)
@@ -1000,11 +1158,62 @@ void __mldr_close_rpc_socket(int socket) {
 	socket_bitmap_put(&socket_bitmap, socket);
 };
 
+// Blocking calls wait in recvmsg() on a datagram socket, which is not told that darlingserver died. So that no
+// process outlives it, the kernel is asked to kill this one when the server's end of its life FIFO closes (without
+// a PID namespace nothing else ends the container's processes). The descriptor is the watch: the guest guards it
+// and hands it on across execve() in place of the lifetime pipe, and a forked child opens its own.
+// Returns -1 when the server has no such FIFO.
+static int __mldr_open_server_watch(void) {
+	char path[sizeof(__dserver_socket_address_data.sun_path) + sizeof(".darlingserver.alive")];
+	const char* socket_path = __dserver_socket_address_data.sun_path;
+	const char* slash = strrchr(socket_path, '/');
+	if (slash == NULL)
+		return -1;
+	snprintf(path, sizeof(path), "%.*s/.darlingserver.alive", (int)(slash - socket_path), socket_path);
+
+	int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+	if (fd < 0)
+		return -1;
+
+	struct stat st;
+	if (fstat(fd, &st) != 0 || !S_ISFIFO(st.st_mode)) {
+		close(fd);
+		return -1;
+	}
+
+	int placed = socket_bitmap_place(&socket_bitmap, fd);
+	if (placed < 0)
+		placed = fd;
+	else if (placed != fd)
+		close(fd);
+
+	// F_DUPFD does not copy the flag
+	fcntl(placed, F_SETFD, FD_CLOEXEC);
+
+	if (fcntl(placed, F_SETOWN, getpid()) != 0 || fcntl(placed, F_SETSIG, SIGKILL) != 0
+		|| fcntl(placed, F_SETFL, O_NONBLOCK | O_ASYNC) != 0) {
+		close(placed);
+		socket_bitmap_put(&socket_bitmap, placed);
+		return -1;
+	}
+
+	// No signal comes for a server that was gone before this: end now then. Reading finds end of file when there is
+	// no writer left (poll() would not report POLLHUP, there having been none since the open).
+	char none;
+	if (read(placed, &none, 1) == 0) {
+		fprintf(stderr, "darlingserver is gone\n");
+		raise(SIGKILL);
+	}
+
+	return placed;
+}
+
 int __mldr_create_process_lifetime_pipe(int* fds) {
 	// These pipes are not required for Linux 5.3 or newer,
-	// we already have pidfd_open.
+	// we already have pidfd_open. The process keeps its watch on the server in their place.
 	if (is_kernel_at_least(5, 3)) {
-		fds[0] = fds[1] = -1;
+		fds[0] = -1;
+		fds[1] = __mldr_open_server_watch();
 		return 0;
 	}
 
@@ -1050,11 +1259,42 @@ void __mldr_close_process_lifetime_pipe(int fd) {
 	}
 }
 
+// Whether nothing is mapped in a range. An error other than a conflict counts as free: the mappings that follow report it.
+static bool is_range_free(unsigned long start, unsigned long length) {
+	void* probe = compatible_mmap((void*)start, length, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+	if (probe == MAP_FAILED)
+		return errno != EEXIST;
+
+	munmap(probe, length);
+	return probe == (void*)start;
+}
+
+#if defined(__x86_64__)
+// Where the shared region of a 64-bit Intel process starts since macOS 11. dyld maps a shared cache (that of a Simulator
+// runtime, for one) there at the fixed addresses it was built for, over whatever is in the way.
+#define SHARED_REGION_START 0x7ff800000000UL
+
+// Whether the kernel has kept the host's libraries and the vdso out of the shared region. The Linux stack always is in the
+// upper part of the region; nothing of it is needed once the program runs, so it does not count.
+static bool is_shared_region_free(void) {
+	const unsigned long stack_margin = 1024 * 1024;
+	unsigned long end = ((unsigned long)__builtin_frame_address(0) - stack_margin) & ~(PAGE_SIZE - 1UL);
+
+	// Without address space randomization the libraries are always right below the stack, where no cache reaches.
+	int persona = personality(0xffffffff);
+	if (persona != -1 && (persona & ADDR_NO_RANDOMIZE))
+		return true;
+
+	return end <= SHARED_REGION_START || is_range_free(SHARED_REGION_START, end - SHARED_REGION_START);
+}
+#endif
+
 // The Linux stack, the vdso and other early mappings land at a random place
 // near the top of the address space, which is where the Darwin commpage and the
 // main thread stack below it have to go (on every architecture, the commpage
 // address is fixed). Now and then the kernel puts one of them in that range. If
-// it is taken, execute ourselves again to get another placement.
+// it is taken, execute ourselves again to get another placement. The same goes
+// for host libraries in the shared region of a 64-bit Intel process.
 static void ensure_top_range_free(struct load_results* lr, bool is_64_bit, unsigned long stack_size) {
 #if DARLING_EMU_GUEST32
 	// An emulated 32-bit guest is not a 32-bit host process: the host's stack is far above 4 GiB, and
@@ -1072,14 +1312,13 @@ static void ensure_top_range_free(struct load_results* lr, bool is_64_bit, unsig
 	unsigned long start = commpage_address(is_64_bit) - stack_size;
 	unsigned long length = commpage_length(is_64_bit) + stack_size;
 
-	void* probe = compatible_mmap((void*)start, length, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
-	if (probe != MAP_FAILED) {
-		munmap(probe, length);
-		if (probe == (void*)start)
-			return;
-	} else if (errno != EEXIST) {
-		return; // let the mappings below report the error
-	}
+	bool is_free = is_range_free(start, length);
+#if defined(__x86_64__)
+	if (is_free && is_64_bit)
+		is_free = is_shared_region_free();
+#endif
+	if (is_free)
+		return;
 
 	const char* str = getenv(LAYOUT_RETRY_ENV);
 	int retries = 0;
@@ -1212,6 +1451,9 @@ static void setup_space(struct load_results* lr, bool is_64_bit) {
 		}
 
 		lifetime_pipe[0] = -1;
+		// execve() in the guest cleared the flag to hand the descriptor over
+		if (is_kernel_at_least(5, 3))
+			fcntl(lifetime_pipe[1], F_SETFD, FD_CLOEXEC);
 	} else {
 		if (__mldr_create_process_lifetime_pipe(lifetime_pipe) == -1) {
 			fprintf(stderr, "Failed to create process lifetime pipe: %d (%s)\n", errno, strerror(errno));

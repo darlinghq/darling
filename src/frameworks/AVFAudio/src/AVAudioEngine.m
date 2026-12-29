@@ -22,6 +22,7 @@
 #import <AVFAudio/AVAudioOutputNode.h>
 #import <AVFAudio/AVAudioMixerNode.h>
 #import <AVFAudio/AVAudioEnvironmentNode.h>
+#import <AVFAudio/AVAudioSinkNode.h>
 #import <AVFAudio/AVAudioSourceNode.h>
 #import <AVFAudio/AVAudioPCMBuffer.h>
 #import "AVAudioNodeInternal.h"
@@ -42,7 +43,8 @@ enum {
 	AEBufferFrames = 1024,
 	AEWorkerTickMs = 10,
 	AEMaxGainNodes = 4,
-	AERateChunk = 4096
+	AERateChunk = 4096,
+	AECaptureFrames = 512 // short, for a low latency
 };
 
 typedef struct AEConnection {
@@ -83,6 +85,18 @@ typedef struct AESnapshot {
 	AESourceItem *items;
 } AESnapshot;
 
+// Records from the default input device for the sink node that is connected to the input node.
+typedef struct AECapture {
+	const void *impl; // the engine's, only compared: a receiver block may release the engine
+	const AVAudioNode *sink; // only compared, too
+	AVAudioSinkNodeReceiverBlock block;
+	AudioStreamBasicDescription format; // of the connection: float32, one buffer for each channel
+	AudioQueueRef queue;
+	_Atomic bool stopped; // the block is not called any more
+	float *samples; // AECaptureFrames of the first channel, then of the second, ...
+	AudioBufferList *list;
+} AECapture;
+
 typedef struct AVEngineImpl {
 	pthread_mutex_t engineLock;
 	pthread_mutex_t renderLock;
@@ -109,6 +123,7 @@ typedef struct AVEngineImpl {
 	bool busy[AEBufferCount];
 	pthread_t worker;
 	AESnapshot *snapshot;
+	AECapture *capture; // guarded by engineLock
 
 	// Manual rendering. manualLock is recursive and is taken before engineLock. It serialises
 	// renderOffline, stop, reset, enable and disable, and guards rendering. engineLock guards the rest.
@@ -120,7 +135,7 @@ typedef struct AVEngineImpl {
 	int64_t manualSampleTime;
 } AVEngineImpl;
 
-// On a worker thread's stack.
+// On the stack of a worker thread, or of the capture's callback thread during a callback.
 typedef struct AEWorkerState {
 	AVEngineImpl *impl;
 	bool stopped; // stop has returned on this thread: no further source block is called
@@ -547,6 +562,142 @@ static void *AEWorker(void *arg)
 	return NULL;
 }
 
+static void AECaptured(void *ctx, AudioQueueRef queue, AudioQueueBufferRef buffer, const AudioTimeStamp *start,
+	UInt32 packets, const AudioStreamPacketDescription *descriptions)
+{
+	AECapture *capture = ctx;
+	const uint32_t channels = capture->format.mChannelsPerFrame;
+	const uint32_t frames = buffer->mAudioDataByteSize / (channels * sizeof(float));
+	if (frames == 0 || atomic_load(&capture->stopped))
+		return;
+
+	const float *in = buffer->mAudioData;
+	AudioBufferList *list = capture->list;
+	list->mNumberBuffers = channels;
+	for (uint32_t c = 0; c < channels; c++)
+	{
+		float *out = channels == 1 ? buffer->mAudioData : capture->samples + (size_t)c * AECaptureFrames;
+		if (channels > 1)
+		{
+			for (uint32_t f = 0; f < frames; f++)
+				out[f] = in[f * channels + c];
+		}
+		list->mBuffers[c] = (AudioBuffer){ 1, frames * sizeof(float), out };
+	}
+
+	// The block may call back into the engine, as a source block may on the worker.
+	AEWorkerState state = { .impl = (AVEngineImpl *)capture->impl };
+	pthread_setspecific(AEWorkerKey, &state);
+	@autoreleasepool
+	{
+		capture->block(start, frames, list);
+	}
+	pthread_setspecific(AEWorkerKey, NULL);
+	if (!atomic_load(&capture->stopped))
+		AudioQueueEnqueueBuffer(queue, buffer, 0, NULL);
+}
+
+static void AECaptureFree(void *ctx)
+{
+	AECapture *capture = ctx;
+	// Waits for a callback in progress.
+	if (capture->queue)
+		AudioQueueDispose(capture->queue, true);
+	if (capture->block)
+		Block_release(capture->block);
+	free(capture->samples);
+	free(capture->list);
+	free(capture);
+}
+
+// Without engineLock if wait is set, which makes sure that the block is not running afterwards. A
+// thread that the block may be running on does not wait.
+static void AECaptureRelease(AECapture *capture, bool wait)
+{
+	if (!capture)
+		return;
+	atomic_store(&capture->stopped, true);
+	if (wait)
+		AECaptureFree(capture);
+	else
+		dispatch_async_f(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), capture, AECaptureFree);
+}
+
+static OSStatus AECaptureCreate(const AVEngineImpl *impl, AVAudioNode *sink, AVAudioFormat *format, AECapture **out)
+{
+	const AudioStreamBasicDescription *hardware = [impl->inputNode inputFormatForBus:0].streamDescription;
+	// GUESS: the codes. The documentation asks for an error if there is no input, and rules out a
+	// conversion in the input chain.
+	if (hardware->mChannelsPerFrame == 0)
+		return kAudioQueueErr_InvalidDevice;
+	if (memcmp(hardware, format.streamDescription, sizeof(*hardware)) != 0)
+		return kAudioUnitErr_FormatNotSupported;
+
+	AECapture *capture = calloc(1, sizeof(AECapture));
+	if (!capture)
+		return kAudio_MemFullError;
+	const uint32_t channels = hardware->mChannelsPerFrame;
+	capture->impl = impl;
+	capture->sink = sink;
+	capture->format = *hardware;
+	const AVAudioSinkNodeReceiverBlock block = AVAudioNodeGetImpl(sink)->receiverBlock;
+	capture->block = Block_copy(block ? block : ^OSStatus(const AudioTimeStamp *t, AVAudioFrameCount n,
+		const AudioBufferList *data) { return noErr; });
+	capture->samples = malloc((size_t)channels * AECaptureFrames * sizeof(float));
+	capture->list = malloc(offsetof(AudioBufferList, mBuffers) + channels * sizeof(AudioBuffer));
+
+	// A queue records interleaved samples.
+	AudioStreamBasicDescription recorded = *hardware;
+	recorded.mFormatFlags = kAudioFormatFlagsNativeFloatPacked;
+	recorded.mBytesPerFrame = recorded.mBytesPerPacket = channels * sizeof(float);
+	OSStatus err = capture->samples && capture->list ? noErr : kAudio_MemFullError;
+	if (err == noErr)
+		err = AudioQueueNewInput(&recorded, AECaptured, capture, NULL, NULL, 0, &capture->queue);
+	for (int i = 0; i < AEBufferCount && err == noErr; i++)
+	{
+		AudioQueueBufferRef buffer;
+		err = AudioQueueAllocateBuffer(capture->queue, AECaptureFrames * recorded.mBytesPerFrame, &buffer);
+		if (err == noErr)
+			err = AudioQueueEnqueueBuffer(capture->queue, buffer, 0, NULL);
+	}
+	if (err != noErr)
+	{
+		AECaptureFree(capture);
+		return err;
+	}
+	*out = capture;
+	return noErr;
+}
+
+// Makes the capture, which is not started here, follow the connections. The caller releases the
+// previous one, returned in old.
+static OSStatus AERefreshCaptureLocked(AVEngineImpl *impl, AECapture **old)
+{
+	const AEConnection *input = NULL;
+	OSStatus err = noErr;
+	for (size_t i = 0; i < impl->connCount; i++)
+	{
+		const AEConnection *c = &impl->connections[i];
+		if (![c->dst isKindOfClass:[AVAudioSinkNode class]])
+			continue;
+		if (c->src == impl->inputNode)
+			input = c;
+		else
+			// Only the input node itself feeds a sink node so far, not a node between them.
+			err = kAudioUnitErr_NoConnection;
+	}
+
+	*old = NULL;
+	if (err == noErr && input && impl->capture && impl->capture->sink == input->dst
+			&& memcmp(&impl->capture->format, input->format.streamDescription, sizeof(impl->capture->format)) == 0)
+		return noErr;
+	*old = impl->capture;
+	impl->capture = NULL;
+	if (err == noErr && input)
+		err = AECaptureCreate(impl, input->dst, input->format, &impl->capture);
+	return err;
+}
+
 // previous lends its converters; NULL starts them afresh.
 static AESnapshot *AEBuildSnapshot(AVEngineImpl *impl, double renderRate, const AESnapshot *previous)
 {
@@ -554,6 +705,9 @@ static AESnapshot *AEBuildSnapshot(AVEngineImpl *impl, double renderRate, const 
 	if (!snap)
 		return NULL;
 	atomic_init(&snap->refcount, 1);
+	for (AVAudioNode *n in impl->nodes)
+		if ([n isKindOfClass:[AVAudioPlayerNode class]])
+			[(AVAudioPlayerNode *)n _setOffline:impl->manual];
 	if (!impl->outputNode || impl->connCount == 0)
 		return snap;
 
@@ -726,14 +880,37 @@ static void AERefreshSnapshotLocked(AVEngineImpl *impl, const AESnapshot *previo
 	AESnapshotRelease(old);
 }
 
+// After a change of the connections. The caller passes the result to AECaptureRelease once it has
+// unlocked engineLock: the receiver block may be waiting for it.
+static AECapture *AERefreshLocked(AVEngineImpl *impl)
+{
+	AERefreshSnapshotLocked(impl, impl->snapshot);
+	// Manual rendering uses no device, and a sink node receives nothing in it.
+	if (!impl->session || impl->manual)
+		return NULL;
+	AECapture *old;
+	OSStatus err = AERefreshCaptureLocked(impl, &old);
+	if (err == noErr && impl->capture && impl->running)
+		err = AudioQueueStart(impl->capture->queue, NULL);
+	if (err != noErr)
+	{
+		// The caller holds engineLock and may be a source block: log from another thread.
+		dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+			NSLog(@"AVAudioEngine: the sink node receives no input, error %d", (int)err);
+		});
+	}
+	return old;
+}
+
 static void AEDisconnect(AVEngineImpl *impl, AVAudioNode *node, BOOL isInput, BOOL matchBus, AVAudioNodeBus bus)
 {
 	if (!node)
 		return;
 	pthread_mutex_lock(&impl->engineLock);
 	AERemoveConnectionsMatching(impl, node, !isInput, isInput, matchBus, bus);
-	AERefreshSnapshotLocked(impl, impl->snapshot);
+	AECapture *capture = AERefreshLocked(impl);
 	pthread_mutex_unlock(&impl->engineLock);
+	AECaptureRelease(capture, !AEOnOwnWorker(impl));
 }
 
 static void AEConnectLocked(AVEngineImpl *impl, AVAudioEngine *engine, AVAudioNode *node1, AVAudioNode *node2,
@@ -948,6 +1125,7 @@ static void AEDropPlayersLocked(AVEngineImpl *impl)
 	AVEngineImpl *impl = (AVEngineImpl *)_impl;
 	if (!node)
 		return;
+	AECapture *capture = NULL;
 	pthread_mutex_lock(&impl->engineLock);
 	if (node == impl->outputNode || node == impl->inputNode || node == impl->mainMixerNode)
 	{
@@ -966,9 +1144,10 @@ static void AEDropPlayersLocked(AVEngineImpl *impl)
 		}
 		AERemoveConnectionsMatching(impl, node, YES, YES, NO, 0);
 		[impl->nodes removeObject:node];
-		AERefreshSnapshotLocked(impl, impl->snapshot);
+		capture = AERefreshLocked(impl);
 	}
 	pthread_mutex_unlock(&impl->engineLock);
+	AECaptureRelease(capture, !AEOnOwnWorker(impl));
 }
 
 - (void)connect:(AVAudioNode *)node1 to:(AVAudioNode *)node2 format:(AVAudioFormat *)format
@@ -982,10 +1161,14 @@ static void AEDropPlayersLocked(AVEngineImpl *impl)
 - (void)connect:(AVAudioNode *)node1 to:(AVAudioNode *)node2 fromBus:(AVAudioNodeBus)bus1 toBus:(AVAudioNodeBus)bus2 format:(AVAudioFormat *)format
 {
 	AVEngineImpl *impl = (AVEngineImpl *)_impl;
+	// The exception has this name on macOS 26.7.3. Test: avfaudio_sink_node.m.
+	if ([node1 isKindOfClass:[AVAudioSinkNode class]])
+		[NSException raise:@"com.apple.coreaudio.avfaudio" format:@"%@ has no output to connect", node1];
 	pthread_mutex_lock(&impl->engineLock);
 	AEConnectLocked(impl, self, node1, node2, bus1, bus2, format, YES);
-	AERefreshSnapshotLocked(impl, impl->snapshot);
+	AECapture *capture = AERefreshLocked(impl);
 	pthread_mutex_unlock(&impl->engineLock);
+	AECaptureRelease(capture, !AEOnOwnWorker(impl));
 }
 
 - (AVAudioNodeBus)_freeInputBusOfNode:(AVAudioNode *)node
@@ -1063,7 +1246,9 @@ static void AEDropPlayersLocked(AVEngineImpl *impl)
 	if (impl->session)
 	{
 		// A manual rendering session has no queue.
-		const OSStatus err = impl->queue ? AudioQueueStart(impl->queue, NULL) : noErr;
+		OSStatus err = impl->queue ? AudioQueueStart(impl->queue, NULL) : noErr;
+		if (err == noErr && impl->capture)
+			err = AudioQueueStart(impl->capture->queue, NULL);
 		if (err == noErr)
 			impl->running = YES;
 		else if (outError)
@@ -1082,6 +1267,15 @@ static void AEDropPlayersLocked(AVEngineImpl *impl)
 		return YES;
 	}
 
+	AECapture *old; // NULL: there is no capture outside a session
+	OSStatus err = AERefreshCaptureLocked(impl, &old);
+	if (err != noErr)
+	{
+		pthread_mutex_unlock(&impl->engineLock);
+		AESetError(outError, err);
+		return NO;
+	}
+
 	AVAudioOutputNode *outNode = AEOutputNodeLocked(impl, self);
 	const double sr = AVAudioOutputNodeSampleRate(outNode);
 	AESnapshot *snap = AEBuildSnapshot(impl, sr, NULL);
@@ -1096,10 +1290,12 @@ static void AEDropPlayersLocked(AVEngineImpl *impl)
 	qfmt.mBytesPerFrame = qfmt.mBytesPerPacket = 8;
 
 	AudioQueueRef queue = NULL;
-	OSStatus err = AudioQueueNewOutput(&qfmt, AEBufferDone, impl, NULL, NULL, 0, &queue);
+	err = AudioQueueNewOutput(&qfmt, AEBufferDone, impl, NULL, NULL, 0, &queue);
 	if (err != noErr || !queue)
 	{
 		AESnapshotRelease(snap);
+		AECaptureRelease(impl->capture, false);
+		impl->capture = NULL;
 		if (outError)
 			*outError = [NSError errorWithDomain:NSOSStatusErrorDomain code:(err != noErr ? err : -1) userInfo:nil];
 		pthread_mutex_unlock(&impl->engineLock);
@@ -1132,6 +1328,8 @@ static void AEDropPlayersLocked(AVEngineImpl *impl)
 	// The queue starts empty and the worker fills every buffer: a source block may call back into
 	// the engine, so it must not run while engineLock is held.
 	err = AudioQueueStart(queue, NULL);
+	if (err == noErr && impl->capture)
+		err = AudioQueueStart(impl->capture->queue, NULL);
 	if (err == noErr && pthread_create(&impl->worker, NULL, AEWorker, impl) == 0)
 	{
 		impl->hasWorker = true;
@@ -1147,6 +1345,8 @@ fail:
 	AudioQueueStop(queue, true);
 	AudioQueueDispose(queue, true);
 	impl->queue = NULL;
+	AECaptureRelease(impl->capture, false);
+	impl->capture = NULL;
 	memset(impl->buffers, 0, sizeof(impl->buffers));
 	pthread_mutex_lock(&impl->renderLock);
 	AESnapshot *s = impl->snapshot;
@@ -1168,6 +1368,8 @@ fail:
 	{
 		if (impl->queue)
 			AudioQueuePause(impl->queue);
+		if (impl->capture)
+			AudioQueuePause(impl->capture->queue);
 		impl->running = NO;
 	}
 	pthread_mutex_unlock(&impl->engineLock);
@@ -1217,6 +1419,8 @@ fail:
 	impl->session = false;
 	impl->queue = NULL;
 	memset(impl->buffers, 0, sizeof(impl->buffers));
+	AECapture *capture = impl->capture;
+	impl->capture = NULL;
 
 	pthread_mutex_lock(&impl->renderLock);
 	AESnapshot *snap = impl->snapshot;
@@ -1228,13 +1432,14 @@ fail:
 	// Called from a source block: the worker cannot join itself, and it still writes to a buffer of
 	// the queue. It disposes the queue itself once the block has returned.
 	const bool onOwnWorker = hasWorker && pthread_equal(worker, pthread_self());
-	if (onOwnWorker)
+	if (own)
 	{
 		AEWorkerState *state = pthread_getspecific(AEWorkerKey);
 		state->stopped = true;
 		state->orphaned = true;
-		pthread_detach(worker);
 	}
+	if (onOwnWorker)
+		pthread_detach(worker);
 	else if (hasWorker)
 		pthread_join(worker, NULL);
 	if (queue)
@@ -1254,6 +1459,7 @@ fail:
 		pthread_mutex_unlock(&impl->manualLock);
 	// After stopping is over: releasing a node can run a dealloc that calls stop.
 	AESnapshotRelease(snap);
+	AECaptureRelease(capture, !own);
 }
 
 - (void)reset

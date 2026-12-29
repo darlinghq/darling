@@ -23,6 +23,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 // What the files of the File Manager implementation share (FileManager.cpp, FileManagerHFS.cpp)
 #include <CarbonCore/Resources.h>
 #include <CarbonCore/Files.h>
+#include "FileContent.h"
 #include <string>
 #include <vector>
 #include <stdint.h>
@@ -33,6 +34,15 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 // volume has on macOS and the volume name below.
 static const FSVolumeRefNum kBootVolumeRefNum = -100;
 static const char kBootVolumeName[] = "Macintosh HD";
+
+// What a program of the classic Mac OS (68k, or a PowerPC one of InterfaceLib) sees of a volume's place in the system: a drive of its own
+// and a disk driver, with the file system ID of HFS, 0. Every volume here is a local disk. Drive numbers 1 and 2 are the floppy drives
+// (Inside Macintosh: Files, "The Drive Queue"), so the startup volume is on drive 8 and each further volume on the next one; the driver
+// reference number is that of the SCSI disk at ID 0 (Inside Macintosh: Devices, the unit table).
+static const SInt16 kClassicDiskDriverRefNum = -33;
+static inline SInt16 classicDriveNumber(FSVolumeRefNum vRefNum) { return (SInt16) (8 + (kBootVolumeRefNum - vRefNum)); }
+// true once LaunchCFMApp has said that the program of this process is a classic one
+extern bool g_fsClassicProgram;
 
 // A volume of the File Manager. The startup volume is the root file system, mounted at "/", with the reference number
 // above and the name above; the others are the mounts below /Volumes (disk images), numbered in the order they appear
@@ -115,13 +125,17 @@ bool fsMakeFileOfSidecar(const std::string& path);
 std::string bsdNameOfHFSName(std::string name);
 std::string hfsNameOfBSDName(std::string name);
 
-#if !__LP64__
-std::string fsSpecDirectory(SInt16 vRefNum, SInt32 dirID, bool* ok);
 // The names that the HFS calls and FSSpecs hold are Pascal strings in Mac OS Roman, while the file system's names are UTF-8.
 // hfsNameToUTF8 is the UTF-8 of the bytes of such a name; utf8ToHFSName gives the Mac OS Roman of a UTF-8 name, or the name's own bytes
 // when it has a character that Mac OS Roman lacks (or is not UTF-8), so that it can still be told apart and opened (hfsNameToUTF8 takes such bytes back as they are).
 std::string hfsNameToUTF8(const unsigned char* bytes, size_t length);
 std::string utf8ToHFSName(const std::string& name);
+// CFString's UTF-8 decoder reads a lone byte A9 as U+FFFD instead of failing, so only bytes that come back unchanged are UTF-8.
+// It drops a leading byte order mark, which is part of a name.
+bool isUTF8(const unsigned char* bytes, size_t length);
+
+#if !__LP64__
+std::string fsSpecDirectory(SInt16 vRefNum, SInt32 dirID, bool* ok);
 
 bool fsSpecIsRootName(ConstStr255Param name, FSVolume* volume);
 void fillRootFSSpec(FSSpec* spec, const FSVolume& volume);

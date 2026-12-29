@@ -16,6 +16,7 @@
  You should have received a copy of the GNU General Public License
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
+#import "UIKitPrivate.h"
 #import "UIKitListsPrivate.h"
 #import "UITableViewListsPrivate.h"
 #import <QuartzCore/QuartzCore.h>
@@ -1777,16 +1778,18 @@ static NSIndexSet *rowsOfSection(NSArray<NSIndexPath *> *paths, NSInteger sectio
 	return section >= 0 && section < (NSInteger)[sections count] ? sections[section] : nil;
 }
 
-- (instancetype)initWithNibName:(NSString *)nibName bundle:(NSBundle *)bundle
+- (instancetype)_initControllerWithNibName:(NSString *)nibName bundle:(NSBundle *)bundle
 {
-	if ((self = [super initWithNibName:nibName bundle:bundle]))
+	if ((self = [super _initControllerWithNibName:nibName bundle:bundle]))
 		_clearsSelection = YES;
 	return self;
 }
 
+- (instancetype)init { return [self initWithStyle:UITableViewStylePlain]; }
+
 - (instancetype)initWithStyle:(UITableViewStyle)style
 {
-	if ((self = [self initWithNibName:nil bundle:nil]))
+	if ((self = [self _initControllerWithNibName:nil bundle:nil]))
 		_style = style;
 	return self;
 }

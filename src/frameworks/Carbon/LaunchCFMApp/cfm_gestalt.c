@@ -5,9 +5,6 @@
 
 enum { GESTALT_DUP_SELECTOR_ERR = -5552 };
 
-/* gestaltNativeCPUtype: gestaltCPUG4 (GUESS Y2) */
-enum { CPU_G4 = 0x010C };
-
 /* gestaltProcessorType: gestalt68020 (3). Inside Macintosh: PowerPC System Software, "The 68LC040 Emulator", says that under the emulator
    Gestalt reports gestalt68020 for this selector (the emulator has no 68040 FPU or MMU and uses 68020 exception frames), which is what a
    PowerPC Mac's programs see. A program that refuses a processor below a 68020 passes. */
@@ -19,9 +16,13 @@ enum { PROCESSOR_68020 = 3 };
    not answer this selector to a program of its own; the Appearance Manager is the one of HIToolbox, which a classic program uses. */
 enum { APPEARANCE_EXISTS = 1 };
 
+/* gestaltMachineType: gestaltPowerMacNewWorld (406). Apple's Gestalt Manager reference (Gestalt.h, "Machine Types") has all
+   "New World" PowerPC Macs, from the iMac on, answer it; a program that refuses a machine it cannot identify passes. */
+enum { MACHINE_POWER_MAC_NEW_WORLD = 406 };
+
 static const struct cfm_gestalt_answer answers[] = {
-	{ FOURCC('c', 'p', 'u', 't'), CPU_G4 },
 	{ FOURCC('a', 'p', 'p', 'r'), APPEARANCE_EXISTS },
+	{ FOURCC('m', 'a', 'c', 'h'), MACHINE_POWER_MAC_NEW_WORLD },
 	{ FOURCC('p', 'r', 'o', 'c'), PROCESSOR_68020 },
 };
 

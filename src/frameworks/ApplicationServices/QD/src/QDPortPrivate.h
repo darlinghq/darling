@@ -110,6 +110,7 @@ struct QDPort {
 	SInt8 pixelsState;      // lock (0x80) and purge (0x40) flags of the pixels (GetPixelsState)
 	PixMapHandle pixMapOverride; // the pixel map that SetPortPix gave the port, which GetPortPixMap returns, or NULL
 	Ptr heldPixels;         // the pixels the port owned when SetPortPix replaced them, freed with the port
+	Boolean colorNumbers;    // a basic port of the classic launcher: fgColor and bkColor of the record are color numbers
 	Boolean grafPortLayout;  // a window port of the classic launcher made by NewWindow: the record starts as a GrafPort (portBits at offset 2), not a CGrafPort
 	short chExtraState;      // chExtra and fracHPen as QuickDraw keeps them, which a GrafPort layout has no place for in the record
 	short fracHPenState;
@@ -220,6 +221,10 @@ QD_HIDDEN Boolean QDOutlineChosenFor(short familyID);
 // Forgets the table of font families, so that it is built again (QDFonts.c)
 QD_HIDDEN void QDFontFamiliesFlush(void);
 // Picture recording (QDRecord.inc): OpenCPicture / ClosePicture. These are internal to the framework, not exported.
+// The port record's fgColor (offset 80) and bkColor (84) after the foreground (fore) or background color of the port was set
+QD_HIDDEN void QDPortUpdateColorIndex(struct QDPort *p, Boolean fore);
+// The current port's foreground (fore) or background color is the palette entry that has the index of the device to itself
+QD_HIDDEN void QDPortUsePaletteIndex(Boolean fore, short entry);
 QD_HIDDEN void QDRecordColor(struct QDPort *p, Boolean fore, const RGBColor *c);
 QD_HIDDEN void QDRecordRect(struct QDPort *p, unsigned op, const Rect *r, const QDPattern *pat);
 QD_HIDDEN void QDRecordLine(struct QDPort *p, Point from, Point to);
@@ -228,6 +233,8 @@ QD_HIDDEN void QDRecordPenPat(struct QDPort *p, const QDPattern *pat);
 QD_HIDDEN void QDRecordShape(struct QDPort *p, int kind, int verb, const Rect *r, short a, short b, const QDPattern *pat);
 QD_HIDDEN void QDRecordComment(struct QDPort *p, short kind, short size, const void *data);
 QD_HIDDEN void QDRegionSetRows(RgnHandle rgn, int top, int rows, const int (*runs)[4]);
+// PtInRgn for a row at once: clears each mask[i] (0 or 1) whose point x0 + i, y is outside rgn; false when none is left
+QD_HIDDEN Boolean QDRegionMaskRow(RgnHandle rgn, int y, int x0, int n, uint8_t *mask);
 QD_HIDDEN Handle QDRecordOpen(const Rect *srcRect, Fixed hRes, Fixed vRes, short version);
 QD_HIDDEN void QDRecordClose(void);
 // What Picture Utilities (QDPictInfo.c) gather while a picture is played (QDPictures.c)
@@ -317,6 +324,8 @@ QD_HIDDEN Boolean QDWindowPortsAreScreenMemory(void);
 // memory when the outermost one ends, for a program whose calls its launcher does not compose after each one
 QD_HIDDEN void QDScreenDrawingBegin(void);
 QD_HIDDEN void QDScreenDrawingEnd(void);
+// SetPortBits on the current port; false when that is not a GrafPort the program opened (QDCallerPorts.c)
+QD_HIDDEN Boolean QDCallerPortSetBits(const BitMap *bm);
 Boolean _QDWindowPortsComposeOnScreen(void);
 // What the windows show changed (one was moved, shown, hidden, put in front or behind, or closed): the screen's memory is composed again
 // from all of them (QDDrawing.c; the Window Manager calls it)

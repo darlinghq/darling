@@ -20,6 +20,8 @@
 
 #import <CoreBluetooth/CBUUID.h>
 
+NSString *const CBUUIDHumanInterfaceDeviceServiceString = @"1812";
+
 @interface CBUUID ()
 - (instancetype)initWithCanonicalString:(NSString *)canonical display:(NSString *)display;
 @end

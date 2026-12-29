@@ -17,8 +17,20 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#ifndef CONTACTS_CNMUTABLEGROUP_H
+#define CONTACTS_CNMUTABLEGROUP_H
 
-@interface CNMutableGroup : NSObject
+#import <Contacts/CNGroup.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+API_AVAILABLE(macos(10.11))
+@interface CNMutableGroup : CNGroup
+
+@property (copy, NS_NONATOMIC_IOSONLY) NSString *name;
 
 @end
+
+NS_ASSUME_NONNULL_END
+
+#endif

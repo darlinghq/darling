@@ -111,6 +111,7 @@ extern SCStreamFrameInfo const SCStreamFrameInfoPresenterOverlayContentRect;
 @property (readonly) NSInteger windowLayer;
 @property (readonly) SCRunningApplication *owningApplication;
 @property (readonly, getter=isOnScreen) BOOL onScreen;
+@property (readonly, getter=isActive) BOOL active;
 @end
 
 @interface SCDisplay : NSObject
@@ -131,7 +132,7 @@ extern SCStreamFrameInfo const SCStreamFrameInfoPresenterOverlayContentRect;
 
 @interface SCContentFilter : NSObject <NSCopying>
 @property (readonly) CGRect contentRect;
-@property (readonly) CGFloat pointPixelScale;
+@property (readonly) float pointPixelScale;
 @property (readonly) SCShareableContentStyle style;
 @property (readonly) SCStreamType streamType;
 @property BOOL includeMenuBar;
@@ -258,7 +259,7 @@ typedef NS_ENUM(NSInteger, SCScreenshotDynamicRange) {
 
 @interface SCScreenshotManager : NSObject
 + (void)captureImageWithFilter:(SCContentFilter *)contentFilter configuration:(SCStreamConfiguration *)config completionHandler:(void (^)(CGImageRef image, NSError *error))completionHandler;
-+ (void)captureSampleBufferWithFilter:(SCContentFilter *)contentFilter configuration:(SCStreamConfiguration *)config completionHandler:(void (^)(void *sampleBuffer, NSError *error))completionHandler;
++ (void)captureSampleBufferWithFilter:(SCContentFilter *)contentFilter configuration:(SCStreamConfiguration *)config completionHandler:(void (^)(CMSampleBufferRef sampleBuffer, NSError *error))completionHandler;
 + (void)captureImageInRect:(CGRect)rect completionHandler:(void (^)(CGImageRef image, NSError *error))completionHandler;
 + (void)captureScreenshotWithFilter:(SCContentFilter *)contentFilter configuration:(SCScreenshotConfiguration *)config completionHandler:(void (^)(id output, NSError *error))completionHandler;
 + (void)captureScreenshotWithRect:(CGRect)rect configuration:(SCScreenshotConfiguration *)config completionHandler:(void (^)(id output, NSError *error))completionHandler;

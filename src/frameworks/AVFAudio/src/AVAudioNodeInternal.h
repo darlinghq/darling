@@ -24,6 +24,7 @@
 #import <AVFAudio/AVAudioNode.h>
 #import <AVFAudio/AVAudioOutputNode.h>
 #import <AVFAudio/AVAudioPlayerNode.h>
+#import <AVFAudio/AVAudioSinkNode.h>
 #import <AVFAudio/AVAudioSourceNode.h>
 #import <AVFAudio/AVAudioFormat.h>
 #import <AudioToolbox/AudioToolbox.h>
@@ -42,6 +43,7 @@ typedef struct AVAudioNodeImpl {
 	AudioUnit audioUnit;
 	AVAudioSourceNodeRenderBlock renderBlock;
 	AVAudioFormat *blockFormat; // retained; nil if the block follows the connection's format
+	AVAudioSinkNodeReceiverBlock receiverBlock;
 	int64_t sampleTime;
 } AVAudioNodeImpl;
 
@@ -61,6 +63,8 @@ double AVAudioOutputNodeSampleRate(AVAudioOutputNode *node);
 @interface AVAudioPlayerNode (AVAudioPlayerNodeInternal)
 // Calls the handlers on the player's queue, so it is safe under the engine's lock.
 - (void)_dropScheduledBuffers;
+// Whether the render may wait until a file has been read.
+- (void)_setOffline:(BOOL)offline;
 @end
 
 #endif

@@ -411,53 +411,9 @@ static inline bool mldr_lowheap32_wanted(const struct load_results* lr)
 #endif
 }
 
-static inline void mldr_consider_fat_arch(
-	const struct fat_arch* arch,
-	cpu_type_t forced_arch,
-	const uint32_t bprefs[4],
-	struct fat_arch* best_arch,
-	int* bpref_index)
-{
-	if (!forced_arch)
-	{
-		for (int j = 0; j < 4; j++)
-		{
-			if (bprefs[j] && (uint32_t)arch->cputype == bprefs[j])
-			{
-				if (*bpref_index == -1 || *bpref_index > j)
-				{
-					*best_arch = *arch;
-					*bpref_index = j;
-					break;
-				}
-			}
-		}
 
-		if (*bpref_index == -1)
-		{
-#if defined(__x86_64__)
-			if (arch->cputype == CPU_TYPE_X86_64)
-				*best_arch = *arch;
-			else if (best_arch->cputype == CPU_TYPE_ANY && arch->cputype == CPU_TYPE_X86)
-				*best_arch = *arch;
-#elif defined(__aarch64__)
-			if (arch->cputype == CPU_TYPE_ARM64)
-				*best_arch = *arch;
-			else if ((best_arch->cputype == CPU_TYPE_ANY || mldr_emulated_cputype32(best_arch->cputype)) &&
-			         mldr_emulated_cputype64(arch->cputype))
-				*best_arch = *arch;
-			else if (best_arch->cputype == CPU_TYPE_ANY && mldr_emulated_cputype32(arch->cputype))
-				*best_arch = *arch;
-#else
-#error Unsupported CPU architecture
-#endif
-		}
-	}
-	else
-	{
-		if (arch->cputype == forced_arch)
-			*best_arch = *arch;
-	}
-}
+// Whether translations of dyld shared caches are made and used (TranslateSharedCaches in the
+// org.darlinghq.translation domain; true when it is not set).
+bool mldr_translate_shared_caches(void);
 
 #endif // _MLDR_LOADER_H_

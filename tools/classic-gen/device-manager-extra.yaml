@@ -1,0 +1,9 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright (C) 2026 Lubos Dolezel
+# Device Manager declarations that Multiversal does not have: DriverInstallReserveMem is _DrvrInstall with bit 10 of the trap word
+# set (Inside Macintosh: Devices, DriverInstallReserveMem). Its parameters are in registers, as those of DrvrInstall.
+
+- function:
+    name: DrvrInstallReserveMem
+    executor_raw: true
+    trap: 0xA43D

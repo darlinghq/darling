@@ -15,6 +15,12 @@
 #define SYSEVTMASK_AT 0x144u
 #define MOUSELOC_AT 0x82Cu
 #define TICKS_OFFSET_AT 0xFF04u
+#define MBARHEIGHT_AT 0xBAAu
+
+/* HIToolbox's, which classic_events.c calls as a program hides and shows the menu bar */
+static int menu_bar_hidden_calls, menu_bar_shown_calls;
+void HideMenuBar(void) { menu_bar_hidden_calls++; }
+void ShowMenuBar(void) { menu_bar_shown_calls++; }
 
 static void reset(void) { memset(&ev, 0, sizeof ev); classic_events_forget_pass(); }
 
@@ -92,6 +98,8 @@ static int pre_init_aborts(int which)
 	return WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT;
 }
 
+extern unsigned classic_test_asked;  /* asking_stubs.c */
+
 int main(void)
 {
 	struct thread t;
@@ -106,11 +114,13 @@ int main(void)
 	CHECK("PostEvent before classic_events_init aborts", pre_init_aborts(3));
 	CHECK("GetOSEvent before classic_events_init aborts", pre_init_aborts(4));
 	CHECK("OSEventAvail before classic_events_init aborts", pre_init_aborts(5));
+	classic_put16(lowmem(MBARHEIGHT_AT), 20);  /* as the launcher leaves it */
 	CHECK("init binds the globals", classic_events_init(arena + LOWMEM_AT, &err) == CLASSIC_OK);
 	set_mask(0x00AE);  /* what classic_lowmem_init stores: check_lowmem.c */
 
 	/* Button, StillDown, WaitMouseUp, GetMouse, TickCount: one run-loop pass, then Darling's answer */
 	reset();
+	classic_test_asked = 0;
 	ev.button = 1;
 	t = pascal0(0xA974, 2);
 	CHECK("Button: pass, then Darling's Button", ran(2, EV_POLL, EV_BUTTON));
@@ -164,6 +174,7 @@ int main(void)
 	thread_call(&t);
 	run_trap(&t, 0xA972);
 	CHECK("GetMouse into a low-memory global goes to the block", ev.mouse_dest == lowmem(MOUSELOC_AT));
+	CHECK("the calls a program polls with go through those that can wait", classic_test_asked == 8);
 
 	/* The pass is made at most once a tick (GUESS C159), whichever polling call asks: a second call at once asks Darling
 	   alone, and one after a tick has passed makes the pass again */
@@ -223,10 +234,12 @@ int main(void)
 	memset(gm(PB_AT), 0xEE, 16);
 	push32(&t, PB_AT);
 	thread_call(&t);
+	classic_test_asked = 0;
 	run_trap(&t, 0xA976);
 	CHECK("GetKeys: the bits of the keys that are down, at the pointer", !memcmp(gm(PB_AT), keymap_jshift_first_last, 16));
 	CHECK("GetKeys: the KeyMap global holds the same", !memcmp(lowmem(KEYMAP_AT), keymap_jshift_first_last, 16));
 	CHECK("GetKeys: pops the pointer", cg_a(&t.r, 7) == STACK_TOP && ran(1, EV_GETKEYS));
+	CHECK("GetKeys goes through the call that can wait", classic_test_asked == 1);
 	reset();
 	ev.keys_down[0x26] = 1;
 	thread_init(&t);
@@ -291,6 +304,7 @@ int main(void)
 	CHECK("PostEvent: an empty system event mask posts nothing", ev.n == 0 && cg_d(&t.r, 0) == 1);
 
 	/* GetOSEvent and OSEventAvail: D0 = mask, A0 = record, D0 = 0 for an event and -1 for the null event, A0 unchanged */
+	classic_test_asked = 0;
 	for (int avail = 0; avail < 2; avail++) {
 		uint16_t word = avail ? 0xA030 : 0xA031;
 		enum ev_call call = avail ? EV_EVENTAVAIL : EV_GETNEXT;
@@ -322,6 +336,7 @@ int main(void)
 		reg_trap(word, 0x0002, PB_AT);  /* mUpMask */
 		CHECK("a mask of one kind asks for that kind", *mask == 0x0002);
 	}
+	CHECK("GetOSEvent and OSEventAvail go through the calls that can wait", classic_test_asked == 10);
 
 	/* FlushEvents: D0 = which mask (low word) and stop mask (high word); D0 out is 0 */
 	reset();
@@ -347,6 +362,19 @@ int main(void)
 		ran(1, EV_KEYTRANSLATE) && ev.kt_data == gm(0x70000) && ev.kt_code == 0x0E0E && ev.kt_state == gm(0x71000));
 	CHECK("KeyTranslate: the long result is in the slot, 10 bytes of arguments popped",
 		classic_get32(gm(cg_a(&t.r, 7))) == 0x00AB0065u && cg_a(&t.r, 7) == STACK_TOP - 4);
+
+	/* MBarHeight: a program hides the menu bar by writing 0 there and shows it again with the bar's height */
+	classic_events_refresh_keymap();
+	CHECK("MBarHeight 20: the menu bar is left as it is", menu_bar_hidden_calls == 0 && menu_bar_shown_calls == 0);
+	classic_put16(lowmem(MBARHEIGHT_AT), 0);
+	ClassicButton();
+	CHECK("MBarHeight 0 hides the menu bar when the program asks for events", menu_bar_hidden_calls == 1 && menu_bar_shown_calls == 0);
+	ClassicButton();
+	classic_events_refresh_keymap();
+	CHECK("MBarHeight still 0: hidden once", menu_bar_hidden_calls == 1);
+	classic_put16(lowmem(MBARHEIGHT_AT), 20);
+	classic_events_refresh_keymap();
+	CHECK("MBarHeight given back shows the menu bar", menu_bar_hidden_calls == 1 && menu_bar_shown_calls == 1);
 
 	printf("%d checks, %d failures\n", checks, failures);
 	return failures ? 1 : 0;

@@ -115,7 +115,7 @@ int16_t classic_PBSetVInfoSync(void *pb);
 int16_t classic_PBFlushVolSync(void *pb);
 int16_t classic_PBHGetVolParmsSync(void *pb);
 
-/* the Device Manager (no drivers) */
+/* the Device Manager: sound, video and open resource drivers */
 int16_t classic_PBControlSync(void *pb);
 int16_t classic_PBStatusSync(void *pb);
 int16_t classic_PBKillIOSync(void *pb);
@@ -124,6 +124,10 @@ int16_t classic_PBKillIOSync(void *pb);
 int16_t classic_OpenRFPerm(const void *name, int16_t vref, uint8_t permission);
 int16_t classic_OpenResFile(const void *name);
 void classic_CreateResFile(const void *name);
+/* HOpenResFile, FSpOpenResFile and CloseResFile, keeping the chain of resource maps that TopMapHndl heads */
+int16_t classic_HOpenResFile(int16_t volume, int32_t dir, const void *name, int8_t permission);
+int16_t classic_FSpOpenResFile(const void *spec, int8_t permission);
+void classic_CloseResFile(int16_t ref);
 
 /* working directories */
 int16_t classic_PBOpenWDSync(void *pb);

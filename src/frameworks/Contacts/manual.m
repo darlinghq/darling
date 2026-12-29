@@ -37,3 +37,14 @@ NSString * const CNContactInstantMessageAddressesKey = @"instantMessageAddresses
 NSString * const CNContactIdentifierKey = @"identifier";
 NSString * const CNContactCropRectKey = @"cropRect";
 NSString * const CNContactStoreDidChangeNotification = @"CNContactStoreDidChangeNotification";
+
+// Private names that Mac apps import. Test: tests/src/contacts_private_symbols.m
+NSString * const CNActionTypeAudioCall = @"AudioCallActionType";
+NSString * const CNActionTypeMail = @"MailActionType";
+NSString * const CNActionTypeMessage = @"MessageActionType";
+NSString * const CNActionTypeTTYCall = @"TTYCallActionType";
+NSString * const CNActionTypeTTYRelayCall = @"TTYRelayCallActionType";
+NSString * const CNActionTypeVideoCall = @"VideoCallActionType";
+NSString * const CNContactMapsDataKey = @"mapsData";
+NSString * const CNContactStoreMeContactDidChangeNotification = @"CNContactStoreMeContactDidChangeNotification";
+const int32_t CNContactIOSLegacyIdentifierInvalid = -1;

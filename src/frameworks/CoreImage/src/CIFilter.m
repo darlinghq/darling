@@ -18,6 +18,7 @@
 */
 
 #import <CoreImage/CIFilter.h>
+#import <CoreImage/CIFilterConstructor.h>
 #import <CoreImage/CIColor.h>
 #import <CoreImage/CIImage.h>
 #import <CoreImage/CIVector.h>
@@ -136,12 +137,58 @@ static NSString *archiveKey(NSString *parameter) {
     return [@"CI_" stringByAppendingString: parameter];
 }
 
+// The name in _priv[0] is nil, and the flag in _priv[1] NULL, until they are changed.
+//
+// QUIRK: a filter without a name of its own gives that of its class, also after its name was set to nil. Not
+// documented. Evidence: black-box observation on macOS 26.7.3 (tier 2). Test: coreimage_filter_name_copy.
+- (NSString *) name {
+    @synchronized (self) {
+        NSString *name = (NSString *) _priv[0];
+        return name != nil ? [[name retain] autorelease] : NSStringFromClass([self class]);
+    }
+}
+
+- (void) setName: (NSString *) name {
+    name = [name copy];
+    @synchronized (self) {
+        [(NSString *) _priv[0] release];
+        _priv[0] = name;
+    }
+}
+
+- (BOOL) isEnabled {
+    return _priv[1] == NULL;
+}
+
+- (void) setEnabled: (BOOL) enabled {
+    _priv[1] = enabled ? NULL : self;
+}
+
+// The copy has the same objects as input parameters.
+- (id) copyWithZone: (NSZone *) zone {
+    CIFilter *copy = [[[self class] allocWithZone: zone] init];
+    for (NSString *key in [self inputKeys]) {
+        [copy setValue: [self valueForKey: key] forKey: key];
+    }
+    [copy setName: (NSString *) _priv[0]];
+    [copy setEnabled: [self isEnabled]];
+    return copy;
+}
+
+// As with the parameters, the keys "CIName" and "CIEnabled" are what macOS 26.7.3 writes, each only for a value
+// that was changed.
 - (void) encodeWithCoder: (NSCoder *) coder {
     for (NSString *key in [self inputKeys]) {
         id value = [self valueForKey: key];
         if (value != nil) {
             [coder encodeObject: value forKey: archiveKey(key)];
         }
+    }
+    if (_priv[0] != nil) {
+        [coder encodeObject: (NSString *) _priv[0] forKey: @"CIName"];
+    }
+    if (![self isEnabled]) {
+        [coder encodeBool: NO forKey: @"CIEnabled"];
     }
 }
 
@@ -160,6 +207,10 @@ static NSString *archiveKey(NSString *parameter) {
                 [self setValue: value forKey: key];
             }
         }
+        [self setName: [coder decodeObjectOfClass: [NSString class] forKey: @"CIName"]];
+        if ([coder containsValueForKey: @"CIEnabled"]) {
+            [self setEnabled: [coder decodeBoolForKey: @"CIEnabled"]];
+        }
     }
     return self;
 }
@@ -170,7 +221,32 @@ static NSString *archiveKey(NSString *parameter) {
     for (NSString *key in [self inputKeys]) {
         [self setValue: nil forKey: key];
     }
+    [(NSString *) _priv[0] release];
     [super dealloc];
+}
+
+// The constructors of the registered filters by name; used with the class locked.
+static NSMutableDictionary<NSString *, id<CIFilterConstructor>> *constructors;
+
+// Source: https://developer.apple.com/documentation/coreimage/cifilter-swift.class/registername(_:constructor:classattributes:)
+// and https://developer.apple.com/documentation/coreimage/cifilterconstructor
+// A second registration of a name replaces the first (observed on macOS 26.7.3).
+// GUESS: without a name or a constructor nothing is registered.
+// The attributes (display name and categories) are not kept: -attributes does not give them, and there is no list
+// of filters by category yet.
+// Test: tests/src/coreimage_register_filter.m
++ (void) registerFilterName: (NSString *) name
+                constructor: (id<CIFilterConstructor>) constructor
+            classAttributes: (NSDictionary<NSString *, id> *) attributes {
+    if (name == nil || constructor == nil) {
+        return;
+    }
+    @synchronized ([CIFilter class]) {
+        if (constructors == nil) {
+            constructors = [NSMutableDictionary new];
+        }
+        [constructors setObject: constructor forKey: name];
+    }
 }
 
 + (CIFilter *) filterWithName: (NSString *) name {
@@ -181,12 +257,26 @@ static NSString *archiveKey(NSString *parameter) {
 // setDefaults YES gives inputIntensity 1; NO gives a non-nil filter whose inputIntensity is nil;
 // +filterWithName: behaves like YES; an unknown name gives nil.
 // Test: tests/src/coreimage_filter_with_name_set_defaults.m
+//
+// QUIRK: a registered constructor comes before a class of the name, one of Core Image too, and its nil is the answer. Its
+// filter gets the defaults. Not documented; black-box observation on macOS 26.7.3 through the public API (tier 2).
+// Test: tests/src/coreimage_register_filter.m
 + (CIFilter *) filterWithName: (NSString *) name setDefaults: (BOOL) setDefaults {
-    Class filterClass = NSClassFromString(name);
-    if (filterClass == Nil || filterClass == [CIFilter class] || ![filterClass isSubclassOfClass: [CIFilter class]]) {
-        return nil;
+    id<CIFilterConstructor> constructor;
+    @synchronized ([CIFilter class]) {
+        constructor = name != nil ? [[[constructors objectForKey: name] retain] autorelease] : nil;
     }
-    CIFilter *filter = [[[filterClass alloc] init] autorelease];
+    CIFilter *filter;
+    if (constructor != nil) {
+        // Not called with the class locked: a constructor may ask for other filters.
+        filter = [constructor filterWithName: name];
+    } else {
+        Class filterClass = NSClassFromString(name);
+        if (filterClass == [CIFilter class] || ![filterClass isSubclassOfClass: [CIFilter class]]) {
+            return nil;
+        }
+        filter = [[[filterClass alloc] init] autorelease];
+    }
     if (setDefaults) {
         [filter setDefaults];
     }
@@ -203,6 +293,21 @@ static NSString *archiveKey(NSString *parameter) {
 }
 
 - (CIImage *) outputImage {
+    return nil;
+}
+
+- (NSArray<NSString *> *) outputKeys {
+    return [NSArray arrayWithObject: kCIOutputImageKey];
+}
+
+// What a filter class says about itself and its parameters; the name is filled in here.
+- (NSDictionary<NSString *, id> *) attributes {
+    NSMutableDictionary *attributes = [NSMutableDictionary dictionaryWithDictionary: [self _classAttributes]];
+    [attributes setObject: NSStringFromClass([self class]) forKey: kCIAttributeFilterName];
+    return attributes;
+}
+
+- (NSDictionary *) _classAttributes {
     return nil;
 }
 

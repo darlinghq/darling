@@ -137,14 +137,22 @@ void LMSetOneOne(SInt32 value) { g_lmOneOne = value; }
 static SInt32 g_lmMinusOne = -1;
 SInt32 LMGetMinusOne(void) { return g_lmMinusOne; }
 void LMSetMinusOne(SInt32 value) { g_lmMinusOne = value; }
+#endif
+
+// The accessors the 64-bit CarbonCore has as well
 static UInt8 g_lmTmpResLoad = 0;
 UInt8 LMGetTmpResLoad(void) { return g_lmTmpResLoad; }
 void LMSetTmpResLoad(UInt8 value) { g_lmTmpResLoad = value; }
+
+#ifndef __LP64__
 static Ptr g_lmDiskFormatingHFSDefaults = NULL;
 Ptr LMGetDiskFormatingHFSDefaults(void) { return g_lmDiskFormatingHFSDefaults; }
 void LMSetDiskFormatingHFSDefaults(Ptr value) { g_lmDiskFormatingHFSDefaults = value; }
 
+#endif
 static SInt16 g_lmSysFontSize = 0;
-SInt16 LMGetSysFontFam(void) { return g_sysFontFam; }
 SInt16 LMGetSysFontSize(void) { return g_lmSysFontSize; }
+
+#ifndef __LP64__
+SInt16 LMGetSysFontFam(void) { return g_sysFontFam; }
 #endif

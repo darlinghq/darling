@@ -879,16 +879,14 @@ void* VTRegisterPixelTransferCapability(void)
     return NULL;
 }
 
-void* VTRegisterProfessionalVideoWorkflowVideoDecoders(void)
+void VTRegisterProfessionalVideoWorkflowVideoDecoders(void)
 {
     if (verbose) puts("STUB: VTRegisterProfessionalVideoWorkflowVideoDecoders called");
-    return NULL;
 }
 
-void* VTRegisterProfessionalVideoWorkflowVideoEncoders(void)
+void VTRegisterProfessionalVideoWorkflowVideoEncoders(void)
 {
     if (verbose) puts("STUB: VTRegisterProfessionalVideoWorkflowVideoEncoders called");
-    return NULL;
 }
 
 void* VTRegisterVideoDecoder(void)
@@ -1345,4 +1343,15 @@ void* VTXPCMessageSetVideoFormatDescription(void)
 {
     if (verbose) puts("STUB: VTXPCMessageSetVideoFormatDescription called");
     return NULL;
+}
+
+// Observed for NULL formatDescription (in6-probe8-20261226, p-qt-cs) on macOS 26:
+// returns -12906 with out unchanged. Non-NULL inputs are unprobed and also return -12906
+// as a stub (documented macOS behavior for formats without a media extension is -19510).
+OSStatus VTCopyVideoDecoderExtensionProperties(CMFormatDescriptionRef formatDescription, CFDictionaryRef *outProperties)
+{
+    (void)formatDescription;
+    (void)outProperties;
+    if (verbose) puts("STUB: VTCopyVideoDecoderExtensionProperties called");
+    return kVTCouldNotFindVideoDecoderErr;
 }

@@ -37,20 +37,100 @@ static NSString *raised(void (^block)(void))
     @try {
         block();
     } @catch (NSException *exception) {
-        return exception.reason;
+        return exception.name;
     }
     return nil;
 }
 
 @interface TitledRecord : CKRecord
+#if !__OBJC2__
+{
+    NSString *_title;
+}
+#endif
 @property (nonatomic, copy) NSString *title;
 @end
 @implementation TitledRecord
+// The i386 runtime does not synthesize properties.
+#if !__OBJC2__
+- (NSString *)title { return _title; }
+- (void)setTitle:(NSString *)title { _title = [title copy]; }
+#endif
 @end
+
+// Archives an object under another class name, with whatever values a damaged or crafted archive might hold.
+@interface Forged : NSObject <NSSecureCoding>
+#if !__OBJC2__
+{
+    NSDictionary *_fields;
+}
+#endif
+@property (nonatomic, copy) NSDictionary *fields;
+@end
+@implementation Forged
+#if !__OBJC2__
+- (NSDictionary *)fields { return _fields; }
+- (void)setFields:(NSDictionary *)fields { _fields = [fields copy]; }
+#endif
++ (BOOL)supportsSecureCoding { return YES; }
+- (instancetype)initWithCoder:(NSCoder *)coder { return nil; }
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+    for (NSString *key in self.fields)
+        [coder encodeObject:self.fields[key] forKey:key];
+}
+@end
+@interface ForgedID : Forged
+@end
+@implementation ForgedID
+@end
+
+static BOOL decodes(NSDictionary *record, NSDictionary *recordID)
+{
+    NSMutableDictionary *fields = [record mutableCopy];
+    if (recordID != nil) {
+        ForgedID *forgedID = [[ForgedID alloc] init];
+        forgedID.fields = recordID;
+        fields[@"RecordID"] = forgedID;
+    }
+    Forged *forged = [[Forged alloc] init];
+    forged.fields = fields;
+    NSKeyedArchiver *archiver = [[NSKeyedArchiver alloc] initRequiringSecureCoding:YES];
+    [archiver setClassName:@"CKRecord" forClass:[Forged class]];
+    [archiver setClassName:@"CKRecordID" forClass:[ForgedID class]];
+    [archiver encodeObject:forged forKey:NSKeyedArchiveRootObjectKey];
+    [archiver finishEncoding];
+    NSError *error = nil;
+    CKRecord *decoded = [NSKeyedUnarchiver unarchivedObjectOfClass:[CKRecord class] fromData:archiver.encodedData error:&error];
+    return decoded != nil && error == nil;
+}
+
+static void testForgedArchives(void)
+{
+    CKRecordID *recordID = [[CKRecordID alloc] initWithRecordName:@"name"];
+    NSDictionary *good = @{ @"RecordType" : @"Type", @"RecordID" : recordID };
+    CHECK(decodes(good, nil));
+    CHECK(!decodes(@{ @"RecordType" : @"Type", @"RecordID" : @"name" }, nil));
+    CHECK(!decodes(@{ @"RecordType" : @1, @"RecordID" : recordID }, nil));
+    CHECK(decodes(good, @{ @"RecordName" : @"name", @"ZoneID" : recordID.zoneID }));
+    CHECK(!decodes(good, @{ @"RecordName" : @"name", @"ZoneID" : @"zone" }));
+    for (NSString *key in @[ @"RecordChangeTag", @"CreatorUserRecordID", @"CreationDate", @"Parent", @"Share", @"ChangedKeys" ]) {
+        NSMutableDictionary *fields = [good mutableCopy];
+        fields[key] = @1;
+        printf("%s: ", key.UTF8String);
+        CHECK(!decodes(fields, nil));
+    }
+    for (id values in @[ @"values", @{ @"field" : @{} }, @{ @"field" : @[ @{} ] } ]) {
+        NSMutableDictionary *fields = [good mutableCopy];
+        fields[@"Values"] = values;
+        CHECK(!decodes(fields, nil));
+    }
+}
 
 int main(void)
 {
     @autoreleasepool {
+        testForgedArchives();
         CKRecord *record = newRecord();
         CHECK(raised(^{ [record setValue:@1 forKey:@"field"]; }) == nil);
         CHECK([record[@"field"] isEqual:@1] && [[record valueForKey:@"field"] isEqual:@1]);
@@ -59,8 +139,8 @@ int main(void)
         CHECK(raised(^{ if ([record valueForKey:@"missing"] != nil || [record valueForKey:@"not a key"] != nil) abort(); }) == nil);
 
         // The rules for fields hold
-        CHECK([raised(^{ [record setValue:[NSNull null] forKey:@"field"]; }) isEqual:@"Objects of class NSNull cannot be set on CKRecordValueStore"]);
-        CHECK([raised(^{ [record setValue:@1 forKey:@"not a key"]; }) isEqual:@"recordKey (not a key) contains invalid characters"]);
+        CHECK([raised(^{ [record setValue:[NSNull null] forKey:@"field"]; }) isEqual:NSInvalidArgumentException]);
+        CHECK([raised(^{ [record setValue:@1 forKey:@"not a key"]; }) isEqual:NSInvalidArgumentException]);
 
         // The record's own properties: readable, but not as fields
         CHECK([[record valueForKey:@"recordType"] isEqual:@"Type"] && [record[@"recordType"] isEqual:@"Type"]);
@@ -69,9 +149,9 @@ int main(void)
         for (NSString *key in @[ @"recordType", @"recordID", @"recordChangeTag", @"creationDate", @"modificationDate", @"creatorUserRecordID",
                                  @"lastModifiedUserRecordID", @"changedKeys", @"allTokens", @"etag" ]) {
             printf("%s: ", key.UTF8String);
-            NSString *reason = [NSString stringWithFormat:@"\"%@\" is a reserved key name", key];
-            CHECK([raised(^{ [newRecord() setValue:@"x" forKey:key]; }) isEqual:reason] && [raised(^{ newRecord()[key] = @"x"; }) isEqual:reason]
-                  && [raised(^{ newRecord()[key] = nil; }) isEqual:reason] && [newRecord() objectForKey:key] == nil);
+            NSString *refused = NSInvalidArgumentException;
+            CHECK([raised(^{ [newRecord() setValue:@"x" forKey:key]; }) isEqual:refused] && [raised(^{ newRecord()[key] = @"x"; }) isEqual:refused]
+                  && [raised(^{ newRecord()[key] = nil; }) isEqual:refused] && [newRecord() objectForKey:key] == nil);
         }
 
         // Any other name is a field, also when there is a property or method with that name

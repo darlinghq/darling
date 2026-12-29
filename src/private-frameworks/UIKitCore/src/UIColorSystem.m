@@ -19,9 +19,12 @@
 /* Dynamic colors: a provider picks the concrete color for a trait collection.
  * Without an explicit collection the current one is used. */
 #import <UIKit/UIColorSystem.h>
+#import <UIKit/UIKitLegacyAdditions.h>
 
 @interface DarlingUIDynamicColor : UIColor {
 	UIColor *(^_provider)(UITraitCollection *);
+	@public
+	NSString *_systemName;
 }
 - (instancetype)_initWithProvider:(UIColor *(^)(UITraitCollection *))provider;
 @end
@@ -38,6 +41,30 @@
 - (UIColor *)resolvedColorWithTraitCollection:(UITraitCollection *)traits
 {
 	return [_provider(traits) resolvedColorWithTraitCollection:traits];
+}
+
+- (Class)classForCoder { return [UIColor class]; }
+
+/* An archive that names this class itself gives a plain color. */
++ (BOOL)supportsSecureCoding { return YES; }
+- (instancetype)initWithCoder:(NSCoder *)coder { return (id)[[UIColor alloc] initWithCoder:coder]; }
+
+/* QUIRK: a system color decodes as itself, and an application's dynamic color
+ * still follows the style.  Tier 2 (black-box), macOS 26.7.3:
+ * https://github.com/cristim/darling/actions/runs/52043068132, test
+ * uikit_color_archive.  The components are those of the light style, for a
+ * reader that knows neither key.
+ * GUESS: only the style is kept, not what a provider does with other traits.
+ * The key for the dark color is Darling's own. */
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+	UITraitCollection *light = [UITraitCollection traitCollectionWithUserInterfaceStyle:UIUserInterfaceStyleLight];
+	UITraitCollection *dark = [UITraitCollection traitCollectionWithUserInterfaceStyle:UIUserInterfaceStyleDark];
+	[[self resolvedColorWithTraitCollection:light] encodeWithCoder:coder];
+	if (_systemName != nil)
+		[coder encodeObject:_systemName forKey:@"UISystemColorName"];
+	else
+		[coder encodeObject:[self resolvedColorWithTraitCollection:dark] forKey:@"DarlingDarkColor"];
 }
 
 - (UIColor *)_current
@@ -77,7 +104,66 @@
 
 @end
 
+/* The traits that choose a color, the most important first. */
+enum { colorTraitCount = 5 };
+typedef struct { NSInteger values[colorTraitCount]; } ColorTraits;
+static const ColorTraits fallbackTraits = {
+	{ UIUserInterfaceIdiomUnspecified, UIUserInterfaceStyleUnspecified, UIAccessibilityContrastNormal, UIDisplayGamutSRGB, UIUserInterfaceLevelBase }
+};
+
+static ColorTraits colorTraits(UITraitCollection *traits)
+{
+	BOOL dark = traits.userInterfaceStyle == UIUserInterfaceStyleDark;
+	/* The level only matters in the dark style. */
+	return (ColorTraits) { { traits.userInterfaceIdiom, traits.userInterfaceStyle, MAX(traits.accessibilityContrast, UIAccessibilityContrastNormal),
+		MAX(traits.displayGamut, UIDisplayGamutSRGB), dark ? MAX(traits.userInterfaceLevel, UIUserInterfaceLevelBase) : UIUserInterfaceLevelBase } };
+}
+
+/* How well a color for some traits suits the wanted ones: -1 when it doesn't, and 0 for the fallback color. */
+static int colorScore(ColorTraits color, ColorTraits wanted)
+{
+	int score = 0;
+	for (int i = 0; i < colorTraitCount; i++) {
+		BOOL specified = color.values[i] != fallbackTraits.values[i];
+		if (specified && color.values[i] != wanted.values[i])
+			return -1;
+		score = score * 2 + specified;
+	}
+	return score;
+}
+
 @implementation UIColor (UIDynamicColors)
+
+/* The matching order and the exception names are those of macOS 26.7.3 (Mac Catalyst). */
++ (UIColor *)_dynamicColorWithColorsByTraitCollection:(NSDictionary<UITraitCollection *, UIColor *> *)colors
+{
+	if ([colors count] == 0)
+		[NSException raise:NSInvalidArgumentException format:@"The dictionary of colors is empty"];
+	NSMutableSet *seen = [NSMutableSet set];
+	for (UITraitCollection *key in colors) {
+		ColorTraits traits = colorTraits(key);
+		NSData *data = [NSData dataWithBytes:&traits length:sizeof(traits)];
+		if ([seen containsObject:data])
+			[NSException raise:NSInvalidArgumentException format:@"Two colors are given for the same traits: %@", key];
+		[seen addObject:data];
+	}
+	if (![seen containsObject:[NSData dataWithBytes:&fallbackTraits length:sizeof(fallbackTraits)]])
+		[NSException raise:NSInvalidArgumentException format:@"None of the colors is for the default traits, so there is no fallback"];
+
+	colors = [colors copy];
+	return [self colorWithDynamicProvider:^UIColor *(UITraitCollection *wanted) {
+		UIColor *best = nil;
+		int bestScore = -1;
+		for (UITraitCollection *key in colors) {
+			int score = colorScore(colorTraits(key), colorTraits(wanted));
+			if (score > bestScore) {
+				best = colors[key];
+				bestScore = score;
+			}
+		}
+		return best;
+	}];
+}
 
 + (UIColor *)colorWithDynamicProvider:(UIColor *(^)(UITraitCollection *))provider
 {
@@ -106,12 +192,13 @@ static UIColor *rgba(const uint8_t *c)
 	+ (UIColor *)name \
 	{ \
 		static const uint8_t values[2][4] = { __VA_ARGS__ }; \
-		static UIColor *color; \
+		static DarlingUIDynamicColor *color; \
 		static dispatch_once_t once; \
 		dispatch_once(&once, ^{ \
-			color = [UIColor colorWithDynamicProvider:^UIColor *(UITraitCollection *traits) { \
+			color = [[DarlingUIDynamicColor alloc] _initWithProvider:^UIColor *(UITraitCollection *traits) { \
 				return rgba(values[traits.userInterfaceStyle == UIUserInterfaceStyleDark]); \
 			}]; \
+			color->_systemName = @#name; \
 		}); \
 		return color; \
 	}
@@ -125,6 +212,44 @@ static UIColor *rgba(const uint8_t *c)
 + (UIColor *)tintColor
 {
 	return [self systemBlueColor];
+}
+
+/* Only the names listed here: the name comes from an archive, which must not
+ * choose any other method. */
++ (UIColor *)_darlingSystemColorNamed:(NSString *)name
+{
+#undef SYSTEM_COLOR
+#define SYSTEM_COLOR(color, ...) \
+	if ([name isEqualToString:@#color]) \
+		return [UIColor color];
+#include "UIColorSystemValues.h"
+	SYSTEM_COLOR(tintColor)
+	SYSTEM_COLOR(blackColor)
+	SYSTEM_COLOR(whiteColor)
+	SYSTEM_COLOR(clearColor)
+	SYSTEM_COLOR(redColor)
+	SYSTEM_COLOR(greenColor)
+	SYSTEM_COLOR(blueColor)
+	SYSTEM_COLOR(darkGrayColor)
+	SYSTEM_COLOR(lightGrayColor)
+	SYSTEM_COLOR(grayColor)
+	SYSTEM_COLOR(cyanColor)
+	SYSTEM_COLOR(yellowColor)
+	SYSTEM_COLOR(magentaColor)
+	SYSTEM_COLOR(orangeColor)
+	SYSTEM_COLOR(purpleColor)
+	SYSTEM_COLOR(brownColor)
+	SYSTEM_COLOR(groupTableViewBackgroundColor)
+	SYSTEM_COLOR(viewFlipsideBackgroundColor)
+	SYSTEM_COLOR(scrollViewTexturedBackgroundColor)
+	SYSTEM_COLOR(underPageBackgroundColor)
+	return nil;
+}
+
+/* Not public; Clock calls it. macOS reports the tint color's values. */
++ (UIColor *)_catalystAccentColor
+{
+	return [self tintColor];
 }
 
 @end

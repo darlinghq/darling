@@ -47,6 +47,9 @@ struct sc {
 };
 
 static struct sc *current;
+extern int classic_test_depth;
+/* classic_test_depth at the last SysBeep of each number */
+static int beep_depth[32];
 static unsigned beeps;
 static uint32_t cb_a_result, cb_b_result;
 static const char *cb_why;
@@ -91,6 +94,16 @@ static void *lock_probe_thread(void *p)
 	(void)p;
 	if (l->env.call68k(l->env.call_ctx, CB_B(current), 0xA0, &lock_probe.arg, NULL, 0, &lock_probe.result) == NULL)
 		lock_probe.done = 1;
+	return NULL;
+}
+
+static void *work_thread(void *p)
+{
+	uint32_t arg = 0, result = 0;
+	struct classic_launch *l = &current->l;
+
+	(void)p;
+	cb_why = l->env.call68k(l->env.call_ctx, CB_B(current), 0, &arg, NULL, 0, &result);
 	return NULL;
 }
 
@@ -548,17 +561,16 @@ static void tl_wait(volatile int *flag)
 /* SysBeep(20): a thread that holds the environment through the run's end, then calls a routine back through the pointers it took earlier */
 static struct {
 	volatile int in, done;
-	const char *why, *why_regs;
+	const char *why;
 	void *ctx;
 	const char *(*call68k)(void *, uint32_t, uint32_t, const uint32_t *, const struct classic_cb_buf *, unsigned, uint32_t *);
-	const char *(*call68k_regs)(void *, uint32_t, uint32_t, uint32_t *, uint32_t *);
-	uint32_t proc, proc_regs;
+	uint32_t proc;
 } late;
 
 static void *late_thread(void *p)
 {
 	const struct classic_glue_env *env = classic_callable_enter();
-	uint32_t arg = 0x1111u, result = 0, d0 = 0, a0 = 0;
+	uint32_t arg = 0x1111u, result = 0;
 
 	(void)p;
 	if (env == NULL)
@@ -573,7 +585,6 @@ static void *late_thread(void *p)
 		usleep(1000);
 	}
 	late.why = late.call68k(late.ctx, late.proc, IRQ_PROC_INFO, &arg, NULL, 0, &result);
-	late.why_regs = late.call68k_regs(late.ctx, late.proc_regs, 0, &d0, &a0);
 	late.done = 1;
 	classic_callable_leave();
 	return NULL;
@@ -612,12 +623,14 @@ void SysBeep(int16_t n)
 	struct classic_launch *l = &current->l;
 
 	beeps++;
+	if (n >= 0 && n < 32)
+		beep_depth[n] = classic_test_depth;
 	if (n == 9)
 		irq_trap();
 	if (n == 16) {  /* the VBL thread's wrapper, and the task: 100 ms for a tick to reach it */
 		vbl_real = l->env.call68k_irq;
 		l->env.call68k_irq = vbl_wrap;
-		(void)classic_VInstall((void *)(uintptr_t)vbl.task);
+		(void)classic_VInstall(vbl.task);
 		usleep(100000);
 	}
 	if (n == 14) {
@@ -659,13 +672,19 @@ void SysBeep(int16_t n)
 	if (n == 20) {
 		late.ctx = l->env.call_ctx;
 		late.call68k = l->env.call68k;
-		late.call68k_regs = l->env.call68k_regs;
 		pthread_t t;
 
 		if (pthread_create(&t, NULL, late_thread, NULL) == 0) {
 			pthread_detach(t);
 			tl_wait(&late.in);
 		}
+	}
+	if (n == 22) {  /* check_program_work: a routine of another thread's, while the trap is served with the lock let go of */
+		pthread_t t;
+
+		cb_why = "no thread";
+		if (pthread_create(&t, NULL, work_thread, NULL) == 0)
+			pthread_join(t, NULL);
 	}
 	if (n == 21) {  /* a Sound Manager callback: the slot a thunk of the glue holds, with the run's environment as it is during the run */
 		static void *const thunks[1] = { (void *)&snd };
@@ -680,7 +699,7 @@ void SysBeep(int16_t n)
 			is68k.yes[i] = l->env.is_68k_address(l->env.call_ctx, is68k.at[i]);
 	}
 	if (n == 11) {  /* a VBL task whose count is 1 is queued with the application's mask at 7: the next tick would run it */
-		vbl.err = classic_VInstall((void *)(uintptr_t)vbl.task);
+		vbl.err = classic_VInstall(vbl.task);
 		usleep(100000);
 		vbl.in_trap = rd32(current, vbl.task - 0x40);   /* OUT: what the routine stores */
 	}
@@ -816,6 +835,172 @@ static int reported_offset(const struct sc *s)
 	return p != NULL && sscanf(p, "(CODE 3:0x%x)", &off) == 1 ? (int)off : -1;
 }
 
+extern int classic_test_goodbyes;
+extern uint32_t classic_test_insns;
+extern unsigned classic_test_worked;
+
+/* DARLING_CLASSIC_IDLE_TRACE (classic_idle_trace.h): the run counts the traps it serves and prints them when it ends */
+static void check_idle_trace(enum classic_model model, const char *label)
+{
+	static struct sc s;
+	char what[160], got[4096];
+	int fd, real_stderr, rc;
+	ssize_t n;
+
+	if (setup(&s, model)) {
+		/* twice: SUBQ.L #4,SP; _TickCount; ADDQ.L #4,SP; then RTS */
+		PUT(&s, APP(&s), 0x598F, 0xA975, 0x588F, 0x598F, 0xA975, 0x588F, 0x4E75);
+		setenv("DARLING_CLASSIC_IDLE_TRACE", "1", 1);
+		fflush(stderr);
+		fd = memfd_create("classic-idle", 0);
+		real_stderr = dup(2);
+		dup2(fd, 2);
+		rc = run_at(&s, APP(&s));
+		dup2(real_stderr, 2);
+		close(real_stderr);
+		unsetenv("DARLING_CLASSIC_IDLE_TRACE");
+		n = pread(fd, got, sizeof got - 1, 0);
+		got[n > 0 ? n : 0] = 0;
+		close(fd);
+		snprintf(what, sizeof what, "%s: the idle trace of a run counts its traps and the gap between them", label);
+		/* one gap between the two traps, in whatever bucket the host's speed puts it */
+		const char *gaps = strstr(got, "gap-us");
+		unsigned total = 0;
+
+		for (const char *p = gaps; p != NULL && (p = strpbrk(p, "=\n")) != NULL && *p == '='; p++)
+			total += (unsigned)strtoul(p + 1, NULL, 10);
+		CHECK(what, rc == 0 && strstr(got, " TickCount=2 ") != NULL && total == 1);
+	}
+	teardown(&s);
+}
+
+static void put_descriptor(struct sc *s, uint32_t at, uint32_t proc_info, uint32_t proc);
+
+/* The run of the routine at APP, and what the run loop told of the application's work (classic_windows.h) */
+static int work_of(struct sc *s)
+{
+	classic_test_insns = 0;
+	classic_test_worked = 0;
+	return run_at(s, APP(s));
+}
+
+/* The traps that a program which waits for something calls too (trap-status.tsv idle=neutral), and no other */
+static void check_neutral_traps(void)
+{
+	static const char asks[] = " TickCount Random SystemTask GetPort SetPort GlobalToLocal LocalToGlobal PtInRect EqualPt FrontWindow FindWindow"
+		" GetNextEvent EventAvail WaitNextEvent Button StillDown WaitMouseUp GetMouse GetKeys GetOSEvent OSEventAvail ";
+	unsigned neutral = 0, wrong = 0;
+	char name[64];
+	size_t i;
+
+	for (i = 0; i < classic_glue_count; i++) {
+		snprintf(name, sizeof name, " %s ", classic_glue_table[i].name);
+		neutral += classic_glue_table[i].idle_neutral;
+		wrong += classic_glue_table[i].idle_neutral != (strstr(asks, name) != NULL);
+	}
+	CHECK("the traps that only ask are marked so", neutral == 21 && wrong == 0);
+}
+
+static void check_program_work(enum classic_model model, const char *label)
+{
+	static struct sc s;
+	char what[160];
+	uint32_t desc;
+
+	if (setup(&s, model)) {
+		/* MOVE.W #9999,D0; DBRA D0,self; SUBQ.L #4,SP; _TickCount; ADDQ.L #4,SP; RTS */
+		PUT(&s, APP(&s), 0x303C, 9999, 0x51C8, 0xFFFE, 0x598F, 0xA975, 0x588F, 0x4E75);
+		snprintf(what, sizeof what, "%s: the instructions are told, and TickCount is no work", label);
+		CHECK(what, work_of(&s) == 0 && classic_test_insns >= 10000 && classic_test_insns < 11000 && classic_test_worked == 0);
+	}
+	teardown(&s);
+	if (setup(&s, model)) {
+		/* MOVEA.L #OUT,A0; MOVEQ #-1,D0; _GetOSEvent; RTS */
+		PUT(&s, APP(&s), 0x207C, HI(OUT(&s)), LO(OUT(&s)), 0x70FF, 0xA031, 0x4E75);
+		snprintf(what, sizeof what, "%s: an OS trap that only asks is no work", label);
+		CHECK(what, work_of(&s) == 0 && classic_test_worked == 0);
+	}
+	teardown(&s);
+	if (setup(&s, model)) {
+		/* _InitAllPacks, served without the glue; _SysBeep(23), which the mock ignores, by it; RTS */
+		PUT(&s, APP(&s), 0xA9E6, 0x3F3C, 23, 0xA9C8, 0x4E75);
+		snprintf(what, sizeof what, "%s: every other trap is work", label);
+		CHECK(what, work_of(&s) == 0 && classic_test_worked == 2);
+	}
+	teardown(&s);
+	if (setup(&s, model)) {
+		desc = APP(&s) + 0x200;
+		put_descriptor(&s, desc, 0, CB_A(&s));
+		PUT(&s, CB_A(&s), 0x4E75);
+		PUT(&s, APP(&s), 0x4EB9, HI(desc), LO(desc), 0x4E75);  /* JSR to the descriptor; RTS */
+		snprintf(what, sizeof what, "%s: a mode switch is work", label);
+		CHECK(what, work_of(&s) == 0 && classic_test_worked == 1);
+	}
+	teardown(&s);
+	if (setup(&s, model)) {
+		/* _SysBeep(22) has another thread run CB_B: MOVE.W #59999,D0; DBRA D0,self; _InitAllPacks; RTS */
+		PUT(&s, APP(&s), 0x3F3C, 22, 0xA9C8, 0x4E75);
+		PUT(&s, CB_B(&s), 0x303C, 59999, 0x51C8, 0xFFFE, 0xA9E6, 0x4E75);
+		snprintf(what, sizeof what, "%s: what another thread runs is not the application's work", label);
+		CHECK(what, work_of(&s) == 0 && classic_test_insns < 10000 && classic_test_worked == 1 && cb_why == NULL);
+	}
+	teardown(&s);
+}
+
+/* A program that computes in compiled code is told to the Classic layer like an interpreted one */
+static void check_compiled_work(void)
+{
+	static const char *const modes[] = { "0", NULL, "1", "eager" };
+	static struct sc s;
+	const char *env = getenv("DARLING_M68K_JIT");
+	char *was = env ? strdup(env) : NULL;
+	char what[160];
+	uint32_t interpreted = 0;
+	int i;
+
+	for (i = 0; i < 4; i++) {
+		if (modes[i])
+			setenv("DARLING_M68K_JIT", modes[i], 1);
+		else
+			unsetenv("DARLING_M68K_JIT");
+		if (setup(&s, CLASSIC_MODEL_68030)) {
+			/* MOVE.W #59999,D0; DBRA D0,self; RTS */
+			PUT(&s, APP(&s), 0x303C, 59999, 0x51C8, 0xFFFE, 0x4E75);
+			int ran = work_of(&s) == 0;
+			if (i == 0)
+				interpreted = classic_test_insns;
+			snprintf(what, sizeof what, "JIT %s: the instructions are told as when interpreted", modes[i] ? modes[i] : "unset");
+			CHECK(what, ran && classic_test_insns == interpreted && classic_test_insns >= 60000);
+		}
+		teardown(&s);
+	}
+	if (was)
+		setenv("DARLING_M68K_JIT", was, 1);
+	else
+		unsetenv("DARLING_M68K_JIT");
+	free(was);
+}
+
+/* The run loop tells classic_windows.c how deep the application's thread is on the engine */
+static void check_program_depth(enum classic_model model, const char *label)
+{
+	static struct sc s;
+	char what[160];
+
+	if (setup(&s, model)) {
+		/* _SysBeep(5), which runs CB_A, which traps _SysBeep(6), which runs CB_B; then _SysBeep(22), which has another thread run CB_B */
+		PUT(&s, APP(&s), 0x3F3C, 5, 0xA9C8, 0x3F3C, 22, 0xA9C8, 0x4E75);
+		PUT(&s, CB_A(&s), 0x3F3C, 6, 0xA9C8, 0x205F, 0x544F, 0x4257, 0x4ED0);  /* a Pascal routine of one word */
+		PUT(&s, CB_B(&s), 0x3F3C, 23, 0xA9C8, 0x205F, 0x544F, 0x4257, 0x4ED0);
+		memset(beep_depth, -1, sizeof beep_depth);
+		classic_test_depth = 0;
+		snprintf(what, sizeof what, "%s: a callback is one level deeper, another thread is none", label);
+		CHECK(what, run_at(&s, APP(&s)) == 0 && beep_depth[5] == 1 && beep_depth[6] == 2 && beep_depth[23] == 1
+			&& classic_test_depth == 0);
+	}
+	teardown(&s);
+}
+
 static void check_model(enum classic_model model, const char *label)
 {
 	static struct sc s;
@@ -835,7 +1020,10 @@ static void check_model(enum classic_model model, const char *label)
 	if (setup(&s, model)) {
 		PUT(&s, APP(&s), 0xA9F4);
 		snprintf(what, sizeof what, "%s: _ExitToShell exits with status 0", label);
+		classic_test_goodbyes = 0;
 		CHECK(what, run_at(&s, APP(&s)) == 0 && s.msglen == 0);
+		snprintf(what, sizeof what, "%s: the quit tells the desk accessories goodBye once", label);
+		CHECK(what, classic_test_goodbyes == 1);
 	}
 	teardown(&s);
 
@@ -2297,14 +2485,12 @@ static void check_call_after_end(enum classic_model model, const char *label)
 	memset((void *)&late, 0, sizeof late);
 	irq_reset(&s);
 	late.proc = CB_B(&s);
-	late.proc_regs = CB_A(&s);
 	put_irq_routine(&s, CB_B(&s), OUT(&s));
-	put_irq_routine(&s, CB_A(&s), OUT(&s) + 8);
 	PUT(&s, APP(&s), 0x3F3C, 20, 0xA9C8, 0x4E75);  /* SysBeep(20); RTS */
 	rc = run_at(&s, APP(&s));
-	snprintf(what, sizeof what, "%s: after the run ended, call68k and call68k_regs say the run has ended and run nothing", label);
-	CHECK(what, rc == 0 && late.done && late.why != NULL && strstr(late.why, "has ended") && late.why_regs != NULL
-		&& strstr(late.why_regs, "has ended") && rd32(&s, OUT(&s)) == 0 && rd32(&s, OUT(&s) + 8) == 0);
+	snprintf(what, sizeof what, "%s: after the run ended, call68k says the run has ended and runs nothing", label);
+	CHECK(what, rc == 0 && late.done && late.why != NULL && strstr(late.why, "has ended")
+		&& rd32(&s, OUT(&s)) == 0);
 	teardown(&s);
 }
 
@@ -2873,6 +3059,13 @@ int main(int argc, char **argv)
 			return nm_refused_scenario();
 	}
 	check_vbl_schedule();
+	check_idle_trace(CLASSIC_MODEL_68000, "68000");
+	check_neutral_traps();
+	check_program_work(CLASSIC_MODEL_68000, "68000");
+	check_program_work(CLASSIC_MODEL_68030, "68030");
+	check_compiled_work();
+	check_program_depth(CLASSIC_MODEL_68000, "68000");
+	check_program_depth(CLASSIC_MODEL_68030, "68030");
 	check_model(CLASSIC_MODEL_68000, "68000");
 	check_model(CLASSIC_MODEL_68030, "68030");
 	check_mixedmode(CLASSIC_MODEL_68000, "68000");

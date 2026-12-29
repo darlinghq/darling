@@ -69,9 +69,6 @@ const int64_t kMDSTimeoutLong = 10000;
 // Exported but NULL on macOS.
 const CFStringRef kMDQueryStringMatchAllMetadataOrContent = NULL;
 
-// NSString constant exported from Metadata; sibling of NSMetadataQueryLocalComputerScope (kMDQueryScopeComputer), inferred.
-const CFStringRef NSMetadataQueryIndexedNetworkScope = CFSTR("kMDQueryScopeNetworkIndexed");
-
 #define MD_ZERO_STUB(name) uintptr_t name(void) { return 0; }
 
 MD_ZERO_STUB(_MDQuerySetAttributedUserQuery)

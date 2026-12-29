@@ -17,8 +17,45 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#ifndef CONTACTS_CNCONTACTFORMATTER_H
+#define CONTACTS_CNCONTACTFORMATTER_H
 
-@interface CNContactFormatter : NSObject
+#import <Contacts/CNContact.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+typedef NS_ENUM(NSInteger, CNContactFormatterStyle) {
+	CNContactFormatterStyleFullName,
+	CNContactFormatterStylePhoneticFullName,
+} API_AVAILABLE(macos(10.11));
+
+typedef NS_ENUM(NSInteger, CNContactDisplayNameOrder) {
+	CNContactDisplayNameOrderUserDefault,
+	CNContactDisplayNameOrderGivenNameFirst,
+	CNContactDisplayNameOrderFamilyNameFirst,
+} API_AVAILABLE(macos(10.11));
+
+// Formats the name of a contact. The methods give nil for a contact without a name.
+API_AVAILABLE(macos(10.11))
+@interface CNContactFormatter : NSFormatter <NSSecureCoding>
+
++ (id<CNKeyDescriptor>)descriptorForRequiredKeysForStyle:(CNContactFormatterStyle)style;
+@property (class, readonly, copy, NS_NONATOMIC_IOSONLY) id<CNKeyDescriptor> descriptorForRequiredKeysForNameOrder API_AVAILABLE(macos(10.11));
+@property (class, readonly, copy, NS_NONATOMIC_IOSONLY) id<CNKeyDescriptor> descriptorForRequiredKeysForDelimiter API_AVAILABLE(macos(10.11));
+
++ (nullable NSString *)stringFromContact:(CNContact *)contact style:(CNContactFormatterStyle)style;
++ (nullable NSAttributedString *)attributedStringFromContact:(CNContact *)contact style:(CNContactFormatterStyle)style defaultAttributes:(nullable NSDictionary *)attributes;
+
++ (CNContactDisplayNameOrder)nameOrderForContact:(CNContact *)contact;
++ (NSString *)delimiterForContact:(CNContact *)contact;
+
+@property (NS_NONATOMIC_IOSONLY) CNContactFormatterStyle style;
+
+- (nullable NSString *)stringFromContact:(CNContact *)contact;
+- (nullable NSAttributedString *)attributedStringFromContact:(CNContact *)contact defaultAttributes:(nullable NSDictionary *)attributes;
 
 @end
+
+NS_ASSUME_NONNULL_END
+
+#endif

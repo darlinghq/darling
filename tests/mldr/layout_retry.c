@@ -32,6 +32,7 @@ static int retry_setenv(const char*, const char*, int);
 static int retry_unsetenv(const char*);
 static int retry_execv(const char*, char* const[]);
 static int retry_uname(struct utsname*);
+static int retry_personality(unsigned long);
 
 #define main mldr_main
 #define mmap retry_mmap
@@ -41,6 +42,7 @@ static int retry_uname(struct utsname*);
 #define unsetenv retry_unsetenv
 #define execv retry_execv
 #define uname retry_uname
+#define personality retry_personality
 #define commpage_address retry_commpage_address
 #define commpage_length retry_commpage_length
 #ifndef MLDR_SOURCE
@@ -55,6 +57,7 @@ static int retry_uname(struct utsname*);
 #undef unsetenv
 #undef execv
 #undef uname
+#undef personality
 #undef commpage_address
 #undef commpage_length
 
@@ -68,6 +71,9 @@ static int retry_uname(struct utsname*);
 static int maps, unmaps, links, sets, execs, unsets;
 static int map_mode, map_error, fail_readlink, fail_setenv;
 static int chain_mode, chain_fd;
+// The second probe, of the shared region of a 64-bit Intel process.
+static int region_maps, region_unmaps, region_error, no_randomize;
+static size_t region_length;
 static char next_count[16];
 static char** expected_argv;
 
@@ -84,8 +90,30 @@ static int retry_uname(struct utsname* name)
 	return 0;
 }
 
+static int retry_personality(unsigned long persona)
+{
+	CHECK(persona == 0xffffffff); // only asks
+	return no_randomize ? ADDR_NO_RANDOMIZE : 0;
+}
+
 static void* retry_mmap(void* addr, size_t length, int prot, int flags, int fd, off_t offset)
 {
+#if defined(__x86_64__)
+	if (addr == (void*)SHARED_REGION_START) {
+		// up to somewhere below the Linux stack
+		unsigned long frame = (unsigned long)__builtin_frame_address(0);
+		++region_maps;
+		CHECK(maps == 1 && (map_mode == 1 || map_error != EEXIST)); // only when the range at the top is free
+		CHECK(length % 0x1000 == 0 && SHARED_REGION_START + length < frame);
+		CHECK(frame - (SHARED_REGION_START + length) < 0x800000);
+		CHECK(prot == PROT_NONE && (flags & MAP_ANONYMOUS) && (flags & MAP_FIXED_NOREPLACE) == MAP_FIXED_NOREPLACE);
+		CHECK(fd == -1 && offset == 0);
+		region_length = length;
+		if (region_error == 0) return addr;
+		errno = region_error;
+		return MAP_FAILED;
+	}
+#endif
 	++maps;
 	CHECK(addr == (void*)(TOP_COMMPAGE - 0x10000UL) && length == 0x11000);
 	CHECK(prot == PROT_NONE && (flags & MAP_ANONYMOUS) && fd == -1 && offset == 0);
@@ -97,6 +125,13 @@ static void* retry_mmap(void* addr, size_t length, int prot, int flags, int fd, 
 
 static int retry_munmap(void* addr, size_t length)
 {
+#if defined(__x86_64__)
+	if (addr == (void*)SHARED_REGION_START) {
+		++region_unmaps;
+		CHECK(length == region_length);
+		return 0;
+	}
+#endif
 	++unmaps;
 	CHECK(length == 0x11000);
 	CHECK(addr == (void*)(map_mode == 1 ? (TOP_COMMPAGE - 0x10000UL) : (TOP_COMMPAGE - 0x20000UL)));
@@ -151,6 +186,7 @@ static int retry_execv(const char* path, char* const argv[])
 static void reset(const char* value)
 {
 	maps = unmaps = links = sets = execs = unsets = 0;
+	region_maps = region_unmaps = region_error = no_randomize = 0;
 	map_mode = fail_readlink = fail_setenv = 0;
 	map_error = EEXIST;
 	next_count[0] = '\0';
@@ -273,6 +309,25 @@ int main(int argc, char** argv)
 	reset("0"); map_mode = 2; invoke();
 	CHECK(unmaps == 1 && links == 1 && sets == 1 && execs == 1 && unsets == 1);
 	puts("PASS: free range, mapping error, misplaced probe and readlink failure");
+
+#if defined(__x86_64__)
+	// The Linux stack is above the start of the region unless its limit is
+	// off (the "legacy" layout), and only then is there nothing to probe.
+	CHECK((unsigned long)&argc > SHARED_REGION_START + 0x200000);
+	reset(NULL); map_mode = 1; invoke();
+	CHECK(region_maps == 1 && region_unmaps == 1 && execs == 0); unchanged(NULL);
+	reset(NULL); map_mode = 1; region_error = EEXIST; invoke();
+	CHECK(region_maps == 1 && region_unmaps == 0);
+	CHECK(links == 1 && sets == 1 && execs == 1 && unsets == 1 && strcmp(next_count, "1") == 0);
+	reset("8"); map_mode = 1; region_error = EEXIST; invoke();
+	CHECK(region_maps == 1 && execs == 0); unchanged("8");
+	reset(NULL); map_mode = 1; region_error = ENOMEM; invoke();
+	CHECK(region_maps == 1 && region_unmaps == 0 && execs == 0); unchanged(NULL);
+	// without randomization another try gives the same layout
+	reset(NULL); map_mode = 1; region_error = EEXIST; no_randomize = 1; invoke();
+	CHECK(region_maps == 0 && execs == 0); unchanged(NULL);
+	puts("PASS: host mappings in the shared region of a 64-bit Intel process");
+#endif
 
 	bounded_chain();
 	puts("PASS: persistent conflict stops after exactly eight real re-execs");

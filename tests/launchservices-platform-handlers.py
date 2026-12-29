@@ -73,5 +73,14 @@ class HandlerOrder(unittest.TestCase):
         self.claim(2, "/System/Library/CoreServices/Finder.app", "com.apple.finder", "Default")
         self.assertEqual(self.apps(), ["/System/Library/CoreServices/Finder.app", "/Applications/TextEdit.app"])
 
+    def test_darling_fallback_claim_yields_to_every_other_application(self):
+        # .dsk and .image: macOS declares them for no application, so whoever else claims them comes first
+        self.claim(1, "/System/Library/CoreServices/DiskImageMounter.app", "com.apple.DiskImageMounter",
+                   "DarlingFallback")
+        self.claim(2, "/Applications/Emulator.app", "org.example.emulator", "Alternate")
+        self.claim(3, "/Applications/Unranked.app", "org.example.unranked", "None")
+        self.assertEqual(self.apps(), ["/Applications/Emulator.app", "/Applications/Unranked.app",
+                                       "/System/Library/CoreServices/DiskImageMounter.app"])
+
 
 unittest.main()

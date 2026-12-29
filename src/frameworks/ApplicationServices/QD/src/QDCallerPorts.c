@@ -206,6 +206,21 @@ static void publish(struct QDCallerPort *c) {
 	c->pixBaseline = c->port->pixMap;
 }
 
+// SetPortBits: the BitMap of the current port, when that is a GrafPort the program opened, is replaced as if the program had written the
+// record's portBits itself (Imaging With QuickDraw, "SetPortBits")
+Boolean QDCallerPortSetBits(const BitMap *bm) {
+	for (struct QDCallerPort *c = gCallers; c; c = c->next) {
+		if ((GrafPtr) c->port != gCurrentPort || c->color || c->external)
+			continue;
+		publish(c); // what the program wrote before this call goes first
+		memcpy(c->record + 2, bm, 14);
+		takeOver(c);
+		publish(c);
+		return true;
+	}
+	return false;
+}
+
 struct QDPort *QDPortResolve(const void *address) {
 	if (gCallers == NULL || address == NULL)
 		return (struct QDPort *) address;
@@ -344,6 +359,8 @@ static void openRecord(void *record, Boolean color) {
 	c->port->openedPort = true;
 	c->next = gCallers;
 	gCallers = c;
+	QDPortUpdateColorIndex(c->port, true); // a GrafPort holds color numbers, not pixel values
+	QDPortUpdateColorIndex(c->port, false);
 	show(c);
 	gCurrentPort = (GrafPtr) c->port;
 }
@@ -376,6 +393,8 @@ static void initRecord(void *record, Boolean color) {
 	p->fracHPen = (short) 0x8000;
 	p->fgColor = (RGBColor) { 0, 0, 0 };
 	p->bkColor = (RGBColor) { 0xFFFF, 0xFFFF, 0xFFFF };
+	QDPortUpdateColorIndex(p, true);
+	QDPortUpdateColorIndex(p, false);
 	p->grafProcs = NULL;
 	show(c);
 	gCurrentPort = (GrafPtr) p;
