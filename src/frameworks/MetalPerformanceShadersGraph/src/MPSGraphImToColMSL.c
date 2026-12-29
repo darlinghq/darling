@@ -19,22 +19,23 @@
 #include "MPSGraphImToColMSL.h"
 #include "MPSGraphMSLInternal.h"
 
-// GUESS: Use [N, C*KH*KW, OH, OW], with channel first within a patch and blocks in row-major order.
-// The public contract leaves the column layout open, so use the common channel-first im2col order.
+// QUIRK: the columns are a tensor [N, C*KH*KW, OH*OW], channel first within a column and the blocks in row-major order,
+// for NCHW and NHWC images alike. The public contract leaves the layout open. Observed on macOS 27.3, arm64 (tier 2).
+// Test: mpsgraph_imtocol.
 static const struct { unsigned axis, dimension; } columnLayout[] = {
     { MPSGraphColumnBatch, 0 },
     { MPSGraphColumnChannel, 1 },
     { MPSGraphColumnKernelY, 1 },
     { MPSGraphColumnKernelX, 1 },
     { MPSGraphColumnBlockY, 2 },
-    { MPSGraphColumnBlockX, 3 },
+    { MPSGraphColumnBlockX, 2 },
 };
 
 enum { Tile = 8, MaxThreads = 4 * 1024 * 1024 };
 
-int MPSGraphColumnLayout(const int64_t *sizes, int64_t shape[4], uint32_t *strides)
+int MPSGraphColumnLayout(const int64_t *sizes, int64_t shape[3], uint32_t *strides)
 {
-    for (unsigned d = 0; d < 4; d++)
+    for (unsigned d = 0; d < 3; d++)
         shape[d] = 1;
     uint64_t stride = 1;
     for (unsigned i = MPSGraphColumnAxisCount; i > 0; i--) {
@@ -57,9 +58,9 @@ int MPSGraphColumnLayout(const int64_t *sizes, int64_t shape[4], uint32_t *strid
     return 1;
 }
 
-int MPSGraphColumnResolve(int64_t *sizes, const int64_t shape[4])
+int MPSGraphColumnResolve(int64_t *sizes, const int64_t shape[3])
 {
-    for (unsigned d = 0; d < 4; d++) {
+    for (unsigned d = 0; d < 3; d++) {
         if (shape[d] < 0)
             continue;
         int64_t known = 1;

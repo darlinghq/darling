@@ -130,10 +130,10 @@ struct Image {
     MPSGraphImToColParams params(bool fold) const
     {
         const int64_t sizes[] = { batches, channels, kh, kw, rows(), cols() };
-        int64_t shape[4];
+        int64_t shape[3];
         MPSGraphImToColParams p{};
         check(MPSGraphColumnLayout(sizes, shape, p.columnStride), "valid column geometry");
-        check(shape[0] == batches && shape[1] == channels * kh * kw && shape[2] == rows() && shape[3] == cols(),
+        check(shape[0] == batches && shape[1] == channels * kh * kw && shape[2] == rows() * cols(),
               "column shape");
         std::copy(std::begin(sizes), std::end(sizes), p.columnSize);
         p.count = fold ? imageCount() : columnCount();

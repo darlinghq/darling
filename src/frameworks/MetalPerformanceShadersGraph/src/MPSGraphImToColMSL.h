@@ -43,10 +43,10 @@ typedef struct MPSGraphImToColParams {
 } MPSGraphImToColParams;
 
 // Shape and packed strides of the column tensor, described using logical axes.
-__attribute__((visibility("hidden"))) int MPSGraphColumnLayout(const int64_t *sizes, int64_t shape[4],
+__attribute__((visibility("hidden"))) int MPSGraphColumnLayout(const int64_t *sizes, int64_t shape[3],
                                                               uint32_t *strides);
 // Resolve a single unknown factor of each known column dimension.
-__attribute__((visibility("hidden"))) int MPSGraphColumnResolve(int64_t *sizes, const int64_t shape[4]);
+__attribute__((visibility("hidden"))) int MPSGraphColumnResolve(int64_t *sizes, const int64_t shape[3]);
 __attribute__((visibility("hidden"))) uint32_t MPSGraphImToColThreads(int fold, MPSGraphImToColParams *p);
 // Input at 0, output at 1, params at 2. Function: mpsgraph_columns.
 __attribute__((visibility("hidden"))) char *MPSGraphMSLImToCol(int fold, uint32_t type);

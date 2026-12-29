@@ -77,14 +77,14 @@ static void testGraph(id<MTLDevice> device)
 {
     MPSGraph *graph = [[MPSGraph new] autorelease];
     MPSShape *imageShape = @[ @1, @1, @2, @3 ];
-    MPSShape *columnShape = @[ @1, @4, @1, @3 ];
+    MPSShape *columnShape = @[ @1, @4, @3 ];
     MPSGraphTensor *image = [graph placeholderWithShape:@[ @1, @1, @2, @-1 ] dataType:MPSDataTypeFloat32 name:nil];
     MPSGraphImToColOpDescriptor *d = descriptor();
     MPSGraphTensor *columns = [graph imToColWithSourceTensor:image descriptor:d name:@"columns"];
     MPSGraphTensor *folded = [graph colToImWithSourceTensor:columns outputShape:imageShape descriptor:d name:@"folded"];
     MPSGraphTensor *gradientImage = [graph gradientForPrimaryTensor:columns withTensors:@[ image ] name:nil][image];
     MPSGraphTensor *gradientColumns = [graph gradientForPrimaryTensor:folded withTensors:@[ columns ] name:nil][columns];
-    CHECK(([columns.shape isEqualToArray:@[ @1, @4, @1, @-1 ]]));
+    CHECK(([columns.shape isEqualToArray:@[ @1, @4, @-1 ]]));
     CHECK([folded.shape isEqualToArray:imageShape]);
     CHECK(gradientImage != nil && gradientColumns != nil);
     if (gradientImage == nil || gradientColumns == nil)
@@ -109,7 +109,8 @@ static void testGraph(id<MTLDevice> device)
     MPSGraphTensor *staticColumns = [graph placeholderWithShape:columnShape dataType:MPSDataTypeFloat32 name:nil];
     MPSGraphTensor *resolved = [graph colToImWithSourceTensor:staticColumns outputShape:@[ @-1, @-1, @-1, @-1 ]
                                                  descriptor:descriptor() name:nil];
-    CHECK([resolved.shape isEqualToArray:imageShape]);
+    // The number of blocks does not say how many of them are in a row, so the image lengths stay open.
+    CHECK(([resolved.shape isEqualToArray:@[ @1, @1, @-1, @-1 ]]));
 
     d = descriptor();
     d.kernelWidth = 5;

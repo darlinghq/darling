@@ -97,14 +97,14 @@ static BOOL isFold(MPSGraphOperation *op)
     return MPSGraphOperationKernel(op)->data == &kFold;
 }
 
-static BOOL checkShape(const MPSGraphTypeInfo *type, NSError **error)
+static BOOL checkShape(const MPSGraphTypeInfo *type, int rank, NSError **error)
 {
     if (type->rank < 0)
         return YES;
-    if (type->rank != 4)
-        return imageFail(error, MPSGraphMakeError(@"image and columns must have rank four"));
+    if (type->rank != rank)
+        return imageFail(error, MPSGraphMakeError(@"images must have rank four and columns rank three"));
     BOOL unknown = NO;
-    for (int d = 0; d < 4; d++) {
+    for (int d = 0; d < rank; d++) {
         if (type->shape[d] < -1 || type->shape[d] > INT32_MAX)
             return imageFail(error, MPSGraphMakeError(@"invalid image or column dimension"));
         unknown |= type->shape[d] == -1;
@@ -156,7 +156,7 @@ static BOOL describe(MPSGraphOperation *op, const MPSGraphTypeInfo *input, const
     MPSGraphImToColOpDescriptor *d = attrs[@"descriptor"];
     if (MPSGraphMSLStorageType(input->dataType) == NULL)
         return imageFail(error, MPSGraphMakeError(@"image to columns does not support this data type"));
-    if (!checkShape(input, error))
+    if (!checkShape(input, fold ? 3 : 4, error))
         return NO;
     if (d.dataLayout != MPSGraphTensorNamedDataLayoutNCHW && d.dataLayout != MPSGraphTensorNamedDataLayoutNHWC)
         return imageFail(error, MPSGraphMakeError(@"image layout must be NCHW or NHWC"));
@@ -172,7 +172,7 @@ static BOOL describe(MPSGraphOperation *op, const MPSGraphTypeInfo *input, const
         return NO;
     image.dataType = input->dataType;
     image.hostData = NULL;
-    if (!checkShape(&image, error))
+    if (!checkShape(&image, 4, error))
         return NO;
     if (image.rank < 0) {
         image.rank = 4;
@@ -186,7 +186,7 @@ static BOOL describe(MPSGraphOperation *op, const MPSGraphTypeInfo *input, const
     };
     if (!getBlocks(d, image.shape[h], image.shape[w], sizes, error))
         return NO;
-    if (fold && input->rank == 4) {
+    if (fold && input->rank == 3) {
         if (!MPSGraphColumnResolve(sizes, input->shape))
             return imageFail(error, MPSGraphMakeError(@"column tensor shape is inconsistent with the image"));
         image.shape[0] = sizes[MPSGraphColumnBatch];
@@ -198,17 +198,17 @@ static BOOL describe(MPSGraphOperation *op, const MPSGraphTypeInfo *input, const
              !resolveLength(&image.shape[w], sizes[MPSGraphColumnBlockX], d.strideInX, d.kernelWidth,
                             d.dilationRateInX, d.paddingLeft, d.paddingRight, error)))
             return NO;
-        if (!checkShape(&image, error) || !getBlocks(d, image.shape[h], image.shape[w], sizes, error))
+        if (!checkShape(&image, 4, error) || !getBlocks(d, image.shape[h], image.shape[w], sizes, error))
             return NO;
     }
 
-    MPSGraphTypeInfo columns = { .dataType = input->dataType, .rank = 4 };
+    MPSGraphTypeInfo columns = { .dataType = input->dataType, .rank = 3 };
     if (!MPSGraphColumnLayout(sizes, columns.shape, NULL))
         return imageFail(error, MPSGraphMakeError(@"column tensor dimensions overflow"));
-    if (!checkShape(&columns, error))
+    if (!checkShape(&columns, 3, error))
         return NO;
-    if (fold && input->rank == 4) {
-        for (int i = 0; i < 4; i++) {
+    if (fold && input->rank == 3) {
+        for (int i = 0; i < 3; i++) {
             if (columns.shape[i] >= 0 && input->shape[i] >= 0 && columns.shape[i] != input->shape[i])
                 return imageFail(error, MPSGraphMakeError(@"column tensor shape is inconsistent with the image"));
         }
