@@ -761,11 +761,11 @@ def pack_checks(res):
 
 
 def mdef_checks(res):
-    # 'MDEF' 0: the stub of Windows.r (MDEF-1 in PROVENANCE.md): move.l (sp)+,a0; lea 18(sp),sp; jmp (a0). The 18 bytes are the parameters of a
-    # menu definition procedure (Inside Macintosh volume I, Menu Manager, "Writing Your Own Menu Definition Procedure"): 2 + 4 + 4 + 4 + 4.
+    # 'MDEF' 0: the stub of Windows.r (MDEF-1 in PROVENANCE.md): move.w #$7FFD,-(sp); _Pack0; move.l (sp)+,a0; lea 18(sp),sp; jmp (a0). The 18
+    # bytes are the parameters of a menu definition procedure.
     n, _, d = res[("MDEF", 0)]
     check("MDEF 0: name", n == "standard menu definition", n)
-    check("MDEF 0: the stub", d == bytes.fromhex("205F4FEF00124ED0"), d.hex())
+    check("MDEF 0: the stub", d == bytes.fromhex("3F3C7FFDA9E7205F4FEF00124ED0"), d.hex())
 
 
 def wdef_checks(res):

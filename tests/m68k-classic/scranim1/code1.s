@@ -188,7 +188,7 @@ fill:
 	rts
 
 | animate: entry ENTRY of G_CTAB gets red and green from d0 (high and low word) and blue from d1, then AnimatePalette(window, G_CTAB, ENTRY,
-| ENTRY, 0)
+| ENTRY, 1)
 animate:
 	move.l G_CTAB(a5),a0
 	move.l (a0),a0
@@ -199,7 +199,7 @@ animate:
 	move.l G_CTAB(a5),-(sp)
 	move.w #ENTRY,-(sp)
 	move.w #ENTRY,-(sp)
-	clr.w -(sp)
+	move.w #1,-(sp)
 	.word _AnimatePalette
 	rts
 

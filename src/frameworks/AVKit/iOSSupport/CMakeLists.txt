@@ -10,3 +10,6 @@ darling_iossupport_twin(AVKit
         Foundation
         AppKit
 )
+
+# Keeps the macOS AVRoutePickerView out of the twin, which has its own.
+target_compile_definitions(AVKit_iOSSupport PRIVATE DARLING_IOSSUPPORT=1)

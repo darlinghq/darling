@@ -1956,8 +1956,8 @@ OSErr FSGetVolumeInfo(FSVolumeRefNum volume, ItemCount volumeIndex, FSVolumeRefN
 		}
 		if (whichInfo & kFSVolInfoDriveInfo)
 		{
-			info->driveNumber = g_fsClassicProgram ? classicDriveNumber(vol.vRefNum) : 1;
-			info->driverRefNum = g_fsClassicProgram ? kClassicDiskDriverRefNum : 0;
+			info->driveNumber = g_fsClassicProgram ? fsClassicDriveNumber(vol.vRefNum) : 1;
+			info->driverRefNum = g_fsClassicProgram ? fsClassicDriverRefNum(vol.vRefNum) : 0;
 		}
 	}
 
