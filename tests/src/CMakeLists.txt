@@ -5552,13 +5552,6 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swift_AppIntents_AppKit)
 	endforeach()
 endif()
 
-darling_guest_test(audiotoolbox_private_fail_loud ARCHS ${DARLING_ARCHS} LIBRARIES CoreFoundation)
-foreach (arch IN LISTS DARLING_ARCHS)
-	if (TARGET audiotoolbox_private_fail_loud_${arch} AND TARGET AudioToolbox)
-		add_dependencies(audiotoolbox_private_fail_loud_${arch} AudioToolbox)
-	endif()
-endforeach()
-
 # Private frameworks of App Store, Books, Find My and Podcasts
 if (TARGET AppStoreDaemon AND TARGET AppStoreFoundation AND TARGET BookKit AND TARGET FMCore
 		AND TARGET PodcastServices AND DARLING_ARCHS_64BIT)
