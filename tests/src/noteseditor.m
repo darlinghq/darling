@@ -81,6 +81,15 @@ static void checkMethods(void)
 	ICMNoteEditorController *second = [ICMNoteEditorController editorControllerWithIdentifier:@"a" options:0];
 	expect([first isKindOfClass:[ICMNoteEditorController class]] && first != second, "a new editor controller each time");
 	expect([first view] != nil, "editor controller has a view");
+	[first dismissAutoCompleteUI];
+	expect([first textView] == nil, "no editor text view yet");
+	expect([first note] == nil && [first valueForKey:@"note"] == nil, "no note loaded yet");
+	expect(![first canStyleTextForFomatter:nil], "cannot style text without note");
+	expect(![first isShowingPasswordScreen], "not showing password screen");
+	expect(![first canAddTable], "cannot add table without note");
+	expect([first auxiliaryResponder] == nil, "no auxiliary responder");
+	expect(![first isEditingTableCell], "not editing table cell");
+	expect(![first canAddPhoto], "cannot add photo without note");
 }
 
 int main(void)

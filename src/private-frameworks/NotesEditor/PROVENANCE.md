@@ -86,3 +86,7 @@ Added from the list of methods that Notes was seen to call in a guest run. The n
 | Method | Behaviour |
 |---|---|
 | `editorControllerWithIdentifier:options:` | GUESS: a new controller with an empty view, since `-view` raises without a nib; both arguments are ignored |
+| `dismissAutoCompleteUI` | GUESS: do nothing |
+| `textView` | GUESS: returns `nil` until an editor text view is wired |
+| `note`, `auxiliaryResponder` | GUESS: returns `nil` (no note or auxiliary responder loaded yet) |
+| `canStyleTextForFomatter:`, `isShowingPasswordScreen`, `canAddTable`, `isEditingTableCell`, `canAddPhoto` | GUESS: returns `NO` (note the observed selector spelling `canStyleTextForFomatter:`) |

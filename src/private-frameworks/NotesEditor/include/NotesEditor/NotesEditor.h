@@ -62,6 +62,15 @@ __attribute__((visibility("default")))
 __attribute__((visibility("default")))
 @interface ICMNoteEditorController : ICNoteEditorBaseViewController
 + (instancetype)editorControllerWithIdentifier:(id)identifier options:(NSUInteger)options;
+- (void)dismissAutoCompleteUI;
+- (NSTextView *)textView;
+- (id)note;
+- (BOOL)canStyleTextForFomatter:(id)formatter;
+- (BOOL)isShowingPasswordScreen;
+- (BOOL)canAddTable;
+- (NSResponder *)auxiliaryResponder;
+- (BOOL)isEditingTableCell;
+- (BOOL)canAddPhoto;
 @end
 
 __attribute__((visibility("default")))

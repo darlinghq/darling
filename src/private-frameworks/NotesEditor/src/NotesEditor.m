@@ -60,6 +60,51 @@
 	[view release];
 	return controller;
 }
+
+- (void)dismissAutoCompleteUI
+{
+}
+
+- (NSTextView *)textView
+{
+	return nil;
+}
+
+- (id)note
+{
+	return nil;
+}
+
+- (BOOL)canStyleTextForFomatter:(id)formatter
+{
+	(void)formatter;
+	return NO;
+}
+
+- (BOOL)isShowingPasswordScreen
+{
+	return NO;
+}
+
+- (BOOL)canAddTable
+{
+	return NO;
+}
+
+- (NSResponder *)auxiliaryResponder
+{
+	return nil;
+}
+
+- (BOOL)isEditingTableCell
+{
+	return NO;
+}
+
+- (BOOL)canAddPhoto
+{
+	return NO;
+}
 @end
 
 @implementation ICMOverlayScrollView
