@@ -99,10 +99,14 @@ static WKWebsiteDataStore *dataStoreForCatalyst(NSString *name, BOOL persistent)
         return nil;
     }
     if (persistent) {
-        if (@available(macOS 14.0, *)) {
-            return [WKWebsiteDataStore dataStoreForIdentifier:identifier];
+        // Not @available: its runtime helper is not linked into the frameworks.
+        if (![WKWebsiteDataStore respondsToSelector:@selector(dataStoreForIdentifier:)]) {
+            return nil;
         }
-        return nil;
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunguarded-availability-new"
+        return [WKWebsiteDataStore dataStoreForIdentifier:identifier];
+#pragma clang diagnostic pop
     }
     static NSMutableDictionary<NSUUID *, WKWebsiteDataStore *> *transientStores;
     if (!transientStores) {

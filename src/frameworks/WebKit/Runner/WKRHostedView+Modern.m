@@ -403,9 +403,12 @@ static NSArray<NSString *> *observedKeys(void)
         const uint8_t *bytes = WKRReadBytes(r, &length, &isNull);
         WKNavigation *navigation = nil;
         if (!r->failed && request && response && !isNull) {
-            if (@available(macOS 12.0, *)) {
+            if ([_modern respondsToSelector:@selector(loadSimulatedRequest:response:responseData:)]) {
                 NSData *data = [NSData dataWithBytes:bytes length:length];
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunguarded-availability-new"
                 navigation = [_modern loadSimulatedRequest:request response:response responseData:data];
+#pragma clang diagnostic pop
             }
         }
         if (navigation) {
