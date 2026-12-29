@@ -30,21 +30,25 @@
 #pragma once
 #include <CoreGraphics/CGContext.h>
 
+CF_IMPLICIT_BRIDGING_ENABLED
+
 #ifdef __cplusplus
 extern "C" {
 #endif
-void UIGraphicsPushContext(CGContextRef context);
+void UIGraphicsPushContext(CGContextRef _Nonnull context);
 void UIGraphicsPopContext(void);
-CGContextRef UIGraphicsGetCurrentContext(void);
+CGContextRef _Nullable UIGraphicsGetCurrentContext(void);
 void UIRectFill(CGRect rect);
 void UIRectFillUsingBlendMode(CGRect rect, CGBlendMode blendMode);
 #ifdef __cplusplus
 }
+#endif
+
+CF_IMPLICIT_BRIDGING_DISABLED
+
 FOUNDATION_EXPORT void UIRectFrame(CGRect rect);
 FOUNDATION_EXPORT void UIRectFrameUsingBlendMode(CGRect rect, CGBlendMode blendMode);
 FOUNDATION_EXPORT void UIRectClip(CGRect rect);
-FOUNDATION_EXPORT void UIGraphicsSetPDFContextURLForRect(NSURL *url, CGRect rect);
-FOUNDATION_EXPORT void UIGraphicsAddPDFContextDestinationAtPoint(NSString *name, CGPoint point);
-FOUNDATION_EXPORT void UIGraphicsSetPDFContextDestinationForRect(NSString *name, CGRect rect);
-
-#endif
+FOUNDATION_EXPORT void UIGraphicsSetPDFContextURLForRect(NSURL * _Nonnull url, CGRect rect);
+FOUNDATION_EXPORT void UIGraphicsAddPDFContextDestinationAtPoint(NSString * _Nonnull name, CGPoint point);
+FOUNDATION_EXPORT void UIGraphicsSetPDFContextDestinationForRect(NSString * _Nonnull name, CGRect rect);
