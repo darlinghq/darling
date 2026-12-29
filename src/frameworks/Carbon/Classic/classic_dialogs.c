@@ -22,6 +22,10 @@ CLASSIC_LATE(void *, FrontWindow, (void), ())
 CLASSIC_LATE_VOID(GetDialogItem, (void *dialog, int16_t item, void *type, void *handle, void *box), (dialog, item, type, handle, box))
 CLASSIC_LATE_VOID(UpdateDialog, (void *dialog, void *region), (dialog, region))
 CLASSIC_LATE_VOID(DrawDialog, (void *dialog), (dialog))
+CLASSIC_LATE_VOID(SetDialogItem, (void *dialog, int16_t number, int16_t type, void *item, void *box), (dialog, number, type, item, box))
+CLASSIC_LATE_VOID(HideDialogItem, (void *dialog, int16_t number), (dialog, number))
+CLASSIC_LATE_VOID(ShowDialogItem, (void *dialog, int16_t number), (dialog, number))
+CLASSIC_LATE_VOID(SelectDialogItemText, (void *dialog, int16_t number, int16_t start, int16_t end), (dialog, number, start, end))
 CLASSIC_LATE(uint8_t, _HIDialogsAdopt, (void *window, const struct _HIAdoptedItem *items, int count, void *text, int16_t edit_field, int16_t default_item),
 	(window, items, count, text, edit_field, default_item))
 CLASSIC_LATE_VOID(_HIDialogsRelease, (void *window, int16_t *edit_field), (window, edit_field))
@@ -49,7 +53,7 @@ static struct classic_mem *zone_heap(void)
 enum { ITEM_USER = 0, ITEM_BUTTON = 4, ITEM_CHECKBOX = 5, ITEM_RADIO = 6, ITEM_CONTROL = 7, ITEM_STATIC_TEXT = 8,
 	ITEM_EDIT_TEXT = 16, ITEM_ICON = 32, ITEM_PICTURE = 64 };
 enum { DIALOG_ITEMS = 156, DIALOG_TEXT_H = 160, DIALOG_EDIT_FIELD = 164, DIALOG_DEFAULT_ITEM = 168, DIALOG_RECORD_SIZE = 170,
-	MAX_DIALOG_ITEMS = 256, EVENT_SIZE = 16 };
+	MAX_DIALOG_ITEMS = 256, EVENT_SIZE = 16, HIDDEN_OFFSET = 16384, HIDDEN_FROM = 8192 };
 /* The procedure info of a user item procedure: PROCEDURE (theWindow: WindowPtr; itemNo: INTEGER) */
 enum { USER_ITEM_PROC_INFO = 0x000002C0 };
 
@@ -258,6 +262,90 @@ void classic_GetDialogItem(void *dialog, int16_t number, void *type, void *item,
 	/* the item of a user item is the program's procedure, not what Darling calls for it */
 	if (adopted && item != NULL && type != NULL && number >= 1 && number <= count && (classic_get16(type) & 0x7F) == ITEM_USER)
 		classic_put32(item, handles[number - 1]);
+	if (adopted)
+		release_dialog(dialog);
+}
+
+/* The item `number` in the list of a record that adopt_dialog accepted, to write into: the Dialog Manager keeps what SetDialogItem,
+   HideDialogItem and ShowDialogItem change in the item list (Macintosh Toolbox Essentials, "Dialog Manager"), and the list is the program's */
+static uint8_t *list_item(void *dialog, int16_t number)
+{
+	struct _HIAdoptedItem items[MAX_DIALOG_ITEMS];
+	uint32_t handles[MAX_DIALOG_ITEMS], items_handle;
+	const uint8_t *storage = classic_alias_storage(dialog);
+	struct classic_mem *zone = zone_heap();
+	uint8_t *p;
+	int count, i;
+
+	if (storage == NULL || (count = dialog_items((void *)storage, items, handles)) < 0 || number < 1 || number > count)
+		return NULL;
+	items_handle = classic_get32(storage + DIALOG_ITEMS);
+	p = (uint8_t *)cg_host(classic_windows_env(), classic_zone_deref(zone->zone, items_handle)) + 2;
+	for (i = 1; i < number; i++)
+		p += 14 + p[13] + (p[13] & 1);
+	return p;
+}
+
+void classic_SetDialogItem(void *dialog, int16_t number, int16_t type, void *item, void *box, uint32_t raw_item)
+{
+	bool adopted = adopt_dialog(dialog, NULL, NULL);
+	uint8_t *p;
+
+	SetDialogItem(dialog, number, type, item, box);
+	if (!adopted)
+		return;
+	release_dialog(dialog);
+	p = list_item(dialog, number);
+	if (p == NULL)
+		return;
+	/* type, handle and rectangle, also for an item of another kind (the next call reads the list again, and takes a button only
+	   when its handle is a control of the window); a user item's handle field is the routine itself */
+	p[12] = (uint8_t)type;
+	if ((type & 0x7F) == ITEM_USER)
+		classic_put32(p, raw_item);
+	else
+		classic_put32(p, item != NULL ? cg_guest(classic_windows_env(), item) : 0);
+	if (box != NULL)
+		memcpy(p + 4, box, 8);
+}
+
+/* A hidden item has 16384 added to the left and right of its rectangle (Macintosh Toolbox Essentials, "HideDialogItem") */
+static void set_hidden(void *dialog, int16_t number, bool hidden)
+{
+	bool adopted = adopt_dialog(dialog, NULL, NULL);
+	uint8_t *p;
+
+	if (hidden)
+		HideDialogItem(dialog, number);
+	else
+		ShowDialogItem(dialog, number);
+	if (!adopted)
+		return;
+	release_dialog(dialog);
+	p = list_item(dialog, number);
+	if (p != NULL && ((int16_t)classic_get16(p + 6) >= HIDDEN_FROM) != hidden) {
+		const int by = hidden ? HIDDEN_OFFSET : -HIDDEN_OFFSET;
+
+		classic_put16(p + 6, (uint16_t)((int16_t)classic_get16(p + 6) + by));
+		classic_put16(p + 10, (uint16_t)((int16_t)classic_get16(p + 10) + by));
+	}
+}
+
+void classic_HideDialogItem(void *dialog, int16_t number)
+{
+	set_hidden(dialog, number, true);
+}
+
+void classic_ShowDialogItem(void *dialog, int16_t number)
+{
+	set_hidden(dialog, number, false);
+}
+
+void classic_SelectDialogItemText(void *dialog, int16_t number, int16_t start, int16_t end)
+{
+	bool adopted = adopt_dialog(dialog, NULL, NULL);
+
+	SelectDialogItemText(dialog, number, start, end);
 	if (adopted)
 		release_dialog(dialog);
 }

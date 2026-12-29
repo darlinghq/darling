@@ -163,6 +163,7 @@ typedef struct Dialog
 	UInt32 sheetCommand;
 	bool adopted;					// over a record that the program made (HIAdoptedDialog.h)
 	int holds;						// the calls on such a record that are under way
+	TEHandle programTE;				// its textH: another record in te is ours
 	struct OldItems* oldItems;		// lists that a call inside such a call replaced: the outer one may still be reading them
 	struct Dialog* next;
 } Dialog;
@@ -2035,6 +2036,7 @@ uint8_t _HIDialogsAdopt(void* darlingWindow, const struct _HIAdoptedItem* items,
 		else
 			item->control = (ControlRef) items[i].handle;
 	}
+	d->programTE = (TEHandle) textH;
 	// Inside a call that is under way (a user item procedure that asks about its own dialog) the list it reads stays until the
 	// outermost call is done, and the focus is the one that call has
 	bool nested = old != NULL;
@@ -2078,6 +2080,8 @@ void _HIDialogsRelease(void* window, int16_t* editField)
 			if (--d->holds == 0)
 			{
 				*slot = d->next;
+				if (d->te && d->te != d->programTE)
+					TEDispose(d->te);
 				while (d->oldItems)
 				{
 					struct OldItems* old = d->oldItems;
