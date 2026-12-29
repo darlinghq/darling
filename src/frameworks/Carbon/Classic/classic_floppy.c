@@ -149,9 +149,11 @@ static int seek(const struct disk *disk, const struct place *place)
 	return 1;
 }
 
-/* Which copy of a sector is read when a track has more than one: the entries are looked at from the one that passes the head next, for one
-   revolution. The documents do not mention such tracks. Inference: a driver that waits for a sector's address field sees the copies in the
-   order of the rotation. entries gets the offsets in floppy.track; returns their number. Test: check_floppy.c, tests/m68k-classic/floppy1 */
+/* QUIRK: when a track has a sector more than once, the copy that passes the head next is read, so reads that follow each other get the copies in
+   turn. Not documented. Evidence: inference, approved by the maintainer, not observed on a Mac: a driver that waits for a sector's address
+   field sees the copies in the order of the rotation. OS versions: not known.
+   Tests: tests/m68k-classic/check_floppy.c ("the copy that passes first" to "sector 5 lies between them"), tests/m68k-classic/floppy1.
+   The entries are given from the one that passes the head next, for one revolution, as offsets in floppy.track; returns their number. */
 static unsigned entries_from_head(const struct disk *disk, uint32_t *entries)
 {
 	const unsigned count = classic_get16(floppy.track + DARLING_FLOPPY_TRACK_COUNT);
@@ -186,15 +188,19 @@ static int16_t data_field_error(const uint8_t *entry)
 	return flags & DARLING_FLOPPY_DATA_END_GOOD ? 0 : BAD_DBT_SLP;
 }
 
-/* Whether the bytes of a sector that is answered with an error are in the program's buffer (they are not counted in ioActCount). The documents
-   do not say it. Inference: the checksum follows the data on the disk, so the driver knows it only when it has read them. */
+/* QUIRK: the bytes and tags of a sector that is answered with an error (badDCksum, badDBtSlp) are in the program's buffers, but ioActCount does
+   not count them. Not documented. Evidence: inference, approved by the maintainer, not observed on a Mac: the checksum follows the data on
+   the disk, so the driver knows of the error only when it has read them. OS versions: not known.
+   Tests: tests/m68k-classic/check_floppy.c ("the data checksum", "the bytes are in the buffer"), tests/m68k-classic/floppy1 */
 static int delivers_damaged_data(const uint8_t *entry)
 {
 	return classic_get16(entry + DARLING_FLOPPY_SECTOR_LENGTH) == BLOCK;
 }
 
-/* How often a sector that cannot be read is tried. DrvSts has a count of "soft errors", which are errors that a retry gets over, so the driver
-   retries; the documents give no number. Each copy on the track is tried once: the same copy of a recorded disk is the same again. */
+/* QUIRK: a sector that cannot be read is tried once for each of its copies on the track; every failed try is a soft error in DrvSts. The number of
+   tries is not documented. Evidence: inference, approved by the maintainer, not observed on a Mac: DrvSts counts soft errors, the ones that a
+   retry gets over, so the driver retries, and the same copy of a recorded disk is the same at the next try. OS versions: not known.
+   Tests: tests/m68k-classic/check_floppy.c ("one soft error", "a bad copy first", "both bad"), tests/m68k-classic/floppy1 */
 static int tries_again(unsigned next, unsigned entries)
 {
 	return next < entries;
