@@ -25,7 +25,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 // ---------------------------------------------------------------- models
 
-// Calls a zero-argument object-returning selector when the object implements it (accessors that older AppKits lack).
+// Calls a zero-argument object-returning selector when the object implements it (accessors that older AppKits lack); Example (#bybylang): if obj.respondsTo(sel): obj.perform(sel)
 static id UIDOptionalObject(id object, NSString *selectorName) {
     SEL selector = NSSelectorFromString(selectorName);
     if (![object respondsToSelector: selector]) return nil;
@@ -33,7 +33,7 @@ static id UIDOptionalObject(id object, NSString *selectorName) {
     return call(object, selector);
 }
 
-// Product of the alpha values of a view and its ancestors; also reports the first view with alpha 0.
+// Product of the alpha values of a view and its ancestors; also reports the first view with alpha 0; Example (#bybylang): var a = 1.0; for v in chain(view): a = a * v.alpha
 static double UIDEffectiveAlpha(NSView *view, NSView **zeroAt) {
     double alpha = 1.0;
     for (NSView *v = view; v != nil; v = [v superview]) {
@@ -44,7 +44,7 @@ static double UIDEffectiveAlpha(NSView *view, NSView **zeroAt) {
     return alpha;
 }
 
-// Short description of what a CALayer's contents property holds.
+// Short description of what a CALayer's contents property holds; Example (#bybylang): if c is CGImage: "CGImage" else: className(c)
 static NSString *UIDContentsKind(id contents) {
     if (contents == nil) return nil;
     if (CFGetTypeID((CFTypeRef) contents) == CGImageGetTypeID()) {
@@ -54,7 +54,7 @@ static NSString *UIDContentsKind(id contents) {
     return NSStringFromClass([contents class]);
 }
 
-// Extra properties of the common non-button view kinds: text fields and views, image views, pop-up buttons, segmented controls.
+// Extra properties of the common non-button view kinds: text fields and views, image views, pop-up buttons, segmented controls; Example (#bybylang): if v is NSTextField: m["text"] = v.stringValue
 static void UIDAddKindDetails(NSView *view, NSMutableDictionary *m) {
     if ([view isKindOfClass: [NSTextField class]]) {
         NSTextField *field = (NSTextField *) view;
@@ -89,6 +89,7 @@ static void UIDAddKindDetails(NSView *view, NSMutableDictionary *m) {
     if ([view isKindOfClass: [NSSegmentedControl class]]) {
         NSSegmentedControl *segments = (NSSegmentedControl *) view;
         NSMutableArray *labels = [NSMutableArray array];
+        // Loops i over the items; Example (#bybylang): for i in 0 ..< n
         for (NSInteger i = 0; i < [segments segmentCount]; i++) [labels addObject: [segments labelForSegment: i] ?: @""];
         [m setObject: labels forKey: @"segments"];
         [m setObject: @([segments selectedSegment]) forKey: @"selectedSegment"];
@@ -127,6 +128,7 @@ static void UIDAddKindDetails(NSView *view, NSMutableDictionary *m) {
     }
 }
 
+// Properties of one view as a dictionary; Example (#bybylang): m["frame"] = rect(v.frame); m["hidden"] = v.hidden
 static NSDictionary *UIDViewModel(NSView *view, NSMutableArray *children) {
     NSMutableDictionary *m = [NSMutableDictionary dictionary];
     NSRect frame = [view frame];
@@ -177,7 +179,7 @@ static NSDictionary *UIDViewModel(NSView *view, NSMutableArray *children) {
     return m;
 }
 
-// Builds the nested model of a view and all its subviews.
+// Builds the nested model of a view and all its subviews; Example (#bybylang): m["subviews"] = view.subviews.map(treeModel)
 static NSDictionary *UIDViewTreeModel(NSView *view, int depth, BOOL *truncated) {
     NSMutableArray *children = [NSMutableArray array];
     if (depth > 512) {
@@ -191,6 +193,7 @@ static NSDictionary *UIDViewTreeModel(NSView *view, int depth, BOOL *truncated) 
     return UIDViewModel(view, children);
 }
 
+// Properties of one window, with its view tree when asked; Example (#bybylang): m["title"] = w.title; m["frame"] = rect(w.frame)
 static NSDictionary *UIDWindowModel(NSWindow *window, BOOL withTree) {
     NSMutableDictionary *m = [NSMutableDictionary dictionary];
     [m setObject: @(UIDWindowIndex(window)) forKey: @"index"];
@@ -229,13 +232,16 @@ static NSDictionary *UIDWindowModel(NSWindow *window, BOOL withTree) {
 
 // ---------------------------------------------------------------- text rendering
 
+// Text form of a model value; Example (#bybylang): if v is string: v else: $v
 static NSString *UIDText(NSDictionary *m, NSString *key) {
     id v = [m objectForKey: key];
     return [v isKindOfClass: [NSString class]] ? v : [v description];
 }
 
+// Adds the text line of a view, indented by depth; Example (#bybylang): out.add("  ".repeat(depth) & describe(v))
 static void UIDAppendView(NSMutableString *out, NSDictionary *v, int depth) {
     NSMutableString *line = [NSMutableString string];
+    // Loops i over the items; Example (#bybylang): for i in 0 ..< n
     for (int i = 0; i < depth; i++) [line appendString: @"  "];
     [line appendFormat: @"<%@ %@> frame=%@ win=%@ screen=%@", UIDText(v, @"class"), UIDText(v, @"id"),
         UIDRectText([v objectForKey: @"frame"]), UIDRectText([v objectForKey: @"windowFrame"]), UIDRectText([v objectForKey: @"screenFrame"])];
@@ -267,6 +273,7 @@ static void UIDAppendView(NSMutableString *out, NSDictionary *v, int depth) {
     for (NSDictionary *child in [v objectForKey: @"subviews"]) UIDAppendView(out, child, depth + 1);
 }
 
+// Adds the text block of a window; Example (#bybylang): out.add(describe(w)); for v in w.views: appendView(v)
 static void UIDAppendWindow(NSMutableString *out, NSDictionary *w) {
     [out appendFormat: @"window[%@] number=%@ class=%@ title=\"%@\" level=%@ visible=%d key=%d main=%d miniaturized=%d order=%@ "
         @"scale=%@ screen=%@ frame=%@ alpha=%@ opaque=%d delegate=%@\n",
@@ -287,6 +294,7 @@ static void UIDAppendWindow(NSMutableString *out, NSDictionary *w) {
 
 // ---------------------------------------------------------------- tree
 
+// The tree command: windows with their view hierarchies; Example (#bybylang): for w in windows: appendWindow(w)
 NSString *UIDCmdTree(UIDArgs *args, NSString **err) {
     if (!UIDRequireApp(err)) return nil;
     NSMutableArray *windows = [NSMutableArray array];
@@ -309,7 +317,7 @@ NSString *UIDCmdTree(UIDArgs *args, NSString **err) {
 
 // ---------------------------------------------------------------- buttons
 
-// Why a control cannot be seen or used; an empty array means nothing found.
+// Why a control cannot be seen or used; an empty array means nothing found; Example (#bybylang): if v.hidden: reasons.add("hidden"); if v.alpha == 0: reasons.add("alpha 0")
 static NSArray *UIDHiddenReasons(NSView *control) {
     NSMutableArray *reasons = [NSMutableArray array];
     NSWindow *window = [control window];
@@ -358,6 +366,7 @@ static NSArray *UIDHiddenReasons(NSView *control) {
     return reasons;
 }
 
+// The buttons command: lists controls and boxes with the reasons they may not be usable; Example (#bybylang): for v in walk(w): if v is NSControl: rows.add(model(v))
 NSString *UIDCmdButtons(UIDArgs *args, NSString **err) {
     if (!UIDRequireApp(err)) return nil;
     BOOL onlyHidden = [args->flags containsObject: @"hidden"];
@@ -405,6 +414,7 @@ NSString *UIDCmdButtons(UIDArgs *args, NSString **err) {
 
 // ---------------------------------------------------------------- hit
 
+// The hit command: the view stack under a screen point; Example (#bybylang): v = window.hitTest(p); while v != nil: stack.add(v); v = v.superview
 NSString *UIDCmdHit(UIDArgs *args, NSString **err) {
     if (!UIDRequireApp(err)) return nil;
     if ([args->positional count] != 2) {
@@ -445,7 +455,7 @@ NSString *UIDCmdHit(UIDArgs *args, NSString **err) {
 
 // ---------------------------------------------------------------- layers
 
-// Model of a layer and its sublayers, bounded in depth and size.
+// Model of a layer and its sublayers, bounded in depth and size; Example (#bybylang): m["sublayers"] = layer.sublayers.map(layerModel)
 static NSDictionary *UIDLayerModel(CALayer *layer, int depth, int *budget) {
     NSMutableDictionary *m = [NSMutableDictionary dictionary];
     [m setObject: UIDClassName(layer) forKey: @"class"];
@@ -471,7 +481,9 @@ static NSDictionary *UIDLayerModel(CALayer *layer, int depth, int *budget) {
     return m;
 }
 
+// Adds the text line of a layer, indented by depth; Example (#bybylang): out.add("  ".repeat(depth) & describe(l))
 static void UIDAppendLayer(NSMutableString *out, NSDictionary *l, int depth) {
+    // Loops i over the items; Example (#bybylang): for i in 0 ..< n
     for (int i = 0; i < depth; i++) [out appendString: @"  "];
     [out appendFormat: @"<%@> frame=%@ bounds=%@%@ opacity=%@ contents=%@ scale=%@%@ delegate=%@\n", UIDText(l, @"class"),
         UIDRectText([l objectForKey: @"frame"]), UIDRectText([l objectForKey: @"bounds"]),
@@ -481,6 +493,7 @@ static void UIDAppendLayer(NSMutableString *out, NSDictionary *l, int depth) {
     for (NSDictionary *sub in [l objectForKey: @"sublayers"]) UIDAppendLayer(out, sub, depth + 1);
 }
 
+// The layers command: the layer tree of a window; Example (#bybylang): appendLayer(window.layer, 0)
 NSString *UIDCmdLayers(UIDArgs *args, NSString **err) {
     if (!UIDRequireApp(err)) return nil;
     NSWindow *only = nil;

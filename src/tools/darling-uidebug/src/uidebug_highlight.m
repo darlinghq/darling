@@ -36,6 +36,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 }
 @end
 @implementation UIDHighlightConfig
+// Releases the instance variables; Example (#bybylang): release(self.field)
 - (void) dealloc {
     [kinds release];
     [viewIDs release];
@@ -54,13 +55,13 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 static NSMutableDictionary *gOverlays; // window pointer string -> overlay view
 static NSTimer *gTimer;
 
-// Whether a view is of the named class; classes this AppKit does not have are never matched.
+// Whether a view is of the named class; classes this AppKit does not have are never matched; Example (#bybylang): let c = classNamed(name); c != nil and v of c
 static BOOL UIDIsKindOfNamed(NSView *view, NSString *name) {
     Class cls = NSClassFromString(name);
     return cls != Nil && [view isKindOfClass: cls];
 }
 
-// Kind label of a view for colouring: button, text, label, image, scroll or custom.
+// Kind label of a view for colouring: button, text, label, image, scroll or custom; Example (#bybylang): if v of NSBox: "box" elif v of NSButton: "button" else: "custom"
 static NSString *UIDKindOf(NSView *view) {
     if ([view isKindOfClass: [NSPopUpButton class]]) return @"popup";
     if ([view isKindOfClass: [NSSegmentedControl class]]) return @"segmented";
@@ -78,6 +79,7 @@ static NSString *UIDKindOf(NSView *view) {
     return @"custom";
 }
 
+// Colour used for a kind of view; Example (#bybylang): case kind: of "button": blue of "text": green else: yellow
 static NSColor *UIDKindColor(NSString *kind) {
     if ([kind isEqualToString: @"button"]) return [NSColor colorWithCalibratedRed: 0.1 green: 0.4 blue: 1.0 alpha: 1.0];
     if ([kind isEqualToString: @"text"]) return [NSColor colorWithCalibratedRed: 0.1 green: 0.7 blue: 0.2 alpha: 1.0];
@@ -95,7 +97,7 @@ static NSColor *UIDKindColor(NSString *kind) {
     return [NSColor colorWithCalibratedRed: 0.9 green: 0.8 blue: 0.0 alpha: 1.0];
 }
 
-// Reason a view is normally not visible, or nil.
+// Reason a view is normally not visible, or nil; Example (#bybylang): if v.hidden: "hidden" elif v.alpha <= 0: "alpha 0" elif v.bounds.empty: "empty"
 static NSString *UIDInvisibleReason(NSView *view) {
     if ([view isHidden]) return @"hidden";
     if ([view isHiddenOrHasHiddenAncestor]) return @"ancestor hidden";
@@ -108,16 +110,20 @@ static NSString *UIDInvisibleReason(NSView *view) {
 }
 
 @implementation UIDHighlightOverlayView
+// The overlay lets every click through; Example (#bybylang): return nil
 - (NSView *) hitTest: (NSPoint) point {
     return nil;
 }
+// The overlay is transparent; Example (#bybylang): return false
 - (BOOL) isOpaque {
     return NO;
 }
+// Releases the instance variables; Example (#bybylang): release(self.field)
 - (void) dealloc {
     [config release];
     [super dealloc];
 }
+// Draws the outline, tint and label of each selected view; Example (#bybylang): for v in walk(root): outline(v.rect); label(v)
 - (void) drawRect: (NSRect) dirty {
     NSWindow *window = [self window];
     NSView *root = [window contentView];
@@ -171,10 +177,12 @@ static NSString *UIDInvisibleReason(NSView *view) {
 }
 @end
 
+// Marks every overlay for redraw; Example (#bybylang): for o in overlays: o.setNeedsDisplay(true)
 static void UIDRefreshOverlays(void) {
     for (UIDHighlightOverlayView *overlay in [gOverlays allValues]) [overlay setNeedsDisplay: YES];
 }
 
+// Removes the overlays of one window or of all windows; returns how many; Example (#bybylang): for o in overlays: if only.isNil or o.window == only: o.removeFromSuperview()
 static NSUInteger UIDRemoveOverlays(NSWindow *only) {
     NSUInteger removed = 0;
     for (NSString *key in [gOverlays allKeys]) {
@@ -188,6 +196,7 @@ static NSUInteger UIDRemoveOverlays(NSWindow *only) {
     return removed;
 }
 
+// The highlight command: puts overlays on windows, selected by kind, class, view id or screen point; Example (#bybylang): case sub: of "on": addOverlays(kinds) of "off": removeOverlays()
 NSString *UIDCmdHighlight(UIDArgs *args, NSString **err) {
     if (!UIDRequireApp(err)) return nil;
     NSArray *p = args->positional;
@@ -288,6 +297,7 @@ NSString *UIDCmdHighlight(UIDArgs *args, NSString **err) {
 }
 
 @implementation UIDHighlightOverlayView (Refresh)
+// Timer callback that redraws the overlays; Example (#bybylang): refreshOverlays()
 + (void) refreshOverlays: (NSTimer *) timer {
     UIDRefreshOverlays();
 }
