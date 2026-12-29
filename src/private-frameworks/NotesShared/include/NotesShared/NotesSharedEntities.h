@@ -8,6 +8,7 @@
 
 __attribute__((visibility("default")))
 @interface ICCloudSyncingObject : NSManagedObject
++ (NSURL *)temporaryAssetDirectoryURL;
 @end
 
 __attribute__((visibility("default")))
@@ -16,6 +17,8 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface ICAccount : ICNoteContainer
++ (NSArray *)allActiveAccountsInContext:(NSManagedObjectContext *)context;
++ (BOOL)isCloudKitAccountAvailable;
 @end
 
 __attribute__((visibility("default")))
@@ -32,6 +35,8 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface ICDeviceMigrationState : NSManagedObject
++ (instancetype)deviceMigrationStateWithDeviceIdentifier:(NSString *)identifier context:(NSManagedObjectContext *)context;
++ (NSDictionary *)deviceMigrationStatesByAccountIDInContext:(NSManagedObjectContext *)context;
 @end
 
 __attribute__((visibility("default")))

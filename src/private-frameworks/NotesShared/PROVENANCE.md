@@ -160,3 +160,9 @@ Added from the list of methods that Notes was seen to call in a guest run. The n
 | `workerManagedObjectContext`, `databaseOpenError` (`ICNoteContext`) | GUESS: return `nil` while note storage is not wired |
 | `setDeauthenticationTimerRunLoopModes:` (`ICAuthenticationState`) | GUESS: retains the modes object |
 | `setCloudContextDelegate:` (`ICCloudContext`) | GUESS: unretained delegate setter |
+| `hasSharedContext` (`ICNoteContext`) | returns `YES` after `startSharedContextWithOptions:` has created the shared context |
+| `primaryICloudACAccount` (`ICNoteContext`), `temporaryAssetDirectoryURL` (`ICCloudSyncingObject`), `deviceMigrationStateWithDeviceIdentifier:context:` (`ICDeviceMigrationState`) | GUESS: `nil` |
+| `deviceMigrationStatesByAccountIDInContext:` (`ICDeviceMigrationState`), `allActiveAccountsInContext:` (`ICAccount`) | GUESS: empty dictionary and empty array |
+| `isCloudKitAccountAvailable` (`ICAccount`), `fastSyncEnabled` (`ICCloudConfiguration`) | GUESS: `NO` |
+| `sharedScheduler` (`ICBackgroundTaskScheduler`), `sharedConfiguration` (`ICCloudConfiguration`) | GUESS: one instance, made on first use |
+| `registerStateHandler`, `syncWithReason:completionHandler:` (`ICCloudContext`), `loadSharedConfigurationWithCompletionHandler:` (`ICCloudConfiguration`), `fetchAndSetMigrationStateForAccountID:withCompletionHandler:`, `updateAllLegacyAccountMigrationStatesInContext:`, `deleteMigratedHTMLAccountsInContext:` (`ICMigrationUtilities`), `deletePasteboardDataFiles` (`ICDataPersister`) | GUESS: do nothing; completion handlers are not invoked because their exact block signatures are unknown |

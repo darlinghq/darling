@@ -5,12 +5,26 @@
 
 // Core Data adds accessors from the model. A property declared readonly here would get no setter.
 @implementation ICCloudSyncingObject
++ (NSURL *)temporaryAssetDirectoryURL
+{
+	return nil;
+}
 @end
 
 @implementation ICNoteContainer
 @end
 
 @implementation ICAccount
++ (NSArray *)allActiveAccountsInContext:(NSManagedObjectContext *)context
+{
+	(void)context;
+	return [NSArray array];
+}
+
++ (BOOL)isCloudKitAccountAvailable
+{
+	return NO;
+}
 @end
 
 @implementation ICBaseAttachment
@@ -23,6 +37,18 @@
 @end
 
 @implementation ICDeviceMigrationState
++ (instancetype)deviceMigrationStateWithDeviceIdentifier:(NSString *)identifier context:(NSManagedObjectContext *)context
+{
+	(void)identifier;
+	(void)context;
+	return nil;
+}
+
++ (NSDictionary *)deviceMigrationStatesByAccountIDInContext:(NSManagedObjectContext *)context
+{
+	(void)context;
+	return [NSDictionary dictionary];
+}
 @end
 
 @implementation ICFolder

@@ -45,12 +45,15 @@ static int trackedDeallocated;
 static void checkMethods(void)
 {
 	expect([ICNoteContext sharedContext] == nil, "no context before the start");
+	expect(![ICNoteContext hasSharedContext], "hasSharedContext false before start");
 	ICNoteContext *context = [ICNoteContext startSharedContextWithOptions:0];
 	expect(context != nil && [ICNoteContext startSharedContextWithOptions:1] == context, "start makes one context");
 	expect([ICNoteContext sharedContext] == context, "shared note context");
+	expect([ICNoteContext hasSharedContext], "hasSharedContext true after start");
 	expect([context managedObjectContext] == nil, "no managed object context yet");
 	expect([context workerManagedObjectContext] == nil, "no worker managed object context yet");
 	expect([context databaseOpenError] == nil, "no database open error");
+	expect([context primaryICloudACAccount] == nil, "no primary iCloud account");
 	ICAuthenticationState *authState = [ICAuthenticationState sharedState];
 	expect(authState != nil && authState == [ICAuthenticationState sharedState], "authentication state");
 	NSArray *modes = [NSArray arrayWithObject:NSDefaultRunLoopMode];
@@ -81,6 +84,22 @@ static void checkMethods(void)
 	expect([cloud valueForKey:@"cloudContextDelegate"] == cloudDelegate, "cloud context delegate kept");
 	[cloud setCloudContextDelegate:nil];
 	expect([cloud valueForKey:@"cloudContextDelegate"] == nil, "cloud context delegate cleared");
+	[ICCloudContext registerStateHandler];
+	[cloud syncWithReason:@"test" completionHandler:nil];
+	expect([ICBackgroundTaskScheduler sharedScheduler] != nil && [ICBackgroundTaskScheduler sharedScheduler] == [ICBackgroundTaskScheduler sharedScheduler], "shared background task scheduler");
+	ICCloudConfiguration *cloudConfig = [ICCloudConfiguration sharedConfiguration];
+	expect(cloudConfig != nil && cloudConfig == [ICCloudConfiguration sharedConfiguration], "shared cloud configuration");
+	expect(![cloudConfig fastSyncEnabled], "fast sync disabled");
+	[ICCloudConfiguration loadSharedConfigurationWithCompletionHandler:nil];
+	expect([ICCloudSyncingObject temporaryAssetDirectoryURL] == nil, "no temporary asset directory");
+	expect([[ICAccount allActiveAccountsInContext:nil] isEqual:[NSArray array]], "no active accounts");
+	expect(![ICAccount isCloudKitAccountAvailable], "no CloudKit account");
+	expect([ICDeviceMigrationState deviceMigrationStateWithDeviceIdentifier:@"d" context:nil] == nil, "no device migration state");
+	expect([[ICDeviceMigrationState deviceMigrationStatesByAccountIDInContext:nil] isEqual:[NSDictionary dictionary]], "no migration states by account");
+	[ICMigrationUtilities fetchAndSetMigrationStateForAccountID:@"a" withCompletionHandler:nil];
+	[ICMigrationUtilities updateAllLegacyAccountMigrationStatesInContext:nil];
+	[ICMigrationUtilities deleteMigratedHTMLAccountsInContext:nil];
+	[ICDataPersister deletePasteboardDataFiles];
 	[ICRemoteFileAttachmentDownloader initializeDownloaderAfterDelayIfNecessary];
 	[ICShareNotifier setShareNotifierEnabled:YES];
 	[ICLocalAuthentication refreshBiometricsContext];

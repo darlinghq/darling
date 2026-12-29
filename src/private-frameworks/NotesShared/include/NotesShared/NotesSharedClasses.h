@@ -72,6 +72,7 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface ICBackgroundTaskScheduler : NSObject
++ (instancetype)sharedScheduler;
 @end
 
 __attribute__((visibility("default")))
@@ -88,13 +89,18 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface ICCloudConfiguration : NSObject
++ (instancetype)sharedConfiguration;
++ (void)loadSharedConfigurationWithCompletionHandler:(id)completionHandler;
+- (BOOL)fastSyncEnabled;
 @end
 
 __attribute__((visibility("default")))
 @interface ICCloudContext : NSObject
 + (instancetype)sharedContext;
++ (void)registerStateHandler;
 // The delegate is not retained.
 - (void)setCloudContextDelegate:(id)delegate;
+- (void)syncWithReason:(NSString *)reason completionHandler:(id)completionHandler;
 @end
 
 __attribute__((visibility("default")))
@@ -127,6 +133,7 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface ICDataPersister : NSObject
++ (void)deletePasteboardDataFiles;
 @end
 
 __attribute__((visibility("default")))
@@ -213,6 +220,9 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface ICMigrationUtilities : NSObject
++ (void)fetchAndSetMigrationStateForAccountID:(NSString *)accountID withCompletionHandler:(id)completionHandler;
++ (void)updateAllLegacyAccountMigrationStatesInContext:(NSManagedObjectContext *)context;
++ (void)deleteMigratedHTMLAccountsInContext:(NSManagedObjectContext *)context;
 @end
 
 __attribute__((visibility("default")))
@@ -228,9 +238,11 @@ __attribute__((visibility("default")))
 + (instancetype)startSharedContextWithOptions:(NSUInteger)options;
 // nil until started.
 + (instancetype)sharedContext;
++ (BOOL)hasSharedContext;
 - (NSManagedObjectContext *)managedObjectContext;
 - (NSManagedObjectContext *)workerManagedObjectContext;
 - (NSError *)databaseOpenError;
+- (id)primaryICloudACAccount;
 @end
 
 __attribute__((visibility("default")))

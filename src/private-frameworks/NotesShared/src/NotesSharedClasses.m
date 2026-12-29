@@ -78,6 +78,7 @@ IC_SHARED(sharedState)
 @end
 
 @implementation ICBackgroundTaskScheduler
+IC_SHARED(sharedScheduler)
 @end
 
 @implementation ICBackgroundTranscriptionHelper
@@ -90,6 +91,17 @@ IC_SHARED(sharedState)
 @end
 
 @implementation ICCloudConfiguration
+IC_SHARED(sharedConfiguration)
+
++ (void)loadSharedConfigurationWithCompletionHandler:(id)completionHandler
+{
+	(void)completionHandler;
+}
+
+- (BOOL)fastSyncEnabled
+{
+	return NO;
+}
 @end
 
 @implementation ICCloudContext {
@@ -97,9 +109,19 @@ IC_SHARED(sharedState)
 }
 IC_SHARED(sharedContext)
 
++ (void)registerStateHandler
+{
+}
+
 - (void)setCloudContextDelegate:(id)delegate
 {
 	_cloudContextDelegate = delegate;
+}
+
+- (void)syncWithReason:(NSString *)reason completionHandler:(id)completionHandler
+{
+	(void)reason;
+	(void)completionHandler;
 }
 @end
 
@@ -125,6 +147,9 @@ IC_SHARED(sharedContext)
 @end
 
 @implementation ICDataPersister
++ (void)deletePasteboardDataFiles
+{
+}
 @end
 
 @implementation ICDatabaseStateHandler
@@ -195,6 +220,21 @@ IC_SHARED(sharedContext)
 @end
 
 @implementation ICMigrationUtilities
++ (void)fetchAndSetMigrationStateForAccountID:(NSString *)accountID withCompletionHandler:(id)completionHandler
+{
+	(void)accountID;
+	(void)completionHandler;
+}
+
++ (void)updateAllLegacyAccountMigrationStatesInContext:(NSManagedObjectContext *)context
+{
+	(void)context;
+}
+
++ (void)deleteMigratedHTMLAccountsInContext:(NSManagedObjectContext *)context
+{
+	(void)context;
+}
 @end
 
 @implementation ICModernSearchIndexerDataSource
@@ -220,6 +260,11 @@ static void *sharedNoteContext;
 	return (ICNoteContext *)__atomic_load_n(&sharedNoteContext, __ATOMIC_ACQUIRE);
 }
 
++ (BOOL)hasSharedContext
+{
+	return [self sharedContext] != nil;
+}
+
 - (NSManagedObjectContext *)managedObjectContext
 {
 	return nil;
@@ -231,6 +276,11 @@ static void *sharedNoteContext;
 }
 
 - (NSError *)databaseOpenError
+{
+	return nil;
+}
+
+- (id)primaryICloudACAccount
 {
 	return nil;
 }
