@@ -115,6 +115,13 @@ SndControl	darling		ptrs=none
 SndAddModifier	darling	the modifier routine is obsolete and never called	fn=classic_SndAddModifier ptrs=none procs=mod
 SndManagerStatus	darling	CarbonSound over the selector of _SoundDispatch
 SoundDispatchSelector4	darling	the _SoundDispatch selector $00000004 that no document names: a quirk (classic_sound.c)	fn=classic_SoundDispatchSelector4
+GetSysBeepVolumeByBookSelector	darling	the selector of Inside Macintosh: Sound	fn=GetSysBeepVolume
+SetSysBeepVolumeByBookSelector	darling	the selector of Inside Macintosh: Sound	fn=SetSysBeepVolume
+GetDefaultOutputVolumeByBookSelector	darling	the selector of Inside Macintosh: Sound	fn=GetDefaultOutputVolume
+SetDefaultOutputVolumeByBookSelector	darling	the selector of Inside Macintosh: Sound	fn=SetDefaultOutputVolume
+GetSoundHeaderOffsetByBookSelector	darling	the selector of Inside Macintosh: Sound	fn=classic_GetSoundHeaderOffset
+SPBRecordToFile	darling	CarbonSound cannot record: the call fails
+SndRecordToFile	darling	CarbonSound cannot record and calls no filter procedure (classic_sound.c)	fn=classic_SndRecordToFile procs=filterp
 SndGetSysBeepState	darling
 SndSetSysBeepState	darling
 GetSysBeepVolume	darling

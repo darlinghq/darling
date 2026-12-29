@@ -4,6 +4,7 @@
 // glFlush(), and -flushBuffer does the same (Apple's Technical Q&A QA1158). Needs a window system.
 #import <AppKit/AppKit.h>
 #import <OpenGL/gl.h>
+#import <OpenGL/glext.h>
 #include <stdio.h>
 #include <unistd.h>
 
@@ -26,6 +27,33 @@ static int g_hold, g_unreadable;
 		glFlush();
 }
 @end
+
+// CGL posts this after it swaps a window's surface
+static int g_swaps;
+static void swapped(CFNotificationCenterRef center, void* observer, CFNotificationName name, const void* object,
+	CFDictionaryRef info)
+{
+	g_swaps++;
+}
+
+// Draws into a framebuffer object of the current context, leaves it bound or not, and flushes
+static void renderOffScreen(int leaveBound)
+{
+	GLuint framebuffer, texture;
+	glGenTextures(1, &texture);
+	glBindTexture(GL_TEXTURE_2D, texture);
+	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 16, 16, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+	glGenFramebuffersEXT(1, &framebuffer);
+	glBindFramebufferEXT(GL_FRAMEBUFFER_EXT, framebuffer);
+	glFramebufferTexture2DEXT(GL_FRAMEBUFFER_EXT, GL_COLOR_ATTACHMENT0_EXT, GL_TEXTURE_2D, texture, 0);
+	glClearColor(1, 0, 0, 1);
+	glClear(GL_COLOR_BUFFER_BIT);
+	if (!leaveBound)
+		glBindFramebufferEXT(GL_FRAMEBUFFER_EXT, 0);
+	glFlush();
+	glDeleteFramebuffersEXT(1, &framebuffer);
+	glDeleteTextures(1, &texture);
+}
 
 static int shows(NSWindow* window, unsigned expected)
 {
@@ -104,9 +132,54 @@ int main(int argc, char** argv)
 		glClear(GL_COLOR_BUFFER_BIT);
 		glFlush();
 		int fourth = shows(window, 0xffff00);
+
+		// drawing into framebuffer objects changes nothing in the window: its surface is not swapped
+		CFNotificationCenterAddObserver(CFNotificationCenterGetLocalCenter(), &g_swaps, swapped,
+			CFSTR("CGLWindowDidSwapNotification"), NULL, CFNotificationSuspensionBehaviorDeliverImmediately);
+		renderOffScreen(0);
+		renderOffScreen(1);
+		glFlush();
+		int offScreen = g_swaps == 0;
+		if (!offScreen)
+			printf("drawing off screen swapped the window %d times\n", g_swaps);
+		// and after the framebuffer that was bound is deleted, drawing goes to the window again
+		glClear(GL_COLOR_BUFFER_BIT);
+		glFlush();
+		int after = g_swaps == 1;
+		if (!after)
+			printf("drawing after it swapped the window %d times\n", g_swaps);
+		// GL_DRAW_FRAMEBUFFER, a binding that outlives the context not being current, and a copy into the window
+		GLuint framebuffer, renderbuffer;
+		glGenFramebuffersEXT(1, &framebuffer);
+		glGenRenderbuffersEXT(1, &renderbuffer);
+		glBindRenderbufferEXT(GL_RENDERBUFFER_EXT, renderbuffer);
+		glRenderbufferStorageEXT(GL_RENDERBUFFER_EXT, GL_RGBA8, 16, 16);
+		glBindFramebuffer(GL_DRAW_FRAMEBUFFER, framebuffer);
+		glFramebufferRenderbufferEXT(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0_EXT, GL_RENDERBUFFER_EXT, renderbuffer);
+		[NSOpenGLContext clearCurrentContext];
+		[[view openGLContext] makeCurrentContext];
+		glClear(GL_COLOR_BUFFER_BIT);
+		glFlush();
+		int bound = g_swaps == 1;
+		if (!bound)
+			printf("drawing into the framebuffer bound before swapped the window %d times\n", g_swaps - 1);
+		glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+		glBindFramebuffer(GL_READ_FRAMEBUFFER, framebuffer);
+		glBlitFramebuffer(0, 0, 16, 16, 0, 0, 16, 16, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+		glFlush();
+		int blitted = g_swaps == 2;
+		if (!blitted)
+			printf("a copy into the window: %d swaps\n", g_swaps);
+		glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+		glDeleteFramebuffersEXT(1, &framebuffer);
+		glDeleteRenderbuffersEXT(1, &renderbuffer);
+		CFNotificationCenterRemoveObserver(CFNotificationCenterGetLocalCenter(), &g_swaps,
+			CFSTR("CGLWindowDidSwapNotification"), NULL);
+		[window orderOut: nil];
+
 		if (g_unreadable)
 			printf("%d pictures could not be read back and were not checked\n", g_unreadable);
-		if (!viewportRight || !first || !second || !third || !fourth) {
+		if (!viewportRight || !first || !second || !third || !fourth || !offScreen || !after || !bound || !blitted) {
 			printf("FAIL\n");
 			return 1;
 		}

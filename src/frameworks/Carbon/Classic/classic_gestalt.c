@@ -126,6 +126,8 @@ static int serves(uint32_t sel, int32_t *v)
 	case SEL('m', 'a', 'c', 'h'): *v = MODELS[env.model].machine; return 1;
 	case SEL('c', 'p', 'u', 't'): *v = MODELS[env.model].cput; return 1;
 	case SEL('p', 'r', 'o', 'c'): *v = MODELS[env.model].proc; return 1;
+	/* gestaltAppleEventsPresent (bit 0): the Apple Event Manager's traps are served (GUESS C36) */
+	case SEL('e', 'v', 'n', 't'): *v = 1 << 0; return 1;
 	case SEL('f', 'p', 'u', ' '): *v = MODELS[env.model].fpu; return 1;
 	case SEL('m', 'm', 'u', ' '): *v = MODELS[env.model].mmu; return 1;
 	case SEL('a', 'd', 'd', 'r'): *v = MODELS[env.model].addr; return 1;
