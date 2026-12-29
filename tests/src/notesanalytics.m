@@ -43,6 +43,7 @@ static void checkMethods(void)
 	expect(![ICNAEventReporter isOptedInForAnalytics], "no analytics opt-in");
 	ICNASnapshotReporter *reporter = [ICNASnapshotReporter sharedReporter];
 	expect(reporter != nil && reporter == [ICNASnapshotReporter sharedReporter], "shared snapshot reporter");
+	[reporter submitMiniSnapshot];
 	trackedDeallocated = 0;
 	TrackedObject *tController = [[TrackedObject alloc] init];
 	TrackedObject *tEvent = [[TrackedObject alloc] init];

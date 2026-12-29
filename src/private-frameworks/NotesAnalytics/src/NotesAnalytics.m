@@ -91,4 +91,8 @@ NSString *const kICNASubtrackerNameDeleteDecisionController = @"kICNASubtrackerN
 	});
 	return instance;
 }
+
+- (void)submitMiniSnapshot
+{
+}
 @end

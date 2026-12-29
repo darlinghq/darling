@@ -43,6 +43,7 @@ __attribute__((visibility("default")))
 __attribute__((visibility("default")))
 @interface ICNASnapshotReporter : NSObject
 + (instancetype)sharedReporter;
+- (void)submitMiniSnapshot;
 @end
 
 #endif
