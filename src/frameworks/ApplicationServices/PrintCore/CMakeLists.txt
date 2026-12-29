@@ -38,6 +38,7 @@ add_framework(PrintCore
         CoreServices
         CarbonCore
         QD
+        ColorSync
         ColorSyncLegacy
 )
 
@@ -62,7 +63,7 @@ if (DARLING_PPC)
 		INSTALL_NAME /System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/PrintCore.framework/Versions/A/PrintCore
 		COMPATIBILITY_VERSION ${DYLIB_COMPAT_VERSION}
 		CURRENT_VERSION ${DYLIB_CURRENT_VERSION}
-		LIBRARIES system objc Foundation CoreFoundation CoreGraphics CoreServices CarbonCore QD ColorSyncLegacy
+		LIBRARIES system objc Foundation CoreFoundation CoreGraphics CoreServices CarbonCore QD ColorSync ColorSyncLegacy
 		STATIC_LIBGCC)
 	add_dependencies(PrintCore_ppc printcore_ppc_mirror_target cf_ppc_mirror foundation_ppc_mirror_target)
 	darling_ppc_merge(PrintCore PrintCore)

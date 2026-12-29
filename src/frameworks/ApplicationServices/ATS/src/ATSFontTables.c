@@ -2,16 +2,13 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 #include "ATSInternal.h"
+#include <stdlib.h>
 #include <string.h>
 
 #ifndef __LP64__
 #include <CarbonCore/Resources.h>
 #include <QD/Fonts.h>
 #endif
-
-// The descriptor's face and backing data are already used by the Core Text font manager.
-extern int KTFontDescriptorGetFaceIndex(CTFontDescriptorRef descriptor);
-extern CFDataRef KTFontDescriptorGetFontData(CTFontDescriptorRef descriptor);
 
 static UInt16 read16(const UInt8 *bytes)
 {
@@ -23,49 +20,139 @@ static UInt32 read32(const UInt8 *bytes)
 	return (UInt32) read16(bytes) << 16 | read16(bytes + 2);
 }
 
+static void write16(UInt8 *bytes, UInt16 value)
+{
+	bytes[0] = (UInt8) (value >> 8);
+	bytes[1] = (UInt8) value;
+}
+
+static void write32(UInt8 *bytes, UInt32 value)
+{
+	write16(bytes, (UInt16) (value >> 16));
+	write16(bytes + 2, (UInt16) value);
+}
+
+// Whether the face whose table directory is at offset has this 'name' table (which tells the faces of a
+// collection apart).
+static Boolean faceHasNames(const UInt8 *bytes, size_t size, size_t offset, CFDataRef names)
+{
+	if (offset > size || size - offset < 12)
+		return false;
+	size_t count = read16(bytes + offset + 4);
+	if (count > (size - offset - 12) / 16)
+		return false;
+	for (size_t i = 0; i < count; i++) {
+		const UInt8 *record = bytes + offset + 12 + i * 16;
+		if (read32(record) != 'name')
+			continue;
+		UInt32 start = read32(record + 8), length = read32(record + 12);
+		return start <= size && length <= size - start && (CFIndex) length == CFDataGetLength(names) &&
+			memcmp(bytes + start, CFDataGetBytePtr(names), length) == 0;
+	}
+	return false;
+}
+
+// The table directory as it is in the font's file.
+static CFDataRef copyFileDirectory(CTFontDescriptorRef descriptor, CTFontRef font)
+{
+	CFURLRef url = CTFontDescriptorCopyAttribute(descriptor, kCTFontURLAttribute);
+	if (!url)
+		return NULL;
+	CFDataRef data = NULL;
+	CFURLCreateDataAndPropertiesFromResource(NULL, url, &data, NULL, NULL, NULL);
+	CFRelease(url);
+	if (!data)
+		return NULL;
+
+	const UInt8 *bytes = CFDataGetBytePtr(data);
+	size_t size = (size_t) CFDataGetLength(data), offset = 0;
+	CFDataRef directory = NULL;
+	if (size >= 12 && read32(bytes) == 'ttcf') {
+		CFDataRef names = CTFontCopyTable(font, 'name', kCTFontTableOptionNoOptions);
+		UInt32 faces = read32(bytes + 8);
+		offset = size;
+		for (UInt32 i = 0; names && i < faces && i < (size - 12) / 4; i++) {
+			UInt32 candidate = read32(bytes + 12 + (size_t) i * 4);
+			if (faceHasNames(bytes, size, candidate, names)) {
+				offset = candidate;
+				break;
+			}
+		}
+		if (names)
+			CFRelease(names);
+	}
+	if (offset <= size && size - offset >= 12) {
+		UInt32 tag = read32(bytes + offset);
+		size_t length = 12 + (size_t) read16(bytes + offset + 4) * 16;
+		if ((tag == 0x00010000 || tag == 'true' || tag == 'typ1' || tag == 'OTTO') && length <= size - offset)
+			directory = CFDataCreate(NULL, bytes + offset, (CFIndex) length);
+	}
+	CFRelease(data);
+	return directory;
+}
+
+// For a font without such a file (activated from memory, or a suitcase): a directory of the tables Core Text
+// has, laid out one after the other.
+static CFDataRef copyBuiltDirectory(CTFontRef font)
+{
+	CFArrayRef tags = CTFontCopyAvailableTables(font, kCTFontTableOptionNoOptions);
+	if (!tags)
+		return NULL;
+	CFIndex count = CFArrayGetCount(tags);
+	CFDataRef directory = NULL;
+	UInt8 *bytes = count > 0 && count <= 0x0FFF ? calloc(1, 12 + (size_t) count * 16) : NULL;
+	if (bytes) {
+		UInt32 offset = 12 + (UInt32) count * 16;
+		UInt16 selector = 0;
+		while ((2 << selector) <= count)
+			selector++;
+		Boolean cff = false;
+		for (CFIndex i = 0; i < count; i++) {
+			UInt32 tag = (UInt32) (uintptr_t) CFArrayGetValueAtIndex(tags, i), sum = 0, length = 0;
+			CFDataRef table = CTFontCopyTable(font, tag, kCTFontTableOptionNoOptions);
+			if (tag == 'CFF ' || tag == 'CFF2')
+				cff = true;
+			if (table) {
+				const UInt8 *data = CFDataGetBytePtr(table);
+				length = (UInt32) CFDataGetLength(table);
+				for (UInt32 j = 0; j < length; j++)
+					sum += (UInt32) data[j] << (24 - 8 * (j & 3));
+				CFRelease(table);
+			}
+			UInt8 *record = bytes + 12 + i * 16;
+			write32(record, tag);
+			write32(record + 4, sum);
+			write32(record + 8, offset);
+			write32(record + 12, length);
+			offset += (length + 3) & ~3u;
+		}
+		write32(bytes, cff ? 'OTTO' : 0x00010000);
+		write16(bytes + 4, (UInt16) count);
+		write16(bytes + 6, (UInt16) (16 << selector));
+		write16(bytes + 8, selector);
+		write16(bytes + 10, (UInt16) (count * 16 - (16 << selector)));
+		directory = CFDataCreate(NULL, bytes, 12 + count * 16);
+		free(bytes);
+	}
+	CFRelease(tags);
+	return directory;
+}
+
 static OSStatus copyDirectory(ATSFontRef id, CFDataRef *directory)
 {
 	CTFontDescriptorRef descriptor = ATSFontCopyDescriptorFromID(id);
 	if (!descriptor)
 		return kATSInvalidFontAccess;
-	int index = KTFontDescriptorGetFaceIndex(descriptor);
-	CFDataRef data = KTFontDescriptorGetFontData(descriptor);
-	if (data) {
-		CFRetain(data);
-	} else {
-		CFURLRef url = CTFontDescriptorCopyAttribute(descriptor, kCTFontURLAttribute);
-		if (url) {
-			CFURLCreateDataAndPropertiesFromResource(NULL, url, &data, NULL, NULL, NULL);
-			CFRelease(url);
-		}
+	CTFontRef font = CTFontCreateWithFontDescriptor(descriptor, 12, NULL);
+	*directory = NULL;
+	if (font) {
+		*directory = copyFileDirectory(descriptor, font);
+		if (!*directory)
+			*directory = copyBuiltDirectory(font);
+		CFRelease(font);
 	}
 	CFRelease(descriptor);
-	if (!data)
-		return kATSInvalidFontTableAccess;
-
-	const UInt8 *bytes = CFDataGetBytePtr(data);
-	size_t size = (size_t) CFDataGetLength(data), offset = 0;
-	OSStatus status = kATSInvalidFontTableAccess;
-	if (size >= 12 && read32(bytes) == 'ttcf') {
-		UInt32 faces = read32(bytes + 8);
-		if (index < 0 || (UInt32) index >= faces || (size_t) index >= (size - 12) / 4)
-			goto finish;
-		offset = read32(bytes + 12 + (size_t) index * 4);
-	}
-	if (offset > size || size - offset < 12)
-		goto finish;
-	UInt32 tag = read32(bytes + offset);
-	if (tag != 0x00010000 && tag != 'true' && tag != 'typ1' && tag != 'OTTO')
-		goto finish;
-	size_t length = 12 + (size_t) read16(bytes + offset + 4) * 16;
-	if (length > size - offset)
-		goto finish;
-	*directory = CFDataCreate(NULL, bytes + offset, (CFIndex) length);
-	status = *directory ? noErr : memFullErr;
-
-finish:
-	CFRelease(data);
-	return status;
+	return *directory ? noErr : kATSInvalidFontTableAccess;
 }
 
 static void copyBytes(const void *src, ByteCount size, ByteCount capacity, void *buffer, ByteCount *actual)
