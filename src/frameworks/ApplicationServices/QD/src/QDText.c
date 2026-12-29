@@ -170,12 +170,13 @@ static CTLineRef create_line_uncached(const struct QDPort *p, const unsigned cha
 		cgColor = CGColorCreate(space, components);
 		CGColorSpaceRelease(space);
 	}
-	// QuickDraw places one glyph per character, with no pair kerning and no ligatures
+	// QuickDraw places one glyph per character, with no pair kerning, no ligatures and none of the other features Core Text
+	// applies by default (KTDefaultFeaturesDisabled is Darling's own attribute for that)
 	const int none = 0;
 	CFNumberRef zero = CFNumberCreate(NULL, kCFNumberIntType, &none);
-	CFTypeRef keys[4] = { kCTFontAttributeName, kCTKernAttributeName, kCTLigatureAttributeName, kCTForegroundColorAttributeName };
-	CFTypeRef values[4] = { font, zero, zero, cgColor };
-	CFDictionaryRef attributes = CFDictionaryCreate(NULL, keys, values, cgColor ? 4 : 3, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+	CFTypeRef keys[5] = { kCTFontAttributeName, kCTKernAttributeName, kCTLigatureAttributeName, CFSTR("KTDefaultFeaturesDisabled"), kCTForegroundColorAttributeName };
+	CFTypeRef values[5] = { font, zero, zero, kCFBooleanTrue, cgColor };
+	CFDictionaryRef attributes = CFDictionaryCreate(NULL, keys, values, cgColor ? 5 : 4, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
 	CFRelease(zero);
 	CFAttributedStringRef attributed = CFAttributedStringCreate(NULL, string, attributes);
 	CTLineRef line = attributed ? CTLineCreateWithAttributedString(attributed) : NULL;
