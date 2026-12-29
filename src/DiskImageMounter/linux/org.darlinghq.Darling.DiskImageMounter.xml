@@ -32,4 +32,12 @@
       </match>
     </magic>
   </mime-type>
+  <mime-type type="application/x-2img-image">
+    <comment>Apple II disk image</comment>
+    <glob pattern="*.2mg"/>
+    <glob pattern="*.2img"/>
+    <magic priority="60">
+      <match type="string" value="2IMG" offset="0"/>
+    </magic>
+  </mime-type>
 </mime-info>

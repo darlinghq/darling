@@ -325,6 +325,28 @@ MAIL_EXPORT @interface MFLibraryIMAPStore : MFRemoteStore @end
 - (NSString *)databaseUUIDString;
 @end
 
+@interface MFSpecialMailbox (Shared)
++ (MFSpecialMailbox *)inboxMailbox;
++ (MFSpecialMailbox *)outboxMailbox;
++ (MFSpecialMailbox *)draftsMailbox;
++ (MFSpecialMailbox *)sentMessagesMailbox;
++ (MFSpecialMailbox *)junkMailbox;
++ (MFSpecialMailbox *)trashMailbox;
++ (MFSpecialMailbox *)archiveMailbox;
++ (MFSpecialMailbox *)flagsMailbox;
++ (MFSpecialMailbox *)VIPSendersMailbox;
++ (MFSpecialMailbox *)readLaterMailbox;
++ (MFSpecialMailbox *)followUpMailbox;
++ (MFSpecialMailbox *)sendLaterMailbox;
+- (NSString *)displayName;
+- (NSString *)displayNameUsingAccountNameIfSpecial:(BOOL)useAccountName allowOrphanedAlertString:(BOOL)allowAlert;
+- (NSString *)persistentUIIdentifier;
+- (BOOL)isSpecialMailbox;
+- (BOOL)isDraftsMailbox;
+- (BOOL)isOutbox;
+- (BOOL)isSentMailbox;
+@end
+
 @interface MFSnippetManager (Shared)
 + (MFSnippetManager *)sharedInstance;
 @end

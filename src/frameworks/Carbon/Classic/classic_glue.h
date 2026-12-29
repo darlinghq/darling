@@ -66,9 +66,6 @@ struct classic_glue_env {
 	   Manager's check-load vector makes of it (a program that keeps its resources packed): 1 with the bytes (in the program's zone, locked, valid
 	   while the program runs; *handle, if not NULL, is the program's handle of it), 0 when there is no such routine or the resource is not there, and the caller reads the resource itself. */
 	int (*checked_resource)(void *ctx, uint32_t type, int16_t id, const uint8_t **data, uint32_t *size, uint32_t *handle);
-	/* Optional: runs the 68k routine at proc with D0 = d0 and gives the D0 and A0 it returns (a register-based routine of the Gestalt Manager,
-	   whose answer is in A0); NULL on success, else why not. NULL where there is no 68k engine to call. */
-	const char *(*call68k_regs)(void *ctx, uint32_t proc, uint32_t d0, uint32_t *d0_out, uint32_t *a0_out);
 	/* Optional: call68k for an interrupt-level routine (a VBL task): from a thread that is not the engine's, it waits until no context that runs
 	   68k code has the interrupt mask of its SR set, then calls go(go_ctx) (NULL: always) and returns without running the routine when that
 	   says 0, else runs it with mask 1. */
@@ -257,6 +254,8 @@ struct classic_glue {
 	/* 1 when the call does not draw and does not read or write the pixels of the screen or of a port (trap-status.tsv screen=none): the classic
 	   screen's block is not compared with the program's writes before it, nor accepted after it, which each cost a pass over the whole screen. */
 	uint8_t screen_free;
+	/* 1 when the call only asks or converts (trap-status.tsv idle=neutral): a program that waits for something calls it too */
+	uint8_t idle_neutral;
 };
 
 /* Generated: the entries, ended by an all-zero row, and their count. */

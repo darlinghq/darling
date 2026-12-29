@@ -221,7 +221,7 @@ static const UIBarButtonSystemItem UIBarButtonSystemItemWritingTools = (UIBarBut
 
 @interface UIBarButtonItemGroup (UIKitAdditions)
 + (instancetype)fixedGroupWithRepresentativeItem:(nullable UIBarButtonItem *)representativeItem
-                                           items:(NSArray<UIBarButtonItem *> *)items;
+                                           items:(NSArray<UIBarButtonItem *> *)items NS_REFINED_FOR_SWIFT;
 + (instancetype)movableGroupWithCustomizationIdentifier:(NSString *)customizationIdentifier
                                      representativeItem:(nullable UIBarButtonItem *)representativeItem
                                                   items:(NSArray<UIBarButtonItem *> *)items;

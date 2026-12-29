@@ -17,6 +17,7 @@ You should have received a copy of the GNU General Public License
 along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#include <CarbonCore/MixedModeCallable.h>
 #include <CoreServices/FileManager.h>
 #include <CarbonCore/Folders.h>
 #include <CarbonCore/Files.h>
@@ -358,16 +359,20 @@ OSStatus FSGetCatalogInfo(const FSRef* ref, uint32_t infoBits, FSCatalogInfo* in
 				infoOut->parentDirID = parentID;
 		}
 
+		const std::string& content = fsContentPath(path);
 		if (infoBits & kFSCatInfoDataSizes)
 		{
-			infoOut->dataLogicalSize = st.st_size;
-			infoOut->dataPhysicalSize = st.st_blocks*512;
+			struct stat cst = st;
+			if (&content != &path)
+				::stat(content.c_str(), &cst);
+			infoOut->dataLogicalSize = cst.st_size;
+			infoOut->dataPhysicalSize = cst.st_blocks*512;
 		}
 
 		if (infoBits & kFSCatInfoRsrcSizes)
 		{
 			// the resource fork is the extended attribute (a directory has none)
-			const ssize_t rsrc = S_ISDIR(st.st_mode) ? -1 : ::getxattr(path.c_str(), "com.apple.ResourceFork", nullptr, 0, 0, 0);
+			const ssize_t rsrc = S_ISDIR(st.st_mode) ? -1 : ::getxattr(content.c_str(), "com.apple.ResourceFork", nullptr, 0, 0, 0);
 			infoOut->rsrcLogicalSize = rsrc > 0 ? (UInt64) rsrc : 0;
 			infoOut->rsrcPhysicalSize = rsrc > 0 ? (((UInt64) rsrc + 4095) & ~(UInt64) 4095) : 0;
 		}
@@ -479,7 +484,7 @@ OSErr FSSetCatalogInfo(const FSRef* ref, FSCatalogInfoBitmap whichInfo, const FS
 			memcpy(raw, given, 16);
 		if (whichInfo & kFSCatInfoFinderXInfo)
 			memcpy(raw + 16, given + 16, 16);
-		if (::setxattr(path.c_str(), "com.apple.FinderInfo", raw, sizeof(raw), 0, 0) != 0)
+		if (::setxattr(fsContentPath(path).c_str(), "com.apple.FinderInfo", raw, sizeof(raw), 0, 0) != 0)
 			return fsSpecError(errno);
 	}
 
@@ -862,6 +867,7 @@ OSErr FSOpenFork(const FSRef* ref, UniCharCount forkNameLength, const UniChar* f
 		return fnfErr;
 
 	fork.path = path;
+	path = fsContentPath(path);
 	fork.resourceFork = forkNameLength != 0;
 	fork.permissions = permissions;
 	const SInt8 access = permissions == fsRdWrShPerm ? (SInt8) fsRdWrPerm : (SInt8) (permissions & 3);
@@ -997,12 +1003,13 @@ static OSErr storeResourceFork(OpenFork& fork)
 {
 	if (fork.fd != -1 || !fork.resourceFork || !fork.dirty)
 		return noErr;
+	const std::string content = fsContentPath(fork.path);
 	// setxattr writes the value over the attribute's start (a resource fork attribute is written at a position), it does not shorten the
 	// attribute: one that is to be shorter is removed first
-	const ssize_t current = ::getxattr(fork.path.c_str(), "com.apple.ResourceFork", nullptr, 0, 0, 0);
+	const ssize_t current = ::getxattr(content.c_str(), "com.apple.ResourceFork", nullptr, 0, 0, 0);
 	if (current > (ssize_t) fork.data.size())
-		::removexattr(fork.path.c_str(), "com.apple.ResourceFork", 0);
-	if (::setxattr(fork.path.c_str(), "com.apple.ResourceFork", fork.data.data(), fork.data.size(), 0, 0) != 0)
+		::removexattr(content.c_str(), "com.apple.ResourceFork", 0);
+	if (::setxattr(content.c_str(), "com.apple.ResourceFork", fork.data.data(), fork.data.size(), 0, 0) != 0)
 		return errno == ENOSPC ? (OSErr) dskFulErr : (errno == EROFS || errno == EACCES || errno == EPERM ? (OSErr) wrPermErr : (OSErr) ioErr);
 	fork.dirty = false;
 	return noErr;
@@ -1156,7 +1163,7 @@ OSErr PBAllocateForkSync(FSForkIOParam *paramBlock)
 			return; \
 		name##Sync(paramBlock); \
 		if (paramBlock->ioCompletion) \
-			((void (*)(void*)) paramBlock->ioCompletion)(paramBlock); \
+			_MixedModeCallableProc((void (*)(void*)) paramBlock->ioCompletion)(paramBlock); \
 	}
 FORK_ASYNC(PBOpenFork)
 FORK_ASYNC(PBReadFork)
@@ -1706,7 +1713,7 @@ static void finishBulk(FSCatalogBulkParam* paramBlock, OSErr err)
 static void completeBulk(FSCatalogBulkParam* paramBlock)
 {
 	if (paramBlock->ioCompletion)
-		((void (*)(void*)) paramBlock->ioCompletion)(paramBlock);
+		_MixedModeCallableProc((void (*)(void*)) paramBlock->ioCompletion)(paramBlock);
 }
 
 OSErr PBOpenIteratorSync(FSCatalogBulkParam* paramBlock)
@@ -1782,6 +1789,63 @@ void PBCatalogSearchAsync(FSCatalogBulkParam* paramBlock)
 
 // ---- Volumes ---------------------------------------------------------------------------------
 
+bool g_fsClassicProgram = false;
+
+// ---- The program file of a process started from a MacBinary file ------------------------------------
+//
+// A MacBinary file is one file that stands for a file with two forks and Finder information. When LaunchCFMApp starts a program from
+// one, it unpacks a private copy, and from then on the program's own file has the copy's content: its forks, their lengths and its Finder
+// information. Its name, folder and identity stay those of the MacBinary file, so that the program finds the files beside it, which is why
+// FSRefMakePath and whatever gives names or folders do not ask here.
+//
+// Asked by every place that opens a named file's fork, takes its size or reads or writes its Finder information: FSOpenFork and the
+// write-back of its resource fork, FSGetCatalogInfo, FSSetCatalogInfo, fillCatInfo (PBGetCatInfo), fsGetxattrOrSidecar (Finder information
+// reads), writeFinderInfo, FSpSetFInfo, ResourcesImpl.cpp (reading and writing a resource map) and Resources.cpp (the contents of an open resource file and the calls
+// that give a file a resource map). The older open calls end in FSOpenFork. A new call that opens or stats content has to ask too.
+static bool g_hasContent = false;
+static dev_t g_contentDevice;
+static ino_t g_contentNode;
+static std::string g_contentPath;
+
+const std::string& fsContentPath(const std::string& path)
+{
+	struct stat st;
+
+	// by identity, so that any spelling of the file's path gets the same content
+	if (!g_hasContent || ::stat(path.c_str(), &st) != 0 || st.st_dev != g_contentDevice || st.st_ino != g_contentNode)
+		return path;
+	return g_contentPath;
+}
+
+// LaunchCFMApp, before the program runs
+extern "C" Boolean _FSSetProgramContent(const char* path, const char* content)
+{
+	struct stat st;
+
+	if (::stat(path, &st) != 0)
+		return false;
+	g_contentDevice = st.st_dev;
+	g_contentNode = st.st_ino;
+	g_contentPath = content;
+	g_hasContent = true;
+	return true;
+}
+
+// LaunchCFMApp: the program of this process was written for the classic Mac OS
+extern "C" void _FSSetClassicProgram(Boolean classic)
+{
+	g_fsClassicProgram = classic;
+}
+
+// Our own compatibility choice, not a macOS behaviour (approved by the maintainer, 2026-12-28): a program written for the classic Mac
+// OS (_FSSetClassicProgram: 68K, or PEF that does not import CarbonLib) sees a volume of more than 2 GB as one of just under 2 GB with
+// blocks of 32 KB. Such programs were written for disks on which that was the most the old volume calls reported (Files.h,
+// PBHGetVInfo), and compute the space their files need from the block size; with the block size of a volume of several terabytes each
+// file counts as tens of megabytes. Other programs, Carbon ones included, see the volume as before.
+// Test: tests/src/file_manager_classic_volume_sizes.c, tests/m68k-classic/vsize1, tests/ppc-cfm/check_volsize_pef.sh
+static const uint32_t kClassicBlockSize = 0x8000;
+static const uint64_t kClassicVolumeBytes = 0xFFFFull * kClassicBlockSize;
+
 // The volumes are the root file system, the startup volume (number -100), and the mounted volumes below /Volumes (disk
 // images), which get the numbers -101 and below in the order they are first seen (FileManagerVolumes.cpp); the index counts them in
 // that order. Without an index a volume is found by its reference number only (0, kFSInvalidVolumeRefNum, is nsvErr).
@@ -1832,16 +1896,27 @@ OSErr FSGetVolumeInfo(FSVolumeRefNum volume, ItemCount volumeIndex, FSVolumeRefN
 			info->fileCount = (UInt32) (sf.f_files - sf.f_ffree);
 		if (whichInfo & kFSVolInfoDirCount)
 			info->folderCount = 0;
+		uint64_t totalBytes = (UInt64) sf.f_blocks * sf.f_bsize, freeBytes = (UInt64) sf.f_bfree * sf.f_bsize;
+		uint32_t blockSize = (uint32_t) sf.f_bsize, totalBlocks = (uint32_t) sf.f_blocks, freeBlocks = (uint32_t) sf.f_bfree;
+
+		if (g_fsClassicProgram && totalBytes > kClassicVolumeBytes)
+		{
+			blockSize = kClassicBlockSize;
+			totalBlocks = (uint32_t) (kClassicVolumeBytes / kClassicBlockSize);
+			freeBlocks = (uint32_t) (std::min<uint64_t>(freeBytes, kClassicVolumeBytes) / kClassicBlockSize);
+			totalBytes = kClassicVolumeBytes;
+			freeBytes = (uint64_t) freeBlocks * kClassicBlockSize;
+		}
 		if (whichInfo & kFSVolInfoSizes)
 		{
-			info->totalBytes = (UInt64) sf.f_blocks * sf.f_bsize;
-			info->freeBytes = (UInt64) sf.f_bfree * sf.f_bsize;
+			info->totalBytes = totalBytes;
+			info->freeBytes = freeBytes;
 		}
 		if (whichInfo & kFSVolInfoBlocks)
 		{
-			info->blockSize = (UInt32) sf.f_bsize;
-			info->totalBlocks = (UInt32) sf.f_blocks;
-			info->freeBlocks = (UInt32) sf.f_bfree;
+			info->blockSize = blockSize;
+			info->totalBlocks = totalBlocks;
+			info->freeBlocks = freeBlocks;
 		}
 		if (whichInfo & kFSVolInfoNextAlloc)
 			info->nextAllocation = 0;
@@ -1876,13 +1951,13 @@ OSErr FSGetVolumeInfo(FSVolumeRefNum volume, ItemCount volumeIndex, FSVolumeRefN
 		}
 		if (whichInfo & kFSVolInfoFSInfo)
 		{
-			info->filesystemID = startup ? 25461 : 0;
+			info->filesystemID = startup && !g_fsClassicProgram ? 25461 : 0;
 			info->signature = startup ? 0x4244 : 0x482b;
 		}
 		if (whichInfo & kFSVolInfoDriveInfo)
 		{
-			info->driveNumber = 1;
-			info->driverRefNum = 0;
+			info->driveNumber = g_fsClassicProgram ? classicDriveNumber(vol.vRefNum) : 1;
+			info->driverRefNum = g_fsClassicProgram ? kClassicDiskDriverRefNum : 0;
 		}
 	}
 
@@ -3072,6 +3147,7 @@ OSErr FSpSetFInfo(const FSSpec* spec, const FInfo* fndrInfo)
 		return fsSpecError(errno);
 	// The rest of the Finder information stays as it is
 	memset(raw, 0, sizeof(raw));
+	path = fsContentPath(path);
 	if (getxattr(path.c_str(), kFinderInfoAttribute, raw, sizeof(raw), 0, 0) < 0 && errno != ENOATTR)
 		return fsSpecError(errno);
 	raw[0] = fndrInfo->fdType >> 24; raw[1] = fndrInfo->fdType >> 16; raw[2] = fndrInfo->fdType >> 8; raw[3] = fndrInfo->fdType;

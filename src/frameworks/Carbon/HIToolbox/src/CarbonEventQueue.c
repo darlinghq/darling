@@ -173,6 +173,7 @@ static OSStatus postEvent(EventQueueRef queue, EventRef event, int list, bool co
 		queue->tail[list] = event;
 	}
 	queue->count++;
+	atomic_fetch_add(&queue->posted, 1);
 	pthread_mutex_unlock(&queue->lock);
 
 	if (wake)

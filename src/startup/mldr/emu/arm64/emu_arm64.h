@@ -22,6 +22,8 @@ struct elf_calls;
 #define EMU_ARM64_RSEQ_CPU_OFFSET 24UL
 
 uintptr_t emu_arm64_setup_commpage(void);
+// "no backend library NAME" if the backend cannot be opened, else NULL
+const char* emu_arm64_missing_backend(void);
 uintptr_t emu_arm64_elfcalls(const struct elf_calls* calls);
 void emu_arm64_register_memory(uintptr_t start, size_t size, int prot);
 // The loader mapped [start, start + size) executable from fd at offset (for the persistent translation cache).
