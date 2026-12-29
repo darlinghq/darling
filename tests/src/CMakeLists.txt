@@ -6297,3 +6297,54 @@ endif()
 
 # VideoToolbox: VTPixelTransferSession
 darling_guest_test(videotoolbox_pixel_transfer LIBRARIES VideoToolbox CoreMedia CoreVideo CoreFoundation)
+
+# CloudKit CKShareTransferRepresentation and CKRecordZone.Reference/parent
+if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND TARGET CloudKit AND TARGET swiftCloudKit AND TARGET CloudKitFrameworkAPI_object AND TARGET swiftCoreTransferable AND TARGET swiftUniformTypeIdentifiers AND TARGET UniformTypeIdentifiers AND TARGET swiftFoundation AND TARGET swiftObjectiveC AND TARGET swiftDarwin)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(ck_transfer_mod_dir "${DARLING_SWIFT_MODULE_DIR}/CloudKitFrameworkAPI_transfer/${arch}")
+		file(MAKE_DIRECTORY "${ck_transfer_mod_dir}")
+		add_custom_command(
+			OUTPUT "${ck_transfer_mod_dir}/CloudKit.swiftmodule"
+			COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+				"${DARLING_SWIFT_MODULE_DIR}/${arch}/CloudKitFrameworkAPI.swiftmodule"
+				"${ck_transfer_mod_dir}/CloudKit.swiftmodule"
+			DEPENDS CloudKitFrameworkAPI_object "${DARLING_SWIFT_MODULE_DIR}/${arch}/CloudKitFrameworkAPI.swiftmodule"
+			COMMENT "Staging CloudKitFrameworkAPI.swiftmodule for cloudkit_transfer_zone (${arch})")
+	endforeach()
+	set(ck_transfer_modules CoreTransferable UniformTypeIdentifiers Foundation ObjectiveC Darwin)
+	if (TARGET swiftCoreLocation)
+		list(APPEND ck_transfer_modules CoreLocation)
+	endif()
+	add_darling_swift_object(cloudkit_transfer_zone_test
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/cloudkit_transfer_zone.swift"
+		MODULES ${ck_transfer_modules}
+		SUBDIR_MODULES CloudKitFrameworkAPI_transfer/CloudKit
+		FLAGS -Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols
+			-Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap)
+	set(previous)
+	foreach (arch IN ITEMS x86_64 arm64)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
+		set(target cloudkit_transfer_zone_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${cloudkit_transfer_zone_test_OBJECT})
+		set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C)
+		if (previous)
+			add_dependencies(${target} ${previous})
+		endif()
+		set(previous ${target})
+		set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+		add_dependencies(${target} CloudKit swiftCloudKit swiftCoreTransferable swiftUniformTypeIdentifiers swiftFoundation swiftObjectiveC swiftDarwin)
+		target_link_libraries(${target} CloudKit swiftCloudKit swiftCoreTransferable swiftUniformTypeIdentifiers UniformTypeIdentifiers Foundation objc
+			"${swift_dir}/libswiftCore.dylib" "${swift_dir}/libswift_Concurrency.dylib" swiftFoundation swiftObjectiveC swiftDarwin)
+		if (TARGET swiftCoreLocation)
+			add_dependencies(${target} swiftCoreLocation)
+			target_link_libraries(${target} CoreLocation swiftCoreLocation)
+		endif()
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+	endforeach()
+endif()

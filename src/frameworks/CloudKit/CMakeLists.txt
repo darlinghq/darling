@@ -306,16 +306,24 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
     if (TARGET swiftCoreLocation)
         list(APPEND cloudkit_swift_modules CoreLocation)
     endif()
+    set(cloudkit_swift_flags -enable-library-evolution -module-name CloudKit -import-underlying-module)
+    set(cloudkit_has_transferable FALSE)
+    if (TARGET swiftCoreTransferable AND TARGET swiftUniformTypeIdentifiers AND COMPONENT_dev_gui_stubs_common AND NOT "fw-UniformTypeIdentifiers" IN_LIST DARLING_SKIP_UNITS)
+        set(cloudkit_has_transferable TRUE)
+        list(APPEND cloudkit_swift_modules CoreTransferable UniformTypeIdentifiers)
+        list(APPEND cloudkit_swift_flags -DDARLING_CLOUDKIT_TRANSFERABLE)
+    endif()
     add_darling_swift_object(CloudKitFrameworkAPI
         SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/CKDatabaseAsync.swift"
             "${CMAKE_CURRENT_SOURCE_DIR}/src/CKSharing.swift"
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/CKShareTransferRepresentation.swift"
             "${CMAKE_CURRENT_SOURCE_DIR}/src/CKDatabaseChanges.swift"
             "${CMAKE_CURRENT_SOURCE_DIR}/src/CKSyncEngine.swift"
             "${CMAKE_CURRENT_SOURCE_DIR}/src/CKSyncEngine_Event.swift"
             "${CMAKE_CURRENT_SOURCE_DIR}/src/CKSyncEngine_Options.swift"
             "${CMAKE_CURRENT_SOURCE_DIR}/src/CKSyncEngine_State.swift"
         MODULES ${cloudkit_swift_modules}
-        FLAGS -enable-library-evolution -module-name CloudKit -import-underlying-module)
+        FLAGS ${cloudkit_swift_flags})
     if (TARGET swiftCloudKit)
         # The object is made by a command of this directory and linked by a target of another one.
         add_custom_target(CloudKitFrameworkAPI_object DEPENDS ${CloudKitFrameworkAPI_OBJECT})
@@ -323,6 +331,10 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
         set_source_files_properties(${CloudKitFrameworkAPI_OBJECT} TARGET_DIRECTORY swiftCloudKit
             PROPERTIES GENERATED TRUE EXTERNAL_OBJECT TRUE)
         target_sources(swiftCloudKit PRIVATE ${CloudKitFrameworkAPI_OBJECT})
+        if (cloudkit_has_transferable)
+            add_dependencies(swiftCloudKit swiftCoreTransferable swiftUniformTypeIdentifiers)
+            target_link_libraries(swiftCloudKit swiftCoreTransferable swiftUniformTypeIdentifiers)
+        endif()
     else()
         list(GET DARLING_ARCHS_64BIT 0 first_arch)
         foreach (arch IN LISTS DARLING_ARCHS_64BIT)
@@ -337,6 +349,10 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
                 "${DARLING_SWIFT_SOURCE_DIR}/libswiftCore.dylib" "${DARLING_SWIFT_SOURCE_DIR}/libswift_Concurrency.dylib" swiftFoundation)
             if (TARGET swiftCoreLocation)
                 target_link_libraries(CloudKit_${arch} PRIVATE swiftCoreLocation)
+            endif()
+            if (cloudkit_has_transferable)
+                add_dependencies(CloudKit_${arch} swiftCoreTransferable swiftUniformTypeIdentifiers)
+                target_link_libraries(CloudKit_${arch} PRIVATE swiftCoreTransferable swiftUniformTypeIdentifiers)
             endif()
         endforeach()
     endif()
