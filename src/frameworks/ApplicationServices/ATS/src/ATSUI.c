@@ -1300,6 +1300,43 @@ static Boolean fallbackAllowed(ATSUFontID font)
 	return allowed;
 }
 
+// The style's features as a descriptor for the font, or NULL.
+// QUIRK: the features of a style change the layout only for a font with a 'morx' or 'mort' table, though an OpenType
+// font lists features too. Not documented. Evidence: black-box observation of line widths on Mac OS X 10.14.4 (i386,
+// tier 2) with fonts made for it. Test: tests/src/atsui_font_features.c (quirk_opentype_font_ignores_features)
+static CTFontDescriptorRef copyFeatureSettings(CTFontRef font, ATSUStyle style)
+{
+	if (!font || !style || style->featureCount == 0)
+		return NULL;
+	CFDataRef table = CTFontCopyTable(font, kCTFontTableMorx, kCTFontTableOptionNoOptions);
+	if (!table)
+		table = CTFontCopyTable(font, kCTFontTableMort, kCTFontTableOptionNoOptions);
+	if (!table)
+		return NULL;
+	CFRelease(table);
+
+	CFMutableArrayRef settings = CFArrayCreateMutable(NULL, 0, &kCFTypeArrayCallBacks);
+	for (size_t i = 0; i < style->featureCount; i++) {
+		int type = style->features[i].type, selector = style->features[i].selector;
+		const void *keys[2] = { kCTFontFeatureTypeIdentifierKey, kCTFontFeatureSelectorIdentifierKey };
+		const void *values[2] = { CFNumberCreate(NULL, kCFNumberIntType, &type),
+				CFNumberCreate(NULL, kCFNumberIntType, &selector) };
+		CFDictionaryRef setting = CFDictionaryCreate(NULL, keys, values, 2, &kCFTypeDictionaryKeyCallBacks,
+				&kCFTypeDictionaryValueCallBacks);
+		CFArrayAppendValue(settings, setting);
+		CFRelease(setting);
+		CFRelease(values[0]);
+		CFRelease(values[1]);
+	}
+	const void *key = kCTFontFeatureSettingsAttribute, *value = settings;
+	CFDictionaryRef attributes = CFDictionaryCreate(NULL, &key, &value, 1, &kCFTypeDictionaryKeyCallBacks,
+			&kCFTypeDictionaryValueCallBacks);
+	CTFontDescriptorRef result = CTFontDescriptorCreateWithAttributes(attributes);
+	CFRelease(attributes);
+	CFRelease(settings);
+	return result;
+}
+
 static CTFontRef makeFont(ATSUStyle style)
 {
 	ATSUFontID id = kATSUInvalidFontID;
@@ -1334,6 +1371,15 @@ static CTFontRef makeFont(ATSUStyle style)
 			font = cascaded;
 		}
 		CFRelease(fallbacks);
+	}
+	CTFontDescriptorRef features = copyFeatureSettings(font, style);
+	if (features) {
+		CTFontRef featured = CTFontCreateCopyWithAttributes(font, points, NULL, features);
+		if (featured) {
+			CFRelease(font);
+			font = featured;
+		}
+		CFRelease(features);
 	}
 	return font;
 }
