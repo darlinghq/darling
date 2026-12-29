@@ -79,7 +79,7 @@ set_get:
 	move.l d4,d0
 	.word _SoundDispatch
 	addq.l #2,sp
-	move.l #-1,G_VOLUME(a5)
+	move.l #-2,G_VOLUME(a5)
 	clr.w -(sp)
 	pea G_VOLUME(a5)
 	move.l d5,d0

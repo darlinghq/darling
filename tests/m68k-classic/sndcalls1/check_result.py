@@ -32,6 +32,9 @@ elif data[:4] != b"SCL1":
     bad.append("bad magic %r" % data[:4])
 else:
     for (name, want, meaning), got in zip(FIELDS, struct.unpack(">%dL" % len(FIELDS), data[4:])):
+        # without an output device Get and Set answer an error and Get stores -1; the program preset -2, so the call was made
+        if name.startswith("output") and got == 0xFFFFFFFF:
+            continue
         if got != want:
             bad.append("%s (%s is 0x%x, not 0x%x)" % (meaning, name, got, want))
 if bad:
