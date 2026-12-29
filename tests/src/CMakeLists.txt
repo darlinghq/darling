@@ -1676,15 +1676,15 @@ endif()
 # X11: 32-bit pixel words in both byte orders (window icon, screen capture)
 if ("x86_64" IN_LIST DARLING_ARCHS)
 	set(word_order_variants x86_64)
-	add_darling_executable(appkit_x11_word_order_x86_64 ARCHS x86_64 SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/appkit_x11_word_order.m)
-	target_link_libraries(appkit_x11_word_order_x86_64 objc Foundation AppKit CoreGraphics)
+	add_darling_executable(appkit_x11_word_order_x86_64 ARCHS x86_64 SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/appkit_x11_word_order.c)
+	target_link_libraries(appkit_x11_word_order_x86_64 system objc CoreFoundation ApplicationServices AppKit)
 	set(word_order_program_x86_64 $<TARGET_FILE:appkit_x11_word_order_x86_64>)
 	if (DARLING_PPC AND TARGET AppKit_ppc)
 		list(APPEND word_order_variants ppc)
 		darling_ppc_executable(appkit_x11_word_order_ppc
-			SOURCES appkit_x11_word_order.m
+			SOURCES appkit_x11_word_order.c
 			START_FILE crt1.10.5
-			LIBRARIES AppKit Foundation CoreGraphics objc system)
+			LIBRARIES AppKit ApplicationServices CoreFoundation objc system)
 		add_custom_target(appkit_x11_word_order_ppc_build ALL)
 		add_dependencies(appkit_x11_word_order_ppc_build appkit_x11_word_order_ppc_ppc)
 		set(word_order_program_ppc "$<TARGET_PROPERTY:appkit_x11_word_order_ppc_ppc,PPC_FILE>")
