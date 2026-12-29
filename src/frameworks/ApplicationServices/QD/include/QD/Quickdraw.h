@@ -55,7 +55,7 @@ void DisposeRegionToRectsUPP(RegionToRectsUPP userUPP);
 OSStatus InvokeRegionToRectsUPP(UInt16 message, RgnHandle rgn, const Rect *rect, void *refCon, RegionToRectsUPP userUPP);
 
 void MacSetPort(GrafPtr port);
-void MacSetCursor(const Cursor *crsr);
+void MacSetCursor(const struct Cursor *crsr);
 void MacShowCursor(void);
 void MacLineTo(short h, short v);
 void MacSetRect(Rect *r, short left, short top, short right, short bottom);
@@ -87,7 +87,7 @@ void ScreenRes(short *scrnHRes, short *scrnVRes);
 long deltapoint(Point *ptA, Point *ptB);
 Boolean IsValidRgnHandle(RgnHandle rgn);
 Fixed GetPortSpExtra(CGrafPtr port);
-void SetQDGlobalsArrow(const Cursor *arrow);
+void SetQDGlobalsArrow(const struct Cursor *arrow);
 void SetQDError(OSErr err);
 RgnHandle QDLocalToGlobalRegion(CGrafPtr port, RgnHandle region);
 RgnHandle QDGlobalToLocalRegion(CGrafPtr port, RgnHandle region);
