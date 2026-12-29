@@ -29,4 +29,7 @@ bool CIPlanarBufferIsSupported(CVPixelBufferRef buffer);
 /* The buffer as opaque RGBA pixels without padding, the top row first. The caller frees them; NULL without memory. */
 uint8_t *CIPlanarBufferCopyRGBA(CVPixelBufferRef buffer);
 
+/* Writes such pixels to the part of the buffer whose top left pixel is x, y. The rest keeps its values. */
+void CIPlanarBufferWriteRGBA(CVPixelBufferRef buffer, const uint8_t *rgba, size_t x, size_t y, size_t width, size_t height);
+
 #endif

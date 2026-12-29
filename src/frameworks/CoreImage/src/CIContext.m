@@ -22,6 +22,7 @@
 #import <ImageIO/ImageIO.h>
 #import <darling-stub-forwarding.h>
 #import "CIImageNode.h"
+#import "CIPlanarBuffer.h"
 #include <math.h>
 
 NSString * const kCIContextOutputColorSpace = @"output_color_space";
@@ -208,34 +209,53 @@ static CGImageRef createImageOfRect(CIImage *image, CGRect rect)
     return createImageOfRect(image, rect);
 }
 
-// The extent's origin goes to the buffer's origin; a 32BGRA buffer is the only format supported.
+/* A pixel of the image goes to its own place in the buffer, whose lower left corner is the origin. There are only
+   32BGRA, 420v and 420f: into any other buffer nothing is written, which the method has no way to report.
+   QUIRK: what the image does not cover keeps its values. Not documented. Evidence: black-box observation on macOS
+   26.7.3 (tier 2). Test: coreimage_render_planar. */
 - (void) render: (CIImage *) image toCVPixelBuffer: (CVPixelBufferRef) buffer {
-#if !defined(__ppc__)
-    // An infinite image fills the buffer.
-    if (buffer != NULL && CGRectIsInfinite([image extent]) &&
-        CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_32BGRA) {
-        CVPixelBufferLockBaseAddress(buffer, 0);
-        CIImageNodeRender([image _node], CGRectMake(0, 0, CVPixelBufferGetWidth(buffer), CVPixelBufferGetHeight(buffer)),
-            CVPixelBufferGetBaseAddress(buffer), CVPixelBufferGetBytesPerRow(buffer), kCIFormatBGRA8, NO);
-        CVPixelBufferUnlockBaseAddress(buffer, 0);
+#ifndef __ppc__
+    if (image == nil || buffer == NULL) {
         return;
     }
-    CGImageRef source = [image CGImage];
-    if (source == NULL || buffer == NULL || CVPixelBufferGetPixelFormatType(buffer) != kCVPixelFormatType_32BGRA) {
+    BOOL planar = CIPlanarBufferIsSupported(buffer);
+    if (!planar && CVPixelBufferGetPixelFormatType(buffer) != kCVPixelFormatType_32BGRA) {
         return;
     }
-    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+    CGRect whole = CGRectMake(0, 0, CVPixelBufferGetWidth(buffer), CVPixelBufferGetHeight(buffer));
+    CGRect area = CGRectIntersection(whole, [image extent]);
+    if (CGRectIsNull(area) || CGRectIsEmpty(area)) {
+        return;
+    }
+    area = CGRectIntegral(area);
+    size_t x = area.origin.x, y = CGRectGetMaxY(whole) - CGRectGetMaxY(area), width = area.size.width, height = area.size.height;
+    if (planar) {
+        uint8_t *rgba = malloc(width * height * 4);
+        if (rgba != NULL) {
+            CIImageNodeRender([image _node], area, rgba, width * 4, kCIFormatRGBA8, NO);
+            CIPlanarBufferWriteRGBA(buffer, rgba, x, y, width, height);
+            free(rgba);
+        }
+        return;
+    }
     CVPixelBufferLockBaseAddress(buffer, 0);
-    CGContextRef context = CGBitmapContextCreate(CVPixelBufferGetBaseAddress(buffer), CVPixelBufferGetWidth(buffer),
-        CVPixelBufferGetHeight(buffer), 8, CVPixelBufferGetBytesPerRow(buffer), space,
-        kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
-    if (context != NULL) {
-        CGContextClearRect(context, CGRectMake(0, 0, CVPixelBufferGetWidth(buffer), CVPixelBufferGetHeight(buffer)));
-        CGContextDrawImage(context, CGRectMake(0, 0, CGImageGetWidth(source), CGImageGetHeight(source)), source);
-        CGContextRelease(context);
+    uint8_t *base = CVPixelBufferGetBaseAddress(buffer);
+    size_t rowBytes = CVPixelBufferGetBytesPerRow(buffer);
+    if ([image _isComputed]) {
+        CIImageNodeRender([image _node], area, base + y * rowBytes + x * 4, rowBytes, kCIFormatBGRA8, NO);
+    } else {
+        CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+        CGContextRef context = CGBitmapContextCreate(base, whole.size.width, whole.size.height, 8, rowBytes, space,
+            kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
+        if (context != NULL) {
+            CGContextClipToRect(context, area);
+            CGContextClearRect(context, area);
+            CGContextDrawImage(context, [image extent], [image CGImage]);
+            CGContextRelease(context);
+        }
+        CGColorSpaceRelease(space);
     }
     CVPixelBufferUnlockBaseAddress(buffer, 0);
-    CGColorSpaceRelease(space);
 #endif
 }
 

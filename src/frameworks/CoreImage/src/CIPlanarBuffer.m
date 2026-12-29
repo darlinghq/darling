@@ -33,8 +33,9 @@ static CIMatrix matrixOf(CVPixelBufferRef buffer)
     CIMatrix bt601 = {0.299, 0.114, 0, 255, 255}, bt709 = {0.2126, 0.0722, 0, 255, 255};
     CIMatrix smpte240 = {0.212, 0.087, 0, 255, 255}, bt2020 = {0.2627, 0.0593, 0, 255, 255};
     CFTypeRef name = CVBufferGetAttachment(buffer, kCVImageBufferYCbCrMatrixKey, NULL);
-    // QUIRK: without a known matrix, full range is read as BT.601 and video range as BT.709. Not
-    // documented. Evidence: black-box observation on macOS 26.7.3 (tier 2). Test: coreimage_planar_buffer ("no matrix").
+    // QUIRK: without a known matrix, full range is read and written as BT.601 and video range as BT.709. Not
+    // documented. Evidence: black-box observation on macOS 26.7.3 (tier 2). Tests: coreimage_planar_buffer and
+    // coreimage_render_planar ("no matrix").
     CIMatrix m = full ? bt601 : bt709;
     if (name != NULL) {
         if (CFEqual(name, kCVImageBufferYCbCrMatrix_ITU_R_601_4)) {
@@ -109,6 +110,40 @@ uint8_t *CIPlanarBufferCopyRGBA(CVPixelBufferRef buffer)
     CVPixelBufferUnlockBaseAddress(buffer, kCVPixelBufferLock_ReadOnly);
     free(cb);
     return rgba;
+}
+
+void CIPlanarBufferWriteRGBA(CVPixelBufferRef buffer, const uint8_t *rgba, size_t x, size_t y, size_t width, size_t height)
+{
+    CIMatrix m = matrixOf(buffer);
+    float kg = 1 - m.kr - m.kb, scale = m.luma / 255;
+    float r = m.kr * scale, g = kg * scale, b = m.kb * scale;
+    float toCb = m.chroma / 255 / 2 / (1 - m.kb), toCr = m.chroma / 255 / 2 / (1 - m.kr);
+    CVPixelBufferLockBaseAddress(buffer, 0);
+    uint8_t *luma = CVPixelBufferGetBaseAddressOfPlane(buffer, 0), *chroma = CVPixelBufferGetBaseAddressOfPlane(buffer, 1);
+    size_t lumaStride = CVPixelBufferGetBytesPerRowOfPlane(buffer, 0), chromaStride = CVPixelBufferGetBytesPerRowOfPlane(buffer, 1);
+    for (size_t row = 0; row < height; row++) {
+        const uint8_t *p = rgba + row * width * 4;
+        uint8_t *out = luma + (y + row) * lumaStride + x;
+        for (size_t i = 0; i < width; i++) {
+            out[i] = byte(m.black + r * p[4 * i] + g * p[4 * i + 1] + b * p[4 * i + 2]);
+        }
+    }
+    // A chroma sample is the mean of its four pixels, or of those that are written.
+    for (size_t line = y / 2; line < (y + height + 1) / 2; line++) {
+        size_t top = line * 2 < y ? y : line * 2, bottom = line * 2 + 2 > y + height ? y + height : line * 2 + 2;
+        const uint8_t *p = rgba + (top - y) * width * 4, *q = rgba + (bottom - 1 - y) * width * 4;
+        uint8_t *out = chroma + line * chromaStride;
+        for (size_t c = x / 2; c < (x + width + 1) / 2; c++) {
+            size_t left = (c * 2 < x ? 0 : c * 2 - x) * 4, right = (c * 2 + 1 >= x + width ? width - 1 : c * 2 + 1 - x) * 4;
+            float red = (p[left] + p[right] + q[left] + q[right]) * 0.25f;
+            float green = (p[left + 1] + p[right + 1] + q[left + 1] + q[right + 1]) * 0.25f;
+            float blue = (p[left + 2] + p[right + 2] + q[left + 2] + q[right + 2]) * 0.25f;
+            float l = m.kr * red + kg * green + m.kb * blue;
+            out[2 * c] = byte(128 + (blue - l) * toCb);
+            out[2 * c + 1] = byte(128 + (red - l) * toCr);
+        }
+    }
+    CVPixelBufferUnlockBaseAddress(buffer, 0);
 }
 
 #endif
