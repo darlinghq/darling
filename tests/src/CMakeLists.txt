@@ -1429,11 +1429,13 @@ if (TARGET swiftDeviceRegulatoryInfo AND "x86_64" IN_LIST DARLING_ARCHS)
 	set_tests_properties(deviceregulatoryinfo_swift_x86_64 PROPERTIES TIMEOUT 60)
 endif()
 
-# The classes and constants of TelephonyUtilities
+# The classes, constants and functions of TelephonyUtilities
 if (TARGET swiftTelephonyUtilities)
-	darling_guest_test(telephonyutilities_names ARCHS ${DARLING_ARCHS_64BIT})
-	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
-		add_dependencies(telephonyutilities_names_${arch} swiftTelephonyUtilities)
+	foreach (test telephonyutilities_names telephonyutilities_functions)
+		darling_guest_test(${test} ARCHS ${DARLING_ARCHS_64BIT})
+		foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+			add_dependencies(${test}_${arch} swiftTelephonyUtilities)
+		endforeach()
 	endforeach()
 endif()
 
