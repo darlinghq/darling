@@ -113,6 +113,7 @@ __attribute__((visibility("default")))
 __attribute__((visibility("default")))
 @interface ICCloudNotificationsController : NSObject
 + (instancetype)sharedController;
+- (BOOL)isSubscribedToMentionNotificationsForAccount:(id)account;
 @end
 
 __attribute__((visibility("default")))

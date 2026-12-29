@@ -219,6 +219,7 @@ static void checkMethods(void)
 	expect(![authState isAuthenticated] && ![authState biometricsEnabledForAccount:nil], "not authenticated and biometrics disabled");
 	ICCloudNotificationsController *cloudNotif = [ICCloudNotificationsController sharedController];
 	expect(cloudNotif != nil && cloudNotif == [ICCloudNotificationsController sharedController], "shared cloud notifications controller");
+	expect(![cloudNotif isSubscribedToMentionNotificationsForAccount:nil] && ![cloudNotif isSubscribedToMentionNotificationsForAccount:[NSNull null]], "not subscribed to mention notifications");
 	expect(![ICCryptoStrategyFactory shouldAuthenticateWithCustomPasswordForObject:nil], "no custom password auth");
 	expect([ICDefaultAccountUtilities accountToAddSmartFolderWithModernContext:workerCtx] == nil, "no smart folder account");
 	expect([ICDefaultAccountUtilities defaultAccountWithHTMLNoteContext:nil] == nil, "no default HTML account");

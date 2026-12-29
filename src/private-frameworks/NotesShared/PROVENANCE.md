@@ -178,3 +178,4 @@ Added from the list of methods that Notes was seen to call in a guest run. The n
 | `isAuthenticated`, `biometricsEnabledForAccount:` (`ICAuthenticationState`), `containsUnduplicatableNotes:` (`ICNote`), `shouldAuthenticateWithCustomPasswordForObject:` (`ICCryptoStrategyFactory`), `biometricsAvailable`, `biometricsEnrolled`, `biometricsLockedOut` (`ICLocalAuthentication`) | GUESS: `NO` |
 | `defaultAccountInContext:`, `localAccountInContext:` (`ICAccount`), `noteWithUUID:context:`, `newEmptyNoteWithUUID:folder:` (`ICNote`), `accountToAddSmartFolderWithModernContext:`, `defaultAccountWithHTMLNoteContext:` (`ICDefaultAccountUtilities`), `legacyAccountForPrimaryICloudAccountWithContext:` (`ICLegacyAccountUtilities`) | GUESS: `nil` (no note storage wired) |
 | `allActiveAccountsInContextSortedByAccountType:` (`ICAccount`) | GUESS: empty array (no note storage wired) |
+| `isSubscribedToMentionNotificationsForAccount:` (`ICCloudNotificationsController`) | GUESS: `NO` |

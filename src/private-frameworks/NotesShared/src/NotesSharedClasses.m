@@ -162,6 +162,12 @@ IC_SHARED(sharedContext)
 
 @implementation ICCloudNotificationsController
 IC_SHARED(sharedController)
+
+- (BOOL)isSubscribedToMentionNotificationsForAccount:(id)account
+{
+	(void)account;
+	return NO;
+}
 @end
 
 @implementation ICCloudThrottlingPolicy
