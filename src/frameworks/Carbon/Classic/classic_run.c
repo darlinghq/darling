@@ -1225,6 +1225,14 @@ static const uint8_t *run_mapped(const struct classic_glue_env *env, uint32_t ad
 	return NULL;
 }
 
+/* QuickDraw asks whether a base address with flag bytes, stripped, is in the program's own memory (its image or its zone) */
+static const struct classic_glue_env *program_env;
+
+static unsigned char program_owns(const void *address)
+{
+	return run_mapped(program_env, cg_guest(program_env, address), 1) != NULL;
+}
+
 /* classic_mm's view of guest memory, as a read that fails on an unmapped address instead of faulting, so that a stray pointer is the
    call's own error: the bytes go through a pipe, whose write fails with EFAULT on an unmapped source (Linux behaviour: POSIX does not specify it; the host is Linux, and a write of at most 4 bytes never blocks). Under the engine lock.
    Bytes in the memory the run maps are read in place: QuickDraw's records of the current port are checked this way at every trap, and
@@ -2847,6 +2855,9 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 	l->env.powerpc_callable = run_powerpc_callable;
 	l->env.read_guest = guest_read;
 	l->env.call_ctx = &r;
+	program_env = &l->env;
+	if (l->env.addr_mask && l->qd.qd != NULL && l->qd.qd->set_address_mask != NULL)
+		l->qd.qd->set_address_mask(l->qd.qd->ctx, l->env.addr_mask, program_owns);
 	l->env.host_leave = host_leave;
 	l->env.host_held = host_held;
 	l->env.host_enter = host_enter;

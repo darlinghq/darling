@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #define _POSIX_C_SOURCE 200809L
 #include "cfm_toolbox.h"
+#include "classic_scrap.h"
 
 #include <errno.h>
 #include <stdio.h>
@@ -589,6 +590,12 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_measure_text)
 
 /* ---- Scrap Manager ---- */
 
+/* Host bridge tests and builds without the 68K trap tables omit these helpers. */
+extern int32_t classic_scrap_ZeroScrap(void) __attribute__((weak));
+extern void classic_scrap_note_put(int32_t length) __attribute__((weak));
+extern void *classic_scrap_InfoScrap(void) __attribute__((weak));
+extern void classic_scrap_refresh(int point) __attribute__((weak));
+
 /* The scratch block of the scrap routines: the ScrapRef of the current scrap at 0 and a Size at 4 */
 enum { SCRAP_AT_REF = 0, SCRAP_AT_SIZE = 4, SCRAP_BLOCK = 8 };
 
@@ -652,8 +659,8 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_get_scrap)
 			a[0] = ref; a[1] = args[1]; a[2] = block_at + SCRAP_AT_SIZE; a[3] = master;
 			if ((m = carbon(env, "GetScrap", "GetScrapFlavorData", a, &status)) != NULL)
 				return m;
-			if (status != 0) {
-				*result = status;
+			if (status != 0 || get32(block + SCRAP_AT_SIZE) != size) {
+				*result = status != 0 ? status : (uint32_t)(int32_t)-102;  /* noTypeErr */
 				return NULL;
 			}
 		}
@@ -687,7 +694,10 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_put_scrap)
 		return NULL;
 	}
 	a[0] = get32(block + SCRAP_AT_REF); a[1] = args[1]; a[2] = 0; a[3] = args[0]; a[4] = args[2];
-	return carbon(env, "PutScrap", "PutScrapFlavor", a, result);
+	m = carbon(env, "PutScrap", "PutScrapFlavor", a, result);
+	if (m == NULL && *result == 0 && classic_scrap_note_put != NULL && env->host != NULL)
+		classic_scrap_note_put((int32_t)args[0]);
+	return m;
 }
 
 /* ZeroScrap(): ClearCurrentScrap, which empties the scrap and makes the program its owner */
@@ -696,7 +706,26 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_zero_scrap)
 	uint32_t a[CFM_INVOKE_ARGS] = { 0 };
 
 	(void)args;
+	if (classic_scrap_ZeroScrap != NULL && env->host != NULL) {
+		*result = (uint32_t)classic_scrap_ZeroScrap();
+		return NULL;
+	}
 	return carbon(env, "ZeroScrap", "ClearCurrentScrap", a, result);
+}
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_info_scrap)
+{
+	(void)env; (void)args;
+	*result = classic_scrap_InfoScrap != NULL ? (uint32_t)(uintptr_t)classic_scrap_InfoScrap() : 0;
+	return NULL;
+}
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_system_task)
+{
+	(void)env; (void)args; (void)result;
+	if (classic_scrap_refresh != NULL)
+		classic_scrap_refresh(CLASSIC_SCRAP_POLL);
+	return NULL;
 }
 
 /* ---- Desk Manager, Operating System Utilities ---- */
