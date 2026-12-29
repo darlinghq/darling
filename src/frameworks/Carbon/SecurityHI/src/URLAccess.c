@@ -48,6 +48,18 @@ OSStatus URLNewReference(const char* url, URLReference* urlRef) { return paramEr
 OSStatus URLDisposeReference(URLReference urlRef) { return paramErr; }
 OSStatus URLSetProperty(URLReference urlRef, const char* property, void* propertyBuffer, Size bufferSize) { return paramErr; }
 OSStatus URLGetProperty(URLReference urlRef, const char* property, void* propertyBuffer, Size bufferSize) { return paramErr; }
+#if !__LP64__
+OSStatus URLGetPropertySize(URLReference urlRef, const char* property, Size* propertySize)
+{
+	if (!urlRef)
+		return kURLInvalidURLReferenceError;
+	if (!property || !propertySize)
+		return paramErr;
+	// URL Access has no reference implementation in Darling.
+	return kURLAccessNotAvailableError;
+}
+
+#endif
 OSStatus URLOpen(URLReference urlRef, FSSpec* fileSpec, URLOpenFlags openFlags, URLNotifyUPP notifyProc,
 	URLEventMask eventRegister, void* userContext) { return paramErr; }
 OSStatus URLAbort(URLReference urlRef) { return paramErr; }

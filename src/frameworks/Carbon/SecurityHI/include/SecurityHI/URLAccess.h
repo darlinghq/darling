@@ -76,6 +76,9 @@ OSStatus URLNewReference(const char* url, URLReference* urlRef);
 OSStatus URLDisposeReference(URLReference urlRef);
 OSStatus URLSetProperty(URLReference urlRef, const char* property, void* propertyBuffer, Size bufferSize);
 OSStatus URLGetProperty(URLReference urlRef, const char* property, void* propertyBuffer, Size bufferSize);
+#if !__LP64__
+OSStatus URLGetPropertySize(URLReference urlRef, const char* property, Size* propertySize);
+#endif
 OSStatus URLOpen(URLReference urlRef, FSSpec* fileSpec, URLOpenFlags openFlags, URLNotifyUPP notifyProc,
 	URLEventMask eventRegister, void* userContext);
 OSStatus URLAbort(URLReference urlRef);

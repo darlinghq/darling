@@ -304,13 +304,12 @@ static void setSender(AppleEvent* event, const audit_token_t* token)
 
 // --- The current event and events being handled ---
 
-#if LSD_USE_MACH_TRANSPORT
-// The reply port (a send-once right) of an event that came in a message; MACH_PORT_NULL when nobody waits
-typedef mach_port_t AEAnswerTarget;
-#else
-// The message an event came in, to be answered
-typedef xpc_object_t AEAnswerTarget;
+typedef struct AEAnswerTarget {
+	mach_port_t port;
+#if !LSD_USE_MACH_TRANSPORT
+	xpc_object_t message;
 #endif
+} AEAnswerTarget;
 
 static void finishAnswer(AEAnswerTarget target, OSErr err, AppleEvent* replyEvent);
 
@@ -471,7 +470,7 @@ static OSStatus sendToSelf(const AppleEvent* event, AppleEvent* reply)
 	mach_msg_type_number_t count = TASK_AUDIT_TOKEN_COUNT;
 	kern_return_t kr = task_info(mach_task_self(), TASK_AUDIT_TOKEN, (task_info_t) &token, &count);
 	setSender(&copy, kr == KERN_SUCCESS ? &token : NULL);
-	return runTransaction(&copy, (AEAnswerTarget) 0, true, reply);
+	return runTransaction(&copy, (AEAnswerTarget) { 0 }, true, reply);
 }
 
 OSErr AEGetTheCurrentEvent(AppleEvent* theAppleEvent)
@@ -716,15 +715,13 @@ static Boolean copySender(xpc_object_t message, audit_token_t* token)
 
 // --- Receiving ---
 
-#if LSD_USE_MACH_TRANSPORT
-
 static mach_port_t g_eventPort;
 
 // Sends the answer of an event: the reply event and its error, to whoever sent it, and lets go of the target
-static void finishAnswer(AEAnswerTarget target, OSErr err, AppleEvent* replyEvent)
+static OSStatus answerMachMessage(mach_port_t target, OSErr err, const AppleEvent* replyEvent)
 {
 	if (target == MACH_PORT_NULL)
-		return;
+		return errAEReplyNotValid;
 
 	CFMutableDictionaryRef answer = CFDictionaryCreateMutable(NULL, 0, &kCFTypeDictionaryKeyCallBacks,
 		&kCFTypeDictionaryValueCallBacks);
@@ -739,11 +736,12 @@ static void finishAnswer(AEAnswerTarget target, OSErr err, AppleEvent* replyEven
 			free(flat);
 		}
 	}
-	lsdMachReply(target, LSD_MACH_MSGID_EVENT, answer, MACH_PORT_NULL, 0);
+	kern_return_t sent = lsdMachReply(target, LSD_MACH_MSGID_EVENT, answer, MACH_PORT_NULL, 0);
 	CFRelease(answer);
+	return sent == KERN_SUCCESS ? noErr : errAEReplyNotValid;
 }
 
-#else
+#if !LSD_USE_MACH_TRANSPORT
 
 static xpc_connection_t g_listener;
 
@@ -769,16 +767,19 @@ static void answerMessage(xpc_object_t message, OSErr err, AppleEvent* replyEven
 	xpc_release(reply);
 }
 
-// Answers the message, if any, and lets go of it
-static void finishAnswer(AEAnswerTarget message, OSErr err, AppleEvent* replyEvent)
-{
-	if (message == NULL)
-		return;
-	answerMessage(message, err, replyEvent);
-	xpc_release(message);
-}
-
 #endif
+
+static void finishAnswer(AEAnswerTarget target, OSErr err, AppleEvent* replyEvent)
+{
+	if (target.port != MACH_PORT_NULL)
+		answerMachMessage(target.port, err, replyEvent);
+#if !LSD_USE_MACH_TRANSPORT
+	if (target.message != NULL) {
+		answerMessage(target.message, err, replyEvent);
+		xpc_release(target.message);
+	}
+#endif
+}
 
 // --- Events that wait for a classic event loop ---
 
@@ -835,11 +836,11 @@ static Boolean enqueueEvent(AppleEvent* event, AEAnswerTarget message)
 }
 
 // Runs or queues a flattened event that came in from the sender (NULL: not known); takes over the answer target
-static void handleIncomingEvent(const void* data, const audit_token_t* sender, AEAnswerTarget target)
+static void handleIncomingEvent(const void* data, size_t length, const audit_token_t* sender, AEAnswerTarget target)
 {
 	AppleEvent event;
 	AEInitializeDesc(&event);
-	OSErr err = data ? (OSErr) AEUnflattenDesc(data, &event) : errAECorruptData;
+	OSErr err = data ? (OSErr) _AEUnflattenDescWithSize(data, length, &event) : errAECorruptData;
 	if (err != noErr) {
 		AppleEvent noReply;
 		AEInitializeDesc(&noReply);
@@ -848,6 +849,7 @@ static void handleIncomingEvent(const void* data, const audit_token_t* sender, A
 		return;
 	}
 	setSender(&event, sender);
+	_AEDeleteAttribute(&event, keyReplyPortAttr);
 	if (!enqueueEvent(&event, target))
 		processEvent(&event, target);
 }
@@ -865,9 +867,9 @@ OSStatus _AEReceiveEvent(const AppleEvent* event)
 	OSErr err = AEDuplicateDesc(event, &copy);
 	if (err != noErr)
 		return err;
-	if (enqueueEvent(&copy, (AEAnswerTarget) 0))
+	if (enqueueEvent(&copy, (AEAnswerTarget) { 0 }))
 		return noErr;
-	return processEvent(&copy, (AEAnswerTarget) 0);
+	return processEvent(&copy, (AEAnswerTarget) { 0 });
 }
 
 #if !LSD_USE_MACH_TRANSPORT
@@ -877,7 +879,7 @@ static void handleIncoming(xpc_object_t message)
 	const void* data = xpc_dictionary_get_data(message, LSD_KEY_EVENT, &length);
 	audit_token_t sender;
 	Boolean known = copySender(message, &sender);
-	handleIncomingEvent(data, known ? &sender : NULL, xpc_retain(message));
+	handleIncomingEvent(data, length, known ? &sender : NULL, (AEAnswerTarget) { .message = xpc_retain(message) });
 }
 #endif
 
@@ -962,26 +964,89 @@ static void* announceThread(void* arg)
 	return NULL;
 }
 
-// An event message on the event port, on the main run loop
-static void receiveEvent(CFMachPortRef port, void* msg, CFIndex size, void* info)
+#endif
+
+static OSStatus decodeMachEvent(mach_msg_header_t* header, AppleEvent* event)
 {
-	mach_msg_header_t* message = (mach_msg_header_t*) msg;
 	CFDictionaryRef dictionary = NULL;
 	mach_port_t extra = MACH_PORT_NULL;
+	// GUESS: Use the corrupt-data result for a message that cannot carry an event.
+	if (header->msgh_id != LSD_MACH_MSGID_EVENT || !lsdMachParse(header, &dictionary, &extra))
+		return errAECorruptData;
+	CFDataRef data = lsdMachGetData(dictionary, LSD_KEY_EVENT);
+	OSStatus status = data ? _AEUnflattenDescWithSize(CFDataGetBytePtr(data), CFDataGetLength(data), event)
+		: errAECorruptData;
+	CFRelease(dictionary);
+	if (status == noErr) {
+		AEEventClass eventClass;
+		AEEventID eventID;
+		if (event->descriptorType != typeAppleEvent || !eventClassAndID(event, &eventClass, &eventID)) {
+			AEDisposeDesc(event);
+			return errAENotAppleEvent;
+		}
+		setSender(event, NULL);
+		_AEDeleteAttribute(event, keyReplyPortAttr);
+		if (extra != MACH_PORT_NULL)
+			mach_port_deallocate(mach_task_self(), extra);
+	}
+	return status;
+}
 
-	if (message->msgh_id != LSD_MACH_MSGID_EVENT || !lsdMachParse(message, &dictionary, &extra)) {
+OSStatus AEDecodeMessage(mach_msg_header_t* header, AppleEvent* event, AppleEvent* reply)
+{
+	if (header == NULL || event == NULL || reply == NULL || event == reply)
+		return paramErr;
+	AEInitializeDesc(event);
+	AEInitializeDesc(reply);
+	OSStatus status = decodeMachEvent(header, event);
+	if (status != noErr)
+		return status;
+	if (header->msgh_remote_port == MACH_PORT_NULL)
+		return noErr;
+
+	status = AECreateAppleEvent(kCoreEventClass, kAEAnswer, NULL, kAutoGenerateReturnID, kAnyTransactionID, reply);
+	if (status == noErr)
+		status = AEPutAttributePtr(reply, keyReplyPortAttr, typeReplyPortAttr, &header->msgh_remote_port,
+			sizeof(header->msgh_remote_port));
+	if (status != noErr) {
+		AEDisposeDesc(event);
+		AEDisposeDesc(reply);
+	}
+	return status;
+}
+
+OSStatus AEProcessMessage(mach_msg_header_t* header)
+{
+	if (header == NULL)
+		return paramErr;
+	AppleEvent event;
+	AEInitializeDesc(&event);
+	OSStatus status = decodeMachEvent(header, &event);
+	if (status != noErr)
+		return status;
+	return processEvent(&event, (AEAnswerTarget) { .port = header->msgh_remote_port });
+}
+
+// Mach reception reuses the event queue and transaction table used by XPC.
+static void receiveEvent(CFMachPortRef port, void* msg, CFIndex size, void* info)
+{
+	mach_msg_header_t* message = msg;
+	if (size < sizeof(*message))
+		return;
+	if (message->msgh_size > size)
+		return;
+	AppleEvent event;
+	AEInitializeDesc(&event);
+	if (decodeMachEvent(message, &event) != noErr) {
 		mach_msg_destroy(message);
 		return;
 	}
-	if (extra != MACH_PORT_NULL)
-		mach_port_deallocate(mach_task_self(), extra);
-	CFDataRef data = lsdMachGetData(dictionary, LSD_KEY_EVENT);
-	// Every event comes through launchservicesd here, which does not name the sender in this transport
-	handleIncomingEvent(data ? CFDataGetBytePtr(data) : NULL, NULL, message->msgh_remote_port);
-	CFRelease(dictionary);
+	AEAnswerTarget target = { .port = message->msgh_remote_port };
+	if (!enqueueEvent(&event, target))
+		processEvent(&event, target);
 }
 
-static void startReceiverOnce(void)
+static void startMachReceiverOnce(void)
 {
 	// Without launchservicesd (SCDontUseServer) nothing can send events to this process.
 	const char* skip = getenv("SCDontUseServer");
@@ -1001,16 +1066,26 @@ static void startReceiverOnce(void)
 	CFRunLoopAddSource(CFRunLoopGetMain(), source, kCFRunLoopCommonModes);
 	CFRelease(source);
 
+#if LSD_USE_MACH_TRANSPORT
 	// The check-in may wait for launchservicesd; the caller does not.
 	pthread_t thread;
 	if (pthread_create(&thread, NULL, announceThread, NULL) == 0)
 		pthread_detach(thread);
+#endif
 }
+
+mach_port_t AEGetRegisteredMachPort(void)
+{
+	static pthread_once_t once = PTHREAD_ONCE_INIT;
+	pthread_once(&once, startMachReceiverOnce);
+	return g_eventPort;
+}
+
+#if LSD_USE_MACH_TRANSPORT
 
 static void startReceiver(void)
 {
-	static pthread_once_t once = PTHREAD_ONCE_INIT;
-	pthread_once(&once, startReceiverOnce);
+	AEGetRegisteredMachPort();
 }
 
 #else
@@ -1290,6 +1365,17 @@ OSStatus AESendMessage(const AppleEvent* event, AppleEvent* reply, AESendMode se
 		AEInitializeDesc(reply);
 	if (event == NULL)
 		return paramErr;
+
+	// A reply made by AEDecodeMessage travels back on the message's send-once right.
+	mach_port_t port;
+	Size size;
+	if (AEGetAttributePtr(event, keyReplyPortAttr, typeReplyPortAttr, NULL, &port, sizeof(port), &size) == noErr &&
+		size == sizeof(port) && port != MACH_PORT_NULL) {
+		mach_port_type_t type;
+		if (mach_port_type(mach_task_self(), port, &type) != KERN_SUCCESS || !(type & MACH_PORT_TYPE_SEND_ONCE))
+			return errAEReplyNotValid;
+		return answerMachMessage(port, noErr, event);
+	}
 
 	// The interaction level the sender asks for travels with the event, for AEInteractWithUser
 	SInt32 level = sendMode & (kAENeverInteract | kAECanInteract | kAEAlwaysInteract);

@@ -668,6 +668,24 @@ SKDocumentID SKIndexGetDocumentID(SKIndexRef inIndex, SKDocumentRef inDocument)
 	return id;
 }
 
+SKDocumentIndexState SKIndexGetDocumentState(SKIndexRef inIndex, SKDocumentRef inDocument)
+{
+	if (!inIndex || !inDocument || CFGetTypeID(inIndex) != SKIndexGetTypeID() ||
+		CFGetTypeID(inDocument) != SKDocumentGetTypeID())
+		return kSKDocumentStateNotIndexed;
+	// Additions and deletions update the in-memory index synchronously.
+	return SKIndexGetDocumentID(inIndex, inDocument) ? kSKDocumentStateIndexed : kSKDocumentStateNotIndexed;
+}
+
+SKDocumentRef SKIndexCopyDocumentForDocumentID(SKIndexRef inIndex, SKDocumentID inDocumentID)
+{
+	if (!inIndex || CFGetTypeID(inIndex) != SKIndexGetTypeID())
+		return NULL;
+	SKDocumentRef document;
+	SKIndexCopyDocumentRefsForDocumentIDs(inIndex, 1, &inDocumentID, &document);
+	return document;
+}
+
 #pragma mark - Analysis
 
 static CFIndex analysisNumber(SKIndexRef index, CFStringRef key, CFIndex fallback)

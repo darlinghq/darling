@@ -98,15 +98,20 @@ namespace
 // in FileManager.cpp
 bool FSRefMakePath(const FSRef* ref, std::string& out);
 
+#if !__LP64__
 OSStatus LSInit(LSInitializeFlags flags)
 {
-	return noErr;
+	// Launch Services opens its connections on demand.
+	// GUESS: Reject bits other than the documented initialization flag.
+	return (flags & ~kLSInitializeDefaults) ? paramErr : noErr;
 }
 
 OSStatus LSTerm(void)
 {
+	// There are no resources allocated by LSInit to release.
 	return noErr;
 }
+#endif
 
 static
 int execvpe(const char* name, char** argv, char** envp)

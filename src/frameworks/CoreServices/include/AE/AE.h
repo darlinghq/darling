@@ -2,6 +2,7 @@
 #define __AE_H__
 
 #include <AE/AEDataModel.h>
+#include <AE/AEMach.h>
 #include <AE/AEObjects.h>
 #include <AE/AppleEvents.h>
 #include <AE/AERegistry.h>

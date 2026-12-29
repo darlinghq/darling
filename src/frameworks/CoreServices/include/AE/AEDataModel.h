@@ -138,6 +138,29 @@ typedef OSErr (*AEEventHandlerProcPtr)(
 );
 typedef AEEventHandlerProcPtr           AEEventHandlerUPP;
 
+typedef void (*AEDisposeExternalProcPtr)(const void *dataPtr, Size dataLength, long refcon);
+typedef AEDisposeExternalProcPtr AEDisposeExternalUPP;
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+OSStatus AECreateDescFromExternalPtr(OSType descriptorType, const void *dataPtr, Size dataLength,
+	AEDisposeExternalUPP disposeCallback, long disposeRefcon, AEDesc *theDesc)
+	__OSX_AVAILABLE_STARTING(__MAC_10_2, __IPHONE_NA);
+OSStatus AEGetDescDataRange(const AEDesc *dataDesc, void *buffer, Size offset, Size length)
+	__OSX_AVAILABLE_STARTING(__MAC_10_2, __IPHONE_NA);
+AEDisposeExternalUPP NewAEDisposeExternalUPP(AEDisposeExternalProcPtr userRoutine)
+	__OSX_AVAILABLE_STARTING(__MAC_10_2, __IPHONE_NA);
+void DisposeAEDisposeExternalUPP(AEDisposeExternalUPP userUPP)
+	__OSX_AVAILABLE_STARTING(__MAC_10_2, __IPHONE_NA);
+void InvokeAEDisposeExternalUPP(const void *dataPtr, Size dataLength, long refcon, AEDisposeExternalUPP userUPP)
+	__OSX_AVAILABLE_STARTING(__MAC_10_2, __IPHONE_NA);
+
+#ifdef __cplusplus
+}
+#endif
+
 // Coercion handlers: one that takes the data as a descriptor, one that takes it as a pointer and a size.
 typedef OSErr (*AECoerceDescProcPtr)(const AEDesc* fromDesc, DescType toType, SRefCon handlerRefcon, AEDesc* toDesc);
 typedef OSErr (*AECoercePtrProcPtr)(DescType typeCode, const void* dataPtr, Size dataSize, DescType toType,

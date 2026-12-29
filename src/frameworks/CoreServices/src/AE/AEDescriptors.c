@@ -11,6 +11,7 @@
 // (parameters and attributes). Sending and handler dispatch are in AEEvents.c.
 
 #include <AE/AE.h>
+#include <AE/AEPrivate.h>
 #include <CarbonCore/MacRecordHeap.h>
 #include <CarbonCore/MixedModeCallable.h>
 #ifndef __LP64__
@@ -44,7 +45,7 @@ typedef struct AEItem {
 // What a descriptor holds beyond its data: the elements of a list, the parameters and attributes of a record or an Apple Event.
 // The data of a plain descriptor needs none of it: dataHandle is a Memory Manager handle that holds the data bytes, as it is
 // in Carbon on the Mac, and a program reads it through the handle (GetHandleSize, *dataHandle) as well as through AEGetDescData.
-// The handle of a list, record or Apple Event holds no bytes (it has size 0); this structure belongs to it (see storageOf).
+// The handle of a list, record, Apple Event or external descriptor holds no bytes.
 typedef struct AEStorage {
 	struct AEStorage* next;  // the next structure in the same slot of g_structured
 	Handle handle;
@@ -55,6 +56,10 @@ typedef struct AEStorage {
 	AEItem* attributes;      // Apple Event attributes
 	long attributeCount;
 	long attributeCapacity;
+	const void* externalBytes;
+	Size externalSize;
+	AEDisposeExternalUPP externalDispose;
+	long externalRefcon;
 } AEStorage;
 
 // The structures of the lists, records and Apple Events that exist, found by their handles (a program's handle is not a record of ours)
@@ -67,7 +72,7 @@ static size_t structuredSlot(const void* handle)
 	return ((uintptr_t) handle >> 4) % kAEStructuredSlots;
 }
 
-static AEStorage* storageOf(const AEDesc* desc)
+static AEStorage* registeredStorageOf(const AEDesc* desc)
 {
 	if (desc == NULL || desc->dataHandle == NULL)
 		return NULL;
@@ -81,6 +86,12 @@ static AEStorage* storageOf(const AEDesc* desc)
 	}
 	pthread_mutex_unlock(&g_structuredLock);
 	return found;
+}
+
+static AEStorage* storageOf(const AEDesc* desc)
+{
+	AEStorage* storage = registeredStorageOf(desc);
+	return storage && storage->kind != kAEKindData ? storage : NULL;
 }
 
 static void registerStorage(AEStorage* storage)
@@ -108,8 +119,16 @@ static void unregisterStorage(AEStorage* storage)
 // or changed the size of since. False for a null descriptor, for a list, record or Apple Event, and for a handle that is not one.
 static Boolean dataOf(const AEDesc* desc, const uint8_t** bytes, Size* size)
 {
-	if (desc == NULL || desc->dataHandle == NULL || storageOf(desc) != NULL)
+	if (desc == NULL || desc->dataHandle == NULL)
 		return false;
+	AEStorage* storage = registeredStorageOf(desc);
+	if (storage) {
+		if (storage->kind != kAEKindData)
+			return false;
+		*bytes = storage->externalBytes;
+		*size = storage->externalSize;
+		return true;
+	}
 	Handle handle = (Handle) desc->dataHandle;
 	long length = _RecordHandleBlockSize((void**) handle);
 	if (length < 0)
@@ -730,19 +749,72 @@ OSErr AECreateDesc(DescType typeCode, const void* dataPtr, Size dataSize, AEDesc
 	return newStorage(typeCode, kindForType(typeCode), dataPtr, dataSize, result);
 }
 
+OSStatus AECreateDescFromExternalPtr(OSType descriptorType, const void* dataPtr, Size dataLength,
+	AEDisposeExternalUPP disposeCallback, long disposeRefcon, AEDesc* theDesc)
+{
+	if (theDesc == NULL)
+		return paramErr;
+	AEInitializeDesc(theDesc);
+	if (dataLength < 0 || (dataLength != 0 && dataPtr == NULL))
+		return paramErr;
+	// GUESS: Structured descriptors need the list or event constructors. External bytes are flat data.
+	if (kindForType(descriptorType) != kAEKindData)
+		return errAEWrongDataType;
+
+	AEStorage* storage = _RecordNewPtr(sizeof(*storage));
+	if (storage == NULL)
+		return memFullErr;
+	memset(storage, 0, sizeof(*storage));
+	storage->handle = _RecordNewMMHandle(0);
+	if (storage->handle == NULL || *storage->handle == NULL) {
+		if (storage->handle)
+			_RecordDisposeMMHandle(storage->handle);
+		_RecordDisposePtr(storage);
+		return memFullErr;
+	}
+	storage->kind = kAEKindData;
+	storage->externalBytes = dataPtr;
+	storage->externalSize = dataLength;
+	storage->externalDispose = disposeCallback;
+	storage->externalRefcon = disposeRefcon;
+	registerStorage(storage);
+	theDesc->descriptorType = descriptorType;
+	theDesc->dataHandle = (AEDataStorage) storage->handle;
+	return noErr;
+}
+
+AEDisposeExternalUPP NewAEDisposeExternalUPP(AEDisposeExternalProcPtr userRoutine)
+{
+	return userRoutine;
+}
+
+void DisposeAEDisposeExternalUPP(AEDisposeExternalUPP userUPP)
+{
+}
+
+void InvokeAEDisposeExternalUPP(const void* dataPtr, Size dataLength, long refcon, AEDisposeExternalUPP userUPP)
+{
+	_MixedModeCallableProc(userUPP)(dataPtr, dataLength, refcon);
+}
+
 OSErr AEDisposeDesc(AEDesc* desc)
 {
 	if (desc == NULL)
 		return paramErr;
 	if (desc->dataHandle != NULL) {
-		AEStorage* storage = storageOf(desc);
+		AEStorage* storage = registeredStorageOf(desc);
 		Handle handle = (Handle) desc->dataHandle;
 		if (storage) {
 			unregisterStorage(storage);
+			AEInitializeDesc(desc);
 			freeItems(storage->items, storage->itemCount);
 			freeItems(storage->attributes, storage->attributeCount);
-			_RecordDisposePtr(storage);
 			_RecordDisposeMMHandle(handle);
+			if (storage->externalDispose)
+				InvokeAEDisposeExternalUPP(storage->externalBytes, storage->externalSize, storage->externalRefcon,
+					storage->externalDispose);
+			_RecordDisposePtr(storage);
+			return noErr;
 		} else if (_RecordHandleBlockSize((void**) handle) >= 0) {
 			_RecordDisposeMMHandle(handle);
 		}
@@ -806,7 +878,29 @@ OSErr AEGetDescData(const AEDesc* desc, void* dataPtr, Size maximumSize)
 			return errAEWrongDataType;
 		return desc->descriptorType == typeNull ? noErr : errAENotAEDesc;
 	}
-	memcpy(dataPtr, bytes, size < maximumSize ? size : maximumSize);
+	if (size && maximumSize)
+		memcpy(dataPtr, bytes, size < maximumSize ? size : maximumSize);
+	return noErr;
+}
+
+OSStatus AEGetDescDataRange(const AEDesc* dataDesc, void* buffer, Size offset, Size length)
+{
+	if (dataDesc == NULL || (length != 0 && buffer == NULL) || offset < 0 || length < 0)
+		return paramErr;
+	const uint8_t* bytes;
+	Size size;
+	if (!dataOf(dataDesc, &bytes, &size)) {
+		if (storageOf(dataDesc))
+			return errAEWrongDataType;
+		if (dataDesc->descriptorType != typeNull)
+			return errAENotAEDesc;
+		size = 0;
+	}
+	// GUESS: Reject the whole request when its range exceeds the descriptor, since there is no actual size output.
+	if (offset > size || length > size - offset)
+		return errAEBufferTooSmall;
+	if (length)
+		memmove(buffer, bytes + offset, length);
 	return noErr;
 }
 
@@ -1728,12 +1822,14 @@ static OSErr unflattenNode(AEFlatReader* reader, AEDesc* result, int depth)
 	return err;
 }
 
-OSStatus AEUnflattenDesc(const void* buffer, AEDesc* result)
+OSStatus _AEUnflattenDescWithSize(const void* buffer, size_t size, AEDesc* result)
 {
 	if (buffer == NULL || result == NULL)
 		return paramErr;
 	AEInitializeDesc(result);
 	uint32_t header[3];
+	if (size < sizeof(header))
+		return errAECorruptData;
 	memcpy(header, buffer, sizeof(header));
 	Boolean swapped = header[0] == __builtin_bswap32(AE_FLAT_MAGIC);
 	if (swapped) {
@@ -1744,10 +1840,15 @@ OSStatus AEUnflattenDesc(const void* buffer, AEDesc* result)
 		return errAECorruptData;
 	if (header[1] != AE_FLAT_VERSION)
 		return errAENewerVersion;
-	if (header[2] < sizeof(header))
+	if (header[2] < sizeof(header) || header[2] > size)
 		return errAECorruptData;
 	AEFlatReader reader = { buffer, header[2], sizeof(header), swapped };
 	return unflattenNode(&reader, result, 0);
+}
+
+OSStatus AEUnflattenDesc(const void* buffer, AEDesc* result)
+{
+	return _AEUnflattenDescWithSize(buffer, SIZE_MAX, result);
 }
 
 // --- Object specifiers ---

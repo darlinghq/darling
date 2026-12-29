@@ -134,8 +134,15 @@ struct PMColor {
 };
 typedef struct PMColor PMColor;
 typedef PMColor* PMColorPtr;
-typedef void (*ColorChangedProcPtr)(SInt32 userData, PMColor* newColor);
+typedef void (*ColorChangedProcPtr)(long userData, PMColor* newColor);
 typedef ColorChangedProcPtr ColorChangedUPP;
+ColorChangedUPP NewColorChangedUPP(ColorChangedProcPtr userRoutine);
+UserEventUPP NewUserEventUPP(UserEventProcPtr userRoutine);
+void DisposeColorChangedUPP(ColorChangedUPP userUPP);
+void DisposeUserEventUPP(UserEventUPP userUPP);
+void InvokeColorChangedUPP(long userData, PMColor* newColor, ColorChangedUPP userUPP);
+Boolean InvokeUserEventUPP(EventRecord* event, UserEventUPP userUPP);
+
 struct ColorPickerInfo {
 	PMColor theColor;
 	CMProfileHandle dstProfile;

@@ -45,7 +45,9 @@ struct OTConfiguration {
 };
 
 struct OpaqueOTClientContextPtr {
-	uint32_t magic;
+	struct OpaqueOTClientContextPtr* next;
+	UInt8 name[256];
+	OTNotifyUPP notifier;
 };
 
 typedef struct OTPending {
@@ -103,6 +105,8 @@ extern pthread_cond_t gOTCond;
 extern int gOTInitCount;
 
 OTProv* OTFindProvider(void* ref);
+void OTFillEndpointInfo(OTProv* p, TEndpointInfo* info);
+struct OpaqueOTClientContextPtr* OTFindClientContext(OTClientContextPtr clientContext);
 int OTProviderValid(void* ref);
 void OTWakeEngine(void);
 void OTPostEvent(OTProv* p, OTEventCode code, OTResult result, void* cookie);
