@@ -21,6 +21,7 @@
 #define _PASSKIT_H_
 
 #import <UIKit/UIKit.h>
+#import <Contacts/Contacts.h>
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -62,6 +63,7 @@ FOUNDATION_EXPORT PKPaymentNetwork const PKPaymentNetworkChinaUnionPay;
 FOUNDATION_EXPORT PKPaymentNetwork const PKPaymentNetworkDiscover;
 FOUNDATION_EXPORT PKPaymentNetwork const PKPaymentNetworkJCB;
 FOUNDATION_EXPORT PKPaymentNetwork const PKPaymentNetworkMasterCard;
+FOUNDATION_EXPORT PKPaymentNetwork const PKPaymentNetworkMaestro;
 FOUNDATION_EXPORT PKPaymentNetwork const PKPaymentNetworkVisa;
 
 typedef NS_OPTIONS(NSUInteger, PKMerchantCapability) {
@@ -213,6 +215,73 @@ typedef NS_ENUM(NSUInteger, PKShippingType) {
 - (instancetype)initWithPaymentRequest:(PKPaymentRequest *)request;
 - (void)presentWithCompletion:(nullable void (^)(BOOL success))completion;
 - (void)dismissWithCompletion:(nullable void (^)(void))completion;
+@end
+
+typedef NS_ENUM(NSInteger, PKPaymentButtonStyle) {
+	PKPaymentButtonStyleWhite = 0,
+	PKPaymentButtonStyleWhiteOutline,
+	PKPaymentButtonStyleBlack,
+	PKPaymentButtonStyleAutomatic,
+};
+
+typedef NS_ENUM(NSInteger, PKPaymentButtonType) {
+	PKPaymentButtonTypePlain = 0,
+	PKPaymentButtonTypeBuy,
+	PKPaymentButtonTypeSetUp,
+	PKPaymentButtonTypeInStore,
+	PKPaymentButtonTypeDonate,
+	PKPaymentButtonTypeCheckout,
+	PKPaymentButtonTypeBook,
+	PKPaymentButtonTypeSubscribe,
+};
+
+@interface PKPaymentButton : UIButton
++ (instancetype)buttonWithType:(PKPaymentButtonType)buttonType style:(PKPaymentButtonStyle)buttonStyle;
+- (instancetype)initWithPaymentButtonType:(PKPaymentButtonType)type paymentButtonStyle:(PKPaymentButtonStyle)style;
+@property (nonatomic, assign) CGFloat cornerRadius;
+@end
+
+@interface PKContact : NSObject
+@property (nonatomic, strong, nullable) NSPersonNameComponents *name;
+@property (nonatomic, strong, nullable) CNPostalAddress *postalAddress;
+@property (nonatomic, strong, nullable) NSString *emailAddress;
+@property (nonatomic, strong, nullable) CNPhoneNumber *phoneNumber;
+@end
+
+@interface PKPaymentMethod : NSObject
+@property (nonatomic, copy, readonly, nullable) NSString *displayName;
+@property (nonatomic, copy, readonly, nullable) PKPaymentNetwork network;
+@end
+
+@interface PKPaymentToken : NSObject
+@property (nonatomic, strong, readonly) PKPaymentMethod *paymentMethod;
+@property (nonatomic, copy, readonly) NSString *transactionIdentifier;
+@property (nonatomic, copy, readonly) NSData *paymentData;
+@end
+
+@interface PKPayment : NSObject
+@property (nonatomic, strong, readonly) PKPaymentToken *token;
+@property (nonatomic, strong, readonly, nullable) PKContact *billingContact;
+@property (nonatomic, strong, readonly, nullable) PKContact *shippingContact;
+@property (nonatomic, strong, readonly, nullable) PKShippingMethod *shippingMethod;
+@end
+
+@class PKPaymentAuthorizationViewController;
+
+@protocol PKPaymentAuthorizationViewControllerDelegate <NSObject>
+@optional
+- (void)paymentAuthorizationViewController:(PKPaymentAuthorizationViewController *)controller didAuthorizePayment:(PKPayment *)payment completion:(void (^)(PKPaymentAuthorizationStatus status))completion;
+- (void)paymentAuthorizationViewController:(PKPaymentAuthorizationViewController *)controller didAuthorizePayment:(PKPayment *)payment handler:(void (^)(PKPaymentAuthorizationResult *result))completion;
+@required
+- (void)paymentAuthorizationViewControllerDidFinish:(PKPaymentAuthorizationViewController *)controller;
+@end
+
+@interface PKPaymentAuthorizationViewController : UIViewController
++ (BOOL)canMakePayments;
++ (BOOL)canMakePaymentsUsingNetworks:(NSArray<PKPaymentNetwork> *)supportedNetworks;
++ (BOOL)canMakePaymentsUsingNetworks:(NSArray<PKPaymentNetwork> *)supportedNetworks capabilities:(PKMerchantCapability)capabilties;
+@property (nonatomic, weak, nullable) id<PKPaymentAuthorizationViewControllerDelegate> delegate;
+- (nullable instancetype)initWithPaymentRequest:(PKPaymentRequest *)request;
 @end
 
 NS_ASSUME_NONNULL_END

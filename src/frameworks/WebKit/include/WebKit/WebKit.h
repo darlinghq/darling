@@ -266,8 +266,7 @@ extern NSString *WebKitErrorDomain;
 @protocol WebDocumentText
 @end
 
-@protocol WebDocumentView
-@end
+#import <WebKit/WebDocument.h>
 
 @protocol WebOpenPanelResultListener
 @end

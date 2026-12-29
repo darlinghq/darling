@@ -20,6 +20,51 @@
 #ifndef _SafariServices_H_
 #define _SafariServices_H_
 
+#import <TargetConditionals.h>
 #import <SafariServices/SFUniversalLink.h>
+
+#if TARGET_OS_IPHONE
+#import <UIKit/UIKit.h>
+
+@class SFSafariViewController;
+
+typedef NS_ENUM(NSInteger, SFSafariViewControllerDismissButtonStyle) {
+    SFSafariViewControllerDismissButtonStyleDone,
+    SFSafariViewControllerDismissButtonStyleClose,
+    SFSafariViewControllerDismissButtonStyleCancel,
+};
+
+@interface SFSafariViewControllerConfiguration : NSObject <NSCopying>
+@property (nonatomic) BOOL entersReaderIfAvailable;
+@property (nonatomic) BOOL barCollapsingEnabled;
+@end
+
+@protocol SFSafariViewControllerDelegate <NSObject>
+@optional
+- (NSArray<UIActivity *> *)safariViewController:(SFSafariViewController *)controller activityItemsForURL:(NSURL *)URL title:(NSString *)title;
+- (void)safariViewControllerDidFinish:(SFSafariViewController *)controller;
+- (void)safariViewController:(SFSafariViewController *)controller didCompleteInitialLoad:(BOOL)didLoadSuccessfully;
+- (void)safariViewController:(SFSafariViewController *)controller initialLoadDidRedirectToURL:(NSURL *)URL;
+@end
+
+@interface SFSafariViewController : UIViewController
+- (instancetype)initWithURL:(NSURL *)URL configuration:(SFSafariViewControllerConfiguration *)configuration;
+- (instancetype)initWithURL:(NSURL *)URL entersReaderIfAvailable:(BOOL)entersReaderIfAvailable;
+- (instancetype)initWithURL:(NSURL *)URL;
+@property (nonatomic, weak) id<SFSafariViewControllerDelegate> delegate;
+@property (nonatomic, readonly, copy) SFSafariViewControllerConfiguration *configuration;
+@property (nonatomic, strong) UIColor *preferredBarTintColor;
+@property (nonatomic, strong) UIColor *preferredControlTintColor;
+@property (nonatomic) SFSafariViewControllerDismissButtonStyle dismissButtonStyle;
+@end
+
+typedef void (^SFAuthenticationCompletionHandler)(NSURL *callbackURL, NSError *error);
+
+@interface SFAuthenticationSession : NSObject
+- (instancetype)initWithURL:(NSURL *)URL callbackURLScheme:(NSString *)callbackURLScheme completionHandler:(SFAuthenticationCompletionHandler)completionHandler;
+- (BOOL)start;
+- (void)cancel;
+@end
+#endif
 
 #endif

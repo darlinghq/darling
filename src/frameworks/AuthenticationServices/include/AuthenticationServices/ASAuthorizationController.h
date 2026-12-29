@@ -18,16 +18,24 @@
 */
 
 #include <Foundation/Foundation.h>
+#include <TargetConditionals.h>
+#if TARGET_OS_OSX
 #include <AppKit/NSWindow.h>
+#else
+#include <UIKit/UIWindow.h>
+#endif
 
 #include <AuthenticationServices/ASAuthorizationControllerDelegate.h>
 #include <AuthenticationServices/ASAuthorizationControllerPresentationContextProviding.h>
 #include <AuthenticationServices/ASAuthorizationRequest.h>
 
-#ifdef TARGET_OS_OSX
+#ifndef _AS_PRESENTATION_ANCHOR_DEFINED
+#define _AS_PRESENTATION_ANCHOR_DEFINED
+#if TARGET_OS_OSX
 typedef NSWindow *ASPresentationAnchor;
-#else // TARGET_OS_IPHONE
+#else
 typedef UIWindow *ASPresentationAnchor;
+#endif
 #endif
 
 
