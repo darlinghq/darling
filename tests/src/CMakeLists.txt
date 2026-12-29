@@ -5599,3 +5599,29 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swift_AppIntents_AppKit)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
 	endforeach()
 endif()
+
+# The placeholders for libraries that applications import
+if (TARGET tailspin AND DARLING_ARCHS_64BIT)
+	darling_guest_test(libtailspin_placeholder ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES CoreFoundation)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(libtailspin_placeholder_${arch} tailspin)
+	endforeach()
+endif()
+foreach (name IN ITEMS ktrace PhysicsKit)
+	if (TARGET ${name} AND DARLING_ARCHS_64BIT)
+		string(TOLOWER ${name} test)
+		set(test ${test}_placeholder)
+		darling_guest_test(${test} ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES ${name})
+		foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+			target_include_directories(${test}_${arch} PRIVATE ${CMAKE_SOURCE_DIR}/src/private-frameworks/${name}/include)
+		endforeach()
+	endif()
+endforeach()
+
+# Frameworks reachable under /System/iOSSupport
+if (TARGET AuthenticationServices AND TARGET PDFKit AND TARGET SceneKit AND DARLING_ARCHS_64BIT)
+	darling_guest_test(iossupport_alias_paths ARCHS ${DARLING_ARCHS_64BIT})
+endif()
+
+# VideoToolbox: VTPixelTransferSession
+darling_guest_test(videotoolbox_pixel_transfer LIBRARIES VideoToolbox CoreMedia CoreVideo CoreFoundation)
