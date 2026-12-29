@@ -72,6 +72,12 @@ for workers in 1 2; do
 	check "no half file is left" no_leftovers
 done
 
+# Every run gives out the places in the area anew, so the files of the run before are removed.
+check "both libraries again" run
+check "two files again" [ "$(written)" = 2 ]
+"$aot" -v "$root" usr/lib/libsmall.dylib > "$work/out" 2>&1
+check "with one library, only its file is left" [ "$(written)" = 1 ]
+
 # A library whose blocks are not kept has no file, as Cocoa and other umbrella frameworks: that is no error.
 "$aot" -v "$root" usr/lib/libsmall.dylib usr/lib/libnothing.dylib > "$work/out" 2>&1
 check "a library without translations is no error" [ $? = 0 ]
