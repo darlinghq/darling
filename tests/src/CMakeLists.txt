@@ -4977,6 +4977,7 @@ endif()
 
 # CorePDF's layout and selection functions, loaded by name: the framework is private
 darling_guest_test(corepdf_layout ARCHS arm64 x86_64 i386 LIBRARIES CoreGraphics)
+darling_guest_test(coregraphics_display_list ARCHS arm64 x86_64 i386 LIBRARIES CoreGraphics)
 darling_guest_test(mediaaccessibility_caption_metadata ARCHS arm64 x86_64 i386 LIBRARIES CoreFoundation ImageIO MediaAccessibility)
 
 # Cinematic: spatial audio information, also loaded by its Mac Catalyst path
