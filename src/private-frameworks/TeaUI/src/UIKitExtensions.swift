@@ -40,14 +40,14 @@ extension UIViewController {
 	}
 }
 
-extension NSNotificationName {
+extension NSNotification.Name {
 	// GUESS: notification names use their symbol names; nothing posts them here.
-	public static var appDidLoseFrontmost: NSNotificationName {
-		NSNotificationName(rawValue: "TeaUI.appDidLoseFrontmost")
+	public static var appDidLoseFrontmost: NSNotification.Name {
+		NSNotification.Name(rawValue: "TeaUI.appDidLoseFrontmost")
 	}
 
-	public static var appDidBecomeFrontmost: NSNotificationName {
-		NSNotificationName(rawValue: "TeaUI.appDidBecomeFrontmost")
+	public static var appDidBecomeFrontmost: NSNotification.Name {
+		NSNotification.Name(rawValue: "TeaUI.appDidBecomeFrontmost")
 	}
 }
 
@@ -137,7 +137,7 @@ private final class KeyWindowSceneObserver {
 
 	init(window: UIWindow) {
 		token = NotificationCenter.default.addObserver(
-			forName: NSNotificationName(rawValue: "UIWindowDidBecomeKeyNotification"),
+			forName: NSNotification.Name(rawValue: "UIWindowDidBecomeKeyNotification"),
 			object: window,
 			queue: nil
 		) { [weak window] _ in
