@@ -2854,6 +2854,20 @@ if (TARGET MapsUI AND DARLING_ARCHS_64BIT)
 	endforeach()
 endif()
 
+# PhotosUIEdit and small frameworks of Books, Home, App Store and others
+if (TARGET BookLibrary AND TARGET DataDetectorsUI AND TARGET FMCoreUI AND TARGET HelpKit AND TARGET
+		HomeRecommendationEngine AND TARGET NewsAnalytics AND TARGET PhotosUIEdit AND TARGET Portrait
+		AND TARGET ScreenTimeUI AND TARGET StoreFoundation AND TARGET StoreJavaScript AND TARGET StoreUI
+		AND TARGET TSReading AND TARGET TextToSpeech AND TARGET TranslationUI AND TARGET UIKitServices
+		AND DARLING_ARCHS_64BIT)
+	darling_guest_test(private_stub_small2 ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES CoreGraphics)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(private_stub_small2_${arch} BookLibrary DataDetectorsUI FMCoreUI HelpKit
+			HomeRecommendationEngine NewsAnalytics PhotosUIEdit Portrait ScreenTimeUI StoreFoundation
+			StoreJavaScript StoreUI TSReading TextToSpeech TranslationUI UIKitServices)
+	endforeach()
+endif()
+
 # The functions of PhotosFormats
 if (TARGET PhotosFormats AND DARLING_ARCHS_64BIT)
 	darling_guest_test(photosformats_functions ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES UniformTypeIdentifiers)
