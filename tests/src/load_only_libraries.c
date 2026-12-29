@@ -16,6 +16,8 @@ static const char* const paths[] = {
 	CATALYST(SilexVideo),
 	CATALYST(SilexWeb),
 	CATALYST(SocialLayer),
+	CATALYST(Weather),
+	MAC(AppStoreDaemon),
 	MAC(NewsDaemon),
 	MAC(ProactiveEventTracker),
 	MAC(ShareKit),
