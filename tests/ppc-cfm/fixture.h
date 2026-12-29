@@ -137,7 +137,7 @@ static int fx_names(uint8_t *ld, uint32_t strings_at, const char *lib, const cha
 /* A PEF application that calls imports through TOC slots: code of code_words words (padded to 8 bytes), a data section of
    data_len bytes whose first 8 bytes are main's transition vector and whose slots from +8 take the imports, in the order
    of names. All but the last name come from InterfaceLib (fx_import_app_from: from the library lib), the last from StdCLib. The relocations make the vector
-   {code, data} (RelocTVector8; fx_import_app_vectors makes that many vectors, 8 bytes each, before the slots) and each slot the next import (RelocSmByImport). Returns the length, 0 if it does not fit
+   {code, data} (RelocTVector8; fx_import_app_vectors makes that many vectors, 8 bytes each, before the slots; a second one is the initialization routine) and each slot the next import (RelocSmByImport). Returns the length, 0 if it does not fit
    cap bytes; *data is the data section, for the caller to fill beyond the vector and the slots. */
 static inline size_t fx_import_app_vectors(uint8_t *b, size_t cap, const char *lib, const uint32_t *code, unsigned code_words,
 	uint32_t data_len, const char *const *names, unsigned imports, unsigned vectors, uint8_t **data)
@@ -168,6 +168,9 @@ static inline size_t fx_import_app_vectors(uint8_t *b, size_t cap, const char *l
 	ld = b + loader_at;
 	fx_put32(ld, 1);  /* mainSection 1, mainOffset 0 */
 	fx_put32(ld + 8, (uint32_t)-1); fx_put32(ld + 16, (uint32_t)-1);  /* no init, no term */
+	if (vectors > 1) {
+		fx_put32(ld + 8, 1); fx_put32(ld + 12, 8);  /* init: the second vector */
+	}
 	fx_put32(ld + 24, LIBS); fx_put32(ld + 28, imports);
 	fx_put32(ld + 32, 1);
 	fx_put32(ld + 36, LOADER_HEADER + 24 * LIBS + 4 * imports + 12);
