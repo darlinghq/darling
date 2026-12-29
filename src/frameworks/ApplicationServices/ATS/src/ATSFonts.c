@@ -599,8 +599,7 @@ OSStatus ATSUFindFontFromName(const void *iName, ByteCount iNameLength, FontName
 }
 
 // ---------------------------------------------------------------- features
-// The feature types and selectors of a font are those Core Text reads from its 'feat' table. A font without that table
-// has none here.
+// The feature types and selectors of a font are those CTFontCopyFeatures() reports.
 // QUIRK: a type the font does not have has no selectors, without an error, and oIsMutuallyExclusive stays as it was; a
 // name code that there is not gives kATSUNotSetErr and leaves oNameCode alone. Not documented. Evidence: black-box
 // observation on Mac OS X 10.14.4 (i386 and x86_64, tier 2) with a font made for it.
@@ -610,10 +609,7 @@ static CFArrayRef copyFeatures(ATSUFontID id, OSStatus *status) {
 	CTFontDescriptorRef d = ATSFontDescriptorFromID(id);
 	*status = d ? noErr : kATSUInvalidFontErr;
 	CTFontRef font = d ? CTFontCreateWithFontDescriptor(d, 1.0, NULL) : NULL;
-	CFDataRef table = font ? CTFontCopyTable(font, 'feat', kCTFontTableOptionNoOptions) : NULL;
-	CFArrayRef features = table ? CTFontCopyFeatures(font) : NULL;
-	if (table)
-		CFRelease(table);
+	CFArrayRef features = font ? CTFontCopyFeatures(font) : NULL;
 	if (font)
 		CFRelease(font);
 	return features;
