@@ -5357,3 +5357,40 @@ foreach (arch IN ITEMS x86_64 i386)
 		"/Volumes/SystemRoot${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/font-features")
 	set_tests_properties(coretext_font_feature_settings_${arch} PROPERTIES TIMEOUT 120)
 endforeach()
+
+# The Swift API of Settings (private)
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftSettings)
+	darling_guest_test(settings_names ARCHS ${DARLING_ARCHS_64BIT})
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	get_directory_property(swiftui_flags DIRECTORY "${swift_dir}" DEFINITION osui_swiftui_test_flags)
+	add_darling_swift_object(settings_behaviour_test
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/settings_behaviour.swift"
+		MODULES Settings SwiftUI AppKit Foundation
+		PROGRAM
+		FLAGS -Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols ${swiftui_flags}
+			-Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap
+			-Xcc -fmodule-map-file=${CMAKE_SOURCE_DIR}/src/private-frameworks/Settings/shims/module.modulemap
+			-Xcc -I${CMAKE_SOURCE_DIR}/src/private-frameworks/IconServices/include)
+	set(previous)
+	foreach (arch IN ITEMS x86_64 arm64)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
+		add_dependencies(settings_names_${arch} swiftSettings)
+		set(target settings_behaviour_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${settings_behaviour_test_OBJECT})
+		set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C)
+		if (previous)
+			add_dependencies(${target} ${previous}) # they share the Swift object
+		endif()
+		set(previous ${target})
+		set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+		add_dependencies(${target} swiftSettings swiftSwiftUI swiftAppKit swiftFoundation)
+		target_link_libraries(${target} swiftSettings AppKit CoreServices Foundation objc
+			"${swift_dir}/libswiftCore.dylib" "${swift_dir}/libswift_Concurrency.dylib" swiftFoundation swiftAppKit swiftSwiftUI)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+	endforeach()
+endif()
