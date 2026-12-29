@@ -18,7 +18,7 @@ defaults:
   run:
     shell: bash
 
-# Read-only by default; only the build jobs (which publish to the store) write contents.
+# Read-only by default; only the publish job writes contents.
 permissions:
   contents: read
 
@@ -86,8 +86,6 @@ jobs:
     name: Slice x86_64
     needs: [plan, image]
     if: ${{ needs.plan.result == 'success' }}
-    permissions:
-      contents: write
     uses: ./.github/workflows/subrepo-arch.yaml
     with:
       arch: x86_64
@@ -102,8 +100,6 @@ jobs:
     name: Slice arm64
     needs: [plan, image]
     if: ${{ needs.plan.result == 'success' }}
-    permissions:
-      contents: write
     uses: ./.github/workflows/subrepo-arch.yaml
     with:
       arch: arm64
@@ -118,8 +114,6 @@ jobs:
     name: Slice i386
     needs: [plan, image]
     if: ${{ needs.plan.result == 'success' }}
-    permissions:
-      contents: write
     uses: ./.github/workflows/subrepo-arch.yaml
     with:
       arch: i386
@@ -138,8 +132,6 @@ jobs:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.native) }}
-    permissions:
-      contents: write
     uses: ./.github/workflows/subrepo-build.yaml
     with:
       arch: ${{ matrix.arch }}
@@ -151,6 +143,42 @@ jobs:
       publish: ${{ github.event_name == 'push' && (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || vars.SUBREPO_PUBLISH_BRANCHES == 'true') }}
       store-repo: ${{ needs.plan.outputs.store-repo }}
       container: ${{ matrix.arch == 'arm64' && needs.image.outputs.container-arm64 || needs.image.outputs.container }}
+
+  # A job of its own, which nothing waits for: the uploads of a cold run reach the hourly API limit, and waiting for
+  # the reset in a build job kept the layers after it from starting. It stores what was built even if a build failed.
+  publish:
+    name: Publish to the store
+    needs: [plan, x86_64, arm64, i386, native]
+    if: >-
+      ${{ !cancelled() && needs.plan.result == 'success' && github.event_name == 'push' &&
+      (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || vars.SUBREPO_PUBLISH_BRANCHES == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    permissions:
+      contents: write
+    steps:
+    - name: Checkout Darling
+      uses: actions/checkout@v4
+
+    - uses: actions/download-artifact@v4
+      with:
+        name: subrepo-plan
+        path: plan
+
+    # With a pattern, no match is no error: a run whose units were all stored has nothing to publish.
+    - name: Download the units built in this run
+      uses: actions/download-artifact@v4
+      with:
+        pattern: subrepo-built-*
+        path: built
+        merge-multiple: true
+
+    - name: Publish to the store
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        mkdir -p built
+        python3 tools/ci/subrepo_ci.py publish --assets built --plan plan/plan.json --store-repo "${{ needs.plan.outputs.store-repo }}"
 
   collect-native-arm64:
     name: Package darling-core-native (arm64)

@@ -491,6 +491,30 @@ class MakeRoom(unittest.TestCase):
         self.assertEqual(sleeps, [])
 
 
+class Publish(unittest.TestCase):
+    def test_a_release_that_fails_does_not_keep_the_others_from_being_published(self):
+        import unittest.mock
+        with tempfile.TemporaryDirectory() as tmp:
+            for arch in ("arm64", "i386", "x86_64"):
+                os.makedirs(os.path.join(tmp, "built", "libcxx"), exist_ok=True)
+                open(os.path.join(tmp, "built", "libcxx", "libcxx.%s.k.tar.zst" % arch), "w").close()
+            with open(os.path.join(tmp, "plan.json"), "w") as f:
+                json.dump({"entries": []}, f)
+            published = {}
+
+            def publish_release(repo, tag, files, keep):
+                published[tag] = [os.path.basename(f) for f in files]
+                if tag.endswith("arm64"):
+                    sys.exit("full")
+                if tag.endswith("i386"):
+                    raise ci.urllib.error.HTTPError("u", 403, "rate limit exceeded", {}, None)
+            args = argparse.Namespace(units=os.path.join(os.path.dirname(ci.__file__), "units.json"), assets=os.path.join(tmp, "built"), plan=os.path.join(tmp, "plan.json"), store_repo="o/r")
+            with unittest.mock.patch.object(ci, "publish_release", side_effect=publish_release):
+                with self.assertRaisesRegex(SystemExit, "^not published: ci--cli-arm64, ci--cli-i386$"):
+                    ci.cmd_publish(args)
+            self.assertEqual(published, {"ci--cli-" + a: ["libcxx.%s.k.tar.zst" % a] for a in ("arm64", "i386", "x86_64")})
+
+
 class RetryGh(unittest.TestCase):
     def test_timeout_is_retried_and_last_failure_does_not_sleep(self):
         import unittest.mock

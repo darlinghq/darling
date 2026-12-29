@@ -37,8 +37,6 @@ jobs:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(inputs.layers)[0] }}
-    permissions:
-      contents: write
     uses: ./.github/workflows/subrepo-build.yaml
     with:
       arch: ${{ matrix.arch }}
@@ -60,8 +58,6 @@ jobs:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(inputs.layers)[1] }}
-    permissions:
-      contents: write
     uses: ./.github/workflows/subrepo-build.yaml
     with:
       arch: ${{ matrix.arch }}
@@ -83,8 +79,6 @@ jobs:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(inputs.layers)[2] }}
-    permissions:
-      contents: write
     uses: ./.github/workflows/subrepo-build.yaml
     with:
       arch: ${{ matrix.arch }}
@@ -106,8 +100,6 @@ jobs:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(inputs.layers)[3] }}
-    permissions:
-      contents: write
     uses: ./.github/workflows/subrepo-build.yaml
     with:
       arch: ${{ matrix.arch }}
@@ -129,8 +121,6 @@ jobs:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(inputs.layers)[4] }}
-    permissions:
-      contents: write
     uses: ./.github/workflows/subrepo-build.yaml
     with:
       arch: ${{ matrix.arch }}
@@ -152,8 +142,6 @@ jobs:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(inputs.layers)[5] }}
-    permissions:
-      contents: write
     uses: ./.github/workflows/subrepo-build.yaml
     with:
       arch: ${{ matrix.arch }}
