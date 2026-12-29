@@ -1,5 +1,5 @@
 #!/bin/bash
-# Copyright (C) 2026 Lubos Dolezel
+# Copyright (C) 2026 Lê Đình Quốc Hưng @bobbyshop-vui
 #
 # Guest test for links on FAT/exFAT volumes.  Neither filesystem can store a
 # symbolic link; Darling keeps them as Minshall+French "XSym" files that

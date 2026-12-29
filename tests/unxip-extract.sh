@@ -1,5 +1,5 @@
 #!/bin/sh
-# Copyright (C) 2026 Lubos Dolezel
+# Copyright (C) 2026 Lê Đình Quốc Hưng @bobbyshop-vui
 #
 # Guest test for unxip's payload extractor (/usr/libexec/unxip_extract), which
 # reads a cpio stream on stdin and extracts it into the current directory.
