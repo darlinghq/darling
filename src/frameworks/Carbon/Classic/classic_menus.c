@@ -954,7 +954,66 @@ void classic_menu_InsertResMenu(void *h, uint32_t type, int16_t after)
 }
 void classic_menu_InsertMenuItem(void *h, const uint8_t *text, int16_t after) { MENU(h); InsertMenuItem(m, text, (uint16_t)after); }
 void classic_menu_DeleteMenuItem(void *h, int16_t item) { MENU(h); DeleteMenuItem(m, (uint16_t)item); }
-void classic_menu_CalcMenuSize(void *h) { MENU(h); CalcMenuSize(m); }
+
+/* The block of a handle: with 24-bit addressing the master pointer has flag bytes */
+static uint8_t *block_of(const void *h)
+{
+	uint32_t at = classic_get32(h);
+
+	if (menus_env->addr_mask)
+		at &= menus_env->addr_mask;
+	return at != 0 ? cg_host(menus_env, at) : NULL;
+}
+
+/* CalcMenuSize (Inside Macintosh volume I, Menu Manager) computes menuWidth and menuHeight of the menu record its handle holds. A program may hand it a
+   record that no menu of ours stands behind, such as a copy of a 'MENU' resource made with HandToHand: it is sized as a menu with the same title and
+   items, and the two fields are written back. A record that names a definition function of the program's own is left alone.
+   Test: tests/m68k-classic/menusize1. */
+static void size_record(void *h)
+{
+	const uint8_t *rec, *p, *end;
+	int zone = classic_mem_peek() != NULL && classic_mem_peek()->zone != NULL;
+	void *m;
+	int32_t size;
+	uint32_t proc;
+	uint16_t n = 0;
+
+	if (h == NULL || menus_env == NULL || (size = zone ? classic24_GetHandleSize(h) : GetHandleSize(h)) <= CLASSIC_MENUINFO_DATA
+		|| (rec = block_of(h)) == NULL)
+		return;
+	proc = classic_get32(rec + CLASSIC_MENUINFO_PROC);
+	if (proc != 0 && proc != standard_definition())
+		return;
+	rec = block_of(h);  /* loading the definition's resource may have moved the record */
+	end = rec + size;
+	p = rec + CLASSIC_MENUINFO_DATA;
+	if (p + 1 + p[0] > end || (m = NewMenu((int16_t)classic_get16(rec), p)) == NULL)
+		return;
+	/* menuData: the title, then per item its text, icon number, keyboard equivalent, mark and style, and a zero byte after the last one */
+	for (p += 1 + p[0]; p < end && p[0] != 0 && p + 1 + p[0] + 4 <= end; p += 1 + p[0] + 4) {
+		const uint8_t *q = p + 1 + p[0];
+
+		AppendMenu(m, (const uint8_t *)"\001x");  /* the text is set afterwards, so that none of it is read as a metacharacter */
+		SetMenuItemText(m, ++n, p);
+		SetItemCmd(m, n, q[1]);
+		SetItemMark(m, n, q[2]);
+		SetItemStyle(m, n, q[3]);
+	}
+	CalcMenuSize(m);
+	classic_put16(block_of(h) + 2, GetMenuWidth(m));
+	classic_put16(block_of(h) + 4, GetMenuHeight(m));
+	DisposeMenu(m);
+}
+
+void classic_menu_CalcMenuSize(void *h)
+{
+	void *m = menu_of(h);
+
+	if (m != NULL)
+		CalcMenuSize(m);
+	else
+		size_record(h);
+}
 void classic_menu_GetMenuItemText(void *h, int16_t item, uint8_t *text) { MENU(h); GetMenuItemText(m, (uint16_t)item, text); }
 void classic_menu_SetMenuItemText(void *h, int16_t item, const uint8_t *text) { MENU(h); SetMenuItemText(m, (uint16_t)item, text); }
 /* The VAR results of GetItemCmd, GetItemMark and GetItemStyle are words with the value in the low byte: a Pascal CHAR or Style variable,
