@@ -364,7 +364,7 @@
   "pfw-MailCore": {"dirs": ["src/private-frameworks/MailCore"], "deps": ["gui-cluster", "pfw-EmailFoundation"]},
   "pfw-MailService": {"dirs": ["src/private-frameworks/MailService"], "deps": []},
   "pfw-MailSupport": {"dirs": ["src/private-frameworks/MailSupport"], "deps": []},
-  "pfw-MailUI": {"dirs": ["src/private-frameworks/MailUI"], "deps": ["fw-CoreLocation", "gui-cluster", "pfw-EmailCore", "pfw-EmailDaemon", "pfw-EmailFoundation", "pfw-MailSupport", "pfw-OnBoardingKit"]},
+  "pfw-MailUI": {"dirs": ["src/private-frameworks/MailUI"], "deps": ["fw-CoreLocation", "fw-WebKit", "gui-cluster", "pfw-EmailCore", "pfw-EmailDaemon", "pfw-EmailFoundation", "pfw-MailSupport", "pfw-OnBoardingKit"]},
   "pfw-MediaPlaybackCore": {"dirs": ["src/private-frameworks/MediaPlaybackCore"], "deps": ["fw-MediaPlayer"]},
   "pfw-MediaRemote": {"dirs": ["src/private-frameworks/MediaRemote"], "deps": ["pfw-MediaServices", "pfw-ProtocolBuffer"]},
   "pfw-PIP": {"dirs": ["src/private-frameworks/PIP"], "deps": ["gui-cluster"]},

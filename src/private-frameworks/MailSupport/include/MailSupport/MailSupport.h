@@ -150,6 +150,13 @@ MAILSUPPORT_EXPORT @interface MSSiriIntelligenceSettings : NSObject @end
 MAILSUPPORT_EXPORT @interface MSTriageAction : NSObject @end
 MAILSUPPORT_EXPORT @interface MSUserNotificationCenterAnalyticsLogger : NSObject @end
 MAILSUPPORT_EXPORT @interface MSWebKitWebViewConfigurationFactory : NSObject @end
+
+/* The name comes from a message that Mail sends; the result is inferred from the name. */
+@class WKWebViewConfiguration;
+@interface MSWebKitWebViewConfigurationFactory (Configuration)
++ (WKWebViewConfiguration *)commonWebViewConfiguration;
+@end
+
 MAILSUPPORT_EXPORT @interface MSFlagChangeTriageAction : MSTriageAction @end
 MAILSUPPORT_EXPORT @interface MSMoveTriageAction : MSTriageAction @end
 MAILSUPPORT_EXPORT @interface MSRemoveFollowUpTriageAction : MSTriageAction @end

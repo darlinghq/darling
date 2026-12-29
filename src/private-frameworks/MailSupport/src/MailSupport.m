@@ -185,3 +185,12 @@ MAILSUPPORT_FWD_CLASS(MSJunkTriageAction)
 MAILSUPPORT_FWD_CLASS(MSReadTriageAction)
 
 #undef MAILSUPPORT_FWD_CLASS
+
+@implementation MSWebKitWebViewConfigurationFactory (Configuration)
+// Mail makes a WKWebView with the result, and WebKit raises for nil. A new object each time: WKWebView copies it, and Mail
+// changes what it gets. The class is looked up by name so that programs without a web view need not load WebKit.
++ (WKWebViewConfiguration *)commonWebViewConfiguration
+{
+	return [[[NSClassFromString(@"WKWebViewConfiguration") alloc] init] autorelease];
+}
+@end
