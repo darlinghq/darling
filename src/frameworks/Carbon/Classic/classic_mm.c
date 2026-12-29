@@ -159,6 +159,8 @@ enum classic_mm_status classic_mm_collect_args(cfm_rd_read read, void *ctx, uint
    byte, so it is passed as a word with the value in the low-order byte (IM: Operating System Utilities, Trap Manager, the text after Table 8-1; GUESS M6),
    as the generated tables have it: the frame is read as a word and classic_mm_import_args keeps the low byte. */
 enum { PROC_INFO_NEW = 0x30 | 3 << 6 | 3 << 8 | 2 << 10, PROC_INFO_DISPOSE = 3 << 6 };
+/* Boolean (DialogPtr, EventRecord *, INTEGER *), Pascal: a 1-byte result (code 1 at bit 4) and three 4-byte parameters */
+enum { PROC_INFO_STD_FILTER = 0x10 | 3 << 6 | 3 << 8 | 3 << 10 };
 
 /* proc_info is the Pascal procedure information of a call that the import table collects the arguments of; 0 for the ones that read their own */
 static const struct { const char *library, *symbol; uint32_t proc_info; } imports[CLASSIC_MM_APPEARANCE_FIRST] = {
@@ -166,6 +168,7 @@ static const struct { const char *library, *symbol; uint32_t proc_info; } import
 	[CLASSIC_MM_DISPOSE_ROUTINE_DESCRIPTOR] = { "InterfaceLib", "DisposeRoutineDescriptor", PROC_INFO_DISPOSE },
 	[CLASSIC_MM_CALL_UNIVERSAL_PROC] = { "InterfaceLib", "CallUniversalProc", 0 },
 	[CLASSIC_MM_NEW_GESTALT] = { "InterfaceLib", "NewGestalt", 0 },
+	[CLASSIC_MM_STD_FILTER_PROC] = { "InterfaceLib", "StdFilterProc", PROC_INFO_STD_FILTER },
 };
 
 /* The 30 of AppearanceLib are the generated rows (GUESS C109, C124, C125: names, procedure information and frames from

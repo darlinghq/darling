@@ -1212,6 +1212,7 @@ RGB2CMY	darling
 Fix2SmallFract	darling
 SmallFract2Fix	darling
 GetColor	darling
+GetStdFilterProc	darling	the 68k program gets a stub that runs Darling's StdFilterProc (classic_dialogs.c)	fn=classic_GetStdFilterProc ptrs=none
 SetDialogDefaultItem	darling		ptrs=none status=ok
 SetDialogCancelItem	darling		ptrs=none status=ok
 SetDialogTracksCursor	darling		ptrs=none status=ok

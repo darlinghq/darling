@@ -28,6 +28,11 @@ struct classic_glue_env;
 const struct classic_glue_env *classic_windows_env(void);
 /* The Dialog Manager calls that also take a dialog record the program made itself in its window's storage */
 void classic_GetDialogItem(void *dialog, int16_t item, void *type, void *handle, void *box);
+/* GetStdFilterProc: the 68k program gets the address of a stub that the run loop serves with Darling's StdFilterProc, which the program
+   may hand to ModalDialog or call from a filter procedure of its own. The address is set by classic_run. */
+void classic_dialogs_set_std_filter(uint32_t address);
+int16_t classic_GetStdFilterProc(void *proc);
+uint8_t classic_StdFilterProc(void *dialog, void *event, void *hit);
 void classic_UpdateDialog(void *dialog, void *region);
 void classic_SetDialogItem(void *dialog, int16_t number, int16_t type, void *item, void *box, uint32_t raw_item);
 void classic_HideDialogItem(void *dialog, int16_t number);
