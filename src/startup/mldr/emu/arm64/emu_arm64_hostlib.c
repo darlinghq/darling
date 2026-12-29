@@ -227,7 +227,7 @@ uintptr_t emu_arm64_hostlib_intern_string(struct emu_arm64_vm* vm, const char* t
 // visible to the guest), as a native caller does. That needs the guest's layout of every struct it reaches so to be
 // the host's, which ffmpeg_layouts_match checks. A buffer from av_malloc() that the guest hands over to FFmpeg (the
 // extradata of a codec context, the buffer of an I/O context) is then FFmpeg's to free or reallocate, as its
-// documentation has it.
+// documentation has it. For the callbacks the guest sets in them, see lend_functions in emu_arm64_hostcall.c.
 //
 // What the descriptions cannot pass are the va_list and FILE parameters, which are not the same type on both sides
 // (darwin-arm64-skip in ffmpeg.hostlib), and log callbacks, which take a va_list. Those functions have operations of
@@ -576,14 +576,14 @@ static int dispatch_symbol(struct emu_arm64_vm* vm, struct darling_emu_arm64_sta
 {
 	(void)callback;
 	if (!symbol.special) {
-		return emu_arm64_hostcall_invoke(vm, state, symbol.library, symbol.function->type,
+		return emu_arm64_hostcall_invoke(vm, state, symbol.library, symbol.function, symbol.function->type,
 			symbol.library->anns + symbol.function->ann_first, symbol.function->ann_count, symbol.target,
 			fault_address);
 	}
 	switch (symbol.special->op) {
 	case FFMPEG_PRINTF:
-		return emu_arm64_hostcall_invoke(vm, state, symbol.library, symbol.function->type, &symbol.special->variadic, 1,
-			symbol.target, fault_address);
+		return emu_arm64_hostcall_invoke(vm, state, symbol.library, symbol.function, symbol.function->type,
+			&symbol.special->variadic, 1, symbol.target, fault_address);
 	case FFMPEG_VA_LIST:
 		return ffmpeg_va_list_call(vm, state, &symbol, fault_address);
 	case FFMPEG_LOG_CALLBACK:

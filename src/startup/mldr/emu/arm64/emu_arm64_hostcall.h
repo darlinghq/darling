@@ -23,6 +23,7 @@
 
 struct emu_hl_library;
 struct emu_hl_ann;
+struct emu_hl_func;
 struct emu_arm64_vm;
 struct darling_emu_arm64_state;
 
@@ -55,10 +56,11 @@ bool emu_arm64_hostcall_supported(const struct emu_hl_library* lib, uint16_t fn_
 	const struct emu_hl_ann* anns, size_t nanns, const char** reason);
 
 // Calls the host function target, of the function type fn_type of lib, with the arguments of the guest call in
-// state, and puts the result in state. 0, -EFAULT with *fault_address set, or -ENOSYS for a value it cannot pass.
+// state, and puts the result in state. func is the description of the function, or NULL if only its type is known.
+// 0, -EFAULT with *fault_address set, or -ENOSYS for a value it cannot pass.
 int emu_arm64_hostcall_invoke(struct emu_arm64_vm* vm, struct darling_emu_arm64_state* state,
-	const struct emu_hl_library* lib, uint16_t fn_type, const struct emu_hl_ann* anns, size_t nanns,
-	const void* target, uintptr_t* fault_address);
+	const struct emu_hl_library* lib, const struct emu_hl_func* func, uint16_t fn_type, const struct emu_hl_ann* anns,
+	size_t nanns, const void* target, uintptr_t* fault_address);
 
 // The System V x86-64 va_list (the AMD64 psABI, section 3.5.7).
 struct emu_arm64_sysv_va_list {
