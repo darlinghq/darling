@@ -135,7 +135,13 @@ way. It arms breakpoint and watchpoint registers as darlingserver does for
 and the registers in a record of Darling's own. While they are armed, the thread
 runs one instruction at a time and its accesses are compared before each one
 (about 0.05 microseconds per instruction). Memory that system calls read or
-write is not compared, and neither is anything in signal handlers.
+write is not compared, and neither is anything while SIGTRAP is blocked. A signal
+handler starts without the registers; darling-xnu gives them back to the handlers
+of the program. The guest test also runs `LDAXR`/`STLXR` loops and `CASAL`: a loop
+on memory that isn't watched ends as usual, but one whose lock word is watched
+starts again after every hit until the register is disarmed, because the return
+from the exception loses the exclusive state, as `ERET` does on a processor. The
+same goes for a debugger that single-steps every instruction of such a loop.
 
 The probes cover delivery at guest execution boundaries and return from
 handlers. Guest syscall restart behavior under signals and other realtime

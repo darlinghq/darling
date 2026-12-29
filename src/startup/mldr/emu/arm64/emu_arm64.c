@@ -2880,7 +2880,12 @@ static struct darling_emu_arm64_exit run_guest(struct darling_emu_arm64_state* s
 		// PSTATE.SS, which a debugger sets through the signal frame (or a handler finds in it): run one instruction, then
 		// raise SIGTRAP with TRAP_TRACE, as Linux does for a stepped thread.
 		const bool step = state->pstate & DARLING_EMU_ARM64_PSTATE_SS;
+		// A breakpoint or watchpoint could not be reported while SIGTRAP is blocked, and would end the process.
+		const uint32_t held = thread->signals.mask & UINT64_C(1) << (SIGTRAP - 1)
+			? state->pstate & DARLING_EMU_ARM64_PSTATE_DEBUG : 0;
+		state->pstate &= ~held;
 		struct darling_emu_arm64_exit stop = run_cpu(thread->memory.cpu, state);
+		state->pstate |= held;
 		thread->tpidr = state->tpidr;
 		thread->tpidrro = state->tpidrro;
 		if (stop.reason == DARLING_EMU_ARM64_INTERRUPTED)

@@ -52,7 +52,7 @@ static int failed;
 static __attribute__((aligned(64))) volatile u64 area[16], other[8];
 #define watched (&area[8]) // with writable memory below
 static struct { u64 address, pc, value; } hits[32];
-static volatile int count, usr2;
+static volatile int count, usr2, leave_after;
 static struct debug_record wanted;
 
 static void on_usr1(int signum, struct siginfo* info, struct context* uc)
@@ -92,7 +92,9 @@ static void on_trap(int signum, struct siginfo* info, struct context* uc)
 		hits[count].value = watched[0];
 	}
 	count++;
-	uc->pstate = (uc->pstate & ~ARMED) | SS;
+	uc->pstate &= ~ARMED;
+	if (count != leave_after) // then the debugger gives up
+		uc->pstate |= SS;
 }
 
 static void handle(int signum, void* handler)
@@ -153,6 +155,23 @@ __attribute__((noreturn)) void _start(void)
 	// 5: a function; its breakpoint comes before its first instruction
 	CHECK(18, function(1) == 2 && count == 6 && hits[5].address == (u64)function && hits[5].pc == (u64)function);
 	CHECK(19, function(2) == 3 && count == 7);
+
+	// a loop of exclusive accesses to memory that isn't watched comes to its end
+	for (int i = 0; i < 1000; ++i)
+		__asm__ volatile("1: ldaxr %0, [%2]\nadd %0, %0, #1\nstlxr %w1, %0, [%2]\ncbnz %w1, 1b"
+			: "=&r"(value), "=&r"(status) : "r"(&other[0]) : "memory");
+	CHECK(20, count == 7 && other[0] == 1005);
+	// compare and swap of the watched word: one hit, then the step does it
+	u64 seen = 3;
+	__asm__ volatile(".arch_extension lse\ncasal %0, %1, [%2]" : "+r"(seen) : "r"(9l), "r"(&watched[0]) : "memory");
+	CHECK(21, count == 8 && seen == 3 && watched[0] == 9);
+	// A loop of exclusive accesses to the watched word: the return from the exception loses the exclusive state, as on
+	// a processor (ERET clears the local monitor). The store that is stepped over then fails and the loop starts again,
+	// until the register is disarmed.
+	leave_after = count + 5;
+	__asm__ volatile("1: ldaxr %0, [%2]\nadd %0, %0, #1\nstlxr %w1, %0, [%2]\ncbnz %w1, 1b"
+		: "=&r"(value), "=&r"(status) : "r"(&watched[0]) : "memory");
+	CHECK(22, count == 13 && hits[12].value == 9 && watched[0] == 10);
 
 	if (!failed)
 		sc(NR_write, 1, (long)"PASS\n", 5, 0);
