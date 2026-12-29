@@ -38,10 +38,36 @@
     return [cat autorelease];
 }
 
++ (instancetype) categoryWithIdentifier: (NSString *) identifier
+                                actions: (NSArray<UNNotificationAction *> *) actions
+                      intentIdentifiers: (NSArray<NSString *> *) intentIdentifiers
+          hiddenPreviewsBodyPlaceholder: (NSString *) hiddenPreviewsBodyPlaceholder
+                                options: (UNNotificationCategoryOptions) options
+{
+    return [self categoryWithIdentifier: identifier actions: actions intentIdentifiers: intentIdentifiers
+          hiddenPreviewsBodyPlaceholder: hiddenPreviewsBodyPlaceholder categorySummaryFormat: nil options: options];
+}
+
++ (instancetype) categoryWithIdentifier: (NSString *) identifier
+                                actions: (NSArray<UNNotificationAction *> *) actions
+                      intentIdentifiers: (NSArray<NSString *> *) intentIdentifiers
+          hiddenPreviewsBodyPlaceholder: (NSString *) hiddenPreviewsBodyPlaceholder
+                  categorySummaryFormat: (NSString *) categorySummaryFormat
+                                options: (UNNotificationCategoryOptions) options
+{
+    UNNotificationCategory *cat = [self categoryWithIdentifier: identifier actions: actions
+                                             intentIdentifiers: intentIdentifiers options: options];
+    cat->_hiddenPreviewsBodyPlaceholder = [hiddenPreviewsBodyPlaceholder copy];
+    cat->_categorySummaryFormat = [categorySummaryFormat copy];
+    return cat;
+}
+
 - (void) dealloc {
     [_identifier release];
     [_actions release];
     [_intentIdentifiers release];
+    [_hiddenPreviewsBodyPlaceholder release];
+    [_categorySummaryFormat release];
     [super dealloc];
 }
 
@@ -54,6 +80,8 @@
     [coder encodeObject: _actions forKey: @"actions"];
     [coder encodeObject: _intentIdentifiers forKey: @"intentIdentifiers"];
     [coder encodeInteger: _options forKey: @"options"];
+    [coder encodeObject: _hiddenPreviewsBodyPlaceholder forKey: @"hiddenPreviewsBodyPlaceholder"];
+    [coder encodeObject: _categorySummaryFormat forKey: @"categorySummaryFormat"];
 }
 
 - (instancetype) initWithCoder: (NSCoder *) coder {
@@ -63,6 +91,8 @@
         _actions = [[coder decodeObjectOfClasses: [NSSet setWithObjects: [NSArray class], [UNNotificationAction class], nil] forKey: @"actions"] copy];
         _intentIdentifiers = [[coder decodeObjectOfClasses: [NSSet setWithObjects: [NSArray class], [NSString class], nil] forKey: @"intentIdentifiers"] copy];
         _options = [coder decodeIntegerForKey: @"options"];
+        _hiddenPreviewsBodyPlaceholder = [[coder decodeObjectOfClass: [NSString class] forKey: @"hiddenPreviewsBodyPlaceholder"] copy];
+        _categorySummaryFormat = [[coder decodeObjectOfClass: [NSString class] forKey: @"categorySummaryFormat"] copy];
     }
     return self;
 }
@@ -71,5 +101,7 @@
 - (NSArray<UNNotificationAction *> *) actions { return _actions ? _actions : [NSArray array]; }
 - (NSArray<NSString *> *) intentIdentifiers { return _intentIdentifiers ? _intentIdentifiers : [NSArray array]; }
 - (UNNotificationCategoryOptions) options { return _options; }
+- (NSString *) hiddenPreviewsBodyPlaceholder { return _hiddenPreviewsBodyPlaceholder; }
+- (NSString *) categorySummaryFormat { return _categorySummaryFormat; }
 
 @end

@@ -80,7 +80,7 @@ static DPSetting *Identity(NSString *key, NSString *title, NSString *help, NSStr
     if (creator == nil) {
         DPSetting *s = Choice(@"ClassicScreenDepth", kClassic, DPScopeUser,
             NSLocalizedString(@"Screen depth for classic programs", nil),
-            NSLocalizedString(@"The colours of the screen of a classic Mac OS program. Automatic gives a 68K program 256 colours if it has colour resources, and black and white if it has none; a PowerPC program keeps the display's depth. The program's own setting below wins over this one.", nil),
+            NSLocalizedString(@"The colours of the screen of a classic Mac OS program. Automatic gives a 68K program 256 colours if it has colour resources, and black and white if it has none; a PowerPC program keeps the display's depth. A program that switched the colours itself gets them again with Automatic. The program's own setting below wins over this one.", nil),
             NSLocalizedString(@"Automatic", nil), depths, titles);
         s.defaultTitle = NSLocalizedString(@"Automatic", nil);
         return s;
@@ -90,6 +90,17 @@ static DPSetting *Identity(NSString *key, NSString *title, NSString *help, NSStr
         [@[ @"auto" ] arrayByAddingObjectsFromArray:depths],
         [@[ NSLocalizedString(@"Automatic", nil) ] arrayByAddingObjectsFromArray:titles]);
     s.defaultTitle = NSLocalizedString(@"Same as for all programs", nil);
+    return s;
+}
+
+// The depth that a classic program switched to itself, which the launcher remembers for its next
+// launch (classic_screen.h). The user can only see and forget it.
++ (DPSetting *)classicRememberedDepthForCreator:(NSString *)creator
+{
+    DPSetting *depths = [self classicDepthSettingForCreator:nil title:nil];
+    DPSetting *s = Choice([@"ClassicRememberedDepth." stringByAppendingString:creator], kClassic, DPScopeUser,
+        NSLocalizedString(@"Remembered colours", nil), nil, nil, depths.choices, depths.choiceTitles);
+    s.defaultTitle = NSLocalizedString(@"None", nil);
     return s;
 }
 

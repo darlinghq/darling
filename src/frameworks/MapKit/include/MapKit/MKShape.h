@@ -17,8 +17,29 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#ifndef _MKShape_H_
+#define _MKShape_H_
 
-@interface MKShape : NSObject
+#import <Foundation/Foundation.h>
+#import <MapKit/MKAnnotation.h>
+#import <MapKit/MKGeometry.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+@interface MKShape : NSObject <MKAnnotation>
+{
+@private
+    NSString *_title;
+    NSString *_subtitle;
+}
+
+// Implemented by the subclasses.
+@property (nonatomic, readonly) CLLocationCoordinate2D coordinate;
+@property (nonatomic, copy, nullable) NSString *title;
+@property (nonatomic, copy, nullable) NSString *subtitle;
 
 @end
+
+NS_ASSUME_NONNULL_END
+
+#endif

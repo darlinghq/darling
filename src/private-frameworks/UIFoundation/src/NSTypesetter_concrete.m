@@ -18,8 +18,11 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 // Original - Christopher Lloyd <cjwl@objc.net>
+#import <UIFoundation/UIFoundationGraphicsContext.h>
 #import "UIFoundation-ExtraIvars.h"
 #import "NSTypesetter_concrete.h"
+#import "NSGlyphSequence.h"
+#import "NSLayoutManager-Private.h"
 #import <AppKit/NSAttributedString.h>
 #import <AppKit/NSColor.h>
 #import <AppKit/NSImage.h>
@@ -35,12 +38,20 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
 #import "NSBidiHelper.h"
 
+@interface NSLayoutManager (DarlingBidi)
+- (NSPoint) _fragmentLocationForGlyphAtIndex: (NSUInteger) glyphIndex;
+@end
+#import "NSTextAttachment-Private.h"
+
 @interface NSLayoutManager (private)
 - (void) _rollbackLatestFragment;
 @end
 
 @interface NSTypesetter_concrete (forward)
 - (void) _updateBidiLevelsForRange: (NSRange) range;
+- (uint8_t) _bidiBaseLevelOfParagraph: (NSRange) paragraph;
+- (CGFloat) _spaceWidthAtCharacterIndex: (NSUInteger) characterIndex;
+- (BOOL) _spaceBetweenFragment: (NSRange) left andFragment: (NSRange) right lineEnd: (NSUInteger) lineEnd;
 @end
 
 // Text with no font attribute uses the fallback font AppKit provides. Without
@@ -236,6 +247,113 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
 
 #define DEBUG_TYPESETTER 0
 
+// The height that the paragraph style gives a line of this natural height. As observed on macOS 26 (black-box), the maximum wins
+// over the minimum, and a multiple that is not positive counts as none.
+- (CGFloat) _lineHeightForNaturalHeight: (CGFloat) height {
+    NSParagraphStyle *style = UIF_EXTRA_NSTypesetter(self)->_currentParagraphStyle;
+    if ([style lineHeightMultiple] > 0)
+        height *= [style lineHeightMultiple];
+    height = MAX(height, [style minimumLineHeight]);
+    return [style maximumLineHeight] > 0 ? MIN(height, [style maximumLineHeight]) : height;
+}
+
+// How far the glyphs of a fragment are raised above the baseline of their line, and the room that they need above and below it.
+// As observed on macOS 26 (black-box), the origin of an attachment is raised by its bounds too.
+- (CGFloat) _raiseOfGlyphs: (NSRange) range above: (CGFloat *) above below: (CGFloat *) below {
+    NSDictionary *attributes = [UIF_EXTRA_NSTypesetter(self)->_attributedString attributesAtIndex: range.location
+                                                                                  effectiveRange: NULL];
+    NSLayoutManager *layoutManager = UIF_EXTRA_NSTypesetter(self)->_layoutManager;
+    NSTypesetter *target = _targetTypesetter != nil ? _targetTypesetter : self;
+    CGFloat raise = [target _raiseForAttributes: attributes inLayoutManager: layoutManager];
+    NSTextAttachment *attachment = [attributes objectForKey: NSAttachmentAttributeName];
+    if ([UIF_EXTRA_NSTypesetter(self)->_string characterAtIndex: range.location] != NSAttachmentCharacter)
+        attachment = nil;
+
+    *above = *below = 0;
+    if (attachment == nil || [layoutManager _attachmentLinesHaveFontRoom]) {
+        NSDictionary *metrics = [layoutManager _lineMetricsAttributesAtIndex: range.location] ?: attributes;
+        NSFont *font = [target substituteFontForFont: NSFontAttributeInDictionary(metrics)];
+        *above = _fontAscender;
+        CGFloat height = _fontDefaultLineHeight;
+        if (font != _font) {
+            *above = NSLineBaselineOffsetForFont(font);
+            height = ceilf([layoutManager _lineHeightForFont: font]);
+        }
+        *below = height - *above;
+    }
+    if (attachment == nil) {
+        *above += MAX(raise, 0);
+        *below += MAX(-raise, 0);
+        return raise;
+    }
+
+    id<NSTextAttachmentCell> cell = [attachment attachmentCell];
+    CGRect bounds;
+    if (!NSTextAttachmentLayoutBounds(attachment, cell, attributes, range.location, &bounds)) {
+        bounds.origin = NSPointToCGPoint([cell cellBaselineOffset]);
+        bounds.size = NSSizeToCGSize([cell cellSize]);
+    }
+    *above = MAX(*above, CGRectGetMaxY(bounds) + MAX(raise, 0));
+    *below = MAX(*below, MAX(-raise, 0) - bounds.origin.y);
+    return raise + bounds.origin.y;
+}
+
+// Whether a space is between two fragments that are next to each other on a line, left first. A space that ends a fragment
+// is on its right when the text reads left to right, on its left when it reads right to left. The space that ends the line
+// is not between words, wherever the reordering put it.
+- (BOOL) _spaceBetweenFragment: (NSRange) left andFragment: (NSRange) right lineEnd: (NSUInteger) lineEnd {
+    NSString *string = UIF_EXTRA_NSTypesetter(self)->_string;
+    BOOL leftIsRightToLeft = _bidiLevels != NULL && (_bidiLevels[left.location] & 1);
+    BOOL rightIsRightToLeft = _bidiLevels != NULL && (_bidiLevels[right.location] & 1);
+    return (!leftIsRightToLeft && NSMaxRange(left) != lineEnd && [string characterAtIndex: NSMaxRange(left) - 1] == ' ') ||
+           (rightIsRightToLeft && NSMaxRange(right) != lineEnd && [string characterAtIndex: NSMaxRange(right) - 1] == ' ');
+}
+
+- (void) _addHeightOfGlyphs: (NSRange) range {
+    // The newline after other glyphs adds nothing, whatever its font.
+    if ((_maxAscender != 0 || _maxDescender != 0) && range.length == 1 &&
+        [[NSCharacterSet newlineCharacterSet]
+                characterIsMember: [UIF_EXTRA_NSTypesetter(self)->_string characterAtIndex: range.location]])
+        return;
+    CGFloat above, below;
+    [self _raiseOfGlyphs: range above: &above below: &below];
+    _maxAscender = MAX(_maxAscender, above);
+    _maxDescender = MAX(_maxDescender, below);
+}
+
+// The part of a line, already without its padding, that the indents of the paragraph leave for text. As observed on macOS 26
+// (black-box), indents are measured from the end of the padding, on the leading side of the paragraph, a head indent that is
+// not positive counts as none, and where the indents leave no room the line starts at the tail indent with one character.
+- (NSRect) _rectByIndentingRect: (NSRect) rect firstLine: (BOOL) firstLine {
+    NSParagraphStyle *style = UIF_EXTRA_NSTypesetter(self)->_currentParagraphStyle;
+    CGFloat head = MAX(firstLine ? [style firstLineHeadIndent] : [style headIndent], 0), tail = [style tailIndent];
+    if (head == 0 && tail == 0)
+        return rect;
+    CGFloat end = tail > 0 ? MIN(tail, rect.size.width) : MAX(rect.size.width + tail, 0);
+    CGFloat start = MIN(head, end);
+    // A container does not return a line without a width.
+    CGFloat width = MAX(end - start, 0.01);
+    // Like the alignment, the direction moves nothing in a container without a width.
+    if (_containerSize.width > 0 && resolvedWritingDirection(style, _currentParagraphBidiLevel) == NSWritingDirectionRightToLeft)
+        start = rect.size.width - start - width;
+    return NSMakeRect(rect.origin.x + start, rect.origin.y, width, rect.size.height);
+}
+
+// Then an empty line follows, whether or not the last character also ends a paragraph.
+- (BOOL) _textEndsWithLineBreak {
+    NSString *string = UIF_EXTRA_NSTypesetter(self)->_string;
+    NSUInteger length = [string length];
+    return length > 0 && [[NSCharacterSet newlineCharacterSet] characterIsMember: [string characterAtIndex: length - 1]];
+}
+
+// Whether the character is in the terminator of its paragraph, as NSString delimits paragraphs. A line separator ends
+// its line only, so the spacing after a paragraph does not follow it.
+static BOOL endsParagraph(NSString *string, NSUInteger characterIndex) {
+    NSUInteger contentsEnd;
+    [string getParagraphStart: NULL end: NULL contentsEnd: &contentsEnd forRange: NSMakeRange(characterIndex, 0)];
+    return characterIndex >= contentsEnd;
+}
+
 - (void) _scanLineFragmentForProposedRect: (NSRect) proposedRect
                               remainingRect: (NSRectPointer) remainingRect
 {
@@ -250,7 +368,7 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
 
     _scanRect = proposedRect;
 
-    CGFloat fragmentHeight = _fontDefaultLineHeight;
+    CGFloat fragmentHeight = [self _lineHeightForNaturalHeight: _fontDefaultLineHeight];
     CGFloat wantedHeight = MAX(proposedRect.size.height, fragmentHeight);
     _scanRect.size.height = wantedHeight;
 
@@ -297,6 +415,9 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
         if ([_glyphRangesInLine count] == 0) {
             _scanRect.origin.x += _container.lineFragmentPadding;
             _scanRect.size.width -= 2 * _container.lineFragmentPadding;
+            if (_scanRect.size.width > 0)
+                _scanRect = [self _rectByIndentingRect: _scanRect
+                                             firstLine: _nextGlyphLocation == _paragraphGlyphRange.location];
             _fullLineRect = _scanRect;
 #if DEBUG_GETLINEFRAGMENTRECT
             NSLog(@"_fullLineRect.size.width: %f", _fullLineRect.size.width);
@@ -401,7 +522,15 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
             _wordWrapScanRect = _scanRect;
         }
 
-        if (character == NSAttachmentCharacter) {
+        _UIFGlyphSequence *sequence =
+                [UIF_EXTRA_NSTypesetter(self)->_layoutManager _glyphSequenceAtCharacterIndex: glyphIndex];
+        if (sequence != nil) {
+            // The first character takes the room of the sequence, the others none.
+            glyphAdvance = glyphIndex == sequence->_range.location
+                    ? _UIFKernedAdvance(_kerning, sequence->_width) : 0;
+            glyphMaxWidth = 0;
+            _previousGlyph = NSNullGlyph;
+        } else if (character == NSAttachmentCharacter) {
 
 #if DEBUG_GETLINEFRAGMENTRECT
             NSLog(@"found an attachment char");
@@ -410,17 +539,22 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
             NSTextAttachment *attachment =
                     [_attributes objectForKey: NSAttachmentAttributeName];
             id<NSTextAttachmentCell> cell = [attachment attachmentCell];
-            NSSize size = [cell cellSize];
+            NSSize size;
+            CGRect bounds;
+            if (NSTextAttachmentLayoutBounds(attachment, cell, _attributes, glyphIndex, &bounds)) {
+                size = NSMakeSize(bounds.size.width, bounds.size.height);
+            } else {
+                size = [cell cellSize];
+            }
 
             [self setAttachmentSize: size forGlyphRange: NSMakeRange(glyphIndex, 1)];
-            fragmentHeight = size.height;
-            /* An attachment has no glyph, so it must reserve its own width. Taking the font's
-             * null-glyph advance here left the run a few points wide while the attachment cell
-             * painted its full width over whatever followed (measured: a 24pt attachment reserved
-             * ~8pt and overprinted the next glyph). glyphMaxWidth already carried size.width for
-             * the wrapping tests, but only glyphAdvance moves the pen. */
-            glyphAdvance = size.width;
-            glyphMaxWidth = size.width;
+            /* An attachment has no glyph, so it must reserve its own width, after
+             * the advance of the glyph before it. The wrapping tests add both
+             * widths, so the maximum width must not count it again. */
+            glyphAdvance = _positionOfGlyph(_font, @selector(positionOfGlyph:precededByGlyph:isNominal:),
+                                            NSNullGlyph, _previousGlyph, &isNominal)
+                                   .x + size.width;
+            glyphMaxWidth = 0;
             _previousGlyph = NSNullGlyph;
         } else {
             if (glyph == NSControlGlyph) {
@@ -452,13 +586,16 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
 #if DEBUG_GETLINEFRAGMENTRECT
                     NSLog(@"action: NSTypesetterHorizontalTabAction");
 #endif
-                    CGFloat x = _scanRect.origin.x + fragmentWidth;
+                    // Tab stops are measured from where text without an indent starts, after the line fragment padding
+                    // (black-box observation on macOS 26; test: uifoundation_hit_test_tabs).
+                    CGFloat margin = _container.lineFragmentPadding;
+                    CGFloat x = _scanRect.origin.x + fragmentWidth - margin;
                     NSTextTab *tab =
                             [target textTabForGlyphLocation: x
                                            writingDirection:
                                                    [UIF_EXTRA_NSTypesetter(self)->_currentParagraphStyle
                                                            baseWritingDirection]
-                                                maxLocation: NSMaxX(_scanRect)];
+                                                maxLocation: NSMaxX(_scanRect) - margin];
                     CGFloat nextx;
 
                     if (tab != nil)
@@ -501,9 +638,10 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
                 break;
             }
 
-            glyphAdvance = _positionOfGlyph(_font, @selector(positionOfGlyph:precededByGlyph:isNominal:),
-                                            glyph, _previousGlyph, &isNominal)
-                                   .x;
+            glyphAdvance = _UIFKernedAdvance(
+                    _kerning, _positionOfGlyph(_font, @selector(positionOfGlyph:precededByGlyph:isNominal:), glyph,
+                                               _kerning.pairs ? _previousGlyph : NSNullGlyph, &isNominal)
+                                      .x);
             if (!isNominal && fragmentRange.length > 1) {
 #if DEBUG_GETLINEFRAGMENTRECT
                 NSLog(@"found special kerning pair");
@@ -536,11 +674,11 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
                           _scanRect.size.width);
 #endif
                     if (wordWrapWidth > 0) {
-                        // Break the line at previously found wrap location
+                        // Break the line at previously found wrap location, which is after the space
                         _lineRange.length =
                                 NSMaxRange(wordWrapRange) - _lineRange.location;
                         fragmentRange = wordWrapRange;
-                        fragmentWidth = wordWrapWidth;
+                        fragmentWidth = wordWrapWidth + [self _spaceWidthAtCharacterIndex: NSMaxRange(wordWrapRange) - 1];
                         _previousGlyph = wordWrapPreviousGlyph;
                         wordWrapWidth = _wordWrapWidth = 0;
                     } else {
@@ -569,9 +707,13 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
                                         break;
                                     }
                                 } while ([_glyphRangesInLine count]);
+                                _maxAscender = _maxDescender = 0;
+                                for (NSInteger i = 0; i < [_glyphRangesInLine count]; i++)
+                                    [self _addHeightOfGlyphs: [_glyphRangesInLine rangeAtIndex: i]];
                                 _scanRect = _wordWrapScanRect;
                                 fragmentRange = _wordWrapRange;
-                                fragmentWidth = _wordWrapWidth;
+                                fragmentWidth = _wordWrapWidth +
+                                                [self _spaceWidthAtCharacterIndex: NSMaxRange(_wordWrapRange) - 1];
                                 _previousGlyph = _wordWrapPreviousGlyph;
                                 wordWrapWidth = _wordWrapWidth = 0;
                             } else {
@@ -658,8 +800,8 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
 #if DEBUG_GETLINEFRAGMENTRECT
             NSLog(@"exiting fragment");
 #endif
+            // The width is that of the glyphs that stay.
             _previousGlyph = NSNullGlyph;
-            fragmentWidth += glyphAdvance;
             break;
         }
         _previousGlyph = glyph;
@@ -690,7 +832,11 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
 
             NSInteger nextChar =
                     _characterCache[glyphIndex - _glyphCacheRange.location];
-            if ([[NSCharacterSet newlineCharacterSet]
+            // The line goes on to the line feed after a carriage return.
+            NSString *string = UIF_EXTRA_NSTypesetter(self)->_string;
+            BOOL beforeLineFeed = nextChar == 0x0d && glyphIndex + 1 < [string length] &&
+                    [string characterAtIndex: glyphIndex + 1] == 0x0a;
+            if (!beforeLineFeed && [[NSCharacterSet newlineCharacterSet]
                         characterIsMember: nextChar]) {
 #if DEBUG_GETLINEFRAGMENTRECT
                 NSLog(@"and at the end of the line...");
@@ -718,7 +864,10 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
                 // Break because of full justification
             }
         }
-        CGFloat height = MAX(_scanRect.size.height, fragmentHeight);
+        [self _addHeightOfGlyphs: fragmentRange];
+        // A line of nothing but an attachment without a size still is a line.
+        CGFloat naturalHeight = _maxAscender + _maxDescender;
+        CGFloat height = _lineHeight = [self _lineHeightForNaturalHeight: naturalHeight > 0 ? naturalHeight : _fontDefaultLineHeight];
         if (_scanRect.size.height != height) {
 #if DEBUG_GETLINEFRAGMENTRECT
             NSLog(@"_scanRect height changed");
@@ -741,7 +890,6 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
             NSLog(@"setting the fragment");
 #endif
             [_glyphRangesInLine addRange: fragmentRange];
-            _maxAscender = MAX(_maxAscender, _fontAscender);
             [UIF_EXTRA_NSTypesetter(self)->_layoutManager setTextContainer: _container
                                forGlyphRange: fragmentRange];
             fragmentRect = _scanRect;
@@ -749,7 +897,7 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
             [UIF_EXTRA_NSTypesetter(self)->_layoutManager setLineFragmentRect: _scanRect
                                   forGlyphRange: fragmentRange
                                        usedRect: fragmentRect];
-            [UIF_EXTRA_NSTypesetter(self)->_layoutManager setLocation: _scanRect.origin
+            [UIF_EXTRA_NSTypesetter(self)->_layoutManager setLocation: NSZeroPoint
                     forStartOfGlyphRange: fragmentRange];
         } else {
 #if DEBUG_GETLINEFRAGMENTRECT
@@ -758,6 +906,9 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
             // Can't fit any more text
             return;
         }
+    } else if ([_glyphRangesInLine count] > 0) {
+        // The whole fragment goes to the next line: this one stays as high as it was.
+        _scanRect.size.height = proposedRect.size.height;
     }
 
     CGFloat finalY = _scanRect.origin.y;
@@ -785,11 +936,12 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
                 psb = [target paragraphSpacingBeforeGlyphAtIndex: lineStartGlyph
                                   withProposedLineFragmentRect: baseLineRect];
             }
-            if (!endOfString || _paragraphBreak) {
+            if (!endOfString || [self _textEndsWithLineBreak]) {
                 ls = [target lineSpacingAfterGlyphAtIndex: lineLastGlyph
                              withProposedLineFragmentRect: baseLineRect];
             }
-            if (_paragraphBreak) {
+            if (_paragraphBreak && endsParagraph(UIF_EXTRA_NSTypesetter(self)->_string,
+                        characterIndexForLayoutGlyph(UIF_EXTRA_NSTypesetter(self)->_layoutManager, lineLastGlyph))) {
                 psa = [target paragraphSpacingAfterGlyphAtIndex: lineLastGlyph
                                    withProposedLineFragmentRect: baseLineRect];
             }
@@ -814,25 +966,53 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
         CGFloat usedH = baseH + ls;
         CGFloat dx = finalRect.origin.x - _lineInitialRect.origin.x;
 
-        // First, we need to reorder the fragments according to the bidi algo
-        if (_bidiLevels && count > 1) {
+        // First, we need to reorder the fragments according to the bidi algo. A line that is left to right from end
+        // to end stays as it was laid out.
+        BOOL ordered = NO;
+        for (NSInteger i = 0; _bidiLevels && i < count; ++i) {
+            ordered = ordered || _bidiLevels[[_glyphRangesInLine rangeAtIndex: i].location] != 0;
+        }
+        BOOL spacesHangLeft = NO;
+        if (ordered) {
 #if DEBUG_GETLINEFRAGMENTRECT
             NSLog(@"reordering fragments for bidi");
 #endif
             uint8_t levels[count];
             NSUInteger indexes[count];
+            // The levels now that the line is known: its final whitespace takes the paragraph's level.
+            NSUInteger lineStart = [_glyphRangesInLine rangeAtIndex: 0].location;
+            NSRange line = NSMakeRange(lineStart,
+                    NSMaxRange([_glyphRangesInLine rangeAtIndex: count - 1]) - lineStart);
+            unichar *text = malloc(line.length * sizeof(unichar));
+            uint8_t *resolved = malloc(line.length);
+            [UIF_EXTRA_NSTypesetter(self)->_string getCharacters: text range: line];
+            memcpy(resolved, _bidiLevels + line.location, line.length);
+            NSBidiHelperResolveLine(_currentParagraphBidiLevel, text, resolved, line.length);
             for (NSInteger i = 0; i < count; ++i) {
-                NSRange range = [_glyphRangesInLine rangeAtIndex: i];
-                levels[i] = _bidiLevels[range.location];
+                levels[i] = resolved[[_glyphRangesInLine rangeAtIndex: i].location - line.location];
                 indexes[i] = i;
             }
-            NSInteger baseLevel = _currentParagraphBidiLevel;
-            NSBidiHelperProcessLine(baseLevel, indexes, NULL, levels, NO,
-                                    count);
+            NSBidiHelperReorder(indexes, NULL, levels, count);
+
+            // In a right-to-left paragraph the spaces that end the line hang to its left. Where they are part of a
+            // left-to-right fragment that is displayed last, they are at the right end of the line instead, and hang
+            // there like those of a left-to-right paragraph.
+            spacesHangLeft = _currentParagraphBidiLevel == 1 &&
+                    !(indexes[count - 1] == count - 1 && !(levels[count - 1] & 1));
+            CGFloat hang = 0;
+            for (NSUInteger i = line.length; spacesHangLeft && i > 0; i--) {
+                if (text[i - 1] == ' ')
+                    hang += [self _spaceWidthAtCharacterIndex: line.location + i - 1];
+                else if (![[NSCharacterSet newlineCharacterSet] characterIsMember: text[i - 1]])
+                    break;
+            }
+            free(text);
+            free(resolved);
 
             NSRange range = [_glyphRangesInLine rangeAtIndex: 0];
             NSPoint currentLocation =
-                    [UIF_EXTRA_NSTypesetter(self)->_layoutManager locationForGlyphAtIndex: range.location];
+                    [UIF_EXTRA_NSTypesetter(self)->_layoutManager _fragmentLocationForGlyphAtIndex: range.location];
+            currentLocation.x -= hang;
             for (NSInteger i = 0; i < count; ++i) {
                 NSInteger idx = indexes[i];
                 NSRange range = [_glyphRangesInLine rangeAtIndex: idx];
@@ -840,8 +1020,6 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
                 NSLog(@"reordering fragment range: %@",
                       NSStringFromRange(range));
 #endif
-                NSPoint location = [UIF_EXTRA_NSTypesetter(self)->_layoutManager
-                        locationForGlyphAtIndex: range.location];
                 NSRect usedRect = [UIF_EXTRA_NSTypesetter(self)->_layoutManager
                         lineFragmentUsedRectForGlyphAtIndex: range.location
                                              effectiveRange: NULL];
@@ -849,11 +1027,10 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
                         lineFragmentRectForGlyphAtIndex: range.location
                                          effectiveRange: NULL];
                 usedRect.origin = currentLocation;
-                rect.origin = currentLocation;
                 [UIF_EXTRA_NSTypesetter(self)->_layoutManager setLineFragmentRect: rect
                                       forGlyphRange: range
                                            usedRect: usedRect];
-                [UIF_EXTRA_NSTypesetter(self)->_layoutManager setLocation: currentLocation
+                [UIF_EXTRA_NSTypesetter(self)->_layoutManager setLocation: NSMakePoint(currentLocation.x - NSMinX(rect), 0)
                         forStartOfGlyphRange: range];
                 currentLocation.x += usedRect.size.width;
             }
@@ -868,7 +1045,30 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
             }
         }
 
-        if (_alignment != NSLeftTextAlignment) {
+        NSUInteger lineEnd = 0;
+        for (NSInteger i = 0; i < count; ++i)
+            lineEnd = MAX(lineEnd, NSMaxRange([_glyphRangesInLine rangeAtIndex: i]));
+
+        // A line can end with a line break that has a fragment of its own, as one of the other direction.
+        BOOL lastLine = endOfString || endOfLine ||
+                (lineEnd > 0 && [[NSCharacterSet newlineCharacterSet] characterIsMember:
+                        [UIF_EXTRA_NSTypesetter(self)->_string characterAtIndex:
+                                characterIndexForLayoutGlyph(UIF_EXTRA_NSTypesetter(self)->_layoutManager,
+                                        lineEnd - 1)]]);
+
+        // The last line of a justified paragraph has the natural alignment: right only where the paragraph sets the
+        // right-to-left writing direction (macOS 26.7.3).
+        NSTextAlignment alignment = _alignment;
+        if (alignment == NSJustifiedTextAlignment && lastLine &&
+                [UIF_EXTRA_NSTypesetter(self)->_currentParagraphStyle baseWritingDirection] ==
+                        NSWritingDirectionRightToLeft &&
+                ![UIF_EXTRA_NSTypesetter(self)->_layoutManager _naturalAlignmentIsLeft]) {
+            alignment = NSRightTextAlignment;
+        }
+
+        // Nothing to align within when the container sets no width: the text
+        // starts at its left edge (macOS 26.7.3).
+        if (alignment != NSLeftTextAlignment && _containerSize.width > 0) {
 #if DEBUG_GETLINEFRAGMENTRECT
             NSLog(@"adjusting for non-left alignment");
 #endif
@@ -885,22 +1085,20 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
                 totalUsedWidth = NSMaxX(usedRect);
 
                 // The spaces that a wrapped line ends with are not part of what is aligned.
-                if (!endOfString && !endOfLine) {
-                    NSUInteger trailingSpaces = 0;
+                if (!endOfString && !endOfLine && !spacesHangLeft) {
                     for (NSUInteger glyph = NSMaxRange(range); glyph > range.location; glyph--) {
                         if (!NSLocationInRange(glyph - 1, _glyphCacheRange))
                             loadGlyphAndCharacterCacheForLocation(self, glyph - 1);
                         if (_characterCache[glyph - 1 - _glyphCacheRange.location] != ' ')
                             break;
-                        trailingSpaces++;
+                        totalUsedWidth -= [self _spaceWidthAtCharacterIndex: glyph - 1];
                     }
-                    totalUsedWidth -= trailingSpaces * _whitespaceAdvancement;
                 }
             }
 
             // Calc the delta to apply to the origins so the alignment is
             // respected
-            switch (_alignment) {
+            switch (alignment) {
             case NSRightTextAlignment:
 #if DEBUG_GETLINEFRAGMENTRECT
                 NSLog(@"NSRightTextAlignment");
@@ -919,20 +1117,13 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
 #if DEBUG_GETLINEFRAGMENTRECT
                 NSLog(@"NSJustifiedTextAlignment");
 #endif
-                if (!endOfString && !endOfLine) {
+                if (!lastLine) {
                     NSInteger blankCount = 0;
                     // Find the number of fragments ending with a ' '
                     for (i = 1; i < count; i++) {
-                        NSRange range = [_glyphRangesInLine rangeAtIndex: i];
-                        if (!NSLocationInRange(range.location,
-                                               _glyphCacheRange))
-                            loadGlyphAndCharacterCacheForLocation(
-                                    self, range.location - 1);
-
-                        int character =
-                                _characterCache[range.location - 1 -
-                                                _glyphCacheRange.location];
-                        if (character == ' ') {
+                        if ([self _spaceBetweenFragment: [_glyphRangesInLine rangeAtIndex: i - 1]
+                                            andFragment: [_glyphRangesInLine rangeAtIndex: i]
+                                                lineEnd: lineEnd]) {
                             blankCount++;
                         }
                     }
@@ -957,17 +1148,13 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
             NSLog(@"adjusting glyph range: %@", NSStringFromRange(range));
 #endif
 
-            NSRect backRect = [UIF_EXTRA_NSTypesetter(self)->_layoutManager
-                    lineFragmentRectForGlyphAtIndex: range.location
-                                     effectiveRange: NULL];
             NSRect usedRect = [UIF_EXTRA_NSTypesetter(self)->_layoutManager
                     lineFragmentUsedRectForGlyphAtIndex: range.location
                                          effectiveRange: NULL];
             NSPoint location =
-                    [UIF_EXTRA_NSTypesetter(self)->_layoutManager locationForGlyphAtIndex: range.location];
+                    [UIF_EXTRA_NSTypesetter(self)->_layoutManager _fragmentLocationForGlyphAtIndex: range.location];
 
 #if DEBUG_GETLINEFRAGMENTRECT
-            NSLog(@"   backRect: %@", NSStringFromRect(backRect));
             NSLog(@"   usedRect: %@", NSStringFromRect(usedRect));
             NSLog(@"   location: %@", NSStringFromPoint(location));
 #endif
@@ -975,39 +1162,27 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
             usedRect.origin.x += dx;
             usedRect.origin.y = usedY;
             usedRect.size.height = usedH;
-            backRect.origin.x += dx;
-            backRect.origin.y = finalY;
-            backRect.size.height = totalH;
             location.x += dx;
-            location.y = usedY + _maxAscender;
+            CGFloat above, below;
+            // Room that the paragraph style adds or takes is above the glyphs.
+            location.y = usedY + _lineHeight - _maxDescender - [self _raiseOfGlyphs: range above: &above below: &below];
             // The line fragment padding is part of the line: the used rect
-            // covers it on both ends of the line, around the glyphs. The
-            // fragment rect itself is widened below, once its final extent
-            // is known.
+            // covers it on both ends of the line, around the glyphs.
             CGFloat padding = _container.lineFragmentPadding;
             if (i == 0) {
                 usedRect.origin.x -= padding;
                 usedRect.size.width += padding;
-                backRect.origin.x -= padding;
-                backRect.size.width += padding;
             }
             if (i + 1 == count) {
                 usedRect.size.width += padding;
-                backRect.size.width += padding;
             }
-            if (_alignment == NSJustifiedTextAlignment) {
+            if (alignment == NSJustifiedTextAlignment) {
 #if DEBUG_GETLINEFRAGMENTRECT
                 NSLog(@"    NSJustifiedTextAlignment");
 #endif
                 if (i > 0) {
-                    if (!NSLocationInRange(range.location, _glyphCacheRange))
-                        loadGlyphAndCharacterCacheForLocation(
-                                self, range.location - 1);
-
-                    NSInteger character =
-                            _characterCache[range.location - 1 -
-                                            _glyphCacheRange.location];
-                    if (character == ' ') {
+                    if ([self _spaceBetweenFragment: [_glyphRangesInLine rangeAtIndex: i - 1] andFragment: range
+                                            lineEnd: lineEnd]) {
                         // Add some more pixels from here
                         blankCount++;
                     }
@@ -1017,55 +1192,19 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
 #endif
                     usedRect.origin.x += alignmentDelta * blankCount;
                     location.x += alignmentDelta * blankCount;
-                    if (i + 1 == count) {
-                        // Adjust the last rect
-#if DEBUG_GETLINEFRAGMENTRECT
-                        NSLog(@"    adjusting last backRect by delta: %f",
-                              alignmentDelta * blankCount);
-#endif
-                        backRect.origin.x += alignmentDelta * blankCount;
-                        backRect.size.width -= alignmentDelta * blankCount;
-                    }
                 }
             } else {
-                if (i == 0) {
-                    // Grow the first rect to it contains the white space added
-                    // for justification
-#if DEBUG_GETLINEFRAGMENTRECT
-                    NSLog(@"    growing first rect to contain white space: %f",
-                          alignmentDelta);
-#endif
-                    backRect.size.width += alignmentDelta;
-                }
                 usedRect.origin.x += alignmentDelta;
                 location.x += alignmentDelta;
-                if (i + 1 == count) {
-                    // Adjust the last rect
-#if DEBUG_GETLINEFRAGMENTRECT
-                    NSLog(@"    adjusting last rect by delta: %f",
-                          alignmentDelta);
-#endif
-                    backRect.origin.x += alignmentDelta;
-                    backRect.size.width -= alignmentDelta;
-                }
             }
-            if (i + 1 < count) {
-#if DEBUG_GETLINEFRAGMENTRECT
-                NSLog(@"setting fragment rect");
-#endif
-                [UIF_EXTRA_NSTypesetter(self)->_layoutManager setLineFragmentRect: usedRect
-                                      forGlyphRange: range
-                                           usedRect: usedRect];
-            } else {
-                // Last rect
-#if DEBUG_GETLINEFRAGMENTRECT
-                NSLog(@"setting last fragment rect");
-#endif
-                [UIF_EXTRA_NSTypesetter(self)->_layoutManager setLineFragmentRect: backRect
-                                      forGlyphRange: range
-                                           usedRect: usedRect];
-            }
-            [UIF_EXTRA_NSTypesetter(self)->_layoutManager setLocation: location forStartOfGlyphRange: range];
+            // Every part of a line has the rect of the whole line, with its spacing.
+            NSRect line = NSMakeRect(NSMinX(finalRect), finalY, NSWidth(finalRect), totalH);
+            [UIF_EXTRA_NSTypesetter(self)->_layoutManager setLineFragmentRect: line
+                                  forGlyphRange: range
+                                       usedRect: usedRect];
+            // location is from the top left of the container, the layout manager takes it from that of the line.
+            [UIF_EXTRA_NSTypesetter(self)->_layoutManager setLocation: NSMakePoint(location.x - NSMinX(line), location.y - NSMinY(line))
+                    forStartOfGlyphRange: range];
         }
         // Some cleaning after we're done with the current line
         [_glyphRangesInLine removeAllRanges];
@@ -1083,7 +1222,7 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
         _scanRect.origin.y = finalY + totalH;
         _scanRect.size.width = 1e7; // That's what Cocoa is sending
         _scanRect.size.height = 0;
-        _maxAscender = 0;
+        _maxAscender = _maxDescender = 0;
 #if DEBUG_GETLINEFRAGMENTRECT
         NSLog(@"advanced to next line, set _scanRect to: %@",
               NSStringFromRect(_scanRect));
@@ -1106,6 +1245,18 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
 
     NSRect remainingRect = NSZeroRect;
     [self _scanLineFragmentForProposedRect: _scanRect remainingRect: &remainingRect];
+}
+
+// The width of a space with its own font and kerning: the current ones can be those of the word that did not fit after it.
+- (CGFloat) _spaceWidthAtCharacterIndex: (NSUInteger) characterIndex {
+    NSDictionary *attributes = [UIF_EXTRA_NSTypesetter(self)->_attributedString attributesAtIndex: characterIndex
+                                                                                   effectiveRange: NULL];
+    NSTypesetter *target = _targetTypesetter != nil ? _targetTypesetter : self;
+    NSFont *font = [target substituteFontForFont: NSFontAttributeInDictionary(attributes)];
+    unichar space = ' ';
+    NSGlyph glyph = NSNullGlyph;
+    [font getGlyphs: &glyph forCharacters: &space length: 1];
+    return [font advancementForGlyph: glyph].width + _UIFKerningForAttributes(attributes).spacing;
 }
 
 - (void) fetchAttributes {
@@ -1131,39 +1282,32 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
     _currentBidiLevel = 0;
 
     if (_bidiLevels) {
-        // Let's process the line - that's mostly resolving blanks and check if
-        // we have a direction switch
-        NSRange lineRange = [UIF_EXTRA_NSTypesetter(self)->_string lineRangeForRange: _lineRange];
-        NSRange range;
-        range.location = _lineRange.location;
-        range.length = NSMaxRange(lineRange) - range.location;
-
-        unichar text[range.length];
-        uint8_t levels[range.length];
-        for (NSInteger i = 0; i < range.length; ++i) {
-            levels[i] = _bidiLevels[range.location + i];
-        }
-        [UIF_EXTRA_NSTypesetter(self)->_string getCharacters: text range: range];
-
-        // Resolve the bidi level for the whitespace in this line [we should
-        // save the current bidi level at the start of the line and use it]
-        NSBidiHelperProcessLine(_currentParagraphBidiLevel, NULL, text, levels,
-                                NO, range.length);
-
-        // We'll create a new fragment everytime the bidi level switches
-        // direction
-        _currentBidiLevel = levels[characterIndex - range.location];
-
-        NSInteger max = MIN(NSMaxRange(range), NSMaxRange(_attributesRange));
-
-        for (NSInteger i = characterIndex + 1; i < max; ++i) {
-            if ((levels[i - range.location] & 1) != (_currentBidiLevel & 1)) {
-                _attributesRange.length = i - _attributesRange.location;
-                break;
+        // We'll create a new fragment everytime the bidi level switches direction, and whitespace at another level
+        // than the paragraph's gets one of its own: where a line is wrapped after it, it takes the paragraph's level
+        // and is displayed at the end of the line. A fragment does not go past its paragraph.
+        NSString *string = UIF_EXTRA_NSTypesetter(self)->_string;
+        NSCharacterSet *whitespace = [NSCharacterSet whitespaceCharacterSet];
+        NSCharacterSet *newlines = [NSCharacterSet newlineCharacterSet];
+        _currentBidiLevel = _bidiLevels[characterIndex];
+        unichar previous = [string characterAtIndex: characterIndex];
+        BOOL apart = _currentBidiLevel != _currentParagraphBidiLevel && [whitespace characterIsMember: previous];
+        NSUInteger max = NSMaxRange(_attributesRange);
+        for (NSUInteger i = characterIndex + 1; i < max && ![newlines characterIsMember: previous]; ++i) {
+            previous = [string characterAtIndex: i];
+            BOOL nextApart = _bidiLevels[i] != _currentParagraphBidiLevel && [whitespace characterIsMember: previous];
+            if (_bidiLevels[i] != _currentBidiLevel || nextApart != apart) {
+                max = i;
             }
         }
+        if ([newlines characterIsMember: previous]) {
+            NSUInteger end = NSMaxRange([string lineRangeForRange: NSMakeRange(characterIndex, 0)]);
+            max = MIN(max, end);
+        }
+        _attributesRange.length = max - _attributesRange.location;
     }
     _attributesGlyphRange = _attributesRange; // FIX
+
+    _kerning = _UIFKerningForAttributes(_attributes);
 
     NSTypesetter *target = _targetTypesetter != nil ? _targetTypesetter : self;
     nextFont = [target substituteFontForFont: NSFontAttributeInDictionary(_attributes)];
@@ -1173,8 +1317,8 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
 #endif
         _previousGlyph = NSNullGlyph;
         _font = nextFont;
-        _fontAscender = ceilf([_font ascender]);
-        _fontDefaultLineHeight = ceilf([_font defaultLineHeightForFont]);
+        _fontAscender = NSLineBaselineOffsetForFont(_font);
+        _fontDefaultLineHeight = ceilf([UIF_EXTRA_NSTypesetter(self)->_layoutManager _lineHeightForFont: _font]);
         _positionOfGlyph = (void *) [_font
                 methodForSelector: @selector(positionOfGlyph:
                                              precededByGlyph:isNominal:)];
@@ -1198,20 +1342,23 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
                 UIF_EXTRA_NSTypesetter(self)->_currentParagraphStyle;
     }
     _alignment = [UIF_EXTRA_NSTypesetter(self)->_currentParagraphStyle alignment];
-    _currentParagraphBidiLevel = 0;
-    if (_bidiLevels) {
+    // 2 is no paragraph level: none has been found yet.
+    if (!_bidiLevels) {
+        _currentParagraphBidiLevel = 0;
+    } else if (_currentParagraphBidiLevel > 1 || characterIndex == 0 ||
+               [[NSCharacterSet newlineCharacterSet] characterIsMember:
+                       [UIF_EXTRA_NSTypesetter(self)->_string characterAtIndex: characterIndex - 1]]) {
         NSRange paragraphRange = [UIF_EXTRA_NSTypesetter(self)->_string
                 paragraphRangeForRange: NSMakeRange(characterIndex, 0)];
-        _currentParagraphBidiLevel = _bidiLevels[paragraphRange.location];
+        _currentParagraphBidiLevel = [self _bidiBaseLevelOfParagraph: paragraphRange];
     }
     if (_alignment == NSNaturalTextAlignment) {
-        _alignment = NSLeftTextAlignment;
-        if (_currentParagraphBidiLevel & 1) {
-#if DEBUG_FETCHATTRIBUTES
-            NSLog(@"switching to right text alignment for bidi");
-#endif
-            _alignment = NSRightTextAlignment;
-        }
+        // Natural alignment follows the paragraph's writing direction only when it is set: a natural one aligns left
+        // whatever the text is (observed on macOS 26.7.3 with a left-to-right application).
+        _alignment = [UIF_EXTRA_NSTypesetter(self)->_currentParagraphStyle baseWritingDirection] ==
+                        NSWritingDirectionRightToLeft &&
+                ![UIF_EXTRA_NSTypesetter(self)->_layoutManager _naturalAlignmentIsLeft] ?
+                NSRightTextAlignment : NSLeftTextAlignment;
     }
     if ([UIF_EXTRA_NSTypesetter(self)->_currentParagraphStyle horizontalAlignment] == 1) {
         // Trailing: the end of the paragraph direction, which is explicit or, when natural, that of
@@ -1260,7 +1407,7 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
     glyphIndex = MIN(glyphIndex, length);
     NSUInteger stopGlyph = MIN(endGlyphIndex, length);
     _currentBidiLevel = 0;
-    _currentParagraphBidiLevel = 0;
+    _currentParagraphBidiLevel = 2;
     [self _updateBidiLevelsForRange: NSMakeRange(glyphIndex, MAX(stopGlyph, glyphIndex) - glyphIndex)];
 
     _nextGlyphLocation = glyphIndex;
@@ -1285,7 +1432,7 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
     }
     _scanRect.size.width = 1e7; // That's what Cocoa is sending
     _scanRect.size.height = 0;
-    _maxAscender = 0;
+    _maxAscender = _maxDescender = 0;
     _wordWrapWidth = 0;
     NSUInteger lines = 0;
     while (_nextGlyphLocation < _numberOfGlyphs) {
@@ -1336,8 +1483,8 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
         NSLog(@"_font is nil - defaulting to font: %@", _font);
 #endif
 
-        _fontAscender = ceilf([_font ascender]);
-        _fontDefaultLineHeight = ceilf([_font defaultLineHeightForFont]);
+        _fontAscender = NSLineBaselineOffsetForFont(_font);
+        _fontDefaultLineHeight = ceilf([UIF_EXTRA_NSTypesetter(self)->_layoutManager _lineHeightForFont: _font]);
         _positionOfGlyph = (void *) [_font
                 methodForSelector: @selector(positionOfGlyph:
                                              precededByGlyph:isNominal:)];
@@ -1347,21 +1494,11 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
 
     // The extra line fragment goes after the last line, so only a layout that reached the end of the text sets it.
     if (_nextGlyphLocation >= _numberOfGlyphs) {
-        if (((_paragraphBreak && _nextGlyphLocation >= _numberOfGlyphs) ||
-             _numberOfGlyphs == 0)) {
+        if (_numberOfGlyphs == 0 || [self _textEndsWithLineBreak]) {
             NSRect remainingRect; // Ignored for now
             _scanRect.size.height =
                     MAX(_scanRect.size.height, _fontDefaultLineHeight);
-            if (UIF_EXTRA_NSTypesetter(self)->_currentParagraphStyle) {
-                if (UIF_EXTRA_NSTypesetter(self)->_currentParagraphStyle.maximumLineHeight != 0) {
-                    _scanRect.size.height =
-                            MIN(_scanRect.size.height,
-                                UIF_EXTRA_NSTypesetter(self)->_currentParagraphStyle.maximumLineHeight);
-                }
-                _scanRect.size.height =
-                        MAX(_scanRect.size.height,
-                            UIF_EXTRA_NSTypesetter(self)->_currentParagraphStyle.minimumLineHeight);
-            }
+            _scanRect.size.height = [self _lineHeightForNaturalHeight: _scanRect.size.height];
             NSUInteger extraCharIndex = [UIF_EXTRA_NSTypesetter(self)->_string length];
             NSWritingDirection dir = resolvedWritingDirection(UIF_EXTRA_NSTypesetter(self)->_currentParagraphStyle,
                                                               _currentParagraphBidiLevel);
@@ -1370,16 +1507,29 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
                                                         atIndex: extraCharIndex
                                                writingDirection: dir
                                                   remainingRect: &remainingRect];
-            NSRect usedRect = _scanRect;
-            usedRect.origin.x += _container.lineFragmentPadding;
-            usedRect.size.width = 10;
+            // The insertion point goes where text would start.
+            NSRect usedRect = NSInsetRect(_scanRect, _container.lineFragmentPadding, 0);
+            if (UIF_EXTRA_NSTypesetter(self)->_currentParagraphStyle) {
+                BOOL firstLine = _numberOfGlyphs == 0 ||
+                        [target actionForControlCharacterAtIndex: extraCharIndex - 1] != NSTypesetterLineBreakAction;
+                usedRect = [self _rectByIndentingRect: usedRect firstLine: firstLine];
+                if (_containerSize.width > 0 && _alignment == NSRightTextAlignment)
+                    usedRect.origin.x = NSMaxX(usedRect);
+                else if (_containerSize.width > 0 && _alignment == NSCenterTextAlignment)
+                    usedRect.origin.x = NSMidX(usedRect);
+            }
+            // Like the used rect of a line, this one covers the padding on both sides of the insertion point.
+            usedRect.origin.x -= _container.lineFragmentPadding;
+            usedRect.size.width = 2 * _container.lineFragmentPadding;
             [UIF_EXTRA_NSTypesetter(self)->_layoutManager setExtraLineFragmentRect: _scanRect
                                             usedRect: usedRect
                                        textContainer: _container];
         } else {
+            // QUIRK: without an extra line fragment its container is nil too. Not documented. Evidence: black-box
+            // observation on macOS 26.7.3 (tier 2). Test: tests/src/uifoundation_layoutmanager_extra_line_fragment.m
             [UIF_EXTRA_NSTypesetter(self)->_layoutManager setExtraLineFragmentRect: NSZeroRect
                                             usedRect: NSZeroRect
-                                       textContainer: _container];
+                                       textContainer: nil];
         }
     }
 }
@@ -1496,9 +1646,22 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
     }
 }
 
-- (BOOL) _hasPerGlyphData
+- (void) _movePerGlyphDataFromIndex: (NSUInteger) glyphIndex by: (NSInteger) delta
 {
-    return _bidiLevels != NULL;
+    if (_bidiLevels == NULL || delta == 0 || glyphIndex >= _bidiLevelsCapacity) {
+        return;
+    }
+    NSUInteger moved = _bidiLevelsCapacity - glyphIndex;
+    if (delta > 0) {
+        _bidiLevels = (uint8_t *) NSZoneRealloc([self zone], _bidiLevels, _bidiLevelsCapacity + delta);
+        memmove(_bidiLevels + glyphIndex + delta, _bidiLevels + glyphIndex, moved);
+        bzero(_bidiLevels + glyphIndex, delta);
+        _bidiLevelsCapacity += delta;
+    } else {
+        // glyphIndex + delta is not before the edit, which the caller lays out again
+        memmove(_bidiLevels + glyphIndex + delta, _bidiLevels + glyphIndex, moved);
+        bzero(_bidiLevels + _bidiLevelsCapacity + delta, -delta);
+    }
 }
 
 - (void) insertGlyphs: (const NSGlyph *) glyphs
@@ -1603,9 +1766,10 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
         // Anything new is left-to-right by default
         bzero(_bidiLevels, _bidiLevelsCapacity);
     }
-    if (_bidiLevelsCapacity < NSMaxRange(glyphRange)) {
+    NSUInteger needed = MAX(NSMaxRange(glyphRange), [UIF_EXTRA_NSTypesetter(self)->_attributedString length]);
+    if (_bidiLevelsCapacity < needed) {
         NSInteger newBidiLevelsCapacity =
-                MAX(_bidiLevelsCapacity * 2, NSMaxRange(glyphRange));
+                MAX(_bidiLevelsCapacity * 2, needed);
         _bidiLevels = (uint8_t *) NSZoneRealloc([self zone], _bidiLevels,
                                                 newBidiLevelsCapacity *
                                                         sizeof(uint8_t));
@@ -1618,27 +1782,50 @@ static void loadGlyphAndCharacterCacheForLocation(NSTypesetter_concrete *self,
            glyphRange.length * sizeof(uint8_t));
 }
 
+- (NSWritingDirection) _baseWritingDirectionOfParagraph: (NSRange) paragraph {
+    NSParagraphStyle *style = [[self attributedString] attribute: NSParagraphStyleAttributeName
+                                                         atIndex: paragraph.location
+                                                  effectiveRange: NULL];
+    return style != nil ? [style baseWritingDirection] : NSWritingDirectionNatural;
+}
+
+- (uint8_t) _bidiBaseLevelOfParagraph: (NSRange) paragraph {
+    unichar *buffer = malloc(paragraph.length * sizeof(unichar));
+    [[[self attributedString] string] getCharacters: buffer range: paragraph];
+    uint8_t level = NSBidiHelperBaseLevel(buffer, paragraph.length,
+                                          [self _baseWritingDirectionOfParagraph: paragraph]);
+    free(buffer);
+    return level;
+}
+
 - (void) _updateBidiLevelsForRange: (NSRange) range {
 #if DEBUG_TYPESETTER
     NSLog(@"_updateBidiLevelsForRange: %@", NSStringFromRange(range));
 #endif
-    if (NSBidiHelperBidiInfoAvailable()) {
-        NSString *string = [[self attributedString] string];
-        range = [string paragraphRangeForRange: range];
-        if (range.length == 0) {
-            return;
-        }
-        uint8_t *bidiLevels = malloc(range.length * sizeof(uint8_t));
-        unichar *buffer = malloc(range.length * sizeof(unichar));
-        [string getCharacters: buffer range: range];
-
-        NSInteger level = -1;
-        NSBidiHelperParagraph(&level, buffer, bidiLevels, range.length);
-        free(buffer);
-
-        [self setBidiLevels: bidiLevels forGlyphRange: range];
-
-        free(bidiLevels);
+    NSString *string = [[self attributedString] string];
+    range = [string paragraphRangeForRange: range];
+    if (range.length == 0) {
+        return;
     }
+    uint8_t *bidiLevels = calloc(range.length, sizeof(uint8_t));
+    unichar *buffer = malloc(range.length * sizeof(unichar));
+    [string getCharacters: buffer range: range];
+
+    for (NSUInteger start = range.location; start < NSMaxRange(range);) {
+        NSRange paragraph = [string paragraphRangeForRange: NSMakeRange(start, 0)];
+        const unichar *text = buffer + (start - range.location);
+        NSWritingDirection direction = [self _baseWritingDirectionOfParagraph: paragraph];
+        // Left-to-right text stays without levels.
+        if (direction == NSWritingDirectionRightToLeft || NSBidiHelperNeedsBidi(text, paragraph.length)) {
+            NSBidiHelperParagraph(NSBidiHelperBaseLevel(text, paragraph.length, direction), text,
+                                  bidiLevels + (start - range.location), paragraph.length);
+        }
+        start = NSMaxRange(paragraph);
+    }
+    free(buffer);
+
+    [self setBidiLevels: bidiLevels forGlyphRange: range];
+
+    free(bidiLevels);
 }
 @end

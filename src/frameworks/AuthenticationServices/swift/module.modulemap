@@ -1,0 +1,5 @@
+// The Objective-C declarations that the Swift half of AuthenticationServices builds on, as its underlying Clang module.
+module AuthenticationServices {
+    header "AuthenticationServicesSwiftShim.h"
+    export *
+}

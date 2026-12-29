@@ -36,6 +36,8 @@
 #pragma once
 #import <UIKit/UIControl.h>
 #import <UIKit/UIColor.h>
+#import <UIKit/UILabel.h>
+#import <UIKit/UIImageView.h>
 #import <Foundation/NSDictionary.h>
 
 typedef NS_ENUM(NSInteger, UIButtonType) {
@@ -51,7 +53,7 @@ typedef NS_ENUM(NSInteger, UIButtonType) {
 
 NS_ASSUME_NONNULL_BEGIN
 
-// Data model only: titles and title colors per state; there is no label, drawing or layout.
+// Titles, title colors and images per state, shown by a title label and an image view.
 @interface UIButton : UIControl {
 @package
 	UIButtonType _uiButtonType;
@@ -64,6 +66,13 @@ NS_ASSUME_NONNULL_BEGIN
 - (nullable NSString *)titleForState:(UIControlState)state;
 - (void)setTitleColor:(nullable UIColor *)color forState:(UIControlState)state;
 - (nullable UIColor *)titleColorForState:(UIControlState)state;
+- (void)setImage:(nullable UIImage *)image forState:(UIControlState)state;
+- (nullable UIImage *)imageForState:(UIControlState)state;
+@property(nullable, nonatomic, readonly) NSString *currentTitle;
+@property(nonatomic, readonly) UIColor *currentTitleColor;
+@property(nullable, nonatomic, readonly) UIImage *currentImage;
+@property(nullable, nonatomic, readonly, strong) UILabel *titleLabel;
+@property(nullable, nonatomic, readonly, strong) UIImageView *imageView;
 @end
 
 NS_ASSUME_NONNULL_END

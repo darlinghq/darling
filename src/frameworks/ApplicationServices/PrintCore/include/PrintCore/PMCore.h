@@ -63,7 +63,11 @@ OSStatus PMSessionCreatePageFormatList(PMPrintSession printSession, PMPrinter pr
 CFStringRef PMPrinterGetName(PMPrinter printer);
 CFStringRef PMPrinterGetID(PMPrinter printer);
 Boolean PMPrinterIsDefault(PMPrinter printer);
+OSStatus PMPrinterCopyPrinterUUID(PMPrinter printer, CFStringRef* uuid);
 OSStatus PMPrinterGetPaperList(PMPrinter printer, CFArrayRef* paperList);
+#ifndef __LP64__
+OSStatus PMPrinterGetPrinterResolution(PMPrinter printer, PMTag tag, PMResolution* res);
+#endif
 
 // Papers
 OSStatus PMPaperCreateCustom(PMPrinter printer, CFStringRef customPaperID, CFStringRef customPaperName, double width, double height, const PMPaperMargins* margins, PMPaper* paperP);
@@ -91,6 +95,10 @@ OSStatus PMGetOrientation(PMPageFormat pageFormat, PMOrientation* orientation);
 OSStatus PMSetOrientation(PMPageFormat pageFormat, PMOrientation orientation, Boolean lock);
 OSStatus PMGetScale(PMPageFormat pageFormat, double* scale);
 OSStatus PMSetScale(PMPageFormat pageFormat, double scale);
+#ifndef __LP64__
+OSStatus PMSetResolution(PMPageFormat pageFormat, const PMResolution* res);
+OSStatus PMGetResolution(PMPageFormat pageFormat, PMResolution* res);
+#endif
 OSStatus PMSetPageFormatExtendedData(PMPageFormat pageFormat, OSType dataID, UInt32 size, void* extendedData);
 OSStatus PMGetPageFormatExtendedData(PMPageFormat pageFormat, OSType dataID, UInt32* size, void* extendedData);
 OSStatus PMPageFormatCreateDataRepresentation(PMPageFormat pageFormat, CFDataRef* data, PMDataFormat format);
@@ -124,6 +132,9 @@ OSStatus PMSetDuplex(PMPrintSettings printSettings, PMDuplexMode duplexSetting);
 OSStatus PMPrintSettingsGetJobName(PMPrintSettings printSettings, CFStringRef* name);
 OSStatus PMPrintSettingsSetJobName(PMPrintSettings printSettings, CFStringRef name);
 OSStatus PMSetJobNameCFString(PMPrintSettings printSettings, CFStringRef name);
+#ifndef __LP64__
+OSStatus PMSetJobName(PMPrintSettings printSettings, StringPtr name);
+#endif
 OSStatus PMPrintSettingsSetValue(PMPrintSettings printSettings, CFStringRef key, CFTypeRef value, Boolean locked);
 OSStatus PMPrintSettingsGetValue(PMPrintSettings printSettings, CFStringRef key, CFTypeRef* value);
 OSStatus PMSetPrintSettingsExtendedData(PMPrintSettings printSettings, OSType dataID, UInt32 size, void* extendedData);

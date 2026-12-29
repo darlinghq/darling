@@ -21,18 +21,24 @@
  * built on the public Movie Toolbox, QuickDraw and Toolbox calls: a bar with
  * a play/pause button and a time slider. Editing, badges, step buttons and
  * the speaker button are not implemented. Like the Movie Toolbox it serves,
- * it is not thread-safe. */
+ * it is not thread-safe.
+ *
+ * As on Mac OS, a movie controller is a component of type 'play': a program
+ * finds and opens it with the Component Manager (or calls
+ * NewMovieController, which does), and the MC functions are its requests. */
 
 #include <QuickTime/QuickTime.h>
 
 #if !__LP64__
 
+#include <CarbonCore/Components.h>
 #include <CarbonCore/MacErrors.h>
 #include <CarbonCore/MacMemory.h>
 #include <CarbonCore/OSUtils.h>
 #include <HIToolbox/MacWindows.h>
 #include <stdint.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "qt_controller.h"
 
@@ -42,7 +48,7 @@ static struct qt_controller *lookup(MovieController mc)
 {
     struct qt_controller *c = controllers;
 
-    while (c && (MovieController)c != mc)
+    while (c && c->instance != mc)
         c = c->next;
     return c;
 }
@@ -79,6 +85,40 @@ static void layout(struct qt_controller *c, const Rect *r, SInt32 flags)
     } else {
         split_rect(r, &c->movie_area, &c->bar);
     }
+}
+
+/* The movie's own size, before the controller moves or scales it. */
+static void measure_movie(struct qt_controller *c)
+{
+    Rect box;
+
+    SetRect(&box, 0, 0, 0, 0);
+    if (live_movie(c))
+        GetMovieBox(c->movie, &box);
+    c->movie_width = box.right - box.left;
+    c->movie_height = box.bottom - box.top;
+}
+
+/* Where the movie is drawn: it fills the movie area (mcScaleMovieToFit), is
+ * at its top left (mcTopLeftMovie), or is centred in it, at its own size. */
+static void place_movie(struct qt_controller *c)
+{
+    Rect box = c->movie_area;
+
+    if (!live_movie(c) || c->movie_width <= 0 || c->movie_height <= 0 ||
+        !c->attached)
+        return;
+    if (!(c->placement & mcScaleMovieToFit)) {
+        short h = c->movie_area.left, v = c->movie_area.top;
+
+        if (!(c->placement & mcTopLeftMovie)) {
+            h += (c->movie_area.right - h - c->movie_width) / 2;
+            v += (c->movie_area.bottom - v - c->movie_height) / 2;
+        }
+        SetRect(&box, h, v, h + c->movie_width, v + c->movie_height);
+    }
+    SetMovieBox(c->movie, &box);
+    UpdateMovie(c->movie);
 }
 
 static void bounds_of(const struct qt_controller *c, Rect *r)
@@ -201,6 +241,9 @@ static void refresh(struct qt_controller *c)
         draw(c);
 }
 
+static ComponentResult do_action(MovieController mc, short action,
+                                 void *params);
+
 /* Let the movie run, and handle the end of it. */
 static void service(struct qt_controller *c)
 {
@@ -217,7 +260,21 @@ static void service(struct qt_controller *c)
                 SetMovieTimeValue(movie,
                                   rate > 0 ? 0 : GetMovieDuration(movie));
             } else {
-                SetMovieRate(movie, 0);
+                /* QUIRK: a movie that reaches its end is stopped by the
+                 * controller sending itself mcActionPlay with rate 0, which
+                 * the application's action filter sees first. The
+                 * QuickTime documentation does not say so. Evidence:
+                 * black-box observation of a filter around MCIdle on Mac OS
+                 * X 10.14.4 (tier 2). A 68k program waits for this action to
+                 * leave its movie. Tests: quicktime_movie_controller (the end
+                 * of the movie), tests/m68k-classic/qtplay1. */
+                MovieController mc = c->instance;
+
+                do_action(mc, mcActionPlay, (void *)0);
+                /* The filter may have disposed of the controller. */
+                c = lookup(mc);
+                if (!c)
+                    return;
             }
         }
     }
@@ -284,6 +341,8 @@ static ComponentResult perform(struct qt_controller *c, short action,
         service(c);
         return noErr;
     case mcActionDraw:
+        if (movie)
+            UpdateMovie(movie);
         draw(c);
         return noErr;
     case mcActionActivate:
@@ -316,16 +375,47 @@ static ComponentResult perform(struct qt_controller *c, short action,
     case mcActionSetFlags:
         c->flags = (SInt32)(intptr_t)params;
         return noErr;
+    case mcActionSetUseBadge:
+        /* No badge is drawn; the setting is kept for the caller. */
+        c->use_badge = (uintptr_t)params != 0;
+        return noErr;
+    case mcActionSetPlayEveryFrame:
+        c->play_every_frame = (uintptr_t)params != 0;
+        return noErr;
+    case mcActionSetSelectionBegin:
+        if (!params)
+            return paramErr;
+        c->selection_begin = *(const TimeRecord *)params;
+        c->selection_duration = c->selection_begin;
+        c->selection_duration.value.hi = 0;
+        c->selection_duration.value.lo = 0;
+        return noErr;
+    case mcActionSetSelectionDuration:
+        if (!params)
+            return paramErr;
+        c->selection_duration = *(const TimeRecord *)params;
+        return noErr;
+    case mcActionGetSelectionBegin:
+    case mcActionGetSelectionDuration:
+        if (!params)
+            return paramErr;
+        *(TimeRecord *)params = action == mcActionGetSelectionBegin ?
+            c->selection_begin : c->selection_duration;
+        return noErr;
     case mcActionGetLooping:
     case mcActionGetLoopIsPalindrome:
     case mcActionGetKeysEnabled:
     case mcActionGetPlaySelection:
+    case mcActionGetUseBadge:
+    case mcActionGetPlayEveryFrame:
         if (!params)
             return paramErr;
         *(Boolean *)params =
             action == mcActionGetLooping ? c->looping :
             action == mcActionGetLoopIsPalindrome ? c->palindrome :
             action == mcActionGetKeysEnabled ? c->keys_enabled :
+            action == mcActionGetUseBadge ? c->use_badge :
+            action == mcActionGetPlayEveryFrame ? c->play_every_frame :
             c->play_selection;
         return noErr;
     case mcActionGetFlags:
@@ -362,9 +452,8 @@ static ComponentResult perform(struct qt_controller *c, short action,
         step(movie, (long)(intptr_t)params);
         break;
     case mcActionSetVolume:
-        if (!params)
-            return paramErr;
-        SetMovieVolume(movie, *(const short *)params);
+        /* The parameter is the volume itself, not its address. */
+        SetMovieVolume(movie, (short)(intptr_t)params);
         break;
     case mcActionGetVolume:
         if (!params)
@@ -404,6 +493,17 @@ static ComponentResult do_action(MovieController mc, short action,
     return perform(c, action, params);
 }
 
+#if !__LP64__
+ComponentResult MCSetClip(MovieController mc, RgnHandle theClip,
+                          RgnHandle movieClip)
+{
+    if (!lookup(mc))
+        return badComponentInstance;
+    /* Only removing the clipping is supported: nothing is clipped here. */
+    return theClip || movieClip ? badComponentSelector : noErr;
+}
+#endif
+
 ComponentResult MCDoAction(MovieController mc, short action, void *params)
 {
     return do_action(mc, action, params);
@@ -436,42 +536,67 @@ static void use_port(struct qt_controller *c, CGrafPtr port)
     c->stale = true;
 }
 
+static void controller_free(struct qt_controller *c)
+{
+    struct qt_controller **slot = &controllers;
+
+    while (*slot && *slot != c)
+        slot = &(*slot)->next;
+    if (*slot)
+        *slot = c->next;
+    free(c);
+}
+
 MovieController NewMovieController(Movie theMovie, const Rect *movieRect,
                                    SInt32 someFlags)
 {
     struct qt_controller *c;
+    MovieController mc;
     CGrafPtr port = NULL;
 
     if (!movieRect || !theMovie || GetMovieTimeScale(theMovie) <= 0)
         return NULL;
-    c = calloc(1, sizeof(*c));
+    mc = OpenDefaultComponent(MovieControllerComponentType, 0);
+    c = lookup(mc);
     if (!c)
         return NULL;
     c->movie = theMovie;
-    c->attached = true;
-    c->active = true;
     c->visible = (someFlags & mcNotVisible) == 0;
+    c->placement = someFlags;
     layout(c, movieRect, someFlags);
+    measure_movie(c);
     GetMovieGWorld(theMovie, &port, NULL);
     use_port(c, port);
-    c->next = controllers;
-    controllers = c;
+    place_movie(c);
     draw(c);
-    return (MovieController)c;
+    return mc;
 }
 
 void DisposeMovieController(MovieController mc)
 {
-    struct qt_controller **slot = &controllers;
-    struct qt_controller *c;
+    if (lookup(mc))
+        CloseComponent(mc);
+}
 
-    while (*slot && (MovieController)*slot != mc)
-        slot = &(*slot)->next;
-    c = *slot;
+ComponentResult MCNewAttachedController(MovieController mc, Movie theMovie,
+                                        WindowRef movieWindow, Point where)
+{
+    struct qt_controller *c = lookup(mc);
+
     if (!c)
-        return;
-    *slot = c->next;
-    free(c);
+        return badComponentInstance;
+    c->attached = true;
+    return MCSetMovie(mc, theMovie, movieWindow, where);
+}
+
+TimeValue MCGetCurrentTime(MovieController mc, TimeScale *scale)
+{
+    struct qt_controller *c = lookup(mc);
+    Movie movie = c ? live_movie(c) : NULL;
+
+    if (scale)
+        *scale = movie ? GetMovieTimeScale(movie) : 0;
+    return movie ? GetMovieTime(movie, NULL) : 0;
 }
 
 ComponentResult MCSetMovie(MovieController mc, Movie theMovie,
@@ -487,6 +612,7 @@ ComponentResult MCSetMovie(MovieController mc, Movie theMovie,
         return invalidMovie;
     c->movie = theMovie;
     c->stale = true;
+    measure_movie(c);
     if (theMovie) {
         width = c->bar.right - c->bar.left;
         if (width <= 0)
@@ -494,6 +620,7 @@ ComponentResult MCSetMovie(MovieController mc, Movie theMovie,
         movie_natural_rect(theMovie, where, width, &r);
         split_rect(&r, &c->movie_area, &c->bar);
         use_port(c, movieWindow ? GetWindowPort(movieWindow) : NULL);
+        place_movie(c);
     }
     draw(c);
     return noErr;
@@ -675,7 +802,6 @@ static void change_volume(MovieController mc, int delta)
     struct qt_controller *c = lookup(mc);
     Movie movie = c ? live_movie(c) : NULL;
     int volume;
-    short value;
 
     if (!movie)
         return;
@@ -684,8 +810,7 @@ static void change_volume(MovieController mc, int delta)
         volume = 0;
     if (volume > 0x100) /* full volume */
         volume = 0x100;
-    value = (short)volume;
-    do_action(mc, mcActionSetVolume, &value);
+    do_action(mc, mcActionSetVolume, (void *)(intptr_t)volume);
 }
 
 /* Space and Return start and stop the movie, the left and right arrows step
@@ -862,6 +987,7 @@ ComponentResult MCSetControllerBoundsRect(MovieController mc,
     else
         SetRect(&c->bar, bounds->left, bounds->top, bounds->right,
                 bounds->top + qtControllerHeight);
+    place_movie(c);
     moved(c, &old);
     /* The bar has one height. */
     if (bounds->bottom - bounds->top < qtControllerHeight ||
@@ -947,6 +1073,8 @@ ComponentResult MCPositionController(MovieController mc, const Rect *movieRect,
                     controllerRect->right, top + qtControllerHeight);
         }
     }
+    c->placement = someFlags;
+    place_movie(c);
     if (someFlags & mcPositionDontInvalidate)
         draw(c);
     else
@@ -1056,6 +1184,186 @@ ComponentResult MCEnableEditing(MovieController mc, Boolean enabled)
 ComponentResult MCIsEditingEnabled(MovieController mc)
 {
     return lookup(mc) ? 0 : badComponentInstance;
+}
+
+/* The component. */
+
+/* The request codes the component serves, for CallComponentCanDo. */
+static Boolean serves(SInt16 what)
+{
+    switch (what) {
+    case kComponentOpenSelect:
+    case kComponentCloseSelect:
+    case kComponentCanDoSelect:
+    case kComponentVersionSelect:
+    case kMCSetMovieSelect:
+    case kMCRemoveMovieSelect:
+    case kMCGetIndMovieSelect:
+    case kMCIsPlayerEventSelect:
+    case kMCSetActionFilterSelect:
+    case kMCDoActionSelect:
+    case kMCSetControllerAttachedSelect:
+    case kMCIsControllerAttachedSelect:
+    case kMCSetControllerPortSelect:
+    case kMCGetControllerPortSelect:
+    case kMCGetVisibleSelect:
+    case kMCSetVisibleSelect:
+    case kMCGetControllerBoundsRectSelect:
+    case kMCSetControllerBoundsRectSelect:
+    case kMCGetControllerBoundsRgnSelect:
+    case kMCGetWindowRgnSelect:
+    case kMCMovieChangedSelect:
+    case kMCGetCurrentTimeSelect:
+    case kMCNewAttachedControllerSelect:
+    case kMCDrawSelect:
+    case kMCActivateSelect:
+    case kMCIdleSelect:
+    case kMCKeySelect:
+    case kMCClickSelect:
+    case kMCEnableEditingSelect:
+    case kMCIsEditingEnabledSelect:
+#if !__LP64__
+    case kMCSetClipSelect:
+#endif
+    case kMCPositionControllerSelect:
+    case kMCGetControllerInfoSelect:
+    case kMCSetActionFilterWithRefConSelect:
+        return true;
+    default:
+        return false;
+    }
+}
+
+static Point point_argument(long value)
+{
+    Point p;
+
+    memcpy(&p, &value, sizeof(p));
+    return p;
+}
+
+static ComponentResult controller_entry(ComponentParameters *params,
+                                               Handle storage)
+{
+    /* 32-bit ComponentParameters: the arguments last first, then the
+     * instance. */
+    const int count = params->paramSize / (int)sizeof(long);
+    const MovieController mc = (MovieController)params->params[count];
+    long a[4] = { 0 };
+
+    for (int i = 0; i < count && i < 4; i++)
+        a[i] = params->params[count - 1 - i];
+
+    switch (params->what) {
+    case kComponentOpenSelect: {
+        struct qt_controller *c = calloc(1, sizeof(*c));
+
+        if (!c)
+            return memFullErr;
+        c->instance = mc;
+        c->attached = true;
+        c->active = true;
+        c->visible = true;
+        c->next = controllers;
+        controllers = c;
+        SetComponentInstanceStorage(mc, (Handle)c);
+        return noErr;
+    }
+    case kComponentCloseSelect:
+        if (storage && lookup(mc) == (struct qt_controller *)storage)
+            controller_free((struct qt_controller *)storage);
+        return noErr;
+    case kComponentCanDoSelect:
+        /* The request number is in the high half on PowerPC. */
+#ifdef __ppc__
+        return serves((SInt16)(a[0] >> 16));
+#else
+        return serves((SInt16)a[0]);
+#endif
+    case kComponentVersionSelect:
+        return 0x00020001;
+    case kMCSetMovieSelect:
+        return MCSetMovie(mc, (Movie)a[0], (WindowRef)a[1],
+                          point_argument(a[2]));
+    case kMCRemoveMovieSelect:
+        return MCRemoveMovie(mc);
+    case kMCGetIndMovieSelect:
+        return (ComponentResult)MCGetIndMovie(mc, (short)a[0]);
+    case kMCIsPlayerEventSelect:
+        return MCIsPlayerEvent(mc, (const EventRecord *)a[0]);
+    case kMCSetActionFilterSelect:
+        return MCSetActionFilter(mc, (MCActionFilterUPP)a[0]);
+    case kMCDoActionSelect:
+        return MCDoAction(mc, (short)a[0], (void *)a[1]);
+    case kMCSetControllerAttachedSelect:
+        return MCSetControllerAttached(mc, (Boolean)a[0]);
+    case kMCIsControllerAttachedSelect:
+        return MCIsControllerAttached(mc);
+    case kMCSetControllerPortSelect:
+        return MCSetControllerPort(mc, (CGrafPtr)a[0]);
+    case kMCGetControllerPortSelect:
+        return (ComponentResult)MCGetControllerPort(mc);
+    case kMCGetVisibleSelect:
+        return MCGetVisible(mc);
+    case kMCSetVisibleSelect:
+        return MCSetVisible(mc, (Boolean)a[0]);
+    case kMCGetControllerBoundsRectSelect:
+        return MCGetControllerBoundsRect(mc, (Rect *)a[0]);
+    case kMCSetControllerBoundsRectSelect:
+        return MCSetControllerBoundsRect(mc, (const Rect *)a[0]);
+    case kMCGetControllerBoundsRgnSelect:
+        return (ComponentResult)MCGetControllerBoundsRgn(mc);
+    case kMCGetWindowRgnSelect:
+        return (ComponentResult)MCGetWindowRgn(mc, (WindowRef)a[0]);
+    case kMCMovieChangedSelect:
+        return MCMovieChanged(mc, (Movie)a[0]);
+    case kMCGetCurrentTimeSelect:
+        return MCGetCurrentTime(mc, (TimeScale *)a[0]);
+    case kMCNewAttachedControllerSelect:
+        return MCNewAttachedController(mc, (Movie)a[0], (WindowRef)a[1],
+                                       point_argument(a[2]));
+    case kMCDrawSelect:
+        return MCDraw(mc, (WindowRef)a[0]);
+    case kMCActivateSelect:
+        return MCActivate(mc, (WindowRef)a[0], (Boolean)a[1]);
+    case kMCIdleSelect:
+        return MCIdle(mc);
+    case kMCKeySelect:
+        return MCKey(mc, (SInt8)a[0], (SInt32)a[1]);
+    case kMCClickSelect:
+        return MCClick(mc, (WindowRef)a[0], point_argument(a[1]),
+                       (SInt32)a[2], (SInt32)a[3]);
+    case kMCEnableEditingSelect:
+        return MCEnableEditing(mc, (Boolean)a[0]);
+    case kMCIsEditingEnabledSelect:
+        return MCIsEditingEnabled(mc);
+#if !__LP64__
+    case kMCSetClipSelect:
+        return MCSetClip(mc, (RgnHandle)a[0], (RgnHandle)a[1]);
+#endif
+    case kMCPositionControllerSelect:
+        return MCPositionController(mc, (const Rect *)a[0],
+                                    (const Rect *)a[1], (SInt32)a[2]);
+    case kMCGetControllerInfoSelect:
+        return MCGetControllerInfo(mc, (SInt32 *)a[0]);
+    case kMCSetActionFilterWithRefConSelect:
+        return MCSetActionFilterWithRefCon(mc,
+            (MCActionFilterWithRefConUPP)a[0], a[1]);
+    default:
+        return badComponentSelector;
+    }
+}
+
+/* A program may look for the controller before any other call into
+ * QuickTime. */
+__attribute__((constructor))
+static void register_controller(void)
+{
+    ComponentDescription description = { MovieControllerComponentType, 0,
+                                         'appl', 0, 0 };
+
+    RegisterComponent(&description, controller_entry, registerComponentGlobal,
+                      NULL, NULL, NULL);
 }
 
 /* Movie Toolbox playback calls over the in-memory movies. */

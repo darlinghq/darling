@@ -454,6 +454,27 @@ TextEncoding CreateTextEncoding(TextEncodingBase encodingBase, TextEncodingVaria
 TextEncoding GetApplicationTextEncoding(void);
 OSStatus UpgradeScriptInfoToTextEncoding(ScriptCode iTextScriptID, LangCode iTextLanguageID, RegionCode iTextRegionID, ConstStr255Param iTextFontname, TextEncoding *oTextEncoding);
 
+// The converter information TECGetInfo returns (Text Encoding Conversion Manager Reference, TECInfo)
+enum { kTECInfoCurrentFormat = 2 };
+#pragma pack(push, 2)
+struct TECInfo {
+	UInt16 format;
+	UInt16 tecVersion;
+	UInt32 tecTextConverterFeatures;
+	UInt32 tecUnicodeConverterFeatures;
+	UInt32 tecTextCommonFeatures;
+	Str31 tecTextEncodingsFolderName;
+	Str31 tecExtensionFileName;
+	UInt16 tecLowestTEFileVersion;
+	UInt16 tecHighestTEFileVersion;
+};
+#pragma pack(pop)
+typedef struct TECInfo TECInfo;
+typedef TECInfo* TECInfoPtr;
+typedef TECInfoPtr* TECInfoHandle;
+
+OSStatus TECGetInfo(TECInfoHandle* tecInfo);
+
 #ifdef __cplusplus
 }
 #endif

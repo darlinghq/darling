@@ -61,7 +61,9 @@ int main(void)
         CHECK(png([imageClass imageWithCGImage:copy.CGImage scale:1 orientation:UIImageOrientationRight]) == nil);
         CGImageRef premultiplied = createImage(kCGImageAlphaPremultipliedLast);
         CHECK(premultiplied != NULL);
-        CHECK(png([imageClass imageWithCGImage:premultiplied]) == nil);
+        // Premultiplied bitmaps, such as the ones UIGraphicsImageRenderer makes, encode too.
+        NSData *premultipliedData = png([imageClass imageWithCGImage:premultiplied]);
+        CHECK([premultipliedData length] > 8 && memcmp([premultipliedData bytes], "\x89PNG\r\n\x1a\n", 8) == 0);
         CGImageRelease(premultiplied);
         puts("PASS UIKit UIImage CGImage ownership, size/scale/orientation/copies and synthetic PNG output");
     }

@@ -7,7 +7,8 @@
 #
 # The capture script (darling-skills, audio-capture-private.sh) records what a command plays through a
 # private PulseAudio. Without it the run is silent: no sound server is reached. The host needs a
-# General MIDI sound font for the music to be heard. `darling` is taken from PATH (DPREFIX set).
+# General MIDI sound font for the music to be heard. The launcher is $DARLING, or `darling` from PATH when
+# that is unset (DPREFIX set).
 set -u
 PROGRAM=$(realpath "$1")
 OUT=$(realpath -m "$2")
@@ -15,7 +16,7 @@ CAPTURE=${3:-}
 DIR=$(dirname "$(realpath "$0")")
 mkdir -p "$OUT"
 python3 -I "$DIR/music_movie.py" make "$OUT/music.mov" || exit 1
-guest=(darling shell "/Volumes/SystemRoot$PROGRAM" "/Volumes/SystemRoot$OUT/music.mov")
+guest=("${DARLING:-darling}" shell "/Volumes/SystemRoot$PROGRAM" "/Volumes/SystemRoot$OUT/music.mov")
 fail=0
 if [ -z "$CAPTURE" ]; then
 	export PULSE_SERVER=unix:/nonexistent

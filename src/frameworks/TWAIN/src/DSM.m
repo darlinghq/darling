@@ -43,7 +43,7 @@ typedef struct {
 
 static Source sources[MAX_SOURCES];
 static int sourceCount;
-static TW_UINT32 nextId = 1;
+static uintptr_t nextId = 1;
 static Boolean dsmOpen;
 static TW_UINT16 conditionCode = TWCC_SUCCESS;
 static TW_IDENTITY application;
@@ -103,7 +103,7 @@ static void loadSource(NSString *path)
         CFRelease(bundle);
         return;
     }
-    source->identity.Id = nextId++;
+    source->identity.Id = (TW_MEMREF)nextId++;
     source->entry = entry;
     source->url = CFRetain((CFURLRef)url);
     sourceCount++;
@@ -114,18 +114,20 @@ static void findSources(void)
 {
     NSDirectoryEnumerator *files = [[NSFileManager defaultManager] enumeratorAtPath:kSourceDirectory];
     NSMutableArray *found = [NSMutableArray array];
-    for (NSString *file in files) {
+    NSString *file;
+    while ((file = [files nextObject]) != nil) {
         if ([[file pathExtension] caseInsensitiveCompare:@"ds"] == NSOrderedSame) {
             [found addObject:file];
             [files skipDescendents];
         }
     }
-    for (NSString *file in [found sortedArrayUsingSelector:@selector(compare:)]) {
+    NSEnumerator *sorted = [[found sortedArrayUsingSelector:@selector(compare:)] objectEnumerator];
+    while ((file = [sorted nextObject]) != nil) {
         loadSource([kSourceDirectory stringByAppendingPathComponent:file]);
     }
 }
 
-static Source *sourceWithId(TW_UINT32 sourceId)
+static Source *sourceWithId(TW_MEMREF sourceId)
 {
     for (int i = 0; i < sourceCount; i++) {
         if (sources[i].identity.Id == sourceId) {
@@ -342,59 +344,66 @@ static TW_UINT16 sourceOperation(pTW_IDENTITY origin, pTW_IDENTITY destination, 
     return result;
 }
 
+static TW_UINT16 dsmEntryImpl(pTW_IDENTITY pOrigin, pTW_IDENTITY pDest, TW_UINT32 DG, TW_UINT16 DAT, TW_UINT16 MSG,
+    TW_MEMREF pData)
+{
+    if (!pOrigin) {
+        return fail(TWCC_BADVALUE);
+    }
+    if (pDest && DG == DG_CONTROL && DAT == DAT_CALLBACK && MSG == MSG_INVOKE_CALLBACK) {
+        return invokeCallback(pOrigin, (TW_CALLBACK *)pData);
+    }
+    if (pDest) {
+        return sourceOperation(pOrigin, pDest, DG, DAT, MSG, pData);
+    }
+    if (DG == DG_CONTROL && DAT == DAT_STATUS) {
+        TW_STATUS *status = (TW_STATUS *)pData;
+        if (MSG != MSG_GET) {
+            return fail(TWCC_BADPROTOCOL);
+        }
+        if (!status) {
+            return fail(TWCC_BADVALUE);
+        }
+        status->ConditionCode = conditionCode;
+        status->Reserved = 0;
+        conditionCode = TWCC_SUCCESS;
+        return TWRC_SUCCESS;
+    }
+    if (DG == DG_CONTROL && DAT == DAT_PARENT && MSG == MSG_OPENDSM) {
+        if (dsmOpen) {
+            return fail(TWCC_SEQERROR);
+        }
+        if (!pOrigin->Id) {
+            pOrigin->Id = (TW_MEMREF)nextId++;
+        }
+        application = *pOrigin;
+        dsmOpen = true;
+        enumeration = -1;
+        return succeed();
+    }
+    if (!dsmOpen) {
+        return fail(TWCC_SEQERROR);
+    }
+    if (DG == DG_CONTROL && DAT == DAT_PARENT && MSG == MSG_CLOSEDSM) {
+        for (int i = 0; i < sourceCount; i++) {
+            if (sources[i].open) {
+                return fail(TWCC_SEQERROR);
+            }
+        }
+        dsmOpen = false;
+        return succeed();
+    }
+    if (DG == DG_CONTROL && DAT == DAT_IDENTITY) {
+        return identityOperation(MSG, (pTW_IDENTITY)pData);
+    }
+    return fail(TWCC_BADPROTOCOL);
+}
+
 TW_UINT16 DSM_Entry(pTW_IDENTITY pOrigin, pTW_IDENTITY pDest, TW_UINT32 DG, TW_UINT16 DAT, TW_UINT16 MSG,
     TW_MEMREF pData)
 {
-    @autoreleasepool {
-        if (!pOrigin) {
-            return fail(TWCC_BADVALUE);
-        }
-        if (pDest && DG == DG_CONTROL && DAT == DAT_CALLBACK && MSG == MSG_INVOKE_CALLBACK) {
-            return invokeCallback(pOrigin, (TW_CALLBACK *)pData);
-        }
-        if (pDest) {
-            return sourceOperation(pOrigin, pDest, DG, DAT, MSG, pData);
-        }
-        if (DG == DG_CONTROL && DAT == DAT_STATUS) {
-            TW_STATUS *status = (TW_STATUS *)pData;
-            if (MSG != MSG_GET) {
-                return fail(TWCC_BADPROTOCOL);
-            }
-            if (!status) {
-                return fail(TWCC_BADVALUE);
-            }
-            status->ConditionCode = conditionCode;
-            status->Reserved = 0;
-            conditionCode = TWCC_SUCCESS;
-            return TWRC_SUCCESS;
-        }
-        if (DG == DG_CONTROL && DAT == DAT_PARENT && MSG == MSG_OPENDSM) {
-            if (dsmOpen) {
-                return fail(TWCC_SEQERROR);
-            }
-            if (!pOrigin->Id) {
-                pOrigin->Id = nextId++;
-            }
-            application = *pOrigin;
-            dsmOpen = true;
-            enumeration = -1;
-            return succeed();
-        }
-        if (!dsmOpen) {
-            return fail(TWCC_SEQERROR);
-        }
-        if (DG == DG_CONTROL && DAT == DAT_PARENT && MSG == MSG_CLOSEDSM) {
-            for (int i = 0; i < sourceCount; i++) {
-                if (sources[i].open) {
-                    return fail(TWCC_SEQERROR);
-                }
-            }
-            dsmOpen = false;
-            return succeed();
-        }
-        if (DG == DG_CONTROL && DAT == DAT_IDENTITY) {
-            return identityOperation(MSG, (pTW_IDENTITY)pData);
-        }
-        return fail(TWCC_BADPROTOCOL);
-    }
+    NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
+    TW_UINT16 result = dsmEntryImpl(pOrigin, pDest, DG, DAT, MSG, pData);
+    [pool drain];
+    return result;
 }

@@ -17,6 +17,9 @@ You should have received a copy of the GNU General Public License
 along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+// The headers hide from 64-bit programs much of what is implemented here and exported to them as well
+#define CARBONCORE_IMPLEMENTATION
+
 #include <CarbonCore/StringCompare.h>
 #include <CarbonCore/MacErrors.h>
 #include "TextUtilsInternal.h"
@@ -39,7 +42,6 @@ extern "C" short ScriptOrder(ScriptCode script1, ScriptCode script2)
 	return sign((long) script1 - (long) script2);
 }
 
-#if !__LP64__
 // The order of two different bytes that the earlier levels found equal (so they are two forms of one letter): the upper
 // case form first, and between two lower case forms (the i and the dotless i of Mac Roman, both with the upper case I) the
 // lower code first. Antisymmetric, unlike "the one that is upper case first", which gave 1 for both orders of two lower case forms.
@@ -114,9 +116,7 @@ short TextOrder(const void* aPtr, const void* bPtr, short aLen, short bLen, Scri
 			return a[i] < b[i] ? -1 : 1;
 	return 0;
 }
-#endif
 
-#if !__LP64__
 short CompareText(const void* aPtr, const void* bPtr, short aLen, short bLen, Handle itl2Handle)
 {
 	(void) itl2Handle;
@@ -134,7 +134,23 @@ short CompareString(ConstStr255Param aStr, ConstStr255Param bStr, Handle itl2Han
 		bStr = empty;
 	return CompareText(aStr + 1, bStr + 1, aStr[0], bStr[0], itl2Handle);
 }
-#endif
+
+// Inside Macintosh: Text, Text Utilities, "Comparing Strings"
+short StringOrder(ConstStr255Param aStr, ConstStr255Param bStr, ScriptCode aScript, ScriptCode bScript, LangCode aLang, LangCode bLang)
+{
+	static const unsigned char empty[1] = { 0 };
+
+	if (!aStr)
+		aStr = empty;
+	if (!bStr)
+		bStr = empty;
+	return TextOrder(aStr + 1, bStr + 1, aStr[0], bStr[0], aScript, bScript, aLang, bLang);
+}
+
+short IdenticalString(ConstStr255Param aStr, ConstStr255Param bStr, Handle itl2Handle)
+{
+	return CompareString(aStr, bStr, itl2Handle) != 0;
+}
 
 // The order of two Mac Roman strings for RelString and relstring, -1, 0 or 1: the first byte that differs in rank decides,
 // else the shorter text is first. The rank tables (one per combination of the flags) are the order macOS 26.1 gives

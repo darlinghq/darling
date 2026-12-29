@@ -1,0 +1,7 @@
+# libGL, through libGL.dylib (src/native), and the GL functions eglGetProcAddress and glXGetProcAddress give
+library GL
+darwin-arm64
+soname libGL.so.1
+cflags -DGL_GLEXT_PROTOTYPES
+include <GL/gl.h>
+include <GL/glext.h>

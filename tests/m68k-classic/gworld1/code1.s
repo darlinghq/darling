@@ -4,7 +4,7 @@
 | For 8 and for 32 bits a pixel it makes an offscreen graphics world (NewGWorld), locks its pixels, makes it the current port (SetGWorld),
 | erases it and paints a rectangle with the ordinary drawing traps, and reads a pixel inside and a pixel outside the rectangle through the
 | pixel map's base address. It also checks GetGWorld and GetPort agree, updates the world with the same size and depth, restores the old
-| port and disposes the world. Writes the result record to the file "GWORLD1.result" and calls _ExitToShell.
+| port and disposes the world. The pixel image must be a relocatable block of the heap (RecoverHandle of the base address). Writes the result record to the file "GWORLD1.result" and calls _ExitToShell.
 	.include "gworld1.inc"
 	.text
 seg1_start:
@@ -27,9 +27,11 @@ main:
 
 	moveq #8,d3
 	lea G_RECORD + R_TRIAL1(a5),a2
+	lea G_RECORD + R_IMAGE1(a5),a3
 	bsr trial
 	moveq #32,d3
 	lea G_RECORD + R_TRIAL2(a5),a2
+	lea G_RECORD + R_IMAGE2(a5),a3
 	bsr trial
 	bsr write_result
 	.word _ExitToShell
@@ -120,6 +122,22 @@ trial:
 	move.w d4,T_ROWBYTES(a2)
 	move.w 32(a0),d2
 	move.w d2,T_DEPTH(a2)
+	| the pixel image is a relocatable block: RecoverHandle(baseAddr) gives its handle (A0), and the block holds every row
+	move.l a1,a0
+	.word _RecoverHandle
+	move.l a0,d0
+	beq 4f
+	move.l (a0),d0
+	.word _StripAddress
+	cmp.l a1,d0
+	bne 4f
+	move.w #1,I_HANDLE(a3)
+	.word _GetHandleSize
+	move.l d0,I_SIZE(a3)
+4:	move.l G_PM(a5),a0		| the pixel map again (a0, d0 and d1 are not kept by the traps)
+	move.l (a0),d0
+	.word _StripAddress
+	move.l d0,a0
 	moveq #1,d6			| bytes a pixel
 	cmp.w #32,d2
 	bne 2f

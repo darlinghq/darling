@@ -18,9 +18,32 @@
 */
 
 #import <CoreImage/CIGaussianBlur.h>
+#import <CoreImage/CIImage.h>
 #import <darling-stub-forwarding.h>
+#import "CIImageNode.h"
 
 @implementation CIGaussianBlur
+
+- (void) setDefaults {
+    [self setValue: [NSNumber numberWithDouble: 10] forKey: kCIInputRadiusKey];
+}
+
+- (NSDictionary *) _classAttributes {
+    return [NSDictionary dictionaryWithObjectsAndKeys:
+        @"Gaussian Blur", kCIAttributeFilterDisplayName,
+        [NSArray arrayWithObjects: kCICategoryBlur, kCICategoryStillImage, kCICategoryVideo, kCICategoryBuiltIn, kCICategoryHighDynamicRange, nil], kCIAttributeFilterCategories,
+        @"10.4", kCIAttributeFilterAvailable_Mac,
+        @"6", kCIAttributeFilterAvailable_iOS,
+        [NSDictionary dictionaryWithObjectsAndKeys: @"CIImage", kCIAttributeClass, @"Image", kCIAttributeDisplayName, kCIAttributeTypeImage, kCIAttributeType, nil], kCIInputImageKey,
+        [NSDictionary dictionaryWithObjectsAndKeys: @"NSNumber", kCIAttributeClass, @"Radius", kCIAttributeDisplayName, [NSNumber numberWithDouble: 10], kCIAttributeDefault, kCIAttributeTypeScalar, kCIAttributeType, [NSNumber numberWithDouble: 0], kCIAttributeMin, [NSNumber numberWithDouble: 0], kCIAttributeSliderMin, [NSNumber numberWithDouble: 100], kCIAttributeSliderMax, [NSNumber numberWithDouble: 0], kCIAttributeIdentity, nil], kCIInputRadiusKey,
+        nil];
+}
+
+- (CIImage *) outputImage {
+    CIImageNode *input = [inputImage _node];
+    CIImageNode *blurred = [input nodeByBlurringWithRadius: [inputRadius doubleValue]];
+    return blurred == input ? inputImage : [[[CIImage alloc] _initWithNode: blurred] autorelease];
+}
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);

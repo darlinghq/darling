@@ -249,11 +249,12 @@ if uses_objc:
 
     classes = []
 
-    blacklisted_protocols = ["NSObject", "NSSecureCoding", "NSCoding", "NSCopying", "NSFastEnumeration", "NSMutableCopying",
-                "NSURLConnectionDataDelegate", "NSURLSessionTaskDelegate", "NSURLConnectionDelegate", "NSLocking"
-            ]
     for protocol_name in declared_names("protocol", class_dump_output):
-        if protocol_name in blacklisted_protocols:
+        # class-dump also lists protocols that the binary only adopts. NS and OS_
+        # ones nearly always belong to a system framework, whose definition an
+        # empty copy would clash with.
+        if protocol_name.startswith(("NS", "OS_")):
+            print("skipped system protocol: " + protocol_name, file=sys.stderr)
             continue
         proto_header = open(header_dir + protocol_name + ".h", "w")
         proto_header.write(copyright)

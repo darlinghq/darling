@@ -111,6 +111,19 @@ static struct QDDevice *ownRecordOf(GDHandle h)
 // Whether the programs of this process draw into the screen: see screensTakeOtherDepths.
 static Boolean screensTakeOtherDepths(void);
 
+QD_HIDDEN Boolean QDDeviceOwnsPixMap(PixMapHandle pm)
+{
+	Boolean owns = false;
+
+	pthread_mutex_lock(&gLock);
+	for (struct QDDevice *d = gScreens; d && !owns; d = d->next)
+		owns = pm == &d->pixMapMaster;
+	for (struct QDDevice *d = gWorldDevices; d && !owns; d = d->nextWorld)
+		owns = pm == &d->pixMapMaster;
+	pthread_mutex_unlock(&gLock);
+	return owns;
+}
+
 // The base address of the pixels of a screen: those of the framebuffer of the CoreGraphics display for a program that was
 // linked against an SDK before 10.6 (what it draws there is shown, see CGDisplayBaseAddress), NULL otherwise (see
 // PixMap32Bit for the quirk). The pixel maps of window ports are not part of it: a window keeps its own pixels, which
@@ -401,10 +414,12 @@ static void describeDepth(struct QDDevice *d, short depth)
 	if (screensTakeOtherDepths())
 		_CGSDisplaySetFramebufferDepth(d->display, (uint32_t) depth);
 	if (depth == 8 || depth == 4 || depth == 2 || depth == 1) {
-		// the standard table of the depth (GetCTable(1) is white and black); the handle is kept for the life of the device. A program
-		// reads it through the pixel map (pmTable), so it is a record of the record heap like the device, not a handle of the Memory
-		// Manager that GetCTable makes: that one is out of reach of a 24-bit program.
-		CTabHandle fresh = GetCTable(depth);
+		// the system's standard table of the depth (white and black at 1 bit), not a 'clut' resource of the program, which GetCTable
+		// would find first: the screen's table is the system's, a program changes it with SetEntries or the Palette Manager (Inside
+		// Macintosh: Imaging With QuickDraw, "Graphics Devices"; Advanced Color Imaging, "Color Manager"). The handle is kept for the
+		// life of the device. A program reads it through the pixel map (pmTable), so it is a record of the record heap like the device,
+		// not a handle of the Memory Manager: that one is out of reach of a 24-bit program.
+		CTabHandle fresh = QDStandardColorTable(depth);
 		if (fresh) {
 			size_t size = (size_t) GetHandleSize((Handle) fresh);
 			if (d->clut == NULL)
@@ -508,6 +523,16 @@ void QDDeviceTableChanged(GDHandle gd)
 		QDWindowPortsFlush();
 }
 
+// The routine that is told when the depth of the main screen changed (not an Apple API, exported on purpose like _QDVideoSetMode), or NULL.
+// Every way to change it goes through switchScreenDepth: SetDepth, which the Palette Manager's dispatcher, the Display Manager
+// (DMSetDisplayMode) and the video driver's call (_QDVideoSetMode) use too. The classic launcher keeps the depth a program asked for with it.
+static void (*gScreenDepthNotify)(short depth);
+
+void _QDSetScreenDepthNotify(void (*notify)(short depth))
+{
+	gScreenDepthNotify = notify;
+}
+
 // Switches the screen to the depth: the device describes the new depth (and, at 8 bits, has the standard table again),
 // and the windows of the main screen, which are its ports, take the new format with their pixels kept as well as it
 // allows, and are shown again. The screen of this process only: nothing of the host display changes.
@@ -521,8 +546,12 @@ static void switchScreenDepth(struct QDDevice *d, short depth)
 	PixMap format = d->pixMap;
 	pthread_mutex_unlock(&gLock);
 	if (changed && main) {
+		void (*notify)(short) = gScreenDepthNotify;
+
 		QDWindowPortsConvert(&format);
 		QDWindowPortsFlush();
+		if (notify)
+			notify(depth);
 	}
 }
 
@@ -659,7 +688,9 @@ void SetGWorld(CGrafPtr port, GDHandle gdh)
 {
 	SetPort(port);
 	struct QDPort *p = PORT_FROM(port);
-	if (p && QDPortIsLive(p) && !p->isWindowPort)
+	// only an offscreen graphics world has a device of its own that SetGWorld takes over the one given (Imaging With QuickDraw,
+	// "Offscreen Graphics Worlds", SetGWorld); a port of OpenPort or OpenCPort draws into the screen and takes gdh, as a window does
+	if (p && QDPortIsLive(p) && !p->isWindowPort && !p->openedPort)
 		SetGDevice(GetGWorldDevice(port));
 	else if (gdh)
 		SetGDevice(gdh);
@@ -711,6 +742,14 @@ Boolean _QDScreenPixMapOfBitMap(const BitMap *bits, PixMap *screen)
 	if (pm->pixelSize <= 1 || pm->baseAddr == NULL || bits->baseAddr != pm->baseAddr || (bits->rowBytes & 0x3FFF) != (pm->rowBytes & 0x3FFF))
 		return false;
 	*screen = *pm;
+	// The coordinates are the BitMap's: its bounds give the local coordinates of the first pixel at baseAddr (Imaging With QuickDraw,
+	// "The BitMap Record"). The portBits of a window's GrafPort is such a BitMap, with the screen's memory and bounds that put the
+	// local origin at the window's place. The size stays the screen's, so nothing is read or written past its memory.
+	short width = pm->bounds.right - pm->bounds.left, height = pm->bounds.bottom - pm->bounds.top;
+	screen->bounds.left = bits->bounds.left;
+	screen->bounds.top = bits->bounds.top;
+	screen->bounds.right = (short) (bits->bounds.left + (bits->bounds.right - bits->bounds.left < width ? bits->bounds.right - bits->bounds.left : width));
+	screen->bounds.bottom = (short) (bits->bounds.top + (bits->bounds.bottom - bits->bounds.top < height ? bits->bounds.bottom - bits->bounds.top : height));
 	return true;
 }
 

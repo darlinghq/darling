@@ -69,6 +69,12 @@ int main(void)
 	CHECK(folderIs(kUserDomain, 'dlib', "~/Library"));
 	CHECK(folderIs(kUserDomain, 'dtop', "~"));
 
+	// The folder of the items deleted at the next boot: the user domain only (the path and the errors of the other
+	// domains are those of Mojave 10.14.4 and macOS 26.7.3)
+	CHECK(folderIs(kUserDomain, kChewableItemsFolderType, "~/Library/Caches/Cleanup At Startup"));
+	CHECK(pathOf(kOnSystemDisk, kChewableItemsFolderType, false, path) == fnfErr);
+	CHECK(pathOf(kLocalDomain, kChewableItemsFolderType, false, path) == fnfErr);
+
 	// QUIRK (see standardFolder): the computer's and the system's folders are the ones of their domains, and a
 	// volume reference that is not a domain picks the domain by the type of the folder
 	CHECK(folderIs(kLocalDomain, 'pref', "/Library/Preferences"));

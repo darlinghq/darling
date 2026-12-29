@@ -1,0 +1,123 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Copyright (C) 2026 Darling Developers */
+
+#ifndef NOTESEDITOR_H
+#define NOTESEDITOR_H
+
+#import <AppKit/AppKit.h>
+#import <NotesEditor/NotesEditorConstants.h>
+
+__attribute__((visibility("default")))
+@interface ICAttachmentSharingServicePickerController : NSObject
+@end
+
+__attribute__((visibility("default")))
+@interface ICAttachmentView : NSView
+@end
+
+__attribute__((visibility("default")))
+@interface ICAudioRecordingViewController : NSViewController
+@end
+
+__attribute__((visibility("default")))
+@interface ICAutoCompleteSuggestionsTableView : NSTableView
+@end
+
+__attribute__((visibility("default")))
+@interface ICAutoCompleteSuggestionsViewController : NSViewController
+@end
+
+__attribute__((visibility("default")))
+@interface ICLayoutManager : NSLayoutManager
+@end
+
+__attribute__((visibility("default")))
+@interface ICMAppTouchBarController : NSObject
+@end
+
+__attribute__((visibility("default")))
+@interface ICMAttachmentContentInspector : NSObject
+@end
+
+__attribute__((visibility("default")))
+@interface ICMAttachmentRenameWindowController : NSWindowController
+@end
+
+__attribute__((visibility("default")))
+@interface ICMFilePromiseHelper : NSObject
+@end
+
+__attribute__((visibility("default")))
+@interface ICMForwardVerticalScrollEventsScrollView : NSScrollView
+@end
+
+__attribute__((visibility("default")))
+@interface ICMImageGalleryPrintController : NSObject
+@end
+
+__attribute__((visibility("default")))
+@interface ICNoteEditorBaseViewController : NSViewController
+@end
+
+__attribute__((visibility("default")))
+@interface ICMNoteEditorController : ICNoteEditorBaseViewController
++ (instancetype)editorControllerWithIdentifier:(id)identifier options:(NSUInteger)options;
+@end
+
+__attribute__((visibility("default")))
+@interface ICMOverlayScrollView : NSScrollView
+@end
+
+__attribute__((visibility("default")))
+@interface ICMacBaseTextView : NSTextView
+@end
+
+__attribute__((visibility("default")))
+@interface ICMacTextView : ICMacBaseTextView
+@end
+
+__attribute__((visibility("default")))
+@interface ICMovieController : NSObject
+@end
+
+__attribute__((visibility("default")))
+@interface ICNoteBaseUserActivityState : NSObject
+@end
+
+__attribute__((visibility("default")))
+@interface ICNoteUserActivityState : ICNoteBaseUserActivityState
+@end
+
+__attribute__((visibility("default")))
+@interface ICPaperCommonUtilities : NSObject
+@end
+
+__attribute__((visibility("default")))
+@interface ICSharedWithYouController : NSObject
+@end
+
+__attribute__((visibility("default")))
+@interface ICTK2MacTextView : ICMacBaseTextView
+@end
+
+__attribute__((visibility("default")))
+@interface ICTK2TextContainer : NSTextContainer
+@end
+
+__attribute__((visibility("default")))
+@interface ICTK2TextLayoutManager : NSTextLayoutManager
+@end
+
+__attribute__((visibility("default")))
+@interface ICTableAttachmentView : NSView
+@end
+
+__attribute__((visibility("default")))
+@interface ICTableAttachmentViewController : NSViewController
+@end
+
+__attribute__((visibility("default")))
+@interface ICTextViewScrollState : NSObject
+@end
+
+#endif

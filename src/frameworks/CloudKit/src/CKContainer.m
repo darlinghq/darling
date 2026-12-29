@@ -18,6 +18,7 @@
 */
 
 #import "CKInternal.h"
+#import <CloudKit/CKContainer_Private.h>
 
 NSNotificationName const CKAccountChangedNotification = @"CKAccountChangedNotification";
 
@@ -30,7 +31,7 @@ static dispatch_once_t containersOnce;
 + (CKContainer *)containerWithIdentifier:(NSString *)containerIdentifier
 {
     if (containerIdentifier == nil || containerIdentifier.length == 0)
-        CKRaiseInvalid(@"CKException", @"containerIdentifier can not be nil or empty");
+        CKRaiseInvalid(@"CKException", @"A container needs an identifier");
     dispatch_once(&containersOnce, ^{
         containers = [NSMutableDictionary dictionary];
     });
@@ -54,8 +55,20 @@ static dispatch_once_t containersOnce;
 
 - (instancetype)_initWithContainerIdentifier:(NSString *)containerIdentifier
 {
+    // GUESS: that environment 1 is the production one; nothing public names the values.
+    CKContainerID *containerID = [[CKContainerID alloc] initWithContainerIdentifier:containerIdentifier environment:1];
+    return [self initWithContainerID:containerID options:nil];
+}
+
+- (instancetype)initWithContainerID:(CKContainerID *)containerID options:(CKContainerOptions *)options
+{
+    // GUESS: that a missing or empty identifier raises CKException, here and in CKContainerID.
+    if (containerID == nil || ![containerID isKindOfClass:[CKContainerID class]] || containerID.containerIdentifier.length == 0)
+        CKRaiseInvalid(@"CKException", @"A container needs a CKContainerID that has an identifier");
     if ((self = [super init])) {
-        _containerIdentifier = [containerIdentifier copy];
+        _containerID = [containerID copy];
+        _containerIdentifier = [_containerID.containerIdentifier copy];
+        _options = options != nil ? [options copy] : [[CKContainerOptions alloc] init];
         _publicCloudDatabase = [[CKDatabase alloc] _initWithContainer:self databaseScope:CKDatabaseScopePublic];
         _privateCloudDatabase = [[CKDatabase alloc] _initWithContainer:self databaseScope:CKDatabaseScopePrivate];
         _sharedCloudDatabase = [[CKDatabase alloc] _initWithContainer:self databaseScope:CKDatabaseScopeShared];
@@ -63,6 +76,16 @@ static dispatch_once_t containersOnce;
         _operationQueue.name = @"CloudKit container operations";
     }
     return self;
+}
+
+- (CKContainerID *)containerID
+{
+    return _containerID;
+}
+
+- (CKContainerOptions *)options
+{
+    return _options;
 }
 
 - (NSString *)containerIdentifier
@@ -95,7 +118,7 @@ static dispatch_once_t containersOnce;
         case CKDatabaseScopeShared:
             return _sharedCloudDatabase;
     }
-    CKRaiseInvalid(NSInvalidArgumentException, [NSString stringWithFormat:@"Unknown database scope %ld", (long)databaseScope]);
+    CKRaiseInvalid(NSInvalidArgumentException, [NSString stringWithFormat:@"There is no database with scope %ld", (long)databaseScope]);
     return nil;
 }
 

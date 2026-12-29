@@ -5,6 +5,7 @@
 // Prints OK, or the failures with a non-zero exit status.
 #import <Foundation/Foundation.h>
 #import <Accounts/Accounts.h>
+#import <Accounts/Accounts_Private.h>
 #include <stdio.h>
 
 static int failures;
@@ -21,6 +22,15 @@ int main(void)
 {
 	@autoreleasepool {
 		expect_string("ACAccountStoreDidChangeNotification", ACAccountStoreDidChangeNotification, @"ACAccountStoreDidChangeNotification");
+		expect_string("ACAccountDataclassNotes", ACAccountDataclassNotes, @"com.apple.Dataclass.Notes");
+		expect_string("ACAccountTypeIdentifierAol", ACAccountTypeIdentifierAol, @"com.apple.account.aol");
+		expect_string("ACAccountTypeIdentifierAppleAccount", ACAccountTypeIdentifierAppleAccount, @"com.apple.account.AppleAccount");
+		expect_string("ACAccountTypeIdentifierExchange", ACAccountTypeIdentifierExchange, @"com.apple.account.Exchange");
+		expect_string("ACAccountTypeIdentifierGmail", ACAccountTypeIdentifierGmail, @"com.apple.account.Google");
+		expect_string("ACAccountTypeIdentifierHotmail", ACAccountTypeIdentifierHotmail, @"com.apple.account.Hotmail");
+		expect_string("ACAccountTypeIdentifierIMAP", ACAccountTypeIdentifierIMAP, @"com.apple.account.IMAP");
+		expect_string("ACAccountTypeIdentifierIMAPNotes", ACAccountTypeIdentifierIMAPNotes, @"com.apple.account.IMAPNotes");
+		expect_string("ACAccountTypeIdentifierYahoo", ACAccountTypeIdentifierYahoo, @"com.apple.account.Yahoo");
 	}
 	if (failures == 0) {
 		printf("OK\n");

@@ -237,6 +237,22 @@ static CFStringRef copyProcessBundleIdentifier(pid_t pid)
 	return value;
 }
 
+// The directory of the application bundle a process runs from, NULL if it has none.
+static CFStringRef copyProcessBundlePath(pid_t pid)
+{
+	CFStringRef path = copyProcessExecutablePath(pid);
+	CFBundleRef bundle = copyProcessApplicationBundle(path);
+	CFURLRef url = bundle ? CFBundleCopyBundleURL(bundle) : NULL;
+	CFStringRef value = url ? CFURLCopyFileSystemPath(url, kCFURLPOSIXPathStyle) : NULL;
+	if (url)
+		CFRelease(url);
+	if (bundle)
+		CFRelease(bundle);
+	if (path)
+		CFRelease(path);
+	return value;
+}
+
 // An application's display name, its bundle name, or the executable's file name.
 static CFStringRef copyProcessDisplayName(CFStringRef exePath)
 {
@@ -306,6 +322,8 @@ CFTypeRef _LSCopyApplicationInformationItem(int sessionID, CFTypeRef asn, CFStri
 		return copyProcessExecutablePath(pid);
 	if (CFEqual(what, kCFBundleIdentifierKey))
 		return copyProcessBundleIdentifier(pid);
+	if (CFEqual(what, _kLSBundlePathKey))
+		return copyProcessBundlePath(pid);
 	if (CFEqual(what, _kLSDisplayNameKey))
 	{
 		CFStringRef path = copyProcessExecutablePath(pid);

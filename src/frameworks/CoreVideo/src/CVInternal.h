@@ -23,7 +23,9 @@
 #include <CoreFoundation/CoreFoundation.h>
 #include <CoreFoundation/CFRuntime.h>
 #include <CoreVideo/CoreVideo.h>
+#if !defined(__ppc__)
 #include <IOSurface/IOSurfaceRef.h>
+#endif
 #include <pthread.h>
 #include <stdint.h>
 
@@ -51,7 +53,9 @@ struct __CVBuffer {
 	Boolean ownsMemory;
 	CVPixelBufferReleaseBytesCallback releaseCallback;
 	void* releaseRefCon;
+#if !defined(__ppc__)
 	IOSurfaceRef surface; // the buffer's pixels live in this surface when there is one; retained
+#endif
 	pthread_mutex_t lockMutex;
 	size_t lockCount;
 	CVPixelBufferLockFlags lockFlags; // the flags of the lock that took the first reference
@@ -60,5 +64,8 @@ struct __CVBuffer {
 	CFMutableDictionaryRef localAttachments;
 };
 
+#if !defined(__ppc__)
+CV_EXPORT CFTypeID CVOpenGLESTextureGetTypeID(void);
+#endif
 
 #endif

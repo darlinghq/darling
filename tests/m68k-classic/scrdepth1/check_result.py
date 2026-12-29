@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 Lubos Dolezel
 """Checks a run of the screen depth fixture scrdepth1: usage check_result.py RESULT LOG CASE DEPTH LINE EXIT_STATUS WIDTH HEIGHT.
-The main screen has DEPTH bits per pixel after InitGraf and after the event loop; qd.screenBits, ScrnBase and ScreenRow describe the main device's
+The main screen has DEPTH bits per pixel before and after InitGraf and after the event loop; qd.screenBits, ScrnBase and ScreenRow describe the main device's
 pixel map; the launcher's output has the one line of an Automatic depth that LINE names (bw: black and white for no colour resources (a SIZE resource
 does not count); ppat, pict2: 256 colours for that reason) or none (LINE none: a setting decided).
 Prints PASS or FAIL lines and exits 0 or 1."""
@@ -20,14 +20,16 @@ try:
     text = open(log, "r", errors="replace").read()
 except OSError:
     text = ""
-if len(data) != 32:
-    bad.append("the result record is %d bytes, not 32 (the application did not reach its end; exit status %d)" % (len(data), rc))
+if len(data) != 36:
+    bad.append("the result record is %d bytes, not 36 (the application did not reach its end; exit status %d)" % (len(data), rc))
 else:
-    magic, stage, depth, pm_base, pm_row, sb_row, sb_base, scrnbase, screenrow, later, right, bottom = struct.unpack(">4sHHIHHIIHHHH", data)
+    magic, stage, depth, pm_base, pm_row, sb_row, sb_base, scrnbase, screenrow, later, right, bottom, early = struct.unpack(">4sHHIHHIIHHHHHxx", data)
     if magic != b"SDP1":
         bad.append("bad magic %r" % magic)
     if stage != 3:
         bad.append("the application stopped at step %d of 3" % stage)
+    if early != want:
+        bad.append("the main screen has %d bits per pixel before InitGraf, not %d" % (early, want))
     if depth != want:
         bad.append("the main screen has %d bits per pixel after InitGraf, not %d" % (depth, want))
     if later != want:

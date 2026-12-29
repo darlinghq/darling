@@ -314,6 +314,8 @@ const CFStringRef kCMFormatDescriptionExtension_FormatName = CFSTR("FormatName")
 const CFStringRef kCMFormatDescriptionExtension_FullRangeVideo = CFSTR("FullRangeVideo");
 const CFStringRef kCMFormatDescriptionExtension_MasteringDisplayColorVolume = CFSTR("MasteringDisplayColorVolume");
 const CFStringRef kCMFormatDescriptionExtension_BitsPerComponent = CFSTR("BitsPerComponent");
+// Value observed via clean-room black-box probe (in6-probe7-20261226) on macOS 26.
+const CFStringRef kFigFormatDescriptionExtension_BitsPerComponent = CFSTR("BitsPerComponent");
 const CFStringRef kCMFormatDescriptionExtension_AmbientViewingEnvironment = CFSTR("AmbientViewingEnvironment");
 const CFStringRef kCMSampleAttachmentKey_IsDependedOnByOthers = CFSTR("IsDependedOnByOthers");
 
@@ -541,41 +543,6 @@ void* CMBaseObjectIsMemberOfClass(void) {
 
 void* CMBaseProtocolCopyDebugDescription(void) {
     if (verbose) puts("STUB: CMBaseProtocolCopyDebugDescription called");
-    return NULL;
-}
-
-void* CMBlockBufferAccessDataBytes(void) {
-    if (verbose) puts("STUB: CMBlockBufferAccessDataBytes called");
-    return NULL;
-}
-
-void* CMBlockBufferAppendBufferReference(void) {
-    if (verbose) puts("STUB: CMBlockBufferAppendBufferReference called");
-    return NULL;
-}
-
-void* CMBlockBufferAppendMemoryBlock(void) {
-    if (verbose) puts("STUB: CMBlockBufferAppendMemoryBlock called");
-    return NULL;
-}
-
-void* CMBlockBufferCreateContiguous(void) {
-    if (verbose) puts("STUB: CMBlockBufferCreateContiguous called");
-    return NULL;
-}
-
-void* CMBlockBufferCreateEmpty(void) {
-    if (verbose) puts("STUB: CMBlockBufferCreateEmpty called");
-    return NULL;
-}
-
-void* CMBlockBufferCreateWithBufferReference(void) {
-    if (verbose) puts("STUB: CMBlockBufferCreateWithBufferReference called");
-    return NULL;
-}
-
-void* CMBlockBufferReplaceDataBytes(void) {
-    if (verbose) puts("STUB: CMBlockBufferReplaceDataBytes called");
     return NULL;
 }
 
@@ -994,28 +961,8 @@ void* CMSampleBufferCallBlockForEachSample(void) {
     return NULL;
 }
 
-void* CMSampleBufferCopyPCMDataIntoAudioBufferList(void) {
-    if (verbose) puts("STUB: CMSampleBufferCopyPCMDataIntoAudioBufferList called");
-    return NULL;
-}
-
-void* CMSampleBufferCopySampleBufferForRange(void) {
-    if (verbose) puts("STUB: CMSampleBufferCopySampleBufferForRange called");
-    return NULL;
-}
-
 void* CMSampleBufferCreateCopy(void) {
     if (verbose) puts("STUB: CMSampleBufferCreateCopy called");
-    return NULL;
-}
-
-void* CMSampleBufferCreateCopyWithNewTiming(void) {
-    if (verbose) puts("STUB: CMSampleBufferCreateCopyWithNewTiming called");
-    return NULL;
-}
-
-void* CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer(void) {
-    if (verbose) puts("STUB: CMSampleBufferGetAudioBufferListWithRetainedBlockBuffer called");
     return NULL;
 }
 
@@ -1036,11 +983,6 @@ void* CMSampleBufferGetOutputDecodeTimeStamp(void) {
 
 void* CMSampleBufferGetOutputDuration(void) {
     if (verbose) puts("STUB: CMSampleBufferGetOutputDuration called");
-    return NULL;
-}
-
-void* CMSampleBufferGetOutputPresentationTimeStamp(void) {
-    if (verbose) puts("STUB: CMSampleBufferGetOutputPresentationTimeStamp called");
     return NULL;
 }
 
@@ -1069,43 +1011,8 @@ void* CMSampleBufferGetSampleTimingInfoArray(void) {
     return NULL;
 }
 
-void* CMSampleBufferGetTotalSampleSize(void) {
-    if (verbose) puts("STUB: CMSampleBufferGetTotalSampleSize called");
-    return NULL;
-}
-
-void* CMSampleBufferHasDataFailed(void) {
-    if (verbose) puts("STUB: CMSampleBufferHasDataFailed called");
-    return NULL;
-}
-
 void* CMSampleBufferInvalidate(void) {
     if (verbose) puts("STUB: CMSampleBufferInvalidate called");
-    return NULL;
-}
-
-void* CMSampleBufferIsValid(void) {
-    if (verbose) puts("STUB: CMSampleBufferIsValid called");
-    return NULL;
-}
-
-void* CMSampleBufferSetDataBuffer(void) {
-    if (verbose) puts("STUB: CMSampleBufferSetDataBuffer called");
-    return NULL;
-}
-
-void* CMSampleBufferSetDataBufferFromAudioBufferList(void) {
-    if (verbose) puts("STUB: CMSampleBufferSetDataBufferFromAudioBufferList called");
-    return NULL;
-}
-
-void* CMSampleBufferSetDataFailed(void) {
-    if (verbose) puts("STUB: CMSampleBufferSetDataFailed called");
-    return NULL;
-}
-
-void* CMSampleBufferSetDataReady(void) {
-    if (verbose) puts("STUB: CMSampleBufferSetDataReady called");
     return NULL;
 }
 
@@ -1359,16 +1266,6 @@ void* CMTimeSyncClockCreateForSystemDomainClockIdentifier(void) {
     return NULL;
 }
 
-void* CMTimebaseAddTimer(void) {
-    if (verbose) puts("STUB: CMTimebaseAddTimer called");
-    return NULL;
-}
-
-void* CMTimebaseAddTimerDispatchSource(void) {
-    if (verbose) puts("STUB: CMTimebaseAddTimerDispatchSource called");
-    return NULL;
-}
-
 void* CMTimebaseCreateReadOnlyTimebase(void) {
     if (verbose) puts("STUB: CMTimebaseCreateReadOnlyTimebase called");
     return NULL;
@@ -1384,48 +1281,8 @@ void* CMTimebaseNotificationBarrier(void) {
     return NULL;
 }
 
-void* CMTimebaseRemoveTimer(void) {
-    if (verbose) puts("STUB: CMTimebaseRemoveTimer called");
-    return NULL;
-}
-
-void* CMTimebaseRemoveTimerDispatchSource(void) {
-    if (verbose) puts("STUB: CMTimebaseRemoveTimerDispatchSource called");
-    return NULL;
-}
-
-void* CMTimebaseSetMasterClock(void) {
-    if (verbose) puts("STUB: CMTimebaseSetMasterClock called");
-    return NULL;
-}
-
-void* CMTimebaseSetMasterTimebase(void) {
-    if (verbose) puts("STUB: CMTimebaseSetMasterTimebase called");
-    return NULL;
-}
-
 void* CMTimebaseSetRateAndAnchorTimeWithFlags(void) {
     if (verbose) puts("STUB: CMTimebaseSetRateAndAnchorTimeWithFlags called");
-    return NULL;
-}
-
-void* CMTimebaseSetTimerDispatchSourceNextFireTime(void) {
-    if (verbose) puts("STUB: CMTimebaseSetTimerDispatchSourceNextFireTime called");
-    return NULL;
-}
-
-void* CMTimebaseSetTimerDispatchSourceToFireImmediately(void) {
-    if (verbose) puts("STUB: CMTimebaseSetTimerDispatchSourceToFireImmediately called");
-    return NULL;
-}
-
-void* CMTimebaseSetTimerNextFireTime(void) {
-    if (verbose) puts("STUB: CMTimebaseSetTimerNextFireTime called");
-    return NULL;
-}
-
-void* CMTimebaseSetTimerToFireImmediately(void) {
-    if (verbose) puts("STUB: CMTimebaseSetTimerToFireImmediately called");
     return NULL;
 }
 
@@ -1444,16 +1301,6 @@ void* CMVideoFormatDescriptionCreateFromBigEndianImageDescriptionData(void) {
     return NULL;
 }
 
-void* CMVideoFormatDescriptionCreateFromH264ParameterSets(void) {
-    if (verbose) puts("STUB: CMVideoFormatDescriptionCreateFromH264ParameterSets called");
-    return NULL;
-}
-
-void* CMVideoFormatDescriptionCreateFromHEVCParameterSets(void) {
-    if (verbose) puts("STUB: CMVideoFormatDescriptionCreateFromHEVCParameterSets called");
-    return NULL;
-}
-
 void* CMVideoFormatDescriptionGetCleanAperture(void) {
     if (verbose) puts("STUB: CMVideoFormatDescriptionGetCleanAperture called");
     return NULL;
@@ -1461,11 +1308,6 @@ void* CMVideoFormatDescriptionGetCleanAperture(void) {
 
 void* CMVideoFormatDescriptionGetExtensionKeysCommonWithImageBuffers(void) {
     if (verbose) puts("STUB: CMVideoFormatDescriptionGetExtensionKeysCommonWithImageBuffers called");
-    return NULL;
-}
-
-void* CMVideoFormatDescriptionGetHEVCParameterSetAtIndex(void) {
-    if (verbose) puts("STUB: CMVideoFormatDescriptionGetHEVCParameterSetAtIndex called");
     return NULL;
 }
 
@@ -7783,3 +7625,15 @@ void* fig_post_a_symptom_guts(void) {
     if (verbose) puts("STUB: fig_post_a_symptom_guts called");
     return NULL;
 }
+
+// Private byte stream names.
+// QUIRK: the notification name is "AvailableLengthChanged". Evidence: black-box comparison with our guess on
+// macOS 26.7.3 (tier 2). Test: tests/src/coremedia_byte_stream_names.c
+const CFStringRef kCMByteStreamNotification_AvailableLengthChanged = CFSTR("AvailableLengthChanged");
+// GUESS: the values of the keys are ours and may differ from macOS. Darling has no byte streams that answer to them.
+const CFStringRef kCMByteStreamProperty_AvailableLength = CFSTR("kCMByteStreamProperty_AvailableLength");
+const CFStringRef kCMByteStreamProperty_EntireLength = CFSTR("kCMByteStreamProperty_EntireLength");
+const CFStringRef kCMByteStreamProperty_EntireLengthAvailableOnDemand = CFSTR("kCMByteStreamProperty_EntireLengthAvailableOnDemand");
+const CFStringRef kCMByteStreamProperty_ThroughputStatistics = CFSTR("kCMByteStreamProperty_ThroughputStatistics");
+const CFStringRef kCMByteStreamProperty_URL = CFSTR("kCMByteStreamProperty_URL");
+const CFStringRef kCMByteStreamThroughputStatisticsKey_AverageReadBytesPerSecond = CFSTR("kCMByteStreamThroughputStatisticsKey_AverageReadBytesPerSecond");

@@ -14,7 +14,9 @@ SCALARS = {"INTEGER": 2, "LONGINT": 4, "Byte": 1, "SignedByte": 1, "Boolean": 1,
 CLEAN = re.compile(r"\b(const|unsigned|signed|struct)\b")
 UNSIGNED_BASES = {"Byte", "Boolean", "bool", "char", "uint8_t", "uint16_t", "uint32_t", "uint64_t"}
 BOOLEANS = {"Boolean", "bool"}
-IM_BYTES = {"Byte", "SignedByte", "char"}  # IM I-91: a one-byte value sits in the low-order byte of its word
+IM_BYTES = {"Byte", "char"}  # IM I-91: a one-byte value sits in the low-order byte of its word
+# Signed bytes are the Pascal subrange -128..127, which compilers push as a byte (MOVE.B x,-(SP))
+SIGNED_BYTES = {"SignedByte", "int8_t"}
 # EXTENDED is passed by a pointer to the value; SINGLE, DOUBLE and COMP by a pointer to the value converted to
 # EXTENDED (IM I-91).
 EXTENDED_NAMES = {"Extended", "Extended80", "extended80", "extended96"}
@@ -37,13 +39,17 @@ IM_ENUMS = {
 # slot holds the value in the high-order byte (IM I-91). An enumeration of fewer than 128 elements is passed as a
 # byte too (IM: Operating System Utilities, Trap Manager, "About the Trap Manager"). Listed in GUESS.tsv as pascal-enum1.
 PASCAL_ENUM1_OFFSET = 0
-# A one-byte type that is neither Boolean, nor an IM enumeration, nor named by IM's table (ISAType, UInt8, SInt8, ...):
-# a word with the value in the low-order byte, as for Byte and SignedByte. IM: Operating System Utilities, Trap
-# Manager, "About the Trap Manager": Boolean, enumerations of fewer than 128 elements and subranges within -128..127
-# "are passed as signed byte values" (high-order byte), "Integer and, Char and all other enumerations and subranges
-# are passed as signed word values", so an unsigned byte (0..255) is a word. For a -128..127 subrange that page
-# contradicts itself: its Table 8-1 gives the row 16 bits. The table and IM I-91 (which names SignedByte) say word,
-# so every signed byte is a word here, SInt8 as SignedByte. Listed in GUESS.tsv as pascal-byte1.
+# A one-byte type that is neither Boolean, nor signed, nor an IM enumeration, nor named by IM's table (UInt8, ...):
+# a word with the value in the low-order byte, as for Byte. IM: Operating System Utilities, Trap Manager, "About
+# the Trap Manager": Boolean, enumerations of fewer than 128 elements and subranges within -128..127 "are passed as
+# signed byte values" (high-order byte), "Integer and, Char and all other enumerations and subranges are passed as
+# signed word values", so an unsigned byte (0..255) is a word. Listed in GUESS.tsv as pascal-byte1.
+# A signed byte (SignedByte, SInt8) is a subrange within -128..127, so it is one of the signed byte values of that
+# sentence: it is pushed as a byte, and a byte pushed on an MC680x0 stack is the high-order byte of its word (the same
+# chapter's note after the parameter table). A signed byte result is returned there too. Char is a word, value low.
+# Table 8-1 of that chapter and IM I-91 list the value in the low-order byte instead; the prose and the processor's
+# push rule are followed, as observed at our trap glue: a 68k caller of OpenMovieFile pushes fsCurPerm in the
+# high-order byte beside an unrelated low-order byte. Test: test_pascal_slots_on_real_traps.
 PASCAL_BYTE1_OFFSET = 1
 
 
@@ -138,7 +144,7 @@ class Types:
         return t, chain
 
     def one_byte_kind(self, t):
-        """Class of a one-byte scalar: boolean, enum (IM-documented), byte (IM-named) or other; None if it is not one."""
+        """Class of a one-byte scalar: boolean, enum (IM-documented), signed, byte (IM-named) or other; None if it is not one."""
         base, chain = self.resolve(t)
         if base not in SCALARS or SCALARS[base] != 1:
             return None
@@ -147,15 +153,17 @@ class Types:
             return "boolean"
         if names & IM_ENUMS.keys():
             return "enum"
-        return "byte" if names & IM_BYTES or (not chain and base in ("uint8_t", "int8_t")) else "other"
+        if names & SIGNED_BYTES:
+            return "signed"
+        return "byte" if names & IM_BYTES or (not chain and base == "uint8_t") else "other"
 
     def slot(self, t):
         """Pascal stack slot of a parameter or result: (slot size, value offset, by pointer).
 
         IM Vol. I, I-90 and I-91 "Using Assembly Language": Boolean is a word with the value in bit 0 of
-        the high-order byte (offset 0); CHAR, Byte and SignedByte are a word with the value in the
-        low-order byte (offset 1); INTEGER, LONGINT and pointers are themselves; a record or array of up
-        to 4 bytes is passed by value, padded to a word; a larger one by a 4-byte pointer to it (by
+        the high-order byte (offset 0), and so is SignedByte (see the comment above PASCAL_BYTE1_OFFSET);
+        CHAR and Byte are a word with the value in the low-order byte (offset 1); INTEGER, LONGINT and pointers
+        are themselves; a record or array of up to 4 bytes is passed by value, padded to a word; a larger one by a 4-byte pointer to it (by
         pointer 1); EXTENDED likewise; SINGLE, DOUBLE and COMP by a pointer to the value converted to
         EXTENDED (by pointer 2). One-byte enumerations are covered by PASCAL_ENUM1_OFFSET."""
         base, chain = self.resolve(t)
@@ -168,7 +176,7 @@ class Types:
             return 4, 0, 2
         kind = self.one_byte_kind(t)
         if kind:
-            return 2, {"boolean": 0, "enum": PASCAL_ENUM1_OFFSET, "byte": 1, "other": PASCAL_BYTE1_OFFSET}[kind], 0
+            return 2, {"boolean": 0, "enum": PASCAL_ENUM1_OFFSET, "signed": 0, "byte": 1, "other": PASCAL_BYTE1_OFFSET}[kind], 0
         return (size + size % 2, 0, 0) if size <= 4 else (4, 0, 1)
 
     def by_reference(self, t):

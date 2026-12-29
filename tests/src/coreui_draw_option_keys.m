@@ -24,11 +24,14 @@ static const char *const names[] = {
 	"kCUIPresentationStateKey",
 	"kCUIUserInterfaceLayoutDirectionKey",
 	"kCUIIsFlippedKey",
+	"kCUIIsFocusedKey",
 	"kCUIMaskOnlyKey",
 	"kCUIAnimationStartTimeKey",
 	"kCUIAnimationTimeKey",
+	"kCUIVariantKey",
 	"kCUIWidgetButtonComboBox",
 	"kCUIWidgetButtonLittleArrows",
+	"kCUIWidgetGradient",
 	"kCUIWidgetProgressBar",
 	"kCUIWidgetProgressIndeterminateBar",
 	"kCUIWidgetScrollBarTrackCorner",
@@ -39,6 +42,7 @@ static const char *const names[] = {
 	"kCUIWidgetSwitchOnOffLabel",
 	"kCUIStateActive",
 	"kCUIStateDisabled",
+	"kCUIStateInactive",
 	"kCUIStatePressed",
 	"kCUISizeMini",
 	"kCUISizeSmall",
@@ -48,6 +52,7 @@ static const char *const names[] = {
 	"kCUIPresentationStateInactive",
 	"kCUIUserInterfaceLayoutDirectionLeftToRight",
 	"kCUIUserInterfaceLayoutDirectionRightToLeft",
+	"kCUIVariantGradientFinderSideBar",
 };
 
 int main(void)

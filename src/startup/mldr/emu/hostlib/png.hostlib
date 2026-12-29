@@ -1,5 +1,6 @@
 # libpng, through libpng.dylib (src/native)
 library png
+darwin-arm64
 soname libpng16.so.16
 include <png.h>
 

@@ -13,13 +13,13 @@ generate_sdk_framework(QuickLook
 )
 
 add_framework(QuickLook
-    IOSSUPPORT_ALIAS
     FAT
     CURRENT_VERSION
     VERSION ${FRAMEWORK_VERSION}
 
     SOURCES
         src/QuickLook.m
+        src/QLThumbnailImage.m
         src/QLTestingLog.m
         src/QLDebugController.m
         src/QLDebugServerController.m
@@ -32,5 +32,11 @@ add_framework(QuickLook
         system
         objc
         Foundation
-	CoreFoundation
+        CoreFoundation
+        CoreGraphics
+        ImageIO
+        UniformTypeIdentifiers
 )
+
+# The Mac Catalyst framework of the same name: the classes that exist only on UIKit, over this framework.
+add_subdirectory(iOSSupport)

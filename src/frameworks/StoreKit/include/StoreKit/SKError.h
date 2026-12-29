@@ -26,6 +26,7 @@ FOUNDATION_EXPORT NSString *const SKErrorDomain;
 // Only the code StoreKit returns here is declared.
 // Number: macOS SDK, StoreKit/SKError.h.
 typedef NS_ENUM(NSInteger, SKErrorCode) {
+    SKErrorStoreProductNotAvailable = 5,
     SKErrorCloudServicePermissionDenied = 6,
 };
 

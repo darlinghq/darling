@@ -94,9 +94,12 @@ void AVAudioNodeSetFormat(AVAudioNode *node, BOOL isInput, AVAudioNodeBus bus, A
 			Block_release(impl->renderBlock);
 			impl->renderBlock = nil;
 		}
+		if (impl->receiverBlock)
+			Block_release(impl->receiverBlock);
 		[impl->blockFormat release];
 		[impl->inputFormats release];
 		[impl->outputFormats release];
+		objc_destroyWeak(&impl->weakEngine);
 		pthread_mutex_destroy(&impl->lock);
 		free(impl);
 	}

@@ -3,7 +3,7 @@
 # Copyright (C) 2026 Lubos Dolezel
 #
 # The screen depth test: a pure 68k application (scrdepth1, see code1.s) is launched by the classic launcher in the guest of an installed Darling
-# that has ppc in DARLING_EMU_GUESTS, with the resources and the settings of a case; it reports the depth of the main screen after InitGraf and
+# that has ppc in DARLING_EMU_GUESTS, with the resources and the settings of a case; it reports the depth of the main screen before and after InitGraf and
 # after its event loop, qd.screenBits and the screen's low-memory globals, and check_result.py checks them and the launcher's line about an
 # Automatic depth (classic_screen.h, GUESS S1). Needs a window system (DISPLAY, or WAYLAND_DISPLAY with DARLING_APPKIT_BACKEND=wayland).
 #

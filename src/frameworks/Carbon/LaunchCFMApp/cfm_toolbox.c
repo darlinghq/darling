@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #define _POSIX_C_SOURCE 200809L
 #include "cfm_toolbox.h"
+#include "classic_scrap.h"
 
 #include <errno.h>
 #include <stdio.h>
@@ -34,6 +35,7 @@ static const char *carbon(const struct cfm_bridge_env *env, const char *routine,
 }
 
 const char *const cfm_toolbox_carbon_names[] = {
+	"FreeMem", "MaxBlock", "MaxMem", "PurgeSpace", "CompactMem",
 	"EnableMenuItem", "DisableMenuItem", "CheckMenuItem", "CountMenuItems",
 	"GetWindowFromPort", "GetWindowPort", "InvalWindowRect", "ValidWindowRect", "CopyWindowTitleAsCFString",
 	"CFStringGetPascalString", "CFRelease", "DrawDialog", "SetControlFontStyle", "PBGetFCBInfoSync", "TextWidth",
@@ -48,6 +50,20 @@ const char *const cfm_toolbox_carbon_names[] = {
 	"GetWindowPortBounds", "GetWindowBounds", "CopyRgn", "OffsetRgn", "InvalWindowRgn", "GetQDGlobalsScreenBits", "NewGWorld",
 	"_HIWindowCalcVis", "_HIWindowCalcVisBehind", "_HIWindowPaintOne", "_HIWindowPaintBehind",
 	"GetNextEvent", "EventAvail", "DeviceLoop", "_HIClassicOSEvent", "HideMenuBar", "ShowMenuBar", "PBHOpenSync",
+	/* the low-memory setters that are more than a store (cfm_lm.c) */
+	"SetDialogFont", "ResetAlertStage",
+	/* the default directory (cfm_native.c) and the calls of cfm_classic_files.h */
+	"FSPathMakeRef", "FSGetCatalogInfo", "HOpen", "HOpenDF", "HOpenRF", "HCreate", "HDelete", "HRename",
+	"HGetFInfo", "HSetFInfo", "HSetFLock", "HRstFLock", "HOpenResFile", "HCreateResFile", "DirCreate", "CatMove",
+	"FSpOpenRF", "FSpDirCreate", "FSpOpenResFile", "FSpCreateResFile",
+	/* the InterfaceLib packages' */
+#include "cfm_pkg1_carbon.inc"
+#include "cfm_pkg2_carbon.inc"
+#include "cfm_pkg3_carbon.inc"
+#include "cfm_pkg4_carbon.inc"
+#include "cfm_pkg5_carbon.inc"
+#include "cfm_pkg6_carbon.inc"
+#include "cfm_pkg7_carbon.inc"
 };
 _Static_assert(sizeof cfm_toolbox_carbon_names / sizeof cfm_toolbox_carbon_names[0] == CFM_TOOLBOX_CARBON_COUNT,
 	"CFM_TOOLBOX_CARBON_COUNT is the number of names");
@@ -468,9 +484,8 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_dt_close_down)
 	return no_desktop_database(env, args, "PBDTCloseDown", result);
 }
 
-/* OpenDeskAcc(deskAccName): opens nothing, because Darling has no desk accessories and no Apple menu items that are
-   desk accessories. Inside Macintosh: Devices says the result is a driver reference number only if the item opens
-   as a desk accessory and is undefined in every other case, so it is 0, which no driver has (GUESS T5). */
+/* The PowerPC bridge cannot yet attach a 68K driver to its Mixed Mode engine. The native 68K classic path implements
+   OpenDeskAcc and the other Desk Manager calls; this bridge therefore keeps its earlier zero result (GUESS T5). */
 CFM_TOOLBOX_ROUTINE(cfm_tb_open_desk_acc)
 {
 	(void)env; (void)args;
@@ -575,6 +590,12 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_measure_text)
 
 /* ---- Scrap Manager ---- */
 
+/* Host bridge tests and builds without the 68K trap tables omit these helpers. */
+extern int32_t classic_scrap_ZeroScrap(void) __attribute__((weak));
+extern void classic_scrap_note_put(int32_t length) __attribute__((weak));
+extern void *classic_scrap_InfoScrap(void) __attribute__((weak));
+extern void classic_scrap_refresh(int point) __attribute__((weak));
+
 /* The scratch block of the scrap routines: the ScrapRef of the current scrap at 0 and a Size at 4 */
 enum { SCRAP_AT_REF = 0, SCRAP_AT_SIZE = 4, SCRAP_BLOCK = 8 };
 
@@ -638,8 +659,8 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_get_scrap)
 			a[0] = ref; a[1] = args[1]; a[2] = block_at + SCRAP_AT_SIZE; a[3] = master;
 			if ((m = carbon(env, "GetScrap", "GetScrapFlavorData", a, &status)) != NULL)
 				return m;
-			if (status != 0) {
-				*result = status;
+			if (status != 0 || get32(block + SCRAP_AT_SIZE) != size) {
+				*result = status != 0 ? status : (uint32_t)(int32_t)-102;  /* noTypeErr */
 				return NULL;
 			}
 		}
@@ -673,7 +694,10 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_put_scrap)
 		return NULL;
 	}
 	a[0] = get32(block + SCRAP_AT_REF); a[1] = args[1]; a[2] = 0; a[3] = args[0]; a[4] = args[2];
-	return carbon(env, "PutScrap", "PutScrapFlavor", a, result);
+	m = carbon(env, "PutScrap", "PutScrapFlavor", a, result);
+	if (m == NULL && *result == 0 && classic_scrap_note_put != NULL && env->host != NULL)
+		classic_scrap_note_put((int32_t)args[0]);
+	return m;
 }
 
 /* ZeroScrap(): ClearCurrentScrap, which empties the scrap and makes the program its owner */
@@ -682,15 +706,32 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_zero_scrap)
 	uint32_t a[CFM_INVOKE_ARGS] = { 0 };
 
 	(void)args;
+	if (classic_scrap_ZeroScrap != NULL && env->host != NULL) {
+		*result = (uint32_t)classic_scrap_ZeroScrap();
+		return NULL;
+	}
 	return carbon(env, "ZeroScrap", "ClearCurrentScrap", a, result);
+}
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_info_scrap)
+{
+	(void)env; (void)args;
+	*result = classic_scrap_InfoScrap != NULL ? (uint32_t)(uintptr_t)classic_scrap_InfoScrap() : 0;
+	return NULL;
+}
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_system_task)
+{
+	(void)env; (void)args; (void)result;
+	if (classic_scrap_refresh != NULL)
+		classic_scrap_refresh(CLASSIC_SCRAP_POLL);
+	return NULL;
 }
 
 /* ---- Desk Manager, Operating System Utilities ---- */
 
-/* SystemTask(), SystemClick(theEvent, theWindow) and CloseDeskAcc(refNum) are do-nothing rows (cfm_bridge.c): Darling has
-   no desk accessories (OpenDeskAcc opens none, GUESS T5), so there is no system window to give time to, to click in or to
-   close. SystemEdit(editCmd) says the command was not handled (FALSE), so that the application does the editing itself
-   (GUESS T16). */
+/* The PowerPC bridge has not yet attached these calls to the 68K Device Manager. The native 68K classic path implements
+   them; here SystemEdit remains FALSE and the void calls remain no-ops (GUESS T16). */
 CFM_TOOLBOX_ROUTINE(cfm_tb_system_edit)
 {
 	(void)env; (void)args;

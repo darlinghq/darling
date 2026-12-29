@@ -10,6 +10,7 @@
 #include "ATSInternal.h"
 #include <CoreGraphics/CoreGraphics.h>
 #include <math.h>
+#include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -36,11 +37,19 @@ struct Variation {
 	Fixed value;
 };
 
+struct Feature {
+	ATSUFontFeatureType type;
+	ATSUFontFeatureSelector selector;
+};
+
 struct OpaqueATSUStyle {
 	uint32_t magic;
 	struct AttributeSet attributes;
 	struct Variation *variations;
 	size_t variationCount;
+	URefCon refCon;
+	struct Feature *features;   // those set, in the order of type and selector
+	size_t featureCount;
 };
 
 struct Run {
@@ -68,6 +77,9 @@ struct OpaqueATSUTextLayout {
 	UniCharArrayOffset *softBreaks;
 	size_t softBreakCount;
 	Boolean transientFontMatching;
+	URefCon refCon;
+	ATSUHighlightMethod highlightMethod;
+	ATSURGBAlphaColor background;    // what unhighlighting paints with kRedrawHighlighting
 };
 
 // QUIRK: the point size of a style that has none set is 13, which is what the system's application font size is.
@@ -224,6 +236,70 @@ static Boolean validStyleTag(ATSUAttributeTag t) { return isStyleTag(t); }
 static Boolean validLayoutTag(ATSUAttributeTag t) { return isLayoutTag(t, true); }
 static Boolean validLineTag(ATSUAttributeTag t) { return isLayoutTag(t, false); }
 
+// ---------------------------------------------------------------- font features of a style
+// QUIRK: how the functions on whole styles treat font features is not what the ATSUI Reference says for all of them:
+// ATSUCopyAttributes replaces the destination's features with the source's; ATSUOverwriteAttributes leaves them alone;
+// ATSUUnderwriteAttributes replaces them with the source's when the source has any. Features are listed in the order of
+// type and selector. Evidence: black-box observation on Mac OS X 10.14.4 (i386, tier 2) with a font made for it.
+// Test: tests/src/atsui_font_features.c (quirk_copies_of_features)
+
+static size_t featureFind(const struct OpaqueATSUStyle *s, struct Feature f)
+{
+	size_t i = 0;
+	while (i < s->featureCount && (s->features[i].type != f.type || s->features[i].selector != f.selector))
+		i++;
+	return i;
+}
+
+static void featureRemoveAt(struct OpaqueATSUStyle *s, size_t i)
+{
+	memmove(&s->features[i], &s->features[i + 1], (s->featureCount - i - 1) * sizeof(struct Feature));
+	s->featureCount--;
+}
+
+// QUIRK: a setting takes the place of those it rules out: the selector that switches it the other way (selectors pair up,
+// an even one and the odd one after it), and every selector of its type when the style's font, at the time of the call,
+// takes one of the type at a time. Not documented. Evidence: black-box observation on Mac OS X 10.14.4 (tier 2).
+// Test: tests/src/atsui_font_features.c (quirk_settings_that_replace_others)
+static OSStatus featurePut(struct OpaqueATSUStyle *s, struct Feature f)
+{
+	ATSUFontID font = kATSUInvalidFontID;
+	const struct Attribute *a = setFind(&s->attributes, kATSUFontTag);
+	if (a && a->size == sizeof(font))
+		memcpy(&font, a->data, sizeof(font));
+	Boolean exclusive = font && ATSFontFeatureIsExclusive(font, f.type);
+	for (size_t i = s->featureCount; i-- > 0;)
+		if (s->features[i].type == f.type && (exclusive || (s->features[i].selector | 1) == (f.selector | 1)))
+			featureRemoveAt(s, i);
+	struct Feature *grown = realloc(s->features, (s->featureCount + 1) * sizeof(struct Feature));
+	if (!grown)
+		return memFullErr;
+	s->features = grown;
+	size_t at = 0;
+	while (at < s->featureCount && (grown[at].type < f.type || (grown[at].type == f.type && grown[at].selector < f.selector)))
+		at++;
+	memmove(&grown[at + 1], &grown[at], (s->featureCount - at) * sizeof(struct Feature));
+	grown[at] = f;
+	s->featureCount++;
+	return noErr;
+}
+
+// The features of dst become those of src, as they are.
+static OSStatus replaceFeatures(struct OpaqueATSUStyle *dst, const struct OpaqueATSUStyle *src)
+{
+	struct Feature *copy = NULL;
+	if (src->featureCount) {
+		copy = malloc(src->featureCount * sizeof(struct Feature));
+		if (!copy)
+			return memFullErr;
+		memcpy(copy, src->features, src->featureCount * sizeof(struct Feature));
+	}
+	free(dst->features);
+	dst->features = copy;
+	dst->featureCount = src->featureCount;
+	return noErr;
+}
+
 // ---------------------------------------------------------------- styles
 
 static struct OpaqueATSUStyle *styleOf(ATSUStyle s)
@@ -275,6 +351,8 @@ OSStatus ATSUCreateAndCopyStyle(ATSUStyle iStyle, ATSUStyle *oStyle)
 		status = setCopy(&copy->attributes, &src->attributes);
 		if (status == noErr)
 			status = copyVariations(copy, src);
+		if (status == noErr)
+			status = replaceFeatures(copy, src);
 		if (status != noErr)
 			ATSUDisposeStyle(copy);
 		else
@@ -290,6 +368,7 @@ OSStatus ATSUDisposeStyle(ATSUStyle iStyle)
 		return kATSUInvalidStyleErr;
 	setFree(&s->attributes);
 	free(s->variations);
+	free(s->features);
 	s->magic = 0;
 	free(s);
 	return noErr;
@@ -304,6 +383,9 @@ OSStatus ATSUClearStyle(ATSUStyle iStyle)
 	free(s->variations);
 	s->variations = NULL;
 	s->variationCount = 0;
+	free(s->features);
+	s->features = NULL;
+	s->featureCount = 0;
 	return noErr;
 }
 
@@ -357,6 +439,10 @@ OSStatus ATSUClearAttributes(ATSUStyle iStyle, ItemCount iTagCount, const ATSUAt
 	struct OpaqueATSUStyle *s = styleOf(iStyle);
 	if (!s)
 		return kATSUInvalidStyleErr;
+	if (iTagCount == kATSUClearAll) {
+		setFree(&s->attributes);
+		return noErr;
+	}
 	if (iTagCount > 0 && !iTag)
 		return paramErr;
 	for (ItemCount i = 0; i < iTagCount; i++)
@@ -392,6 +478,8 @@ OSStatus ATSUCopyAttributes(ATSUStyle iSourceStyle, ATSUStyle iDestinationStyle)
 		return noErr;
 	ATSUClearStyle(dst);
 	OSStatus status = setCopy(&dst->attributes, &src->attributes);
+	if (status == noErr)
+		status = replaceFeatures(dst, src);
 	return status == noErr ? copyVariations(dst, src) : status;
 }
 
@@ -411,6 +499,11 @@ OSStatus ATSUUnderwriteAttributes(ATSUStyle iSourceStyle, ATSUStyle iDestination
 	struct OpaqueATSUStyle *src = styleOf(iSourceStyle), *dst = styleOf(iDestinationStyle);
 	if (!src || !dst)
 		return kATSUInvalidStyleErr;
+	if (src->featureCount) {
+		OSStatus status = replaceFeatures(dst, src);
+		if (status != noErr)
+			return status;
+	}
 	for (size_t i = 0; i < src->attributes.count; i++)
 		if (!setFind(&dst->attributes, src->attributes.items[i].tag)) {
 			OSStatus status = setPut(&dst->attributes, src->attributes.items[i].tag, src->attributes.items[i].size, src->attributes.items[i].data);
@@ -422,7 +515,7 @@ OSStatus ATSUUnderwriteAttributes(ATSUStyle iSourceStyle, ATSUStyle iDestination
 		for (size_t k = 0; k < dst->variationCount; k++)
 			has = has || dst->variations[k].axis == src->variations[i].axis;
 		if (!has) {
-			struct OpaqueATSUStyle one = {kStyleMagic, {NULL, 0}, &src->variations[i], 1};
+			struct OpaqueATSUStyle one = {kStyleMagic, {NULL, 0}, &src->variations[i], 1, 0, NULL, 0};
 			OSStatus status = copyVariations(dst, &one);
 			if (status != noErr)
 				return status;
@@ -431,25 +524,36 @@ OSStatus ATSUUnderwriteAttributes(ATSUStyle iSourceStyle, ATSUStyle iDestination
 	return noErr;
 }
 
-OSStatus ATSUCompareStyles(ATSUStyle iFirstStyle, ATSUStyle iSecondStyle, Boolean *oEqual)
+// Whether every setting of b is one of a: attributes, font variations and font features alike
+static Boolean styleContains(const struct OpaqueATSUStyle *a, const struct OpaqueATSUStyle *b)
+{
+	for (size_t i = 0; i < b->attributes.count; i++) {
+		const struct Attribute *wanted = &b->attributes.items[i], *other = setFind(&a->attributes, wanted->tag);
+		if (!other || other->size != wanted->size || memcmp(other->data, wanted->data, other->size) != 0)
+			return false;
+	}
+	for (size_t i = 0; i < b->variationCount; i++) {
+		Boolean found = false;
+		for (size_t k = 0; k < a->variationCount; k++)
+			found = found || (a->variations[k].axis == b->variations[i].axis && a->variations[k].value == b->variations[i].value);
+		if (!found)
+			return false;
+	}
+	for (size_t i = 0; i < b->featureCount; i++)
+		if (featureFind(a, b->features[i]) == a->featureCount)
+			return false;
+	return true;
+}
+
+OSStatus ATSUCompareStyles(ATSUStyle iFirstStyle, ATSUStyle iSecondStyle, ATSUStyleComparison *oComparison)
 {
 	struct OpaqueATSUStyle *a = styleOf(iFirstStyle), *b = styleOf(iSecondStyle);
 	if (!a || !b)
 		return kATSUInvalidStyleErr;
-	if (!oEqual)
+	if (!oComparison)
 		return paramErr;
-	Boolean equal = a->attributes.count == b->attributes.count && a->variationCount == b->variationCount;
-	for (size_t i = 0; equal && i < a->attributes.count; i++) {
-		const struct Attribute *other = setFind(&b->attributes, a->attributes.items[i].tag);
-		equal = other && other->size == a->attributes.items[i].size && memcmp(other->data, a->attributes.items[i].data, other->size) == 0;
-	}
-	for (size_t i = 0; equal && i < a->variationCount; i++) {
-		Boolean found = false;
-		for (size_t k = 0; k < b->variationCount; k++)
-			found = found || (b->variations[k].axis == a->variations[i].axis && b->variations[k].value == a->variations[i].value);
-		equal = found;
-	}
-	*oEqual = equal;
+	Boolean first = styleContains(a, b), second = styleContains(b, a);
+	*oComparison = first && second ? kATSUStyleEquals : (first ? kATSUStyleContains : (second ? kATSUStyleContainedBy : kATSUStyleUnequal));
 	return noErr;
 }
 
@@ -464,7 +568,7 @@ OSStatus ATSUSetVariations(ATSUStyle iStyle, ItemCount iVariationCount, const AT
 		return paramErr;
 	for (ItemCount i = 0; i < iVariationCount; i++) {
 		struct Variation v = {iAxes[i], iValue[i]};
-		struct OpaqueATSUStyle one = {kStyleMagic, {NULL, 0}, &v, 1};
+		struct OpaqueATSUStyle one = {kStyleMagic, {NULL, 0}, &v, 1, 0, NULL, 0};
 		OSStatus status = copyVariations(s, &one);
 		if (status != noErr)
 			return status;
@@ -533,6 +637,89 @@ OSStatus ATSUGetFontVariationValue(ATSUStyle iStyle, ATSUFontVariationAxis iFont
 				*oFontVariationValue = def;
 		}
 	return kATSUNotSetErr;
+}
+
+// ---------------------------------------------------------------- the font features a style has set
+// QUIRK: these five give paramErr for a NULL style, for an index past the last feature and for a call of
+// ATSUSetFontFeatures with no features. Not documented. Evidence: black-box observation on Mac OS X 10.14.4 (tier 2).
+// Test: tests/src/atsui_font_features.c (quirk_param_errors)
+
+static OSStatus checkStyle(struct OpaqueATSUStyle **s, ATSUStyle style)
+{
+	if (!style)
+		return paramErr;
+	*s = styleOf(style);
+	return *s ? noErr : kATSUInvalidStyleErr;
+}
+
+OSStatus ATSUSetFontFeatures(ATSUStyle iStyle, ItemCount iFeatureCount, const ATSUFontFeatureType iType[],
+		const ATSUFontFeatureSelector iSelector[])
+{
+	struct OpaqueATSUStyle *s;
+	OSStatus status = checkStyle(&s, iStyle);
+	if (status != noErr)
+		return status;
+	if (iFeatureCount == 0 || !iType || !iSelector)
+		return paramErr;
+	for (ItemCount i = 0; status == noErr && i < iFeatureCount; i++)
+		status = featurePut(s, (struct Feature) {iType[i], iSelector[i]});
+	return status;
+}
+
+OSStatus ATSUGetFontFeature(ATSUStyle iStyle, ItemCount iFeatureIndex, ATSUFontFeatureType *oFeatureType,
+		ATSUFontFeatureSelector *oFeatureSelector)
+{
+	struct OpaqueATSUStyle *s;
+	OSStatus status = checkStyle(&s, iStyle);
+	if (status != noErr)
+		return status;
+	if (iFeatureIndex >= s->featureCount)
+		return paramErr;
+	if (oFeatureType)
+		*oFeatureType = s->features[iFeatureIndex].type;
+	if (oFeatureSelector)
+		*oFeatureSelector = s->features[iFeatureIndex].selector;
+	return noErr;
+}
+
+OSStatus ATSUGetAllFontFeatures(ATSUStyle iStyle, ItemCount iMaximumFeatureCount, ATSUFontFeatureType oFeatureType[],
+		ATSUFontFeatureSelector oFeatureSelector[], ItemCount *oActualFeatureCount)
+{
+	struct OpaqueATSUStyle *s;
+	OSStatus status = checkStyle(&s, iStyle);
+	if (status != noErr)
+		return status;
+	for (size_t i = 0; i < s->featureCount && i < iMaximumFeatureCount; i++) {
+		if (oFeatureType)
+			oFeatureType[i] = s->features[i].type;
+		if (oFeatureSelector)
+			oFeatureSelector[i] = s->features[i].selector;
+	}
+	if (oActualFeatureCount)
+		*oActualFeatureCount = (ItemCount) s->featureCount;
+	return noErr;
+}
+
+// Clearing what is not set is no error. kATSUClearAll clears every feature.
+OSStatus ATSUClearFontFeatures(ATSUStyle iStyle, ItemCount iFeatureCount, const ATSUFontFeatureType iType[],
+		const ATSUFontFeatureSelector iSelector[])
+{
+	struct OpaqueATSUStyle *s;
+	OSStatus status = checkStyle(&s, iStyle);
+	if (status != noErr)
+		return status;
+	if (iFeatureCount == kATSUClearAll) {
+		s->featureCount = 0;
+		return noErr;
+	}
+	if (iFeatureCount > 0 && (!iType || !iSelector))
+		return paramErr;
+	for (ItemCount i = 0; i < iFeatureCount; i++) {
+		size_t at = featureFind(s, (struct Feature) {iType[i], iSelector[i]});
+		if (at < s->featureCount)
+			featureRemoveAt(s, at);
+	}
+	return noErr;
 }
 
 // ---------------------------------------------------------------- text layout objects
@@ -1023,6 +1210,133 @@ static double controlFract(struct OpaqueATSUTextLayout *l, UniCharArrayOffset li
 	return f < 0 ? 0 : (f > 1 ? 1 : f);
 }
 
+// The fonts that ATSUSetFontFallbacks() gave the process for characters that the font of a style does not have.
+static pthread_mutex_t gFallbackLock = PTHREAD_MUTEX_INITIALIZER;
+static ATSUFontFallbackMethod gFallbackMethod = kATSUDefaultFontFallbacks;
+static ATSUFontID *gFallbackFonts;
+static ItemCount gFallbackCount;
+
+OSStatus ATSUSetFontFallbacks(ItemCount iFontFallbacksCount, const ATSUFontID iFontIDs[], ATSUFontFallbackMethod iFontFallbackMethod)
+{
+	if (iFontFallbackMethod > kATSUSequentialFallbacksExclusive || (iFontFallbacksCount && !iFontIDs))
+		return paramErr;
+	for (ItemCount i = 0; i < iFontFallbacksCount; i++)
+		if (!ATSFontDescriptorFromID(iFontIDs[i]))
+			return kATSUInvalidFontErr;
+	ATSUFontID *fonts = NULL;
+	if (iFontFallbacksCount) {
+		fonts = calloc(iFontFallbacksCount, sizeof(*fonts));
+		if (!fonts)
+			return memFullErr;
+		memcpy(fonts, iFontIDs, iFontFallbacksCount * sizeof(*fonts));
+	}
+	pthread_mutex_lock(&gFallbackLock);
+	ATSUFontID *old = gFallbackFonts;
+	gFallbackFonts = fonts;
+	gFallbackCount = iFontFallbacksCount;
+	gFallbackMethod = iFontFallbackMethod;
+	pthread_mutex_unlock(&gFallbackLock);
+	free(old);
+	return noErr;
+}
+
+OSStatus ATSUGetFontFallbacks(ItemCount iMaxFontFallbacksCount, ATSUFontID oFontIDs[], ATSUFontFallbackMethod *oFontFallbackMethod,
+		ItemCount *oActualFallbacksCount)
+{
+	pthread_mutex_lock(&gFallbackLock);
+	if (oFontIDs)
+		for (ItemCount i = 0; i < gFallbackCount && i < iMaxFontFallbacksCount; i++)
+			oFontIDs[i] = gFallbackFonts[i];
+	if (oFontFallbackMethod)
+		*oFontFallbackMethod = gFallbackMethod;
+	if (oActualFallbacksCount)
+		*oActualFallbacksCount = gFallbackCount;
+	pthread_mutex_unlock(&gFallbackLock);
+	return noErr;
+}
+
+// Font attributes with the fallback fonts as the cascade list, which Core Text tries before the fonts of the system. NULL
+// when the method does not use the list. Core Text then goes on with the fonts of the system, and there is no last-resort
+// font, so with the last-resort and the exclusive method a character can still be drawn in a font of the system.
+static CTFontDescriptorRef copyFallbackAttributes(void)
+{
+	CFMutableArrayRef list = NULL;
+	pthread_mutex_lock(&gFallbackLock);
+	if (gFallbackMethod == kATSUSequentialFallbacksPreferred || gFallbackMethod == kATSUSequentialFallbacksExclusive)
+		list = gFallbackCount ? CFArrayCreateMutable(kCFAllocatorDefault, 0, &kCFTypeArrayCallBacks) : NULL;
+	if (list)
+		for (ItemCount i = 0; i < gFallbackCount; i++) {
+			CTFontDescriptorRef d = ATSFontDescriptorFromID(gFallbackFonts[i]);
+			if (d)
+				CFArrayAppendValue(list, d);
+		}
+	pthread_mutex_unlock(&gFallbackLock);
+	if (!list)
+		return NULL;
+	CTFontDescriptorRef result = NULL;
+	if (CFArrayGetCount(list)) {
+		const void *key = kCTFontCascadeListAttribute, *value = list;
+		CFDictionaryRef attributes = CFDictionaryCreate(kCFAllocatorDefault, &key, &value, 1, &kCFTypeDictionaryKeyCallBacks,
+				&kCFTypeDictionaryValueCallBacks);
+		if (attributes) {
+			result = CTFontDescriptorCreateWithAttributes(attributes);
+			CFRelease(attributes);
+		}
+	}
+	CFRelease(list);
+	return result;
+}
+
+// Whether the method lets a font replace the one of a style: the last-resort method allows none, the exclusive one only
+// those of the list.
+static Boolean fallbackAllowed(ATSUFontID font)
+{
+	pthread_mutex_lock(&gFallbackLock);
+	Boolean allowed = gFallbackMethod == kATSUDefaultFontFallbacks || gFallbackMethod == kATSUSequentialFallbacksPreferred;
+	if (gFallbackMethod == kATSUSequentialFallbacksExclusive)
+		for (ItemCount i = 0; i < gFallbackCount && !allowed; i++)
+			allowed = gFallbackFonts[i] == font;
+	pthread_mutex_unlock(&gFallbackLock);
+	return allowed;
+}
+
+// The style's features as a descriptor for the font, or NULL.
+// QUIRK: the features of a style change the layout only for a font with a 'morx' or 'mort' table, though an OpenType
+// font lists features too. Not documented. Evidence: black-box observation of line widths on Mac OS X 10.14.4 (i386,
+// tier 2) with fonts made for it. Test: tests/src/atsui_font_features.c (quirk_opentype_font_ignores_features)
+static CTFontDescriptorRef copyFeatureSettings(CTFontRef font, ATSUStyle style)
+{
+	if (!font || !style || style->featureCount == 0)
+		return NULL;
+	CFDataRef table = CTFontCopyTable(font, kCTFontTableMorx, kCTFontTableOptionNoOptions);
+	if (!table)
+		table = CTFontCopyTable(font, kCTFontTableMort, kCTFontTableOptionNoOptions);
+	if (!table)
+		return NULL;
+	CFRelease(table);
+
+	CFMutableArrayRef settings = CFArrayCreateMutable(NULL, 0, &kCFTypeArrayCallBacks);
+	for (size_t i = 0; i < style->featureCount; i++) {
+		int type = style->features[i].type, selector = style->features[i].selector;
+		const void *keys[2] = { kCTFontFeatureTypeIdentifierKey, kCTFontFeatureSelectorIdentifierKey };
+		const void *values[2] = { CFNumberCreate(NULL, kCFNumberIntType, &type),
+				CFNumberCreate(NULL, kCFNumberIntType, &selector) };
+		CFDictionaryRef setting = CFDictionaryCreate(NULL, keys, values, 2, &kCFTypeDictionaryKeyCallBacks,
+				&kCFTypeDictionaryValueCallBacks);
+		CFArrayAppendValue(settings, setting);
+		CFRelease(setting);
+		CFRelease(values[0]);
+		CFRelease(values[1]);
+	}
+	const void *key = kCTFontFeatureSettingsAttribute, *value = settings;
+	CFDictionaryRef attributes = CFDictionaryCreate(NULL, &key, &value, 1, &kCFTypeDictionaryKeyCallBacks,
+			&kCFTypeDictionaryValueCallBacks);
+	CTFontDescriptorRef result = CTFontDescriptorCreateWithAttributes(attributes);
+	CFRelease(attributes);
+	CFRelease(settings);
+	return result;
+}
+
 static CTFontRef makeFont(ATSUStyle style)
 {
 	ATSUFontID id = kATSUInvalidFontID;
@@ -1048,6 +1362,24 @@ static CTFontRef makeFont(ATSUStyle style)
 			CFRelease(font);
 			font = styled;
 		}
+	}
+	CTFontDescriptorRef fallbacks = font ? copyFallbackAttributes() : NULL;
+	if (fallbacks) {
+		CTFontRef cascaded = CTFontCreateCopyWithAttributes(font, points, NULL, fallbacks);
+		if (cascaded) {
+			CFRelease(font);
+			font = cascaded;
+		}
+		CFRelease(fallbacks);
+	}
+	CTFontDescriptorRef features = copyFeatureSettings(font, style);
+	if (features) {
+		CTFontRef featured = CTFontCreateCopyWithAttributes(font, points, NULL, features);
+		if (featured) {
+			CFRelease(font);
+			font = featured;
+		}
+		CFRelease(features);
 	}
 	return font;
 }
@@ -1391,11 +1723,13 @@ OSStatus ATSUGetGlyphBounds(ATSUTextLayout iTextLayout, ATSUTextMeasurement iTex
 	if (oActualNumberOfBounds)
 		*oActualNumberOfBounds = 1;
 	if (oGlyphBounds && iMaxNumberOfBounds >= 1) {
-		double bx = UNFIXED(iTextBasePointX), by = UNFIXED(iTextBasePointY);
-		oGlyphBounds[0].upperLeft = (FixedPoint) {FIXED(bx + x0), FIXED(by - ascent)};
-		oGlyphBounds[0].upperRight = (FixedPoint) {FIXED(bx + x1), FIXED(by - ascent)};
-		oGlyphBounds[0].lowerRight = (FixedPoint) {FIXED(bx + x1), FIXED(by + descent)};
-		oGlyphBounds[0].lowerLeft = (FixedPoint) {FIXED(bx + x0), FIXED(by + descent)};
+		// added as fixed-point numbers, so that the box agrees with the caret and with the ascent and descent of the line
+		const Fixed left = iTextBasePointX + FIXED(x0), right = iTextBasePointX + FIXED(x1);
+		const Fixed top = iTextBasePointY - FIXED(ascent), bottom = iTextBasePointY + FIXED(descent);
+		oGlyphBounds[0].upperLeft = (FixedPoint) {left, top};
+		oGlyphBounds[0].upperRight = (FixedPoint) {right, top};
+		oGlyphBounds[0].lowerRight = (FixedPoint) {right, bottom};
+		oGlyphBounds[0].lowerLeft = (FixedPoint) {left, bottom};
 	}
 	return noErr;
 }
@@ -1537,6 +1871,583 @@ OSStatus ATSUDrawText(ATSUTextLayout iTextLayout, UniCharArrayOffset iLineOffset
 	return noErr;
 }
 
+// ---------------------------------------------------------------- object state
+
+OSStatus ATSUSetStyleRefCon(ATSUStyle iStyle, URefCon iRefCon)
+{
+	struct OpaqueATSUStyle *s = styleOf(iStyle);
+	if (!s)
+		return kATSUInvalidStyleErr;
+	s->refCon = iRefCon;
+	return noErr;
+}
+
+OSStatus ATSUGetStyleRefCon(ATSUStyle iStyle, URefCon *oRefCon)
+{
+	struct OpaqueATSUStyle *s = styleOf(iStyle);
+	if (!s)
+		return kATSUInvalidStyleErr;
+	if (!oRefCon)
+		return paramErr;
+	*oRefCon = s->refCon;
+	return noErr;
+}
+
+OSStatus ATSUStyleIsEmpty(ATSUStyle iStyle, Boolean *oIsClear)
+{
+	struct OpaqueATSUStyle *s = styleOf(iStyle);
+	if (!s)
+		return kATSUInvalidStyleErr;
+	if (!oIsClear)
+		return paramErr;
+	*oIsClear = s->attributes.count == 0 && s->variationCount == 0 && s->featureCount == 0;
+	return noErr;
+}
+
+OSStatus ATSUSetTextLayoutRefCon(ATSUTextLayout iTextLayout, URefCon iRefCon)
+{
+	struct OpaqueATSUTextLayout *l = layoutOf(iTextLayout);
+	if (!l)
+		return kATSUInvalidTextLayoutErr;
+	l->refCon = iRefCon;
+	return noErr;
+}
+
+OSStatus ATSUGetTextLayoutRefCon(ATSUTextLayout iTextLayout, URefCon *oRefCon)
+{
+	struct OpaqueATSUTextLayout *l = layoutOf(iTextLayout);
+	if (!l)
+		return kATSUInvalidTextLayoutErr;
+	if (!oRefCon)
+		return paramErr;
+	*oRefCon = l->refCon;
+	return noErr;
+}
+
+OSStatus ATSUGetTransientFontMatching(ATSUTextLayout iTextLayout, Boolean *oTransientFontMatching)
+{
+	struct OpaqueATSUTextLayout *l = layoutOf(iTextLayout);
+	if (!l)
+		return kATSUInvalidTextLayoutErr;
+	if (!oTransientFontMatching)
+		return paramErr;
+	*oTransientFontMatching = l->transientFontMatching;
+	return noErr;
+}
+
+// Nothing is cached: Core Text objects are made for each use.
+OSStatus ATSUClearLayoutCache(ATSUTextLayout iTextLayout, UniCharArrayOffset iLineStart)
+{
+	return layoutOf(iTextLayout) ? noErr : kATSUInvalidTextLayoutErr;
+}
+
+static OSStatus clearControls(struct AttributeSet *set, ItemCount count, const ATSUAttributeTag tags[], Boolean layout)
+{
+	if (count == kATSUClearAll || (count == 0 && !tags)) {
+		setFree(set);
+		return noErr;
+	}
+	if (count > 0 && !tags)
+		return paramErr;
+	for (ItemCount i = 0; i < count; i++)
+		if (!isLayoutTag(tags[i], layout))
+			return kATSUInvalidAttributeTagErr;
+	for (ItemCount i = 0; i < count; i++)
+		setRemove(set, tags[i]);
+	return noErr;
+}
+
+OSStatus ATSUClearLayoutControls(ATSUTextLayout iTextLayout, ItemCount iTagCount, const ATSUAttributeTag iTag[])
+{
+	struct OpaqueATSUTextLayout *l = layoutOf(iTextLayout);
+	if (!l)
+		return kATSUInvalidTextLayoutErr;
+	return clearControls(&l->controls, iTagCount, iTag, true);
+}
+
+OSStatus ATSUClearLineControls(ATSUTextLayout iTextLayout, UniCharArrayOffset iLineStart, ItemCount iTagCount,
+		const ATSUAttributeTag iTag[])
+{
+	struct OpaqueATSUTextLayout *l = layoutOf(iTextLayout);
+	if (!l)
+		return kATSUInvalidTextLayoutErr;
+	iLineStart = resolveLineStart(l, iLineStart);
+	if (iLineStart < l->offset || iLineStart > layoutEnd(l))
+		return kATSUInvalidTextRangeErr;
+	struct LineControls *line = lineFind(l, iLineStart, false);
+	static struct AttributeSet none = {NULL, 0};
+	return clearControls(line ? &line->attributes : &none, iTagCount, iTag, false);
+}
+
+static void describeSet(const struct AttributeSet *set, ATSUAttributeInfo info[], ItemCount size, ItemCount *count)
+{
+	if (count)
+		*count = (ItemCount) set->count;
+	for (size_t i = 0; info && i < size && i < set->count; i++) {
+		info[i].fTag = set->items[i].tag;
+		info[i].fValueSize = set->items[i].size;
+	}
+}
+
+OSStatus ATSUGetAllLayoutControls(ATSUTextLayout iTextLayout, ATSUAttributeInfo oAttributeInfoArray[],
+		ItemCount iTagValuePairArraySize, ItemCount *oTagValuePairCount)
+{
+	struct OpaqueATSUTextLayout *l = layoutOf(iTextLayout);
+	if (!l)
+		return kATSUInvalidTextLayoutErr;
+	describeSet(&l->controls, oAttributeInfoArray, iTagValuePairArraySize, oTagValuePairCount);
+	return noErr;
+}
+
+OSStatus ATSUGetAllLineControls(ATSUTextLayout iTextLayout, UniCharArrayOffset iLineStart, ATSUAttributeInfo oAttributeInfoArray[],
+		ItemCount iTagValuePairArraySize, ItemCount *oTagValuePairCount)
+{
+	struct OpaqueATSUTextLayout *l = layoutOf(iTextLayout);
+	if (!l)
+		return kATSUInvalidTextLayoutErr;
+	iLineStart = resolveLineStart(l, iLineStart);
+	if (iLineStart < l->offset || iLineStart > layoutEnd(l))
+		return kATSUInvalidTextRangeErr;
+	static const struct AttributeSet none = {NULL, 0};
+	struct LineControls *line = lineFind(l, iLineStart, false);
+	describeSet(line ? &line->attributes : &none, oAttributeInfoArray, iTagValuePairArraySize, oTagValuePairCount);
+	return noErr;
+}
+
+// The attributes that every style run of the range has set to the same bytes.
+OSStatus ATSUGetContinuousAttributes(ATSUTextLayout iTextLayout, UniCharArrayOffset iOffset, UniCharCount iLength, ATSUStyle oStyle)
+{
+	struct OpaqueATSUTextLayout *l = layoutOf(iTextLayout);
+	if (!l)
+		return kATSUInvalidTextLayoutErr;
+	struct OpaqueATSUStyle *out = styleOf(oStyle);
+	if (!out)
+		return kATSUInvalidStyleErr;
+	resolveRange(l, &iOffset, &iLength);
+	if (!rangeValid(l, iOffset, iLength))
+		return kATSUInvalidTextRangeErr;
+	ATSUClearStyle(out);
+	const struct Run *first = runAt(l, iOffset);
+	const struct OpaqueATSUStyle *base = first ? styleOf(first->style) : NULL;
+	if (!base)
+		return noErr;
+	for (size_t i = 0; i < base->attributes.count; i++) {
+		const struct Attribute *a = &base->attributes.items[i];
+		Boolean continuous = true;
+		for (UniCharArrayOffset at = iOffset + 1; continuous && at < iOffset + iLength; at++) {
+			const struct Run *r = runAt(l, at);
+			const struct OpaqueATSUStyle *s = r ? styleOf(r->style) : NULL;
+			const struct Attribute *b = s ? setFind(&s->attributes, a->tag) : NULL;
+			continuous = b && b->size == a->size && memcmp(a->data, b->data, a->size) == 0;
+		}
+		if (continuous) {
+			OSStatus status = setPut(&out->attributes, a->tag, a->size, a->data);
+			if (status != noErr)
+				return status;
+		}
+	}
+	for (size_t i = 0; i < base->featureCount; i++) {
+		Boolean continuous = true;
+		for (UniCharArrayOffset at = iOffset + 1; continuous && at < iOffset + iLength; at++) {
+			const struct Run *r = runAt(l, at);
+			const struct OpaqueATSUStyle *s = r ? styleOf(r->style) : NULL;
+			continuous = s && featureFind(s, base->features[i]) < s->featureCount;
+		}
+		if (continuous) {
+			OSStatus status = featurePut(out, base->features[i]);
+			if (status != noErr)
+				return status;
+		}
+	}
+	return noErr;
+}
+
+OSStatus ATSUBatchBreakLines(ATSUTextLayout iTextLayout, UniCharArrayOffset iRangeStart, UniCharCount iRangeLength,
+		ATSUTextMeasurement iLineWidth, ItemCount *oBreakCount)
+{
+	struct OpaqueATSUTextLayout *l = layoutOf(iTextLayout);
+	if (!l)
+		return kATSUInvalidTextLayoutErr;
+	resolveRange(l, &iRangeStart, &iRangeLength);
+	if (!rangeValid(l, iRangeStart, iRangeLength))
+		return kATSUInvalidTextRangeErr;
+	if (iLineWidth == kATSUUseLineControlWidth && controlFixed(l, iRangeStart, kATSULineWidthTag, 0) <= 0)
+		return paramErr;
+	ItemCount count = 0;
+	UniCharArrayOffset at = iRangeStart, end = iRangeStart + iRangeLength;
+	while (at < end) {
+		UniCharArrayOffset next = at;
+		OSStatus status = ATSUBreakLine(l, at, iLineWidth, true, &next);
+		if (status != noErr && status != kATSULineBreakInWord)
+			return status;
+		if (next <= at || next >= end)
+			break;
+		count++;
+		at = next;
+	}
+	if (oBreakCount)
+		*oBreakCount = count;
+	return noErr;
+}
+
+// ---------------------------------------------------------------- cursor movement
+
+// Whether the cursor may rest at the offset when it moves by the given unit. The ends of the text always count.
+static Boolean isCursorStop(const struct OpaqueATSUTextLayout *l, CFStringRef text, UniCharArrayOffset offset,
+		ATSUCursorMovementType type)
+{
+	if (offset <= l->offset || offset >= layoutEnd(l))
+		return true;
+	CFIndex i = (CFIndex) (offset - l->offset);
+	if (CFStringIsSurrogateLowCharacter(l->text[offset]) && CFStringIsSurrogateHighCharacter(l->text[offset - 1]))
+		return false;
+	switch (type) {
+		case kATSUByCharacter:
+			return true;
+		case kATSUByWord: {
+			// a word starts after white space
+			CFCharacterSetRef white = CFCharacterSetGetPredefined(kCFCharacterSetWhitespaceAndNewline);
+			return CFCharacterSetIsCharacterMember(white, l->text[offset - 1]) && !CFCharacterSetIsCharacterMember(white, l->text[offset]);
+		}
+		default:
+			return CFStringGetRangeOfComposedCharactersAtIndex(text, i).location == i;
+	}
+}
+
+static OSStatus moveCursor(ATSUTextLayout layout, UniCharArrayOffset from, ATSUCursorMovementType type, int step,
+		UniCharArrayOffset *to)
+{
+	struct OpaqueATSUTextLayout *l = layoutOf(layout);
+	if (!l)
+		return kATSUInvalidTextLayoutErr;
+	if (!to)
+		return paramErr;
+	if (from == kATSUFromTextBeginning)
+		from = l->offset;
+	if (from < l->offset || from > layoutEnd(l) || !l->text)
+		return kATSUInvalidTextRangeErr;
+	CFStringRef text = CFStringCreateWithCharactersNoCopy(kCFAllocatorDefault, l->text + l->offset, (CFIndex) l->length, kCFAllocatorNull);
+	if (!text)
+		return memFullErr;
+	if (step > 0 ? from < layoutEnd(l) : from > l->offset) {
+		do
+			from += step;
+		while (!isCursorStop(l, text, from, type));
+	}
+	CFRelease(text);
+	*to = from;
+	return noErr;
+}
+
+OSStatus ATSUNextCursorPosition(ATSUTextLayout iTextLayout, UniCharArrayOffset iOldOffset, ATSUCursorMovementType iMovementType,
+		UniCharArrayOffset *oNewOffset)
+{
+	return moveCursor(iTextLayout, iOldOffset, iMovementType, 1, oNewOffset);
+}
+
+OSStatus ATSUPreviousCursorPosition(ATSUTextLayout iTextLayout, UniCharArrayOffset iOldOffset,
+		ATSUCursorMovementType iMovementType, UniCharArrayOffset *oNewOffset)
+{
+	return moveCursor(iTextLayout, iOldOffset, iMovementType, -1, oNewOffset);
+}
+
+// Whether the character at the offset runs from right to left.
+static Boolean rightToLeftAt(struct OpaqueATSUTextLayout *l, UniCharArrayOffset offset)
+{
+	if (offset == kATSUFromTextBeginning)
+		offset = l->offset;
+	if (offset < l->offset || offset >= layoutEnd(l))
+		return false;
+	UniCharArrayOffset lineStart = lineStartOf(l, offset);
+	CTLineRef line = makeLine(l, lineStart, lineEndOf(l, lineStart) - lineStart, lineStart);
+	if (!line)
+		return false;
+	Boolean result = false;
+	CFArrayRef runs = CTLineGetGlyphRuns(line);
+	for (CFIndex i = 0; i < CFArrayGetCount(runs); i++) {
+		CTRunRef run = (CTRunRef) CFArrayGetValueAtIndex(runs, i);
+		CFRange range = CTRunGetStringRange(run);
+		CFIndex at = (CFIndex) (offset - lineStart);
+		if (at >= range.location && at < range.location + range.length)
+			result = (CTRunGetStatus(run) & kCTRunStatusRightToLeft) != 0;
+	}
+	CFRelease(line);
+	return result;
+}
+
+OSStatus ATSURightwardCursorPosition(ATSUTextLayout iTextLayout, UniCharArrayOffset iOldOffset,
+		ATSUCursorMovementType iMovementType, UniCharArrayOffset *oNewOffset)
+{
+	struct OpaqueATSUTextLayout *l = layoutOf(iTextLayout);
+	if (!l)
+		return kATSUInvalidTextLayoutErr;
+	return moveCursor(iTextLayout, iOldOffset, iMovementType, rightToLeftAt(l, iOldOffset) ? -1 : 1, oNewOffset);
+}
+
+OSStatus ATSULeftwardCursorPosition(ATSUTextLayout iTextLayout, UniCharArrayOffset iOldOffset,
+		ATSUCursorMovementType iMovementType, UniCharArrayOffset *oNewOffset)
+{
+	struct OpaqueATSUTextLayout *l = layoutOf(iTextLayout);
+	if (!l)
+		return kATSUInvalidTextLayoutErr;
+	return moveCursor(iTextLayout, iOldOffset, iMovementType, rightToLeftAt(l, iOldOffset) ? 1 : -1, oNewOffset);
+}
+
+OSStatus ATSUOffsetToCursorPosition(ATSUTextLayout iTextLayout, UniCharArrayOffset iOffset, Boolean iIsLeading,
+		ATSUCursorMovementType iMovementType, ATSUCaret *oMainCaret, ATSUCaret *oSecondCaret, Boolean *oCaretIsSplit)
+{
+	struct OpaqueATSUTextLayout *l = layoutOf(iTextLayout);
+	if (!l)
+		return kATSUInvalidTextLayoutErr;
+	if (iOffset == kATSUFromTextBeginning)
+		iOffset = l->offset;
+	if (iOffset < l->offset || iOffset > layoutEnd(l) || !l->text)
+		return kATSUInvalidTextRangeErr;
+	// an offset inside a unit gets the caret at the start of the unit
+	UniCharArrayOffset start = iOffset;
+	OSStatus status = moveCursor(iTextLayout, iOffset < layoutEnd(l) ? iOffset + 1 : iOffset, iMovementType, -1, &start);
+	if (status != noErr)
+		return status;
+	if (iOffset == layoutEnd(l))
+		start = iOffset;
+	return ATSUOffsetToPosition(iTextLayout, start, iIsLeading, oMainCaret, oSecondCaret, oCaretIsSplit);
+}
+
+OSStatus ATSUPositionToCursorOffset(ATSUTextLayout iTextLayout, ATSUTextMeasurement iLocationX, ATSUTextMeasurement iLocationY,
+		ATSUCursorMovementType iMovementType, UniCharArrayOffset *ioPrimaryOffset, Boolean *oIsLeading,
+		UniCharArrayOffset *oSecondaryOffset)
+{
+	Boolean leading = false;
+	OSStatus status = ATSUPositionToOffset(iTextLayout, iLocationX, iLocationY, ioPrimaryOffset, &leading, NULL);
+	if (status != noErr)
+		return status;
+	UniCharArrayOffset offset = *ioPrimaryOffset, before = offset, after = offset;
+	struct OpaqueATSUTextLayout *l = layoutOf(iTextLayout);
+	if (offset > l->offset && offset < layoutEnd(l)) {
+		status = moveCursor(iTextLayout, offset + 1, iMovementType, -1, &before);
+		if (status == noErr)
+			status = moveCursor(iTextLayout, offset - 1, iMovementType, 1, &after);
+		if (status != noErr)
+			return status;
+		if (before != offset) {
+			// inside a unit: its nearer edge
+			ATSUCaret a, b, at;
+			ATSUTextMeasurement x = iLocationX, y = iLocationY;
+			if (basePoint(&x, &y) && ATSUOffsetToPosition(iTextLayout, before, true, &a, NULL, NULL) == noErr
+					&& ATSUOffsetToPosition(iTextLayout, after, true, &b, NULL, NULL) == noErr)
+				*ioPrimaryOffset = llabs((long long) x - a.fX) <= llabs((long long) x - b.fX) ? before : after;
+			else
+				*ioPrimaryOffset = before;
+			leading = *ioPrimaryOffset == before;
+		}
+	}
+	if (oIsLeading) *oIsLeading = leading;
+	if (oSecondaryOffset) *oSecondaryOffset = *ioPrimaryOffset;
+	return noErr;
+}
+
+#ifndef __LP64__
+// ---------------------------------------------------------------- highlighting
+
+// The box of the range on its line: between the positions of its two ends, from the ascent to the descent of the line (the
+// line's controls replace either). Text of mixed direction gets the one box between the two ends. Without a Quartz context
+// among the layout controls the coordinates are those of the current port, y down; with one, y is up.
+static OSStatus highlightBox(struct OpaqueATSUTextLayout *l, ATSUTextMeasurement x, ATSUTextMeasurement y,
+		UniCharArrayOffset start, UniCharCount length, Boolean yUp, CGRect *box, UniCharArrayOffset *lineStartOut,
+		UniCharCount *lineLengthOut)
+{
+	resolveRange(l, &start, &length);
+	if (!rangeValid(l, start, length))
+		return kATSUInvalidTextRangeErr;
+	UniCharArrayOffset lineStart = lineStartOf(l, start), lineEnd = lineEndOf(l, lineStart);
+	if (start + length > lineEnd)
+		length = lineEnd - start;
+	CTLineRef line = makeLine(l, lineStart, lineEnd - lineStart, lineStart);
+	if (!line)
+		return memFullErr;
+	CGFloat ascent, descent, leading;
+	CTLineGetTypographicBounds(line, &ascent, &descent, &leading);
+	double x0 = CTLineGetOffsetForStringIndex(line, (CFIndex) (start - lineStart), NULL);
+	double x1 = CTLineGetOffsetForStringIndex(line, (CFIndex) (start + length - lineStart), NULL);
+	CFRelease(line);
+	if (x1 < x0) { double t = x0; x0 = x1; x1 = t; }
+	Fixed set = controlRaw(l, lineStart, kATSULineAscentTag, 0x7FFFFFFF);
+	if (set != 0x7FFFFFFF)
+		ascent = UNFIXED(set);
+	set = controlRaw(l, lineStart, kATSULineDescentTag, 0x7FFFFFFF);
+	if (set != 0x7FFFFFFF)
+		descent = UNFIXED(set);
+	double flush = controlFract(l, lineStart, kATSULineFlushFactorTag);
+	double width = controlFixed(l, lineStart, kATSULineWidthTag, 0);
+	double origin = UNFIXED(x);
+	if (flush > 0 && width > 0) {
+		CTLineRef whole = makeLine(l, lineStart, lineEnd - lineStart, lineStart);
+		if (whole) {
+			origin += CTLineGetPenOffsetForFlush(whole, (CGFloat) flush, width);
+			CFRelease(whole);
+		}
+	}
+	double top = UNFIXED(y) - (yUp ? descent : ascent);
+	*box = CGRectMake((CGFloat) (origin + x0), (CGFloat) top, (CGFloat) (x1 - x0), (CGFloat) (ascent + descent));
+	if (lineStartOut)
+		*lineStartOut = lineStart;
+	if (lineLengthOut)
+		*lineLengthOut = lineEnd - lineStart;
+	return noErr;
+}
+
+static CGContextRef layoutContext(struct OpaqueATSUTextLayout *l)
+{
+	CGContextRef context = NULL;
+	ByteCount size = 0;
+	if (ATSUGetLayoutControl(l, kATSUCGContextTag, sizeof(context), &context, &size) != noErr)
+		return NULL;
+	return context;
+}
+
+static void boxToRect(CGRect box, Rect *r)
+{
+	r->left = (short) floor(box.origin.x);
+	r->top = (short) floor(box.origin.y);
+	// an empty range has no area, whatever the rounding of its position
+	r->right = box.size.width > 0 ? (short) ceil(box.origin.x + box.size.width) : r->left;
+	r->bottom = (short) ceil(box.origin.y + box.size.height);
+}
+
+OSStatus ATSUGetTextHighlight(ATSUTextLayout iTextLayout, ATSUTextMeasurement iTextBasePointX,
+		ATSUTextMeasurement iTextBasePointY, UniCharArrayOffset iHighlightStart, UniCharCount iHighlightLength,
+		RgnHandle oHighlightRegion)
+{
+	struct OpaqueATSUTextLayout *l = layoutOf(iTextLayout);
+	if (!l)
+		return kATSUInvalidTextLayoutErr;
+	if (!oHighlightRegion || !basePoint(&iTextBasePointX, &iTextBasePointY))
+		return paramErr;
+	CGRect box;
+	OSStatus status = highlightBox(l, iTextBasePointX, iTextBasePointY, iHighlightStart, iHighlightLength,
+			layoutContext(l) != NULL, &box, NULL, NULL);
+	if (status != noErr)
+		return status;
+	Rect r;
+	boxToRect(box, &r);
+	RectRgn(oHighlightRegion, &r);
+	return noErr;
+}
+
+// What is painted over the range: a colour with the given alpha, or the inversion of what is there.
+static OSStatus paintRange(ATSUTextLayout layout, ATSUTextMeasurement x, ATSUTextMeasurement y, UniCharArrayOffset start,
+		UniCharCount length, const ATSURGBAlphaColor *color, Boolean redrawText)
+{
+	struct OpaqueATSUTextLayout *l = layoutOf(layout);
+	if (!l)
+		return kATSUInvalidTextLayoutErr;
+	if (!basePoint(&x, &y))
+		return paramErr;
+	CGContextRef context = layoutContext(l);
+	CGRect box;
+	UniCharArrayOffset lineStart;
+	UniCharCount lineLength;
+	OSStatus status = highlightBox(l, x, y, start, length, context != NULL, &box, &lineStart, &lineLength);
+	if (status != noErr)
+		return status;
+	if (!context) {
+		// a port inverts, as QuickDraw does
+		CGrafPtr port = NULL;
+		GetPort(&port);
+		if (!port)
+			return paramErr;
+		Rect r;
+		boxToRect(box, &r);
+		InvertRect(&r);
+		return noErr;
+	}
+	CGContextSaveGState(context);
+	CGContextClipToRect(context, box);
+	if (color) {
+		CGContextSetRGBFillColor(context, color->red, color->green, color->blue, color->alpha);
+	} else {
+		CGContextSetBlendMode(context, kCGBlendModeDifference);
+		CGContextSetRGBFillColor(context, 1, 1, 1, 1);
+	}
+	CGContextFillRect(context, box);
+	if (redrawText)
+		status = ATSUDrawText(layout, lineStart, lineLength, x, y);
+	CGContextRestoreGState(context);
+	return status;
+}
+
+// The colour of the kRedrawHighlighting method: the kATSULineHighlightCGColorTag control, or a light blue.
+static ATSURGBAlphaColor highlightColor(struct OpaqueATSUTextLayout *l)
+{
+	ATSURGBAlphaColor c = {0.70f, 0.84f, 1.0f, 1.0f};
+	CGColorRef color = NULL;
+	ByteCount size = 0;
+	if (ATSUGetLayoutControl(l, kATSULineHighlightCGColorTag, sizeof(color), &color, &size) != noErr || !color)
+		return c;
+	const CGFloat *parts = CGColorGetComponents(color);
+	size_t count = CGColorGetNumberOfComponents(color);
+	if (count == 4)
+		c = (ATSURGBAlphaColor) {parts[0], parts[1], parts[2], parts[3]};
+	else if (count == 2)
+		c = (ATSURGBAlphaColor) {parts[0], parts[0], parts[0], parts[1]};
+	return c;
+}
+
+OSStatus ATSUHighlightText(ATSUTextLayout iTextLayout, ATSUTextMeasurement iTextBasePointX, ATSUTextMeasurement iTextBasePointY,
+		UniCharArrayOffset iHighlightStart, UniCharCount iHighlightLength)
+{
+	struct OpaqueATSUTextLayout *l = layoutOf(iTextLayout);
+	if (!l)
+		return kATSUInvalidTextLayoutErr;
+	Boolean redraw = l->highlightMethod == kRedrawHighlighting;
+	ATSURGBAlphaColor color = highlightColor(l);
+	return paintRange(iTextLayout, iTextBasePointX, iTextBasePointY, iHighlightStart, iHighlightLength,
+			redraw ? &color : NULL, redraw);
+}
+
+// With inversion, the same operation again takes the highlight away.
+OSStatus ATSUUnhighlightText(ATSUTextLayout iTextLayout, ATSUTextMeasurement iTextBasePointX,
+		ATSUTextMeasurement iTextBasePointY, UniCharArrayOffset iHighlightStart, UniCharCount iHighlightLength)
+{
+	struct OpaqueATSUTextLayout *l = layoutOf(iTextLayout);
+	if (!l)
+		return kATSUInvalidTextLayoutErr;
+	Boolean redraw = l->highlightMethod == kRedrawHighlighting;
+	return paintRange(iTextLayout, iTextBasePointX, iTextBasePointY, iHighlightStart, iHighlightLength,
+			redraw ? &l->background : NULL, redraw);
+}
+
+OSStatus ATSUHighlightInactiveText(ATSUTextLayout iTextLayout, ATSUTextMeasurement iTextBasePointX,
+		ATSUTextMeasurement iTextBasePointY, UniCharArrayOffset iHighlightStart, UniCharCount iHighlightLength)
+{
+	struct OpaqueATSUTextLayout *l = layoutOf(iTextLayout);
+	if (!l)
+		return kATSUInvalidTextLayoutErr;
+	ATSURGBAlphaColor color = highlightColor(l);
+	color.alpha = 0.5f;
+	return paintRange(iTextLayout, iTextBasePointX, iTextBasePointY, iHighlightStart, iHighlightLength, &color, false);
+}
+
+// A background redraw callback is not called yet (kATSUBackgroundCallback is refused): a callback of a CFM program is not a
+// function that native code can call.
+OSStatus ATSUSetHighlightingMethod(ATSUTextLayout iTextLayout, ATSUHighlightMethod iMethod,
+		const ATSUUnhighlightData *iUnhighlightData)
+{
+	struct OpaqueATSUTextLayout *l = layoutOf(iTextLayout);
+	if (!l)
+		return kATSUInvalidTextLayoutErr;
+	if (iMethod != kInvertHighlighting && iMethod != kRedrawHighlighting)
+		return paramErr;
+	if (iMethod == kRedrawHighlighting) {
+		if (!iUnhighlightData || iUnhighlightData->dataType != kATSUBackgroundColor)
+			return paramErr;
+		l->background = iUnhighlightData->unhighlightData.backgroundColor;
+	}
+	l->highlightMethod = iMethod;
+	return noErr;
+}
+#endif
+
 // ---------------------------------------------------------------- font matching
 
 // Looks for characters of the range that the font of their run does not have: the first stretch of them that one other font
@@ -1570,9 +2481,13 @@ OSStatus ATSUMatchFontsToText(ATSUTextLayout iTextLayout, UniCharArrayOffset iTe
 		if (!covered && font) {
 			CFRange range = CFRangeMake((CFIndex) (at - iTextStart), surrogate ? 2 : 1);
 			CTFontRef other = CTFontCreateForString(font, whole, range);
-			ATSUFontID id = other ? ATSFontIDFromCTFont(other) : kATSUInvalidFontID;
+			// CoreText answers with a font even where none has the character
+			Boolean found = other && CTFontGetGlyphsForCharacters(other, pair, glyph, surrogate ? 2 : 1);
+			ATSUFontID id = found ? ATSFontIDFromCTFont(other) : kATSUInvalidFontID;
 			if (other)
 				CFRelease(other);
+			if (id && !fallbackAllowed(id))
+				id = kATSUInvalidFontID;
 			if (oFontID) *oFontID = id;
 			if (oChangedOffset) *oChangedOffset = at;
 			if (oChangedLength) *oChangedLength = surrogate ? 2 : 1;

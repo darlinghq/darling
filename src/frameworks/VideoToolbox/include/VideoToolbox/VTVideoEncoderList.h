@@ -21,6 +21,8 @@
 #define _VTVIDEOENCODERLIST_H_
 
 #include <CoreFoundation/CoreFoundation.h>
+#include <CoreMedia/CMBase.h>
+#include <CoreMedia/CMFormatDescription.h>
 #include <VideoToolbox/VTBase.h>
 
 // Keys of the dictionaries returned by VTCopyVideoEncoderList.
@@ -40,5 +42,13 @@ VT_EXPORT const CFStringRef kVTVideoEncoderList_SupportedSelectionProperties API
 VT_EXPORT const CFStringRef kVTVideoEncoderList_SupportsFrameReordering API_AVAILABLE(macos(11.0));
 
 VT_EXPORT OSStatus VTCopyVideoEncoderList(CFDictionaryRef options, CFArrayRef *listOfVideoEncodersOut);
+
+// The encoder ID and the properties of the encoder that a compression session with these arguments would use.
+// The caller releases both.
+VT_EXPORT OSStatus VTCopySupportedPropertyDictionaryForEncoder(int32_t width, int32_t height, CMVideoCodecType codecType,
+	CFDictionaryRef CM_NULLABLE encoderSpecification,
+	CM_RETURNS_RETAINED_PARAMETER CFStringRef CM_NULLABLE * CM_NULLABLE encoderIDOut,
+	CM_RETURNS_RETAINED_PARAMETER CFDictionaryRef CM_NULLABLE * CM_NULLABLE supportedPropertiesOut)
+	API_AVAILABLE(macos(10.13));
 
 #endif

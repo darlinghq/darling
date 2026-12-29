@@ -1,5 +1,6 @@
 # libXrandr, through libXRandR.dylib (src/native)
 library XRandR
+darwin-arm64
 soname libXrandr.so.2
 import X11-common.hostinc
 fn XRRUpdateConfiguration 1:in

@@ -23,6 +23,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 // What the files of the File Manager implementation share (FileManager.cpp, FileManagerHFS.cpp)
 #include <CarbonCore/Resources.h>
 #include <CarbonCore/Files.h>
+#include "FileContent.h"
 #include <string>
 #include <vector>
 #include <stdint.h>
@@ -33,6 +34,26 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 // volume has on macOS and the volume name below.
 static const FSVolumeRefNum kBootVolumeRefNum = -100;
 static const char kBootVolumeName[] = "Macintosh HD";
+
+// What a program of the classic Mac OS (68k, or a PowerPC one of InterfaceLib) sees of a volume's place in the system: a drive of its own
+// and a disk driver, with the file system ID of HFS, 0. Every volume here is a local disk. Drive numbers 1 and 2 are the floppy drives
+// (Inside Macintosh: Files, "The Drive Queue"), so the startup volume is on drive 8 and each further volume on the next one; the driver
+// reference number is that of the SCSI disk at ID 0 (Inside Macintosh: Devices, the unit table). The volume of an image that has a
+// floppy's tracks as recorded is in a floppy drive, whose driver is the Disk Driver (Inside Macintosh volume II, "The Disk Driver").
+static const SInt16 kClassicDiskDriverRefNum = -33;
+static const SInt16 kClassicFloppyDriverRefNum = -5;
+static const SInt16 kClassicFirstDrive = 8;
+// As many as a Macintosh had. The disks of further images are on drives like other volumes.
+static const int kClassicFloppyDrives = 3;
+SInt16 fsClassicDriveNumber(FSVolumeRefNum vRefNum);
+SInt16 fsClassicDriverRefNum(FSVolumeRefNum vRefNum);
+// A floppy drive (number 1 and up) exists once a floppy has been in it and stays when the disk is gone: false if there is no such
+// drive, else the volume in it, 0 for none, and the size of its disk
+bool fsClassicFloppyDrive(SInt16 drive, FSVolumeRefNum* vRefNum, uint32_t* blocks);
+// What the volume calls of a classic program take for a volume reference number: a drive number gives its volume, others stay
+SInt16 fsClassicVolumeOfDrive(SInt16 number);
+// true once LaunchCFMApp has said that the program of this process is a classic one
+extern bool g_fsClassicProgram;
 
 // A volume of the File Manager. The startup volume is the root file system, mounted at "/", with the reference number
 // above and the name above; the others are the mounts below /Volumes (disk images), numbered in the order they appear
@@ -101,6 +122,8 @@ static inline OSStatus fsRefOfItem(const uint8_t* path, FSRef* ref, Boolean* isD
 OSErr hfsBaseDirectory(SInt16 vRefNum, SInt32 dirID, std::string& path);
 // The path of the item a (volume, directory ID, name) triple names; the name may be an HFS path (FileManagerHFS.cpp)
 OSErr hfsPath(SInt16 vRefNum, SInt32 dirID, ConstStr255Param name, std::string& out);
+// The path of the item of directory dir that the HFS name (UTF-8) names, whose case need not match (FileManagerHFS.cpp)
+std::string fsChildPath(const std::string& dir, const std::string& hfsName);
 // A file that only exists as its AppleDouble sidecar "._name" (FileManagerHFS.cpp): found without writing anything, and given an empty
 // data file when a program opens one of its forks
 bool fsSidecarOnly(const std::string& path, std::string* sidecar);
@@ -109,13 +132,21 @@ bool fsStatOrSidecar(const std::string& path, struct stat* st);
 ssize_t fsGetxattrOrSidecar(const std::string& path, const char* name, void* value, size_t size);
 bool fsMakeFileOfSidecar(const std::string& path);
 
-#if !__LP64__
-std::string fsSpecDirectory(SInt16 vRefNum, SInt32 dirID, bool* ok);
+// The Carbon name "a/b" is the BSD name "a:b": the two characters are swapped between the two sides of the File Manager.
+std::string bsdNameOfHFSName(std::string name);
+std::string hfsNameOfBSDName(std::string name);
+
 // The names that the HFS calls and FSSpecs hold are Pascal strings in Mac OS Roman, while the file system's names are UTF-8.
 // hfsNameToUTF8 is the UTF-8 of the bytes of such a name; utf8ToHFSName gives the Mac OS Roman of a UTF-8 name, or the name's own bytes
 // when it has a character that Mac OS Roman lacks (or is not UTF-8), so that it can still be told apart and opened (hfsNameToUTF8 takes such bytes back as they are).
 std::string hfsNameToUTF8(const unsigned char* bytes, size_t length);
 std::string utf8ToHFSName(const std::string& name);
+// CFString's UTF-8 decoder reads a lone byte A9 as U+FFFD instead of failing, so only bytes that come back unchanged are UTF-8.
+// It drops a leading byte order mark, which is part of a name.
+bool isUTF8(const unsigned char* bytes, size_t length);
+
+#if !__LP64__
+std::string fsSpecDirectory(SInt16 vRefNum, SInt32 dirID, bool* ok);
 
 bool fsSpecIsRootName(ConstStr255Param name, FSVolume* volume);
 void fillRootFSSpec(FSSpec* spec, const FSVolume& volume);
@@ -135,6 +166,10 @@ struct ForkSnapshot
 bool forkSnapshotForRefNum(FSIORefNum refNum, ForkSnapshot* out);
 // The file of an open resource file (Resources.cpp), by the Resource Manager's reference number, for the calls that describe access paths
 bool _ResourceFileForRefNum(ResFileRefNum refNum, std::string* path, bool* resourceFork, SInt8* permissions, int64_t* forkLength);
+// The bytes of the fork that an open resource file was read from (Resources.cpp), as they are in the file now
+bool _ResourceFileForkContents(ResFileRefNum refNum, std::vector<uint8_t>* contents);
+// The Resource Manager closed the file refNum (FileManager.cpp): the access path the File Manager made for it goes too
+void _FSResourceFileClosed(FSIORefNum refNum);
 std::vector<FSIORefNum> openForkRefNums();
 int openForkDescriptor(FSIORefNum refNum);
 // Stores what was written to an open resource fork (FileManager.cpp), for FSFlushFork

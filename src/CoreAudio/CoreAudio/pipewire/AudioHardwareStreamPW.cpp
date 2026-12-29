@@ -52,14 +52,8 @@ AudioHardwareStreamPW::AudioHardwareStreamPW(AudioHardwareImplPW* hw,
 	if (!PWStreamConfigForASBD(hw->asbd(), capture, hw->nodeId(), role, &config))
 		return;
 
-	darling_pw_stream_events events{};
-	events.version = 1;
-	events.state_changed = &AudioHardwareStreamPW::onStateChanged;
-	events.process = [](void* userData) {
-		static_cast<AudioHardwareStreamPW*>(userData)->wake();
-	};
-
-	if (darling_pw_stream_create(&config, -1, &events, this, &m_stream) != 0)
+	// No callbacks: they would run on PipeWire's thread, which is not one of macOS code (see watchVolumes()).
+	if (darling_pw_stream_create(&config, -1, nullptr, nullptr, &m_stream) != 0)
 	{
 		m_stream = nullptr;
 		return;
@@ -74,6 +68,10 @@ AudioHardwareStreamPW::AudioHardwareStreamPW(AudioHardwareImplPW* hw,
 		m_stream = nullptr;
 		return;
 	}
+}
+
+void AudioHardwareStreamPW::start()
+{
 	m_running.store(true, std::memory_order_relaxed);
 	m_thread = std::thread([this] { pump(); });
 }
@@ -90,28 +88,14 @@ AudioHardwareStreamPW::~AudioHardwareStreamPW()
 
 void AudioHardwareStreamPW::stop()
 {
-	if (m_running.exchange(false, std::memory_order_relaxed))
-		wake();
+	// The pump looks at this at least every kIdleWaitMilliseconds.
+	m_running.store(false, std::memory_order_relaxed);
 	if (m_stream)
 		darling_pw_stream_set_active(m_stream, 0);
 	// An IOProc may stop its own stream. Joining the current thread would
 	// deadlock; the device defers deletion of such a stream to another queue.
 	if (m_thread.joinable() && m_thread.get_id() != std::this_thread::get_id())
 		m_thread.join();
-}
-
-void AudioHardwareStreamPW::wake()
-{
-	{
-		std::lock_guard<std::mutex> lock(m_wakeMutex);
-		++m_pending;
-	}
-	m_wake.notify_all();
-}
-
-void AudioHardwareStreamPW::onStateChanged(void* userData, int)
-{
-	static_cast<AudioHardwareStreamPW*>(userData)->wake();
 }
 
 uint32_t AudioHardwareStreamPW::blockFrames() const
@@ -123,7 +107,7 @@ uint32_t AudioHardwareStreamPW::blockFrames() const
 }
 
 AudioHardwareStreamPW::Timestamps AudioHardwareStreamPW::timestamps(uint64_t frameCount,
-	bool capture)
+	bool capture, uint32_t queuedFrames)
 {
 	Timestamps result;
 	darling_pw_time time{};
@@ -145,9 +129,14 @@ AudioHardwareStreamPW::Timestamps AudioHardwareStreamPW::timestamps(uint64_t fra
 
 	if (!capture)
 	{
-		const double playing = std::max(0.0, double(frameCount) - delayFrames);
+		const double playing = std::max(0.0, double(frameCount) - delayFrames - queuedFrames);
+		const uint64_t queuedHost = m_rate > 0
+			? AudioConvertNanosToHostTime(static_cast<UInt64>(queuedFrames * 1e9 / m_rate))
+			: 0;
 		fillTimeStamp(result.now, nowHost, playing);
-		fillTimeStamp(result.io, nowHost + delayHost, double(frameCount));
+		// The measured delay jumps when the server starts or runs dry; the host time must not go back.
+		m_lastOutputHost = std::max(m_lastOutputHost + 1, nowHost + delayHost + queuedHost);
+		fillTimeStamp(result.io, m_lastOutputHost, double(frameCount));
 		return result;
 	}
 
@@ -171,16 +160,9 @@ void AudioHardwareStreamPW::pump()
 {
 	while (m_running.load(std::memory_order_relaxed))
 	{
-		{
-			// Serve whatever PipeWire has ready each time the process event fires,
-			// and at least every few milliseconds in case the event was reported
-			// while the previous batch was being served. The event is counted under
-			// the mutex so that a wake-up cannot fall between the check and the wait.
-			std::unique_lock<std::mutex> lock(m_wakeMutex);
-			m_wake.wait_for(lock, std::chrono::milliseconds(kIdleWaitMilliseconds),
-				[this] { return m_pending > 0 || !running(); });
-			m_pending = 0;
-		}
+		// Serve whatever PipeWire has ready each time it asks for or has data, and at
+		// least every few milliseconds.
+		darling_pw_stream_wait_event(m_stream, kIdleWaitMilliseconds);
 
 		if (darling_pw_stream_lock(m_stream) == 0)
 		{
@@ -188,14 +170,38 @@ void AudioHardwareStreamPW::pump()
 			{
 				for (int i = 0; i < kMaxBuffersPerWake && running(); ++i)
 				{
+#if DARLING_PW_BRIDGED
+					darling_pw_lent_buffer lent{};
+					if (darling_pw_stream_lend(m_stream, &lent) <= 0)
+						break;
+					m_scratch.resize(lent.capacity);
+					darling_pw_buffer buffer{};
+					buffer.data = m_scratch.data();
+					buffer.capacity = lent.capacity;
+					buffer.filled = lent.filled;
+					buffer.requested_frames = lent.requested_frames;
+					if (m_capture && lent.filled)
+						darling_pw_stream_lent_read(m_stream, buffer.data, lent.filled);
+					processBuffer(buffer, nullptr);
+#else
 					darling_pw_buffer buffer{};
 					void* cookie = nullptr;
 					if (darling_pw_stream_dequeue(m_stream, &buffer, &cookie) <= 0)
 						break;
 					processBuffer(buffer, cookie);
+#endif
 				}
 			}
 			darling_pw_stream_unlock(m_stream);
 		}
 	}
+}
+
+void AudioHardwareStreamPW::queueBuffer(const darling_pw_buffer& buffer, void* cookie, size_t bytes)
+{
+#if DARLING_PW_BRIDGED
+	darling_pw_stream_lent_queue(m_stream, buffer.data, m_capture ? 0 : static_cast<uint32_t>(bytes));
+#else
+	darling_pw_stream_queue(m_stream, cookie, bytes);
+#endif
 }

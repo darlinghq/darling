@@ -5,6 +5,8 @@ include_directories(${CMAKE_CURRENT_SOURCE_DIR}/include ${CMAKE_CURRENT_SOURCE_D
 add_executable(getuuid getuuid.c)
 add_executable(elfdep elfdep.c)
 add_executable(iconset2icns iconset2icns.c)
+# writes the interface files of the linked dylibs (see cmake/darling_interface.cmake)
+add_executable(macho-interface macho-interface.c)
 
 if (ADHOC_CODESIGN)
 	# signs the linked Mach-O images (see use_ld64)

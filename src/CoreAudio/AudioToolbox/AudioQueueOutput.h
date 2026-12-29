@@ -109,6 +109,8 @@ private:
 	void updateLevels(const uint8_t* data, UInt32 frames);
 	void runOnClient(std::function<void()> job) override;
 	void notifyRunning();
+	// The output unit stops on its own when its device's IO fails.
+	static void unitRunningChanged(void* refCon, AudioUnit unit, AudioUnitPropertyID id, AudioUnitScope scope, AudioUnitElement element);
 	AudioDeviceID resolveDevice();
 	// Frames, at the queue's sample rate, that the output device holds between rendering and playing.
 	double deviceLatencyFrames();

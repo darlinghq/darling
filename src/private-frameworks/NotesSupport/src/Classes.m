@@ -1,0 +1,228 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Copyright (C) 2026 Darling Developers */
+
+#import <NotesSupport/NotesSupport.h>
+
+#define IC_SHARED(name) \
+	+(instancetype)name \
+	{ \
+		static id instance; \
+		static dispatch_once_t once; \
+		dispatch_once(&once, ^{ instance = [[self alloc] init]; }); \
+		return instance; \
+	}
+
+@implementation ICAccountUtilities
+@end
+
+@implementation ICAppGroupDefaults
++ (NSUserDefaults *)sharedAppGroupDefaults
+{
+	return [NSUserDefaults standardUserDefaults];
+}
+@end
+
+@implementation ICArchive
++ (NSString *)userDefaultsKey
+{
+	return @"userDefaultsKey";
+}
+@end
+
+@implementation ICAssert
++ (void)handleFailedAssertWithCondition:(const void *)condition
+                           functionName:(const void *)functionName
+                          simulateCrash:(BOOL)simulateCrash
+                              showAlert:(BOOL)showAlert
+                                 format:(NSString *)format, ...
+{
+	va_list arguments;
+	va_start(arguments, format);
+	NSString *message = format ? [[NSString alloc] initWithFormat:format arguments:arguments] : nil;
+	va_end(arguments);
+	NSLog(@"NotesSupport: assertion failed: %@", message);
+	[message release];
+}
+@end
+
+@implementation ICBaseSearchIndexerDataSource
+@end
+
+@implementation ICDateHeadersUtilities
+@end
+
+@implementation ICDeviceSupport
+@end
+
+@implementation ICFolderCustomNoteSortType
+@end
+
+@implementation ICIndexerStateHandler
+@end
+
+@implementation ICLaunchConfiguration
+IC_SHARED(currentConfiguration)
+@end
+
+@implementation ICModelAvailabilityManager
+IC_SHARED(sharedInstance)
+@end
+
+@implementation ICNoteListSortUtilities
++ (void)upgradeLegacySortTypeToNewSortTypeIfNecessary
+{
+}
+
++ (NSArray *)sortDescriptorsForCurrentTypeIncludingPinnedNotes:(BOOL)includingPinnedNotes
+{
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{
+		NSLog(@"NotesSupport: sortDescriptorsForCurrentTypeIncludingPinnedNotes: is not implemented");
+	});
+	return [NSArray array];
+}
+@end
+
+@implementation ICNoteSnippetUtilities
+@end
+
+@implementation ICPaths
+@end
+
+@implementation ICPersistenceConfiguration
+@end
+
+@implementation ICReachability
+IC_SHARED(sharedReachabilityForInternetConnection)
+@end
+
+@implementation ICSearchIndexer
+@end
+
+@implementation ICSettingsUtilities
++ (void)synchronizeSettingsWithUserDefaultsForKeys:(id)keys
+{
+}
+@end
+
+@implementation ICStateHandler
+@end
+
+@implementation ICUtilities
+@end
+
+@implementation ICWidget
+IC_SHARED(sharedWidget)
+@end
+
+@implementation ICMutableBool
+@end
+
+@implementation ICSelectorDelayer {
+	id _target;
+	SEL _selector;
+	NSTimeInterval _delay;
+	BOOL _waitsForRequestsToStop;
+	BOOL _callsOnMainThread;
+	BOOL _pending;
+	NSUInteger _requests;
+}
+
+- (instancetype)initWithTarget:(id)target selector:(SEL)selector delay:(NSTimeInterval)delay
+{
+	return [self initWithTarget:target
+	                   selector:selector
+	                      delay:delay
+	waitToFireUntilRequestsStop:YES
+	           callOnMainThread:YES];
+}
+
+- (instancetype)initWithTarget:(id)target
+                      selector:(SEL)selector
+                         delay:(NSTimeInterval)delay
+   waitToFireUntilRequestsStop:(BOOL)waitToFireUntilRequestsStop
+              callOnMainThread:(BOOL)callOnMainThread
+{
+	if ((self = [super init])) {
+		/* Not retained: a delayer is usually owned by its target. */
+		_target = target;
+		_selector = selector;
+		_delay = delay;
+		_waitsForRequestsToStop = waitToFireUntilRequestsStop;
+		_callsOnMainThread = callOnMainThread;
+	}
+	return self;
+}
+
+- (void)requestFire
+{
+	/* The block retains the target, so it cannot be called after it is gone, whichever threads ask. */
+	id target = _target;
+	NSUInteger request = __atomic_add_fetch(&_requests, 1, __ATOMIC_RELAXED);
+	if (!_waitsForRequestsToStop && __atomic_exchange_n(&_pending, YES, __ATOMIC_ACQ_REL))
+		return;
+	dispatch_queue_t queue = _callsOnMainThread ? dispatch_get_main_queue() : dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0);
+	dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(_delay * NSEC_PER_SEC)), queue, ^{
+		if (!_waitsForRequestsToStop)
+			__atomic_store_n(&_pending, NO, __ATOMIC_RELEASE);
+		else if (request != __atomic_load_n(&_requests, __ATOMIC_RELAXED))
+			return;
+		[target performSelector:_selector withObject:self];
+	});
+}
+
+@end
+
+@implementation ICNoCopyDictionary {
+	CFMutableDictionaryRef _storage;
+}
+
+- (instancetype)initWithCapacity:(NSUInteger)capacity
+{
+	if ((self = [super init])) {
+		_storage = CFDictionaryCreateMutable(NULL, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+	}
+	return self;
+}
+
+- (instancetype)init
+{
+	return [self initWithCapacity:0];
+}
+
+- (void)dealloc
+{
+	if (_storage)
+		CFRelease(_storage);
+	[super dealloc];
+}
+
+- (NSUInteger)count
+{
+	return CFDictionaryGetCount(_storage);
+}
+
+- (id)objectForKey:(id)key
+{
+	return key ? (id)CFDictionaryGetValue(_storage, key) : nil;
+}
+
+- (NSEnumerator *)keyEnumerator
+{
+	return [[(NSDictionary *)_storage allKeys] objectEnumerator];
+}
+
+- (void)setObject:(id)object forKey:(id<NSCopying>)key
+{
+	if (object == nil || key == nil)
+		[NSException raise:NSInvalidArgumentException format:@"ICNoCopyDictionary: nil key or object"];
+	CFDictionarySetValue(_storage, key, object);
+}
+
+- (void)removeObjectForKey:(id)key
+{
+	if (key)
+		CFDictionaryRemoveValue(_storage, key);
+}
+
+@end

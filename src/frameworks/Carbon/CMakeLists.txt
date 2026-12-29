@@ -54,6 +54,9 @@ add_framework(Carbon
     	CoreFoundation
         Foundation
         system
+
+    RESOURCES
+        Info.plist Info.plist
 )
 
 set(CarbonSound_BUILD ${CMAKE_CURRENT_BINARY_DIR}/CarbonSound/CarbonSound)

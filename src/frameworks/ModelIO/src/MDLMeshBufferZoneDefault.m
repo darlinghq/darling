@@ -17,6 +17,7 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#import <ModelIO/MDLMeshBufferAllocator.h>
 #import <ModelIO/MDLMeshBufferZoneDefault.h>
 #import "MDLInternal.h"
 

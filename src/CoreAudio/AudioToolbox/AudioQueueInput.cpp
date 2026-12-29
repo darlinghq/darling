@@ -348,6 +348,8 @@ OSStatus AudioQueueInput::ensureUnit()
 	if (status == noErr && maxFrames == 0)
 		status = kAudioQueueErr_InvalidDevice;
 	if (status == noErr)
+		status = AudioUnitAddPropertyListener(unit, kAudioOutputUnitProperty_IsRunning, unitRunningChanged, this);
+	if (status == noErr)
 		status = AudioUnitInitialize(unit);
 	if (status != noErr)
 	{
@@ -361,6 +363,20 @@ OSStatus AudioQueueInput::ensureUnit()
 		m_converted.assign(size_t(maxFrames) * m_format.mBytesPerFrame, 0);
 	m_unit = unit;
 	return noErr;
+}
+
+void AudioQueueInput::unitRunningChanged(void* refCon, AudioUnit unit, AudioUnitPropertyID id, AudioUnitScope scope, AudioUnitElement element)
+{
+	AudioQueueInput* queue = static_cast<AudioQueueInput*>(refCon);
+	{
+		std::lock_guard<std::mutex> lock(queue->m_mutex);
+		if (!queue->m_running)
+			return;
+		queue->m_running = false;
+		queue->m_stopPending = false;
+		queue->m_paused = false;
+	}
+	queue->notifyListeners(kAudioQueueProperty_IsRunning);
 }
 
 void AudioQueueInput::destroyUnit()

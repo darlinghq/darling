@@ -9,6 +9,8 @@
 import os, re, sys
 
 here = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, here)
+from gl_host_args import host_call
 root = sys.argv[1] if len(sys.argv) > 1 else os.path.dirname(here)
 
 CKW = {'int', 'char', 'short', 'long', 'float', 'double', 'unsigned', 'signed', 'void'}
@@ -150,6 +152,8 @@ with open(os.path.join(root, 'include/OpenGL/CGLMacro.h'), 'w') as f:
     f.write('\n#endif /* _CGLMACRO_H */\n')
 
 # ---- gli_thunks.inc
+with open(os.path.join(root, 'gen', 'draw-names.txt')) as f:
+    draws = {line.strip() for line in f if line.strip() and not line.startswith('#')}
 names_of = {}
 for kind, name, target, names, cast in macros:
     if kind == 'F':
@@ -166,12 +170,17 @@ with open(os.path.join(root, 'gli_thunks.inc'), 'w') as f:
         f.write('static %s gli_%s(%s) {\n' % (ret, name, pdecl))
         void = ret.strip() == 'void'
         f.write('    int acquired = gli_enter(rend);\n')
+        if any(n == 'glViewport' for _, n in names_of.get(name, [])):
+            f.write('    if (!acquired) {\n        gl_defer_viewport(%s);\n        return;\n    }\n' % pnames)
         override = override_of.get(name)
         if override:
             f.write('    extern %s override_%s(%s);\n' % (ret, override, ptypes))
             call = 'override_%s(%s)' % (override, pnames)
         else:
-            call = '((%s (*)(%s)) gli_host(%d))(%s)' % (ret, ptypes, i, pnames)
+            # Laid out as the exported functions lay out theirs (gl_host_args.py): the slot calls the same host function.
+            call = host_call(ret, 'gli_host(%d)' % i, [n for _, n in names_of.get(name, [])], [p[0] for p in plist])
+        if any(n in draws for _, n in names_of.get(name, [])):
+            f.write('    GL_NOTE_DRAWING();\n')
         f.write('    %s%s;\n' % ('' if void else '%s result = ' % ret, call))
         f.write('    if (acquired == 2)\n        gl_release_transient();\n')
         f.write('%s}\n' % ('' if void else '    return result;\n'))

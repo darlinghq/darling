@@ -19,6 +19,6 @@
 
 #include <Foundation/Foundation.h>
 
-@protocol ASAuthorizationProvider
+@protocol ASAuthorizationProvider <NSObject>
 
 @end

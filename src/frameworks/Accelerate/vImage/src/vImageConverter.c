@@ -23,7 +23,7 @@
 #include <Accelerate/vImage.h>
 #include "vImageInternal.h"
 #include "vImageConverterInternal.h"
-#include <dispatch/dispatch.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -96,6 +96,18 @@ vImage_Error VIFormatFromCG(const vImage_CGImageFormat *f, VIFormat *out) {
     return kvImageNoError;
 }
 
+#ifdef __ppc__
+// The vImage of PowerPC Macs has no Core Video conversions (vImageCV*.c are not built), so no converter has a plan of them.
+void VICVPlanDestroy(VICVPlan *plan) {}
+unsigned long VICVPlanSrcCount(const VICVPlan *plan) { return 0; }
+unsigned long VICVPlanDstCount(const VICVPlan *plan) { return 0; }
+const vImageBufferTypeCode *VICVPlanSrcOrder(const VICVPlan *plan) { return NULL; }
+const vImageBufferTypeCode *VICVPlanDstOrder(const VICVPlan *plan) { return NULL; }
+vImage_Error VICVPlanRun(const VICVPlan *plan, const vImage_Buffer *srcs, const vImage_Buffer *dests, vImage_Flags flags) {
+    return kvImageInternalError;
+}
+#endif
+
 static void converterFinalize(CFTypeRef cf) {
     struct vImageConverter *c = (struct vImageConverter *)cf;
     if (c->plan)
@@ -108,14 +120,17 @@ static void converterFinalize(CFTypeRef cf) {
         CGColorSpaceRelease(c->dstSpace);
 }
 
+static CFTypeID converterType;
+
+static void registerConverterType(void) {
+    static const CFRuntimeClass cls = { .version = 0, .className = "vImageConverter", .finalize = converterFinalize };
+    converterType = _CFRuntimeRegisterClass(&cls);
+}
+
 static CFTypeID converterTypeID(void) {
-    static CFTypeID typeID;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        static const CFRuntimeClass cls = { .version = 0, .className = "vImageConverter", .finalize = converterFinalize };
-        typeID = _CFRuntimeRegisterClass(&cls);
-    });
-    return typeID;
+    static pthread_once_t once = PTHREAD_ONCE_INIT;
+    pthread_once(&once, registerConverterType);
+    return converterType;
 }
 
 static void setError(vImage_Error *error, vImage_Error value) {
@@ -268,6 +283,8 @@ vImage_Error vImageConvert_AnyToAny(const vImageConverterRef converter, const vI
         return kvImageNoError;
     if (srcs->data == NULL || dests->data == NULL)
         return kvImageInvalidParameter;
+    if (srcs->rowBytes < (dests->width * converter->s.bpp + 7) / 8 || dests->rowBytes < (dests->width * converter->d.bpp + 7) / 8)
+        return kvImageInvalidRowBytes;
     VIPlanRun(converter->plan, srcs->data, srcs->rowBytes, dests->data, dests->rowBytes, dests->width, dests->height);
     return kvImageNoError;
 }

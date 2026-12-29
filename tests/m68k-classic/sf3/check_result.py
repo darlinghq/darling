@@ -4,8 +4,8 @@
 """Checks the result record of the CustomGetFile fixture (sf3): usage check_result.py RESULT [EXIT_STATUS]. Prints PASS or FAIL lines and exits 0 or 1.
 While the dialog hook runs, the
 StandardFileReply the hook gets as its data pointer describes the selection (Inside Macintosh: Files, Standard File Package: sfFile, sfIsFolder, sfIsVolume):
-on the first call it has the folder shown as the parent of sfFile (a volume and directory, not zero) with an empty name; after the user selected the
-folder "AAfolder" in the list the name is that and sfIsFolder is set. The user cancelled, so sfGood is 0."""
+on the first call it has the folder shown as the parent of sfFile (a volume and directory, not zero) and the first item of the list, the folder "AAfolder",
+as the selection, with sfIsFolder set; it is that again after the user went down the list and back. The user cancelled, so sfGood is 0."""
 import struct
 import sys
 
@@ -31,8 +31,8 @@ if u16(4) != 2:
     bad.append("the application stopped at step %d" % u16(4))
 if s16(12) == 0 or u32(14) == 0:
     bad.append("first hook call: sfFile has vRefNum %d and parID %d (the folder shown is its parent)" % (s16(12), u32(14)))
-if d[18] != 0 or d[19] != 0:
-    bad.append("first hook call: sfFile.name has %d characters and sfIsFolder %d (nothing is selected)" % (d[18], d[19]))
+if d[18] != 8 or d[19] != 1:
+    bad.append("first hook call: sfFile.name has %d characters and sfIsFolder %d (AAfolder, the first item, is selected)" % (d[18], d[19]))
 name = d[23:23 + d[22]]
 if name != b"AAfolder" or d[20] != 8 or d[21] != 1:
     bad.append("hook after the selection: sfFile.name is %r, sfIsFolder %d (the folder AAfolder is selected)" % (name, d[21]))

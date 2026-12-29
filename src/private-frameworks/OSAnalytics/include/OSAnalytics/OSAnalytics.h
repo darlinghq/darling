@@ -10,6 +10,9 @@ FOUNDATION_EXPORT NSString *const OSATransformResultError;
 FOUNDATION_EXPORT NSString *const OSATransformResultReport;
 FOUNDATION_EXPORT NSString *const kOSALogMetadataAppName;
 
+@interface OSALog : NSObject
+@end
+
 @interface OSALegacyXform : NSObject
 + (NSDictionary *)transformURL:(NSURL *)url options:(NSDictionary *)options;
 @end

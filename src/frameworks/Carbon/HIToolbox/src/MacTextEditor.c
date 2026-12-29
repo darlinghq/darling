@@ -33,6 +33,8 @@
 #include <HIToolbox/Scrap.h>
 #include <CarbonCore/MacErrors.h>
 #include <CoreText/CoreText.h>
+#include <ATS/ATSUnicode.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -83,6 +85,7 @@ struct OpaqueTXNObject
 	CFIndex selStart, selEnd, anchor;
 	TXNFrameOptions options;
 	Rect frame;							// in the coordinates of the port
+	SInt32 wrapWidth;					// of the destination rectangle of TXNSetRectBounds(); 0: that of the view
 	WindowRef window;
 	CGrafPtr port;
 	ControlRef hScroll, vScroll;
@@ -276,7 +279,7 @@ static CGFloat textWidthAvailable(Object* o)
 
 	viewRect(o, &r);
 
-	CGFloat width = r.right - r.left - o->margins.leftMargin - o->margins.rightMargin;
+	CGFloat width = (o->wrap && o->wrapWidth ? o->wrapWidth : r.right - r.left) - o->margins.leftMargin - o->margins.rightMargin;
 
 	// (an object without a frame yet does not wrap)
 	return width > 1 ? width : 0x7FFF;
@@ -583,6 +586,13 @@ static CFIndex offsetAt(Object* o, CGFloat x, CGFloat y)
 
 #pragma mark Scrolling and drawing
 
+static CGFloat scrollableWidth(Object* o)
+{
+	if (o->wrap && o->wrapWidth)
+		return o->wrapWidth;
+	return o->contentWidth + o->margins.leftMargin + o->margins.rightMargin + 1;
+}
+
 static void clampScroll(Object* o)
 {
 	Rect r;
@@ -591,7 +601,7 @@ static void clampScroll(Object* o)
 	viewRect(o, &r);
 
 	CGFloat maxY = o->contentHeight + o->margins.topMargin + o->margins.bottomMargin - (r.bottom - r.top);
-	CGFloat maxX = o->wrap ? 0 : o->contentWidth + o->margins.leftMargin + o->margins.rightMargin + 1 - (r.right - r.left);
+	CGFloat maxX = o->wrap && !o->wrapWidth ? 0 : scrollableWidth(o) - (r.right - r.left);
 
 	if (o->scrollY > maxY)
 		o->scrollY = maxY;
@@ -623,7 +633,7 @@ static void syncScrollBars(Object* o)
 	clampScroll(o);
 	viewRect(o, &r);
 	updateScrollBar(o, o->vScroll, o->contentHeight + o->margins.topMargin + o->margins.bottomMargin, r.bottom - r.top, o->scrollY);
-	updateScrollBar(o, o->hScroll, o->contentWidth + o->margins.leftMargin + o->margins.rightMargin + 1, r.right - r.left, o->scrollX);
+	updateScrollBar(o, o->hScroll, scrollableWidth(o), r.right - r.left, o->scrollX);
 }
 
 static void drawInPort(Object* o, CGrafPtr port)
@@ -726,7 +736,7 @@ static void scrollToOffset(Object* o, CFIndex offset)
 	p = caretPoint(o, offset, &n);
 	if (p.y < r.top)
 		o->scrollY -= r.top - p.y;
-	if (!o->wrap)
+	if (!o->wrap || o->wrapWidth)
 	{
 		if (p.x + 1 > r.right)
 			o->scrollX += p.x + 1 - r.right;
@@ -1196,6 +1206,7 @@ void TXNResizeFrame(TXNObject iTXNObject, UInt32 iWidth, UInt32 iHeight, TXNFram
 
 	frame.right = (short) (frame.left + iWidth);
 	frame.bottom = (short) (frame.top + iHeight);
+	o->wrapWidth = 0; // the call resizes the destination rectangle as well
 	setFrame(o, &frame);
 }
 
@@ -1221,6 +1232,28 @@ void TXNSetViewRect(TXNObject iTXNObject, const Rect* iViewRect)
 	if (o->hScroll)
 		frame.bottom += kScrollBarSize;
 	setFrame(o, &frame);
+}
+
+// There is no separate destination rectangle here: only its width is kept, as the width that lines wrap at (when the object
+// wraps) until the next call gives another (an inference) or TXNResizeFrame() resizes it; its position and height are ignored.
+// The scroll bars are moved whatever iUpdate says; it decides about the drawing.
+void TXNSetRectBounds(TXNObject iTXNObject, const Rect* iViewRect, const TXNLongRect* iDestinationRect, Boolean iUpdate)
+{
+	Object* o = objectOf(iTXNObject);
+
+	if (!o)
+		return;
+	if (iViewRect)
+		o->frame = *iViewRect; // (the scroll bars are inside it, Multilingual Text Engine Reference)
+	if (iDestinationRect)
+	{
+		SInt32 width = iDestinationRect->right - iDestinationRect->left;
+		o->wrapWidth = width > 0 ? width : 0;
+	}
+	o->layoutValid = false;
+	placeScrollBars(o);
+	if (iUpdate)
+		redraw(o);
 }
 
 #pragma mark Data and selection
@@ -2436,6 +2469,122 @@ OSStatus TXNGetLineMetrics(TXNObject iTXNObject, unsigned long iLineNumber, Fixe
 	*oLineWidth = (Fixed) (o->lines[iLineNumber].width * 65536);
 	*oLineHeight = (Fixed) (o->lines[iLineNumber].height * 65536);
 	return noErr;
+}
+
+// The text is laid out by Core Text: with the application font (of the size of iStyle, whose other attributes are
+// not used), flush as the options say and in the fore color of the port. Rotated and vertical text is not there.
+// ioBox becomes the rectangle of the text, empty text leaves it alone and an empty rectangle is paramErr (observed
+// on macOS 10.14.4).
+OSStatus TXNDrawCFStringTextBox(CFStringRef iText, Rect* ioBox, ATSUStyle iStyle, const TXNTextBoxOptionsData* iOptions)
+{
+	if (!iText || !ioBox || ioBox->right <= ioBox->left || ioBox->bottom <= ioBox->top)
+		return paramErr;
+
+	const TXNTextBoxOptions tags = iOptions ? iOptions->optionTags : 0;
+	if (tags & (kTXNRotateTextMask | kTXNUseVerticalTextMask))
+		return unimpErr;
+	if (CFStringGetLength(iText) == 0)
+		return noErr;
+
+	Fixed size = 0;
+	if (iStyle)
+		ATSUGetAttribute(iStyle, kATSUSizeTag, sizeof(size), &size, NULL);
+	CTFontRef font = CTFontCreateUIFontForLanguage(kCTFontUIFontApplication, FixedToFloat(size), NULL);
+	if (!font)
+		return memFullErr;
+
+	CTTextAlignment alignment = kCTTextAlignmentLeft;
+	Fract flushness = (tags & kTXNSetFlushnessMask) ? iOptions->flushness : 0;
+	if ((tags & kTXNSetJustificationMask) && iOptions->justification != 0)
+		alignment = kCTTextAlignmentJustified;
+	else if (flushness >= 0x30000000)
+		alignment = kCTTextAlignmentRight;
+	else if (flushness > 0)
+		alignment = kCTTextAlignmentCenter;
+
+	const CTParagraphStyleSetting setting = { kCTParagraphStyleSpecifierAlignment, sizeof(alignment), &alignment };
+	CTParagraphStyleRef paragraph = CTParagraphStyleCreate(&setting, 1);
+	const void* keys[] = { kCTFontAttributeName, kCTParagraphStyleAttributeName, kCTForegroundColorFromContextAttributeName };
+	const void* values[] = { font, paragraph, kCFBooleanTrue };
+	CFDictionaryRef attributes = CFDictionaryCreate(NULL, keys, values, 3, &kCFTypeDictionaryKeyCallBacks,
+		&kCFTypeDictionaryValueCallBacks);
+	CFAttributedStringRef string = CFAttributedStringCreate(NULL, iText, attributes);
+	CTFramesetterRef framesetter = string ? CTFramesetterCreateWithAttributedString(string) : NULL;
+	CFRelease(attributes);
+	CFRelease(paragraph);
+	CFRelease(font);
+	if (!framesetter)
+	{
+		if (string)
+			CFRelease(string);
+		return memFullErr;
+	}
+
+	const CGFloat boxWidth = ioBox->right - ioBox->left;
+	CGSize used = CTFramesetterSuggestFrameSizeWithConstraints(framesetter, CFRangeMake(0, 0), NULL,
+		CGSizeMake((tags & kTXNDontWrapTextMask) ? CGFLOAT_MAX : boxWidth, CGFLOAT_MAX), NULL);
+	const short width = (short) ceil(used.width), height = (short) ceil(used.height);
+
+	short left = ioBox->left;
+	if (alignment == kCTTextAlignmentCenter)
+		left += (short) ((boxWidth - width) / 2);
+	else if (alignment == kCTTextAlignmentRight)
+		left = ioBox->right - width;
+
+	OSStatus status = noErr;
+	if (!(tags & kTXNDontDrawTextMask))
+	{
+		CGContextRef context = NULL;
+		GrafPtr port = NULL;
+		GetPort(&port);
+		if (tags & kTXNUseCGContextRefMask)
+			context = (CGContextRef) iOptions->options;
+		else if (port && QDBeginCGContext(port, &context) != noErr)
+			context = NULL;
+
+		if (!context)
+			status = paramErr;
+		else
+		{
+			// The y axis of a port's context points up, from the bottom of the port
+			Rect bounds = { 0, 0, 0, 0 };
+			if (port)
+				GetPortBounds(port, &bounds);
+			const CGFloat bottom = (bounds.bottom - bounds.top) - ioBox->top;
+			CGMutablePathRef path = CGPathCreateMutable();
+			CGPathAddRect(path, NULL, CGRectMake(left, bottom - height,
+				alignment == kCTTextAlignmentLeft && !(tags & kTXNDontWrapTextMask) ? boxWidth : width + 1, height));
+			CTFrameRef frame = CTFramesetterCreateFrame(framesetter, CFRangeMake(0, 0), path, NULL);
+			CGContextSaveGState(context);
+			if (!(tags & kTXNUseCGContextRefMask))
+			{
+				RGBColor fore;
+				GetForeColor(&fore);
+				CGContextSetRGBFillColor(context, fore.red / 65535.0, fore.green / 65535.0, fore.blue / 65535.0, 1);
+			}
+			CGContextSetTextMatrix(context, CGAffineTransformIdentity);
+			if (frame)
+			{
+				CTFrameDraw(frame, context);
+				CFRelease(frame);
+			}
+			CGContextRestoreGState(context);
+			CGPathRelease(path);
+			if (!(tags & kTXNUseCGContextRefMask))
+				QDEndCGContext(port, &context);
+		}
+	}
+
+	if (status == noErr && !(tags & kTXNDontUpdateBoxRectMask))
+	{
+		ioBox->left = left;
+		ioBox->right = left + width;
+		ioBox->bottom = ioBox->top + height;
+	}
+
+	CFRelease(framesetter);
+	CFRelease(string);
+	return status;
 }
 
 #endif // !__LP64__

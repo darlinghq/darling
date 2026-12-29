@@ -147,6 +147,33 @@ static void test_own_pixmap_handle(void)
 	DisposeGWorld(dst);
 }
 
+// CopyBits into a copy of the record of the current port's pixel map is one into the port: its clipping region applies. When another port is
+// current, no clipping region does.
+static void quirk_copy_of_the_pixel_map(void)
+{
+	for (int other = 0; other < 2; other++) {
+		GWorldPtr src, dst, third = mk(20, 10);
+		Rect r = { 0, 0, 10, 20 }, left = { 0, 0, 10, 10 };
+		CGrafPtr port; GDHandle dev;
+		make_pair(&src, &dst);
+		fill(src, &r, &kRed);
+		PixMap copy = **GetGWorldPixMap(dst);
+		GetGWorld(&port, &dev);
+		SetGWorld(dst, NULL);
+		ClipRect(&left);
+		SetGWorld(other ? third : dst, NULL);
+		CopyBits(GetPortBitMapForCopyBits(src), (const BitMap *) &copy, &r, &r, srcCopy, NULL);
+		SetGWorld(dst, NULL);
+		ClipRect(&r);
+		SetGWorld(port, dev);
+		CHECK(is(dst, 5, 5, &kRed));
+		CHECK(is(dst, 15, 5, other ? &kRed : &kWhite));
+		DisposeGWorld(src);
+		DisposeGWorld(dst);
+		DisposeGWorld(third);
+	}
+}
+
 // A handle that names nothing is an error, not a crash
 static void test_empty_handle(void)
 {
@@ -184,6 +211,7 @@ int main(void)
 		test_own_bitmap_with_handle();
 		test_own_pixmap_handle();
 		test_empty_handle();
+		quirk_copy_of_the_pixel_map();
 	}
 	if (failures == 0)
 		printf("PASS\n");

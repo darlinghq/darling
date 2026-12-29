@@ -11,6 +11,8 @@
 #define CLASSIC_DISPATCH_68000_ENTRY 0x0008u
 /* The address its S = 0 report jumps to, from the start of the dispatcher region: the native stub of vector 10. */
 #define CLASSIC_DISPATCH_REPORT_AT 0x0516u
+/* The routine the low-memory vector JShieldCursor points at (GUESS.tsv CV1). */
+#define CLASSIC_DISPATCH_SHIELD_CURSOR 0x00B4u
 
 static const uint16_t classic_dispatch_words[] = {
 	0x2F6F, 0x0002, 0x0004,       /* 0000  move.l 2(sp),4(sp) */
@@ -68,6 +70,15 @@ static const uint16_t classic_dispatch_words[] = {
 	0x4FEF, 0x000E,               /* 00AC  lea 14(sp),sp */
 	0x46DF,                       /* 00B0  move.w (sp)+,sr */
 	0x4E75,                       /* 00B2  rts */
+	0x2F2F, 0x0004,               /* 00B4  move.l 4(sp),-(sp) */
+	0x2F2F, 0x000C,               /* 00B8  move.l 12(sp),-(sp) */
+	0x4857,                       /* 00BC  pea (sp) */
+	0x42A7,                       /* 00BE  clr.l -(sp) */
+	0xA855,                       /* 00C0  .short 0xA855 */
+	0x508F,                       /* 00C2  addq.l #8,sp */
+	0x2F57, 0x0008,               /* 00C4  move.l (sp),8(sp) */
+	0x508F,                       /* 00C8  addq.l #8,sp */
+	0x4E75,                       /* 00CA  rts */
 };
 
 #endif

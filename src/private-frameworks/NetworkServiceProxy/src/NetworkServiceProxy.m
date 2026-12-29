@@ -1,0 +1,166 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Copyright (C) 2026 Darling Developers */
+
+#import <NetworkServiceProxy/NetworkServiceProxy.h>
+#import <darling-stub-forwarding.h>
+#include <errno.h>
+
+#if __has_feature(objc_arc)
+#error "NetworkServiceProxy.m must be compiled with MRC (-fno-objc-arc)"
+#endif
+
+NETWORKSERVICEPROXY_EXPORT NSString * const kPrivacyProxyServiceStatusDetailsRegionIDKey = @"RegionID";
+
+/* GUESS: functions. Rung 4 shows only that they are on executable pages; signatures and results are unknown.
+ * They return NULL; a caller that expects a floating-point result gets an undefined value. */
+#define NETWORKSERVICEPROXY_STUB_FN(fn) NETWORKSERVICEPROXY_EXPORT void *fn(void) { return NULL; }
+NETWORKSERVICEPROXY_STUB_FN(NPGetInternalQueue)
+NETWORKSERVICEPROXY_STUB_FN(NSPPrivacyProxyAuthenticationInfoReadFrom)
+NETWORKSERVICEPROXY_STUB_FN(NSPPrivacyProxyAuxiliaryAuthInfoReadFrom)
+NETWORKSERVICEPROXY_STUB_FN(NSPPrivacyProxyBAAValidationReadFrom)
+NETWORKSERVICEPROXY_STUB_FN(NSPPrivacyProxyConfigurationRawConfig)
+NETWORKSERVICEPROXY_STUB_FN(NSPPrivacyProxyConfigurationReadFrom)
+NETWORKSERVICEPROXY_STUB_FN(NSPPrivacyProxyCostReadFrom)
+NETWORKSERVICEPROXY_STUB_FN(NSPPrivacyProxyEdgeProbeConfigReadFrom)
+NETWORKSERVICEPROXY_STUB_FN(NSPPrivacyProxyErrorResponseReadFrom)
+NETWORKSERVICEPROXY_STUB_FN(NSPPrivacyProxyGetQuotaRequestReadFrom)
+NETWORKSERVICEPROXY_STUB_FN(NSPPrivacyProxyGetQuotaResponseReadFrom)
+NETWORKSERVICEPROXY_STUB_FN(NSPPrivacyProxyObliviousHTTPConfigReadFrom)
+NETWORKSERVICEPROXY_STUB_FN(NSPPrivacyProxyObliviousTargetInfoReadFrom)
+NETWORKSERVICEPROXY_STUB_FN(NSPPrivacyProxyPolicyReadFrom)
+NETWORKSERVICEPROXY_STUB_FN(NSPPrivacyProxyPolicyTierMapReadFrom)
+NETWORKSERVICEPROXY_STUB_FN(NSPPrivacyProxyProxiedContentMapReadFrom)
+NETWORKSERVICEPROXY_STUB_FN(NSPPrivacyProxyProxyInfoReadFrom)
+NETWORKSERVICEPROXY_STUB_FN(NSPPrivacyProxyProxyPathWeightReadFrom)
+NETWORKSERVICEPROXY_STUB_FN(NSPPrivacyProxyQuotaInfoReadFrom)
+NETWORKSERVICEPROXY_STUB_FN(NSPPrivacyProxyQuotaReadFrom)
+NETWORKSERVICEPROXY_STUB_FN(NSPPrivacyProxyQuotaServiceReadFrom)
+NETWORKSERVICEPROXY_STUB_FN(NSPPrivacyProxyQuotaServiceRequestReadFrom)
+NETWORKSERVICEPROXY_STUB_FN(NSPPrivacyProxyQuotaServiceResponseReadFrom)
+NETWORKSERVICEPROXY_STUB_FN(NSPPrivacyProxyResolverInfoReadFrom)
+NETWORKSERVICEPROXY_STUB_FN(NSPPrivacyProxySignedConfigurationReadFrom)
+NETWORKSERVICEPROXY_STUB_FN(NSPPrivacyProxySuccessResponseReadFrom)
+NETWORKSERVICEPROXY_STUB_FN(NSPPrivacyProxyTokenActivationQueryReadFrom)
+NETWORKSERVICEPROXY_STUB_FN(NSPPrivacyProxyTokenActivationResponseReadFrom)
+NETWORKSERVICEPROXY_STUB_FN(NSPPrivacyProxyTokenAttesterReadFrom)
+NETWORKSERVICEPROXY_STUB_FN(NSPPrivacyProxyTokenInfoReadFrom)
+NETWORKSERVICEPROXY_STUB_FN(NSPPrivacyProxyTokenIssuerReadFrom)
+NETWORKSERVICEPROXY_STUB_FN(NSPPrivacyProxyTokenKeyReadFrom)
+NETWORKSERVICEPROXY_STUB_FN(NSPPrivacyProxyTransparencyOHTTPEntryReadFrom)
+NETWORKSERVICEPROXY_STUB_FN(NSPPrivacyProxyTransparencyTokenEntryReadFrom)
+NETWORKSERVICEPROXY_STUB_FN(NetworkServiceProxyEnableForSessionTask)
+NETWORKSERVICEPROXY_STUB_FN(NetworkServiceProxyEnableInParameters)
+NETWORKSERVICEPROXY_STUB_FN(NetworkServiceProxyGetStatus)
+NETWORKSERVICEPROXY_STUB_FN(NetworkServiceProxyIsEnabled)
+NETWORKSERVICEPROXY_STUB_FN(NetworkServiceProxySetCurrentConfiguration)
+NETWORKSERVICEPROXY_STUB_FN(NetworkServiceProxySetCurrentLocation)
+NETWORKSERVICEPROXY_STUB_FN(NetworkServiceProxySetFallbackTimeout)
+NETWORKSERVICEPROXY_STUB_FN(NetworkServiceProxySetRemoteAddressMapForSessionTask)
+NETWORKSERVICEPROXY_STUB_FN(NetworkServiceProxySetRemoteEndpointsForSessionTask)
+NETWORKSERVICEPROXY_STUB_FN(NetworkServiceProxySetServiceNameForConnection)
+NETWORKSERVICEPROXY_STUB_FN(NetworkServiceProxySetServiceNameForTask)
+NETWORKSERVICEPROXY_STUB_FN(NetworkServiceProxySetServiceNameInParameters)
+NETWORKSERVICEPROXY_STUB_FN(NetworkServiceProxyStart)
+NETWORKSERVICEPROXY_STUB_FN(copyOSBuildString)
+NETWORKSERVICEPROXY_STUB_FN(copyOSNameString)
+NETWORKSERVICEPROXY_STUB_FN(copyOSVersionString)
+NETWORKSERVICEPROXY_STUB_FN(copyProductTypeString)
+NETWORKSERVICEPROXY_STUB_FN(copySystemVersionDictionary)
+NETWORKSERVICEPROXY_STUB_FN(create_timestamps)
+NETWORKSERVICEPROXY_STUB_FN(deviceClassIsHomepod)
+NETWORKSERVICEPROXY_STUB_FN(enable_timestamps)
+NETWORKSERVICEPROXY_STUB_FN(geohashToLatitudeLongitude)
+NETWORKSERVICEPROXY_STUB_FN(getServerConnection)
+NETWORKSERVICEPROXY_STUB_FN(get_interval_for_mach_times)
+NETWORKSERVICEPROXY_STUB_FN(get_nsarray_from_xpc_object)
+NETWORKSERVICEPROXY_STUB_FN(get_nsdata_from_xpc_object)
+NETWORKSERVICEPROXY_STUB_FN(get_nsdictionary_from_xpc_object)
+NETWORKSERVICEPROXY_STUB_FN(latitudeLongitudeToGeohash)
+NETWORKSERVICEPROXY_STUB_FN(myIsEqual)
+NETWORKSERVICEPROXY_STUB_FN(nplog_large_obj)
+NETWORKSERVICEPROXY_STUB_FN(nplog_obj)
+NETWORKSERVICEPROXY_STUB_FN(nsp_print_backtrace)
+#undef NETWORKSERVICEPROXY_STUB_FN
+
+/* Data by the Rung 4 probe. GUESS: type and value. */
+NETWORKSERVICEPROXY_EXPORT const void *g_recordTimestamps = NULL;
+
+/* GUESS: type and value of the version symbols; placeholders matching this stub's version 1.0.0. */
+NETWORKSERVICEPROXY_EXPORT const double NetworkServiceProxyVersionNumber = 1.0;
+NETWORKSERVICEPROXY_EXPORT const unsigned char NetworkServiceProxyVersionString[] = "1.0.0";
+
+static inline void NetworkServiceProxyForwardInvocation(id receiver, NSInvocation *invocation)
+{
+	int saved_errno = errno;
+	DarlingStubForwardInvocation(receiver, invocation);
+	errno = saved_errno;
+}
+
+#define NETWORKSERVICEPROXY_FWD_CLASS(Cls) \
+	NETWORKSERVICEPROXY_EXPORT @implementation Cls \
+	+ (NSMethodSignature *)methodSignatureForSelector:(SEL)s { \
+		NSMethodSignature *sig = [super methodSignatureForSelector:s]; \
+		return sig ? sig : DarlingStubMethodSignature(s); \
+	} \
+	+ (void)forwardInvocation:(NSInvocation *)inv { NetworkServiceProxyForwardInvocation(self, inv); } \
+	- (NSMethodSignature *)methodSignatureForSelector:(SEL)s { \
+		NSMethodSignature *sig = [super methodSignatureForSelector:s]; \
+		return sig ? sig : DarlingStubMethodSignature(s); \
+	} \
+	- (void)forwardInvocation:(NSInvocation *)inv { NetworkServiceProxyForwardInvocation(self, inv); } \
+	@end
+
+NETWORKSERVICEPROXY_FWD_CLASS(MPTCPConverterProxyClient)
+NETWORKSERVICEPROXY_FWD_CLASS(NPUtilities)
+NETWORKSERVICEPROXY_FWD_CLASS(NSPConfiguration)
+NETWORKSERVICEPROXY_FWD_CLASS(NSPConfigurationSignatureInfo)
+NETWORKSERVICEPROXY_FWD_CLASS(NSPConnectionInfo)
+NETWORKSERVICEPROXY_FWD_CLASS(NSPControlConnection)
+NETWORKSERVICEPROXY_FWD_CLASS(NSPPrivateAccessTokenChallenge)
+NETWORKSERVICEPROXY_FWD_CLASS(NSPPrivateAccessTokenClientState)
+NETWORKSERVICEPROXY_FWD_CLASS(NSPPrivateAccessTokenFetcher)
+NETWORKSERVICEPROXY_FWD_CLASS(NSPPrivateAccessTokenRequest)
+NETWORKSERVICEPROXY_FWD_CLASS(NSPPrivateAccessTokenResponse)
+NETWORKSERVICEPROXY_FWD_CLASS(NSPServerClient)
+NETWORKSERVICEPROXY_FWD_CLASS(NSURLSessionDelegate)
+NETWORKSERVICEPROXY_FWD_CLASS(PrivacyProxyAppStatus)
+NETWORKSERVICEPROXY_FWD_CLASS(PrivacyProxyClient)
+NETWORKSERVICEPROXY_FWD_CLASS(PrivacyProxyInfo)
+NETWORKSERVICEPROXY_FWD_CLASS(PrivacyProxyNetworkStatus)
+NETWORKSERVICEPROXY_FWD_CLASS(PrivacyProxyServiceStatus)
+NETWORKSERVICEPROXY_FWD_CLASS(PrivacyProxyServiceStatusTime)
+NETWORKSERVICEPROXY_FWD_CLASS(PrivacyProxyTokenInfo)
+NETWORKSERVICEPROXY_FWD_CLASS(NSPPrivacyProxyAuthenticationInfo)
+NETWORKSERVICEPROXY_FWD_CLASS(NSPPrivacyProxyAuxiliaryAuthInfo)
+NETWORKSERVICEPROXY_FWD_CLASS(NSPPrivacyProxyBAAValidation)
+NETWORKSERVICEPROXY_FWD_CLASS(NSPPrivacyProxyConfiguration)
+NETWORKSERVICEPROXY_FWD_CLASS(NSPPrivacyProxyCost)
+NETWORKSERVICEPROXY_FWD_CLASS(NSPPrivacyProxyEdgeProbeConfig)
+NETWORKSERVICEPROXY_FWD_CLASS(NSPPrivacyProxyErrorResponse)
+NETWORKSERVICEPROXY_FWD_CLASS(NSPPrivacyProxyGetQuotaRequest)
+NETWORKSERVICEPROXY_FWD_CLASS(NSPPrivacyProxyGetQuotaResponse)
+NETWORKSERVICEPROXY_FWD_CLASS(NSPPrivacyProxyObliviousHTTPConfig)
+NETWORKSERVICEPROXY_FWD_CLASS(NSPPrivacyProxyObliviousTargetInfo)
+NETWORKSERVICEPROXY_FWD_CLASS(NSPPrivacyProxyPolicy)
+NETWORKSERVICEPROXY_FWD_CLASS(NSPPrivacyProxyPolicyTierMap)
+NETWORKSERVICEPROXY_FWD_CLASS(NSPPrivacyProxyProxiedContentMap)
+NETWORKSERVICEPROXY_FWD_CLASS(NSPPrivacyProxyProxyInfo)
+NETWORKSERVICEPROXY_FWD_CLASS(NSPPrivacyProxyProxyPathWeight)
+NETWORKSERVICEPROXY_FWD_CLASS(NSPPrivacyProxyQuota)
+NETWORKSERVICEPROXY_FWD_CLASS(NSPPrivacyProxyQuotaInfo)
+NETWORKSERVICEPROXY_FWD_CLASS(NSPPrivacyProxyQuotaService)
+NETWORKSERVICEPROXY_FWD_CLASS(NSPPrivacyProxyQuotaServiceRequest)
+NETWORKSERVICEPROXY_FWD_CLASS(NSPPrivacyProxyQuotaServiceResponse)
+NETWORKSERVICEPROXY_FWD_CLASS(NSPPrivacyProxyResolverInfo)
+NETWORKSERVICEPROXY_FWD_CLASS(NSPPrivacyProxySignedConfiguration)
+NETWORKSERVICEPROXY_FWD_CLASS(NSPPrivacyProxySuccessResponse)
+NETWORKSERVICEPROXY_FWD_CLASS(NSPPrivacyProxyTokenActivationQuery)
+NETWORKSERVICEPROXY_FWD_CLASS(NSPPrivacyProxyTokenActivationResponse)
+NETWORKSERVICEPROXY_FWD_CLASS(NSPPrivacyProxyTokenAttester)
+NETWORKSERVICEPROXY_FWD_CLASS(NSPPrivacyProxyTokenInfo)
+NETWORKSERVICEPROXY_FWD_CLASS(NSPPrivacyProxyTokenIssuer)
+NETWORKSERVICEPROXY_FWD_CLASS(NSPPrivacyProxyTokenKey)
+NETWORKSERVICEPROXY_FWD_CLASS(NSPPrivacyProxyTransparencyOHTTPEntry)
+NETWORKSERVICEPROXY_FWD_CLASS(NSPPrivacyProxyTransparencyTokenEntry)
+
+#undef NETWORKSERVICEPROXY_FWD_CLASS

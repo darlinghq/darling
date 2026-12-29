@@ -18,10 +18,11 @@
 */
 
 /*
- * VTCompressionSession: H.264 and HEVC encoding on top of the host libavcodec (libx264 / libx265),
- * in the same way VTDecompressionSession decodes through it. Frames are converted to planar 4:2:0,
- * encoded on a per-session serial queue, and handed to the client as CMSampleBuffers whose format
- * description carries an avcC / hvcC atom and whose data is length-prefixed (AVCC style).
+ * VTCompressionSession: H.264 and HEVC encoding on top of the host libavcodec (libx264 / libx265, or an encoder of
+ * the host's video hardware when the encoder specification asks for one), in the same way VTDecompressionSession
+ * decodes through it. Frames are converted to planar 4:2:0 (or NV12 for a hardware encoder that takes only that),
+ * encoded on a per-session serial queue, and handed to the client as CMSampleBuffers whose format description
+ * carries an avcC / hvcC atom and whose data is length-prefixed (AVCC style).
  */
 
 #include <VideoToolbox/VideoToolbox.h>
@@ -35,6 +36,7 @@
 #include <libavcodec/avcodec.h>
 #include <libavutil/avutil.h>
 #include <libavutil/opt.h>
+#include <libavutil/log.h>
 #include <limits.h>
 #include <stdlib.h>
 #include <string.h>
@@ -42,11 +44,11 @@
 
 #include "VTCompressionInternal.h"
 
-extern int darling_avcodec_available(void);
-extern int darling_avutil_available(void);
-
 #define kVTEncoderID_H264 CFSTR("com.apple.videotoolbox.videoencoder.h264")
 #define kVTEncoderID_HEVC CFSTR("com.apple.videotoolbox.videoencoder.hevc.vcp")
+/* The IDs under which macOS lists its hardware encoders, as VTCopyVideoEncoderList output posted publicly shows them. */
+#define kVTEncoderID_H264_HW CFSTR("com.apple.videotoolbox.videoencoder.ave.avc")
+#define kVTEncoderID_HEVC_HW CFSTR("com.apple.videotoolbox.videoencoder.ave.hevc")
 
 typedef VTCompressionSessionRef VTCS;
 
@@ -71,10 +73,12 @@ struct OpaqueVTCompressionSession {
 	CFRuntimeBase base;
 
 	int32_t width, height;
-	int codedWidth, codedHeight;
 	CMVideoCodecType codecType;
 	enum AVCodecID codecId;
 	const AVCodec *codec;
+	bool hardware; /* the codec is an encoder of the host's video hardware */
+	bool hardwareRequired;
+	enum AVPixelFormat pixFmt; /* the frame format the encoder takes: planar 4:2:0 or NV12 */
 
 	VTCompressionOutputCallback callback;
 	void *callbackRefCon;
@@ -110,7 +114,7 @@ static int queueKey;
 
 static const AVCodec *find_encoder(enum AVCodecID id)
 {
-	if (!darling_avcodec_available() || !darling_avutil_available())
+	if (!VTFFmpegAvailable())
 		return NULL;
 	if (id == AV_CODEC_ID_H264) {
 		const AVCodec *c = avcodec_find_encoder_by_name("libx264");
@@ -128,6 +132,183 @@ static enum AVCodecID codec_id_for(CMVideoCodecType t)
 	return AV_CODEC_ID_NONE;
 }
 
+static CFStringRef encoder_id_for(CMVideoCodecType t, bool hardware)
+{
+	if (hardware)
+		return t == kCMVideoCodecType_HEVC ? kVTEncoderID_HEVC_HW : kVTEncoderID_H264_HW;
+	return t == kCMVideoCodecType_HEVC ? kVTEncoderID_HEVC : kVTEncoderID_H264;
+}
+
+/*
+ * Encoders of the host's video hardware in libavcodec that take frames in system memory, so that the session feeds
+ * them like the software encoders. One that opens on this host serves the hardware encoder of VideoToolbox.
+ */
+typedef struct HardwareEncoder {
+	pthread_once_t once;
+	const char *const *names;
+	const AVCodec *codec;
+	enum AVPixelFormat pixFmt;
+} HardwareEncoder;
+
+static const char *const hwNamesH264[] = { "h264_nvenc", "h264_amf", "h264_qsv", "h264_v4l2m2m", NULL };
+static const char *const hwNamesHEVC[] = { "hevc_nvenc", "hevc_amf", "hevc_qsv", "hevc_v4l2m2m", NULL };
+static HardwareEncoder hwH264 = { PTHREAD_ONCE_INIT, hwNamesH264, NULL, AV_PIX_FMT_NONE };
+static HardwareEncoder hwHEVC = { PTHREAD_ONCE_INIT, hwNamesHEVC, NULL, AV_PIX_FMT_NONE };
+
+/* The side of the frames that an encoder gets: an even number, and not below its smallest one. */
+static int coded_side(const AVCodec *codec, int32_t side)
+{
+	int smallest = strcmp(codec->name, "libx264") == 0 ? 2 : 16;
+	return side < smallest ? smallest : (side + 1) & ~1;
+}
+
+/*
+ * Whether an encoder opens with a picture size and a frame format; a hardware encoder fails here when the host has no
+ * such device.
+ */
+static bool encoder_opens(const AVCodec *codec, int width, int height, enum AVPixelFormat fmt)
+{
+	/* The encoders explain a failure on stderr. A library reports such things in its results only, so this silences
+	 * FFmpeg as the other frameworks do before they use it (the level is process-wide). */
+	av_log_set_level(AV_LOG_QUIET);
+	AVCodecContext *c = avcodec_alloc_context3(codec);
+	if (c == NULL)
+		return false;
+	c->width = coded_side(codec, width);
+	c->height = coded_side(codec, height);
+	c->pix_fmt = fmt;
+	c->time_base = (AVRational){ 1, 30 };
+	c->framerate = (AVRational){ 30, 1 };
+	c->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
+	c->log_level_offset = 8;
+	av_opt_set(c->priv_data, "x265-params", "log-level=none", 0);
+	int r = avcodec_open2(c, codec, NULL);
+	avcodec_free_context(&c);
+	return r >= 0;
+}
+
+static void probe_hardware(HardwareEncoder *hw)
+{
+	for (int i = 0; hw->names[i] != NULL; i++) {
+		const AVCodec *c = avcodec_find_encoder_by_name(hw->names[i]);
+		if (c == NULL)
+			continue;
+		if (encoder_opens(c, 640, 480, AV_PIX_FMT_YUV420P)) {
+			hw->codec = c;
+			hw->pixFmt = AV_PIX_FMT_YUV420P;
+			return;
+		}
+		if (encoder_opens(c, 640, 480, AV_PIX_FMT_NV12)) {
+			hw->codec = c;
+			hw->pixFmt = AV_PIX_FMT_NV12;
+			return;
+		}
+	}
+}
+
+static void probe_hardware_h264(void) { probe_hardware(&hwH264); }
+static void probe_hardware_hevc(void) { probe_hardware(&hwHEVC); }
+
+static const AVCodec *find_hardware_encoder(enum AVCodecID id, enum AVPixelFormat *pixFmtOut)
+{
+	if (!VTFFmpegAvailable())
+		return NULL;
+	HardwareEncoder *hw;
+	if (id == AV_CODEC_ID_H264) {
+		hw = &hwH264;
+		pthread_once(&hw->once, probe_hardware_h264);
+	} else if (id == AV_CODEC_ID_HEVC) {
+		hw = &hwHEVC;
+		pthread_once(&hw->once, probe_hardware_hevc);
+	} else {
+		return NULL;
+	}
+	if (pixFmtOut != NULL)
+		*pixFmtOut = hw->pixFmt;
+	return hw->codec;
+}
+
+static bool spec_bool(CFDictionaryRef specification, CFStringRef key, bool *value)
+{
+	CFTypeRef v = specification != NULL ? CFDictionaryGetValue(specification, key) : NULL;
+	if (v == NULL || CFGetTypeID(v) != CFBooleanGetTypeID())
+		return false;
+	*value = CFBooleanGetValue(v);
+	return true;
+}
+
+typedef struct EncoderChoice {
+	const AVCodec *codec;
+	bool hardware;
+	bool hardwareRequired;
+	enum AVPixelFormat pixFmt;
+} EncoderChoice;
+
+static OSStatus select_software_encoder(enum AVCodecID id, EncoderChoice *out)
+{
+	const AVCodec *codec = find_encoder(id);
+	if (codec == NULL)
+		return kVTCouldNotFindVideoEncoderErr;
+	*out = (EncoderChoice){ .codec = codec, .pixFmt = AV_PIX_FMT_YUV420P };
+	return noErr;
+}
+
+/*
+ * The encoder that serves a codec type and an encoder specification. A hardware encoder is used when the specification
+ * requires or enables one and the host has one; a required one that the host lacks fails the call as documented.
+ */
+static OSStatus select_encoder(CMVideoCodecType codecType, CFDictionaryRef specification, EncoderChoice *out)
+{
+	enum AVCodecID id = codec_id_for(codecType);
+	if (id == AV_CODEC_ID_NONE)
+		return kVTCouldNotFindVideoEncoderErr;
+
+	bool require = false, enable = false;
+	spec_bool(specification, kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder, &require);
+	spec_bool(specification, kVTVideoEncoderSpecification_EnableHardwareAcceleratedVideoEncoder, &enable);
+	CFTypeRef eid = specification != NULL ? CFDictionaryGetValue(specification, kVTVideoEncoderSpecification_EncoderID) : NULL;
+	if (eid != NULL) {
+		if (CFEqual(eid, encoder_id_for(codecType, true)))
+			require = true;
+		else if (!CFEqual(eid, encoder_id_for(codecType, false)) || require)
+			return kVTCouldNotFindVideoEncoderErr;
+	}
+
+	if (require || enable) {
+		enum AVPixelFormat fmt;
+		const AVCodec *hw = find_hardware_encoder(id, &fmt);
+		if (hw != NULL) {
+			out->codec = hw;
+			out->hardware = true;
+			out->hardwareRequired = require;
+			out->pixFmt = fmt;
+			return noErr;
+		}
+		if (require)
+			return kVTCouldNotFindVideoEncoderErr;
+	}
+
+	return select_software_encoder(id, out);
+}
+
+/*
+ * Replaces an encoder that does not take the picture size, or fails if no other one takes it. Opening an encoder takes a
+ * while (0.1 s and more for a hardware one), so this looks only at sizes that an encoder may refuse, and leaves it to
+ * open_encoder to replace a hardware encoder that is not required.
+ */
+static OSStatus select_encoder_for_size(CMVideoCodecType codecType, int32_t width, int32_t height, EncoderChoice *choice)
+{
+	int32_t shorter = width < height ? width : height, longer = width < height ? height : width;
+	if (longer <= 8192 && !(choice->hardwareRequired && (shorter < 256 || longer > 4096)))
+		return noErr;
+	if (encoder_opens(choice->codec, width, height, choice->pixFmt))
+		return noErr;
+	if (choice->hardware && !choice->hardwareRequired && select_software_encoder(codec_id_for(codecType), choice) == noErr
+		&& encoder_opens(choice->codec, width, height, choice->pixFmt))
+		return noErr;
+	return kVTCouldNotFindVideoEncoderErr;
+}
+
 OSStatus VTCopyVideoEncoderList(CFDictionaryRef options, CFArrayRef *listOfVideoEncodersOut)
 {
 	if (listOfVideoEncodersOut == NULL)
@@ -137,24 +318,32 @@ OSStatus VTCopyVideoEncoderList(CFDictionaryRef options, CFArrayRef *listOfVideo
 	if (list == NULL)
 		return kVTAllocationFailedErr;
 
-	for (int i = 0; i < 2; i++) {
-		CMVideoCodecType type = i == 0 ? kCMVideoCodecType_H264 : kCMVideoCodecType_HEVC;
-		if (find_encoder(codec_id_for(type)) == NULL)
+	for (int i = 0; i < 4; i++) {
+		CMVideoCodecType type = (i & 1) == 0 ? kCMVideoCodecType_H264 : kCMVideoCodecType_HEVC;
+		bool hardware = i >= 2;
+		if (hardware ? find_hardware_encoder(codec_id_for(type), NULL) == NULL : find_encoder(codec_id_for(type)) == NULL)
 			continue;
 		int32_t t32 = (int32_t)type;
-		int32_t rating = i == 0 ? 200 : 0;
+		int32_t rating = hardware ? 400 : (type == kCMVideoCodecType_H264 ? 200 : 0);
 		CFNumberRef typeNum = CFNumberCreate(kCFAllocatorDefault, kCFNumberSInt32Type, &t32);
 		CFNumberRef ratingNum = CFNumberCreate(kCFAllocatorDefault, kCFNumberSInt32Type, &rating);
 		CFMutableDictionaryRef d = CFDictionaryCreateMutable(kCFAllocatorDefault, 0,
 			&kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
-		CFStringRef name = i == 0 ? CFSTR("H.264") : CFSTR("HEVC");
+		CFStringRef name = type == kCMVideoCodecType_H264 ? CFSTR("H.264") : CFSTR("HEVC");
+		CFStringRef encoderName;
+		if (hardware)
+			encoderName = type == kCMVideoCodecType_H264 ? CFSTR("Apple H.264 (HW)") : CFSTR("Apple HEVC (HW)");
+		else
+			encoderName = type == kCMVideoCodecType_H264 ? CFSTR("Apple H.264 (SW)") : CFSTR("Apple HEVC (SW)");
 		CFDictionarySetValue(d, kVTVideoEncoderList_CodecType, typeNum);
 		CFDictionarySetValue(d, kVTVideoEncoderList_CodecName, name);
 		CFDictionarySetValue(d, kVTVideoEncoderList_DisplayName, name);
-		CFDictionarySetValue(d, kVTVideoEncoderList_EncoderID, i == 0 ? kVTEncoderID_H264 : kVTEncoderID_HEVC);
-		CFDictionarySetValue(d, kVTVideoEncoderList_EncoderName, i == 0 ? CFSTR("Apple H.264 (SW)") : CFSTR("Apple HEVC (SW)"));
+		CFDictionarySetValue(d, kVTVideoEncoderList_EncoderID, encoder_id_for(type, hardware));
+		CFDictionarySetValue(d, kVTVideoEncoderList_EncoderName, encoderName);
 		CFDictionarySetValue(d, kVTVideoEncoderList_PerformanceRating, ratingNum);
-		if (i == 1) {
+		if (hardware)
+			CFDictionarySetValue(d, kVTVideoEncoderList_IsHardwareAccelerated, kCFBooleanTrue);
+		if (type == kCMVideoCodecType_HEVC && !hardware) {
 			int32_t q = 100;
 			CFNumberRef qn = CFNumberCreate(kCFAllocatorDefault, kCFNumberSInt32Type, &q);
 			CFDictionarySetValue(d, kVTVideoEncoderList_QualityRating, qn);
@@ -439,7 +628,6 @@ static const struct { const char *key; PropKind kind; } supportedProps[] = {
 	{ "MaxKeyFrameInterval", PK_NUMBER },
 	{ "MaxKeyFrameIntervalDuration", PK_NUMBER },
 	{ "ExpectedFrameRate", PK_NUMBER },
-	{ "MaxFrameDelayCount", PK_NUMBER },
 	{ "DataRateLimits", PK_ARRAY },
 	{ "ProfileLevel", PK_PROFILE },
 	{ "ColorPrimaries", PK_STRING },
@@ -552,7 +740,9 @@ OSStatus VTCompressionSessionCopyPropertyInternal(VTSessionRef sessionRef, CFStr
 	}
 	OSStatus st = noErr;
 	if (CFEqual(key, kVTCompressionPropertyKey_EncoderID)) {
-		*res = CFRetain(s->codecType == kCMVideoCodecType_HEVC ? kVTEncoderID_HEVC : kVTEncoderID_H264);
+		*res = CFRetain(encoder_id_for(s->codecType, s->hardware));
+	} else if (CFEqual(key, kVTCompressionPropertyKey_UsingHardwareAcceleratedVideoEncoder)) {
+		*res = CFRetain(s->hardware ? kCFBooleanTrue : kCFBooleanFalse);
 	} else {
 		int idx = find_prop(key);
 		if (idx < 0) {
@@ -576,14 +766,13 @@ OSStatus VTCompressionSessionCopyPropertyInternal(VTSessionRef sessionRef, CFStr
 	return st;
 }
 
-OSStatus VTCompressionSessionCopySupportedPropertyDictionaryInternal(VTSessionRef sessionRef, CFDictionaryRef *out)
+/* What a session of this codec type takes, as VTSessionCopySupportedPropertyDictionary describes it. */
+static CFDictionaryRef copy_supported_properties(CMVideoCodecType codecType)
 {
-	VTCS s = (VTCS)sessionRef;
-	*out = NULL;
-	if (!is_session(sessionRef))
-		return kVTParameterErr;
 	CFMutableDictionaryRef d = CFDictionaryCreateMutable(kCFAllocatorDefault, 0,
 		&kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+	if (d == NULL)
+		return NULL;
 	for (size_t i = 0; i < sizeof(supportedProps) / sizeof(supportedProps[0]); i++) {
 		CFMutableDictionaryRef e = CFDictionaryCreateMutable(kCFAllocatorDefault, 0,
 			&kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
@@ -591,7 +780,7 @@ OSStatus VTCompressionSessionCopySupportedPropertyDictionaryInternal(VTSessionRe
 			static const char *const h264[] = { "Baseline", "Main", "High" };
 			static const char *const levels[] = { "3_0", "3_1", "3_2", "4_0", "4_1", "4_2", "5_0", "5_1", "5_2" };
 			CFMutableArrayRef list = CFArrayCreateMutable(kCFAllocatorDefault, 0, &kCFTypeArrayCallBacks);
-			if (s->codecType == kCMVideoCodecType_HEVC) {
+			if (codecType == kCMVideoCodecType_HEVC) {
 				CFArrayAppendValue(list, CFSTR("HEVC_Main_AutoLevel"));
 				CFArrayAppendValue(list, CFSTR("HEVC_Main10_AutoLevel"));
 			} else {
@@ -612,8 +801,42 @@ OSStatus VTCompressionSessionCopySupportedPropertyDictionaryInternal(VTSessionRe
 		CFRelease(k);
 		CFRelease(e);
 	}
-	CFDictionarySetValue(d, kVTCompressionPropertyKey_EncoderID, CFDictionaryCreate(NULL, NULL, NULL, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks));
-	*out = d;
+	CFDictionaryRef readOnly = CFDictionaryCreate(NULL, NULL, NULL, 0, &kCFTypeDictionaryKeyCallBacks,
+		&kCFTypeDictionaryValueCallBacks);
+	CFDictionarySetValue(d, kVTCompressionPropertyKey_EncoderID, readOnly);
+	CFRelease(readOnly);
+	return d;
+}
+
+OSStatus VTCompressionSessionCopySupportedPropertyDictionaryInternal(VTSessionRef sessionRef, CFDictionaryRef *out)
+{
+	*out = NULL;
+	if (!is_session(sessionRef))
+		return kVTParameterErr;
+	*out = copy_supported_properties(((VTCS)sessionRef)->codecType);
+	return *out != NULL ? noErr : kVTAllocationFailedErr;
+}
+
+OSStatus VTCopySupportedPropertyDictionaryForEncoder(int32_t width, int32_t height, CMVideoCodecType codecType,
+	CFDictionaryRef encoderSpecification, CFStringRef *encoderIDOut, CFDictionaryRef *supportedPropertiesOut)
+{
+	/* The outputs are written only on success, as macOS 26.7.3 leaves them on an error. */
+	/* GUESS: the sizes that VTCompressionSessionCreate refuses are refused with the same status. */
+	if (width <= 0 || height <= 0)
+		return kVTParameterErr;
+
+	EncoderChoice choice;
+	OSStatus st = select_encoder(codecType, encoderSpecification, &choice);
+	if (st != noErr)
+		return st;
+	if (supportedPropertiesOut != NULL) {
+		CFDictionaryRef properties = copy_supported_properties(codecType);
+		if (properties == NULL)
+			return kVTAllocationFailedErr;
+		*supportedPropertiesOut = properties;
+	}
+	if (encoderIDOut != NULL)
+		*encoderIDOut = CFRetain(encoder_id_for(codecType, choice.hardware));
 	return noErr;
 }
 
@@ -722,20 +945,12 @@ OSStatus VTCompressionSessionCreate(CFAllocatorRef allocator, int32_t width, int
 	if (width <= 0 || height <= 0)
 		return kVTParameterErr;
 
-	enum AVCodecID id = codec_id_for(codecType);
-	const AVCodec *codec = find_encoder(id);
-	if (codec == NULL)
-		return kVTCouldNotFindVideoEncoderErr;
-
-	if (encoderSpecification != NULL) {
-		/* No hardware encoder exists here. */
-		CFTypeRef req = CFDictionaryGetValue(encoderSpecification, kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder);
-		if (req != NULL && CFGetTypeID(req) == CFBooleanGetTypeID() && CFBooleanGetValue(req))
-			return kVTCouldNotFindVideoEncoderErr;
-		CFTypeRef eid = CFDictionaryGetValue(encoderSpecification, kVTVideoEncoderSpecification_EncoderID);
-		if (eid != NULL && !CFEqual(eid, codecType == kCMVideoCodecType_HEVC ? kVTEncoderID_HEVC : kVTEncoderID_H264))
-			return kVTCouldNotFindVideoEncoderErr;
-	}
+	EncoderChoice choice;
+	OSStatus st = select_encoder(codecType, encoderSpecification, &choice);
+	if (st == noErr)
+		st = select_encoder_for_size(codecType, width, height, &choice);
+	if (st != noErr)
+		return st;
 
 	VTCS s = (VTCS)_CFRuntimeCreateInstance(allocator, VTCompressionSessionGetTypeID(),
 		sizeof(struct OpaqueVTCompressionSession) - sizeof(CFRuntimeBase), NULL);
@@ -745,13 +960,12 @@ OSStatus VTCompressionSessionCreate(CFAllocatorRef allocator, int32_t width, int
 
 	s->width = width;
 	s->height = height;
-	s->codedWidth = (width + 1) & ~1;
-	s->codedHeight = (height + 1) & ~1;
-	if (s->codedWidth < 16) s->codedWidth = 16;
-	if (s->codedHeight < 16) s->codedHeight = 16;
 	s->codecType = codecType;
-	s->codecId = id;
-	s->codec = codec;
+	s->codecId = codec_id_for(codecType);
+	s->codec = choice.codec;
+	s->hardware = choice.hardware;
+	s->hardwareRequired = choice.hardwareRequired;
+	s->pixFmt = choice.pixFmt;
 	s->callback = outputCallback;
 	s->callbackRefCon = outputCallbackRefCon;
 	if (compressedDataAllocator != NULL)
@@ -797,7 +1011,21 @@ static bool get_prop_bool(VTCS s, const char *key, bool def)
 	return v != NULL ? CFBooleanGetValue(v) : def;
 }
 
-static OSStatus open_encoder(VTCS s)
+/*
+ * The hardware encoders name their options differently from libx264: key frames on request are IDR frames, and real
+ * time encoding leaves out the encoder's look-ahead. NVENC by default gives a frame out only when all its surfaces are
+ * in use. A delay of the B-frames and two more makes it hold back one frame more than it reorders, which keeps it busy:
+ * with less it is slower, with more it is not faster. Options that an encoder lacks are ignored.
+ */
+static void set_hardware_options(AVCodecContext *c, bool realtime)
+{
+	av_opt_set(c->priv_data, "forced_idr", "1", 0);
+	av_opt_set_int(c->priv_data, "delay", realtime ? 0 : c->max_b_frames + 2, 0);
+	if (realtime)
+		av_opt_set(c->priv_data, "zerolatency", "1", 0);
+}
+
+static OSStatus open_selected_encoder(VTCS s)
 {
 	pthread_mutex_lock(&s->lock);
 	double fps = 30, bitrate = 0, keyint = 0, keydur = 0;
@@ -829,9 +1057,9 @@ static OSStatus open_encoder(VTCS s)
 	AVCodecContext *c = avcodec_alloc_context3(s->codec);
 	if (c == NULL)
 		return kVTAllocationFailedErr;
-	c->width = s->codedWidth;
-	c->height = s->codedHeight;
-	c->pix_fmt = AV_PIX_FMT_YUV420P;
+	c->width = coded_side(s->codec, s->width);
+	c->height = coded_side(s->codec, s->height);
+	c->pix_fmt = s->pixFmt;
 	c->time_base = (AVRational){ 1, (int)(fps + 0.5) };
 	c->framerate = (AVRational){ (int)(fps + 0.5), 1 };
 	c->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
@@ -861,9 +1089,15 @@ static OSStatus open_encoder(VTCS s)
 	else if (strstr(profile, "High")) prof = "high";
 	if (s->codecId == AV_CODEC_ID_H264) {
 		if (prof) av_opt_set(c->priv_data, "profile", prof, 0);
-		av_opt_set(c->priv_data, "preset", realtime ? "ultrafast" : "veryfast", 0);
+		/* libx264 takes the profile as a ceiling and signals the lowest one the stream fits: its fastest preset leaves
+		 * out CABAC and so makes a Main or High stream a Constrained Baseline one. A requested Main or High profile
+		 * keeps the next preset, which keeps the tools of the profile. */
+		bool fullProfile = prof != NULL && strcmp(prof, "baseline") != 0;
+		av_opt_set(c->priv_data, "preset", realtime ? (fullProfile ? "superfast" : "ultrafast") : "veryfast", 0);
 		if (realtime) av_opt_set(c->priv_data, "tune", "zerolatency", 0);
 		av_opt_set(c->priv_data, "forced-idr", "1", 0);
+		if (s->hardware)
+			set_hardware_options(c, realtime);
 		if (cavlc)
 			av_opt_set(c->priv_data, "coder", "vlc", 0);
 		/* Explicit levels: "H264_<profile>_<major>_<minor>" */
@@ -876,6 +1110,8 @@ static OSStatus open_encoder(VTCS s)
 		if (realtime) av_opt_set(c->priv_data, "tune", "zerolatency", 0);
 		av_opt_set(c->priv_data, "forced-idr", "1", 0);
 		av_opt_set(c->priv_data, "x265-params", "log-level=error", 0);
+		if (s->hardware)
+			set_hardware_options(c, realtime);
 	}
 
 	if (avcodec_open2(c, s->codec, NULL) < 0) {
@@ -889,7 +1125,7 @@ static OSStatus open_encoder(VTCS s)
 		close_encoder(s);
 		return kVTAllocationFailedErr;
 	}
-	s->frame->format = AV_PIX_FMT_YUV420P;
+	s->frame->format = s->pixFmt;
 	s->frame->width = c->width;
 	s->frame->height = c->height;
 	if (av_frame_get_buffer(s->frame, 0) < 0) {
@@ -897,6 +1133,22 @@ static OSStatus open_encoder(VTCS s)
 		return kVTAllocationFailedErr;
 	}
 	return noErr;
+}
+
+static OSStatus open_encoder(VTCS s)
+{
+	OSStatus st = open_selected_encoder(s);
+	EncoderChoice software;
+	if (st != kVTVideoEncoderMalfunctionErr || !s->hardware || s->hardwareRequired
+		|| select_software_encoder(s->codecId, &software) != noErr)
+		return st;
+	/* The hardware encoder does not take this session, for example because of the size of its pictures. */
+	pthread_mutex_lock(&s->lock);
+	s->codec = software.codec;
+	s->hardware = software.hardware;
+	s->pixFmt = software.pixFmt;
+	pthread_mutex_unlock(&s->lock);
+	return open_selected_encoder(s);
 }
 
 static OSStatus make_format_description(VTCS s, const uint8_t *annexb, size_t size)
@@ -1137,8 +1389,11 @@ static bool fill_frame(VTCS s, CVPixelBufferRef pb)
 	for (int y = 0; y < ch / 2; y++) {
 		size_t dh2 = (s->height + 1) / 2;
 		size_t syy = (size_t)(y < (int)dh2 ? y : (int)dh2 - 1) * ((sh + 1) / 2) / dh2;
+		/* NV12 interleaves the chroma samples in one plane */
+		bool nv12 = s->pixFmt == AV_PIX_FMT_NV12;
 		uint8_t *du = f->data[1] + (size_t)y * f->linesize[1];
-		uint8_t *dv = f->data[2] + (size_t)y * f->linesize[2];
+		uint8_t *dv = nv12 ? du + 1 : f->data[2] + (size_t)y * f->linesize[2];
+		int step = nv12 ? 2 : 1;
 		for (int x = 0; x < cw / 2; x++) {
 			size_t dw2 = (s->width + 1) / 2;
 			size_t sxx = (size_t)(x < (int)dw2 ? x : (int)dw2 - 1) * ((sw + 1) / 2) / dw2;
@@ -1146,15 +1401,15 @@ static bool fill_frame(VTCS s, CVPixelBufferRef pb)
 				size_t ry = syy * 2 < sh ? syy * 2 : sh - 1, rx = sxx * 2 < sw ? sxx * 2 : sw - 1;
 				const uint8_t *px = sp + ry * ysr + rx * 4;
 				int r = bgra ? px[2] : px[1], g = bgra ? px[1] : px[2], b = bgra ? px[0] : px[3];
-				du[x] = clamp8(((-26 * r - 87 * g + 112 * b + 128) >> 8) + 128);
-				dv[x] = clamp8(((112 * r - 102 * g - 10 * b + 128) >> 8) + 128);
+				du[x * step] = clamp8(((-26 * r - 87 * g + 112 * b + 128) >> 8) + 128);
+				dv[x * step] = clamp8(((112 * r - 102 * g - 10 * b + 128) >> 8) + 128);
 			} else if (suv) {
 				const uint8_t *p = suv + syy * uvsr + sxx * 2;
-				du[x] = p[0]; dv[x] = p[1];
+				du[x * step] = p[0]; dv[x * step] = p[1];
 			} else if (su) {
-				du[x] = su[syy * usr + sxx]; dv[x] = sv[syy * vsr + sxx];
+				du[x * step] = su[syy * usr + sxx]; dv[x * step] = sv[syy * vsr + sxx];
 			} else {
-				du[x] = dv[x] = 128;
+				du[x * step] = dv[x * step] = 128;
 			}
 		}
 	}

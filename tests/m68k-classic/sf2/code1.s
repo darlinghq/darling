@@ -25,21 +25,21 @@ main:
 	clr.l -(sp)
 	.word _InitDialogs
 
-	| the type list: 'TEXT'
+	| the type list: 'ZZZZ', which no file has, so that the list is empty and nothing is selected
 	lea G_TYPES(a5),a0
-	move.l #0x54455854,(a0)+
+	move.l #0x5A5A5A5A,(a0)+
 	clr.l (a0)+
 	clr.l (a0)+
 	clr.l (a0)+
 
-	| SFGetFile(where, prompt, NIL, -1, types, hook, @reply)
+	| SFGetFile(where, prompt, NIL, 1, types, hook, @reply)
 	move.w #1,G_RECORD + R_STEP(a5)
 	bsr write_result
 	bsr clear_sfr
 	move.l #0x00500060,-(sp)
 	pea prompt(pc)
 	clr.l -(sp)
-	move.w #-1,-(sp)
+	move.w #1,-(sp)
 	pea G_TYPES(a5)
 	pea hook(pc)
 	pea G_SFR(a5)

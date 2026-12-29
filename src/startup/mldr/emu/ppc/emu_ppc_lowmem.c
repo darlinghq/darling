@@ -26,6 +26,9 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 //
 // The backing store holds the globals as the guest sees them (big-endian bytes). Two globals are computed when they are
 // read: Ticks (sixtieths of a second since the system started) and Time (seconds since 1 January 1904, in local time).
+// A program that sets one of them moves it: the difference is kept in the backing store where the 68k engine keeps its
+// offsets (emu_m68k.h, M68K_LM_TICKS_OFFSET and M68K_LM_TIME_OFFSET), so PowerPC and 68k code that share the low memory
+// (a classic 68k program that loaded a PowerPC fragment) read the same clock.
 
 #include "emu_ppc.h"
 #include "emu_ppc_backend.h"
@@ -38,6 +41,8 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #define TICKS_ADDRESS 0x16aU
 #define TIME_ADDRESS 0x20cU
 #define SECONDS_1904_TO_1970 2082844800ULL
+#define TICKS_OFFSET_ADDRESS 0xff04U
+#define TIME_OFFSET_ADDRESS 0xff08U
 
 static struct {
 	// guest address of the backing store, and the size of the window (zero: no window)
@@ -64,22 +69,63 @@ static void store32(uint8_t* p, uint32_t v)
 	p[3] = v;
 }
 
+static uint32_t host_ticks(void)
+{
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	const uint64_t microseconds = (uint64_t)ts.tv_sec * 1000000 + (uint64_t)ts.tv_nsec / 1000;
+	return (uint32_t)(microseconds * 60 / 1000000);
+}
+
+static uint32_t host_time(void)
+{
+	const time_t now = time(NULL);
+	struct tm local;
+	localtime_r(&now, &local);
+	return (uint32_t)((uint64_t)now + (uint64_t)(int64_t)local.tm_gmtoff + SECONDS_1904_TO_1970);
+}
+
+// The offset the program's clock has from the host's, 0 when the window ends before it
+static uint32_t clock_offset(uint32_t at)
+{
+	uint8_t word[4];
+	if (at + 4 > g_window.length || emu_copy_from_guest(word, (const void*)(uintptr_t)(g_window.backing + at), 4) != 0)
+		return 0;
+	return load32(word);
+}
+
+static bool overlaps(uint32_t offset, uint32_t size, uint32_t address)
+{
+	return offset < address + 4 && offset + size > address;
+}
+
 // Brings Ticks and Time in the backing store up to date, if [offset, offset + size) covers any of their bytes
 static void refresh_clock(uint32_t offset, uint32_t size)
 {
 	uint8_t word[4];
-	if (offset < TICKS_ADDRESS + 4 && offset + size > TICKS_ADDRESS) {
-		struct timespec ts;
-		clock_gettime(CLOCK_MONOTONIC, &ts);
-		store32(word, (uint32_t)(((uint64_t)ts.tv_sec * 60) + (uint64_t)ts.tv_nsec / 16666667ULL));
+	if (overlaps(offset, size, TICKS_ADDRESS)) {
+		store32(word, host_ticks() + clock_offset(TICKS_OFFSET_ADDRESS));
 		emu_copy_to_guest((void*)(uintptr_t)(g_window.backing + TICKS_ADDRESS), word, 4);
 	}
-	if (offset < TIME_ADDRESS + 4 && offset + size > TIME_ADDRESS) {
-		const time_t now = time(NULL);
-		struct tm local;
-		localtime_r(&now, &local);
-		store32(word, (uint32_t)((uint64_t)now + (uint64_t)(int64_t)local.tm_gmtoff + SECONDS_1904_TO_1970));
+	if (overlaps(offset, size, TIME_ADDRESS)) {
+		store32(word, host_time() + clock_offset(TIME_OFFSET_ADDRESS));
 		emu_copy_to_guest((void*)(uintptr_t)(g_window.backing + TIME_ADDRESS), word, 4);
+	}
+}
+
+// After a store to [offset, offset + size) that covers Ticks or Time, keeps what the program set them to as an offset
+static void note_clock_set(uint32_t offset, uint32_t size)
+{
+	static const struct { uint32_t address, offset_address; bool ticks; } clocks[] = {
+		{ TICKS_ADDRESS, TICKS_OFFSET_ADDRESS, true }, { TIME_ADDRESS, TIME_OFFSET_ADDRESS, false },
+	};
+	for (unsigned i = 0; i < 2; i++) {
+		uint8_t word[4];
+		if (!overlaps(offset, size, clocks[i].address) || clocks[i].offset_address + 4 > g_window.length
+				|| emu_copy_from_guest(word, (const void*)(uintptr_t)(g_window.backing + clocks[i].address), 4) != 0)
+			continue;
+		store32(word, load32(word) - (clocks[i].ticks ? host_ticks() : host_time()));
+		emu_copy_to_guest((void*)(uintptr_t)(g_window.backing + clocks[i].offset_address), word, 4);
 	}
 }
 
@@ -200,8 +246,11 @@ enum emu_ppc_lowmem_result emu_ppc_lowmem_access(struct emu_ppc_cpu* cpu)
 				data[i] = (uint8_t)(cpu->gpr[rt] >> shift);
 			}
 		}
+		// a store of part of a clock word changes the current value
+		refresh_clock(address, size);
 		if (emu_copy_to_guest(backing, data, size) != 0)
 			return EMU_PPC_LOWMEM_NOT_HANDLED;
+		note_clock_set(address, size);
 	}
 	if (t.update)
 		cpu->gpr[ra] = address;

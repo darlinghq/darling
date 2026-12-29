@@ -162,6 +162,40 @@ static void testInitialState(void) {
     CHECK([view.configuration applicationNameForUserAgent] == nil, "the view's copy was taken at creation");
 }
 
+// The schemes and keys as macOS 26.7.3 answers them.
+static void testSchemesAndFileAccessKeys(void) {
+    for (NSString *scheme in @[@"http", @"HTTPS", @"file", @"data", @"about", @"blob", @"JavaScript", @"ftp",
+            @"ws", @"wss", @"applewebdata", @"webkit-fake-url", @"safari-extension"]) {
+        CHECK([WKWebView handlesURLScheme:scheme], "WebKit handles %s itself", scheme.UTF8String);
+    }
+    for (NSString *scheme in @[@"", @"http:", @"ftps", @"mailto", @"tel", @"webkit", @"app", @"safari-web-extension"]) {
+        CHECK(![WKWebView handlesURLScheme:scheme], "'%s' is left to the program", scheme.UTF8String);
+    }
+    NSString *none = nil;
+    CHECK(![WKWebView handlesURLScheme:none], "no scheme is not handled");
+
+    WKWebViewConfiguration *configuration = [[WKWebViewConfiguration alloc] init];
+    NSDictionary *owners = @{@"allowFileAccessFromFileURLs": configuration.preferences,
+        @"allowUniversalAccessFromFileURLs": configuration};
+    for (NSString *key in owners) {
+        id owner = owners[key];
+        @try {
+            CHECK(![[owner valueForKey:key] boolValue], "%s is off at first", key.UTF8String);
+            [owner setValue:@YES forKey:key];
+            CHECK([[owner valueForKey:key] boolValue], "%s is kept", key.UTF8String);
+        } @catch (NSException *exception) {
+            CHECK(NO, "%s by key-value coding: %s", key.UTF8String, exception.name.UTF8String);
+        }
+        CHECK(![owner respondsToSelector:NSSelectorFromString(key)], "%s has no public getter", key.UTF8String);
+    }
+    BOOL copied = NO;
+    @try {
+        copied = [[[configuration copy] valueForKey:@"allowUniversalAccessFromFileURLs"] boolValue];
+    } @catch (NSException *exception) {
+    }
+    CHECK(copied, "a copy of the configuration keeps it");
+}
+
 static void testFailingLoad(void) {
     WKWebView *view = [[WKWebView alloc] initWithFrame:NSMakeRect(0, 0, 300, 200) configuration:[WKWebViewConfiguration new]];
     Recorder *delegate = [Recorder new];
@@ -549,6 +583,7 @@ static void testBackendSeam(void) {
 int main(void) {
     @autoreleasepool {
         testInitialState();
+        testSchemesAndFileAccessKeys();
         testFailingLoad();
         testLoadKinds();
         testOverlappingAndStop();

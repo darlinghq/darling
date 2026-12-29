@@ -52,11 +52,33 @@ WK_FORWARD_UNIMPLEMENTED_SELECTORS
 
 #else
 
-// The properties and methods of the public headers have no implementation in the 32-bit stub.
+// The 32-bit slice has the fragile Objective-C runtime (no instance variables beyond the public
+// header's, which has none) and manual reference counting: the values are associated objects.
 #pragma clang diagnostic ignored "-Wobjc-property-implementation"
 #pragma clang diagnostic ignored "-Wincomplete-implementation"
+#import <objc/runtime.h>
+
+static char kBody, kName, kWebView, kFrameInfo;
 
 @implementation WKScriptMessage
+
+- (instancetype)initWithBody:(id)body name:(NSString *)name webView:(WKWebView *)webView {
+    if ((self = [super init])) {
+        objc_setAssociatedObject(self, &kBody, body, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(self, &kName, name, OBJC_ASSOCIATION_COPY_NONATOMIC);
+        // weak on macOS; the fragile runtime has no zeroing weak references
+        objc_setAssociatedObject(self, &kWebView, webView, OBJC_ASSOCIATION_ASSIGN);
+    }
+    return self;
+}
+
+- (id)body { return objc_getAssociatedObject(self, &kBody); }
+- (NSString *)name { return objc_getAssociatedObject(self, &kName); }
+- (WKWebView *)webView { return objc_getAssociatedObject(self, &kWebView); }
+- (WKFrameInfo *)frameInfo { return objc_getAssociatedObject(self, &kFrameInfo); }
+- (void)wkr_setFrameInfo:(WKFrameInfo *)frameInfo {
+    objc_setAssociatedObject(self, &kFrameInfo, frameInfo, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
 
 WK_FORWARD_UNIMPLEMENTED_SELECTORS
 

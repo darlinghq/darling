@@ -124,17 +124,24 @@ static uint32_t native_invoke(void *ctx, uint32_t code, const uint32_t args[CFM_
 		uint32_t))(uintptr_t)code, args);
 }
 
-static int native_carbon(void *ctx, const char *name, uint32_t *address)
+static cfm_native_fn carbon_routine(const struct cfm_native *n, const char *name)
 {
-	const struct cfm_native *n = ctx;
 	unsigned i;
 
 	for (i = 0; i < CFM_TOOLBOX_CARBON_COUNT; i++)
-		if (strcmp(name, cfm_toolbox_carbon_names[i]) == 0) {
-			*address = (uint32_t)(uintptr_t)n->tb_fn[i];
-			return 1;
-		}
-	return 0;
+		if (strcmp(name, cfm_toolbox_carbon_names[i]) == 0)
+			return n->tb_fn[i];
+	return NULL;
+}
+
+static int native_carbon(void *ctx, const char *name, uint32_t *address)
+{
+	cfm_native_fn fn = carbon_routine(ctx, name);
+
+	if (fn == NULL)
+		return 0;
+	*address = (uint32_t)(uintptr_t)fn;
+	return 1;
 }
 
 static uint32_t native_scratch(void *ctx, uint32_t length)
@@ -162,8 +169,9 @@ static uint32_t native_trap_area(void *ctx)
 /* ---- the 60 Hz timer of the vertical retrace tasks: an event loop timer of the main loop (Carbon's InstallEventLoopTimer), so the tasks
    run on the thread that runs the application's event loop, between its events ---- */
 
-/* A task's procedure is a routine descriptor (the thunk NewRoutineDescriptor made) or, in an application built for CarbonLib, the
-   transition vector itself; the thunk of a vector is made here. The task is the one argument (A0 on the 68k). */
+/* A task's procedure is a routine descriptor (the thunk NewRoutineDescriptor made, or one the program built as static data) or, in an
+   application built for CarbonLib, the transition vector itself; the thunk of a vector is made here. The task is the one argument (A0 on
+   the 68k). */
 static int native_vbl_run(void *ctx, uint32_t task, uint32_t proc)
 {
 	struct cfm_native *n = ctx;
@@ -183,7 +191,7 @@ static int native_vbl_run(void *ctx, uint32_t task, uint32_t proc)
 			fprintf(stderr, "LaunchCFMApp: a vertical retrace task of 68K code stopped: %s\n", why);
 		return why == NULL;
 	}
-	if (!cfm_upp_is_thunk(&n->upp, proc) && !cfm_upp_thunk(&n->upp, proc, &thunk))
+	if (cfm_tb_upp_to_thunk(&n->env, "a vertical retrace task", &thunk) != NULL)
 		return 0;
 	native_invoke(n, thunk, args);
 	return 1;
@@ -316,9 +324,14 @@ static int native_vbl_timer(void *ctx, int on)
 
 const char *cfm_native_set_default_directory(struct cfm_native *n, const char *app_path)
 {
+	/* Files.h: FSRef is 80 bytes, FSCatalogInfo 144, with the volume at offset 2 and the node ID at 8 (kFSCatInfoVolume, kFSCatInfoNodeID) */
+	enum { FSREF_SIZE = 80, CATINFO_SIZE = 144, CATINFO_VOLUME = 0x4, CATINFO_NODE_ID = 0x10, VOLUME_AT = 2, NODE_ID_AT = 8 };
 	char absolute[PATH_MAX], *slash;
-	size_t length, i;
-	uint8_t *pascal = n->block + BLOCK_SCRATCH;
+	uint8_t ref[FSREF_SIZE], info[CATINFO_SIZE];
+	cfm_native_fn make_ref = carbon_routine(n, "FSPathMakeRef"), catalog_info = carbon_routine(n, "FSGetCatalogInfo"),
+		set_vol = carbon_routine(n, "HSetVol");
+	int32_t directory;
+	int16_t volume;
 
 	if (app_path == NULL || (app_path[0] != '/' && realpath(app_path, absolute) == NULL))
 		return "the application has no path to take its folder from";
@@ -333,18 +346,17 @@ const char *cfm_native_set_default_directory(struct cfm_native *n, const char *a
 		slash[1] = '\0';  /* the root */
 	else
 		*slash = '\0';
-	length = strlen(absolute);
-	if (length > 255)
-		return "the folder of the application has a name of more than 255 bytes";
-	pascal[0] = (uint8_t)length;
-	for (i = 0; i < length; i++)
-		pascal[1 + i] = (uint8_t)absolute[i];
-	for (i = 0; i < CFM_TOOLBOX_CARBON_COUNT; i++)
-		if (strcmp(cfm_toolbox_carbon_names[i], "HSetVol") == 0) {
-			((int (*)(const uint8_t *, int, int))n->tb_fn[i])(pascal, 0, 0);
-			return NULL;
-		}
-	return "the Toolbox has no HSetVol";
+	if (make_ref == NULL || catalog_info == NULL || set_vol == NULL)
+		return "the Toolbox lacks a call that sets the default directory";
+	if (((int32_t (*)(const char *, void *, void *))make_ref)(absolute, ref, NULL) != 0
+		|| ((int16_t (*)(const void *, uint32_t, void *, void *, void *, void *))catalog_info)(ref, CATINFO_VOLUME | CATINFO_NODE_ID,
+			info, NULL, NULL, NULL) != 0)
+		return "the folder of the application cannot be found";
+	memcpy(&volume, info + VOLUME_AT, sizeof volume);
+	memcpy(&directory, info + NODE_ID_AT, sizeof directory);
+	if (((int16_t (*)(const uint8_t *, int16_t, int32_t))set_vol)(NULL, volume, directory) != 0)
+		return "the folder of the application cannot be made the default directory";
+	return NULL;
 }
 
 static uint32_t native_finder_name(void *ctx)
@@ -477,6 +489,20 @@ cfm_native_fn cfm_native_find_in_toolbox(void *ctx, const char *name)
 {
 	const struct cfm_host *host = ctx;
 	const struct cfm_library_group *group = cfm_library_group("InterfaceLib");
+	unsigned i;
+	uint32_t address;
+
+	for (i = 0; group != NULL && i < group->image_count; i++)
+		if (host->lookup(host->ctx, group->images[i], name, &address))
+			return (cfm_native_fn)(uintptr_t)address;
+	return NULL;
+}
+
+/* The Movie Toolbox calls, which the classic layer's QuickTime traps ask for */
+cfm_native_fn cfm_native_find_in_quicktime(void *ctx, const char *name)
+{
+	const struct cfm_host *host = ctx;
+	const struct cfm_library_group *group = cfm_library_group("QuickTimeLib");
 	unsigned i;
 	uint32_t address;
 

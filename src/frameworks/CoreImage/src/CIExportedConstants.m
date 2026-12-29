@@ -147,6 +147,7 @@ NSString *const kCIImageCacheImmediately = @"kCIImageCacheImmediately";
 NSString *const kCIImageContentAverageLightLevel = @"kCIImageContentAverageLightLevel";
 NSString *const kCIImageContentHeadroom = @"kCIImageContentHeadroom";
 NSString *const kCIImageExpandToHDR = @"kCIImageExpandToHDR";
+NSString *const kCIImageGenerateFlexGTC = @"kCIImageGenerateFlexGTC";
 NSString *const kCIImageNearestSampling = @"CIImageNearestSampling";
 NSString *const kCIImageProperties = @"CIImageProperties";
 NSString *const kCIImageTextureFormat = @"kCIImageTextureFormat";

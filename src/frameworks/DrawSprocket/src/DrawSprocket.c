@@ -12,6 +12,7 @@
 #include <DrawSprocket/DrawSprocket.h>
 #include <HIToolbox/Events.h>
 #include <HIToolbox/MacWindows.h>
+#include <HIToolbox/Menus.h>
 #include <QD/QD.h>
 #include <stdlib.h>
 
@@ -32,6 +33,9 @@ static DSpContextReference gContexts;
 static DSpContextReference gCurrent;
 static Boolean gStarted;
 static RGBColor gBlankingColor;
+
+// (HIToolbox, MacWindows.c) the window that covers the displays, NULL for none
+extern void _HIWindowSetCoversDisplays(WindowRef window);
 
 static Boolean valid(DSpContextReferenceConst context)
 {
@@ -84,9 +88,74 @@ static OSStatus makeWindow(DSpContextReference context)
 		&bounds, &context->window);
 	if (status != noErr)
 		return status;
+	return noErr;
+#endif
+}
+
+#ifndef __LP64__
+// The depth that the main display had before a context changed it; 0 when none did
+static short gDepthBefore;
+// Whether a context took the menu bar off the screen
+static Boolean gMenuBarHidden;
+
+static short displayDepth(GDHandle device)
+{
+	return device && *device && (*device)->gdPMap && *(*device)->gdPMap ? (*(*device)->gdPMap)->pixelSize : 0;
+}
+#endif
+
+// An active context's display has the depth that the context was asked for (Apple Game Sprockets Guide, "About DrawSprocket": activating a
+// context sets the display to it). There is no back buffer of its own, the program draws into the display, so it is the back buffer's depth,
+// which the program draws with.
+static void setContextDepth(DSpContextReference context)
+{
+#ifndef __LP64__
+	GDHandle device = GetMainDevice();
+	short depth = (short)context->attributes.backBufferBestDepth;
+	short now = displayDepth(device);
+
+	if (now && depth != now && HasDepth(device, depth, 0, 0) && SetDepth(device, depth, 0, 0) == noErr && !gDepthBefore)
+		gDepthBefore = now;
+#else
+	(void)context;
+#endif
+}
+
+static void restoreDisplay(void)
+{
+#ifndef __LP64__
+	if (gMenuBarHidden) {
+		gMenuBarHidden = false;
+		ShowMenuBar();
+	}
+	if (gDepthBefore && SetDepth(GetMainDevice(), gDepthBefore, 0, 0) == noErr)
+		gDepthBefore = 0;
+#endif
+}
+
+// The context becomes active: DrawSprocket covers the displays, and the display has the blanking colour, which the program draws over (Apple
+// Game Sprockets Guide, "About DrawSprocket", "DSpSetBlankingColor"). The window is not one of the program's own, and its port keeps what is
+// drawn there, so the program is not asked to update it.
+static void showWindow(DSpContextReference context)
+{
+#ifndef __LP64__
+	CGrafPtr saved, port = GetWindowPort(context->window);
+	GDHandle device;
+	RGBColor color;
+	Rect bounds;
+
+	GetGWorld(&saved, &device);
+	SetPort(port);
+	GetPortBounds(port, &bounds);
+	GetForeColor(&color);
+	RGBForeColor(&gBlankingColor);
+	PaintRect(&bounds);
+	RGBForeColor(&color);
+	SetGWorld(saved, device);
+	_HIWindowSetCoversDisplays(context->window);
 	ShowWindow(context->window);
 	SelectWindow(context->window);
-	return noErr;
+	ValidWindowRect(context->window, &bounds);
 #endif
 }
 
@@ -129,9 +198,11 @@ FW_EXPORT OSStatus DSpShutdown(void)
 
 FW_EXPORT NumVersion DSpGetVersion(void)
 {
+	// 2.0.3, what the framework of Mac OS X 10.14.4 returns (black-box observation). The last classic library was 1.7.x
+	// (Apple's DrawSprocket 1.7.3 release notes); programs that require one of those are satisfied by 2.0.3 too.
 	NumVersion version;
-	version.majorRev = 1;
-	version.minorAndBugRev = 0x70;
+	version.majorRev = 2;
+	version.minorAndBugRev = 0x03;
 	version.stage = 0x80;
 	version.nonRelRev = 0;
 	return version;
@@ -209,6 +280,8 @@ FW_EXPORT OSStatus DSpContext_Release(DSpContextReference context)
 	if (!valid(context))
 		return paramErr;
 	context->reserved = false;
+	if (context->state == kDSpContextState_Active)
+		restoreDisplay();
 	context->state = kDSpContextState_Inactive;
 	if (context->window)
 		HideWindow(context->window);
@@ -226,6 +299,8 @@ FW_EXPORT OSStatus DSpContext_Dispose(DSpContextReference context)
 		link = &(*link)->next;
 	if (*link)
 		*link = context->next;
+	if (context->state == kDSpContextState_Active)
+		restoreDisplay();
 	if (gCurrent == context)
 		gCurrent = NULL;
 	if (context->window)
@@ -259,11 +334,22 @@ FW_EXPORT OSStatus DSpContext_SetState(DSpContextReference context, DSpContextSt
 		OSStatus status = makeWindow(context);
 		if (status != noErr)
 			return status;
-		ShowWindow(context->window);
-		SelectWindow(context->window);
+		if (context->state != kDSpContextState_Active) {
+			setContextDepth(context);
+#ifndef __LP64__
+			// the menu bar is hidden with the desktop while a context is active (Apple Game Sprockets Guide, "Play State")
+			if (IsMenuBarVisible()) {
+				gMenuBarHidden = true;
+				HideMenuBar();
+			}
+#endif
+			showWindow(context);
+		}
 		gCurrent = context;
 	} else if (context->window) {
 		HideWindow(context->window);
+		if (context->state == kDSpContextState_Active)
+			restoreDisplay();
 		if (gCurrent == context)
 			gCurrent = NULL;
 	}
@@ -357,10 +443,23 @@ FW_EXPORT OSStatus DSpContext_SwapBuffers(DSpContextReference context, DSpCallba
 
 FW_EXPORT OSStatus DSpProcessEvent(EventRecord *event, Boolean *processed)
 {
-	(void)event;
-	if (!processed)
+	if (!event || !processed)
 		return paramErr;
 	*processed = false;
+#ifndef __LP64__
+	// An update of a context's window is DrawSprocket's: the window's port still has the pixels
+	if (event->what == updateEvt) {
+		for (DSpContextReference context = gContexts; context; context = context->next) {
+			if (!context->window || context->window != (WindowRef)event->message)
+				continue;
+			BeginUpdate(context->window);
+			QDFlushPortBuffer(GetWindowPort(context->window), NULL);
+			EndUpdate(context->window);
+			*processed = true;
+			break;
+		}
+	}
+#endif
 	return noErr;
 }
 
@@ -378,7 +477,8 @@ FW_EXPORT OSStatus DSpGetMouse(Point *point)
 	if (!point)
 		return paramErr;
 #ifndef __LP64__
-	GetMouse(point);
+	// in global coordinates, whatever the current port is (Apple Game Sprockets Guide, "DSpGetMouse")
+	GetGlobalMouse(point);
 	return noErr;
 #else
 	return paramErr;

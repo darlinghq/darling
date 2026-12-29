@@ -65,6 +65,7 @@ pid_t spawnInitProcess(void);
 int chooseFsMode(void);
 
 void putInitPid(pid_t pidInit);
+int lockPrefix(void);
 int lockContainerStart(void);
 void unlockContainerStart(int fd);
 void mapUids(pid_t pid);
@@ -77,6 +78,7 @@ void ensureSystemAccounts(void);
 void writeAccountFiles(void);
 void ensureSystemDirLinks(void);
 void ensureZoneinfoLink(void);
+void ensureLocaltimeLink(void);
 void ensureGlobalPreferences(void);
 void ensureSharedTmpModes(void);
 

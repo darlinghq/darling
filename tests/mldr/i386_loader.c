@@ -65,6 +65,8 @@ void emu_dlsym32_fork_unlock(bool is_child) { (void)is_child; }
 void emu_dlsym32_fork_reset(void) {}
 void emu_hostlib32_fork_lock(void) {}
 void emu_hostlib32_fork_unlock(bool is_child) { (void)is_child; }
+void emu_lowheap32_fork_lock(void) { emu_guest32_fork_lock(); }
+void emu_lowheap32_fork_unlock(bool is_child) { emu_guest32_fork_unlock(is_child); }
 long emu_dlsym32_dispatch(uint32_t slot, struct emu_i386_state* state) { (void)slot; (void)state; return -ENOSYS; }
 
 static int failures;
@@ -355,6 +357,19 @@ static int in_child(int (*fn)(uintptr_t), uintptr_t arg)
 	return run_child(fn, arg, text, sizeof(text));
 }
 
+// The dynamic linker comes from dylinker_root: nothing under root_path has one.
+static int inherited_root(uintptr_t unused)
+{
+	(void)unused;
+	struct load_results lr = { .root_path = "noroot", .dylinker_root = "sysroot" };
+	mkdir("sysroot", 0700);
+	reset_variant();
+	write_image("sysroot/dyld"); // an executable, so refused as a dynamic linker once it is opened
+	g_v.dylinker = "/dyld";
+	load32(open_image("image.macho"), false, &lr);
+	return 0;
+}
+
 // Each malformed image must make the loader exit with status 1 (it reports on stderr): a crash is -1.
 static int load_exits(uintptr_t unused)
 {
@@ -472,5 +487,8 @@ int main(void)
 	check(refused(v_segment_past_file, "past the end of the file"), "a segment whose file part is past the end of the file is refused");
 	check(in_child(huge_arguments, 0) == 1, "argument strings that do not fit the main stack are refused");
 	check(in_child(empty_segment, 0) == 0, "a segment with vmsize 0 is skipped, the image still loads");
+	char why[4096];
+	check(run_child(inherited_root, 0, why, sizeof(why)) == 1 && strstr(why, "unexpected Mach-O file type"),
+		"the dynamic linker is loaded from dylinker_root");
 	return failures ? 1 : 0;
 }

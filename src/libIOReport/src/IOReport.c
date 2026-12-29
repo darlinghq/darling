@@ -56,6 +56,11 @@ CFStringRef IOReportChannelGetDriverName(CFDictionaryRef ch) {
 	return CFSTR("");
 }
 
+/* Presence stub: the return width and the meaning of 0 are guesses. There are no IOReport channels here. */
+uint64_t IOReportChannelGetChannelID(CFDictionaryRef ch) {
+	return 0;
+}
+
 CFStringRef IOReportChannelGetChannelName(CFDictionaryRef ch) {
 	return CFSTR("");
 }

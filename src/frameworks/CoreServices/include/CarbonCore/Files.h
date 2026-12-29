@@ -256,6 +256,14 @@ typedef struct FSVolumeInfo {
 OSErr FSGetDataForkName(HFSUniStr255* dataForkName);
 OSErr FSGetResourceForkName(HFSUniStr255* rsrcForkName);
 
+enum
+{
+	kFSAllocDefaultFlags = 0x0000,
+	kFSAllocAllOrNothingMask = 0x0001,
+	kFSAllocContiguousMask = 0x0002,
+	kFSAllocNoRoundUpMask = 0x0004,
+};
+
 OSErr FSOpenFork(const FSRef* ref, UniCharCount forkNameLength, const UniChar* forkName, SInt8 permissions, FSIORefNum* forkRefNum);
 OSErr FSGetForkSize(FSIORefNum forkRefNum, SInt64* forkSize);
 OSErr FSCloseFork(FSIORefNum forkRefNum);
@@ -263,6 +271,7 @@ OSErr FSCloseFork(FSIORefNum forkRefNum);
 OSErr FSReadFork(FSIORefNum forkRefNum, UInt16 positionMode, SInt64 positionOffset, ByteCount requestCount, void* buffer, ByteCount* actualCount);
 OSErr FSWriteFork(FSIORefNum forkRefNum, UInt16 positionMode, SInt64 positionOffset, ByteCount requestCount, const void* buffer, ByteCount* actualCount);
 OSErr FSSetForkSize(FSIORefNum forkRefNum, UInt16 positionMode, SInt64 positionOffset);
+OSErr FSAllocateFork(FSIORefNum forkRefNum, FSAllocationFlags flags, UInt16 positionMode, SInt64 positionOffset, UInt64 requestCount, UInt64* actualCount);
 #if !__LP64__
 OSErr SetFPos(FSIORefNum refNum, SInt16 posMode, SInt32 posOff);
 #endif
@@ -397,9 +406,13 @@ enum {
 	kFSFileOperationSkipPreflight = 8
 };
 
-OSStatus FSCopyObjectSync(const FSRef *source, const FSRef *destinationDir, CFStringRef copyName, FSRef *newRef, OptionBits whichInfo);
-OSStatus FSMoveObjectSync(const FSRef *source, const FSRef *destinationDir, CFStringRef moveName, FSRef *newRef, OptionBits whichInfo);
+OSStatus FSCopyObjectSync(const FSRef *source, const FSRef *destinationDir, CFStringRef copyName, FSRef *newRef, OptionBits options);
+OSStatus FSMoveObjectSync(const FSRef *source, const FSRef *destinationDir, CFStringRef moveName, FSRef *newRef, OptionBits options);
 OSStatus FSMoveObjectToTrashSync(const FSRef *source, FSRef *target, OptionBits options);
+OSStatus FSPathCopyObjectSync(const char *sourcePath, const char *destDirPath, CFStringRef destName,
+	char **targetPath, OptionBits options);
+OSStatus FSPathMoveObjectSync(const char *sourcePath, const char *destDirPath, CFStringRef destName,
+	char **targetPath, OptionBits options);
 
 OSErr FSCreateFileUnicode(const FSRef* parentRef, UniCharCount nameLength, const UniChar* name,
 	FSCatalogInfoBitmap whichInfo, const FSCatalogInfo* catalogInfo, FSRef* newRef, FSSpecPtr newSpec);
@@ -944,11 +957,21 @@ OSErr PBDTGetIconInfoSync(DTPBPtr paramBlock);
 OSErr PBDTGetAPPLSync(DTPBPtr paramBlock);
 OSErr PBDTGetCommentSync(DTPBPtr paramBlock);
 OSErr PBDTSetCommentSync(DTPBPtr paramBlock);
+OSErr PBDTAddAPPLSync(DTPBPtr paramBlock);
+OSErr PBDTAddIconSync(DTPBPtr paramBlock);
+OSErr PBDTCloseDown(DTPBPtr paramBlock);
+OSErr PBDTDeleteSync(DTPBPtr paramBlock);
+OSErr PBDTFlushSync(DTPBPtr paramBlock);
+OSErr PBDTGetInfoSync(DTPBPtr paramBlock);
+OSErr PBDTRemoveAPPLSync(DTPBPtr paramBlock);
+OSErr PBDTRemoveCommentSync(DTPBPtr paramBlock);
+OSErr PBDTResetSync(DTPBPtr paramBlock);
 
 // The calls with the arguments spelled out
 OSErr HGetVol(StringPtr volName, FSVolumeRefNum* vRefNum, SInt32* dirID);
 OSErr HSetVol(ConstStr63Param volName, FSVolumeRefNum vRefNum, SInt32 dirID);
 OSErr FlushVol(ConstStr63Param volName, FSVolumeRefNum vRefNum);
+OSErr UnmountVol(ConstStr63Param volName, FSVolumeRefNum vRefNum);
 OSErr HOpen(FSVolumeRefNum vRefNum, SInt32 dirID, ConstStr255Param fileName, SInt8 permission, FSIORefNum* refNum);
 OSErr HOpenDF(FSVolumeRefNum vRefNum, SInt32 dirID, ConstStr255Param fileName, SInt8 permission, FSIORefNum* refNum);
 OSErr HOpenRF(FSVolumeRefNum vRefNum, SInt32 dirID, ConstStr255Param fileName, SInt8 permission, FSIORefNum* refNum);

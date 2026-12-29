@@ -186,7 +186,21 @@ static void test_info(void)
 	static const OSType badSet[] = { 'ssiz', 'chan', 'comp', 'cmfa', 'asyn', 'cont', 'cvbr', 'zzzz' };
 	for (unsigned i = 0; i < sizeof(badSet) / sizeof(badSet[0]); i++)
 		CHECK(SoundConverterSetInfo(sc, badSet[i], zero) == -231);
+	CHECK(SoundConverterSetInfo(sc, 'zzzz', NULL) == -231);
 	SoundConverterClose(sc);
+
+	// formats without decompression parameters do not know the selector, whatever is passed (macOS 10.14.4, i386)
+	static const OSType noParameters[] = { 'twos', 'sowt', 'ulaw' };
+	for (unsigned i = 0; i < sizeof(noParameters) / sizeof(noParameters[0]); i++)
+	{
+		SoundComponentData in = { 0, noParameters[i], 1, 16, 44100u << 16, 0, NULL, 0 }, out = in;
+		out.format = 'NONE';
+		sc = NULL;
+		CHECK(SoundConverterOpen(&in, &out, &sc) == 0);
+		CHECK(SoundConverterSetInfo(sc, siDecompressionParams, NULL) == -231);
+		CHECK(SoundConverterSetInfo(sc, siDecompressionParams, zero) == -231);
+		SoundConverterClose(sc);
+	}
 }
 
 // Fill buffer: the routine is asked for data until the output is full or it has none

@@ -18,7 +18,11 @@
 */
 
 #include <Foundation/Foundation.h>
+#include <CoreImage/CIFilter.h>
 
-@interface CIQRCodeGenerator : NSObject
+@interface CIQRCodeGenerator : CIFilter {
+    NSData *inputMessage;
+    NSString *inputCorrectionLevel;
+}
 
 @end

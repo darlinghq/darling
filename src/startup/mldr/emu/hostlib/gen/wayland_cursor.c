@@ -3,43 +3,86 @@
 
 #include "../../emu_hostlib.h"
 
+static const char strings[] =
+	"\0"
+	"int (struct wl_cursor *, unsigned int)\0"
+	"int\0"
+	"struct wl_cursor *\0"
+	"struct wl_cursor\0"
+	"unsigned int\0"
+	"struct wl_cursor_image **\0"
+	"struct wl_cursor_image *\0"
+	"struct wl_cursor_image\0"
+	"char *\0"
+	"char\0"
+	"int (struct wl_cursor *, unsigned int, unsigned int *)\0"
+	"unsigned int *\0"
+	"struct wl_buffer *(struct wl_cursor_image *)\0"
+	"struct wl_buffer *\0"
+	"struct wl_buffer\0"
+	"void (struct wl_cursor_theme *)\0"
+	"void\0"
+	"struct wl_cursor_theme *\0"
+	"struct wl_cursor_theme\0"
+	"struct wl_cursor *(struct wl_cursor_theme *, const char *)\0"
+	"const char *\0"
+	"const char\0"
+	"struct wl_cursor_theme *(const char *, int, struct wl_shm *)\0"
+	"struct wl_shm *\0"
+	"struct wl_shm\0"
+	"width\0"
+	"height\0"
+	"hotspot_x\0"
+	"hotspot_y\0"
+	"delay\0"
+	"image_count\0"
+	"images\0"
+	"name\0"
+	"wl_cursor_frame\0"
+	"wl_cursor_frame_and_duration\0"
+	"wl_cursor_image_get_buffer\0"
+	"wl_cursor_theme_destroy\0"
+	"wl_cursor_theme_get_cursor\0"
+	"wl_cursor_theme_load\0"
+	;
+
 static const struct emu_hl_type types[] = {
-	/* 0 */ { EMU_HL_FUNCTION, 0, 1, 0, 2, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct wl_cursor *, unsigned int)" },
-	/* 1 */ { EMU_HL_SINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, "int" },
-	/* 2 */ { EMU_HL_POINTER, 0, 3, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct wl_cursor *" },
-	/* 3 */ { EMU_HL_STRUCT, 0, 0, 5, 3, { 12, 24, 12 }, { 4, 8, 4 }, "struct wl_cursor" },
-	/* 4 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, "unsigned int" },
-	/* 5 */ { EMU_HL_POINTER, 0, 6, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct wl_cursor_image **" },
-	/* 6 */ { EMU_HL_POINTER, 0, 7, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct wl_cursor_image *" },
-	/* 7 */ { EMU_HL_STRUCT, EMU_HL_F_SAME, 0, 0, 5, { 20, 20, 20 }, { 4, 4, 4 }, "struct wl_cursor_image" },
-	/* 8 */ { EMU_HL_POINTER, 0, 9, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "char *" },
-	/* 9 */ { EMU_HL_SINT, EMU_HL_F_CHAR | EMU_HL_F_SAME | EMU_HL_F_SAME_PPC32, 0, 0, 0, { 1, 1, 1 }, { 1, 1, 1 }, "char" },
-	/* 10 */ { EMU_HL_FUNCTION, 0, 1, 2, 3, { 0, 0, 0 }, { 0, 0, 0 }, "int (struct wl_cursor *, unsigned int, unsigned int *)" },
-	/* 11 */ { EMU_HL_POINTER, 0, 4, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "unsigned int *" },
-	/* 12 */ { EMU_HL_FUNCTION, 0, 13, 5, 1, { 0, 0, 0 }, { 0, 0, 0 }, "struct wl_buffer *(struct wl_cursor_image *)" },
-	/* 13 */ { EMU_HL_POINTER, 0, 14, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct wl_buffer *" },
-	/* 14 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, "struct wl_buffer" },
-	/* 15 */ { EMU_HL_FUNCTION, 0, 16, 6, 1, { 0, 0, 0 }, { 0, 0, 0 }, "void (struct wl_cursor_theme *)" },
-	/* 16 */ { EMU_HL_VOID, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, "void" },
-	/* 17 */ { EMU_HL_POINTER, 0, 18, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct wl_cursor_theme *" },
-	/* 18 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, "struct wl_cursor_theme" },
-	/* 19 */ { EMU_HL_FUNCTION, 0, 2, 7, 2, { 0, 0, 0 }, { 0, 0, 0 }, "struct wl_cursor *(struct wl_cursor_theme *, const char *)" },
-	/* 20 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 21, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "const char *" },
-	/* 21 */ { EMU_HL_SINT, EMU_HL_F_CHAR | EMU_HL_F_SAME | EMU_HL_F_SAME_PPC32, 0, 0, 0, { 1, 1, 1 }, { 1, 1, 1 }, "const char" },
-	/* 22 */ { EMU_HL_FUNCTION, 0, 17, 9, 3, { 0, 0, 0 }, { 0, 0, 0 }, "struct wl_cursor_theme *(const char *, int, struct wl_shm *)" },
-	/* 23 */ { EMU_HL_POINTER, 0, 24, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, "struct wl_shm *" },
-	/* 24 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, "struct wl_shm" },
+	/* 0 */ { EMU_HL_FUNCTION, 0, 1, 0, 2, { 0, 0, 0 }, { 0, 0, 0 }, 1 /* int (struct wl_cursor *, unsigned int) */ },
+	/* 1 */ { EMU_HL_SINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, 40 /* int */ },
+	/* 2 */ { EMU_HL_POINTER, 0, 3, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 44 /* struct wl_cursor * */ },
+	/* 3 */ { EMU_HL_STRUCT, 0, 0, 5, 3, { 12, 24, 12 }, { 4, 8, 4 }, 63 /* struct wl_cursor */ },
+	/* 4 */ { EMU_HL_UINT, EMU_HL_F_SAME, 0, 0, 0, { 4, 4, 4 }, { 4, 4, 4 }, 80 /* unsigned int */ },
+	/* 5 */ { EMU_HL_POINTER, 0, 6, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 93 /* struct wl_cursor_image ** */ },
+	/* 6 */ { EMU_HL_POINTER, 0, 7, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 119 /* struct wl_cursor_image * */ },
+	/* 7 */ { EMU_HL_STRUCT, EMU_HL_F_SAME, 0, 0, 5, { 20, 20, 20 }, { 4, 4, 4 }, 144 /* struct wl_cursor_image */ },
+	/* 8 */ { EMU_HL_POINTER, 0, 9, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 167 /* char * */ },
+	/* 9 */ { EMU_HL_SINT, EMU_HL_F_CHAR | EMU_HL_F_SAME | EMU_HL_F_SAME_PPC32, 0, 0, 0, { 1, 1, 1 }, { 1, 1, 1 }, 174 /* char */ },
+	/* 10 */ { EMU_HL_FUNCTION, 0, 1, 2, 3, { 0, 0, 0 }, { 0, 0, 0 }, 179 /* int (struct wl_cursor *, unsigned int, unsigned int *) */ },
+	/* 11 */ { EMU_HL_POINTER, 0, 4, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 234 /* unsigned int * */ },
+	/* 12 */ { EMU_HL_FUNCTION, 0, 13, 5, 1, { 0, 0, 0 }, { 0, 0, 0 }, 249 /* struct wl_buffer *(struct wl_cursor_image *) */ },
+	/* 13 */ { EMU_HL_POINTER, 0, 14, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 294 /* struct wl_buffer * */ },
+	/* 14 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 313 /* struct wl_buffer */ },
+	/* 15 */ { EMU_HL_FUNCTION, 0, 16, 6, 1, { 0, 0, 0 }, { 0, 0, 0 }, 330 /* void (struct wl_cursor_theme *) */ },
+	/* 16 */ { EMU_HL_VOID, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 362 /* void */ },
+	/* 17 */ { EMU_HL_POINTER, 0, 18, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 367 /* struct wl_cursor_theme * */ },
+	/* 18 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 392 /* struct wl_cursor_theme */ },
+	/* 19 */ { EMU_HL_FUNCTION, 0, 2, 7, 2, { 0, 0, 0 }, { 0, 0, 0 }, 415 /* struct wl_cursor *(struct wl_cursor_theme *, const char *) */ },
+	/* 20 */ { EMU_HL_POINTER, EMU_HL_F_CONST, 21, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 474 /* const char * */ },
+	/* 21 */ { EMU_HL_SINT, EMU_HL_F_CHAR | EMU_HL_F_SAME | EMU_HL_F_SAME_PPC32, 0, 0, 0, { 1, 1, 1 }, { 1, 1, 1 }, 487 /* const char */ },
+	/* 22 */ { EMU_HL_FUNCTION, 0, 17, 9, 3, { 0, 0, 0 }, { 0, 0, 0 }, 498 /* struct wl_cursor_theme *(const char *, int, struct wl_shm *) */ },
+	/* 23 */ { EMU_HL_POINTER, 0, 24, 0, 0, { 4, 8, 4 }, { 4, 8, 4 }, 559 /* struct wl_shm * */ },
+	/* 24 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 575 /* struct wl_shm */ },
 };
 
 static const struct emu_hl_field fields[] = {
-	{ 4, 0, 0, 0, { 0, 0, 0 }, "width" },
-	{ 4, 0, 0, 0, { 32, 32, 32 }, "height" },
-	{ 4, 0, 0, 0, { 64, 64, 64 }, "hotspot_x" },
-	{ 4, 0, 0, 0, { 96, 96, 96 }, "hotspot_y" },
-	{ 4, 0, 0, 0, { 128, 128, 128 }, "delay" },
-	{ 4, 0, 0, 0, { 0, 0, 0 }, "image_count" },
-	{ 5, 0, EMU_HL_FA_COUNT_FIELD, 0, { 32, 64, 32 }, "images" },
-	{ 8, 0, 0, 0, { 64, 128, 64 }, "name" },
+	{ 4, 0, 0, 0, { 0, 0, 0 }, 589 /* width */ },
+	{ 4, 0, 0, 0, { 32, 32, 32 }, 595 /* height */ },
+	{ 4, 0, 0, 0, { 64, 64, 64 }, 602 /* hotspot_x */ },
+	{ 4, 0, 0, 0, { 96, 96, 96 }, 612 /* hotspot_y */ },
+	{ 4, 0, 0, 0, { 128, 128, 128 }, 622 /* delay */ },
+	{ 4, 0, 0, 0, { 0, 0, 0 }, 628 /* image_count */ },
+	{ 5, 0, EMU_HL_FA_COUNT_FIELD, 0, { 32, 64, 32 }, 640 /* images */ },
+	{ 8, 0, 0, 0, { 64, 128, 64 }, 647 /* name */ },
 };
 
 static const uint16_t params[] = {
@@ -55,18 +98,36 @@ static const struct emu_hl_named named[] = {
 };
 
 static const struct emu_hl_func funcs[] = {
-	{ "wl_cursor_frame", 0, 0, 0 },
-	{ "wl_cursor_frame_and_duration", 10, 0, 0 },
-	{ "wl_cursor_image_get_buffer", 12, 0, 0 },
-	{ "wl_cursor_theme_destroy", 15, 0, 0 },
-	{ "wl_cursor_theme_get_cursor", 19, 0, 0 },
-	{ "wl_cursor_theme_load", 22, 0, 0 },
+	{ 652 /* wl_cursor_frame */, 0, 0, 0 },
+	{ 668 /* wl_cursor_frame_and_duration */, 10, 0, 0 },
+	{ 697 /* wl_cursor_image_get_buffer */, 12, 0, 0 },
+	{ 724 /* wl_cursor_theme_destroy */, 15, 0, 0 },
+	{ 748 /* wl_cursor_theme_get_cursor */, 19, 0, 0 },
+	{ 775 /* wl_cursor_theme_load */, 22, 0, 0 },
+};
+
+static const struct emu_hl_type_layout arm64_types[] = {
+	{ 0, 0 }, { 4, 4 }, { 8, 8 }, { 24, 8 }, { 4, 4 }, { 8, 8 },
+	{ 8, 8 }, { 20, 4 }, { 8, 8 }, { 1, 1 }, { 0, 0 }, { 8, 8 },
+	{ 0, 0 }, { 8, 8 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 8, 8 },
+	{ 0, 0 }, { 0, 0 }, { 8, 8 }, { 1, 1 }, { 0, 0 }, { 8, 8 },
+	{ 0, 0 },
+};
+static const uint32_t arm64_field_offsets[] = {
+	0, 32, 64, 96, 128, 0, 64, 128,
+};
+static const bool arm64_unsupported_functions[sizeof(funcs) / sizeof(funcs[0])] = {
+	false,
+};
+static const struct emu_hl_layout darwin_arm64 = {
+	arm64_types, arm64_field_offsets, arm64_unsupported_functions, 0,
 };
 
 const struct emu_hl_library emu_hl_lib_wayland_cursor = {
-	"wayland_cursor", "libwayland-cursor.so.0",
+	"wayland_cursor", "libwayland-cursor.so.0", strings,
 	types, sizeof(types) / sizeof(types[0]),
 	fields, params, anns,
 	funcs, sizeof(funcs) / sizeof(funcs[0]),
 	named, 0,
+	&darwin_arm64,
 };

@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* The classic 68k back end of the launcher (plan task L5, first half): what LaunchCFMApp does with a classic CODE application,
+/* The classic 68k back end of the launcher (plan task L5, first half): what LaunchCFMApp does with a classic CODE application or desk accessory,
    which it recognises as a regular file whose data fork is not a PEF container (plan 12, "launcher front end"). It opens the
    application's resource fork through cfm_resfork_open, runs the kind check, builds the classic image, and initialises the
    Gestalt answers, the Segment Loader, the Memory Manager and the low-memory mirror. The 68k run loop is the second half
@@ -37,7 +37,7 @@
 #include "classic_addressing.h"
 
 /* classic_launch's results besides an exit status of the application. */
-#define CLASSIC_LAUNCH_NOT_CLASSIC (-1)  /* not a classic CODE application: nothing was printed or changed, the caller goes on as it did */
+#define CLASSIC_LAUNCH_NOT_CLASSIC (-1)  /* not a classic CODE application or DRVR accessory: nothing was printed or changed */
 #define CLASSIC_EXIT_FAILURE 1           /* a classic application that could not be prepared: the message is on err */
 #define CLASSIC_EXIT_RUN_LOOP_PENDING 69 /* prepared, and stopped because the run loop is not built (task L5b); EX_UNAVAILABLE of sysexits.h (GUESS C50) */
 
@@ -45,7 +45,14 @@
    Manager, the mirror and the low-memory accessors point into it. */
 struct classic_cfm68k_app;
 
+/* Offset and length in the data fork, after any MacBinary header. Length zero means through EOF. */
+struct classic_ppc_range {
+	int found;
+	uint32_t offset, length;
+};
+
 struct classic_launch {
+	struct classic_ppc_range ppc;
 	enum classic_model model;
 	int16_t opened_res_ref;
 	const char *res_path;                   /* the application's path and file as classic_launch_prepare got them, which the caller keeps: where its resource fork is read from (cfm_resfork_read) */
@@ -73,35 +80,47 @@ struct classic_launch {
 	   while it is loaded, as from a CODE handle of a Mac, and is not copied), or a copy in a nonrelocatable block at `at` for a resource that is not in the zone */
 	struct classic_code_block { int16_t id; uint32_t at, handle; } *code;
 	size_t ncode, capcode;
+	int preloaded;  /* the resources of the application's file with the resPreload attribute are in the zone (classic_launch.c, preload_resources) */
 	/* GetDiskFragment's file read (classic_fork_read, set by the run loop's launch; NULL where classic_files.c is not linked): classic_run.c hands it
 	   to the CFM front end, whose selector 2 is not served without it */
 	int16_t (*fork_read)(const void *spec, uint32_t offset, uint32_t length, uint8_t **buf, uint32_t *got);
 	void (*set_record_heap)(const struct classic_record_heap *);  /* _MemorySetRecordHeap, once the zone's heap is installed (24-bit addressing) */
+	const struct cfm_host *records_host;  /* what maps another region of the record heap (classic_mem_record_source) */
+	uint64_t records_limit;  /* the regions of the record heap end below this address: what the program can address */
+	/* The launcher's PowerPC host (cfm_host_posix.h), set by classic_launch: the fragments of PowerPC code a 68k program loads are prepared and
+	   called through it (classic_cfm_set_powerpc, the Mixed Mode switch of classic_run.c). NULL where nothing can run PowerPC code (the host tests). */
+	const struct cfm_host *ppc_host;
 };
 
-/* Prepares the application at path (file is cfm_file_load's unwrapped MacBinary record when loaded, else NULL): 0 if it is ready to
+/* Prepares the program at path (file is cfm_file_load's unwrapped MacBinary record when loaded, else NULL): 0 if it is ready to
    run, CLASSIC_LAUNCH_NOT_CLASSIC, or CLASSIC_EXIT_FAILURE after a message on err ("LaunchCFMApp: <path>: <what>"). Warnings of the
    image builder (a SIZE without the 32-bit flag) go to err too. A classic application is a file with a resource fork that has CODE 0
    and either no cfrg 0 (kind CODE) or one whose fragments are all 68k (CFM-68K, kind CFM68K: its container is prepared here by
    classic_cfm68k_load, with its initialization block; classic_run starts it at its init and main vectors). A cfrg with a PowerPC fragment is the CFM path's; a file with no CODE 0
-   is not an application. */
+   is accepted when it contains DRVR resources and is run by the built-in desk host; otherwise it is not an application. */
 int classic_launch_prepare(struct classic_launch *l, const char *path, const struct cfm_file *file, const struct cfm_host *host,
 	FILE *err);
 void classic_launch_free(struct classic_launch *l);
 
 /* The hand-off of the launcher's front end (cfm_main): prepares the application and runs it to its end (classic_run.h) where the run
    loop is built in (LaunchCFMApp, CLASSIC_RUN_LOOP); the host tests, which do not link the engine, stop after the preparation with
-   CLASSIC_EXIT_RUN_LOOP_PENDING. Returns CLASSIC_LAUNCH_NOT_CLASSIC or an exit status. */
-int classic_launch(const char *path, const struct cfm_file *file, const struct cfm_host *host, FILE *err);
+   CLASSIC_EXIT_RUN_LOOP_PENDING. Returns CLASSIC_LAUNCH_NOT_CLASSIC or an exit status. The caller zeroes ppc. When declining a PowerPC
+   application, return its data-fork range there if present. */
+int classic_launch(const char *path, const struct cfm_file *file, const struct cfm_host *host, FILE *err,
+	struct classic_ppc_range *ppc);
+
+/* The same range for an application whose data fork starts with a PEF container: reads cfrg 0 of the current resource file, which the
+   caller has made the application's. Returns 0, or an exit status after saying on err what is wrong with the resource. */
+int classic_ppc_application(const char *path, const struct cfm_host *host, struct classic_ppc_range *ppc, FILE *err);
 
 /* The low-memory window of a PowerPC (PEF) application of the classic Toolbox, which reads the system's global variables at their
-   fixed addresses: maps a backing store of CLASSIC_LOWMEM_SIZE bytes through host, fills it (CurApName from the base name of path
-   and the other globals classic_lowmem_fill_process sets) and registers it with host->register_lowmem. 1 if the window is
+   fixed addresses: maps a backing store of CLASSIC_LOWMEM_SIZE bytes through host, fills it (CurApName from the base name of path,
+   CurApRefNum from app_refnum, and the other globals classic_lowmem_fill_process sets) and registers it with host->register_lowmem. 1 if the window is
    registered or the host cannot serve one; 0 after a message on err. */
-int classic_process_lowmem(const char *path, const struct cfm_host *host, FILE *err);
+int classic_process_lowmem(const char *path, const struct cfm_host *host, int16_t app_refnum, FILE *err);
 
 /* For a PEF application: whether it gets the classic screen, and the screen if it does (classic_screen.h). Its resource file is the
    current one. Nonzero when the screen was started. */
-int classic_process_screen(const char *path, const struct cfm_file *file, const struct cfm_host *host);
+int classic_process_screen(const char *path, const struct cfm_file *file, const struct cfm_host *host, int carbon);
 
 #endif

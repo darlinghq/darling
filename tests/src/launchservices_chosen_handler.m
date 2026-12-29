@@ -5,7 +5,7 @@
 // The application a user chose for a content type (LSSetDefaultRoleHandlerForContentType, the "Change All…" of a Get
 // Info window) is the default application of the files of that type: LSCopyDefaultApplicationURLForURL and NSWorkspace
 // give it instead of the one the applications' declarations rank first, and LSCopyApplicationURLsForURL still lists
-// both. A chosen application that is not installed any more is ignored. Another type is not affected, and directories
+// both. LSCopyDefaultApplicationURLForContentType and LSCopyApplicationForMIMEType give it for the type itself. A chosen application that is not installed any more is ignored. Another type is not affected, and directories
 // (folders, packages) keep the application their type has.
 // Usage: launchservices_chosen_handler <new directory>. Prints PASS/FAIL lines; exits 1 on a failure. It leaves the
 // user's handlers as they were.
@@ -35,7 +35,8 @@ static NSURL *registerApplication(NSURL *folder, NSString *name, NSString *type,
                                          @"LSItemContentTypes" : @[ type ] } ],
         @"UTExportedTypeDeclarations" : @[ @{ @"UTTypeIdentifier" : type, @"UTTypeDescription" : @"Test document",
                                               @"UTTypeConformsTo" : @[ @"public.data" ],
-                                              @"UTTypeTagSpecification" : @{ @"public.filename-extension" : @[ extension ] } } ],
+                                              @"UTTypeTagSpecification" : @{ @"public.filename-extension" : @[ extension ],
+                                                                                @"public.mime-type" : @"application/x-darling-chosen" } } ],
     };
     [plist writeToURL: [contents URLByAppendingPathComponent: @"Info.plist"] atomically: YES];
     LSRegisterURL((__bridge CFURLRef) bundle, true);
@@ -45,6 +46,12 @@ static NSURL *registerApplication(NSURL *folder, NSString *name, NSString *type,
 static NSString *defaultName(NSURL *file)
 {
     NSURL *app = CFBridgingRelease(LSCopyDefaultApplicationURLForURL((__bridge CFURLRef) file, kLSRolesAll, NULL));
+    return [[app lastPathComponent] stringByDeletingPathExtension];
+}
+
+static NSString *defaultNameForType(NSString *type, LSRolesMask role)
+{
+    NSURL *app = CFBridgingRelease(LSCopyDefaultApplicationURLForContentType((__bridge CFStringRef) type, role, NULL));
     return [[app lastPathComponent] stringByDeletingPathExtension];
 }
 
@@ -85,6 +92,7 @@ int main(int argc, char **argv)
 
         NSString *declared = defaultName(document);
         expect([declared isEqual: @"ChosenA"] || [declared isEqual: @"ChosenB"], [NSString stringWithFormat: @"before choosing: a declared application (%@)", declared]);
+        expect([defaultNameForType(type, kLSRolesAll) isEqual: declared], @"before choosing: the content type has the same application");
         NSString *notDeclared = [declared isEqual: @"ChosenA"] ? @"ChosenB" : @"ChosenA";
         NSURL *notDeclaredURL = [declared isEqual: @"ChosenA"] ? b : a;
 
@@ -92,6 +100,10 @@ int main(int argc, char **argv)
                                                                 (__bridge CFStringRef) [@"org.darlinghq.test.chosen." stringByAppendingString: notDeclared]);
         expect(status == noErr, @"choosing the other application succeeds");
         expect([defaultName(document) isEqual: notDeclared], [NSString stringWithFormat: @"LSCopyDefaultApplicationURLForURL gives the chosen application (%@)", defaultName(document)]);
+        expect([defaultNameForType(type, kLSRolesAll) isEqual: notDeclared], [NSString stringWithFormat: @"LSCopyDefaultApplicationURLForContentType gives it too (%@)", defaultNameForType(type, kLSRolesAll)]);
+        CFURLRef viaMIME = NULL;
+        LSCopyApplicationForMIMEType(CFSTR("application/x-darling-chosen"), kLSRolesAll, &viaMIME);
+        expect([[CFBridgingRelease(viaMIME) lastPathComponent] isEqual: [notDeclared stringByAppendingString: @".app"]], @"LSCopyApplicationForMIMEType gives it too");
         NSURL *workspace = [[NSWorkspace sharedWorkspace] URLForApplicationToOpenURL: document];
         expect([[workspace lastPathComponent] isEqual: [notDeclared stringByAppendingString: @".app"]], @"NSWorkspace gives it too");
         NSArray *offered = CFBridgingRelease(LSCopyApplicationURLsForURL((__bridge CFURLRef) document, kLSRolesAll));
@@ -112,11 +124,13 @@ int main(int argc, char **argv)
                                               (__bridge CFStringRef) [@"org.darlinghq.test.chosen." stringByAppendingString: notDeclared]);
         NSURL *viewer = CFBridgingRelease(LSCopyDefaultApplicationURLForURL((__bridge CFURLRef) document, kLSRolesViewer, NULL));
         expect([[viewer lastPathComponent] isEqual: [notDeclared stringByAppendingString: @".app"]], @"a choice for viewers applies to a viewer lookup");
+        expect([defaultNameForType(type, kLSRolesViewer) isEqual: notDeclared], @"and to a viewer lookup of the content type");
         forgetHandler(type);
 
         // A chosen application that is gone is ignored
         LSSetDefaultRoleHandlerForContentType((__bridge CFStringRef) type, kLSRolesAll, CFSTR("org.darlinghq.test.chosen.NotInstalled"));
         expect([defaultName(document) isEqual: declared], @"a chosen application that is not installed is ignored");
+        expect([defaultNameForType(type, kLSRolesAll) isEqual: declared], @"also for the content type");
         forgetHandler(type);
 
         // A chosen application whose bundle was deleted is ignored
@@ -124,6 +138,7 @@ int main(int argc, char **argv)
                                               (__bridge CFStringRef) [@"org.darlinghq.test.chosen." stringByAppendingString: notDeclared]);
         [fm removeItemAtURL: notDeclaredURL error: NULL];
         expect([defaultName(document) isEqual: declared], @"a chosen application whose bundle is gone is ignored");
+        expect([defaultNameForType(type, kLSRolesAll) isEqual: declared], @"also for the content type");
         forgetHandler(type);
 
         // A folder keeps the application of its type

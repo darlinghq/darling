@@ -49,6 +49,9 @@ static enum locationd_auth_state s_auth_state = LOCATIOND_AUTH_NOT_DETERMINED;
 
 static char* s_portal_session_handle = NULL;
 static char* s_portal_request_handle = NULL;
+static uint32_t s_portal_accuracy = 0;
+static uint32_t s_portal_distance = 0;
+static int s_portal_matches = 0; // the match rules are added once per connection
 
 static char* s_geoclue_client_path = NULL;
 
@@ -366,9 +369,11 @@ static int start_portal(double desired_accuracy, double distance_threshold)
     s_api->message_iter_init_append(msg, &iter);
     s_api->message_iter_open_container(&iter, DBUS_TYPE_ARRAY, "{sv}", &dict);
     append_dict_string(&dict, "session_handle_token", token);
-    append_dict_uint32(&dict, "distance-threshold", (distance_threshold > 0) ? (uint32_t)distance_threshold : 0);
+    s_portal_accuracy = map_accuracy_to_portal(desired_accuracy);
+    s_portal_distance = (distance_threshold > 0) ? (uint32_t)distance_threshold : 0;
+    append_dict_uint32(&dict, "distance-threshold", s_portal_distance);
     append_dict_uint32(&dict, "time-threshold", 0);
-    append_dict_uint32(&dict, "accuracy", map_accuracy_to_portal(desired_accuracy));
+    append_dict_uint32(&dict, "accuracy", s_portal_accuracy);
     s_api->message_iter_close_container(&iter, &dict);
 
     DBusMessage* reply = s_api->connection_send_with_reply_and_block(s_conn, msg, 5000, &err);
@@ -394,13 +399,17 @@ static int start_portal(double desired_accuracy, double distance_threshold)
     s_portal_session_handle = strdup(handle);
     s_api->message_unref(reply);
 
-    // Add match for LocationUpdated and Response signals
-    s_api->bus_add_match(s_conn,
-        "type='signal',sender='org.freedesktop.portal.Desktop',interface='org.freedesktop.portal.Location',member='LocationUpdated'", &err);
-    s_api->bus_add_match(s_conn,
-        "type='signal',sender='org.freedesktop.portal.Desktop',interface='org.freedesktop.portal.Request',member='Response'", &err);
-    s_api->bus_add_match(s_conn,
-        "type='signal',sender='org.freedesktop.portal.Desktop',interface='org.freedesktop.portal.Session',member='Closed'", &err);
+    // Add match for LocationUpdated and Response signals. The bus can refuse a rule, and libdbus aborts when a set error
+    // is passed on, so none is asked for.
+    if (!s_portal_matches) {
+        s_api->bus_add_match(s_conn,
+            "type='signal',sender='org.freedesktop.portal.Desktop',interface='org.freedesktop.portal.Location',member='LocationUpdated'", NULL);
+        s_api->bus_add_match(s_conn,
+            "type='signal',sender='org.freedesktop.portal.Desktop',interface='org.freedesktop.portal.Request',member='Response'", NULL);
+        s_api->bus_add_match(s_conn,
+            "type='signal',sender='org.freedesktop.portal.Desktop',interface='org.freedesktop.portal.Session',member='Closed'", NULL);
+        s_portal_matches = 1;
+    }
 
     // Call Start(session_handle, "", options)
     msg = s_api->message_new_method_call(
@@ -652,6 +661,16 @@ void locationd_dbus_stop(void)
 
 int locationd_dbus_update_parameters(double desired_accuracy, double distance_threshold)
 {
+    // A portal session takes its parameters only when it is created, and the host may have closed it.
+    if (s_conn && s_backend == LOCATIOND_BACKEND_PORTAL) {
+        uint32_t distance = (distance_threshold > 0) ? (uint32_t)distance_threshold : 0;
+        if (s_auth_state == LOCATIOND_AUTH_DENIED ||
+            (s_is_active && map_accuracy_to_portal(desired_accuracy) == s_portal_accuracy && distance == s_portal_distance))
+            return 0;
+        return locationd_dbus_start(desired_accuracy, distance_threshold, s_on_fix_cb, s_on_auth_cb, s_on_error_cb,
+                                    s_cb_context);
+    }
+
     if (!s_is_active || !s_conn)
         return -1;
 
@@ -842,6 +861,7 @@ void locationd_dbus_close(void)
         s_api->connection_unref(s_conn);
         s_conn = NULL;
     }
+    s_portal_matches = 0;
     s_backend = LOCATIOND_BACKEND_NONE;
     s_auth_state = LOCATIOND_AUTH_NOT_DETERMINED;
 }

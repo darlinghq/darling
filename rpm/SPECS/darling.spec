@@ -72,7 +72,7 @@ BuildRequires:  libjpeg-turbo-devel(x86-32)
 BuildRequires:  libglvnd-devel mesa-libGL-devel mesa-libEGL-devel
 BuildRequires:  libxml2-devel elfutils-libelf-devel
 BuildRequires:  libbsd-devel
-BuildRequires:  ffmpeg-devel pulseaudio-libs-devel openssl-devel giflib-devel
+BuildRequires:  ffmpeg-devel pulseaudio-libs-devel pipewire-devel openssl-devel giflib-devel
 BuildRequires:  libXrandr-devel libXi-devel libXcursor-devel libxkbfile-devel dbus-devel mesa-libGLU-devel
 BuildRequires:  vulkan-headers llvm-devel libcap-devel bash vulkan-loader-devel
 BuildRequires:  ruby perl gperf unifdef python3
@@ -103,6 +103,8 @@ Extra components for Darling that are not part of a typical ("stock") installati
 Summary:    Darling components that run on Linux
 Group:      Utility
 Requires:   python3
+# Optional: Mac programs sending mouse and keyboard input to other programs on X11.
+Recommends: libXtst
 %if %{with fexcore}
 # 16 KB-page hosts run x86_64 programs inside muvm.
 Recommends: muvm

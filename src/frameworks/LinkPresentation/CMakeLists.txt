@@ -16,6 +16,7 @@ generate_sdk_framework(LinkPresentation
 set(DARLING_LIB_64BIT_ONLY TRUE)
 
 add_framework(LinkPresentation
+	IOSSUPPORT_ALIAS
 	CURRENT_VERSION
 	VERSION ${FRAMEWORK_VERSION}
 
@@ -23,6 +24,7 @@ add_framework(LinkPresentation
 		src/LPLinkMetadata.m
 		src/LPLinkView.m
 		src/LPMetadataProvider.m
+		src/LPSpecializationMetadata.m
 
 	DEPENDENCIES
 		system

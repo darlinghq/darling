@@ -18,6 +18,7 @@
 */
 
 #import "CKInternal.h"
+#import "CKSecureDecoding.h"
 
 NSString * const CKRecordZoneDefaultName = @"_defaultZone";
 NSString * const CKCurrentUserDefaultName = @"__defaultOwner__";
@@ -26,11 +27,11 @@ NSString * const CKOwnerDefaultName = @"__defaultOwner__";
 void CKValidateName(NSString *name, NSString *what)
 {
     if (name == nil)
-        CKRaiseInvalid(@"CKException", [NSString stringWithFormat:@"%@ can not be nil", what]);
+        CKRaiseInvalid(@"CKException", [NSString stringWithFormat:@"No %@ was given", what]);
     if (name.length == 0)
-        CKRaiseInvalid(@"CKException", [NSString stringWithFormat:@"%@ can not be empty", what]);
+        CKRaiseInvalid(@"CKException", [NSString stringWithFormat:@"The %@ is empty", what]);
     if (name.length > CKMaxNameLength)
-        CKRaiseInvalid(@"CKException", [NSString stringWithFormat:@"%@ (%@) is too long", what, name]);
+        CKRaiseInvalid(@"CKException", [NSString stringWithFormat:@"The %@ is too long: %@", what, name]);
 }
 
 @implementation CKRecordZoneID
@@ -44,7 +45,7 @@ void CKValidateName(NSString *name, NSString *what)
 {
     CKValidateName(zoneName, @"zoneName");
     if (ownerName == nil)
-        CKRaiseInvalid(@"CKException", @"ownerName can not be nil");
+        CKRaiseInvalid(@"CKException", @"A zone ID needs the name of its owner");
     if ((self = [super init])) {
         _zoneName = [zoneName copy];
         _ownerName = [ownerName copy];
@@ -54,9 +55,10 @@ void CKValidateName(NSString *name, NSString *what)
 
 - (instancetype)initWithCoder:(NSCoder *)coder
 {
-    NSString *zoneName = [coder decodeObjectOfClass:[NSString class] forKey:@"ZoneName"];
-    NSString *ownerName = [coder decodeObjectOfClass:[NSString class] forKey:@"OwnerName"];
-    if (zoneName.length == 0 || ownerName == nil) {
+    BOOL failed = NO;
+    NSString *zoneName = CKDecodeObject(coder, [NSString class], @"ZoneName", &failed);
+    NSString *ownerName = CKDecodeObject(coder, [NSString class], @"OwnerName", &failed);
+    if (failed || zoneName.length == 0 || ownerName == nil) {
         return nil;
     }
     return [self initWithZoneName:zoneName ownerName:ownerName];

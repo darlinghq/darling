@@ -108,7 +108,8 @@ int emu_hostlib32_call(const struct emu_hl_library* lib, uint16_t fn_type, const
 
 // For thunks: the guest address of a guest copy of host object `host`, of the type named `type_name` (a typedef the
 // description names, or a type's spelling, e.g. "struct TT_OS2_"), made or brought up to date now; it stays until the
-// host frees the object or the guest frees it through the library. 0 on failure.
+// host frees the object or the guest frees it through the library. For opaque types, returns `host` directly when
+// below 4 GiB or a stable opaque handle otherwise. 0 on failure.
 uint32_t emu_hostlib32_host_object(const struct emu_hl_library* lib, const char* type_name, void* host);
 
 // For thunks: a host function of the function pointer type `type_name` of lib (a typedef the description names) that

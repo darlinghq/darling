@@ -14,6 +14,7 @@
 #include <sys/stat.h>
 
 #include "classic_be.h"
+#include "classic_driver.h"
 #include "classic_files.h"
 #include "classic_glue.h"
 #include "classic_test.h"
@@ -30,6 +31,17 @@ static uint32_t mock_slot;          /* what a call answers in the slot (the file
 static int32_t default_dir = ROOT;  /* the default directory HGetVol and PBHGetVol answer */
 static int16_t spec_result;         /* FSMakeFSSpec's answer */
 static uint32_t hgetvol_name;       /* the name pointer HGetVol received */
+static int driver_open_calls;
+
+int classic_driver_open_named(const uint8_t *name, void *pb, int16_t *ref_num, int16_t *result)
+{
+	(void)name; (void)pb; (void)ref_num; (void)result;
+	driver_open_calls++;
+	return 0;
+}
+int classic_driver_has_ref(int16_t ref_num) { (void)ref_num; return 0; }
+int16_t classic_driver_close(int16_t ref_num) { (void)ref_num; return 0; }
+int16_t classic_driver_dispatch(void *pb, enum classic_driver_call call) { (void)pb; (void)call; return 0; }
 
 static int16_t record(const char *fn, void *block)
 {
@@ -61,14 +73,14 @@ MOCK(PBHOpenRFDenySync) MOCK(PBAllocContigSync) MOCK(PBSetFPosSync)
 
 /* the catalog lookup that finds the directory ID of the user's classic System Folder (classic_files.c) answers mock_slot, as the file calls do */
 static int cat_answers;
-static int16_t vinfo_drive;         /* the drive number PBHGetVInfo answers in ioVDrvInfo (offset 72) */
+static int16_t vinfo_drive;         /* the drive number PBHGetVInfo answers in ioVDrvInfo (offset 66) */
 
 static int16_t mock_PBHGetVInfoSync(void *pb)
 {
 	int16_t r = record("PBHGetVInfoSync", pb);
 
 	memset((uint8_t *)pb + 64, 0x11, 58);  /* the H record is longer than the old one: its fields at 64 to 121 */
-	classic_put16((uint8_t *)pb + 72, (uint16_t)vinfo_drive);
+	classic_put16((uint8_t *)pb + 66, (uint16_t)vinfo_drive);
 	return r;
 }
 
@@ -253,7 +265,7 @@ int main(void)
 	uint8_t *low = mmap((void *)(uintptr_t)LOW_AT, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
 	uint8_t pb[BLOCK];
 	struct classic_tb *tb = classic_tb_process();
-	uint32_t file, bare, path;
+	uint32_t file, driver, bare, path;
 	int16_t wd, wd2, vol, answer, ref;
 	int32_t dir, proc;
 
@@ -264,7 +276,9 @@ int main(void)
 	memcpy(low, "\4file", 5);
 	memcpy(low + 16, "\4Disk", 5);
 	memcpy(low + 32, "\12:sub:file2", 11);
+	memcpy(low + 48, "\4.dev", 5);
 	file = (uint32_t)(uintptr_t)low;
+	driver = (uint32_t)(uintptr_t)(low + 48);
 	bare = (uint32_t)(uintptr_t)(low + 16);
 	path = (uint32_t)(uintptr_t)(low + 32);
 	classic_tb_init(tb);
@@ -274,7 +288,11 @@ int main(void)
 	/* an old-style call: the directory ID goes into the slot for the call and the block is put back */
 	fresh(pb, 0, file, 0x11223344u);
 	CHECK("PBOpen: the default directory is directory 0", classic_PBOpenSync(pb) == 0 && !strcmp(seen.fn, "PBHOpenSync") && seen.vref == 0 && seen.dir == 0);
+	CHECK("PBOpen: an ordinary file name is never offered to the Device Manager", driver_open_calls == 0);
 	CHECK("PBOpen: the block is put back", classic_get16(pb + VREF) == 0 && classic_get32(pb + SLOT) == 0x11223344u && seen.name == file);
+	fresh(pb, 0, driver, 0);
+	CHECK("PBOpen: only a period-prefixed device name is offered to the Device Manager", classic_PBOpenSync(pb) == 0
+		&& driver_open_calls == 1 && !strcmp(seen.fn, "PBHOpenSync"));
 	fresh(pb, wd, file, 0x11223344u);
 	CHECK("PBOpen: a working directory reference number names its directory", classic_PBOpenSync(pb) == 0 && seen.vref == BOOT && seen.dir == 100);
 	CHECK("PBOpen: the working directory number and the slot are put back", (int16_t)classic_get16(pb + VREF) == wd && classic_get32(pb + SLOT) == 0x11223344u);

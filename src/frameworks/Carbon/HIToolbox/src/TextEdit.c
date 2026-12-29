@@ -273,10 +273,10 @@ static int lineWidth(TEHandle h, int line)
 static int lineLeft(TEHandle h, int line)
 {
 	TEPtr t = *h;
-	int room = t->destRect.right - t->destRect.left - lineWidth(h, line);
 
+	// (only a centered or right-aligned line needs its width)
 	if (t->just == teJustCenter)
-		return t->destRect.left + room / 2;
+		return t->destRect.left + (t->destRect.right - t->destRect.left - lineWidth(h, line)) / 2;
 	if (t->just == teJustRight)
 		return t->destRect.right - lineWidth(h, line);
 	return t->destRect.left;
@@ -371,35 +371,15 @@ static void layout(TEHandle h)
 	t->nLines = (short) lines;
 	free(starts);
 
-	// The height of the lines: that of the text style, or of the tallest line of a record with styles
-	short height, ascent;
-
-	lineMetrics(h, 0, length ? length : 0, &height, &ascent);
+	// A record with styles says -1 for the line height and the ascent (observed on Mojave 10.14.4 i386, tier 2,
+	// test_style in tests/src/classic_text_edit.c): its lines are as high as their tallest text. A record without
+	// styles keeps the line height and the ascent it has: TENew sets them from the font of the port, and after that
+	// they are the program's to change (TextEdit Reference, the txFont, txFace and txSize fields of TERec).
 	if (privateOf(h)->styled)
 	{
-		// The record of a record with styles says -1 for the line height and the ascent (observed on Mojave
-		// 10.14.4 i386, tier 2, test_style in tests/src/classic_text_edit.c); the lines have the height of the
-		// tallest one here.
-		short tallest = 0, highest = 0;
-
-		for (int i = 0; i < lines; i++)
-		{
-			short lh, la;
-
-			lineMetrics(h, t->lineStarts[i], t->lineStarts[i + 1], &lh, &la);
-			if (lh > tallest)
-				tallest = lh;
-			if (la > highest)
-				highest = la;
-		}
-		if (tallest)
-		{
-			height = tallest;
-			ascent = highest;
-		}
+		t->lineHeight = -1;
+		t->fontAscent = -1;
 	}
-	t->lineHeight = privateOf(h)->styled ? -1 : height;
-	t->fontAscent = privateOf(h)->styled ? -1 : ascent;
 	leave(&state);
 }
 
@@ -478,28 +458,35 @@ static void updateSelRect(TEHandle h)
 
 #pragma mark Drawing
 
-static void invertRange(TEHandle h, int from, int to)
+// What highlights the part of [from, to] that is on a line; false when there is nothing. The record's port is current.
+static bool hiliteRect(TEHandle h, int line, int from, int to, short lineHeight, Rect* r)
 {
 	TEPtr t = *h;
-	short lineHeight = effectiveLineHeight(h);
-	int firstLine = lineOfOffset(h, from), lastLine = lineOfOffset(h, to);
+	int ls = t->lineStarts[line], le = lineTextEnd(h, line);
+	int a = from > ls ? from : ls, b = to < le ? to : le;
+	int left = lineLeft(h, line);
 
-	for (int line = firstLine; line <= lastLine; line++)
+	if (b < a)
+		return false;
+	r->top = (short) (t->destRect.top + line * lineHeight);
+	r->bottom = r->top + lineHeight;
+	r->left = (short) (left + widthBetween(h, ls, a));
+	r->right = (short) (left + widthBetween(h, ls, b));
+	if (line != lineOfOffset(h, to) && to > le)
+		r->right += 4;
+	return r->right > r->left;
+}
+
+static void invertRange(TEHandle h, int from, int to)
+{
+	short lineHeight = effectiveLineHeight(h);
+	int lastLine = lineOfOffset(h, to);
+
+	for (int line = lineOfOffset(h, from); line <= lastLine; line++)
 	{
-		int ls = t->lineStarts[line], le = lineTextEnd(h, line);
-		int a = from > ls ? from : ls, b = to < le ? to : le;
-		int left = lineLeft(h, line);
 		Rect r;
 
-		if (b < a)
-			continue;
-		r.top = (short) (t->destRect.top + line * lineHeight);
-		r.bottom = r.top + lineHeight;
-		r.left = (short) (left + widthBetween(h, ls, a));
-		r.right = (short) (left + widthBetween(h, ls, b));
-		if (line != lastLine && to > le)
-			r.right += 4;
-		if (r.right > r.left)
+		if (hiliteRect(h, line, from, to, lineHeight, &r))
 			InvertRect(&r);
 	}
 }
@@ -1090,6 +1077,41 @@ SInt32 TEGetHeight(SInt32 endLine, SInt32 startLine, TEHandle hTE)
 	return hTE ? (endLine - startLine) * effectiveLineHeight(hTE) : 0;
 }
 
+// The area of the selection within the view rectangle, in the port's coordinates; empty for a caret. An inactive record
+// gives the same area (an inference), although only its outline is drawn.
+OSErr TEGetHiliteRgn(RgnHandle region, TEHandle hTE)
+{
+	if (!region || !hTE)
+		return paramErr;
+	SetEmptyRgn(region);
+
+	int from = (*hTE)->selStart, to = (*hTE)->selEnd;
+	if (from == to)
+		return noErr;
+
+	RgnHandle piece = NewRgn();
+	if (!piece)
+		return memFullErr;
+
+	short lineHeight = effectiveLineHeight(hTE);
+	PortState state;
+
+	enter(hTE, &state);
+	for (int line = lineOfOffset(hTE, from); line <= lineOfOffset(hTE, to); line++)
+	{
+		Rect r;
+
+		if (hiliteRect(hTE, line, from, to, lineHeight, &r) && SectRect(&r, &(*hTE)->viewRect, &r))
+		{
+			RectRgn(piece, &r);
+			UnionRgn(region, piece, region);
+		}
+	}
+	leave(&state);
+	DisposeRgn(piece);
+	return noErr;
+}
+
 static bool isWordChar(char c)
 {
 	return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (unsigned char) c >= 128 || c == '_';
@@ -1360,7 +1382,10 @@ OSErr TEFromScrap(void)
 
 	if (!data)
 		return memFullErr;
+	Size capacity = size;
 	status = GetScrapFlavorData(scrap, 'TEXT', &size, data);
+	if (status == noErr && size > capacity)
+		status = noTypeErr;
 	if (status == noErr)
 		putScrap(data, size);
 	free(data);

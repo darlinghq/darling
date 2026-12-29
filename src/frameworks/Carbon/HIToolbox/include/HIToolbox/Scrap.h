@@ -61,6 +61,15 @@ OSStatus PutScrapFlavor(ScrapRef scrap, ScrapFlavorType flavorType, ScrapFlavorF
 OSStatus GetScrapFlavorCount(ScrapRef scrap, UInt32* infoCount);
 OSStatus GetScrapFlavorInfoList(ScrapRef scrap, UInt32* infoCount, ScrapFlavorInfo info[]);
 OSStatus CallInScrapPromises(void);
+OSStatus LoadScrap(void);
+OSStatus UnloadScrap(void);
+
+typedef OSStatus (*ScrapPromiseKeeperProcPtr)(ScrapRef scrap, ScrapFlavorType flavorType, void* userData);
+typedef ScrapPromiseKeeperProcPtr ScrapPromiseKeeperUPP;
+ScrapPromiseKeeperUPP NewScrapPromiseKeeperUPP(ScrapPromiseKeeperProcPtr userRoutine);
+void DisposeScrapPromiseKeeperUPP(ScrapPromiseKeeperUPP userUPP);
+OSStatus InvokeScrapPromiseKeeperUPP(ScrapRef scrap, ScrapFlavorType flavorType, void* userData, ScrapPromiseKeeperUPP userUPP);
+OSStatus SetScrapPromiseKeeper(ScrapRef scrap, ScrapPromiseKeeperUPP upp, const void* userData);
 
 #endif
 

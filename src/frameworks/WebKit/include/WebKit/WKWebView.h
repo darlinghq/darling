@@ -4,7 +4,12 @@
 */
 
 #import <Foundation/Foundation.h>
+#import <TargetConditionals.h>
+#if TARGET_OS_IPHONE
+#import <UIKit/UIView.h>
+#else
 #import <AppKit/NSView.h>
+#endif
 #import <WebKit/WKError.h>
 #import <WebKit/WKNavigation.h>
 #import <WebKit/WKNavigationDelegate.h>
@@ -12,16 +17,24 @@
 #import <WebKit/WKWebViewConfiguration.h>
 #import <Security/Security.h>
 
-@class WKBackForwardList, WKBackForwardListItem;
+@class WKBackForwardList, WKBackForwardListItem, WKFrameInfo;
 
 NS_ASSUME_NONNULL_BEGIN
 
+#if TARGET_OS_IPHONE
+@class UIScrollView;
+@interface WKWebView : UIView
+@property (nonatomic, readonly, strong) UIScrollView *scrollView;
+#else
 @interface WKWebView : NSView
+#endif
 
 @property (nonatomic, readonly, copy) WKWebViewConfiguration *configuration;
 @property (nullable, nonatomic, weak) id <WKNavigationDelegate> navigationDelegate;
 @property (nullable, nonatomic, weak) id <WKUIDelegate> UIDelegate;
 @property (nonatomic, readonly, strong) WKBackForwardList *backForwardList;
+
++ (BOOL)handlesURLScheme:(NSString *)urlScheme;
 
 - (instancetype)initWithFrame:(NSRect)frame configuration:(WKWebViewConfiguration *)configuration NS_DESIGNATED_INITIALIZER;
 - (nullable instancetype)initWithCoder:(NSCoder *)coder NS_DESIGNATED_INITIALIZER;
@@ -48,6 +61,7 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)stopLoading;
 
 - (void)evaluateJavaScript:(NSString *)javaScriptString completionHandler:(void (^ _Nullable)(id _Nullable, NSError * _Nullable error))completionHandler;
+- (void)evaluateJavaScript:(NSString *)javaScriptString inFrame:(nullable WKFrameInfo *)frame inContentWorld:(WKContentWorld *)contentWorld completionHandler:(void (^ _Nullable)(id _Nullable, NSError * _Nullable error))completionHandler;
 
 @property (nonatomic) BOOL allowsBackForwardNavigationGestures;
 @property (nullable, nonatomic, copy) NSString *customUserAgent;

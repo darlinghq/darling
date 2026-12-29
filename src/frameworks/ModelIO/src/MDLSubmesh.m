@@ -19,6 +19,7 @@
 
 #import <ModelIO/MDLSubmesh.h>
 #import <ModelIO/MDLMaterial.h>
+#import <ModelIO/MDLMeshBufferAllocator.h>
 #import <ModelIO/MDLMeshBufferMap.h>
 #import "MDLInternal.h"
 

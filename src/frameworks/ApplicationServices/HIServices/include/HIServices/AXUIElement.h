@@ -22,9 +22,44 @@
 
 #include <CoreFoundation/CoreFoundation.h>
 #include <HIServices/AXError.h>
+#include <sys/types.h>
 
-// An accessible element of another application. Darling has no accessibility
-// server yet, so only the type is declared; there are no functions on it.
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+// An accessible element of an application, or the system-wide element
 typedef const struct CF_BRIDGED_TYPE(id) __AXUIElement *AXUIElementRef;
+
+typedef CF_OPTIONS(UInt32, AXCopyMultipleAttributeOptions) {
+	kAXCopyMultipleAttributeOptionStopOnError = 0x1,
+};
+
+CFTypeID AXUIElementGetTypeID(void);
+AXUIElementRef AXUIElementCreateApplication(pid_t pid);
+AXUIElementRef AXUIElementCreateSystemWide(void);
+AXError AXUIElementGetPid(AXUIElementRef element, pid_t *pid);
+AXError AXUIElementSetMessagingTimeout(AXUIElementRef element, float timeoutInSeconds);
+
+AXError AXUIElementCopyAttributeNames(AXUIElementRef element, CFArrayRef *names);
+AXError AXUIElementCopyAttributeValue(AXUIElementRef element, CFStringRef attribute, CFTypeRef *value);
+AXError AXUIElementGetAttributeValueCount(AXUIElementRef element, CFStringRef attribute, CFIndex *count);
+AXError AXUIElementCopyAttributeValues(AXUIElementRef element, CFStringRef attribute, CFIndex index,
+	CFIndex maxValues, CFArrayRef *values);
+AXError AXUIElementCopyMultipleAttributeValues(AXUIElementRef element, CFArrayRef attributes,
+	AXCopyMultipleAttributeOptions options, CFArrayRef *values);
+AXError AXUIElementIsAttributeSettable(AXUIElementRef element, CFStringRef attribute, Boolean *settable);
+AXError AXUIElementSetAttributeValue(AXUIElementRef element, CFStringRef attribute, CFTypeRef value);
+AXError AXUIElementCopyParameterizedAttributeNames(AXUIElementRef element, CFArrayRef *names);
+AXError AXUIElementCopyParameterizedAttributeValue(AXUIElementRef element, CFStringRef parameterizedAttribute,
+	CFTypeRef parameter, CFTypeRef *result);
+AXError AXUIElementCopyActionNames(AXUIElementRef element, CFArrayRef *names);
+AXError AXUIElementCopyActionDescription(AXUIElementRef element, CFStringRef action, CFStringRef *description);
+AXError AXUIElementPerformAction(AXUIElementRef element, CFStringRef action);
+AXError AXUIElementCopyElementAtPosition(AXUIElementRef application, float x, float y, AXUIElementRef *element);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

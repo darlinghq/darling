@@ -39,6 +39,10 @@ struct qt_timeline {
     int32_t preferred_rate;
     uint64_t clock;
     double fraction;
+    /* How many times the position was set (qt_timeline_seek), and where it
+     * was set last: what a time base tells a jump from playback by. */
+    uint32_t jumps;
+    int32_t jump_position;
 };
 
 __attribute__((visibility("hidden")))

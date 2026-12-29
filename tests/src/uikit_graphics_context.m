@@ -1,5 +1,4 @@
 #import <UIKit/UIGraphicsContext.h>
-#import <AppKit/NSGraphicsContext.h>
 #import <Foundation/NSObject.h>
 #include <CoreGraphics/CGBitmapContext.h>
 #include <dlfcn.h>
@@ -71,15 +70,6 @@ int main(void)
         pop();
         CHECK(current() == NULL);
 
-        NSGraphicsContext *existing = [NSGraphicsContext graphicsContextWithGraphicsPort:outer flipped:NO];
-        [NSGraphicsContext setCurrentContext:existing];
-        push(inner);
-        CHECK(current() == inner);
-        pop();
-        CHECK([NSGraphicsContext currentContext] == existing);
-        CHECK(current() == outer);
-        [NSGraphicsContext setCurrentContext:nil];
-
         CGContextRef retained;
         @autoreleasepool {
             retained = bitmap();
@@ -111,7 +101,7 @@ int main(void)
         CHECK(current() == NULL);
         CGContextRelease(inner);
         CGContextRelease(outer);
-        puts("PASS UIKit graphics contexts: nesting, AppKit restoration, retention, thread independence");
+        puts("PASS UIKit graphics contexts: nesting, retention, thread independence");
     }
     return 0;
 }

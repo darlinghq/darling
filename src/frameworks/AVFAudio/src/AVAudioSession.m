@@ -46,6 +46,7 @@ NSString *const AVAudioSessionRouteChangeNotification = @"AVAudioSessionRouteCha
 NSString *const AVAudioSessionMediaServicesWereLostNotification = @"AVAudioSessionMediaServicesWereLostNotification";
 NSString *const AVAudioSessionMediaServicesWereResetNotification = @"AVAudioSessionMediaServicesWereResetNotification";
 NSString *const AVAudioSessionSilenceSecondaryAudioHintNotification = @"AVAudioSessionSilenceSecondaryAudioHintNotification";
+NSString *const AVAudioSessionSpatialPlaybackCapabilitiesChangedNotification = @"AVAudioSessionSpatialPlaybackCapabilitiesChangedNotification";
 
 /* Notification userInfo Keys */
 NSString *const AVAudioSessionInterruptionTypeKey = @"AVAudioSessionInterruptionTypeKey";
@@ -54,6 +55,7 @@ NSString *const AVAudioSessionInterruptionReasonKey = @"AVAudioSessionInterrupti
 NSString *const AVAudioSessionRouteChangeReasonKey = @"AVAudioSessionRouteChangeReasonKey";
 NSString *const AVAudioSessionRouteChangePreviousRouteKey = @"AVAudioSessionRouteChangePreviousRouteKey";
 NSString *const AVAudioSessionSilenceSecondaryAudioHintTypeKey = @"AVAudioSessionSilenceSecondaryAudioHintTypeKey";
+NSString *const AVAudioSessionSpatialAudioEnabledKey = @"AVAudioSessionSpatializationEnabledKey";
 
 /* Port types */
 NSString *const AVAudioSessionPortBuiltInMic = @"MicrophoneBuiltIn";
@@ -69,6 +71,14 @@ NSString *const AVAudioSessionPortLineIn = @"LineIn";
 NSString *const AVAudioSessionPortLineOut = @"LineOut";
 NSString *const AVAudioSessionPortHDMI = @"HDMIOutput";
 NSString *const AVAudioSessionPortDisplayPort = @"DisplayPort";
+// The seven below as reported by macOS 26.7.3 (black-box observation). Test: tests/src/avfaudio-session-route.m
+NSString *const AVAudioSessionPortHeadsetMic = @"MicrophoneWired";
+NSString *const AVAudioSessionPortUSBAudio = @"USBAudio";
+NSString *const AVAudioSessionPortPCI = @"PCI";
+NSString *const AVAudioSessionPortFireWire = @"FireWire";
+NSString *const AVAudioSessionPortVirtual = @"Virtual";
+NSString *const AVAudioSessionPortAVB = @"AVB";
+NSString *const AVAudioSessionPortThunderbolt = @"Thunderbolt";
 
 /* Orientations */
 NSString *const AVAudioSessionOrientationBack = @"Back";
@@ -93,6 +103,8 @@ static BOOL g_active = NO;
 static AVAudioSessionCategoryOptions g_categoryOptions = 0;
 static AVAudioSessionRouteSharingPolicy g_routeSharingPolicy = AVAudioSessionRouteSharingPolicyDefault;
 static BOOL g_supportsMultichannelContent = NO;
+static double g_preferredSampleRate = 44100.0;
+static NSTimeInterval g_preferredIOBufferDuration = 0.0232;
 
 @implementation AVAudioSession
 
@@ -185,6 +197,45 @@ static BOOL g_supportsMultichannelContent = NO;
 - (double)sampleRate
 {
     return 44100.0;
+}
+
+- (BOOL)setPreferredSampleRate:(double)sampleRate error:(NSError **)outError
+{
+    g_preferredSampleRate = sampleRate;
+    if (outError) *outError = nil;
+    return YES;
+}
+
+- (double)preferredSampleRate
+{
+    return g_preferredSampleRate;
+}
+
+- (NSTimeInterval)inputLatency
+{
+    return 0.0;
+}
+
+- (NSTimeInterval)outputLatency
+{
+    return 0.0;
+}
+
+- (NSTimeInterval)IOBufferDuration
+{
+    return g_preferredIOBufferDuration;
+}
+
+- (BOOL)setPreferredIOBufferDuration:(NSTimeInterval)duration error:(NSError **)outError
+{
+    g_preferredIOBufferDuration = duration;
+    if (outError) *outError = nil;
+    return YES;
+}
+
+- (NSTimeInterval)preferredIOBufferDuration
+{
+    return g_preferredIOBufferDuration;
 }
 
 - (NSInteger)inputNumberOfChannels

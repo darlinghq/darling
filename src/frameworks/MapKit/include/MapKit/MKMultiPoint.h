@@ -17,8 +17,31 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#ifndef _MKMultiPoint_H_
+#define _MKMultiPoint_H_
 
-@interface MKMultiPoint : NSObject
+#import <MapKit/MKGeoJSONObject.h>
+#import <MapKit/MKShape.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+@interface MKMultiPoint : MKShape <MKGeoJSONObject>
+{
+@private
+    CLLocationCoordinate2D *_coordinates;
+    NSUInteger _pointCount;
+    MKMapPoint *_points;
+}
+
+// The points on the map. They live as long as the object.
+- (MKMapPoint *)points NS_RETURNS_INNER_POINTER;
+
+@property (nonatomic, readonly) NSUInteger pointCount;
+
+- (void)getCoordinates:(CLLocationCoordinate2D *)coords range:(NSRange)range;
 
 @end
+
+NS_ASSUME_NONNULL_END
+
+#endif

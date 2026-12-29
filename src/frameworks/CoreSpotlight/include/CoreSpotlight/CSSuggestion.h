@@ -42,7 +42,7 @@ API_AVAILABLE(macos(13.0), ios(16.0)) CS_TVOS_UNAVAILABLE
 }
 
 @property (nonatomic, readonly) CSSuggestionKind suggestionKind;
-@property (nonatomic, readonly) NSAttributedString *localizedAttributedSuggestion;
+@property (nonatomic, readonly) NSAttributedString *localizedAttributedSuggestion NS_REFINED_FOR_SWIFT;
 
 - (NSComparisonResult)compare:(CSSuggestion *)other;
 - (NSComparisonResult)compareByRank:(CSSuggestion *)other;

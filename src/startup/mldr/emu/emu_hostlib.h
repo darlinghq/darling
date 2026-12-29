@@ -77,7 +77,7 @@ struct emu_hl_type {
 	uint32_t count;
 	uint32_t size[EMU_HL_ABI_COUNT];
 	uint32_t align[EMU_HL_ABI_COUNT];
-	const char* name;
+	uint32_t name; // these names are offsets into the strings of the library: see emu_hl_name()
 };
 
 // Annotations of a struct field, from the .hostlib file
@@ -96,7 +96,7 @@ struct emu_hl_field {
 	uint8_t ann;
 	uint32_t count;
 	uint32_t offset_bits[EMU_HL_ABI_COUNT];
-	const char* name;
+	uint32_t name;
 };
 
 // Annotations of a function, from the .hostlib file. `arg` is 1-based; 0 is the result.
@@ -117,6 +117,15 @@ enum emu_hl_ann_kind {
 	                        // `value` elements, as many as are readable, are converted
 	EMU_HL_A_COUNT_DEREF,   // the result, or the pointer an out argument (a pointer to a pointer) receives, points to
 	                        // an array as long as the integer argument `value` points to after the call
+	EMU_HL_A_VARARGS,       // how the variadic arguments are read (arg is EMU_HL_VA_ARG): an EMU_HL_VA_* kind in the low
+	                        // 8 bits of `value`, and for EMU_HL_VA_PRINTF the 1-based format argument above them
+};
+
+#define EMU_HL_VA_ARG 255
+enum emu_hl_va_kind {
+	EMU_HL_VA_NULLTERM = 1, // pointer-sized arguments up to and including a null one
+	EMU_HL_VA_PAIRS,        // name and value pairs (pointer-sized) up to and including a null name
+	EMU_HL_VA_PRINTF,       // as the printf format string says
 };
 
 struct emu_hl_ann {
@@ -126,7 +135,7 @@ struct emu_hl_ann {
 };
 
 struct emu_hl_func {
-	const char* name;
+	uint32_t name;
 	uint16_t type;     // a FUNCTION
 	uint16_t ann_first;
 	uint16_t ann_count;
@@ -134,7 +143,7 @@ struct emu_hl_func {
 
 // A type the .hostlib file names (a typedef), for code that looks types up by name
 struct emu_hl_named {
-	const char* name;
+	uint32_t name;
 	uint16_t type;
 };
 
@@ -148,11 +157,15 @@ struct emu_hl_layout {
 	const struct emu_hl_type_layout* types;
 	const uint32_t* field_offsets; // in bits
 	const bool* unsupported_functions; // true when this function has no matching guest declaration
+	// The Darwin size in bytes of a scalar field whose type differs from the host's (suseconds_t: int against long),
+	// 0 for the others; NULL if no field differs.
+	const uint8_t* field_bytes;
 };
 
 struct emu_hl_library {
 	const char* name;
 	const char* soname;
+	const char* strings;               // the names of the tables below, NUL-terminated, one after the other
 	const struct emu_hl_type* types;
 	size_t ntypes;
 	const struct emu_hl_field* fields;
@@ -164,6 +177,14 @@ struct emu_hl_library {
 	size_t nnamed;
 	const struct emu_hl_layout* darwin_arm64;  // NULL if this library has no ARM64 description
 };
+
+// The name of a type, field, function or typedef of lib. The tables hold offsets, not pointers: they need no load-time
+// relocations then, and stay file pages that all processes share. mldr is in every process, the tables are only of use
+// to translated ones.
+static inline const char* emu_hl_name(const struct emu_hl_library* lib, uint32_t name)
+{
+	return lib->strings + name;
+}
 
 // The libraries mldr has descriptions of.
 extern const struct emu_hl_library* const emu_hl_libraries[];

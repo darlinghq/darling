@@ -1,17 +1,33 @@
+#if defined(__ppc__)
+// GCC cannot compile the Objective-C declarations of the OS objects that the headers bring in.
+#define OS_OBJECT_USE_OBJC 0
+#endif
 #include <CoreVideo/CVDisplayLink.h>
 #include <CoreFoundation/CFRuntime.h>
+#if !defined(__ppc__)
 #include <CoreGraphics/CGWindow.h>
+#import <CoreGraphics/CGWindowPrivate.h>
+#endif
 #include <CoreGraphics/CGDirectDisplay.h>
+#if defined(__BLOCKS__) && __BLOCKS__
 #include <Block.h>
+#endif
 #include <mach/mach_time.h>
 #include <pthread.h>
+#if !defined(__ppc__)
 #include <stdatomic.h>
+#endif
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+#if defined(__ppc__)
+#import <Foundation/NSAutoreleasePool.h>
+#endif
+#if !defined(__ppc__)
 #import <AppKit/NSApplication.h>
 #import <AppKit/NSWindow.h>
 #import <AppKit/NSScreen.h>
+#endif
 
 // A display link calls its output callback on a thread of its own, once per
 // refresh period of its current display, from CVDisplayLinkStart until
@@ -31,12 +47,18 @@ struct LinkState
 {
 	pthread_mutex_t lock;
 	pthread_cond_t cond;
+#if defined(__ppc__)
+	int32_t refs;
+#else
 	_Atomic int32_t refs;
+#endif
 
 	CVDisplayLinkRef link;
 	CVDisplayLinkOutputCallback callback;
 	void* userInfo;
+#if defined(__BLOCKS__) && __BLOCKS__
 	CVDisplayLinkOutputHandler handler;
+#endif
 
 	bool running;
 	// Set by CVDisplayLinkSetPaused: a running link then delivers no callbacks.
@@ -115,15 +137,25 @@ static LinkState* stateCreate()
 
 static void stateRetain(LinkState* state)
 {
+#if defined(__ppc__)
+	__sync_add_and_fetch(&state->refs, 1);
+#else
 	atomic_fetch_add(&state->refs, 1);
+#endif
 }
 
 static void stateRelease(LinkState* state)
 {
+#if defined(__ppc__)
+	if (__sync_fetch_and_sub(&state->refs, 1) != 1)
+#else
 	if (atomic_fetch_sub(&state->refs, 1) != 1)
+#endif
 		return;
+#if defined(__BLOCKS__) && __BLOCKS__
 	if (state->handler)
 		Block_release(state->handler);
+#endif
 	pthread_cond_destroy(&state->cond);
 	pthread_mutex_destroy(&state->lock);
 	free(state);
@@ -209,9 +241,11 @@ static void* linkThread(void* arg)
 		CVDisplayLinkRef link = state->link;
 		CVDisplayLinkOutputCallback callback = state->callback;
 		void* userInfo = state->userInfo;
+#if defined(__BLOCKS__) && __BLOCKS__
 		CVDisplayLinkOutputHandler handler = NULL;
 		if (state->handler)
 			handler = Block_copy(state->handler);
+#endif
 		state->inCallback = true;
 		state->callbackThread = pthread_self();
 		pthread_mutex_unlock(&state->lock);
@@ -221,6 +255,12 @@ static void* linkThread(void* arg)
 		// The frame being prepared is shown at the next refresh.
 		fillTimeStamp(&inOutputTime, deadline + period, period, 1.0);
 		CVOptionFlags flagsOut = 0;
+#if defined(__ppc__)
+		NSAutoreleasePool* pool = [[NSAutoreleasePool alloc] init];
+		if (callback)
+			callback(link, &inNow, &inOutputTime, 0, &flagsOut, userInfo);
+		[pool drain];
+#else
 		@autoreleasepool
 		{
 			if (handler)
@@ -228,8 +268,11 @@ static void* linkThread(void* arg)
 			else if (callback)
 				callback(link, &inNow, &inOutputTime, 0, &flagsOut, userInfo);
 		}
+#endif
+#if defined(__BLOCKS__) && __BLOCKS__
 		if (handler)
 			Block_release(handler);
+#endif
 
 		pthread_mutex_lock(&state->lock);
 		state->inCallback = false;
@@ -319,6 +362,22 @@ static void setPeriod(CVDisplayLinkRef link)
 	pthread_mutex_unlock(&link->state->lock);
 }
 
+// QUIRK: kCGNullDirectDisplay is accepted wherever a link takes a display:
+// CVDisplayLinkCreateWithCGDisplay, CVDisplayLinkCreateWithCGDisplays (also
+// as one entry of several, where it becomes the current display as the first
+// entry) and CVDisplayLinkSetCurrentCGDisplay (even on a link created for
+// other displays). Such a link reports display 0 and runs at a fixed rate.
+// The documentation does not cover it. Evidence: black-box observation, tier
+// 2: on macOS 10.14.4 (x86_64) the link runs at 60 Hz (nominal period
+// 1000/60000), on macOS 26.7.3 at 30 Hz; we follow 10.14 (the default rate).
+// WebKit's display refresh monitor relies on it: it creates a link for
+// display 0 while its view's window has not been on screen.
+// Test: tests/src/cvdisplaylink_null_display.c
+static bool isNullDisplay(CGDirectDisplayID display)
+{
+	return display == kCGNullDirectDisplay;
+}
+
 static CVReturn createLink(const CGDirectDisplayID* displays, CFIndex count, CVDisplayLinkRef* displayLinkOut)
 {
 	CFIndex extra = sizeof(struct __CVDisplayLink) - sizeof(CFRuntimeBase);
@@ -356,11 +415,6 @@ CVReturn CVDisplayLinkCreateWithCGDisplays(
 	*displayLinkOut = NULL;
 	if (!displayArray || count <= 0)
 		return kCVReturnInvalidArgument;
-	for (CFIndex i = 0; i < count; i++)
-	{
-		if (displayArray[i] == kCGNullDirectDisplay)
-			return kCVReturnInvalidDisplay;
-	}
 	return createLink(displayArray, count, displayLinkOut);
 }
 
@@ -371,8 +425,6 @@ CVReturn CVDisplayLinkCreateWithCGDisplay(
 	if (!displayLinkOut)
 		return kCVReturnInvalidArgument;
 	*displayLinkOut = NULL;
-	if (displayID == kCGNullDirectDisplay)
-		return kCVReturnInvalidDisplay;
 	return createLink(&displayID, 1, displayLinkOut);
 }
 
@@ -435,11 +487,9 @@ CVReturn CVDisplayLinkSetCurrentCGDisplay(CVDisplayLinkRef CV_NONNULL displayLin
 {
 	if (!isValidLink(displayLink))
 		return kCVReturnInvalidArgument;
-	if (displayID == kCGNullDirectDisplay)
-		return kCVReturnInvalidDisplay;
 
-	// A link created for some displays only follows those.
-	if (displayLink->displayCount > 0)
+	// A link created for some displays only follows those, and the null display (see isNullDisplay).
+	if (displayLink->displayCount > 0 && !isNullDisplay(displayID))
 	{
 		CFIndex i;
 		for (i = 0; i < displayLink->displayCount; i++)
@@ -458,6 +508,18 @@ CVReturn CVDisplayLinkSetCurrentCGDisplay(CVDisplayLinkRef CV_NONNULL displayLin
 
 CVReturn CVDisplayLinkSetCurrentCGDisplayFromOpenGLContext(CVDisplayLinkRef displayLink, CGLContextObj cglContext, CGLPixelFormatObj cglPixelFormat)
 {
+#if defined(__ppc__)
+	if (!isValidLink(displayLink) || !cglContext || !cglPixelFormat)
+		return kCVReturnInvalidArgument;
+
+	GLint mask = 0;
+	if (CGLDescribePixelFormat(cglPixelFormat, 0, kCGLPFADisplayMask, &mask) != kCGLNoError)
+		return kCVReturnError;
+	CGDirectDisplayID displayID = CGOpenGLDisplayMaskToDisplayID((CGOpenGLDisplayMask) mask);
+	if (displayID == kCGNullDirectDisplay)
+		return kCVReturnInvalidDisplay;
+	return CVDisplayLinkSetCurrentCGDisplay(displayLink, displayID);
+#else
 	if (!isValidLink(displayLink) || !cglContext)
 		return kCVReturnInvalidArgument;
 
@@ -467,7 +529,7 @@ CVReturn CVDisplayLinkSetCurrentCGDisplayFromOpenGLContext(CVDisplayLinkRef disp
 
 	for (NSWindow* window in windowArray)
 	{
-		CGWindow* cgw = [window platformWindow];
+		CGWindow* cgw = [window _platformWindow];
 		CGLContextObj ctxt = (CGLContextObj)[cgw cglContext];
 		if (ctxt == cglContext)
 		{
@@ -481,6 +543,7 @@ CVReturn CVDisplayLinkSetCurrentCGDisplayFromOpenGLContext(CVDisplayLinkRef disp
 	}
 
 	return kCVReturnError;
+#endif
 }
 
 CGDirectDisplayID CVDisplayLinkGetCurrentCGDisplay(CVDisplayLinkRef CV_NONNULL displayLink)
@@ -497,16 +560,21 @@ CVReturn CVDisplayLinkSetOutputCallback(CVDisplayLinkRef displayLink, CVDisplayL
 
 	LinkState* state = displayLink->state;
 	pthread_mutex_lock(&state->lock);
+#if defined(__BLOCKS__) && __BLOCKS__
 	CVDisplayLinkOutputHandler old = state->handler;
 	state->handler = NULL;
+#endif
 	state->callback = callback;
 	state->userInfo = userInfo;
 	pthread_mutex_unlock(&state->lock);
+#if defined(__BLOCKS__) && __BLOCKS__
 	if (old)
 		Block_release(old);
+#endif
 	return kCVReturnSuccess;
 }
 
+#if defined(__BLOCKS__) && __BLOCKS__
 CVReturn CVDisplayLinkSetOutputHandler(CVDisplayLinkRef displayLink, CVDisplayLinkOutputHandler handler)
 {
 	if (!isValidLink(displayLink) || !handler)
@@ -524,6 +592,7 @@ CVReturn CVDisplayLinkSetOutputHandler(CVDisplayLinkRef displayLink, CVDisplayLi
 		Block_release(old);
 	return kCVReturnSuccess;
 }
+#endif
 
 CVReturn CVDisplayLinkStart(CVDisplayLinkRef displayLink)
 {

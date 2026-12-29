@@ -30,7 +30,7 @@ enum classic_status {
 	CLASSIC_ERR_HOST,     /* the host could not map a region, or mapped one that is unaligned or above 4 GiB */
 	CLASSIC_ERR_TABLE,    /* the generated tables lack an entry the builder needs, or disagree on its size */
 	CLASSIC_ERR_RESOURCE, /* a CODE 0, SIZE or cfrg resource that is too short or whose fields contradict each other */
-	CLASSIC_ERR_NO_CODE,  /* no CODE 0: with no cfrg 0 either, not a classic application; a CFM-68K one needs it for its A5 world sizes */
+	CLASSIC_ERR_NO_CODE,  /* no CODE 0 for an image builder caller; the launcher supplies an internal one for a DRVR-only desk host */
 	CLASSIC_ERR_PPC,      /* the application has a PowerPC fragment: LaunchCFMApp runs it, not this builder */
 	CLASSIC_ERR_MODEL,    /* the application needs a newer CPU model than the one configured */
 	CLASSIC_ERR_UNSUPPORTED,  /* something this layer does not do: a CFM-68K segment reaching the unpatched _LoadSeg, a _HWPriv selector it does not serve */
@@ -60,6 +60,12 @@ struct classic_res {
 /* 512 KB: the partition of an application with no SIZE resource (Toolbox Essentials p. 2-30; GUESS C13). */
 #define CLASSIC_DEFAULT_PARTITION (512u * 1024)
 #define CLASSIC_DEFAULT_STACK (1024u * 1024)  /* GUESS C14 */
+/* The address space an application's zone has above its partition, for SetApplLimit (GUESS Z7) */
+#define CLASSIC_ZONE_HEADROOM (1024u * 1024u)
+/* The part of the stack that SetApplLimit cannot give to a zone under it: the stack of a Mac Plus (Toolbox Essentials p. 2-32) */
+#define CLASSIC_STACK_KEPT 0x2000u
+/* the end of the memory of a 32-bit application's zone: the RAM of the Macs of its time was below 2 GiB (classic_launch.c) */
+#define CLASSIC_RAM_LIMIT (1ull << 31)
 
 struct classic_options {
 	enum classic_model model;
@@ -71,6 +77,8 @@ struct classic_options {
 	const struct classic_res *res;
 	/* DARLING_M68K_ADDRESSING as given (NULL if unset): "24" or "32", an override of the addressing mode rule (classic_addressing.h) */
 	const char *addressing;
+	/* the application file's data fork is a PowerPC container (classic_addressing_carries_powerpc): it runs with 32-bit addressing */
+	int carries_powerpc;
 };
 
 /* The runtime an application is for, from its cfrg 0 (Mac OS Runtime Architectures, chapter 1) and CODE resources. */
@@ -78,6 +86,7 @@ enum classic_kind {
 	CLASSIC_KIND_PPC,     /* a cfrg with a PowerPC fragment, fat ones included: LaunchCFMApp */
 	CLASSIC_KIND_CFM68K,  /* a cfrg with only 68k fragments */
 	CLASSIC_KIND_CODE,    /* no cfrg member of either architecture: CODE 0 and the jump table */
+	CLASSIC_KIND_DESK,    /* one or more DRVR resources, run by the built-in desk-accessory host */
 };
 
 /* Reads only the kind of the application; CLASSIC_ERR_RESOURCE if its cfrg 0 is malformed. */
@@ -92,6 +101,8 @@ enum classic_status classic_kind(const struct classic_res *res, enum classic_kin
 #define CLASSIC_TOOLBOX_TABLE 0xE00u   /* 1024 longs, indexed by the low 10 bits of a Toolbox trap word */
 #define CLASSIC_TOOLBOX_SLOTS 1024u
 
+#define CLASSIC_SPARE_SIZE 0x10000u
+
 struct classic_region {
 	uint8_t *host;
 	uint32_t address, length;
@@ -103,7 +114,7 @@ struct classic_region {
    for every OS and Toolbox trap slot that exists, in table order, and then CLASSIC_IMPORT_STUBS stubs of kind IMPORT (index n: the
    n-th of enum classic_mm_import), the routines that a CFM-68K program imports by name and the engine serves (classic_mm.h). */
 enum classic_stub_kind { CLASSIC_STUB_RETURN, CLASSIC_STUB_VECTOR, CLASSIC_STUB_OS, CLASSIC_STUB_TOOLBOX, CLASSIC_STUB_IMPORT };
-enum { CLASSIC_IMPORT_STUBS = 45 };  /* the 4 of InterfaceLib, the 30 of AppearanceLib and the 11 of NavigationLib (classic_mm.h); classic_run.c asserts it */
+enum { CLASSIC_IMPORT_STUBS = 46 };  /* the 5 of InterfaceLib, the 30 of AppearanceLib and the 11 of NavigationLib (classic_mm.h); classic_run.c asserts it */
 
 /* The status of a trap in trap-status.tsv (the generator's enum, which traps.c asserts equal). */
 enum classic_trap_status {
@@ -134,11 +145,15 @@ struct classic_image {
 	   the Darling identity block ROMBase points at, then nstubs stubs of one ILLEGAL word each, stub n at
 	   native_base + 2 * n. The engine is created with native_base and nstubs. */
 	struct classic_region support;
+	struct classic_region spare;  /* CLASSIC_SPARE_SIZE zero-filled bytes whose address is the long at address 0 (classic_traps.c) */
 	uint32_t dispatcher, native_base, nstubs;
 	uint32_t import_first;       /* the id of the first import stub: the stub of import n is import_first + n */
 	struct classic_stub *stubs;  /* nstubs entries, host-side; freed by classic_image_free */
 	struct classic_region world;  /* the A5 world: the globals below A5, the application parameters and jump table above */
 	struct classic_region stack;
+	/* The room of the application heap, directly under the stack: the partition, page rounded, then CLASSIC_ZONE_HEADROOM. ApplLimit is
+	   the end of the partition part. Empty when the three regions did not fit below the zone's limit together (classic_world.c). */
+	struct classic_region heap;
 	struct classic_region app_files;  /* the Finder information of an empty list of files, mapped by classic_segload_init */
 	struct classic_region sound;  /* the sound buffers of the Sound Driver: the alternate one, then the main one at the end (classic_lowmem_sound_buffers) */
 	struct classic_region extra[CLASSIC_IMAGE_EXTRA];  /* the stacks of the threads that run 68k routines the Toolbox calls back (classic_image_add_region) */

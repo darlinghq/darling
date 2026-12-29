@@ -13,6 +13,7 @@ generate_sdk_framework(CoreAudioKit
 )
 
 add_framework(CoreAudioKit
+    IOSSUPPORT_ALIAS
     FAT
     CURRENT_VERSION
     VERSION ${FRAMEWORK_VERSION}

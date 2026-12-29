@@ -1,0 +1,4 @@
+module MapsIntelligenceShim {
+	header "MapsIntelligenceShim.h"
+	export *
+}

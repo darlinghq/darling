@@ -123,10 +123,26 @@ int launcherServerRunsInMode(int procfd, enum launcher_mode mode,
 	if (mode != LAUNCHER_MODE_ROOTLESS && mode != LAUNCHER_MODE_NONROOT)
 		return 1;
 
-	if (fstatat(procfd, "ns/user", &serverUserNs, 0) != 0 || fstatat(procfd, "ns/mnt", &serverMntNs, 0) != 0)
-		return -1;
-	sameUser = sameFile(&serverUserNs, userNs);
-	sameMnt = sameFile(&serverMntNs, mntNs);
+	if (userNs != NULL)
+	{
+		if (fstatat(procfd, "ns/user", &serverUserNs, 0) != 0)
+			return -1;
+		sameUser = sameFile(&serverUserNs, userNs);
+	}
+	else
+	{
+		sameUser = true;
+	}
+	if (mntNs != NULL)
+	{
+		if (fstatat(procfd, "ns/mnt", &serverMntNs, 0) != 0)
+			return -1;
+		sameMnt = sameFile(&serverMntNs, mntNs);
+	}
+	else
+	{
+		sameMnt = true;
+	}
 
 	if (mode == LAUNCHER_MODE_ROOTLESS)
 		return sameUser ? 0 : 1;
@@ -388,10 +404,18 @@ static int findServer(const char* procPath, bool (*matches)(const char*, size_t,
 	struct dirent* entry;
 	int result = 0;
 
+	bool hasNs = true;
+
 	*serverPid = 0;
-	if (stat(serverPath, &serverExe) != 0 || stat("/proc/self/ns/user", &userNs) != 0
-		|| stat("/proc/self/ns/mnt", &mntNs) != 0)
+	if (stat(serverPath, &serverExe) != 0)
 		return -1;
+	if (stat("/proc/self/ns/user", &userNs) != 0 || stat("/proc/self/ns/mnt", &mntNs) != 0)
+	{
+		if (errno == ENOENT || errno == EACCES || errno == EPERM)
+			hasNs = false;
+		else
+			return -1;
+	}
 
 	procfd = open(procPath, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
 	if (procfd < 0)
@@ -539,7 +563,20 @@ static int findServer(const char* procPath, bool (*matches)(const char*, size_t,
 
 		// Recheck the pinned process after reading cmdline. A vanished process
 		// is not a live server; a changed executable cannot be trusted.
-		check = launcherOpenServerMountNs(processfd, &serverExe, &userNs, &mntNs, &nsfd);
+		if (hasNs)
+		{
+			check = launcherOpenServerMountNs(processfd, &serverExe, &userNs, &mntNs, &nsfd);
+		}
+		else
+		{
+			struct stat recheckExe;
+			if (fstatat(processfd, "exe", &recheckExe, 0) != 0)
+				check = lookupFailure();
+			else if (!sameFile(&recheckExe, &serverExe))
+				check = LAUNCHER_SERVER_WRONG_EXE;
+			else
+				check = LAUNCHER_SERVER_OK;
+		}
 		if (nsfd >= 0)
 			close(nsfd);
 		close(processfd);
@@ -780,10 +817,13 @@ static int isOrphan(int processfd, const struct stat* mldr, const struct stat* m
 		return errno == EMFILE || errno == ENFILE || errno == ENOMEM ? -1 : 0;
 	if (!sameFile(&st, mldr))
 		return 0;
-	if (fstatat(processfd, "ns/mnt", &st, 0) != 0)
-		return notReadable();
-	if (!sameFile(&st, mntNs))
-		return 0;
+	if (mntNs != NULL)
+	{
+		if (fstatat(processfd, "ns/mnt", &st, 0) != 0)
+			return notReadable();
+		if (!sameFile(&st, mntNs))
+			return 0;
+	}
 	if (!readProcFile(processfd, "status", 8192, &data, &length))
 		return notReadable();
 	matches = launcherServerStatusRealUid(data, length, &realUid) && realUid == uid;
@@ -954,8 +994,17 @@ int launcherFindOrphans(const char* procPath, const char* prefix, uid_t uid, con
 		errno = ENAMETOOLONG;
 		return -1;
 	}
-	if (stat(mldrPath, &mldr) != 0 || stat("/proc/self/ns/mnt", &mntNs) != 0
-		|| (procDir = opendir(procPath)) == NULL)
+	const struct stat* mntNsPtr = &mntNs;
+	if (stat(mldrPath, &mldr) != 0)
+		return -1;
+	if (stat("/proc/self/ns/mnt", &mntNs) != 0)
+	{
+		if (errno == ENOENT || errno == EACCES || errno == EPERM)
+			mntNsPtr = NULL;
+		else
+			return -1;
+	}
+	if ((procDir = opendir(procPath)) == NULL)
 		return -1;
 
 	while (openHandle == NULL || count < max)
@@ -980,9 +1029,9 @@ int launcherFindOrphans(const char* procPath, const char* prefix, uid_t uid, con
 			break;
 		}
 		// only a process that looks like a leftover is pinned
-		found = isOrphan(processfd, &mldr, &mntNs, uid, socketPath);
+		found = isOrphan(processfd, &mldr, mntNsPtr, uid, socketPath);
 		if (found == 1 && openHandle != NULL)
-			found = pinOrphan(processfd, candidate, &mldr, &mntNs, uid, socketPath, openHandle,
+			found = pinOrphan(processfd, candidate, &mldr, mntNsPtr, uid, socketPath, openHandle,
 				&handles[count]);
 		if (found < 0)
 			error = errno;

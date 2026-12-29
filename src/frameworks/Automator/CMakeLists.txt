@@ -295,6 +295,7 @@ add_framework(Automator
         src/_AMMailMailAttachment.m
         src/AMPopUpButton.m
         src/AMVariablesRegistry.m
+        src/AMVariablesViewController.m
         src/AMLocalRunnerController.m
         src/AMVariablesEditorView.m
         src/AMVariable.m

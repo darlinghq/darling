@@ -53,6 +53,13 @@ LSNotificationID _LSScheduleNotificationOnQueueWithBlock(uint64_t options, dispa
 	return 0;
 }
 
+// Presence stub: signature unknown, nothing is ever delivered, and the caller cannot tell that from the 0,
+// which it may read as success (X75d saw 0 for the block variant's accepted order). The 0 is a GUESS here.
+long _LSScheduleNotificationFunctionOnQueue_f(void)
+{
+	return 0;
+}
+
 OSStatus _LSModifyNotification(LSNotificationID notification, uint64_t options)
 {
 	return paramErr;
@@ -80,4 +87,26 @@ OSStatus _LSUnregisterURL(CFURLRef url)
 	if (scheme)
 		CFRelease(scheme);
 	return isFile ? kLSApplicationNotFoundErr : paramErr;
+}
+
+// Observed on macOS 26 (in6-probe9-20261226, p-print-ls): call(NULL, NULL) -> paramErr (-50).
+// Parameter types/order/arity, single-NULL checks, and non-NULL kLSUnknownErr are inferred/unprobed.
+OSStatus _LSSetDefaultSchemeHandlerURL(CFStringRef scheme, CFURLRef appURL)
+{
+	if (!scheme || !appURL)
+		return paramErr;
+	return kLSUnknownErr;
+}
+
+// Observed on macOS 26 (in6-probe9-20261226, p-print-ls): call(0, 0, NULL, 0, NULL) -> paramErr (-50).
+// 5-arg layout inferred from _LSSetWeakBindingURLForType (which returns kLSUnknownErr unconditionally);
+// single-NULL checks and non-NULL kLSUnknownErr are unprobed.
+OSStatus _LSSetWeakBindingURLForUTI(LSSessionID sessionID, int unknown, CFStringRef uti, LSRolesMask roles, CFURLRef appURL)
+{
+	(void)sessionID;
+	(void)unknown;
+	(void)roles;
+	if (!uti || !appURL)
+		return paramErr;
+	return kLSUnknownErr;
 }

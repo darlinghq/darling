@@ -28,8 +28,7 @@
 #include <HIToolbox/Events.h>
 #include <HIToolbox/MacWindows.h>
 #include <HIToolbox/HIGeometry.h>
-#include <CarbonCore/MacMemory.h>
-#include <CarbonCore/Files.h>
+#include <CoreServices/CoreServices.h>
 #include <QD/QD.h>
 
 #ifdef __cplusplus
@@ -195,6 +194,7 @@ enum {
 	kTXNChangeStyleAction = 7
 };
 
+typedef struct TXNLongRect { SInt32 top, left, bottom, right; } TXNLongRect;
 typedef struct TXNMargins {
 	SInt16 topMargin;
 	SInt16 leftMargin;
@@ -272,6 +272,7 @@ void TXNSetFrameBounds(TXNObject iTXNObject, SInt32 iTop, SInt32 iLeft, SInt32 i
 void TXNResizeFrame(TXNObject iTXNObject, UInt32 iWidth, UInt32 iHeight, TXNFrameID iTXNFrameID);
 void TXNGetViewRect(TXNObject iTXNObject, Rect* oViewRect);
 void TXNSetViewRect(TXNObject iTXNObject, const Rect* iViewRect);
+void TXNSetRectBounds(TXNObject iTXNObject, const Rect* iViewRect, const TXNLongRect* iDestinationRect, Boolean iUpdate);
 
 OSStatus TXNSetData(TXNObject iTXNObject, TXNDataType iDataType, const void* iDataPtr, ByteCount iDataSize,
 	TXNOffset iStartOffset, TXNOffset iEndOffset);
@@ -295,6 +296,33 @@ void TXNIdle(TXNObject iTXNObject);
 UInt32 TXNGetSleepTicks(TXNObject iTXNObject);
 void TXNUpdate(TXNObject iTXNObject);
 void TXNDraw(TXNObject iTXNObject, GWorldPtr iDrawPort);
+
+typedef OptionBits TXNTextBoxOptions;
+enum
+{
+	kTXNSetFlushnessMask = 1 << 0,
+	kTXNSetJustificationMask = 1 << 1,
+	kTXNUseFontFallBackMask = 1 << 2,
+	kTXNRotateTextMask = 1 << 3,
+	kTXNUseVerticalTextMask = 1 << 4,
+	kTXNDontUpdateBoxRectMask = 1 << 5,
+	kTXNDontDrawTextMask = 1 << 6,
+	kTXNUseCGContextRefMask = 1 << 7,
+	kTXNDontWrapTextMask = 1 << 9
+};
+
+struct TXNTextBoxOptionsData
+{
+	TXNTextBoxOptions optionTags;
+	Fract flushness;
+	Fract justification;
+	Fixed rotation;
+	void* options;
+};
+typedef struct TXNTextBoxOptionsData TXNTextBoxOptionsData;
+
+struct OpaqueATSUStyle;
+OSStatus TXNDrawCFStringTextBox(CFStringRef iText, Rect* ioBox, struct OpaqueATSUStyle* iStyle, const TXNTextBoxOptionsData* iOptions);
 void TXNForceUpdate(TXNObject iTXNObject);
 void TXNZoomWindow(TXNObject iTXNObject, SInt16 iPart);
 void TXNGrowWindow(TXNObject iTXNObject, const EventRecord* iEvent);

@@ -538,6 +538,35 @@ int main(void)
 		[root addSublayer: layer];
 		run("the border is drawn over the sublayers", root, expectBorder);
 	}
+	// A border thinner than a pixel is visible along all four edges.
+	{
+		CALayer *root = rootLayer();
+		CALayer *layer = filled(CGRectMake(100, 100, 100, 60), GREEN);
+		CGColorRef blue = color(BLUE);
+		layer.cornerRadius = 12;
+		layer.borderColor = blue;
+		CGColorRelease(blue);
+		layer.borderWidth = 0.5;
+		[root addSublayer: layer];
+		if (rendererOnly("hairline border")) {
+			draw(root);
+			const int at[4][2] = { {150, 100}, {150, 159}, {100, 130}, {199, 130} };
+			BOOL ok = YES;
+			for (int i = 0; i < 4; i++) {
+				const uint8_t *p = pixels + (at[i][1] * SIZE + at[i][0]) * 4;
+				if (p[2] < 60 || p[1] > 200) {
+					ok = NO;
+					printf("NOTE: (%d,%d) is %d %d %d %d\n", at[i][0], at[i][1], p[0], p[1], p[2], p[3]);
+				}
+			}
+			if (ok)
+				printf("PASS: hairline border on all edges\n");
+			else {
+				failures++;
+				printf("FAIL: hairline border on all edges\n");
+			}
+		}
+	}
 	curveCases();
 
 	// 7. maskedCorners selects the rounded corners (default: all four).

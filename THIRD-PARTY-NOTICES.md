@@ -202,6 +202,20 @@ The original file headers and Apache License 2.0 with Runtime Library Exception 
   `MachPort.swift`. The source checkout retains its original notices and the build installs
   `LICENSE.txt` under `share/licenses/darling-swift-system`.
 
+## swift-protobuf, swift-collections and swift-async-algorithms, `src/external` (submodules)
+
+- Source: <https://github.com/apple/swift-protobuf>, tag `1.33.3`, commit
+  `c169a5744230951031770e27e475ff6eefe51f9d`; <https://github.com/apple/swift-collections>, tag `1.3.0`, commit
+  `7b847a3b7008b2dc2f47ca3110d8c782fb2e5c7e`; <https://github.com/apple/swift-async-algorithms>, tag `1.0.4`, commit
+  `042e1c4d9d19748c9c228f8d4ebc97bb1e339b0b`.
+- Copyright (c) Apple Inc. and the authors of each project. Apache License 2.0 with Runtime Library Exception
+  (`LICENSE.txt` in each).
+- Built as the private frameworks `InternalSwiftProtobuf`, `CollectionsInternal` and `AsyncAlgorithmsInternal` by
+  darling-swift. The build changes copies of some sources, as the `PROVENANCE.md` of each overlay says. The source
+  checkouts retain their original notices and the build installs each `LICENSE.txt` under
+  `share/licenses/darling-swift-protobuf`, `share/licenses/darling-swift-collections` and
+  `share/licenses/darling-swift-async-algorithms`.
+
 ## SwiftUI sources, `src/external/OpenSwiftUI` and its companions (submodules)
 
 Not part of this repository's own files; listed here because `SwiftUI.framework` is built from them
@@ -281,3 +295,79 @@ organisation: `main` is the upstream history, `master` is upstream plus Darling'
 - Its submodule `gcem` (<https://github.com/kthohr/gcem>, Apache License 2.0), a header-only library,
   is compiled into it.
 
+
+## astc-encoder, `src/external/astc-encoder` (submodule)
+
+- Copyright 2011-2026 Arm Limited.
+- Source: <https://github.com/ARM-software/astc-encoder>, release 5.7.1, unmodified.
+- Licence: Apache License 2.0 (`src/external/astc-encoder/LICENSE.txt`).
+- Use: the codec part of it (`Source/astcenc_*.cpp`, not the command line tool) is built into
+  `/usr/lib/libate.dylib` by `src/libate`, which compresses ASTC with it and decompresses HDR ASTC.
+
+
+## libjxl, highway and skcms, `src/external/libjxl`, `src/external/highway`, `src/external/skcms` (submodules)
+
+- libjxl: Copyright (c) the JPEG XL Project Authors. <https://github.com/libjxl/libjxl> v0.13.0, commit
+  5a7da83447212fe4900fc29ce97430b881caa67e, no source file modified; the submodule commit
+  0a5aa24e343dc8666483394295b05549dd53ce86 only drops its nested submodules. BSD 3-clause (`LICENSE`), with an
+  additional patent grant (`PATENTS`).
+- highway: Copyright (c) The Highway Project Authors. <https://github.com/google/highway> commit
+  457c891775a7397bdb0376bb1031e6e027af1c48 (the one libjxl v0.13.0 pins), unmodified. Dual-licensed Apache 2.0 and
+  BSD 3-clause by its README; used under the BSD 3-clause terms (`LICENSE-BSD3`). Its source file headers name
+  Apache 2.0 (`LICENSE`).
+- skcms: Copyright (c) 2018 Google Inc. <https://github.com/google/skcms> commit
+  96d9171c94b937a1b5f0293de7309ac16311b722 (the one libjxl v0.13.0 pins), unmodified. BSD 3-clause (`LICENSE`).
+- brotli, `src/external/brotli`: Copyright (c) 2009, 2010, 2013-2016 by the Brotli Authors. MIT licence
+  (`src/external/brotli/LICENSE`).
+- The submodules come from <https://github.com/darlinghq/darling-libjxl>, <https://github.com/darlinghq/darling-highway>
+  and <https://github.com/darlinghq/darling-skcms> (branch `darling-v0.13.0` in each).
+- Use: `src/private-frameworks/AppleJPEGXL` builds them into
+  `/System/Library/PrivateFrameworks/AppleJPEGXL.framework` (x86_64 and arm64).
+
+## QR Code generator library, `src/frameworks/CoreImage/third_party/qrcodegen`
+
+- Copyright (c) Project Nayuki.
+- Source: <https://github.com/nayuki/QR-Code-generator>, tag v1.8.0, commit
+  720f62bddb7226106071d4728c292cb1df519ceb; `c/qrcodegen.c` and `c/qrcodegen.h`, unmodified.
+- Licence: MIT, in the header of both files.
+- Use: compiled into CoreImage for `CIQRCodeGenerator`.
+
+## Inter, `src/fonts/inter`
+
+- Copyright (c) 2016 The Inter Project Authors.
+- Source: <https://github.com/rsms/inter>, release 4.1,
+  <https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip> (SHA-256
+  `9883fdd4a49d4fb66bd8177ba6625ef9a64aa45899767dde3d36aa425756b11e`); `InterVariable.ttf`
+  (`4989b125924991b90d05b2d16e0e388c48f7d5bb8b30539bbf9c755278d0ccaf`), `InterVariable-Italic.ttf`
+  (`d6f1f6a172d9e588438db9f986fd5cfad7b30f644374080a8a9d4d91e344586f`) and `LICENSE.txt`, all unmodified.
+- Licence: SIL Open Font License 1.1 (`src/fonts/inter/LICENSE.txt`, installed next to the fonts).
+- Use: installed to `/usr/share/darling/fonts/Inter`, where Onyx2D opens it as the system font.
+
+## HarfBuzz, `src/external/harfbuzz` (submodule)
+
+- Source: <https://github.com/harfbuzz/harfbuzz>, release 15.2.0, through the <https://github.com/darlinghq/darling-harfbuzz>
+  fork, whose `darling` branch adds only the build files in `darling/`.
+- Licence: the "Old MIT" licence (`src/external/harfbuzz/COPYING`); individual files carry their copyright notices.
+- Use: built as a static library with hidden symbols, to be linked into CoreText for text shaping.
+  The tests run the shaping cases and fonts in `test/shape/data/in-house`, which are not installed.
+
+## Moira, `src/external/moira` (submodule)
+
+- Copyright (c) 2019 - 2026 Dirk W. Hoffmann
+- Source: <https://github.com/darlinghq/darling-moira>, commit `6f8e7707b46fa531ae0b8e6783993e50bbc2d548`: the `Moira`
+  directory and `LICENSE` of <https://github.com/dirkwhoffmann/Moira> commit `6fe859828f40`, unmodified, and a README.
+- Licence: MIT (`src/external/moira/Moira/LICENSE`).
+- `Moira/FPU/FpuEnv.cpp` follows Berkeley SoftFloat, Release 3e, by John R. Hauser, under the BSD 3-clause licence:
+  "Copyright 2011, 2012, 2013, 2014, 2015, 2016, 2018 The Regents of the University of California. All rights
+  reserved." The full notice is in that file and in `src/startup/mldr/emu/m68k/LICENSE-SoftFloat`.
+- Use: the 68k interpreter of the classic Mac OS layer, built as a static library into `libdarling-m68k.so`. The build
+  installs both licence texts under `usr/share/licenses/darling-moira`.
+
+## SLJIT, `src/external/sljit` (submodule)
+
+- Copyright Zoltan Herczeg.
+- Source: <https://github.com/zherczeg/sljit>, commit `763ae05ee8d75f6ba15aca28273fca5ffb5a31b1`, unmodified.
+- Licence: BSD 2-clause (`src/external/sljit/LICENSE`).
+- Use: the code generator of the 68k JIT. `sljit_src/sljitLir.c` and the files it includes are built into
+  `libdarling-m68k.so`, configured by `src/startup/mldr/emu/m68k/sljitConfigPre.h`, with hidden symbols. The build
+  installs the licence text under `usr/share/licenses/darling-sljit`.

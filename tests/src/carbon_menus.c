@@ -889,10 +889,35 @@ static void test_menu_colors(void)
 	CHECK_EQ(MenuChoice(), 0);
 }
 
+// QUIRK (Mac OS X 10.14.4): a title of five bytes, 1 and a handle, is an icon title: it is no text, and setting it leaves
+// the text of a menu as it was
+static void test_quirk_icon_title(void)
+{
+	Str255 title, text;
+	static const unsigned char icon[6] = { 5, 1, 0x80, 0xF0, 0xB0, 0xC3 };
+	MenuRef menu = NewMenu(5101, icon);
+	CFStringRef string = NULL;
+
+	CHECK(menu != NULL);
+	GetMenuTitle(menu, text);
+	CHECK_EQ(text[0], 0);
+	CHECK_EQ(CopyMenuTitleAsCFString(menu, &string), noErr);
+	CHECK(string && CFStringGetLength(string) == 0);
+	if (string)
+		CFRelease(string);
+	pstr(title, "Text");
+	SetMenuTitle(menu, title);
+	SetMenuTitle(menu, icon);
+	GetMenuTitle(menu, text);
+	CHECK(text[0] == 4 && memcmp(text + 1, "Text", 4) == 0);
+	DisposeMenu(menu);
+}
+
 static void test_classic_calls(void)
 {
 	test_menu_colors();
 	test_quirk_insert_menu_item_reverses_items();
+	test_quirk_icon_title();
 
 	Str255 title, text;
 	MenuRef menu;

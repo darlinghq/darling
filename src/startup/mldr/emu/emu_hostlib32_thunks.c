@@ -40,6 +40,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <string.h>
 
 extern const struct emu_hl_library emu_hl_lib_FreeType;
+extern const struct emu_hl_library emu_hl_lib_EGL;
 
 static int guest_args(const struct emu_i386_state* st, uint32_t* w, size_t n)
 {
@@ -348,10 +349,10 @@ static uint32_t guest_field_offset(const struct emu_hl_library* lib, const char*
 {
 	for (size_t i = 0; i < lib->ntypes; i++) {
 		const struct emu_hl_type* t = &lib->types[i];
-		if (t->kind != EMU_HL_STRUCT || strcmp(t->name, type) != 0)
+		if (t->kind != EMU_HL_STRUCT || strcmp(emu_hl_name(lib, t->name), type) != 0)
 			continue;
 		for (uint32_t f = 0; f < t->count; f++)
-			if (strcmp(lib->fields[t->first + f].name, field) == 0)
+			if (strcmp(emu_hl_name(lib, lib->fields[t->first + f].name), field) == 0)
 				return lib->fields[t->first + f].offset_bits[emu_hostlib32_guest_abi()] / 8;
 	}
 	return UINT32_MAX;
@@ -370,7 +371,7 @@ static int jpeg_create(struct emu_i386_state* st, void* host_fn, const char* nam
 	const uint32_t data_at = guest_field_offset(lib, type, "client_data");
 	uint32_t size = 0;
 	for (size_t i = 0; i < lib->ntypes; i++)
-		if (lib->types[i].kind == EMU_HL_STRUCT && strcmp(lib->types[i].name, type) == 0)
+		if (lib->types[i].kind == EMU_HL_STRUCT && strcmp(emu_hl_name(lib, lib->types[i].name), type) == 0)
 			size = lib->types[i].size[emu_hostlib32_guest_abi()];
 	if (a[0] == 0 || size == 0 || err_at == UINT32_MAX || data_at == UINT32_MAX)
 		return -EINVAL;
@@ -396,6 +397,55 @@ static int thunk_jpeg_create_decompress(struct emu_i386_state* st, void* host_fn
 	return jpeg_create(st, host_fn, "jpeg_CreateDecompress", "struct jpeg_decompress_struct");
 }
 
+// EGL's device handles are pointers. One above 4 GiB is given a guest address that stands for it, which the functions
+// taking a device turn back into the handle.
+static uint32_t guest_egl_device(const void* device)
+{
+	return (uintptr_t)device < EMU_GUEST32_TOP ? (uint32_t)(uintptr_t)device
+		: emu_hostlib32_host_object(&emu_hl_lib_EGL, "DarlingEGLDevice", (void*)device);
+}
+
+// eglQueryDevicesEXT: an array of device handles
+static int thunk_egl_query_devices(struct emu_i386_state* st, void* host_fn)
+{
+	enum { kMaxDevices = 64 };
+	uint32_t a[3]; // max_devices, devices, num_devices
+	if (guest_args(st, a, 3) != 0)
+		return -EFAULT;
+	unsigned (*query)(int, void**, int*) = (unsigned (*)(int, void**, int*))host_fn;
+	void* devices[kMaxDevices];
+	int max = (int)a[0], count = 0;
+	if (a[1] != 0 && max > kMaxDevices)
+		max = kMaxDevices;
+	st->eax = query(max, a[1] != 0 ? devices : NULL, a[2] != 0 ? &count : NULL);
+	if (st->eax == 0 || a[2] == 0)
+		return 0;
+	for (int i = 0; a[1] != 0 && i < count && i < max; i++)
+		if (emu_hostlib32_write_u32(a[1] + 4u * (uint32_t)i, guest_egl_device(devices[i])) != 0)
+			return -EFAULT;
+	return emu_hostlib32_write_u32(a[2], (uint32_t)count);
+}
+
+// eglQueryDisplayAttribEXT: the value is an EGLAttrib, as wide as a pointer, and for EGL_DEVICE_EXT it is one, a device
+// handle.
+static int thunk_egl_query_display_attrib(struct emu_i386_state* st, void* host_fn)
+{
+	enum { kDeviceAttrib = 0x322C };   // EGL_DEVICE_EXT
+	uint32_t a[3];
+	if (guest_args(st, a, 3) != 0)
+		return -EFAULT;
+	unsigned (*query)(void*, int, intptr_t*) = (unsigned (*)(void*, int, intptr_t*))host_fn;
+	void* display = a[0] != 0 ? emu_hostlib32_host_of(&emu_hl_lib_EGL, a[0]) : NULL;
+	intptr_t value = 0;
+	st->eax = query(display, (int)a[1], a[2] != 0 ? &value : NULL);
+	if (st->eax == 0 || a[2] == 0)
+		return 0;
+	uint32_t guest_value = (uint32_t)value;
+	if (a[1] == kDeviceAttrib)
+		guest_value = guest_egl_device((void*)value);
+	return emu_hostlib32_write_u32(a[2], guest_value);
+}
+
 static const struct emu_dlsym32_thunk g_thunks[] = {
 	{ "FT_Get_Sfnt_Table", thunk_ft_get_sfnt_table, true },
 	{ "TIFFGetField", thunk_tiff_get_field, true },
@@ -404,6 +454,8 @@ static const struct emu_dlsym32_thunk g_thunks[] = {
 	{ "TIFFGetFieldDefaulted", thunk_tiff_get_field, true },
 	{ "TIFFSetWarningHandler", thunk_tiff_set_warning_handler, true },
 	{ "png_get_rows", thunk_png_get_rows, true },
+	{ "eglQueryDevicesEXT", thunk_egl_query_devices, true },
+	{ "eglQueryDisplayAttribEXT", thunk_egl_query_display_attrib, true },
 };
 
 extern const struct emu_dlsym32_thunk emu_hostlib32_x11_thunks[];

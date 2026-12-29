@@ -6,6 +6,7 @@
 // inherited from the parent: they went out on the descriptor number of the ended main thread's connection,
 // which a kqueue channel of the parent could have taken meanwhile, and the server then closed that channel.
 // Every port must still be reported by the kqueue after the forks.
+// Run it in Darling only: a native run on macOS 10.14.4 was followed by a kernel panic.
 #include <errno.h>
 #include <mach/mach.h>
 #include <pthread.h>
@@ -55,7 +56,8 @@ static void* worker(void* arg)
 		.id = 0x5eed5eedull,
 		.sched_pri = 31,
 	};
-	check(syscall(WORKLOOP_CTL_SYSCALL, WORKLOOP_CREATE, 0, &params, sizeof(params)) == 0,
+	// the options argument is 64 bits wide: an int would shift the arguments after it on i386
+	check(syscall(WORKLOOP_CTL_SYSCALL, WORKLOOP_CREATE, (uint64_t)0, &params, sizeof(params)) == 0,
 		"creating a workloop");
 
 	// Each watched port has a channel of its own, in the descriptor range that also holds the server

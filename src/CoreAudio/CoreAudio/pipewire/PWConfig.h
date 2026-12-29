@@ -17,6 +17,15 @@ the Free Software Foundation, either version 3 of the License, or
 #include <string>
 #include <vector>
 
+// i386 and ppc code reaches the client, a host library, through a bridge: it cannot use the
+// server's buffers, which lie above 4 GiB, and registers no callbacks, which would run on
+// threads of the host library.
+#if defined(__i386__) || defined(__ppc__)
+#define DARLING_PW_BRIDGED 1
+#else
+#define DARLING_PW_BRIDGED 0
+#endif
+
 // The stream objects of this backend live outside the range used for audio
 // objects. Their low 16 bits are the ID of the device that owns the stream.
 static const AudioObjectID kPWStreamObjectBase = 0x44570000u;
@@ -35,33 +44,38 @@ struct PWDeviceInfo
 	uint32_t nodeId = 0; // PipeWire global id, used as a stream target
 	std::string name;   // node description, for kAudioDevicePropertyDeviceNameCFString
 	std::string uid;    // opaque, stable for the lifetime of the process
+	std::string nodeName; // node.name, which the default.* metadata of the server uses
 	bool input = false;
 	bool isDefault = false;
 	uint32_t channels = 2;
 	uint32_t rate = 48000;
 };
 
-// Queries the server and replaces the known device list. IDs and UIDs are
-// assigned deterministically from the enumeration order. Returns false when no
-// server can be reached; the previous list is left alone in that case.
+// Queries the server and replaces the known device list. A node keeps its ID and UID for as
+// long as it exists; IDs are never reused, so a node that comes back is a new device. Returns
+// false when no server can be reached; the previous list is left alone in that case.
+// The functions of this header may be called from any thread.
 bool PWRefreshAudioDevices();
-const std::vector<PWDeviceInfo>& PWAudioDevices();
+std::vector<PWDeviceInfo> PWAudioDevices();
+// Drops the known devices, when the server is gone. There is no default device until it is
+// listed again.
+void PWForgetAudioDevices();
 // Looks up a server device. The role object IDs also resolve, to the current
-// default of that direction, so their streams and volume follow the server.
-const PWDeviceInfo* PWDeviceInfoForID(AudioObjectID deviceID);
+// default of that direction.
+bool PWDeviceInfoForID(AudioObjectID deviceID, PWDeviceInfo& out);
 
 // True for a stream object of this backend. When deviceID is not null, the
 // owning device's ID is stored there.
 bool PWIsStreamObject(AudioObjectID objectID, AudioObjectID* deviceID);
 
-// The UID strings of the role devices, or the UID of a discovered device. NULL
+// The UID strings of the role devices, or the UID of a discovered device. Empty
 // for an unknown object ID.
-const char* PWUIDForDevice(AudioObjectID deviceID);
+std::string PWUIDForDevice(AudioObjectID deviceID);
 // The object ID of a device with this UID, or kAudioObjectUnknown.
 AudioObjectID PWDeviceForUID(const char* uid);
 
-// The default devices returned by the HAL: the server's current defaults when
-// known, otherwise the role placeholders.
+// The default devices returned by the HAL: the server's current defaults, or the role
+// placeholders while the server's nodes have never been listed.
 AudioObjectID PWDefaultOutputDevice();
 AudioObjectID PWDefaultInputDevice();
 AudioObjectID PWSystemOutputDevice();

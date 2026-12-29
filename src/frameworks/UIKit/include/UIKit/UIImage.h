@@ -54,12 +54,21 @@ NS_ASSUME_NONNULL_BEGIN
 + (nullable UIImage *)imageWithCGImage:(nullable CGImageRef)image scale:(CGFloat)scale orientation:(UIImageOrientation)orientation;
 - (nullable instancetype)initWithCGImage:(nullable CGImageRef)image;
 - (nullable instancetype)initWithCGImage:(nullable CGImageRef)image scale:(CGFloat)scale orientation:(UIImageOrientation)orientation;
-@property(nonatomic, readonly) CGImageRef CGImage;
+@property(nonatomic, readonly, nullable) CGImageRef CGImage;
 @property(nonatomic, readonly) CGSize size;
 @property(nonatomic, readonly) CGFloat scale;
 @property(nonatomic, readonly) UIImageOrientation imageOrientation;
-- (instancetype)init NS_UNAVAILABLE;
-+ (instancetype)new NS_UNAVAILABLE;
 @end
-FOUNDATION_EXPORT NSData * _Nullable UIImagePNGRepresentation(UIImage * _Nullable image);
+@interface UIImage (UIKitCoreLoading)
++ (nullable UIImage *)imageNamed:(NSString *)name;
++ (nullable UIImage *)imageWithContentsOfFile:(NSString *)path;
++ (nullable UIImage *)imageWithData:(NSData *)data;
++ (nullable UIImage *)imageWithData:(NSData *)data scale:(CGFloat)scale;
+- (void)drawAtPoint:(CGPoint)point;
+- (void)drawInRect:(CGRect)rect;
+@end
+
+FOUNDATION_EXPORT NSData * _Nullable UIImagePNGRepresentation(UIImage * _Nullable image) NS_SWIFT_NAME(UIImage.pngData(self:));
+FOUNDATION_EXPORT NSData * _Nullable UIImageJPEGRepresentation(UIImage *image, CGFloat compressionQuality)
+    NS_SWIFT_NAME(UIImage.jpegData(self:compressionQuality:));
 NS_ASSUME_NONNULL_END

@@ -19,11 +19,12 @@ add_framework(SecurityHI
 
 	SOURCES
 		src/SecurityHI.c
+		src/URLAccess.c
 
 	DEPENDENCIES
 		system
 )
 
 if (DARLING_PPC)
-	darling_ppc_framework(SecurityHI PARENT Carbon SOURCES src/SecurityHI.c)
+	darling_ppc_framework(SecurityHI PARENT Carbon SOURCES src/SecurityHI.c src/URLAccess.c)
 endif ()

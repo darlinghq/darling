@@ -21,13 +21,24 @@
 #include <AVFAudio/AVAudioMixing.h>
 #include <AVFAudio/AVAudioNode.h>
 
-// The mixing properties (volume, pan and the 3D mixing properties) are stored on the node
-// and clamped to their documented ranges; there is no engine graph that uses them yet.
+@class AVAudioFile, AVAudioPCMBuffer, AVAudioTime;
+
+typedef NS_OPTIONS(NSUInteger, AVAudioPlayerNodeBufferOptions) {
+	AVAudioPlayerNodeBufferLoops = 1UL << 0,
+	AVAudioPlayerNodeBufferInterrupts = 1UL << 1,
+	AVAudioPlayerNodeBufferInterruptsAtLoop = 1UL << 2
+};
+
+// Plays float32 PCM buffers and audio files through an AVAudioEngine. The engine applies the volume; pan, rate
+// and the 3D mixing properties are stored and clamped to their documented ranges, but nothing
+// applies them yet.
+NS_ASSUME_NONNULL_BEGIN
+
 @interface AVAudioPlayerNode : AVAudioNode <AVAudioMixing>
 {
 @private
 	// Declared here because the 32-bit runtime has no ivars in the implementation block.
-	float _volume;
+	void *_private;
 	float _pan;
 	float _rate;
 	float _reverbBlend;
@@ -39,4 +50,20 @@
 	AVAudio3DPoint _position;
 }
 
+- (void)scheduleBuffer:(AVAudioPCMBuffer *)buffer completionHandler:(AVAudioNodeCompletionHandler __nullable)completionHandler;
+- (void)scheduleBuffer:(AVAudioPCMBuffer *)buffer atTime:(AVAudioTime * __nullable)when
+	options:(AVAudioPlayerNodeBufferOptions)options completionHandler:(AVAudioNodeCompletionHandler __nullable)completionHandler;
+- (void)scheduleFile:(AVAudioFile *)file atTime:(AVAudioTime * __nullable)when
+	completionHandler:(AVAudioNodeCompletionHandler __nullable)completionHandler;
+- (void)scheduleSegment:(AVAudioFile *)file startingFrame:(AVAudioFramePosition)startFrame
+	frameCount:(AVAudioFrameCount)numberFrames atTime:(AVAudioTime * __nullable)when
+	completionHandler:(AVAudioNodeCompletionHandler __nullable)completionHandler;
+- (void)play;
+- (void)pause;
+- (void)stop;
+
+@property (nonatomic, readonly, getter=isPlaying) BOOL playing;
+
 @end
+
+NS_ASSUME_NONNULL_END

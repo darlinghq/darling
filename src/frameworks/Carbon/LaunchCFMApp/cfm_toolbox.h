@@ -46,7 +46,19 @@ struct cfm_toolbox_source {
 
 /* The Carbon routines (C names) that the routines below ask struct cfm_toolbox_source for, so that a host binds them all at
    start instead of at the first call that needs one. A routine that asks for a name that is not here fails check_toolbox.c. */
-enum { CFM_TOOLBOX_CARBON_COUNT = 78 };
+/* The names of cfm_toolbox.c come first (BASE); each InterfaceLib package adds its own after them, in cfm_pkgN_carbon.inc. */
+enum {
+	CFM_TOOLBOX_CARBON_BASE_COUNT = 105,
+	CFM_TOOLBOX_CARBON_COUNT = CFM_TOOLBOX_CARBON_BASE_COUNT + sizeof (const char *const[]){
+#include "cfm_pkg1_carbon.inc"
+#include "cfm_pkg2_carbon.inc"
+#include "cfm_pkg3_carbon.inc"
+#include "cfm_pkg4_carbon.inc"
+#include "cfm_pkg5_carbon.inc"
+#include "cfm_pkg6_carbon.inc"
+#include "cfm_pkg7_carbon.inc"
+		0 } / sizeof (const char *) - 1
+};
 extern const char *const cfm_toolbox_carbon_names[CFM_TOOLBOX_CARBON_COUNT];
 
 /* The bridge routines. All have the signature of cfm_bridge_fn; the table is in cfm_bridge.c. */
@@ -110,6 +122,8 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_ppost_event);
 CFM_TOOLBOX_ROUTINE(cfm_tb_get_scrap);
 CFM_TOOLBOX_ROUTINE(cfm_tb_put_scrap);
 CFM_TOOLBOX_ROUTINE(cfm_tb_zero_scrap);
+CFM_TOOLBOX_ROUTINE(cfm_tb_info_scrap);
+CFM_TOOLBOX_ROUTINE(cfm_tb_system_task);
 
 /* The classic layer's environment for the calls of one bridge environment */
 struct classic_tb_env;
@@ -138,7 +152,9 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_return_zero);
 CFM_TOOLBOX_ROUTINE(cfm_tb_angle_from_slope);
 CFM_TOOLBOX_ROUTINE(cfm_tb_appletalk_no_driver);
 CFM_TOOLBOX_ROUTINE(cfm_tb_unimplemented);
+CFM_TOOLBOX_ROUTINE(cfm_tb_cm_get_tool_name);
 CFM_TOOLBOX_ROUTINE(cfm_tb_slot_out_of_bounds);
+CFM_TOOLBOX_ROUTINE(cfm_tb_slot_no_more_resources);
 CFM_TOOLBOX_ROUTINE(cfm_tb_delta_point);
 CFM_TOOLBOX_ROUTINE(cfm_tb_hm_get_help_menu_handle);
 CFM_TOOLBOX_ROUTINE(cfm_tb_di_bad_mount);
@@ -205,9 +221,34 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_open_wd);
 CFM_TOOLBOX_ROUTINE(cfm_tb_close_wd);
 CFM_TOOLBOX_ROUTINE(cfm_tb_get_vol);
 CFM_TOOLBOX_ROUTINE(cfm_tb_set_vol);
+CFM_TOOLBOX_ROUTINE(cfm_tb_free_mem);
+CFM_TOOLBOX_ROUTINE(cfm_tb_max_block);
+CFM_TOOLBOX_ROUTINE(cfm_tb_max_mem);
+CFM_TOOLBOX_ROUTINE(cfm_tb_purge_space);
+CFM_TOOLBOX_ROUTINE(cfm_tb_compact_mem);
+/* The preferred partition of the program's 'SIZE' resource and the Memory Manager's count of allocated bytes (cfm_classic_calls.c) */
+void cfm_tb_set_partition(uint32_t bytes, long (*in_use)(void));
 CFM_TOOLBOX_ROUTINE(cfm_tb_fs_open);
 CFM_TOOLBOX_ROUTINE(cfm_tb_fs_delete);
 CFM_TOOLBOX_ROUTINE(cfm_tb_create);
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_create);
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_fs_open);
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_fs_delete);
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_fs_rename);
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_get_finfo);
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_set_finfo);
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_set_flock);
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_rst_flock);
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_set_wtitle);
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_get_wtitle);
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_new_window);
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_new_c_window);
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_get_named_resource);
+CFM_TOOLBOX_ROUTINE(cfm_tb_pr_open);
+CFM_TOOLBOX_ROUTINE(cfm_tb_pr_nothing);
+CFM_TOOLBOX_ROUTINE(cfm_tb_pr_error);
+CFM_TOOLBOX_ROUTINE(cfm_tb_pr_set_error);
+CFM_TOOLBOX_ROUTINE(cfm_tb_pr_none);
 CFM_TOOLBOX_ROUTINE(cfm_tb_get_finfo);
 CFM_TOOLBOX_ROUTINE(cfm_tb_set_finfo);
 CFM_TOOLBOX_ROUTINE(cfm_tb_sf_get_file);

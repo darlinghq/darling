@@ -29,30 +29,6 @@ static void initme(void) {
     verbose = getenv("STUB_VERBOSE") != NULL;
 }
 
-void* DisposeURLNotifyUPP(void)
-{
-    if (verbose) puts("STUB: DisposeURLNotifyUPP called");
-    return NULL;
-}
-
-void* DisposeURLSystemEventUPP(void)
-{
-    if (verbose) puts("STUB: DisposeURLSystemEventUPP called");
-    return NULL;
-}
-
-void* InvokeURLNotifyUPP(void)
-{
-    if (verbose) puts("STUB: InvokeURLNotifyUPP called");
-    return NULL;
-}
-
-void* InvokeURLSystemEventUPP(void)
-{
-    if (verbose) puts("STUB: InvokeURLSystemEventUPP called");
-    return NULL;
-}
-
 void* KCAddAppleSharePassword(void)
 {
     if (verbose) puts("STUB: KCAddAppleSharePassword called");
@@ -98,18 +74,6 @@ void* KCCreateKeychain(void)
 void* KCUnlock(void)
 {
     if (verbose) puts("STUB: KCUnlock called");
-    return NULL;
-}
-
-void* NewURLNotifyUPP(void)
-{
-    if (verbose) puts("STUB: NewURLNotifyUPP called");
-    return NULL;
-}
-
-void* NewURLSystemEventUPP(void)
-{
-    if (verbose) puts("STUB: NewURLSystemEventUPP called");
     return NULL;
 }
 

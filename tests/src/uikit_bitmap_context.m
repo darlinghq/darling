@@ -43,7 +43,7 @@ int main(void)
         CHECK(red == 4 && blue == 44);
         UIImage *snapshot = image();
         CHECK(snapshot.scale == 2 && snapshot.size.width == 4 && snapshot.size.height == 3);
-        CHECK(png(snapshot) == nil);
+        CHECK([png(snapshot) length] > 8);
         begin(CGSizeMake(2, 1), NO, 1);
         CGContextRef inner = current();
         CHECK(inner != outer && CGBitmapContextGetAlphaInfo(inner) == kCGImageAlphaPremultipliedFirst);

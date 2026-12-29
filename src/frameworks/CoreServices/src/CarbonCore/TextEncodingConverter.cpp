@@ -21,6 +21,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <unicode/ucnv.h>
 #include <unicode/normalizer2.h>
 #include <CarbonCore/MacErrors.h>
+#include <CarbonCore/MacMemory.h>
 #include <ctype.h>
 #include <string.h>
 
@@ -33,9 +34,29 @@ struct OpaqueTECObjectRef
 	size_t bufferUsed;
 };
 
+// The Unicode bases name a version of the standard (kTextEncodingUnicodeV2_0 and its like); the converter is the same for all.
+// QUIRK: the bases accepted are not the ones of the constants alone: 0x101 (kTextEncodingUnicodeV1_1) is refused, and versions
+// past the headers' last are accepted. Observed on Mac OS X 10.14.4 (i386, tier 2): every base from 0x100 to 0x12F, as source
+// and destination. Test: tests/src/carbon_tec_unicode_versions.c
+static bool isUnicodeVersionBase(TextEncodingBase base)
+{
+	static const TextEncodingBase versions[] = { 0x100, 0x103, 0x104, 0x105, 0x106, 0x108, 0x10a, 0x10b, 0x10d, 0x10e,
+		0x110, 0x111, 0x112, 0x113, 0x114, 0x115 };
+
+	for (TextEncodingBase version : versions)
+	{
+		if (base == version)
+			return true;
+	}
+	return false;
+}
+
 static UConverter* createConverter(TextEncodingBase base, TextEncodingFormat format)
 {
 	UErrorCode error = U_ZERO_ERROR;
+
+	if (isUnicodeVersionBase(base))
+		base = kTextEncodingUnicodeDefault;
 
 	switch (base)
 	{
@@ -121,7 +142,7 @@ OSStatus TECCreateConverter(TECObjectRef *newEncodingConverter, TextEncoding inp
 	{
 		TECDisposeConverter(obj);
 		*newEncodingConverter = NULL;
-		return unimpErr;
+		return kTextUnsupportedEncodingErr;
 	}
 
 	unpackEncoding(outputEncoding, &base, &variant, &format);
@@ -131,7 +152,7 @@ OSStatus TECCreateConverter(TECObjectRef *newEncodingConverter, TextEncoding inp
 	{
 		TECDisposeConverter(obj);
 		*newEncodingConverter = NULL;
-		return unimpErr;
+		return kTextUnsupportedEncodingErr;
 	}
 
 	if (base == kTextEncodingUnicodeDefault)
@@ -258,6 +279,27 @@ OSStatus TECClearConverterContextInfo(TECObjectRef conv)
 		ucnv_reset(conv->inputConverter);
 	if (conv->outputConverter)
 		ucnv_reset(conv->outputConverter);
+	return noErr;
+}
+
+// A converter information structure in a new handle of the application heap, which the caller disposes of (Text Encoding
+// Conversion Manager Reference, TECGetInfo and TECInfo). The values are the ones Mojave 10.14.4 i386 returns (observed):
+// version 0x0500 (5.0), Unicode Converter feature bits 0xFF, no other feature bits, empty folder and extension names, and
+// 0x0500 as the lowest and the highest file version.
+OSStatus TECGetInfo(TECInfoHandle *tecInfo)
+{
+	if (tecInfo == NULL)
+		return paramErr;
+	*tecInfo = (TECInfoHandle) NewHandle(sizeof(TECInfo));
+	if (*tecInfo == NULL || **tecInfo == NULL)
+		return memFullErr;
+	TECInfo *info = **tecInfo;
+	memset(info, 0, sizeof(*info));
+	info->format = kTECInfoCurrentFormat;
+	info->tecVersion = 0x0500;
+	info->tecUnicodeConverterFeatures = 0xFF;
+	info->tecLowestTEFileVersion = 0x0500;
+	info->tecHighestTEFileVersion = 0x0500;
 	return noErr;
 }
 

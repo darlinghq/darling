@@ -201,13 +201,6 @@ OSErr GetNextProcess(ProcessSerialNumber* psn)
 	return result;
 }
 
-OSStatus GetProcessBundleLocation(const ProcessSerialNumber* psn, FSRef* location)
-{
-	STUB();
-	memset(location, 0, sizeof(*location));
-	return noErr;
-}
-
 OSStatus GetProcessForPID(pid_t pid, ProcessSerialNumber* psn)
 {
 	if (!psn)
@@ -261,6 +254,33 @@ extern "C" __attribute__((visibility("default"))) void _HIProcessSetApplicationF
 
 	free(g_applicationFile);
 	g_applicationFile = copy;
+}
+
+// The application bundle of the process, or its executable file if it is not in a bundle.
+OSStatus GetProcessBundleLocation(const ProcessSerialNumber* psn, FSRef* location)
+{
+	pid_t pid;
+	OSErr err;
+
+	if (!location)
+		return paramErr;
+	err = resolvePID(psn, &pid);
+	if (err != noErr)
+		return err;
+
+	if (pid == getpid() && g_applicationFile != nullptr)
+		return FSPathMakeRef((const UInt8*) g_applicationFile, location, nullptr);
+
+	CFStringRef path = (CFStringRef) copyInfoItem(pid, _kLSBundlePathKey);
+	if (!path)
+		path = (CFStringRef) copyInfoItem(pid, _kLSExecutablePathKey);
+	if (!path)
+		return procNotFound;
+
+	char buf[PATH_MAX];
+	bool ok = CFStringGetFileSystemRepresentation(path, buf, sizeof(buf));
+	CFRelease(path);
+	return ok ? FSPathMakeRef((const UInt8*) buf, location, nullptr) : fnfErr;
 }
 
 OSErr GetProcessInformation(const ProcessSerialNumber* psn, ProcessInfoRec* pi)
@@ -581,6 +601,10 @@ OSStatus TransformProcessType(const ProcessSerialNumber* psn, UInt32 type)
 	CFTypeRef asn = _LSASNCreateWithPid(nullptr, pid);
 	OSStatus status = _LSSetApplicationInformationItem(kLSDefaultSessionID, asn, _kLSApplicationTypeKey, newType, nullptr);
 	CFRelease(asn);
+
+	// The window system is told when the program stops being a foreground one: it then asks for no keyboard focus
+	if (status == noErr && type != kProcessTransformToForegroundApplication && pid == getpid())
+		_CGSSetProcessActivationPolicy(type == kProcessTransformToUIElementApplication ? 1 /* accessory */ : 2 /* prohibited */);
 
 	// Becoming a foreground application concerns the window system too: it goes through
 	// CPSEnableForegroundOperation (as on macOS), which publishes the process as a regular

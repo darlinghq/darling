@@ -35,6 +35,8 @@
 #include <VideoToolbox/VTPixelRotationSession.h>
 #include <VideoToolbox/VTPixelTransferProperties.h>
 #include <VideoToolbox/VTVideoEncoderList.h>
+#include <VideoToolbox/VTUtilities.h>
+#include <VideoToolbox/VTProfessionalVideoWorkflow.h>
 
 #ifdef __OBJC__
 #import <VideoToolbox/FigMetalTransferHelper.h>
@@ -71,10 +73,8 @@ void* VTCopyHEVCDecoderCapabilitiesDictionary(void);
 void* VTCopyIORegistryValueForKeyFromDeviceRegistryID(void);
 void* VTCopyMetalDeviceArray(void);
 void* VTCopyRenderIDArrayForIORegistryKey(void);
-void* VTCopySupportedPropertyDictionaryForEncoder(void);
 void* VTCopySupportedPropertyForVideoEncoderID(void);
 void* VTCopyTemporalFilterList(void);
-void* VTCreateCGImageFromCVPixelBuffer(void);
 void* VTCreateCGImageFromIOSurfaceAndAttributes(void);
 void* VTCreateDictionaryRepresentationForMovedRect(void);
 void* VTCreatePixelBufferPoolAttributesWithName(void);
@@ -180,8 +180,6 @@ void* VTPreprocessingSessionSetProperties(void);
 void* VTPreprocessingSessionSetProperty(void);
 void* VTRegisterGVAPixelTransferCapability(void);
 void* VTRegisterPixelTransferCapability(void);
-void* VTRegisterProfessionalVideoWorkflowVideoDecoders(void);
-void* VTRegisterProfessionalVideoWorkflowVideoEncoders(void);
 void* VTRegisterVideoDecoder(void);
 void* VTRegisterVideoDecoderBundleDirectory(void);
 void* VTRegisterVideoDecoderWithInfo(void);
@@ -258,6 +256,11 @@ void* VTXPCMessageCopyVideoFormatDescription(void);
 void* VTXPCMessageSetCMSampleBuffer(void);
 void* VTXPCMessageSetCVPixelBuffer(void);
 void* VTXPCMessageSetVideoFormatDescription(void);
+
+// Public macOS 15+ API kept behind DARLING while stubbed (not a placeholder signature).
+// Observed via clean-room probe (in6-probe8-20261226, p-qt-cs) on macOS 26:
+// call(NULL, &out) and call(NULL, NULL) return kVTCouldNotFindVideoDecoderErr (-12906).
+OSStatus VTCopyVideoDecoderExtensionProperties(CMFormatDescriptionRef formatDescription, CFDictionaryRef *outProperties);
 #endif
 
 #endif

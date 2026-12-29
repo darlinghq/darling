@@ -7,18 +7,36 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
 	set(DARLING_SWIFT_STDLIB_MODULES "${DARLING_TOP_DIRECTORY}/src/external/swift/stdlib-modules")
 	set(DARLING_SWIFT_RUNTIME_DIR "${DARLING_TOP_DIRECTORY}/src/external/swift")
 
+	set(widgetkit_sources
+		src/ControlCenter.swift
+		src/Timeline.swift
+		src/WidgetAccentedRenderingMode.swift
+		src/WidgetKit.swift
+		src/WidgetRenderingMode.swift
+	)
+	set(widgetkit_modules Foundation ObjectiveC Darwin)
+	set(widgetkit_flags -Xcc -fmodule-map-file=${DARLING_TOP_DIRECTORY}/src/external/swift/overlays/shims/overlay-shims.modulemap)
+	# A Mac Catalyst process loads this same binary and finds its own SwiftUI in /System/iOSSupport.
+	if (TARGET swiftSwiftUI)
+		get_directory_property(swiftui_flags DIRECTORY "${DARLING_SWIFT_RUNTIME_DIR}" DEFINITION osui_swiftui_test_flags)
+		list(APPEND widgetkit_sources src/SwiftUI.swift)
+		list(APPEND widgetkit_modules SwiftUI)
+		list(APPEND widgetkit_flags ${swiftui_flags})
+	endif()
+
 	add_darling_swift_library(WidgetKit
 		FRAMEWORK
 		SOURCES
-			src/WidgetKit.swift
+			${widgetkit_sources}
 		MODULES
-			Foundation
-			ObjectiveC
-			Darwin
+			${widgetkit_modules}
+		NATIVE_SOURCES
+			src/WGWidgetUserInfoKeys.m
 		FLAGS
-			-Xcc -fmodule-map-file=${DARLING_TOP_DIRECTORY}/src/external/swift/overlays/shims/overlay-shims.modulemap
+			${widgetkit_flags}
 		LINK_FLAGS
 			"\"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\""
+		LIBRARIES Foundation
 	)
 
 	install(FILES Info.plist
@@ -27,6 +45,8 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
 	InstallSymlink("Versions/Current/Resources"
 		"${CMAKE_INSTALL_PREFIX}/libexec/darling/System/Library/Frameworks/WidgetKit.framework/Resources"
 	)
+	# Mac Catalyst binaries load WidgetKit at its /System/iOSSupport path.
+	darling_iossupport_alias(WidgetKit)
 elseif (NOT SWIFT_TOOLCHAIN_FOUND)
 	message(STATUS "Skipping WidgetKit.framework: no Swift toolchain")
 endif()

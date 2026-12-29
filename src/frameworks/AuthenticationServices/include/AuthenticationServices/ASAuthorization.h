@@ -26,7 +26,7 @@ typedef NSString *ASAuthorizationScope NS_TYPED_ENUM;
 extern ASAuthorizationScope const ASAuthorizationScopeFullName;
 extern ASAuthorizationScope const ASAuthorizationScopeEmail;
 
-extern NSErrorDomain const ASAuthorizationErrorDomain;
+#import <AuthenticationServices/ASAuthorizationError.h>
 
 typedef NSString *ASAuthorizationPublicKeyCredentialAttestationKind NS_TYPED_ENUM;
 extern ASAuthorizationPublicKeyCredentialAttestationKind const ASAuthorizationPublicKeyCredentialAttestationKindNone;

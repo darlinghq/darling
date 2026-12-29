@@ -23,13 +23,17 @@
 #import <Foundation/Foundation.h>
 #import <CoreLocation/CLLocationManager.h>
 
+NS_ASSUME_NONNULL_BEGIN
+
 @protocol CLLocationManagerDelegate <NSObject>
 @optional
 - (void)locationManager:(CLLocationManager *)manager didUpdateToLocation:(CLLocation *)newLocation fromLocation:(CLLocation *)oldLocation;
-- (void)locationManager:(CLLocationManager *)manager didUpdateLocations:(NSArray<CLLocation *> *)locations;
+- (void)locationManager:(CLLocationManager *)manager didUpdateLocations:(NSArray<CLLocation *> *)locations NS_SWIFT_NAME(locationManager(_:didUpdateLocations:));
 - (void)locationManager:(CLLocationManager *)manager didFailWithError:(NSError *)error;
 - (void)locationManager:(CLLocationManager *)manager didChangeAuthorizationStatus:(CLAuthorizationStatus)status;
 - (void)locationManagerDidChangeAuthorization:(CLLocationManager *)manager;
 @end
+
+NS_ASSUME_NONNULL_END
 
 #endif

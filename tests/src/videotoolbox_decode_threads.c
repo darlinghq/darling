@@ -3,6 +3,7 @@
 // VTDecompressionSession decodes with several host threads (a session has one; setting kVTDecompressionPropertyKey_ThreadCount
 // opens the decoder again with that count, and 0 is one per core, at most 8). A decoder with several threads holds
 // frames back (one per thread but the first), so this test holds its output to a decoder with one thread. The
+// frames are decoded with kVTDecodeFrame_EnableTemporalProcessing, without which none may be held back. The
 // streams are made here with the host encoder, H.264 and HEVC with B-frames and a key frame every 12, and the
 // frames of each are hashed, plane by plane, as they come out:
 //   - after FinishDelayedFrames the session has delivered every frame, in presentation order, with the
@@ -154,7 +155,7 @@ static int threadsOf(VTDecompressionSessionRef session)
 static void decodeRange(VTDecompressionSessionRef session, const Stream *s, int from, int to)
 {
 	for (int i = from; i < to; i++)
-		CHECK(VTDecompressionSessionDecodeFrame(session, s->sample[i], 0, NULL, NULL) == noErr);
+		CHECK(VTDecompressionSessionDecodeFrame(session, s->sample[i], kVTDecodeFrame_EnableTemporalProcessing, NULL, NULL) == noErr);
 }
 
 static void finish(VTDecompressionSessionRef session)
@@ -446,7 +447,7 @@ static void testFlags(CMVideoCodecType codec, const char *name, int *skipped)
 		}
 		setThreads(session, threads, noErr);
 		for (int i = 0; i < frames; i++) {
-			VTDecodeFrameFlags flags = (i % 5 == 0 ? kVTDecodeFrame_DoNotOutputFrame : 0) | (i % 2 == 0 ? kVTDecodeFrame_EnableAsynchronousDecompression : 0);
+			VTDecodeFrameFlags flags = kVTDecodeFrame_EnableTemporalProcessing | (i % 5 == 0 ? kVTDecodeFrame_DoNotOutputFrame : 0) | (i % 2 == 0 ? kVTDecodeFrame_EnableAsynchronousDecompression : 0);
 			CHECK(VTDecompressionSessionDecodeFrame(session, stream.sample[i], flags, (void *)(long)(i + 1), NULL) == noErr);
 		}
 		finish(session);

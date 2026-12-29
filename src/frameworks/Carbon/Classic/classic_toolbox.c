@@ -109,8 +109,18 @@ const char *classic_tb_bind_lowmem(struct classic_tb *tb, uint8_t *block, classi
 	for (i = 0; i < sizeof globals / sizeof globals[0]; i++)
 		memcpy((uint8_t *)tb + globals[i].at, &at[i], sizeof at[i]);
 	tb->lowmem = block;
+	tb->resolve = resolve;
 	classic_tb_set_zones(tb, tb->appl_zone, tb->sys_zone);
 	return NULL;
+}
+
+uint8_t *classic_tb_global(const struct classic_tb *tb, const char *name, uint32_t size)
+{
+	uint32_t at;
+
+	if (tb->lowmem == NULL || tb->resolve == NULL || !tb->resolve(name, size, &at) || at + size > 0x10000u)
+		return NULL;
+	return tb->lowmem + at;
 }
 
 void classic_tb_set_zones(struct classic_tb *tb, uint32_t appl_zone, uint32_t sys_zone)
@@ -391,9 +401,10 @@ int classic_tb_wd_for_dir(struct classic_tb *tb, int16_t vol, int32_t dir)
 	return 0;
 }
 
-/* GetVol(volName, *vRefNum): the default volume, with the name of the volume, and its working directory reference number if
-   the default directory has one (Inside Macintosh: Files, "Manipulating the Default Volume"). Carbon keeps the default
-   directory, and HGetVol answers it. */
+/* GetVol(volName, *vRefNum): the default volume, with the name of the volume, and a working directory reference number for the
+   default directory when that is not the root (Inside Macintosh: Files, "Manipulating the Default Volume" and GetVol): one that is
+   open for the directory already, else a new one, as PBGetVol answers. Carbon keeps the default directory, and HGetVol answers it.
+   Test: tests/ppc-cfm/check_classic_tb.c (test_vol) */
 const char *classic_tb_get_vol(struct classic_tb *tb, const struct classic_tb_env *env, uint32_t name, uint32_t vref_out, int32_t *err)
 {
 	int16_t vol = 0;
@@ -409,8 +420,10 @@ const char *classic_tb_get_vol(struct classic_tb *tb, const struct classic_tb_en
 	if ((m = default_volume(env, "GetVol", name, &vol, &dir, err)) != NULL)
 		return m;
 	if (*err == CLASSIC_TB_NOERR) {
-		int wd = dir != ROOT_DIR_ID ? classic_tb_wd_for_dir(tb, vol, dir) : 0;
+		int wd = dir != ROOT_DIR_ID && dir != 0 ? classic_tb_wd_for_dir(tb, vol, dir) : 0;
 
+		if (wd == 0 && dir != ROOT_DIR_ID && dir != 0)
+			wd = classic_tb_wd_ref(tb, vol, dir, 0);
 		classic_put16(out, (uint16_t)(wd != 0 ? wd : vol));
 	}
 	return NULL;
@@ -941,7 +954,36 @@ const struct classic_tb_trap *classic_tb_trap_of_descriptor(const struct classic
 
 static uint8_t *vbl_queue(struct classic_tb *tb)
 {
+	if (tb->vbl_header != NULL)
+		return tb->vbl_header;
 	return tb->lowmem != NULL ? tb->lowmem + tb->at_vbl_queue : tb->vbl_fallback;
+}
+
+uint8_t *classic_tb_vbl_queue_header(struct classic_tb *tb)
+{
+	return vbl_queue(tb);
+}
+
+void classic_tb_set_vbl_header(struct classic_tb *tb, uint8_t *header)
+{
+	memset(header, 0, QHDR_SIZE);
+	tb->vbl_header = header;
+}
+
+/* QUIRK: the VBL queue a 68k program finds is not empty before its first VInstall: an element of the system's is at its head, so the
+   program's own task has a predecessor. Not documented (Inside Macintosh: Processes says the Operating System's tasks are not kept in this
+   queue). Evidence: inference from one application's own code, which looks for its task only as the successor of an element (weakest tier;
+   maintainer approved 2026-12-29).
+   The element never runs (vblCount 0). Test: tests/m68k-classic/vblremove1. */
+void classic_tb_set_vbl_system_task(struct classic_tb *tb, uint32_t task, uint8_t *host)
+{
+	uint8_t *q = vbl_queue(tb);
+
+	memset(host, 0, VBL_SIZE);
+	classic_put16(host + VBL_QTYPE, V_TYPE);
+	classic_put32(q + QHDR_QHEAD, task);
+	classic_put32(q + QHDR_QTAIL, task);
+	tb->vbl_system = task;
 }
 
 /* VInstall(vblTaskPtr): appends the task to the system VBL queue (VBLQueue, a queue header in low memory whose elements are linked
@@ -962,7 +1004,7 @@ const char *classic_tb_vinstall(struct classic_tb *tb, const struct classic_tb_e
 		return NULL;
 	}
 	for (at = classic_get32(q + QHDR_QHEAD); at != 0 && hops < 65536; hops++) {
-		if (at == task) {
+		if (guest(env, at, VBL_SIZE) == t) {  /* the same element, whatever flag byte either address has */
 			*err = CLASSIC_TB_NOERR;
 			return NULL;
 		}
@@ -980,6 +1022,17 @@ const char *classic_tb_vinstall(struct classic_tb *tb, const struct classic_tb_e
 	if (!tb->timer_on && env->timer != NULL && env->timer(env->ctx, 1))
 		tb->timer_on = 1;
 	return NULL;
+}
+
+/* Whether the queue holds more than the system's element, which needs no tick */
+static int vbl_has_tasks(struct classic_tb *tb, const struct classic_tb_env *env)
+{
+	uint32_t head = classic_get32(vbl_queue(tb) + QHDR_QHEAD);
+	uint8_t *e;
+
+	if (head == 0 || head != tb->vbl_system)
+		return head != 0;
+	return (e = guest(env, head, VBL_SIZE)) != NULL && classic_get32(e + VBL_QLINK) != 0;
 }
 
 /* VRemove(vblTaskPtr): takes the task out of the queue. A task that is not in it is qErr; one that is not a VBL task, vTypErr. The
@@ -1003,12 +1056,12 @@ const char *classic_tb_vremove(struct classic_tb *tb, const struct classic_tb_en
 		if ((e = guest(env, at, VBL_SIZE)) == NULL)
 			break;
 		next = classic_get32(e + VBL_QLINK);
-		if (at == task) {
+		if (e == t) {
 			if (prev != NULL)
 				classic_put32(prev + VBL_QLINK, next);
 			else
 				classic_put32(q + QHDR_QHEAD, next);
-			if (classic_get32(q + QHDR_QTAIL) == task) {
+			if (classic_get32(q + QHDR_QTAIL) == at) {
 				uint32_t tail = 0;
 				size_t i;
 
@@ -1029,23 +1082,27 @@ const char *classic_tb_vremove(struct classic_tb *tb, const struct classic_tb_en
 		prev = e;
 		at = next;
 	}
-	if (classic_get32(q + QHDR_QHEAD) == 0 && tb->timer_on && env->timer != NULL) {
+	if (!vbl_has_tasks(tb, env) && tb->timer_on && env->timer != NULL) {
 		env->timer(env->ctx, 0);
 		tb->timer_on = 0;
 	}
 	return NULL;
 }
 
-const char *classic_tb_vbl_queued(struct classic_tb *tb, const struct classic_tb_env *env, uint32_t task, int *queued)
+const char *classic_tb_vbl_claim(struct classic_tb *tb, const struct classic_tb_env *env, uint32_t task, int *claimed)
 {
 	uint8_t *q = vbl_queue(tb), *e;
 	uint32_t at;
+	uint16_t count;
 	size_t hops;
 
-	*queued = 0;
+	*claimed = 0;
 	for (at = classic_get32(q + QHDR_QHEAD), hops = 0; at != 0; hops++) {
 		if (at == task) {
-			*queued = 1;
+			if ((e = guest(env, at, VBL_SIZE)) != NULL && (count = classic_get16(e + VBL_VBLCOUNT)) != 0) {
+				classic_put16(e + VBL_VBLCOUNT, (uint16_t)(count - 1));
+				*claimed = count == 1;
+			}
 			return NULL;
 		}
 		if (hops >= 65536)
@@ -1060,7 +1117,7 @@ const char *classic_tb_vbl_queued(struct classic_tb *tb, const struct classic_tb
 void classic_tb_vbl_tick(struct classic_tb *tb, const struct classic_tb_env *env, classic_tb_vbl_run_fn run, void *run_ctx)
 {
 	uint8_t *q = vbl_queue(tb), *e;
-	uint32_t at, next;
+	uint32_t at, next, proc;
 	size_t hops = 0;
 
 	for (at = classic_get32(q + QHDR_QHEAD); at != 0 && hops < 65536; at = next, hops++) {
@@ -1072,8 +1129,10 @@ void classic_tb_vbl_tick(struct classic_tb *tb, const struct classic_tb_env *env
 		count = classic_get16(e + VBL_VBLCOUNT);
 		if (count == 0)
 			continue;
-		classic_put16(e + VBL_VBLCOUNT, (uint16_t)(count - 1));
-		if (count == 1 && !run(run_ctx, at, classic_get32(e + VBL_VBLADDR)))
+		proc = classic_get32(e + VBL_VBLADDR);
+		if (count > 1 || proc == 0)
+			classic_put16(e + VBL_VBLCOUNT, (uint16_t)(count - 1));
+		else if (!run(run_ctx, at, proc))  /* it takes the last count off: classic_tb_vbl_claim */
 			break;
 	}
 }

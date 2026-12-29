@@ -18,14 +18,37 @@
 */
 
 #import <Accounts/ACAccountStore.h>
+#import <Accounts/Accounts_Private.h>
 #import <darling-stub-forwarding.h>
 
-// Imported by Mac apps. The values were read by calling dlsym on each constant of
-// macOS; nothing here posts it yet.
+// Imported by Mac apps. Value read via dlsym on macOS; nothing posts it yet.
 // Test: tests/src/accounts_constants.m
 NSString * const ACAccountStoreDidChangeNotification = @"ACAccountStoreDidChangeNotification";
+// Value read via dlsym on macOS 26 (arm64e); test: tests/src/accounts_constants.m
+NSString * const ACAccountDataclassNotes = @"com.apple.Dataclass.Notes";
 
 @implementation ACAccountStore
+
++ (ACAccountStore *)defaultStore
+{
+    static ACAccountStore *store;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        store = [ACAccountStore new];
+    });
+    return store;
+}
+
+// Mail asks this while it starts and waits for the answer. Darling has no accounts of any type.
+- (void)accountsWithAccountTypeIdentifiers:(NSArray<NSString *> *)typeIdentifiers
+                                completion:(void (^)(NSArray *accounts, NSError *error))completion
+{
+    if (completion == nil)
+        return;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{
+        completion([NSArray array], nil);
+    });
+}
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {

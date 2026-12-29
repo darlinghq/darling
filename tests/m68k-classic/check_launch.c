@@ -12,6 +12,7 @@
 #include <unistd.h>
 
 #include "../../src/frameworks/Carbon/LaunchCFMApp/cfm_host_posix.h"
+#include "../../src/frameworks/Carbon/LaunchCFMApp/cfm_initblock.h"
 #include "../../src/frameworks/Carbon/LaunchCFMApp/cfm_main.h"
 #include "../ppc-cfm/cfm_tmp.h"
 #include "classic_gestalt.h"
@@ -37,7 +38,14 @@ enum { HIGH_HINT = 0x40000000u, LOW_HINT = 0x00200000u, HINT_STEP = 0x01000000u,
 
 static struct cfm_posix posix_state;
 static unsigned pef_calls;
-static uint32_t fake_pef_call(uint32_t tvect, uint32_t arg) { (void)tvect; (void)arg; pef_calls++; return 0; }
+static const uint8_t *init_block;
+static uint32_t fake_pef_call(uint32_t tvect, uint32_t arg)
+{
+	(void)tvect;
+	if (pef_calls++ == 0)
+		init_block = (const uint8_t *)(uintptr_t)arg;
+	return 0;
+}
 static int fake_open_lib(void *ctx, const char *p) { (void)ctx; return !strcmp(p, "/usr/lib/libSystem.B.dylib"); }
 static int fake_lookup(void *ctx, const char *p, const char *n, uint32_t *a) { (void)ctx; (void)p; *a = 0x5000; return !strcmp(n, "write"); }
 
@@ -130,9 +138,42 @@ static void **cc_Get1Resource(uint32_t type, int16_t id)
 	return NULL;
 }
 
+static int16_t cc_Count1Resources(uint32_t type)
+{
+	struct cc_rfile *rf = find_rfile(cc.cur_res);
+	int16_t count = 0;
+
+	if (rf)
+		for (unsigned i = 0; i < rf->nres; i++)
+			count += rf->res[i].type == type;
+	return count;
+}
+
+/* A synthetic data fork with a classic file specification. Both APIs receive host pointers. */
+static const char *disk_path;
+static const uint8_t disk_spec[70] = { 0xff, 0x9c, 0, 0, 0, 2, 8, 'e', 'm', 'b', 'e', 'd', 'd', 'e', 'd' };
+
+static int32_t make_ref(const uint8_t *path, void *ref, uint8_t *directory)
+{
+	(void)directory;
+	if (!disk_path || strcmp(disk_path, (const char *)path))
+		return -43;
+	memset(ref, 0x5a, 80);
+	return 0;
+}
+
+static int32_t catalog(const void *ref, uint32_t which, void *info, void *name, void *spec, void *parent)
+{
+	if (((const uint8_t *)ref)[79] != 0x5a || which || info || name || !spec || parent)
+		return -50;
+	memcpy(spec, disk_spec, sizeof disk_spec);
+	return 0;
+}
+
 static cfm_routine fake_find_routine(void *ctx, const char *name)
 {
 	static const struct { const char *n; cfm_routine fn; } tab[] = {
+		{ "FSPathMakeRef", (cfm_routine)make_ref }, { "FSGetCatalogInfo", (cfm_routine)catalog },
 		{ "MemError", (cfm_routine)cc_MemError }, { "LMSetMemErr", (cfm_routine)cc_LMSetMemErr }, { "ResError", (cfm_routine)cc_ResError },
 		{ "LMSetResErr", (cfm_routine)cc_LMSetResErr }, { "CurResFile", (cfm_routine)cc_CurResFile }, { "UseResFile", (cfm_routine)cc_UseResFile },
 		{ "CloseResFile", (cfm_routine)cc_CloseResFile }, { "SetResLoad", (cfm_routine)cc_SetResLoad }, { "LMGetResLoad", (cfm_routine)cc_LMGetResLoad },
@@ -140,6 +181,7 @@ static cfm_routine fake_find_routine(void *ctx, const char *name)
 		{ "NewPtrClear", (cfm_routine)cc_NewPtrClear }, { "DisposeHandle", (cfm_routine)cc_Dispose }, { "DisposePtr", (cfm_routine)cc_Dispose },
 		{ "SetHandleSize", (cfm_routine)cc_SetHandleSize }, { "GetHandleSize", (cfm_routine)cc_GetHandleSize },
 		{ "ReleaseResource", (cfm_routine)cc_ReleaseResource }, { "Get1Resource", (cfm_routine)cc_Get1Resource },
+		{ "Count1Resources", (cfm_routine)cc_Count1Resources },
 		{ "HLock", (cfm_routine)cc_HLock }, { "HUnlock", (cfm_routine)cc_HUnlock },
 	};
 	(void)ctx;
@@ -261,7 +303,7 @@ static void check_m1_sources(const char *dir)
 static void new_host_at(struct cfm_host *h, uintptr_t hint)
 {
 	uint32_t addr;
-	memset(&cc, 0, sizeof cc); cc.res_load = 1; cc.cur_res = -1; cc.next_ref = 2; pef_calls = 0;
+	memset(&cc, 0, sizeof cc); cc.res_load = 1; cc.cur_res = -1; cc.next_ref = 2; pef_calls = 0; init_block = NULL;
 	cfm_posix_init(&posix_state, hint, fake_pef_call, h);
 	h->open_library = fake_open_lib; h->lookup = fake_lookup;
 	h->open_resource_file = fake_open_rsrc; h->open_system_resources = NULL;  /* these tests run the launcher without System resources */ h->find_routine = fake_find_routine;
@@ -313,7 +355,12 @@ static void check_m1_launch(const char *app_path)
 		&& classic_get16(classic_image_at(&l.img, l.img.a5 + 34, 6)) == 0x3F3C && classic_get16(classic_image_at(&l.img, l.img.a5 + 38, 2)) == 0xA9F0);
 	CHECK("stack is 1 MiB with CurStackBase at top and ApplLimit at bottom",
 		l.img.stack.length == CLASSIC_DEFAULT_STACK && l.img.stack_base == l.img.stack.address + l.img.stack.length
-		&& l.img.appl_limit == l.img.stack.address && l.img.a7 == l.img.stack_base && l.img.sr == 0x2000);
+		&& l.img.a7 == l.img.stack_base && l.img.sr == 0x2000);
+	CHECK("the heap is under the stack: ApplLimit ends M1's 128 KB partition, which begins at ApplZone, and the stack is above it",
+		l.img.heap.length != 0 && l.img.appl_limit == l.img.heap.address + 0x20000 && l.img.appl_limit < l.img.stack.address
+		&& classic_LMGetApplLimit(&l.lm) == l.img.appl_limit && classic_LMGetApplZone(&l.lm) >= l.img.heap.address
+		&& classic_LMGetApplZone(&l.lm) < l.img.appl_limit && l.img.appl_limit - classic_LMGetApplZone(&l.lm) > 0x20000 - 0x100
+		&& classic_LMGetHeapEnd(&l.lm) <= l.img.appl_limit && l.mem.zone != NULL && l.mem.zone->base == l.img.heap.address);
 	CHECK("SIZE -1 partition is 128 KB preferred, 96 KB minimum, flags 0x0080",
 		l.img.partition_size == 0x20000u && l.img.partition_min == 0x18000u && l.img.size_flags == 0x0080);
 	CHECK("low memory holds CurrentA5, CurJTOffset, AppParmHandle, CurApName, ResLoad=1, CurMap, TheZone=ApplZone and ResErr=MemErr=0",
@@ -325,6 +372,11 @@ static void check_m1_launch(const char *app_path)
 		&& classic_LMGetResErr(&l.lm) == 0 && classic_LMGetMemErr(&l.lm) == 0);
 	CHECK("classic_mem caps allocations at M1's 128 KB SIZE partition",
 		classic_FreeMem() <= 0x20000 && classic_FreeMem() > 0x18000 && classic_NewHandle(0x20001) == NULL && cc_MemError() == -108);
+	CHECK("SetApplLimit can put ApplLimit a little under CurStackBase, giving the heap the stack's room above the headroom",
+		(classic_SetApplLimit((void *)(uintptr_t)(l.img.stack_base - 0x10000)), cc_MemError() == 0)
+		&& l.mem.zone->size == l.img.stack_base - 0x10000 - l.mem.zone->base);
+	CHECK("but not into the last bytes of the stack", (classic_SetApplLimit((void *)(uintptr_t)(l.img.stack_base - 0x1000)), cc_MemError() == -108));
+	classic_SetApplLimit((void *)(uintptr_t)l.img.appl_limit);
 	CHECK("M1's heap, a 32-bit application's, is the zone below 2 GiB", l.mem.zone != NULL && classic_mem_in_zone(&l.mem, (uint32_t)(uintptr_t)classic_NewPtr(16))
 		&& (uintptr_t)l.mem.zone->base + l.mem.zone->size <= CLASSIC_RAM_LIMIT);
 	CHECK("segment loader locks and releases CODE 1 in guest memory",
@@ -444,6 +496,25 @@ static void check_edges(const char *app, const uint8_t *m1_rsrc, size_t m1_len)
 		&& cc_CurResFile() == 7 && cc_ResError() == -50 && cc.open_files == 1 && cc.files[0].open);
 	fclose(f);
 
+	{
+		uint8_t driver[42] = { 0 };
+
+		classic_put16(driver + 8, 32); classic_put16(driver + 10, 34); classic_put16(driver + 12, 36);
+		classic_put16(driver + 14, 38); classic_put16(driver + 16, 40);
+		driver[18] = 4; memcpy(driver + 19, "Desk", 4);
+		tmp_write("desk", NULL, 0, p1);
+		tmp_write("desk.rsrc", aux, make_rsrc(aux, (const struct ritem[]){
+			{ CLASSIC_FOURCC('D', 'R', 'V', 'R'), 20, driver, sizeof driver },
+		}, 1), p2);
+		new_host_at(&h, LOW_HINT + 0x00400000u); f = tmpfile();
+		int desk_status = classic_launch_prepare(&l, p1, NULL, &h, f);
+		CHECK("a DRVR-only resource file prepares the built-in desk-accessory host image", desk_status == 0);
+		CHECK("the DRVR-only launch uses the desk host and its inert jump table", desk_status != 0
+			|| (l.kind == CLASSIC_KIND_DESK && l.img.jt_length == 8 && l.img.a5 - l.img.world.address == 0x400));
+		fclose(f);
+		classic_launch_free(&l);
+	}
+
 	/* Finding 3: CurApName >31-byte truncation and non-ASCII '?' replacement (GUESS C51). */
 	tmp_write("abcdefghijklmnopqrstuvwxyz0123456789", NULL, 0, p1);
 	tmp_write("abcdefghijklmnopqrstuvwxyz0123456789.rsrc", m1_rsrc, m1_len, p2);
@@ -520,6 +591,128 @@ static void check_edges(const char *app, const uint8_t *m1_rsrc, size_t m1_len)
 	(void)app;
 }
 
+/* A PowerPC PEF inside a longer data fork. Synthetic resource and PEF,
+   using Mac OS Runtime Architectures, chapter 1, Listings 1-2 and 1-3,
+   and Carbon Code Fragment Manager Reference, pp. 12-13, 18, 23. */
+static void check_embedded_pef(void)
+{
+	enum { OFFSET = 64, MEMBER_SIZE = 48 };
+	uint8_t data[OFFSET + FX_MAX + 16] = { 0 }, table[32 + 3 * MEMBER_SIZE] = { 0 }, fork[512];
+	uint8_t wrapped[MACBINARY_HEADER + sizeof data + 128 + sizeof fork + MACBINARY_TRAILER];
+	uint8_t *member = table + 32 + MEMBER_SIZE;
+	uint32_t length = (uint32_t)fixture_build("hello", data + OFFSET, FX_MAX);
+	struct ritem item = { CLASSIC_RES_CFRG, 0, table, sizeof table };
+	char path[TMP_PATH], side[TMP_PATH], bin[TMP_PATH];
+	struct cfm_host h;
+
+	tmp_write("embedded", data, OFFSET + length + 16, path);
+	classic_put16(table + 10, 1);
+	classic_put16(table + 30, 3);
+	for (unsigned i = 0; i < 3; i++) {
+		uint8_t *m = table + 32 + MEMBER_SIZE * i;
+		memcpy(m, "pwpc", 4);
+		m[22] = i == 0 ? 0 : 1;  /* library first, then two applications */
+		m[23] = 1;
+		classic_put16(m + 42, MEMBER_SIZE);
+	}
+	classic_put32(member + 24, OFFSET);
+	classic_put32(member + 28, length);
+	tmp_write("embedded.rsrc", fork, make_rsrc(fork, &item, 1), side);
+	new_host(&h);
+	CHECK("first data-fork application wins, with its resource file current",
+		run_main(path, &h) == 0 && pef_calls == 1 && cc.open_files == 1 && cc.cur_res != -1);
+	classic_put32(member + 28, 0);
+	overwrite_file(side, fork, make_rsrc(fork, &item, 1));
+	new_host(&h);
+	CHECK("zero length means through EOF", run_main(path, &h) == 0 && pef_calls == 1);
+	classic_put32(member + 28, 12);
+	overwrite_file(side, fork, make_rsrc(fork, &item, 1));
+	new_host(&h);
+	CHECK("the PEF parser cannot read beyond the declared member", run_main(path, &h) == 1 && !pef_calls);
+	classic_put32(member + 28, UINT32_MAX);
+	overwrite_file(side, fork, make_rsrc(fork, &item, 1));
+	new_host(&h);
+	CHECK("length cannot wrap past the end of the data fork", run_main(path, &h) == 1 && !pef_calls && said("data fork"));
+	classic_put32(member + 24, UINT32_MAX);
+	classic_put32(member + 28, 0);
+	overwrite_file(side, fork, make_rsrc(fork, &item, 1));
+	new_host(&h);
+	CHECK("offset must precede EOF", run_main(path, &h) == 1 && !pef_calls && said("data fork"));
+	classic_put32(member + 24, 0);
+	overwrite_file(side, fork, make_rsrc(fork, &item, 1));
+	new_host(&h);
+	CHECK("a non-PEF range is rejected", run_main(path, &h) == 1 && !pef_calls && said("PowerPC PEF"));
+
+	/* cfrg 0 decides also when the data fork starts with a container: here that one is not the application */
+	{
+		enum { SECOND = 2048 };
+		uint8_t fat[SECOND + FX_MAX] = { 0 };
+		uint32_t second = (uint32_t)fixture_build("hello", fat + SECOND, FX_MAX);
+		char fat_path[TMP_PATH], fat_side[TMP_PATH];
+
+		fixture_build("init-fails", fat, SECOND);
+
+		tmp_write("fat", fat, SECOND + second, fat_path);
+		classic_put32(member + 24, SECOND);
+		classic_put32(member + 28, second);
+		tmp_write("fat.rsrc", fork, make_rsrc(fork, &item, 1), fat_side);
+		new_host(&h);
+		CHECK("a leading PEF gives way to the fragment cfrg 0 names", run_main(fat_path, &h) == 0 && pef_calls == 1);
+		member[7] = 1;  /* an update is no application: the next member is taken, which names the second container */
+		classic_put32(member + 24, 0);
+		classic_put32(member + 28, 0);
+		classic_put32(member + MEMBER_SIZE + 24, SECOND);
+		overwrite_file(fat_side, fork, make_rsrc(fork, &item, 1));
+		new_host(&h);
+		CHECK("an update member is passed over", run_main(fat_path, &h) == 0 && pef_calls == 1);
+		member[7] = 0;
+		classic_put32(member + MEMBER_SIZE + 24, 0);
+	}
+
+	length = (uint32_t)fixture_build("lifecycle", data + OFFSET, FX_MAX);
+	classic_put32(member + 24, OFFSET);
+	classic_put32(member + 28, length);
+	overwrite_file(path, data, OFFSET + length + 16);
+	overwrite_file(side, fork, make_rsrc(fork, &item, 1));
+	disk_path = path;
+	new_host(&h);
+	CHECK("the embedded application's initializer runs", run_main(path, &h) == 0 && pef_calls == 2);
+	CHECK("the disk locator gives the original file, offset and length", init_block && classic_get32(init_block + 12) == 1
+		&& classic_get32(init_block + 20) == OFFSET && classic_get32(init_block + 24) == length
+		&& classic_get32(init_block + 16) == (uint32_t)(uintptr_t)init_block + CFM_INIT_BLOCK_AREA
+		&& !memcmp(init_block + CFM_INIT_BLOCK_AREA, disk_spec, sizeof disk_spec));
+	cfm_posix_run_term();
+	/* a file that is one container, with no cfrg 0, is a disk fragment too */
+	{
+		char bare[TMP_PATH];
+		uint32_t n = (uint32_t)fixture_build("lifecycle", data, FX_MAX);
+
+		tmp_write("bare", data, n, bare);
+		disk_path = bare;
+		new_host(&h);
+		CHECK("the whole data fork has a disk locator from offset 0", run_main(bare, &h) == 0 && init_block
+			&& classic_get32(init_block + 12) == 1 && classic_get32(init_block + 20) == 0 && classic_get32(init_block + 24) == n);
+		cfm_posix_run_term();
+		memcpy(data, "SVCT", 4);
+		memset(data + 4, 0, OFFSET - 4);
+		fixture_build("lifecycle", data + OFFSET, FX_MAX);
+	}
+	disk_path = NULL;
+	new_host(&h);
+	CHECK("a file without an FSSpec keeps its memory locator", run_main(path, &h) == 0 && init_block
+		&& classic_get32(init_block + 12) == 0 && classic_get32(init_block + 20) == length);
+	cfm_posix_run_term();
+
+	size_t fork_length = make_rsrc(fork, &item, 1);
+	tmp_write("embedded.bin", wrapped, tmp_macbinary_forked(wrapped, data, OFFSET + length + 16, fork, fork_length), bin);
+	new_host(&h);
+	CHECK("MacBinary offsets are relative to the unwrapped data fork",
+		run_main(bin, &h) == 0 && pef_calls == 2 && cc.open_files == 1 && cc.cur_res != -1);
+	CHECK("the init block describes only the selected PEF", init_block && classic_get32(init_block + 20) == length &&
+		!memcmp((const void *)(uintptr_t)classic_get32(init_block + 16), data + OFFSET, length));
+	cfm_posix_run_term();
+}
+
 int main(int argc, char **argv)
 {
 	uint8_t m1_rsrc[2048], pef[FX_MAX], wrapped[MACBINARY_HEADER + 2048 + 128 + MACBINARY_TRAILER], aux[512];
@@ -538,6 +731,7 @@ int main(int argc, char **argv)
 		return failures != 0;
 	}
 	tmp_init("classic_launch");
+	check_embedded_pef();
 	setenv("TMPDIR", tmp_dir, 1);
 	tmp_write("m1", NULL, 0, app); tmp_write("m1.rsrc", m1_rsrc, m1_len, sidecar);
 	check_m1_launch(app);

@@ -106,7 +106,7 @@ int main(void)
 	CHECK(FSOpenResourceFile(&ref, dataFork.length, dataFork.unicode, fsRdPerm, &rf) == noErr);
 	UseResFile(rf);
 
-	Rect bounds = { 100, 100, 360, 400 };
+	Rect bounds = { 100, 100, 420, 400 };
 	WindowRef window = NULL;
 	CHECK(CreateNewWindow(kDocumentWindowClass, 0, &bounds, &window) == noErr && window);
 	ControlRef root = NULL;
@@ -156,6 +156,12 @@ int main(void)
 	ControlRef fourth = NewControl(window, &rD, "\p", true, 0, 200, 0, 1008, 11);
 	CHECK(third != NULL && fourth != NULL);
 	SetControlValue(third, 3);
+	// A title with a title width of 0 has no room: no label, and the box shows the current item as well
+	Rect rE = { 260, 10, 280, 200 }, rF = { 290, 10, 310, 200 };
+	ControlRef fifth = NewControl(window, &rE, "\pHidden title", true, 0, 200, 0, 1008, 12);
+	ControlRef sixth = NewControl(window, &rF, "\pHidden title", true, 0, 200, 0, 1008, 13);
+	CHECK(fifth != NULL && sixth != NULL);
+	SetControlValue(fifth, 3);
 	ShowWindow(window);
 	spin(700);
 
@@ -173,7 +179,7 @@ int main(void)
 		CGContextRelease(ctx);
 		CGColorSpaceRelease(space);
 		CGImageRelease(image);
-		CHECK(w >= 200 && h >= 250);
+		CHECK(w >= 200 && h >= 310);
 
 		// the title area (x 10 to 70) of the two controls is the same; the box (x 70 to 200) differs by the item
 		int titleInk = 0, titleDiff = 0, boxDiff = 0;
@@ -203,6 +209,16 @@ int main(void)
 		}
 		CHECK(untitledInk > 15);     // the item "Three" is drawn in the box
 		CHECK(untitledDiff > 20);    // and the control with item 1 shows another one
+
+		// the pop-up controls whose title has no width: the same title, so a difference is the item
+		int hiddenDiff = 0;
+		for (int y = 0; y < 20; y++) {
+			for (int x = 14; x < 170; x++) {
+				const unsigned char *a = pixels + ((size_t) (260 + y) * w + (size_t) x) * 4, *b = pixels + ((size_t) (290 + y) * w + (size_t) x) * 4;
+				hiddenDiff += memcmp(a, b, 4) != 0;
+			}
+		}
+		CHECK(hiddenDiff > 20);
 		free(pixels);
 	}
 

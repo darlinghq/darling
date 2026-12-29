@@ -287,6 +287,27 @@ static void test_classic_window_groups(void)
 	CHECK(SetWindowGroup(window, classGroup) == noErr);
 	CHECK(GetWindowGroup(window) == classGroup);
 	CHECK(SetWindowGroup(NULL, group) == errInvalidWindowPtr);
+
+	WindowGroupRef outer = NULL;
+	CHECK(CreateWindowGroup(0, &outer) == noErr);
+	CHECK(GetWindowGroupParent(group) != NULL && GetWindowGroupParent(group) != outer);
+	// the root group is nobody's to free
+	WindowGroupRef root = GetWindowGroupParent(group);
+	CHECK(RetainWindowGroup(root) == noErr && ReleaseWindowGroup(root) == noErr && ReleaseWindowGroup(root) == noErr);
+	CHECK(GetWindowGroupLevel(root, &level) == noErr && GetWindowGroupParent(outer) == root);
+	CHECK(SetWindowGroupParent(group, outer) == noErr);
+	CHECK(GetWindowGroupParent(group) == outer);
+	CHECK(SetWindowGroupParent(group, NULL) == windowGroupInvalidErr);
+	CHECK(SetWindowGroupParent(NULL, outer) == windowGroupInvalidErr);
+	CHECK(GetWindowGroupParent(NULL) == NULL);
+	CHECK(SetWindowGroup(window, group) == noErr);
+	CHECK(SetWindowGroupParent(group, outer) == windowGroupInvalidErr);
+	CHECK(SetWindowGroup(window, classGroup) == noErr);
+	// the inner group keeps its parent alive
+	CHECK(ReleaseWindowGroup(outer) == noErr);
+	CHECK(GetWindowGroupLevel(GetWindowGroupParent(group), &level) == noErr);
+	CHECK(DisableScreenUpdates() == noErr && EnableScreenUpdates() == noErr);
+
 	CHECK(ReleaseWindowGroup(group) == noErr);
 	DisposeWindow(window);
 }
@@ -351,6 +372,50 @@ static void test_classic_standard_state_and_floating_windows(void)
 	DisposeWindow(window);
 }
 
+// The close button of the window system sends kEventWindowClose. A program of the classic Window Manager without a
+// Carbon handler for it gets what a click in the go-away box gives it; a window without that box gets nothing.
+static void requestClose(WindowRef window)
+{
+	EventRef event;
+
+	CHECK(CreateEvent(NULL, kEventClassWindow, kEventWindowClose, 0, kEventAttributeNone, &event) == noErr);
+	SetEventParameter(event, kEventParamDirectObject, typeWindowRef, sizeof(window), &window);
+	CHECK(PostEventToQueue(GetMainEventQueue(), event, kEventPriorityStandard) == noErr);
+	ReleaseEvent(event);
+}
+
+static Boolean nextMouseDown(EventRecord* event)
+{
+	for (int i = 0; i < 30; i++)
+		if (WaitNextEvent(everyEvent, event, 2, NULL) && event->what == mouseDown)
+			return true;
+	return false;
+}
+
+static void test_close_request(void)
+{
+	Rect bounds = { 100, 100, 300, 400 };
+	WindowRef window = NewWindow(NULL, &bounds, (ConstStr255Param) "\1c", true, documentProc, (WindowRef) -1, true, 0);
+	WindowRef found = NULL;
+	EventRecord event;
+
+	CHECK(window != NULL);
+	requestClose(window);
+	Boolean clicked = nextMouseDown(&event);
+	CHECK(clicked);
+	if (clicked) {
+		CHECK(FindWindow(event.where, &found) == inGoAway);
+		CHECK(found == window);
+		CHECK(TrackGoAway(window, event.where));
+	}
+	DisposeWindow(window);
+
+	window = NewWindow(NULL, &bounds, (ConstStr255Param) "\1n", true, documentProc, (WindowRef) -1, false, 0);
+	requestClose(window);
+	CHECK(!nextMouseDown(&event));
+	DisposeWindow(window);
+}
+
 int main(void)
 {
 	ProcessSerialNumber psn = { 0, kCurrentProcess };
@@ -365,6 +430,7 @@ int main(void)
 	test_classic_window_groups();
 	test_classic_window_misc();
 	test_classic_standard_state_and_floating_windows();
+	test_close_request();
 	if (g_failures == 0)
 		printf("PASS\n");
 	return g_failures != 0;

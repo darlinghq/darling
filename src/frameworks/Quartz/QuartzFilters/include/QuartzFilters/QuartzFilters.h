@@ -20,14 +20,12 @@
 #ifndef _QUARTZFILTERS_H_
 #define _QUARTZFILTERS_H_
 
+#import <AppKit/AppKit.h>
 #import <Foundation/Foundation.h>
 
 #import <QuartzFilters/AssignComponentInfo.h>
 #import <QuartzFilters/DefaultComponentInfo.h>
 #import <QuartzFilters/IntermediateComponentInfo.h>
-#import <QuartzFilters/NSControlTextEditingDelegate.h>
-#import <QuartzFilters/NSTableViewDelegate.h>
-#import <QuartzFilters/NSTextFieldDelegate.h>
 #import <QuartzFilters/QComponentAssignProfileCellView.h>
 #import <QuartzFilters/QComponentConvertToProfileCellView.h>
 #import <QuartzFilters/QComponentDefaultProfileCellView.h>

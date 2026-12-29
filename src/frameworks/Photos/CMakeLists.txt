@@ -19,6 +19,8 @@ add_framework(Photos
 
     SOURCES
         src/Photos.m
+        src/PHConstants.m
+        src/PHAppStringConstants.m
         src/PHImportDuplicateInfo.m
         src/PHImportDuplicateChecker.m
         src/PHCompositeMediaResult.m
@@ -275,6 +277,7 @@ add_framework(Photos
         src/PHAdjustmentDataRequestBehaviorSpec.m
         src/PHAdjustmentDataRequest.m
         src/_PHFetchRequestWrapper.m
+        src/PHPhotosAppNames.m
         src/PHFetchResult.m
         src/PHManualFetchResult.m
         src/PHUnauthorizedFetchResult.m

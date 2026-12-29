@@ -32,5 +32,6 @@ IMAGEIO_EXTERN const CFStringRef kCGImageSourceThumbnailMaxPixelSize;
 #include <ImageIO/CGImageSource.h>
 #include <ImageIO/CGImageDestination.h>
 #include <ImageIO/CGImageProperties.h>
+#include <ImageIO/CGImageMetadata.h>
 
 #endif

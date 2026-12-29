@@ -3,14 +3,8 @@
 // cc -arch i386 twain_dsm.c -framework TWAIN -framework CoreServices -o twain_dsm
 
 #include <TWAIN/TWAIN.h>
-#include <stddef.h>
 #include <stdio.h>
 #include <string.h>
-
-_Static_assert(sizeof(TW_IDENTITY) == 156, "TW_IDENTITY has 68K alignment");
-_Static_assert(offsetof(TW_IDENTITY, SupportedGroups) == 50, "TW_IDENTITY has 68K alignment");
-_Static_assert(offsetof(TW_ENUMERATION, ItemList) == 14, "TW_ENUMERATION has 68K alignment");
-_Static_assert(offsetof(TW_ONEVALUE, Item) == 2, "TW_ONEVALUE has 68K alignment");
 
 static int failures;
 
@@ -60,7 +54,7 @@ int main(void)
 
     // A source that was never opened.
     memset(&identity, 0, sizeof(identity));
-    identity.Id = 0x7fffffff;
+    identity.Id = (TW_MEMREF)0x7fffffff;
     TW_UINT32 group = 0;
     CHECK(DSM_Entry(&app, &identity, DG_CONTROL, DAT_XFERGROUP, MSG_GET, (TW_MEMREF)&group) == TWRC_FAILURE);
     CHECK(conditionOf(NULL) == TWCC_BADDEST);

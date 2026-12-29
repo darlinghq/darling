@@ -18,6 +18,9 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 
+// The headers hide from 64-bit programs much of what is implemented here and exported to them as well
+#define CARBONCORE_IMPLEMENTATION
+
 #include <CarbonCore/TextUtils.h>
 #include <CarbonCore/NumberFormatting.h>
 #include <CarbonCore/Resources.h>
@@ -157,6 +160,7 @@ void UppercaseStripDiacritics(Ptr textPtr, short len, ScriptCode script)
 	for (short i = 0; i < len; i++)
 		textPtr[i] = (char) macRomanUpper(macRomanStripDiacritic((unsigned char) textPtr[i]));
 }
+#endif
 
 // Mac Roman text is the text of the Roman script and of the system script. For the other scripts only the ASCII letters are
 // converted: their bytes above 0x7F are lead bytes and kana, which have no case.
@@ -166,6 +170,7 @@ static bool textIsMacRoman(ScriptCode script)
 	return script == 0 || script == -1; // smRoman, smSystemScript
 }
 
+#if !__LP64__
 void UppercaseText(char* textPtr, short len, ScriptCode script)
 {
 	if (!textPtr)
@@ -187,6 +192,7 @@ void LowercaseText(char* textPtr, short len, ScriptCode script)
 		textPtr[i] = (char) (textIsMacRoman(script) ? macRomanLower(c) : (c >= 'A' && c <= 'Z' ? c + 32 : c));
 	}
 }
+#endif
 
 // 0 when the texts are the same without regard to case and diacritical marks, otherwise 1 (not an ordering). The Mac Roman
 // forms are compared whatever the script of the system.
@@ -208,11 +214,13 @@ short IdenticalText(const void* aPtr, const void* bPtr, short aLen, short bLen, 
 	return 0;
 }
 
+#if !__LP64__
 // IUMagIDString: IdenticalText with the current international resources (0 when the strings are identical, 1 when not)
 short IUMagIDString(const void* aPtr, const void* bPtr, short aLen, short bLen)
 {
 	return IdenticalText(aPtr, bPtr, aLen, bLen, NULL);
 }
+#endif
 // The classes of Mac Roman bytes for word selection: letters and digits make words, a run of spaces and tabs is one word,
 // and every other byte is a word of its own
 enum WordClass { kWordLetter, kWordSpace, kWordOther };
@@ -242,6 +250,7 @@ static bool wordBoundary(const unsigned char* text, long len, long offset, bool 
 	return before == kWordOther;
 }
 
+#if !__LP64__
 // The word around a character: the one at offset (leadingEdge), else the one before it. A custom break table is not read: the
 // default rules of the Roman script system serve every table (GUESS).
 void FindWordBreaks(Ptr textPtr, short textLength, short offset, Boolean leadingEdge, BreakTablePtr breaks, OffsetTable offsets,
@@ -341,6 +350,7 @@ void FindWord(Ptr textPtr, short textLength, short offset, Boolean leadingEdge, 
 {
 	FindWordBreaks(textPtr, textLength, offset, leadingEdge, breaks, offsets, smSystemScript);
 }
+#endif
 
 // Every occurrence of key in baseText, from the start and without overlaps, becomes the text of substitutionText (Inside
 // Macintosh: Text, chapter 5, ReplaceText). The result is the number of replacements, or a negative error.
@@ -368,7 +378,6 @@ short ReplaceText(Handle baseText, Handle substitutionText, Str15 key)
 	}
 	return count;
 }
-#endif
 
 // The digits of a signed decimal number, with a minus sign for a negative one, no terminator; LONG_MIN is formatted
 // through its magnitude. out has room for 3 * sizeof(long) + 1 bytes; the result is the number of bytes written.
@@ -408,7 +417,6 @@ void numtostring(long theNum, char* theString)
 	theString[count] = 0;
 }
 
-#if !__LP64__
 void NumToString(long theNum, Str255 theString)
 {
 	if (!theString)
@@ -421,7 +429,10 @@ void NumToString(long theNum, Str255 theString)
 }
 
 // Roman rules: an optional leading sign, then each character contributes its low four bits as a
-// digit, with no validation; the value wraps modulo 2^32.
+// digit, with no validation; the value wraps at the width of long.
+// QUIRK: the 64-bit function accumulates in 64 bits (4294967297 stays 4294967297, 3000000000 is positive). Not documented.
+// Evidence: black-box observation on macOS 10.14.4 x86_64 (tier 2).
+// Test: tests/src/script_manager_64bit.c
 void StringToNum(ConstStr255Param theString, long* theNum)
 {
 	if (!theNum)
@@ -432,7 +443,7 @@ void StringToNum(ConstStr255Param theString, long* theNum)
 		return;
 	}
 
-	uint32_t value = 0;
+	unsigned long value = 0;
 	unsigned i = 1;
 	bool negative = false;
 	if (theString[0] && (theString[1] == '-' || theString[1] == '+'))
@@ -441,15 +452,12 @@ void StringToNum(ConstStr255Param theString, long* theNum)
 		i = 2;
 	}
 	for (; i <= theString[0]; i++)
-		value = value * 10u + (theString[i] & 15u);
+		value = value * 10ul + (theString[i] & 15u);
 	if (negative)
-		value = 0u - value;
+		value = 0ul - value;
 
-	int32_t result;
-	std::memcpy(&result, &value, sizeof(result));
-	*theNum = (long) result;
+	*theNum = (long) value;
 }
-#endif
 
 // A string handle is a Memory Manager handle whose data is the Pascal string itself, the length byte first, so that a program can
 // resize it with SetHandleSize, edit it with Munger and free it with DisposeHandle.
@@ -499,17 +507,18 @@ void upperstring(char* str, Boolean diac)
 	}
 }
 
+// The two copies may be made in place, dst being src, as c2pstr and p2cstr do: the characters are moved, not copied over themselves
 void c2pstrcpy(Str255 dst, const char* src)
 {
 	size_t len = std::min<size_t>(strlen(src), 255);
+	memmove(&dst[1], src, len);
 	dst[0] = len;
-	memcpy(&dst[1], src, len);
 }
 
 void p2cstrcpy(char* dst, const Str255 src)
 {
 	size_t len = src[0];
-	memcpy(dst, &src[1], len);
+	memmove(dst, &src[1], len);
 	dst[len] = 0;
 }
 

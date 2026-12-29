@@ -3,7 +3,7 @@
 | 'CODE' 1 of the register fixture regs1: sets D1 and D2 to a long with a high half that is not zero, calls a Toolbox trap (SetRect) and writes D1 and D2
 | as the trap leaves them to the file "RGS1.result". D0-D2 and A0-A1 are not preserved by a Toolbox routine (Inside Macintosh volume I, Using Assembly
 | Language), and the glue that Apple's compilers put in programs indexes with the whole of a data register that was set from a word, so Darling leaves the
-| high halves of D1 and D2 clean (GUESS.tsv C66).
+| high half of D1 clean; D2 keeps the value the program had, which a C runtime start-up relies on across _GetResource (GUESS.tsv C66).
 	.include "regs1.inc"
 	.text
 seg1_start:

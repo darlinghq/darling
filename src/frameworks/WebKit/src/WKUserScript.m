@@ -53,11 +53,33 @@ WK_FORWARD_UNIMPLEMENTED_SELECTORS
 
 #else
 
-// The properties and methods of the public headers have no implementation in the 32-bit stub.
+// The 32-bit slice has the fragile Objective-C runtime (no instance variables beyond the public
+// header's, which has none) and manual reference counting: the values are associated objects.
 #pragma clang diagnostic ignored "-Wobjc-property-implementation"
 #pragma clang diagnostic ignored "-Wincomplete-implementation"
+#import <objc/runtime.h>
+
+static char kSource, kInjectionTime, kMainFrameOnly;
 
 @implementation WKUserScript
+
+- (instancetype)initWithSource:(NSString *)source injectionTime:(WKUserScriptInjectionTime)injectionTime forMainFrameOnly:(BOOL)forMainFrameOnly {
+    if ((self = [super init])) {
+        objc_setAssociatedObject(self, &kSource, source, OBJC_ASSOCIATION_COPY_NONATOMIC);
+        objc_setAssociatedObject(self, &kInjectionTime, [NSNumber numberWithInteger:injectionTime], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        objc_setAssociatedObject(self, &kMainFrameOnly, [NSNumber numberWithBool:forMainFrameOnly], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    return self;
+}
+
+- (NSString *)source { return objc_getAssociatedObject(self, &kSource); }
+- (WKUserScriptInjectionTime)injectionTime { return (WKUserScriptInjectionTime)[objc_getAssociatedObject(self, &kInjectionTime) integerValue]; }
+- (BOOL)isForMainFrameOnly { return [objc_getAssociatedObject(self, &kMainFrameOnly) boolValue]; }
+
+// The script is immutable, so a copy is the script itself.
+- (id)copyWithZone:(NSZone *)zone {
+    return [self retain];
+}
 
 WK_FORWARD_UNIMPLEMENTED_SELECTORS
 

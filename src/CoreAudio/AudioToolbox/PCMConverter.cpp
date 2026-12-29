@@ -274,6 +274,7 @@ PCMConverter::~PCMConverter() = default;
 void PCMConverter::reset()
 {
 	m_flushing = false;
+	m_pendingFrames = 0;
 	if (m_resampler)
 		m_resampler->reset();
 }
@@ -608,6 +609,17 @@ OSStatus PCMConverter::fillComplex(AudioConverterRef owner, AudioConverterComple
 
 		while (produced < capacity)
 		{
+			if (m_pendingFrames)
+			{
+				const UInt32 n = std::min(m_pendingFrames, capacity - produced);
+				convertFrames(m_pending, 0, out, produced, n);
+				for (uint8_t*& p : m_pending)
+					p += size_t(n) * m_src.frameBytes;
+				m_pendingFrames -= n;
+				produced += n;
+				continue;
+			}
+
 			AudioBufferList* list = input.list();
 			UInt32 wanted = capacity - produced;
 
@@ -632,7 +644,7 @@ OSStatus PCMConverter::fillComplex(AudioConverterRef owner, AudioConverterComple
 				break;
 			}
 
-			UInt32 got = std::min(wanted, capacity - produced);
+			UInt32 got = wanted;
 			for (UInt32 i = 0; i < m_src.buffers; i++)
 			{
 				if (!list->mBuffers[i].mData)
@@ -646,8 +658,8 @@ OSStatus PCMConverter::fillComplex(AudioConverterRef owner, AudioConverterComple
 			if (status != noErr)
 				break;
 
-			convertFrames(in, 0, out, produced, got);
-			produced += got;
+			m_pending = in;
+			m_pendingFrames = got;
 
 			// An input that cannot give any frames would never let this finish
 			if (got == 0)

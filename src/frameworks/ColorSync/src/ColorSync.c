@@ -21,6 +21,8 @@
 #include <ColorSync/ColorSync.h>
 #include <stdlib.h>
 #include <stdio.h>
+#include <dlfcn.h>
+#include <stdint.h>
 
 static int verbose = 0;
 
@@ -29,16 +31,33 @@ static void initme(void) {
     verbose = getenv("STUB_VERBOSE") != NULL;
 }
 
-void* CGDisplayCreateUUIDFromDisplayID(void)
+// CoreGraphics knows the displays and makes their UUIDs, as on macOS, where ColorSync asks CoreGraphics. Here
+// CoreGraphics links ColorSync, so it is loaded when a display is first asked about.
+static void *coreGraphicsSymbol(const char *name)
 {
-    if (verbose) puts("STUB: CGDisplayCreateUUIDFromDisplayID called");
-    return NULL;
+    static void *coreGraphics;
+    if (coreGraphics == NULL)
+        coreGraphics = dlopen("/System/Library/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics", RTLD_LAZY);
+    return coreGraphics != NULL ? dlsym(coreGraphics, name) : NULL;
 }
 
-void* CGDisplayGetDisplayIDFromUUID(void)
+// QUIRK: the display ID 0 (kCGNullDirectDisplay) gives the UUID of the main display. Not documented. Evidence:
+// black-box observation on macOS 26.7.3 and 27.3 (tier 2). NULL for any other ID that is not a display.
+// Test: tests/src/colorsync_display_uuid.m.
+CFUUIDRef CGDisplayCreateUUIDFromDisplayID(uint32_t displayID)
 {
-    if (verbose) puts("STUB: CGDisplayGetDisplayIDFromUUID called");
-    return NULL;
+    CFUUIDRef (*copyUUID)(uint32_t) = coreGraphicsSymbol("_CGSDisplayCopyUUID");
+    uint32_t (*mainDisplay)(void) = coreGraphicsSymbol("CGMainDisplayID");
+    if (copyUUID == NULL || mainDisplay == NULL)
+        return NULL;
+    return copyUUID(displayID != 0 ? displayID : mainDisplay());
+}
+
+// 0 for a UUID of no display. macOS crashes on NULL; here it is one of those.
+uint32_t CGDisplayGetDisplayIDFromUUID(CFUUIDRef uuid)
+{
+    uint32_t (*displayForUUID)(CFUUIDRef) = coreGraphicsSymbol("_CGSDisplayForUUID");
+    return displayForUUID != NULL ? displayForUUID(uuid) : 0;
 }
 
 void* CMProfileFromColorSyncProfile(void)

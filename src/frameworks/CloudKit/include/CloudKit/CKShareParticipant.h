@@ -59,12 +59,14 @@ NS_SWIFT_NAME(CKShare.Participant)
     CKShareParticipantPermission _permission;
     CKShareParticipantAcceptanceStatus _acceptanceStatus;
     CKShareParticipantRole _role;
+    NSString *_participantID;
 }
 
 - (instancetype)init NS_UNAVAILABLE;
 + (instancetype)new NS_UNAVAILABLE;
 
 @property (nonatomic, readonly, strong) CKUserIdentity *userIdentity;
+@property (nonatomic, readonly, copy) NSString *participantID NS_REFINED_FOR_SWIFT;
 @property (nonatomic, assign) CKShareParticipantPermission permission;
 @property (nonatomic, readonly, assign) CKShareParticipantAcceptanceStatus acceptanceStatus;
 @property (nonatomic, assign) CKShareParticipantRole role;

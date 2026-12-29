@@ -239,3 +239,10 @@ before. The `plan` job and the main `collect` job stay on the runner.
 * The Linux part and the Swift overlays of arm64 lack dependencies between their targets and sometimes need a
   second run of ninja in a job.
 * `rest` imports every unit: the packs of all units are downloaded by its job.
+
+## Linux part per distribution
+
+`.github/workflows/nightly-native.yaml` builds `core_native` (`DARLING_BUILD_MACHO=OFF`) with `nightly-native.sh` in
+containers of Ubuntu 26.04, Debian 13, Fedora 44 and 45 and Arch, on x86_64 and arm64. It builds the commit of the
+run, when started by hand or called by another workflow. Each job uploads `core_native.tar` (a tar keeps the file
+modes) as the artifact `native-<distro>-<X64|ARM64>`.

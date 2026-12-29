@@ -1,0 +1,171 @@
+# NotesUI.framework provenance
+
+New code with only the names that Notes imports from NotesUI: the Objective-C and C names, and 83 Swift names.
+
+| Fact | Source |
+|---|---|
+| Framework name, the exported names | Notes' import list |
+| 25 constants are `NSString *const` | inferred from the name |
+| 9 names are functions that log once that they are not implemented and return zero | GUESS: the kind and the signature are not known |
+| Bundle version `A`, `compatibility_version` and `current_version` `1.0.0`, `Info.plist` values | GUESS: Darling's defaults |
+| `NSPasteboardTypeWebURLsWithTitles` is `WebURLsWithTitlesPboardType` | Darling's WebKit source |
+| The two `...KeyPath` constants are `view.effectiveAppearance` and `effectiveAppearance` | inferred: public AppKit properties that can be observed |
+
+No Apple binary, resource, private header or cache was read or inspected.
+
+## Behaviour inferred from a name
+
+| Name | Behaviour |
+|---|---|
+| `ICAccessibilityNeedsAccessibilityElements` | returns `NO`: no assistive technology is assumed |
+| `ICTintColorForICFilterType` | the public `controlAccentColor` for each filter type |
+| `__ICAccessibilityStringForVariables` | joins the strings before the sentinel with a comma, skipping `nil` and empty ones |
+
+## Inferred superclasses
+
+| Class | Superclass | Reason |
+|---|---|---|
+| `ICAttachmentBrickView` | `NSView` | `...View` |
+| `ICAuthenticationAlert` | `NSAlert` | `...Alert` |
+| `ICCalculateGraphExpressionAttachmentView` | `NSView` | `...View` |
+| `ICCalculateGraphExpressionTextAttachment` | `NSTextAttachment` | `...TextAttachment` |
+| `ICCalculatePreviewBehaviorMenu` | `NSMenu` | `...Menu` |
+| `ICCollaboratorAvatarsView` | `NSView` | `...View` |
+| `ICCopyModernNotesToLegacyAccountOperation` | `NSOperation` | `...Operation` |
+| `ICInlineAttachmentView` | `NSView` | `...View` |
+| `ICLabel` | `NSTextField` | GUESS: an AppKit label is a text field |
+| `ICMFontManager` | `NSFontManager` | GUESS: a font manager that AppKit can make with `+setFontManagerFactory:` |
+| `ICMDatePickerDebugWindowController` | `NSWindowController` | `...WindowController` |
+| `ICMProgressWindowController` | `NSWindowController` | `...WindowController` |
+| `ICMWindow` | `NSWindow` | `...Window` |
+| `ICMediaTimeFormatter` | `NSFormatter` | `...Formatter` |
+| `ICSystemPaperTextAttachment` | `NSTextAttachment` | `...TextAttachment` |
+| `ICTTTextContentStorage` | `NSTextContentStorage` | `...TextContentStorage` |
+| `ICTextAttachment` | `NSTextAttachment` | `...TextAttachment` |
+| `ICTodoButton` | `NSButton` | `...Button` |
+
+These derive from `NSObject` because the name does not show an AppKit base:
+
+- `ICAccessibility`
+- `ICActivityStreamSelection`
+- `ICAddAttachmentsManager`
+- `ICAddAttachmentsManagerAttachmentInfo`
+- `ICAppGroupDefaultsController`
+- `ICAttachmentInsertionController`
+- `ICAttachmentPreviewGenerator`
+- `ICAudioController`
+- `ICAudioRecordingManager`
+- `ICAuthentication`
+- `ICAuthenticationPrompt`
+- `ICCollaborationController`
+- `ICCreateNoteAction`
+- `ICDocCamPDFGenerator`
+- `ICExpansionState`
+- `ICFolderCoreDataIndexer`: GUESS `ICCoreDataIndexer`, an Objective-C class that a Swift name of NotesUI extends
+- `ICFolderListSectionIdentifier`
+- `ICGalleryAttachmentUtilities`
+- `ICHelp`
+- `ICInvitationsCoreDataIndexer`: GUESS `ICCoreDataIndexer`, an Objective-C class that a Swift name of NotesUI extends
+- `ICLegacyNoteUtilities`
+- `ICLocalizationUtilities`
+- `ICLockedNotesModeMigrator`
+- `ICLongRunningTaskController`
+- `ICMAlertSheetTouchBarController`
+- `ICMZoomController`
+- `ICManagedObjectContextChangeController`
+- `ICMarkdownRepresentation`
+- `ICMediaTime`
+- `ICMentionNotificationController`
+- `ICMoveAlertUtilities`
+- `ICMoveDecision`
+- `ICNoteLockManager`
+- `ICNoteSectionIdentifier`
+- `ICNoteTimelineController`
+- `ICNoteTimelineSectionIdentifier`
+- `ICNotesImporterClient`
+- `ICPaperSearchIndexer`
+- `ICPaperSearchIndexerBackgroundTask`
+- `ICPasswordUtilities`
+- `ICRecentNotesCoreDataIndexer`: GUESS `ICCoreDataIndexer`, an Objective-C class that a Swift name of NotesUI extends
+- `ICSearchResult`
+- `ICSearchResultConfiguration`
+- `ICSearchResultRegexMatchFinder`
+- `ICSearchUserInput`
+- `ICSectionedSearchResults`
+- `ICSystemPaperThumbnailService`
+- `ICTagAllTagsItemIdentifier`
+- `ICTextController`
+- `ICTextStyle`
+- `ICThumbnailConfiguration`
+- `ICThumbnailDescription`
+- `ICThumbnailGeneratorNote`
+- `ICThumbnailService`
+- `ICUnifiedNoteContext`
+- `ICVirtualSmartFolderItemIdentifier`
+- `NoteAttachmentPresentation`
+- `UserStyleSheetGenerator`
+
+## Values we chose
+
+- `ICMTouchBarPrincipalItemWidth` = 0: there is no Touch Bar
+- `SingleNoteWindowTopMargin` = 0: no margin is known
+- `ICStyleBIUSCount` = 4: bold, italic, underline, strikethrough
+- `ICStyleBIUSECount` = 5: the same and emphasis
+- `ICMEffectiveAppearanceViewControllerKeyPath` = `view.effectiveAppearance`
+- `ICMEffectiveAppearanceWindowKeyPath` = `effectiveAppearance`
+- `NSPasteboardTypeWebURLsWithTitles` = `WebURLsWithTitlesPboardType`
+
+Each of these constants holds its own name, because the real value is not known:
+
+- `ICAccessibilityElementToFocusForLayoutChangeKey`
+- `ICCloudSyncingObjectDidUpdateShareNotification`
+- `ICHelpTopicMigration`
+- `ICHelpTopicSettings`
+- `ICMAppearanceAlwaysShowLightContentDefaultsKey`
+- `ICMAppearanceAlwaysShowLightContentDidChangeNotification`
+- `ICMGlobalZoomDidChangeNotification`
+- `ICMGlobalZoomDidNotifyNotification`
+- `ICMTouchIDLockoutDidChangeNotification`
+- `ICMisTouchIDEnrolledDidChangeNotification`
+- `ICNoteLockManagerDidToggleLockNotification`
+- `ICNoteLockManagerWillToggleLockNotification`
+- `ICSearchResultsDidUpdateNotification`
+- `ICSystemPaperTextAttachmentDidAppearNotification`
+- `ICTouchIDEnabledDidChangeNotification`
+- `ICVirtualSmartFolderItemIdentifierTypeCallNotes`
+- `ICVirtualSmartFolderItemIdentifierTypeMathNotes`
+- `ICVirtualSmartFolderItemIdentifierTypeRecentlyDeletedMathNotes`
+- `ICVirtualSmartFolderItemIdentifierTypeSharedWithYou`
+- `ICVirtualSmartFolderItemIdentifierTypeSystemPaper`
+- `__ICAccessibilityStringForVariablesSentinel`
+- `kICShowEditorDebugTooltips`
+
+GUESS: `ICAccessibilityPostAnnouncementNotification`, `ICAccessibilityPostHighPriorityAnnouncementNotification` (verbs) and `ICNotesListContainerAccessibilityLabel` (a localized text) are functions; each logs once and returns `NULL`. `ICStyleBIUSAtIndex` returns the index, so that each control has its own style.
+
+## Swift names
+
+Types, signatures and conformances are read from the mangled names in Notes' import list.
+
+| Behaviour | Names |
+|---|---|
+| inferred from the name or from public API | `Font.systemSingleLineA`, `Color.quaternary`, `Color(NSColor)`, `ic_frame(size:)`, `withMutations`, `replace(placeholder:with:)` (every occurrence), `objectFromNib` (nib named after the class, in its bundle), `ICUnifiedNoteContext.perform(with:using:)` (the object's context), `ActivityEventResolver` (the object's context; throws without one), `$prefersViewContext` (default `false`) |
+| throws `CocoaError(.featureUnsupported)` after logging once | creating and appending notes, `managedObjectContext(for:)`, `ICActivityStreamDigest(object:)` |
+| returns the empty value, logging once where something is missing | everything else; the two `ActivityStream.Updater` publishers never publish |
+
+GUESS: the views are SwiftUI views with an empty body (only `AvatarThumbnailView` and `ActivityStreamPanelView` show the conformance); `ActivityStreamPanelView`'s generic parameter conforms to `ActivityStreamControlling`; `ActivityStream.Item`, `ActivityStreamItemConvertible` and `ICTTTextStorage.Selection` have no members or cases; `ActivityStream.Layout.primaryFont` is `.body`; sizes are zero.
+
+`include/NotesUI/NotesUISwiftTypes.h` declares the class, protocol and option set that only the Swift names mention. Their members, superclasses and the option `ICNoteAttributeOptionsNone` are GUESS.
+
+## Methods
+
+Added from the list of methods that Notes was seen to call in a guest run. The names and the receiving classes come from that list; every argument and return type not spelled out by a name is a GUESS.
+
+| Method | Behaviour |
+|---|---|
+| `sharedController`, `sharedInstance`, `sharedGenerator` | GUESS: one instance, made on first use |
+| `defaultTextStyles` | logs once that it is not implemented and returns an empty array |
+| `initWithNoteSectionType:`, `initWithModernManagedObjectContext:sectionIdentifier:`, `initWithDelegate:` | GUESS: keep the arguments; the delegate is not retained, the type is an `NSInteger` |
+| `convertFont:toHaveTrait:` | GUESS: what `NSFontManager` does, by inheritance |
+| `ic_cacheSystemImages` (`NSImage`) | GUESS: nothing |
+| `ic_fontWithSingleLineA` (`NSFont`) | GUESS: returns the font itself. Darling's `+fontWithDescriptor:size:` drops font feature settings |
+| `setCollapsed:` | GUESS: the receiver is `ICCollapsibleActivityView`, a class that Notes' nib names, here an `NSView` subclass that hides itself. It is not exported |

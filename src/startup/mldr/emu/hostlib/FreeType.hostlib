@@ -1,5 +1,6 @@
 # FreeType, through libFreeType.dylib (src/native)
 library FreeType
+darwin-arm64
 soname libfreetype.so.6
 cflags -I/usr/include/freetype2
 include <ft2build.h>

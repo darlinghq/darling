@@ -1,7 +1,7 @@
 #ifndef AUDIOTOOLBOX_AUDIOHARDWARESERVICE_H
 #define AUDIOTOOLBOX_AUDIOHARDWARESERVICE_H
 
-#include <CarbonCore/Components.h>
+#include <CoreServices/CoreServices.h>
 #include <CoreAudio/AudioHardware.h>
 
 #ifdef __cplusplus

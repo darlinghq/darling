@@ -21,6 +21,8 @@ public:
 	~AudioConverter();
 
 	void flush();
+	// The callback of AudioConverterFillBuffer ended a read inside a packet: more data after that would be misaligned
+	bool m_splitInput = false;
 	UInt32 frameSize() const { return m_sourceFormat.mBytesPerFrame; }
 
 	// Linear PCM to linear PCM is converted without FFmpeg

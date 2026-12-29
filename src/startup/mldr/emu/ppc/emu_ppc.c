@@ -45,12 +45,10 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
+#include "../../slice_choice.h"
 
 #define BACKEND_LIB "libdarling-ppc.so"
 #define BACKEND_ENV "DARLING_EMU_BACKEND_PPC"
-
-// The time base runs at 25 MHz: mach_timebase_info is then 40/1, exactly.
-#define TIME_BASE_NS_PER_TICK 40
 
 static emu_ppc_run_fn g_run;
 static emu_ppc_interrupt_fn g_interrupt;
@@ -78,8 +76,9 @@ static bool try_backend(const char* path)
 	emu_ppc_interrupt_fn interrupt = (emu_ppc_interrupt_fn)dlsym(handle, "darling_ppc_interrupt");
 	emu_ppc_thread_id_fn thread_id = (emu_ppc_thread_id_fn)dlsym(handle, "darling_ppc_thread_id");
 	emu_ppc_interrupt_thread_fn interrupt_thread = (emu_ppc_interrupt_thread_fn)dlsym(handle, "darling_ppc_interrupt_thread");
+	emu_ppc_copy_fn copy = (emu_ppc_copy_fn)dlsym(handle, "darling_ppc_copy");
 	if (version == NULL || run == NULL || invalidate == NULL || protect == NULL || interrupt == NULL ||
-		thread_id == NULL || interrupt_thread == NULL ||
+		thread_id == NULL || interrupt_thread == NULL || copy == NULL ||
 		version() != EMU_PPC_BACKEND_ABI_VERSION) {
 		fprintf(stderr, "mldr: %s is not a PowerPC backend of this build of mldr (ABI %u)\n", path,
 			EMU_PPC_BACKEND_ABI_VERSION);
@@ -93,11 +92,41 @@ static bool try_backend(const char* path)
 	emu_ppc_tick_set_backend(thread_id, interrupt_thread);
 	emu_signals_set_protect_hook(g_protect);
 	emu_signals_set_invalidate_hook(invalidate_code);
+	// the guest's memory is the low 4 GiB
+	emu_set_guest_copy(copy, UINT64_C(1) << 32);
 	return true;
 }
 
-// The backend is installed next to mldr's libraries, as the FEX backend is (emu_engine.cpp): mldr is both
+// Calls `use` on each place the backend may be installed, until one answers true. The backend is installed next to mldr's libraries, as the FEX backend is (emu_engine.cpp): mldr is both
 // <prefix>/libexec/darling/bin/mldr and <prefix>/libexec/darling/usr/libexec/darling/mldr.
+static bool search_backend(bool (*use)(const char*))
+{
+	char self[PATH_MAX];
+	ssize_t len = readlink("/proc/self/exe", self, sizeof(self) - 1);
+	if (len > 0) {
+		self[len] = '\0';
+		char* slash = strrchr(self, '/');
+		if (slash != NULL) {
+			*slash = '\0';
+			static const char* const relative[] = { "/../lib/" BACKEND_LIB, "/../../../lib/" BACKEND_LIB };
+			for (size_t i = 0; i < sizeof(relative) / sizeof(relative[0]); i++) {
+				char path[PATH_MAX];
+				if (snprintf(path, sizeof(path), "%s%s", self, relative[i]) < (int)sizeof(path) && use(path))
+					return true;
+			}
+		}
+	}
+	return use(INSTALL_PREFIX "/libexec/darling/lib/" BACKEND_LIB) || use(BACKEND_LIB);
+}
+
+const char* emu_ppc_missing_backend(void)
+{
+	const char* override = getenv(BACKEND_ENV);
+	const bool present = override != NULL && override[0] != '\0' ? mldr_library_present(override)
+		: search_backend(mldr_library_present);
+	return present ? NULL : "no backend library " BACKEND_LIB;
+}
+
 static void load_backend(void)
 {
 	const char* override = getenv(BACKEND_ENV);
@@ -109,22 +138,7 @@ static void load_backend(void)
 		return;
 	}
 
-	char self[PATH_MAX];
-	ssize_t len = readlink("/proc/self/exe", self, sizeof(self) - 1);
-	if (len > 0) {
-		self[len] = '\0';
-		char* slash = strrchr(self, '/');
-		if (slash != NULL) {
-			*slash = '\0';
-			static const char* const relative[] = { "/../lib/" BACKEND_LIB, "/../../../lib/" BACKEND_LIB };
-			for (size_t i = 0; i < sizeof(relative) / sizeof(relative[0]); i++) {
-				char path[PATH_MAX];
-				if (snprintf(path, sizeof(path), "%s%s", self, relative[i]) < (int)sizeof(path) && try_backend(path))
-					return;
-			}
-		}
-	}
-	if (try_backend(INSTALL_PREFIX "/libexec/darling/lib/" BACKEND_LIB) || try_backend(BACKEND_LIB))
+	if (search_backend(try_backend))
 		return;
 
 	fprintf(stderr, "mldr: cannot run PowerPC code: no usable " BACKEND_LIB " (set " BACKEND_ENV
@@ -602,6 +616,13 @@ static const struct emu_ppc_host_ops g_ops = {
 	.interrupt = ppc_interrupt,
 };
 
+// Runs guest code on the selected processor
+static void run_guest(struct emu_ppc_cpu* cpu)
+{
+	cpu->ppc_model = emu_ppc_model();
+	g_run(cpu, &g_ops);
+}
+
 void emu_ppc_call_guest(uint32_t fn, const uint32_t* gpr, size_t ngpr, const uint64_t* fpr, size_t nfpr,
 	const uint32_t* stack, size_t nstack, struct emu_ppc_cpu* out)
 {
@@ -626,12 +647,23 @@ void emu_ppc_call_guest(uint32_t fn, const uint32_t* gpr, size_t ngpr, const uin
 	for (size_t i = 0; i < nfpr && i < 13; i++)
 		cpu.fpr[1 + i] = fpr[i];
 	cpu.tsd_base = t->tsd_base;
+	// the function runs with the vector registers, VSCR and VRSAVE of the code that made the system call, as a function
+	// called on the thread would (what it does to them ends with the call: the caller goes on with its own registers)
+	const struct emu_ppc_cpu* caller = emu_ppc_signals_current();
+	if (caller != NULL) {
+		cpu.vrsave = caller->vrsave;
+		cpu.vector_valid = caller->vector_valid;
+		if (caller->vector_valid) {
+			cpu.vscr = caller->vscr;
+			memcpy(cpu.vr, caller->vr, sizeof(cpu.vr));
+		}
+	}
 
 	t->calls++;
 	// the thread runs guest code again, for the program counter dump, until the function returns
 	struct emu_ppc_trace_host outer_state;
 	emu_ppc_trace_host_set(&t->trace, NULL, EMU_PPC_HOST_NONE, 0, &outer_state);
-	g_run(&cpu, &g_ops);
+	run_guest(&cpu);
 	emu_ppc_trace_host_restore(&t->trace, &outer_state);
 	t->calls--;
 	if (out != NULL)
@@ -813,7 +845,7 @@ void emu_ppc_start_main_thread(struct load_results* lr)
 	memset(&cpu, 0, sizeof(cpu));
 	cpu.pc = (uint32_t)lr->entry_point;
 	cpu.gpr[1] = (uint32_t)lr->stack_top;
-	g_run(&cpu, &g_ops);
+	run_guest(&cpu);
 	emu_elfcalls_flush_deferred_terminate();
 	_exit(0);
 }
@@ -844,7 +876,7 @@ void emu_ppc_start_darling_thread(void* pth, int port, uintptr_t real_entry, uin
 	cpu.gpr[7] = (uint32_t)arg2;
 	cpu.gpr[8] = (uint32_t)arg3;
 	cpu.tsd_base = (uint32_t)tsd_base;
-	g_run(&cpu, &g_ops);
+	run_guest(&cpu);
 	// the thread ended itself (darling_thread_terminate), which ends this host thread here
 	emu_elfcalls_flush_deferred_terminate();
 	fprintf(stderr, "mldr: a PowerPC thread stopped without ending\n");

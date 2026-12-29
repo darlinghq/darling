@@ -85,12 +85,12 @@ static uint8_t void_component(uint32_t v, int compat)
 
 /* One colour component: expand both 8-bit endpoints to 16 bits, blend, keep
  * the top 8 bits (spec 23.18.1). */
-static uint8_t blend(uint32_t c0, uint32_t c1, uint32_t i, int srgb)
+static uint16_t blend(uint32_t c0, uint32_t c1, uint32_t i, int srgb)
 {
 	uint32_t a = (c0 << 8) | (srgb ? 0x80 : c0);
 	uint32_t b = (c1 << 8) | (srgb ? 0x80 : c1);
 
-	return (uint8_t)((((a * (64 - i) + b * i + 32) >> 6)) >> 8);
+	return (uint16_t)((a * (64 - i) + b * i + 32) >> 6);
 }
 
 typedef struct block_ctx {
@@ -105,7 +105,7 @@ typedef struct block_ctx {
 /* Returns -1 when the texel belongs to a partition with an HDR endpoint
  * mode, which LDR operation mode cannot decode. */
 static int texel(const block_ctx *c, uint32_t bw, uint32_t x, uint32_t y,
-		 int srgb, uint8_t *px)
+		 int srgb, uint16_t *px)
 {
 	uint32_t p = c->part[y * bw + x], k, w;
 	uint32_t i0 = infill(c->w[0], c->b.gw, c->b.gh, c->ds, c->dt, x, y);
@@ -122,28 +122,41 @@ static int texel(const block_ctx *c, uint32_t bw, uint32_t x, uint32_t y,
 	return 0;
 }
 
-static int decode_normal(const uint8_t blk[16], const astc_block *b,
-			 uint32_t bw, uint32_t bh, int srgb, uint8_t *out)
+/* Writes either 8-bit texels (out8, the top byte of each UNORM16 result) or
+ * the full UNORM16 results (out16); exactly one of the two is not NULL.
+ * Returns the number of texels that got the error colour. */
+static uint32_t decode_normal(const uint8_t blk[16], const astc_block *b,
+			      uint32_t bw, uint32_t bh, int srgb,
+			      uint8_t *out8, uint16_t *out16, uint32_t *hdr)
 {
 	block_ctx c;
-	uint32_t x, y, errors = 0;
+	uint32_t x, y, k, errors = 0;
 
 	c.b = *b;
 	c.ds = (1024 + bw / 2) / (bw - 1);
 	c.dt = (1024 + bh / 2) / (bh - 1);
 	c.hdr = astc_decode_endpoints(blk, b, c.ep);
+	*hdr = c.hdr;
 	decode_weights(blk, b, c.w);
 	astc_partition_map(b->seed, b->nparts, bw, bh, c.part);
 	for (y = 0; y < bh; y++)
 		for (x = 0; x < bw; x++) {
-			uint8_t *px = out + 4 * (y * bw + x);
+			uint32_t at = 4 * (y * bw + x);
+			uint16_t px[4];
 
 			if (texel(&c, bw, x, y, srgb, px)) {
-				fill_error(px, 1);
+				px[0] = px[2] = px[3] = 0xFFFF;
+				px[1] = 0;
 				errors++;
 			}
+			for (k = 0; k < 4; k++) {
+				if (out8)
+					out8[at + k] = (uint8_t)(px[k] >> 8);
+				else
+					out16[at + k] = px[k];
+			}
 		}
-	return errors != 0;
+	return errors;
 }
 
 dtc_status dtc_astc_decode_block(const uint8_t block[16], uint32_t block_w,
@@ -152,7 +165,7 @@ dtc_status dtc_astc_decode_block(const uint8_t block[16], uint32_t block_w,
 {
 	astc_block b;
 	uint8_t px[4];
-	uint32_t texels, i;
+	uint32_t texels, i, hdr;
 	int err = 0, compat = (srgb & DTC_COMPAT) != 0;
 
 	srgb &= DTC_SRGB;
@@ -168,7 +181,7 @@ dtc_status dtc_astc_decode_block(const uint8_t block[16], uint32_t block_w,
 		break;
 	case ASTC_BLOCK_NORMAL:
 		err = decode_normal(block, &b, block_w, block_h, srgb,
-				    rgba_out);
+				    rgba_out, NULL, &hdr) != 0;
 		break;
 	default:
 		fill_error(rgba_out, texels);
@@ -176,6 +189,44 @@ dtc_status dtc_astc_decode_block(const uint8_t block[16], uint32_t block_w,
 	}
 	if (error_block)
 		*error_block = err;
+	return DTC_OK;
+}
+
+dtc_status dtc_astc_decode_block16(const uint8_t block[16], uint32_t block_w,
+				   uint32_t block_h, int srgb,
+				   uint16_t *rgba_out, int *block_flags)
+{
+	astc_block b;
+	uint32_t texels, i, hdr = 0;
+	int flags = 0, compat = (srgb & DTC_COMPAT) != 0;
+
+	srgb &= DTC_SRGB;
+	if (!block || !rgba_out || !dtc_astc_footprint_valid(block_w, block_h))
+		return DTC_E_ARG;
+	texels = block_w * block_h;
+	switch (astc_parse_block_ex(block, block_w, block_h, &b, compat)) {
+	case ASTC_BLOCK_VOID:
+		for (i = 0; i < 4 * texels; i++)
+			rgba_out[i] = b.color[i & 3];
+		break;
+	case ASTC_BLOCK_NORMAL:
+		if (decode_normal(block, &b, block_w, block_h, srgb, NULL,
+				  rgba_out, &hdr))
+			flags = hdr ? DTC_BLOCK_HDR : DTC_BLOCK_ERROR;
+		break;
+	default:
+		for (i = 0; i < texels; i++) {
+			rgba_out[4 * i + 0] = 0xFFFF;
+			rgba_out[4 * i + 1] = 0;
+			rgba_out[4 * i + 2] = 0xFFFF;
+			rgba_out[4 * i + 3] = 0xFFFF;
+		}
+		/* a void-extent block with D = 1 holds HDR colour */
+		flags = ((block[0] | (block[1] & 1) << 8) == 0x1FC &&
+			 (block[1] & 2)) ? DTC_BLOCK_HDR : DTC_BLOCK_ERROR;
+	}
+	if (block_flags)
+		*block_flags = flags;
 	return DTC_OK;
 }
 

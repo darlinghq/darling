@@ -21,8 +21,6 @@
 #define VIMAGE_NON_NULL(...)
 #include <Accelerate/vImage.h>
 #include "vImageInternal.h"
-#include <limits.h>
-#include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -42,44 +40,6 @@
     kvImageHDRContent | \
     kvImageDoNotClamp \
 )
-
-typedef struct {
-    vImagePixelCount i0;
-    vImagePixelCount i1;
-    float w;
-    float one_minus_w;
-} ScaleSample;
-
-static inline void compute_scale_sample(vImagePixelCount dst_idx, double scale, vImagePixelCount src_len,
-                                        ScaleSample *out) {
-    double pos = ((double)dst_idx + 0.5) * scale - 0.5;
-    int64_t i0 = (int64_t)floor(pos);
-    int64_t i1 = i0 + 1;
-    double w = pos - (double)i0;
-    if (w < 0.0)
-        w = 0.0;
-    else if (w > 1.0)
-        w = 1.0;
-
-    int64_t max_idx = (int64_t)src_len - 1;
-    if (i0 < 0)
-        i0 = 0;
-    else if (i0 > max_idx)
-        i0 = max_idx;
-
-    if (i1 < 0)
-        i1 = 0;
-    else if (i1 > max_idx)
-        i1 = max_idx;
-
-    if (i0 == i1)
-        w = 0.0;
-
-    out->i0 = (vImagePixelCount)i0;
-    out->i1 = (vImagePixelCount)i1;
-    out->w = (float)w;
-    out->one_minus_w = 1.0f - (float)w;
-}
 
 static bool valid_buffer_bounds(const vImage_Buffer *buf, size_t bpp) {
     if (buf->width == 0 || buf->height == 0)
@@ -119,91 +79,6 @@ VI_PRIVATE bool stage_buffer_copy(const vImage_Buffer *src, vImagePixelCount row
     *base_out = copy;
     *stride_out = row_bytes;
     return true;
-}
-
-vImage_Error vImageScale_Planar8(const vImage_Buffer *src, const vImage_Buffer *dest,
-                                 void *tempBuffer, vImage_Flags flags) {
-    (void)tempBuffer;
-    if (!src || !dest)
-        return kvImageNullPointerArgument;
-    if (flags & ~VIMAGE_OPS_VALID_FLAGS)
-        return kvImageUnknownFlagsBit;
-    if (src->width == 0 || src->height == 0 || dest->width == 0 || dest->height == 0 ||
-        src->width > INT_MAX || src->height > INT_MAX ||
-        dest->width > INT_MAX || dest->height > INT_MAX)
-        return kvImageInvalidParameter;
-    if (!valid_buffer_bounds(src, 1) || !valid_buffer_bounds(dest, 1))
-        return kvImageInvalidRowBytes;
-    if (flags & kvImageGetTempBufferSize)
-        return 0;
-    if (!src->data || !dest->data)
-        return kvImageNullPointerArgument;
-
-    bool is_1to1 = (src->width == dest->width && src->height == dest->height);
-    bool same_inplace = (is_1to1 && src->data == dest->data && src->rowBytes == dest->rowBytes);
-
-    const uint8_t *src_base = (const uint8_t *)src->data;
-    size_t src_stride = src->rowBytes;
-    uint8_t *src_copy = NULL;
-    if (!same_inplace && buffers_overlap(src, 1, dest, 1)) {
-        if (!stage_buffer_copy(src, src->height, src->width, 1, &src_copy, &src_base, &src_stride))
-            return kvImageMemoryAllocationError;
-    }
-
-    if (is_1to1) {
-        for (vImagePixelCount y = 0; y < dest->height; y++) {
-            const uint8_t *s = src_base + y * src_stride;
-            uint8_t *d = (uint8_t *)dest->data + y * dest->rowBytes;
-            if (d != s)
-                memmove(d, s, dest->width);
-        }
-        free(src_copy);
-        return kvImageNoError;
-    }
-
-    ScaleSample stack_cols[256];
-    ScaleSample *cols = NULL;
-    if (dest->width <= 256)
-        cols = stack_cols;
-    else if (dest->width <= SIZE_MAX / sizeof(ScaleSample))
-        cols = malloc(dest->width * sizeof(ScaleSample));
-
-    double scale_x = (double)src->width / (double)dest->width;
-    double scale_y = (double)src->height / (double)dest->height;
-    if (cols) {
-        for (vImagePixelCount x = 0; x < dest->width; x++)
-            compute_scale_sample(x, scale_x, src->width, &cols[x]);
-    }
-
-    for (vImagePixelCount y = 0; y < dest->height; y++) {
-        ScaleSample ys;
-        compute_scale_sample(y, scale_y, src->height, &ys);
-        const uint8_t *row0 = src_base + ys.i0 * src_stride;
-        const uint8_t *row1 = src_base + ys.i1 * src_stride;
-        uint8_t *dst_row = (uint8_t *)dest->data + y * dest->rowBytes;
-
-        for (vImagePixelCount x = 0; x < dest->width; x++) {
-            ScaleSample xs;
-            if (cols)
-                xs = cols[x];
-            else
-                compute_scale_sample(x, scale_x, src->width, &xs);
-
-            float p00 = row0[xs.i0];
-            float p10 = row0[xs.i1];
-            float p01 = row1[xs.i0];
-            float p11 = row1[xs.i1];
-
-            float top = p00 * xs.one_minus_w + p10 * xs.w;
-            float bot = p01 * xs.one_minus_w + p11 * xs.w;
-            dst_row[x] = clamp_round_u8(top * ys.one_minus_w + bot * ys.w);
-        }
-    }
-
-    if (cols && cols != stack_cols)
-        free(cols);
-    free(src_copy);
-    return kvImageNoError;
 }
 
 vImage_Error vImageConvolve_PlanarF(const vImage_Buffer *src, const vImage_Buffer *dest, void *tempBuffer,

@@ -5,6 +5,7 @@
 #include <string.h>
 
 #include "classic_be.h"
+#include "classic_callback.h"
 #include "classic_late.h"
 #include "classic_mem.h"
 #include "classic_zone.h"
@@ -97,6 +98,20 @@ int32_t classic_RegisterComponentResource(void *resource, int16_t global)
 	return 0;
 }
 
+/* On Mac OS QuickTime's components are registered when the system starts, so a program can look for one (a movie controller)
+   before its first call into QuickTime. Here the framework registers them when it is loaded: load it before a search. */
+static void load_component_libraries(void)
+{
+#ifdef CLASSIC_LATE_BIND
+	static int loaded;
+
+	if (!loaded) {
+		loaded = 1;
+		(void)classic_glue_import("GetMoviesError");
+	}
+#endif
+}
+
 int16_t classic_UnregisterComponent(int32_t component)
 {
 	return UnregisterComponent(identifier(component));
@@ -106,6 +121,7 @@ int32_t classic_CountComponents(void *looking)
 {
 	struct native_description d = description_in(looking);
 
+	load_component_libraries();
 	return CountComponents(&d);
 }
 
@@ -113,6 +129,7 @@ int32_t classic_FindNextComponent(int32_t previous, void *looking)
 {
 	struct native_description d = description_in(looking);
 
+	load_component_libraries();
 	return value_of(FindNextComponent(identifier(previous), &d));
 }
 
@@ -192,6 +209,7 @@ int16_t classic_OpenADefaultComponent(int32_t type, int32_t subtype, void *insta
 	void *opened = NULL;
 	const int16_t err = OpenADefaultComponent((uint32_t)type, (uint32_t)subtype, &opened);
 
+	load_component_libraries();
 	classic_put32(instance, (uint32_t)value_of(opened));
 	return err;
 }
@@ -200,6 +218,7 @@ int32_t classic_OpenDefaultComponent(int32_t type, int32_t subtype)
 {
 	void *opened = NULL;
 
+	load_component_libraries();
 	return OpenADefaultComponent((uint32_t)type, (uint32_t)subtype, &opened) == 0 ? value_of(opened) : 0;
 }
 
@@ -253,6 +272,151 @@ static int action_takes_pointer(int16_t action)
 	}
 }
 
+/* The action filter procedures of a movie controller (Inside Macintosh: QuickTime Components, chapter 2, "Movie Controller
+   Components Reference": MCSetActionFilter, MCSetActionFilterWithRefCon). The component calls the filter as a native function, so
+   each 68k routine is given to it as a native thunk (classic_callback.h). Both forms are Pascal functions with a Boolean result;
+   the older one takes the action by reference (VAR action: INTEGER), the other the action by value and a reference constant. */
+enum {
+	FILTER_POOL = 8,
+	FILTER_PROC_INFO = 0xFD0,         /* (mc: 4 bytes; VAR action, params: pointers): Boolean */
+	REFCON_FILTER_PROC_INFO = 0x3ED0  /* (mc: 4 bytes; action: 2 bytes; params: pointer; refCon: 4 bytes): Boolean */
+};
+
+static struct classic_cb_slot filter_slots[FILTER_POOL], refcon_filter_slots[FILTER_POOL];
+static unsigned filter_cursor, refcon_filter_cursor;
+
+/* The parameter of an action as the program sees it. The records that the controller passes from its own memory (the events of
+   mcActionMouseDown, mcActionKey and mcActionMovieClick, the TimeRecord of mcActionGoToTime; 16 bytes each) are given to the
+   routine as a copy it can reach and may change; the window of mcActionDraw is the program's own window storage. */
+static uint32_t filter_params(const struct classic_glue_env *env, int16_t action, void *params, struct classic_cb_buf *buf,
+	unsigned *nbufs)
+{
+	void *storage;
+
+	if (!action_takes_pointer(action))
+		return (uint32_t)(uintptr_t)params;
+	if (action == 2 /* mcActionDraw */ && (storage = classic_alias_storage(params)) != NULL)
+		params = storage;
+	if (params != NULL && (action == 5 || action == 6 || action == 12 || action == 45)) {
+		const struct classic_cb_buf record = { 2, params, 16, 0 };
+
+		buf[(*nbufs)++] = record;
+	}
+	return cg_guest(env, params);
+}
+
+static uint8_t run_filter(const struct classic_cb_slot *slot, void *mc, int16_t *action, void *params)
+{
+	uint8_t word[2];
+	struct classic_cb_buf bufs[2] = { { 1, word, sizeof word, 0 } };
+	uint32_t args[3] = { (uint32_t)(uintptr_t)mc, 0, 0 };
+	unsigned nbufs = 1;
+	uint32_t handled;
+
+	classic_put16(word, (uint16_t)*action);
+	args[2] = filter_params(&slot->env, *action, params, bufs, &nbufs);
+	handled = classic_cb_invoke(slot, FILTER_PROC_INFO, args, bufs, nbufs);
+	*action = (int16_t)classic_get16(word);
+	return handled != 0;
+}
+
+static uint8_t run_refcon_filter(const struct classic_cb_slot *slot, void *mc, int16_t action, void *params, long ref_con)
+{
+	struct classic_cb_buf bufs[1];
+	uint32_t args[4] = { (uint32_t)(uintptr_t)mc, (uint16_t)action, 0, (uint32_t)ref_con };
+	unsigned nbufs = 0;
+
+	args[2] = filter_params(&slot->env, action, params, bufs, &nbufs);
+	return classic_cb_invoke(slot, REFCON_FILTER_PROC_INFO, args, bufs, nbufs) != 0;
+}
+
+static uint8_t filter_thunk_0(void *mc, int16_t *action, void *params)
+{
+	return run_filter(&filter_slots[0], mc, action, params);
+}
+
+static uint8_t refcon_filter_thunk_0(void *mc, int16_t action, void *params, long ref_con)
+{
+	return run_refcon_filter(&refcon_filter_slots[0], mc, action, params, ref_con);
+}
+
+static uint8_t filter_thunk_1(void *mc, int16_t *action, void *params)
+{
+	return run_filter(&filter_slots[1], mc, action, params);
+}
+
+static uint8_t refcon_filter_thunk_1(void *mc, int16_t action, void *params, long ref_con)
+{
+	return run_refcon_filter(&refcon_filter_slots[1], mc, action, params, ref_con);
+}
+
+static uint8_t filter_thunk_2(void *mc, int16_t *action, void *params)
+{
+	return run_filter(&filter_slots[2], mc, action, params);
+}
+
+static uint8_t refcon_filter_thunk_2(void *mc, int16_t action, void *params, long ref_con)
+{
+	return run_refcon_filter(&refcon_filter_slots[2], mc, action, params, ref_con);
+}
+
+static uint8_t filter_thunk_3(void *mc, int16_t *action, void *params)
+{
+	return run_filter(&filter_slots[3], mc, action, params);
+}
+
+static uint8_t refcon_filter_thunk_3(void *mc, int16_t action, void *params, long ref_con)
+{
+	return run_refcon_filter(&refcon_filter_slots[3], mc, action, params, ref_con);
+}
+
+static uint8_t filter_thunk_4(void *mc, int16_t *action, void *params)
+{
+	return run_filter(&filter_slots[4], mc, action, params);
+}
+
+static uint8_t refcon_filter_thunk_4(void *mc, int16_t action, void *params, long ref_con)
+{
+	return run_refcon_filter(&refcon_filter_slots[4], mc, action, params, ref_con);
+}
+
+static uint8_t filter_thunk_5(void *mc, int16_t *action, void *params)
+{
+	return run_filter(&filter_slots[5], mc, action, params);
+}
+
+static uint8_t refcon_filter_thunk_5(void *mc, int16_t action, void *params, long ref_con)
+{
+	return run_refcon_filter(&refcon_filter_slots[5], mc, action, params, ref_con);
+}
+
+static uint8_t filter_thunk_6(void *mc, int16_t *action, void *params)
+{
+	return run_filter(&filter_slots[6], mc, action, params);
+}
+
+static uint8_t refcon_filter_thunk_6(void *mc, int16_t action, void *params, long ref_con)
+{
+	return run_refcon_filter(&refcon_filter_slots[6], mc, action, params, ref_con);
+}
+
+static uint8_t filter_thunk_7(void *mc, int16_t *action, void *params)
+{
+	return run_filter(&filter_slots[7], mc, action, params);
+}
+
+static uint8_t refcon_filter_thunk_7(void *mc, int16_t action, void *params, long ref_con)
+{
+	return run_refcon_filter(&refcon_filter_slots[7], mc, action, params, ref_con);
+}
+
+static void *const filter_thunks[FILTER_POOL] = {
+	(void *)filter_thunk_0, (void *)filter_thunk_1, (void *)filter_thunk_2, (void *)filter_thunk_3, (void *)filter_thunk_4, (void *)filter_thunk_5, (void *)filter_thunk_6, (void *)filter_thunk_7
+};
+static void *const refcon_filter_thunks[FILTER_POOL] = {
+	(void *)refcon_filter_thunk_0, (void *)refcon_filter_thunk_1, (void *)refcon_filter_thunk_2, (void *)refcon_filter_thunk_3, (void *)refcon_filter_thunk_4, (void *)refcon_filter_thunk_5, (void *)refcon_filter_thunk_6, (void *)refcon_filter_thunk_7
+};
+
 static int is_movie_controller(uint32_t instance)
 {
 	struct native_description d;
@@ -261,37 +425,102 @@ static int is_movie_controller(uint32_t instance)
 	return component != NULL && GetComponentInfo(component, &d, NULL, NULL, NULL) == 0 && d.type == 0x706C6179u /* 'play' */;
 }
 
-/* The Movie Controller requests with an address among the parameters (GUESS CD11). from points at the bytes on the stack;
-   returns 0 when the request is not one of them. */
+/* The event MCIsPlayerEvent is given. The window of an update or activate event is, to the program, the address of its own window
+   storage; the component gets Darling's window (classic_windows.h). The record is laid out the same for both (big-endian, 16 bytes). */
+static uint32_t player_event(const struct classic_glue_env *e, uint32_t event)
+{
+	static uint8_t copy[16];
+	const uint8_t *from = cg_host(e, event);
+	const uint16_t what = classic_get16(from);
+
+	if (what != 6 /* updateEvt */ && what != 8 /* activateEvt */)
+		return event;
+	memcpy(copy, from, sizeof copy);
+	classic_put32(copy + 2, cg_guest(e, cg_ptr(e, classic_get32(from + 2))));
+	return cg_guest(e, copy);
+}
+
+/* The parameters of the Movie Controller requests after the controller (Inside Macintosh: QuickTime Components, chapter 2, "Movie
+   Controller Components Reference"), in the order of the declaration: L a long or a value the program only passes on (a Movie), P an
+   address, Y a Point, S a short, B a Boolean (a word with the value in its high byte), C a SignedByte (the same, as in the Toolbox glue),
+   F the action filter procedure of request 8 (without a reference constant) or 45 (with one), A the parameter of mcAction..., an address for some actions. NULL: not a request that needs more than the generic handling. */
+static const char *movie_controller_signature(int16_t what)
+{
+	switch (what) {
+	case 2: case 23: return "LPY";  /* MCSetMovie, MCNewAttachedController */
+	case 7: case 12: case 16: case 17: case 19: case 22: case 24: case 37: return "P";
+	case 8: return "F";  /* MCSetActionFilter */
+	case 9: return "SA";  /* MCDoAction */
+	case 10: case 15: case 29: return "B";
+	case 25: return "PB";  /* MCActivate */
+	case 27: return "CL";  /* MCKey */
+	case 28: return "PYLL";  /* MCClick */
+	case 36: return "PPL";  /* MCPositionController */
+	case 40: return "PP";  /* MCSetClip */
+	case 45: return "FL";  /* MCSetActionFilterWithRefCon */
+	default: return NULL;
+	}
+}
+
+static unsigned signature_size(const char *signature)
+{
+	unsigned size = 0;
+
+	for (; *signature != 0; signature++)
+		size += strchr("SBC", *signature) != NULL ? 2 : 4;
+	return size;
+}
+
 static int movie_controller_parameters(const struct classic_glue_env *e, int16_t what, const uint8_t *from, unsigned size,
 	uint32_t instance, struct native_parameters *p)
 {
-	unsigned words;
+	const char *signature;
+	unsigned i, words;
+	int16_t action = 0;
 
-	switch (what) {
-	case 0x0007:  /* MCIsPlayerEvent(mc, const EventRecord *) */
-	case 0x0010:  /* MCGetControllerBoundsRect(mc, Rect *) */
-	case 0x0011:  /* MCSetControllerBoundsRect(mc, const Rect *) */
-	case 0x0018:  /* MCDraw(mc, WindowRef) */
-		if (size != 4 || !is_movie_controller(instance))
-			return 0;
-		p->params[0] = pointer_argument(e, classic_get32(from));
-		words = 1;
-		break;
-	case 0x0009: {  /* MCDoAction(mc, short action, void *params) */
-		int16_t action;
-
-		if (size != 6 || !is_movie_controller(instance))
-			return 0;
-		action = (int16_t)classic_get16(from + 4);
-		p->params[0] = action_takes_pointer(action) ? pointer_argument(e, classic_get32(from)) : classic_get32(from);
-		p->params[1] = (uint32_t)(int32_t)action;
-		words = 2;
-		break;
-	}
-	default:
+	signature = movie_controller_signature(what);
+	if (signature == NULL || size != signature_size(signature) || !is_movie_controller(instance))
 		return 0;
+	words = (unsigned)strlen(signature);
+	/* the last argument is nearest the top of the stack, and first in the parameter block */
+	for (i = 0; i < words; i++) {
+		const char kind = signature[words - 1 - i];
+
+		if (kind == 'S' || kind == 'B' || kind == 'C') {
+			const uint16_t word = classic_get16(from);
+
+			if (kind == 'B')
+				p->params[i] = word >> 8 != 0;
+			else if (kind == 'C')
+				p->params[i] = (uint32_t)(int32_t)(int8_t)(word >> 8);
+			else
+				p->params[i] = (uint32_t)(int32_t)(int16_t)word;
+			from += 2;
+		} else {
+			p->params[i] = classic_get32(from);
+			if (kind == 'F' && p->params[i] != 0) {
+				void *thunk = what == 8
+					? classic_cb_bind(filter_slots, filter_thunks, FILTER_POOL, &filter_cursor, e, p->params[i])
+					: classic_cb_bind(refcon_filter_slots, refcon_filter_thunks, FILTER_POOL, &refcon_filter_cursor, e,
+						p->params[i]);
+
+				if (thunk == NULL)
+					return -1;  /* no engine that could run the routine */
+				p->params[i] = (uint32_t)(uintptr_t)thunk;
+			}
+			if (kind == 'P')
+				p->params[i] = pointer_argument(e, p->params[i]);
+			from += 4;
+		}
 	}
+	for (i = 0; i < words; i++)
+		if (signature[words - 1 - i] == 'S')
+			action = (int16_t)p->params[i];
+	for (i = 0; i < words; i++)
+		if (signature[words - 1 - i] == 'A' && action_takes_pointer(action))
+			p->params[i] = pointer_argument(e, p->params[i]);
+	if (what == 7 && p->params[0] != 0)
+		p->params[0] = player_event(e, p->params[0]);
 	p->params[words] = instance;
 	p->param_size = (uint8_t)(words * 4);
 	return 1;
@@ -331,8 +560,12 @@ void classic_ComponentCall(const struct classic_glue_env *e, struct classic_regs
 	memset(&p, 0, sizeof p);
 	p.flags = block[0];
 	p.what = (int16_t)classic_get16(block + 2);
-	if (movie_controller_parameters(e, p.what, arguments, size, instance, &p) || generic_parameters(arguments, size, instance, &p))
-		result = CallComponentDispatch(&p);
+	{
+		const int movie = movie_controller_parameters(e, p.what, arguments, size, instance, &p);
+
+		if (movie > 0 || (movie == 0 && generic_parameters(arguments, size, instance, &p)))
+			result = CallComponentDispatch(&p);
+	}
 	classic_put32(sp + 12 + size, (uint32_t)result);
 	cg_rts(e, r, 8 + size);
 }

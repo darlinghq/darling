@@ -19,8 +19,13 @@
 
 
 #include <NetFS/NetFS.h>
+#include <NetFS/NetFSPlugin.h>
+#include <NetFS/NetFSUtil.h>
+#import <Foundation/Foundation.h>
+#include <errno.h>
 #include <stdlib.h>
 #include <stdio.h>
+#include <string.h>
 
 static int verbose = 0;
 
@@ -71,12 +76,6 @@ void* MountURLWithAuthentication(void)
     return NULL;
 }
 
-void* NetFSCFStringtoCString(void)
-{
-    if (verbose) puts("STUB: NetFSCFStringtoCString called");
-    return NULL;
-}
-
 void* NetFSClearAllURLApprovals(void)
 {
     if (verbose) puts("STUB: NetFSClearAllURLApprovals called");
@@ -92,12 +91,6 @@ void* NetFSCopyHostAndPort(void)
 void* NetFSCopyNormalizedURLString(void)
 {
     if (verbose) puts("STUB: NetFSCopyNormalizedURLString called");
-    return NULL;
-}
-
-void* NetFSCopyURLForRemountingVolume(void)
-{
-    if (verbose) puts("STUB: NetFSCopyURLForRemountingVolume called");
     return NULL;
 }
 
@@ -125,45 +118,9 @@ void* NetFSGetURLApprovalState(void)
     return NULL;
 }
 
-void* NetFSInterface_AddRef(void)
-{
-    if (verbose) puts("STUB: NetFSInterface_AddRef called");
-    return NULL;
-}
-
-void* NetFSInterface_Release(void)
-{
-    if (verbose) puts("STUB: NetFSInterface_Release called");
-    return NULL;
-}
-
 void* NetFSLogToMessageTracer(void)
 {
     if (verbose) puts("STUB: NetFSLogToMessageTracer called");
-    return NULL;
-}
-
-void* NetFSMountURLAsync(void)
-{
-    if (verbose) puts("STUB: NetFSMountURLAsync called");
-    return NULL;
-}
-
-void* NetFSMountURLCancel(void)
-{
-    if (verbose) puts("STUB: NetFSMountURLCancel called");
-    return NULL;
-}
-
-void* NetFSMountURLProbe(void)
-{
-    if (verbose) puts("STUB: NetFSMountURLProbe called");
-    return NULL;
-}
-
-void* NetFSMountURLSync(void)
-{
-    if (verbose) puts("STUB: NetFSMountURLSync called");
     return NULL;
 }
 
@@ -173,21 +130,9 @@ void* NetFSMountURLWithAuthenticationSync(void)
     return NULL;
 }
 
-void* NetFSQueryInterface(void)
-{
-    if (verbose) puts("STUB: NetFSQueryInterface called");
-    return NULL;
-}
-
 void* NetFSSetURLApprovalState(void)
 {
     if (verbose) puts("STUB: NetFSSetURLApprovalState called");
-    return NULL;
-}
-
-void* NetFS_CreateInterface(void)
-{
-    if (verbose) puts("STUB: NetFS_CreateInterface called");
     return NULL;
 }
 
@@ -344,3 +289,73 @@ int NetFSMountHomeDirectoryWithAuthentication(const char* url, const char* home,
 	if (verbose) puts("STUB: NetFSMountHomeDirectoryWithAuthentication called");
 	return -1;
 };
+
+// Darling cannot mount network volumes, so every mount request is refused.
+// GUESS: ENOSYS. The header allows any errno. ENOTSUP, EINVAL and EAUTH are avoided
+// because callers read them as a request for credentials.
+int NetFSMountURLSync(CFURLRef url, CFURLRef mountpath, CFStringRef user, CFStringRef passwd,
+	CFMutableDictionaryRef open_options, CFMutableDictionaryRef mount_options,
+	CFArrayRef *mountpoints)
+{
+	if (mountpoints)
+		*mountpoints = NULL;
+	return ENOSYS;
+}
+
+// GUESS: a request refused at once does not call mount_report. The header covers a
+// finished mount and a cancelled request, not this case.
+int NetFSMountURLAsync(CFURLRef url, CFURLRef mountpath, CFStringRef user, CFStringRef passwd,
+	CFMutableDictionaryRef open_options, CFMutableDictionaryRef mount_options,
+	AsyncRequestID *requestID, dispatch_queue_t dispatchq, NetFSMountURLBlock mount_report)
+{
+	if (requestID)
+		*requestID = NULL;
+	return ENOSYS;
+}
+
+// GUESS: EINVAL, since no request can be pending.
+int NetFSMountURLCancel(AsyncRequestID requestID)
+{
+	return EINVAL;
+}
+
+CFStringRef NetFSMountURLProbe(CFStringRef hostname)
+{
+	return NULL;
+}
+
+// No path is on a volume mounted by this framework.
+CFURLRef NetFSCopyURLForRemountingVolume(CFURLRef localPathURL)
+{
+	return NULL;
+}
+
+// GUESS: UTF-8. The header only says that the string is allocated with malloc().
+char *NetFSCFStringtoCString(CFStringRef string)
+{
+	const char *utf8 = [(NSString *)string UTF8String];
+	return utf8 ? strdup(utf8) : NULL;
+}
+
+// NetFS_CreateInterface never makes an interface, so there is no reference to count.
+ULONG NetFSInterface_AddRef(void *interface)
+{
+	return 0;
+}
+
+ULONG NetFSInterface_Release(void *interface)
+{
+	return 0;
+}
+
+NetFSInterface *NetFS_CreateInterface(CFUUIDRef factoryID, void *interfaceFTbl)
+{
+	return NULL;
+}
+
+HRESULT NetFSQueryInterface(void *interface, REFIID iid, LPVOID *ppv)
+{
+	if (ppv)
+		*ppv = NULL;
+	return E_NOINTERFACE;
+}

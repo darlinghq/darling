@@ -55,6 +55,22 @@ OSErr FindSymbol(CFragConnectionID connID, ConstStr255Param symName, Ptr* symAdd
 	return err;
 }
 
+// The exports of a fragment prepared from a container, by an index from 0
+OSErr CountSymbols(CFragConnectionID connID, long* symCount)
+{
+	int32_t count;
+	OSErr err = __cfm_count_symbols(connID, symCount ? &count : nullptr);
+
+	if (err == noErr)
+		*symCount = count;
+	return err;
+}
+
+OSErr GetIndSymbol(CFragConnectionID connID, long symIndex, Str255 symName, Ptr* symAddr, CFragSymbolClass* symClass)
+{
+	return __cfm_get_ind_symbol(connID, symIndex, symName, reinterpret_cast<void**>(symAddr), symClass);
+}
+
 OSErr GetMemFragment(void* memAddr, UInt32 length, ConstStr63Param fragName, CFragLoadOptions options, CFragConnectionID* connID,
 	Ptr* mainAddr, Str255 errMessage)
 {
@@ -70,7 +86,8 @@ OSErr GetMemFragment(void* memAddr, UInt32 length, ConstStr63Param fragName, CFr
 }
 
 // The container is read from the data fork (length bytes from offset, or to the end of the file for kCFragGoesToEOF) and prepared like a
-// container in memory; the loader keeps its own copy, so the buffer is released again.
+// container in memory, except that its initialization routine gets the disk locator; the loader keeps its own copy, so the buffer is
+// released again.
 OSErr GetDiskFragment(const FSSpec* fileSpec, UInt32 offset, UInt32 length, ConstStr63Param fragName, CFragLoadOptions options,
 	CFragConnectionID* connID, Ptr* mainAddr, Str255 errMessage)
 {
@@ -114,7 +131,16 @@ OSErr GetDiskFragment(const FSSpec* fileSpec, UInt32 offset, UInt32 length, Cons
 		if (got != length)
 			err = eofErr;
 		else
-			err = GetMemFragment(buffer, length, fragName, options, connID, mainAddr, errMessage);
+		{
+			void* connection;
+			void* main;
+
+			err = __cfm_get_disk_fragment(buffer, length, fileSpec, offset, fragName, options, &connection, &main, errMessage);
+			if (connID)
+				*connID = static_cast<CFragConnectionID>(connection);
+			if (mainAddr)
+				*mainAddr = err == noErr && main ? static_cast<Ptr>(main) : reinterpret_cast<Ptr>(kUnresolvedCFragSymbolAddress);
+		}
 	}
 	free(buffer);
 	return err;
@@ -181,6 +207,16 @@ OSErr GetDiskFragment(const struct FSSpec* fileSpec, UInt32 offset, UInt32 lengt
 }
 
 OSErr CloseConnection(CFragConnectionID* connID)
+{
+	return unimpErr;
+}
+
+OSErr CountSymbols(CFragConnectionID connID, long* symCount)
+{
+	return unimpErr;
+}
+
+OSErr GetIndSymbol(CFragConnectionID connID, long symIndex, Str255 symName, Ptr* symAddr, CFragSymbolClass* symClass)
 {
 	return unimpErr;
 }

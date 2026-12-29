@@ -198,6 +198,28 @@ static void test_caret(void)
 	TEDispose(h);
 }
 
+static void test_hilite(void)
+{
+	TEHandle h = makeRecord("Hello world\rSecond line", 1000);
+	RgnHandle region = NewRgn();
+	Rect r;
+	short height = (*h)->lineHeight;
+
+	TESetSelect(2, 2, h);
+	CHECK(TEGetHiliteRgn(region, h) == noErr && EmptyRgn(region));
+	TESetSelect(0, 5, h);
+	CHECK(TEGetHiliteRgn(region, h) == noErr && IsRegionRectangular(region));
+	GetRegionBounds(region, &r);
+	CHECK(r.top == 10 && r.bottom == 10 + height && r.left == 10 && r.right > 10);
+	TESetSelect(6, 15, h);
+	CHECK(TEGetHiliteRgn(region, h) == noErr && !IsRegionRectangular(region));
+	GetRegionBounds(region, &r);
+	CHECK(r.top == 10 && r.bottom == 10 + 2 * height);
+	CHECK(TEGetHiliteRgn(NULL, h) == paramErr && TEGetHiliteRgn(region, NULL) == paramErr);
+	DisposeRgn(region);
+	TEDispose(h);
+}
+
 static void test_clicks(void)
 {
 	TEHandle h = makeRecord("Hello world and more", 1000);
@@ -337,6 +359,34 @@ static void test_style(void)
 	TEDispose(h);
 }
 
+// A record without styles keeps a line height and an ascent that the program set: TextEdit sets them only in TENew
+// (TextEdit Reference: a program that changes txFont, txFace or txSize changes lineHeight and fontAscent too)
+static void test_program_line_height(void)
+{
+	TEHandle h = makeRecord(NULL, 1000);
+
+	CHECK(h != NULL);
+	if (!h)
+		return;
+
+	short height = (*h)->lineHeight + 7, ascent = (*h)->fontAscent + 3;
+
+	(*h)->lineHeight = height;
+	(*h)->fontAscent = ascent;
+	TESetText("one\rtwo\rthree", 13, h);
+	TEKey('x', h);
+	TEInsert("yz", 2, h);
+	TECalText(h);
+
+	TERec* t = *h;
+
+	CHECK(t->lineHeight == height && t->fontAscent == ascent);
+	CHECK(t->nLines == 3 && TEGetHeight(3, 0, h) == 3 * height);
+	// The second line starts at offset 4: its bottom is two line heights below the top of the destination rectangle
+	CHECK(TEGetPoint(5, h).v == t->destRect.top + 2 * height);
+	TEDispose(h);
+}
+
 static void test_textbox(void)
 {
 	// The text is drawn in the box; the record it makes is gone
@@ -364,10 +414,12 @@ int main(void)
 	test_geometry();
 	test_selection_and_keys();
 	test_caret();
+	test_hilite();
 	test_clicks();
 	test_scrap();
 	test_alignment_and_scroll();
 	test_style();
+	test_program_line_height();
 	test_textbox();
 	DisposeWindow(g_window);
 	if (g_failures == 0)

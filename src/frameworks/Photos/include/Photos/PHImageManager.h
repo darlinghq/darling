@@ -18,6 +18,17 @@
 */
 
 #include <Foundation/Foundation.h>
+#include <CoreGraphics/CGGeometry.h>
+
+extern const CGSize PHImageManagerMaximumSize;
+
+extern NSString *const PHImageResultIsInCloudKey;
+extern NSString *const PHImageResultIsDegradedKey;
+extern NSString *const PHImageResultRequestIDKey;
+extern NSString *const PHImageCancelledKey;
+extern NSString *const PHImageErrorKey;
+
+extern NSString *const PHPhotosErrorDomain;
 
 @interface PHImageManager : NSObject
 

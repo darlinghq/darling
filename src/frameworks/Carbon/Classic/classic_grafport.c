@@ -174,7 +174,7 @@ void classic_grafport_init_shadow(const struct classic_grafport *gp, struct clas
 	e->base = (struct classic_qd_state){
 		.port_rect = bounds, .pix_bounds = bounds, .pn_size = { 1, 1 }, .pn_mode = 8, .tx_mode = 1,
 		.pn_loc_h_frac = (int16_t)(e->is_color ? 0x8000 : 0),
-		.bk_rgb = { 0xFFFFu, 0xFFFFu, 0xFFFFu }, .fg_index = 33, .bk_index = 30,
+		.bk_rgb = { 0xFFFFu, 0xFFFFu, 0xFFFFu }, .fg_index = 33, .bk_index = 30, .fg_qd = 33, .bk_qd = 30,
 	};
 }
 
@@ -314,6 +314,15 @@ uint32_t classic_grafport_from_carbon(struct classic_grafport *gp, const void *c
 	return e ? e->shadow_guest : 0;
 }
 
+/* A window that the program made in its own storage is that storage to the program: the port it set is the port it gets back (Inside
+   Macintosh: Imaging With QuickDraw, "GetPort"; Macintosh Toolbox Essentials, "NewWindow": the window record is the storage) */
+uint32_t classic_grafport_record_guest(struct classic_grafport *gp, void *record)
+{
+	void *storage = classic_alias_count ? classic_alias_storage(record) : NULL;
+
+	return cg_guest(gp->env, storage ? storage : record);
+}
+
 uint32_t classic_grafport_current(struct classic_grafport *gp)
 {
 	struct classic_grafport_entry *e;
@@ -324,6 +333,6 @@ uint32_t classic_grafport_current(struct classic_grafport *gp)
 
 	e = classic_grafport_find_carbon(gp, cur);
 	if (e == NULL && classic_grafport_is_record(gp, cur))
-		return cg_guest(gp->env, cur);
+		return classic_grafport_record_guest(gp, cur);
 	return e && (!gp->qd->is_valid_port || gp->qd->is_valid_port(gp->qd->ctx, e->carbon_port)) ? e->shadow_guest : 0;
 }

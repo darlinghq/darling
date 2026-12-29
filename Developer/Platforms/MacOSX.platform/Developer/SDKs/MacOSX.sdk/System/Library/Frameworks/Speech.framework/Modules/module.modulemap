@@ -1,0 +1,5 @@
+framework module Speech [system] {
+  umbrella header "Speech.h"
+  export *
+  module * { export * }
+}

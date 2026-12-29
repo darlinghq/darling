@@ -18,3 +18,6 @@ InstallSymlink(
 	Versions/A/libQuadrature.dylib
 	${CMAKE_INSTALL_PREFIX}/libexec/darling/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/libQuadrature.dylib
 )
+
+accelerate_ppc_dylib(Quadrature
+	SOURCES src/Quadrature.c)

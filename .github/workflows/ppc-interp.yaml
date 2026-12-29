@@ -22,6 +22,7 @@ on:
     - 'src/external/dolphin-ppc'
     - '.gitmodules'
     - 'src/external/moira'
+    - 'src/external/sljit'
     - 'src/external/multiversal'
     - 'tools/classic-gen/**'
     - 'tools/classic-dispatch/**'
@@ -50,6 +51,7 @@ on:
     - 'src/external/dolphin-ppc'
     - '.gitmodules'
     - 'src/external/moira'
+    - 'src/external/sljit'
     - 'src/external/multiversal'
     - 'tools/classic-gen/**'
     - 'tools/classic-dispatch/**'
@@ -96,8 +98,9 @@ jobs:
 
     # Only the submodules the configure reads: darlingserver, and the mig (bootstrap_cmds) and ld64/ar/lipo
     # (cctools-port) sources that src/CMakeLists.txt adds before its Mach-O return, the interpreter (dolphin-ppc), the
-    # 68k interpreter (moira, served from darlinghq/darling-moira by its relative URL) and the Multiversal definitions
-    # that classic_gen reads. The top-level SDK header check is skipped without the Mach-O part.
+    # 68k interpreter (moira, served from darlinghq/darling-moira by its relative URL), the code generator of its JIT
+    # (sljit, from upstream) and the Multiversal definitions that classic_gen reads. The top-level SDK header check is
+    # skipped without the Mach-O part.
     - name: Checkout the submodules the configure reads
       run: >-
         git submodule update --init --depth 1
@@ -106,6 +109,7 @@ jobs:
         src/external/bootstrap_cmds
         src/external/dolphin-ppc
         src/external/moira
+        src/external/sljit
         src/external/multiversal
 
     # dolphin-ppc is C++23 (std::byteswap, libstdc++ 12 or later) and includes <fmt/format.h>. g++-14 is installed
@@ -123,7 +127,7 @@ jobs:
       run: cmake -S . -B build -DDARLING_BUILD_MACHO=OFF -DDARLING_EMU_GUESTS="${{ matrix.guests }}"
 
     - name: Build the PowerPC tests
-      run: cmake --build build --parallel "$(nproc)" --target mldr_ppc_backend_test mldr_ppc_align_test mldr_ppc_power_test mldr_ppc_commpage_test mldr_ppc_lowmem_test
+      run: cmake --build build --parallel "$(nproc)" --target mldr_ppc_tests
 
     - name: Run the PowerPC tests
       run: ctest --test-dir build -R mldr_ppc --no-tests=error --output-on-failure
@@ -134,14 +138,30 @@ jobs:
       run: |
         set -euo pipefail
         cmake --build build --parallel "$(nproc)" --target mldr_m68k_tests classic_host_tests test_classic_tb test_cfm_m68k_launch test_cfm_resolve test_cfm_fragments test_cfm_memfrag
-        ctest --test-dir build -R '^(mldr_m68k_|classic_|cfm_m68k_|cfm_resolve$|cfm_fragments$|cfm_memfrag$)' -E '^classic_gen(_cfm68k)?$' --no-tests=error --output-on-failure 2>&1 | tee "$RUNNER_TEMP/ctest-m68k.log"
+        ctest --test-dir build -R '^(mldr_m68k_|classic_|cfm_m68k_|cfm_mixedmode68k_|cfm_resolve$|cfm_fragments$|cfm_memfrag$)' -E '^classic_gen(_cfm68k)?$' --no-tests=error --output-on-failure 2>&1 | tee "$RUNNER_TEMP/ctest-m68k.log"
         if grep -qE 'No tests were found|did not run|Skipped|Not Run' "$RUNNER_TEMP/ctest-m68k.log"; then
           echo "::error::a 68k or classic layer test did not run"
           exit 1
         fi
-        for t in mldr_m68k_engine cfm_m68k_launch cfm_m68k_call cfm_m68k_imports classic_dispatch classic_segload classic_mm classic_run classic_dispatch_array classic_gestalt classic_appearance101 classic_navigation10 classic_cfm68k_prebuilt classic_cfm68k_noimports classic_cfm68k_run_check classic_cfm68k_app classic_cfm68k_load classic_cfm68k_run classic_cfm68k_start classic_launch cfm_resolve cfm_fragments cfm_memfrag classic_cfm classic_cfm_run classic_time classic_callable classic_tm1_check classic_nm1_check; do
+        for t in mldr_m68k_engine cfm_m68k_launch cfm_m68k_call cfm_m68k_imports classic_dispatch classic_segload classic_mm classic_run classic_dispatch_array classic_gestalt classic_appearance101 classic_navigation10 classic_cfm68k_prebuilt classic_cfm68k_noimports classic_cfm68k_run_check classic_cfm68k_app classic_cfm68k_load classic_cfm68k_run classic_cfm68k_start classic_launch cfm_resolve cfm_fragments cfm_memfrag classic_cfm classic_cfm_run classic_time classic_callable classic_tm1_check classic_nm1_check mldr_m68k_engine_eager cfm_mixedmode68k_jit_eager mldr_m68k_engine_off mldr_m68k_sane_off mldr_m68k_sane_pack_off cfm_m68k_call_off cfm_m68k_imports_off classic_run_off classic_cfm_run_off cfm_mixedmode68k_jit_off; do
           grep -qE "Start +[0-9]+: ${t}$" "$RUNNER_TEMP/ctest-m68k.log"
         done
+
+    # A million random programs per host on the JIT and the interpreter; a mismatch or a missing JIT fails.
+    - name: Compare the 68k JIT with the interpreter on random blocks
+      if: ${{ !cancelled() && steps.configure.outcome == 'success' }}
+      run: |
+        set -euo pipefail
+        dir=$PWD/build/src/startup/mldr/emu/m68k
+        pids=()
+        for seed in 101 102 103 104; do
+          LD_LIBRARY_PATH=$dir "$dir/mldr_m68k_jit_diff_test" -n 250000 blocks "$seed" > "$RUNNER_TEMP/jit-diff-$seed.log" 2>&1 &
+          pids+=($!)
+        done
+        failed=0
+        for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
+        tail -n 20 "$RUNNER_TEMP"/jit-diff-*.log
+        exit "$failed"
 
     - name: Build and run the classic Mac OS host tests
       if: ${{ !cancelled() && steps.configure.outcome == 'success' }}

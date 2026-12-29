@@ -27,8 +27,8 @@ NS_ASSUME_NONNULL_BEGIN
 @class CKContainer;
 
 // Base class of the operations that talk to CloudKit. An operation reports its outcome through the
-// completion blocks of the subclass; it does not throw. Without an iCloud account every operation
-// completes with CKErrorNotAuthenticated.
+// completion blocks of the subclass; it does not throw. Without an iCloud account an operation that
+// needs one completes with CKErrorNotAuthenticated.
 @interface CKOperation : NSOperation {
 @private
     CKOperationGroup *_group;

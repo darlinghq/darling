@@ -2,8 +2,8 @@
 //
 // Guest test of the 8-bit ARGB functions of vImage. Build it for the guest with the guest cross-compiler:
 //   guest-cc.sh -o vImageTest tests/vImageTest.c -framework Accelerate -framework CoreGraphics -framework CoreFoundation
-// Error codes and flag values are those of Apple's vImage_Types.h. The scaling
-// expectations follow bilinear sampling at pixel centres, edge pixels repeated.
+// Error codes and flag values are those of Apple's vImage_Types.h. The values that
+// scaling gives are checked in tests/src/vimage_scale.c.
 #include <Accelerate/Accelerate.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -58,19 +58,20 @@ static void testValidation(void)
 	CHECK(vImageScale_ARGB8888(&src, &noData, NULL, 0) == kvImageNullPointerArgument);
 
 	vImage_Buffer empty = makeBuffer(pixels, 0, 2, 8);
-	CHECK(vImageScale_ARGB8888(&empty, &dest, NULL, 0) == kvImageInvalidParameter);
+	CHECK(vImageScale_ARGB8888(&empty, &dest, NULL, 0) == kvImageBufferSizeMismatch);
 	empty = makeBuffer(pixels, 2, 0, 8);
-	CHECK(vImageScale_ARGB8888(&src, &empty, NULL, 0) == kvImageInvalidParameter);
+	CHECK(vImageScale_ARGB8888(&src, &empty, NULL, 0) == kvImageNoError);
 
+	// macOS checks neither the row bytes nor the flags (guest probe G-XM70)
 	vImage_Buffer shortRows = makeBuffer(pixels, 2, 2, 4);
-	CHECK(vImageScale_ARGB8888(&shortRows, &dest, NULL, 0) == kvImageInvalidRowBytes);
-	CHECK(vImageScale_ARGB8888(&src, &shortRows, NULL, 0) == kvImageInvalidRowBytes);
+	CHECK(vImageScale_ARGB8888(&shortRows, &dest, NULL, 0) == kvImageNoError);
+	CHECK(vImageScale_ARGB8888(&src, &shortRows, NULL, 0) == kvImageNoError);
 
-	CHECK(vImageScale_ARGB8888(&src, &dest, NULL, 0x10000) == kvImageUnknownFlagsBit);
+	CHECK(vImageScale_ARGB8888(&src, &dest, NULL, 0x10000) == kvImageNoError);
 
-	// The temporary buffer size query needs no pixel memory and reports no scratch need
+	// The temporary buffer size query needs no pixel memory and is documented to be positive
 	vImage_Buffer q1 = makeBuffer(NULL, 4, 4, 16), q2 = makeBuffer(NULL, 2, 2, 8);
-	CHECK(vImageScale_ARGB8888(&q1, &q2, NULL, kvImageGetTempBufferSize) == 0);
+	CHECK(vImageScale_ARGB8888(&q1, &q2, NULL, kvImageGetTempBufferSize) > 0);
 }
 
 static void testScaling(void)
@@ -85,19 +86,10 @@ static void testScaling(void)
 	CHECK(memcmp(dest1, src1, 8) == 0 && memcmp(dest1 + 12, src1 + 12, 8) == 0);
 	CHECK(dest1[8] == 0xEE && dest1[11] == 0xEE); // padding untouched
 
-	// kvImageLeaveAlphaUnchanged keeps the destination's alpha (channel 0 of ARGB)
+	// The function is documented to ignore kvImageLeaveAlphaUnchanged
 	memset(dest1, 0x55, sizeof(dest1));
 	CHECK(vImageScale_ARGB8888(&s, &d, NULL, kvImageLeaveAlphaUnchanged) == kvImageNoError);
-	CHECK(dest1[0] == 0x55 && dest1[1] == src1[1] && dest1[2] == src1[2] && dest1[3] == src1[3]);
-
-	// Upscale a row of two pixels to four; every channel is 0 then 100
-	uint8_t two[8] = { 0, 0, 0, 0, 100, 100, 100, 100 }, four[16];
-	vImage_Buffer up1 = makeBuffer(two, 2, 1, 8), up2 = makeBuffer(four, 4, 1, 16);
-	CHECK(vImageScale_ARGB8888(&up1, &up2, NULL, 0) == kvImageNoError);
-	const int expected[4] = { 0, 25, 75, 100 };
-	for (int x = 0; x < 4; x++)
-		for (int c = 0; c < 4; c++)
-			CHECK(abs((int) four[x * 4 + c] - expected[x]) <= 1);
+	CHECK(dest1[0] == src1[0] && dest1[1] == src1[1] && dest1[2] == src1[2] && dest1[3] == src1[3]);
 
 	// Upscaling and downscaling a flat colour keeps it, in a wide destination too
 	enum { W = 300 };
@@ -112,6 +104,7 @@ static void testScaling(void)
 		wrong += memcmp(wide + i * 4, (uint8_t[]) { 255, 10, 200, 90 }, 4) != 0;
 	CHECK(wrong == 0);
 
+	uint8_t four[4];
 	vImage_Buffer f2 = makeBuffer(flat, 4, 4, 16), small = makeBuffer(four, 1, 1, 4);
 	CHECK(vImageScale_ARGB8888(&f2, &small, NULL, 0) == kvImageNoError);
 	CHECK(memcmp(four, (uint8_t[]) { 255, 10, 200, 90 }, 4) == 0);

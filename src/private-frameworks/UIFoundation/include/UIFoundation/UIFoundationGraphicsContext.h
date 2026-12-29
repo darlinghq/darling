@@ -118,6 +118,16 @@ FOUNDATION_EXPORT id _UIFoundationDefaultTextFont(void);
 FOUNDATION_EXPORT id _UIFoundationImageWithData(NSData *data);
 FOUNDATION_EXPORT id _UIFoundationNewTextAttachmentCell(void);
 
+// UIKit draws its attachments itself: from then on new attachments get a cell
+// of this class in place of the provider's.
+FOUNDATION_EXPORT void _UIFoundationSetTextAttachmentCellClass(Class cellClass);
+
+// Optional method of an attachment cell whose size depends on the text around
+// it. The result is as for -[NSTextAttachment bounds]: y runs up from the baseline.
+@interface NSObject (_UIFoundationTextAttachmentCell)
+- (CGRect) _attachmentBoundsForTextAttributes: (NSDictionary *) attributes characterIndex: (NSUInteger) index;
+@end
+
 #ifdef __cplusplus
 }
 #endif

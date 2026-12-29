@@ -17,19 +17,41 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#include <PrintingPrivate/PrintingPrivate.h>
 #include <stdio.h>
 #include <stdlib.h>
 
-/* Stub. As of 2026-10-03, these binaries link PrintingPrivate but bind no symbol from it, so an
-   exporting stub is unnecessary:
-     Contacts.app
-   A strong bind to a symbol this framework does not export still aborts in dyld, which is
-   the intended loud failure. Re-run tools/darling-tier1-stub-gen after an OS update to
-   check that this still holds. */
+static int verbose = 0;
 
 __attribute__((constructor))
 static void PrintingPrivate_stub_loaded(void)
 {
-	if (getenv("STUB_VERBOSE"))
-		fprintf(stderr, "STUB: PrintingPrivate loaded (no symbols implemented)\n");
+	verbose = getenv("STUB_VERBOSE") != NULL;
+}
+
+// Observed on macOS 26 (in6-probe9-20261226, p-print-ls): call(NULL) returns 0.
+void *PMCreatePKPrinterInfoControllerPrivate(void *printer)
+{
+	(void)printer;
+	if (verbose)
+		fprintf(stderr, "STUB: PMCreatePKPrinterInfoControllerPrivate called\n");
+	return NULL;
+}
+
+// Observed on macOS 26 (in6-probe9-20261226, p-print-ls): call(NULL) returns 0.
+void *PMCreatePrinterInfoControllerPrivate(void *printer)
+{
+	(void)printer;
+	if (verbose)
+		fprintf(stderr, "STUB: PMCreatePrinterInfoControllerPrivate called\n");
+	return NULL;
+}
+
+// Observed on macOS 26 (in6-probe9-20261226, p-print-ls): call(NULL) returns 0.
+int32_t PMRemovePMPrinter(void *printer)
+{
+	(void)printer;
+	if (verbose)
+		fprintf(stderr, "STUB: PMRemovePMPrinter called\n");
+	return 0;
 }

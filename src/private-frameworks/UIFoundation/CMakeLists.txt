@@ -26,6 +26,9 @@ set(UIFoundation_sources
         src/NSTextTableBlock.m
         src/NSGlyphInfo.m
         src/NSTextAttributeKeys.m
+        src/NSDataAsset.m
+        src/UIFoundationAdditionalConstants.m
+        src/UIRectScale.m
         src/NSShadow.m
         src/NSTextAttachment.m
         src/NSTextStorage.m
@@ -39,6 +42,7 @@ set(UIFoundation_sources
         src/NSATSTypesetter.m
         src/NSTextContainer.m
         src/NSLayoutManager.m
+        src/NSGlyphSequence.m
         src/NSTextKit2.m
         src/NSTextElement.m
         src/NSTextLayoutManagerFragments.m
@@ -140,7 +144,16 @@ set(UIFoundation_sources
         src/NSIndexPathCollectionViewAdditions.m
         src/NSTextEncapsulation.m
         src/NSTextGraphicsContextProvider.m
+        src/UIFontTextStyles.m
+        src/NSTextSelection.m
+        src/NSTextSelectionNavigation.m
+        src/NSTextListElement.m
+        src/NSTextKit2Additions.m
+        src/NSLayoutManagerAdditions.m
 )
+
+# The i386 objects of some classes here differ with the precompiled Foundation header.
+set(DARLING_PCH_STUBS_ONLY ON)
 
 add_framework(UIFoundation
     FAT
@@ -156,8 +169,11 @@ add_framework(UIFoundation
         objc
         Foundation
         CoreFoundation
+        icucore
         CoreGraphics
         CoreText
+        # NSDataAsset reads asset catalogs through CoreUI, which UIFoundation links on macOS
+        CoreUI
         # as on macOS, where UIFoundation links it (so every AppKit process has its NSLocale
         # extensions, which WebKit uses)
         InternationalSupport
@@ -176,7 +192,7 @@ if (DARLING_PPC)
 	set(ct_ppc_mirror "${CMAKE_BINARY_DIR}/src/external/cocotron/CoreText/ppc-mirror/coretext")
 	set(uifoundation_ppc_sources "")
 	foreach (source IN LISTS UIFoundation_sources)
-		if (source MATCHES "^src/(NSTextKit2|NSTextElement|NSTextLayoutManager[A-Za-z]*|NSTextViewportLayoutController|NSTextLayoutFragment)\\.m$")
+		if (source MATCHES "^src/(NSTextKit2|NSTextElement|NSTextLayoutManager[A-Za-z]*|NSTextViewportLayoutController|NSTextLayoutFragment|NSTextSelection|NSTextSelectionNavigation|NSTextListElement|NSTextKit2Additions|NSLayoutManagerAdditions)\\.m$")
 			continue ()
 		endif ()
 		list(APPEND uifoundation_ppc_sources "${uif_ppc_mirror}/${source}")
@@ -203,7 +219,7 @@ if (DARLING_PPC)
 		INSTALL_NAME /System/Library/PrivateFrameworks/UIFoundation.framework/Versions/A/UIFoundation
 		COMPATIBILITY_VERSION ${DYLIB_COMPAT_VERSION}
 		CURRENT_VERSION ${DYLIB_CURRENT_VERSION}
-		LIBRARIES system CoreFoundation objc Foundation CoreGraphics CoreText
+		LIBRARIES system CoreFoundation objc Foundation CoreGraphics CoreText icucore
 		STATIC_LIBGCC)
 	add_dependencies(UIFoundation_ppc uifoundation_ppc_mirror_target uifoundation_appkit_ppc_mirror_target
 		coretext_ppc_mirror_target coregraphics_ppc_mirror_target onyx2d_ppc_mirror_target cf_ppc_mirror

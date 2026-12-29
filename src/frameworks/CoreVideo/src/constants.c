@@ -53,12 +53,14 @@ const CFStringRef kCVImageBufferContentLightLevelInfoKey = CFSTR("ContentLightLe
 const CFStringRef kCVImageBufferMasteringDisplayColorVolumeKey = CFSTR("MasteringDisplayColorVolume");
 const CFStringRef kCVPixelBufferPoolAllocationThresholdKey = CFSTR("BufferPoolAllocationThreshold");
 
-const CFStringRef kCVPixelBufferIOSurfacePropertiesKey = CFSTR("IOSurfaceProperties");
 const CFStringRef kCVPixelBufferOpenGLCompatibilityKey = CFSTR("OpenGLCompatibility");
 const CFStringRef kCVPixelBufferPixelFormatTypeKey = CFSTR("PixelFormatType");
 const CFStringRef kCVPixelBufferCGBitmapContextCompatibilityKey = CFSTR("CGBitmapContextCompatibility");
 const CFStringRef kCVPixelBufferCGImageCompatibilityKey = CFSTR("CGImageCompatibility");
+#if !defined(__ppc__)
+const CFStringRef kCVPixelBufferIOSurfacePropertiesKey = CFSTR("IOSurfaceProperties");
 const CFStringRef kCVPixelBufferMetalCompatibilityKey = CFSTR("MetalCompatibility");
+#endif
 const CFStringRef kCVPixelBufferBytesPerRowAlignmentKey = CFSTR("BytesPerRowAlignment");
 // The attribute that names the alignment of the planes of a planar buffer. The value of the string follows the
 // neighbouring alignment key (inference: the public header documents only the constant's name); the attribute is
@@ -72,8 +74,10 @@ const CFStringRef kCVPixelFormatComponentRange = CFSTR("ComponentRange");
 const CFStringRef kCVPixelFormatComponentRange_VideoRange = CFSTR("VideoRange");
 const CFStringRef kCVPixelFormatComponentRange_FullRange = CFSTR("FullRange");
 const CFStringRef kCVPixelFormatComponentRange_WideRange = CFSTR("WideRange");
+#if !defined(__ppc__)
 const CFStringRef kCVPixelBufferIOSurfaceOpenGLTextureCompatibilityKey = CFSTR("IOSurfaceOpenGLTextureCompatibility");
 const CFStringRef kCVOpenGLESTextureCacheMaximumTextureAgeKey = CFSTR("MaximumTextureAge");
+#endif
 const CFStringRef kCVPixelBufferPoolMaximumBufferAgeKey = CFSTR("MaximumBufferAge");
 const CFStringRef kCVPixelBufferPoolMinimumBufferCountKey = CFSTR("MinimumBufferCount");
 
@@ -115,11 +119,17 @@ const CFStringRef kCVImageBufferPreferredCleanApertureKey = CFSTR("CVPreferredCl
 const CFStringRef kCVImageBufferRegionOfInterestKey = CFSTR("RegionOfInterest");
 const CFStringRef kCVImageBufferYCbCrMatrix_DCI_P3 = CFSTR("DCI_P3");
 const CFStringRef kCVImageBufferYCbCrMatrix_P3_D65 = CFSTR("P3_D65");
+const CFStringRef kCVImageBufferHorizontalDisparityAdjustmentKey = CFSTR("HorizontalDisparityAdjustment");
+// GUESS: the two strings.
+const CFStringRef kCVImageBufferDisplayMaskRectangleStereoLeftKey = CFSTR("DisplayMaskRectangleStereoLeft");
+const CFStringRef kCVImageBufferDisplayMaskRectangleStereoRightKey = CFSTR("DisplayMaskRectangleStereoRight");
 
 // CVPixelBuffer.h
 const CFStringRef kCVPixelBufferExtendedPixelsLeftKey = CFSTR("ExtendedPixelsLeft");
 const CFStringRef kCVPixelBufferExtendedPixelsTopKey = CFSTR("ExtendedPixelsTop");
+#if !defined(__ppc__)
 const CFStringRef kCVPixelBufferIOSurfacePurgeableKey = CFSTR("IOSurfacePurgeable");
+#endif
 const CFStringRef kCVPixelBufferMemoryAllocatorKey = CFSTR("MemoryAllocator");
 const CFStringRef kCVPixelBufferProResRAWKey_BlackLevel = CFSTR("ProResRAW_BlackLevel");
 const CFStringRef kCVPixelBufferProResRAWKey_ColorMatrix = CFSTR("ProResRAW_ColorMatrix");
@@ -134,14 +144,21 @@ const CFStringRef kCVPixelBufferProResRAWKey_WhiteLevel = CFSTR("ProResRAW_White
 const CFStringRef kCVPixelBufferVersatileBayerKey_BayerPattern = CFSTR("ProResRAW_BayerPattern");
 
 // CVPixelBufferIOSurface.h
+#if !defined(__ppc__)
 const CFStringRef kCVPixelBufferIOSurfaceCoreAnimationCompatibilityKey = CFSTR("IOSurfaceCoreAnimationCompatibility");
+#endif
 
 // CVPixelFormatDescription.h
 const CFStringRef kCVPixelFormatBitsPerBlock = CFSTR("BitsPerBlock");
 const CFStringRef kCVPixelFormatBitsPerComponent = CFSTR("BitsPerComponent");
 const CFStringRef kCVPixelFormatBlackBlock = CFSTR("BlackBlock");
 const CFStringRef kCVPixelFormatBlockHeight = CFSTR("BlockHeight");
+const CFStringRef kCVPixelFormatBlockHorizontalAlignment = CFSTR("BlockHorizontalAlignment");
+const CFStringRef kCVPixelFormatBlockVerticalAlignment = CFSTR("BlockVerticalAlignment");
 const CFStringRef kCVPixelFormatBlockWidth = CFSTR("BlockWidth");
+const CFStringRef kCVPixelFormatCGBitmapContextCompatibility = CFSTR("CGBitmapContextCompatibility");
+const CFStringRef kCVPixelFormatCGBitmapInfo = CFSTR("CGBitmapInfo");
+const CFStringRef kCVPixelFormatCGImageCompatibility = CFSTR("CGImageCompatibility");
 const CFStringRef kCVPixelFormatCodecType = CFSTR("CodecType");
 const CFStringRef kCVPixelFormatConstant = CFSTR("PixelFormat");
 const CFStringRef kCVPixelFormatContainsAlpha = CFSTR("ContainsAlpha");
@@ -149,6 +166,17 @@ const CFStringRef kCVPixelFormatContainsGrayscale = CFSTR("ContainsGrayscale");
 const CFStringRef kCVPixelFormatContainsRGB = CFSTR("ContainsRGB");
 const CFStringRef kCVPixelFormatContainsSenselArray = CFSTR("ContainsSenselArray");
 const CFStringRef kCVPixelFormatContainsYCbCr = CFSTR("ContainsYCbCr");
+const CFStringRef kCVPixelFormatFillExtendedPixelsCallback = CFSTR("FillExtendedPixelsCallback");
+const CFStringRef kCVPixelFormatFourCC = CFSTR("FourCC");
 const CFStringRef kCVPixelFormatHorizontalSubsampling = CFSTR("HorizontalSubsampling");
+const CFStringRef kCVPixelFormatName = CFSTR("Name");
+const CFStringRef kCVPixelFormatOpenGLCompatibility = CFSTR("OpenGLCompatibility");
+#if !defined(__ppc__)
+const CFStringRef kCVPixelFormatOpenGLESCompatibility = CFSTR("OpenGLESCompatibility");
+#endif
+const CFStringRef kCVPixelFormatOpenGLFormat = CFSTR("OpenGLFormat");
+const CFStringRef kCVPixelFormatOpenGLInternalFormat = CFSTR("OpenGLInternalFormat");
+const CFStringRef kCVPixelFormatOpenGLType = CFSTR("OpenGLType");
 const CFStringRef kCVPixelFormatPlanes = CFSTR("Planes");
+const CFStringRef kCVPixelFormatQDCompatibility = CFSTR("QDCompatibility");
 const CFStringRef kCVPixelFormatVerticalSubsampling = CFSTR("VerticalSubsampling");
