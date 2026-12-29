@@ -113,7 +113,28 @@ static void UIDAddKindDetails(NSView *view, NSMutableDictionary *m) {
     if (tableClass && [view isKindOfClass: tableClass]) {
         [m setObject: @([value numberOfRows]) forKey: @"rows"];
         [m setObject: @([value numberOfColumns]) forKey: @"columns"];
-        [m setObject: @([value selectedRow]) forKey: @"selectedRow"];
+        [m setObject: @([value selectedRow]) forKey: @"selectedRow", @"tabs", @"selectedTab", @"verticalDividers", @"panes", @"orientation", @"spacing", @"arranged"];
+    }
+    // Containers that only some AppKit versions have are looked up by name, like the controls above.
+    Class tabClass = NSClassFromString(@"NSTabView");
+    if (tabClass && [view isKindOfClass: tabClass]) {
+        // Number of tabs and the label of the selected one; Example (#bybylang): m["tabs"] = tabView.items.len
+        [m setObject: @([value numberOfTabViewItems]) forKey: @"tabs"];
+        id selected = [value selectedTabViewItem];
+        [m setObject: [selected label] ?: @"nil" forKey: @"selectedTab"];
+    }
+    Class splitClass = NSClassFromString(@"NSSplitView");
+    if (splitClass && [view isKindOfClass: splitClass]) {
+        // Orientation and number of panes; Example (#bybylang): m["panes"] = splitView.subviews.len
+        [m setObject: @([value isVertical]) forKey: @"verticalDividers"];
+        [m setObject: @([[view subviews] count]) forKey: @"panes"];
+    }
+    Class stackClass = NSClassFromString(@"NSStackView");
+    if (stackClass && [view isKindOfClass: stackClass]) {
+        // Orientation, spacing and arranged views of a stack; Example (#bybylang): m["spacing"] = stack.spacing
+        [m setObject: @([value orientation]) forKey: @"orientation"];
+        [m setObject: @([value spacing]) forKey: @"spacing"];
+        [m setObject: @([[value arrangedSubviews] count]) forKey: @"arranged"];
     }
     if ([view isKindOfClass: [NSBox class]]) {
         NSBox *box = (NSBox *) view;
@@ -256,7 +277,7 @@ static void UIDAppendView(NSMutableString *out, NSDictionary *v, int depth) {
         if ([v objectForKey: @"stringValue"]) [line appendFormat: @" value=\"%@\"", UIDText(v, @"stringValue")];
         [line appendString: @")"];
     }
-    for (NSString *key in @[@"editable", @"placeholder", @"font", @"text", @"image", @"itemCount", @"selectedItem", @"segments", @"selectedSegment", @"documentView", @"boxTitle", @"contentView", @"value", @"min", @"max", @"indeterminate", @"rows", @"columns", @"selectedRow"]) {
+    for (NSString *key in @[@"editable", @"placeholder", @"font", @"text", @"image", @"itemCount", @"selectedItem", @"segments", @"selectedSegment", @"documentView", @"boxTitle", @"contentView", @"value", @"min", @"max", @"indeterminate", @"rows", @"columns", @"selectedRow", @"tabs", @"selectedTab", @"verticalDividers", @"panes", @"orientation", @"spacing", @"arranged"]) {
         id value = [v objectForKey: key];
         if (value) [line appendFormat: @" %@=%@", key, [value isKindOfClass: [NSString class]] ? [NSString stringWithFormat: @"\"%@\"", value] :
             ([value isKindOfClass: [NSArray class]] ? [NSString stringWithFormat: @"[%@]", [value componentsJoinedByString: @"|"]] : [value description])];
