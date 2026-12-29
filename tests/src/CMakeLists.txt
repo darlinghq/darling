@@ -2991,6 +2991,14 @@ if (TARGET NewsFoundation AND TARGET NewsServicesInternal AND TARGET NewsTranspo
 	endforeach()
 endif()
 
+# Startup methods of NewsCore and NewsFoundation
+if (TARGET NewsCore AND TARGET NewsFoundation AND DARLING_ARCHS_64BIT)
+	darling_guest_test(news_startup_methods ARCHS ${DARLING_ARCHS_64BIT})
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(news_startup_methods_${arch} NewsCore NewsFoundation)
+	endforeach()
+endif()
+
 # CommunicationsFilter: the items of the block list
 if (TARGET CommunicationsFilter AND DARLING_ARCHS_64BIT)
 	darling_guest_test(communicationsfilter ARCHS ${DARLING_ARCHS_64BIT})
