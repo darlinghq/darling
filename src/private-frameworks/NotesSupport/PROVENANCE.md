@@ -72,3 +72,4 @@ Added from the list of methods that Notes was seen to call in a guest run. The n
 | `ic_stringByRemovingAttachmentCharacters` (`NSString`) | removes `U+FFFC` (`NSAttachmentCharacter`) occurrences. GUESS: only `U+FFFC` is stripped |
 | `ic_trimmedString` (`NSString`) | GUESS: trims leading and trailing `whitespaceAndNewlineCharacterSet` characters |
 | `universalTypeIdentifier` (`ICArchive`) | GUESS: returns `@"public.archive"`, a standard declared archive UTI |
+| `ic_map:` (`NSArray`) | GUESS: maps each element via `id (^)(id)` block, omitting `nil` results (returns empty array for `nil` block) |

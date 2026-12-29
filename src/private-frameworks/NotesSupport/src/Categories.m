@@ -97,6 +97,21 @@ static pthread_mutex_t icObserverContextsLock = PTHREAD_MUTEX_INITIALIZER;
 	NSUInteger index = [self indexOfObjectPassingTest:test];
 	return index == NSNotFound ? nil : [self objectAtIndex:index];
 }
+
+- (NSArray *)ic_map:(id (^)(id))block
+{
+	if (!block || [self count] == 0)
+		return [NSArray array];
+	NSMutableArray *result = [[NSMutableArray alloc] initWithCapacity:[self count]];
+	for (id object in self) {
+		id mapped = block(object);
+		if (mapped != nil)
+			[result addObject:mapped];
+	}
+	NSArray *immutable = [NSArray arrayWithArray:result];
+	[result release];
+	return immutable;
+}
 @end
 
 @implementation NSAttributedString (ICTrimming)

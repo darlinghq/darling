@@ -241,6 +241,7 @@ typedef NS_ENUM(NSInteger, ICIndexState) {
 - (NSArray *)ic_objectsOfClass:(Class)cls;
 - (NSArray *)ic_objectsPassingTest:(BOOL (^)(id object, NSUInteger index, BOOL *stop))test;
 - (id)ic_objectPassingTest:(BOOL (^)(id object, NSUInteger index, BOOL *stop))test;
+- (NSArray *)ic_map:(id (^)(id object))block;
 @end
 
 @interface NSAttributedString (ICTrimming)

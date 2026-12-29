@@ -317,6 +317,23 @@ static void checkMethods(void)
 	[ICSettingsUtilities synchronizeSettingsWithUserDefaultsForKeys:[NSArray arrayWithObject:@"k"]];
 	expect([[ICArchive userDefaultsKey] isEqual:@"userDefaultsKey"], "archive key");
 	expect([[ICArchive universalTypeIdentifier] isEqualToString:@"public.archive"], "archive universal type identifier");
+	NSArray *mapped = [[NSArray arrayWithObjects:@"a", @"bb", @"ccc", nil] ic_map:^id(id obj) {
+		NSString *s = obj;
+		return [s length] > 1 ? [NSNumber numberWithUnsignedInteger:[s length]] : nil;
+	}];
+	expect([mapped isEqualToArray:[NSArray arrayWithObjects:[NSNumber numberWithUnsignedInteger:2], [NSNumber numberWithUnsignedInteger:3], nil]], "ic_map transforms elements and omits nil results");
+	expect([[[NSArray arrayWithObject:@"a"] ic_map:nil] isEqualToArray:[NSArray array]], "ic_map with nil block returns empty array");
+	__block int emptyMapCalls = 0;
+	expect([[[NSArray array] ic_map:^id(id obj) { ++emptyMapCalls; return obj; }] isEqualToArray:[NSArray array]] && emptyMapCalls == 0, "ic_map on empty array does not invoke block");
+	trackedDeallocated = 0;
+	@autoreleasepool {
+		NSArray *trackedMapped = [[NSArray arrayWithObject:@"x"] ic_map:^id(id obj) {
+			(void)obj;
+			return [[[TrackedObject alloc] init] autorelease];
+		}];
+		expect([trackedMapped count] == 1 && trackedDeallocated == 0, "ic_map retains mapped element in returned array");
+	}
+	expect(trackedDeallocated == 1, "ic_map does not leak intermediate array or mapped elements");
 
 	NSCharacterSet *punct = [NSCharacterSet characterSetWithCharactersInString:@",;"];
 	expect([[@"a,b;c" ic_stringByReplacingCharactersInSet:punct withString:@"-"] isEqualToString:@"a-b-c"], "replace characters in set");
