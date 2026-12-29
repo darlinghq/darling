@@ -1,0 +1,50 @@
+// Copyright (C) 2026 Lubos Dolezel
+//
+// 32-bit pixel words reach X11 and come from it in the right byte order, in PowerPC processes too: the part of a screen
+// capture that lies past the screen is black, and the window's _NET_WM_ICON holds the red application icon (checked by
+// appkit_x11_word_order.sh, which runs this). X11 only. Prints PASS/FAIL lines, then READY and waits.
+#import <AppKit/AppKit.h>
+#include <stdio.h>
+#include <unistd.h>
+
+int main(void)
+{
+	NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
+	setvbuf(stdout, NULL, _IONBF, 0);
+	alarm(60);
+	[NSApplication sharedApplication];
+
+	NSImage *icon = [[NSImage alloc] initWithSize: NSMakeSize(64, 64)];
+	[icon lockFocus];
+	[[NSColor colorWithDeviceRed: 1 green: 0 blue: 0 alpha: 1] set];
+	NSRectFill(NSMakeRect(0, 0, 64, 64));
+	[icon unlockFocus];
+	[NSApp setApplicationIconImage: icon];
+
+	NSWindow *window = [[NSWindow alloc] initWithContentRect: NSMakeRect(100, 100, 200, 100)
+		styleMask: NSTitledWindowMask backing: NSBackingStoreBuffered defer: NO];
+	[window setTitle: @"word-order-test"];
+	[window makeKeyAndOrderFront: nil];
+	[[NSRunLoop currentRunLoop] runUntilDate: [NSDate dateWithTimeIntervalSinceNow: 1]];
+
+	unsigned char pixel[4] = {1, 2, 3, 4};
+	CGImageRef capture = CGWindowListCreateImage(CGRectMake(-8, -8, 16, 16), kCGWindowListOptionOnScreenOnly, kCGNullWindowID,
+		kCGWindowImageDefault);
+	if (capture) {
+		CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+		CGContextRef context = CGBitmapContextCreate(pixel, 1, 1, 8, 4, space, kCGBitmapByteOrder32Big | kCGImageAlphaPremultipliedLast);
+		// the image's top left pixel, which is past the screen
+		CGContextDrawImage(context, CGRectMake(0, 1 - (CGFloat) CGImageGetHeight(capture), CGImageGetWidth(capture),
+			CGImageGetHeight(capture)), capture);
+		CGContextRelease(context);
+		CGColorSpaceRelease(space);
+		CGImageRelease(capture);
+	}
+	BOOL black = pixel[0] == 0 && pixel[1] == 0 && pixel[2] == 0 && pixel[3] == 255;
+	printf("%s capture past the screen is black (%d %d %d %d)\n", black ? "PASS" : "FAIL", pixel[0], pixel[1], pixel[2], pixel[3]);
+
+	printf("READY\n");
+	[[NSRunLoop currentRunLoop] runUntilDate: [NSDate dateWithTimeIntervalSinceNow: 10]];
+	[pool drain];
+	return black ? 0 : 1;
+}
