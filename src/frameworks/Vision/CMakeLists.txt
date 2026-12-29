@@ -66,6 +66,8 @@ add_framework(Vision
         src/VNImageAestheticsScoresObservation.m
         src/VNGenerateForegroundInstanceMaskRequest.m
         src/VNGeneratePersonInstanceMaskRequest.m
+        src/VNGeneratePersonSegmentationRequest.m
+        src/VNStatefulRequest.m
         src/VNInstanceMaskObservation.m
         src/VNPhotosRequestHandler.m
         src/VNDetectFaceLandmarksRequestConfiguration.m
