@@ -19,6 +19,7 @@
 CLASSIC_LATE_VOID(_QDPortUseColorNumbers, (void *port), (port))
 CLASSIC_LATE(int16_t, _QDNewSystemGWorld, (void **world, int16_t depth, const void *bounds), (world, depth, bounds))
 CLASSIC_LATE_VOID(DisposeGWorld, (void *world), (world))
+CLASSIC_LATE_VOID(_QDSetClassicAddressMask, (uint32_t mask, unsigned char (*owns)(const void *)), (mask, owns))
 CLASSIC_LATE_VOID(SetPort, (void *port), (port))
 CLASSIC_LATE_VOID(GetPort, (void **port), (port))
 CLASSIC_LATE(uint8_t, IsValidPort, (void *port), (port))
@@ -378,6 +379,12 @@ static void q_set_port_pixmap(void *ctx, void *port, void *pm)
 	SetPort(cur);
 }
 
+static void q_set_address_mask(void *ctx, uint32_t mask, unsigned char (*owns)(const void *))
+{
+	(void)ctx;
+	_QDSetClassicAddressMask(mask, owns);
+}
+
 static void q_dispose_pixels(void *ctx, void *cookie)
 {
 	(void)ctx;
@@ -399,7 +406,7 @@ static const struct classic_qd_host carbon_qd = {
 	.set_rand_seed = q_set_rand_seed, .is_record = q_is_record,
 	.set_port_pixels = q_set_port_pixels, .dispose_pixels = q_dispose_pixels, .set_record_bits = q_set_record_bits,
 	.screen_view = q_screen_view, .use_screen = q_use_screen,
-	.set_port_pixmap = q_set_port_pixmap, .device_pixmap = q_device_pixmap,
+	.set_port_pixmap = q_set_port_pixmap, .set_address_mask = q_set_address_mask, .device_pixmap = q_device_pixmap,
 };
 
 const struct classic_qd_host *classic_qd_carbon_host(void)
