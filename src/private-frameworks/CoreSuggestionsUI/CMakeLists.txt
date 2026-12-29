@@ -37,3 +37,5 @@ add_framework(CoreSuggestionsUI
 
 target_compile_options(CoreSuggestionsUI PRIVATE -fvisibility=hidden -fno-objc-arc)
 target_include_directories(CoreSuggestionsUI PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
+
+add_subdirectory(iOSSupport)

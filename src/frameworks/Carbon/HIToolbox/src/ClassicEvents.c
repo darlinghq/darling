@@ -572,7 +572,7 @@ static Boolean nullRecord(EventRecord* record, RgnHandle mouseRgn, Point* lastMo
 // from the last known position of the mouse (g_lastMouse), which every question about the mouse updates
 static Point g_mouseMovedAt;
 
-static Boolean waitNextEvent(EventMask eventMask, EventRecord* theEvent, UInt32 sleep, void* mouseRgn)
+static Boolean waitNextEvent(EventMask eventMask, EventRecord* theEvent, EventTime sleep, void* mouseRgn)
 {
 	EventRecord scratch;
 
@@ -581,7 +581,7 @@ static Boolean waitNextEvent(EventMask eventMask, EventRecord* theEvent, UInt32 
 	enable();
 
 	struct MatchInfo match = { eventMask, true };
-	EventTime deadline = _HICurrentTime() + sleep / 60.0;
+	EventTime deadline = _HICurrentTime() + sleep;
 
 	for (;;)
 	{
@@ -639,11 +639,22 @@ static Boolean waitNextEvent(EventMask eventMask, EventRecord* theEvent, UInt32 
 	}
 }
 
+// For the classic launcher (not an Apple API): WaitNextEvent with a time in seconds, which ends between whole ticks from now
+Boolean _HIWaitNextEventFor(EventMask eventMask, EventRecord* theEvent, EventTime seconds)
+{
+	observeMouse(false);
+
+	Boolean result = waitNextEvent(eventMask, theEvent, seconds, NULL);
+
+	observeMouse(true);
+	return result;
+}
+
 Boolean WaitNextEvent(EventMask eventMask, EventRecord* theEvent, UInt32 sleep, void* mouseRgn)
 {
 	observeMouse(false);
 
-	Boolean result = waitNextEvent(eventMask, theEvent, sleep, mouseRgn);
+	Boolean result = waitNextEvent(eventMask, theEvent, sleep / 60.0, mouseRgn);
 
 	observeMouse(true);
 	return result;

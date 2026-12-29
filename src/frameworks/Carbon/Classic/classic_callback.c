@@ -25,8 +25,12 @@ void *classic_cb_bind(struct classic_cb_slot *slots, void *const *thunks, unsign
 		for (i = 0; i < n; i++)
 			if (slots[i].proc == 0)
 				break;
-	if (i == n)
+	if (i == n) {
+		/* whoever still holds this thunk calls the new routine from now on */
+		if (*cursor == 0)
+			fprintf(stderr, "classic: more than %u 68k procedures of one kind in use; the oldest gives up its native entry\n", n);
 		i = (*cursor)++ % n;
+	}
 	slots[i].proc = proc;
 	slots[i].env = *env;
 	return thunks[i];

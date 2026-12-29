@@ -4,6 +4,7 @@
 #include <sys/cdefs.h>
 #include <CoreVideo/CVImageBuffer.h>
 #include <CoreVideo/CVReturn.h>
+#include <IOSurface/IOSurface.h>
 
 __BEGIN_DECLS
 
@@ -108,6 +109,7 @@ CV_EXPORT Boolean CVIsCompressedPixelFormatAvailable(OSType pixelFormatType);
 
 extern const CFStringRef kCVPixelBufferIOSurfacePropertiesKey;
 extern const CFStringRef kCVPixelBufferOpenGLCompatibilityKey;
+extern const CFStringRef kCVPixelBufferOpenGLESCompatibilityKey;
 extern const CFStringRef kCVPixelBufferPixelFormatTypeKey;
 extern const CFStringRef kCVPixelBufferCGImageCompatibilityKey;
 extern const CFStringRef kCVPixelBufferCGBitmapContextCompatibilityKey;

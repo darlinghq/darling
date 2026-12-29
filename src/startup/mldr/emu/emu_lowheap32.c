@@ -28,6 +28,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include "emu_guest_alloc32.h"
 #include <dlfcn.h>
 #include <errno.h>
+#include <pthread.h>
 #include <stdint.h>
 #include <string.h>
 #include <stdlib.h>
@@ -179,11 +180,18 @@ static int low_munmap(void* p, size_t len)
 #include "dlmalloc/malloc.c"
 #pragma GCC diagnostic pop
 
+static void fork_parent(void) { emu_guest32_fork_unlock(0); }
+static void fork_child(void) { emu_guest32_fork_unlock(1); }
+
 void emu_lowheap32_enable(void)
 {
 	if (__atomic_load_n(&g_enabled, __ATOMIC_ACQUIRE))
 		return;
 	resolve_libc();
+	// Before dlmalloc's own fork handlers: prepare handlers run last first, so fork() takes the heap lock before the
+	// space lock, the order of a thread whose heap maps memory.
+	if (pthread_atfork(emu_guest32_fork_lock, fork_parent, fork_child) != 0)
+		abort();
 	// dlmalloc's first use registers its fork handlers, which allocates: that has to come from the C library
 	dlmallopt(M_GRANULARITY, (int)DEFAULT_GRANULARITY);
 	__atomic_store_n(&g_enabled, 1, __ATOMIC_RELEASE);
@@ -192,6 +200,18 @@ void emu_lowheap32_enable(void)
 bool emu_lowheap32_enabled(void)
 {
 	return __atomic_load_n(&g_enabled, __ATOMIC_ACQUIRE) != 0;
+}
+
+void emu_lowheap32_fork_lock(void)
+{
+	if (!emu_lowheap32_enabled())
+		emu_guest32_fork_lock();
+}
+
+void emu_lowheap32_fork_unlock(bool is_child)
+{
+	if (!emu_lowheap32_enabled())
+		emu_guest32_fork_unlock(is_child);
 }
 
 size_t emu_lowheap32_footprint(void)

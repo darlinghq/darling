@@ -17,6 +17,8 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#if !defined(__ppc__)
+
 // CVOpenGLESTextureCache and CVOpenGLESTexture: GL_TEXTURE_2D textures of pixel buffers, for
 // OpenGL ES 2 and 3 contexts (EAGLContext, from OpenGLES.framework).
 //
@@ -573,3 +575,5 @@ CVReturn CVOpenGLESTextureCacheCreateTextureFromImage(CFAllocatorRef allocator, 
 	cacheLeave(textureCache, previous);
 	return result;
 }
+
+#endif

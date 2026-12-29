@@ -38,6 +38,12 @@ int main(void)
 		unlink(file);
 	}
 
+	CHECK(shellspawn_is_shell("/bin/sh"));
+	CHECK(!shellspawn_is_shell(NULL));
+	CHECK(!shellspawn_is_shell("sh"));
+	CHECK(!shellspawn_is_shell("/nonexistent/shell"));
+	CHECK(!shellspawn_is_shell("/tmp"));
+
 	char argv0[16];
 	CHECK(shellspawn_login_argv0("/bin/bash", argv0, sizeof(argv0)) == 0 && strcmp(argv0, "-bash") == 0);
 	CHECK(shellspawn_login_argv0("zsh", argv0, sizeof(argv0)) == 0 && strcmp(argv0, "-zsh") == 0);

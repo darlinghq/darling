@@ -93,8 +93,10 @@ extern const float AVCaptureISOCurrent;
 @property(class, retain, readwrite) AVCaptureDevice *userPreferredCamera;
 
 @property(nonatomic, readonly) NSString *uniqueID;
+@property(nonatomic, readonly) NSString *modelID;
 @property(nonatomic, readonly) AVCaptureDeviceType deviceType;
 @property(nonatomic, readonly) NSString *localizedName;
+@property(nonatomic, readonly, getter=isInUseByAnotherApplication) BOOL inUseByAnotherApplication;
 @property(nonatomic, readonly) NSArray<AVCaptureDeviceFormat *> *formats;
 @property(nonatomic, retain) AVCaptureDeviceFormat *activeFormat;
 

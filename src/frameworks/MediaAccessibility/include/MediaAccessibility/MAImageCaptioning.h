@@ -30,6 +30,12 @@ CF_ASSUME_NONNULL_BEGIN
 // The XMP tag path under which an image's accessibility caption is stored.
 MA_EXPORT CFStringRef MAImageCaptioningCopyMetadataTagPath(void) CF_RETURNS_RETAINED;
 
+#ifdef DARLING
+// Not in the SDK. Stores the caption at that path; NULL stores an empty one.
+MA_EXPORT bool MAImageCaptioningSetCaptionIntoMetadata(struct CGImageMetadata *_Nullable metadata,
+    CFStringRef _Nullable caption, CFErrorRef _Nullable *_Nullable error);
+#endif
+
 CF_ASSUME_NONNULL_END
 MA_EXTERN_C_END
 

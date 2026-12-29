@@ -22,3 +22,15 @@ fn eglCreatePbufferSurface 3:upto=64
 fn eglCreatePixmapSurface 4:upto=64
 fn eglCreateWindowSurface 4:upto=64
 fn eglCreatePbufferFromClientBuffer 5:upto=64
+# extension functions, which libEGL gives out through eglGetProcAddress()
+cflags -DEGL_EGLEXT_PROTOTYPES
+proc eglClientWaitSyncKHR eglCreateImageKHR eglCreateSyncKHR eglDestroyImageKHR eglDestroySyncKHR eglWaitSyncKHR
+proc eglDupNativeFenceFDANDROID eglGetPlatformDisplayEXT
+proc eglQueryDevicesEXT eglQueryDeviceStringEXT eglQueryDisplayAttribEXT eglQueryDmaBufModifiersEXT
+fn eglCreateImageKHR 5:upto=64
+fn eglCreateSyncKHR 3:upto=64
+fn eglGetPlatformDisplayEXT 3:upto=64
+fn eglQueryDmaBufModifiersEXT 4:out 4:count=3 5:out 5:count=3 6:out
+# what a device handle points to, for the thunk that returns one as an EGLAttrib
+source typedef struct darling_egl_device DarlingEGLDevice;
+type DarlingEGLDevice

@@ -738,12 +738,26 @@ def snd_checks(res):
           max(abs(b - 128) for b in data[-length // 4:]) < max(abs(b - 128) for b in data[:length // 4]))
 
 
+def cdef_checks(res):
+    # 'CDEF' 0: the stub of Controls.r (CDEF-1 in PROVENANCE.md): move.w #$7FFE,-(sp); _Pack0; move.l (sp)+,a0; lea 12(sp),sp; jmp (a0)
+    n, _, d = res[("CDEF", 0)]
+    check("CDEF 0: name", n == "standard button definition", n)
+    check("CDEF 0: the stub", d == bytes.fromhex("3F3C7FFEA9E7205F4FEF000C4ED0"), d.hex())
+
+
 def ldef_checks(res):
     # 'LDEF' 0: the stub of Lists.r (LDEF-1 in PROVENANCE.md): move.w #$7FFF,-(sp); _Pack0; move.l (sp)+,a0; lea 20(sp),sp; jmp (a0). The 20 bytes
     # are the parameters of a list definition procedure (IM Macintosh Toolbox Essentials, List Manager): 2 + 2 + 4 + 4 + 2 + 2 + 4.
     n, _, d = res[("LDEF", 0)]
     check("LDEF 0: name", n == "standard list definition", n)
     check("LDEF 0: the stub", d == bytes.fromhex("3F3C7FFFA9E7205F4FEF00144ED0"), d.hex())
+
+
+def pack_checks(res):
+    # 'PACK' (Packages.r, PACK-1): the packages of the System that Inside Macintosh names, each a single RTS
+    for i in (0, 2, 3, 4, 5, 6, 7):
+        _, _, d = res[("PACK", i)]
+        check("PACK %d: the stub" % i, d == bytes.fromhex("4E75"), d.hex())
 
 
 def mdef_checks(res):
@@ -773,8 +787,10 @@ EXPECTED = {
     "itl2": ([0], itl2_checks),
     "itl4": ([0], itl4_checks),
     "DLOG": ([-4000, -3999], dlog_checks),
+    "CDEF": ([0], cdef_checks),
     "LDEF": ([0], ldef_checks),
     "MDEF": ([0], mdef_checks),
+    "PACK": ([0, 2, 3, 4, 5, 6, 7], pack_checks),
     "WDEF": ([0, 1], wdef_checks),
     "FOND": ([0], font_checks),
     "NFNT": ([12], lambda res: None),

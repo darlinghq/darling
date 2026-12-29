@@ -55,7 +55,7 @@ typedef NS_ENUM(NSInteger, CKRecordSavePolicy) {
 @property (nonatomic, assign) CKRecordSavePolicy savePolicy;
 @property (nonatomic, copy, nullable) NSData *clientChangeTokenData;
 // With YES (the default) either all changes in a zone are applied or none.
-@property (nonatomic, assign, getter=isAtomic) BOOL atomic;
+@property (nonatomic, assign) BOOL atomic NS_SWIFT_NAME(isAtomic);
 @property (nonatomic, copy, nullable) void (^perRecordProgressBlock)(CKRecord *record, double progress);
 @property (nonatomic, copy, nullable) void (^perRecordCompletionBlock)(CKRecord *record, NSError * _Nullable error);
 @property (nonatomic, copy, nullable) void (^modifyRecordsCompletionBlock)(NSArray<CKRecord *> * _Nullable savedRecords, NSArray<CKRecordID *> * _Nullable deletedRecordIDs, NSError * _Nullable operationError);

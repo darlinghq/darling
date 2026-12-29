@@ -151,6 +151,11 @@ int16_t cfm_get_ind_symbol(struct cfm_fragments *f, const struct cfm_connection 
 int16_t cfm_get_mem_fragment(struct cfm_fragments *f, const uint8_t *memory, uint32_t length, const char *name, uint32_t options,
 	struct cfm_connection **connection, uint32_t *main_address);
 
+/* GetDiskFragment after it has read the file: the same, but the initialization routine is told that the fragment is the length bytes
+   from offset of the file of file_spec (kOnDiskFlat, with a copy of the FSSPEC_SIZE bytes of the specification). */
+int16_t cfm_get_disk_fragment(struct cfm_fragments *f, const uint8_t *memory, uint32_t length, const uint8_t *file_spec,
+	uint32_t offset, const char *name, uint32_t options, struct cfm_connection **connection, uint32_t *main_address);
+
 /* CloseConnection: one use of the connection ends; the last one calls the fragment's termination routine and removes the connection (the
    sections stay mapped: the host has no unmap). A connection to a library of the table is not changed. CFM_FRAG_CONNECTION for one that is
    not in the table, and for the one use of a fragment whose initialization routine is still running (the load's own). */
