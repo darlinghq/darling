@@ -45,6 +45,8 @@ struct __PMPageFormat
 {
 	CFRuntimeBase base;
 	Boolean valid;
+	Boolean hasAdjustedPage, hasUnadjustedPaper;
+	PMRect adjustedPage, unadjustedPaper;
 	struct __PMPaper* paper;
 	PMOrientation orientation;
 	double scale;	// in percent
@@ -102,6 +104,13 @@ struct __PMPrintSession
 	PMPrintSettings settings;
 	PMPageFormat format;
 	CFMutableDictionaryRef data;	// PMSessionSetDataInSession
+#ifndef __LP64__
+	Boolean quickDraw, colorSync;
+	GrafPtr quickDrawPage, savedPort;
+	struct GDevice **savedDevice;
+	PMRect quickDrawDestination;
+	PMIdleUPP idle;
+#endif
 };
 
 CFTypeID PMPaperTypeID(void);
@@ -110,6 +119,11 @@ CFTypeID PMPrintSettingsTypeID(void);
 CFTypeID PMPrintSessionTypeID(void);
 CFTypeID PMPrinterTypeID(void);
 void PMRegisterClasses(void);
+#ifndef __LP64__
+void PMDisposeQuickDrawPage(struct __PMPrintSession *session);
+OSStatus PMCreateQuickDrawPage(struct __PMPrintSession *session, PMPageFormat format, const PMRect *frame);
+OSStatus PMDrawQuickDrawPage(struct __PMPrintSession *session);
+#endif
 void* PMNewObject(CFTypeID type, size_t size);
 
 // The paper that a page format has by default and the papers of the generic printer

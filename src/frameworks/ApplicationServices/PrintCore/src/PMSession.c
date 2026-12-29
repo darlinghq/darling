@@ -169,6 +169,9 @@ OSStatus PMSessionBeginCGDocumentNoDialog(PMPrintSession printSession, PMPrintSe
 	if (session->format)
 		CFRelease(session->format);
 	session->format = (PMPageFormat) format;
+#ifndef __LP64__
+	session->quickDraw = false;
+#endif
 	session->inDocument = true;
 	return noErr;
 }
@@ -206,6 +209,13 @@ OSStatus PMSessionBeginPageNoDialog(PMPrintSession printSession, PMPageFormat pa
 	if (!format->valid || !format->paper)
 		return sessionFail(session, kPMObjectNotValidated);
 
+#ifndef __LP64__
+	if (session->quickDraw) {
+		OSStatus status = PMCreateQuickDrawPage(session, (PMPageFormat) format, pageFrame);
+		if (status != noErr)
+			return status;
+	}
+#endif
 	double width, height;
 	PMFormatOrientedPaper(format, &width, &height);
 	CGRect mediaBox = CGRectMake(0, 0, width, height);
@@ -217,6 +227,9 @@ OSStatus PMSessionBeginPageNoDialog(PMPrintSession printSession, PMPageFormat pa
 	CFRelease(pageInfo);
 	CFRelease(box);
 	session->inPage = true;
+#ifndef __LP64__
+	_PMRunSessionIdleProc(printSession);
+#endif
 	return noErr;
 }
 
@@ -228,9 +241,16 @@ OSStatus PMSessionEndPageNoDialog(PMPrintSession printSession)
 		return kPMInvalidPrintSession;
 	if (!session->inPage)
 		return sessionFail(session, kPMOutOfScope);
+	OSStatus status = noErr;
+#ifndef __LP64__
+	if (session->quickDraw) {
+		status = PMDrawQuickDrawPage(session);
+		PMDisposeQuickDrawPage(session);
+	}
+#endif
 	CGPDFContextEndPage(session->context);
 	session->inPage = false;
-	return noErr;
+	return status;
 }
 
 OSStatus PMSessionGetCGGraphicsContext(PMPrintSession printSession, CGContextRef* context)

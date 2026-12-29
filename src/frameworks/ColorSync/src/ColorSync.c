@@ -18,6 +18,7 @@
 */
 
 
+#include <pthread.h>
 #include <ColorSync/ColorSync.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -342,10 +343,73 @@ void* ColorSyncProfileCreateSanitizedCopy(void)
     return NULL;
 }
 
-void* ColorSyncProfileCreateWithDisplayID(void)
+static pthread_mutex_t displayProfilesLock = PTHREAD_MUTEX_INITIALIZER;
+static CFMutableDictionaryRef displayProfiles;
+
+static CFNumberRef displayKey(uint32_t display)
 {
-    if (verbose) puts("STUB: ColorSyncProfileCreateWithDisplayID called");
-    return NULL;
+    int64_t key = display;
+    return CFNumberCreate(NULL, kCFNumberSInt64Type, &key);
+}
+
+bool _ColorSyncSetDisplayProfile(uint32_t display, ColorSyncProfileRef profile)
+{
+    if (!display || (profile && CFGetTypeID(profile) != ColorSyncProfileGetTypeID()))
+        return false;
+    CFNumberRef key = displayKey(display);
+    if (!key)
+        return false;
+    pthread_mutex_lock(&displayProfilesLock);
+    if (!displayProfiles && profile)
+        displayProfiles = CFDictionaryCreateMutable(NULL, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+    bool result = !profile || displayProfiles != NULL;
+    if (displayProfiles) {
+        if (profile)
+            CFDictionarySetValue(displayProfiles, key, profile);
+        else
+            CFDictionaryRemoveValue(displayProfiles, key);
+    }
+    pthread_mutex_unlock(&displayProfilesLock);
+    CFRelease(key);
+    return result;
+}
+
+ColorSyncProfileRef ColorSyncProfileCreateWithDisplayID(uint32_t display)
+{
+    CFUUIDRef uuid = CGDisplayCreateUUIDFromDisplayID(display);
+    if (!uuid)
+        return NULL;
+    display = CGDisplayGetDisplayIDFromUUID(uuid);
+    CFRelease(uuid);
+    if (!display)
+        return NULL;
+    CFNumberRef key = displayKey(display);
+    ColorSyncProfileRef profile = NULL;
+    if (key) {
+        pthread_mutex_lock(&displayProfilesLock);
+        if (displayProfiles) {
+            profile = (ColorSyncProfileRef) CFDictionaryGetValue(displayProfiles, key);
+            if (profile)
+                CFRetain(profile);
+        }
+        pthread_mutex_unlock(&displayProfilesLock);
+        CFRelease(key);
+    }
+    if (profile)
+        return profile;
+    // The Quartz display backend supplies an ICC backing when one is available.
+    CFTypeRef (*copySpace)(uint32_t) = coreGraphicsSymbol("CGDisplayCopyColorSpace");
+    CFDataRef (*copyICC)(CFTypeRef) = coreGraphicsSymbol("CGColorSpaceCopyICCData");
+    CFTypeRef space = copySpace && copyICC ? copySpace(display) : NULL;
+    if (space) {
+        CFDataRef data = copyICC(space);
+        if (data) {
+            profile = ColorSyncProfileCreate(data, NULL);
+            CFRelease(data);
+        }
+        CFRelease(space);
+    }
+    return profile;
 }
 
 void* ColorSyncProfileEstimateGamma(void)

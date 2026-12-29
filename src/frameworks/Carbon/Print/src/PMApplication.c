@@ -20,10 +20,11 @@
 #ifndef __LP64__
 
 #include <Print/PMApplication.h>
+#include <CarbonCore/MixedModeCallable.h>
 
 OSStatus PMSessionBeginDocument(PMPrintSession printSession, PMPrintSettings printSettings, PMPageFormat pageFormat)
 {
-	return PMSessionBeginCGDocumentNoDialog(printSession, printSettings, pageFormat);
+	return PMSessionBeginDocumentNoDialog(printSession, printSettings, pageFormat);
 }
 
 OSStatus PMSessionEndDocument(PMPrintSession printSession)
@@ -39,6 +40,75 @@ OSStatus PMSessionBeginPage(PMPrintSession printSession, PMPageFormat pageFormat
 OSStatus PMSessionEndPage(PMPrintSession printSession)
 {
 	return PMSessionEndPageNoDialog(printSession);
+}
+
+PMSheetDoneUPP NewPMSheetDoneUPP(PMSheetDoneProcPtr userRoutine)
+{
+	return userRoutine;
+}
+
+PMItemUPP NewPMItemUPP(PMItemProcPtr userRoutine)
+{
+	return userRoutine;
+}
+
+PMPrintDialogInitUPP NewPMPrintDialogInitUPP(PMPrintDialogInitProcPtr userRoutine)
+{
+	return userRoutine;
+}
+
+PMPageSetupDialogInitUPP NewPMPageSetupDialogInitUPP(PMPageSetupDialogInitProcPtr userRoutine)
+{
+	return userRoutine;
+}
+
+void DisposePMSheetDoneUPP(PMSheetDoneUPP userUPP) { }
+
+void DisposePMItemUPP(PMItemUPP userUPP) { }
+
+void DisposePMPrintDialogInitUPP(PMPrintDialogInitUPP userUPP) { }
+
+void DisposePMPageSetupDialogInitUPP(PMPageSetupDialogInitUPP userUPP) { }
+
+void InvokePMSheetDoneUPP(PMPrintSession printSession, WindowRef documentWindow, Boolean accepted, PMSheetDoneUPP userUPP)
+{
+	_MixedModeCallableProc(userUPP)(printSession, documentWindow, accepted);
+}
+
+void InvokePMItemUPP(DialogRef theDialog, short item, PMItemUPP userUPP)
+{
+	_MixedModeCallableProc(userUPP)(theDialog, item);
+}
+
+void InvokePMPrintDialogInitUPP(PMPrintSettings printSettings, PMDialog *theDialog, PMPrintDialogInitUPP userUPP)
+{
+	_MixedModeCallableProc(userUPP)(printSettings, theDialog);
+}
+
+void InvokePMPageSetupDialogInitUPP(PMPageFormat pageFormat, PMDialog *theDialog, PMPageSetupDialogInitUPP userUPP)
+{
+	_MixedModeCallableProc(userUPP)(pageFormat, theDialog);
+}
+
+OSStatus PMSessionBeginCGDocument(PMPrintSession printSession, PMPrintSettings printSettings, PMPageFormat pageFormat)
+{
+	return PMSessionBeginCGDocumentNoDialog(printSession, printSettings, pageFormat);
+}
+
+OSStatus PMSessionEnablePrinterPresets(PMPrintSession session, CFStringRef graphicsType)
+{
+	if (!graphicsType)
+		return kPMInvalidParameter;
+	// There are no print queues or printer presets.
+	return PMSessionError(session) == kPMInvalidPrintSession ? kPMInvalidPrintSession : kPMNotImplemented;
+}
+
+OSStatus PMSessionDisablePrinterPresets(PMPrintSession session)
+{
+	if (PMSessionError(session) == kPMInvalidPrintSession)
+		return kPMInvalidPrintSession;
+	// The panel has no presets to hide.
+	return noErr;
 }
 
 #endif

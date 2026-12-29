@@ -7,6 +7,7 @@
 #ifndef __LP64__
 
 #include <QD/QD.h>
+#include <CoreGraphics/CGSCursor.h>
 #include <CarbonCore/MacRecordHeap.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -16,7 +17,6 @@ typedef Pattern QDPattern;
 #pragma pack(pop)
 
 struct QDRegionRecording;
-struct QDPolyRecording;
 
 // The PixPat record of QD.h, under the names of this framework (QDPixPat.c)
 typedef PixPat QDPixPatRec;
@@ -105,7 +105,11 @@ struct QDPort {
 	size_t flushShadowLength;
 	Boolean flushShadowValid; // flushShadow is what the last flush showed; any other flush, or new pixels, take that away
 	struct QDRegionRecording *rgnDef; // the region being defined with OpenRgn, or NULL
-	struct QDPolyRecording *polyDef; // the polygon being defined with OpenPoly, or NULL (QDPolygons.c)
+	Point patternOrigin;
+	CustomXFerProcPtr customXFer;
+	UInt32 customXFerFlags, customXFerRefCon;
+	Boolean colorBitSelected;
+	Boolean picSaveFailed; // the active picture could not grow
 	GDHandle device;        // the graphics device of an offscreen world (QDDevices.c)
 	SInt8 pixelsState;      // lock (0x80) and purge (0x40) flags of the pixels (GetPixelsState)
 	PixMapHandle pixMapOverride; // the pixel map that SetPortPix gave the port, which GetPortPixMap returns, or NULL
@@ -346,6 +350,15 @@ Boolean _QDWindowPortsComposeOnScreen(void);
 // from all of them (QDDrawing.c; the Window Manager calls it)
 void _QDWindowPortsShownChanged(void);
 OSStatus QDBeginCGContextIn(CGrafPtr inPort, CGContextRef *outContext, const Rect *area);
+QD_HIDDEN OSStatus QDSelectCursor(CGSCursorRef cursor, CGImageRef image, Point hotSpot);
+QD_HIDDEN CGImageRef QDCreateCursorImage(const Cursor *cursor);
+QD_HIDDEN RGBColor QDReadPixMapColor(const PixMap *pixMap, unsigned x, unsigned y);
+QD_HIDDEN void QDWritePixMapColor(PixMap *pixMap, unsigned x, unsigned y, RGBColor color);
+QD_HIDDEN Boolean QDColorMatchingActive(void);
+QD_HIDDEN RGBColor QDMatchRGBColor(RGBColor color);
+QD_HIDDEN void QDMatchPictureComment(short kind, unsigned size, const void *bytes);
+
+QD_HIDDEN OSStatus QDUnionRegionForPort(RgnHandle first, RgnHandle second, RgnHandle result);
 void QDWindowPortsTakeScreenWrites(const char *screen, const char *before, size_t screenRowBytes, size_t depth, int left, int top, int right, int bottom);
 void SetCPixel(short h, short v, const RGBColor *c);
 void CopyBits(const BitMap *srcBits, const BitMap *dstBits, const Rect *srcRect, const Rect *dstRect,

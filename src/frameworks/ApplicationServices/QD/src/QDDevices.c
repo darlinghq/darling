@@ -76,6 +76,8 @@ struct QDDevice {
 static pthread_mutex_t gLock = PTHREAD_MUTEX_INITIALIZER;
 static struct QDDevice *gScreens;   // the device list, the main display first
 static GDHandle gCurrent;
+static GDHandle gMainDeviceOverride, gDeviceListOverride;
+static Boolean gMainDeviceSet, gDeviceListSet;
 static struct QDDevice *gWorldDevices;   // the devices that makeWorldDevice made and that are not disposed of yet
 
 static GDHandle handleOf(struct QDDevice *d)
@@ -232,12 +234,45 @@ static struct QDDevice *screens(void)
 GDHandle GetMainDevice(void)
 {
 	struct QDDevice *d = screens();
-	return d ? handleOf(d) : NULL;
+	pthread_mutex_lock(&gLock);
+	GDHandle main = gMainDeviceSet ? gMainDeviceOverride : (d ? handleOf(d) : NULL);
+	pthread_mutex_unlock(&gLock);
+	return main;
 }
 
 GDHandle GetDeviceList(void)
 {
-	return GetMainDevice();
+	struct QDDevice *d = screens();
+	pthread_mutex_lock(&gLock);
+	GDHandle head = gDeviceListSet ? gDeviceListOverride : (d ? handleOf(d) : NULL);
+	pthread_mutex_unlock(&gLock);
+	return head;
+}
+
+void LMSetMainDevice(GDHandle value)
+{
+	pthread_mutex_lock(&gLock);
+	gMainDeviceSet = true;
+	gMainDeviceOverride = value;
+	pthread_mutex_unlock(&gLock);
+}
+
+void LMSetDeviceList(GDHandle value)
+{
+	pthread_mutex_lock(&gLock);
+	gDeviceListSet = true;
+	gDeviceListOverride = value;
+	pthread_mutex_unlock(&gLock);
+}
+
+void ScreenRes(short *scrnHRes, short *scrnVRes)
+{
+	GDHandle main = GetMainDevice();
+	PixMapPtr map = main && (*main)->gdPMap ? *(*main)->gdPMap : NULL;
+	if (scrnHRes)
+		*scrnHRes = map ? (short) (map->hRes >> 16) : 0;
+	if (scrnVRes)
+		*scrnVRes = map ? (short) (map->vRes >> 16) : 0;
 }
 
 GDHandle GetNextDevice(GDHandle curDevice)

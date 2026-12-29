@@ -456,6 +456,22 @@ void QDLocalToGlobalRect(CGrafPtr port, Rect *bounds) {
 	OffsetRect(bounds, dh, dv);
 }
 
+RgnHandle QDLocalToGlobalRegion(CGrafPtr port, RgnHandle region)
+{
+	short dh, dv;
+	if (IsValidRgnHandle(region) && portOffset(port, &dh, &dv))
+		OffsetRgn(region, dh, dv);
+	return region;
+}
+
+RgnHandle QDGlobalToLocalRegion(CGrafPtr port, RgnHandle region)
+{
+	short dh, dv;
+	if (IsValidRgnHandle(region) && portOffset(port, &dh, &dv))
+		OffsetRgn(region, (short) -dh, (short) -dv);
+	return region;
+}
+
 // Gives the port the size and the pixel buffer of a window that was resized (not part of the public API):
 // the port keeps its identity, its pixels start out transparent.
 OSStatus _QDResizePort(CGrafPtr inPort, short width, short height) {

@@ -27,9 +27,7 @@
 extern "C" {
 #endif
 
-// The legacy ColorSync profile reference. It is a ColorSync profile (the reference of the
-// ColorSyncProfile calls of the ColorSync framework).
-typedef struct OpaqueCMProfileRef* CMProfileRef;
+#include <ColorSyncLegacy/CMTypes.h>
 
 #pragma pack(push, 2)
 enum {
@@ -45,7 +43,12 @@ enum {
 struct CMFileLocation { FSSpec spec; };
 struct CMHandleLocation { Handle h; };
 struct CMPtrLocation { Ptr p; };
-struct CMPathLocation { char path[255]; };
+#ifndef __LP64__
+struct CMProcedureLocation { CMProfileAccessUPP proc; void *refCon; };
+typedef struct CMProcedureLocation CMProcedureLocation;
+#endif
+enum { CS_MAX_PATH = 256, cmOriginalProfileLocationSize = 72, cmCurrentProfileLocationSize = 258 };
+struct CMPathLocation { char path[CS_MAX_PATH]; };
 struct CMBufferLocation { void* buffer; UInt32 size; };
 typedef struct CMFileLocation CMFileLocation;
 typedef struct CMHandleLocation CMHandleLocation;
@@ -57,6 +60,9 @@ union CMProfLoc {
 	CMFileLocation fileLoc;
 	CMHandleLocation handleLoc;
 	CMPtrLocation ptrLoc;
+#ifndef __LP64__
+	CMProcedureLocation procLoc;
+#endif
 	CMPathLocation pathLoc;
 	CMBufferLocation bufferLoc;
 };
@@ -85,9 +91,6 @@ void CMCloneProfileRef(CMProfileRef prof);
 
 // The search for installed profiles. A record names the header fields that a profile must have: those that searchMask
 // selects. The filter, if there is one, is asked about each of the profiles that match and returns true to leave it out.
-typedef Boolean (*CMProfileFilterProcPtr)(CMProfileRef prof, void* refCon);
-typedef CMProfileFilterProcPtr CMProfileFilterUPP;
-
 enum {
 	cmMatchAnyProfile = 0x00000000,
 	cmMatchProfileCMMType = 0x00000001,
@@ -128,8 +131,6 @@ OSErr CMGetScriptProfileDescription(CMProfileRef prof, Str255 name, ScriptCode* 
 
 // Hands the profile's data to the procedure: it is asked to open a spool (cmOpenWriteSpool), to take the data
 // (cmWriteSpool) and to close it (cmCloseSpool). cmmNotFound is set to false.
-typedef OSErr (*CMFlattenProcPtr)(SInt32 command, SInt32* size, void* data, void* refCon);
-typedef CMFlattenProcPtr CMFlattenUPP;
 
 enum {
 	cmOpenReadSpool = 1,
@@ -137,6 +138,11 @@ enum {
 	cmReadSpool = 3,
 	cmWriteSpool = 4,
 	cmCloseSpool = 5
+};
+
+enum {
+	cmOpenReadAccess = 1, cmOpenWriteAccess, cmReadAccess, cmWriteAccess, cmCloseAccess,
+	cmCreateNewAccess, cmAbortWriteAccess, cmBeginAccess, cmEndAccess
 };
 
 OSErr CMFlattenProfile(CMProfileRef prof, UInt32 flags, CMFlattenUPP proc, void* refCon, Boolean* cmmNotFound);
@@ -152,8 +158,6 @@ void* CMCountProfileElements(void);
 void* CMFloatBitmapMakeChunky(void);
 void* CMGetColorSyncVersion(void);
 void* CMGetDefaultDevice(void);
-void* CMGetDefaultProfileBySpace(void);
-void* CMGetDefaultProfileByUse(void);
 void* CMGetDeviceDefaultProfileID(void);
 void* CMGetDeviceFactoryProfiles(void);
 void* CMGetDeviceInfo(void);
@@ -181,7 +185,6 @@ void* CMGetProfileLocation(void);
 void* CMGetProfileMD5(void);
 void* CMGetProfileRefCount(void);
 void* CMGetProfileTransformInfo(void);
-void* CMGetSystemProfile(void);
 void* CMGetSystemProfileAVID(void);
 void* CMGetSystemProfilePriv(void);
 void* CMIterateCMMInfo(void);
@@ -219,40 +222,21 @@ void* CMSetSystemProfileAVID(void);
 void* CMUnregisterColorDevice(void);
 void* CMUpdateProfile(void);
 void* CMValidateProfile(void);
-void* CWCheckBitmap(void);
-void* CWCheckColors(void);
 void* CWColorWorldGetProperty(void);
 void* CWColorWorldSetProperty(void);
-void* CWConcatColorWorld(void);
-void* CWDisposeColorWorld(void);
 void* CWFillLookupTexture(void);
 void* CWGetCMMSignature(void);
-void* CWMatchBitmap(void);
-void* CWMatchColors(void);
 void* CWNewLinkProfile(void);
 void* CreateCMProfileFromColorSyncProfile(void);
 void* CreateColorSyncProfileFromCMProfile(void);
-void* DisposeCMBitmapCallBackUPP(void);
-void* DisposeCMConcatCallBackUPP(void);
-void* DisposeCMFlattenUPP(void);
 void* DisposeCMMIterateUPP(void);
-void* DisposeCMProfileAccessUPP(void);
 void* DisposeCMProfileIterateUPP(void);
-void* InvokeCMBitmapCallBackUPP(void);
-void* InvokeCMConcatCallBackUPP(void);
-void* InvokeCMFlattenUPP(void);
 void* InvokeCMMIterateUPP(void);
-void* InvokeCMProfileAccessUPP(void);
 void* InvokeCMProfileIterateUPP(void);
 void* NCMGetProfileLocation(void);
 void* NCWConcatColorWorld(void);
-void* NCWNewColorWorld(void);
 void* NCWNewLinkProfile(void);
-void* NewCMBitmapCallBackUPP(void);
-void* NewCMConcatCallBackUPP(void);
-void* NewCMFlattenUPP(void);
 void* NewCMMIterateUPP(void);
-void* NewCMProfileAccessUPP(void);
 void* NewCMProfileIterateUPP(void);
 void* _CMGetProfileOfSuite(void);
 void* _CMLoadProfileLutsByAVID(void);
@@ -264,5 +248,7 @@ void* _CWColorWorldSetProperty(void);
 #ifdef __cplusplus
 }
 #endif
+
+#include <ColorSyncLegacy/CMApplication.h>
 
 #endif

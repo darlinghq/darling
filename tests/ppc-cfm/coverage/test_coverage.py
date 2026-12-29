@@ -632,7 +632,9 @@ class CallbackTable(unittest.TestCase):
                 ("CarbonLib", "NewThread"): 1,
                 ("ThreadsLib", "SetThreadScheduler"): 0, ("ThreadsLib", "SetThreadSwitcher"): 1,
                 ("ThreadsLib", "SetThreadTerminator"): 1, ("CarbonLib", "SetThreadScheduler"): 0,
-                ("CarbonLib", "SetThreadSwitcher"): 1, ("CarbonLib", "SetThreadTerminator"): 1})
+                ("CarbonLib", "SetThreadSwitcher"): 1, ("CarbonLib", "SetThreadTerminator"): 1,
+                ("CarbonLib", "ATSFontApplyFunction"): 0, ("CarbonLib", "ATSFontFamilyApplyFunction"): 0,
+                ("CarbonLib", "SetPortCustomXFerProc"): 1})
 
 
 class CommandLine(unittest.TestCase):

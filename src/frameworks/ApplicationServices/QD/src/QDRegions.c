@@ -823,6 +823,143 @@ Boolean PtInRgn(Point pt, RgnHandle rgn) {
 	return false;
 }
 
+#ifndef __LP64__
+static OSStatus regionRectangles(RgnHandle rgn, int32_t *count, IRect **rects)
+{
+	if (!rgn)
+		return paramErr;
+	RegionBlock **h = (RegionBlock **) rgn;
+	pthread_mutex_lock(&gRegistryLock);
+	size_t slot;
+	Boolean owned = registryFind((void **) h, &slot) && gRegistry[slot].kind == kOurs;
+	pthread_mutex_unlock(&gRegistryLock);
+	long size = owned ? 0 : _RecordHandleBlockSize((void **) h);
+	if ((!owned && size < (long) sizeof(RegionHeader)) || !*h)
+		return paramErr;
+	if (owned || blockIsList(h, size)) {
+		const RegionList *list = listOf(*h);
+		if (count)
+			*count = list->count;
+		if (rects && list->count) {
+			*rects = malloc((size_t) list->count * sizeof(**rects));
+			if (!*rects)
+				return memFullErr;
+			memcpy(*rects, list->rects, (size_t) list->count * sizeof(**rects));
+		}
+		return noErr;
+	}
+
+	const uint8_t *bytes = (const uint8_t *) *h;
+	size_t recordedSize = (size_t) (bytes[0] << 8 | bytes[1]);
+	if (recordedSize < sizeof(RegionHeader) || recordedSize > (size_t) size || recordedSize % 2)
+		return paramErr;
+	struct QDClassicRect *decoded;
+	int32_t n;
+	errno = 0;
+	if (QDClassicRegionDecode(bytes, recordedSize, &decoded, &n) != 0)
+		return errno == ENOMEM ? memFullErr : paramErr;
+	if (count)
+		*count = n;
+	if (rects && n) {
+		*rects = malloc((size_t) n * sizeof(**rects));
+		if (!*rects) {
+			free(decoded);
+			return memFullErr;
+		}
+		for (int32_t i = 0; i < n; i++)
+			(*rects)[i] = (IRect) { decoded[i].top, decoded[i].left, decoded[i].bottom, decoded[i].right };
+	}
+	free(decoded);
+	return noErr;
+}
+
+OSStatus QDUnionRegionForPort(RgnHandle first, RgnHandle second, RgnHandle result)
+{
+	IRect *a = NULL, *b = NULL;
+	int32_t na, nb;
+	OSStatus status = regionRectangles(first, &na, &a);
+	if (status == noErr)
+		status = regionRectangles(second, &nb, &b);
+	if (status == noErr) {
+		IRect *rects;
+		int32_t count;
+		if (combine(a, na, b, nb, OpUnion, &rects, &count)) {
+			if (!store(result, rects, count))
+				status = memFullErr;
+			free(rects);
+		} else {
+			status = memFullErr;
+		}
+	}
+	free(b);
+	free(a);
+	return status;
+}
+
+Boolean IsValidRgnHandle(RgnHandle rgn)
+{
+	return regionRectangles(rgn, NULL, NULL) == noErr;
+}
+
+OSStatus QDRegionToRects(RgnHandle rgn, QDRegionParseDirection dir, RegionToRectsUPP proc, void *userData)
+{
+	QDRegionParseDirection vertical = dir & (kQDParseRegionFromTop | kQDParseRegionFromBottom);
+	QDRegionParseDirection horizontal = dir & (kQDParseRegionFromLeft | kQDParseRegionFromRight);
+	if (!proc || dir != (vertical | horizontal) ||
+			vertical == (kQDParseRegionFromTop | kQDParseRegionFromBottom) ||
+			horizontal == (kQDParseRegionFromLeft | kQDParseRegionFromRight))
+		return paramErr;
+	// A callback may change the original region, so keep a copy of the bands.
+	int32_t count;
+	IRect *rects = NULL;
+	OSStatus status = regionRectangles(rgn, &count, &rects);
+	if (status != noErr)
+		return status;
+
+	Boolean bottomUp = vertical == kQDParseRegionFromBottom;
+	Boolean rightToLeft = horizontal == kQDParseRegionFromRight;
+	status = InvokeRegionToRectsUPP(kQDRegionToRectsMsgInit, rgn, NULL, userData, proc);
+	for (int32_t next = bottomUp ? count : 0; status == noErr && (bottomUp ? next > 0 : next < count);) {
+		int32_t first = bottomUp ? next - 1 : next;
+		int32_t last = first + 1;
+		while (bottomUp && first > 0 && rects[first - 1].top == rects[first].top)
+			first--;
+		while (!bottomUp && last < count && rects[last].top == rects[first].top)
+			last++;
+		for (int32_t j = 0; j < last - first && status == noErr; j++) {
+			const IRect *r = &rects[rightToLeft ? last - j - 1 : first + j];
+			Rect bounds = { clampShort(r->top), clampShort(r->left), clampShort(r->bottom), clampShort(r->right) };
+			status = InvokeRegionToRectsUPP(kQDRegionToRectsMsgParse, rgn, &bounds, userData, proc);
+		}
+		next = bottomUp ? first : last;
+	}
+	free(rects);
+	// GUESS: always give the callback a chance to release its state after initialization was attempted.
+	OSStatus end = InvokeRegionToRectsUPP(kQDRegionToRectsMsgTerminate, rgn, NULL, userData, proc);
+	return status == noErr ? end : status;
+}
+
+OSStatus ClipCGContextToRegion(CGContextRef gc, const Rect *portRect, RgnHandle region)
+{
+	if (!gc || !portRect)
+		return paramErr;
+	int32_t count;
+	IRect *rects = NULL;
+	OSStatus status = regionRectangles(region, &count, &rects);
+	if (status != noErr)
+		return status;
+	CGContextBeginPath(gc);
+	for (int32_t i = 0; i < count; i++) {
+		const IRect *r = &rects[i];
+		CGContextAddRect(gc, CGRectMake(r->left - portRect->left, portRect->bottom - r->bottom,
+			r->right - r->left, r->bottom - r->top));
+	}
+	free(rects);
+	CGContextClip(gc);
+	return noErr;
+}
+#endif
+
 #ifndef __LP64__ // QDDrawing.c, 32-bit only, is the caller
 Boolean QDRegionMaskRow(RgnHandle rgn, int y, int x0, int n, uint8_t *mask) {
 	if (!memchr(mask, 1, (size_t) n))

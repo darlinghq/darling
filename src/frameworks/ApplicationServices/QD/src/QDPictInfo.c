@@ -11,6 +11,7 @@
 #ifndef __LP64__
 
 #include "QDPortPrivate.h"
+#include <CarbonCore/MixedModeCallable.h>
 #include <CarbonCore/MacMemory.h>
 #include <pthread.h>
 #include <stdlib.h>
@@ -595,6 +596,54 @@ OSErr DisposePictInfo(PictInfoID thePictInfoID)
 		return pictInfoIDErr;
 	freeStats(s);
 	return noErr;
+}
+
+InitPickMethodUPP NewInitPickMethodUPP(InitPickMethodProcPtr userRoutine)
+{
+	return userRoutine;
+}
+
+RecordColorsUPP NewRecordColorsUPP(RecordColorsProcPtr userRoutine)
+{
+	return userRoutine;
+}
+
+CalcColorTableUPP NewCalcColorTableUPP(CalcColorTableProcPtr userRoutine)
+{
+	return userRoutine;
+}
+
+DisposeColorPickMethodUPP NewDisposeColorPickMethodUPP(DisposeColorPickMethodProcPtr userRoutine)
+{
+	return userRoutine;
+}
+
+void DisposeInitPickMethodUPP(InitPickMethodUPP userUPP) { }
+
+void DisposeRecordColorsUPP(RecordColorsUPP userUPP) { }
+
+void DisposeCalcColorTableUPP(CalcColorTableUPP userUPP) { }
+
+void DisposeDisposeColorPickMethodUPP(DisposeColorPickMethodUPP userUPP) { }
+
+OSErr InvokeInitPickMethodUPP(SInt16 colorsRequested, UInt32 *dataRef, SInt16 *colorBankType, InitPickMethodUPP userUPP)
+{
+	return _MixedModeCallableProc(userUPP)(colorsRequested, dataRef, colorBankType);
+}
+
+OSErr InvokeRecordColorsUPP(UInt32 dataRef, RGBColor *colorsArray, SInt32 colorCount, SInt32 *uniqueColors, RecordColorsUPP userUPP)
+{
+	return _MixedModeCallableProc(userUPP)(dataRef, colorsArray, colorCount, uniqueColors);
+}
+
+OSErr InvokeCalcColorTableUPP(UInt32 dataRef, SInt16 colorsRequested, void *colorBankPtr, CSpecArray resultPtr, CalcColorTableUPP userUPP)
+{
+	return _MixedModeCallableProc(userUPP)(dataRef, colorsRequested, colorBankPtr, resultPtr);
+}
+
+OSErr InvokeDisposeColorPickMethodUPP(UInt32 dataRef, DisposeColorPickMethodUPP userUPP)
+{
+	return _MixedModeCallableProc(userUPP)(dataRef);
 }
 
 #endif /* !__LP64__ */

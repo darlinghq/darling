@@ -265,11 +265,16 @@ static void test_tables(void)
 	unsigned i;
 
 	CHECK("cfm_callbacks.inc is strictly sorted, as the search needs", cfm_callbacks_in_order());
-	CHECK("the adapters are numbered after the bridge routines, from 0", cfm_adapter_count() == 13 && cfm_adapter_at(0) != NULL
+	CHECK("the adapters are numbered after the bridge routines, from 0", cfm_adapter_count() == 16 && cfm_adapter_at(0) != NULL
 		&& cfm_adapter_at(cfm_adapter_count()) == NULL);
 	for (i = 0; i < cfm_adapter_count(); i++)
 		CHECK("a routine of an adapter finds its number again, and its parameter is a register an adapter sees",
 			cfm_adapter_index(&cfm_adapter_at(i)->routine) == i && cfm_adapter_at(i)->param < CFM_BRIDGE_ARGS);
+	const struct cfm_adapter *font = cfm_adapter_find("CarbonLib", "ATSFontApplyFunction");
+	const struct cfm_adapter *family = cfm_adapter_find("CarbonLib", "ATSFontFamilyApplyFunction");
+	CHECK("the font appliers convert the first argument", font && font->param == 0 && family && family->param == 0);
+	const struct cfm_adapter *transfer = cfm_adapter_find("CarbonLib", "SetPortCustomXFerProc");
+	CHECK("the transfer procedure is the second argument", transfer && transfer->param == 1);
 	CHECK("the routine of another table is no adapter's", cfm_adapter_index(cfm_bridge_find("InterfaceLib", "InitGraf"))
 		== cfm_adapter_count());
 }

@@ -18,6 +18,7 @@
 
 #include <CarbonCore/MacMemory.h>
 #include <CarbonCore/Resources.h>
+#include <CoreServices/FileManager.h>
 #include <string.h>
 #include "QDPortPrivate.h"
 
@@ -69,6 +70,19 @@ static Handle find_resource(short family, short size, Style face)
 	short id = (short) (family * 128 + size);
 	Handle h = GetResource(kNFNT, id);
 	return h ? h : GetResource(kFONT, id);
+}
+
+OSStatus _QDBitmapFontGetContainer(short family, short size, Style face, FSSpec *spec)
+{
+	Handle resource = find_resource(family, size, face);
+	if (!resource)
+		return resNotFound;
+	ResFileRefNum home = HomeResFile(resource);
+	if (home == kResFileNotOpened)
+		return resNotFound;
+	FSRef ref;
+	OSStatus status = FSGetForkCBInfo(home, 0, NULL, NULL, NULL, &ref, NULL);
+	return status == noErr ? FSGetCatalogInfo(&ref, 0, NULL, NULL, spec, NULL) : status;
 }
 
 Boolean QDBitmapFontOpen(short family, short size, Style face, struct QDBitmapFont *f)
