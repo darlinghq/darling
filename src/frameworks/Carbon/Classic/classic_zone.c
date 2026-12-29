@@ -3,6 +3,10 @@
 /* Sources: Inside Macintosh volume II, "The Memory Manager"; Inside Macintosh: Memory. See classic_zone.h. */
 #include "classic_zone.h"
 
+#include <pthread.h>
+#ifdef __APPLE__
+#include <os/lock.h>
+#endif
 #include <stdlib.h>
 #include <string.h>
 
@@ -22,6 +26,68 @@ static uint32_t round_up(uint32_t n)
 static uint8_t *host(const struct classic_zone *z, uint32_t a)
 {
 	return cg_host(z->env, a);
+}
+
+/* ---- the zone's lock (classic_zone.h) ---- */
+
+/* Taken and let go of several times in every trap of the Memory Manager, nearly always by the one thread there is */
+#ifdef __APPLE__
+static os_unfair_lock zone_mutex = OS_UNFAIR_LOCK_INIT;
+#define ZONE_MUTEX_LOCK() os_unfair_lock_lock(&zone_mutex)
+#define ZONE_MUTEX_UNLOCK() os_unfair_lock_unlock(&zone_mutex)
+#else  /* the host tests */
+static pthread_mutex_t zone_mutex = PTHREAD_MUTEX_INITIALIZER;
+#define ZONE_MUTEX_LOCK() pthread_mutex_lock(&zone_mutex)
+#define ZONE_MUTEX_UNLOCK() pthread_mutex_unlock(&zone_mutex)
+#endif
+/* the holder, 0 between holders: a thread reads its own identity there exactly while it holds the lock */
+static pthread_t zone_owner;
+static unsigned zone_depth;  /* the holder's */
+
+/* The purged blocks whose warning is still to be given, oldest first */
+static struct classic_zone_warning *owed, **owed_end = &owed;
+
+int classic_zone_held_here(void)
+{
+	return pthread_equal(__atomic_load_n(&zone_owner, __ATOMIC_RELAXED), pthread_self());
+}
+
+struct classic_zone_lock classic_zone_lock(const struct classic_zone *z)
+{
+	if (z == NULL)
+		return (struct classic_zone_lock){ 0 };
+	if (!classic_zone_held_here()) {
+		ZONE_MUTEX_LOCK();
+		__atomic_store_n(&zone_owner, pthread_self(), __ATOMIC_RELAXED);
+	}
+	zone_depth++;
+	return (struct classic_zone_lock){ 1 };
+}
+
+void classic_zone_unlock(struct classic_zone_lock *lock)
+{
+	if (!lock->held || --zone_depth != 0)
+		return;
+	__atomic_store_n(&zone_owner, (pthread_t)0, __ATOMIC_RELAXED);
+	ZONE_MUTEX_UNLOCK();
+}
+
+struct classic_zone_warning *classic_zone_take_warning(void)
+{
+	struct classic_zone_warning *w;
+
+	CLASSIC_ZONE_NOT_HELD();  /* the lock does not nest: classic_zone_lock() alone counts a holder's calls */
+	ZONE_MUTEX_LOCK();
+	w = owed;
+	if (w != NULL && (owed = w->next) == NULL)
+		owed_end = &owed;
+	ZONE_MUTEX_UNLOCK();
+	return w;
+}
+
+int classic_zone_warnings_pending(void)
+{
+	return __atomic_load_n(&owed, __ATOMIC_ACQUIRE) != NULL;
 }
 
 /* ---- block headers ---- */
@@ -314,12 +380,41 @@ static int flagged(const struct classic_zone *z)
 
 /* the block a master pointer points at changes: the master pointer in guest memory follows at once (with its flag byte while the
    flag bytes are published) */
+/* Every write of a master pointer. The program sets and clears the flag bits of its master pointers itself, maybe while another thread is
+   in the Memory Manager, so nothing is written over unread: the bits it has changed since the zone last wrote the flag byte are taken into
+   the table, and the word is exchanged for the new one in one piece. In a zone of 32-bit addressing the high byte is address. */
+static void write_master(const struct classic_zone *z, struct classic_zone_master *s, uint32_t master, uint32_t data, int flags)
+{
+	const int addr24 = z->env->addr_mask != 0;
+	uint8_t *p = host(z, master);
+	uint32_t seen, word, value;
+	const uint32_t there = classic_get32(p);
+
+	/* most masters hold what they are to hold already, and the flag byte the zone wrote: nothing to take over, nothing to write */
+	if (there == (addr24 && flags && data != 0 ? (uint32_t)s->flags << 24 | data : data) && (!addr24 || (uint8_t)(there >> 24) == s->written))
+		return;
+	memcpy(&seen, p, 4);
+	do {
+		const uint32_t v = classic_get32((const uint8_t *)&seen);
+
+		if (addr24 && (v != 0 || s->data != 0)) {
+			const uint8_t theirs = (uint8_t)(v >> 24), changed = theirs ^ s->written;
+
+			s->flags = (uint8_t)((s->flags & ~changed) | (theirs & changed));
+			s->written = theirs;
+		}
+		value = addr24 && flags && data != 0 ? (uint32_t)s->flags << 24 | data : data;
+		classic_put32((uint8_t *)&word, value);
+	} while (word != seen && !__atomic_compare_exchange_n((uint32_t *)(void *)p, &seen, word, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST));
+	s->written = addr24 ? (uint8_t)(value >> 24) : 0;
+}
+
 static void set_data(struct classic_zone *z, uint32_t master, uint32_t data)
 {
 	struct classic_zone_master *s = slot_of(z, master);
 
+	write_master(z, s, master, data, flagged(z));
 	s->data = data;
-	classic_put32(host(z, master), flagged(z) && data ? (uint32_t)s->flags << 24 | data : data);
 }
 
 /* the slot of a handle the program passed, or NULL with the error set */
@@ -393,12 +488,25 @@ static size_t next_purgeable(const struct classic_zone *z)
 	return NO_BLOCK;
 }
 
-static void purge_block(struct classic_zone *z, size_t i)
+/* 0 if there is no memory to keep the bytes for a warning that is due: the block stays */
+static int purge_block(struct classic_zone *z, size_t i)
 {
-	if (z->purge_warn)
-		z->purge_warn(z->purge_ctx, block_at(z, i)->master, block_at(z, i)->addr, block_at(z, i)->req);
+	const struct classic_zone_block *b = block_at(z, i);
+	const uint32_t token = z->purge_due != NULL ? z->purge_due(z->purge_ctx, b->master) : 0;
+
+	if (token != 0) {
+		struct classic_zone_warning *w = malloc(sizeof *w + b->req);
+
+		if (w == NULL)
+			return 0;
+		*w = (struct classic_zone_warning){ .master = b->master, .token = token, .size = b->req };
+		memcpy(w->bytes, host(z, b->addr), b->req);
+		*owed_end = w;
+		owed_end = &w->next;
+	}
 	set_data(z, block_at(z, i)->master, 0);
 	free_block(z, i);
+	return 1;
 }
 
 /* a free block of need bytes exists after compaction and, if that is not enough, purging, one block at a time */
@@ -411,8 +519,7 @@ static int make_room(struct classic_zone *z, uint32_t need)
 	compact_all(z);
 	if (largest_free(z) >= need)
 		return 1;
-	while ((i = next_purgeable(z)) != NO_BLOCK) {
-		purge_block(z, i);
+	while ((i = next_purgeable(z)) != NO_BLOCK && purge_block(z, i)) {
 		if (largest_free(z) >= need)
 			return 1;
 	}
@@ -480,6 +587,7 @@ int classic_zone_init(struct classic_zone *z, const struct classic_glue_env *env
 
 void classic_zone_set_record(struct classic_zone *z, uint32_t record)
 {
+	CLASSIC_ZONE_LOCKED(z);
 	size_t i;
 
 	z->record = record;
@@ -496,6 +604,7 @@ void classic_zone_free(struct classic_zone *z)
 
 int classic_zone_owns(const struct classic_zone *z, uint32_t address)
 {
+	CLASSIC_ZONE_LOCKED(z);
 	return z->count != 0 && address >= z->base && address - z->base < z->reserve;
 }
 
@@ -598,6 +707,7 @@ static int hold_above(struct classic_zone *z, uint32_t size)
 
 int classic_zone_resize(struct classic_zone *z, uint32_t size)
 {
+	CLASSIC_ZONE_LOCKED(z);
 	const uint32_t was_held = z->held;
 
 	release_held(z);
@@ -617,6 +727,7 @@ int classic_zone_resize(struct classic_zone *z, uint32_t size)
 
 void classic_zone_more_masters(struct classic_zone *z)
 {
+	CLASSIC_ZONE_LOCKED(z);
 	uint32_t at;
 
 	z->err = 0;
@@ -678,6 +789,7 @@ static uint32_t alloc_master(struct classic_zone *z)
 
 uint32_t classic_zone_new_ptr(struct classic_zone *z, int32_t size, int clear)
 {
+	CLASSIC_ZONE_LOCKED(z);
 	uint32_t at;
 
 	z->err = 0;
@@ -693,6 +805,7 @@ uint32_t classic_zone_new_ptr(struct classic_zone *z, int32_t size, int clear)
 
 uint32_t classic_zone_new_empty_handle(struct classic_zone *z)
 {
+	CLASSIC_ZONE_LOCKED(z);
 	z->err = 0;
 	uint32_t m = alloc_master(z);
 
@@ -703,6 +816,7 @@ uint32_t classic_zone_new_empty_handle(struct classic_zone *z)
 
 uint32_t classic_zone_new_handle(struct classic_zone *z, int32_t size, int clear)
 {
+	CLASSIC_ZONE_LOCKED(z);
 	uint32_t master, at, saved_pin = z->pin;
 
 	z->err = 0;
@@ -774,6 +888,7 @@ static uint32_t alloc_high(struct classic_zone *z, uint32_t size, uint8_t kind, 
 
 uint32_t classic_zone_new_pinned_handle(struct classic_zone *z, int32_t size)
 {
+	CLASSIC_ZONE_LOCKED(z);
 	uint32_t master, at, saved_pin = z->pin;
 
 	z->err = 0;
@@ -801,6 +916,7 @@ uint32_t classic_zone_new_pinned_handle(struct classic_zone *z, int32_t size)
 
 uint32_t classic_zone_new_ptr_high(struct classic_zone *z, int32_t size)
 {
+	CLASSIC_ZONE_LOCKED(z);
 	uint32_t at;
 
 	z->err = 0;
@@ -816,6 +932,7 @@ uint32_t classic_zone_new_ptr_high(struct classic_zone *z, int32_t size)
 
 void classic_zone_dispose_ptr(struct classic_zone *z, uint32_t p)
 {
+	CLASSIC_ZONE_LOCKED(z);
 	size_t i = p ? find(z, p) : NO_BLOCK;
 
 	z->err = 0;
@@ -830,6 +947,7 @@ void classic_zone_dispose_ptr(struct classic_zone *z, uint32_t p)
 
 void classic_zone_dispose_handle(struct classic_zone *z, uint32_t h)
 {
+	CLASSIC_ZONE_LOCKED(z);
 	struct classic_zone_master *s;
 
 	z->err = 0;
@@ -849,6 +967,7 @@ void classic_zone_dispose_handle(struct classic_zone *z, uint32_t h)
 
 int32_t classic_zone_ptr_size(struct classic_zone *z, uint32_t p)
 {
+	CLASSIC_ZONE_LOCKED(z);
 	size_t i = find(z, p);
 
 	z->err = 0;
@@ -862,6 +981,7 @@ int32_t classic_zone_ptr_size(struct classic_zone *z, uint32_t p)
 /* GUESS Z4: a purged or empty handle is 0 bytes long, without an error */
 int32_t classic_zone_handle_size(struct classic_zone *z, uint32_t h)
 {
+	CLASSIC_ZONE_LOCKED(z);
 	struct classic_zone_master *s;
 	size_t i;
 
@@ -999,9 +1119,8 @@ static int grow_fixed(struct classic_zone *z, uint32_t start, uint32_t req)
 	if (!clear_above(z, start, need)) {
 		compact_all(z);
 		while (!clear_above(z, start, need)) {
-			if ((p = next_purgeable(z)) == NO_BLOCK)
+			if ((p = next_purgeable(z)) == NO_BLOCK || !purge_block(z, p))
 				return 0;
-			purge_block(z, p);
 			compact_all(z);
 		}
 	}
@@ -1013,6 +1132,7 @@ static int grow_fixed(struct classic_zone *z, uint32_t start, uint32_t req)
    Macintosh: Memory, "Introduction to Memory Management", heap fragmentation, and MoveHHi). Nothing is purged. */
 void classic_zone_move_hhi(struct classic_zone *z, uint32_t h)
 {
+	CLASSIC_ZONE_LOCKED(z);
 	const uint32_t head = header_bytes(z);
 	struct classic_zone_master *s;
 	struct classic_zone_block self, *list;
@@ -1090,6 +1210,7 @@ void classic_zone_move_hhi(struct classic_zone *z, uint32_t h)
 
 void classic_zone_set_ptr_size(struct classic_zone *z, uint32_t p, int32_t size)
 {
+	CLASSIC_ZONE_LOCKED(z);
 	size_t i = find(z, p);
 
 	z->err = 0;
@@ -1103,6 +1224,7 @@ void classic_zone_set_ptr_size(struct classic_zone *z, uint32_t p, int32_t size)
 
 void classic_zone_reallocate_handle(struct classic_zone *z, uint32_t h, int32_t size)
 {
+	CLASSIC_ZONE_LOCKED(z);
 	struct classic_zone_master *s;
 	uint32_t at, saved_pin = z->pin;
 
@@ -1130,6 +1252,7 @@ void classic_zone_reallocate_handle(struct classic_zone *z, uint32_t h, int32_t 
 
 void classic_zone_set_handle_size(struct classic_zone *z, uint32_t h, int32_t size)
 {
+	CLASSIC_ZONE_LOCKED(z);
 	struct classic_zone_master *s;
 	size_t i;
 	uint32_t at, saved_pin = z->pin;
@@ -1173,6 +1296,7 @@ void classic_zone_set_handle_size(struct classic_zone *z, uint32_t h, int32_t si
 
 void classic_zone_empty_handle(struct classic_zone *z, uint32_t h)
 {
+	CLASSIC_ZONE_LOCKED(z);
 	struct classic_zone_master *s;
 
 	z->err = 0;
@@ -1194,6 +1318,7 @@ void classic_zone_empty_handle(struct classic_zone *z, uint32_t h)
 
 uint32_t classic_zone_recover_handle(struct classic_zone *z, uint32_t p)
 {
+	CLASSIC_ZONE_LOCKED(z);
 	size_t i = p ? find(z, p) : NO_BLOCK;
 
 	z->err = 0;
@@ -1206,6 +1331,7 @@ uint32_t classic_zone_recover_handle(struct classic_zone *z, uint32_t p)
 
 void classic_zone_pin(struct classic_zone *z, uint32_t h)
 {
+	CLASSIC_ZONE_LOCKED(z);
 	struct classic_zone_master *s;
 
 	z->err = 0;
@@ -1227,6 +1353,7 @@ static void flags_changed(struct classic_zone *z, const struct classic_zone_mast
 
 int classic_zone_get_state(struct classic_zone *z, uint32_t h)
 {
+	CLASSIC_ZONE_LOCKED(z);
 	struct classic_zone_master *s;
 
 	z->err = 0;
@@ -1236,6 +1363,7 @@ int classic_zone_get_state(struct classic_zone *z, uint32_t h)
 
 void classic_zone_set_state(struct classic_zone *z, uint32_t h, uint8_t flags)
 {
+	CLASSIC_ZONE_LOCKED(z);
 	struct classic_zone_master *s;
 
 	z->err = 0;
@@ -1248,6 +1376,7 @@ void classic_zone_set_state(struct classic_zone *z, uint32_t h, uint8_t flags)
 
 void classic_zone_set_flags(struct classic_zone *z, uint32_t h, uint8_t mask, uint8_t value)
 {
+	CLASSIC_ZONE_LOCKED(z);
 	struct classic_zone_master *s;
 
 	z->err = 0;
@@ -1260,6 +1389,7 @@ void classic_zone_set_flags(struct classic_zone *z, uint32_t h, uint8_t mask, ui
 
 uint32_t classic_zone_deref(const struct classic_zone *z, uint32_t h)
 {
+	CLASSIC_ZONE_LOCKED(z);
 	const struct classic_zone_master *s = slot_of(z, h);
 
 	return s && s->used ? s->data : 0;
@@ -1269,6 +1399,7 @@ uint32_t classic_zone_deref(const struct classic_zone *z, uint32_t h)
 
 int32_t classic_zone_free_mem(struct classic_zone *z)
 {
+	CLASSIC_ZONE_LOCKED(z);
 	const uint32_t head = header_bytes(z);
 	uint32_t sum;
 
@@ -1279,12 +1410,14 @@ int32_t classic_zone_free_mem(struct classic_zone *z)
 
 int32_t classic_zone_max_block(struct classic_zone *z)
 {
+	CLASSIC_ZONE_LOCKED(z);
 	z->err = 0;
 	return (int32_t)largest_free(z);
 }
 
 void classic_zone_purge_space(struct classic_zone *z, int32_t *total, int32_t *contig)
 {
+	CLASSIC_ZONE_LOCKED(z);
 	const uint32_t head = header_bytes(z);
 	uint32_t sum = 0, run = 0, best = 0;
 	size_t i;
@@ -1311,17 +1444,19 @@ void classic_zone_purge_space(struct classic_zone *z, int32_t *total, int32_t *c
 
 int32_t classic_zone_max_mem(struct classic_zone *z)
 {
+	CLASSIC_ZONE_LOCKED(z);
 	size_t i;
 
 	z->err = 0;
-	while ((i = next_purgeable(z)) != NO_BLOCK)
-		purge_block(z, i);
+	while ((i = next_purgeable(z)) != NO_BLOCK && purge_block(z, i))
+		;
 	compact_all(z);
 	return (int32_t)largest_free(z);
 }
 
 int32_t classic_zone_compact(struct classic_zone *z, int32_t need)
 {
+	CLASSIC_ZONE_LOCKED(z);
 	z->err = 0;
 	if (need < 0 || largest_free(z) < (uint32_t)need)
 		compact_all(z);
@@ -1330,6 +1465,7 @@ int32_t classic_zone_compact(struct classic_zone *z, int32_t need)
 
 int32_t classic_zone_purge(struct classic_zone *z, int32_t need)
 {
+	CLASSIC_ZONE_LOCKED(z);
 	z->err = 0;
 	make_room(z, need < 0 ? UINT32_MAX : (uint32_t)need);
 	return (int32_t)largest_free(z);
@@ -1337,6 +1473,7 @@ int32_t classic_zone_purge(struct classic_zone *z, int32_t need)
 
 void classic_zone_reserve(struct classic_zone *z, int32_t need)
 {
+	CLASSIC_ZONE_LOCKED(z);
 	z->err = 0;
 	if (need < 0 || !make_room(z, round_up((uint32_t)need)))
 		z->err = CLASSIC_ERR_MEMFULL;
@@ -1347,7 +1484,7 @@ void classic_zone_reserve(struct classic_zone *z, int32_t need)
 /* Both run around every trap, over every master pointer of the zone, so a block of them (contiguous in guest memory) is found once */
 void classic_zone_absorb(struct classic_zone *z)
 {
-	const int addr24 = z->env->addr_mask != 0;
+	CLASSIC_ZONE_LOCKED(z);
 	size_t i;
 	unsigned j;
 
@@ -1357,29 +1494,24 @@ void classic_zone_absorb(struct classic_zone *z)
 	z->published = 0;
 	for (i = 0; i < z->nchunks; i++) {
 		struct classic_zone_master *m = z->chunks[i].m;
-		uint8_t *p = host(z, z->chunks[i].addr);
 
-		for (j = 0; j < CLASSIC_ZONE_MASTERS; j++, m++, p += 4) {
-			uint32_t v;
-
+		for (j = 0; j < CLASSIC_ZONE_MASTERS; j++, m++) {
 			if (!m->used)
 				continue;
-			v = classic_get32(p);
-			if (addr24 && (m->data != 0 || v != 0))  /* a NIL master pointer that is still 0 has no new flags to read */
-				m->flags = (uint8_t)(v >> 24);
-			if (v != m->data)
-				classic_put32(p, m->data);
+			write_master(z, m, z->chunks[i].addr + 4u * j, m->data, 0);
 		}
 	}
 }
 
 int classic_zone_published(const struct classic_zone *z)
 {
+	CLASSIC_ZONE_LOCKED(z);
 	return z->published;
 }
 
 void classic_zone_publish(struct classic_zone *z)
 {
+	CLASSIC_ZONE_LOCKED(z);
 	size_t i;
 	unsigned j;
 
@@ -1389,11 +1521,10 @@ void classic_zone_publish(struct classic_zone *z)
 	if (z->env->addr_mask == 0)
 		return;
 	for (i = 0; i < z->nchunks; i++) {
-		const struct classic_zone_master *m = z->chunks[i].m;
-		uint8_t *p = host(z, z->chunks[i].addr);
+		struct classic_zone_master *m = z->chunks[i].m;
 
-		for (j = 0; j < CLASSIC_ZONE_MASTERS; j++, m++, p += 4)
+		for (j = 0; j < CLASSIC_ZONE_MASTERS; j++, m++)
 			if (m->used)
-				classic_put32(p, m->data ? (uint32_t)m->flags << 24 | m->data : 0);
+				write_master(z, m, z->chunks[i].addr + 4u * j, m->data, 1);
 	}
 }

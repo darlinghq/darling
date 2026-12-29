@@ -918,6 +918,7 @@ static int engine_held_by_me(struct run *r)
 
 static void engine_lock(struct run *r)
 {
+	CLASSIC_ZONE_NOT_HELD();
 	pthread_mutex_lock(&r->lock);
 	r->owner = pthread_self();
 	r->held = 1;
@@ -997,6 +998,7 @@ static void tstate_release(void *p)
 {
 	struct tstate *t = p;
 
+	CLASSIC_ZONE_NOT_HELD();  /* a thread that ended holding the zone's lock would leave every other waiting */
 	pthread_mutex_lock(&states_lock);
 	if (live_run != NULL && t->gen == live_run->gen) {
 		t->next = live_run->free_states;
@@ -2164,6 +2166,7 @@ static void run_app_term(struct run *r)
 /* The end of the process by ExitToShell: the quit, then exit. The one place that ends the process for a quit, so that no path skips the term. */
 static void quit_exit(struct run *r, int status)
 {
+	classic_reshandles_run_warnings(&r->l->mem);
 	run_app_term(r);
 	classic_driver_goodbye();
 	print_unserved(r);
