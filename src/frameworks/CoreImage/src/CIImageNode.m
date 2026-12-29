@@ -25,6 +25,7 @@
 #import <CoreImage/CIColor.h>
 #import <CoreImage/CIContext.h>
 #include <math.h>
+#include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -127,6 +128,11 @@ static CGRect integralRect(double minX, double minY, double maxX, double maxY)
 - (CIPixel) pixelAtX: (double) x y: (double) y {
     return _pixel;
 }
+- (void) getPixels: (CIPixel *) dst count: (long) count x: (double) x y: (double) y dx: (double) dx dy: (double) dy {
+    for (long i = 0; i < count; i++) {
+        dst[i] = _pixel;
+    }
+}
 @end
 
 @interface CIBitmapNode : CIImageNode {
@@ -141,13 +147,14 @@ static CGRect integralRect(double minX, double minY, double maxX, double maxY)
 
 @implementation CIBitmapNode
 
-- (CIPixel) texelAtX: (long) x y: (long) y {
-    if (x < 0 || y < 0 || x >= (long) _width || y >= (long) _height) {
+static CIPixel texel(const CIBitmapNode *node, long x, long y)
+{
+    if (x < 0 || y < 0 || x >= (long) node->_width || y >= (long) node->_height) {
         return kClear;
     }
-    const uint8_t *p = _data + ((_height - 1 - y) * _width + x) * 4;
+    const uint8_t *p = node->_data + ((node->_height - 1 - y) * node->_width + x) * 4;
     if (p[3] == 255) {
-        CIPixel opaque = {_linear[p[0]], _linear[p[1]], _linear[p[2]], 1};
+        CIPixel opaque = {node->_linear[p[0]], node->_linear[p[1]], node->_linear[p[2]], 1};
         return opaque;
     }
     if (p[3] == 0) {
@@ -157,32 +164,51 @@ static CGRect integralRect(double minX, double minY, double maxX, double maxY)
     return pixelFromSRGB(p[0] / 255.0 / a, p[1] / 255.0 / a, p[2] / 255.0 / a, a);
 }
 
-- (CIPixel) pixelAtX: (double) x y: (double) y {
-    x -= _originX;
-    y -= _originY;
-    if (x < 0 || y < 0 || x >= _width || y >= _height) {
+static CIPixel bitmapPixel(const CIBitmapNode *node, double x, double y)
+{
+    x -= node->_originX;
+    y -= node->_originY;
+    if (x < 0 || y < 0 || x >= node->_width || y >= node->_height) {
         return kClear;
     }
-    if (_nearest) {
-        return [self texelAtX: (long) x y: (long) y];
+    if (node->_nearest) {
+        return texel(node, (long) x, (long) y);
     }
     // Bilinear between the pixel centres, the edge pixels repeated outwards.
-    x = fmin(fmax(x - 0.5, 0), _width - 1);
-    y = fmin(fmax(y - 0.5, 0), _height - 1);
+    x = fmin(fmax(x - 0.5, 0), node->_width - 1);
+    y = fmin(fmax(y - 0.5, 0), node->_height - 1);
     long ix = (long) x, iy = (long) y;
     double fx = x - ix, fy = y - iy;
-    CIPixel p = [self texelAtX: ix y: iy];
+    CIPixel p = texel(node, ix, iy);
     if (fx > 1e-6) {
-        p = mixPixels(p, [self texelAtX: ix + 1 y: iy], fx);
+        p = mixPixels(p, texel(node, ix + 1, iy), fx);
     }
     if (fy > 1e-6) {
-        CIPixel q = [self texelAtX: ix y: iy + 1];
+        CIPixel q = texel(node, ix, iy + 1);
         if (fx > 1e-6) {
-            q = mixPixels(q, [self texelAtX: ix + 1 y: iy + 1], fx);
+            q = mixPixels(q, texel(node, ix + 1, iy + 1), fx);
         }
         p = mixPixels(p, q, fy);
     }
     return p;
+}
+
+- (CIPixel) pixelAtX: (double) x y: (double) y {
+    return bitmapPixel(self, x, y);
+}
+
+- (void) getPixels: (CIPixel *) dst count: (long) count x: (double) x y: (double) y dx: (double) dx dy: (double) dy {
+    double left = x - _originX - 0.5, bottom = y - _originY - 0.5;
+    if (dx == 1 && dy == 0 && left == floor(left) && bottom == floor(bottom) && fabs(left) < 1e9 && fabs(bottom) < 1e9) {
+        // Each pixel is one of the bitmap's.
+        for (long i = 0; i < count; i++) {
+            dst[i] = texel(self, (long) left + i, (long) bottom);
+        }
+        return;
+    }
+    for (long i = 0; i < count; i++) {
+        dst[i] = bitmapPixel(self, x + i * dx, y + i * dy);
+    }
 }
 
 - (void) dealloc {
@@ -314,6 +340,11 @@ enum { kGradientLinear, kGradientRadial, kGradientGaussian };
     return [_input pixelAtX: _inverse.a * x + _inverse.c * y + _inverse.tx
                           y: _inverse.b * x + _inverse.d * y + _inverse.ty];
 }
+- (void) getPixels: (CIPixel *) dst count: (long) count x: (double) x y: (double) y dx: (double) dx dy: (double) dy {
+    [_input getPixels: dst count: count x: _inverse.a * x + _inverse.c * y + _inverse.tx
+                    y: _inverse.b * x + _inverse.d * y + _inverse.ty
+                   dx: _inverse.a * dx + _inverse.c * dy dy: _inverse.b * dx + _inverse.d * dy];
+}
 - (CIImageNode *) nodeForArea: (CGRect) area {
     // One more pixel on each side to blend with.
     CIImageNode *input = [_input nodeForArea: CGRectInset(CGRectApplyAffineTransform(area, _inverse), -1, -1)];
@@ -340,18 +371,42 @@ enum { kGradientLinear, kGradientRadial, kGradientGaussian };
 @end
 
 @implementation CICropNode
-- (CIPixel) pixelAtX: (double) x y: (double) y {
-    double coverage = clamp01(fmin(x + 0.5, _maxX) - fmax(x - 0.5, _minX))
-                    * clamp01(fmin(y + 0.5, _maxY) - fmax(y - 0.5, _minY));
-    if (coverage <= 0) {
-        return kClear;
-    }
-    CIPixel p = [_input pixelAtX: x y: y];
-    p.r *= coverage;
-    p.g *= coverage;
-    p.b *= coverage;
-    p.a *= coverage;
+static double coverage(const CICropNode *node, double x, double y)
+{
+    return clamp01(fmin(x + 0.5, node->_maxX) - fmax(x - 0.5, node->_minX))
+        * clamp01(fmin(y + 0.5, node->_maxY) - fmax(y - 0.5, node->_minY));
+}
+static CIPixel covered(CIPixel p, double part)
+{
+    p.r *= part;
+    p.g *= part;
+    p.b *= part;
+    p.a *= part;
     return p;
+}
+- (CIPixel) pixelAtX: (double) x y: (double) y {
+    double part = coverage(self, x, y);
+    return part <= 0 ? kClear : covered([_input pixelAtX: x y: y], part);
+}
+- (void) getPixels: (CIPixel *) dst count: (long) count x: (double) x y: (double) y dx: (double) dx dy: (double) dy {
+    // A line meets the rectangle in one piece.
+    long first = 0, end = count;
+    while (first < end && coverage(self, x + first * dx, y + first * dy) <= 0) {
+        dst[first++] = kClear;
+    }
+    while (end > first && coverage(self, x + (end - 1) * dx, y + (end - 1) * dy) <= 0) {
+        dst[--end] = kClear;
+    }
+    if (first == end) {
+        return;
+    }
+    [_input getPixels: dst + first count: end - first x: x + first * dx y: y + first * dy dx: dx dy: dy];
+    for (long i = first; i < end; i++) {
+        double part = coverage(self, x + i * dx, y + i * dy);
+        if (part < 1) {
+            dst[i] = covered(dst[i], part);
+        }
+    }
 }
 - (CIImageNode *) nodeForArea: (CGRect) area {
     CIImageNode *input = [_input nodeForArea: CGRectIntersection(area, _extent)];
@@ -370,17 +425,42 @@ enum { kGradientLinear, kGradientRadial, kGradientGaussian };
 @end
 
 @implementation CIOverNode
-- (CIPixel) pixelAtX: (double) x y: (double) y {
-    CIPixel top = [_top pixelAtX: x y: y];
-    if (top.a >= 1) {
-        return top;
-    }
-    CIPixel bottom = [_bottom pixelAtX: x y: y];
+static CIPixel over(CIPixel top, CIPixel bottom)
+{
     top.r += bottom.r * (1 - top.a);
     top.g += bottom.g * (1 - top.a);
     top.b += bottom.b * (1 - top.a);
     top.a += bottom.a * (1 - top.a);
     return top;
+}
+- (CIPixel) pixelAtX: (double) x y: (double) y {
+    CIPixel top = [_top pixelAtX: x y: y];
+    return top.a >= 1 ? top : over(top, [_bottom pixelAtX: x y: y]);
+}
+- (void) getPixels: (CIPixel *) dst count: (long) count x: (double) x y: (double) y dx: (double) dx dy: (double) dy {
+    [_top getPixels: dst count: count x: x y: y dx: dx dy: dy];
+    long first = 0, end = count;
+    while (first < end && dst[first].a >= 1) {
+        first++;
+    }
+    while (end > first && dst[end - 1].a >= 1) {
+        end--;
+    }
+    if (first == end) {
+        return;
+    }
+    // Not on the stack: a chain of images can be long.
+    CIPixel *bottom = malloc((end - first) * sizeof(CIPixel));
+    if (bottom == NULL) {
+        return;
+    }
+    [_bottom getPixels: bottom count: end - first x: x + first * dx y: y + first * dy dx: dx dy: dy];
+    for (long i = first; i < end; i++) {
+        if (dst[i].a < 1) {
+            dst[i] = over(dst[i], bottom[i - first]);
+        }
+    }
+    free(bottom);
 }
 - (CIImageNode *) nodeForArea: (CGRect) area {
     CIImageNode *top = [_top nodeForArea: area], *bottom = [_bottom nodeForArea: area];
@@ -479,6 +559,11 @@ static void convolve(const CIPixel *in, CIPixel *out, long length, long step, co
 @end
 
 @implementation CIImageNode
+- (void) getPixels: (CIPixel *) dst count: (long) count x: (double) x y: (double) y dx: (double) dx dy: (double) dy {
+    for (long i = 0; i < count; i++) {
+        dst[i] = [self pixelAtX: x + i * dx y: y + i * dy];
+    }
+}
 
 - (instancetype) init {
     if ((self = [super init])) {
@@ -519,17 +604,23 @@ static void convolve(const CIPixel *in, CIPixel *out, long length, long step, co
     CGContextDrawImage(context, CGRectMake(0, 0, width, height), image);
     CGContextRelease(context);
 
+    CIBitmapNode *node = (CIBitmapNode *) [self nodeWithRGBA: data width: width height: height];
+    node->_originX = origin.x;
+    node->_originY = origin.y;
+    node->_nearest = nearest;
+    node->_extent.origin = origin;
+    return node;
+}
+
++ (CIImageNode *) nodeWithRGBA: (uint8_t *) data width: (size_t) width height: (size_t) height {
     CIBitmapNode *node = [[[CIBitmapNode alloc] init] autorelease];
     node->_data = data;
     node->_width = width;
     node->_height = height;
-    node->_originX = origin.x;
-    node->_originY = origin.y;
-    node->_nearest = nearest;
     for (int i = 0; i < 256; i++) {
         node->_linear[i] = toLinear(i / 255.0);
     }
-    node->_extent = CGRectMake(origin.x, origin.y, width, height);
+    node->_extent = CGRectMake(0, 0, width, height);
     return node;
 }
 
@@ -673,6 +764,48 @@ static uint8_t byte(double v)
     return (uint8_t) (clamp01(v) * 255 + 0.5);
 }
 
+/* The sRGB curve and the rounding to 8 bits in one step, exact: thresholds[k] is the least value that gives k. */
+static float thresholds[257];
+static uint8_t guesses[4096];
+
+static void makeCurve(void)
+{
+    for (int k = 1; k < 256; k++) {
+        union { float value; uint32_t bits; } low = {0}, high = {1}, middle;
+        while (high.bits - low.bits > 1) {
+            middle.bits = low.bits + (high.bits - low.bits) / 2;
+            if (byte(fromLinear(middle.value)) >= k) {
+                high = middle;
+            } else {
+                low = middle;
+            }
+        }
+        thresholds[k] = high.value;
+    }
+    thresholds[256] = INFINITY;
+    for (int i = 0, k = 0; i < 4096; i++) {
+        while (i / 4096.0f >= thresholds[k + 1]) {
+            k++;
+        }
+        guesses[i] = k;
+    }
+}
+
+static inline uint8_t curved(float v)
+{
+    if (!(v > 0)) {
+        return 0;
+    }
+    if (v >= 1) {
+        return 255;
+    }
+    int k = guesses[(int) (v * 4096)];
+    while (v >= thresholds[k + 1]) {
+        k++;
+    }
+    return k;
+}
+
 BOOL CIImageNodeRender(CIImageNode *node, CGRect area, void *data, size_t rowBytes, CIFormat format, BOOL linear)
 {
     static const uint8_t order[4][4] = {{0, 1, 2, 3}, {2, 1, 0, 3}, {1, 2, 3, 0}, {3, 2, 1, 0}};
@@ -693,12 +826,27 @@ BOOL CIImageNodeRender(CIImageNode *node, CGRect area, void *data, size_t rowByt
     size_t width = area.size.width, height = area.size.height;
     double minX = area.origin.x, maxY = area.origin.y + area.size.height;
     node = [node nodeForArea: area];
+    static pthread_once_t once = PTHREAD_ONCE_INIT;
+    pthread_once(&once, makeCurve);
+    CIPixel line[kCIImageNodeLine];
     for (size_t row = 0; row < height; row++) {
         uint8_t *out = (uint8_t *) data + row * rowBytes;
         float *floats = (float *) out;
         double y = maxY - row - 0.5;
         for (size_t column = 0; column < width; column++) {
-            CIPixel p = [node pixelAtX: minX + column + 0.5 y: y];
+            size_t part = column % kCIImageNodeLine;
+            if (part == 0) {
+                [node getPixels: line count: width - column < kCIImageNodeLine ? width - column : kCIImageNodeLine
+                              x: minX + column + 0.5 y: y dx: 1 dy: 0];
+            }
+            CIPixel p = line[part];
+            if (p.a == 1 && !linear && layout >= 0) {
+                const uint8_t opaque[4] = {curved(p.r), curved(p.g), curved(p.b), 255};
+                for (int i = 0; i < 4; i++) {
+                    out[column * 4 + i] = opaque[order[layout][i]];
+                }
+                continue;
+            }
             double c[4] = {p.r, p.g, p.b, clamp01(p.a)};
             if (!linear) {
                 for (int i = 0; i < 3; i++) {

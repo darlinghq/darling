@@ -53,6 +53,20 @@ void *ICNFMCDebugLog(void)
 @end
 
 @implementation ICNFMCNetworkController
++ (instancetype)sharedInstance
+{
+	static id instance;
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{
+		instance = [[self alloc] init];
+	});
+	return instance;
+}
+
++ (NSInteger)networkStatus
+{
+	return 0;
+}
 @end
 
 @implementation NFAccount
@@ -107,6 +121,15 @@ void *ICNFMCDebugLog(void)
 @end
 
 @implementation NFPersistenceManager
++ (NSPersistentStoreCoordinator *)persistentStoreCoordinator
+{
+	return nil;
+}
+
++ (NSManagedObjectContext *)managedObjectContext
+{
+	return nil;
+}
 @end
 
 @implementation NFTrashFolder

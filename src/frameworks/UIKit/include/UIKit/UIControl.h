@@ -88,6 +88,8 @@ NS_ASSUME_NONNULL_BEGIN
 	BOOL _uiTracking;
 	BOOL _uiTouchInside;
 }
+- (instancetype)initWithFrame:(CGRect)frame NS_DESIGNATED_INITIALIZER;
+- (nullable instancetype)initWithCoder:(NSCoder *)coder NS_DESIGNATED_INITIALIZER;
 // state is derived from enabled, selected and highlighted, not stored.
 @property(nonatomic, readonly) UIControlState state;
 @property(nonatomic, getter=isEnabled) BOOL enabled;
@@ -96,7 +98,7 @@ NS_ASSUME_NONNULL_BEGIN
 
 - (void)addTarget:(nullable id)target action:(SEL)action forControlEvents:(UIControlEvents)controlEvents;
 - (void)removeTarget:(nullable id)target action:(nullable SEL)action forControlEvents:(UIControlEvents)controlEvents;
-- (void)sendActionsForControlEvents:(UIControlEvents)controlEvents;
+- (void)sendActionsForControlEvents:(UIControlEvents)controlEvents NS_SWIFT_NAME(sendActions(for:));
 // May contain NSNull for actions dispatched to the responder chain.
 @property(nonatomic, readonly) NSSet *allTargets;
 @property(nonatomic, readonly) UIControlEvents allControlEvents;

@@ -187,7 +187,7 @@ private final class MarkupView: UIView {
 	}
 
 	override func draw(_ rect: CGRect) {
-		guard let context = UIGraphicsGetCurrentContext()?.takeUnretainedValue(), let markup else { return }
+		guard let context = UIGraphicsGetCurrentContext(), let markup else { return }
 		context.scaleBy(x: scale, y: scale)
 		context.translateBy(x: -origin.x, y: -origin.y)
 		markup.drawNow(in: context, dark: traitCollection.userInterfaceStyle == .dark)

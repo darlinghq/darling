@@ -45,6 +45,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
 			src/URLRepresentations.swift
 			src/FocusFilters.swift
 			src/AppEntityUIElement.swift
+			src/AppEntityVisualState.swift
 			src/UpdatingIntents.swift
 			src/SceneIntents.swift
 			src/WidgetConfigurationIntent.swift

@@ -21,10 +21,11 @@
 
 #import <UIKit/UIViewController.h>
 #import <UIKit/UIBars.h>
+#import <UniformTypeIdentifiers/UTType.h>
 
 NS_ASSUME_NONNULL_BEGIN
 
-@class UTType, UIDocumentPickerViewController;
+@class UIDocumentPickerViewController;
 
 typedef NS_ENUM(NSUInteger, UIDocumentPickerMode) {
 	UIDocumentPickerModeImport,

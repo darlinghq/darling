@@ -4,6 +4,15 @@
 #import <NotesShared/NotesSharedClasses.h>
 #import <NotesShared/NotesSharedSwiftTypes.h>
 
+#define IC_SHARED(name) \
+	+(instancetype)name \
+	{ \
+		static id instance; \
+		static dispatch_once_t once; \
+		dispatch_once(&once, ^{ instance = [[self alloc] init]; }); \
+		return instance; \
+	}
+
 @implementation ICCloudSyncingObjectActivityEvent
 @end
 
@@ -47,6 +56,7 @@
 @end
 
 @implementation ICAuthenticationState
+IC_SHARED(sharedState)
 @end
 
 @implementation ICAutoCompleteSuggestionsItem
@@ -68,6 +78,7 @@
 @end
 
 @implementation ICCloudContext
+IC_SHARED(sharedContext)
 @end
 
 @implementation ICCloudNotificationsController
@@ -140,6 +151,13 @@
 @end
 
 @implementation ICLocalAuthentication
++ (void)refreshBiometricsContext
+{
+}
+
++ (void)refreshHasPasscode
+{
+}
 @end
 
 @implementation ICLockedNotesFilterTypeSelection
@@ -164,6 +182,21 @@
 @end
 
 @implementation ICNoteContext
+static void *sharedNoteContext;
+
++ (instancetype)startSharedContextWithOptions:(NSUInteger)options
+{
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{
+		__atomic_store_n(&sharedNoteContext, (void *)[[self alloc] init], __ATOMIC_RELEASE);
+	});
+	return (ICNoteContext *)__atomic_load_n(&sharedNoteContext, __ATOMIC_ACQUIRE);
+}
+
++ (instancetype)sharedContext
+{
+	return (ICNoteContext *)__atomic_load_n(&sharedNoteContext, __ATOMIC_ACQUIRE);
+}
 @end
 
 @implementation ICNoteCryptoStrategyV2
@@ -197,6 +230,9 @@
 @end
 
 @implementation ICRemoteFileAttachmentDownloader
++ (void)initializeDownloaderAfterDelayIfNecessary
+{
+}
 @end
 
 @implementation ICRemoteFileWrapper
@@ -218,6 +254,9 @@
 @end
 
 @implementation ICShareNotifier
++ (void)setShareNotifierEnabled:(BOOL)enabled
+{
+}
 @end
 
 @implementation ICSharedFilterTypeSelection
