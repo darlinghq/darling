@@ -7,6 +7,7 @@
 #include <assert.h>
 #include <Security/SecKeychain.h>
 #include <Security/SecKeychainItem.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <string.h>
 #include <stdlib.h>
@@ -36,26 +37,71 @@ static OSStatus recordSecurityEvent(SecKeychainEvent event, SecKeychainCallbackI
 	return noErr;
 }
 
+#ifdef DARLING
+// The keychain calls run on a keychain file of the test's own. Security keeps the default keychain and the search
+// list below $HOME, so HOME is a temporary folder from before the first Security call: the keychains and settings
+// the test was started with are neither read nor written.
+static char keychainHome[] = "/tmp/cb-services-home-XXXXXX";
+static char keychainPath[128];
+static SecKeychainRef ownKeychain;
+static SecKeychainRef previousDefault;
+static CFArrayRef previousSearchList;
+
+static void setUpKeychain(void)
+{
+	assert(mkdtemp(keychainHome));
+	assert(setenv("HOME", keychainHome, 1) == 0);
+	const char* folders[] = { "Library", "Library/Preferences", "Library/Keychains" };
+	for (unsigned i = 0; i < 3; ++i) {
+		char folder[128];
+		snprintf(folder, sizeof(folder), "%s/%s", keychainHome, folders[i]);
+		assert(mkdir(folder, 0700) == 0);
+	}
+	snprintf(keychainPath, sizeof(keychainPath), "%s/Library/Keychains/cb-services.keychain", keychainHome);
+	(void) SecKeychainCopyDefault(&previousDefault);
+	assert(SecKeychainCopySearchList(&previousSearchList) == noErr);
+	assert(SecKeychainCreate(keychainPath, 1, "x", false, NULL, &ownKeychain) == noErr);
+	CFArrayRef list = CFArrayCreate(NULL, (const void**) &ownKeychain, 1, &kCFTypeArrayCallBacks);
+	assert(SecKeychainSetSearchList(list) == noErr);
+	CFRelease(list);
+	assert(SecKeychainSetDefault(ownKeychain) == noErr);
+
+	// Nothing below may run against another keychain.
+	SecKeychainRef current = NULL;
+	char path[1024];
+	UInt32 length = sizeof(path);
+	assert(SecKeychainCopyDefault(&current) == noErr);
+	assert(SecKeychainGetPath(current, &length, path) == noErr);
+	assert(strstr(path, keychainHome + strlen("/tmp/")));
+	CFRelease(current);
+}
+
+static void tearDownKeychain(void)
+{
+	if (previousDefault) {
+		(void) SecKeychainSetDefault(previousDefault);
+		CFRelease(previousDefault);
+	}
+	assert(SecKeychainSetSearchList(previousSearchList) == noErr);
+	CFRelease(previousSearchList);
+	assert(SecKeychainDelete(ownKeychain) == noErr);
+	CFRelease(ownKeychain);
+	const char* left[] = { "Library/Preferences/com.apple.security.plist", "Library/Preferences",
+		"Library/Keychains", "Library", "" };
+	for (unsigned i = 0; i < 5; ++i) {
+		char path[128];
+		snprintf(path, sizeof(path), "%s/%s", keychainHome, left[i]);
+		(void) remove(path);
+	}
+}
+
 static void testKeychain(void)
 {
-#ifdef DARLING
-	// A temporary private keychain tests both entry points without touching the keychain search list.
-	char path[] = "/tmp/cb-services-keychain-XXXXXX";
-	int fd = mkstemp(path);
-	assert(fd >= 0);
-	close(fd);
-	assert(unlink(path) == 0);
-	SecKeychainRef temporary = NULL;
-	if (SecKeychainCreate(path, 1, "x", false, NULL, &temporary) == noErr) {
-		assert(KCLock(temporary) == noErr);
-		Str255 password = { 1, 'x' };
-		assert(KCUnlock(temporary, password) == noErr);
-		assert(KCLock(temporary) == noErr);
-		assert(kcunlock(temporary, "x") == noErr);
-		assert(SecKeychainDelete(temporary) == noErr);
-		CFRelease(temporary);
-	}
-#endif
+	assert(KCLock(ownKeychain) == noErr);
+	Str255 password = { 1, 'x' };
+	assert(KCUnlock(ownKeychain, password) == noErr);
+	assert(KCLock(ownKeychain) == noErr);
+	assert(kcunlock(ownKeychain, "x") == noErr);
 	KCCallbackInfo info = { 0 };
 	KCCallbackUPP callback = NewKCCallbackUPP(kcCallback);
 	assert(InvokeKCCallbackUPP(kLockKCEvent, &info, &info, callback) == noErr);
@@ -76,29 +122,25 @@ static void testKeychain(void)
 			"no-such-account", 0, NULL, NULL, NULL);
 		assert(KCSetInteractionAllowed(previous) == noErr);
 	}
-	(void) KCCountKeychains();
+	assert(KCCountKeychains() >= 1);
 	KCRef keychain = NULL;
-	if (KCGetIndKeychain(1, &keychain) == noErr)
-		assert(KCReleaseKeychain(&keychain) == noErr);
-	if (KCGetDefaultKeychain(&keychain) == noErr) {
-		UInt32 state;
-		Str255 name;
-		char cname[256];
-		assert(KCGetStatus(keychain, &state) == noErr);
-		assert(KCGetKeychainName(keychain, name) == noErr);
-		assert(kcgetkeychainname(keychain, cname) == noErr);
-#ifdef DARLING
-		AliasHandle alias;
-		if (KCMakeAliasFromKCRef(keychain, &alias) == noErr) {
-			KCRef resolved;
-			assert(KCMakeKCRefFromAlias(alias, &resolved) == noErr);
-			KCReleaseKeychain(&resolved);
-			DisposeHandle((Handle) alias);
-		}
-#endif
-		KCReleaseKeychain(&keychain);
+	assert(KCGetIndKeychain(1, &keychain) == noErr);
+	assert(KCReleaseKeychain(&keychain) == noErr);
+	assert(KCGetDefaultKeychain(&keychain) == noErr);
+	UInt32 state;
+	Str255 name;
+	char cname[256];
+	assert(KCGetStatus(keychain, &state) == noErr);
+	assert(KCGetKeychainName(keychain, name) == noErr);
+	assert(kcgetkeychainname(keychain, cname) == noErr);
+	AliasHandle alias;
+	if (KCMakeAliasFromKCRef(keychain, &alias) == noErr) {
+		KCRef resolved;
+		assert(KCMakeKCRefFromAlias(alias, &resolved) == noErr);
+		KCReleaseKeychain(&resolved);
+		DisposeHandle((Handle) alias);
 	}
-#ifdef DARLING
+	KCReleaseKeychain(&keychain);
 	assert(KCMakeKCRefFromFSSpec(NULL, &keychain) != noErr);
 	assert(KCSetDefaultKeychain((KCRef) CFSTR("Wrong type")) != noErr);
 	assert(KCGetKeychain(NULL, &keychain) != noErr);
@@ -119,7 +161,6 @@ static void testKeychain(void)
 	assert(KCCopyItem(NULL, NULL, NULL) != noErr);
 	assert(KCDeleteItem(NULL) != noErr);
 	assert(KCGetData(NULL, 0, NULL, NULL) != noErr);
-#endif
 }
 
 static void testKeychainEdits(void)
@@ -132,10 +173,8 @@ static void testKeychainEdits(void)
 	const char second[] = "replacement";
 	assert(KCNewItem('test', 0, 0, NULL, &item) != noErr && !item);
 	assert(KCNewItem(kGenericPasswordKCItemClass, 0, sizeof(first), first, &item) == noErr && item);
-#ifdef DARLING
 	// Updating an item that was never added writes nothing to a keychain.
 	assert(KCUpdateItem(item) == errKCInvalidItemRef);
-#endif
 
 	KCAttribute attr = { kServiceKCItemAttr, strlen(service), service };
 	assert(KCSetAttribute(item, &attr) == noErr);
@@ -144,10 +183,8 @@ static void testKeychainEdits(void)
 	assert(KCSetData(item, sizeof(second), second) == noErr);
 	OSType creator = 'test';
 	KCAttribute badSize = { kCreatorKCItemAttr, sizeof(creator) - 1, &creator };
-#ifdef DARLING
 	assert(KCSetAttribute(item, &badSize) == paramErr);
 	assert(KCSetAttribute((KCItemRef) CFSTR("Wrong type"), &attr) == errKCInvalidItemRef);
-#endif
 	UInt32 length = 99;
 	char result[sizeof(second) + 1];
 	memset(result, 0x7f, sizeof(result));
@@ -158,9 +195,7 @@ static void testKeychainEdits(void)
 	assert(KCGetAttribute(item, &attr, &length) == noErr);
 	assert(memcmp(result, account, length) == 0 && result[length] == 0x7f);
 
-#ifdef DARLING
 	assert(KCGetData(item, sizeof(result), result, &length) == errKCDataNotAvailable && !length);
-#endif
 	KCCallbackUPP callback = NewKCCallbackUPP(recordKeychainEvent);
 	unsigned events = 0, securityEvents = 0;
 	OSStatus nativeCallback = SecKeychainAddCallback(recordSecurityEvent, kSecAddEventMask, &securityEvents);
@@ -171,42 +206,40 @@ static void testKeychainEdits(void)
 	Boolean allowed = KCIsInteractionAllowed();
 	if (KCSetInteractionAllowed(false) == noErr) {
 		KCRef keychain = NULL;
-		if (KCGetDefaultKeychain(&keychain) == noErr) {
-			UInt32 keychainState = 0;
-			if (KCGetStatus(keychain, &keychainState) == noErr &&
-				(keychainState & (kUnlockStateKCStatus | kWrPermKCStatus)) ==
-				(kUnlockStateKCStatus | kWrPermKCStatus)) {
-				assert(KCAddItem(item) == noErr);
-				if (nativeCallback == noErr && callbackStatus == noErr) {
-					for (unsigned i = 0; i < 20; ++i) {
-						if (__sync_fetch_and_add(&events, 0) && __sync_fetch_and_add(&securityEvents, 0))
-							break;
-						CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.1, false);
-					}
-					if (__sync_fetch_and_add(&securityEvents, 0))
-						assert(__sync_fetch_and_add(&events, 0) > 0);
-				}
-				assert(KCGetData(item, sizeof(second) - 1, result, &length) == errKCBufferTooSmall);
-				assert(length == sizeof(second));
-				assert(KCGetData(item, sizeof(result), result, &length) == noErr);
-				assert(length == sizeof(second) && memcmp(result, second, length) == 0);
-				assert(KCSetData(item, sizeof(first), first) == noErr);
-				assert(KCGetData(item, sizeof(result), result, &length) == noErr);
-				assert(length == sizeof(second) && memcmp(result, second, length) == 0);
-				assert(KCUpdateItem(item) == noErr);
-				SecKeychainItemRef native = NULL;
-				assert(SecKeychainFindGenericPassword(keychain, strlen(service), service,
-					sizeof(account) - 1, account, NULL, NULL, &native) == noErr);
-				UInt32 bytes;
-				void* data;
-				assert(SecKeychainItemCopyContent(native, NULL, NULL, &bytes, &data) == noErr);
-				assert(bytes == sizeof(first) && memcmp(data, first, bytes) == 0);
-				SecKeychainItemFreeContent(NULL, data);
-				CFRelease(native);
-				assert(KCDeleteItem(item) == noErr);
+		assert(KCGetDefaultKeychain(&keychain) == noErr);
+		UInt32 keychainState = 0;
+		assert(KCGetStatus(keychain, &keychainState) == noErr);
+		assert((keychainState & (kUnlockStateKCStatus | kWrPermKCStatus)) ==
+			(kUnlockStateKCStatus | kWrPermKCStatus));
+		assert(KCAddItem(item) == noErr);
+		if (nativeCallback == noErr && callbackStatus == noErr) {
+			for (unsigned i = 0; i < 20; ++i) {
+				if (__sync_fetch_and_add(&events, 0) && __sync_fetch_and_add(&securityEvents, 0))
+					break;
+				CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.1, false);
 			}
-			assert(KCReleaseKeychain(&keychain) == noErr);
+			if (__sync_fetch_and_add(&securityEvents, 0))
+				assert(__sync_fetch_and_add(&events, 0) > 0);
 		}
+		assert(KCGetData(item, sizeof(second) - 1, result, &length) == errKCBufferTooSmall);
+		assert(length == sizeof(second));
+		assert(KCGetData(item, sizeof(result), result, &length) == noErr);
+		assert(length == sizeof(second) && memcmp(result, second, length) == 0);
+		assert(KCSetData(item, sizeof(first), first) == noErr);
+		assert(KCGetData(item, sizeof(result), result, &length) == noErr);
+		assert(length == sizeof(second) && memcmp(result, second, length) == 0);
+		assert(KCUpdateItem(item) == noErr);
+		SecKeychainItemRef native = NULL;
+		assert(SecKeychainFindGenericPassword(keychain, strlen(service), service,
+			sizeof(account) - 1, account, NULL, NULL, &native) == noErr);
+		UInt32 bytes;
+		void* data;
+		assert(SecKeychainItemCopyContent(native, NULL, NULL, &bytes, &data) == noErr);
+		assert(bytes == sizeof(first) && memcmp(data, first, bytes) == 0);
+		SecKeychainItemFreeContent(NULL, data);
+		CFRelease(native);
+		assert(KCDeleteItem(item) == noErr);
+		assert(KCReleaseKeychain(&keychain) == noErr);
 		assert(KCSetInteractionAllowed(allowed) == noErr);
 	}
 	if (callbackStatus == noErr) {
@@ -218,6 +251,8 @@ static void testKeychainEdits(void)
 	DisposeKCCallbackUPP(callback);
 	assert(KCReleaseItem(&item) == noErr && !item);
 }
+
+#endif
 
 static void mgrNotify(NSLPluginAsyncInfo* info) { info->searchResult = 1; }
 static void clientNotify(NSLClientAsyncInfo* info) { info->totalItems = 2; }
@@ -713,9 +748,13 @@ static void testSystemSound(void)
 
 int main(void)
 {
+#ifdef DARLING
+	setUpKeychain();
 	testKeychain();
 	testKeychainEdits();
 	testKeychainHI();
+	tearDownKeychain();
+#endif
 	testNSL();
 #ifdef DARLING
 	testNSLErrorResource();
