@@ -214,6 +214,12 @@ int main(int argc, char **argv)
                && [[controller.folderURL path] isEqual: other], @"goToPath: says NO for a path that is not there");
         [[NSFileManager defaultManager] removeItemAtPath: file error: NULL];
         [controller reloadFolder];
+        expect([controller goToPath: @"~"]
+               && [[controller.folderURL path] isEqual: [NSHomeDirectory() stringByStandardizingPath]],
+               @"goToPath: ~ is the home folder");
+        spin();
+        [controller goToPath: other];
+        spin();
 
         // Opening the selection: a folder is shown in the window
         [controller goToEnclosingFolder: nil];
