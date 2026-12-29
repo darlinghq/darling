@@ -6027,7 +6027,7 @@ endif()
 if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND TARGET UIKitCore AND TARGET swiftFoundation AND TARGET swiftCoreGraphics AND TARGET swiftQuartzCore AND TARGET swiftSymbols AND TARGET swiftDeveloperToolsSupport AND TARGET swiftObjectiveC AND TARGET swiftDarwin)
 	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
 	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
-	add_darling_swift_object(uikit_swift_additions_test
+	add_darling_swift_object(uikit_swift_additions_test PROGRAM
 		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/uikit_swift_additions.swift"
 		MODULES Foundation CoreGraphics QuartzCore Symbols DeveloperToolsSupport ObjectiveC Darwin
 		SUBDIR_MODULES iOSSupport/UIKit
