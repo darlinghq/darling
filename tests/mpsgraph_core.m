@@ -3,6 +3,10 @@
 #import <Foundation/Foundation.h>
 #import <MetalPerformanceShadersGraph/MetalPerformanceShadersGraph.h>
 #import <objc/runtime.h>
+#if __LP64__
+#import <Metal/Metal.h>
+#import <MetalPerformanceShaders/MetalPerformanceShaders.h>
+#endif
 #include <stdio.h>
 
 #if defined(__clang__)
@@ -190,8 +194,23 @@ int main(void)
         CHECK([td.shape isEqualToArray:shape22]);
         CHECK(td.dataType == MPSDataTypeFloat32);
         CHECK(td.device == dev);
-        CHECK([td mpsndarray] == nil);
+#if __LP64__
+        // without a Metal device of its own the data goes into an array on the default device
+        CHECK([[td mpsndarray] dataType] == MPSDataTypeFloat32);
+#endif
         [td release];
+
+#if __LP64__
+        // the shape of a tensor lists the dimensions of an array from the slowest to the fastest
+        id<MTLDevice> arrayDevice = MTLCreateSystemDefaultDevice();
+        MPSNDArray *array = [[MPSNDArray alloc] initWithDevice:arrayDevice
+            descriptor:[MPSNDArrayDescriptor descriptorWithDataType:MPSDataTypeFloat32 shape:@[@2, @3, @4]]];
+        MPSGraphTensorData *arrayData = [[MPSGraphTensorData alloc] initWithMPSNDArray:array];
+        CHECK([arrayData.shape isEqualToArray:(@[@2, @3, @4])]);
+        [arrayData release];
+        [array release];
+        [arrayDevice release];
+#endif
 
         // Validation rejections for MPSGraphTensorData
         NSData *shortBytes = [NSData dataWithBytes:rawData length:8];
@@ -345,15 +364,21 @@ int main(void)
             compGotError = (err != nil);
             compCalled = YES;
         };
-        id dummyQueue = [[NSObject alloc] init];
-        NSArray<MPSGraphTensorData *> *runResults = [executable runWithMTLCommandQueue:(id<MTLCommandQueue>)dummyQueue
+        // no command queue of its own
+        NSArray<MPSGraphTensorData *> *runResults = [executable runWithMTLCommandQueue:(id<MTLCommandQueue>)nil
                                                                            inputsArray:@[]
                                                                           resultsArray:nil
                                                                    executionDescriptor:exeExecDesc];
+#if __LP64__
+        // the graph needs no inputs, so it runs on the default device
+        CHECK(runResults != nil);
+        CHECK(schedCalled == YES && compCalled == YES);
+        CHECK(schedGotError == NO && compGotError == NO);
+#else
         CHECK(runResults == nil);
         CHECK(schedCalled == YES && compCalled == YES);
         CHECK(schedGotError == YES && compGotError == YES);
-        [dummyQueue release];
+#endif
         [exeExecDesc release];
 
         [graph release];
