@@ -234,6 +234,174 @@ static void testRectangles(void)
 	RECT(PXEdgeInsetsInsetRect, (CGRect, Insets), (CGRectMake(10, 20, 5, 5), more), 30, 30, -55, -35);
 }
 
+@interface TestAsset : NSObject {
+@public
+	NSInteger type;
+}
+@end
+@implementation TestAsset
+- (NSInteger)mediaType
+{
+	return type;
+}
+@end
+
+static NSArray *assets(NSInteger a, NSInteger b)
+{
+	TestAsset *first = [[TestAsset new] autorelease], *second = [[TestAsset new] autorelease];
+	first->type = a;
+	second->type = b;
+	return [NSArray arrayWithObjects:first, second, nil];
+}
+
+static void testCollections(void)
+{
+	NSArray *(*map)(id, id) = find("PXMap"), *(*flatMap)(id, id) = find("PXFlatMap"), *(*filter)(id, id) = find("PXFilter");
+	id (*findOne)(id, id) = find("PXFind");
+	BOOL (*exists)(id, id) = find("PXExists");
+	NSArray *numbers = [NSArray arrayWithObjects:@1, @2, @3, nil], *none = [NSArray array];
+	BOOL (^aboveOne)(id) = ^BOOL(id each) { return [each intValue] > 1; };
+	BOOL (^never)(id) = ^BOOL(id each) { return NO; };
+	id (^timesTen)(id) = ^id(id each) { return [each intValue] == 2 ? nil : [NSNumber numberWithInt:[each intValue] * 10]; };
+	id (^twice)(id) = ^id(id each) { return [each intValue] == 2 ? nil : [NSArray arrayWithObjects:each, each, nil]; };
+	expect([map(numbers, timesTen) isEqual:(@[@10, @30])] && [map(none, timesTen) isEqual:none] && !map(nil, timesTen), "PXMap");
+	expect([flatMap(numbers, twice) isEqual:(@[@1, @1, @3, @3])] && !flatMap(nil, twice), "PXFlatMap");
+	expect([filter(numbers, aboveOne) isEqual:(@[@2, @3])] && !filter(nil, aboveOne), "PXFilter");
+	expect([filter([NSSet setWithArray:numbers], aboveOne) isKindOfClass:[NSArray class]], "PXFilter with a set");
+	expect([findOne(numbers, aboveOne) isEqual:@2] && !findOne(numbers, never) && !findOne(nil, aboveOne), "PXFind");
+	expect(exists(numbers, aboveOne) && !exists(numbers, never) && !exists(none, aboveOne) && !exists(nil, aboveOne), "PXExists");
+
+	NSInteger (*type)(NSArray *) = find("PXMediaTypeForAssets");
+	expect(type(assets(1, 1)) == 1 && type(assets(2, 2)) == 2 && type(assets(1, 2)) == 0 && type(none) == 0, "PXMediaTypeForAssets");
+	id (*result)(NSArray *) = find("PXDisplayAssetFetchResultFromArray"), (*rest)(id, NSRange) = find("PXDisplayAssetFetchResultSubfetchResultWithRange");
+	id fetched = result(numbers);
+	expect([fetched count] == 3 && [[fetched objectAtIndex:1] isEqual:@2] && [result(nil) count] == 0, "PXDisplayAssetFetchResultFromArray");
+	expect([rest(fetched, NSMakeRange(1, 2)) count] == 2 && [[rest(fetched, NSMakeRange(1, 2)) objectAtIndex:0] isEqual:@2], "PXDisplayAssetFetchResultSubfetchResultWithRange");
+	NSError *copy = ((NSError * (*)(id))find("PXAssetActionNoAdjustmentToCopyErrorForAsset"))([assets(1, 1) lastObject]);
+	NSError *paste = ((NSError * (*)(id))find("PXAssetActionNoAdjustmentToPasteErrorForAssets"))(assets(1, 1));
+	expect([[copy domain] isEqual:@"PXAssetActionErrorDomain"] && [copy code] == 0 && [[copy userInfo] objectForKey:@"NSDebugDescription"], "error for copying");
+	expect([[paste domain] isEqual:@"PXAssetActionErrorDomain"] && [paste code] == 1, "error for pasting");
+}
+
+typedef struct {
+	NSInteger source, section, item, subitem;
+} Path;
+
+static void testPaths(void)
+{
+	NSComparisonResult (*compare)(Path, Path) = find("PXSimpleIndexPathCompare");
+	NSIndexPath *(*make)(Path) = find("PXIndexPathFromSimpleIndexPath");
+	Path (*simple)(NSInteger, NSIndexPath *) = find("PXSimpleIndexPathFromIndexPath");
+	static const Path order[] = { { 0, 9, 9, 9 }, { 1, 2, 3, 3 }, { 1, 2, 3, 4 }, { 1, 2, 3, 5 }, { 1, 2, 4, 0 }, { 1, 3, 0, 0 }, { 2, 0, 0, 0 } };
+	for (int i = 0; i < 7; i++) {
+		for (int j = 0; j < 7; j++) expect(compare(order[i], order[j]) == (i > j) - (i < j), "PXSimpleIndexPathCompare");
+	}
+	NSUInteger indexes[] = { 5, 6, 7, 8 };
+	expect([make((Path){ 7, 5, 6, NSNotFound }) isEqual:[NSIndexPath indexPathWithIndexes:indexes length:2]], "PXIndexPathFromSimpleIndexPath");
+	expect([make((Path){ 7, NSNotFound, 6, NSNotFound }) length] == 2, "PXIndexPathFromSimpleIndexPath without a section");
+	expect(!make((Path){ 0, 5, 6, NSNotFound }) && !make((Path){ 7, 5, 6, 0 }) && !make((Path){ 7, 5, NSNotFound, NSNotFound }), "PXIndexPathFromSimpleIndexPath, no item");
+	for (int i = 0; i <= 4; i++) {
+		Path path = simple(9, i ? [NSIndexPath indexPathWithIndexes:indexes length:i] : nil), wanted = { 0, NSNotFound, NSNotFound, NSNotFound };
+		if (i >= 1 && i <= 3) wanted = (Path){ 9, 5, i > 1 ? 6 : NSNotFound, i > 2 ? 7 : NSNotFound };
+		expect(!memcmp(&path, &wanted, sizeof(path)), "PXSimpleIndexPathFromIndexPath");
+	}
+#ifdef DARLING
+	Path none = simple(9, nil);
+	expect(!memcmp(find("PXSimpleIndexPathNull"), &none, sizeof(none)), "PXSimpleIndexPathNull");
+	expect([((NSString * (*)(double, id))find("PXLocalizedVideoDuration"))(1e19, nil) isEqual:@"0:00"], "a duration that is too long");
+#endif
+	expect([((id (*)(id))find("NSIndexPathsFromPXIndexPathSet"))(nil) isEqual:[NSArray array]], "NSIndexPathsFromPXIndexPathSet");
+}
+
+static CGFloat width(NSString *text, NSFont *font)
+{
+	return [text sizeWithAttributes:[NSDictionary dictionaryWithObject:font forKey:NSFontAttributeName]].width;
+}
+
+static void testTextsAndFonts(void)
+{
+	static const struct {
+		double seconds;
+		const char *text;
+	} durations[] = { { 0, "0:00" }, { 0.4, "0:00" }, { 0.5, "0:01" }, { 2.5, "0:03" }, { 59.6, "1:00" }, { 65, "1:05" }, { 600, "10:00" }, { 3725, "1:02:05" }, { 360000, "100:00:00" }, { -5, "-0:05" }, { -65, "-1:05" }, { -0.4, "0:00" }, { -0.6, "-0:01" } };
+	NSString *(*duration)(double, NSDateComponentsFormatter *) = find("PXLocalizedVideoDuration");
+	for (int i = 0; i < 13; i++) expect([duration(durations[i].seconds, nil) isEqual:[NSString stringWithUTF8String:durations[i].text]], durations[i].text);
+	NSString *(*string)(NSString *, NSString *, ...) = find("PXStringWithValidatedFormat"), *(*localized)(NSString *, NSString *, ...) = find("PXLocalizedStringWithValidatedFormat");
+	expect([string(@"a %@ b %ld", @"%@ %ld", @"x", 5L) isEqual:@"a x b 5"], "a format that fits");
+	expect([string(@"%2$@ %1$@", @"%@ %@", @"x", @"y") isEqual:@"y x"], "a format with positions");
+	expect([string(@"a %@", @"%@ %@", @"x", @"y") isEqual:@"a x"] && [string(@"none", @"") isEqual:@"none"], "a format with fewer arguments");
+	expect([string(@"%.2f", @"%f", 1.5) isEqual:@"1.50"] && [string(@"%d", @"%ld", 5L) isEqual:@"5"], "a format with other lengths");
+	expect(![string(@"a %@ b", @"%ld", @"x") isEqual:@"a x b"], "a format that does not fit");
+	expect([localized(@"a %@ b %ld", @"%@ %ld", @"x", 5L) isEqual:@"a x b 5"], "a localized format");
+	expect([localized(@"%ld", @"%ld", 12345L) isEqual:[NSString localizedStringWithFormat:@"%ld", 12345L]], "a localized number");
+	for (NSInteger i = 0; i < 6; i++) expect([((NSString * (*)(NSInteger))find("PXDebugDescriptionFromSystemAuthenticationType"))(i) length] > 0, "PXDebugDescriptionFromSystemAuthenticationType");
+
+	NSFont *(*style)(NSInteger, uint32_t) = find("PXFontWithTextStyleSymbolicTraits");
+	for (int i = 0; i < 12; i++) {
+		expect([style(i + 1, 0) pointSize] > 0, "font of a text style");
+		expect([style(i + 1, NSFontBoldTrait) pointSize] == [style(i + 1, 0) pointSize], "font of a bold text style");
+	}
+	expect(![[style(1, NSFontBoldTrait) fontName] isEqual:[style(1, 0) fontName]], "a bold text style");
+	NSFont *digits = ((NSFont * (*)(CGFloat))find("PXMonospacedNumberFontWithSize"))(17);
+	expect([digits pointSize] == 17 && width(@"1", digits) == width(@"8", digits), "PXMonospacedNumberFontWithSize");
+	for (NSString *text in [NSArray arrayWithObjects:@"1", @"8", @"a", nil]) {
+		expect(width(text, digits) == width(text, [NSFont monospacedDigitSystemFontOfSize:17 weight:NSFontWeightRegular]), "width of a font for numbers");
+	}
+	expect([((NSFont * (*)(CGFloat, NSInteger))find("PXMonospacedNumberFontWithSizeAndWeight"))(17, 5) pointSize] == 17, "PXMonospacedNumberFontWithSizeAndWeight");
+}
+
+static void spin(double seconds)
+{
+	[[NSRunLoop mainRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:seconds]];
+}
+
+static void testQueues(void)
+{
+	void (*run)(dispatch_block_t) = find("px_dispatch_on_main_queue"), (*runSync)(dispatch_block_t) = find("px_dispatch_on_main_queue_sync");
+	void (*runIdle)(double, dispatch_block_t) = find("px_dispatch_on_main_queue_when_idle_after_delay"), (*wait)(dispatch_queue_t, double) = find("px_dispatch_queue_wait");
+	__block int count = 0;
+	run(^{ count++; });
+	runSync(^{ count++; });
+	expect(count == 2, "blocks for the main queue on the main thread");
+	__block BOOL atOnce = YES, onMain = NO, laterOnMain = NO;
+	dispatch_queue_t queue = dispatch_queue_create("test", NULL);
+	dispatch_async(queue, ^{
+		__block BOOL ran = NO;
+		runSync(^{ ran = onMain = [NSThread isMainThread]; });
+		run(^{ count++; laterOnMain = [NSThread isMainThread]; });
+		atOnce = !ran;
+	});
+	spin(0.5);
+	expect(onMain && laterOnMain && !atOnce && count == 3, "blocks for the main queue from another thread");
+	double begin = [[NSProcessInfo processInfo] systemUptime];
+	__block double ranAfter = 0;
+	runIdle(0.3, ^{ ranAfter = [[NSProcessInfo processInfo] systemUptime] - begin; });
+	expect(ranAfter == 0, "a block for later");
+	spin(1.5);
+	expect(ranAfter >= 0.29, "px_dispatch_on_main_queue_when_idle_after_delay");
+	__block BOOL finished = NO;
+	dispatch_async(queue, ^{ usleep(200000); finished = YES; });
+	wait(queue, 10);
+	expect(finished, "px_dispatch_queue_wait");
+	dispatch_semaphore_t hold = dispatch_semaphore_create(0);
+	dispatch_async(queue, ^{ dispatch_semaphore_wait(hold, DISPATCH_TIME_FOREVER); });
+	wait(queue, 0.1);
+	dispatch_semaphore_signal(hold);
+#ifdef DARLING
+	// macOS (x86_64) does not wait at all here.
+	finished = NO;
+	dispatch_async(queue, ^{ usleep(200000); finished = YES; });
+	wait(queue, INFINITY);
+	expect(finished, "px_dispatch_queue_wait without an end");
+#endif
+
+	__block BOOL ended = NO;
+	((void (*)(NSInteger, id, dispatch_block_t))find("PXIterateAsynchronously"))(0, ^{}, ^{ ended = YES; });
+	expect(ended, "PXIterateAsynchronously with nothing to do");
+	expect(((id (*)(void))find("PXAssertGetLog"))() != nil, "PXAssertGetLog");
+	expect(!((id (*)(id))find("PXPresentationEnvironmentForSender"))(nil), "PXPresentationEnvironmentForSender");
+}
+
 int main(void)
 {
 	@autoreleasepool {
@@ -252,6 +420,10 @@ int main(void)
 		if (!failures) testNumbers();
 		if (!failures) testSizes();
 		if (!failures) testRectangles();
+		if (!failures) testCollections();
+		if (!failures) testPaths();
+		if (!failures) testTextsAndFonts();
+		if (!failures) testQueues();
 	}
 	puts(failures ? "FAILED" : "PASS");
 	return failures != 0;
