@@ -976,6 +976,16 @@ class GenTest(unittest.TestCase):
             rc, _, err = self.glue("SetDialogItem\tdarling\t\tptrs=none procif=%s\n" % spec)
             self.assertIn(msg, str(rc) + err, spec)
 
+    def test_procraw_hint_also_gives_the_68k_value(self):
+        """procraw=<arg>: a function of the classic layer gets the 68k value of a procif argument besides the thunk."""
+        rc, text, err = self.glue("SetDialogItem\tdarling\t\tfn=classic_SetDialogItem ptrs=none procif=item:itype:UserItemUPP procraw=item\n")
+        self.assertEqual(rc, 0, err)
+        body = text[text.index("static void cg_SetDialogItem("):].split("\n}\n")[0]
+        self.assertIn("classic_SetDialogItem(arg0, arg1, arg2, arg3, arg4, classic_get32(sp + 8));", body)
+        for hints in ("fn=classic_SetDialogItem procraw=item", "procif=item:itype:UserItemUPP procraw=item"):
+            rc, _, err = self.glue("SetDialogItem\tdarling\t\tptrs=none %s\n" % hints)
+            self.assertIn("procraw= names a procif= argument", str(rc) + err, hints)
+
     def test_procout_hint_gives_back_the_68k_routine_of_a_user_item(self):
         """procout=<arg>:<type argument>:<UPP>: GetDialogItem stores the thunk SetDialogItem got for a userItem; the 68k side gets the routine."""
         rc, text, err = self.glue("GetDialogItem\tdarling\t\tptrs=none procout=item:itype:UserItemUPP\nSetDialogItem\tdarling\t\tptrs=none procif=item:itype:UserItemUPP\n")
