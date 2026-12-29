@@ -388,6 +388,63 @@ static void describeName(ItemCount index, FontNameCode *code, FontPlatformCode *
 	}
 }
 
+// The other names of a font, those of its features among them, are the records of its 'name' table, as they are there.
+// Their indexes follow the fourteen above.
+static uint16_t be16(const UInt8 *p) {
+	return (uint16_t) (p[0] << 8 | p[1]);
+}
+
+static CFDataRef copyNameTable(ATSUFontID id) {
+	CTFontDescriptorRef d = ATSFontDescriptorFromID(id);
+	CTFontRef font = d ? CTFontCreateWithFontDescriptor(d, 1.0, NULL) : NULL;
+	CFDataRef table = font ? CTFontCopyTable(font, 'name', kCTFontTableOptionNoOptions) : NULL;
+	if (font)
+		CFRelease(font);
+	return table;
+}
+
+struct NameRecord {
+	FontNameCode code;
+	FontPlatformCode platform;
+	FontScriptCode script;
+	FontLanguageCode language;
+	const UInt8 *bytes;
+	ByteCount length;
+};
+
+// The next of those records from *next on. Start with *next 0.
+static Boolean otherName(CFDataRef table, ItemCount *next, struct NameRecord *record) {
+	const UInt8 *bytes = table ? CFDataGetBytePtr(table) : NULL;
+	size_t length = table ? (size_t) CFDataGetLength(table) : 0;
+	if (length < 6)
+		return false;
+	size_t count = be16(bytes + 2), strings = be16(bytes + 4);
+	while (*next < count && 6 + (size_t) (*next + 1) * 12 <= length) {
+		const UInt8 *r = bytes + 6 + (size_t) (*next)++ * 12;
+		size_t n = be16(r + 8), at = strings + be16(r + 10);
+		record->code = be16(r + 6);
+		Boolean standard = false;
+		for (int i = 0; i < 7; i++)
+			standard = standard || kNameCodes[i] == record->code;
+		if (standard || at > length || n > length - at)
+			continue;
+		record->platform = be16(r);
+		record->script = be16(r + 2);
+		record->language = be16(r + 4);
+		record->bytes = bytes + at;
+		record->length = n;
+		return true;
+	}
+	return false;
+}
+
+static void copyRecordOut(const struct NameRecord *record, ByteCount max, Ptr out, ByteCount *actual) {
+	if (actual)
+		*actual = record->length;
+	if (out && max > 0)
+		memcpy(out, record->bytes, record->length < max ? record->length : max);
+}
+
 // The bytes of a name for a platform: the Macintosh one is MacRoman, the others are UTF-16 big-endian.
 static CFDataRef encodeName(CFStringRef s, FontPlatformCode platform) {
 	if (platform == kFontMacintoshPlatform || platform == kFontNoPlatformCode)
@@ -413,7 +470,14 @@ OSStatus ATSUCountFontNames(ATSUFontID iFontID, ItemCount *oFontNameCount) {
 		return paramErr;
 	if (!ATSFontDescriptorFromID(iFontID))
 		return kATSUInvalidFontErr;
-	*oFontNameCount = kNameCount;
+	ItemCount count = kNameCount, next = 0;
+	CFDataRef table = copyNameTable(iFontID);
+	struct NameRecord record;
+	while (otherName(table, &next, &record))
+		count++;
+	if (table)
+		CFRelease(table);
+	*oFontNameCount = count;
 	return noErr;
 }
 
@@ -422,8 +486,24 @@ OSStatus ATSUGetIndFontName(ATSUFontID iFontID, ItemCount iFontNameIndex, ByteCo
 		FontScriptCode *oFontNameScript, FontLanguageCode *oFontNameLanguage) {
 	if (!ATSFontDescriptorFromID(iFontID))
 		return kATSUInvalidFontErr;
-	if (iFontNameIndex >= kNameCount)
-		return kATSUNoFontNameErr;
+	if (iFontNameIndex >= kNameCount) {
+		CFDataRef table = copyNameTable(iFontID);
+		struct NameRecord record;
+		ItemCount next = 0, index = kNameCount;
+		OSStatus status = kATSUNoFontNameErr;
+		while (status != noErr && otherName(table, &next, &record))
+			if (index++ == iFontNameIndex) {
+				copyRecordOut(&record, iMaximumNameLength, oName, oActualNameLength);
+				if (oFontNameCode) *oFontNameCode = record.code;
+				if (oFontNamePlatform) *oFontNamePlatform = record.platform;
+				if (oFontNameScript) *oFontNameScript = record.script;
+				if (oFontNameLanguage) *oFontNameLanguage = record.language;
+				status = noErr;
+			}
+		if (table)
+			CFRelease(table);
+		return status;
+	}
 	FontNameCode code;
 	FontPlatformCode platform;
 	FontScriptCode script;
@@ -467,7 +547,25 @@ OSStatus ATSUFindFontName(ATSUFontID iFontID, FontNameCode iFontNameType, FontPl
 			*oFontNameIndex = i;
 		return status;
 	}
-	return kATSUNoFontNameErr;
+	CFDataRef table = copyNameTable(iFontID);
+	struct NameRecord record;
+	ItemCount next = 0, index = kNameCount;
+	OSStatus status = kATSUNoFontNameErr;
+	while (status != noErr && otherName(table, &next, &record)) {
+		if ((iFontNameType == kFontNoNameCode || iFontNameType == record.code) &&
+				(iFontNamePlatform == kFontNoPlatformCode || iFontNamePlatform == record.platform) &&
+				(iFontNameScript == kFontNoScriptCode || iFontNameScript == record.script) &&
+				(iFontNameLanguage == kFontNoLanguageCode || iFontNameLanguage == record.language)) {
+			copyRecordOut(&record, iMaximumNameLength, oName, oActualNameLength);
+			if (oFontNameIndex)
+				*oFontNameIndex = index;
+			status = noErr;
+		}
+		index++;
+	}
+	if (table)
+		CFRelease(table);
+	return status;
 }
 
 // The font that has the name. The bytes are read as the platform says; kFontNoNameCode compares with every kind of name.
@@ -498,6 +596,131 @@ OSStatus ATSUFindFontFromName(const void *iName, ByteCount iNameLength, FontName
 	CFRelease(name);
 	*oFontID = found;
 	return found ? noErr : kATSUInvalidFontErr;
+}
+
+// ---------------------------------------------------------------- features
+// The feature types and selectors of a font are those Core Text reads from its 'feat' table. A font without that table
+// has none here.
+// QUIRK: a type the font does not have has no selectors, without an error, and oIsMutuallyExclusive stays as it was; a
+// name code that there is not gives kATSUNotSetErr and leaves oNameCode alone. Not documented. Evidence: black-box
+// observation on Mac OS X 10.14.4 (i386 and x86_64, tier 2) with a font made for it.
+// Test: tests/src/atsui_font_features.c (quirk_unknown_type_and_selector)
+
+static CFArrayRef copyFeatures(ATSUFontID id, OSStatus *status) {
+	CTFontDescriptorRef d = ATSFontDescriptorFromID(id);
+	*status = d ? noErr : kATSUInvalidFontErr;
+	CTFontRef font = d ? CTFontCreateWithFontDescriptor(d, 1.0, NULL) : NULL;
+	CFDataRef table = font ? CTFontCopyTable(font, 'feat', kCTFontTableOptionNoOptions) : NULL;
+	CFArrayRef features = table ? CTFontCopyFeatures(font) : NULL;
+	if (table)
+		CFRelease(table);
+	if (font)
+		CFRelease(font);
+	return features;
+}
+
+static SInt32 numberIn(CFDictionaryRef dictionary, CFStringRef key) {
+	CFNumberRef number = dictionary ? CFDictionaryGetValue(dictionary, key) : NULL;
+	SInt32 value = 0;
+	if (number)
+		CFNumberGetValue(number, kCFNumberSInt32Type, &value);
+	return value;
+}
+
+// The entry of the array whose identifier under the key is the given one, or NULL
+static CFDictionaryRef entryWith(CFArrayRef entries, CFStringRef key, UInt16 identifier) {
+	for (CFIndex i = 0; entries && i < CFArrayGetCount(entries); i++) {
+		CFDictionaryRef entry = CFArrayGetValueAtIndex(entries, i);
+		if (numberIn(entry, key) == identifier)
+			return entry;
+	}
+	return NULL;
+}
+
+Boolean ATSFontFeatureIsExclusive(ATSUFontID id, ATSUFontFeatureType type) {
+	OSStatus status;
+	CFArrayRef features = copyFeatures(id, &status);
+	CFDictionaryRef feature = entryWith(features, kCTFontFeatureTypeIdentifierKey, type);
+	Boolean exclusive = feature && CFDictionaryContainsKey(feature, kCTFontFeatureTypeExclusiveKey);
+	if (features)
+		CFRelease(features);
+	return exclusive;
+}
+
+OSStatus ATSUCountFontFeatureTypes(ATSUFontID iFontID, ItemCount *oTypeCount) {
+	if (!oTypeCount)
+		return paramErr;
+	return ATSUGetFontFeatureTypes(iFontID, 0, NULL, oTypeCount);
+}
+
+OSStatus ATSUGetFontFeatureTypes(ATSUFontID iFontID, ItemCount iMaximumTypes, ATSUFontFeatureType oTypes[],
+		ItemCount *oActualTypeCount) {
+	OSStatus status;
+	CFArrayRef features = copyFeatures(iFontID, &status);
+	if (status != noErr)
+		return status;
+	ItemCount count = features ? (ItemCount) CFArrayGetCount(features) : 0;
+	for (ItemCount i = 0; oTypes && i < count && i < iMaximumTypes; i++)
+		oTypes[i] = (ATSUFontFeatureType) numberIn(CFArrayGetValueAtIndex(features, i), kCTFontFeatureTypeIdentifierKey);
+	if (oActualTypeCount)
+		*oActualTypeCount = count;
+	if (features)
+		CFRelease(features);
+	return noErr;
+}
+
+OSStatus ATSUCountFontFeatureSelectors(ATSUFontID iFontID, ATSUFontFeatureType iType, ItemCount *oSelectorCount) {
+	if (!oSelectorCount)
+		return paramErr;
+	return ATSUGetFontFeatureSelectors(iFontID, iType, 0, NULL, NULL, oSelectorCount, NULL);
+}
+
+OSStatus ATSUGetFontFeatureSelectors(ATSUFontID iFontID, ATSUFontFeatureType iType, ItemCount iMaximumSelectors,
+		ATSUFontFeatureSelector oSelectors[], Boolean oSelectorIsOnByDefault[], ItemCount *oActualSelectorCount,
+		Boolean *oIsMutuallyExclusive) {
+	OSStatus status;
+	CFArrayRef features = copyFeatures(iFontID, &status);
+	if (status != noErr)
+		return status;
+	CFDictionaryRef feature = entryWith(features, kCTFontFeatureTypeIdentifierKey, iType);
+	CFArrayRef selectors = feature ? CFDictionaryGetValue(feature, kCTFontFeatureTypeSelectorsKey) : NULL;
+	ItemCount count = selectors ? (ItemCount) CFArrayGetCount(selectors) : 0;
+	for (ItemCount i = 0; i < count && i < iMaximumSelectors; i++) {
+		CFDictionaryRef selector = CFArrayGetValueAtIndex(selectors, i);
+		if (oSelectors)
+			oSelectors[i] = (ATSUFontFeatureSelector) numberIn(selector, kCTFontFeatureSelectorIdentifierKey);
+		if (oSelectorIsOnByDefault)
+			oSelectorIsOnByDefault[i] = CFDictionaryContainsKey(selector, kCTFontFeatureSelectorDefaultKey);
+	}
+	if (oActualSelectorCount)
+		*oActualSelectorCount = count;
+	if (oIsMutuallyExclusive && feature)
+		*oIsMutuallyExclusive = CFDictionaryContainsKey(feature, kCTFontFeatureTypeExclusiveKey);
+	if (features)
+		CFRelease(features);
+	return noErr;
+}
+
+// kATSUNoSelector asks for the name of the type.
+OSStatus ATSUGetFontFeatureNameCode(ATSUFontID iFontID, ATSUFontFeatureType iType, ATSUFontFeatureSelector iSelector,
+		FontNameCode *oNameCode) {
+	if (!oNameCode)
+		return paramErr;
+	OSStatus status;
+	CFArrayRef features = copyFeatures(iFontID, &status);
+	if (status != noErr)
+		return status;
+	CFDictionaryRef entry = entryWith(features, kCTFontFeatureTypeIdentifierKey, iType);
+	CFStringRef key = CFSTR("CTFeatureTypeNameID");
+	if (entry && iSelector != kATSUNoSelector) {
+		entry = entryWith(CFDictionaryGetValue(entry, kCTFontFeatureTypeSelectorsKey), kCTFontFeatureSelectorIdentifierKey, iSelector);
+		key = CFSTR("CTFeatureSelectorNameID");
+	}
+	if (entry)
+		*oNameCode = (FontNameCode) numberIn(entry, key);
+	if (features)
+		CFRelease(features);
+	return entry ? noErr : kATSUNotSetErr;
 }
 
 // ---------------------------------------------------------------- variations
