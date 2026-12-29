@@ -63,6 +63,35 @@ enum {
 };
 
 enum {
+	cmpThreadSafe = 1UL << 28,
+	cmpIsMissing = 1UL << 29,
+	cmpWantsRegisterMessage = 1UL << 31
+};
+enum {
+	componentDoAutoVersion = 1 << 0,
+	componentWantsUnregister = 1 << 1,
+	componentAutoVersionIncludeFlags = 1 << 2,
+	componentHasMultiplePlatforms = 1 << 3,
+	componentLoadResident = 1 << 4
+};
+typedef UInt32 CSComponentsThreadMode;
+enum { kCSAcceptAllComponentsMode = 0, kCSAcceptThreadSafeComponentsOnlyMode = 1 };
+
+#if !__LP64__
+#pragma pack(push, 2)
+typedef struct ComponentMPWorkFunctionHeaderRecord {
+	UInt32 headerSize, recordSize, workFlags;
+	UInt16 processorCount;
+	UInt8 unused, isRunning;
+} ComponentMPWorkFunctionHeaderRecord, *ComponentMPWorkFunctionHeaderRecordPtr;
+#pragma pack(pop)
+typedef ComponentResult (*ComponentMPWorkFunctionProcPtr)(void* globalRefCon, ComponentMPWorkFunctionHeaderRecordPtr header);
+typedef OSErr (*GetMissingComponentResourceProcPtr)(Component c, OSType resType, short resID, void* refCon, Handle* resource);
+typedef ComponentMPWorkFunctionProcPtr ComponentMPWorkFunctionUPP;
+typedef GetMissingComponentResourceProcPtr GetMissingComponentResourceUPP;
+#endif
+
+enum {
 	kComponentOpenSelect = -1,
 	kComponentCloseSelect = -2,
 	kComponentCanDoSelect = -3,
@@ -96,6 +125,8 @@ enum {
 	platformARM64NativeEntryPoint = 9,
 };
 
+// The records of a 'thng' resource have 2-byte alignment
+#pragma pack(push, 2)
 typedef struct ResourceSpec
 {
 	OSType resType;
@@ -117,7 +148,7 @@ struct ComponentDescription
 
 typedef struct ExtComponentResource
 {
-	ComponentDescription cs;
+	ComponentDescription cd;
 	ResourceSpec component;
 	ResourceSpec componentName;
 	ResourceSpec componentInfo;
@@ -128,6 +159,7 @@ typedef struct ExtComponentResource
 	SInt32 count;
 	ComponentPlatformInfo platformArray[1];
 } ExtComponentResource;
+#pragma pack(pop)
 
 typedef ComponentResult (*ComponentRoutineProcPtr)(ComponentParameters* cp, Handle componentStorage);
 typedef ComponentRoutineProcPtr ComponentRoutineUPP;
@@ -137,6 +169,29 @@ typedef ComponentFunctionProcPtr ComponentFunctionUPP;
 
 #ifdef __cplusplus
 extern "C" {
+#endif
+
+void CSSetComponentsThreadMode(CSComponentsThreadMode mode);
+CSComponentsThreadMode CSGetComponentsThreadMode(void);
+
+#if !__LP64__
+OSErr GetComponentPublicResource(Component aComponent, OSType resourceType, short resourceID, Handle* theResource);
+OSErr GetComponentPublicResourceList(OSType resourceType, short resourceID, long flags, ComponentDescription* cd,
+	GetMissingComponentResourceUPP missingProc, void* refCon, void* atomContainerPtr);
+OSErr GetComponentPublicIndString(Component aComponent, Str255 theString, short strListID, short index);
+OSErr RegisterComponentFile(const FSSpec* spec, short global);
+OSErr RegisterComponentFileEntries(const FSSpec* spec, short global, const ComponentDescription* toRegister, UInt32 registerCount);
+OSErr RegisterComponentFileRef(const FSRef* ref, short global);
+OSErr RegisterComponentFileRefEntries(const FSRef* ref, short global, const ComponentDescription* toRegister, UInt32 registerCount);
+ComponentResult CallComponentGetMPWorkFunction(ComponentInstance ci, ComponentMPWorkFunctionUPP* workFunction, void** refCon);
+ComponentResult CallComponentGetPublicResource(ComponentInstance ci, OSType resourceType, short resourceID, Handle* resource);
+ComponentMPWorkFunctionUPP NewComponentMPWorkFunctionUPP(ComponentMPWorkFunctionProcPtr userRoutine);
+GetMissingComponentResourceUPP NewGetMissingComponentResourceUPP(GetMissingComponentResourceProcPtr userRoutine);
+void DisposeComponentMPWorkFunctionUPP(ComponentMPWorkFunctionUPP userUPP);
+void DisposeGetMissingComponentResourceUPP(GetMissingComponentResourceUPP userUPP);
+ComponentResult InvokeComponentMPWorkFunctionUPP(void* globalRefCon, ComponentMPWorkFunctionHeaderRecordPtr header, ComponentMPWorkFunctionUPP userUPP);
+OSErr InvokeGetMissingComponentResourceUPP(Component c, OSType resType, short resID, void* refCon,
+	Handle* resource, GetMissingComponentResourceUPP userUPP);
 #endif
 
 Component FindNextComponent(Component prev, ComponentDescription* desc);
@@ -178,6 +233,18 @@ OSErr OpenAComponentResFile(Component aComponent, ResFileRefNum* resRef);
 OSErr GetComponentInfo(Component aComponent, ComponentDescription *cd, Handle componentName, Handle componentInfo, Handle componentIcon);
 
 ComponentResult CallComponentCanDo(ComponentInstance ci, SInt16 ftnNumber);
+#if !__LP64__
+ComponentResult CallComponentOpen(ComponentInstance ci, ComponentInstance self);
+ComponentResult CallComponentClose(ComponentInstance ci, ComponentInstance self);
+ComponentResult CallComponentVersion(ComponentInstance ci);
+ComponentResult CallComponentRegister(ComponentInstance ci);
+ComponentResult CallComponentTarget(ComponentInstance ci, ComponentInstance target);
+ComponentResult CallComponentUnregister(ComponentInstance ci);
+OSErr GetComponentIndString(Component aComponent, Str255 theString, short strListID, short index);
+long GetComponentInstanceA5(ComponentInstance aComponentInstance);
+Component ResolveComponentAlias(Component aComponent);
+long GetComponentTypeModSeed(OSType componentType);
+#endif
 OSErr OpenADefaultComponent(OSType componentType, OSType componentSubType, ComponentInstance *ci);
 
 long CountComponentInstances(Component aComponent);

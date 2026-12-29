@@ -361,13 +361,19 @@ const char *cfm_native_set_default_directory(struct cfm_native *n, const char *a
 
 static uint32_t native_finder_name(void *ctx)
 {
-	return ((const struct cfm_native *)ctx)->block_at + BLOCK_FINDER;
+	const struct cfm_native *n = ctx;
+
+	if (n->get_finder_name != NULL)
+		return (uint32_t)(uintptr_t)n->get_finder_name();
+	return n->block_at + BLOCK_FINDER;
 }
 
 static uint32_t native_application_name(void *ctx)
 {
 	const struct cfm_native *n = ctx;
 
+	if (n->get_cur_ap_name != NULL)
+		return (uint32_t)(uintptr_t)n->get_cur_ap_name();
 	return n->has_name ? n->block_at + BLOCK_NAME : 0;
 }
 
@@ -460,8 +466,21 @@ const char *cfm_native_init(struct cfm_native *n, const struct cfm_host *host, c
 	n->system_zone_at = n->block_at + BLOCK_SYSZONE;
 	memcpy(n->block + BLOCK_FINDER, "\006Finder", 7);
 	n->has_name = app_path != NULL;
+	n->get_cur_ap_name = NULL;
+	/* LMSetFinderName is a CarbonCore import, so LMGetFinderName of the bridge reads CarbonCore's string too */
+	n->get_finder_name = (uint8_t *(*)(void))(uintptr_t)find(find_ctx, "LMGetFinderName");
 	if (n->has_name)
+	{
+		void (*set_name)(const uint8_t *) = (void (*)(const uint8_t *))(uintptr_t)find(find_ctx, "LMSetCurApName");
+		uint8_t *(*get_name)(void) = (uint8_t *(*)(void))(uintptr_t)find(find_ctx, "LMGetCurApName");
+
 		set_pascal_name(n->block + BLOCK_NAME, app_path);
+		/* CarbonLib and the classic bridge read the same Pascal string when CarbonCore owns it. */
+		if (set_name != NULL && get_name != NULL) {
+			set_name(n->block + BLOCK_NAME);
+			n->get_cur_ap_name = get_name;
+		}
+	}
 	n->qd = (struct cfm_qd_source){ .ctx = n, .the_port = native_the_port, .pattern = native_pattern,
 		.arrow = native_arrow, .screen_bits = native_screen_bits };
 	n->tb = (struct cfm_toolbox_source){ .ctx = n, .carbon = native_carbon, .scratch = native_scratch,

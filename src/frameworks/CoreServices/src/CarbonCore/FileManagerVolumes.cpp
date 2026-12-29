@@ -478,7 +478,6 @@ extern "C" Boolean _FSEjectFloppy(SInt16 number)
 namespace
 {
 	typedef const struct __DASession* DASessionRef;
-	typedef const struct __DADisk* DADiskRef;
 	typedef const struct __DADissenter* DADissenterRef;
 	typedef void (*DADiskCallback)(DADiskRef disk, DADissenterRef dissenter, void* context);
 
@@ -491,6 +490,12 @@ namespace
 		void (*unschedule)(DASessionRef, CFRunLoopRef, CFStringRef);
 		void (*unmount)(DADiskRef, uint32_t, DADiskCallback, void*);
 		void (*eject)(DADiskRef, uint32_t, DADiskCallback, void*);
+		void (*mount)(DADiskRef, CFURLRef, uint32_t, DADiskCallback, void*);
+		DADiskRef (*diskFromBSDName)(CFAllocatorRef, DASessionRef, const char*);
+		const char* (*getBSDName)(DADiskRef);
+		CFTypeID (*getDiskTypeID)(void);
+		CFDictionaryRef (*copyDescription)(DADiskRef);
+		const CFStringRef* volumePathKey;
 	};
 
 	const uint32_t kUnmountOptionWhole = 0x00000001;
@@ -499,7 +504,7 @@ namespace
 
 	bool loadDiskArbitration(DiskArbitration* da)
 	{
-		void* handle = dlopen("/System/Library/Frameworks/DiskArbitration.framework/DiskArbitration", RTLD_LAZY);
+		static void* const handle = dlopen("/System/Library/Frameworks/DiskArbitration.framework/DiskArbitration", RTLD_LAZY);
 		if (!handle)
 			return false;
 		da->sessionCreate = (DASessionRef (*)(CFAllocatorRef)) dlsym(handle, "DASessionCreate");
@@ -509,6 +514,12 @@ namespace
 		da->unschedule = (void (*)(DASessionRef, CFRunLoopRef, CFStringRef)) dlsym(handle, "DASessionUnscheduleFromRunLoop");
 		da->unmount = (void (*)(DADiskRef, uint32_t, DADiskCallback, void*)) dlsym(handle, "DADiskUnmount");
 		da->eject = (void (*)(DADiskRef, uint32_t, DADiskCallback, void*)) dlsym(handle, "DADiskEject");
+		da->mount = (void (*)(DADiskRef, CFURLRef, uint32_t, DADiskCallback, void*)) dlsym(handle, "DADiskMount");
+		da->diskFromBSDName = (DADiskRef (*)(CFAllocatorRef, DASessionRef, const char*)) dlsym(handle, "DADiskCreateFromBSDName");
+		da->getBSDName = (const char* (*)(DADiskRef)) dlsym(handle, "DADiskGetBSDName");
+		da->getDiskTypeID = (CFTypeID (*)(void)) dlsym(handle, "DADiskGetTypeID");
+		da->copyDescription = (CFDictionaryRef (*)(DADiskRef)) dlsym(handle, "DADiskCopyDescription");
+		da->volumePathKey = (const CFStringRef*) dlsym(handle, "kDADiskDescriptionVolumePathKey");
 		return da->sessionCreate && da->diskFromVolumePath && da->copyWholeDisk && da->schedule && da->unschedule && da->unmount && da->eject;
 	}
 
@@ -587,4 +598,180 @@ OSStatus fsEjectVolumeMount(const std::string& mountPoint)
 OSStatus fsUnmountVolumeMount(const std::string& mountPoint, bool force)
 {
 	return detachVolumeMount(mountPoint, false, force ? kUnmountOptionForce : 0);
+}
+
+OSStatus FSCopyURLForVolume(FSVolumeRefNum vRefNum, CFURLRef* url)
+{
+	if (!url)
+		return paramErr;
+	*url = nullptr;
+
+	FSVolume volume;
+	if (!fsVolumeByRefNum(vRefNum, volume))
+		return nsvErr;
+
+	*url = CFURLCreateFromFileSystemRepresentation(nullptr, (const UInt8*) volume.mountPoint.data(),
+		volume.mountPoint.size(), true);
+	if (!*url)
+		return memFullErr;
+	return noErr;
+}
+
+OSStatus FSCopyDADiskForVolume(FSVolumeRefNum vRefNum, DADiskRef* disk)
+{
+	if (!disk)
+		return paramErr;
+	*disk = nullptr;
+
+	CFURLRef url;
+	OSStatus result = FSCopyURLForVolume(vRefNum, &url);
+	if (result != noErr)
+		return result;
+
+	DiskArbitration da;
+	if (!loadDiskArbitration(&da))
+		result = errFSOperationNotSupported;
+	else
+	{
+		DASessionRef session = da.sessionCreate(nullptr);
+		if (session)
+		{
+			*disk = da.diskFromVolumePath(nullptr, session, url);
+			CFRelease(session);
+		}
+		result = *disk ? (OSStatus) noErr : (OSStatus) nsvErr;
+	}
+	CFRelease(url);
+	return result;
+}
+
+static OSStatus volumeForDADisk(const DiskArbitration& da, DADiskRef disk, FSVolumeRefNum* vRefNum)
+{
+	if (!da.getDiskTypeID || !da.copyDescription || !da.volumePathKey)
+		return errFSOperationNotSupported;
+	if (CFGetTypeID(disk) != da.getDiskTypeID())
+		return paramErr;
+	CFDictionaryRef info = da.copyDescription(disk);
+	if (!info)
+		return nsvErr;
+
+	CFURLRef url = (CFURLRef) CFDictionaryGetValue(info, *da.volumePathKey);
+	char path[PATH_MAX];
+	FSVolume volume;
+	bool found = url && CFURLGetFileSystemRepresentation(url, true, (UInt8*) path, sizeof(path))
+		&& fsVolumeForPath(path, volume) && volume.mountPoint == path;
+	CFRelease(info);
+	if (!found)
+		return nsvErr;
+
+	*vRefNum = volume.vRefNum;
+	return noErr;
+}
+
+OSStatus FSGetVolumeForDADisk(DADiskRef disk, FSVolumeRefNum* vRefNum)
+{
+	if (!disk || !vRefNum)
+		return paramErr;
+	DiskArbitration da;
+	if (!loadDiskArbitration(&da))
+		return errFSOperationNotSupported;
+	return volumeForDADisk(da, disk, vRefNum);
+}
+
+OSStatus FSCopyDiskIDForVolume(FSVolumeRefNum vRefNum, CFStringRef* diskID)
+{
+	if (!diskID)
+		return paramErr;
+	*diskID = nullptr;
+	DiskArbitration da;
+	if (!loadDiskArbitration(&da) || !da.getBSDName)
+		return errFSOperationNotSupported;
+
+	DADiskRef disk;
+	OSStatus result = FSCopyDADiskForVolume(vRefNum, &disk);
+	if (result != noErr)
+		return result;
+	const char* name = da.getBSDName(disk);
+	if (name)
+		*diskID = CFStringCreateWithCString(nullptr, name, kCFStringEncodingUTF8);
+	else
+		result = nsvErr;
+	CFRelease(disk);
+	if (result != noErr)
+		return result;
+	if (!*diskID)
+		return memFullErr;
+	return noErr;
+}
+
+OSStatus FSGetVolumeForDiskID(CFStringRef diskID, FSVolumeRefNum* vRefNum)
+{
+	if (!diskID || !vRefNum || CFGetTypeID(diskID) != CFStringGetTypeID())
+		return paramErr;
+	char name[PATH_MAX];
+	if (!CFStringGetCString(diskID, name, sizeof(name), kCFStringEncodingUTF8) || !*name)
+		return paramErr;
+
+	DiskArbitration da;
+	if (!loadDiskArbitration(&da) || !da.diskFromBSDName)
+		return errFSOperationNotSupported;
+	DASessionRef session = da.sessionCreate(nullptr);
+	if (!session)
+		return nsvErr;
+	DADiskRef disk = da.diskFromBSDName(nullptr, session, name);
+	CFRelease(session);
+	if (!disk)
+		return nsvErr;
+
+	OSStatus result = volumeForDADisk(da, disk, vRefNum);
+	CFRelease(disk);
+	return result;
+}
+
+OSStatus FSMountLocalVolumeSync(CFStringRef diskID, CFURLRef mountDir, FSVolumeRefNum* mountedVolumeRefNum, OptionBits flags)
+{
+	if (!diskID || !mountedVolumeRefNum || CFGetTypeID(diskID) != CFStringGetTypeID()
+		|| (mountDir && CFGetTypeID(mountDir) != CFURLGetTypeID()))
+		return paramErr;
+	*mountedVolumeRefNum = kFSInvalidVolumeRefNum;
+	if (flags)
+		return paramErr;
+	char name[PATH_MAX];
+	if (!CFStringGetCString(diskID, name, sizeof(name), kCFStringEncodingUTF8) || !*name)
+		return paramErr;
+	DiskArbitration da;
+	if (!loadDiskArbitration(&da) || !da.diskFromBSDName || !da.mount)
+		return errFSOperationNotSupported;
+	DASessionRef session = da.sessionCreate(nullptr);
+	if (!session)
+		return nsvErr;
+	DADiskRef disk = da.diskFromBSDName(nullptr, session, name);
+	OSStatus result = nsvErr;
+	if (disk)
+	{
+		CFRunLoopRef loop = CFRunLoopGetCurrent();
+		CFStringRef mode = CFSTR("FSMountVolumeRunLoopMode");
+		EjectRequest request = {};
+		da.schedule(session, loop, mode);
+		da.mount(disk, mountDir, 0, ejectRequestCompleted, &request);
+		result = ejectRequestWait(&request, mode) ? volumeForDADisk(da, disk, mountedVolumeRefNum) : (OSStatus) fBsyErr;
+		da.unschedule(session, loop, mode);
+		CFRelease(disk);
+	}
+	CFRelease(session);
+	return result;
+}
+
+OSStatus FSMountServerVolumeSync(CFURLRef url, CFURLRef mountDir, CFStringRef user, CFStringRef password,
+	FSVolumeRefNum* mountedVolumeRefNum, OptionBits flags)
+{
+	if (!url || !mountedVolumeRefNum || CFGetTypeID(url) != CFURLGetTypeID())
+		return paramErr;
+	*mountedVolumeRefNum = kFSInvalidVolumeRefNum;
+	// Darling has no network volume mount service.
+	(void) mountDir;
+	(void) user;
+	(void) password;
+	(void) flags;
+	return errFSOperationNotSupported;
 }
