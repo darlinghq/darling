@@ -96,9 +96,16 @@ def bundle_executable(bundle, plist):
 
     # The name may carry a path (an executable in a subdirectory is unusual but allowed).
     candidate = contents / "MacOS" / name
-    if candidate.is_file():
-        return candidate, source, None
-    return candidate, source, "no executable at %s (named by %s)" % (candidate, source)
+    if not candidate.is_file():
+        return candidate, source, "no executable at %s (named by %s)" % (candidate, source)
+
+    # Keep the bundle's spelling for executable_relative, but check where a link or ".." leads.
+    try:
+        candidate.relative_to(bundle)
+        candidate.resolve(strict=True).relative_to(bundle)
+    except ValueError:
+        return None, source, "%s names an executable outside the bundle" % source
+    return candidate, source, None
 
 
 def macho_architectures(path):
