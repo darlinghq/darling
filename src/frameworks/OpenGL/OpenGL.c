@@ -3355,6 +3355,22 @@ static void flushCurrent(void);
 static void finishCurrent(void);
 static void releaseWantedBindingUnlocked(CGLContextObj context);
 
+// A program that draws from a timer and again from an update notification of AppKit's flushes twice a frame, and
+// pacing every flush to the refresh rate would halve the rate of its timer. AppKit marks the thread while it updates the
+// windows, which it does at most once a frame: a flush made then neither waits nor takes the refresh period from the
+// other flushes. All others are paced, so timers faster than the display and plain flush loops stay at the refresh
+// rate. This is our own design for the software swap interval, not macOS behaviour: black-box, macOS 26.7.3 never
+// blocks in CGLFlushDrawable at interval 1, and 10.14.4 blocks from the fifth back to back flush on.
+static __thread int t_unpacedFlushes;
+
+void _CGLBeginUnpacedFlushes(void) {
+    t_unpacedFlushes++;
+}
+
+void _CGLEndUnpacedFlushes(void) {
+    t_unpacedFlushes--;
+}
+
 static CGLError flushDrawable(CGLContextObj context) {
     EGLSurface surf = atomic_load_explicit(&context->egl_surface, memory_order_acquire);
     if (surf == EGL_NO_SURFACE) {
@@ -3384,7 +3400,7 @@ static CGLError flushDrawable(CGLContextObj context) {
         presentSingleBuffered(context);
         return kCGLNoError;
     }
-    if (context->paced)
+    if (context->paced && t_unpacedFlushes == 0)
         cgl_swap_pace(&context->pacer, context->swap_interval);
     postWindowWillFirstSwap(surf);
     EGLBoolean ok = p_eglSwapBuffers(context->egl_display, surf);

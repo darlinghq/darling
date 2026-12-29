@@ -336,6 +336,9 @@ add_framework(AVFoundation
         src/AVCaptureSessionInternal.m
         src/AVCaptureSessionInternalState.m
         src/AVCaptureSession.m
+        src/AVCaptureMultiCamSession.m
+        src/AVCaptureSystemPressure.m
+        src/AVCapturePhotoOutput.m
         src/AVCaptureVideoDataOutputCallbackData.m
         src/AVCaptureVideoDataOutputInternal.m
         src/AVCaptureVideoDataOutput.m
