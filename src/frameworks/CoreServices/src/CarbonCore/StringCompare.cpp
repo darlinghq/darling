@@ -135,6 +135,13 @@ short CompareString(ConstStr255Param aStr, ConstStr255Param bStr, Handle itl2Han
 	return CompareText(aStr + 1, bStr + 1, aStr[0], bStr[0], itl2Handle);
 }
 
+#if !__LP64__
+short MacCompareString(ConstStr255Param aStr, ConstStr255Param bStr, Handle itl2Handle)
+{
+	return CompareString(aStr, bStr, itl2Handle);
+}
+#endif
+
 // Inside Macintosh: Text, Text Utilities, "Comparing Strings"
 short StringOrder(ConstStr255Param aStr, ConstStr255Param bStr, ScriptCode aScript, ScriptCode bScript, LangCode aLang, LangCode bLang)
 {
