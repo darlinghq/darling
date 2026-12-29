@@ -34,9 +34,29 @@ struct OpaqueTECObjectRef
 	size_t bufferUsed;
 };
 
+// The Unicode bases name a version of the standard (kTextEncodingUnicodeV2_0 and its like); the converter is the same for all.
+// QUIRK: the bases accepted are not the ones of the constants alone: 0x101 (kTextEncodingUnicodeV1_1) is refused, and versions
+// past the headers' last are accepted. Observed on Mac OS X 10.14.4 (i386, tier 2): every base from 0x100 to 0x12F, as source
+// and destination. Test: tests/src/carbon_tec_unicode_versions.c
+static bool isUnicodeVersionBase(TextEncodingBase base)
+{
+	static const TextEncodingBase versions[] = { 0x100, 0x103, 0x104, 0x105, 0x106, 0x108, 0x10a, 0x10b, 0x10d, 0x10e,
+		0x110, 0x111, 0x112, 0x113, 0x114, 0x115 };
+
+	for (TextEncodingBase version : versions)
+	{
+		if (base == version)
+			return true;
+	}
+	return false;
+}
+
 static UConverter* createConverter(TextEncodingBase base, TextEncodingFormat format)
 {
 	UErrorCode error = U_ZERO_ERROR;
+
+	if (isUnicodeVersionBase(base))
+		base = kTextEncodingUnicodeDefault;
 
 	switch (base)
 	{
@@ -122,7 +142,7 @@ OSStatus TECCreateConverter(TECObjectRef *newEncodingConverter, TextEncoding inp
 	{
 		TECDisposeConverter(obj);
 		*newEncodingConverter = NULL;
-		return unimpErr;
+		return kTextUnsupportedEncodingErr;
 	}
 
 	unpackEncoding(outputEncoding, &base, &variant, &format);
@@ -132,7 +152,7 @@ OSStatus TECCreateConverter(TECObjectRef *newEncodingConverter, TextEncoding inp
 	{
 		TECDisposeConverter(obj);
 		*newEncodingConverter = NULL;
-		return unimpErr;
+		return kTextUnsupportedEncodingErr;
 	}
 
 	if (base == kTextEncodingUnicodeDefault)

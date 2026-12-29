@@ -116,6 +116,8 @@ darling_guest_test(accessibility_codec LIBRARIES ApplicationServices CoreFoundat
 
 # HIToolbox: the classic launcher's wait for a new event
 darling_guest_test(carbon_wait_for_new_event LIBRARIES Carbon)
+# The Text Encoding Converter and the Unicode bases of the versions of the standard
+darling_guest_test(carbon_tec_unicode_versions LIBRARIES Carbon)
 
 # HIServices: a process that answers accessibility requests
 darling_guest_test(accessibility_server LIBRARIES ApplicationServices CoreServices CoreFoundation)
