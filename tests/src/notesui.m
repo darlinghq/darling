@@ -248,8 +248,10 @@ static void checkMethods(void)
 	expect(defaultsCtrl != nil && defaultsCtrl == [ICAppGroupDefaultsController sharedAppGroupDefaultsController], "shared app group defaults controller");
 	ICLockedNotesModeMigrator *migrator = [ICLockedNotesModeMigrator sharedMigrator];
 	expect(migrator != nil && migrator == [ICLockedNotesModeMigrator sharedMigrator], "shared locked notes mode migrator");
+	expect(![migrator account:nil supportsMode:0] && ![migrator account:[NSNull null] supportsMode:1], "migrator reports mode unsupported");
 	ICPasswordUtilities *pwUtils = [ICPasswordUtilities sharedInstance];
 	expect(pwUtils != nil && pwUtils == [ICPasswordUtilities sharedInstance], "shared password utilities");
+	expect([pwUtils displayedSheet] == nil, "no password sheet displayed");
 	expect(![ICLocalizationUtilities supportsRTL], "RTL not enabled by default");
 	expect(![NSAppearance ic_alwaysShowLightContent], "always show light content defaults NO");
 	NSArray *zoomFactors = [ICMZoomController globalZoomFactors];

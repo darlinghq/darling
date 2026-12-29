@@ -174,6 +174,13 @@ IC_SHARED(sharedInstance)
 
 @implementation ICLockedNotesModeMigrator
 IC_SHARED(sharedMigrator)
+
+- (BOOL)account:(id)account supportsMode:(NSInteger)mode
+{
+	(void)account;
+	(void)mode;
+	return NO;
+}
 @end
 
 @implementation ICLongRunningTaskController
@@ -292,6 +299,11 @@ IC_SHARED(sharedController)
 
 @implementation ICPasswordUtilities
 IC_SHARED(sharedInstance)
+
+- (id)displayedSheet
+{
+	return nil;
+}
 @end
 
 @implementation ICRecentNotesCoreDataIndexer

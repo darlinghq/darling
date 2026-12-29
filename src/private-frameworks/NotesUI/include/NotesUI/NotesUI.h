@@ -153,6 +153,7 @@ __attribute__((visibility("default")))
 __attribute__((visibility("default")))
 @interface ICLockedNotesModeMigrator : NSObject
 + (instancetype)sharedMigrator;
+- (BOOL)account:(id)account supportsMode:(NSInteger)mode;
 @end
 
 __attribute__((visibility("default")))
@@ -252,6 +253,7 @@ __attribute__((visibility("default")))
 __attribute__((visibility("default")))
 @interface ICPasswordUtilities : NSObject
 + (instancetype)sharedInstance;
+- (id)displayedSheet;
 @end
 
 __attribute__((visibility("default")))

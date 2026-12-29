@@ -190,3 +190,4 @@ Added from the list of methods that Notes was seen to call in a guest run. The n
 | `globalZoomFactors`, `globalZoomFactorIndex` (`ICMZoomController`), `noteDefaultNamedStyle` (`ICTextStyle`) | GUESS: `@[@1.0]`, `0`, and `0` |
 | `ic_isFirstResponder`, `ic_containsFirstResponder` (`NSView`) | checks whether `window.firstResponder` equals the receiver or is a descendant view. GUESS: `ic_isFirstResponder` checks direct responder equality (without field-editor delegation) and `ic_containsFirstResponder` includes the receiver itself |
 | `ic_setImageWithSystemImageName:symbolFont:symbolScale:` (`NSImageView`) | sets the image from `+[NSImage ic_systemImageNamed:]`; GUESS: `symbolFont` and `symbolScale` are ignored |
+| `displayedSheet` (`ICPasswordUtilities`), `account:supportsMode:` (`ICLockedNotesModeMigrator`) | GUESS: `nil` and `NO` |
