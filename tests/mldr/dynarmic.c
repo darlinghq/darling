@@ -2871,6 +2871,61 @@ static void test_process(void)
 	test_pointer_authentication();
 }
 
+// PSTATE.SS: one instruction, or none when it faults
+static void test_single_step(void)
+{
+	struct memory memory = {.code = {
+		0x91000400, // add x0, x0, #1
+		0x14000002, // b +8
+		0xd4200000, // brk #0
+		0xf9400021, // ldr x1, [x1]
+		0xd4000001, // svc #0
+		0xb4000040, // cbz x0, +8
+	}};
+	struct darling_emu_arm64_process* process = darling_emu_arm64_create_process(1, code_flags, 0);
+	CHECK(process);
+	const struct darling_emu_arm64_memory callbacks = {
+		.context = &memory, .read = read_memory, .write = write_memory, .compare_exchange = compare_exchange,
+	};
+	struct darling_emu_arm64* cpu = darling_emu_arm64_create(process, &callbacks);
+	CHECK(cpu);
+	const uint32_t flags = 0x60000000, step = flags | DARLING_EMU_ARM64_PSTATE_SS;
+	for (unsigned i = 0; i < 3; ++i) {
+		atomic_store(&memory.data, 5);
+		struct darling_emu_arm64_state state = {.pc = CODE, .x = {1, DATA}, .pstate = step};
+		struct darling_emu_arm64_exit stop = darling_emu_arm64_run(cpu, &state);
+		CHECK(stop.reason == DARLING_EMU_ARM64_STEPPED && stop.address == CODE + 4);
+		CHECK(state.pc == CODE + 4 && state.x[0] == 2 && state.pstate == flags);
+		state.pstate = step;
+		CHECK(darling_emu_arm64_run(cpu, &state).reason == DARLING_EMU_ARM64_STEPPED && state.pc == CODE + 12);
+		state.pstate = step;
+		CHECK(darling_emu_arm64_run(cpu, &state).reason == DARLING_EMU_ARM64_STEPPED && state.x[1] == 5);
+		state.pstate = step;
+		CHECK(darling_emu_arm64_run(cpu, &state).reason == DARLING_EMU_ARM64_SVC);
+		CHECK(state.pc == CODE + 20 && state.pstate == flags);
+		// instructions that do not complete leave the bit
+		state.pstate = step;
+		state.pc = CODE + 8;
+		stop = darling_emu_arm64_run(cpu, &state);
+		CHECK(stop.reason == DARLING_EMU_ARM64_BREAKPOINT && stop.address == CODE + 8 && state.pstate == step);
+		state.pc = CODE + 12;
+		state.x[1] = 0;
+		stop = darling_emu_arm64_run(cpu, &state);
+		CHECK(stop.reason == DARLING_EMU_ARM64_READ_FAULT && state.pc == CODE + 12 && state.pstate == step);
+		// so does an interruption that is there first
+		state.pc = CODE;
+		darling_emu_arm64_interrupt(cpu);
+		CHECK(darling_emu_arm64_run(cpu, &state).reason == DARLING_EMU_ARM64_INTERRUPTED);
+		CHECK(state.pc == CODE && state.x[0] == 2 && state.pstate == step);
+		// without the bit the same code runs to the supervisor call
+		state.x[1] = DATA;
+		state.pstate = flags;
+		CHECK(darling_emu_arm64_run(cpu, &state).reason == DARLING_EMU_ARM64_SVC && state.pc == CODE + 20);
+	}
+	darling_emu_arm64_destroy(cpu);
+	darling_emu_arm64_destroy_process(process);
+}
+
 int main(void)
 {
 	// The program's fault handlers come first; the backend's handler chains to them (DARLING_EMU_ARM64_DIRECT_MEMORY).
@@ -2887,8 +2942,10 @@ int main(void)
 
 	code_flags = 0;
 	test_process();
+	test_single_step();
 	code_flags = DARLING_EMU_ARM64_PRIVATE_CODE;
 	test_process();
+	test_single_step();
 	test_persistent_cache();
 	test_persistent_cache_partial_remap();
 	test_aot_translations();
