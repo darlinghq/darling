@@ -221,6 +221,8 @@ uses for its thread waits:
 - The `EINVAL` of an empty bit set or a malformed timeout, and the `ENOSYS` of
   `FUTEX_CLOCK_REALTIME` on a wake.
 - The relative timeout of `FUTEX_WAIT`.
+- Signal handlers with `SA_RESTART`: they end a wait with a timeout (`EINTR`),
+  and one without starts again.
 
 ## Host functions by name
 

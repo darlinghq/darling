@@ -1083,8 +1083,9 @@ static long guest_futex(const uint64_t* x)
 		// A relative timeout is measured the same on either clock.
 		const clockid_t clock = op == FUTEX_WAIT_BITSET && realtime ? CLOCK_REALTIME : CLOCK_MONOTONIC;
 		const long result = emu_arm64_vm_futex_wait(&guest_vm, x[0], flags, x[2], x[3] ? &absolute : NULL, clock);
-		// A handler ends a wait with a relative timeout even with SA_RESTART; starting it again would extend it.
-		return result == -EMU_ARM64_RESTART && op == FUTEX_WAIT && x[3] ? -EINTR : result;
+		// A handler ends a wait with a timeout even with SA_RESTART (only the kernel itself could go on with what is left of
+		// it); futex_waitv, which waits here, would start again.
+		return result == -EMU_ARM64_RESTART && x[3] ? -EINTR : result;
 	}
 	default:
 		return -ENOSYS;
