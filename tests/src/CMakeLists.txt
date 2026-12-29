@@ -2862,6 +2862,14 @@ if (TARGET Home AND DARLING_ARCHS_64BIT)
 	endforeach()
 endif()
 
+# Names and functions of HomeUI
+if (TARGET HomeUI AND DARLING_ARCHS_64BIT)
+	darling_guest_test(homeui_framework ARCHS ${DARLING_ARCHS_64BIT})
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(homeui_framework_${arch} HomeUI)
+	endforeach()
+endif()
+
 # The functions of PhotosFormats
 if (TARGET PhotosFormats AND DARLING_ARCHS_64BIT)
 	darling_guest_test(photosformats_functions ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES UniformTypeIdentifiers)
