@@ -3,11 +3,9 @@
 
 import Foundation
 
-// GUESS: typed fetch requests querying MapsSyncStore.
+// GUESS: typed fetch requests. MapsSyncStore is always empty, so every fetch finds nothing.
 
 open class VisitRequest: MapsSyncRequest {
-	internal override var targetObjectType: MapsSyncObject.Type { Visit.self }
-
 	public override init(store: MapsSyncStore) {
 		super.init(store: store)
 	}
@@ -17,7 +15,7 @@ open class VisitRequest: MapsSyncRequest {
 	}
 
 	open func fetch(options: MapsSyncQueryOptions?) async throws -> [Visit] {
-		return store.fetchObjects(ofType: Visit.self, options: options)
+		return []
 	}
 
 	open func fetch() async throws -> [Visit] {
@@ -26,8 +24,6 @@ open class VisitRequest: MapsSyncRequest {
 }
 
 open class UserRouteRequest: MapsSyncRequest {
-	internal override var targetObjectType: MapsSyncObject.Type { UserRoute.self }
-
 	public override init(store: MapsSyncStore) {
 		super.init(store: store)
 	}
@@ -37,13 +33,11 @@ open class UserRouteRequest: MapsSyncRequest {
 	}
 
 	open func fetch(options: MapsSyncQueryOptions?) async throws -> [UserRoute] {
-		return store.fetchObjects(ofType: UserRoute.self, options: options)
+		return []
 	}
 }
 
 open class CollectionRequest: MapsSyncRequest {
-	internal override var targetObjectType: MapsSyncObject.Type { Collection.self }
-
 	public override init(store: MapsSyncStore) {
 		super.init(store: store)
 	}
@@ -53,13 +47,11 @@ open class CollectionRequest: MapsSyncRequest {
 	}
 
 	open func fetch(options: MapsSyncQueryOptions?) async throws -> [Collection] {
-		return store.fetchObjects(ofType: Collection.self, options: options)
+		return []
 	}
 }
 
 open class CommunityIDRequest: MapsSyncRequest {
-	internal override var targetObjectType: MapsSyncObject.Type { CommunityID.self }
-
 	public override init(store: MapsSyncStore) {
 		super.init(store: store)
 	}
@@ -69,13 +61,11 @@ open class CommunityIDRequest: MapsSyncRequest {
 	}
 
 	open func fetch(options: MapsSyncQueryOptions?) async throws -> [CommunityID] {
-		return store.fetchObjects(ofType: CommunityID.self, options: options)
+		return []
 	}
 }
 
 open class FavoriteItemRequest: MapsSyncRequest {
-	internal override var targetObjectType: MapsSyncObject.Type { FavoriteItem.self }
-
 	public override init(store: MapsSyncStore) {
 		super.init(store: store)
 	}
@@ -85,7 +75,7 @@ open class FavoriteItemRequest: MapsSyncRequest {
 	}
 
 	open func fetchSync(options: MapsSyncQueryOptions?) throws -> [FavoriteItem] {
-		return store.fetchObjects(ofType: FavoriteItem.self, options: options)
+		return []
 	}
 
 	open func fetch(options: MapsSyncQueryOptions?) async throws -> [FavoriteItem] {
@@ -94,8 +84,6 @@ open class FavoriteItemRequest: MapsSyncRequest {
 }
 
 open class VisitedLocationRequest: MapsSyncRequest {
-	internal override var targetObjectType: MapsSyncObject.Type { VisitedLocation.self }
-
 	public override init(store: MapsSyncStore) {
 		super.init(store: store)
 	}
@@ -105,7 +93,7 @@ open class VisitedLocationRequest: MapsSyncRequest {
 	}
 
 	open func fetch(options: MapsSyncQueryOptions?) async throws -> [VisitedLocation] {
-		return store.fetchObjects(ofType: VisitedLocation.self, options: options)
+		return []
 	}
 
 	open func fetch() async throws -> [VisitedLocation] {
@@ -114,8 +102,6 @@ open class VisitedLocationRequest: MapsSyncRequest {
 }
 
 open class CuratedCollectionRequest: MapsSyncRequest {
-	internal override var targetObjectType: MapsSyncObject.Type { CuratedCollection.self }
-
 	public override init(store: MapsSyncStore) {
 		super.init(store: store)
 	}
@@ -125,13 +111,11 @@ open class CuratedCollectionRequest: MapsSyncRequest {
 	}
 
 	open func fetch(options: MapsSyncQueryOptions?) async throws -> [CuratedCollection] {
-		return store.fetchObjects(ofType: CuratedCollection.self, options: options)
+		return []
 	}
 }
 
 open class CollectionPlaceItemRequest: MapsSyncRequest {
-	internal override var targetObjectType: MapsSyncObject.Type { CollectionPlaceItem.self }
-
 	public override init(store: MapsSyncStore) {
 		super.init(store: store)
 	}
@@ -141,7 +125,7 @@ open class CollectionPlaceItemRequest: MapsSyncRequest {
 	}
 
 	open func fetchSync(options: MapsSyncQueryOptions?) throws -> [CollectionPlaceItem] {
-		return store.fetchObjects(ofType: CollectionPlaceItem.self, options: options)
+		return []
 	}
 
 	open func fetch(options: MapsSyncQueryOptions?) async throws -> [CollectionPlaceItem] {
@@ -154,8 +138,6 @@ open class CollectionPlaceItemRequest: MapsSyncRequest {
 }
 
 open class CachedMapItemStorageRequest: MapsSyncRequest {
-	internal override var targetObjectType: MapsSyncObject.Type { CachedMapItemStorage.self }
-
 	public override init(store: MapsSyncStore) {
 		super.init(store: store)
 	}
@@ -165,13 +147,11 @@ open class CachedMapItemStorageRequest: MapsSyncRequest {
 	}
 
 	open func fetch(options: MapsSyncQueryOptions?) async throws -> [CachedMapItemStorage] {
-		return store.fetchObjects(ofType: CachedMapItemStorage.self, options: options)
+		return []
 	}
 }
 
 open class CollectionTransitItemRequest: MapsSyncRequest {
-	internal override var targetObjectType: MapsSyncObject.Type { CollectionTransitItem.self }
-
 	public override init(store: MapsSyncStore) {
 		super.init(store: store)
 	}
@@ -181,13 +161,11 @@ open class CollectionTransitItemRequest: MapsSyncRequest {
 	}
 
 	open func fetch() async throws -> [CollectionTransitItem] {
-		return store.fetchObjects(ofType: CollectionTransitItem.self, options: nil)
+		return []
 	}
 }
 
 open class ServerEvaluationStatusRequest: MapsSyncRequest {
-	internal override var targetObjectType: MapsSyncObject.Type { ServerEvaluationStatus.self }
-
 	public override init(store: MapsSyncStore) {
 		super.init(store: store)
 	}
@@ -197,13 +175,11 @@ open class ServerEvaluationStatusRequest: MapsSyncRequest {
 	}
 
 	open func fetch(options: MapsSyncQueryOptions?) async throws -> [ServerEvaluationStatus] {
-		return store.fetchObjects(ofType: ServerEvaluationStatus.self, options: options)
+		return []
 	}
 }
 
 open class CachedCuratedCollectionRequest: MapsSyncRequest {
-	internal override var targetObjectType: MapsSyncObject.Type { CachedCuratedCollection.self }
-
 	public override init(store: MapsSyncStore) {
 		super.init(store: store)
 	}
@@ -213,6 +189,6 @@ open class CachedCuratedCollectionRequest: MapsSyncRequest {
 	}
 
 	open func fetch(options: MapsSyncQueryOptions?) async throws -> [CachedCuratedCollection] {
-		return store.fetchObjects(ofType: CachedCuratedCollection.self, options: options)
+		return []
 	}
 }

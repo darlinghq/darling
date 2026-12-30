@@ -26,6 +26,20 @@ private func deleteSynchronously(_ store: MapsSyncStore, objects: [MapsSyncObjec
 	try store.delete(objects: objects)
 }
 
+private func isUnsupported(_ error: Error) -> Bool {
+	let e = error as NSError
+	return e.domain == NSCocoaErrorDomain && e.code == NSFeatureUnsupportedError
+}
+
+private func saveFails(_ store: MapsSyncStore, objects: [MapsSyncObject]) -> Bool {
+	do {
+		try saveSynchronously(store, objects: objects)
+		return false
+	} catch {
+		return isUnsupported(error)
+	}
+}
+
 private final class DummyMapItem: NSObject, GEOMapItem {}
 
 private final class RecordingDelegate: MapsSyncStoreDelegate {
@@ -132,73 +146,46 @@ struct MapsSyncSwiftTest {
 		)
 
 		try saveSynchronously(store, objects: [])
-		check(delegate.events.isEmpty, "Empty save([]) is a no-op")
-		try store.save(fav1, favHidden, favParis, favNoCoords)
-		try await store.save(objects: [favTransit])
-		check(fav1.identifier != nil && fav1.createTime != nil, "Store assigns identifier and createTime")
-		check(delegate.events.count == 2, "Store notified delegate twice")
+		check(saveFails(store, objects: [fav1, favHidden, favParis, favNoCoords]), "Synchronous save fails")
+		do {
+			try await store.save(objects: [favTransit])
+			check(false, "Asynchronous save fails")
+		} catch {
+			check(isUnsupported(error), "Asynchronous save fails")
+		}
+		do {
+			try store.save(fav1, favHidden)
+			check(false, "Variadic save fails")
+		} catch {
+			check(isUnsupported(error), "Variadic save fails")
+		}
+		check(fav1.identifier == nil && fav1.createTime == nil, "Failed save leaves the object unstamped")
+		check(delegate.events.isEmpty, "Failed save does not notify the delegate")
 
-		// Save deduplication/replacement by identifier
-		let fav1Copy = FavoriteItem(store: store)
-		fav1Copy.identifier = fav1.identifier
-		fav1Copy.customName = "Home"
-		fav1Copy.hidden = false
-		fav1Copy.latitude = fav1.latitude
-		fav1Copy.longitude = fav1.longitude
-		fav1Copy.positionIndex = 20
-		fav1Copy.type = fav1.type
-		fav1Copy.mapItemStorage = storage
-		try saveSynchronously(store, objects: [fav1Copy])
+		// 4. The store stays empty, whatever the request
 		let favReq = FavoriteItemRequest(store: store)
-		check(try await favReq.count() == 5, "Save with matching identifier replaces without duplicating")
-
-		// 4. Non-vacuous predicates, empty AND/OR, sortDescriptors, range edge cases
 		let visibleNoTransit = MapsSyncQueryPredicate.mapsFavoritesPredicate(hidden: false, includeNearbyTransit: false)
 		let bounds = MapsSyncQueryPredicate(minLatitude: 37.0, maxLatitude: 38.0, minLongitude: -123.0, maxLongitude: -121.0)
-		// Visible non-transit includes Home, Paris, NoCoords (3); bounds narrows to Home (1)
-		check((try favReq.fetchSync(options: MapsSyncQueryOptions(predicate: visibleNoTransit))).count == 3, "visibleNoTransit matches 3")
-		let optsBounds = MapsSyncQueryOptions(predicate: bounds)
-		let fetchedBounds = try favReq.fetchSync(options: optsBounds)
-		check(fetchedBounds.count == 3 && !fetchedBounds.contains(where: { $0.customName == "Paris" || $0.customName == "NoCoords" }),
-			"bounds alone excludes Paris and nil-coordinate items")
-
-		let combinedAnd = MapsSyncQueryPredicate(and: [visibleNoTransit, bounds])
-		let optsAnd = MapsSyncQueryOptions(predicate: combinedAnd, sortDescriptors: nil, range: nil)
-		optsAnd.lazyLoad = true
-		let fetchedAnd = try favReq.fetchSync(options: optsAnd)
-		check(fetchedAnd.count == 1 && fetchedAnd[0].customName == "Home", "AND(visibleNoTransit, bounds) matches only Home")
-
-		check((try favReq.fetchSync(options: MapsSyncQueryOptions(predicate: MapsSyncQueryPredicate(and: [])))).count == 5, "Empty AND matches all")
-		check((try favReq.fetchSync(options: MapsSyncQueryOptions(predicate: MapsSyncQueryPredicate(or: [])))).isEmpty, "Empty OR matches none")
-
-		let combinedOr = MapsSyncQueryPredicate(or: [
-			MapsSyncQueryPredicate(mapItem: DummyMapItem(), customName: "Home"),
-			MapsSyncQueryPredicate(mapItem: DummyMapItem(), customName: "Paris")
-		])
-		let sortedOrOpts = MapsSyncQueryOptions(
-			predicate: combinedOr,
+		let opts = MapsSyncQueryOptions(
+			predicate: MapsSyncQueryPredicate(and: [
+				visibleNoTransit, bounds,
+				MapsSyncQueryPredicate(or: [MapsSyncQueryPredicate(mapItem: DummyMapItem(), customName: "Home")]),
+				MapsSyncQueryPredicate.queryPredicate(format: "hidden == %@", argumentArray: [false]),
+				MapsSyncQueryPredicate.withFormat("hidden == %d", 0)
+			]),
 			sortDescriptors: [NSSortDescriptor(key: "positionIndex", ascending: false)],
 			range: MapsSyncRange(offset: 0, limit: 1)
 		)
-		let fetchedSorted = try await favReq.fetch(options: sortedOrOpts)
-		check(fetchedSorted.count == 1 && fetchedSorted[0].customName == "Paris", "Sort descending + range pagination")
-
-		// Range edge cases
-		check((try favReq.fetchSync(options: MapsSyncQueryOptions(range: MapsSyncRange(offset: -5, limit: 2)))).count == 2, "Negative offset clamped to 0")
-		check((try favReq.fetchSync(options: MapsSyncQueryOptions(range: MapsSyncRange(offset: 0, limit: 0)))).isEmpty, "Zero limit returns empty")
-		check((try favReq.fetchSync(options: MapsSyncQueryOptions(range: MapsSyncRange(offset: 0, limit: -1)))).isEmpty, "Negative limit returns empty")
-		check((try favReq.fetchSync(options: MapsSyncQueryOptions(range: MapsSyncRange(offset: 99, limit: 2)))).isEmpty, "Offset past end returns empty")
-		check((try favReq.fetchSync(options: MapsSyncQueryOptions(range: MapsSyncRange(offset: 3, limit: Int.max)))).count == 2, "Int.max limit avoids overflow")
-
-		_ = MapsSyncQueryPredicate.queryPredicate(format: "hidden == %@", argumentArray: [false])
-		_ = MapsSyncQueryPredicate.withFormat("hidden == %d", 0)
+		opts.lazyLoad = true
+		check((try favReq.fetchSync(options: opts)).isEmpty, "fetchSync finds nothing")
+		check((try await favReq.fetch(options: nil)).isEmpty, "fetch finds nothing")
+		check(try await favReq.count() == 0, "count is 0")
+		check(try await favReq.count(options: opts) == 0, "count(options:) is 0")
 		_ = MapsSyncDateRange(startDate: now, endDate: now.addingTimeInterval(60))
-		check(try await favReq.count(options: optsAnd) == 1, "FavoriteItemRequest count(options:)")
 
 		let expr = MapsSyncExpression(expression: NSExpression(forKeyPath: "identifier"), key: "id", returnType: .uuid)
 		let dictOpts = MapsSyncDictionaryQueryOptions(propertiesToFetch: ["identifier", "customName"], groupBy: nil, expression: expr)
-		let propRows = try await favReq.fetchProperties(options: dictOpts)
-		check(propRows.count == 5 && propRows[0]["identifier"] is UUID && propRows[0]["customName"] is String, "fetchProperties projects base and subclass keys")
+		check((try await favReq.fetchProperties(options: dictOpts)).isEmpty, "fetchProperties finds nothing")
 
 		// 5. Collections, place items, transit items
 		let col = Collection(store: store)
@@ -217,16 +204,16 @@ struct MapsSyncSwiftTest {
 		transit.transitLineStorage = Data([1, 2, 3])
 		col.addPlace(transit)
 
-		try saveSynchronously(store, objects: [col, place, transit])
+		check(saveFails(store, objects: [col, place, transit]), "Saving collections fails")
 		check(col.fetchPlaces().count == 2, "Collection.fetchPlaces")
 		check(place.fetchCollections().count == 1 && place.fetchCollections()[0] === col, "CollectionItem.fetchCollections")
 		check(place.type.rawValue == 1 && place.muid?.intValue == 4242 && place.mapItemStorage === storage, "CollectionPlaceItem fields")
 		check(transit.muid == 99887766, "CollectionTransitItem muid")
 
-		check((try await CollectionRequest(store: store).fetch(options: nil)).first?.title == "Weekend", "CollectionRequest fetch")
-		check((try await CollectionPlaceItemRequest(store: store).fetch()).first?.placeItemNote == "Great espresso", "CollectionPlaceItemRequest fetch")
-		check((try CollectionPlaceItemRequest(store: store).fetchSync(options: nil)).count == 1, "CollectionPlaceItemRequest fetchSync")
-		check((try await CollectionTransitItemRequest(store: store).fetch()).first?.muid == 99887766, "CollectionTransitItemRequest fetch")
+		check((try await CollectionRequest(store: store).fetch(options: nil)).isEmpty, "CollectionRequest fetch")
+		check((try await CollectionPlaceItemRequest(store: store).fetch()).isEmpty, "CollectionPlaceItemRequest fetch")
+		check((try CollectionPlaceItemRequest(store: store).fetchSync(options: nil)).isEmpty, "CollectionPlaceItemRequest fetchSync")
+		check((try await CollectionTransitItemRequest(store: store).fetch()).isEmpty, "CollectionTransitItemRequest fetch")
 
 		// 6. Curated, cached curated, routes, visits (incl. weak ref + transfer), community ID, storage, eval status
 		let curated = CuratedCollection(store: store)
@@ -270,30 +257,25 @@ struct MapsSyncSwiftTest {
 		evalStatus.arpStatus = false
 		evalStatus.rapStatus = true
 
-		try saveSynchronously(store, objects: [curated, cachedCurated, route, locA, locB, visit, commID, cachedStorage, evalStatus])
+		check(saveFails(store, objects: [curated, cachedCurated, route, locA, locB, visit, commID, cachedStorage, evalStatus]), "Saving other records fails")
 		check(commID.usedCount == 5 && commID.communityIdentifier == "cid-1", "CommunityID modify and getter")
 		check(evalStatus.reliabilityStatus && !evalStatus.arpStatus && evalStatus.rapStatus, "ServerEvaluationStatus flags")
-		check((try await CuratedCollectionRequest(store: store).fetch(options: nil)).count == 1, "CuratedCollectionRequest")
-		check((try await CachedCuratedCollectionRequest(store: store).fetch(options: nil)).count == 1, "CachedCuratedCollectionRequest")
-		check((try await UserRouteRequest(store: store).fetch(options: nil)).count == 1, "UserRouteRequest")
-		check((try await VisitedLocationRequest(store: store).fetch()).count == 2, "VisitedLocationRequest fetch()")
-		check((try await VisitedLocationRequest(store: store).fetch(options: nil)).count == 2, "VisitedLocationRequest fetch(options:)")
-		check((try await VisitRequest(store: store).fetch()).count == 1, "VisitRequest fetch()")
-		check((try await VisitRequest(store: store).fetch(options: nil)).count == 1, "VisitRequest fetch(options:)")
-		check((try await CommunityIDRequest(store: store).fetch(options: nil)).count == 1, "CommunityIDRequest")
-		check((try await CachedMapItemStorageRequest(store: store).fetch(options: nil)).count == 1, "CachedMapItemStorageRequest")
-		check((try await ServerEvaluationStatusRequest(store: store).fetch(options: nil)).count == 1, "ServerEvaluationStatusRequest")
+		check((try await CuratedCollectionRequest(store: store).fetch(options: nil)).isEmpty, "CuratedCollectionRequest")
+		check((try await CachedCuratedCollectionRequest(store: store).fetch(options: nil)).isEmpty, "CachedCuratedCollectionRequest")
+		check((try await UserRouteRequest(store: store).fetch(options: nil)).isEmpty, "UserRouteRequest")
+		check((try await VisitedLocationRequest(store: store).fetch()).isEmpty, "VisitedLocationRequest fetch()")
+		check((try await VisitedLocationRequest(store: store).fetch(options: nil)).isEmpty, "VisitedLocationRequest fetch(options:)")
+		check((try await VisitRequest(store: store).fetch()).isEmpty, "VisitRequest fetch()")
+		check((try await VisitRequest(store: store).fetch(options: nil)).isEmpty, "VisitRequest fetch(options:)")
+		check((try await CommunityIDRequest(store: store).fetch(options: nil)).isEmpty, "CommunityIDRequest")
+		check((try await CachedMapItemStorageRequest(store: store).fetch(options: nil)).isEmpty, "CachedMapItemStorageRequest")
+		check((try await ServerEvaluationStatusRequest(store: store).fetch(options: nil)).isEmpty, "ServerEvaluationStatusRequest")
 
-		// 7. Delete non-existent no-op + delete + unsubscribe
-		let beforeNoOpDelete = delegate.events.count
+		// 7. Delete and unsubscribe: nothing is stored, so deleting is a no-op
 		try deleteSynchronously(store, objects: [FavoriteItem(store: store)])
-		check(delegate.events.count == beforeNoOpDelete, "Deleting non-existent object does not notify delegate")
-
-		store.unsubscribe(delegate)
 		try await store.delete(objects: [favHidden, favParis])
-		try deleteSynchronously(store, objects: [favTransit, favNoCoords])
-		check(try await favReq.count() == 1, "Store delete removes items")
-		check(delegate.events.count == beforeNoOpDelete, "Unsubscribed delegate not notified")
+		store.unsubscribe(delegate)
+		check(delegate.events.isEmpty, "The delegate is never notified")
 
 		// 8. Default-store convenience initializers & ObjC MS* stub preservation
 		check(VisitRequest().store === MapsSyncStore.sharedStore, "Default request uses sharedStore")

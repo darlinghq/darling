@@ -14,7 +14,7 @@ public enum FavoriteItemType: Int16, Sendable {
 	case transitLine = 5
 }
 
-// GUESS: favorite place or transit record stored in MapsSyncStore.
+// GUESS: favorite place or transit record.
 open class FavoriteItem: MapsSyncObject {
 	open var customName: String?
 	open var hidden: Bool = false
@@ -98,27 +98,6 @@ open class FavoriteItem: MapsSyncObject {
 		defer { contactLock.unlock() }
 		contactHandles.removeAll { $0 == handle }
 	}
-
-	internal override func propertyValue(forKey key: String) -> Any? {
-		switch key {
-		case "customName": return customName
-		case "hidden": return hidden
-		case "latitude": return latitude
-		case "longitude": return longitude
-		case "mapItemAddress": return mapItemAddress
-		case "mapItemCategory": return mapItemCategory
-		case "mapItemLastRefreshed": return mapItemLastRefreshed
-		case "mapItemName": return mapItemName
-		case "muid": return muid
-		case "originatingAddressString": return originatingAddressString
-		case "positionIndex": return positionIndex
-		case "shortcutIdentifier": return shortcutIdentifier
-		case "source": return source
-		case "type": return type
-		case "version": return version
-		default: return super.propertyValue(forKey: key)
-		}
-	}
 }
 
 // GUESS: user collection of saved places or transit items.
@@ -144,10 +123,6 @@ open class Collection: MapsSyncObject {
 		if shouldLink {
 			item.linkCollection(self)
 		}
-	}
-
-	internal override func propertyValue(forKey key: String) -> Any? {
-		return key == "title" ? title : super.propertyValue(forKey: key)
 	}
 }
 
@@ -183,55 +158,24 @@ open class CollectionPlaceItem: CollectionItem {
 	open var originalIdentifier: UUID?
 	open var muid: NSNumber?
 	open var type: CollectionPlaceItemType = []
-
-	internal override func propertyValue(forKey key: String) -> Any? {
-		switch key {
-		case "placeItemNote": return placeItemNote
-		case "customName": return customName
-		case "originalIdentifier": return originalIdentifier
-		case "muid": return muid
-		case "type": return type.rawValue
-		default: return super.propertyValue(forKey: key)
-		}
-	}
 }
 
 // GUESS: transit line entry in a Collection.
 open class CollectionTransitItem: CollectionItem {
 	open var transitLineStorage: Data?
 	open var muid: UInt64 = 0
-
-	internal override func propertyValue(forKey key: String) -> Any? {
-		return key == "muid" ? muid : super.propertyValue(forKey: key)
-	}
 }
 
 // GUESS: editorial curated guide reference.
 open class CuratedCollection: MapsSyncObject {
 	open var curatedCollectionIdentifier: UInt64 = 0
 	open var resultProviderIdentifier: Int32 = 0
-
-	internal override func propertyValue(forKey key: String) -> Any? {
-		switch key {
-		case "curatedCollectionIdentifier": return curatedCollectionIdentifier
-		case "resultProviderIdentifier": return resultProviderIdentifier
-		default: return super.propertyValue(forKey: key)
-		}
-	}
 }
 
 // GUESS: cached curated guide metadata.
 open class CachedCuratedCollection: MapsSyncObject {
 	open var curatedCollectionIdentifier: UInt64 = 0
 	open var resultProviderIdentifier: Int32 = 0
-
-	internal override func propertyValue(forKey key: String) -> Any? {
-		switch key {
-		case "curatedCollectionIdentifier": return curatedCollectionIdentifier
-		case "resultProviderIdentifier": return resultProviderIdentifier
-		default: return super.propertyValue(forKey: key)
-		}
-	}
 }
 
 // GUESS: user-created custom route record.
@@ -271,16 +215,6 @@ open class VisitedLocation: MapsSyncObject {
 		defer { visitsLock.unlock() }
 		return visits
 	}
-
-	internal override func propertyValue(forKey key: String) -> Any? {
-		switch key {
-		case "mapItemCity": return mapItemCity
-		case "mapItemName": return mapItemName
-		case "mapItemIdentifier": return mapItemIdentifier
-		case "mapItemTopLevelCategory": return mapItemTopLevelCategory
-		default: return super.propertyValue(forKey: key)
-		}
-	}
 }
 
 // GUESS: individual visit record linked to a VisitedLocation.
@@ -304,15 +238,6 @@ open class Visit: MapsSyncObject {
 	public override init() {
 		super.init(store: MapsSyncStore.sharedStore)
 	}
-
-	internal override func propertyValue(forKey key: String) -> Any? {
-		switch key {
-		case "startDate": return startDate
-		case "hidden": return hidden
-		case "visitClassification": return visitClassification.rawValue
-		default: return super.propertyValue(forKey: key)
-		}
-	}
 }
 
 // GUESS: community contribution identifier and usage counter.
@@ -320,15 +245,6 @@ open class CommunityID: MapsSyncObject {
 	open var communityIdentifier: String?
 	open var expired: Bool = false
 	open var usedCount: Int64 = 0
-
-	internal override func propertyValue(forKey key: String) -> Any? {
-		switch key {
-		case "communityIdentifier": return communityIdentifier
-		case "expired": return expired
-		case "usedCount": return usedCount
-		default: return super.propertyValue(forKey: key)
-		}
-	}
 }
 
 // GUESS: cached map item storage blob record.
@@ -341,13 +257,4 @@ open class ServerEvaluationStatus: MapsSyncObject {
 	open var reliabilityStatus: Bool = false
 	open var arpStatus: Bool = false
 	open var rapStatus: Bool = false
-
-	internal override func propertyValue(forKey key: String) -> Any? {
-		switch key {
-		case "reliabilityStatus": return reliabilityStatus
-		case "arpStatus": return arpStatus
-		case "rapStatus": return rapStatus
-		default: return super.propertyValue(forKey: key)
-		}
-	}
 }

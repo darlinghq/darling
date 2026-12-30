@@ -62,45 +62,27 @@ open class MapsSyncDateRange: NSObject {
 	}
 }
 
-// GUESS: structured predicate supporting in-memory evaluation for MapsSync requests.
+// GUESS: a predicate only has to be constructible: MapsSyncStore is always empty, so none is ever evaluated.
 open class MapsSyncQueryPredicate: NSObject {
-	internal enum Kind {
-		case favorites(hidden: Bool, includeNearbyTransit: Bool)
-		case format
-		case bounds(minLat: Double, maxLat: Double, minLon: Double, maxLon: Double)
-		case and([MapsSyncQueryPredicate])
-		case or([MapsSyncQueryPredicate])
-		case mapItem(GEOMapItem, String?)
-	}
-
-	internal let kind: Kind
-
-	internal init(kind: Kind) {
-		self.kind = kind
-		super.init()
-	}
-
 	public static func mapsFavoritesPredicate(
 		hidden: Bool,
 		includeNearbyTransit: Bool
 	) -> MapsSyncQueryPredicate {
-		return MapsSyncQueryPredicate(
-			kind: .favorites(hidden: hidden, includeNearbyTransit: includeNearbyTransit)
-		)
+		return MapsSyncQueryPredicate(and: [])
 	}
 
 	public static func queryPredicate(
 		format _: String,
 		argumentArray _: [Any]?
 	) -> MapsSyncQueryPredicate {
-		return MapsSyncQueryPredicate(kind: .format)
+		return MapsSyncQueryPredicate(and: [])
 	}
 
 	public static func withFormat(
 		_ _: String,
 		_ _: CVarArg...
 	) -> MapsSyncQueryPredicate {
-		return MapsSyncQueryPredicate(kind: .format)
+		return MapsSyncQueryPredicate(and: [])
 	}
 
 	public init(
@@ -109,82 +91,19 @@ open class MapsSyncQueryPredicate: NSObject {
 		minLongitude: Double,
 		maxLongitude: Double
 	) {
-		self.kind = .bounds(
-			minLat: minLatitude,
-			maxLat: maxLatitude,
-			minLon: minLongitude,
-			maxLon: maxLongitude
-		)
 		super.init()
 	}
 
 	public init(or predicates: [MapsSyncQueryPredicate]) {
-		self.kind = .or(predicates)
 		super.init()
 	}
 
 	public init(and predicates: [MapsSyncQueryPredicate]) {
-		self.kind = .and(predicates)
 		super.init()
 	}
 
 	public init(mapItem: GEOMapItem, customName: String?) {
-		self.kind = .mapItem(mapItem, customName)
 		super.init()
-	}
-
-	internal func matches(_ object: MapsSyncObject) -> Bool {
-		switch kind {
-		case let .favorites(hidden, includeNearbyTransit):
-			guard let fav = object as? FavoriteItem else {
-				return true
-			}
-			if fav.hidden != hidden {
-				return false
-			}
-			if !includeNearbyTransit && fav.type == FavoriteItemType.transitLine.rawValue {
-				return false
-			}
-			return true
-		case let .bounds(minLat, maxLat, minLon, maxLon):
-			guard let fav = object as? FavoriteItem else {
-				return true
-			}
-			guard let lat = fav.latitude?.doubleValue, let lon = fav.longitude?.doubleValue else {
-				return false
-			}
-			return lat >= minLat && lat <= maxLat && lon >= minLon && lon <= maxLon
-		case let .and(children):
-			return children.allSatisfy { $0.matches(object) }
-		case let .or(children):
-			return children.contains { $0.matches(object) }
-		case let .mapItem(item, customName):
-			if let target = customName {
-				if let fav = object as? FavoriteItem {
-					return fav.customName == target
-				}
-				if let place = object as? CollectionPlaceItem {
-					return place.customName == target
-				}
-				return false
-			}
-			let targetObj = item as AnyObject
-			if let fav = object as? FavoriteItem {
-				return fav.mapItemStorage === targetObj
-			}
-			if let place = object as? CollectionPlaceItem {
-				return place.mapItemStorage === targetObj
-			}
-			if let visited = object as? VisitedLocation {
-				return visited.mapItemStorage === targetObj
-			}
-			if let cached = object as? CachedMapItemStorage {
-				return cached.mapItemStorage === targetObj
-			}
-			return false
-		case .format:
-			return true
-		}
 	}
 }
 
