@@ -662,7 +662,7 @@ static void test_windows(void)
 	uint32_t list, w = 0x50000000u;
 
 	reset();
-	CHECK("LMGetWindowList is Carbon's FrontWindow, and it is stored in the window where WindowList is", classic_tb_window_list(&tb, &env, &list) == NULL
+	CHECK("LMGetWindowList is Carbon's GetWindowList, and it is stored in the window where WindowList is", classic_tb_window_list(&tb, &env, &list) == NULL
 		&& list == w && classic_get32(lowmem + 0x9D6) == w && classic_tb_window_list_cached(&tb) == w);
 
 	/* the low-level routines are HIToolbox's: one call each, with the window and the region */

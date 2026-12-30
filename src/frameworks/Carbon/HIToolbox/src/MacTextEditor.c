@@ -30,8 +30,19 @@
 #include <HIToolbox/Appearance.h>
 #include <HIToolbox/ControlDefinitions.h>
 #include <HIToolbox/Controls.h>
+#include <HIToolbox/HIView.h>
 #include <HIToolbox/Scrap.h>
+#include <AE/AEDataModel.h>
+#include <HIServices/AXValue.h>
+#include <Print/PMApplication.h>
+#include <dlfcn.h>
+#include <pthread.h>
+#include "HIViewPrivate.h"
+#include "HIObjectInternal.h"
+#include "HIToolboxInternal.h"
 #include <CarbonCore/MacErrors.h>
+#include <CarbonCore/MixedModeCallable.h>
+#include <limits.h>
 #include <CoreText/CoreText.h>
 #include <ATS/ATSUnicode.h>
 #include <math.h>
@@ -69,6 +80,7 @@ typedef struct Snapshot
 	CFAttributedStringRef text;
 	CFIndex selStart, selEnd;
 	TXNActionKey action;
+	CFStringRef actionName;
 } Snapshot;
 
 typedef struct History
@@ -80,6 +92,7 @@ typedef struct History
 struct OpaqueTXNObject
 {
 	OSType magic;
+	struct OpaqueTXNObject* next;
 	CFMutableAttributedStringRef text;
 	CFAttributedStringRef saved;		// what TXNRevert() brings back; NULL for an empty document
 	CFIndex selStart, selEnd, anchor;
@@ -92,6 +105,8 @@ struct OpaqueTXNObject
 	CGFloat scrollX, scrollY, goalX;
 
 	CharStyle defaultStyle, typingStyle;
+	TXNMacOSPreferredFontDescription* fontDefaults;
+	ItemCount fontDefaultCount;
 	bool hasTypingStyle;
 
 	Boolean focused, scrollBarsAlways, caretOn;
@@ -106,8 +121,34 @@ struct OpaqueTXNObject
 	RGBColor background;
 
 	History undo, redo;
+	CFStringRef actionGroupName;
+	unsigned actionGroupDepth;
+	bool groupHasSnapshot;
+	TXNActionNameMapperUPP actionNameMapper;
+	void* actionNameData;
+	TXNScrollInfoUPP scrollInfo;
+	SInt32 scrollInfoRefCon;
+	TXNLongRect destination;
+	bool hasDestination;
 	CFIndex typingAt;					// where typing goes on to join the last undo step, or -1
 	ItemCount changeCount;
+	ItemCount textActions, styleActions;
+	CFMutableDictionaryRef actions;
+	TXNCommandEventSupportOptions commandSupport;
+	TXNContextualMenuSetupUPP menuSetup;
+	void* menuSetupData;
+	EventHandlerRef targetHandler;
+	HIObjectRef eventTarget, accessible;
+	HIViewRef view;
+	CGColorRef viewBackground;
+	DragRef dropDrag;
+	CFIndex dropOffset;
+	CFArrayRef spelling;
+	CFMutableSetRef ignoredSpelling;
+	bool liveSpelling, checkSpelling, publishAccessibility;
+	PMPrintSession printSession;
+	PMPageFormat pageFormat;
+	PMPrintSettings printSettings;
 
 	// The layout
 	TextLine* lines;
@@ -121,8 +162,15 @@ typedef struct OpaqueTXNObject Object;
 
 static CharStyle g_defaultStyle;
 static bool g_hasDefaultStyle;
+static Object* g_objects;
 
 static void redraw(Object* o);
+static CFStringRef actionName(TXNActionKey action);
+static void recordAction(Object* o, TXNActionKey action, CFStringRef name);
+static void deleteTextObjectExtras(Object* o);
+static void updateSpelling(Object* o);
+bool _HIMLTESpellCheckingAvailable(void);
+CFArrayRef _HIMLTECopyMisspelledRanges(CFStringRef text);
 
 #pragma mark Styles
 
@@ -261,7 +309,12 @@ static void applyStyle(Object* o, CFRange range, const CharStyle* style)
 
 static Object* objectOf(TXNObject object)
 {
-	return object && object->magic == kObjectMagic ? object : NULL;
+	for (Object* live = g_objects; live; live = live->next)
+	{
+		if (live == object)
+			return live;
+	}
+	return NULL;
 }
 
 static void viewRect(Object* o, Rect* r)
@@ -613,6 +666,22 @@ static void clampScroll(Object* o)
 		o->scrollX = 0;
 }
 
+static void notifyScrollInfo(Object* o)
+{
+	if (!o->scrollInfo)
+		return;
+	Rect view;
+	viewRect(o, &view);
+	SInt32 x = o->scrollX, y = o->scrollY;
+	CGFloat width = o->wrap && !o->wrapWidth ? 0 : scrollableWidth(o) - (view.right - view.left);
+	CGFloat height = o->contentHeight + o->margins.topMargin + o->margins.bottomMargin - (view.bottom - view.top);
+	TXNScrollInfoUPP callback = o->scrollInfo;
+	SInt32 refCon = o->scrollInfoRefCon;
+
+	InvokeTXNScrollInfoUPP(x, fmax(0, width), kTXNHorizontal, refCon, callback);
+	InvokeTXNScrollInfoUPP(y, fmax(0, height), kTXNVertical, refCon, callback);
+}
+
 static void updateScrollBar(Object* o, ControlRef bar, CGFloat content, CGFloat view, CGFloat value)
 {
 	if (!bar)
@@ -636,28 +705,24 @@ static void syncScrollBars(Object* o)
 	updateScrollBar(o, o->hScroll, scrollableWidth(o), r.right - r.left, o->scrollX);
 }
 
-static void drawInPort(Object* o, CGrafPtr port)
+static void drawText(Object* o, CGContextRef context, const HIRect* clip, TXNDrawItems items)
 {
-	CGContextRef context = NULL;
-	Rect view, bounds;
-
-	if (!port || QDBeginCGContext(port, &context) != noErr || !context)
-		return;
 	layout(o);
+	Rect view;
 	viewRect(o, &view);
-	GetPortBounds(port, &bounds);
 	CGContextSaveGState(context);
-	// QuickDraw's coordinates: y down from the top left of the port rectangle
-	CGContextTranslateCTM(context, 0, bounds.bottom - bounds.top);
-	CGContextScaleCTM(context, 1, -1);
-
 	CGRect area = CGRectMake(view.left, view.top, view.right - view.left, view.bottom - view.top);
 
 	CGContextClipToRect(context, area);
-	CGContextSetRGBFillColor(context, o->background.red / 65535.0, o->background.green / 65535.0, o->background.blue / 65535.0, 1);
+	if (clip)
+		CGContextClipToRect(context, *clip);
+	if (o->viewBackground)
+		CGContextSetFillColorWithColor(context, o->viewBackground);
+	else
+		CGContextSetRGBFillColor(context, o->background.red / 65535.0, o->background.green / 65535.0, o->background.blue / 65535.0, 1);
 	CGContextFillRect(context, area);
 
-	bool showSelection = !o->selectionOff && o->selStart != o->selEnd &&
+	bool showSelection = (items & kTXNDrawItemTextAndSelectionMask) && !o->selectionOff && o->selStart != o->selEnd &&
 		(o->focused || !(o->options & kTXNDontDrawSelectionWhenInactiveMask));
 
 	for (CFIndex n = 0; o->layoutValid && n < o->nLines; n++)
@@ -680,6 +745,23 @@ static void drawInPort(Object* o, CGrafPtr port)
 				CGContextSetRGBFillColor(context, 0.82, 0.82, 0.82, 1);
 			CGContextFillRect(context, CGRectMake(x0, top, x1 - x0, line->height));
 		}
+		if (o->liveSpelling && o->spelling)
+		{
+			CGContextSetRGBFillColor(context, 0.8, 0, 0, 1);
+			for (CFIndex i = 0; i < CFArrayGetCount(o->spelling); i++)
+			{
+				CFRange range;
+				if (!AXValueGetValue(CFArrayGetValueAtIndex(o->spelling, i), kAXValueCFRangeType, &range))
+					continue;
+				CFIndex start = range.location > line->start ? range.location : line->start;
+				CFIndex end = range.location + range.length < line->end ? range.location + range.length : line->end;
+				if (start < end)
+				{
+					CGFloat x = left + o->xs[start] - o->xs[line->start];
+					CGContextFillRect(context, CGRectMake(x, top + line->ascent + 1, o->xs[end] - o->xs[start], 1));
+				}
+			}
+		}
 		if (line->end > line->start)
 		{
 			CTLineRef shown = copyLine(o, CFRangeMake(line->start, line->end - line->start));
@@ -693,7 +775,7 @@ static void drawInPort(Object* o, CGrafPtr port)
 			}
 		}
 	}
-	if (o->focused && o->caretOn && !o->selectionOff && !o->readOnly && o->selStart == o->selEnd && o->layoutValid)
+	if ((items & kTXNDrawItemTextAndSelectionMask) && o->focused && o->caretOn && !o->selectionOff && !o->readOnly && o->selStart == o->selEnd && o->layoutValid)
 	{
 		CFIndex n;
 		CGPoint p = caretPoint(o, o->selStart, &n);
@@ -701,20 +783,58 @@ static void drawInPort(Object* o, CGrafPtr port)
 		CGContextSetRGBFillColor(context, 0, 0, 0, 1);
 		CGContextFillRect(context, CGRectMake(p.x, p.y, 1, o->lines[n].height));
 	}
+	if (o->dropDrag && o->layoutValid)
+	{
+		CFIndex line;
+		CGPoint point = caretPoint(o, o->dropOffset, &line);
+		CGContextSetRGBFillColor(context, 0.15, 0.4, 0.8, 1);
+		CGContextFillRect(context, CGRectMake(point.x, point.y, 2, o->lines[line].height));
+	}
 	CGContextRestoreGState(context);
-	QDEndCGContext(port, &context);
-	if (o->vScroll)
-		Draw1Control(o->vScroll);
-	if (o->hScroll)
-		Draw1Control(o->hScroll);
+}
+
+static OSStatus drawInPort(Object* o, CGrafPtr port, const HIRect* clip, TXNDrawItems items)
+{
+	if (items & (kTXNDrawItemTextMask | kTXNDrawItemTextAndSelectionMask))
+	{
+		if (!port)
+			return paramErr;
+		CGContextRef context = NULL;
+		OSStatus status = QDBeginCGContext(port, &context);
+		if (status != noErr)
+			return status;
+		Rect bounds;
+		GetPortBounds(port, &bounds);
+		CGContextSaveGState(context);
+		CGContextTranslateCTM(context, 0, bounds.bottom - bounds.top);
+		CGContextScaleCTM(context, 1, -1);
+		drawText(o, context, clip, items);
+		CGContextRestoreGState(context);
+		QDEndCGContext(port, &context);
+	}
+	if (items & kTXNDrawItemScrollbarsMask)
+	{
+		if (o->vScroll)
+			Draw1Control(o->vScroll);
+		if (o->hScroll)
+			Draw1Control(o->hScroll);
+	}
+	return noErr;
 }
 
 static void redraw(Object* o)
 {
+	if (o->checkSpelling)
+		updateSpelling(o);
+	if (o->view)
+	{
+		HIViewSetNeedsDisplay(o->view, true);
+		return;
+	}
 	if (!o->port || (o->window && !IsWindowVisible(o->window)))
 		return;
 	syncScrollBars(o);
-	drawInPort(o, o->port);
+	drawInPort(o, o->port, NULL, kTXNDrawItemAllMask);
 }
 
 static void scrollToOffset(Object* o, CFIndex offset)
@@ -802,6 +922,8 @@ static void setFrame(Object* o, const Rect* frame)
 static void freeSnapshot(Snapshot* s)
 {
 	CFRelease(s->text);
+	if (s->actionName)
+		CFRelease(s->actionName);
 }
 
 static void clearHistory(History* history)
@@ -811,12 +933,14 @@ static void clearHistory(History* history)
 	history->count = 0;
 }
 
-static void pushSnapshot(Object* o, History* history, TXNActionKey action)
+static bool pushSnapshot(Object* o, History* history, TXNActionKey action, CFStringRef name)
 {
-	Snapshot s = { CFAttributedStringCreateCopy(NULL, o->text), o->selStart, o->selEnd, action };
+	Snapshot s = { CFAttributedStringCreateCopy(NULL, o->text), o->selStart, o->selEnd, action, NULL };
 
 	if (!s.text)
-		return;
+		return false;
+	if (name)
+		s.actionName = CFRetain(name);
 	if (history->count == kUndoLevels)
 	{
 		freeSnapshot(&history->items[0]);
@@ -824,12 +948,17 @@ static void pushSnapshot(Object* o, History* history, TXNActionKey action)
 		history->count--;
 	}
 	history->items[history->count++] = s;
+	return true;
 }
 
 // Called before a change the user can undo
 static void willChange(Object* o, TXNActionKey action)
 {
-	pushSnapshot(o, &o->undo, action);
+	if (!o->groupHasSnapshot)
+	{
+		bool saved = pushSnapshot(o, &o->undo, action, o->actionGroupName);
+		o->groupHasSnapshot = saved && o->actionGroupDepth != 0;
+	}
 	clearHistory(&o->redo);
 	o->typingAt = -1;
 }
@@ -838,6 +967,9 @@ static void didChange(Object* o)
 {
 	o->layoutValid = false;
 	o->changeCount++;
+	o->checkSpelling = o->liveSpelling;
+	if (o->publishAccessibility)
+		AXNotificationHIObjectNotify(CFSTR("AXValueChanged"), o->view ? (HIObjectRef) o->view : o->accessible, 0);
 }
 
 static void setSelection(Object* o, CFIndex start, CFIndex end)
@@ -848,6 +980,8 @@ static void setSelection(Object* o, CFIndex start, CFIndex end)
 	o->typingAt = -1;
 	o->goalX = -1;
 	o->caretOn = true;
+	if (o->publishAccessibility)
+		AXNotificationHIObjectNotify(CFSTR("AXSelectedTextChanged"), o->view ? (HIObjectRef) o->view : o->accessible, 0);
 }
 
 static void setWholeText(Object* o, CFAttributedStringRef text)
@@ -889,6 +1023,9 @@ static void editSelection(Object* o, CFStringRef string, TXNActionKey action)
 	CFStringRef filtered = copyFiltered(o, string);
 	CharStyle style = insertionStyle(o, o->selStart);
 	bool typing = action == kTXNTypingAction;
+	if (!filtered)
+		return;
+	recordAction(o, action, NULL);
 	CFIndex length = CFStringGetLength(filtered);
 
 	if (!typing || o->typingAt != o->selStart || o->selStart != o->selEnd)
@@ -1001,7 +1138,16 @@ static Object* newObject(TXNFrameOptions options)
 		free(o);
 		return NULL;
 	}
+	o->actions = CFDictionaryCreateMutable(NULL, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+	if (!o->actions)
+	{
+		CFRelease(o->text);
+		free(o);
+		return NULL;
+	}
 	o->magic = kObjectMagic;
+	o->next = g_objects;
+	g_objects = o;
 	o->options = options;
 	o->defaultStyle = g_hasDefaultStyle ? g_defaultStyle : builtinStyle();
 	o->readOnly = (options & kTXNReadOnlyMask) != 0;
@@ -1135,14 +1281,22 @@ void TXNDeleteObject(TXNObject iTXNObject)
 
 	if (!o)
 		return;
+	Object** link = &g_objects;
+	while (*link != o)
+		link = &(*link)->next;
+	*link = o->next;
+	deleteTextObjectExtras(o);
 	disposeScrollBars(o);
 	clearHistory(&o->undo);
 	clearHistory(&o->redo);
 	if (o->saved)
 		CFRelease(o->saved);
+	if (o->actionGroupName)
+		CFRelease(o->actionGroupName);
 	CFRelease(o->text);
 	free(o->lines);
 	free(o->xs);
+	free(o->fontDefaults);
 	o->magic = 0;
 	free(o);
 }
@@ -1207,6 +1361,7 @@ void TXNResizeFrame(TXNObject iTXNObject, UInt32 iWidth, UInt32 iHeight, TXNFram
 	frame.right = (short) (frame.left + iWidth);
 	frame.bottom = (short) (frame.top + iHeight);
 	o->wrapWidth = 0; // the call resizes the destination rectangle as well
+	o->hasDestination = false;
 	setFrame(o, &frame);
 }
 
@@ -1247,8 +1402,10 @@ void TXNSetRectBounds(TXNObject iTXNObject, const Rect* iViewRect, const TXNLong
 		o->frame = *iViewRect; // (the scroll bars are inside it, Multilingual Text Engine Reference)
 	if (iDestinationRect)
 	{
-		SInt32 width = iDestinationRect->right - iDestinationRect->left;
-		o->wrapWidth = width > 0 ? width : 0;
+		SInt64 width = (SInt64) iDestinationRect->right - iDestinationRect->left;
+		o->destination = *iDestinationRect;
+		o->hasDestination = true;
+		o->wrapWidth = width > INT32_MAX ? INT32_MAX : width > 0 ? width : 0;
 	}
 	o->layoutValid = false;
 	placeScrollBars(o);
@@ -1567,6 +1724,7 @@ static void scrollBarAction(ControlRef control, ControlPartCode part)
 	else
 		o->scrollX += delta;
 	redraw(o);
+	notifyScrollInfo(o);
 }
 
 static Boolean clickScrollBar(Object* o, Point where)
@@ -1736,7 +1894,7 @@ void TXNDraw(TXNObject iTXNObject, GWorldPtr iDrawPort)
 	if (!o)
 		return;
 	syncScrollBars(o);
-	drawInPort(o, iDrawPort ? (CGrafPtr) iDrawPort : o->port);
+	drawInPort(o, iDrawPort ? (CGrafPtr) iDrawPort : o->port, NULL, kTXNDrawItemAllMask);
 }
 
 void TXNUpdate(TXNObject iTXNObject)
@@ -1941,8 +2099,8 @@ static void restore(Object* o, History* from, History* to)
 		return;
 
 	Snapshot s = from->items[--from->count];
-
-	pushSnapshot(o, to, s.action);
+	recordAction(o, s.action, s.actionName);
+	pushSnapshot(o, to, s.action, s.actionName);
 	setWholeText(o, s.text);
 	didChange(o);
 	setSelection(o, s.selStart, s.selEnd);
@@ -1990,6 +2148,7 @@ OSStatus TXNClearUndo(TXNObject iTXNObject)
 	clearHistory(&o->undo);
 	clearHistory(&o->redo);
 	o->typingAt = -1;
+	o->groupHasSnapshot = false;
 	return noErr;
 }
 
@@ -2173,9 +2332,11 @@ OSStatus TXNSetTypeAttributes(TXNObject iTXNObject, ItemCount iAttrCount, const 
 	{
 		TXNTypeRunAttributes tag = iAttributes[0].tag;
 
-		willChange(o, tag == kTXNQDFontColorAttribute ? kTXNChangeFontColorAction :
+		TXNActionKey action = tag == kTXNQDFontColorAttribute ? kTXNChangeFontColorAction :
 			tag == kTXNQDFontSizeAttribute ? kTXNChangeFontSizeAction :
-			tag == kTXNQDFontStyleAttribute ? kTXNChangeStyleAction : kTXNChangeFontAction);
+			tag == kTXNQDFontStyleAttribute ? kTXNChangeStyleAction : kTXNChangeFontAction;
+		willChange(o, action);
+		recordAction(o, action, NULL);
 		for (CFIndex i = range.location; i < range.location + range.length;)
 		{
 			CFRange run;
@@ -2247,6 +2408,15 @@ OSStatus TXNSetBackground(TXNObject iTXNObject, const TXNBackground* iBackground
 
 	if (!o || !iBackgroundInfo || iBackgroundInfo->bgType != kTXNBackgroundTypeRGB)
 		return paramErr;
+	CGColorRef viewColor = o->view ? copyColor(&iBackgroundInfo->bg.color) : NULL;
+	if (o->view && !viewColor)
+		return memFullErr;
+	if (viewColor)
+	{
+		if (o->viewBackground)
+			CGColorRelease(o->viewBackground);
+		o->viewBackground = viewColor;
+	}
 	o->background = iBackgroundInfo->bg.color;
 	redraw(o);
 	return noErr;
@@ -2283,8 +2453,8 @@ static OSStatus findWithProc(Object* o, const TXNMatchTextRecord* match, TXNData
 
 	Boolean found = false;
 	TextEncoding encoding = type == kTXNUnicodeTextData ? kTextEncodingUnicodeDefault : kTextEncodingMacRoman;
-	OSStatus status = proc(match, type, options, CFDataGetBytePtr(data), encoding, range.location, CFDataGetLength(data),
-		oStart, oEnd, &found, (URefCon) refCon);
+	OSStatus status = InvokeTXNFindUPP(match, type, options, CFDataGetBytePtr(data), encoding,
+		range.location, CFDataGetLength(data), oStart, oEnd, &found, (URefCon) refCon, proc);
 
 	CFRelease(data);
 	if (status == noErr && !found)
@@ -2587,4 +2757,734 @@ OSStatus TXNDrawCFStringTextBox(CFStringRef iText, Rect* ioBox, ATSUStyle iStyle
 	return status;
 }
 
+TXNFindUPP NewTXNFindUPP(TXNFindProcPtr userRoutine)
+{
+	return userRoutine;
+}
+
+TXNActionNameMapperUPP NewTXNActionNameMapperUPP(TXNActionNameMapperProcPtr userRoutine)
+{
+	return userRoutine;
+}
+
+TXNContextualMenuSetupUPP NewTXNContextualMenuSetupUPP(TXNContextualMenuSetupProcPtr userRoutine)
+{
+	return userRoutine;
+}
+
+TXNScrollInfoUPP NewTXNScrollInfoUPP(TXNScrollInfoProcPtr userRoutine)
+{
+	return userRoutine;
+}
+
+TXNActionKeyMapperUPP NewTXNActionKeyMapperUPP(TXNActionKeyMapperProcPtr userRoutine)
+{
+	return userRoutine;
+}
+
+void DisposeTXNFindUPP(TXNFindUPP userUPP)
+{
+}
+
+void DisposeTXNActionNameMapperUPP(TXNActionNameMapperUPP userUPP)
+{
+}
+
+void DisposeTXNContextualMenuSetupUPP(TXNContextualMenuSetupUPP userUPP)
+{
+}
+
+void DisposeTXNScrollInfoUPP(TXNScrollInfoUPP userUPP)
+{
+}
+
+void DisposeTXNActionKeyMapperUPP(TXNActionKeyMapperUPP userUPP)
+{
+}
+
+OSStatus InvokeTXNFindUPP(const TXNMatchTextRecord* matchData, TXNDataType iDataType, TXNMatchOptions iMatchOptions,
+	const void* iSearchTextPtr, TextEncoding encoding, TXNOffset absStartOffset, ByteCount searchTextLength,
+	TXNOffset* oStartMatch, TXNOffset* oEndMatch, Boolean* ofound, UInt32 refCon, TXNFindUPP userUPP)
+{
+	if (!userUPP)
+		return paramErr;
+	return _MixedModeCallableProc(userUPP)(matchData, iDataType, iMatchOptions, iSearchTextPtr, encoding,
+		absStartOffset, searchTextLength, oStartMatch, oEndMatch, ofound, refCon);
+}
+
+CFStringRef InvokeTXNActionNameMapperUPP(CFStringRef actionName, UInt32 commandID, void* inUserData,
+	TXNActionNameMapperUPP userUPP)
+{
+	return userUPP ? _MixedModeCallableProc(userUPP)(actionName, commandID, inUserData) : NULL;
+}
+
+CFStringRef InvokeTXNActionKeyMapperUPP(TXNActionKey actionKey, UInt32 commandID, TXNActionKeyMapperUPP userUPP)
+{
+	return userUPP ? _MixedModeCallableProc(userUPP)(actionKey, commandID) : NULL;
+}
+
+void InvokeTXNContextualMenuSetupUPP(MenuRef iContextualMenu, TXNObject object, void* inUserData,
+	TXNContextualMenuSetupUPP userUPP)
+{
+	if (userUPP)
+		_MixedModeCallableProc(userUPP)(iContextualMenu, object, inUserData);
+}
+
+void InvokeTXNScrollInfoUPP(SInt32 iValue, SInt32 iMaximumValue, TXNScrollBarOrientation iScrollBarOrientation,
+	SInt32 iRefCon, TXNScrollInfoUPP userUPP)
+{
+	if (userUPP)
+		_MixedModeCallableProc(userUPP)(iValue, iMaximumValue, iScrollBarOrientation, iRefCon);
+}
+
+OSStatus TXNDrawObject(TXNObject iTXNObject, const HIRect* iClipRect, TXNDrawItems iDrawItems)
+{
+	Object* o = objectOf(iTXNObject);
+
+	if (!o)
+		return paramErr;
+	CGrafPtr port = o->port;
+	if (!port)
+		GetPort(&port);
+	syncScrollBars(o);
+	return drawInPort(o, port, iClipRect, iDrawItems);
+}
+
+OSStatus TXNBeginActionGroup(TXNObject iTXNObject, CFStringRef iActionGroupName)
+{
+	Object* o = objectOf(iTXNObject);
+
+	if (!o || (iActionGroupName && CFGetTypeID(iActionGroupName) != CFStringGetTypeID()) || o->actionGroupDepth == UINT_MAX)
+		return paramErr;
+	if (!o->actionGroupDepth)
+	{
+		o->actionGroupName = iActionGroupName ? CFStringCreateCopy(NULL, iActionGroupName) : NULL;
+		if (iActionGroupName && !o->actionGroupName)
+			return memFullErr;
+		o->typingAt = -1;
+	}
+	o->actionGroupDepth++;
+	return noErr;
+}
+
+OSStatus TXNEndActionGroup(TXNObject iTXNObject)
+{
+	Object* o = objectOf(iTXNObject);
+
+	if (!o || !o->actionGroupDepth)
+		return paramErr;
+	if (--o->actionGroupDepth == 0)
+	{
+		if (o->actionGroupName)
+			CFRelease(o->actionGroupName);
+		o->actionGroupName = NULL;
+		o->groupHasSnapshot = false;
+		o->typingAt = -1;
+	}
+	return noErr;
+}
+
+static CFStringRef actionName(TXNActionKey action)
+{
+	switch (action)
+	{
+		case kTXNTypingAction: return CFSTR("Typing");
+		case kTXNCutAction: return CFSTR("Cut");
+		case kTXNPasteAction: return CFSTR("Paste");
+		case kTXNClearAction: return CFSTR("Clear");
+		case kTXNChangeFontAction: return CFSTR("Change Font");
+		case kTXNChangeFontColorAction: return CFSTR("Change Color");
+		case kTXNChangeFontSizeAction: return CFSTR("Change Size");
+		case kTXNChangeStyleAction: return CFSTR("Change Style");
+		case kTXNAlignLeftAction: return CFSTR("Align Left");
+		case kTXNAlignCenterAction: return CFSTR("Align Center");
+		case kTXNAlignRightAction: return CFSTR("Align Right");
+		case kTXNDropAction: return CFSTR("Drop");
+		case kTXNMoveAction: return CFSTR("Move");
+		case kTXNFontFeatureAction: return CFSTR("Font Feature");
+		case kTXNFontVariationAction: return CFSTR("Font Variation");
+		default: return CFSTR("");
+	}
+}
+
+static Boolean canRestoreAction(Object* o, const History* history, UInt32 command, CFStringRef* outName)
+{
+	if (outName)
+		*outName = NULL;
+	if (!history || !history->count)
+		return false;
+	if (outName)
+	{
+		const Snapshot* snapshot = &history->items[history->count - 1];
+		// Retained: the application's mapper can clear the undo history
+		CFStringRef name = CFRetain(snapshot->actionName ? snapshot->actionName : actionName(snapshot->action));
+		CFStringRef mapped = InvokeTXNActionNameMapperUPP(name, command, o->actionNameData, o->actionNameMapper);
+
+		*outName = CFRetain(mapped ? mapped : name);
+		CFRelease(name);
+	}
+	return true;
+}
+
+Boolean TXNCanUndoAction(TXNObject iTXNObject, CFStringRef* oActionName)
+{
+	Object* o = objectOf(iTXNObject);
+	return canRestoreAction(o, o ? &o->undo : NULL, 'undo', oActionName);
+}
+
+Boolean TXNCanRedoAction(TXNObject iTXNObject, CFStringRef* oActionName)
+{
+	Object* o = objectOf(iTXNObject);
+	return canRestoreAction(o, o ? &o->redo : NULL, 'redo', oActionName);
+}
+
+OSStatus TXNSetActionNameMapper(TXNObject iTXNObject, TXNActionNameMapperUPP iStringForKeyProc, const void* iUserData)
+{
+	Object* o = objectOf(iTXNObject);
+
+	if (!o)
+		return paramErr;
+	o->actionNameMapper = iStringForKeyProc;
+	o->actionNameData = (void*) iUserData;
+	return noErr;
+}
+
+OSStatus TXNCountRunsInRange(TXNObject iTXNObject, TXNOffset iStartOffset, TXNOffset iEndOffset, ItemCount* oRunCount)
+{
+	Object* o = objectOf(iTXNObject);
+	CFRange range;
+
+	if (!o || !oRunCount)
+		return paramErr;
+	OSStatus status = rangeOf(o, iStartOffset, iEndOffset, &range);
+	if (status != noErr)
+		return status;
+
+	*oRunCount = 0;
+	for (CFIndex offset = range.location; offset < range.location + range.length;)
+	{
+		CFRange run;
+		styleAt(o, offset, &run);
+		offset = run.location + run.length;
+		(*oRunCount)++;
+	}
+	return noErr;
+}
+
+static OSStatus getRunAttribute(const CharStyle* style, TXNTypeAttributes* attribute)
+{
+	switch (attribute->tag)
+	{
+		case kTXNQDFontNameAttribute:
+			if (attribute->size < sizeof(Str255) || !attribute->data.dataPtr)
+				return paramErr;
+			GetFontName(style->family, attribute->data.dataPtr);
+			break;
+		case kTXNQDFontFamilyIDAttribute:
+			attribute->data.dataValue = style->family;
+			break;
+		case kTXNQDFontStyleAttribute:
+			attribute->data.dataValue = style->face;
+			break;
+		case kTXNQDFontSizeAttribute:
+			if (attribute->size != sizeof(SInt16) && attribute->size != sizeof(Fixed))
+				return paramErr;
+			attribute->data.dataValue = attribute->size == sizeof(SInt16) ? style->size >> 16 : style->size;
+			break;
+		case kTXNQDFontColorAttribute:
+			if (attribute->size < sizeof(style->color) || !attribute->data.dataPtr)
+				return paramErr;
+			memcpy(attribute->data.dataPtr, &style->color, sizeof(style->color));
+			break;
+		default:
+			return unimpErr;
+	}
+	return noErr;
+}
+
+OSStatus TXNGetIndexedRunInfoFromRange(TXNObject iTXNObject, ItemCount iIndex, TXNOffset iStartOffset,
+	TXNOffset iEndOffset, TXNOffset* oRunStartOffset, TXNOffset* oRunEndOffset, TXNDataType* oRunDataType,
+	ItemCount iTypeAttributeCount, TXNTypeAttributes* ioTypeAttributes)
+{
+	Object* o = objectOf(iTXNObject);
+	CFRange range;
+
+	if (!o || (iTypeAttributeCount && !ioTypeAttributes))
+		return paramErr;
+	OSStatus status = rangeOf(o, iStartOffset, iEndOffset, &range);
+	if (status != noErr)
+		return status;
+
+	// GUESS: index from zero and clip the reported run to the requested range.
+	CFIndex end = range.location + range.length;
+	for (CFIndex offset = range.location; offset < end;)
+	{
+		CFRange run;
+		CharStyle style = styleAt(o, offset, &run);
+		CFIndex next = run.location + run.length;
+
+		if (iIndex-- == 0)
+		{
+			for (ItemCount i = 0; i < iTypeAttributeCount; i++)
+			{
+				status = getRunAttribute(&style, &ioTypeAttributes[i]);
+				if (status != noErr)
+					return status;
+			}
+			if (oRunStartOffset)
+				*oRunStartOffset = offset;
+			if (oRunEndOffset)
+				*oRunEndOffset = next < end ? next : end;
+			if (oRunDataType)
+				*oRunDataType = kTXNUnicodeTextData;
+			return noErr;
+		}
+		offset = next;
+	}
+	return paramErr;
+}
+
+OSStatus TXNFlattenObjectToCFDataRef(TXNObject iTXNObject, TXNDataType iTXNDataType, CFDataRef* oDataRef)
+{
+	Object* o = objectOf(iTXNObject);
+
+	if (!o || !oDataRef)
+		return paramErr;
+	*oDataRef = NULL;
+	if (iTXNDataType != kTXNTextData && iTXNDataType != kTXNUnicodeTextData)
+		return unimpErr; // The text engine handles plain and Unicode text.
+	*oDataRef = copyEncoded(o, CFRangeMake(0, lengthOf(o)), iTXNDataType);
+	return *oDataRef ? noErr : memFullErr;
+}
+
+OSStatus TXNDrawUnicodeTextBox(const UniChar iText[], UniCharCount iLen, Rect* ioBox, ATSUStyle iStyle,
+	const TXNTextBoxOptionsData* iOptions)
+{
+	if ((!iText && iLen) || iLen > LONG_MAX)
+		return paramErr;
+	CFStringRef string = iLen ? CFStringCreateWithCharacters(NULL, iText, iLen) : CFRetain(CFSTR(""));
+	if (!string)
+		return memFullErr;
+	OSStatus status = TXNDrawCFStringTextBox(string, ioBox, iStyle, iOptions);
+	CFRelease(string);
+	return status;
+}
+
+static bool fitsQDRect(const HIRect* rect)
+{
+	return isfinite(rect->origin.x) && isfinite(rect->origin.y) && isfinite(rect->size.width) &&
+		isfinite(rect->size.height) && rect->origin.x >= INT16_MIN && rect->origin.y >= INT16_MIN &&
+		rect->size.width >= 0 && rect->size.height >= 0 &&
+		rect->origin.x + rect->size.width <= INT16_MAX && rect->origin.y + rect->size.height <= INT16_MAX;
+}
+
+void TXNSetHIRectBounds(TXNObject iTXNObject, const HIRect* iViewRect, const HIRect* iDestinationRect, Boolean iUpdate)
+{
+	if ((iViewRect && !fitsQDRect(iViewRect)) || (iDestinationRect && !fitsQDRect(iDestinationRect)))
+		return;
+	Rect view = iViewRect ? rectOfHIRect(iViewRect) : (Rect) { 0 };
+	Rect dest = iDestinationRect ? rectOfHIRect(iDestinationRect) : (Rect) { 0 };
+	TXNLongRect destination = { dest.top, dest.left, dest.bottom, dest.right };
+
+	TXNSetRectBounds(iTXNObject, iViewRect ? &view : NULL, iDestinationRect ? &destination : NULL, iUpdate);
+}
+
+static TXNLongRect textBounds(Object* o, Rect view)
+{
+	layout(o);
+	SInt32 left = view.left + o->margins.leftMargin;
+	SInt32 top = view.top + o->margins.topMargin;
+
+	return (TXNLongRect) { top, left, top + ceil(o->contentHeight), left + ceil(o->contentWidth) };
+}
+
+OSStatus TXNGetRectBounds(TXNObject iTXNObject, Rect* oViewRect, TXNLongRect* oDestinationRect, TXNLongRect* oTextRect)
+{
+	Object* o = objectOf(iTXNObject);
+
+	if (!o)
+		return paramErr;
+	Rect view;
+	viewRect(o, &view);
+	if (oViewRect)
+		*oViewRect = view;
+	if (oDestinationRect)
+		*oDestinationRect = o->hasDestination ? o->destination :
+			(TXNLongRect) { view.top, view.left, view.bottom, view.right };
+	if (oTextRect)
+		*oTextRect = textBounds(o, view);
+	return noErr;
+}
+
+OSStatus TXNGetHIRect(TXNObject iTXNObject, TXNRectKey iTXNRectKey, HIRect* oRectangle)
+{
+	Object* o = objectOf(iTXNObject);
+	Rect view;
+	TXNLongRect bounds;
+
+	if (!o || !oRectangle)
+		return paramErr;
+	viewRect(o, &view);
+	switch (iTXNRectKey)
+	{
+		case kTXNViewRectKey:
+			bounds = (TXNLongRect) { view.top, view.left, view.bottom, view.right };
+			break;
+		case kTXNDestinationRectKey:
+			TXNGetRectBounds(o, NULL, &bounds, NULL);
+			break;
+		case kTXNTextRectKey:
+			bounds = textBounds(o, view);
+			break;
+		case kTXNVerticalScrollBarRectKey:
+		case kTXNHorizontalScrollBarRectKey:
+		{
+			ControlRef bar = iTXNRectKey == kTXNVerticalScrollBarRectKey ? o->vScroll : o->hScroll;
+			*oRectangle = CGRectZero;
+			return bar ? HIViewGetFrame(bar, oRectangle) : noErr;
+		}
+		default:
+			return paramErr;
+	}
+	*oRectangle = CGRectMake(bounds.left, bounds.top, (CGFloat) bounds.right - bounds.left,
+		(CGFloat) bounds.bottom - bounds.top);
+	return noErr;
+}
+
+void TXNRecalcTextLayout(TXNObject iTXNObject)
+{
+	Object* o = objectOf(iTXNObject);
+	if (o)
+	{
+		o->layoutValid = false;
+		layout(o);
+	}
+}
+
+OSStatus TXNScroll(TXNObject iTXNObject, TXNScrollUnit iVerticalScrollUnit, TXNScrollUnit iHorizontalScrollUnit,
+	SInt32* ioVerticalDelta, SInt32* ioHorizontalDelta)
+{
+	Object* o = objectOf(iTXNObject);
+
+	if (!o || iVerticalScrollUnit > kTXNScrollUnitsInViewRects || iHorizontalScrollUnit > kTXNScrollUnitsInViewRects)
+		return paramErr;
+	if (ioHorizontalDelta && *ioHorizontalDelta && iHorizontalScrollUnit == kTXNScrollUnitsInLines)
+		return paramErr;
+	layout(o);
+	if (!o->layoutValid)
+		return memFullErr;
+	Rect view;
+	viewRect(o, &view);
+
+	CGFloat oldX = o->scrollX, oldY = o->scrollY;
+	if (ioHorizontalDelta)
+		o->scrollX += (CGFloat) *ioHorizontalDelta * (iHorizontalScrollUnit == kTXNScrollUnitsInViewRects ?
+			view.right - view.left : 1);
+	if (ioVerticalDelta)
+	{
+		if (iVerticalScrollUnit == kTXNScrollUnitsInLines && *ioVerticalDelta && o->nLines)
+		{
+			CFIndex line = 0;
+			while (line + 1 < o->nLines && o->lines[line + 1].top <= oldY)
+				line++;
+			SInt64 target = (SInt64) line + *ioVerticalDelta;
+			o->scrollY = target < 0 ? 0 : target >= o->nLines ? o->contentHeight : o->lines[target].top;
+		}
+		else
+			o->scrollY += (CGFloat) *ioVerticalDelta * (iVerticalScrollUnit == kTXNScrollUnitsInViewRects ?
+				view.bottom - view.top : 1);
+	}
+	clampScroll(o);
+	// GUESS: the result reports the actual distance in pixels after clipping.
+	if (ioVerticalDelta)
+		*ioVerticalDelta = o->scrollY - oldY;
+	if (ioHorizontalDelta)
+		*ioHorizontalDelta = o->scrollX - oldX;
+	redraw(o);
+	notifyScrollInfo(o);
+	return noErr;
+}
+
+void TXNRegisterScrollInfoProc(TXNObject iTXNObject, TXNScrollInfoUPP iTXNScrollInfoUPP, SInt32 iRefCon)
+{
+	Object* o = objectOf(iTXNObject);
+
+	if (o)
+	{
+		o->scrollInfo = iTXNScrollInfoUPP;
+		o->scrollInfoRefCon = iRefCon;
+		clampScroll(o);
+		notifyScrollInfo(o);
+	}
+}
+
+OSStatus TXNSetScrollbarState(TXNObject iTXNObject, TXNScrollBarState iActiveState)
+{
+	return TXNActivate(iTXNObject, 1, iActiveState);
+}
+
+OSStatus TXNHIPointToOffset(TXNObject iTXNObject, const HIPoint* iHIPoint, TXNOffset* oOffset)
+{
+	Object* o = objectOf(iTXNObject);
+
+	if (!o || !iHIPoint || !oOffset)
+		return paramErr;
+	*oOffset = offsetAt(o, iHIPoint->x, iHIPoint->y);
+	return noErr;
+}
+
+OSStatus TXNOffsetToHIPoint(TXNObject iTXNObject, TXNOffset iOffset, HIPoint* oHIPoint)
+{
+	Object* o = objectOf(iTXNObject);
+
+	if (!o || !oHIPoint || iOffset > (TXNOffset) lengthOf(o))
+		return paramErr;
+	*oHIPoint = caretPoint(o, iOffset, NULL);
+	return o->layoutValid ? noErr : memFullErr;
+}
+
+OSStatus TXNIsObjectAttachedToSpecificWindow(TXNObject iTXNObject, WindowRef iWindow, Boolean* oAttached)
+{
+	Object* o = objectOf(iTXNObject);
+
+	if (!o || !iWindow || !oAttached)
+		return paramErr;
+	*oAttached = o->window == iWindow;
+	return noErr;
+}
+
+OSStatus TXNSetFontDefaults(TXNObject iTXNObject, ItemCount iCount, const TXNMacOSPreferredFontDescription iFontDefaults[])
+{
+	Object* o = objectOf(iTXNObject);
+	if (!o || (iCount && !iFontDefaults) || iCount > SIZE_MAX / sizeof(*iFontDefaults))
+		return paramErr;
+	TXNMacOSPreferredFontDescription* copy = NULL;
+	CharStyle style = g_hasDefaultStyle ? g_defaultStyle : builtinStyle();
+	if (iCount)
+	{
+		copy = malloc(iCount * sizeof(*copy));
+		if (!copy)
+			return memFullErr;
+		memcpy(copy, iFontDefaults, iCount * sizeof(*copy));
+		const TXNMacOSPreferredFontDescription* font = &copy[0];
+		if (font->fontID <= INT16_MAX)
+			style.family = font->fontID;
+		if (font->pointSize > 0)
+			style.size = font->pointSize;
+		style.face = font->fontStyle;
+	}
+	free(o->fontDefaults);
+	o->fontDefaults = copy;
+	o->fontDefaultCount = iCount;
+	o->defaultStyle = style;
+	o->layoutValid = false;
+	redraw(o);
+	return noErr;
+}
+
+OSStatus TXNGetFontDefaults(TXNObject iTXNObject, ItemCount* ioCount, TXNMacOSPreferredFontDescription oFontDefaults[])
+{
+	Object* o = objectOf(iTXNObject);
+	if (!o || !ioCount)
+		return paramErr;
+
+	ItemCount capacity = *ioCount;
+	// GUESS: report the required count and leave an undersized buffer alone.
+	*ioCount = o->fontDefaultCount;
+	if (!oFontDefaults)
+		return noErr;
+	if (capacity < o->fontDefaultCount)
+		return paramErr;
+	if (o->fontDefaultCount)
+		memcpy(oFontDefaults, o->fontDefaults, o->fontDefaultCount * sizeof(*oFontDefaults));
+	return noErr;
+}
+
+struct OpaqueTXNFontMenuObject {
+	MenuRef menu;
+	MenuID id;
+};
+
+OSStatus TXNNewFontMenuObject(MenuRef iFontMenuHandle, SInt16 iMenuID, SInt16 iStartHierMenuID,
+	TXNFontMenuObject* oTXNFontMenuObject)
+{
+	if (!oTXNFontMenuObject)
+		return paramErr;
+	*oTXNFontMenuObject = NULL;
+	if (!iFontMenuHandle)
+		return paramErr;
+
+	TXNFontMenuObject object = calloc(1, sizeof(*object));
+	if (!object)
+		return memFullErr;
+	OSStatus status = RetainMenu(iFontMenuHandle);
+	if (status == noErr)
+	{
+		status = CreateStandardFontMenu(iFontMenuHandle, CountMenuItems(iFontMenuHandle), iStartHierMenuID, 0, NULL);
+		if (status != noErr)
+			ReleaseMenu(iFontMenuHandle);
+	}
+	if (status != noErr)
+	{
+		free(object);
+		return status;
+	}
+	object->menu = iFontMenuHandle;
+	object->id = iMenuID;
+	*oTXNFontMenuObject = object;
+	return noErr;
+}
+
+OSStatus TXNGetFontMenuHandle(TXNFontMenuObject iFontMenuObject, MenuRef* oFontMenuHandle)
+{
+	if (!iFontMenuObject || !oFontMenuHandle)
+		return paramErr;
+	*oFontMenuHandle = iFontMenuObject->menu;
+	return noErr;
+}
+
+OSStatus TXNDisposeFontMenuObject(TXNFontMenuObject iFontMenuObject)
+{
+	if (!iFontMenuObject)
+		return paramErr;
+	OSStatus status = ReleaseMenu(iFontMenuObject->menu);
+	free(iFontMenuObject);
+	return status;
+}
+
+OSStatus TXNDoFontMenuSelection(TXNObject iTXNObject, TXNFontMenuObject iTXNFontMenuObject, SInt16 iMenuID, SInt16 iMenuItem)
+{
+	if (!objectOf(iTXNObject) || !iTXNFontMenuObject || iMenuItem <= 0)
+		return paramErr;
+	MenuRef menu = iMenuID == iTXNFontMenuObject->id ? iTXNFontMenuObject->menu : GetMenuHandle(iMenuID);
+	if (!menu)
+		return paramErr;
+	SInt16 font = 0, style = 0;
+	OSStatus status = GetFontFamilyFromMenuSelection(menu, iMenuItem, &font, &style);
+	if (status != noErr)
+		return status;
+
+	const TXNTypeAttributes attributes[] = {
+		{ .tag = kTXNQDFontFamilyIDAttribute, .size = sizeof(font), .data.dataValue = font },
+		{ .tag = kTXNQDFontStyleAttribute, .size = sizeof(Style), .data.dataValue = style },
+	};
+	return TXNSetTypeAttributes(iTXNObject, sizeof(attributes) / sizeof(*attributes), attributes,
+		kTXNUseCurrentSelection, kTXNUseCurrentSelection);
+}
+
+OSStatus TXNPrepareFontMenu(TXNObject iTXNObject, TXNFontMenuObject iTXNFontMenuObject)
+{
+	if (!objectOf(iTXNObject) || !iTXNFontMenuObject)
+		return paramErr;
+	ItemCount hierMenus;
+	return UpdateStandardFontMenu(iTXNFontMenuObject->menu, &hierMenus);
+}
+
+OSStatus TXNCopyTypeIdentifiersForRange(TXNObject iTXNObject, TXNOffset iStartOffset, TXNOffset iEndOffset,
+	CFArrayRef* oTypeIdentifiersForRange)
+{
+	Object* o = objectOf(iTXNObject);
+	CFRange range;
+	if (!o || !oTypeIdentifiersForRange)
+		return paramErr;
+	*oTypeIdentifiersForRange = NULL;
+	OSStatus status = rangeOf(o, iStartOffset, iEndOffset, &range);
+	if (status != noErr)
+		return status;
+	const void* type = CFSTR("public.plain-text");
+	*oTypeIdentifiersForRange = CFArrayCreate(NULL, &type, range.length ? 1 : 0, &kCFTypeArrayCallBacks);
+	return *oTypeIdentifiersForRange ? noErr : memFullErr;
+}
+
+static bool isFileURL(CFURLRef url)
+{
+	if (!url || CFGetTypeID(url) != CFURLGetTypeID())
+		return false;
+	CFStringRef scheme = CFURLCopyScheme(url);
+	bool file = scheme && CFEqual(scheme, CFSTR("file"));
+	if (scheme)
+		CFRelease(scheme);
+	return file;
+}
+
+OSStatus TXNWriteRangeToCFURL(TXNObject iTXNObject, TXNOffset iStartOffset, TXNOffset iEndOffset,
+	CFDictionaryRef iDataOptions, CFDictionaryRef iDocumentAttributes, CFURLRef iFileURL)
+{
+	Object* o = objectOf(iTXNObject);
+	CFRange range;
+	if (!o || !isFileURL(iFileURL) ||
+		(iDataOptions && CFGetTypeID(iDataOptions) != CFDictionaryGetTypeID()) ||
+		(iDocumentAttributes && CFGetTypeID(iDocumentAttributes) != CFDictionaryGetTypeID()))
+		return paramErr;
+	if ((iDataOptions && CFDictionaryGetCount(iDataOptions)) ||
+		(iDocumentAttributes && CFDictionaryGetCount(iDocumentAttributes)))
+		return unimpErr; // Text output currently has no document attributes.
+	OSStatus status = rangeOf(o, iStartOffset, iEndOffset, &range);
+	if (status != noErr)
+		return status;
+
+	CFStringRef string = CFStringCreateWithSubstring(NULL, CFAttributedStringGetString(o->text), range);
+	if (!string)
+		return memFullErr;
+	// GUESS: write unadorned Unicode text as UTF-8 when there is no format request.
+	CFDataRef bytes = CFStringCreateExternalRepresentation(NULL, string, kCFStringEncodingUTF8, 0);
+	CFRelease(string);
+	if (!bytes)
+		return memFullErr;
+
+	SInt32 error = 0;
+	Boolean written = CFURLWriteDataAndPropertiesToResource(iFileURL, bytes, NULL, &error);
+	CFRelease(bytes);
+	return written ? noErr : error ? error : ioErr;
+}
+
+OSStatus TXNReadFromCFURL(TXNObject iTXNObject, TXNOffset iStartOffset, TXNOffset iEndOffset,
+	CFDictionaryRef iDataOptions, CFURLRef iFileURL, CFDictionaryRef* oDocumentAttributes)
+{
+	Object* o = objectOf(iTXNObject);
+	CFRange range;
+	if (oDocumentAttributes)
+		*oDocumentAttributes = NULL;
+	if (!o || !isFileURL(iFileURL) || (iDataOptions && CFGetTypeID(iDataOptions) != CFDictionaryGetTypeID()))
+		return paramErr;
+	if (iDataOptions && CFDictionaryGetCount(iDataOptions))
+		return unimpErr;
+	OSStatus status = rangeOf(o, iStartOffset, iEndOffset, &range);
+	if (status != noErr)
+		return status;
+
+	SInt32 error = 0;
+	CFDataRef bytes = NULL;
+	if (!CFURLCreateDataAndPropertiesFromResource(NULL, iFileURL, &bytes, NULL, NULL, &error))
+		return error ? error : ioErr;
+	if (!bytes)
+		return ioErr;
+
+	const UInt8* raw = CFDataGetBytePtr(bytes);
+	CFIndex length = CFDataGetLength(bytes);
+	if (length >= 5 && memcmp(raw, "{\\rtf", 5) == 0)
+	{
+		CFRelease(bytes);
+		return unimpErr; // Rich text needs a document importer.
+	}
+	CFStringEncoding encoding = kCFStringEncodingUTF8;
+	if (length >= 2 && ((raw[0] == 0xFE && raw[1] == 0xFF) || (raw[0] == 0xFF && raw[1] == 0xFE)))
+		encoding = kCFStringEncodingUnicode;
+	CFStringRef string = CFStringCreateFromExternalRepresentation(NULL, bytes, encoding);
+	if (!string && encoding == kCFStringEncodingUTF8)
+		string = CFStringCreateFromExternalRepresentation(NULL, bytes, kCFStringEncodingMacRoman);
+	CFRelease(bytes);
+	if (!string)
+		return paramErr;
+	programReplace(o, range, string, iStartOffset == kTXNUseCurrentSelection || iEndOffset == kTXNUseCurrentSelection);
+	CFRelease(string);
+	return noErr;
+}
+
+OSStatus TXNSetDataFromCFURLRef(TXNObject iTXNObject, CFURLRef iURL, TXNOffset iStartOffset, TXNOffset iEndOffset)
+{
+	return TXNReadFromCFURL(iTXNObject, iStartOffset, iEndOffset, NULL, iURL, NULL);
+}
+
+#include "MacTextEditorExtras.inc"
 #endif // !__LP64__

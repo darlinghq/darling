@@ -99,16 +99,31 @@ extension URLRepresentableEntity {
     public var urlRepresentationParameter: String? { id.entityIdentifierString }
 }
 
-/// The URL of an intent.
-// Nothing in Darling uses it yet, so the text is not kept. Key paths to parameters are not here: the signature is not
-// known.
+/// The URL of an intent, with key paths where parameter values go.
+// Nothing in Darling materializes the URL yet, so the template parts are not kept.
 @available(macOS 15.0, iOS 18.0, watchOS 11.0, tvOS 18.0, *)
-public struct IntentURLRepresentation<Intent>: ExpressibleByStringLiteral, Sendable where Intent: AppIntent {
+public struct IntentURLRepresentation<Intent>: ExpressibleByStringInterpolation, Sendable where Intent: AppIntent {
+    /// Collects the parts of an intent URL template.
+    public struct StringInterpolation: StringInterpolationProtocol {
+        /// Starts without parts.
+        public init(literalCapacity: Int, interpolationCount: Int) {}
+
+        /// Adds literal URL text.
+        public mutating func appendLiteral(_ literal: String) {}
+
+        /// Adds the value of an intent parameter.
+        public mutating func appendInterpolation<Value, Path>(_ keyPath: Path)
+            where Value: _IntentValue, Value: Sendable, Path: KeyPath<Intent, IntentParameter<Value>> {}
+    }
+
     /// A URL that is always the same.
     public init(_ value: String) {}
 
     /// A URL that is always the same.
     public init(stringLiteral value: String) {}
+
+    /// A URL interpolated with intent parameters.
+    public init(stringInterpolation: StringInterpolation) {}
 
     init() {}
 }
@@ -121,6 +136,12 @@ public protocol URLRepresentableIntent: AppIntent {
 
     /// The intent's URL.
     static var urlRepresentation: URLRepresentation { get }
+}
+
+@available(macOS 15.0, iOS 18.0, watchOS 11.0, tvOS 18.0, *)
+extension URLRepresentableIntent {
+    /// Fails. Darling cannot open a URL-representable intent yet.
+    public func perform() async throws -> Never { throw AppIntentError(kind: .unsupportedOnDevice) }
 }
 
 @available(macOS 15.0, iOS 18.0, watchOS 11.0, tvOS 18.0, *)

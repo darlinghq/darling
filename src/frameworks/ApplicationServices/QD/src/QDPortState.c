@@ -150,6 +150,12 @@ short GetPortChExtra(CGrafPtr port)
 	return p ? (p->grafPortLayout ? p->chExtraState : p->chExtra) : 0;
 }
 
+Fixed GetPortSpExtra(CGrafPtr port)
+{
+	struct QDPort *p = live(port);
+	return p ? p->spExtra : 0;
+}
+
 void SetPortTextFont(CGrafPtr port, short txFont)
 {
 	struct QDPort *p = live(port);
@@ -294,13 +300,13 @@ Boolean IsPortOffscreen(CGrafPtr port)
 Boolean IsPortRegionBeingDefined(CGrafPtr port)
 {
 	struct QDPort *p = live(port);
-	return p != NULL && p->rgnDef != NULL;
+	return p != NULL && p->rgnSave != NULL;
 }
 
 Boolean IsPortPolyBeingDefined(CGrafPtr port)
 {
 	struct QDPort *p = live(port);
-	return p != NULL && p->polyDef != NULL;
+	return p != NULL && p->polySave != NULL;
 }
 
 // The pen visibility is the level HidePen and ShowPen keep: the pen draws when it is zero or more
@@ -395,6 +401,35 @@ OSStatus QDSetDirtyRegion(CGrafPtr port, RgnHandle rgn)
 		return memFullErr;
 	CopyRgn(rgn, p->dirtyRgn);
 	return noErr;
+}
+
+OSStatus QDAddRegionToDirtyRegion(CGrafPtr inPort, RgnHandle inRegion)
+{
+	struct QDPort *p = live(inPort);
+	if (!p || !p->isWindowPort || !inRegion)
+		return paramErr;
+	RgnHandle dirty = p->dirtyRgn ? p->dirtyRgn : NewRgn();
+	if (!dirty)
+		return memFullErr;
+	OSStatus status = QDUnionRegionForPort(dirty, inRegion, dirty);
+	if (status == noErr)
+		p->dirtyRgn = dirty;
+	else if (!p->dirtyRgn)
+		DisposeRgn(dirty);
+	return status;
+}
+
+OSStatus QDAddRectToDirtyRegion(CGrafPtr inPort, const Rect *inBounds)
+{
+	if (!QDIsPortBuffered(inPort) || !inBounds)
+		return paramErr;
+	RgnHandle region = NewRgn();
+	if (!region)
+		return memFullErr;
+	RectRgn(region, inBounds);
+	OSStatus status = QDAddRegionToDirtyRegion(inPort, region);
+	DisposeRgn(region);
+	return status;
 }
 
 // Tells QuickDraw that the port's pixels were changed by other means than QuickDraw calls: all of them count as

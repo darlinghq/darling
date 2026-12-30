@@ -245,7 +245,7 @@ uint8_t classic_IsDialogEvent(const void *event)
 		return IsDialogEvent(event);
 	window = event_dialog(event, copy);
 	if (!adopt_dialog(window, NULL, NULL))
-		return IsDialogEvent(event);
+		return IsDialogEvent(copy);  /* a dialog of Darling's, perhaps in the program's storage */
 	res = IsDialogEvent(copy);
 	release_dialog(window);
 	return res;
@@ -255,16 +255,18 @@ uint8_t classic_DialogSelect(const void *event, void *dialog, void *hit)
 {
 	uint8_t copy[EVENT_SIZE], res;
 	void *window;
+	bool adopted;
 
 	if (event == NULL || classic_windows_env() == NULL)
 		return DialogSelect(event, dialog, hit);
 	window = event_dialog(event, copy);
-	if (!adopt_dialog(window, NULL, NULL))
-		return DialogSelect(event, dialog, hit);
+	adopted = adopt_dialog(window, NULL, NULL);
 	res = DialogSelect(copy, dialog, hit);
-	release_dialog(window);
-	if (res && dialog != NULL)
-		classic_put32(dialog, cg_guest(classic_windows_env(), classic_alias_storage(window)));
+	if (adopted)
+		release_dialog(window);
+	/* the dialog as the program knows it */
+	if (res && dialog != NULL && (window = (void *)(uintptr_t)classic_get32(dialog)) != NULL)
+		classic_put32(dialog, cg_guest(classic_windows_env(), classic_window_guest(window)));
 	return res;
 }
 
