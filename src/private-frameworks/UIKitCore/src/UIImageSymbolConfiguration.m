@@ -388,7 +388,7 @@ static UIImage *symbolImage(NSString *name, UIImageConfiguration *configuration,
 	return [self imageWithTintColor:color renderingMode:UIImageRenderingModeAlwaysOriginal];
 }
 
-/* Private; returns an original-mode image tinted to color (unmeasured on macOS;
+/* GUESS: private; tinted to color in original mode, a nil color gives an untinted copy (unmeasured on macOS;
  * test: tests/src/uikit_image_flat_color.m). */
 - (UIImage *)_flatImageWithColor:(UIColor *)color
 {
