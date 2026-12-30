@@ -2704,6 +2704,29 @@ if (TARGET CallHistory AND DARLING_ARCHS_64BIT)
 	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
 		add_dependencies(private_stub_callhistory_${arch} CallHistory)
 	endforeach()
+	if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftFoundation)
+		set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+		set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+		add_darling_swift_object(callhistory_swift_test
+			SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/callhistory_swift.swift"
+			MODULES Foundation
+			SUBDIR_MODULES CallHistory/CallHistory
+			FLAGS -Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap
+				-Xcc "-fmodule-map-file=${CMAKE_SOURCE_DIR}/src/private-frameworks/CallHistory/swift/shims/module.modulemap"
+				-Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols)
+		foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+			set(target callhistory_swift_${arch})
+			add_darling_executable(${target} ARCHS ${arch} SOURCES ${callhistory_swift_test_OBJECT})
+			set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C)
+			set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
+				" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+			add_dependencies(${target} CallHistory swiftFoundation)
+			target_link_libraries(${target} CallHistory Foundation CoreFoundation objc
+				"${swift_dir}/libswiftCore.dylib" "$<TARGET_FILE:swiftFoundation>")
+			add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+			set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+		endforeach()
+	endif()
 endif()
 
 # Names and texts of ScreenReaderCore
