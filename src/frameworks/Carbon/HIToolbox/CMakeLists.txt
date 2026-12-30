@@ -107,7 +107,6 @@ add_framework(HIToolbox
 		ATS
 		HIServices
 		PrintCore
-		Print
 		CoreServices
 		QD
 		OpenGL
@@ -163,7 +162,7 @@ if (DARLING_PPC)
 		COMPATIBILITY_VERSION ${DYLIB_COMPAT_VERSION}
 		CURRENT_VERSION ${DYLIB_CURRENT_VERSION}
 		LIBRARIES system objc cxx CoreFoundation Foundation CoreGraphics CoreText HIServices CarbonCore LaunchServices AE
-			ATS QD OpenGL PrintCore Print
+			ATS QD OpenGL PrintCore
 		STATIC_LIBGCC)
 	add_dependencies(HIToolbox_ppc hitoolbox_ppc_mirror_target cf_ppc_mirror foundation_ppc_mirror_target
 		coregraphics_ppc_mirror_target onyx2d_ppc_mirror_target)

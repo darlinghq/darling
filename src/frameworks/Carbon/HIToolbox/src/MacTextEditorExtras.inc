@@ -316,6 +316,15 @@ Boolean TXNGetSpellCheckAsYouType(TXNObject iTXNObject)
 	return o && o->liveSpelling;
 }
 
+// The print dialogs are in Print.framework, which lies above this one (it draws them with HIToolbox): it is
+// loaded when a dialog is asked for, not linked.
+static void* printDialog(const char* name)
+{
+	void* print = dlopen("/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/Print.framework/Versions/A/Print",
+		RTLD_LAZY);
+	return print ? dlsym(print, name) : NULL;
+}
+
 static OSStatus openTextPrintSession(Object* o)
 {
 	if (o->printSession)
@@ -363,7 +372,8 @@ OSStatus TXNPageSetup(TXNObject iTXNObject)
 	PMRetain(session);
 	PMRetain(format);
 	Boolean accepted = false;
-	status = PMSessionPageSetupDialog(session, format, &accepted);
+	__typeof__(PMSessionPageSetupDialog)* dialog = printDialog("PMSessionPageSetupDialog");
+	status = dialog ? dialog(session, format, &accepted) : unimpErr;
 	PMRelease(format);
 	PMRelease(session);
 	return status == noErr && !accepted ? userCanceledErr : status;
@@ -428,7 +438,10 @@ OSStatus TXNPrint(TXNObject iTXNObject)
 	}
 	Boolean accepted = false;
 	if (status == noErr)
-		status = PMSessionPrintDialog(session, settings, format, &accepted);
+	{
+		__typeof__(PMSessionPrintDialog)* dialog = printDialog("PMSessionPrintDialog");
+		status = dialog ? dialog(session, settings, format, &accepted) : unimpErr;
+	}
 	if (status == noErr && !accepted)
 		status = userCanceledErr;
 	UInt32 first, last;

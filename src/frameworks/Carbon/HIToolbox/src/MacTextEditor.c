@@ -35,6 +35,7 @@
 #include <AE/AEDataModel.h>
 #include <HIServices/AXValue.h>
 #include <Print/PMApplication.h>
+#include <dlfcn.h>
 #include <pthread.h>
 #include "HIViewPrivate.h"
 #include "HIObjectInternal.h"
