@@ -499,13 +499,84 @@ static OSErr fileRefFromData(DescType type, const void* data, Size size, FSRef* 
 	return found ? noErr : errAECoercionFail;
 }
 
-// The forms name the same file, so one coerces to another by way of an FSRef, as long as the file exists
+#ifndef __LP64__
+// QUIRK: a file that is not there still has a file specification if its folder is there, and that specification coerces
+// back to a file URL; it has no FSRef and no alias. Black-box observation on macOS 10.14.4 (i386, with Carbon loaded):
+// typeFileURL to typeFSS and back succeed for a missing file, to typeFSRef and typeAlias fail with errAECoercionFail.
+// Test: test_file_coercions in tests/src/ae_descriptors.c
+static OSErr missingFileSpecFromURL(const void* data, Size size, AEDesc* result)
+{
+	CFURLRef url = CFURLCreateWithBytes(kCFAllocatorDefault, data, size, kCFStringEncodingUTF8, NULL);
+	if (url == NULL)
+		return errAECoercionFail;
+	CFURLRef folder = CFURLCreateCopyDeletingLastPathComponent(kCFAllocatorDefault, url);
+	CFStringRef leaf = CFURLCopyLastPathComponent(url);
+	OSErr err = errAECoercionFail;
+	FSRef ref;
+	FSCatalogInfo info;
+	Str255 name;
+
+	if (folder != NULL && leaf != NULL && CFURLGetFSRef(folder, &ref)
+			&& FSGetCatalogInfo(&ref, kFSCatInfoVolume | kFSCatInfoNodeID, &info, NULL, NULL, NULL) == noErr
+			&& CFStringGetPascalString(leaf, name, sizeof(name), kCFStringEncodingMacRoman)) {
+		for (int i = 1; i <= name[0]; i++)
+			if (name[i] == ':')
+				name[i] = '/';
+		FSSpec spec;
+		OSErr made = FSMakeFSSpec(info.volume, info.nodeID, name, &spec);
+		if (made == noErr || made == fnfErr)
+			err = AECreateDesc(typeFSS, &spec, sizeof(spec), result);
+	}
+	if (folder != NULL)
+		CFRelease(folder);
+	if (leaf != NULL)
+		CFRelease(leaf);
+	CFRelease(url);
+	return err;
+}
+
+static CFURLRef createURLOfMissingFileSpec(const FSSpec* spec)
+{
+	// a specification without a name is its folder
+	FSSpec folderSpec = *spec;
+	folderSpec.name[0] = 0;
+	FSRef ref;
+	if (spec->name[0] == 0 || spec->name[0] >= sizeof(spec->name) || FSpMakeFSRef(&folderSpec, &ref) != noErr)
+		return NULL;
+
+	CFURLRef folder = CFURLCreateFromFSRef(kCFAllocatorDefault, &ref);
+	UInt8 bytes[256];
+	for (int i = 0; i < spec->name[0]; i++)
+		bytes[i] = spec->name[i + 1] == '/' ? ':' : spec->name[i + 1];
+	CFStringRef leaf = CFStringCreateWithBytes(kCFAllocatorDefault, bytes, spec->name[0], kCFStringEncodingMacRoman, false);
+	CFURLRef url = folder != NULL && leaf != NULL
+		? CFURLCreateCopyAppendingPathComponent(kCFAllocatorDefault, folder, leaf, false) : NULL;
+	if (folder != NULL)
+		CFRelease(folder);
+	if (leaf != NULL)
+		CFRelease(leaf);
+	return url;
+}
+#endif
+
+// The forms name the same file, so one coerces to another by way of an FSRef, as long as the file exists.
+// GUESS: macOS offers these coercions only in a process that has loaded Carbon (observed on 10.14.4); here the Apple
+// Event Manager always does.
 static OSErr coerceFile(DescType fromType, const void* data, Size size, DescType toType, AEDesc* result)
 {
 	FSRef ref;
+	CFURLRef url = NULL;
 	OSErr err = fileRefFromData(fromType, data, size, &ref);
-	if (err != noErr)
-		return err;
+	if (err != noErr) {
+#ifndef __LP64__
+		if (fromType == typeFileURL && toType == typeFSS)
+			return missingFileSpecFromURL(data, size, result);
+		if (fromType == typeFSS && toType == typeFileURL && size == sizeof(FSSpec))
+			url = createURLOfMissingFileSpec((const FSSpec*) data);
+#endif
+		if (url == NULL)
+			return err;
+	}
 
 	if (toType == typeFSRef)
 		return AECreateDesc(typeFSRef, &ref, sizeof(ref), result);
@@ -527,7 +598,8 @@ static OSErr coerceFile(DescType fromType, const void* data, Size size, DescType
 		return err;
 	}
 
-	CFURLRef url = CFURLCreateFromFSRef(kCFAllocatorDefault, &ref);
+	if (url == NULL)
+		url = CFURLCreateFromFSRef(kCFAllocatorDefault, &ref);
 	if (url == NULL)
 		return errAECoercionFail;
 	CFStringRef string = CFURLGetString(url);

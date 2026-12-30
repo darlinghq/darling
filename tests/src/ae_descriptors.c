@@ -316,6 +316,22 @@ static void test_file_coercions(void)
 	CHECK_ERR(AECreateDesc(typeFileURL, missing, strlen(missing), &desc), noErr);
 	CHECK_ERR(AECoerceDesc(&desc, typeFSRef, &out), errAECoercionFail);
 	AEDisposeDesc(&desc);
+
+	// QUIRK: a missing file in a folder that is there has a file specification, but no FSRef and no alias
+	const char absent[] = "file:///usr/bin/nosuchfile";
+	CHECK_ERR(AECreateDesc(typeFileURL, absent, strlen(absent), &desc), noErr);
+	CHECK_ERR(AECoerceDesc(&desc, typeFSRef, &out), errAECoercionFail);
+	CHECK_ERR(AECoerceDesc(&desc, typeAlias, &out), errAECoercionFail);
+#ifndef __LP64__
+	CHECK_ERR(AECoerceDesc(&desc, typeFSS, &out), noErr);
+	CHECK_ERR(AECoerceDesc(&out, typeFileURL, &again), noErr);
+	char path[256] = { 0 };
+	CHECK(AEGetDescData(&again, path, sizeof(path) - 1) == noErr);
+	CHECK(strstr(path, "/usr/bin/nosuchfile") != NULL);
+	AEDisposeDesc(&again);
+	AEDisposeDesc(&out);
+#endif
+	AEDisposeDesc(&desc);
 }
 
 static void test_print(void)
