@@ -50,8 +50,8 @@ static const char *const frameworks[][3] = {
 		"kDGOperationIdentifier_Levels kDGOperationIdentifier_NoiseReduction kDGOperationIdentifier_ProEdgeSharpen "
 		"kDGOperationIdentifier_RawDecode kDGOperationIdentifier_RedEye kDGOperationIdentifier_SelectiveColor "
 		"PANonLocalizedErrorKey DGZeroRect kDGFormatI8 kDGAttributeMax kDGAttributeMin kDGAttributeSliderMax "
-		"kDGAttributeSliderMin CGPointOffset CGRectScale CGVectorScale DGIntersectionRect DG_RGBToTempTint "
-		"DGUnionRect DG_XYToTempTint_dng roundDGCurvePoint " },
+		"kDGAttributeSliderMin CGPointOffset CGRectScale CGVectorScale DG_RGBToTempTint "
+		"DG_XYToTempTint_dng roundDGCurvePoint " },
 	{ "/System/Library/PrivateFrameworks/PhotosImagingFoundation.framework/PhotosImagingFoundation",
 		"IPAColorProfile:NSObject IPAEditOperation:NSObject IPAImageSizePolicy:NSObject ",
 		"IPALivePhotoAdjustment_AutoLoop_Flavor_AutoLoop IPALivePhotoAdjustment_AutoLoop_Flavor_LongExposure "
@@ -197,6 +197,29 @@ static void testTexts(void)
 		{ "kDGOperationWhiteBalance_WarmTint", "warmTint" },
 		{ "kDGRedEyeInputSizeKey", "inputSize" },
 		{ "PAImagingErrorDomain", "PAImagingErrorDomain" },
+		{ "PAAutoCalculator_Identifier_LevelsRGB", "rgb" },
+		{ "PAAutoCalculator_Identifier_LevelsLuminance", "luminance" },
+		{ "PAAutoCalculator_Identifier_Default", "brick-auto" },
+		{ "PAAutoCalculator_Identifier_CurvesSeparateChannels", "separate-channels" },
+		{ "PAAutoCalculator_Identifier_CurvesGrayscale_v2", "gray-v2" },
+		{ "IPAVideoLogComponent", "imaging.video" },
+		{ "IPAUnknownAdjustmentFormat", "com.apple.unknown" },
+		{ "IPAPhotoAdjustment_PosterFrame_Identifier", "VideoPosterFrame" },
+		{ "IPADestructiveVideoAdjustmentFormat", "com.apple.opaque" },
+		{ "IPAAdjustmentOriginator_Unknown", "com.apple.unknown" },
+		{ "IPAAdjustmentOriginator_OSX_Photos", "com.apple.photos" },
+		{ "IPAAdjustmentOriginator_OSX_Legacy", "com.apple.OSX.legacy" },
+		{ "IPAAdjustmentOriginator_iOS_Photos", "com.apple.mobileslideshow" },
+		{ "IPAAdjustmentOriginator_iOS_Camera", "com.apple.camera" },
+		{ "PANonLocalizedErrorKey", "English Error String - Not Localized" },
+		{ "kDGOperationIdentifier_SelectiveColor", "RKSelectiveColorOperation" },
+		{ "kDGOperationIdentifier_RedEye", "RKRedEyeOperation" },
+		{ "kDGOperationIdentifier_RawDecode", "RKRawDecodeOperation" },
+		{ "kDGOperationIdentifier_ProEdgeSharpen", "RKProSharpenOperation" },
+		{ "kDGOperationIdentifier_NoiseReduction", "RKNoiseReductionOperation" },
+		{ "kDGOperationIdentifier_Levels", "RKLevelsOperation" },
+		{ "kDGOperationIdentifier_Curves", "RKCurvesOperation" },
+		{ "kDGOperationIdentifier_Color", "RKColorOperation" },
 		{ "IPALivePhotoAdjustment_AutoLoop_Flavor_AutoLoop", "AutoLoop" },
 		{ "IPALivePhotoAdjustment_AutoLoop_Flavor_LongExposure", "LongExposure" },
 		{ "IPALivePhotoAdjustment_AutoLoop_Flavor_Mirror", "Mirror" },
@@ -340,13 +363,13 @@ static void testRectangles(void)
 	RECT(PARectRescaleRelativeXY, (CGRect, CGPoint, CGPoint), (start, P(-1, 0), P(1, 1)), 210, 70, -100, 0);
 	RECT(PARectResizeByMovingRelativePoint, (CGRect, CGPoint, CGPoint, CGPoint), (start, P(1, 1), P(20, 10), P(5, 6)), 35, 32, 95, 48);
 	RECT(PARectResizeByMovingRelativePoint, (CGRect, CGPoint, CGPoint, CGPoint), (start, P(1.5, 1), P(20, 10), P(5, 6)), 38.5714, 32, 94.2857, 48);
-	RECT(PARectResizeToFitInRect, (CGRect, CGRect, CGPoint), (start, big, P(0.25, 0.5)), 5, 15, 120, 60);
-	RECT(PARectResizeToFitInRect, (CGRect, CGRect, CGPoint), (start, corner, P(0, 0)), 10, 20, 50, 25);
-	RECT(PARectResizeToFitInRect, (CGRect, CGRect, CGPoint), (start, corner, P(0.5, 0.5)), 60, 45, 0, 0);
+	RECT(PARectResizeToFitInRect, (CGRect, CGPoint, CGRect), (start, P(0.25, 0.5), big), 5, 15, 120, 60);
+	RECT(PARectResizeToFitInRect, (CGRect, CGPoint, CGRect), (start, P(0, 0), corner), 10, 20, 50, 25);
+	RECT(PARectResizeToFitInRect, (CGRect, CGPoint, CGRect), (start, P(0.5, 0.5), corner), 60, 45, 0, 0);
 	RECT(PFRectFromPoints, (CGPoint, CGPoint), (P(1, 4), P(3, 2)), 1, 2, 2, 2);
-	POINT(PFRectContainPoint, (CGRect, CGPoint), (start, P(50, 40)), 50, 40);
-	POINT(PFRectContainPoint, (CGRect, CGPoint), (start, P(0, 0)), 10, 20);
-	POINT(PFRectContainPoint, (CGRect, CGPoint), (start, P(50, 300)), 50, 70);
+	POINT(PFRectContainPoint, (CGPoint, CGRect), (P(50, 40), start), 50, 40);
+	POINT(PFRectContainPoint, (CGPoint, CGRect), (P(0, 0), start), 10, 20);
+	POINT(PFRectContainPoint, (CGPoint, CGRect), (P(50, 300), start), 50, 70);
 	static const CGFloat places[][2] = { { 10, 20 }, { 10, 70 }, { 60, 70 }, { 110, 70 }, { 10, 45 }, { 60, 45 }, { 110, 45 }, { 10, 20 }, { 60, 20 }, { 110, 20 }, { 10, 20 } };
 	for (NSInteger i = 0; i <= 10; i++) POINT(PFRectPoint, (CGRect, NSInteger), (start, i), places[i][0], places[i][1]);
 	RECT(PFRectAlignWithRect, (CGRect, CGRect, NSInteger, NSInteger), (start, big, 1, 2), 155, 157, 100, 50);

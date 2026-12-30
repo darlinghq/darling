@@ -48,21 +48,20 @@ EXPORT NSString *const IPAVideoAdjustment_Trim_Identifier = @"Trim";
 EXPORT NSString *const IPAVideoAdjustment_Trim_Key_EndTime = @"endTime";
 EXPORT NSString *const IPAVideoAdjustment_Trim_Key_StartTime = @"startTime";
 
-// GUESS: the text is the name. On macOS it is another one.
-EXPORT NSString *const IPAAdjustmentOriginator_iOS_Camera = @"IPAAdjustmentOriginator_iOS_Camera";
-EXPORT NSString *const IPAAdjustmentOriginator_iOS_Photos = @"IPAAdjustmentOriginator_iOS_Photos";
-EXPORT NSString *const IPAAdjustmentOriginator_OSX_Legacy = @"IPAAdjustmentOriginator_OSX_Legacy";
-EXPORT NSString *const IPAAdjustmentOriginator_OSX_Photos = @"IPAAdjustmentOriginator_OSX_Photos";
-EXPORT NSString *const IPAAdjustmentOriginator_Unknown = @"IPAAdjustmentOriginator_Unknown";
-EXPORT NSString *const IPADestructiveVideoAdjustmentFormat = @"IPADestructiveVideoAdjustmentFormat";
-EXPORT NSString *const IPAPhotoAdjustment_PosterFrame_Identifier = @"IPAPhotoAdjustment_PosterFrame_Identifier";
-EXPORT NSString *const IPAUnknownAdjustmentFormat = @"IPAUnknownAdjustmentFormat";
-EXPORT NSString *const IPAVideoLogComponent = @"IPAVideoLogComponent";
-EXPORT NSString *const PAAutoCalculator_Identifier_CurvesGrayscale_v2 = @"PAAutoCalculator_Identifier_CurvesGrayscale_v2";
-EXPORT NSString *const PAAutoCalculator_Identifier_CurvesSeparateChannels = @"PAAutoCalculator_Identifier_CurvesSeparateChannels";
-EXPORT NSString *const PAAutoCalculator_Identifier_Default = @"PAAutoCalculator_Identifier_Default";
-EXPORT NSString *const PAAutoCalculator_Identifier_LevelsLuminance = @"PAAutoCalculator_Identifier_LevelsLuminance";
-EXPORT NSString *const PAAutoCalculator_Identifier_LevelsRGB = @"PAAutoCalculator_Identifier_LevelsRGB";
+EXPORT NSString *const IPAAdjustmentOriginator_iOS_Camera = @"com.apple.camera";
+EXPORT NSString *const IPAAdjustmentOriginator_iOS_Photos = @"com.apple.mobileslideshow";
+EXPORT NSString *const IPAAdjustmentOriginator_OSX_Legacy = @"com.apple.OSX.legacy";
+EXPORT NSString *const IPAAdjustmentOriginator_OSX_Photos = @"com.apple.photos";
+EXPORT NSString *const IPAAdjustmentOriginator_Unknown = @"com.apple.unknown";
+EXPORT NSString *const IPADestructiveVideoAdjustmentFormat = @"com.apple.opaque";
+EXPORT NSString *const IPAPhotoAdjustment_PosterFrame_Identifier = @"VideoPosterFrame";
+EXPORT NSString *const IPAUnknownAdjustmentFormat = @"com.apple.unknown";
+EXPORT NSString *const IPAVideoLogComponent = @"imaging.video";
+EXPORT NSString *const PAAutoCalculator_Identifier_CurvesGrayscale_v2 = @"gray-v2";
+EXPORT NSString *const PAAutoCalculator_Identifier_CurvesSeparateChannels = @"separate-channels";
+EXPORT NSString *const PAAutoCalculator_Identifier_Default = @"brick-auto";
+EXPORT NSString *const PAAutoCalculator_Identifier_LevelsLuminance = @"luminance";
+EXPORT NSString *const PAAutoCalculator_Identifier_LevelsRGB = @"rgb";
 
 typedef struct {
 	NSInteger width, height;
@@ -232,7 +231,7 @@ EXPORT CGRect PARectResizeByMovingRelativePoint(CGRect rect, CGPoint relative, C
 }
 
 // The largest rectangle with the same ratio and the same place of the relative anchor that fits.
-EXPORT CGRect PARectResizeToFitInRect(CGRect rect, CGRect bounds, CGPoint anchor)
+EXPORT CGRect PARectResizeToFitInRect(CGRect rect, CGPoint anchor, CGRect bounds)
 {
 	CGPoint fixed = PAAbsolutePointInRect(anchor, rect);
 	CGFloat width = rect.size.width, height = rect.size.height;
@@ -269,7 +268,7 @@ EXPORT CGRect PFRectFromPoints(CGPoint point, CGPoint other)
 }
 
 // The nearest point in the rectangle.
-EXPORT CGPoint PFRectContainPoint(CGRect rect, CGPoint point)
+EXPORT CGPoint PFRectContainPoint(CGPoint point, CGRect rect)
 {
 	return CGPointMake(fmin(fmax(point.x, rect.origin.x), rect.origin.x + rect.size.width),
 		fmin(fmax(point.y, rect.origin.y), rect.origin.y + rect.size.height));

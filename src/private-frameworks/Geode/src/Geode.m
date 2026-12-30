@@ -98,16 +98,15 @@ EXPORT NSString *const kDGOperationWhiteBalance_WarmTint = @"warmTint";
 EXPORT NSString *const kDGRedEyeInputSizeKey = @"inputSize";
 EXPORT NSString *const PAImagingErrorDomain = @"PAImagingErrorDomain";
 
-// GUESS: the text is the name. On macOS it is another one.
-EXPORT NSString *const kDGOperationIdentifier_Color = @"kDGOperationIdentifier_Color";
-EXPORT NSString *const kDGOperationIdentifier_Curves = @"kDGOperationIdentifier_Curves";
-EXPORT NSString *const kDGOperationIdentifier_Levels = @"kDGOperationIdentifier_Levels";
-EXPORT NSString *const kDGOperationIdentifier_NoiseReduction = @"kDGOperationIdentifier_NoiseReduction";
-EXPORT NSString *const kDGOperationIdentifier_ProEdgeSharpen = @"kDGOperationIdentifier_ProEdgeSharpen";
-EXPORT NSString *const kDGOperationIdentifier_RawDecode = @"kDGOperationIdentifier_RawDecode";
-EXPORT NSString *const kDGOperationIdentifier_RedEye = @"kDGOperationIdentifier_RedEye";
-EXPORT NSString *const kDGOperationIdentifier_SelectiveColor = @"kDGOperationIdentifier_SelectiveColor";
-EXPORT NSString *const PANonLocalizedErrorKey = @"PANonLocalizedErrorKey";
+EXPORT NSString *const kDGOperationIdentifier_Color = @"RKColorOperation";
+EXPORT NSString *const kDGOperationIdentifier_Curves = @"RKCurvesOperation";
+EXPORT NSString *const kDGOperationIdentifier_Levels = @"RKLevelsOperation";
+EXPORT NSString *const kDGOperationIdentifier_NoiseReduction = @"RKNoiseReductionOperation";
+EXPORT NSString *const kDGOperationIdentifier_ProEdgeSharpen = @"RKProSharpenOperation";
+EXPORT NSString *const kDGOperationIdentifier_RawDecode = @"RKRawDecodeOperation";
+EXPORT NSString *const kDGOperationIdentifier_RedEye = @"RKRedEyeOperation";
+EXPORT NSString *const kDGOperationIdentifier_SelectiveColor = @"RKSelectiveColorOperation";
+EXPORT NSString *const PANonLocalizedErrorKey = @"English Error String - Not Localized";
 
 // GUESS: the types.
 EXPORT const int kDGFormatI8 = 15;
@@ -124,7 +123,6 @@ EXPORT CGPoint CGPointOffset(CGPoint point, CGPoint offset)
 	return CGPointMake(point.x + offset.x, point.y + offset.y);
 }
 
-// GUESS: the order of the rectangle and the numbers. It makes no difference on x86_64, where this was measured.
 EXPORT CGRect CGRectScale(CGRect rect, CGFloat x, CGFloat y)
 {
 	return CGRectMake(rect.origin.x * x, rect.origin.y * y, rect.size.width * x, rect.size.height * y);
@@ -141,16 +139,8 @@ EXPORT CGPoint roundDGCurvePoint(CGPoint point)
 	return CGPointMake(round(point.x * 1000) / 1000, round(point.y * 1000) / 1000);
 }
 
-// Stubs: what is in the rectangle type of these functions is not known.
-// GUESS: it is not larger than a CGRect.
-#define RECT_STUB(name) \
-	EXPORT CGRect name(void) \
-	{ \
-		NSLog(@"STUB: " #name " gives an empty rectangle"); \
-		return CGRectZero; \
-	}
-RECT_STUB(DGIntersectionRect)
-RECT_STUB(DGUnionRect)
+// DGIntersectionRect and DGUnionRect are left out: the type of their rectangles is not known, so any declaration
+// could read or write the wrong memory in the caller.
 
 // If one of these takes a pointer for a result, nothing is written there.
 // Stubs: the arguments and results are not known. NULL also reads as nil, NO or 0.
