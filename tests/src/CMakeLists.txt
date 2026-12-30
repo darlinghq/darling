@@ -4781,6 +4781,7 @@ darling_guest_test(coreimage_register_filter LIBRARIES CoreImage)
 darling_guest_test(coreimage_generators LIBRARIES CoreImage CoreGraphics)
 darling_guest_test(coreimage_gaussian_blur LIBRARIES CoreImage CoreGraphics)
 darling_guest_test(coreimage_planar_buffer LIBRARIES CoreImage CoreGraphics CoreVideo)
+darling_guest_test(coreimage_render_planar LIBRARIES CoreImage CoreGraphics CoreVideo)
 # these include headers of private frameworks
 foreach (name IN ITEMS ConfigurationProfiles:configurationprofiles_constants SkyLight:skylight_plugin_power
 		MobileAsset:mobileasset_constants CacheDelete:cachedelete_copy_purgeable_space CacheDelete:cachedelete_purge_space)
