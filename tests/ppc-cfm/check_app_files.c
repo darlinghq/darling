@@ -6,6 +6,7 @@
 #include "cfm_bridge.h"
 #include "cfm_test.h"
 
+#include <stdio.h>
 #include <string.h>
 
 enum { GUEST_BASE = 0x20000u, GUEST_SIZE = 256 };
@@ -20,27 +21,33 @@ static uint8_t *guest(void *ctx, uint32_t address, uint32_t length)
 	return memory + (address - GUEST_BASE);
 }
 
-/* the File Manager: the volume is 7 and the Finder type 'TEXT' for a file called a.txt, 3 and 'APPL' for any other that exists; none for "gone" */
+/* the File Manager: the volume is 7 and the Finder type 'TEXT' for a file called a.txt, 3 and 'APPL' for any
+   other that exists; every folder but that of "hosts" is its root; none for "gone" */
 static int32_t fake_path_make_ref(const char *path, void *ref, void *is_directory)
 {
 	const char *base = strrchr(path, '/');
 
 	(void)is_directory;
 	memset(ref, 0, 80);
-	((char *)ref)[0] = (base != NULL ? base[1] : path[0]) == 'a' ? 'a' : 'o';
+	snprintf(ref, 80, "%s", base != NULL ? base + 1 : path);
 	return strstr(path, "gone") != NULL ? -43 : 0;
 }
 
 static int16_t fake_get_catalog_info(const void *ref, uint32_t which, void *info, void *name, void *spec, void *parent)
 {
 	uint8_t *p = info;
-	const int16_t volume = ((const char *)ref)[0] == 'a' ? 7 : 3;
+	const int16_t volume = strcmp(ref, "a.txt") == 0 ? 7 : 3;
+	const int32_t folder = strcmp(ref, "hosts") == 0 ? 100 : 2;  /* 2: the root folder */
+	uint8_t *s = spec;
 
-	(void)name; (void)spec; (void)parent;
-	if (which != (0x4u | 0x800u))
+	(void)name; (void)parent;
+	if (which != 0x800u)
 		return -50;
 	memset(p, 0, 144);
-	memcpy(p + 2, &volume, sizeof volume);
+	memcpy(s, &volume, sizeof volume);
+	memcpy(s + 2, &folder, sizeof folder);
+	s[6] = (uint8_t)strlen(ref);
+	memcpy(s + 7, ref, s[6]);
 	memcpy(p + 72, volume == 7 ? "TEXT" : "APPL", 4);
 	return 0;
 }
@@ -89,14 +96,19 @@ int main(void)
 		/* the paths must exist for realpath, so the test uses two files every host has */
 		const char *const real[] = { "/etc/passwd", "/etc/hosts" };
 
+		int16_t hosts;
+
 		CHECK("two documents resolve", cfm_app_files_resolve(&host, real, 2, msg, sizeof msg));
-		CHECK("the launch has two documents with the volume and type the File Manager gave", cfm_app_files_current()->count == 2
-			&& cfm_app_files_current()->file[0].vref == 3 && cfm_app_files_current()->file[0].type == 0x4150504Cu);
+		CHECK("a file in the root folder is found through the volume", cfm_app_files_current()->file[0].vref == 3
+			&& cfm_app_files_current()->file[0].name[0] == 6 && memcmp(cfm_app_files_current()->file[0].name + 1, "passwd", 6) == 0);
+		hosts = cfm_app_files_current()->file[1].vref;
+		CHECK("the launch has two documents, the second found through a working directory of its folder", cfm_app_files_current()->count == 2
+			&& hosts < 0 && cfm_app_files_current()->file[0].type == 0x4150504Cu);
 		call("CountAppFiles", GUEST_BASE, GUEST_BASE + 2);
 		CHECK("CountAppFiles: appOpen and 2", rd16(memory) == 0 && rd16(memory + 2) == 2);
 		memset(memory, 0xEE, sizeof memory);
 		call("GetAppFiles", 2, GUEST_BASE);
-		CHECK("GetAppFiles 2: the volume, type, version 0 and the name of /etc/hosts", rd16(memory) == 3 && memory[2] == 'A' && memory[5] == 'L'
+		CHECK("GetAppFiles 2: the working directory, type, version 0 and the name of /etc/hosts", rd16(memory) == (uint16_t)hosts && memory[2] == 'A' && memory[5] == 'L'
 			&& rd16(memory + 6) == 0 && memory[8] == 5 && !memcmp(memory + 9, "hosts", 5) && memory[14] == 0xEE);
 		memset(memory, 0xEE, sizeof memory);
 		call("GetAppFiles", 3, GUEST_BASE);

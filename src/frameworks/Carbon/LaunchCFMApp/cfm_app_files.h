@@ -11,13 +11,14 @@
 
 #include "cfm_host.h"
 
-/* The most documents a program is given: the Finder information of the 68k loader is one page */
+/* The most documents a program is given: the 68k loader maps room for that many */
 #define CFM_APP_FILES_MAX 64u
 
 struct cfm_app_file {
 	const char *path;  /* as given on the command line; the caller keeps it alive */
-	int16_t vref;  /* the volume reference number of the File Manager */
+	int16_t vref;  /* a working directory reference number for the file's folder (the volume's number for its root folder) */
 	uint32_t type;  /* the Finder file type, 0 if the file has none */
+	uint8_t name[64];  /* the file's name as the File Manager has it, a Pascal string */
 };
 
 struct cfm_app_files {
@@ -34,7 +35,7 @@ int cfm_app_files_resolve(const struct cfm_host *host, const char *const *paths,
 const struct cfm_app_files *cfm_app_files_current(void);
 
 /* The Finder information of the documents as the guest holds it, big-endian: the message appOpen (0), the count, then one AppFile record
-   each (vRefNum, fType, versNum, fName: a Pascal string of at most 31 bytes, the record padded to an even length). Its size, and the
+   each (vRefNum, fType, versNum, fName: a Pascal string of at most 63 bytes, the record padded to an even length). Its size, and the
    function that writes it into a block of that size. A document that ClrAppFiles cleared has the file type 0. */
 uint32_t cfm_app_files_block_size(void);
 void cfm_app_files_fill(uint8_t *block);

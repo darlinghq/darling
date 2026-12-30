@@ -524,7 +524,7 @@ static void app_files_list(struct sc *s)
 {
 	struct classic_app_file files[2] = { { 0, 0x54455854u, 1, { 5, 'a', '.', 't', 'x', 't' } }, { 0, 0, 0, { 2, 'b', 'c' } } };
 	struct classic_app_file many[CLASSIC_MAX_APP_FILES + 1] = { 0 };
-	struct classic_app_file longname = { 0, 0, 0, { 32 } };
+	struct classic_app_file longname = { 0, 0, 0, { 64 } };
 	uint32_t block;
 
 	CHECK("two documents are accepted", classic_segload_set_files(&s->sl, files, 2, &s->err) == CLASSIC_OK);
@@ -535,7 +535,7 @@ static void app_files_list(struct sc *s)
 	CHECK("the second record follows the first, whose 6-byte name needs no padding", rd16(s, block + 18) == 0 && rd32(s, block + 20) == 0
 		&& rd16(s, block + 24) == 0 && rd16(s, block + 26) == 0x0262u);
 	CHECK("more documents than the page holds are refused", classic_segload_set_files(&s->sl, many, CLASSIC_MAX_APP_FILES + 1, &s->err) == CLASSIC_ERR_ARG);
-	CHECK("a name over 31 characters is refused", classic_segload_set_files(&s->sl, &longname, 1, &s->err) == CLASSIC_ERR_ARG);
+	CHECK("a name over 63 characters is refused", classic_segload_set_files(&s->sl, &longname, 1, &s->err) == CLASSIC_ERR_ARG);
 	CHECK("a refusal leaves the list as it was", rd16(s, block + 2) == 2);
 }
 

@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "cfm_app_files.h"
+#include "classic_toolbox.h"
 
 #include <limits.h>
 #include <stdio.h>
@@ -9,10 +10,12 @@
 #include "cfm_bridge.h"
 #include "cfm_toolbox.h"
 
-/* Files.h: an FSRef is 80 bytes and an FSCatalogInfo 144; with kFSCatInfoVolume and kFSCatInfoFinderInfo asked for, the volume reference
-   number is at offset 2 and the Finder information, as the bytes on disk (big-endian), at offset 72, its first four the file type */
-enum { FSREF_SIZE = 80, CATINFO_SIZE = 144, CATINFO_VOLUME = 0x4, CATINFO_FINDER_INFO = 0x800, VOLUME_AT = 2, FINDER_INFO_AT = 72 };
-enum { NAME_MAX_BYTES = 31, RECORD_HEAD = 8 };  /* a record: vRefNum, fType, versNum, then the name */
+/* Files.h: an FSRef is 80 bytes and an FSCatalogInfo 144; with kFSCatInfoFinderInfo asked for, the Finder information, as the bytes on
+   disk (big-endian), is at offset 72, its first four the file type. An FSSpec is 70 bytes: vRefNum, parID (both as the host stores them)
+   and the name. */
+enum { FSREF_SIZE = 80, CATINFO_SIZE = 144, CATINFO_FINDER_INFO = 0x800, FINDER_INFO_AT = 72,
+	FSSPEC_SIZE = 70, SPEC_PARID_AT = 2, SPEC_NAME_AT = 6 };
+enum { RECORD_HEAD = 8 };  /* a record: vRefNum, fType, versNum, then the name */
 
 static struct cfm_app_files current;
 static uint8_t cleared[CFM_APP_FILES_MAX];  /* the documents ClrAppFiles was called on */
@@ -29,23 +32,10 @@ static void put32(uint8_t *p, uint32_t v)
 	put16(p + 2, (uint16_t)v);
 }
 
-/* The base name of path and its length, cut at the 31 bytes of a file name */
-static size_t base_name(const char *path, const char **name)
-{
-	const char *slash = strrchr(path, '/');
-	size_t n;
-
-	*name = slash != NULL ? slash + 1 : path;
-	n = strlen(*name);
-	return n > NAME_MAX_BYTES ? NAME_MAX_BYTES : n;
-}
-
 /* The bytes of the record of the document i: its length is the head and the name's length byte and bytes, rounded up to even */
 static uint32_t record_size(unsigned i)
 {
-	const char *name;
-
-	return RECORD_HEAD + ((1u + (uint32_t)base_name(current.file[i].path, &name) + 1u) & ~1u);
+	return RECORD_HEAD + ((1u + (uint32_t)current.file[i].name[0] + 1u) & ~1u);
 }
 
 int cfm_app_files_resolve(const struct cfm_host *host, const char *const *paths, unsigned count, char *msg, size_t msglen)
@@ -71,18 +61,30 @@ int cfm_app_files_resolve(const struct cfm_host *host, const char *const *paths,
 	}
 	for (i = 0; i < count; i++) {
 		char absolute[PATH_MAX];
-		uint8_t ref[FSREF_SIZE], info[CATINFO_SIZE];
+		uint8_t ref[FSREF_SIZE], info[CATINFO_SIZE], spec[FSSPEC_SIZE];
+		int16_t vol;
+		int32_t folder;
 		struct cfm_app_file *f = &current.file[i];
 
 		if (realpath(paths[i], absolute) == NULL
 			|| make_ref(absolute, ref, NULL) != 0
-			|| catalog_info(ref, CATINFO_VOLUME | CATINFO_FINDER_INFO, info, NULL, NULL, NULL) != 0) {
+			|| catalog_info(ref, CATINFO_FINDER_INFO, info, NULL, spec, NULL) != 0 || spec[SPEC_NAME_AT] > 63) {
 			snprintf(msg, msglen, "cannot open the document %s: it cannot be found", paths[i]);
 			memset(&current, 0, sizeof current);
 			return 0;
 		}
 		f->path = paths[i];
-		memcpy(&f->vref, info + VOLUME_AT, sizeof f->vref);
+		/* the File Manager finds a file by its name and the working directory of its folder (Inside Macintosh: Files,
+		   "Working Directories") */
+		memcpy(&vol, spec, sizeof vol);
+		memcpy(&folder, spec + SPEC_PARID_AT, sizeof folder);
+		f->vref = classic_tb_wd_ref(classic_tb_process(), vol, folder, 0);
+		if (f->vref == 0) {
+			snprintf(msg, msglen, "cannot open the document %s: no working directory is left for its folder", paths[i]);
+			memset(&current, 0, sizeof current);
+			return 0;
+		}
+		memcpy(f->name, spec + SPEC_NAME_AT, 1u + spec[SPEC_NAME_AT]);
 		f->type = (uint32_t)info[FINDER_INFO_AT] << 24 | (uint32_t)info[FINDER_INFO_AT + 1] << 16
 			| (uint32_t)info[FINDER_INFO_AT + 2] << 8 | info[FINDER_INFO_AT + 3];
 	}
@@ -113,14 +115,13 @@ void cfm_app_files_fill(uint8_t *block)
 	put16(block, 0);  /* the message appOpen */
 	put16(block + 2, (uint16_t)current.count);
 	for (i = 0; i < current.count; i++) {
-		const char *name;
-		size_t n = base_name(current.file[i].path, &name);
+		size_t n = current.file[i].name[0];
 
 		put16(block + at, (uint16_t)current.file[i].vref);
 		put32(block + at + 2, cleared[i] ? 0 : current.file[i].type);
 		put16(block + at + 6, 0);  /* versNum is 0, the only value Inside Macintosh gives it */
 		block[at + RECORD_HEAD] = (uint8_t)n;
-		memcpy(block + at + RECORD_HEAD + 1, name, n);
+		memcpy(block + at + RECORD_HEAD + 1, current.file[i].name + 1, n);
 		if ((n + 1) & 1u)
 			block[at + RECORD_HEAD + 1 + n] = 0;  /* the padding byte */
 		at += record_size(i);

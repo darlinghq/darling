@@ -1014,22 +1014,17 @@ int classic_process_lowmem(const char *path, const struct cfm_host *host, int16_
 }
 
 /* Hands the documents of the launch to the application as the Finder does when they are opened with it: one AppFile record each in the
-   Finder information (classic_segload_set_files), with the volume and the file type the launcher looked up (cfm_app_files.h) and a version
+   Finder information (classic_segload_set_files), with the working directory, file type and name the launcher looked up (cfm_app_files.h) and a version
    number of 0, which Inside Macintosh gives as the only one. Returns 0, or 1 after a message to err. */
 static int set_documents(struct classic_launch *l, const struct cfm_app_files *documents, struct launch_io *io)
 {
 	struct classic_app_file files[CLASSIC_MAX_APP_FILES];
 	struct classic_error e;
-	char name[NAME_MAX_BYTES + 1];
 	unsigned i;
 
 	for (i = 0; i < documents->count && i < CLASSIC_MAX_APP_FILES; i++) {
-		size_t n;
-
-		app_name(documents->file[i].path, name, io);  /* the name as Mac OS Roman bytes, cut to 31 as CurApName is */
-		n = strlen(name);
-		files[i] = (struct classic_app_file){ documents->file[i].vref, documents->file[i].type, 0, { (uint8_t)n } };
-		memcpy(files[i].name + 1, name, n);
+		files[i] = (struct classic_app_file){ documents->file[i].vref, documents->file[i].type, 0, { 0 } };
+		memcpy(files[i].name, documents->file[i].name, sizeof files[i].name);
 	}
 	if (classic_segload_set_files(&l->seg, files, documents->count, &e) != CLASSIC_OK) {
 		fprintf(io->err, "LaunchCFMApp: %s: %s\n", io->path, e.message);
