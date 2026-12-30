@@ -203,6 +203,9 @@ static int ensure_portal_session(int show_cursor)
 		config.cursor_mode = DARLING_SCREENCAST_CURSOR_EMBEDDED;
 	else if (cursor_modes & DARLING_SCREENCAST_CURSOR_HIDDEN)
 		config.cursor_mode = DARLING_SCREENCAST_CURSOR_HIDDEN;
+	/* The user can choose every monitor in the one dialog, for a program that captures more than one. A portal
+	 * that cannot share several gives one. */
+	config.multiple = 1;
 	config.persist_mode = 1;
 	config.dialog_timeout_ms = DIALOG_TIMEOUT_MS;
 
