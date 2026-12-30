@@ -22,7 +22,8 @@ private func checkExport(_ handle: UnsafeMutableRawPointer?, _ sym: String) {
 }
 
 private func customValue(_ attrs: CSSearchableItemAttributeSet, _ name: String) -> Any? {
-    return attrs.perform(NSSelectorFromString("_csObjectForKey:"), with: name as NSString)?.takeUnretainedValue()
+    let result: Unmanaged<AnyObject>? = attrs.perform(NSSelectorFromString("_csObjectForKey:"), with: name as NSString)
+    return result?.takeUnretainedValue()
 }
 
 @available(macOS 15.0, iOS 18.0, *)
