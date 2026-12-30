@@ -180,15 +180,19 @@ int cfm_main(int argc, char **argv, const struct cfm_host *host, FILE *err)
 	enum cfm_resfork_status sysres;
 	int16_t (*current_resource_file)(void);
 	int16_t app_refnum = 0;
+	int print;
 
 	if (argc < 2) {
-		fprintf(err, "usage: LaunchCFMApp <file.pef> [document ...]\n");
+		fprintf(err, "usage: LaunchCFMApp <file.pef> [-print] [document ...]\n");
 		return 2;
 	}
 	path = argv[1];
-	/* the paths after the program's own are the documents it is opened with; a file that is not there fails the launch */
-	if (!cfm_app_files_resolve(host, (const char *const *)argv + 2, (unsigned)(argc - 2), msg, sizeof msg))
+	/* the paths after the program's own are the documents it is opened with, or to print; a file that is not there fails the launch */
+	print = argc > 2 && strcmp(argv[2], "-print") == 0;
+	if (!cfm_app_files_resolve(host, (const char *const *)argv + 2 + print, (unsigned)(argc - 2 - print), msg, sizeof msg))
 		return fail(err, path, msg);
+	if (print)
+		cfm_app_files_to_print();
 	loaded = cfm_file_load(path, host, &file, msg, sizeof msg);
 	if (!loaded && !file.regular)
 		return fail(err, path, msg);
@@ -212,7 +216,7 @@ int cfm_main(int argc, char **argv, const struct cfm_host *host, FILE *err)
 		fprintf(err, "LaunchCFMApp: %s: warning: no System resources: %s\n", path, sysmsg);
 	/* a regular file whose data fork is not a PEF container (a classic CODE application's is empty, bare or in MacBinary) goes to
 	   the classic back end's kind check, which also gets the documents named after the file. A PEF container, CFM-68K ones included, stays
-	   here; a PowerPC program is not given the documents. */
+	   here, and its documents reach the program through the bridge routines of cfm_app_files.c. */
 	if (!loaded || !is_pef(&file)) {
 		/* PowerPC code that a 68k program loads is code of a classic program */
 		if (host->set_classic_program != NULL)

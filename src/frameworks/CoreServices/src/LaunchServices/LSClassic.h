@@ -34,6 +34,10 @@ extern "C" {
 // something to run, a PEF container as its data fork or a CODE, cfrg or DRVR resource in its resource fork.
 Boolean _LSIsClassicApplicationURL(CFURLRef url);
 
+// Whether the classic application receives high-level events (isHighLevelEventAware in its 'SIZE' resource), or is a
+// Carbon application, which always does.
+Boolean _LSClassicTakesAppleEvents(CFURLRef url);
+
 // The same without the Finder type: a regular file with a PEF data fork or CODE, cfrg or DRVR resources is launchable.
 Boolean _LSIsClassicProgramURL(CFURLRef url);
 
