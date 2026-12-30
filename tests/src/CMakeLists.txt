@@ -3417,6 +3417,17 @@ if (TARGET Home AND DARLING_ARCHS_64BIT)
 	endforeach()
 endif()
 
+# More private frameworks of Photos
+if (TARGET GridZero AND TARGET LibraryRepair AND TARGET Mondrian AND TARGET NeutrinoCore AND TARGET
+		PhotoFoundation AND TARGET PhotosPlayer AND TARGET PhotosUIPrivate AND TARGET Tungsten AND TARGET
+		UXKit AND DARLING_ARCHS_64BIT)
+	darling_guest_test(private_stub_photos2 ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES CoreGraphics)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(private_stub_photos2_${arch} GridZero LibraryRepair Mondrian NeutrinoCore PhotoFoundation PhotosPlayer PhotosUIPrivate Tungsten
+			UXKit)
+	endforeach()
+endif()
+
 # The functions of PhotosFormats
 if (TARGET PhotosFormats AND DARLING_ARCHS_64BIT)
 	darling_guest_test(photosformats_functions ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES UniformTypeIdentifiers)
