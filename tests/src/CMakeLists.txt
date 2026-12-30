@@ -164,6 +164,8 @@ endforeach()
 darling_guest_test(ae_handler_callable LIBRARIES CoreServices)
 # Apple Event Manager: descriptors, lists, records and the built-in coercions
 darling_guest_test(ae_descriptors LIBRARIES CoreServices)
+# LaunchServices: the single-file applications of the classic system and their documents
+darling_guest_test(launchservices_classic_documents ARC ARCHS x86_64 LIBRARIES CoreServices)
 darling_guest_test(coreservices_ae_dont_execute LIBRARIES CoreServices)
 
 # The Resource Manager: the resource bit of the handles it keeps.
