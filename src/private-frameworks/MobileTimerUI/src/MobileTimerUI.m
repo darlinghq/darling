@@ -96,6 +96,11 @@ EXPORT Coordinate MTUILocationCoordinate2DMake(double latitude, double longitude
 	return [UIColor tertiaryLabelColor];
 }
 
++ (UIColor *)mtui_primaryTextColor
+{
+	return [UIColor labelColor];
+}
+
 @end
 
 // GUESS: selector name observed at runtime; MobileTimerUI ownership (inferred

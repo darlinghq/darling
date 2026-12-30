@@ -16,7 +16,7 @@ runner):
 | `MTUIMainScreenScale` | 2 on the runner; that it is the scale of `UIScreen.mainScreen` is inferred |
 | `MTUIRoundToPixel` | measured from -1.3 to 1.3 with the scale 2 |
 | `MTUILocationCoordinate2DMake` | measured with a longitude of 200, which stays |
-| `+[UIColor mtui_tintColor]`, `+[UIColor mtui_backgroundColor]`, `+[UIColor mtui_cellSeparatorColor]`, `+[UIColor mtui_startResumeButtonTextColor]`, `+[UIColor mtui_startResumeButtonTintColor]`, `+[UIColor mtui_worldClockMapLandColor]`, `+[UIColor mtui_tertiaryTextColor]` | selector names observed at runtime; `MobileTimerUI` ownership (inferred from `mtui_` prefix), category name, and system-color return values are unmeasured guesses |
+| `+[UIColor mtui_tintColor]`, `+[UIColor mtui_backgroundColor]`, `+[UIColor mtui_cellSeparatorColor]`, `+[UIColor mtui_startResumeButtonTextColor]`, `+[UIColor mtui_startResumeButtonTintColor]`, `+[UIColor mtui_worldClockMapLandColor]`, `+[UIColor mtui_tertiaryTextColor]`, `+[UIColor mtui_primaryTextColor]` | selector names observed at runtime; `MobileTimerUI` ownership (inferred from `mtui_` prefix), category name, and system-color return values are unmeasured guesses |
 | `-[UIFont mtui_fontByAddingTimeFontAttributes]` | selector name observed at runtime; `MobileTimerUI` ownership (inferred from `mtui_` prefix), category name, and returning `self` unchanged are unmeasured guesses |
 | Other names of the framework | missing |
 | Dylib versions `1.0.0`, 64-bit only | guess |

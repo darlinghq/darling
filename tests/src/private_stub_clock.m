@@ -159,6 +159,7 @@ static void testViews(void)
 		{ "mtui_startResumeButtonTintColor", "systemGreenColor" },
 		{ "mtui_worldClockMapLandColor", "systemGray2Color" },
 		{ "mtui_tertiaryTextColor", "tertiaryLabelColor" },
+		{ "mtui_primaryTextColor", "labelColor" },
 	};
 	void *mtuiSym = find("MTUIIsPadIdiom");
 	Dl_info fwInfo = {0};
