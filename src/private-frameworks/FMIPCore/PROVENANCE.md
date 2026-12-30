@@ -1,0 +1,10 @@
+# Provenance: FMIPCore.framework
+
+- **Install path**: `/System/Library/PrivateFrameworks/FMIPCore.framework/Versions/A/FMIPCore` (private Swift framework).
+- **Clean-room sources**:
+  - Exported Swift symbol list (912 symbols) from uncached dynamic linker demand analysis (rung 5).
+  - Public `Foundation`, `CoreGraphics` (`CGColor`, `CGFloat`), `CoreLocation` (`CLLocation`, `CLPlacemark`), and `UserNotifications` (`UNAuthorizationStatus`) interfaces (rung 3).
+- **Unobserved / inferred details (`GUESS`)**:
+  - Internal `FMIPCoreShims` header declarations (`SPOwnerSession`, `SPUnknownBeacon`, `SPIgnoreTrackingUntil`, `SPPlaySoundContext`, `AKAppleIDAuthenticationContext`, `AKAppleIDAuthenticationController`, `AKAuthenticationUIProvider`, and `UNAuthorizationStatus`) are clean-room shims matching the Objective-C runtime class/protocol names and Swift struct ABI without requiring unmerged private Objective-C framework link dependencies (`GUESS`).
+  - Global constant defaults (`FMIPCorePreferenceDomain`, `FMIPItemsTabEnabled`, `FMIPNoItemsKBArticleLink`, `FMIPDefaultOwnerIdentifier`, `FMIPDefaultBeaconOwnerIdentifier`, `FMIPShowLocationSource`, `FMIPShowCrowdSourcedLocationOnly`, `FMIPOldLocationAgeThresholdInSeconds`), `FMIPConfigValue` / `FMWindowStatePrefKeys` / `FMIPDevice.BrassStatus` / `FMIPUTAlertState` / `FMIPDeviceRepairState` raw strings, `FMIPSafeLocationType` raw integer values, bit positions in `OptionSet` types, default `FMIPBeaconSharingLimits`, `FMIPRangingParameters`, `FMIPB389ProductInformation`, and `FMIPZeusProductInformation` values, `FMIPAccessoryError` / `FMNetworkUtil` alert strings, `FMIPManager.handle(url:)` query parameter names, `FMIPCreateDelegatedURLShareAction` URL format, and `FMIPHawkeyeProductInformation.assetURL(for:scale:)` URL formatting are clean-room defaults (`GUESS`).
+  - In-memory state handling in `FMIPManager`, `FMImageCache`, `FMIPReverseGeocodingCache`, and `FMIPUnknownAccessoryDiscoveryController` are clean-room local implementations with no remote network, Bluetooth, or daemon I/O (`GUESS`).
