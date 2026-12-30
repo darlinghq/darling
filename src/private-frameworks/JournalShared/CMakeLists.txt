@@ -24,6 +24,7 @@ add_framework(JournalShared
 		CoreData
 		CloudKit
 		AVFoundation
+		AVFAudio # re-exported by AVFoundation
 		CoreSpotlight
 		UniformTypeIdentifiers
 
