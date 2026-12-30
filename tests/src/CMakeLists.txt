@@ -116,6 +116,19 @@ endforeach()
 # AE calls the handlers of a program through the Mixed Mode Manager's converter of procedure pointers.
 darling_guest_test(ae_handler_callable LIBRARIES CoreServices)
 
+# The Resource Manager: the resource bit of the handles it keeps.
+darling_guest_test(resource_handle_state LIBRARIES Carbon)
+if (DARLING_PPC AND TARGET Carbon_ppc)
+	darling_ppc_executable(resource_handle_state
+		SOURCES resource_handle_state.c
+		START_FILE crt1.10.5
+		LIBRARIES Carbon system)
+	add_custom_target(resource_handle_state_ppc_build ALL)
+	add_dependencies(resource_handle_state_ppc_build resource_handle_state_ppc)
+	add_test(NAME resource_handle_state_ppc COMMAND ${DARLING_TEST_RUNNER} "$<TARGET_PROPERTY:resource_handle_state_ppc,PPC_FILE>")
+	set_tests_properties(resource_handle_state_ppc PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
+endif()
+
 # LaunchServices: the accessibility ports that launchservicesd keeps
 darling_guest_test(launchservices_accessibility_ports LIBRARIES CoreServices CoreFoundation)
 
@@ -126,6 +139,14 @@ darling_guest_test(accessibility_codec LIBRARIES ApplicationServices CoreFoundat
 darling_guest_test(carbon_wait_for_new_event LIBRARIES Carbon)
 # The Text Encoding Converter and the Unicode bases of the versions of the standard
 darling_guest_test(carbon_tec_unicode_versions LIBRARIES Carbon)
+# Internet Config; registers a throw-away application for a URL scheme of its own
+darling_guest_test(internetconfig LIBRARIES Cocoa ApplicationServices CoreServices)
+foreach (target internetconfig_x86_64 internetconfig_i386)
+	if (TARGET ${target})
+		# InternetConfig.h names its preference keys as Pascal string literals
+		target_compile_options(${target} PRIVATE -fpascal-strings)
+	endif()
+endforeach()
 
 # HIServices: a process that answers accessibility requests
 darling_guest_test(accessibility_server LIBRARIES ApplicationServices CoreServices CoreFoundation)
@@ -193,6 +214,9 @@ foreach (test IN ITEMS classic_activate_events_i386 carbon_select_window_focus_x
 		set_tests_properties(${test} PROPERTIES RUN_SERIAL TRUE)
 	endif()
 endforeach()
+
+# HIToolbox: the four substitution strings of the Dialog Manager
+darling_guest_test(carbon_param_text ARCHS i386 LIBRARIES Carbon)
 
 # HIToolbox: the default button of a dialog, outlined for a classic program and in the default look for another
 darling_guest_test(carbon_dialog_default_button DISPLAY ARCHS i386 LIBRARIES Carbon)
@@ -530,6 +554,7 @@ foreach (entry IN ITEMS
 		"quartzcore_animation_transforms|cocotron/tests/quartzcore-animation-transforms.m|AppKit,QuartzCore|DISPLAY,X86_64"
 		"quartzcore_keyframe_animation_render|cocotron/tests/quartzcore-keyframe-animation-render.m|AppKit,QuartzCore,OpenGL|DISPLAY"
 		"quartzcore_shape_layer_stroke_range|cocotron/tests/quartzcore-shape-layer-stroke-range.m|AppKit,QuartzCore|DISPLAY"
+		"quartzcore_shape_layer_animation|cocotron/tests/quartzcore-shape-layer-animation.m|AppKit,QuartzCore,OpenGL|DISPLAY"
 		"appkit_button_redraws_background|cocotron/tests/appkit-button-redraws-background.m|AppKit|DISPLAY,ARC"
 		"appkit_menu_wheel_scroll|cocotron/tests/appkit-menu-wheel-scroll.m|AppKit,ApplicationServices|DISPLAY,ARC"
 		"coregraphics_text_clip_mask|cocotron/tests/coregraphics-text-clip-mask.m|ApplicationServices|ARC"
@@ -566,6 +591,7 @@ foreach (entry IN ITEMS
 		"cftimezone_reset_env|corefoundation/tests/cftimezone-reset-env.c|CoreFoundation|"
 		"methodsignature_unique|corefoundation/tests/methodsignature-unique.m||"
 		"appkit_push_button_bezel_height|cocotron/tests/appkit-push-button-bezel-height.m|AppKit|DISPLAY,ARC"
+		"coretext_font_smoothing_grey|cocotron/tests/coretext-font-smoothing-grey.c|CoreText,CoreGraphics,CoreFoundation|"
 		"coretext_line_bidi|cocotron/tests/coretext-line-bidi.m|CoreText|"
 		"nsstring_ascii_search|foundation/tests/nsstring-ascii-search.m|CoreFoundation|"
 		"appkit_accessibility_entry_point_names|cocotron/tests/appkit-accessibility-entry-point-names.m|AppKit|DISPLAY"
@@ -610,6 +636,7 @@ foreach (entry IN ITEMS
 		"appkit_window_menu_strip_app_name|cocotron/tests/appkit-window-menu-strip-app-name.m|AppKit|DISPLAY"
 		"appkit_menu_top_bar_click|cocotron/tests/appkit-menu-top-bar-click.m|AppKit|DISPLAY"
 		"appkit_nsimage_nowin_selectors|cocotron/tests/appkit-nsimage-nowin-selectors.m|AppKit|"
+		"appkit_opengl_content_view_menu|cocotron/tests/appkit-opengl-content-view-menu.m|AppKit,CoreGraphics,OpenGL|DISPLAY"
 		"appkit_opengl_swap_while_main_thread_waits|cocotron/tests/appkit-opengl-swap-while-main-thread-waits.m|AppKit,OpenGL|DISPLAY"
 		"appkit_outline_view_column_indentation|cocotron/tests/appkit-outline-view-column-indentation.m|AppKit|DISPLAY"
 		"appkit_posted_pointer_event_window|cocotron/tests/appkit-posted-pointer-event-window.m|AppKit,ApplicationServices,CoreGraphics|DISPLAY"
@@ -3021,6 +3048,26 @@ if (TARGET MapsSync AND (TARGET swiftTeaFoundation OR TARGET TeaFoundation) AND 
 	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
 		add_dependencies(private_stub_mapssync_${arch} MapsSync ${tea_target})
 	endforeach()
+endif()
+
+# URLSession.bytes and URL.resourceBytes of the Foundation overlay, with the Foundation names the test is written against
+# (URLSessionConfiguration.ephemeral, Process.run)
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftFoundation AND "x86_64" IN_LIST DARLING_ARCHS
+		AND EXISTS "${CMAKE_SOURCE_DIR}/src/external/swift/overlays/tests/urlsession_bytes.swift")
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	add_darling_swift_object(urlsession_bytes_test PROGRAM
+		SOURCES "${swift_dir}/overlays/tests/urlsession_bytes.swift"
+		MODULES Foundation
+		FLAGS -Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap)
+	add_darling_executable(urlsession_bytes_swift_x86_64 ARCHS x86_64 SOURCES ${urlsession_bytes_test_OBJECT})
+	set_target_properties(urlsession_bytes_swift_x86_64 PROPERTIES LINKER_LANGUAGE C)
+	set_property(TARGET urlsession_bytes_swift_x86_64 APPEND_STRING PROPERTY LINK_FLAGS
+		" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+	add_dependencies(urlsession_bytes_swift_x86_64 swiftFoundation)
+	target_link_libraries(urlsession_bytes_swift_x86_64 swiftFoundation Foundation objc "${swift_dir}/libswiftCore.dylib")
+	add_test(NAME urlsession_bytes_swift_x86_64 COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:urlsession_bytes_swift_x86_64>)
+	set_tests_properties(urlsession_bytes_swift_x86_64 PROPERTIES TIMEOUT 300)
 endif()
 
 # The Swift names of TeaFoundation
@@ -5859,6 +5906,42 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftSettings)
 	endforeach()
 endif()
 
+if (TARGET WebKit_iOSSupport AND TARGET AuthenticationServices AND TARGET PDFKit
+	AND TARGET SceneKit AND TARGET AuthKitUI AND TARGET RecapPerformanceTesting)
+	darling_guest_test(iossupport_alias_paths DISPLAY ARCHS x86_64 arm64)
+endif()
+
+# The UIKit-backed WebKit twin uses the same navigation state as the macOS stub.
+if (TARGET WebKit_iOSSupport)
+	foreach (name IN ITEMS wkwebview_catalyst wkwebview_members wkwebview_values wkwebview_unavailable wkwebview_catalyst_runner)
+		darling_guest_test(${name} DISPLAY ARC ARCHS x86_64 arm64 LIBRARIES WebKit_iOSSupport UIKitCore CoreGraphics)
+		foreach (arch IN ITEMS x86_64 arm64)
+			if (TARGET ${name}_${arch})
+				target_compile_definitions(${name}_${arch} PRIVATE DARLING_WEBKIT_UIKIT=1)
+				target_include_directories(${name}_${arch} BEFORE PRIVATE
+					"${CMAKE_SOURCE_DIR}/src/frameworks/WebKit/include"
+					"${CMAKE_SOURCE_DIR}/src/frameworks/WebKit/RunnerProtocol"
+					"${CMAKE_SOURCE_DIR}/src/frameworks/UIKit/include")
+			endif()
+		endforeach()
+	endforeach()
+endif()
+
+if (TARGET WebKit AND NOT COMPONENT_webkit)
+	foreach (name IN ITEMS wkwebview_members wkwebview_values wkwebview_unavailable)
+		foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+			set(target ${name}_macos_${arch})
+			add_darling_executable(${target} ARCHS ${arch} SOURCES ${name}.m)
+			target_compile_options(${target} PRIVATE -fobjc-arc)
+			target_include_directories(${target} BEFORE PRIVATE "${CMAKE_SOURCE_DIR}/src/frameworks/WebKit/include")
+			target_link_libraries(${target} WebKit Foundation AppKit CoreGraphics objc)
+			add_test(NAME ${target} COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/with-display.sh
+				${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+			set_tests_properties(${target} PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
+		endforeach()
+	endforeach()
+endif()
+
 # AppIntents visual state and _AppIntents_AppKit annotations and symbol image initializer
 if (SWIFT_TOOLCHAIN_FOUND AND TARGET swift_AppIntents_AppKit)
 	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
@@ -6290,13 +6373,21 @@ foreach (name IN ITEMS ktrace PhysicsKit)
 	endif()
 endforeach()
 
-# Frameworks reachable under /System/iOSSupport
-if (TARGET AuthenticationServices AND TARGET PDFKit AND TARGET SceneKit AND DARLING_ARCHS_64BIT)
-	darling_guest_test(iossupport_alias_paths ARCHS ${DARLING_ARCHS_64BIT})
-endif()
-
 # VideoToolbox: VTPixelTransferSession
 darling_guest_test(videotoolbox_pixel_transfer LIBRARIES VideoToolbox CoreMedia CoreVideo CoreFoundation)
+
+# CoreMIDI within one process, and the C AudioSession interface
+darling_guest_test(coremidi_virtual LIBRARIES CoreMIDI CoreFoundation)
+darling_guest_test(audiosession LIBRARIES AudioToolbox CoreFoundation)
+# GLKView under Mac Catalyst
+if (TARGET GLKit_iOSSupport)
+	darling_guest_test(glkview_catalyst DISPLAY ARC ARCHS x86_64 LIBRARIES GLKit_iOSSupport UIKitCore OpenGLES CoreGraphics)
+	if (TARGET glkview_catalyst_x86_64)
+		target_include_directories(glkview_catalyst_x86_64 BEFORE PRIVATE
+			"${CMAKE_SOURCE_DIR}/src/frameworks/UIKit/include"
+			"${CMAKE_SOURCE_DIR}/src/frameworks/OpenGLES/include")
+	endif()
+endif()
 
 # CarPlay (Mac Catalyst /System/iOSSupport)
 if (TARGET CarPlay AND DARLING_ARCHS_64BIT)

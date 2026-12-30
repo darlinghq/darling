@@ -19,9 +19,11 @@
 
 #import "WKRClient.h"
 #import "WKRRemoteView.h"
+#ifndef DARLING_WEBKIT_UIKIT
 #import "WKRScript.h"
 #import "WKRDownload.h"
 #import "WKRCookies.h"
+#endif
 #include <unistd.h>
 
 static WKRChannel *gChannel;
@@ -54,6 +56,7 @@ static void handleMessage(WKRChannel *channel, WKRMessage *message, void *contex
         WKRChannelBeginReply(channel, &w, message, WKR_STATUS_OK);
         WKRWriteU64(&w, cookie);
         WKRChannelSend(channel, WKR_MSG_REPLY, &w, MACH_PORT_NULL, 0);
+#ifndef DARLING_WEBKIT_UIKIT
     } else if (message->msgID == WKR_MSG_COOKIES) {
         uint32_t length = 0;
         int isNull = 0;
@@ -62,6 +65,9 @@ static void handleMessage(WKRChannel *channel, WKRMessage *message, void *contex
             WKRCookiesApplyChanges([NSData dataWithBytes:bytes length:length]);
         }
     } else if (message->header.viewID != 0 || !WKRDownloadHandleMessage(channel, message)) {
+#else
+    } else {
+#endif
         WKRChannelReplyStatus(channel, message, message->header.viewID ? WKR_STATUS_NO_VIEW : WKR_STATUS_UNSUPPORTED);
     }
     [pool release];
@@ -87,7 +93,9 @@ static void handleDisconnect(WKRChannel *channel, void *context)
     for (i = 0; i < count; i++) {
         [(WKRRemoteView *)[views objectAtIndex:i] runnerDidDisconnect];
     }
+#ifndef DARLING_WEBKIT_UIKIT
     WKRDownloadRunnerDidDisconnect();
+#endif
     for (i = 0; i < count; i++) {
         [(WKRRemoteView *)[views objectAtIndex:i] tellOwnerOfDisconnect];
     }
@@ -95,6 +103,7 @@ static void handleDisconnect(WKRChannel *channel, void *context)
     [pool release];
 }
 
+#ifndef DARLING_WEBKIT_UIKIT
 static void sendCookies(BOOL everything)
 {
     NSAutoreleasePool *pool = [[NSAutoreleasePool alloc] init];
@@ -132,6 +141,11 @@ static void cookiesChanged(void)
     }
 }
 
+#else
+// Catalyst cookie state belongs to the selected website data store.
+void WKRClientSyncCookies(void) {}
+#endif
+
 BOOL WKRClientRunnerInstalled(void)
 {
     return access(WKR_RUNNER_PATH, X_OK) == 0;
@@ -144,9 +158,11 @@ WKRChannel *WKRClientChannel(void)
         gChannel = WKRChannelSpawnRunner(WKR_RUNNER_PATH, handleMessage, handleDisconnect, NULL);
         if (gChannel == NULL) {
             gRunnerFailed = YES;
+#ifndef DARLING_WEBKIT_UIKIT
         } else {
             WKRCookiesObserve(cookiesChanged);
             sendCookies(YES);
+#endif
         }
     }
     return gChannel;
@@ -173,5 +189,7 @@ uint32_t WKRClientRegisterView(WKRRemoteView *view)
 void WKRClientUnregisterView(uint32_t viewID)
 {
     [gViews removeObjectForKey:[NSNumber numberWithUnsignedInt:viewID]];
+#ifndef DARLING_WEBKIT_UIKIT
     WKRScriptViewWasRemoved(viewID);
+#endif
 }

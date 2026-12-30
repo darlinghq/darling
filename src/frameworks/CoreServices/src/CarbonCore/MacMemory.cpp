@@ -650,6 +650,16 @@ void HNoPurge(Handle h)
 	HPurge(h);
 }
 
+// For the Resource Manager, which marks the handles it keeps as HSetRBit() does, also while such a handle is empty, and
+// without touching MemError().
+extern "C" void _MemorySetResourceHandle(Handle h, bool resource)
+{
+	std::lock_guard<TableLock> guard(g_handlesMutex);
+	auto it = handleFlags().find(h);
+	if (it != handleFlags().end())
+		it->second = resource ? it->second | kHandleResourceBit : it->second & ~kHandleResourceBit;
+}
+
 void HSetRBit(Handle h)
 {
 	modifyHandleFlags(h, kHandleResourceBit, 0);
