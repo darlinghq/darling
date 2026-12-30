@@ -146,6 +146,9 @@ struct classic_qd_host {
 	/* optional: the record's fgColor and bkColor as QuickDraw keeps them: pixel values in a color port, color numbers in a basic one */
 	int32_t (*get_fg_color_index)(void *ctx, void *port);
 	int32_t (*get_bk_color_index)(void *ctx, void *port);
+	/* optional: the port's visible and clip regions become a copy of the region of the handle */
+	void (*set_vis_region)(void *ctx, void *port, void *region_handle);
+	void (*set_clip_region)(void *ctx, void *port, void *region_handle);
 };
 
 struct classic_qd_state {
@@ -166,6 +169,7 @@ struct classic_grafport_entry {
 	/* The shadow's visRgn and clipRgn: region handles of the application's heap, as OpenPort makes them (Inside Macintosh: Imaging With
 	   QuickDraw, "OpenPort"), so that the program can give them to the region routines and they can be resized */
 	void *vis_rgn, *clip_rgn;
+	uint32_t vis_taken, clip_taken;  /* classic_grafport_region_sum of what the program left in them */
 	uint8_t is_color, owns_shadow, owns_carbon;
 	void *pixels_cookie;  /* set_port_pixels */
 	struct classic_qd_state base;
@@ -189,6 +193,8 @@ static inline int classic_grafport_is_color_bits(const uint8_t *shadow)
 	return (classic_get16(shadow + CLASSIC_CGP_PORTVERSION) & CLASSIC_CGRAFPORT_MASK) == CLASSIC_CGRAFPORT_MASK;
 }
 
+/* A number that changes when the data of the region of a handle do */
+uint32_t classic_grafport_region_sum(const struct classic_grafport *gp, void *handle);
 enum classic_status classic_grafport_init(struct classic_grafport *gp, const struct classic_qd_host *qd,
 	const struct classic_carbon *carbon, const struct classic_glue_env *env, struct classic_error *err);
 void classic_grafport_install(struct classic_grafport *gp);
