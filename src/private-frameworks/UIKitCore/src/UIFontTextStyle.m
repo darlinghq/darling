@@ -53,6 +53,13 @@ static void textStyleSize(UIFontTextStyle style, CGFloat *size, BOOL *semibold)
 	return [self preferredFontForTextStyle:style];
 }
 
+/* GUESS: private selector observed at runtime; delegating to defaultMetrics
+ * (1x here) is unmeasured on macOS (test: tests/src/uikit_font_scaled_value.m). */
+- (CGFloat)_scaledValueForValue:(CGFloat)value
+{
+	return [[UIFontMetrics defaultMetrics] scaledValueForValue:value];
+}
+
 @end
 
 @implementation UIFontDescriptor (UITextStyle)
