@@ -139,8 +139,15 @@ static NSDictionary *attributesFor(UIFont *font, NSLineBreakMode mode, NSTextAli
 
 - (CGSize)sizeWithFont:(UIFont *)font
 {
+	if (font == nil)
+		return CGSizeZero;
 	CGSize size = [self sizeWithAttributes:@{NSFontAttributeName: font}];
 	return CGSizeMake(ceil(size.width), ceil(size.height));
+}
+
+- (CGSize)_legacy_sizeWithFont:(UIFont *)font
+{
+	return [self sizeWithFont:font];
 }
 
 - (CGSize)sizeWithFont:(UIFont *)font constrainedToSize:(CGSize)size lineBreakMode:(NSLineBreakMode)mode
