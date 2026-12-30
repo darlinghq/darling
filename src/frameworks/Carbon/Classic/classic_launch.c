@@ -1030,6 +1030,7 @@ static int set_documents(struct classic_launch *l, const struct cfm_app_files *d
 		fprintf(io->err, "LaunchCFMApp: %s: %s\n", io->path, e.message);
 		return 1;
 	}
+	classic_put16(l->img.app_files.host + 4, documents->message);
 	return 0;
 }
 
