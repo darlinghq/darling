@@ -70,17 +70,15 @@ static void testFindByContent(void)
 	UInt32 count;
 	assert(FBCGetSummaryOfCFString(text, &summary) == noErr);
 	assert(FBCGetSummarySentenceCount(summary, &count) == noErr && count == 2);
+	// SearchKit does not rank sentences yet, so no summary comes out and the calls say so.
 	count = 1;
-	CFStringRef result;
-	assert(FBCGetSummarySentences(summary, &result, &count, false) == noErr && count == 1);
-	assert(CFStringGetLength(result) > 0);
-	CFRelease(result);
+	CFStringRef result = NULL;
+	assert(FBCGetSummarySentences(summary, &result, &count, false) == kFBCsummarizationFailed && !result);
 	assert(FBCDisposeSummary(summary) == noErr);
-	assert(FBCSummarizeCFString(text, &result, &count) == noErr);
-	CFRelease(result);
+	assert(FBCSummarizeCFString(text, &result, &count) == kFBCsummarizationFailed && !result);
 	char bytes[128];
 	UInt32 length = sizeof(bytes);
-	assert(FBCSummarize("One sentence.", 13, bytes, &length, &count) == noErr && length > 0);
+	assert(FBCSummarize("One sentence.", 13, bytes, &length, &count) == kFBCsummarizationFailed);
 
 	Boolean cancel = true;
 	FSRef ref;
