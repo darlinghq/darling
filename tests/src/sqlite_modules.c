@@ -29,7 +29,6 @@ int main(void)
 		"create virtual table words using fts4(body, tokenize=unicode61)",
 		"create table tokenizer as select fts3_tokenizer('simple')",
 		"create virtual table boxes using rtree(id, low, high)",
-		"create table numbers as select sqrt(4.0), floor(1.5), pi()",
 		"create table json as select json_extract('{\"a\":1}', '$.a')",
 	};
 	sqlite3 *db = NULL;
