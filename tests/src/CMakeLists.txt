@@ -6465,3 +6465,11 @@ if (TARGET BookCoverUtility AND TARGET BookLibraryCore AND TARGET BookUtility AN
 		add_dependencies(private_stub_books_${arch} BookCoverUtility BookLibraryCore BookUtility)
 	endforeach()
 endif()
+
+# Private framework of Messages
+if (TARGET IMSharedUtilities AND DARLING_ARCHS_64BIT)
+	darling_guest_test(private_stub_messages ARCHS ${DARLING_ARCHS_64BIT})
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(private_stub_messages_${arch} IMSharedUtilities)
+	endforeach()
+endif()

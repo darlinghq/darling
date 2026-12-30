@@ -344,6 +344,8 @@ if (COMPONENT_gui_stubs)
 	darling_add_unit(pfw-BookCoverUtility BookCoverUtility)
 	darling_add_unit(pfw-BookLibraryCore BookLibraryCore)
 	darling_add_unit(pfw-BookUtility BookUtility)
+
+	darling_add_unit(pfw-IMSharedUtilities IMSharedUtilities)
 	darling_add_unit(pfw-ApplePushService ApplePushService)
 	darling_add_unit(pfw-NewsFoundation NewsFoundation)
 	darling_add_unit(pfw-NewsTransport NewsTransport)
