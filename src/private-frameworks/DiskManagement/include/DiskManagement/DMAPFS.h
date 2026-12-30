@@ -17,6 +17,16 @@ You should have received a copy of the GNU General Public License
 along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#import <Foundation/NSObject.h>
+
+@class DMManager;
+
 @interface DMAPFS : NSObject
+{
+@private
+    DMManager *_manager;
+}
+
+- (instancetype)initWithManager:(DMManager *)manager;
 
 @end
