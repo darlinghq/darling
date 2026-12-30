@@ -16,10 +16,19 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
 	)
 	set(widgetkit_modules Foundation ObjectiveC Darwin)
 	set(widgetkit_flags -Xcc -fmodule-map-file=${DARLING_TOP_DIRECTORY}/src/external/swift/overlays/shims/overlay-shims.modulemap)
+	set(widgetkit_link_flags "\"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\"")
+	if (TARGET swiftAppIntents)
+		list(APPEND widgetkit_sources src/AppIntentTimelineProvider.swift)
+		list(APPEND widgetkit_modules AppIntents)
+		list(APPEND widgetkit_link_flags "\"-Wl,-L,${CMAKE_BINARY_DIR}/src/frameworks/AppIntents\"")
+	endif()
 	# A Mac Catalyst process loads this same binary and finds its own SwiftUI in /System/iOSSupport.
 	if (TARGET swiftSwiftUI)
 		get_directory_property(swiftui_flags DIRECTORY "${DARLING_SWIFT_RUNTIME_DIR}" DEFINITION osui_swiftui_test_flags)
-		list(APPEND widgetkit_sources src/SwiftUI.swift)
+		list(APPEND widgetkit_sources src/Configuration.swift src/SwiftUI.swift)
+		if (TARGET swiftAppIntents)
+			list(APPEND widgetkit_sources src/AppIntentConfiguration.swift)
+		endif()
 		list(APPEND widgetkit_modules SwiftUI)
 		list(APPEND widgetkit_flags ${swiftui_flags})
 	endif()
@@ -35,7 +44,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
 		FLAGS
 			${widgetkit_flags}
 		LINK_FLAGS
-			"\"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\""
+			${widgetkit_link_flags}
 		LIBRARIES Foundation
 	)
 

@@ -243,7 +243,7 @@ public struct ParameterSummaryTupleCaseCondition<Intent, Value, ValueType>: _Par
 }
 
 /// Builds the cases of a switch. The last one is the default case.
-// The documented blocks with more than two cases, up to 15 with the default, are not here yet.
+// The documented blocks with more than three cases, up to 15 with the default, are not here yet.
 @available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
 @resultBuilder
 public enum ParameterSummaryCaseBuilder<Intent, Value> where Intent: AppIntent, Value: _IntentValue {
@@ -268,6 +268,17 @@ public enum ParameterSummaryCaseBuilder<Intent, Value> where Intent: AppIntent, 
     > where Intent == C0.Intent, C0: _ParameterSummarySwitchCase, C1: _ParameterSummarySwitchCase,
             DefaultSummary: ParameterSummary, C0.Intent == C1.Intent {
         ParameterSummaryTupleCaseCondition((c0, c1, fallback))
+    }
+
+    /// Three cases and the default.
+    public static func buildBlock<C0, C1, C2, DefaultSummary>(
+        _ c0: C0, _ c1: C1, _ c2: C2, _ fallback: ParameterSummaryDefaultCaseCondition<Intent, Value, DefaultSummary>
+    ) -> ParameterSummaryTupleCaseCondition<
+        Intent, Value, (C0, C1, C2, ParameterSummaryDefaultCaseCondition<Intent, Value, DefaultSummary>)
+    > where Intent == C0.Intent, C0: _ParameterSummarySwitchCase, C1: _ParameterSummarySwitchCase,
+            C2: _ParameterSummarySwitchCase, DefaultSummary: ParameterSummary,
+            C0.Intent == C1.Intent, C1.Intent == C2.Intent {
+        ParameterSummaryTupleCaseCondition((c0, c1, c2, fallback))
     }
 }
 

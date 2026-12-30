@@ -24,6 +24,7 @@
 
 #include <CoreServices/CoreServices.h>
 #include <CoreGraphics/CoreGraphics.h>
+#include <HIServices/Pasteboard.h>
 #include <QD/QD.h>
 #include <HIToolbox/HIGeometry.h>
 #include <HIToolbox/MacWindows.h>
@@ -36,6 +37,7 @@ extern "C" {
 typedef struct OpaqueDragRef* DragRef;
 typedef DragRef DragReference;
 typedef UInt32 DragItemRef;
+typedef DragItemRef ItemReference;
 typedef OSType FlavorType;
 typedef UInt32 DragAttributes;
 typedef UInt32 DragBehaviors;
@@ -209,6 +211,8 @@ OSErr RemoveReceiveHandler(DragReceiveHandlerUPP receiveHandler, WindowRef theWi
 
 OSErr NewDrag(DragRef* theDrag);
 OSErr DisposeDrag(DragRef theDrag);
+OSStatus NewDragWithPasteboard(PasteboardRef inPasteboard, DragRef* outDrag);
+OSStatus GetDragPasteboard(DragRef inDrag, PasteboardRef* outPasteboard);
 
 OSErr AddDragItemFlavor(DragRef theDrag, DragItemRef theItemRef, FlavorType theType, const void* dataPtr, Size dataSize,
 	FlavorFlags theFlags);

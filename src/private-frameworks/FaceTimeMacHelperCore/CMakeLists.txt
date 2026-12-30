@@ -11,7 +11,7 @@ set(DARLING_SWIFT_RUNTIME_DIR "${CMAKE_SOURCE_DIR}/src/external/swift")
 
 add_darling_swift_library(FaceTimeMacHelperCore
 	PRIVATE_FRAMEWORK
-	SOURCES src/MacHelper.swift
+	SOURCES src/MacHelper.swift src/AlertConfiguration.swift
 	MODULES Foundation CoreGraphics
 	FLAGS
 		-import-underlying-module

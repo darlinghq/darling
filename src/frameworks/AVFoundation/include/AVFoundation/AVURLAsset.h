@@ -20,6 +20,8 @@
 
 #import <AVFoundation/AVAsset.h>
 
+@class AVAssetVariant;
+
 extern NSString * const AVURLAssetAllowsCellularAccessKey API_AVAILABLE(macos(10.15));
 extern NSString * const AVURLAssetAllowsConstrainedNetworkAccessKey API_AVAILABLE(macos(10.15));
 extern NSString * const AVURLAssetAllowsExpensiveNetworkAccessKey API_AVAILABLE(macos(10.15));
@@ -40,5 +42,6 @@ extern NSString * const AVURLAssetURLRequestAttributionKey API_AVAILABLE(macos(1
 - (instancetype)initWithURL:(NSURL *)URL options:(NSDictionary<NSString *, id> *)options;
 
 @property (nonatomic, readonly, copy) NSURL *URL;
+@property (nonatomic, readonly) NSArray<AVAssetVariant *> *variants API_AVAILABLE(macos(12.0));
 
 @end

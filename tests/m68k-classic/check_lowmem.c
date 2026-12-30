@@ -32,7 +32,7 @@ int main(void)
 	CHECK("Ticks starts at 0", classic_get32(lm + 0x16A) == 0);
 	CHECK("MemErr is noErr", classic_get16(lm + 0x220) == 0);
 	CHECK("WindowList is empty", classic_get32(lm + 0x9D6) == 0);
-	CHECK("SysEvtMask enables mouse, key down, auto key and disk events", classic_get16(lm + 0x144) == 0x00AE);
+	CHECK("SysEvtMask enables every event but key up", classic_get16(lm + 0x144) == 0xFFEF);
 	CHECK("DoubleTime and CaretTime start at 32 ticks (GUESS C42, C43)", classic_get32(lm + 0x2F0) == 32 && classic_get32(lm + 0x2F4) == 32);
 	CHECK("AppParmHandle is 0 until the segment loader sets it (check_segload.c)", classic_get32(lm + 0xAEC) == 0);
 	CHECK("MMU32Bit says 32-bit addressing (GUESS C83)", lm[0xCB2] == 1);
@@ -63,7 +63,7 @@ int main(void)
 		CHECK("its CurApName is a Pascal string", block[0x910] == 8 && !memcmp(block + 0x911, "Some App", 8));
 		CHECK("its CurApRefNum is the application's resource file reference number", classic_get16(block + 0x900) == 0x0123);
 		CHECK("its ROM85 and SysEvtMask are those of an image", classic_get16(block + 0x28E) == 0x7FFF
-			&& classic_get16(block + 0x144) == 0x00AE);
+			&& classic_get16(block + 0x144) == 0xFFEF);
 		CHECK("its Lo3Bytes is the 24-bit address mask", classic_get32(block + 0x31A) == 0x00FFFFFFu);
 		CHECK("its SdVolume is the full volume 7, not the 0 that 68k programs that mix sound by themselves take for a muted speaker (GUESS C65)",
 			block[0x260] == 7);

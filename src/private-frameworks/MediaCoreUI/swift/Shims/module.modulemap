@@ -1,0 +1,4 @@
+module MediaCoreUIShims {
+    header "MediaCoreUIShims.h"
+    export *
+}
