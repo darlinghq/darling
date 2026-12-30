@@ -177,7 +177,7 @@ public struct AVAssetReaderSequence: AsyncSequence {
 				userInfo: [NSLocalizedDescriptionKey: "Unable to add audio track output to AVAssetReader"]
 			)
 		}
-		reader.addOutput(output)
+		reader.add(output)
 
 		guard reader.startReading() else {
 			throw reader.error ?? NSError(
