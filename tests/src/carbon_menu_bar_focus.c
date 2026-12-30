@@ -3,7 +3,8 @@
 // The menu bar is not a window of the application and never becomes its key or active window: hiding it and showing it
 // again (HideMenuBar, ShowMenuBar, Carbon Menu Manager Reference) leaves the active and the front window as they are, sends
 // no activation or deactivation, and keys go on reaching the application: typed ones, command keys with the bar shown and
-// hidden, and the keys and the mouse that choose an item of a menu of the bar. Needs a window system.
+// hidden, and the keys and the mouse that choose an item of a menu of the bar. A captured display (CGDisplayCapture)
+// has no menu bar on it. Needs a window system.
 #include <Carbon/Carbon.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -81,6 +82,32 @@ static void *chooseFromBar(void *byKeys)
 		mouse(kCGEventLeftMouseUp, 30, 35);
 	}
 	return NULL;
+}
+
+// The menu bar along the top of the screen: a window of this process along the whole top edge. (Its level is not
+// looked at: not every window system reports it.)
+static bool barOnScreen(void)
+{
+	CFArrayRef list = CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly, kCGNullWindowID);
+	CGRect display = CGDisplayBounds(CGMainDisplayID());
+	bool found = false;
+
+	for (CFIndex i = 0; list && i < CFArrayGetCount(list); i++)
+	{
+		CFDictionaryRef info = CFArrayGetValueAtIndex(list, i);
+		CFNumberRef owner = CFDictionaryGetValue(info, kCGWindowOwnerPID);
+		CGRect bounds = CGRectZero;
+		int pid = 0;
+
+		CFNumberGetValue(owner, kCFNumberIntType, &pid);
+		CGRectMakeWithDictionaryRepresentation(CFDictionaryGetValue(info, kCGWindowBounds), &bounds);
+		if (pid == getpid() && CGRectGetMinY(bounds) == CGRectGetMinY(display)
+			&& CGRectGetWidth(bounds) == CGRectGetWidth(display) && CGRectGetHeight(bounds) < 50)
+			found = true;
+	}
+	if (list)
+		CFRelease(list);
+	return found;
 }
 
 static void pump(double seconds)
@@ -188,6 +215,20 @@ int main(void)
 		{
 			printf("menu chosen by %s: commands %d, active %d, front %d, activation events %d, keys after %d\n",
 				byKeys ? "keys" : "mouse", commands, (int)IsWindowActive(window), FrontWindow() == window, activations, keys);
+			failures++;
+		}
+	}
+	for (int captured = 1; captured >= 0; captured--)
+	{
+		if (captured)
+			CGDisplayCapture(CGMainDisplayID());
+		else
+			CGDisplayRelease(CGMainDisplayID());
+		pump(1.0);
+		if (barOnScreen() == captured || !IsMenuBarVisible())
+		{
+			printf("display %s: bar on screen %d, IsMenuBarVisible %d\n", captured ? "captured" : "released",
+				(int)barOnScreen(), (int)IsMenuBarVisible());
 			failures++;
 		}
 	}
