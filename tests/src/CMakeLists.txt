@@ -243,6 +243,9 @@ endforeach()
 # HIServices: a process that answers accessibility requests
 darling_guest_test(accessibility_server LIBRARIES ApplicationServices CoreServices CoreFoundation)
 
+# HIServices: a callback that releases its observer is not called again
+darling_guest_test(accessibility_observer_released LIBRARIES ApplicationServices CoreFoundation)
+
 # HIServices: accessibility requests to other processes
 darling_guest_test(accessibility_requests LIBRARIES ApplicationServices CoreServices CoreFoundation)
 

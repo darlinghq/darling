@@ -241,6 +241,10 @@ static void deliver(void *info)
 	CFTypeRef result = NULL;
 	if (observing && observerRemoteRequest(observer, kAXOperationObserverRead, &result) == kAXErrorSuccess) {
 		for (CFIndex i = 0; result && i < CFArrayGetCount(result); i++) {
+			// Only the reference of copyObserver is left: a callback has released the observer, and must not be called again
+			// with a refcon that may be gone
+			if (CFGetRetainCount(observer) == 1)
+				break;
 			CFArrayRef pair = CFArrayGetValueAtIndex(result, i);
 			if (!pair || CFGetTypeID(pair) != CFArrayGetTypeID() || CFArrayGetCount(pair) != 2)
 				continue;
