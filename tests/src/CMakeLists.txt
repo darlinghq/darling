@@ -7066,3 +7066,36 @@ if (TARGET AppleMediaServicesUIKitInternal AND SWIFT_TOOLCHAIN_FOUND AND BUILD_T
 		set_tests_properties(${test} PROPERTIES TIMEOUT 120)
 	endforeach()
 endif()
+
+# FindMyCore Swift APIs
+if (TARGET FindMyCore AND TARGET FindMyBase AND TARGET swiftos AND SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND TARGET swiftFeatureFlags AND TARGET swiftFoundation AND TARGET swiftDarwin)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	add_darling_swift_object(findmycore_api_test
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/findmycore_api.swift"
+		MODULES FeatureFlags Foundation Darwin
+		SUBDIR_MODULES FindMyBase/FindMyBase FindMyCore/FindMyCore
+		FLAGS -Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols
+			-Xcc "-fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap")
+	set(previous)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(test findmycore_api_${arch})
+		add_darling_executable(${test} ARCHS ${arch} SOURCES ${findmycore_api_test_OBJECT})
+		set_target_properties(${test} PROPERTIES LINKER_LANGUAGE C)
+		if (previous)
+			add_dependencies(${test} ${previous}) # they share the Swift object
+		endif()
+		set(previous ${test})
+		set_property(TARGET ${test} APPEND_STRING PROPERTY LINK_FLAGS
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+		add_dependencies(${test} FindMyCore FindMyBase swiftFeatureFlags swiftFoundation swiftDarwin)
+		target_link_libraries(${test} FindMyCore FindMyBase Foundation objc system
+			"${swift_dir}/libswiftCore.dylib"
+			"${swift_dir}/libswift_Concurrency.dylib"
+			"$<TARGET_FILE:swiftFeatureFlags>"
+			"$<TARGET_FILE:swiftFoundation>"
+			"$<TARGET_FILE:swiftDarwin>")
+		add_test(NAME ${test} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${test}>)
+		set_tests_properties(${test} PROPERTIES TIMEOUT 120)
+	endforeach()
+endif()
