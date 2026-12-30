@@ -423,12 +423,17 @@ static void test_fcntl(void)
 	memcpy(lk + 4, &off64, 8);
 	check(SYS(221, lfd, 37 /* F_OFD_SETLK */, guest(lk), 0, 0, 0) == 0 &&
 		SYS(221, other, 37, guest(lk), 0, 0, 0) == -EAGAIN, "fcntl64 OFD locks belong to the open description");
-	check(SYS(221, other, 36 /* F_OFD_GETLK */, guest(lk), 0, 0, 0) == 0 &&
+	check(SYS(221, lfd, 36 /* F_OFD_GETLK */, guest(lk), 0, 0, 0) == 0 && field(lk, 0, 2) == F_UNLCK,
+		"fcntl64 ignores the open description's own OFD lock");
+	memcpy(lk, &wr, 2);
+	check(SYS(221, other, 36, guest(lk), 0, 0, 0) == 0 &&
 		field(lk, 0, 2) == F_WRLCK && field(lk, 4, 8) == (uint64_t)off64 && field(lk, 20, 4) == UINT32_MAX,
 		"fcntl64 reports the conflicting OFD lock");
 	memcpy(lk, &un, 2);
 	memset(lk + 20, 0, 4);
 	check(SYS(221, lfd, 38 /* F_OFD_SETLKW */, guest(lk), 0, 0, 0) == 0, "fcntl64 releases the OFD lock");
+	memcpy(lk, &wr, 2);
+	check(SYS(221, other, 37 /* F_OFD_SETLK */, guest(lk), 0, 0, 0) == 0, "fcntl64 lets a separate open lock the released range");
 	close(other);
 	check(SYS(143, lfd, 2 | 4 /* LOCK_EX | LOCK_NB */, 0, 0, 0, 0) == 0 && SYS(143, lfd, 8 /* LOCK_UN */, 0, 0, 0, 0) == 0, "flock");
 	close(lfd);
