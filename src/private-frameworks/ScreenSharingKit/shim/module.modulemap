@@ -1,0 +1,4 @@
+module ScreenSharingKitShim [system] {
+	header "../include/ScreenSharingKit/ScreenSharingKitShim.h"
+	export *
+}
