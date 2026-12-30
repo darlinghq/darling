@@ -7974,8 +7974,8 @@ if (TARGET JournalShared AND TARGET CoreSpotlight AND SWIFT_TOOLCHAIN_FOUND AND 
 		set(previous ${test})
 		set_property(TARGET ${test} APPEND_STRING PROPERTY LINK_FLAGS
 			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
-		add_dependencies(${test} JournalShared CoreSpotlight swiftFeatureFlags swiftFoundation swiftCoreGraphics swiftCoreData swiftCloudKit swiftAVFoundation swiftUniformTypeIdentifiers swiftObjectiveC swiftDarwin)
-		target_link_libraries(${test} JournalShared Foundation CoreFoundation CoreGraphics CoreData CloudKit AVFoundation CoreSpotlight UniformTypeIdentifiers objc system
+		add_dependencies(${test} JournalShared AVFAudio CoreSpotlight swiftFeatureFlags swiftFoundation swiftCoreGraphics swiftCoreData swiftCloudKit swiftAVFoundation swiftUniformTypeIdentifiers swiftObjectiveC swiftDarwin)
+		target_link_libraries(${test} JournalShared Foundation CoreFoundation CoreGraphics CoreData CloudKit AVFoundation AVFAudio CoreSpotlight UniformTypeIdentifiers objc system
 			"${swift_dir}/libswiftCore.dylib"
 			"${swift_dir}/libswift_Concurrency.dylib"
 			"$<TARGET_FILE:swiftFeatureFlags>"
