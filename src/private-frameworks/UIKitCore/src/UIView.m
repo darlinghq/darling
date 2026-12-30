@@ -278,7 +278,7 @@ static BOOL overridesDrawRect(Class cls)
 	if (UIEdgeInsetsEqualToEdgeInsets(_layoutMargins, margins))
 		return;
 	_layoutMargins = margins;
-	_UIViewLayoutInputsDidChange(self);
+	_UIViewLayoutInsetsDidChange(self);
 	[self setNeedsLayout];
 	[self layoutMarginsDidChange];
 }
@@ -401,7 +401,7 @@ static BOOL isSubviewOf(UIView *view, UIView *superview)
 	view->_superview = self;
 	[self _insertLayerOfSubviewAtIndex:at];
 	_UIViewNoteConstraintClass(view);
-	_UIViewLayoutInputsDidChange(self);
+	_UIViewLayoutSubviewAdded(self, view);
 	[view didMoveToSuperview];
 	if (oldWindow != newWindow)
 		[view _propagateDidMoveToWindow];

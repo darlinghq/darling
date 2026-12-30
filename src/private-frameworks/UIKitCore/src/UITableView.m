@@ -96,6 +96,8 @@ static UIFont *labelFontOfCell(UITableViewCellStyle style, BOOL detail)
 	UITableViewStyle _tableViewStyle;
 }
 
+- (BOOL)_mayBeLaidOutAlone { return YES; }
+
 /* QUIRK: a cell answers the key "tableViewStyle" with the style of the table that last showed it as a row, and plain
  * before that. Not documented. Evidence: black-box observation on macOS 26.7.3 (tier 2). Test: uikit_table_cell_style. */
 - (UITableViewStyle)tableViewStyle
@@ -651,6 +653,8 @@ static UIFont *labelFontOfCell(UITableViewCellStyle style, BOOL detail)
 	UILabel *_textLabel, *_detailLabel;
 	UIView *_backgroundView;
 }
+
+- (BOOL)_mayBeLaidOutAlone { return YES; }
 
 @synthesize reuseIdentifier = _reuseIdentifier;
 
@@ -1303,7 +1307,7 @@ static BOOL delegateProvides(id delegate, SEL selector)
 			[self _recycleCellAt:path];
 	BOOL remeasured = NO;
 	id<UITableViewDelegate> delegate = [self delegate];
-	for (NSIndexPath *path in paths) {
+	for (NSIndexPath *path in paths) @autoreleasepool {
 		UITableViewCell *cell = _visible[path];
 		CGRect rect = [self rectForRowAtIndexPath:path];
 		if (cell == nil) {
