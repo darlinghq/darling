@@ -21,9 +21,13 @@ enum { MAX_DEPTH = 32 };
 static struct applibs {
 	const struct cfm_host *host;
 	struct cfm_fragments *fragments;
-	char program[PATH_MAX], folder[PATH_MAX];
-	/* the libraries being prepared, the outermost first */
-	const char *preparing[MAX_DEPTH];
+	char program[PATH_MAX], folder[PATH_MAX], library_folder[PATH_MAX];
+	int library_folder_known;
+	/* the libraries being prepared, the outermost first, each with its fragment once its sections are mapped */
+	struct preparing {
+		const char *name;
+		const struct cfm_fragment *fragment;
+	} preparing[MAX_DEPTH];
 	unsigned depth;
 	char why[256];
 } libs;
@@ -137,20 +141,83 @@ static int is_shared_library_file(const char *path)
 	return getxattr(path, "com.apple.FinderInfo", info, sizeof info, 0, 0) == sizeof info && memcmp(info, "shlb", 4) == 0;
 }
 
+static void look_in_folder(struct wanted *w, const char *folder);
+
+/* The application member of the program's 'cfrg' 0 */
+static int visit_application(void *ctx, const struct classic_cfrg_member *m)
+{
+	if (m->arch != CLASSIC_FOURCC('p', 'w', 'p', 'c') || m->usage != 1)
+		return 0;
+	*(int16_t *)ctx = m->app_subdir;
+	return 1;
+}
+
+/* The library folder that 'cfrg' 0 names by the ID of an 'alis' resource of the program's file (chapter 1, "The Code
+   Fragment Resource"): an alias record made relative to the program */
+static void find_library_folder(void)
+{
+	typedef int32_t (*make_ref_fn)(const uint8_t *, void *, uint8_t *);
+	typedef int16_t (*resolve_fn)(const void *, uint8_t **, void *, uint8_t *);
+	typedef uint8_t **(*new_handle_fn)(int32_t);
+	typedef void (*dispose_fn)(uint8_t **);
+	typedef int32_t (*path_fn)(const void *, uint8_t *, uint32_t);
+	make_ref_fn make_ref;
+	resolve_fn resolve;
+	new_handle_fn new_handle;
+	dispose_fn dispose;
+	path_fn make_path;
+	struct { uint8_t *p; size_t n; } fork;
+	struct classic_res res = { &fork, fork_get };
+	struct classic_error err;
+	const uint8_t *record;
+	uint32_t length;
+	int16_t id = 0;
+	int present;
+	uint8_t **handle, changed;
+	_Alignas(uint32_t) uint8_t from[80], to[80];
+
+	if (libs.host->find_routine == NULL || (fork.p = cfm_resfork_read(libs.program, NULL, &fork.n)) == NULL)
+		return;
+	(void)classic_cfrg_walk(&res, visit_application, &id, &present, &err);
+	make_ref = (make_ref_fn)libs.host->find_routine(libs.host->ctx, "FSPathMakeRef");
+	resolve = (resolve_fn)libs.host->find_routine(libs.host->ctx, "FSResolveAlias");
+	new_handle = (new_handle_fn)libs.host->find_routine(libs.host->ctx, "NewHandle");
+	dispose = (dispose_fn)libs.host->find_routine(libs.host->ctx, "DisposeHandle");
+	make_path = (path_fn)libs.host->find_routine(libs.host->ctx, "FSRefMakePath");
+	if (id != 0 && make_ref && resolve && new_handle && dispose && make_path
+		&& fork_get(&fork, CLASSIC_FOURCC('a', 'l', 'i', 's'), id, &record, &length)
+		&& make_ref((const uint8_t *)libs.program, from, NULL) == 0 && (handle = new_handle((int32_t)length)) != NULL) {
+		memcpy(*handle, record, length);
+		if (resolve(from, handle, to, &changed) != 0
+			|| make_path(to, (uint8_t *)libs.library_folder, sizeof libs.library_folder) != 0)
+			libs.library_folder[0] = 0;
+		dispose(handle);
+	}
+	free(fork.p);
+}
+
 static void search(struct wanted *w)
+{
+	/* the program's own file first, then its library folder, then its folder: the newest of the first place that has one */
+	look_in(w, libs.program);
+	if (!w->found && libs.library_folder[0] != 0)
+		look_in_folder(w, libs.library_folder);
+	if (!w->found)
+		look_in_folder(w, libs.folder);
+}
+
+static void look_in_folder(struct wanted *w, const char *folder)
 {
 	DIR *d;
 	struct dirent *e;
 
-	/* the program's own file first, then its folder: the newest of the first place that has one */
-	look_in(w, libs.program);
-	if (w->found || (d = opendir(libs.folder)) == NULL)
+	if ((d = opendir(folder)) == NULL)
 		return;
 	while ((e = readdir(d)) != NULL) {
 		char path[PATH_MAX];
 		struct stat st;
 
-		if (snprintf(path, sizeof path, "%s/%s", libs.folder, e->d_name) >= (int)sizeof path
+		if (snprintf(path, sizeof path, "%s/%s", folder, e->d_name) >= (int)sizeof path
 			|| stat(path, &st) != 0 || !S_ISREG(st.st_mode) || !is_shared_library_file(path))
 			continue;
 		look_in(w, path);
@@ -166,6 +233,11 @@ static const struct cfm_fragment *failed(const char **why, const char *name, con
 		*why = libs.why;
 	}
 	return NULL;
+}
+
+static void mapped(void *ctx, const struct cfm_fragment *fragment)
+{
+	((struct preparing *)ctx)->fragment = fragment;
 }
 
 static const struct cfm_fragment *load(void *ctx, const char *name, uint32_t current, uint32_t old_imp, int fresh,
@@ -190,8 +262,13 @@ static const struct cfm_fragment *load(void *ctx, const char *name, uint32_t cur
 		return c->fragment;
 	}
 	for (i = 0; i < libs.depth; i++)
-		if (strcmp(libs.preparing[i], name) == 0)
-			return failed(why, name, "libraries that import each other are not supported");
+		/* libraries that import each other: the outer one's exports have their addresses already */
+		if (strcmp(libs.preparing[i].name, name) == 0 && libs.preparing[i].fragment != NULL)
+			return libs.preparing[i].fragment;
+	if (!libs.library_folder_known) {
+		libs.library_folder_known = 1;
+		find_library_folder();
+	}
 	search(&w);
 	if (!w.found)
 		return NULL;
@@ -204,8 +281,9 @@ static const struct cfm_fragment *load(void *ctx, const char *name, uint32_t cur
 	length = w.length != 0 ? w.length : (uint32_t)file.length - w.offset;
 	if ((fragment = calloc(1, sizeof *fragment)) == NULL)
 		return failed(why, name, "out of memory");
-	libs.preparing[libs.depth++] = name;
-	if (cfm_prepare_library(file.data + w.offset, length, libs.host, fragment, &error) != CFM_OK) {
+	libs.preparing[libs.depth].name = name;
+	libs.preparing[libs.depth].fragment = NULL;
+	if (cfm_prepare_mapped(file.data + w.offset, length, libs.host, fragment, mapped, &libs.preparing[libs.depth++], &error) != CFM_OK) {
 		libs.depth--;
 		cfm_error_message(&error, msg, sizeof msg);
 		free(fragment);

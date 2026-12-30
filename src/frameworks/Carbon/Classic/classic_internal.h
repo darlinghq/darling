@@ -62,6 +62,8 @@ struct classic_cfrg_member {
 	uint32_t type;
 	uint32_t id;
 	uint32_t current_version, old_def_version;
+	/* an application's library folder: the ID of its 'alis' resource, 0 for none */
+	int16_t app_subdir;
 	/* the fragment's name, a Pascal string inside the resource */
 	const uint8_t *name;
 };

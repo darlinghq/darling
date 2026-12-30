@@ -14,10 +14,10 @@ mkdir -p "$OUT"
 # the Finder type of a shared library
 python3 -I -c 'import os, sys
 for f in sys.argv[1:]:
-    os.setxattr(f, "user.com.apple.FinderInfo", b"shlb????" + bytes(24))' "$OUT"/files/*.shlb
+    os.setxattr(f, "user.com.apple.FinderInfo", b"shlb????" + bytes(24))' "$OUT"/files/*.shlb "$OUT"/files/libs/*.shlb
 fail=0
 for core in interpreter jit; do
-	for run in app:'BAM*Wab' load:'B('; do
+	for run in app:'ABCM*kWcba' load:'AB('; do
 		program=${run%%:*}
 		got=$(DARLING_PPC_CORE=$core timeout 120 darling shell /System/Library/Frameworks/Carbon.framework/Versions/A/Support/LaunchCFMApp \
 			"/Volumes/SystemRoot$OUT/files/$program" </dev/null 2> "$OUT/${program}_$core.err") || true
