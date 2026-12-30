@@ -12,11 +12,11 @@ int classic_ppc_application(const char *path, const struct cfm_host *host, struc
 	return 0;
 }
 
-int classic_launch(const char *path, const struct cfm_file *file, const struct cfm_host *host, FILE *err,
-	struct classic_ppc_range *ppc)
+int classic_launch(const char *path, const struct cfm_file *file, const struct cfm_host *host, const struct cfm_app_files *documents,
+	FILE *err, struct classic_ppc_range *ppc)
 {
 	(void)ppc;
-	(void)path; (void)file; (void)host; (void)err;
+	(void)path; (void)file; (void)host; (void)documents; (void)err;
 	return CLASSIC_LAUNCH_NOT_CLASSIC;
 }
 

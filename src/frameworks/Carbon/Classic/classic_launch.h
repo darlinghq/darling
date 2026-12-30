@@ -13,6 +13,7 @@
 
 #include <stdio.h>
 
+#include "../LaunchCFMApp/cfm_app_files.h"
 #include "../LaunchCFMApp/cfm_file.h"
 #include "../LaunchCFMApp/cfm_host.h"
 #include "classic_carbon_host.h"
@@ -104,10 +105,11 @@ void classic_launch_free(struct classic_launch *l);
 
 /* The hand-off of the launcher's front end (cfm_main): prepares the application and runs it to its end (classic_run.h) where the run
    loop is built in (LaunchCFMApp, CLASSIC_RUN_LOOP); the host tests, which do not link the engine, stop after the preparation with
-   CLASSIC_EXIT_RUN_LOOP_PENDING. Returns CLASSIC_LAUNCH_NOT_CLASSIC or an exit status. The caller zeroes ppc. When declining a PowerPC
+   CLASSIC_EXIT_RUN_LOOP_PENDING. documents are the files the application is to open, as if they had been opened with it in the Finder (cfm_app_files.h,
+   classic_segload_set_files); none is a count of 0. Returns CLASSIC_LAUNCH_NOT_CLASSIC or an exit status. The caller zeroes ppc. When declining a PowerPC
    application, return its data-fork range there if present. */
-int classic_launch(const char *path, const struct cfm_file *file, const struct cfm_host *host, FILE *err,
-	struct classic_ppc_range *ppc);
+int classic_launch(const char *path, const struct cfm_file *file, const struct cfm_host *host, const struct cfm_app_files *documents,
+	FILE *err, struct classic_ppc_range *ppc);
 
 /* The same range for an application whose data fork starts with a PEF container: reads cfrg 0 of the current resource file, which the
    caller has made the application's. Returns 0, or an exit status after saying on err what is wrong with the resource. */

@@ -518,6 +518,27 @@ static void getappparms(struct sc *s)
 	CHECK("the Finder information is in the image's own page", classic_image_at(&s->e.img, block, 4) != NULL);
 }
 
+/* The documents the application is opened with are in the Finder information as AppFile records (Inside Macintosh: Files, "Finder
+   Information"): the message appOpen, the count, then per file the volume, type, version and the name, padded to an even length. */
+static void app_files_list(struct sc *s)
+{
+	struct classic_app_file files[2] = { { 0, 0x54455854u, 1, { 5, 'a', '.', 't', 'x', 't' } }, { 0, 0, 0, { 2, 'b', 'c' } } };
+	struct classic_app_file many[CLASSIC_MAX_APP_FILES + 1] = { 0 };
+	struct classic_app_file longname = { 0, 0, 0, { 64 } };
+	uint32_t block;
+
+	CHECK("two documents are accepted", classic_segload_set_files(&s->sl, files, 2, &s->err) == CLASSIC_OK);
+	block = rd32(s, rd32(s, 0x0AEC));
+	CHECK("the message is appOpen and the count is 2", rd16(s, block) == 0 && rd16(s, block + 2) == 2);
+	CHECK("the first record has the volume, type, version and name", rd16(s, block + 4) == 0 && rd32(s, block + 6) == 0x54455854u
+		&& rd16(s, block + 10) == 1 && rd16(s, block + 12) == 0x0561u && !memcmp(at(s, block + 14, 4), ".txt", 4));
+	CHECK("the second record follows the first, whose 6-byte name needs no padding", rd16(s, block + 18) == 0 && rd32(s, block + 20) == 0
+		&& rd16(s, block + 24) == 0 && rd16(s, block + 26) == 0x0262u);
+	CHECK("more documents than the page holds are refused", classic_segload_set_files(&s->sl, many, CLASSIC_MAX_APP_FILES + 1, &s->err) == CLASSIC_ERR_ARG);
+	CHECK("a name over 63 characters is refused", classic_segload_set_files(&s->sl, &longname, 1, &s->err) == CLASSIC_ERR_ARG);
+	CHECK("a refusal leaves the list as it was", rd16(s, block + 2) == 2);
+}
+
 /* The application can write CurApName: a length over the 33 characters the global holds is cut, never read past it. */
 static void getappparms_clamps_the_name(struct sc *s)
 {
@@ -665,7 +686,7 @@ static void (*const scenarios[])(struct sc *) = {
 	loadseg_patch_tail_jump, loadseg_patch_own_return, loadseg_patch_jsr, loadseg_bad_return,
 	unloadseg_restores, unloadseg_edges, unloadseg_code_address, unloadseg_atomic, unloadseg_from_inside,
 	refuse_cfm68k, refuse_far_short, refuse_missing, refuse_offset, refuse_two_entries_atomic, refuse_keeps_loaded_segment,
-	getappparms, getappparms_clamps_the_name, exit_to_shell, sys_error, hw_priv, init_util, host_owned_writes, queues, hw_priv_refuses, more_segments_than_entries,
+	getappparms, app_files_list, getappparms_clamps_the_name, exit_to_shell, sys_error, hw_priv, init_util, host_owned_writes, queues, hw_priv_refuses, more_segments_than_entries,
 };
 
 /* ---- far-model (0xFFFF) multi-segment fixture and bounds/relocation tests ---- */

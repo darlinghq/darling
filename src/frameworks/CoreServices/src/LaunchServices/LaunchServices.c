@@ -1296,8 +1296,8 @@ static OSStatus ls_check_executable(const char *path)
 
 /*
  * A classic application (a single file) is a launchd job like any application, run by the classic launcher with
- * the path of the file. The launcher takes nothing else, so arguments are not passed on; documents reach an
- * application as Apple events, and the launcher does not take any yet.
+ * the path of the file. Documents reach an application that takes high-level events as Apple events; one that takes
+ * none gets them as further paths of the launcher, which hands them on as its application parameters.
  */
 /*
  * A classic application is one file without a bundle identifier, so its running processes are known by the file: the
@@ -1405,14 +1405,14 @@ static OSStatus launch_classic_pid(CFURLRef appPath, const struct launch_paramet
 
 	env = add_job_name(env, label);
 
-	/* LaunchCFMApp <application> [-open|-print document...] */
+	/* LaunchCFMApp <application> [-print] [document...] */
 	argv = calloc(documents + 4, sizeof(char *));
 	if (argv == NULL)
 		goto cleanup;
 	argv[argc++] = LS_CLASSIC_LAUNCHER;
 	argv[argc++] = path;
-	if (documents > 0)
-		argv[argc++] = params->printDocuments ? "-print" : "-open";
+	if (documents > 0 && params->printDocuments)
+		argv[argc++] = "-print";
 	for (CFIndex i = 0; i < documents; i++)
 	{
 		char document[PATH_MAX];
@@ -1437,7 +1437,7 @@ static OSStatus launch_classic_pid(CFURLRef appPath, const struct launch_paramet
 cleanup:
 	if (argv != NULL)
 	{
-		int first = documents > 0 ? 3 : 2;
+		int first = documents > 0 && params->printDocuments ? 3 : 2;
 
 		for (int i = first; i < argc; i++)
 			free(argv[i]);

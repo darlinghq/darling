@@ -16,7 +16,7 @@
      Processes, Process Manager, ExitToShell; Memory, Memory Management Utilities, "Manipulating the Processor Caches"
      (pp. 4-28 to 4-33) for _HWPriv; Multiversal's SegmentLdr.yaml (MIT) for the signatures. CountAppFiles, GetAppFiles and
      ClrAppFiles have no trap word there: they are library glue over AppParmHandle, so they run in the application and need
-     only the empty list that GetAppParms hands out.
+     only the list that GetAppParms hands out: empty, or the documents the launcher was given (classic_segload_set_files).
    Entries here are 8 bytes. Unloaded near: offset word, MOVE.W #n,-(SP) (0x3F3C n), _LoadSeg (0xA9F0). Unloaded far:
    n, _LoadSeg (0xA9F0), 4-byte offset. Loaded: n, JMP abs.L (0x4EF9 address). Calls enter 2 bytes in, running the last 6. */
 #include <stdlib.h>
@@ -44,7 +44,9 @@
 #define TRAP_LOADSEG 0xA9F0u
 #define APP_NAME_BYTES 34u    /* CurApName */
 #define APP_NAME_MAX 33u      /* the longest Pascal string it holds */
-#define APP_FILES_BYTES 8u    /* a master pointer, then the Finder information: message word, count word */
+#define APP_FILE_NAME_MAX 63u  /* the longest name of an AppFile, that of a file specification */
+/* a master pointer, then the Finder information: message word, count word and a record per file of at most 72 bytes */
+#define APP_FILES_BYTES (8u + CLASSIC_MAX_APP_FILES * 72u)
 
 static uint8_t *guest(const struct classic_segloader *sl, uint32_t address, uint32_t length, const char *what, struct classic_error *err)
 {
@@ -818,9 +820,7 @@ enum classic_status classic_segload_init(struct classic_segloader *sl, const str
 	memset(err, 0, sizeof *err);
 	if (!io || !io->at || !io->load || !io->release || !img->jt_length)
 		return classic_fail(err, CLASSIC_ERR_ARG, "the segment loader needs the machine's three calls and an image with a jump table");
-	uint32_t files = img->app_files_bytes > APP_FILES_BYTES - 4 ? img->app_files_bytes + 4 : APP_FILES_BYTES;
-
-	if (classic_map(host, img->address_limit, files, &img->app_files, err)
+	if (classic_map(host, img->address_limit, APP_FILES_BYTES, &img->app_files, err)
 		|| !(handle = classic_lowmem_at(img, "AppParmHandle", 4, err))
 		|| !(sl->cur_jt_offset = classic_lowmem_at(img, "CurJTOffset", 2, err)))
 		return err->status;
@@ -838,6 +838,23 @@ enum classic_status classic_segload_init(struct classic_segloader *sl, const str
 		return classic_fail(err, CLASSIC_ERR_HOST, "out of memory for the segment list");
 	sl->nsegs = 0;
 	sl->capacity = img->jt_length / JT_ENTRY;
+	return CLASSIC_OK;
+}
+
+enum classic_status classic_segload_set_files(struct classic_segloader *sl, const struct classic_app_file *files, unsigned count,
+	struct classic_error *err)
+{
+	uint8_t *info = sl->img->app_files.host + 4;  /* the Finder information follows the master pointer */
+	unsigned i;
+
+	if (count > CLASSIC_MAX_APP_FILES)
+		return classic_fail(err, CLASSIC_ERR_ARG, "%u documents are more than the %u the Finder information holds", count,
+			CLASSIC_MAX_APP_FILES);
+	for (i = 0; i < count; i++)
+		if (files[i].name[0] > APP_FILE_NAME_MAX)
+			return classic_fail(err, CLASSIC_ERR_ARG, "document %u has a name of %u characters, over the 63 of a file name", i,
+				files[i].name[0]);
+	classic_app_files_put(info, 0 /* appOpen */, files, count);
 	return CLASSIC_OK;
 }
 
