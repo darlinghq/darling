@@ -8185,3 +8185,6 @@ darling_guest_test(coreaudio_legacy_device_listener LIBRARIES CoreAudio)
 
 # GKRandomDistribution: bounds, nextUniform and Gaussian limits as observed on macOS
 darling_guest_test(gameplaykit_distribution LIBRARIES Foundation GameplayKit)
+
+# AVFAudio: the AVAudioUnit subclasses are audio nodes; instantiation fails through its handler
+darling_guest_test(avfaudio_unit_nodes LIBRARIES Foundation AVFAudio CoreAudio)
