@@ -100,7 +100,7 @@ private final class DummyProvider: RecentCallProviding, RecentsControllable {
 	var hasFinishedInitialFetch: Bool { true }
 	func prePopulateContactsCache() {}
 	var recentFaceTimeCallsCount: Int { 0 }
-	var didChangeNotificationName: NSNotificationName? { nil }
+	var didChangeNotificationName: NSNotification.Name? { nil }
 	func callItems(
 		for queries: [(predicate: (any HistoryItemProtocol) -> Bool, requireMostRecentItemMatch: Bool)],
 		faceTimeHandles: [String]

@@ -55,7 +55,7 @@ public protocol RecentsControllable {
 	var hasFinishedInitialFetch: Bool { get }
 	func prePopulateContactsCache()
 	var recentFaceTimeCallsCount: Int { get }
-	var didChangeNotificationName: NSNotificationName? { get }
+	var didChangeNotificationName: NSNotification.Name? { get }
 	func callItems(
 		for queries: [(predicate: (any HistoryItemProtocol) -> Bool, requireMostRecentItemMatch: Bool)],
 		faceTimeHandles: [String]

@@ -23,10 +23,11 @@ add_darling_swift_object(ConversationKit
 		swift/RecentsController.swift
 	MODULES Foundation CoreGraphics ObjectiveC Contacts SwiftUI FaceTimeMessageStore
 	MODULE_SUBDIR iOSSupport
-	SUBDIR_MODULES iOSSupport/UIKit
+	SUBDIR_MODULES iOSSupport/UIKit CallHistory/CallHistory
 	FLAGS -F "${DARLING_SWIFT_SDK}/System/iOSSupport/System/Library/Frameworks"
 		-Xcc -fmodule-map-file=${DARLING_SWIFT_SOURCE_DIR}/overlays/shims/overlay-shims.modulemap
 		-Xcc -fmodule-map-file=${CMAKE_CURRENT_SOURCE_DIR}/swift/shims/module.modulemap
+		-Xcc "-fmodule-map-file=${CMAKE_SOURCE_DIR}/src/private-frameworks/CallHistory/swift/shims/module.modulemap"
 		${swiftui_flags}
 		-enable-library-evolution -Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols)
 
