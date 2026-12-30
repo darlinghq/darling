@@ -336,10 +336,27 @@ static void checkAccountRepository(void)
 #endif
 }
 
+static void checkStateSaving(void)
+{
+	Protocol *proto = objc_getProtocol("ABBookStateSaving");
+	CHECK(proto != NULL);
+	if (!proto)
+		return;
+	const char *const names[] = { "ABGroupListController", "ABPersonListController" };
+	for (size_t i = 0; i < sizeof(names) / sizeof(*names); i++) {
+		Class cls = objc_getClass(names[i]);
+		if (cls == Nil || ![cls conformsToProtocol: proto]) {
+			printf("FAIL %s: does not conform to ABBookStateSaving\n", names[i]);
+			failures++;
+		}
+	}
+}
+
 int main(void)
 {
 	@autoreleasepool {
 		checkClasses();
+		checkStateSaving();
 		checkAccountRepository();
 		checkLabels();
 		checkFunctions();
