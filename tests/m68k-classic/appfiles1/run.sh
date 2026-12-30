@@ -49,3 +49,6 @@ if (magic, message, count) != (b"APF1", 0, 3) or got != want:
 	sys.exit("FAIL: appfiles1: magic %r, message %d, count %d, %r" % (magic, message, count, got))
 print("PASS: appfiles1")
 PY
+# the same for a PowerPC program (tests/ppc-cfm/fixture_appfiles.h), started with its documents by the launcher itself
+"${HOSTCC:-cc}" -O1 -o "$WORK/build/make_fixture" "$HERE/../../ppc-cfm/make_fixture.c"
+"$HERE/../../ppc-cfm/check_appfiles_pef.sh" "$WORK/build/make_fixture" "$WORK/ppc"
