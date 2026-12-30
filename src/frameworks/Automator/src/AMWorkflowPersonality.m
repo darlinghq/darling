@@ -18,9 +18,23 @@
 */
 
 #import <Automator/AMWorkflowPersonality.h>
+#import <Automator/AMGeneralWorkflowPersonality.h>
 #import <darling-stub-forwarding.h>
+#include <dispatch/dispatch.h>
 
 @implementation AMWorkflowPersonality
+
+// SPI. GUESS: returns a shared general workflow personality instance; not
+// measured on a real Mac whether a fresh instance or singleton is returned.
++ (AMWorkflowPersonality *)generalWorkflowPersonality
+{
+    static AMGeneralWorkflowPersonality *shared = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        shared = [[AMGeneralWorkflowPersonality alloc] init];
+    });
+    return shared;
+}
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {

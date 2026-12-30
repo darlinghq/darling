@@ -17,9 +17,9 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <Automator/AMWorkflowPersonality.h>
 
-@interface AMGeneralWorkflowPersonality : NSObject
+@interface AMGeneralWorkflowPersonality : AMWorkflowPersonality
 
 // Not part of the public header.
 - (BOOL)showInTitlebar;

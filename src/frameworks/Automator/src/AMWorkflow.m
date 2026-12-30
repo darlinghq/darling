@@ -18,7 +18,18 @@
 */
 
 #import <Automator/AMWorkflow.h>
+#import <Automator/AMWorkflowPersonality.h>
+#import <Automator/AMWorkflowMetaData.h>
 #import <darling-stub-forwarding.h>
+#include <objc/runtime.h>
+
+@interface AMWorkflowPersonality (DarlingPrivate)
++ (AMWorkflowPersonality *)generalWorkflowPersonality;
+@end
+
+static char kWorkflowPersonalityKey;
+static char kWorkflowMetaDataKey;
+static char kHasUnsavedChangesKey;
 
 @implementation AMWorkflow
 
@@ -29,10 +40,55 @@ static NSError *AMWorkflowUnsupportedError(void)
     return [NSError errorWithDomain: NSCocoaErrorDomain code: NSFeatureUnsupportedError userInfo: nil];
 }
 
+// SPI. GUESS: new workflows start with the general personality and default metadata.
+- (instancetype)init
+{
+    self = [super init];
+    if (self) {
+        objc_setAssociatedObject(self, &kWorkflowPersonalityKey,
+            [AMWorkflowPersonality generalWorkflowPersonality],
+            OBJC_ASSOCIATION_RETAIN);
+        AMWorkflowMetaData *metaData = [[AMWorkflowMetaData alloc] init];
+        objc_setAssociatedObject(self, &kWorkflowMetaDataKey,
+            metaData, OBJC_ASSOCIATION_RETAIN);
+        [metaData release];
+    }
+    return self;
+}
+
 - (void)dealloc
 {
     [_fileURL release];
     [super dealloc];
+}
+
+// SPI. GUESS: private personality, metadata, and dirty-state accessors.
+- (AMWorkflowPersonality *)_workflowPersonality
+{
+    return objc_getAssociatedObject(self, &kWorkflowPersonalityKey);
+}
+
+- (void)_setWorkflowPersonality:(AMWorkflowPersonality *)personality
+{
+    objc_setAssociatedObject(self, &kWorkflowPersonalityKey, personality,
+        OBJC_ASSOCIATION_RETAIN);
+}
+
+- (AMWorkflowMetaData *)_workflowMetaData
+{
+    return objc_getAssociatedObject(self, &kWorkflowMetaDataKey);
+}
+
+- (BOOL)hasUnsavedChanges
+{
+    return [objc_getAssociatedObject(self, &kHasUnsavedChangesKey) boolValue];
+}
+
+- (void)setHasUnsavedChanges:(BOOL)hasUnsavedChanges
+{
+    objc_setAssociatedObject(self, &kHasUnsavedChangesKey,
+        [NSNumber numberWithBool: hasUnsavedChanges],
+        OBJC_ASSOCIATION_RETAIN);
 }
 
 - (instancetype)initWithContentsOfURL:(NSURL *)fileURL error:(NSError **)outError
