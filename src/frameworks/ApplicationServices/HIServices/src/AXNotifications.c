@@ -242,12 +242,14 @@ static void deliver(void *info)
 	if (observing && observerRemoteRequest(observer, kAXOperationObserverRead, &result) == kAXErrorSuccess) {
 		for (CFIndex i = 0; result && i < CFArrayGetCount(result); i++) {
 			CFArrayRef pair = CFArrayGetValueAtIndex(result, i);
-			if (!pair || CFGetTypeID(pair) != CFArrayGetTypeID() || CFArrayGetCount(pair) != 2)
+			if (!pair || CFGetTypeID(pair) != CFArrayGetTypeID() || (CFArrayGetCount(pair) != 2 && CFArrayGetCount(pair) != 3))
 				continue;
 			AXUIElementRef element = CFArrayGetValueAtIndex(pair, 0);
 			CFStringRef name = CFArrayGetValueAtIndex(pair, 1);
+			CFDictionaryRef userInfo = CFArrayGetCount(pair) == 3 ? CFArrayGetValueAtIndex(pair, 2) : NULL;
 			if (!element || CFGetTypeID(element) != AXUIElementGetTypeID() || element->pid != observer->pid ||
-					!name || CFGetTypeID(name) != CFStringGetTypeID())
+					!name || CFGetTypeID(name) != CFStringGetTypeID() ||
+					(userInfo && CFGetTypeID(userInfo) != CFDictionaryGetTypeID()))
 				continue;
 			pthread_mutex_lock(&observerLock);
 			struct Observation *entry = *observationLink(observer, element, name);
@@ -264,7 +266,7 @@ static void deliver(void *info)
 			if (registered && observer->callback)
 				observer->callback(observer, element, name, refcon);
 			if (registered && observer->infoCallback)
-				observer->infoCallback(observer, element, name, NULL, refcon);
+				observer->infoCallback(observer, element, name, userInfo, refcon);
 		}
 	}
 	if (result)
@@ -474,18 +476,72 @@ AXError AXObserverRemoveNotification(AXObserverRef observer, AXUIElementRef elem
 	return changeNotification(observer, element, notification, NULL, false);
 }
 
+Boolean AXServerIsObserved(CFStringRef notification)
+{
+	Boolean result = false;
+	if (__atomic_load_n(&subscriberCount, __ATOMIC_RELAXED) == 0)
+		return false;
+	pthread_mutex_lock(&observerLock);
+	for (struct Subscriber *subscriber = subscribers; subscriber && !result; subscriber = subscriber->next)
+		for (struct Subscription *entry = subscriber->subscriptions; entry && !result; entry = entry->next)
+			result = CFEqual(entry->name, notification);
+	pthread_mutex_unlock(&observerLock);
+	return result;
+}
+
+void AXServerElementDestroyed(AXServerToken token)
+{
+	if (__atomic_load_n(&subscriberCount, __ATOMIC_RELAXED) == 0)
+		return;
+	AXUIElementRef element = AXServerCreateElement(token);
+	if (element) {
+		AXServerPostNotification(element, CFSTR("AXUIElementDestroyed"));
+		CFRelease(element);
+	}
+	pthread_mutex_lock(&observerLock);
+	for (struct Subscriber *subscriber = subscribers; subscriber; subscriber = subscriber->next) {
+		struct Subscription **link = &subscriber->subscriptions;
+		while (*link) {
+			struct Subscription *entry = *link;
+			if (entry->token == token) {
+				// A subscriber without subscriptions stays: it has yet to read the notification
+				*link = entry->next;
+				CFRelease(entry->name);
+				free(entry);
+				subscriber->count--;
+			} else {
+				link = &entry->next;
+			}
+		}
+	}
+	pthread_mutex_unlock(&observerLock);
+}
+
 void AXServerPostNotification(AXUIElementRef element, CFStringRef notification)
+{
+	AXServerPostNotificationWithUserInfo(element, notification, NULL);
+}
+
+void AXServerPostNotificationWithUserInfo(AXUIElementRef element, CFStringRef notification, CFDictionaryRef userInfo)
 {
 	AXServerToken token;
 	if (!AXServerGetToken(element, &token) || !notification || CFGetTypeID(notification) != CFStringGetTypeID() ||
 			CFStringGetLength(notification) > 256)
 		return;
+	if (userInfo && !AXServerIsObserved(notification))
+		userInfo = NULL;
 	// Keep queued elements independent of the lifetime of the exporting object's local reference.
 	AXUIElementRef queued = AXServerCreateElement(token);
 	if (!queued)
 		return;
-	const void *values[] = { queued, notification };
-	CFArrayRef pair = CFArrayCreate(NULL, values, 2, &kCFTypeArrayCallBacks);
+	const void *values[] = { queued, notification, userInfo };
+	CFArrayRef pair = CFArrayCreate(NULL, values, userInfo ? 3 : 2, &kCFTypeArrayCallBacks);
+	// The observer gets all that wait in one answer, so one that cannot be sent would take the others with it. Without
+	// the user info it still has a meaning.
+	if (userInfo && pair && !axCanBeListed(pair, kAXCodecMaxLength / 256)) {
+		CFRelease(pair);
+		pair = CFArrayCreate(NULL, values, 2, &kCFTypeArrayCallBacks);
+	}
 	CFRelease(queued);
 	if (!pair)
 		return;

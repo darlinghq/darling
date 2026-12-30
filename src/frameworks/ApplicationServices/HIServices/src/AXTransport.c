@@ -291,6 +291,18 @@ static AXError writeValues(AXWriter *writer, CFArrayRef values)
 	return kAXErrorSuccess;
 }
 
+Boolean axCanBeListed(CFTypeRef value, size_t length)
+{
+	AXWriter writer = { NULL, 0, 0, getpid(), ownPIDVersion };
+	CFArrayRef list = CFArrayCreate(NULL, &value, 1, &kCFTypeArrayCallBacks);
+	if (!list)
+		return false;
+	const Boolean result = axWriteValue(&writer, list) == kAXErrorSuccess && writer.length <= length;
+	CFRelease(list);
+	free(writer.bytes);
+	return result;
+}
+
 static AXError performForSender(AXOperation operation, pid_t pid, UInt32 pidVersion, uint64_t token,
 	CFStringRef name, CFTypeRef argument, CFTypeRef *result)
 {

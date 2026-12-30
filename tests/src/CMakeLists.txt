@@ -203,6 +203,9 @@ darling_guest_test(cb_services_symbols LIBRARIES CoreServices)
 # HIServices: the encoding of accessibility messages between processes
 darling_guest_test(accessibility_codec LIBRARIES ApplicationServices CoreFoundation)
 
+# HIServices: user info of notifications, whether anybody observes them, and elements that are destroyed
+darling_guest_test(accessibility_observers LIBRARIES ApplicationServices CoreFoundation)
+
 # HIToolbox: the classic launcher's wait for a new event
 darling_guest_test(carbon_wait_for_new_event LIBRARIES Carbon)
 # The Text Encoding Converter and the Unicode bases of the versions of the standard
