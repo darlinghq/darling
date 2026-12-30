@@ -37,6 +37,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 +(void)scanForBundles;
 +(void)watchForBundles;
++(BOOL)registerClassicApplicationAtPath:(NSString*)path;
 +(BOOL)registerBundleAtPath:(NSString*)path;
 +(NSArray*)desktopApplicationRegistrations;
 @end

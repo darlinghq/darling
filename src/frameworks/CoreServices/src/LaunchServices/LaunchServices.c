@@ -1462,7 +1462,11 @@ static OSStatus launch_application_pid(CFURLRef appPath, const struct launch_par
 	OSStatus status = kLSApplicationNotFoundErr;
 
 	if (_LSIsClassicApplicationURL(appPath))
+	{
+		// Registered as any application that is opened is, so that its documents find it
+		LSRegisterURL(appPath, false);
 		return launch_classic_pid(appPath, params, outPid);
+	}
 
 	/* Read info.plist, find path to main executable */
 	get_main_executable_info(appPath, &executable, &bundleName, &infoPlist);
