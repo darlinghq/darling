@@ -211,6 +211,20 @@ static int screenBlack(int x, int y)
 	return !(p[0] | p[1] | p[2]) || (!p[1] && !p[2] && !p[3]);
 }
 
+// The darkest channel of the pixel of the screen at global (x, y): 255 is white
+static int screenShade(int x, int y)
+{
+	PixMapHandle map = (*GetMainDevice())->gdPMap;
+	const unsigned char* p = (const unsigned char*) (*map)->baseAddr + y * ((*map)->rowBytes & 0x3FFF) + x * 4;
+	int shade = 255;
+
+	// xRGB in the byte order of the process: blue, green, red, unused
+	for (int i = 0; i < 3; i++)
+		if (p[i] < shade)
+			shade = p[i];
+	return shade;
+}
+
 static void runEvents(double seconds)
 {
 	EventRef event;
@@ -295,6 +309,18 @@ int main(int argc, char** argv)
 	HiliteControl(control, kControlInactivePart);
 	compare(control, "inactive scroll bar");
 	DisposeControl(control);
+
+	// A modern pop-up menu of 20 points is drawn whole: the theme's button is 22 high, and its top and bottom edges show
+	setLook(kModern);
+	Rect popupRect = rectAt(20, 80, kWidth, kHeight);
+	ControlRef popup = makePopup(window, &popupRect, CFSTR(""), 0);
+	Draw1Control(popup);
+	runEvents(0.5);
+	Rect contentBounds;
+	GetWindowBounds(window, kWindowContentRgn, &contentBounds);
+	check(screenShade(contentBounds.left + 20 + kWidth / 2, contentBounds.top + 80 - 1) < 240 &&
+		screenShade(contentBounds.left + 20 + kWidth / 2, contentBounds.top + 80 + kHeight) < 240, "pop-up menu", "its frame is whole");
+	DisposeControl(popup);
 
 	// The default button of a window has the bold outline around it in the classic look, on the screen as well
 	control = button(window, 20, 40, kWidth, CFSTR("OK"));

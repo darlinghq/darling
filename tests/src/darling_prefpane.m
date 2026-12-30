@@ -462,6 +462,17 @@ int main(int argc, char **argv)
 		      "640 x 480 for one program writes ClassicScreenSize.TSTa only: %s", [DefaultsRead(kClassic, @"ClassicScreenSize.TSTa") UTF8String]);
 		ChooseItem(firstSize, 0);
 		CHECK(DefaultsRead(kClassic, @"ClassicScreenSize.TSTa") == nil, "Same as for all programs removes the program's size key");
+		// the section starts at the top of the pane, also when the pane is taller than the section needs
+		{
+			NSView *main = [gPane mainView];
+			NSView *section = [Control(@"ClassicScreenDepth", 0) superview];
+			NSSize size = [main frame].size;
+			CHECK(section != nil && NSMaxY([section frame]) == NSMaxY([[section superview] bounds]), "the section starts at the top");
+			[main setFrameSize:NSMakeSize(size.width, size.height + 200)];
+			CHECK(NSMaxY([section frame]) == NSMaxY([[section superview] bounds]), "and stays there in a taller pane: %f %f",
+			      NSMaxY([section frame]), NSMaxY([[section superview] bounds]));
+			[main setFrameSize:size];
+		}
 		// the look of the controls, for every program and for one
 		NSPopUpButton *look = (NSPopUpButton *)Control(@"ClassicControlLook", 0);
 		CHECK(look != nil && [[look itemTitles] isEqualToArray:(@[ @"Automatic", @"Classic", @"Modern" ])] && [look indexOfSelectedItem] == 0,

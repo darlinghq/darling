@@ -1092,7 +1092,8 @@ static BOOL ValuesEqual(id a, id b)
     [_sidebarScroll setFrame:NSMakeRect(10, kStatusHeight, kSidebarWidth, height)];
     [_content setFrame:NSMakeRect(10 + kSidebarWidth + 10, kStatusHeight, kContentWidth, height)];
     if (!scrolls) {
-        // the section hangs from the top of the area
+        // the section hangs from the top of the area, also when the host makes the pane taller
+        [view setAutoresizingMask:NSViewMinYMargin];
         [view setFrame:NSMakeRect(0, height - contentHeight, kContentWidth, contentHeight)];
         [_content addSubview:view];
         [self linkKeyViews];
@@ -1117,6 +1118,8 @@ static BOOL ValuesEqual(id a, id b)
     [_sectionScroll setBorderType:NSNoBorder];
     [_sectionScroll setDrawsBackground:NO];
     CGFloat documentWidth = kContentWidth - [NSScroller scrollerWidth];
+    [_sectionScroll setAutoresizingMask:NSViewHeightSizable];
+    [view setAutoresizingMask:NSViewNotSizable];
     [view setFrame:NSMakeRect(0, 0, documentWidth, contentHeight - footer)];
     [_sectionScroll setDocumentView:view];
     [_content addSubview:_sectionScroll];

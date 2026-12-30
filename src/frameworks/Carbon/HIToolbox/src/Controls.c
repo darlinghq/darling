@@ -521,11 +521,18 @@ static CGFloat outlineOutset(ControlRef c)
 	return 0;
 }
 
+// The pop-up button of the theme is 22 points high whatever the control's height: the frame's top and bottom edges are outside a lower
+// control (a pop-up of 20 points is the usual one), which the view's clip must not cut off
+static const CGFloat kThemePopupHeight = 22;
+
 static CGRect drawnFrame(ControlRef c)
 {
+	CGRect frame = windowFrame(c);
 	CGFloat outset = outlineOutset(c);
 
-	return CGRectInset(windowFrame(c), -outset, -outset);
+	if (c->cls == kClassPopupButton && frame.size.height < kThemePopupHeight)
+		return CGRectInset(frame, 0, -ceil((kThemePopupHeight - frame.size.height) / 2));
+	return CGRectInset(frame, -outset, -outset);
 }
 
 static void invalidateControl(ControlRef c)
