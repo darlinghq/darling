@@ -19,6 +19,30 @@
 
 #include <Foundation/Foundation.h>
 
-@interface WKHTTPCookieStore : NSObject
+typedef NS_ENUM(NSInteger, WKCookiePolicy) {
+    WKCookiePolicyAllow,
+    WKCookiePolicyDisallow,
+} API_AVAILABLE(macos(14.0), ios(17.0));
 
+@class WKHTTPCookieStore;
+
+API_AVAILABLE(macos(10.13), ios(11.0))
+@protocol WKHTTPCookieStoreObserver <NSObject>
+@optional
+- (void)cookiesDidChangeInCookieStore:(WKHTTPCookieStore *)cookieStore;
+@end
+
+API_AVAILABLE(macos(10.13), ios(11.0))
+@interface WKHTTPCookieStore : NSObject
+- (instancetype)init NS_UNAVAILABLE;
+#if __BLOCKS__
+- (void)getAllCookies:(void (^)(NSArray<NSHTTPCookie *> *))completionHandler;
+- (void)setCookie:(NSHTTPCookie *)cookie completionHandler:(void (^ _Nullable)(void))completionHandler;
+- (void)setCookies:(NSArray<NSHTTPCookie *> *)cookies completionHandler:(void (^ _Nullable)(void))completionHandler API_AVAILABLE(macos(26.0), ios(26.0));
+- (void)deleteCookie:(NSHTTPCookie *)cookie completionHandler:(void (^ _Nullable)(void))completionHandler;
+- (void)setCookiePolicy:(WKCookiePolicy)policy completionHandler:(void (^ _Nullable)(void))completionHandler API_AVAILABLE(macos(14.0), ios(17.0));
+- (void)getCookiePolicy:(void (^)(WKCookiePolicy))completionHandler API_AVAILABLE(macos(14.0), ios(17.0));
+#endif
+- (void)addObserver:(id<WKHTTPCookieStoreObserver>)observer;
+- (void)removeObserver:(id<WKHTTPCookieStoreObserver>)observer;
 @end

@@ -78,7 +78,8 @@ if build da-callbacks "$here/da-callbacks.c"; then
 	# interrupted, and it says hello again. The daemon is killed with SIGKILL, which nothing can delay.
 	cat >"$work/daemon-pid" <<'SCRIPT'
 #!/bin/sh
-launchctl list | awk '/com.apple.diskarbitrationd$/ { print $1 }'
+# by name: without one, a user other than root gets the jobs of the user
+launchctl list com.apple.diskarbitrationd | awk '/"PID"/ { sub(";", "", $3); print $3 }'
 SCRIPT
 	cat >"$work/kill-daemon" <<'SCRIPT'
 #!/bin/sh
@@ -146,10 +147,12 @@ fi
 
 # only root and the user who attached an image may unmount or eject it: another user gets kDAReturnNotPrivileged.
 # Changing the uid needs a guest running as root (rootless mode); elsewhere the case is skipped.
+# The user must have an account: launchd starts a program for each user, and its callers wait for it.
 if [ -x "$work/da-ops" ]; then
 	guest priv "(hdiutil attach -quiet '$gw/unmount-test.dmg' || exit 9
 		leaf=\$('$gw/da-disks' --name '/Volumes/Unmount Test')
-		'$gw/da-ops' --uid 501 unmount \$leaf 0; '$gw/da-ops' --uid 501 eject \${leaf%s1}
+		uid=\$(id -u _trustd) || exit 9
+		'$gw/da-ops' --uid \$uid unmount \$leaf 0; '$gw/da-ops' --uid \$uid eject \${leaf%s1}
 		test -e '/Volumes/Unmount Test/hello.txt' && echo still-mounted
 		hdiutil detach -quiet '/Volumes/Unmount Test')"
 	if grep -q "cannot change uid" "$work/priv.out"; then

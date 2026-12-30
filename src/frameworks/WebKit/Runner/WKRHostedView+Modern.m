@@ -21,6 +21,7 @@
 #import "WKRModernHostedView.h"
 #import <WebKit/WebKit.h>
 #import "WKRWebViewValue.h"
+#include <math.h>
 
 // How often a view that has not announced a change is captured again (animations).
 static const NSTimeInterval WKRModernFrameInterval = 0.1;
@@ -59,11 +60,21 @@ typedef void (^WKRPanelHandler)(BOOL ok, NSString *text);
     BOOL _observing;
     BOOL _capturing;
     NSTimeInterval _lastCapture;
+    BOOL _observeScroll;
+    BOOL _queryingScroll;
+    BOOL _sentScrollGeometry;
+    CGRect _lastScrollGeometry;
 }
 
 static NSArray<NSString *> *observedKeys(void)
 {
     return @[ @"title", @"URL", @"loading", @"estimatedProgress", @"canGoBack", @"canGoForward" ];
+}
+
++ (void)prepareWebsiteDataStore:(WKWebsiteDataStore *)store
+{
+    gPendingConfiguration = [WKWebViewConfiguration new];
+    gPendingConfiguration.websiteDataStore = store;
 }
 
 - (NSView *)makeContentViewWithFrame:(NSRect)frame frameName:(NSString *)frameName groupName:(NSString *)groupName
@@ -133,6 +144,7 @@ static NSArray<NSString *> *observedKeys(void)
         self->_capturing = NO;
         self->_lastCapture = NSDate.timeIntervalSinceReferenceDate;
         completion([snapshot CGImageForProposedRect:NULL context:nil hints:nil]);
+        [self _sendScrollGeometryIfChanged];
     }];
 }
 
@@ -150,6 +162,45 @@ static NSArray<NSString *> *observedKeys(void)
 - (void)_send:(uint32_t)msgID writer:(WKRWriter *)w
 {
     WKRChannelSend(self.channel, msgID, w, MACH_PORT_NULL, 0);
+}
+
+// Scroll offsets are in CSS pixels. Use an isolated world so page scripts cannot
+// replace the functions used by the host.
+- (void)_sendScrollGeometryIfChanged
+{
+    if (!_observeScroll || _queryingScroll || !_modern) {
+        return;
+    }
+    _queryingScroll = YES;
+    NSString *script = @"(() => { const root = document.scrollingElement; "
+        "return root ? [root.scrollWidth, root.scrollHeight, root.scrollLeft, root.scrollTop] : null; })()";
+    [_modern evaluateJavaScript:script inFrame:nil inContentWorld:WKContentWorld.defaultClientWorld
+        completionHandler:^(id value, NSError *error) {
+            self->_queryingScroll = NO;
+            if (error || ![value isKindOfClass:NSArray.class] || [value count] != 4) {
+                return;
+            }
+            for (id part in value) {
+                if (![part isKindOfClass:NSNumber.class] || !isfinite([part doubleValue])) {
+                    return;
+                }
+            }
+            CGRect geometry = CGRectMake([value[2] doubleValue], [value[3] doubleValue],
+                                        [value[0] doubleValue], [value[1] doubleValue]);
+            if (self->_sentScrollGeometry && CGRectEqualToRect(self->_lastScrollGeometry, geometry)) {
+                return;
+            }
+            WKRWriter writer;
+            if ([self _begin:&writer]) {
+                self->_lastScrollGeometry = geometry;
+                self->_sentScrollGeometry = YES;
+                WKRWriteF64(&writer, geometry.size.width);
+                WKRWriteF64(&writer, geometry.size.height);
+                WKRWriteF64(&writer, geometry.origin.x);
+                WKRWriteF64(&writer, geometry.origin.y);
+                [self _send:WKR_MSG_MODERN_SCROLL_GEOMETRY writer:&writer];
+            }
+        }];
 }
 
 - (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object change:(NSDictionary *)change context:(void *)context
@@ -277,29 +328,60 @@ static NSArray<NSString *> *observedKeys(void)
     [self _navigation:[_modern loadRequest:request] hasID:navigationID];
 }
 
-- (void)_evaluateFrom:(WKRReader *)r
+- (void)_sendEvaluation:(uint32_t)requestID result:(id)result error:(NSError *)error
 {
-    uint32_t requestID = WKRReadU32(r);
-    NSString *script = WKRReadString(r);
-    if (r->failed || script == nil) {
+    WKRWriter w;
+    if (![self _begin:&w]) {
         return;
     }
-    [_modern evaluateJavaScript:script completionHandler:^(id result, NSError *error) {
-        WKRWriter w;
-        if (![self _begin:&w]) {
+    WKRWriteU32(&w, requestID);
+    WKRWriteU32(&w, error ? 0 : 1);
+    if (error) {
+        WKRWriteString(&w, error.domain);
+        WKRWriteI64(&w, error.code);
+        WKRWriteString(&w, error.localizedDescription);
+    } else {
+        WKRWriteValue(&w, result);
+    }
+    [self _send:WKR_MSG_MODERN_EVALUATE_RESULT writer:&w];
+}
+
+- (void)_evaluateFrom:(WKRReader *)reader withContentWorld:(BOOL)withContentWorld
+{
+    uint32_t requestID = WKRReadU32(reader);
+    BOOL asynchronous = withContentWorld && WKRReadU32(reader);
+    NSString *script = WKRReadString(reader);
+    WKContentWorld *world = WKContentWorld.pageWorld;
+    NSDictionary *arguments = nil;
+    if (withContentWorld) {
+        uint32_t kind = WKRReadU32(reader);
+        NSString *name = WKRReadString(reader);
+        arguments = WKRReadValue(reader);
+        if (kind == 1) {
+            world = WKContentWorld.defaultClientWorld;
+        } else if (kind == 2 && name.length) {
+            world = [WKContentWorld worldWithName:name];
+        } else if (kind != 0) {
+            [self _sendEvaluation:requestID result:nil error:[NSError errorWithDomain:WKErrorDomain
+                code:WKErrorJavaScriptExceptionOccurred userInfo:nil]];
             return;
         }
-        WKRWriteU32(&w, requestID);
-        WKRWriteU32(&w, error ? 0 : 1);
-        if (error) {
-            WKRWriteString(&w, error.domain);
-            WKRWriteI64(&w, error.code);
-            WKRWriteString(&w, error.localizedDescription);
-        } else {
-            WKRWriteValue(&w, result);
-        }
-        [self _send:WKR_MSG_MODERN_EVALUATE_RESULT writer:&w];
-    }];
+    }
+    if (reader->failed || !script || (arguments && ![arguments isKindOfClass:NSDictionary.class])) {
+        [self _sendEvaluation:requestID result:nil error:[NSError errorWithDomain:WKErrorDomain
+            code:WKErrorJavaScriptExceptionOccurred userInfo:nil]];
+        return;
+    }
+    void (^completion)(id, NSError *) = ^(id result, NSError *error) {
+        [self _sendEvaluation:requestID result:result error:error];
+    };
+    if (asynchronous) {
+        [_modern callAsyncJavaScript:script arguments:arguments inFrame:nil inContentWorld:world completionHandler:completion];
+    } else if (withContentWorld) {
+        [_modern evaluateJavaScript:script inFrame:nil inContentWorld:world completionHandler:completion];
+    } else {
+        [_modern evaluateJavaScript:script completionHandler:completion];
+    }
 }
 
 - (void)handleMessage:(WKRMessage *)message
@@ -312,6 +394,31 @@ static NSArray<NSString *> *observedKeys(void)
     case WKR_MSG_LOAD_REQUEST:
         [self _loadRequestFrom:r];
         break;
+    case WKR_MSG_MODERN_SIMULATED_LOAD: {
+        uint32_t navigationID = WKRReadU32(r);
+        NSURLRequest *request = WKRReadRequest(r);
+        NSURLResponse *response = WKRReadResponse(r);
+        uint32_t length = 0;
+        int isNull = 0;
+        const uint8_t *bytes = WKRReadBytes(r, &length, &isNull);
+        WKNavigation *navigation = nil;
+        if (!r->failed && request && response && !isNull) {
+            if ([_modern respondsToSelector:@selector(loadSimulatedRequest:response:responseData:)]) {
+                NSData *data = [NSData dataWithBytes:bytes length:length];
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunguarded-availability-new"
+                navigation = [_modern loadSimulatedRequest:request response:response responseData:data];
+#pragma clang diagnostic pop
+            }
+        }
+        if (navigation) {
+            [self _navigation:navigation hasID:navigationID];
+        } else {
+            [self _sendFailure:[NSError errorWithDomain:WKErrorDomain code:WKErrorUnknown userInfo:nil]
+                navigationID:navigationID provisional:YES];
+        }
+        break;
+    }
     case WKR_MSG_MODERN_LOAD_FILE: {
         uint32_t navigationID = WKRReadU32(r);
         NSString *file = WKRReadString(r);
@@ -355,12 +462,33 @@ static NSArray<NSString *> *observedKeys(void)
         uint32_t navigationID = WKRReadU32(r);
         int32_t steps = WKRReadI32(r);
         if (!r->failed && steps != 0) {
-            [self _navigation:(steps < 0 ? [_modern goBack] : [_modern goForward]) hasID:navigationID];
+            WKBackForwardListItem *item = [_modern.backForwardList itemAtIndex:steps];
+            if (item) {
+                [self _navigation:[_modern goToBackForwardListItem:item] hasID:navigationID];
+            }
+        }
+        break;
+    }
+    case WKR_MSG_MODERN_OBSERVE_SCROLL:
+        _observeScroll = YES;
+        [self _sendScrollGeometryIfChanged];
+        break;
+    case WKR_MSG_MODERN_SCROLL_TO: {
+        double x = WKRReadF64(r);
+        double y = WKRReadF64(r);
+        if (!r->failed && isfinite(x) && isfinite(y)) {
+            [_modern callAsyncJavaScript:@"window.scrollTo({left: x, top: y, behavior: 'instant'});"
+                arguments:@{@"x": @(x), @"y": @(y)} inFrame:nil inContentWorld:WKContentWorld.defaultClientWorld
+                completionHandler:^(id value, NSError *error) {
+                    self->_sentScrollGeometry = NO;
+                    [self setNeedsFrame];
+                }];
         }
         break;
     }
     case WKR_MSG_MODERN_EVALUATE:
-        [self _evaluateFrom:r];
+    case WKR_MSG_MODERN_SCRIPT_IN_WORLD:
+        [self _evaluateFrom:r withContentWorld:message->msgID == WKR_MSG_MODERN_SCRIPT_IN_WORLD];
         break;
     case WKR_MSG_MODERN_POLICY_DECISION: {
         NSNumber *question = @(WKRReadU32(r));
@@ -437,11 +565,11 @@ static NSArray<NSString *> *observedKeys(void)
     [self setNeedsFrame];
 }
 
-- (void)_navigation:(WKNavigation *)navigation didFail:(NSError *)error provisional:(BOOL)provisional
+- (void)_sendFailure:(NSError *)error navigationID:(uint32_t)navigationID provisional:(BOOL)provisional
 {
     WKRWriter w;
     if ([self _begin:&w]) {
-        WKRWriteU32(&w, [self _idOfNavigation:navigation]);
+        WKRWriteU32(&w, navigationID);
         WKRWriteU32(&w, WKR_MAIN_FRAME_ID);
         WKRWriteU32(&w, provisional ? 1 : 0);
         WKRWriteString(&w, error.domain);
@@ -451,6 +579,11 @@ static NSArray<NSString *> *observedKeys(void)
         WKRWriteString(&w, [failingURL isKindOfClass:[NSString class]] ? failingURL : nil);
         [self _send:WKR_MSG_DID_FAIL writer:&w];
     }
+}
+
+- (void)_navigation:(WKNavigation *)navigation didFail:(NSError *)error provisional:(BOOL)provisional
+{
+    [self _sendFailure:error navigationID:[self _idOfNavigation:navigation] provisional:provisional];
     if (navigation) {
         [_navigationIDs removeObjectForKey:navigation];
     }
