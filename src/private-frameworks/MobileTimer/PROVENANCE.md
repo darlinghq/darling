@@ -24,5 +24,6 @@ runner):
 | `MTLogForCategory` | measured: an own log for each of 0, 1, 2, 5 and 10. For -1, 15, 20 and 30 macOS gave an object that is no log, for 50 nil; here all numbers from 11 on and below 0 give nil. What they mean is unknown |
 | `MTIdiomIpad`, `MTShouldHandleForBedtime` | macOS gave NO and YES on the runner, here they are constant |
 | `ResetTimeFormatter` | returned on macOS; it does nothing here |
+| `+[NSUserActivity mtUserActivityWithActivityType:title:]` | selector name observed at runtime; `MobileTimer` ownership (inferred from `mt` prefix), category name, and `NSUserActivity` setup are unmeasured guesses |
 | Other names of the framework | missing |
 | Dylib versions `1.0.0`, 64-bit only | guess |

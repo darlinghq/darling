@@ -119,3 +119,16 @@ EXPORT BOOL MTShouldHandleForBedtime(void)
 {
 	return YES;
 }
+
+// Private selector observed at runtime; MobileTimer ownership, category name,
+// and NSUserActivity configuration are unmeasured guesses.
+@implementation NSUserActivity (MTUtilities)
+
++ (NSUserActivity *)mtUserActivityWithActivityType:(NSString *)activityType title:(NSString *)title
+{
+	NSUserActivity *activity = [[[self alloc] initWithActivityType:(activityType ?: @"")] autorelease];
+	activity.title = title;
+	return activity;
+}
+
+@end

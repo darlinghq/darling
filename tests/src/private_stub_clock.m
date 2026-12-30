@@ -7,9 +7,13 @@
 
 #import <Foundation/Foundation.h>
 #include <dlfcn.h>
+#ifdef DARLING
+#include <objc/message.h>
+#endif
 #include <objc/runtime.h>
 #include <math.h>
 #include <stdio.h>
+#include <string.h>
 
 #ifndef ROOT
 #define ROOT ""
@@ -131,6 +135,47 @@ static void testTimer(void)
 	id (*log)(long) = CALL(id, MTLogForCategory, long);
 	expect(log(0) && log(10) && log(0) != log(10) && log(0) == log(0), "logs");
 	expect(!CALL(BOOL, MTIdiomIpad, void)() && CALL(BOOL, MTShouldHandleForBedtime, void)(), "answers of MobileTimer");
+#ifdef DARLING
+	// Not yet measured on macOS 26.7.3 (see MobileTimer/PROVENANCE.md).
+	Class uaClass = [NSUserActivity class];
+	SEL uaSel = @selector(mtUserActivityWithActivityType:title:);
+	expect([uaClass respondsToSelector:uaSel], "NSUserActivity responds to mtUserActivityWithActivityType:title:");
+	Method cm = class_getClassMethod(uaClass, uaSel);
+	expect(cm != NULL, "+[NSUserActivity mtUserActivityWithActivityType:title:] registered");
+	expect(class_getClassMethod(class_getSuperclass(uaClass), uaSel) == NULL,
+		"mtUserActivityWithActivityType:title: defined on NSUserActivity, not its superclass");
+	if (cm) {
+		char ret[8] = {0}, arg2[8] = {0}, arg3[8] = {0};
+		method_getReturnType(cm, ret, sizeof(ret));
+		BOOL retOK = strcmp(ret, @encode(id)) == 0;
+		BOOL argsOK = method_getNumberOfArguments(cm) == 4;
+		if (argsOK) {
+			method_getArgumentType(cm, 2, arg2, sizeof(arg2));
+			method_getArgumentType(cm, 3, arg3, sizeof(arg3));
+			argsOK = strcmp(arg2, @encode(id)) == 0 && strcmp(arg3, @encode(id)) == 0;
+		}
+		expect(retOK, "mtUserActivityWithActivityType:title: returns id");
+		expect(argsOK, "mtUserActivityWithActivityType:title: takes 2 id args");
+		Dl_info impInfo = {0}, fwInfo = {0};
+		IMP imp = method_getImplementation(cm);
+		void *mtSym = find("FormatTime");
+		expect(mtSym != NULL && dladdr((const void *)imp, &impInfo) != 0 && dladdr(mtSym, &fwInfo) != 0
+			&& impInfo.dli_fbase == fwInfo.dli_fbase,
+			"mtUserActivityWithActivityType:title: IMP originates in MobileTimer");
+		if (retOK && argsOK) {
+			NSUserActivity *ua = ((NSUserActivity *(*)(id, SEL, NSString *, NSString *))objc_msgSend)(
+				uaClass, uaSel, @"com.example.test", @"World");
+			expect(ua != nil && [ua isKindOfClass:uaClass], "returns an NSUserActivity");
+			expect([[ua activityType] isEqualToString:@"com.example.test"] && [[ua title] isEqualToString:@"World"],
+				"sets activityType and title");
+			NSUserActivity *empty = ((NSUserActivity *(*)(id, SEL, NSString *, NSString *))objc_msgSend)(
+				uaClass, uaSel, nil, nil);
+			expect(empty != nil && [empty isKindOfClass:uaClass]
+				&& [[empty activityType] isEqualToString:@""] && [empty title] == nil,
+				"handles nil activityType and title");
+		}
+	}
+#endif
 }
 
 static void testViews(void)
