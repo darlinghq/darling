@@ -68,6 +68,7 @@ add_framework(UIKitCore
         src/UIPresentationAdditions.m
         src/UITabBarController.m
         src/UITab.m
+        src/UITabSidebar.m
         src/UISplitViewController.m
         src/UIPageViewController.m
         src/UIKeyboardLayoutGuide.m

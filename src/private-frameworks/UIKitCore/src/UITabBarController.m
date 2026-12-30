@@ -17,6 +17,7 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 #import "UIKitBarsPrivate.h"
+#import "UITabSidebarPrivate.h"
 
 static const CGFloat tabBarHeight = 49;
 
@@ -25,7 +26,7 @@ static const CGFloat tabBarHeight = 49;
 	UIViewController *_selected;
 	UITabBar *_tabBar;
 	UILayoutGuide *_contentGuide;
-	NSLayoutConstraint *_contentBottom;
+	NSLayoutConstraint *_contentBottom, *_contentLeading;
 	__weak id<UITabBarControllerDelegate> _delegate;
 }
 
@@ -87,7 +88,7 @@ static const CGFloat tabBarHeight = 49;
 /* A pushed controller may ask for the tab bar to go while it is shown. */
 - (BOOL)_tabBarHidden
 {
-	if ([[self tabBar] isHidden])
+	if ([[self tabBar] isHidden] || [self _sidebarView] != nil)
 		return YES;
 	if ([_selected isKindOfClass:[UINavigationController class]]) {
 		NSArray *stack = [(UINavigationController *)_selected viewControllers];
@@ -99,10 +100,16 @@ static const CGFloat tabBarHeight = 49;
 }
 
 /* The selected view extends under the tab bar unless the bar is opaque or the
- * controller does not ask for the bottom edge. */
+ * controller does not ask for the bottom edge.  Beside a sidebar it gets the rest
+ * of the width.  Different from macOS 26.7.3, where the view keeps the whole width
+ * and lies under the sidebar. */
 - (CGRect)_contentFrameFor:(UIViewController *)controller
 {
 	CGRect frame = [[self view] bounds];
+	if ([self _sidebarView] != nil) {
+		frame.origin.x += [UIKitTabSidebarView occupiedWidth];
+		frame.size.width = MAX(frame.size.width - [UIKitTabSidebarView occupiedWidth], 0);
+	}
 	CGFloat bar = [self _tabBarHidden] ? 0 : tabBarHeight;
 	CGFloat used = bar + [[[self bottomAccessory] contentView] frame].size.height;
 	UIEdgeInsets covered = UIEdgeInsetsZero;
@@ -132,8 +139,10 @@ static const CGFloat tabBarHeight = 49;
 		return;
 	_selected = controller;
 	[[self tabBar] setSelectedItem:[controller tabBarItem]];
-	if (![self isViewLoaded])
+	if (![self isViewLoaded]) {
+		[self _noteSelectedTab];
 		return;
+	}
 	BOOL visible = [[self view] window] != nil;
 	if (visible) {
 		[old _beginAppearance:NO animated:NO];
@@ -150,6 +159,7 @@ static const CGFloat tabBarHeight = 49;
 		[old _endAppearance:NO animated:NO];
 		[controller _endAppearance:YES animated:NO];
 	}
+	[self _noteSelectedTab];
 }
 
 - (void)setSelectedViewController:(UIViewController *)controller
@@ -222,9 +232,10 @@ static const CGFloat tabBarHeight = 49;
 		[view setFrame:[self _contentFrameFor:_selected]];
 		[[self view] insertSubview:view atIndex:0];
 	}
+	[self _updateSidebar];
 }
 
-/* The part of the view the tab bar does not cover. */
+/* The part of the view the tab bar and the sidebar do not cover. */
 - (UILayoutGuide *)contentLayoutGuide
 {
 	if (_contentGuide == nil) {
@@ -233,8 +244,10 @@ static const CGFloat tabBarHeight = 49;
 		[view addLayoutGuide:_contentGuide];
 		_contentBottom = [[_contentGuide bottomAnchor] constraintEqualToAnchor:[view bottomAnchor]
 		    constant:[[self tabBar] isHidden] ? 0 : -tabBarHeight];
+		_contentLeading = [[_contentGuide leadingAnchor] constraintEqualToAnchor:[view leadingAnchor]
+		    constant:[self _sidebarView] != nil ? [UIKitTabSidebarView occupiedWidth] : 0];
 		[NSLayoutConstraint activateConstraints:@[
-			[[_contentGuide leadingAnchor] constraintEqualToAnchor:[view leadingAnchor]],
+			_contentLeading,
 			[[_contentGuide trailingAnchor] constraintEqualToAnchor:[view trailingAnchor]],
 			[[_contentGuide topAnchor] constraintEqualToAnchor:[view topAnchor]],
 			_contentBottom,
@@ -247,6 +260,9 @@ static const CGFloat tabBarHeight = 49;
 {
 	[super viewDidLayoutSubviews];
 	CGRect bounds = [[self view] bounds];
+	[self _updateSidebar];
+	UIKitTabSidebarView *sidebar = [self _sidebarView];
+	[sidebar setFrame:[sidebar frameInBounds:bounds]];
 	BOOL hidden = [self _tabBarHidden];
 	[[self tabBar] setFrame:CGRectMake(0, bounds.size.height - (hidden && ![[self tabBar] isHidden] ? 0 : tabBarHeight),
 	                                   bounds.size.width, tabBarHeight)];
@@ -258,6 +274,7 @@ static const CGFloat tabBarHeight = 49;
 	if ([_selected viewIfLoaded] != nil)
 		[[_selected view] setFrame:[self _contentFrameFor:_selected]];
 	[_contentBottom setConstant:hidden ? 0 : -tabBarHeight];
+	[_contentLeading setConstant:sidebar != nil ? [UIKitTabSidebarView occupiedWidth] : 0];
 	[self _updateScrollEdges];
 }
 
@@ -272,15 +289,13 @@ static const CGFloat tabBarHeight = 49;
 			[tabBar setSelectedItem:[_selected tabBarItem]];
 			return;
 		}
-		UITab *tab = [controller tab], *previous = [self selectedTab];
+		UITab *tab = [controller tab];
 		if (tab != nil && [delegate respondsToSelector:@selector(tabBarController:shouldSelectTab:)]
 		    && ![delegate tabBarController:self shouldSelectTab:tab]) {
 			[tabBar setSelectedItem:[_selected tabBarItem]];
 			return;
 		}
 		[self _show:controller];
-		if (tab != nil && [delegate respondsToSelector:@selector(tabBarController:didSelectTab:previousTab:)])
-			[delegate tabBarController:self didSelectTab:tab previousTab:previous];
 		if ([delegate respondsToSelector:@selector(tabBarController:didSelectViewController:)])
 			[delegate tabBarController:self didSelectViewController:controller];
 		return;

@@ -138,7 +138,10 @@ static char extrasKey;
 	- (type)getter { id value = objc_getAssociatedObject(self, &getter##Key); return value != nil ? unbox : fallback; } \
 	- (void)setter:(type)value \
 	{ \
-		objc_setAssociatedObject(self, &getter##Key, box, OBJC_ASSOCIATION_RETAIN_NONATOMIC); \
+		id old = objc_getAssociatedObject(self, &getter##Key), boxed = box; \
+		if (old == boxed || [old isEqual:boxed]) \
+			return; \
+		objc_setAssociatedObject(self, &getter##Key, boxed, OBJC_ASSOCIATION_RETAIN_NONATOMIC); \
 		[self setNeedsLayout]; \
 	}
 
