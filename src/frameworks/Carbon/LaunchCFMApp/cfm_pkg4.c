@@ -10,10 +10,11 @@
    RsrcZoneInit, OpenRFPerm); multiversal (MIT) Finder.yaml, FileMgr.yaml, ResourceMgr.yaml for signatures; the Resource
    Manager Reference for GetNextFOND (implemented in CarbonCore). Choices: cfm_pkg4_GUESS.tsv. */
 #include "cfm_pkg4.h"
+#include "cfm_app_files.h"
 
 #include <string.h>
 
-enum { PB_COMPLETION = 12, PB_RESULT = 16, PB_HEADER = 24, IN_PROGRESS = 1, PARAM_ERR = -50, PARAMETER_BYTES = 4 };
+enum { PB_COMPLETION = 12, PB_RESULT = 16, PB_HEADER = 24, IN_PROGRESS = 1, PARAM_ERR = -50 };
 
 static void put16(uint8_t *p, uint16_t v)
 {
@@ -149,11 +150,12 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_rsrc_zone_init)
 }
 
 /* GetAppParms(VAR apName: Str255; VAR apRefNum: INTEGER; VAR apParam: Handle): the application's name, the resource file that is
-   current (K4-3) and a handle to Finder information that lists no files (message appOpen, count 0), made once */
+   current (K4-3) and a handle to the Finder information of the documents the program was opened with (cfm_app_files.h; message appOpen,
+   and no files if it was opened with none), made once and written again at each call, so that it shows what ClrAppFiles cleared */
 CFM_TOOLBOX_ROUTINE(cfm_tb_get_app_parms)
 {
 	static uint32_t parameters;
-	uint8_t *name_out, *ref_out, *handle_out;
+	uint8_t *name_out, *ref_out, *handle_out, *master, *block;
 	const uint8_t *name = NULL;
 	uint32_t name_at = 0, refnum = 0;
 	const char *why;
@@ -177,8 +179,12 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_get_app_parms)
 		put16(ref_out, (uint16_t)refnum);
 	}
 	if (handle_out != NULL) {
-		if (parameters == 0 && (why = carbon(env, "NewHandleClear", PARAMETER_BYTES, &parameters)) != NULL)
+		if (parameters == 0 && (why = carbon(env, "NewHandleClear", cfm_app_files_block_size(), &parameters)) != NULL)
 			return why;
+		master = guest_bytes(env, parameters, 4);
+		block = master != NULL ? guest_bytes(env, get32(master), cfm_app_files_block_size()) : NULL;
+		if (block != NULL)
+			cfm_app_files_fill(block);
 		put32(handle_out, parameters);
 	}
 	return NULL;

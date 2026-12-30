@@ -571,7 +571,7 @@ long emu_arm64_vm_read_vectors(struct emu_arm64_vm* vm, const struct iovec* loca
 {
 	size_t li = 0, ri = 0, lo = 0, ro = 0;
 	long copied = 0;
-	lock_vm(vm, true);
+	lock_vm(vm, false);
 	while (li < local_count && ri < remote_count && limit) {
 		const size_t local_remaining = local[li].iov_len - lo;
 		const size_t remote_remaining = remote[ri].iov_len - ro;
@@ -666,7 +666,9 @@ int emu_arm64_vm_read_string(struct emu_arm64_vm* vm, uintptr_t address, char* d
 bool emu_arm64_vm_write_outputs(struct emu_arm64_vm* vm, const struct emu_arm64_vm_output* outputs,
 	size_t count)
 {
-	lock_vm(vm, true);
+	// All outputs are checked before the first one is written, and the mappings stay as they are meanwhile (a shared
+	// lock). Most system calls that return data come here, so those of all threads must not wait for each other.
+	lock_vm(vm, false);
 	bool host = false;
 	for (size_t i = 0; i < count; ++i) {
 		if (!access_locked(vm, outputs[i].address, outputs[i].size, PROT_WRITE)) {
@@ -809,7 +811,7 @@ bool emu_arm64_vm_read_owned(struct emu_arm64_vm* vm, uintptr_t address, void* d
 
 bool emu_arm64_vm_write_owned(struct emu_arm64_vm* vm, uintptr_t address, const void* data, size_t size, uint64_t owner)
 {
-	lock_vm(vm, true);
+	lock_vm(vm, false);
 	const bool result = owns_locked(vm, address, size, owner, PROT_WRITE);
 	if (result)
 		memcpy((void*)address, data, size);

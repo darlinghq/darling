@@ -932,8 +932,6 @@ if (COMPONENT_dev_gui_common)
 	set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "cli_dev_gui_common")
 
 	darling_add_unit(gui-cluster external/metal)
-	# Mac Catalyst binaries load MetalKit at its /System/iOSSupport path.
-	darling_iossupport_alias(MetalKit)
 
 	# Guest tests of Metal, built from the tests in the darling-metal submodule
 	if (ENABLE_TESTS AND BUILD_METAL)
