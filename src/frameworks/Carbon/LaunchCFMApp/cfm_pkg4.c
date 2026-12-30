@@ -10,7 +10,6 @@
    RsrcZoneInit, OpenRFPerm); multiversal (MIT) Finder.yaml, FileMgr.yaml, ResourceMgr.yaml for signatures; the Resource
    Manager Reference for GetNextFOND (implemented in CarbonCore). Choices: cfm_pkg4_GUESS.tsv. */
 #include "cfm_pkg4.h"
-
 #include "cfm_app_files.h"
 
 #include <string.h>

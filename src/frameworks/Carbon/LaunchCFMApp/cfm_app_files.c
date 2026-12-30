@@ -92,6 +92,11 @@ int cfm_app_files_resolve(const struct cfm_host *host, const char *const *paths,
 	return 1;
 }
 
+void cfm_app_files_to_print(void)
+{
+	current.message = 1;
+}
+
 const struct cfm_app_files *cfm_app_files_current(void)
 {
 	return &current;
@@ -112,7 +117,7 @@ void cfm_app_files_fill(uint8_t *block)
 	uint32_t at = 4;
 	unsigned i;
 
-	put16(block, 0);  /* the message appOpen */
+	put16(block, current.message);
 	put16(block + 2, (uint16_t)current.count);
 	for (i = 0; i < current.count; i++) {
 		size_t n = current.file[i].name[0];
@@ -133,14 +138,14 @@ static uint8_t *guest_bytes(const struct cfm_bridge_env *env, uint32_t address, 
 	return address != 0 && env->guest != NULL ? env->guest(env->ctx, address, length) : NULL;
 }
 
-/* CountAppFiles(VAR message, VAR count): appOpen (0) and the number of documents the program was opened with */
+/* CountAppFiles(VAR message, VAR count): appOpen or appPrint and the number of documents the program was opened with */
 CFM_TOOLBOX_ROUTINE(cfm_tb_count_app_files)
 {
 	uint8_t *message = guest_bytes(env, args[0], 2), *count = guest_bytes(env, args[1], 2);
 
 	(void)result;
 	if (message != NULL)
-		put16(message, 0);
+		put16(message, current.message);
 	if (count != NULL)
 		put16(count, (uint16_t)current.count);
 	return NULL;

@@ -24,6 +24,7 @@ struct cfm_app_file {
 struct cfm_app_files {
 	struct cfm_app_file file[CFM_APP_FILES_MAX];
 	unsigned count;
+	uint16_t message;  /* appOpen (0) or appPrint (1) */
 };
 
 /* Looks the files up through the File Manager of CarbonCore (FSPathMakeRef, FSGetCatalogInfo, found by name through host->find_routine) and
@@ -31,10 +32,13 @@ struct cfm_app_files {
    cannot be found, or the host has no File Manager. count 0 succeeds and leaves no documents. */
 int cfm_app_files_resolve(const struct cfm_host *host, const char *const *paths, unsigned count, char *msg, size_t msglen);
 
+/* The documents of this launch are to be printed, not opened: the message is appPrint */
+void cfm_app_files_to_print(void);
+
 /* The documents of this launch: count 0 if there are none */
 const struct cfm_app_files *cfm_app_files_current(void);
 
-/* The Finder information of the documents as the guest holds it, big-endian: the message appOpen (0), the count, then one AppFile record
+/* The Finder information of the documents as the guest holds it, big-endian: the message (appOpen or appPrint), the count, then one AppFile record
    each (vRefNum, fType, versNum, fName: a Pascal string of at most 63 bytes, the record padded to an even length). Its size, and the
    function that writes it into a block of that size. A document that ClrAppFiles cleared has the file type 0. */
 uint32_t cfm_app_files_block_size(void);
