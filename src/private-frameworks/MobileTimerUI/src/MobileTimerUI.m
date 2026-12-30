@@ -57,3 +57,72 @@ EXPORT Coordinate MTUILocationCoordinate2DMake(double latitude, double longitude
 {
 	return (Coordinate){ latitude, longitude };
 }
+
+// Private selectors observed at runtime; MobileTimerUI ownership, category name, and color values are guesses.
+@implementation UIColor (MTUIStyling)
+
++ (UIColor *)mtui_tintColor
+{
+	return [UIColor systemOrangeColor];
+}
+
++ (UIColor *)mtui_backgroundColor
+{
+	return [UIColor systemBackgroundColor];
+}
+
++ (UIColor *)mtui_cellSeparatorColor
+{
+	return [UIColor separatorColor];
+}
+
++ (UIColor *)mtui_startResumeButtonTextColor
+{
+	return [UIColor systemGreenColor];
+}
+
++ (UIColor *)mtui_startResumeButtonTintColor
+{
+	return [UIColor systemGreenColor];
+}
+
++ (UIColor *)mtui_worldClockMapLandColor
+{
+	return [UIColor systemGray2Color];
+}
+
++ (UIColor *)mtui_tertiaryTextColor
+{
+	return [UIColor tertiaryLabelColor];
+}
+
++ (UIColor *)mtui_primaryTextColor
+{
+	return [UIColor labelColor];
+}
+
+@end
+
+// GUESS: selector name observed at runtime; MobileTimerUI ownership (inferred
+// from the mtui_ prefix), category name, and returning self without altering
+// font attributes are unmeasured on macOS (see MobileTimerUI/PROVENANCE.md).
+@implementation UIFont (MTUIStyling)
+
+- (UIFont *)mtui_fontByAddingTimeFontAttributes
+{
+	return self;
+}
+
+@end
+
+// GUESS: selector name observed at runtime; MobileTimerUI ownership (inferred
+// from the mtui_ prefix), category name, and checking effective layout
+// direction are unmeasured on macOS (see MobileTimerUI/PROVENANCE.md).
+@implementation UIView (MTUIAdditions)
+
+- (BOOL)mtui_isRTL
+{
+	return [self effectiveUserInterfaceLayoutDirection] == UIUserInterfaceLayoutDirectionRightToLeft;
+}
+
+@end
