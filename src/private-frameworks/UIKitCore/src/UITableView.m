@@ -56,6 +56,10 @@ static UITableView *tableOf(UIView *view)
 
 #pragma mark - UITableViewCell
 
+@interface UITableViewCell (UIKitTableStyle)
+- (void)setTableViewStyle:(UITableViewStyle)style;
+@end
+
 @implementation UITableViewCell {
 	NSString *_reuseIdentifier;
 	UITableViewCellStyle _style;
@@ -78,6 +82,27 @@ static UITableView *tableOf(UIView *view)
 	BOOL _indentsForEditing;
 	UIView *_editingAccessoryView;
 	UIView *_multipleSelectionBackgroundView;
+	UITableViewStyle _tableViewStyle;
+}
+
+/* QUIRK: a cell answers the key "tableViewStyle" with the style of the table that last showed it as a row, and plain
+ * before that. Not documented. Evidence: black-box observation on macOS 26.7.3 (tier 2). Test: uikit_table_cell_style. */
+- (UITableViewStyle)tableViewStyle
+{
+	return _tableViewStyle;
+}
+
+- (void)setTableViewStyle:(UITableViewStyle)style
+{
+	_tableViewStyle = style;
+}
+
+/* QUIRK: a cell answers the key "currentStateMask" with its transition state: the old one in -willTransitionToState:, the
+ * new one in -didTransitionToState:. Not documented. Evidence: black-box observation on macOS 26.7.3 (tier 2).
+ * Test: uikit_table_cell_style. */
+- (UITableViewCellStateMask)currentStateMask
+{
+	return _editing ? UITableViewCellStateShowingEditControlMask : UITableViewCellStateDefaultMask;
 }
 
 @synthesize showsReorderControl = _showsReorderControl;
@@ -1251,6 +1276,7 @@ static BOOL delegateProvides(id delegate, SEL selector)
 				[NSException raise:NSInternalInconsistencyException
 				            format:@"the data source returned no cell for %@", path];
 			_visible[path] = cell;
+			[cell setTableViewStyle:[self style]];
 			[cell setEditing:_editing animated:NO];
 			[cell setSelected:[_selected containsObject:path] animated:NO];
 			[cell setHighlighted:NO animated:NO];
