@@ -451,6 +451,21 @@ void DisposeNColorChangedUPP(NColorChangedUPP userUPP)
 {
 }
 
+ColorChangedUPP NewColorChangedUPP(ColorChangedProcPtr userRoutine) { return userRoutine; }
+UserEventUPP NewUserEventUPP(UserEventProcPtr userRoutine) { return userRoutine; }
+void DisposeColorChangedUPP(ColorChangedUPP userUPP) {}
+void DisposeUserEventUPP(UserEventUPP userUPP) {}
+
+void InvokeColorChangedUPP(long userData, PMColor* newColor, ColorChangedUPP userUPP)
+{
+	_MixedModeCallableProc(userUPP)(userData, newColor);
+}
+
+Boolean InvokeUserEventUPP(EventRecord* event, UserEventUPP userUPP)
+{
+	return _MixedModeCallableProc(userUPP)(event);
+}
+
 void InvokeNColorChangedUPP(SRefCon userData, NPMColor* newColor, NColorChangedUPP userUPP)
 {
     (*_MixedModeCallableProc(userUPP))(userData, newColor);

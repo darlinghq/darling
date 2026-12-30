@@ -39,6 +39,7 @@
     uint32_t _nextRequestID;
 #ifdef DARLING_WEBKIT_UIKIT
     NSMutableDictionary *_snapshots;
+    NSMutableDictionary *_schemeTasks;           // task ID -> WKRSchemeTaskClient
 #endif
 }
 

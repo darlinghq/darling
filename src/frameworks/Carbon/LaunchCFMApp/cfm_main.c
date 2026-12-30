@@ -3,6 +3,7 @@
 #include "cfm_appheap.h"
 #include "cfm_fragments.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 #include "cfm_file.h"
@@ -18,6 +19,41 @@ static int failed;
 int cfm_main_failed(void)
 {
 	return failed;
+}
+
+static int16_t (*top_resource_file)(int16_t *);
+static int16_t (*next_resource_file)(int16_t, int16_t *);
+static void (*update_resource_file)(int16_t);
+
+/* A program that quits has what it added or changed in its resource files written (Inside Macintosh: Processes, ExitToShell;
+   volume I, "The Resource Manager": the files are closed, which updates them): all of the chain but the bottom one, the System
+   file. The files are updated and left open, as the process ends next. A process that ends for a failure writes nothing. An
+   atexit handler, registered before the program's fragments register their termination routines, so that it runs after them. */
+static void update_resource_files(void)
+{
+	int16_t ref = 0, next;
+
+	if (!cfm_tb_program_has_quit() || top_resource_file(&ref) != 0)
+		return;
+	for (; ref > 0; ref = next) {
+		next = 0;
+		if (next_resource_file(ref, &next) != 0 || next <= 0)
+			break;
+		update_resource_file(ref);
+	}
+}
+
+static void update_resource_files_at_exit(const struct cfm_host *host)
+{
+	static int registered;
+
+	if (registered || host->find_routine == NULL)
+		return;
+	top_resource_file = (int16_t (*)(int16_t *))host->find_routine(host->ctx, "GetTopResourceFile");
+	next_resource_file = (int16_t (*)(int16_t, int16_t *))host->find_routine(host->ctx, "GetNextResourceFile");
+	update_resource_file = (void (*)(int16_t))host->find_routine(host->ctx, "UpdateResFile");
+	if (top_resource_file != NULL && next_resource_file != NULL && update_resource_file != NULL)
+		registered = atexit(update_resource_files) == 0;
 }
 
 static int fail(FILE *err, const char *path, const char *what)
@@ -227,6 +263,7 @@ int cfm_main(int argc, char **argv, const struct cfm_host *host, FILE *err)
 		host->set_classic_program(host->ctx, !imports_carbonlib(&container));
 	if (cfm_prepare(container.data, container.length, host, &fragment, &e) != CFM_OK)
 		return fail_error(err, path, &e);
+	update_resource_files_at_exit(host);
 	/* the import libraries of the program's files are initialized before the program (their termination routines run after its) */
 	if (program_table != NULL && cfm_fragments_run_inits(program_table, 1) != CFM_FRAG_OK)
 		return fail(err, path, "the initialization routine of a library of the program failed");
@@ -261,5 +298,6 @@ int cfm_main(int argc, char **argv, const struct cfm_host *host, FILE *err)
 		return fail(err, path, "no memory for the connection to the program");
 	if (cfm_run(&fragment, host, block_address, &result, &e) != CFM_OK)
 		return fail_error(err, path, &e);
+	cfm_tb_program_quits();
 	return (int)result;
 }
