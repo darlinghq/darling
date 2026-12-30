@@ -159,6 +159,13 @@ NSNotificationName const UIWindowDidResignKeyNotification = @"UIWindowDidResignK
 	return _rootViewController;
 }
 
+/* Private root sheet presentation controller; window-level root sheets are not
+ * modeled, so return nil. */
+- (UISheetPresentationController *)_rootSheetPresentationController
+{
+	return nil;
+}
+
 /* The root view controller's view fills the window and resizes with it. */
 - (void)setRootViewController:(UIViewController *)controller
 {
