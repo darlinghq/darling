@@ -114,7 +114,7 @@ static void UIDAddKindDetails(NSView *view, NSMutableDictionary *m) {
     if (tableClass && [view isKindOfClass: tableClass]) {
         [m setObject: @([value numberOfRows]) forKey: @"rows"];
         [m setObject: @([value numberOfColumns]) forKey: @"columns"];
-        [m setObject: @([value selectedRow]) forKey: @"selectedRow", @"tabs", @"selectedTab", @"verticalDividers", @"panes", @"orientation", @"spacing", @"arranged"];
+        [m setObject: @([value selectedRow]) forKey: @"selectedRow"];
     }
     // Containers that only some AppKit versions have are looked up by name, like the controls above.
     Class tabClass = NSClassFromString(@"NSTabView");
