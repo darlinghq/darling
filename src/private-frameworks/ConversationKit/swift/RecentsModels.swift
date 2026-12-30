@@ -199,8 +199,17 @@ extension CHRecentCall: SpamModelable {}
 
 extension CNMutableContact {
 	public convenience init(handle: TUHandle) {
-		_ = handle
 		self.init()
+		guard let value = handle.value, !value.isEmpty else {
+			return
+		}
+		// GUESS: type 3 is an e-mail address and 2 a phone number (as in CXHandle); a generic handle is told
+		// apart by the "@". Neither gets a label.
+		if handle.type == 3 || (handle.type != 2 && value.contains("@")) {
+			emailAddresses = [CNLabeledValue(label: nil, value: value as NSString)]
+		} else if let number = CNPhoneNumber(stringValue: value) {
+			phoneNumbers = [CNLabeledValue(label: nil, value: number)]
+		}
 	}
 }
 

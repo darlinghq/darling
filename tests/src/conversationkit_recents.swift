@@ -224,6 +224,12 @@ private final class DummyProvider: RecentCallProviding, RecentsControllable {
 
 		ReportSpamManager().reportFaceTimeCallSpam(call: rawCall)
 		let contact = CNMutableContact(handle: handleObj)
+		let mail = CNMutableContact(handle: TUHandle(type: 3, value: "someone@example.com"))
+		let phone = CNMutableContact(handle: TUHandle(type: 2, value: "+1 555 0100"))
+		expect(mail.emailAddresses.count == 1 && mail.emailAddresses[0].value as String == "someone@example.com"
+				&& mail.phoneNumbers.isEmpty, "CNMutableContact(handle:) keeps an e-mail address")
+		expect(phone.phoneNumbers.count == 1 && phone.phoneNumbers[0].value.stringValue == "+1 555 0100"
+				&& phone.emailAddresses.isEmpty, "CNMutableContact(handle:) keeps a phone number")
 		TUVideoDeviceController().updateCurrentVideoOrientation(CNKDeviceOrientationUnknown)
 		expect(type(of: contact) === CNMutableContact.self,
 			"CHRecentCall: SpamModelable, CNMutableContact(handle:), and TUVideoDeviceController extension")

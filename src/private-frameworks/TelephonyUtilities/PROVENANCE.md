@@ -33,4 +33,5 @@ runners): [run 51998541980](https://github.com/cristim/darling/actions/runs/5199
 | `TUFormattedPhoneNumber` with an empty country only removes spaces and punctuation | measured for one number; the same for an unknown country is inferred |
 | `TUFormattedPhoneNumber` gives the formatted text of a `CFPhoneNumber` | inferred, the results are the same for the inputs measured with both |
 | Argument of `TUNumberToDial` | unknown, it logs the call and returns nil |
+| `TUHandle` keeps a type and a value (`initWithType:value:`, `value`, `type`) | guess, after CallKit's public `CXHandle` |
 | Dylib versions `1.0.0` | guess |

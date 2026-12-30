@@ -12,6 +12,9 @@
 @end
 
 @interface TUHandle : NSObject
+- (instancetype)initWithType:(NSInteger)type value:(nonnull NSString *)value;
+@property (nonatomic, readonly, nullable) NSString *value;
+@property (nonatomic, readonly) NSInteger type;
 @end
 
 @interface TUConversation : NSObject
