@@ -13,12 +13,22 @@ add_framework(OSServices
 	PARENT "CoreServices"
 
 	SOURCES
+		KeychainCore.c
+		NSLCore.c
 		Power.c
+		SystemSound.c
+		SCSI.c
 		OTUtils.c
 		OTEngine.c
 		OTEndpoint.c
 		OTInet.c
 		OTOptions.c
+		OTProtocol.c
+		OTNBP.c
+		OTAlloc.c
+		../../include/OSServices/NSLCore.h
+		../../include/OSServices/SCSI.h
+		../../include/OSServices/SystemSound.h
 
 	DEPENDENCIES
 		CarbonCore
@@ -27,5 +37,5 @@ add_framework(OSServices
 )
 
 if (DARLING_PPC)
-	darling_ppc_framework(OSServices PARENT CoreServices SOURCES Power.c OTUtils.c OTEngine.c OTEndpoint.c OTInet.c OTOptions.c LIBRARIES CoreFoundation CarbonCore)
+	darling_ppc_framework(OSServices PARENT CoreServices SOURCES KeychainCore.c NSLCore.c Power.c SystemSound.c SCSI.c OTUtils.c OTEngine.c OTEndpoint.c OTInet.c OTOptions.c OTProtocol.c OTNBP.c OTAlloc.c LIBRARIES CoreFoundation CarbonCore)
 endif ()

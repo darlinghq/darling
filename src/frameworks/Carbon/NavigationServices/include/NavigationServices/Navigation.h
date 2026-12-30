@@ -194,6 +194,8 @@ OSStatus NavDialogRun(NavDialogRef inDialog);
 WindowRef NavDialogGetWindow(NavDialogRef inDialog);
 CFStringRef NavDialogGetSaveFileName(NavDialogRef inPutFileDialog);
 OSStatus NavDialogSetSaveFileName(NavDialogRef inPutFileDialog, CFStringRef inFileName);
+Boolean NavDialogGetSaveFileExtensionHidden(NavDialogRef inPutFileDialog);
+OSStatus NavDialogSetSaveFileExtensionHidden(NavDialogRef inPutFileDialog, Boolean inHidden);
 OSStatus NavDialogSetFilterTypeIdentifiers(NavDialogRef inGetFileDialog, CFArrayRef inTypeIdentifiers);
 void NavDialogDispose(NavDialogRef inDialog);
 NavUserAction NavDialogGetUserAction(NavDialogRef inDialog);

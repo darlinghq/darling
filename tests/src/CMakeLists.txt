@@ -190,6 +190,16 @@ endif()
 # LaunchServices: the accessibility ports that launchservicesd keeps
 darling_guest_test(launchservices_accessibility_ports LIBRARIES CoreServices CoreFoundation)
 
+# Carbon services and their Core Services and Application Services dependencies.
+darling_guest_test(cb_services_ae LIBRARIES ApplicationServices)
+darling_guest_test(cb_services_osservices ARCHS i386 LIBRARIES Carbon CoreServices Security AudioToolbox)
+darling_guest_test(cb_services_carbon ARCHS i386 LIBRARIES Carbon)
+darling_guest_test(cb_services_nsl_dialog DISPLAY ARCHS i386 LIBRARIES Carbon)
+darling_guest_test(carbon_url_access ARCHS i386 LIBRARIES Carbon)
+darling_guest_test(cb_services_content LIBRARIES ApplicationServices)
+darling_guest_test(cb_services_web LIBRARIES CoreServices CFNetwork WebServicesCore)
+darling_guest_test(cb_services_symbols LIBRARIES CoreServices)
+
 # HIServices: the encoding of accessibility messages between processes
 darling_guest_test(accessibility_codec LIBRARIES ApplicationServices CoreFoundation)
 
