@@ -997,46 +997,70 @@ void FrameRect(const Rect *r) { rect_entry(kVerbFrame, r, NULL); }
 void MoveTo(short h, short v) { struct QDPort *p = current(); if (p) { if (p->rgnSave) QDRgnDefMove(p); p->penLoc.h = h; p->penLoc.v = v; } }
 void Move(short dh, short dv) { struct QDPort *p = current(); if (p) { if (p->rgnSave) QDRgnDefMove(p); p->penLoc.h += dh; p->penLoc.v += dv; } }
 
-// The pen rectangle hangs below and to the right of each pixel of a line (which pixels: QDLines.c).
-static void pen_pixel(struct QDPort *p, int x, int y)
+// The first and the last pixel on each row of a line that goes down from (x0, y0). False without memory.
+static Boolean line_rows(int x0, int y0, int x1, int y1, int *left, int *right)
 {
-	Rect pen;
-	SetRect(&pen, (short) x, (short) y, (short) (x + p->penSize.h), (short) (y + p->penSize.v));
-	pen_fill_rect(p, &pen);
-}
-
-static void draw_line(struct QDPort *p, int x0, int y0, int x1, int y1)
-{
-	int dx = x1 - x0, dy = y1 - y0, ax = abs(dx), ay = abs(dy);
-	Boolean steep = ay > ax;
-	int major = steep ? ay : ax, minor = steep ? ax : ay;
-	if (major == 0) {
-		pen_pixel(p, x0, y0);
-		return;
-	}
-	// The line is worked out from its end with the smaller minor coordinate.
-	int minorDelta = steep ? dx : dy;
-	if (minorDelta < 0) {
-		int t = x0; x0 = x1; x1 = t;
-		t = y0; y0 = y1; y1 = t;
-		dx = -dx;
-		dy = -dy;
-	}
-	Boolean majorGrows = steep ? dy > 0 : dx > 0;
+	int dx = x1 - x0, dy = y1 - y0, ax = abs(dx);
+	Boolean steep = dy > ax;
+	int major = steep ? dy : ax, minor = steep ? ax : dy;
 	int stackOffsets[256];
 	int *offsets = major < 256 ? stackOffsets : malloc((size_t) (major + 1) * sizeof(int));
 	if (!offsets)
-		return;
-	QDLineMinorOffsets(major, minor, steep, majorGrows, offsets);
+		return false;
+	// The line is worked out from its end with the smaller minor coordinate.
+	QDLineMinorOffsets(major, minor, steep, steep ? dx >= 0 : dx > 0, offsets);
+	for (int row = 0; row <= dy; row++) {
+		left[row] = INT_MAX;
+		right[row] = INT_MIN;
+	}
 	for (int i = 0; i <= major; i++) {
-		int along = majorGrows ? i : -i;
-		if (steep)
-			pen_pixel(p, x0 + offsets[i], y0 + along);
-		else
-			pen_pixel(p, x0 + along, y0 + offsets[i]);
+		int row = steep ? (dx >= 0 ? i : dy - i) : offsets[i];
+		int x = steep ? (dx >= 0 ? x0 : x1) + offsets[i] : x0 + (dx > 0 ? i : -i);
+		if (x < left[row])
+			left[row] = x;
+		if (x > right[row])
+			right[row] = x;
 	}
 	if (offsets != stackOffsets)
 		free(offsets);
+	return true;
+}
+
+// A line covers every pixel that the pen touches on its way, and each of them is drawn once, however often the pen passes over it: a mode
+// like patXor shows the difference (observed on Mac OS X 10.14.4, i386; test: tests/src/qd_line_pen_modes.c). The pen
+// rectangle hangs below and to the right of each pixel of the line (which pixels: QDLines.c). These go one step at a time on both axes
+// and never turn back, so the area has one run of pixels on each row, which is what is painted.
+static void draw_line(struct QDPort *p, int x0, int y0, int x1, int y1)
+{
+	if (y1 < y0) {
+		int t = x0; x0 = x1; x1 = t;
+		t = y0; y0 = y1; y1 = t;
+	}
+	int lineRows = y1 - y0 + 1, penWidth = p->penSize.h, penHeight = p->penSize.v;
+	int stackEdges[512];
+	int *left = lineRows <= 256 ? stackEdges : malloc((size_t) lineRows * 2 * sizeof(int)), *right = left + lineRows;
+	if (!left)
+		return;
+	if (line_rows(x0, y0, x1, y1, left, right)) {
+		Rect run = {0, 0, 0, 0};
+		for (int row = 0; row < lineRows + penHeight - 1; row++) {
+			// the rows of the line whose pen rectangles reach this one
+			int first = row < penHeight ? 0 : row - penHeight + 1, last = row < lineRows ? row : lineRows - 1;
+			int runLeft = left[first] < left[last] ? left[first] : left[last];
+			int runRight = (right[first] > right[last] ? right[first] : right[last]) + penWidth;
+			short top = (short) (y0 + row);
+			if (run.bottom == top && run.left == (short) runLeft && run.right == (short) runRight && row > 0) {
+				run.bottom++;
+				continue;
+			}
+			if (row > 0)
+				pen_fill_rect(p, &run);
+			SetRect(&run, (short) runLeft, top, (short) runRight, (short) (top + 1));
+		}
+		pen_fill_rect(p, &run);
+	}
+	if (left != stackEdges)
+		free(left);
 }
 
 static void std_line_pixels(struct QDPort *p, short h, short v)
