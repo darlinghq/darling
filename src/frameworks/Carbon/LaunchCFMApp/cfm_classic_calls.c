@@ -578,7 +578,7 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_lm_set_sys_evt_mask)
    Toolbox Essentials, "Event Manager"): the null, mouse, key and disk events, not the update, activate or high-level ones. The
    queue is the application's, whichever thread asks (a Time Manager task polls it from a thread of its own), which is what HIToolbox's
    _HIClassicOSEvent does; GetNextEvent and EventAvail would look at the calling thread's own queue. */
-enum { OS_EVENT_MASK = 0x00BF };
+enum { OS_EVENT_MASK = 0x70BF };  /* with app1Evt to app3Evt */
 
 static const char *os_event(const struct cfm_bridge_env *env, const uint32_t args[CFM_BRIDGE_ARGS], uint32_t *result, const char *routine, uint32_t remove)
 {

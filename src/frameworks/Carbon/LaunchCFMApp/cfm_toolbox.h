@@ -116,6 +116,7 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_measure_text);
 /* Desk Manager, Operating System Utilities */
 CFM_TOOLBOX_ROUTINE(cfm_tb_system_edit);
 CFM_TOOLBOX_ROUTINE(cfm_tb_delay);
+CFM_TOOLBOX_ROUTINE(cfm_tb_post_event);
 CFM_TOOLBOX_ROUTINE(cfm_tb_ppost_event);
 
 /* Scrap Manager */

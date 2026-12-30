@@ -31,10 +31,15 @@
 #include <HIToolbox/Events.h>
 #include <HIToolbox/HITheme.h>
 #include <HIToolbox/HIView.h>
+#include <HIToolbox/Scrap.h>
+#include <HIServices/AXServer.h>
+#include <HIServices/AXValue.h>
+#include <pthread.h>
 #include <HIServices/Icons.h>
 #include <CoreText/CoreText.h>
 #include <CarbonCore/MacErrors.h>
 #include <CarbonCore/MacMemory.h>
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include "ControlsInternal.h"
@@ -60,6 +65,7 @@ typedef struct Node {
 	struct Node* parent;
 	struct Node** children;
 	size_t count, capacity;
+	UInt16 height;
 	bool selected, open;
 } Node;
 
@@ -68,12 +74,35 @@ typedef struct Column {
 	CFStringRef title;
 	UInt16 minWidth, maxWidth, width;
 	DataBrowserSortOrder initialOrder;
+	SInt16 titleOffset;
+	ControlFontStyleRec headerFont;
+	ControlButtonContentInfo headerContent;
 } Column;
 
+typedef struct BrowserAXItem {
+	struct BrowserAXItem* next;
+	AXServerToken token;
+	DataBrowserAccessibilityItemInfoV0 info;
+} BrowserAXItem;
+
 typedef struct Browser {
+	struct Browser* next;
+	BrowserAXItem* accessibleItems;
 	ControlRef control;
 	DataBrowserViewStyle style;
 	DataBrowserCallbacks callbacks;
+	DataBrowserCustomCallbacks custom;
+	float metrics[kDataBrowserMetricLast];
+	UInt32 metricOverrides;
+	DataBrowserTableViewHiliteStyle hilite;
+	bool hiliteSet;		// until then rows are filled, and the style reported is the minimal one
+	ControlRef editor;
+	DataBrowserItemID editItem;
+	DataBrowserPropertyID editProperty;
+	CFStringRef undoText, redoText;
+	DataBrowserItemID dragItem;
+	DataBrowserPropertyID dragProperty;
+	DataBrowserDragFlags dragFlags;
 	OptionBits attributes;
 
 	Node root;
@@ -82,15 +111,19 @@ typedef struct Browser {
 	Column* columns;
 	UInt32 columnCount;
 	UInt16 columnWidth, rowHeight, headerHeight;
+	bool uniformColumns, variableRows;
 
 	DataBrowserSelectionFlags flags;
 	DataBrowserItemID anchor, lead;
+	DataBrowserItemID target;
 	DataBrowserPropertyID sortProperty, disclosureColumn;
 	DataBrowserSortOrder sortOrder;
 
 	ControlRef horizontal, vertical;
 	bool wantsHorizontal, wantsVertical;
 	UInt32 scrollTop, scrollLeft;
+	Rect scrollInset;
+	bool inactiveItems;
 	bool layingOut;
 
 	DataBrowserItemID lastClickItem;
@@ -108,11 +141,22 @@ typedef struct ItemData {
 	CFStringRef text;
 	IconRef icon;
 	SInt32 value, dateTime;
+	SInt32 minimum, maximum;
+	MenuRef menu;
+	RGBColor color;
+	ThemeDrawState drawState;
+	IconTransformType iconTransform;
+	LongDateTime longDateTime;
 	Boolean boolean;
 	ThemeButtonValue buttonValue;
 	DataBrowserItemID itemID;
-	bool hasText, hasIcon, hasBoolean, hasButtonValue, hasDateTime;
+	bool hasText, hasIcon, hasBoolean, hasButtonValue, hasDateTime, hasLongDateTime, hasDrawState;
 } ItemData;
+
+static Browser* browsers;
+static OSStatus finishEdit(Browser* b, Boolean commit);
+static void discardEditor(Browser* b);
+static ControlRef editorOf(Browser* b);
 
 typedef struct IDList {
 	DataBrowserItemID* ids;
@@ -164,6 +208,16 @@ static void releaseBrowser(Browser* b)
 		return;
 	freeNode(&b->root);
 	CFRelease(b->nodes);
+	while (b->accessibleItems)
+	{
+		BrowserAXItem* item = b->accessibleItems;
+		b->accessibleItems = item->next;
+		free(item);
+	}
+	if (b->undoText)
+		CFRelease(b->undoText);
+	if (b->redoText)
+		CFRelease(b->redoText);
 	for (UInt32 i = 0; i < b->columnCount; i++)
 	{
 		if (b->columns[i].title)
@@ -200,7 +254,7 @@ static OSStatus callItemData(Browser* b, DataBrowserItemID item, DataBrowserProp
 
 	if (!proc || b->disposed)
 		return errDataBrowserPropertyNotSupported;
-	return proc(b->control, item, property, data, setValue);
+	return InvokeDataBrowserItemDataUPP(b->control, item, property, data, setValue, proc);
 }
 
 static void releaseData(ItemData* data)
@@ -208,6 +262,9 @@ static void releaseData(ItemData* data)
 	if (data->text)
 		CFRelease(data->text);
 	data->text = NULL;
+	if (data->menu)
+		ReleaseMenu(data->menu);
+	data->menu = NULL;
 }
 
 // The value of one of the Boolean properties of an item, with the default the Programming Guide gives
@@ -232,7 +289,7 @@ static void notify(Browser* b, DataBrowserItemID item, DataBrowserItemNotificati
 	// parameter leaves it alone
 	ItemData data = { .itemID = item };
 
-	((DataBrowserItemNotificationWithItemProcPtr) (void*) proc)(b->control, item, message, &data);
+	InvokeDataBrowserItemNotificationWithItemUPP(b->control, item, message, &data, (DataBrowserItemNotificationWithItemUPP) (void*) proc);
 	releaseData(&data);
 }
 
@@ -269,12 +326,60 @@ static long rowOf(const IDList* rows, DataBrowserItemID id)
 	return -1;
 }
 
+static UInt16 rowHeightOf(Browser* b, const Node* node)
+{
+	return b->variableRows && node && node->height ? node->height : b->rowHeight;
+}
+
+static CGFloat rowOffset(Browser* b, const IDList* rows, size_t index)
+{
+	if (!b->variableRows)
+		return (CGFloat) index * b->rowHeight;
+	CGFloat offset = 0;
+
+	for (size_t i = 0; i < index; i++)
+		offset += rowHeightOf(b, findNode(b, rows->ids[i]));
+	return offset;
+}
+
+static size_t rowAtOffset(Browser* b, const IDList* rows, CGFloat offset, CGFloat* top)
+{
+	if (!b->variableRows)
+	{
+		size_t row = offset / b->rowHeight;
+
+		*top = (CGFloat) row * b->rowHeight;
+		return row;
+	}
+
+	size_t row = 0;
+	*top = 0;
+	while (row < rows->count)
+	{
+		UInt16 height = rowHeightOf(b, findNode(b, rows->ids[row]));
+
+		if (*top + height > offset)
+			return row;
+		*top += height;
+		row++;
+	}
+	size_t beyond = (offset - *top) / b->rowHeight;
+
+	*top += (CGFloat) beyond * b->rowHeight;
+	return row + beyond;
+}
+
+static UInt16 columnWidthOf(const Browser* b, const Column* column)
+{
+	return b->uniformColumns ? b->columnWidth : column->width;
+}
+
 static CGFloat columnsWidth(Browser* b)
 {
 	CGFloat total = 0;
 
 	for (UInt32 i = 0; i < b->columnCount; i++)
-		total += b->columns[i].width;
+		total += columnWidthOf(b, &b->columns[i]);
 	return total;
 }
 
@@ -342,7 +447,7 @@ static void layout(Browser* b)
 
 	CGRect body = bodyArea(b), area = listArea(b);
 	IDList rows = visibleRows(b);
-	CGFloat contentHeight = (CGFloat) rows.count * b->rowHeight;
+	CGFloat contentHeight = rowOffset(b, &rows, rows.count);
 	CGFloat maxTop = contentHeight - body.size.height;
 	CGFloat maxLeft = columnsWidth(b) - body.size.width;
 
@@ -358,9 +463,11 @@ static void layout(Browser* b)
 
 	bool autoHide = (b->attributes & kDataBrowserAttributeAutoHideScrollBars) != 0;
 
-	setBar(b->vertical, CGRectMake(CGRectGetMaxX(area), area.origin.y, kScrollBarThickness, area.size.height),
+	setBar(b->vertical, CGRectMake(CGRectGetMaxX(area) - b->scrollInset.right, area.origin.y + b->scrollInset.top,
+		kScrollBarThickness, fmax(0, area.size.height - b->scrollInset.top - b->scrollInset.bottom)),
 		b->wantsVertical && !(autoHide && maxTop == 0), (SInt32) maxTop, (SInt32) body.size.height, b->scrollTop);
-	setBar(b->horizontal, CGRectMake(area.origin.x, CGRectGetMaxY(area), area.size.width, kScrollBarThickness),
+	setBar(b->horizontal, CGRectMake(area.origin.x + b->scrollInset.left, CGRectGetMaxY(area) - b->scrollInset.bottom,
+		fmax(0, area.size.width - b->scrollInset.left - b->scrollInset.right), kScrollBarThickness),
 		b->wantsHorizontal && !(autoHide && maxLeft == 0), (SInt32) maxLeft, (SInt32) body.size.width, b->scrollLeft);
 	b->layingOut = false;
 }
@@ -405,7 +512,7 @@ static CGFloat columnLeft(Browser* b, UInt32 index)
 	CGFloat x = listArea(b).origin.x - b->scrollLeft;
 
 	for (UInt32 i = 0; i < index; i++)
-		x += b->columns[i].width;
+		x += columnWidthOf(b, &b->columns[i]);
 	return x;
 }
 
@@ -418,12 +525,30 @@ static int depthOf(const Node* n)
 	return depth;
 }
 
+// The spacing the list is drawn with while the program sets no metric of its own
+static const float drawnMetrics[] = { 4, 4, 0, 0, kIndent };
+// QUIRK: what DataBrowserGetMetric() reports for a metric the program did not set. Not documented. Evidence:
+// black-box observation on Mac OS X 10.14.4 i386 (tier 2). Test: tests/src/carbon_cb_control_definitions.c
+static const float defaultMetrics[] = { 12, 6, 8, 8, 24 };
+
+static float browserMetric(const Browser* b, DataBrowserMetric metric)
+{
+	unsigned index = metric - 1;
+	return (b->metricOverrides & (1U << index)) ? b->metrics[index] : drawnMetrics[index];
+}
+
+static CGFloat disclosureWidth(const Browser* b)
+{
+	return 16 + browserMetric(b, kDataBrowserMetricDisclosureTriangleAndContentGap);
+}
+
 // Where the content of a cell starts after the indentation and the disclosure triangle of the disclosure column
 static CGFloat cellIndent(Browser* b, const Node* n, const Column* column)
 {
 	if (column->desc.propertyID != b->disclosureColumn)
 		return 0;
-	return (depthOf(n) + 1) * kIndent;
+	return browserMetric(b, kDataBrowserMetricDisclosureColumnEdgeInset) + disclosureWidth(b) +
+		depthOf(n) * browserMetric(b, kDataBrowserMetricDisclosureColumnPerDepthGap);
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -437,8 +562,8 @@ static bool comesBefore(Browser* b, const Node* a, const Node* c)
 	if (b->disposed)
 		return false;
 	if (b->sortOrder == kDataBrowserOrderDecreasing)
-		return proc(b->control, c->id, a->id, b->sortProperty);
-	return proc(b->control, a->id, c->id, b->sortProperty);
+		return InvokeDataBrowserItemCompareUPP(b->control, c->id, a->id, b->sortProperty, proc);
+	return InvokeDataBrowserItemCompareUPP(b->control, a->id, c->id, b->sortProperty, proc);
 }
 
 static void mergeSort(Browser* b, Node** items, Node** scratch, size_t count)
@@ -634,6 +759,22 @@ static void destroyNode(Browser* b, Node* n, IDList* removed, IDList* selected)
 	if (n->selected)
 		listAppend(selected, n->id);
 	CFDictionaryRemoveValue(b->nodes, (const void*) (uintptr_t) n->id);
+	if (b->target == n->id)
+		b->target = kDataBrowserNoItem;
+	if (b->editItem == n->id)
+		discardEditor(b);
+	BrowserAXItem** link = &b->accessibleItems;
+	while (*link)
+	{
+		if ((*link)->info.item == n->id)
+		{
+			BrowserAXItem* item = *link;
+			*link = item->next;
+			free(item);
+		}
+		else
+			link = &(*link)->next;
+	}
 	free(n->children);
 	free(n);
 }
@@ -864,7 +1005,8 @@ OSStatus ForEachDataBrowserItem(ControlRef browser, DataBrowserItemID container,
 	{
 		n = findNode(b, list.ids[i]);
 		if (n)
-			callback(list.ids[i], (n->selected ? kDataBrowserItemIsSelected : 0) | (n->open ? kDataBrowserContainerIsOpen : 0), clientData);
+			InvokeDataBrowserItemUPP(list.ids[i], (n->selected ? kDataBrowserItemIsSelected : 0) |
+				(n->open ? kDataBrowserContainerIsOpen : 0), clientData, callback);
 	}
 	releaseBrowser(b);
 	free(list.ids);
@@ -953,21 +1095,22 @@ static void reveal(Browser* b, DataBrowserItemID item, bool center)
 {
 	IDList rows = visibleRows(b);
 	long row = rowOf(&rows, item);
+	CGFloat top = row >= 0 ? rowOffset(b, &rows, row) : 0;
+	UInt16 rowHeight = rowHeightOf(b, findNode(b, item));
 
 	free(rows.ids);
 	if (row < 0)
 		return;
 
 	CGFloat height = bodyArea(b).size.height;
-	CGFloat top = (CGFloat) row * b->rowHeight;
 	CGFloat scroll = b->scrollTop;
 
 	if (center)
-		scroll = top - (height - b->rowHeight) / 2;
+		scroll = top - (height - rowHeight) / 2;
 	else if (top < scroll)
 		scroll = top;
-	else if (top + b->rowHeight > scroll + height)
-		scroll = top + b->rowHeight - height;
+	else if (top + rowHeight > scroll + height)
+		scroll = top + rowHeight - height;
 	b->scrollTop = scroll > 0 ? (UInt32) scroll : 0;
 	update(b);
 }
@@ -1191,7 +1334,7 @@ static void drawIcon(CGContextRef ctx, IconRef icon, CGRect r)
 	CGContextRestoreGState(ctx);
 }
 
-static CFStringRef copyDateText(const Column* column, SInt32 seconds)
+static CFStringRef copyDateText(const Column* column, SInt64 seconds)
 {
 	DataBrowserPropertyFlags flags = column->desc.propertyFlags;
 	CFDateFormatterStyle date = flags & kDataBrowserDateTimeTimeOnly ? kCFDateFormatterNoStyle : kCFDateFormatterShortStyle;
@@ -1242,16 +1385,28 @@ static void drawCell(Browser* b, CGContextRef ctx, DataBrowserItemID item, const
 		return;
 
 	CGFloat indent = cellIndent(b, n, column);
+	CGFloat inset = browserMetric(b, kDataBrowserMetricCellContentInset);
 
+	if (column->desc.propertyType == kDataBrowserCustomType && b->custom.u.v1.drawItemCallback)
+	{
+		Rect bounds;
+		DataBrowserItemState state;
+		if (GetDataBrowserItemPartBounds(b->control, item, column->desc.propertyID,
+			kDataBrowserPropertyEnclosingPart, &bounds) == noErr &&
+		    GetDataBrowserItemState(b->control, item, &state) == noErr)
+			InvokeDataBrowserDrawItemUPP(b->control, item, column->desc.propertyID, state,
+				&bounds, 32, true, b->custom.u.v1.drawItemCallback);
+		return;
+	}
 	if (column->desc.propertyID == b->disclosureColumn)
 	{
 		bool open = n->open;
 
 		if (itemBoolean(b, item, kDataBrowserItemIsContainerProperty, false))
-			drawTriangle(ctx, CGRectMake(cell.origin.x + indent - kIndent, cell.origin.y, kIndent, cell.size.height), open);
+			drawTriangle(ctx, CGRectMake(cell.origin.x + indent - disclosureWidth(b), cell.origin.y, 16, cell.size.height), open);
 	}
-	cell.origin.x += indent + 4;
-	cell.size.width -= indent + 8;
+	cell.origin.x += indent + inset;
+	cell.size.width -= indent + 2 * inset;
 
 	ItemData data = { .property = column->desc.propertyID };
 
@@ -1271,23 +1426,25 @@ static void drawCell(Browser* b, CGContextRef ctx, DataBrowserItemID item, const
 				drawIcon(ctx, data.icon, CGRectMake(cell.origin.x, cell.origin.y + (cell.size.height - 16) / 2, 16, 16));
 			if (column->desc.propertyType == kDataBrowserIconAndTextType)
 			{
-				cell.origin.x += 20;
-				cell.size.width -= 20;
+				CGFloat gap = 16 + browserMetric(b, kDataBrowserMetricIconAndTextGap);
+				cell.origin.x += gap;
+				cell.size.width -= gap;
 				drawLine(ctx, data.text, cell, selected, false);
 			}
 			break;
 		case kDataBrowserCheckboxType:
 		{
-			HIThemeButtonDrawInfo info = { 0, kThemeStateActive, kThemeCheckBox, data.buttonValue, kThemeAdornmentNone };
+			HIThemeButtonDrawInfo info = { 0, data.hasDrawState ? data.drawState : kThemeStateActive, kThemeCheckBox,
+				data.buttonValue, kThemeAdornmentNone };
 			CGRect box = CGRectMake(CGRectGetMidX(cell) - 7, CGRectGetMidY(cell) - 7, 14, 14);
 
 			HIThemeDrawButton(&box, &info, ctx, kHIThemeOrientationNormal, NULL);
 			break;
 		}
 		case kDataBrowserDateTimeType:
-			if (data.hasDateTime)
+			if (data.hasDateTime || data.hasLongDateTime)
 			{
-				CFStringRef text = copyDateText(column, data.dateTime);
+				CFStringRef text = copyDateText(column, data.hasLongDateTime ? data.longDateTime : data.dateTime);
 
 				drawLine(ctx, text, cell, selected, false);
 				if (text)
@@ -1322,10 +1479,10 @@ static void draw(Browser* b, CGContextRef ctx)
 			(b->sortOrder == kDataBrowserOrderDecreasing ? kThemeAdornmentNone : kThemeAdornmentHeaderButtonSortUp) :
 			kThemeAdornmentHeaderButtonNoSortArrow;
 		HIThemeButtonDrawInfo info = { 0, kThemeStateActive, kThemeListHeaderButton, sorted ? kThemeButtonOn : kThemeButtonOff, adornment };
-		CGRect header = CGRectMake(columnLeft(b, i), area.origin.y, column->width, b->headerHeight);
+		CGRect header = CGRectMake(columnLeft(b, i), area.origin.y, columnWidthOf(b, column), b->headerHeight);
 
 		HIThemeDrawButton(&header, &info, ctx, kHIThemeOrientationNormal, NULL);
-		header.origin.x += 4;
+		header.origin.x += 4 + column->titleOffset;
 		header.size.width -= sorted ? 18 : 8;
 		drawLine(ctx, column->title, header, false, false);
 	}
@@ -1333,23 +1490,42 @@ static void draw(Browser* b, CGContextRef ctx)
 	CGContextClipToRect(ctx, body);
 
 	IDList rows = visibleRows(b);
-	long first = b->scrollTop / b->rowHeight;
+	CGFloat top;
+	size_t row = rowAtOffset(b, &rows, b->scrollTop, &top);
 
-	for (long row = first; row * (long) b->rowHeight < (long) (b->scrollTop + body.size.height) && !b->disposed; row++)
+	for (; top < b->scrollTop + body.size.height && !b->disposed; row++)
 	{
-		CGRect line = CGRectMake(body.origin.x, body.origin.y + row * (long) b->rowHeight - (long) b->scrollTop, body.size.width, b->rowHeight);
-		Node* n = row < (long) rows.count ? findNode(b, rows.ids[row]) : NULL;
+		Node* n = row < rows.count ? findNode(b, rows.ids[row]) : NULL;
+		UInt16 height = rowHeightOf(b, n);
+		CGRect line = CGRectMake(body.origin.x, body.origin.y + top - b->scrollTop, body.size.width, height);
 		bool selected = n && n->selected;
+		bool fill = selected && (!b->hiliteSet || b->hilite == kDataBrowserTableViewFillHilite);
 
-		if (selected)
+		if (fill && b->inactiveItems)
+			CGContextSetRGBFillColor(ctx, 0.78, 0.78, 0.78, 1);
+		else if (fill)
 			CGContextSetRGBFillColor(ctx, 0.22, 0.46, 0.84, 1);
 		else if ((b->attributes & kDataBrowserAttributeListViewAlternatingRowColors) && (row & 1))
 			CGContextSetRGBFillColor(ctx, 0.93, 0.95, 0.98, 1);
 		else
 			CGContextSetRGBFillColor(ctx, 1, 1, 1, 1);
 		CGContextFillRect(ctx, line);
-		for (UInt32 i = 0; n && i < b->columnCount; i++)
-			drawCell(b, ctx, rows.ids[row], &b->columns[i], CGRectMake(columnLeft(b, i), line.origin.y, b->columns[i].width, line.size.height), selected);
+		for (UInt32 i = 0; n && i < b->columnCount && !b->disposed; i++)
+		{
+			Column* column = &b->columns[i];
+			CGRect cell = CGRectMake(columnLeft(b, i), line.origin.y, columnWidthOf(b, column), line.size.height);
+			bool hilite = fill || (selected && (column->desc.propertyFlags & kDataBrowserListViewSelectionColumn));
+			if (hilite && !fill)
+			{
+				if (b->inactiveItems)
+					CGContextSetRGBFillColor(ctx, 0.78, 0.78, 0.78, 1);
+				else
+					CGContextSetRGBFillColor(ctx, 0.22, 0.46, 0.84, 1);
+				CGContextFillRect(ctx, CGRectInset(cell, 1, 1));
+			}
+			drawCell(b, ctx, rows.ids[row], column, cell, hilite && !b->inactiveItems);
+		}
+		top += height;
 	}
 	free(rows.ids);
 	if (b->attributes & kDataBrowserAttributeListViewDrawColumnDividers)
@@ -1409,6 +1585,50 @@ static void clickCheckbox(Browser* b, DataBrowserItemID item, const Column* colu
 	releaseData(&data);
 }
 
+static bool startBrowserDrag(Browser* b, DataBrowserItemID item, DataBrowserPropertyID property, UInt32 modifiers)
+{
+	if (!b->callbacks.u.v1.addDragItemCallback || !(GetCurrentEventButtonState() & 1))
+		return false;
+	Rect cell, windowBounds;
+	WindowRef window = GetControlOwner(b->control);
+	if (!window || GetWindowBounds(window, kWindowContentRgn, &windowBounds) != noErr ||
+	    GetDataBrowserItemPartBounds(b->control, item, property, kDataBrowserPropertyEnclosingPart, &cell) != noErr)
+		return false;
+	Point mouse;
+	GetGlobalMouse(&mouse);
+	if (!WaitMouseMoved(mouse))
+		return false;
+
+	DragRef drag;
+	if (NewDrag(&drag) != noErr)
+		return false;
+	RgnHandle outline = NewRgn();
+	if (!outline)
+	{
+		DisposeDrag(drag);
+		return false;
+	}
+	RectRgn(outline, &cell);
+	Column* column = findColumn(b, property);
+	if (column && column->desc.propertyType == kDataBrowserCustomType && b->custom.u.v1.dragRegionCallback)
+		InvokeDataBrowserItemDragRgnUPP(b->control, item, property, &cell, outline, b->custom.u.v1.dragRegionCallback);
+	if (!b->disposed)
+	{
+		ItemReference itemRef = 0;
+		if (InvokeDataBrowserAddDragItemUPP(b->control, drag, item, &itemRef, b->callbacks.u.v1.addDragItemCallback) && !b->disposed)
+		{
+			EventRecord start = { .what = mouseDown, .when = TickCount(), .where = mouse, .modifiers = modifiers };
+			OffsetRgn(outline, windowBounds.left, windowBounds.top);
+			OSStatus status = TrackDrag(drag, &start, outline);
+			if (!b->disposed)
+				InvokeDataBrowserPostProcessDragUPP(b->control, drag, status, b->callbacks.u.v1.postProcessDragCallback);
+		}
+	}
+	DisposeRgn(outline);
+	DisposeDrag(drag);
+	return true;
+}
+
 static void click(Browser* b, CGPoint p, UInt32 modifiers)
 {
 	CGRect area = listArea(b), body = bodyArea(b);
@@ -1418,7 +1638,7 @@ static void click(Browser* b, CGPoint p, UInt32 modifiers)
 		return;
 	for (UInt32 i = 0; i < b->columnCount; i++)
 	{
-		if (p.x >= columnLeft(b, i) && p.x < columnLeft(b, i) + b->columns[i].width)
+		if (p.x >= columnLeft(b, i) && p.x < columnLeft(b, i) + columnWidthOf(b, &b->columns[i]))
 			column = i;
 	}
 	if (p.y < body.origin.y)
@@ -1438,8 +1658,9 @@ static void click(Browser* b, CGPoint p, UInt32 modifiers)
 	}
 
 	IDList rows = visibleRows(b);
-	long row = (long) ((p.y - body.origin.y + b->scrollTop) / b->rowHeight);
-	DataBrowserItemID item = row >= 0 && row < (long) rows.count ? rows.ids[row] : kDataBrowserNoItem;
+	CGFloat top;
+	size_t row = rowAtOffset(b, &rows, p.y - body.origin.y + b->scrollTop, &top);
+	DataBrowserItemID item = row < rows.count ? rows.ids[row] : kDataBrowserNoItem;
 
 	free(rows.ids);
 	if (item == kDataBrowserNoItem)
@@ -1456,7 +1677,42 @@ static void click(Browser* b, CGPoint p, UInt32 modifiers)
 		CGFloat indent = cellIndent(b, n, c);
 		CGFloat x = p.x - columnLeft(b, column);
 
-		if (c->desc.propertyID == b->disclosureColumn && x >= indent - kIndent && x < indent &&
+		if (c->desc.propertyType == kDataBrowserCustomType)
+		{
+			Rect bounds;
+			// the coordinates of the window's content, as those of the part bounds
+			CGPoint local = p;
+			WindowRef window = GetControlOwner(b->control);
+			if (window)
+			{
+				HIViewRef content = NULL;
+
+				if (HIViewFindByID(HIViewGetRoot(window), kHIViewWindowContentID, &content) != noErr)
+					content = HIViewGetRoot(window);
+				HIViewConvertPoint(&local, b->control, content);
+			}
+			Point point = { local.y, local.x };
+			Rect mouse = { point.v, point.h, point.v + 1, point.h + 1 };
+			DataBrowserPropertyID property = c->desc.propertyID;
+			if (GetDataBrowserItemPartBounds(b->control, item, property,
+				kDataBrowserPropertyEnclosingPart, &bounds) == noErr)
+			{
+				if (b->custom.u.v1.hitTestCallback &&
+				    !InvokeDataBrowserHitTestUPP(b->control, item, property, &bounds, &mouse, b->custom.u.v1.hitTestCallback))
+					return;
+				if (b->disposed)
+					return;
+				if (b->custom.u.v1.trackingCallback &&
+				    InvokeDataBrowserTrackingUPP(b->control, item, property, &bounds, point, modifiers,
+					b->custom.u.v1.trackingCallback) != kDataBrowserContentHit)
+					return;
+				if (b->disposed || (UInt32) column >= b->columnCount)
+					return;
+				c = &b->columns[column];
+			}
+		}
+
+		if (c->desc.propertyID == b->disclosureColumn && x >= indent - disclosureWidth(b) && x < indent &&
 			itemBoolean(b, item, kDataBrowserItemIsContainerProperty, false))
 		{
 			n = findNode(b, item);
@@ -1470,8 +1726,17 @@ static void click(Browser* b, CGPoint p, UInt32 modifiers)
 	selectByUser(b, item, modifiers);
 	if (b->disposed || !findNode(b, item))
 		return;
-	if (column >= 0 && b->columns[column].desc.propertyType == kDataBrowserCheckboxType)
-		clickCheckbox(b, item, &b->columns[column]);
+	if (column >= 0 && (UInt32) column < b->columnCount)
+	{
+		DataBrowserPropertyID property = b->columns[column].desc.propertyID;
+		if (startBrowserDrag(b, item, property, modifiers))
+			return;
+		Column* clicked = findColumn(b, property);
+		if (clicked && clicked->desc.propertyType == kDataBrowserCheckboxType)
+			clickCheckbox(b, item, clicked);
+	}
+	if (b->disposed)
+		return;
 
 	UInt32 now = TickCount();
 	bool twice = item == b->lastClickItem && now - b->lastClickTime <= GetDblTime();
@@ -1480,6 +1745,75 @@ static void click(Browser* b, CGPoint p, UInt32 modifiers)
 	b->lastClickTime = now;
 	if (twice && findNode(b, item))
 		notify(b, item, kDataBrowserItemDoubleClicked);
+}
+
+static OSStatus browserDrag(Browser* b, EventRef event)
+{
+	DragRef drag;
+	OSStatus status = GetEventParameter(event, kEventParamDragRef, typeDragRef, NULL, sizeof(drag), NULL, &drag);
+	if (status != noErr)
+		return status;
+
+	UInt32 kind = GetEventKind(event);
+	if (kind == kEventControlDragLeave)
+		return noErr;
+	if (kind == kEventControlDragReceive)
+	{
+		if (!b->dragFlags)
+			return dragNotAcceptedErr;
+		Boolean received = b->dragProperty ?
+			InvokeDataBrowserItemReceiveDragUPP(b->control, b->dragItem, b->dragProperty,
+				b->dragFlags, drag, b->custom.u.v1.receiveDragCallback) :
+			InvokeDataBrowserReceiveDragUPP(b->control, drag, b->dragItem, b->callbacks.u.v1.receiveDragCallback);
+		b->dragFlags = 0;
+		return received ? noErr : dragNotAcceptedErr;
+	}
+
+	Point position;
+	Boolean accepts = false;
+	b->dragFlags = 0;
+	Rect windowBounds;
+	WindowRef window = GetControlOwner(b->control);
+	if (window && GetWindowBounds(window, kWindowStructureRgn, &windowBounds) == noErr &&
+	    GetDragMouse(drag, &position, NULL) == noErr)
+	{
+		CGPoint point = CGPointMake(position.h - windowBounds.left, position.v - windowBounds.top);
+		if (HIViewConvertPoint(&point, NULL, b->control) == noErr && CGRectContainsPoint(bodyArea(b), point))
+		{
+			IDList rows = visibleRows(b);
+			CGFloat top;
+			size_t row = rowAtOffset(b, &rows, point.y - bodyArea(b).origin.y + b->scrollTop, &top);
+			if (row < rows.count)
+			{
+				for (UInt32 i = 0; i < b->columnCount; i++)
+				{
+					Column* column = &b->columns[i];
+					CGFloat left = columnLeft(b, i);
+					if (point.x < left || point.x >= left + columnWidthOf(b, column))
+						continue;
+					Rect bounds;
+					b->dragItem = rows.ids[row];
+					b->dragProperty = column->desc.propertyType == kDataBrowserCustomType &&
+						b->custom.u.v1.acceptDragCallback ? column->desc.propertyID : 0;
+					if (b->dragProperty && GetDataBrowserItemPartBounds(b->control, b->dragItem, b->dragProperty,
+						kDataBrowserPropertyEnclosingPart, &bounds) == noErr)
+					{
+						b->dragFlags = InvokeDataBrowserItemAcceptDragUPP(b->control, b->dragItem, b->dragProperty,
+							&bounds, drag, b->custom.u.v1.acceptDragCallback);
+						accepts = b->dragFlags != 0;
+					}
+					else
+					{
+						accepts = InvokeDataBrowserAcceptDragUPP(b->control, drag, b->dragItem, b->callbacks.u.v1.acceptDragCallback);
+						b->dragFlags = accepts;
+					}
+					break;
+				}
+			}
+			free(rows.ids);
+		}
+	}
+	return SetEventParameter(event, kEventParamControlWouldAcceptDrop, typeBoolean, sizeof(accepts), &accepts);
 }
 
 static OSStatus browserHandler(EventHandlerCallRef call, EventRef event, void* userData)
@@ -1537,16 +1871,29 @@ static OSStatus browserHandler(EventHandlerCallRef call, EventRef event, void* u
 			click(b, p, modifiers);
 			break;
 		}
+		case kEventControlDragEnter:
+		case kEventControlDragWithin:
+		case kEventControlDragLeave:
+		case kEventControlDragReceive:
+			result = browserDrag(b, event);
+			break;
 		case kEventControlBoundsChanged:
 			layout(b);
 			break;
 		case kEventControlDispose:
+		{
+			Browser** link = &browsers;
+			while (*link && *link != b)
+				link = &(*link)->next;
+			if (*link)
+				*link = b->next;
 			if (b->keyHandler)
 				RemoveEventHandler(b->keyHandler);
 			b->keyHandler = NULL;
 			RemoveControlProperty(b->control, kCreator, kStateTag);
 			b->disposed = true;
 			break;
+		}
 	}
 	releaseBrowser(b);
 	return result;
@@ -1560,39 +1907,26 @@ static OSStatus keyHandler(EventHandlerCallRef call, EventRef event, void* userD
 	char character = 0;
 	UInt32 modifiers = 0;
 
-	if (GetKeyboardFocus(GetControlOwner(b->control), &focus) != noErr || focus != b->control || !IsControlEnabled(b->control))
+	if (GetKeyboardFocus(GetControlOwner(b->control), &focus) != noErr ||
+	    (focus != b->control && focus != b->editor) || !IsControlEnabled(b->control))
 		return eventNotHandledErr;
 	GetEventParameter(event, kEventParamKeyMacCharCodes, typeChar, NULL, sizeof(character), NULL, &character);
 	GetEventParameter(event, kEventParamKeyModifiers, typeUInt32, NULL, sizeof(modifiers), NULL, &modifiers);
+
+	if (editorOf(b))
+	{
+		if (character != kReturnCharCode && character != kEscapeCharCode)
+			return eventNotHandledErr;
+		retainBrowser(b);
+		finishEdit(b, character == kReturnCharCode);
+		releaseBrowser(b);
+		return noErr;
+	}
 	if ((character != kUpArrowCharCode && character != kDownArrowCharCode) || (modifiers & cmdKey))
 		return eventNotHandledErr;
-
-	retainBrowser(b);
-
-	IDList rows = visibleRows(b);
-
-	if (rows.count)
-	{
-		long row = rowOf(&rows, b->lead);
-
-		if (row < 0)
-			row = character == kUpArrowCharCode ? (long) rows.count - 1 : 0;
-		else
-			row += character == kUpArrowCharCode ? -1 : 1;
-		if (row < 0)
-			row = 0;
-		if (row >= (long) rows.count)
-			row = (long) rows.count - 1;
-
-		DataBrowserItemID item = rows.ids[row];
-
-		selectByUser(b, item, modifiers);
-		if (!b->disposed)
-			reveal(b, item, false);
-	}
-	free(rows.ids);
-	releaseBrowser(b);
-	return noErr;
+	return MoveDataBrowserSelectionAnchor(b->control,
+		character == kUpArrowCharCode ? kDataBrowserSelectionAnchorUp : kDataBrowserSelectionAnchorDown,
+		(modifiers & shiftKey) != 0);
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -1635,6 +1969,8 @@ OSStatus CreateDataBrowserControl(WindowRef window, const Rect* boundsRect, Data
 		return status;
 	}
 	b->control = control;
+	b->next = browsers;
+	browsers = b;
 	b->style = style;
 	b->nodes = CFDictionaryCreateMutable(NULL, 0, NULL, NULL);
 	b->rowHeight = kDefaultRowHeight;
@@ -1649,6 +1985,10 @@ OSStatus CreateDataBrowserControl(WindowRef window, const Rect* boundsRect, Data
 		{ kEventClassControl, kEventControlHitTest },
 		{ kEventClassControl, kEventControlClick },
 		{ kEventClassControl, kEventControlBoundsChanged },
+		{ kEventClassControl, kEventControlDragEnter },
+		{ kEventClassControl, kEventControlDragWithin },
+		{ kEventClassControl, kEventControlDragLeave },
+		{ kEventClassControl, kEventControlDragReceive },
 		{ kEventClassControl, kEventControlDispose },
 	};
 	static const EventTypeSpec keys[] = {
@@ -1733,6 +2073,9 @@ OSStatus SetDataBrowserCallbacks(ControlRef browser, const DataBrowserCallbacks*
 	if (!b || !callbacks || callbacks->version != kDataBrowserLatestCallbacks)
 		return paramErr;
 	b->callbacks = *callbacks;
+	// (never turned off here: the program may have turned it on itself)
+	if (callbacks->u.v1.acceptDragCallback)
+		SetControlDragTrackingEnabled(browser, true);
 	redraw(b);
 	return noErr;
 }
@@ -1814,6 +2157,7 @@ OSStatus GetDataBrowserItemPartBounds(ControlRef browser, DataBrowserItemID item
 	Column* column = findColumn(b, property);
 	IDList rows = visibleRows(b);
 	long row = rowOf(&rows, item);
+	CGFloat top = row >= 0 ? rowOffset(b, &rows, row) : 0;
 
 	free(rows.ids);
 	if (!n || row < 0)
@@ -1822,8 +2166,8 @@ OSStatus GetDataBrowserItemPartBounds(ControlRef browser, DataBrowserItemID item
 		return errDataBrowserPropertyNotFound;
 
 	CGRect body = bodyArea(b);
-	CGRect r = CGRectMake(columnLeft(b, column - b->columns), body.origin.y + row * (long) b->rowHeight - (long) b->scrollTop,
-		column->width, b->rowHeight);
+	CGRect r = CGRectMake(columnLeft(b, column - b->columns), body.origin.y + top - b->scrollTop,
+		columnWidthOf(b, column), rowHeightOf(b, n));
 	CGFloat indent = cellIndent(b, n, column);
 
 	switch (part)
@@ -1833,7 +2177,7 @@ OSStatus GetDataBrowserItemPartBounds(ControlRef browser, DataBrowserItemID item
 		case kDataBrowserPropertyDisclosurePart:
 			if (property != b->disclosureColumn)
 				return errDataBrowserInvalidPropertyPart;
-			r = CGRectMake(r.origin.x + indent - kIndent, r.origin.y, kIndent, r.size.height);
+			r = CGRectMake(r.origin.x + indent - disclosureWidth(b), r.origin.y, 16, r.size.height);
 			break;
 		case kDataBrowserPropertyContentPart:
 		case kDataBrowserPropertyTextPart:
@@ -1841,12 +2185,14 @@ OSStatus GetDataBrowserItemPartBounds(ControlRef browser, DataBrowserItemID item
 			r.size.width -= indent;
 			if (part == kDataBrowserPropertyTextPart && column->desc.propertyType == kDataBrowserIconAndTextType)
 			{
-				r.origin.x += 24;
-				r.size.width -= 24;
+				CGFloat distance = 16 + browserMetric(b, kDataBrowserMetricIconAndTextGap) +
+					browserMetric(b, kDataBrowserMetricCellContentInset);
+				r.origin.x += distance;
+				r.size.width -= distance;
 			}
 			break;
 		case kDataBrowserPropertyIconPart:
-			r = CGRectMake(r.origin.x + indent + 4, r.origin.y + (r.size.height - 16) / 2, 16, 16);
+			r = CGRectMake(r.origin.x + indent + browserMetric(b, kDataBrowserMetricCellContentInset), r.origin.y + (r.size.height - 16) / 2, 16, 16);
 			break;
 		case kDataBrowserPropertyCheckboxPart:
 			r = CGRectMake(CGRectGetMidX(r) - 7, CGRectGetMidY(r) - 7, 14, 14);
@@ -1908,6 +2254,9 @@ OSStatus AddDataBrowserListViewColumn(ControlRef browser, DataBrowserListViewCol
 	column->minWidth = desc->headerBtnDesc.minimumWidth;
 	column->maxWidth = desc->headerBtnDesc.maximumWidth;
 	column->initialOrder = desc->headerBtnDesc.initialOrder;
+	column->titleOffset = desc->headerBtnDesc.titleOffset;
+	column->headerFont = desc->headerBtnDesc.btnFontStyle;
+	column->headerContent = desc->headerBtnDesc.btnContentInfo;
 	column->width = clampWidth(column, b->columnWidth);
 	b->columnCount++;
 	update(b);
@@ -1925,6 +2274,8 @@ OSStatus RemoveDataBrowserTableViewColumn(ControlRef browser, DataBrowserTableVi
 
 	if (!column)
 		return errDataBrowserPropertyNotFound;
+	if (b->editProperty == id)
+		discardEditor(b);
 	if (column->title)
 		CFRelease(column->title);
 	memmove(column, column + 1, (b->columns + b->columnCount - column - 1) * sizeof(*column));
@@ -1980,6 +2331,86 @@ OSStatus GetDataBrowserTableViewRowHeight(ControlRef browser, UInt16* height)
 	return noErr;
 }
 
+OSStatus SetDataBrowserTableViewItemRowHeight(ControlRef browser, DataBrowserItemID item, UInt16 height)
+{
+	Browser* b = browserOf(browser);
+
+	if (!b || !height)
+		return paramErr;
+	Node* node = item != kDataBrowserNoItem ? findNode(b, item) : NULL;
+
+	if (!node)
+		return errDataBrowserItemNotFound;
+	node->height = height;
+	update(b);
+	return noErr;
+}
+
+OSStatus GetDataBrowserTableViewItemRowHeight(ControlRef browser, DataBrowserItemID item, UInt16* height)
+{
+	Browser* b = browserOf(browser);
+
+	if (!b || !height)
+		return paramErr;
+	const Node* node = item != kDataBrowserNoItem ? findNode(b, item) : NULL;
+
+	if (!node)
+		return errDataBrowserItemNotFound;
+	*height = rowHeightOf(b, node);
+	return noErr;
+}
+
+OSStatus SetDataBrowserTableViewGeometry(ControlRef browser, Boolean variableWidthColumns, Boolean variableHeightRows)
+{
+	Browser* b = browserOf(browser);
+
+	if (!b)
+		return paramErr;
+	b->uniformColumns = !variableWidthColumns;
+	b->variableRows = variableHeightRows;
+	update(b);
+	return noErr;
+}
+
+OSStatus GetDataBrowserTableViewGeometry(ControlRef browser, Boolean* variableWidthColumns, Boolean* variableHeightRows)
+{
+	Browser* b = browserOf(browser);
+
+	if (!b || !variableWidthColumns || !variableHeightRows)
+		return paramErr;
+	*variableWidthColumns = !b->uniformColumns;
+	*variableHeightRows = b->variableRows;
+	return noErr;
+}
+
+// QUIRK: a list view answers the column view calls with errDataNotSupported. Only the list view is configured on
+// Darling. Not documented. Evidence: black-box observation on Mac OS X 10.14.4 i386 (tier 2). Test:
+// tests/src/carbon_cb_control_definitions.c
+OSStatus GetDataBrowserColumnViewPath(ControlRef browser, Handle path)
+{
+	return browserOf(browser) && path ? errDataNotSupported : paramErr;
+}
+
+OSStatus GetDataBrowserColumnViewPathLength(ControlRef browser, UInt32* pathLength)
+{
+	return browserOf(browser) && pathLength ? errDataNotSupported : paramErr;
+}
+
+OSStatus SetDataBrowserColumnViewPath(ControlRef browser, UInt32 length, const DataBrowserItemID* path)
+{
+	return browserOf(browser) && (!length || path) ? errDataNotSupported : paramErr;
+}
+
+OSStatus SetDataBrowserColumnViewDisplayType(ControlRef browser, DataBrowserPropertyType propertyType)
+{
+	return browserOf(browser) ? errDataNotSupported : paramErr;
+}
+
+OSStatus GetDataBrowserColumnViewDisplayType(ControlRef browser, DataBrowserPropertyType* propertyType)
+{
+	return browserOf(browser) && propertyType ? errDataNotSupported : paramErr;
+}
+
 OSStatus SetDataBrowserTableViewColumnWidth(ControlRef browser, UInt16 width)
 {
 	Browser* b = browserOf(browser);
@@ -2030,7 +2461,7 @@ OSStatus GetDataBrowserTableViewNamedColumnWidth(ControlRef browser, DataBrowser
 
 	if (!column)
 		return errDataBrowserPropertyNotFound;
-	*width = column->width;
+	*width = columnWidthOf(b, column);
 	return noErr;
 }
 
@@ -2112,6 +2543,215 @@ OSStatus GetDataBrowserListViewDisclosureColumn(ControlRef browser, DataBrowserT
 	return noErr;
 }
 
+OSStatus SetDataBrowserPropertyFlags(ControlRef browser, DataBrowserPropertyID property, DataBrowserPropertyFlags flags)
+{
+	Browser* b = browserOf(browser);
+
+	if (!b)
+		return paramErr;
+	Column* column = findColumn(b, property);
+
+	if (!column)
+		return errDataBrowserPropertyNotFound;
+	column->desc.propertyFlags = flags;
+	redraw(b);
+	return noErr;
+}
+
+OSStatus GetDataBrowserPropertyFlags(ControlRef browser, DataBrowserPropertyID property, DataBrowserPropertyFlags* flags)
+{
+	Browser* b = browserOf(browser);
+
+	if (!b || !flags)
+		return paramErr;
+	const Column* column = findColumn(b, property);
+
+	if (!column)
+		return errDataBrowserPropertyNotFound;
+	*flags = column->desc.propertyFlags;
+	return noErr;
+}
+
+OSStatus SetDataBrowserTableViewColumnPosition(ControlRef browser, DataBrowserTableViewColumnID column, DataBrowserTableViewColumnIndex position)
+{
+	Browser* b = browserOf(browser);
+
+	if (!b)
+		return paramErr;
+	Column* entry = findColumn(b, column);
+
+	if (!entry)
+		return errDataBrowserPropertyNotFound;
+	if (position == (DataBrowserTableViewColumnIndex) kDataBrowserTableViewLastColumn)
+		position = b->columnCount - 1;
+	if (position >= b->columnCount)
+		return paramErr;
+
+	Column saved = *entry;
+	size_t previous = entry - b->columns;
+	Column* destination = b->columns + position;
+
+	if (position < previous)
+		memmove(destination + 1, destination, (previous - position) * sizeof(*entry));
+	else if (position > previous)
+		memmove(entry, entry + 1, (position - previous) * sizeof(*entry));
+	*destination = saved;
+	update(b);
+	return noErr;
+}
+
+OSStatus GetDataBrowserTableViewColumnPosition(ControlRef browser, DataBrowserTableViewColumnID column, DataBrowserTableViewColumnIndex* position)
+{
+	Browser* b = browserOf(browser);
+
+	if (!b || !position)
+		return paramErr;
+	const Column* entry = findColumn(b, column);
+
+	if (!entry)
+		return errDataBrowserPropertyNotFound;
+	*position = entry - b->columns;
+	return noErr;
+}
+
+OSStatus GetDataBrowserListViewHeaderDesc(ControlRef browser, DataBrowserTableViewColumnID column, DataBrowserListViewHeaderDesc* desc)
+{
+	Browser* b = browserOf(browser);
+
+	if (!b || !desc || desc->version != kDataBrowserListViewLatestHeaderDesc)
+		return paramErr;
+	const Column* entry = findColumn(b, column);
+
+	if (!entry)
+		return errDataBrowserPropertyNotFound;
+	desc->minimumWidth = entry->minWidth;
+	desc->maximumWidth = entry->maxWidth;
+	desc->titleOffset = entry->titleOffset;
+	desc->titleString = entry->title;
+	desc->initialOrder = entry->initialOrder;
+	desc->btnFontStyle = entry->headerFont;
+	desc->btnContentInfo = entry->headerContent;
+	return noErr;
+}
+
+OSStatus SetDataBrowserListViewHeaderDesc(ControlRef browser, DataBrowserTableViewColumnID column, DataBrowserListViewHeaderDesc* desc)
+{
+	Browser* b = browserOf(browser);
+
+	if (!b || !desc || desc->version != kDataBrowserListViewLatestHeaderDesc ||
+		(desc->maximumWidth && desc->maximumWidth < desc->minimumWidth))
+		return paramErr;
+	Column* entry = findColumn(b, column);
+
+	if (!entry)
+		return errDataBrowserPropertyNotFound;
+
+	CFStringRef title = desc->titleString ? CFStringCreateCopy(NULL, desc->titleString) : NULL;
+
+	if (desc->titleString && !title)
+		return memFullErr;
+	if (entry->title)
+		CFRelease(entry->title);
+	entry->title = title;
+	entry->minWidth = desc->minimumWidth;
+	entry->maxWidth = desc->maximumWidth;
+	entry->width = clampWidth(entry, entry->width);
+	entry->titleOffset = desc->titleOffset;
+	entry->initialOrder = desc->initialOrder;
+	entry->headerFont = desc->btnFontStyle;
+	entry->headerContent = desc->btnContentInfo;
+	update(b);
+	return noErr;
+}
+
+OSStatus SetDataBrowserListViewUsePlainBackground(ControlRef browser, Boolean usePlainBackground)
+{
+	return DataBrowserChangeAttributes(browser, usePlainBackground ? 0 : kDataBrowserAttributeListViewAlternatingRowColors,
+		usePlainBackground ? kDataBrowserAttributeListViewAlternatingRowColors : 0);
+}
+
+OSStatus GetDataBrowserListViewUsePlainBackground(ControlRef browser, Boolean* usePlainBackground)
+{
+	if (!usePlainBackground)
+		return paramErr;
+
+	OptionBits attributes;
+	OSStatus status = DataBrowserGetAttributes(browser, &attributes);
+
+	if (status == noErr)
+		*usePlainBackground = !(attributes & kDataBrowserAttributeListViewAlternatingRowColors);
+	return status;
+}
+
+OSStatus SetDataBrowserTarget(ControlRef browser, DataBrowserItemID target)
+{
+	Browser* b = browserOf(browser);
+
+	if (!b)
+		return paramErr;
+	if (!findNode(b, target))
+		return errDataBrowserItemNotFound;
+	if (b->target == target)
+		return noErr;
+	b->target = target;
+	retainBrowser(b);
+	notify(b, target, kDataBrowserTargetChanged);
+	releaseBrowser(b);
+	return noErr;
+}
+
+OSStatus GetDataBrowserTarget(ControlRef browser, DataBrowserItemID* target)
+{
+	Browser* b = browserOf(browser);
+
+	if (!b || !target)
+		return paramErr;
+	*target = b->target;
+	return noErr;
+}
+
+OSStatus SetDataBrowserActiveItems(ControlRef browser, Boolean active)
+{
+	Browser* b = browserOf(browser);
+
+	if (!b)
+		return paramErr;
+	b->inactiveItems = !active;
+	redraw(b);
+	return noErr;
+}
+
+OSStatus GetDataBrowserActiveItems(ControlRef browser, Boolean* active)
+{
+	Browser* b = browserOf(browser);
+
+	if (!b || !active)
+		return paramErr;
+	*active = !b->inactiveItems;
+	return noErr;
+}
+
+OSStatus SetDataBrowserScrollBarInset(ControlRef browser, Rect* insetRect)
+{
+	Browser* b = browserOf(browser);
+
+	if (!b || !insetRect)
+		return paramErr;
+	b->scrollInset = *insetRect;
+	update(b);
+	return noErr;
+}
+
+OSStatus GetDataBrowserScrollBarInset(ControlRef browser, Rect* insetRect)
+{
+	Browser* b = browserOf(browser);
+
+	if (!b || !insetRect)
+		return paramErr;
+	*insetRect = b->scrollInset;
+	return noErr;
+}
+
 // ------------------------------------------------------------------------------------------------
 // Item data
 // ------------------------------------------------------------------------------------------------
@@ -2125,7 +2765,8 @@ OSStatus SetDataBrowserItemDataText(DataBrowserItemDataRef itemData, CFStringRef
 
 	CFStringRef copy = text ? CFStringCreateCopy(NULL, text) : NULL;
 
-	releaseData(data);
+	if (data->text)
+		CFRelease(data->text);
 	data->text = copy;
 	data->hasText = true;
 	return noErr;
@@ -2169,6 +2810,75 @@ ITEM_DATA(BooleanValue, Boolean, boolean, data->hasBoolean = true)
 ITEM_DATA(ButtonValue, ThemeButtonValue, buttonValue, data->hasButtonValue = true)
 ITEM_DATA(DateTime, SInt32, dateTime, data->hasDateTime = true)
 ITEM_DATA(ItemID, DataBrowserItemID, itemID, (void) 0)
+ITEM_DATA(Minimum, SInt32, minimum, (void) 0)
+ITEM_DATA(Maximum, SInt32, maximum, (void) 0)
+ITEM_DATA(DrawState, ThemeDrawState, drawState, data->hasDrawState = true)
+ITEM_DATA(IconTransform, IconTransformType, iconTransform, (void) 0)
+
+OSStatus SetDataBrowserItemDataMenuRef(DataBrowserItemDataRef itemData, MenuRef theData)
+{
+	ItemData* data = itemData;
+
+	if (!data || (theData && !IsValidMenu(theData)))
+		return paramErr;
+	if (theData)
+		RetainMenu(theData);
+	if (data->menu)
+		ReleaseMenu(data->menu);
+	data->menu = theData;
+	return noErr;
+}
+
+OSStatus GetDataBrowserItemDataMenuRef(DataBrowserItemDataRef itemData, MenuRef* theData)
+{
+	ItemData* data = itemData;
+
+	if (!data || !theData)
+		return paramErr;
+	*theData = data->menu;
+	return noErr;
+}
+
+OSStatus SetDataBrowserItemDataRGBColor(DataBrowserItemDataRef itemData, const RGBColor* theData)
+{
+	ItemData* data = itemData;
+
+	if (!data || !theData)
+		return paramErr;
+	data->color = *theData;
+	return noErr;
+}
+
+OSStatus GetDataBrowserItemDataRGBColor(DataBrowserItemDataRef itemData, RGBColor* theData)
+{
+	ItemData* data = itemData;
+
+	if (!data || !theData)
+		return paramErr;
+	*theData = data->color;
+	return noErr;
+}
+
+OSStatus SetDataBrowserItemDataLongDateTime(DataBrowserItemDataRef itemData, const LongDateTime* theData)
+{
+	ItemData* data = itemData;
+
+	if (!data || !theData)
+		return paramErr;
+	data->longDateTime = *theData;
+	data->hasLongDateTime = true;
+	return noErr;
+}
+
+OSStatus GetDataBrowserItemDataLongDateTime(DataBrowserItemDataRef itemData, LongDateTime* theData)
+{
+	ItemData* data = itemData;
+
+	if (!data || !theData)
+		return paramErr;
+	*theData = data->hasLongDateTime ? data->longDateTime : data->dateTime;
+	return noErr;
+}
 
 OSStatus GetDataBrowserItemDataProperty(DataBrowserItemDataRef itemData, DataBrowserPropertyID* property)
 {
@@ -2199,4 +2909,962 @@ UPP(DataBrowserItemCompare)
 UPP(DataBrowserItemNotification)
 UPP(DataBrowserItemNotificationWithItem)
 
+OSStatus DataBrowserSetMetric(ControlRef inDataBrowser, DataBrowserMetric inMetric, Boolean inUseDefaultValue, float inValue)
+{
+	Browser* b = browserOf(inDataBrowser);
+	if (!b || !inMetric || inMetric > kDataBrowserMetricLast ||
+	    (!inUseDefaultValue && (!isfinite(inValue) || inValue < 0)))
+		return paramErr;
+	UInt32 bit = 1U << (inMetric - 1);
+	if (inUseDefaultValue)
+		b->metricOverrides &= ~bit;
+	else
+	{
+		b->metricOverrides |= bit;
+		b->metrics[inMetric - 1] = inValue;
+	}
+	update(b);
+	return noErr;
+}
+
+OSStatus DataBrowserGetMetric(ControlRef inDataBrowser, DataBrowserMetric inMetric, Boolean* outUsingDefaultValue, float* outValue)
+{
+	Browser* b = browserOf(inDataBrowser);
+	if (!b || !inMetric || inMetric > kDataBrowserMetricLast || !outUsingDefaultValue || !outValue)
+		return paramErr;
+	*outUsingDefaultValue = !(b->metricOverrides & (1U << (inMetric - 1)));
+	*outValue = *outUsingDefaultValue ? defaultMetrics[inMetric - 1] : b->metrics[inMetric - 1];
+	return noErr;
+}
+
+OSStatus MoveDataBrowserSelectionAnchor(ControlRef browser, DataBrowserSelectionAnchorDirection direction, Boolean extendSelection)
+{
+	Browser* b = browserOf(browser);
+	if (!b || direction > kDataBrowserSelectionAnchorRight)
+		return paramErr;
+	retainBrowser(b);
+	IDList rows = visibleRows(b);
+	if (rows.count)
+	{
+		long index = rowOf(&rows, b->lead);
+		if (direction == kDataBrowserSelectionAnchorUp)
+			index = index < 0 ? (long) rows.count - 1 : MAX(index - 1, 0);
+		else if (direction == kDataBrowserSelectionAnchorDown)
+			index = MIN(index + 1, (long) rows.count - 1);
+		else if (index >= 0)
+		{
+			Node* node = findNode(b, rows.ids[index]);
+			if (node && direction == kDataBrowserSelectionAnchorLeft)
+			{
+				if (node->open)
+					closeContainer(b, node->id);
+				else if (node->parent && node->parent != &b->root)
+					index = rowOf(&rows, node->parent->id);
+			}
+			if (node && direction == kDataBrowserSelectionAnchorRight && !node->open)
+				openContainer(b, node->id);
+		}
+		if (index >= 0 && !b->disposed)
+		{
+			DataBrowserItemID item = rows.ids[index];
+			selectByUser(b, item, extendSelection ? shiftKey : 0);
+			if (!b->disposed)
+				reveal(b, item, false);
+		}
+	}
+	free(rows.ids);
+	releaseBrowser(b);
+	return noErr;
+}
+
+OSStatus InitDataBrowserCustomCallbacks(DataBrowserCustomCallbacks* callbacks)
+{
+	if (!callbacks || callbacks->version != kDataBrowserLatestCustomCallbacks)
+		return paramErr;
+	memset(&callbacks->u, 0, sizeof(callbacks->u));
+	return noErr;
+}
+
+OSStatus GetDataBrowserCustomCallbacks(ControlRef browser, DataBrowserCustomCallbacks* callbacks)
+{
+	Browser* b = browserOf(browser);
+	if (!b || !callbacks || callbacks->version != kDataBrowserLatestCustomCallbacks)
+		return paramErr;
+	*callbacks = b->custom;
+	return noErr;
+}
+
+OSStatus SetDataBrowserCustomCallbacks(ControlRef browser, const DataBrowserCustomCallbacks* callbacks)
+{
+	Browser* b = browserOf(browser);
+	if (!b || !callbacks || callbacks->version != kDataBrowserLatestCustomCallbacks)
+		return paramErr;
+	b->custom = *callbacks;
+	// (never turned off here: the program may have turned it on itself)
+	if (callbacks->u.v1.acceptDragCallback)
+		SetControlDragTrackingEnabled(browser, true);
+	update(b);
+	return noErr;
+}
+
+OSStatus SetDataBrowserTableViewHiliteStyle(ControlRef browser, DataBrowserTableViewHiliteStyle hiliteStyle)
+{
+	Browser* b = browserOf(browser);
+	if (!b || hiliteStyle > kDataBrowserTableViewFillHilite)
+		return paramErr;
+	b->hilite = hiliteStyle;
+	b->hiliteSet = true;
+	update(b);
+	return noErr;
+}
+
+OSStatus GetDataBrowserTableViewHiliteStyle(ControlRef browser, DataBrowserTableViewHiliteStyle* hiliteStyle)
+{
+	Browser* b = browserOf(browser);
+	if (!b || !hiliteStyle)
+		return paramErr;
+	*hiliteStyle = b->hilite;
+	return noErr;
+}
+
+OSStatus SetDataBrowserTableViewItemRow(ControlRef browser, DataBrowserItemID item, DataBrowserTableViewRowIndex row)
+{
+	Browser* b = browserOf(browser);
+	if (!b)
+		return paramErr;
+	Node* from = item ? findNode(b, item) : NULL;
+	DataBrowserItemID target;
+	if (!from || GetDataBrowserTableViewItemID(browser, row, &target) != noErr)
+		return errDataBrowserItemNotFound;
+	Node* to = findNode(b, target);
+	if (from->parent != to->parent)
+		return paramErr;
+
+	Node* parent = from->parent;
+	size_t first = 0, last = 0;
+	while (parent->children[first] != from)
+		first++;
+	while (parent->children[last] != to)
+		last++;
+	if (first < last)
+		memmove(parent->children + first, parent->children + first + 1, (last - first) * sizeof(from));
+	else if (first > last)
+		memmove(parent->children + last + 1, parent->children + last, (first - last) * sizeof(from));
+	parent->children[last] = from;
+	update(b);
+	return noErr;
+}
+
+static CGFloat textWidth(CFStringRef text)
+{
+	if (!text)
+		return 0;
+	CTFontRef font = CTFontCreateUIFontForLanguage(kCTFontUIFontSystem, 12, NULL);
+	const void* key = kCTFontAttributeName;
+	const void* value = font;
+	CFDictionaryRef attributes = font ? CFDictionaryCreate(NULL, &key, &value, 1,
+		&kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks) : NULL;
+	CFAttributedStringRef string = CFAttributedStringCreate(NULL, text, attributes);
+	CTLineRef line = string ? CTLineCreateWithAttributedString(string) : NULL;
+	CGFloat width = line ? CTLineGetTypographicBounds(line, NULL, NULL, NULL) : 0;
+	if (line)
+		CFRelease(line);
+	if (string)
+		CFRelease(string);
+	if (attributes)
+		CFRelease(attributes);
+	if (font)
+		CFRelease(font);
+	return width;
+}
+
+OSStatus AutoSizeDataBrowserListViewColumns(ControlRef browser)
+{
+	Browser* b = browserOf(browser);
+	if (!b)
+		return paramErr;
+	retainBrowser(b);
+	IDList rows = visibleRows(b);
+	for (UInt32 i = 0; i < b->columnCount && !b->disposed; i++)
+	{
+		const Column* column = &b->columns[i];
+		DataBrowserPropertyID property = column->desc.propertyID;
+		DataBrowserPropertyType type = column->desc.propertyType;
+		CGFloat width = textWidth(column->title) + 18;
+		for (size_t j = 0; j < rows.count && !b->disposed; j++)
+		{
+			ItemData data = { .property = property };
+			if (callItemData(b, rows.ids[j], property, &data, false) == noErr && !b->disposed)
+			{
+				column = findColumn(b, property);
+				Node* node = findNode(b, rows.ids[j]);
+				if (column && node)
+				{
+					CGFloat content = textWidth(data.text);
+					if (type == kDataBrowserIconAndTextType || type == kDataBrowserIconType)
+						content += 16 + browserMetric(b, kDataBrowserMetricIconAndTextGap);
+					if (type == kDataBrowserCheckboxType)
+						content = 14;
+					content += cellIndent(b, node, column) + 2 * browserMetric(b, kDataBrowserMetricCellContentInset);
+					width = MAX(width, content);
+				}
+			}
+			releaseData(&data);
+		}
+		if (!b->disposed)
+			SetDataBrowserTableViewNamedColumnWidth(browser, property, (UInt16) MIN(ceil(width), UINT16_MAX));
+	}
+	free(rows.ids);
+	releaseBrowser(b);
+	return noErr;
+}
+
+// The edit text control, unless it was disposed of along with the browser or by the program
+static ControlRef editorOf(Browser* b)
+{
+	if (b->editor && !IsValidControlHandle(b->editor))
+	{
+		b->editor = NULL;
+		b->editItem = kDataBrowserNoItem;
+		b->editProperty = kDataBrowserItemNoProperty;
+	}
+	return b->editor;
+}
+
+static OSStatus copyEditorText(Browser* b, CFStringRef* text)
+{
+	if (!editorOf(b))
+		return errDataNotSupported;
+	return GetControlData(b->editor, kControlEntireControl, kControlEditTextCFStringTag, sizeof(*text), text, NULL);
+}
+
+static OSStatus setEditorText(Browser* b, CFStringRef text)
+{
+	if (!editorOf(b))
+		return errDataNotSupported;
+	return SetControlData(b->editor, kControlEntireControl, kControlEditTextCFStringTag, sizeof(text), &text);
+}
+
+static void clearHistory(Browser* b)
+{
+	if (b->undoText)
+		CFRelease(b->undoText);
+	if (b->redoText)
+		CFRelease(b->redoText);
+	b->undoText = b->redoText = NULL;
+}
+
+static void discardEditor(Browser* b)
+{
+	ControlRef editor = editorOf(b);
+	b->editor = NULL;
+	b->editItem = kDataBrowserNoItem;
+	b->editProperty = kDataBrowserItemNoProperty;
+	clearHistory(b);
+	if (editor)
+		DisposeControl(editor);
+}
+
+static OSStatus finishEdit(Browser* b, Boolean commit)
+{
+	if (!editorOf(b))
+		return noErr;
+	DataBrowserItemID item = b->editItem;
+	DataBrowserPropertyID property = b->editProperty;
+	ControlRef editor = b->editor;
+	ItemData data = { .property = property };
+	OSStatus status = noErr;
+
+	if (commit && findNode(b, item))
+	{
+		status = copyEditorText(b, &data.text);
+		if (status != noErr)
+			return status;
+		data.hasText = true;
+		// Clear the edit target while the application receives its changed value.
+		b->editor = NULL;
+		status = callItemData(b, item, property, &data, true);
+		releaseData(&data);
+		if (b->disposed)
+			return status;
+		if (status != noErr && !b->editor && findNode(b, item) && IsValidControlHandle(editor))
+		{
+			b->editItem = item;
+			b->editor = editor;
+			return status;
+		}
+	}
+	if (IsValidControlHandle(editor))
+		DisposeControl(editor);
+	if (!b->editor || b->editor == editor)
+	{
+		b->editor = NULL;
+		b->editItem = kDataBrowserNoItem;
+		b->editProperty = kDataBrowserItemNoProperty;
+		clearHistory(b);
+		if (GetControlOwner(b->control))
+			SetKeyboardFocus(GetControlOwner(b->control), b->control, kBrowserPart);
+	}
+	notify(b, item, kDataBrowserEditStopped);
+	return status;
+}
+
+OSStatus SetDataBrowserEditItem(ControlRef browser, DataBrowserItemID item, DataBrowserPropertyID property)
+{
+	Browser* b = browserOf(browser);
+	if (!b)
+		return paramErr;
+	retainBrowser(b);
+	OSStatus status = finishEdit(b, true);
+	if (status != noErr || b->disposed || item == kDataBrowserNoItem)
+	{
+		releaseBrowser(b);
+		return status;
+	}
+	Column* column = findColumn(b, property);
+	bool custom = column && column->desc.propertyType == kDataBrowserCustomType;
+	if (!findNode(b, item))
+		status = errDataBrowserItemNotFound;
+	else if (!column)
+		status = errDataBrowserPropertyNotFound;
+	else if (!(column->desc.propertyFlags & kDataBrowserPropertyIsEditable) || (!custom &&
+		column->desc.propertyType != kDataBrowserTextType && column->desc.propertyType != kDataBrowserIconAndTextType))
+		status = errDataBrowserPropertyNotSupported;
+
+	Rect bounds;
+	WindowRef window = GetControlOwner(browser);
+	if (status == noErr)
+	{
+		status = RevealDataBrowserItem(browser, item, property, 0);
+		if (status == noErr && !b->disposed)
+			status = GetDataBrowserItemPartBounds(browser, item, property, kDataBrowserPropertyContentPart, &bounds);
+	}
+	ItemData data = { .property = property };
+	if (status == noErr && !b->disposed)
+		status = callItemData(b, item, property, &data, false);
+	if (status == noErr && !b->disposed)
+	{
+		Boolean shrink = false;
+		CFStringRef text = data.text ? data.text : CFSTR("");
+		if (custom && !InvokeDataBrowserEditItemUPP(browser, item, property, text, &bounds, &shrink, b->custom.u.v1.editTextCallback))
+			status = errDataBrowserPropertyNotSupported;
+		if (status == noErr && !b->disposed && findNode(b, item))
+		{
+			CGRect frame = CGRectMake(bounds.left, bounds.top, bounds.right - bounds.left, bounds.bottom - bounds.top);
+			if (window)
+			{
+				HIViewRef content = NULL;
+				if (HIViewFindByID(HIViewGetRoot(window), kHIViewWindowContentID, &content) != noErr)
+					content = HIViewGetRoot(window);
+				HIViewConvertRect(&frame, content, browser);
+			}
+			if (shrink)
+				frame.size.width = MIN(frame.size.width, textWidth(text) + 10);
+			Rect local = { frame.origin.y, frame.origin.x, CGRectGetMaxY(frame), CGRectGetMaxX(frame) };
+			ControlRef editor;
+			status = CreateEditUnicodeTextControl(NULL, &local, text, false, NULL, &editor);
+			if (status == noErr)
+			{
+				status = HIViewAddSubview(browser, editor);
+				if (status == noErr)
+				{
+					b->editor = editor;
+					b->editItem = item;
+					b->editProperty = property;
+					if (window)
+						SetKeyboardFocus(window, editor, kControlFocusNextPart);
+					notify(b, item, kDataBrowserEditStarted);
+				}
+				else
+					DisposeControl(editor);
+			}
+		}
+	}
+	releaseData(&data);
+	if (b->disposed && status == noErr)
+		status = errDataBrowserNotConfigured;
+	releaseBrowser(b);
+	return status;
+}
+
+OSStatus GetDataBrowserEditItem(ControlRef browser, DataBrowserItemID* item, DataBrowserPropertyID* property)
+{
+	Browser* b = browserOf(browser);
+	if (!b || !item || !property)
+		return paramErr;
+	*item = editorOf(b) ? b->editItem : kDataBrowserNoItem;
+	*property = b->editor ? b->editProperty : kDataBrowserItemNoProperty;
+	return noErr;
+}
+
+OSStatus SetDataBrowserEditText(ControlRef browser, CFStringRef text)
+{
+	Browser* b = browserOf(browser);
+	if (!b || !text || CFGetTypeID(text) != CFStringGetTypeID())
+		return paramErr;
+	CFStringRef old = NULL;
+	OSStatus status = copyEditorText(b, &old);
+	if (status != noErr)
+		return status;
+	status = setEditorText(b, text);
+	if (status == noErr)
+	{
+		clearHistory(b);
+		b->undoText = old;
+	}
+	else if (old)
+		CFRelease(old);
+	return status;
+}
+
+OSStatus CopyDataBrowserEditText(ControlRef browser, CFStringRef* text)
+{
+	Browser* b = browserOf(browser);
+	if (!b || !text)
+		return paramErr;
+	return copyEditorText(b, text);
+}
+
+OSStatus GetDataBrowserEditText(ControlRef browser, CFMutableStringRef text)
+{
+	if (!text || CFGetTypeID(text) != CFStringGetTypeID())
+		return paramErr;
+	CFStringRef copy;
+	OSStatus status = CopyDataBrowserEditText(browser, &copy);
+	if (status == noErr)
+	{
+		CFStringReplaceAll(text, copy ? copy : CFSTR(""));
+		if (copy)
+			CFRelease(copy);
+	}
+	return status;
+}
+
+static ControlEditTextSelectionRec editSelection(const Browser* b)
+{
+	ControlEditTextSelectionRec selection = { 0, 0 };
+	GetControlData(b->editor, kControlEntireControl, kControlEditTextSelectionTag,
+		sizeof(selection), &selection, NULL);
+	return selection;
+}
+
+Boolean EnableDataBrowserEditCommand(ControlRef browser, DataBrowserEditCommand command)
+{
+	Browser* b = browserOf(browser);
+	if (!b)
+		return false;
+	if (command == kDataBrowserEditMsgSelectAll)
+		return editorOf(b) || (!(b->flags & kDataBrowserSelectOnlyOne) && b->root.count > 0);
+	if (!editorOf(b))
+		return false;
+	if (command == kDataBrowserEditMsgUndo)
+		return b->undoText != NULL;
+	if (command == kDataBrowserEditMsgRedo)
+		return b->redoText != NULL;
+	if (command == kDataBrowserEditMsgPaste)
+	{
+		ScrapRef scrap;
+		Size size;
+		return GetCurrentScrap(&scrap) == noErr &&
+			(GetScrapFlavorSize(scrap, kScrapFlavorTypeUnicode, &size) == noErr ||
+			 GetScrapFlavorSize(scrap, kScrapFlavorTypeText, &size) == noErr);
+	}
+	if (command == kDataBrowserEditMsgCopy || command == kDataBrowserEditMsgCut || command == kDataBrowserEditMsgClear)
+	{
+		ControlEditTextSelectionRec selection = editSelection(b);
+		return selection.selStart != selection.selEnd;
+	}
+	return false;
+}
+
+static OSStatus copySelectionToScrap(CFStringRef text, CFRange range)
+{
+	CFStringRef part = CFStringCreateWithSubstring(NULL, text, range);
+	if (!part)
+		return memFullErr;
+	CFDataRef bytes = CFStringCreateExternalRepresentation(NULL, part,
+		CFByteOrderGetCurrent() == CFByteOrderBigEndian ? kCFStringEncodingUTF16BE : kCFStringEncodingUTF16LE, 0);
+	CFRelease(part);
+	if (!bytes)
+		return memFullErr;
+	ScrapRef scrap;
+	OSStatus status = ClearCurrentScrap();
+	if (status == noErr)
+		status = GetCurrentScrap(&scrap);
+	if (status == noErr)
+		status = PutScrapFlavor(scrap, kScrapFlavorTypeUnicode, kScrapFlavorMaskNone, CFDataGetLength(bytes),
+			CFDataGetBytePtr(bytes));
+	CFRelease(bytes);
+	return status;
+}
+
+static CFStringRef copyScrapText(void)
+{
+	ScrapRef scrap;
+	Size size;
+	ScrapFlavorType type = kScrapFlavorTypeUnicode;
+	if (GetCurrentScrap(&scrap) != noErr)
+		return NULL;
+	if (GetScrapFlavorSize(scrap, type, &size) != noErr)
+	{
+		type = kScrapFlavorTypeText;
+		if (GetScrapFlavorSize(scrap, type, &size) != noErr)
+			return NULL;
+	}
+	UInt8* bytes = malloc(size ? size : 1);
+	if (!bytes)
+		return NULL;
+	CFStringRef text = NULL;
+	if (GetScrapFlavorData(scrap, type, &size, bytes) == noErr)
+		text = type == kScrapFlavorTypeUnicode ?
+			CFStringCreateWithCharacters(NULL, (const UniChar*) bytes, size / sizeof(UniChar)) :
+			CFStringCreateWithBytes(NULL, bytes, size, kCFStringEncodingMacRoman, false);
+	free(bytes);
+	return text;
+}
+
+OSStatus ExecuteDataBrowserEditCommand(ControlRef browser, DataBrowserEditCommand command)
+{
+	Browser* b = browserOf(browser);
+	if (!b)
+		return paramErr;
+	if (!EnableDataBrowserEditCommand(browser, command))
+		return errDataBrowserPropertyNotSupported;
+	if (command == kDataBrowserEditMsgSelectAll && !b->editor)
+	{
+		IDList rows = visibleRows(b);
+		OSStatus status = SetDataBrowserSelectedItems(browser, rows.count, rows.ids, kDataBrowserItemsAssign);
+		free(rows.ids);
+		return status;
+	}
+
+	CFStringRef text = NULL;
+	OSStatus status = copyEditorText(b, &text);
+	if (status != noErr)
+		return status;
+	if (!text)
+		text = CFRetain(CFSTR(""));
+	CFIndex length = CFStringGetLength(text);
+	ControlEditTextSelectionRec selection = editSelection(b);
+
+	if (command == kDataBrowserEditMsgUndo || command == kDataBrowserEditMsgRedo)
+	{
+		CFStringRef* source = command == kDataBrowserEditMsgUndo ? &b->undoText : &b->redoText;
+		CFStringRef* target = command == kDataBrowserEditMsgUndo ? &b->redoText : &b->undoText;
+		status = setEditorText(b, *source);
+		if (status == noErr)
+		{
+			if (*target)
+				CFRelease(*target);
+			*target = CFRetain(text);
+			CFRelease(*source);
+			*source = NULL;
+		}
+	}
+	else if (command == kDataBrowserEditMsgSelectAll)
+	{
+		selection.selStart = 0;
+		selection.selEnd = MIN(length, INT16_MAX);
+		status = SetControlData(b->editor, kControlEntireControl, kControlEditTextSelectionTag, sizeof(selection), &selection);
+	}
+	else
+	{
+		CFIndex start = MAX(0, MIN(length, MIN(selection.selStart, selection.selEnd)));
+		CFIndex end = MAX(start, MIN(length, MAX(selection.selStart, selection.selEnd)));
+		CFRange range = CFRangeMake(start, end - start);
+		if (command == kDataBrowserEditMsgCopy || command == kDataBrowserEditMsgCut)
+			status = copySelectionToScrap(text, range);
+		if (status == noErr && command != kDataBrowserEditMsgCopy)
+		{
+			CFMutableStringRef replacement = CFStringCreateMutableCopy(NULL, 0, text);
+			CFStringRef insert = command == kDataBrowserEditMsgPaste ? copyScrapText() : CFRetain(CFSTR(""));
+			if (!replacement || !insert)
+				status = memFullErr;
+			else
+			{
+				CFStringReplace(replacement, range, insert);
+				status = SetDataBrowserEditText(browser, replacement);
+				if (status == noErr)
+				{
+					selection.selStart = selection.selEnd = MIN(start + CFStringGetLength(insert), INT16_MAX);
+					SetControlData(b->editor, kControlEntireControl, kControlEditTextSelectionTag,
+						sizeof(selection), &selection);
+				}
+			}
+			if (replacement)
+				CFRelease(replacement);
+			if (insert)
+				CFRelease(insert);
+		}
+	}
+	CFRelease(text);
+	return status;
+}
+
+static Boolean appendNumber(CFMutableArrayRef array, CFNumberType type, SInt32 number)
+{
+	SInt16 small = (SInt16) number;
+	CFNumberRef value = CFNumberCreate(NULL, type, type == kCFNumberSInt16Type ? (const void*) &small : (const void*) &number);
+
+	if (!value)
+		return false;
+	CFArrayAppendValue(array, value);
+	CFRelease(value);
+	return true;
+}
+
+// The number at an index of an array of the state
+static Boolean numberAt(CFArrayRef array, CFIndex index, SInt32* number)
+{
+	if (!array || index >= CFArrayGetCount(array))
+		return false;
+
+	CFTypeRef value = CFArrayGetValueAtIndex(array, index);
+
+	return CFGetTypeID(value) == CFNumberGetTypeID() && CFNumberGetValue(value, kCFNumberSInt32Type, number);
+}
+
+// QUIRK: the dictionary programs store has "SORTCOL" and, when there are columns, "COLUMNS" (IDs in display order),
+// "SORTDIR" and "COLWIDS" (one element per column). Not documented. Evidence: black-box observation on Mac OS X
+// 10.14.4 i386 (tier 2). Test: tests/src/carbon_cb_control_definitions.c
+OSStatus GetDataBrowserUserState(ControlRef browser, CFDictionaryRef* stateInfo)
+{
+	Browser* b = browserOf(browser);
+	if (!b || !stateInfo)
+		return paramErr;
+
+	CFMutableDictionaryRef state = CFDictionaryCreateMutable(NULL, 0,
+		&kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+	if (!state)
+		return memFullErr;
+
+	SInt32 sortColumn = (SInt32) b->sortProperty;
+	CFNumberRef number = CFNumberCreate(NULL, kCFNumberSInt32Type, &sortColumn);
+	Boolean complete = number != NULL;
+
+	if (number)
+	{
+		CFDictionarySetValue(state, CFSTR("SORTCOL"), number);
+		CFRelease(number);
+	}
+	if (b->columnCount && complete)
+	{
+		CFMutableArrayRef columns = CFArrayCreateMutable(NULL, 0, &kCFTypeArrayCallBacks);
+		CFMutableArrayRef orders = CFArrayCreateMutable(NULL, 0, &kCFTypeArrayCallBacks);
+		CFMutableArrayRef widths = CFArrayCreateMutable(NULL, 0, &kCFTypeArrayCallBacks);
+
+		complete = columns && orders && widths;
+		for (UInt32 i = 0; complete && i < b->columnCount; i++)
+		{
+			const Column* column = &b->columns[i];
+			DataBrowserPropertyID property = column->desc.propertyID;
+
+			complete = appendNumber(columns, kCFNumberSInt32Type, (SInt32) property) &&
+				appendNumber(orders, kCFNumberSInt32Type, property == b->sortProperty ? b->sortOrder : column->initialOrder) &&
+				appendNumber(widths, kCFNumberSInt16Type, columnWidthOf(b, column));
+		}
+		if (complete)
+		{
+			CFDictionarySetValue(state, CFSTR("COLUMNS"), columns);
+			CFDictionarySetValue(state, CFSTR("SORTDIR"), orders);
+			CFDictionarySetValue(state, CFSTR("COLWIDS"), widths);
+		}
+		if (columns)
+			CFRelease(columns);
+		if (orders)
+			CFRelease(orders);
+		if (widths)
+			CFRelease(widths);
+	}
+	if (!complete)
+	{
+		CFRelease(state);
+		return memFullErr;
+	}
+	*stateInfo = state;
+	return noErr;
+}
+
+OSStatus SetDataBrowserUserState(ControlRef browser, CFDictionaryRef stateInfo)
+{
+	Browser* b = browserOf(browser);
+	if (!b || !stateInfo || CFGetTypeID(stateInfo) != CFDictionaryGetTypeID())
+		return paramErr;
+
+	CFArrayRef columns = CFDictionaryGetValue(stateInfo, CFSTR("COLUMNS"));
+	CFArrayRef orders = CFDictionaryGetValue(stateInfo, CFSTR("SORTDIR"));
+	CFArrayRef widths = CFDictionaryGetValue(stateInfo, CFSTR("COLWIDS"));
+	CFTypeRef sortValue = CFDictionaryGetValue(stateInfo, CFSTR("SORTCOL"));
+	SInt32 sortColumn = 0;
+
+	if ((columns && CFGetTypeID(columns) != CFArrayGetTypeID()) || (orders && CFGetTypeID(orders) != CFArrayGetTypeID()) ||
+	    (widths && CFGetTypeID(widths) != CFArrayGetTypeID()) || !sortValue || CFGetTypeID(sortValue) != CFNumberGetTypeID() ||
+	    !CFNumberGetValue(sortValue, kCFNumberSInt32Type, &sortColumn))
+		return paramErr;
+
+	retainBrowser(b);
+	UInt32 position = 0;
+	DataBrowserSortOrder order = b->sortOrder;
+
+	for (CFIndex i = 0; columns && i < CFArrayGetCount(columns) && !b->disposed; i++)
+	{
+		SInt32 id, width, direction;
+
+		if (!numberAt(columns, i, &id) || !findColumn(b, id))
+			continue;
+		if (id == sortColumn && numberAt(orders, i, &direction) &&
+		    (direction == kDataBrowserOrderIncreasing || direction == kDataBrowserOrderDecreasing))
+			order = direction;
+		if (position < b->columnCount)
+			SetDataBrowserTableViewColumnPosition(browser, id, position++);
+		if (numberAt(widths, i, &width) && width >= 0 && width <= INT16_MAX)
+			SetDataBrowserTableViewNamedColumnWidth(browser, id, width);
+	}
+	OSStatus status = noErr;
+	if (!b->disposed && sortColumn && findColumn(b, sortColumn))
+	{
+		b->sortProperty = sortColumn;
+		b->sortOrder = order;
+		status = sortContainer(b, kDataBrowserNoItem, true);
+		update(b);
+	}
+	releaseBrowser(b);
+	return status;
+}
+
+static Boolean validAXItem(Browser* b, const DataBrowserAccessibilityItemInfoV0* info)
+{
+	Node* node = info->item ? findNode(b, info->item) : NULL;
+
+	return node && node->parent->id == info->container &&
+		(!info->columnProperty || findColumn(b, info->columnProperty));
+}
+
+static BrowserAXItem* findAXItem(AXServerToken token, Browser** browser)
+{
+	for (Browser* b = browsers; b; b = b->next)
+	{
+		for (BrowserAXItem* item = b->accessibleItems; item; item = item->next)
+		{
+			if (item->token == token && validAXItem(b, &item->info))
+			{
+				*browser = b;
+				return item;
+			}
+		}
+	}
+	return NULL;
+}
+
+static AXError namesForBrowserItem(AXServerToken token, CFArrayRef* names)
+{
+	if (!pthread_main_np())
+		return kAXErrorCannotComplete;
+	Browser* b;
+	if (!findAXItem(token, &b))
+		return kAXErrorInvalidUIElement;
+	const void* fields[] = { CFSTR("AXRole"), CFSTR("AXSelected"), CFSTR("AXValue"), CFSTR("AXPosition"), CFSTR("AXSize") };
+	*names = CFArrayCreate(NULL, fields, sizeof(fields) / sizeof(fields[0]), &kCFTypeArrayCallBacks);
+	return *names ? kAXErrorSuccess : kAXErrorFailure;
+}
+
+static AXError valueForBrowserItem(AXServerToken token, CFStringRef attribute, CFTypeRef* value)
+{
+	if (!pthread_main_np())
+		return kAXErrorCannotComplete;
+	Browser* b;
+	BrowserAXItem* item = findAXItem(token, &b);
+	if (!item)
+		return kAXErrorInvalidUIElement;
+	DataBrowserAccessibilityItemInfoV0 info = item->info;
+	if (CFEqual(attribute, CFSTR("AXRole")))
+		*value = CFRetain(info.columnProperty ? CFSTR("AXCell") : CFSTR("AXRow"));
+	else if (CFEqual(attribute, CFSTR("AXSelected")))
+		*value = CFRetain(IsDataBrowserItemSelected(b->control, info.item) ? kCFBooleanTrue : kCFBooleanFalse);
+	else if (CFEqual(attribute, CFSTR("AXValue")))
+	{
+		ItemData data = { .property = info.columnProperty };
+		retainBrowser(b);
+		callItemData(b, info.item, info.columnProperty, &data, false);
+		*value = data.text ? CFRetain(data.text) : NULL;
+		releaseData(&data);
+		releaseBrowser(b);
+	}
+	else if (CFEqual(attribute, CFSTR("AXPosition")) || CFEqual(attribute, CFSTR("AXSize")))
+	{
+		Rect bounds, windowBounds;
+		WindowRef window = GetControlOwner(b->control);
+		if (!window || GetWindowBounds(window, kWindowContentRgn, &windowBounds) != noErr ||
+		    GetDataBrowserItemPartBounds(b->control, info.item, info.columnProperty, info.propertyPart, &bounds) != noErr)
+			return kAXErrorNoValue;
+		CGPoint point = CGPointMake(windowBounds.left + bounds.left, windowBounds.top + bounds.top);
+		CGSize size = CGSizeMake(bounds.right - bounds.left, bounds.bottom - bounds.top);
+		*value = CFEqual(attribute, CFSTR("AXPosition")) ? AXValueCreate(kAXValueCGPointType, &point) :
+			AXValueCreate(kAXValueCGSizeType, &size);
+	}
+	else
+		return kAXErrorAttributeUnsupported;
+	return *value ? kAXErrorSuccess : kAXErrorNoValue;
+}
+
+static AXError browserNoNames(AXServerToken token, CFArrayRef* result)
+{
+	Browser* browser;
+	if (!pthread_main_np())
+		return kAXErrorCannotComplete;
+	if (!findAXItem(token, &browser))
+		return kAXErrorInvalidUIElement;
+	*result = CFArrayCreate(NULL, NULL, 0, &kCFTypeArrayCallBacks);
+	return *result ? kAXErrorSuccess : kAXErrorFailure;
+}
+
+static AXError browserNoCount(AXServerToken token, CFStringRef attribute, CFIndex* result)
+{
+	return kAXErrorAttributeUnsupported;
+}
+
+static AXError browserNoValues(AXServerToken token, CFStringRef attribute, CFIndex index, CFIndex count, CFArrayRef* result)
+{
+	return kAXErrorAttributeUnsupported;
+}
+
+static AXError browserSettable(AXServerToken token, CFStringRef attribute, Boolean* allowed)
+{
+	if (!pthread_main_np())
+		return kAXErrorCannotComplete;
+	Browser* browser;
+	if (!findAXItem(token, &browser))
+		return kAXErrorInvalidUIElement;
+	*allowed = false;
+	return kAXErrorSuccess;
+}
+
+static AXError browserNoSet(AXServerToken token, CFStringRef attribute, CFTypeRef value)
+{
+	return kAXErrorAttributeUnsupported;
+}
+
+static AXError browserNoParameterizedValue(AXServerToken token, CFStringRef attribute, CFTypeRef parameter, CFTypeRef* result)
+{
+	return kAXErrorParameterizedAttributeUnsupported;
+}
+
+static AXError browserNoActionDescription(AXServerToken token, CFStringRef action, CFStringRef* result)
+{
+	return kAXErrorActionUnsupported;
+}
+
+static AXError browserNoAction(AXServerToken token, CFStringRef action)
+{
+	return kAXErrorActionUnsupported;
+}
+
+static AXError browserNoElementAtPosition(AXServerToken token, float x, float y, AXUIElementRef* result)
+{
+	return kAXErrorNoValue;
+}
+
+static Boolean ensureBrowserAXServer(void)
+{
+	static const AXServerCallbacks callbacks = {
+		.copyAttributeNames = namesForBrowserItem,
+		.copyAttributeValue = valueForBrowserItem,
+		.getAttributeValueCount = browserNoCount,
+		.copyAttributeValues = browserNoValues,
+		.isAttributeSettable = browserSettable,
+		.setAttributeValue = browserNoSet,
+		.copyParameterizedAttributeNames = browserNoNames,
+		.copyParameterizedAttributeValue = browserNoParameterizedValue,
+		.copyActionNames = browserNoNames,
+		.copyActionDescription = browserNoActionDescription,
+		.performAction = browserNoAction,
+		.copyElementAtPosition = browserNoElementAtPosition
+	};
+	static Boolean running;
+
+	if (!running)
+		running = AXServerStart(&callbacks) == kAXErrorSuccess;
+	return running;
+}
+
+AXUIElementRef AXUIElementCreateWithDataBrowserAndItemInfo(ControlRef inDataBrowser, const DataBrowserAccessibilityItemInfo* inInfo)
+{
+	Browser* b = browserOf(inDataBrowser);
+	if (!b || !inInfo || inInfo->version > 1 || !pthread_main_np())
+		return NULL;
+
+	DataBrowserAccessibilityItemInfoV0 info;
+	if (inInfo->version == 0)
+		info = inInfo->u.v0;
+	else
+	{
+		const DataBrowserAccessibilityItemInfoV1* record = &inInfo->u.v1;
+		info = (DataBrowserAccessibilityItemInfoV0) { record->container, record->item, record->columnProperty, record->propertyPart };
+		if (!info.item && GetDataBrowserTableViewItemID(inDataBrowser, record->rowIndex, &info.item) == noErr)
+		{
+			Node* node = findNode(b, info.item);
+			info.container = node->parent->id;
+		}
+	}
+	if (!validAXItem(b, &info) || !ensureBrowserAXServer())
+		return NULL;
+	for (BrowserAXItem* item = b->accessibleItems; item; item = item->next)
+	{
+		if (item->info.container == info.container && item->info.item == info.item &&
+		    item->info.columnProperty == info.columnProperty && item->info.propertyPart == info.propertyPart)
+			return AXServerCreateElement(item->token);
+	}
+
+	static AXServerToken nextToken = 1;
+	BrowserAXItem* item = malloc(sizeof(*item));
+	if (!item)
+		return NULL;
+	item->token = nextToken++;
+	item->info = info;
+	AXUIElementRef element = AXServerCreateElement(item->token);
+	if (!element)
+	{
+		free(item);
+		return NULL;
+	}
+	item->next = b->accessibleItems;
+	b->accessibleItems = item;
+	return element;
+}
+
+OSStatus AXUIElementGetDataBrowserItemInfo(AXUIElementRef inElement, ControlRef inDataBrowser,
+	UInt32 inDesiredInfoVersion, DataBrowserAccessibilityItemInfo* outInfo)
+{
+	Browser* b = browserOf(inDataBrowser), *owner = NULL;
+	AXServerToken token;
+	if (!b || !inElement || !outInfo || inDesiredInfoVersion > 1 || !pthread_main_np())
+		return paramErr;
+	if (!AXServerGetToken(inElement, &token))
+		return kAXErrorInvalidUIElement;
+	BrowserAXItem* item = findAXItem(token, &owner);
+	if (!item || owner != b)
+		return kAXErrorInvalidUIElement;
+
+	if (inDesiredInfoVersion == 0)
+		outInfo->u.v0 = item->info;
+	else
+	{
+		DataBrowserTableViewRowIndex row;
+		DataBrowserTableViewColumnIndex column = 0;
+		OSStatus status = GetDataBrowserTableViewItemRow(inDataBrowser, item->info.item, &row);
+		if (status != noErr)
+			return status;
+		if (item->info.columnProperty)
+		{
+			status = GetDataBrowserTableViewColumnPosition(inDataBrowser, item->info.columnProperty, &column);
+			if (status != noErr)
+				return status;
+		}
+		outInfo->u.v1 = (DataBrowserAccessibilityItemInfoV1) {
+			item->info.container, item->info.item, item->info.columnProperty, item->info.propertyPart, row, column
+		};
+	}
+	outInfo->version = inDesiredInfoVersion;
+	return noErr;
+}
 #endif
