@@ -91,4 +91,9 @@ EXPORT Coordinate MTUILocationCoordinate2DMake(double latitude, double longitude
 	return [UIColor systemGray2Color];
 }
 
++ (UIColor *)mtui_tertiaryTextColor
+{
+	return [UIColor tertiaryLabelColor];
+}
+
 @end
