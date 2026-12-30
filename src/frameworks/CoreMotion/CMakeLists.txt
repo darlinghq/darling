@@ -24,5 +24,6 @@ add_framework(CoreMotion
         system
         objc
         Foundation
+        CoreLocation
 )
 target_compile_options(CoreMotion PRIVATE -fobjc-arc)

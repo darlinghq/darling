@@ -18,6 +18,10 @@
 */
 
 #import <CoreMotion/CoreMotion.h>
+#import <CoreLocation/CLLocation.h>
+
+// Private symbol from _LocationEssentials (re-exported by CoreLocation).
+extern double CLLocationCoordinate2DGetDistanceFrom(const CLLocationCoordinate2D *from, const CLLocationCoordinate2D *to);
 
 // A computer running Darling exposes no motion sensors or barometer, so every sensor reports itself unavailable.
 // The documentation tells apps to check availability first; starting updates of an unavailable sensor never calls the
@@ -97,3 +101,10 @@ NSString * const CMErrorDomain = @"CMErrorDomain";
 - (void)stopRelativeAltitudeUpdates {}
 
 @end
+
+// Private coordinate distance helper exported from CoreMotion; forwards to CoreLocation's
+// _LocationEssentials Vincenty implementation so both frameworks return identical distances.
+double CLClientGetDistanceCoordinates(CLLocationCoordinate2D from, CLLocationCoordinate2D to)
+{
+	return CLLocationCoordinate2DGetDistanceFrom(&from, &to);
+}

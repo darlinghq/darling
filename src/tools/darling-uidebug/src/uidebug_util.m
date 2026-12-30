@@ -23,7 +23,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #import <pthread.h>
 
 @implementation UIDArgs
-// Splits words into --json, --flag, --name=value and positional words.
+// Splits words into --json, --flag, --name=value and positional words; Example: for w in words: if w.startsWith("--"): opts[w] = true else: pos.add(w)
 + (UIDArgs *) argsFromWords: (NSArray *) words {
     UIDArgs *args = [[[UIDArgs alloc] init] autorelease];
     args->positional = [[NSMutableArray alloc] init];
@@ -46,6 +46,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
     }
     return args;
 }
+// Releases the instance variables; Example: release(self.field)
 - (void) dealloc {
     [positional release];
     [flags release];
@@ -54,26 +55,31 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 }
 @end
 
+// Fails with a message when there is no NSApplication; Example: if NSApp.isNil: error("no NSApplication")
 BOOL UIDRequireApp(NSString **err) {
     if (NSApp != nil) return YES;
     if (err) *err = @"NSApplication has not been created in this process yet (no windows exist)";
     return NO;
 }
 
+// The application's windows; Example: NSApp.windows
 NSArray *UIDAllWindows(void) {
     return NSApp ? [NSApp windows] : @[];
 }
 
+// The windows front to back, falling back to the plain list; Example: NSApp.orderedWindows or NSApp.windows
 NSArray *UIDOrderedWindows(void) {
     if (NSApp == nil) return @[];
     if ([NSApp respondsToSelector: @selector(orderedWindows)]) return [NSApp orderedWindows];
     return [NSApp windows];
 }
 
+// Index of a window in the window list; Example: windows.find(w)
 NSInteger UIDWindowIndex(NSWindow *window) {
     return (NSInteger) [UIDAllWindows() indexOfObjectIdenticalTo: window];
 }
 
+// Resolves a window argument such as 2, w2 or #2; Example: windows[parseInt(arg.strip("w#"))]
 NSWindow *UIDWindowArg(NSString *arg, NSString **err) {
     if (!UIDRequireApp(err)) return nil;
     NSString *digits = arg;
@@ -93,10 +99,12 @@ NSWindow *UIDWindowArg(NSString *arg, NSString **err) {
     return [windows objectAtIndex: (NSUInteger) index];
 }
 
+// Id of an object: its address in hex; Example: toHex(cast[int](obj))
 NSString *UIDViewID(id object) {
     return [NSString stringWithFormat: @"%p", object];
 }
 
+// Finds the live view with the given id in all windows; Example: for w in windows: for v in walk(w): if viewID(v) == id: return v
 NSView *UIDFindViewByID(NSString *identifier, NSString **err) {
     if (!UIDRequireApp(err)) return nil;
     __block NSView *found = nil;
@@ -112,6 +120,7 @@ NSView *UIDFindViewByID(NSString *identifier, NSString **err) {
     return nil;
 }
 
+// Frame of a view in screen coordinates; Example: view.convertRect(bounds, nil) + window.frame.origin
 NSRect UIDViewScreenRect(NSView *view) {
     NSWindow *window = [view window];
     if (window == nil) return NSZeroRect;
@@ -121,11 +130,13 @@ NSRect UIDViewScreenRect(NSView *view) {
                       inWindow.size.width, inWindow.size.height);
 }
 
+// Screen point to window coordinates by subtracting the window origin; Example: p - window.frame.origin
 NSPoint UIDScreenToWindow(NSWindow *window, NSPoint screenPoint) {
     NSRect frame = [window frame];
     return NSMakePoint(screenPoint.x - frame.origin.x, screenPoint.y - frame.origin.y);
 }
 
+// Depth-first walk of a view tree with a node limit; Example: proc visit(v): fn(v); for s in v.subviews: visit(s)
 BOOL UIDWalkViews(NSView *root, void (^visit)(NSView *view, NSView *parent, int depth)) {
     enum { kMaxNodes = 200000, kMaxDepth = 512 };
     __block int count = 0;
@@ -146,25 +157,30 @@ BOOL UIDWalkViews(NSView *root, void (^visit)(NSView *view, NSView *parent, int 
     return complete;
 }
 
+// A number that is always valid JSON, with NaN and infinity replaced; Example: if value.isNaN: 0 else: value
 id UIDNumber(double value) {
     if (!isfinite(value)) return [NSNull null];
     return [NSNumber numberWithDouble: value];
 }
 
+// A rectangle as an array of four numbers; Example: [r.x, r.y, r.w, r.h]
 NSArray *UIDRectModel(NSRect rect) {
     return @[UIDNumber(rect.origin.x), UIDNumber(rect.origin.y), UIDNumber(rect.size.width), UIDNumber(rect.size.height)];
 }
 
+// A rectangle array as text; Example: "{" & r.join(",") & "}"
 NSString *UIDRectText(NSArray *rect) {
     if ([rect count] != 4) return @"?";
     return [NSString stringWithFormat: @"{%g,%g %gx%g}", [[rect objectAtIndex: 0] doubleValue], [[rect objectAtIndex: 1] doubleValue],
             [[rect objectAtIndex: 2] doubleValue], [[rect objectAtIndex: 3] doubleValue]];
 }
 
+// Class name of an object, nil for nil; Example: if o.isNil: "nil" else: className(o)
 NSString *UIDClassName(id object) {
     return object ? NSStringFromClass([object class]) : @"nil";
 }
 
+// Serialises a model to pretty JSON; Example: pretty(toJson(model))
 NSString *UIDJSON(id model, NSString **err) {
     if (![NSJSONSerialization isValidJSONObject: model]) {
         if (err) *err = @"internal error: the result cannot be represented as JSON";
@@ -188,6 +204,7 @@ NSString *UIDJSON(id model, NSString **err) {
 }
 @end
 @implementation UIDMainJob
+// Releases the instance variables; Example: release(self.field)
 - (void) dealloc {
     dispatch_release(done);
     [work release];
@@ -195,6 +212,7 @@ NSString *UIDJSON(id model, NSString **err) {
 }
 @end
 
+// Runs a block on the main run loop and waits for it, up to a timeout; Example: dispatchMain(work); wait(done, timeout)
 BOOL UIDRunOnMain(double timeoutSeconds, void (^work)(void)) {
     if (pthread_main_np()) {
         @autoreleasepool { work(); }
@@ -216,6 +234,7 @@ BOOL UIDRunOnMain(double timeoutSeconds, void (^work)(void)) {
     return waited == 0;
 }
 
+// Seconds since the first call; Example: now() - start
 double UIDUptime(void) {
     static NSTimeInterval start;
     static dispatch_once_t once;

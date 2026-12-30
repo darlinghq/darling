@@ -1,0 +1,4 @@
+module FaceTimeMacShims {
+	header "FaceTimeMacShims.h"
+	export *
+}
