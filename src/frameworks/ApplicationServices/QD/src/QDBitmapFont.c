@@ -130,7 +130,8 @@ void QDBitmapFontClose(struct QDBitmapFont *f)
 	HSetState(f->handle, f->state);
 }
 
-// How far an italic row is skewed: half a pixel per row from the base line (the italic factor 8, in sixteenths)
+// How far an italic row is skewed: half a pixel per row from the base line (the italic factor 8, read as sixteenths)
+// GUESS QD1 (../GUESS.tsv): the unit of the factor and the rounding of half pixels are our choice
 static int slant(const struct QDBitmapFont *f, int row)
 {
 	int above = f->ascent - 1 - row;
@@ -193,6 +194,7 @@ static Boolean slanted_bit(const struct QDBitmapFont *f, const struct QDBitmapGl
 }
 
 // The same, hollow with a border for outline and shadow: the border is one pixel, thickened below and to the right for shadow
+// GUESS QD2 (../GUESS.tsv): the place of the hollow glyph and its border within the character is our choice
 static Boolean styled_bit(const struct QDBitmapFont *f, const struct QDBitmapGlyph *g, int column, int row)
 {
 	int reach = thickness(f);
