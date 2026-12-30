@@ -5,11 +5,6 @@ import CoreGraphics
 @preconcurrency import Foundation
 import UniformTypeIdentifiers
 
-// GUESS: service errors thrown when requested assets, collections, feeds, or artifacts are unavailable offline.
-public enum AppRemoteAssetsError: Error, Equatable, Sendable {
-	case notFound(String)
-}
-
 // GUESS: error raised when a deprecated remote asset API or resource is requested.
 public struct DeprecationError: Error, Equatable, Sendable {
 	public let message: String

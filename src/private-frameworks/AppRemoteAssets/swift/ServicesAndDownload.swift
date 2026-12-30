@@ -107,28 +107,13 @@ public struct DownloadStatusUpdates: AsyncSequence, Sendable {
 	}
 }
 
-// GUESS: thread-safe local artifact downloader resolving registered local artifact URLs.
-public final class ArtifactDownloader: @unchecked Sendable {
+// GUESS: nothing can be fetched. A Reference holding the URL of an existing local file resolves to that file; every other
+// download fails with a URLError.
+public final class ArtifactDownloader: Sendable {
 	public let label: String
-
-	private let lock = NSLock()
-	private var localArtifacts: [Reference<Artifact>: ArtifactFile] = [:]
 
 	public init(label: String) {
 		self.label = label
-	}
-
-	private func withLock<T>(_ body: () -> T) -> T {
-		lock.lock()
-		defer { lock.unlock() }
-		return body()
-	}
-
-	// GUESS: local test/offline registration hook mapping a Reference<Artifact> to a local file.
-	public func registerArtifact(_ file: ArtifactFile, for reference: Reference<Artifact>) {
-		withLock {
-			localArtifacts[reference] = file
-		}
 	}
 
 	public func download(
@@ -143,129 +128,57 @@ public final class ArtifactDownloader: @unchecked Sendable {
 			}
 			throw CancellationError()
 		}
-		let resolvedFile = withLock({ localArtifacts[reference] }) ??
-			reference.url.flatMap { $0.isFileURL ? ArtifactFile(fileURL: $0) : nil }
-		if let file = resolvedFile {
+		let localURL = reference.url.flatMap { $0.isFileURL ? $0 : nil }
+		if let url = localURL, FileManager.default.fileExists(atPath: url.path) {
 			if let handleStatusUpdates {
 				await handleStatusUpdates(
 					DownloadStatusUpdates(statuses: [.enqueued, .downloading(progress: 1.0), .downloaded])
 				)
 			}
-			return file
+			return ArtifactFile(fileURL: url)
 		}
 		if let handleStatusUpdates {
 			await handleStatusUpdates(DownloadStatusUpdates(statuses: [.enqueued, .failed]))
 		}
-		throw AppRemoteAssetsError.notFound(reference.identifier)
+		throw URLError(localURL == nil ? .notConnectedToInternet : .fileDoesNotExist)
 	}
 }
 
-// GUESS: thread-safe in-memory catalog backing AssetService async queries offline.
-public final class AssetService: @unchecked Sendable {
+// GUESS: there is no asset service to talk to, so every query fails as an offline request does.
+public final class AssetService: Sendable {
 	public static let shared = AssetService()
-
-	private let lock = NSLock()
-	private var feedRefs: [AssetFeedReference] = []
-	private var feedsByID: [AssetFeed.ID: AssetFeed] = [:]
-	private var collectionsByID: [AssetCollection.ID: [AssetReference]] = [:]
-	private var collectionRefs: [AssetCollectionReference] = []
-	private var assetsByID: [Asset.ID: Asset] = [:]
-	private var assetOrder: [Asset.ID] = []
 
 	public init() {}
 
-	private func withLock<T>(_ body: () -> T) -> T {
-		lock.lock()
-		defer { lock.unlock() }
-		return body()
-	}
-
-	// GUESS: local catalog mutators for offline feeds, collections, and assets.
-	public func registerFeed(_ feed: AssetFeed, reference: AssetFeedReference) {
-		withLock {
-			feedsByID[reference.id] = feed
-			if let idx = feedRefs.firstIndex(where: { $0.id == reference.id }) {
-				feedRefs[idx] = reference
-			} else {
-				feedRefs.append(reference)
-			}
-		}
-	}
-
-	public func registerCollection(_ reference: AssetCollectionReference, assets: [AssetReference]) {
-		withLock {
-			collectionsByID[reference.id] = assets
-			if let idx = collectionRefs.firstIndex(where: { $0.id == reference.id }) {
-				collectionRefs[idx] = reference
-			} else {
-				collectionRefs.append(reference)
-			}
-		}
-	}
-
-	public func registerAsset(_ asset: Asset) {
-		withLock {
-			if assetsByID[asset.id] == nil {
-				assetOrder.append(asset.id)
-			}
-			assetsByID[asset.id] = asset
-		}
-	}
-
-	internal func searchSnapshot() -> (collections: [AssetCollectionReference], assets: [Asset]) {
-		return withLock {
-			(collectionRefs, assetOrder.compactMap { assetsByID[$0] })
-		}
+	private func unreachable() throws -> Never {
+		try Task.checkCancellation()
+		throw URLError(.notConnectedToInternet)
 	}
 
 	public func feedList() async throws -> AssetFeedList {
-		try Task.checkCancellation()
-		return withLock {
-			AssetFeedList(feeds: feedRefs)
-		}
+		try unreachable()
 	}
 
 	public func feed() async throws -> AssetFeed {
-		try Task.checkCancellation()
-		return withLock {
-			if let first = feedRefs.first, let feed = feedsByID[first.id] {
-				return feed
-			}
-			return AssetFeed()
-		}
+		try unreachable()
 	}
 
 	public func feed(for reference: AssetFeedReference) async throws -> AssetFeed {
-		try Task.checkCancellation()
-		if let found = withLock({ feedsByID[reference.id] }) {
-			return found
-		}
-		throw AppRemoteAssetsError.notFound(reference.id.description)
+		try unreachable()
 	}
 
 	public func collection(
 		for reference: AssetCollectionReference,
 		assetPageLimit: Int
 	) async throws -> AssetCollection {
-		try Task.checkCancellation()
-		guard let items = withLock({ collectionsByID[reference.id] }) else {
-			throw AppRemoteAssetsError.notFound(reference.id.description)
-		}
-		return AssetCollection(
-			id: reference.id,
-			assetPages: AsyncPaginated(items: items, pageSize: max(1, assetPageLimit))
-		)
+		try unreachable()
 	}
 
 	public func asset(for reference: AssetReference) async throws -> Asset {
-		return try await asset(for: reference.id)
+		try unreachable()
 	}
 
 	public func asset(for id: Asset.ID) async throws -> Asset {
-		try Task.checkCancellation()
-		if let found = withLock({ assetsByID[id] }) {
-			return found
-		}
-		throw AppRemoteAssetsError.notFound(id.description)
+		try unreachable()
 	}
 }

@@ -19,6 +19,17 @@ private func check(_ condition: Bool, _ label: String) {
 	}
 }
 
+private func failsOffline<T>(_ body: () async throws -> T) async -> Bool {
+	do {
+		_ = try await body()
+		return false
+	} catch let error as URLError {
+		return error.code == .notConnectedToInternet
+	} catch {
+		return false
+	}
+}
+
 private actor StatusRecorder {
 	var collected: [DownloadStatus] = []
 	func record(_ updates: DownloadStatusUpdates) async {
@@ -58,7 +69,10 @@ struct AppRemoteAssetsAPITest {
 		check(cacheOpts.retrieval == .cachedIfAvailable && cacheOpts.storage == .cachedAsLongAsPossible, "ArtifactCacheOptions")
 
 		// 2. Models, Metadata, AssetReference, AssetFeed, AssetCollection
-		let primaryRef = Reference<Artifact>(identifier: "art-1", url: URL(fileURLWithPath: "/tmp/art1.png"))
+		let localURL = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("ara-\(UUID().uuidString).png")
+		check(FileManager.default.createFile(atPath: localURL.path, contents: Data()), "create local artifact")
+		defer { try? FileManager.default.removeItem(at: localURL) }
+		let primaryRef = Reference<Artifact>(identifier: "art-1", url: localURL)
 		let thumbRef = Reference<Artifact>(identifier: "thumb-1")
 		let primaryArt = Artifact(fileType: .png, reference: primaryRef)
 		let thumbArt = Artifact(fileType: .jpeg, reference: thumbRef)
@@ -94,92 +108,57 @@ struct AppRemoteAssetsAPITest {
 		check(ref1.id == id1 && ref1.primaryArtifactFileType == .png && !ref1.isPaid && ref1.tags == [tagShape], "AssetReference(Asset)")
 		check(asset2.similarAssets == [ref1] && asset1.keywords[0].displayName == "Starburst", "Asset properties")
 
-		// 3. Dedicated AssetService: feeds, collections, pagination, asset lookup, notFound errors
+		// 3. AssetService: there is no service, so every query fails
 		let service = AssetService()
-		_ = AssetService.shared
-		let defaultFeed = try await service.feed()
-		check(defaultFeed.collections.isEmpty, "Empty AssetService.feed() returns empty feed")
-
 		let colRef = AssetCollectionReference(id: AssetCollection.ID(rawValue: "col-shapes"), displayName: "Starry Shapes", layoutKind: 2)
-		let feedID = AssetFeed.ID(rawValue: "feed-main")
 		let feedRef = AssetFeedReference(
-			id: feedID, displayName: "Featured", iconName: "sparkles",
+			id: AssetFeed.ID(rawValue: "feed-main"), displayName: "Featured", iconName: "sparkles",
 			tags: [.placeholder], associatedCategorySearchTag: tagShape
 		)
-		service.registerAsset(asset1)
-		service.registerAsset(asset2)
-		service.registerCollection(AssetCollectionReference(id: colRef.id, displayName: "Old Name"), assets: [ref1])
-		service.registerCollection(colRef, assets: [ref1, ref2])
-		service.registerFeed(AssetFeed(id: feedID, collections: []), reference: AssetFeedReference(id: feedID, displayName: "Old"))
-		service.registerFeed(AssetFeed(id: feedID, collections: [colRef]), reference: feedRef)
+		check(feedRef.iconName == "sparkles" && feedRef.associatedCategorySearchTag == tagShape, "AssetFeedReference properties")
+		check(colRef.id.description == "col-shapes" && colRef.layoutKind == 2, "AssetCollectionReference properties")
+		check(await failsOffline { try await service.feedList() }, "AssetService.feedList() fails")
+		check(await failsOffline { try await service.feed() }, "AssetService.feed() fails")
+		check(await failsOffline { try await AssetService.shared.feed() }, "AssetService.shared.feed() fails")
+		check(await failsOffline { try await service.feed(for: feedRef) }, "AssetService.feed(for:) fails")
+		check(await failsOffline { try await service.collection(for: colRef, assetPageLimit: 1) }, "AssetService.collection fails")
+		check(await failsOffline { try await service.asset(for: ref1) }, "AssetService.asset(for: reference) fails")
+		check(await failsOffline { try await service.asset(for: id2) }, "AssetService.asset(for: id) fails")
 
-		let feedList = try await service.feedList()
-		check(feedList.feeds == [feedRef] && feedRef.iconName == "sparkles" && feedRef.associatedCategorySearchTag == tagShape, "AssetService.feedList() overwrites cleanly")
-		check((try await service.feed()).collections == [colRef], "Non-empty AssetService.feed() returns registered feed")
-		let fetchedFeed = try await service.feed(for: feedRef)
-		check(fetchedFeed.collections == [colRef] && colRef.id.description == "col-shapes" && colRef.layoutKind == 2, "AssetService.feed(for:)")
-		let fetchedA1 = try await service.asset(for: ref1)
-		let fetchedA2 = try await service.asset(for: id2)
-		check(fetchedA1.id == id1 && fetchedA2.isPaid, "AssetService.asset(for:)")
-
-		let col = try await service.collection(for: colRef, assetPageLimit: 0)
+		let pages = AsyncPaginated(items: [ref1, ref2], pageSize: 0)
 		var colPages: [[AssetReference]] = []
-		for try await page in col.assetPages { colPages.append(page.items) }
-		check(colPages.count == 2 && colPages[0] == [ref1] && colPages[1] == [ref2], "assetPageLimit <= 0 clamps to page size 1")
+		for try await page in pages { colPages.append(page.items) }
+		check(colPages.count == 2 && colPages[0] == [ref1] && colPages[1] == [ref2], "pageSize <= 0 clamps to page size 1")
 		let colMax = AsyncPaginated(items: [ref1, ref2], pageSize: Int.max)
 		var maxCount = 0
 		for try await p in colMax { maxCount += p.items.count }
 		check(maxCount == 2, "AsyncPaginated Int.max pageSize avoids overflow")
 
-		do { _ = try await service.asset(for: Asset.ID(id: UUID())); check(false, "missing asset throws") }
-		catch AppRemoteAssetsError.notFound { check(true, "missing asset throws AppRemoteAssetsError.notFound") }
-		do { _ = try await service.feed(for: AssetFeedReference(id: AssetFeed.ID(rawValue: "missing"), displayName: "X")); check(false, "missing feed throws") }
-		catch AppRemoteAssetsError.notFound { check(true, "missing feed throws AppRemoteAssetsError.notFound") }
-		do { _ = try await service.collection(for: AssetCollectionReference(id: AssetCollection.ID(rawValue: "missing"), displayName: "X"), assetPageLimit: 1); check(false, "missing col throws") }
-		catch AppRemoteAssetsError.notFound { check(true, "missing collection throws AppRemoteAssetsError.notFound") }
-
-		// 4. AssetSearchService: search edge cases + suggestions (empty, tag filter, case dedup, exact highlight)
-		let searchSvc = AssetSearchService(assetService: service)
-		_ = AssetSearchService()
+		// 4. AssetSearchService: fails in the same way
+		let searchSvc = AssetSearchService()
 		let req4 = SearchRequest(query: "star", filters: SearchFilters(assetTags: ["shape"]), pageLimit: 1, collectionLimit: 1)
 		let req3 = SearchRequest(query: "star", filters: SearchFilters(assetTags: []), pageLimit: 10)
 		check(req3.collectionLimit == nil && req4.collectionLimit == 1, "SearchRequest 3-arg and 4-arg inits")
-
-		let searchRes = try await searchSvc.search(request: req4)
-		var searchItems: [SearchResultItem] = []
-		for try await page in searchRes.resultPages { searchItems.append(contentsOf: page.items) }
-		check(searchItems == [.collection(colRef), .asset(ref1)], "AssetSearchService filters by query and assetTags")
-
-		let noColReq = SearchRequest(query: nil, filters: SearchFilters(assetTags: []), pageLimit: 0, collectionLimit: 0)
-		var noColItems: [SearchResultItem] = []
-		for try await page in (try await searchSvc.search(request: noColReq)).resultPages { noColItems.append(contentsOf: page.items) }
-		check(noColItems == [.asset(ref1), .asset(ref2)], "collectionLimit: 0 excludes collections and nil query returns all assets deterministically")
-
-		check((try await searchSvc.suggestions(for: SearchRequest(query: "   ", filters: SearchFilters(assetTags: []), pageLimit: nil))).isEmpty, "Whitespace query yields empty suggestions")
-		let suggestionsAll = try await searchSvc.suggestions(for: req3)
-		check(suggestionsAll.count == 1 && suggestionsAll[0].query == "Starburst", "Suggestions deduplicate case-insensitively across assets")
-		let suggestionsPhoto = try await searchSvc.suggestions(for: SearchRequest(query: "star", filters: SearchFilters(assetTags: ["photo"]), pageLimit: nil))
-		check(suggestionsPhoto.count == 1 && suggestionsPhoto[0].query == "starburst", "Suggestions honor request.filters.assetTags")
-		let runs = Array(suggestionsAll[0].attributedQuery.runs)
-		let matchedSubstr = runs.filter { $0[SearchQueryMatchAttribute.self] == true }.map { String(suggestionsAll[0].attributedQuery[$0.range].characters) }.joined()
-		let unmatchedSubstr = runs.filter { $0[SearchQueryMatchAttribute.self] == nil }.map { String(suggestionsAll[0].attributedQuery[$0.range].characters) }.joined()
-		check(matchedSubstr == "Star" && unmatchedSubstr == "burst", "SearchQueryMatchAttribute highlights only matched prefix")
+		check(await failsOffline { try await searchSvc.search(request: req4) }, "AssetSearchService.search fails")
+		check(await failsOffline { try await searchSvc.suggestions(for: req3) }, "AssetSearchService.suggestions fails")
 
 		// 5. ArtifactDownloader: registered file, fileURL fallback, missing failure, cancellation
 		let downloader = ArtifactDownloader(label: "test-dl")
-		let registeredFile = ArtifactFile(fileURL: URL(fileURLWithPath: "/tmp/thumb1.jpg"))
-		downloader.registerArtifact(registeredFile, for: thumbRef)
-
 		let recOK = StatusRecorder()
-		let dl1 = try await downloader.download(artifactAt: thumbRef, priority: .high, cache: cacheOpts) { updates in
+		let dl1 = try await downloader.download(artifactAt: primaryRef, priority: .high, cache: cacheOpts) { updates in
 			await recOK.record(updates)
 		}
 		let statusesOK = await recOK.collected
-		check(dl1.fileURL == registeredFile.fileURL && statusesOK == [.enqueued, .downloading(progress: 1.0), .downloaded],
-			"ArtifactDownloader returns registered file and streams statuses")
+		check(dl1.fileURL == localURL && statusesOK == [.enqueued, .downloading(progress: 1.0), .downloaded],
+			"ArtifactDownloader returns an existing local file and streams statuses")
 
-		let dl2 = try await downloader.download(artifactAt: primaryRef, priority: .medium, cache: cacheOpts, handleStatusUpdates: nil)
-		check(dl2.fileURL == primaryRef.url, "ArtifactDownloader returns local fileURL reference")
+		do {
+			let gone = Reference<Artifact>(identifier: "gone", url: URL(fileURLWithPath: "/nonexistent/art.png"))
+			_ = try await downloader.download(artifactAt: gone, priority: .medium, cache: cacheOpts, handleStatusUpdates: nil)
+			check(false, "missing local file throws")
+		} catch let error as URLError {
+			check(error.code == .fileDoesNotExist, "missing local file throws fileDoesNotExist")
+		}
 
 		let recFail = StatusRecorder()
 		do {
@@ -188,20 +167,20 @@ struct AppRemoteAssetsAPITest {
 				await recFail.record(updates)
 			}
 			check(false, "non-file remote artifact throws")
-		} catch AppRemoteAssetsError.notFound {
+		} catch let error as URLError {
 			let failStatuses = await recFail.collected
-			check(failStatuses == [.enqueued, .failed], "non-file artifact streams .failed and throws .notFound")
+			check(error.code == .notConnectedToInternet && failStatuses == [.enqueued, .failed], "non-file artifact streams .failed and fails offline")
 		}
 
 		let cancelOK: Bool = await {
 			let recCancel = StatusRecorder()
 			let t = Task { () -> Bool in
 				while !Task.isCancelled { try? await Task.sleep(nanoseconds: 1_000_000) }
-				var iter = col.assetPages.makeAsyncIterator()
+				var iter = pages.makeAsyncIterator()
 				let pagCancelled: Bool
 				do { _ = try await iter.next(); pagCancelled = false } catch is CancellationError { pagCancelled = true } catch { pagCancelled = false }
 				do {
-					_ = try await downloader.download(artifactAt: thumbRef, priority: .high, cache: cacheOpts) { updates in
+					_ = try await downloader.download(artifactAt: primaryRef, priority: .high, cache: cacheOpts) { updates in
 						await recCancel.record(updates)
 					}
 					return false

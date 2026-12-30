@@ -131,85 +131,17 @@ public struct SearchSuggestion: Sendable {
 	}
 }
 
-// GUESS: in-memory search service querying registered assets and collections in AssetService.
-public final class AssetSearchService: @unchecked Sendable {
-	private let assetService: AssetService
-
-	public init() {
-		self.assetService = AssetService.shared
-	}
-
-	public init(assetService: AssetService) {
-		self.assetService = assetService
-	}
+// GUESS: there is no search service to talk to, so both queries fail as an offline request does.
+public final class AssetSearchService: Sendable {
+	public init() {}
 
 	public func search(request: SearchRequest) async throws -> SearchResult {
 		try Task.checkCancellation()
-		let queryLower = request.query?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
-		let requiredTags = Set(request.filters.assetTags)
-		let snapshot = assetService.searchSnapshot()
-
-		var hits: [SearchResultItem] = []
-		var collectionCount = 0
-		let maxCollections = request.collectionLimit ?? Int.max
-		for col in snapshot.collections where collectionCount < maxCollections {
-			if queryLower.isEmpty || col.displayName.lowercased().contains(queryLower) {
-				hits.append(.collection(col))
-				collectionCount += 1
-			}
-		}
-		for asset in snapshot.assets {
-			if !requiredTags.isEmpty {
-				let assetTagSet = Set(asset.tags.map { $0.rawValue })
-				if !requiredTags.isSubset(of: assetTagSet) {
-					continue
-				}
-			}
-			let matchesQuery: Bool
-			if queryLower.isEmpty {
-				matchesQuery = true
-			} else {
-				matchesQuery =
-					(asset.accessibilityLabel?.lowercased().contains(queryLower) ?? false) ||
-					(asset.displayDescription?.lowercased().contains(queryLower) ?? false) ||
-					asset.keywords.contains(where: { $0.displayName.lowercased().contains(queryLower) })
-			}
-			if matchesQuery {
-				hits.append(.asset(AssetReference(asset)))
-			}
-		}
-		let pageSize = request.pageLimit.map { max(1, $0) } ?? max(1, hits.count)
-		return SearchResult(resultPages: AsyncPaginated(items: hits, pageSize: pageSize))
+		throw URLError(.notConnectedToInternet)
 	}
 
 	public func suggestions(for request: SearchRequest) async throws -> [SearchSuggestion] {
 		try Task.checkCancellation()
-		let queryLower = request.query?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
-		guard !queryLower.isEmpty else {
-			return []
-		}
-		let requiredTags = Set(request.filters.assetTags)
-		let snapshot = assetService.searchSnapshot()
-		var seen: Set<String> = []
-		var results: [SearchSuggestion] = []
-		for asset in snapshot.assets {
-			if !requiredTags.isEmpty {
-				let assetTagSet = Set(asset.tags.map { $0.rawValue })
-				if !requiredTags.isSubset(of: assetTagSet) {
-					continue
-				}
-			}
-			for kw in asset.keywords {
-				let key = kw.displayName.lowercased()
-				if key.contains(queryLower) && seen.insert(key).inserted {
-					var attributed = AttributedString(kw.displayName)
-					if let range = attributed.range(of: queryLower, options: .caseInsensitive) {
-						attributed[range][SearchQueryMatchAttribute.self] = true
-					}
-					results.append(SearchSuggestion(query: kw.displayName, attributedQuery: attributed))
-				}
-			}
-		}
-		return results
+		throw URLError(.notConnectedToInternet)
 	}
 }
