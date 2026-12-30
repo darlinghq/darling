@@ -27,6 +27,7 @@
 #include <ATS/ATS.h>
 #include <ColorSync/ColorSync.h>
 #include <HIServices/HIServices.h>
+#include <FindByContent/FindByContent.h>
 #include <ImageIO/ImageIO.h>
 #include <QD/QD.h>
 #include <ColorSyncLegacy/ColorSyncLegacy.h>

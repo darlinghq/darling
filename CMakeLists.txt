@@ -352,6 +352,11 @@ if (Python3_Interpreter_FOUND)
 		COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/darling-stub-gen.py)
 	add_test(NAME xip_extract_cpio
 		COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tests/xip-extract-cpio.py "${HOST_CC}")
+	# USB: the sysfs and usbfs code against a made-up tree, and the connections of the IOUSBLib plug-in
+	add_test(NAME iokitd_host_usb
+		COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/src/external/iokitd/tests/host-usb.py)
+	add_test(NAME iousblib_connection
+		COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/src/external/IOKitUser/tests/usb-connection.py ${CMAKE_SOURCE_DIR}/src/external)
 	add_test(NAME coreaudio_ffmpeg_functions
 		COMMAND ${Python3_EXECUTABLE} -I ${CMAKE_SOURCE_DIR}/tests/ffmpeg-functions.py)
 	add_test(NAME videotoolbox_hevc_references

@@ -68,6 +68,15 @@ extern CFURLRef SKDocumentCopyURL(SKDocumentRef inDocument);
 extern CFStringRef SKDocumentGetName(SKDocumentRef inDocument);
 extern CFStringRef SKDocumentGetSchemeName(SKDocumentRef inDocument);
 extern SKDocumentRef SKDocumentGetParent(SKDocumentRef inDocument);
+typedef enum SKDocumentIndexState {
+	kSKDocumentStateNotIndexed = 0,
+	kSKDocumentStateIndexed = 1,
+	kSKDocumentStateAddPending = 2,
+	kSKDocumentStateDeletePending = 3,
+} SKDocumentIndexState;
+
+extern SKDocumentIndexState SKIndexGetDocumentState(SKIndexRef inIndex, SKDocumentRef inDocument);
+extern SKDocumentRef SKIndexCopyDocumentForDocumentID(SKIndexRef inIndex, SKDocumentID inDocumentID);
 extern SKDocumentID SKIndexGetDocumentID(SKIndexRef inIndex, SKDocumentRef inDocument);
 
 extern Boolean SKIndexAddDocumentWithText(SKIndexRef inIndex, SKDocumentRef inDocument, CFStringRef inDocumentText, Boolean inCanReplace);
