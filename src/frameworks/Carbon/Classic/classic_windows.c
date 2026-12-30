@@ -1084,6 +1084,15 @@ void classic_SetWinColor(void *window, void *color_table)
 	(void)color_table;
 }
 
+/* SetControlColor (Inside Macintosh: Macintosh Toolbox Essentials, Control Manager): the color table of a control. No control here keeps one and
+   the controls are drawn in the standard colors, so the table is accepted and has no effect, as SetWinColor's; GetAuxiliaryControlRecord keeps
+   answering FALSE. */
+void classic_SetControlColor(void *control, void *color_table)
+{
+	(void)control;
+	(void)color_table;
+}
+
 /* GetAuxWin(theWindow, VAR awHndl): Boolean (Imaging With QuickDraw, "Color Window Manager"). A window has an auxiliary window record only
    when a window color table was attached to it; for any other window the answer is FALSE and awHndl is the handle of the default auxiliary
    window record, the Window Manager's record for the windows with no color table of their own. SetWinColor here keeps no table (above), so
