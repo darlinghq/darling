@@ -1122,7 +1122,7 @@ foreach (entry IN ITEMS
 		"appkit_front_process_raise|cocotron/tests/appkit-front-process-raise.m|AppKit|DISPLAY"
 		"appkit_wayland_queued_raise|cocotron/tests/appkit-wayland-queued-raise.m|AppKit,CoreGraphics|DISPLAY"
 		"appkit_workspace_front_from_threads|cocotron/tests/appkit-workspace-front-from-threads.m|AppKit,ApplicationServices|DISPLAY"
-		"cg_display_stream_420|cocotron/tests/cg-display-stream-420.m|Cocoa,CoreGraphics,IOSurface|DISPLAY")
+		"cg_display_stream_420|cocotron/tests/cg-display-stream-420.m|Cocoa,CoreGraphics,IOSurface|DISPLAY X11")
 	string(REPLACE "|" ";" entry "${entry};")
 	list(GET entry 0 name)
 	list(GET entry 1 source)
