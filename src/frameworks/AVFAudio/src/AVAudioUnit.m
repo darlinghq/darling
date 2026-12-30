@@ -24,6 +24,9 @@
 #import <AudioToolbox/AUAudioUnit.h>
 #import "AVFAudioStub.h"
 #include <Block.h>
+#ifndef __OBJC2__
+#import <darling-stub-completion.h>
+#endif
 
 @implementation AVAudioUnit
 
@@ -37,6 +40,7 @@
     return [super init];
 }
 
+#ifdef __OBJC2__
 - (instancetype)_initWithAUAudioUnit:(AUAudioUnit *)auAudioUnit description:(AudioComponentDescription)desc
 {
     if (!(self = [self init]))
@@ -49,13 +53,22 @@
     return self;
 }
 
+#endif
+
 - (instancetype)_initWithDescription:(AudioComponentDescription)desc
 {
+#ifdef __OBJC2__
     AUAudioUnit *unit = [[AUAudioUnit alloc] initWithComponentDescription:desc options:0 error:NULL];
     // GUESS: where there is no such component the node is still made, with no unit behind it.
     self = [self _initWithAUAudioUnit:unit description:desc];
     [unit release];
     return self;
+#else
+    // AUAudioUnit is not in the 32-bit runtime: only the description is kept.
+    if ((self = [self init]))
+        _desc = desc;
+    return self;
+#endif
 }
 
 - (void)dealloc
@@ -66,6 +79,7 @@
     [super dealloc];
 }
 
+#ifdef __OBJC2__
 + (void)instantiateWithComponentDescription:(AudioComponentDescription)audioComponentDescription
                                     options:(AudioComponentInstantiationOptions)options
                           completionHandler:(void (^)(__kindof AVAudioUnit * _Nullable audioUnit, NSError * _Nullable error))completionHandler
@@ -105,6 +119,15 @@
         [wrapper release];
     }];
 }
+#else
+// GUESS: with no AUAudioUnit in the 32-bit runtime there is no unit to give, so the handler gets NSFeatureUnsupportedError.
++ (void)instantiateWithComponentDescription:(AudioComponentDescription)audioComponentDescription
+                                    options:(AudioComponentInstantiationOptions)options
+                          completionHandler:(void (^)(__kindof AVAudioUnit *, NSError *))completionHandler
+{
+    DarlingStubFailCompletion(completionHandler);
+}
+#endif
 
 - (AudioComponentDescription)audioComponentDescription { return _desc; }
 - (AudioUnit)audioUnit { return _audioUnit; }

@@ -31,10 +31,12 @@
 
 - (void)_sendMIDIBytes:(const uint8_t *)bytes length:(NSInteger)length
 {
+#ifdef __OBJC2__ // AUAudioUnit is not in the 32-bit runtime
     AUScheduleMIDIEventBlock blk = [self.AUAudioUnit scheduleMIDIEventBlock];
     if (blk) {
         blk(AUEventSampleTimeImmediate, 0, length, bytes);
     }
+#endif
 }
 
 - (void)startNote:(uint8_t)note withVelocity:(uint8_t)velocity onChannel:(uint8_t)channel
