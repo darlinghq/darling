@@ -142,7 +142,8 @@ static OSStatus drawSegments(struct SegmentedView* view, EventRef event)
 		}
 		HIThemeSegmentDrawInfo info = { .version = 0,
 			.state = disabled ? kThemeStateUnavailable : kThemeStateActive,
-			.value = segment->value ? kThemeButtonOn : kThemeButtonOff,
+			// (a selected segment that is disabled is shaded below, without the accent colour)
+			.value = segment->value && !disabled ? kThemeButtonOn : kThemeButtonOff,
 			.size = kHIThemeSegmentSizeNormal, .kind = kHIThemeSegmentKindNormal,
 			.position = view->count == 1 ? kHIThemeSegmentPositionOnly : !i ? kHIThemeSegmentPositionFirst :
 				i == view->count - 1 ? kHIThemeSegmentPositionLast : kHIThemeSegmentPositionMiddle };
@@ -150,7 +151,7 @@ static OSStatus drawSegments(struct SegmentedView* view, EventRef event)
 		HIThemeDrawSegment(&bezel, &info, context, kHIThemeOrientationNormal);
 		if (disabled && segment->value)
 		{
-			CGContextSetGrayFillColor(context, 0, 0.08);
+			CGContextSetGrayFillColor(context, 0, 0.1);
 			CGContextFillRect(context, CGRectInset(bezel, 1, 1));
 		}
 		CGContextClipToRect(context, box);
