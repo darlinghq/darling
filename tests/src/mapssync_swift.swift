@@ -271,9 +271,20 @@ struct MapsSyncSwiftTest {
 		check((try await CachedMapItemStorageRequest(store: store).fetch(options: nil)).isEmpty, "CachedMapItemStorageRequest")
 		check((try await ServerEvaluationStatusRequest(store: store).fetch(options: nil)).isEmpty, "ServerEvaluationStatusRequest")
 
-		// 7. Delete and unsubscribe: nothing is stored, so deleting is a no-op
-		try deleteSynchronously(store, objects: [FavoriteItem(store: store)])
-		try await store.delete(objects: [favHidden, favParis])
+		// 7. Delete fails as saving does; deleting nothing succeeds
+		try deleteSynchronously(store, objects: [])
+		do {
+			try deleteSynchronously(store, objects: [FavoriteItem(store: store)])
+			check(false, "Synchronous delete fails")
+		} catch {
+			check(isUnsupported(error), "Synchronous delete fails")
+		}
+		do {
+			try await store.delete(objects: [favHidden, favParis])
+			check(false, "Asynchronous delete fails")
+		} catch {
+			check(isUnsupported(error), "Asynchronous delete fails")
+		}
 		store.unsubscribe(delegate)
 		check(delegate.events.isEmpty, "The delegate is never notified")
 

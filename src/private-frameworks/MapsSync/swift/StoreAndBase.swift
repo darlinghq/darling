@@ -40,8 +40,8 @@ public extension MapsSyncStoreDelegate {
 	func storeDidChangeTypes(_ store: MapsSyncStore, types: [MapsSyncObject.Type]) {}
 }
 
-// GUESS: there is no MapsSync database here. Saving objects throws NSFeatureUnsupportedError, so the store stays empty:
-// fetches find nothing and no change is ever reported to a subscriber.
+// GUESS: there is no MapsSync database here. Saving and deleting objects throw NSFeatureUnsupportedError; the store
+// stays empty: fetches find nothing and no change is ever reported to a subscriber.
 open class MapsSyncStore: NSObject {
 	public static let sharedStore = MapsSyncStore()
 
@@ -66,15 +66,23 @@ open class MapsSyncStore: NSObject {
 	}
 
 	private func saveImpl(objects newObjects: [MapsSyncObject]) throws {
-		guard newObjects.isEmpty else {
+		try refuse(newObjects)
+	}
+
+	// Nothing can have been stored, so no deletion can be carried out.
+	open func delete(objects toDelete: [MapsSyncObject]) throws {
+		try refuse(toDelete)
+	}
+
+	open func delete(objects: [MapsSyncObject]) async throws {
+		try refuse(objects)
+	}
+
+	private func refuse(_ objects: [MapsSyncObject]) throws {
+		guard objects.isEmpty else {
 			throw NSError(domain: NSCocoaErrorDomain, code: NSFeatureUnsupportedError)
 		}
 	}
-
-	// Nothing was stored, so there is nothing to remove.
-	open func delete(objects toDelete: [MapsSyncObject]) throws {}
-
-	open func delete(objects: [MapsSyncObject]) async throws {}
 }
 
 // GUESS: service status surface for local/offline MapsSync runtime.
