@@ -6072,6 +6072,30 @@ foreach (arch IN ITEMS x86_64 i386)
 	set_tests_properties(coretext_default_features_${arch} PROPERTIES TIMEOUT 120)
 endforeach()
 
+# The Swift API of _IconServices_SwiftUI (private)
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET swift_IconServices_SwiftUI AND "x86_64" IN_LIST DARLING_ARCHS)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	get_directory_property(swiftui_flags DIRECTORY "${swift_dir}" DEFINITION osui_swiftui_test_flags)
+	add_darling_swift_object(iconservices_swiftui_test
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/iconservices_swiftui.swift"
+		MODULES _IconServices_SwiftUI SwiftUI CoreGraphics Foundation Darwin
+		PROGRAM
+		FLAGS -parse-as-library -Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols ${swiftui_flags}
+			-Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap
+			-Xcc -fmodule-map-file=${CMAKE_SOURCE_DIR}/src/private-frameworks/_IconServices_SwiftUI/src/module.modulemap
+			-Xcc -I${CMAKE_SOURCE_DIR}/src/private-frameworks/IconServices/include)
+	add_darling_executable(iconservices_swiftui_x86_64 ARCHS x86_64 SOURCES ${iconservices_swiftui_test_OBJECT})
+	set_target_properties(iconservices_swiftui_x86_64 PROPERTIES LINKER_LANGUAGE C)
+	set_property(TARGET iconservices_swiftui_x86_64 APPEND_STRING PROPERTY LINK_FLAGS
+		" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+	add_dependencies(iconservices_swiftui_x86_64 swift_IconServices_SwiftUI swiftSwiftUI swiftFoundation)
+	target_link_libraries(iconservices_swiftui_x86_64 swift_IconServices_SwiftUI IconServices CoreGraphics Foundation objc
+		"${swift_dir}/libswiftCore.dylib" "${swift_dir}/libswift_Concurrency.dylib" swiftFoundation swiftSwiftUI)
+	add_test(NAME iconservices_swiftui_x86_64 COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:iconservices_swiftui_x86_64>)
+	set_tests_properties(iconservices_swiftui_x86_64 PROPERTIES TIMEOUT 120)
+endif()
+
 # The Swift API of Settings (private)
 if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftSettings)
 	darling_guest_test(settings_names ARCHS ${DARLING_ARCHS_64BIT})

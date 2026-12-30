@@ -39,16 +39,10 @@ final class FakeIcon: ISIcon {
 
 func makeTestCGImage() -> CGImage {
     let colorSpace = CGColorSpaceCreateDeviceRGB()
-    let ctx = CGContext(
-        data: nil,
-        width: 2,
-        height: 2,
-        bitsPerComponent: 8,
-        bytesPerRow: 8,
-        space: colorSpace,
-        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-    )!
-    return ctx.makeImage()!
+    let ctx = CGBitmapContextCreate(
+        nil, 2, 2, 8, 8, colorSpace,
+        CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue))!.takeRetainedValue()
+    return CGBitmapContextCreateImage(ctx)!.takeRetainedValue()
 }
 
 @MainActor
