@@ -1783,4 +1783,309 @@ OSStatus DrawThemeStandaloneNoGrowBox(Point origin, ThemeGrowDirection growDirec
 	return drawStandaloneGrow(origin, growDirection, isSmall, state, kHIThemeGrowBoxKindNone);
 }
 
+Boolean IsAppearanceClient(const ProcessSerialNumber* process)
+{
+	const ProcessSerialNumber current = { 0, kCurrentProcess };
+	Boolean same = false;
+
+	return g_registered && process && SameProcess(process, &current, &same) == noErr && same;
+}
+
+OSStatus GetThemeScrollBarThumbStyle(ThemeScrollBarThumbStyle* outStyle)
+{
+	if (!outStyle)
+		return paramErr;
+	*outStyle = kThemeScrollBarThumbProportional;
+	return noErr;
+}
+
+OSStatus GetThemeScrollBarArrowStyle(ThemeScrollBarArrowStyle* outStyle)
+{
+	if (!outStyle)
+		return paramErr;
+	*outStyle = kThemeScrollBarArrowsLowerRight;
+	return noErr;
+}
+
+OSStatus GetThemeCheckBoxStyle(ThemeCheckBoxStyle* outStyle)
+{
+	if (!outStyle)
+		return paramErr;
+	*outStyle = kThemeCheckBoxCheckMark;
+	return noErr;
+}
+
+OSStatus GetTheme(Collection ioCollection)
+{
+	if (!ioCollection)
+		return paramErr;
+	ThemeScrollBarArrowStyle arrows;
+	ThemeScrollBarThumbStyle thumb;
+
+	GetThemeScrollBarArrowStyle(&arrows);
+	GetThemeScrollBarThumbStyle(&thumb);
+	OSStatus status = AddCollectionItem(ioCollection, kThemeScrollBarArrowStyleTag, 0, sizeof(arrows), &arrows);
+
+	if (status == noErr)
+		status = AddCollectionItem(ioCollection, kThemeScrollBarThumbStyleTag, 0, sizeof(thumb), &thumb);
+	return status;
+}
+
+Boolean IsValidAppearanceFileType(OSType fileType)
+{
+	// GUESS: only the two theme data formats describe a theme that can be loaded on its own.
+	return fileType == kThemeDataFileType || fileType == kThemePlatinumFileType;
+}
+
+// The drawing theme is built in and has no switchable theme files.
+OSStatus SetTheme(Collection ioCollection)
+{
+	return ioCollection ? unimpErr : paramErr;
+}
+
+OSStatus IterateThemes(ThemeIteratorUPP inProc, void* inUserData)
+{
+	return inProc ? unimpErr : paramErr;
+}
+
+// The built-in theme has no soundtrack or drag sounds.
+OSStatus PlayThemeSound(ThemeSoundKind kind)
+{
+	return unimpErr;
+}
+
+OSStatus BeginThemeDragSound(ThemeDragSoundKind kind)
+{
+	return unimpErr;
+}
+
+OSStatus EndThemeDragSound(void)
+{
+	return unimpErr;
+}
+
+OSStatus GetThemeTrackDragRect(const ThemeTrackDrawInfo* drawInfo, Rect* dragRect)
+{
+	if (!drawInfo || !dragRect)
+		return paramErr;
+	HIThemeTrackDrawInfo info = trackInfo(drawInfo);
+	HIRect bounds;
+	OSStatus status = HIThemeGetTrackDragRect(&info, &bounds);
+
+	if (status == noErr)
+		*dragRect = qdRect(bounds);
+	return status;
+}
+
+// QUIRK: the result is the position of the thumb of the current value, moved by the offset along the track. Not
+// documented. Evidence: black-box observation on Mac OS X 10.14.4 i386 (tier 2). Test:
+// tests/src/carbon_cb_appearance.c
+OSStatus GetThemeTrackThumbPositionFromOffset(const ThemeTrackDrawInfo* drawInfo, Point thumbOffset, SInt32* relativePosition)
+{
+	if (!drawInfo || !relativePosition)
+		return paramErr;
+	HIThemeTrackDrawInfo info = trackInfo(drawInfo);
+	HIShapeRef shape;
+
+	info.attributes |= kThemeTrackShowThumb;
+	OSStatus status = HIThemeGetTrackThumbShape(&info, &shape);
+
+	if (status != noErr)
+		return status;
+	HIRect thumb;
+
+	HIShapeGetBounds(shape, &thumb);
+	CFRelease(shape);
+
+	CGFloat position;
+
+	status = HIThemeGetTrackThumbPositionFromBounds(&info, &thumb, &position);
+	if (status == noErr)
+	{
+		Boolean horizontal = (info.attributes & kThemeTrackHorizontal) != 0;
+		long length = lround(horizontal ? info.bounds.size.width : info.bounds.size.height);
+		long moved = lround(position) + (horizontal ? thumbOffset.h : thumbOffset.v);
+
+		*relativePosition = (SInt32) (moved < 0 ? 0 : moved > length ? length : moved);
+	}
+	return status;
+}
+
+OSStatus GetThemeTrackThumbPositionFromRegion(const ThemeTrackDrawInfo* drawInfo, RgnHandle thumbRgn, SInt32* relativePosition)
+{
+	if (!drawInfo || !thumbRgn || !relativePosition)
+		return paramErr;
+	HIThemeTrackDrawInfo info = trackInfo(drawInfo);
+	Rect rect;
+	CGFloat position;
+
+	GetRegionBounds(thumbRgn, &rect);
+	HIRect bounds = hiRect(&rect);
+	OSStatus status = HIThemeGetTrackThumbPositionFromBounds(&info, &bounds, &position);
+
+	if (status == noErr)
+		*relativePosition = (SInt32) lround(position);
+	return status;
+}
+
+OSStatus GetThemeTrackLiveValue(const ThemeTrackDrawInfo* drawInfo, SInt32 relativePosition, SInt32* value)
+{
+	if (!drawInfo || !value)
+		return paramErr;
+	HIThemeTrackDrawInfo info = trackInfo(drawInfo);
+	HIRect far = CGRectMake(1000000, 1000000, 0, 0);
+	CGFloat travel;
+	OSStatus status = HIThemeGetTrackThumbPositionFromBounds(&info, &far, &travel);
+
+	if (status != noErr)
+		return status;
+	// QUIRK: a position outside the travel of the thumb gives paramErr and stores the current value. Not documented.
+	// Evidence: black-box observation on Mac OS X 10.14.4 i386 (tier 2). Test: tests/src/carbon_cb_appearance.c
+	if (relativePosition < 0 || relativePosition > lround(travel))
+	{
+		*value = drawInfo->value;
+		return paramErr;
+	}
+	return HIThemeGetTrackLiveValue(&info, relativePosition, value);
+}
+
+Boolean HitTestThemeScrollBarArrows(const Rect* scrollBarBounds, ThemeTrackEnableState enableState,
+	ThemeTrackPressState pressState, Boolean isHoriz, Point ptHit, Rect* trackBounds, AppearancePartCode* partcode)
+{
+	if (!scrollBarBounds)
+		return false;
+	HIRect bounds = hiRect(scrollBarBounds), track;
+	HIPoint point = CGPointMake(ptHit.h, ptHit.v);
+	HIScrollBarTrackInfo info = { 0, enableState, pressState, 0 };
+	Boolean hit = HIThemeHitTestScrollBarArrows(&bounds, &info, isHoriz, &point, NULL, partcode);
+
+	if (trackBounds && HIThemeGetScrollBarTrackRect(&bounds, &info, isHoriz, &track) == noErr)
+		*trackBounds = qdRect(track);
+	return hit;
+}
+
+OSStatus GetThemeWindowRegion(ThemeWindowType flavor, const Rect* contRect, ThemeDrawState state,
+	const ThemeWindowMetrics* metrics, ThemeWindowAttributes attributes, AppearanceRegionCode winRegion, RgnHandle rgn)
+{
+	if (!contRect || !metrics || !rgn)
+		return paramErr;
+	HIThemeWindowDrawInfo info = windowInfo(flavor, state, metrics, attributes);
+	HIRect content = hiRect(contRect);
+	HIShapeRef shape;
+	OSStatus status = HIThemeGetWindowShape(&content, &info, winRegion, &shape);
+
+	if (status == noErr)
+	{
+		status = HIShapeGetAsQDRgn(shape, rgn);
+		CFRelease(shape);
+	}
+	return status;
+}
+
+Boolean GetThemeWindowRegionHit(ThemeWindowType flavor, const Rect* inContRect, ThemeDrawState state,
+	const ThemeWindowMetrics* metrics, ThemeWindowAttributes inAttributes, Point inPoint, AppearanceRegionCode* outRegionHit)
+{
+	if (!inContRect || !metrics)
+		return false;
+	HIThemeWindowDrawInfo info = windowInfo(flavor, state, metrics, inAttributes);
+	HIRect content = hiRect(inContRect);
+	HIPoint point = CGPointMake(inPoint.h, inPoint.v);
+
+	return HIThemeGetWindowRegionHit(&content, &info, &point, outRegionHit);
+}
+
+static OSStatus drawDelimiters(CGContextRef context, CGRect r, ThemeDrawState state, uintptr_t arg)
+{
+	return HIThemeDrawScrollBarDelimiters(&r, (const HIThemeScrollBarDelimitersDrawInfo*) arg, context, kHIThemeOrientationNormal);
+}
+
+OSStatus DrawThemeScrollBarDelimiters(ThemeWindowType flavor, const Rect* inContRect, ThemeDrawState state, ThemeWindowAttributes attributes)
+{
+	HIThemeScrollBarDelimitersDrawInfo info = { 0, state, flavor, attributes };
+
+	return drawInPort(inContRect, activeOrInactive(state), (uintptr_t) &info, 0, drawDelimiters);
+}
+
+static HIThemeButtonDrawInfo buttonInfo(ThemeButtonKind kind, const ThemeButtonDrawInfo* drawInfo)
+{
+	return (HIThemeButtonDrawInfo) { .state = drawInfo->state, .kind = kind, .value = drawInfo->value, .adornment = drawInfo->adornment };
+}
+
+OSStatus GetThemeButtonRegion(const Rect* inBounds, ThemeButtonKind inKind, const ThemeButtonDrawInfo* inNewInfo, RgnHandle outRegion)
+{
+	if (!inBounds || !inNewInfo || !outRegion)
+		return paramErr;
+	HIThemeButtonDrawInfo info = buttonInfo(inKind, inNewInfo);
+	HIRect bounds = hiRect(inBounds);
+	HIShapeRef shape;
+	OSStatus status = HIThemeGetButtonShape(&bounds, &info, &shape);
+
+	if (status == noErr)
+	{
+		status = HIShapeGetAsQDRgn(shape, outRegion);
+		CFRelease(shape);
+	}
+	return status;
+}
+
+OSStatus GetThemeButtonContentBounds(const Rect* inBounds, ThemeButtonKind inKind, const ThemeButtonDrawInfo* inDrawInfo, Rect* outBounds)
+{
+	if (!inBounds || !inDrawInfo || !outBounds)
+		return paramErr;
+	HIThemeButtonDrawInfo info = buttonInfo(inKind, inDrawInfo);
+	HIRect bounds = hiRect(inBounds), content;
+	OSStatus status = HIThemeGetButtonContentBounds(&bounds, &info, &content);
+
+	if (status == noErr)
+		*outBounds = qdRect(content);
+	return status;
+}
+
+OSStatus GetThemeButtonBackgroundBounds(const Rect* inBounds, ThemeButtonKind inKind, const ThemeButtonDrawInfo* inDrawInfo, Rect* outBounds)
+{
+	if (!inBounds || !inDrawInfo || !outBounds)
+		return paramErr;
+	HIThemeButtonDrawInfo info = buttonInfo(inKind, inDrawInfo);
+	HIRect bounds = hiRect(inBounds), background;
+	OSStatus status = HIThemeGetButtonBackgroundBounds(&bounds, &info, &background);
+
+	if (status == noErr)
+		*outBounds = qdRect(background);
+	return status;
+}
+
+static OSStatus drawTick(CGContextRef context, CGRect r, ThemeDrawState state, uintptr_t arg)
+{
+	HIThemeTickMarkDrawInfo info = { 0, (ThemeDrawState) arg };
+
+	return HIThemeDrawTickMark(&r, &info, context, kHIThemeOrientationNormal);
+}
+
+OSStatus DrawThemeTickMark(const Rect* bounds, ThemeDrawState state)
+{
+	return drawInPort(bounds, activeOrInactive(state), state, 0, drawTick);
+}
+
+OSStatus GetThemeStandaloneGrowBoxBounds(Point origin, ThemeGrowDirection growDirection, Boolean isSmall, Rect* bounds)
+{
+	if (!bounds)
+		return paramErr;
+	HIThemeGrowBoxDrawInfo info = { 0, kThemeStateActive, kHIThemeGrowBoxKindNormal, growDirection,
+		isSmall ? kHIThemeGrowBoxSizeSmall : kHIThemeGrowBoxSizeNormal };
+	HIPoint point = CGPointMake(0, 0);
+	HIRect box;
+	OSStatus status = HIThemeGetGrowBoxBounds(&point, &info, &box);
+
+	if (status == noErr)
+	{
+		box.origin = CGPointMake(origin.h, origin.v);
+		if ((growDirection & kThemeGrowLeft) && !(growDirection & kThemeGrowRight))
+			box.origin.x -= box.size.width;
+		if ((growDirection & kThemeGrowUp) && !(growDirection & kThemeGrowDown))
+			box.origin.y -= box.size.height;
+		*bounds = qdRect(box);
+	}
+	return status;
+}
+
 #endif

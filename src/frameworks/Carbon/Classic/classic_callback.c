@@ -50,11 +50,34 @@ uint32_t classic_cb_unbind(const struct classic_cb_slot *slots, void *const *thu
 	return cg_guest(env, thunk);
 }
 
+enum { MAX_ARGS = 13 };  /* the parameters that the size codes of a procInfo have room for */
+
+/* A window or dialog that the program made in storage of its own is that storage to the program's routine (classic_windows.h): the parameters of
+   four bytes (size code 3) that are Darling's window are replaced. The program is never given that pointer for anything else. The size codes of
+   the parameters of a routine with Pascal or C stack conventions (0 and 1 in the low four bits of its procInfo) are two bits each from bit 6; the
+   Toolbox passes no window to a routine with another convention (Inside Macintosh: PowerPC System Software, "Procedure Information"). */
+static const uint32_t *record_args(const struct classic_cb_slot *slot, uint32_t proc_info, const uint32_t *args, uint32_t *mapped)
+{
+	unsigned convention = proc_info & 0xF, i, size;
+
+	if (convention > 1)
+		return args;
+	for (i = 0; i < MAX_ARGS && (size = proc_info >> (6 + 2 * i) & 3) != 0; i++) {
+		void *storage = size == 3 && args[i] != 0 ? classic_alias_storage(cg_host(&slot->env, args[i])) : NULL;
+
+		mapped[i] = storage != NULL ? cg_guest(&slot->env, storage) : args[i];
+	}
+	return mapped;
+}
+
 uint32_t classic_cb_invoke(const struct classic_cb_slot *slot, uint32_t proc_info, const uint32_t *args, const struct classic_cb_buf *bufs,
 	unsigned nbufs)
 {
-	uint32_t result = 0;
+	uint32_t result = 0, mapped[MAX_ARGS];
 	const char *why = "the run of the program has ended";
+
+	if (classic_alias_count)
+		args = record_args(slot, proc_info, args, mapped);
 
 	/* a thread of Darling's (the Sound Manager's callback thread) comes here unannounced: the gate keeps the run's frame, which call_ctx names, alive */
 	if (classic_callable_enter() != NULL) {

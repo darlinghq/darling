@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Copyright (C) 2026 Darling Developers */
 
+#import <CoreData/CoreData.h>
 #import <NotesEditor/NotesEditor.h>
 
 @implementation ICAttachmentSharingServicePickerController
@@ -60,6 +61,126 @@
 	[view release];
 	return controller;
 }
+
+- (void)dismissAutoCompleteUI
+{
+}
+
+- (NSTextView *)textView
+{
+	return nil;
+}
+
+- (id)note
+{
+	return nil;
+}
+
+- (BOOL)canStyleTextForFomatter:(id)formatter
+{
+	(void)formatter;
+	return NO;
+}
+
+- (BOOL)isShowingPasswordScreen
+{
+	return NO;
+}
+
+- (BOOL)canAddTable
+{
+	return NO;
+}
+
+- (NSResponder *)auxiliaryResponder
+{
+	return nil;
+}
+
+- (BOOL)isEditingTableCell
+{
+	return NO;
+}
+
+- (BOOL)canAddPhoto
+{
+	return NO;
+}
+
+- (NSViewController *)passwordViewController
+{
+	return nil;
+}
+
+- (BOOL)validateUserInterfaceItem:(id)item
+{
+	(void)item;
+	return NO;
+}
+
+- (BOOL)wantsNoteUndoManager
+{
+	return NO;
+}
+
+- (BOOL)canZoomIn
+{
+	return NO;
+}
+
+- (BOOL)canZoomOut
+{
+	return NO;
+}
+
+- (BOOL)canZoomReset
+{
+	return NO;
+}
+
+- (void)insertFile:(id)sender
+{
+	(void)sender;
+}
+
+- (void)insertAudioAttachment:(id)sender
+{
+	(void)sender;
+}
+
+- (void)closeStylePopoverIfNecessary
+{
+}
+
+- (BOOL)isSettingNote
+{
+	return NO;
+}
+
+- (id)invitation
+{
+	return nil;
+}
+
+- (id)searchRegexFinder
+{
+	return nil;
+}
+
+- (void)scrollToFirstSearchMatchIfNecessaryForSearchResult:(id)result
+{
+	(void)result;
+}
+
+- (void)showStyleMenu:(id)sender
+{
+	(void)sender;
+}
+
+- (void)highlightSearchMatchesForRegexFinder:(id)finder
+{
+	(void)finder;
+}
 @end
 
 @implementation ICMOverlayScrollView
@@ -72,6 +193,9 @@
 @end
 
 @implementation ICMovieController
++ (void)pauseIfPlaying
+{
+}
 @end
 
 @implementation ICNoteBaseUserActivityState
@@ -81,9 +205,38 @@
 @end
 
 @implementation ICPaperCommonUtilities
++ (BOOL)shouldResumeLastQuickNote
+{
+	return NO;
+}
 @end
 
-@implementation ICSharedWithYouController
+@implementation ICSharedWithYouController {
+	NSManagedObjectContext *_managedObjectContext;
+}
+
++ (instancetype)sharedController
+{
+	static id instance;
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{
+		instance = [[self alloc] init];
+	});
+	return instance;
+}
+
+- (void)setManagedObjectContext:(NSManagedObjectContext *)managedObjectContext
+{
+	NSManagedObjectContext *previous = _managedObjectContext;
+	_managedObjectContext = [managedObjectContext retain];
+	[previous release];
+}
+
+- (void)dealloc
+{
+	[_managedObjectContext release];
+	[super dealloc];
+}
 @end
 
 @implementation ICTK2MacTextView

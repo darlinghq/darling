@@ -22,6 +22,9 @@
 
 #include <ApplicationServices/ApplicationServices.h>
 
+#ifndef __LP64__
+#include <HIToolbox/Dialogs.h>
+#endif
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -40,6 +43,61 @@ OSStatus PMSessionEndPage(PMPrintSession printSession);
 typedef void (*PMSheetDoneProcPtr)(PMPrintSession printSession, WindowRef documentWindow, Boolean accepted);
 typedef PMSheetDoneProcPtr PMSheetDoneUPP;
 OSStatus PMSessionUseSheets(PMPrintSession printSession, WindowRef documentWindow, PMSheetDoneUPP sheetDoneProc);
+
+
+typedef struct OpaquePMDialog *PMDialog;
+typedef void (*PMItemProcPtr)(DialogRef theDialog, short item);
+typedef void (*PMPrintDialogInitProcPtr)(PMPrintSettings printSettings, PMDialog *theDialog);
+typedef void (*PMPageSetupDialogInitProcPtr)(PMPageFormat pageFormat, PMDialog *theDialog);
+typedef PMItemProcPtr PMItemUPP;
+typedef PMPrintDialogInitProcPtr PMPrintDialogInitUPP;
+typedef PMPageSetupDialogInitProcPtr PMPageSetupDialogInitUPP;
+
+PMSheetDoneUPP NewPMSheetDoneUPP(PMSheetDoneProcPtr userRoutine);
+PMItemUPP NewPMItemUPP(PMItemProcPtr userRoutine);
+PMPrintDialogInitUPP NewPMPrintDialogInitUPP(PMPrintDialogInitProcPtr userRoutine);
+PMPageSetupDialogInitUPP NewPMPageSetupDialogInitUPP(PMPageSetupDialogInitProcPtr userRoutine);
+void DisposePMSheetDoneUPP(PMSheetDoneUPP userUPP);
+void DisposePMItemUPP(PMItemUPP userUPP);
+void DisposePMPrintDialogInitUPP(PMPrintDialogInitUPP userUPP);
+void DisposePMPageSetupDialogInitUPP(PMPageSetupDialogInitUPP userUPP);
+void InvokePMSheetDoneUPP(PMPrintSession printSession, WindowRef documentWindow, Boolean accepted, PMSheetDoneUPP userUPP);
+void InvokePMItemUPP(DialogRef theDialog, short item, PMItemUPP userUPP);
+void InvokePMPrintDialogInitUPP(PMPrintSettings printSettings, PMDialog *theDialog, PMPrintDialogInitUPP userUPP);
+void InvokePMPageSetupDialogInitUPP(PMPageFormat pageFormat, PMDialog *theDialog, PMPageSetupDialogInitUPP userUPP);
+
+OSStatus PMSessionBeginCGDocument(PMPrintSession printSession, PMPrintSettings printSettings, PMPageFormat pageFormat);
+
+OSStatus PMSessionEnablePrinterPresets(PMPrintSession session, CFStringRef graphicsType);
+OSStatus PMSessionDisablePrinterPresets(PMPrintSession session);
+OSStatus PMSessionPrintDialogMain(PMPrintSession printSession, PMPrintSettings printSettings,
+		PMPageFormat constPageFormat, Boolean *accepted, PMPrintDialogInitUPP myInitProc);
+OSStatus PMSessionPageSetupDialogMain(PMPrintSession printSession, PMPageFormat pageFormat,
+		Boolean *accepted, PMPageSetupDialogInitUPP myInitProc);
+
+OSStatus PMSessionPageSetupDialogInit(PMPrintSession printSession, PMPageFormat pageFormat, PMDialog *newDialog);
+OSStatus PMSessionPrintDialogInit(PMPrintSession printSession, PMPrintSettings printSettings, PMPageFormat constPageFormat, PMDialog *newDialog);
+OSStatus PMBeginDocument(PMPrintSettings printSettings, PMPageFormat pageFormat, PMPrintContext *printContext);
+OSStatus PMEndDocument(PMPrintContext printContext);
+OSStatus PMBeginPage(PMPrintContext printContext, const PMRect *pageFrame);
+OSStatus PMEndPage(PMPrintContext printContext);
+OSStatus PMPrintDialogInitWithPageFormat(PMPrintSettings printSettings, PMPageFormat constPageFormat, PMDialog *newDialog);
+OSStatus PMPrintDialogMain(PMPrintSettings printSettings, PMPageFormat constPageFormat, Boolean *accepted, PMPrintDialogInitUPP myInitProc);
+OSStatus PMPageSetupDialogMain(PMPageFormat pageFormat, Boolean *accepted, PMPageSetupDialogInitUPP myInitProc);
+OSStatus PMGetDialogPtr(PMDialog pmDialog, DialogRef *theDialog);
+OSStatus PMGetModalFilterProc(PMDialog pmDialog, ModalFilterUPP *filterProc);
+OSStatus PMSetModalFilterProc(PMDialog pmDialog, ModalFilterUPP filterProc);
+OSStatus PMGetItemProc(PMDialog pmDialog, PMItemUPP *itemProc);
+OSStatus PMSetItemProc(PMDialog pmDialog, PMItemUPP itemProc);
+OSStatus PMGetDialogAccepted(PMDialog pmDialog, Boolean *process);
+OSStatus PMSetDialogAccepted(PMDialog pmDialog, Boolean process);
+OSStatus PMGetDialogDone(PMDialog pmDialog, Boolean *done);
+OSStatus PMSetDialogDone(PMDialog pmDialog, Boolean done);
+
+OSStatus PMPageSetupDialog(PMPageFormat pageFormat, Boolean *accepted);
+OSStatus PMPrintDialog(PMPrintSettings printSettings, PMPageFormat constPageFormat, Boolean *accepted);
+OSStatus PMPageSetupDialogInit(PMPageFormat pageFormat, PMDialog *newDialog);
+OSStatus PMPrintDialogInit(PMPrintSettings printSettings, PMDialog *newDialog);
 
 OSStatus PMSessionPageSetupDialog(PMPrintSession printSession, PMPageFormat pageFormat, Boolean* accepted);
 OSStatus PMSessionPrintDialog(PMPrintSession printSession, PMPrintSettings printSettings, PMPageFormat constPageFormat, Boolean* accepted);

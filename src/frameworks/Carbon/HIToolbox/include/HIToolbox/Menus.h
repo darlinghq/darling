@@ -25,6 +25,8 @@
 #include <CoreServices/CoreServices.h>
 #if !__LP64__
 #include <QD/QD.h>
+#include <AE/AEDataModel.h>
+#include <CarbonCore/Collections.h>
 #endif
 
 #ifdef __cplusplus
@@ -208,6 +210,7 @@ void CalcMenuSize(MenuRef theMenu);
 OSStatus SetMenuTitleWithCFString(MenuRef inMenu, CFStringRef inString);
 OSStatus CopyMenuTitleAsCFString(MenuRef inMenu, CFStringRef* outString);
 OSStatus SetMenuTitleIcon(MenuRef inMenu, UInt32 inType, void* inIcon);
+OSStatus GetMenuTitleIcon(MenuRef inMenu, UInt32* outType, void** outIcon);
 OSStatus SetApplicationDockTileMenu(MenuRef inMenu);
 MenuRef GetApplicationDockTileMenu(void);
 Boolean IsShowContextualMenuClick(const struct EventRecord* event);
@@ -435,6 +438,129 @@ typedef MenuDefSpec* MenuDefSpecPtr;
 OSStatus SetMenuDefinition(MenuRef menu, const MenuDefSpec* defSpec);
 OSStatus GetMenuDefinition(MenuRef menu, MenuDefSpecPtr outDefSpec);
 OSStatus RegisterMenuDefinition(SInt16 inResID, MenuDefSpecPtr inDefSpec);
+#endif
+
+enum { kMenuItemPropertyPersistent = 0x00000001 };
+
+#if !__LP64__
+typedef UInt32 MenuItemID;
+typedef UInt64 MenuItemDataFlags;
+
+enum {
+	kMenuItemDataText = 1 << 0,
+	kMenuItemDataMark = 1 << 1,
+	kMenuItemDataCmdKey = 1 << 2,
+	kMenuItemDataCmdKeyGlyph = 1 << 3,
+	kMenuItemDataCmdKeyModifiers = 1 << 4,
+	kMenuItemDataStyle = 1 << 5,
+	kMenuItemDataEnabled = 1 << 6,
+	kMenuItemDataIconEnabled = 1 << 7,
+	kMenuItemDataIconID = 1 << 8,
+	kMenuItemDataIconHandle = 1 << 9,
+	kMenuItemDataCommandID = 1 << 10,
+	kMenuItemDataTextEncoding = 1 << 11,
+	kMenuItemDataSubmenuID = 1 << 12,
+	kMenuItemDataSubmenuHandle = 1 << 13,
+	kMenuItemDataFontID = 1 << 14,
+	kMenuItemDataRefcon = 1 << 15,
+	kMenuItemDataAttributes = 1 << 16,
+	kMenuItemDataCFString = 1 << 17,
+	kMenuItemDataProperties = 1 << 18,
+	kMenuItemDataIndent = 1 << 19,
+	kMenuItemDataCmdVirtualKey = 1 << 20,
+	kMenuItemDataAllDataVersionOne = 0x000FFFFF,
+	kMenuItemDataAllDataVersionTwo = kMenuItemDataAllDataVersionOne | kMenuItemDataCmdVirtualKey
+};
+
+#pragma pack(push, 2)
+typedef struct MenuItemDataRec {
+	MenuItemDataFlags whichData;
+	StringPtr text;
+	UniChar mark, cmdKey;
+	UInt32 cmdKeyGlyph, cmdKeyModifiers;
+	Style style;
+	Boolean enabled, iconEnabled;
+	UInt8 filler1;
+	SInt32 iconID;
+	UInt32 iconType;
+	Handle iconHandle;
+	MenuCommand cmdID;
+	TextEncoding encoding;
+	MenuID submenuID;
+	MenuRef submenuHandle;
+	SInt32 fontID;
+	UInt32 refcon;
+	OptionBits attr;
+	CFStringRef cfText;
+	Collection properties;
+	UInt32 indent;
+	UInt16 cmdVirtualKey;
+} MenuItemDataRec;
+typedef MenuItemDataRec* MenuItemDataPtr;
+#pragma pack(pop)
+
+#define kContextualMenuTypeID CFUUIDGetConstantUUIDWithBytes(NULL, 0x2F, 0x65, 0x22, 0xE9, 0x3E, 0x66, 0x11, 0xD5, 0x80, 0xA7, 0x00, 0x30, 0x65, 0xB3, 0x00, 0xBC)
+#define kContextualMenuInterfaceID CFUUIDGetConstantUUIDWithBytes(NULL, 0x32, 0x99, 0x7B, 0x62, 0x3E, 0x66, 0x11, 0xD5, 0xBE, 0xAB, 0x00, 0x30, 0x65, 0xB3, 0x00, 0xBC)
+
+typedef struct ContextualMenuInterfaceStruct {
+	void* _reserved;
+	SInt32 (*QueryInterface)(void* thisPointer, CFUUIDBytes iid, void** ppv);
+	UInt32 (*AddRef)(void* thisPointer);
+	UInt32 (*Release)(void* thisPointer);
+	OSStatus (*ExamineContext)(void* thisInstance, const AEDesc* inContext, AEDescList* outCommandPairs);
+	OSStatus (*HandleSelection)(void* thisInstance, AEDesc* inContext, SInt32 inCommandID);
+	void (*PostMenuCleanup)(void* thisInstance);
+} ContextualMenuInterfaceStruct;
+
+OSStatus ScrollMenuImage(MenuRef inMenu, const Rect* inScrollRect, int inHScroll, int inVScroll, CGContextRef inContext);
+void SetMenuFlashCount(short count);
+OSStatus CopyMenuItemData(MenuRef inMenu, MenuItemID inItem, Boolean inIsCommandID, MenuItemDataPtr ioData);
+OSStatus SetMenuItemData(MenuRef inMenu, MenuItemID inItem, Boolean inIsCommandID, const MenuItemDataRec* inData);
+OSStatus CMPluginExamineContext(void* thisInstance, const AEDesc* inContext, AEDescList* outCommandPairs);
+OSStatus CMPluginHandleSelection(void* thisInstance, AEDesc* inContext, SInt32 inCommandID);
+void CMPluginPostMenuCleanup(void* thisInstance);
+
+typedef Handle MenuBarHandle;
+MenuRef MacGetMenu(short resourceID);
+Boolean GetMenuExcludesMarkColumn(MenuRef menu);
+OSStatus SetMenuExcludesMarkColumn(MenuRef menu, Boolean excludesMark);
+OSStatus CreateCustomMenu(const MenuDefSpec* inDefSpec, MenuID inMenuID, MenuAttributes inMenuAttributes, MenuRef* outMenuRef);
+Boolean IsValidMenu(MenuRef inMenu);
+OSStatus DuplicateMenu(MenuRef inSourceMenu, MenuRef* outMenu);
+OSStatus InvalidateMenuSize(MenuRef inMenu);
+Boolean IsMenuSizeInvalid(MenuRef inMenu);
+OSStatus EraseMenuBackground(MenuRef inMenu, const Rect* inEraseRect, CGContextRef inContext);
+void MacAppendMenu(MenuRef menu, ConstStr255Param data);
+void MacInsertMenuItem(MenuRef theMenu, ConstStr255Param itemString, MenuItemIndex afterItem);
+OSStatus CopyMenuItems(MenuRef inSourceMenu, MenuItemIndex inFirstItem, ItemCount inNumItems, MenuRef inDestMenu, MenuItemIndex inInsertAfter);
+OSStatus InvalidateMenuEnabling(MenuRef inMenu);
+void MacDrawMenuBar(void);
+Boolean IsMenuBarInvalid(MenuRef rootMenu);
+OSStatus DuplicateMenuBar(MenuBarHandle inMbar, MenuBarHandle* outMbar);
+OSStatus DisposeMenuBar(MenuBarHandle inMbar);
+void MacInsertMenu(MenuRef theMenu, MenuID beforeID);
+void MacDeleteMenu(MenuID menuID);
+void MacCheckMenuItem(MenuRef theMenu, MenuItemIndex item, Boolean checked);
+void MacEnableMenuItem(MenuRef theMenu, MenuItemIndex item);
+void EnableMenuItemIcon(MenuRef theMenu, MenuItemIndex item);
+void DisableMenuItemIcon(MenuRef theMenu, MenuItemIndex item);
+Boolean IsMenuItemIconEnabled(MenuRef menu, MenuItemIndex item);
+OSStatus GetMenuItemPropertyAttributes(MenuRef menu, MenuItemIndex item, OSType propertyCreator, OSType propertyTag, UInt32* attributes);
+OSStatus ChangeMenuItemPropertyAttributes(MenuRef menu, MenuItemIndex item, OSType propertyCreator, OSType propertyTag, UInt32 attributesToSet, UInt32 attributesToClear);
+void DisableAllMenuItems(MenuRef theMenu);
+void EnableAllMenuItems(MenuRef theMenu);
+OSStatus SetMenuCommandMark(MenuRef inMenu, MenuCommand inCommandID, UniChar inMark);
+OSStatus GetMenuCommandMark(MenuRef inMenu, MenuCommand inCommandID, UniChar* outMark);
+OSStatus GetMenuCommandProperty(MenuRef inMenu, MenuCommand inCommandID, OSType inPropertyCreator, OSType inPropertyTag,
+	ByteCount inBufferSize, ByteCount* outActualSize, void* inPropertyBuffer);
+OSStatus GetMenuCommandPropertySize(MenuRef inMenu, MenuCommand inCommandID, OSType inPropertyCreator, OSType inPropertyTag, ByteCount* outSize);
+OSStatus SetMenuCommandProperty(MenuRef inMenu, MenuCommand inCommandID, OSType inPropertyCreator, OSType inPropertyTag,
+	ByteCount inPropertySize, const void* inPropertyData);
+OSStatus RemoveMenuCommandProperty(MenuRef inMenu, MenuCommand inCommandID, OSType inPropertyCreator, OSType inPropertyTag);
+Boolean IsMenuItemInvalid(MenuRef inMenu, MenuItemIndex inItem);
+OSStatus InvalidateMenuItems(MenuRef inMenu, MenuItemIndex inFirstItem, ItemCount inNumItems);
+OSStatus UpdateInvalidMenuItems(MenuRef inMenu);
+Boolean IsShowContextualMenuEvent(EventRef inEvent);
 #endif
 
 #ifdef __cplusplus

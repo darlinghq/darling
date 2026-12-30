@@ -88,7 +88,10 @@ static void bidi(const char *what, NSString *text, NSString *key, const int *ord
         NSUInteger last = [wide->manager glyphIndexForPoint: NSMakePoint(NSMaxX(is) - 0.5, 5) inTextContainer: wide->container
                              fractionOfDistanceThroughGlyph: &right];
         BOOL rightToLeft = [text characterAtIndex: glyph] >= 0x590 || (i > 0 && order[i - 1] > order[i]);
-        hits = hits && first == glyph && last == glyph && (rightToLeft ? left > 0.9 && right < 0.1 : left < 0.1 && right > 0.9);
+        // Half a point inside an edge: that part of the width the font gives the glyph.
+        CGFloat edge = 0.5 / NSWidth(is);
+        hits = hits && first == glyph && last == glyph && fabs(left - (rightToLeft ? 1 - edge : edge)) < 0.01 &&
+               fabs(right - (rightToLeft ? edge : 1 - edge)) < 0.01;
         moved += grown;
     }
     CHECK(same(width(wide), width(bare) + moved), "%s: the text is %.0f wider", what, moved);

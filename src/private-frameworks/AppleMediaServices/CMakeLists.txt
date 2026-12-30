@@ -45,14 +45,18 @@ target_compile_options(AppleMediaServices PRIVATE -fobjc-arc)
 if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
 	set(DARLING_SWIFT_STDLIB_MODULES "${DARLING_SWIFT_SOURCE_DIR}/stdlib-modules")
 	add_darling_swift_object(AppleMediaServices
-		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/swift/StoreReviewGatingController.swift"
+		SOURCES
+			"${CMAKE_CURRENT_SOURCE_DIR}/swift/StoreReviewGatingController.swift"
+			"${CMAKE_CURRENT_SOURCE_DIR}/swift/PrivateIdentifiersProvider.swift"
 		MODULE_SUBDIR AppleMediaServices
 		FLAGS -Xcc "-fmodule-map-file=${CMAKE_CURRENT_SOURCE_DIR}/swift/shims/module.modulemap"
 			-enable-library-evolution -Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols)
 	target_sources(AppleMediaServices PRIVATE ${AppleMediaServices_OBJECT})
 	set_property(TARGET AppleMediaServices APPEND_STRING PROPERTY LINK_FLAGS
 		" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET}")
-	target_link_libraries(AppleMediaServices PRIVATE "${DARLING_SWIFT_SOURCE_DIR}/libswiftCore.dylib")
+	target_link_libraries(AppleMediaServices PRIVATE
+		"${DARLING_SWIFT_SOURCE_DIR}/libswiftCore.dylib"
+		"${DARLING_SWIFT_SOURCE_DIR}/libswift_Concurrency.dylib")
 endif()
 
 # Guest regression test, run by ctest in a prefix: ctest -R AppleMediaServices

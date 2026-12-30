@@ -107,6 +107,7 @@ static const struct { const char *name; const struct cfm_library_group *group; }
 	{ "ControlsLib", &toolbox },
 	{ "WindowsLib", &toolbox },
 	{ "DragLib", &toolbox },
+	{ "ObjectSupportLib", &toolbox },
 	/* The Sound Manager calls that a program imports from SoundLib (the Sound Manager is in the toolbox group: CarbonSound) */
 	{ "SoundLib", &toolbox },
 	/* The Speech Manager, whose New<X>UPP functions the bridge serves for the toolbox group only */

@@ -21,7 +21,7 @@ int main(void)
 	return 0;
 }
 #else
-enum { kTextH = 160, kEditField = 164, kEditOpen = 166, kDefItem = 168 };
+enum { kWindowKindAt = 108, kItems = 156, kTextH = 160, kEditField = 164, kEditOpen = 166, kDefItem = 168 };
 
 static void put16(unsigned char* p, unsigned v) { p[0] = v >> 8; p[1] = v; }
 
@@ -37,6 +37,7 @@ static size_t item(unsigned char* p, int top, int left, int bottom, int right, i
 	return (14 + len + 1) & ~1;
 }
 
+static Handle itemList(DialogRef d) { return *(Handle*) ((char*) d + kItems); }
 static TEHandle textH(DialogRef d) { return *(TEHandle*) ((char*) d + kTextH); }
 static short editField(DialogRef d) { return *(short*) ((char*) d + kEditField); }
 static short defItem(DialogRef d) { return *(short*) ((char*) d + kDefItem); }
@@ -66,6 +67,11 @@ int main(void)
 	CHECK(plainDialog && editDialog);
 	if (!plainDialog || !editDialog)
 		return 1;
+
+	// items is the list that NewDialog was given, and windowKind is dialogKind
+	CHECK(itemList(plainDialog) == items1 && itemList(editDialog) == items2);
+	CHECK(*(short*) ((char*) plainDialog + kWindowKindAt) == kDialogWindowKind);
+	CHECK(GetWindowKind(GetDialogWindow(plainDialog)) == kDialogWindowKind);
 
 	// no edit text: the record is there, and a program can idle it
 	CHECK(textH(plainDialog) != NULL && *textH(plainDialog) != NULL);
