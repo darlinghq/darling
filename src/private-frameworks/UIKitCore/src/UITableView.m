@@ -42,6 +42,10 @@ static const CGFloat cellMargin = 16;
 - (void)_accessoryTapped:(UITableViewCell *)cell;
 @end
 
+@interface UIView (DarlingFitting)
+- (BOOL)_holdsConstraints;
+@end
+
 static UITableView *tableOf(UIView *view)
 {
 	for (UIView *each = [view superview]; each != nil; each = [each superview])
@@ -468,6 +472,29 @@ static UITableView *tableOf(UIView *view)
 	if (_style == UITableViewCellStyleSubtitle && _detailTextLabel != nil)
 		content += [_detailTextLabel sizeThatFits:CGSizeMake(size.width - 2 * cellMargin, 0)].height;
 	return CGSizeMake(size.width, MAX(defaultRowHeight, ceil(content) + 22));
+}
+
+/* A cell is as high as the constraints in its content view make it, plus the
+ * separator; without constraints it is its -sizeThatFits:.  Observed on macOS
+ * 26.7.3, Mac Catalyst. */
+- (CGSize)systemLayoutSizeFittingSize:(CGSize)targetSize
+          withHorizontalFittingPriority:(UILayoutPriority)horizontal
+                verticalFittingPriority:(UILayoutPriority)vertical
+{
+	if (![_contentView _holdsConstraints]) {
+		CGFloat width = [self bounds].size.width;
+		return CGSizeMake(width, [self sizeThatFits:CGSizeMake(width, 0)].height);
+	}
+	[self layoutIfNeeded];
+	CGFloat accessory = [self bounds].size.width - [_contentView bounds].size.width;
+	CGSize target = CGSizeMake(MAX(0, targetSize.width - accessory), targetSize.height);
+	CGSize size = [_contentView systemLayoutSizeFittingSize:target withHorizontalFittingPriority:horizontal
+						   verticalFittingPriority:vertical];
+	UITableView *table = tableOf(self);
+	if (table == nil || [table separatorStyle] != UITableViewCellSeparatorStyleNone)
+		size.height += 1 / [[UIScreen mainScreen] scale];
+	size.width += accessory;
+	return size;
 }
 
 - (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event
@@ -1234,7 +1261,9 @@ static BOOL delegateProvides(id delegate, SEL selector)
 			if ([delegate respondsToSelector:@selector(tableView:heightForRowAtIndexPath:)])
 				fixed = [delegate tableView:self heightForRowAtIndexPath:path];
 			if (fixed == UITableViewAutomaticDimension && _measured[path] == nil) {
-				CGFloat height = ceil([cell sizeThatFits:CGSizeMake(rect.size.width, 0)].height);
+				CGFloat height = ceil([cell systemLayoutSizeFittingSize:CGSizeMake(rect.size.width, 0)
+						     withHorizontalFittingPriority:UILayoutPriorityRequired
+							   verticalFittingPriority:UILayoutPriorityFittingSizeLevel].height);
 				if (height <= 0)
 					height = defaultRowHeight;
 				_measured[path] = @(height);

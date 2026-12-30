@@ -711,6 +711,7 @@ foreach (entry IN ITEMS
 		"methodsignature_unique|corefoundation/tests/methodsignature-unique.m||"
 		"appkit_push_button_bezel_height|cocotron/tests/appkit-push-button-bezel-height.m|AppKit|DISPLAY,ARC"
 		"coretext_font_smoothing_grey|cocotron/tests/coretext-font-smoothing-grey.c|CoreText,CoreGraphics,CoreFoundation|"
+		"coretext_frame_alignment|cocotron/tests/coretext-frame-alignment.m|CoreText,CoreGraphics|"
 		"coretext_line_bidi|cocotron/tests/coretext-line-bidi.m|CoreText|"
 		"nsstring_ascii_search|foundation/tests/nsstring-ascii-search.m|CoreFoundation|"
 		"appkit_accessibility_entry_point_names|cocotron/tests/appkit-accessibility-entry-point-names.m|AppKit|DISPLAY"
@@ -2095,7 +2096,7 @@ foreach (name IN ITEMS
 	uikit_scrolling_collectionview uikit_scrolling_indicators uikit_scrolling_scrollview uikit_scrolling_tableview uikit_split_separators uikit_subview_insets uikit_system_black_color
 	uikit_text_attachments uikit_text_drawing uikit_text_formatting_configuration uikit_text_input
 	uikit_text_styles uikit_textkit2_navigation uikit_textleft_search uikit_textleft_services
-	uikit_textleft_tokenizer uikit_super_delegates uikit_view_additive uikit_view_descendant uikit_view_hierarchy uikit_view_nil_subview
+	uikit_textleft_tokenizer uikit_super_delegates uikit_fitting_size uikit_view_additive uikit_view_descendant uikit_view_hierarchy uikit_view_nil_subview
 	uikit_views_visual uikit_window_scene)
 	if (TARGET UIKitCore AND "x86_64" IN_LIST DARLING_ARCHS)
 		add_darling_executable(${name}_x86_64 ARCHS x86_64 SOURCES ${name}.m)
