@@ -41,6 +41,8 @@
 #include <ATS/ATSUnicode.h>
 #endif
 
+#include <ATS/ATSTypes.h>
+#include <ATS/ATSLayoutTypes.h>
 typedef uint32_t ATSFontRef;
 /* A font family: the family number of the Font Manager (FMFontFamily) */
 typedef uint32_t ATSFontFamilyRef;
@@ -63,7 +65,8 @@ enum {
 	kATSInvalidFontAccess = -982,
 	kATSIterationScopeModified = -983,
 	kATSInvalidFontTableAccess = -984,
-	kATSInvalidFontContainerAccess = -985
+	kATSInvalidFontContainerAccess = -985,
+	kATSInvalidGlyphAccess = -986
 };
 
 typedef struct ATSFontNotificationInfoRef_ *ATSFontNotificationInfoRef;
@@ -118,5 +121,7 @@ OSStatus ATSFontNotificationUnsubscribe(ATSFontNotificationRef notificationRef);
 #ifdef __cplusplus
 }
 #endif
+
+#include <ATS/ATSFont.h>
 
 #endif

@@ -30,6 +30,7 @@ public struct _AssistantIntent {
     let intent: any AppIntent
     let phrases: [[PhrasePart]]
     let parameterValues: [Value]
+    let impliedValues: [Value]
 
     /// An intent, its phrases, and examples of values for its parameters.
     public init<Intent>(_ intent: Intent,
@@ -40,6 +41,32 @@ public struct _AssistantIntent {
         self.intent = intent
         self.phrases = phrases(projection).map { $0.parts }
         self.parameterValues = parameterValues(projection)
+        self.impliedValues = []
+    }
+
+    /// An intent, its phrases, parameter value examples, and implied parameter values.
+    public init<Intent>(_ intent: Intent,
+                        @PhraseBuilder<Intent> phrases: (IntentProjection<Intent>) -> [Phrase<Intent>],
+                        @ParameterValueBuilder parameterValues: (IntentProjection<Intent>) -> [Value],
+                        @ParameterValueBuilder implying: (IntentProjection<Intent>) -> [Value])
+        where Intent: AppIntent {
+        let projection = IntentProjection<Intent>()
+        self.intent = intent
+        self.phrases = phrases(projection).map { $0.parts }
+        self.parameterValues = parameterValues(projection)
+        self.impliedValues = implying(projection)
+    }
+
+    /// An intent, its phrases, and implied parameter values.
+    public init<Intent>(_ intent: Intent,
+                        @PhraseBuilder<Intent> phrases: (IntentProjection<Intent>) -> [Phrase<Intent>],
+                        @ParameterValueBuilder implying: (IntentProjection<Intent>) -> [Value])
+        where Intent: AppIntent {
+        let projection = IntentProjection<Intent>()
+        self.intent = intent
+        self.phrases = phrases(projection).map { $0.parts }
+        self.parameterValues = []
+        self.impliedValues = implying(projection)
     }
 }
 
@@ -52,8 +79,15 @@ extension _AssistantIntent {
     public final class IntentProjection<Intent> {
         init() {}
 
-        /// The key path itself.
+        /// The key path itself (partial).
+        @_disfavoredOverload
         public subscript<Value>(dynamicMember member: KeyPath<Intent, Value>) -> PartialKeyPath<Intent>
+            where Value: _IntentValue {
+            member
+        }
+
+        /// The typed key path itself.
+        public subscript<Value>(dynamicMember member: KeyPath<Intent, Value>) -> KeyPath<Intent, Value>
             where Value: _IntentValue {
             member
         }
@@ -123,6 +157,13 @@ extension _AssistantIntent {
             where Intent: AppIntent {
             self.parameter = parameter
             examples = builder()
+        }
+
+        /// An `AppEnum` value bound to a typed parameter key path.
+        public init<Intent, EnumValue>(_ value: EnumValue, for parameter: KeyPath<Intent, EnumValue>)
+            where Intent: AppIntent, EnumValue: AppEnum {
+            self.parameter = parameter
+            examples = [value.rawValue.description]
         }
     }
 

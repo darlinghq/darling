@@ -13,6 +13,27 @@ extension UIImage {
     }
 }
 
+// What an image literal makes.
+public typealias _ImageLiteralType = UIImage
+
+extension UIImage: _ExpressibleByImageLiteral {
+    private convenience init!(failableImageLiteral name: String) {
+        self.init(named: name)
+    }
+
+    @nonobjc public required convenience init(imageLiteralResourceName name: String) {
+        // A missing asset traps, as it does under Mac Catalyst on macOS 26.7.3 and 27.3.
+        self.init(failableImageLiteral: name)
+    }
+}
+
+extension UIColor {
+    public convenience init(resource: ColorResource) {
+        // Matches NSColor(resource:) and UIImage(resource:): a missing resource traps.
+        self.init(named: resource.name, in: resource.bundle, compatibleWith: nil)!
+    }
+}
+
 // What a color literal makes.
 public typealias _ColorLiteralType = UIColor
 

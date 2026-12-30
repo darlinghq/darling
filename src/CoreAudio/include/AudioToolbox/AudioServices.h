@@ -28,6 +28,8 @@ typedef void (*AudioServicesSystemSoundCompletionProc)(SystemSoundID ssID, void 
 
 enum {
     kAudioServicesUnsupportedPropertyError = 'pty?',
+    kAudioServicesSystemSoundUnspecifiedError = -1500,
+    kSystemSoundID_UserPreferredAlert = 0x1000,
 };
 
 #ifdef __cplusplus
