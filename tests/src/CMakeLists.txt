@@ -1039,6 +1039,19 @@ foreach (entry IN ITEMS
 	endforeach()
 endforeach()
 
+# Events posted through a RemoteDesktop portal, with a stand-in portal in a compositor of its own (needs sway).
+foreach (arch IN ITEMS x86_64 i386)
+	if (NOT "${arch}" IN_LIST DARLING_ARCHS OR NOT EXISTS "${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/cg-event-post-portal.m")
+		continue()
+	endif()
+	set(target cg_event_post_portal_${arch})
+	add_darling_executable(${target} ARCHS ${arch} SOURCES "${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/cg-event-post-portal.m")
+	target_link_libraries(${target} system objc Foundation Cocoa)
+	add_test(NAME ${target} COMMAND sh -c "command -v sway >/dev/null && command -v wayland-scanner >/dev/null && { [ -n \"$WLR_PROTOCOLS\" ] || pkg-config wlr-protocols; } || exit 77; exec \"$@\"" sh
+		python3 "${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/cg-event-post-portal/run.py" $<TARGET_FILE:${target}> ${DARLING_TEST_RUNNER})
+	set_tests_properties(${target} PROPERTIES TIMEOUT 600 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
+endforeach()
+
 # sys/socket.h declares sendfile() only without _POSIX_C_SOURCE. Undeclared, a 32-bit program passes its offset as an int.
 foreach (arch IN ITEMS x86_64 i386)
 	if (TARGET xnu_sendfile_no_sigpipe_${arch})
