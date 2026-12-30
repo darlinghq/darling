@@ -670,6 +670,8 @@ foreach (entry IN ITEMS
 		"appkit_workspace_application_for_content_type|cocotron/tests/appkit-workspace-application-for-content-type.m|AppKit,CoreServices,UniformTypeIdentifiers|"
 		"appkit_workspace_desktop_image|cocotron/tests/appkit-workspace-desktop-image.m|AppKit|DISPLAY"
 		"appkit_workspace_running_applications|cocotron/tests/appkit-workspace-running-applications.m|AppKit|DISPLAY"
+		"cg_screen_capture_sharing|cocotron/tests/cg-screen-capture-sharing.m|Cocoa,CoreGraphics,IOSurface|X11"
+		"cg_screen_capture_sharing_gone|cocotron/tests/cg-screen-capture-sharing-gone.m|Cocoa,CoreGraphics,IOSurface|X11"
 		"cg_screen_capture_window|cocotron/tests/cg-screen-capture-window.m|Cocoa,CoreGraphics,IOSurface|X11"
 		"cgbitmapcontext_16bit|cocotron/tests/cgbitmapcontext-16bit.m|CoreGraphics|"
 		"coredata_accessor_race|cocotron/tests/coredata-accessor-race.m|CoreData|"
@@ -971,6 +973,33 @@ foreach (entry IN ITEMS
 		endif()
 		add_test(NAME ${target} COMMAND ${runner} $<TARGET_FILE:${target}>)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
+	endforeach()
+endforeach()
+
+# Screen capture through a ScreenCast portal, with the stand-in of cocotron's coregraphics-portal-displays/run.py, whose
+# cases follow the frameworks.
+list(GET DARLING_TEST_RUNNER 0 launcher)
+foreach (entry IN ITEMS
+		"coregraphics_portal_displays|coregraphics-portal-displays.m|CoreGraphics,IOSurface|both,main,other,scaled"
+		"cg_display_stream_frame_time|cg-display-stream-frame-time.m|CoreGraphics,IOSurface|rate"
+		"cg_portal_capture_allowed|cg-portal-capture-allowed.m|Cocoa,CoreGraphics,IOSurface|main")
+	string(REPLACE "|" ";" entry "${entry}")
+	list(GET entry 0 name)
+	list(GET entry 1 source)
+	list(GET entry 2 frameworks)
+	list(GET entry 3 cases)
+	string(REPLACE "," ";" frameworks "${frameworks}")
+	string(REPLACE "," ";" cases "${cases}")
+	foreach (arch IN ITEMS x86_64 i386)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
+		set(target ${name}_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES "${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/${source}")
+		target_link_libraries(${target} system objc Foundation ${frameworks})
+		add_test(NAME ${target} COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/with-portal-stand-in.sh "${ENABLE_PIPEWIRE_CAPTURE}" ${launcher}
+			"${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/coregraphics-portal-displays/run.py" $<TARGET_FILE:${target}> ${cases})
+		set_tests_properties(${target} PROPERTIES TIMEOUT 600 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
 	endforeach()
 endforeach()
 
