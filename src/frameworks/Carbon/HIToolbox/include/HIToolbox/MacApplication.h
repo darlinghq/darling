@@ -21,6 +21,10 @@
 #define _HITOOLBOX_MACAPPLICATION_H_
 
 #include <CoreServices/CoreServices.h>
+#include <HIToolbox/HIObject.h>
+#include <CarbonCore/TextCommon.h>
+#include <CoreGraphics/CoreGraphics.h>
+#include <QD/QD.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -48,6 +52,27 @@ enum {
 
 extern OSStatus SetSystemUIMode(SystemUIMode inMode, SystemUIOptions inOptions);
 extern SystemUIMode GetSystemUIMode(SystemUIOptions* outOptions);
+
+#if !__LP64__
+HIObjectRef HIApplicationGetCurrent(void);
+OSStatus SetApplicationDockTileImage(CGImageRef inImage);
+OSStatus OverlayApplicationDockTileImage(CGImageRef inImage);
+OSStatus RestoreApplicationDockTileImage(void);
+CGContextRef BeginCGContextForApplicationDockTile(void);
+void EndCGContextForApplicationDockTile(CGContextRef inContext);
+CGrafPtr BeginQDContextForApplicationDockTile(void);
+void EndQDContextForApplicationDockTile(CGrafPtr inContext);
+OSStatus CreateCGImageFromPixMaps(PixMapHandle inImage, PixMapHandle inMask, CGImageRef* outImage);
+ScriptCode GetApplicationScript(void);
+#define kHIAboutBoxNameKey CFSTR("HIAboutBoxName")
+#define kHIAboutBoxVersionKey CFSTR("HIAboutBoxVersion")
+#define kHIAboutBoxCopyrightKey CFSTR("HIAboutBoxCopyright")
+#define kHIAboutBoxDescriptionKey CFSTR("HIAboutBoxDescription")
+#define kHIAboutBoxStringFileKey CFSTR("HIAboutBoxStringFile")
+
+OSStatus HIAboutBox(CFDictionaryRef inOptions);
+OSStatus HISearchWindowShow(CFStringRef inSearchString, OptionBits inFlags);
+#endif
 
 #ifdef __cplusplus
 }

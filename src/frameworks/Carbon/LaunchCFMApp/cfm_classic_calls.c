@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "cfm_bridge.h"
+#include "cfm_records.h"
 #include "cfm_toolbox.h"
 #include "cfm_upp.h"
 #include "classic_be.h"
@@ -172,7 +173,10 @@ static const char *c_form(const struct cfm_bridge_env *env, const uint32_t *args
 	a[index] = pascal_text(env, args[index]);
 	if (args[index] != 0 && a[index] == 0)
 		return refusal(name, "no guest memory for the string");
-	if (!tbe_carbon((void *)env, name, a, &r3))
+	/* the routine that keeps a window's record in the program's storage (cfm_records.h) */
+	if (env->call != NULL && cfm_records_routine(name) != NULL)
+		r3 = env->call(env->ctx, (uint32_t)(uintptr_t)cfm_records_routine(name), a);
+	else if (!tbe_carbon((void *)env, name, a, &r3))
 		return refusal(name, "the Carbon routine cannot be found");
 	*result = r3;
 	return NULL;
@@ -462,7 +466,12 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_window_list)
 	NEED_CLASSIC("LMGetWindowList");
 
 	(void)args;
-	return classic_tb_window_list(tb, &ce, result);
+	m = classic_tb_window_list(tb, &ce, result);
+	if (m == NULL) {
+		*result = cfm_records_guest(*result);  /* the global too names a window by the program's storage */
+		classic_tb_note_window_list(tb, *result);
+	}
+	return m;
 }
 
 /* LMGetTicks, LMGetMBarHeight and LMGetMainDevice: the low-memory globals Ticks, MBarHeight and MainDevice as Carbon's functions of the same
@@ -552,7 +561,7 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_lm_set_sys_evt_mask)
    Toolbox Essentials, "Event Manager"): the null, mouse, key and disk events, not the update, activate or high-level ones. The
    queue is the application's, whichever thread asks (a Time Manager task polls it from a thread of its own), which is what HIToolbox's
    _HIClassicOSEvent does; GetNextEvent and EventAvail would look at the calling thread's own queue. */
-enum { OS_EVENT_MASK = 0x00BF };
+enum { OS_EVENT_MASK = 0x70BF };  /* with app1Evt to app3Evt */
 
 static const char *os_event(const struct cfm_bridge_env *env, const uint32_t args[CFM_BRIDGE_ARGS], uint32_t *result, const char *routine, uint32_t remove)
 {

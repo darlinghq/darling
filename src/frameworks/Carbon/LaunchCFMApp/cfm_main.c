@@ -178,6 +178,9 @@ int cfm_main(int argc, char **argv, const struct cfm_host *host, FILE *err)
 	   the classic back end's kind check, which also gets the documents named after the file. A PEF container, CFM-68K ones included, stays
 	   here, and its documents reach the program through the bridge routines of cfm_app_files.c. */
 	if (!loaded || !is_pef(&file)) {
+		/* PowerPC code that a 68k program loads is code of a classic program */
+		if (host->set_classic_program != NULL)
+			host->set_classic_program(host->ctx, 1);
 		status = classic_launch(path, loaded ? &file : NULL, host, cfm_app_files_current(), err, &ppc);
 		if (status != CLASSIC_LAUNCH_NOT_CLASSIC) {
 			/* the classic back end ends with this status when it could not prepare the program or had to stop it */
@@ -225,8 +228,13 @@ int cfm_main(int argc, char **argv, const struct cfm_host *host, FILE *err)
 	}
 	/* before the imports are bound: the heap decides what the program's Memory Manager routines are */
 	set_partition(&container, host, path);
+	if (host->set_classic_program != NULL)
+		host->set_classic_program(host->ctx, !imports_carbonlib(&container));
 	if (cfm_prepare(container.data, container.length, host, &fragment, &e) != CFM_OK)
 		return fail_error(err, path, &e);
+	/* the import libraries of the program's files are initialized before the program (their termination routines run after its) */
+	if (program_table != NULL && cfm_fragments_run_inits(program_table, 1) != CFM_FRAG_OK)
+		return fail(err, path, "the initialization routine of a library of the program failed");
 	if (!host->map(host->ctx, CFM_PAGE_SIZE, &block, &block_address))
 		return fail(err, path, "cannot map memory for the fragment initialization block");
 	base = strrchr(path, '/');

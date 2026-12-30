@@ -44,6 +44,7 @@
 #include "HIAdoptedDialog.h"
 #include <HIToolbox/Dialogs.h>
 #include <HIToolbox/TextEdit.h>
+#include <HIToolbox/TSMTE.h>
 #include <HIToolbox/CarbonEvents.h>
 #include <HIToolbox/Controls.h>
 #include <HIToolbox/ControlDefinitions.h>
@@ -91,6 +92,23 @@ void InvokeUserItemUPP(DialogRef theDialog, DialogItemIndex itemNo, UserItemUPP 
 }
 
 #ifndef __LP64__
+// the size of an 'ICON'
+enum { kIconSize = 128 };
+
+ModalFilterYDUPP NewModalFilterYDUPP(ModalFilterYDProcPtr userRoutine)
+{
+	return userRoutine;
+}
+
+void DisposeModalFilterYDUPP(ModalFilterYDUPP userUPP)
+{
+}
+
+Boolean InvokeModalFilterYDUPP(DialogRef theDialog, EventRecord* theEvent, short* itemHit, void* yourDataPtr, ModalFilterYDUPP userUPP)
+{
+	return userUPP ? _MixedModeCallableProc(userUPP)(theDialog, theEvent, itemHit, yourDataPtr) : false;
+}
+
 // QuickDraw calls that the public QuickDraw header of this tree does not declare
 void GetPort(GrafPtr* port);
 void SetPort(GrafPtr port);
@@ -115,6 +133,7 @@ typedef struct DialogItem
 	DialogItemType type;	// with itemDisable
 	Rect bounds;
 	Handle text;			// static and edit text
+	Handle image;			// picture or icon handle supplied directly
 	ControlRef control;		// buttons, check boxes, radio buttons and 'CNTL' controls
 	ControlRef data;		// the other items: the control that holds the item's data (it does not draw)
 	SInt16 selStart, selEnd;	// edit text: the selection when the record is not over the item
@@ -147,6 +166,8 @@ typedef struct Dialog
 	SInt16 font;
 	EventHandlerRef handler;
 	TEHandle te;					// the record that edits the edit text; made with the dialog, covers the window when there is none
+	TSMDocumentID tsmDocument;
+	TSMTERecHandle tsmteRecord;
 	int teItem;						// the item the record is over, or -1
 	Handle ownedItems;				// the list of items NewDialog() was given: the dialog owns it
 	SInt16 alertIcon;				// the icon drawn in the corner of a standard alert, or -1
@@ -253,7 +274,7 @@ static DialogItem* itemOfHandle(Handle h, Dialog** owner)
 			continue;	// its handles are the program's and can have changed since the record was read
 		for (int i = 0; i < d->count; i++)
 		{
-			if (d->items[i].text == h || (Handle) d->items[i].control == h || (Handle) d->items[i].data == h)
+			if (d->items[i].text == h || d->items[i].image == h || (Handle) d->items[i].control == h || (Handle) d->items[i].data == h)
 			{
 				if (owner)
 					*owner = d;
@@ -795,7 +816,7 @@ static bool hasColorIcon(SInt16 id)
 static void drawIcon(CGContextRef ctx, const DialogItem* item)
 {
 	// a color icon is plotted with QuickDraw instead
-	if (hasColorIcon(item->resourceID))
+	if (item->image || hasColorIcon(item->resourceID))
 		return;
 
 	Size size;
@@ -880,8 +901,8 @@ static bool drawItems(Dialog* d, int only)
 			continue;
 		if (kindOf(item) == picItem)
 		{
-			Handle checked = _HINewClassicResourceHandle('PICT', item->resourceID);   // unpacked by the classic program's check-load routine
-			Handle picture = checked ? checked : (Handle) GetPicture(item->resourceID);
+			Handle checked = item->image ? NULL : _HINewClassicResourceHandle('PICT', item->resourceID);
+			Handle picture = item->image ? item->image : checked ? checked : (Handle) GetPicture(item->resourceID);
 
 			ClipRect(&item->bounds);
 			if (picture)
@@ -890,14 +911,17 @@ static bool drawItems(Dialog* d, int only)
 			if (checked)
 				DisposeHandle(checked);
 		}
-		else if (kindOf(item) == iconItem && hasColorIcon(item->resourceID))
+		else if (kindOf(item) == iconItem && (item->image || hasColorIcon(item->resourceID)))
 		{
-			CIconHandle icon = GetCIcon(item->resourceID);
+			CIconHandle icon = item->image ? (CIconHandle) item->image : GetCIcon(item->resourceID);
 
-			if (icon)
+			if (item->image && GetHandleSize(item->image) == kIconSize)
+				PlotIcon(&item->bounds, item->image);
+			else if (icon)
 			{
 				PlotCIcon(&item->bounds, icon);
-				DisposeCIcon(icon);
+				if (!item->image)
+					DisposeCIcon(icon);
 			}
 		}
 		else if (kindOf(item) == userItem && item->proc)
@@ -1571,12 +1595,30 @@ Boolean DialogSelect(const EventRecord* theEvent, DialogRef* theDialog, DialogIt
 
 #pragma mark Making dialogs
 
+static void disposeItemData(DialogItem* item)
+{
+	if (item->text)
+		_RecordDisposeMMHandle(item->text);
+}
+
+// The picture or icon the program inserted stays its own, unless it asks for it to be disposed of with the item
+static void disposeItemImage(DialogItem* item)
+{
+	if (!item->image)
+		return;
+	if (HomeResFile(item->image) >= 0)
+		ReleaseResource(item->image);
+	else if (kindOf(item) == iconItem && GetHandleSize(item->image) != kIconSize)
+		DisposeCIcon((CIconHandle) item->image);
+	else
+		DisposeHandle(item->image);
+}
+
 static void disposeItems(Dialog* d)
 {
 	for (int i = 0; i < d->count; i++)
 	{
-		if (d->items[i].text)
-			_RecordDisposeMMHandle(d->items[i].text);
+		disposeItemData(&d->items[i]);
 		if (d->items[i].string)
 			CFRelease(d->items[i].string);
 	}
@@ -1855,6 +1897,8 @@ static Dialog* makeDialogOfItems(const Rect* bounds, WindowClass cls, WindowAttr
 	// Like the windows of NewWindow, the program gets the events of a dialog (WaitNextEvent) and passes them on to
 	// DialogSelect; a modal dialog is run by ModalDialog, which takes them itself
 	_HIWindowSetClassic(d->window);
+	// windowKind of the window of a dialog (Macintosh Toolbox Essentials, "The Window Record")
+	SetWindowKind(d->window, kDialogWindowKind);
 #endif
 	if (title && title[0])
 	{
@@ -1999,6 +2043,42 @@ DialogRef GetDialogFromWindow(WindowRef window)
 	return dialogOf((DialogRef) window) ? (DialogRef) window : NULL;
 }
 
+Boolean IsTSMTEDialog(DialogRef dialog)
+{
+	// GUESS: the TSMTE record identifies the dialog before its text service document is active.
+	return GetTSMTEDialogTSMTERecHandle(dialog) != NULL;
+}
+
+TSMDocumentID GetTSMTEDialogDocumentID(DialogRef dialog)
+{
+	const Dialog* d = dialogOf(dialog);
+
+	return d ? d->tsmDocument : NULL;
+}
+
+TSMTERecHandle GetTSMTEDialogTSMTERecHandle(DialogRef dialog)
+{
+	const Dialog* d = dialogOf(dialog);
+
+	return d ? d->tsmteRecord : NULL;
+}
+
+void SetTSMTEDialogDocumentID(DialogRef dialog, TSMDocumentID documentID)
+{
+	Dialog* d = dialogOf(dialog);
+
+	if (d)
+		d->tsmDocument = documentID;
+}
+
+void SetTSMTEDialogTSMTERecHandle(DialogRef dialog, TSMTERecHandle tsmteRecHandle)
+{
+	Dialog* d = dialogOf(dialog);
+
+	if (d)
+		d->tsmteRecord = tsmteRecHandle;
+}
+
 #pragma mark Items
 
 uint8_t _HIDialogsAdopt(void* darlingWindow, const struct _HIAdoptedItem* items, int count, void* textH, int16_t editField, int16_t aDefItem)
@@ -2126,7 +2206,7 @@ void GetDialogItem(DialogRef theDialog, DialogItemIndex itemNo, DialogItemType* 
 	if (itemType)
 		*itemType = it ? it->type : 0;
 	if (item)
-		*item = !it ? NULL : it->control ? (Handle) it->control : kindOf(it) == userItem ? (Handle) it->proc : it->text;
+		*item = !it ? NULL : it->control ? (Handle) it->control : kindOf(it) == userItem ? (Handle) it->proc : it->image ? it->image : it->text;
 	if (box)
 	{
 		if (it)
@@ -2148,11 +2228,183 @@ void SetDialogItem(DialogRef theDialog, DialogItemIndex itemNo, DialogItemType i
 		it->type = itemType;
 	if (kindOf(it) == userItem)
 		it->proc = (UserItemUPP) item;
+	else if (it->image && item)
+		it->image = item;
 	if (box)
 	{
 		it->bounds = *box;
 		setItemControlBounds(it);
 	}
+}
+
+static OSStatus prepareInsertedItem(Dialog* d, DialogItem* item, Handle handle)
+{
+	OSStatus status;
+
+	switch (kindOf(item))
+	{
+		case kButtonDialogItem:
+		case kCheckBoxDialogItem:
+		case kRadioButtonDialogItem:
+		case kResourceControlDialogItem:
+			if (!_HIControlIsInWindow(handle, d->window) || (ControlRef) handle == HIViewGetRoot(d->window))
+				return errItemNotControl;
+			item->control = (ControlRef) handle;
+			return noErr;
+		case statText:
+		case editText:
+			// (static text may be without a handle)
+			if (!handle && kindOf(item) == editText)
+				return paramErr;
+			item->text = handle;
+			if (kindOf(item) == statText)
+				status = CreateStaticTextControl(d->window, &item->bounds, NULL, NULL, &item->data);
+			else
+				status = CreateEditTextControl(d->window, &item->bounds, NULL, false, false, NULL, &item->data);
+			if (status == noErr)
+				_HIControlSetTextOwner(item->data, &kItemTextOwner, d);
+			break;
+		case userItem:
+			item->proc = (UserItemUPP) handle;
+			status = CreateUserPaneControl(d->window, &item->bounds, 0, &item->data);
+			break;
+		case picItem:
+			if (!handle)
+				return paramErr;
+			item->image = handle;
+			status = CreatePictureControl(d->window, &item->bounds,
+				&(ControlButtonContentInfo) { kControlContentPictHandle, { .picture = handle } }, true, &item->data);
+			break;
+		case iconItem:
+			// an 'ICON' (128 bytes) or a color icon
+			if (!handle)
+				return paramErr;
+			item->image = handle;
+			status = CreateIconControl(d->window, &item->bounds,
+				&(ControlButtonContentInfo) { kControlContentCIconHandle, { .cIconHandle = handle } }, true, &item->data);
+			break;
+		default:
+			return paramErr;
+	}
+	if (status == noErr)
+		status = HIViewSetDrawingEnabled(item->data, false);
+	if (status != noErr && item->data)
+		DisposeControl(item->data);
+	return status;
+}
+
+OSStatus InsertDialogItem(DialogRef theDialog, DialogItemIndex afterItem, DialogItemType itemType, Handle itemHandle, const Rect* box)
+{
+	Dialog* d = dialogOf(theDialog);
+
+	if (!d || !box || afterItem < 0)
+		return paramErr;
+	if (afterItem > d->count)
+		afterItem = d->count;
+	// Adopted dialogs use an item list maintained by the classic environment.
+	if (d->adopted)
+		return unimpErr;
+	if (d->count == INT16_MAX)
+		return memFullErr;
+
+	DialogItem item = { .type = itemType, .bounds = *box };
+
+	// (a picture or icon can be shown by several items)
+	if (kindOf(&item) != kUserDialogItem && kindOf(&item) != picItem && kindOf(&item) != iconItem &&
+	    itemOfHandle(itemHandle, NULL))
+		return paramErr;
+
+	DialogItem* grown = realloc(d->items, (d->count + 1) * sizeof(*grown));
+
+	if (!grown)
+		return memFullErr;
+	d->items = grown;
+
+	OSStatus status = prepareInsertedItem(d, &item, itemHandle);
+
+	if (status != noErr)
+		return status;
+	memmove(grown + afterItem + 1, grown + afterItem, (d->count - afterItem) * sizeof(*grown));
+	grown[afterItem] = item;
+	d->count++;
+	if (d->defaultItem > afterItem)
+		d->defaultItem++;
+	if (d->cancelItem > afterItem)
+		d->cancelItem++;
+	if (d->focus >= afterItem)
+		d->focus++;
+	if (d->teItem >= afterItem)
+		d->teItem++;
+	syncRecordFields(d);
+	if (IsWindowVisible(d->window))
+		InvalWindowRect(d->window, box);
+	if (item.control)
+		SetControlBounds(item.control, box);
+	return noErr;
+}
+
+static int indexAfterRemoval(int index, int first, int count, int missing)
+{
+	if (index < first)
+		return index;
+	return index < first + count ? missing : index - count;
+}
+
+OSStatus RemoveDialogItems(DialogRef theDialog, DialogItemIndex itemNo, DialogItemIndex amountToRemove, Boolean disposeItemDataFlag)
+{
+	Dialog* d = dialogOf(theDialog);
+
+	// QUIRK: a first item past the end removes nothing without an error; an amount past the end removes the rest. Not
+	// documented. Evidence: black-box observation on Mac OS X 10.14.4 i386 (tier 2). Test: tests/src/carbon_cb_dialogs.c
+	if (!d || itemNo < 1 || amountToRemove <= 0)
+		return paramErr;
+	if (itemNo > d->count)
+		return noErr;
+	if (d->adopted)
+		return unimpErr;
+	if (amountToRemove > d->count - itemNo + 1)
+		amountToRemove = d->count - itemNo + 1;
+
+	int first = itemNo - 1;
+	int tail = first + amountToRemove;
+	size_t bytes = amountToRemove * sizeof(*d->items);
+	DialogItem* removed = malloc(bytes);
+
+	if (!removed)
+		return memFullErr;
+	saveTE(d);
+	memcpy(removed, d->items + first, bytes);
+	memmove(d->items + first, d->items + tail, (d->count - tail) * sizeof(*d->items));
+	d->count -= amountToRemove;
+	d->defaultItem = indexAfterRemoval(d->defaultItem, itemNo, amountToRemove, 0);
+	d->cancelItem = indexAfterRemoval(d->cancelItem, itemNo, amountToRemove, 0);
+	d->focus = indexAfterRemoval(d->focus, first, amountToRemove, -1);
+	d->teItem = indexAfterRemoval(d->teItem, first, amountToRemove, -1);
+	syncRecordFields(d);
+	markDefaultButton(d);
+	if (IsWindowVisible(d->window))
+		InvalWindowRect(d->window, &(Rect) { -32768, -32768, 32767, 32767 });
+	for (int i = 0; i < amountToRemove; i++)
+	{
+		if (removed[i].data)
+			DisposeControl(removed[i].data);
+		if (removed[i].control)
+		{
+			if (disposeItemDataFlag)
+				DisposeControl(removed[i].control);
+			else
+				HideControl(removed[i].control);
+		}
+		if (disposeItemDataFlag)
+		{
+			disposeItemData(&removed[i]);
+			disposeItemImage(&removed[i]);
+		}
+		if (removed[i].string)
+			CFRelease(removed[i].string);
+	}
+	free(removed);
+	return noErr;
 }
 
 void GetDialogItemText(Handle item, Str255 text)
@@ -2170,7 +2422,7 @@ void GetDialogItemText(Handle item, Str255 text)
 		GetControlTitle(it->control, text);
 		return;
 	}
-	if (it && (Handle) it->data == item)
+	if (it && ((Handle) it->data == item || it->image == item))
 		item = it->text;	// NULL for an item without text
 	if (item && *item)
 	{
@@ -2196,7 +2448,7 @@ void SetDialogItemText(Handle item, ConstStr255Param text)
 		SetControlTitle(it->control, text);
 		return;
 	}
-	if (!item)
+	if (!item || (it && it->image == item))
 		return;
 	if (it && d && (it->text == item || (Handle) it->data == item))
 	{
@@ -2446,7 +2698,10 @@ static DialogRef newDialog(const Rect* boundsRect, ConstStr255Param title, Boole
 	free(copy);
 	// The list is the dialog's from now on (macOS disposes of it with the dialog, and the program must not)
 	if (d)
+	{
 		d->ownedItems = items;
+		syncRecordFields(d);
+	}
 	return d ? refOf(d) : NULL;
 }
 
@@ -2577,8 +2832,7 @@ void ShortenDITL(DialogRef theDialog, DialogItemIndex numberItems)
 			DisposeControl(item->control);
 		if (item->data)
 			DisposeControl(item->data);
-		if (item->text)
-			_RecordDisposeMMHandle(item->text);
+		disposeItemData(item);
 		if (item->string)
 			CFRelease(item->string);
 	}
@@ -3094,45 +3348,65 @@ OSStatus CreateStandardAlert(AlertType alertType, CFStringRef error, CFStringRef
 	return status;
 }
 
-static void sendSheetCommand(EventTargetRef target, UInt32 commandID, OptionBits options)
+static OSStatus sendSheetCommand(EventTargetRef target, UInt32 commandID, OptionBits options)
 {
 	HICommand command = { 0 };
 	EventRef event;
+	OSStatus status = CreateEvent(NULL, kEventClassCommand, kEventCommandProcess, GetCurrentEventTime(), kEventAttributeNone, &event);
 
-	if (CreateEvent(NULL, kEventClassCommand, kEventCommandProcess, GetCurrentEventTime(), kEventAttributeNone, &event) != noErr)
-		return;
+	if (status != noErr)
+		return status;
 	command.commandID = commandID;
-	SetEventParameter(event, kEventParamDirectObject, typeHICommand, sizeof(command), &command);
-	SendEventToEventTargetWithOptions(event, target, options);
+	status = SetEventParameter(event, kEventParamDirectObject, typeHICommand, sizeof(command), &command);
+	if (status == noErr)
+	{
+		SendEventToEventTargetWithOptions(event, target, options);
+	}
 	ReleaseEvent(event);
+	return status;
 }
 
-// A button of a sheet closes it: the sheet's own handlers see the command, the sheet is hidden and its dialog disposed
-// of, and the command goes to the target the program gave. This runs from the event loop, after the button's tracking.
+OSStatus CloseStandardSheet(DialogRef inSheet, UInt32 inResultCommand)
+{
+	Dialog* d = dialogOf(inSheet);
+	WindowRef parent = NULL;
+
+	if (!d)
+		return paramErr;
+	// QUIRK: CloseStandardSheet() of a dialog that is no standard sheet returns noErr. Not documented. Evidence:
+	// black-box observation on Mac OS X 10.14.4 i386 (tier 2). Test: tests/src/carbon_cb_dialogs.c
+	if (!d->sheetHandler)
+		return noErr;
+	EventTargetRef notify = d->notifyTarget;
+
+	if (GetSheetWindowParent(d->window, &parent) == noErr)
+	{
+		OSStatus status = HideSheetWindow(d->window);
+
+		if (status != noErr)
+			return status;
+	}
+
+	DisposeDialog(inSheet);
+	return notify ? sendSheetCommand(notify, inResultCommand, 0) : noErr;
+}
+
+// Give the sheet's own handlers the button command after tracking has finished.
 static void closeSheet(EventLoopTimerRef timer, void* context)
 {
 	Dialog* d = context;
 	DialogRef dialog = refOf(d);
-	EventTargetRef notify = d->notifyTarget;
 	UInt32 commandID = d->sheetCommand;
 
 	sendSheetCommand(GetWindowEventTarget(d->window), commandID, kEventTargetDontPropagate);
 
-	// (a handler may have disposed of the dialog)
 	d = dialogOf(dialog);
-	if (!d)
-		return;
-	RemoveEventLoopTimer(d->sheetTimer);
-	d->sheetTimer = NULL;
-
-	WindowRef parent = NULL;
-
-	// A program that keeps the sheet from closing keeps the dialog
-	if (GetSheetWindowParent(d->window, &parent) == noErr && HideSheetWindow(d->window) != noErr)
-		return;
-	DisposeDialog(dialog);
-	if (notify)
-		sendSheetCommand(notify, commandID, 0);
+	if (d)
+	{
+		RemoveEventLoopTimer(d->sheetTimer);
+		d->sheetTimer = NULL;
+		CloseStandardSheet(dialog, commandID);
+	}
 }
 
 static OSStatus sheetButtonHandler(EventHandlerCallRef call, EventRef event, void* userData)

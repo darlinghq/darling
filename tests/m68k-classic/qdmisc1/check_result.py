@@ -23,9 +23,11 @@ else:
     hexbytes = data[20:24]
     if magic != b"QDM1":
         bad.append("bad magic %r" % magic)
-    if pix != bytes([1, 0, 0, 0]):
+    # The fourth point, (-5, -5), is outside the port: GetPixel reads whatever the screen holds there (Inside Macintosh I-197: the pixel need
+    # not belong to the port), here the desktop beside the window, so only the call's return is checked
+    if pix[:3] != bytes([1, 0, 0]) or pix[3] > 1:
         bad.append("GetPixel gave %s at (15, 15) inside the painted rectangle, (30, 30), (9, 15) next to it and (-5, -5) outside the port; "
-                   "expected 1, 0, 0, 0" % list(pix))
+                   "expected 1, 0, 0 and 0 or 1" % list(pix))
     if (top, left, bottom, right) != (20, 10, 40, 30):
         bad.append("Pt2Rect of (h 10, v 40) and (h 30, v 20) is top %d left %d bottom %d right %d, not 20, 10, 40, 30" % (top, left, bottom, right))
     if hexbytes != bytes([0xFF, 0x00, 0xAA, 0x55]):

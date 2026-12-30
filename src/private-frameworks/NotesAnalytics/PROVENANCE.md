@@ -32,3 +32,8 @@ Added from the list of methods that Notes was seen to call in a guest run. The n
 |---|---|
 | `sharedController` | GUESS: one instance, made on first use |
 | `isOptedInForAnalytics` | `NO`: nothing is recorded |
+| `appDelegate`, `setAppDelegate:` | GUESS: unretained delegate property |
+| `startAppSession`, `startSessionWithReferralURL:referralApplication:` | GUESS: do nothing (no analytics recorded) |
+| `sharedReporter` (`ICNASnapshotReporter`) | GUESS: one instance, made on first use |
+| `submitMiniSnapshot` (`ICNASnapshotReporter`) | GUESS: do nothing (no analytics recorded) |
+| `initWithAnalyticsController:eventReporter:snapshotReporter:` (`ICNASnapshotBackgroundTask`) | GUESS: retains the three arguments and releases them on `dealloc` |

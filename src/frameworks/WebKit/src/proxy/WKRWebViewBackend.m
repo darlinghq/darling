@@ -26,6 +26,8 @@
 #ifdef DARLING_WEBKIT_UIKIT
 #import "WKRUIKitInput.h"
 #import "../WKStoreInternal.h"
+#import "../WKURLSchemeLoad.h"
+#import <WebKit/WKURLSchemeHandler.h>
 #import <UIKit/UIImage.h>
 #import <UIKit/UIGraphicsImageContext.h>
 #import <WebKit/WKSnapshotConfiguration.h>
@@ -186,7 +188,113 @@ typedef void (^WKRSnapshotHandler)(CGImageRef frame, double scale);
 @interface WKRWebViewBackend (Messages)
 - (BOOL)handleModernMessage:(WKRMessage *)message;
 - (void)sendConfiguration;
+#ifdef DARLING_WEBKIT_UIKIT
+- (void)_schemeTaskEnded:(uint32_t)taskID;
+#endif
 @end
+
+#ifdef DARLING_WEBKIT_UIKIT
+@interface WKWebViewConfiguration (WKRSchemes)
+- (NSArray *)_wkr_urlSchemes;
+@end
+
+// What the handler delivers to one of its tasks goes to the runner. The task refers to this object
+// weakly, so once it is released whatever the handler still sends is dropped.
+@interface WKRSchemeTaskClient : NSObject <WKURLSchemeLoadClient> {
+@public
+    uint32_t taskID;
+    uint32_t viewID;
+    WKURLSchemeTaskImpl *task;
+    id <WKURLSchemeHandler> handler;
+    WKRWebViewBackend *backend;   // not retained: it owns us
+}
+@end
+
+// Response data travels in messages of at most this size.
+#define WKR_SCHEME_DATA_CHUNK (1024u * 1024u)
+
+@implementation WKRSchemeTaskClient
+
+- (void)dealloc
+{
+    [task release];
+    [handler release];
+    [super dealloc];
+}
+
+// Handlers may answer from any thread; messages are sent from the main one.
+- (void)_onMain:(void (^)(void))block
+{
+    if ([NSThread isMainThread]) {
+        block();
+    } else {
+        dispatch_async(dispatch_get_main_queue(), block);
+    }
+}
+
+- (void)_send:(uint32_t)messageID body:(void (^)(WKRWriter *))body
+{
+    WKRChannel *channel = WKRClientCurrentChannel();
+    if (channel != NULL && backend != nil) {
+        WKRWriter w;
+        WKRChannelBeginMessage(channel, &w, viewID, 0);
+        WKRWriteU32(&w, taskID);
+        if (body) {
+            body(&w);
+        }
+        WKRChannelSend(channel, messageID, &w, MACH_PORT_NULL, 0);
+    }
+}
+
+- (void)_ended
+{
+    [backend _schemeTaskEnded:taskID];
+}
+
+- (void)didReceiveResponse:(NSURLResponse *)response
+{
+    [self _onMain:^{
+        [self _send:WKR_MSG_MODERN_SCHEME_RESPONSE body:^(WKRWriter *w) {
+            WKRWriteResponse(w, response);
+        }];
+    }];
+}
+
+- (void)didReceiveData:(NSData *)data
+{
+    NSData *copy = [[data copy] autorelease];
+    [self _onMain:^{
+        NSUInteger offset = 0, length = [copy length];
+        while (offset < length) {
+            uint32_t part = (uint32_t)MIN(length - offset, (NSUInteger)WKR_SCHEME_DATA_CHUNK);
+            [self _send:WKR_MSG_MODERN_SCHEME_DATA body:^(WKRWriter *w) {
+                WKRWriteBytes(w, (const uint8_t *)[copy bytes] + offset, part);
+            }];
+            offset += part;
+        }
+    }];
+}
+
+- (void)didFinish
+{
+    [self _onMain:^{
+        [self _send:WKR_MSG_MODERN_SCHEME_FINISH body:nil];
+        [self _ended];
+    }];
+}
+
+- (void)didFailWithError:(NSError *)error
+{
+    [self _onMain:^{
+        [self _send:WKR_MSG_MODERN_SCHEME_FAIL body:^(WKRWriter *w) {
+            WKRWriteError(w, error);
+        }];
+        [self _ended];
+    }];
+}
+
+@end
+#endif
 
 @interface WKRRemoteView (WKRPrivateMethods)
 - (uint32_t)_ensureRemoteView;
@@ -284,6 +392,8 @@ static NSURLRequest *noRequest;   // always nil
 #ifdef DARLING_WEBKIT_UIKIT
         WKWebsiteDataStore *store = [_configuration websiteDataStore];
         [_remote usePersistentDataStore:[store isPersistent] identifier:[[store _runnerDataStoreIdentifier] UUIDString]];
+        [_remote useURLSchemes:[_configuration _wkr_urlSchemes]];
+        _schemeTasks = [[NSMutableDictionary alloc] init];
 #endif
         [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(userContentDidChange:)
                                                      name:WKRUserContentControllerDidChangeNotification object:nil];
@@ -301,6 +411,7 @@ static NSURLRequest *noRequest;   // always nil
     [_questions release];
 #ifdef DARLING_WEBKIT_UIKIT
     [_snapshots release];
+    [_schemeTasks release];
 #endif
     [super dealloc];
 }
@@ -311,6 +422,7 @@ static NSURLRequest *noRequest;   // always nil
     [NSObject cancelPreviousPerformRequestsWithTarget:self];
 #ifdef DARLING_WEBKIT_UIKIT
     [self _finishSnapshotsWithFrame:NULL scale:1];
+    [self _dropSchemeTasks];
     NSArray *pending = [_evaluations allValues];
     [_evaluations removeAllObjects];
     for (void (^handler)(id, NSError *) in pending) {
@@ -506,6 +618,51 @@ static UIImage *snapshotFromFrame(CGImageRef frame, double scale, WKSnapshotConf
 {
     [_remote hostViewGeometryDidChange];
 }
+
+#ifdef DARLING_WEBKIT_UIKIT
+#pragma mark - URL scheme tasks
+
+- (void)_schemeTaskEnded:(uint32_t)taskID
+{
+    [_schemeTasks removeObjectForKey:[NSNumber numberWithUnsignedInt:taskID]];
+}
+
+// The page is gone with the view or the runner: the handlers' answers have nowhere to go.
+- (void)_dropSchemeTasks
+{
+    for (WKRSchemeTaskClient *client in [_schemeTasks allValues]) {
+        client->backend = nil;
+    }
+    [_schemeTasks removeAllObjects];
+}
+
+- (void)_startSchemeTask:(uint32_t)taskID request:(NSURLRequest *)request
+{
+    id <WKURLSchemeHandler> handler = [_configuration urlSchemeHandlerForURLScheme:[[request URL] scheme]];
+    if (handler == nil) {
+        return;
+    }
+    WKRSchemeTaskClient *client = [[[WKRSchemeTaskClient alloc] init] autorelease];
+    client->taskID = taskID;
+    client->viewID = [_remote wkr_viewID];
+    client->backend = self;
+    client->handler = [handler retain];
+    client->task = [[WKURLSchemeTaskImpl alloc] initWithRequest:request client:client];
+    [_schemeTasks setObject:client forKey:[NSNumber numberWithUnsignedInt:taskID]];
+    [handler webView:(WKWebView *)_view startURLSchemeTask:client->task];
+}
+
+- (void)_stopSchemeTask:(uint32_t)taskID
+{
+    NSNumber *key = [NSNumber numberWithUnsignedInt:taskID];
+    WKRSchemeTaskClient *client = [[[_schemeTasks objectForKey:key] retain] autorelease];
+    if (client != nil) {
+        [_schemeTasks removeObjectForKey:key];
+        [client->task cancel];
+        [client->handler webView:(WKWebView *)_view stopURLSchemeTask:client->task];
+    }
+}
+#endif
 
 #pragma mark - Loading
 
@@ -938,6 +1095,21 @@ static BOOL canSendScriptValue(id value, unsigned depth)
     [[self retain] autorelease];
     switch (message->msgID) {
 #ifdef DARLING_WEBKIT_UIKIT
+    case WKR_MSG_MODERN_SCHEME_START: {
+        uint32_t taskID = WKRReadU32(r);
+        NSURLRequest *request = WKRReadRequest(r);
+        if (!r->failed && request != nil) {
+            [self _startSchemeTask:taskID request:request];
+        }
+        return YES;
+    }
+    case WKR_MSG_MODERN_SCHEME_STOP: {
+        uint32_t taskID = WKRReadU32(r);
+        if (!r->failed) {
+            [self _stopSchemeTask:taskID];
+        }
+        return YES;
+    }
     case WKR_MSG_MODERN_SCROLL_GEOMETRY: {
         double width = WKRReadF64(r);
         double height = WKRReadF64(r);
@@ -1124,6 +1296,7 @@ static BOOL canSendScriptValue(id value, unsigned depth)
     [_questions removeAllObjects];
 #ifdef DARLING_WEBKIT_UIKIT
     [self _finishSnapshotsWithFrame:NULL scale:1];
+    [self _dropSchemeTasks];
 #endif
     [_navigations removeAllObjects];
     [self _endNavigation:0];
