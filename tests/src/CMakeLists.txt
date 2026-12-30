@@ -6388,3 +6388,46 @@ if (TARGET GLKit_iOSSupport)
 			"${CMAKE_SOURCE_DIR}/src/frameworks/OpenGLES/include")
 	endif()
 endif()
+
+# FMIPCore Swift APIs
+if (TARGET FMIPCore AND SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND TARGET swiftFoundation AND TARGET swiftCoreGraphics AND TARGET swiftObjectiveC AND TARGET swiftDarwin)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	set(fmipcore_test_modules Foundation CoreGraphics ObjectiveC Darwin)
+	set(fmipcore_test_overlays swiftFoundation swiftCoreGraphics swiftObjectiveC swiftDarwin)
+	if (TARGET swiftCoreLocation)
+		list(APPEND fmipcore_test_modules CoreLocation)
+		list(APPEND fmipcore_test_overlays swiftCoreLocation)
+	endif()
+
+	add_darling_swift_object(fmipcore_api_test
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/fmipcore_api.swift"
+		MODULES ${fmipcore_test_modules}
+		SUBDIR_MODULES FMIPCore/FMIPCore
+		FLAGS
+			-Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols
+			-Xcc "-fmodule-map-file=${CMAKE_SOURCE_DIR}/src/private-frameworks/FMIPCore/swift/Shims/module.modulemap"
+			-Xcc "-fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap")
+	set(previous)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(test fmipcore_api_${arch})
+		add_darling_executable(${test} ARCHS ${arch} SOURCES ${fmipcore_api_test_OBJECT} "${CMAKE_CURRENT_SOURCE_DIR}/fmipcore_api_mocks.m")
+		target_include_directories(${test} PRIVATE "${CMAKE_SOURCE_DIR}/src/private-frameworks/FMIPCore/swift/Shims")
+		target_compile_options(${test} PRIVATE -fobjc-arc)
+		if (previous)
+			add_dependencies(${test} ${previous}) # they share the Swift object
+		endif()
+		set(previous ${test})
+		set_property(TARGET ${test} APPEND_STRING PROPERTY LINK_FLAGS
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+		add_dependencies(${test} FMIPCore CoreLocation ${fmipcore_test_overlays})
+		target_link_libraries(${test} FMIPCore CoreLocation Foundation CoreFoundation CoreGraphics objc system
+			"${swift_dir}/libswiftCore.dylib"
+			"${swift_dir}/libswift_Concurrency.dylib")
+		foreach (overlay_target IN LISTS fmipcore_test_overlays)
+			target_link_libraries(${test} "$<TARGET_FILE:${overlay_target}>")
+		endforeach()
+		add_test(NAME ${test} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${test}>)
+		set_tests_properties(${test} PROPERTIES TIMEOUT 120)
+	endforeach()
+endif()
