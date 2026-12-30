@@ -295,3 +295,27 @@ hidden, transparent or covered, renders a window two ways to tell whether a blan
 because nothing is drawn or because the picture does not reach the screen, sends clicks, outlines
 views, traces actions and events, and writes crash and freeze logs. It does nothing unless started
 with `darling-uidebug run <program>` or `DARLING_UIDEBUG=1`.
+
+### Debugging with Valgrind
+
+`darling-valgrind` runs a guest program under the host's Linux
+[Valgrind](https://valgrind.org/) through mldr's external emulator backend. Install Valgrind from
+your distribution first; it is optional and only this tool needs it.
+
+```sh
+$ darling-valgrind --tool=memcheck -- /bin/ls -l
+$ darling-valgrind --leak-check=full --log-file=vg.log /bin/cat /etc/hosts
+```
+
+Valgrind options go before `--`; the guest program and its arguments follow `--` (the first
+non-option argument also starts the program). Valgrind instruments mldr and the Mach-O program and
+libraries it loads in the same process. The guest continues to make Linux syscalls, which Valgrind
+understands. `DARLING_LAUNCHER` selects the launcher (default `darling` in `PATH`), `VALGRIND`
+selects the Valgrind executable (default `valgrind` in `PATH`), and `VALGRIND_LIB` is passed
+through when set.
+
+The host runs the guest architecture directly: x86_64 programs on an x86_64 host and arm64
+programs on an aarch64 host. Programs that mldr emulates in-process (i386 on x86_64) are not
+covered. Memory darlingserver writes into a process outside a syscall (for example the code
+signing state returned over RPC) has not yet been marked defined to Valgrind, so Valgrind may
+report such values as uninitialised.

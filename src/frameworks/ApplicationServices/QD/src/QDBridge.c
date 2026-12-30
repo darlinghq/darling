@@ -9,6 +9,7 @@
 #include <CoreGraphics/CoreGraphics.h>
 #include <pthread.h>
 #include <stdlib.h>
+#include <string.h>
 #include "QDPortPrivate.h"
 
 enum {
@@ -494,8 +495,27 @@ void QDLocalToGlobalRect(CGrafPtr port, Rect *bounds) {
 	OffsetRect(bounds, dh, dv);
 }
 
+RgnHandle QDLocalToGlobalRegion(CGrafPtr port, RgnHandle region)
+{
+	short dh, dv;
+	if (IsValidRgnHandle(region) && portOffset(port, &dh, &dv))
+		OffsetRgn(region, dh, dv);
+	return region;
+}
+
+RgnHandle QDGlobalToLocalRegion(CGrafPtr port, RgnHandle region)
+{
+	short dh, dv;
+	if (IsValidRgnHandle(region) && portOffset(port, &dh, &dv))
+		OffsetRgn(region, (short) -dh, (short) -dv);
+	return region;
+}
+
 // Gives the port the size and the pixel buffer of a window that was resized (not part of the public API):
-// the port keeps its identity, its pixels start out transparent.
+// the port keeps its identity and what it shows where the old and the new size overlap (a window that changes size
+// keeps what is drawn in it, and only what it gains is to be drawn: Inside Macintosh: Macintosh Toolbox Essentials,
+// Window Manager, "SizeWindow"). The rest starts out transparent. The whole port is flushed again, as the window
+// system's window has a new size.
 OSStatus _QDResizePort(CGrafPtr inPort, short width, short height) {
 	if (inPort == NULL || !QDPortIsLive(PORT_FROM(inPort)) || width < 1 || height < 1)
 		return paramErr;
@@ -505,6 +525,24 @@ OSStatus _QDResizePort(CGrafPtr inPort, short width, short height) {
 	Ptr pixels = _RecordNewPtr(rowBytes * (size_t) height);
 	if (pixels == NULL)
 		return memFullErr;
+
+	// the pixels keep their place from the top left corner of the port
+	Rect held;
+	if (port->pixels != NULL && pixelSize >= 8 && SectRect(&port->portRect, &port->pixMap.bounds, &held)) {
+		size_t bytes = (size_t) pixelSize / 8;
+		int left = held.left - port->portRect.left, right = held.right - port->portRect.left;
+		int top = held.top - port->portRect.top, bottom = held.bottom - port->portRect.top;
+		if (right > width)
+			right = width;
+		if (bottom > height)
+			bottom = height;
+		const char *first = (const char *) port->pixels
+				+ (size_t) (held.top - port->pixMap.bounds.top) * port->rowBytes
+				+ (size_t) (held.left - port->pixMap.bounds.left) * bytes;
+		for (int y = top; y < bottom && right > left; y++)
+			memcpy(pixels + (size_t) y * rowBytes + (size_t) left * bytes,
+					first + (size_t) (y - top) * port->rowBytes, (size_t) (right - left) * bytes);
+	}
 
 	QDPortFreePixels(port);
 	port->ownsPixels = true;
@@ -518,6 +556,7 @@ OSStatus _QDResizePort(CGrafPtr inPort, short width, short height) {
 	port->pixMap.bounds = port->portRect;
 	QDPortResetVisible(port);
 	QDPortUpdateScreenMapping(port);
+	port->changed = true;
 	return noErr;
 }
 

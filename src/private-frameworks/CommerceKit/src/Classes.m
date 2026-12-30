@@ -104,6 +104,14 @@ ANSWER_UNKNOWN_MESSAGES
 
 @implementation CKDialogController
 
++ (instancetype)sharedDialogController
+{
+    static id shared;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ shared = [self new]; });
+    return shared;
+}
+
 @end
 
 @interface CKStoreAccountSettingsContext : NSObject

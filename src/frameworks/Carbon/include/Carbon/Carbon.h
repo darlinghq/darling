@@ -39,7 +39,12 @@
 #include <HIToolbox/Events.h>
 #include <HIToolbox/HITheme.h>
 #include <HIToolbox/HIObject.h>
+#include <HIToolbox/HIShape.h>
+#include <HIToolbox/HIArchive.h>
+#include <HIToolbox/HIToolbar.h>
+#include <HIToolbox/HITextUtils.h>
 #include <HIToolbox/Lists.h>
+#include <HIToolbox/Keyboards.h>
 #include <HIToolbox/MacApplication.h>
 #include <HIToolbox/MacHelp.h>
 #include <HIToolbox/MacTextEditor.h>
@@ -50,6 +55,10 @@
 #include <HIToolbox/TextEdit.h>
 #include <HIToolbox/TextInputSources.h>
 #include <HIToolbox/TextServices.h>
+#include <HIToolbox/TSMTE.h>
+#include <HIToolbox/Translation.h>
+#include <HIToolbox/TranslationExtensions.h>
+#include <HIToolbox/TypeSelect.h>
 // OpenScripting's C headers; OpenScripting.h itself also imports Foundation.
 #include <OpenScripting/ASRegistry.h>
 #include <OpenScripting/OSA.h>
@@ -60,6 +69,7 @@
 
 #include <CarbonSound/CarbonSound.h>
 #include <CommonPanels/CommonPanels.h>
+#include <HTMLRendering/HTMLRendering.h>
 #include <Print/Print.h>
 #include <NavigationServices/NavigationServices.h>
 #include <SecurityHI/URLAccess.h>
