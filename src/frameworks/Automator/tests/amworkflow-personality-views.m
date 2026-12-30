@@ -194,10 +194,32 @@ int main(void)
     report(libraryVCClass != Nil && [libraryVCClass isSubclassOfClass: [NSViewController class]],
            "AMLibraryViewController inherits from NSViewController");
     if (libraryVCClass != Nil && [libraryVCClass isSubclassOfClass: [NSViewController class]]) {
-        NSViewController *libVC = [[libraryVCClass alloc] initWithNibName: nil bundle: nil];
+        NSViewController *libVC = [[libraryVCClass alloc] initWithNibName: @"AMLibraryView" bundle: nil];
         report(libVC != nil && [libVC isKindOfClass: [NSViewController class]],
                "AMLibraryViewController instantiates via initWithNibName:bundle:");
+        NSView *libView = nil;
+        @try {
+            libView = [libVC view];
+        } @catch (NSException *e) {
+            (void)e;
+        }
+        report(libView != nil && [libView isKindOfClass: [NSView class]],
+               "AMLibraryViewController loadView provides fallback NSView when nib is absent");
+        report(libView != nil && [libVC isViewLoaded] == YES &&
+               [libView autoresizingMask] == (NSViewWidthSizable | NSViewHeightSizable),
+               "AMLibraryViewController fallback view marks isViewLoaded and is resizable");
         [libVC release];
+
+        NSViewController *badNibVC = [[libraryVCClass alloc] initWithNibName: @"AMNoSuchLibraryNib" bundle: nil];
+        BOOL raisedMissingNib = NO;
+        @try {
+            (void)[badNibVC view];
+        } @catch (NSException *e) {
+            raisedMissingNib = [[e name] isEqualToString: NSInternalInconsistencyException];
+        }
+        report(raisedMissingNib,
+               "AMLibraryViewController still raises NSInternalInconsistencyException for unrelated missing nib");
+        [badNibVC release];
     }
 
     report(varsVCClass != Nil && [varsVCClass isSubclassOfClass: [NSViewController class]],
