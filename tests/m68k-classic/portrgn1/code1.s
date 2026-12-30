@@ -4,6 +4,7 @@
 | "OpenPort"): they are region handles like those of NewRgn, so the program may give them to the region routines, which resize them. For each port the
 | program opens it, allocates a block of its own and fills it, makes the clipRgn a region of two rectangles with UnionRgn and sets visRgn with RectRgn; the
 | record in "PORTRGN1.result" has the handles' sizes, the boxes and the number of bytes of the program's block that changed.
+| It then changes the two regions of the port with RectRgn and draws: the pixels show whether the port draws by them.
 	.include "portrgn1.inc"
 	.text
 seg1_start:
@@ -40,7 +41,45 @@ main:
 	move.l #0x001E001E,-(sp)
 	.word _SetRectRgn
 
-	.macro PORT_TEST open, port, row, stage
+	| Gives the region at offset \offset of the port the rectangle \rect, through the handle in the record
+	.macro SET_REGION port, offset, rect
+	move.l \port + \offset(a5),-(sp)
+	pea \rect(pc)
+	.word _RectRgn
+	.endm
+
+	.macro ON_RECT trap, rect
+	pea \rect(pc)
+	.word \trap
+	.endm
+
+	.macro PIXEL h, v, to
+	clr.w -(sp)
+	move.w #\h,-(sp)
+	move.w #\v,-(sp)
+	.word _GetPixel
+	move.b (sp)+,d0
+	sne G_RECORD + R_DRAW + \to(a5)
+	.endm
+
+	.macro DRAW_TEST port, to
+	SET_REGION \port, 24, full_rect
+	SET_REGION \port, 28, wide_rect
+	ON_RECT _EraseRect, full_rect
+	SET_REGION \port, 24, vis_rect
+	ON_RECT _PaintRect, full_rect
+	SET_REGION \port, 24, full_rect
+	PIXEL 10, 10, \to
+	PIXEL 2, 2, \to+1
+	ON_RECT _EraseRect, full_rect
+	SET_REGION \port, 28, small_rect
+	ON_RECT _PaintRect, full_rect
+	SET_REGION \port, 28, wide_rect
+	PIXEL 20, 20, \to+2
+	PIXEL 50, 50, \to+3
+	.endm
+
+	.macro PORT_TEST open, port, row, stage, draw
 	move.w #\stage,G_RECORD + R_STAGE(a5)
 	pea \port(a5)
 	.word \open
@@ -85,10 +124,11 @@ main:
 	addq.l #1,d1
 3:	dbra d0,2b
 	move.l d1,G_RECORD + \row + ROW_GUARD_BAD(a5)
+	DRAW_TEST \port, \draw
 	.endm
 
-	PORT_TEST _OpenPort, G_PORT, R_PORTS, 1
-	PORT_TEST _OpenCPort, G_CPORT, R_PORTS + ROW_SIZE, 2
+	PORT_TEST _OpenPort, G_PORT, R_PORTS, 1, 0
+	PORT_TEST _OpenCPort, G_CPORT, R_PORTS + ROW_SIZE, 2, 4
 
 	move.w #3,G_RECORD + R_STAGE(a5)
 	bsr write_result
@@ -135,5 +175,8 @@ set_name:
 
 	.even
 vis_rect:	.word 5, 6, 70, 80		| top, left, bottom, right
+full_rect:	.word 0, 0, 100, 100
+small_rect:	.word 0, 0, 40, 40
+wide_rect:	.word -32767, -32767, 32767, 32767
 result_name:	.byte 15
 	.ascii "PORTRGN1.result"

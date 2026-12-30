@@ -23,6 +23,9 @@
 	.set _SetRectRgn, 0xA8DE
 	.set _RectRgn, 0xA8DF
 	.set _UnionRgn, 0xA8E5
+	.set _EraseRect, 0xA8A3
+	.set _PaintRect, 0xA8A2
+	.set _GetPixel, 0xA865
 
 | The jump table: one routine in segment 1.
 	.set JT_OFFSET, 32
@@ -33,7 +36,7 @@
 | The A5 world. The QuickDraw globals end with thePort at -4(A5) and begin at -130.
 	.set G_QD_THEPORT, -4
 	.set G_PB, -440			| an HFS parameter block, 128 bytes
-	.set G_RECORD, -560 - 80		| the result record, RECORD_SIZE bytes
+	.set G_RECORD, -560 - 88		| the result record, RECORD_SIZE bytes
 	.set G_PORT, -760		| the GrafPort of OpenPort, 108 bytes
 	.set G_CPORT, -880		| the CGrafPort of OpenCPort, 108 bytes
 	.set BELOW_A5, 900
@@ -54,7 +57,8 @@
 	.set ROW_VIS_BBOX, 20		| 4 words: visRgn's rgnBBox after RectRgn
 	.set ROW_GUARD_BAD, 28		| long: bytes of the block allocated after the port that no longer hold what was written
 	.set ROW_SIZE, 32
-	.set RECORD_SIZE, R_PORTS + 2 * ROW_SIZE
+	.set R_DRAW, R_PORTS + 2 * ROW_SIZE	| for each port 4 bytes: pixels after drawing with a visRgn and a clipRgn that the program set
+	.set RECORD_SIZE, R_DRAW + 8
 	.set RECORD_MAGIC, 0x50524731
 	.set GUARD_BYTES, 512
 	.set PB_SIZE, 128

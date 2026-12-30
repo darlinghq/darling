@@ -111,12 +111,29 @@ void classic_grafport_set_region(const struct classic_grafport *gp, void *handle
 	}
 }
 
+uint32_t classic_grafport_region_sum(const struct classic_grafport *gp, void *handle)
+{
+	const uint8_t *rgn = handle ? classic_grafport_region(gp, handle) : NULL;
+	uint32_t sum = 2166136261u;  /* FNV-1a */
+	uint16_t size, i;
+
+	if (!rgn)
+		return 0;
+	/* a region's first word is its size in bytes (Inside Macintosh: Imaging With QuickDraw, "Region") */
+	size = classic_get16(rgn);
+	for (i = 0; i < size; i++)
+		sum = (sum ^ rgn[i]) * 16777619u;
+	return sum;
+}
+
 static void write_aux(const struct classic_grafport *gp, struct classic_grafport_entry *e, struct classic_qd_rect bounds)
 {
 	uint32_t ag;
 
 	classic_grafport_set_region(gp, e->vis_rgn, bounds);
 	classic_grafport_set_region(gp, e->clip_rgn, (struct classic_qd_rect){ -32767, -32767, 32767, 32767 });
+	e->vis_taken = classic_grafport_region_sum(gp, e->vis_rgn);
+	e->clip_taken = classic_grafport_region_sum(gp, e->clip_rgn);
 	if (!e->aux)
 		return;
 	ag = cg_guest(gp->env, e->aux);
