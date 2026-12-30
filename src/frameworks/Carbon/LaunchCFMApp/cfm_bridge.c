@@ -613,6 +613,7 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "CountAppFiles", cfm_tb_count_app_files },
 	{ "InterfaceLib", "GetAppFiles", nothing_to_do },
 	{ "InterfaceLib", "ClrAppFiles", nothing_to_do },
+	{ "InterfaceLib", "PostEvent", cfm_tb_post_event },
 	{ "InterfaceLib", "PPostEvent", cfm_tb_ppost_event },
 	{ "InterfaceLib", "GetEvQHdr", cfm_tb_lm_get_event_queue },
 	{ "InterfaceLib", "GetVBLQHdr", cfm_tb_get_vbl_q_hdr },
@@ -650,6 +651,16 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "PCILib", "ExpMgrConfigWriteByte", cfm_tb_unimplemented },
 	{ "PCILib", "ExpMgrConfigWriteWord", cfm_tb_unimplemented },
 	{ "PCILib", "ExpMgrConfigWriteLong", cfm_tb_unimplemented },
+	/* the configuration file calls of the classic Internet Config: there is one configuration and it needs no file */
+	{ "InternetConfigLib", "ICFindConfigFile", cfm_tb_no_error },
+	{ "InternetConfigLib", "ICFindUserConfigFile", cfm_tb_no_error },
+	{ "InternetConfigLib", "ICGeneralFindConfigFile", cfm_tb_no_error },
+	{ "InternetConfigLib", "ICChooseConfig", cfm_tb_no_error },
+	{ "InternetConfigLib", "ICChooseNewConfig", cfm_tb_no_error },
+	{ "InternetConfigLib", "ICSpecifyConfigFile", cfm_tb_no_error },
+	{ "InternetConfigLib", "ICRefreshCaches", cfm_tb_no_error },
+	{ "InternetConfigLib", "ICSetConfigReference", cfm_tb_no_error },
+	{ "InternetConfigLib", "ICGetConfigReference", cfm_tb_unimplemented },
 	{ "InterfaceLib", "SetWinColor", cfm_tb_set_win_color },
 	{ "InterfaceLib", "GetAuxWin", cfm_tb_get_aux_win },
 	{ "InterfaceLib", "AngleFromSlope", cfm_tb_angle_from_slope },
@@ -879,6 +890,9 @@ const struct cfm_bridge_routine *cfm_bridge_find(const char *library, const char
 	const struct cfm_library_group *quicktime = cfm_library_group("QuickTimeLib");
 	const struct cfm_library_group *group;
 
+	/* one library, two fragment names (cfm_libmap.c) */
+	if (strcmp(library, "ICAp;InternetConfigLib") == 0)
+		library = "InternetConfigLib";
 	for (i = 0; i < sizeof routines / sizeof routines[0]; i++)
 		if (strcmp(library, routines[i].library) == 0 && strcmp(name, routines[i].name) == 0)
 			return &routines[i];

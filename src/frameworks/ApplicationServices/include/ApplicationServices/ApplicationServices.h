@@ -31,6 +31,12 @@
 #include <ImageIO/ImageIO.h>
 #include <QD/QD.h>
 #include <ColorSyncLegacy/ColorSyncLegacy.h>
+#ifndef __LP64__
+#include <ColorSyncLegacy/CMApplication.h>
+#include <ColorSyncLegacy/CMDeviceIntegration.h>
+#include <ColorSyncLegacy/CMMComponent.h>
+#include <ColorSyncLegacy/CMScriptingPlugin.h>
+#endif
 #include <LangAnalysis/LangAnalysis.h>
 #include <PrintCore/PrintCore.h>
 #include <SpeechSynthesis/SpeechSynthesis.h>

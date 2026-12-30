@@ -217,6 +217,10 @@ OSStatus PMSessionBeginPageNoDialog(PMPrintSession printSession, PMPageFormat pa
 	CFRelease(pageInfo);
 	CFRelease(box);
 	session->inPage = true;
+#ifndef __LP64__
+	PMPrepareQuickDrawPage(session, (PMPageFormat) format, pageFrame);
+	_PMRunSessionIdleProc(printSession);
+#endif
 	return noErr;
 }
 
@@ -228,9 +232,16 @@ OSStatus PMSessionEndPageNoDialog(PMPrintSession printSession)
 		return kPMInvalidPrintSession;
 	if (!session->inPage)
 		return sessionFail(session, kPMOutOfScope);
+	OSStatus status = noErr;
+#ifndef __LP64__
+	if (session->quickDrawPage) {
+		status = PMDrawQuickDrawPage(session);
+		PMDisposeQuickDrawPage(session);
+	}
+#endif
 	CGPDFContextEndPage(session->context);
 	session->inPage = false;
-	return noErr;
+	return status;
 }
 
 OSStatus PMSessionGetCGGraphicsContext(PMPrintSession printSession, CGContextRef* context)

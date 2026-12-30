@@ -357,7 +357,7 @@ static BOOL runColorPanel(NColorPickerInfo* info)
 			return NO;
 		}
 		panel = ((id (*)(id, SEL)) objc_msgSend)(panelClass, @selector(sharedColorPanel));
-		((void (*)(id, SEL, id)) objc_msgSend)(panel, @selector(setColor:), makeColor(&info->theColor.color.rgb));
+		((void (*)(id, SEL, id)) objc_msgSend)(panel, @selector(setColor:), makeColor(&(RGBColor) { info->theColor.color.rgb.red, info->theColor.color.rgb.green, info->theColor.color.rgb.blue }));
 		if (prompt && CFStringGetLength(prompt) > 0)
 			((void (*)(id, SEL, NSString*)) objc_msgSend)(panel, @selector(setTitle:), (NSString*) prompt);
 		if (prompt)
@@ -378,7 +378,7 @@ static BOOL runColorPanel(NColorPickerInfo* info)
 
 			if (readColor(color, &rgb))
 			{
-				info->theColor.color.rgb = rgb;
+				info->theColor.color.rgb = (CMRGBColor) { rgb.red, rgb.green, rgb.blue };
 				accepted = YES;
 			}
 		}
@@ -427,13 +427,13 @@ Boolean GetColor(Point where, ConstStr255Param prompt, const RGBColor* inColor, 
 	if (inColor == NULL || outColor == NULL)
 		return false;
 	memset(&info, 0, sizeof(info));
-	info.theColor.color.rgb = *inColor;
+	info.theColor.color.rgb = (CMRGBColor) { inColor->red, inColor->green, inColor->blue };
 	info.placeWhere = (where.h == 0 && where.v == 0) ? kCenterOnMainScreen : kAtSpecifiedOrigin;
 	info.dialogOrigin = where;
 	if (prompt != NULL)
 		memcpy(info.prompt, prompt, (size_t) prompt[0] + 1);
 	if (NPickColor(&info) == noErr && info.newColorChosen) {
-		*outColor = info.theColor.color.rgb;
+		*outColor = (RGBColor) { info.theColor.color.rgb.red, info.theColor.color.rgb.green, info.theColor.color.rgb.blue };
 		return true;
 	}
 	*outColor = *inColor;
