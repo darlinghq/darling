@@ -116,6 +116,19 @@ endforeach()
 # AE calls the handlers of a program through the Mixed Mode Manager's converter of procedure pointers.
 darling_guest_test(ae_handler_callable LIBRARIES CoreServices)
 
+# The Resource Manager: the resource bit of the handles it keeps.
+darling_guest_test(resource_handle_state LIBRARIES Carbon)
+if (DARLING_PPC AND TARGET Carbon_ppc)
+	darling_ppc_executable(resource_handle_state
+		SOURCES resource_handle_state.c
+		START_FILE crt1.10.5
+		LIBRARIES Carbon system)
+	add_custom_target(resource_handle_state_ppc_build ALL)
+	add_dependencies(resource_handle_state_ppc_build resource_handle_state_ppc)
+	add_test(NAME resource_handle_state_ppc COMMAND ${DARLING_TEST_RUNNER} "$<TARGET_PROPERTY:resource_handle_state_ppc,PPC_FILE>")
+	set_tests_properties(resource_handle_state_ppc PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
+endif()
+
 # LaunchServices: the accessibility ports that launchservicesd keeps
 darling_guest_test(launchservices_accessibility_ports LIBRARIES CoreServices CoreFoundation)
 
@@ -5909,6 +5922,42 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftSettings)
 	endforeach()
 endif()
 
+if (TARGET WebKit_iOSSupport AND TARGET AuthenticationServices AND TARGET PDFKit
+	AND TARGET SceneKit AND TARGET AuthKitUI AND TARGET RecapPerformanceTesting)
+	darling_guest_test(iossupport_alias_paths DISPLAY ARCHS x86_64 arm64)
+endif()
+
+# The UIKit-backed WebKit twin uses the same navigation state as the macOS stub.
+if (TARGET WebKit_iOSSupport)
+	foreach (name IN ITEMS wkwebview_catalyst wkwebview_members wkwebview_values wkwebview_unavailable wkwebview_catalyst_runner)
+		darling_guest_test(${name} DISPLAY ARC ARCHS x86_64 arm64 LIBRARIES WebKit_iOSSupport UIKitCore CoreGraphics)
+		foreach (arch IN ITEMS x86_64 arm64)
+			if (TARGET ${name}_${arch})
+				target_compile_definitions(${name}_${arch} PRIVATE DARLING_WEBKIT_UIKIT=1)
+				target_include_directories(${name}_${arch} BEFORE PRIVATE
+					"${CMAKE_SOURCE_DIR}/src/frameworks/WebKit/include"
+					"${CMAKE_SOURCE_DIR}/src/frameworks/WebKit/RunnerProtocol"
+					"${CMAKE_SOURCE_DIR}/src/frameworks/UIKit/include")
+			endif()
+		endforeach()
+	endforeach()
+endif()
+
+if (TARGET WebKit AND NOT COMPONENT_webkit)
+	foreach (name IN ITEMS wkwebview_members wkwebview_values wkwebview_unavailable)
+		foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+			set(target ${name}_macos_${arch})
+			add_darling_executable(${target} ARCHS ${arch} SOURCES ${name}.m)
+			target_compile_options(${target} PRIVATE -fobjc-arc)
+			target_include_directories(${target} BEFORE PRIVATE "${CMAKE_SOURCE_DIR}/src/frameworks/WebKit/include")
+			target_link_libraries(${target} WebKit Foundation AppKit CoreGraphics objc)
+			add_test(NAME ${target} COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/with-display.sh
+				${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+			set_tests_properties(${target} PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
+		endforeach()
+	endforeach()
+endif()
+
 # AppIntents visual state and _AppIntents_AppKit annotations and symbol image initializer
 if (SWIFT_TOOLCHAIN_FOUND AND TARGET swift_AppIntents_AppKit)
 	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
@@ -6339,11 +6388,6 @@ foreach (name IN ITEMS ktrace PhysicsKit)
 		endforeach()
 	endif()
 endforeach()
-
-# Frameworks reachable under /System/iOSSupport
-if (TARGET AuthenticationServices AND TARGET PDFKit AND TARGET SceneKit AND DARLING_ARCHS_64BIT)
-	darling_guest_test(iossupport_alias_paths ARCHS ${DARLING_ARCHS_64BIT})
-endif()
 
 # VideoToolbox: VTPixelTransferSession
 darling_guest_test(videotoolbox_pixel_transfer LIBRARIES VideoToolbox CoreMedia CoreVideo CoreFoundation)
