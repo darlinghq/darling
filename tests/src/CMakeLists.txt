@@ -5875,6 +5875,42 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftSettings)
 	endforeach()
 endif()
 
+if (TARGET WebKit_iOSSupport AND TARGET AuthenticationServices AND TARGET PDFKit
+	AND TARGET SceneKit AND TARGET AuthKitUI AND TARGET RecapPerformanceTesting)
+	darling_guest_test(iossupport_alias_paths DISPLAY ARCHS x86_64 arm64)
+endif()
+
+# The UIKit-backed WebKit twin uses the same navigation state as the macOS stub.
+if (TARGET WebKit_iOSSupport)
+	foreach (name IN ITEMS wkwebview_catalyst wkwebview_members wkwebview_values wkwebview_unavailable wkwebview_catalyst_runner)
+		darling_guest_test(${name} DISPLAY ARC ARCHS x86_64 arm64 LIBRARIES WebKit_iOSSupport UIKitCore CoreGraphics)
+		foreach (arch IN ITEMS x86_64 arm64)
+			if (TARGET ${name}_${arch})
+				target_compile_definitions(${name}_${arch} PRIVATE DARLING_WEBKIT_UIKIT=1)
+				target_include_directories(${name}_${arch} BEFORE PRIVATE
+					"${CMAKE_SOURCE_DIR}/src/frameworks/WebKit/include"
+					"${CMAKE_SOURCE_DIR}/src/frameworks/WebKit/RunnerProtocol"
+					"${CMAKE_SOURCE_DIR}/src/frameworks/UIKit/include")
+			endif()
+		endforeach()
+	endforeach()
+endif()
+
+if (TARGET WebKit AND NOT COMPONENT_webkit)
+	foreach (name IN ITEMS wkwebview_members wkwebview_values wkwebview_unavailable)
+		foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+			set(target ${name}_macos_${arch})
+			add_darling_executable(${target} ARCHS ${arch} SOURCES ${name}.m)
+			target_compile_options(${target} PRIVATE -fobjc-arc)
+			target_include_directories(${target} BEFORE PRIVATE "${CMAKE_SOURCE_DIR}/src/frameworks/WebKit/include")
+			target_link_libraries(${target} WebKit Foundation AppKit CoreGraphics objc)
+			add_test(NAME ${target} COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/with-display.sh
+				${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+			set_tests_properties(${target} PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
+		endforeach()
+	endforeach()
+endif()
+
 # AppIntents visual state and _AppIntents_AppKit annotations and symbol image initializer
 if (SWIFT_TOOLCHAIN_FOUND AND TARGET swift_AppIntents_AppKit)
 	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")

@@ -30,7 +30,9 @@
 @synthesize minimumFontSize = _minimumFontSize;
 @synthesize javaScriptCanOpenWindowsAutomatically = _javaScriptCanOpenWindowsAutomatically;
 @synthesize javaScriptEnabled = _javaScriptEnabled;
+#ifndef DARLING_WEBKIT_UIKIT
 @synthesize tabFocusesLinks = _tabFocusesLinks;
+#endif
 @synthesize fraudulentWebsiteWarningEnabled = _fraudulentWebsiteWarningEnabled;
 @synthesize siteSpecificQuirksModeEnabled = _siteSpecificQuirksModeEnabled;
 @synthesize textInteractionEnabled = _textInteractionEnabled;
@@ -39,10 +41,68 @@
 - (instancetype)init {
     if ((self = [super init])) {
         _javaScriptEnabled = YES;
+#ifndef DARLING_WEBKIT_UIKIT
         _javaScriptCanOpenWindowsAutomatically = YES;
+#endif
         _fraudulentWebsiteWarningEnabled = YES;
         _siteSpecificQuirksModeEnabled = YES;
         _textInteractionEnabled = YES;
+#ifdef DARLING_WEBKIT_UIKIT
+        // QUIRK: a Mac Catalyst program does not suspend inactive views. Observed on macOS
+        // 26.7.3 (black box). Test: tests/src/wkwebview_values.m.
+        // Not @available: its runtime helper is not linked into the frameworks.
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunguarded-availability-new"
+        _inactiveSchedulingPolicy = WKInactiveSchedulingPolicyNone;
+#pragma clang diagnostic pop
+#endif
+    }
+    return self;
+}
+
+#ifndef DARLING_WEBKIT_UIKIT
+// Java and plug-ins are no longer supported.
+- (BOOL)javaEnabled { return NO; }
+- (void)setJavaEnabled:(BOOL)enabled {}
+- (BOOL)plugInsEnabled { return NO; }
+- (void)setPlugInsEnabled:(BOOL)enabled {}
+#endif
+
+static NSArray<NSString *> *boolPreferenceKeys(void) {
+    return @[@"javaScriptCanOpenWindowsAutomatically", @"javaScriptEnabled", @"shouldPrintBackgrounds",
+#ifndef DARLING_WEBKIT_UIKIT
+        @"tabFocusesLinks",
+#endif
+        @"fraudulentWebsiteWarningEnabled", @"siteSpecificQuirksModeEnabled",
+        @"textInteractionEnabled", @"elementFullscreenEnabled"];
+}
+
++ (BOOL)supportsSecureCoding { return YES; }
+
+- (void)encodeWithCoder:(NSCoder *)coder {
+    [coder encodeDouble:_minimumFontSize forKey:@"minimumFontSize"];
+    [coder encodeInteger:_inactiveSchedulingPolicy forKey:@"inactiveSchedulingPolicy"];
+    for (NSString *key in boolPreferenceKeys()) {
+        [coder encodeBool:[[self valueForKey:key] boolValue] forKey:key];
+    }
+}
+
+- (instancetype)initWithCoder:(NSCoder *)coder {
+    if ((self = [self init])) {
+        if ([coder containsValueForKey:@"minimumFontSize"]) {
+            _minimumFontSize = [coder decodeDoubleForKey:@"minimumFontSize"];
+        }
+        if ([coder containsValueForKey:@"inactiveSchedulingPolicy"]) {
+            NSInteger policy = [coder decodeIntegerForKey:@"inactiveSchedulingPolicy"];
+            if (policy >= 0 && policy <= 2) {
+                _inactiveSchedulingPolicy = policy;
+            }
+        }
+        for (NSString *key in boolPreferenceKeys()) {
+            if ([coder containsValueForKey:key]) {
+                [self setValue:[NSNumber numberWithBool:[coder decodeBoolForKey:key]] forKey:key];
+            }
+        }
     }
     return self;
 }
@@ -52,8 +112,6 @@
 - (BOOL)_allowFileAccessFromFileURLs { return _allowFileAccess; }
 - (void)_setAllowFileAccessFromFileURLs:(BOOL)flag { _allowFileAccess = flag; }
 
-WK_FORWARD_UNIMPLEMENTED_SELECTORS
-
 @end
 
 #else
@@ -62,6 +120,7 @@ WK_FORWARD_UNIMPLEMENTED_SELECTORS
 // header's, which has none) and manual reference counting: the values are associated objects.
 #pragma clang diagnostic ignored "-Wobjc-property-implementation"
 #pragma clang diagnostic ignored "-Wincomplete-implementation"
+#pragma clang diagnostic ignored "-Wprotocol"
 #import <objc/runtime.h>
 
 static char kMinimumFontSize, kWindows, kJavaScript, kTabFocus, kAllowFileAccess;
