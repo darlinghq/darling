@@ -25,7 +25,7 @@ main:
 	bra next
 item:
 	move.l 2(a3),I_TYPE(a2)
-	lea 6(a3),a0			| the name, after vRefNum, fType and versNum
+	lea 8(a3),a0			| the name, after vRefNum, fType and versNum
 	lea I_NAME(a2),a1
 	moveq #0,d0
 	move.b (a0),d0
@@ -33,7 +33,7 @@ item:
 	dbra d0,3b
 
 	bsr clear_pb
-	lea 6(a3),a0
+	lea 8(a3),a0
 	move.l a0,G_PB + IO_NAMEPTR(a5)
 	move.w (a3),G_PB + IO_VREFNUM(a5)
 	move.b #FS_RD_PERM,G_PB + IO_PERMSSN(a5)
@@ -51,10 +51,10 @@ item:
 	lea G_PB(a5),a0
 	.word _Close
 4:	moveq #0,d0			| the next record: the name takes an even number of bytes
-	move.b 6(a3),d0
+	move.b 8(a3),d0
 	addq.w #2,d0
 	and.w #0xfffe,d0
-	lea 6(a3,d0.w),a3
+	lea 8(a3,d0.w),a3
 	lea ITEM_SIZE(a2),a2
 next:
 	dbra d3,item
