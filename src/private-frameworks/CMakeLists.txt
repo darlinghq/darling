@@ -362,6 +362,12 @@ if (COMPONENT_gui_stubs)
 	darling_add_unit(pfw-Geode Geode)
 
 	darling_add_unit(pfw-PhotosUIFoundation PhotosUIFoundation)
+
+	darling_add_unit(pfw-AXAssetLoader AXAssetLoader)
+	darling_add_unit(pfw-AccessibilitySharedSupport AccessibilitySharedSupport)
+	darling_add_unit(pfw-HMFoundation HMFoundation)
+	darling_add_unit(pfw-IntelligencePlatform IntelligencePlatform)
+	darling_add_unit(pfw-MultitouchSupport MultitouchSupport)
 	darling_add_unit(pfw-ApplePushService ApplePushService)
 	darling_add_unit(pfw-NewsFoundation NewsFoundation)
 	darling_add_unit(pfw-NewsTransport NewsTransport)

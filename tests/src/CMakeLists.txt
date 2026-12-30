@@ -3399,6 +3399,16 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET FaceTimeAuthentication AND TARGET swiftComm
 	endforeach()
 endif()
 
+# Five small private frameworks of VoiceOver Utility, Home and Shortcuts
+if (TARGET AXAssetLoader AND TARGET AccessibilitySharedSupport AND TARGET HMFoundation AND TARGET
+		IntelligencePlatform AND TARGET MultitouchSupport AND DARLING_ARCHS_64BIT)
+	darling_guest_test(private_stub_small ARCHS ${DARLING_ARCHS_64BIT})
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(private_stub_small_${arch} AXAssetLoader AccessibilitySharedSupport HMFoundation
+			IntelligencePlatform MultitouchSupport)
+	endforeach()
+endif()
+
 # The functions of PhotosFormats
 if (TARGET PhotosFormats AND DARLING_ARCHS_64BIT)
 	darling_guest_test(photosformats_functions ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES UniformTypeIdentifiers)
