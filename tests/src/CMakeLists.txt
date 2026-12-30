@@ -3002,7 +3002,8 @@ if (TARGET ContactsUI_iOSSupport)
 endif()
 
 # The Mac Catalyst MetalKit, where MTKView is a UIView (64-bit only)
-if (TARGET MetalKit_iOSSupport AND "x86_64" IN_LIST DARLING_ARCHS)
+# MetalKit is added after this directory, so its target is named here before it exists.
+if (COMPONENT_dev_gui_common AND TARGET UIKitCore AND "x86_64" IN_LIST DARLING_ARCHS)
 	darling_guest_test(metalkit_catalyst_view DISPLAY ARC ARCHS x86_64 LIBRARIES UIKitCore QuartzCore CoreGraphics)
 	target_compile_definitions(metalkit_catalyst_view_x86_64 PRIVATE DARLING_IOSSUPPORT=1)
 	target_include_directories(metalkit_catalyst_view_x86_64 BEFORE PRIVATE "${CMAKE_SOURCE_DIR}/src/frameworks/UIKit/include")
