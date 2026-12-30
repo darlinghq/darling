@@ -313,6 +313,8 @@ endif()
 # QuickDraw: what a picture records of CopyBits
 darling_guest_test(qd_picture_bitmap_copy ARCHS i386 LIBRARIES Carbon)
 darling_guest_test(qd_picture_reserved ARCHS i386 LIBRARIES Carbon)
+# DrawPicture with packed rows longer or shorter than the row
+darling_guest_test(qd_picture_row_length ARCHS i386 LIBRARIES Carbon)
 
 # QuickDraw: SetPortBits on a GrafPort the program opened
 darling_guest_test(qd_set_port_bits ARCHS i386 LIBRARIES Carbon)
@@ -378,6 +380,8 @@ set(carbon_api_tests carbon_param_text ${carbon_hi_tests} ${carbon_hi_display_te
 	carbon_cb_textedit carbon_cb_upps carbon_cb_drag carbon_cb_events carbon_cb_keyboards carbon_cb_lists
 	carbon_cb_machelp carbon_cb_tsmte carbon_cb_text_services carbon_cb_translation carbon_cb_type_select)
 darling_guest_test(qd_color_tables ARCHS i386 LIBRARIES Carbon)
+# QuickDraw: the width of 9 point Monaco
+darling_guest_test(qd_monaco_advance ARCHS i386 LIBRARIES Carbon)
 # QuickDraw: the colors of an indexed screen follow the palette of the front window, else the application's default one
 darling_guest_test(qd_window_palette DISPLAY ARCHS i386 LIBRARIES Carbon)
 if (TARGET qd_window_palette_i386)
@@ -389,7 +393,7 @@ endif()
 darling_guest_test(qd_port_pixel_value DISPLAY ARCHS i386 LIBRARIES Carbon)
 
 # QuickDraw: worlds made with noNewDevice, and AnimatePalette on the screen of 256 colors
-foreach (test IN ITEMS qd_gworld_no_new_device qd_animate_palette_batch)
+foreach (test IN ITEMS qd_gworld_no_new_device qd_animate_palette_batch qd_animated_entry_held)
 	darling_guest_test(${test} DISPLAY ARCHS i386 LIBRARIES Carbon)
 	if (TARGET ${test}_i386)
 		# SetDepth is declared for SDKs before 10.6
@@ -839,6 +843,7 @@ foreach (entry IN ITEMS
 		"appkit_progress_intrinsic_size|cocotron/tests/appkit-progress-intrinsic-size.m|AppKit|DISPLAY"
 		"appkit_ruler_mark_color|cocotron/tests/appkit-ruler-mark-color.m|AppKit|"
 		"appkit_screen_display_link|cocotron/tests/appkit-screen-display-link.m|AppKit,QuartzCore|DISPLAY"
+		"appkit_carbon_menu_bar_visibility|cocotron/tests/appkit-carbon-menu-bar-visibility.m|AppKit,Carbon,CoreGraphics|DISPLAY"
 		"appkit_screen_visible_frame_menu_bar|cocotron/tests/appkit-screen-visible-frame-menu-bar.m|AppKit|DISPLAY"
 		"appkit_screens_have_separate_spaces|cocotron/tests/appkit-screens-have-separate-spaces.m|AppKit|DISPLAY"
 		"appkit_scroll_view_content_under_legacy_scrollers|cocotron/tests/appkit-scroll-view-content-under-legacy-scrollers.m|AppKit|DISPLAY"
@@ -8545,6 +8550,56 @@ if (TARGET WeatherDaemon AND SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND TA
 			"$<TARGET_FILE:swiftCoreLocation>"
 			"$<TARGET_FILE:swiftObjectiveC>"
 			"$<TARGET_FILE:swiftDarwin>")
+		add_test(NAME ${test} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${test}>)
+		set_tests_properties(${test} PROPERTIES TIMEOUT 120)
+	endforeach()
+endif()
+
+# It needs to be the active application: another test's window on the same display would take that
+foreach (arch IN ITEMS x86_64 i386 ppc)
+	if (TEST appkit_carbon_menu_bar_visibility_${arch})
+		set_tests_properties(appkit_carbon_menu_bar_visibility_${arch} PROPERTIES RUN_SERIAL TRUE)
+	endif()
+endforeach()
+
+# _Coherence_CloudKit_Private Swift APIs
+if (TARGET _Coherence_CloudKit_Private AND TARGET Coherence AND TARGET CloudKit AND SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND TARGET swiftCloudKitCode AND TARGET swiftCloudKit AND TARGET swiftFoundation AND TARGET swiftObjectiveC AND TARGET swiftDarwin)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	set(cckp_test_modules CloudKitCode CloudKit Foundation ObjectiveC Darwin)
+	if (TARGET swiftCoreLocation)
+		list(APPEND cckp_test_modules CoreLocation)
+	endif()
+	add_darling_swift_object(coherence_cloudkit_private_api_test
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/coherence_cloudkit_private_api.swift"
+		MODULES ${cckp_test_modules}
+		SUBDIR_MODULES Coherence/Coherence _Coherence_CloudKit_Private/_Coherence_CloudKit_Private
+		FLAGS -Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols
+			-Xcc "-fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap")
+	set(previous)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(test coherence_cloudkit_private_api_${arch})
+		add_darling_executable(${test} ARCHS ${arch} SOURCES ${coherence_cloudkit_private_api_test_OBJECT})
+		set_target_properties(${test} PROPERTIES LINKER_LANGUAGE C)
+		if (previous)
+			add_dependencies(${test} ${previous}) # they share the Swift object
+		endif()
+		set(previous ${test})
+		set_property(TARGET ${test} APPEND_STRING PROPERTY LINK_FLAGS
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/private-frameworks/CloudKitCode\" \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+		add_dependencies(${test} _Coherence_CloudKit_Private Coherence swiftCloudKitCode CloudKit swiftCloudKit swiftFoundation swiftObjectiveC swiftDarwin)
+		target_link_libraries(${test} _Coherence_CloudKit_Private Coherence CloudKit Foundation objc system
+			"${swift_dir}/libswiftCore.dylib"
+			"${swift_dir}/libswift_Concurrency.dylib"
+			"$<TARGET_FILE:swiftCloudKitCode>"
+			"$<TARGET_FILE:swiftCloudKit>"
+			"$<TARGET_FILE:swiftFoundation>"
+			"$<TARGET_FILE:swiftObjectiveC>"
+			"$<TARGET_FILE:swiftDarwin>")
+		if (TARGET swiftCoreLocation)
+			add_dependencies(${test} swiftCoreLocation)
+			target_link_libraries(${test} CoreLocation "$<TARGET_FILE:swiftCoreLocation>")
+		endif()
 		add_test(NAME ${test} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${test}>)
 		set_tests_properties(${test} PROPERTIES TIMEOUT 120)
 	endforeach()

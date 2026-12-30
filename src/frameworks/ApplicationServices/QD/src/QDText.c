@@ -367,9 +367,22 @@ void SetFScaleDisable(Boolean fscaleDisable)
 // from the start of the line; returns the width of the line.
 typedef void (*GlyphRunSink)(CTFontRef font, const CGGlyph *glyphs, const CGPoint *places, CFIndex count, void *info);
 
-static int for_glyph_runs(CTLineRef line, GlyphRunSink sink, void *info)
+// The advance that every character of the port's font has, whatever the glyphs that draw it say; 0 when it is theirs.
+// QUIRK: Monaco (family 4) at 9 points is 6 pixels wide, with fractional widths off and on, and 6 is its widMax. The outlines
+// give 5.4, which rounds to 5; the other sizes agree with them. Programs that place text of this size themselves count on
+// the 6 and then draw over their own text with a narrower one. Not documented. Evidence: black-box observation on Mac OS X
+// 10.14.4 (i386, tier 2): CharWidth() of 6 to 24 point Monaco. Test: tests/src/qd_monaco_advance.c
+static CGFloat fixed_advance(const struct QDPort *p)
+{
+	enum { kMonaco = 4, kSize = 9, kAdvance = 6 };
+
+	return p->txFont == kMonaco && p->txSize == kSize ? kAdvance : 0;
+}
+
+static int for_glyph_runs(const struct QDPort *p, CTLineRef line, GlyphRunSink sink, void *info)
 {
 	CFArrayRef runs = CTLineGetGlyphRuns(line);
+	CGFloat fixed = fixed_advance(p);
 	double pen = 0;
 	for (CFIndex runIndex = 0; runs && runIndex < CFArrayGetCount(runs); runIndex++) {
 		CTRunRef run = (CTRunRef) CFArrayGetValueAtIndex(runs, runIndex);
@@ -385,7 +398,8 @@ static int for_glyph_runs(CTLineRef line, GlyphRunSink sink, void *info)
 			CTRunGetAdvances(run, CFRangeMake(0, 0), advances);
 			for (CFIndex i = 0; i < count; i++) {
 				places[i] = CGPointMake(pen, 0);
-				pen += gFractionalWidths ? advances[i].width : floor(advances[i].width + 0.5);
+				pen += fixed && advances[i].width > 0 ? fixed
+						: gFractionalWidths ? advances[i].width : floor(advances[i].width + 0.5);
 			}
 			if (sink)
 				sink(font, glyphs, places, count, info);
@@ -397,9 +411,9 @@ static int for_glyph_runs(CTLineRef line, GlyphRunSink sink, void *info)
 	return (int) floor(pen + 0.5);
 }
 
-static int glyph_line_width(CTLineRef line)
+static int glyph_line_width(const struct QDPort *p, CTLineRef line)
 {
-	return for_glyph_runs(line, NULL, NULL);
+	return for_glyph_runs(p, line, NULL, NULL);
 }
 
 // The room the glyphs have above and below the baseline: the ascent and descent that GetFontInfo gives for the port. Zero
@@ -623,7 +637,7 @@ static void draw_glyph_line(const struct QDPort *p, CTLineRef line, CGContextRef
 			CFRelease(font);
 		}
 	}
-	for_glyph_runs(line, draw_glyph_run, &room);
+	for_glyph_runs(p, line, draw_glyph_run, &room);
 }
 
 // The width of one character, without extra width
@@ -632,7 +646,7 @@ static double ct_advance(const struct QDPort *p, const void *text, int index)
 	CTLineRef line = create_line(p, text, (short) index, 1, NULL);
 	if (!line)
 		return 0;
-	int width = glyph_line_width(line);
+	int width = glyph_line_width(p, line);
 	CFRelease(line);
 	return width;
 }
@@ -671,7 +685,7 @@ static Boolean ct_text_bounds(const struct QDPort *p, const void *text, short by
 	if (!line)
 		return false;
 	struct Ink ink = { 0, 0, 0, 0, false };
-	for_glyph_runs(line, add_glyph_ink, &ink);
+	for_glyph_runs(p, line, add_glyph_ink, &ink);
 	CFRelease(line);
 	if (ink.any) {
 		bounds->left = coordinate(floor(ink.left));
@@ -773,7 +787,7 @@ static short ct_width(const struct QDPort *p, const void *text, short firstByte,
 	CTLineRef line = create_line(p, text, firstByte, byteCount, NULL);
 	if (!line)
 		return 0;
-	int width = glyph_line_width(line);
+	int width = glyph_line_width(p, line);
 	CFRelease(line);
 	return coordinate(width);
 }
@@ -838,7 +852,8 @@ static void fill_info(const struct QDPort *p, FontInfo *info)
 	info->ascent = (short) (CTFontGetAscent(font) + 0.5);
 	info->descent = (short) (CTFontGetDescent(font) + 0.5);
 	info->leading = (short) (CTFontGetLeading(font) + 0.5);
-	info->widMax = (short) (box.size.width + 0.5);
+	// (the quirk of fixed_advance())
+	info->widMax = fixed_advance(p) ? (short) fixed_advance(p) : (short) (box.size.width + 0.5);
 	CFRelease(font);
 }
 
@@ -1187,7 +1202,7 @@ static void draw_text_pixels(struct QDPort *p, const void *text, short byteCount
 				continue;
 			CGFloat ascent, descent;
 			CTLineGetTypographicBounds(line, &ascent, &descent, NULL);
-			int width = glyph_line_width(line);
+			int width = glyph_line_width(p, line);
 			draw_text_indexed(p, line, ascent, descent, width, p->penLoc.h + (int) floor(offset + 0.5),
 					pieces == 1 ? width : i == 0 ? advance : 0);
 			CFRelease(line);
@@ -1209,7 +1224,7 @@ static void draw_text_pixels(struct QDPort *p, const void *text, short byteCount
 			continue;
 		CGFloat ascent, descent;
 		CTLineGetTypographicBounds(line, &ascent, &descent, NULL);
-		int width = glyph_line_width(line);
+		int width = glyph_line_width(p, line);
 		short height = (short) (p->portRect.bottom - p->portRect.top);
 		// The context already follows the port rectangle (x is the local x): only flip to QuickDraw's y down.
 		CGContextSaveGState(ctx);
