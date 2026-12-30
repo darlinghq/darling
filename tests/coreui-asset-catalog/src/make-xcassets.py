@@ -98,6 +98,13 @@ def main(out):
         f.write('{"darling": "coreui"}\n')
     write_json(d, {'info': INFO, 'data': [{'idiom': 'universal', 'filename': 'blob.json',
                                           'universal-type-identifier': 'public.json'}]})
+    # a data set that actool compresses; long and varied enough for several LZFSE blocks
+    d = os.path.join(root, 'Packed.dataset'); os.makedirs(d)
+    with open(os.path.join(d, 'packed.txt'), 'w') as f:
+        f.write(''.join('line %d of %d\n' % (i, i * i % 9973) for i in range(6000)))
+    write_json(d, {'info': INFO, 'properties': {'compression-type': 'lossless'},
+                   'data': [{'idiom': 'universal', 'filename': 'packed.txt',
+                             'universal-type-identifier': 'public.plain-text'}]})
 
 if __name__ == '__main__':
     main(sys.argv[1] if len(sys.argv) > 1 else '.')
