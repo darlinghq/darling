@@ -33,7 +33,7 @@ typedef NSString *UIFontDescriptorSystemDesign NS_TYPED_ENUM;
 
 typedef NSString *UIFontDescriptorTraitKey NS_TYPED_EXTENSIBLE_ENUM;
 
-typedef CGFloat UIFontWeight;
+typedef CGFloat UIFontWeight NS_TYPED_EXTENSIBLE_ENUM;
 
 typedef CGFloat UIFontWidth;
 

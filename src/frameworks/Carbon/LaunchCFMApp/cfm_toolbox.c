@@ -46,10 +46,10 @@ const char *const cfm_toolbox_carbon_names[] = {
 	"GetMCInfo", "SetMCInfo", "DisposeMCInfo",
 	/* the classic-only calls of cfm_classic_calls.c (the classic layer, Classic/classic_toolbox.c, runs them) */
 	"HGetVol", "HSetVol", "FSMakeFSSpec", "FSpOpenDF", "FSpDelete", "FSpCreate", "GetMBarHeight", "GetMainDevice", "FSpGetFInfo", "FSpSetFInfo", "FSpRename", "FSpSetFLock", "FSpRstFLock", "NewPtrClear", "NewHandleClear", "LMSetMemErr", "Gestalt",
-	"FrontWindow", "GetNextWindow", "IsWindowVisible", "GetPortBounds", "RectRgn", "SetPortVisibleRegion", "NewRgn", "DisposeRgn",
+	"FrontWindow", "GetWindowList", "GetNextWindow", "IsWindowVisible", "GetPortBounds", "RectRgn", "SetPortVisibleRegion", "NewRgn", "DisposeRgn",
 	"GetWindowPortBounds", "GetWindowBounds", "CopyRgn", "OffsetRgn", "InvalWindowRgn", "GetQDGlobalsScreenBits", "NewGWorld",
 	"_HIWindowCalcVis", "_HIWindowCalcVisBehind", "_HIWindowPaintOne", "_HIWindowPaintBehind",
-	"GetNextEvent", "EventAvail", "DeviceLoop", "_HIClassicOSEvent", "HideMenuBar", "ShowMenuBar", "PBHOpenSync",
+	"GetNextEvent", "EventAvail", "DeviceLoop", "_HIClassicOSEvent", "_HIPostClassicApplicationEvent", "HideMenuBar", "ShowMenuBar", "PBHOpenSync",
 	/* the low-memory setters that are more than a store (cfm_lm.c) */
 	"SetDialogFont", "ResetAlertStage",
 	/* the default directory (cfm_native.c) and the calls of cfm_classic_files.h */
@@ -741,6 +741,21 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_system_edit)
 
 enum { TICKS_PER_SECOND = 60, NANOSECONDS = 1000000000 };
 
+/* PostEvent(eventCode, eventMsg) of a classic program: Carbon's PostEvent refuses the application's own kinds, app1Evt to
+   app3Evt (12 to 14), so those go to HIToolbox's function for classic programs. */
+static const char *post_event(const struct cfm_bridge_env *env, const uint32_t args[CFM_INVOKE_ARGS], uint32_t *result,
+	const char *routine)
+{
+	uint32_t kind = args[0] & 0xFFFFu;
+
+	return carbon(env, routine, kind >= 12 && kind <= 14 ? "_HIPostClassicApplicationEvent" : "PostEvent", args, result);
+}
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_post_event)
+{
+	return post_event(env, args, result, "PostEvent");
+}
+
 /* PPostEvent(eventCode, eventMsg, qEl): PostEvent that also gives the queue element it made (Inside Macintosh: Macintosh Toolbox Essentials,
    "Event Manager"). Darling's queue has no element a program can reach, so qEl gets an element of its own: a change made to it has no effect. */
 CFM_TOOLBOX_ROUTINE(cfm_tb_ppost_event)
@@ -752,7 +767,7 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_ppost_event)
 
 	if (args[2] != 0 && env->guest != NULL && (q_el = env->guest(env->ctx, args[2], 4)) == NULL)
 		return refusal("PPostEvent", "qEl does not point into guest memory", "");
-	if ((m = carbon(env, "PPostEvent", "PostEvent", a, result)) != NULL)
+	if ((m = post_event(env, a, result, "PPostEvent")) != NULL)
 		return m;
 	if (q_el != NULL)
 		put32(q_el, (uint32_t)(uintptr_t)element);

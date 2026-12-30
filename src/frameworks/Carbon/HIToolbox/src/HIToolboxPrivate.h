@@ -187,6 +187,9 @@ void _HISetClassicResourceLoader(HIClassicResourceLoader loader);
 unsigned char* _HICopyClassicResource(ResType type, SInt16 resourceID, Size* size);
 Handle _HINewClassicResourceHandle(ResType type, SInt16 resourceID);  // the copy in a new handle (DisposeHandle), or NULL
 
+// Posts an application-defined event for a classic program (ClassicEvents.c)
+OSStatus _HIPostClassicApplicationEvent(EventKind eventNum, UInt32 eventMsg);
+
 #ifdef __cplusplus
 }
 #endif

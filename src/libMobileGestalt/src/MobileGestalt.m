@@ -49,6 +49,9 @@ static BOOL isLocalDevice(id device)
     return !device || [device isKindOfClass:[DarlingMobileGestaltDevice class]];
 }
 
+// QUIRK: in spite of "copy" in their names, the MobileGestalt_copy_*_obj accessors return objects that the caller
+// does not own. Black-box observation of their retain counts on Intel macOS 26.7.3. Test:
+// tests/src/mobilegestalt_copy_ownership.m.
 static NSString *localString(id device, const char *name)
 {
     if (!isLocalDevice(device))
@@ -69,9 +72,9 @@ NSArray<NSString *> *MobileGestalt_copy_runnableArchitectures_obj(id device)
     if (!isLocalDevice(device))
         return nil;
 #if defined(__arm64__) || defined(__aarch64__)
-    return [@[@"arm64"] copy];
+    return @[@"arm64"];
 #else
-    return [@[@"x86_64", @"i386"] copy];
+    return @[@"x86_64", @"i386"];
 #endif
 }
 

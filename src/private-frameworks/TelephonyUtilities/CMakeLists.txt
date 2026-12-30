@@ -13,9 +13,9 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
 		PRIVATE_FRAMEWORK
 		SOURCES src/Recording.swift
 		MODULES Foundation
-		NATIVE_SOURCES src/TUConstants.m src/TUStubs.m
+		NATIVE_SOURCES src/TUConstants.m src/TUFunctions.m src/TUStubs.m
 		LINK_FLAGS -Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift
-		LIBRARIES Foundation
+		LIBRARIES Foundation CoreFoundation CorePhoneNumbers
 	)
 elseif (NOT SWIFT_TOOLCHAIN_FOUND)
 	message(STATUS "Skipping TelephonyUtilities.framework: no Swift toolchain")

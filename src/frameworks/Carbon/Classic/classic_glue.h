@@ -120,6 +120,7 @@ static inline int classic_checked_code(const struct classic_glue_env *e, uint32_
 extern unsigned classic_alias_count;
 void *classic_alias_add(void *storage, void *window);  /* registers, copies the window record to the storage; returns the storage (the window if there is
                                                           no storage or no window), or NULL when the table cannot grow */
+void *classic_alias_add_dialog(void *storage, void *dialog);  /* the same for a dialog, whose record is the 170 bytes of a DialogRecord */
 void classic_alias_remove(void *window);
 void *classic_alias_window(const void *storage);   /* Darling's window of a storage, or NULL */
 void *classic_alias_pointer(const void *host);      /* what a data pointer into a storage names: the window for the storage, the window's

@@ -1,0 +1,4 @@
+module FMIPCoreShims {
+    header "FMIPCoreShims.h"
+    export *
+}

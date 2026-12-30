@@ -783,6 +783,19 @@ MenuRef GetMenu(SInt16 resourceID)
 	return menu;
 }
 
+Boolean IsShowContextualMenuEvent(EventRef inEvent)
+{
+	if (!inEvent || GetEventClass(inEvent) != kEventClassMouse || GetEventKind(inEvent) != kEventMouseDown)
+		return false;
+
+	EventMouseButton button = kEventMouseButtonPrimary;
+	UInt32 modifiers = 0;
+
+	GetEventParameter(inEvent, kEventParamMouseButton, typeMouseButton, NULL, sizeof(button), NULL, &button);
+	GetEventParameter(inEvent, kEventParamKeyModifiers, typeUInt32, NULL, sizeof(modifiers), NULL, &modifiers);
+	return button == kEventMouseButtonSecondary || (button == kEventMouseButtonPrimary && (modifiers & controlKey));
+}
+
 Handle _HINewMenuListHandle(MenuRef* menus, ItemCount count)
 {
 	Handle list = NewHandle((long) (sizeof(UInt32) + count * sizeof(MenuRef)));
@@ -839,9 +852,60 @@ Handle GetMenuBar(void)
 	ItemCount count = _HICopyMenuBarMenus(&menus);
 	Handle list = _HINewMenuListHandle(menus, count);
 
-	// The menus' references move to the list
+	// The menus' references move to the list.
+	if (!list)
+	{
+		for (ItemCount i = 0; i < count; i++)
+			ReleaseMenu(menus[i]);
+	}
 	free(menus);
 	return list;
+}
+
+static struct MenuList* menuListOf(MenuBarHandle list)
+{
+	if (!list || !*list)
+		return NULL;
+
+	Size length = GetHandleSize(list);
+	struct MenuList* contents = (struct MenuList*) *list;
+
+	if (length < (Size) offsetof(struct MenuList, menus) ||
+		contents->count > (length - offsetof(struct MenuList, menus)) / sizeof(MenuRef))
+		return NULL;
+	return contents;
+}
+
+OSStatus DuplicateMenuBar(MenuBarHandle inMbar, MenuBarHandle* outMbar)
+{
+	if (!outMbar)
+		return paramErr;
+	*outMbar = NULL;
+
+	struct MenuList* contents = menuListOf(inMbar);
+
+	if (!contents)
+		return paramErr;
+	MenuBarHandle copy = _HINewMenuListHandle(contents->menus, contents->count);
+
+	if (!copy)
+		return memFullErr;
+	for (UInt32 i = 0; i < contents->count; i++)
+		RetainMenu(contents->menus[i]);
+	*outMbar = copy;
+	return noErr;
+}
+
+OSStatus DisposeMenuBar(MenuBarHandle inMbar)
+{
+	struct MenuList* contents = menuListOf(inMbar);
+
+	if (!contents)
+		return paramErr;
+	for (UInt32 i = 0; i < contents->count; i++)
+		ReleaseMenu(contents->menus[i]);
+	DisposeHandle(inMbar);
+	return noErr;
 }
 
 void SetMenuBar(Handle menuList)
