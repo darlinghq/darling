@@ -29,6 +29,42 @@ static const CGFloat tabBarHeight = 49;
 	__weak id<UITabBarControllerDelegate> _delegate;
 }
 
+// QUIRK: the controller loads its view while it is created, so -viewDidLoad of a
+// subclass runs inside -initWithNibName:bundle:, before its own -init goes on. Not
+// documented. Evidence: black-box observation through the public API on macOS 26.7.3
+// (tier 2), probe mac-probes/uikit-tabbar-controller-load.m.
+// Test: uikit_tab_bar_controller_load.
+- (instancetype)initWithNibName:(NSString *)name bundle:(NSBundle *)bundle
+{
+	self = [super initWithNibName:name bundle:bundle];
+	if (self != nil)
+		[self loadViewIfNeeded];
+	return self;
+}
+
+// QUIRK: the property is read-only in the public interface, but a subclass can put in a
+// bar of its own class with -setValue:forKey:, which then takes over the place, the items
+// and the delegate of the old one. Same evidence and test as above.
+- (void)setTabBar:(UITabBar *)bar
+{
+	UITabBar *old = _tabBar;
+	if (bar == old || bar == nil)
+		return;
+	_tabBar = bar;
+	[bar setDelegate:self];
+	if (old == nil)
+		return;
+	[bar setItems:[old items]];
+	[bar setSelectedItem:[_selected tabBarItem]];
+	[bar setHidden:[old isHidden]];
+	[old setDelegate:nil];
+	if ([old superview] != nil) {
+		[bar setFrame:[old frame]];
+		[[old superview] insertSubview:bar aboveSubview:old];
+		[old removeFromSuperview];
+	}
+}
+
 - (UITabBar *)tabBar
 {
 	if (_tabBar == nil) {
@@ -128,7 +164,19 @@ static const CGFloat tabBarHeight = 49;
 		[self _show:_controllers[index]];
 }
 
+// QUIRK: the first controllers make the controller load its view, also when it came from
+// an archive and has none yet; an empty list does not. Not documented. Evidence: black-box
+// observation on macOS 26.7.3 (tier 2), probe mac-probes/uikit-tabbar-controller-load-trigger.m.
+// Test: uikit_tab_bar_controller_load.
 - (void)setViewControllers:(NSArray<UIViewController *> *)controllers
+{
+	[self _setTabControllers:controllers];
+	if ([controllers count] > 0)
+		[self loadViewIfNeeded];
+}
+
+/* Without loading the view: controllers read from an archive wait for it. */
+- (void)_setTabControllers:(NSArray<UIViewController *> *)controllers
 {
 	NSArray *old = _controllers;
 	NSUInteger index = [self selectedIndex];
