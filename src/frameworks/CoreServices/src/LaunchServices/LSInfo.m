@@ -703,7 +703,9 @@ OSStatus LSGetApplicationForURL(CFURLRef inURL, LSRolesMask inRoleMask, FSRef *o
 	}
 
 	// A document whose creator is that of a registered classic application is that application's, whatever its name
-	// (the Finder's binding of documents); the type binds it only where nothing claims its name extension
+	// (Inside Macintosh: Macintosh Toolbox Essentials, "Finder Interface"); the type binds it only where nothing claims
+	// its name extension. GUESS: both places in this order (GUESS.tsv C174); later releases of macOS no longer bind a
+	// document by its creator.
 	OSType finderType = 0, creator = 0;
 	BOOL coded = !typedDirectory && getFinderCodes(url, &finderType, &creator);
 	NSArray* classic = coded && creator != 0 ? classicApplications(creator, 0) : nil;
