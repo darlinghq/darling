@@ -2870,6 +2870,13 @@ if (TARGET CorePhoneNumbers AND DARLING_ARCHS_64BIT)
 	endforeach()
 endif()
 
+# The addresses and names of IDS
+if (TARGET IDS AND DARLING_ARCHS_64BIT)
+	darling_guest_test(ids_addresses ARCHS ${DARLING_ARCHS_64BIT})
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(ids_addresses_${arch} IDS)
+	endforeach()
+endif()
 # IDSKVStore minimal stub (LP64-only)
 if (TARGET IDSKVStore AND DARLING_ARCHS_64BIT)
 	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
