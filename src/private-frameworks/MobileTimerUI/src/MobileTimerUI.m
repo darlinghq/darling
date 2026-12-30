@@ -81,4 +81,14 @@ EXPORT Coordinate MTUILocationCoordinate2DMake(double latitude, double longitude
 	return [UIColor systemGreenColor];
 }
 
++ (UIColor *)mtui_startResumeButtonTintColor
+{
+	return [UIColor systemGreenColor];
+}
+
++ (UIColor *)mtui_worldClockMapLandColor
+{
+	return [UIColor systemGray2Color];
+}
+
 @end
