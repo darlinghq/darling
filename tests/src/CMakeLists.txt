@@ -2888,12 +2888,15 @@ endif()
 if (TARGET AppStoreDaemon AND TARGET ManagedConfiguration AND TARGET NewsDaemon AND TARGET NewsKit
 		AND TARGET NewsUserEvents AND TARGET ProactiveEventTracker AND TARGET ShareKit AND TARGET SilexVideo
 		AND TARGET SilexWeb AND TARGET SocialLayer AND TARGET TVAppServices AND TARGET Weather
+		AND TARGET SoundAnalysis AND TARGET AppContainer AND TARGET ASEProcessing
+		AND TARGET GenerativeFunctionsFoundation AND TARGET TokenGeneration AND TARGET TokenGenerationCore
 		AND DARLING_ARCHS_64BIT)
 	darling_guest_test(load_only_libraries ARCHS ${DARLING_ARCHS_64BIT})
 	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
 		add_dependencies(load_only_libraries_${arch} AppStoreDaemon ManagedConfiguration NewsDaemon NewsKit
 			NewsUserEvents ProactiveEventTracker ShareKit SilexVideo
-			SilexWeb SocialLayer TVAppServices Weather)
+			SilexWeb SocialLayer TVAppServices Weather SoundAnalysis AppContainer ASEProcessing
+			GenerativeFunctionsFoundation TokenGeneration TokenGenerationCore)
 	endforeach()
 endif()
 
