@@ -49,7 +49,8 @@
    Darling serves the Sound Manager without a system glue handle, so publish that unavailable sentinel rather than a NIL value the client
    dereferences (GUESS.tsv C158). */
 #define CLASSIC_SOUND_GLUE_UNAVAILABLE 0xFFFFFFFFu
-#define CLASSIC_SYS_EVT_MASK ((1u << 1) | (1u << 2) | (1u << 3) | (1u << 5) | (1u << 7))
+/* everyEvent - keyUpMask, the initial system event mask (Toolbox Essentials 2-28) */
+#define CLASSIC_SYS_EVT_MASK 0xFFEFu
 
 enum classic_status classic_lowmem_address(const char *name, uint32_t size, uint32_t *address, struct classic_error *err)
 {

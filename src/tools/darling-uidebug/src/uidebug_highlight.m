@@ -36,6 +36,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 }
 @end
 @implementation UIDHighlightConfig
+// Releases the instance variables; Example: release(self.field)
 - (void) dealloc {
     [kinds release];
     [viewIDs release];
@@ -54,19 +55,20 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 static NSMutableDictionary *gOverlays; // window pointer string -> overlay view
 static NSTimer *gTimer;
 
-// Whether a view is of the named class; classes this AppKit does not have are never matched.
+// Whether a view is of the named class; classes this AppKit does not have are never matched; Example: let c = classNamed(name); c != nil and v of c
 static BOOL UIDIsKindOfNamed(NSView *view, NSString *name) {
     Class cls = NSClassFromString(name);
     return cls != Nil && [view isKindOfClass: cls];
 }
 
-// Kind label of a view for colouring: button, text, label, image, scroll or custom.
+// Kind label of a view for colouring: button, text, label, image, scroll or custom; Example: if v of NSBox: "box" elif v of NSButton: "button" else: "custom"
 static NSString *UIDKindOf(NSView *view) {
     if ([view isKindOfClass: [NSPopUpButton class]]) return @"popup";
     if ([view isKindOfClass: [NSSegmentedControl class]]) return @"segmented";
     if (UIDIsKindOfNamed(view, @"NSSlider")) return @"slider";
     if (UIDIsKindOfNamed(view, @"NSStepper")) return @"stepper";
     if (UIDIsKindOfNamed(view, @"NSProgressIndicator")) return @"progress";
+    if (UIDIsKindOfNamed(view, @"NSTabView") || UIDIsKindOfNamed(view, @"NSSplitView") || UIDIsKindOfNamed(view, @"NSStackView")) return @"container";
     if (UIDIsKindOfNamed(view, @"NSTableView") || UIDIsKindOfNamed(view, @"NSOutlineView")) return @"table";
     if ([view isKindOfClass: [NSButton class]]) return @"button";
     if ([view isKindOfClass: [NSTextView class]]) return @"text";
@@ -78,6 +80,7 @@ static NSString *UIDKindOf(NSView *view) {
     return @"custom";
 }
 
+// Colour used for a kind of view; Example: case kind: of "button": blue of "text": green else: yellow
 static NSColor *UIDKindColor(NSString *kind) {
     if ([kind isEqualToString: @"button"]) return [NSColor colorWithCalibratedRed: 0.1 green: 0.4 blue: 1.0 alpha: 1.0];
     if ([kind isEqualToString: @"text"]) return [NSColor colorWithCalibratedRed: 0.1 green: 0.7 blue: 0.2 alpha: 1.0];
@@ -90,12 +93,13 @@ static NSColor *UIDKindColor(NSString *kind) {
     if ([kind isEqualToString: @"stepper"]) return [NSColor colorWithCalibratedRed: 0.7 green: 0.45 blue: 0.2 alpha: 1.0];
     if ([kind isEqualToString: @"progress"]) return [NSColor colorWithCalibratedRed: 0.4 green: 0.8 blue: 0.4 alpha: 1.0];
     if ([kind isEqualToString: @"table"]) return [NSColor colorWithCalibratedRed: 0.3 green: 0.3 blue: 0.3 alpha: 1.0];
+    if ([kind isEqualToString: @"container"]) return [NSColor colorWithCalibratedRed: 0.2 green: 0.5 blue: 0.5 alpha: 1.0];
     if ([kind isEqualToString: @"box"]) return [NSColor colorWithCalibratedRed: 0.0 green: 0.65 blue: 0.65 alpha: 1.0];
     if ([kind isEqualToString: @"hidden"]) return [NSColor colorWithCalibratedRed: 1.0 green: 0.0 blue: 0.0 alpha: 1.0];
     return [NSColor colorWithCalibratedRed: 0.9 green: 0.8 blue: 0.0 alpha: 1.0];
 }
 
-// Reason a view is normally not visible, or nil.
+// Reason a view is normally not visible, or nil; Example: if v.hidden: "hidden" elif v.alpha <= 0: "alpha 0" elif v.bounds.empty: "empty"
 static NSString *UIDInvisibleReason(NSView *view) {
     if ([view isHidden]) return @"hidden";
     if ([view isHiddenOrHasHiddenAncestor]) return @"ancestor hidden";
@@ -108,16 +112,20 @@ static NSString *UIDInvisibleReason(NSView *view) {
 }
 
 @implementation UIDHighlightOverlayView
+// The overlay lets every click through; Example: return nil
 - (NSView *) hitTest: (NSPoint) point {
     return nil;
 }
+// The overlay is transparent; Example: return false
 - (BOOL) isOpaque {
     return NO;
 }
+// Releases the instance variables; Example: release(self.field)
 - (void) dealloc {
     [config release];
     [super dealloc];
 }
+// Draws the outline, tint and label of each selected view; Example: for v in walk(root): outline(v.rect); label(v)
 - (void) drawRect: (NSRect) dirty {
     NSWindow *window = [self window];
     NSView *root = [window contentView];
@@ -171,10 +179,12 @@ static NSString *UIDInvisibleReason(NSView *view) {
 }
 @end
 
+// Marks every overlay for redraw; Example: for o in overlays: o.setNeedsDisplay(true)
 static void UIDRefreshOverlays(void) {
     for (UIDHighlightOverlayView *overlay in [gOverlays allValues]) [overlay setNeedsDisplay: YES];
 }
 
+// Removes the overlays of one window or of all windows; returns how many; Example: for o in overlays: if only.isNil or o.window == only: o.removeFromSuperview()
 static NSUInteger UIDRemoveOverlays(NSWindow *only) {
     NSUInteger removed = 0;
     for (NSString *key in [gOverlays allKeys]) {
@@ -188,6 +198,7 @@ static NSUInteger UIDRemoveOverlays(NSWindow *only) {
     return removed;
 }
 
+// The highlight command: puts overlays on windows, selected by kind, class, view id or screen point; Example: case sub: of "on": addOverlays(kinds) of "off": removeOverlays()
 NSString *UIDCmdHighlight(UIDArgs *args, NSString **err) {
     if (!UIDRequireApp(err)) return nil;
     NSArray *p = args->positional;
@@ -201,7 +212,7 @@ NSString *UIDCmdHighlight(UIDArgs *args, NSString **err) {
     }
     if ([sub isEqualToString: @"off"]) return [NSString stringWithFormat: @"removed %lu overlay(s)\n", (unsigned long) UIDRemoveOverlays(only)];
     if ([sub isEqualToString: @"status"]) {
-        return [NSString stringWithFormat: @"%lu overlay(s) active (kinds: button text label image scroll box popup segmented slider stepper progress table custom hidden)\n", (unsigned long) [gOverlays count]];
+        return [NSString stringWithFormat: @"%lu overlay(s) active (kinds: button text label image scroll box popup segmented slider stepper progress table container custom hidden)\n", (unsigned long) [gOverlays count]];
     }
     if (![sub isEqualToString: @"on"] && ![sub isEqualToString: @"view"] && ![sub isEqualToString: @"class"] && ![sub isEqualToString: @"at"]) {
         if (err) *err = @"usage: highlight on [kind ...] [--outline] [--no-labels] [--window=N] | highlight view <viewid> | highlight class <ClassName> [--subclasses] | highlight at <x> <y> | highlight off | highlight status";
@@ -215,7 +226,7 @@ NSString *UIDCmdHighlight(UIDArgs *args, NSString **err) {
     config->subclasses = [args->flags containsObject: @"subclasses"];
     config->outline = [args->flags containsObject: @"outline"];
     config->labels = ![args->flags containsObject: @"no-labels"];
-    NSArray *allKinds = @[@"button", @"text", @"label", @"image", @"scroll", @"box", @"popup", @"segmented", @"slider", @"stepper", @"progress", @"table", @"custom", @"hidden"];
+    NSArray *allKinds = @[@"button", @"text", @"label", @"image", @"scroll", @"box", @"popup", @"segmented", @"slider", @"stepper", @"progress", @"table", @"container", @"custom", @"hidden"];
     NSArray *extra = [p subarrayWithRange: NSMakeRange(1, [p count] - 1)];
     if ([sub isEqualToString: @"view"]) {
         if ([extra count] != 1) {
@@ -288,6 +299,7 @@ NSString *UIDCmdHighlight(UIDArgs *args, NSString **err) {
 }
 
 @implementation UIDHighlightOverlayView (Refresh)
+// Timer callback that redraws the overlays; Example: refreshOverlays()
 + (void) refreshOverlays: (NSTimer *) timer {
     UIDRefreshOverlays();
 }

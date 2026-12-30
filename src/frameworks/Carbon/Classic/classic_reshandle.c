@@ -96,12 +96,17 @@ static uint32_t guest_of(struct classic_mem *m, const void *host)
 /* Copies the bytes of Carbon handle h into the zone handle z (sized to fit). 0 with MemError set if the zone has no room. */
 static int fill_from_carbon(struct classic_mem *m, uint32_t z, void *h)
 {
-	int32_t size = m->carbon->handle_size(m->carbon->ctx, h);
 	uint8_t *src = carbon_data(h);
+	int32_t size;
 	uint32_t at;
 
-	if (!src || size < 0)
-		return 1;  /* an empty Carbon handle (ResLoad was off): the zone handle stays empty */
+	/* An empty Carbon handle (ResLoad was off): the zone handle stays empty. Its size is not asked for, which would leave
+	   nilHandleErr in MemError after a lookup that succeeded. */
+	if (!src)
+		return 1;
+	size = m->carbon->handle_size(m->carbon->ctx, h);
+	if (size < 0)
+		return 1;
 	if (classic_zone_handle_size(m->zone, z) != size || classic_zone_deref(m->zone, z) == 0) {
 		classic_zone_reallocate_handle(m->zone, z, size);
 		if (m->zone->err) {

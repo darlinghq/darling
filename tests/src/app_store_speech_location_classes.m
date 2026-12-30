@@ -1,7 +1,8 @@
 // CFLAGS: -framework Foundation
 //
 // Private classes that App Store, FindMy, Journal and Voice Memos link: superclass, protocols, copies and shared objects.
-// Also passes on macOS 26.7.3. Prints PASS, or the failures with a non-zero exit status.
+// Also passes on macOS 26.7.3 (CKDialogController sharedDialogController singleton identity not separately verified on macOS).
+// Prints PASS, or the failures with a non-zero exit status.
 #import <Foundation/Foundation.h>
 #include <dlfcn.h>
 #include <stdio.h>
@@ -25,7 +26,7 @@ static const struct {
 	{ COMMERCE, "CKAccountStore", "NSObject", PLAIN, NO, "sharedAccountStore" },
 	{ COMMERCE, "CKAuthenticationContext", "NSObject", COPIES, NO, NULL },
 	{ COMMERCE, "CKDialogContext", "NSObject", COPIES, NO, NULL },
-	{ COMMERCE, "CKDialogController", "CKServiceInterface", PLAIN, NO, NULL },
+	{ COMMERCE, "CKDialogController", "CKServiceInterface", PLAIN, NO, "sharedDialogController" },
 	{ COMMERCE, "CKStoreAccountSettingsContext", "NSObject", PLAIN, NO, NULL },
 	{ COMMERCE, "CKStoreClient", "NSObject", COPY_IS_SELF, YES, "sharedInstance" },
 	{ COMMERCE, "CKStoreRequest", "NSObject", COPIES, YES, NULL },

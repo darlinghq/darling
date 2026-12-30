@@ -173,8 +173,16 @@ static CTabHandle tableFromResource(short ctID)
 // caller disposes of it with DisposeCTable.
 CTabHandle GetCTable(short ctID)
 {
+	SInt16 resError = LMGetResErr();
 	CTabHandle t = tableFromResource(ctID);
-	return t ? t : standardTable(ctID);
+	if (t)
+		return t;
+	t = standardTable(ctID);
+	// QUIRK: a standard table leaves ResError as it was, although no 'clut' resource of the ID was found. Not documented.
+	// Evidence: black-box observation on Mac OS X 10.14.4 (tier 2). Test: tests/src/qd_color_tables.c.
+	if (t)
+		LMSetResErr(resError);
+	return t;
 }
 
 // The standard table of a depth (1, 2, 4, 8) or of the grays (33, 34, 36, 40) as the system has it, whatever 'clut' resources the
@@ -436,6 +444,13 @@ void SetEntries(short start, short count, ColorSpec *aTable)
 	QDDeviceTableChanged(device);
 }
 
+// How many entries a table that SaveEntries and RestoreEntries work on has room for. Its ctSize does not say: a program
+// allocates the block for the entries of its request list, which alone says which entries there are, and need not set it.
+static long heldEntries(CTabHandle t)
+{
+	return (GetHandleSize((Handle) t) - (long) offsetof(ColorTable, ctTable)) / (long) sizeof(ColorSpec);
+}
+
 // Saves the entries that the request list names (positions in the table; reqLSize is one less than their number) from
 // srcTable, or from the table of the current device when that is NULL, into resultTable, in the order of the list. The
 // request that names an entry that the table does not have is set to colReqErr, and QDError says colReqErr when any is.
@@ -472,10 +487,12 @@ void SaveEntries(CTabHandle srcTable, CTabHandle resultTable, ReqListRec *select
 		gQDError = paramErr;
 		return;
 	}
+	// The entries the result holds: those its block has room for (see heldEntries)
+	const long held = heldEntries(resultTable);
 	gQDError = noErr;
 	for (int k = 0; k <= selection->reqLSize; k++) {
 		short index = selection->reqLData[k];
-		if (index < 0 || index > (*src)->ctSize || k > (*resultTable)->ctSize) {
+		if (index < 0 || index > (*src)->ctSize || k >= held) {
 			selection->reqLData[k] = colReqErr;
 			gQDError = colReqErr;
 			continue;
@@ -501,10 +518,11 @@ void RestoreEntries(CTabHandle srcTable, CTabHandle dstTable, ReqListRec *select
 		gQDError = paramErr;
 		return;
 	}
+	const long held = heldEntries(srcTable);
 	gQDError = noErr;
 	for (int k = 0; k <= selection->reqLSize; k++) {
 		short index = selection->reqLData[k];
-		if (index < 0 || index > (*dst)->ctSize || k > (*srcTable)->ctSize) {
+		if (index < 0 || index > (*dst)->ctSize || k >= held) {
 			selection->reqLData[k] = colReqErr;
 			gQDError = colReqErr;
 			continue;

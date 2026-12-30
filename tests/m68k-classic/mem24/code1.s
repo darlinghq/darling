@@ -132,6 +132,20 @@ main:
 	move.l a2,a0
 	.word _GetHandleSize
 	move.w d0,G_RECORD + R_RES_SIZE(a5)
+
+	| a resource got with SetResLoad(false) has an empty handle: getting it succeeds, so MemErr is noErr whatever failed before
+	.word _NewEmptyHandle
+	.word _GetHandleSize		| leaves nilHandleErr in MemErr
+	clr.w -(sp)
+	.word _SetResLoad
+	clr.l -(sp)
+	move.l #0x54455354,-(sp)	| 'TEST'
+	move.w #129,-(sp)
+	.word _Get1Resource
+	move.l (sp)+,a2
+	move.w 0x220,G_RECORD + R_EMPTY_MEMERR(a5)
+	move.b #1,-(sp)
+	.word _SetResLoad
 done:
 	bsr write_result
 	.word _ExitToShell

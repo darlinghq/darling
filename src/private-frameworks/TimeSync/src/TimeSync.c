@@ -17,9 +17,40 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
 
-/* Load-only stub: the binaries it was generated for bind no symbol from TimeSync, so it
-   exports nothing and only satisfies their load command. A strong bind to a symbol this
-   framework does not export still fails in dyld, which is the intended loud failure.
-   Re-run tools/darling-tier1-stub-gen after an OS update to check that this still holds. */
+/* A function on macOS 26.7.3 (it lies in the code of the framework), not a
+   constant. GUESS: it takes nothing and returns a 64-bit identifier; there is no
+   clock here, so it returns 0. */
+uint64_t TimeSyncSystemDomainClockIdentifier(void)
+{
+	fprintf(stderr, "TimeSync: TimeSyncSystemDomainClockIdentifier: there is no clock, returning 0\n");
+	return 0;
+}
+
+#define TIMESYNC_FAIL_LOUD(name) \
+	void name(void) { \
+		fprintf(stderr, "Darling: unimplemented private function " #name "\n"); \
+		fflush(stderr); \
+		abort(); \
+	}
+
+/* Fail-loud placeholders: signatures and behavior are not publicly documented. */
+TIMESYNC_FAIL_LOUD(TimeSyncAddgPTPServices)
+TIMESYNC_FAIL_LOUD(TimeSyncClockAddAWDLPort)
+TIMESYNC_FAIL_LOUD(TimeSyncClockAddUDPv4EndToEndPort)
+TIMESYNC_FAIL_LOUD(TimeSyncClockAddUDPv6EndToEndPort)
+TIMESYNC_FAIL_LOUD(TimeSyncClockCreateWithClockIdentifer)
+TIMESYNC_FAIL_LOUD(TimeSyncClockDispose)
+TIMESYNC_FAIL_LOUD(TimeSyncClockGetClockRateAndAnchors)
+TIMESYNC_FAIL_LOUD(TimeSyncClockGetgPTPGrandmasterIdentity)
+TIMESYNC_FAIL_LOUD(TimeSyncClockRemoveAWDLPort)
+TIMESYNC_FAIL_LOUD(TimeSyncClockRemoveUDPv4EndToEndPort)
+TIMESYNC_FAIL_LOUD(TimeSyncClockRemoveUDPv6EndToEndPort)
+TIMESYNC_FAIL_LOUD(TimeSyncClockSetLockStateChangeCallback)
+TIMESYNC_FAIL_LOUD(TimeSyncClockSetMasterChangeCallback)
+TIMESYNC_FAIL_LOUD(TimeSyncClockSetgPTPGrandmasterAndPortChangeCallback)
+TIMESYNC_FAIL_LOUD(TimeSyncClockSetgPTPGrandmasterChangeCallback)
+TIMESYNC_FAIL_LOUD(TimeSyncClockSetgPTPLocalPortChangeCallback)

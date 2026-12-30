@@ -93,6 +93,10 @@ const CFStringRef kCGImageSourceAddJPEGQualityInformation = CFSTR("kCGImageSourc
 const CFStringRef kCGImageSourcePreferredThreadCount = CFSTR("kCGImageSourcePreferredThreadCount");
 const CFStringRef kCGImageSourceRawReconstructionDefaults = CFSTR("kCGImageSourceRawReconstructionDefaults");
 const CFStringRef kCGImageSourceShouldExtendRaw = CFSTR("kCGImageSourceShouldExtendRaw");
+// Private image-source option keys, with the texts of macOS 26.7.3; nothing in Darling reads them yet.
+const CFStringRef kCGImageSourceCreateUnpremultipliedPNG = CFSTR("kCGImageSourceCreateUnpremultipliedPNG");
+const CFStringRef kCGImageSourceEnableRestrictedDecoding = CFSTR("kCGImageSourceEnableRestrictedDecoding");
+const CFStringRef kCGImageSurfaceFormatRequest = CFSTR("kCGImageSurfaceFormatRequest");
 
 @interface _O2ImageSource : O2ImageSource
 @end

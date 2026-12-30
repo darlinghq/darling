@@ -2,8 +2,8 @@ import Foundation
 
 // Darling has no widget host: no widget extension is ever installed, so the center knows no widgets. The reload
 // requests and the invalidations have nothing to act on and return. The surface here is the part of the public
-// WidgetKit API that an application drives through WidgetCenter (and the value types it returns), and the timeline
-// types; Widget and the SwiftUI configuration types are not provided.
+// WidgetKit API that an application drives through WidgetCenter (and the value types it returns), the timeline types
+// and the configurations; Widget and WidgetBundle are not provided.
 
 @_silgen_name("dyld_get_active_platform")
 private func dyld_get_active_platform() -> UInt32

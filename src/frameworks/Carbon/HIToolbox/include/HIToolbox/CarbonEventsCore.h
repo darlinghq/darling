@@ -207,6 +207,9 @@ enum {
 };
 
 enum {
+	typeCFIndex = 'cfix',
+	kEventParamMinimumSize = 'mnsz',
+	kEventParamMaximumSize = 'mxsz',
 	kEventParamDirectObject = '----',
 };
 
@@ -260,6 +263,16 @@ typedef struct __EventLoopTimer* EventLoopTimerRef;
 typedef EventTime EventTimerInterval;
 typedef void (*EventLoopTimerProcPtr)(EventLoopTimerRef inTimer, void* inUserData);
 typedef EventLoopTimerProcPtr EventLoopTimerUPP;
+
+typedef UInt16 EventLoopIdleTimerMessage;
+enum {
+	kEventLoopIdleTimerStarted = 1,
+	kEventLoopIdleTimerIdling = 2,
+	kEventLoopIdleTimerStopped = 3,
+};
+typedef void (*EventLoopIdleTimerProcPtr)(EventLoopTimerRef inTimer, EventLoopIdleTimerMessage inState, void* inUserData);
+typedef EventLoopIdleTimerProcPtr EventLoopIdleTimerUPP;
+
 typedef Boolean (*EventComparatorProcPtr)(EventRef inEvent, void* inCompareData);
 typedef EventComparatorProcPtr EventComparatorUPP;
 
@@ -298,6 +311,9 @@ typedef UInt32 KeyMap[4];
 
 OSStatus CallNextEventHandler(EventHandlerCallRef inCallRef, EventRef inEvent);
 OSStatus CreateEvent(CFAllocatorRef inAllocator, OSType inClassID, UInt32 inKind, EventTime inEventTime, EventAttributes inAttributes, EventRef* outEvent);
+OSStatus MacCreateEvent(CFAllocatorRef inAllocator, UInt32 inClassID, UInt32 inKind, EventTime inWhen,
+	EventAttributes inAttributes, EventRef* outEvent);
+EventRef CopyEventAs(CFAllocatorRef inAllocator, EventRef inOther, UInt32 inEventClass, UInt32 inEventKind);
 OSStatus CreateEventWithCGEvent(CFAllocatorRef inAllocator, CGEventRef inEvent, EventAttributes inAttributes, EventRef* outEvent);
 CGEventRef CopyEventCGEvent(EventRef inEvent);
 EventRef RetainEvent(EventRef inEvent);
@@ -338,6 +354,7 @@ OSStatus SetMouseCoalescingEnabled(Boolean inNewState, Boolean* outOldState);
 Boolean IsMouseCoalescingEnabled(void);
 EventComparatorUPP NewEventComparatorUPP(EventComparatorProcPtr userRoutine);
 void DisposeEventComparatorUPP(EventComparatorUPP userUPP);
+Boolean InvokeEventComparatorUPP(EventRef inEvent, void* inCompareData, EventComparatorUPP userUPP);
 
 // Event loops
 OSStatus ReceiveNextEvent(ItemCount inNumTypes, const EventTypeSpec* inList, EventTimeout inTimeout, Boolean inPullEvent, EventRef* outEvent);
@@ -354,9 +371,17 @@ OSStatus RemoveEventLoopTimer(EventLoopTimerRef inTimer);
 OSStatus SetEventLoopTimerNextFireTime(EventLoopTimerRef inTimer, EventTimerInterval inNextFire);
 EventLoopTimerUPP NewEventLoopTimerUPP(EventLoopTimerProcPtr userRoutine);
 void DisposeEventLoopTimerUPP(EventLoopTimerUPP userUPP);
+void InvokeEventLoopTimerUPP(EventLoopTimerRef inTimer, void* inUserData, EventLoopTimerUPP userUPP);
+EventLoopIdleTimerUPP NewEventLoopIdleTimerUPP(EventLoopIdleTimerProcPtr userRoutine);
+void DisposeEventLoopIdleTimerUPP(EventLoopIdleTimerUPP userUPP);
+void InvokeEventLoopIdleTimerUPP(EventLoopTimerRef inTimer, EventLoopIdleTimerMessage inState,
+	void* inUserData, EventLoopIdleTimerUPP userUPP);
+OSStatus InstallEventLoopIdleTimer(EventLoopRef inEventLoop, EventTimerInterval inDelay, EventTimerInterval inInterval,
+	EventLoopIdleTimerUPP inTimerProc, void* inTimerData, EventLoopTimerRef* outTimer);
 
 // Event handlers are installed on the event targets of the process (GetApplicationEventTarget(),
 // GetEventDispatcherTarget()); the newest handler of a target sees an event first.
+OSStatus InstallStandardEventHandler(EventTargetRef inTarget);
 OSStatus InstallEventHandler(EventTargetRef inTarget, EventHandlerUPP inHandler, ItemCount inNumTypes, const EventTypeSpec* inList, void* inUserData, EventHandlerRef* outRef);
 OSStatus RemoveEventHandler(EventHandlerRef inHandlerRef);
 OSStatus AddEventTypesToHandler(EventHandlerRef inHandlerRef, ItemCount inNumTypes, const EventTypeSpec* inList);
