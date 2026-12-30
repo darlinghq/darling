@@ -18,6 +18,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 #include <CoreAudio/AudioHardware.h>
+#include "AudioHardwareListenerRegistry.h"
 #include "AudioHardwareImpl.h"
 #include "pulse/AudioHardwareImplPA.h"
 #include "pulse/AudioHardwareImplPAOutput.h"
@@ -763,7 +764,7 @@ struct LegacyDeviceListenerEntry {
 std::mutex gLegacyDeviceListenerMutex;
 std::vector<LegacyDeviceListenerEntry*> gLegacyDeviceListeners;
 
-// Every change of the property is asked for; the bridge keeps the ones of the listener's side and channel.
+// Every change of the property is asked for; the bridge keeps the ones of the listener's section and channel.
 AudioObjectPropertyAddress legacyDeviceListenerAddress(AudioDevicePropertyID prop)
 {
 	return { prop, kAudioObjectPropertyScopeWildcard, kAudioObjectPropertyElementWildcard };
@@ -774,17 +775,10 @@ OSStatus legacyDevicePropertyBridge(AudioObjectID inObjectID, UInt32 inNumberAdd
 {
 	// The record is never freed, so a delivery under way while it is removed can still read it.
 	const LegacyDeviceListenerEntry* entry = static_cast<const LegacyDeviceListenerEntry*>(inClientData);
-	const AudioObjectPropertyScope otherSide =
-		entry->key.isInput ? kAudioObjectPropertyScopeOutput : kAudioObjectPropertyScopeInput;
 	for (UInt32 i = 0; i < inNumberAddresses; i++) {
 		const AudioObjectPropertyAddress& address = inAddresses[i];
-		if (address.mScope == otherSide)
-			continue;
-		// GUESS: a change of the device as a whole (global scope, main element) is told to the listeners of
-		// every channel; otherwise the channel has to be the listener's.
-		const bool wholeDevice = address.mScope == kAudioObjectPropertyScopeGlobal
-			&& address.mElement == kAudioObjectPropertyElementMaster;
-		if (!wholeDevice && address.mElement != kAudioObjectPropertyElementWildcard && address.mElement != entry->key.channel)
+		if (!AudioHardwareListenerRegistry::legacyListenerWants(entry->key.channel, entry->key.isInput,
+				address.mScope, address.mElement))
 			continue;
 		entry->key.proc(inObjectID, entry->key.channel, entry->key.isInput, address.mSelector, entry->clientData);
 	}

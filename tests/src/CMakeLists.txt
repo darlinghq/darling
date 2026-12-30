@@ -8171,3 +8171,6 @@ darling_guest_test(audiotoolbox_music_sequence_file LIBRARIES AudioToolbox CoreF
 
 # vDSP_zvmags: squared magnitudes of a split complex vector
 darling_guest_test(vdsp_zvmags LIBRARIES Accelerate)
+
+# CoreAudio: the deprecated AudioDevice property listeners hear their own channel and section only
+darling_guest_test(coreaudio_legacy_device_listener LIBRARIES CoreAudio)
