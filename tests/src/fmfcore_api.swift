@@ -167,7 +167,7 @@ struct FMFCoreAPITest {
         check(FMFLabel.defaultLabelFor(localizedLabel: "work") == .work && FMFLabel.defaultLabelFor(localizedLabel: "unknown") == nil, "FMFLabel.defaultLabelFor")
         check(FMFDefaultLabel(rawValue: "Gym") == .gym && FMFDefaultLabel.school.localizedLabel == "School", "FMFDefaultLabel")
 
-        let clLoc = CLLocation(latitude: 37.33, longitude: -122.03)!
+        let clLoc = CLLocation(latitude: 37.33, longitude: -122.03)
         let untypedLbl = FMFLabel(value: "Custom", labelSaveType: .custom, labelSourceType: nil)!
         let labelled = FMFLabelledLocation(label: homeLbl, userId: "u1", latitude: 37.33, longitude: -122.03)
         let labelledUntyped = FMFLabelledLocation(label: untypedLbl, userId: "u1", latitude: 37.33, longitude: -122.03)
@@ -296,26 +296,25 @@ struct FMFCoreAPITest {
         defDel.fmfManager(mgr, legacyFallbackFriendIdentifiers: ["f1"], didFallback: true)
         defDel.fmfManagerDidCompleteFirstFetch(mgr)
 
+        // No action reaches a server: each completes as a failure and changes nothing.
         var statuses: [FMFActionStatus] = []
-        mgr.perform(action: FMFUpdatePrefsAction(prefs: prefs2)) { st, _ in statuses.append(st) }
-        mgr.perform(action: FMFShowHideLocationAction(hideLocation: true)) { st, _ in statuses.append(st) }
-        mgr.perform(action: addAlertAct) { st, _ in statuses.append(st) }
-        mgr.perform(action: updAlertAct) { st, _ in statuses.append(st) }
-        check(mgr.preferences?.hideLocation == true && del.receivedAlertsCount == 1 && mgr.locationAlerts?.first?.radius == 250, "FMFManager perform add/update alert/prefs")
-        let nilIdA = FMFLocationAlert(identifier: nil, friendId: "f1", radius: 100)
-        let nilIdB = FMFLocationAlert(identifier: nil, friendId: "f2", radius: 200)
-        mgr.locationAlerts = (mgr.locationAlerts ?? []) + [nilIdA, nilIdB]
-        mgr.perform(action: FMFRemoveLocationAlertAction(locationAlert: nilIdA)) { st, _ in statuses.append(st) }
-        check(mgr.locationAlerts?.count == 2 && mgr.locationAlerts?.contains(nilIdB) == true, "FMFRemoveLocationAlertAction preserves other nil-id alerts")
-        mgr.perform(action: remAlertAct) { st, _ in statuses.append(st) }
-        mgr.perform(action: updMeAct) { st, _ in statuses.append(st) }
-        mgr.perform(action: setFavAct) { st, _ in statuses.append(st) }
-        mgr.perform(action: addLblAct) { st, _ in statuses.append(st) }
-        check(del.receivedMeDevice == "d1" && mgr.friends.first?.favoriteOrder == 2 && mgr.labels?.contains(where: { $0.value == "Office" }) == true && del.receivedLabelledCount == 1, "FMFManager updateMe/setFavorite/addLabel")
-        mgr.perform(action: remLblAct) { st, _ in statuses.append(st) }
-        mgr.perform(action: FMFRemoveFriendAction(friend: friend)) { st, _ in statuses.append(st) }
-        mgr.perform(action: FMFGetURLInfoAction(url: URL(string: "https://example.com")!)) { st, _ in statuses.append(st) }
-        check(statuses.count == 12 && statuses.allSatisfy({ $0 == .success }) && mgr.labels?.isEmpty == true && del.receivedLabelledCount == 0 && del.receivedFriendsCount == 0 && del.receivedURL != nil, "FMFManager perform all actions")
+        var unsupported = 0
+        let actions: [FMFBaseAction] = [
+            FMFUpdatePrefsAction(prefs: prefs2), FMFShowHideLocationAction(hideLocation: true), addAlertAct, updAlertAct,
+            remAlertAct, updMeAct, setFavAct, addLblAct, remLblAct, FMFRemoveFriendAction(friend: friend),
+            FMFGetURLInfoAction(url: URL(string: "https://example.com")!), shareAct
+        ]
+        for action in actions {
+            mgr.perform(action: action) { st, error in
+                statuses.append(st)
+                if let error = error as NSError?, error.domain == NSCocoaErrorDomain, error.code == NSFeatureUnsupportedError {
+                    unsupported += 1
+                }
+            }
+        }
+        check(statuses.count == actions.count && statuses.allSatisfy({ $0 == .error }) && unsupported == actions.count, "FMFManager perform fails every action")
+        check(mgr.preferences?.hideLocation == false && mgr.locationAlerts?.isEmpty == true && mgr.labels?.isEmpty == true && mgr.friends.count == 1 && mgr.friends.first?.favoriteOrder == 1 && mgr.myInfo == nil, "FMFManager perform changes no state")
+        check(del.receivedPrefs == nil && del.receivedAlertsCount == 0 && del.receivedMeDevice == nil && del.receivedLabelledCount == -1 && del.receivedFriendsCount == -1 && del.receivedURL == nil, "FMFManager perform calls no delegate")
         mgr.stopLiveLocation(for: friend)
         mgr.stopRefreshing()
 

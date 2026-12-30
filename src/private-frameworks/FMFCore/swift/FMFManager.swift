@@ -3,6 +3,10 @@
 
 import Foundation
 
+private let logUnsupportedActionOnce: Void = {
+    NSLog("FMFCore: Find My actions are not implemented; nothing is sent to a server")
+}()
+
 open class FMFManagerConfiguration {
     public static var `default`: FMFManagerConfiguration {
         FMFManagerConfiguration()
@@ -111,108 +115,14 @@ open class FMFManager {
         lastActiveTimestamp = Date()
     }
 
+    // Find My actions are requests to Apple's servers, which Darling does not make. Every action is answered as a failure and
+    // leaves the manager's state and delegate alone.
     open func perform(
         action: FMFBaseAction,
         completion: @escaping (FMFActionStatus, Error?) -> Void
     ) {
-        switch action {
-        case let updatePrefs as FMFUpdatePrefsAction:
-            preferences = updatePrefs.prefs
-            delegate?.fmfManager(self, didReceive: updatePrefs.prefs)
-            completion(.success, nil)
-        case let showHide as FMFShowHideLocationAction:
-            let cur = preferences ?? FMFPreferences()
-            let updated = FMFPreferences(
-                hideLocation: showHide.hideLocation,
-                primaryEmail: cur.primaryEmail,
-                allowFriendRequests: cur.allowFriendRequests
-            )
-            preferences = updated
-            delegate?.fmfManager(self, didReceive: updated)
-            completion(.success, nil)
-        case let addAlert as FMFAddLocationAlertAction:
-            var alerts = locationAlerts ?? []
-            alerts.append(addAlert.locationAlert)
-            locationAlerts = alerts
-            delegate?.fmfManager(self, didReceive: alerts)
-            completion(.success, nil)
-        case let removeAlert as FMFRemoveLocationAlertAction:
-            var alerts = locationAlerts ?? []
-            if let targetID = removeAlert.locationAlert.identifier {
-                alerts.removeAll { $0.identifier == targetID }
-            } else {
-                alerts.removeAll { $0 == removeAlert.locationAlert }
-            }
-            locationAlerts = alerts
-            delegate?.fmfManager(self, didReceive: alerts)
-            completion(.success, nil)
-        case let updateAlert as FMFUpdateLocationAlertAction:
-            var alerts = locationAlerts ?? []
-            if let targetID = updateAlert.locationAlert.identifier,
-               let idx = alerts.firstIndex(where: { $0.identifier == targetID }) {
-                alerts[idx] = updateAlert.locationAlert
-            } else {
-                alerts.append(updateAlert.locationAlert)
-            }
-            locationAlerts = alerts
-            delegate?.fmfManager(self, didReceive: alerts)
-            completion(.success, nil)
-        case let updateMe as FMFUpdateMeDeviceAction:
-            let cur = myInfo ?? FMFMyInfo(deviceId: updateMe.meDevice.identifier, meDeviceId: nil, emails: [])
-            let updated = FMFMyInfo(deviceId: cur.deviceId, meDeviceId: updateMe.meDevice.identifier, emails: cur.emails)
-            myInfo = updated
-            delegate?.fmfManager(self, meDeviceChanged: updateMe.meDevice.identifier)
-            delegate?.fmfManager(self, didReceive: updated)
-            completion(.success, nil)
-        case let setFav as FMFSetFavoriteAction:
-            if let idx = friends.firstIndex(where: { $0.identifier == setFav.friend.identifier }) {
-                let f = friends[idx]
-                friends[idx] = FMFFriend(
-                    identifier: f.identifier, name: f.name, properName: f.properName, shortName: f.shortName,
-                    contact: f.contact, contactHandles: f.contactHandles, location: f.location,
-                    relationshipType: f.relationshipType, shareExpires: f.shareExpires,
-                    favoriteOrder: setFav.order ?? 0, optedNotToShare: f.optedNotToShare,
-                    fallbackToLegacy: f.fallbackToLegacy, isWaitingForShallowLocation: f.isWaitingForShallowLocation,
-                    supportsShallowOrLiveLocations: f.supportsShallowOrLiveLocations,
-                    pendingUpdateReason: f.pendingUpdateReason,
-                    locationAlertsOnMe: f.locationAlertsOnMe, locationAlertsOnFriend: f.locationAlertsOnFriend
-                )
-            }
-            delegate?.fmfManager(self, didReceive: friends, fromServer: false)
-            completion(.success, nil)
-        case let addLabel as FMFAddUpdateLabelAction:
-            if let labelStr = addLabel.label, let lbl = FMFLabel(value: labelStr, labelSaveType: .custom, labelSourceType: .premises) {
-                var curLabels = labels ?? []
-                curLabels.removeAll { $0.value == lbl.value }
-                curLabels.append(lbl)
-                labels = curLabels
-                var curLL = labelledLocations ?? []
-                curLL.append(FMFLabelledLocation(label: lbl, userId: nil, latitude: nil, longitude: nil))
-                labelledLocations = curLL
-                delegate?.fmfManager(self, didReceive: curLL)
-            }
-            completion(.success, nil)
-        case let remLabels as FMFRemoveLabelsAction:
-            let removeSet = Set(remLabels.labels)
-            if var curLabels = labels {
-                curLabels.removeAll { removeSet.contains($0.value) }
-                labels = curLabels
-            }
-            if var curLL = labelledLocations {
-                curLL.removeAll { entry in entry.label.map { removeSet.contains($0.value) } ?? false }
-                labelledLocations = curLL
-                delegate?.fmfManager(self, didReceive: curLL)
-            }
-            completion(.success, nil)
-        case let removeFriend as FMFRemoveFriendAction:
-            friends.removeAll { $0.identifier == removeFriend.friend.identifier }
-            delegate?.fmfManager(self, didReceive: friends, fromServer: false)
-            completion(.success, nil)
-        case let getURL as FMFGetURLInfoAction:
-            delegate?.fmfManager(self, didReceive: nil, for: getURL.url)
-            completion(.success, nil)
-        default:
-            completion(.success, nil)
-        }
+        _ = action
+        _ = logUnsupportedActionOnce
+        completion(.error, NSError(domain: NSCocoaErrorDomain, code: NSFeatureUnsupportedError, userInfo: nil))
     }
 }
