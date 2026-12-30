@@ -370,4 +370,43 @@ MAILCORE_EXPORT @interface MCRemotePlaceholderFileWrapper : MCPlaceholderFileWra
 + (MCProgressManager *)sharedInstance;
 @end
 
+@interface MCSharedPreferencesController (Shared)
++ (MCSharedPreferencesController *)sharedInstance;
+- (NSString *)defaultFromAddress;
+- (void)setDefaultFromAddress:(NSString *)address;
+- (BOOL)disableRemoteContent;
+- (void)setDisableRemoteContent:(BOOL)disable;
+@end
+
+@interface MailCoreFramework (Framework)
++ (void)setUserAgent:(NSString *)userAgent;
++ (NSString *)userAgent;
++ (NSBundle *)bundle;
+@end
+
+@interface MCActivityMonitor (Compose)
++ (MCActivityMonitor *)currentMonitor;
+- (NSString *)taskName;
+- (void)setTaskName:(NSString *)taskName;
+- (NSUInteger)priority;
+- (void)setPriority:(NSUInteger)priority;
+- (BOOL)canBeCancelled;
+- (void)setCanBeCancelled:(BOOL)canBeCancelled;
+- (double)percentDone;
+- (void)setPercentDone:(double)percentDone;
+- (NSUInteger)acquireExclusiveAccessKey;
+- (void)setPercentDone:(double)percentDone withKey:(NSUInteger)key;
+- (void)relinquishExclusiveAccessKey:(NSUInteger)key;
+- (void)postActivityStarting;
+- (void)postActivityFinished;
+@end
+
+@interface MCInvocationQueue (Compose)
+- (instancetype)initWithMaxConcurrentOperationCount:(NSInteger)count;
+@end
+
+@interface NSString (MailCoreAdditions)
+- (BOOL)containsOnlyWhitespace;
+@end
+
 #endif

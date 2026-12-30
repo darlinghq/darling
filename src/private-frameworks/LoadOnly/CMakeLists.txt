@@ -23,7 +23,7 @@ foreach (name IN ITEMS NewsDaemon ProactiveEventTracker ShareKit TVAppServices)
 endforeach()
 
 # Mac Catalyst
-foreach (name IN ITEMS ManagedConfiguration NewsKit NewsUserEvents SilexVideo SilexWeb SocialLayer)
+foreach (name IN ITEMS ManagedConfiguration NewsKit NewsUserEvents SilexVideo SilexWeb SocialLayer Weather)
 	add_framework(${name}
 		CURRENT_VERSION
 		PRIVATE

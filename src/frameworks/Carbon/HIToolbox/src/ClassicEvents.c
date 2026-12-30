@@ -101,6 +101,7 @@ void GetKeys(KeyMap theKeys)
 #include <AE/AE.h>
 #include <AE/AEPrivate.h>
 #include <CarbonCore/MacErrors.h>
+#include <CarbonCore/Resources.h>
 #include <CarbonCore/MixedModeCallable.h>
 #include <HIServices/Processes.h>
 #include <pthread.h>
@@ -121,6 +122,7 @@ enum
 };
 
 static atomic_bool g_enabled;
+static atomic_int g_suspendResume = -1;
 static pthread_mutex_t g_stateLock = PTHREAD_MUTEX_INITIALIZER;
 static EventMask g_systemEventMask = everyEvent & ~keyUpMask;
 
@@ -279,6 +281,50 @@ static EventModifiers modifiersOf(EventRef event)
 	return result;
 }
 
+void _HIClassicSetSuspendResumeEvents(Boolean accepts)
+{
+	atomic_store(&g_suspendResume, accepts != 0);
+}
+
+Boolean _HIClassicAcceptsSuspendResume(void)
+{
+	return atomic_load(&g_suspendResume) == 1;
+}
+
+extern Boolean _ResourceManagerReadResourcePrefix(ResFileRefNum, ResType, ResID, UInt8*, size_t);
+
+static Boolean acceptsSuspendResume(ResFileRefNum file)
+{
+	UInt8 flags;
+
+	// SIZE 0 is the user override. With no explicit flags, preserve event delivery.
+	if (!_ResourceManagerReadResourcePrefix(file, 'SIZE', 0, &flags, sizeof(flags)) &&
+		!_ResourceManagerReadResourcePrefix(file, 'SIZE', -1, &flags, sizeof(flags)))
+		return true;
+	return (flags & (modeNeedSuspendResume >> 8)) != 0;
+}
+
+void _HIClassicSetSuspendResumeResourceFile(ResFileRefNum file)
+{
+	_HIClassicSetSuspendResumeEvents(acceptsSuspendResume(file));
+}
+
+// ConvertEventRefToEventRecord can also convert a caller-created activation event,
+// which has no clipboard state attached to it.
+static UInt32 suspendResumeMessageOf(EventRef event, UInt32 kind)
+{
+	Boolean convert = false;
+	UInt32 message = (UInt32) kSuspendResumeMessage << 24;
+
+	if (kind == kEventAppActivated)
+	{
+		message |= kResumeFlag;
+		if (GetEventParameter(event, kHIParamConvertClipboard, typeBoolean, NULL, sizeof(convert), NULL, &convert) == noErr && convert)
+			message |= convertClipboardFlag;
+	}
+	return message;
+}
+
 // Fills the record for the event, if it has a classic form
 static bool recordOf(EventRef event, EventRecord* record)
 {
@@ -357,7 +403,7 @@ static bool recordOf(EventRef event, EventRecord* record)
 	if (cls == kEventClassApplication && (kind == kEventAppActivated || kind == kEventAppDeactivated))
 	{
 		record->what = osEvt;
-		record->message = (kSuspendResumeMessage << 24) | (kind == kEventAppActivated ? kResumeFlag : 0);
+		record->message = suspendResumeMessageOf(event, kind);
 		return true;
 	}
 	if (cls == kEventClassAppleEvent && kind == kEventAppleEvent)
@@ -441,7 +487,7 @@ Boolean ConvertEventRefToEventRecord(EventRef inEvent, EventRecord* outEvent)
 	else if (cls == kEventClassApplication && (kind == kEventAppActivated || kind == kEventAppDeactivated))
 	{
 		record.what = osEvt;
-		record.message = ((UInt32) kSuspendResumeMessage << 24) | (kind == kEventAppActivated ? kResumeFlag : 0);
+		record.message = suspendResumeMessageOf(inEvent, kind);
 		record.where = globalMouse();
 		converted = true;
 	}
@@ -540,6 +586,8 @@ static void enable(void)
 	pthread_mutex_lock(&g_stateLock);
 	if (!atomic_load(&g_enabled))
 	{
+		if (atomic_load(&g_suspendResume) == -1)
+			_HIClassicSetSuspendResumeResourceFile(kResFileNotOpened);
 		_HIAddEventPollProc(aePoll, NULL);
 		_AESetEventQueueing(true, aeQueued);
 		atomic_store(&g_enabled, true);
@@ -639,6 +687,23 @@ static Boolean waitNextEvent(EventMask eventMask, EventRecord* theEvent, EventTi
 	}
 }
 
+// The classic launcher keeps ScrapStuff in the guest's low memory.
+static void (*g_refreshScrap)(int);
+
+void _HIClassicSetScrapRefresh(void (*refresh)(int))
+{
+	g_refreshScrap = refresh;
+}
+
+static void refreshScrap(Boolean got, const EventRecord* event)
+{
+	if (g_refreshScrap == NULL || !pthread_main_np())
+		return;
+	Boolean immediate = got && event && (event->what == mouseDown || event->what == keyDown ||
+		(event->what == osEvt && (event->message >> 24) == kSuspendResumeMessage));
+	g_refreshScrap(immediate);
+}
+
 // For the classic launcher (not an Apple API): WaitNextEvent with a time in seconds, which ends between whole ticks from now
 Boolean _HIWaitNextEventFor(EventMask eventMask, EventRecord* theEvent, EventTime seconds)
 {
@@ -647,6 +712,7 @@ Boolean _HIWaitNextEventFor(EventMask eventMask, EventRecord* theEvent, EventTim
 	Boolean result = waitNextEvent(eventMask, theEvent, seconds, NULL);
 
 	observeMouse(true);
+	refreshScrap(result, theEvent);
 	return result;
 }
 
@@ -657,6 +723,7 @@ Boolean WaitNextEvent(EventMask eventMask, EventRecord* theEvent, UInt32 sleep, 
 	Boolean result = waitNextEvent(eventMask, theEvent, sleep / 60.0, mouseRgn);
 
 	observeMouse(true);
+	refreshScrap(result, theEvent);
 	return result;
 }
 
@@ -678,8 +745,11 @@ Boolean EventAvail(EventMask eventMask, EventRecord* theEvent)
 	if (_HIReceiveNextEventMatching(matchEvent, &match, NULL, 0, false, &event) != noErr || !event || !recordOf(event, theEvent))
 	{
 		nullRecord(theEvent, NULL, &g_mouseMovedAt);
+		refreshScrap(false, theEvent);
 		return false;
 	}
+	// Consecutive peeks can see the same event. Keep them on the idle polling interval.
+	refreshScrap(false, theEvent);
 	return true;
 }
 

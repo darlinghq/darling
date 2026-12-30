@@ -76,6 +76,21 @@ extern NSString *const AVCaptureDeviceSubjectAreaDidChangeNotification;
 // Passed for the ISO of a custom exposure to keep the current ISO.
 extern const float AVCaptureISOCurrent;
 
+typedef NS_ENUM(NSInteger, AVCaptureFlashMode) {
+	AVCaptureFlashModeOff = 0,
+	AVCaptureFlashModeOn = 1,
+	AVCaptureFlashModeAuto = 2,
+} NS_SWIFT_NAME(AVCaptureDevice.FlashMode);
+
+typedef NS_ENUM(NSInteger, AVCaptureColorSpace) {
+	AVCaptureColorSpace_sRGB = 0,
+	AVCaptureColorSpace_P3_D65 = 1,
+	AVCaptureColorSpace_HLG_BT2020 = 2,
+	AVCaptureColorSpace_AppleLog = 3,
+};
+
+@class AVCaptureSystemPressureState;
+
 @interface AVCaptureDevice : NSObject
 
 + (NSArray*)devices;
@@ -101,5 +116,6 @@ extern const float AVCaptureISOCurrent;
 @property(nonatomic, retain) AVCaptureDeviceFormat *activeFormat;
 
 - (BOOL)hasMediaType:(AVMediaType)mediaType;
+@property(nonatomic, readonly) AVCaptureSystemPressureState *systemPressureState;
 
 @end

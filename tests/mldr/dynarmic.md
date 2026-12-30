@@ -129,6 +129,20 @@ the address after each step over an ordinary instruction, a branch, a load and
 a system call, and that a breakpoint and a faulting load do not count as a step.
 Prints `PASS` and exits 0, or exits with the number of the failed check.
 
+`dynarmic-debug-registers-guest.c` is built the same way and reports the same
+way. It arms breakpoint and watchpoint registers as darlingserver does for
+`ARM_DEBUG_STATE64`: a signal handler returns with bit 27 in the saved `pstate`
+and the registers in a record of Darling's own. While they are armed, the thread
+runs one instruction at a time and its accesses are compared before each one
+(about 0.05 microseconds per instruction). Memory that system calls read or
+write is not compared, and neither is anything while SIGTRAP is blocked. A signal
+handler starts without the registers; darling-xnu gives them back to the handlers
+of the program. The guest test also runs `LDAXR`/`STLXR` loops and `CASAL`: a loop
+on memory that isn't watched ends as usual, but one whose lock word is watched
+starts again after every hit until the register is disarmed, because the return
+from the exception loses the exclusive state, as `ERET` does on a processor. The
+same goes for a debugger that single-steps every instruction of such a loop.
+
 The probes cover delivery at guest execution boundaries and return from
 handlers. Guest syscall restart behavior under signals and other realtime
 signal APIs are outside these probes.
@@ -401,7 +415,9 @@ which writes one file per library into the root under
 are removed. Without arguments it translates dyld and the libraries Cocoa,
 Swift, WebKit and other common frameworks load, directly or not (`-a`: every
 arm64 library with a system install name); it can be run by hand with
-library paths relative to the root. Up to 8 processes (one per CPU; `-jN`: N, at most 16)
+library paths relative to the root. Every run replaces all files: after one
+with library paths only those libraries have translations, until it is run
+without them again. Up to 8 processes (one per CPU; `-jN`: N, at most 16)
 share the libraries, each with its own part of the area. Run by hand it needs
 the rights to write there (an installation usually belongs to root): it tries
 that before it translates anything, and ends with an error that names the
@@ -455,9 +471,12 @@ have kept changing for ten (as with a booted Simulator device), `darlingserver` 
 lowest priority; not while the computer runs on its battery. It finds the cache
 files through links that the programs leave next to the records
 (`<cache UUID>-100000c.file`). It translates all files of a cache when one of
-them has no translations of this backend build, when its record has grown by
-more than a fifth since they were made, or when the cache file was written
-again. It does nothing with less than 2 GiB of free space on the disk. Before
+them has no translations of this backend build, or when the cache file was
+written again. When only a record has grown, by more than a fifth since the
+translations were made, it adds the new blocks to that file: the old
+translations are taken over, and jumps from them to the new ones are linked.
+For that each file has a part of the space, by the size of its record; when
+one is full and would now get a quarter more, all are translated again. It does nothing with less than 2 GiB of free space on the disk. Before
 that it removes what other backend builds made, so only one build's translations
 stay. A running process of another build keeps the files it has mapped; when it
 maps a cache later, it translates what it runs.

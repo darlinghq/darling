@@ -75,6 +75,14 @@ static void expect(BOOL ok, const char *what)
 }
 @end
 
+static void checkMethods(void)
+{
+	ICMNoteEditorController *first = [ICMNoteEditorController editorControllerWithIdentifier:@"a" options:0];
+	ICMNoteEditorController *second = [ICMNoteEditorController editorControllerWithIdentifier:@"a" options:0];
+	expect([first isKindOfClass:[ICMNoteEditorController class]] && first != second, "a new editor controller each time");
+	expect([first view] != nil, "editor controller has a view");
+}
+
 int main(void)
 {
 	@autoreleasepool {
@@ -143,6 +151,7 @@ int main(void)
 		expect(ICNotesGetVisibleRangeFromActivity().length == 0, "visible range");
 		ICTK2TextContainer *container = [[[ICTK2TextContainer alloc] initWithSize:NSMakeSize(10, 10)] autorelease];
 		expect([container layoutManager] == nil, "layoutManager");
+		checkMethods();
 	}
 	return failures ? 1 : 0;
 }

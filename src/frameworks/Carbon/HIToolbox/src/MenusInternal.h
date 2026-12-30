@@ -53,6 +53,7 @@ bool _HIIsMenu(MenuRef menu);
 void _HILockMenus(void);
 void _HIUnlockMenus(void);
 ItemCount _HIMenuItemCount(MenuRef menu);
+void _HIMenuStandardSize(MenuRef menu, SInt16* width, SInt16* height);
 void _HIMenuGetItem(MenuRef menu, MenuItemIndex index, struct HIMenuItemInfo* info);
 CFStringRef _HIMenuTitle(MenuRef menu);
 Boolean _HIMenuIsEnabled(MenuRef menu);

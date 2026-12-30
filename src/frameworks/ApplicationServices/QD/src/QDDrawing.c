@@ -111,6 +111,22 @@ Boolean QDPortIsLive(const struct QDPort *port)
 	return false;
 }
 
+Boolean _QDIsPortPixels(const void *address)
+{
+	const char *at = address;
+
+	for (struct QDPort *p = gPorts; p; p = p->next)
+	{
+		if ((p->ownsPixels || p->screenMapped) && p->pixels != NULL && at >= (const char *) p->pixels
+				&& at < (const char *) p->pixels + p->length)
+			return true;
+		if (p->bitsRedirected && (p->ownBits.ownsPixels || p->ownBits.screenMapped) && p->ownBits.pixels != NULL
+				&& at >= (const char *) p->ownBits.pixels && at < (const char *) p->ownBits.pixels + p->ownBits.length)
+			return true;
+	}
+	return false;
+}
+
 // A BitMap that stands for a color port: the portBits field of a color port holds the handle of its pixel map in the place of
 // baseAddr and the two high bits of portVersion (0xC000) in the place of rowBytes, so a program that passes
 // (BitMap *) &port->portBits, or a BitMap of its own with a pixel map handle in baseAddr and the two high bits of rowBytes
@@ -319,9 +335,30 @@ unsigned QDPortNearestIndex(const struct QDPort *p, RGBColor c)
 	return gray_index(c, mask);
 }
 
+// The port whose own colors are being drawn with, when its record holds another pixel value for one of them than the one
+// found for the color: the color is written as that value
+static __thread struct {
+	const struct QDPort *port;
+	RGBColor fg, bg;
+	long fgValue, bkValue;
+} gPortPixels;
+
 static void store(struct QDPort *p, uint8_t *a, int shift, RGBColor c)
 {
 	p->changed = true;
+	if (gPortPixels.port == p) {
+		const RGBColor *fg = &gPortPixels.fg, *bg = &gPortPixels.bg;
+		long value = -1;
+		if (c.red == fg->red && c.green == fg->green && c.blue == fg->blue)
+			value = gPortPixels.fgValue;
+		else if (c.red == bg->red && c.green == bg->green && c.blue == bg->blue)
+			value = gPortPixels.bkValue;
+		if (value >= 0) {
+			unsigned mask = (1u << p->pixMap.pixelSize) - 1;
+			a[0] = (uint8_t) ((a[0] & ~(mask << shift)) | (((unsigned) value & mask) << shift));
+			return;
+		}
+	}
 	if (p->pixMap.pixelSize < 8) {
 		// an index into the color table, or without one the gray ramp of the depth (1 bit: one is black)
 		unsigned mask = (1u << p->pixMap.pixelSize) - 1, index;
@@ -558,8 +595,12 @@ static void fill_rect_pixels(struct QDPort *p, const Rect *r, const QDPattern *p
 
 static void fill_rect(struct QDPort *p, const Rect *r, const QDPattern *pat, short mode, RGBColor fg, RGBColor bg)
 {
+	Boolean portColors = !gPix && (mode & 3) != 2 && mode != hilite;
 	QDScreenDrawingBegin();
+	if (portColors)
+		QDPortColorsBegin(p);
 	fill_rect_pixels(p, r, pat, mode, fg, bg);
+	QDPortColorsEnd();
 	QDScreenDrawingEnd();
 }
 
@@ -708,9 +749,29 @@ void QDPortUpdateColorIndex(struct QDPort *p, Boolean fore)
 	RGBColor c = fore ? p->fgColor : p->bkColor;
 	long value = basic_port(p) ? nearest_classic_color(c) : pixel_value(p, c);
 	if (fore)
-		p->fgColorIndex = value;
+		p->fgColorIndex = p->fgMapped = value;
 	else
-		p->bkColorIndex = value;
+		p->bkColorIndex = p->bkMapped = value;
+}
+
+// Color QuickDraw draws with the pixel values in the port's fgColor and bkColor fields; the RGB colors beside them are the
+// ones asked for (Inside Macintosh: Imaging With QuickDraw, "Color QuickDraw": RGBForeColor places the closest match in
+// fgColor, and that is the color used). A value there other than the one found for the RGB color was put there since, by the
+// program or for a palette entry, and is drawn as it is. Test: tests/src/qd_port_pixel_value.c
+void QDPortColorsBegin(struct QDPort *p)
+{
+	if (basic_port(p) || p->pixMap.pixelSize > 8 || (p->fgColorIndex == p->fgMapped && p->bkColorIndex == p->bkMapped))
+		return;
+	gPortPixels.port = p;
+	gPortPixels.fg = p->fgColor;
+	gPortPixels.bg = p->bkColor;
+	gPortPixels.fgValue = p->fgColorIndex != p->fgMapped ? p->fgColorIndex : -1;
+	gPortPixels.bkValue = p->bkColorIndex != p->bkMapped ? p->bkColorIndex : -1;
+}
+
+void QDPortColorsEnd(void)
+{
+	gPortPixels.port = NULL;
 }
 
 // An explicit or animated entry is drawn with its own number as the index, whatever colors the table holds at the moment
@@ -965,12 +1026,15 @@ static void fill_region(struct QDPort *p, RgnHandle rgn, const QDPattern *pat, s
 	Rect b, area;
 	GetRegionBounds(rgn, &b);
 	if (!SectRect(&b, &p->pixMap.bounds, &area)) return;
+	if (!gPix && (mode & 3) != 2 && mode != hilite)
+		QDPortColorsBegin(p);
 	for (int y = area.top; y < area.bottom; y++)
 		for (int x = area.left; x < area.right; x++) {
 			Point pt = {(short) y, (short) x};
 			if (PtInRgn(pt, rgn))
 				pattern_pixel(p, x, y, pat, mode, fg, bg);
 		}
+	QDPortColorsEnd();
 }
 
 static void pen_fill_region(struct QDPort *p, RgnHandle rgn) { gPix = p->penPix; fill_region(p, rgn, &p->penPat, PENMODE(p), p->fgColor, p->bkColor); gPix = NULL; }

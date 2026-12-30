@@ -20,7 +20,9 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <CarbonCore/CodeFragments.h>
 #include <CarbonCore/MacErrors.h>
 #include <CarbonCore/Files.h>
+#include <CoreFoundation/CoreFoundation.h>
 #include <stdlib.h>
+#include <string.h>
 
 #if defined(__ppc__)
 // The PowerPC slice follows the Mac OS X 10.5 contract (Mac OS Runtime Architectures, chapter 3, "Calling the Code
@@ -219,5 +221,33 @@ OSErr CountSymbols(CFragConnectionID connID, long* symCount)
 OSErr GetIndSymbol(CFragConnectionID connID, long symIndex, Str255 symName, Ptr* symAddr, CFragSymbolClass* symClass)
 {
 	return unimpErr;
+}
+#endif
+
+#if !__LP64__
+OSErr ConvertBundlePreLocator(CFragSystem7LocatorPtr initBlockLocator)
+{
+	if (!initBlockLocator || initBlockLocator->where != kCFBundlePreCFragLocator || !initBlockLocator->u.onDisk.fileSpec)
+		return paramErr;
+	// The pre-locator describes a bundle with the disk locator's file specification.
+	CFragSystem7DiskFlatLocator prior = initBlockLocator->u.onDisk;
+	FSRef ref;
+	OSErr error = FSpMakeFSRef(prior.fileSpec, &ref);
+	if (error)
+		return error;
+	UInt8 path[4096];
+	OSStatus pathError = FSRefMakePath(&ref, path, sizeof(path));
+	if (pathError != noErr)
+		return pathError;
+	CFURLRef url = CFURLCreateFromFileSystemRepresentation(nullptr, path, strlen((const char*) path), true);
+	if (!url)
+		return fnfErr;
+	CFBundleRef bundle = CFBundleCreate(nullptr, url);
+	CFRelease(url);
+	if (!bundle)
+		return cfragNoLibraryErr;
+	initBlockLocator->where = kCFBundleCFragLocator;
+	initBlockLocator->u.inBundle = {bundle, prior.offset, prior.length};
+	return noErr;
 }
 #endif

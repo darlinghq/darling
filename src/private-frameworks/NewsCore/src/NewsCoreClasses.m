@@ -3,6 +3,7 @@
 
 #import <Foundation/Foundation.h>
 #import <darling-stub-class.h>
+#include <dispatch/dispatch.h>
 
 // Stubs: the methods of these classes are not known.
 
@@ -88,6 +89,93 @@ DARLING_STUB_CLASS(FCSubscriptionController)
 DARLING_STUB_CLASS(FCTag)
 DARLING_STUB_CLASS(FCTagController)
 DARLING_STUB_CLASS(FCTaskScheduler)
+
+@interface FCTaskScheduler (Methods)
++ (dispatch_queue_t)lowPriorityQueue;
++ (void)scheduleLowPriorityBlock:(dispatch_block_t)block;
++ (void)pushHighPriorityTaskInFlight;
++ (void)popHighPriorityTaskInFlight;
+@end
+
+@implementation FCTaskScheduler (Methods)
+
+// GUESS from the name: a single serial utility-priority queue shared across callers.
++ (dispatch_queue_t)lowPriorityQueue
+{
+	static dispatch_queue_t queue;
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{
+		dispatch_queue_attr_t attr = dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_UTILITY, 0);
+		queue = dispatch_queue_create("org.darlinghq.NewsCore.FCTaskScheduler.lowPriority", attr);
+	});
+	return queue;
+}
+
+// GUESS from the name: runs the block asynchronously on lowPriorityQueue without deferring on high-priority tasks.
++ (void)scheduleLowPriorityBlock:(dispatch_block_t)block
+{
+	if (!block) return;
+	dispatch_async([self lowPriorityQueue], block);
+}
+
+// GUESS: accepted as no-ops so callers do not hit stub forwarding or suspend lowPriorityQueue indefinitely.
++ (void)pushHighPriorityTaskInFlight
+{
+}
+
++ (void)popHighPriorityTaskInFlight
+{
+}
+
+@end
+
+@interface NSArray (FCAdditions)
+- (NSArray *)fc_subarrayUpToCountInclusive:(NSUInteger)count;
+- (BOOL)fc_containsObjectPassingTest:(BOOL (^)(id obj))test;
+@end
+
+@implementation NSArray (FCAdditions)
+
+// GUESS from the name: returns an immutable prefix of at most count elements.
+- (NSArray *)fc_subarrayUpToCountInclusive:(NSUInteger)count
+{
+	NSUInteger total = [self count];
+	if (count >= total) return [NSArray arrayWithArray:self];
+	return [self subarrayWithRange:NSMakeRange(0, count)];
+}
+
+// GUESS from the name: returns YES if any element satisfies test, short-circuiting on the first match.
+- (BOOL)fc_containsObjectPassingTest:(BOOL (^)(id obj))test
+{
+	if (!test) return NO;
+	for (id obj in self) {
+		if (test(obj)) return YES;
+	}
+	return NO;
+}
+
+@end
+
+@interface NSOperationQueue (FCAdditions)
++ (NSOperationQueue *)fc_sharedConcurrentQueue;
+@end
+
+@implementation NSOperationQueue (FCAdditions)
+
+// GUESS from the name: returns a singleton concurrent NSOperationQueue shared across callers.
++ (NSOperationQueue *)fc_sharedConcurrentQueue
+{
+	static NSOperationQueue *queue;
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{
+		queue = [[NSOperationQueue alloc] init];
+		[queue setName:@"org.darlinghq.NewsCore.sharedConcurrentQueue"];
+		[queue setMaxConcurrentOperationCount:NSOperationQueueDefaultMaxConcurrentOperationCount];
+	});
+	return queue;
+}
+
+@end
 DARLING_STUB_CLASS(FCThreadSafeMutableArray)
 DARLING_STUB_CLASS(FCVanityURLRedirectService)
 

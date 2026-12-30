@@ -48,3 +48,14 @@
 
 @implementation ICNoteData
 @end
+
+@implementation NSManagedObject (ICFaulting)
++ (BOOL)ic_containsFaultingManagedObjects:(id<NSFastEnumeration>)objects
+{
+	for (NSManagedObject *object in objects) {
+		if ([object isFault])
+			return YES;
+	}
+	return NO;
+}
+@end

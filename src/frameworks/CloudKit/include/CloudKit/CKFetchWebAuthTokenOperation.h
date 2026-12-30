@@ -17,8 +17,23 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <Foundation/Foundation.h>
+#import <CloudKit/CKDatabaseOperation.h>
 
-@interface CKFetchWebAuthTokenOperation : NSObject
+NS_ASSUME_NONNULL_BEGIN
 
+// Fetches the token that lets a request to CloudKit web services act for the signed-in user.
+@interface CKFetchWebAuthTokenOperation : CKDatabaseOperation {
+@private
+    NSString *_APIToken;
+    void (^_fetchWebAuthTokenCompletionBlock)(NSString * _Nullable webAuthToken, NSError * _Nullable operationError);
+}
+
+- (instancetype)init;
+- (instancetype)initWithAPIToken:(NSString *)APIToken;
+
+@property (nonatomic, copy, nullable) NSString *APIToken;
+@property (nonatomic, copy, nullable) void (^fetchWebAuthTokenCompletionBlock)(NSString * _Nullable webAuthToken, NSError * _Nullable operationError);
 @end
+
+NS_ASSUME_NONNULL_END

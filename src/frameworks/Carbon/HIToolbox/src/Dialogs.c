@@ -1123,7 +1123,16 @@ static void setFocus(Dialog* d, int index)
 	syncRecordFields(d);
 	if (index >= 0)
 	{
+		// the record was over no item yet
+		bool first = old < 0 && d->teItem != index;
+
 		loadTE(d, index);
+		// QUIRK: when a dialog's first edit text item gets the focus by itself, its text is not selected and the insertion
+		// point is before it, so that a typed character is added there. Only SelectDialogItemText() and a later move of the
+		// focus select text. Not documented. Evidence: black-box observation on Mac OS X 10.14.4 i386 (tier 2) with
+		// NewDialog, GetNewDialog and Alert. Test: tests/src/carbon_dialog_first_selection.c, tests/m68k-classic/dlgsel1
+		if (first && d->te && d->teItem == index)
+			TESetSelect(0, 0, d->te);
 		if (d->te)
 			TEActivate(d->te);
 	}
@@ -2324,6 +2333,16 @@ void ParamText(ConstStr255Param param0, ConstStr255Param param1, ConstStr255Para
 		else
 			g_paramText[i][0] = 0;
 	}
+}
+
+// Each output is optional (Carbon Porting Guide, appendix A). Copy the Pascal length byte as well.
+void GetParamText(StringPtr param0, StringPtr param1, StringPtr param2, StringPtr param3)
+{
+	StringPtr params[4] = { param0, param1, param2, param3 };
+
+	for (int i = 0; i < 4; i++)
+		if (params[i])
+			memcpy(params[i], g_paramText[i], g_paramText[i][0] + 1);
 }
 
 // An alert from an 'ALRT' resource: bounds, items, stages and position. Stage 1 says whether the alert is shown (else

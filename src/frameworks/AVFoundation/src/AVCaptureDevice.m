@@ -18,6 +18,7 @@
 */
 
 #import <AVFoundation/AVCaptureDevice.h>
+#import <AVFoundation/AVCaptureSystemPressure.h>
 #import "camera/DarlingCameraBackend.h"
 #include <CoreAudio/AudioHardware.h>
 #include <dispatch/dispatch.h>
@@ -69,6 +70,11 @@ static BOOL hasDefaultInputDevice(void)
 }
 
 @implementation AVCaptureDevice
+
+- (AVCaptureSystemPressureState *)systemPressureState
+{
+	return [[[AVCaptureSystemPressureState alloc] init] autorelease];
+}
 
 + (NSArray*)devices
 {

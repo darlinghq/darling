@@ -10,6 +10,7 @@
 #include "classic_be.h"
 #include "classic_events.h"
 #include "classic_internal.h"
+#include "classic_scrap.h"
 #include "emu_m68k.h"
 
 /* The event-only host tests do not link the Device Manager. A full launch supplies these hooks. */
@@ -231,9 +232,14 @@ void ClassicGetKeys(void *keys)
 		memcpy(keys, map, KEYMAP_SIZE);
 }
 
+/* The event-only host tests have no Scrap Manager. */
+extern void classic_scrap_refresh(int point) __attribute__((weak));
+
 void ClassicSystemTask(void)
 {
 	poll();
+	if (classic_scrap_refresh != NULL)
+		classic_scrap_refresh(CLASSIC_SCRAP_POLL);
 	if (classic_desk_task != NULL)
 		classic_desk_task();
 }
@@ -246,6 +252,8 @@ void ClassicSystemClick(void *event, void *window)
 
 uint8_t ClassicSystemEdit(int16_t command)
 {
+	if (classic_scrap_refresh != NULL)
+		classic_scrap_refresh(CLASSIC_SCRAP_INPUT);
 	return classic_desk_edit != NULL ? classic_desk_edit(command) : 0;
 }
 

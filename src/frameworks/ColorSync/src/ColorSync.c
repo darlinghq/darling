@@ -776,3 +776,6 @@ CFStringRef kColorSyncTransformProfileSequnce             = CFSTR("com.apple.cmm
 CFStringRef kColorSyncTransformSrcSpace                   = CFSTR("ColorSyncTransformSourceSpace");
 CFStringRef kColorSyncTransformUseITU709OETF              = CFSTR("com.apple.cmm.TransformUseITU709OETF");
 CFStringRef kColorSyncWebSafeColorsProfile                = CFSTR("com.apple.ColorSync.WebSafeColors");
+// Private transfer-function option key. GUESS: self-named CFString, not observed on macOS;
+// nothing in Darling reads it yet.
+CFStringRef kColorSyncUseBT1886ForCoreVideoGamma          = CFSTR("ColorSyncUseBT1886ForCoreVideoGamma");

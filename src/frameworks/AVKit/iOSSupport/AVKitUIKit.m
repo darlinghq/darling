@@ -239,3 +239,23 @@ NS_ASSUME_NONNULL_END
 }
 
 @end
+
+@interface AVRoutePickerView : UIView
+@property (nonatomic, weak) id delegate;
+@property (nonatomic, strong) UIColor *activeTintColor;
+@property (nonatomic) BOOL prioritizesVideoDevices;
+@end
+
+@implementation AVRoutePickerView
+
+- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+{
+    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+}
+
+- (void)forwardInvocation:(NSInvocation *)anInvocation
+{
+    DarlingStubForwardInvocation(self, anInvocation);
+}
+
+@end

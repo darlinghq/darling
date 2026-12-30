@@ -443,7 +443,10 @@ CALENDARFOUNDATION_EXPORT @interface CalCancelableRunLoopPerformBlock : NSObject
 CALENDARFOUNDATION_EXPORT @interface CalCancellableSearch : NSObject @end
 CALENDARFOUNDATION_EXPORT @interface CalCancellationTokenSource : NSObject @end
 CALENDARFOUNDATION_EXPORT @interface CalChangeHistoryCollector : NSObject @end
-CALENDARFOUNDATION_EXPORT @interface CalChronometry : NSObject @end
+CALENDARFOUNDATION_EXPORT @interface CalChronometry : NSObject
++ (NSCalendar *)activeCalendar;
+- (NSCalendar *)activeCalendar;
+@end
 CALENDARFOUNDATION_EXPORT @interface CalCompatibility : NSObject @end
 CALENDARFOUNDATION_EXPORT @interface CalConferenceDeserializationResult : NSObject @end
 CALENDARFOUNDATION_EXPORT @interface CalConferencePersistence : NSObject @end
@@ -464,6 +467,7 @@ CALENDARFOUNDATION_EXPORT @interface CalDateRange : NSObject <NSCopying, NSSecur
 @property (nonatomic, readonly, copy) NSDate *startDate;
 @property (nonatomic, readonly, copy) NSDate *endDate;
 @property (nonatomic, readonly) NSTimeInterval duration;
++ (instancetype)rangeWithStartDate:(NSDate *)startDate endDate:(NSDate *)endDate;
 - (instancetype)initWithStartDate:(NSDate *)startDate endDate:(NSDate *)endDate;
 - (instancetype)initWithStartDate:(NSDate *)startDate duration:(NSTimeInterval)duration;
 - (BOOL)containsDate:(NSDate *)date;
@@ -499,7 +503,9 @@ CALENDARFOUNDATION_EXPORT @interface CalLocationBundle : NSObject @end
 CALENDARFOUNDATION_EXPORT @interface CalLocationManager : NSObject @end
 CALENDARFOUNDATION_EXPORT @interface CalLocationManagerDelegate : NSObject @end
 CALENDARFOUNDATION_EXPORT @interface CalLocationPrediction : NSObject @end
-CALENDARFOUNDATION_EXPORT @interface CalMemorySensor : NSObject @end
+CALENDARFOUNDATION_EXPORT @interface CalMemorySensor : NSObject
+- (instancetype)initWithMonitorInterval:(NSTimeInterval)interval;
+@end
 CALENDARFOUNDATION_EXPORT @interface CalMessageTracer : NSObject @end
 CALENDARFOUNDATION_EXPORT @interface CalMockCalendarDataContainerInfo : NSObject @end
 CALENDARFOUNDATION_EXPORT @interface CalMockCalendarDataContainerProvider : NSObject @end

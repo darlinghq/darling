@@ -67,6 +67,9 @@ struct darling_screencast_config
 	uint32_t persist_mode;
 	/* Optional single-use token from a previous session. */
 	const char* restore_token;
+	/* How long the user has for the dialog that Start() shows. Zero means the timeout of the api, which every
+	 * other call has: those are answered without the user. */
+	int dialog_timeout_ms;
 };
 
 struct darling_screencast_stream
@@ -96,6 +99,10 @@ int darling_screencast_session_create(const struct darling_screencast_portal_api
 
 /* Returns the PipeWire remote fd owned by the session, or -1. */
 int darling_screencast_session_fd(const struct darling_screencast_session* session);
+
+/* Returns a PipeWire remote fd that the caller owns, or -1: the session's at first, then a new one from the portal each
+ * time. A remote is one connection, so two streams cannot share it. */
+int darling_screencast_session_take_fd(struct darling_screencast_session* session);
 
 /* Returns the streams announced by Start(). The returned array is owned by the
  * session and stays valid until it is destroyed. */

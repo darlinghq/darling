@@ -1,6 +1,6 @@
 # Helpers for the GUI tests of Finder and the apps around it (finder.sh, open-disk-image.sh), sourced after `set -u`
 # with $here set to the tests directory. They need what finder.sh's header lists. Sets up $work (a scratch directory
-# removed on exit), $gw (its guest path) and $display (x11 or wayland); the window functions look for windows of the
+# removed on exit), $gw (its guest path), $display (x11 or wayland) and, on Wayland, $compositor (sway or kwin); the window functions look for windows of the
 # application named in $app (Finder unless set).
 app=${app:-Finder}
 work=$(mktemp -d)
@@ -15,13 +15,24 @@ pass() { echo "PASS: $1"; }
 fail() { echo "FAIL: $1"; failures=$((failures + 1)); }
 skip() { echo "SKIP: $1"; }
 
+compositor=
 if [ -n "${WAYLAND_DISPLAY:-}" ] && [ "${DARLING_APPKIT_BACKEND:-}" = wayland ]; then
 	display=wayland
-	# The test places windows and reads their sizes: a tiling sway would give each the whole output
-	swaymsg -q "for_window [app_id=\"$app\"] floating enable"
-	# A long-lived virtual keyboard first: a transient one leaves the seat without the keyboard capability.
-	wtype -k Shift_L -s 600000 -k Shift_L &
-	kb=$!
+	if [ -n "${SWAYSOCK:-}" ]; then
+		compositor=sway
+		# The test places windows and reads their sizes: a tiling sway would give each the whole output
+		swaymsg -q "for_window [app_id=\"$app\"] floating enable"
+		# A long-lived virtual keyboard first: a transient one leaves the seat without the keyboard capability.
+		wtype -k Shift_L -s 600000 -k Shift_L &
+		kb=$!
+	else
+		compositor=kwin
+		# (a private one, started with --no-lockscreen: a lock screen asks the host's PAM for the password)
+		if ! gdbus call --session -d org.kde.KWin -o /KWin -m org.freedesktop.DBus.Peer.Ping >/dev/null 2>&1; then
+			echo "no KWin on the session bus (and no SWAYSOCK for sway)" >&2
+			exit 2
+		fi
+	fi
 elif [ -n "${DISPLAY:-}" ]; then
 	display=x11
 	# xfwm4 takes Alt drags to move windows (easy_click), and Option is Alt: turned off while the test runs
@@ -77,6 +88,8 @@ find_windows() {
 		xdotool search --onlyvisible --class "$app" 2>/dev/null | while read -r w; do
 			xprop -id "$w" _NET_WM_WINDOW_TYPE 2>/dev/null | grep -q _DOCK && continue
 			[ -z "$1" ] || [ "$(nfc "$(xdotool getwindowname "$w")")" = "$want" ] && echo "$w"; done
+	elif [ $compositor = kwin ]; then
+		kwin windows "$app" "$1"
 	else
 		swaymsg -t get_tree | python3 -I -c '
 import json, sys, unicodedata
@@ -113,6 +126,10 @@ key() { # <key>: to the window window() found, once it has had time to become ke
 			cmd+*) xdotool key "super+${1#cmd+}" ;;
 			*) xdotool key "$1" ;;
 		esac
+	elif [ $compositor = kwin ]; then
+		kwin focus "$WID"
+		sleep 0.5
+		chord "$1"
 	else
 		swaymsg -q "[con_id=$WID] focus"
 		sleep 0.5
@@ -137,6 +154,8 @@ click() { # <x> <y>: a click in the window window() found, <x> from its left edg
 shot() { # <name>: an image of the window window() found, in $work/<name>.png
 	if [ $display = x11 ]; then
 		import -silent -window "$WID" "$work/$1.png" 2>/dev/null
+	elif [ $compositor = kwin ]; then
+		kwin screen "$work/$1.ppm" "$WID" && convert "$work/$1.ppm" "$work/$1.png" 2>/dev/null
 	else
 		local rect
 		rect=$(swaymsg -t get_tree | python3 -I -c '
@@ -169,21 +188,75 @@ build() { # <program> <source> [<guest-cc arguments>...]
 		|| { fail "$program does not build"; return 1; }
 }
 
-# Pointer drags. X11 uses xdotool; Wayland the virtual pointer of cocotron's tests/wayland-virtual-pointer.c, built
-# and named in $VIRTUAL_POINTER (a headless sway has no pointer of its own); without it the drag cases are skipped.
+# Pointer input. X11 uses xdotool; sway the virtual pointer of cocotron's tests/wayland-virtual-pointer.c, built
+# and named in $VIRTUAL_POINTER (a headless sway has no pointer of its own); KWin the fake input of cocotron's
+# tests/kwin-keys.c, built and named in $KWIN_INPUT (it types too). Without it the pointer cases are skipped.
 pointer_ok=1
 if [ $display = wayland ]; then
-	if [ -n "${VIRTUAL_POINTER:-}" ] && mkfifo "$work/pointer.in"; then
-		"$VIRTUAL_POINTER" <"$work/pointer.in" >"$work/pointer.out" 2>&1 &
+	injector=${VIRTUAL_POINTER:-}
+	args=
+	if [ $compositor = kwin ]; then
+		injector=${KWIN_INPUT:-}
+		args=20 # ms between the events
+	fi
+	if [ -n "$injector" ] && mkfifo "$work/pointer.in"; then
+		"$injector" $args <"$work/pointer.in" >"$work/pointer.out" 2>&1 &
 		vp=$!
 		exec 3>"$work/pointer.in"
-		for ((i = 0; i < 50; i++)); do grep -q '^READY' "$work/pointer.out" && break; sleep 0.1; done
-		grep -q '^READY' "$work/pointer.out" || pointer_ok=0
+		if [ $compositor = sway ]; then
+			for ((i = 0; i < 50; i++)); do grep -q '^READY' "$work/pointer.out" && break; sleep 0.1; done
+			grep -q '^READY' "$work/pointer.out" || pointer_ok=0
+		else
+			sleep 1
+			kill -0 $vp 2>/dev/null || pointer_ok=0
+		fi
 	else
 		pointer_ok=0
 	fi
 fi
+inject() { # <event>: to kwin-keys, waiting for its answer
+	local n i
+	n=$(grep -c . "$work/pointer.out")
+	echo "$1" >&3
+	for ((i = 0; i < 100; i++)); do [ "$(grep -c . "$work/pointer.out")" -gt "$n" ] && break; sleep 0.05; done
+}
+# the evdev code of a key named as for xdotool, or of a letter
+keycode() {
+	case $1 in
+		shift) echo 42 ;; alt) echo 56 ;; cmd) echo 125 ;;
+		Return) echo 28 ;; Escape) echo 1 ;; End) echo 107 ;; Down) echo 108 ;; BackSpace) echo 14 ;;
+		1) echo 2 ;; 2) echo 3 ;;
+		a) echo 30 ;; c) echo 46 ;; e) echo 18 ;; i) echo 23 ;; n) echo 49 ;; u) echo 22 ;; v) echo 47 ;; w) echo 17 ;;
+		*) echo "no key code for $1" >&2; return 1 ;;
+	esac
+}
+chord() { # <key>[+<key>...]: pressed in that order and released in the reverse one (KWin)
+	local k codes= reversed=
+	for k in ${1//+/ }; do
+		codes="$codes $(keycode "$k")"
+	done
+	for k in $codes; do inject "$k:1"; reversed="$k $reversed"; done
+	for k in $reversed; do inject "$k:0"; done
+}
+kwin() { # <command>...: see finder-kwin.py
+	python3 -I "$here/finder-kwin.py" "$@"
+}
+kwin_pointer() { # <command line>: what the virtual pointer takes, as events of kwin-keys
+	local command x y dx dy i
+	read -r command x y dx dy <<<"$1"
+	case $command in
+		move) inject "a$x,$y" ;;
+		button) inject "b$x:$y" ;;
+		gap) inject "w$x" ;;
+		drag)
+			inject "a$x,$y"; inject b272:1; inject w100
+			for ((i = 1; i <= 8; i++)); do inject "a$((x + dx * i / 8)),$((y + dy * i / 8))"; done
+			inject w300; inject b272:0 ;;
+		*) inject "a$command,$x"; inject b272:1; inject w120; inject b272:0 ;;
+	esac
+}
 pointer() { # <command line>: to the virtual pointer, waiting for its answer
+	if [ $compositor = kwin ]; then kwin_pointer "$1"; return; fi
 	local n i
 	n=$(grep -c . "$work/pointer.out")
 	echo "$1" >&3
@@ -194,6 +267,9 @@ at() { # <x> <y>: the screen point <x> from the left edge of the window window()
 	if [ $display = x11 ]; then
 		eval "$(xdotool getwindowgeometry --shell "$WID")"
 		fx=$X fy=$Y fh=$HEIGHT
+	elif [ $compositor = kwin ]; then
+		local fw
+		read -r fx fy fw fh <<<"$(kwin geometry "$WID")"
 	else
 		read -r fx fy fh <<<"$(swaymsg -t get_tree | python3 -I -c '
 import json, sys
@@ -208,7 +284,13 @@ walk(json.load(sys.stdin))' "$WID")"
 	echo "$((fx + $1)) $((fy + fh - $2))"
 }
 place() { # <x> <y>: moves the window window() found so that its top left is at that point of the screen
-	if [ $display = x11 ]; then xdotool windowmove --sync "$WID" "$1" "$2"; else swaymsg -q "[con_id=$WID] move position $1 $2"; fi
+	if [ $display = x11 ]; then
+		xdotool windowmove --sync "$WID" "$1" "$2"
+	elif [ $compositor = kwin ]; then
+		kwin move "$WID" "$1" "$2"
+	else
+		swaymsg -q "[con_id=$WID] move position $1 $2"
+	fi
 	sleep 1
 }
 press() { # <x> <y>: a click at that point of the screen
@@ -239,7 +321,13 @@ dpress() { # <x> <y>: a double click at that point of the screen
 	sleep 1
 }
 screen() { # <name>: an image of the whole screen (menus are windows of their own), in $work/<name>.png
-	if [ $display = x11 ]; then import -silent -window root "$work/$1.png" 2>/dev/null; else grim "$work/$1.png" 2>/dev/null; fi
+	if [ $display = x11 ]; then
+		import -silent -window root "$work/$1.png" 2>/dev/null
+	elif [ $compositor = kwin ]; then
+		kwin screen "$work/$1.ppm" && convert "$work/$1.ppm" "$work/$1.png" 2>/dev/null
+	else
+		grim "$work/$1.png" 2>/dev/null
+	fi
 }
 drag() { # <x> <y> <x> <y> [option]: a drag between two points of the screen, holding Option if asked
 	local held=
@@ -256,7 +344,9 @@ drag() { # <x> <y> <x> <y> [option]: a drag between two points of the screen, ho
 		xdotool mouseup 1
 		[ -n "${5:-}" ] && xdotool keyup alt
 	else
-		if [ -n "${5:-}" ]; then
+		if [ $compositor = kwin ]; then
+			[ -n "${5:-}" ] && inject "$(keycode alt):1" && sleep 0.3
+		elif [ -n "${5:-}" ]; then
 			# Held for the whole drag, then released (a wtype that is killed leaves Option held)
 			wtype -M alt -s 4000 -m alt &
 			held=$!
@@ -264,11 +354,22 @@ drag() { # <x> <y> <x> <y> [option]: a drag between two points of the screen, ho
 		fi
 		pointer "drag $1 $2 $(($3 - $1)) $(($4 - $2))"
 		[ -n "$held" ] && wait $held
+		[ $compositor = kwin ] && [ -n "${5:-}" ] && inject "$(keycode alt):0"
 	fi
 	sleep 2
 }
-typed() { # <text>: typed into the window window() found
-	if [ $display = x11 ]; then xdotool type "$1"; else wtype "$1"; fi
+typed() { # <text>: typed into the window window() found (on KWin: letters that keycode() knows)
+	local i c
+	if [ $display = x11 ]; then
+		xdotool type "$1"
+	elif [ $compositor = kwin ]; then
+		for ((i = 0; i < ${#1}; i++)); do
+			c=${1:$i:1}
+			if [[ $c = [A-Z] ]]; then chord "shift+${c,,}"; else chord "$c"; fi
+		done
+	else
+		wtype "$1"
+	fi
 	sleep 1
 }
 waitfor() { # <seconds> <path>...: until every path exists (on the host side); 0 if they do
@@ -289,6 +390,8 @@ item_up=452
 client_size() {
 	if [ $display = x11 ]; then
 		xdotool getwindowgeometry --shell "$WID" | sed -n 's/^WIDTH=//p; s/^HEIGHT=//p' | tr '\n' ' '
+	elif [ $compositor = kwin ]; then
+		kwin geometry "$WID" | cut -d' ' -f3,4
 	else
 		swaymsg -t get_tree | python3 -I -c '
 import json, sys
@@ -300,6 +403,29 @@ def walk(n):
         walk(c)
 walk(json.load(sys.stdin))' "$WID"
 	fi
+}
+close_panel() { # Command-W to whatever has the keyboard
+	if [ $compositor = kwin ]; then chord cmd+w; else wtype -M logo -k w -m logo; fi
+}
+find_copy_panel() { # <name>: the Copy panel in $work/<name>.png, under the toolbar of the window at (60, 60): its
+	# top left corner as "x y". It is a grey box 452 points wide over the white of the folder's icons
+	convert "$work/$1.png" ppm:- 2>/dev/null | python3 -I -c '
+import sys
+data = sys.stdin.buffer.read()
+magic, width, height, maximum, pixels = data.split(None, 4)
+width, height = int(width), int(height)
+for y in range(125, min(height, 700)):
+    row = pixels[y * width * 3:(y + 1) * width * 3]
+    run = 0
+    for x in range(width):
+        if all(abs(v - 236) <= 3 for v in row[3 * x:3 * x + 3]):
+            run += 1
+        else:
+            if 430 <= run <= 475:
+                print(x - run, y)
+                sys.exit(0)
+            run = 0
+sys.exit(1)'
 }
 pixel() { # <name> <x> <y>: the pixel of $work/<name>.png at (x, y) from its top left, as "r g b" (0-255)
 	convert "$work/$1.png" -format "%[fx:int(255*p{$2,$3}.r+0.5)] %[fx:int(255*p{$2,$3}.g+0.5)] %[fx:int(255*p{$2,$3}.b+0.5)]" info: 2>/dev/null

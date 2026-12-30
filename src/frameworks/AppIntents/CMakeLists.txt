@@ -17,6 +17,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
 			src/DisplayProtocols.swift
 			src/EntityIdentifierConvertible.swift
 			src/IntentValue.swift
+			src/ResolverSpecificationBuilder.swift
 			src/SystemIntentValue.swift
 			src/EntityIdentifier.swift
 			src/AppEntity.swift
@@ -36,6 +37,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
 			src/EntityQueryProperties.swift
 			src/EntityPropertyQuery.swift
 			src/IntentResults.swift
+			src/IntentDonation.swift
 			src/SystemIntents.swift
 			src/BehaviorIntents.swift
 			src/IndexedEntity.swift
@@ -45,6 +47,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
 			src/URLRepresentations.swift
 			src/FocusFilters.swift
 			src/AppEntityUIElement.swift
+			src/AppEntityVisualState.swift
 			src/UpdatingIntents.swift
 			src/SceneIntents.swift
 			src/WidgetConfigurationIntent.swift

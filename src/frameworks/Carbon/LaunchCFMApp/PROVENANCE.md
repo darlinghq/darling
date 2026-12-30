@@ -87,6 +87,8 @@ No PEF binary and no Apple binary was read or disassembled. Choices the text lea
   LMGetApplLimit, LMGetCurApName, GetDefFontSize, MeasureText): Inside Macintosh, "Macintosh Toolbox Essentials" (the menu color
   information table and the three calls that copy, set and dispose of it; they are Darling's Menu Manager's), "Memory" (the Zone record, ApplicationZone, ApplLimit), "Files" (the low-memory global CurApName)
   and "Text" (GetDefFontSize, MeasureText and its charLocs array). Apple's public archive; no binary was read.
+- `cfm_bridge.c`, the CarbonLib entries for LMGetCurApName and GetDefFontSize: the public Mac OS X 10.4u SDK
+  (CarbonCore/LowMem.h and QD/Fonts.h) lists both calls in CarbonLib 1.0 and InterfaceLib 7.1.
 - `cfm_toolbox.c`, the Scrap Manager calls (GetScrap, PutScrap, ZeroScrap): Inside Macintosh: More Macintosh Toolbox, Scrap Manager
   (the three calls, the length or negative result of GetScrap, noTypeErr), and the Carbon Scrap Manager reference for
   GetCurrentScrap, ClearCurrentScrap, GetScrapFlavorSize, GetScrapFlavorData and PutScrapFlavor, read off Darling's own
