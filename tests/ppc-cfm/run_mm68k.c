@@ -236,6 +236,21 @@ static uint32_t ppc_routine(uint32_t at, const uint32_t *w, unsigned n)
 	return vector;
 }
 
+/* stand-ins for LMGetResLoad and SetResLoad of the process */
+static uint8_t mock_res_load = 1;
+static unsigned mock_res_load_sets;
+
+static uint8_t mock_get_res_load(void)
+{
+	return mock_res_load;
+}
+
+static void mock_set_res_load(uint8_t load)
+{
+	mock_res_load = load;
+	mock_res_load_sets++;
+}
+
 int main(void)
 {
 	struct cfm_mm68k_config c;
@@ -274,6 +289,8 @@ int main(void)
 	c.nstubs = CFM_M68K_FIRST_NATIVE + CLASSIC_TB_STUB_AREA_BYTES / 2;
 	c.tb = &tb;
 	c.trap = serve_trap;
+	c.res_load = mock_get_res_load;
+	c.set_res_load = mock_set_res_load;
 	CHECK("the 68K side is set up", cfm_mm68k_init(&mm, &c));
 	cfm_mm68k_ops(&mm, &ops);
 	env.m68k = &ops;
@@ -338,6 +355,29 @@ int main(void)
 	CHECK("a Pascal Boolean parameter and result use the high byte of their words", call_cup(v, 0x50, p, 1) == 0 && !run_stopped());
 	p[0] = 0;
 	CHECK("false becomes true", call_cup(v, 0x50, p, 1) == 1 && !run_stopped());
+
+	/* ResLoad, the Resource Manager's global at 0x0A5E: 68K code reads the value of the process there, and what it stores is passed on */
+	{
+		uint32_t peek = WORDS16(code + 0x900,
+			0x1038, 0x0A5E,          /* move.b (0x0A5E).w,d0 */
+			0x0280, 0x0000, 0x00FF,  /* andi.l #0xff,d0 */
+			0x4E75);                 /* rts */
+		uint32_t poke = WORDS16(code + 0x940,
+			0x4238, 0x0A5E,          /* clr.b (0x0A5E).w */
+			0x7000,                  /* moveq #0,d0 */
+			0x4E75);                 /* rts */
+		uint32_t peek_upp = new_descriptor(peek, PI_C | PI_RESULT(3), CFM_ISA_M68K);
+		uint32_t poke_upp = new_descriptor(poke, PI_C | PI_RESULT(3), CFM_ISA_M68K);
+
+		CHECK("68K code reads ResLoad TRUE", call_cup(peek_upp, PI_C | PI_RESULT(3), p, 0) == 1 && !run_stopped());
+		CHECK("reading it changes nothing", mock_res_load_sets == 0);
+		mock_res_load = 0;
+		CHECK("and FALSE after the process turned loading off", call_cup(peek_upp, PI_C | PI_RESULT(3), p, 0) == 0 && !run_stopped());
+		mock_res_load = 1;
+		call_cup(poke_upp, PI_C | PI_RESULT(3), p, 0);
+		CHECK("a byte that 68K code stores there reaches SetResLoad", mock_res_load == 0 && mock_res_load_sets == 1 && !run_stopped());
+		mock_res_load = 1;
+	}
 
 	/* 3. register-based: long sum(A0 = pointer to a long, D1 = long) in D0 (the register codes: GUESS M7) */
 	regsum = WORDS16(code + 0xC0,
