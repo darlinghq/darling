@@ -5,6 +5,7 @@
 #import <Foundation/Foundation.h>
 #import <NotesShared/NotesShared.h>
 #include <stdio.h>
+#include <unistd.h>
 
 static int failures;
 
@@ -212,7 +213,27 @@ static void checkMethods(void)
 	[updater updateWithCompletion:updateCompletion];
 	[updater updateWithCompletion:nil];
 	[updateCompletion release];
-	expect(updateCalls == 0 && trackedDeallocated == 1, "updateWithCompletion does not invoke or retain block/argument");
+	// The block is called once, later; after that nothing holds it.
+	for (int i = 0; i < 500 && updateCalls == 0; i++) usleep(10000);
+	usleep(100000);
+	expect(updateCalls == 1 && trackedDeallocated == 1, "updateWithCompletion calls the block once and keeps nothing");
+	// A block with an NSError argument gets an error in that place, and NO before it, on another thread.
+	dispatch_semaphore_t done = dispatch_semaphore_create(0);
+	__block BOOL failed = NO;
+	[cloud syncWithReason:@"test" completionHandler:^(BOOL success, NSError *error) {
+		failed = !success && [error isKindOfClass:[NSError class]] && ![NSThread isMainThread];
+		dispatch_semaphore_signal(done);
+	}];
+	expect(dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)) == 0 && failed,
+		"syncWithReason reports an error");
+	__block BOOL first = NO;
+	[ICCloudConfiguration loadSharedConfigurationWithCompletionHandler:^(NSError *error) {
+		first = [error isKindOfClass:[NSError class]];
+		dispatch_semaphore_signal(done);
+	}];
+	expect(dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)) == 0 && first,
+		"loadSharedConfiguration reports an error");
+	dispatch_release(done);
 	[updater release];
 	expect(trackedDeallocated == 2, "participant updater releases context on dealloc");
 	ICParticipantUpdater *nilUpdater = [[[ICParticipantUpdater alloc] initWithManagedObjectContext:nil] autorelease];

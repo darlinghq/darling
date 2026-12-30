@@ -169,7 +169,7 @@ Added from the list of methods that Notes was seen to call in a guest run. The n
 | `predicateForPasswordProtectedObjects` (`ICCloudSyncingObject`), `predicateForAllPaperKitBackedAttachments` (`ICAttachment`) | GUESS: `[NSPredicate predicateWithValue:NO]` |
 | `regenerateStandardizedContentForAllHashtagsInContext:hasChanges:` (`ICHashtag`) | GUESS: do nothing; `hasChanges` is not dereferenced because its argument type is not verified |
 | `initWithManagedObjectContext:` (`ICParticipantUpdater`) | GUESS: retains the managed object context and releases it on `dealloc` |
-| `updateWithCompletion:` (`ICParticipantUpdater`) | GUESS: do nothing; completion handler is not invoked because its exact block signature is unknown |
+| `updateWithCompletion:` (`ICParticipantUpdater`) | GUESS: do nothing, then call the completion block later with an error (DarlingStubFailCompletion) |
 | `ic_save` (`NSManagedObjectContext`) | returns `YES` if `![self hasChanges]`, otherwise delegates to `[self save:&error]` |
 | `launchTaskMaxRetries` (`ICCloudConfiguration`) | GUESS: `3` (positive retry budget for upgrade launch tasks) |
 | `sharedScheduler` (`ICBackgroundTaskScheduler`), `sharedConfiguration` (`ICCloudConfiguration`) | GUESS: one instance, made on first use |

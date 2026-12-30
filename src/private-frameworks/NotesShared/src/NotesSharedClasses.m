@@ -4,6 +4,7 @@
 #import <CoreData/CoreData.h>
 #import <NotesShared/NotesSharedClasses.h>
 #import <NotesShared/NotesSharedSwiftTypes.h>
+#import <darling-stub-completion.h>
 
 #define IC_SHARED(name) \
 	+(instancetype)name \
@@ -120,7 +121,7 @@ IC_SHARED(sharedConfiguration)
 
 + (void)loadSharedConfigurationWithCompletionHandler:(id)completionHandler
 {
-	(void)completionHandler;
+	DarlingStubFailCompletion(completionHandler);
 }
 
 - (BOOL)fastSyncEnabled
@@ -156,7 +157,7 @@ IC_SHARED(sharedContext)
 - (void)syncWithReason:(NSString *)reason completionHandler:(id)completionHandler
 {
 	(void)reason;
-	(void)completionHandler;
+	DarlingStubFailCompletion(completionHandler);
 }
 @end
 
@@ -307,7 +308,7 @@ IC_SHARED(sharedController)
 + (void)fetchAndSetMigrationStateForAccountID:(NSString *)accountID withCompletionHandler:(id)completionHandler
 {
 	(void)accountID;
-	(void)completionHandler;
+	DarlingStubFailCompletion(completionHandler);
 }
 
 + (void)updateAllLegacyAccountMigrationStatesInContext:(NSManagedObjectContext *)context
@@ -426,7 +427,7 @@ static void *sharedNoteContext;
 
 - (void)updateWithCompletion:(id)completion
 {
-	(void)completion;
+	DarlingStubFailCompletion(completion);
 }
 
 - (void)dealloc

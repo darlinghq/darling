@@ -3,6 +3,7 @@
 
 #import <NotesUI/NotesUI.h>
 #import <QuartzCore/CALayer.h>
+#import <darling-stub-completion.h>
 
 #define IC_SHARED(name) \
 	+(instancetype)name \
@@ -313,7 +314,7 @@ IC_SHARED(sharedInstance)
 + (void)showReauthenticateTouchIDSheetInWindow:(NSWindow *)window completionHandler:(id)completionHandler
 {
 	(void)window;
-	(void)completionHandler;
+	DarlingStubFailCompletion(completionHandler);
 }
 
 - (id)displayedSheet
@@ -370,7 +371,7 @@ IC_SHARED(sharedService)
 
 - (void)updateIfNeededWithCompletion:(id)completion
 {
-	(void)completion;
+	DarlingStubFailCompletion(completion);
 }
 @end
 

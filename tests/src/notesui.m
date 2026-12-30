@@ -6,6 +6,7 @@
 #import <NotesUI/NotesUI.h>
 #import <QuartzCore/CALayer.h>
 #include <stdio.h>
+#include <unistd.h>
 
 static int trackedDeallocated;
 
@@ -379,7 +380,9 @@ static void checkMethods(void)
 	[ICPasswordUtilities showReauthenticateTouchIDSheetInWindow:nil completionHandler:nil];
 	[touchIDCompletion release];
 	[touchIDCapture release];
-	expect(touchIDCalls == 0 && trackedDeallocated == 1, "Touch ID reauth sheet does not invoke or retain completion");
+	for (int i = 0; i < 500 && touchIDCalls == 0; i++) usleep(10000);
+	usleep(100000);
+	expect(touchIDCalls == 1 && trackedDeallocated == 1, "Touch ID reauth sheet calls the completion once and keeps nothing");
 	expect(![NSAppearance ic_alwaysShowLightContent], "alwaysShowLightContent defaults to NO");
 	[NSAppearance setIc_alwaysShowLightContent:YES];
 	expect([NSAppearance ic_alwaysShowLightContent], "setIc_alwaysShowLightContent:YES updates getter");

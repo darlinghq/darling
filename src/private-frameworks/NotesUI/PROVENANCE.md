@@ -182,7 +182,7 @@ Added from the list of methods that Notes was seen to call in a guest run. The n
 | `ICBackgroundColor` (`NSColor`) | GUESS: `[NSColor textBackgroundColor]` |
 | `ic_isRTL`, `setIc_backgroundColor:` (`NSView`) | checks `NSUserInterfaceLayoutDirectionRightToLeft`; enables layer backing and sets `layer.backgroundColor` |
 | `ic_itemWithIdentifier:`, `ic_indexOfItemWithIdentifier:`, `ic_removeItemWithIdentifier:`, `ic_insertItemWithIdentifier:atIndex:` (`NSToolbar`) | finds, removes and inserts toolbar items by identifier |
-| `observe`, `updateIfNeededWithCompletion:` (`ICSystemPaperThumbnailService`) | GUESS: do nothing; the completion handler is not invoked because its exact block signature is unknown |
+| `observe`, `updateIfNeededWithCompletion:` (`ICSystemPaperThumbnailService`) | GUESS: do nothing, then call the completion block later with an error (DarlingStubFailCompletion) |
 | `generatePreviewsIfNeeded` (`ICAttachmentPreviewGenerator`), `deleteAllDocCamPDFs` (`ICDocCamPDFGenerator`) | GUESS: do nothing |
 | `ic_isDeletePressed`, `ic_isForwardDeletePressed`, `ic_isRightArrowPressed`, `ic_isReturnOrEnterPressed` (`NSEvent`) | checks key-down/key-up single-character `charactersIgnoringModifiers` against AppKit delete, forward-delete, right-arrow and return/enter characters. GUESS: accepts `NSEventTypeKeyUp`, ignores modifier flags, and includes `NSBackspaceCharacter` and `NSNewlineCharacter` |
 | `sharedAppGroupDefaultsController` (`ICAppGroupDefaultsController`), `sharedMigrator` (`ICLockedNotesModeMigrator`), `sharedInstance` (`ICPasswordUtilities`) | GUESS: one instance, made on first use |
@@ -197,5 +197,5 @@ Added from the list of methods that Notes was seen to call in a guest run. The n
 | `ic_firstItemIndexPath` (`NSCollectionView`) | returns `[NSIndexPath indexPathForItem:0 inSection:section]` for the first non-empty section, or `nil` when empty |
 | `disableFirstResponderChanges` (`ICMWindow`), `clear` (`ICSectionedSearchResults`) | GUESS: do nothing |
 | `initWithSearchString:` (`ICSearchResultRegexMatchFinder`) | GUESS: copies the search string and releases it on `dealloc` |
-| `presentWithTopic:` (`ICHelp`), `showReauthenticateTouchIDSheetInWindow:completionHandler:` (`ICPasswordUtilities`) | GUESS: do nothing; `completionHandler` is not invoked because its exact block signature is unknown |
+| `presentWithTopic:` (`ICHelp`), `showReauthenticateTouchIDSheetInWindow:completionHandler:` (`ICPasswordUtilities`) | GUESS: do nothing; `completionHandler` is called later with an error |
 | `setIc_alwaysShowLightContent:` (`NSAppearance`) | GUESS: stores the boolean read back by `ic_alwaysShowLightContent` |
