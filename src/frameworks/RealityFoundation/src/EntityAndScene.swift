@@ -202,6 +202,7 @@ open class Entity: HasHierarchy, HasTransform, EventSource {
         }
     }
 
+    // GUESS: visual bounds are always empty and animations play nothing.
     // Visual bounds are the extent of the geometry of an entity and its descendants. No component here carries
     // geometry, so the box is empty, as that of an entity without a model.
     func _visualBoundsImpl(
@@ -212,6 +213,7 @@ open class Entity: HasHierarchy, HasTransform, EventSource {
         return BoundingBox()
     }
 
+    // GUESS: the controller is returned, but nothing moves and no completion event follows.
     public final func playAnimation(
         _ resource: AnimationResource,
         transitionDuration: TimeInterval = 0,
@@ -327,6 +329,7 @@ open class Scene: EventSource {
         anchors.append(anchor)
     }
 
+    // GUESS: nothing publishes scene events here, so the handler is never called.
     public final func subscribe<E: Event>(
         to event: E.Type,
         on sourceObject: EventSource?,

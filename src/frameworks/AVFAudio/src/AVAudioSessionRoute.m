@@ -121,6 +121,7 @@ static NSArray *portsForDefaultDevice(BOOL input)
 - (BOOL)hasHardwareVoiceCallProcessing { return NO; }
 - (BOOL)isSpatialAudioEnabled { return NO; }
 - (NSArray *)channels { return nil; }
+// GUESS: a port has no data sources, so this list and the ones of the session are empty.
 - (NSArray *)dataSources { return nil; }
 - (AVAudioSessionDataSourceDescription *)selectedDataSource { return nil; }
 - (AVAudioSessionDataSourceDescription *)preferredDataSource { return nil; }

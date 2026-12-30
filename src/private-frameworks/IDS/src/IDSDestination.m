@@ -10,6 +10,7 @@ CFTypeRef CFPhoneNumberCreate(CFAllocatorRef allocator, CFStringRef number, CFSt
 CFStringRef CFPhoneNumberCreateString(CFAllocatorRef allocator, CFTypeRef number, CFIndex style);
 
 EXPORT NSString *const IDSSendMessageOptionEncryptPayloadKey = @"IDSSendMessageOptionEncryptPayload";
+// GUESS: nothing here watches the availability of a service, so this notification is never posted.
 EXPORT NSString *const IDSServiceAvailabilityDidChangeNotification = @"__IDSServiceAvailabilityDidChangeNotification";
 
 static NSString *homeCountry(void)

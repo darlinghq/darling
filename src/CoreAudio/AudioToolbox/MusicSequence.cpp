@@ -701,6 +701,7 @@ bool writeTrack(const OpaqueMusicTrack& track, SInt16 resolution, std::vector<UI
 // A resolution of 0 stands for the time resolution of the sequence (MusicPlayer.h).
 OSStatus writeFile(MusicSequence sequence, MusicSequenceFileTypeID fileType, SInt16 resolution, std::vector<UInt8>& out)
 {
+	// GUESS: iMelody is not implemented.
 	if (fileType == kMusicSequenceFile_iMelodyType)
 		return kAudio_UnimplementedError;
 	if ((fileType != kMusicSequenceFile_MIDIType && fileType != kMusicSequenceFile_AnyType) || resolution < 0)
@@ -768,6 +769,7 @@ OSStatus MusicSequenceFileCreate(MusicSequence inSequence, CFURLRef inFileRef,
 
 		const bool erase = (inFlags & kMusicSequenceFileFlags_EraseFile) != 0;
 		const int fd = open(path, O_WRONLY | O_CREAT | (erase ? O_TRUNC : O_EXCL), 0666);
+		// GUESS: an existing file that is not to be erased is dupFNErr.
 		if (fd < 0)
 			return errno == EEXIST ? dupFNErr : kAudio_FilePermissionError;
 		size_t done = 0;

@@ -98,6 +98,7 @@ public struct MessageStoreFetchRequest {
 // GUESS: class-bound delegate (16-byte vs 40-byte existential layout not yet measured on macOS 26).
 public protocol MessageStoreControllerDelegate: AnyObject {}
 
+// GUESS: the store is empty; changing and deleting succeed and do nothing.
 public final class MessageStoreController {
 	public init() {}
 	public func getMessages(fetchRequest: MessageStoreFetchRequest) async throws -> [Message] { [] }
@@ -228,6 +229,7 @@ public struct VersionedChange {
 	}
 }
 
+// GUESS: there is no history: one initial change with no groups, and the delete and mark calls do nothing.
 public actor HistoryCoalescingManager {
 	public var currentGroups: [GroupedHistoryItem] = []
 	public var currentVersion: UInt64 = 1
