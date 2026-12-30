@@ -327,6 +327,11 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
     if (TARGET swiftCloudKit)
         # The object is made by a command of this directory and linked by a target of another one.
         add_custom_target(CloudKitFrameworkAPI_object DEPENDS ${CloudKitFrameworkAPI_OBJECT})
+        # The object is compiled against modules that other directories make, so its target needs theirs: the
+        # Makefile generators do not find the rule for a file through another directory on their own.
+        foreach(module IN LISTS cloudkit_swift_modules)
+            add_dependencies(CloudKitFrameworkAPI_object swift${module})
+        endforeach()
         add_dependencies(swiftCloudKit CloudKitFrameworkAPI_object)
         set_source_files_properties(${CloudKitFrameworkAPI_OBJECT} TARGET_DIRECTORY swiftCloudKit
             PROPERTIES GENERATED TRUE EXTERNAL_OBJECT TRUE)
