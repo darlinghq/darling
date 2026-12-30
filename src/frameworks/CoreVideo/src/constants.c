@@ -180,3 +180,8 @@ const CFStringRef kCVPixelFormatOpenGLType = CFSTR("OpenGLType");
 const CFStringRef kCVPixelFormatPlanes = CFSTR("Planes");
 const CFStringRef kCVPixelFormatQDCompatibility = CFSTR("QDCompatibility");
 const CFStringRef kCVPixelFormatVerticalSubsampling = CFSTR("VerticalSubsampling");
+
+// Private pixel-buffer pool scan option keys. GUESS: self-named CFStrings, not
+// observed on macOS; nothing in Darling reads them yet.
+const CFStringRef kCVPixelBufferPoolScanFreeIOSurfaces = CFSTR("CVPixelBufferPoolScanFreeIOSurfaces");
+const CFStringRef kCVPixelBufferPoolScanUsedIOSurfaces = CFSTR("CVPixelBufferPoolScanUsedIOSurfaces");
