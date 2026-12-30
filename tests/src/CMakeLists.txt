@@ -82,7 +82,7 @@ if (DARLING_PPC)
 	# and those that show windows: skipped without a display
 	foreach (fixture
 		callback1 carbon1 cdef0 cdef1 colordlg1 copybits1 cport1 cportmove1 ctlrec1 ctlvar1 dlgfont1 dlgitem1 dlgpk1 font1 gdev1
-		getauxwin1 growclip1 killctl1 ldef0 lnew2 lowmem1 lseg1 lseg2 lseg4 pic32 portprocs1 qdmisc1 qtplay1 rgncl1 rsrchook1 run2
+		getauxwin1 growclip1 killctl1 ldef0 lnew2 lowmem1 lseg1 lseg2 lseg4 pic32 portprocs1 qdmisc1 qtplay1 quitres1 rgncl1 rsrchook1 run2
 		setwincolor1 showhide1 stdprocs1 tb1 wdefstrip1 width1 widthcache1 winlist1 winrec1 wstorbits1 wstorport1)
 		add_test(NAME classic_${fixture}_run COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/with-display.sh
 			sh ${CMAKE_SOURCE_DIR}/tests/m68k-classic/run-fixture.sh ${fixture} ${CMAKE_CURRENT_BINARY_DIR}/m68k/${fixture})
@@ -124,6 +124,10 @@ if (DARLING_PPC)
 	add_test(NAME cfm_winlist_pef COMMAND /bin/bash ${CMAKE_SOURCE_DIR}/tests/ppc-cfm/check_winlist_pef.sh
 		$<TARGET_FILE:make_pef_cfm_fixture> ${CMAKE_CURRENT_BINARY_DIR}/winlist-pef)
 	set_tests_properties(cfm_winlist_pef PROPERTIES TIMEOUT 600 SKIP_RETURN_CODE 77)
+	# a quit writes the resource files an InterfaceLib program left open, a crash writes nothing (PEF)
+	add_test(NAME cfm_quitres_pef COMMAND /bin/bash ${CMAKE_SOURCE_DIR}/tests/ppc-cfm/check_quit_res_pef.sh
+		$<TARGET_FILE:make_pef_cfm_fixture> ${CMAKE_CURRENT_BINARY_DIR}/quitres-pef)
+	set_tests_properties(cfm_quitres_pef PROPERTIES TIMEOUT 900)
 	# SANE in the 68K code of a PowerPC application (PEF)
 	add_test(NAME cfm_sane68k_pef COMMAND /bin/bash ${CMAKE_SOURCE_DIR}/tests/ppc-cfm/check_sane68k_pef.sh
 		$<TARGET_FILE:make_pef_cfm_fixture> ${CMAKE_CURRENT_BINARY_DIR}/sane68k-pef)
