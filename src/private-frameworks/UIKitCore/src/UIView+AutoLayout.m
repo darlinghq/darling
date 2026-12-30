@@ -152,7 +152,10 @@ void _UIViewIntrinsicSizeDidInvalidate(UIView *view)
 	if (preparingSecondPass)
 		return;
 	layoutState(view)->secondPassWidth = 0;
-	[[view layer] setNeedsLayout];
+	/* QUIRK: neither the view nor its superview is laid out for this. The next
+	 * pass asks for the size again, and only a changed frame has its superview
+	 * laid out. Not documented. Evidence: black-box observation on macOS 26.7.3
+	 * (Mac Catalyst, tier 2). Test: tests/src/uikit_invalidate_size.m */
 	[[rootOf(view) layer] setNeedsLayout];
 }
 
@@ -303,9 +306,14 @@ static void updateSystemGuides(UIView *view)
 
 /* Views whose intrinsic size depends on the width they are given, as wrapping
  * labels do, ask for two passes: the first finds the width, then the size is
- * asked again. The order of the calls was observed on macOS 26.7.3. */
-static void prepareFirstPass(UIView *view)
+ * asked again. The order of the calls was observed on macOS 26.7.3.
+ * QUIRK: the first pass sets no frame. The view is told the width that the
+ * solver found while its frame is still the old one, and each frame is set once,
+ * after the second pass. Not documented. Evidence: black-box observation on
+ * macOS 26.7.3 (Mac Catalyst, tier 2). Test: tests/src/uikit_double_pass_frames.m */
+static BOOL prepareFirstPass(UIView *view)
 {
+	BOOL wanted = NO;
 	if ([view _needsDoubleUpdateConstraintsPass]) {
 		_UIViewLayoutState *state = layoutState(view);
 		[view _prepareForFirstIntrinsicContentSizeCalculation];
@@ -313,27 +321,29 @@ static void prepareFirstPass(UIView *view)
 			state->secondPassWidth = 0;
 			state->intrinsicInvalidatedAt = DarlingLayoutIntrinsicSizeInvalidated();
 		}
+		wanted = YES;
 	}
 	for (UIView *subview in [view subviews])
-		prepareFirstPass(subview);
+		wanted |= prepareFirstPass(subview);
+	return wanted;
 }
 
-static BOOL prepareSecondPass(UIView *view)
+static void prepareSecondPass(UIView *view, UIView *root)
 {
-	BOOL changed = NO;
 	if ([view _needsDoubleUpdateConstraintsPass]) {
 		_UIViewLayoutState *state = layoutState(view);
 		CGRect bounds = [view bounds];
+		CGSize solved;
+		if (DarlingLayoutSolvedSize(view, root, &solved))
+			bounds = CGRectMake(0, 0, solved.width, solved.height);
 		if (bounds.size.width > 0 && bounds.size.width != state->secondPassWidth) {
 			state->secondPassWidth = bounds.size.width;
 			[view _prepareForSecondIntrinsicContentSizeCalculationWithLayoutEngineBounds:bounds];
 			state->intrinsicInvalidatedAt = DarlingLayoutIntrinsicSizeInvalidated();
-			changed = YES;
 		}
 	}
 	for (UIView *subview in [view subviews])
-		changed |= prepareSecondPass(subview);
-	return changed;
+		prepareSecondPass(subview, root);
 }
 
 void _UIViewApplyConstraintLayout(UIView *view)
@@ -349,13 +359,12 @@ void _UIViewApplyConstraintLayout(UIView *view)
 		[root updateConstraintsIfNeeded];
 		updateSystemGuides(root);
 		preparingSecondPass = YES;
-		prepareFirstPass(root);
+		if (prepareFirstPass(root)) {
+			DarlingLayoutSolveSubtree(root);
+			prepareSecondPass(root, root);
+		}
 		uint64_t generation = DarlingLayoutGeneration();
 		DarlingLayoutSubtree(root);
-		if (prepareSecondPass(root)) {
-			generation = DarlingLayoutGeneration();
-			DarlingLayoutSubtree(root);
-		}
 		DarlingLayoutSetLastGeneration(root, DarlingLayoutKindLayout, generation);
 	} @finally {
 		preparingSecondPass = NO;
@@ -567,6 +576,8 @@ static char containerSafeAreaKey;
 
 - (void)setPreservesSuperviewLayoutMargins:(BOOL)preserves
 {
+	if (layoutState(self)->preservesSuperviewMargins == preserves)
+		return;
 	layoutState(self)->preservesSuperviewMargins = preserves;
 	_UIViewLayoutInputsDidChange(self);
 	[self setNeedsLayout];
@@ -741,6 +752,28 @@ static char containerSafeAreaKey;
 - (void)_solverMovedSubview
 {
 	[self setNeedsLayout];
+}
+
+/* QUIRK: layout does not see the transform of a view, which moves and scales
+ * only what is drawn. A view with constraints gets its size, and its center at
+ * the middle of the solved rectangle, wherever its layer's anchor point is.
+ * Constraints to a view placed by its frame use the place it would have without
+ * the transform. Only partly documented. Evidence: black-box observation on
+ * macOS 26.7.3 (Mac Catalyst, tier 2). Test: tests/src/uikit_layout_transform.m */
+- (CGRect)_layoutPlacedFrame
+{
+	CGSize size = [self bounds].size;
+	CGPoint center = [self center];
+	CGPoint anchor = [self translatesAutoresizingMaskIntoConstraints] ? [[self layer] anchorPoint] : CGPointMake(0.5, 0.5);
+	return CGRectMake(center.x - anchor.x * size.width, center.y - anchor.y * size.height, size.width, size.height);
+}
+
+- (void)_layoutPlaceAt:(CGRect)frame
+{
+	CGRect bounds = [self bounds];
+	bounds.size = frame.size;
+	[self setBounds:bounds];
+	[self setCenter:CGPointMake(CGRectGetMidX(frame), CGRectGetMidY(frame))];
 }
 
 @end

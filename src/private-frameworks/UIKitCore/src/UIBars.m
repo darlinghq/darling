@@ -25,12 +25,66 @@
 
 /* A UIFoundation constant on macOS; Darling still defines it in AppKit. */
 
+#include <crt_externs.h>
+#include <mach-o/loader.h>
+/* Not dyld_get_program_sdk_version(), which names an old macOS for every Mac Catalyst program. */
+extern uint32_t dyld_get_sdk_version(const struct mach_header *header);
+
 static UIColor *defaultBarColor(void)
 {
 	return [UIColor colorWithWhite:0.96 alpha:1];
 }
 
+/* Whether bar buttons stand on glass: in a program built with the SDK of macOS 26 or later that doesn't ask for the
+ * design before it with UIDesignRequiresCompatibility. */
+BOOL _UIKitBarsHaveGlass(void)
+{
+	static BOOL glass;
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{
+		glass = dyld_get_sdk_version((const struct mach_header *)_NSGetMachExecuteHeader()) >= 0x1a0000
+			&& ![[[NSBundle mainBundle] objectForInfoDictionaryKey:@"UIDesignRequiresCompatibility"] boolValue];
+	});
+	return glass;
+}
+
+/* Puts backgrounds behind a bar's buttons, given in the order they stand in: neighbours share one, while a prominent
+ * button has its own, filled with its tint, and so has one that doesn't share.
+ * GUESS: the size and the plain look are taken from pictures of macOS 26, not measured. */
+NSArray<UIView *> *_UIKitBarGlass(UIView *bar, NSArray<UIBarButtonItem *> *items)
+{
+	NSMutableArray<UIView *> *made = [NSMutableArray array];
+	if (!_UIKitBarsHaveGlass())
+		return made;
+	UIBarButtonItem *before = nil;
+	for (UIBarButtonItem *item in items) {
+		UIView *view = [item _view];
+		if (view == nil || [view superview] != bar || [item hidesSharedBackground]
+		    || CGRectIsEmpty([view frame])) {
+			before = nil;
+			continue;
+		}
+		BOOL alone = [item style] == UIBarButtonItemStyleDone || ![item sharesBackground];
+		CGRect frame = [view frame];
+		frame = CGRectMake(frame.origin.x, floor(CGRectGetMidY(frame) - 18), MAX(frame.size.width, 36), 36);
+		if (before != nil && !alone) {
+			[[made lastObject] setFrame:CGRectUnion([[made lastObject] frame], frame)];
+			continue;
+		}
+		UIView *glass = [[UIView alloc] initWithFrame:frame];
+		[glass setUserInteractionEnabled:NO];
+		[glass setBackgroundColor:[item style] == UIBarButtonItemStyleDone ? [item tintColor] ?: [bar tintColor]
+		                                                                   : [UIColor colorWithWhite:0.5 alpha:0.16]];
+		[[glass layer] setCornerRadius:18];
+		[bar insertSubview:glass atIndex:0];
+		[made addObject:glass];
+		before = alone ? nil : item;
+	}
+	return made;
+}
+
 @implementation UINavigationBar {
+	NSArray<UIView *> *_glass;
 	__weak id<UINavigationBarDelegate> _delegate;
 	NSArray<UINavigationItem *> *_items;
 	NSArray<UIView *> *_leftViews;
@@ -271,7 +325,7 @@ static id searchControllerOf(UINavigationItem *item)
 		return nil;
 	NSDictionary *attributes = _titleAttributes ?: [appearance titleTextAttributes];
 	UILabel *title = [self _labelWithString:[top title] attributed:[top attributedTitle]
-	                                   font:[UIFont boldSystemFontOfSize:17] attributes:attributes];
+	                                   font:[UIFont boldSystemFontOfSize:_UIKitHasMacIdiom() ? 13 : 17] attributes:attributes];
 	UIView *subtitle = [top subtitleView];
 	if (subtitle == nil && ([[top subtitle] length] > 0 || [top attributedSubtitle] != nil))
 		subtitle = [self _labelWithString:[top subtitle] attributed:[top attributedSubtitle]
@@ -343,7 +397,7 @@ static id searchControllerOf(UINavigationItem *item)
 	if ([self _showsLargeTitle]) {
 		NSDictionary *attributes = [self largeTitleTextAttributes] ?: [appearance largeTitleTextAttributes];
 		_largeLabel = [self _labelWithString:[top largeTitle] ?: [top title] attributed:nil
-		                                font:[UIFont boldSystemFontOfSize:34] attributes:attributes];
+		                                font:[UIFont boldSystemFontOfSize:_UIKitHasMacIdiom() ? 26 : 34] attributes:attributes];
 		[_largeLabel setTextAlignment:NSTextAlignmentLeft];
 	}
 	id search = searchControllerOf(top);
@@ -434,6 +488,12 @@ static id searchControllerOf(UINavigationItem *item)
 		y += 52;
 	}
 	[_searchBar setFrame:CGRectMake(8, y, MAX(bounds.size.width - 16, 0), 52)];
+	[_glass makeObjectsPerformSelector:@selector(removeFromSuperview)];
+	_glass = _UIKitBarGlass(self, [_madeItems sortedArrayUsingComparator:^(UIBarButtonItem *a, UIBarButtonItem *b) {
+		CGFloat first = CGRectGetMinX([[a _view] frame]), second = CGRectGetMinX([[b _view] frame]);
+		/* The title parts the left items from the right ones. */
+		return first < second ? NSOrderedAscending : first > second ? NSOrderedDescending : NSOrderedSame;
+	}]);
 }
 
 - (BOOL)isTranslucent { return !_opaqueBar; }

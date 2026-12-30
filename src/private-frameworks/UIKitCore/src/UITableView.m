@@ -56,6 +56,20 @@ static UITableView *tableOf(UIView *view)
 
 #pragma mark - UITableViewCell
 
+@interface UITableViewCell (UIKitTableStyle)
+- (void)setTableViewStyle:(UITableViewStyle)style;
+@end
+
+/* QUIRK: the font sizes of the two labels in each cell style (Default, Value1, Value2, Subtitle), first for the Pad
+ * idiom, then for the Mac idiom. Not documented. Evidence: black-box observation in Mac Catalyst processes on macOS
+ * 26.7.3 (tier 2). Test: tests/src/uikit_mac_idiom.m */
+static UIFont *labelFontOfCell(UITableViewCellStyle style, BOOL detail)
+{
+	static const CGFloat sizes[2][4][2] = { { { 17, 17 }, { 17, 17 }, { 13, 13 }, { 17, 15 } },
+	                                        { { 12, 11 }, { 12, 13 }, { 12, 10 }, { 12, 11 } } };
+	return [UIFont systemFontOfSize:sizes[_UIKitHasMacIdiom()][style >= 0 && style < 4 ? style : 0][detail]];
+}
+
 @implementation UITableViewCell {
 	NSString *_reuseIdentifier;
 	UITableViewCellStyle _style;
@@ -69,6 +83,7 @@ static UITableView *tableOf(UIView *view)
 	UIView *_selectedBackgroundView;
 	CALayer *_separator;
 	UIEdgeInsets _separatorInset;
+	__weak UITableView *_editingTable; /* the target of the editing controls */
 	BOOL _hasSeparatorInset;
 	BOOL _tracking;
 	BOOL _inside;                 /* a Command or Shift click, not highlighted */
@@ -78,6 +93,27 @@ static UITableView *tableOf(UIView *view)
 	BOOL _indentsForEditing;
 	UIView *_editingAccessoryView;
 	UIView *_multipleSelectionBackgroundView;
+	UITableViewStyle _tableViewStyle;
+}
+
+/* QUIRK: a cell answers the key "tableViewStyle" with the style of the table that last showed it as a row, and plain
+ * before that. Not documented. Evidence: black-box observation on macOS 26.7.3 (tier 2). Test: uikit_table_cell_style. */
+- (UITableViewStyle)tableViewStyle
+{
+	return _tableViewStyle;
+}
+
+- (void)setTableViewStyle:(UITableViewStyle)style
+{
+	_tableViewStyle = style;
+}
+
+/* QUIRK: a cell answers the key "currentStateMask" with its transition state: the old one in -willTransitionToState:, the
+ * new one in -didTransitionToState:. Not documented. Evidence: black-box observation on macOS 26.7.3 (tier 2).
+ * Test: uikit_table_cell_style. */
+- (UITableViewCellStateMask)currentStateMask
+{
+	return _editing ? UITableViewCellStateShowingEditControlMask : UITableViewCellStateDefaultMask;
 }
 
 @synthesize showsReorderControl = _showsReorderControl;
@@ -168,9 +204,9 @@ static UITableView *tableOf(UIView *view)
 {
 	if (_textLabel == nil) {
 		_textLabel = [[UILabel alloc] initWithFrame:CGRectZero];
+		[_textLabel setFont:labelFontOfCell(_style, NO)];
 		if (_style == UITableViewCellStyleValue2) {
 			[_textLabel setTextAlignment:NSTextAlignmentRight];
-			[_textLabel setFont:[UIFont systemFontOfSize:12]];
 			[_textLabel setTextColor:[self tintColor]];
 		}
 		[_contentView addSubview:_textLabel];
@@ -185,7 +221,7 @@ static UITableView *tableOf(UIView *view)
 		return nil;
 	if (_detailTextLabel == nil) {
 		_detailTextLabel = [[UILabel alloc] initWithFrame:CGRectZero];
-		[_detailTextLabel setFont:[UIFont systemFontOfSize:_style == UITableViewCellStyleSubtitle ? 12 : 17]];
+		[_detailTextLabel setFont:labelFontOfCell(_style, YES)];
 		if (_style != UITableViewCellStyleValue2)
 			[_detailTextLabel setTextColor:[UIColor grayColor]];
 		if (_style == UITableViewCellStyleValue1)
@@ -210,6 +246,8 @@ static UITableView *tableOf(UIView *view)
 
 - (void)setBackgroundView:(UIView *)view
 {
+	if (view == _backgroundView)
+		return;
 	[_backgroundView removeFromSuperview];
 	_backgroundView = view;
 	if (view != nil)
@@ -221,9 +259,13 @@ static UITableView *tableOf(UIView *view)
 
 - (void)setSelectedBackgroundView:(UIView *)view
 {
+	if (view == _selectedBackgroundView)
+		return;
 	[_selectedBackgroundView removeFromSuperview];
 	_selectedBackgroundView = view;
-	[self _updateSelectionAppearance];
+	/* A cell that is not selected does not show it, and has nothing to lay out. */
+	if ((_selected || _highlighted) && _selectionStyle != UITableViewCellSelectionStyleNone)
+		[self _updateSelectionAppearance];
 }
 
 - (void)_updateSelectionAppearance
@@ -269,8 +311,8 @@ static UITableView *tableOf(UIView *view)
 		_editing = editing;
 		[self _setNeedsUpdateConfiguration];
 		[self didTransitionToState:state];
+		[self setNeedsLayout];
 	}
-	[self setNeedsLayout];
 }
 
 - (void)willTransitionToState:(UITableViewCellStateMask)state {}
@@ -298,8 +340,15 @@ static UITableView *tableOf(UIView *view)
 
 - (void)_setEditingStyle:(UITableViewCellEditingStyle)style reorder:(BOOL)reorder indent:(BOOL)indent table:(UITableView *)table
 {
+	/* The table asks at every layout; a cell that has its controls stays as it is. */
+	BOOL indents = indent && style != UITableViewCellEditingStyleNone;
+	if (style == _editingStyle && indents == _indentsForEditing && table == _editingTable
+	    && (_editControl != nil) == (style != UITableViewCellEditingStyleNone)
+	    && (_reorderControl != nil) == (reorder || _showsReorderControl))
+		return;
 	_editingStyle = style;
-	_indentsForEditing = indent && style != UITableViewCellEditingStyleNone;
+	_editingTable = table;
+	_indentsForEditing = indents;
 	[_editControl removeFromSuperview];
 	_editControl = nil;
 	[_reorderControl removeFromSuperview];
@@ -334,6 +383,8 @@ static UITableView *tableOf(UIView *view)
 
 - (void)setAccessoryType:(UITableViewCellAccessoryType)type
 {
+	if (_accessoryType == type)
+		return;
 	_accessoryType = type;
 	static NSString *const glyphs[] = { nil, @"\u203a", @"\u24d8 \u203a", @"\u2713", @"\u24d8" };
 	NSString *glyph = type >= 0 && type <= UITableViewCellAccessoryDetailButton ? glyphs[type] : nil;
@@ -356,6 +407,8 @@ static UITableView *tableOf(UIView *view)
 
 - (void)setAccessoryView:(UIView *)view
 {
+	if (_accessoryView == view && (view == nil || [view superview] == self))
+		return;
 	[_accessoryView removeFromSuperview];
 	_accessoryView = view;
 	if (view != nil)
@@ -367,6 +420,10 @@ static UITableView *tableOf(UIView *view)
 
 - (void)setSeparatorInset:(UIEdgeInsets)inset
 {
+	// QUIRK: an inset that the cell already has asks for no layout, also not inside its own layoutSubviews.
+	// Not documented. Evidence: observed on macOS 26.7.3 (Catalyst, tier 2). Test: uikit_cell_same_values.
+	if (_hasSeparatorInset && UIEdgeInsetsEqualToEdgeInsets(_separatorInset, inset))
+		return;
 	_separatorInset = inset;
 	_hasSeparatorInset = YES;
 	[self setNeedsLayout];
@@ -387,7 +444,9 @@ static UITableView *tableOf(UIView *view)
 	[_separator setBackgroundColor:[color CGColor]];
 	UIEdgeInsets used = _hasSeparatorInset ? _separatorInset : inset;
 	CGSize size = [self bounds].size;
-	[_separator setFrame:CGRectMake(used.left, size.height - 0.5, MAX(0, size.width - used.left - used.right), 0.5)];
+	/* One pixel of the display, whole or it would be drawn over parts of two. */
+	CGFloat pixel = 1 / MAX([[self traitCollection] displayScale], 1);
+	[_separator setFrame:CGRectMake(used.left, size.height - pixel, MAX(0, size.width - used.left - used.right), pixel)];
 }
 
 - (void)prepareForReuse
@@ -654,6 +713,8 @@ static UITableView *tableOf(UIView *view)
 
 - (void)setBackgroundView:(UIView *)view
 {
+	if (view == _backgroundView)
+		return;
 	[_backgroundView removeFromSuperview];
 	_backgroundView = view;
 	if (view != nil)
@@ -1251,6 +1312,7 @@ static BOOL delegateProvides(id delegate, SEL selector)
 				[NSException raise:NSInternalInconsistencyException
 				            format:@"the data source returned no cell for %@", path];
 			_visible[path] = cell;
+			[cell setTableViewStyle:[self style]];
 			[cell setEditing:_editing animated:NO];
 			[cell setSelected:[_selected containsObject:path] animated:NO];
 			[cell setHighlighted:NO animated:NO];
@@ -1327,6 +1389,8 @@ static BOOL delegateProvides(id delegate, SEL selector)
 
 - (void)setBackgroundView:(UIView *)view
 {
+	if (view == _backgroundView)
+		return;
 	[_backgroundView removeFromSuperview];
 	_backgroundView = view;
 	if (view != nil)
@@ -1336,12 +1400,16 @@ static BOOL delegateProvides(id delegate, SEL selector)
 
 - (void)setSeparatorColor:(UIColor *)color
 {
+	if (color == _separatorColor || [color isEqual:_separatorColor])
+		return;
 	_separatorColor = color;
 	[self setNeedsLayout];
 }
 
 - (void)setSeparatorStyle:(UITableViewCellSeparatorStyle)style
 {
+	if (style == _separatorStyle)
+		return;
 	_separatorStyle = style;
 	[self setNeedsLayout];
 }
