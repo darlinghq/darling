@@ -139,6 +139,14 @@ darling_guest_test(accessibility_codec LIBRARIES ApplicationServices CoreFoundat
 darling_guest_test(carbon_wait_for_new_event LIBRARIES Carbon)
 # The Text Encoding Converter and the Unicode bases of the versions of the standard
 darling_guest_test(carbon_tec_unicode_versions LIBRARIES Carbon)
+# Internet Config; registers a throw-away application for a URL scheme of its own
+darling_guest_test(internetconfig LIBRARIES Cocoa ApplicationServices CoreServices)
+foreach (target internetconfig_x86_64 internetconfig_i386)
+	if (TARGET ${target})
+		# InternetConfig.h names its preference keys as Pascal string literals
+		target_compile_options(${target} PRIVATE -fpascal-strings)
+	endif()
+endforeach()
 
 # HIServices: a process that answers accessibility requests
 darling_guest_test(accessibility_server LIBRARIES ApplicationServices CoreServices CoreFoundation)
@@ -546,6 +554,7 @@ foreach (entry IN ITEMS
 		"quartzcore_animation_transforms|cocotron/tests/quartzcore-animation-transforms.m|AppKit,QuartzCore|DISPLAY,X86_64"
 		"quartzcore_keyframe_animation_render|cocotron/tests/quartzcore-keyframe-animation-render.m|AppKit,QuartzCore,OpenGL|DISPLAY"
 		"quartzcore_shape_layer_stroke_range|cocotron/tests/quartzcore-shape-layer-stroke-range.m|AppKit,QuartzCore|DISPLAY"
+		"quartzcore_shape_layer_animation|cocotron/tests/quartzcore-shape-layer-animation.m|AppKit,QuartzCore,OpenGL|DISPLAY"
 		"appkit_button_redraws_background|cocotron/tests/appkit-button-redraws-background.m|AppKit|DISPLAY,ARC"
 		"appkit_menu_wheel_scroll|cocotron/tests/appkit-menu-wheel-scroll.m|AppKit,ApplicationServices|DISPLAY,ARC"
 		"coregraphics_text_clip_mask|cocotron/tests/coregraphics-text-clip-mask.m|ApplicationServices|ARC"
@@ -582,6 +591,7 @@ foreach (entry IN ITEMS
 		"cftimezone_reset_env|corefoundation/tests/cftimezone-reset-env.c|CoreFoundation|"
 		"methodsignature_unique|corefoundation/tests/methodsignature-unique.m||"
 		"appkit_push_button_bezel_height|cocotron/tests/appkit-push-button-bezel-height.m|AppKit|DISPLAY,ARC"
+		"coretext_font_smoothing_grey|cocotron/tests/coretext-font-smoothing-grey.c|CoreText,CoreGraphics,CoreFoundation|"
 		"coretext_line_bidi|cocotron/tests/coretext-line-bidi.m|CoreText|"
 		"nsstring_ascii_search|foundation/tests/nsstring-ascii-search.m|CoreFoundation|"
 		"appkit_accessibility_entry_point_names|cocotron/tests/appkit-accessibility-entry-point-names.m|AppKit|DISPLAY"
@@ -3063,6 +3073,26 @@ if (TARGET MapsSync AND (TARGET swiftTeaFoundation OR TARGET TeaFoundation) AND 
 	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
 		add_dependencies(private_stub_mapssync_${arch} MapsSync ${tea_target})
 	endforeach()
+endif()
+
+# URLSession.bytes and URL.resourceBytes of the Foundation overlay, with the Foundation names the test is written against
+# (URLSessionConfiguration.ephemeral, Process.run)
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftFoundation AND "x86_64" IN_LIST DARLING_ARCHS
+		AND EXISTS "${CMAKE_SOURCE_DIR}/src/external/swift/overlays/tests/urlsession_bytes.swift")
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	add_darling_swift_object(urlsession_bytes_test PROGRAM
+		SOURCES "${swift_dir}/overlays/tests/urlsession_bytes.swift"
+		MODULES Foundation
+		FLAGS -Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap)
+	add_darling_executable(urlsession_bytes_swift_x86_64 ARCHS x86_64 SOURCES ${urlsession_bytes_test_OBJECT})
+	set_target_properties(urlsession_bytes_swift_x86_64 PROPERTIES LINKER_LANGUAGE C)
+	set_property(TARGET urlsession_bytes_swift_x86_64 APPEND_STRING PROPERTY LINK_FLAGS
+		" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+	add_dependencies(urlsession_bytes_swift_x86_64 swiftFoundation)
+	target_link_libraries(urlsession_bytes_swift_x86_64 swiftFoundation Foundation objc "${swift_dir}/libswiftCore.dylib")
+	add_test(NAME urlsession_bytes_swift_x86_64 COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:urlsession_bytes_swift_x86_64>)
+	set_tests_properties(urlsession_bytes_swift_x86_64 PROPERTIES TIMEOUT 300)
 endif()
 
 # The Swift names of TeaFoundation
@@ -7157,4 +7187,17 @@ if (TARGET FindMyCore AND TARGET FindMyBase AND TARGET swiftos AND SWIFT_TOOLCHA
 		add_test(NAME ${test} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${test}>)
 		set_tests_properties(${test} PROPERTIES TIMEOUT 120)
 	endforeach()
+endif()
+
+# CoreMIDI within one process, and the C AudioSession interface
+darling_guest_test(coremidi_virtual LIBRARIES CoreMIDI CoreFoundation)
+darling_guest_test(audiosession LIBRARIES AudioToolbox CoreFoundation)
+# GLKView under Mac Catalyst
+if (TARGET GLKit_iOSSupport)
+	darling_guest_test(glkview_catalyst DISPLAY ARC ARCHS x86_64 LIBRARIES GLKit_iOSSupport UIKitCore OpenGLES CoreGraphics)
+	if (TARGET glkview_catalyst_x86_64)
+		target_include_directories(glkview_catalyst_x86_64 BEFORE PRIVATE
+			"${CMAKE_SOURCE_DIR}/src/frameworks/UIKit/include"
+			"${CMAKE_SOURCE_DIR}/src/frameworks/OpenGLES/include")
+	endif()
 endif()
