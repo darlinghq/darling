@@ -274,11 +274,44 @@ static NSUInteger indexOf(UITextPosition *position)
 - (void)setEnablesReturnKeyAutomatically:(BOOL)value { _enablesReturnKeyAutomatically = value; }
 - (UITextContentType)textContentType { return _textContentType; }
 - (void)setTextContentType:(UITextContentType)value { _textContentType = [value copy]; }
+/* Nothing predicts, completes or rewrites text; the settings are kept. */
+- (UITextInlinePredictionType)inlinePredictionType { return _inlinePredictionType; }
+- (void)setInlinePredictionType:(UITextInlinePredictionType)value { _inlinePredictionType = value; }
+- (UITextMathExpressionCompletionType)mathExpressionCompletionType { return _mathExpressionCompletionType; }
+- (void)setMathExpressionCompletionType:(UITextMathExpressionCompletionType)value { _mathExpressionCompletionType = value; }
+- (UITextInputPasswordRules *)passwordRules { return _passwordRules; }
+- (void)setPasswordRules:(UITextInputPasswordRules *)value { _passwordRules = [value copy]; }
+- (UIWritingToolsBehavior)writingToolsBehavior { return _writingToolsBehavior; }
+- (void)setWritingToolsBehavior:(UIWritingToolsBehavior)value { _writingToolsBehavior = value; }
+- (UIWritingToolsResultOptions)allowedWritingToolsResultOptions { return _allowedWritingToolsResultOptions; }
+- (void)setAllowedWritingToolsResultOptions:(UIWritingToolsResultOptions)value { _allowedWritingToolsResultOptions = value; }
+- (BOOL)allowsNumberPadPopover { return _allowsNumberPadPopover; }
+- (void)setAllowsNumberPadPopover:(BOOL)value { _allowsNumberPadPopover = value; }
+/* Left out of the public headers for Mac Catalyst, but answered there
+ * (observed on macOS 26.7.3).  The class of the value is the caller's. */
+- (id)conversationContext { return _conversationContext; }
+- (void)setConversationContext:(id)value { _conversationContext = value; }
 - (BOOL)isSecureTextEntry { return _secureTextEntry; }
 
 - (void)setSecureTextEntry:(BOOL)value
 {
 	_secureTextEntry = value;
+	/* QUIRK: turning secure entry on also turns off capitalization, correction,
+	 * spell checking, the smart substitutions, prediction, math completion and
+	 * the number pad popover.  Turning it off restores none of them, and they can
+	 * be set again afterwards.  Not documented.  Evidence: black-box observation
+	 * on macOS 26.7.3, Mac Catalyst (tier 2).  Test: tests/src/uikit_text_input.m */
+	if (value) {
+		_autocapitalizationType = UITextAutocapitalizationTypeNone;
+		_autocorrectionType = UITextAutocorrectionTypeNo;
+		_spellCheckingType = UITextSpellCheckingTypeNo;
+		_smartQuotesType = UITextSmartQuotesTypeNo;
+		_smartDashesType = UITextSmartDashesTypeNo;
+		_smartInsertDeleteType = UITextSmartInsertDeleteTypeNo;
+		_inlinePredictionType = UITextInlinePredictionTypeNo;
+		_mathExpressionCompletionType = UITextMathExpressionCompletionTypeNo;
+		_allowsNumberPadPopover = NO;
+	}
 	[_editor invalidateLayout];
 	[self setNeedsDisplay];
 }
