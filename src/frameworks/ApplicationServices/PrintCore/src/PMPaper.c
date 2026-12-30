@@ -78,6 +78,10 @@ static void sessionFinalize(CFTypeRef cf)
 {
 	struct __PMPrintSession* s = (struct __PMPrintSession*) cf;
 
+#ifndef __LP64__
+	PMDisposeQuickDrawPage(s);
+#endif
+
 	if (s->context)
 	{
 		CGPDFContextClose(s->context);
@@ -126,7 +130,7 @@ void PMRegisterClasses(void)
 
 void* PMNewObject(CFTypeID type, size_t size)
 {
-	void* object = _CFRuntimeCreateInstance(NULL, type, size - sizeof(CFRuntimeBase), NULL);
+	void* object = (void*) _CFRuntimeCreateInstance(NULL, type, size - sizeof(CFRuntimeBase), NULL);
 
 	if (object)
 		memset((char*) object + sizeof(CFRuntimeBase), 0, size - sizeof(CFRuntimeBase));
@@ -252,6 +256,23 @@ OSStatus PMPaperCreateCustom(PMPrinter printer, CFStringRef customPaperID, CFStr
 	*paperP = (PMPaper) paper;
 	return paper ? noErr : kPMGeneralError;
 }
+
+#ifndef __LP64__
+OSStatus PMPaperCreate(PMPrinter printer, CFStringRef id, CFStringRef name, double width, double height,
+		const PMPaperMargins* margins, PMPaper* paperP)
+{
+	if (!paperP || !id || !name || !margins || !(width > 0) || !(height > 0))
+		return kPMInvalidParameter;
+	if (printer && CFGetTypeID(printer) != PMPrinterTypeID())
+		return kPMInvalidPrinter;
+	OSStatus status = PMPaperCreateCustom(printer, id, name, width, height, margins, paperP);
+	if (status == noErr && printer) {
+		struct __PMPrinter* owner = (struct __PMPrinter*) printer;
+		((struct __PMPaper*) *paperP)->printerID = owner->id ? CFRetain(owner->id) : NULL;
+	}
+	return status;
+}
+#endif
 
 static OSStatus paperString(PMPaper paper, CFStringRef* string, size_t offset, OSStatus missing)
 {

@@ -48,6 +48,40 @@ extension UIPointerStyle {
     }
 }
 
+extension UIPointerAccessory {
+    public struct Position: Hashable, Sendable {
+        public let offset: CGFloat
+        public let angle: CGFloat
+
+        public init(offset: CGFloat, angle: CGFloat) {
+            self.offset = offset
+            self.angle = angle
+        }
+
+        init(_ raw: UIPointerAccessoryPosition) {
+            self.offset = raw.offset
+            self.angle = raw.angle
+        }
+
+        var rawPosition: UIPointerAccessoryPosition {
+            UIPointerAccessoryPositionMake(offset, angle)
+        }
+
+        public static var top: Position { Position(UIPointerAccessoryPositionTop) }
+        public static var bottom: Position { Position(UIPointerAccessoryPositionBottom) }
+        public static var left: Position { Position(UIPointerAccessoryPositionLeft) }
+        public static var right: Position { Position(UIPointerAccessoryPositionRight) }
+        public static var topLeft: Position { Position(UIPointerAccessoryPositionTopLeft) }
+        public static var topRight: Position { Position(UIPointerAccessoryPositionTopRight) }
+        public static var bottomLeft: Position { Position(UIPointerAccessoryPositionBottomLeft) }
+        public static var bottomRight: Position { Position(UIPointerAccessoryPositionBottomRight) }
+    }
+
+    public static func arrow(_ position: Position) -> Self {
+        return Self.arrowAccessory(with: position.rawPosition)
+    }
+}
+
 extension UIPointerRegion {
     public convenience init(rect: CGRect, identifier: AnyHashable? = nil) {
         self.init(__rect: rect, identifier: identifier.map { $0 as AnyObject } as? any NSObjectProtocol)

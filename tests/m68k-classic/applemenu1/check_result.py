@@ -139,7 +139,7 @@ def check_title(picture):
 
 
 def check_host_title(picture):
-    """the Apple menu's title in the strip of the menu bar above the program's black window (the largest black rectangle of the picture),
+    """the Apple menu's title in the strip of the menu bar above the program's black window,
     in the host's font: the first ink in the strip is a logo as high as it is wide, whose 11 by 11 cells (the rows of LOGO) are ink or
     not at their centres, not the missing-glyph box of the font (a narrow, tall outline)"""
     try:
@@ -151,13 +151,21 @@ def check_host_title(picture):
     def pixel(y, x):
         o = (y * w + x) * 3
         return rgb[o], rgb[o + 1], rgb[o + 2]
-    # the black content of the window: the first row and the first column of black pixels, and how far they go
-    black_rows = [y for y in range(h) if sum(1 for x in range(0, w, 8) if pixel(y, x) == (0, 0, 0)) > w // 8 // 4]
-    if not black_rows:
-        bad.append("no black window in the picture of the display")
+    # the black content of the window: the first row with 200 black pixels in a row under white ones (the strip's). The display around
+    # the window can be black too (an X server without a desktop)
+    def edge():
+        for y in range(22, h):
+            run = 0
+            for x in range(w):
+                run = run + 1 if pixel(y, x) == (0, 0, 0) and sum(pixel(y - 1, x)) >= 600 else 0
+                if run == 200:
+                    return y, x - 199
+        return None
+    found = edge()
+    if not found:
+        bad.append("no black window under a menu strip in the picture of the display")
         return
-    top = black_rows[0]
-    left = next(x for x in range(w) if pixel(top + 5, x) == (0, 0, 0))
+    top, left = found
     # the strip is the rows above it: the ink (dark pixels) of the first title, in the 22 rows above and 80 columns right of the window's corner
     ink = [(y, x) for y in range(top - 22, top) for x in range(left, left + 80) if sum(pixel(y, x)) < 300]
     if not ink:

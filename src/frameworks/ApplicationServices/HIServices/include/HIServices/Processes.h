@@ -110,6 +110,9 @@ extern "C" {
 
 OSStatus CopyProcessName(const ProcessSerialNumber* psn, CFStringRef* name);
 void ExitToShell();
+#if !__LP64__
+OSErr MacGetCurrentProcess(ProcessSerialNumber* PSN);
+#endif
 OSErr GetCurrentProcess(ProcessSerialNumber* psn);
 OSErr GetFrontProcess(ProcessSerialNumber* psn);
 OSErr GetNextProcess(ProcessSerialNumber* psn);

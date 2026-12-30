@@ -473,6 +473,22 @@ void ColorSyncProfileSetHeader(ColorSyncMutableProfileRef prof, CFDataRef header
 	profile->data = frozen;
 }
 
+#ifndef __LP64__
+bool _ColorSyncProfileReplaceData(ColorSyncProfileRef reference, CFDataRef data)
+{
+	struct __ColorSyncProfile* profile = (struct __ColorSyncProfile*) profileOrNull(reference);
+	if (!profile || !profile->isMutable || !data ||
+		!ICCProfileValidate(CFDataGetBytePtr(data), (size_t) CFDataGetLength(data)))
+		return false;
+	CFDataRef copy = CFDataCreateCopy(kCFAllocatorDefault, data);
+	if (!copy)
+		return false;
+	CFRelease(profile->data);
+	profile->data = copy;
+	return true;
+}
+#endif
+
 // The folders of ColorSync profiles, searched in this order: the system's, the computer's (shared) and the user's
 // (kColorSyncProfileComputerDomain and kColorSyncProfileUserDomain of ColorSyncProfileInstall describe the last two as
 // /Library/ColorSync/Profiles and ~/Library/ColorSync/Profiles). The public header names no others.

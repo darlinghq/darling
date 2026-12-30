@@ -211,6 +211,7 @@ CLASSIC_LATE_VOID(SelectDialogItemText, (void *dialog, int16_t item, int16_t sta
 CLASSIC_LATE_VOID(DrawDialog, (void *dialog), (dialog))
 CLASSIC_LATE_VOID(HiliteControl, (void *control, int16_t state), (control, state))
 CLASSIC_LATE(int16_t, GetControlHilite, (void *control), (control))
+CLASSIC_LATE(int16_t, TruncString, (int16_t width, uint8_t *string, int16_t where), (width, string, where))
 CLASSIC_LATE(int32_t, SetDialogDefaultItem, (void *dialog, int16_t item), (dialog, item))
 CLASSIC_LATE(int32_t, SetDialogCancelItem, (void *dialog, int16_t item), (dialog, item))
 CLASSIC_LATE(void *, GetDialogWindow, (void *dialog), (dialog))
@@ -236,6 +237,19 @@ CLASSIC_LATE_VOID(DrawString, (const uint8_t *text), (text))
 CLASSIC_LATE(int16_t, PBGetCatInfoSync, (void *pb), (pb))
 CLASSIC_LATE(int16_t, FSGetVolumeInfo, (int16_t volume, uint32_t index, int16_t *actual, uint32_t which, void *info, void *name, void *root),
 	(volume, index, actual, which, info, name, root))
+/* Type selection: the Unicode Utilities' type-select object (CarbonCore) and what it takes */
+CLASSIC_LATE(int16_t, LMGetKeyThresh, (void), ())
+CLASSIC_LATE(void *, CFStringCreateWithPascalString, (const void *allocator, const uint8_t *string, uint32_t encoding),
+	(allocator, string, encoding))
+CLASSIC_LATE_VOID(CFRelease, (const void *object), (object))
+CLASSIC_LATE(int32_t, UCTypeSelectCreateSelector, (void *locale, int32_t variant, uint32_t options, void **selector),
+	(locale, variant, options, selector))
+CLASSIC_LATE(int32_t, UCTypeSelectFlushSelectorData, (void *selector), (selector))
+CLASSIC_LATE(int32_t, UCTypeSelectAddKeyToSelector, (void *selector, const void *text, double time, uint8_t *update),
+	(selector, text, time, update))
+CLASSIC_LATE(int32_t, UCTypeSelectFindItem, (void *selector, uint32_t count, void *list, void *refcon, void *item_string, uint32_t *closest),
+	(selector, count, list, refcon, item_string, closest))
+CLASSIC_LATE(int32_t, UCTypeSelectReleaseSelector, (void **selector), (selector))
 
 /* The items of a dialog item list, a dialog's records and the geometry of the dialog (Inside Macintosh volume I, "The Dialog Manager" and
    "The Standard File Package"; the item numbers are the book's: SFGetFile's open 1, cancel 3, eject 5, drive 6, file list 7, scroll bar 8;
@@ -247,7 +261,10 @@ enum {
 	DT_USER = 0, DT_BUTTON = 4, DT_STATIC = 8, DT_EDIT = 16, DT_DISABLED = 128,
 	EV_NULL = 0, EV_MOUSE_DOWN = 1, EV_KEY_DOWN = 3, EV_AUTO_KEY = 5, EV_MESSAGE = 2, EV_WHEN = 6, EV_WHERE = 10, EV_MODIFIERS = 14, CMD_KEY = 0x100,
 	HOOK_NULL_EVENT = 100, HOOK_REBUILD_LIST = 101,
+	HOOK_CHAR_OFFSET = 0x1000,  /* sfHookCharOffset: the item of a character typed for the list is this plus the character */
+	KEY_TAB = 0x09, KEY_RETURN = 0x0D, KEY_ENTER = 0x03, KEY_ESCAPE = 0x1B, KEY_DELETE = 0x7F,
 	KEY_UP = 0x1E, KEY_DOWN = 0x1F,
+	TYPE_SELECT_MAX_TICKS = 120, MAC_ROMAN = 0, RELEASE_STRING = 1,
 	ROW_H = 14, DLG_W = 348, DLG_H_GET = 162, DLG_H_PUT = 176, BTN_LEFT = 248, BTN_RIGHT = 340,
 	MAX_ITEMS = 12, CI_INDEX = 28, DOUBLE_CLICK_TICKS = 30, MAX_ENTRIES = 4096,
 	WIN_CENTER_ON_MAIN_SCREEN = 1,
@@ -263,7 +280,7 @@ struct entry {
 struct dlgitem {
 	uint8_t type;
 	uint8_t box[8];       /* top, left, bottom, right (big-endian) */
-	char text[40];
+	char text[120];       /* room for the replace question with a name of 63 characters */
 };
 
 struct sfdlg {
@@ -279,6 +296,9 @@ struct sfdlg {
 	uint32_t click_when;
 	int click_row;
 	int enter;                          /* the click was a double click on a folder: open it */
+	int list_keys;                      /* a save dialog: the keyboard is the list's, not the name field's */
+	void *selector;                     /* the type-select object, made at the first character typed */
+	uint32_t key_clock, key_when;       /* the time of the character being served and of the one before */
 	int good;                           /* the user accepted */
 	uint8_t chosen[64];                 /* the name of the choice, a Pascal string */
 	uint32_t chosen_type;
@@ -476,6 +496,13 @@ static int type_listed(const struct request *rq, uint32_t type)
 	return 0;
 }
 
+/* The next character typed starts a new string */
+static void reset_type_select(struct sfdlg *s)
+{
+	if (s->selector != NULL)
+		UCTypeSelectFlushSelectorData(s->selector);
+}
+
 /* Reads the folder the dialog shows: its name and parent, then each folder and (for an open dialog) each file the type list and the
    program's file filter leave in, sorted by name */
 static void read_directory(struct sfdlg *s)
@@ -560,6 +587,7 @@ static void update_open_button(const struct sfdlg *s)
 static void show_directory(struct sfdlg *s)
 {
 	read_directory(s);
+	reset_type_select(s);
 	update_open_button(s);
 	set_sf_directory(s->vol, s->dir);
 	DrawDialog(s->dialog);
@@ -568,11 +596,16 @@ static void show_directory(struct sfdlg *s)
 /* The user item procedures: the folder name, the file list and its scroll bar, drawn with QuickDraw in the dialog's port */
 static void draw_directory(const uint8_t *box, const struct sfdlg *s)
 {
+	uint8_t name[sizeof s->dir_name];
+
+	memcpy(name, s->dir_name, sizeof name);
 	EraseRect(box);
 	TextFont(0);
 	TextSize(12);
 	MoveTo((int16_t)(rect_at(box, 1) + 4), (int16_t)(rect_at(box, 2) - 6));
-	DrawString(s->dir_name);
+	/* GUESS C172: a name wider than the box is shortened in its middle (truncMiddle, 0x4000) */
+	TruncString((int16_t)(rect_at(box, 3) - rect_at(box, 1) - 6), name, 0x4000);
+	DrawString(name);
 	FrameRect(box);
 }
 
@@ -586,6 +619,13 @@ static void draw_list(const uint8_t *box, const struct sfdlg *s)
 	ClipRect(box);
 	EraseRect(box);
 	FrameRect(box);
+	/* GUESS SF4: in a save dialog the list that has the keyboard has a second frame */
+	if (s->rq->put && s->list_keys) {
+		uint8_t inner[8];
+
+		rect_set(inner, rect_at(box, 0) + 1, rect_at(box, 1) + 1, rect_at(box, 2) - 1, rect_at(box, 3) - 1);
+		FrameRect(inner);
+	}
 	TextFont(0);
 	TextSize(12);
 	for (row = 0; row < rows && s->top + row < s->count; row++) {
@@ -665,8 +705,100 @@ static void select_entry(struct sfdlg *s, int index)
 	DrawDialog(s->dialog);
 }
 
-/* The modal filter: the program's modal filter first, then the clicks in the list and its scroll bar, the arrow keys, and null events for
-   the hook (sfHookNullEvent) */
+/* The name of a list entry for UCTypeSelectFindItem, which releases it */
+static uint8_t entry_string(uint32_t index, void *list, void *refcon, void **string, uint16_t *options)
+{
+	const struct sfdlg *s = list;
+
+	(void)refcon;
+	if (index >= (uint32_t)s->count)
+		return 0;
+	*string = CFStringCreateWithPascalString(NULL, s->entries[index].name, MAC_ROMAN);
+	*options = RELEASE_STRING;
+	return *string != NULL;
+}
+
+/* A character typed for the list: it selects the first item whose name starts with the characters typed so far, or else the one that follows
+   them alphabetically (Inside Macintosh: Files, Standard File Package, "Opening Files"), or the last item when none does. The string starts
+   anew after twice the key repeat threshold (KeyThresh), at most 120 ticks, as for any list (More Macintosh Toolbox, List Manager,
+   "Supporting Type Selection of List Items") */
+static void type_select(struct sfdlg *s, uint8_t character)
+{
+	uint8_t text[2] = { 1, character }, update = 0;
+	uint32_t threshold = 2u * (uint16_t)LMGetKeyThresh(), found = 0;
+	void *string;
+
+	if (s->selector == NULL && UCTypeSelectCreateSelector(NULL, 0, 0, &s->selector) != 0)
+		return;
+	if (threshold > TYPE_SELECT_MAX_TICKS)
+		threshold = TYPE_SELECT_MAX_TICKS;
+	if (s->key_clock - s->key_when >= threshold)
+		reset_type_select(s);
+	s->key_when = s->key_clock;
+	string = CFStringCreateWithPascalString(NULL, text, MAC_ROMAN);
+	if (string == NULL)
+		return;
+	/* the pause is judged above, in ticks, so the object is given one time for every key */
+	if (UCTypeSelectAddKeyToSelector(s->selector, string, 1.0, &update) == 0 && update && s->count > 0
+		&& UCTypeSelectFindItem(s->selector, (uint32_t)s->count, s, NULL, (void *)entry_string, &found) == 0)
+		select_entry(s, (int)found);
+	CFRelease(string);
+}
+
+/* The keyboard of a save dialog goes from the name field to the list and back */
+static void give_keys_to_list(struct sfdlg *s, int list)
+{
+	if (!s->rq->put || s->list_keys == list)
+		return;
+	s->list_keys = list;
+	reset_type_select(s);
+	DrawDialog(s->dialog);
+}
+
+/* A key in a Standard File dialog. Returns 1 when the package takes it, with the item it stands for; else ModalDialog has it */
+static uint8_t sf_key(struct sfdlg *s, const uint8_t *ev, int what, int16_t *item)
+{
+	int key = (int)(classic_get32(ev + EV_MESSAGE) & 0xFF);
+	int command = (classic_get16(ev + EV_MODIFIERS) & CMD_KEY) != 0;
+
+	/* Tab moves the keyboard to the next target (Inside Macintosh: Files, Standard File Package, the keyboard equivalents) */
+	if (key == KEY_TAB && s->rq->put && s->it_name != 0) {
+		give_keys_to_list(s, !s->list_keys);
+		if (!s->list_keys)
+			SelectDialogItemText(s->dialog, (int16_t)s->it_name, 0, 255);
+		*item = HOOK_NULL_EVENT;
+		return 1;
+	}
+	if (s->rq->put && !s->list_keys)
+		return 0;
+	/* Command-Up Arrow shows the folder that has the folder shown */
+	if (key == KEY_UP && s->it_dir != 0 && command) {
+		*item = (int16_t)s->it_dir;
+		return 1;
+	}
+	if (key == KEY_UP || key == KEY_DOWN) {
+		reset_type_select(s);
+		select_entry(s, s->sel < 0 ? 0 : s->sel + (key == KEY_DOWN ? 1 : -1));
+		*item = (int16_t)s->it_list;
+		return 1;
+	}
+	if (command || key == KEY_RETURN || key == KEY_ENTER || key == KEY_ESCAPE)
+		return 0;
+	/* a character selects in the list; the hook has it first, as the item sfHookCharOffset plus the character */
+	if (what == EV_KEY_DOWN && key >= ' ' && key != KEY_DELETE) {
+		s->key_clock = classic_get32(ev + EV_WHEN);
+		*item = (int16_t)(HOOK_CHAR_OFFSET + key);
+		return 1;
+	}
+	if (!s->rq->put)
+		return 0;
+	/* the keys that edit are not the name field's while the list has the keyboard */
+	*item = HOOK_NULL_EVENT;
+	return 1;
+}
+
+/* The modal filter: the program's modal filter first, then the clicks in the list and its scroll bar, the keys, and null events for the hook
+   (sfHookNullEvent) */
 static uint8_t sf_modal_filter(void *dialog, void *event, int16_t *item)
 {
 	struct sfdlg *s = current_dialog;
@@ -700,6 +832,9 @@ static uint8_t sf_modal_filter(void *dialog, void *event, int16_t *item)
 			int row = s->top + (v - rect_at(box, 0) - 1) / ROW_H;
 			uint32_t when = classic_get32(ev + EV_WHEN);
 
+			/* a click in the list gives it the keyboard */
+			give_keys_to_list(s, 1);
+			reset_type_select(s);
 			if (row < 0 || row >= s->count)
 				return 0;
 			if (row == s->click_row && when - s->click_when <= DOUBLE_CLICK_TICKS) {
@@ -714,6 +849,12 @@ static uint8_t sf_modal_filter(void *dialog, void *event, int16_t *item)
 			select_entry(s, row);
 			*item = (int16_t)s->it_list;
 			return 1;
+		}
+		if (s->it_name != 0) {
+			memset(box, 0, sizeof box);
+			GetDialogItem(dialog, (int16_t)s->it_name, &type, &handle, box);
+			if (rect_has(box, v, h))
+				give_keys_to_list(s, 0);
 		}
 		if (s->it_dir != 0) {
 			/* a program's own dialog may have the item disabled, and ModalDialog does not answer a click in it then */
@@ -736,21 +877,8 @@ static uint8_t sf_modal_filter(void *dialog, void *event, int16_t *item)
 		}
 		return 0;
 	}
-	if ((what == EV_KEY_DOWN || what == EV_AUTO_KEY) && !s->rq->put) {
-		int key = (int)(classic_get32(ev + EV_MESSAGE) & 0xFF);
-
-		/* Command-Up Arrow shows the folder that has the folder shown (Inside Macintosh: Files, Standard File Package, the keyboard equivalents) */
-		if (key == KEY_UP && s->it_dir != 0 && (classic_get16(ev + EV_MODIFIERS) & CMD_KEY) != 0) {
-			*item = (int16_t)s->it_dir;
-			return 1;
-		}
-
-		if (key == KEY_UP || key == KEY_DOWN) {
-			select_entry(s, s->sel < 0 ? 0 : s->sel + (key == KEY_DOWN ? 1 : -1));
-			*item = (int16_t)s->it_list;
-			return 1;
-		}
-	}
+	if (what == EV_KEY_DOWN || what == EV_AUTO_KEY)
+		return sf_key(s, ev, what, item);
 	return 0;
 }
 
@@ -812,7 +940,7 @@ static int confirm_replace(struct sfdlg *s, const uint8_t *name)
 			memset(raw, 0, 4);
 			memcpy(raw + 4, items[i].box, 8);
 			raw[12] = items[i].type;
-			raw[13] = (uint8_t)padded;
+			raw[13] = (uint8_t)len;
 			memset(raw + 14, 0, (size_t)padded);
 			memcpy(raw + 14, items[i].text, (size_t)len);
 			raw += 14 + padded;
@@ -843,6 +971,10 @@ static int process_item(struct sfdlg *s, int item)
 	if (item == s->it_cancel) {
 		s->good = 0;
 		return 1;
+	}
+	if (item >= HOOK_CHAR_OFFSET && item <= HOOK_CHAR_OFFSET + 0xFF) {
+		type_select(s, (uint8_t)(item - HOOK_CHAR_OFFSET));
+		return 0;
 	}
 	/* a dialog hook returns this pseudo item to have the folder read again, as after it made a folder or a file there */
 	if (item == HOOK_REBUILD_LIST) {
@@ -926,6 +1058,15 @@ static void *make_dialog(struct sfdlg *s)
 
 	if (rq->dialog_id != 0)
 		dialog = GetNewDialog(rq->dialog_id, NULL, (void *)(intptr_t)-1);
+	if (dialog != NULL && rq->put) {
+		/* the package puts the caller's prompt and file name into the items of its dialog, whoever made the dialog (IM volume I,
+		   "The Standard File Package") */
+		s->dialog = dialog;
+		if (rq->prompt != NULL)
+			set_text(s, s->it_prompt, rq->prompt);
+		if (rq->name != NULL)
+			set_text(s, s->it_name, rq->name);
+	}
 	if (dialog == NULL) {
 		items = make_items(s, &height);
 		if (items == NULL)
@@ -1069,6 +1210,8 @@ static int run_dialog_manager(struct request *rq, uint8_t spec[FSSPEC_SIZE], uin
 	}
 out:
 	current_dialog = NULL;
+	if (s.selector != NULL)
+		UCTypeSelectReleaseSelector(&s.selector);
 	free(s.entries);
 	guest_free(rq->pb);
 	return ok;

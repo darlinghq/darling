@@ -1187,7 +1187,7 @@ static void test_carbon_names(void)
 	}
 	/* the names after these are the classic-only calls' (cfm_classic_calls.c, cfm_classic_files.c) and the default directory's (cfm_native.c); run_classic_tb.c checks
 	   that every Carbon name the first of these ask for is in the list */
-	CHECK("the list has no other name but the classic-only calls' and the default directory's and low-memory calls' (65)", CFM_TOOLBOX_CARBON_BASE_COUNT == sizeof known / sizeof known[0] + 65);
+	CHECK("the list has no other name but the classic-only calls' and the default directory's and low-memory calls' (66)", CFM_TOOLBOX_CARBON_BASE_COUNT == sizeof known / sizeof known[0] + 66);
 }
 
 int main(void)

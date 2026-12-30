@@ -35,6 +35,39 @@ extern "C" {
 /* the structures use the 68K (2-byte) alignment of the Mac OS X headers */
 #pragma options align=mac68k
 
+typedef struct OTBuffer {
+	void* fLink;
+	void* fLink2;
+	struct OTBuffer* fNext;
+	UInt8* fData;
+	ByteCount fLen;
+	void* fSave;
+	UInt8 fBand;
+	UInt8 fType;
+	UInt8 fPad1;
+	UInt8 fFlags;
+} OTBuffer;
+
+typedef struct OTBufferInfo {
+	OTBuffer* fBuffer;
+	ByteCount fOffset;
+	UInt8 fPad;
+} OTBufferInfo;
+
+#define OTInitBufferInfo(infoPtr, theBuffer) do { \
+	(infoPtr)->fBuffer = (theBuffer); \
+	(infoPtr)->fPad = (theBuffer)->fPad1; \
+	(infoPtr)->fOffset = 0; \
+} while (0)
+
+extern OTByteCount OTBufferDataSize(OTBuffer* buffer);
+extern Boolean OTReadBuffer(OTBufferInfo* buffer, void* dest, OTByteCount* len);
+extern void OTReleaseBuffer(OTBuffer* buffer);
+extern OTResult OTSetFirstClearBit(UInt8* bitMap, OTByteCount startBit, OTByteCount numBits);
+extern Boolean OTClearBit(UInt8* bitMap, OTByteCount bitNo);
+extern Boolean OTSetBit(UInt8* bitMap, OTByteCount bitNo);
+extern Boolean OTTestBit(UInt8* bitMap, OTByteCount bitNo);
+
 #define kDDPName "ddp"
 #define kATPName "atp"
 #define kADSPName "adsp"
@@ -43,49 +76,6 @@ extern "C" {
 #define kASPName "asp"
 #define kZIPName "zip"
 
-enum {
-	AF_ATALK_DDP = 0x0100,
-	AF_ATALK_DDPNBP = 0x0101,
-	AF_ATALK_NBP = 0x0102,
-	AF_ATALK_MNODE = 0x0103
-};
-
-enum {
-	kNBPMaxNameLength = 32,
-	kNBPMaxTypeLength = 32,
-	kNBPMaxZoneLength = 32,
-	kNBPSlushLength = 9,
-	kNBPMaxEntityLength = (kNBPMaxNameLength + kNBPMaxTypeLength + kNBPMaxZoneLength + 3),
-	kNBPEntityBufferSize = (kNBPMaxNameLength + kNBPMaxTypeLength + kNBPMaxZoneLength + kNBPSlushLength),
-	kNBPWildCard = 0x3D,
-	kNBPImbeddedWildCard = 0xC5,
-	kNBPDefaultZone = 0x2A,
-	kZIPMaxZoneLength = kNBPMaxZoneLength
-};
-
-typedef struct DDPAddress {
-	OTAddressType fAddressType;
-	UInt16 fNetwork;
-	UInt8 fNodeID;
-	UInt8 fSocket;
-	UInt8 fDDPType;
-	UInt8 fPad;
-} DDPAddress;
-
-typedef struct NBPAddress {
-	OTAddressType fAddressType;
-	UInt8 fNBPNameBuffer[kNBPEntityBufferSize];
-} NBPAddress;
-
-typedef struct DDPNBPAddress {
-	OTAddressType fAddressType;
-	UInt16 fNetwork;
-	UInt8 fNodeID;
-	UInt8 fSocket;
-	UInt8 fDDPType;
-	UInt8 fPad;
-	UInt8 fNBPNameBuffer[kNBPEntityBufferSize];
-} DDPNBPAddress;
 
 
 extern void OTInitDDPAddress(DDPAddress* addr, UInt16 net, UInt8 node, UInt8 socket, UInt8 type);
