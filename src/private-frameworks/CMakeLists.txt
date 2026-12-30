@@ -607,6 +607,7 @@ if (COMPONENT_gui)
 		darling_add_unit(pfw-BookFoundation BookFoundation)
 		darling_add_unit(pfw-JournalShared JournalShared)
 		add_subdirectory(AppAnalytics)
+		darling_add_unit(pfw-WeatherAnalytics WeatherAnalytics)
 		add_subdirectory(AppSubscriptions)
 		add_subdirectory(CommunicationsUI)
 
