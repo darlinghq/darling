@@ -5,6 +5,7 @@
 
 import AppIntents
 import Darwin
+import Foundation
 import SwiftUI
 import WidgetKit
 
