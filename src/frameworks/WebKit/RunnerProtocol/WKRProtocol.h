@@ -161,6 +161,8 @@ enum {
 	// transparent where the page paints nothing. Body: u32 draws background.
 	WKR_MSG_VIEW_DRAWS_BACKGROUND = WKR_MSG_BASE + 0x108,
 	// Catalyst view creation. VIEW_CREATE body plus u32 persistent and string store UUID.
+	// For a WKWebView, then: u32 count and that many strings, the URL schemes the application has
+	// handlers for.
 	// Use a separate message so older runners cannot silently use their default data store.
 	WKR_MSG_VIEW_CREATE_CATALYST = WKR_MSG_BASE + 0x109,
 
@@ -197,6 +199,21 @@ enum {
 	WKR_MSG_BACK_FORWARD_STATE = WKR_MSG_BASE + 0x227,
 
 	// --- WP-C: loading, WKWebView only (0x57520280-0x575202FF) -----------------------------
+
+	// The application's WKURLSchemeHandler objects live in the client; the runner's web view
+	// asks for them. The task ID is chosen by the runner.
+	// runner -> client. Body: u32 task ID, request (WKRLegacyCoding.h).
+	WKR_MSG_MODERN_SCHEME_START = WKR_MSG_BASE + 0x280,
+	// runner -> client: the page no longer wants the task. Body: u32 task ID.
+	WKR_MSG_MODERN_SCHEME_STOP = WKR_MSG_BASE + 0x281,
+	// client -> runner. Body: u32 task ID, response (WKRLegacyCoding.h).
+	WKR_MSG_MODERN_SCHEME_RESPONSE = WKR_MSG_BASE + 0x282,
+	// client -> runner. Body: u32 task ID, blob data.
+	WKR_MSG_MODERN_SCHEME_DATA = WKR_MSG_BASE + 0x283,
+	// client -> runner. Body: u32 task ID.
+	WKR_MSG_MODERN_SCHEME_FINISH = WKR_MSG_BASE + 0x284,
+	// client -> runner. Body: u32 task ID, error (WKRLegacyCoding.h).
+	WKR_MSG_MODERN_SCHEME_FAIL = WKR_MSG_BASE + 0x285,
 
 	// --- WP-B: runner -> client (sync) delegate questions of WebView (0x57520300-0x5752037F)
 	WKR_MSG_POLICY_FIRST = WKR_MSG_BASE + 0x300,

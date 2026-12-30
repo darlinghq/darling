@@ -20,7 +20,7 @@
 #ifndef _WEBSERVICESCORE_WSMETHODINVOCATION_H_
 #define _WEBSERVICESCORE_WSMETHODINVOCATION_H_
 
-#include <CoreFoundation/CoreFoundation.h>
+#include <WebServicesCore/WSTypes.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -42,6 +42,39 @@ extern const CFStringRef kWSMethodInvocationResult;
 extern const CFStringRef kWSFaultString;
 extern const CFStringRef kWSFaultCode;
 extern const CFStringRef kWSFaultExtra;
+extern const CFStringRef kWSHTTPMessage;
+
+typedef struct OpaqueWSMethodInvocationRef* WSMethodInvocationRef;
+typedef void (*WSMethodInvocationCallBackProcPtr)(WSMethodInvocationRef invocation, void* info, CFDictionaryRef outRef);
+typedef CFStringRef (*WSMethodInvocationSerializationProcPtr)(WSMethodInvocationRef invocation, CFTypeRef obj, void* info);
+typedef CFTypeRef (*WSMethodInvocationDeserializationProcPtr)(WSMethodInvocationRef invocation, CFXMLTreeRef msgRoot,
+	CFXMLTreeRef deserializeRoot, void* info);
+
+CFTypeID WSMethodInvocationGetTypeID(void);
+WSMethodInvocationRef WSMethodInvocationCreate(CFURLRef url, CFStringRef methodName, CFStringRef
+	protocol);
+WSMethodInvocationRef WSMethodInvocationCreateFromSerialization(CFDataRef contract);
+CFDataRef WSMethodInvocationCopySerialization(WSMethodInvocationRef invocation);
+void WSMethodInvocationSetParameters(WSMethodInvocationRef invocation, CFDictionaryRef parameters,
+	CFArrayRef parameterOrder);
+CFDictionaryRef WSMethodInvocationCopyParameters(WSMethodInvocationRef invocation, CFArrayRef
+	*parameterOrder);
+void WSMethodInvocationSetProperty(WSMethodInvocationRef invocation, CFStringRef propertyName, CFTypeRef
+	propertyValue);
+CFTypeRef WSMethodInvocationCopyProperty(WSMethodInvocationRef invocation, CFStringRef propertyName);
+CFDictionaryRef WSMethodInvocationInvoke(WSMethodInvocationRef invocation);
+void WSMethodInvocationSetCallBack(WSMethodInvocationRef invocation, WSMethodInvocationCallBackProcPtr
+	clientCB, WSClientContext *context);
+void WSMethodInvocationScheduleWithRunLoop(WSMethodInvocationRef invocation, CFRunLoopRef runLoop,
+	CFStringRef runLoopMode);
+void WSMethodInvocationUnscheduleFromRunLoop(WSMethodInvocationRef invocation, CFRunLoopRef runLoop,
+	CFStringRef runLoopMode);
+Boolean WSMethodResultIsFault(CFDictionaryRef methodResult);
+void WSMethodInvocationAddSerializationOverride(WSMethodInvocationRef invocation, CFTypeID objType,
+	WSMethodInvocationSerializationProcPtr serializationProc, WSClientContext *context);
+void WSMethodInvocationAddDeserializationOverride(WSMethodInvocationRef invocation, CFStringRef
+	typeNamespace, CFStringRef typeName, WSMethodInvocationDeserializationProcPtr deserializationProc,
+	WSClientContext *context);
 
 #ifdef __cplusplus
 }

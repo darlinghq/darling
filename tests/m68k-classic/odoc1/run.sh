@@ -2,8 +2,9 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright (C) 2026 Lubos Dolezel
 # "Open documents" in a 68k program, end to end through open(1): two documents at launch, then one more while the program runs. The
-# program asks for each as a file specification (typeFSS, coerced from the event's file URL), opens it and reads it. Contract: Inside
-# Macintosh: Interapplication Communication, "Handling the Open Documents Event"; Launch Services Programming Guide.
+# program asks for each as a file specification (typeFSS, coerced from the event's file URL), opens it and reads it. It also counts
+# "open application" events: a launch with documents sends none. Contract: Inside Macintosh: Interapplication Communication, "Handling
+# the Open Documents Event"; Launch Services Programming Guide.
 #   run.sh <scratch directory>          M68K_TC_PREFIX as build.sh
 # Needs a Darling with DARLING_PPC and `darling` on PATH. Needs no window system. Prints PASS (exit 0) or FAIL.
 set -e
@@ -56,8 +57,9 @@ for i in range(min(items, 4)):
 	get, opened, text, name = struct.unpack(">hh8s32s", r[10 + 44 * i:54 + 44 * i])
 	got.append((get, opened, text, name[1:1 + name[0]]))
 want = [(0, 0, b"FIRSTDOC", b"first.txt"), (0, 0, b"SECONDDC", b"second one"), (0, 0, b"THIRDDOC", b"third")]
-if (magic, events, items, err) != (b"ODC1", 2, 3, 0) or got != want:
-	sys.exit("FAIL: odoc1: magic %r, events %d, items %d, error %d, %r" % (magic, events, items, err, got))
+oapp = struct.unpack(">h", r[186:188])[0]
+if (magic, events, items, err, oapp) != (b"ODC1", 2, 3, 0, 0) or got != want:
+	sys.exit("FAIL: odoc1: magic %r, events %d, items %d, error %d, oapp %d, %r" % (magic, events, items, err, oapp, got))
 print("PASS: odoc1")
 PY
 # the same for a PowerPC program (tests/ppc-cfm/fixture_odoc.h)
