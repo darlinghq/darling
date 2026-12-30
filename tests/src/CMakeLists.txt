@@ -162,6 +162,8 @@ endforeach()
 
 # AE calls the handlers of a program through the Mixed Mode Manager's converter of procedure pointers.
 darling_guest_test(ae_handler_callable LIBRARIES CoreServices)
+# AE: a receiver that has ended, for senders with and without a reply
+darling_guest_test(ae_receiver_gone LIBRARIES CoreServices)
 darling_guest_test(coreservices_ae_dont_execute LIBRARIES CoreServices)
 
 # The Resource Manager: the resource bit of the handles it keeps.
@@ -627,7 +629,13 @@ set(pending_submodule_tests
 	appkit_layer_inherits_contents_scale
 	appkit_image_cgimage_scale
 	quartzcore_contents_scale
-	libnetwork_data_transfer_report_all_paths)
+	libnetwork_data_transfer_report_all_paths
+	appkit_event_loop_raise
+	appkit_process_commands_handlers
+	appkit_front_process_raise
+	appkit_wayland_queued_raise
+	appkit_workspace_front_from_threads
+	cg_display_stream_420)
 
 # AppKit, Foundation, CoreFoundation, system call, darlingserver and libxpc guest tests from those submodules. The third
 # field lists frameworks; a DISPLAY test is skipped without an X11 or Wayland display.
@@ -1108,7 +1116,13 @@ foreach (entry IN ITEMS
 		"appkit_image_cgimage_scale|cocotron/tests/appkit-image-cgimage-scale.m|AppKit,CoreGraphics|"
 		"quartzcore_contents_scale|cocotron/tests/quartzcore-contents-scale.m|QuartzCore,CoreGraphics|"
 		"xnu_proc_info_memory_diskio|xnu/darling/tests/proc-info-memory-diskio.c||"
-		"libnetwork_data_transfer_report_all_paths|libnetwork/tests/nw_data_transfer_report_all_paths.c|Network|")
+		"libnetwork_data_transfer_report_all_paths|libnetwork/tests/nw_data_transfer_report_all_paths.c|Network|"
+		"appkit_event_loop_raise|cocotron/tests/appkit-event-loop-raise.m|AppKit|DISPLAY"
+		"appkit_process_commands_handlers|cocotron/tests/appkit-process-commands-handlers.m|AppKit|DISPLAY"
+		"appkit_front_process_raise|cocotron/tests/appkit-front-process-raise.m|AppKit|DISPLAY"
+		"appkit_wayland_queued_raise|cocotron/tests/appkit-wayland-queued-raise.m|AppKit,CoreGraphics|DISPLAY"
+		"appkit_workspace_front_from_threads|cocotron/tests/appkit-workspace-front-from-threads.m|AppKit,ApplicationServices|DISPLAY"
+		"cg_display_stream_420|cocotron/tests/cg-display-stream-420.m|Cocoa,CoreGraphics,IOSurface|DISPLAY")
 	string(REPLACE "|" ";" entry "${entry};")
 	list(GET entry 0 name)
 	list(GET entry 1 source)
@@ -1171,7 +1185,8 @@ list(GET DARLING_TEST_RUNNER 0 launcher)
 foreach (entry IN ITEMS
 		"coregraphics_portal_displays|coregraphics-portal-displays.m|CoreGraphics,IOSurface|both,main,other,scaled,nopos"
 		"cg_display_stream_frame_time|cg-display-stream-frame-time.m|CoreGraphics,IOSurface|rate"
-		"cg_portal_capture_allowed|cg-portal-capture-allowed.m|Cocoa,CoreGraphics,IOSurface|main")
+		"cg_portal_capture_allowed|cg-portal-capture-allowed.m|Cocoa,CoreGraphics,IOSurface|main"
+		"cg_portal_window_pictures|cg-portal-window-pictures.m|Cocoa,CoreGraphics|both,main,other,scaled")
 	string(REPLACE "|" ";" entry "${entry}")
 	list(GET entry 0 name)
 	list(GET entry 1 source)
@@ -1179,6 +1194,10 @@ foreach (entry IN ITEMS
 	list(GET entry 3 cases)
 	string(REPLACE "," ";" frameworks "${frameworks}")
 	string(REPLACE "," ";" cases "${cases}")
+	# The test of a submodule change that the pin does not have yet
+	if (NOT EXISTS "${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/${source}")
+		continue()
+	endif()
 	foreach (arch IN ITEMS x86_64 i386)
 		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
 			continue()

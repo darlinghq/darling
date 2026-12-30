@@ -63,6 +63,17 @@ int main(void)
 				[NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.001 * (i % 8)]];
 				if (atomic_load(&done) < calls)
 					continue;
+				// A start can take longer to give its first frame than the wait above. Every fourth update waits for one, so
+				// that the updates that follow come while frames are being made.
+				if (calls % 4 == 0) {
+					int before = atomic_load(&frames);
+					NSDate *frameEnd = [NSDate dateWithTimeIntervalSinceNow:1];
+					while (atomic_load(&frames) == before && frameEnd.timeIntervalSinceNow > 0) {
+						window.backgroundColor = NSColor.greenColor;
+						[window display];
+						[NSRunLoop.currentRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.002]];
+					}
+				}
 				if (atomic_load(&failed) > 0 && calls == 1) {
 					puts("SKIP: no capture here");
 					return 77;
