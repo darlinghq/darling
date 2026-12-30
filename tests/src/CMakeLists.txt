@@ -42,6 +42,7 @@ function(darling_guest_test name)
 	endforeach()
 endfunction()
 
+darling_guest_test(contacts_change_history ARCHS x86_64 LIBRARIES Foundation Contacts)
 # LaunchServices: the types of disk images (DiskImageMounter.app must be installed, it declares them)
 if (COMPONENT_gui)
 	darling_guest_test(disk_image_type_tags LIBRARIES CoreServices CoreFoundation)
@@ -3001,7 +3002,6 @@ if (TARGET ContactsUI_iOSSupport)
 	darling_guest_test(contactsui_catalyst_names ARCHS x86_64)
 endif()
 
-darling_guest_test(contacts_change_history ARCHS x86_64 LIBRARIES Foundation Contacts)
 # The Mac Catalyst AVKit is 64-bit only
 if (TARGET AVKit_iOSSupport)
 	darling_guest_test(avkit_catalyst_route_picker ARCHS x86_64)
