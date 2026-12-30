@@ -111,6 +111,12 @@ if case == "menu":
             if white < len(area) // 2 or black == 0:
                 bad.append("while the menu File was held: %d of %d pixels of its place are white and %d black (the menu is not on top of the window)"
                            % (white, len(area), black))
+            # the triangle of the fifth item, Sub, which has a submenu: left of the menu's outline, taller at its left side
+            right = next((x for x in range(25, 400) if lum(85, x) < 150), 0)
+            columns = [sum(1 for y in range(85, 99) if lum(y, x) < 150) for x in range(right - 16, right - 2)]
+            drawn = [n for n in columns if n]
+            if len(drawn) < 4 or drawn != sorted(drawn, reverse=True) or drawn[0] < drawn[-1] + 4:
+                bad.append("no submenu triangle in the row of the item Sub: black pixels per column %s" % columns)
 if bad:
     print("FAIL: cscreen4")
     for line in bad[:30]:

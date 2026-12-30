@@ -39,6 +39,17 @@ main:
 	.word _AppendMenu
 	clr.w -(sp)
 	.word _InsertMenu
+	| the submenu 100 of the item Sub (Macintosh Toolbox Essentials, Menu Manager: InsertMenu(menu, -1))
+	clr.l -(sp)
+	move.w #100,-(sp)
+	pea title_file(pc)
+	.word _NewMenu
+	move.l (sp),a2
+	move.l a2,-(sp)
+	pea items_sub(pc)
+	.word _AppendMenu
+	move.w #-1,-(sp)
+	.word _InsertMenu
 	.word _DrawMenuBar
 
 	| NewWindow(NIL, (0, 0, 342, 512), "", TRUE, plainDBox, -1, FALSE, 0)
@@ -194,8 +205,11 @@ clear_pb:
 title_file:	.byte 4
 	.ascii "File"
 	.even
-items_file:	.byte 22
-	.ascii "Open;Close;Save;Quit/Q"
+items_file:	.byte 30
+	.ascii "Open;Close;Save;Quit/Q;Sub/\033!d"
+	.even
+items_sub:	.byte 3
+	.ascii "One"
 	.even
 title_none:	.byte 0
 	.even

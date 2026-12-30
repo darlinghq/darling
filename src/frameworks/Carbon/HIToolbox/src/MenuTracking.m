@@ -874,6 +874,11 @@ static void drawClassicMenu(struct MenuWindow* win, MenuRef menu, const struct M
 			drawInkText(ctx, key, w - (info.submenu ? 30 : 8), mid, keyInk, 1, true);
 			CFRelease(key);
 		}
+		// An item with a submenu has a triangle pointing right (Macintosh Toolbox Essentials, Menu Manager, "Hierarchical
+		// Menus"). GUESS: 6 pixels wide, 11 high, 8 from the outline
+		if (info.submenu)
+			for (int column = 0; column < 6; column++)
+				fillInk(ctx, CGRectMake(w - 15 + column, floor(mid) - 5 + column, 1, 11 - 2 * column), textInk);
 		if (disabled)
 			dimRect(win, itemRect, background.red, background.green, background.blue);
 	}
