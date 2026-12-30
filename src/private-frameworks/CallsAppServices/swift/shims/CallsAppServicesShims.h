@@ -4,6 +4,7 @@
 #ifndef CALLSAPPSERVICES_SHIMS_H
 #define CALLSAPPSERVICES_SHIMS_H
 
+#import <Contacts/Contacts.h>
 #import <Foundation/Foundation.h>
 
 /* Types that the signatures of CallsAppServices and CallsAppUI name. Only their names are used here. */
@@ -12,10 +13,6 @@
 @interface TUCallProviderManager : NSObject
 @end
 @interface TUConversationManager : NSObject
-@end
-@interface CNContact : NSObject
-@end
-@interface CNContactStore : NSObject
 @end
 
 #endif
