@@ -21,10 +21,14 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-/* GUESS: symbol kind (data vs function), 64-bit width, and value of
-   TimeSyncSystemDomainClockIdentifier are not publicly documented; exported as a
-   64-bit data symbol so callers linking the constant bind cleanly. */
-const uint64_t TimeSyncSystemDomainClockIdentifier = 0;
+/* A function on macOS 26.7.3 (it lies in the code of the framework), not a
+   constant. GUESS: it takes nothing and returns a 64-bit identifier; there is no
+   clock here, so it returns 0. */
+uint64_t TimeSyncSystemDomainClockIdentifier(void)
+{
+	fprintf(stderr, "TimeSync: TimeSyncSystemDomainClockIdentifier: there is no clock, returning 0\n");
+	return 0;
+}
 
 #define TIMESYNC_FAIL_LOUD(name) \
 	void name(void) { \

@@ -82,12 +82,13 @@ int main(void) {
         fprintf(stderr, "dlopen TimeSync failed: %s\n", dlerror());
         return 1;
     }
-    const uint64_t *id = (const uint64_t *)dlsym(h, "TimeSyncSystemDomainClockIdentifier");
-    if (!id) {
+    uint64_t (*identifier)(void) = (uint64_t (*)(void))dlsym(h, "TimeSyncSystemDomainClockIdentifier");
+    if (!identifier) {
         fprintf(stderr, "missing TimeSyncSystemDomainClockIdentifier\n");
         return 2;
     }
-    (void)*id;
+    if (identifier() != 0)
+        return 6;
     size_t n = sizeof(kFuncs) / sizeof(kFuncs[0]);
     for (size_t i = 0; i < n; ++i) {
         if (!dlsym(h, kFuncs[i])) {
@@ -97,6 +98,6 @@ int main(void) {
     }
     if (expect_fail_loud(h, "TimeSyncAddgPTPServices") != 0) return 4;
     if (expect_fail_loud(h, "TimeSyncClockCreateWithClockIdentifer") != 0) return 5;
-    printf("PASS timesync_gptp_placeholders (%zu funcs + 1 data)\n", n);
+    printf("PASS timesync_gptp_placeholders (%zu funcs + the clock identifier)\n", n);
     return 0;
 }
