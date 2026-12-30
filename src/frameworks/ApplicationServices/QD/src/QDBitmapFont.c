@@ -31,8 +31,9 @@ enum {
 static inline int be16(const uint8_t *p) { return (int16_t) ((p[0] << 8) | p[1]); }
 
 // The resource of a size and style of a family, or NULL
-static Handle find_resource(short family, short size, Style face)
+static Handle find_resource(short family, short size, Style face, Boolean *styled)
 {
+	*styled = false;
 	Handle fond = GetResource(kFOND, family);
 	if (fond && GetHandleSize(fond) == 0)
 		LoadResource(fond);
@@ -62,8 +63,10 @@ static Handle find_resource(short family, short size, Style face)
 			}
 		}
 		HSetState(fond, state);
-		if (exact || plain)
+		if (exact || plain) {
+			*styled = exact != NULL;
 			return exact ? exact : plain;
+		}
 	}
 	if (family < 0 || family > 255)
 		return NULL;
@@ -91,7 +94,8 @@ Boolean QDBitmapFontOpen(short family, short size, Style face, struct QDBitmapFo
 		size = 12;
 	if (QDOutlineChosenFor(family))
 		return false;
-	Handle h = find_resource(family, size, face);
+	Boolean styled;
+	Handle h = find_resource(family, size, face, &styled);
 	if (!h)
 		return false;
 	if (GetHandleSize(h) == 0)
@@ -126,12 +130,32 @@ Boolean QDBitmapFontOpen(short family, short size, Style face, struct QDBitmapFo
 	f->strike = d + kHeaderSize;
 	f->locTable = d + kHeaderSize + strike;
 	f->owTable = d + owOffset;
+	// The screen's style amounts (Inside Macintosh volume I, "The Font Manager", the font characterization table): bold, outline and
+	// extend widen a character by a pixel, shadow by two, and condense narrows it by one. Shadow is the thicker outline.
+	f->synth = styled ? 0 : (face & (bold | italic | underline | outline | shadow | condense | extend));
+	f->extra = ((f->synth & bold) != 0) + ((f->synth & shadow) ? 2 : (f->synth & outline) != 0) + ((f->synth & extend) != 0)
+			- ((f->synth & condense) != 0);
+	f->widMax = (short) (f->widMax + f->extra);
 	return true;
 }
 
 void QDBitmapFontClose(struct QDBitmapFont *f)
 {
 	HSetState(f->handle, f->state);
+}
+
+// How far an italic row is skewed: half a pixel per row from the base line (the italic factor 8, read as sixteenths)
+// GUESS QD1 (../GUESS.tsv): the unit of the factor and the rounding of half pixels are our choice
+static int slant(const struct QDBitmapFont *f, int row)
+{
+	int above = f->ascent - 1 - row;
+	return above >= 0 ? above / 2 : -((1 - above) / 2);
+}
+
+// The border of outline and shadow: the table's shadow factor, 0 for neither
+static int thickness(const struct QDBitmapFont *f)
+{
+	return (f->synth & shadow) ? 2 : (f->synth & outline) ? 1 : 0;
 }
 
 void QDBitmapFontGlyph(const struct QDBitmapFont *f, unsigned char c, struct QDBitmapGlyph *g)
@@ -146,16 +170,78 @@ void QDBitmapFontGlyph(const struct QDBitmapFont *f, unsigned char c, struct QDB
 	g->advance = ow == 0xFFFF ? 0 : ow & 0xFF;
 	g->offset = ow == 0xFFFF ? 0 : (ow >> 8) + f->kernMax;
 	g->strikeLeft = left;
-	g->width = right > left && right <= f->rowWords * 16 ? right - left : 0;
+	g->strikeWidth = right > left && right <= f->rowWords * 16 ? right - left : 0;
+	g->width = g->strikeWidth;
+	if (f->synth && ow != 0xFFFF) {
+		g->advance = g->advance + f->extra > 0 ? g->advance + f->extra : 0;
+		if (g->width > 0) {
+			if (f->synth & bold)
+				g->width += 1;
+			if (f->synth & italic) {
+				g->offset += slant(f, f->fRectHeight - 1);
+				g->width += slant(f, 0) - slant(f, f->fRectHeight - 1);
+			}
+			if (thickness(f))
+				g->width += thickness(f) + 1;
+		}
+	}
 }
 
-Boolean QDBitmapGlyphBit(const struct QDBitmapFont *f, const struct QDBitmapGlyph *g, int column, int row)
+static Boolean strike_bit(const struct QDBitmapFont *f, const struct QDBitmapGlyph *g, int column, int row)
 {
-	if (column < 0 || column >= g->width || row < 0 || row >= f->fRectHeight)
+	if (column < 0 || column >= g->strikeWidth || row < 0 || row >= f->fRectHeight)
 		return false;
 	int bit = g->strikeLeft + column;
 	const uint8_t *r = f->strike + ((long) row * f->rowWords + (bit >> 4)) * 2;
 	return (((r[0] << 8) | r[1]) >> (15 - (bit & 15))) & 1;
+}
+
+// The glyph made bold (each bit repeated one bit to the right) and italic (the rows above the base line skewed right, those below
+// left), with column 0 the left edge of the slanted image
+static Boolean slanted_bit(const struct QDBitmapFont *f, const struct QDBitmapGlyph *g, int column, int row)
+{
+	if (row < 0 || row >= f->fRectHeight)
+		return false;
+	if (f->synth & italic)
+		column -= slant(f, row) - slant(f, f->fRectHeight - 1);
+	return strike_bit(f, g, column, row) || ((f->synth & bold) && strike_bit(f, g, column - 1, row));
+}
+
+// The same, hollow with a border for outline and shadow: the border is one pixel, thickened below and to the right for shadow
+// GUESS QD2 (../GUESS.tsv): the place of the hollow glyph and its border within the character is our choice
+static Boolean styled_bit(const struct QDBitmapFont *f, const struct QDBitmapGlyph *g, int column, int row)
+{
+	int reach = thickness(f);
+	if (!reach)
+		return slanted_bit(f, g, column, row);
+	column -= 1;  // the border to the left of the glyph
+	if (slanted_bit(f, g, column, row))
+		return false;
+	for (int dy = -1; dy <= reach; dy++)
+		for (int dx = -1; dx <= reach; dx++)
+			if (slanted_bit(f, g, column - dx, row - dy))
+				return true;
+	return false;
+}
+
+// row counts from the top of the font rectangle and may lie outside it: a border or an underline reaches beyond the strike
+Boolean QDBitmapGlyphBit(const struct QDBitmapFont *f, const struct QDBitmapGlyph *g, int column, int row)
+{
+	if (styled_bit(f, g, column, row))
+		return true;
+	// The underline runs below the base line across the character's width, but not through the pixel on either side of a
+	// descending part (Inside Macintosh volume I, "QuickDraw", the character styles)
+	if ((f->synth & underline) && row == f->ascent + 1 && column + g->offset >= 0 && column + g->offset < g->advance)
+		return !styled_bit(f, g, column - 1, row) && !styled_bit(f, g, column + 1, row);
+	return false;
+}
+
+void QDBitmapFontRows(const struct QDBitmapFont *f, int *top, int *bottom)
+{
+	*top = -f->ascent - (thickness(f) ? 1 : 0);
+	*bottom = f->descent + thickness(f);
+	if ((f->synth & underline) && *bottom < 2)
+		*bottom = 2;
 }
 
 short QDBitmapFontWidth(const struct QDBitmapFont *f, const unsigned char *text, short count)
