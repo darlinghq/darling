@@ -52,7 +52,7 @@ private func writeTempPNG(width: Int, height: Int) -> URL? {
     CGContextFillRect(ctx, CGRect(x: 0, y: 0, width: width, height: height))
     guard let cg = CGBitmapContextCreateImage(ctx)?.takeRetainedValue(),
           let img = UIImage(cgImage: cg, scale: 1.0, orientation: .up),
-          let data = UIImagePNGRepresentation(img) else {
+          let data = img.pngData() else {
         return nil
     }
     let url = URL(fileURLWithPath: "/tmp/uikit_reader_test_\(getpid()).png")

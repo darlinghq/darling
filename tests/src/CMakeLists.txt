@@ -6768,7 +6768,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND TARGET UIKitCore AND TARGET
 		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/uikit_swift_additions.swift"
 		MODULES Foundation CoreGraphics QuartzCore Symbols DeveloperToolsSupport ObjectiveC Darwin
 		SUBDIR_MODULES iOSSupport/UIKit
-		FLAGS -Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols
+		FLAGS -parse-as-library -Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols
 			-F "${DARLING_SWIFT_SDK}/System/iOSSupport/System/Library/Frameworks"
 			-Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap)
 	set(reexports)
@@ -6790,7 +6790,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND TARGET UIKitCore AND TARGET
 		set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
 			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"${reexports}")
 		add_dependencies(${target} UIKit UIKitCore swiftFoundation swiftCoreGraphics swiftQuartzCore swiftSymbols swiftDeveloperToolsSupport swiftObjectiveC swiftDarwin)
-		target_link_libraries(${target} UIKit UIKitCore Foundation CoreGraphics QuartzCore Symbols DeveloperToolsSupport objc
+		target_link_libraries(${target} UIKit UIKitCore Foundation CoreGraphics QuartzCore objc
 			"${swift_dir}/libswiftCore.dylib" "${swift_dir}/libswift_Concurrency.dylib" swiftFoundation swiftCoreGraphics swiftQuartzCore swiftSymbols swiftDeveloperToolsSupport swiftObjectiveC swiftDarwin)
 		add_test(NAME ${target} COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/with-display.sh ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
