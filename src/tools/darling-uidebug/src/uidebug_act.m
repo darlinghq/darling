@@ -20,7 +20,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 // The commands that act on the UI: click (public NSEvent path), perform (-performClick:) and sendaction (-sendAction:to:from:).
 #import "uidebug.h"
 
-// Top-most visible window whose frame contains the screen point, or nil.
+// Top-most visible window whose frame contains the screen point, or nil; Example: for w in orderedWindows: if w.visible and w.frame.contains(p): return w
 static NSWindow *UIDWindowAtPoint(NSPoint screenPoint) {
     for (NSWindow *window in UIDOrderedWindows()) {
         if ([window isVisible] && NSPointInRect(screenPoint, [window frame])) return window;
@@ -28,7 +28,7 @@ static NSWindow *UIDWindowAtPoint(NSPoint screenPoint) {
     return nil;
 }
 
-// Deepest view under a screen point inside a window.
+// Deepest view under a screen point inside a window; Example: window.contentView.superview.hitTest(screenToWindow(window, p))
 static NSView *UIDHitInWindow(NSWindow *window, NSPoint screenPoint) {
     NSPoint p = UIDScreenToWindow(window, screenPoint);
     NSView *content = [window contentView];
@@ -36,7 +36,7 @@ static NSView *UIDHitInWindow(NSWindow *window, NSPoint screenPoint) {
     return top ? [top hitTest: p] : [content hitTest: p];
 }
 
-// Parses "<x> <y>" or "<viewid>" into a screen point; for a view id it also returns the target view.
+// Parses "<x> <y>" or "<viewid>" into a screen point; for a view id it also returns the target view; Example: if words.len == 2: p = point(parseFloat(words[0]), parseFloat(words[1])) else: target = findViewByID(words[0])
 static BOOL UIDParseTarget(UIDArgs *args, NSPoint *point, NSView **target, NSString **err) {
     NSUInteger n = [args->positional count];
     if (n == 2) {
@@ -59,6 +59,7 @@ static BOOL UIDParseTarget(UIDArgs *args, NSPoint *point, NSView **target, NSStr
     return NO;
 }
 
+// The click command: delivers a click at a point or on a view by id; Example: let v = hitInWindow(w, p); v.performClick()
 NSString *UIDCmdClick(UIDArgs *args, NSString **err) {
     if (!UIDRequireApp(err)) return nil;
     NSPoint point = NSZeroPoint;
@@ -93,7 +94,7 @@ NSString *UIDCmdClick(UIDArgs *args, NSString **err) {
     return out;
 }
 
-// Resolves a single view id argument to a control.
+// Resolves a single view id argument to a control; Example: let v = findViewByID(args[0]); if v is NSControl: return v
 static NSControl *UIDControlArg(UIDArgs *args, NSString **err) {
     if ([args->positional count] != 1) {
         if (err) *err = @"usage: <viewid>";
@@ -108,6 +109,7 @@ static NSControl *UIDControlArg(UIDArgs *args, NSString **err) {
     return (NSControl *) view;
 }
 
+// The perform command: sends -performClick: to a button; Example: button.performClick(nil)
 NSString *UIDCmdPerform(UIDArgs *args, NSString **err) {
     if (!UIDRequireApp(err)) return nil;
     NSControl *control = UIDControlArg(args, err);
@@ -125,6 +127,7 @@ NSString *UIDCmdPerform(UIDArgs *args, NSString **err) {
             [control action] ? NSStringFromSelector([control action]) : @"nil"];
 }
 
+// The sendaction command: sends an action selector to a target on behalf of a control; Example: control.sendAction(sel, to = target)
 NSString *UIDCmdSendAction(UIDArgs *args, NSString **err) {
     if (!UIDRequireApp(err)) return nil;
     NSControl *control = UIDControlArg(args, err);

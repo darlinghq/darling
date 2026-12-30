@@ -27,6 +27,21 @@ main:
 	bsr install
 	move.l #0x71756974,d3		| 'quit'
 	bsr install
+| Two seconds of start-up work that looks at the mouse before the first event call: the launch's Apple event has arrived by then, and
+| no handler may have run.
+	subq.l #4,sp
+	.word _TickCount
+	move.l (sp)+,d5
+	add.l #120,d5
+busy:
+	subq.l #2,sp
+	.word _Button
+	addq.l #2,sp
+	subq.l #4,sp
+	.word _TickCount
+	cmp.l (sp)+,d5
+	bhi busy
+	move.w G_RECORD + R_CALLS(a5),G_RECORD + R_EARLY(a5)
 
 	moveq #100,d4
 wait:

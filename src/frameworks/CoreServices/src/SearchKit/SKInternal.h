@@ -35,6 +35,7 @@ typedef struct {
 	CFIndex *frequencies;
 	CFIndex termCount;
 	CFIndex length;	// the number of terms in the text, repeated ones included
+	Boolean addPending;	// added or replaced since the last flush
 } SKIndexEntry;
 
 struct __SKIndex {

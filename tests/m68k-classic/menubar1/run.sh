@@ -47,16 +47,9 @@ if [ -s "$WORK/MBAR1.out" ]; then
 	sleep 3
 	# the menu bar's window: the one of the program, 22 points high, with its top left on the host display (X11), or the layer surface (Wayland)
 	if [ "${DARLING_APPKIT_BACKEND:-}" = wayland ]; then
-		# a layer-shell surface along the top of the output, which keeps 22 points free: no toplevel in sway's tree, the workspace is
-		# 22 points lower
-		origin=$(swaymsg -t get_tree 2> /dev/null | python3 -I -c '
-import json, sys
-def walk(n):
-    if n.get("type") == "workspace" and n["rect"]["y"] == 22:
-        print(n["rect"]["x"], 0); sys.exit()
-    for k in ("nodes", "floating_nodes"):
-        for c in n.get(k, []): walk(c)
-walk(json.load(sys.stdin))')
+		# a layer-shell surface, which sway's tree does not list. The program's screen is pinned to 512x342, a part in the middle of
+		# the output, and the bar lies along the top of that part
+		origin="$(((OW - 512) / 2)) $(((OH - 342) / 2))"
 		send() { echo "$*" >&"${WLINPUT[1]}"; read -r -t 5 ack <&"${WLINPUT[0]}"; }
 		move() { send move $((OX + $2)) $((OY + $1)); }
 		press() { send down; }

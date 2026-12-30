@@ -7,6 +7,7 @@
 #ifndef __LP64__
 
 #include <QD/QD.h>
+#include <CoreGraphics/CGSCursor.h>
 #include <CarbonCore/MacRecordHeap.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -16,7 +17,6 @@ typedef Pattern QDPattern;
 #pragma pack(pop)
 
 struct QDRegionRecording;
-struct QDPolyRecording;
 
 // The PixPat record of QD.h, under the names of this framework (QDPixPat.c)
 typedef PixPat QDPixPatRec;
@@ -87,8 +87,6 @@ struct QDPort {
 	QDPattern bkPat;
 	QDPixPatHandle penPix, bkPix, fillPix; Boolean penPixOwned, bkPixOwned; // (the pen and background ones may be the caller's handle) pixel patterns that replace the pen, background and fill bit patterns, or NULL
 	QDPattern fillPat;      // the pattern of the last FillRect or FillRgn, which the fill verb draws
-	Boolean clipIsRect;
-	Rect clipRect;          // valid when clipIsRect
 	Point globalOrigin;     // global position of the port's top-left (window ports)
 
 	// More graphics state (QDPortState.c).
@@ -106,7 +104,11 @@ struct QDPort {
 	size_t flushShadowLength;
 	Boolean flushShadowValid; // flushShadow is what the last flush showed; any other flush, or new pixels, take that away
 	struct QDRegionRecording *rgnDef; // the region being defined with OpenRgn, or NULL
-	struct QDPolyRecording *polyDef; // the polygon being defined with OpenPoly, or NULL (QDPolygons.c)
+	Point patternOrigin;
+	CustomXFerProcPtr customXFer;
+	UInt32 customXFerFlags, customXFerRefCon;
+	Boolean colorBitSelected;
+	Boolean picSaveFailed; // the active picture could not grow
 	GDHandle device;        // the graphics device of an offscreen world (QDDevices.c)
 	SInt8 pixelsState;      // lock (0x80) and purge (0x40) flags of the pixels (GetPixelsState)
 	PixMapHandle pixMapOverride; // the pixel map that SetPortPix gave the port, which GetPortPixMap returns, or NULL
@@ -218,17 +220,22 @@ struct QDBitmapFont {
 	unsigned short fontType;
 	short firstChar, lastChar, widMax, kernMax, fRectHeight, ascent, descent, leading, rowWords;
 	const uint8_t *strike, *locTable, *owTable;
+	Style synth;     // the styles that QuickDraw makes from the strike, which the font has no resource for
+	short extra;     // how much wider those styles make each character
 };
 struct QDBitmapGlyph {
 	int advance;     // the width the pen moves by
 	int offset;      // the distance of the image from the origin (offset plus kernMax)
 	int strikeLeft;  // the bit of the strike where the image starts
 	int width;       // the width of the image in pixels (0: none)
+	int strikeWidth; // the width of the image in the strike, before the style is made
 };
 QD_HIDDEN Boolean QDBitmapFontOpen(short family, short size, Style face, struct QDBitmapFont *f);
 QD_HIDDEN void QDBitmapFontClose(struct QDBitmapFont *f);
 QD_HIDDEN void QDBitmapFontGlyph(const struct QDBitmapFont *f, unsigned char c, struct QDBitmapGlyph *g);
 QD_HIDDEN Boolean QDBitmapGlyphBit(const struct QDBitmapFont *f, const struct QDBitmapGlyph *g, int column, int row);
+// The rows a character can cover, relative to the base line: from *top up to but not including *bottom
+QD_HIDDEN void QDBitmapFontRows(const struct QDBitmapFont *f, int *top, int *bottom);
 QD_HIDDEN short QDBitmapFontWidth(const struct QDBitmapFont *f, const unsigned char *text, short count);
 // Whether the port is a color port (CGrafPort): a GrafPort made by OpenPort or NewWindow is not.
 QD_HIDDEN Boolean QDPortIsColor(const struct QDPort *port);
@@ -351,6 +358,16 @@ Boolean _QDWindowPortsComposeOnScreen(void);
 // from all of them (QDDrawing.c; the Window Manager calls it)
 void _QDWindowPortsShownChanged(void);
 OSStatus QDBeginCGContextIn(CGrafPtr inPort, CGContextRef *outContext, const Rect *area);
+QD_HIDDEN OSStatus QDSelectCursor(CGSCursorRef cursor, CGImageRef image, Point hotSpot);
+QD_HIDDEN CGImageRef QDCreateCursorImage(const Cursor *cursor);
+QD_HIDDEN RGBColor QDReadPixMapColor(const PixMap *pixMap, unsigned x, unsigned y);
+QD_HIDDEN void QDWritePixMapColor(PixMap *pixMap, unsigned x, unsigned y, RGBColor color);
+QD_HIDDEN Boolean QDColorMatchingActive(void);
+QD_HIDDEN RGBColor QDMatchRGBColor(RGBColor color);
+QD_HIDDEN void QDMatchPictureComment(short kind, unsigned size, const void *bytes);
+
+QD_HIDDEN OSStatus QDUnionRegionForPort(RgnHandle first, RgnHandle second, RgnHandle result);
+
 // For QuickDraw drawing into a port while a context of QDBeginCGContext() is open on it (before and after)
 void QDSynchronizeCGContexts(CGrafPtr port);
 void QDWindowPortsTakeScreenWrites(const char *screen, const char *before, size_t screenRowBytes, size_t depth, int left, int top, int right, int bottom);

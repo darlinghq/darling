@@ -3,6 +3,7 @@
 #include "cfm_appheap.h"
 #include "cfm_fragments.h"
 
+#include <stdlib.h>
 #include <string.h>
 
 #include "cfm_file.h"
@@ -18,6 +19,41 @@ static int failed;
 int cfm_main_failed(void)
 {
 	return failed;
+}
+
+static int16_t (*top_resource_file)(int16_t *);
+static int16_t (*next_resource_file)(int16_t, int16_t *);
+static void (*update_resource_file)(int16_t);
+
+/* A program that quits has what it added or changed in its resource files written (Inside Macintosh: Processes, ExitToShell;
+   volume I, "The Resource Manager": the files are closed, which updates them): all of the chain but the bottom one, the System
+   file. The files are updated and left open, as the process ends next. A process that ends for a failure writes nothing. An
+   atexit handler, registered before the program's fragments register their termination routines, so that it runs after them. */
+static void update_resource_files(void)
+{
+	int16_t ref = 0, next;
+
+	if (!cfm_tb_program_has_quit() || top_resource_file(&ref) != 0)
+		return;
+	for (; ref > 0; ref = next) {
+		next = 0;
+		if (next_resource_file(ref, &next) != 0 || next <= 0)
+			break;
+		update_resource_file(ref);
+	}
+}
+
+static void update_resource_files_at_exit(const struct cfm_host *host)
+{
+	static int registered;
+
+	if (registered || host->find_routine == NULL)
+		return;
+	top_resource_file = (int16_t (*)(int16_t *))host->find_routine(host->ctx, "GetTopResourceFile");
+	next_resource_file = (int16_t (*)(int16_t, int16_t *))host->find_routine(host->ctx, "GetNextResourceFile");
+	update_resource_file = (void (*)(int16_t))host->find_routine(host->ctx, "UpdateResFile");
+	if (top_resource_file != NULL && next_resource_file != NULL && update_resource_file != NULL)
+		registered = atexit(update_resource_files) == 0;
 }
 
 static int fail(FILE *err, const char *path, const char *what)
@@ -173,6 +209,9 @@ int cfm_main(int argc, char **argv, const struct cfm_host *host, FILE *err)
 	/* a regular file whose data fork is not a PEF container (a classic CODE application's is empty, bare or in MacBinary) goes to
 	   the classic back end's kind check. A PEF container, CFM-68K ones included, stays here. */
 	if (!loaded || !is_pef(&file)) {
+		/* PowerPC code that a 68k program loads is code of a classic program */
+		if (host->set_classic_program != NULL)
+			host->set_classic_program(host->ctx, 1);
 		status = classic_launch(path, loaded ? &file : NULL, host, err, &ppc);
 		if (status != CLASSIC_LAUNCH_NOT_CLASSIC) {
 			/* the classic back end ends with this status when it could not prepare the program or had to stop it */
@@ -207,6 +246,11 @@ int cfm_main(int argc, char **argv, const struct cfm_host *host, FILE *err)
 
 		if (set_resource_file != NULL)
 			set_resource_file(app_refnum != 0 ? app_refnum : -1);
+		/* the program's Apple events wait for its event loop: no handler of it runs while it is still starting up */
+		void (*queue_apple_events)(void) = (void (*)(void))host->find_routine(host->ctx, "_HIClassicQueueAppleEvents");
+
+		if (queue_apple_events != NULL)
+			queue_apple_events();
 	}
 	/* a data fork that starts with a PEF container: cfrg 0, when the application has one, still says which fragment to run */
 	if (!ppc.found && app_refnum != 0) {
@@ -220,8 +264,14 @@ int cfm_main(int argc, char **argv, const struct cfm_host *host, FILE *err)
 	}
 	/* before the imports are bound: the heap decides what the program's Memory Manager routines are */
 	set_partition(&container, host, path);
+	if (host->set_classic_program != NULL)
+		host->set_classic_program(host->ctx, !imports_carbonlib(&container));
 	if (cfm_prepare(container.data, container.length, host, &fragment, &e) != CFM_OK)
 		return fail_error(err, path, &e);
+	update_resource_files_at_exit(host);
+	/* the import libraries of the program's files are initialized before the program (their termination routines run after its) */
+	if (program_table != NULL && cfm_fragments_run_inits(program_table, 1) != CFM_FRAG_OK)
+		return fail(err, path, "the initialization routine of a library of the program failed");
 	if (!host->map(host->ctx, CFM_PAGE_SIZE, &block, &block_address))
 		return fail(err, path, "cannot map memory for the fragment initialization block");
 	base = strrchr(path, '/');
@@ -253,5 +303,6 @@ int cfm_main(int argc, char **argv, const struct cfm_host *host, FILE *err)
 		return fail(err, path, "no memory for the connection to the program");
 	if (cfm_run(&fragment, host, block_address, &result, &e) != CFM_OK)
 		return fail_error(err, path, &e);
+	cfm_tb_program_quits();
 	return (int)result;
 }

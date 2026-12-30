@@ -1679,6 +1679,11 @@ static Handle handleOf(Resources::ResourceData* resource)
 	OSErr error;
 	Handle h = resource->getHandle(error);  // the resource may be gone afterwards
 	g_lastError = error;
+	// QUIRK: a lookup that gives a handle leaves noErr in MemError() too, also when the resource had the handle already and
+	// nothing was allocated. Not documented. Evidence: black-box observation on Mac OS X 10.14.4 (tier 2), with
+	// SetResLoad(true) and SetResLoad(false). Test: tests/src/resource_manager_mem_error.c
+	if (h)
+		LMSetMemErr(noErr);
 	return h;
 }
 

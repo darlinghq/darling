@@ -85,3 +85,9 @@ IOSurfacePropertyKey IOSurfacePropertyAllocSizeKey = @"IOSurfaceAllocSize";
 // Values printed from the constants of macOS's own IOSurface; names from the public SDK headers.
 const CFStringRef kIOSurfaceContentHeadroom = CFSTR("IOSurfaceContentHeadroom");
 const CFStringRef kIOSurfaceICCProfile = CFSTR("IOSurfaceICCProfile");
+
+// Private surface property keys. GUESS: string values follow the kIOSurface* naming
+// convention and are not observed on macOS; nothing in Darling reads them yet.
+const CFStringRef kIOSurfaceEDRFactor = CFSTR("IOSurfaceEDRFactor");
+const CFStringRef kIOSurfacePlaneCompressionType = CFSTR("IOSurfacePlaneCompressionType");
+const CFStringRef kIOSurfacePreallocPages = CFSTR("IOSurfacePreallocPages");

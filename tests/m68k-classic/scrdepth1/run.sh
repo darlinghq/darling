@@ -33,11 +33,11 @@ case $CASE in
 	auto-pict2) res=pict2; want=8; line=pict2; want_w=640; want_h=480 ;;
 	auto-pict1) res=pict1; want=1; line=bw; want_w=512; want_h=342 ;;
 	set-1|set-2|set-4|set-8|set-16|set-32)
-		global=${CASE#set-}; want=$global; line=none
+		global=${CASE#set-}; want=$global; line=set
 		if [ "$global" -ge 4 ]; then want_w=640; want_h=480; else want_w=512; want_h=342; fi
 		# resources whose Automatic depth is not the one set, so that only the setting can give it
 		if [ "$global" = 1 ]; then res=ppat; else res=; fi ;;
-	app-beats-global) res=bndl; global=16; app=4; want=4; line=none; want_w=640; want_h=480 ;;
+	app-beats-global) res=bndl; global=16; app=4; want=4; line=set-app; want_w=640; want_h=480 ;;
 	app-auto) res=bndl,ppat; global=16; app=auto; want=8; line=ppat; want_w=640; want_h=480 ;;
 	size-auto-colour) res=ppat; want=8; line=ppat; want_w=640; want_h=480 ;;
 	size-auto-bw) res=; want=1; line=bw; want_w=512; want_h=342 ;;
