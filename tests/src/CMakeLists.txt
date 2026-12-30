@@ -6545,3 +6545,14 @@ if (TARGET FMIPCore AND SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND TARGET 
 		set_tests_properties(${test} PROPERTIES TIMEOUT 120)
 	endforeach()
 endif()
+
+# NAFuture of NetAppsUtilities
+if (TARGET NetAppsUtilities)
+	darling_guest_test(netapps_future ARCHS x86_64 i386 arm64)
+	foreach (arch IN ITEMS x86_64 i386 arm64)
+		if ("${arch}" IN_LIST DARLING_ARCHS)
+			add_dependencies(netapps_future_${arch} NetAppsUtilities)
+		endif()
+	endforeach()
+endif()
+
