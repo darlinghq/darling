@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Clean-room regression test for StorageKit class hierarchy, SKManager.allDisks
-// ivar export/encoding, SKMountParams NSCopying, and exported string constants.
-// CFLAGS: -framework Foundation -fno-objc-arc
+// ivar export/encoding, SKManager visibleRoles, SKMountParams NSCopying,
+// and exported string constants.
+// CFLAGS: -framework Foundation -fno-objc-arc -DDARLING=1
 #import <Foundation/Foundation.h>
 #import <objc/runtime.h>
 #include <dlfcn.h>
@@ -88,6 +89,107 @@ int main(void)
 			CHECK(disks != nil && [disks isKindOfClass:[NSMutableSet class]]);
 		}
 		[inst release];
+
+#ifdef DARLING
+		// Unmeasured on macOS: defaultVisibleRoles and visibleRoles behavior.
+		SEL rolesSel = sel_registerName("defaultVisibleRoles");
+		CHECK([mgr respondsToSelector:rolesSel]);
+		Method rolesMethod = class_getClassMethod(mgr, rolesSel);
+		CHECK(rolesMethod != NULL);
+		Class baseMgr = objc_getClass("SKBaseManager");
+		CHECK(baseMgr != Nil && class_getClassMethod(baseMgr, rolesSel) == NULL);
+		if (rolesMethod != NULL) {
+			char retType[16] = {0};
+			method_getReturnType(rolesMethod, retType, sizeof(retType));
+			CHECK(retType[0] == '@');
+			CHECK(method_getNumberOfArguments(rolesMethod) == 2);
+			IMP imp = method_getImplementation(rolesMethod);
+			Dl_info impInfo = {0};
+			int impOk = (imp != NULL && dladdr((const void *)imp, &impInfo) != 0);
+			CHECK(impOk);
+			if (impOk)
+				CHECK(impInfo.dli_fname != NULL && strstr(impInfo.dli_fname, "StorageKit.framework") != NULL);
+#ifdef __LP64__
+			Dl_info clsInfo = {0};
+			void *clsSym = handle ? dlsym(handle, "OBJC_CLASS_$_SKManager") : NULL;
+			int clsOk = (clsSym != NULL && dladdr(clsSym, &clsInfo) != 0);
+			CHECK(clsOk);
+			if (impOk && clsOk)
+				CHECK(impInfo.dli_fbase == clsInfo.dli_fbase);
+#endif
+		}
+		if ([mgr respondsToSelector:rolesSel]) {
+			id roles = [mgr performSelector:rolesSel];
+			CHECK(roles != nil && [roles isKindOfClass:[NSSet class]]);
+			if ([roles isKindOfClass:[NSSet class]]) {
+				NSSet *expected = [NSSet setWithObjects:
+					@"kSKDiskRoleLegacyMacData",
+					@"kSKDiskRoleLegacyMacSystem",
+					@"kSKDiskRoleMacData",
+					@"kSKDiskRoleMacSystem",
+					@"kSKDiskRoleNoRole",
+					@"kSKDiskRolePhysicalDisk",
+					@"kSKDiskRoleWindowsData",
+					@"kSKDiskRoleWindowsSystem",
+					nil];
+				CHECK([roles isEqualToSet:expected]);
+				CHECK([mgr performSelector:rolesSel] == roles);
+			}
+		}
+
+		SEL getVisSel = sel_registerName("visibleRoles");
+		SEL setVisSel = sel_registerName("setVisibleRoles:");
+		CHECK([mgr instancesRespondToSelector:getVisSel]);
+		CHECK([mgr instancesRespondToSelector:setVisSel]);
+		CHECK(baseMgr != Nil && ![baseMgr instancesRespondToSelector:getVisSel]);
+		CHECK(baseMgr != Nil && ![baseMgr instancesRespondToSelector:setVisSel]);
+		Method getVisM = class_getInstanceMethod(mgr, getVisSel);
+		Method setVisM = class_getInstanceMethod(mgr, setVisSel);
+		CHECK(getVisM != NULL && setVisM != NULL);
+		if (getVisM != NULL && setVisM != NULL) {
+			char gRet[16] = {0}, sRet[16] = {0}, sArg[16] = {0};
+			method_getReturnType(getVisM, gRet, sizeof(gRet));
+			method_getReturnType(setVisM, sRet, sizeof(sRet));
+			method_getArgumentType(setVisM, 2, sArg, sizeof(sArg));
+			CHECK(gRet[0] == '@' && method_getNumberOfArguments(getVisM) == 2);
+			CHECK(sRet[0] == 'v' && method_getNumberOfArguments(setVisM) == 3 && sArg[0] == '@');
+			Dl_info gInfo = {0}, sInfo = {0};
+			int gOk = dladdr((const void *)method_getImplementation(getVisM), &gInfo) != 0;
+			int sOk = dladdr((const void *)method_getImplementation(setVisM), &sInfo) != 0;
+			CHECK(gOk && gInfo.dli_fname != NULL && strstr(gInfo.dli_fname, "StorageKit.framework") != NULL);
+			CHECK(sOk && sInfo.dli_fname != NULL && strstr(sInfo.dli_fname, "StorageKit.framework") != NULL);
+		}
+		id mgrInst = [[mgr alloc] init];
+		id mgrInst2 = [[mgr alloc] init];
+		CHECK(mgrInst != nil && mgrInst2 != nil);
+		if (mgrInst != nil && mgrInst2 != nil &&
+		    [mgrInst respondsToSelector:getVisSel] && [mgrInst respondsToSelector:setVisSel]) {
+			id initial = [mgrInst performSelector:getVisSel];
+			id initial2 = [mgrInst2 performSelector:getVisSel];
+			CHECK(initial != nil && [initial isKindOfClass:[NSSet class]]);
+			CHECK(initial2 != nil && [initial2 isKindOfClass:[NSSet class]]);
+			if ([mgr respondsToSelector:rolesSel]) {
+				id defRoles = [mgr performSelector:rolesSel];
+				CHECK([initial isEqualToSet:defRoles]);
+				CHECK([initial2 isEqualToSet:defRoles]);
+			}
+			NSMutableSet *custom = [NSMutableSet setWithObject:@"kSKDiskRoleMacData"];
+			[mgrInst performSelector:setVisSel withObject:custom];
+			[custom addObject:@"kSKDiskRoleBooter"];
+			id updated = [mgrInst performSelector:getVisSel];
+			CHECK(updated != nil && [updated isKindOfClass:[NSSet class]]);
+			CHECK([updated count] == 1 && [updated containsObject:@"kSKDiskRoleMacData"]);
+			CHECK(![updated containsObject:@"kSKDiskRoleBooter"]);
+			if ([mgr respondsToSelector:rolesSel])
+				CHECK([[mgrInst2 performSelector:getVisSel] isEqualToSet:[mgr performSelector:rolesSel]]);
+			[mgrInst performSelector:setVisSel withObject:nil];
+			CHECK([mgrInst performSelector:getVisSel] == nil);
+			if ([mgr respondsToSelector:rolesSel])
+				CHECK([[mgrInst2 performSelector:getVisSel] isEqualToSet:[mgr performSelector:rolesSel]]);
+		}
+		[mgrInst2 release];
+		[mgrInst release];
+#endif
 	}
 
 	Class mp = objc_getClass("SKMountParams");

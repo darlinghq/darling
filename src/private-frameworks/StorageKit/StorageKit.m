@@ -3,6 +3,7 @@
 
 #import <DiskArbitration/DiskArbitration.h>
 #import <Foundation/Foundation.h>
+#import <objc/runtime.h>
 
 #include <darling-dmg/darling_dmg.h>
 #include <dispatch/dispatch.h>
@@ -57,11 +58,24 @@ static void reportError(NSError **error, int code)
 @implementation SKBaseManager
 @end
 
+extern NSString *const kSKDiskRoleLegacyMacData;
+extern NSString *const kSKDiskRoleLegacyMacSystem;
+extern NSString *const kSKDiskRoleMacData;
+extern NSString *const kSKDiskRoleMacSystem;
+extern NSString *const kSKDiskRoleNoRole;
+extern NSString *const kSKDiskRolePhysicalDisk;
+extern NSString *const kSKDiskRoleWindowsData;
+extern NSString *const kSKDiskRoleWindowsSystem;
+
+static char kSKManagerVisibleRolesKey;
+
 @interface SKManager : SKBaseManager {
 @public
     NSMutableSet *allDisks;
 }
+@property(copy) NSSet<NSString *> *visibleRoles;
 + (instancetype)sharedManager;
++ (NSSet<NSString *> *)defaultVisibleRoles;
 - (SKDisk *)diskForPath:(NSString *)path;
 @end
 
@@ -70,8 +84,12 @@ static void reportError(NSError **error, int code)
 - (instancetype)init
 {
     self = [super init];
-    if (self)
+    if (self) {
         allDisks = [[NSMutableSet alloc] init];
+        objc_setAssociatedObject(self, &kSKManagerVisibleRolesKey,
+                                 [[self class] defaultVisibleRoles],
+                                 OBJC_ASSOCIATION_COPY);
+    }
     return self;
 }
 
@@ -83,6 +101,40 @@ static void reportError(NSError **error, int code)
         manager = [[SKManager alloc] init];
     });
     return manager;
+}
+
+// GUESS: private class method inferred from runtime lookup; NSSet container and
+// visible role subset are unmeasured on macOS.
++ (NSSet<NSString *> *)defaultVisibleRoles
+{
+    static NSSet<NSString *> *roles;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        roles = [[NSSet alloc] initWithObjects:
+            kSKDiskRoleLegacyMacData,
+            kSKDiskRoleLegacyMacSystem,
+            kSKDiskRoleMacData,
+            kSKDiskRoleMacSystem,
+            kSKDiskRoleNoRole,
+            kSKDiskRolePhysicalDisk,
+            kSKDiskRoleWindowsData,
+            kSKDiskRoleWindowsSystem,
+            nil];
+    });
+    return roles;
+}
+
+// GUESS: private store-only property inferred from runtime lookup; default value
+// and copy semantics are unmeasured on macOS.
+- (NSSet<NSString *> *)visibleRoles
+{
+    return objc_getAssociatedObject(self, &kSKManagerVisibleRolesKey);
+}
+
+- (void)setVisibleRoles:(NSSet<NSString *> *)roles
+{
+    objc_setAssociatedObject(self, &kSKManagerVisibleRolesKey, roles,
+                             OBJC_ASSOCIATION_COPY);
 }
 
 - (SKDisk *)diskForPath:(NSString *)path
