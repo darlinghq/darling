@@ -165,6 +165,35 @@ typedef struct MIDINotification
     UInt32 messageSize;
 } MIDINotification;
 
+enum {
+    kMIDIMsgSetupChanged = 1,
+    kMIDIMsgObjectAdded = 2,
+    kMIDIMsgObjectRemoved = 3,
+    kMIDIMsgPropertyChanged = 4,
+    kMIDIMsgThruConnectionsChanged = 5,
+    kMIDIMsgSerialPortOwnerChanged = 6,
+    kMIDIMsgIOError = 7
+};
+
+typedef struct MIDIObjectAddRemoveNotification
+{
+    MIDINotificationMessageID messageID;
+    UInt32 messageSize;
+    MIDIObjectRef parent;
+    MIDIObjectType parentType;
+    MIDIObjectRef child;
+    MIDIObjectType childType;
+} MIDIObjectAddRemoveNotification;
+
+typedef struct MIDIObjectPropertyChangeNotification
+{
+    MIDINotificationMessageID messageID;
+    UInt32 messageSize;
+    MIDIObjectRef object;
+    MIDIObjectType objectType;
+    CFStringRef propertyName;
+} MIDIObjectPropertyChangeNotification;
+
 typedef void (*MIDINotifyProc)(const MIDINotification *message, void *refCon);
 #if __BLOCKS__
 typedef void (^MIDINotifyBlock)(const MIDINotification *message);
