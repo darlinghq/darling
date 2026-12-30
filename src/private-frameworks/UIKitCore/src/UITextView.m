@@ -16,6 +16,7 @@
  You should have received a copy of the GNU General Public License
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
+#import "UIInputPrivate.h"
 #import "UITextEditor.h"
 #import "UITextSupport.h"
 #import <UIKit/UITextView.h>
@@ -40,6 +41,7 @@ NSNotificationName const UITextViewTextDidChangeNotification = @"UITextViewTextD
 	__weak id<UITextInputDelegate> _inputDelegate;
 	id<UITextInputTokenizer> _tokenizer;
 	UIStandardTextCursorView *_cursor;
+	UITextInputTraits *_inputTraits;
 	NSDictionary *_markedTextStyle;
 	UITextAutocapitalizationType _autocapitalizationType;
 	UITextAutocorrectionType _autocorrectionType;

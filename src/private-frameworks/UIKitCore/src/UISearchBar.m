@@ -607,6 +607,8 @@ __attribute__((visibility("hidden")))
 
 #pragma mark - UITextInputTraits, those of the search field
 
+- (id)textInputTraits { return [_field valueForKey:@"textInputTraits"]; }
+
 - (UITextAutocapitalizationType)autocapitalizationType { return [_field autocapitalizationType]; }
 - (void)setAutocapitalizationType:(UITextAutocapitalizationType)value { [_field setAutocapitalizationType:value]; }
 - (UITextAutocorrectionType)autocorrectionType { return [_field autocorrectionType]; }
