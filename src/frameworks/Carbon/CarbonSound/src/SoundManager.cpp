@@ -1533,6 +1533,8 @@ OSErr submit(Channel* ch, const SndCommand& cmd, bool noWait, bool immediate)
 		case freqDurationCmd:
 		{
 			// A timed note uses the installed sampled voice, its MIDI pitch, and the signed duration in half-milliseconds.
+			// GUESS: a negative duration counts on above 32767 half-milliseconds, a base frequency of 0 means middle C (60),
+			// and no voice or a note outside 0..127 gives unimpErr.
 			uint32_t voice;
 			{
 				std::lock_guard<std::mutex> lock(ch->mutex);
