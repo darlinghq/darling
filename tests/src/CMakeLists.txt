@@ -129,6 +129,19 @@ if (DARLING_PPC AND TARGET Carbon_ppc)
 	set_tests_properties(resource_handle_state_ppc PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
 endif()
 
+# The Resource Manager: the Memory Manager's error after a lookup that gives a handle.
+darling_guest_test(resource_manager_mem_error ARCHS i386 LIBRARIES CoreServices)
+if (DARLING_PPC AND TARGET CoreServices_ppc)
+	darling_ppc_executable(resource_manager_mem_error
+		SOURCES resource_manager_mem_error.c
+		START_FILE crt1.10.5
+		LIBRARIES CoreServices system)
+	add_custom_target(resource_manager_mem_error_ppc_build ALL)
+	add_dependencies(resource_manager_mem_error_ppc_build resource_manager_mem_error_ppc)
+	add_test(NAME resource_manager_mem_error_ppc COMMAND ${DARLING_TEST_RUNNER} "$<TARGET_PROPERTY:resource_manager_mem_error_ppc,PPC_FILE>")
+	set_tests_properties(resource_manager_mem_error_ppc PROPERTIES TIMEOUT 240)
+endif()
+
 # LaunchServices: the accessibility ports that launchservicesd keeps
 darling_guest_test(launchservices_accessibility_ports LIBRARIES CoreServices CoreFoundation)
 
