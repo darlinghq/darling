@@ -19,6 +19,45 @@
 
 #include <Foundation/Foundation.h>
 
+@protocol PHPhotoLibraryChangeObserver;
+@protocol PHPhotoLibraryAvailabilityObserver;
+
+typedef NS_ENUM(NSInteger, PHAuthorizationStatus) {
+    PHAuthorizationStatusNotDetermined = 0,
+    PHAuthorizationStatusRestricted,
+    PHAuthorizationStatusDenied,
+    PHAuthorizationStatusAuthorized,
+    PHAuthorizationStatusLimited,
+};
+
+typedef NS_ENUM(NSInteger, PHAccessLevel) {
+    PHAccessLevelAddOnly = 1,
+    PHAccessLevelReadWrite = 2,
+};
+
+FOUNDATION_EXPORT NSErrorDomain const PHPhotosErrorDomain;
+
+enum {
+    PHPhotosErrorAccessRestricted = 3310,
+};
+
 @interface PHPhotoLibrary : NSObject
+
++ (PHPhotoLibrary *)sharedPhotoLibrary;
+
++ (PHAuthorizationStatus)authorizationStatusForAccessLevel:(PHAccessLevel)accessLevel;
++ (void)requestAuthorizationForAccessLevel:(PHAccessLevel)accessLevel handler:(void (^)(PHAuthorizationStatus status))handler;
++ (PHAuthorizationStatus)authorizationStatus;
++ (void)requestAuthorization:(void (^)(PHAuthorizationStatus status))handler;
+
+@property (readonly, atomic, nullable, strong) NSError *unavailabilityReason;
+
+- (void)registerAvailabilityObserver:(id<PHPhotoLibraryAvailabilityObserver>)observer;
+- (void)unregisterAvailabilityObserver:(id<PHPhotoLibraryAvailabilityObserver>)observer;
+- (void)registerChangeObserver:(id<PHPhotoLibraryChangeObserver>)observer;
+- (void)unregisterChangeObserver:(id<PHPhotoLibraryChangeObserver>)observer;
+
+- (void)performChanges:(dispatch_block_t)changeBlock completionHandler:(nullable void (^)(BOOL success, NSError *_Nullable error))completionHandler;
+- (BOOL)performChangesAndWait:(dispatch_block_t)changeBlock error:(NSError **)error;
 
 @end
