@@ -1379,6 +1379,79 @@ static void test_stop_between_calls(void)
 }
 
 /*
+ * A CPU can be in the middle of an instruction when it is told to stop. Whoever stops the CPUs has to wait for it: here
+ * each store takes a millisecond, in a callback that is part of running the guest.
+ */
+enum { SLOW_ROUNDS = 100 };
+
+struct slow_cpu {
+	struct darling_emu_arm64* cpu;
+	struct darling_emu_arm64_memory memory;
+	_Atomic bool storing;
+	_Atomic uint64_t stores;
+};
+
+static bool slow_write(void* context, uint64_t address, const void* data, size_t size)
+{
+	(void)address; (void)data; (void)size;
+	struct slow_cpu* run = context;
+	atomic_store(&run->storing, true);
+	nanosleep(&(struct timespec){0, 1000000}, NULL);
+	atomic_fetch_add(&run->stores, 1);
+	atomic_store(&run->storing, false);
+	return true;
+}
+
+static void* store_slowly(void* context)
+{
+	struct slow_cpu* run = context;
+	struct darling_emu_arm64_state state = {.pc = shared_address(PATCH_FUNCTION), .x = {[2] = SHARED_BASE}};
+	while (!atomic_load(&stop_done)) {
+		const struct darling_emu_arm64_exit stop = darling_emu_arm64_run(run->cpu, &state);
+		CHECK(stop.reason == DARLING_EMU_ARM64_SVC || stop.reason == DARLING_EMU_ARM64_INTERRUPTED);
+		if (stop.reason == DARLING_EMU_ARM64_SVC)
+			state.pc = shared_address(PATCH_FUNCTION);
+	}
+	return NULL;
+}
+
+static void test_stop_waits_for_running(void)
+{
+	shared_code_init();
+	atomic_store(&shared_code[PATCH_FUNCTION], 0xf9000041);     // str x1, [x2]
+	atomic_store(&shared_code[PATCH_FUNCTION + 1], 0xd4000001); // svc #0
+	struct darling_emu_arm64_process* process = darling_emu_arm64_create_process(STOP_CPUS, code_flags, 0);
+	CHECK(process);
+	static struct slow_cpu runs[STOP_CPUS];
+	pthread_t threads[STOP_CPUS];
+	atomic_store(&stop_done, false);
+	for (unsigned i = 0; i < STOP_CPUS; ++i) {
+		runs[i].memory = shared_callbacks;
+		runs[i].memory.context = &runs[i];
+		runs[i].memory.write = slow_write;
+		runs[i].cpu = darling_emu_arm64_create(process, &runs[i].memory);
+		CHECK(runs[i].cpu);
+		CHECK(pthread_create(&threads[i], NULL, store_slowly, &runs[i]) == 0);
+	}
+	for (unsigned round = 0; round < SLOW_ROUNDS; ++round) {
+		const uint64_t stores = atomic_load(&runs[round % STOP_CPUS].stores);
+		while (atomic_load(&runs[round % STOP_CPUS].stores) == stores)
+			sched_yield();
+		darling_emu_arm64_fork_prepare(process);
+		darling_emu_arm64_fork_lock(process);
+		for (unsigned i = 0; i < STOP_CPUS; ++i)
+			CHECK(!atomic_load(&runs[i].storing));
+		darling_emu_arm64_fork_finish(runs[0].cpu, false);
+	}
+	atomic_store(&stop_done, true);
+	for (unsigned i = 0; i < STOP_CPUS; ++i) {
+		CHECK(pthread_join(threads[i], NULL) == 0);
+		darling_emu_arm64_destroy(runs[i].cpu);
+	}
+	darling_emu_arm64_destroy_process(process);
+}
+
+/*
  * The persistent translation cache: translations of code mapped from a file are saved, and a later process that maps
  * the same file at the same address uses them instead of translating the code again.
  */
@@ -2931,6 +3004,7 @@ static void test_process(void)
 
 	test_cpu_churn();
 	test_concurrent_code_changes();
+	test_stop_waits_for_running();
 	test_stop_between_calls();
 	test_full_cache();
 	test_fast_svc();

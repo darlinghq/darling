@@ -384,8 +384,11 @@ static void test_copies_share_the_lock(size_t page)
 {
 	struct emu_arm64_vm vm = EMU_ARM64_VM_INITIALIZER;
 	uint64_t owner;
-	const char initial[] = "abcd";
+	char* initial = calloc(1, page);
+	CHECK(initial);
+	memcpy(initial, "abcd", 4);
 	const long start = emu_arm64_vm_map_owned(&vm, page, initial, PROT_READ | PROT_WRITE, &owner);
+	free(initial);
 	CHECK(start > 0);
 	const uintptr_t address = (uintptr_t)start;
 	char copy[5] = "";
