@@ -10,6 +10,7 @@ measured by name with public runtime functions and programs of our own on macOS 
 | Cases of `MessageStoreQuery` and their values, operator `&&` | from the imported names |
 | That `&&` gives the case `and` | guess |
 | Cases and raw values of `MessageType`, `MailboxType` and `MessageStoreProvider` | guess |
-| There are no messages, so nothing makes a `Message` | known difference |
-| Other names of the framework, some of which FaceTime imports | missing |
+| `Message` properties, `SandboxExtendedURL`, `TranscriptionStatus`, `MessageFetchOptions`, `MessageKey`, `MessageSortOrder`, `MessageUpdate`, `MessageStoreFetchRequest`, `MessageStoreController`, `MessageStoreControllerDelegate`, `Transcript`, `HistoryItem`, `ParticipantKey`, `Person`, `GroupedHistoryItem`, `HistoryChangeEvent`, `VersionedChange`, `HistoryCoalescingManager` (109 imported Swift symbols, linking `libswiftCore`, `libswift_Concurrency`, `libswiftFoundation`, `CallHistory`; `Contacts` compile-time type signatures only) | names, signatures, and protocol conformances from demangled application import records (`swift-demangle`); `SandboxExtendedURL: NSObject`, `MessageFetchOptions.includeProtectedApps` bit (`1 << 0`), fallback cases (`TranscriptionStatus`, `MessageSortOrder.ascending`), `MessageStoreController` `final`, `MessageStoreControllerDelegate: AnyObject` (16-byte vs 40-byte existential layout), `HistoryItem.handles` `.message` mapping and `HistoryItem.==` (`recordUUID` identity for `.message`), `GroupedHistoryItem.filtered(matching:)` date-based selection, public initializers, value-field `Person` `Equatable`/`Hashable`, `description` wording, and empty-store `HistoryCoalescingManager` defaults are `guess`, not yet measured on macOS 26 |
+| There are no messages, so `MessageStoreController` and `HistoryCoalescingManager` return empty history | known difference |
+| Other names of the framework | missing |
 | Dylib versions `1.0.0`, 64-bit only | guess |
