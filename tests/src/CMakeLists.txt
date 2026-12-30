@@ -47,6 +47,7 @@ if (COMPONENT_gui)
 	darling_guest_test(disk_image_type_tags LIBRARIES CoreServices CoreFoundation)
 endif()
 
+darling_guest_test(photos_authorization LIBRARIES Foundation Photos)
 # launchservicesd: requests with missing or wrong contents
 darling_guest_test(launchservicesd_malformed_requests LIBRARIES CoreFoundation)
 
