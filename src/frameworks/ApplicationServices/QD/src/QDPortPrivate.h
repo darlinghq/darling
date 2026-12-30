@@ -87,8 +87,6 @@ struct QDPort {
 	QDPattern bkPat;
 	QDPixPatHandle penPix, bkPix, fillPix; Boolean penPixOwned, bkPixOwned; // (the pen and background ones may be the caller's handle) pixel patterns that replace the pen, background and fill bit patterns, or NULL
 	QDPattern fillPat;      // the pattern of the last FillRect or FillRgn, which the fill verb draws
-	Boolean clipIsRect;
-	Rect clipRect;          // valid when clipIsRect
 	Point globalOrigin;     // global position of the port's top-left (window ports)
 
 	// More graphics state (QDPortState.c).

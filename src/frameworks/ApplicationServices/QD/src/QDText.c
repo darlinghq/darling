@@ -1189,8 +1189,8 @@ static void draw_text_pixels(struct QDPort *p, const void *text, short byteCount
 		CGContextSetShouldSmoothFonts(ctx, QDTextShouldAntialias(p));
 		CGContextTranslateCTM(ctx, 0, height);
 		CGContextScaleCTM(ctx, 1, -1);
-		Rect clip = p->clipRect;
-		if (p->clipRgn || p->clipIsRect)
+		Rect clip;
+		if (p->clipRgn && GetRegionBounds(p->clipRgn, &clip))
 			CGContextClipToRect(ctx, CGRectMake(clip.left, clip.top, clip.right - clip.left, clip.bottom - clip.top));
 		if (i == 0 && (p->txMode == kQDSrcCopy || p->txMode == kQDPatCopy || p->txMode == notSrcCopy)) {
 			CGContextSetRGBFillColor(ctx, p->txMode == notSrcCopy ? fg[0] : bk[0], p->txMode == notSrcCopy ? fg[1] : bk[1],
