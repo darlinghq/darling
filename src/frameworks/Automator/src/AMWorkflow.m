@@ -23,11 +23,11 @@
 #import <darling-stub-forwarding.h>
 #include <objc/runtime.h>
 
-@interface AMWorkflowPersonality (DarlingPrivate)
-+ (AMWorkflowPersonality *)generalWorkflowPersonality;
+@interface AMWorkflowMetaData (DarlingPrivate)
+- (AMWorkflowPersonality *)personality;
+- (void)setPersonality:(AMWorkflowPersonality *)personality;
 @end
 
-static char kWorkflowPersonalityKey;
 static char kWorkflowMetaDataKey;
 static char kHasUnsavedChangesKey;
 
@@ -40,14 +40,11 @@ static NSError *AMWorkflowUnsupportedError(void)
     return [NSError errorWithDomain: NSCocoaErrorDomain code: NSFeatureUnsupportedError userInfo: nil];
 }
 
-// SPI. GUESS: new workflows start with the general personality and default metadata.
+// SPI. GUESS: new workflows start with default metadata (which holds the general personality).
 - (instancetype)init
 {
     self = [super init];
     if (self) {
-        objc_setAssociatedObject(self, &kWorkflowPersonalityKey,
-            [AMWorkflowPersonality generalWorkflowPersonality],
-            OBJC_ASSOCIATION_RETAIN);
         AMWorkflowMetaData *metaData = [[AMWorkflowMetaData alloc] init];
         objc_setAssociatedObject(self, &kWorkflowMetaDataKey,
             metaData, OBJC_ASSOCIATION_RETAIN);
@@ -65,13 +62,12 @@ static NSError *AMWorkflowUnsupportedError(void)
 // SPI. GUESS: private personality, metadata, and dirty-state accessors.
 - (AMWorkflowPersonality *)_workflowPersonality
 {
-    return objc_getAssociatedObject(self, &kWorkflowPersonalityKey);
+    return [[self _workflowMetaData] personality];
 }
 
 - (void)_setWorkflowPersonality:(AMWorkflowPersonality *)personality
 {
-    objc_setAssociatedObject(self, &kWorkflowPersonalityKey, personality,
-        OBJC_ASSOCIATION_RETAIN);
+    [[self _workflowMetaData] setPersonality: personality];
 }
 
 - (AMWorkflowMetaData *)_workflowMetaData

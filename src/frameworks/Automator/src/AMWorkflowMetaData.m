@@ -18,9 +18,45 @@
 */
 
 #import <Automator/AMWorkflowMetaData.h>
+#import <Automator/AMWorkflowPersonality.h>
 #import <darling-stub-forwarding.h>
+#include <objc/runtime.h>
+
+@interface AMWorkflowPersonality (DarlingPrivate)
++ (AMWorkflowPersonality *)generalWorkflowPersonality;
+@end
+
+static char kMetaDataPersonalityKey;
 
 @implementation AMWorkflowMetaData
+
+// SPI. GUESS: default workflow metadata starts with the general personality.
+- (instancetype)init
+{
+    return [self initWithPersonality: [AMWorkflowPersonality generalWorkflowPersonality]];
+}
+
+// SPI. GUESS: stores personality via associated object to preserve ivar layout.
+- (instancetype)initWithPersonality:(AMWorkflowPersonality *)personality
+{
+    self = [super init];
+    if (self) {
+        objc_setAssociatedObject(self, &kMetaDataPersonalityKey, personality,
+            OBJC_ASSOCIATION_RETAIN);
+    }
+    return self;
+}
+
+- (AMWorkflowPersonality *)personality
+{
+    return objc_getAssociatedObject(self, &kMetaDataPersonalityKey);
+}
+
+- (void)setPersonality:(AMWorkflowPersonality *)personality
+{
+    objc_setAssociatedObject(self, &kMetaDataPersonalityKey, personality,
+        OBJC_ASSOCIATION_RETAIN);
+}
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {

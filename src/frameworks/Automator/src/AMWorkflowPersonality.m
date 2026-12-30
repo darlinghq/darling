@@ -36,6 +36,12 @@
     return shared;
 }
 
+// SPI. GUESS: base workflow personality is not a plugin type.
+- (BOOL)isPluginType
+{
+    return NO;
+}
+
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
