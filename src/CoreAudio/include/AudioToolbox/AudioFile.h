@@ -3,7 +3,7 @@
 
 
 #ifndef _DARLING_AT_ENUM_BASE
-#if defined(__cplusplus) || (defined(__OBJC__) && __has_feature(objc_fixed_enum))
+#if (defined(__cplusplus) && __cplusplus >= 201103L) || (defined(__OBJC__) && __has_feature(objc_fixed_enum))
 #define _DARLING_AT_ENUM_BASE(T) : T
 #else
 #define _DARLING_AT_ENUM_BASE(T)
@@ -65,7 +65,7 @@ typedef CF_OPTIONS(UInt32, AudioFileFlags) {
  kAudioFileFlags_DontPageAlignAudioData = 2
 };
 
-typedef SInt8 AudioFilePermissions; enum _DARLING_AT_ENUM_BASE(UInt32) {
+typedef SInt8 AudioFilePermissions; enum _DARLING_AT_ENUM_BASE(SInt8) {
  kAudioFileReadPermission = 0x01,
  kAudioFileWritePermission = 0x02,
  kAudioFileReadWritePermission = 0x03

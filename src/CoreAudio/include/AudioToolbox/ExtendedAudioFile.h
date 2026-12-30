@@ -3,7 +3,7 @@
 
 
 #ifndef _DARLING_AT_ENUM_BASE
-#if defined(__cplusplus) || (defined(__OBJC__) && __has_feature(objc_fixed_enum))
+#if (defined(__cplusplus) && __cplusplus >= 201103L) || (defined(__OBJC__) && __has_feature(objc_fixed_enum))
 #define _DARLING_AT_ENUM_BASE(T) : T
 #else
 #define _DARLING_AT_ENUM_BASE(T)

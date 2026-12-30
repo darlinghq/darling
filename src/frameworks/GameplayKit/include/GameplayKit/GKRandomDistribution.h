@@ -27,6 +27,12 @@ NS_ASSUME_NONNULL_BEGIN
 
 GK_DEFAULT GK_BASE_AVAILABILITY
 @interface GKRandomDistribution : NSObject <GKRandom>
+{
+@protected
+    id<GKRandom> _source;
+    NSInteger _lowestValue;
+    NSInteger _highestValue;
+}
 
 @property (nonatomic, readonly) NSInteger lowestValue;
 @property (nonatomic, readonly) NSInteger highestValue;
@@ -48,6 +54,11 @@ GK_DEFAULT GK_BASE_AVAILABILITY
 
 GK_DEFAULT GK_BASE_AVAILABILITY
 @interface GKGaussianDistribution : GKRandomDistribution
+{
+@private
+    float _mean;
+    float _deviation;
+}
 
 @property (nonatomic, readonly) float mean;
 @property (nonatomic, readonly) float deviation;
@@ -59,6 +70,11 @@ GK_DEFAULT GK_BASE_AVAILABILITY
 
 GK_DEFAULT GK_BASE_AVAILABILITY
 @interface GKShuffledDistribution : GKRandomDistribution
+{
+@private
+    NSMutableArray<NSNumber *> *_deck;
+    NSUInteger _cursor;
+}
 
 @end
 

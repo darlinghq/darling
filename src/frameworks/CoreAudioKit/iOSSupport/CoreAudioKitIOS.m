@@ -21,7 +21,7 @@
 #import <AudioToolbox/AudioToolbox.h>
 
 __attribute__((visibility("default")))
-@interface CABTMIDICentralViewController : UIViewController
+@interface CABTMIDICentralViewController : UITableViewController
 @end
 
 @implementation CABTMIDICentralViewController
@@ -41,7 +41,7 @@ __attribute__((visibility("default")))
     BOOL _recording;
     BOOL _connected;
     UIColor *_labelColor;
-    UIColor *_currentTimeLabelFontColor;
+    UIFont *_currentTimeLabelFont;
     UIColor *_rewindButtonColor;
     UIColor *_playButtonColor;
     UIColor *_pauseButtonColor;
@@ -52,7 +52,7 @@ __attribute__((visibility("default")))
 @property (readonly, getter=isRecording) BOOL recording;
 @property (readonly, getter=isConnected) BOOL connected;
 @property (nonatomic, strong) UIColor *labelColor;
-@property (nonatomic, strong) UIColor *currentTimeLabelFontColor;
+@property (nonatomic, strong) UIFont *currentTimeLabelFont;
 @property (nonatomic, strong) UIColor *rewindButtonColor;
 @property (nonatomic, strong) UIColor *playButtonColor;
 @property (nonatomic, strong) UIColor *pauseButtonColor;
@@ -62,7 +62,7 @@ __attribute__((visibility("default")))
 
 @implementation CAInterAppAudioTransportView
 @synthesize enabled = _enabled, playing = _playing, recording = _recording, connected = _connected;
-@synthesize labelColor = _labelColor, currentTimeLabelFontColor = _currentTimeLabelFontColor;
+@synthesize labelColor = _labelColor, currentTimeLabelFont = _currentTimeLabelFont;
 @synthesize rewindButtonColor = _rewindButtonColor, playButtonColor = _playButtonColor;
 @synthesize pauseButtonColor = _pauseButtonColor, recordButtonColor = _recordButtonColor;
 - (void)setOutputAudioUnit:(AudioUnit)au { (void)au; }

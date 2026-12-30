@@ -28,7 +28,7 @@ typedef NS_ENUM(NSUInteger, MIDINetworkConnectionPolicy) {
     MIDINetworkConnectionPolicy_Anyone = 2,
 };
 
-@class MIDINetworkConnection;
+@class MIDINetworkConnection, MIDINetworkHost;
 
 @interface MIDINetworkSession : NSObject
 
@@ -40,9 +40,9 @@ typedef NS_ENUM(NSUInteger, MIDINetworkConnectionPolicy) {
 @property (nonatomic, readonly) NSString *localName;
 @property (nonatomic) MIDINetworkConnectionPolicy connectionPolicy;
 
-- (NSSet<MIDINetworkConnection *> *)contacts;
-- (BOOL)addContact:(id)contact;
-- (BOOL)removeContact:(id)contact;
+- (NSSet<MIDINetworkHost *> *)contacts;
+- (BOOL)addContact:(MIDINetworkHost *)contact;
+- (BOOL)removeContact:(MIDINetworkHost *)contact;
 - (NSSet<MIDINetworkConnection *> *)connections;
 - (BOOL)addConnection:(MIDINetworkConnection *)connection;
 - (BOOL)removeConnection:(MIDINetworkConnection *)connection;

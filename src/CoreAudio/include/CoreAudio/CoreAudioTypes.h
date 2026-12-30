@@ -2,7 +2,7 @@
 #define COREAUDIOTYPES_H
 
 #ifndef _DARLING_AT_ENUM_BASE
-#if defined(__cplusplus) || (defined(__OBJC__) && __has_feature(objc_fixed_enum))
+#if (defined(__cplusplus) && __cplusplus >= 201103L) || (defined(__OBJC__) && __has_feature(objc_fixed_enum))
 #define _DARLING_AT_ENUM_BASE(T) : T
 #else
 #define _DARLING_AT_ENUM_BASE(T)
@@ -594,7 +594,7 @@ struct AudioChannelLayout
 };
 typedef struct AudioChannelLayout AudioChannelLayout;
     static __inline__ __attribute__((always_inline)) UInt32 AudioChannelLayoutTag_GetNumberOfChannels(AudioChannelLayoutTag inLayoutTag) { return (UInt32)(inLayoutTag & 0x0000FFFF); }
-typedef long MPEG4ObjectID; enum _DARLING_AT_ENUM_BASE(UInt32)
+typedef long MPEG4ObjectID; enum _DARLING_AT_ENUM_BASE(long)
 {
     kMPEG4Object_AAC_Main = 1,
     kMPEG4Object_AAC_LC = 2,

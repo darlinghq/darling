@@ -2,7 +2,7 @@
 #define AUDIOUNITPROPERTIES_H
 
 #ifndef _DARLING_AT_ENUM_BASE
-#if defined(__cplusplus) || (defined(__OBJC__) && __has_feature(objc_fixed_enum))
+#if (defined(__cplusplus) && __cplusplus >= 201103L) || (defined(__OBJC__) && __has_feature(objc_fixed_enum))
 #define _DARLING_AT_ENUM_BASE(T) : T
 #else
 #define _DARLING_AT_ENUM_BASE(T)
@@ -742,7 +742,6 @@ enum
  kAUSampler_DefaultBankLSB = 0x00
 };
 enum _DARLING_AT_ENUM_BASE(UInt32) {
- kAudioUnitProperty_IsInterAppConnected = 201,
  kAudioUnitProperty_DeferredRendererPullSize = 3320,
  kAudioUnitProperty_DeferredRendererExtraLatency = 3321,
  kAudioUnitProperty_DeferredRendererWaitFrames = 3322
@@ -888,7 +887,7 @@ enum _DARLING_AT_ENUM_BASE(UInt32) {
 };
 
 enum _DARLING_AT_ENUM_BASE(UInt32) {
- kAudioUnitProperty_PeerURL = 104,
+ // GUESS: the values of the two constants below are not in the public documentation.
  kAudioOutputUnitProperty_NodeComponentDescription = 2014,
  kAudioOutputUnitProperty_MIDICallbacks = 2010
 };

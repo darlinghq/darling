@@ -20,12 +20,7 @@
 #import <GameplayKit/GKRandomDistribution.h>
 #include <math.h>
 
-@implementation GKRandomDistribution {
-@protected
-    id<GKRandom> _source;
-    NSInteger _lowestValue;
-    NSInteger _highestValue;
-}
+@implementation GKRandomDistribution
 
 @synthesize lowestValue = _lowestValue;
 @synthesize highestValue = _highestValue;
@@ -34,11 +29,17 @@
 {
     self = [super init];
     if (self) {
-        _source = source ?: [GKRandomSource sharedRandom];
+        _source = [(source ?: [GKRandomSource sharedRandom]) retain];
         _lowestValue = lowestInclusive;
         _highestValue = highestInclusive < lowestInclusive ? lowestInclusive : highestInclusive;
     }
     return self;
+}
+
+- (void)dealloc
+{
+    [_source release];
+    [super dealloc];
 }
 
 - (instancetype)init
@@ -80,7 +81,7 @@
 
 + (instancetype)distributionWithLowestValue:(NSInteger)lowestInclusive highestValue:(NSInteger)highestInclusive
 {
-    return [[self alloc] initWithRandomSource:[GKRandomSource sharedRandom] lowestValue:lowestInclusive highestValue:highestInclusive];
+    return [[[self alloc] initWithRandomSource:[GKRandomSource sharedRandom] lowestValue:lowestInclusive highestValue:highestInclusive] autorelease];
 }
 
 + (instancetype)distributionForDieWithSideCount:(NSInteger)sideCount
@@ -100,10 +101,7 @@
 
 @end
 
-@implementation GKGaussianDistribution {
-    float _mean;
-    float _deviation;
-}
+@implementation GKGaussianDistribution
 
 @synthesize mean = _mean;
 @synthesize deviation = _deviation;
@@ -144,9 +142,12 @@
 
 @end
 
-@implementation GKShuffledDistribution {
-    NSMutableArray<NSNumber *> *_deck;
-    NSUInteger _cursor;
+@implementation GKShuffledDistribution
+
+- (void)dealloc
+{
+    [_deck release];
+    [super dealloc];
 }
 
 - (void)_refill

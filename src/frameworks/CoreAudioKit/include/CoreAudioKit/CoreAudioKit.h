@@ -26,6 +26,7 @@
 
 #if TARGET_OS_IPHONE
 #import <UIKit/UIKit.h>
+#import <AudioToolbox/AudioToolbox.h>
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -41,17 +42,17 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly, getter=isRecording) BOOL recording;
 @property (nonatomic, readonly, getter=isConnected) BOOL connected;
 @property (nonatomic, strong) UIColor *labelColor;
-@property (nonatomic, strong) UIColor *currentTimeLabelFont;
+@property (nonatomic, strong) UIFont *currentTimeLabelFont;
 @property (nonatomic, strong) UIColor *rewindButtonColor;
 @property (nonatomic, strong) UIColor *playButtonColor;
 @property (nonatomic, strong) UIColor *pauseButtonColor;
 @property (nonatomic, strong) UIColor *recordButtonColor;
-- (void)setOutputAudioUnit:(void *)au;
+- (void)setOutputAudioUnit:(AudioUnit)au;
 @end
 
 @interface CAInterAppAudioSwitcherView : UIView
 @property (nonatomic, getter=isShowingAppNames) BOOL showingAppNames;
-- (void)setOutputAudioUnit:(void *)au;
+- (void)setOutputAudioUnit:(AudioUnit)au;
 - (CGFloat)contentWidth;
 @end
 
@@ -93,7 +94,6 @@ NS_ASSUME_NONNULL_END
 #import <CoreAudioKit/AUGenericView.h>
 #import <CoreAudioKit/AUParameterClump.h>
 #import <CoreAudioKit/CAUIActionCell.h>
-#endif /* !TARGET_OS_IPHONE */
 #import <CoreAudioKit/TransportInfo.h>
 #import <CoreAudioKit/AMSNetworkBoxGroup.h>
 #import <CoreAudioKit/AMSNetworkDeviceOutlineView.h>
@@ -134,5 +134,6 @@ NS_ASSUME_NONNULL_END
 #import <CoreAudioKit/AUHistoryView.h>
 
 void* logValueForNumber(void);
+#endif /* !TARGET_OS_IPHONE */
 
 #endif

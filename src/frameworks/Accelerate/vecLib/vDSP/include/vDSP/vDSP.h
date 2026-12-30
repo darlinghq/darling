@@ -23,6 +23,10 @@
 
 #include <stdbool.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef unsigned long vDSP_Length;
 typedef long vDSP_Stride;
 
@@ -660,5 +664,9 @@ typedef DSPSplitComplex COMPLEX_SPLIT;
 #define FFT_FORWARD kFFTDirection_Forward
 #define FFT_INVERSE kFFTDirection_Inverse
 /*  END vDSP legacy names */
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

@@ -111,7 +111,7 @@ typedef CF_ENUM(SInt32, MIDIObjectType) {
     kMIDIObjectType_ExternalDestination = 0x13
 };
 
-enum : OSStatus {
+CF_ENUM(OSStatus) {
     kMIDIInvalidClient = -10830,
     kMIDIInvalidPort = -10831,
     kMIDIWrongEndpointType = -10832,
