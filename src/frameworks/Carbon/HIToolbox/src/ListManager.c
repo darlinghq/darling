@@ -39,6 +39,7 @@
 #include <ctype.h>
 #include <unistd.h>
 #include "HIToolboxPrivate.h"
+#include "HIToolboxInternal.h"
 
 enum
 {
@@ -371,7 +372,7 @@ static void beginDrawing(ListHandle list, GrafPtr* savedPort, RgnHandle* savedCl
 	ListRec* l = rec(list);
 
 	GetPort(savedPort);
-	SetPort(l->port);
+	SetPort(_HIAddressFromProgram(l->port));
 	*savedClip = NewRgn();
 	GetClip(*savedClip);
 	ClipRect(&l->rView);
@@ -956,7 +957,7 @@ static ListHandle newList(const Rect* rView, const ListBounds* dataBounds, Point
 	GetFontInfo(&info);
 
 	l->rView = *rView;
-	l->port = GetWindowPort(window);
+	l->port = _HIAddressForProgram(GetWindowPort(window));  // the program's address of it: the record is the program's to read
 	l->dataBounds = *dataBounds;
 	l->maxIndex = (short) (count * 2);
 	l->cells = (DataHandle) NewHandleClear(1);
@@ -1230,14 +1231,14 @@ Boolean LClick(Point pt, EventModifiers modifiers, ListHandle lHandle)
 	GrafPtr savedPort;
 
 	GetPort(&savedPort);
-	SetPort(l->port);
+	SetPort(_HIAddressFromProgram(l->port));
 	l->mouseLoc = pt;
 
 	// A click in a scroll bar
 	if (!PtInRect(pt, &l->rView))
 	{
 		ControlRef control = NULL;
-		ControlPartCode part = FindControl(pt, GetWindowFromPort(l->port), &control);
+		ControlPartCode part = FindControl(pt, GetWindowFromPort(_HIAddressFromProgram(l->port)), &control);
 
 		if (part && (control == l->vScroll || control == l->hScroll))
 		{

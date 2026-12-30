@@ -40,6 +40,8 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/ptrace.h>
+#include <sys/resource.h>
 #include <sys/syscall.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -414,6 +416,82 @@ static void test_signals(void)
 		"guest code keeps its own signal mask across a call into 64-bit code");
 }
 
+enum host_fault { HOST_UNMAPPED, HOST_NONCANONICAL, HOST_BREAKPOINT };
+
+static void* spin_in_guest(void* p)
+{
+	(void)p;
+	const uint32_t arg = G32(g32_flag);
+	call32(g32_spin, &arg, 1); // ends when the guest's handler ran
+	_exit(50);
+}
+
+// How a child ends that handles the signal in guest code, has another thread there, and faults in 64-bit code. The test
+// traces the child and sees which threads the signal reaches: *others is whether one did not fault.
+static int host_fault_status(enum host_fault fault, int sig, int* others)
+{
+	fflush(stdout);
+	const pid_t child = fork();
+	if (child == 0) {
+		setrlimit(RLIMIT_CORE, &(struct rlimit){ 0, 0 });
+		const uint32_t inst[3] = { STUB(NR_SIGSYS), (uint32_t)sig, G32(g32_info_handler) };
+		g32_flag = 0;
+		if (call32(g32_install, inst, 3) != 0 || ptrace(PTRACE_TRACEME, 0, NULL, NULL) != 0)
+			_exit(51);
+		raise(SIGSTOP); // the tracer sets its options
+		pthread_t th;
+		pthread_create(&th, NULL, spin_in_guest, NULL);
+		nanosleep(&(struct timespec){ 0, 20 * 1000 * 1000 }, NULL);
+		if (fault == HOST_BREAKPOINT)
+			__asm__ volatile("int3");
+		else
+			__asm__ volatile("movb (%0), %%al" : : "r"(fault == HOST_UNMAPPED ? 8ul : 1ul << 62) : "al", "memory");
+		_exit(52);
+	}
+	*others = 0;
+	int status;
+	pid_t tid;
+	while ((tid = waitpid(-1, &status, __WALL)) > 0) {
+		if (WIFSTOPPED(status)) {
+			int pass = WSTOPSIG(status);
+			if (pass == SIGSTOP) {
+				// the child's own at first, then the new thread's
+				if (tid == child)
+					ptrace(PTRACE_SETOPTIONS, child, NULL, (void*)(PTRACE_O_TRACECLONE | PTRACE_O_EXITKILL));
+				pass = 0;
+			} else if (status >> 16 != 0) {
+				pass = 0; // the event of the clone
+			} else if (pass == sig && tid != child) {
+				*others = 1;
+			}
+			ptrace(PTRACE_CONT, tid, NULL, (void*)(uintptr_t)pass);
+		} else if (tid == child) {
+			return status;
+		}
+	}
+	return -1;
+}
+
+static void test_host_faults(void)
+{
+	static const struct { enum host_fault fault; int sig; const char* what; } cases[] = {
+		{ HOST_UNMAPPED, SIGSEGV, "an access to unmapped memory" },
+		{ HOST_NONCANONICAL, SIGSEGV, "an access the CPU refuses without an address (SI_KERNEL)" },
+		{ HOST_BREAKPOINT, SIGTRAP, "a breakpoint instruction" },
+	};
+	for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+		int ok = 1, status = 0, others = 0;
+		for (int n = 0; ok && n < 5; n++) {
+			status = host_fault_status(cases[i].fault, cases[i].sig, &others);
+			ok = WIFSIGNALED(status) && WTERMSIG(status) == cases[i].sig && !others;
+		}
+		char what[200];
+		snprintf(what, sizeof(what), "%s in 64-bit code ends the program there (status %#x%s)", cases[i].what, status,
+			others ? ", the signal reached a thread that did not fault" : "");
+		check(ok, what);
+	}
+}
+
 static void test_escape(void)
 {
 	const uint32_t args[2] = { STUB(NR_ESCAPE), STUB(NR_DEPTH) };
@@ -473,6 +551,7 @@ int main(int argc, char** argv)
 	test_threads();
 	test_fork_exec();
 	test_signals();
+	test_host_faults();
 	test_escape();
 	test_sysv64_invoke();
 

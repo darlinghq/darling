@@ -171,3 +171,12 @@ public final class LRUCache<Key: Hashable, Value> {
 		return values[key]
 	}
 }
+
+// GUESS: binary serialization protocols inferred from WeatherDaemon conformances.
+public protocol BinaryDecodable {
+	static func read(from data: inout Data) throws -> Self
+}
+
+public protocol BinaryEncodable {
+	func write(to data: inout Data) throws
+}
