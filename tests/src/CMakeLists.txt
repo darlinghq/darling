@@ -6567,6 +6567,7 @@ if (TARGET PromotedContentUI AND SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AN
 		MODULES SwiftUI CoreGraphics Darwin
 		SUBDIR_MODULES iOSSupport/PromotedContentUI
 		FLAGS ${swiftui_flags} -Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols
+			-F "${DARLING_SWIFT_SDK}/System/iOSSupport/System/Library/Frameworks"
 			-Xcc "-fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap")
 	set(previous)
 	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
