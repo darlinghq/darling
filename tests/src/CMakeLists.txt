@@ -321,6 +321,11 @@ darling_guest_test(carbon_param_text ARCHS i386 LIBRARIES Carbon)
 # HIToolbox: the default button of a dialog, outlined for a classic program and in the default look for another
 darling_guest_test(carbon_dialog_default_button DISPLAY ARCHS i386 LIBRARIES Carbon)
 
+# HIToolbox: a window that changes size keeps what was drawn in it
+darling_guest_test(carbon_window_resize DISPLAY ARCHS i386 LIBRARIES Carbon)
+# HIToolbox: the content of a window that is shown is painted without any drawing of the program
+darling_guest_test(carbon_window_background DISPLAY LIBRARIES Carbon)
+
 # HIToolbox: the content color of a dialog and an alert from their color tables
 darling_guest_test(carbon_dialog_color_table DISPLAY ARCHS i386 LIBRARIES Carbon)
 
