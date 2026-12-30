@@ -20,18 +20,18 @@
 #import <AVFAudio/AVAudioUnitComponent.h>
 #import "AVFAudioStub.h"
 
-// GUESS: the documentation names these string constants but does not give their values.
+// The values are those observed on macOS 26.7.3.
 NSString *const AVAudioUnitManufacturerNameApple = @"Apple";
-NSString *const AVAudioUnitTypeOutput = @"auou";
-NSString *const AVAudioUnitTypeMusicDevice = @"aumu";
-NSString *const AVAudioUnitTypeMusicEffect = @"aumf";
-NSString *const AVAudioUnitTypeFormatConverter = @"aufc";
-NSString *const AVAudioUnitTypeEffect = @"aufx";
-NSString *const AVAudioUnitTypeMixer = @"aumx";
-NSString *const AVAudioUnitTypePanner = @"aupn";
-NSString *const AVAudioUnitTypeGenerator = @"augn";
-NSString *const AVAudioUnitTypeOfflineEffect = @"auol";
-NSString *const AVAudioUnitTypeMIDIProcessor = @"aumi";
+NSString *const AVAudioUnitTypeOutput = @"Output";
+NSString *const AVAudioUnitTypeMusicDevice = @"Music Device";
+NSString *const AVAudioUnitTypeMusicEffect = @"Music Effect";
+NSString *const AVAudioUnitTypeFormatConverter = @"Format Converter";
+NSString *const AVAudioUnitTypeEffect = @"Effect";
+NSString *const AVAudioUnitTypeMixer = @"Mixer";
+NSString *const AVAudioUnitTypePanner = @"Panner";
+NSString *const AVAudioUnitTypeGenerator = @"Generator";
+NSString *const AVAudioUnitTypeOfflineEffect = @"Offline Effect";
+NSString *const AVAudioUnitTypeMIDIProcessor = @"MIDI Processor";
 
 @implementation AVAudioUnitComponent
 

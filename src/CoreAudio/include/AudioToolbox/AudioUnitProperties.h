@@ -887,7 +887,8 @@ enum _DARLING_AT_ENUM_BASE(UInt32) {
 };
 
 enum _DARLING_AT_ENUM_BASE(UInt32) {
- // GUESS: the values of the two constants below are not in the public documentation.
+ kAudioUnitProperty_IsInterAppConnected = 101,
+ kAudioUnitProperty_PeerURL = 102,
  kAudioOutputUnitProperty_NodeComponentDescription = 2014,
  kAudioOutputUnitProperty_MIDICallbacks = 2010
 };

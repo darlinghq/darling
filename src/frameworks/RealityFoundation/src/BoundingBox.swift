@@ -46,25 +46,22 @@ public struct BoundingBox: Equatable, Hashable, Sendable {
         return (min + max) * 0.5
     }
 
+    // An axis whose minimum is above its maximum has no extent, and a union is componentwise, as on macOS 26.7.3
+    // (black box).
     public var extents: SIMD3<Float> {
-        guard !isEmpty else { return .zero }
-        return max - min
+        simd_max(max - min, .zero)
     }
 
     public var boundingRadius: Float {
-        guard !isEmpty else { return 0 }
-        return simd_length(extents) * 0.5
+        simd_length(extents) * 0.5
     }
 
     public func union(_ other: BoundingBox) -> BoundingBox {
-        if isEmpty { return other }
-        if other.isEmpty { return self }
-        return BoundingBox(min: simd_min(min, other.min), max: simd_max(max, other.max))
+        BoundingBox(min: simd_min(min, other.min), max: simd_max(max, other.max))
     }
 
     public func union(_ point: SIMD3<Float>) -> BoundingBox {
-        if isEmpty { return BoundingBox(min: point, max: point) }
-        return BoundingBox(min: simd_min(min, point), max: simd_max(max, point))
+        BoundingBox(min: simd_min(min, point), max: simd_max(max, point))
     }
 }
 

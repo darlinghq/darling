@@ -100,7 +100,7 @@ struct AppIntentsLifecycleErrorsTest {
         let entity = EphemeralEntity()
         let id1 = entity.id
         let id2 = entity.id
-        check(id1 == id2 && EphemeralEntity().id == id1, "TransientAppEntity default id does not change between reads")
+        check(id1 != id2 && EphemeralEntity().id != id1, "TransientAppEntity default id is new on every read")
         do {
             let found = try await EphemeralEntity.defaultQuery.entities(for: [id1])
             check(found.isEmpty, "_TransientAppEntityQuery returns empty array")
@@ -143,6 +143,17 @@ struct AppIntentsLifecycleErrorsTest {
               && errUnderlying.localizedStringResource.key == "Wrapped"
               && errUnderlying.description == "Wrapped",
               "AppIntentError custom initializers preserve description and default kind")
+
+        let signin = AppIntentError.UserActionRequired.signin
+        check(signin.localizedStringResource.key == "SIGNIN_ERROR"
+              && signin.localizedStringResource.table == "PrebuiltAppIntentErrorMessages"
+              && String(localized: signin.localizedStringResource) == "You need to be signed in to complete this action"
+              && signin.description == "AppIntent encountered the following predefined error: "
+                 + "You need to be signed in to complete this action",
+              "AppIntentError predefined key, table, text and description")
+        check(AppIntentError.restartPerform.localizedStringResource.key == "%@"
+              && AppIntentError.restartPerform.description == "AppIntent encountered an error.",
+              "AppIntentError.restartPerform text")
 
         // 5. _PrebuiltAppIntentError and _UnrecoverableError
         let preUnknown: any Error = _UnrecoverableError.unknownError

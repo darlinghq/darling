@@ -148,6 +148,7 @@ static NSArray *portsForDefaultDevice(BOOL input)
 
 @end
 
+// GUESS: there are no data sources, so nothing hands out an instance; the values of an application's own are empty.
 @implementation AVAudioSessionDataSourceDescription
 
 - (NSNumber *)dataSourceID { return @(0); }
