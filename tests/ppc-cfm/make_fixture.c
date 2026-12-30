@@ -37,6 +37,7 @@
 #include "fixture_wincoords.h"
 #include "fixture_window.h"
 #include "fixture_window_update.h"
+#include "fixture_quitres.h"
 
 int main(int argc, char **argv)
 {
@@ -45,7 +46,7 @@ int main(int argc, char **argv)
 	FILE *f;
 
 	if (argc != 3) {
-		fprintf(stderr, "usage: make_fixture <hello|lifecycle|init-fails|missing-lib|missing-sym|weak-lib|setjmp|foreign-range|foreign-key|slots|toolbox-first|mace|carbonlib|internetconfig|internetconfig-icap|cfrgdisk|cfrgdisk-rsrc|quesa|rave|bundle|port|window|window-update|wincoords|sysres|cdef|ldef|wdef|fcb|own|drvq|heap|vbl|vbl-rd|auxwin|alert|stdfile|screenmode|depthkeep|mbar|sane68k|menus|fileold|qtmovie|curapref|volsize-carbon|volsize-classic> <out.pef>\n");
+		fprintf(stderr, "usage: make_fixture <hello|lifecycle|init-fails|missing-lib|missing-sym|weak-lib|setjmp|foreign-range|foreign-key|slots|toolbox-first|mace|carbonlib|internetconfig|internetconfig-icap|cfrgdisk|cfrgdisk-rsrc|quesa|rave|bundle|port|window|window-update|wincoords|sysres|cdef|ldef|wdef|fcb|own|drvq|heap|vbl|vbl-rd|auxwin|alert|stdfile|screenmode|depthkeep|mbar|sane68k|menus|fileold|qtmovie|curapref|volsize-carbon|volsize-classic|quitres-exit|quitres-return|quitres-crash> <out.pef>\n");
 		return 2;
 	}
 	/* larger than the others, and with a second file */
@@ -58,6 +59,12 @@ int main(int argc, char **argv)
 	}
 	if (strcmp(argv[1], "toolbox-first") == 0)
 		len = fx_toolbox_first(b);
+	else if (strcmp(argv[1], "quitres-exit") == 0)
+		len = fx_quitres(b, FXQR_EXIT);
+	else if (strcmp(argv[1], "quitres-return") == 0)
+		len = fx_quitres(b, FXQR_RETURN);
+	else if (strcmp(argv[1], "quitres-crash") == 0)
+		len = fx_quitres(b, FXQR_CRASH);
 	else if (strcmp(argv[1], "volsize-carbon") == 0)
 		len = fx_volsize(b, "CarbonLib");
 	else if (strcmp(argv[1], "volsize-classic") == 0)

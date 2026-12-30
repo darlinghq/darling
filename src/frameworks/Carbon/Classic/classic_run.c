@@ -2189,6 +2189,7 @@ static void quit_exit(struct run *r, int status)
 {
 	classic_reshandles_run_warnings(&r->l->mem);
 	run_app_term(r);
+	classic_update_resource_files();
 	classic_driver_goodbye();
 	print_unserved(r);
 	if (classic_idle_traced)
@@ -2911,8 +2912,10 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 			status = 0;
 		}
 	}
-	if (status != CLASSIC_EXIT_FAILURE)  /* a crash runs no clean-up */
+	if (status != CLASSIC_EXIT_FAILURE) {  /* a crash runs no clean-up */
+		classic_update_resource_files();
 		classic_driver_goodbye();
+	}
 	r.ended = 1;
 	print_unserved(&r);
 	if (classic_idle_traced)

@@ -253,6 +253,32 @@ void cfm_tb_set_partition(uint32_t bytes, long (*in_use)(void))
 	launch_bytes = in_use != NULL ? in_use() : 0;
 }
 
+static int program_quit;
+
+void cfm_tb_program_quits(void)
+{
+	program_quit = 1;
+}
+
+int cfm_tb_program_has_quit(void)
+{
+	return program_quit;
+}
+
+/* ExitToShell() (Inside Macintosh: Processes): Darling's, which ends the process, after the quit is recorded */
+CFM_TOOLBOX_ROUTINE(cfm_tb_exit_to_shell)
+{
+	void (*leave)(void) = env->host->find_routine != NULL ? (void (*)(void))env->host->find_routine(env->host->ctx, "ExitToShell") : NULL;
+
+	(void)args;
+	(void)result;
+	if (leave == NULL)
+		return "ExitToShell: Darling has no ExitToShell";
+	cfm_tb_program_quits();
+	leave();
+	return NULL;
+}
+
 /* The free memory to report where Carbon's Memory Manager reports 'figure' */
 static uint32_t free_memory(uint32_t figure)
 {
