@@ -63,9 +63,12 @@ public struct EngineRenderEvent: Event, Sendable {
 }
 
 /// Service managing typed event subscriptions.
-// GUESS: EventService protocol shape and default subscriber storage.
+// GUESS: nothing publishes events here, so a subscription's handler is never called.
 @available(macOS 12.0, iOS 15.0, *)
-public protocol EventService: AnyObject {
+public protocol EventService: AnyObject {}
+
+@available(macOS 12.0, iOS 15.0, *)
+protocol _EventRegistry {
     func _registerSubscription(
         eventType: Any.Type,
         source: EventSource?,
@@ -82,7 +85,9 @@ extension EventService {
         componentType: Component.Type?,
         _ handler: @escaping (E) -> Void
     ) -> Cancellable {
-        _registerSubscription(
+        // An EventService of the application's own has nowhere to register.
+        guard let registry = self as? _EventRegistry else { return AnyCancellable {} }
+        return registry._registerSubscription(
             eventType: event,
             source: sourceObject,
             componentType: componentType

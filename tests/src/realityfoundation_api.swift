@@ -201,22 +201,31 @@ struct RealityFoundationAPITest {
         check(root.children.count == 1 && child.parent === root && grandchild.parent === child && grandchild.children.isEmpty && child.name == "MeshNode",
               "Entity hierarchy, name, and cycle guards work")
         check(abs(child.orientation.angle - rot.angle) < 1e-4, "HasTransform orientation round-trips simd_quatf")
-        let bounds = root.visualBounds(recursive: true, relativeTo: nil, excludeInactive: false)
-        check(bounds.min == SIMD3<Float>(1, 2, 3) && bounds.max == SIMD3<Float>(9, 10, 11),
-              "HasTransform.visualBounds unions multi-level child positions")
         let refEntity = Entity()
         refEntity.position = SIMD3<Float>(1, 2, 3)
-        let relBounds = root.visualBounds(recursive: true, relativeTo: refEntity, excludeInactive: false)
-        check(relBounds.min == SIMD3<Float>(0, 0, 0) && relBounds.max == SIMD3<Float>(8, 8, 8),
-              "HasTransform.visualBounds subtracts relativeTo offset once across depths")
-        let nonRecBounds = root.visualBounds(recursive: false, relativeTo: nil, excludeInactive: false)
-        check(nonRecBounds.min == SIMD3<Float>(1, 2, 3) && nonRecBounds.max == SIMD3<Float>(1, 2, 3),
-              "HasTransform.visualBounds(recursive: false) excludes descendants")
-        grandchild.isEnabled = false
-        let activeBounds = root.visualBounds(recursive: true, relativeTo: nil, excludeInactive: true)
-        check(activeBounds.min == SIMD3<Float>(1, 2, 3) && activeBounds.max == SIMD3<Float>(5, 6, 7),
-              "HasTransform.visualBounds(excludeInactive: true) excludes disabled descendants")
-        grandchild.isEnabled = true
+        check(root.visualBounds(recursive: true, relativeTo: nil, excludeInactive: false).isEmpty
+              && root.visualBounds(recursive: false, relativeTo: nil, excludeInactive: false).isEmpty
+              && root.visualBounds(recursive: true, relativeTo: refEntity, excludeInactive: true).isEmpty,
+              "HasTransform.visualBounds is empty for entities without geometry")
+
+        // addChild(preservingWorldTransform:) under a moved, rotated and scaled parent
+        let parentA = Entity()
+        parentA.position = SIMD3<Float>(1, 0, 0)
+        parentA.orientation = simd_quatf(angle: .pi / 2, axis: SIMD3<Float>(0, 0, 1))
+        parentA.scale = SIMD3<Float>(repeating: 2)
+        let moved = Entity()
+        moved.position = SIMD3<Float>(1, 4, 0)
+        parentA.addChild(moved, preservingWorldTransform: true)
+        check(simd_length(moved.position - SIMD3<Float>(2, 0, 0)) < 1e-4
+              && simd_length(moved.scale - SIMD3<Float>(repeating: 0.5)) < 1e-4
+              && abs(moved.orientation.angle - .pi / 2) < 1e-4,
+              "addChild(preservingWorldTransform: true) recomputes the local transform")
+        let parentB = Entity()
+        parentB.addChild(moved, preservingWorldTransform: true)
+        check(simd_length(moved.position - SIMD3<Float>(1, 4, 0)) < 1e-4
+              && simd_length(moved.scale - SIMD3<Float>(repeating: 1)) < 1e-4
+              && parentA.children.isEmpty,
+              "addChild(preservingWorldTransform: true) keeps the world transform on reparenting")
 
         let env = EnvironmentResource.defaultObject()
         let ibl = ImageBasedLightComponent(source: .single(env), intensityExponent: 1.5, global: true)
@@ -252,30 +261,28 @@ struct RealityFoundationAPITest {
         let looped = clip.repeat(duration: 10.0)
         check(clip.name == "Spin" && looped.name == "Spin", "AnimationResource name and repeat(duration:)")
         let ctrl = child.playAnimation(looped, transitionDuration: 0.25, startsPaused: true)
-        check(ctrl.isValid && ctrl.isPaused && !ctrl.isPlaying && !ctrl.isStopped && !ctrl.isComplete && ctrl.duration == 10.0,
-              "AnimationPlaybackController starts paused with expected properties")
+        check(!ctrl.isValid && !ctrl.isPlaying && !ctrl.isPaused && ctrl.isStopped && !ctrl.isComplete && ctrl.duration == 10.0,
+              "AnimationPlaybackController is invalid, as nothing can animate")
         ctrl.resume()
         ctrl.time = 3.5
-        check(ctrl.isPlaying && !ctrl.isPaused && ctrl.time == 3.5 && ctrl.speed == 1.0 && ctrl.blendFactor == 1.0,
-              "AnimationPlaybackController resume and time update")
+        check(!ctrl.isPlaying && ctrl.time == 3.5 && ctrl.speed == 1.0 && ctrl.blendFactor == 1.0,
+              "AnimationPlaybackController stays stopped after resume and keeps its time")
         ctrl.pause()
-        check(ctrl.isPaused && !ctrl.isPlaying, "AnimationPlaybackController pause")
         ctrl.stop()
-        check(ctrl.isStopped && ctrl.isComplete && !ctrl.isPlaying, "AnimationPlaybackController stop marks complete")
+        check(ctrl.isStopped && !ctrl.isComplete, "AnimationPlaybackController pause and stop change nothing")
 
-        // 5. Async Entity(contentsOf:withName:) existing, default name, missing, directory, and non-file URL
+        // 5. Async Entity(contentsOf:withName:) existing, missing, directory, and non-file URL
         let stem = "rf-test-\(UUID().uuidString)"
         let tmpURL = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("\(stem).usdz")
         FileManager.default.createFile(atPath: tmpURL.path, contents: Data())
         defer { try? FileManager.default.removeItem(at: tmpURL) }
+        var fileError: CocoaError.Code?
         do {
-            let loaded = try await Entity(contentsOf: tmpURL, withName: "LoadedAsset")
-            let loadedDefault = try await Entity(contentsOf: tmpURL, withName: nil)
-            check(loaded.name == "LoadedAsset" && loadedDefault.name == stem,
-                  "Entity(contentsOf:withName:) loads file and defaults name to filename stem")
+            _ = try await Entity(contentsOf: tmpURL, withName: "LoadedAsset")
         } catch {
-            check(false, "Entity(contentsOf:withName:) threw for existing file: \(error)")
+            fileError = (error as? CocoaError)?.code
         }
+        check(fileError == .featureUnsupported, "Entity(contentsOf:withName:) fails for a file it cannot decode")
         var threwMissing = false
         do { _ = try await Entity(contentsOf: URL(fileURLWithPath: "/nonexistent/rf-missing.usdz"), withName: nil) } catch { threwMissing = true }
         var threwDir = false
@@ -297,9 +304,9 @@ struct RealityFoundationAPITest {
         let locator = __ServiceLocator.shared
         check(!locator.engine.isRunning, "__Engine initially not running")
         locator.engine.__start()
-        check(locator.engine.isRunning, "__Engine.__start sets isRunning")
+        check(!locator.engine.isRunning, "__Engine.__start does not report a running engine")
         locator.engine.__stop()
-        check(!locator.engine.isRunning, "__Engine.__stop clears isRunning")
+        check(!locator.engine.isRunning, "__Engine stays stopped after __stop")
 
         let scene = Scene(name: "MainScene")
         scene.addAnchor(root)

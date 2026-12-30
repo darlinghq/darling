@@ -24,6 +24,8 @@ import Metal
 // These double-underscored symbols are undocumented RealityFoundation SPI; their names,
 // shapes, and minimal runtime behavior are derived from symbol demand analysis.
 // GUESS: availability, opaque handle lifetimes, and service backing implementations.
+// GUESS: there is no RealityKit engine or core here. The core handles (__coreRenderManager, __handle, coreServiceLocator)
+// are private zeroed blocks which only identify their owner; no core function accepts them.
 
 final class _EventHub: @unchecked Sendable {
     private struct Entry {
@@ -173,31 +175,18 @@ open class __Engine {
         }
     }
 
-    private let lock = NSLock()
-    private var _isRunning: Bool = false
     let configuration: Configuration
 
     init(configuration: Configuration = Configuration()) {
         self.configuration = configuration
     }
 
-    open var isRunning: Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        return _isRunning
-    }
+    // GUESS: there is no engine to run, so it does not start and never reports running.
+    open var isRunning: Bool { false }
 
-    open func __start() {
-        lock.lock()
-        _isRunning = true
-        lock.unlock()
-    }
+    open func __start() {}
 
-    open func __stop() {
-        lock.lock()
-        _isRunning = false
-        lock.unlock()
-    }
+    open func __stop() {}
 }
 
 @available(macOS 10.15, iOS 13.0, *)
@@ -304,7 +293,7 @@ final class _DefaultAssetService: __REAssetService {
 }
 
 @available(macOS 12.0, iOS 15.0, *)
-final class _DefaultEventService: EventService {
+final class _DefaultEventService: EventService, _EventRegistry {
     private let hub = _EventHub()
 
     func _registerSubscription(

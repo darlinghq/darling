@@ -20,22 +20,6 @@ import Combine
 import Foundation
 import simd
 
-/// Errors thrown by RealityFoundation asset loading.
-@available(macOS 12.0, iOS 15.0, *)
-public enum RealityFoundationError: Error, LocalizedError {
-    case fileNotFound(URL)
-    case unsupportedAsset(URL)
-
-    public var errorDescription: String? {
-        switch self {
-        case .fileNotFound(let url):
-            return "Reality asset not found at \(url.path)"
-        case .unsupportedAsset(let url):
-            return "Unsupported Reality asset format at \(url.path)"
-        }
-    }
-}
-
 /// A named animation clip that can be played on an `Entity`.
 @available(macOS 10.15, iOS 13.0, *)
 @_originallyDefinedIn(module: "RealityKit", macOS 10.15)
@@ -54,54 +38,35 @@ public final class AnimationResource {
 }
 
 /// Controls playback of an `AnimationResource` on an `Entity`.
+// GUESS: nothing here can animate, so a controller is stopped and no longer valid from the start: it never reports
+// playing, paused or complete.
 @available(macOS 10.15, iOS 13.0, *)
 @_originallyDefinedIn(module: "RealityKit", macOS 10.15)
 open class AnimationPlaybackController {
-    private enum State {
-        case playing
-        case paused
-        case stopped
-    }
-
-    private var state: State
     var _time: TimeInterval = 0
     let _duration: TimeInterval
     let _speed: Float = 1.0
     let _blendFactor: Float = 1.0
 
-    init(duration: TimeInterval, startsPaused: Bool) {
+    init(duration: TimeInterval) {
         self._duration = max(0, duration)
-        self.state = startsPaused ? .paused : .playing
     }
 
-    open var isPaused: Bool { state == .paused }
-    open var isComplete: Bool { state == .stopped || (_duration > 0 && _time >= _duration) }
+    open var isPaused: Bool { false }
+    open var isComplete: Bool { false }
 
-    open func pause() {
-        if state == .playing {
-            state = .paused
-        }
-    }
+    open func pause() {}
 
-    open func resume() {
-        if state == .paused {
-            state = .playing
-        }
-    }
+    open func resume() {}
 
-    open func stop() {
-        state = .stopped
-    }
-
-    var _isPlaying: Bool { state == .playing }
-    var _isStopped: Bool { state == .stopped }
+    open func stop() {}
 }
 
 @available(macOS 12.0, iOS 15.0, *)
 extension AnimationPlaybackController {
-    public var isValid: Bool { true }
-    public var isPlaying: Bool { _isPlaying }
-    public var isStopped: Bool { _isStopped }
+    public var isValid: Bool { false }
+    public var isPlaying: Bool { false }
+    public var isStopped: Bool { true }
     public var duration: TimeInterval { _duration }
     public var speed: Float { _speed }
     public var blendFactor: Float { _blendFactor }
@@ -144,7 +109,7 @@ open class Entity: HasHierarchy, HasTransform, EventSource {
     open var isEnabled: Bool = true
     public private(set) weak var parent: Entity?
     public private(set) var children: [Entity] = []
-    public final var availableAnimations: [AnimationResource] = []
+    public internal(set) final var availableAnimations: [AnimationResource] = []
     private var isNinja: Bool = false
 
     var _position: SIMD3<Float> = .zero
@@ -156,12 +121,23 @@ open class Entity: HasHierarchy, HasTransform, EventSource {
         set { componentStorage.components = newValue.storage.components }
     }
 
-    // GUESS: __coreEntity wraps an unmanaged pointer to this Entity instance.
+    // GUESS: there is no RealityKit core behind an entity. The core reference only identifies the Entity object; no core
+    // function accepts it.
     open var __coreEntity: __EntityRef {
         __EntityRef(rawValue: Unmanaged.passUnretained(self).toOpaque())
     }
 
     public init() {}
+
+    // The transform of this entity in the space of the root of its hierarchy.
+    // GUESS: scales are multiplied per axis; the shear that a rotation below a non-uniform scale produces is dropped.
+    private var _worldTransform: (position: SIMD3<Float>, orientation: simd_quatf, scale: SIMD3<Float>) {
+        guard let parent else { return (_position, _orientation, _scale) }
+        let base = parent._worldTransform
+        return (base.position + base.orientation.act(base.scale * _position),
+                base.orientation * _orientation,
+                base.scale * _scale)
+    }
 
     func _addChildImpl(_ entity: Entity, preservingWorldTransform: Bool) {
         guard entity !== self else { return }
@@ -170,6 +146,7 @@ open class Entity: HasHierarchy, HasTransform, EventSource {
             if current === entity { return }
             ancestor = current.parent
         }
+        let world = entity._worldTransform
         if let oldParent = entity.parent, oldParent !== self {
             oldParent.children.removeAll { $0 === entity }
         }
@@ -177,33 +154,26 @@ open class Entity: HasHierarchy, HasTransform, EventSource {
             children.append(entity)
         }
         entity.parent = self
-        _ = preservingWorldTransform
+        if preservingWorldTransform {
+            let base = _worldTransform
+            // A zero scale cannot be undone; the local transform is then left as it was.
+            if base.scale.x != 0 && base.scale.y != 0 && base.scale.z != 0 {
+                let inverse = base.orientation.inverse
+                entity._position = inverse.act(world.position - base.position) / base.scale
+                entity._orientation = inverse * world.orientation
+                entity._scale = world.scale / base.scale
+            }
+        }
     }
 
+    // Visual bounds are the extent of the geometry of an entity and its descendants. No component here carries
+    // geometry, so the box is empty, as that of an entity without a model.
     func _visualBoundsImpl(
         recursive: Bool,
         relativeTo referenceEntity: Entity?,
         excludeInactive: Bool
     ) -> BoundingBox {
-        if excludeInactive && !isEnabled {
-            return BoundingBox()
-        }
-        var box = BoundingBox(min: _position, max: _position)
-        if recursive {
-            for child in children {
-                let childBox = child._visualBoundsImpl(
-                    recursive: true,
-                    relativeTo: nil,
-                    excludeInactive: excludeInactive
-                )
-                box = box.union(childBox)
-            }
-        }
-        if let ref = referenceEntity, !box.isEmpty {
-            let offset = ref._position
-            box = BoundingBox(min: box.min - offset, max: box.max - offset)
-        }
-        return box
+        return BoundingBox()
     }
 
     public final func playAnimation(
@@ -211,8 +181,7 @@ open class Entity: HasHierarchy, HasTransform, EventSource {
         transitionDuration: TimeInterval = 0,
         startsPaused: Bool = false
     ) -> AnimationPlaybackController {
-        _ = transitionDuration
-        return AnimationPlaybackController(duration: resource.duration, startsPaused: startsPaused)
+        return AnimationPlaybackController(duration: resource.duration)
     }
 
     // GUESS: marks the entity as an internal/ninja scene entity.
@@ -223,16 +192,17 @@ open class Entity: HasHierarchy, HasTransform, EventSource {
 
 @available(macOS 12.0, iOS 15.0, *)
 extension Entity {
-    // GUESS: validates that the file URL exists and is not a directory; RealityFoundation does not yet decode USDZ/reality files.
+    // GUESS: USDZ and Reality files cannot be decoded here, so loading always throws: CocoaError.fileNoSuchFile for
+    // anything that is not an existing local file, CocoaError.featureUnsupported for one that is.
     public convenience init(contentsOf url: URL, withName name: String? = nil) async throws {
         var isDirectory: ObjCBool = false
         guard url.isFileURL,
               FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory),
               !isDirectory.boolValue else {
-            throw RealityFoundationError.fileNotFound(url)
+            throw CocoaError(.fileNoSuchFile)
         }
         self.init()
-        self.name = name ?? url.deletingPathExtension().lastPathComponent
+        throw CocoaError(.featureUnsupported)
     }
 }
 
@@ -297,7 +267,7 @@ open class Scene: EventSource {
     open var name: String = ""
 
     // GUESS: anchoring type metadata defaults to nil unless configured.
-    public final var __anchoringType: __REAnchoringType? = nil
+    public internal(set) final var __anchoringType: __REAnchoringType? = nil
 
     open var anchors: AnchorCollection {
         AnchorCollection(storage: anchorStorage)
@@ -311,7 +281,7 @@ open class Scene: EventSource {
         self.name = name
     }
 
-    // GUESS: wraps a raw core scene handle into a Scene instance.
+    // GUESS: there are no core scenes to wrap; every call returns a new, empty Scene.
     public static func fromCore(_ handle: OpaquePointer) -> Scene {
         _ = handle
         return Scene()
