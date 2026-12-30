@@ -252,7 +252,7 @@ void Palette2CTab(PaletteHandle srcPalette, CTabHandle dstCTab)
 
 void SetPalette(WindowRef dstWindow, PaletteHandle srcPalette, Boolean cUpdates)
 {
-	NSetPalette(dstWindow, srcPalette, cUpdates ? pmAllUpdates : pmNoUpdates);
+	NSetPalette(dstWindow, srcPalette, (short) (cUpdates ? pmAllUpdates : pmNoUpdates));
 }
 
 void NSetPalette(WindowRef dstWindow, PaletteHandle srcPalette, short nCUpdates)
@@ -305,7 +305,7 @@ static PaletteHandle defaultPalette(void)
 		p = GetNewPalette(0);
 	UseResFile(current);
 	if (p)
-		NSetPalette((WindowRef) -1, p, pmNoUpdates);
+		NSetPalette((WindowRef) -1, p, (short) pmNoUpdates);
 	return p;
 }
 
@@ -515,6 +515,16 @@ void _QDPaletteWindowDisposed(WindowRef window)
 			break;
 		}
 	pthread_mutex_unlock(&gLock);
+}
+
+void MacAnimatePalette(WindowRef dstWindow, CTabHandle srcCTab, short srcIndex, short dstEntry, short dstLength)
+{
+	AnimatePalette(dstWindow, srcCTab, srcIndex, dstEntry, dstLength);
+}
+
+void MacResizePalette(PaletteHandle p, short size)
+{
+	ResizePalette(p, size);
 }
 
 #endif /* !__LP64__ */

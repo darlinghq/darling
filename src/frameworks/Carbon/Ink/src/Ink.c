@@ -160,3 +160,12 @@ void* InkUserWritingMode(void)
     if (verbose) puts("STUB: InkUserWritingMode called");
     return NULL;
 }
+
+
+#if !__LP64__
+ItemCount InkTextInsertAlternatesInMenu(InkTextRef iTextRef, MenuRef iMenuRef, MenuItemIndex iAfterItem)
+{
+    // Darling has no Ink recognition service to supply alternate text.
+    return 0;
+}
+#endif

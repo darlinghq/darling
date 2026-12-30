@@ -14,7 +14,6 @@ typedef CFTypeRef LSASNRef;
 typedef int LSSessionID;
 typedef int LSNotificationCode;
 typedef int LSNotificationID;
-typedef OptionBits LSInitializeFlags;
 
 enum
 {

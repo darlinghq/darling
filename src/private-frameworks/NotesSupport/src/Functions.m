@@ -2,19 +2,27 @@
 /* Copyright (C) 2026 Darling Developers */
 
 #import <NotesSupport/NotesSupport.h>
+#include <stdarg.h>
 
 NSString *ICKeyPathFromSelector(SEL selector)
 {
 	return NSStringFromSelector(selector);
 }
 
-void *ICKeyPathFromSelectors(void)
+NSString *ICKeyPathFromSelectors(SEL first, ...)
 {
-	static dispatch_once_t once;
-	dispatch_once(&once, ^{
-		NSLog(@"NotesSupport: ICKeyPathFromSelectors is not implemented");
-	});
-	return NULL;
+	if (first == NULL)
+		return @"";
+	NSMutableArray *parts = [NSMutableArray array];
+	va_list arguments;
+	va_start(arguments, first);
+	for (SEL selector = first; selector != NULL; selector = va_arg(arguments, SEL)) {
+		NSString *name = NSStringFromSelector(selector);
+		if (name != nil)
+			[parts addObject:name];
+	}
+	va_end(arguments);
+	return [parts componentsJoinedByString:@"."];
 }
 
 void dispatchMainAfterDelay(NSTimeInterval delay, dispatch_block_t block)

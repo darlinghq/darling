@@ -5,8 +5,9 @@
    in the heap); the application keeps the pointer, passes it to every call that takes a window, and gets it back in events. Darling's window
    is a record of its own, so the classic layer keeps a table from the application's storage to Darling's window (classic_glue.h): a pointer that the
    application passes is Darling's window where it is a storage (cg_ptr), the calls that give a window back give the
-   storage, and the first 156 bytes of the window (the WindowRecord) are copied to the storage after each trap, for the application that
-   reads the fields from its storage (GUESS WS1: only windowKind and refCon that the application wrote into the storage are written back). */
+   storage, and the first 156 bytes of the window (the WindowRecord; 170, the DialogRecord, for a dialog in dStorage) are copied to the storage after
+   each trap, for the application that reads the fields from its storage (GUESS WS1 and CD1 say which of the fields that the application wrote into the
+   storage are written back). A PowerPC program of InterfaceLib has the same table through the wrappers of its imports (LaunchCFMApp, cfm_records.c). */
 #ifndef CLASSIC_WINDOWS_H
 #define CLASSIC_WINDOWS_H
 
@@ -17,12 +18,28 @@ struct classic_glue_env;
 void *classic_NewWindow(void *storage, void *bounds, void *title, uint8_t visible, int16_t proc, void *behind, uint8_t go_away, int32_t ref_con);
 void *classic_GetNewWindow(int16_t id, void *storage, void *behind);
 void classic_SetWinColor(void *window, void *color_table);
+void classic_SetControlColor(void *control, void *color_table);
 /* GetAuxWin: FALSE, and the default auxiliary window record in the VAR argument (classic_windows.c) */
 uint8_t classic_GetAuxWin(void *window, void *handle_out);
 void *classic_NewCWindow(void *storage, void *bounds, void *title, uint8_t visible, int16_t proc, void *behind, uint8_t go_away, int32_t ref_con);
 void *classic_GetNewCWindow(int16_t id, void *storage, void *behind);
 void classic_CloseWindow(void *window);
 void classic_DisposeWindow(void *window);
+/* Dialogs in the application's own storage (dStorage), a DialogRecord of 170 bytes */
+void *classic_NewDialog(void *storage, void *bounds, void *title, uint8_t visible, int16_t proc, void *behind, uint8_t go_away, int32_t ref_con,
+	void *items);
+void *classic_NewColorDialog(void *storage, void *bounds, void *title, uint8_t visible, int16_t proc, void *behind, uint8_t go_away, int32_t ref_con,
+	void *items);
+void *classic_NewFeaturesDialog(void *storage, void *bounds, void *title, uint8_t visible, int16_t proc, void *behind, uint8_t go_away,
+	int32_t ref_con, void *items, uint32_t flags);
+void *classic_GetNewDialog(int16_t id, void *storage, void *behind);
+void classic_CloseDialog(void *dialog);
+void classic_DisposeDialog(void *dialog);
+/* The routine above that serves the routine of InterfaceLib called name for the PowerPC code of a program, or NULL for any other name */
+void (*classic_window_cfm_routine(const char *name))(void);
+/* The front of the window list (as the program knows the window, 0 for none), now and at each change, for a program whose low memory
+   classic_windows_bind was not given */
+void classic_windows_observe_front(void (*observer)(uint32_t front));
 /* The environment of the trap that the window layer was last given (classic_windows_set_environment), NULL before that */
 struct classic_glue_env;
 const struct classic_glue_env *classic_windows_env(void);
