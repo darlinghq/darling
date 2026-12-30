@@ -30,6 +30,7 @@
 // items out of range follows what the 10.14 Menu Manager does (black-box observation, tier 2;
 // the probe results are recorded with the tests in tests/src/carbon_menus.c).
 
+#include <CoreGraphics/CGSPresentation.h>
 #include <HIToolbox/Menus.h>
 #include <HIToolbox/CarbonEventsCore.h>
 #include <HIToolbox/CarbonEvents.h>
@@ -161,7 +162,6 @@ static ItemCount g_insertedCount;
 static ItemCount g_insertedCapacity;
 
 static MenuRef g_rootMenu;           // the root menu object, made by the first AcquireRootMenu()
-static bool g_menuBarVisible = true;
 static MenuID g_hilitedMenuID;
 
 static CFTypeID g_menuTypeID;
@@ -735,30 +735,76 @@ SInt16 _HIMenuBarPreferredHeight(void)
 
 SInt16 GetMBarHeight(void)
 {
-	if (!g_menuBarVisible)
+	if (!IsMenuBarVisible())
 		return 0;
 	return _HIMenuBarPreferredHeight();
 }
 
+// The mode and options of the menu bar and the Dock are CoreGraphics' presentation options of the process, which
+// AppKit's NSApplicationPresentationOptions and +[NSMenu setMenuBarVisible:] read and write as well. The bits below
+// are NSApplicationPresentationOptions; how they correspond was observed through the public calls of both frameworks
+// on macOS 10.14.4 (GUESS: kUIModeContentSuppressed with options, which was not observed, follows the other modes).
+enum
+{
+	kPresentationAutoHideDock = 1 << 0,
+	kPresentationHideDock = 1 << 1,
+	kPresentationAutoHideMenuBar = 1 << 2,
+	kPresentationHideMenuBar = 1 << 3,
+};
+
+// Each kUIOption beside the presentation option of the same meaning. The last one does not need a hidden Dock.
+static const struct
+{
+	SystemUIOptions option;
+	unsigned long presentation;
+	bool needsHiddenDock;
+} g_uiOptions[] = {
+	{kUIOptionDisableAppleMenu, 1 << 4, false},
+	{kUIOptionDisableProcessSwitch, 1 << 5, true},
+	{kUIOptionDisableForceQuit, 1 << 6, true},
+	{kUIOptionDisableSessionTerminate, 1 << 7, true},
+	{kUIOptionDisableHide, 1 << 8, false},
+};
+
+static SystemUIMode g_systemUIMode = kUIModeNormal;
+static SystemUIOptions g_systemUIOptions;
+
+static unsigned long presentationFor(SystemUIMode mode, SystemUIOptions options)
+{
+	static const unsigned long modes[] = {
+		[kUIModeNormal] = 0,
+		[kUIModeContentSuppressed] = kPresentationAutoHideDock,
+		[kUIModeContentHidden] = kPresentationHideDock,
+		[kUIModeAllHidden] = kPresentationHideDock | kPresentationHideMenuBar,
+		[kUIModeAllSuppressed] = kPresentationAutoHideDock | kPresentationAutoHideMenuBar,
+	};
+	unsigned long result = modes[mode];
+
+	if (options & kUIOptionAutoShowMenuBar)
+		result = (result & ~(unsigned long) kPresentationHideMenuBar) | kPresentationAutoHideMenuBar;
+
+	bool dockHidden = result & (kPresentationAutoHideDock | kPresentationHideDock);
+
+	for (size_t i = 0; i < sizeof(g_uiOptions) / sizeof(g_uiOptions[0]); i++)
+		if ((options & g_uiOptions[i].option) && (dockHidden || !g_uiOptions[i].needsHiddenDock))
+			result |= g_uiOptions[i].presentation;
+	return result;
+}
+
 void HideMenuBar(void)
 {
-	g_menuBarVisible = false;
-	_HIRedrawMenuBar();
+	SetSystemUIMode(kUIModeAllHidden, 0);
 }
 
 void ShowMenuBar(void)
 {
-	g_menuBarVisible = true;
-	_HIRedrawMenuBar();
+	SetSystemUIMode(kUIModeNormal, 0);
 }
 
 Boolean IsMenuBarVisible(void)
 {
-	return g_menuBarVisible;
+	return !(_CGSPresentationOptions() & (kPresentationAutoHideMenuBar | kPresentationHideMenuBar));
 }
-
-static SystemUIMode g_systemUIMode = kUIModeNormal;
-static SystemUIOptions g_systemUIOptions;
 
 OSStatus SetSystemUIMode(SystemUIMode inMode, SystemUIOptions inOptions)
 {
@@ -767,20 +813,43 @@ OSStatus SetSystemUIMode(SystemUIMode inMode, SystemUIOptions inOptions)
 
 	g_systemUIMode = inMode;
 	g_systemUIOptions = inOptions;
-	// The modes that hide or suppress the menu bar take it off the screen; the options that let
-	// the pointer bring it back are not acted on
-	if (inMode == kUIModeNormal || inMode == kUIModeContentSuppressed)
-		ShowMenuBar();
-	else
-		HideMenuBar();
+	// A hidden or suppressed menu bar is off the screen; nothing brings it back when the pointer is at the edge
+	_CGSSetPresentationOptions(presentationFor(inMode, inOptions));
+	_HIRedrawMenuBar();
 	return noErr;
 }
 
 SystemUIMode GetSystemUIMode(SystemUIOptions* outOptions)
 {
+	unsigned long current = _CGSPresentationOptions();
+	SystemUIMode mode = g_systemUIMode;
+	SystemUIOptions options = g_systemUIOptions;
+
+	// AppKit changed them since: the mode and options that stand for what it set
+	if (current != presentationFor(mode, options))
+	{
+		bool dockHidden = current & kPresentationHideDock;
+		bool dockSuppressed = current & kPresentationAutoHideDock;
+
+		options = 0;
+		if (current & kPresentationHideMenuBar)
+			mode = kUIModeAllHidden;
+		else if (current & kPresentationAutoHideMenuBar)
+		{
+			mode = dockHidden ? kUIModeAllHidden : dockSuppressed ? kUIModeAllSuppressed : kUIModeNormal;
+			if (!dockSuppressed)
+				options = kUIOptionAutoShowMenuBar;
+		}
+		else
+			mode = dockHidden ? kUIModeContentHidden : dockSuppressed ? kUIModeContentSuppressed : kUIModeNormal;
+
+		for (size_t i = 0; i < sizeof(g_uiOptions) / sizeof(g_uiOptions[0]); i++)
+			if (current & g_uiOptions[i].presentation)
+				options |= g_uiOptions[i].option;
+	}
 	if (outOptions)
-		*outOptions = g_systemUIOptions;
-	return g_systemUIMode;
+		*outOptions = options;
+	return mode;
 }
 
 void FlashMenuBar(MenuID menuID)
