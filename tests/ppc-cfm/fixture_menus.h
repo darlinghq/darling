@@ -13,12 +13,12 @@
 enum {
 	FXMN_INITGRAF, FXMN_NEWMENU, FXMN_APPENDMENU, FXMN_CALCSIZE, FXMN_HGETSTATE, FXMN_MEMERROR, FXMN_ISENABLED, FXMN_GETTITLE, FXMN_INSERT,
 	FXMN_GETHANDLE, FXMN_GETBAR, FXMN_SETBAR, FXMN_COUNT, FXMN_GETNEWMBAR, FXMN_NEWWINDOW, FXMN_NEWCONTROL, FXMN_SETDATA, FXMN_GETDATA,
-	FXMN_DISPOSEMENU, FXMN_DISPOSEHANDLE, FXMN_INITFONTS, FXMN_WRITE, FXMN_IMPORTS
+	FXMN_DISPOSEMENU, FXMN_DISPOSEHANDLE, FXMN_INITFONTS, FXMN_CUP, FXMN_WRITE, FXMN_IMPORTS
 };
 
 static const char *const fxmn_names[FXMN_IMPORTS] = { "InitGraf", "NewMenu", "AppendMenu", "CalcMenuSize", "HGetState", "MemError",
 	"IsMenuItemEnabled", "GetMenuTitle", "InsertMenu", "GetMenuHandle", "GetMenuBar", "SetMenuBar", "CountMItems", "GetNewMBar",
-	"NewWindow", "NewControl", "SetControlPopupMenuHandle", "GetControlPopupMenuHandle", "DisposeMenu", "DisposeHandle", "InitFonts", "write" };
+	"NewWindow", "NewControl", "SetControlPopupMenuHandle", "GetControlPopupMenuHandle", "DisposeMenu", "DisposeHandle", "InitFonts", "CallUniversalProc", "write" };
 
 enum {
 	FXMN_WORDS = 24,
@@ -27,7 +27,8 @@ enum {
 	FXMN_EDIT_AT = 340, FXMN_ITEMS_AT = 348, FXMN_BOUNDS_AT = 360, FXMN_EMPTY_AT = 368, FXMN_TITLE_AT = 372,
 	FXMN_MENU_AT = 632, FXMN_MENU2_AT = 636, FXMN_CONTROL_AT = 640, FXMN_GOT_AT = 644, FXMN_SIZE_AT = 648,
 	FXMN_OUT_AT = 652,
-	FXMN_DATA_LEN = FXMN_OUT_AT + 4 * FXMN_WORDS,
+	FXMN_CODE_AT = FXMN_OUT_AT + 4 * FXMN_WORDS,  /* a 68K routine */
+	FXMN_DATA_LEN = FXMN_CODE_AT + 16,
 };
 
 static void fxmn_call(struct fx_asm *a, unsigned slot)
@@ -135,6 +136,13 @@ static size_t fx_menus(uint8_t *b)
 	fxmn_handle(&a, FXMN_MENU_AT);
 	fxmn_call(&a, FXMN_COUNT);
 	fxmn_out(&a, 3, 12);
+	/* the same from 68K code, which reaches the Menu Manager by its trap: CallUniversalProc(code, procInfo, menu) */
+	fxt_data_ptr(&a, 3, FXMN_CODE_AT); fxt_li(&a, 4, 0xF1);         /* C convention, long result, one long */
+	fxmn_handle(&a, FXMN_MENU_AT);
+	fx_emit(&a, fx_d(FX_OP_ORI, 3, 5, 0));                          /* mr r5, r3 */
+	fxt_data_ptr(&a, 3, FXMN_CODE_AT);
+	fxmn_call(&a, FXMN_CUP);
+	fxmn_out(&a, 3, 20);
 
 	fxt_li(&a, 3, 128);                                             /* GetNewMBar(128): its menu is MENU 129 */
 	fxmn_call(&a, FXMN_GETNEWMBAR);
@@ -190,6 +198,15 @@ static size_t fx_menus(uint8_t *b)
 	memcpy(data + FXMN_EDIT_AT, "\x04" "Edit", 5);
 	memcpy(data + FXMN_ITEMS_AT, "\x07" "One;Two", 8);
 	fx_put32(data + FXMN_BOUNDS_AT, 0x00640064u); fx_put32(data + FXMN_BOUNDS_AT + 4, 0x007800E6u);  /* top 100, left 100, 120, 230 */
+	{
+		/* subq.w #2,sp; move.l 6(sp),-(sp); _CountMItems; moveq #0,d0; move.w (sp)+,d0; rts */
+		static const uint16_t count_items[] = { 0x554F, 0x2F2F, 0x0006, 0xA950, 0x7000, 0x301F, 0x4E75 };
+
+		for (i = 0; i < (int)(sizeof count_items / sizeof count_items[0]); i++) {
+			data[FXMN_CODE_AT + 2 * i] = (uint8_t)(count_items[i] >> 8);
+			data[FXMN_CODE_AT + 2 * i + 1] = (uint8_t)count_items[i];
+		}
+	}
 	return len;
 }
 
