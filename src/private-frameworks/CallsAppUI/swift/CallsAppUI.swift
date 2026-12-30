@@ -35,6 +35,7 @@ extension RecentsDetailProvider {
 }
 
 /// The main view of Phone. It is empty: Darling keeps no history of calls.
+// GUESS: an empty view and no voicemail to present.
 // GUESS: UIViewController superclass (macOS uses a private intermediate superclass).
 public class RecentsViewController: UIViewController {
 	let recentsDataSource: RecentsItemDataSource

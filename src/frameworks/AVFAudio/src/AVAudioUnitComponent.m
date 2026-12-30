@@ -20,6 +20,19 @@
 #import <AVFAudio/AVAudioUnitComponent.h>
 #import "AVFAudioStub.h"
 
+// The values are those observed on macOS 26.7.3.
+NSString *const AVAudioUnitManufacturerNameApple = @"Apple";
+NSString *const AVAudioUnitTypeOutput = @"Output";
+NSString *const AVAudioUnitTypeMusicDevice = @"Music Device";
+NSString *const AVAudioUnitTypeMusicEffect = @"Music Effect";
+NSString *const AVAudioUnitTypeFormatConverter = @"Format Converter";
+NSString *const AVAudioUnitTypeEffect = @"Effect";
+NSString *const AVAudioUnitTypeMixer = @"Mixer";
+NSString *const AVAudioUnitTypePanner = @"Panner";
+NSString *const AVAudioUnitTypeGenerator = @"Generator";
+NSString *const AVAudioUnitTypeOfflineEffect = @"Offline Effect";
+NSString *const AVAudioUnitTypeMIDIProcessor = @"MIDI Processor";
+
 @implementation AVAudioUnitComponent
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector

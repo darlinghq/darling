@@ -32,6 +32,29 @@ static void testSuperclasses(void)
 	CHECK([AVAudioUnitVarispeed isSubclassOfClass:[AVAudioUnitTimeEffect class]]);
 }
 
+// No unit can be instantiated: the handler is called once with an error, and not on the calling thread.
+static void testInstantiate(void)
+{
+	static atomic_int calls;
+	static atomic_int good;
+	dispatch_semaphore_t done = dispatch_semaphore_create(0);
+	AudioComponentDescription description = { kAudioUnitType_Effect, kAudioUnitSubType_Delay,
+		kAudioUnitManufacturer_Apple, 0, 0 };
+	[AVAudioUnit instantiateWithComponentDescription:description options:0
+		completionHandler:^(AVAudioUnit* unit, NSError* error) {
+			atomic_fetch_add(&calls, 1);
+			if (unit == nil && [error.domain isEqualToString:NSCocoaErrorDomain]
+					&& error.code == NSFeatureUnsupportedError && ![NSThread isMainThread])
+				atomic_store(&good, 1);
+			dispatch_semaphore_signal(done);
+		}];
+	CHECK(dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)) == 0);
+	usleep(100000);
+	CHECK(atomic_load(&calls) == 1);
+	CHECK(atomic_load(&good) == 1);
+	dispatch_release(done);
+}
+
 static void testSourceThroughDelay(void)
 {
 	static atomic_int renders;
@@ -74,6 +97,7 @@ int main(void)
 {
 	@autoreleasepool {
 		testSuperclasses();
+		testInstantiate();
 		testSourceThroughDelay();
 	}
 

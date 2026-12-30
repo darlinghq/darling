@@ -6,18 +6,13 @@
 
 #import <Foundation/Foundation.h>
 
-/* Types that the signatures of FaceTimeMac name. Only their names are used here. */
+/* Types that the signatures of FaceTimeMac name. Only their names are used here.
+ * DFRControllerProtocol and CHRecentCall live in ConversationKitShims.h. */
 @protocol DFRControllerDelegate <NSObject>
-@end
-@protocol DFRControllerProtocol <NSObject>
-@end
-@interface CHRecentCall : NSObject
 @end
 @interface FTRecentsItem : NSObject
 @end
 @interface FTRecentsController : NSObject
-@end
-@interface TUCallCenter : NSObject
 @end
 typedef NS_OPTIONS(NSUInteger, TUCallHistoryControllerOptions) {
 	TUCallHistoryControllerOptionsNone = 0,
