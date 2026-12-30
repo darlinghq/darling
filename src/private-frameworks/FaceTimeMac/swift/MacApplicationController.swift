@@ -85,7 +85,8 @@ public final class MacApplicationController {
 		stub("MacApplicationController.presentUnknownContactPopover")
 	}
 
-	public func terminateApp() { exit(0) }
+	// Nothing says that this call ends the process, so it does not.
+	public func terminateApp() { stub("MacApplicationController.terminateApp") }
 }
 
 public func handleContinuationOfUserActivity(userActivity: NSUserActivity, callCenter: TUCallCenter,
