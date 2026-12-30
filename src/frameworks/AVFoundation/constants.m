@@ -1164,3 +1164,5 @@ NSString *const AVURLAssetAlternativeConfigurationServiceIdentifierKey = @"Servi
 NSString *const AVURLAssetCacheKey = @"AVURLAssetCacheKey";
 NSString *const AVURLAssetDownloadCompleteSuccessNotification = @"AVURLAssetDownloadCompleteSuccessNotification";
 NSString *const AVURLAssetDownloadDestinationURLKey = @"AVURLAssetDownloadDestinationURLKey";
+// Private MIME-type option key, with the text of macOS 26.7.3.
+NSString *const AVURLAssetOutOfBandMIMETypeKey = @"AVURLAssetOutOfBandMIMETypeKey";

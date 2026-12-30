@@ -40,6 +40,8 @@ SInt16 LMGetScrVRes(void);
 void LMSetScrVRes(SInt16 value);
 UInt8 LMGetFractEnable(void);
 void LMSetFractEnable(UInt8 value);
+extern UInt8 _QDGetFractEnable(void);
+extern void _QDSetFractEnable(UInt8 value);
 Handle LMGetLastFOND(void);
 void LMSetLastFOND(Handle value);
 SInt32 LMGetLastSPExtra(void);
@@ -76,9 +78,8 @@ void LMSetScrHRes(SInt16 value) { g_lmScrHRes = value; }
 static SInt16 g_lmScrVRes = 72;
 SInt16 LMGetScrVRes(void) { return g_lmScrVRes; }
 void LMSetScrVRes(SInt16 value) { g_lmScrVRes = value; }
-static UInt8 g_lmFractEnable = 0;
-UInt8 LMGetFractEnable(void) { return g_lmFractEnable; }
-void LMSetFractEnable(UInt8 value) { g_lmFractEnable = value; }
+UInt8 LMGetFractEnable(void) { return _QDGetFractEnable(); }
+void LMSetFractEnable(UInt8 value) { _QDSetFractEnable(value); }
 static Handle g_lmLastFOND = NULL;
 Handle LMGetLastFOND(void) { return g_lmLastFOND; }
 void LMSetLastFOND(Handle value) { g_lmLastFOND = value; }

@@ -47,6 +47,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND TARGET swiftFoundation)
 	add_darling_swift_object(AppleMediaServices
 		SOURCES
 			"${CMAKE_CURRENT_SOURCE_DIR}/swift/StoreReviewGatingController.swift"
+			"${CMAKE_CURRENT_SOURCE_DIR}/swift/PrivateIdentifiersProvider.swift"
 			"${CMAKE_CURRENT_SOURCE_DIR}/swift/CampaignAttributor.swift"
 		MODULES Foundation
 		MODULE_SUBDIR AppleMediaServices

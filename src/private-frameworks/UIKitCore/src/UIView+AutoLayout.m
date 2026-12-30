@@ -630,6 +630,17 @@ static char containerSafeAreaKey;
 	                  rect.size.width + insets.left + insets.right, rect.size.height + insets.top + insets.bottom);
 }
 
+/* Whether a constraint of this view or of its subviews may size it. */
+- (BOOL)_holdsConstraints
+{
+	if ([[self constraints] count] > 0)
+		return YES;
+	for (UIView *subview in [self subviews])
+		if ([subview _holdsConstraints])
+			return YES;
+	return NO;
+}
+
 - (CGSize)systemLayoutSizeFittingSize:(CGSize)targetSize
 {
 	return [self systemLayoutSizeFittingSize:targetSize withHorizontalFittingPriority:UILayoutPriorityFittingSizeLevel
@@ -643,6 +654,11 @@ static char containerSafeAreaKey;
 	_UIViewNoteConstraintClass(self);
 	[self updateConstraintsIfNeeded];
 	updateSystemGuides(self);
+	/* A view that no constraint sizes, and that has no size of its own, keeps
+	 * the one it has: observed on macOS 26.7.3, Mac Catalyst. */
+	CGSize intrinsic = [self intrinsicContentSize];
+	if (intrinsic.width == UIViewNoIntrinsicMetric && intrinsic.height == UIViewNoIntrinsicMetric && ![self _holdsConstraints])
+		return [self bounds].size;
 	return DarlingLayoutSizeFitting(self, targetSize, horizontal, vertical);
 }
 

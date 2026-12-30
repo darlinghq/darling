@@ -17,6 +17,7 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 #include "AXUIElementInternal.h"
+#include <HIServices/AXServer.h>
 #include <pthread.h>
 
 float axGlobalTimeout;
@@ -43,8 +44,15 @@ static CFStringRef elementCopyDescription(CFTypeRef cf)
 	return CFStringCreateWithFormat(NULL, NULL, CFSTR("<AXUIElement %p> {pid=%d}"), cf, element->pid);
 }
 
+static void elementFinalize(CFTypeRef cf)
+{
+	const struct __AXUIElement *element = cf;
+	if (element->owner)
+		CFRelease(element->owner);
+}
+
 static const CFRuntimeClass elementClass = {
-	0, "AXUIElement", NULL, NULL, NULL, elementEqual, elementHash, NULL, elementCopyDescription,
+	0, "AXUIElement", NULL, NULL, elementFinalize, elementEqual, elementHash, NULL, elementCopyDescription,
 };
 
 static CFTypeID elementTypeID;
@@ -72,6 +80,7 @@ static AXUIElementRef createElement(Boolean systemWide, pid_t pid, UInt32 pidVer
 	element->token = token;
 	element->pidVersion = pidVersion;
 	element->timeout = 0;
+	element->owner = NULL;
 	return element;
 }
 
@@ -84,6 +93,14 @@ AXUIElementRef AXUIElementCreateApplication(pid_t pid)
 AXUIElementRef axElementCreate(pid_t pid, UInt32 pidVersion, uint64_t token)
 {
 	return createElement(false, pid, token != 0 ? pidVersion : 0, token);
+}
+
+AXUIElementRef AXServerCreateElementWithOwner(AXServerToken token, CFTypeRef owner)
+{
+	struct __AXUIElement *element = (struct __AXUIElement *) AXServerCreateElement(token);
+	if (element && owner)
+		element->owner = CFRetain(owner);
+	return element;
 }
 
 AXUIElementRef AXUIElementCreateSystemWide(void)

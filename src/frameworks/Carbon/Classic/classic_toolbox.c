@@ -1139,12 +1139,14 @@ void classic_tb_vbl_tick(struct classic_tb *tb, const struct classic_tb_env *env
 
 /* ---- Window Manager ---- */
 
-/* WindowList: the front of the window list, which Carbon's FrontWindow says; the answer is kept in low memory, where an
-   application reads WindowList directly. Carbon's window references are the window pointers, so that is the value. */
+/* WindowList: the first window of the window list, shown or not (Inside Macintosh: Macintosh Toolbox Essentials, "Window Manager": the list has
+   all the windows; FrontWindow is the first visible one), which Carbon's GetWindowList says. A program follows nextWindow from there, so a
+   hidden window that is in front must not be left out. The answer is kept in low memory, where an application reads WindowList directly.
+   Carbon's window references are the window pointers, so that is the value. */
 const char *classic_tb_window_list(struct classic_tb *tb, const struct classic_tb_env *env, uint32_t *list)
 {
 	uint32_t a[8] = { 0 }, front;
-	const char *m = carbon(env, "LMGetWindowList", "FrontWindow", a, &front);
+	const char *m = carbon(env, "LMGetWindowList", "GetWindowList", a, &front);
 
 	if (m != NULL)
 		return m;

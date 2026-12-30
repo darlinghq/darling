@@ -745,6 +745,18 @@ void GetPort(GrafPtr *port) {
 	}
 }
 
+Boolean QDSwapPort(CGrafPtr inNewPort, CGrafPtr *outOldPort)
+{
+	GrafPtr oldPort;
+	GetPort(&oldPort);
+	if (outOldPort)
+		*outOldPort = oldPort;
+	if (oldPort == inNewPort)
+		return false;
+	SetPort(inNewPort);
+	return true;
+}
+
 // The current port, as the QuickDraw global thePort holds it
 GrafPtr GetQDGlobalsThePort(void) {
 	QDCallerPortsPublish();

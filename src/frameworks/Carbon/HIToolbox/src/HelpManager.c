@@ -2,8 +2,7 @@
 /* Copyright (C) 2026 Lubos Dolezel */
 /* The Help Manager (see MacHelp.h). Help tags: the content set for a control or window, or supplied by a callback, is shown in a small
    borderless window after the pointer has rested over it; an event loop timer of the main thread looks at the pointer. The content of
-   menus is kept, not shown. Balloon help: the program shows its balloons itself (HMShowBalloon); the balloons that the Help Manager
-   would make from 'hmnu', 'hdlg' and 'hrct' resources are not made. */
+   menus is kept for callers. Balloon Help resources can supply Help Tags through the explicit conversion calls. */
 #ifndef __LP64__
 
 #include <HIToolbox/MacHelp.h>
@@ -14,6 +13,7 @@
 #include <HIToolbox/HITheme.h>
 #include <HIToolbox/HIView.h>
 #include <CarbonCore/MacMemory.h>
+#include <CarbonCore/MixedModeCallable.h>
 #include <CarbonCore/Resources.h>
 #include <CarbonCore/TextUtils.h>
 #include <CoreGraphics/CoreGraphics.h>
@@ -263,12 +263,42 @@ static bool isMenuItem(MenuRef menu, MenuItemIndex item)
 
 OSStatus HMSetMenuItemHelpContent(MenuRef inMenu, MenuItemIndex inItem, const HMHelpContentRec* inContent)
 {
-	return isMenuItem(inMenu, inItem) ? setContent(inMenu, inItem, kKindMenuItem, inContent) : paramErr;
+	if (!isMenuItem(inMenu, inItem))
+		return paramErr;
+	OSStatus status = setContent(inMenu, inItem, kKindMenuItem, inContent);
+	if (status == noErr && inItem)
+		RemoveMenuItemProperty(inMenu, inItem, kHIMenuBalloonCreator, kHIMenuBalloonStatesTag);
+	return status;
 }
 
 OSStatus HMGetMenuItemHelpContent(MenuRef inMenu, MenuItemIndex inItem, HMHelpContentRec* outContent)
 {
-	return isMenuItem(inMenu, inItem) ? getContent(inMenu, inItem, kKindMenuItem, outContent) : paramErr;
+	if (!isMenuItem(inMenu, inItem))
+		return paramErr;
+	OSStatus status = getContent(inMenu, inItem, kKindMenuItem, outContent);
+	HMHelpContent states[4];
+	ByteCount size = 0;
+	if (status == noErr && inItem && GetMenuItemProperty(inMenu, inItem, kHIMenuBalloonCreator, kHIMenuBalloonStatesTag,
+		sizeof(states), &size, states) == noErr && size == sizeof(states))
+	{
+		CharParameter mark = noMark;
+		GetItemMark(inMenu, inItem, &mark);
+		unsigned state = !IsMenuItemEnabled(inMenu, inItem) ? 1 :
+			(mark == checkMark ? 2 : (mark != noMark ? 3 : 0));
+		// Resource-backed entries contain strings or resource IDs, never pointers.
+		switch (states[state].contentType)
+		{
+			case kHMNoContent:
+			case kHMPascalStrContent:
+			case kHMStringResContent:
+			case kHMStrResContent:
+			case kHMTextResContent:
+				outContent->content[kHMMinimumContentIndex] = states[state];
+				outContent->content[kHMMaximumContentIndex].contentType = kHMNoContent;
+				break;
+		}
+	}
+	return status;
 }
 
 OSStatus HMInstallControlContentCallback(ControlRef inControl, HMControlContentUPP inContentUPP)
@@ -311,6 +341,66 @@ void DisposeHMControlContentUPP(HMControlContentUPP userUPP) { (void) userUPP; }
 void DisposeHMWindowContentUPP(HMWindowContentUPP userUPP) { (void) userUPP; }
 void DisposeHMMenuTitleContentUPP(HMMenuTitleContentUPP userUPP) { (void) userUPP; }
 void DisposeHMMenuItemContentUPP(HMMenuItemContentUPP userUPP) { (void) userUPP; }
+
+OSStatus InvokeHMControlContentUPP(ControlRef inControl, Point inGlobalMouse, HMContentRequest inRequest,
+	HMContentProvidedType* outContentProvided, HMHelpContentPtr ioHelpContent, HMControlContentUPP userUPP)
+{
+	return userUPP ? _MixedModeCallableProc(userUPP)(inControl, inGlobalMouse, inRequest, outContentProvided, ioHelpContent) : paramErr;
+}
+
+OSStatus InvokeHMWindowContentUPP(WindowRef inWindow, Point inGlobalMouse, HMContentRequest inRequest,
+	HMContentProvidedType* outContentProvided, HMHelpContentPtr ioHelpContent, HMWindowContentUPP userUPP)
+{
+	return userUPP ? _MixedModeCallableProc(userUPP)(inWindow, inGlobalMouse, inRequest, outContentProvided, ioHelpContent) : paramErr;
+}
+
+OSStatus InvokeHMMenuTitleContentUPP(MenuRef inMenu, HMContentRequest inRequest,
+	HMContentProvidedType* outContentProvided, HMHelpContentPtr ioHelpContent, HMMenuTitleContentUPP userUPP)
+{
+	return userUPP ? _MixedModeCallableProc(userUPP)(inMenu, inRequest, outContentProvided, ioHelpContent) : paramErr;
+}
+
+OSStatus InvokeHMMenuItemContentUPP(const MenuTrackingData* inTrackingData, HMContentRequest inRequest,
+	HMContentProvidedType* outContentProvided, HMHelpContentPtr ioHelpContent, HMMenuItemContentUPP userUPP)
+{
+	return userUPP ? _MixedModeCallableProc(userUPP)(inTrackingData, inRequest, outContentProvided, ioHelpContent) : paramErr;
+}
+
+OSStatus HMGetWindowContentCallback(WindowRef inWindow, HMWindowContentUPP* outContentUPP)
+{
+	if (!outContentUPP || !IsValidWindowPtr(inWindow))
+		return paramErr;
+	pthread_mutex_lock(&g_lock);
+	struct HelpEntry* entry = findEntry(inWindow, 0, false, kKindWindow);
+
+	*outContentUPP = entry ? (HMWindowContentUPP) entry->callback : NULL;
+	pthread_mutex_unlock(&g_lock);
+	return noErr;
+}
+
+OSStatus HMGetMenuTitleContentCallback(MenuRef inMenu, HMMenuTitleContentUPP* outContentUPP)
+{
+	if (!outContentUPP || !_HIIsMenu(inMenu))
+		return paramErr;
+	pthread_mutex_lock(&g_lock);
+	struct HelpEntry* entry = findEntry(inMenu, 0, false, kKindMenuItem);
+
+	*outContentUPP = entry ? (HMMenuTitleContentUPP) entry->callback : NULL;
+	pthread_mutex_unlock(&g_lock);
+	return noErr;
+}
+
+OSStatus HMGetMenuItemContentCallback(MenuRef inMenu, HMMenuItemContentUPP* outContentUPP)
+{
+	if (!outContentUPP || !_HIIsMenu(inMenu))
+		return paramErr;
+	pthread_mutex_lock(&g_lock);
+	struct HelpEntry* entry = findEntry(inMenu, 0, false, kKindMenuItem);
+
+	*outContentUPP = entry ? (HMMenuItemContentUPP) entry->itemCallback : NULL;
+	pthread_mutex_unlock(&g_lock);
+	return noErr;
+}
 
 // ---- the text of a content ----
 
@@ -964,6 +1054,21 @@ OSErr HMGetHelpMenuHandle(MenuRef* menu)
 		help = g_helpMenu;
 	}
 	*menu = help;
+	return noErr;
+}
+
+OSStatus HMGetHelpMenu(MenuRef* outHelpMenu, MenuItemIndex* outFirstCustomItemIndex)
+{
+	MenuRef menu;
+	OSStatus status = HMGetHelpMenuHandle(&menu);
+
+	if (status != noErr)
+		return status;
+	if (outHelpMenu)
+		*outHelpMenu = menu;
+	// No built-in items are inserted before the caller's items.
+	if (outFirstCustomItemIndex)
+		*outFirstCustomItemIndex = 1;
 	return noErr;
 }
 

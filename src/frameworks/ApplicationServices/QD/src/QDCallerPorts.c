@@ -429,7 +429,6 @@ static void initRecord(void *record, Boolean color) {
 	if (p->clipRgn)
 		DisposeRgn(p->clipRgn);
 	p->clipRgn = NULL;
-	p->clipIsRect = false;
 	p->penLoc.h = p->penLoc.v = 0;
 	p->penSize.h = p->penSize.v = 1;
 	p->penMode = 8; // patCopy
