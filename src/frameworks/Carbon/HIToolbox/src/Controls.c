@@ -1763,7 +1763,7 @@ void SetControlReference(ControlRef theControl, SInt32 data)
 }
 
 // Control Manager Reference, GetAuxiliaryControlRecord (also GetAuxCtl): the handle of the control's auxiliary control record, whose
-// acRefCon is the program's. No control here has a color table of its own (there is no SetControlColor), so the
+// acRefCon is the program's. No control here has a color table of its own (a classic program's SetControlColor keeps none), so the
 // answer is FALSE, which is the documented answer for a control whose color table was not changed. The record is made when
 // first asked for (cleared, owned by the control) and stays the same handle until the control is disposed of.
 Boolean GetAuxiliaryControlRecord(ControlRef theControl, AuxCtlHandle* acHndl)
