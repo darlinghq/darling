@@ -61,6 +61,9 @@ struct launch_parameters
 	CFArrayRef argv;
 	CFDictionaryRef environment;
 	const AppleEvent *initialEvent; /* for a running application as well */
+	/* for a classic application that takes its documents as application parameters (file URLs), else NULL */
+	CFArrayRef documents;
+	Boolean printDocuments;
 };
 
 static OSStatus launch_application_pid(CFURLRef appPath, const struct launch_parameters *params, pid_t *outPid);
@@ -521,13 +524,38 @@ static OSStatus deliver_items(CFURLRef appURL, CFArrayRef urls, Boolean newInsta
 		pid = find_running_instance(bundleID);
 	else if (!newInstance && _LSIsClassicApplicationURL(appURL))
 		pid = find_classic_instance(appURL);
+
+	/* A classic application that takes no high-level events gets no Apple events: the documents it is launched with are its
+	   application parameters (Inside Macintosh: Files, "Introduction to File Management", GetAppParms).
+	   GUESS: one that is running already is only left running; the system of the time could not hand it documents. */
+	Boolean byParameters = _LSIsClassicApplicationURL(appURL) && !_LSClassicTakesAppleEvents(appURL);
+	struct launch_parameters local = { 0 };
+	CFMutableArrayRef documents = NULL;
+
+	if (byParameters && pid == 0 && urls != NULL)
+	{
+		documents = CFArrayCreateMutable(kCFAllocatorDefault, 0, &kCFTypeArrayCallBacks);
+		for (CFIndex i = 0; i < CFArrayGetCount(urls); i++)
+			if (is_file_url(CFArrayGetValueAtIndex(urls, i)))
+				CFArrayAppendValue(documents, CFArrayGetValueAtIndex(urls, i));
+		if (params != NULL)
+			local = *params;
+		local.documents = documents;
+		local.printDocuments = print;
+		params = &local;
+	}
 	if (pid == 0)
 	{
 		status = launch_application_pid(appURL, params, &pid);
+		if (documents != NULL)
+			CFRelease(documents);
 		if (status != noErr)
 			return status;
 		started = true;
 	}
+
+	if (byParameters)
+		goto delivered;
 
 	if (params != NULL && params->initialEvent != NULL)
 	{
@@ -563,6 +591,7 @@ static OSStatus deliver_items(CFURLRef appURL, CFArrayRef urls, Boolean newInsta
 	}
 	CFRelease(files);
 
+delivered:
 	if (outLaunchedURL != NULL)
 	{
 		if (*outLaunchedURL != NULL)
@@ -1348,7 +1377,9 @@ static char **add_job_name(char **env, const char *label)
 
 static OSStatus launch_classic_pid(CFURLRef appPath, const struct launch_parameters *params, pid_t *outPid)
 {
-	char path[PATH_MAX], **env = NULL, *label = NULL, *argv[3];
+	char path[PATH_MAX], **env = NULL, *label = NULL, **argv = NULL;
+	int argc = 0;
+	CFIndex documents = params != NULL && params->documents != NULL ? CFArrayGetCount(params->documents) : 0;
 	struct spawn_via_launchd_attr attr;
 	pid_t pid;
 	OSStatus status = paramErr;
@@ -1374,9 +1405,22 @@ static OSStatus launch_classic_pid(CFURLRef appPath, const struct launch_paramet
 
 	env = add_job_name(env, label);
 
-	argv[0] = LS_CLASSIC_LAUNCHER;
-	argv[1] = path;
-	argv[2] = NULL;
+	/* LaunchCFMApp <application> [-print] [document...] */
+	argv = calloc(documents + 4, sizeof(char *));
+	if (argv == NULL)
+		goto cleanup;
+	argv[argc++] = LS_CLASSIC_LAUNCHER;
+	argv[argc++] = path;
+	if (documents > 0 && params->printDocuments)
+		argv[argc++] = "-print";
+	for (CFIndex i = 0; i < documents; i++)
+	{
+		char document[PATH_MAX];
+
+		if (CFURLGetFileSystemRepresentation(CFArrayGetValueAtIndex(params->documents, i), true, (UInt8 *) document, sizeof(document))
+				&& (argv[argc] = strdup(document)) != NULL)
+			argc++;
+	}
 	memset(&attr, 0, sizeof(attr));
 	attr.spawn_env = (const char *const *) env;
 	pid = spawn_via_launchd(label, (const char *const *) argv, &attr);
@@ -1391,6 +1435,14 @@ static OSStatus launch_classic_pid(CFURLRef appPath, const struct launch_paramet
 	status = noErr;
 
 cleanup:
+	if (argv != NULL)
+	{
+		int first = documents > 0 && params->printDocuments ? 3 : 2;
+
+		for (int i = first; i < argc; i++)
+			free(argv[i]);
+		free(argv);
+	}
 	free(label);
 	free_string_list(env);
 	return status;

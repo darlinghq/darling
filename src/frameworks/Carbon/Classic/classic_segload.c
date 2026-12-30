@@ -22,6 +22,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "classic_appfiles.h"
 #include "classic_be.h"
 #include "classic_internal.h"
 #include "classic_segload.h"
@@ -44,7 +45,8 @@
 #define TRAP_LOADSEG 0xA9F0u
 #define APP_NAME_BYTES 34u    /* CurApName */
 #define APP_NAME_MAX 33u      /* the longest Pascal string it holds */
-#define APP_FILES_BYTES 8u    /* a master pointer, then the Finder information: message word, count word */
+/* a master pointer, then the Finder information (classic_appfiles.h) */
+#define APP_FILES_BYTES (4u + CLASSIC_APPFILES_BYTES)
 
 static uint8_t *guest(const struct classic_segloader *sl, uint32_t address, uint32_t length, const char *what, struct classic_error *err)
 {
@@ -822,7 +824,8 @@ enum classic_status classic_segload_init(struct classic_segloader *sl, const str
 		|| !(handle = classic_lowmem_at(img, "AppParmHandle", 4, err))
 		|| !(sl->cur_jt_offset = classic_lowmem_at(img, "CurJTOffset", 2, err)))
 		return err->status;
-	/* a handle to Finder information with the message appOpen (0) and no files, in the page the image records as app_files; a
+	/* a handle to Finder information, in the region the image records as app_files: the message appOpen (0) and no files here,
+	   which classic_launch replaces with the documents of the launch; a
 	   master pointer here, a Memory Manager block once task M2 serves one (GUESS C39) */
 	classic_put32(img->app_files.host, img->app_files.address + 4);
 	classic_put16(img->app_files.host + 4, 0);

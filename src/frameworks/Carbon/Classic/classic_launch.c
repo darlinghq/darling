@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
+#include "classic_appfiles.h"
 #include "classic_launch.h"
 #include "classic_files.h"
 #include "classic_driver.h"
@@ -863,6 +864,13 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 	classic_windows_bind(&l->env, l->img.lowmem.host);
 	classic_controls_bind(&l->env);
 	classic_files_bind(&l->env);
+	{
+		/* the documents of the launch, whose working directories the File Manager can open now */
+		uint32_t length;
+		const uint8_t *info = classic_appfiles(host, &length);
+
+		memcpy(l->img.app_files.host + 4, info, length);
+	}
 	classic_driver_bind(&l->env, l->img.lowmem.host);
 	l->fork_read = classic_fork_read;
 	classic_lists_bind(&l->env);

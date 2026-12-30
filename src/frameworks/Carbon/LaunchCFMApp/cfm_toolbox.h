@@ -172,6 +172,8 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_adb_op);
 CFM_TOOLBOX_ROUTINE(cfm_tb_get_default_startup);
 CFM_TOOLBOX_ROUTINE(cfm_tb_get_os_default);
 CFM_TOOLBOX_ROUTINE(cfm_tb_count_app_files);
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_app_files);
+CFM_TOOLBOX_ROUTINE(cfm_tb_clr_app_files);
 CFM_TOOLBOX_ROUTINE(cfm_tb_make_data_executable);
 CFM_TOOLBOX_ROUTINE(cfm_tb_environs);
 CFM_TOOLBOX_ROUTINE(cfm_tb_get_mmu_mode);

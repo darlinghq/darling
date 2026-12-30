@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
+#include "classic_appfiles.h"
 #include "cfm_main.h"
 #include "cfm_appheap.h"
 #include "cfm_fragments.h"
@@ -144,11 +145,17 @@ int cfm_main(int argc, char **argv, const struct cfm_host *host, FILE *err)
 	int16_t (*current_resource_file)(void);
 	int16_t app_refnum = 0;
 
-	if (argc != 2) {
-		fprintf(err, "usage: LaunchCFMApp <file.pef>\n");
+	/* the application, then the documents it was opened with, if it gets them as its application parameters */
+	if (argc < 2) {
+		fprintf(err, "usage: LaunchCFMApp <file.pef> [[-print] <document>...]\n");
 		return 2;
 	}
 	path = argv[1];
+	if (argc > 2) {
+		int print = strcmp(argv[2], "-print") == 0;
+
+		classic_appfiles_request(argv + 2 + print, argc - 2 - print, print);
+	}
 	loaded = cfm_file_load(path, host, &file, msg, sizeof msg);
 	if (!loaded && !file.regular)
 		return fail(err, path, msg);
