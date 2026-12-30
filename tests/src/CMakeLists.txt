@@ -57,6 +57,8 @@ darling_guest_test(launchservices_open_relative_path LIBRARIES AppKit CoreServic
 # LaunchServices: items opened before launchservicesd has registered the applications, in a prefix of its own
 add_test(NAME launchservices_first_start COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/../launchservices-first-start.sh)
 set_tests_properties(launchservices_first_start PROPERTIES TIMEOUT 900 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
+# LaunchServices: the applications inside an application, and the types they declare
+darling_guest_test(launchservices_nested_applications LIBRARIES CoreServices)
 # LaunchServices: the kind of a file without an extension follows its Finder type
 darling_guest_test(launchservices_kind_type_code ARC LIBRARIES Foundation CoreServices)
 # File Manager: the startup volume as a classic program sees it (the parameter block calls exist only in the 32-bit interfaces)
