@@ -6407,3 +6407,10 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET CommunicationsUI AND TARGET swiftFaceTimeMe
 		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
 	endforeach()
 endif()
+
+darling_guest_test(avfoundation_private_names ARCHS ${DARLING_ARCHS} LIBRARIES CoreFoundation QuartzCore)
+foreach (arch IN LISTS DARLING_ARCHS)
+	if (TARGET avfoundation_private_names_${arch} AND TARGET AVFoundation)
+		add_dependencies(avfoundation_private_names_${arch} AVFoundation)
+	endif()
+endforeach()
