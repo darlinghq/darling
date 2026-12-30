@@ -75,12 +75,12 @@ extension UIEdgeInsets {
 }
 
 extension UIKit.UIFont {
-    public static func preferredFont(forTextStyle style: UIFontTextStyle, weight: UIFontWeight) -> UIKit.UIFont {
+    public static func preferredFont(forTextStyle style: UIKit.UIFont.TextStyle, weight: UIKit.UIFont.Weight) -> UIKit.UIFont {
         let base = UIKit.UIFont.preferredFont(forTextStyle: style)
-        return UIKit.UIFont.systemFont(ofSize: base.pointSize, weight: weight.rawValue)
+        return UIKit.UIFont.systemFont(ofSize: base.pointSize, weight: weight)
     }
 
-    public static func emphasizedPreferredFont(forTextStyle style: UIFontTextStyle) -> UIKit.UIFont {
+    public static func emphasizedPreferredFont(forTextStyle style: UIKit.UIFont.TextStyle) -> UIKit.UIFont {
         let base = UIKit.UIFont.preferredFont(forTextStyle: style)
         return UIKit.UIFont.boldSystemFont(ofSize: base.pointSize)
     }
