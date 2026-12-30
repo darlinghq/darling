@@ -150,31 +150,48 @@ static void testViews(void)
 #ifdef DARLING
 	// Not yet measured on macOS 26.7.3 (see MobileTimerUI/PROVENANCE.md).
 	Class uiColor = objc_getClass("UIColor");
-	SEL tintSel = @selector(mtui_tintColor);
 	expect(uiColor != Nil, "UIColor class loaded");
-	expect(uiColor != Nil && [uiColor respondsToSelector:tintSel], "UIColor responds to mtui_tintColor");
-	Method cm = uiColor != Nil ? class_getClassMethod(uiColor, tintSel) : NULL;
-	expect(cm != NULL, "+[UIColor mtui_tintColor] registered");
-	expect(uiColor != Nil && class_getClassMethod(class_getSuperclass(uiColor), tintSel) == NULL,
-		"mtui_tintColor defined on UIColor, not its superclass");
-	if (cm) {
-		char ret[8] = {0};
-		method_getReturnType(cm, ret, sizeof(ret));
-		BOOL retOK = strcmp(ret, @encode(id)) == 0;
-		BOOL argsOK = method_getNumberOfArguments(cm) == 2;
-		expect(retOK, "mtui_tintColor returns id");
-		expect(argsOK, "mtui_tintColor takes 0 explicit args");
-		Dl_info impInfo = {0}, fwInfo = {0};
-		IMP imp = method_getImplementation(cm);
-		void *mtuiSym = find("MTUIIsPadIdiom");
-		expect(mtuiSym != NULL && dladdr((const void *)imp, &impInfo) != 0 && dladdr(mtuiSym, &fwInfo) != 0
-			&& impInfo.dli_fbase == fwInfo.dli_fbase,
-			"mtui_tintColor IMP originates in MobileTimerUI");
-		if (retOK && argsOK) {
-			id tint = ((id (*)(id, SEL))objc_msgSend)(uiColor, tintSel);
-			expect(tint != nil && [tint isKindOfClass:uiColor], "mtui_tintColor returns a UIColor");
-			id orange = ((id (*)(id, SEL))objc_msgSend)(uiColor, @selector(systemOrangeColor));
-			expect(orange != nil && [tint isEqual:orange], "mtui_tintColor matches systemOrangeColor");
+	static const struct { const char *name; const char *expected; } mtuiColors[] = {
+		{ "mtui_tintColor", "systemOrangeColor" },
+		{ "mtui_backgroundColor", "systemBackgroundColor" },
+	};
+	void *mtuiSym = find("MTUIIsPadIdiom");
+	Dl_info fwInfo = {0};
+	BOOL fwOK = mtuiSym != NULL && dladdr(mtuiSym, &fwInfo) != 0;
+	for (size_t i = 0; i < sizeof(mtuiColors) / sizeof(mtuiColors[0]); i++) {
+		const char *name = mtuiColors[i].name;
+		SEL colorSel = sel_registerName(name);
+		SEL expectedSel = sel_registerName(mtuiColors[i].expected);
+		char what[128];
+		snprintf(what, sizeof(what), "UIColor responds to %s", name);
+		expect(uiColor != Nil && [uiColor respondsToSelector:colorSel], what);
+		Method cm = uiColor != Nil ? class_getClassMethod(uiColor, colorSel) : NULL;
+		snprintf(what, sizeof(what), "+[UIColor %s] registered", name);
+		expect(cm != NULL, what);
+		snprintf(what, sizeof(what), "%s defined on UIColor, not its superclass", name);
+		expect(uiColor != Nil && class_getClassMethod(class_getSuperclass(uiColor), colorSel) == NULL, what);
+		if (cm) {
+			char ret[8] = {0};
+			method_getReturnType(cm, ret, sizeof(ret));
+			BOOL retOK = strcmp(ret, @encode(id)) == 0;
+			BOOL argsOK = method_getNumberOfArguments(cm) == 2;
+			snprintf(what, sizeof(what), "%s returns id", name);
+			expect(retOK, what);
+			snprintf(what, sizeof(what), "%s takes 0 explicit args", name);
+			expect(argsOK, what);
+			Dl_info impInfo = {0};
+			IMP imp = method_getImplementation(cm);
+			snprintf(what, sizeof(what), "%s IMP originates in MobileTimerUI", name);
+			expect(fwOK && dladdr((const void *)imp, &impInfo) != 0
+				&& impInfo.dli_fbase == fwInfo.dli_fbase, what);
+			if (retOK && argsOK) {
+				id color = ((id (*)(id, SEL))objc_msgSend)(uiColor, colorSel);
+				snprintf(what, sizeof(what), "%s returns a UIColor", name);
+				expect(color != nil && [color isKindOfClass:uiColor], what);
+				id expected = ((id (*)(id, SEL))objc_msgSend)(uiColor, expectedSel);
+				snprintf(what, sizeof(what), "%s matches %s", name, mtuiColors[i].expected);
+				expect(expected != nil && [color isEqual:expected], what);
+			}
 		}
 	}
 #endif
