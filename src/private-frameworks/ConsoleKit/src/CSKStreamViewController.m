@@ -15,6 +15,7 @@
 - (instancetype)initWithStreamSource:(id<CSKStreamSource>)source capacity:(NSUInteger)capacity;
 - (void)updateMessagesColumnLayoutWithoutInvalidateAndSave:(CSKTableColumnLayout *)layout;
 - (void)reload;
+- (void)pauseStreaming;
 @end
 
 @implementation CSKStreamViewController {
@@ -81,6 +82,12 @@
 	_loadError = [error copy];
 	_messages = messages ? [messages copy] : @[];
 	[_tableView reloadData];
+}
+
+// GUESS: private selector inferred from runtime lookup; return type and macOS
+// behavior are unmeasured. Darling has no live log streaming, so pausing is a no-op.
+- (void)pauseStreaming
+{
 }
 
 - (NSInteger)numberOfRowsInTableView:(NSTableView *)tableView

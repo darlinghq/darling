@@ -1,8 +1,11 @@
 // ConsoleKit stream view, driven with the calls Console makes when it opens an ASL file.
-// Build against Foundation, AppKit and the private ConsoleKit framework; run inside a Darling guest.
+// Build against Foundation, AppKit and the private ConsoleKit framework (pass -DDARLING for Darling-only guesses); run inside a Darling guest.
 #import <AppKit/AppKit.h>
+#import <objc/runtime.h>
 #include <asl.h>
+#include <dlfcn.h>
 #include <stdio.h>
+#include <string.h>
 #include <sys/stat.h>
 
 @interface CSKStreamASLSource : NSObject
@@ -26,6 +29,7 @@
 - (instancetype)initWithStreamSource:(id)source capacity:(NSUInteger)capacity;
 - (void)updateMessagesColumnLayoutWithoutInvalidateAndSave:(CSKTableColumnLayout *)layout;
 - (void)reload;
+- (void)pauseStreaming;
 @end
 
 static int failures;
@@ -102,6 +106,34 @@ int main(void)
 
 		CSKStreamViewController *missing = openStream([dir stringByAppendingPathComponent:@"missing.asl"], 10);
 		CHECK(findTable(missing.view).numberOfRows == 0 && missing.loadError != nil, "an unreadable file shows no rows and keeps the error");
+
+		SEL pauseSel = @selector(pauseStreaming);
+		CHECK([controller respondsToSelector:pauseSel], "CSKStreamViewController responds to pauseStreaming");
+		CHECK(![NSObject instancesRespondToSelector:pauseSel], "NSObject does not implement pauseStreaming");
+		Method pauseMethod = class_getInstanceMethod([CSKStreamViewController class], pauseSel);
+		CHECK(pauseMethod != NULL, "CSKStreamViewController implements -pauseStreaming");
+		if (pauseMethod != NULL) {
+			Dl_info pauseInfo = {0};
+			int pauseImpOk = dladdr((const void *)method_getImplementation(pauseMethod), &pauseInfo) != 0;
+			CHECK(pauseImpOk && pauseInfo.dli_fname != NULL && strstr(pauseInfo.dli_fname, "ConsoleKit.framework") != NULL,
+				"CSKStreamViewController -pauseStreaming resides in ConsoleKit.framework");
+			CHECK(method_getNumberOfArguments(pauseMethod) == 2,
+				"CSKStreamViewController -pauseStreaming takes no explicit arguments");
+#ifdef DARLING
+			// Unmeasured on macOS: return encoding and no-op pause behavior.
+			char pauseRet[16] = {0};
+			method_getReturnType(pauseMethod, pauseRet, sizeof(pauseRet));
+			CHECK(strcmp(pauseRet, @encode(void)) == 0,
+				"CSKStreamViewController -pauseStreaming returns void");
+#endif
+		}
+#ifdef DARLING
+		if ([controller respondsToSelector:pauseSel]) {
+			[controller pauseStreaming];
+			CHECK(table.numberOfRows == 4 && controller.loadError == nil,
+				"pauseStreaming keeps loaded rows intact");
+		}
+#endif
 
 		[[NSFileManager defaultManager] removeItemAtPath:dir error:NULL];
 		printf("failures=%d\n", failures);
