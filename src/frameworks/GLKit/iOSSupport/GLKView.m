@@ -22,6 +22,8 @@
 #import <OpenGLES/EAGL.h>
 #import <OpenGLES/EAGLDrawable.h>
 #import <OpenGLES/ES2/gl.h>
+#include <stdlib.h>
+#include <string.h>
 
 typedef NS_ENUM(GLint, GLKViewDrawableColorFormat) {
 	GLKViewDrawableColorFormatRGBA8888 = 0,
@@ -262,9 +264,73 @@ typedef NS_ENUM(GLint, GLKViewDrawableMultisample) {
 	}
 }
 
+// UIView only asks the layer to display for classes that override -drawRect:, but a GLKView with
+// enableSetNeedsDisplay draws through its delegate when it is marked.
+- (void)setNeedsDisplay
+{
+	[super setNeedsDisplay];
+	if (_enableSetNeedsDisplay)
+		[self.layer setNeedsDisplay];
+}
+
+- (void)setNeedsDisplayInRect:(CGRect)rect
+{
+	[self setNeedsDisplay];
+}
+
+- (void)displayLayer:(CALayer *)layer
+{
+	if (_enableSetNeedsDisplay)
+		[self display];
+}
+
+static void releasePixels(void *info, const void *data, size_t size)
+{
+	free(info);
+}
+
+// The contents are drawn again into the drawable and read back without being presented: a presented
+// drawable is not retained.
 - (UIImage *)snapshot
 {
-	return nil;
+	EAGLContext *previous = [EAGLContext currentContext];
+	if (!_context)
+		return nil;
+	[self bindDrawable];
+	if (_drawableWidth <= 0 || _drawableHeight <= 0) {
+		[EAGLContext setCurrentContext:previous];
+		return nil;
+	}
+	if ([_delegate respondsToSelector:@selector(glkView:drawInRect:)])
+		[_delegate glkView:self drawInRect:self.bounds];
+	else
+		[self drawRect:self.bounds];
+
+	size_t width = _drawableWidth, height = _drawableHeight, row = width * 4;
+	unsigned char *pixels = malloc(row * height * 2);
+	if (!pixels) {
+		[EAGLContext setCurrentContext:previous];
+		return nil;
+	}
+	unsigned char *bottomUp = pixels + row * height;
+	glBindFramebuffer(GL_FRAMEBUFFER, _framebuffer);
+	glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, bottomUp);
+	for (size_t y = 0; y < height; y++)
+		memcpy(pixels + y * row, bottomUp + (height - 1 - y) * row, row);
+	[EAGLContext setCurrentContext:previous];
+
+	CGDataProviderRef provider = CGDataProviderCreateWithData(pixels, pixels, row * height, releasePixels);
+	CGColorSpaceRef colors = CGColorSpaceCreateDeviceRGB();
+	CGBitmapInfo info = (self.opaque ? kCGImageAlphaNoneSkipLast : kCGImageAlphaPremultipliedLast)
+		| kCGBitmapByteOrder32Big;
+	CGImageRef image = CGImageCreate(width, height, 8, 32, row, colors, info, provider, NULL, false,
+		kCGRenderingIntentDefault);
+	UIImage *result = [UIImage imageWithCGImage:image
+		scale:self.contentScaleFactor > 0 ? self.contentScaleFactor : 1.0 orientation:UIImageOrientationUp];
+	CGImageRelease(image);
+	CGColorSpaceRelease(colors);
+	CGDataProviderRelease(provider);
+	return result;
 }
 
 @end
