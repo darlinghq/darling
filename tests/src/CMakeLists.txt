@@ -691,6 +691,7 @@ foreach (entry IN ITEMS
 		"coredata_uuid_attribute|cocotron/tests/coredata-uuid-attribute.m|CoreData|ARC"
 		"coredata_fetch_sort|cocotron/tests/coredata-fetch-sort.m|CoreData|ARC"
 		"coredata_sqlite_schema|cocotron/tests/coredata-sqlite-schema.m|CoreData,sqlite3|"
+		"coredata_store_files|cocotron/tests/coredata-store-files.m|CoreData,sqlite3|"
 		"appkit_viewcontroller_presentation|cocotron/tests/appkit-viewcontroller-presentation.m|AppKit|DISPLAY"
 		"appkit_stub_classes|cocotron/tests/appkit-stub-classes.m|AppKit|DISPLAY"
 		"appkit_textview_commands_ask|cocotron/tests/appkit-textview-commands-ask.m|AppKit|DISPLAY"
