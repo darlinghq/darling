@@ -7940,3 +7940,33 @@ if (TARGET AppRemoteAssets AND TARGET UniformTypeIdentifiers AND SWIFT_TOOLCHAIN
 		set_tests_properties(${test} PROPERTIES TIMEOUT 120)
 	endforeach()
 endif()
+
+# VFX Swift APIs (Mac Catalyst)
+if (TARGET VFX AND SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND TARGET swiftDarwin)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	add_darling_swift_object(vfx_api_test
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/vfx_api.swift"
+		MODULES Darwin
+		SUBDIR_MODULES iOSSupport/VFX
+		FLAGS -Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols
+			-Xcc "-fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap")
+	set(previous)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(test vfx_api_${arch})
+		add_darling_executable(${test} ARCHS ${arch} SOURCES ${vfx_api_test_OBJECT})
+		set_target_properties(${test} PROPERTIES LINKER_LANGUAGE C)
+		if (previous)
+			add_dependencies(${test} ${previous}) # they share the Swift object
+		endif()
+		set(previous ${test})
+		set_property(TARGET ${test} APPEND_STRING PROPERTY LINK_FLAGS
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+		add_dependencies(${test} VFX swiftDarwin)
+		target_link_libraries(${test} VFX objc system
+			"${swift_dir}/libswiftCore.dylib"
+			"$<TARGET_FILE:swiftDarwin>")
+		add_test(NAME ${test} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${test}>)
+		set_tests_properties(${test} PROPERTIES TIMEOUT 120)
+	endforeach()
+endif()
