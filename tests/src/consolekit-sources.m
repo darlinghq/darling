@@ -28,6 +28,13 @@
 - (BOOL)isEqualToDevice:(CSKDevice *)device;
 @end
 
+@interface CSKStreamDeviceSource : NSObject
+@property (readonly, strong) CSKDevice *device;
+@property (readonly) pid_t PID;
+- (instancetype)initWithDevice:(CSKDevice *)device PID:(pid_t)pid;
+- (NSArray *)loadMessagesWithLimit:(NSUInteger)limit error:(NSError **)error;
+@end
+
 @interface CSKDeviceManager : NSObject
 @property (assign) id delegate;
 @property (readonly, copy) NSArray *allDevices;
@@ -253,6 +260,40 @@ int main(void)
 			[[NSFileManager defaultManager] removeItemAtPath:dir error:NULL];
 #else
 		[[NSFileManager defaultManager] removeItemAtPath:dir error:NULL];
+#endif
+		SEL devSrcSel = @selector(initWithDevice:PID:);
+		Class devSrcCls = [CSKStreamDeviceSource class];
+		CHECK([CSKStreamDeviceSource instancesRespondToSelector:devSrcSel],
+			"CSKStreamDeviceSource responds to initWithDevice:PID:");
+		CHECK(![NSObject instancesRespondToSelector:devSrcSel],
+			"NSObject does not implement initWithDevice:PID:");
+		Method devSrcMethod = class_getInstanceMethod(devSrcCls, devSrcSel);
+		CHECK(devSrcMethod != NULL, "CSKStreamDeviceSource implements -initWithDevice:PID:");
+		if (devSrcMethod != NULL) {
+			Dl_info devSrcInfo = {0};
+			int devSrcImpOk = dladdr((const void *)method_getImplementation(devSrcMethod), &devSrcInfo) != 0;
+			CHECK(devSrcImpOk && devSrcInfo.dli_fname != NULL && strstr(devSrcInfo.dli_fname, "ConsoleKit.framework") != NULL,
+				"CSKStreamDeviceSource -initWithDevice:PID: resides in ConsoleKit.framework");
+			CHECK(method_getNumberOfArguments(devSrcMethod) == 4,
+				"CSKStreamDeviceSource -initWithDevice:PID: takes 2 explicit arguments");
+		}
+#ifdef DARLING
+		// Unmeasured on macOS: property storage and empty-stream load behavior.
+		if ([CSKStreamDeviceSource instancesRespondToSelector:devSrcSel]) {
+			CSKStreamDeviceSource *devSrc = [[CSKStreamDeviceSource alloc] initWithDevice:host PID:42];
+			CHECK(devSrc != nil && devSrc.device == host && devSrc.PID == 42,
+				"CSKStreamDeviceSource stores device and PID");
+			CSKStreamDeviceSource *nilDevSrc = [[CSKStreamDeviceSource alloc] initWithDevice:nil PID:-1];
+			CHECK(nilDevSrc != nil && nilDevSrc.device == nil && nilDevSrc.PID == -1,
+				"CSKStreamDeviceSource handles nil device and negative PID");
+			NSError *devErr = [NSError errorWithDomain:@"test" code:1 userInfo:nil];
+			NSArray *devMsgs = [devSrc loadMessagesWithLimit:10 error:&devErr];
+			CHECK(devMsgs != nil && devMsgs.count == 0 && devErr == nil,
+				"CSKStreamDeviceSource loadMessagesWithLimit:error: returns empty array and clears error");
+			NSArray *devMsgsNullErr = [devSrc loadMessagesWithLimit:0 error:NULL];
+			CHECK(devMsgsNullErr != nil && devMsgsNullErr.count == 0,
+				"CSKStreamDeviceSource loadMessagesWithLimit:0 error:NULL returns empty array");
+		}
 #endif
 		printf("failures=%d\n", failures);
 		return failures != 0;

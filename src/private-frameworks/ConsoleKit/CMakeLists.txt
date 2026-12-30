@@ -22,6 +22,7 @@ add_framework(ConsoleKit
 		src/CSKMessage.m
 		src/CSKStreamArchiveSource.m
 		src/CSKStreamASLSource.m
+		src/CSKStreamDeviceSource.m
 		src/CSKStreamViewController.m
 		src/CSKTableColumnLayout.m
 		src/CSKTokenFieldController.m
