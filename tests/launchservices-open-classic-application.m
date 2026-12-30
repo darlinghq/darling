@@ -1,7 +1,8 @@
 // Copyright (C) 2026 Lubos Dolezel
 //
 // Guest test: NSWorkspace launches a classic Mac OS application (a single file of Finder type 'APPL' with CODE
-// resources) with -launchApplication:, -openFile: and -openURL:, through LaunchServices. See
+// resources) with -launchApplication:, -openFile:, -openURL: and
+// -openFile:withApplication:, through LaunchServices. See
 // launchservices-open-classic-application.c for the application and its fixture.
 //
 //   t <data fork file> <resource fork file> <scratch directory>
@@ -44,6 +45,13 @@ int main(int argc, char **argv)
 		fixture_clear_result(dir);
 		CHECK([workspace openURL: [NSURL fileURLWithPath: app]], "openURL: returns YES");
 		CHECK(fixture_wait_result(dir, 60), "the application ran (openURL:)");
+
+		// A document opened with the application named by the path of its single file
+		NSString *document = [NSString stringWithFormat: @"%s/a document.txt", dir];
+		CHECK([@"text\n" writeToFile: document atomically: NO encoding: NSUTF8StringEncoding error: NULL], "make the document");
+		fixture_clear_result(dir);
+		CHECK([workspace openFile: document withApplication: app], "openFile:withApplication: returns YES");
+		CHECK(fixture_wait_result(dir, 60), "the application ran (openFile:withApplication:)");
 
 		if (fixture_failures == 0)
 			printf("PASS: launchservices-open-classic-application (NSWorkspace)\n");
