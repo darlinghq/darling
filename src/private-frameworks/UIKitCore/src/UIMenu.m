@@ -193,6 +193,7 @@ NSString *const UIKeyInputF12 = @"UIKeyInputF12";
 	UIMenuElementAttributes _attributes;
 	UIMenuElementState _state;
 	__weak id _sender;
+	UIMenuElementRepeatBehavior _repeatBehavior;
 }
 
 @dynamic title, image, selectedImage;
@@ -223,6 +224,7 @@ NSString *const UIKeyInputF12 = @"UIKeyInputF12";
 	copy->_discoverabilityTitle = _discoverabilityTitle;
 	copy->_attributes = _attributes;
 	copy->_state = _state;
+	copy->_repeatBehavior = _repeatBehavior;
 	return copy;
 }
 
@@ -242,6 +244,8 @@ NSString *const UIKeyInputF12 = @"UIKeyInputF12";
 - (UIMenuElementState)state { return _state; }
 - (void)setState:(UIMenuElementState)state { _state = state; }
 - (id)sender { return _sender; }
+- (UIMenuElementRepeatBehavior)repeatBehavior { return _repeatBehavior; }
+- (void)setRepeatBehavior:(UIMenuElementRepeatBehavior)value { _repeatBehavior = value; }
 
 - (void)performWithSender:(id)sender target:(id)target
 {
@@ -285,6 +289,7 @@ NSString *const UIKeyInputF12 = @"UIKeyInputF12";
 	NSString *_discoverabilityTitle;
 	UIMenuElementAttributes _attributes;
 	UIMenuElementState _state;
+	UIMenuElementRepeatBehavior _repeatBehavior;
 }
 
 @dynamic title, image, selectedImage;
@@ -317,6 +322,7 @@ NSString *const UIKeyInputF12 = @"UIKeyInputF12";
 	copy->_discoverabilityTitle = _discoverabilityTitle;
 	copy->_attributes = _attributes;
 	copy->_state = _state;
+	copy->_repeatBehavior = _repeatBehavior;
 	return copy;
 }
 
@@ -329,6 +335,8 @@ NSString *const UIKeyInputF12 = @"UIKeyInputF12";
 - (void)setAttributes:(UIMenuElementAttributes)attributes { _attributes = attributes; }
 - (UIMenuElementState)state { return _state; }
 - (void)setState:(UIMenuElementState)state { _state = state; }
+- (UIMenuElementRepeatBehavior)repeatBehavior { return _repeatBehavior; }
+- (void)setRepeatBehavior:(UIMenuElementRepeatBehavior)value { _repeatBehavior = value; }
 
 @end
 
@@ -336,7 +344,6 @@ NSString *const UIKeyInputF12 = @"UIKeyInputF12";
 	NSString *_input;
 	UIKeyModifierFlags _modifierFlags;
 	BOOL _priority, _noLocalization, _noMirroring;
-	UIMenuElementRepeatBehavior _repeatBehavior;
 }
 
 + (instancetype)keyCommandWithInput:(NSString *)input modifierFlags:(UIKeyModifierFlags)flags action:(SEL)action
@@ -378,7 +385,6 @@ NSString *const UIKeyInputF12 = @"UIKeyInputF12";
 	copy->_priority = _priority;
 	copy->_noLocalization = _noLocalization;
 	copy->_noMirroring = _noMirroring;
-	copy->_repeatBehavior = _repeatBehavior;
 	return copy;
 }
 
@@ -390,8 +396,6 @@ NSString *const UIKeyInputF12 = @"UIKeyInputF12";
 - (void)setAllowsAutomaticLocalization:(BOOL)value { _noLocalization = !value; }
 - (BOOL)allowsAutomaticMirroring { return !_noMirroring; }
 - (void)setAllowsAutomaticMirroring:(BOOL)value { _noMirroring = !value; }
-- (UIMenuElementRepeatBehavior)repeatBehavior { return _repeatBehavior; }
-- (void)setRepeatBehavior:(UIMenuElementRepeatBehavior)value { _repeatBehavior = value; }
 
 @end
 
