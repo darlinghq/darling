@@ -25,6 +25,9 @@ void *classic_NewCWindow(void *storage, void *bounds, void *title, uint8_t visib
 void *classic_GetNewCWindow(int16_t id, void *storage, void *behind);
 void classic_CloseWindow(void *window);
 void classic_DisposeWindow(void *window);
+/* Disposes of the storage of a window or dialog that DisposeWindow or DisposeDialog ended, if it is a block that the program made with NewPtr: for
+   a program whose heap is not classic_mem.h's (NULL: none) */
+extern void (*classic_window_release_storage)(void *storage);
 /* Dialogs in the application's own storage (dStorage), a DialogRecord of 170 bytes */
 void *classic_NewDialog(void *storage, void *bounds, void *title, uint8_t visible, int16_t proc, void *behind, uint8_t go_away, int32_t ref_con,
 	void *items);
