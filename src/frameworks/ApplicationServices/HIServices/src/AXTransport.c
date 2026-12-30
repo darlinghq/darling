@@ -307,6 +307,15 @@ Boolean axCanBeListed(CFTypeRef value, size_t length)
 static AXError performForSender(AXOperation operation, pid_t pid, UInt32 pidVersion, uint64_t token,
 	CFStringRef name, CFTypeRef argument, CFTypeRef *result)
 {
+	if (operation == kAXOperationObserverAdd && token != 0) {
+		// Nobody can observe an element that is gone
+		const AXError error = perform(kAXOperationAttributeNames, token, NULL, NULL, result);
+		if (*result != NULL)
+			CFRelease(*result);
+		*result = NULL;
+		if (error == kAXErrorInvalidUIElement)
+			return error;
+	}
 	if (operation >= kAXOperationObserverAdd && operation <= kAXOperationObserverClose)
 		return axObserverRequest(operation, pid, pidVersion, token, name, argument, result);
 	return perform(operation, token, name, argument, result);
