@@ -29,8 +29,17 @@ static void hears(NSString *wanted, const char *what)
 }
 
 @interface Delegate : NSObject <UITabBarControllerDelegate, UITabBarControllerSidebarDelegate>
+@property (nonatomic) CGFloat reserved;
 @end
 @implementation Delegate
+- (void)tabBarController:(UITabBarController *)controller sidebar:(UITabBarControllerSidebar *)sidebar updateItem:(UITabSidebarItem *)item
+{
+	if (_reserved == 0)
+		return;
+	UIListContentConfiguration *content = [item defaultContentConfiguration];
+	content.imageProperties.reservedLayoutSize = CGSizeMake(_reserved, _reserved);
+	item.contentConfiguration = content;
+}
 - (void)tabBarController:(UITabBarController *)controller didSelectTab:(UITab *)tab previousTab:(UITab *)previous
 {
 	[heard appendFormat:@"%@<%@ ", tab.identifier, previous.identifier ?: @"-"];
@@ -79,8 +88,53 @@ static double row(UITabBarController *controller, NSString *text)
 	return round(CGRectGetMidY(frame) - 8 - 9 - 12);
 }
 
+static UIImage *image(CGFloat width, CGFloat height)
+{
+	UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(width, height)];
+	return [renderer imageWithActions:^(UIGraphicsImageRendererContext *context) {
+		[[UIColor redColor] setFill];
+		UIRectFill(CGRectMake(0, 0, width, height));
+	}];
+}
+
+/* A row is as high as its content asks for: the image, or the size reserved for it, with a margin of 1 above and below.
+ * The text starts 4 points after the image's column. */
+static void sizes(void)
+{
+	static const CGFloat heights[2][4] = { { 24, 26, 24, 32 }, { 26, 26, 26, 26 } }, texts[2][4] = { { 26, 34, 50, 18 }, { 34, 34, 34, 34 } };
+	for (int reserved = 0; reserved < 2; reserved++) {
+		Delegate *delegate = [[Delegate alloc] init];
+		delegate.reserved = reserved ? 24 : 0;
+		NSMutableArray *tabs = [NSMutableArray array];
+		CGSize images[] = { { 16, 16 }, { 24, 24 }, { 40, 20 }, { 8, 30 }, { 16, 16 } };
+		for (int i = 0; i < 5; i++) {
+			NSString *name = [NSString stringWithFormat:@"i%d", i];
+			[tabs addObject:[[UITab alloc] initWithTitle:name image:image(images[i].width, images[i].height) identifier:name
+			                      viewControllerProvider:^(UITab *tab) { return [[UIViewController alloc] init]; }]];
+		}
+		UITabBarController *controller = [[UITabBarController alloc] init];
+		controller.sidebar.delegate = delegate;
+		controller.mode = UITabBarControllerModeTabSidebar;
+		controller.tabs = tabs;
+		controller.view.frame = CGRectMake(0, 0, 1000, 700);
+		layout(controller);
+		CGFloat top = 0;
+		for (int i = 0; i < 4; i++) {
+			UILabel *text = label(controller.view, [NSString stringWithFormat:@"i%d", i]);
+			CGRect frame = [text convertRect:text.bounds toView:controller.view];
+			char what[80];
+			snprintf(what, sizeof(what), "the text of row %d with %g reserved, across", i, delegate.reserved);
+			check(round(CGRectGetMinX(frame)) - 8 - 10, texts[reserved][i], what);
+			snprintf(what, sizeof(what), "the middle of row %d with %g reserved", i, delegate.reserved);
+			check(round(CGRectGetMidY(frame) * 2) / 2 - 8 - 9, top + heights[reserved][i] / 2, what);
+			top += heights[reserved][i];
+		}
+	}
+}
+
 static int inside(BOOL mac)
 {
+	sizes();
 	heard = [NSMutableString string];
 	Delegate *delegate = [[Delegate alloc] init];
 	UITabBarController *controller = [[UITabBarController alloc] init];

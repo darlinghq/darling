@@ -19,6 +19,7 @@
 #ifndef UITabSidebarPrivate_h
 #define UITabSidebarPrivate_h
 #import "UIKitPrivate.h"
+#import "UIKitListsPrivate.h"
 
 @interface UITabSidebarItemRequest (UIKitCoreSidebar)
 - (instancetype)_initWithTab:(UITab *)tab action:(UIAction *)action;

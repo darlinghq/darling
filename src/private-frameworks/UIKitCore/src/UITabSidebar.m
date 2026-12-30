@@ -22,7 +22,7 @@
  * application with the Mac idiom (measured, mac-probes/uikit-tab-sidebar*.m). */
 #import "UITabSidebarPrivate.h"
 
-static const CGFloat rowHeight = 24, rowInset = 10, sectionGap = 10, badgeInset = 6, topInset = 9;
+static const CGFloat minimumRowHeight = 24, contentInset = 6, rowInset = 10, sectionGap = 10, badgeInset = 6, topInset = 9, symbolColumn = 28;
 static const CGFloat edgeInset = 8, bottomInset = 10, width = 212;
 
 @implementation UITabSidebarItemRequest {
@@ -81,10 +81,10 @@ static const CGFloat edgeInset = 8, bottomInset = 10, width = 212;
 	content.image = _action != nil ? [_action image] : [_tab image];
 	content.textProperties.font = [UIFont systemFontOfSize:13];
 	content.textProperties.color = header ? [UIColor secondaryLabelColor] : [UIColor labelColor];
-	content.imageProperties.maximumSize = CGSizeMake(16, 16);
-	content.imageProperties.reservedLayoutSize = CGSizeMake(content.image != nil ? 16 : 0, 0);
-	content.imageToTextPadding = 10;
-	content.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(4, content.image != nil ? 12 : 6, 4, 6);
+	content.imageProperties.preferredSymbolConfiguration = [UIImageSymbolConfiguration configurationWithPointSize:12
+	                                                                                                     weight:UIImageSymbolWeightRegular];
+	content.imageToTextPadding = 4;
+	content.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(1, 4, 1, 4);
 	return content;
 }
 
@@ -129,9 +129,45 @@ static const CGFloat edgeInset = 8, bottomInset = 10, width = 212;
 	return self;
 }
 
+/* The configuration as it is laid out in a row: its horizontal margins are at least the row's, and a symbol image
+ * without a reserved size gets the column of the symbols of a sidebar. */
+static id<UIContentConfiguration> contentInRow(id<UIContentConfiguration> content)
+{
+	if (![(id)content isKindOfClass:[UIListContentConfiguration class]])
+		return content;
+	UIListContentConfiguration *list = [(UIListContentConfiguration *)content copy];
+	NSDirectionalEdgeInsets margins = list.directionalLayoutMargins;
+	if (list.axesPreservingSuperviewLayoutMargins & UIAxisHorizontal) {
+		margins.leading = MAX(margins.leading, contentInset);
+		margins.trailing = MAX(margins.trailing, contentInset);
+		list.directionalLayoutMargins = margins;
+	}
+	CGSize reserved = list.imageProperties.reservedLayoutSize;
+	if ([list.image isSymbolImage] && (reserved.width == 0 || reserved.width == UIListContentImageStandardDimension)) {
+		reserved.width = symbolColumn;
+		list.imageProperties.reservedLayoutSize = reserved;
+	}
+	return list;
+}
+
+/* The height the content asks for, and at least that of a plain row. */
+- (CGFloat)_heightForWidth:(CGFloat)rowWidth
+{
+	if (_content == nil)
+		return minimumRowHeight;
+	CGFloat height;
+	if ([_content isKindOfClass:[UIListContentView class]])
+		height = [(UIListContentView *)_content _naturalHeightForWidth:rowWidth];
+	else
+		height = [_content systemLayoutSizeFittingSize:CGSizeMake(rowWidth, 0)
+		                 withHorizontalFittingPriority:UILayoutPriorityRequired
+		                       verticalFittingPriority:UILayoutPriorityFittingSizeLevel].height;
+	return MAX(minimumRowHeight, ceil(height));
+}
+
 - (void)_showItem:(UITabSidebarItem *)item expanded:(BOOL)expanded
 {
-	id<UIContentConfiguration> content = [item contentConfiguration];
+	id<UIContentConfiguration> content = contentInRow([item contentConfiguration]);
 	if (_content != nil && [_content respondsToSelector:@selector(supportsConfiguration:)] && [_content supportsConfiguration:content]) {
 		[_content setConfiguration:content];
 	} else {
@@ -181,7 +217,7 @@ static const CGFloat edgeInset = 8, bottomInset = 10, width = 212;
 	CGFloat right = bounds.size.width;
 	if (_disclosure != nil) {
 		right -= 19;
-		[_disclosure setFrame:CGRectMake(right, 5, 13, 13)];
+		[_disclosure setFrame:CGRectMake(right, floor((bounds.size.height - 13) / 2), 13, 13)];
 	} else if (_badge != nil && ![_badge isHidden]) {
 		CGSize size = [_badge sizeThatFits:CGSizeMake(bounds.size.width / 2, 0)];
 		right -= size.width + badgeInset;
@@ -228,7 +264,7 @@ static const CGFloat edgeInset = 8, bottomInset = 10, width = 212;
 	for (UIKitTabSidebarRow *row in previous)
 		if (row.tab == tab && row.action == action)
 			return row;
-	UIKitTabSidebarRow *row = [[UIKitTabSidebarRow alloc] initWithFrame:CGRectMake(rowInset, 0, width - 2 * rowInset, rowHeight)];
+	UIKitTabSidebarRow *row = [[UIKitTabSidebarRow alloc] initWithFrame:CGRectMake(rowInset, 0, width - 2 * rowInset, minimumRowHeight)];
 	row.tab = tab;
 	row.action = action;
 	[row addTarget:self action:@selector(_rowChosen:) forControlEvents:UIControlEventTouchUpInside];
@@ -248,6 +284,7 @@ static const CGFloat edgeInset = 8, bottomInset = 10, width = 212;
 	if ([delegate respondsToSelector:@selector(tabBarController:sidebar:updateItem:)])
 		[delegate tabBarController:controller sidebar:sidebar updateItem:item];
 	[row _showItem:item expanded:![_collapsed containsObject:[row.tab identifier] ?: @""]];
+	[self setNeedsLayout];
 }
 
 - (void)reloadTabs
@@ -366,8 +403,9 @@ static const CGFloat edgeInset = 8, bottomInset = 10, width = 212;
 	for (UIKitTabSidebarRow *row in _rows) {
 		if ([row.tab isKindOfClass:[UITabGroup class]] && y > topInset)
 			y += sectionGap;
-		[row setFrame:CGRectMake(rowInset, y, bounds.width - 2 * rowInset, rowHeight)];
-		y += rowHeight;
+		CGFloat height = [row _heightForWidth:bounds.width - 2 * rowInset];
+		[row setFrame:CGRectMake(rowInset, y, bounds.width - 2 * rowInset, height)];
+		y += height;
 	}
 	[_list setContentSize:CGSizeMake(bounds.width, y)];
 }
