@@ -2684,6 +2684,31 @@ static void ownWaitingFloatingWindows(WindowRef document)
 		orderWindowSystem(waiting[i], kCGSOrderAbove);
 }
 
+// The floating windows are in front of all documents (Window Manager Reference, kFloatingWindowClass). The window system keeps them in
+// front of the window that they belong to, so they go over to the document that was just shown in front of the others.
+static void floatingWindowsFollow(WindowRef document)
+{
+	WindowRef floating[16];
+	int count = 0;
+
+	if (document->screen || isFloating(document) || layerOfClass(document->windowClass) != 0)
+		return;
+	pthread_mutex_lock(&g_lock);
+	for (struct OpaqueWindowPtr* w = g_windows; w && count < 16; w = w->next)
+	{
+		if (w->visible && !w->collapsed && !w->appHidden && !w->covered && !w->screen && w->cgsWindow && isFloating(w) &&
+			w->ownerWindow != document)
+			floating[count++] = w;
+	}
+	pthread_mutex_unlock(&g_lock);
+	// the one at the back first, so that they stay in their order
+	while (count-- > 0)
+	{
+		if (ownerOfWindow(floating[count]) == document)
+			orderWindowSystem(floating[count], kCGSOrderAbove);
+	}
+}
+
 // A window the window system had other windows attached to is gone from the screen: they lose the attachment and are shown
 // again, attached to a new owner (the next window of the program for a classic one, which becomes its anchor).
 static void windowLeftScreen(WindowRef gone)
@@ -2920,6 +2945,7 @@ void ShowWindow(WindowRef window)
 	if (_HIMenuStripsMainWindowOnly() && canActivate(window) && (!g_activeWindow || frontActivatable() == window))
 		mainWindowChosen(window);
 	orderOnScreen(window);
+	floatingWindowsFollow(window);
 	// On the classic screen the port of the window that is shown gets its visible region, and the windows behind it lose what it
 	// covers (Inside Macintosh volume I, Window Manager: ShowWindow recalculates the visible regions of the window and of those
 	// behind it, as CalcVisBehind does). A window that NewWindow puts behind the others is placed while it is still hidden, which
