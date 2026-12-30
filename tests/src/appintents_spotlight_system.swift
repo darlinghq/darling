@@ -234,14 +234,14 @@ struct AppIntentsSpotlightSystemTest {
         let attrs = CSSearchableItemAttributeSet(contentType: UTTypeReference(UTType.item.identifier)!)
         let item = CSSearchableItem(uniqueIdentifier: "u1", domainIdentifier: "d1", attributeSet: attrs)
         item.associateAppEntity(entity, priority: 7)
-        check(attrs.title == "Widget" && attrs.contentDescription == "Sub-Widget", "associateAppEntity populates title/contentDescription")
+        check(attrs.title == nil && attrs.contentDescription == nil, "associateAppEntity leaves title and contentDescription alone")
         check((customValue(attrs, "_kMDItemAppEntityInstanceIdentifier") as? String) == "item-42", "instance identifier stored")
         check((customValue(attrs, "_kMDItemAppEntityTypeIdentifier") as? String) == SampleIndexedEntity.persistentIdentifier, "type identifier stored")
-        check((customValue(attrs, "_kMDItemAppEntityTitle") as? String) == "Widget", "title custom key stored")
-        check((customValue(attrs, "_kMDItemAppEntitySubtitle") as? String) == "Sub-Widget", "subtitle custom key stored")
-        check((customValue(attrs, "_kMDItemAppEntityDisplaySynonyms") as? [String]) == ["Alt-Widget"], "display synonyms stored")
-        check((customValue(attrs, "_kMDItemAppEntityTypeDisplayName") as? String) == "Sample Item", "type display name stored")
-        check((customValue(attrs, "_kMDItemAppEntityTypeDisplaySynonyms") as? [String]) == ["Demo Item"], "type display synonyms stored")
+        check((customValue(attrs, "kMDItemAppEntityTitle") as? String) == "Widget", "title custom key stored")
+        check((customValue(attrs, "kMDItemAppEntitySubtitle") as? String) == "Sub-Widget", "subtitle custom key stored")
+        check((customValue(attrs, "kMDItemAppEntityDisplayRepresentationSynonyms") as? [String]) == ["Alt-Widget"], "display synonyms stored")
+        check((customValue(attrs, "_kMDItemAppEntityTypeDisplayRepresentationName") as? String) == "Sample Item", "type display name stored")
+        check((customValue(attrs, "_kMDItemAppEntityTypeDisplayRepresentationSynonyms") as? [String]) == ["Demo Item"], "type display synonyms stored")
         check((customValue(attrs, "_kMDItemAppEntityPriority") as? NSNumber)?.intValue == 7, "priority stored")
 
         let attrs2 = CSSearchableItemAttributeSet(contentType: UTTypeReference(UTType.item.identifier)!)
@@ -264,10 +264,10 @@ struct AppIntentsSpotlightSystemTest {
         )
         check((customValue(attrs3, "_kMDItemAppEntityPropertyKeys") as? [String]) == ["a", "b"], "direct associate stores sorted property keys")
         attrs3.associate(entityInstanceIdentifier: "id-10", entityTypeIdentifier: "CustomType2", displayTitle: "Second", priority: 2)
-        check(customValue(attrs3, "_kMDItemAppEntitySubtitle") == nil &&
-              customValue(attrs3, "_kMDItemAppEntityDisplaySynonyms") == nil &&
-              customValue(attrs3, "_kMDItemAppEntityTypeDisplayName") == nil &&
-              customValue(attrs3, "_kMDItemAppEntityTypeDisplaySynonyms") == nil &&
+        check(customValue(attrs3, "kMDItemAppEntitySubtitle") == nil &&
+              customValue(attrs3, "kMDItemAppEntityDisplayRepresentationSynonyms") == nil &&
+              customValue(attrs3, "_kMDItemAppEntityTypeDisplayRepresentationName") == nil &&
+              customValue(attrs3, "_kMDItemAppEntityTypeDisplayRepresentationSynonyms") == nil &&
               customValue(attrs3, "_kMDItemAppEntityPropertyKeys") == nil,
               "re-associating clears stale optional custom keys")
 
