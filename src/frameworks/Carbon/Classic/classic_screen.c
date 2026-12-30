@@ -21,6 +21,7 @@
 #define FINDER_INFO_CREATOR 4u       /* the creator in the 32 bytes of Finder information (FileInfo: fdType, fdCreator, ...) */
 #define CLASSIC_MBAR_HEIGHT 20       /* Inside Macintosh volume I, Menu Manager: the menu bar is 20 pixels high */
 #define CF_UTF8 0x08000100u          /* kCFStringEncodingUTF8 */
+#define CF_MAC_ROMAN 0u              /* kCFStringEncodingMacRoman */
 #define CF_NUMBER_INT 9              /* kCFNumberIntType */
 
 int classic_screen_wanted(enum classic_setting app, enum classic_setting global, int desk, int has_size, uint16_t size_flags)
@@ -588,13 +589,18 @@ struct list_routines {
 };
 
 /* Records the application in ClassicKnownPrograms (a dictionary of creator code to name in the domain of the settings), where System
-   Settings finds the programs that can be given a depth of their own. Written only when the name it has for the creator differs. */
-static void record_program(const struct routines *r, const struct cfm_host *host, uint32_t creator, const char *name)
+   Settings finds the programs that can be given a depth of their own. Written only when the name it has for the creator differs.
+   The name that is kept is the file's name as the host has it (UTF-8), from the path. The name given to the launcher is in Mac OS
+   Roman for a 68K program (CurApName), where a character like the trademark sign is one byte that is no UTF-8; it is read as Mac OS
+   Roman when the path has no UTF-8 name, so that such a program is recorded too. */
+static void record_program(const struct routines *r, const struct cfm_host *host, uint32_t creator, const char *path, const char *name)
 {
 	struct list_routines l;
 	char code[5];
 	const void *list, *k, *v, *d, *key, *known;
 	void *copy = NULL;
+
+	const char *host_name = path && strrchr(path, '/') ? strrchr(path, '/') + 1 : path;
 
 	if (!name || !name[0] || !creator_code(creator, code))
 		return;
@@ -608,7 +614,9 @@ static void record_program(const struct routines *r, const struct cfm_host *host
 #undef FIND
 	list = copy_value(r, CLASSIC_KNOWN_PROGRAMS_KEY);
 	k = r->string_create(NULL, code, CF_UTF8);
-	v = r->string_create(NULL, name, CF_UTF8);
+	v = host_name && host_name[0] ? r->string_create(NULL, host_name, CF_UTF8) : NULL;
+	if (!v)
+		v = r->string_create(NULL, name, CF_MAC_ROMAN);
 	d = r->string_create(NULL, CLASSIC_SCREEN_DOMAIN, CF_UTF8);
 	key = r->string_create(NULL, CLASSIC_KNOWN_PROGRAMS_KEY, CF_UTF8);
 	if (k && v && d && key) {
@@ -660,7 +668,7 @@ int classic_screen_choose(const char *path, const struct cfm_file *file, const s
 	if (!bind(&r, host))
 		return 0;
 	creator = classic_screen_creator(path, file, host);
-	record_program(&r, host, creator, name);
+	record_program(&r, host, creator, path, name);
 	if (app_key(creator, CLASSIC_SCREEN_KEY, key, sizeof key))
 		app = read_setting(&r, key);
 	global = read_setting(&r, CLASSIC_SCREEN_KEY);

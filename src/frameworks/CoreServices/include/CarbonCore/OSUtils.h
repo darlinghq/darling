@@ -112,6 +112,20 @@ void Enqueue(QElemPtr qElement, QHdrPtr qHeader);
 OSErr Dequeue(QElemPtr qElement, QHdrPtr qHeader);
 void ReadLocation(MachineLocation* loc);
 #if !__LP64__
+void WriteLocation(const MachineLocation* loc);
+#pragma pack(push, 2)
+typedef struct SysParmType {
+	UInt8 valid, aTalkA, aTalkB, config;
+	short portA, portB;
+	long alarm;
+	short font, kbdPrint, volClik, misc;
+} SysParmType, *SysPPtr;
+#pragma pack(pop)
+SysPPtr GetSysPPtr(void);
+void MakeDataExecutable(void* baseAddress, unsigned long length);
+OSErr WriteParam(void);
+OSErr InitUtil(void);
+
 // The default video device parameter block of the Start Manager (Inside Macintosh: Operating System Utilities, Start Manager)
 struct DefVideoRec
 {

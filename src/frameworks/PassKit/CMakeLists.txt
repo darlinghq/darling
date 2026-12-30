@@ -30,6 +30,7 @@ add_framework(PassKit
 target_include_directories(PassKit PRIVATE
     ${CMAKE_SOURCE_DIR}/src/frameworks/UIKit/include)
 target_compile_options(PassKit PRIVATE -fobjc-arc)
+reexport(PassKit PassKitCore ${CMAKE_BINARY_DIR}/src/private-frameworks/PassKitCore/PassKitCore)
 
 # The library Swift code built for older releases links for `import PassKit`.
 set(DYLIB_INSTALL_NAME "/usr/lib/swift/libswiftPassKit.dylib")
@@ -37,5 +38,8 @@ add_darling_library(swiftPassKit SHARED libswiftPassKit.S)
 target_link_libraries(swiftPassKit system)
 set_target_properties(swiftPassKit PROPERTIES LINKER_LANGUAGE C OUTPUT_NAME "swiftPassKit")
 reexport(swiftPassKit PassKit ${CMAKE_CURRENT_BINARY_DIR}/PassKit)
+# PassKit re-exports PassKitCore by install name, which the linker has to find in the build tree.
+set_property(TARGET swiftPassKit APPEND_STRING PROPERTY LINK_FLAGS
+	" -Wl,-dylib_file,/System/Library/PrivateFrameworks/PassKitCore.framework/Versions/A/PassKitCore:${CMAKE_BINARY_DIR}/src/private-frameworks/PassKitCore/PassKitCore")
 install(TARGETS swiftPassKit DESTINATION libexec/darling/usr/lib/swift)
 unset(DYLIB_INSTALL_NAME)

@@ -21,7 +21,13 @@
 // geometry, visibility and -drawsBackground of the host view, maps the frame buffers and draws the
 // shown one into the host view, and reports navigation to its owner. Main thread only. See WKRClient.h for the language rules of this directory.
 
+#ifdef DARLING_WEBKIT_UIKIT
+#import <UIKit/UIView.h>
+typedef UIView WKRHostView;
+#else
 #import <AppKit/AppKit.h>
+typedef NSView WKRHostView;
+#endif
 #include "WKRChannel.h"
 
 @class WKRRemoteView;
@@ -36,6 +42,9 @@
 - (void)remoteView:(WKRRemoteView *)view canGoBack:(BOOL)canGoBack canGoForward:(BOOL)canGoForward;
 // The runner went away: the view shows nothing until it is used again (which starts a new runner).
 - (void)remoteViewDidDisconnect:(WKRRemoteView *)view;
+#ifdef DARLING_WEBKIT_UIKIT
+- (void)remoteView:(WKRRemoteView *)view didPresentFrame:(CGImageRef)image scale:(CGFloat)scale;
+#endif
 @end
 
 // What the owner may implement in addition.
@@ -59,7 +68,7 @@ typedef struct WKRMappedSurface {
 
 @interface WKRRemoteView : NSObject {
 @private
-    NSView *_hostView;           // not retained: it owns us
+    WKRHostView *_hostView;           // not retained: it owns us
     id _owner;                   // not retained
     uint32_t _kind;
     NSString *_frameName;
@@ -76,13 +85,20 @@ typedef struct WKRMappedSurface {
     NSSize _sentSize;
     double _sentScale;
     BOOL _sentVisible;
+#ifdef DARLING_WEBKIT_UIKIT
+    BOOL _sentKeyWindow;
+    BOOL _sentActive;
+    CGImageRef _frameImage;
+    NSString *_dataStoreIdentifier;
+    BOOL _persistentDataStore;
+#endif
     BOOL _sentDrawsBackground;
 }
 
 // Whether views can be hosted at all: a runner is installed.
 + (BOOL)isAvailable;
 
-- (id)initWithHostView:(NSView *)hostView owner:(id)owner kind:(uint32_t)kind
+- (id)initWithHostView:(WKRHostView *)hostView owner:(id)owner kind:(uint32_t)kind
              frameName:(NSString *)frameName groupName:(NSString *)groupName;
 
 // The navigation ID of the load, or 0 if no runner could take it.
@@ -98,8 +114,14 @@ typedef struct WKRMappedSurface {
 // the runner) if needed.
 - (uint32_t)viewID;
 - (uint32_t)ensureViewID;
+#ifdef DARLING_WEBKIT_UIKIT
+- (void)usePersistentDataStore:(BOOL)persistent identifier:(NSString *)identifier;
+- (CGImageRef)currentFrameImage;
+- (double)currentFrameScale;
+#else
 // Draws the latest frame into the current graphics context of the host view.
 - (void)drawRect:(NSRect)rect;
+#endif
 - (id)owner;
 
 // Called by the client.

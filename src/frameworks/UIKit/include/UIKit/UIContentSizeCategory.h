@@ -44,7 +44,7 @@ extern UIContentSizeCategory const UIContentSizeCategoryAccessibilityExtraExtraE
 UIKIT_EXTERN BOOL UIContentSizeCategoryIsAccessibilityCategory(UIContentSizeCategory category);
 UIKIT_EXTERN NSComparisonResult UIContentSizeCategoryCompareToCategory(UIContentSizeCategory lhs, UIContentSizeCategory rhs);
 
-FOUNDATION_EXPORT NSNotificationName const UIContentSizeCategoryDidChangeNotification;
+FOUNDATION_EXPORT NSNotificationName const UIContentSizeCategoryDidChangeNotification NS_SWIFT_NAME(UIContentSizeCategory.didChangeNotification);
 FOUNDATION_EXPORT NSString *const UIContentSizeCategoryNewValueKey;
 
 #endif

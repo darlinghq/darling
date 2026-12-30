@@ -17,6 +17,7 @@
 #include <CarbonCore/BackupCore.h>
 #endif
 
+#include <CarbonCore/AVLTree.h>
 #include <CarbonCore/Aliases.h>
 #include <CarbonCore/Collections.h>
 #include <CarbonCore/LowMem.h>
@@ -24,6 +25,7 @@
 #include <CarbonCore/CodeFragments.h>
 #include <CarbonCore/DateTimeUtils.h>
 #include <CarbonCore/Debugging.h>
+#include <CarbonCore/Devices.h>
 #include <CarbonCore/Files.h>
 #include <CarbonCore/Folders.h>
 #include <CarbonCore/DriverServices.h>
@@ -37,12 +39,14 @@
 #include <CarbonCore/MachineExceptions.h>
 #include <CarbonCore/Math64.h>
 #include <CarbonCore/Multiprocessing.h>
+#include <CarbonCore/MultiprocessingInfo.h>
 #include <CarbonCore/MixedMode.h>
 #include <CarbonCore/Script.h>
 #include <CarbonCore/TextCommon.h>
 #include <CarbonCore/TextEncodingConverter.h>
 #include <CarbonCore/UnicodeConverter.h>
 #include <CarbonCore/TextUtils.h>
+#include <CarbonCore/PLStringFuncs.h>
 #include <CarbonCore/StringCompare.h>
 #include <CarbonCore/NumberFormatting.h>
 #include <CarbonCore/OSUtils.h>

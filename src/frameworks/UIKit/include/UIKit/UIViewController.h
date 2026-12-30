@@ -82,11 +82,11 @@ typedef NS_ENUM(NSInteger, UIModalTransitionStyle) {
 @property (nonatomic) CGSize preferredContentSize;
 
 @property (nullable, nonatomic, weak, readonly) UIViewController *parentViewController;
-@property (nonatomic, readonly) NSArray<__kindof UIViewController *> *childViewControllers;
-- (void)addChildViewController:(UIViewController *)childController;
-- (void)removeFromParentViewController;
-- (void)willMoveToParentViewController:(nullable UIViewController *)parent;
-- (void)didMoveToParentViewController:(nullable UIViewController *)parent;
+@property (nonatomic, readonly) NSArray<__kindof UIViewController *> *childViewControllers NS_SWIFT_NAME(children);
+- (void)addChildViewController:(UIViewController *)childController NS_SWIFT_NAME(addChild(_:));
+- (void)removeFromParentViewController NS_SWIFT_NAME(removeFromParent());
+- (void)willMoveToParentViewController:(nullable UIViewController *)parent NS_SWIFT_NAME(willMove(toParent:));
+- (void)didMoveToParentViewController:(nullable UIViewController *)parent NS_SWIFT_NAME(didMove(toParent:));
 
 @property (nonatomic, readonly, getter=isMovingFromParentViewController) BOOL movingFromParentViewController;
 @property (nonatomic, readonly, getter=isMovingToParentViewController) BOOL movingToParentViewController;
@@ -109,6 +109,8 @@ typedef NS_ENUM(NSInteger, UIModalTransitionStyle) {
 @property (nonatomic, readonly, getter=isBeingDismissed) BOOL beingDismissed;
 - (void)presentViewController:(UIViewController *)viewControllerToPresent animated:(BOOL)flag completion:(void (^ __nullable)(void))completion;
 - (void)dismissViewControllerAnimated:(BOOL)flag completion:(void (^ __nullable)(void))completion;
+@property (nullable, nonatomic, readonly) UIViewController *childViewControllerForStatusBarStyle NS_SWIFT_NAME(childForStatusBarStyle);
+@property (nullable, nonatomic, readonly) UIViewController *childViewControllerForStatusBarHidden NS_SWIFT_NAME(childForStatusBarHidden);
 @end
 
 NS_ASSUME_NONNULL_END

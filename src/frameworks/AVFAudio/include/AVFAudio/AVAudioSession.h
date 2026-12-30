@@ -132,7 +132,9 @@ extern NSString *const AVAudioSessionPolarPatternSubcardioid;
 
 @interface AVAudioSession : NSObject
 
-+ (AVAudioSession *)sharedInstance;
++ (nonnull AVAudioSession *)sharedInstance;
+
+@property (readonly) float outputVolume;
 
 - (BOOL)setActive:(BOOL)active error:(NSError **)outError;
 - (BOOL)setActive:(BOOL)active withOptions:(AVAudioSessionSetActiveOptions)options error:(NSError **)outError;

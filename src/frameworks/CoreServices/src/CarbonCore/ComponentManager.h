@@ -51,7 +51,11 @@ public:
 	
 	// Bundle registration (automatic)
 	Component registerComponent(const ComponentDescription* cd, SInt16 flags, const char* path, const char* entryPoint,
-		const char* name, const char* info, void* icon);
+		const char* name, const char* info, void* icon, bool isBundle = true);
+
+	long registerResources(const char* path, bool isBundle, ResFileRefNum resFile, SInt16 flags,
+		const ComponentDescription* filter, UInt32 count);
+	ResFileRefNum openComponentLibrary(const FSRef* ref, const char* path, bool* isBundle);
 
 	void setDefault(Component c, SInt16 flags);
 	OSStatus unregisterComponent(Component c);
@@ -62,6 +66,8 @@ public:
 	Component capture(Component c);
 	OSStatus uncapture(Component alias);
 	long listSeed();
+	long typeSeed(OSType type);
+	Component resolveAlias(Component component);
 
 	// Requests of one connection
 	ComponentResult setTarget(ComponentInstance ci, ComponentInstance target);
@@ -99,6 +105,8 @@ public:
 		
 		std::string bundlePath, entryPointName;
 		CFBundleRef loadedBundle = nullptr;
+		void* loadedImage = nullptr;
+		bool isBundle = true;
 
 		uint32_t instances;
 		long refcon = 0;
@@ -133,6 +141,7 @@ private:
 	std::unordered_map<Component, ComponentData*> m_componentsMap;
 	uint32_t nextComponentId = 0x1000;
 	long m_listSeed = 0;
+	std::unordered_map<OSType, unsigned long> m_lastTypeSeeds;
 
 	std::recursive_mutex m_componentsMutex;
 };

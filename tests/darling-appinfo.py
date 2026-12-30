@@ -128,6 +128,21 @@ class AppInfoTest(unittest.TestCase):
         # The older entry is not a PNG and is not a warning on its own.
         self.assertEqual(app["warnings"], [])
 
+    def test_short_fat_table_does_not_report_a_partial_architecture_list(self):
+        for order in (">", "<"):
+            for magic, layout in ((0xCAFEBABE, "IIIII"), (0xCAFEBABF, "IIQQII")):
+                with self.subTest(order=order, magic=magic):
+                    # Two entries promised, but the final byte of the second is missing.
+                    entry = struct.Struct(order + layout)
+                    header = struct.pack(order + "II", magic, 2)
+                    table = b"".join(struct.pack(order + "I", cpu).ljust(entry.size, b"\x00")
+                                     for cpu in (0x01000007, 0x0100000C))
+                    bundle = self.make_bundle(name="Test%d%s.app" % (magic, order), plist={},
+                                              executable=header + table[:-1])
+                    app = self.json_of(str(bundle))["apps"][0]
+                    self.assertIsNone(app["architectures"])
+                    self.assertTrue(app["warnings"])
+
     def test_icon_out_writes_the_largest_png(self):
         small, large = png(64, 64, b"\x01"), png(512, 512, b"\x02")
         icon = icns([(b"ic07", small), (b"ic09", large)])
@@ -155,6 +170,31 @@ class AppInfoTest(unittest.TestCase):
         self.assertEqual(app["executable_source"], "bundle name")
         self.assertEqual(app["executable_relative"], "Contents/MacOS/Preview")
         self.assertEqual(app["architectures"], ["ppc"])
+
+    def test_executables_outside_the_bundle_do_not_interrupt_a_batch(self):
+        outside = self.root / "Other"
+        outside.write_bytes(thin_macho(0x0100000C))
+        absolute = self.make_bundle(name="Absolute.app", plist={"CFBundleExecutable": str(outside)})
+        relative = self.make_bundle(name="Relative.app", plist={"NSExecutable": "../../../Other"})
+        linked = self.make_bundle(name="Linked.app", plist={})
+        (linked / "Contents/MacOS/Linked").symlink_to(outside)
+        good = self.make_bundle(name="Good.app", plist={"CFBundleExecutable": "bin/Start"},
+                                executable=thin_macho(0x01000007), executable_name="Good")
+        folder = good / "Contents/MacOS/bin"
+        folder.mkdir()
+        (folder / "Start").symlink_to("../Good")
+
+        result = self.run_tool("--json", str(absolute), str(relative), str(linked), str(good))
+        self.assertEqual(result.returncode, 1)
+        apps = json.loads(result.stdout)["apps"]
+        self.assertEqual(len(apps), 4)
+        for app in apps[:3]:
+            self.assertIn("outside", app["error"])
+            self.assertIsNone(app["executable"])
+            self.assertIsNone(app["architectures"])
+        self.assertIsNone(apps[3]["error"])
+        self.assertEqual(apps[3]["executable_relative"], "Contents/MacOS/bin/Start")
+        self.assertEqual(apps[3]["architectures"], ["x86_64"])
 
     def test_xml_plist_and_missing_executable(self):
         plist = {"CFBundleExecutable": "Gone", "CFBundleName": "Gone"}

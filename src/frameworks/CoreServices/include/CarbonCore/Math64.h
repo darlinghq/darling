@@ -81,6 +81,12 @@ uint64_t LongDoubleToUInt64(long double v);
 int64_t UInt64ToSInt64(uint64_t v);
 uint64_t SInt64ToUInt64(int64_t v);
 
+#if !__LP64__
+SInt64 S64BitwiseNot(SInt64 value);
+UInt32 U32SetU(UInt64 value);
+UInt64 U64BitwiseNot(UInt64 value);
+#endif
+
 #ifdef __cplusplus
 }
 #endif

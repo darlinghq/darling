@@ -170,12 +170,13 @@ static CTLineRef create_line_uncached(const struct QDPort *p, const unsigned cha
 		cgColor = CGColorCreate(space, components);
 		CGColorSpaceRelease(space);
 	}
-	// QuickDraw places one glyph per character, with no pair kerning and no ligatures
+	// QuickDraw places one glyph per character, with no pair kerning, no ligatures and none of the other features Core Text
+	// applies by default (KTDefaultFeaturesDisabled is Darling's own attribute for that)
 	const int none = 0;
 	CFNumberRef zero = CFNumberCreate(NULL, kCFNumberIntType, &none);
-	CFTypeRef keys[4] = { kCTFontAttributeName, kCTKernAttributeName, kCTLigatureAttributeName, kCTForegroundColorAttributeName };
-	CFTypeRef values[4] = { font, zero, zero, cgColor };
-	CFDictionaryRef attributes = CFDictionaryCreate(NULL, keys, values, cgColor ? 4 : 3, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+	CFTypeRef keys[5] = { kCTFontAttributeName, kCTKernAttributeName, kCTLigatureAttributeName, CFSTR("KTDefaultFeaturesDisabled"), kCTForegroundColorAttributeName };
+	CFTypeRef values[5] = { font, zero, zero, kCFBooleanTrue, cgColor };
+	CFDictionaryRef attributes = CFDictionaryCreate(NULL, keys, values, cgColor ? 5 : 4, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
 	CFRelease(zero);
 	CFAttributedStringRef attributed = CFAttributedStringCreate(NULL, string, attributes);
 	CTLineRef line = attributed ? CTLineCreateWithAttributedString(attributed) : NULL;
@@ -1135,7 +1136,10 @@ static void draw_text_pixels(struct QDPort *p, const void *text, short byteCount
 	QDPortTakeScreenWrites(p, &box);
 	struct QDBitmapFont bf;
 	if (QDBitmapFontOpen(p->txFont, p->txSize, p->txFace, &bf)) {
+		if ((p->txMode & 3) != 2)
+			QDPortColorsBegin(p);
 		draw_bitmap_text(p, &bf, (const unsigned char *) text, byteCount);
+		QDPortColorsEnd();
 		QDBitmapFontClose(&bf);
 		return;
 	}
@@ -1147,6 +1151,8 @@ static void draw_text_pixels(struct QDPort *p, const void *text, short byteCount
 	if (p->pixMap.pixelSize < 16) {
 		const RGBColor black = { 0, 0, 0 };
 		double offset = 0;
+		if ((p->txMode & 3) != 2)
+			QDPortColorsBegin(p);
 		for (int i = 0; i < pieces; i++) {
 			CTLineRef line = create_line(p, text, (short) i, length, &black);
 			if (!line)
@@ -1160,6 +1166,7 @@ static void draw_text_pixels(struct QDPort *p, const void *text, short byteCount
 			if (pieces > 1)
 				offset += width + extra_of(extras, ((const unsigned char *) text)[i]);
 		}
+		QDPortColorsEnd();
 		return;
 	}
 	if (QDBeginCGContextIn((CGrafPtr) gCurrentPort, &ctx, &box) != noErr || !ctx)
