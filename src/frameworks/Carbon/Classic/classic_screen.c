@@ -296,6 +296,42 @@ int classic_screen_parse_depth(const char *spec)
 	return classic_screen_valid_depth((int)n) ? (int)n : 0;
 }
 
+int classic_screen_parse_control_look(const char *spec)
+{
+	if (!spec)
+		return -1;
+	if (!strcmp(spec, "auto") || !strcmp(spec, "Auto") || !strcmp(spec, "AUTO"))
+		return CLASSIC_LOOK_AUTOMATIC;
+	if (!strcmp(spec, "classic") || !strcmp(spec, "Classic"))
+		return CLASSIC_LOOK_CLASSIC;
+	if (!strcmp(spec, "modern") || !strcmp(spec, "Modern"))
+		return CLASSIC_LOOK_MODERN;
+	return -1;
+}
+
+static int classic_controls_required;
+
+void classic_screen_require_classic_controls(void)
+{
+	classic_controls_required = 1;
+}
+
+/* The look of the controls: the classic one when a launcher asked for it, else ClassicControlLook.<creator>, else ClassicControlLook,
+   else Automatic */
+static int choose_control_look(const struct routines *r, uint32_t creator)
+{
+	char key[48], spec[16];
+	int look = -1;
+
+	if (classic_controls_required)
+		return CLASSIC_LOOK_CLASSIC;
+	if (app_key(creator, CLASSIC_CONTROL_LOOK_KEY, key, sizeof key) && read_text(r, key, spec, sizeof spec))
+		look = classic_screen_parse_control_look(spec);
+	if (look < 0 && read_text(r, CLASSIC_CONTROL_LOOK_KEY, spec, sizeof spec))
+		look = classic_screen_parse_control_look(spec);
+	return look < 0 ? CLASSIC_LOOK_AUTOMATIC : look;
+}
+
 int classic_screen_valid_depth(int depth)
 {
 	return depth == 1 || depth == 2 || depth == 4 || depth == 8 || depth == 16 || depth == 32;
@@ -669,6 +705,13 @@ int classic_screen_choose(const char *path, const struct cfm_file *file, const s
 		return 0;
 	creator = classic_screen_creator(path, file, host);
 	record_program(&r, host, creator, path, name);
+	{
+		/* a host without the routine keeps the Automatic look */
+		void (*set_look)(int32_t) = (void (*)(int32_t))host->find_routine(host->ctx, "_HIClassicSetControlLook");
+
+		if (set_look)
+			set_look(choose_control_look(&r, creator));
+	}
 	if (app_key(creator, CLASSIC_SCREEN_KEY, key, sizeof key))
 		app = read_setting(&r, key);
 	global = read_setting(&r, CLASSIC_SCREEN_KEY);

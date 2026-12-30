@@ -141,6 +141,15 @@ void _HIMenuSetClassicAppleMenu(Boolean classic);
 // A program of the classic Mac OS: its dialogs outline the default button, another program's button has the default look
 void _HIDialogsSetClassicProgram(Boolean classic);
 
+// The look of the push buttons, check boxes, radio buttons, pop-up menus and scroll bars, set by the classic launcher from the user's
+// settings (classic_screen.h): Automatic is the classic, black and white look in a port of 1 bit and the modern one with more colours
+enum {
+	kHIClassicControlLookAutomatic = 0,
+	kHIClassicControlLookClassic = 1,
+	kHIClassicControlLookModern = 2
+};
+void _HIClassicSetControlLook(SInt32 look);
+
 // The window definition functions of a classic environment (the classic launcher): a window definition ID (NewWindow's
 // procID) whose definition function the Window Manager does not have is looked up there, as the classic Window Manager
 // loaded the 'WDEF' resource of ID procID / 16 from the resource chain (Inside Macintosh volume I and Macintosh Toolbox
