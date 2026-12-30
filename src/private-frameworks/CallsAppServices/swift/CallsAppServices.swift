@@ -51,6 +51,7 @@ public struct RecentsDataSourceConfiguration {
 }
 
 /// The recent calls. Darling keeps no history of calls, so there are none.
+// GUESS: an empty list and no effect of marking calls as read; the favorites are never fetched.
 public class RecentsItemDataSource: NSObject {
 	let configuration: RecentsDataSourceConfiguration
 	let messageQuery: MessageStoreQuery?

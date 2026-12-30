@@ -19,8 +19,18 @@
 
 #import <AVFAudio/AVAudioUnit.h>
 #import "AVFAudioStub.h"
+#import <darling-stub-completion.h>
 
 @implementation AVAudioUnit
+
+// GUESS: macOS instantiates the unit; here there is none to give, so the handler gets NSFeatureUnsupportedError,
+// later and on a global queue.
++ (void)instantiateWithComponentDescription:(AudioComponentDescription)audioComponentDescription
+                                    options:(AudioComponentInstantiationOptions)options
+                          completionHandler:(void (^)(__kindof AVAudioUnit *, NSError *))completionHandler
+{
+    DarlingStubFailCompletion(completionHandler);
+}
 
 - (instancetype)init
 {

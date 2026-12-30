@@ -755,6 +755,24 @@ static void markEntry(short index, Boolean on, unsigned char mark)
 		d->entryFlags[index] |= mark;
 	else
 		d->entryFlags[index] &= (unsigned char) ~mark;
+	QDColorTablesChanged();
+}
+
+Boolean _QDDeviceHoldAnimatedEntry(GDHandle gd, long index, Boolean hold)
+{
+	struct QDDevice *d = ownRecordOf(gd);
+	if (!d || index < 0 || index > 255 || ((d->entryFlags[index] & kQDEntryAnimated) != 0) == (hold != false))
+		return false;
+	d->entryFlags[index] ^= kQDEntryAnimated;
+	QDColorTablesChanged();
+	return true;
+}
+
+Boolean _QDTableEntryHeld(CTabHandle table, long index)
+{
+	GDHandle main = GetMainDevice();
+	return main && *main && (*main)->gdPMap && *(*main)->gdPMap && (*(*main)->gdPMap)->pmTable == table
+		&& _QDDeviceEntryMarked(main, index, kQDEntryReserved | kQDEntryAnimated);
 }
 
 void ProtectEntry(short index, Boolean protect)

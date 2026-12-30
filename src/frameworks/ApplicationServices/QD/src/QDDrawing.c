@@ -279,6 +279,8 @@ static unsigned ctab_nearest_search(CTabHandle t, RGBColor c)
 	if (n > 256)
 		n = 256;
 	for (unsigned i = 0; i < n; i++) {
+		if (_QDTableEntryHeld(t, (long) i))
+			continue;
 		long long dr = (long long) c.red - ct->ctTable[i].rgb.red, dg = (long long) c.green - ct->ctTable[i].rgb.green,
 			db = (long long) c.blue - ct->ctTable[i].rgb.blue;
 		long long dist = dr * dr + dg * dg + db * db;
@@ -287,7 +289,7 @@ static unsigned ctab_nearest_search(CTabHandle t, RGBColor c)
 			position = i;
 		}
 	}
-	if (bestDist >= 0 && n == (unsigned) ct->ctSize + 1)
+	if (bestDist >= 0 && n == (unsigned) ct->ctSize + 1 && !_QDTableEntryHeld(t, ct->ctSize))
 		position = (unsigned) QDPreferLastBlack(t, position);
 	if (n)
 		best = (ct->ctFlags & 0x8000) ? position : (unsigned) (uint16_t) ct->ctTable[position].value;
