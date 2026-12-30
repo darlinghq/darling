@@ -1,0 +1,4 @@
+module MapsSyncShim {
+	header "MapsSyncShim.h"
+	export *
+}
