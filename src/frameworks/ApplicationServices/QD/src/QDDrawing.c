@@ -549,7 +549,12 @@ static void pattern_pixel(struct QDPort *p, int x, int y, const QDPattern *pat, 
 		case 0: store(p, a, shift, bit ? fg : bg); break;
 		case 1: if (bit) store(p, a, shift, fg); break;
 		case 2:
-			if (bit) {
+			if (bit && p->pixMap.pixelSize <= 8) {
+				// an index is inverted as it is, whatever colors the table has: the same drawing a second time brings the picture back
+				// (observed on Mac OS X 10.14.4, i386; test: tests/src/qd_line_pen_modes.c)
+				p->changed = true;
+				a[0] ^= (uint8_t) (((1u << p->pixMap.pixelSize) - 1) << shift);
+			} else if (bit) {
 				RGBColor c = load(p, a, shift);
 				c.red = ~c.red; c.green = ~c.green; c.blue = ~c.blue;
 				store(p, a, shift, c);
