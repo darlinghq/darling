@@ -8,6 +8,9 @@
 // GUESS: private autosave-name property inferred from runtime lookup; storage
 // behavior is unmeasured on macOS.
 @property (copy) NSString *activitiesColumnLayoutAutosaveName;
+// GUESS: private font property inferred from runtime lookup; default value and
+// rendering effect are unmeasured on macOS.
+@property (strong) NSFont *defaultFont;
 @property (weak) id delegate;
 @property BOOL wantsNowMode;
 @property BOOL showsActivities;

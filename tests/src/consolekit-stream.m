@@ -21,6 +21,7 @@
 @interface CSKStreamViewController : NSViewController
 @property (copy) NSString *messagesColumnLayoutAutosaveName;
 @property (copy) NSString *activitiesColumnLayoutAutosaveName;
+@property (strong) NSFont *defaultFont;
 @property (weak) id delegate;
 @property BOOL wantsNowMode;
 @property BOOL showsActivities;
@@ -171,6 +172,41 @@ int main(void)
 			controller.activitiesColumnLayoutAutosaveName = nil;
 			CHECK(controller.activitiesColumnLayoutAutosaveName == nil,
 				"activitiesColumnLayoutAutosaveName accepts nil");
+		}
+#endif
+		SEL fontSel = @selector(defaultFont);
+		SEL setFontSel = @selector(setDefaultFont:);
+		CHECK([controller respondsToSelector:fontSel], "CSKStreamViewController responds to defaultFont");
+		CHECK([controller respondsToSelector:setFontSel], "CSKStreamViewController responds to setDefaultFont:");
+		CHECK(![NSObject instancesRespondToSelector:fontSel], "NSObject does not implement defaultFont");
+		CHECK(![NSObject instancesRespondToSelector:setFontSel], "NSObject does not implement setDefaultFont:");
+		Method fontMethod = class_getInstanceMethod([CSKStreamViewController class], fontSel);
+		Method setFontMethod = class_getInstanceMethod([CSKStreamViewController class], setFontSel);
+		CHECK(fontMethod != NULL, "CSKStreamViewController implements -defaultFont");
+		CHECK(setFontMethod != NULL, "CSKStreamViewController implements -setDefaultFont:");
+		if (fontMethod != NULL) {
+			Dl_info fontInfo = {0};
+			int fontImpOk = dladdr((const void *)method_getImplementation(fontMethod), &fontInfo) != 0;
+			CHECK(fontImpOk && fontInfo.dli_fname != NULL && strstr(fontInfo.dli_fname, "ConsoleKit.framework") != NULL,
+				"CSKStreamViewController -defaultFont resides in ConsoleKit.framework");
+		}
+		if (setFontMethod != NULL) {
+			Dl_info setFontInfo = {0};
+			int setFontImpOk = dladdr((const void *)method_getImplementation(setFontMethod), &setFontInfo) != 0;
+			CHECK(setFontImpOk && setFontInfo.dli_fname != NULL && strstr(setFontInfo.dli_fname, "ConsoleKit.framework") != NULL,
+				"CSKStreamViewController -setDefaultFont: resides in ConsoleKit.framework");
+		}
+#ifdef DARLING
+		// Unmeasured on macOS: default value, round-trip, nil reset, and per-instance storage.
+		if ([controller respondsToSelector:fontSel] && [controller respondsToSelector:setFontSel]) {
+			CHECK(controller.defaultFont == nil, "defaultFont defaults to nil");
+			NSFont *font = [NSFont systemFontOfSize:13.0];
+			CHECK(font != nil, "systemFontOfSize: returns a font");
+			controller.defaultFont = font;
+			CHECK(font != nil && controller.defaultFont == font, "defaultFont round-trips assigned NSFont");
+			CHECK(small.defaultFont == nil, "defaultFont is per-instance");
+			controller.defaultFont = nil;
+			CHECK(controller.defaultFont == nil, "defaultFont accepts nil");
 		}
 #endif
 
