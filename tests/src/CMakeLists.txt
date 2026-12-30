@@ -8598,3 +8598,7 @@ if (TARGET _Coherence_CloudKit_Private AND TARGET Coherence AND TARGET CloudKit 
 		set_tests_properties(${test} PROPERTIES TIMEOUT 120)
 	endforeach()
 endif()
+
+# Guest tests that no list above has
+include(${CMAKE_CURRENT_LIST_DIR}/listed-tests.cmake)
+include(${CMAKE_CURRENT_LIST_DIR}/listed-submodule-tests.cmake)
