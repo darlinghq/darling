@@ -36,8 +36,8 @@ public struct OpenURL {
 	}
 }
 
-extension NSNotificationName {
-	public static let recentsBecameVisible = NSNotificationName("recentsBecameVisible")
+extension NSNotification.Name {
+	public static let recentsBecameVisible = NSNotification.Name("recentsBecameVisible")
 }
 
 public final class Defaults {

@@ -64,7 +64,7 @@ struct DummySpamCall: SpamModelable {}
 		#endif
 
 		// ConversationKit
-		expect(!NSNotificationName.showAddPeople.rawValue.isEmpty, "showAddPeople notification name is non-empty")
+		expect(!NSNotification.Name.showAddPeople.rawValue.isEmpty, "showAddPeople notification name is non-empty")
 		expect(class_getInstanceSize(ReportSpamManager.self) == 56, "ReportSpamManager instance size is 56")
 		do {
 			let spam = ReportSpamManager()
@@ -88,7 +88,7 @@ struct DummySpamCall: SpamModelable {}
 		expect(relVM.isPhoneAppVoicemailURL && relVM.voicemailMessageUUID == sampleUUID, "relative vmshow URL resolves against base")
 		expect(URL(string: "https://example.com/?uuid=\(sampleUUID.uuidString)")!.voicemailMessageUUID == nil, "non-vmshow URL yields nil UUID")
 		expect(!URL(string: "https://facetime.apple.com/join")!.isFaceTimeAppViewLinkDetailsURL, "isFaceTimeAppViewLinkDetailsURL returns false")
-		expect(NSNotificationName.recentsBecameVisible.rawValue == "recentsBecameVisible", "recentsBecameVisible text matches")
+		expect(NSNotification.Name.recentsBecameVisible.rawValue == "recentsBecameVisible", "recentsBecameVisible text matches")
 
 		let expectedOpenURLSize = MemoryLayout<URL>.size + 5
 		expect(MemoryLayout<OpenURL>.size == expectedOpenURLSize, "OpenURL size is URL.size + 5 (\(MemoryLayout<OpenURL>.size) vs \(expectedOpenURLSize))")

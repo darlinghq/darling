@@ -10,9 +10,9 @@ public protocol PowerSaverObserver {
 	func update(with manager: any PowerSaverManaging)
 }
 
-extension NSNotificationName {
+extension NSNotification.Name {
 	// GUESS: the text of the name; it only has to be the same for everybody who uses this constant.
-	public static var showAddPeople: NSNotificationName { NSNotificationName("ConversationKitShowAddPeople") }
+	public static var showAddPeople: NSNotification.Name { NSNotification.Name("ConversationKitShowAddPeople") }
 }
 
 // GUESS: no requirement is known.
