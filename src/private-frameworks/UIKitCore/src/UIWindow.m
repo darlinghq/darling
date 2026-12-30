@@ -19,6 +19,7 @@
 #import "UIKitPrivate.h"
 #import "UIGestureRecognizerPrivate.h"
 #import "UIKitNibCoding.h"
+#import "UIKitLayoutPrivate.h"
 
 // The values were read from a Mac Catalyst process on macOS 27.3; the documentation gives only
 // their order (normal below status bar below alert).
@@ -37,6 +38,7 @@ NSNotificationName const UIWindowDidResignKeyNotification = @"UIWindowDidResignK
 	UIWindowLevel _windowLevel;
 	UIViewController *_rootViewController;
 	BOOL _keyWindow;
+	CGFloat _hostTopInset;
 }
 
 /* A window starts hidden.  A window made without a scene joins the scene
@@ -137,6 +139,19 @@ NSNotificationName const UIWindowDidResignKeyNotification = @"UIWindowDidResignK
 	[[NSNotificationCenter defaultCenter]
 		postNotificationName:hidden ? UIWindowDidBecomeHiddenNotification : UIWindowDidBecomeVisibleNotification
 		              object:self];
+}
+
+/* What the native window shows over the content, a toolbar for one, is outside the safe area. */
+- (UIEdgeInsets)safeAreaInsets
+{
+	return UIEdgeInsetsMake(MAX(_hostTopInset - MAX([self frame].origin.y, 0), 0), 0, 0, 0);
+}
+
+- (void)_setHostTopInset:(CGFloat)inset
+{
+	if (inset == _hostTopInset)
+		return;
+	_UIKitChangeSafeArea(self, ^{ _hostTopInset = inset; });
 }
 
 - (void)_hostDidResize:(CGSize)size
