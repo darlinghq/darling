@@ -42,17 +42,25 @@ target_include_directories(AppleMediaServices PRIVATE "${CMAKE_CURRENT_SOURCE_DI
 target_compile_options(AppleMediaServices PRIVATE -fobjc-arc)
 
 # The Swift API is part of the framework, as on macOS. It exists for the 64-bit slices only, as the framework does.
-if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
+if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND TARGET swiftFoundation)
 	set(DARLING_SWIFT_STDLIB_MODULES "${DARLING_SWIFT_SOURCE_DIR}/stdlib-modules")
 	add_darling_swift_object(AppleMediaServices
-		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/swift/StoreReviewGatingController.swift"
+		SOURCES
+			"${CMAKE_CURRENT_SOURCE_DIR}/swift/StoreReviewGatingController.swift"
+			"${CMAKE_CURRENT_SOURCE_DIR}/swift/CampaignAttributor.swift"
+		MODULES Foundation
 		MODULE_SUBDIR AppleMediaServices
 		FLAGS -Xcc "-fmodule-map-file=${CMAKE_CURRENT_SOURCE_DIR}/swift/shims/module.modulemap"
+			-Xcc "-fmodule-map-file=${DARLING_SWIFT_SOURCE_DIR}/overlays/shims/overlay-shims.modulemap"
 			-enable-library-evolution -Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols)
 	target_sources(AppleMediaServices PRIVATE ${AppleMediaServices_OBJECT})
 	set_property(TARGET AppleMediaServices APPEND_STRING PROPERTY LINK_FLAGS
-		" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET}")
-	target_link_libraries(AppleMediaServices PRIVATE "${DARLING_SWIFT_SOURCE_DIR}/libswiftCore.dylib")
+		" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${DARLING_SWIFT_SOURCE_DIR}\"")
+	target_link_libraries(AppleMediaServices PRIVATE
+		"${DARLING_SWIFT_SOURCE_DIR}/libswiftCore.dylib"
+		"${DARLING_SWIFT_SOURCE_DIR}/libswift_Concurrency.dylib"
+		"$<TARGET_FILE:swiftFoundation>")
+	add_dependencies(AppleMediaServices swiftFoundation)
 endif()
 
 # Guest regression test, run by ctest in a prefix: ctest -R AppleMediaServices
@@ -68,7 +76,7 @@ if(ENABLE_TESTS)
 	target_link_libraries(AppleMediaServices_symbols_test system objc Foundation AppleMediaServices)
 	add_test(NAME AppleMediaServices_symbols COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:AppleMediaServices_symbols_test>)
 	set_tests_properties(AppleMediaServices_symbols PROPERTIES TIMEOUT 60)
-	if (TARGET swiftFoundation)
+	if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND TARGET swiftFoundation)
 		add_darling_swift_object(applemediaservices_storereview_test
 			SOURCES "${CMAKE_SOURCE_DIR}/tests/src/applemediaservices_storereview.swift"
 			MODULES Foundation
