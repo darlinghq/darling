@@ -290,6 +290,12 @@ static unsigned kindOf(const DialogItem* item)
 	return item->type & ~itemDisable;
 }
 
+// What GetDialogItem gives for the item
+static Handle handleOf(const DialogItem* item)
+{
+	return item->control ? (Handle) item->control : kindOf(item) == userItem ? (Handle) item->proc : item->image ? item->image : item->text;
+}
+
 static bool isHidden(const DialogItem* item)
 {
 	return item->bounds.left >= kHiddenOffset / 2;
@@ -1332,6 +1338,30 @@ static OSStatus dialogHandler(EventHandlerCallRef call, EventRef event, void* us
 	return eventNotHandledErr;
 }
 
+// A window that is shown is asked to paint, one that is invalidated while it is shown to update: both are an update event
+static bool isUpdateKind(UInt32 kind)
+{
+	return kind == kEventWindowUpdate || kind == kEventWindowPaint;
+}
+
+// The window whose update the event is, or NULL for another event
+static WindowRef windowToUpdate(EventRef event)
+{
+	WindowRef window = NULL;
+
+	if (!event || GetEventClass(event) != kEventClassWindow || !isUpdateKind(GetEventKind(event)))
+		return NULL;
+	GetEventParameter(event, kEventParamDirectObject, typeWindowRef, NULL, sizeof(window), NULL, &window);
+	return window;
+}
+
+// Whether the program updates the window: not one that its standard handler or its views draw, nor one that the Window Manager draws
+// the picture of (SetWindowPic)
+static bool programUpdates(WindowRef window)
+{
+	return _HIWindowUpdatesThroughEventManager(window) && !_HIWindowHasPicture(window);
+}
+
 // The classic event of a Carbon event, for a modal filter procedure
 static bool eventRecordOf(EventRef event, EventRecord* r)
 {
@@ -1339,6 +1369,7 @@ static bool eventRecordOf(EventRef event, EventRecord* r)
 
 	memset(r, 0, sizeof(*r));
 	r->when = TickCount();
+	GetGlobalMouse(&r->where);
 	GetEventParameter(event, kEventParamKeyModifiers, typeUInt32, NULL, sizeof(modifiers), NULL, &modifiers);
 	r->modifiers = (EventModifiers) modifiers;
 	if (cls == kEventClassMouse && (kind == kEventMouseDown || kind == kEventMouseUp))
@@ -1358,12 +1389,12 @@ static bool eventRecordOf(EventRef event, EventRecord* r)
 		r->message = (unsigned char) ch | (code & 0xFF) << 8;
 		return true;
 	}
-	if (cls == kEventClassWindow && (kind == kEventWindowUpdate || kind == kEventWindowActivated || kind == kEventWindowDeactivated))
+	if (cls == kEventClassWindow && (isUpdateKind(kind) || kind == kEventWindowActivated || kind == kEventWindowDeactivated))
 	{
 		WindowRef window = NULL;
 
 		GetEventParameter(event, kEventParamDirectObject, typeWindowRef, NULL, sizeof(window), NULL, &window);
-		r->what = kind == kEventWindowUpdate ? updateEvt : activateEvt;
+		r->what = isUpdateKind(kind) ? updateEvt : activateEvt;
 		r->message = (unsigned long) window;
 		if (kind == kEventWindowActivated)
 			r->modifiers |= activeFlag;
@@ -1372,8 +1403,11 @@ static bool eventRecordOf(EventRef event, EventRecord* r)
 	return false;
 }
 
-// Runs the dialog until an enabled item is hit; the filter procedure sees each event first, and null events
-static DialogItemIndex runModal(Dialog* d, ModalFilterUPP filter)
+// Runs the dialog until an enabled item is hit; the filter procedure sees each event first, and null events. The updates of the
+// program's other windows are events for it too (Macintosh Toolbox Essentials, Dialog Manager, "Writing an Event Filter Function for
+// Alert and Modal Dialog Boxes": the function updates the windows behind the dialog). The handlers of such a window come before the
+// filter procedure, and the Dialog Manager leaves a window that neither of them updated as it is (observed on Mac OS X 10.14.4 i386).
+static DialogItemIndex modalLoop(Dialog* d, ModalFilterUPP filter)
 {
 	DialogItemIndex hit = 0;
 	WindowRef window = d->window;
@@ -1393,6 +1427,8 @@ static DialogItemIndex runModal(Dialog* d, ModalFilterUPP filter)
 		EventRef event = NULL;
 		OSStatus status = ReceiveNextEvent(0, NULL, kEventDurationSecond / 10, true, &event);
 		EventRecord record;
+		WindowRef updated = windowToUpdate(event);
+		bool behind = updated && updated != window && programUpdates(updated);
 
 		if (status == eventLoopQuitErr)
 			break;
@@ -1402,15 +1438,23 @@ static DialogItemIndex runModal(Dialog* d, ModalFilterUPP filter)
 			TEIdle(d->te);
 		if (d->timeoutSeconds && !hit && TickCount() - d->timeoutStart >= d->timeoutSeconds * 60)
 			hit = d->timeoutButton;
+		if (behind && _HIWindowOfferUpdate(updated, event) != eventNotHandledErr)
+		{
+			ReleaseEvent(event);
+			event = NULL;
+			behind = false;
+		}
 		if (filter)
 		{
-			bool classic = event ? eventRecordOf(event, &record) : false;
+			// (a window that the program does not update is no business of the filter procedure)
+			bool classic = event && (!updated || updated == window || behind) && eventRecordOf(event, &record);
 
 			if (!classic)
 			{
 				memset(&record, 0, sizeof(record));
 				record.what = nullEvent;
 				record.when = TickCount();
+				GetGlobalMouse(&record.where);
 			}
 			if (!event || classic)
 			{
@@ -1420,7 +1464,11 @@ static DialogItemIndex runModal(Dialog* d, ModalFilterUPP filter)
 				{
 					hit = filtered;
 					if (event)
+					{
+						if (updated)
+							_HIWindowUpdateReported(updated);
 						ReleaseEvent(event);
+					}
 					break;
 				}
 			}
@@ -1431,7 +1479,12 @@ static DialogItemIndex runModal(Dialog* d, ModalFilterUPP filter)
 				ReleaseEvent(event);
 			break;
 		}
-		if (event)
+		if (behind)
+		{
+			_HIWindowHoldUpdate(updated);
+			ReleaseEvent(event);
+		}
+		else if (event)
 		{
 			// The other windows do not take clicks while the dialog is modal
 			bool outside = false;
@@ -1476,6 +1529,29 @@ static DialogItemIndex runModal(Dialog* d, ModalFilterUPP filter)
 	d->modal--;
 	d->hit = 0;
 	return hit;
+}
+
+static DialogItemIndex runModal(Dialog* d, ModalFilterUPP filter)
+{
+	static int depth;
+
+	depth++;
+
+	DialogItemIndex hit = modalLoop(d, filter);
+
+	// What is left to update in the windows behind the dialog is the program's again
+	if (--depth == 0)
+		_HIWindowsPostHeldUpdates();
+	return hit;
+}
+
+// The edit record of the dialog, made with the dialog, names the dialog's port as the program does (TextEdit.c)
+void _HIDialogsProgramAddressChanged(WindowRef window)
+{
+	Dialog* d = dialogOf((DialogRef) window);
+
+	if (d && d->te && *d->te)
+		(*d->te)->inPort = _HIAddressForProgram(GetWindowPort(window));
 }
 
 void ModalDialog(ModalFilterUPP modalFilter, DialogItemIndex* itemHit)
@@ -1705,6 +1781,34 @@ static bool ditlIsBigEndian(const unsigned char* raw, Size size)
 #else
 	return big >= 0 && big > little;
 #endif
+}
+
+// The item list that the dialog's record names (items) is the program's to read: each item has the handle of its control or text, or the
+// procedure of a user item, in the four bytes before its rectangle, and its rectangle and type as they are now (Macintosh Toolbox
+// Essentials, Dialog Manager, "The Item List Resource" and "The Dialog Record"). A list that is shorter than the dialog's (AppendDITL)
+// has the items that it was made with. GUESS: IL1
+static void syncItemList(Dialog* d)
+{
+	if (!g_classicProgram || !d->ownedItems || !*d->ownedItems)
+		return;
+
+	unsigned char* list = (unsigned char*) *d->ownedItems;
+	Size size = _RecordGetMMHandleSize(d->ownedItems), at = 2;
+
+	for (int i = 0; i < d->count && size - at >= 14; i++)
+	{
+		const DialogItem* it = &d->items[i];
+		UInt32 handle = (UInt32) handleOf(it);
+		UInt16 field[6] = { handle >> 16, handle & 0xFFFF, it->bounds.top, it->bounds.left, it->bounds.bottom, it->bounds.right };
+
+		for (int k = 0; k < 6; k++)
+		{
+			list[at + 2 * k] = field[k] >> 8;
+			list[at + 2 * k + 1] = field[k] & 0xFF;
+		}
+		list[at + 12] = it->type;
+		at += 14 + ((list[at + 13] + 1) & ~1);
+	}
 }
 
 // Reads the items of a list of items (a 'DITL' resource) and appends them to the dialog, moved by (dh, dv), making
@@ -1955,6 +2059,13 @@ static Dialog* makeDialog(const Rect* bounds, WindowClass cls, WindowAttributes 
 	unsigned char* items = copyResource('DITL', itemsID, &size);
 	Dialog* d = items ? makeDialogOfItems(bounds, cls, attributes, title, items, size, 1, position, visible, behind, refCon, procID) : NULL;
 
+	// The dialog's record names a copy of the item list (Macintosh Toolbox Essentials, Dialog Manager, GetNewDialog)
+	if (d && g_classicProgram && (d->ownedItems = _RecordNewMMHandle(size)) != NULL)
+	{
+		memcpy(*d->ownedItems, items, size);
+		syncItemList(d);
+		syncRecordFields(d);
+	}
 	free(items);
 	return d;
 }
@@ -2206,7 +2317,7 @@ void GetDialogItem(DialogRef theDialog, DialogItemIndex itemNo, DialogItemType* 
 	if (itemType)
 		*itemType = it ? it->type : 0;
 	if (item)
-		*item = !it ? NULL : it->control ? (Handle) it->control : kindOf(it) == userItem ? (Handle) it->proc : it->image ? it->image : it->text;
+		*item = it ? handleOf(it) : NULL;
 	if (box)
 	{
 		if (it)
@@ -2235,6 +2346,7 @@ void SetDialogItem(DialogRef theDialog, DialogItemIndex itemNo, DialogItemType i
 		it->bounds = *box;
 		setItemControlBounds(it);
 	}
+	syncItemList(d);
 }
 
 static OSStatus prepareInsertedItem(Dialog* d, DialogItem* item, Handle handle)
@@ -2501,6 +2613,7 @@ static void setHidden(DialogRef theDialog, DialogItemIndex itemNo, bool hidden)
 	}
 	if (!hidden)
 		InvalWindowRect(d->window, &area);
+	syncItemList(d);
 }
 
 void HideDialogItem(DialogRef theDialog, DialogItemIndex itemNo)
@@ -2700,6 +2813,7 @@ static DialogRef newDialog(const Rect* boundsRect, ConstStr255Param title, Boole
 	if (d)
 	{
 		d->ownedItems = items;
+		syncItemList(d);
 		syncRecordFields(d);
 	}
 	return d ? refOf(d) : NULL;
