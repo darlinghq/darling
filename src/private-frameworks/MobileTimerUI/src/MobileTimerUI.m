@@ -71,4 +71,9 @@ EXPORT Coordinate MTUILocationCoordinate2DMake(double latitude, double longitude
 	return [UIColor systemBackgroundColor];
 }
 
++ (UIColor *)mtui_cellSeparatorColor
+{
+	return [UIColor separatorColor];
+}
+
 @end

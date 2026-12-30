@@ -154,6 +154,7 @@ static void testViews(void)
 	static const struct { const char *name; const char *expected; } mtuiColors[] = {
 		{ "mtui_tintColor", "systemOrangeColor" },
 		{ "mtui_backgroundColor", "systemBackgroundColor" },
+		{ "mtui_cellSeparatorColor", "separatorColor" },
 	};
 	void *mtuiSym = find("MTUIIsPadIdiom");
 	Dl_info fwInfo = {0};
