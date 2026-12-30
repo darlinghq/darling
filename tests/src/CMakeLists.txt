@@ -116,6 +116,19 @@ endforeach()
 # AE calls the handlers of a program through the Mixed Mode Manager's converter of procedure pointers.
 darling_guest_test(ae_handler_callable LIBRARIES CoreServices)
 
+# The Resource Manager: the resource bit of the handles it keeps.
+darling_guest_test(resource_handle_state LIBRARIES Carbon)
+if (DARLING_PPC AND TARGET Carbon_ppc)
+	darling_ppc_executable(resource_handle_state
+		SOURCES resource_handle_state.c
+		START_FILE crt1.10.5
+		LIBRARIES Carbon system)
+	add_custom_target(resource_handle_state_ppc_build ALL)
+	add_dependencies(resource_handle_state_ppc_build resource_handle_state_ppc)
+	add_test(NAME resource_handle_state_ppc COMMAND ${DARLING_TEST_RUNNER} "$<TARGET_PROPERTY:resource_handle_state_ppc,PPC_FILE>")
+	set_tests_properties(resource_handle_state_ppc PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
+endif()
+
 # LaunchServices: the accessibility ports that launchservicesd keeps
 darling_guest_test(launchservices_accessibility_ports LIBRARIES CoreServices CoreFoundation)
 
