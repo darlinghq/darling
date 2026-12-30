@@ -17,6 +17,7 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#import <AVFAudio/AVAudioApplication.h>
 #import <AVFAudio/AVAudioSession.h>
 #import "AVFAudioStub.h"
 
@@ -132,6 +133,18 @@ static NSTimeInterval g_preferredIOBufferDuration = 0.0232;
 {
     (void)options;
     return [self setActive:active error:outError];
+}
+
+// The answers of AVAudioApplication: Darling asks no permission for audio input, the host decides what a
+// program can record.
+- (AVAudioSessionRecordPermission)recordPermission
+{
+    return AVAudioSessionRecordPermissionGranted;
+}
+
+- (void)requestRecordPermission:(void (^)(BOOL))response
+{
+    [AVAudioApplication requestRecordPermissionWithCompletionHandler:response];
 }
 
 - (BOOL)setCategory:(NSString *)category error:(NSError **)outError
