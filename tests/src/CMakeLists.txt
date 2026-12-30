@@ -214,6 +214,9 @@ foreach (test IN ITEMS classic_activate_events_i386 carbon_select_window_focus_x
 	endif()
 endforeach()
 
+# HIToolbox: the four substitution strings of the Dialog Manager
+darling_guest_test(carbon_param_text ARCHS i386 LIBRARIES Carbon)
+
 # HIToolbox: the default button of a dialog, outlined for a classic program and in the default look for another
 darling_guest_test(carbon_dialog_default_button DISPLAY ARCHS i386 LIBRARIES Carbon)
 
@@ -241,7 +244,7 @@ darling_guest_test(carbon_cb_translation ARCHS i386 LIBRARIES Carbon)
 darling_guest_test(carbon_cb_type_select ARCHS i386 LIBRARIES Carbon)
 
 # The same programs as PowerPC ones (built with the other Carbon window tests below)
-set(carbon_api_tests ${carbon_hi_tests} ${carbon_hi_display_tests} carbon_hievent_core carbon_hiview_exports
+set(carbon_api_tests carbon_param_text ${carbon_hi_tests} ${carbon_hi_display_tests} carbon_hievent_core carbon_hiview_exports
 	carbon_cb_dialogs carbon_cb_controls carbon_cb_control_definitions carbon_cb_menus carbon_cb_appearance
 	carbon_cb_textedit carbon_cb_upps carbon_cb_drag carbon_cb_events carbon_cb_keyboards carbon_cb_lists
 	carbon_cb_machelp carbon_cb_tsmte carbon_cb_text_services carbon_cb_translation carbon_cb_type_select)

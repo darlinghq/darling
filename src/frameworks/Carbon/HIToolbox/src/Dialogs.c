@@ -2585,15 +2585,14 @@ void ParamText(ConstStr255Param param0, ConstStr255Param param1, ConstStr255Para
 	}
 }
 
+// Each output is optional (Carbon Porting Guide, appendix A). Copy the Pascal length byte as well.
 void GetParamText(StringPtr param0, StringPtr param1, StringPtr param2, StringPtr param3)
 {
 	StringPtr params[4] = { param0, param1, param2, param3 };
 
 	for (int i = 0; i < 4; i++)
-	{
 		if (params[i])
 			memcpy(params[i], g_paramText[i], g_paramText[i][0] + 1);
-	}
 }
 
 // An alert from an 'ALRT' resource: bounds, items, stages and position. Stage 1 says whether the alert is shown (else
