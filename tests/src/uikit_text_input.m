@@ -172,6 +172,9 @@ int main(void)
 		bar.text = @"find";
 		CHECK([bar.searchTextField.text isEqualToString:@"find"]);
 
+		for (UIView<UITextDraggable, UITextDroppable> *text in @[ [[UITextField alloc] init], [[UITextView alloc] init] ])
+			CHECK(!text.textDragActive && !text.textDropActive && text.textDragDelegate == nil && text.textDropDelegate == nil);
+
 		if (checkTraits([[UITextField alloc] init], NO) || checkTraits([[UITextView alloc] init], NO)
 		    || checkTraits([[UISearchTextField alloc] init], NO) || checkTraits([[UISearchBar alloc] init], YES))
 			return 1;

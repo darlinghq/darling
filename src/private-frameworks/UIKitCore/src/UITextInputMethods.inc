@@ -250,6 +250,18 @@ static NSUInteger indexOf(UITextPosition *position)
 	return [_UITextRange rangeWithRange:[[_editor string] rangeOfComposedCharacterSequenceAtIndex:index]];
 }
 
+#pragma mark - Drag and drop of text
+
+/* Text is not dragged or dropped yet, so there are no interactions. */
+- (id<UITextDragDelegate>)textDragDelegate { return _textDragDelegate; }
+- (void)setTextDragDelegate:(id<UITextDragDelegate>)delegate { _textDragDelegate = delegate; }
+- (UIDragInteraction *)textDragInteraction { return nil; }
+- (BOOL)isTextDragActive { return NO; }
+- (id<UITextDropDelegate>)textDropDelegate { return _textDropDelegate; }
+- (void)setTextDropDelegate:(id<UITextDropDelegate>)delegate { _textDropDelegate = delegate; }
+- (UIDropInteraction *)textDropInteraction { return nil; }
+- (BOOL)isTextDropActive { return NO; }
+
 #pragma mark - UITextInputTraits
 
 - (UITextAutocapitalizationType)autocapitalizationType { return _autocapitalizationType; }

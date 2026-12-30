@@ -66,7 +66,7 @@ typedef NS_ENUM(NSInteger, UITextViewBorderStyle) {
 	inRange:(NSRange)characterRange interaction:(UITextItemInteraction)interaction;
 @end
 
-@interface UITextView : UIScrollView <UITextInput, UITextSearching>
+@interface UITextView : UIScrollView <UITextInput, UITextSearching, UITextDraggable, UITextDroppable>
 - (instancetype)initWithFrame:(CGRect)frame textContainer:(nullable NSTextContainer *)textContainer;
 + (instancetype)textViewUsingTextLayoutManager:(BOOL)usingTextLayoutManager;
 @property (null_resettable, nonatomic, copy) NSString *text;

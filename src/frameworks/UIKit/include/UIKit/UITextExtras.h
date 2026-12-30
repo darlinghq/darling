@@ -35,6 +35,7 @@
 #import <UIKit/UIIndirectScribbleInteraction.h>
 #import <UIKit/UIInputView.h>
 #import <AppKit/NSLayoutManager.h>
+#import <UIKit/UITextField.h>
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -237,10 +238,20 @@ typedef NS_ENUM(NSUInteger, UITextDropEditability) {
 @protocol UITextPasteItem <NSObject>
 @end
 @protocol UITextDraggable <UITextInput>
+@property (nullable, nonatomic, weak) id<UITextDragDelegate> textDragDelegate;
+@property (nullable, nonatomic, readonly) UIDragInteraction *textDragInteraction;
+@property (nonatomic, readonly, getter=isTextDragActive) BOOL textDragActive;
 @end
 @protocol UITextDroppable <UITextInput>
+@property (nullable, nonatomic, weak) id<UITextDropDelegate> textDropDelegate;
+@property (nullable, nonatomic, readonly) UIDropInteraction *textDropInteraction;
+@property (nonatomic, readonly, getter=isTextDropActive) BOOL textDropActive;
 @end
 @protocol UITextPasteConfigurationSupporting <NSObject>
+@end
+
+/* UITextView.h imports this header, so its conformance is declared there. */
+@interface UITextField (UITextDragAndDrop) <UITextDraggable, UITextDroppable>
 @end
 
 @interface UITextDropProposal : UIDropProposal <NSCopying>

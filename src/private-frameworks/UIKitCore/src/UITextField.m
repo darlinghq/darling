@@ -57,6 +57,8 @@ NSString *const UITextFieldDidEndEditingReasonKey = @"UITextFieldEndEditingReaso
 	UIWritingToolsResultOptions _allowedWritingToolsResultOptions;
 	BOOL _allowsNumberPadPopover;
 	id _conversationContext;
+	__weak id<UITextDragDelegate> _textDragDelegate;
+	__weak id<UITextDropDelegate> _textDropDelegate;
 	UIFont *_font;
 	UIColor *_textColor;
 	NSTextAlignment _textAlignment;
