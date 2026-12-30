@@ -474,6 +474,19 @@ if (DARLING_PPC)
 	set_tests_properties(madvise_reclaim_ppc PROPERTIES TIMEOUT 120)
 endif()
 
+set(pending_submodule_tests
+	coregraphics_tone_mapping_draw
+	coretext_integer_line_metrics
+	quartzcore_remote_external_effect
+	appkit_window_titlebar_vc_appearance
+	appkit_touchbar_item_coding
+	appkit_view_clips_to_bounds_layer
+	appkit_visual_effect_view_mask_image
+	appkit_layer_inherits_contents_scale
+	appkit_image_cgimage_scale
+	quartzcore_contents_scale
+	libnetwork_data_transfer_report_all_paths)
+
 # AppKit, Foundation, CoreFoundation, system call, darlingserver and libxpc guest tests from those submodules. The third
 # field lists frameworks; a DISPLAY test is skipped without an X11 or Wayland display.
 foreach (entry IN ITEMS
@@ -933,12 +946,31 @@ foreach (entry IN ITEMS
 		"quartzcore_layer_dynamic_overrides|cocotron/tests/quartzcore-layer-dynamic-overrides.m|QuartzCore,CoreGraphics|"
 		"quartzcore_layer_dynamic_properties|cocotron/tests/quartzcore-layer-dynamic-properties.m|AppKit,QuartzCore|DISPLAY"
 		"foundation_nsitemprovider_type_conformance|foundation/tests/nsitemprovider-type-conformance.m|CoreServices|X86_64,ARC"
-		"foundation_nsitemprovider_load_object|foundation/tests/nsitemprovider-load-object.m|CoreServices|X86_64")
+		"foundation_nsitemprovider_load_object|foundation/tests/nsitemprovider-load-object.m|CoreServices|X86_64"
+		"appkit_unreadable_nib|cocotron/tests/appkit-unreadable-nib.m|AppKit|"
+		"appkit_about_panel_options|cocotron/tests/appkit-about-panel-options.m|AppKit|DISPLAY"
+		"appkit_spelling_panel|cocotron/tests/appkit-spelling-panel.m|AppKit|DISPLAY"
+		"coregraphics_tone_mapping_draw|cocotron/tests/coregraphics-tone-mapping-draw.c|CoreGraphics,CoreFoundation|X86_64"
+		"coretext_integer_line_metrics|cocotron/tests/coretext-integer-line-metrics.c|CoreText,CoreFoundation|"
+		"quartzcore_remote_external_effect|cocotron/tests/quartzcore-remote-external-effect.m|QuartzCore|"
+		"appkit_window_titlebar_vc_appearance|cocotron/tests/appkit-window-titlebar-vc-appearance.m|AppKit|DISPLAY"
+		"appkit_touchbar_item_coding|cocotron/tests/appkit-touchbar-item-coding.m|AppKit|"
+		"appkit_view_clips_to_bounds_layer|cocotron/tests/appkit-view-clips-to-bounds-layer.m|AppKit,QuartzCore|DISPLAY"
+		"appkit_visual_effect_view_mask_image|cocotron/tests/appkit-visual-effect-view-mask-image.m|AppKit|DISPLAY"
+		"appkit_layer_inherits_contents_scale|cocotron/tests/appkit-layer-inherits-contents-scale.m|AppKit,QuartzCore|DISPLAY"
+		"appkit_image_cgimage_scale|cocotron/tests/appkit-image-cgimage-scale.m|AppKit,CoreGraphics|"
+		"quartzcore_contents_scale|cocotron/tests/quartzcore-contents-scale.m|QuartzCore,CoreGraphics|"
+		"xnu_proc_info_memory_diskio|xnu/darling/tests/proc-info-memory-diskio.c||"
+		"libnetwork_data_transfer_report_all_paths|libnetwork/tests/nw_data_transfer_report_all_paths.c|Network|")
 	string(REPLACE "|" ";" entry "${entry};")
 	list(GET entry 0 name)
 	list(GET entry 1 source)
 	list(GET entry 2 frameworks)
 	list(GET entry 3 options)
+	# The test of a submodule change that the pin does not have yet
+	if (name IN_LIST pending_submodule_tests AND NOT EXISTS "${CMAKE_SOURCE_DIR}/src/external/${source}")
+		continue()
+	endif()
 	string(REPLACE "," ";" frameworks "${frameworks}")
 	set(runner ${DARLING_TEST_RUNNER})
 	if (options MATCHES DISPLAY)
@@ -4630,6 +4662,20 @@ foreach (arch IN ITEMS x86_64 i386)
 		$<TARGET_FILE:${target}>)
 	set_tests_properties(${target} PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
 endforeach()
+# CoreGraphics: posted keys pass the event taps of each process once
+foreach (arch IN ITEMS x86_64 i386)
+	set(source "${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/appkit-event-tap-posted-keys.m")
+	if (NOT "${arch}" IN_LIST DARLING_ARCHS OR NOT EXISTS "${source}")
+		continue()
+	endif()
+	set(target appkit_event_tap_posted_keys_${arch})
+	add_darling_executable(${target} ARCHS ${arch} SOURCES "${source}")
+	target_link_libraries(${target} system objc Foundation AppKit Carbon)
+	add_test(NAME ${target} COMMAND sh -c "[ -n \"$DISPLAY\" ] && command -v xdotool >/dev/null || exit 77; exec \"$@\"" sh
+		bash "${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/appkit-event-tap-other-process.sh" ${DARLING_TEST_RUNNER}
+		$<TARGET_FILE:${target}>)
+	set_tests_properties(${target} PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
+endforeach()
 # vchroot: a rename onto a name that another process is replacing
 darling_guest_test(rename_replaced_target)
 # libsystem_kernel: getattrlist()'s attributes that identify and place an object, dup2() during another thread's open()
@@ -5234,6 +5280,49 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftCoreMedia AND TARGET swiftCoreText AND
 		set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
 			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
 		set(libraries Foundation objc "${swift_dir}/libswiftCore.dylib")
+		foreach (module IN LISTS modules)
+			list(APPEND libraries ${module})
+			if (TARGET swift${module})
+				list(APPEND libraries swift${module})
+			endif()
+		endforeach()
+		list(REMOVE_DUPLICATES libraries)
+		target_link_libraries(${target} ${libraries})
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+	endforeach()
+endif()
+
+# Swift overlay members. An entry is name|modules; a test whose source the pin does not have yet is left out.
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftAVFoundation AND TARGET swiftNetwork AND "x86_64" IN_LIST DARLING_ARCHS)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	foreach (entry IN ITEMS
+			"uttype_item_provider|UniformTypeIdentifiers,Foundation"
+			"appkit_cursor_diffable|AppKit,Foundation"
+			"coregraphics_clip_rects|CoreGraphics"
+			"nw_listener_state|Network,Foundation"
+			"localized_string_resource_codable|Foundation"
+			"avfoundation_variant_metadata|AVFoundation,CoreMedia,Foundation|-parse-as-library")
+		string(REPLACE "|" ";" entry "${entry};")
+		list(GET entry 0 name)
+		list(GET entry 1 modules)
+		list(GET entry 2 extra_flags)
+		string(REPLACE "," ";" modules "${modules}")
+		set(source "${swift_dir}/overlays/tests/${name}.swift")
+		if (NOT EXISTS "${source}")
+			continue()
+		endif()
+		set(target ${name}_swift_x86_64)
+		add_darling_swift_object(${name}_swift_test PROGRAM
+			SOURCES "${source}"
+			MODULES ${modules}
+			FLAGS ${extra_flags} -Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap)
+		add_darling_executable(${target} ARCHS x86_64 SOURCES ${${name}_swift_test_OBJECT})
+		set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C)
+		set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+		set(libraries objc "${swift_dir}/libswiftCore.dylib")
 		foreach (module IN LISTS modules)
 			list(APPEND libraries ${module})
 			if (TARGET swift${module})
