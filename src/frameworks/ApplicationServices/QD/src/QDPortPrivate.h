@@ -316,6 +316,8 @@ QD_HIDDEN Boolean _QDScreenPixMapOfBitMap(const BitMap *bits, PixMap *screen);
 QD_HIDDEN Boolean QDPortConvert(struct QDPort *port, const PixMap *format);
 QD_HIDDEN void QDWindowPortsConvert(const PixMap *format);
 QD_HIDDEN void QDWindowPortsFlush(void);
+// The pixel value of black or white in a map of 1, 2, 4 or 8 bits with this color table (QDDevices.c)
+QD_HIDDEN unsigned QDTableInkValue(CTabHandle table, short depth, Boolean black);
 QD_HIDDEN uint64_t QDNow(void);
 // A color table was changed or disposed of: the colors that were matched to it are matched again (QDColor.c)
 QD_HIDDEN void QDColorTablesChanged(void);
