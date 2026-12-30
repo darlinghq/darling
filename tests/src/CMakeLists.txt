@@ -6515,3 +6515,13 @@ if (TARGET IMSharedUtilities AND DARLING_ARCHS_64BIT)
 		add_dependencies(private_stub_messages_${arch} IMSharedUtilities)
 	endforeach()
 endif()
+
+# Private frameworks of Photos, Find My, Passwords and TV
+if (TARGET MediaConversionService AND TARGET SafariCore AND TARGET ShareServicesCore AND TARGET SocialUI
+		AND TARGET SPOwner AND TARGET TVLibrary AND DARLING_ARCHS_64BIT)
+	darling_guest_test(private_stub_media ARCHS ${DARLING_ARCHS_64BIT})
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(private_stub_media_${arch} MediaConversionService SafariCore ShareServicesCore SocialUI
+			SPOwner TVLibrary)
+	endforeach()
+endif()

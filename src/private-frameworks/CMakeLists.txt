@@ -346,6 +346,13 @@ if (COMPONENT_gui_stubs)
 	darling_add_unit(pfw-BookUtility BookUtility)
 
 	darling_add_unit(pfw-IMSharedUtilities IMSharedUtilities)
+
+	darling_add_unit(pfw-MediaConversionService MediaConversionService)
+	darling_add_unit(pfw-SafariCore SafariCore)
+	darling_add_unit(pfw-ShareServicesCore ShareServicesCore)
+	darling_add_unit(pfw-SocialUI SocialUI)
+	darling_add_unit(pfw-SPOwner SPOwner)
+	darling_add_unit(pfw-TVLibrary TVLibrary)
 	darling_add_unit(pfw-ApplePushService ApplePushService)
 	darling_add_unit(pfw-NewsFoundation NewsFoundation)
 	darling_add_unit(pfw-NewsTransport NewsTransport)
