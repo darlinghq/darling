@@ -528,20 +528,34 @@ OSStatus _QDResizePort(CGrafPtr inPort, short width, short height) {
 
 	// the pixels keep their place from the top left corner of the port
 	Rect held;
-	if (port->pixels != NULL && pixelSize >= 8 && SectRect(&port->portRect, &port->pixMap.bounds, &held)) {
+	if (port->pixels != NULL && SectRect(&port->portRect, &port->pixMap.bounds, &held)) {
 		size_t bytes = (size_t) pixelSize / 8;
 		int left = held.left - port->portRect.left, right = held.right - port->portRect.left;
 		int top = held.top - port->portRect.top, bottom = held.bottom - port->portRect.top;
+		int skip = held.left - port->pixMap.bounds.left;
 		if (right > width)
 			right = width;
 		if (bottom > height)
 			bottom = height;
 		const char *first = (const char *) port->pixels
-				+ (size_t) (held.top - port->pixMap.bounds.top) * port->rowBytes
-				+ (size_t) (held.left - port->pixMap.bounds.left) * bytes;
-		for (int y = top; y < bottom && right > left; y++)
-			memcpy(pixels + (size_t) y * rowBytes + (size_t) left * bytes,
-					first + (size_t) (y - top) * port->rowBytes, (size_t) (right - left) * bytes);
+				+ (size_t) (held.top - port->pixMap.bounds.top) * port->rowBytes;
+		for (int y = top; y < bottom && right > left; y++) {
+			const char *from = first + (size_t) (y - top) * port->rowBytes;
+			char *to = pixels + (size_t) y * rowBytes;
+
+			if (pixelSize >= 8) {
+				memcpy(to + (size_t) left * bytes, from + (size_t) skip * bytes, (size_t) (right - left) * bytes);
+				continue;
+			}
+			// several pixels in a byte, which need not lie at the same place in it
+			unsigned mask = (1u << pixelSize) - 1;
+			for (int x = left; x < right; x++) {
+				size_t source = (size_t) (skip + x - left) * (size_t) pixelSize, target = (size_t) x * (size_t) pixelSize;
+				unsigned value = (unsigned char) from[source / 8] >> (8 - pixelSize - source % 8) & mask;
+
+				to[target / 8] |= (char) (value << (8 - pixelSize - target % 8));
+			}
+		}
 	}
 
 	QDPortFreePixels(port);
