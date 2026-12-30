@@ -130,7 +130,8 @@ static OSStatus drawSegments(struct SegmentedView* view, EventRef event)
 	{
 		const struct Segment* segment = &view->segments[i];
 		CGFloat width = (segmentWidth(segment) + 14) * scale;
-		HIRect box = CGRectMake(x, bounds.origin.y, width, bounds.size.height);
+		// whole points, so that the separators are all one line wide
+		HIRect box = CGRectMake(floor(x), bounds.origin.y, floor(x + width) - floor(x), bounds.size.height);
 		const bool disabled = segment->disabled || !enabled;
 		// The bezel of the Appearance Manager's segments, 20 points high; a segment covers the line of the one before it
 		HIRect bezel = CGRectInset(box, 0, box.size.height > 20 ? floor((box.size.height - 20) / 2) : 0);
