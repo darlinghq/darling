@@ -32,6 +32,7 @@ CLASSIC_LATE_VOID(CalcMenuSize, (void *m), (m))
 CLASSIC_LATE_VOID(_HIStandardMenuDrawItems, (const uint8_t *items, size_t length, uint32_t enable_flags, const void *rect),
 	(items, length, enable_flags, rect))
 CLASSIC_LATE_VOID(_HIStandardMenuInvertItem, (const void *rect, int16_t item), (rect, item))
+CLASSIC_LATE_VOID(_HIMenuStandardSize, (void *m, int16_t *width, int16_t *height), (m, width, height))
 CLASSIC_LATE_VOID(GetMenuItemText, (void *m, uint16_t item, uint8_t *text), (m, item, text))
 CLASSIC_LATE_VOID(SetMenuItemText, (void *m, uint16_t item, const uint8_t *text), (m, item, text))
 CLASSIC_LATE_VOID(GetItemCmd, (void *m, uint16_t item, int16_t *cmd), (m, item, cmd))
@@ -1026,9 +1027,9 @@ static uint8_t *block_of(const void *h)
 
 /* CalcMenuSize (Inside Macintosh volume I, Menu Manager) computes menuWidth and menuHeight of the menu record its handle holds. A program may hand it a
    record that no menu of ours stands behind, such as a copy of a 'MENU' resource made with HandToHand: it is sized as a menu with the same title and
-   items, and the two fields are written back. A record that names a definition function of the program's own is left alone.
-   Test: tests/m68k-classic/menusize1. */
-static void size_record(void *h)
+   items, and the two fields are written back. A record that names a definition function of the program's own is left alone, unless the
+   standard definition is asked for its size (any_definition): that definition may pass the message on. Test: tests/m68k-classic/menusize1. */
+static void size_record(void *h, bool any_definition)
 {
 	const uint8_t *p, *end;
 	uint8_t *copy;
@@ -1046,7 +1047,7 @@ static void size_record(void *h)
 		return;
 	memcpy(copy, block_of(h), (size_t)size);
 	proc = classic_get32(copy + CLASSIC_MENUINFO_PROC);
-	if (proc != 0 && proc != standard_definition()) {
+	if (!any_definition && proc != 0 && proc != standard_definition()) {
 		free(copy);
 		return;
 	}
@@ -1082,7 +1083,26 @@ void classic_menu_CalcMenuSize(void *h)
 	if (m != NULL)
 		CalcMenuSize(m);
 	else
-		size_record(h);
+		size_record(h, false);
+}
+
+/* The size message of the standard definition (Inside Macintosh: Macintosh Toolbox Essentials, Menu Manager, "The Menu Definition
+   Procedure"): menuWidth and menuHeight of the record are computed from the items. This is not CalcMenuSize, which sends the message to the
+   menu's own definition: one that passes it on to the standard definition would be called again from inside itself. */
+static void standard_size(void *h)
+{
+	struct entry *e = find_handle(h);
+	int16_t width = 0, height = 0;
+
+	if (e == NULL) {
+		size_record(h, true);
+		return;
+	}
+	_HIMenuStandardSize(e->menu, &width, &height);
+	if (block_of(h) != NULL) {
+		classic_put16(block_of(h) + 2, (uint16_t)width);
+		classic_put16(block_of(h) + 4, (uint16_t)height);
+	}
 }
 /* The row of the point in a standard menu at rect, 0 when it is outside or the item there cannot be chosen: a separator, a disabled item or
    any item of a disabled menu (Inside Macintosh: Macintosh Toolbox Essentials, Menu Manager, "The Menu Definition Procedure") */
@@ -1110,7 +1130,7 @@ void classic_standard_mdef(int16_t message, void *menu, void *rect, int16_t v, i
 	int i;
 
 	if (message == SIZE) {
-		classic_menu_CalcMenuSize(menu);
+		standard_size(menu);
 		return;
 	}
 	if (menu == NULL || rect == NULL || (rec = block_of(menu)) == NULL)

@@ -673,7 +673,7 @@ enum cfm_m68k_status cfm_m68k_exec(struct cfm_m68k *m, struct cfm_m68k_cpu *cpu,
 	enum cfm_m68k_status st;
 
 	if (m->depth >= CFM_M68K_MAX_DEPTH)
-		return fail(err, CFM_M68K_ERR_ARGS, 0, 0, m->depth);
+		return fail(err, CFM_M68K_ERR_DEPTH, 0, 0, m->depth);
 	if (import_stubs_meet_hook(m))
 		return fail_dispatch(err, CFM_M68K_ERR_DISPATCH, 0, 0, 0, NULL, NULL, "import stubs and a serve hook on one engine");
 	store_cpu(m, m->depth, cpu);
@@ -699,7 +699,7 @@ enum cfm_m68k_status cfm_m68k_call(struct cfm_m68k *m, uint32_t tvect, const uin
 		|| (tvect < m->region_address + m->region_length && tvect + 8u > m->region_address))
 		return fail(err, CFM_M68K_ERR_FAULT, 0, tvect, 4);
 	if (m->depth >= CFM_M68K_MAX_DEPTH)
-		return fail(err, CFM_M68K_ERR_ARGS, 0, 0, m->depth);
+		return fail(err, CFM_M68K_ERR_DEPTH, 0, 0, m->depth);
 	if (import_stubs_meet_hook(m))
 		return fail_dispatch(err, CFM_M68K_ERR_DISPATCH, 0, 0, 0, NULL, NULL, "import stubs and a serve hook on one engine");
 	/* p. 5-5, 5-7: right to left, the hidden result pointer after every visible argument, the return address last */
@@ -758,6 +758,8 @@ int cfm_m68k_error_message(const struct cfm_m68k_error *e, char *buf, size_t cap
 		return snprintf(buf, cap, "cannot create the 68k engine for CPU model %u", (unsigned)e->value);
 	case CFM_M68K_ERR_ARGS:
 		return snprintf(buf, cap, "%u arguments, more than the %u that a call takes", (unsigned)e->value, CFM_M68K_MAX_ARGS);
+	case CFM_M68K_ERR_DEPTH:
+		return snprintf(buf, cap, "calls of 68k code are nested %u deep, no more are served", (unsigned)e->value);
 	case CFM_M68K_ERR_FAULT:
 		return snprintf(buf, cap, "68k code at 0x%08x made a %u-byte %s at 0x%08x, which is not mapped or not accessible",
 			(unsigned)e->pc, (unsigned)(e->value & 0xFF), (e->value & M68K_FAULT_WRITE) ? "write" : "read",

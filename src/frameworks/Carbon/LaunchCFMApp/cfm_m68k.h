@@ -27,6 +27,7 @@ enum cfm_m68k_status {
 	CFM_M68K_ERR_STOPPED, /* a serve hook ended the run: text says why */
 	CFM_M68K_ERR_EVENT,   /* an event that a run with no budget cannot give */
 	CFM_M68K_ERR_DISPATCH, /* an imported native stub failed to dispatch or returned an error (m68k-classic C4) */
+	CFM_M68K_ERR_DEPTH,   /* CFM_M68K_MAX_DEPTH runs are under way already */
 };
 
 #define CFM_M68K_MAX_ARGS 16u
