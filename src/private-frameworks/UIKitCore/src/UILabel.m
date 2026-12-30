@@ -55,6 +55,21 @@
 	UIBaselineAdjustment _baselineAdjustment;
 }
 
+/* How far below the baseline the font's descenders are drawn. */
+static CGFloat descenderDepth(id font)
+{
+	UniChar character = 'p';
+	CGGlyph glyph = 0;
+	if (!CTFontGetGlyphsForCharacters((CTFontRef)font, &character, &glyph, 1))
+		return 0;
+	CGPathRef path = CTFontCreatePathForGlyph((CTFontRef)font, glyph, NULL);
+	if (path == NULL)
+		return 0;
+	CGFloat depth = -CGRectGetMinY(CGPathGetPathBoundingBox(path));
+	CGPathRelease(path);
+	return depth;
+}
+
 static UIFont *defaultFont(void)
 {
 	return [UIFont systemFontOfSize:17];
@@ -523,9 +538,20 @@ static void setFontAttribute(NSMutableAttributedString *string, UIFont *font, CG
 		 * move a system font line's baseline down, out of the label. */
 		CGFloat over = ascent - [[self font] ascender] * scale;
 		CGFloat lift = system && over > 1 ? over : 0;
-		CGContextSetTextPosition(context, corner.x + origin.x, corner.y + origin.y - shift + lift);
-		CTLineDraw(line, context);
 		CGFloat own = [self _systemHeightOfLine:line scale:scale];
+		CGFloat baseline = corner.y + origin.y - shift + lift;
+		/* A system font line's baseline is on a whole pixel, the one nearest to
+		 * the font's ascender.  The face standing in for the system font can
+		 * still reach below the line there; the baseline then moves up. */
+		if (system && own > 0) {
+			CGFloat pixels = [self contentScaleFactor];
+			UIFont *font = scale == 1 ? [self font] : [[self font] fontWithSize:[[self font] pointSize] * scale];
+			CGFloat room = own - round([font ascender] * pixels) / pixels;
+			CGFloat deeper = descenderDepth([font _wrappedFont]) - room;
+			baseline = round(baseline * pixels) / pixels + (deeper > 0 ? ceil(deeper * pixels) / pixels : 0);
+		}
+		CGContextSetTextPosition(context, corner.x + origin.x, baseline);
+		CTLineDraw(line, context);
 		if (own > 0)
 			shift += own - (ascent + descent + leading);
 	}
@@ -540,9 +566,7 @@ static void setFontAttribute(NSMutableAttributedString *string, UIFont *font, CG
 		return;
 	CGRect textRect = [self textRectForBounds:rect limitedToNumberOfLines:_numberOfLines];
 	CGContextSaveGState(context);
-	/* Descenders may reach below the line; the layer's contents have the room. */
-	CGContextClipToRect(context, CGRectMake(rect.origin.x, rect.origin.y, rect.size.width,
-	                                        rect.size.height + [self _inkOvershoot]));
+	CGContextClipToRect(context, rect);
 	NSAttributedString *attachmentString = [self _attachmentString];
 	if (attachmentString != nil) {
 		[attachmentString drawWithRect:CGRectMake(rect.origin.x, rect.origin.y + floor((rect.size.height - textRect.size.height) / 2),
