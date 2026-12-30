@@ -6345,3 +6345,10 @@ endforeach()
 
 # VideoToolbox: VTPixelTransferSession
 darling_guest_test(videotoolbox_pixel_transfer LIBRARIES VideoToolbox CoreMedia CoreVideo CoreFoundation)
+
+darling_guest_test(coremedia_fig_tags ARCHS ${DARLING_ARCHS} LIBRARIES CoreFoundation CoreMedia)
+foreach (arch IN LISTS DARLING_ARCHS)
+	if (TARGET coremedia_fig_tags_${arch} AND TARGET CoreMedia)
+		add_dependencies(coremedia_fig_tags_${arch} CoreMedia)
+	endif()
+endforeach()
