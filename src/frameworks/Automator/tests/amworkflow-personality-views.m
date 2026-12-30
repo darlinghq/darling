@@ -73,6 +73,9 @@ static void report(int cond, const char *desc)
 - (id)_workflowMetaData;
 - (BOOL)hasUnsavedChanges;
 - (void)setHasUnsavedChanges:(BOOL)flag;
+- (BOOL)isVerticallyCentered;
+- (void)setVerticallyCentered:(BOOL)flag;
+- (NSArray *)am_constrainToSuperview;
 @end
 
 int main(void)
@@ -89,6 +92,7 @@ int main(void)
 
     Class glossyClass = NSClassFromString(@"AMGlossyStatusView");
     Class splitClass = NSClassFromString(@"AMSplitView");
+    Class imageTextCellClass = NSClassFromString(@"AMImageTextCell");
     Class personalityClass = NSClassFromString(@"AMWorkflowPersonality");
     Class generalClass = NSClassFromString(@"AMGeneralWorkflowPersonality");
     Class metaDataClass = NSClassFromString(@"AMWorkflowMetaData");
@@ -114,6 +118,77 @@ int main(void)
         report(split != nil && [split isKindOfClass: [NSSplitView class]],
                "AMSplitView instantiates as NSSplitView");
         [split release];
+    }
+
+    report(imageTextCellClass != Nil && [imageTextCellClass isSubclassOfClass: [NSTextFieldCell class]],
+           "AMImageTextCell inherits from NSTextFieldCell");
+    if (imageTextCellClass != Nil && [imageTextCellClass isSubclassOfClass: [NSTextFieldCell class]]) {
+        NSTextFieldCell *cell = [[imageTextCellClass alloc] initTextCell: @"Test"];
+        report(cell != nil && [cell isKindOfClass: [NSTextFieldCell class]],
+               "AMImageTextCell instantiates as NSTextFieldCell");
+        report([cell respondsToSelector: @selector(setVerticallyCentered:)] &&
+               [cell respondsToSelector: @selector(isVerticallyCentered)],
+               "AMImageTextCell implements verticallyCentered accessors");
+        report([cell isVerticallyCentered] == NO,
+               "AMImageTextCell starts with isVerticallyCentered == NO");
+        [cell setVerticallyCentered: YES];
+        report([cell isVerticallyCentered] == YES,
+               "AMImageTextCell setVerticallyCentered:YES persists");
+        NSTextFieldCell *cellCopy = [cell copy];
+        report(cellCopy != nil && [cellCopy isVerticallyCentered] == YES,
+               "AMImageTextCell copyWithZone: preserves isVerticallyCentered");
+        [cell setVerticallyCentered: NO];
+        report([cell isVerticallyCentered] == NO && [cellCopy isVerticallyCentered] == YES,
+               "AMImageTextCell setVerticallyCentered:NO persists without mutating copy");
+        [cellCopy release];
+        [cell setAlignment: NSTextAlignmentCenter];
+        report([cell alignment] == NSTextAlignmentCenter,
+               "AMImageTextCell inherits NSTextFieldCell alignment");
+        [cell setLineBreakMode: NSLineBreakByTruncatingTail];
+        report([cell lineBreakMode] == NSLineBreakByTruncatingTail,
+               "AMImageTextCell inherits NSTextFieldCell lineBreakMode");
+        [cell release];
+    }
+
+    {
+        NSView *orphan = [[NSView alloc] initWithFrame: NSMakeRect(0, 0, 40, 40)];
+        report([orphan respondsToSelector: @selector(am_constrainToSuperview)],
+               "NSView respondsToSelector:@selector(am_constrainToSuperview)");
+        if ([orphan respondsToSelector: @selector(am_constrainToSuperview)]) {
+            NSArray *orphanConstraints = [orphan am_constrainToSuperview];
+            report(orphanConstraints == nil && [orphan translatesAutoresizingMaskIntoConstraints] == YES,
+                   "am_constrainToSuperview is a no-op without superview");
+
+            NSView *parent = [[NSView alloc] initWithFrame: NSMakeRect(0, 0, 200, 100)];
+            [parent addSubview: orphan];
+            NSArray *active = [orphan am_constrainToSuperview];
+            report([orphan translatesAutoresizingMaskIntoConstraints] == NO,
+                   "am_constrainToSuperview disables translatesAutoresizingMaskIntoConstraints");
+            report(active != nil && [active count] == 4 && [[parent constraints] count] == 4,
+                   "am_constrainToSuperview activates 4 edge constraints on superview");
+            unsigned int edgeMask = 0;
+            BOOL attrsValid = ([active count] == 4);
+            for (NSLayoutConstraint *c in active) {
+                if ([c firstItem] != orphan || [c secondItem] != parent ||
+                    [c relation] != NSLayoutRelationEqual ||
+                    [c multiplier] != 1.0 || [c constant] != 0.0 ||
+                    ![c isActive] || [c firstAttribute] != [c secondAttribute]) {
+                    attrsValid = NO;
+                    break;
+                }
+                switch ([c firstAttribute]) {
+                case NSLayoutAttributeLeading:  edgeMask |= 1u; break;
+                case NSLayoutAttributeTrailing: edgeMask |= 2u; break;
+                case NSLayoutAttributeTop:      edgeMask |= 4u; break;
+                case NSLayoutAttributeBottom:   edgeMask |= 8u; break;
+                default: attrsValid = NO; break;
+                }
+            }
+            report(attrsValid && edgeMask == 0xFu,
+                   "am_constrainToSuperview pins Leading, Trailing, Top, and Bottom edges to superview");
+            [parent release];
+        }
+        [orphan release];
     }
 
     id general = [personalityClass generalWorkflowPersonality];

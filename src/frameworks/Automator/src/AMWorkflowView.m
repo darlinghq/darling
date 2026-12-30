@@ -18,7 +18,54 @@
 */
 
 #import <Automator/AMWorkflowView.h>
+#import <AppKit/NSLayoutConstraint.h>
 #import <darling-stub-forwarding.h>
+
+@implementation NSView (AMNSViewAdditions)
+
+// SPI. GUESS: pins the receiver's four edges to its superview via Auto Layout.
+- (NSArray *)am_constrainToSuperview
+{
+    NSView *superview = [self superview];
+    if (superview == nil)
+        return nil;
+
+    [self setTranslatesAutoresizingMaskIntoConstraints: NO];
+    NSArray *constraints = [NSArray arrayWithObjects:
+        [NSLayoutConstraint constraintWithItem: self
+                                     attribute: NSLayoutAttributeLeading
+                                     relatedBy: NSLayoutRelationEqual
+                                        toItem: superview
+                                     attribute: NSLayoutAttributeLeading
+                                    multiplier: 1.0
+                                      constant: 0.0],
+        [NSLayoutConstraint constraintWithItem: self
+                                     attribute: NSLayoutAttributeTrailing
+                                     relatedBy: NSLayoutRelationEqual
+                                        toItem: superview
+                                     attribute: NSLayoutAttributeTrailing
+                                    multiplier: 1.0
+                                      constant: 0.0],
+        [NSLayoutConstraint constraintWithItem: self
+                                     attribute: NSLayoutAttributeTop
+                                     relatedBy: NSLayoutRelationEqual
+                                        toItem: superview
+                                     attribute: NSLayoutAttributeTop
+                                    multiplier: 1.0
+                                      constant: 0.0],
+        [NSLayoutConstraint constraintWithItem: self
+                                     attribute: NSLayoutAttributeBottom
+                                     relatedBy: NSLayoutRelationEqual
+                                        toItem: superview
+                                     attribute: NSLayoutAttributeBottom
+                                    multiplier: 1.0
+                                      constant: 0.0],
+        nil];
+    [NSLayoutConstraint activateConstraints: constraints];
+    return constraints;
+}
+
+@end
 
 @implementation AMWorkflowView
 

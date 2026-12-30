@@ -19,8 +19,32 @@
 
 #import <Automator/AMImageTextCell.h>
 #import <darling-stub-forwarding.h>
+#include <objc/runtime.h>
+
+static char kVerticallyCenteredKey;
 
 @implementation AMImageTextCell
+
+// SPI. GUESS: stores vertical-centering toggle via associated object to preserve ivar layout.
+- (BOOL)isVerticallyCentered
+{
+    return [objc_getAssociatedObject(self, &kVerticallyCenteredKey) boolValue];
+}
+
+- (void)setVerticallyCentered:(BOOL)verticallyCentered
+{
+    objc_setAssociatedObject(self, &kVerticallyCenteredKey,
+        [NSNumber numberWithBool: verticallyCentered],
+        OBJC_ASSOCIATION_RETAIN);
+}
+
+- (id)copyWithZone:(NSZone *)zone
+{
+    AMImageTextCell *copy = [super copyWithZone: zone];
+    if (copy != nil)
+        [copy setVerticallyCentered: [self isVerticallyCentered]];
+    return copy;
+}
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
