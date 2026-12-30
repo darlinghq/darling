@@ -221,7 +221,7 @@ enum PodcastsFoundationAPITest {
         arr += 30
         check(arr.safelyRemoveFirst() == 10 && arr == [20, 30], "Array.+= and safelyRemoveFirst")
         check((1.2349).roundedDownToNearestMillisecond == 1.234 && Double.greatestFiniteMagnitude.roundedDownToNearestMillisecond.isFinite, "Double.roundedDownToNearestMillisecond")
-        check((3660.0).durationString(prefix: nil, isExplicit: true, explicitSymbol: "E", abbreviated: true) == "1h 1m E" && (1e20).durationString() == nil, "Double.durationString")
+        check((3660.0).durationString(prefix: nil, isExplicit: true, explicitSymbol: "E", abbreviated: true) == "1h 1m E" && (1e22).durationString() == nil && Double.infinity.durationString() == nil && (-1.0).durationString() == nil, "Double.durationString")
         check((120.0).shortLowercaseResumeString(prefix: nil, isExplicit: false, explicitSymbol: nil) == "2m left", "Double.shortLowercaseResumeString")
         check([1].isNotEmpty && ![Int]().isNotEmpty, "Collection.isNotEmpty")
         let optStr: String? = "  hi  "
