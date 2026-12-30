@@ -7,9 +7,13 @@
 
 #import <Foundation/Foundation.h>
 #include <dlfcn.h>
+#ifdef DARLING
+#include <objc/message.h>
+#endif
 #include <objc/runtime.h>
 #include <math.h>
 #include <stdio.h>
+#include <string.h>
 
 #ifndef ROOT
 #define ROOT ""
@@ -143,6 +147,37 @@ static void testViews(void)
 	typedef struct { double latitude, longitude; } Coordinate;
 	Coordinate place = CALL(Coordinate, MTUILocationCoordinate2DMake, double, double)(1.5, 200);
 	expect(place.latitude == 1.5 && place.longitude == 200, "coordinate");
+#ifdef DARLING
+	// Not yet measured on macOS 26.7.3 (see MobileTimerUI/PROVENANCE.md).
+	Class uiColor = objc_getClass("UIColor");
+	SEL tintSel = @selector(mtui_tintColor);
+	expect(uiColor != Nil, "UIColor class loaded");
+	expect(uiColor != Nil && [uiColor respondsToSelector:tintSel], "UIColor responds to mtui_tintColor");
+	Method cm = uiColor != Nil ? class_getClassMethod(uiColor, tintSel) : NULL;
+	expect(cm != NULL, "+[UIColor mtui_tintColor] registered");
+	expect(uiColor != Nil && class_getClassMethod(class_getSuperclass(uiColor), tintSel) == NULL,
+		"mtui_tintColor defined on UIColor, not its superclass");
+	if (cm) {
+		char ret[8] = {0};
+		method_getReturnType(cm, ret, sizeof(ret));
+		BOOL retOK = strcmp(ret, @encode(id)) == 0;
+		BOOL argsOK = method_getNumberOfArguments(cm) == 2;
+		expect(retOK, "mtui_tintColor returns id");
+		expect(argsOK, "mtui_tintColor takes 0 explicit args");
+		Dl_info impInfo = {0}, fwInfo = {0};
+		IMP imp = method_getImplementation(cm);
+		void *mtuiSym = find("MTUIIsPadIdiom");
+		expect(mtuiSym != NULL && dladdr((const void *)imp, &impInfo) != 0 && dladdr(mtuiSym, &fwInfo) != 0
+			&& impInfo.dli_fbase == fwInfo.dli_fbase,
+			"mtui_tintColor IMP originates in MobileTimerUI");
+		if (retOK && argsOK) {
+			id tint = ((id (*)(id, SEL))objc_msgSend)(uiColor, tintSel);
+			expect(tint != nil && [tint isKindOfClass:uiColor], "mtui_tintColor returns a UIColor");
+			id orange = ((id (*)(id, SEL))objc_msgSend)(uiColor, @selector(systemOrangeColor));
+			expect(orange != nil && [tint isEqual:orange], "mtui_tintColor matches systemOrangeColor");
+		}
+	}
+#endif
 }
 
 int main(void)

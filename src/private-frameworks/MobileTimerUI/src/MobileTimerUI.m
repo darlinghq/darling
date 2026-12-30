@@ -57,3 +57,13 @@ EXPORT Coordinate MTUILocationCoordinate2DMake(double latitude, double longitude
 {
 	return (Coordinate){ latitude, longitude };
 }
+
+// Private selector observed at runtime; MobileTimerUI ownership, category name, and color value are guesses.
+@implementation UIColor (MTUIStyling)
+
++ (UIColor *)mtui_tintColor
+{
+	return [UIColor systemOrangeColor];
+}
+
+@end
