@@ -516,7 +516,13 @@ static void addTransition(UIView *view, _UIViewAnimationGroup *group, UIViewAnim
 }
 
 + (BOOL)areAnimationsEnabled { return !animationsDisabled && animationDisableCount == 0; }
-+ (void)setAnimationsEnabled:(BOOL)enabled { animationsDisabled = !enabled; }
++ (void)setAnimationsEnabled:(BOOL)enabled
+{
+	animationsDisabled = !enabled;
+	/* The documented setter has the last word: after YES, animations are enabled. */
+	if (enabled)
+		animationDisableCount = 0;
+}
 
 /* Private nestable animation disable/enable pair.  GUESS: reference-counted
  * separately from setAnimationsEnabled: with underflow clamped at 0 (not yet

@@ -66,9 +66,9 @@ int main(void)
 
 		[UIView disableAnimation];
 		[UIView setAnimationsEnabled:YES];
-		expect(![UIView areAnimationsEnabled], "setAnimationsEnabled:YES does not clear disableAnimation");
+		expect([UIView areAnimationsEnabled], "setAnimationsEnabled:YES enables animations after disableAnimation");
 		[UIView enableAnimation];
-		expect([UIView areAnimationsEnabled], "enableAnimation restores animations after setAnimationsEnabled:YES");
+		expect([UIView areAnimationsEnabled], "a late enableAnimation keeps animations enabled");
 
 		UIWindowScene *scene = [[UIWindowScene alloc] initWithSession:(id)nil connectionOptions:(id)nil];
 		UIWindow *window = [[UIWindow alloc] initWithFrame:CGRectMake(0, 0, 100, 100)];
