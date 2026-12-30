@@ -1,5 +1,6 @@
 // CFLAGS: -fobjc-arc -framework AppKit -framework WebKit
 // Copyright (C) 2026 Lubos Dolezel
+// Copyright (C) 2026 Marco Rolappe
 //
 // WKWebView and its configuration classes, from the public WebKit API:
 //   - WKWebView is an NSView with the documented initial state (empty title, no URL, not
@@ -162,8 +163,8 @@ static void testInitialState(void) {
     CHECK([view.configuration applicationNameForUserAgent] == nil, "the view's copy was taken at creation");
 }
 
-// The schemes and keys as macOS 26.7.3 answers them.
-static void testSchemesAndFileAccessKeys(void) {
+// The schemes and keys as macOS 26.7.3 answers them (picture in picture: macOS 15.8.3).
+static void testSchemesAndPrivateKeys(void) {
     for (NSString *scheme in @[@"http", @"HTTPS", @"file", @"data", @"about", @"blob", @"JavaScript", @"ftp",
             @"ws", @"wss", @"applewebdata", @"webkit-fake-url", @"safari-extension"]) {
         CHECK([WKWebView handlesURLScheme:scheme], "WebKit handles %s itself", scheme.UTF8String);
@@ -176,6 +177,7 @@ static void testSchemesAndFileAccessKeys(void) {
 
     WKWebViewConfiguration *configuration = [[WKWebViewConfiguration alloc] init];
     NSDictionary *owners = @{@"allowFileAccessFromFileURLs": configuration.preferences,
+        @"allowsPictureInPictureMediaPlayback": configuration.preferences,
         @"allowUniversalAccessFromFileURLs": configuration};
     for (NSString *key in owners) {
         id owner = owners[key];
@@ -583,7 +585,7 @@ static void testBackendSeam(void) {
 int main(void) {
     @autoreleasepool {
         testInitialState();
-        testSchemesAndFileAccessKeys();
+        testSchemesAndPrivateKeys();
         testFailingLoad();
         testLoadKinds();
         testOverlappingAndStop();
