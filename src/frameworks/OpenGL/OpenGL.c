@@ -5501,6 +5501,15 @@ static __thread int t_inIOSurfaceCall;
 // Copies a plane's pixels, laid out as planeForTransfer says, into the
 // texture bound to target, whose storage is made first unless it is
 // allocated with this size and format already.
+static __thread int t_readingBack;
+
+// Uploads a plane of the surface's memory to the texture. The memory is read under a lock: rendering that went into the
+// surface's GPU buffer (a context of a GPU that has one) reaches the memory only then, and the context that is filled
+// here may be one of another device, which has no other way to it.
+static void uploadSurfacePlane(IOSurfaceRef surface, GLenum target, GLenum internal_format, GLsizei width,
+                               GLsizei height, GLenum format, GLenum type, const void *pixels, GLint rowLength,
+                               size_t rowBytes, int allocated);
+
 static void uploadPlane(GLenum target, GLenum internal_format, GLsizei width, GLsizei height, GLenum format,
                         GLenum type, const void *pixels, GLint rowLength, size_t rowBytes, int allocated) {
     struct pixel_store saved, transfer = { 0, rowLength, 0, 0, 1 };
@@ -5520,6 +5529,25 @@ static void uploadPlane(GLenum target, GLenum internal_format, GLsizei width, GL
 
     setPixelStore(0, &saved);
 }
+
+#ifdef __ppc__
+static void uploadSurfacePlane(IOSurfaceRef surface, GLenum target, GLenum internal_format, GLsizei width,
+                               GLsizei height, GLenum format, GLenum type, const void *pixels, GLint rowLength,
+                               size_t rowBytes, int allocated) {
+}
+#else
+static void uploadSurfacePlane(IOSurfaceRef surface, GLenum target, GLenum internal_format, GLsizei width,
+                               GLsizei height, GLenum format, GLenum type, const void *pixels, GLint rowLength,
+                               size_t rowBytes, int allocated) {
+    // no writeback from inside: the copy goes from the memory to the texture
+    t_readingBack = 1;
+    int locked = IOSurfaceLock(surface, kIOSurfaceLockReadOnly, NULL) == kIOReturnSuccess;
+    uploadPlane(target, internal_format, width, height, format, type, pixels, rowLength, rowBytes, allocated);
+    if (locked)
+        IOSurfaceUnlock(surface, kIOSurfaceLockReadOnly, NULL);
+    t_readingBack = 0;
+}
+#endif
 
 #ifndef __ppc__ // CGLTexImageIOSurface2D is Mac OS X 10.6 API
 static CGLError texImageIOSurface2D(CGLContextObj ctx, GLenum target, GLenum internal_format,
@@ -5626,7 +5654,7 @@ static CGLError texImageIOSurface2D(CGLContextObj ctx, GLenum target, GLenum int
 
         int allocated = allocatedWidth == width && allocatedHeight == height
             && allocatedFormat == (GLint) internal_format;
-        uploadPlane(target, internal_format, width, height, format, type, pixels, rowLength, rowBytes, allocated);
+        uploadSurfacePlane(ioSurface, target, internal_format, width, height, format, type, pixels, rowLength, rowBytes, allocated);
     }
 
     // The texture's storage moved to or away from a GPU buffer.
@@ -5666,7 +5694,6 @@ CGLError CGLTexImageIOSurface2D(CGLContextObj ctx, GLenum target, GLenum interna
 #endif
 
 // Set while this thread copies a texture into a surface.
-static __thread int t_readingBack;
 
 // Records that the texture of binding matches its surface at seed, so it
 // has nothing left to write back.
@@ -7105,8 +7132,8 @@ static void refreshBoundTexture(CGLContextObj context, GLenum target, GLuint tex
             // Rendering that other contexts of this process flushed into the
             // memory is waited for, as when the texture was specified.
             waitForFlushedWork(binding.surface);
-            uploadPlane(target, binding.internalFormat, binding.width, binding.height, binding.format, binding.type,
-                        pixels, rowLength, rowBytes, 1);
+            uploadSurfacePlane(binding.surface, target, binding.internalFormat, binding.width, binding.height,
+                               binding.format, binding.type, pixels, rowLength, rowBytes, 1);
         }
     }
     CFRelease(binding.surface);

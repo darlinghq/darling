@@ -172,6 +172,17 @@ extern NSString *const AVAudioSessionPolarPatternSubcardioid;
 @property (readonly) BOOL supportsMultichannelContent;
 @end
 
+typedef NS_ENUM(NSUInteger, AVAudioSessionRecordPermission) {
+    AVAudioSessionRecordPermissionUndetermined = 'undt',
+    AVAudioSessionRecordPermissionDenied = 'deny',
+    AVAudioSessionRecordPermissionGranted = 'grnt',
+};
+
+@interface AVAudioSession (AVAudioSessionRecordPermission)
+@property (readonly) AVAudioSessionRecordPermission recordPermission;
+- (void)requestRecordPermission:(void (^)(BOOL granted))response;
+@end
+
 @interface AVAudioSession (AVAudioSessionRoute)
 @property (readonly) AVAudioSessionRouteDescription *currentRoute;
 @property (readonly) NSArray<AVAudioSessionPortDescription *> *availableInputs;

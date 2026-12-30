@@ -25,6 +25,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <zlib.h>
 #include <LaunchServices/UTType.h>
 #include "../LSDProtocol.h"
+#include "../LSClassic.h"
 
 #define DATABASE_VERSION 4
 
@@ -461,6 +462,53 @@ static FSEventStreamRef g_eventStream;
 	return success;
 }
 
+// An application of the classic system is a single file without a bundle identifier. Its documents are the files of the
+// types its file references name.
++(BOOL)registerClassicApplicationAtPath:(NSString*)path
+{
+	OSType creator = 0;
+	CFArrayRef types = NULL;
+
+	if (!g_database || !_LSCopyClassicRegistration([path fileSystemRepresentation], &creator, &types))
+		return NO;
+	[(id) types autorelease];
+	if (![g_database beginTransaction])
+		return NO;
+
+	BOOL committed = NO;
+	@try {
+		NSString* code = [(NSString*) UTCreateStringForOSType(creator) autorelease];
+		FMResultSet* rs = [g_database executeQuery:@"select id from bundle where path = ?", path];
+		int bundleId = [rs next] ? [rs intForColumn:@"id"] : 0;
+		[rs close];
+
+		if (bundleId == 0)
+		{
+			LS_UPDATE(@"insert into bundle (path, bundle_id, checksum, package_type, creator) values (?,'',0,'APPL',?)", path, code);
+			bundleId = [g_database lastInsertRowId];
+		}
+		else
+		{
+			LS_UPDATE(@"update bundle set bundle_id = '', checksum = 0, package_type = 'APPL', creator = ? where id = ?",
+				code, [NSNumber numberWithInt: bundleId]);
+			LS_UPDATE(@"delete from app_doc where bundle = ?", [NSNumber numberWithInt: bundleId]);
+		}
+
+		// LSGetApplicationForInfo finds an application through its document claims, so there is one even without types
+		LS_UPDATE(@"insert into app_doc (role, rank, bundle) values ('Editor', 'Default', ?)", [NSNumber numberWithInt: bundleId]);
+		NSNumber* claim = [NSNumber numberWithInt: [g_database lastInsertRowId]];
+
+		for (NSNumber* type in (NSArray*) types)
+			LS_UPDATE(@"insert into app_doc_ostype (doc, ostype) values (?,?)", claim,
+				[(NSString*) UTCreateStringForOSType((OSType) [type intValue]) autorelease]);
+		committed = [g_database commit];
+		return committed;
+	} @finally {
+		if (!committed)
+			[g_database rollback];
+	}
+}
+
 +(void)initialize
 {
 	if (self == [LSBundle class])
@@ -535,6 +583,15 @@ static FSEventStreamRef g_eventStream;
 		}
 
 		[bundles release];
+
+		// The single-file applications of the classic system in the directory itself
+		for (NSString* name in [[NSFileManager defaultManager] contentsOfDirectoryAtPath:dir error:NULL])
+		{
+			@autoreleasepool
+			{
+				[LSBundle registerClassicApplicationAtPath:[dir stringByAppendingPathComponent:name]];
+			}
+		}
 	}
 }
 
@@ -563,7 +620,7 @@ static FSEventStreamRef g_eventStream;
 {
 	FMResultSet* rs = [g_database executeQuery:
 		@"SELECT DISTINCT path, bundle_id FROM bundle WHERE package_type = 'APPL' "
-		 "AND path LIKE '%.app' ORDER BY path, bundle_id LIMIT ?",
+		 "AND bundle_id != '' AND path LIKE '%.app' ORDER BY path, bundle_id LIMIT ?",
 		@(LSD_DESKTOP_MAX_APPS + 1)];
 	if (!rs)
 		return nil;
@@ -779,6 +836,9 @@ static void fsEventCallback(ConstFSEventStreamRef streamRef, void *clientCallBac
 
 			if (eventFlags[index] & kFSEventStreamEventFlagItemIsFile)
 			{
+				if ([MONITORED_DIRECTORIES containsObject:[change stringByDeletingLastPathComponent]])
+					[LSBundle registerClassicApplicationAtPath:change];
+
 				if ([[change lastPathComponent] caseInsensitiveCompare: @"Info.plist"] == NSOrderedSame)
 				{
 					NSString* bundlePath = [[change stringByDeletingLastPathComponent] stringByDeletingLastPathComponent];

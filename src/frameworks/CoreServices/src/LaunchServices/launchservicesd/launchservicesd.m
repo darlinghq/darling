@@ -442,6 +442,14 @@ static void handleRegister(xpc_connection_t connection, xpc_object_t msg)
 		err = kErrParameter;
 	else if (stat(path, &st) != 0)
 		err = kErrFileNotFound;
+	else if (S_ISREG(st.st_mode))
+	{
+		// A single-file application of the classic system is registered too
+		@autoreleasepool {
+			if (![LSBundle registerClassicApplicationAtPath:[NSString stringWithUTF8String:path]])
+				err = kErrNotAnApplication;
+		}
+	}
 	else if (!S_ISDIR(st.st_mode) || !hasApplicationExtension(path))
 		err = kErrNotAnApplication;
 	else

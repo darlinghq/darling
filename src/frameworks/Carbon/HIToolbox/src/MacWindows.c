@@ -199,6 +199,7 @@ struct OpaqueWindowPtr
 	Rect appContent;         // the content area that the program (or this framework) put the window in last; what the
 	                         // content area differs from it by, the window system changed: the user moved the window
 	bool updatePending;      // a kEventWindowUpdate is queued
+	bool updateHeld;         // _HIWindowHoldUpdate()
 	bool inUpdate;
 	RgnHandle updateRegion;
 	RgnHandle updateSavedVisible; // the port's visible region while BeginUpdate clips it to the update region
@@ -489,9 +490,9 @@ static struct ClassicWindowFields* classicFields(WindowRef window)
 
 // Brings the WindowRecord fields of the window up to date with it. They are what a program that uses a WindowPtr as the
 // record reads. Not kept: windowDefProc, dataHandle and titleWidth (no definition procedure handle, and the frame is drawn by
-// the window system; windowPic is the picture that SetWindowPic stored), and controlList (Darling's controls are not Control Manager records, so
-// there is no list of them to give); they start as zero, and the dataHandle that a definition function of the classic
-// environment sets (_HISetClassicWindowDefinitions) stays as it set it.
+// the window system; windowPic is the picture that SetWindowPic stored); they start as zero, and the dataHandle that a definition
+// function of the classic environment sets (_HISetClassicWindowDefinitions) stays as it set it. controlList is the Control Manager's
+// (_HIWindowSetControlList): zero in a program whose controls are not records.
 static void syncRecord(WindowRef window)
 {
 	if (!window->port)
@@ -987,6 +988,44 @@ static void requestKeyboardFocus(WindowRef window)
 
 #pragma mark CoreGraphics events
 
+static CGSize contentSize(WindowRef window);
+
+// The Window Manager paints a window's content with its background when it shows it or gives it new area, before the
+// program draws: what was in it is gone, and it is not left without pixels when the program declares it valid. Inside
+// Macintosh: Macintosh Toolbox Essentials, Window Manager, "How a Window Is Drawn". Black-box observation on Mojave
+// 10.14.4 (i386, and x86_64 for compositing windows): the content color is used, also over what a program drew before
+// showing the window. An overlay window is transparent where it has not been drawn; the windows of the classic screen
+// are painted by their definitions.
+static void paintContentBackground(WindowRef window, CGRect area)
+{
+	if (!window->visible || window->screen || window->windowClass == kOverlayWindowClass)
+		return;
+#ifndef __LP64__
+	if (window->hasContentPattern)
+	{
+		Rect rect = { CGRectGetMinY(area), CGRectGetMinX(area), CGRectGetMaxY(area), CGRectGetMaxX(area) };
+
+		erasePortPattern(window, &rect);
+		return;
+	}
+#endif
+	CGColorRef color = _HIWindowCopyBackgroundColor(window);
+	CGContextRef context = _HIWindowBeginDrawing(window);
+
+	if (context)
+	{
+		CGContextSaveGState(context);
+		if (color)
+			CGContextSetFillColorWithColor(context, color);
+		else
+			CGContextSetRGBFillColor(context, 1, 1, 1, 1);
+		CGContextFillRect(context, area);
+		CGContextRestoreGState(context);
+		_HIWindowEndDrawing(window, context, area);
+	}
+	CGColorRelease(color);
+}
+
 #ifndef __LP64__
 // The part of the port's rectangle that has pixels (in the port's coordinates): all of it for a port with pixels of its own, the part
 // that is on the display for a window port that has the display's memory laid out for it (see the QD ports). Empty for none.
@@ -1029,7 +1068,17 @@ static void contentGainedPixels(WindowRef window, const Rect* before)
 			continue;
 		// an overlay window is transparent where it has not been drawn
 		if (window->windowClass != kOverlayWindowClass)
+		{
 			_QDPortClearRectToWhite(window->port, &parts[i]);
+			if (window->hasContentColor)
+			{
+				Rect bounds;
+
+				GetPortBounds(window->port, &bounds);
+				paintContentBackground(window, CGRectMake(parts[i].left - bounds.left, parts[i].top - bounds.top,
+					parts[i].right - parts[i].left, parts[i].bottom - parts[i].top));
+			}
+		}
 		RectRgn(one, &parts[i]);
 		UnionRgn(gained, one, gained);
 	}
@@ -1066,6 +1115,9 @@ static void windowBoundsChanged(WindowRef window, const Rect* now, UInt32 flags)
 		if (now->right - now->left != previous.right - previous.left || now->bottom - now->top != previous.bottom - previous.top)
 			_QDResizePort(window->port, now->right - now->left, now->bottom - now->top);
 		contentGainedPixels(window, &shownBefore);
+		// what the window shows at its new size does not wait for the program to ask for events
+		if (window->visible && !window->screen)
+			QDFlushPortBuffer(window->port, NULL);
 	}
 	if (usesDefinition(window))
 	{
@@ -1085,6 +1137,11 @@ static void windowBoundsChanged(WindowRef window, const Rect* now, UInt32 flags)
 	if (now->left != previous.left || now->top != previous.top)
 		flags |= kWindowBoundsChangeOriginChanged;
 
+#ifdef __LP64__
+	// the backing of the new size starts out empty
+	if (flags & kWindowBoundsChangeSizeChanged)
+		paintContentBackground(window, (CGRect) { CGPointZero, contentSize(window) });
+#endif
 	if (flags & kWindowBoundsChangeSizeChanged)
 		_HIControlsWindowResized(window, now->right - now->left, now->bottom - now->top);
 #if !__LP64__
@@ -2627,6 +2684,31 @@ static void ownWaitingFloatingWindows(WindowRef document)
 		orderWindowSystem(waiting[i], kCGSOrderAbove);
 }
 
+// The floating windows are in front of all documents (Window Manager Reference, kFloatingWindowClass). The window system keeps them in
+// front of the window that they belong to, so they go over to the document that was just shown in front of the others.
+static void floatingWindowsFollow(WindowRef document)
+{
+	WindowRef floating[16];
+	int count = 0;
+
+	if (document->screen || isFloating(document) || layerOfClass(document->windowClass) != 0)
+		return;
+	pthread_mutex_lock(&g_lock);
+	for (struct OpaqueWindowPtr* w = g_windows; w && count < 16; w = w->next)
+	{
+		if (w->visible && !w->collapsed && !w->appHidden && !w->covered && !w->screen && w->cgsWindow && isFloating(w) &&
+			w->ownerWindow != document)
+			floating[count++] = w;
+	}
+	pthread_mutex_unlock(&g_lock);
+	// the one at the back first, so that they stay in their order
+	while (count-- > 0)
+	{
+		if (ownerOfWindow(floating[count]) == document)
+			orderWindowSystem(floating[count], kCGSOrderAbove);
+	}
+}
+
 // A window the window system had other windows attached to is gone from the screen: they lose the attachment and are shown
 // again, attached to a new owner (the next window of the program for a classic one, which becomes its anchor).
 static void windowLeftScreen(WindowRef gone)
@@ -2863,6 +2945,7 @@ void ShowWindow(WindowRef window)
 	if (_HIMenuStripsMainWindowOnly() && canActivate(window) && (!g_activeWindow || frontActivatable() == window))
 		mainWindowChosen(window);
 	orderOnScreen(window);
+	floatingWindowsFollow(window);
 	// On the classic screen the port of the window that is shown gets its visible region, and the windows behind it lose what it
 	// covers (Inside Macintosh volume I, Window Manager: ShowWindow recalculates the visible regions of the window and of those
 	// behind it, as CalcVisBehind does). A window that NewWindow puts behind the others is placed while it is still hidden, which
@@ -2871,6 +2954,7 @@ void ShowWindow(WindowRef window)
 #ifndef __LP64__
 	paintDefinitionFrame(window);
 #endif
+	paintContentBackground(window, (CGRect) { CGPointZero, contentSize(window) });
 
 	// Everything in it is to be drawn
 	Rect all = { 0, 0, window->content.bottom - window->content.top, window->content.right - window->content.left };
@@ -4691,7 +4775,49 @@ ControlRef _HIWindowGetRootControl(WindowRef window)
 void _HIWindowSetRootControl(WindowRef window, ControlRef root)
 {
 	window->rootControl = root;
+#ifndef __LP64__
+	if (!root)
+		_HIWindowSetControlList(window, NULL);
+#endif
 }
+
+#ifndef __LP64__
+void _HIWindowSetControlList(WindowRef window, ControlRef first)
+{
+	if (window->port)
+		classicFields(window)->controlList = (Handle) first;
+}
+
+static HIProgramAddressMap g_addressForProgram, g_addressFromProgram;
+
+void _HISetProgramWindowAddresses(HIProgramAddressMap forProgram, HIProgramAddressMap fromProgram)
+{
+	g_addressForProgram = forProgram;
+	g_addressFromProgram = fromProgram;
+}
+
+void* _HIAddressForProgram(void* windowOrPort)
+{
+	void* mapped = g_addressForProgram && windowOrPort ? g_addressForProgram(windowOrPort) : NULL;
+
+	return mapped ? mapped : windowOrPort;
+}
+
+void* _HIAddressFromProgram(void* windowOrPort)
+{
+	void* mapped = g_addressFromProgram && windowOrPort ? g_addressFromProgram(windowOrPort) : NULL;
+
+	return mapped ? mapped : windowOrPort;
+}
+
+void _HIWindowProgramAddressChanged(WindowRef window)
+{
+	if (!IsValidWindowPtr(window))
+		return;
+	_HIControlsProgramAddressChanged(window);
+	_HIDialogsProgramAddressChanged(window);
+}
+#endif
 
 void _HIWindowSetBackgroundBrush(WindowRef window, SInt16 brush)
 {
@@ -4713,6 +4839,16 @@ CGColorRef _HIWindowCopyBackgroundColor(WindowRef window)
 		if (HIThemeBrushCreateCGColor(window->brush, &color) == noErr)
 			return color;
 		return NULL;
+	}
+	if (window->hasContentColor)
+	{
+		CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+		CGFloat components[4] = { window->contentColor.red / 65535.0, window->contentColor.green / 65535.0,
+			window->contentColor.blue / 65535.0, 1 };
+
+		color = CGColorCreate(space, components);
+		CGColorSpaceRelease(space);
+		return color;
 	}
 	if (!window->compositing || window->windowClass == kOverlayWindowClass)
 		return NULL;
@@ -7268,6 +7404,25 @@ OSStatus _HIWindowOfferUpdate(WindowRef window, EventRef event)
 	status = SendEventToEventTarget(event, GetEventDispatcherTarget());
 	g_eventManagerUpdate = outer;
 	return status;
+}
+
+void _HIWindowHoldUpdate(WindowRef window)
+{
+	if (IsValidWindowPtr(window))
+	{
+		window->updatePending = false;
+		window->updateHeld = true;
+	}
+}
+
+void _HIWindowsPostHeldUpdates(void)
+{
+	for (WindowRef window = GetWindowList(); window; window = GetNextWindow(window))
+	{
+		if (window->updateHeld && !EmptyRgn(window->updateRegion))
+			scheduleUpdate(window);
+		window->updateHeld = false;
+	}
 }
 
 void _HIWindowUpdateReported(WindowRef window)

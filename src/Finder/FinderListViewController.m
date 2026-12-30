@@ -543,6 +543,11 @@ static const CGFloat FinderListIconSize = 16;
     NSArray<NSURL *> *items = FinderDraggedFileURLs([info draggingPasteboard]);
     if (items == nil)
         return NSDragOperationNone;
+    if ([item isKindOfClass:[NSURL class]] && index == NSOutlineViewDropOnItemIndex) {
+        NSDragOperation open = FinderDropOnApplicationOperation(items, item, [info draggingSourceOperationMask]);
+        if (open != NSDragOperationNone)
+            return open;
+    }
     NSURL *folder = [self folderForDropOnItem:item index:index outlineView:outlineView retarget:YES];
     return FinderDropOperation(items, folder, [info draggingSourceOperationMask]);
 }
@@ -552,6 +557,11 @@ static const CGFloat FinderListIconSize = 16;
     NSArray<NSURL *> *items = FinderDraggedFileURLs([info draggingPasteboard]);
     if (items == nil)
         return NO;
+    if ([item isKindOfClass:[NSURL class]] && index == NSOutlineViewDropOnItemIndex
+            && FinderDropOnApplicationOperation(items, item, [info draggingSourceOperationMask]) != NSDragOperationNone) {
+        FinderOpenDroppedItems(items, item);
+        return YES;
+    }
     NSURL *folder = [self folderForDropOnItem:item index:index outlineView:outlineView retarget:NO];
     NSDragOperation operation = FinderDropOperation(items, folder, [info draggingSourceOperationMask]);
     if (operation == NSDragOperationNone || self.dropItems == nil)
