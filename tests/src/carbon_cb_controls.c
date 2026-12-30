@@ -79,6 +79,36 @@ static void test_control_drag(WindowRef window, ControlRef pane)
 	CHECK(DumpControlHierarchy(window, NULL) == paramErr);
 }
 
+// The QUIRK of GetControlRegion: the indicator of a scroll bar has a region, the other parts have none
+static void test_scroll_bar_region(WindowRef window)
+{
+	static const ControlPartCode without[] = { kControlUpButtonPart, kControlDownButtonPart, kControlPageUpPart, kControlPageDownPart };
+	RgnHandle region = NewRgn();
+
+	for (int across = 0; across < 2; across++)
+	{
+		Rect bar = { 10, 20, 150, 36 }, thumb = { 0, 0, 0, 0 };
+		if (across)
+			SetRect(&bar, 10, 20, 150, 36);
+		ControlRef control = NewControl(window, &bar, "\p", true, 50, 0, 100, 16 /* scrollBarProc */, 0);
+
+		CHECK(control != NULL);
+		if (!control)
+			continue;
+		SetControlViewSize(control, 20);
+		CHECK(GetControlRegion(control, kControlIndicatorPart, region) == noErr);
+		GetRegionBounds(region, &thumb);
+		// the middle of the bar is in it: the value is half the maximum
+		CHECK(across ? thumb.top == bar.top && thumb.bottom == bar.bottom && thumb.left > bar.left && thumb.right < bar.right :
+			thumb.left == bar.left && thumb.right == bar.right && thumb.top > bar.top && thumb.bottom < bar.bottom);
+		CHECK(PtInRect((Point) { (short) ((bar.top + bar.bottom) / 2), (short) ((bar.left + bar.right) / 2) }, &thumb));
+		for (size_t i = 0; i < sizeof(without) / sizeof(without[0]); i++)
+			CHECK(GetControlRegion(control, without[i], region) == errInvalidPartCode);
+		DisposeControl(control);
+	}
+	DisposeRgn(region);
+}
+
 int main(void)
 {
 	const Rect bounds = { 40, 40, 210, 280 }, box = { 5, 5, 25, 100 };
@@ -118,6 +148,7 @@ int main(void)
 		DisposeRgn(region);
 	}
 	CHECK(GetControlRegion(pane, kControlStructureMetaPart, NULL) != noErr);
+	test_scroll_bar_region(window);
 	DragControl(NULL, (Point) { 0, 0 }, NULL, NULL, noConstraint);
 	HiliteControl(pane, kControlButtonPart);
 	CHECK(IsControlHilited(pane));
