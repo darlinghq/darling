@@ -8543,3 +8543,6 @@ if (TARGET WeatherDaemon AND SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND TA
 		set_tests_properties(${test} PROPERTIES TIMEOUT 120)
 	endforeach()
 endif()
+
+# UIFoundation: the range of the glyphs a full container leaves over
+darling_guest_test(uifoundation_layoutmanager_unlaid_glyphs LIBRARIES AppKit)
