@@ -4368,8 +4368,8 @@ if (TARGET PromotedContentUI AND "x86_64" IN_LIST DARLING_ARCHS)
 	add_dependencies(promoted_content_ui_x86_64 PromotedContentUI)
 endif()
 
-# ImageIO destination types
-foreach (arch IN ITEMS x86_64 i386)
+# ImageIO destination types; the encoders are host libraries, which ARM64 programs reach another way
+foreach (arch IN ITEMS x86_64 i386 arm64)
 	if (NOT "${arch}" IN_LIST DARLING_ARCHS)
 		continue()
 	endif()
