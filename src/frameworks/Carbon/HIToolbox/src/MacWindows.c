@@ -367,7 +367,8 @@ static CGRect hostFrameOfFrame(CGRect frame, CGPoint* shift)
 	*shift = CGPointZero;
 	if (CGRectIsNull(limit))
 		return frame;
-	if (CGRectIsNull(shown))
+	// (a frame that only touches the screens has an intersection with no area, not a null one, and is on no screen either)
+	if (CGRectIsEmpty(shown))
 		shown = CGRectMake(frame.origin.x, frame.origin.y, MIN(frame.size.width, limit.size.width), MIN(frame.size.height, limit.size.height));
 	*shift = CGPointMake(shown.origin.x - frame.origin.x, shown.origin.y - frame.origin.y);
 	return shown;
