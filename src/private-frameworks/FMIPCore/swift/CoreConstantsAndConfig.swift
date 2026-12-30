@@ -146,7 +146,7 @@ public extension SPUnknownBeacon {
     var productId: Int {
         let selector = Selector(("productId"))
         if responds(to: selector), let number = value(forKey: "productId") as? NSNumber {
-            return number.integerValue
+            return number.intValue
         }
         return 0
     }

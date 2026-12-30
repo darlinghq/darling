@@ -133,7 +133,7 @@ struct FMIPCoreAPITest {
         check("user@example.com".isEmail, "String.isEmail valid")
         check(!"not-an-email".isEmail && !"user@..com".isEmail && !"user@a..com".isEmail, "String.isEmail rejects empty labels")
         check(!"<>@b.12".isEmail && !"a@b.!!".isEmail && !" user@example.com ".isEmail, "String.isEmail rejects malformed/whitespace")
-        check(String.emailPredicate.predicateFormat()?.contains("MATCHES") == true, "String.emailPredicate")
+        check(String.emailPredicate.predicateFormat?.contains("MATCHES") == true, "String.emailPredicate")
         check("+1 (408) 555-0199".isPhoneNumber, "String.isPhoneNumber valid")
         check(!"abc".isPhoneNumber && !"123+456+789".isPhoneNumber && !"+++++1234567".isPhoneNumber, "String.isPhoneNumber rejects misplaced plus")
         check("hello".characterCount == 5, "String.characterCount")
@@ -293,47 +293,56 @@ struct FMIPCoreAPITest {
         playAction.authenticationContext = authCtx
         check(playAction.authenticationContext === authCtx, "FMIPDeviceAction.authenticationContext")
 
-        var devStatus: FMIPActionStatus = .unknown
-        manager.perform(action: playAction) { s, _, _, _ in devStatus = s }
-        check(devStatus == .success, "perform(FMIPPlaySoundDeviceAction)")
-        manager.perform(action: FMIPRemoveDeviceAction(device: device)) { s, _, _, _ in devStatus = s }
-        check(devStatus == .success && delegate.removedDeviceIDs == ["dev-1"], "perform(FMIPRemoveDeviceAction)")
-        manager.perform(action: FMIPCancelEraseAction(device: device)) { s, _, _, _ in devStatus = s }
-        check(devStatus == .eraseCancelled, "perform(FMIPCancelEraseAction)")
+        // No action reaches a server or device: each completes as a failure and changes nothing.
+        func isUnsupported(_ error: Error?) -> Bool {
+            guard let error = error as NSError? else { return false }
+            return error.domain == NSCocoaErrorDomain && error.code == NSFeatureUnsupportedError
+        }
+        let shareUpdatesBefore = delegate.shareUpdates
+        let unknownUpdatesBefore = delegate.unknownUpdateCount
+        let safeUpdatesBefore = delegate.safeLocationCounts.count
 
-        var itemStatus: FMIPItemActionStatus = .unknown
-        manager.perform(action: FMIPRemoveItemAction(item: item1, forced: false)) { s, _, _ in itemStatus = s }
-        check(itemStatus == .success && delegate.removedItemIDs == ["item-1"], "perform(FMIPRemoveItemAction)")
-        manager.perform(action: FMIPRemoveItemGroupAction(itemGroup: group, forced: true)) { s, _, _ in itemStatus = s }
-        check(itemStatus == .success, "perform(FMIPRemoveItemGroupAction)")
-        manager.perform(action: FMIPIgnoreItemAction(unknownItem: unknownItem, until: SPIgnoreTrackingUntilEndOfDay)) { (s: FMIPItemActionStatus, _: Error?) in itemStatus = s }
-        check(itemStatus == .success && delegate.unknownUpdateCount == 1, "perform(FMIPIgnoreItemAction)")
-        var prewarmIDs: [String]?
-        manager.perform(action: FMIPPrewarmConnectAction(identifier: "beacon-1")) { s, ids, _ in itemStatus = s; prewarmIDs = ids }
-        check(itemStatus == .success && prewarmIDs == ["beacon-1"], "perform(FMIPPrewarmConnectAction)")
+        var devFailures = 0
+        for action in [playAction, FMIPRemoveDeviceAction(device: device), FMIPCancelEraseAction(device: device)] as [FMIPDeviceAction] {
+            manager.perform(action: action) { s, devices, error, _ in
+                if s == .error && devices == nil && isUnsupported(error) { devFailures += 1 }
+            }
+        }
+        check(devFailures == 3 && delegate.removedDeviceIDs.isEmpty, "perform(FMIPDeviceAction) fails")
 
-        manager.perform(action: FMIPEditSafeLocationItemAction(safeLocation: safeLoc)) { s, id, _, _ in itemStatus = s; check(id == "safe-1", "edit safeLoc id") }
+        var itemFailures = 0
+        func countFailure(_ status: FMIPItemActionStatus, _ error: Error?) {
+            if status == .failed && isUnsupported(error) { itemFailures += 1 }
+        }
+        manager.perform(action: FMIPRemoveItemAction(item: item1, forced: false)) { s, _, e in countFailure(s, e) }
+        manager.perform(action: FMIPRemoveItemGroupAction(itemGroup: group, forced: true)) { s, _, e in countFailure(s, e) }
+        manager.perform(action: FMIPIgnoreItemAction(unknownItem: unknownItem, until: SPIgnoreTrackingUntilEndOfDay)) { (s: FMIPItemActionStatus, e: Error?) in countFailure(s, e) }
+        manager.perform(action: FMIPPrewarmConnectAction(identifier: "beacon-1")) { s, _, e in countFailure(s, e) }
+        check(itemFailures == 4 && delegate.removedItemIDs.isEmpty && delegate.unknownUpdateCount == unknownUpdatesBefore, "perform item actions fail")
+
+        itemFailures = 0
+        manager.perform(action: FMIPEditSafeLocationItemAction(safeLocation: safeLoc)) { s, _, e, _ in countFailure(s, e) }
         let safeLoc2 = FMIPSafeLocation(identifier: "safe-2", name: "Office", location: fmipLoc)
-        manager.perform(action: FMIPAddMultipleSafeLocationsItemAction(beaconUUIDs: ["b1"], location: safeLoc2, originalIdentifier: "safe-1")) { s, _, _, _ in itemStatus = s }
-        check(itemStatus == .success && manager.safeLocations.map(\.identifier) == ["safe-2"], "add safeLoc replaces originalIdentifier")
-        manager.perform(action: FMIPRemoveMultipleSafeLocationItemsAction(beaconUUIDs: ["b1"], location: safeLoc2)) { s, _, _, _ in itemStatus = s }
-        check(itemStatus == .success && manager.safeLocations.isEmpty, "remove safeLoc empties list")
+        manager.perform(action: FMIPAddMultipleSafeLocationsItemAction(beaconUUIDs: ["b1"], location: safeLoc2, originalIdentifier: "safe-1")) { s, _, e, _ in countFailure(s, e) }
+        manager.perform(action: FMIPRemoveMultipleSafeLocationItemsAction(beaconUUIDs: ["b1"], location: safeLoc2)) { s, _, e, _ in countFailure(s, e) }
+        check(itemFailures == 3 && manager.safeLocations.isEmpty && delegate.safeLocationCounts.count == safeUpdatesBefore, "perform safe location actions fail")
 
         var delegatedURL: URL?
-        manager.perform(action: FMIPCreateDelegatedURLShareAction(beaconIdentifier: unknownItem.identifier)) { s, u, _ in itemStatus = s; delegatedURL = u }
-        check(itemStatus == .success && delegatedURL != nil, "perform(FMIPCreateDelegatedURLShareAction)")
+        itemFailures = 0
+        manager.perform(action: FMIPCreateDelegatedURLShareAction(beaconIdentifier: unknownItem.identifier)) { s, u, e in countFailure(s, e); delegatedURL = u }
+        check(itemFailures == 1 && delegatedURL == nil, "perform(FMIPCreateDelegatedURLShareAction) makes no URL")
 
         let shareItemDone = SendableFlag()
-        manager.perform(action: FMIPShareItemAction(item: item1, handles: ["a@example.com"])) { s, _, _ in if s == .success { shareItemDone.value = true } }
+        manager.perform(action: FMIPShareItemAction(item: item1, handles: ["a@example.com"])) { s, _, errors in if s == .failed && errors.count == 1 { shareItemDone.value = true } }
         let acceptDone = SendableFlag()
-        manager.perform(action: FMIPAcceptShareAction(shareIdentifier: shareRecvd.identifier)) { s, _ in if s == .success { acceptDone.value = true } }
+        manager.perform(action: FMIPAcceptShareAction(shareIdentifier: shareRecvd.identifier)) { s, e in if s == .failed && e != nil { acceptDone.value = true } }
         let stopDone = SendableFlag()
-        manager.perform(action: FMIPStopSharingAction(beaconIdentifier: unknownItem.identifier, force: true)) { s, _ in if s == .success { stopDone.value = true } }
+        manager.perform(action: FMIPStopSharingAction(beaconIdentifier: unknownItem.identifier, force: true)) { s, e in if s == .failed && e != nil { stopDone.value = true } }
         let reqDone = SendableFlag()
-        manager.perform(action: FMIPRequestShareAction(beaconIdentifier: unknownItem.identifier)) { s, _ in if s == .success { reqDone.value = true } }
+        manager.perform(action: FMIPRequestShareAction(beaconIdentifier: unknownItem.identifier)) { s, e in if s == .failed && e != nil { reqDone.value = true } }
         let stopDelDone = SendableFlag()
-        manager.perform(action: FMIPStopDelegatedURLShareAction(beaconIdentifier: unknownItem.identifier)) { s, _ in if s == .success { stopDelDone.value = true } }
-        check(shareItemDone.value && acceptDone.value && stopDone.value && reqDone.value && stopDelDone.value, "perform share actions")
+        manager.perform(action: FMIPStopDelegatedURLShareAction(beaconIdentifier: unknownItem.identifier)) { s, e in if s == .failed && e != nil { stopDelDone.value = true } }
+        check(shareItemDone.value && acceptDone.value && stopDone.value && reqDone.value && stopDelDone.value && delegate.shareUpdates == shareUpdatesBefore, "perform share actions fail")
 
         manager.enqueue(actionEvent: FMIPActionEvent(type: .playSound, ownerContext: .owner, productType: .airTag))
         manager.enqueue(notificationLaunchEvent: FMIPNotificationAuthLaunchEvent(findMyNotificationAuthStatus: UNAuthorizationStatusAuthorized, utAlertAuthStatus: UNAuthorizationStatusDenied))
