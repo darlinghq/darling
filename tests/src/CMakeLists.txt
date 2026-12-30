@@ -7004,3 +7004,11 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET HomeDataModel AND TARGET HomeKit AND TARGET
 		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
 	endforeach()
 endif()
+
+# Private frameworks of Photos
+if (TARGET PhotoFoundationLegacy AND TARGET PhotoLibraryServicesCore AND TARGET UXKit AND DARLING_ARCHS_64BIT)
+	darling_guest_test(private_stub_photos ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES CoreMedia)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(private_stub_photos_${arch} PhotoFoundationLegacy PhotoLibraryServicesCore UXKit)
+	endforeach()
+endif()
