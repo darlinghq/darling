@@ -1418,7 +1418,12 @@ OSErr enqueue(Channel* ch, Item item, bool noWait, bool atFront)
 
 // The commands that change and read the pitch and the amplitude of a sampled sound are documented in Inside Macintosh: Sound ("Sound Command Numbers") but
 // are not in the public header. How macOS answers them is not observed here; the behaviour below is the documented one.
-enum { freqCmd = 42, ampCmd = 43, getAmpCmd = 45, rateCmd = 82, getRateCmd = 85 };
+enum { freqDurationCmd = 40, restCmd = 41, freqCmd = 42, ampCmd = 43, getAmpCmd = 45, rateCmd = 82, getRateCmd = 85 };
+
+static uint32_t durationInHalfMilliseconds(SInt16 duration)
+{
+	return duration < 0 ? 32767u + (uint32_t) -(int32_t) duration : (uint16_t) duration;
+}
 
 OSErr submit(Channel* ch, const SndCommand& cmd, bool noWait, bool immediate)
 {
@@ -1509,6 +1514,7 @@ OSErr submit(Channel* ch, const SndCommand& cmd, bool noWait, bool immediate)
 			return enqueue(ch, std::move(item), noWait, false);
 		}
 
+		case restCmd:
 		case waitCmd:
 		{
 			if (immediate)
@@ -1519,15 +1525,47 @@ OSErr submit(Channel* ch, const SndCommand& cmd, bool noWait, bool immediate)
 				const Float64 rate = (ch->items.empty() && !ch->started) ? 44100 : ch->outputRate;
 				ch->outputRate = rate;
 				// param1 is the duration in half-milliseconds.
-				item.frames.assign((size_t) ((double) std::max<short>(0, cmd.param1) * rate / 2000.0) * 2, 0.0f);
+				item.frames.assign((size_t) ((double) durationInHalfMilliseconds(cmd.param1) * rate / 2000.0) * 2, 0.0f);
 			}
 			return enqueue(ch, std::move(item), noWait, false);
+		}
+
+		case freqDurationCmd:
+		{
+			// A timed note uses the installed sampled voice, its MIDI pitch, and the signed duration in half-milliseconds.
+			uint32_t voice;
+			{
+				std::lock_guard<std::mutex> lock(ch->mutex);
+				voice = ch->voice;
+			}
+			if (voice == 0 || cmd.param2 < 0 || cmd.param2 > 127)
+				return unimpErr;
+			const unsigned stored = ((const SoundHeader*) (uintptr_t) voice)->baseFrequency, base = stored != 0 ? stored : 60;
+			const double pitch = std::pow(2.0, ((double) cmd.param2 - (double) base) / 12.0);
+			SndCommand play = cmd;
+			play.cmd = bufferCmd;
+			play.param2 = (SInt32) voice;
+			Float64 sourceRate = 0;
+			std::vector<float> samples;
+			OSErr err = parseSound(play, &sourceRate, &samples);
+			if (err != noErr)
+				return err;
+			Item item;
+			{
+				std::lock_guard<std::mutex> lock(ch->mutex);
+				if (ch->items.empty() && !ch->started)
+					ch->outputRate = sourceRate;
+				item.frames = resample(samples, sourceRate * pitch, ch->outputRate);
+				ch->notePitch = pitch;
+				item.frames.resize((size_t) ((double) durationInHalfMilliseconds(cmd.param1) * ch->outputRate / 2000.0) * 2, 0.0f);
+			}
+			return enqueue(ch, std::move(item), noWait, immediate);
 		}
 
 		case soundCmd:
 		{
 			// Inside Macintosh: Sound, "Sound Command Numbers": soundCmd installs a sampled sound as a voice of the channel, and does
-			// not play it; the sound is played by the note commands (freqCmd; noteCmd is not implemented). The samples are read when
+			// not play it; the sound is played by the note commands (freqCmd and freqDurationCmd). The samples are read when
 			// a note plays, not here: the program may build the header ahead of a note, and its sample memory is not yet its own.
 			SoundDescription sound;
 			OSErr err = describeSound(cmd, &sound);
