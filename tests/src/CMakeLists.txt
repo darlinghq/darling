@@ -7805,3 +7805,40 @@ endforeach()
 darling_guest_test(qd_device_colors ARCHS i386 LIBRARIES Carbon)
 # Styles of a bitmap font that has only a plain strike
 darling_guest_test(qd_bitmap_font_styles ARCHS i386 LIBRARIES Carbon)
+
+# WeatherDaemon Wave 1 C/ObjC and Swift APIs
+if (TARGET WeatherDaemon AND SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND TARGET swiftTeaSettings AND TARGET swiftTeaFoundation AND TARGET swiftFoundation AND TARGET swiftCoreLocation AND TARGET swiftObjectiveC AND TARGET swiftDarwin)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	add_darling_swift_object(weatherdaemon_api_test
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/weatherdaemon_api.swift"
+		MODULES TeaSettings TeaFoundation Foundation CoreLocation ObjectiveC Darwin
+		SUBDIR_MODULES WeatherDaemon/WeatherDaemon
+		FLAGS -Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols
+			-Xcc "-fmodule-map-file=${CMAKE_SOURCE_DIR}/src/private-frameworks/TeaFoundation/shim/module.modulemap"
+			-Xcc "-fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap")
+	set(previous)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(test weatherdaemon_api_${arch})
+		add_darling_executable(${test} ARCHS ${arch} SOURCES ${weatherdaemon_api_test_OBJECT})
+		set_target_properties(${test} PROPERTIES LINKER_LANGUAGE C)
+		if (previous)
+			add_dependencies(${test} ${previous}) # they share the Swift object
+		endif()
+		set(previous ${test})
+		set_property(TARGET ${test} APPEND_STRING PROPERTY LINK_FLAGS
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+		add_dependencies(${test} WeatherDaemon swiftTeaSettings swiftTeaFoundation swiftFoundation swiftCoreLocation swiftObjectiveC swiftDarwin)
+		target_link_libraries(${test} WeatherDaemon Foundation CoreFoundation CoreLocation objc system
+			"${swift_dir}/libswiftCore.dylib"
+			"${swift_dir}/libswift_Concurrency.dylib"
+			"$<TARGET_FILE:swiftTeaSettings>"
+			"$<TARGET_FILE:swiftTeaFoundation>"
+			"$<TARGET_FILE:swiftFoundation>"
+			"$<TARGET_FILE:swiftCoreLocation>"
+			"$<TARGET_FILE:swiftObjectiveC>"
+			"$<TARGET_FILE:swiftDarwin>")
+		add_test(NAME ${test} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${test}>)
+		set_tests_properties(${test} PROPERTIES TIMEOUT 120)
+	endforeach()
+endif()
