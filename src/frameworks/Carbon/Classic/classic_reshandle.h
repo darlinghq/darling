@@ -73,6 +73,9 @@ void classic_reshandles_free(struct classic_reshandles *r);
 struct classic_mem;
 void classic_reshandles_run_warnings(struct classic_mem *m);
 
+/* The bytes of each changed resource of a 24-bit program go to its Carbon handle, as they are now */
+void classic_reshandles_write_back(void);
+
 /* For the routine a program put in $A0FC: the zone handle of a Carbon handle that the Resource Manager is loading. *made says that the
    program had none, so that it is taken back once the routine has run (the Toolbox's own loads hand the program no handle). */
 void *classic_reshandles_lend(void *h, int *made);

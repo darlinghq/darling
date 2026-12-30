@@ -364,7 +364,7 @@ typedef void (^WKRSnapshotHandler)(CGImageRef frame, double scale);
 @end
 
 // the request of a navigation that the view did not ask for
-static NSURLRequest *noRequest;   // always nil
+static NSURLRequest *noURLRequest;   // always nil
 
 @implementation WKRWebViewBackend
 
@@ -812,7 +812,7 @@ static UIImage *snapshotFromFrame(CGImageRef frame, double scale, WKSnapshotConf
     if (steps < 0 ? ![(id)_view canGoBack] : ![(id)_view canGoForward]) {
         return nil;
     }
-    navigation = [[[WKNavigation alloc] initWithRequest:noRequest] autorelease];
+    navigation = [[[WKNavigation alloc] initWithRequest:noURLRequest] autorelease];
     [navigation setWkr_steps:steps];
     return navigation;
 }
@@ -833,7 +833,7 @@ static UIImage *snapshotFromFrame(CGImageRef frame, double scale, WKSnapshotConf
     if ([(id)_view URL] == nil) {
         return nil;
     }
-    navigation = [[[WKNavigation alloc] initWithRequest:noRequest] autorelease];
+    navigation = [[[WKNavigation alloc] initWithRequest:noURLRequest] autorelease];
     [navigation setWkr_reload:1];
     return navigation;
 }
@@ -1074,7 +1074,7 @@ static BOOL canSendScriptValue(id value, unsigned depth)
         return [_navigations objectForKey:[NSNumber numberWithUnsignedInt:navigationID]];
     }
     if (_pageNavigation == nil) {
-        _pageNavigation = [[WKNavigation alloc] initWithRequest:noRequest];
+        _pageNavigation = [[WKNavigation alloc] initWithRequest:noURLRequest];
     }
     return _pageNavigation;
 }
