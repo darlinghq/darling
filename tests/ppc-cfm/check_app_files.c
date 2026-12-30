@@ -1,31 +1,47 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* The documents of a launch (cfm_app_files.c): the files named after the program on the command line are looked up through the File
-   Manager of CarbonCore, which is a fake one here that knows how to answer for the files that exist. */
+/* The documents of a launch (cfm_app_files.c) and the bridge routines that give them to a PowerPC program: CountAppFiles, GetAppFiles and
+   ClrAppFiles (Inside Macintosh: Files, "Introduction to File Management"), on a fake guest memory of 256 bytes at a fixed address and a
+   File Manager that knows two files. */
 #include "cfm_app_files.h"
+#include "cfm_bridge.h"
 #include "cfm_test.h"
 
 #include <string.h>
 
-/* the File Manager: the volume is 3 and the Finder type 'APPL' for a file that exists; a path with "gone" in it is not found (realpath
-   fails first for a file that is not there, so the fake only has to answer for the ones that are) */
+enum { GUEST_BASE = 0x20000u, GUEST_SIZE = 256 };
+
+static uint8_t memory[GUEST_SIZE];
+
+static uint8_t *guest(void *ctx, uint32_t address, uint32_t length)
+{
+	(void)ctx;
+	if (address < GUEST_BASE || length > GUEST_SIZE || address - GUEST_BASE > GUEST_SIZE - length)
+		return NULL;
+	return memory + (address - GUEST_BASE);
+}
+
+/* the File Manager: the volume is 7 and the Finder type 'TEXT' for a file called a.txt, 3 and 'APPL' for any other that exists; none for "gone" */
 static int32_t fake_path_make_ref(const char *path, void *ref, void *is_directory)
 {
-	(void)path; (void)is_directory;
+	const char *base = strrchr(path, '/');
+
+	(void)is_directory;
 	memset(ref, 0, 80);
-	return 0;
+	((char *)ref)[0] = (base != NULL ? base[1] : path[0]) == 'a' ? 'a' : 'o';
+	return strstr(path, "gone") != NULL ? -43 : 0;
 }
 
 static int16_t fake_get_catalog_info(const void *ref, uint32_t which, void *info, void *name, void *spec, void *parent)
 {
 	uint8_t *p = info;
-	const int16_t volume = 3;
+	const int16_t volume = ((const char *)ref)[0] == 'a' ? 7 : 3;
 
-	(void)ref; (void)name; (void)spec; (void)parent;
+	(void)name; (void)spec; (void)parent;
 	if (which != (0x4u | 0x800u))
 		return -50;
 	memset(p, 0, 144);
 	memcpy(p + 2, &volume, sizeof volume);
-	memcpy(p + 72, "APPL", 4);
+	memcpy(p + 72, volume == 7 ? "TEXT" : "APPL", 4);
 	return 0;
 }
 
@@ -39,6 +55,23 @@ static cfm_routine fake_find_routine(void *ctx, const char *name)
 	return NULL;
 }
 
+static void call(const char *name, uint32_t a0, uint32_t a1)
+{
+	const struct cfm_bridge_routine *r = cfm_bridge_find("InterfaceLib", name);
+	struct cfm_bridge_env env = { .guest = guest };
+	uint32_t args[CFM_BRIDGE_ARGS] = { a0, a1 }, result = 0;
+
+	if (r == NULL || r->fn == NULL || r->fn(&env, args, &result) != NULL) {
+		printf("no result from %s\n", name);
+		failures++;
+	}
+}
+
+static uint16_t rd16(const uint8_t *p)
+{
+	return (uint16_t)(p[0] << 8 | p[1]);
+}
+
 int main(void)
 {
 	char msg[200];
@@ -48,10 +81,35 @@ int main(void)
 	const char *many[CFM_APP_FILES_MAX + 1];
 	unsigned i;
 
-	CHECK("two documents resolve", cfm_app_files_resolve(&host, two, 2, msg, sizeof msg));
-	CHECK("the launch has two documents with the volume and type the File Manager gave", cfm_app_files_current()->count == 2
-		&& cfm_app_files_current()->file[1].vref == 3 && cfm_app_files_current()->file[1].type == 0x4150504Cu
-		&& strcmp(cfm_app_files_current()->file[1].path, "/etc/hosts") == 0);
+	memset(memory, 0xEE, sizeof memory);
+	call("CountAppFiles", GUEST_BASE, GUEST_BASE + 2);
+	CHECK("CountAppFiles before any document is given: appOpen and none", rd16(memory) == 0 && rd16(memory + 2) == 0);
+
+	{
+		/* the paths must exist for realpath, so the test uses two files every host has */
+		const char *const real[] = { "/etc/passwd", "/etc/hosts" };
+
+		CHECK("two documents resolve", cfm_app_files_resolve(&host, real, 2, msg, sizeof msg));
+		CHECK("the launch has two documents with the volume and type the File Manager gave", cfm_app_files_current()->count == 2
+			&& cfm_app_files_current()->file[0].vref == 3 && cfm_app_files_current()->file[0].type == 0x4150504Cu);
+		call("CountAppFiles", GUEST_BASE, GUEST_BASE + 2);
+		CHECK("CountAppFiles: appOpen and 2", rd16(memory) == 0 && rd16(memory + 2) == 2);
+		memset(memory, 0xEE, sizeof memory);
+		call("GetAppFiles", 2, GUEST_BASE);
+		CHECK("GetAppFiles 2: the volume, type, version 0 and the name of /etc/hosts", rd16(memory) == 3 && memory[2] == 'A' && memory[5] == 'L'
+			&& rd16(memory + 6) == 0 && memory[8] == 5 && !memcmp(memory + 9, "hosts", 5) && memory[14] == 0xEE);
+		memset(memory, 0xEE, sizeof memory);
+		call("GetAppFiles", 3, GUEST_BASE);
+		CHECK("GetAppFiles of an index past the last leaves the record as it was", memory[0] == 0xEE);
+		call("GetAppFiles", 0, GUEST_BASE);
+		CHECK("GetAppFiles 0 leaves it too", memory[0] == 0xEE);
+		call("ClrAppFiles", 1, 0);
+		call("GetAppFiles", 1, GUEST_BASE);
+		CHECK("ClrAppFiles sets the type of the document to 0 and keeps the rest", memory[2] == 0 && memory[5] == 0 && rd16(memory) == 3 && memory[8] == 6);
+		call("CountAppFiles", GUEST_BASE, GUEST_BASE + 2);
+		CHECK("the count is still 2", rd16(memory + 2) == 2);
+	}
+
 	CHECK("a document that is not there fails, naming it", !cfm_app_files_resolve(&host, missing, 2, msg, sizeof msg) && strstr(msg, "/tmp/gone") != NULL);
 	CHECK("and leaves the launch with no documents", cfm_app_files_current()->count == 0);
 	for (i = 0; i <= CFM_APP_FILES_MAX; i++)
