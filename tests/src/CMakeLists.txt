@@ -6806,3 +6806,57 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND TARGET swiftAppIntents AND 
 		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
 	endforeach()
 endif()
+
+# CloudKit NSItemProvider.registerCKShare (sync + async preparationHandler)
+if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND TARGET CloudKit AND TARGET swiftCloudKit AND TARGET CloudKitFrameworkAPI_object AND TARGET swiftFoundation AND TARGET swiftObjectiveC AND TARGET swiftDarwin)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	# CloudKitFrameworkAPI emits CloudKitFrameworkAPI.swiftmodule (with -module-name CloudKit),
+	# whereas swiftCloudKit emits CloudKit.swiftmodule without framework-API declarations.
+	# Stage a CloudKit.swiftmodule copy under a private subdir so `import CloudKit` resolves them.
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(ck_api_mod_dir "${DARLING_SWIFT_MODULE_DIR}/CloudKitFrameworkAPI/${arch}")
+		file(MAKE_DIRECTORY "${ck_api_mod_dir}")
+		add_custom_command(
+			OUTPUT "${ck_api_mod_dir}/CloudKit.swiftmodule"
+			COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+				"${DARLING_SWIFT_MODULE_DIR}/${arch}/CloudKitFrameworkAPI.swiftmodule"
+				"${ck_api_mod_dir}/CloudKit.swiftmodule"
+			DEPENDS CloudKitFrameworkAPI_object "${DARLING_SWIFT_MODULE_DIR}/${arch}/CloudKitFrameworkAPI.swiftmodule"
+			COMMENT "Staging CloudKitFrameworkAPI.swiftmodule as CloudKit.swiftmodule for ${arch}")
+	endforeach()
+	set(ck_test_modules Foundation ObjectiveC Darwin)
+	if (TARGET swiftCoreLocation)
+		list(APPEND ck_test_modules CoreLocation)
+	endif()
+	add_darling_swift_object(cloudkit_itemprovider_share_test
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/cloudkit_itemprovider_share.swift"
+		MODULES ${ck_test_modules}
+		SUBDIR_MODULES CloudKitFrameworkAPI/CloudKit
+		FLAGS -Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols
+			-Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap)
+	set(previous)
+	foreach (arch IN ITEMS x86_64 arm64)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
+		set(target cloudkit_itemprovider_share_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${cloudkit_itemprovider_share_test_OBJECT})
+		set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C)
+		if (previous)
+			add_dependencies(${target} ${previous})
+		endif()
+		set(previous ${target})
+		set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+		add_dependencies(${target} CloudKit swiftCloudKit swiftFoundation swiftObjectiveC swiftDarwin)
+		target_link_libraries(${target} CloudKit swiftCloudKit Foundation objc
+			"${swift_dir}/libswiftCore.dylib" "${swift_dir}/libswift_Concurrency.dylib" swiftFoundation swiftObjectiveC swiftDarwin)
+		if (TARGET swiftCoreLocation)
+			add_dependencies(${target} swiftCoreLocation)
+			target_link_libraries(${target} CoreLocation swiftCoreLocation)
+		endif()
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+	endforeach()
+endif()
