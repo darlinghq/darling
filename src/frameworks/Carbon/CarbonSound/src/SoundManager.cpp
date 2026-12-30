@@ -1546,8 +1546,9 @@ OSErr submit(Channel* ch, const SndCommand& cmd, bool noWait, bool immediate)
 			play.cmd = bufferCmd;
 			play.param2 = (SInt32) voice;
 			Float64 sourceRate = 0;
-			std::vector<float> samples;
-			OSErr err = parseSound(play, &sourceRate, &samples);
+			Samples samples;
+			std::vector<float> decoded;
+			OSErr err = parseSound(play, &sourceRate, &samples, &decoded);
 			if (err != noErr)
 				return err;
 			Item item;
@@ -1555,9 +1556,15 @@ OSErr submit(Channel* ch, const SndCommand& cmd, bool noWait, bool immediate)
 				std::lock_guard<std::mutex> lock(ch->mutex);
 				if (ch->items.empty() && !ch->started)
 					ch->outputRate = sourceRate;
-				item.frames = resample(samples, sourceRate * pitch, ch->outputRate);
+				setSound(&item, samples, decoded, sourceRate * pitch, ch->outputRate);
+				item.isSound = true;
 				ch->notePitch = pitch;
-				item.frames.resize((size_t) ((double) durationInHalfMilliseconds(cmd.param1) * ch->outputRate / 2000.0) * 2, 0.0f);
+				// The note lasts for the duration: a longer voice is cut off and a shorter one is followed by silence. Plain samples
+				// are copied for that, as `source` has no silence after its end and repitch() would take it to its end again.
+				const size_t length = (size_t) ((double) durationInHalfMilliseconds(cmd.param1) * ch->outputRate / 2000.0);
+				item.sourceLength = std::min(item.sourceLength, length);
+				item.copySource();
+				item.frames.resize(length * 2, 0.0f);
 			}
 			return enqueue(ch, std::move(item), noWait, immediate);
 		}
