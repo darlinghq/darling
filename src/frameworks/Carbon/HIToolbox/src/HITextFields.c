@@ -233,12 +233,13 @@ static OSStatus drawField(struct TextField* field, EventRef event)
 		return eventNotHandledErr;
 	HIRect bounds;
 	HIViewGetBounds(field->view, &bounds);
-	CGContextSetGrayFillColor(context, 1, 1);
+	const bool enabled = IsControlEnabled(field->view);
+	CGContextSetGrayFillColor(context, enabled ? 1 : 0.96, 1);
 	CGContextFillRect(context, bounds);
-	CGContextSetGrayStrokeColor(context, 0.4, 1);
+	CGContextSetGrayStrokeColor(context, enabled ? 0.4 : 0.75, 1);
 	CGContextStrokeRectWithWidth(context, CGRectInset(bounds, 0.5, 0.5), 1);
 	CGFloat cy = CGRectGetMidY(bounds), right = CGRectGetMaxX(bounds) - 9, left = bounds.origin.x + 8;
-	CGContextSetGrayStrokeColor(context, 0.3, 1);
+	CGContextSetGrayStrokeColor(context, enabled ? 0.3 : 0.68, 1);
 	if (!field->search)
 	{
 		CGContextMoveToPoint(context, right - 4, cy - 2);
@@ -294,7 +295,7 @@ static OSStatus editEvent(EventHandlerCallRef call, EventRef event, void* data)
 	{
 		HIRect bounds;
 		HIViewGetBounds(field->edit, &bounds);
-		CGContextSetGrayFillColor(context, 0.5, 1);
+		CGContextSetGrayFillColor(context, IsControlEnabled(field->view) ? 0.5 : 0.68, 1);
 		CGContextSetTextMatrix(context, CGAffineTransformMakeScale(1, -1));
 		CGContextSetTextPosition(context, bounds.origin.x + 4, CGRectGetMidY(bounds) + 4);
 		CTLineDraw(line, context);
@@ -348,6 +349,12 @@ static OSStatus handleFieldEvent(EventHandlerCallRef call, EventRef event, void*
 		}
 		case kEventControlDraw:
 			return drawField(field, event);
+		case kEventControlEnabledStateChanged:
+			// the text of a disabled field is dimmed and takes no caret or typing
+			HIViewSetEnabled(field->edit, IsControlEnabled(field->view));
+			if (!IsControlEnabled(field->view) && HIViewSubtreeContainsFocus(field->view))
+				ClearKeyboardFocus(HIViewGetWindow(field->view));
+			return eventNotHandledErr;
 		case kEventControlHitTest:
 		case kEventControlTrack:
 		{
@@ -434,6 +441,7 @@ static void registerFields(void)
 		{ kEventClassControl, kEventControlBoundsChanged }, { kEventClassControl, kEventControlOwningWindowChanged },
 		{ kEventClassControl, kEventControlDraw }, { kEventClassControl, kEventControlHitTest },
 		{ kEventClassControl, kEventControlTrack }, { kEventClassControl, kEventControlHit },
+		{ kEventClassControl, kEventControlEnabledStateChanged },
 	};
 	comboStatus = HIObjectRegisterSubclass(kHIComboBoxClassID, kHIViewClassID, 0, comboEvent,
 		GetEventTypeCount(events), events, NULL, NULL);

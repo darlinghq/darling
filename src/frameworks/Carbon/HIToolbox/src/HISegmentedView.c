@@ -7,6 +7,7 @@
 #include "HIViewPrivate.h"
 #include <HIToolbox/ControlDefinitions.h>
 #include <CoreText/CoreText.h>
+#include <HIToolbox/HITheme.h>
 #include <CarbonCore/MacMemory.h>
 #include <HIServices/Icons.h>
 #include <LaunchServices/IconsCore.h>
@@ -124,17 +125,34 @@ static OSStatus drawSegments(struct SegmentedView* view, EventRef event)
 	HIRect bounds;
 	HIViewGetBounds(view->view, &bounds);
 	CGFloat scale = segmentScale(view, bounds.size.width), x = bounds.origin.x;
+	const bool enabled = IsControlEnabled(view->view);
 	for (UInt32 i = 0; i < view->count; i++)
 	{
 		const struct Segment* segment = &view->segments[i];
 		CGFloat width = (segmentWidth(segment) + 14) * scale;
 		HIRect box = CGRectMake(x, bounds.origin.y, width, bounds.size.height);
+		const bool disabled = segment->disabled || !enabled;
+		// The bezel of the Appearance Manager's segments, 20 points high; a segment covers the line of the one before it
+		HIRect bezel = CGRectInset(box, 0, box.size.height > 20 ? floor((box.size.height - 20) / 2) : 0);
+		if (i)
+		{
+			bezel.origin.x -= 1;
+			bezel.size.width += 1;
+		}
+		HIThemeSegmentDrawInfo info = { .version = 0,
+			.state = disabled ? kThemeStateUnavailable : kThemeStateActive,
+			.value = segment->value ? kThemeButtonOn : kThemeButtonOff,
+			.size = kHIThemeSegmentSizeNormal, .kind = kHIThemeSegmentKindNormal,
+			.position = view->count == 1 ? kHIThemeSegmentPositionOnly : !i ? kHIThemeSegmentPositionFirst :
+				i == view->count - 1 ? kHIThemeSegmentPositionLast : kHIThemeSegmentPositionMiddle };
 		CGContextSaveGState(context);
+		HIThemeDrawSegment(&bezel, &info, context, kHIThemeOrientationNormal);
+		if (disabled && segment->value)
+		{
+			CGContextSetGrayFillColor(context, 0, 0.08);
+			CGContextFillRect(context, CGRectInset(bezel, 1, 1));
+		}
 		CGContextClipToRect(context, box);
-		CGContextSetGrayFillColor(context, segment->value ? 0.68 : 0.92, 1);
-		CGContextFillRect(context, box);
-		CGContextSetGrayStrokeColor(context, 0.45, 1);
-		CGContextStrokeRectWithWidth(context, CGRectInset(box, 0.5, 0.5), 1);
 
 		CTLineRef line = labelLine(segment->label);
 		CGFloat ascent = 0, descent = 0;
@@ -143,7 +161,7 @@ static OSStatus drawSegments(struct SegmentedView* view, EventRef event)
 		CGFloat gap = iconWidth && textWidth ? 4 : 0;
 		CGFloat left = CGRectGetMidX(box) - (textWidth + iconWidth + gap) / 2;
 		HIRect icon = CGRectMake(left, CGRectGetMidY(box) - 8, 16, 16);
-		CGContextSetAlpha(context, segment->disabled ? 0.5 : 1);
+		CGContextSetAlpha(context, disabled ? 0.4 : 1);
 		if (segment->image.contentType == kControlContentCGImageRef)
 			HIViewDrawCGImage(context, &icon, segment->image.u.imageRef);
 		else if (segment->image.contentType == kControlContentIconRef)
@@ -166,7 +184,8 @@ static OSStatus drawSegments(struct SegmentedView* view, EventRef event)
 		}
 		if (line)
 		{
-			CGContextSetGrayFillColor(context, 0.08, 1);
+			// white on the accent colour of a selected segment
+			CGContextSetGrayFillColor(context, segment->value && !disabled ? 1 : 0.08, 1);
 			CGContextSetTextMatrix(context, CGAffineTransformMakeScale(1, -1));
 			CGContextSetTextPosition(context, left + iconWidth + gap, CGRectGetMidY(box) + (ascent - descent) / 2);
 			CTLineDraw(line, context);

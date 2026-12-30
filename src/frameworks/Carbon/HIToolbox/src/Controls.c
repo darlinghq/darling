@@ -1707,6 +1707,11 @@ OSStatus HIViewSetEnabled(HIViewRef inView, Boolean inEnabled)
 	if (inView->enabled == (inEnabled != 0))
 		return noErr;
 	inView->enabled = inEnabled != 0;
+	// the check box or pop-up button that titles a group box goes with its box
+#ifndef __LP64__
+	if (inView->groupTitle)
+		HIViewSetEnabled(inView->groupTitle, inEnabled);
+#endif
 	sendNotification(inView, kEventControlEnabledStateChanged);
 	changed(inView);
 	return noErr;
@@ -7049,7 +7054,8 @@ OSStatus CreatePopupGroupBoxControl(WindowRef window, const Rect* boundsRect, CF
 	if (status != noErr)
 		return status;
 	group->kindOverride = kControlKindPopupGroupBox;
-	Rect header = { 0, 9, 20, MAX(9, boundsRect->right - boundsRect->left - 9) };
+	// (the height of the pop-up button's artwork)
+	Rect header = { 0, 9, 22, MAX(9, boundsRect->right - boundsRect->left - 9) };
 
 	status = createPopupButton(NULL, &header, title, menuID, variableWidth, titleWidth, titleJustification, titleStyle, &button);
 	if (status == noErr)

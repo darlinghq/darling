@@ -911,6 +911,15 @@ static OSStatus textViewHandler(EventHandlerCallRef call, EventRef event, void* 
 				case kEventControlOwningWindowChanged:
 					o->window = HIViewGetWindow(view->view);
 					return noErr;
+				case kEventControlEnabledStateChanged:
+					// no caret and no typing while disabled; 10.14 draws the text of a disabled view as before
+					if (!IsControlEnabled(view->view) && o->focused)
+					{
+						if (o->window)
+							ClearKeyboardFocus(o->window);
+						TXNFocus(o, false);
+					}
+					return eventNotHandledErr;
 				case kEventControlHitTest:
 					return hiSetPart(event, o->noUserIO ? 0 : 1);
 				case kEventControlSetFocusPart:
@@ -993,6 +1002,7 @@ static void registerTextView(void)
 		{ kEventClassControl, kEventControlSetFocusPart },
 		{ kEventClassControl, kEventControlGetFocusPart },
 		{ kEventClassControl, kEventControlTrack },
+		{ kEventClassControl, kEventControlEnabledStateChanged },
 	};
 	textViewRegistrationStatus = HIObjectRegisterSubclass(txnAccessibilityClass, NULL, 0, standaloneTextAccessibility,
 		5, events, NULL, NULL);
