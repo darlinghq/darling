@@ -13,7 +13,7 @@ static int g_failures = 0;
 
 static GKRandomDistribution *uniform(NSInteger low, NSInteger high)
 {
-	GKRandomSource *source = [[[GKARC4RandomSource alloc] init] autorelease];
+	GKRandomSource *source = [[[GKLinearCongruentialRandomSource alloc] init] autorelease];
 	return [[[GKRandomDistribution alloc] initWithRandomSource:source lowestValue:low highestValue:high] autorelease];
 }
 
@@ -65,7 +65,7 @@ int main(void)
 		CHECK(reversed.lowestValue == 7 && reversed.highestValue == 3);
 		CHECK(reversed.numberOfPossibleOutcomes == (NSUInteger)-3);
 
-		GKRandomSource *source = [[[GKARC4RandomSource alloc] init] autorelease];
+		GKRandomSource *source = [[[GKLinearCongruentialRandomSource alloc] init] autorelease];
 		GKGaussianDistribution *gaussian = [[[GKGaussianDistribution alloc] initWithRandomSource:source mean:10.5f
 			deviation:1.3f] autorelease];
 		CHECK(gaussian.lowestValue == 6 && gaussian.highestValue == 14);
