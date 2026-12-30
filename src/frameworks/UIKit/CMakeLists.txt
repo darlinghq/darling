@@ -13,6 +13,8 @@ add_framework(UIKit
     IOSSUPPORT
     CURRENT_VERSION
     VERSION A
+    RESOURCES
+        Info.plist Info.plist
     SOURCES
         src/UIKit.c
     DEPENDENCIES

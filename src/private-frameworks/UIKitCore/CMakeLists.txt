@@ -11,6 +11,8 @@ add_framework(UIKitCore
     PRIVATE
     CURRENT_VERSION
     VERSION A
+    RESOURCES
+        Info.plist Info.plist
     SOURCES
         src/UIGeometry.m
         src/UIFontFeatureKeys.m
