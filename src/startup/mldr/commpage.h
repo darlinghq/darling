@@ -9,6 +9,8 @@ extern "C" {
 
 // A CPU count as the one byte the commpage has for it
 uint8_t commpage_cpu_count(long count);
+// The CPUs this process may run on, as the commpage has them (_COMM_PAGE_ACTIVE_CPUS)
+uint8_t commpage_active_cpu_count(void);
 // The boot time the commpage carries (_COMM_PAGE_BOOTTIME_USEC), in microseconds: the host's boot time in whole
 // seconds, the value kern.boottime reports.
 uint64_t commpage_boottime_usec(void);

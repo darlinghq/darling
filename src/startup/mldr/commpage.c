@@ -70,7 +70,7 @@ uint8_t commpage_cpu_count(long count)
 	return count > UINT8_MAX ? UINT8_MAX : (uint8_t) count;
 }
 
-static uint8_t active_cpu_count(void)
+uint8_t commpage_active_cpu_count(void)
 {
 	cpu_set_t allowed;
 	long count = 0;
@@ -149,7 +149,7 @@ void commpage_setup_arch(bool _64bit, bool emulated_x86)
 	*ncpus = commpage_cpu_count(sysconf(_SC_NPROCESSORS_CONF));
 
 	nactivecpus = (uint8_t*)CGET(_COMM_PAGE_ACTIVE_CPUS);
-	*nactivecpus = active_cpu_count();
+	*nactivecpus = commpage_active_cpu_count();
 
 	// Better imprecise information than no information
 	physcpus = (uint8_t*)CGET(_COMM_PAGE_PHYSICAL_CPUS);

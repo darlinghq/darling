@@ -1371,6 +1371,9 @@ darling_guest_test(kqueue_fork_keeps_stdin ARCHS x86_64 i386 arm64)
 # the host's CPU type, for each architecture a program can run as
 darling_guest_test(host_info_cpu_subtype ARCHS x86_64 i386 arm64)
 
+# the CPU counts in the commpage are those of the sysctls
+darling_guest_test(commpage_cpu_count ARCHS x86_64 i386 arm64)
+
 # libpthread: the work queue features of the emulated kernel
 darling_guest_test(pthread_workqueue_features ARCHS x86_64 i386 arm64)
 
