@@ -138,14 +138,16 @@ void classic_glue_serve(const struct classic_glue *g, const struct classic_glue_
 /* ---- windows in the application's storage ---- */
 
 /* The WindowRecord of Inside Macintosh: Macintosh Toolbox Essentials, "The Window Record": a GrafPort and the fields after it. */
-enum { WINDOW_RECORD = 156, FIRST_ALIASES = 16, RECORD_PORT_BITS = 2, RECORD_PORT_RECT = 16, RECORD_GRAF_PORT = 108, RECORD_WINDOW_KIND = 108,
+enum { WINDOW_RECORD = 156, DIALOG_RECORD = 170, FIRST_ALIASES = 16, RECORD_PORT_BITS = 2, RECORD_PORT_RECT = 16, RECORD_GRAF_PORT = 108, RECORD_WINDOW_KIND = 108,
 	RECORD_DEF_PROC = 126, RECORD_NEXT_WINDOW = 144, RECORD_REF_CON = 152 };
 
 /* kind, def_proc and ref_con are what the storage held when it was last copied from the window: a different value now is the application's write */
 /* made_def_proc is windowDefProc as the window was made (the handle of the definition of its window definition ID) */
 /* port is the GrafPort part of the storage as it was last copied (portBits is kept in bits) */
+/* A dialog's storage is a DialogRecord (Inside Macintosh: Macintosh Toolbox Essentials, Dialog Manager, "The Dialog Record"): the
+   WindowRecord, then items, textH, editField, editOpen and aDefItem, which dialog holds as they were last copied. */
 static struct alias { void *storage, *window; uint16_t kind; uint32_t def_proc, made_def_proc, ref_con; uint8_t bits[14]; bool held;
-	uint8_t port[RECORD_GRAF_PORT]; } *aliases;
+	uint8_t port[RECORD_GRAF_PORT]; bool is_dialog; uint8_t dialog[DIALOG_RECORD - WINDOW_RECORD]; } *aliases;
 static unsigned alias_capacity;
 static const struct classic_alias_ops *alias_ops;
 unsigned classic_alias_count;
@@ -180,7 +182,7 @@ static void copy_record(struct alias *a)
 
 	if (a->held)
 		memcpy(held, (const uint8_t *)a->storage + RECORD_PORT_BITS, sizeof held);
-	memcpy(a->storage, a->window, WINDOW_RECORD);
+	memcpy(a->storage, a->window, a->is_dialog ? DIALOG_RECORD : WINDOW_RECORD);
 	if (a->held)
 		memcpy((uint8_t *)a->storage + RECORD_PORT_BITS, held, sizeof held);
 	map_next_window(a);
@@ -190,6 +192,23 @@ static void copy_record(struct alias *a)
 	if (!a->held)
 		memcpy(a->bits, (const uint8_t *)a->storage + RECORD_PORT_BITS, sizeof a->bits);
 	memcpy(a->port, a->storage, sizeof a->port);
+	if (a->is_dialog)
+		memcpy(a->dialog, (const uint8_t *)a->storage + WINDOW_RECORD, sizeof a->dialog);
+}
+
+/* The fields of a DialogRecord after its WindowRecord that the program wrote (aDefItem, for one) go into the record that Darling's dialog keeps */
+static void take_dialog_fields(struct alias *a)
+{
+	const uint8_t *now = (const uint8_t *)a->storage + WINDOW_RECORD;
+	uint8_t *dialog = (uint8_t *)a->window + WINDOW_RECORD;
+	unsigned i;
+
+	if (!a->is_dialog || memcmp(now, a->dialog, sizeof a->dialog) == 0)
+		return;
+	for (i = 0; i < sizeof a->dialog; i++)
+		if (now[i] != a->dialog[i])
+			dialog[i] = now[i];
+	memcpy(a->dialog, now, sizeof a->dialog);
 }
 
 /* The GrafPort at the start of the storage is the window's port (Inside Macintosh: Imaging With QuickDraw, "GrafPort"; Macintosh Toolbox
@@ -239,7 +258,7 @@ static void drop_stale(void *storage, void *window)
 	}
 }
 
-void *classic_alias_add(void *storage, void *window)
+static void *add_alias(void *storage, void *window, bool is_dialog)
 {
 	if (!storage || !window)
 		return window;
@@ -259,11 +278,22 @@ void *classic_alias_add(void *storage, void *window)
 	aliases[classic_alias_count].storage = storage;
 	aliases[classic_alias_count].window = window;
 	aliases[classic_alias_count].held = false;
+	aliases[classic_alias_count].is_dialog = is_dialog;
 	copy_record(&aliases[classic_alias_count]);
 	aliases[classic_alias_count].made_def_proc = aliases[classic_alias_count].def_proc;
 	classic_alias_count++;
 	pthread_mutex_unlock(&alias_lock);
 	return storage;
+}
+
+void *classic_alias_add(void *storage, void *window)
+{
+	return add_alias(storage, window, false);
+}
+
+void *classic_alias_add_dialog(void *storage, void *dialog)
+{
+	return add_alias(storage, dialog, true);
 }
 
 void classic_alias_remove(void *window)
@@ -371,6 +401,7 @@ void classic_alias_before(void)
 		a->kind = kind;
 		a->def_proc = def_proc;
 		a->ref_con = ref_con;
+		take_dialog_fields(a);
 		if (take_port_fields(a, old_rect) && alias_ops->port_rect_changed && nmoved < FIRST_ALIASES) {
 			const uint8_t *r = (const uint8_t *)a->storage + RECORD_PORT_RECT;
 			unsigned k;

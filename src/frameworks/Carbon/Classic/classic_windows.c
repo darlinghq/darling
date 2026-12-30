@@ -35,6 +35,15 @@ CLASSIC_LATE(void *, NewCWindow, (void *storage, void *bounds, void *title, uint
 	int32_t ref_con), (storage, bounds, title, visible, proc, behind, go_away, ref_con))
 CLASSIC_LATE(void *, GetNewCWindow, (int16_t id, void *storage, void *behind), (id, storage, behind))
 CLASSIC_LATE_VOID(DisposeWindow, (void *window), (window))
+CLASSIC_LATE(void *, NewDialog, (void *storage, void *bounds, void *title, uint8_t visible, int16_t proc, void *behind, uint8_t go_away,
+	int32_t ref_con, void *items), (storage, bounds, title, visible, proc, behind, go_away, ref_con, items))
+CLASSIC_LATE(void *, NewColorDialog, (void *storage, void *bounds, void *title, uint8_t visible, int16_t proc, void *behind, uint8_t go_away,
+	int32_t ref_con, void *items), (storage, bounds, title, visible, proc, behind, go_away, ref_con, items))
+CLASSIC_LATE(void *, NewFeaturesDialog, (void *storage, void *bounds, void *title, uint8_t visible, int16_t proc, void *behind, uint8_t go_away,
+	int32_t ref_con, void *items, uint32_t flags), (storage, bounds, title, visible, proc, behind, go_away, ref_con, items, flags))
+CLASSIC_LATE(void *, GetNewDialog, (int16_t id, void *storage, void *behind), (id, storage, behind))
+CLASSIC_LATE_VOID(DisposeDialog, (void *dialog), (dialog))
+CLASSIC_LATE_VOID(CloseDialog, (void *dialog), (dialog))
 CLASSIC_LATE_VOID(SetWindowKind, (void *window, int16_t kind), (window, kind))
 CLASSIC_LATE_VOID(SetWRefCon, (void *window, int32_t ref_con), (window, ref_con))
 CLASSIC_LATE(uint8_t, GetNextEvent, (int16_t mask, void *event), (mask, event))
@@ -51,6 +60,10 @@ CLASSIC_LATE_VOID(_HISetClassicWindowDefinitions, (void *resolver), (resolver))
 CLASSIC_LATE_VOID(_HISetWindowListObserver, (void *observer), (observer))
 CLASSIC_LATE_VOID(_HIWindowGetWMgrPort, (void *port_out), (port_out))
 CLASSIC_LATE(void *, GetGrayRgn, (void), ())
+CLASSIC_LATE(void *, NewRgn, (void), ())
+CLASSIC_LATE_VOID(DisposeRgn, (void *rgn), (rgn))
+CLASSIC_LATE(void *, GetPortClipRegion, (void *port, void *rgn), (port, rgn))
+CLASSIC_LATE_VOID(SetPortClipRegion, (void *port, void *rgn), (port, rgn))
 /* QuickDraw (QDPorts.c): SetPortBits for a window port; the Rect is top, left, bottom, right */
 CLASSIC_LATE(uint8_t, _QDPortSetBitMap, (void *port, char *baseAddr, int16_t rowBytes, const int16_t *bounds), (port, baseAddr, rowBytes, bounds))
 /* HIToolbox (MacWindows.c): the program stored a window definition function of its own in windowDefProc */
@@ -194,14 +207,23 @@ enum { RECORD_NEXT_WINDOW = 144 };
 static uint8_t *low_memory;
 static void *window_front;
 
+/* Without a low-memory block of this file's (a PowerPC program, whose low memory is classic_toolbox.c's) the global is written by an observer */
+static void (*front_observer)(uint32_t front);
+
 static void publish_window_list(void)
 {
 	uint8_t *window = window_front;
-	uint32_t at;
+	uint32_t at, front;
 
-	if (!wdef_env || !low_memory || classic_lowmem_address("WindowList", 4, &at, &(struct classic_error){ 0 }) != CLASSIC_OK)
+	if (!wdef_env)
 		return;
-	classic_put32(low_memory + at, window ? cg_guest(wdef_env, as_storage(window)) : 0);
+	front = window ? cg_guest(wdef_env, as_storage(window)) : 0;
+	if (low_memory && classic_lowmem_address("WindowList", 4, &at, &(struct classic_error){ 0 }) == CLASSIC_OK)
+		classic_put32(low_memory + at, front);
+	else if (!low_memory && front_observer)
+		front_observer(front);
+	else
+		return;
 	while (window) {
 		uint32_t next = classic_get32(window + RECORD_NEXT_WINDOW);
 		uint8_t *behind = next ? cg_ptr(wdef_env, next) : NULL;
@@ -217,9 +239,30 @@ static void window_list_changed(void *front)
 	publish_window_list();
 }
 
+void classic_windows_observe_front(void (*observer)(uint32_t front))
+{
+	front_observer = observer;
+	publish_window_list();
+}
+
+/* clipRgn of the port is a region from the start, the widest one (Inside Macintosh: Imaging With QuickDraw, "OpenPort"), for a program that
+   takes or changes it through the record. QuickDraw keeps NULL there until the first clip is set. */
+static void give_clip_region(void *window)
+{
+	enum { RECORD_CLIP_RGN = 28 };
+	void *wide;
+
+	if (!window || classic_get32((uint8_t *)window + RECORD_CLIP_RGN) != 0 || (wide = NewRgn()) == NULL)
+		return;
+	SetPortClipRegion(window, GetPortClipRegion(window, wide));
+	DisposeRgn(wide);
+}
+
 static void *register_window(void *storage, void *window)
 {
 	void *app;
+
+	give_clip_region(window);
 
 	classic_alias_set_ops(&ops);
 	app = classic_alias_add(storage, window);
@@ -370,7 +413,10 @@ static void *made(void *storage, void *window)
 
 void *classic_NewWindow(void *storage, void *bounds, void *title, uint8_t visible, int16_t proc, void *behind, uint8_t go_away, int32_t ref_con)
 {
-	void *w = NewWindow(making(storage), bounds, title, visible, proc, behind, go_away, ref_con);
+	void *w;
+
+	storage = as_storage(storage);
+	w = NewWindow(making(storage), bounds, title, visible, proc, behind, go_away, ref_con);
 
 	give_definition(w, proc);
 	return made(storage, w);
@@ -378,7 +424,10 @@ void *classic_NewWindow(void *storage, void *bounds, void *title, uint8_t visibl
 
 void *classic_GetNewWindow(int16_t id, void *storage, void *behind)
 {
-	void *w = GetNewWindow(id, making(storage), behind);
+	void *w;
+
+	storage = as_storage(storage);
+	w = GetNewWindow(id, making(storage), behind);
 
 	give_template_definition(w, id);
 	return made(storage, w);
@@ -386,7 +435,10 @@ void *classic_GetNewWindow(int16_t id, void *storage, void *behind)
 
 void *classic_NewCWindow(void *storage, void *bounds, void *title, uint8_t visible, int16_t proc, void *behind, uint8_t go_away, int32_t ref_con)
 {
-	void *w = NewCWindow(making(storage), bounds, title, visible, proc, behind, go_away, ref_con);
+	void *w;
+
+	storage = as_storage(storage);
+	w = NewCWindow(making(storage), bounds, title, visible, proc, behind, go_away, ref_con);
 
 	give_definition(w, proc);
 	return made(storage, w);
@@ -394,10 +446,86 @@ void *classic_NewCWindow(void *storage, void *bounds, void *title, uint8_t visib
 
 void *classic_GetNewCWindow(int16_t id, void *storage, void *behind)
 {
-	void *w = GetNewCWindow(id, making(storage), behind);
+	void *w;
+
+	storage = as_storage(storage);
+	w = GetNewCWindow(id, making(storage), behind);
 
 	give_template_definition(w, id);
 	return made(storage, w);
+}
+
+/* Dialogs in the program's own storage: NewDialog, NewColorDialog and GetNewDialog take dStorage as NewWindow takes wStorage, and the record in it
+   is a DialogRecord (Inside Macintosh: Macintosh Toolbox Essentials, Dialog Manager). */
+static void *made_dialog(void *storage, void *dialog)
+{
+	void *app;
+
+	storage_in_making = NULL;
+	give_clip_region(dialog);
+	classic_alias_set_ops(&ops);
+	app = classic_alias_add_dialog(storage, dialog);
+	if (dialog && !app) {
+		fprintf(stderr, "classic: no memory for the table of windows in the application's storage; the dialog is not made\n");
+		DisposeDialog(dialog);
+	}
+	publish_window_list();
+	return app;
+}
+
+void *classic_NewDialog(void *storage, void *bounds, void *title, uint8_t visible, int16_t proc, void *behind, uint8_t go_away, int32_t ref_con,
+	void *items)
+{
+	return made_dialog(as_storage(storage), NewDialog(making(as_storage(storage)), bounds, title, visible, proc, behind, go_away, ref_con, items));
+}
+
+void *classic_NewColorDialog(void *storage, void *bounds, void *title, uint8_t visible, int16_t proc, void *behind, uint8_t go_away, int32_t ref_con,
+	void *items)
+{
+	return made_dialog(as_storage(storage),
+		NewColorDialog(making(as_storage(storage)), bounds, title, visible, proc, behind, go_away, ref_con, items));
+}
+
+void *classic_NewFeaturesDialog(void *storage, void *bounds, void *title, uint8_t visible, int16_t proc, void *behind, uint8_t go_away,
+	int32_t ref_con, void *items, uint32_t flags)
+{
+	return made_dialog(as_storage(storage),
+		NewFeaturesDialog(making(as_storage(storage)), bounds, title, visible, proc, behind, go_away, ref_con, items, flags));
+}
+
+void *classic_GetNewDialog(int16_t id, void *storage, void *behind)
+{
+	return made_dialog(as_storage(storage), GetNewDialog(id, making(as_storage(storage)), behind));
+}
+
+void classic_DisposeDialog(void *dialog)
+{
+	DisposeDialog(dialog);
+	forget(dialog);
+}
+
+/* The item list and dStorage stay the program's (GUESS CD1) */
+void classic_CloseDialog(void *dialog)
+{
+	CloseDialog(dialog);
+	forget(dialog);
+}
+
+/* The routines above for the PowerPC code of a program, which gets them in the place of InterfaceLib's (LaunchCFMApp, cfm_records.c) */
+void (*classic_window_cfm_routine(const char *name))(void)
+{
+#define ROW(n) { #n, (void (*)(void))classic_##n },
+	static const struct { const char *name; void (*fn)(void); } rows[] = {
+		ROW(NewWindow) ROW(GetNewWindow) ROW(NewCWindow) ROW(GetNewCWindow) ROW(CloseWindow) ROW(DisposeWindow)
+		ROW(NewDialog) ROW(NewColorDialog) ROW(NewFeaturesDialog) ROW(GetNewDialog) ROW(CloseDialog) ROW(DisposeDialog)
+	};
+#undef ROW
+	unsigned i;
+
+	for (i = 0; i < sizeof rows / sizeof rows[0]; i++)
+		if (strcmp(rows[i].name, name) == 0)
+			return rows[i].fn;
+	return NULL;
 }
 
 /* The window's definition function gets its wDispose message inside Darling's DisposeWindow and knows the window by its storage, so the
