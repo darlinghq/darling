@@ -2,7 +2,7 @@
 
 // CoreMIDI within one process, from the documentation of MIDI Services: a client, virtual
 // endpoints and ports, delivery both ways, unique IDs, notifications and disposal.
-#include <CoreMIDI/CoreMIDI.h>
+#include <CoreMIDI/MIDIServices.h>
 #include <CoreFoundation/CoreFoundation.h>
 #include <dispatch/dispatch.h>
 #include <pthread.h>
