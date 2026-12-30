@@ -1307,7 +1307,13 @@ static OSStatus sendEvent(const AppleEvent* event, AppleEvent* reply, AESendMode
 		xpc_release(found);
 		return lookupErr != 0 ? (OSStatus) lookupErr : procNotFound;
 	}
-	xpc_connection_t connection = xpc_connection_create_from_endpoint((xpc_endpoint_t) endpoint);
+	// Without a reply wanted nobody would notice that the receiver ended: launchservicesd may not know it yet.
+	mach_port_t port = xpc_endpoint_copy_listener_port_4sim((xpc_endpoint_t) endpoint);
+	mach_port_type_t type = 0;
+	Boolean dead = mach_port_type(mach_task_self(), port, &type) != KERN_SUCCESS || (type & MACH_PORT_TYPE_DEAD_NAME);
+	if (MACH_PORT_VALID(port))
+		mach_port_deallocate(mach_task_self(), port);
+	xpc_connection_t connection = dead ? NULL : xpc_connection_create_from_endpoint((xpc_endpoint_t) endpoint);
 	xpc_release(found);
 	if (connection == NULL)
 		return procNotFound;
