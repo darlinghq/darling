@@ -146,16 +146,13 @@ int cfm_main(int argc, char **argv, const struct cfm_host *host, FILE *err)
 	int16_t app_refnum = 0;
 
 	/* the application, then the documents it was opened with, if it gets them as its application parameters */
-	if (argc < 2) {
-		fprintf(err, "usage: LaunchCFMApp <file.pef> [[-print] <document>...]\n");
+	if (argc != 2 && !(argc > 3 && (strcmp(argv[2], "-open") == 0 || strcmp(argv[2], "-print") == 0))) {
+		fprintf(err, "usage: LaunchCFMApp <file.pef> [-open|-print <document>...]\n");
 		return 2;
 	}
 	path = argv[1];
-	if (argc > 2) {
-		int print = strcmp(argv[2], "-print") == 0;
-
-		classic_appfiles_request(argv + 2 + print, argc - 2 - print, print);
-	}
+	if (argc > 2)
+		classic_appfiles_request(argv + 3, argc - 3, strcmp(argv[2], "-print") == 0);
 	loaded = cfm_file_load(path, host, &file, msg, sizeof msg);
 	if (!loaded && !file.regular)
 		return fail(err, path, msg);

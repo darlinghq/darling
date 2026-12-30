@@ -1405,14 +1405,14 @@ static OSStatus launch_classic_pid(CFURLRef appPath, const struct launch_paramet
 
 	env = add_job_name(env, label);
 
-	/* LaunchCFMApp <application> [-print] [document...] */
+	/* LaunchCFMApp <application> [-open|-print document...] */
 	argv = calloc(documents + 4, sizeof(char *));
 	if (argv == NULL)
 		goto cleanup;
 	argv[argc++] = LS_CLASSIC_LAUNCHER;
 	argv[argc++] = path;
-	if (documents > 0 && params->printDocuments)
-		argv[argc++] = "-print";
+	if (documents > 0)
+		argv[argc++] = params->printDocuments ? "-print" : "-open";
 	for (CFIndex i = 0; i < documents; i++)
 	{
 		char document[PATH_MAX];
@@ -1437,7 +1437,7 @@ static OSStatus launch_classic_pid(CFURLRef appPath, const struct launch_paramet
 cleanup:
 	if (argv != NULL)
 	{
-		int first = documents > 0 && params->printDocuments ? 3 : 2;
+		int first = documents > 0 ? 3 : 2;
 
 		for (int i = first; i < argc; i++)
 			free(argv[i]);
