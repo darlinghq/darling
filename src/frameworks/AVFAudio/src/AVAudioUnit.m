@@ -25,14 +25,7 @@
 #import "AVFAudioStub.h"
 #include <Block.h>
 
-@implementation AVAudioUnit {
-    AUAudioUnit *_auAudioUnit;
-    AudioComponentDescription _desc;
-    AudioUnit _audioUnit;
-    NSString *_name;
-    NSString *_manufacturerName;
-    NSUInteger _version;
-}
+@implementation AVAudioUnit
 
 - (instancetype)init
 {

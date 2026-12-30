@@ -22,9 +22,7 @@
 
 #import "AVAudioUnitInternal.h"
 
-@implementation AVAudioUnitEffect {
-    BOOL _bypass;
-}
+@implementation AVAudioUnitEffect
 
 @synthesize bypass = _bypass;
 

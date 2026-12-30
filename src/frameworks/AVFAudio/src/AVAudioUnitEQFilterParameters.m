@@ -20,13 +20,7 @@
 #import <AVFAudio/AVAudioUnitEQFilterParameters.h>
 #import "AVFAudioStub.h"
 
-@implementation AVAudioUnitEQFilterParameters {
-    AVAudioUnitEQFilterType _filterType;
-    float _frequency;
-    float _bandwidth;
-    float _gain;
-    BOOL _bypass;
-}
+@implementation AVAudioUnitEQFilterParameters
 
 @synthesize filterType = _filterType;
 @synthesize frequency = _frequency;

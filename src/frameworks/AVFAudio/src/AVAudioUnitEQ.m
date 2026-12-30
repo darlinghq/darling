@@ -20,10 +20,7 @@
 #import <AVFAudio/AVAudioUnitEQ.h>
 #import "AVFAudioStub.h"
 
-@implementation AVAudioUnitEQ {
-    NSArray<AVAudioUnitEQFilterParameters *> *_bands;
-    float _globalGain;
-}
+@implementation AVAudioUnitEQ
 
 @synthesize bands = _bands;
 @synthesize globalGain = _globalGain;

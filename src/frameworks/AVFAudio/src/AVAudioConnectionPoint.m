@@ -24,10 +24,7 @@ id objc_initWeak(id *location, id value);
 id objc_loadWeak(id *location);
 void objc_destroyWeak(id *location);
 
-@implementation AVAudioConnectionPoint {
-    id _node; // weak
-    AVAudioNodeBus _bus;
-}
+@implementation AVAudioConnectionPoint
 
 @synthesize bus = _bus;
 

@@ -36,6 +36,14 @@ typedef NS_ENUM(NSInteger, AVAudioUnitEQFilterType) {
 };
 
 @interface AVAudioUnitEQFilterParameters : NSObject
+{
+@private
+    AVAudioUnitEQFilterType _filterType;
+    float _frequency;
+    float _bandwidth;
+    float _gain;
+    BOOL _bypass;
+}
 
 @property (nonatomic) AVAudioUnitEQFilterType filterType;
 @property (nonatomic) float frequency;

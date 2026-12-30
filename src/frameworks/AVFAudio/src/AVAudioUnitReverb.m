@@ -19,9 +19,7 @@
 
 #import <AVFAudio/AVAudioUnitReverb.h>
 
-@implementation AVAudioUnitReverb {
-    float _wetDryMix;
-}
+@implementation AVAudioUnitReverb
 
 @synthesize wetDryMix = _wetDryMix;
 

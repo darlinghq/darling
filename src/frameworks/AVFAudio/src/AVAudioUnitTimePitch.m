@@ -19,11 +19,7 @@
 
 #import <AVFAudio/AVAudioUnitTimePitch.h>
 
-@implementation AVAudioUnitTimePitch {
-    float _rate;
-    float _pitch;
-    float _overlap;
-}
+@implementation AVAudioUnitTimePitch
 
 @synthesize rate = _rate;
 @synthesize pitch = _pitch;

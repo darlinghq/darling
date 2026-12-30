@@ -26,6 +26,15 @@
 @class AUAudioUnit;
 
 @interface AVAudioUnit : AVAudioNode
+{
+@private
+    AUAudioUnit *_auAudioUnit;
+    AudioComponentDescription _desc;
+    AudioUnit _audioUnit;
+    NSString *_name;
+    NSString *_manufacturerName;
+    NSUInteger _version;
+}
 
 + (void)instantiateWithComponentDescription:(AudioComponentDescription)audioComponentDescription
                                     options:(AudioComponentInstantiationOptions)options

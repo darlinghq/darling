@@ -23,6 +23,11 @@
 NS_ASSUME_NONNULL_BEGIN
 
 @interface AVAudioUnitEQ : AVAudioUnitEffect
+{
+@private
+    NSArray<AVAudioUnitEQFilterParameters *> *_bands;
+    float _globalGain;
+}
 
 - (instancetype)initWithNumberOfBands:(NSUInteger)numberOfBands;
 

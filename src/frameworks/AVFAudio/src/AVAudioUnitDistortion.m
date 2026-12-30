@@ -19,10 +19,7 @@
 
 #import <AVFAudio/AVAudioUnitDistortion.h>
 
-@implementation AVAudioUnitDistortion {
-    float _preGain;
-    float _wetDryMix;
-}
+@implementation AVAudioUnitDistortion
 
 @synthesize preGain = _preGain;
 @synthesize wetDryMix = _wetDryMix;

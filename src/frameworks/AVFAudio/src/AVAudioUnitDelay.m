@@ -19,12 +19,7 @@
 
 #import <AVFAudio/AVAudioUnitDelay.h>
 
-@implementation AVAudioUnitDelay {
-    NSTimeInterval _delayTime;
-    float _feedback;
-    float _lowPassCutoff;
-    float _wetDryMix;
-}
+@implementation AVAudioUnitDelay
 
 @synthesize delayTime = _delayTime;
 @synthesize feedback = _feedback;

@@ -45,6 +45,11 @@ typedef NS_ENUM(NSInteger, AVAudioUnitDistortionPreset) {
 };
 
 @interface AVAudioUnitDistortion : AVAudioUnitEffect
+{
+@private
+    float _preGain;
+    float _wetDryMix;
+}
 
 @property (nonatomic) float preGain;
 @property (nonatomic) float wetDryMix;
