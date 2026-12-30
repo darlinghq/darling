@@ -1169,7 +1169,7 @@ static ItemCount barMenuCount(void)
 
 bool _HIMenuStripsWanted(void)
 {
-	return g_barRequested && IsMenuBarVisible() && stripsPolicy() && barMenuCount() > 0;
+	return g_barRequested && !_CGSMenuBarHidden() && stripsPolicy() && barMenuCount() > 0;
 }
 
 bool _HIMenuStripsMainWindowOnly(void)
@@ -1222,6 +1222,9 @@ static bool barWanted(void)
 	// The classic screen has its menu bar along its own top: no window of the window system, no strips
 	if (_HIClassicScreenOn())
 		return true;
+	// A captured display shows nothing but what the application draws on it
+	if (_CGSMenuBarHidden())
+		return false;
 	if (stripsPolicy() && (_HIWindowsAnyStripVisible() || _CGSMenuStripCarriedByOthers(&g_stripOwner)))
 		return false;
 	// The menu bar window of AppKit, in the same process, is the process's bar already

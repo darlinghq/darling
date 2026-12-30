@@ -804,6 +804,7 @@ foreach (entry IN ITEMS
 		"appkit_progress_intrinsic_size|cocotron/tests/appkit-progress-intrinsic-size.m|AppKit|DISPLAY"
 		"appkit_ruler_mark_color|cocotron/tests/appkit-ruler-mark-color.m|AppKit|"
 		"appkit_screen_display_link|cocotron/tests/appkit-screen-display-link.m|AppKit,QuartzCore|DISPLAY"
+		"appkit_carbon_menu_bar_visibility|cocotron/tests/appkit-carbon-menu-bar-visibility.m|AppKit,Carbon,CoreGraphics|DISPLAY"
 		"appkit_screen_visible_frame_menu_bar|cocotron/tests/appkit-screen-visible-frame-menu-bar.m|AppKit|DISPLAY"
 		"appkit_screens_have_separate_spaces|cocotron/tests/appkit-screens-have-separate-spaces.m|AppKit|DISPLAY"
 		"appkit_scroll_view_content_under_legacy_scrollers|cocotron/tests/appkit-scroll-view-content-under-legacy-scrollers.m|AppKit|DISPLAY"
@@ -7797,3 +7798,10 @@ endforeach()
 darling_guest_test(qd_device_colors ARCHS i386 LIBRARIES Carbon)
 # Styles of a bitmap font that has only a plain strike
 darling_guest_test(qd_bitmap_font_styles ARCHS i386 LIBRARIES Carbon)
+
+# It needs to be the active application: another test's window on the same display would take that
+foreach (arch IN ITEMS x86_64 i386 ppc)
+	if (TEST appkit_carbon_menu_bar_visibility_${arch})
+		set_tests_properties(appkit_carbon_menu_bar_visibility_${arch} PROPERTIES RUN_SERIAL TRUE)
+	endif()
+endforeach()
