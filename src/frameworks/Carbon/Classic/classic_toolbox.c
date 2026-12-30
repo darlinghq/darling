@@ -1144,7 +1144,9 @@ void classic_tb_vbl_tick(struct classic_tb *tb, const struct classic_tb_env *env
 const char *classic_tb_window_list(struct classic_tb *tb, const struct classic_tb_env *env, uint32_t *list)
 {
 	uint32_t a[8] = { 0 }, front;
-	const char *m = carbon(env, "LMGetWindowList", "FrontWindow", a, &front);
+	/* the head of the list of all windows, shown or not (Inside Macintosh: Macintosh Toolbox Essentials, Window Manager, "The Window
+	   Record"), which FrontWindow is not when the frontmost window is still hidden */
+	const char *m = carbon(env, "LMGetWindowList", "GetWindowList", a, &front);
 
 	if (m != NULL)
 		return m;

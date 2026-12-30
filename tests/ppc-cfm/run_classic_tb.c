@@ -732,7 +732,8 @@ static void scenario_windows(void)
 		inval += strcmp(calls[i].name, "_HIWindowPaintOne") == 0 || strcmp(calls[i].name, "_HIWindowPaintBehind") == 0;
 		gworlds += strcmp(calls[i].name, "NewGWorld") == 0;
 	}
-	CHECK("LMGetWindowList is the front window, and WindowList in the window holds it", res(0) == 0x50000000u && classic_get32(lowmem + 0x9D6) == 0x50000000u);
+	CHECK("LMGetWindowList is the head of the window list, hidden or not, and WindowList in low memory holds it",
+		res(0) == 0x50000030u && classic_get32(lowmem + 0x9D6) == 0x50000030u);
 	CHECK("CalcVis and CalcVisBehind are HIToolbox's low-level routines", set_vis == 2);
 	CHECK("PaintOne and PaintBehind are HIToolbox's low-level routines", inval == 2);
 	CHECK("GetWMgrPort makes the port once (a graphics world), stores it through the pointer and in WMgrPort", gworlds == 1 && u32(0) == 0x60000000u

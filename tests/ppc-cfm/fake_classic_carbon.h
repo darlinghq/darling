@@ -156,6 +156,8 @@ static int g_carbon(void *ctx, const char *name, const uint32_t a[8], uint32_t *
 		wr32(a[1], a[0] == 0x73797376u ? 0x0904u : 0x00000028u);
 	} else if (strcmp(name, "FrontWindow") == 0) {
 		*r3 = 0x50000000u;
+	} else if (strcmp(name, "GetWindowList") == 0) {
+		*r3 = 0x50000030u;  /* a hidden window before the front one */
 	} else if (strcmp(name, "GetNextWindow") == 0) {
 		*r3 = a[0] == 0x50000000u ? 0x50000010u : a[0] == 0x50000010u ? 0x50000020u : 0;
 	} else if (strcmp(name, "IsWindowVisible") == 0) {
