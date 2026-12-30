@@ -13,6 +13,31 @@ extension UIImage {
     }
 }
 
+// What an image literal makes.
+public typealias _ImageLiteralType = UIImage
+
+extension UIImage: _ExpressibleByImageLiteral {
+    private convenience init!(failableImageLiteral name: String) {
+        self.init(named: name)
+    }
+
+    @nonobjc public required convenience init(imageLiteralResourceName name: String) {
+        // GUESS: returns an empty image when the named asset is absent, avoiding a trap on missing literals.
+        if UIImage(named: name) != nil {
+            self.init(failableImageLiteral: name)
+        } else {
+            self.init()
+        }
+    }
+}
+
+extension UIColor {
+    public convenience init(resource: ColorResource) {
+        // Matches NSColor(resource:) and UIImage(resource:): a missing resource traps.
+        self.init(named: resource.name, in: resource.bundle, compatibleWith: nil)!
+    }
+}
+
 // What a color literal makes.
 public typealias _ColorLiteralType = UIColor
 
