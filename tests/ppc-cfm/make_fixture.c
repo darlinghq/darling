@@ -19,6 +19,7 @@
 #include "fixture_fileold.h"
 #include "fixture_vbl.h"
 #include "fixture_volsize.h"
+#include "fixture_odoc.h"
 #include "fixture_mace.h"
 #include "fixture_mbar.h"
 #include "fixture_sane68k.h"
@@ -133,6 +134,8 @@ int main(int argc, char **argv)
 		len = fx_vbl(b, 0);
 	else if (strcmp(argv[1], "vbl-rd") == 0)
 		len = fx_vbl(b, 1);
+	else if (strcmp(argv[1], "odoc") == 0)
+		len = fx_odoc(b);
 	else if (strcmp(argv[1], "auxwin") == 0)
 		len = fx_auxwin(b);
 	else if (strcmp(argv[1], "cdef") == 0)
