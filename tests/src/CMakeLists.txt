@@ -321,6 +321,8 @@ darling_guest_test(carbon_param_text ARCHS i386 LIBRARIES Carbon)
 # HIToolbox: the default button of a dialog, outlined for a classic program and in the default look for another
 darling_guest_test(carbon_dialog_default_button DISPLAY ARCHS i386 LIBRARIES Carbon)
 
+# OpenGL: a surface that one context rendered into, taken as a texture by a context of another device
+darling_guest_test(cgl_iosurface_other_device DISPLAY LIBRARIES AppKit OpenGL IOSurface)
 # HIToolbox: a window that changes size keeps what was drawn in it
 darling_guest_test(carbon_window_resize DISPLAY ARCHS i386 LIBRARIES Carbon)
 # HIToolbox: the content of a window that is shown is painted without any drawing of the program
