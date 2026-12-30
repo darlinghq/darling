@@ -18,6 +18,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 #include <CoreAudio/AudioHardware.h>
+#include "AudioHardwareListenerRegistry.h"
 #include "AudioHardwareImpl.h"
 #include "pulse/AudioHardwareImplPA.h"
 #include "pulse/AudioHardwareImplPAOutput.h"
@@ -740,4 +741,86 @@ OSStatus AudioDeviceDuck(AudioDeviceID inDevice, Float32 inDuckedLevel,
 
 	// System-wide output ducking across processes is not implemented.
 	return kAudioHardwareUnsupportedOperationError;
+}
+
+namespace {
+
+struct LegacyDeviceListenerKey {
+	AudioDeviceID device;
+	UInt32 channel;
+	Boolean isInput;
+	AudioDevicePropertyID prop;
+	AudioDevicePropertyListenerProc proc;
+	bool operator==(const LegacyDeviceListenerKey& o) const {
+		return device == o.device && channel == o.channel && isInput == o.isInput && prop == o.prop && proc == o.proc;
+	}
+};
+
+struct LegacyDeviceListenerEntry {
+	LegacyDeviceListenerKey key;
+	void* clientData;
+};
+
+std::mutex gLegacyDeviceListenerMutex;
+std::vector<LegacyDeviceListenerEntry*> gLegacyDeviceListeners;
+
+// Every change of the property is asked for; the bridge keeps the ones of the listener's section and channel.
+AudioObjectPropertyAddress legacyDeviceListenerAddress(AudioDevicePropertyID prop)
+{
+	return { prop, kAudioObjectPropertyScopeWildcard, kAudioObjectPropertyElementWildcard };
+}
+
+OSStatus legacyDevicePropertyBridge(AudioObjectID inObjectID, UInt32 inNumberAddresses,
+		const AudioObjectPropertyAddress* inAddresses, void* inClientData)
+{
+	// The record is never freed, so a delivery under way while it is removed can still read it.
+	const LegacyDeviceListenerEntry* entry = static_cast<const LegacyDeviceListenerEntry*>(inClientData);
+	for (UInt32 i = 0; i < inNumberAddresses; i++) {
+		const AudioObjectPropertyAddress& address = inAddresses[i];
+		if (!AudioHardwareListenerRegistry::legacyListenerWants(entry->key.channel, entry->key.isInput,
+				address.mScope, address.mElement))
+			continue;
+		entry->key.proc(inObjectID, entry->key.channel, entry->key.isInput, address.mSelector, entry->clientData);
+	}
+	return noErr;
+}
+
+} // namespace
+
+OSStatus AudioDeviceAddPropertyListener(AudioDeviceID inDevice, UInt32 inChannel, Boolean isInput,
+		AudioDevicePropertyID inPropertyID, AudioDevicePropertyListenerProc inProc, void* inClientData)
+{
+	if (!inProc)
+		return kAudioHardwareIllegalOperationError;
+	if (!GetObject(inDevice))
+		return kAudioHardwareBadDeviceError;
+
+	const AudioObjectPropertyAddress addr = legacyDeviceListenerAddress(inPropertyID);
+	auto entry = std::make_unique<LegacyDeviceListenerEntry>(
+		LegacyDeviceListenerEntry{ { inDevice, inChannel, isInput, inPropertyID, inProc }, inClientData });
+
+	std::lock_guard<std::mutex> lock(gLegacyDeviceListenerMutex);
+	OSStatus err = AudioObjectAddPropertyListener(inDevice, &addr, legacyDevicePropertyBridge, entry.get());
+	if (err == noErr)
+		gLegacyDeviceListeners.push_back(entry.release());
+	return err;
+}
+
+OSStatus AudioDeviceRemovePropertyListener(AudioDeviceID inDevice, UInt32 inChannel, Boolean isInput,
+		AudioDevicePropertyID inPropertyID, AudioDevicePropertyListenerProc inProc)
+{
+	if (!inProc)
+		return kAudioHardwareIllegalOperationError;
+	const LegacyDeviceListenerKey key{inDevice, inChannel, isInput, inPropertyID, inProc};
+
+	std::lock_guard<std::mutex> lock(gLegacyDeviceListenerMutex);
+	for (auto it = gLegacyDeviceListeners.begin(); it != gLegacyDeviceListeners.end(); ++it) {
+		if (!((*it)->key == key))
+			continue;
+		LegacyDeviceListenerEntry* entry = *it;
+		gLegacyDeviceListeners.erase(it);
+		const AudioObjectPropertyAddress addr = legacyDeviceListenerAddress(inPropertyID);
+		return AudioObjectRemovePropertyListener(inDevice, &addr, legacyDevicePropertyBridge, entry);
+	}
+	return noErr;
 }
