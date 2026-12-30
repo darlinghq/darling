@@ -6754,3 +6754,8 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND TARGET swiftAppIntents AND 
 		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
 	endforeach()
 endif()
+
+# CoreMotion CLClientGetDistanceCoordinates
+if (TARGET CoreMotion AND TARGET CoreLocation)
+	darling_guest_test(coremotion_distance ARC ARCHS x86_64 arm64 LIBRARIES CoreMotion CoreLocation)
+endif()
