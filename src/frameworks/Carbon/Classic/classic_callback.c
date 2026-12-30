@@ -70,20 +70,49 @@ static const uint32_t *record_args(const struct classic_cb_slot *slot, uint32_t 
 	return mapped;
 }
 
+/* The message of an update or activate event is the window (Inside Macintosh: Macintosh Toolbox Essentials, "The Event Record"), so a filter
+   function gets it as the program's storage. The blocks of 16 bytes that a routine can change are the event records of the filter functions
+   (ModalFilterProcPtr). Darling's own record names Darling's window again after the call. */
+static void event_messages(const struct classic_cb_slot *slot, const struct classic_cb_buf *bufs, unsigned nbufs, void *(*map)(const void *))
+{
+	enum { EVENT_SIZE = 16, UPDATE_EVT = 6, ACTIVATE_EVT = 8 };
+	unsigned i;
+
+	for (i = 0; i < nbufs; i++) {
+		uint8_t *event = bufs[i].host;
+		uint32_t message;
+		void *window;
+
+		if (bufs[i].size != EVENT_SIZE || bufs[i].read_only || event == NULL
+				|| (classic_get16(event) != UPDATE_EVT && classic_get16(event) != ACTIVATE_EVT) || (message = classic_get32(event + 2)) == 0)
+			continue;
+		window = map(cg_host(&slot->env, message));
+		if (window != NULL)
+			classic_put32(event + 2, cg_guest(&slot->env, window));
+	}
+}
+
+static void *storage_of_window(const void *window) { return classic_alias_storage(window); }
+static void *window_of_storage(const void *storage) { return classic_alias_window(storage); }
+
 uint32_t classic_cb_invoke(const struct classic_cb_slot *slot, uint32_t proc_info, const uint32_t *args, const struct classic_cb_buf *bufs,
 	unsigned nbufs)
 {
 	uint32_t result = 0, mapped[MAX_ARGS];
 	const char *why = "the run of the program has ended";
 
-	if (classic_alias_count)
+	if (classic_alias_count) {
 		args = record_args(slot, proc_info, args, mapped);
+		event_messages(slot, bufs, nbufs, storage_of_window);
+	}
 
 	/* a thread of Darling's (the Sound Manager's callback thread) comes here unannounced: the gate keeps the run's frame, which call_ctx names, alive */
 	if (classic_callable_enter() != NULL) {
 		why = slot->env.call68k(slot->env.call_ctx, slot->proc, proc_info, args, bufs, nbufs, &result);
 		classic_callable_leave();
 	}
+	if (classic_alias_count)
+		event_messages(slot, bufs, nbufs, window_of_storage);
 	if (why != NULL) {
 		fprintf(stderr, "classic: the 68k routine at 0x%08x called back from the Toolbox did not run: %s\n", (unsigned)slot->proc, why);
 		return 0;
