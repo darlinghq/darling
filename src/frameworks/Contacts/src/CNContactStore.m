@@ -17,6 +17,7 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#import <Contacts/CNChangeHistoryFetchRequest.h>
 #import <Contacts/CNContactStore.h>
 #import <Contacts/CNContactFetchRequest.h>
 #import <Contacts/CNError.h>
@@ -187,7 +188,119 @@ static CNContact *contactWithKeys(CNContact *contact, NSSet *keys, Class cls)
 	return [[[cls alloc] initWithIdentifier:[contact identifier] values:values availableKeys:keys] autorelease];
 }
 
+// The database keeps no history, so every request is answered as macOS answers one without a token or
+// with a token it no longer knows: drop everything, then add what there is.
+@implementation CNChangeHistoryEvent
+- (id)copyWithZone:(NSZone *)zone { return [self retain]; }
+- (void)acceptEventVisitor:(id<CNChangeHistoryEventVisitor>)visitor {}
+@end
+
+@implementation CNChangeHistoryDropEverythingEvent
+- (void)acceptEventVisitor:(id<CNChangeHistoryEventVisitor>)visitor { [visitor visitDropEverythingEvent:self]; }
+@end
+
+@implementation CNChangeHistoryAddContactEvent
+
+@synthesize contact = _contact;
+
+- (instancetype)initWithContact:(CNContact *)contact
+{
+	if ((self = [super init]))
+		_contact = [contact retain];
+	return self;
+}
+
+- (void)dealloc
+{
+	[_contact release];
+	[super dealloc];
+}
+
+- (NSString *)containerIdentifier { return [[CNContactDatabase container] identifier]; }
+- (void)acceptEventVisitor:(id<CNChangeHistoryEventVisitor>)visitor { [visitor visitAddContactEvent:self]; }
+
+@end
+
+@implementation CNChangeHistoryAddGroupEvent
+
+@synthesize group = _group;
+
+- (instancetype)initWithGroup:(CNGroup *)group
+{
+	if ((self = [super init]))
+		_group = [group retain];
+	return self;
+}
+
+- (void)dealloc
+{
+	[_group release];
+	[super dealloc];
+}
+
+- (NSString *)containerIdentifier { return [[CNContactDatabase container] identifier]; }
+
+- (void)acceptEventVisitor:(id<CNChangeHistoryEventVisitor>)visitor
+{
+	if ([visitor respondsToSelector:@selector(visitAddGroupEvent:)])
+		[visitor visitAddGroupEvent:self];
+}
+
+@end
+
+@implementation CNFetchResult
+
+@synthesize value = _value;
+@synthesize currentHistoryToken = _currentHistoryToken;
+
+- (instancetype)initWithValue:(id)value token:(NSData *)token
+{
+	if ((self = [super init]))
+	{
+		_value = [value retain];
+		_currentHistoryToken = [token copy];
+	}
+	return self;
+}
+
+- (void)dealloc
+{
+	[_value release];
+	[_currentHistoryToken release];
+	[super dealloc];
+}
+
+@end
+
 @implementation CNContactStore
+
+- (NSData *)currentHistoryToken
+{
+	return [@"Darling" dataUsingEncoding:NSUTF8StringEncoding];
+}
+
+- (CNFetchResult *)enumeratorForChangeHistoryFetchRequest:(CNChangeHistoryFetchRequest *)request error:(NSError **)error
+{
+	if (request == nil)
+	{
+		failed(error, CNErrorCodeChangeHistoryInvalidFetchRequest, nil);
+		return nil;
+	}
+	NSArray *contacts = [self _contactsMatchingPredicate:nil keys:[request additionalContactKeyDescriptors]
+		order:CNContactSortOrderNone mutableObjects:[request mutableObjects] error:error];
+	if (contacts == nil)
+		return nil;
+	NSMutableArray *events = [NSMutableArray array];
+	[events addObject:[[[CNChangeHistoryDropEverythingEvent alloc] init] autorelease]];
+	for (CNContact *contact in contacts)
+		[events addObject:[[[CNChangeHistoryAddContactEvent alloc] initWithContact:contact] autorelease]];
+	if ([request includeGroupChanges])
+	{
+		for (CNGroup *group in [self groupsMatchingPredicate:nil error:NULL])
+			[events addObject:[[[CNChangeHistoryAddGroupEvent alloc] initWithGroup:group] autorelease]];
+	}
+	return [[[CNFetchResult alloc] initWithValue:[events objectEnumerator] token:[self currentHistoryToken]] autorelease];
+}
 
 + (void)initialize
 {
