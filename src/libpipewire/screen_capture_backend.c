@@ -241,27 +241,41 @@ static int64_t rectangle_overlap(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
 	return (right - left) * (bottom - top);
 }
 
-/* Returns the stream whose announced rectangle best covers the requested one.
- * A zero-sized request means "any monitor"; a request outside all announced
- * rectangles falls back to the first monitor. */
+/* Returns the stream of the requested rectangle, or count when there is none.
+ * A zero-sized request means "any monitor". With only_display, or when no
+ * stream has a position, the best covering stream is used, else the first one.
+ * Otherwise the portal must place a stream on the rectangle: it covers most of it or, with no size told, starts where it
+ * does. */
 static uint32_t select_stream(const struct darling_screencast_stream* streams, uint32_t count,
-	int32_t x, int32_t y, uint32_t width, uint32_t height)
+	int32_t x, int32_t y, uint32_t width, uint32_t height, int only_display)
 {
-	uint32_t best = 0, i;
-	int64_t best_score = 0;
+	uint32_t best, i;
+	int64_t best_score;
 
 	if (!streams || count == 0)
 		return 0;
-	if (count == 1 || (!width && !height))
+	if (!width && !height)
 		return 0;
+
+	for (i = 0; i < count && !streams[i].has_position; i++)
+		;
+	if (i == count)
+		only_display = 1;
+	best = only_display ? 0 : count;
+	best_score = only_display ? 0 : (int64_t) width * height / 2;
 
 	for (i = 0; i < count; i++)
 	{
 		int32_t sw = streams[i].width > 0 ? streams[i].width : 0;
 		int32_t sh = streams[i].height > 0 ? streams[i].height : 0;
-		int64_t score = rectangle_overlap(x, y, (int32_t) width, (int32_t) height,
-			streams[i].x, streams[i].y, sw, sh);
+		int64_t score;
 
+		if (!only_display && !streams[i].has_position)
+			continue;
+		if (!only_display && (!sw || !sh) && streams[i].x == x && streams[i].y == y)
+			return i;
+		score = rectangle_overlap(x, y, (int32_t) width, (int32_t) height,
+			streams[i].x, streams[i].y, sw, sh);
 		if (score > best_score)
 		{
 			best_score = score;
@@ -381,8 +395,8 @@ static void* pump(void* argument)
 	return NULL;
 }
 
-int darling_screen_capture_open(int32_t x, int32_t y, uint32_t width, uint32_t height,
-	int show_cursor, int allow_hdr, const struct darling_screen_capture_callbacks* callbacks,
+int darling_screen_capture_open_display(int32_t x, int32_t y, uint32_t width, uint32_t height,
+	int only_display, int show_cursor, int allow_hdr, const struct darling_screen_capture_callbacks* callbacks,
 	void* user_data, struct darling_screen_capture_stream** out)
 {
 	struct darling_screen_capture_stream* capture;
@@ -406,21 +420,20 @@ int darling_screen_capture_open(int32_t x, int32_t y, uint32_t width, uint32_t h
 		return result;
 	}
 	index = select_stream(portal_sessions[show_cursor ? 1 : 0].streams,
-		portal_sessions[show_cursor ? 1 : 0].count, x, y, width, height);
+		portal_sessions[show_cursor ? 1 : 0].count, x, y, width, height, only_display);
+	count = portal_sessions[show_cursor ? 1 : 0].count;
+	if (index >= count)
+	{
+		pthread_mutex_unlock(&portal_mutex);
+		return -ENODATA;
+	}
 	stream = &portal_sessions[show_cursor ? 1 : 0].streams[index];
 	node_id = stream->node_id;
-	count = portal_sessions[show_cursor ? 1 : 0].count;
 	fd = darling_screencast_session_take_fd(portal_sessions[show_cursor ? 1 : 0].session);
 	pthread_mutex_unlock(&portal_mutex);
 
 	if (fd < 0)
 		return -EIO;
-	if (index >= count)
-	{
-		close(fd);
-		return -ENODATA;
-	}
-
 	capture = calloc(1, sizeof(*capture));
 	if (!capture)
 	{
@@ -470,6 +483,14 @@ int darling_screen_capture_open(int32_t x, int32_t y, uint32_t width, uint32_t h
 	}
 	*out = capture;
 	return 0;
+}
+
+int darling_screen_capture_open(int32_t x, int32_t y, uint32_t width, uint32_t height,
+	int show_cursor, int allow_hdr, const struct darling_screen_capture_callbacks* callbacks,
+	void* user_data, struct darling_screen_capture_stream** out)
+{
+	return darling_screen_capture_open_display(x, y, width, height, 1, show_cursor, allow_hdr,
+		callbacks, user_data, out);
 }
 
 int darling_screen_capture_start(struct darling_screen_capture_stream* stream, int active)
