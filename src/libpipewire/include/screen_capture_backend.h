@@ -72,6 +72,11 @@ int darling_screen_capture_open(int32_t x, int32_t y, uint32_t width, uint32_t h
 	int show_cursor, int allow_hdr,
 	const struct darling_screen_capture_callbacks* callbacks,
 	void* user_data, struct darling_screen_capture_stream** out);
+/* What the portal told about the place of the stream's picture, in the compositor's logical units: it may be more than
+ * the display that was asked for. Returns non-zero when it told the position, else x and y are 0. A size that it did not
+ * tell is 0. */
+int darling_screen_capture_place(const struct darling_screen_capture_stream* stream, int32_t* x, int32_t* y,
+	uint32_t* width, uint32_t* height);
 int darling_screen_capture_start(struct darling_screen_capture_stream* stream, int active);
 int darling_screen_capture_wait(struct darling_screen_capture_stream* stream, int timeout_ms);
 struct darling_pw_stream* darling_screen_capture_pipe(struct darling_screen_capture_stream* stream);
