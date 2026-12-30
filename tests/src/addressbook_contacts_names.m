@@ -4,7 +4,9 @@
 // Prints PASS, or the failures with a non-zero exit status.
 #import <Foundation/Foundation.h>
 #include <dlfcn.h>
+#include <objc/message.h>
 #include <objc/runtime.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
@@ -180,10 +182,117 @@ static void checkBlocks(void)
 	CHECK(isEntry && !(*isEntry)(@"no entry") && readOnly && !(*readOnly)(nil) && editable && (*editable)(nil));
 }
 
+struct RepoRaceGate {
+	Class cls;
+	pthread_mutex_t lock;
+	pthread_cond_t cond;
+	int ready;
+	int go;
+};
+
+static void *sharedRepoThread(void *arg)
+{
+	struct RepoRaceGate *gate = (struct RepoRaceGate *)arg;
+	pthread_mutex_lock(&gate->lock);
+	gate->ready++;
+	pthread_cond_broadcast(&gate->cond);
+	while (!gate->go)
+		pthread_cond_wait(&gate->cond, &gate->lock);
+	pthread_mutex_unlock(&gate->lock);
+
+	id res = nil;
+	@autoreleasepool {
+		res = [((id (*)(id, SEL))objc_msgSend)(gate->cls, sel_registerName("sharedRepository")) retain];
+	}
+	return (void *)res;
+}
+
+#ifdef DARLING
+static void *sharedRepoNoPoolThread(void *arg)
+{
+	Class cls = (Class)arg;
+	return (void *)[((id (*)(id, SEL))objc_msgSend)(cls, sel_registerName("sharedRepository")) retain];
+}
+#endif
+
+static void checkAccountRepository(void)
+{
+	Class cls = objc_getClass("ABAccountRepository");
+	CHECK(cls != Nil);
+	if (!cls)
+		return;
+
+	struct RepoRaceGate gate = { cls, PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, 0, 0 };
+	pthread_t threads[4];
+	int created[4] = { 0, 0, 0, 0 };
+	int expected = 0;
+	for (int i = 0; i < 4; i++) {
+		created[i] = (pthread_create(&threads[i], NULL, sharedRepoThread, &gate) == 0);
+		CHECK(created[i]);
+		if (created[i])
+			expected++;
+	}
+
+	pthread_mutex_lock(&gate.lock);
+	while (gate.ready < expected)
+		pthread_cond_wait(&gate.cond, &gate.lock);
+	gate.go = 1;
+	pthread_cond_broadcast(&gate.cond);
+	pthread_mutex_unlock(&gate.lock);
+
+	id results[4] = { nil, nil, nil, nil };
+	for (int i = 0; i < 4; i++) {
+		if (!created[i])
+			continue;
+		void *res = NULL;
+		CHECK(pthread_join(threads[i], &res) == 0);
+		results[i] = (id)res;
+	}
+	pthread_cond_destroy(&gate.cond);
+	pthread_mutex_destroy(&gate.lock);
+
+	id repo = ((id (*)(id, SEL))objc_msgSend)(cls, sel_registerName("sharedRepository"));
+	CHECK(repo != nil && [repo isKindOfClass: cls]);
+	for (int i = 0; i < 4; i++) {
+		if (created[i]) {
+			CHECK(results[i] != nil && results[i] == repo);
+			[results[i] release];
+		}
+	}
+	if (!repo)
+		return;
+
+	CHECK(((id (*)(id, SEL))objc_msgSend)(cls, sel_registerName("sharedRepository")) == repo);
+
+	NSArray *all = ((id (*)(id, SEL))objc_msgSend)(repo, sel_registerName("allAccounts"));
+	NSArray *enabled = ((id (*)(id, SEL))objc_msgSend)(repo, sel_registerName("enabledAccounts"));
+	CHECK([all isKindOfClass: [NSArray class]]);
+	CHECK([enabled isKindOfClass: [NSArray class]]);
+
+#ifdef DARLING
+	CHECK([all count] == 0 && [enabled count] == 0);
+	id unknownInst = ((id (*)(id, SEL))objc_msgSend)(repo, sel_registerName("_darlingUnknownAccountRepoSelector"));
+	CHECK(unknownInst == nil);
+	id unknownCls = ((id (*)(id, SEL))objc_msgSend)(cls, sel_registerName("_darlingUnknownAccountRepoClassSelector"));
+	CHECK(unknownCls == nil);
+
+	pthread_t noPoolThread;
+	if (pthread_create(&noPoolThread, NULL, sharedRepoNoPoolThread, cls) == 0) {
+		void *noPoolRes = NULL;
+		CHECK(pthread_join(noPoolThread, &noPoolRes) == 0);
+		CHECK((id)noPoolRes == repo);
+		[(id)noPoolRes release];
+	} else {
+		CHECK(0);
+	}
+#endif
+}
+
 int main(void)
 {
 	@autoreleasepool {
 		checkClasses();
+		checkAccountRepository();
 		checkLabels();
 		checkFunctions();
 		checkBlocks();
