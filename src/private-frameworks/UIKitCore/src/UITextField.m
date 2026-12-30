@@ -476,14 +476,21 @@ NSString *const UITextFieldDidEndEditingReasonKey = @"UITextFieldEndEditingReaso
 	[_editor drawWithCaret:_editing];
 }
 
+/* An attributed placeholder takes the field's font and the placeholder colour
+ * where it has none of its own, as on macOS 26.7.3 (Mac Catalyst). */
 - (void)drawPlaceholderInRect:(CGRect)rect
 {
-	NSAttributedString *text = _attributedPlaceholder;
-	if (text == nil && _placeholder != nil)
-		text = [[NSAttributedString alloc] initWithString:_placeholder attributes:@{
-			NSFontAttributeName : [self font],
-			NSForegroundColorAttributeName : [UIColor colorWithWhite:0.7 alpha:1] }];
-	CGFloat height = [[self font] lineHeight];
+	NSString *string = [self placeholder];
+	if (string == nil)
+		return;
+	NSDictionary *defaults = @{ NSFontAttributeName : [self font],
+				    NSForegroundColorAttributeName : [UIColor placeholderTextColor] };
+	NSMutableAttributedString *text = [[NSMutableAttributedString alloc] initWithString:string attributes:defaults];
+	[_attributedPlaceholder enumerateAttributesInRange:NSMakeRange(0, [string length]) options:0
+						usingBlock:^(NSDictionary *attributes, NSRange range, BOOL *stop) {
+		[text addAttributes:attributes range:range];
+	}];
+	CGFloat height = [text size].height;
 	[text drawInRect:CGRectMake(rect.origin.x, rect.origin.y + floor((rect.size.height - height) / 2),
 				    rect.size.width, ceil(height))];
 }
