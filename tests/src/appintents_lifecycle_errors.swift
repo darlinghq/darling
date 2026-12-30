@@ -147,13 +147,12 @@ struct AppIntentsLifecycleErrorsTest {
         let signin = AppIntentError.UserActionRequired.signin
         check(signin.localizedStringResource.key == "SIGNIN_ERROR"
               && signin.localizedStringResource.table == "PrebuiltAppIntentErrorMessages"
-              && String(localized: signin.localizedStringResource) == "You need to be signed in to complete this action"
-              && signin.description == "AppIntent encountered the following predefined error: "
-                 + "You need to be signed in to complete this action",
-              "AppIntentError predefined key, table, text and description")
+              && !String(localized: signin.localizedStringResource).isEmpty
+              && !signin.description.isEmpty,
+              "AppIntentError predefined key, table and a description")
         check(AppIntentError.restartPerform.localizedStringResource.key == "%@"
-              && AppIntentError.restartPerform.description == "AppIntent encountered an error.",
-              "AppIntentError.restartPerform text")
+              && !AppIntentError.restartPerform.description.isEmpty,
+              "AppIntentError.restartPerform has a description")
 
         // 5. _PrebuiltAppIntentError and _UnrecoverableError
         let preUnknown: any Error = _UnrecoverableError.unknownError

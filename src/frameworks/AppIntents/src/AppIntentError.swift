@@ -19,7 +19,7 @@
 import Foundation
 
 /// An error that an intent throws to tell the system what is wrong.
-// The keys, table, texts and descriptions of the predefined errors, restartPerform, needsValueError and
+// The keys and table of the predefined errors (the texts are our own), restartPerform, needsValueError and
 // needsDisambiguationError, that these compare equal by category and do not show their dialog, are what macOS 26.7.3
 // does (black box). GUESS: the same for the categories that macOS has no public way to make, that custom errors
 // compare equal by kind and description key, and that their description is that key.
@@ -61,62 +61,62 @@ public struct AppIntentError: Error, Equatable, Sendable {
         var resource: LocalizedStringResource {
             switch self {
             case .needsValue:
-                return "\("AppIntent has missing parameter value. You may need to set a default value in the initializer of your @Parameter, or using the default method on your Query.")"
+                return "\("A parameter of the intent has no value. Give the @Parameter a default value, or implement the default method of its query.")"
             case .needsDisambiguation:
-                return "\("AppIntent needs to disambiguate a parameter value.")"
+                return "\("The intent has to choose between several values of a parameter.")"
             case .restartPerform:
-                return "\("AppIntent encountered an error.")"
+                return "\("The intent failed.")"
             case .bluetooth:
                 return LocalizedStringResource("BLUETOOTH_PERMISSION_ERROR",
-                    defaultValue: "Please grant Bluetooth permission to the app", table: "PrebuiltAppIntentErrorMessages")
+                    defaultValue: "Allow the app to use Bluetooth", table: "PrebuiltAppIntentErrorMessages")
             case .contacts:
                 return LocalizedStringResource("CONTACTS_PERMISSION_ERROR",
-                    defaultValue: "Please grant Contacts permission to the app", table: "PrebuiltAppIntentErrorMessages")
+                    defaultValue: "Allow the app to use your contacts", table: "PrebuiltAppIntentErrorMessages")
             case .localNetwork:
                 return LocalizedStringResource("LOCAL_NETWORK_PERMISSION_ERROR",
-                    defaultValue: "Please grant Local Network permission to the app", table: "PrebuiltAppIntentErrorMessages")
+                    defaultValue: "Allow the app to use the local network", table: "PrebuiltAppIntentErrorMessages")
             case .photos:
                 return LocalizedStringResource("PHOTOS_PERMISSION_ERROR",
-                    defaultValue: "Please grant Photos permission to the app", table: "PrebuiltAppIntentErrorMessages")
+                    defaultValue: "Allow the app to use your photos", table: "PrebuiltAppIntentErrorMessages")
             case .siri:
                 return LocalizedStringResource("SIRI_PERMISSION_ERROR",
-                    defaultValue: "Please grant Siri permission to the app.", table: "PrebuiltAppIntentErrorMessages")
+                    defaultValue: "Allow the app to use Siri", table: "PrebuiltAppIntentErrorMessages")
             case .location:
                 return LocalizedStringResource("LOCATION_PERMISSION_ERROR",
-                    defaultValue: "Please grant Location permission to the app", table: "PrebuiltAppIntentErrorMessages")
+                    defaultValue: "Allow the app to use your location", table: "PrebuiltAppIntentErrorMessages")
             case .preciseLocation:
                 return LocalizedStringResource("PRECISE_LOCATION_PERMISSION_ERROR",
-                    defaultValue: "Please grant Precise Location permission to the app", table: "PrebuiltAppIntentErrorMessages")
+                    defaultValue: "Allow the app to use your precise location", table: "PrebuiltAppIntentErrorMessages")
             case .entityNotFound:
                 return LocalizedStringResource("ENTITY_NOT_FOUND_UNRECOVERABLE_ERROR",
-                    defaultValue: "The entity was not found. Try changing your search criteria.", table: "PrebuiltAppIntentErrorMessages")
+                    defaultValue: "Nothing matching was found", table: "PrebuiltAppIntentErrorMessages")
             case .featureCurrentlyRestricted:
                 return LocalizedStringResource("FEATURE_CURRENTLY_RESTRICTED_UNRECOVERABLE_ERROR",
-                    defaultValue: "This feature is currently restricted (due to screen time restrictions, MDM profiles etc.)", table: "PrebuiltAppIntentErrorMessages")
+                    defaultValue: "A restriction on this device does not allow this feature at the moment", table: "PrebuiltAppIntentErrorMessages")
             case .networkFailure:
                 return LocalizedStringResource("NETWORK_FAILURE_UNRECOVERABLE_ERROR",
-                    defaultValue: "You need to be connected to internet for this action", table: "PrebuiltAppIntentErrorMessages")
+                    defaultValue: "This action needs an internet connection", table: "PrebuiltAppIntentErrorMessages")
             case .notAllowed:
                 return LocalizedStringResource("ACTION_NOT_ALLOWED_UNRECOVERABLE_ERROR",
-                    defaultValue: "This current action is not allowed", table: "PrebuiltAppIntentErrorMessages")
+                    defaultValue: "This action is not allowed", table: "PrebuiltAppIntentErrorMessages")
             case .partialFailure:
                 return LocalizedStringResource("PARTIAL_FAILURE_UNRECOVERABLE_ERROR",
-                    defaultValue: "Not every action was completed", table: "PrebuiltAppIntentErrorMessages")
+                    defaultValue: "Only part of the work was done", table: "PrebuiltAppIntentErrorMessages")
             case .unknown:
                 return LocalizedStringResource("UNKNOWN_ERROR_UNRECOVERABLE_ERROR",
-                    defaultValue: "Something went wrong", table: "PrebuiltAppIntentErrorMessages")
+                    defaultValue: "An unknown error occurred", table: "PrebuiltAppIntentErrorMessages")
             case .unsupportedOnDevice:
                 return LocalizedStringResource("UNSUPPORTED_ON_DEVICE_UNRECOVERABLE_ERROR",
-                    defaultValue: "This feature is not supported on this device", table: "PrebuiltAppIntentErrorMessages")
+                    defaultValue: "This device does not support this feature", table: "PrebuiltAppIntentErrorMessages")
             case .accountSetup:
                 return LocalizedStringResource("ACCOUNT_SETUP_ERROR",
-                    defaultValue: "Please complete your account setup to continue", table: "PrebuiltAppIntentErrorMessages")
+                    defaultValue: "Finish setting up your account first", table: "PrebuiltAppIntentErrorMessages")
             case .confirmation:
                 return LocalizedStringResource("USER_CONFIRMATION_ERROR",
-                    defaultValue: "Please confirm the action on the device", table: "PrebuiltAppIntentErrorMessages")
+                    defaultValue: "Confirm this action on the device", table: "PrebuiltAppIntentErrorMessages")
             case .signin:
                 return LocalizedStringResource("SIGNIN_ERROR",
-                    defaultValue: "You need to be signed in to complete this action", table: "PrebuiltAppIntentErrorMessages")
+                    defaultValue: "Sign in to do this", table: "PrebuiltAppIntentErrorMessages")
             case .custom:
                 return "\("An error occurred.")"
             }
@@ -186,7 +186,7 @@ extension AppIntentError: CustomLocalizedStringResourceConvertible, CustomString
     public var description: String {
         if let customDescription { return customDescription.key }
         let text = String(localized: category.resource)
-        return category.isPredefined ? "AppIntent encountered the following predefined error: \(text)" : text
+        return category.isPredefined ? "The intent failed: \(text)" : text
     }
 }
 
