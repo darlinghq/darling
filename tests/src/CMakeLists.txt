@@ -6034,6 +6034,15 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swift_AppIntents_AppKit)
 	endforeach()
 endif()
 
+# A document printed to a PDF file through a printing session
+darling_guest_test(carbon_print_document ARCHS i386 x86_64 LIBRARIES Carbon)
+
+# Legacy graphics interfaces and their callback ABI.
+darling_guest_test(graphics_carbon_callbacks ARCHS i386 LIBRARIES Carbon ApplicationServices)
+darling_guest_test(graphics_carbon_state ARCHS i386 LIBRARIES Carbon ApplicationServices)
+darling_guest_test(graphics_carbon_legacy ARCHS i386 LIBRARIES Carbon ApplicationServices)
+darling_guest_test(graphics_carbon_font_tables ARCHS i386 x86_64 LIBRARIES ApplicationServices)
+
 if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftDeclaredAgeRange)
 	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
 	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")

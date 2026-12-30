@@ -338,7 +338,30 @@ void CharExtra(Fixed extra)
 	p->chExtra = value < -32768 ? -32768 : value > 32767 ? 32767 : (short) value;
 }
 
-// With fractional widths off (the default; SetFractEnable is not implemented) every glyph is a whole number of pixels wide:
+static UInt8 gFractionalWidths; // the byte as set: LMGetFractEnable reads it back
+static Boolean gScalingDisabled;
+
+UInt8 _QDGetFractEnable(void)
+{
+	return gFractionalWidths;
+}
+
+void _QDSetFractEnable(UInt8 value)
+{
+	gFractionalWidths = value;
+}
+
+void SetFractEnable(Boolean fractEnable)
+{
+	_QDSetFractEnable(fractEnable);
+}
+
+void SetFScaleDisable(Boolean fscaleDisable)
+{
+	gScalingDisabled = fscaleDisable;
+}
+
+// With fractional widths off (the default) every glyph is a whole number of pixels wide:
 // the width of text is the sum of the rounded advances of its characters, and each is drawn that far after the last (Inside
 // Macintosh: Text, "Font Manager", fractional glyph widths). Calls the function with the glyphs of each run and their places
 // from the start of the line; returns the width of the line.
@@ -347,7 +370,7 @@ typedef void (*GlyphRunSink)(CTFontRef font, const CGGlyph *glyphs, const CGPoin
 static int for_glyph_runs(CTLineRef line, GlyphRunSink sink, void *info)
 {
 	CFArrayRef runs = CTLineGetGlyphRuns(line);
-	int pen = 0;
+	double pen = 0;
 	for (CFIndex runIndex = 0; runs && runIndex < CFArrayGetCount(runs); runIndex++) {
 		CTRunRef run = (CTRunRef) CFArrayGetValueAtIndex(runs, runIndex);
 		CFIndex count = CTRunGetGlyphCount(run);
@@ -362,7 +385,7 @@ static int for_glyph_runs(CTLineRef line, GlyphRunSink sink, void *info)
 			CTRunGetAdvances(run, CFRangeMake(0, 0), advances);
 			for (CFIndex i = 0; i < count; i++) {
 				places[i] = CGPointMake(pen, 0);
-				pen += (int) floor(advances[i].width + 0.5);
+				pen += gFractionalWidths ? advances[i].width : floor(advances[i].width + 0.5);
 			}
 			if (sink)
 				sink(font, glyphs, places, count, info);
@@ -371,7 +394,7 @@ static int for_glyph_runs(CTLineRef line, GlyphRunSink sink, void *info)
 		free(places);
 		free(advances);
 	}
-	return pen;
+	return (int) floor(pen + 0.5);
 }
 
 static int glyph_line_width(CTLineRef line)
@@ -907,7 +930,7 @@ static Boolean uses_bitmap_font(const struct QDPort *p, Point numer, Point denom
 {
 	long size = p->txSize > 0 ? p->txSize : 12;
 	struct QDBitmapFont bf;
-	if (numer.v > 0 && denom.v > 0)
+	if (!gScalingDisabled && numer.v > 0 && denom.v > 0)
 		size = size * numer.v / denom.v;
 	if (!QDBitmapFontOpen(p->txFont, coordinate(size), p->txFace, &bf))
 		return false;

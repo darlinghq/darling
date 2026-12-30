@@ -26,11 +26,6 @@ void StdRgn(SInt8 verb, RgnHandle rgn);
 // signed short, so what is recorded beyond 32767 bytes is dropped).
 enum { kPolyHeader = 10, kPolyMaxSize = 32767, kPolyPointSize = 4 };
 
-struct QDPolyRecording {
-	PolyHandle poly;   // the handle that OpenPoly returned
-	int count;         // the points recorded so far
-};
-
 enum { kVerbFrame = 0, kVerbPaint = 1, kVerbErase = 2, kVerbInvert = 3, kVerbFill = 4 };
 
 static int pointCount(PolyHandle poly)
@@ -61,37 +56,35 @@ static void computeBounds(PolyHandle poly)
 
 void QDPolyDefDispose(struct QDPort *port)
 {
-	if (port->polyDef) {
-		if (port->polyDef->poly)
-			DisposeHandle((Handle) port->polyDef->poly);
-		free(port->polyDef);
-	}
-	port->polyDef = NULL;
+	if (port->polySave)
+		DisposeHandle(port->polySave);
+	port->polySave = NULL;
 }
 
-static Boolean appendPoint(struct QDPolyRecording *rec, Point pt)
+static Boolean appendPoint(PolyHandle poly, Point pt)
 {
-	long size = (*rec->poly)->polySize;
-	if (size + kPolyPointSize > kPolyMaxSize)
+	long size = (*poly)->polySize;
+	if (size < kPolyHeader || size + kPolyPointSize > kPolyMaxSize)
 		return false;
-	SetHandleSize((Handle) rec->poly, size + kPolyPointSize);
+	SetHandleSize((Handle) poly, size + kPolyPointSize);
 	if (MemError() != noErr)
 		return false;
-	(*rec->poly)->polyPoints[rec->count++] = pt;
-	(*rec->poly)->polySize = (short) (size + kPolyPointSize);
+	(*poly)->polyPoints[(size - kPolyHeader) / kPolyPointSize] = pt;
+	(*poly)->polySize = (short) (size + kPolyPointSize);
 	return true;
 }
 
 // A line that the pen draws while the polygon is open: the first one starts the polygon at the pen's old location,
-// every one adds its end point. Moving the pen without drawing adds nothing, so the polygon continues from the
-// last end point whatever the pen did in between (observed on Mac OS X 10.14.4, tier 2: a MoveTo between two lines
-// leaves the polygon one connected path). Test: tests/src/qd_polygons.c (polygon_moveto_is_not_recorded)
+// every one adds its end point. Moving the pen without drawing adds nothing.
+// QUIRK: the polygon continues from the last end point whatever the pen did in between: a MoveTo between two lines
+// leaves the polygon one connected path. Observed on Mac OS X 10.14.4 (i386, tier 2).
+// Test: tests/src/qd_polygons.c (polygon_moveto_is_not_recorded)
 void QDPolyDefLine(struct QDPort *port, Point from, Point to)
 {
-	struct QDPolyRecording *rec = port->polyDef;
-	if (rec->count == 0 && !appendPoint(rec, from))
+	PolyHandle poly = (PolyHandle) port->polySave;
+	if (pointCount(poly) == 0 && !appendPoint(poly, from))
 		return;
-	if (!appendPoint(rec, to))
+	if (!appendPoint(poly, to))
 		gQDError = cNoMemErr;
 }
 
@@ -103,23 +96,17 @@ PolyHandle OpenPoly(void)
 	if (!p)
 		return NULL;
 	QDPolyDefDispose(p);
-	struct QDPolyRecording *rec = calloc(1, sizeof(*rec));
-	if (!rec) {
-		gQDError = cNoMemErr;
-		return NULL;
-	}
 	// the program reads the polygon's handle (polySize, polyBBox, polyPoints): it is made where the program can reach it
-	rec->poly = (PolyHandle) _RecordNewMMHandle(kPolyHeader);
-	if (!rec->poly) {
-		free(rec);
+	PolyHandle poly = (PolyHandle) _RecordNewMMHandle(kPolyHeader);
+	if (!poly) {
 		gQDError = cNoMemErr;
 		return NULL;
 	}
-	(*rec->poly)->polySize = kPolyHeader;
-	p->polyDef = rec;
+	(*poly)->polySize = kPolyHeader;
+	p->polySave = (Handle) poly;
 	HidePen();
 	gQDError = noErr;
-	return rec->poly;
+	return poly;
 }
 
 // Ends the definition and works out the bounding rectangle, which holds the smallest and largest coordinates of the
@@ -127,14 +114,22 @@ PolyHandle OpenPoly(void)
 void ClosePoly(void)
 {
 	struct QDPort *p = QDPortCurrent();
-	if (!p || !p->polyDef)
+	if (!p || !p->polySave)
 		return;
-	PolyHandle poly = p->polyDef->poly;
-	free(p->polyDef);
-	p->polyDef = NULL;
+	PolyHandle poly = (PolyHandle) p->polySave;
+	p->polySave = NULL;
 	computeBounds(poly);
-	SetHandleSize((Handle) poly, (*poly)->polySize);
 	ShowPen();
+}
+
+Handle SwapPortPolySaveHandle(CGrafPtr port, Handle inPolySaveHdl)
+{
+	struct QDPort *p = PORT_FROM(port);
+	if (!p || !QDPortIsLive(p))
+		return NULL;
+	Handle previous = p->polySave;
+	p->polySave = inPolySaveHdl;
+	return previous;
 }
 
 void KillPoly(PolyHandle poly)
@@ -198,7 +193,7 @@ void StdPoly(GrafVerb verb, PolyHandle poly)
 	if (!p || n <= 0)
 		return;
 	const Point *pts = (*poly)->polyPoints;
-	if (p->rgnDef) {
+	if (p->rgnSave) {
 		if (verb == kVerbFrame) {
 			QDRgnDefPolygon(p, pts, n);
 			p->penLoc.h = pts[n - 1].h;
