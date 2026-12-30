@@ -6375,3 +6375,16 @@ endforeach()
 
 # VideoToolbox: VTPixelTransferSession
 darling_guest_test(videotoolbox_pixel_transfer LIBRARIES VideoToolbox CoreMedia CoreVideo CoreFoundation)
+
+# CoreMIDI within one process, and the C AudioSession interface
+darling_guest_test(coremidi_virtual LIBRARIES CoreMIDI CoreFoundation)
+darling_guest_test(audiosession LIBRARIES AudioToolbox CoreFoundation)
+# GLKView under Mac Catalyst
+if (TARGET GLKit_iOSSupport)
+	darling_guest_test(glkview_catalyst DISPLAY ARC ARCHS x86_64 LIBRARIES GLKit_iOSSupport UIKitCore OpenGLES CoreGraphics)
+	if (TARGET glkview_catalyst_x86_64)
+		target_include_directories(glkview_catalyst_x86_64 BEFORE PRIVATE
+			"${CMAKE_SOURCE_DIR}/src/frameworks/UIKit/include"
+			"${CMAKE_SOURCE_DIR}/src/frameworks/OpenGLES/include")
+	endif()
+endif()
