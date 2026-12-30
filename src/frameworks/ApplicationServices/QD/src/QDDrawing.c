@@ -68,7 +68,6 @@ void QDPortInitState(struct QDPort *port)
 	port->textFlags = 0;
 	port->textFlagsOverride = false;
 	port->clipRgn = NULL;
-	port->clipIsRect = false;
 	port->globalOrigin.h = port->globalOrigin.v = 0;
 	port->fracHPen = (short) 0x8000; // observed: one half
 	port->opColor = kRGBBlack;
@@ -412,6 +411,20 @@ static RGBColor load(struct QDPort *p, const uint8_t *a, int shift)
 	return c;
 }
 
+// The rectangle a region is when it is one (a NULL region is the whole plane), for the fills that can go by rows. It is
+// read from the region at each use: clipRgn of a port is a field that a program may change through its handle (Imaging With QuickDraw, "GrafPort").
+static Boolean region_as_rect(RgnHandle rgn, Rect *out)
+{
+	if (rgn == NULL) {
+		SetRect(out, -32767, -32767, 32767, 32767);
+		return true;
+	}
+	if (*rgn == NULL || (*rgn)->rgnSize != 10)
+		return false;
+	*out = (*rgn)->rgnBBox;
+	return true;
+}
+
 RGBColor QDReadPixMapColor(const PixMap *pixMap, unsigned x, unsigned y)
 {
 	struct QDPort view = {0};
@@ -445,10 +458,9 @@ static Boolean clipped_in(struct QDPort *p, int x, int y)
 		if (!PtInRgn(v, p->visRgn))
 			return false;
 	}
-	if (p->clipRgn == NULL)
-		return true;
-	if (p->clipIsRect)
-		return x >= p->clipRect.left && x < p->clipRect.right && y >= p->clipRect.top && y < p->clipRect.bottom;
+	Rect clip;
+	if (region_as_rect(p->clipRgn, &clip))
+		return x >= clip.left && x < clip.right && y >= clip.top && y < clip.bottom;
 	Point pt = {(short) y, (short) x};
 	return PtInRgn(pt, p->clipRgn);
 }
@@ -550,19 +562,6 @@ static void pattern_pixel(struct QDPort *p, int x, int y, const QDPattern *pat, 
 // A source transfer mode given to PenMode draws as the pattern mode of the same operation.
 #define PENMODE(p) ((p)->penMode < kPatCopy ? ((p)->penMode & 7) + kPatCopy : (p)->penMode)
 
-// The rectangle a region is when it is one (a NULL region is the whole plane), for the fills that can go by rows.
-static Boolean region_as_rect(RgnHandle rgn, Rect *out)
-{
-	if (rgn == NULL) {
-		SetRect(out, -32767, -32767, 32767, 32767);
-		return true;
-	}
-	if (*rgn == NULL || (*rgn)->rgnSize != 10)
-		return false;
-	*out = (*rgn)->rgnBBox;
-	return true;
-}
-
 // A fill with a solid pattern (every row all ones or all zeros) that copies the pattern, in a port whose pixels are whole bytes and whose
 // visible and clip regions are rectangles: the pixel value is worked out once and written along each row. The same pixels as the
 // per-pixel path below gives (that path is also the one for patterns, other modes, pixel patterns and regions of several rectangles).
@@ -580,11 +579,7 @@ static Boolean fill_solid_rows(struct QDPort *p, const Rect *area, const QDPatte
 		return false;
 	if (!region_as_rect(p->visRgn, &vis))
 		return false;
-	if (p->clipRgn == NULL)
-		SetRect(&clip, -32767, -32767, 32767, 32767);
-	else if (p->clipIsRect)
-		clip = p->clipRect;
-	else if (!region_as_rect(p->clipRgn, &clip))
+	if (!region_as_rect(p->clipRgn, &clip))
 		return false;
 	if (!SectRect(area, &vis, &part) || !SectRect(&part, &clip, &part))
 		return true; // nothing of the fill is visible
@@ -899,8 +894,6 @@ void ClipRect(const Rect *r)
 	if (p->clipRgn == NULL)
 		p->clipRgn = NewRgn();
 	RectRgn(p->clipRgn, r);
-	p->clipIsRect = true;
-	p->clipRect = *r;
 }
 
 void QDPortSetClip(struct QDPort *p, RgnHandle rgn)
@@ -908,13 +901,6 @@ void QDPortSetClip(struct QDPort *p, RgnHandle rgn)
 	if (p->clipRgn == NULL)
 		p->clipRgn = NewRgn();
 	CopyRgn(rgn, p->clipRgn);
-	Rect b;
-	GetRegionBounds(rgn, &b);
-	RgnHandle probe = NewRgn();
-	RectRgn(probe, &b);
-	p->clipIsRect = EqualRgn(probe, rgn);
-	DisposeRgn(probe);
-	p->clipRect = b;
 }
 
 void SetClip(RgnHandle rgn)
@@ -1274,13 +1260,9 @@ void QDPortPlotArea(struct QDPort *p, int left, int top, int width, int height, 
 		if (!regions[i])
 			continue;
 		Rect r;
-		if (i == 1 && p->clipIsRect)
-			r = p->clipRect;
-		else {
-			GetRegionBounds(regions[i], &r);
-			if (!IsRegionRectangular(regions[i]))
-				shaped[i] = regions[i];
-		}
+		GetRegionBounds(regions[i], &r);
+		if (!IsRegionRectangular(regions[i]))
+			shaped[i] = regions[i];
 		if (r.left > x0) x0 = r.left;
 		if (r.right < x1) x1 = r.right;
 		if (r.top > y0) y0 = r.top;
@@ -1665,9 +1647,7 @@ static Boolean copy_rows(struct QDPort *s, struct QDPort *d, const Rect *dstRect
 	for (int i = 0; i < 3; i++) {
 		if (!regions[i])
 			continue;
-		if (i == 2 && d->clipIsRect)
-			narrow(&r, &d->clipRect);
-		else if (IsRegionRectangular(regions[i]))
+		if (IsRegionRectangular(regions[i]))
 			narrow(&r, GetRegionBounds(regions[i], &bounds));
 		else
 			return false;
@@ -2048,10 +2028,11 @@ static void copy_pixels(const BitMap *srcBits, const BitMap *dstBits, const Rect
 		memset(in + x0, 1, (size_t) (x1 - x0));
 		if (useClip && d->visRgn && !QDRegionMaskRow(d->visRgn, dy, dstRect->left + x0, x1 - x0, in + x0)) continue;
 		if (useClip && d->clipRgn) {
-			if (d->clipIsRect) {
-				if (dy < d->clipRect.top || dy >= d->clipRect.bottom) continue;
-				if (x0 < d->clipRect.left - dstRect->left) x0 = d->clipRect.left - dstRect->left;
-				if (x1 > d->clipRect.right - dstRect->left) x1 = d->clipRect.right - dstRect->left;
+			Rect clip;
+			if (region_as_rect(d->clipRgn, &clip)) {
+				if (dy < clip.top || dy >= clip.bottom) continue;
+				if (x0 < clip.left - dstRect->left) x0 = clip.left - dstRect->left;
+				if (x1 > clip.right - dstRect->left) x1 = clip.right - dstRect->left;
 				if (x0 >= x1) continue;
 			} else if (!QDRegionMaskRow(d->clipRgn, dy, dstRect->left + x0, x1 - x0, in + x0))
 				continue;

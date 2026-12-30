@@ -205,6 +205,11 @@ static void test_words(void)
 		cfm_thunk_words(vectors[i], w);
 		hand_words(vectors[i], h);
 		CHECK("cfm_thunk_words equals the hand encoding", memcmp(w, h, sizeof w) == 0);
+		/* through an entry of the launcher's: the vector in r12 as before, then the entry by way of r11 */
+		cfm_thunk_words_through(vectors[i], 0x12348765u, w);
+		CHECK("a thunk through an entry has the vector in r12", memcmp(w, h, 3 * sizeof w[0]) == 0);
+		CHECK("a thunk through an entry jumps to the entry", w[3] == 0x3D601234u && w[4] == 0x616B8765u && w[5] == 0x7D6903A6u
+			&& w[6] == 0x4E800420u);
 	}
 }
 
