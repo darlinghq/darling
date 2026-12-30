@@ -19,7 +19,7 @@
 
 @interface CSKFileSystem : NSObject
 + (instancetype)sharedInstance;
-- (void)asyncDeepFetchFilesAtURL:(NSURL *)url target:(id)target completionHandler:(void (^)(NSArray<NSURL *> *files))completionHandler;
+- (void)asyncDeepFetchFilesAtURL:(NSURL *)url target:(id)target completionHandler:(void (^)(id target, NSArray<NSURL *> *files))completionHandler;
 @end
 
 @interface CSKDevice : NSObject
@@ -161,64 +161,99 @@ int main(void)
 		CHECK(!timedOut && seenObserver == observer && [seenPaths isEqual:@[dir]] && !seenFlag,
 			"adding a file reports the directory (%s)", seenPaths ? [[seenPaths description] UTF8String] : "no event");
 
+		SEL fetchSel = @selector(asyncDeepFetchFilesAtURL:target:completionHandler:);
+		CHECK([fs respondsToSelector:fetchSel], "CSKFileSystem responds to asyncDeepFetchFilesAtURL:target:completionHandler:");
+		Method fetchMethod = class_getInstanceMethod([CSKFileSystem class], fetchSel);
+		CHECK(fetchMethod != NULL, "CSKFileSystem implements asyncDeepFetchFilesAtURL:target:completionHandler:");
+		if (fetchMethod != NULL) {
+			Dl_info fetchInfo = {0};
+			int fetchImpOk = dladdr((const void *)method_getImplementation(fetchMethod), &fetchInfo) != 0;
+			CHECK(fetchImpOk && fetchInfo.dli_fname != NULL && strstr(fetchInfo.dli_fname, "ConsoleKit.framework") != NULL,
+				"CSKFileSystem asyncDeepFetchFilesAtURL: resides in ConsoleKit.framework");
+			CHECK(method_getNumberOfArguments(fetchMethod) == 5,
+				"CSKFileSystem asyncDeepFetchFilesAtURL: takes 3 explicit arguments");
+		}
+
+#ifdef DARLING
+		// Unmeasured on macOS: target passthrough and file-enumeration semantics.
+		// __unsafe_unretained on files + the gotTarget check prevent ARC from retaining
+		// uninitialized register arg 2 when run against an older 1-arg implementation.
 		dispatch_semaphore_t fetchDone = dispatch_semaphore_create(0);
+		NSObject *fetchTarget = [NSObject new];
+		__block id fetchedTarget = nil;
 		__block NSArray *fetched = nil;
 		NSString *subDir = [dir stringByAppendingPathComponent:@"sub"];
 		BOOL subOK = [[NSFileManager defaultManager] createDirectoryAtPath:subDir withIntermediateDirectories:YES attributes:nil error:NULL];
 		NSString *nestedPath = [subDir stringByAppendingPathComponent:@"nested.log"];
 		BOOL nestedOK = [@"y" writeToFile:nestedPath atomically:NO encoding:NSUTF8StringEncoding error:NULL];
 		CHECK(subOK && nestedOK, "created nested log file");
-		[fs asyncDeepFetchFilesAtURL:[NSURL fileURLWithPath:dir] target:nil completionHandler:^(NSArray *files) {
-			fetched = [files copy];
+		[fs asyncDeepFetchFilesAtURL:[NSURL fileURLWithPath:dir] target:fetchTarget completionHandler:^(id gotTarget, __unsafe_unretained NSArray *files) {
+			fetchedTarget = gotTarget;
+			if (gotTarget == fetchTarget)
+				fetched = [files copy];
 			dispatch_semaphore_signal(fetchDone);
 		}];
 		long fetchTimedOut = dispatch_semaphore_wait(fetchDone, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC));
 		BOOL fetchOK = NO;
-		if (!fetchTimedOut && fetched.count == 2) {
+		if (!fetchTimedOut && fetchedTarget == fetchTarget && fetched.count == 2) {
 			BOOL allURLs = YES;
 			for (id item in fetched)
 				allURLs = allURLs && [item isKindOfClass:[NSURL class]];
 			fetchOK = allURLs;
 		}
-		CHECK(fetchOK, "asyncDeepFetchFilesAtURL finds 2 nested NSURLs (timedOut=%ld count=%lu)",
-			fetchTimedOut, !fetchTimedOut ? (unsigned long)fetched.count : 0UL);
+		CHECK(fetchOK, "asyncDeepFetchFilesAtURL passes target and finds 2 nested NSURLs (timedOut=%ld targetMatch=%d count=%lu)",
+			fetchTimedOut, !fetchTimedOut && fetchedTarget == fetchTarget, !fetchTimedOut ? (unsigned long)fetched.count : 0UL);
 
 		dispatch_semaphore_t fileDone = dispatch_semaphore_create(0);
+		NSObject *fileTarget = [NSObject new];
+		__block id fileFetchedTarget = nil;
 		__block NSArray *fileFetched = nil;
-		[fs asyncDeepFetchFilesAtURL:[NSURL fileURLWithPath:nestedPath] target:nil completionHandler:^(NSArray *files) {
-			fileFetched = [files copy];
+		[fs asyncDeepFetchFilesAtURL:[NSURL fileURLWithPath:nestedPath] target:fileTarget completionHandler:^(id gotTarget, __unsafe_unretained NSArray *files) {
+			fileFetchedTarget = gotTarget;
+			if (gotTarget == fileTarget)
+				fileFetched = [files copy];
 			dispatch_semaphore_signal(fileDone);
 		}];
 		long fileTimedOut = dispatch_semaphore_wait(fileDone, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC));
-		CHECK(!fileTimedOut && fileFetched.count == 1 && [fileFetched.firstObject isKindOfClass:[NSURL class]],
-			"asyncDeepFetchFilesAtURL on single file returns it");
+		CHECK(!fileTimedOut && fileFetchedTarget == fileTarget && fileFetched.count == 1 && [fileFetched.firstObject isKindOfClass:[NSURL class]],
+			"asyncDeepFetchFilesAtURL on single file passes target and returns it");
 
 		dispatch_semaphore_t missDone = dispatch_semaphore_create(0);
+		NSObject *missTarget = [NSObject new];
+		__block id missFetchedTarget = nil;
 		__block NSArray *missFetched = nil;
 		NSURL *missingURL = [NSURL fileURLWithPath:[dir stringByAppendingPathComponent:@"missing"]];
-		[fs asyncDeepFetchFilesAtURL:missingURL target:nil completionHandler:^(NSArray *files) {
-			missFetched = [files copy];
+		[fs asyncDeepFetchFilesAtURL:missingURL target:missTarget completionHandler:^(id gotTarget, __unsafe_unretained NSArray *files) {
+			missFetchedTarget = gotTarget;
+			if (gotTarget == missTarget)
+				missFetched = [files copy];
 			dispatch_semaphore_signal(missDone);
 		}];
 		long missTimedOut = dispatch_semaphore_wait(missDone, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC));
-		CHECK(!missTimedOut && missFetched != nil && missFetched.count == 0,
-			"asyncDeepFetchFilesAtURL(missing) returns empty array");
+		CHECK(!missTimedOut && missFetchedTarget == missTarget && missFetched != nil && missFetched.count == 0,
+			"asyncDeepFetchFilesAtURL(missing) passes target and returns empty array");
 
 		dispatch_semaphore_t nilDone = dispatch_semaphore_create(0);
+		__block id nilFetchedTarget = fetchTarget;
 		__block NSArray *nilFetched = nil;
-		[fs asyncDeepFetchFilesAtURL:nil target:nil completionHandler:^(NSArray *files) {
-			nilFetched = [files copy];
+		[fs asyncDeepFetchFilesAtURL:nil target:nil completionHandler:^(id gotTarget, __unsafe_unretained NSArray *files) {
+			nilFetchedTarget = gotTarget;
+			if (gotTarget == nil)
+				nilFetched = [files copy];
 			dispatch_semaphore_signal(nilDone);
 		}];
 		long nilTimedOut = dispatch_semaphore_wait(nilDone, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC));
-		CHECK(!nilTimedOut && nilFetched != nil && nilFetched.count == 0,
-			"asyncDeepFetchFilesAtURL(nil) returns empty array");
+		CHECK(!nilTimedOut && nilFetchedTarget == nil && nilFetched != nil && nilFetched.count == 0,
+			"asyncDeepFetchFilesAtURL(nil) passes nil target and returns empty array");
 
 		[fs asyncDeepFetchFilesAtURL:nil target:nil completionHandler:nil];
 		CHECK(1, "asyncDeepFetchFilesAtURL with nil handler is a safe no-op");
 
 		if (!fetchTimedOut && !fileTimedOut && !missTimedOut && !nilTimedOut)
 			[[NSFileManager defaultManager] removeItemAtPath:dir error:NULL];
+#else
+		[[NSFileManager defaultManager] removeItemAtPath:dir error:NULL];
+#endif
 		printf("failures=%d\n", failures);
 		return failures != 0;
 	}

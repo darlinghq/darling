@@ -7,7 +7,7 @@
 + (BOOL)isFileAtPathValidASLFile:(NSString *)path;
 + (BOOL)isFileAtPathValidLogArchive:(NSString *)path;
 + (BOOL)isFileAtPathValidKtraceLogFile:(NSString *)path;
-- (void)asyncDeepFetchFilesAtURL:(NSURL *)url target:(id)target completionHandler:(void (^)(NSArray<NSURL *> *files))completionHandler;
+- (void)asyncDeepFetchFilesAtURL:(NSURL *)url target:(id)target completionHandler:(void (^)(id target, NSArray<NSURL *> *files))completionHandler;
 @end
 
 @implementation CSKFileSystem
@@ -57,17 +57,17 @@
 	return NO;
 }
 
-// Private selector that Console calls; its signature (v40@0:8@16@24@?32) is the one the runtime reports.
-// GUESS: the completion handler gets the NSURLs of the regular files under url (url itself for a readable file), on a
-// background queue; target is not used. None of this has been observed on macOS.
+// Private selector; method signature (v40@0:8@16@24@?32) and completion block encoding
+// (v24@?0@8@"NSArray"16) are from runtime metadata.
+// GUESS: the completion handler gets target and the NSURLs of the regular files under url
+// (url itself for a readable file), on a background queue. None of this has been observed on macOS.
 // Test: tests/src/consolekit-sources.m
-- (void)asyncDeepFetchFilesAtURL:(NSURL *)url target:(id)target completionHandler:(void (^)(NSArray<NSURL *> *files))completionHandler
+- (void)asyncDeepFetchFilesAtURL:(NSURL *)url target:(id)target completionHandler:(void (^)(id target, NSArray<NSURL *> *files))completionHandler
 {
-	(void)target;
 	if (completionHandler == nil)
 		return;
 	NSURL *root = [url copy];
-	void (^handler)(NSArray<NSURL *> *) = [completionHandler copy];
+	void (^handler)(id, NSArray<NSURL *> *) = [completionHandler copy];
 	dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
 		NSMutableArray<NSURL *> *files = [NSMutableArray array];
 		if (root != nil && root.isFileURL) {
@@ -90,7 +90,7 @@
 				}
 			}
 		}
-		handler([files copy]);
+		handler(target, [files copy]);
 	});
 }
 
