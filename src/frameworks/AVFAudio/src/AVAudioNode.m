@@ -196,10 +196,8 @@ void AVAudioNodeSetFormat(AVAudioNode *node, BOOL isInput, AVAudioNodeBus bus, A
 
 - (void)installTapOnBus:(AVAudioNodeBus)bus bufferSize:(AVAudioFrameCount)bufferSize format:(AVAudioFormat *)format block:(AVAudioNodeTapBlock)tapBlock
 {
-	(void)bus;
-	(void)bufferSize;
-	(void)format;
-	(void)tapBlock;
+	// Not implemented: the block is never called.
+	NSLog(@"AVFAudio: taps are not implemented for %@", [self class]);
 }
 
 - (void)removeTapOnBus:(AVAudioNodeBus)bus

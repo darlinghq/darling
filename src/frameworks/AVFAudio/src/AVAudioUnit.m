@@ -56,6 +56,15 @@
     return self;
 }
 
+- (instancetype)_initWithDescription:(AudioComponentDescription)desc
+{
+    AUAudioUnit *unit = [[AUAudioUnit alloc] initWithComponentDescription:desc options:0 error:NULL];
+    // GUESS: where there is no such component the node is still made, with no unit behind it.
+    self = [self _initWithAUAudioUnit:unit description:desc];
+    [unit release];
+    return self;
+}
+
 - (void)dealloc
 {
     [_auAudioUnit release];
@@ -113,9 +122,10 @@
 
 - (BOOL)loadAudioUnitPresetAtURL:(NSURL *)url error:(NSError **)outError
 {
-    (void)url;
-    if (outError) *outError = nil;
-    return YES;
+    // Not implemented: says so, so that a caller does not take the preset for loaded.
+    if (outError)
+        *outError = [NSError errorWithDomain:NSCocoaErrorDomain code:NSFeatureUnsupportedError userInfo:nil];
+    return NO;
 }
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector

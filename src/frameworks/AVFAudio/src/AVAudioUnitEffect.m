@@ -20,6 +20,8 @@
 #import <AVFAudio/AVAudioUnitEffect.h>
 #import "AVFAudioStub.h"
 
+#import "AVAudioUnitInternal.h"
+
 @implementation AVAudioUnitEffect {
     BOOL _bypass;
 }
@@ -28,8 +30,7 @@
 
 - (instancetype)initWithAudioComponentDescription:(AudioComponentDescription)audioComponentDescription
 {
-    (void)audioComponentDescription;
-    return [super init];
+    return [super _initWithDescription:audioComponentDescription];
 }
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector

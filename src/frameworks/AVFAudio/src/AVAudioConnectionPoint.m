@@ -18,22 +18,37 @@
 */
 
 #import <AVFAudio/AVAudioConnectionPoint.h>
+#import <objc/runtime.h>
+
+id objc_initWeak(id *location, id value);
+id objc_loadWeak(id *location);
+void objc_destroyWeak(id *location);
 
 @implementation AVAudioConnectionPoint {
-    AVAudioNode *_node;
+    id _node; // weak
     AVAudioNodeBus _bus;
 }
 
-@synthesize node = _node;
 @synthesize bus = _bus;
 
 - (instancetype)initWithNode:(AVAudioNode *)node bus:(AVAudioNodeBus)bus
 {
     if (!(self = [super init]))
         return nil;
-    _node = node;
+    objc_initWeak(&_node, node);
     _bus = bus;
     return self;
+}
+
+- (void)dealloc
+{
+    objc_destroyWeak(&_node);
+    [super dealloc];
+}
+
+- (AVAudioNode *)node
+{
+    return objc_loadWeak(&_node);
 }
 
 @end

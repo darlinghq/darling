@@ -20,12 +20,13 @@
 #import <AVFAudio/AVAudioUnitMIDIInstrument.h>
 #import <AudioToolbox/AUAudioUnit.h>
 
+#import "AVAudioUnitInternal.h"
+
 @implementation AVAudioUnitMIDIInstrument
 
 - (instancetype)initWithAudioComponentDescription:(AudioComponentDescription)description
 {
-    (void)description;
-    return [super init];
+    return [super _initWithDescription:description];
 }
 
 - (void)_sendMIDIBytes:(const uint8_t *)bytes length:(NSInteger)length
@@ -83,6 +84,11 @@
     [self sendController:0 withValue:bankMSB onChannel:channel];
     [self sendController:32 withValue:bankLSB onChannel:channel];
     [self sendProgramChange:program onChannel:channel];
+}
+
+- (void)sendMIDISysExEvent:(NSData *)midiData
+{
+    [self _sendMIDIBytes:midiData.bytes length:midiData.length];
 }
 
 - (void)sendMIDIEvent:(uint8_t)midiStatus data1:(uint8_t)data1 data2:(uint8_t)data2
