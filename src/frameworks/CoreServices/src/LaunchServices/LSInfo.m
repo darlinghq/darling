@@ -163,7 +163,7 @@ static BOOL getFinderCodes(NSURL* url, OSType* type, OSType* creator)
 }
 
 // The registered classic applications that are still on disk: those with the creator, or those that name the type in a
-// file reference ('****' for any type), the one registered first first
+// file reference, the one registered first first
 static NSArray* classicApplications(OSType creator, OSType type)
 {
 	NSMutableArray* paths = [NSMutableArray array];
@@ -179,7 +179,7 @@ static NSArray* classicApplications(OSType creator, OSType type)
 			? [db executeQuery:@"select path from bundle where package_type='APPL' and bundle_id='' and creator=? order by id", (NSString*) text]
 			: [db executeQuery:@"select distinct path from bundle INNER JOIN app_doc AD on AD.bundle=bundle.id"
 				@" INNER JOIN app_doc_ostype AO on AO.doc=AD.id where package_type='APPL' and bundle_id=''"
-				@" and (AO.ostype=? or AO.ostype='****') order by bundle.id", (NSString*) text];
+				@" and AO.ostype=? order by bundle.id", (NSString*) text];
 		while ([rs next])
 		{
 			NSString* path = [rs stringForColumn:@"path"];
@@ -702,10 +702,11 @@ OSStatus LSGetApplicationForURL(CFURLRef inURL, LSRolesMask inRoleMask, FSRef *o
 		}
 	}
 
-	// A document whose creator is that of a registered classic application is that application's, whatever its name
-	// (Inside Macintosh: Macintosh Toolbox Essentials, "Finder Interface"); the type binds it only where nothing claims
-	// its name extension. GUESS: both places in this order (GUESS.tsv C174); later releases of macOS no longer bind a
-	// document by its creator.
+	// Launch Services Programming Guide, "Preferred Applications": among the applications that claim the extension or the
+	// type, the one of the document's creator comes first (up to macOS 10.5) and native ones come before classic ones.
+	// So a registered classic application of the creator is chosen first, and one that only names the type where nothing
+	// claims the extension. GUESS: the creator's application also where its file references do not name the type, as the
+	// Finder of the classic system binds by creator alone (GUESS.tsv C174).
 	OSType finderType = 0, creator = 0;
 	BOOL coded = !typedDirectory && getFinderCodes(url, &finderType, &creator);
 	NSArray* classic = coded && creator != 0 ? classicApplications(creator, 0) : nil;
@@ -1525,6 +1526,11 @@ OSStatus LSCanURLAcceptURL(CFURLRef inItemURL, CFURLRef inTargetURL, LSRolesMask
 		if ([[[application URLByStandardizingPath] path] isEqualToString:target])
 			*outAcceptsItem = true;
 	[applications release];
+
+	// The wild card type '****' is honoured for drag and drop only (Launch Services Programming Guide)
+	for (NSString* path in classicApplications(0, '****'))
+		if ([[[NSURL fileURLWithPath:path isDirectory:NO] URLByStandardizingPath].path isEqualToString:target])
+			*outAcceptsItem = true;
 	return noErr;
 }
 

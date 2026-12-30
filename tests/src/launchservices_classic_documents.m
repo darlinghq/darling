@@ -146,6 +146,18 @@ int main(void)
 		if (kind != NULL)
 			CFRelease(kind);
 
+		// A file reference of type '****' accepts a dropped file of any type but opens none by itself
+		NSString *any = [dir stringByAppendingPathComponent:@"Classic Viewer"];
+		char anyCreator[5] = { 'X', creator[1], creator[2], creator[3], 0 };
+		makeApplication(any, anyCreator, "****");
+		NSURL *anyURL = [NSURL fileURLWithPath:any];
+		CHECK(LSRegisterURL((__bridge CFURLRef) anyURL, true) == noErr);
+		CHECK(![defaultApplication(other) isEqual:any]);
+		accepts = false;
+		CHECK(LSCanURLAcceptURL((__bridge CFURLRef) [NSURL fileURLWithPath:other], (__bridge CFURLRef) anyURL, kLSRolesAll,
+			kLSAcceptDefault, &accepts) == noErr);
+		CHECK(accepts);
+
 		// A file that is no application is still refused
 		CHECK(LSRegisterURL((__bridge CFURLRef) [NSURL fileURLWithPath:other], true) == kLSNotAnApplicationErr);
 

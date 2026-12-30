@@ -495,7 +495,7 @@ static FSEventStreamRef g_eventStream;
 		}
 
 		// LSGetApplicationForInfo finds an application through its document claims, so there is one even without types
-		LS_UPDATE(@"insert into app_doc (role, rank, bundle) values ('Editor', 'Alternate', ?)", [NSNumber numberWithInt: bundleId]);
+		LS_UPDATE(@"insert into app_doc (role, rank, bundle) values ('Editor', 'Default', ?)", [NSNumber numberWithInt: bundleId]);
 		NSNumber* claim = [NSNumber numberWithInt: [g_database lastInsertRowId]];
 
 		for (NSNumber* type in (NSArray*) types)
