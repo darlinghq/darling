@@ -115,7 +115,7 @@ public final class ReadingGoalsDataStore: ReadingGoalsDataSource {
 		}
 		let rawDaily = (raw[ReadingGoalsStorageKeys.streakDayGoal] as? NSNumber)?.doubleValue
 		let validDaily = rawDaily.flatMap { ($0.isFinite && $0 > 0) ? $0 : nil }
-		let rawYearly = (raw[ReadingGoalsStorageKeys.booksFinishedGoal] as? NSNumber)?.integerValue
+		let rawYearly = (raw[ReadingGoalsStorageKeys.booksFinishedGoal] as? NSNumber)?.intValue
 		let validYearly = rawYearly.flatMap { $0 > 0 ? $0 : nil }
 		let storedDefaultDaily = (raw[ReadingGoalsStorageKeys.isDefaultDaily] as? NSNumber)?.boolValue ?? true
 		let storedDefaultYearly = (raw[ReadingGoalsStorageKeys.isDefaultYearly] as? NSNumber)?.boolValue ?? true
