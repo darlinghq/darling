@@ -38,6 +38,7 @@
 #include <CoreGraphics/CGEventSource.h>
 
 #include <mach/mach_time.h>
+#include <limits.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <AE/AEPrivate.h>
@@ -50,6 +51,7 @@ struct EventParameter
 	OSType name;
 	OSType type;
 	ByteCount size;
+	CFTypeRef backing;
 	char data[];
 };
 
@@ -184,10 +186,15 @@ OSStatus CreateEvent(CFAllocatorRef inAllocator, OSType inClassID, UInt32 inKind
 	if (!outEvent)
 		return paramErr;
 
-	struct OpaqueEventRef* event = calloc(1, sizeof(*event));
+	*outEvent = NULL;
+	CFAllocatorRef allocator = inAllocator ? inAllocator : CFAllocatorGetDefault();
+	struct OpaqueEventRef* event = CFAllocatorAllocate(allocator, sizeof(*event), 0);
 	if (!event)
 		return memFullErr;
 
+	memset(event, 0, sizeof(*event));
+	event->allocator = CFRetain(allocator);
+	atomic_init(&event->queue, NULL);
 	atomic_init(&event->retainCount, 1);
 	event->eventClass = inClassID;
 	event->kind = inKind;
@@ -196,6 +203,12 @@ OSStatus CreateEvent(CFAllocatorRef inAllocator, OSType inClassID, UInt32 inKind
 	event->attributes = inAttributes;
 	*outEvent = event;
 	return noErr;
+}
+
+OSStatus MacCreateEvent(CFAllocatorRef inAllocator, UInt32 inClassID, UInt32 inKind, EventTime inWhen,
+	EventAttributes inAttributes, EventRef* outEvent)
+{
+	return CreateEvent(inAllocator, inClassID, inKind, inWhen, inAttributes, outEvent);
 }
 
 // The Carbon class and kind of a CGEvent type. Events of the mouse and keyboard classes are what
@@ -306,44 +319,54 @@ void ReleaseEvent(EventRef inEvent)
 	while (parameter)
 	{
 		struct EventParameter* next = parameter->next;
-		free(parameter);
+		if (parameter->backing)
+			CFRelease(parameter->backing);
+		CFAllocatorDeallocate(inEvent->allocator, parameter);
 		parameter = next;
 	}
 	if (inEvent->cgEvent)
 		CFRelease(inEvent->cgEvent);
-	free(inEvent);
+	CFAllocatorRef allocator = inEvent->allocator;
+	CFAllocatorDeallocate(allocator, inEvent);
+	CFRelease(allocator);
 }
 
-EventRef CopyEvent(EventRef inOther)
+EventRef CopyEventAs(CFAllocatorRef inAllocator, EventRef inOther, UInt32 inEventClass, UInt32 inEventKind)
 {
 	if (!inOther)
 		return NULL;
 
 	EventRef copy = NULL;
-	if (CreateEvent(NULL, inOther->eventClass, inOther->kind, inOther->time, inOther->attributes, &copy) != noErr)
+	if (CreateEvent(inAllocator, inEventClass, inEventKind, inOther->time, inOther->attributes, &copy) != noErr)
 		return NULL;
+	copy->time = inOther->time;
 
-	// The parameters are copied in the order they were set, which keeps the same lookup order
-	struct EventParameter* source[64];
-	size_t count = 0;
-	for (struct EventParameter* parameter = inOther->parameters; parameter; parameter = parameter->next)
+	struct EventParameter** link = &copy->parameters;
+	for (const struct EventParameter* parameter = inOther->parameters; parameter; parameter = parameter->next)
 	{
-		if (count == sizeof(source) / sizeof(source[0]))
-			break;
-		source[count++] = parameter;
-	}
-	while (count > 0)
-	{
-		struct EventParameter* parameter = source[--count];
-		if (SetEventParameter(copy, parameter->name, parameter->type, parameter->size, parameter->data) != noErr)
+		size_t length = sizeof(*parameter) + parameter->size;
+		struct EventParameter* duplicate = CFAllocatorAllocate(copy->allocator, length, 0);
+
+		if (!duplicate)
 		{
 			ReleaseEvent(copy);
 			return NULL;
 		}
+		memcpy(duplicate, parameter, length);
+		duplicate->next = NULL;
+		if (duplicate->backing)
+			CFRetain(duplicate->backing);
+		*link = duplicate;
+		link = &duplicate->next;
 	}
 	if (inOther->cgEvent)
 		copy->cgEvent = (CGEventRef) CFRetain(inOther->cgEvent);
 	return copy;
+}
+
+EventRef CopyEvent(EventRef inOther)
+{
+	return inOther ? CopyEventAs(NULL, inOther, inOther->eventClass, inOther->kind) : NULL;
 }
 
 OSStatus SetEventTime(EventRef inEvent, EventTime inTime)
@@ -393,12 +416,15 @@ OSStatus SetEventParameter(EventRef inEvent, EventParamName inName, EventParamTy
 	if (!inEvent || (inSize != 0 && !inDataPtr))
 		return paramErr;
 
-	struct EventParameter* parameter = calloc(1, sizeof(*parameter) + inSize);
+	if (inSize > LONG_MAX - sizeof(struct EventParameter))
+		return memFullErr;
+	struct EventParameter* parameter = CFAllocatorAllocate(inEvent->allocator, sizeof(*parameter) + inSize, 0);
 	if (!parameter)
 		return memFullErr;
 	parameter->name = inName;
 	parameter->type = inType;
 	parameter->size = inSize;
+	parameter->backing = NULL;
 	if (inSize)
 		memcpy(parameter->data, inDataPtr, inSize);
 
@@ -410,7 +436,9 @@ OSStatus SetEventParameter(EventRef inEvent, EventParamName inName, EventParamTy
 		{
 			struct EventParameter* old = *link;
 			*link = old->next;
-			free(old);
+			if (old->backing)
+				CFRelease(old->backing);
+			CFAllocatorDeallocate(inEvent->allocator, old);
 			break;
 		}
 		link = &(*link)->next;
@@ -418,6 +446,18 @@ OSStatus SetEventParameter(EventRef inEvent, EventParamName inName, EventParamTy
 	parameter->next = inEvent->parameters;
 	inEvent->parameters = parameter;
 	return noErr;
+}
+
+OSStatus _HISetEventCFParameter(EventRef event, EventParamName name, EventParamType type, CFTypeRef value)
+{
+	if (value)
+		CFRetain(value);
+	OSStatus status = SetEventParameter(event, name, type, sizeof(value), &value);
+	if (status == noErr)
+		event->parameters->backing = value;
+	else if (value)
+		CFRelease(value);
+	return status;
 }
 
 static struct EventParameter* findParameter(EventRef inEvent, EventParamName inName)
@@ -584,6 +624,32 @@ static ByteCount coerceGeometry(EventParamType from, const void* data, ByteCount
 // another, text into other encodings). A program written for the QuickDraw form of the mouse location
 // (typeQDPoint) so gets the location of an event that holds the HIPoint. The type the caller gets back is the one
 // it asked for. A value that cannot be coerced is errAECoercionFail, and a wildcard desired type is not accepted.
+OSStatus _HIGetEventCFParameter(EventRef event, EventParamName name, CFTypeRef* value)
+{
+	const struct EventParameter* parameter = findParameter(event, name);
+
+	if (!parameter)
+		return eventParameterNotFoundErr;
+	switch (parameter->type)
+	{
+		case typeCFTypeRef:
+		case typeCFStringRef:
+		case typeCFMutableStringRef:
+		case typeCFArrayRef:
+		case typeCFMutableArrayRef:
+		case typeCFDictionaryRef:
+		case typeCFBooleanRef:
+		case typeCFNumberRef:
+			break;
+		default:
+			return errAECoercionFail;
+	}
+	if (parameter->size != sizeof(*value))
+		return paramErr;
+	memcpy(value, parameter->data, sizeof(*value));
+	return noErr;
+}
+
 OSStatus GetEventParameter(EventRef inEvent, EventParamName inName, EventParamType inDesiredType, EventParamType* outActualType, ByteCount inBufferSize, ByteCount* outActualSize, void* outData)
 {
 	if (!inEvent)
@@ -749,6 +815,15 @@ static void freeHandler(struct EventHandlerEntry* handler)
 {
 	free(handler->types);
 	free(handler);
+}
+
+OSStatus InstallStandardEventHandler(EventTargetRef inTarget)
+{
+	if (!isTarget(inTarget))
+		return paramErr;
+	// noErr for every kind of target, as on 10.14; only windows have something of ours to install
+	OSStatus status = _HIInstallStandardWindowHandler(inTarget);
+	return status == paramErr || status == eventHandlerAlreadyInstalledErr ? noErr : status;
 }
 
 OSStatus InstallEventHandler(EventTargetRef inTarget, EventHandlerUPP inHandler, ItemCount inNumTypes, const EventTypeSpec* inList, void* inUserData, EventHandlerRef* outRef)
@@ -1040,6 +1115,8 @@ static OSStatus sendEvent(EventRef inEvent, EventTargetRef inTarget, OptionBits 
 	if (!inEvent)
 		return eventNotHandledErr;
 
+	if (inTarget == &g_dispatcherTarget)
+		_HINoteUserEvent(inEvent);
 	OSStatus result = eventNotHandledErr;
 
 	beginDispatch();

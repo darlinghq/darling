@@ -124,3 +124,10 @@ extension UIBarButtonItemGroup {
         return __fixedGroup(withRepresentativeItem: representativeItem, items: items)
     }
 }
+
+extension UIViewController {
+    // The scroll view of the bars at both ends: the edges the Objective-C accessor answers for.
+    public func setContentScrollView(_ scrollView: UIScrollView?) {
+        setContentScrollView(scrollView, for: [.top, .bottom])
+    }
+}

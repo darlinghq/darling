@@ -7,7 +7,9 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <signal.h>
+#include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <unistd.h>
 
 #include "classic_be.h"
@@ -262,6 +264,7 @@ static void mock_modaldialog(void *filter, int16_t *item)
 		} else if (st->kind == S_KEY) {
 			classic_put16(ev, 3);
 			classic_put32(ev + 2, (uint32_t)st->item);
+			classic_put32(ev + 6, st->when);
 			classic_put16(ev + 14, (uint16_t)st->h);  /* the modifier keys */
 		}
 		if (!f(d, ev, item))
@@ -306,6 +309,13 @@ static void mock_drawstring(const uint8_t *text)
 		drawn[drawn_count][text[0]] = 0;
 		drawn_count++;
 	}
+}
+static int16_t truncate_width, truncate_where;
+static int16_t mock_truncstring(int16_t width, uint8_t *string, int16_t where)
+{
+	(void)string;
+	truncate_width = width; truncate_where = where;
+	return 0;
 }
 static void mock_drawdialog(void *dialog)
 {
@@ -389,6 +399,64 @@ static int16_t mock_makespec2(int16_t vol, int32_t dir, const void *name, void *
 	return n != NULL && n[0] == strlen(existing) && !memcmp(n + 1, existing, n[0]) ? 0 : (n != NULL && n[0] != 0 ? -43 : 0);
 }
 
+/* The type-select object of the Unicode Utilities and the strings it takes, for ASCII: the characters since the last flush, and the first
+   item not before them, else the last */
+static int16_t key_thresh = 30;
+static int strings_alive, selectors_alive;
+static char typed[64];
+static int16_t mock_keythresh(void) { return key_thresh; }
+static void *mock_cfstring(const void *allocator, const uint8_t *text, uint32_t encoding)
+{
+	char *out = calloc(1, 256);
+
+	(void)allocator; (void)encoding;
+	memcpy(out, text + 1, text[0]);
+	strings_alive++;
+	return out;
+}
+static void mock_cfrelease(const void *object) { strings_alive--; free((void *)object); }
+static int32_t mock_tscreate(void *locale, int32_t variant, uint32_t options, void **selector)
+{
+	(void)locale; (void)variant; (void)options;
+	*selector = typed;
+	typed[0] = 0;
+	selectors_alive++;
+	return 0;
+}
+static int32_t mock_tsflush(void *selector) { ((char *)selector)[0] = 0; return 0; }
+static int32_t mock_tsadd(void *selector, const void *text, double time, uint8_t *update)
+{
+	(void)time;
+	strncat(selector, text, sizeof typed - strlen(selector) - 1);
+	*update = 1;
+	return 0;
+}
+static int32_t mock_tsfind(void *selector, uint32_t count, void *list, void *refcon, void *item_string, uint32_t *closest)
+{
+	uint8_t (*get)(uint32_t, void *, void *, void **, uint16_t *) = (uint8_t (*)(uint32_t, void *, void *, void **, uint16_t *))item_string;
+	char best[256] = "";
+	uint32_t i, found = count;
+
+	for (i = 0; i < count; i++) {
+		void *string = NULL;
+		uint16_t options = 0;
+
+		if (!get(i, list, refcon, &string, &options))
+			break;
+		if (strcasecmp(string, selector) >= 0 && (found == count || strcasecmp(string, best) < 0)) {
+			found = i;
+			strcpy(best, string);
+		}
+		if (options & 1)
+			mock_cfrelease(string);
+	}
+	*closest = found < count ? found : count - 1;
+	return 0;
+}
+static int32_t mock_tsrelease(void **selector) { *selector = NULL; selectors_alive--; return 0; }
+static int frames;
+static void mock_framerect(void) { frames++; }
+
 static void (*dialog_mock(const char *name))(void)
 {
 	static const struct { const char *n; void (*f)(void); } t[] = {
@@ -402,11 +470,16 @@ static void (*dialog_mock(const char *name))(void)
 		{ "SetDialogDefaultItem", (void (*)(void))mock_ok }, { "SetDialogCancelItem", (void (*)(void))mock_ok },
 		{ "GetDialogWindow", (void (*)(void))mock_ok }, { "ShowWindow", mock_nop }, { "SelectWindow", mock_nop }, { "MoveWindow", mock_movewindow },
 		{ "RepositionWindow", (void (*)(void))mock_repositionwindow }, { "SetPortDialogPort", (void (*)(void))mock_setportdialogport }, { "GlobalToLocal", (void (*)(void))mock_globaltolocal },
-		{ "TextFont", mock_nop }, { "TextSize", mock_nop }, { "EraseRect", mock_nop }, { "FrameRect", mock_nop }, { "InvertRect", mock_nop },
+		{ "TextFont", mock_nop }, { "TextSize", mock_nop }, { "EraseRect", mock_nop }, { "FrameRect", mock_framerect }, { "InvertRect", mock_nop },
 		{ "PaintRect", mock_nop }, { "ClipRect", mock_nop }, { "NewRgn", (void (*)(void))mock_newrgn }, { "GetClip", (void (*)(void))mock_getclip },
 		{ "SetClip", (void (*)(void))mock_setclip }, { "DisposeRgn", mock_nop }, { "MoveTo", mock_nop }, { "DrawString", (void (*)(void))mock_drawstring },
+		{ "TruncString", (void (*)(void))mock_truncstring },
 		{ "PBGetCatInfoSync", (void (*)(void))mock_getcatinfo }, { "FSGetVolumeInfo", (void (*)(void))mock_volinfo },
-		{ "FSMakeFSSpec", (void (*)(void))mock_makespec2 } };
+		{ "FSMakeFSSpec", (void (*)(void))mock_makespec2 }, { "LMGetKeyThresh", (void (*)(void))mock_keythresh },
+		{ "CFStringCreateWithPascalString", (void (*)(void))mock_cfstring }, { "CFRelease", (void (*)(void))mock_cfrelease },
+		{ "UCTypeSelectCreateSelector", (void (*)(void))mock_tscreate }, { "UCTypeSelectFlushSelectorData", (void (*)(void))mock_tsflush },
+		{ "UCTypeSelectAddKeyToSelector", (void (*)(void))mock_tsadd }, { "UCTypeSelectFindItem", (void (*)(void))mock_tsfind },
+		{ "UCTypeSelectReleaseSelector", (void (*)(void))mock_tsrelease } };
 	size_t i;
 
 	for (i = 0; i < sizeof t / sizeof t[0]; i++)
@@ -466,6 +539,18 @@ static int16_t dhook_yd(int16_t item, void *dialog, void *yd)
 	if (nhook < 16)
 		hook_items[nhook++] = item + *(int *)yd;
 	(void)dialog;
+	return item;
+}
+
+/* A hook that asks for the list to be rebuilt (sfHookRebuildList, 101) at its first null event */
+static int rebuilds;
+static int16_t rebuild_hook(int16_t item, void *dialog)
+{
+	(void)dialog;
+	if (item == 100 && rebuilds == 1) {
+		rebuilds = 0;
+		return 101;
+	}
 	return item;
 }
 
@@ -605,6 +690,7 @@ static void dialog_tests(void)
 		classic_sf_SFGetFile(0, NULL, (void *)hide_hide, -1, types, (void *)dhook, sf);
 		CHECK("the open dialog's list item is a user item and its draw procedure ran: files shown, the file the filter hides is not",
 			drawn_has("alpha") && drawn_has("beta") && drawn_has("sub") && !drawn_has("hide"));
+		CHECK("the folder name is shortened in its middle to fit its box", truncate_where == 0x4000 && truncate_width > 0);
 		CHECK("the file list draws with the clip region of its box and gives the port's clip region back", clip_gets > 0 && clip_gets == clip_sets);
 			CHECK("the down arrow moves the selection, a click selects; Open (1) answers the selected file",
 			sf[0] == 1 && sf[10] == 4 && !memcmp(sf + 11, "beta", 4));
@@ -651,6 +737,20 @@ static void dialog_tests(void)
 				shown[n++] = cat_dir_seen[k];
 		CHECK("a click in the folder's name goes to its parent, and so does Command-Up Arrow", n == 5 && !memcmp(shown, dirs, sizeof dirs));
 	}
+	/* a hook that answers sfHookRebuildList has the folder shown read again */
+	{
+		struct step idle[] = { { S_NULL }, { S_ITEM, 3 } };
+		int reads_without;
+
+		rebuilds = 0;
+		begin(idle, 2);
+		classic_sf_SFGetFile(0, NULL, NULL, 1, types, (void *)rebuild_hook, sf);
+		reads_without = cat_dirs_seen;
+		rebuilds = 1;
+		begin(idle, 2);
+		classic_sf_SFGetFile(0, NULL, NULL, 1, types, (void *)rebuild_hook, sf);
+		CHECK("the hook item sfHookRebuildList reads the folder again, and the dialog stays", rebuilds == 0 && cat_dirs_seen > reads_without && sf[0] == 0);
+	}
 	/* the reply of a Custom call describes the selection while its hook runs (sfFile, sfIsFolder), and (-1,-1) centers the dialog */
 	{
 		struct step look[] = { { S_CLICK, 0, NULL, 70, 20, 100 }, { S_CLICK, 0, NULL, 56, 20, 500 }, { S_ITEM, 2 } };
@@ -674,6 +774,83 @@ static void dialog_tests(void)
 		classic_sf_SFGetFile(0, NULL, NULL, 1, types, (void *)dhook, sf);
 		CHECK("a type list limits the files: with numTypes 1 and TEXT, the PICT file is not offered but the TEXT files and the folder are",
 			drawn_has("alpha") && drawn_has("hide") && drawn_has("sub") && !drawn_has("beta"));
+	}
+
+	/* Typing selects in the list: the name that starts with the characters typed, or follows them */
+	{
+		struct step h[] = { { S_KEY, 'h', NULL, 0, 0, 100 }, { S_ITEM, 1 } };
+		struct step follow[] = { { S_KEY, 'c', NULL, 0, 0, 100 }, { S_ITEM, 1 } };
+		struct step joined[] = { { S_KEY, 'b', NULL, 0, 0, 100 }, { S_KEY, 'a', NULL, 0, 0, 159 }, { S_ITEM, 1 } };
+		struct step apart[] = { { S_KEY, 'b', NULL, 0, 0, 100 }, { S_KEY, 'a', NULL, 0, 0, 160 }, { S_ITEM, 1 } };
+		struct step longer[] = { { S_KEY, 'b', NULL, 0, 0, 100 }, { S_KEY, 'a', NULL, 0, 0, 219 }, { S_ITEM, 1 } };
+		struct step command[] = { { S_KEY, 'h', NULL, 0, 0x100, 100 }, { S_ITEM, 1 } };
+
+		begin(h, 2);
+		memset(sf, 0xEE, sizeof sf);
+		classic_sf_SFGetFile(0, NULL, NULL, -1, types, (void *)dhook, sf);
+		CHECK("a letter typed in the open dialog selects the first name that starts with it", sf[0] == 1 && sf[10] == 4 && !memcmp(sf + 11, "hide", 4));
+		CHECK("the hook is given the character as sfHookCharOffset plus its code", nhook > 1 && hook_items[1] == 0x1000 + 'h');
+		begin(follow, 2);
+		memset(sf, 0xEE, sizeof sf);
+		classic_sf_SFGetFile(0, NULL, NULL, -1, types, NULL, sf);
+		CHECK("with no name that starts with it, the one that follows alphabetically", sf[0] == 1 && sf[10] == 4 && !memcmp(sf + 11, "hide", 4));
+		begin(joined, 3);
+		memset(sf, 0xEE, sizeof sf);
+		classic_sf_SFGetFile(0, NULL, NULL, -1, types, NULL, sf);
+		CHECK("characters in quick succession make one string: \"ba\" is followed by beta", sf[0] == 1 && !memcmp(sf + 11, "beta", 4));
+		begin(apart, 3);
+		memset(sf, 0xEE, sizeof sf);
+		classic_sf_SFGetFile(0, NULL, NULL, -1, types, NULL, sf);
+		CHECK("after twice KeyThresh the next character starts anew", sf[0] == 1 && sf[10] == 5 && !memcmp(sf + 11, "alpha", 5));
+		key_thresh = 90;
+		begin(longer, 3);
+		memset(sf, 0xEE, sizeof sf);
+		classic_sf_SFGetFile(0, NULL, NULL, -1, types, NULL, sf);
+		CHECK("a long KeyThresh keeps the string for 119 ticks", sf[0] == 1 && !memcmp(sf + 11, "beta", 4));
+		longer[1].when = 220;
+		begin(longer, 3);
+		memset(sf, 0xEE, sizeof sf);
+		classic_sf_SFGetFile(0, NULL, NULL, -1, types, NULL, sf);
+		CHECK("but not for 120", sf[0] == 1 && sf[10] == 5 && !memcmp(sf + 11, "alpha", 5));
+		key_thresh = 30;
+		begin(command, 2);
+		memset(sf, 0xEE, sizeof sf);
+		classic_sf_SFGetFile(0, NULL, NULL, -1, types, NULL, sf);
+		CHECK("a character with the Command key is not typed for the list", sf[0] == 1 && !memcmp(sf + 11, "alpha", 5));
+		CHECK("the strings and the type-select objects are released", strings_alive == 0 && selectors_alive == 0);
+	}
+
+	/* In a save dialog the name field has the keyboard until Tab or a click gives it to the list */
+	{
+		struct step field[] = { { S_KEY, 'h', NULL, 0, 0, 100 }, { S_ITEM, 1 } };
+		struct step list[] = { { S_KEY, 0x09, NULL, 0, 0, 100 }, { S_KEY, 'h', NULL, 0, 0, 200 }, { S_ITEM, 1 } };
+		struct step back[] = { { S_KEY, 0x09, NULL, 0, 0, 100 }, { S_KEY, 0x09, NULL, 0, 0, 200 }, { S_KEY, 'h', NULL, 0, 0, 300 }, { S_ITEM, 1 } };
+		struct step arrows[] = { { S_KEY, 0x09, NULL, 0, 0, 100 }, { S_KEY, 0x1F, NULL, 0, 0, 200 }, { S_KEY, 0x1F, NULL, 0, 0, 300 },
+			{ S_ITEM, 1 } };
+		int plain;
+
+		begin(field, 2);
+		memset(sf, 0xEE, sizeof sf);
+		classic_sf_SFPutFile(0, prompt, orig, NULL, sf);
+		CHECK("a character typed while the name field has the keyboard does not select in the list", sf[0] == 1 && !memcmp(sf + 11, "orig", 4));
+		frames = 0;
+		begin(field, 2);
+		classic_sf_SFPutFile(0, prompt, orig, NULL, sf);
+		plain = frames;
+		frames = 0;
+		begin(list, 3);
+		memset(sf, 0xEE, sizeof sf);
+		classic_sf_SFPutFile(0, prompt, orig, NULL, sf);
+		CHECK("after Tab it does, and the file selected is the name to save under", sf[0] == 1 && sf[10] == 4 && !memcmp(sf + 11, "hide", 4));
+		CHECK("the list that has the keyboard has a second frame", frames > plain);
+		begin(back, 4);
+		memset(sf, 0xEE, sizeof sf);
+		classic_sf_SFPutFile(0, prompt, orig, NULL, sf);
+		CHECK("a second Tab gives the keyboard back to the name field", sf[0] == 1 && !memcmp(sf + 11, "orig", 4));
+		begin(arrows, 4);
+		memset(sf, 0xEE, sizeof sf);
+		classic_sf_SFPutFile(0, prompt, orig, NULL, sf);
+		CHECK("the arrow keys move in the list of a save dialog that has the keyboard", sf[0] == 1 && sf[10] == 4 && !memcmp(sf + 11, "beta", 4));
 	}
 
 	/* The calls of the Dialog Manager's package have its dialog without a hook, a modal filter or a dialog ID: the keyboard of the open dialog (Return,

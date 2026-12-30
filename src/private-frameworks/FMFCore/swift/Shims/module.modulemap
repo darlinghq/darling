@@ -1,0 +1,4 @@
+module FMFCoreShims {
+    header "FMFCoreShims.h"
+    export *
+}

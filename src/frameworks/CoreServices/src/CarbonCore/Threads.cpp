@@ -532,6 +532,10 @@ OSErr GetCurrentThread(ThreadID* currentThreadID)
 	return noErr;
 }
 
+#if !__LP64__
+OSErr MacGetCurrentThread(ThreadID* currentThreadID) { return GetCurrentThread(currentThreadID); }
+#endif
+
 OSErr GetThreadState(ThreadID threadToGet, ThreadState* threadState)
 {
 	if (!threadState)

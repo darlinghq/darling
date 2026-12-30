@@ -65,6 +65,8 @@ enum { kHookSlots = 8 };
 
 typedef struct TEPrivate
 {
+	TEHandle handle;
+	unsigned short changeLength;
 	bool styled;
 	Run* runs;				// styled records: the runs, from offset 0
 	int nRuns;
@@ -78,6 +80,9 @@ typedef struct TEPrivate
 } TEPrivate;
 
 static Handle g_scrap;
+static TEFindWordUPP g_findWordHook;
+static TEDoTextUPP g_doTextHook;
+static TERecalcUPP g_recalcHook;
 
 #pragma mark Helpers
 
@@ -296,7 +301,7 @@ static void lineRect(TEHandle h, int line, Rect* r)
 
 // The table of line starts: lines end at a return, and where the text no longer fits the width of the destination
 // rectangle, after the last space (or at the character that does not fit when the line has none)
-static void layout(TEHandle h)
+static void layoutLines(TEHandle h)
 {
 	TEPtr t = *h;
 	int length = lengthOf(h), width = t->destRect.right - t->destRect.left;
@@ -381,6 +386,44 @@ static void layout(TEHandle h)
 		t->fontAscent = -1;
 	}
 	leave(&state);
+}
+
+static void defaultRecalc(TEPtr text, unsigned short changeLength, unsigned short* lineStart,
+	unsigned short* firstChar, unsigned short* lastChar)
+{
+	TEHandle h = ((TEPrivate*) text->hDispatchRec)->handle;
+
+	layoutLines(h);
+	if (lineStart)
+		*lineStart = 0;
+	if (firstChar)
+		*firstChar = 0;
+	if (lastChar)
+		*lastChar = lengthOf(h);
+}
+
+TERecalcUPP TEGetRecalcHook(void)
+{
+	return g_recalcHook ? g_recalcHook : defaultRecalc;
+}
+
+void TESetRecalcHook(TERecalcUPP value)
+{
+	// Putting back the hook that was read before restores the ordinary path
+	g_recalcHook = value == defaultRecalc ? NULL : value;
+}
+
+static void layout(TEHandle h)
+{
+	TEPrivate* p = privateOf(h);
+	unsigned short lineStart = 0, first = 0, last = lengthOf(h);
+	unsigned short changeLength = p->changeLength;
+
+	p->changeLength = 0;
+	if (!g_recalcHook)
+		layoutLines(h);
+	else
+		InvokeTERecalcUPP(*h, changeLength, &lineStart, &first, &last, g_recalcHook);
 }
 
 static short effectiveLineHeight(TEHandle h)
@@ -563,7 +606,7 @@ static void drawLines(TEHandle h, const Rect* area, bool erase)
 	RGBForeColor(&portColor);
 }
 
-static void redraw(TEHandle h, const Rect* area, bool erase)
+static void redrawText(TEHandle h, const Rect* area, bool erase)
 {
 	TEPtr t = *h;
 	PortState state;
@@ -584,10 +627,70 @@ static void redraw(TEHandle h, const Rect* area, bool erase)
 	leave(&state);
 }
 
+static SInt16 findOffset(Point pt, TEHandle hTE);
+
+static void defaultDoText(TEPtr text, unsigned short firstChar, unsigned short lastChar, short selector,
+	GrafPtr* port, short* charPosition)
+{
+	TEHandle h = ((TEPrivate*) text->hDispatchRec)->handle;
+	PortState state;
+
+	switch (selector)
+	{
+		case teFind:
+			if (charPosition)
+				*charPosition = findOffset(text->selPoint, h);
+			break;
+		case teDraw:
+			redrawText(h, &text->viewRect, true);
+			break;
+		case teHighlight:
+		case teCaret:
+			enter(h, &state);
+			ClipRect(&text->viewRect);
+			drawSelection(h);
+			leave(&state);
+			break;
+	}
+}
+
+TEDoTextUPP TEGetDoTextHook(void)
+{
+	return g_doTextHook ? g_doTextHook : defaultDoText;
+}
+
+void TESetDoTextHook(TEDoTextUPP value)
+{
+	g_doTextHook = value == defaultDoText ? NULL : value;
+}
+
+static void redraw(TEHandle h, const Rect* area, bool erase)
+{
+	if (!g_doTextHook)
+	{
+		redrawText(h, area, erase);
+		return;
+	}
+	GrafPtr port = (*h)->inPort;
+	short position = 0;
+
+	InvokeTEDoTextUPP(*h, 0, lengthOf(h), teDraw, &port, &position, g_doTextHook);
+}
+
 // Only the selection: it is inverted (or its outline drawn) over the text that is drawn already
 static void redrawSelection(TEHandle h)
 {
 	TEPtr t = *h;
+
+	if (g_doTextHook)
+	{
+		GrafPtr port = t->inPort;
+		short position = t->selStart;
+
+		InvokeTEDoTextUPP(t, t->selStart, t->selEnd, t->selStart == t->selEnd ? teCaret : teHighlight,
+			&port, &position, g_doTextHook);
+		return;
+	}
 	PortState state;
 
 	enter(h, &state);
@@ -631,6 +734,7 @@ static TEHandle newRecord(const Rect* destRect, const Rect* viewRect, bool style
 	t->viewRect = *viewRect;
 	t->inPort = port;
 	t->hText = _RecordNewMMHandle(0);
+	p->handle = h;
 	t->hDispatchRec = (long) p;
 	t->clikStuff = 0;
 	t->crOnly = 0;
@@ -798,6 +902,7 @@ static void replaceRange(TEHandle h, int from, int to, const char* text, int len
 	t = *h;
 	t->selStart = t->selEnd = (short) (from + length);
 	privateOf(h)->anchor = from + length;
+	privateOf(h)->changeLength = (unsigned short) (lengthOf(h) - oldLength);
 }
 
 void TESetText(const void* text, SInt32 length, TEHandle hTE)
@@ -1013,7 +1118,7 @@ void TEIdle(TEHandle hTE)
 
 #pragma mark Geometry and clicks
 
-SInt16 TEGetOffset(Point pt, TEHandle hTE)
+static SInt16 findOffset(Point pt, TEHandle hTE)
 {
 	if (!hTE)
 		return 0;
@@ -1049,6 +1154,22 @@ SInt16 TEGetOffset(Point pt, TEHandle hTE)
 	}
 	leave(&state);
 	return (SInt16) le;
+}
+
+SInt16 TEGetOffset(Point pt, TEHandle hTE)
+{
+	if (!hTE || !g_doTextHook)
+		return findOffset(pt, hTE);
+
+	TEPtr text = *hTE;
+	Point oldPoint = text->selPoint;
+	GrafPtr port = text->inPort;
+	short position = 0;
+
+	text->selPoint = pt;
+	InvokeTEDoTextUPP(text, 0, lengthOf(hTE), teFind, &port, &position, g_doTextHook);
+	(*hTE)->selPoint = oldPoint;
+	return position;
 }
 
 // QUIRK: the point of the start of a line is one point to the right of the left of the line. Not documented.
@@ -1117,6 +1238,30 @@ static bool isWordChar(char c)
 	return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (unsigned char) c >= 128 || c == '_';
 }
 
+static void defaultFindWord(unsigned short currentPos, short caller, TEPtr text, TEHandle handle,
+	unsigned short* wordStart, unsigned short* wordEnd)
+{
+	const char* bytes = textOf(handle);
+	unsigned short first = currentPos, last = currentPos;
+
+	while (first > 0 && isWordChar(bytes[first - 1]))
+		first--;
+	while (last < lengthOf(handle) && isWordChar(bytes[last]))
+		last++;
+	*wordStart = first;
+	*wordEnd = last;
+}
+
+TEFindWordUPP TEGetFindWordHook(void)
+{
+	return g_findWordHook ? g_findWordHook : defaultFindWord;
+}
+
+void TESetFindWordHook(TEFindWordUPP value)
+{
+	g_findWordHook = value == defaultFindWord ? NULL : value;
+}
+
 void TEClick(Point pt, Boolean fExtend, TEHandle hTE)
 {
 	if (!hTE)
@@ -1156,12 +1301,15 @@ void TEClick(Point pt, Boolean fExtend, TEHandle hTE)
 		from = to = offset;
 		if (doubleClick)
 		{
-			const char* text = textOf(hTE);
+			unsigned short first = offset, last = offset;
 
-			while (from > 0 && isWordChar(text[from - 1]))
-				from--;
-			while (to < lengthOf(hTE) && isWordChar(text[to]))
-				to++;
+			InvokeTEFindWordUPP(offset, teWordSelect, t, hTE, &first, &last, TEGetFindWordHook());
+			t = *hTE;
+			if (first <= last && last <= lengthOf(hTE))
+			{
+				from = first;
+				to = last;
+			}
 		}
 	}
 	redrawSelection(hTE);
@@ -1180,7 +1328,7 @@ void TEClick(Point pt, Boolean fExtend, TEHandle hTE)
 		int at, newStart, newEnd;
 
 		// the program's routine: a CFM program's is a transition vector and a 68k program's a 68k address
-		if (t->clickLoop && !(*_MixedModeCallableProc(t->clickLoop))(t))
+		if (t->clickLoop && !InvokeTEClickLoopUPP(t, t->clickLoop))
 			break;
 		GetMouse(&mouse);
 		at = TEGetOffset(mouse, hTE);
@@ -1355,6 +1503,16 @@ Handle TEScrapHandle(void)
 	return g_scrap;
 }
 
+Handle TEGetScrapHandle(void)
+{
+	return TEScrapHandle();
+}
+
+void TESetScrapHandle(Handle value)
+{
+	g_scrap = value;
+}
+
 SInt32 TEGetScrapLength(void)
 {
 	return g_scrap ? GetHandleSize(g_scrap) : 0;
@@ -1382,7 +1540,10 @@ OSErr TEFromScrap(void)
 
 	if (!data)
 		return memFullErr;
+	Size capacity = size;
 	status = GetScrapFlavorData(scrap, 'TEXT', &size, data);
+	if (status == noErr && size > capacity)
+		status = noTypeErr;
 	if (status == noErr)
 		putScrap(data, size);
 	free(data);

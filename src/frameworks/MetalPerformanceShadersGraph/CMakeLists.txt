@@ -50,6 +50,10 @@ add_framework(MetalPerformanceShadersGraph
         src/MPSGraphPoolingMSL.c
         src/MPSGraphNormalizationMSL.c
         src/MPSGraphSpatialMSL.c
+        src/MPSGraphImToColOps.m
+        src/MPSGraphImToColMSL.c
+        src/MPSGraphImToColMSL.h
+        include/MetalPerformanceShadersGraph/MPSGraphImToColOps.h
         src/MPSGraphIndexOps.m
         src/MPSGraphRandomOps.m
         src/MPSGraphQuantizationOps.m

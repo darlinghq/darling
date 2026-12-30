@@ -18,10 +18,17 @@ __attribute__((visibility("default"))) extern NSString *const kICNASubtrackerNam
 
 __attribute__((visibility("default")))
 @interface ICNAController : NSObject
++ (instancetype)sharedController;
+// The delegate is not retained.
+- (id)appDelegate;
+- (void)setAppDelegate:(id)appDelegate;
+- (void)startAppSession;
+- (void)startSessionWithReferralURL:(id)referralURL referralApplication:(id)referralApplication;
 @end
 
 __attribute__((visibility("default")))
 @interface ICNAEventReporter : NSObject
++ (BOOL)isOptedInForAnalytics;
 @end
 
 __attribute__((visibility("default")))
@@ -30,10 +37,13 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface ICNASnapshotBackgroundTask : NSObject
+- (instancetype)initWithAnalyticsController:(id)controller eventReporter:(id)eventReporter snapshotReporter:(id)snapshotReporter;
 @end
 
 __attribute__((visibility("default")))
 @interface ICNASnapshotReporter : NSObject
++ (instancetype)sharedReporter;
+- (void)submitMiniSnapshot;
 @end
 
 #endif

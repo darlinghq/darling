@@ -54,7 +54,7 @@
 @property (copy) void (^renameItem)(NSURL *item, NSString *name);
 
 // The folder shown: a drop on a file's row, or outside a folder's rows, goes there
-@property (copy) NSURL *folderURL;
+@property (nonatomic, copy) NSURL *folderURL;
 
 // Called with the items dropped, the folder they go into and how; carrying it out is up to whoever set it. Rows are
 // dragged as their items' file URLs, and file URLs are taken from other applications too.

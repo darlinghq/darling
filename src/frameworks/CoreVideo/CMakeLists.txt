@@ -19,6 +19,7 @@ generate_sdk_framework(CoreVideo
 set(corevideo_sources
     src/constants.c
     src/CVPixelBuffer.c
+    src/CVPrivateFailLoud.c
     src/CVPixelFormatDescription.c
     src/CVMetalTexture.m
     src/CVOpenGLTextureCache.c

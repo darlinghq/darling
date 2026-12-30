@@ -253,6 +253,28 @@ static void commitIndexedShadow(struct IndexedShadow *shadow) {
 	port->changed = true;
 }
 
+// Reads the port's pixels into a shadow, as when it was made
+static void reloadShadow(struct IndexedShadow *shadow) {
+	struct QDPort *port = shadow->port;
+	size_t width = shadow->width, height = shadow->height;
+	if (width != (size_t) (port->portRect.right - port->portRect.left) ||
+			height != (size_t) (port->portRect.bottom - port->portRect.top))
+		return;
+	if (shadow->direct16) {
+		const uint8_t *from = (const uint8_t *) QDPortOriginPixels(port);
+		for (size_t y = 0; y < height; y++)
+			for (size_t x = 0; x < width; x++)
+				shadow->pixels[y * width + x] = widen555(pixel16At(port, from + y * port->rowBytes, x));
+	} else {
+		uint32_t *pixels = createIndexedShadow(port, width, height);
+		if (pixels == NULL)
+			return;
+		memcpy(shadow->pixels, pixels, width * height * 4);
+		free(pixels);
+	}
+	memcpy(shadow->original, shadow->pixels, width * height * 4);
+}
+
 // The contexts that QDBeginCGContext() gave out, with the port rectangle position that their coordinates follow:
 // SyncCGContextOriginWithPort() moves them when the port's origin changed (SetOrigin).
 static struct ContextOrigin {
@@ -396,6 +418,22 @@ OSStatus QDEndCGContext(CGrafPtr inPort, CGContextRef *inoutContext) {
 	return noErr;
 }
 
+// A context of a port with fewer than 32 bits draws into a copy, which is put into the port when the context is given back and would
+// cover what QuickDraw drew there meanwhile. A caller that lets QuickDraw draw into the port while it holds a context calls this
+// before and after: what the contexts drew so far goes into the port, and their copies take the port's pixels again.
+void QDSynchronizeCGContexts(CGrafPtr port) {
+	if (port == NULL || !QDPortIsLive(PORT_FROM(port)))
+		return;
+	pthread_mutex_lock(&gContextsLock);
+	for (size_t i = 0; i < sizeof(gShadows) / sizeof(gShadows[0]); i++)
+		if (gShadows[i].context != NULL && gShadows[i].port == PORT_FROM(port)) {
+			CGContextFlush(gShadows[i].context);
+			commitIndexedShadow(&gShadows[i]);
+			reloadShadow(&gShadows[i]);
+		}
+	pthread_mutex_unlock(&gContextsLock);
+}
+
 // Makes the context follow the port rectangle again after the origin of the port changed. A context that is not one of
 // QDBeginCGContext() is left alone (paramErr).
 OSStatus SyncCGContextOriginWithPort(CGContextRef inContext, CGrafPtr port) {
@@ -454,6 +492,22 @@ void QDLocalToGlobalRect(CGrafPtr port, Rect *bounds) {
 	if (bounds == NULL || !portOffset(port, &dh, &dv))
 		return;
 	OffsetRect(bounds, dh, dv);
+}
+
+RgnHandle QDLocalToGlobalRegion(CGrafPtr port, RgnHandle region)
+{
+	short dh, dv;
+	if (IsValidRgnHandle(region) && portOffset(port, &dh, &dv))
+		OffsetRgn(region, dh, dv);
+	return region;
+}
+
+RgnHandle QDGlobalToLocalRegion(CGrafPtr port, RgnHandle region)
+{
+	short dh, dv;
+	if (IsValidRgnHandle(region) && portOffset(port, &dh, &dv))
+		OffsetRgn(region, (short) -dh, (short) -dv);
+	return region;
 }
 
 // Gives the port the size and the pixel buffer of a window that was resized (not part of the public API):

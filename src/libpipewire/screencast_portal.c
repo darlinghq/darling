@@ -398,6 +398,7 @@ static void parse_stream_properties(struct stream_parse_context* context,
 			{
 				stream->x = first;
 				stream->y = second;
+				stream->has_position = 1;
 			}
 			else if (key && strcmp(key, "source_type") == 0
 				&& dbus->message_iter_get_arg_type(&variant) == DBUS_TYPE_UINT32)
@@ -580,7 +581,7 @@ int darling_screencast_session_create(const struct darling_screencast_portal_api
 {
 	const struct darling_portal_api* common = portal_api(api);
 	const struct darling_dbus* dbus;
-	const struct darling_screencast_config default_config = { 0, 0, 0, 0, NULL };
+	const struct darling_screencast_config default_config = { 0, 0, 0, 0, NULL, 0 };
 	struct darling_screencast_config chosen = default_config;
 	struct darling_screencast_session* session;
 	struct handle_context created = { 0 };
@@ -646,7 +647,11 @@ int darling_screencast_session_create(const struct darling_screencast_portal_api
 	}
 	{
 		struct method_context start = { append_start_options, NULL, session->handle, 1 };
-		result = run_request(common, connection, "Start", append_session_options, &start,
+		struct darling_portal_api dialog = *common;
+
+		if (chosen.dialog_timeout_ms > 0)
+			dialog.timeout_ms = chosen.dialog_timeout_ms;
+		result = run_request(&dialog, connection, "Start", append_session_options, &start,
 			on_started, &streams);
 	}
 	if (result != DARLING_SCREENCAST_OK || streams.count == 0)
@@ -680,6 +685,16 @@ fail:
 int darling_screencast_session_fd(const struct darling_screencast_session* session)
 {
 	return session ? session->fd : -1;
+}
+
+int darling_screencast_session_take_fd(struct darling_screencast_session* session)
+{
+	int fd = session->fd;
+
+	session->fd = -1;
+	if (fd < 0)
+		open_remote(&session->api, session->connection, session->handle, &fd);
+	return fd;
 }
 
 const struct darling_screencast_stream* darling_screencast_session_streams(

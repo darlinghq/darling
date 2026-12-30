@@ -7,6 +7,7 @@
 #include "cfm_adapt.h"
 #include "cfm_bridge.h"
 #include "cfm_libmap.h"
+#include "cfm_launch.h"
 
 static void put32(uint8_t *p, uint32_t v)
 {
@@ -27,6 +28,15 @@ static void miss(struct cfm_resolve *r, enum cfm_miss_reason reason, const struc
 
 /* A library is found if the host has it (a host that says, cfm_host.h has_library) and every image of its group opens; the
    first that does not is the miss. A weak library that is not found records nothing. */
+/* The fragment of a library that only the program's files have, NULL when none does */
+static const struct cfm_fragment *app_library(struct cfm_resolve *r, const struct pef_import_library *lib, const char **why)
+{
+	*why = NULL;
+	if (r->host->app_library == NULL || r->arch == PEF_ARCH_M68K)
+		return NULL;
+	return r->host->app_library(r->host->app_libraries, lib->name, lib->current_version, lib->old_imp_version, 0, why);
+}
+
 static int find_library(void *ctx, const struct pef_import_library *lib)
 {
 	struct cfm_resolve *r = ctx;
@@ -34,7 +44,17 @@ static int find_library(void *ctx, const struct pef_import_library *lib)
 	unsigned i;
 
 	if (group == NULL) {
-		if (!lib->weak)
+		const char *why;
+
+		if (app_library(r, lib, &why) != NULL)
+			return 1;
+		/* a library that is there and cannot be prepared fails the whole load, a weak one too (Mac OS Runtime Architectures,
+		   chapter 1, "Preparing a Closure") */
+		if (why != NULL) {
+			miss(r, CFM_MISS_LOAD, lib, NULL);
+			r->miss.image = "a file of the program";
+			r->miss.why = why;
+		} else if (!lib->weak)
 			miss(r, CFM_MISS_LIBRARY, lib, NULL);
 		return 0;
 	}
@@ -256,6 +276,25 @@ static int find_symbol(void *ctx, const struct pef_import_library *lib, const st
 	uint8_t *vector;
 	int found;
 
+	/* a fragment's export is linked as it is: a transition vector or data of one fragment is what the other one uses */
+	if (group == NULL) {
+		const char *why;
+		const struct cfm_fragment *fragment = app_library(r, lib, &why);
+
+		if (fragment != NULL) {
+			uint8_t symbol_class;
+
+			if (cfm_find_symbol_export(fragment, sym->name, address, &symbol_class)) {
+				if (symbol_class == sym->symbol_class)
+					return 1;
+				if (!sym->weak)
+					miss(r, CFM_MISS_CLASS, lib, sym);
+			} else if (!sym->weak)
+				miss(r, CFM_MISS_SYMBOL, lib, sym);
+			*address = 0;
+			return 0;
+		}
+	}
 	if (!m68k && sym->symbol_class != PEF_SYMBOL_DATA && r->host->program_routine != NULL && group != NULL
 		&& group == cfm_library_group("InterfaceLib") && r->host->program_routine(r->host->ctx, sym->name, &p)) {
 		routine = NULL;
@@ -301,6 +340,13 @@ static int find_symbol(void *ctx, const struct pef_import_library *lib, const st
 		uint32_t wrapped;
 
 		if (r->host->trace_wrap(r->host->ctx, lib->name, sym->name, p, &wrapped))
+			p = wrapped;
+	}
+	/* outside the trace's thunk and the gate, which then see Darling's own pointers */
+	if (!m68k && sym->symbol_class != PEF_SYMBOL_DATA && r->host->record_wrap != NULL) {
+		uint32_t wrapped;
+
+		if (r->host->record_wrap(r->host->ctx, lib->name, sym->name, p, &wrapped))
 			p = wrapped;
 	}
 	switch (sym->symbol_class) {

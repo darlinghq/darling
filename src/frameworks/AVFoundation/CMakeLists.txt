@@ -35,6 +35,7 @@ add_framework(AVFoundation
         src/AVPlayerLayerIntermediateLayer.m
         src/AVPlayerLayerInternal.m
         src/AVPlayerLayer.m
+        src/AVPlayerCaptionLayer.m
         src/AVPlaybackEngine.m
         src/CMTimeAsValue.m
         src/CMTimeRangeAsValue.m
@@ -336,6 +337,9 @@ add_framework(AVFoundation
         src/AVCaptureSessionInternal.m
         src/AVCaptureSessionInternalState.m
         src/AVCaptureSession.m
+        src/AVCaptureMultiCamSession.m
+        src/AVCaptureSystemPressure.m
+        src/AVCapturePhotoOutput.m
         src/AVCaptureVideoDataOutputCallbackData.m
         src/AVCaptureVideoDataOutputInternal.m
         src/AVCaptureVideoDataOutput.m

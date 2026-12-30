@@ -146,6 +146,24 @@ static void test_window_is_its_port(void)
 	PaintRect(&paint);
 	uint32_t painted = ((uint32_t*) ((char*) (*pixMap)->baseAddr + 25 * GetPixRowBytes(pixMap)))[25];
 	CHECK(painted == 0x00FF0000 || painted == 0xFFFF0000);
+
+	// The clipping region is the one behind the handle in the record: a change of it that no QuickDraw call sees takes effect
+	Rect clip = { 0, 0, 40, 40 };
+	ClipRect(&clip);
+	RgnHandle clipRgn = *(const RgnHandle*) at(window, kClipRgnAt);
+	CHECK(clipRgn != NULL);
+	if (clipRgn) {
+		SetRectRgn(clipRgn, 0, 0, 10, 10);
+		RGBColor blue = { 0, 0, 0xFFFF };
+		RGBForeColor(&blue);
+		PaintRect(&paint);
+		GetCPixel(25, 25, &got);
+		CHECK(got.red == 0xFFFF && got.blue == 0);
+		SetRectRgn(clipRgn, 0, 0, 100, 100);
+		PaintRect(&paint);
+		GetCPixel(25, 25, &got);
+		CHECK(got.red == 0 && got.blue == 0xFFFF);
+	}
 	DisposeWindow(window);
 }
 

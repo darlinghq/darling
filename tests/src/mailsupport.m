@@ -523,6 +523,134 @@ static int check_class(void *h, const void *fbase, const char *name)
 	return f;
 }
 
+@interface MockMSURLSchemeTask : NSObject {
+	NSError *_failedError;
+	int _failCount;
+}
+- (void)didFailWithError:(NSError *)error;
+- (NSError *)failedError;
+- (int)failCount;
+@end
+@implementation MockMSURLSchemeTask
+- (void)didFailWithError:(NSError *)error
+{
+	++_failCount;
+	[_failedError release];
+	_failedError = [error retain];
+}
+- (NSError *)failedError { return _failedError; }
+- (int)failCount { return _failCount; }
+- (void)dealloc
+{
+	[_failedError release];
+	[super dealloc];
+}
+@end
+
+@interface MockMSCollector : NSObject {
+	int *_deallocCount;
+}
+- (instancetype)initWithDeallocCount:(int *)count;
+@end
+@implementation MockMSCollector
+- (instancetype)initWithDeallocCount:(int *)count
+{
+	if ((self = [super init])) _deallocCount = count;
+	return self;
+}
+- (void)dealloc
+{
+	if (_deallocCount) ++(*_deallocCount);
+	[super dealloc];
+}
+@end
+
+static int check_compose_helpers(void)
+{
+	int f = 0;
+	if (![MSCustomProtocolURLSchemeHandler respondsToSelector:@selector(sharedHandler)] ||
+	    ![MSCustomProtocolURLSchemeHandler instancesRespondToSelector:@selector(webView:startURLSchemeTask:)] ||
+	    ![MSCustomProtocolURLSchemeHandler instancesRespondToSelector:@selector(webView:stopURLSchemeTask:)] ||
+	    ![MSRichLinkGenerator respondsToSelector:@selector(linkGenerator)] ||
+	    ![MSUserNotificationCenterAnalyticsLogger instancesRespondToSelector:@selector(initWithCoreAnalyticsCollector:)] ||
+	    ![MSUserNotificationCenterAnalyticsLogger instancesRespondToSelector:@selector(coreAnalyticsCollector)] ||
+	    ![MSUserNotificationCenterAnalyticsLogger instancesRespondToSelector:@selector(setGeneratedSummarySupported:)] ||
+	    ![MSUserNotificationCenterAnalyticsLogger instancesRespondToSelector:@selector(isGeneratedSummarySupported)]) {
+		fprintf(stderr, "FAIL MailSupport compose selectors missing\n");
+		return 1;
+	}
+
+	MSCustomProtocolURLSchemeHandler *h1 = nil, *h2 = nil;
+	@autoreleasepool {
+		h1 = [MSCustomProtocolURLSchemeHandler sharedHandler];
+		h2 = [MSCustomProtocolURLSchemeHandler sharedHandler];
+	}
+	if (!h1 || h1 != h2 || ![h1 isKindOfClass:[MSCustomProtocolURLSchemeHandler class]]) {
+		fprintf(stderr, "FAIL MSCustomProtocolURLSchemeHandler sharedHandler\n"); ++f;
+	}
+	MockMSURLSchemeTask *task = [MockMSURLSchemeTask new];
+	[h1 webView:nil startURLSchemeTask:task];
+	if ([task failCount] != 1 || ![[[task failedError] domain] isEqualToString:NSURLErrorDomain] ||
+	    [[task failedError] code] != NSURLErrorUnsupportedURL) {
+		fprintf(stderr, "FAIL startURLSchemeTask error\n"); ++f;
+	}
+	[h1 webView:nil startURLSchemeTask:nil];
+	[h1 webView:nil startURLSchemeTask:[[NSObject new] autorelease]];
+	[h1 webView:nil stopURLSchemeTask:task];
+	[h1 webView:nil stopURLSchemeTask:nil];
+	if ([task failCount] != 1) {
+		fprintf(stderr, "FAIL stopURLSchemeTask mutated task\n"); ++f;
+	}
+	[task release];
+
+	MSRichLinkGenerator *g1 = nil, *g2 = nil;
+	@autoreleasepool {
+		g1 = [MSRichLinkGenerator linkGenerator];
+		g2 = [MSRichLinkGenerator linkGenerator];
+	}
+	if (!g1 || g1 != g2 || ![g1 isKindOfClass:[MSRichLinkGenerator class]]) {
+		fprintf(stderr, "FAIL MSRichLinkGenerator linkGenerator\n"); ++f;
+	}
+
+	int collectorDealloc = 0;
+	@autoreleasepool {
+		MockMSCollector *collector = [[MockMSCollector alloc] initWithDeallocCount:&collectorDealloc];
+		MSUserNotificationCenterAnalyticsLogger *logger = [[MSUserNotificationCenterAnalyticsLogger alloc] initWithCoreAnalyticsCollector:collector];
+		[collector release];
+		if (!logger || ![logger isKindOfClass:[MSUserNotificationCenterAnalyticsLogger class]]) {
+			fprintf(stderr, "FAIL initWithCoreAnalyticsCollector:\n"); ++f;
+		}
+		if ([logger coreAnalyticsCollector] != collector || collectorDealloc != 0) {
+			fprintf(stderr, "FAIL collector retention\n"); ++f;
+		}
+		if ([logger isGeneratedSummarySupported]) {
+			fprintf(stderr, "FAIL default generatedSummarySupported\n"); ++f;
+		}
+		[logger setGeneratedSummarySupported:YES];
+		if (![logger isGeneratedSummarySupported]) {
+			fprintf(stderr, "FAIL setGeneratedSummarySupported:YES\n"); ++f;
+		}
+		[logger setGeneratedSummarySupported:NO];
+		if ([logger isGeneratedSummarySupported]) {
+			fprintf(stderr, "FAIL setGeneratedSummarySupported:NO\n"); ++f;
+		}
+		[logger release];
+		if (collectorDealloc != 0) {
+			fprintf(stderr, "FAIL coreAnalyticsCollector not autoreleased across logger release\n"); ++f;
+		}
+	}
+	if (collectorDealloc != 1) {
+		fprintf(stderr, "FAIL collector leaked on logger release: %d\n", collectorDealloc); ++f;
+	}
+
+	MSUserNotificationCenterAnalyticsLogger *nilLogger = [[MSUserNotificationCenterAnalyticsLogger alloc] initWithCoreAnalyticsCollector:nil];
+	if (!nilLogger || [nilLogger coreAnalyticsCollector] != nil || [nilLogger isGeneratedSummarySupported]) {
+		fprintf(stderr, "FAIL initWithCoreAnalyticsCollector:nil\n"); ++f;
+	}
+	[nilLogger release];
+	return f;
+}
+
 int main(void)
 {
 	@autoreleasepool {
@@ -546,6 +674,16 @@ int main(void)
 		id made = [NSClassFromString(@"MSUserNotificationCenterAnalyticsLogger") alloc];
 		if ([made performSelector:NSSelectorFromString(@"initWithDarling:test:") withObject:nil withObject:nil] != made || [made performSelector:NSSelectorFromString(@"initialDarlingTest")]) { fprintf(stderr, "FAIL unknown initializer\n"); ++f; }
 		[made release];
+		if (NSClassFromString(@"WKWebViewConfiguration") != Nil ||
+		    ![MSWebKitWebViewConfigurationFactory respondsToSelector:@selector(commonWebViewConfiguration)] ||
+		    [MSWebKitWebViewConfigurationFactory commonWebViewConfiguration] != nil ||
+		    NSClassFromString(@"WKWebViewConfiguration") != Nil) {
+			fprintf(stderr, "FAIL commonWebViewConfiguration without WebKit\n"); ++f;
+		}
+		f += check_compose_helpers();
+		if (NSClassFromString(@"WKWebViewConfiguration") != Nil) {
+			fprintf(stderr, "FAIL compose helpers loaded WebKit\n"); ++f;
+		}
 		for (int i = 0; i < kExpectedCount; ++i) f += check_sym_owner(dlsym(h, kExpectedSyms[i] + 1), hdr, kExpectedSyms[i] + 1);
 		for (int i = 0; swift_n && i < kSwiftCount; ++i) { // without the name: property descriptors can share an address
 			Dl_info di; const void *p = dlsym(h, kSwiftNames[i] + 1);

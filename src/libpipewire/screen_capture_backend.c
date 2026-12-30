@@ -30,7 +30,9 @@
 #include <darling_dbus.h>
 
 #define PROBE_TIMEOUT_MS 1500
-#define CONSENT_TIMEOUT_MS 15000
+#define CALL_TIMEOUT_MS 15000
+/* The user reads the dialog, and may have another one to answer first. */
+#define DIALOG_TIMEOUT_MS 120000
 
 struct portal_cache
 {
@@ -125,12 +127,19 @@ static struct darling_screencast_portal_api portal_api_for(int timeout_ms)
 	return api;
 }
 
+/* Without a PipeWire daemon there is nothing to capture into. A program that has no runtime directory cannot look for
+ * one, but needs none of its own either: the portal gives it a connection. */
+static int daemon_is_missing(void)
+{
+	return getenv("XDG_RUNTIME_DIR") != NULL && !darling_pw_can_connect();
+}
+
 int darling_screen_capture_available(void)
 {
 	struct darling_screencast_portal_api api = portal_api_for(PROBE_TIMEOUT_MS);
 	uint32_t sources = 0;
 
-	if (!api.dbus || !darling_pw_can_connect())
+	if (!api.dbus || daemon_is_missing())
 		return 0;
 	return darling_screencast_portal_properties(&api, &sources, NULL, NULL)
 		== DARLING_SCREENCAST_OK && sources != 0;
@@ -165,9 +174,9 @@ static int portal_error(int result)
 }
 
 /* Called with portal_mutex held. */
-static int ensure_portal_session(int show_cursor, int timeout_ms)
+static int ensure_portal_session(int show_cursor)
 {
-	struct darling_screencast_portal_api api = portal_api_for(timeout_ms);
+	struct darling_screencast_portal_api api = portal_api_for(CALL_TIMEOUT_MS);
 	struct darling_screencast_config config;
 	struct portal_cache* cache = &portal_sessions[show_cursor ? 1 : 0];
 	uint32_t source_types = 0, cursor_modes = 0;
@@ -178,9 +187,8 @@ static int ensure_portal_session(int show_cursor, int timeout_ms)
 		return 0;
 	if (!api.dbus)
 		return -ENODEV;
-	/* Without a PipeWire daemon there is nothing to capture into; do not put a
-	 * consent dialog in front of the user for a stream that cannot start. */
-	if (!darling_pw_can_connect())
+	/* Do not put a consent dialog in front of the user for a stream that cannot start. */
+	if (daemon_is_missing())
 		return -ENODEV;
 
 	if (darling_screencast_portal_properties(&api, &source_types, &cursor_modes, NULL)
@@ -195,7 +203,11 @@ static int ensure_portal_session(int show_cursor, int timeout_ms)
 		config.cursor_mode = DARLING_SCREENCAST_CURSOR_EMBEDDED;
 	else if (cursor_modes & DARLING_SCREENCAST_CURSOR_HIDDEN)
 		config.cursor_mode = DARLING_SCREENCAST_CURSOR_HIDDEN;
+	/* The user can choose every monitor in the one dialog, for a program that captures more than one. A portal
+	 * that cannot share several gives one. */
+	config.multiple = 1;
 	config.persist_mode = 1;
+	config.dialog_timeout_ms = DIALOG_TIMEOUT_MS;
 
 	result = darling_screencast_session_create(&api, &config, &session);
 	if (result != DARLING_SCREENCAST_OK)
@@ -212,7 +224,7 @@ int darling_screen_capture_request_access(void)
 	int result;
 
 	pthread_mutex_lock(&portal_mutex);
-	result = ensure_portal_session(0, CONSENT_TIMEOUT_MS);
+	result = ensure_portal_session(0);
 	pthread_mutex_unlock(&portal_mutex);
 	return result;
 }
@@ -232,27 +244,41 @@ static int64_t rectangle_overlap(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
 	return (right - left) * (bottom - top);
 }
 
-/* Returns the stream whose announced rectangle best covers the requested one.
- * A zero-sized request means "any monitor"; a request outside all announced
- * rectangles falls back to the first monitor. */
+/* Returns the stream of the requested rectangle, or count when there is none.
+ * A zero-sized request means "any monitor". With only_display, or when no
+ * stream has a position, the best covering stream is used, else the first one.
+ * Otherwise the portal must place a stream on the rectangle: it covers most of it or, with no size told, starts where it
+ * does. */
 static uint32_t select_stream(const struct darling_screencast_stream* streams, uint32_t count,
-	int32_t x, int32_t y, uint32_t width, uint32_t height)
+	int32_t x, int32_t y, uint32_t width, uint32_t height, int only_display)
 {
-	uint32_t best = 0, i;
-	int64_t best_score = 0;
+	uint32_t best, i;
+	int64_t best_score;
 
 	if (!streams || count == 0)
 		return 0;
-	if (count == 1 || (!width && !height))
+	if (!width && !height)
 		return 0;
+
+	for (i = 0; i < count && !streams[i].has_position; i++)
+		;
+	if (i == count)
+		only_display = 1;
+	best = only_display ? 0 : count;
+	best_score = only_display ? 0 : (int64_t) width * height / 2;
 
 	for (i = 0; i < count; i++)
 	{
 		int32_t sw = streams[i].width > 0 ? streams[i].width : 0;
 		int32_t sh = streams[i].height > 0 ? streams[i].height : 0;
-		int64_t score = rectangle_overlap(x, y, (int32_t) width, (int32_t) height,
-			streams[i].x, streams[i].y, sw, sh);
+		int64_t score;
 
+		if (!only_display && !streams[i].has_position)
+			continue;
+		if (!only_display && (!sw || !sh) && streams[i].x == x && streams[i].y == y)
+			return i;
+		score = rectangle_overlap(x, y, (int32_t) width, (int32_t) height,
+			streams[i].x, streams[i].y, sw, sh);
 		if (score > best_score)
 		{
 			best_score = score;
@@ -372,8 +398,8 @@ static void* pump(void* argument)
 	return NULL;
 }
 
-int darling_screen_capture_open(int32_t x, int32_t y, uint32_t width, uint32_t height,
-	int show_cursor, int allow_hdr, const struct darling_screen_capture_callbacks* callbacks,
+int darling_screen_capture_open_display(int32_t x, int32_t y, uint32_t width, uint32_t height,
+	int only_display, int show_cursor, int allow_hdr, const struct darling_screen_capture_callbacks* callbacks,
 	void* user_data, struct darling_screen_capture_stream** out)
 {
 	struct darling_screen_capture_stream* capture;
@@ -390,28 +416,27 @@ int darling_screen_capture_open(int32_t x, int32_t y, uint32_t width, uint32_t h
 		return -EINVAL;
 
 	pthread_mutex_lock(&portal_mutex);
-	result = ensure_portal_session(show_cursor, CONSENT_TIMEOUT_MS);
+	result = ensure_portal_session(show_cursor);
 	if (result != 0)
 	{
 		pthread_mutex_unlock(&portal_mutex);
 		return result;
 	}
 	index = select_stream(portal_sessions[show_cursor ? 1 : 0].streams,
-		portal_sessions[show_cursor ? 1 : 0].count, x, y, width, height);
+		portal_sessions[show_cursor ? 1 : 0].count, x, y, width, height, only_display);
+	count = portal_sessions[show_cursor ? 1 : 0].count;
+	if (index >= count)
+	{
+		pthread_mutex_unlock(&portal_mutex);
+		return -ENODATA;
+	}
 	stream = &portal_sessions[show_cursor ? 1 : 0].streams[index];
 	node_id = stream->node_id;
-	count = portal_sessions[show_cursor ? 1 : 0].count;
-	fd = dup(darling_screencast_session_fd(portal_sessions[show_cursor ? 1 : 0].session));
+	fd = darling_screencast_session_take_fd(portal_sessions[show_cursor ? 1 : 0].session);
 	pthread_mutex_unlock(&portal_mutex);
 
 	if (fd < 0)
-		return -errno;
-	if (index >= count)
-	{
-		close(fd);
-		return -ENODATA;
-	}
-
+		return -EIO;
 	capture = calloc(1, sizeof(*capture));
 	if (!capture)
 	{
@@ -461,6 +486,14 @@ int darling_screen_capture_open(int32_t x, int32_t y, uint32_t width, uint32_t h
 	}
 	*out = capture;
 	return 0;
+}
+
+int darling_screen_capture_open(int32_t x, int32_t y, uint32_t width, uint32_t height,
+	int show_cursor, int allow_hdr, const struct darling_screen_capture_callbacks* callbacks,
+	void* user_data, struct darling_screen_capture_stream** out)
+{
+	return darling_screen_capture_open_display(x, y, width, height, 1, show_cursor, allow_hdr,
+		callbacks, user_data, out);
 }
 
 int darling_screen_capture_start(struct darling_screen_capture_stream* stream, int active)

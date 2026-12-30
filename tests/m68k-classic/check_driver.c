@@ -134,6 +134,24 @@ void ReleaseResource(void *handle)
 	classic_put32(memory + RESOURCE_HANDLE, 0);
 }
 uint32_t TickCount(void) { return ticks; }
+/* one drive with a disk that cannot be read */
+int _FSGetFloppyDisk(int16_t drive, uint8_t *disk, int16_t *identity);
+int32_t _FSReadFloppyTrack(int16_t drive, uint32_t cylinder, uint32_t side, void *buffer, uint32_t size);
+uint8_t _FSEjectFloppy(int16_t drive);
+int _FSGetFloppyDisk(int16_t drive, uint8_t *disk, int16_t *identity)
+{
+	static const uint8_t format[8] = { 1, 0, 80, 2, 1 };
+
+	memcpy(disk, format, sizeof format);
+	*identity = -101;
+	return drive == 1 ? 1 : -1;
+}
+int32_t _FSReadFloppyTrack(int16_t drive, uint32_t cylinder, uint32_t side, void *buffer, uint32_t size)
+{
+	(void)drive; (void)cylinder; (void)side; (void)buffer; (void)size;
+	return -1;
+}
+uint8_t _FSEjectFloppy(int16_t drive) { (void)drive; return 0; }
 void *FrontWindow(void) { return front_window; }
 void ShowWindow(void *window) { if (window == native_window_record) shows++; }
 void SelectWindow(void *window) { if (window == native_window_record) { selections++; front_window = window; } }
@@ -416,6 +434,48 @@ static void test_calls_and_broken_header(void)
 	classic_driver_shutdown();
 }
 
+/* The Disk Driver is there from the start; its calls are answered without 68k code (check_floppy.c has the answers). */
+static void test_disk_driver(void)
+{
+	struct classic_glue_env env = { .base = memory, .call68k = call68k };
+	static const uint8_t name[] = { 5, '.', 's', 'o', 'n', 'y' };
+	int16_t ref = 0, err = 1;
+	uint8_t *pb, *dce, *driver;
+	uint32_t handle;
+
+	reset();
+	env.call_ctx = &env;
+	classic_driver_bind(&env, memory);
+	handle = classic_get32(memory + classic_get32(memory + 0x11C) + 4 * 4);
+	CHECK("the Disk Driver has a DCE in unit 4", handle != 0 && classic_driver_has_ref(-5));
+	dce = memory + classic_get32(memory + handle);
+	driver = memory + classic_get32(dce);
+	CHECK("its reference number and flags", classic_get16(dce + 24) == (uint16_t)-5 && classic_get16(dce + 4) == 0x4F20);
+	CHECK("its header has the name", !memcmp(driver + 18, "\005.Sony", 6));
+	CHECK("it opens by name, in either case", classic_driver_open_named(name, NULL, &ref, &err) && ref == -5 && err == 0);
+	CHECK("DriverInstall cannot take its unit", classic_driver_install(-5) == -21);
+	CHECK("DriverRemove cannot remove it", classic_driver_remove(-5) == -25);
+	pb = classic_NewPtrSysClear(50);
+	classic_put16(pb + 22, 1);
+	classic_put16(pb + 24, (uint16_t)-5);
+	classic_put32(pb + 32, 0x100);
+	classic_put32(pb + 36, 512);
+	classic_put16(pb + 44, 1);
+	CHECK("a read reaches the disk", classic_driver_dispatch(pb, CLASSIC_DRIVER_READ) == -36 && (int16_t)classic_get16(pb + 16) == -36);
+	CHECK("a write", classic_driver_dispatch(pb, CLASSIC_DRIVER_WRITE) == -44);
+	classic_put16(pb + 26, 7);
+	CHECK("a control call", classic_driver_dispatch(pb, CLASSIC_DRIVER_CONTROL) == -17);
+	classic_put16(pb + 26, 8);
+	CHECK("a status call", classic_driver_dispatch(pb, CLASSIC_DRIVER_STATUS) == 0 && pb[31] == 2);
+	classic_put16(pb + 26, 1);
+	CHECK("status 1 is the Device Manager's", classic_driver_dispatch(pb, CLASSIC_DRIVER_STATUS) == 0 && classic_get32(pb + 28) == handle);
+	CHECK("KillIO", classic_driver_dispatch(pb, CLASSIC_DRIVER_KILL_IO) == -1);
+	CHECK("it stays open", classic_driver_close(-5) == 0 && classic_driver_has_ref(-5));
+	CHECK("no 68k code ran", log_count == 0);
+	classic_driver_shutdown();
+	CHECK("no driver is left", !classic_driver_has_ref(-5));
+}
+
 static void test_go_away_closes(void)
 {
 	struct classic_glue_env env = { .base = memory, .call68k = call68k };
@@ -488,6 +548,7 @@ int main(void)
 	test_self_close();
 	test_driver_and_desk();
 	test_calls_and_broken_header();
+	test_disk_driver();
 	test_go_away_closes();
 	return failures != 0;
 }

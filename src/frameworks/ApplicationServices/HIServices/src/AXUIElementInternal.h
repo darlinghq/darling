@@ -33,9 +33,13 @@ struct __AXUIElement {
 	UInt32 pidVersion;
 	// Seconds to wait for an answer, 0 for the global timeout
 	float timeout;
+	CFTypeRef owner;
 };
 
 // The application itself for the token 0, whatever the version is
 __attribute__((visibility("hidden"))) AXUIElementRef axElementCreate(pid_t pid, UInt32 pidVersion, uint64_t token);
+
+// The timeout of requests to elements without one of their own, in seconds. 0 for the default.
+__attribute__((visibility("hidden"))) extern float axGlobalTimeout;
 
 #endif

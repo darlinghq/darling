@@ -910,6 +910,7 @@ NewWindow	darling	a window in the application's own storage (classic_windows.c)	
 GetNewWindow	darling		fn=classic_GetNewWindow ptrs=none
 NewCWindow	darling	a color window in the application's own storage, as NewWindow (classic_windows.c)	fn=classic_NewCWindow ptrs=none
 SetWinColor	darling	the window color table is accepted and has no effect (classic_windows.c)	fn=classic_SetWinColor ptrs=none
+SetControlColor	darling	the control color table is accepted and has no effect (classic_windows.c)	fn=classic_SetControlColor ptrs=none
 GetAuxWin	darling	FALSE and the default auxiliary window record: no window has a color table of its own (classic_windows.c)	fn=classic_GetAuxWin ptrs=none
 GetNewCWindow	darling		fn=classic_GetNewCWindow ptrs=none
 ShowWindow	darling		ptrs=none
@@ -1059,7 +1060,7 @@ DragControl	darling
 SizeControl	darling	
 TrackControl	darling	the action procedure is a 68k routine: called back through a thunk (classic_callback.h)	procs=a
 GetAuxiliaryControlRecord	darling		ptrs=none
-CloseDialog	darling	Darling's CloseDialog disposes of the dialog but keeps the item list the application gave NewDialog (GUESS CD1)	ptrs=none
+CloseDialog	darling	Darling's CloseDialog disposes of the dialog but keeps the item list the application gave NewDialog (GUESS CD1)	fn=classic_CloseDialog ptrs=none
 SetDialogItem	darling	the item is the 68k user item procedure when the item type is userItem (procif=): called back through a thunk	fn=classic_SetDialogItem ptrs=none procif=item:itype:UserItemUPP procraw=item
 GetControlAction	darling	the procedure pointer the Control Manager keeps is a thunk when the application set one: given back as its 68k routine (procret=)	ptrs=none procret=ok
 SetControlAction	darling		procs=a
@@ -1069,10 +1070,10 @@ StopAlert	darling		procs=fp
 NoteAlert	darling		procs=fp
 CautionAlert	darling		procs=fp
 ModalDialog	darling		procs=fp
-NewDialog	darling		ptrs=none
-NewColorDialog	darling	the Color Dialog Manager call, over Darling dialogs	ptrs=none
-GetNewDialog	darling		ptrs=none
-DisposeDialog	darling		ptrs=none
+NewDialog	darling		fn=classic_NewDialog ptrs=none
+NewColorDialog	darling	the Color Dialog Manager call, over Darling dialogs	fn=classic_NewColorDialog ptrs=none
+GetNewDialog	darling		fn=classic_GetNewDialog ptrs=none
+DisposeDialog	darling		fn=classic_DisposeDialog ptrs=none
 IsDialogEvent	darling		fn=classic_IsDialogEvent
 DialogSelect	darling		fn=classic_DialogSelect
 DrawDialog	darling		fn=classic_DrawDialog ptrs=none
@@ -1460,7 +1461,7 @@ FSpRstFLock	darling		fn=classic_FSpRstFLock ptrs=none
 FSpCatMove	darling		fn=classic_FSpCatMove ptrs=none,none
 FSpExchangeFiles	darling		fn=classic_FSpExchangeFiles ptrs=none,none
 PBOffLine	darling	the startup volume stays on line (GUESS F4)	fn=classic_PBOffLine ptrs=ioNamePtr
-PBMountVol	darling	Darling has no disk drives (GUESS F5)	fn=classic_PBMountVol ptrs=ioNamePtr
+PBMountVol	darling	a drive number names a mounted volume or nothing (GUESS F5)	fn=classic_PBMountVol ptrs=ioNamePtr
 PBHGetVInfoAsync	darling		fn=classic_PBHGetVInfoAsync ptrs=ioNamePtr
 PBSetVInfoAsync	darling		fn=classic_PBSetVInfoAsync ptrs=ioNamePtr
 PBHRenameAsync	darling		fn=classic_PBHRenameAsync ptrs=ioNamePtr,ioMisc

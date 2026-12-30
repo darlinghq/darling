@@ -10,6 +10,7 @@
 #include "classic_be.h"
 #include "classic_events.h"
 #include "classic_internal.h"
+#include "classic_scrap.h"
 #include "emu_m68k.h"
 
 /* The event-only host tests do not link the Device Manager. A full launch supplies these hooks. */
@@ -34,6 +35,7 @@ CLASSIC_LATE(uint8_t, WaitMouseUp, (void), ())
 CLASSIC_LATE_VOID(GetMouse, (void *where), (where))
 CLASSIC_LATE_VOID(GetKeys, (uint32_t *keys), (keys))
 CLASSIC_LATE(int16_t, PostEvent, (int16_t code, uint32_t message), (code, message))
+CLASSIC_LATE(int32_t, _HIPostClassicApplicationEvent, (int16_t code, uint32_t message), (code, message))
 CLASSIC_LATE_VOID(FlushEvents, (uint16_t which, uint16_t stop), (which, stop))
 CLASSIC_LATE(uint8_t, GetNextEvent, (uint16_t mask, void *event), (mask, event))
 CLASSIC_LATE(uint8_t, EventAvail, (uint16_t mask, void *event), (mask, event))
@@ -61,6 +63,7 @@ extern void GetMouse(void *where);
 extern void GetKeys(uint32_t *keys);
 extern int16_t PostEvent(int16_t code, uint32_t message);
 extern void FlushEvents(uint16_t which, uint16_t stop);
+extern int32_t _HIPostClassicApplicationEvent(int16_t code, uint32_t message);
 extern uint8_t GetNextEvent(uint16_t mask, void *event);
 extern uint8_t EventAvail(uint16_t mask, void *event);
 
@@ -71,13 +74,15 @@ extern int32_t CFRunLoopRunInMode(const void *mode, double seconds, uint8_t retu
 #endif
 
 /* Event kinds (Toolbox Essentials 2-79) and the result code of PostEvent. */
-enum { MOUSE_DOWN = 1, MOUSE_UP = 2, KEY_DOWN = 3, KEY_UP = 4, AUTO_KEY = 5, DISK_EVT = 7 };
+enum { MOUSE_DOWN = 1, MOUSE_UP = 2, KEY_DOWN = 3, KEY_UP = 4, AUTO_KEY = 5, DISK_EVT = 7,
+	APP1_EVT = 12, APP2_EVT = 13, APP3_EVT = 14 };
 enum { EVT_NOT_ENB = 1 };
 #define KIND_MASK(kind) (1u << (kind))
-/* The events the Operating System event queue holds (Toolbox Essentials 2-94): the low-level ones, not update, activate,
-   operating-system or high-level events. */
+#define APP_EVENTS_MASK (KIND_MASK(APP1_EVT) | KIND_MASK(APP2_EVT) | KIND_MASK(APP3_EVT))
+/* The events the Operating System event queue holds: the low-level ones (Toolbox Essentials 2-94), not update, activate,
+   operating-system or high-level events, and the application's own ones (HIToolbox, _HIPostClassicApplicationEvent). */
 #define OS_QUEUE_MASK (KIND_MASK(MOUSE_DOWN) | KIND_MASK(MOUSE_UP) | KIND_MASK(KEY_DOWN) | KIND_MASK(KEY_UP) \
-	| KIND_MASK(AUTO_KEY) | KIND_MASK(DISK_EVT))
+	| KIND_MASK(AUTO_KEY) | KIND_MASK(DISK_EVT) | APP_EVENTS_MASK)
 #define KEYMAP_SIZE 16u
 
 static struct {
@@ -231,9 +236,14 @@ void ClassicGetKeys(void *keys)
 		memcpy(keys, map, KEYMAP_SIZE);
 }
 
+/* The event-only host tests have no Scrap Manager. */
+extern void classic_scrap_refresh(int point) __attribute__((weak));
+
 void ClassicSystemTask(void)
 {
 	poll();
+	if (classic_scrap_refresh != NULL)
+		classic_scrap_refresh(CLASSIC_SCRAP_POLL);
 	if (classic_desk_task != NULL)
 		classic_desk_task();
 }
@@ -246,6 +256,8 @@ void ClassicSystemClick(void *event, void *window)
 
 uint8_t ClassicSystemEdit(int16_t command)
 {
+	if (classic_scrap_refresh != NULL)
+		classic_scrap_refresh(CLASSIC_SCRAP_INPUT);
 	return classic_desk_edit != NULL ? classic_desk_edit(command) : 0;
 }
 
@@ -273,7 +285,8 @@ void ClassicSystemMenu(int32_t selection)
 }
 
 /* Toolbox Essentials 2-103 to 2-105: only the kinds of the Operating System queue can be posted, and only those the system event
-   mask enables; anything else is evtNotEnb and nothing is posted. */
+   mask enables; anything else is evtNotEnb and nothing is posted. Darling's PostEvent is Carbon's, so the application's own
+   kinds go to the function of its classic Event Manager. */
 int16_t ClassicPostEvent(int16_t code, int32_t message)
 {
 	uint32_t bit = code >= 0 && code < 16 ? KIND_MASK(code) : 0;
@@ -281,6 +294,8 @@ int16_t ClassicPostEvent(int16_t code, int32_t message)
 	need_init();
 	if (!(bit & OS_QUEUE_MASK & classic_get16(ev.sys_evt_mask)))
 		return EVT_NOT_ENB;
+	if (bit & APP_EVENTS_MASK)
+		return (int16_t)_HIPostClassicApplicationEvent(code, (uint32_t)message);
 	return PostEvent(code, (uint32_t)message);
 }
 

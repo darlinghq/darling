@@ -7,6 +7,18 @@
 #include <stdio.h>
 
 static int failures;
+static int trackedDeallocated;
+
+@interface TrackedObject : NSObject
+@end
+
+@implementation TrackedObject
+- (void)dealloc
+{
+	++trackedDeallocated;
+	[super dealloc];
+}
+@end
 
 static void expect(BOOL ok, const char *what)
 {
@@ -74,6 +86,58 @@ static void expect(BOOL ok, const char *what)
 	received = event;
 }
 @end
+
+static void checkMethods(void)
+{
+	ICMNoteEditorController *first = [ICMNoteEditorController editorControllerWithIdentifier:@"a" options:0];
+	ICMNoteEditorController *second = [ICMNoteEditorController editorControllerWithIdentifier:@"a" options:0];
+	expect([first isKindOfClass:[ICMNoteEditorController class]] && first != second, "a new editor controller each time");
+	expect([first view] != nil, "editor controller has a view");
+	[first dismissAutoCompleteUI];
+	expect([first textView] == nil, "no editor text view yet");
+	expect([first note] == nil && [first valueForKey:@"note"] == nil, "no note loaded yet");
+	expect(![first canStyleTextForFomatter:nil], "cannot style text without note");
+	expect(![first isShowingPasswordScreen], "not showing password screen");
+	expect(![first canAddTable], "cannot add table without note");
+	expect([first auxiliaryResponder] == nil, "no auxiliary responder");
+	expect(![first isEditingTableCell], "not editing table cell");
+	expect(![first canAddPhoto], "cannot add photo without note");
+	expect([first passwordViewController] == nil, "no password view controller");
+	expect(![first validateUserInterfaceItem:nil], "validateUserInterfaceItem returns NO without note");
+	expect(![first wantsNoteUndoManager], "does not want note undo manager without note");
+	expect(![first canZoomIn] && ![first canZoomOut] && ![first canZoomReset], "cannot zoom without note");
+	[first insertFile:nil];
+	[first insertAudioAttachment:nil];
+	[first closeStylePopoverIfNecessary];
+	expect(![first isSettingNote] && [first invitation] == nil && [first searchRegexFinder] == nil, "editor controller idle state without note");
+	[first scrollToFirstSearchMatchIfNecessaryForSearchResult:nil];
+	[first showStyleMenu:nil];
+	[first highlightSearchMatchesForRegexFinder:nil];
+	[ICMovieController pauseIfPlaying];
+	expect(![ICPaperCommonUtilities shouldResumeLastQuickNote], "does not resume last quick note");
+	ICSharedWithYouController *shared = [ICSharedWithYouController sharedController];
+	expect(shared != nil && shared == [ICSharedWithYouController sharedController], "shared with you controller");
+	[shared setManagedObjectContext:nil];
+	trackedDeallocated = 0;
+	ICSharedWithYouController *owned = [[ICSharedWithYouController alloc] init];
+	TrackedObject *firstCtx = [[TrackedObject alloc] init];
+	TrackedObject *secondCtx = [[TrackedObject alloc] init];
+	[owned setManagedObjectContext:(NSManagedObjectContext *)firstCtx];
+	[firstCtx release];
+	expect([owned valueForKey:@"managedObjectContext"] == firstCtx && trackedDeallocated == 0, "shared with you controller retains context");
+	[owned setManagedObjectContext:(NSManagedObjectContext *)firstCtx];
+	expect([owned valueForKey:@"managedObjectContext"] == firstCtx && trackedDeallocated == 0, "self-assignment keeps context alive");
+	[owned setManagedObjectContext:(NSManagedObjectContext *)secondCtx];
+	[secondCtx release];
+	expect([owned valueForKey:@"managedObjectContext"] == secondCtx && trackedDeallocated == 1, "replacing context releases previous");
+	[owned setManagedObjectContext:nil];
+	expect([owned valueForKey:@"managedObjectContext"] == nil && trackedDeallocated == 2, "clearing context releases it");
+	TrackedObject *thirdCtx = [[TrackedObject alloc] init];
+	[owned setManagedObjectContext:(NSManagedObjectContext *)thirdCtx];
+	[thirdCtx release];
+	[owned release];
+	expect(trackedDeallocated == 3, "dealloc releases context");
+}
 
 int main(void)
 {
@@ -143,6 +207,7 @@ int main(void)
 		expect(ICNotesGetVisibleRangeFromActivity().length == 0, "visible range");
 		ICTK2TextContainer *container = [[[ICTK2TextContainer alloc] initWithSize:NSMakeSize(10, 10)] autorelease];
 		expect([container layoutManager] == nil, "layoutManager");
+		checkMethods();
 	}
 	return failures ? 1 : 0;
 }

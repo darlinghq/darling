@@ -25,6 +25,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <string>
 #include <cstring>
 #include <sys/stat.h>
+#include <sys/attr.h>
 #include <sys/types.h>
 #include <unistd.h>
 #include <algorithm>
@@ -54,6 +55,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <darling/emulation/linux_premigration/ext/file_handle.h>
 
 #include "FileManagerInternal.h"
+#include "FileManagerWork.h"
 
 #define STUB() printf("STUB %s\n", __PRETTY_FUNCTION__);
 
@@ -102,6 +104,9 @@ OSStatus FSPathMakeRefWithOptions(const uint8_t* path, long options, FSRef* fsre
 
 bool FSRefMakePath(const FSRef* fsref, std::string& out)
 {
+	if (!fsref)
+		return false;
+
 	char name[4096];
 	int ret = sys_handle_to_name((RefData*) fsref, name);
 	if (ret != 0)
@@ -136,7 +141,10 @@ OSStatus FSDeleteObject(const FSRef* fsref)
 	std::string path;
 	if (FSRefMakePath(fsref, path))
 	{
-		if (::unlink(path.c_str()) == -1)
+		// a folder has to be empty; a symbolic link is removed itself
+		struct stat st;
+		if (::lstat(path.c_str(), &st) == -1
+			|| (S_ISDIR(st.st_mode) ? ::rmdir(path.c_str()) : ::unlink(path.c_str())) == -1)
 			return fsSpecError(errno);
 		return noErr;
 	}
@@ -286,6 +294,8 @@ OSStatus FSGetCatalogInfo(const FSRef* ref, uint32_t infoBits, FSCatalogInfo* in
 {
 	std::string path;
 
+	if (!ref)
+		return paramErr;
 	if (!FSRefMakePath(ref, path))
 		return fnfErr;
 
@@ -443,6 +453,8 @@ OSErr FSSetCatalogInfo(const FSRef* ref, FSCatalogInfoBitmap whichInfo, const FS
 	// Test: tests/src/file_manager_create_res_file.c
 	if (!catalogInfo && whichInfo != 0)
 		return errFSMissingCatInfo;
+	if (!ref)
+		return paramErr;
 	if (!FSRefMakePath(ref, path))
 		return fnfErr;
 
@@ -581,7 +593,7 @@ OSErr fsSpecError(int err)
 }
 
 // Makes the FSRef of a folder path, creating the folder when asked and it is missing.
-static OSStatus folderRefAtPath(
+OSStatus folderRefAtPath(
     const char* path,Boolean createFolder,FSRef* location)
 {
     if (!path || !*path || !location)
@@ -702,7 +714,7 @@ static OSStatus standardFolder(long vRefNum, OSType folderType, Boolean createFo
 	return fnfErr;
 }
 
-OSStatus FSFindFolder(long vRefNum, OSType folderType, Boolean createFolder, FSRef* location)
+OSStatus findBuiltInFolder(long vRefNum, OSType folderType, Boolean createFolder, FSRef* location)
 {
 	if (folderType == kTemporaryFolderType)
 	{
@@ -744,6 +756,15 @@ OSStatus FSFindFolder(long vRefNum, OSType folderType, Boolean createFolder, FSR
 	}
 	else
 		return standardFolder(vRefNum, folderType, createFolder, location);
+}
+
+void appendBuiltInFolderTypes(std::vector<OSType>& types)
+{
+	for (const auto& entry : kStandardFolders)
+		types.push_back(entry.type);
+	types.push_back(kTemporaryFolderType);
+	types.push_back(kDesktopFolderType);
+	types.push_back(kSystemDesktopFolderType);
 }
 
 // Whether the object at `path` is inside the folder of the given type and domain, at any depth. The folder itself
@@ -1269,6 +1290,59 @@ static ForkPositionResult resolveForkPosition(SInt64 mark, SInt64 size, UInt16 p
 		return kForkPosPastEnd;
 	return kForkPosOK;
 }
+
+#if !__LP64__
+static OSStatus lockForkRange(SInt16 ref, UInt16 mode, SInt64 offset, UInt64 length, UInt64* rangeStart, bool lock)
+{
+	std::lock_guard<std::mutex> guard(g_openForksLock);
+	auto it = g_openForks.find(ref);
+	if (it == g_openForks.end())
+		return rfNumErr;
+	const OpenFork& fork = it->second;
+	if (fork.fd == -1)
+		return errFSOperationNotSupported;
+
+	SInt64 base = 0;
+	switch (mode & 3)
+	{
+		case fsAtMark: offset = 0; base = forkMark(fork); break;
+		case fsFromMark: base = forkMark(fork); break;
+		case fsFromLEOF: base = forkSize(fork); break;
+	}
+	SInt64 start;
+	if (base < 0 || __builtin_add_overflow(base, offset, &start) || start < 0
+		|| length > (UInt64) INT64_MAX - (UInt64) start)
+		return posErr;
+
+	struct flock region = {};
+	region.l_start = start;
+	region.l_len = length;
+	region.l_whence = SEEK_SET;
+	region.l_type = lock ? F_WRLCK : F_UNLCK;
+	// A zero-length range follows the record-lock convention of the host and extends to the end of the file (Mac OS X refuses it).
+	if (::fcntl(fork.fd, F_SETLK, &region) != 0)
+	{
+		if (errno == EACCES || errno == EAGAIN)
+			return afpLockErr;
+		if (errno == EBADF)
+			return wrPermErr;
+		return fsSpecError(errno);
+	}
+	if (rangeStart)
+		*rangeStart = start;
+	return noErr;
+}
+
+OSStatus FSLockRange(SInt16 forkRefNum, UInt16 positionMode, SInt64 positionOffset, UInt64 requestCount, UInt64* rangeStart)
+{
+	return lockForkRange(forkRefNum, positionMode, positionOffset, requestCount, rangeStart, true);
+}
+
+OSStatus FSUnlockRange(SInt16 forkRefNum, UInt16 positionMode, SInt64 positionOffset, UInt64 requestCount, UInt64* rangeStart)
+{
+	return lockForkRange(forkRefNum, positionMode, positionOffset, requestCount, rangeStart, false);
+}
+#endif
 
 OSErr FSGetForkPosition(FSIORefNum forkRefNum, SInt64* position)
 {
@@ -1860,6 +1934,18 @@ static const uint64_t kClassicVolumeBytes = 0xFFFFull * kClassicBlockSize;
 // kFSVolFlagSoftwareLockedMask (0x8000) when it is read-only, signature 0x482b ('H+'), file system ID 0, next catalog ID 0, drive number
 // 1; every listed volume has the next number below the one before, starting with the startup volume at -100.
 // Test: tests/src/file_manager_iterators.c (volume info test), tests/src/file_manager_volumes.c
+namespace
+{
+// The host mount has no fields for the legacy backup timestamp or Finder volume metadata.
+constexpr char volumeMetadataAttribute[] = "com.darling.carbon.volume";
+struct VolumeMetadata
+{
+	UInt8 present;
+	UInt8 backupDate[8];
+	UInt8 finderInfo[32];
+};
+}
+
 OSErr FSGetVolumeInfo(FSVolumeRefNum volume, ItemCount volumeIndex, FSVolumeRefNum* actualVolume, FSVolumeInfoBitmap whichInfo, FSVolumeInfo* info, HFSUniStr255* volumeName, FSRef* rootDirectory)
 {
 	FSVolume vol;
@@ -1883,19 +1969,48 @@ OSErr FSGetVolumeInfo(FSVolumeRefNum volume, ItemCount volumeIndex, FSVolumeRefN
 		struct stat st;
 		if (::stat(vol.mountPoint.c_str(), &st) != 0)
 			return fsSpecError(errno);
+		VolumeMetadata recorded = {};
+		if (whichInfo & (kFSVolInfoBackupDate | kFSVolInfoFinderInfo))
+		{
+			if (getxattr(vol.mountPoint.c_str(), volumeMetadataAttribute, &recorded, sizeof(recorded), 0, 0) != sizeof(recorded))
+				recorded.present = 0;
+		}
+
+		// What the volume itself records (getattrlist(2)); only disk image volumes answer
+		struct __attribute__((packed))
+		{
+			uint32_t length;
+			struct timespec created;
+			uint32_t files, folders;
+		} own;
+		struct attrlist request = {};
+		request.bitmapcount = ATTR_BIT_MAP_COUNT;
+		request.commonattr = ATTR_CMN_CRTIME;
+		request.volattr = ATTR_VOL_INFO | ATTR_VOL_FILECOUNT | ATTR_VOL_DIRCOUNT;
+		const bool recordsItself = (whichInfo & (kFSVolInfoCreateDate | kFSVolInfoFileCount | kFSVolInfoDirCount))
+			&& ::getattrlist(vol.mountPoint.c_str(), &request, &own, sizeof(own), 0) == 0;
 
 		if (whichInfo & kFSVolInfoCreateDate)
-			info->createDate = Darling::time_tToUTC(st.st_ctime);
+			info->createDate = Darling::time_tToUTC(recordsItself ? own.created.tv_sec : st.st_ctime);
 		if (whichInfo & kFSVolInfoModDate)
 			info->modifyDate = Darling::time_tToUTC(st.st_mtime);
 		if (whichInfo & kFSVolInfoBackupDate)
-			memset(&info->backupDate, 0, sizeof(info->backupDate));
+		{
+			info->backupDate = {};
+			if (recorded.present & 1)
+			{
+				const auto* b = recorded.backupDate;
+				info->backupDate.highSeconds = (UInt16) b[0] << 8 | b[1];
+				info->backupDate.lowSeconds = (UInt32) b[2] << 24 | (UInt32) b[3] << 16 | (UInt32) b[4] << 8 | b[5];
+				info->backupDate.fraction = (UInt16) b[6] << 8 | b[7];
+			}
+		}
 		if (whichInfo & kFSVolInfoCheckedDate)
 			memset(&info->checkedDate, 0, sizeof(info->checkedDate));
 		if (whichInfo & kFSVolInfoFileCount)
-			info->fileCount = (UInt32) (sf.f_files - sf.f_ffree);
+			info->fileCount = recordsItself ? own.files : (UInt32) (sf.f_files - sf.f_ffree);
 		if (whichInfo & kFSVolInfoDirCount)
-			info->folderCount = 0;
+			info->folderCount = recordsItself ? own.folders : 0;
 		uint64_t totalBytes = (UInt64) sf.f_blocks * sf.f_bsize, freeBytes = (UInt64) sf.f_bfree * sf.f_bsize;
 		uint32_t blockSize = (uint32_t) sf.f_bsize, totalBlocks = (uint32_t) sf.f_blocks, freeBlocks = (uint32_t) sf.f_bfree;
 
@@ -1941,6 +2056,8 @@ OSErr FSGetVolumeInfo(FSVolumeRefNum volume, ItemCount volumeIndex, FSVolumeRefN
 				info->finderInfo[2] = (UInt8) (blessedID >> 8);
 				info->finderInfo[3] = (UInt8) blessedID;
 			}
+			if (recorded.present & 2)
+				memcpy(info->finderInfo, recorded.finderInfo, sizeof(info->finderInfo));
 		}
 		if (whichInfo & kFSVolInfoFlags)
 		{
@@ -1956,8 +2073,8 @@ OSErr FSGetVolumeInfo(FSVolumeRefNum volume, ItemCount volumeIndex, FSVolumeRefN
 		}
 		if (whichInfo & kFSVolInfoDriveInfo)
 		{
-			info->driveNumber = g_fsClassicProgram ? classicDriveNumber(vol.vRefNum) : 1;
-			info->driverRefNum = g_fsClassicProgram ? kClassicDiskDriverRefNum : 0;
+			info->driveNumber = g_fsClassicProgram ? fsClassicDriveNumber(vol.vRefNum) : 1;
+			info->driverRefNum = g_fsClassicProgram ? fsClassicDriverRefNum(vol.vRefNum) : 0;
 		}
 	}
 
@@ -1981,6 +2098,60 @@ OSErr FSGetVolumeInfo(FSVolumeRefNum volume, ItemCount volumeIndex, FSVolumeRefN
 		return fsRefOfItem((const uint8_t*) vol.mountPoint.c_str(), rootDirectory, nullptr);
 	return noErr;
 }
+
+#if !__LP64__
+OSErr FSSetVolumeInfo(FSVolumeRefNum volume, FSVolumeInfoBitmap whichInfo, const FSVolumeInfo* info)
+{
+	if (whichInfo & ~kFSVolInfoSettableInfo)
+		return errFSBadInfoBitmap;
+	if (whichInfo && !info)
+		return paramErr;
+	FSVolume mounted;
+	if (!fsVolumeByRefNum(volume, mounted))
+		return nsvErr;
+	if (whichInfo & kFSVolInfoFlags)
+	{
+		FSVolumeInfo current;
+		OSErr status = FSGetVolumeInfo(volume, 0, nullptr, kFSVolInfoFlags, &current, nullptr, nullptr);
+		if (status != noErr)
+			return status;
+		// Changing the host's mount and journaling flags requires a filesystem-specific backend.
+		if (info->flags != current.flags)
+			return errFSOperationNotSupported;
+	}
+	if (!(whichInfo & (kFSVolInfoBackupDate | kFSVolInfoFinderInfo)))
+		return noErr;
+	if (mounted.readOnly)
+		return wPrErr;
+
+	static std::mutex metadataLock;
+	std::lock_guard<std::mutex> lock(metadataLock);
+	const char* path = mounted.mountPoint.c_str();
+	VolumeMetadata recorded = {};
+	if (getxattr(path, volumeMetadataAttribute, &recorded, sizeof(recorded), 0, 0) != sizeof(recorded))
+		recorded.present = 0;
+	if (whichInfo & kFSVolInfoBackupDate)
+	{
+		const UTCDateTime& date = info->backupDate;
+		UInt8* b = recorded.backupDate;
+		b[0] = date.highSeconds >> 8;
+		b[1] = date.highSeconds;
+		for (unsigned i = 0; i < 4; ++i)
+			b[2 + i] = date.lowSeconds >> (24 - 8 * i);
+		b[6] = date.fraction >> 8;
+		b[7] = date.fraction;
+		recorded.present |= 1;
+	}
+	if (whichInfo & kFSVolInfoFinderInfo)
+	{
+		memcpy(recorded.finderInfo, info->finderInfo, sizeof(recorded.finderInfo));
+		recorded.present |= 2;
+	}
+	if (setxattr(path, volumeMetadataAttribute, &recorded, sizeof(recorded), 0, 0) != 0)
+		return fsSpecError(errno);
+	return noErr;
+}
+#endif
 
 // Finds the volume an eject or unmount may act on. A refusal leaves dissenter as it was (observed for an unknown
 // volume on macOS 10.14.4 and 26.7.3); no dissenting process is identified, so an attempt stores 0.
@@ -2216,21 +2387,34 @@ static bool readAppleDouble(const std::string& path, bool& marked)
 	return true;
 }
 
+static bool transferCanceled(const std::atomic<FileTransferState>* control)
+{
+	return control && control->load() == FileTransferState::canceled;
+}
+
+static bool beginTransferCommit(std::atomic<FileTransferState>* control)
+{
+	FileTransferState expected = FileTransferState::running;
+	return !control || control->compare_exchange_strong(expected, FileTransferState::committing);
+}
+
 // copyfile() goes on after an attribute it cannot write and may still return 0
 static int stopAtError(int what, int stage, copyfile_state_t state, const char* src, const char* dst, void* context)
 {
-	return stage == COPYFILE_ERR ? COPYFILE_QUIT : COPYFILE_CONTINUE;
+	return stage == COPYFILE_ERR || transferCanceled(static_cast<const std::atomic<FileTransferState>*>(context))
+		? COPYFILE_QUIT : COPYFILE_CONTINUE;
 }
 
 // copyfile(3) of one item. It fails when data or an attribute cannot be written or the copy cannot be closed; copyfile()
 // ignores errors in reading an attribute and in setting flags, mode and dates.
-static bool copyItem(const std::string& src, const std::string& dst, copyfile_flags_t what)
+static bool copyItem(const std::string& src, const std::string& dst, copyfile_flags_t what, std::atomic<FileTransferState>* control)
 {
 	copyfile_state_t state = copyfile_state_alloc();
 	if (!state)
 		return false;
 	const uint32_t blockSize = 1 << 20;
 	const bool copied = copyfile_state_set(state, COPYFILE_STATE_STATUS_CB, (const void*) stopAtError) == 0
+		&& (!control || copyfile_state_set(state, COPYFILE_STATE_STATUS_CTX, control) == 0)
 		&& copyfile_state_set(state, COPYFILE_STATE_BSIZE, &blockSize) == 0
 		&& copyfile(src.c_str(), dst.c_str(), state, what | COPYFILE_NOFOLLOW) >= 0;
 	// the state holds the descriptors: a late write error shows when they close
@@ -2239,8 +2423,10 @@ static bool copyItem(const std::string& src, const std::string& dst, copyfile_fl
 
 // Copies an item with its data, extended attributes (the resource fork and Finder information among them), mode, flags
 // and dates
-static bool copyRecursive(const std::string& src, const std::string& dst)
+static bool copyRecursive(const std::string& src, const std::string& dst, std::atomic<FileTransferState>* control)
 {
+	if (transferCanceled(control))
+		return false;
 	struct stat st;
 	if (lstat(src.c_str(), &st) != 0)
 		return false;
@@ -2278,7 +2464,7 @@ static bool copyRecursive(const std::string& src, const std::string& dst)
 					ok = lstat((src + "/" + (entry->d_name + 2)).c_str(), &made) == 0 && readAppleDouble(subSrc, marked);
 					continue;
 				}
-				ok = copyRecursive(subSrc, subDst);
+				ok = copyRecursive(subSrc, subDst, control);
 			}
 			// NULL with errno set is a failed read, not the end of the folder
 			if (ok && errno != 0)
@@ -2290,7 +2476,7 @@ static bool copyRecursive(const std::string& src, const std::string& dst)
 		// after the items, which change the folder's dates and which its own mode may not let in
 		what = COPYFILE_METADATA;
 	}
-	if (!copyItem(src, dst, what))
+	if (!copyItem(src, dst, what, control))
 		return false;
 	if (!S_ISLNK(st.st_mode))
 		return true;
@@ -2481,8 +2667,10 @@ static OSStatus respell(const std::string& source, const std::string& target, co
 // with fBsyErr too, and a bind mount of the same file system is not noticed. The other option bits
 // (SkipSourcePermissionCheck, DoNotMoveAcrossVolumes, SkipPreflight) are ignored; a move never crosses volumes.
 static OSStatus transferItem(const std::string& source, const std::string& destDir, CFStringRef name,
-	OptionBits options, bool copy, std::string& target)
+	OptionBits options, bool copy, std::string& target, std::atomic<FileTransferState>* control = nullptr)
 {
+	if (transferCanceled(control))
+		return userCanceledErr;
 	std::string leaf;
 	OSStatus err = leafOfNewName(source, name, copy, leaf);
 	if (err != noErr)
@@ -2519,6 +2707,8 @@ static OSStatus transferItem(const std::string& source, const std::string& destD
 		{
 			if (copy)
 				return dupFNErr;
+			if (!beginTransferCommit(control))
+				return userCanceledErr;
 			return sameParent && leaf != sourceLeaf && !hasEntry(destDir, leaf) ? respell(source, target, destDir) : noErr;
 		}
 	}
@@ -2540,6 +2730,8 @@ static OSStatus transferItem(const std::string& source, const std::string& destD
 	bool aside = exists && (S_ISDIR(sourceStat.st_mode) || S_ISDIR(oldStat.st_mode));
 	if (!copy)
 	{
+		if (!beginTransferCommit(control))
+			return userCanceledErr;
 		// rename() does nothing between two links of one file, and the target already is what was asked for
 		if (exists && sameItem(sourceStat, oldStat))
 			return ::unlink(source.c_str()) == 0 ? (OSStatus) noErr : (OSStatus) fsSpecError(errno);
@@ -2550,8 +2742,13 @@ static OSStatus transferItem(const std::string& source, const std::string& destD
 	std::string staged;
 	if (!unusedName(destDir, staged))
 		return fsSpecError(errno);
-	err = copyRecursive(source, staged) && sidecarCanFollow(destDir, staged, leaf)
-		? putInPlace(staged, target, destDir, exists, aside, dirStat.st_dev) : ioErr;
+	bool copied = copyRecursive(source, staged, control) && sidecarCanFollow(destDir, staged, leaf);
+	if (!beginTransferCommit(control))
+		err = userCanceledErr;
+	else if (!copied)
+		err = ioErr;
+	else
+		err = putInPlace(staged, target, destDir, exists, aside, dirStat.st_dev);
 	if (err != noErr)
 		removeTree(staged, dirStat.st_dev);
 	return err;
@@ -2585,8 +2782,8 @@ extern "C" OSStatus FSMoveObjectSync(const FSRef *source, const FSRef *destinati
 }
 
 // The same on paths: the caller frees the path of the new item, which is NULL after an error
-static OSStatus transferPath(const char* sourcePath, const char* destDirPath, CFStringRef name, char** targetPath,
-	OptionBits options, bool copy)
+OSStatus transferFileManagerPath(const char* sourcePath, const char* destDirPath, CFStringRef name, char** targetPath,
+	OptionBits options, bool copy, std::atomic<FileTransferState>* control)
 {
 	if (targetPath)
 		*targetPath = nullptr;
@@ -2603,7 +2800,7 @@ static OSStatus transferPath(const char* sourcePath, const char* destDirPath, CF
 	if (targetPath && realpath(destDirPath, folder))
 		destDirPath = folder;
 
-	OSStatus err = transferItem(source, destDirPath, name, options, copy, target);
+	OSStatus err = transferItem(source, destDirPath, name, options, copy, target, control);
 	if (err == noErr && targetPath)
 		*targetPath = strdup(target.c_str());
 	return err;
@@ -2612,13 +2809,13 @@ static OSStatus transferPath(const char* sourcePath, const char* destDirPath, CF
 extern "C" OSStatus FSPathCopyObjectSync(const char* sourcePath, const char* destDirPath, CFStringRef destName,
 	char** targetPath, OptionBits options)
 {
-	return transferPath(sourcePath, destDirPath, destName, targetPath, options, true);
+	return transferFileManagerPath(sourcePath, destDirPath, destName, targetPath, options, true);
 }
 
 extern "C" OSStatus FSPathMoveObjectSync(const char* sourcePath, const char* destDirPath, CFStringRef destName,
 	char** targetPath, OptionBits options)
 {
-	return transferPath(sourcePath, destDirPath, destName, targetPath, options, false);
+	return transferFileManagerPath(sourcePath, destDirPath, destName, targetPath, options, false);
 }
 
 

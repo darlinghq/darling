@@ -3375,3 +3375,9 @@ module _assert [system] [extern_c] {
   header "_assert.h"
   export *
 }
+
+module libkern [system] [extern_c] {
+  header "libkern/OSCacheControl.h"
+  export Darwin
+  export *
+}

@@ -3,38 +3,187 @@
 
 #import <Foundation/Foundation.h>
 #import <darling-stub-class.h>
+#include <Block.h>
+#include <objc/runtime.h>
 #include <os/lock.h>
+#include <pthread.h>
 #include <sys/sysctl.h>
 
 #define EXPORT extern __attribute__((visibility("default")))
 
-// Stubs: the methods of these classes are not known, so no promise is kept and no lazy value is made.
+// Stubs: unknown methods on these classes log and return nil.
 DARLING_STUB_CLASS(NFLazy)
 DARLING_STUB_CLASS(NFPromise)
 
-// GUESS from the name: an os_unfair_lock, and no methods other than those of NSLocking.
+static BOOL initRecursiveMutex(pthread_mutex_t *mutex)
+{
+	pthread_mutexattr_t attr;
+	if (pthread_mutexattr_init(&attr) != 0) return NO;
+	int rc = pthread_mutexattr_settype(&attr, PTHREAD_MUTEX_RECURSIVE);
+	if (rc == 0) rc = pthread_mutex_init(mutex, &attr);
+	pthread_mutexattr_destroy(&attr);
+	return rc == 0;
+}
+
+@interface _NFLazyState : NSObject {
+	pthread_mutex_t _lock;
+	BOOL _lockInitialized;
+	id (^_constructor)(void);
+	id _value;
+	BOOL _evaluated;
+}
+- (instancetype)initWithConstructor:(id (^)(void))constructor;
+- (id)evaluate;
+@end
+
+@implementation _NFLazyState
+
+- (instancetype)initWithConstructor:(id (^)(void))constructor
+{
+	if ((self = [super init])) {
+		if (!initRecursiveMutex(&_lock)) {
+			[self release];
+			return nil;
+		}
+		_lockInitialized = YES;
+		_constructor = constructor ? Block_copy(constructor) : NULL;
+	}
+	return self;
+}
+
+- (id)evaluate
+{
+	id out = nil;
+	pthread_mutex_lock(&_lock);
+	@try {
+		if (!_evaluated) {
+			id (^ctor)(void) = _constructor;
+			_constructor = NULL;
+			_evaluated = YES;
+			if (ctor) {
+				@try {
+					_value = [ctor() retain];
+				} @finally {
+					Block_release(ctor);
+				}
+			}
+		}
+		out = [[_value retain] autorelease];
+	} @finally {
+		pthread_mutex_unlock(&_lock);
+	}
+	return out;
+}
+
+- (void)dealloc
+{
+	if (_constructor) Block_release(_constructor);
+	[_value release];
+	if (_lockInitialized) pthread_mutex_destroy(&_lock);
+	[super dealloc];
+}
+
+@end
+
+static const char kNFLazyStateKey = 0;
+
+@interface NFLazy (Methods)
+- (instancetype)initWithConstructor:(id (^)(void))constructor;
+- (id)value;
+@end
+
+@implementation NFLazy (Methods)
+
+// GUESS from the name: evaluates constructor at most once on first -value access and caches the result.
+- (instancetype)initWithConstructor:(id (^)(void))constructor
+{
+	if ((self = [super init])) {
+		_NFLazyState *state = [[_NFLazyState alloc] initWithConstructor:constructor];
+		if (!state) {
+			[self release];
+			return nil;
+		}
+		objc_setAssociatedObject(self, &kNFLazyStateKey, state, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+		[state release];
+	}
+	return self;
+}
+
+- (id)value
+{
+	_NFLazyState *state = objc_getAssociatedObject(self, &kNFLazyStateKey);
+	return state ? [state evaluate] : nil;
+}
+
+@end
+
+// GUESS from the name: os_unfair_lock for options == 0; non-zero options use a recursive pthread mutex.
 __attribute__((visibility("default")))
 @interface NFUnfairLock : NSObject <NSLocking> {
 	os_unfair_lock _lock;
+	pthread_mutex_t _recursiveLock;
+	BOOL _recursive;
 }
+- (instancetype)initWithOptions:(NSInteger)options;
+- (void)performWithLockSync:(void (^)(void))block;
 @end
 
 @implementation NFUnfairLock
 
 - (instancetype)init
 {
-	if ((self = [super init])) _lock = OS_UNFAIR_LOCK_INIT;
+	return [self initWithOptions:0];
+}
+
+- (instancetype)initWithOptions:(NSInteger)options
+{
+	if ((self = [super init])) {
+		_lock = OS_UNFAIR_LOCK_INIT;
+		if (options != 0) {
+			if (!initRecursiveMutex(&_recursiveLock)) {
+				[self release];
+				return nil;
+			}
+			_recursive = YES;
+		}
+	}
 	return self;
+}
+
+- (void)dealloc
+{
+	if (_recursive) pthread_mutex_destroy(&_recursiveLock);
+	[super dealloc];
 }
 
 - (void)lock
 {
-	os_unfair_lock_lock(&_lock);
+	if (_recursive)
+		pthread_mutex_lock(&_recursiveLock);
+	else
+		os_unfair_lock_lock(&_lock);
 }
 
 - (void)unlock
 {
-	os_unfair_lock_unlock(&_lock);
+	if (_recursive)
+		pthread_mutex_unlock(&_recursiveLock);
+	else
+		os_unfair_lock_unlock(&_lock);
+}
+
+// GUESS from the name: runs block synchronously while holding the lock, unlocking even on exception.
+- (void)performWithLockSync:(void (^)(void))block
+{
+	if (!block) return;
+	[self retain];
+	[self lock];
+	@try {
+		block();
+	} @finally {
+		[self unlock];
+		[self release];
+	}
 }
 
 @end

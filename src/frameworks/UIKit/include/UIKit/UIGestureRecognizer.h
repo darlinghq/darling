@@ -63,7 +63,7 @@ typedef NS_ENUM(NSInteger, UIGestureRecognizerState) {
 - (void)addTarget:(id)target action:(SEL)action;
 - (void)removeTarget:(nullable id)target action:(nullable SEL)action;
 
-@property (nonatomic, readonly) UIGestureRecognizerState state;
+@property (nonatomic, readwrite) UIGestureRecognizerState state;
 @property (nullable, nonatomic, weak) id<UIGestureRecognizerDelegate> delegate;
 @property (nonatomic, getter=isEnabled) BOOL enabled;
 @property (nullable, nonatomic, readonly) UIView *view;
@@ -78,6 +78,8 @@ typedef NS_ENUM(NSInteger, UIGestureRecognizerState) {
 @property (nullable, nonatomic, copy) NSString *name;
 
 - (void)requireGestureRecognizerToFail:(UIGestureRecognizer *)otherGestureRecognizer;
+- (BOOL)shouldRequireFailureOfGestureRecognizer:(UIGestureRecognizer *)otherGestureRecognizer;
+- (BOOL)shouldBeRequiredToFailByGestureRecognizer:(UIGestureRecognizer *)otherGestureRecognizer;
 - (CGPoint)locationInView:(nullable UIView *)view;
 @property (nonatomic, readonly) NSUInteger numberOfTouches;
 - (CGPoint)locationOfTouch:(NSUInteger)touchIndex inView:(nullable UIView *)view;

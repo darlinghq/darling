@@ -33,6 +33,17 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <atomic>
 #include <pthread.h>
 
+#if !__LP64__
+// The native Memory Manager allocates from malloc and has no classic heap zones.
+static THz g_sysZone;
+static THz g_applZone;
+
+THz LMGetSysZone(void) { return g_sysZone; }
+void LMSetSysZone(THz value) { g_sysZone = value; }
+THz LMGetApplZone(void) { return g_applZone; }
+void LMSetApplZone(THz value) { g_applZone = value; }
+#endif
+
 // The lock of a table. Unlike std::mutex it has no destructor: the tables are still used after the destructors of this library ran
 struct TableLock
 {
@@ -637,6 +648,16 @@ void HPurge(Handle h)
 void HNoPurge(Handle h)
 {
 	HPurge(h);
+}
+
+// For the Resource Manager, which marks the handles it keeps as HSetRBit() does, also while such a handle is empty, and
+// without touching MemError().
+extern "C" void _MemorySetResourceHandle(Handle h, bool resource)
+{
+	std::lock_guard<TableLock> guard(g_handlesMutex);
+	auto it = handleFlags().find(h);
+	if (it != handleFlags().end())
+		it->second = resource ? it->second | kHandleResourceBit : it->second & ~kHandleResourceBit;
 }
 
 void HSetRBit(Handle h)

@@ -293,8 +293,11 @@ add_separated_framework(CloudKit
 # The implementations are written for ARC (no retain/release/dealloc anywhere in the target).
 target_compile_options(CloudKit_obj PRIVATE -fobjc-arc)
 
-# The Swift methods that are part of the framework itself, not of the libswiftCloudKit overlay, whose Swift module has
-# the same name: the object is built under another name so that the two module files do not clash.
+# The Swift methods that macOS has in CloudKit.framework itself. Their sources are not the overlay's, whose Swift module
+# has the same name, so the object is built under another name to keep the two module files apart. It is linked into
+# libswiftCloudKit all the same: images made for macOS 13 and later look for these symbols in CloudKit, older ones in
+# libswiftCloudKit (the SDK's $ld$previous entries), and CloudKit re-exports that library. Without the overlay the
+# object goes into the framework.
 if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
     set(DARLING_SWIFT_STDLIB_MODULES "${DARLING_SWIFT_SOURCE_DIR}/stdlib-modules")
     # CloudKit's headers import CoreLocation, so when its overlay is built the object autolinks libswiftCoreLocation:
@@ -303,31 +306,56 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
     if (TARGET swiftCoreLocation)
         list(APPEND cloudkit_swift_modules CoreLocation)
     endif()
+    set(cloudkit_swift_flags -enable-library-evolution -module-name CloudKit -import-underlying-module)
+    set(cloudkit_has_transferable FALSE)
+    if (TARGET swiftCoreTransferable AND TARGET swiftUniformTypeIdentifiers AND COMPONENT_dev_gui_stubs_common AND NOT "fw-UniformTypeIdentifiers" IN_LIST DARLING_SKIP_UNITS)
+        set(cloudkit_has_transferable TRUE)
+        list(APPEND cloudkit_swift_modules CoreTransferable UniformTypeIdentifiers)
+        list(APPEND cloudkit_swift_flags -DDARLING_CLOUDKIT_TRANSFERABLE)
+    endif()
     add_darling_swift_object(CloudKitFrameworkAPI
         SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/CKDatabaseAsync.swift"
             "${CMAKE_CURRENT_SOURCE_DIR}/src/CKSharing.swift"
+            "${CMAKE_CURRENT_SOURCE_DIR}/src/CKShareTransferRepresentation.swift"
             "${CMAKE_CURRENT_SOURCE_DIR}/src/CKDatabaseChanges.swift"
             "${CMAKE_CURRENT_SOURCE_DIR}/src/CKSyncEngine.swift"
             "${CMAKE_CURRENT_SOURCE_DIR}/src/CKSyncEngine_Event.swift"
             "${CMAKE_CURRENT_SOURCE_DIR}/src/CKSyncEngine_Options.swift"
             "${CMAKE_CURRENT_SOURCE_DIR}/src/CKSyncEngine_State.swift"
         MODULES ${cloudkit_swift_modules}
-        FLAGS -enable-library-evolution -module-name CloudKit -import-underlying-module)
-    list(GET DARLING_ARCHS_64BIT 0 first_arch)
-    foreach (arch IN LISTS DARLING_ARCHS_64BIT)
-        target_sources(CloudKit_${arch} PRIVATE ${CloudKitFrameworkAPI_OBJECT})
-        # The slices share the object, and with Makefiles both would compile it at the same time.
-        if (NOT arch STREQUAL first_arch)
-            add_dependencies(CloudKit_${arch} CloudKit_${first_arch})
+        FLAGS ${cloudkit_swift_flags})
+    if (TARGET swiftCloudKit)
+        # The object is made by a command of this directory and linked by a target of another one.
+        add_custom_target(CloudKitFrameworkAPI_object DEPENDS ${CloudKitFrameworkAPI_OBJECT})
+        add_dependencies(swiftCloudKit CloudKitFrameworkAPI_object)
+        set_source_files_properties(${CloudKitFrameworkAPI_OBJECT} TARGET_DIRECTORY swiftCloudKit
+            PROPERTIES GENERATED TRUE EXTERNAL_OBJECT TRUE)
+        target_sources(swiftCloudKit PRIVATE ${CloudKitFrameworkAPI_OBJECT})
+        if (cloudkit_has_transferable)
+            add_dependencies(swiftCloudKit swiftCoreTransferable swiftUniformTypeIdentifiers)
+            target_link_libraries(swiftCloudKit swiftCoreTransferable swiftUniformTypeIdentifiers)
         endif()
-        set_property(TARGET CloudKit_${arch} APPEND_STRING PROPERTY LINK_FLAGS
-            " -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${DARLING_SWIFT_SOURCE_DIR}\"")
-        target_link_libraries(CloudKit_${arch} PRIVATE
-            "${DARLING_SWIFT_SOURCE_DIR}/libswiftCore.dylib" "${DARLING_SWIFT_SOURCE_DIR}/libswift_Concurrency.dylib" swiftFoundation)
-        if (TARGET swiftCoreLocation)
-            target_link_libraries(CloudKit_${arch} PRIVATE swiftCoreLocation)
-        endif()
-    endforeach()
+    else()
+        list(GET DARLING_ARCHS_64BIT 0 first_arch)
+        foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+            target_sources(CloudKit_${arch} PRIVATE ${CloudKitFrameworkAPI_OBJECT})
+            # The slices share the object, and with Makefiles both would compile it at the same time.
+            if (NOT arch STREQUAL first_arch)
+                add_dependencies(CloudKit_${arch} CloudKit_${first_arch})
+            endif()
+            set_property(TARGET CloudKit_${arch} APPEND_STRING PROPERTY LINK_FLAGS
+                " -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${DARLING_SWIFT_SOURCE_DIR}\"")
+            target_link_libraries(CloudKit_${arch} PRIVATE
+                "${DARLING_SWIFT_SOURCE_DIR}/libswiftCore.dylib" "${DARLING_SWIFT_SOURCE_DIR}/libswift_Concurrency.dylib" swiftFoundation)
+            if (TARGET swiftCoreLocation)
+                target_link_libraries(CloudKit_${arch} PRIVATE swiftCoreLocation)
+            endif()
+            if (cloudkit_has_transferable)
+                add_dependencies(CloudKit_${arch} swiftCoreTransferable swiftUniformTypeIdentifiers)
+                target_link_libraries(CloudKit_${arch} PRIVATE swiftCoreTransferable swiftUniformTypeIdentifiers)
+            endif()
+        endforeach()
+    endif()
 endif()
 
 # Applications bind the symbols of the Swift CloudKit overlay to CloudKit.framework, so CloudKit re-exports it. The

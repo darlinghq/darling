@@ -6,6 +6,8 @@
 
 #import <Foundation/Foundation.h>
 
+@class NSManagedObjectContext;
+
 __attribute__((visibility("default")))
 @interface ICAccountProxy : NSObject
 @end
@@ -28,6 +30,7 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface ICAttachmentModel : NSObject
++ (void)deletePreviewItemHardLinkURLsWithContext:(NSManagedObjectContext *)context;
 @end
 
 __attribute__((visibility("default")))
@@ -60,6 +63,11 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface ICAuthenticationState : NSObject
++ (instancetype)sharedState;
+- (void)setDeauthenticationTimerRunLoopModes:(id)modes;
+- (void)extendDeauthenticationTimer;
+- (BOOL)isAuthenticated;
+- (BOOL)biometricsEnabledForAccount:(id)account;
 @end
 
 __attribute__((visibility("default")))
@@ -68,6 +76,8 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface ICBackgroundTaskScheduler : NSObject
++ (instancetype)sharedScheduler;
+- (void)registerTask:(id)task;
 @end
 
 __attribute__((visibility("default")))
@@ -84,14 +94,27 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface ICCloudConfiguration : NSObject
++ (instancetype)sharedConfiguration;
++ (void)loadSharedConfigurationWithCompletionHandler:(id)completionHandler;
+- (BOOL)fastSyncEnabled;
+- (BOOL)requestUserNotificationAuthorizationAtLaunch;
+- (NSUInteger)launchTaskMaxRetries;
 @end
 
 __attribute__((visibility("default")))
 @interface ICCloudContext : NSObject
++ (instancetype)sharedContext;
++ (void)registerStateHandler;
+// The delegate is not retained.
+- (void)setCloudContextDelegate:(id)delegate;
+- (void)syncWithReason:(NSString *)reason completionHandler:(id)completionHandler;
 @end
 
 __attribute__((visibility("default")))
 @interface ICCloudNotificationsController : NSObject
++ (instancetype)sharedController;
+- (BOOL)isSubscribedToMentionNotificationsForAccount:(id)account;
+- (void)updateSubscriptionPreferenceForMentionNotifications:(BOOL)enabled forAccount:(id)account;
 @end
 
 __attribute__((visibility("default")))
@@ -116,10 +139,12 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface ICCryptoStrategyFactory : NSObject
++ (BOOL)shouldAuthenticateWithCustomPasswordForObject:(id)object;
 @end
 
 __attribute__((visibility("default")))
 @interface ICDataPersister : NSObject
++ (void)deletePasteboardDataFiles;
 @end
 
 __attribute__((visibility("default")))
@@ -140,6 +165,8 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface ICDefaultAccountUtilities : NSObject
++ (id)accountToAddSmartFolderWithModernContext:(NSManagedObjectContext *)context;
++ (id)defaultAccountWithHTMLNoteContext:(NSManagedObjectContext *)context;
 @end
 
 __attribute__((visibility("default")))
@@ -168,6 +195,7 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface ICLegacyAccountUtilities : NSObject
++ (id)legacyAccountForPrimaryICloudAccountWithContext:(NSManagedObjectContext *)context;
 @end
 
 __attribute__((visibility("default")))
@@ -184,6 +212,11 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface ICLocalAuthentication : NSObject
++ (void)refreshBiometricsContext;
++ (void)refreshHasPasscode;
++ (BOOL)biometricsAvailable;
++ (BOOL)biometricsEnrolled;
++ (BOOL)biometricsLockedOut;
 @end
 
 __attribute__((visibility("default")))
@@ -204,6 +237,9 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface ICMigrationUtilities : NSObject
++ (void)fetchAndSetMigrationStateForAccountID:(NSString *)accountID withCompletionHandler:(id)completionHandler;
++ (void)updateAllLegacyAccountMigrationStatesInContext:(NSManagedObjectContext *)context;
++ (void)deleteMigratedHTMLAccountsInContext:(NSManagedObjectContext *)context;
 @end
 
 __attribute__((visibility("default")))
@@ -216,6 +252,17 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface ICNoteContext : NSObject
++ (instancetype)startSharedContextWithOptions:(NSUInteger)options;
+// nil until started.
++ (instancetype)sharedContext;
++ (BOOL)hasSharedContext;
++ (void)markOldTrashedNotesForDeletionInContext:(NSManagedObjectContext *)context;
+- (NSManagedObjectContext *)managedObjectContext;
+- (NSManagedObjectContext *)workerManagedObjectContext;
+- (NSManagedObjectContext *)snapshotManagedObjectContext;
+- (id)persistentContainer;
+- (NSError *)databaseOpenError;
+- (id)primaryICloudACAccount;
 @end
 
 __attribute__((visibility("default")))
@@ -232,6 +279,8 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface ICParticipantUpdater : NSObject
+- (instancetype)initWithManagedObjectContext:(NSManagedObjectContext *)context;
+- (void)updateWithCompletion:(id)completion;
 @end
 
 __attribute__((visibility("default")))
@@ -260,6 +309,7 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface ICRemoteFileAttachmentDownloader : NSObject
++ (void)initializeDownloaderAfterDelayIfNecessary;
 @end
 
 __attribute__((visibility("default")))
@@ -268,10 +318,12 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface ICSearchProfiler : NSObject
++ (void)logProfilingWithMessage:(NSString *)message;
 @end
 
 __attribute__((visibility("default")))
 @interface ICSearchQueryOperation : NSOperation
++ (NSOperationQueue *)newOperationQueueWithName:(NSString *)name;
 @end
 
 __attribute__((visibility("default")))
@@ -288,6 +340,7 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface ICShareNotifier : NSObject
++ (void)setShareNotifierEnabled:(BOOL)enabled;
 @end
 
 __attribute__((visibility("default")))

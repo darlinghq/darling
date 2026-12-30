@@ -43,6 +43,17 @@ static void checkFolderName(void)
 	}
 }
 
+static void checkMethods(void)
+{
+	expect([NFPersistenceManager persistentStoreCoordinator] == nil, "no HTML store coordinator");
+	expect([NFPersistenceManager managedObjectContext] == nil, "no HTML store context");
+	expect([ICNFMCNetworkController sharedInstance] != nil && [ICNFMCNetworkController sharedInstance] == [ICNFMCNetworkController sharedInstance], "network controller");
+	expect([ICNFMCNetworkController networkStatus] == 0, "network status");
+	expect([[NFAccount allAccountsWithContext:nil] isEqual:[NSArray array]], "no legacy HTML accounts");
+	expect([[NFAccount allEnabledAccountsWithContext:nil] isEqual:[NSArray array]], "no enabled legacy HTML accounts");
+	expect(![NFNote containsUnduplicatableNotes:nil] && ![NFNote containsUnduplicatableNotes:[NSArray array]], "no unduplicatable legacy notes");
+}
+
 int main(void)
 {
 	@autoreleasepool {
@@ -90,6 +101,7 @@ int main(void)
 		expect([NFTrashFolder superclass] == [NFFolder class], "NFTrashFolder superclass");
 		expect([NotesFramework superclass] == [NSObject class], "NotesFramework superclass");
 		checkFolderName();
+		checkMethods();
 	}
 	return failures ? 1 : 0;
 }

@@ -7,6 +7,8 @@
 #import <AppKit/AppKit.h>
 #import <NotesEditor/NotesEditorConstants.h>
 
+@class NSManagedObjectContext;
+
 __attribute__((visibility("default")))
 @interface ICAttachmentSharingServicePickerController : NSObject
 @end
@@ -61,6 +63,31 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface ICMNoteEditorController : ICNoteEditorBaseViewController
++ (instancetype)editorControllerWithIdentifier:(id)identifier options:(NSUInteger)options;
+- (void)dismissAutoCompleteUI;
+- (NSTextView *)textView;
+- (id)note;
+- (BOOL)canStyleTextForFomatter:(id)formatter;
+- (BOOL)isShowingPasswordScreen;
+- (BOOL)canAddTable;
+- (NSResponder *)auxiliaryResponder;
+- (BOOL)isEditingTableCell;
+- (BOOL)canAddPhoto;
+- (NSViewController *)passwordViewController;
+- (BOOL)validateUserInterfaceItem:(id)item;
+- (BOOL)wantsNoteUndoManager;
+- (BOOL)canZoomIn;
+- (BOOL)canZoomOut;
+- (BOOL)canZoomReset;
+- (void)insertFile:(id)sender;
+- (void)insertAudioAttachment:(id)sender;
+- (void)closeStylePopoverIfNecessary;
+- (BOOL)isSettingNote;
+- (id)invitation;
+- (id)searchRegexFinder;
+- (void)scrollToFirstSearchMatchIfNecessaryForSearchResult:(id)result;
+- (void)showStyleMenu:(id)sender;
+- (void)highlightSearchMatchesForRegexFinder:(id)finder;
 @end
 
 __attribute__((visibility("default")))
@@ -77,6 +104,7 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface ICMovieController : NSObject
++ (void)pauseIfPlaying;
 @end
 
 __attribute__((visibility("default")))
@@ -89,10 +117,13 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface ICPaperCommonUtilities : NSObject
++ (BOOL)shouldResumeLastQuickNote;
 @end
 
 __attribute__((visibility("default")))
 @interface ICSharedWithYouController : NSObject
++ (instancetype)sharedController;
+- (void)setManagedObjectContext:(NSManagedObjectContext *)managedObjectContext;
 @end
 
 __attribute__((visibility("default")))

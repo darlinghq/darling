@@ -29,7 +29,7 @@
 // from the record right after a drawing call sees the value of the last of those calls. portRect, the pixel map or BitMap and the
 // region handles do not change by drawing.
 // A pixel map of the program's own stored in the portPixMap field of a CGrafPort record is the port's pixels from then on, as SetPortPix would
-// make them (GUESS: the book names SetPortPix for this; storing the handle in the record is what a program does that reads the record's layout).
+// make them (the QUIRK at takeStoredPixMap below).
 // Test: tests/ppc-appservices/qdcp.c
 #ifndef __LP64__
 
@@ -221,12 +221,62 @@ Boolean QDCallerPortSetBits(const BitMap *bm) {
 	return false;
 }
 
+// QUIRK: a pixel map stored in the portPixMap field of a color port's record (one the program got from QuickDraw or the
+// Window Manager, too) is what the port draws into from the next call that names it, and the port's own pixels once its own
+// handle is back in the field. Evidence: inference from Inside Macintosh: Imaging With QuickDraw (the record layout: a
+// port draws into the map its portPixMap leads to; the book names SetPortPix for changing it), not observed on a Mac,
+// approved by the maintainer. Tests: tests/src/qd_port_pixmap_field.c, tests/m68k-classic/portmap1.
+// The field can name anything, such as a handle the program has disposed of: a map is taken only when it and the two ends
+// of its pixels can be read and its rows fit, else the port stays as it was.
+// A handle that was not taken stays in the field, so that every call that names the port sees it again: it is not tested
+// again (which takes system calls) while it, its master pointer and the map are what they were.
+static Boolean refusedBefore(const struct QDPort *p, PixMapHandle stored) {
+	if (stored != p->refusedHandle)
+		return false;
+	if (p->refusedMaster == NULL)
+		return true;
+	return *stored == p->refusedMaster && (!p->refusedReadable || memcmp(*stored, &p->refusedMap, sizeof(PixMap)) == 0);
+}
+
+static void takeStoredPixMap(struct QDPort *p) {
+	if (p == NULL || !QDPortIsLive(p) || p->grafPortLayout)
+		return;
+	PixMapHandle stored = p->portPixMap;
+	if (stored == NULL || stored == (p->pixMapOverride ? p->pixMapOverride : &p->pixMapPtr)) {
+		p->refusedHandle = NULL;
+		return;
+	}
+	if (refusedBefore(p, stored))
+		return;
+	p->refusedHandle = stored;
+	p->refusedMaster = NULL;
+	p->refusedReadable = false;
+	if (!_QDReadable(stored, sizeof *stored))
+		return;
+	p->refusedMaster = *stored;
+	if (!_QDReadable(*stored, sizeof(PixMap)))
+		return;
+	const PixMap *map = *stored;
+	p->refusedMap = *map;
+	p->refusedReadable = true;
+	long width = map->bounds.right - map->bounds.left, height = map->bounds.bottom - map->bounds.top;
+	long rowBytes = map->rowBytes & 0x3FFF;
+	short depth = map->pixelSize;
+	if (!(depth == 1 || depth == 2 || depth == 4 || depth == 8 || depth == 16 || depth == 32) || width <= 0 || height <= 0
+			|| width * depth > rowBytes * 8 || !_QDReadable(_QDStripBaseAddress(map->baseAddr), (size_t) (rowBytes * height)))
+		return;
+	p->refusedHandle = NULL;
+	_QDPortAdoptPixMap(p, stored);
+}
+
 struct QDPort *QDPortResolve(const void *address) {
-	if (gCallers == NULL || address == NULL)
+	if (address == NULL)
+		return NULL;
+	struct QDCallerPort *c = gCallers != NULL ? find(address) : NULL;
+	if (c == NULL) {
+		takeStoredPixMap((struct QDPort *) address);
 		return (struct QDPort *) address;
-	struct QDCallerPort *c = find(address);
-	if (c == NULL)
-		return (struct QDPort *) address;
+	}
 	takeOver(c);
 	return c->port;
 }
@@ -379,7 +429,6 @@ static void initRecord(void *record, Boolean color) {
 	if (p->clipRgn)
 		DisposeRgn(p->clipRgn);
 	p->clipRgn = NULL;
-	p->clipIsRect = false;
 	p->penLoc.h = p->penLoc.v = 0;
 	p->penSize.h = p->penSize.v = 1;
 	p->penMode = 8; // patCopy

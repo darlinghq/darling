@@ -64,6 +64,15 @@ extension AttributedString: _IntentValue {
     public static var defaultResolverSpecification: some ResolverSpecification { EmptyResolverSpecification<AttributedString>() }
 }
 
+// GUESS: Measurement's built-in resolvers are omitted because Darling does not resolve values.
+@available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
+extension Measurement: _IntentValue {
+    /// The resolvers for the type.
+    public static var defaultResolverSpecification: some ResolverSpecification {
+        EmptyResolverSpecification<Measurement<UnitType>>()
+    }
+}
+
 @available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
 extension Never: _IntentValue {
     /// No other type is converted to Never.
@@ -77,6 +86,17 @@ extension Array: _IntentValue where Element: _IntentValue {
 
     /// No other type is converted to an array.
     public static var defaultResolverSpecification: EmptyResolverSpecification<[Element]> {
+        EmptyResolverSpecification()
+    }
+}
+
+@available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
+extension Set: _IntentValue where Element: _IntentValue {
+    /// The type of an element.
+    public typealias ValueType = Element
+
+    /// No other type is converted to a set.
+    public static var defaultResolverSpecification: EmptyResolverSpecification<Set<Element>> {
         EmptyResolverSpecification()
     }
 }
