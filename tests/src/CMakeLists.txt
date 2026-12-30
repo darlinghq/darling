@@ -497,6 +497,16 @@ foreach (name IN ITEMS carbon_popup_quick_click carbon_window_placement carbon_m
 	endforeach()
 endforeach()
 
+# HIToolbox: a floating window stays in front of the documents that are shown after it
+if ("i386" IN_LIST DARLING_ARCHS)
+	add_darling_executable(carbon_floating_over_documents_i386 ARCHS i386 SOURCES carbon_floating_over_documents.c)
+	target_link_libraries(carbon_floating_over_documents_i386 Carbon)
+	add_test(NAME carbon_floating_over_documents_i386 COMMAND /bin/bash
+		${CMAKE_CURRENT_SOURCE_DIR}/../carbon_floating_over_documents_session.sh
+		${DARLING_TEST_RUNNER} $<TARGET_FILE:carbon_floating_over_documents_i386>)
+	set_tests_properties(carbon_floating_over_documents_i386 PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
+endif()
+
 # HIToolbox: the classic Window Manager of 32-bit programs
 darling_guest_test(classic_window_manager DISPLAY ARCHS i386 LIBRARIES Carbon)
 
