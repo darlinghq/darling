@@ -1132,6 +1132,25 @@ static bool isEnabled(Dialog* d, DialogItemIndex itemNo)
 	return item && !(item->type & itemDisable) && !isConcealed(item);
 }
 
+static void setFocus(Dialog* d, int index);
+
+// The record of a dialog that was made with its focus on an edit text item is over the item, but not active yet; one that lists were
+// put into afterwards may not be over it either
+static void activateFocus(Dialog* d)
+{
+	if (d->focus < 0 || d->focus >= d->count || kindOf(&d->items[d->focus]) != editText)
+		return;
+	if (!d->te || d->teItem != d->focus)
+	{
+		int focus = d->focus;
+
+		d->focus = -1;
+		setFocus(d, focus);
+	}
+	else if (!(*d->te)->active)
+		TEActivate(d->te);
+}
+
 static void setFocus(Dialog* d, int index)
 {
 	int old = d->focus;
@@ -1235,14 +1254,7 @@ static DialogItemIndex keyItem(Dialog* d, unsigned char ch, UInt32 modifiers, bo
 		}
 		return 0;
 	}
-	// A dialog that was made with its focus on an edit text item has no record yet: the first key makes it and puts it over the item
-	if (d->focus >= 0 && d->focus < d->count && kindOf(&d->items[d->focus]) == editText && (!d->te || d->teItem != d->focus))
-	{
-		int focus = d->focus;
-
-		d->focus = -1;
-		setFocus(d, focus);
-	}
+	activateFocus(d);
 	if (d->focus < 0 || !d->te || d->teItem != d->focus)
 		return -1;
 	if (ch == 8 || ch == 127 || (ch >= 0x1C && ch <= 0x1F) || (ch >= 32 && ch != 127))
@@ -1381,13 +1393,7 @@ static DialogItemIndex runModal(Dialog* d, ModalFilterUPP filter)
 	d->hit = 0;
 	d->timeoutStart = TickCount();
 	d->modal++;
-	if (d->focus >= 0 && d->focus < d->count && kindOf(&d->items[d->focus]) == editText && (!d->te || d->teItem != d->focus))
-	{
-		int focus = d->focus;
-
-		d->focus = -1;
-		setFocus(d, focus);
-	}
+	activateFocus(d);
 	while (!hit)
 	{
 		EventRef event = NULL;
@@ -1922,6 +1928,13 @@ static Dialog* makeDialogOfItems(const Rect* bounds, WindowClass cls, WindowAttr
 			d->focus = i;
 	}
 	ensureTE(d);
+	// The record is over that item from the start: a program may put text into textH before the dialog is run (Inside Macintosh:
+	// Macintosh Toolbox Essentials, Dialog Manager, "The Dialog Record"). The insertion point is before the text, see setFocus().
+	if (d->focus >= 0 && d->te)
+	{
+		loadTE(d, d->focus);
+		TESetSelect(0, 0, d->te);
+	}
 	syncRecordFields(d);
 
 	static const EventTypeSpec kEvents[] = {

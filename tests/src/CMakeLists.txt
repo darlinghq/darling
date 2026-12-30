@@ -326,6 +326,7 @@ darling_guest_test(carbon_dialog_color_table DISPLAY ARCHS i386 LIBRARIES Carbon
 
 # HIToolbox: the first edit text item of a dialog that is first shown has no selection
 darling_guest_test(carbon_dialog_first_selection DISPLAY ARCHS i386 LIBRARIES Carbon)
+darling_guest_test(carbon_dialog_text_record DISPLAY ARCHS i386 LIBRARIES Carbon)
 
 darling_guest_test(carbon_cb_dialogs DISPLAY ARCHS i386 LIBRARIES Carbon)
 darling_guest_test(carbon_cb_controls DISPLAY ARCHS i386 LIBRARIES Carbon)
