@@ -7,6 +7,7 @@
 // FSEjectVolumeSync) and, where they are undocumented, from observation on macOS 10.14.4 and 26.7.3
 // (vd-upstream/mac-probes/vols.c and vols2.c); the QUIRK comments in FileManager.cpp and FileManagerHFS.cpp name this test.
 // Build for x86_64 and i386 (the parameter block and FSSpec parts exist in the 32-bit File Manager only).
+#include <sys/attr.h>
 #include <CoreServices/CoreServices.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -153,6 +154,40 @@ static void testVolume(const char* volumeName, int classic)
 		CHECK(itemInfo[i].parentDirID == fsRtDirID);
 	}
 	FSCloseIterator(it);
+	// what the volume records about itself: the numbers of files and folders of its header, and its creation date (observed on macOS
+	// 10.14.4 on an HFS and on an HFS+ disk image: f_files - f_ffree of statfs is the number of files and folders)
+	{
+		struct __attribute__((packed))
+		{
+			uint32_t length;
+			struct timespec created;
+			uint32_t files, folders;
+		} own;
+		struct attrlist request;
+		struct statfs sf;
+		FSVolumeInfo counted;
+		memset(&request, 0, sizeof(request));
+		request.bitmapcount = ATTR_BIT_MAP_COUNT;
+		request.commonattr = ATTR_CMN_CRTIME;
+		request.volattr = ATTR_VOL_INFO | ATTR_VOL_FILECOUNT | ATTR_VOL_DIRCOUNT;
+		CHECK(getattrlist(rootPath, &request, &own, sizeof(own), 0) == 0);
+		CHECK(statfs(rootPath, &sf) == 0);
+		CHECK(sf.f_files - sf.f_ffree == (uint64_t) own.files + own.folders);
+		CHECK(own.files > 0);
+		CHECK_ERR(FSGetVolumeInfo(vRef, 0, NULL, kFSVolInfoCreateDate | kFSVolInfoFileCount | kFSVolInfoDirCount, &counted, NULL, NULL), noErr);
+		CHECK(counted.fileCount == own.files && counted.folderCount == own.folders);
+		CHECK(counted.createDate.lowSeconds == (uint32_t) (own.created.tv_sec + 2082844800));
+		if (classic)
+			CHECK(own.files == 12 && own.folders == 1);
+#ifndef __LP64__
+		HParamBlockRec pb;
+		memset(&pb, 0, sizeof(pb));
+		pb.volumeParam.ioVRefNum = vRef;
+		CHECK_ERR(PBHGetVInfoSync(&pb), noErr);
+		CHECK(pb.volumeParam.ioVFilCnt == own.files && pb.volumeParam.ioVDirCnt == own.folders);
+#endif
+	}
+
 	// the volume parameters (the HFS+ ones, observed on macOS 10.14.4 and 26.7.3)
 	GetVolParmsInfoBuffer parms;
 	memset(&parms, 0, sizeof(parms));
