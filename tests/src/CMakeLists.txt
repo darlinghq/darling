@@ -3001,6 +3001,7 @@ if (TARGET ContactsUI_iOSSupport)
 	darling_guest_test(contactsui_catalyst_names ARCHS x86_64)
 endif()
 
+darling_guest_test(contacts_change_history ARCHS x86_64 LIBRARIES Foundation Contacts)
 # The Mac Catalyst AVKit is 64-bit only
 if (TARGET AVKit_iOSSupport)
 	darling_guest_test(avkit_catalyst_route_picker ARCHS x86_64)
@@ -6163,7 +6164,6 @@ endif()
 # Names that applications import: constants and classes without behaviour of their own
 if (ENABLE_TESTS)
 	darling_guest_test(avfoundation_constants LIBRARIES Foundation AVFoundation AVFAudio)
-darling_guest_test(contacts_change_history ARCHS x86_64 LIBRARIES Foundation Contacts)
 	darling_guest_test(vision_barcode_symbologies ARCHS arm64 x86_64 LIBRARIES Foundation Vision)
 	darling_guest_test(foundation_nil_directory_path ARCHS arm64 x86_64 i386 LIBRARIES Foundation)
 	if (TARGET AdSupport)
