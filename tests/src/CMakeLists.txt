@@ -6438,3 +6438,6 @@ if (TARGET GLKit_iOSSupport)
 			"${CMAKE_SOURCE_DIR}/src/frameworks/OpenGLES/include")
 	endif()
 endif()
+
+# QuickDraw: Color2Index, Index2Color and the entries of color tables on the current device
+darling_guest_test(qd_device_colors ARCHS i386 LIBRARIES Carbon)
