@@ -409,6 +409,12 @@ static const CGFloat barHeight = 44;
 
 - (void)setToolbarHidden:(BOOL)hidden animated:(BOOL)animated { [self setToolbarHidden:hidden]; }
 
+
+/* For a subclass to call super.  The section is the content one, as observed on
+ * macOS 26.7.3 for a controller of its own. */
+- (BOOL)navigationBar:(UINavigationBar *)bar shouldPushItem:(UINavigationItem *)item { return YES; }
+- (NSInteger)navigationBarNSToolbarSection:(UINavigationBar *)bar { return 3; }
+
 @end
 
 @implementation UIViewController (UINavigationControllerItem)

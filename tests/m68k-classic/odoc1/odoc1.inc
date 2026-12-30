@@ -32,6 +32,7 @@
 	.set I_NAME, 12		| 32 bytes: the name, a Pascal string
 	.set ITEM_SIZE, 44
 	.set MAX_ITEMS, 4
+	.set R_OAPP, 186		| word: how many "open application" events the program had
 	.set RECORD_SIZE, 188
 	.set RECORD_MAGIC, 0x4F444331
 | A5 globals

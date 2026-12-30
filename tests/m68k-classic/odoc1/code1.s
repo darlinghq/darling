@@ -24,6 +24,17 @@ main:
 	move.w (sp)+,d0
 	bne finish
 
+	subq.l #2,sp			| AEInstallEventHandler('aevt', 'oapp', oapp, 0, false)
+	move.l #0x61657674,-(sp)
+	move.l #0x6f617070,-(sp)
+	pea oapp(pc)
+	clr.l -(sp)
+	clr.b -(sp)
+	move.w #SEL_INSTALL_HANDLER,d0
+	.word _Pack8
+	move.w (sp)+,d0
+	bne finish
+
 	move.w #600,d4			| waits of one second
 wait:
 	subq.l #2,sp
@@ -45,6 +56,14 @@ wait:
 2:	dbra d4,wait
 finish:
 	.word _ExitToShell
+
+| the same for "open application", which a program launched with documents does not get
+oapp:
+	addq.w #1,G_RECORD + R_OAPP(a5)
+	clr.w 16(sp)
+	movea.l (sp)+,a0
+	lea 12(sp),sp
+	jmp (a0)
 
 | FUNCTION handler(VAR theAppleEvent, reply: AppleEvent; handlerRefcon: LongInt): OSErr
 handler:
