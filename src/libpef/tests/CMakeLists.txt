@@ -124,7 +124,7 @@ add_library(cfm_front STATIC ${CFM_LAUNCHER_DIR}/cfm_status.c ${CFM_LAUNCHER_DIR
 	${CFM_LAUNCHER_DIR}/cfm_pkg1.c ${CFM_LAUNCHER_DIR}/cfm_pkg2.c ${CFM_LAUNCHER_DIR}/cfm_pkg3.c ${CFM_LAUNCHER_DIR}/cfm_pkg4.c ${CFM_LAUNCHER_DIR}/cfm_pkg5.c ${CFM_LAUNCHER_DIR}/cfm_pkg6.c ${CFM_LAUNCHER_DIR}/cfm_pkg7.c
 	${CFM_LAUNCHER_DIR}/cfm_launch.c ${CFM_LAUNCHER_DIR}/cfm_run.c ${CFM_LAUNCHER_DIR}/cfm_upp.c ${CFM_LAUNCHER_DIR}/cfm_callable.c ${CFM_LAUNCHER_DIR}/cfm_codepool.c ${CFM_LAUNCHER_DIR}/cfm_gate.c ${CFM_LAUNCHER_DIR}/cfm_native.c ${CFM_LAUNCHER_DIR}/cfm_gestalt.c ${CFM_LAUNCHER_DIR}/cfm_vectors.c ${CFM_LAUNCHER_DIR}/cfm_adapt.c
 	${CFM_LAUNCHER_DIR}/cfm_mixedmode.c ${CFM_LAUNCHER_DIR}/cfm_host_posix.c ${CFM_LAUNCHER_DIR}/cfm_trace.c ${CFM_LAUNCHER_DIR}/cfm_trap_export_stub.c ${CFM_LAUNCHER_DIR}/cfm_appheap_stub.c
-	${CFM_LAUNCHER_DIR}/cfm_initblock.c ${CFM_LAUNCHER_DIR}/cfm_file.c ${CFM_LAUNCHER_DIR}/cfm_unpack.c ${CFM_LAUNCHER_DIR}/cfm_main.c
+	${CFM_LAUNCHER_DIR}/cfm_initblock.c ${CFM_LAUNCHER_DIR}/cfm_file.c ${CFM_LAUNCHER_DIR}/cfm_unpack.c ${CFM_LAUNCHER_DIR}/cfm_main.c ${CFM_LAUNCHER_DIR}/cfm_app_files.c
 	${CFM_LAUNCHER_DIR}/cfm_resfork.c ${CFM_LAUNCHER_DIR}/cfm_resource.c)
 target_include_directories(cfm_front PUBLIC ${CFM_LAUNCHER_DIR} ${CARBONCORE_DIR} ${CFM_LAUNCHER_DIR}/../Classic)
 target_compile_options(cfm_front PRIVATE -std=c11 -Wall -Wextra -Wpedantic -Wconversion -Wno-sign-conversion)
@@ -204,6 +204,12 @@ target_include_directories(test_cfm_main PRIVATE ${CFM_DIR})
 target_link_libraries(test_cfm_main PRIVATE cfm_core)
 add_test(NAME cfm_main COMMAND test_cfm_main)
 set_tests_properties(cfm_main PROPERTIES SKIP_RETURN_CODE 77)
+
+add_executable(test_cfm_app_files ${CFM_DIR}/check_app_files.c)
+target_compile_options(test_cfm_app_files PRIVATE -std=c11 -Wall -Wextra -Wpedantic)
+target_include_directories(test_cfm_app_files PRIVATE ${CFM_DIR})
+target_link_libraries(test_cfm_app_files PRIVATE cfm_core)
+add_test(NAME cfm_app_files COMMAND test_cfm_app_files)
 
 add_executable(test_cfm_qd ${CFM_DIR}/check_qd.c)
 target_compile_options(test_cfm_qd PRIVATE -std=c11 -Wall -Wextra -Wpedantic)

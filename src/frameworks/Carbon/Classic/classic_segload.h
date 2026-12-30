@@ -68,6 +68,23 @@ enum classic_native {
    AppParmHandle at it. */
 enum classic_status classic_segload_init(struct classic_segloader *sl, const struct classic_host *host, struct classic_image *img,
 	const struct classic_segio *io, struct classic_error *err);
+/* One document of the Finder information (an AppFile record, Inside Macintosh: Files, "Finder Information"): the volume, the file
+   type, the version number and the name as a Pascal string of at most 31 characters. */
+struct classic_app_file {
+	int16_t vref;
+	uint32_t type;
+	int16_t version;
+	uint8_t name[32];
+};
+
+/* The most documents the Finder information holds: they all fit the page classic_segload_init mapped for it. */
+#define CLASSIC_MAX_APP_FILES 64u
+
+/* Replaces the empty list of classic_segload_init with message appOpen (0) and count documents, as the Finder hands them to an
+   application that is opened with them; GetAppParms and the CountAppFiles and GetAppFiles glue read them from AppParmHandle.
+   Fails, leaving the list as it was, if count is over CLASSIC_MAX_APP_FILES or a name is over 31 characters. */
+enum classic_status classic_segload_set_files(struct classic_segloader *sl, const struct classic_app_file *files, unsigned count,
+	struct classic_error *err);
 void classic_segload_free(struct classic_segloader *sl);
 
 /* The loaded code segment that holds pc: 1 with its id and the routine offset of pc in *offset (counted as the jump table counts it: from

@@ -1267,8 +1267,9 @@ static OSStatus ls_check_executable(const char *path)
 
 /*
  * A classic application (a single file) is a launchd job like any application, run by the classic launcher with
- * the path of the file. The launcher takes nothing else, so arguments are not passed on; documents reach an
- * application as Apple events, and the launcher does not take any yet.
+ * the path of the file. The launcher takes documents as further paths (it hands them to a 68k application as
+ * the Finder's list of files to open), but this launch passes none: documents sent through LaunchServices reach
+ * an application as Apple events, and the launcher does not take any yet.
  */
 /*
  * A classic application is one file without a bundle identifier, so its running processes are known by the file: the
