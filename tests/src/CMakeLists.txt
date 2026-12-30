@@ -160,6 +160,8 @@ endforeach()
 
 # AE calls the handlers of a program through the Mixed Mode Manager's converter of procedure pointers.
 darling_guest_test(ae_handler_callable LIBRARIES CoreServices)
+# Apple Event Manager: descriptors, lists, records and the built-in coercions
+darling_guest_test(ae_descriptors LIBRARIES CoreServices)
 
 # The Resource Manager: the resource bit of the handles it keeps.
 darling_guest_test(resource_handle_state LIBRARIES Carbon)
