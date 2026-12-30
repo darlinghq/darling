@@ -82,6 +82,7 @@ static struct {
 	uint32_t proc, proc_info, args[4];
 	unsigned nbufs;
 	struct classic_cb_buf bufs[4];
+	uint32_t message;  /* of the event record, while the routine runs */
 	uint32_t result;
 	const char *fail;
 } eng;
@@ -100,6 +101,8 @@ static const char *call68k(void *ctx, uint32_t proc, uint32_t proc_info, const u
 	eng.nbufs = nbufs;
 	for (i = 0; i < nbufs && i < 4; i++)
 		eng.bufs[i] = bufs[i];
+	if (nbufs > 0 && bufs[0].size == 16)
+		eng.message = classic_get32((const uint8_t *)bufs[0].host + 2);
 	if (eng.fail)
 		return eng.fail;
 	*result = eng.result;
@@ -203,6 +206,18 @@ int main(void)
 	modal_dialog(0x00123456u, 0x7F000);
 	CHECK("ModalDialog: a dialog in storage of the application's is passed as the storage", eng.calls == 2 && eng.args[0] == 0x6000);
 	CHECK("ModalDialog: and the other parameters as they were", eng.args[1] == cg_guest(&cenv, event) && eng.args[2] == 0x7F000);
+
+	/* and so is the message of an update or activate event, during the call */
+	for (i = 0; i < 3; i++) {
+		static const uint16_t kinds[] = { 6 /* updateEvt */, 8 /* activateEvt */, 1 /* mouseDown */ };
+
+		classic_put16(event, kinds[i]);
+		classic_put32((uint8_t *)event + 2, 0x7000);
+		modal_dialog(0x00123456u, 0x7F000);
+		CHECK("ModalDialog: the message of an update or activate event is the storage, another message is not changed", eng.message == (i < 2 ? 0x6000 : 0x7000));
+		CHECK("ModalDialog: Darling's event record is as it was after the call", classic_get32((uint8_t *)event + 2) == 0x7000);
+	}
+	memset(event, 0, 16);
 	classic_alias_remove(dialog);
 	dialog = unstored;
 	eng.calls = 1;

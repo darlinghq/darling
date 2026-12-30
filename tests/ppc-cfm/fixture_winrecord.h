@@ -185,4 +185,5 @@ static size_t fx_winrecord(uint8_t *b, size_t cap)
 	return len;
 }
 
+#undef COPY
 #endif
