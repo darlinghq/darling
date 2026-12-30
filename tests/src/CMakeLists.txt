@@ -6860,3 +6860,11 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND TARGET CloudKit AND TARGET 
 		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
 	endforeach()
 endif()
+
+# Geometry, collections, texts and queues of PhotosUIFoundation
+if (TARGET PhotosUIFoundation AND DARLING_ARCHS_64BIT)
+	darling_guest_test(private_photosuifoundation ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES AppKit)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(private_photosuifoundation_${arch} PhotosUIFoundation)
+	endforeach()
+endif()

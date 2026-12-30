@@ -360,6 +360,8 @@ if (COMPONENT_gui_stubs)
 
 	darling_add_unit(pfw-PhotosImagingFoundation PhotosImagingFoundation)
 	darling_add_unit(pfw-Geode Geode)
+
+	darling_add_unit(pfw-PhotosUIFoundation PhotosUIFoundation)
 	darling_add_unit(pfw-ApplePushService ApplePushService)
 	darling_add_unit(pfw-NewsFoundation NewsFoundation)
 	darling_add_unit(pfw-NewsTransport NewsTransport)
