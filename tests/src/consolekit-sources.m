@@ -23,7 +23,7 @@
 @end
 
 @interface CSKDevice : NSObject
-@property (readonly) NSInteger state;
+@property NSInteger state;
 + (instancetype)hostDevice;
 - (BOOL)isEqualToDevice:(CSKDevice *)device;
 @end
@@ -83,27 +83,55 @@ int main(void)
 			"device equality");
 		CSKDevice *host = [CSKDevice hostDevice];
 		SEL stateSel = @selector(state);
+		SEL setStateSel = @selector(setState:);
 		CHECK([host respondsToSelector:stateSel], "CSKDevice responds to state");
+		CHECK([host respondsToSelector:setStateSel], "CSKDevice responds to setState:");
 		Class devCls = [CSKDevice class];
 		CHECK(![NSObject instancesRespondToSelector:stateSel], "NSObject does not implement state");
+		CHECK(![NSObject instancesRespondToSelector:setStateSel], "NSObject does not implement setState:");
 		Method stateMethod = class_getInstanceMethod(devCls, stateSel);
+		Method setStateMethod = class_getInstanceMethod(devCls, setStateSel);
 		CHECK(stateMethod != NULL, "CSKDevice implements -state");
+		CHECK(setStateMethod != NULL, "CSKDevice implements -setState:");
 		if (stateMethod != NULL) {
 			Dl_info impInfo = {0};
 			int impOk = dladdr((const void *)method_getImplementation(stateMethod), &impInfo) != 0;
 			CHECK(impOk && impInfo.dli_fname != NULL && strstr(impInfo.dli_fname, "ConsoleKit.framework") != NULL,
 				"CSKDevice -state resides in ConsoleKit.framework");
 #ifdef DARLING
-			// Unmeasured on macOS: return encoding and host state value.
+			// Unmeasured on macOS: type encoding and default/round-trip state values.
 			char retType[16] = {0};
 			method_getReturnType(stateMethod, retType, sizeof(retType));
 			CHECK(strcmp(retType, @encode(NSInteger)) == 0 && method_getNumberOfArguments(stateMethod) == 2,
 				"CSKDevice -state signature is NSInteger(self, _cmd)");
 #endif
 		}
+		if (setStateMethod != NULL) {
+			Dl_info setInfo = {0};
+			int setOk = dladdr((const void *)method_getImplementation(setStateMethod), &setInfo) != 0;
+			CHECK(setOk && setInfo.dli_fname != NULL && strstr(setInfo.dli_fname, "ConsoleKit.framework") != NULL,
+				"CSKDevice -setState: resides in ConsoleKit.framework");
 #ifdef DARLING
-		if ([host respondsToSelector:stateSel])
-			CHECK(host.state == 0, "CSKDevice hostDevice state defaults to 0");
+			char sRet[16] = {0}, sArg[16] = {0};
+			method_getReturnType(setStateMethod, sRet, sizeof(sRet));
+			method_getArgumentType(setStateMethod, 2, sArg, sizeof(sArg));
+			CHECK(strcmp(sRet, @encode(void)) == 0 && method_getNumberOfArguments(setStateMethod) == 3 && strcmp(sArg, @encode(NSInteger)) == 0,
+				"CSKDevice -setState: signature is void(self, _cmd, NSInteger)");
+#endif
+		}
+#ifdef DARLING
+		if ([host respondsToSelector:stateSel] && [host respondsToSelector:setStateSel]) {
+			NSInteger savedState = host.state;
+			CHECK(savedState == 0, "CSKDevice hostDevice state defaults to 0");
+			CSKDevice *other = [[CSKDevice alloc] init];
+			CHECK(other != nil && other.state == 0, "fresh CSKDevice state defaults to 0");
+			host.state = 2;
+			CHECK(host.state == 2, "CSKDevice hostDevice state round-trips");
+			CHECK(other.state == 0, "CSKDevice state is per-instance");
+			other.state = -1;
+			CHECK(other.state == -1 && host.state == 2, "CSKDevice state supports negative values independently");
+			host.state = savedState;
+		}
 #endif
 
 		NSString *dir = [NSHomeDirectory() stringByAppendingPathComponent:
