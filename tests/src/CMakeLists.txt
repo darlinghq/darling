@@ -1048,7 +1048,7 @@ foreach (arch IN ITEMS x86_64 i386)
 	add_darling_executable(${target} ARCHS ${arch} SOURCES "${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/cg-event-post-portal.m")
 	target_link_libraries(${target} system objc Foundation Cocoa)
 	add_test(NAME ${target} COMMAND sh -c "command -v sway >/dev/null && command -v wayland-scanner >/dev/null && { [ -n \"$WLR_PROTOCOLS\" ] || pkg-config wlr-protocols; } || exit 77; exec \"$@\"" sh
-		python3 "${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/cg-event-post-portal/run.py" $<TARGET_FILE:${target}> ${DARLING_TEST_RUNNER})
+		python3 "${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/cg-event-post-portal/run.py" $<TARGET_FILE:${target}> ${launcher} shell)
 	set_tests_properties(${target} PROPERTIES TIMEOUT 600 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
 endforeach()
 
