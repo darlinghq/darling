@@ -4,17 +4,21 @@
 set(DARLING_TEST_RUNNER "darling;exec" CACHE STRING
 	"Command list used to execute Darwin regression programs")
 
-# darling_guest_test(<name> [DISPLAY] [ARC] [ARCHS <arch>...] LIBRARIES <framework>...)
+# darling_guest_test(<name> [DISPLAY] [ARC] [TEST_FONTS] [ARCHS <arch>...] LIBRARIES <framework>...)
 # builds tests/src/<name>.m (or .c, .mm) for each enabled slice named and registers one test per slice. A DISPLAY test draws with
-# OpenGL and is skipped without an X11 or Wayland display.
+# OpenGL and is skipped without an X11 or Wayland display. A TEST_FONTS test sees only the fonts of the tests and those of
+# Darling, not the host's (with-test-fonts.sh).
 function(darling_guest_test name)
-	cmake_parse_arguments(T "DISPLAY;ARC" "" "ARCHS;LIBRARIES" ${ARGN})
+	cmake_parse_arguments(T "DISPLAY;ARC;TEST_FONTS" "" "ARCHS;LIBRARIES" ${ARGN})
 	if (NOT T_ARCHS)
 		set(T_ARCHS x86_64 i386)
 	endif()
 	set(runner ${DARLING_TEST_RUNNER})
 	if (T_DISPLAY)
 		set(runner sh ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/with-display.sh ${DARLING_TEST_RUNNER})
+	endif()
+	if (T_TEST_FONTS)
+		set(runner sh ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/with-test-fonts.sh ${runner})
 	endif()
 	set(source ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/${name}.m)
 	if (NOT EXISTS ${source})
@@ -116,6 +120,10 @@ if (DARLING_PPC)
 	add_test(NAME cfm_winrecord_pef COMMAND /bin/bash ${CMAKE_SOURCE_DIR}/tests/ppc-cfm/check_winrecord_pef.sh
 		$<TARGET_FILE:make_pef_cfm_fixture> ${CMAKE_CURRENT_BINARY_DIR}/winrecord-pef)
 	set_tests_properties(cfm_winrecord_pef PROPERTIES TIMEOUT 600 SKIP_RETURN_CODE 77)
+	# the window list that an InterfaceLib program follows from LMGetWindowList through nextWindow (PEF)
+	add_test(NAME cfm_winlist_pef COMMAND /bin/bash ${CMAKE_SOURCE_DIR}/tests/ppc-cfm/check_winlist_pef.sh
+		$<TARGET_FILE:make_pef_cfm_fixture> ${CMAKE_CURRENT_BINARY_DIR}/winlist-pef)
+	set_tests_properties(cfm_winlist_pef PROPERTIES TIMEOUT 600 SKIP_RETURN_CODE 77)
 	# SANE in the 68K code of a PowerPC application (PEF)
 	add_test(NAME cfm_sane68k_pef COMMAND /bin/bash ${CMAKE_SOURCE_DIR}/tests/ppc-cfm/check_sane68k_pef.sh
 		$<TARGET_FILE:make_pef_cfm_fixture> ${CMAKE_CURRENT_BINARY_DIR}/sane68k-pef)
@@ -382,7 +390,7 @@ darling_guest_test(uifoundation_justified_last_line DISPLAY LIBRARIES AppKit)
 darling_guest_test(uifoundation_rtl_trailing_space DISPLAY LIBRARIES AppKit)
 darling_guest_test(appkit_label_text_overhang DISPLAY LIBRARIES AppKit)
 darling_guest_test(uifoundation_justified_bidi DISPLAY LIBRARIES AppKit)
-darling_guest_test(uifoundation_emoji_sequences DISPLAY LIBRARIES AppKit)
+darling_guest_test(uifoundation_emoji_sequences DISPLAY TEST_FONTS LIBRARIES AppKit)
 # UIFoundation: the scripting properties of NSTextStorage
 darling_guest_test(uifoundation_text_storage_scripting LIBRARIES AppKit)
 darling_guest_test(uifoundation_layoutmanager_background_runs DISPLAY LIBRARIES AppKit)
@@ -806,7 +814,7 @@ foreach (entry IN ITEMS
 		"coretext_font_compare|cocotron/tests/coretext-font-compare.m|CoreText|X86_64"
 		"coretext_font_manager_bundle_identifier|cocotron/tests/coretext-font-manager-bundle-identifier.c|CoreText,CoreFoundation|"
 		"coretext_font_for_uncovered_text|cocotron/tests/coretext-font-for-uncovered-text.c|CoreGraphics,CoreText|"
-		"coretext_font_weight_class|cocotron/tests/coretext-font-weight-class.m|CoreText|"
+		"coretext_font_weight_class|cocotron/tests/coretext-font-weight-class.m|CoreText|TEST_FONTS"
 		"coretext_line_kerning|cocotron/tests/coretext-line-kerning.m|CoreGraphics,CoreText|"
 		"coretext_quartzcore_names|cocotron/tests/coretext-quartzcore-names.m|CoreText,QuartzCore|"
 		"coretext_sample_strings|cocotron/tests/coretext-sample-strings.m|CoreText|"
@@ -898,7 +906,7 @@ foreach (entry IN ITEMS
 		"appkit_table_selected_row|cocotron/tests/appkit-table-selected-row.m|AppKit|DISPLAY"
 		"appkit_textview_page_move|cocotron/tests/appkit-textview-page-move.m|AppKit|DISPLAY"
 		"appkit_textview_untracked_container|cocotron/tests/appkit-textview-untracked-container.m|AppKit|DISPLAY"
-		"appkit_textview_vertical_move|cocotron/tests/appkit-textview-vertical-move.m|AppKit|DISPLAY"
+		"appkit_textview_vertical_move|cocotron/tests/appkit-textview-vertical-move.m|AppKit|DISPLAY,TEST_FONTS"
 		"appkit_toolbar_item_identifiers|cocotron/tests/appkit-toolbar-item-identifiers.m|AppKit|DISPLAY ARC"
 		"coregraphics_cgs_display_modes_count|cocotron/tests/coregraphics-cgs-display-modes-count.c|CoreGraphics|DISPLAY"
 		"coregraphics_context_stroked_path|cocotron/tests/coregraphics-context-stroked-path.c|CoreGraphics,CoreFoundation|"
@@ -954,8 +962,8 @@ foreach (entry IN ITEMS
 		"appkit_collection_view_drop_options|cocotron/tests/appkit-collection-view-drop-options.m|Foundation,AppKit|DISPLAY"
 		"appkit_color_archive_format|cocotron/tests/appkit-color-archive-format.m|Foundation,AppKit|DISPLAY"
 		"appkit_draw_trailing_spacing|cocotron/tests/appkit-draw-trailing-spacing.m|AppKit|DISPLAY"
-		"appkit_fix_font_sequences|cocotron/tests/appkit-fix-font-sequences.m|Cocoa|DISPLAY"
-		"coretext_emoji_sequences|cocotron/tests/coretext-emoji-sequences.m|Foundation,CoreGraphics,CoreText|"
+		"appkit_fix_font_sequences|cocotron/tests/appkit-fix-font-sequences.m|Cocoa|DISPLAY,TEST_FONTS"
+		"coretext_emoji_sequences|cocotron/tests/coretext-emoji-sequences.m|Foundation,CoreGraphics,CoreText|TEST_FONTS"
 		"appkit_popup_cell_perform_click|cocotron/tests/appkit-popup-cell-perform-click.m|AppKit|DISPLAY"
 		"appkit_post_event_to_process|cocotron/tests/appkit-post-event-to-process.m|Foundation,AppKit,ApplicationServices|DISPLAY"
 		"coregraphics_post_event_ended_process|cocotron/tests/coregraphics-post-event-ended-process.c|ApplicationServices|DISPLAY"
@@ -1087,6 +1095,10 @@ foreach (entry IN ITEMS
 	if (options MATCHES WAYLAND)
 		set(runner sh ${CMAKE_CURRENT_SOURCE_DIR}/with-wayland.sh ${DARLING_TEST_RUNNER})
 	endif()
+	# The result must not depend on the host's fonts.
+	if (options MATCHES TEST_FONTS)
+		set(runner sh ${CMAKE_CURRENT_SOURCE_DIR}/with-test-fonts.sh ${runner})
+	endif()
 	set(archs x86_64 i386)
 	# The exception test knows 64-bit thread states only, so it is built for x86_64 alone.
 	if (options MATCHES X86_64)
@@ -1107,6 +1119,14 @@ foreach (entry IN ITEMS
 		add_test(NAME ${target} COMMAND ${runner} $<TARGET_FILE:${target}>)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
 	endforeach()
+endforeach()
+
+# It draws thousands of frames, each with another thread changing the layers: 239 s on a slow host with a software
+# renderer. Fewer rounds would catch the race less often.
+foreach (arch IN ITEMS x86_64 i386)
+	if (TEST quartzcore_shadow_shapes_threads_${arch})
+		set_tests_properties(quartzcore_shadow_shapes_threads_${arch} PROPERTIES TIMEOUT 600)
+	endif()
 endforeach()
 
 # Screen capture through a ScreenCast portal, with the stand-in of cocotron's coregraphics-portal-displays/run.py, whose
@@ -2087,7 +2107,7 @@ foreach (name IN ITEMS
 	uikit_lists-leftovers_models uikit_lists-leftovers_views uikit_mac_idiom_setting uikit_nested_collection_view uikit_pasteboard_content_size
 	uikit_presentation_window_resize uikit_private_classes uikit_private_constants uikit_private_functions
 	uikit_private_geometry uikit_private_methods uikit_private_symbols uikit_remainder_dynamics uikit_remainder_members uikit_scene_configuration uikit_screens
-	uikit_scrolling_collectionview uikit_scrolling_indicators uikit_scrolling_scrollview uikit_scrolling_tableview uikit_split_separators uikit_subview_insets
+	uikit_scrolling_collectionview uikit_scrolling_indicators uikit_scrolling_scrollview uikit_scrolling_tableview uikit_split_separators uikit_subview_insets uikit_system_black_color
 	uikit_text_attachments uikit_text_drawing uikit_text_formatting_configuration uikit_text_input
 	uikit_text_styles uikit_textkit2_navigation uikit_textleft_search uikit_textleft_services
 	uikit_textleft_tokenizer uikit_view_additive uikit_view_descendant uikit_view_hierarchy uikit_view_nil_subview
