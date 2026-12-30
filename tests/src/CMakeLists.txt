@@ -2999,6 +2999,14 @@ if (TARGET ContactsUI_iOSSupport)
 	darling_guest_test(contactsui_catalyst_names ARCHS x86_64)
 endif()
 
+# The Mac Catalyst MetalKit, where MTKView is a UIView (64-bit only)
+if (TARGET MetalKit_iOSSupport AND "x86_64" IN_LIST DARLING_ARCHS)
+	darling_guest_test(metalkit_catalyst_view DISPLAY ARC ARCHS x86_64 LIBRARIES UIKitCore QuartzCore CoreGraphics)
+	target_compile_definitions(metalkit_catalyst_view_x86_64 PRIVATE DARLING_IOSSUPPORT=1)
+	target_include_directories(metalkit_catalyst_view_x86_64 BEFORE PRIVATE "${CMAKE_SOURCE_DIR}/src/frameworks/UIKit/include")
+	target_link_libraries(metalkit_catalyst_view_x86_64 MetalKit_iOSSupport)
+endif()
+
 # The Mac Catalyst AVKit is 64-bit only
 if (TARGET AVKit_iOSSupport)
 	darling_guest_test(avkit_catalyst_route_picker ARCHS x86_64)
