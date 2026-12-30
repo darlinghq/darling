@@ -7773,8 +7773,8 @@ if (TARGET FindMyUICore AND TARGET FindMyCore AND TARGET FindMyBase AND TARGET s
 			"$<TARGET_FILE:swiftObjectiveC>"
 			"$<TARGET_FILE:swiftDarwin>")
 		target_link_options(${test} PRIVATE "$<TARGET_PROPERTY:swiftSwiftUI,INTERFACE_LINK_OPTIONS>")
-		add_test(NAME ${test} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${test}>)
-		set_tests_properties(${test} PROPERTIES TIMEOUT 120)
+		add_test(NAME ${test} COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/with-display.sh ${DARLING_TEST_RUNNER} $<TARGET_FILE:${test}>)
+		set_tests_properties(${test} PROPERTIES TIMEOUT 120 SKIP_RETURN_CODE 77)
 	endforeach()
 endif()
 
