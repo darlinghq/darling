@@ -172,6 +172,23 @@ static void drop_pending(struct cfm_fragments *f)
 			i++;
 }
 
+/* Whether a library that c must be initialized after is still waiting */
+static int waits_for_another(const struct cfm_fragments *f, const struct cfm_connection *c)
+{
+	struct pef_import_library lib;
+	uint32_t i;
+	size_t k;
+
+	for (i = 0; i < c->fragment->loader.library_count; i++) {
+		if (pef_loader_library(&c->fragment->loader, i, &lib) != PEF_OK || !lib.init_before)
+			continue;
+		for (k = 0; k < f->count; k++)
+			if (f->connections[k] != c && f->connections[k]->init_pending && strcmp(f->connections[k]->library, lib.name) == 0)
+				return 1;
+	}
+	return 0;
+}
+
 /* With the lock held, which is let go while a routine runs (as get_fragment does) */
 static int16_t run_pending(struct cfm_fragments *f, int at_exit)
 {
@@ -185,6 +202,11 @@ static int16_t run_pending(struct cfm_fragments *f, int at_exit)
 		size_t i;
 		int code = 0;
 
+		/* in the order they were added, which has a library after the ones it imports; libraries that import each other say
+		   with an import's initBefore flag which one is first (chapter 8, "Imported Library Description") */
+		for (i = 0; i < f->count && c == NULL; i++)
+			if (f->connections[i]->init_pending && !waits_for_another(f, f->connections[i]))
+				c = f->connections[i];
 		for (i = 0; i < f->count && c == NULL; i++)
 			if (f->connections[i]->init_pending)
 				c = f->connections[i];
@@ -267,9 +289,10 @@ int16_t cfm_get_shared_library(struct cfm_fragments *f, const char *name, uint32
 		/* a private copy of a library of the program's files is a new one */
 		if (options == CFM_LOAD_PRIVATE && cfm_library_group(name) == NULL && f->resolve.host->app_library != NULL)
 			own = f->resolve.host->app_library(f->resolve.host->app_libraries, name, 0, 0, 1, &why);
-		if (own == NULL && !f->resolver.find_library(&f->resolve, &lib))
+		if (own == NULL && !f->resolver.find_library(&f->resolve, &lib)) {
 			result = f->resolve.miss.reason == CFM_MISS_LOAD ? CFM_FRAG_LIB_CONN : CFM_FRAG_NO_LIBRARY;
-		else {
+			drop_pending(f);
+		} else {
 			/* a fragment the search loaded is in the table already */
 			for (i = before; i < f->count; i++)
 				if (f->connections[i]->fragment != NULL && strcmp(f->connections[i]->library, name) == 0)

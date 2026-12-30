@@ -96,6 +96,7 @@ enum classic_status classic_cfrg_walk(const struct classic_res *res, classic_cfr
 		m.id = classic_get32(d + at + 28);
 		m.current_version = classic_get32(d + at + 8);
 		m.old_def_version = classic_get32(d + at + 12);
+		m.app_subdir = (int16_t)classic_get16(d + at + 20);
 		m.name = d + at + size_at + 2;
 		if (visit(ctx, &m))
 			break;
