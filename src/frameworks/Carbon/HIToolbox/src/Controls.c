@@ -1481,14 +1481,7 @@ OSStatus HIViewGetFrame(HIViewRef inView, HIRect* outRect)
 }
 
 #ifndef __LP64__
-// The scroll bar of a scrolling text box keeps to its right edge
-static void layoutScrollingText(ControlRef c)
-{
-	if (!c->scrollBar)
-		return;
-	HIRect bar = CGRectMake(c->boundsOrigin.x + c->frame.size.width - 15, c->boundsOrigin.y, 15, c->frame.size.height);
-	HIViewSetFrame(c->scrollBar, &bar);
-}
+static void layoutScrollingText(ControlRef c);
 #endif
 
 OSStatus HIViewSetFrame(HIViewRef inView, const HIRect* inRect)
@@ -3113,18 +3106,22 @@ static void drawString(CGContextRef ctx, CFStringRef string, CGRect rect, int ju
 }
 
 #ifndef __LP64__
-// A white box with its text wrapped to the width that the scroll bar at its right leaves (as 10.14 draws it)
-static void drawScrollingText(ControlRef c, CGContextRef ctx, CGRect bounds)
+// A white box with its text wrapped to the width that the scroll bar at its right leaves (as 10.14 draws it).
+// Without a context the lines are only counted. Returns how far the text can be scrolled.
+static CGFloat drawScrollingText(ControlRef c, CGContextRef ctx, CGRect bounds)
 {
 	CGRect text = CGRectInset(bounds, 3, 3);
 	text.size.width = MAX(0, text.size.width - 15);
 	CGFloat y = text.origin.y - c->textOffset;
 	CGFloat lineHeight = sizeFont(c->size) + 3;
 
-	CGContextSaveGState(ctx);
-	CGContextSetGrayFillColor(ctx, 1, 1);
-	CGContextFillRect(ctx, bounds);
-	CGContextClipToRect(ctx, text);
+	if (ctx)
+	{
+		CGContextSaveGState(ctx);
+		CGContextSetGrayFillColor(ctx, 1, 1);
+		CGContextFillRect(ctx, bounds);
+		CGContextClipToRect(ctx, text);
+	}
 
 	CTFontRef font = copyFont(c, NULL);
 	const void* key = kCTFontAttributeName;
@@ -3147,7 +3144,7 @@ static void drawScrollingText(ControlRef c, CGContextRef ctx, CGRect bounds)
 			if (fits > 0 && fits < count)
 				count = fits;
 		}
-		if (y + lineHeight > CGRectGetMinY(text) && y < CGRectGetMaxY(text))
+		if (ctx && y + lineHeight > CGRectGetMinY(text) && y < CGRectGetMaxY(text))
 		{
 			CFStringRef line = CFStringCreateWithSubstring(NULL, c->title, CFRangeMake(start, count));
 			if (line)
@@ -3166,11 +3163,22 @@ static void drawScrollingText(ControlRef c, CGContextRef ctx, CGRect bounds)
 		CFRelease(all);
 	CFRelease(attributes);
 	CFRelease(font);
-	CGContextRestoreGState(ctx);
+	if (ctx)
+		CGContextRestoreGState(ctx);
+	return MAX(0, y + c->textOffset - CGRectGetMaxY(text));
+}
 
-	c->textHeight = MAX(0, y + c->textOffset - CGRectGetMaxY(text));
-	if (c->scrollBar && GetControl32BitMaximum(c->scrollBar) != (SInt32) ceil(c->textHeight))
-		SetControl32BitMaximum(c->scrollBar, ceil(c->textHeight));
+// The scroll bar keeps to the right edge and spans the text's lines. (Not from the drawing: a change of the bar
+// draws the window at once.)
+static void layoutScrollingText(ControlRef c)
+{
+	if (!c->scrollBar)
+		return;
+	CGRect bounds = CGRectMake(c->boundsOrigin.x, c->boundsOrigin.y, c->frame.size.width, c->frame.size.height);
+	HIRect bar = CGRectMake(CGRectGetMaxX(bounds) - 15, bounds.origin.y, 15, bounds.size.height);
+	HIViewSetFrame(c->scrollBar, &bar);
+	c->textHeight = drawScrollingText(c, NULL, bounds);
+	SetControl32BitMaximum(c->scrollBar, ceil(c->textHeight));
 }
 #endif
 
@@ -7226,6 +7234,7 @@ static OSStatus setScrollingTextResource(ControlRef c, SInt16 resourceID)
 	c->textOffset = 0;
 	if (c->scrollBar)
 		SetControl32BitValue(c->scrollBar, 0);
+	layoutScrollingText(c);
 	changed(c);
 	return noErr;
 }
