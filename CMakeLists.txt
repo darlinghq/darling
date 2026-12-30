@@ -362,6 +362,9 @@ if (Python3_Interpreter_FOUND)
 		COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/install-symlink.py)
 	add_test(NAME install_sdk
 		COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/install-sdk.py)
+	add_test(NAME darling_valgrind
+		COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/darling-valgrind.py
+			${CMAKE_SOURCE_DIR}/tools/darling-valgrind)
 	add_test(NAME android_layout
 		COMMAND ${CMAKE_COMMAND} -P ${CMAKE_SOURCE_DIR}/tests/android-layout.cmake)
 	add_test(NAME architecture
@@ -606,6 +609,9 @@ if(NOT DEBIAN_PACKAGING)
 		endif()
 	endif()")
 endif(NOT DEBIAN_PACKAGING)
+
+# host-side helper to run guest programs under the host's Valgrind
+install(PROGRAMS ${CMAKE_CURRENT_SOURCE_DIR}/tools/darling-valgrind DESTINATION ${CMAKE_INSTALL_BINDIR})
 
 # tools/uninstall looks in <prefix>/bin; another program directory has to be named, without ".."
 if (NOT CMAKE_INSTALL_BINDIR STREQUAL "bin")
