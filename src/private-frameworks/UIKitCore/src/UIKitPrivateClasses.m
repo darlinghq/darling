@@ -141,6 +141,11 @@ DEFINE_CLASS(UITextEffectsWindow, UIAutoRotatingWindow)
 @end
 
 @interface _UIVisualEffectBackdropView : _UIVisualEffectSubview
+/* GUESS: NSInteger renderMode (defaults to 0) and strong nullable id captureGroup
+ * (defaults to nil); not yet measured on macOS. Darling stores both without
+ * altering backdrop rendering. */
+@property (nonatomic) NSInteger renderMode;
+@property (nonatomic, strong, nullable) id captureGroup;
 @end
 
 @implementation _UIVisualEffectBackdropView

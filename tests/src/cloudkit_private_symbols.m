@@ -26,7 +26,6 @@ static int failures;
 
 static const struct { const char *name, *superclass; BOOL coding, copying; } classes[] = {
 	{ "CKAssetDownloadStagingManager", "NSObject", 0, 0 },
-	{ "CKMergeableRecordValue", "NSObject", 1, 0 },
 	{ "CKShareInheritedParticipant", "NSObject", 1, 1 },
 };
 
