@@ -342,6 +342,13 @@ static int find_symbol(void *ctx, const struct pef_import_library *lib, const st
 		if (r->host->trace_wrap(r->host->ctx, lib->name, sym->name, p, &wrapped))
 			p = wrapped;
 	}
+	/* outside the trace's thunk and the gate, which then see Darling's own pointers */
+	if (!m68k && sym->symbol_class != PEF_SYMBOL_DATA && r->host->record_wrap != NULL) {
+		uint32_t wrapped;
+
+		if (r->host->record_wrap(r->host->ctx, lib->name, sym->name, p, &wrapped))
+			p = wrapped;
+	}
 	switch (sym->symbol_class) {
 	case PEF_SYMBOL_CODE:
 		if (routine != NULL && !m68k) {  /* PPC bridge routine has no direct class 0 entry */

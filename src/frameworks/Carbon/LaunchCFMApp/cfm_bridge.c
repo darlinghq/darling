@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "cfm_bridge.h"
+#include "cfm_records.h"
 #include "cfm_classic_files.h"
 #include "cfm_pkg1.h"
 #include "cfm_pkg2.h"
@@ -123,7 +124,7 @@ static const char *new_routine_descriptor(const struct cfm_bridge_env *env, cons
 	return st == CFM_MM_OK ? NULL : mm_refusal("NewRoutineDescriptor", st);
 }
 
-int cfm_bridge_call_named(const struct cfm_bridge_env *env, const char *name, const uint32_t args[CFM_BRIDGE_ARGS], uint32_t *r3,
+static int call_named(const struct cfm_bridge_env *env, const char *name, const uint32_t args[CFM_BRIDGE_ARGS], uint32_t *r3,
 	const char **message)
 {
 	const struct cfm_bridge_routine *routine = cfm_bridge_find("InterfaceLib", name);
@@ -142,6 +143,26 @@ int cfm_bridge_call_named(const struct cfm_bridge_env *env, const char *name, co
 		return 1;
 	}
 	return 0;
+}
+
+int cfm_bridge_call_named(const struct cfm_bridge_env *env, const char *name, const uint32_t args[CFM_BRIDGE_ARGS], uint32_t *r3,
+	const char **message)
+{
+	struct cfm_records_signature signature;
+	uint32_t a[CFM_BRIDGE_ARGS];
+	cfm_routine own = cfm_records_routine(name);
+	int status = 1;
+
+	memcpy(a, args, sizeof a);
+	*message = NULL;
+	cfm_records_before(&signature, name, a);
+	if (own != NULL && env->call != NULL)
+		*r3 = env->call(env->ctx, (uint32_t)(uintptr_t)own, a);
+	else
+		status = call_named(env, name, a, r3, message);
+	if (status == 1)
+		*r3 = cfm_records_after(&signature, a, *r3);
+	return status;
 }
 
 /* CallUniversalProc of the descriptor of a trap: the routine that serves the trap runs, with the parameters the procedure
@@ -919,7 +940,7 @@ const char *cfm_bridge_call(const struct cfm_bridge_env *env, const struct cfm_b
 	the_port = env->guest(env->ctx, *env->the_port_at, 4);
 	if (the_port == NULL)
 		return "thePort is no longer guest memory, after a bridged call";
-	put32(the_port, env->qd->the_port(env->qd->ctx));
+	put32(the_port, cfm_records_guest(env->qd->the_port(env->qd->ctx)));
 	return NULL;
 }
 

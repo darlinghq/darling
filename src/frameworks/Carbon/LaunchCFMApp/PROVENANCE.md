@@ -157,6 +157,9 @@ No PEF binary and no Apple binary was read or disassembled. Choices the text lea
   calls them as a PowerPC Mach-O function): Inside Macintosh: Sound, "Sound Manager Reference" (the routines, their parameters and
   the 128-byte state blocks), and the QuickTime developer documentation of the Sound Manager; the decoding is AudioToolbox's
   AudioConverter. GUESS T23 and T24. No binary was read or disassembled.
+- Windows and dialogs in storage of the program (`cfm_records.c`): Inside Macintosh: Macintosh Toolbox Essentials ("The Window Record", "The Dialog
+  Record", NewWindow, CloseWindow, NewDialog, CloseDialog, "The Event Record") and Imaging With QuickDraw (GrafPort, CGrafPort); the types of the
+  parameters come from the declarations that the trap glue is generated from. GUESS WR1 to WR3. No binary was read or disassembled.
 
 ## InterfaceLib packages
 

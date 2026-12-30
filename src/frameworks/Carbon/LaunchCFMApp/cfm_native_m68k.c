@@ -7,6 +7,7 @@
 
 #include "cfm_mixedmode.h"
 #include "cfm_mm68k.h"
+#include "cfm_records.h"
 #include "classic_menus.h"
 #include "classic_callable.h"
 #include "classic_be.h"
@@ -166,8 +167,9 @@ static int serve_trap(void *ctx, uint16_t word, uint32_t d[8], uint32_t a[8], ui
 	if (g == NULL)
 		g = classic_glue_find_selector(&genv, word, d[0], args_at, 0);
 	if (g != NULL && !g->own) {
-
+		cfm_records_trap_before();
 		classic_glue_serve(g, &genv, d, a, args_at, popped);
+		cfm_records_trap_after();
 		return 1;
 	}
 	return classic_trapcall(&env, word, d, a, args_at, popped, why, cap);

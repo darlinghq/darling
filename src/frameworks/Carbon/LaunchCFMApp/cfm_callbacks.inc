@@ -677,6 +677,7 @@
 { "classic_tb_bind_lowmem", 0x4u },
 { "classic_tb_vbl_tick", 0x4u },
 { "classic_traps_visit", 0x1u },
+{ "classic_windows_observe_front", 0x1u },
 { "cluster_bp_ext", 0x2u },
 { "cluster_pagein_ext", 0x80u },
 { "cluster_pageout_ext", 0x80u },

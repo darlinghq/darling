@@ -1897,6 +1897,8 @@ static Dialog* makeDialogOfItems(const Rect* bounds, WindowClass cls, WindowAttr
 	// Like the windows of NewWindow, the program gets the events of a dialog (WaitNextEvent) and passes them on to
 	// DialogSelect; a modal dialog is run by ModalDialog, which takes them itself
 	_HIWindowSetClassic(d->window);
+	// windowKind of the window of a dialog (Macintosh Toolbox Essentials, "The Window Record")
+	SetWindowKind(d->window, kDialogWindowKind);
 #endif
 	if (title && title[0])
 	{
@@ -2696,7 +2698,10 @@ static DialogRef newDialog(const Rect* boundsRect, ConstStr255Param title, Boole
 	free(copy);
 	// The list is the dialog's from now on (macOS disposes of it with the dialog, and the program must not)
 	if (d)
+	{
 		d->ownedItems = items;
+		syncRecordFields(d);
+	}
 	return d ? refOf(d) : NULL;
 }
 
