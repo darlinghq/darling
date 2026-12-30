@@ -62,6 +62,8 @@ NSNotificationName const UITextViewTextDidChangeNotification = @"UITextViewTextD
 	id _conversationContext;
 	__weak id<UITextDragDelegate> _textDragDelegate;
 	__weak id<UITextDropDelegate> _textDropDelegate;
+	__weak id<UITextPasteDelegate> _pasteDelegate;
+	UITextDragOptions _textDragOptions;
 	UIFont *_font;
 	UIColor *_textColor;
 	NSTextAlignment _textAlignment;

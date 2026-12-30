@@ -261,6 +261,20 @@ static NSUInteger indexOf(UITextPosition *position)
 - (void)setTextDropDelegate:(id<UITextDropDelegate>)delegate { _textDropDelegate = delegate; }
 - (UIDropInteraction *)textDropInteraction { return nil; }
 - (BOOL)isTextDropActive { return NO; }
+- (UITextDragOptions)textDragOptions { return _textDragOptions; }
+- (void)setTextDragOptions:(UITextDragOptions)options { _textDragOptions = options; }
+- (id<UITextPasteDelegate>)pasteDelegate { return _pasteDelegate; }
+- (void)setPasteDelegate:(id<UITextPasteDelegate>)delegate { _pasteDelegate = delegate; }
+
+#pragma mark - Edit menu and floating cursor
+
+/* nil asks for the usual menu.  The rest is for a subclass to call super. */
+- (UIMenu *)editMenuForTextRange:(UITextRange *)range suggestedActions:(NSArray<UIMenuElement *> *)actions { return nil; }
+- (void)willPresentEditMenuWithAnimator:(id<UIEditMenuInteractionAnimating>)animator {}
+- (void)willDismissEditMenuWithAnimator:(id<UIEditMenuInteractionAnimating>)animator {}
+- (void)beginFloatingCursorAtPoint:(CGPoint)point {}
+- (void)updateFloatingCursorAtPoint:(CGPoint)point {}
+- (void)endFloatingCursor {}
 
 #pragma mark - UITextInputTraits
 

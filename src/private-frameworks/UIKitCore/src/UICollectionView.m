@@ -1328,4 +1328,17 @@ static NSIndexSet *itemsOfSection(NSArray<NSIndexPath *> *paths, NSInteger secti
 	return nil;
 }
 
+
+/* For a subclass to call super. */
+- (void)collectionView:(UICollectionView *)collectionView didBeginMultipleSelectionInteractionAtIndexPath:(NSIndexPath *)indexPath {}
+- (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)recognizer { return YES; }
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)recognizer shouldReceiveTouch:(UITouch *)touch { return YES; }
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)recognizer
+	shouldRequireFailureOfGestureRecognizer:(UIGestureRecognizer *)other { return NO; }
+- (UIViewController *)previewingContext:(id<UIViewControllerPreviewing>)context viewControllerForLocation:(CGPoint)location
+{
+	return nil;
+}
+- (void)previewingContext:(id<UIViewControllerPreviewing>)context commitViewController:(UIViewController *)controller {}
+
 @end

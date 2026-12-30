@@ -519,6 +519,23 @@ static UITableView *tableOf(UIView *view)
 
 #pragma mark - UITableViewCell, the older interface
 
+@implementation UITableViewCell (UIKitEditActions)
+
+/* For a subclass to call super; a plain cell offers none of them. */
+- (void)copy:(id)sender {}
+- (void)cut:(id)sender {}
+- (void)paste:(id)sender {}
+
+- (BOOL)canPerformAction:(SEL)action withSender:(id)sender
+{
+	if ((action == @selector(copy:) || action == @selector(cut:) || action == @selector(paste:))
+	    && [self methodForSelector:action] == [UITableViewCell instanceMethodForSelector:action])
+		return [[self nextResponder] canPerformAction:action withSender:sender];
+	return [super canPerformAction:action withSender:sender];
+}
+
+@end
+
 @implementation UITableViewCell (Forwarding)
 
 - (NSString *)text { return [[self textLabel] text]; }
@@ -885,21 +902,30 @@ static UITableView *tableOf(UIView *view)
 	return height > 0 ? height : defaultRowHeight;
 }
 
+/* UITableViewController answers the header and footer methods for a subclass
+ * to call super; the table lays out as if the delegate had not implemented them. */
+static BOOL delegateProvides(id delegate, SEL selector)
+{
+	return [delegate respondsToSelector:selector]
+		&& !([delegate isKindOfClass:[UITableViewController class]]
+		     && [delegate methodForSelector:selector] == [UITableViewController instanceMethodForSelector:selector]);
+}
+
 - (CGFloat)_heightForHeader:(BOOL)header section:(NSInteger)section title:(NSString *)title
 {
 	id<UITableViewDelegate> delegate = [self delegate];
 	CGFloat height = header ? _sectionHeaderHeight : _sectionFooterHeight;
 	BOOL fromDelegate = NO;
-	if (header && [delegate respondsToSelector:@selector(tableView:heightForHeaderInSection:)]) {
+	if (header && delegateProvides(delegate, @selector(tableView:heightForHeaderInSection:))) {
 		height = [delegate tableView:self heightForHeaderInSection:section];
 		fromDelegate = YES;
-	} else if (!header && [delegate respondsToSelector:@selector(tableView:heightForFooterInSection:)]) {
+	} else if (!header && delegateProvides(delegate, @selector(tableView:heightForFooterInSection:))) {
 		height = [delegate tableView:self heightForFooterInSection:section];
 		fromDelegate = YES;
 	}
 	BOOL hasContent = title != nil
-		|| [delegate respondsToSelector:header ? @selector(tableView:viewForHeaderInSection:)
-		                                       : @selector(tableView:viewForFooterInSection:)];
+		|| delegateProvides(delegate, header ? @selector(tableView:viewForHeaderInSection:)
+		                                     : @selector(tableView:viewForFooterInSection:));
 	if (height != UITableViewAutomaticDimension)
 		return fromDelegate || hasContent ? MAX(height, 0) : 0;
 	return hasContent ? defaultHeaderHeight : 0;
@@ -1881,11 +1907,45 @@ static NSIndexSet *rowsOfSection(NSArray<NSIndexPath *> *paths, NSInteger sectio
 	return [tableView rowHeight];
 }
 
-/* Only a static table (or a subclass that overrides it) takes part in row
- * heights: the table would otherwise ask for every row. */
+/* A static table has automatic header and footer heights and no views of its
+ * own; a dynamic one answers 0 to a subclass that calls super.  Observed on
+ * macOS 26.7.3, Mac Catalyst. */
+- (CGFloat)tableView:(UITableView *)tableView heightForHeaderInSection:(NSInteger)section
+{
+	return _staticDataSource != nil ? UITableViewAutomaticDimension : 0;
+}
+
+- (CGFloat)tableView:(UITableView *)tableView heightForFooterInSection:(NSInteger)section
+{
+	return _staticDataSource != nil ? UITableViewAutomaticDimension : 0;
+}
+
+- (UIView *)tableView:(UITableView *)tableView viewForHeaderInSection:(NSInteger)section { return nil; }
+- (UIView *)tableView:(UITableView *)tableView viewForFooterInSection:(NSInteger)section { return nil; }
+- (NSInteger)tableView:(UITableView *)tableView indentationLevelForRowAtIndexPath:(NSIndexPath *)indexPath { return 0; }
+- (void)tableView:(UITableView *)tableView willBeginEditingRowAtIndexPath:(NSIndexPath *)indexPath {}
+- (void)tableView:(UITableView *)tableView didEndEditingRowAtIndexPath:(NSIndexPath *)indexPath {}
+- (void)tableView:(UITableView *)tableView didBeginMultipleSelectionInteractionAtIndexPath:(NSIndexPath *)indexPath {}
+
+- (UIViewController *)previewingContext:(id<UIViewControllerPreviewing>)context viewControllerForLocation:(CGPoint)location
+{
+	return nil;
+}
+- (void)previewingContext:(id<UIViewControllerPreviewing>)context commitViewController:(UIViewController *)controller {}
+
+/* Only a static table (or a subclass that overrides them) answers for these, so
+ * that the table does not ask for every row and section. */
 - (BOOL)respondsToSelector:(SEL)selector
 {
-	if (selector == @selector(tableView:heightForRowAtIndexPath:) && _staticDataSource == nil
+	if (_staticDataSource == nil
+	    && (selector == @selector(tableView:heightForRowAtIndexPath:)
+	        || selector == @selector(tableView:heightForHeaderInSection:)
+	        || selector == @selector(tableView:heightForFooterInSection:)
+	        || selector == @selector(tableView:viewForHeaderInSection:)
+	        || selector == @selector(tableView:viewForFooterInSection:)
+	        || selector == @selector(tableView:titleForHeaderInSection:)
+	        || selector == @selector(tableView:titleForFooterInSection:)
+	        || selector == @selector(tableView:indentationLevelForRowAtIndexPath:))
 	    && [self methodForSelector:selector] == [UITableViewController instanceMethodForSelector:selector])
 		return NO;
 	return [super respondsToSelector:selector];

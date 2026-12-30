@@ -241,6 +241,7 @@ typedef NS_ENUM(NSUInteger, UITextDropEditability) {
 @property (nullable, nonatomic, weak) id<UITextDragDelegate> textDragDelegate;
 @property (nullable, nonatomic, readonly) UIDragInteraction *textDragInteraction;
 @property (nonatomic, readonly, getter=isTextDragActive) BOOL textDragActive;
+@property (nonatomic) UITextDragOptions textDragOptions;
 @end
 @protocol UITextDroppable <UITextInput>
 @property (nullable, nonatomic, weak) id<UITextDropDelegate> textDropDelegate;
@@ -248,10 +249,11 @@ typedef NS_ENUM(NSUInteger, UITextDropEditability) {
 @property (nonatomic, readonly, getter=isTextDropActive) BOOL textDropActive;
 @end
 @protocol UITextPasteConfigurationSupporting <NSObject>
+@property (nullable, nonatomic, weak) id<UITextPasteDelegate> pasteDelegate;
 @end
 
 /* UITextView.h imports this header, so its conformance is declared there. */
-@interface UITextField (UITextDragAndDrop) <UITextDraggable, UITextDroppable>
+@interface UITextField (UITextDragAndDrop) <UITextDraggable, UITextDroppable, UITextPasteConfigurationSupporting>
 @end
 
 @interface UITextDropProposal : UIDropProposal <NSCopying>
