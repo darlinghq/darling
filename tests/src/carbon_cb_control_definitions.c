@@ -9,6 +9,32 @@
 static int failures;
 #define CHECK(test) do { if (!(test)) { printf("FAIL line %d: %s\n", __LINE__, #test); failures++; } } while (0)
 
+// Rows of the control's picture that have something darker than the white of a text box, scroll bar left aside
+static size_t inkedRows(ControlRef control)
+{
+	CGImageRef image = NULL;
+	HIRect frame;
+	if (HIViewCreateOffscreenImage(control, 0, &frame, &image) != noErr || !image)
+		return 0;
+	size_t width = CGImageGetWidth(image), height = CGImageGetHeight(image), rows = 0;
+	uint8_t* pixels = calloc(height, width);
+	CGColorSpaceRef gray = CGColorSpaceCreateDeviceGray();
+	CGContextRef context = CGBitmapContextCreate(pixels, width, height, 8, width, gray, kCGImageAlphaNone);
+	CGContextDrawImage(context, CGRectMake(0, 0, width, height), image);
+	for (size_t y = 0; y < height; y++)
+		for (size_t x = 0; x + 20 < width; x++)
+			if (pixels[y * width + x] < 128)
+			{
+				rows++;
+				break;
+			}
+	CGContextRelease(context);
+	CGColorSpaceRelease(gray);
+	CGImageRelease(image);
+	free(pixels);
+	return rows;
+}
+
 static void test_bevel(WindowRef window, const Rect* box)
 {
 	ControlRef button = NULL;
@@ -268,7 +294,8 @@ static void test_scrolling_resource(WindowRef window, const Rect* bounds)
 		if (file != -1)
 		{
 			UseResFile(file);
-			const char sample[] = "First line\rSecond line\rThird line";
+			const char sample[] = "A first paragraph that is much longer than the box of this test is wide, so that it has to be "
+				"wrapped and run over several lines of the box.";
 			Handle text = NewHandle(sizeof(sample) - 1);
 			CHECK(text);
 			if (text)
@@ -287,6 +314,8 @@ static void test_scrolling_resource(WindowRef window, const Rect* bounds)
 						CHECK(GetControlKind(scroller, &kind) == noErr && kind.kind == kControlKindScrollingTextBox);
 						CHECK(GetControlData(scroller, kControlEntireControl, kControlScrollTextBoxDelayBeforeAutoScrollTag,
 							sizeof(delay), &delay, NULL) == noErr && delay == 60);
+						// a long line is wrapped: there is ink below the first line of the box
+						CHECK(inkedRows(scroller) > 20);
 						DisposeControl(scroller);
 					}
 				}

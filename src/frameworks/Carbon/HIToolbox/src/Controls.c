@@ -186,6 +186,7 @@ struct OpaqueControlRef
 	EventLoopTimerRef scrollTimer;
 	CGFloat textOffset;
 	CGFloat textHeight;
+	ControlRef scrollBar;   // of a scrolling text box
 #endif
 	bool indeterminate;     // progress bar
 	// bevel buttons
@@ -1479,6 +1480,17 @@ OSStatus HIViewGetFrame(HIViewRef inView, HIRect* outRect)
 	return noErr;
 }
 
+#ifndef __LP64__
+// The scroll bar of a scrolling text box keeps to its right edge
+static void layoutScrollingText(ControlRef c)
+{
+	if (!c->scrollBar)
+		return;
+	HIRect bar = CGRectMake(c->boundsOrigin.x + c->frame.size.width - 15, c->boundsOrigin.y, 15, c->frame.size.height);
+	HIViewSetFrame(c->scrollBar, &bar);
+}
+#endif
+
 OSStatus HIViewSetFrame(HIViewRef inView, const HIRect* inRect)
 {
 	if (!isView(inView) || !inRect)
@@ -1491,6 +1503,9 @@ OSStatus HIViewSetFrame(HIViewRef inView, const HIRect* inRect)
 	invalidateControl(inView);
 	inView->frame = *inRect;
 	invalidateControl(inView);
+#ifndef __LP64__
+	layoutScrollingText(inView);
+#endif
 	EventRef event = createNotification(inView, kEventControlBoundsChanged);
 	if (event)
 	{
@@ -1711,6 +1726,8 @@ OSStatus HIViewSetEnabled(HIViewRef inView, Boolean inEnabled)
 #ifndef __LP64__
 	if (inView->groupTitle)
 		HIViewSetEnabled(inView->groupTitle, inEnabled);
+	if (inView->scrollBar)
+		HIViewSetEnabled(inView->scrollBar, inEnabled);
 #endif
 	sendNotification(inView, kEventControlEnabledStateChanged);
 	changed(inView);
@@ -3095,6 +3112,68 @@ static void drawString(CGContextRef ctx, CFStringRef string, CGRect rect, int ju
 	drawStringIn(ctx, string, rect, just, c, dim ? 0.5 : 0, false);
 }
 
+#ifndef __LP64__
+// A white box with its text wrapped to the width that the scroll bar at its right leaves (as 10.14 draws it)
+static void drawScrollingText(ControlRef c, CGContextRef ctx, CGRect bounds)
+{
+	CGRect text = CGRectInset(bounds, 3, 3);
+	text.size.width = MAX(0, text.size.width - 15);
+	CGFloat y = text.origin.y - c->textOffset;
+	CGFloat lineHeight = sizeFont(c->size) + 3;
+
+	CGContextSaveGState(ctx);
+	CGContextSetGrayFillColor(ctx, 1, 1);
+	CGContextFillRect(ctx, bounds);
+	CGContextClipToRect(ctx, text);
+
+	CTFontRef font = copyFont(c, NULL);
+	const void* key = kCTFontAttributeName;
+	CFDictionaryRef attributes = CFDictionaryCreate(NULL, &key, (const void**) &font, 1,
+		&kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+	CFAttributedStringRef all = c->title ? CFAttributedStringCreate(NULL, c->title, attributes) : NULL;
+	CTTypesetterRef typesetter = all ? CTTypesetterCreateWithAttributedString(all) : NULL;
+	CFIndex length = typesetter ? CFStringGetLength(c->title) : 0;
+
+	for (CFIndex start = 0; start < length; y += lineHeight)
+	{
+		CFIndex end = start;
+		while (end < length && CFStringGetCharacterAtIndex(c->title, end) != '\r' &&
+		       CFStringGetCharacterAtIndex(c->title, end) != '\n')
+			end++;
+		CFIndex count = end - start;
+		if (count > 0)
+		{
+			CFIndex fits = CTTypesetterSuggestLineBreak(typesetter, start, text.size.width);
+			if (fits > 0 && fits < count)
+				count = fits;
+		}
+		if (y + lineHeight > CGRectGetMinY(text) && y < CGRectGetMaxY(text))
+		{
+			CFStringRef line = CFStringCreateWithSubstring(NULL, c->title, CFRangeMake(start, count));
+			if (line)
+			{
+				drawString(ctx, line, CGRectMake(text.origin.x, y, text.size.width, lineHeight), -1, c, !c->enabled);
+				CFRelease(line);
+			}
+		}
+		start += count;
+		if (start == end)
+			start++; // the return
+	}
+	if (typesetter)
+		CFRelease(typesetter);
+	if (all)
+		CFRelease(all);
+	CFRelease(attributes);
+	CFRelease(font);
+	CGContextRestoreGState(ctx);
+
+	c->textHeight = MAX(0, y + c->textOffset - CGRectGetMaxY(text));
+	if (c->scrollBar && GetControl32BitMaximum(c->scrollBar) != (SInt32) ceil(c->textHeight))
+		SetControl32BitMaximum(c->scrollBar, ceil(c->textHeight));
+}
+#endif
+
 static CGRect bevelGraphicRect(ControlRef c, CGRect area, CGFloat width, CGFloat height)
 {
 	CGFloat x = (area.size.width - width) / 2;
@@ -4124,37 +4203,8 @@ static OSStatus defaultDraw(ControlRef c, CGContextRef ctx)
 			break;
 		}
 		case kClassScrollingText:
-		{
-			CGRect text = CGRectInset(bounds, 3, 3);
-			CGFloat y = text.origin.y - c->textOffset;
-			CGFloat lineHeight = sizeFont(c->size) + 3;
-
-			CGContextSaveGState(ctx);
-			CGContextClipToRect(ctx, text);
-			CFIndex length = c->title ? CFStringGetLength(c->title) : 0;
-			CFIndex start = 0;
-			while (start < length)
-			{
-				CFIndex end = start;
-				while (end < length && CFStringGetCharacterAtIndex(c->title, end) != '\r' &&
-				       CFStringGetCharacterAtIndex(c->title, end) != '\n')
-					end++;
-				if (y + lineHeight > CGRectGetMinY(text) && y < CGRectGetMaxY(text))
-				{
-					CFStringRef line = CFStringCreateWithSubstring(NULL, c->title, CFRangeMake(start, end - start));
-					if (line)
-					{
-						drawString(ctx, line, CGRectMake(text.origin.x, y, text.size.width, lineHeight), -1, c, !c->enabled);
-						CFRelease(line);
-					}
-				}
-				y += lineHeight;
-				start = end + 1;
-			}
-			c->textHeight = MAX(0, y + c->textOffset - CGRectGetMaxY(text));
-			CGContextRestoreGState(ctx);
+			drawScrollingText(c, ctx, bounds);
 			break;
-		}
 #endif
 		case kClassGroupBox:
 		{
@@ -7121,6 +7171,8 @@ static void scrollText(EventLoopTimerRef timer, void* context)
 	if (c->textOffset >= c->textHeight)
 		return;
 	c->textOffset = MIN(c->textHeight, c->textOffset + c->scrollAmount);
+	if (c->scrollBar)
+		SetControl32BitValue(c->scrollBar, c->textOffset);
 	changed(c);
 }
 
@@ -7137,6 +7189,27 @@ static OSStatus animateScrollingText(ControlRef c, Boolean enabled)
 		scrollText, c, &c->scrollTimer);
 }
 
+// The arrows and pages of the box's scroll bar, and its indicator
+static void scrollTextBar(ControlRef bar, ControlPartCode part)
+{
+	ControlRef c = (ControlRef) GetControlReference(bar);
+	CGFloat line = sizeFont(c->size) + 3;
+	CGFloat page = MAX(line, c->frame.size.height - line);
+	SInt32 value = GetControl32BitValue(bar);
+
+	if (part == kControlUpButtonPart)
+		value -= line;
+	else if (part == kControlDownButtonPart)
+		value += line;
+	else if (part == kControlPageUpPart)
+		value -= page;
+	else if (part == kControlPageDownPart)
+		value += page;
+	SetControl32BitValue(bar, value);
+	c->textOffset = GetControl32BitValue(bar);
+	changed(c);
+}
+
 static OSStatus setScrollingTextResource(ControlRef c, SInt16 resourceID)
 {
 	Handle resource = GetResource('TEXT', resourceID);
@@ -7151,6 +7224,8 @@ static OSStatus setScrollingTextResource(ControlRef c, SInt16 resourceID)
 	CFRelease(text);
 	c->textResource = resourceID;
 	c->textOffset = 0;
+	if (c->scrollBar)
+		SetControl32BitValue(c->scrollBar, 0);
 	changed(c);
 	return noErr;
 }
@@ -7174,6 +7249,17 @@ OSStatus CreateScrollingTextBoxControl(WindowRef window, const Rect* boundsRect,
 	status = setScrollingTextResource(c, contentResID);
 	if (status == resNotFound)
 		status = noErr;
+	if (status == noErr)
+	{
+		Rect bar = { 0, 0, 0, 0 };
+		status = CreateScrollBarControl(NULL, &bar, 0, 0, 0, 0, true, NewControlActionUPP(scrollTextBar), &c->scrollBar);
+	}
+	if (status == noErr)
+	{
+		SetControlReference(c->scrollBar, (SRefCon) c);
+		status = HIViewAddSubview(c, c->scrollBar);
+		layoutScrollingText(c);
+	}
 	if (status == noErr && autoScroll)
 		status = animateScrollingText(c, true);
 	if (status == noErr)
