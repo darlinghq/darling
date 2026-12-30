@@ -6767,3 +6767,11 @@ if (TARGET CarPlay AND DARLING_ARCHS_64BIT)
 		add_dependencies(carplay_load_${arch} CarPlay)
 	endforeach()
 endif()
+
+# Geometry for editing photos
+if (TARGET Geode AND TARGET PhotosImagingFoundation AND DARLING_ARCHS_64BIT)
+	darling_guest_test(private_photosimaging ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES CoreGraphics)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(private_photosimaging_${arch} Geode PhotosImagingFoundation)
+	endforeach()
+endif()
