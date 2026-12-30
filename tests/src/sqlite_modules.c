@@ -24,6 +24,10 @@ int main(void)
 		"insert into four values ('the quick brown fox')",
 		/* parentheses and AND/NOT: the enhanced query syntax */
 		"create table hits as select * from four where four match '(quick OR slow) NOT dog'",
+		/* the tokenizers, and the function that registers further ones */
+		"create virtual table stems using fts4(body, tokenize=porter)",
+		"create virtual table words using fts4(body, tokenize=unicode61)",
+		"create table tokenizer as select fts3_tokenizer('simple')",
 		"create virtual table boxes using rtree(id, low, high)",
 		"create table numbers as select sqrt(4.0), floor(1.5), pi()",
 		"create table json as select json_extract('{\"a\":1}', '$.a')",
