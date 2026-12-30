@@ -47,7 +47,7 @@ enum
 	kHMStrResContent = 'str '
 };
 
-typedef UInt16 HMTagDisplaySide;
+typedef SInt16 HMTagDisplaySide;
 enum
 {
 	kHMDefaultSide = 0,
@@ -124,8 +124,20 @@ void DisposeHMControlContentUPP(HMControlContentUPP userUPP);
 void DisposeHMWindowContentUPP(HMWindowContentUPP userUPP);
 void DisposeHMMenuTitleContentUPP(HMMenuTitleContentUPP userUPP);
 void DisposeHMMenuItemContentUPP(HMMenuItemContentUPP userUPP);
+OSStatus InvokeHMControlContentUPP(ControlRef inControl, Point inGlobalMouse, HMContentRequest inRequest,
+	HMContentProvidedType* outContentProvided, HMHelpContentPtr ioHelpContent, HMControlContentUPP userUPP);
+OSStatus InvokeHMWindowContentUPP(WindowRef inWindow, Point inGlobalMouse, HMContentRequest inRequest,
+	HMContentProvidedType* outContentProvided, HMHelpContentPtr ioHelpContent, HMWindowContentUPP userUPP);
+OSStatus InvokeHMMenuTitleContentUPP(MenuRef inMenu, HMContentRequest inRequest,
+	HMContentProvidedType* outContentProvided, HMHelpContentPtr ioHelpContent, HMMenuTitleContentUPP userUPP);
+OSStatus InvokeHMMenuItemContentUPP(const MenuTrackingData* inTrackingData, HMContentRequest inRequest,
+	HMContentProvidedType* outContentProvided, HMHelpContentPtr ioHelpContent, HMMenuItemContentUPP userUPP);
 
 /* The content is copied (a CFString is retained). NULL removes it. */
+typedef struct OpaqueDialogPtr* DialogRef;
+OSStatus HMSetMenuHelpFromBalloonRsrc(MenuRef inMenu, SInt16 inHmnuRsrcID);
+OSStatus HMSetDialogHelpFromBalloonRsrc(DialogRef inDialog, SInt16 inHdlgRsrcID, SInt16 inItemStart);
+
 OSStatus HMSetControlHelpContent(ControlRef inControl, const HMHelpContentRec* inContent);
 OSStatus HMGetControlHelpContent(ControlRef inControl, HMHelpContentRec* outContent);
 OSStatus HMSetWindowHelpContent(WindowRef inWindow, const HMHelpContentRec* inContent);
@@ -137,6 +149,10 @@ OSStatus HMInstallWindowContentCallback(WindowRef inWindow, HMWindowContentUPP i
 OSStatus HMInstallMenuTitleContentCallback(MenuRef inMenu, HMMenuTitleContentUPP inContentUPP);
 OSStatus HMInstallMenuItemContentCallback(MenuRef inMenu, HMMenuItemContentUPP inContentUPP);
 OSStatus HMGetControlContentCallback(ControlRef inControl, HMControlContentUPP* outContentUPP);
+OSStatus HMGetWindowContentCallback(WindowRef inWindow, HMWindowContentUPP* outContentUPP);
+OSStatus HMGetMenuTitleContentCallback(MenuRef inMenu, HMMenuTitleContentUPP* outContentUPP);
+OSStatus HMGetMenuItemContentCallback(MenuRef inMenu, HMMenuItemContentUPP* outContentUPP);
+OSStatus HMGetHelpMenu(MenuRef* outHelpMenu, MenuItemIndex* outFirstCustomItemIndex);
 OSStatus HMSetHelpTagsDisplayed(Boolean inDisplayTags);
 Boolean HMAreHelpTagsDisplayed(void);
 OSStatus HMSetTagDelay(Duration inDelay);

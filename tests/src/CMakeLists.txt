@@ -165,6 +165,30 @@ foreach (target internetconfig_x86_64 internetconfig_i386)
 	endif()
 endforeach()
 
+# Carbon HIToolbox public API tests
+set(carbon_hi_tests carbon_hiobject carbon_hiarchive carbon_hishape_clip carbon_hitextutils)
+set(carbon_hi_display_tests carbon_hiview_apis carbon_higeometry carbon_hitoolbar carbon_hievent_tracking
+	carbon_himacwindows carbon_himlte carbon_hiview_controls carbon_hievent_accessibility carbon_macapplication)
+foreach(name IN LISTS carbon_hi_tests)
+	darling_guest_test(${name} ARCHS i386 LIBRARIES Carbon CoreFoundation CoreGraphics)
+endforeach()
+foreach(name IN LISTS carbon_hi_display_tests)
+	darling_guest_test(${name} DISPLAY ARCHS i386 LIBRARIES Carbon CoreFoundation CoreGraphics)
+endforeach()
+darling_guest_test(carbon_hievent_core DISPLAY ARCHS i386 x86_64 LIBRARIES Carbon CoreFoundation)
+darling_guest_test(carbon_hiview_exports ARCHS i386 LIBRARIES Carbon)
+foreach(name IN LISTS carbon_hi_tests carbon_hi_display_tests)
+	if (TARGET ${name}_i386)
+		target_sources(${name}_i386 PRIVATE carbon_hiview_check.h)
+		target_compile_definitions(${name}_i386 PRIVATE DARLING=1)
+	endif()
+endforeach()
+foreach(arch IN ITEMS i386 x86_64)
+	if (TARGET carbon_hievent_core_${arch})
+		target_sources(carbon_hievent_core_${arch} PRIVATE carbon_hiview_check.h)
+	endif()
+endforeach()
+
 # HIServices: a process that answers accessibility requests
 darling_guest_test(accessibility_server LIBRARIES ApplicationServices CoreServices CoreFoundation)
 
@@ -247,6 +271,29 @@ darling_guest_test(carbon_dialog_color_table DISPLAY ARCHS i386 LIBRARIES Carbon
 
 # HIToolbox: the first edit text item of a dialog that is first shown has no selection
 darling_guest_test(carbon_dialog_first_selection DISPLAY ARCHS i386 LIBRARIES Carbon)
+
+darling_guest_test(carbon_cb_dialogs DISPLAY ARCHS i386 LIBRARIES Carbon)
+darling_guest_test(carbon_cb_controls DISPLAY ARCHS i386 LIBRARIES Carbon)
+darling_guest_test(carbon_cb_control_definitions DISPLAY ARCHS i386 LIBRARIES Carbon)
+darling_guest_test(carbon_cb_menus DISPLAY ARCHS i386 LIBRARIES Carbon)
+darling_guest_test(carbon_cb_appearance DISPLAY ARCHS i386 LIBRARIES Carbon)
+darling_guest_test(carbon_cb_textedit ARCHS i386 LIBRARIES Carbon)
+darling_guest_test(carbon_cb_upps ARCHS i386 LIBRARIES Carbon)
+darling_guest_test(carbon_cb_drag ARCHS i386 LIBRARIES Carbon ApplicationServices)
+darling_guest_test(carbon_cb_events ARCHS i386 LIBRARIES Carbon)
+darling_guest_test(carbon_cb_keyboards DISPLAY ARCHS i386 LIBRARIES Carbon)
+darling_guest_test(carbon_cb_lists DISPLAY ARCHS i386 LIBRARIES Carbon)
+darling_guest_test(carbon_cb_machelp DISPLAY ARCHS i386 LIBRARIES Carbon)
+darling_guest_test(carbon_cb_tsmte DISPLAY ARCHS i386 LIBRARIES Carbon)
+darling_guest_test(carbon_cb_text_services ARCHS i386 LIBRARIES Carbon)
+darling_guest_test(carbon_cb_translation ARCHS i386 LIBRARIES Carbon)
+darling_guest_test(carbon_cb_type_select ARCHS i386 LIBRARIES Carbon)
+
+# The same programs as PowerPC ones (built with the other Carbon window tests below)
+set(carbon_api_tests carbon_param_text ${carbon_hi_tests} ${carbon_hi_display_tests} carbon_hievent_core carbon_hiview_exports
+	carbon_cb_dialogs carbon_cb_controls carbon_cb_control_definitions carbon_cb_menus carbon_cb_appearance
+	carbon_cb_textedit carbon_cb_upps carbon_cb_drag carbon_cb_events carbon_cb_keyboards carbon_cb_lists
+	carbon_cb_machelp carbon_cb_tsmte carbon_cb_text_services carbon_cb_translation carbon_cb_type_select)
 darling_guest_test(qd_color_tables ARCHS i386 LIBRARIES Carbon)
 # QuickDraw: the colors of an indexed screen follow the palette of the front window, else the application's default one
 darling_guest_test(qd_window_palette DISPLAY ARCHS i386 LIBRARIES Carbon)
@@ -340,7 +387,7 @@ list(APPEND carbon_window_tests carbon_menu_bar_focus)
 darling_guest_test(carbon_command_close DISPLAY ARCHS i386 LIBRARIES Carbon)
 list(APPEND carbon_window_tests carbon_command_close)
 if (DARLING_PPC AND TARGET Carbon_ppc)
-	foreach (name IN LISTS carbon_window_tests)
+	foreach (name IN LISTS carbon_window_tests carbon_api_tests)
 		darling_ppc_executable(${name}
 			SOURCES ${name}.c
 			START_FILE crt1.10.5
