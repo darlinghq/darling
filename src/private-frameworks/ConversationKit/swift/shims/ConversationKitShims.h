@@ -6,9 +6,41 @@
 
 #import <Foundation/Foundation.h>
 
-/* Types named in ConversationKit signatures. Only their names and public enum
- * underlying type are declared here. */
+/* Types named in ConversationKit (and FaceTimeMac) signatures. Only their names
+ * and public enum underlying types are declared here. */
 @interface TUCallCenter : NSObject
+@end
+
+@interface TUHandle : NSObject
+@end
+
+@interface TUConversation : NSObject
+@end
+
+@protocol TUFilteredRequest <NSObject>
+@end
+
+@interface TUVideoDeviceController : NSObject
+@end
+
+@interface CHRecentCall : NSObject
+@end
+
+/* Named C enum (not NS_ENUM) so Swift imports it as a nominal RawRepresentable struct (V). */
+typedef enum CHRecentCallMediaType : NSInteger {
+	CHRecentCallMediaTypeUnknown = 0,
+	CHRecentCallMediaTypeAudio = 1,
+	CHRecentCallMediaTypeVideo = 2,
+} CHRecentCallMediaType;
+
+typedef enum CNKDeviceOrientation : NSInteger {
+	CNKDeviceOrientationUnknown = 0,
+} CNKDeviceOrientation;
+
+@interface TPMessageIndicatorViewModel : NSObject
+@end
+
+@protocol DFRControllerProtocol <NSObject>
 @end
 
 @interface AVCaptureDevice : NSObject
