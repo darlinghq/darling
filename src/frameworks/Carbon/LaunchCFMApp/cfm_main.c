@@ -216,7 +216,7 @@ int cfm_main(int argc, char **argv, const struct cfm_host *host, FILE *err)
 		fprintf(err, "LaunchCFMApp: %s: warning: no System resources: %s\n", path, sysmsg);
 	/* a regular file whose data fork is not a PEF container (a classic CODE application's is empty, bare or in MacBinary) goes to
 	   the classic back end's kind check, which also gets the documents named after the file. A PEF container, CFM-68K ones included, stays
-	   here; a PowerPC program gets them from GetAppParms and CountAppFiles (cfm_app_files.h). */
+	   here, and its documents reach the program through the bridge routines of cfm_app_files.c. */
 	if (!loaded || !is_pef(&file)) {
 		/* PowerPC code that a 68k program loads is code of a classic program */
 		if (host->set_classic_program != NULL)

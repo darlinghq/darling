@@ -11,7 +11,6 @@
 #include <string.h>
 #include <time.h>
 
-#include "cfm_app_files.h"
 #include "cfm_bridge.h"
 #include "cfm_host.h"
 #include "cfm_native.h"
@@ -420,62 +419,6 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_get_os_default)
 		record[0] = 0;
 		record[1] = 1;
 	}
-	return NULL;
-}
-
-/* ---- Segment Loader: the documents a PowerPC program that takes no high-level events was opened with ---- */
-
-/* CountAppFiles(VAR message, VAR count) */
-CFM_TOOLBOX_ROUTINE(cfm_tb_count_app_files)
-{
-	uint32_t length;
-	const uint8_t *info = cfm_app_files_info(&length);
-	unsigned i;
-
-	(void)result;
-	for (i = 0; i < 2; i++) {
-		uint8_t *p = args[i] != 0 && env->guest != NULL ? env->guest(env->ctx, args[i], 2) : NULL;
-
-		if (p != NULL)
-			memcpy(p, info + 2 * i, 2);
-	}
-	return NULL;
-}
-
-/* The record of the file with the index, counted from 1, or NULL */
-static uint8_t *app_file(const struct cfm_bridge_env *env, uint32_t index)
-{
-	uint32_t length, i;
-	uint8_t *info = cfm_app_files_info(&length), *record = info + 4;
-
-	index &= 0xFFFF;
-	if (index == 0 || index > (uint32_t)((info[2] << 8) | info[3]))
-		return NULL;
-	for (i = 1; i < index; i++)
-		record += 8 + ((record[8] + 2) & ~1u);
-	return record;
-}
-
-/* GetAppFiles(index, VAR theFile: AppFile): vRefNum, fType, versNum, fName */
-CFM_TOOLBOX_ROUTINE(cfm_tb_get_app_files)
-{
-	const uint8_t *record = app_file(env, args[0]);
-	uint8_t *p;
-
-	(void)result;
-	if (record != NULL && args[1] != 0 && env->guest != NULL && (p = env->guest(env->ctx, args[1], 9u + record[8])) != NULL)
-		memcpy(p, record, 9u + record[8]);
-	return NULL;
-}
-
-/* ClrAppFiles(index): the program is done with the file, whose type is set to 0 */
-CFM_TOOLBOX_ROUTINE(cfm_tb_clr_app_files)
-{
-	uint8_t *record = app_file(env, args[0]);
-
-	(void)result;
-	if (record != NULL)
-		memset(record + 2, 0, 4);
 	return NULL;
 }
 
