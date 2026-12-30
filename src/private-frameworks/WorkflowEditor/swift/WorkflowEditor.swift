@@ -6,6 +6,14 @@ import CoreGraphics
 import Foundation
 import WorkflowEditorShims
 
+private let logNoRunningOnce: Void = {
+    NSLog("WorkflowEditor: running workflows is not implemented")
+}()
+
+private let logNoPickingOnce: Void = {
+    NSLog("WorkflowEditor: picking parameters for import questions is not implemented")
+}()
+
 public enum WorkflowActionRemovalMode: Equatable, Hashable, Sendable {
     case immediate
     case askUser
@@ -156,10 +164,11 @@ open class EditorHostingViewController: NSViewController {
     }
 
     open func run(with source: WFWorkflowRunSource) {
+        // Nothing executes a workflow, so a run is over at once, as a cancelled one, and is never reported as running.
         _ = source
+        _ = logNoRunningOnce
         guard !isRunning else { return }
-        isRunning = true
-        delegate?.editorHostingViewController(self, didChangeRunningState: true, fractionCompleted: 0.0, isWaiting: false)
+        delegate?.editorHostingViewControllerDidFinishRunning(self, cancelled: true)
     }
 
     open func stop() {
@@ -173,8 +182,9 @@ open class EditorHostingViewController: NSViewController {
         excluding parameters: [WFParameter],
         onSelect: @escaping (WFAction, WFParameter) -> Void
     ) {
+        // There is no canvas to pick on and nothing would ever end the picking, so it is not reported as started.
         _ = (parameters, onSelect)
-        delegate?.editorHostingViewController(self, didChangeVariablePickingState: true)
+        _ = logNoPickingOnce
     }
 }
 

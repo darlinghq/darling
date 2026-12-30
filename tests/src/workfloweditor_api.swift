@@ -209,13 +209,10 @@ struct WorkflowEditorAPITest {
         check(del.actionsChangedCount == 6, "removeActions no-op when absent")
 
         vc.run(with: WFWorkflowRunSource(rawValue: "editor"))
-        check(vc.isRunning && del.runningStates.count == 1 && del.runningStates[0] == (true, 0.0, false), "run(with:) starts running")
-        vc.run(with: WFWorkflowRunSource(rawValue: "editor"))
-        check(del.runningStates.count == 1, "run(with:) idempotent while running")
+        check(!vc.isRunning && del.runningStates.isEmpty && del.finishedCancelled == true, "run(with:) finishes at once as cancelled")
+        del.finishedCancelled = nil
         vc.stop()
-        check(!vc.isRunning && del.runningStates.count == 2 && del.runningStates[1] == (false, 1.0, false) && del.finishedCancelled == true, "stop() stops and finishes")
-        vc.stop()
-        check(del.runningStates.count == 2, "stop() idempotent when stopped")
+        check(del.runningStates.isEmpty && del.finishedCancelled == nil, "stop() does nothing when nothing runs")
 
         // Regression probe: startPickingParametersForImportQuestions must not retain controller via closure
         weak var weakPickerVC: EditorHostingViewController?
@@ -226,7 +223,7 @@ struct WorkflowEditorAPITest {
             pickerVC.startPickingParametersForImportQuestions(excluding: [param]) { _, _ in
                 _ = pickerVC.workflow
             }
-            check(del.variablePickingState == true, "startPickingParametersForImportQuestions notifies delegate")
+            check(del.variablePickingState == nil, "startPickingParametersForImportQuestions does not report picking as started")
         }
         check(weakPickerVC == nil, "startPickingParametersForImportQuestions does not retain controller")
 
