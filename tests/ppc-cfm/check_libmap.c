@@ -70,6 +70,7 @@ static const struct { const char *name; const char *const *images; size_t count;
 	{ "ThreadsLib", carboncore, N(carboncore) },
 	{ "IconServicesLib", hiservices, N(hiservices) },
 	{ "InternetConfigLib", hiservices, N(hiservices) },
+	{ "ICAp;InternetConfigLib", hiservices, N(hiservices) },
 	{ "ATSUnicodeLib", ats, N(ats) },
 	{ "OTClientLib", opentransport, N(opentransport) },
 	{ "OTClientUtilLib", opentransport, N(opentransport) },

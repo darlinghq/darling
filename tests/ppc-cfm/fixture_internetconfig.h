@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* The Internet Config fixture: a PEF application that imports from InternetConfigLib and, with no handler of any scheme of its
+/* The Internet Config fixture: a PEF application that imports from InternetConfigLib (under either of its two fragment names) and, with no handler of any scheme of its
    own, does what a program that opens its web page when it quits does:
      ICStart(&inst, 'vdmc')                                        noErr
      ICFindConfigFile(inst, 0, NULL)                              noErr (a classic-only call)
@@ -36,7 +36,7 @@ static void fxic_instance(struct fx_asm *a, unsigned rt)
 	fx_emit(a, fx_d(FX_OP_LWZ, rt, 2, FXIC_INST_AT));
 }
 
-static size_t fx_internetconfig(uint8_t *b)
+static size_t fx_internetconfig(uint8_t *b, const char *library)
 {
 	struct fx_asm a;
 	uint8_t *data;
@@ -84,7 +84,7 @@ static size_t fx_internetconfig(uint8_t *b)
 	fx_emit(&a, FX_MTLR_R0);
 	fx_emit(&a, FX_BLR);
 
-	len = fx_import_app_from(b, FX_MAX, "InternetConfigLib", a.w, a.n, FXIC_DATA_LEN, fxic_names, FXIC_IMPORTS, &data);
+	len = fx_import_app_from(b, FX_MAX, library, a.w, a.n, FXIC_DATA_LEN, fxic_names, FXIC_IMPORTS, &data);
 	if (len == 0)
 		return 0;
 	memcpy(data + FXIC_KEY_AT, "\013vdmc-absent", 12);

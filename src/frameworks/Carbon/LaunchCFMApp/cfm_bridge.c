@@ -887,6 +887,9 @@ const struct cfm_bridge_routine *cfm_bridge_find(const char *library, const char
 	const struct cfm_library_group *quicktime = cfm_library_group("QuickTimeLib");
 	const struct cfm_library_group *group;
 
+	/* one library, two fragment names (cfm_libmap.c) */
+	if (strcmp(library, "ICAp;InternetConfigLib") == 0)
+		library = "InternetConfigLib";
 	for (i = 0; i < sizeof routines / sizeof routines[0]; i++)
 		if (strcmp(library, routines[i].library) == 0 && strcmp(name, routines[i].name) == 0)
 			return &routines[i];

@@ -119,6 +119,9 @@ static const struct { const char *name; const struct cfm_library_group *group; }
 	{ "IconServicesLib", &hiservices },
 	/* Internet Config; the classic-only calls that Darling's HIServices has no symbol for are bridge routines (cfm_bridge.c) */
 	{ "InternetConfigLib", &hiservices },
+	/* The same library under the fragment name that programs linked against Internet Config's own stub library import
+	   (observed in the import table of a PowerPC program, which imports it weakly) */
+	{ "ICAp;InternetConfigLib", &hiservices },
 	{ "ATSUnicodeLib", &ats },
 	{ "OTClientLib", &opentransport },
 	{ "OTClientUtilLib", &opentransport },
