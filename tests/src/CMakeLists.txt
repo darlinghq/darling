@@ -160,6 +160,7 @@ endforeach()
 
 # AE calls the handlers of a program through the Mixed Mode Manager's converter of procedure pointers.
 darling_guest_test(ae_handler_callable LIBRARIES CoreServices)
+darling_guest_test(coreservices_ae_dont_execute LIBRARIES CoreServices)
 
 # The Resource Manager: the resource bit of the handles it keeps.
 darling_guest_test(resource_handle_state LIBRARIES Carbon)
@@ -1009,6 +1010,7 @@ foreach (entry IN ITEMS
 		"quartzcore_sublayer_change_cost|cocotron/tests/quartzcore-sublayer-change-cost.m|Foundation,AppKit,QuartzCore|DISPLAY"
 		"appkit_nonactivating_panel|cocotron/tests/appkit-nonactivating-panel.m|Foundation,AppKit|X11"
 		"foundation_nsxml_namespace_lifetime|foundation/tests/nsxml-namespace-lifetime.m|Foundation|"
+		"foundation_text_checking_result_subclass_coding|foundation/tests/text-checking-result-subclass-coding.m|Foundation|"
 		"foundation_text_checking_result_adjust_ranges|foundation/tests/text-checking-result-adjust-ranges.m|Foundation|"
 		"xnu_local_peertoken|xnu/darling/tests/local-peertoken.c||"
 		"coregraphics_screen_capture_access|cocotron/tests/coregraphics-screen-capture-access.m|AppKit,ApplicationServices|DISPLAY"
@@ -2135,7 +2137,7 @@ foreach (name IN ITEMS
 	uikit_scrolling_collectionview uikit_scrolling_indicators uikit_scrolling_scrollview uikit_scrolling_tableview uikit_split_separators uikit_subview_insets uikit_system_black_color
 	uikit_text_attachments uikit_text_drawing uikit_text_formatting_configuration uikit_text_input
 	uikit_text_styles uikit_textkit2_navigation uikit_textleft_search uikit_textleft_services
-	uikit_textleft_tokenizer uikit_super_delegates uikit_fitting_size uikit_view_additive uikit_view_descendant uikit_view_hierarchy uikit_view_nil_subview
+	uikit_textleft_tokenizer uikit_super_delegates uikit_fitting_size uikit_text_placeholder uikit_view_render uikit_menu_repeat uikit_view_additive uikit_view_descendant uikit_view_hierarchy uikit_view_nil_subview
 	uikit_views_visual uikit_window_scene)
 	if (TARGET UIKitCore AND "x86_64" IN_LIST DARLING_ARCHS)
 		add_darling_executable(${name}_x86_64 ARCHS x86_64 SOURCES ${name}.m)
