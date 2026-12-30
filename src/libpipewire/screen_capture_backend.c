@@ -244,9 +244,40 @@ static int64_t rectangle_overlap(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
 	return (right - left) * (bottom - top);
 }
 
+static int near_size(int32_t width, int32_t height, uint32_t other_width, uint32_t other_height)
+{
+	/* Fractional scales are rounded. */
+	return llabs((int64_t) width - other_width) <= 1 && llabs((int64_t) height - other_height) <= 1;
+}
+
+/* Returns the only stream with the size of the display, or count when there is none or more than one. When none
+ * fits, one that is turned by 90 degrees does, in case the portal tells the size from before the display was turned. */
+static uint32_t stream_of_size(const struct darling_screencast_stream* streams, uint32_t count,
+	uint32_t width, uint32_t height)
+{
+	uint32_t found = count, i;
+	int best = 0;
+
+	for (i = 0; i < count; i++)
+	{
+		int fit = near_size(streams[i].width, streams[i].height, width, height) ? 2
+			: near_size(streams[i].height, streams[i].width, width, height) ? 1 : 0;
+
+		if (fit > best)
+		{
+			best = fit;
+			found = i;
+		}
+		else if (fit && fit == best)
+			found = count;
+	}
+	return found;
+}
+
 /* Returns the stream of the requested rectangle, or count when there is none.
- * A zero-sized request means "any monitor". With only_display, or when no
- * stream has a position, the best covering stream is used, else the first one.
+ * A zero-sized request means "any monitor". When no stream has a position, the
+ * only one with the size of the rectangle is used. Without such a stream, or
+ * with only_display, the best covering stream is used, else the first one.
  * Otherwise the portal must place a stream on the rectangle: it covers most of it or, with no size told, starts where it
  * does. */
 static uint32_t select_stream(const struct darling_screencast_stream* streams, uint32_t count,
@@ -263,7 +294,12 @@ static uint32_t select_stream(const struct darling_screencast_stream* streams, u
 	for (i = 0; i < count && !streams[i].has_position; i++)
 		;
 	if (i == count)
+	{
+		i = stream_of_size(streams, count, width, height);
+		if (i < count)
+			return i;
 		only_display = 1;
+	}
 	best = only_display ? 0 : count;
 	best_score = only_display ? 0 : (int64_t) width * height / 2;
 
