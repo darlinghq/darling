@@ -19,14 +19,33 @@
 import Foundation
 
 /// An error that an intent throws to tell the system what is wrong.
-// The initializers of macOS 27 are not here.
-// GUESS: the texts, and that two errors are equal when they are of the same kind, whatever dialog they carry. Measured:
-// restartPerform is not equal to the error of needsValueError() (macOS 26.7.3, Swift 6.3.3,
-// https://github.com/cristim/darling/actions/runs/52049124150). That needsDisambiguationError has a kind of its own is a
-// GUESS by analogy.
+// GUESS: the texts, that predefined errors compare equal by category regardless of dialog/custom description,
+// and that custom errors compare equal by kind and description key. Measured: restartPerform is not equal to
+// the error of needsValueError() (macOS 26.7.3, Swift 6.3.3,
+// https://github.com/cristim/darling/actions/runs/52049124150). That needsDisambiguationError has a category
+// of its own is a GUESS by analogy.
 @available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
 public struct AppIntentError: Error, Equatable, Sendable {
-    enum Kind: String, Sendable {
+    enum KindValue: Hashable, Sendable {
+        case `default`
+        case retryable
+        case unsupported
+        case interventionRequired
+    }
+
+    /// Classifies how the system handles a custom `AppIntentError`.
+    // GUESS: availability matches the custom AppIntentError initializers (macOS 15 / iOS 18).
+    @available(macOS 15.0, iOS 18.0, watchOS 11.0, tvOS 18.0, *)
+    public struct Kind: Hashable, Sendable {
+        let value: KindValue
+
+        public static var `default`: Kind { Kind(value: .default) }
+        public static var retryable: Kind { Kind(value: .retryable) }
+        public static var unsupported: Kind { Kind(value: .unsupported) }
+        public static var interventionRequired: Kind { Kind(value: .interventionRequired) }
+    }
+
+    enum Category: String, Sendable {
         case restartPerform = "The action has to run again."
         case needsValue = "A value is needed."
         case needsDisambiguation = "One of several values has to be chosen."
@@ -47,27 +66,68 @@ public struct AppIntentError: Error, Equatable, Sendable {
         case accountSetup = "An account has to be set up."
         case confirmation = "The action has to be confirmed."
         case signin = "Someone has to sign in."
+        case custom = "An error occurred."
     }
 
-    let kind: Kind
+    let category: Category
     var dialog: IntentDialog? = nil
+    var customDescription: LocalizedStringResource? = nil
+    var errorKind: KindValue? = nil
+
+    init(kind category: Category, dialog: IntentDialog? = nil) {
+        self.category = category
+        self.dialog = dialog
+    }
+
+    /// Creates an error with a predefined system category and a custom localized description.
+    // GUESS: copies the source error's category/kind/dialog without trapping if a non-predefined error is passed.
+    @available(macOS 15.0, iOS 18.0, watchOS 11.0, tvOS 18.0, *)
+    public init(predefinedError: AppIntentError, description: LocalizedStringResource) {
+        self.category = predefinedError.category
+        self.errorKind = predefinedError.errorKind
+        self.dialog = predefinedError.dialog
+        self.customDescription = description
+    }
+
+    /// Creates a custom error with a localized description and kind.
+    @available(macOS 15.0, iOS 18.0, watchOS 11.0, tvOS 18.0, *)
+    public init(description: LocalizedStringResource, kind: Kind = .default) {
+        self.category = .custom
+        self.customDescription = description
+        self.errorKind = kind.value
+    }
+
+    /// Creates a custom error wrapping an underlying `CustomNSError`.
+    // GUESS: underlyingError is validated at compile time and not retained beyond the error classification.
+    @available(macOS 15.0, iOS 18.0, watchOS 11.0, tvOS 18.0, *)
+    public init<E: CustomNSError>(description: LocalizedStringResource, underlyingError: E, kind: Kind = .default) {
+        self.category = .custom
+        self.customDescription = description
+        self.errorKind = kind.value
+    }
 
     /// The intent is to be performed again, with what was missing.
     public static var restartPerform: AppIntentError { AppIntentError(kind: .restartPerform) }
 
-    /// Whether both errors are of the same kind.
-    public static func == (lhs: AppIntentError, rhs: AppIntentError) -> Bool { lhs.kind == rhs.kind }
+    /// Whether both errors represent the same category (and kind/description key for custom errors).
+    public static func == (lhs: AppIntentError, rhs: AppIntentError) -> Bool {
+        guard lhs.category == rhs.category else { return false }
+        if lhs.category == .custom {
+            return lhs.errorKind == rhs.errorKind && lhs.customDescription?.key == rhs.customDescription?.key
+        }
+        return true
+    }
 }
 
 @available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
 extension AppIntentError: CustomLocalizedStringResourceConvertible, CustomStringConvertible {
-    /// The dialog of the error, or a text for its kind.
+    /// The custom description, dialog of the error, or a text for its category.
     public var localizedStringResource: LocalizedStringResource {
-        dialog?.full ?? LocalizedStringResource(stringLiteral: kind.rawValue)
+        customDescription ?? dialog?.full ?? LocalizedStringResource(stringLiteral: category.rawValue)
     }
 
-    /// A text for the kind of the error.
-    public var description: String { kind.rawValue }
+    /// The custom description key if set, otherwise a text for the category of the error.
+    public var description: String { customDescription?.key ?? category.rawValue }
 }
 
 @available(macOS 15.0, iOS 18.0, watchOS 11.0, tvOS 18.0, *)
@@ -118,4 +178,24 @@ extension AppIntentError {
         /// Someone has to sign in.
         public static let signin = AppIntentError(kind: .signin)
     }
+}
+
+/// Internal prebuilt error value exported for legacy unrecoverable error constants.
+// GUESS: Opaque struct wrapping an AppIntentError category; conforms to Error, Equatable, Sendable.
+@available(macOS 15.0, iOS 18.0, watchOS 11.0, tvOS 18.0, *)
+public struct _PrebuiltAppIntentError: Error, Equatable, Sendable {
+    let category: AppIntentError.Category
+
+    init(_ category: AppIntentError.Category) {
+        self.category = category
+    }
+}
+
+/// Legacy namespace of prebuilt unrecoverable app intent errors.
+// GUESS: Provides static prebuilt error values matching imported symbols.
+@available(macOS 15.0, iOS 18.0, watchOS 11.0, tvOS 18.0, *)
+public struct _UnrecoverableError: Sendable {
+    public static var unknownError: _PrebuiltAppIntentError { _PrebuiltAppIntentError(.unknown) }
+    public static var entityNotFound: _PrebuiltAppIntentError { _PrebuiltAppIntentError(.entityNotFound) }
+    public static var actionNotAllowed: _PrebuiltAppIntentError { _PrebuiltAppIntentError(.notAllowed) }
 }
