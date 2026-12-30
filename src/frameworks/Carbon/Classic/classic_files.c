@@ -21,6 +21,7 @@
 #include "classic_video.h"
 #include "classic_zone.h"
 #include "classic_internal.h"
+#include "classic_reshandle.h"
 
 /* The File Manager host test links without the DRVR subsystem; a full classic launch supplies it. */
 extern int classic_driver_open_named(const uint8_t *, void *, int16_t *, int16_t *) __attribute__((weak));
@@ -86,6 +87,9 @@ CLASSIC_LATE(int16_t, PBCatSearchSync, (void *pb), (pb))
 CLASSIC_LATE(int16_t, HOpenResFile, (int16_t volume, int32_t dir, const void *name, int8_t permission), (volume, dir, name, permission))
 CLASSIC_LATE(int16_t, FSpOpenResFile, (const void *spec, int8_t permission), (spec, permission))
 CLASSIC_LATE_VOID(CloseResFile, (int16_t ref), (ref))
+CLASSIC_LATE_VOID(UpdateResFile, (int16_t ref), (ref))
+CLASSIC_LATE(int16_t, GetTopResourceFile, (int16_t *ref), (ref))
+CLASSIC_LATE(int16_t, GetNextResourceFile, (int16_t ref, int16_t *next), (ref, next))
 CLASSIC_LATE_VOID(HCreateResFile, (int16_t volume, int32_t dir, const void *name), (volume, dir, name))
 CLASSIC_LATE(int16_t, FSMakeFSSpec, (int16_t volume, int32_t dir, const void *name, void *spec), (volume, dir, name, spec))
 CLASSIC_LATE(int16_t, FSpOpenDF, (const void *spec, int8_t permission, int16_t *ref), (spec, permission, ref))
@@ -1160,8 +1164,28 @@ int16_t classic_FSpOpenResFile(const void *spec, int8_t permission)
 
 void classic_CloseResFile(int16_t ref)
 {
+	classic_reshandles_write_back();
 	top_map_closed(ref);
 	CloseResFile(ref);
+}
+
+/* Writes what the program added or changed in every resource file of its chain and never wrote itself, as the quit of an application
+   does (Inside Macintosh volume I, "The Resource Manager": the files are closed, which updates them). The files are updated and left
+   open: the process ends next, and until then other parts of it may still read them. The bottom file of the chain is the System
+   file (SysMap), which is not the program's. */
+void classic_update_resource_files(void)
+{
+	int16_t ref = 0, next;
+
+	if (GetTopResourceFile(&ref) != 0)
+		return;
+	classic_reshandles_write_back();
+	for (; ref > 0; ref = next) {
+		next = 0;
+		if (GetNextResourceFile(ref, &next) != 0 || next <= 0)
+			break;
+		UpdateResFile(ref);
+	}
 }
 
 /* Reads length bytes of the data fork of the file a specification names, from offset (GUESS C153): length 0 is to the end of the fork. A range

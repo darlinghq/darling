@@ -96,6 +96,7 @@
         "src/lib",
         "src/libcache",
         "src/libdarlingdbus",
+        "src/libdarlinginference",
         "src/libelfloader",
         "src/libgcc",
         "src/libm",
@@ -185,6 +186,7 @@
         "src/lib",
         "src/libcache",
         "src/libdarlingdbus",
+        "src/libdarlinginference",
         "src/libelfloader",
         "src/libgcc",
         "src/libm",
@@ -900,7 +902,7 @@
       "ninja_all": true
     }
   },
-  "pack_version": "2",
+  "pack_version": "3",
   "base": ["foundation", "security"],
   "shards": {
     "fw": 4,

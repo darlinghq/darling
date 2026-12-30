@@ -38,6 +38,10 @@ static const char *engine(void *ctx, uint32_t proc, uint32_t info, const uint32_
 	return NULL;
 }
 
+/* No window is in storage of the application's here */
+unsigned classic_alias_count;
+void *classic_alias_storage(const void *window) { (void)window; return NULL; }
+
 /* ---- Darling ---- */
 
 struct point { int16_t v, h; };

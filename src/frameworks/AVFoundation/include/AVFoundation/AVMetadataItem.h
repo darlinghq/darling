@@ -19,7 +19,10 @@
 
 #include <Foundation/Foundation.h>
 
+#import <AVFoundation/AVAsynchronousKeyValueLoading.h>
 #import <AVFoundation/AVMediaFormat.h>
+
+NS_ASSUME_NONNULL_BEGIN
 
 @class AVMetadataItemInternal;
 
@@ -326,16 +329,26 @@ extern AVMetadataIdentifier const AVMetadataIdentifierQuickTimeUserDataURLLink A
 extern AVMetadataIdentifier const AVMetadataIdentifierQuickTimeUserDataWarning API_AVAILABLE(macos(10.10));
 extern AVMetadataIdentifier const AVMetadataIdentifierQuickTimeUserDataWriter API_AVAILABLE(macos(10.10));
 
-@interface AVMetadataItem : NSObject <NSCopying> {
+@interface AVMetadataItem : NSObject <NSCopying, NSMutableCopying, AVAsynchronousKeyValueLoading> {
 @private
     AVMetadataItemInternal *_internal;
 }
 
-@property (nonatomic, readonly, copy) NSString *identifier;
-@property (nonatomic, readonly, copy) AVMetadataKeySpace keySpace;
-@property (nonatomic, readonly, copy) id<NSObject, NSCopying> key;
-@property (nonatomic, readonly, copy) NSData *dataValue;
-@property (nonatomic, readonly, copy) id<NSObject, NSCopying> value;
-@property (nonatomic, readonly, copy) NSString *dataType;
+@property (nonatomic, readonly, copy, nullable) NSString *identifier;
+@property (nonatomic, readonly, copy, nullable) AVMetadataKeySpace keySpace;
+@property (nonatomic, readonly, copy, nullable) id<NSObject, NSCopying> key;
+@property (nonatomic, readonly, copy, nullable) NSData *dataValue;
+@property (nonatomic, readonly, copy, nullable) id<NSObject, NSCopying> value;
+@property (nonatomic, readonly, copy, nullable) NSString *dataType;
 
 @end
+
+@interface AVMetadataItem (AVMetadataItemTypeCoercion)
+
+@property (nonatomic, readonly, nullable) NSString *stringValue;
+@property (nonatomic, readonly, nullable) NSNumber *numberValue;
+@property (nonatomic, readonly, nullable) NSDate *dateValue;
+
+@end
+
+NS_ASSUME_NONNULL_END

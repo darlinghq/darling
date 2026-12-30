@@ -92,6 +92,7 @@ static void writeString(WKRWriter *w, NSString *string)
     [_groupName release];
 #ifdef DARLING_WEBKIT_UIKIT
     [_dataStoreIdentifier release];
+    [_urlSchemes release];
 #endif
     [super dealloc];
 }
@@ -190,6 +191,12 @@ static void unmapSurface(WKRMappedSurface *surface)
     uint32_t messageID = WKR_MSG_VIEW_CREATE_CATALYST;
     WKRWriteU32(&w, _persistentDataStore);
     writeString(&w, _dataStoreIdentifier);
+    if (_kind == WKR_VIEW_KIND_MODERN) {
+        WKRWriteU32(&w, (uint32_t)[_urlSchemes count]);
+        for (NSString *scheme in _urlSchemes) {
+            writeString(&w, scheme);
+        }
+    }
 #else
     uint32_t messageID = WKR_MSG_VIEW_CREATE;
 #endif
@@ -422,6 +429,13 @@ static void unmapSurface(WKRMappedSurface *surface)
     NSString *copy = [identifier copy];
     [_dataStoreIdentifier release];
     _dataStoreIdentifier = copy;
+}
+
+- (void)useURLSchemes:(NSArray *)schemes
+{
+    NSArray *copy = [schemes copy];
+    [_urlSchemes release];
+    _urlSchemes = copy;
 }
 
 - (CGImageRef)currentFrameImage { return _frameImage; }

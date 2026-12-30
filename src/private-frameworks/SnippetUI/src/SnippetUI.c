@@ -3,5 +3,5 @@
 
 #include <stddef.h>
 
-/* Load-only image: satisfies LC_LOAD_DYLIB when callers bind no symbols from SnippetUI.
-   Any strong bind to a symbol this image does not export fails loudly in dyld. */
+/* Base translation unit so SnippetUI.framework still builds when the Swift
+   toolchain is absent. Swift APIs live in swift/SnippetUI.swift. */

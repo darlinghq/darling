@@ -13,11 +13,15 @@ add_framework(UIKit
     IOSSUPPORT
     CURRENT_VERSION
     VERSION A
+    RESOURCES
+        Info.plist Info.plist
     SOURCES
         src/UIKit.c
     DEPENDENCIES
         system
 )
+# Nothing below applies without the library: UIKitCore and the others it re-exports are not added then.
+darling_return_if_skipped(UIKit)
 
 reexport(UIKit UIKitCore ${CMAKE_BINARY_DIR}/src/private-frameworks/UIKitCore/UIKitCore)
 
