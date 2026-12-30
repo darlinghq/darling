@@ -6388,3 +6388,41 @@ if (TARGET GLKit_iOSSupport)
 			"${CMAKE_SOURCE_DIR}/src/frameworks/OpenGLES/include")
 	endif()
 endif()
+
+# WorkflowEditor Swift APIs
+if (TARGET WorkflowEditor AND SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND TARGET swiftFoundation AND TARGET swiftCoreGraphics AND TARGET swiftAppKit AND TARGET swiftObjectiveC AND TARGET swiftDarwin)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	add_darling_swift_object(workfloweditor_api_test
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/workfloweditor_api.swift"
+		MODULES Foundation CoreGraphics AppKit ObjectiveC Darwin
+		SUBDIR_MODULES WorkflowEditor/WorkflowEditor
+		FLAGS
+			-Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols
+			-Xcc "-fmodule-map-file=${CMAKE_SOURCE_DIR}/src/private-frameworks/WorkflowEditor/swift/Shims/module.modulemap"
+			-Xcc "-fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap")
+	set(previous)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(test workfloweditor_api_${arch})
+		add_darling_executable(${test} ARCHS ${arch} SOURCES ${workfloweditor_api_test_OBJECT} "${CMAKE_CURRENT_SOURCE_DIR}/workfloweditor_api_mocks.m")
+		target_include_directories(${test} PRIVATE "${CMAKE_SOURCE_DIR}/src/private-frameworks/WorkflowEditor/swift/Shims")
+		target_compile_options(${test} PRIVATE -fobjc-arc)
+		if (previous)
+			add_dependencies(${test} ${previous}) # they share the Swift object
+		endif()
+		set(previous ${test})
+		set_property(TARGET ${test} APPEND_STRING PROPERTY LINK_FLAGS
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+		add_dependencies(${test} WorkflowEditor swiftFoundation swiftCoreGraphics swiftAppKit swiftObjectiveC swiftDarwin)
+		target_link_libraries(${test} WorkflowEditor AppKit Foundation CoreFoundation CoreGraphics objc system
+			"${swift_dir}/libswiftCore.dylib"
+			"${swift_dir}/libswift_Concurrency.dylib"
+			"$<TARGET_FILE:swiftFoundation>"
+			"$<TARGET_FILE:swiftCoreGraphics>"
+			"$<TARGET_FILE:swiftAppKit>"
+			"$<TARGET_FILE:swiftObjectiveC>"
+			"$<TARGET_FILE:swiftDarwin>")
+		add_test(NAME ${test} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${test}>)
+		set_tests_properties(${test} PROPERTIES TIMEOUT 120)
+	endforeach()
+endif()
