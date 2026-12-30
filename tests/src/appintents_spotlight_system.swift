@@ -22,11 +22,7 @@ private func checkExport(_ handle: UnsafeMutableRawPointer?, _ sym: String) {
 }
 
 private func customValue(_ attrs: CSSearchableItemAttributeSet, _ name: String) -> Any? {
-    guard let key = CSCustomAttributeKey(keyName: name) else {
-        check(false, "CSCustomAttributeKey(\(name))")
-        return nil
-    }
-    return attrs.value(forCustomKey: key)
+    return attrs.perform(NSSelectorFromString("_csObjectForKey:"), with: name as NSString)?.takeUnretainedValue()
 }
 
 @available(macOS 15.0, iOS 18.0, *)

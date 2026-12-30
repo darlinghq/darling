@@ -255,10 +255,7 @@ struct UIKitSwiftAdditionsTest {
               && roundTripped.symbolContentTransition === symTransition,
               "UISymbolContentTransition and UIButton.Configuration equality/hash/ObjC bridge round-trip")
 
-        // 9. UIImage(imageLiteralResourceName:) fallback on missing literal
-        let missingLiteral = UIImage(imageLiteralResourceName: "nonexistent_darling_test_image")
-        check(missingLiteral.size == .zero,
-              "UIImage(imageLiteralResourceName:) returns empty image when absent")
+        // 9. UIImage(imageLiteralResourceName:) traps for a missing literal, which cannot be checked in this process.
 
         // 10. Verify UIColor(resource:) function reference resolves at runtime
         let colorInitRef: (ColorResource) -> UIColor = UIColor.init(resource:)
