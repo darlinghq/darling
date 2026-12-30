@@ -510,6 +510,10 @@ endif()
 # The model names among the hw sysctls
 darling_guest_test(sysctl_hw_product)
 
+# CoreFoundation's functions on mutable strings that aren't its own; stripping combining marks and diacritics
+darling_guest_test(cfstring_custom_mutable LIBRARIES Foundation)
+darling_guest_test(cfstring_strip_marks LIBRARIES Foundation)
+
 # kevent() with a wait of less than a millisecond in a process with many kqueues
 darling_guest_test(kevent_short_wait_many)
 
