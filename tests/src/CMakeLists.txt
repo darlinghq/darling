@@ -293,6 +293,9 @@ if (TARGET classic_screen_dialog_i386)
 	target_link_options(classic_screen_dialog_i386 PRIVATE -Wl,-sdk_version,10.5)
 endif()
 
+# HIToolbox: NewControl with the classic definition IDs, and the auxiliary control record
+darling_guest_test(hitoolbox_classic_controls DISPLAY ARCHS i386 LIBRARIES Carbon)
+
 # UIFoundation: NSLayoutManager lays out bidirectional text in display order
 darling_guest_test(uifoundation_bidi_layout DISPLAY LIBRARIES AppKit)
 darling_guest_test(uifoundation_layoutmanager_glyph_location DISPLAY LIBRARIES AppKit)
