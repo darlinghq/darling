@@ -77,7 +77,8 @@ static Handle find_resource(short family, short size, Style face, Boolean *style
 
 OSStatus _QDBitmapFontGetContainer(short family, short size, Style face, FSSpec *spec)
 {
-	Handle resource = find_resource(family, size, face);
+	Boolean styled; // whether the resource has the style does not change which file holds it
+	Handle resource = find_resource(family, size, face, &styled);
 	if (!resource)
 		return resNotFound;
 	ResFileRefNum home = HomeResFile(resource);
