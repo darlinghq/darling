@@ -19,6 +19,9 @@
 
 #import <Contacts/CNChangeHistoryFetchRequest.h>
 
+// 64-bit only, as the change history itself
+#ifdef __LP64__
+
 @implementation CNChangeHistoryFetchRequest
 
 @synthesize startingToken = _startingToken;
@@ -44,3 +47,12 @@
 }
 
 @end
+
+#else
+
+#pragma clang diagnostic ignored "-Wincomplete-implementation"
+
+@implementation CNChangeHistoryFetchRequest
+@end
+
+#endif
