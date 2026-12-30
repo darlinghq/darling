@@ -159,15 +159,59 @@ static void checkFunctions(void)
 	CHECK(threshold && *threshold == 20 && keyword && *keyword == 0x41424144 && flags && *flags == 0);
 }
 
+#ifdef DARLING
+static int gUndoSubDeallocs = 0;
+
+static void undoSubDeallocIMP(id self, SEL _cmd)
+{
+	gUndoSubDeallocs++;
+	struct objc_super sup = { self, class_getSuperclass(object_getClass(self)) };
+	((void (*)(struct objc_super *, SEL))objc_msgSendSuper)(&sup, _cmd);
+}
+#endif
+
 static void checkUndo(void)
 {
-	NSUndoManager *undo = [[objc_getClass("ABUndoManager") new] autorelease];
+	Class cls = objc_getClass("ABUndoManager");
+	CHECK(cls != Nil);
+	if (!cls)
+		return;
+
+	NSUndoManager *undo = [[cls new] autorelease];
 	UndoTarget *target = [[UndoTarget new] autorelease];
 	target.name = @"new";
 	[[undo prepareWithInvocationTarget: target] setName: @"old"];
 	CHECK([undo canUndo]);
 	[undo undo];
 	CHECK([target.name isEqual: @"old"]);
+
+	NSUndoManager *made1 = ((id (*)(id, SEL))objc_msgSend)(cls, sel_registerName("makeUndoManager"));
+	NSUndoManager *made2 = ((id (*)(id, SEL))objc_msgSend)(cls, sel_registerName("makeUndoManager"));
+	CHECK(made1 != nil && [made1 isKindOfClass: cls]);
+	CHECK(made2 != nil && [made2 isKindOfClass: cls] && made2 != made1);
+	target.name = @"after";
+	[made1 beginUndoGrouping];
+	[[made1 prepareWithInvocationTarget: target] setName: @"before"];
+	[made1 endUndoGrouping];
+	CHECK([made1 canUndo] && ![made2 canUndo]);
+	[made1 undo];
+	CHECK([target.name isEqual: @"before"]);
+
+#ifdef DARLING
+	Class subCls = objc_allocateClassPair(cls, "TestABUndoManagerSub", 0);
+	CHECK(subCls != Nil);
+	if (subCls != Nil) {
+		CHECK(class_addMethod(subCls, sel_registerName("dealloc"), (IMP)undoSubDeallocIMP, "v@:"));
+		objc_registerClassPair(subCls);
+		gUndoSubDeallocs = 0;
+		@autoreleasepool {
+			id subMade = ((id (*)(id, SEL))objc_msgSend)(subCls, sel_registerName("makeUndoManager"));
+			CHECK(subMade != nil && [subMade isKindOfClass: subCls]);
+			CHECK(gUndoSubDeallocs == 0);
+		}
+		CHECK(gUndoSubDeallocs == 1);
+	}
+#endif
 }
 
 static void checkBlocks(void)

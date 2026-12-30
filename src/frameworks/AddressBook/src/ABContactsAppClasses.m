@@ -314,10 +314,18 @@ PLACEHOLDER(ABSyncManager)
 PLACEHOLDER(ABTracedLog)
 @end
 
+// SPI. GUESS: makeUndoManager returns a fresh autoreleased ABUndoManager instance.
 @interface ABUndoManager : NSUndoManager
++ (instancetype)makeUndoManager;
 @end
 // No forwarding here: NSUndoManager records undo actions in its own -forwardInvocation:.
 @implementation ABUndoManager
+
++ (instancetype)makeUndoManager
+{
+    return [[[self alloc] init] autorelease];
+}
+
 @end
 
 @interface ABUserDefaults : NSObject
