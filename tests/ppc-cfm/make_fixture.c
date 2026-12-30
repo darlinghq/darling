@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* make_fixture <name> <out.pef>: writes one fixture of fixture.h (or toolbox-first, of fixture_first.h, mace, of fixture_mace.h, carbonlib, of fixture_carbonlib.h, internetconfig and internetconfig-icap, of fixture_internetconfig.h, cfrgdisk and cfrgdisk-rsrc, of fixture_cfrgdisk.h, quesa, of fixture_quesa.h, rave, of fixture_rave.h, bundle, of fixture_bundle.h, port, of fixture_port.h, window, of fixture_window.h, winrecord, of fixture_winrecord.h, winlist, of fixture_winlist.h, window-update, of fixture_window_update.h, wincoords, of fixture_wincoords.h, sysres, of fixture_sysres.h, cdef, of fixture_cdef.h, ldef, of fixture_ldef.h, wdef, of fixture_wdef.h, alert, of fixture_alert.h, stdfile, of fixture_stdfile.h, screenmode, of fixture_screenmode.h, depthkeep, of fixture_depthkeep.h, mbar, of fixture_mbar.h, sane68k, of fixture_sane68k.h, menus, of fixture_menus.h, vbl and vbl-rd, of fixture_vbl.h, qtmovie, of fixture_qtmovie.h, volsize-carbon and volsize-classic, of fixture_volsize.h, or appfiles, of fixture_appfiles.h) to a file. */
+/* make_fixture <name> <out.pef>: writes one fixture of fixture.h (or toolbox-first, of fixture_first.h, mace, of fixture_mace.h, carbonlib, of fixture_carbonlib.h, internetconfig and internetconfig-icap, of fixture_internetconfig.h, cfrgdisk and cfrgdisk-rsrc, of fixture_cfrgdisk.h, quesa, of fixture_quesa.h, rave, of fixture_rave.h, bundle, of fixture_bundle.h, port, of fixture_port.h, window, of fixture_window.h, winrecord, of fixture_winrecord.h, winlist, of fixture_winlist.h, window-update, of fixture_window_update.h, wincoords, of fixture_wincoords.h, sysres, of fixture_sysres.h, cdef, of fixture_cdef.h, ldef, of fixture_ldef.h, wdef, of fixture_wdef.h, alert, of fixture_alert.h, stdfile, of fixture_stdfile.h, screenmode, of fixture_screenmode.h, depthkeep, of fixture_depthkeep.h, mbar, of fixture_mbar.h, sane68k, of fixture_sane68k.h, menus, of fixture_menus.h, vbl and vbl-rd, of fixture_vbl.h, qtmovie, of fixture_qtmovie.h, volsize-carbon and volsize-classic, of fixture_volsize.h, or appfiles, of fixture_appfiles.h, odoc, of fixture_odoc.h) to a file. */
 #include <stdio.h>
 #include <string.h>
 
@@ -20,6 +20,7 @@
 #include "fixture_vbl.h"
 #include "fixture_appfiles.h"
 #include "fixture_volsize.h"
+#include "fixture_odoc.h"
 #include "fixture_mace.h"
 #include "fixture_mbar.h"
 #include "fixture_sane68k.h"
@@ -126,6 +127,8 @@ int main(int argc, char **argv)
 		len = fx_vbl(b, 1);
 	else if (strcmp(argv[1], "appfiles") == 0)
 		len = fx_appfiles(b);
+	else if (strcmp(argv[1], "odoc") == 0)
+		len = fx_odoc(b);
 	else if (strcmp(argv[1], "auxwin") == 0)
 		len = fx_auxwin(b);
 	else if (strcmp(argv[1], "cdef") == 0)

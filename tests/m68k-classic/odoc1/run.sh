@@ -60,3 +60,6 @@ if (magic, events, items, err) != (b"ODC1", 2, 3, 0) or got != want:
 	sys.exit("FAIL: odoc1: magic %r, events %d, items %d, error %d, %r" % (magic, events, items, err, got))
 print("PASS: odoc1")
 PY
+# the same for a PowerPC program (tests/ppc-cfm/fixture_odoc.h)
+"${HOSTCC:-cc}" -O1 -o "$WORK/build/make_fixture" "$HERE/../../ppc-cfm/make_fixture.c"
+"$HERE/../../ppc-cfm/check_odoc_pef.sh" "$WORK/build/make_fixture" "$WORK/ppc"
