@@ -199,6 +199,7 @@ struct OpaqueWindowPtr
 	Rect appContent;         // the content area that the program (or this framework) put the window in last; what the
 	                         // content area differs from it by, the window system changed: the user moved the window
 	bool updatePending;      // a kEventWindowUpdate is queued
+	bool updateHeld;         // _HIWindowHoldUpdate()
 	bool inUpdate;
 	RgnHandle updateRegion;
 	RgnHandle updateSavedVisible; // the port's visible region while BeginUpdate clips it to the update region
@@ -489,9 +490,9 @@ static struct ClassicWindowFields* classicFields(WindowRef window)
 
 // Brings the WindowRecord fields of the window up to date with it. They are what a program that uses a WindowPtr as the
 // record reads. Not kept: windowDefProc, dataHandle and titleWidth (no definition procedure handle, and the frame is drawn by
-// the window system; windowPic is the picture that SetWindowPic stored), and controlList (Darling's controls are not Control Manager records, so
-// there is no list of them to give); they start as zero, and the dataHandle that a definition function of the classic
-// environment sets (_HISetClassicWindowDefinitions) stays as it set it.
+// the window system; windowPic is the picture that SetWindowPic stored); they start as zero, and the dataHandle that a definition
+// function of the classic environment sets (_HISetClassicWindowDefinitions) stays as it set it. controlList is the Control Manager's
+// (_HIWindowSetControlList): zero in a program whose controls are not records.
 static void syncRecord(WindowRef window)
 {
 	if (!window->port)
@@ -4691,7 +4692,49 @@ ControlRef _HIWindowGetRootControl(WindowRef window)
 void _HIWindowSetRootControl(WindowRef window, ControlRef root)
 {
 	window->rootControl = root;
+#ifndef __LP64__
+	if (!root)
+		_HIWindowSetControlList(window, NULL);
+#endif
 }
+
+#ifndef __LP64__
+void _HIWindowSetControlList(WindowRef window, ControlRef first)
+{
+	if (window->port)
+		classicFields(window)->controlList = (Handle) first;
+}
+
+static HIProgramAddressMap g_addressForProgram, g_addressFromProgram;
+
+void _HISetProgramWindowAddresses(HIProgramAddressMap forProgram, HIProgramAddressMap fromProgram)
+{
+	g_addressForProgram = forProgram;
+	g_addressFromProgram = fromProgram;
+}
+
+void* _HIAddressForProgram(void* windowOrPort)
+{
+	void* mapped = g_addressForProgram && windowOrPort ? g_addressForProgram(windowOrPort) : NULL;
+
+	return mapped ? mapped : windowOrPort;
+}
+
+void* _HIAddressFromProgram(void* windowOrPort)
+{
+	void* mapped = g_addressFromProgram && windowOrPort ? g_addressFromProgram(windowOrPort) : NULL;
+
+	return mapped ? mapped : windowOrPort;
+}
+
+void _HIWindowProgramAddressChanged(WindowRef window)
+{
+	if (!IsValidWindowPtr(window))
+		return;
+	_HIControlsProgramAddressChanged(window);
+	_HIDialogsProgramAddressChanged(window);
+}
+#endif
 
 void _HIWindowSetBackgroundBrush(WindowRef window, SInt16 brush)
 {
@@ -7268,6 +7311,25 @@ OSStatus _HIWindowOfferUpdate(WindowRef window, EventRef event)
 	status = SendEventToEventTarget(event, GetEventDispatcherTarget());
 	g_eventManagerUpdate = outer;
 	return status;
+}
+
+void _HIWindowHoldUpdate(WindowRef window)
+{
+	if (IsValidWindowPtr(window))
+	{
+		window->updatePending = false;
+		window->updateHeld = true;
+	}
+}
+
+void _HIWindowsPostHeldUpdates(void)
+{
+	for (WindowRef window = GetWindowList(); window; window = GetNextWindow(window))
+	{
+		if (window->updateHeld && !EmptyRgn(window->updateRegion))
+			scheduleUpdate(window);
+		window->updateHeld = false;
+	}
 }
 
 void _HIWindowUpdateReported(WindowRef window)

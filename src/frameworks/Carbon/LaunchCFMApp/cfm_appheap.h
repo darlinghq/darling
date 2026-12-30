@@ -30,5 +30,7 @@ int cfm_appheap_init(const struct cfm_host *host, const char *path, uint32_t siz
 /* The function that serves the InterfaceLib routine called name from the zone, with the routine's C prototype, or NULL: there
    is no zone, or the zone has nothing to do with it */
 void *cfm_appheap_routine(const char *name);
+/* Disposes of p when it is a nonrelocatable block of the zone, and does nothing for any other address */
+void cfm_appheap_release(void *p);
 
 #endif

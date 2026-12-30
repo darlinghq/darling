@@ -58,6 +58,8 @@ CLASSIC_LATE_VOID(HLock, (void *h), (h))
 CLASSIC_LATE_VOID(HNoPurge, (void *h), (h))
 CLASSIC_LATE_VOID(_HISetClassicWindowDefinitions, (void *resolver), (resolver))
 CLASSIC_LATE_VOID(_HISetWindowListObserver, (void *observer), (observer))
+CLASSIC_LATE_VOID(_HISetProgramWindowAddresses, (void *for_program, void *from_program), (for_program, from_program))
+CLASSIC_LATE_VOID(_HIWindowProgramAddressChanged, (void *window), (window))
 CLASSIC_LATE_VOID(_HIWindowGetWMgrPort, (void *port_out), (port_out))
 CLASSIC_LATE(void *, GetGrayRgn, (void), ())
 CLASSIC_LATE(void *, NewRgn, (void), ())
@@ -258,6 +260,16 @@ static void give_clip_region(void *window)
 	DisposeRgn(wide);
 }
 
+/* The records of controls, texts and lists that the program reads name the window by its storage (HIToolboxPrivate.h) */
+static void name_as_program(const void *storage, void *window)
+{
+	if (!storage || !window)
+		return;
+	_HISetProgramWindowAddresses((void *)classic_alias_storage, (void *)classic_alias_pointer);
+	_HIWindowProgramAddressChanged(window);
+	classic_alias_sync();
+}
+
 static void *register_window(void *storage, void *window)
 {
 	void *app;
@@ -266,6 +278,7 @@ static void *register_window(void *storage, void *window)
 
 	classic_alias_set_ops(&ops);
 	app = classic_alias_add(storage, window);
+	name_as_program(storage, window);
 
 	if (window && !app) {
 		fprintf(stderr, "classic: no memory for the table of windows in the application's storage; the window is not made\n");
@@ -273,6 +286,33 @@ static void *register_window(void *storage, void *window)
 	}
 	publish_window_list();
 	return app;
+}
+
+/* The zone that is the program's heap: with 24-bit addressing, and of a 32-bit program that has one */
+static struct classic_mem *zone_heap(void)
+{
+	struct classic_mem *m = classic_mem_peek();
+
+	return m != NULL && m->zone != NULL ? m : NULL;
+}
+
+void (*classic_window_release_storage)(void *storage);
+
+/* DisposeWindow and DisposeDialog release the record as well (Inside Macintosh: Macintosh Toolbox Essentials, "DisposeWindow" and
+   "DisposeDialog"; CloseWindow and CloseDialog are the calls that leave it to the program). So a storage that is a nonrelocatable block of the
+   program's heap is disposed of; a variable, or a place inside a larger block, stays as it is. GUESS: WS2 */
+static void release_storage(void *storage)
+{
+	struct classic_mem *m = zone_heap();
+
+	if (!storage)
+		return;
+	if (m) {
+		if (classic_zone_ptr_size(m->zone, cg_guest(m->env, storage)) >= 0)
+			classic_DisposePtr(storage);
+	} else if (classic_window_release_storage) {
+		classic_window_release_storage(storage);
+	}
 }
 
 static void forget(void *window)
@@ -299,15 +339,8 @@ static void *making(void *storage)
    never calls through the field. */
 enum { RECORD_DEF_PROC = 126, WIND_TYPE = 0x57494E44, WIND_PROC_ID = 8 };
 
-/* The handle that GetResource gives the program: with a zone (24-bit addressing, or a 32-bit program that has one) it is a handle of the
-   zone that holds a copy (classic_reshandle.h), else Darling's own */
-static struct classic_mem *zone_heap(void)
-{
-	struct classic_mem *m = classic_mem_peek();
-
-	return m != NULL && m->zone != NULL ? m : NULL;
-}
-
+/* The handle that GetResource gives the program: with a zone it is a handle of the zone that holds a copy (classic_reshandle.h), else
+   Darling's own */
 static void *resource_handle(uint32_t type, int16_t id)
 {
 	return zone_heap() != NULL ? classic24_GetResource((int32_t)type, id) : GetResource(type, id);
@@ -465,6 +498,7 @@ static void *made_dialog(void *storage, void *dialog)
 	give_clip_region(dialog);
 	classic_alias_set_ops(&ops);
 	app = classic_alias_add_dialog(storage, dialog);
+	name_as_program(storage, dialog);
 	if (dialog && !app) {
 		fprintf(stderr, "classic: no memory for the table of windows in the application's storage; the dialog is not made\n");
 		DisposeDialog(dialog);
@@ -500,8 +534,11 @@ void *classic_GetNewDialog(int16_t id, void *storage, void *behind)
 
 void classic_DisposeDialog(void *dialog)
 {
+	void *storage = classic_alias_storage(dialog);
+
 	DisposeDialog(dialog);
 	forget(dialog);
+	release_storage(storage);
 }
 
 /* The item list and dStorage stay the program's (GUESS CD1) */
@@ -545,7 +582,10 @@ void classic_CloseWindow(void *window)
 
 void classic_DisposeWindow(void *window)
 {
+	void *storage = classic_alias_storage(window);
+
 	dispose_and_forget(window);
+	release_storage(storage);
 }
 
 /* an event record: what (2 bytes), message (4 bytes), ...; an update or activate event's message is the window */

@@ -512,6 +512,7 @@
 { "_HISetClassicResourceLoader", 0x1u },
 { "_HISetClassicWindowDefinitions", 0x1u },
 { "_HISetEventStreamFilter", 0x1u },
+{ "_HISetProgramWindowAddresses", 0x3u },
 { "_HIWindowsForEachStrip", 0x1u },
 { "_HeimCredRegisterMech", 0x1Cu },
 { "_IODataQueueEnqueueWithReadCallback", 0x10u },

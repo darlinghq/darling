@@ -181,6 +181,17 @@ void _HIWindowUpdateReported(WindowRef window);
 // Whether WaitNextEvent() reports updateEvt for the window, and offers its paint or update event to the handlers first
 Boolean _HIWindowUpdatesThroughEventManager(WindowRef window);
 OSStatus _HIWindowOfferUpdate(WindowRef window, EventRef event);
+// The update event of the window was taken from the queue while a modal dialog ran, and nobody updated the window: it is asked for
+// again by _HIWindowsPostHeldUpdates() when the dialog is done, if there is something left to update then
+void _HIWindowHoldUpdate(WindowRef window);
+void _HIWindowsPostHeldUpdates(void);
+// The address of a window or its port as the program knows it, and back (_HISetProgramWindowAddresses)
+void* _HIAddressForProgram(void* windowOrPort);
+void* _HIAddressFromProgram(void* windowOrPort);
+// The first control of the window's list, for controlList of its WindowRecord
+void _HIWindowSetControlList(WindowRef window, ControlRef first);
+void _HIControlsProgramAddressChanged(WindowRef window);
+void _HIDialogsProgramAddressChanged(WindowRef window);
 // Sends a mouse down or up that WaitNextEvent() is about to hand out to its handlers; eventNotHandledErr when the
 // program gets it
 OSStatus _HIWindowOfferMouse(EventRef event);

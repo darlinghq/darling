@@ -9,6 +9,7 @@
 #include <string.h>
 #include <strings.h>
 
+#include "cfm_appheap.h"
 #include "cfm_codepool.h"
 #include "cfm_trap_export.h"
 #include "classic_be.h"
@@ -30,6 +31,7 @@ void cfm_records_set_classic(void *ctx, int classic)
 	classic_program = classic;
 	main_thread = pthread_self();
 	main_thread_known = 1;
+	classic_window_release_storage = cfm_appheap_release;
 }
 
 /* The records are the program's: a routine that another thread runs meanwhile (a completion routine of the Sound Manager) does not take or refresh

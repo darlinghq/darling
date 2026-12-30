@@ -169,6 +169,14 @@ void _HIWindowClearClassic(WindowRef window);
 typedef Boolean (*HIClassicControlDefLoader)(SInt16 definitionID);
 void _HISetClassicControlDefinitions(HIClassicControlDefLoader loader);
 
+// A program of the classic environment knows a window that it gave the storage for by the address of that storage, and so its port. The
+// records that such a program reads (a ControlRecord's contrlOwner, a TextEdit record's inPort, a list record's port) name the window so.
+// forProgram gives the program's address of a window or port of this framework, fromProgram the reverse; both answer NULL for the
+// addresses that are the same for both. Call _HIWindowProgramAddressChanged() when a window that exists gets such an address.
+typedef void* (*HIProgramAddressMap)(const void* address);
+void _HISetProgramWindowAddresses(HIProgramAddressMap forProgram, HIProgramAddressMap fromProgram);
+void _HIWindowProgramAddressChanged(WindowRef window);
+
 // The 'LDEF' resources of a classic environment (the classic launcher): LNew with a theProc other than 0 makes a list whose
 // definition is the 'LDEF' resource of that ID in the resource chain (Macintosh Toolbox Essentials, List Manager, "Defining
 // Your Own List"). The loader answers a procedure that runs the resource's code with the messages and parameters of a list

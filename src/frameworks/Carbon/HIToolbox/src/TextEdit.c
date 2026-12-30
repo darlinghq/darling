@@ -39,6 +39,7 @@
 #include <CarbonCore/MacMemory.h>
 #include <CarbonCore/MixedModeCallable.h>
 #include <CarbonCore/MacRecordHeap.h>
+#include "HIToolboxInternal.h"
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
@@ -109,6 +110,13 @@ static void setTextLength(TEHandle h, int n)
 	(*h)->teLength = (short) n;
 }
 
+// The port that the record draws into. inPort is the program's field (Inside Macintosh: Text, TextEdit, "The Edit Record"), and names a
+// window by the address that the program knows it by.
+static GrafPtr portOf(TEHandle h)
+{
+	return _HIAddressFromProgram((*h)->inPort);
+}
+
 typedef struct PortState
 {
 	GrafPtr port;
@@ -121,7 +129,7 @@ typedef struct PortState
 // Makes the port of the record the current one for as long as the state is held
 static void enter(TEHandle h, PortState* state)
 {
-	GrafPtr port = (*h)->inPort;
+	GrafPtr port = portOf(h);
 
 	GetPort(&state->port);
 	SetPort(port);
@@ -623,7 +631,7 @@ static void redrawText(TEHandle h, const Rect* area, bool erase)
 			drawSelection(h);
 		}
 	}
-	QDFlushPortBuffer((CGrafPtr) t->inPort, NULL);
+	QDFlushPortBuffer((CGrafPtr) portOf(h), NULL);
 	leave(&state);
 }
 
@@ -696,7 +704,7 @@ static void redrawSelection(TEHandle h)
 	enter(h, &state);
 	ClipRect(&t->viewRect);
 	drawSelection(h);
-	QDFlushPortBuffer((CGrafPtr) t->inPort, NULL);
+	QDFlushPortBuffer((CGrafPtr) portOf(h), NULL);
 	leave(&state);
 }
 
@@ -732,7 +740,7 @@ static TEHandle newRecord(const Rect* destRect, const Rect* viewRect, bool style
 	GetPort(&port);
 	t->destRect = *destRect;
 	t->viewRect = *viewRect;
-	t->inPort = port;
+	t->inPort = _HIAddressForProgram(port);
 	t->hText = _RecordNewMMHandle(0);
 	p->handle = h;
 	t->hDispatchRec = (long) p;

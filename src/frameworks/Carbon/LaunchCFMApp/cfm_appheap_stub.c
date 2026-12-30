@@ -14,3 +14,8 @@ void *cfm_appheap_routine(const char *name)
 	(void)name;
 	return 0;
 }
+
+void cfm_appheap_release(void *p)
+{
+	(void)p;
+}
