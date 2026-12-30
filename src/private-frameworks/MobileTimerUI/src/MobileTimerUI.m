@@ -76,4 +76,9 @@ EXPORT Coordinate MTUILocationCoordinate2DMake(double latitude, double longitude
 	return [UIColor separatorColor];
 }
 
++ (UIColor *)mtui_startResumeButtonTextColor
+{
+	return [UIColor systemGreenColor];
+}
+
 @end

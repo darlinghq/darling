@@ -155,6 +155,7 @@ static void testViews(void)
 		{ "mtui_tintColor", "systemOrangeColor" },
 		{ "mtui_backgroundColor", "systemBackgroundColor" },
 		{ "mtui_cellSeparatorColor", "separatorColor" },
+		{ "mtui_startResumeButtonTextColor", "systemGreenColor" },
 	};
 	void *mtuiSym = find("MTUIIsPadIdiom");
 	Dl_info fwInfo = {0};
