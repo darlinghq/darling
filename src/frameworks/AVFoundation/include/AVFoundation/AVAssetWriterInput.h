@@ -39,7 +39,7 @@ extern AVAssetWriterInputMediaDataLocation const AVAssetWriterInputMediaDataLoca
 }
 
 + (instancetype)assetWriterInputWithMediaType:(AVMediaType)mediaType outputSettings:(NSDictionary<NSString *, id> *)outputSettings;
-- (instancetype)initWithMediaType:(AVMediaType)mediaType outputSettings:(NSDictionary<NSString *, id> *)outputSettings;
+- (nonnull instancetype)initWithMediaType:(nonnull AVMediaType)mediaType outputSettings:(nullable NSDictionary<NSString *, id> *)outputSettings;
 // The hint describes the samples that will be appended. The video size is taken from it when outputSettings has neither width nor height.
 + (instancetype)assetWriterInputWithMediaType:(AVMediaType)mediaType outputSettings:(NSDictionary<NSString *, id> *)outputSettings
 	sourceFormatHint:(CMFormatDescriptionRef)sourceFormatHint;

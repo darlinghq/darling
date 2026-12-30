@@ -15,6 +15,7 @@
 #include "classic_be.h"
 #include "classic_glue.h"
 #include "classic_late.h"
+#include "classic_menus.h"
 #include "classic_windows.h"
 
 #define MAX_WRAPPED 0x7FF0u  /* the index of a thunk is the immediate of a li */
@@ -52,7 +53,14 @@ static int is_program(void)
 
 cfm_routine cfm_records_routine(const char *name)
 {
-	return classic_program ? (cfm_routine)classic_window_cfm_routine(name) : NULL;
+	classic_ppcmem_fn menu;
+
+	if (!classic_program)
+		return NULL;
+	/* A MenuHandle of a classic program is a MenuInfo record, for the program's imports and for the Toolbox traps of its 68K code alike. A
+	   disposed handle goes through the Memory Manager that serves the caller (launchcfmapp.c puts the menu's part in front of it). */
+	menu = strcmp(name, "DisposeHandle") != 0 ? classic_menu_cfm_routine(name, NULL) : NULL;
+	return menu != NULL ? (cfm_routine)menu : (cfm_routine)classic_window_cfm_routine(name);
 }
 
 /* ---- which parameters are windows ---- */

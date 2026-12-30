@@ -359,16 +359,31 @@ void ActivatePalette(WindowRef srcWindow)
 		return;
 	// a table that already has the colors is left alone: the screen's users are not told of a change
 	Boolean changed = false;
+	// The entries of animated colors are the palette's alone: other drawing does not get them as its nearest color (Advanced
+	// Color Imaging, "Palette Manager", animated colors). Those of the palette that was active before are given back.
+	Boolean held = false;
+	for (short i = 0; i <= (*table)->ctSize; i++) {
+		Boolean hold = i < (*p)->pmEntries && !reservedEntry(table, i) && installed((*p)->pmInfo[i].ciUsage, gd)
+				&& ((*p)->pmInfo[i].ciUsage & pmAnimated) && !_QDDeviceEntryMarked(gd, i, kQDEntryProtected);
+		if (_QDDeviceHoldAnimatedEntry(gd, i, hold))
+			held = true;
+	}
 	for (short i = 0; i < (*p)->pmEntries && i <= (*table)->ctSize; i++)
 		if (!reservedEntry(table, i) && installed((*p)->pmInfo[i].ciUsage, gd) && !_QDDeviceEntryMarked(gd, i, kQDEntryProtected)
 				&& memcmp(&(*table)->ctTable[i].rgb, &(*p)->pmInfo[i].ciRGB, sizeof(RGBColor)) != 0) {
 			(*table)->ctTable[i].rgb = (*p)->pmInfo[i].ciRGB;
 			changed = true;
 		}
-	if (changed) {
+	if (changed || held) {
 		CTabChanged(table);
 		QDDeviceTableChanged(gd);
 	}
+}
+
+static void releaseAnimatedEntries(GDHandle gd)
+{
+	for (short i = 0; i < 256; i++)
+		_QDDeviceHoldAnimatedEntry(gd, i, false);
 }
 
 // Changes the color of an animated entry of the window's palette, and that of the screen's color table, without telling the
@@ -425,6 +440,7 @@ void RestoreDeviceClut(GDHandle gd)
 		return;
 	memcpy(*table, *standard, (size_t) GetHandleSize((Handle) standard));
 	DisposeCTable(standard);
+	releaseAnimatedEntries(gd);
 	CTabChanged(table);
 	QDDeviceTableChanged(gd);
 }
@@ -511,6 +527,8 @@ void _QDPaletteWindowDisposed(WindowRef window)
 		if ((*w)->window == window) {
 			struct WindowPalette *gone = *w;
 			*w = gone->next;
+			// its animated colors are free again, until another window's palette is activated
+			releaseAnimatedEntries(GetMainDevice());
 			free(gone);
 			break;
 		}
