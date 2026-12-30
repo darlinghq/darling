@@ -10,12 +10,10 @@ static int failures;
 
 static void expect(NSString *identifier, NSString *path)
 {
-    CFBundleRef bundle = CFBundleGetBundleWithIdentifier((CFStringRef)identifier);
+    CFBundleRef bundle = CFBundleGetBundleWithIdentifier((__bridge CFStringRef)identifier);
     NSString *found = nil;
     if (bundle) {
-        NSURL *url = (NSURL *)CFBundleCopyBundleURL(bundle);
-        found = [url path];
-        [url autorelease];
+        found = [CFBridgingRelease(CFBundleCopyBundleURL(bundle)) path];
     }
     BOOL ok = [found isEqualToString:path] && [[[NSBundle bundleWithIdentifier:identifier] bundlePath] isEqualToString:path];
     printf("%s: %s -> %s\n", ok ? "PASS" : "FAIL", [identifier UTF8String], found ? [found UTF8String] : "NULL");
