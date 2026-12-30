@@ -2138,7 +2138,7 @@ foreach (name IN ITEMS
 	uikit_text_attachments uikit_text_drawing uikit_text_formatting_configuration uikit_text_input
 	uikit_text_styles uikit_textkit2_navigation uikit_textleft_search uikit_textleft_services
 	uikit_textleft_tokenizer uikit_super_delegates uikit_fitting_size uikit_text_placeholder uikit_view_render uikit_menu_repeat uikit_view_additive uikit_view_descendant uikit_view_hierarchy uikit_view_nil_subview
-	uikit_views_visual uikit_window_scene)
+	uikit_views_visual uikit_visual_effect_capture_group uikit_window_scene)
 	if (TARGET UIKitCore AND "x86_64" IN_LIST DARLING_ARCHS)
 		add_darling_executable(${name}_x86_64 ARCHS x86_64 SOURCES ${name}.m)
 		if (NOT name STREQUAL uikit_textkit2_navigation) # written without ARC
