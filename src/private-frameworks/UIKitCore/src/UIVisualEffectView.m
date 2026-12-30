@@ -63,6 +63,8 @@
 @implementation UIVisualEffectView {
 	UIView *_contentView;
 	UIVisualEffect *_effect;
+	NSString *_groupName;
+	__weak id _captureView;
 }
 
 - (instancetype)initWithFrame:(CGRect)frame
@@ -97,6 +99,15 @@
 
 - (UIView *)contentView { return _contentView; }
 - (UIVisualEffect *)effect { return _effect; }
+
+/* Private backdrop group name and capture view.  GUESS: copied NSString and
+ * weak id defaulting to nil (not yet measured on macOS; weak avoids retain
+ * cycles in view hierarchies); Darling stores both without grouping backdrop
+ * capture across views. */
+- (nullable NSString *)_groupName { return _groupName; }
+- (void)_setGroupName:(nullable NSString *)groupName { _groupName = [groupName copy]; }
+- (nullable id)_captureView { return _captureView; }
+- (void)_setCaptureView:(nullable id)captureView { _captureView = captureView; }
 
 - (void)setEffect:(UIVisualEffect *)effect
 {
