@@ -17,8 +17,6 @@
 @end
 @interface FTRecentsController : NSObject
 @end
-@interface TUCallCenter : NSObject
-@end
 typedef NS_OPTIONS(NSUInteger, TUCallHistoryControllerOptions) {
 	TUCallHistoryControllerOptionsNone = 0,
 };

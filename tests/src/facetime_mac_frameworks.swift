@@ -4,6 +4,7 @@
 import CommunicationsUI
 #endif
 import ConversationKit
+import ConversationKitShims
 import Darwin
 import FaceTimeMac
 import FaceTimeMacHelperCore
@@ -20,6 +21,7 @@ func expect(_ ok: Bool, _ what: String) {
 @inline(never) func isMacHelper(_ value: Any) -> Bool { value is any MacHelper }
 
 struct DummySpamCall: SpamModelable {}
+final class DummyPowerSaver: PowerSaverManaging {}
 
 @main struct Test {
 	static func main() {
@@ -71,6 +73,58 @@ struct DummySpamCall: SpamModelable {}
 			spam.reportFaceTimeCallSpam(call: DummySpamCall())
 		}
 		expect(true, "ReportSpamManager init, call and deinit succeeded")
+
+		// Darling unmeasured stub checks (not yet directly measured on macOS 26)
+		let fetcher = RecentsListSuggestionFetcher.shared
+		expect(fetcher === RecentsListSuggestionFetcher.shared, "RecentsListSuggestionFetcher.shared is stable singleton")
+		fetcher.startLoading()
+		let features = Features.shared
+		expect(features === Features.shared, "Features.shared is stable singleton")
+		expect(!features.lvmEverywhereEnabled && !features.isFaceTimeLaunchPageEnabled, "Features flags default to false")
+		expect(dlsym(UnsafeMutableRawPointer(bitPattern: -2), "OBJC_CLASS_$_CNKFeatures") != nil,
+			"OBJC_CLASS_$_CNKFeatures symbol is exported")
+		let cnkClass: AnyClass? = NSClassFromString("CNKFeatures")
+		expect(cnkClass != nil, "CNKFeatures class exists")
+		if let cls = cnkClass as? NSObject.Type {
+			let sel = NSSelectorFromString("darlingUnknownTestSelector")
+			// Darling imports perform(_:) as non-optional Unmanaged<AnyObject>, unlike macOS Unmanaged<AnyObject>?.
+			let clsRet: UnsafeRawPointer? = unsafeBitCast(cls.perform(sel), to: UnsafeRawPointer?.self)
+			expect(clsRet == nil, "CNKFeatures class forwards unknown selector to nil")
+			let obj = cls.init()
+			let instRet: UnsafeRawPointer? = unsafeBitCast(obj.perform(sel), to: UnsafeRawPointer?.self)
+			expect(instRet == nil, "CNKFeatures instance forwards unknown selector to nil")
+		} else {
+			expect(false, "CNKFeatures inherits from NSObject")
+		}
+
+		// ConversationKit full-screen status & controls stubs (GUESS, unmeasured on macOS 26)
+		let fakeCallCenter = unsafeBitCast(NSObject() as AnyObject, to: TUCallCenter.self)
+		let videoProvider = VideoStatusProvider(callCenter: fakeCallCenter)
+		let statusVMNilProvider = CallControlsFullScreenStatusViewModel(
+			powerSaverManager: DummyPowerSaver(),
+			videoStatusProvider: nil
+		)
+		expect(statusVMNilProvider.view == nil, "CallControlsFullScreenStatusViewModel accepts nil videoStatusProvider")
+		let statusVM = CallControlsFullScreenStatusViewModel(
+			powerSaverManager: DummyPowerSaver(),
+			videoStatusProvider: videoProvider
+		)
+		expect(statusVM.view == nil, "CallControlsFullScreenStatusViewModel.view starts nil")
+		autoreleasepool {
+			let statusView = CallControlsFullScreenStatusView(frame: .zero)
+			statusVM.view = statusView
+			withExtendedLifetime(statusView) {
+				expect(statusVM.view != nil, "CallControlsFullScreenStatusViewModel.view stores assigned view")
+				statusVM.view?.update(statusLayoutGuide: UILayoutGuide())
+			}
+		}
+		expect(statusVM.view == nil, "CallControlsFullScreenStatusViewModel.view is weak and clears on deinit")
+		statusVM.startObservingStatesIfNeeded()
+		let buttonsVC = ButtonsStackViewController(
+			isFrontFacingOrExternal: { _ in false },
+			updateVideoLayers: { _ in }
+		)
+		expect(buttonsVC.view != nil, "ButtonsStackViewController is a UIViewController with a view")
 
 		// FaceTimeMacHelperCore & FaceTimeMac
 		expect(MemoryLayout<AlertConfiguration>.size == 88 && MemoryLayout<AlertConfiguration>.alignment == 8, "AlertConfiguration is 88 bytes align 8")
