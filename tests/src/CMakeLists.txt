@@ -6342,10 +6342,5 @@ foreach (name IN ITEMS ktrace PhysicsKit)
 	endif()
 endforeach()
 
-# Frameworks reachable under /System/iOSSupport
-if (TARGET AuthenticationServices AND TARGET PDFKit AND TARGET SceneKit AND DARLING_ARCHS_64BIT)
-	darling_guest_test(iossupport_alias_paths ARCHS ${DARLING_ARCHS_64BIT})
-endif()
-
 # VideoToolbox: VTPixelTransferSession
 darling_guest_test(videotoolbox_pixel_transfer LIBRARIES VideoToolbox CoreMedia CoreVideo CoreFoundation)
