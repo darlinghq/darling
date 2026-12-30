@@ -20,8 +20,7 @@
 #import <AVRouting/AVOutputContext.h>
 #import <darling-stub-forwarding.h>
 
-// GUESS: notification string values are private SPI and not publicly documented;
-// using the symbol names themselves as NSNotificationName values.
+// Private notification names, with the texts of macOS 26.7.3.
 NSNotificationName const AVOutputContextCanSetVolumeDidChangeNotification =
     @"AVOutputContextCanSetVolumeDidChangeNotification";
 NSNotificationName const AVOutputContextOutputDeviceDidChangeNotification =
