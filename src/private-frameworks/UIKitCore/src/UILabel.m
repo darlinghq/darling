@@ -448,6 +448,28 @@ static void setFontAttribute(NSMutableAttributedString *string, UIFont *font, CG
 	_layoutWidth = bounds.size.width;
 }
 
+/* What CoreText needs for the lines the label shows. */
+- (CGFloat)_heightOfLines:(CTFramesetterRef)framesetter width:(CGFloat)width
+{
+	CGPathRef path = CGPathCreateWithRect(CGRectMake(0, 0, width, 100000), NULL);
+	CTFrameRef frame = CTFramesetterCreateFrame(framesetter, CFRangeMake(0, 0), path, NULL);
+	CGPathRelease(path);
+	if (frame == NULL)
+		return 0;
+	CFArrayRef lines = CTFrameGetLines(frame);
+	CFIndex count = CFArrayGetCount(lines);
+	if (_numberOfLines > 0)
+		count = MIN(count, _numberOfLines);
+	CGFloat height = 0;
+	for (CFIndex i = 0; i < count; i++) {
+		CGFloat ascent, descent, leading;
+		CTLineGetTypographicBounds((CTLineRef)CFArrayGetValueAtIndex(lines, i), &ascent, &descent, &leading);
+		height += ceil(ascent + descent + leading);
+	}
+	CFRelease(frame);
+	return height;
+}
+
 - (void)_drawText:(CTFramesetterRef)framesetter inRect:(CGRect)rect textRect:(CGRect)textRect
             scale:(CGFloat)scale context:(CGContextRef)context
 {
@@ -458,9 +480,12 @@ static void setFontAttribute(NSMutableAttributedString *string, UIFont *font, CG
 	CGContextTranslateCTM(context, 0, top + textRect.size.height);
 	CGContextScaleCTM(context, 1, -1);
 	CGContextSetTextMatrix(context, CGAffineTransformIdentity);
-	/* Room below for lines taller than the font's line height; the clip
-	 * keeps the drawing inside rect. */
+	/* Room below for lines taller than the font's line height, as those with
+	 * characters from a fallback font can be: CoreText leaves out a line that
+	 * does not fit its path. The clip keeps the drawing inside rect. */
 	CGFloat slack = ceil(textRect.size.height / MAX([[self font] lineHeight], 1)) * 2;
+	CGFloat natural = [self _heightOfLines:framesetter width:width];
+	slack = MAX(slack, ceil(natural - textRect.size.height) + 1);
 	CGPathRef path = CGPathCreateWithRect(CGRectMake(rect.origin.x, -slack, width, textRect.size.height + slack), NULL);
 	CTFrameRef frame = CTFramesetterCreateFrame(framesetter, CFRangeMake(0, 0), path, NULL);
 	if (frame != NULL) {
@@ -480,7 +505,8 @@ static void setFontAttribute(NSMutableAttributedString *string, UIFont *font, CG
 	BOOL system = NO;
 	for (CFIndex i = 0; i < count && !system; i++)
 		system = [self _systemHeightOfLine:(CTLineRef)CFArrayGetValueAtIndex(lines, i) scale:scale] > 0;
-	if (!system) {
+	/* With more room than the shown lines need, the frame can hold further ones. */
+	if (!system && (_numberOfLines == 0 || count <= _numberOfLines)) {
 		CTFrameDraw(frame, context);
 		return;
 	}
@@ -491,10 +517,14 @@ static void setFontAttribute(NSMutableAttributedString *string, UIFont *font, CG
 		CTLineRef line = (CTLineRef)CFArrayGetValueAtIndex(lines, i);
 		CGPoint origin;
 		CTFrameGetLineOrigins(frame, CFRangeMake(i, 1), &origin);
-		CGContextSetTextPosition(context, corner.x + origin.x, corner.y + origin.y - shift);
-		CTLineDraw(line, context);
 		CGFloat ascent, descent, leading;
 		CTLineGetTypographicBounds(line, &ascent, &descent, &leading);
+		/* A fallback font that reaches higher than the label's font does not
+		 * move a system font line's baseline down, out of the label. */
+		CGFloat over = ascent - [[self font] ascender] * scale;
+		CGFloat lift = system && over > 1 ? over : 0;
+		CGContextSetTextPosition(context, corner.x + origin.x, corner.y + origin.y - shift + lift);
+		CTLineDraw(line, context);
 		CGFloat own = [self _systemHeightOfLine:line scale:scale];
 		if (own > 0)
 			shift += own - (ascent + descent + leading);
