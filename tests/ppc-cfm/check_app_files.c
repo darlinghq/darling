@@ -4,14 +4,16 @@
 #include "cfm_app_files.h"
 #include "cfm_test.h"
 
+#include <stdio.h>
 #include <string.h>
 
-/* the File Manager: the volume is 3 and the Finder type 'APPL' for a file that exists; a path with "gone" in it is not found (realpath
+/* the File Manager: the volume is 3, every folder but that of "hosts" is its root, and the Finder type 'APPL' for a file that exists; a path with "gone" in it is not found (realpath
    fails first for a file that is not there, so the fake only has to answer for the ones that are) */
 static int32_t fake_path_make_ref(const char *path, void *ref, void *is_directory)
 {
 	(void)path; (void)is_directory;
 	memset(ref, 0, 80);
+	snprintf(ref, 80, "%s", strrchr(path, '/') != NULL ? strrchr(path, '/') + 1 : path);
 	return 0;
 }
 
@@ -19,12 +21,17 @@ static int16_t fake_get_catalog_info(const void *ref, uint32_t which, void *info
 {
 	uint8_t *p = info;
 	const int16_t volume = 3;
+	const int32_t folder = strcmp(ref, "hosts") == 0 ? 100 : 2;  /* 2: the root folder */
+	uint8_t *s = spec;
 
-	(void)ref; (void)name; (void)spec; (void)parent;
-	if (which != (0x4u | 0x800u))
+	(void)name; (void)parent;
+	if (which != 0x800u)
 		return -50;
 	memset(p, 0, 144);
-	memcpy(p + 2, &volume, sizeof volume);
+	memcpy(s, &volume, sizeof volume);
+	memcpy(s + 2, &folder, sizeof folder);
+	s[6] = (uint8_t)strlen(ref);
+	memcpy(s + 7, ref, s[6]);
 	memcpy(p + 72, "APPL", 4);
 	return 0;
 }
@@ -49,8 +56,11 @@ int main(void)
 	unsigned i;
 
 	CHECK("two documents resolve", cfm_app_files_resolve(&host, two, 2, msg, sizeof msg));
-	CHECK("the launch has two documents with the volume and type the File Manager gave", cfm_app_files_current()->count == 2
-		&& cfm_app_files_current()->file[1].vref == 3 && cfm_app_files_current()->file[1].type == 0x4150504Cu
+	CHECK("a file in the root folder is found through the volume", cfm_app_files_current()->file[0].vref == 3
+		&& cfm_app_files_current()->file[0].name[0] == 6 && memcmp(cfm_app_files_current()->file[0].name + 1, "passwd", 6) == 0);
+	CHECK("the launch has two documents, the second found through a working directory of its folder", cfm_app_files_current()->count == 2
+		&& cfm_app_files_current()->file[1].vref < 0 && cfm_app_files_current()->file[1].vref != 3
+		&& cfm_app_files_current()->file[1].type == 0x4150504Cu
 		&& strcmp(cfm_app_files_current()->file[1].path, "/etc/hosts") == 0);
 	CHECK("a document that is not there fails, naming it", !cfm_app_files_resolve(&host, missing, 2, msg, sizeof msg) && strstr(msg, "/tmp/gone") != NULL);
 	CHECK("and leaves the launch with no documents", cfm_app_files_current()->count == 0);

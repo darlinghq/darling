@@ -16,8 +16,9 @@
 
 struct cfm_app_file {
 	const char *path;  /* as given on the command line; the caller keeps it alive */
-	int16_t vref;  /* the volume reference number of the File Manager */
+	int16_t vref;  /* a working directory reference number for the file's folder (the volume's number for its root folder) */
 	uint32_t type;  /* the Finder file type, 0 if the file has none */
+	uint8_t name[64];  /* the file's name as the File Manager has it, a Pascal string */
 };
 
 struct cfm_app_files {

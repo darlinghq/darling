@@ -44,8 +44,9 @@
 #define TRAP_LOADSEG 0xA9F0u
 #define APP_NAME_BYTES 34u    /* CurApName */
 #define APP_NAME_MAX 33u      /* the longest Pascal string it holds */
-#define APP_FILE_NAME_MAX 31u  /* the longest name of an AppFile */
-#define APP_FILES_BYTES 8u    /* a master pointer, then the Finder information: message word, count word */
+#define APP_FILE_NAME_MAX 63u  /* the longest name of an AppFile, that of a file specification */
+/* a master pointer, then the Finder information: message word, count word and a record per file of at most 72 bytes */
+#define APP_FILES_BYTES (8u + CLASSIC_MAX_APP_FILES * 72u)
 
 static uint8_t *guest(const struct classic_segloader *sl, uint32_t address, uint32_t length, const char *what, struct classic_error *err)
 {
@@ -851,7 +852,7 @@ enum classic_status classic_segload_set_files(struct classic_segloader *sl, cons
 			CLASSIC_MAX_APP_FILES);
 	for (i = 0; i < count; i++)
 		if (files[i].name[0] > APP_FILE_NAME_MAX)
-			return classic_fail(err, CLASSIC_ERR_ARG, "document %u has a name of %u characters, over the 31 of a file name", i,
+			return classic_fail(err, CLASSIC_ERR_ARG, "document %u has a name of %u characters, over the 63 of a file name", i,
 				files[i].name[0]);
 	classic_put16(info, 0);  /* the message appOpen */
 	classic_put16(info + 2, (uint16_t)count);

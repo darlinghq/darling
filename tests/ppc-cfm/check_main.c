@@ -140,6 +140,7 @@ static int32_t fake_path_make_ref(const char *path, void *ref, void *is_director
 {
 	(void)is_directory;
 	memset(ref, 0, 80);
+	snprintf(ref, 80, "%s", strrchr(path, '/') != NULL ? strrchr(path, '/') + 1 : path);
 	return strstr(path, "missing") != NULL ? -43 : 0;
 }
 
@@ -147,12 +148,17 @@ static int16_t fake_get_catalog_info(const void *ref, uint32_t which, void *info
 {
 	uint8_t *p = info;
 	const int16_t volume = 5;
+	const int32_t folder = strcmp(ref, "hosts") == 0 ? 100 : 2;  /* 2: the root folder */
+	uint8_t *s = spec;
 
-	(void)ref; (void)name; (void)spec; (void)parent;
-	if (which != (0x4u | 0x800u))
+	(void)name; (void)parent;
+	if (which != 0x800u)
 		return -50;
 	memset(p, 0, 144);
-	memcpy(p + 2, &volume, sizeof volume);
+	memcpy(s, &volume, sizeof volume);
+	memcpy(s + 2, &folder, sizeof folder);
+	s[6] = (uint8_t)strlen(ref);
+	memcpy(s + 7, ref, s[6]);
 	memcpy(p + 72, "TEXT", 4);
 	return 0;
 }
