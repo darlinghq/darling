@@ -142,24 +142,6 @@ struct RemoteConfigurationAPITest {
 		check(cancelledResult, "fetchSingleConfiguration respects Task cancellation without invoking networkActivity")
 
 		// 6. Unknown ObjC instance, class, and initializer selector forwarding safety across all 8 classes
-		let unknownInstSel = NSSelectorFromString("rc_unimplementedInstanceSelector")
-		let unknownClassSel = NSSelectorFromString("rc_unimplementedClassSelector")
-		let instances: [NSObject] = [
-			defaultPolicy, endpoint, reqInfo, device, overrides, settings, actNil, manager
-		]
-		for inst in instances {
-			let instRes: Unmanaged<AnyObject>? = inst.perform(unknownInstSel)
-			check(instRes == nil, "Unknown instance selector on \(type(of: inst)) forwards to nil")
-			let clsObj: AnyObject = type(of: inst)
-			let clsRes: Unmanaged<AnyObject>? = clsObj.perform(unknownClassSel)
-			check(clsRes == nil, "Unknown class selector on \(type(of: inst)) forwards to nil")
-		}
-		let allocU: Unmanaged<AnyObject>? = (RCConfigurationSettings.self as AnyObject).perform(NSSelectorFromString("alloc"))
-		let initU: Unmanaged<AnyObject>? = allocU?.takeUnretainedValue().perform(NSSelectorFromString("initWithUnknownPrivateKey:"), with: "v1")
-		let initObj = initU?.takeRetainedValue() as? RCConfigurationSettings
-		check(initObj != nil && initObj!.requestInfos.isEmpty, "Unknown init... selector returns initialized object")
-
-		// 7. Verify all 11 exported symbols via dlsym
 		let handle = dlopen(nil, RTLD_NOW)
 		check(handle != nil, "dlopen(nil) succeeded")
 		defer {
@@ -167,6 +149,28 @@ struct RemoteConfigurationAPITest {
 				dlclose(h)
 			}
 		}
+		if let msgSendPtr = dlsym(handle, "objc_msgSend") {
+			typealias ZeroArgMsgSend = @convention(c) (AnyObject, Selector) -> UnsafeRawPointer?
+			let sendZeroArg = unsafeBitCast(msgSendPtr, to: ZeroArgMsgSend.self)
+			let unknownInstSel = NSSelectorFromString("rc_unimplementedInstanceSelector")
+			let unknownClassSel = NSSelectorFromString("rc_unimplementedClassSelector")
+			let instances: [NSObject] = [
+				defaultPolicy, endpoint, reqInfo, device, overrides, settings, actNil, manager
+			]
+			for inst in instances {
+				check(sendZeroArg(inst, unknownInstSel) == nil, "Unknown instance selector on \(type(of: inst)) forwards to nil")
+				let clsObj: AnyObject = type(of: inst)
+				check(sendZeroArg(clsObj, unknownClassSel) == nil, "Unknown class selector on \(type(of: inst)) forwards to nil")
+			}
+		} else {
+			check(false, "dlsym(objc_msgSend) succeeded")
+		}
+		let allocU: Unmanaged<AnyObject>? = (RCConfigurationSettings.self as AnyObject).perform(NSSelectorFromString("alloc"))
+		let initU: Unmanaged<AnyObject>? = allocU?.takeUnretainedValue().perform(NSSelectorFromString("initWithUnknownPrivateKey:"), with: "v1")
+		let initObj = initU?.takeRetainedValue() as? RCConfigurationSettings
+		check(initObj != nil && initObj!.requestInfos.isEmpty, "Unknown init... selector returns initialized object")
+
+		// 7. Verify all 11 exported symbols via dlsym
 		let requiredSymbols = [
 			"OBJC_CLASS_$_RCCachePolicy",
 			"OBJC_CLASS_$_RCConfigurationManager",
