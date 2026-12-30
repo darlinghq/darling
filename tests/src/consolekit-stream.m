@@ -20,6 +20,7 @@
 
 @interface CSKStreamViewController : NSViewController
 @property (copy) NSString *messagesColumnLayoutAutosaveName;
+@property (copy) NSString *activitiesColumnLayoutAutosaveName;
 @property (weak) id delegate;
 @property BOOL wantsNowMode;
 @property BOOL showsActivities;
@@ -132,6 +133,44 @@ int main(void)
 			[controller pauseStreaming];
 			CHECK(table.numberOfRows == 4 && controller.loadError == nil,
 				"pauseStreaming keeps loaded rows intact");
+		}
+#endif
+		SEL actSaveSel = @selector(activitiesColumnLayoutAutosaveName);
+		SEL setActSaveSel = @selector(setActivitiesColumnLayoutAutosaveName:);
+		CHECK([controller respondsToSelector:actSaveSel], "CSKStreamViewController responds to activitiesColumnLayoutAutosaveName");
+		CHECK([controller respondsToSelector:setActSaveSel], "CSKStreamViewController responds to setActivitiesColumnLayoutAutosaveName:");
+		CHECK(![NSObject instancesRespondToSelector:actSaveSel], "NSObject does not implement activitiesColumnLayoutAutosaveName");
+		CHECK(![NSObject instancesRespondToSelector:setActSaveSel], "NSObject does not implement setActivitiesColumnLayoutAutosaveName:");
+		Method actSaveMethod = class_getInstanceMethod([CSKStreamViewController class], actSaveSel);
+		Method setActSaveMethod = class_getInstanceMethod([CSKStreamViewController class], setActSaveSel);
+		CHECK(actSaveMethod != NULL, "CSKStreamViewController implements -activitiesColumnLayoutAutosaveName");
+		CHECK(setActSaveMethod != NULL, "CSKStreamViewController implements -setActivitiesColumnLayoutAutosaveName:");
+		if (actSaveMethod != NULL) {
+			Dl_info actInfo = {0};
+			int actImpOk = dladdr((const void *)method_getImplementation(actSaveMethod), &actInfo) != 0;
+			CHECK(actImpOk && actInfo.dli_fname != NULL && strstr(actInfo.dli_fname, "ConsoleKit.framework") != NULL,
+				"CSKStreamViewController -activitiesColumnLayoutAutosaveName resides in ConsoleKit.framework");
+		}
+		if (setActSaveMethod != NULL) {
+			Dl_info setActInfo = {0};
+			int setActImpOk = dladdr((const void *)method_getImplementation(setActSaveMethod), &setActInfo) != 0;
+			CHECK(setActImpOk && setActInfo.dli_fname != NULL && strstr(setActInfo.dli_fname, "ConsoleKit.framework") != NULL,
+				"CSKStreamViewController -setActivitiesColumnLayoutAutosaveName: resides in ConsoleKit.framework");
+		}
+#ifdef DARLING
+		// Unmeasured on macOS: default value, copy semantics, nil reset, and per-instance storage.
+		if ([controller respondsToSelector:actSaveSel] && [controller respondsToSelector:setActSaveSel]) {
+			CHECK(controller.activitiesColumnLayoutAutosaveName == nil, "activitiesColumnLayoutAutosaveName defaults to nil");
+			NSMutableString *mutName = [NSMutableString stringWithString:@"Console-Device-Activities"];
+			controller.activitiesColumnLayoutAutosaveName = mutName;
+			[mutName appendString:@"-mutated"];
+			CHECK([controller.activitiesColumnLayoutAutosaveName isEqualToString:@"Console-Device-Activities"],
+				"activitiesColumnLayoutAutosaveName copies assigned string");
+			CHECK(small.activitiesColumnLayoutAutosaveName == nil,
+				"activitiesColumnLayoutAutosaveName is per-instance");
+			controller.activitiesColumnLayoutAutosaveName = nil;
+			CHECK(controller.activitiesColumnLayoutAutosaveName == nil,
+				"activitiesColumnLayoutAutosaveName accepts nil");
 		}
 #endif
 

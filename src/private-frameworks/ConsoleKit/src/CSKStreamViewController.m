@@ -5,6 +5,9 @@
 @property (readonly, strong) id<CSKStreamSource> streamSource;
 @property (readonly) NSUInteger capacity;
 @property (copy) NSString *messagesColumnLayoutAutosaveName;
+// GUESS: private autosave-name property inferred from runtime lookup; storage
+// behavior is unmeasured on macOS.
+@property (copy) NSString *activitiesColumnLayoutAutosaveName;
 @property (weak) id delegate;
 @property BOOL wantsNowMode;
 @property BOOL showsActivities;
