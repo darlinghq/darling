@@ -1427,6 +1427,7 @@ darling_guest_test(audiounit_callback_buffer ARCHS x86_64 i386 arm64 LIBRARIES A
 
 # libsqlite3
 darling_guest_test(sqlite_wal_synchronous LIBRARIES sqlite3)
+darling_guest_test(sqlite_modules LIBRARIES sqlite3)
 
 # AddressBookCore re-exports AddressBook
 if (TARGET AddressBookCore AND DARLING_ARCHS_64BIT)
