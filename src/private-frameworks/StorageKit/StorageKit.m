@@ -76,6 +76,8 @@ static char kSKManagerVisibleRolesKey;
 @property(copy) NSSet<NSString *> *visibleRoles;
 + (instancetype)sharedManager;
 + (NSSet<NSString *> *)defaultVisibleRoles;
+- (void)addListener:(id)listener;
+- (void)removeListener:(id)listener;
 - (SKDisk *)diskForPath:(NSString *)path;
 @end
 
@@ -135,6 +137,18 @@ static char kSKManagerVisibleRolesKey;
 {
     objc_setAssociatedObject(self, &kSKManagerVisibleRolesKey, roles,
                              OBJC_ASSOCIATION_COPY);
+}
+
+// GUESS: private listener registration inferred from runtime lookup; no-op
+// because SKManager does not track live disk changes yet.
+- (void)addListener:(id)listener
+{
+    (void)listener;
+}
+
+- (void)removeListener:(id)listener
+{
+    (void)listener;
 }
 
 - (SKDisk *)diskForPath:(NSString *)path

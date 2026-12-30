@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Clean-room regression test for StorageKit class hierarchy, SKManager.allDisks
-// ivar export/encoding, SKManager visibleRoles, SKMountParams NSCopying,
+// ivar export/encoding, SKManager visibleRoles/listeners, SKMountParams NSCopying,
 // and exported string constants.
 // CFLAGS: -framework Foundation -fno-objc-arc -DDARLING=1
 #import <Foundation/Foundation.h>
@@ -11,6 +11,21 @@
 
 static int g_failures = 0;
 #define CHECK(cond) do { if (!(cond)) { fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #cond); g_failures++; } } while (0)
+
+#ifdef DARLING
+static int g_listener_deallocs = 0;
+
+@interface SKTestListener : NSObject
+@end
+
+@implementation SKTestListener
+- (void)dealloc
+{
+	g_listener_deallocs++;
+	[super dealloc];
+}
+@end
+#endif
 
 static void check_class(void *handle, const char *name, const char *super_name)
 {
@@ -91,7 +106,7 @@ int main(void)
 		[inst release];
 
 #ifdef DARLING
-		// Unmeasured on macOS: defaultVisibleRoles and visibleRoles behavior.
+		// Unmeasured on macOS: defaultVisibleRoles, visibleRoles, and listener registration.
 		SEL rolesSel = sel_registerName("defaultVisibleRoles");
 		CHECK([mgr respondsToSelector:rolesSel]);
 		Method rolesMethod = class_getClassMethod(mgr, rolesSel);
@@ -189,6 +204,49 @@ int main(void)
 		}
 		[mgrInst2 release];
 		[mgrInst release];
+
+		SEL addLisSel = sel_registerName("addListener:");
+		SEL remLisSel = sel_registerName("removeListener:");
+		CHECK([mgr instancesRespondToSelector:addLisSel]);
+		CHECK([mgr instancesRespondToSelector:remLisSel]);
+		CHECK(baseMgr != Nil && ![baseMgr instancesRespondToSelector:addLisSel]);
+		CHECK(baseMgr != Nil && ![baseMgr instancesRespondToSelector:remLisSel]);
+		Method addLisM = class_getInstanceMethod(mgr, addLisSel);
+		Method remLisM = class_getInstanceMethod(mgr, remLisSel);
+		CHECK(addLisM != NULL && remLisM != NULL);
+		if (addLisM != NULL && remLisM != NULL) {
+			char aRet[16] = {0}, rRet[16] = {0}, aArg[16] = {0}, rArg[16] = {0};
+			method_getReturnType(addLisM, aRet, sizeof(aRet));
+			method_getReturnType(remLisM, rRet, sizeof(rRet));
+			method_getArgumentType(addLisM, 2, aArg, sizeof(aArg));
+			method_getArgumentType(remLisM, 2, rArg, sizeof(rArg));
+			CHECK(aRet[0] == 'v' && method_getNumberOfArguments(addLisM) == 3 && aArg[0] == '@');
+			CHECK(rRet[0] == 'v' && method_getNumberOfArguments(remLisM) == 3 && rArg[0] == '@');
+			Dl_info aInfo = {0}, rInfo = {0};
+			int aOk = dladdr((const void *)method_getImplementation(addLisM), &aInfo) != 0;
+			int rOk = dladdr((const void *)method_getImplementation(remLisM), &rInfo) != 0;
+			CHECK(aOk && aInfo.dli_fname != NULL && strstr(aInfo.dli_fname, "StorageKit.framework") != NULL);
+			CHECK(rOk && rInfo.dli_fname != NULL && strstr(rInfo.dli_fname, "StorageKit.framework") != NULL);
+		}
+		id lisMgr = [[mgr alloc] init];
+		CHECK(lisMgr != nil);
+		if (lisMgr != nil && [lisMgr respondsToSelector:addLisSel] && [lisMgr respondsToSelector:remLisSel]) {
+			NSObject *unregistered = [[NSObject alloc] init];
+			[lisMgr performSelector:remLisSel withObject:unregistered];
+			g_listener_deallocs = 0;
+			NSAutoreleasePool *inner = [[NSAutoreleasePool alloc] init];
+			SKTestListener *listener = [[SKTestListener alloc] init];
+			[lisMgr performSelector:addLisSel withObject:listener];
+			[lisMgr performSelector:addLisSel withObject:listener];
+			[listener release];
+			[inner release];
+			CHECK(g_listener_deallocs == 1);
+			[lisMgr performSelector:addLisSel withObject:nil];
+			[lisMgr performSelector:remLisSel withObject:unregistered];
+			[lisMgr performSelector:remLisSel withObject:nil];
+			[unregistered release];
+		}
+		[lisMgr release];
 #endif
 	}
 
