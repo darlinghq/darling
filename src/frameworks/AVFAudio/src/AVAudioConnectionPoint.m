@@ -1,7 +1,7 @@
 /*
  This file is part of Darling.
 
- Copyright (C) 2025 Darling Developers
+ Copyright (C) 2025-2026 Darling Developers
 
  Darling is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by
@@ -18,21 +18,22 @@
 */
 
 #import <AVFAudio/AVAudioConnectionPoint.h>
-#import "AVFAudioStub.h"
 
-@implementation AVAudioConnectionPoint
-
-// Not implemented: left to the forwarding below, like the rest of the class.
-@dynamic node, bus;
-
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
-{
-    return AVAudioStubSignature(aSelector);
+@implementation AVAudioConnectionPoint {
+    AVAudioNode *_node;
+    AVAudioNodeBus _bus;
 }
 
-- (void)forwardInvocation:(NSInvocation *)anInvocation
+@synthesize node = _node;
+@synthesize bus = _bus;
+
+- (instancetype)initWithNode:(AVAudioNode *)node bus:(AVAudioNodeBus)bus
 {
-    NSLog(@"Stub called: %@ in %@", NSStringFromSelector([anInvocation selector]), [self class]);
+    if (!(self = [super init]))
+        return nil;
+    _node = node;
+    _bus = bus;
+    return self;
 }
 
 @end

@@ -1,7 +1,7 @@
 /*
  This file is part of Darling.
 
- Copyright (C) 2025 Darling Developers
+ Copyright (C) 2025-2026 Darling Developers
 
  Darling is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by
@@ -20,7 +20,17 @@
 #import <AVFAudio/AVAudioUnitEffect.h>
 #import "AVFAudioStub.h"
 
-@implementation AVAudioUnitEffect
+@implementation AVAudioUnitEffect {
+    BOOL _bypass;
+}
+
+@synthesize bypass = _bypass;
+
+- (instancetype)initWithAudioComponentDescription:(AudioComponentDescription)audioComponentDescription
+{
+    (void)audioComponentDescription;
+    return [super init];
+}
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
