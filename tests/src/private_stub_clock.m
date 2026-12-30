@@ -7,9 +7,11 @@
 
 #import <Foundation/Foundation.h>
 #include <dlfcn.h>
+#include <objc/message.h>
 #include <objc/runtime.h>
 #include <math.h>
 #include <stdio.h>
+#include <string.h>
 
 #ifndef ROOT
 #define ROOT ""
@@ -145,6 +147,42 @@ static void testViews(void)
 	expect(place.latitude == 1.5 && place.longitude == 200, "coordinate");
 }
 
+// Not yet measured on macOS 26.7.3 (see NetAppsUtilitiesUI/PROVENANCE.md).
+static void testNetAppsUtilitiesUI(void)
+{
+	Class uiView = objc_getClass("UIView");
+	Class uiLabel = objc_getClass("UILabel");
+	SEL sel = @selector(_naui_beginDebuggingAutolayout);
+	expect(uiView != Nil, "UIView class loaded");
+	expect(uiView != Nil && [uiView respondsToSelector:sel], "UIView responds to _naui_beginDebuggingAutolayout");
+	expect(uiLabel != Nil && [uiLabel respondsToSelector:sel], "UILabel inherits _naui_beginDebuggingAutolayout");
+	Method cm = uiView != Nil ? class_getClassMethod(uiView, sel) : NULL;
+	expect(cm != NULL, "+[UIView _naui_beginDebuggingAutolayout] registered");
+	expect(cm != NULL && uiLabel != Nil && class_getClassMethod(uiLabel, sel) == cm,
+		"UILabel resolves same class method as UIView");
+	if (cm) {
+		char ret[8] = {0};
+		method_getReturnType(cm, ret, sizeof(ret));
+		BOOL retOK = strcmp(ret, @encode(void)) == 0;
+		BOOL argsOK = method_getNumberOfArguments(cm) == 2;
+		expect(retOK, "_naui_beginDebuggingAutolayout returns void");
+		expect(argsOK, "_naui_beginDebuggingAutolayout takes 0 explicit args");
+#ifdef DARLING
+		Dl_info impInfo = {0}, fwInfo = {0};
+		IMP imp = method_getImplementation(cm);
+		void *nauiSym = dlsym(handles[3], "OBJC_CLASS_$_NAUITextStyleDescriptor");
+		expect(nauiSym != NULL && dladdr((const void *)imp, &impInfo) != 0 && dladdr(nauiSym, &fwInfo) != 0
+			&& impInfo.dli_fbase == fwInfo.dli_fbase,
+			"_naui_beginDebuggingAutolayout IMP originates in NetAppsUtilitiesUI");
+#endif
+		if (retOK && argsOK) {
+			((void (*)(id, SEL))objc_msgSend)(uiView, sel);
+			if (uiLabel != Nil)
+				((void (*)(id, SEL))objc_msgSend)(uiLabel, sel);
+		}
+	}
+}
+
 int main(void)
 {
 	@autoreleasepool {
@@ -159,8 +197,11 @@ int main(void)
 			testNames(i);
 		}
 		// The functions are only called if all names are there.
-		if (!failures) testTimer();
-		if (!failures) testViews();
+		if (!failures) {
+			testTimer();
+			testViews();
+			testNetAppsUtilitiesUI();
+		}
 	}
 	puts(failures ? "FAILED" : "PASS");
 	return failures != 0;
