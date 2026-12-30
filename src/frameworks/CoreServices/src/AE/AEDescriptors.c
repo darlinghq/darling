@@ -457,33 +457,97 @@ static OSErr coerceBookmarkToFileURL(const void* data, Size size, AEDesc* result
 	return err;
 }
 
-#ifndef __LP64__
-// File specifications coerce to file references and back, as long as the file exists (the 32-bit File Manager's
-// FSSpec and the FSRef are two forms of the same file name)
-static OSErr coerceFileSpec(DescType fromType, const void* data, Size size, DescType toType, AEDesc* result)
+// The descriptor types that name a file: typeFileURL, typeFSRef, typeAlias and, in the 32-bit File Manager, typeFSS
+static Boolean isFileType(DescType type)
 {
-	if (fromType == typeFSS && toType == typeFSRef && size == sizeof(FSSpec)) {
-		FSRef ref;
-		if (FSpMakeFSRef((const FSSpec*) data, &ref) != noErr)
+#ifndef __LP64__
+	if (type == typeFSS)
+		return true;
+#endif
+	return type == typeFileURL || type == typeFSRef || type == typeAlias;
+}
+
+static OSErr fileRefFromData(DescType type, const void* data, Size size, FSRef* ref)
+{
+	if (type == typeFSRef) {
+		if (size != sizeof(FSRef))
 			return errAECoercionFail;
-		return AECreateDesc(typeFSRef, &ref, sizeof(ref), result);
+		memcpy(ref, data, sizeof(FSRef));
+		return noErr;
 	}
-	if (fromType == typeFSRef && toType == typeFSS && size == sizeof(FSRef)) {
+#ifndef __LP64__
+	if (type == typeFSS)
+		return size == sizeof(FSSpec) && FSpMakeFSRef((const FSSpec*) data, ref) == noErr ? noErr : errAECoercionFail;
+#endif
+	if (type == typeAlias) {
+		AliasHandle alias = NULL;
+		Boolean changed;
+		OSErr err = errAECoercionFail;
+		if (size > 0 && PtrToHand(data, (Handle*) &alias, size) == noErr) {
+			if (FSResolveAlias(NULL, alias, ref, &changed) == noErr)
+				err = noErr;
+			DisposeHandle((Handle) alias);
+		}
+		return err;
+	}
+
+	CFURLRef url = CFURLCreateWithBytes(kCFAllocatorDefault, data, size, kCFStringEncodingUTF8, NULL);
+	if (url == NULL)
+		return errAECoercionFail;
+	Boolean found = CFURLGetFSRef(url, ref);
+	CFRelease(url);
+	return found ? noErr : errAECoercionFail;
+}
+
+// The forms name the same file, so one coerces to another by way of an FSRef, as long as the file exists
+static OSErr coerceFile(DescType fromType, const void* data, Size size, DescType toType, AEDesc* result)
+{
+	FSRef ref;
+	OSErr err = fileRefFromData(fromType, data, size, &ref);
+	if (err != noErr)
+		return err;
+
+	if (toType == typeFSRef)
+		return AECreateDesc(typeFSRef, &ref, sizeof(ref), result);
+#ifndef __LP64__
+	if (toType == typeFSS) {
 		FSSpec spec;
-		if (FSGetCatalogInfo((const FSRef*) data, kFSCatInfoNone, NULL, NULL, &spec, NULL) != noErr)
+		if (FSGetCatalogInfo(&ref, kFSCatInfoNone, NULL, NULL, &spec, NULL) != noErr)
 			return errAECoercionFail;
 		return AECreateDesc(typeFSS, &spec, sizeof(spec), result);
 	}
-	return errAECoercionFail;
-}
 #endif
+	if (toType == typeAlias) {
+		AliasHandle alias = NULL;
+		if (FSNewAlias(NULL, &ref, &alias) != noErr)
+			return errAECoercionFail;
+		HLock((Handle) alias);
+		err = AECreateDesc(typeAlias, *alias, GetHandleSize((Handle) alias), result);
+		DisposeHandle((Handle) alias);
+		return err;
+	}
+
+	CFURLRef url = CFURLCreateFromFSRef(kCFAllocatorDefault, &ref);
+	if (url == NULL)
+		return errAECoercionFail;
+	CFStringRef string = CFURLGetString(url);
+	CFIndex length = CFStringGetMaximumSizeForEncoding(CFStringGetLength(string), kCFStringEncodingUTF8) + 1;
+	char* utf8 = malloc(length);
+	if (utf8 == NULL)
+		err = memFullErr;
+	else if (CFStringGetCString(string, utf8, length, kCFStringEncodingUTF8))
+		err = AECreateDesc(typeFileURL, utf8, strlen(utf8), result);
+	else
+		err = errAECoercionFail;
+	free(utf8);
+	CFRelease(url);
+	return err;
+}
 
 static OSErr coerceData(DescType fromType, const void* data, Size size, DescType toType, AEDesc* result)
 {
-#ifndef __LP64__
-	if ((fromType == typeFSS && toType == typeFSRef) || (fromType == typeFSRef && toType == typeFSS))
-		return coerceFileSpec(fromType, data, size, toType, result);
-#endif
+	if (fromType != toType && isFileType(fromType) && isFileType(toType))
+		return coerceFile(fromType, data, size, toType, result);
 	if (fromType == typeBookmarkData && toType == typeFileURL)
 		return coerceBookmarkToFileURL(data, size, result);
 

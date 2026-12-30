@@ -281,6 +281,43 @@ static void test_quirk_one_item_list_coerces_to_its_item(void)
 	AEDisposeDesc(&list);
 }
 
+// The descriptors that name a file coerce into each other: a program asks for the items of an "open documents" event,
+// which are file URLs, as typeFSRef, typeAlias or typeFSS
+static void test_file_coercions(void)
+{
+	const char url[] = "file:///usr/bin/open";
+	FSRef ref, back;
+	AEDesc desc, out, again;
+	DescType forms[] = { typeFSRef, typeAlias,
+#ifndef __LP64__
+		typeFSS,
+#endif
+	};
+
+	CHECK(FSPathMakeRef((const UInt8*) "/usr/bin/open", &ref, NULL) == noErr);
+	CHECK_ERR(AECreateDesc(typeFileURL, url, strlen(url), &desc), noErr);
+	for (unsigned i = 0; i < sizeof(forms) / sizeof(forms[0]); i++) {
+		CHECK_ERR(AECoerceDesc(&desc, forms[i], &out), noErr);
+		CHECK(out.descriptorType == forms[i]);
+		CHECK_ERR(AECoerceDesc(&out, typeFSRef, &again), noErr);
+		CHECK(AEGetDescData(&again, &back, sizeof(back)) == noErr && FSCompareFSRefs(&ref, &back) == noErr);
+		AEDisposeDesc(&again);
+		CHECK_ERR(AECoerceDesc(&out, typeFileURL, &again), noErr);
+		char path[256] = { 0 };
+		CHECK(AEGetDescData(&again, path, sizeof(path) - 1) == noErr);
+		CHECK(strstr(path, "/usr/bin/open") != NULL);
+		AEDisposeDesc(&again);
+		AEDisposeDesc(&out);
+	}
+	AEDisposeDesc(&desc);
+
+	// a file that is not there has no file reference
+	const char missing[] = "file:///no/such/file";
+	CHECK_ERR(AECreateDesc(typeFileURL, missing, strlen(missing), &desc), noErr);
+	CHECK_ERR(AECoerceDesc(&desc, typeFSRef, &out), errAECoercionFail);
+	AEDisposeDesc(&desc);
+}
+
 static void test_print(void)
 {
 	AEDesc desc;
@@ -299,6 +336,7 @@ int main(void)
 	test_list_and_index_rules();
 	test_record_and_event();
 	test_quirk_one_item_list_coerces_to_its_item();
+	test_file_coercions();
 	test_print();
 	if (g_failures == 0)
 		printf("PASS\n");
