@@ -404,6 +404,8 @@ bool AudioComponentManager::canOpen(AudioComponent component)
 
 OSStatus AudioComponentManager::dispose(AudioComponentInstance instance)
 {
+	// The same order as instantiate(), which holds both: the other one deadlocks two threads that do each.
+	std::unique_lock<std::recursive_mutex> l(m_componentsMutex);
 	std::unique_lock<std::recursive_mutex> l2(m_componentInstancesMutex);
 	auto it = m_componentInstances.find(instance);
 	if (it == m_componentInstances.end())
@@ -412,7 +414,6 @@ OSStatus AudioComponentManager::dispose(AudioComponentInstance instance)
 	ComponentInstanceData& cid = it->second;
 	OSStatus status = cid.object->Close(cid.object);
 
-	std::unique_lock<std::recursive_mutex> l(m_componentsMutex);
 	auto itComp = m_components.find(cid.component);
 	if (itComp != m_components.end())
 	{
