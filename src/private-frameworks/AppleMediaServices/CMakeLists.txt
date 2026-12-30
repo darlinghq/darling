@@ -98,6 +98,37 @@ if(ENABLE_TESTS)
 			add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
 			set_tests_properties(${target} PROPERTIES TIMEOUT 60)
 		endforeach()
+
+		if (TARGET swiftObjectiveC AND TARGET swiftDarwin)
+			add_darling_swift_object(applemediaservices_campaign_attributor_test
+				SOURCES "${CMAKE_SOURCE_DIR}/tests/src/applemediaservices_campaign_attributor.swift"
+				MODULES Foundation ObjectiveC Darwin
+				SUBDIR_MODULES AppleMediaServices/AppleMediaServices
+				FLAGS -Xcc "-fmodule-map-file=${CMAKE_CURRENT_SOURCE_DIR}/swift/shims/module.modulemap"
+					-Xcc "-fmodule-map-file=${DARLING_SWIFT_SOURCE_DIR}/overlays/shims/overlay-shims.modulemap"
+					-Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols)
+			set(previous)
+			foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+				set(target applemediaservices_campaign_attributor_${arch})
+				add_darling_executable(${target} ARCHS ${arch} SOURCES ${applemediaservices_campaign_attributor_test_OBJECT})
+				set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C)
+				if (previous)
+					add_dependencies(${target} ${previous})
+				endif()
+				set(previous ${target})
+				set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
+					" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${DARLING_SWIFT_SOURCE_DIR}\"")
+				target_link_libraries(${target} system objc Foundation AppleMediaServices
+					"${DARLING_SWIFT_SOURCE_DIR}/libswiftCore.dylib"
+					"${DARLING_SWIFT_SOURCE_DIR}/libswift_Concurrency.dylib"
+					"$<TARGET_FILE:swiftFoundation>"
+					"$<TARGET_FILE:swiftObjectiveC>"
+					"$<TARGET_FILE:swiftDarwin>")
+				add_dependencies(${target} AppleMediaServices swiftFoundation swiftObjectiveC swiftDarwin)
+				add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+				set_tests_properties(${target} PROPERTIES TIMEOUT 60)
+			endforeach()
+		endif()
 	endif()
 	foreach (name IN ITEMS account_stores promise)
 		add_darling_executable(AppleMediaServices_${name}_test "${CMAKE_SOURCE_DIR}/tests/src/applemediaservices_${name}.m")
