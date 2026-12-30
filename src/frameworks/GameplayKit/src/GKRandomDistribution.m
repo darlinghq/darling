@@ -31,7 +31,7 @@
     if (self) {
         _source = [(source ?: [GKRandomSource sharedRandom]) retain];
         _lowestValue = lowestInclusive;
-        _highestValue = highestInclusive < lowestInclusive ? lowestInclusive : highestInclusive;
+        _highestValue = highestInclusive;
     }
     return self;
 }
@@ -55,23 +55,35 @@
 - (NSInteger)nextInt
 {
     NSUInteger count = self.numberOfPossibleOutcomes;
-    if (count <= 1) return _lowestValue;
+    // GUESS: a highest value below the lowest one gives the lowest one.
+    if (_highestValue <= _lowestValue) return _lowestValue;
     return _lowestValue + (NSInteger)[_source nextIntWithUpperBound:count];
 }
 
+// QUIRK: the bound is compared with the values, not with their number: the result comes uniformly from the
+// values that are below the bound, at least the lowest one, and a bound below a positive lowest value raises
+// NSInvalidArgumentException. A bound of 0 does not limit. With a negative lowest value the result starts at
+// 0, and a negative highest value counts as 0. The source is asked, not the distribution.
+// Evidence: black-box observation on macOS 26.7.3 (tier 2). Test: gameplaykit_distribution.
 - (NSUInteger)nextIntWithUpperBound:(NSUInteger)upperBound
 {
-    if (upperBound == 0) return 0;
-    NSInteger v = [self nextInt];
-    if (v < 0) v = 0;
-    return ((NSUInteger)v) % upperBound;
+    if (_lowestValue > 0 && upperBound < (NSUInteger)_lowestValue) {
+        [NSException raise:NSInvalidArgumentException format:@"upper bound provided is less than lowestInclusive"];
+    }
+    NSInteger top = MAX(_highestValue, 0);
+    if (upperBound != 0 && upperBound - 1 < (NSUInteger)top) {
+        top = (NSInteger)(upperBound - 1);
+    }
+    NSInteger count = MAX(top - _lowestValue + 1, 1);
+    return (NSUInteger)MAX(_lowestValue, 0) + [_source nextIntWithUpperBound:(NSUInteger)count];
 }
 
+// QUIRK: the value over the highest one, so it starts above 0 when the lowest value is positive, and is
+// infinite or not a number when the highest value is 0.
+// Evidence: black-box observation on macOS 26.7.3 (tier 2). Test: gameplaykit_distribution.
 - (float)nextUniform
 {
-    NSUInteger count = self.numberOfPossibleOutcomes;
-    if (count <= 1) return 0.0f;
-    return (float)([self nextInt] - _lowestValue) / (float)count;
+    return (float)[self nextInt] / (float)_highestValue;
 }
 
 - (BOOL)nextBool
@@ -119,7 +131,7 @@
 - (instancetype)initWithRandomSource:(id<GKRandom>)source mean:(float)mean deviation:(float)deviation
 {
     NSInteger lo = (NSInteger)floorf(mean - 3.0f * deviation);
-    NSInteger hi = (NSInteger)ceilf(mean + 3.0f * deviation);
+    NSInteger hi = (NSInteger)floorf(mean + 3.0f * deviation);
     self = [super initWithRandomSource:source lowestValue:lo highestValue:hi];
     if (self) {
         _mean = mean;

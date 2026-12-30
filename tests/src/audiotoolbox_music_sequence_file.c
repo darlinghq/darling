@@ -2,7 +2,9 @@
 //
 // MusicSequenceFileLoadData and MusicSequenceFileLoad (MusicPlayer.h) on small Standard MIDI Files made
 // from the "Standard MIDI Files 1.0" specification: the tempo map of a format 1 file, the time resolution,
-// and files that are refused and leave the sequence as it was. Writing a file is not implemented and must
+// and files that are refused and leave the sequence as it was. The result codes and the handling of overlapping
+// and unended notes, of kMusicSequenceLoadSMF_ChannelsToTracks and of the meta events are what macOS 26.7.3
+// does with the same bytes. Writing a file is not implemented and must
 // not touch an existing one.
 #include <AudioToolbox/AudioToolbox.h>
 #include <stdio.h>
@@ -37,6 +39,62 @@ static UInt32 trackCount(MusicSequence sequence)
 	return count;
 }
 
+// One track: a time signature, two overlapping notes of one key on channel 1, then a note on channel 0 that
+// never ends.
+static const UInt8 kNotes[] = {
+	'M','T','h','d', 0,0,0,6, 0,0, 0,1, 0,96,
+	'M','T','r','k', 0,0,0,32, 0x00,0xFF,0x58,0x04,4,2,24,8, 0x00,0x91,60,100, 0x60,0x91,60,50,
+	0x60,0x81,60,11, 0x60,0x81,60,22, 0x00,0x90,62,90, 0x00,0xFF,0x2F,0x00
+};
+
+// The note at the iterator, which then moves on.
+static MIDINoteMessage nextNote(MusicEventIterator iterator, MusicTimeStamp* time)
+{
+	MIDINoteMessage note = { 0 };
+	MusicEventType type = 0;
+	const void* event = NULL;
+	UInt32 size = 0;
+	CHECK(MusicEventIteratorGetEventInfo(iterator, time, &type, &event, &size) == noErr);
+	CHECK(type == kMusicEventType_MIDINoteMessage);
+	if (type == kMusicEventType_MIDINoteMessage)
+		note = *(const MIDINoteMessage*) event;
+	MusicEventIteratorNextEvent(iterator);
+	return note;
+}
+
+static void testNotes(void)
+{
+	MusicSequence sequence = NULL;
+	CHECK(NewMusicSequence(&sequence) == noErr);
+	CFDataRef data = CFDataCreate(NULL, kNotes, sizeof(kNotes));
+	CHECK(MusicSequenceFileLoadData(sequence, data, kMusicSequenceFile_MIDIType, 0) == noErr);
+	MusicTrack track = NULL;
+	CHECK(MusicSequenceGetIndTrack(sequence, 0, &track) == noErr);
+	MusicEventIterator iterator = NULL;
+	CHECK(NewMusicEventIterator(track, &iterator) == noErr);
+	MusicTimeStamp time = -1;
+	// The note that started last ends first.
+	MIDINoteMessage note = nextNote(iterator, &time);
+	CHECK(time == 0 && note.velocity == 100 && note.releaseVelocity == 22 && note.duration == 3.0f);
+	note = nextNote(iterator, &time);
+	CHECK(time == 1 && note.velocity == 50 && note.releaseVelocity == 11 && note.duration == 1.0f);
+	note = nextNote(iterator, &time);
+	CHECK(time == 3 && note.note == 62 && note.releaseVelocity == 0 && note.duration == 0.0f);
+	DisposeMusicEventIterator(iterator);
+	DisposeMusicSequence(sequence);
+
+	CHECK(NewMusicSequence(&sequence) == noErr);
+	CHECK(MusicSequenceFileLoadData(sequence, data, kMusicSequenceFile_MIDIType,
+		kMusicSequenceLoadSMF_ChannelsToTracks) == noErr);
+	CHECK(trackCount(sequence) == 2);
+	CHECK(MusicSequenceGetIndTrack(sequence, 0, &track) == noErr);
+	CHECK(NewMusicEventIterator(track, &iterator) == noErr);
+	CHECK(nextNote(iterator, &time).channel == 0);
+	DisposeMusicEventIterator(iterator);
+	DisposeMusicSequence(sequence);
+	CFRelease(data);
+}
+
 int main(void)
 {
 	MusicSequence sequence = NULL;
@@ -67,12 +125,18 @@ int main(void)
 	DisposeMusicEventIterator(iterator);
 
 	// Cut off, with a chunk length past the end (negative as a 32-bit signed number), and with a SMPTE
-	// division: refused, and nothing is added.
-	CHECK(load(sequence, kFile, sizeof(kFile) - 1) != noErr);
+	// division: refused, and nothing is added. (macOS loads the SMPTE one, with times that are not copied.)
+	CHECK(load(sequence, kFile, sizeof(kFile) - 1) == kAudioUnitErr_InvalidFile);
 	UInt8 bad[sizeof(kFile)];
 	memcpy(bad, kFile, sizeof(kFile));
 	memset(bad + 18, 0xFF, 4);
-	CHECK(load(sequence, bad, sizeof(bad)) != noErr);
+	CHECK(load(sequence, bad, sizeof(bad)) == kAudioUnitErr_InvalidFile);
+	memcpy(bad, kFile, sizeof(kFile));
+	bad[0] = 'X';
+	CHECK(load(sequence, bad, sizeof(bad)) == kAudioUnitErr_UnknownFileType);
+	memcpy(bad, kFile, sizeof(kFile));
+	bad[9] = 2;
+	CHECK(load(sequence, bad, sizeof(bad)) == kAudioUnitErr_UnknownFileType);
 	memcpy(bad, kFile, sizeof(kFile));
 	bad[12] = 0xE7;
 	bad[13] = 40;
@@ -80,7 +144,7 @@ int main(void)
 	CHECK(trackCount(sequence) == 1);
 
 	CFURLRef directory = CFURLCreateFromFileSystemRepresentation(NULL, (const UInt8*) "/tmp", 4, true);
-	CHECK(MusicSequenceFileLoad(sequence, directory, kMusicSequenceFile_MIDIType, 0) != noErr);
+	CHECK(MusicSequenceFileLoad(sequence, directory, kMusicSequenceFile_MIDIType, 0) == -1);
 	CFRelease(directory);
 
 	char path[] = "/tmp/music_sequence_file.XXXXXX";
@@ -96,6 +160,7 @@ int main(void)
 	unlink(path);
 
 	CHECK(DisposeMusicSequence(sequence) == noErr);
+	testNotes();
 	if (g_failures == 0)
 		printf("PASS\n");
 	return g_failures != 0;

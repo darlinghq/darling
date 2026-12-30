@@ -185,11 +185,16 @@ OSStatus MusicTrackGetSequence(MusicTrack inTrack, MusicSequence* outSequence)
 // Reading a Standard MIDI File (the "Standard MIDI Files 1.0" specification of the MIDI Association).
 //
 // A file is parsed whole before the sequence is touched, so a file that is rejected leaves the sequence as
-// it was. What is not supported (SMPTE time divisions, format 2, system exclusive messages split over
-// several events, kMusicSequenceLoadSMF_ChannelsToTracks) is kAudio_UnimplementedError.
+// it was (macOS 26.7.3 keeps the tracks it had read). The result codes and what becomes of files that are not
+// well formed are those observed there (black box): kAudioUnitErr_UnknownFileType for another magic, a header
+// shorter than 6 bytes, format 2 and above and a header without tracks, kAudioUnitErr_InvalidFile for a file
+// that is cut short, lacks an End of Track or has an undefined status, and -1 for a path that cannot be read.
 //
-// GUESS: the result codes for a file that is not well formed (kAudioFileInvalidFileError) and for the
-// unsupported cases.
+// What macOS does differently for broken or unusual files is not copied: it returns noErr for a tempo event of
+// the wrong length or of 0, and loads no events of a chunk that has an F7 escape event.
+//
+// SMPTE time divisions are kAudio_UnimplementedError here. macOS 26.7.3 returns noErr for them and gives the
+// events the negated number of seconds as their time, which is not copied.
 namespace
 {
 
@@ -233,14 +238,16 @@ MusicEvent structEvent(MusicTimeStamp time, MusicEventType type, const T& value)
 	return MusicEvent(time, type, &value, sizeof(value));
 }
 
-// The events of one MTrk chunk. tempoMapOnly says that the chunk may be the tempo map of the file, which
-// gets no track of its own when it has no channel or system exclusive messages.
-OSStatus parseTrack(const uint8_t* data, size_t len, bool tempoMapOnly, ParsedFile& file)
+// The events of one MTrk chunk. Tempo, time signature and SMPTE offset events go to the tempo track; a chunk
+// with nothing else gets no track of its own.
+OSStatus parseTrack(const uint8_t* data, size_t len, ParsedFile& file)
 {
-	struct Note { double start; uint8_t velocity; };
+	struct Note { double start; uint8_t velocity; size_t order; };
 	std::vector<Note> sounding[16][128];
-	std::vector<MusicEvent> events, metaEvents;
-	bool hasMessages = false, ended = false;
+	// The events with their place in the file; a note has that of its start.
+	std::vector<std::pair<size_t, MusicEvent>> events;
+	size_t order = 0;
+	bool ended = false, stopped = false, unfinishedSysEx = false;
 	uint64_t tick = 0;
 	double beat = 0;
 	uint8_t runningStatus = 0;
@@ -254,15 +261,13 @@ OSStatus parseTrack(const uint8_t* data, size_t len, bool tempoMapOnly, ParsedFi
 		msg.releaseVelocity = releaseVelocity;
 		msg.duration = static_cast<Float32>(beat - note.start);
 		MusicEvent event = structEvent(note.start, kMusicEventType_MIDINoteMessage, msg);
-		auto at = std::upper_bound(events.begin(), events.end(), note.start,
-			[](double time, const MusicEvent& e) { return time < e.time; });
-		events.insert(at, std::move(event));
+		events.emplace_back(note.order, std::move(event));
 	};
 
 	while (pos < len && !ended) {
 		uint32_t delta = 0;
 		if (!readVLQ(data, len, pos, delta) || pos >= len)
-			return kAudioFileInvalidFileError;
+			return kAudioUnitErr_InvalidFile;
 		tick += delta;
 		beat = double(tick) / file.timeResolution;
 
@@ -271,106 +276,128 @@ OSStatus parseTrack(const uint8_t* data, size_t len, bool tempoMapOnly, ParsedFi
 			pos++;
 			if (status < 0xF0u)
 				runningStatus = status;
-		} else {
-			// The specification ends running status at a meta or system exclusive event; it is kept here, as
-			// that only matters for a file that relies on it.
+		} else if (runningStatus) {
 			status = runningStatus;
+		} else {
+			// A data byte without running status, which meta and system exclusive events end: the rest of
+			// the chunk is dropped without an error.
+			stopped = true;
+			break;
 		}
+		if (status >= 0xF0u)
+			runningStatus = 0;
 
 		if (status == 0xFFu) {
 			if (pos >= len)
-				return kAudioFileInvalidFileError;
+				return kAudioUnitErr_InvalidFile;
 			const uint8_t metaType = data[pos++];
 			uint32_t metaLen = 0;
-			if (!readVLQ(data, len, pos, metaLen) || metaLen > len - pos)
-				return kAudioFileInvalidFileError;
+			// An End of Track event ends the chunk, even one cut off before its length.
 			if (metaType == 0x2Fu) {
 				ended = true;
-			} else if (metaType == 0x51u) {
+				break;
+			}
+			if (!readVLQ(data, len, pos, metaLen) || metaLen > len - pos)
+				return kAudioUnitErr_InvalidFile;
+			if (metaType == 0x51u) {
 				if (metaLen != 3)
-					return kAudioFileInvalidFileError;
+					return kAudioUnitErr_InvalidFile;
 				const uint32_t mpq = (uint32_t(data[pos]) << 16) | (uint32_t(data[pos + 1]) << 8) | uint32_t(data[pos + 2]);
 				if (mpq == 0)
-					return kAudioFileInvalidFileError;
+					return kAudioUnitErr_InvalidFile;
 				const ExtendedTempoEvent tempo = { 60000000.0 / double(mpq) };
 				file.tempoTrack.push_back(structEvent(beat, kMusicEventType_ExtendedTempo, tempo));
 			} else {
+				const bool tempoMap = metaType == 0x54u || metaType == 0x58u;
 				std::vector<UInt8> bytes(offsetof(MIDIMetaEvent, data) + metaLen, 0);
 				bytes[offsetof(MIDIMetaEvent, metaEventType)] = metaType;
 				const UInt32 length = metaLen;
 				std::memcpy(bytes.data() + offsetof(MIDIMetaEvent, dataLength), &length, sizeof(length));
 				std::memcpy(bytes.data() + offsetof(MIDIMetaEvent, data), data + pos, metaLen);
-				metaEvents.emplace_back(beat, kMusicEventType_Meta, std::move(bytes));
+				MusicEvent event(beat, kMusicEventType_Meta, std::move(bytes));
+				if (tempoMap)
+					file.tempoTrack.push_back(std::move(event));
+				else
+					events.emplace_back(order++, std::move(event));
 			}
 			pos += metaLen;
 		} else if (status == 0xF0u || status == 0xF7u) {
 			uint32_t sysLen = 0;
 			if (!readVLQ(data, len, pos, sysLen) || sysLen > len - pos)
-				return kAudioFileInvalidFileError;
-			// An F0 event holds the message without its F0; it is complete when it ends with F7.
-			if (status == 0xF0u && (sysLen == 0 || data[pos + sysLen - 1] != 0xF7u))
-				return kAudio_UnimplementedError;
+				return kAudioUnitErr_InvalidFile;
+			// An F0 event holds the message without its F0. One that does not end with F7 is kept as it is,
+			// and a file that continues it in F7 events is rejected.
+			if (status == 0xF0u)
+				unfinishedSysEx = sysLen == 0 || data[pos + sysLen - 1] != 0xF7u;
+			else if (unfinishedSysEx)
+				return kAudioUnitErr_InvalidFile;
 			const UInt32 length = sysLen + (status == 0xF0u ? 1 : 0);
 			std::vector<UInt8> bytes(offsetof(MIDIRawData, data), 0);
 			std::memcpy(bytes.data() + offsetof(MIDIRawData, length), &length, sizeof(length));
 			if (status == 0xF0u)
 				bytes.push_back(0xF0u);
 			bytes.insert(bytes.end(), data + pos, data + pos + sysLen);
-			events.emplace_back(beat, kMusicEventType_MIDIRawData, std::move(bytes));
-			hasMessages = true;
+			events.emplace_back(order++, MusicEvent(beat, kMusicEventType_MIDIRawData, std::move(bytes)));
 			pos += sysLen;
 		} else if (status >= 0x80u && status < 0xF0u) {
 			const uint8_t kind = status & 0xF0u;
 			const uint8_t channel = status & 0x0Fu;
 			const size_t dataBytes = (kind == 0xC0u || kind == 0xD0u) ? 1 : 2;
 			if (dataBytes > len - pos)
-				return kAudioFileInvalidFileError;
+				return kAudioUnitErr_InvalidFile;
 			const uint8_t d1 = data[pos++];
-			const uint8_t d2 = (dataBytes == 2) ? data[pos++] : 0;
-			if ((d1 | d2) & 0x80u)
-				return kAudioFileInvalidFileError;
-			hasMessages = true;
+			// The top bit of a second data byte is ignored.
+			const uint8_t d2 = (dataBytes == 2) ? (data[pos++] & 0x7Fu) : 0;
+			if (d1 & 0x80u)
+				return kAudioUnitErr_InvalidFile;
 			if (kind == 0x90u && d2 > 0) {
-				sounding[channel][d1].push_back({ beat, d2 });
+				sounding[channel][d1].push_back({ beat, d2, order++ });
 			} else if (kind == 0x80u || kind == 0x90u) {
-				// A note on with velocity 0 is a note off with velocity 64.
+				// The release velocity of a note on with velocity 0 is 0. Of overlapping notes of one key, the
+				// one that started last ends first.
 				std::vector<Note>& notes = sounding[channel][d1];
 				if (!notes.empty()) {
-					// GUESS: of overlapping notes of one key, the one that started first ends first.
-					addNote(channel, d1, notes.front(), kind == 0x80u ? d2 : 64);
-					notes.erase(notes.begin());
+					addNote(channel, d1, notes.back(), d2);
+					notes.pop_back();
 				}
 			} else {
 				const MIDIChannelMessage message = { status, d1, d2, 0 };
-				events.push_back(structEvent(beat, kMusicEventType_MIDIChannelMessage, message));
+				events.emplace_back(order++, structEvent(beat, kMusicEventType_MIDIChannelMessage, message));
 			}
 		} else {
-			return kAudioFileInvalidFileError;
+			return kAudioUnitErr_InvalidFile;
 		}
 	}
 
-	// GUESS: a note that is never ended lasts to the end of its track.
+	if (!ended && !stopped)
+		return kAudioUnitErr_InvalidFile;
+
+	const double endBeat = beat;
+
+	// A note that is never ended has no duration.
 	for (int channel = 0; channel < 16; channel++) {
 		for (int key = 0; key < 128; key++) {
-			for (const Note& note : sounding[channel][key])
-				addNote(channel, key, note, 64);
+			for (const Note& note : sounding[channel][key]) {
+				beat = note.start;
+				addNote(channel, key, note, 0);
+			}
 		}
 	}
 
-	if (tempoMapOnly && !hasMessages) {
-		for (MusicEvent& e : metaEvents)
-			file.tempoTrack.push_back(std::move(e));
+	if (events.empty())
 		return noErr;
-	}
 
+	// Time never goes back within a chunk, so the order of the file is also the order of time.
+	std::sort(events.begin(), events.end(),
+		[](const std::pair<size_t, MusicEvent>& x, const std::pair<size_t, MusicEvent>& y) { return x.first < y.first; });
 	std::unique_ptr<OpaqueMusicTrack> track(new OpaqueMusicTrack);
-	track->events = std::move(events);
-	for (MusicEvent& e : metaEvents)
-		musicimpl::insertEvent(track.get(), std::move(e));
+	track->events.reserve(events.size());
+	for (std::pair<size_t, MusicEvent>& e : events)
+		track->events.push_back(std::move(e.second));
 	// The End of Track event gives the exact end of the track.
 	if (ended) {
 		track->hasLength = true;
-		track->length = beat;
+		track->length = endBeat;
 	}
 	file.tracks.push_back(std::move(track));
 	return noErr;
@@ -378,34 +405,39 @@ OSStatus parseTrack(const uint8_t* data, size_t len, bool tempoMapOnly, ParsedFi
 
 OSStatus parseFile(const uint8_t* bytes, size_t length, ParsedFile& file)
 {
-	if (length < 14 || std::memcmp(bytes, "MThd", 4) != 0)
-		return kAudioFileInvalidFileError;
+	if (length < 8)
+		return kAudioUnitErr_InvalidFile;
+	if (std::memcmp(bytes, "MThd", 4) != 0)
+		return kAudioUnitErr_UnknownFileType;
 
 	const uint32_t headerLength = readBE32(bytes + 4);
-	if (headerLength < 6 || headerLength > length - 8)
-		return kAudioFileInvalidFileError;
+	if (headerLength < 6)
+		return kAudioUnitErr_UnknownFileType;
+	if (length < 14 || headerLength > length - 8)
+		return kAudioUnitErr_InvalidFile;
 
 	const uint16_t format = readBE16(bytes + 8);
 	const uint16_t numTracks = readBE16(bytes + 10);
 	const uint16_t division = readBE16(bytes + 12);
-	if (format > 2 || division == 0)
-		return kAudioFileInvalidFileError;
-	if (format == 2 || (division & 0x8000u))
+	if (format >= 2 || numTracks == 0)
+		return kAudioUnitErr_UnknownFileType;
+	if (division & 0x8000u)
 		return kAudio_UnimplementedError;
-	file.timeResolution = static_cast<SInt16>(division);
+	// A division of 0 is read as 480.
+	file.timeResolution = static_cast<SInt16>(division ? division : 480);
 
 	size_t pos = 8 + headerLength;
 	for (uint16_t found = 0; found < numTracks; ) {
 		if (length - pos < 8)
-			return kAudioFileInvalidFileError;
+			return kAudioUnitErr_InvalidFile;
 		const uint32_t chunkLength = readBE32(bytes + pos + 4);
 		const bool isTrack = std::memcmp(bytes + pos, "MTrk", 4) == 0;
 		pos += 8;
 		if (chunkLength > length - pos)
-			return kAudioFileInvalidFileError;
+			return kAudioUnitErr_InvalidFile;
 		// Chunks of other types are skipped.
 		if (isTrack) {
-			OSStatus status = parseTrack(bytes + pos, chunkLength, format == 0 || found == 0, file);
+			OSStatus status = parseTrack(bytes + pos, chunkLength, file);
 			if (status != noErr)
 				return status;
 			found++;
@@ -415,20 +447,46 @@ OSStatus parseFile(const uint8_t* bytes, size_t length, ParsedFile& file)
 	return noErr;
 }
 
+// kMusicSequenceLoadSMF_ChannelsToTracks: one track for each channel, in channel order, then one for the other
+// events if there are any. Each is as long as the longest track of the file.
+void splitByChannel(ParsedFile& file)
+{
+	std::unique_ptr<OpaqueMusicTrack> split[17];
+	MusicTimeStamp length = 0;
+	for (std::unique_ptr<OpaqueMusicTrack>& track : file.tracks) {
+		if (track->hasLength)
+			length = std::max(length, track->length);
+		for (MusicEvent& e : track->events) {
+			int slot = 16;
+			if (e.type == kMusicEventType_MIDINoteMessage)
+				slot = e.data[offsetof(MIDINoteMessage, channel)] & 0x0F;
+			else if (e.type == kMusicEventType_MIDIChannelMessage)
+				slot = e.data[offsetof(MIDIChannelMessage, status)] & 0x0F;
+			if (!split[slot])
+				split[slot].reset(new OpaqueMusicTrack);
+			musicimpl::insertEvent(split[slot].get(), std::move(e));
+		}
+	}
+	file.tracks.clear();
+	for (std::unique_ptr<OpaqueMusicTrack>& track : split) {
+		if (!track)
+			continue;
+		track->hasLength = true;
+		track->length = length;
+		file.tracks.push_back(std::move(track));
+	}
+}
+
 OSStatus loadFile(MusicSequence sequence, const uint8_t* bytes, size_t length, MusicSequenceLoadFlags flags)
 {
-	if (flags & kMusicSequenceLoadSMF_ChannelsToTracks)
-		return kAudio_UnimplementedError;
-
 	ParsedFile file;
 	OSStatus status = parseFile(bytes, length, file);
 	if (status != noErr)
 		return status;
 
 	std::lock_guard<std::mutex> guard(musicimpl::lock());
-	// GUESS: a tempo map cannot go into a sequence whose beats are seconds or samples.
-	if (sequence->type != kMusicSequenceType_Beats && !file.tempoTrack.empty())
-		return kAudioToolboxErr_InvalidSequenceType;
+	if (flags & kMusicSequenceLoadSMF_ChannelsToTracks)
+		splitByChannel(file);
 
 	sequence->tracks.reserve(sequence->tracks.size() + file.tracks.size());
 	sequence->tempoTrack.events.reserve(sequence->tempoTrack.events.size() + file.tempoTrack.size());
@@ -468,14 +526,15 @@ OSStatus MusicSequenceFileLoad(MusicSequence inSequence, CFURLRef inFileRef,
 		return kAudio_ParamError;
 
 	struct stat info;
-	if (stat(path, &info) != 0)
-		return kAudio_FileNotFoundError;
-	// A directory or a device is not a MIDI file, and neither is anything this large.
+	// A missing or unreadable file and a directory are -1.
+	if (stat(path, &info) != 0 || S_ISDIR(info.st_mode))
+		return -1;
+	// A device is not a MIDI file, and neither is anything this large.
 	if (!S_ISREG(info.st_mode) || info.st_size > 0x10000000)
-		return kAudioFileInvalidFileError;
+		return kAudioUnitErr_InvalidFile;
 	FILE* fp = std::fopen(path, "rb");
 	if (!fp)
-		return kAudio_FilePermissionError;
+		return -1;
 
 	try {
 		std::vector<uint8_t> buf(static_cast<size_t>(info.st_size));

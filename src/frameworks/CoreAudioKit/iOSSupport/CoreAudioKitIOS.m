@@ -20,6 +20,8 @@
 #import <UIKit/UIKit.h>
 #import <AudioToolbox/AudioToolbox.h>
 
+// GUESS: these classes only let an application link and create them. The Bluetooth MIDI controllers list no
+// devices and the Inter-App Audio views draw nothing.
 __attribute__((visibility("default")))
 @interface CABTMIDICentralViewController : UITableViewController
 @end

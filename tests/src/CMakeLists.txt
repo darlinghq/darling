@@ -8171,3 +8171,6 @@ darling_guest_test(audiotoolbox_music_sequence_file LIBRARIES AudioToolbox CoreF
 
 # vDSP_zvmags: squared magnitudes of a split complex vector
 darling_guest_test(vdsp_zvmags LIBRARIES Accelerate)
+
+# GKRandomDistribution: bounds, nextUniform and Gaussian limits as observed on macOS
+darling_guest_test(gameplaykit_distribution LIBRARIES Foundation GameplayKit)

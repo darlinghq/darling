@@ -176,6 +176,11 @@ struct RealityFoundationAPITest {
               "BoundingBox computes exact center and extents")
         let expectedRadius = sqrtf(4 * 4 + 6 * 6 + 8 * 8) * 0.5
         check(abs(box.boundingRadius - expectedRadius) < 1e-4, "BoundingBox computes exact boundingRadius")
+        let inverted = BoundingBox(min: SIMD3<Float>(3, 0, 0), max: SIMD3<Float>(1, 1, 1))
+        check(inverted.isEmpty && inverted.center == .zero && inverted.extents == SIMD3<Float>(0, 1, 1)
+              && inverted.union(BoundingBox(min: SIMD3<Float>(2, 2, 2), max: SIMD3<Float>(4, 4, 4))).min
+                 == SIMD3<Float>(2, 0, 0),
+              "BoundingBox inverted on one axis keeps the other extents, union is componentwise")
         do {
             let encoded = try JSONEncoder().encode(box)
             let decoded = try JSONDecoder().decode(BoundingBox.self, from: encoded)

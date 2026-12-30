@@ -52,11 +52,8 @@ extension TransientAppEntity {
         _TransientAppEntityQuery()
     }
 
-    // GUESS: a protocol extension has nowhere to keep a per-instance identifier, and an identifier has to stay the same
-    // between reads, so every transient entity reports the nil UUID. Two instances of one type cannot be told apart by it.
-    public var id: UUID {
-        UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
-    }
+    // A transient entity has no identity: every read gives a new identifier, as on macOS 26.7.3 (black box).
+    public var id: UUID { UUID() }
 }
 
 /// Describes the deprecation of an `AppIntent`, optionally naming a replacement intent type.
