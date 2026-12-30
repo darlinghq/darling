@@ -3,6 +3,7 @@
 @interface CSKDevice : NSObject
 @property (readonly, copy) NSString *name;
 @property (readonly, strong) NSImage *icon;
+@property (readonly) NSInteger state;
 + (instancetype)hostDevice;
 - (BOOL)isEqualToDevice:(CSKDevice *)device;
 @end
@@ -27,6 +28,13 @@
 - (NSImage *)icon
 {
 	return [NSImage imageNamed:NSImageNameComputer];
+}
+
+// GUESS: private property inferred from runtime lookup; return type and
+// host state value are unmeasured on macOS.
+- (NSInteger)state
+{
+	return 0;
 }
 
 // The host is the only device and a single instance.

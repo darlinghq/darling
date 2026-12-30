@@ -1,8 +1,11 @@
 // ConsoleKit calls Console makes while it builds its sources list and filter bar: message type
 // names, filters, the shared file system, the device manager and directory observers.
-// Build against Foundation, AppKit and ConsoleKit.
+// Build against Foundation, AppKit and ConsoleKit (pass -DDARLING for Darling-only guesses).
 #import <AppKit/AppKit.h>
+#import <objc/runtime.h>
+#include <dlfcn.h>
 #include <stdio.h>
+#include <string.h>
 
 @interface CSKMessage : NSObject
 + (NSString *)localizedMessageTypeNameForType:(NSInteger)type;
@@ -20,6 +23,7 @@
 @end
 
 @interface CSKDevice : NSObject
+@property (readonly) NSInteger state;
 + (instancetype)hostDevice;
 - (BOOL)isEqualToDevice:(CSKDevice *)device;
 @end
@@ -77,6 +81,30 @@ int main(void)
 		CHECK([devices.allDevices isEqual:@[[CSKDevice hostDevice]]], "the host is the only device");
 		CHECK([[devices.allDevices firstObject] isEqualToDevice:[CSKDevice hostDevice]] && ![[CSKDevice hostDevice] isEqualToDevice:nil],
 			"device equality");
+		CSKDevice *host = [CSKDevice hostDevice];
+		SEL stateSel = @selector(state);
+		CHECK([host respondsToSelector:stateSel], "CSKDevice responds to state");
+		Class devCls = [CSKDevice class];
+		CHECK(![NSObject instancesRespondToSelector:stateSel], "NSObject does not implement state");
+		Method stateMethod = class_getInstanceMethod(devCls, stateSel);
+		CHECK(stateMethod != NULL, "CSKDevice implements -state");
+		if (stateMethod != NULL) {
+			Dl_info impInfo = {0};
+			int impOk = dladdr((const void *)method_getImplementation(stateMethod), &impInfo) != 0;
+			CHECK(impOk && impInfo.dli_fname != NULL && strstr(impInfo.dli_fname, "ConsoleKit.framework") != NULL,
+				"CSKDevice -state resides in ConsoleKit.framework");
+#ifdef DARLING
+			// Unmeasured on macOS: return encoding and host state value.
+			char retType[16] = {0};
+			method_getReturnType(stateMethod, retType, sizeof(retType));
+			CHECK(strcmp(retType, @encode(NSInteger)) == 0 && method_getNumberOfArguments(stateMethod) == 2,
+				"CSKDevice -state signature is NSInteger(self, _cmd)");
+#endif
+		}
+#ifdef DARLING
+		if ([host respondsToSelector:stateSel])
+			CHECK(host.state == 0, "CSKDevice hostDevice state defaults to 0");
+#endif
 
 		NSString *dir = [NSHomeDirectory() stringByAppendingPathComponent:
 			[NSString stringWithFormat:@"Library/Logs/consolekit-sources-%d", getpid()]];
