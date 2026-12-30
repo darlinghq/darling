@@ -59,6 +59,8 @@ open class NowPlayingViewModel {
     }
 
     open class PlaybackPosition: ObservableObject {
+        public let objectWillChange = ObservableObjectPublisher()
+
         open var snapshot: DurationSnapshot? {
             willSet { objectWillChange.send() }
         }
