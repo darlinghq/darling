@@ -3517,6 +3517,9 @@ Boolean _HIWindowCommandEnabled(UInt32 command)
 
 	switch (command)
 	{
+		case kHICommandClose:
+			enabled = g_activeWindow != NULL;
+			break;
 		case kHICommandMinimizeWindow:
 			enabled = canCollapse(g_activeWindow);
 			break;
@@ -3610,13 +3613,19 @@ static void cycleWindows(bool forward)
 		SelectWindow(last);
 }
 
-// What the window and application targets do by default with the commands of the standard Window menu
+// What the window and application targets do by default with the commands of the standard menus
 OSStatus _HIWindowCommand(UInt32 command, WindowRef window)
 {
 	WindowRef target = window && IsValidWindowPtr(window) ? window : g_activeWindow;
 
 	switch (command)
 	{
+		case kHICommandClose:
+			// The window's handlers decide what closing does, as with a click in the close box
+			if (!target)
+				return eventNotHandledErr;
+			sendWindowEvent(target, kEventWindowClose);
+			return noErr;
 		case kHICommandMinimizeWindow:
 			if (!canCollapse(target))
 				return eventNotHandledErr;
