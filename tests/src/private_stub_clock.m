@@ -199,6 +199,36 @@ static void testViews(void)
 			}
 		}
 	}
+	Class uiFont = objc_getClass("UIFont");
+	expect(uiFont != Nil, "UIFont class loaded");
+	SEL fontSel = sel_registerName("mtui_fontByAddingTimeFontAttributes");
+	expect(uiFont != Nil && [uiFont instancesRespondToSelector:fontSel], "UIFont responds to mtui_fontByAddingTimeFontAttributes");
+	Method fm = uiFont != Nil ? class_getInstanceMethod(uiFont, fontSel) : NULL;
+	expect(fm != NULL, "-[UIFont mtui_fontByAddingTimeFontAttributes] registered");
+	expect(uiFont != Nil && class_getInstanceMethod(class_getSuperclass(uiFont), fontSel) == NULL,
+		"mtui_fontByAddingTimeFontAttributes defined on UIFont, not its superclass");
+	if (fm) {
+		char ret[8] = {0};
+		method_getReturnType(fm, ret, sizeof(ret));
+		BOOL retOK = strcmp(ret, @encode(id)) == 0;
+		BOOL argsOK = method_getNumberOfArguments(fm) == 2;
+		expect(retOK, "mtui_fontByAddingTimeFontAttributes returns id");
+		expect(argsOK, "mtui_fontByAddingTimeFontAttributes takes 0 explicit args");
+		Dl_info impInfo = {0};
+		IMP imp = method_getImplementation(fm);
+		expect(fwOK && dladdr((const void *)imp, &impInfo) != 0
+			&& impInfo.dli_fbase == fwInfo.dli_fbase,
+			"mtui_fontByAddingTimeFontAttributes IMP originates in MobileTimerUI");
+		if (retOK && argsOK) {
+			id font = ((id (*)(id, SEL, double))objc_msgSend)(uiFont, sel_registerName("systemFontOfSize:"), 17.0);
+			expect(font != nil, "UIFont systemFontOfSize:17 created");
+			if (font != nil) {
+				id res = ((id (*)(id, SEL))objc_msgSend)(font, fontSel);
+				expect(res != nil && [res isKindOfClass:uiFont] && [res isEqual:font],
+					"mtui_fontByAddingTimeFontAttributes returns equal UIFont");
+			}
+		}
+	}
 #endif
 }
 

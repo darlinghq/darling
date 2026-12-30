@@ -97,3 +97,15 @@ EXPORT Coordinate MTUILocationCoordinate2DMake(double latitude, double longitude
 }
 
 @end
+
+// GUESS: selector name observed at runtime; MobileTimerUI ownership (inferred
+// from the mtui_ prefix), category name, and returning self without altering
+// font attributes are unmeasured on macOS (see MobileTimerUI/PROVENANCE.md).
+@implementation UIFont (MTUIStyling)
+
+- (UIFont *)mtui_fontByAddingTimeFontAttributes
+{
+	return self;
+}
+
+@end
