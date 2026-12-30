@@ -50,6 +50,17 @@ NSString *const UITextFieldDidEndEditingReasonKey = @"UITextFieldEndEditingReaso
 	BOOL _enablesReturnKeyAutomatically;
 	BOOL _secureTextEntry;
 	UITextContentType _textContentType;
+	UITextInlinePredictionType _inlinePredictionType;
+	UITextMathExpressionCompletionType _mathExpressionCompletionType;
+	UITextInputPasswordRules *_passwordRules;
+	UIWritingToolsBehavior _writingToolsBehavior;
+	UIWritingToolsResultOptions _allowedWritingToolsResultOptions;
+	BOOL _allowsNumberPadPopover;
+	id _conversationContext;
+	__weak id<UITextDragDelegate> _textDragDelegate;
+	__weak id<UITextDropDelegate> _textDropDelegate;
+	__weak id<UITextPasteDelegate> _pasteDelegate;
+	UITextDragOptions _textDragOptions;
 	UIFont *_font;
 	UIColor *_textColor;
 	NSTextAlignment _textAlignment;
@@ -66,6 +77,7 @@ NSString *const UITextFieldDidEndEditingReasonKey = @"UITextFieldEndEditingReaso
 	_editor = [[_UITextEditor alloc] initWithHost:self];
 	_textAlignment = NSTextAlignmentNatural;
 	_autocapitalizationType = UITextAutocapitalizationTypeSentences;
+	_allowsNumberPadPopover = YES;
 	_minimumFontSize = 0;
 	[self setOpaque:NO];
 	[self setContentMode:UIViewContentModeRedraw];
