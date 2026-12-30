@@ -116,6 +116,10 @@ if (DARLING_PPC)
 	add_test(NAME cfm_winrecord_pef COMMAND /bin/bash ${CMAKE_SOURCE_DIR}/tests/ppc-cfm/check_winrecord_pef.sh
 		$<TARGET_FILE:make_pef_cfm_fixture> ${CMAKE_CURRENT_BINARY_DIR}/winrecord-pef)
 	set_tests_properties(cfm_winrecord_pef PROPERTIES TIMEOUT 600 SKIP_RETURN_CODE 77)
+	# the window list that an InterfaceLib program follows from LMGetWindowList through nextWindow (PEF)
+	add_test(NAME cfm_winlist_pef COMMAND /bin/bash ${CMAKE_SOURCE_DIR}/tests/ppc-cfm/check_winlist_pef.sh
+		$<TARGET_FILE:make_pef_cfm_fixture> ${CMAKE_CURRENT_BINARY_DIR}/winlist-pef)
+	set_tests_properties(cfm_winlist_pef PROPERTIES TIMEOUT 600 SKIP_RETURN_CODE 77)
 	# SANE in the 68K code of a PowerPC application (PEF)
 	add_test(NAME cfm_sane68k_pef COMMAND /bin/bash ${CMAKE_SOURCE_DIR}/tests/ppc-cfm/check_sane68k_pef.sh
 		$<TARGET_FILE:make_pef_cfm_fixture> ${CMAKE_CURRENT_BINARY_DIR}/sane68k-pef)
