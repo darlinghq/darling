@@ -476,33 +476,169 @@ static OSErr coerceBookmarkToFileURL(const void* data, Size size, AEDesc* result
 	return err;
 }
 
-#ifndef __LP64__
-// File specifications coerce to file references and back, as long as the file exists (the 32-bit File Manager's
-// FSSpec and the FSRef are two forms of the same file name)
-static OSErr coerceFileSpec(DescType fromType, const void* data, Size size, DescType toType, AEDesc* result)
+// The descriptor types that name a file: typeFileURL, typeFSRef, typeAlias and, in the 32-bit File Manager, typeFSS
+static Boolean isFileType(DescType type)
 {
-	if (fromType == typeFSS && toType == typeFSRef && size == sizeof(FSSpec)) {
-		FSRef ref;
-		if (FSpMakeFSRef((const FSSpec*) data, &ref) != noErr)
+#ifndef __LP64__
+	if (type == typeFSS)
+		return true;
+#endif
+	return type == typeFileURL || type == typeFSRef || type == typeAlias;
+}
+
+static OSErr fileRefFromData(DescType type, const void* data, Size size, FSRef* ref)
+{
+	if (type == typeFSRef) {
+		if (size != sizeof(FSRef))
 			return errAECoercionFail;
-		return AECreateDesc(typeFSRef, &ref, sizeof(ref), result);
+		memcpy(ref, data, sizeof(FSRef));
+		return noErr;
 	}
-	if (fromType == typeFSRef && toType == typeFSS && size == sizeof(FSRef)) {
+#ifndef __LP64__
+	if (type == typeFSS)
+		return size == sizeof(FSSpec) && FSpMakeFSRef((const FSSpec*) data, ref) == noErr ? noErr : errAECoercionFail;
+#endif
+	if (type == typeAlias) {
+		AliasHandle alias = NULL;
+		Boolean changed;
+		OSErr err = errAECoercionFail;
+		if (size > 0 && PtrToHand(data, (Handle*) &alias, size) == noErr) {
+			if (FSResolveAlias(NULL, alias, ref, &changed) == noErr)
+				err = noErr;
+			DisposeHandle((Handle) alias);
+		}
+		return err;
+	}
+
+	CFURLRef url = CFURLCreateWithBytes(kCFAllocatorDefault, data, size, kCFStringEncodingUTF8, NULL);
+	if (url == NULL)
+		return errAECoercionFail;
+	Boolean found = CFURLGetFSRef(url, ref);
+	CFRelease(url);
+	return found ? noErr : errAECoercionFail;
+}
+
+#ifndef __LP64__
+// QUIRK: a file that is not there still has a file specification if its folder is there, and that specification coerces
+// back to a file URL; it has no FSRef and no alias. Black-box observation on macOS 10.14.4 (i386, with Carbon loaded):
+// typeFileURL to typeFSS and back succeed for a missing file, to typeFSRef and typeAlias fail with errAECoercionFail.
+// Test: test_file_coercions in tests/src/ae_descriptors.c
+static OSErr missingFileSpecFromURL(const void* data, Size size, AEDesc* result)
+{
+	CFURLRef url = CFURLCreateWithBytes(kCFAllocatorDefault, data, size, kCFStringEncodingUTF8, NULL);
+	if (url == NULL)
+		return errAECoercionFail;
+	CFURLRef folder = CFURLCreateCopyDeletingLastPathComponent(kCFAllocatorDefault, url);
+	CFStringRef leaf = CFURLCopyLastPathComponent(url);
+	OSErr err = errAECoercionFail;
+	FSRef ref;
+	FSCatalogInfo info;
+	Str255 name;
+
+	if (folder != NULL && leaf != NULL && CFURLGetFSRef(folder, &ref)
+			&& FSGetCatalogInfo(&ref, kFSCatInfoVolume | kFSCatInfoNodeID, &info, NULL, NULL, NULL) == noErr
+			&& CFStringGetPascalString(leaf, name, sizeof(name), kCFStringEncodingMacRoman)) {
+		for (int i = 1; i <= name[0]; i++)
+			if (name[i] == ':')
+				name[i] = '/';
 		FSSpec spec;
-		if (FSGetCatalogInfo((const FSRef*) data, kFSCatInfoNone, NULL, NULL, &spec, NULL) != noErr)
-			return errAECoercionFail;
-		return AECreateDesc(typeFSS, &spec, sizeof(spec), result);
+		OSErr made = FSMakeFSSpec(info.volume, info.nodeID, name, &spec);
+		if (made == noErr || made == fnfErr)
+			err = AECreateDesc(typeFSS, &spec, sizeof(spec), result);
 	}
-	return errAECoercionFail;
+	if (folder != NULL)
+		CFRelease(folder);
+	if (leaf != NULL)
+		CFRelease(leaf);
+	CFRelease(url);
+	return err;
+}
+
+static CFURLRef createURLOfMissingFileSpec(const FSSpec* spec)
+{
+	// a specification without a name is its folder
+	FSSpec folderSpec = *spec;
+	folderSpec.name[0] = 0;
+	FSRef ref;
+	if (spec->name[0] == 0 || spec->name[0] >= sizeof(spec->name) || FSpMakeFSRef(&folderSpec, &ref) != noErr)
+		return NULL;
+
+	CFURLRef folder = CFURLCreateFromFSRef(kCFAllocatorDefault, &ref);
+	UInt8 bytes[256];
+	for (int i = 0; i < spec->name[0]; i++)
+		bytes[i] = spec->name[i + 1] == '/' ? ':' : spec->name[i + 1];
+	CFStringRef leaf = CFStringCreateWithBytes(kCFAllocatorDefault, bytes, spec->name[0], kCFStringEncodingMacRoman, false);
+	CFURLRef url = folder != NULL && leaf != NULL
+		? CFURLCreateCopyAppendingPathComponent(kCFAllocatorDefault, folder, leaf, false) : NULL;
+	if (folder != NULL)
+		CFRelease(folder);
+	if (leaf != NULL)
+		CFRelease(leaf);
+	return url;
 }
 #endif
 
+// The forms name the same file, so one coerces to another by way of an FSRef, as long as the file exists.
+// GUESS: macOS offers these coercions only in a process that has loaded Carbon (observed on 10.14.4); here the Apple
+// Event Manager always does.
+static OSErr coerceFile(DescType fromType, const void* data, Size size, DescType toType, AEDesc* result)
+{
+	FSRef ref;
+	CFURLRef url = NULL;
+	OSErr err = fileRefFromData(fromType, data, size, &ref);
+	if (err != noErr) {
+#ifndef __LP64__
+		if (fromType == typeFileURL && toType == typeFSS)
+			return missingFileSpecFromURL(data, size, result);
+		if (fromType == typeFSS && toType == typeFileURL && size == sizeof(FSSpec))
+			url = createURLOfMissingFileSpec((const FSSpec*) data);
+#endif
+		if (url == NULL)
+			return err;
+	}
+
+	if (toType == typeFSRef)
+		return AECreateDesc(typeFSRef, &ref, sizeof(ref), result);
+#ifndef __LP64__
+	if (toType == typeFSS) {
+		FSSpec spec;
+		if (FSGetCatalogInfo(&ref, kFSCatInfoNone, NULL, NULL, &spec, NULL) != noErr)
+			return errAECoercionFail;
+		return AECreateDesc(typeFSS, &spec, sizeof(spec), result);
+	}
+#endif
+	if (toType == typeAlias) {
+		AliasHandle alias = NULL;
+		if (FSNewAlias(NULL, &ref, &alias) != noErr)
+			return errAECoercionFail;
+		HLock((Handle) alias);
+		err = AECreateDesc(typeAlias, *alias, GetHandleSize((Handle) alias), result);
+		DisposeHandle((Handle) alias);
+		return err;
+	}
+
+	if (url == NULL)
+		url = CFURLCreateFromFSRef(kCFAllocatorDefault, &ref);
+	if (url == NULL)
+		return errAECoercionFail;
+	CFStringRef string = CFURLGetString(url);
+	CFIndex length = CFStringGetMaximumSizeForEncoding(CFStringGetLength(string), kCFStringEncodingUTF8) + 1;
+	char* utf8 = malloc(length);
+	if (utf8 == NULL)
+		err = memFullErr;
+	else if (CFStringGetCString(string, utf8, length, kCFStringEncodingUTF8))
+		err = AECreateDesc(typeFileURL, utf8, strlen(utf8), result);
+	else
+		err = errAECoercionFail;
+	free(utf8);
+	CFRelease(url);
+	return err;
+}
+
 static OSErr coerceData(DescType fromType, const void* data, Size size, DescType toType, AEDesc* result)
 {
-#ifndef __LP64__
-	if ((fromType == typeFSS && toType == typeFSRef) || (fromType == typeFSRef && toType == typeFSS))
-		return coerceFileSpec(fromType, data, size, toType, result);
-#endif
+	if (fromType != toType && isFileType(fromType) && isFileType(toType))
+		return coerceFile(fromType, data, size, toType, result);
 	if (fromType == typeBookmarkData && toType == typeFileURL)
 		return coerceBookmarkToFileURL(data, size, result);
 
