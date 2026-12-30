@@ -448,6 +448,7 @@ static OSStatus standardCommand(const HICommand* command, bool update)
 {
 	switch (command->commandID)
 	{
+		case kHICommandClose:
 		case kHICommandMinimizeWindow:
 		case kHICommandMinimizeAll:
 		case kHICommandZoomWindow:

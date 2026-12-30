@@ -82,6 +82,10 @@ if (DARLING_PPC)
 	add_test(NAME cfm_cfrgdisk_pef COMMAND /bin/bash ${CMAKE_SOURCE_DIR}/tests/ppc-cfm/check_cfrgdisk_pef.sh
 		$<TARGET_FILE:make_pef_cfm_fixture> ${CMAKE_CURRENT_BINARY_DIR}/cfrgdisk-pef)
 	set_tests_properties(cfm_cfrgdisk_pef PROPERTIES TIMEOUT 600)
+	# import libraries in a program's own folder: the search, versions, initialization order, a weak one and GetSharedLibrary
+	add_test(NAME cfm_applibs_pef COMMAND /bin/bash ${CMAKE_SOURCE_DIR}/tests/ppc-cfm/check_applibs_pef.sh
+		$<TARGET_FILE:make_pef_cfm_fixture> ${CMAKE_CURRENT_BINARY_DIR}/applibs-pef)
+	set_tests_properties(cfm_applibs_pef PROPERTIES TIMEOUT 600)
 	# the MenuInfo records of an InterfaceLib program (PEF)
 	add_test(NAME cfm_menus_pef COMMAND /bin/bash ${CMAKE_SOURCE_DIR}/tests/ppc-cfm/check_menus_pef.sh
 		$<TARGET_FILE:make_pef_cfm_fixture> ${CMAKE_CURRENT_BINARY_DIR}/menus-pef)
@@ -131,6 +135,19 @@ if (DARLING_PPC AND TARGET Carbon_ppc)
 	add_dependencies(resource_handle_state_ppc_build resource_handle_state_ppc)
 	add_test(NAME resource_handle_state_ppc COMMAND ${DARLING_TEST_RUNNER} "$<TARGET_PROPERTY:resource_handle_state_ppc,PPC_FILE>")
 	set_tests_properties(resource_handle_state_ppc PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
+endif()
+
+# The Resource Manager: the Memory Manager's error after a lookup that gives a handle.
+darling_guest_test(resource_manager_mem_error ARCHS i386 LIBRARIES CoreServices)
+if (DARLING_PPC AND TARGET CoreServices_ppc)
+	darling_ppc_executable(resource_manager_mem_error
+		SOURCES resource_manager_mem_error.c
+		START_FILE crt1.10.5
+		LIBRARIES CoreServices system)
+	add_custom_target(resource_manager_mem_error_ppc_build ALL)
+	add_dependencies(resource_manager_mem_error_ppc_build resource_manager_mem_error_ppc)
+	add_test(NAME resource_manager_mem_error_ppc COMMAND ${DARLING_TEST_RUNNER} "$<TARGET_PROPERTY:resource_manager_mem_error_ppc,PPC_FILE>")
+	set_tests_properties(resource_manager_mem_error_ppc PROPERTIES TIMEOUT 240)
 endif()
 
 # LaunchServices: the accessibility ports that launchservicesd keeps
@@ -316,6 +333,9 @@ darling_guest_test(carbon_menu_empty_bar_click DISPLAY LIBRARIES Carbon)
 # The menu bar hidden and shown again leaves the active window and the keys; Carbon windows are 32-bit only
 darling_guest_test(carbon_menu_bar_focus DISPLAY ARCHS i386 LIBRARIES Carbon)
 list(APPEND carbon_window_tests carbon_menu_bar_focus)
+# The Close command of the standard application handler
+darling_guest_test(carbon_command_close DISPLAY ARCHS i386 LIBRARIES Carbon)
+list(APPEND carbon_window_tests carbon_command_close)
 if (DARLING_PPC AND TARGET Carbon_ppc)
 	foreach (name IN LISTS carbon_window_tests)
 		darling_ppc_executable(${name}
@@ -334,7 +354,8 @@ if (DARLING_PPC AND TARGET Carbon_ppc)
 endif()
 # The two with windows click and drag on the screen, which another test's window on the same display would get
 foreach (name IN ITEMS carbon_popup_quick_click carbon_window_placement carbon_menus_same_id
-		carbon_menu_keys_after carbon_key_events carbon_window_focus carbon_menu_bar_focus carbon_menu_empty_bar_click)
+		carbon_menu_keys_after carbon_key_events carbon_window_focus carbon_menu_bar_focus carbon_menu_empty_bar_click
+		carbon_command_close)
 	foreach (arch IN ITEMS x86_64 i386 ppc)
 		if (TEST ${name}_${arch})
 			set_tests_properties(${name}_${arch} PROPERTIES RUN_SERIAL TRUE)
@@ -609,6 +630,7 @@ foreach (entry IN ITEMS
 		"appkit_button_perform_click_disabled|cocotron/tests/appkit-button-perform-click-disabled.m|AppKit|DISPLAY"
 		"appkit_button_rounded_disclosure|cocotron/tests/appkit-button-rounded-disclosure.m|AppKit|DISPLAY"
 		"appkit_cache_display_scaled_bounds|cocotron/tests/appkit-cache-display-scaled-bounds.m|AppKit|DISPLAY"
+		"appkit_color_panel_layout|cocotron/tests/appkit-color-panel-layout.m|AppKit|DISPLAY"
 		"appkit_child_window_shown_with_parent|cocotron/tests/appkit-child-window-shown-with-parent.m|AppKit|DISPLAY"
 		"appkit_ciimage_drawing|cocotron/tests/appkit-ciimage-drawing.m|AppKit,CoreGraphics,QuartzCore|"
 		"appkit_control_ignores_multi_click|cocotron/tests/appkit-control-ignores-multi-click.m|Cocoa|DISPLAY"
@@ -673,6 +695,8 @@ foreach (entry IN ITEMS
 		"appkit_workspace_application_for_content_type|cocotron/tests/appkit-workspace-application-for-content-type.m|AppKit,CoreServices,UniformTypeIdentifiers|"
 		"appkit_workspace_desktop_image|cocotron/tests/appkit-workspace-desktop-image.m|AppKit|DISPLAY"
 		"appkit_workspace_running_applications|cocotron/tests/appkit-workspace-running-applications.m|AppKit|DISPLAY"
+		"cg_screen_capture_sharing|cocotron/tests/cg-screen-capture-sharing.m|Cocoa,CoreGraphics,IOSurface|X11"
+		"cg_screen_capture_sharing_gone|cocotron/tests/cg-screen-capture-sharing-gone.m|Cocoa,CoreGraphics,IOSurface|X11"
 		"cg_screen_capture_window|cocotron/tests/cg-screen-capture-window.m|Cocoa,CoreGraphics,IOSurface|X11"
 		"cgbitmapcontext_16bit|cocotron/tests/cgbitmapcontext-16bit.m|CoreGraphics|"
 		"coredata_accessor_race|cocotron/tests/coredata-accessor-race.m|CoreData|"
@@ -974,6 +998,33 @@ foreach (entry IN ITEMS
 		endif()
 		add_test(NAME ${target} COMMAND ${runner} $<TARGET_FILE:${target}>)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
+	endforeach()
+endforeach()
+
+# Screen capture through a ScreenCast portal, with the stand-in of cocotron's coregraphics-portal-displays/run.py, whose
+# cases follow the frameworks.
+list(GET DARLING_TEST_RUNNER 0 launcher)
+foreach (entry IN ITEMS
+		"coregraphics_portal_displays|coregraphics-portal-displays.m|CoreGraphics,IOSurface|both,main,other,scaled,nopos"
+		"cg_display_stream_frame_time|cg-display-stream-frame-time.m|CoreGraphics,IOSurface|rate"
+		"cg_portal_capture_allowed|cg-portal-capture-allowed.m|Cocoa,CoreGraphics,IOSurface|main")
+	string(REPLACE "|" ";" entry "${entry}")
+	list(GET entry 0 name)
+	list(GET entry 1 source)
+	list(GET entry 2 frameworks)
+	list(GET entry 3 cases)
+	string(REPLACE "," ";" frameworks "${frameworks}")
+	string(REPLACE "," ";" cases "${cases}")
+	foreach (arch IN ITEMS x86_64 i386)
+		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+			continue()
+		endif()
+		set(target ${name}_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES "${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/${source}")
+		target_link_libraries(${target} system objc Foundation ${frameworks})
+		add_test(NAME ${target} COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/with-portal-stand-in.sh "${ENABLE_PIPEWIRE_CAPTURE}" ${launcher}
+			"${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/coregraphics-portal-displays/run.py" $<TARGET_FILE:${target}> ${cases})
+		set_tests_properties(${target} PROPERTIES TIMEOUT 600 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
 	endforeach()
 endforeach()
 
@@ -4250,6 +4301,9 @@ if (TARGET AVFoundation AND TARGET MobileGestalt AND TARGET CoreServices)
 		endif()
 	endforeach()
 endif()
+if (TARGET MobileGestalt)
+	darling_guest_test(mobilegestalt_copy_ownership LIBRARIES MobileGestalt CoreFoundation)
+endif()
 darling_guest_test(avfoundation_quicktime_constants LIBRARIES AVFoundation)
 # AVFoundation re-exports AVFAudio, which the linker has to find in the build tree
 foreach (target IN ITEMS avfoundation_quicktime_constants_x86_64 avfoundation_quicktime_constants_i386
@@ -6392,3 +6446,6 @@ if (TARGET GLKit_iOSSupport)
 			"${CMAKE_SOURCE_DIR}/src/frameworks/OpenGLES/include")
 	endif()
 endif()
+
+# QuickDraw: Color2Index, Index2Color and the entries of color tables on the current device
+darling_guest_test(qd_device_colors ARCHS i386 LIBRARIES Carbon)

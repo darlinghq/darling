@@ -37,6 +37,7 @@
 #include "fixture_wincoords.h"
 #include "fixture_window.h"
 #include "fixture_window_update.h"
+#include "fixture_applibs.h"
 #include "fixture_winrecord.h"
 
 int main(int argc, char **argv)
@@ -52,6 +53,14 @@ int main(int argc, char **argv)
 	/* larger than the others, and with a second file */
 	if (strcmp(argv[1], "fileold") == 0) {
 		if (!fx_fileold(argv[2])) {
+			fprintf(stderr, "make_fixture: cannot write %s\n", argv[2]);
+			return 1;
+		}
+		return 0;
+	}
+	/* a folder of files */
+	if (strcmp(argv[1], "applibs") == 0) {
+		if (!fx_applibs(argv[2])) {
 			fprintf(stderr, "make_fixture: cannot write %s\n", argv[2]);
 			return 1;
 		}

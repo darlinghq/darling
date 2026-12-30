@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "cfm_applibs.h"
 #include "cfm_appheap.h"
 #include "cfm_quit_alert.h"
 #include "cfm_gate.h"
@@ -154,6 +155,9 @@ int main(int argc, char **argv)
 		return 1;
 	}
 	native.env.fragments = &fragments;
+	/* import libraries of the program's own files */
+	if (argc > 1)
+		cfm_applibs_init(&host, &fragments, argv[1]);
 	cfm_main_set_fragments(&fragments);
 	/* CarbonCore is found at its install path, so that LaunchCFMApp does not link it; a program without it can still run */
 	if (host.open_library(host.ctx, CARBONCORE) && host.lookup(host.ctx, CARBONCORE, "__cfm_register_fragment_loader", &hook))

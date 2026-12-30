@@ -174,3 +174,6 @@ Package N owns `cfm_pkgN.c` and `cfm_pkgN.h` (routines), `cfm_pkgN_rows.inc` (ro
 - 4: File Manager, Desktop Manager, Resource Manager
 - 5: Memory Manager, virtual memory and caches, OS and Toolbox utilities, traps, Gestalt, Mixed Mode, Segment Loader, Code Fragment Manager
 - 6: Window, Dialog, Control, Menu, Event and Desk Managers, Component, Translation and Help Managers, QuickDraw, fonts, printing, cursors, Sound Manager and input, Apple events
+
+`cfm_applibs.c` (a program's own import libraries) follows Mac OS Runtime Architectures, chapter 1: the search for import
+libraries, the version check, the code fragment resource and the order of initialization routines.

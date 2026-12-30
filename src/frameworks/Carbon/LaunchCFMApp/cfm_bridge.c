@@ -634,6 +634,7 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "CountAppFiles", cfm_tb_count_app_files },
 	{ "InterfaceLib", "GetAppFiles", nothing_to_do },
 	{ "InterfaceLib", "ClrAppFiles", nothing_to_do },
+	{ "InterfaceLib", "PostEvent", cfm_tb_post_event },
 	{ "InterfaceLib", "PPostEvent", cfm_tb_ppost_event },
 	{ "InterfaceLib", "GetEvQHdr", cfm_tb_lm_get_event_queue },
 	{ "InterfaceLib", "GetVBLQHdr", cfm_tb_get_vbl_q_hdr },
