@@ -540,7 +540,9 @@ static void setFontAttribute(NSMutableAttributedString *string, UIFont *font, CG
 		return;
 	CGRect textRect = [self textRectForBounds:rect limitedToNumberOfLines:_numberOfLines];
 	CGContextSaveGState(context);
-	CGContextClipToRect(context, rect);
+	/* Descenders may reach below the line; the layer's contents have the room. */
+	CGContextClipToRect(context, CGRectMake(rect.origin.x, rect.origin.y, rect.size.width,
+	                                        rect.size.height + [self _inkOvershoot]));
 	NSAttributedString *attachmentString = [self _attachmentString];
 	if (attachmentString != nil) {
 		[attachmentString drawWithRect:CGRectMake(rect.origin.x, rect.origin.y + floor((rect.size.height - textRect.size.height) / 2),
