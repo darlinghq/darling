@@ -156,3 +156,31 @@ Added from the list of methods that Notes was seen to call in a guest run. The n
 | `sharedState`, `sharedContext` (`ICCloudContext`) | GUESS: one instance, made on first use |
 | `initializeDownloaderAfterDelayIfNecessary`, `setShareNotifierEnabled:`, `refreshBiometricsContext`, `refreshHasPasscode` | GUESS: do nothing |
 | `ic_containsFaultingManagedObjects:` (`NSManagedObject`) | GUESS: `YES` if any object of the collection is a fault |
+| `managedObjectContext`, `databaseOpenError`, `persistentContainer` (`ICNoteContext`) | GUESS: return `nil` while note storage is not wired |
+| `workerManagedObjectContext` (`ICNoteContext`) | GUESS: an empty `NSPrivateQueueConcurrencyType` `NSManagedObjectContext` with no persistent store (unblocks background `perform` / `withCheckedContinuation` launch tasks without wiring note storage) |
+| `setDeauthenticationTimerRunLoopModes:` (`ICAuthenticationState`) | GUESS: retains the modes object |
+| `extendDeauthenticationTimer` (`ICAuthenticationState`) | GUESS: do nothing |
+| `setCloudContextDelegate:` (`ICCloudContext`) | GUESS: unretained delegate setter |
+| `hasSharedContext` (`ICNoteContext`) | returns `YES` after `startSharedContextWithOptions:` has created the shared context |
+| `primaryICloudACAccount` (`ICNoteContext`), `temporaryAssetDirectoryURL` (`ICCloudSyncingObject`), `deviceMigrationStateWithDeviceIdentifier:context:` (`ICDeviceMigrationState`), `cloudKitAccountInContext:` (`ICAccount`) | GUESS: `nil` |
+| `deviceMigrationStatesByAccountIDInContext:` (`ICDeviceMigrationState`), `allActiveAccountsInContext:`, `allActiveCloudKitAccountsInContext:` (`ICAccount`), `notesMatchingPredicate:context:` (`ICNote`), `attachmentsMatchingPredicate:context:` (`ICBaseAttachment`), `ic_objectsMatchingPredicate:context:`, `ic_objectIDsMatchingPredicate:context:`, `ic_objectIDsMatchingPredicate:sortDescriptors:context:` (`NSManagedObject`) | GUESS: empty dictionary or empty array (no note storage wired) |
+| `isCloudKitAccountAvailable` (`ICAccount`), `fastSyncEnabled`, `requestUserNotificationAuthorizationAtLaunch` (`ICCloudConfiguration`), `hasAnySharedObjectInContext:` (`ICCloudSyncingObject`) | GUESS: `NO` |
+| `predicateForVisibleObjects`, `predicateForUnmarkedForDeletionObjects` (`ICCloudSyncingObject`) | GUESS: `[NSPredicate predicateWithValue:YES]` |
+| `predicateForPasswordProtectedObjects` (`ICCloudSyncingObject`), `predicateForAllPaperKitBackedAttachments` (`ICAttachment`) | GUESS: `[NSPredicate predicateWithValue:NO]` |
+| `regenerateStandardizedContentForAllHashtagsInContext:hasChanges:` (`ICHashtag`) | GUESS: do nothing; `hasChanges` is not dereferenced because its argument type is not verified |
+| `initWithManagedObjectContext:` (`ICParticipantUpdater`) | GUESS: retains the managed object context and releases it on `dealloc` |
+| `updateWithCompletion:` (`ICParticipantUpdater`) | GUESS: do nothing, then call the completion block later with an error (DarlingStubFailCompletion) |
+| `ic_save` (`NSManagedObjectContext`) | returns `YES` if `![self hasChanges]`, otherwise delegates to `[self save:&error]` |
+| `launchTaskMaxRetries` (`ICCloudConfiguration`) | GUESS: `3` (positive retry budget for upgrade launch tasks) |
+| `sharedScheduler` (`ICBackgroundTaskScheduler`), `sharedConfiguration` (`ICCloudConfiguration`) | GUESS: one instance, made on first use |
+| `markOldTrashedNotesForDeletionInContext:` (`ICNoteContext`), `deletePreviewItemHardLinkURLsWithContext:` (`ICAttachmentModel`), `enumerate*` (`ICCloudSyncingObject`, `ICNote`, `ICAttachment`, `ICInlineAttachment`, `ICMedia`, `ICAttachmentPreviewImage`), `ic_enumerateObjectsMatchingPredicate:sortDescriptors:relationshipKeyPathsForPrefetching:context:batchSize:saveAfterBatch:usingBlock:` (`NSManagedObject`), `registerTask:` (`ICBackgroundTaskScheduler`), `registerStateHandler`, `syncWithReason:completionHandler:` (`ICCloudContext`), `loadSharedConfigurationWithCompletionHandler:` (`ICCloudConfiguration`), `fetchAndSetMigrationStateForAccountID:withCompletionHandler:`, `updateAllLegacyAccountMigrationStatesInContext:`, `deleteMigratedHTMLAccountsInContext:` (`ICMigrationUtilities`), `deletePasteboardDataFiles` (`ICDataPersister`) | GUESS: do nothing; enumeration and completion blocks are not invoked |
+| `sharedController` (`ICCloudNotificationsController`) | GUESS: one instance, made on first use |
+| `isAuthenticated`, `biometricsEnabledForAccount:` (`ICAuthenticationState`), `containsUnduplicatableNotes:` (`ICNote`), `shouldAuthenticateWithCustomPasswordForObject:` (`ICCryptoStrategyFactory`), `biometricsAvailable`, `biometricsEnrolled`, `biometricsLockedOut` (`ICLocalAuthentication`) | GUESS: `NO` |
+| `defaultAccountInContext:`, `localAccountInContext:` (`ICAccount`), `noteWithUUID:context:`, `newEmptyNoteWithUUID:folder:` (`ICNote`), `accountToAddSmartFolderWithModernContext:`, `defaultAccountWithHTMLNoteContext:` (`ICDefaultAccountUtilities`), `legacyAccountForPrimaryICloudAccountWithContext:` (`ICLegacyAccountUtilities`) | GUESS: `nil` (no note storage wired) |
+| `allActiveAccountsInContextSortedByAccountType:` (`ICAccount`) | GUESS: empty array (no note storage wired) |
+| `isSubscribedToMentionNotificationsForAccount:` (`ICCloudNotificationsController`) | GUESS: `NO` |
+| `predicateForAttachmentBrowserWithContext:` (`ICAttachment`) | GUESS: `[NSPredicate predicateWithValue:NO]` (no note storage wired) |
+| `snapshotManagedObjectContext` (`ICNoteContext`) | GUESS: an empty `NSPrivateQueueConcurrencyType` `NSManagedObjectContext` with no persistent store (unblocks import/snapshot callers without wiring note storage) |
+| `logProfilingWithMessage:` (`ICSearchProfiler`) | GUESS: do nothing |
+| `newOperationQueueWithName:` (`ICSearchQueryOperation`) | GUESS: returns a newly allocated (+1) `NSOperationQueue` with `name` set when non-nil |
+| `updateSubscriptionPreferenceForMentionNotifications:forAccount:` (`ICCloudNotificationsController`) | GUESS: do nothing |

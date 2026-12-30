@@ -58,6 +58,18 @@ AXError AXUIElementCopyActionDescription(AXUIElementRef element, CFStringRef act
 AXError AXUIElementPerformAction(AXUIElementRef element, CFStringRef action);
 AXError AXUIElementCopyElementAtPosition(AXUIElementRef application, float x, float y, AXUIElementRef *element);
 
+typedef struct __AXObserver *AXObserverRef;
+typedef void (*AXObserverCallback)(AXObserverRef observer, AXUIElementRef element, CFStringRef notification,
+	void *refcon);
+typedef void (*AXObserverCallbackWithInfo)(AXObserverRef observer, AXUIElementRef element, CFStringRef notification,
+	CFDictionaryRef info, void *refcon);
+CFTypeID AXObserverGetTypeID(void);
+AXError AXObserverCreate(pid_t application, AXObserverCallback callback, AXObserverRef *observer);
+AXError AXObserverCreateWithInfoCallback(pid_t application, AXObserverCallbackWithInfo callback, AXObserverRef *observer);
+CFRunLoopSourceRef AXObserverGetRunLoopSource(AXObserverRef observer);
+AXError AXObserverAddNotification(AXObserverRef observer, AXUIElementRef element, CFStringRef notification, void *refcon);
+AXError AXObserverRemoveNotification(AXObserverRef observer, AXUIElementRef element, CFStringRef notification);
+
 #ifdef __cplusplus
 }
 #endif

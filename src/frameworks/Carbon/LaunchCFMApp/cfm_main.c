@@ -222,6 +222,9 @@ int cfm_main(int argc, char **argv, const struct cfm_host *host, FILE *err)
 	set_partition(&container, host, path);
 	if (cfm_prepare(container.data, container.length, host, &fragment, &e) != CFM_OK)
 		return fail_error(err, path, &e);
+	/* the import libraries of the program's files are initialized before the program (their termination routines run after its) */
+	if (program_table != NULL && cfm_fragments_run_inits(program_table, 1) != CFM_FRAG_OK)
+		return fail(err, path, "the initialization routine of a library of the program failed");
 	if (!host->map(host->ctx, CFM_PAGE_SIZE, &block, &block_address))
 		return fail(err, path, "cannot map memory for the fragment initialization block");
 	base = strrchr(path, '/');

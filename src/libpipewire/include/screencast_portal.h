@@ -81,6 +81,7 @@ struct darling_screencast_stream
 	int32_t y;
 	int32_t width;
 	int32_t height;
+	int has_position; /* x and y are optional in the portal specification */
 	char id[128];
 	/* String form of serial (preferred) or node_id, for PW_KEY_TARGET_OBJECT. */
 	char target_object[48];
