@@ -36,7 +36,10 @@ FOUNDATION_EXPORT VNImageOption const VNImageOptionProperties;
 FOUNDATION_EXPORT VNImageOption const VNImageOptionCameraIntrinsics;
 FOUNDATION_EXPORT VNImageOption const VNImageOptionCIContext;
 
-@interface VNImageRequestHandler : NSObject
+@interface VNImageRequestHandler : NSObject {
+@private
+    id _imageInput;
+}
 
 - (instancetype)initWithCGImage:(CGImageRef)image options:(NSDictionary<VNImageOption, id> *)options;
 - (instancetype)initWithCGImage:(CGImageRef)image orientation:(CGImagePropertyOrientation)orientation options:(NSDictionary<VNImageOption, id> *)options;
