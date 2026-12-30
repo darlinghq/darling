@@ -20,6 +20,8 @@ add_framework(NetAppsUtilitiesUI
 		system
 		objc
 		Foundation
+		UIKitCore
 )
 
 target_compile_options(NetAppsUtilitiesUI PRIVATE -fvisibility=hidden -fno-objc-arc)
+target_include_directories(NetAppsUtilitiesUI PRIVATE ${CMAKE_SOURCE_DIR}/src/frameworks/UIKit/include)
