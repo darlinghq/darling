@@ -43,12 +43,6 @@
     DarlingStubForwardInvocation(self, anInvocation);
 }
 
-- (instancetype)initWithCoder:(NSCoder *)coder
-{
-    NSUnimplementedMethod();
-    return self;
-}
-
 - (void)setDelegate:(id)delegate
 {
     NSUnimplementedMethod();
