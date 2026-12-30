@@ -70,6 +70,8 @@ static const uint32_t *record_args(const struct classic_cb_slot *slot, uint32_t 
 	return mapped;
 }
 
+void (*classic_cb_filter_event)(void *event);
+
 uint32_t classic_cb_invoke(const struct classic_cb_slot *slot, uint32_t proc_info, const uint32_t *args, const struct classic_cb_buf *bufs,
 	unsigned nbufs)
 {

@@ -33,6 +33,11 @@ void *classic_cb_bind(struct classic_cb_slot *slots, void *const *thunks, unsign
    (a native routine) its address as the guest sees it. NIL and -1 stay as they are. */
 uint32_t classic_cb_unbind(const struct classic_cb_slot *slots, void *const *thunks, unsigned n, const struct classic_glue_env *env, void *thunk);
 
+/* A modal filter procedure (ModalFilterUPP) is handed an event of Darling's Dialog Manager, while the program knows a window that it keeps
+   in storage of its own by that storage. When set, rewrites the window that the event names before the procedure sees it
+   (classic_dialogs.c). */
+extern void (*classic_cb_filter_event)(void *event);
+
 /* Runs the 68k routine of the slot with the parameters args; returns its result (0 when the routine could not run, which is reported on
    stderr: a callback has no way to return an error) */
 uint32_t classic_cb_invoke(const struct classic_cb_slot *slot, uint32_t proc_info, const uint32_t *args, const struct classic_cb_buf *bufs,

@@ -1358,12 +1358,12 @@ static bool eventRecordOf(EventRef event, EventRecord* r)
 		r->message = (unsigned char) ch | (code & 0xFF) << 8;
 		return true;
 	}
-	if (cls == kEventClassWindow && (kind == kEventWindowUpdate || kind == kEventWindowActivated || kind == kEventWindowDeactivated))
+	if (cls == kEventClassWindow && (kind == kEventWindowUpdate || kind == kEventWindowPaint || kind == kEventWindowActivated || kind == kEventWindowDeactivated))
 	{
 		WindowRef window = NULL;
 
 		GetEventParameter(event, kEventParamDirectObject, typeWindowRef, NULL, sizeof(window), NULL, &window);
-		r->what = kind == kEventWindowUpdate ? updateEvt : activateEvt;
+		r->what = kind == kEventWindowUpdate || kind == kEventWindowPaint ? updateEvt : activateEvt;
 		r->message = (unsigned long) window;
 		if (kind == kEventWindowActivated)
 			r->modifiers |= activeFlag;

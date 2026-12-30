@@ -38,8 +38,20 @@ enum { PARAM_ERR = -50 };
 
 static uint32_t std_filter_stub;
 
+/* The window of an update or activate event is, to the program, the address of the window's record, which for a dialog in the program's
+   own storage is not the window that Darling's Dialog Manager names; a filter procedure compares it with its dialog */
+static void filter_event(void *event)
+{
+	uint16_t what = classic_get16(event);
+	uint8_t *message = (uint8_t *)event + 2;
+
+	if (what == 6 /* updateEvt */ || what == 8 /* activateEvt */)
+		classic_put32(message, (uint32_t)(uintptr_t)classic_window_guest((void *)(uintptr_t)classic_get32(message)));
+}
+
 void classic_dialogs_set_std_filter(uint32_t address)
 {
+	classic_cb_filter_event = filter_event;
 	std_filter_stub = address;
 }
 

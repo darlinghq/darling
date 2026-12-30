@@ -560,6 +560,8 @@ class Glue:
             for i, (c, size, ro, opaque) in enumerate(ps):
                 out.append("\targs[%d] = %s;" % (i, "(uint32_t)(uintptr_t)a%d" % i if opaque else "cg_guest(&s->env, a%d)" % i if c == "void *"
                                                  else "(uint32_t)a%d" % i))
+            if upp == "ModalFilterUPP":  # the event's window as the program knows it (classic_callback.h)
+                out.insert(len(out) - len(ps), "\tif (classic_cb_filter_event != NULL)\n\t\tclassic_cb_filter_event(a1);")
             for k, (i, (c, size, ro, _)) in enumerate(bufs):
                 out.append("\tbufs[%d] = (struct classic_cb_buf){%d, a%d, %d, %d};" % (k, i, i, size, int(ro)))
             call = "classic_cb_invoke(s, 0x%08Xu, args, %s, %d)" % (cb["info"], "bufs" if bufs else "NULL", len(bufs))
