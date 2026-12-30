@@ -22,6 +22,9 @@
 
 @implementation AVAudioConnectionPoint
 
+// Not implemented: left to the forwarding below, like the rest of the class.
+@dynamic node, bus;
+
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
     return AVAudioStubSignature(aSelector);
