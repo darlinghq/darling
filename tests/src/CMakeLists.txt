@@ -980,7 +980,7 @@ endforeach()
 # cases follow the frameworks.
 list(GET DARLING_TEST_RUNNER 0 launcher)
 foreach (entry IN ITEMS
-		"coregraphics_portal_displays|coregraphics-portal-displays.m|CoreGraphics,IOSurface|both,main,other,scaled"
+		"coregraphics_portal_displays|coregraphics-portal-displays.m|CoreGraphics,IOSurface|both,main,other,scaled,nopos"
 		"cg_display_stream_frame_time|cg-display-stream-frame-time.m|CoreGraphics,IOSurface|rate"
 		"cg_portal_capture_allowed|cg-portal-capture-allowed.m|Cocoa,CoreGraphics,IOSurface|main")
 	string(REPLACE "|" ";" entry "${entry}")

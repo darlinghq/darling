@@ -242,20 +242,27 @@ static int64_t rectangle_overlap(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
 }
 
 /* Returns the stream of the requested rectangle, or count when there is none.
- * A zero-sized request means "any monitor". With only_display the best covering
- * stream is used, else the first one. Otherwise the portal must place a stream
- * on the rectangle: it covers most of it or, with no size told, starts where it
+ * A zero-sized request means "any monitor". With only_display, or when no
+ * stream has a position, the best covering stream is used, else the first one.
+ * Otherwise the portal must place a stream on the rectangle: it covers most of it or, with no size told, starts where it
  * does. */
 static uint32_t select_stream(const struct darling_screencast_stream* streams, uint32_t count,
 	int32_t x, int32_t y, uint32_t width, uint32_t height, int only_display)
 {
-	uint32_t best = only_display ? 0 : count, i;
-	int64_t best_score = only_display ? 0 : (int64_t) width * height / 2;
+	uint32_t best, i;
+	int64_t best_score;
 
 	if (!streams || count == 0)
 		return 0;
 	if (!width && !height)
 		return 0;
+
+	for (i = 0; i < count && !streams[i].has_position; i++)
+		;
+	if (i == count)
+		only_display = 1;
+	best = only_display ? 0 : count;
+	best_score = only_display ? 0 : (int64_t) width * height / 2;
 
 	for (i = 0; i < count; i++)
 	{
