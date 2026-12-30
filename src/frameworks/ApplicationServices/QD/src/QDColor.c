@@ -436,6 +436,13 @@ void SetEntries(short start, short count, ColorSpec *aTable)
 	QDDeviceTableChanged(device);
 }
 
+// How many entries a table that SaveEntries and RestoreEntries work on has room for. Its ctSize does not say: a program
+// allocates the block for the entries of its request list, which alone says which entries there are, and need not set it.
+static long heldEntries(CTabHandle t)
+{
+	return (GetHandleSize((Handle) t) - (long) offsetof(ColorTable, ctTable)) / (long) sizeof(ColorSpec);
+}
+
 // Saves the entries that the request list names (positions in the table; reqLSize is one less than their number) from
 // srcTable, or from the table of the current device when that is NULL, into resultTable, in the order of the list. The
 // request that names an entry that the table does not have is set to colReqErr, and QDError says colReqErr when any is.
@@ -472,10 +479,12 @@ void SaveEntries(CTabHandle srcTable, CTabHandle resultTable, ReqListRec *select
 		gQDError = paramErr;
 		return;
 	}
+	// The entries the result holds: those its block has room for (see heldEntries)
+	const long held = heldEntries(resultTable);
 	gQDError = noErr;
 	for (int k = 0; k <= selection->reqLSize; k++) {
 		short index = selection->reqLData[k];
-		if (index < 0 || index > (*src)->ctSize || k > (*resultTable)->ctSize) {
+		if (index < 0 || index > (*src)->ctSize || k >= held) {
 			selection->reqLData[k] = colReqErr;
 			gQDError = colReqErr;
 			continue;
@@ -501,10 +510,11 @@ void RestoreEntries(CTabHandle srcTable, CTabHandle dstTable, ReqListRec *select
 		gQDError = paramErr;
 		return;
 	}
+	const long held = heldEntries(srcTable);
 	gQDError = noErr;
 	for (int k = 0; k <= selection->reqLSize; k++) {
 		short index = selection->reqLData[k];
-		if (index < 0 || index > (*dst)->ctSize || k > (*srcTable)->ctSize) {
+		if (index < 0 || index > (*dst)->ctSize || k >= held) {
 			selection->reqLData[k] = colReqErr;
 			gQDError = colReqErr;
 			continue;
