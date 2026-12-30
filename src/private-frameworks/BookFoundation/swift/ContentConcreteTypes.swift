@@ -22,7 +22,7 @@ public struct BookInfo: AssetInfo {
 		(storeData?.attributes["isRTL"] as? Bool) ?? (contentKind == .manga)
 	}
 	public var pageCount: Int? {
-		(storeData?.attributes["pageCount"] as? NSNumber)?.integerValue
+		(storeData?.attributes["pageCount"] as? NSNumber)?.intValue
 	}
 }
 
@@ -39,7 +39,7 @@ public struct AudiobookInfo: AssetInfo {
 	public var contentKind: ContentKind { .audiobook }
 	public var assetType: AssetType { .audiobook }
 	public var isSG: Bool { libraryData?.isSG ?? false }
-	public var duration: Int64? { (storeData?.attributes["trackTimeMillis"] as? NSNumber)?.longLongValue }
+	public var duration: Int64? { (storeData?.attributes["trackTimeMillis"] as? NSNumber)?.int64Value }
 	public var narrator: String? { storeData?.narrator }
 }
 
