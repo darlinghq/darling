@@ -141,7 +141,9 @@ int main(int argc, char **argv) {
         CFIndex latinIndices[32];
         CFIndex latinCount = glyphsOf(latin, latinGlyphs, latinAdvances, latinIndices, 32);
         count = glyphsOf(line, glyphs, advances, indices, 32);
-        expect(latinCount == 11 && count == 13 && memcmp(glyphs, latinGlyphs, latinCount * sizeof(CGGlyph)) == 0 &&
+        // how many glyphs the Latin text takes depends on the installed font (it may join "fi"); the two Hebrew letters
+        // come with one each
+        expect(latinCount > 0 && count == latinCount + 2 && memcmp(glyphs, latinGlyphs, latinCount * sizeof(CGGlyph)) == 0 &&
                        memcmp(advances, latinAdvances, latinCount * sizeof(CGFloat)) == 0,
                "Latin text next to Hebrew keeps its glyphs and advances");
         CFRelease(latin);
