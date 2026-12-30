@@ -1278,6 +1278,13 @@ static OSStatus sendEvent(const AppleEvent* event, AppleEvent* reply, AESendMode
 	int64_t timeoutMs = timeoutToMs(timeOutInTicks);
 	Boolean wantReply = (sendMode & 3) == kAEWaitReply || (sendMode & 3) == kAEQueueReply;
 
+	if (pid == getpid() && (sendMode & kAEDontExecute) != 0) {
+		// An application sends itself an event with this mode for a recorder only and does the work itself (Inside
+		// Macintosh: Interapplication Communication, "Recording Apple Events"; AEDataModel.h): no handler runs. There is
+		// no recording here, so nothing else is done.
+		return noErr;
+	}
+
 	if (pid == getpid()) {
 		// An event for this process runs its handler directly, whatever the send mode (also when nobody waits for
 		// the reply: macOS does not hand it to the event loop as a high-level event); the main run loop may be the

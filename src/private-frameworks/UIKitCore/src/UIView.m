@@ -773,6 +773,13 @@ static CGRect convertRect(CGRect rect, CGPoint (^convert)(CGPoint))
 	[UITraitCollection setCurrentTraitCollection:[self traitCollection]];
 	UIGraphicsPushContext(context);
 	CGContextSaveGState(context);
+	/* UIKit draws with the origin at the top left.  CALayer turns the context
+	 * that way only under a flipped ancestor, which a view that is not on
+	 * screen does not have. */
+	if (![layer contentsAreFlipped]) {
+		CGContextTranslateCTM(context, 0, CGRectGetMinY(bounds) + CGRectGetMaxY(bounds));
+		CGContextScaleCTM(context, 1, -1);
+	}
 	if (_clearsContextBeforeDrawing)
 		CGContextClearRect(context, bounds);
 	[self drawRect:bounds];

@@ -987,6 +987,44 @@ static void requestKeyboardFocus(WindowRef window)
 
 #pragma mark CoreGraphics events
 
+static CGSize contentSize(WindowRef window);
+
+// The Window Manager paints a window's content with its background when it shows it or gives it new area, before the
+// program draws: what was in it is gone, and it is not left without pixels when the program declares it valid. Inside
+// Macintosh: Macintosh Toolbox Essentials, Window Manager, "How a Window Is Drawn". Black-box observation on Mojave
+// 10.14.4 (i386, and x86_64 for compositing windows): the content color is used, also over what a program drew before
+// showing the window. An overlay window is transparent where it has not been drawn; the windows of the classic screen
+// are painted by their definitions.
+static void paintContentBackground(WindowRef window, CGRect area)
+{
+	if (!window->visible || window->screen || window->windowClass == kOverlayWindowClass)
+		return;
+#ifndef __LP64__
+	if (window->hasContentPattern)
+	{
+		Rect rect = { CGRectGetMinY(area), CGRectGetMinX(area), CGRectGetMaxY(area), CGRectGetMaxX(area) };
+
+		erasePortPattern(window, &rect);
+		return;
+	}
+#endif
+	CGColorRef color = _HIWindowCopyBackgroundColor(window);
+	CGContextRef context = _HIWindowBeginDrawing(window);
+
+	if (context)
+	{
+		CGContextSaveGState(context);
+		if (color)
+			CGContextSetFillColorWithColor(context, color);
+		else
+			CGContextSetRGBFillColor(context, 1, 1, 1, 1);
+		CGContextFillRect(context, area);
+		CGContextRestoreGState(context);
+		_HIWindowEndDrawing(window, context, area);
+	}
+	CGColorRelease(color);
+}
+
 #ifndef __LP64__
 // The part of the port's rectangle that has pixels (in the port's coordinates): all of it for a port with pixels of its own, the part
 // that is on the display for a window port that has the display's memory laid out for it (see the QD ports). Empty for none.
@@ -1029,7 +1067,17 @@ static void contentGainedPixels(WindowRef window, const Rect* before)
 			continue;
 		// an overlay window is transparent where it has not been drawn
 		if (window->windowClass != kOverlayWindowClass)
+		{
 			_QDPortClearRectToWhite(window->port, &parts[i]);
+			if (window->hasContentColor)
+			{
+				Rect bounds;
+
+				GetPortBounds(window->port, &bounds);
+				paintContentBackground(window, CGRectMake(parts[i].left - bounds.left, parts[i].top - bounds.top,
+					parts[i].right - parts[i].left, parts[i].bottom - parts[i].top));
+			}
+		}
 		RectRgn(one, &parts[i]);
 		UnionRgn(gained, one, gained);
 	}
@@ -1066,6 +1114,9 @@ static void windowBoundsChanged(WindowRef window, const Rect* now, UInt32 flags)
 		if (now->right - now->left != previous.right - previous.left || now->bottom - now->top != previous.bottom - previous.top)
 			_QDResizePort(window->port, now->right - now->left, now->bottom - now->top);
 		contentGainedPixels(window, &shownBefore);
+		// what the window shows at its new size does not wait for the program to ask for events
+		if (window->visible && !window->screen)
+			QDFlushPortBuffer(window->port, NULL);
 	}
 	if (usesDefinition(window))
 	{
@@ -1085,6 +1136,11 @@ static void windowBoundsChanged(WindowRef window, const Rect* now, UInt32 flags)
 	if (now->left != previous.left || now->top != previous.top)
 		flags |= kWindowBoundsChangeOriginChanged;
 
+#ifdef __LP64__
+	// the backing of the new size starts out empty
+	if (flags & kWindowBoundsChangeSizeChanged)
+		paintContentBackground(window, (CGRect) { CGPointZero, contentSize(window) });
+#endif
 	if (flags & kWindowBoundsChangeSizeChanged)
 		_HIControlsWindowResized(window, now->right - now->left, now->bottom - now->top);
 #if !__LP64__
@@ -2871,6 +2927,7 @@ void ShowWindow(WindowRef window)
 #ifndef __LP64__
 	paintDefinitionFrame(window);
 #endif
+	paintContentBackground(window, (CGRect) { CGPointZero, contentSize(window) });
 
 	// Everything in it is to be drawn
 	Rect all = { 0, 0, window->content.bottom - window->content.top, window->content.right - window->content.left };
@@ -4713,6 +4770,16 @@ CGColorRef _HIWindowCopyBackgroundColor(WindowRef window)
 		if (HIThemeBrushCreateCGColor(window->brush, &color) == noErr)
 			return color;
 		return NULL;
+	}
+	if (window->hasContentColor)
+	{
+		CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+		CGFloat components[4] = { window->contentColor.red / 65535.0, window->contentColor.green / 65535.0,
+			window->contentColor.blue / 65535.0, 1 };
+
+		color = CGColorCreate(space, components);
+		CGColorSpaceRelease(space);
+		return color;
 	}
 	if (!window->compositing || window->windowClass == kOverlayWindowClass)
 		return NULL;
