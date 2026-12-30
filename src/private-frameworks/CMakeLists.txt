@@ -603,6 +603,7 @@ if (COMPONENT_gui)
 		darling_add_unit(pfw-FMIPCore FMIPCore)
 		darling_add_unit(pfw-AccessibilitySettingsUI AccessibilitySettingsUI)
 		add_subdirectory(AppAnalytics)
+		darling_add_unit(pfw-WeatherAnalytics WeatherAnalytics)
 		add_subdirectory(AppSubscriptions)
 		add_subdirectory(CommunicationsUI)
 
