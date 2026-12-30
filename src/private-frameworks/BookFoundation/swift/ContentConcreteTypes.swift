@@ -22,7 +22,7 @@ public struct BookInfo: AssetInfo {
 		(storeData?.attributes["isRTL"] as? Bool) ?? (contentKind == .manga)
 	}
 	public var pageCount: Int? {
-		(storeData?.attributes["pageCount"] as? NSNumber)?.integerValue
+		(storeData?.attributes["pageCount"] as? NSNumber)?.intValue
 	}
 }
 

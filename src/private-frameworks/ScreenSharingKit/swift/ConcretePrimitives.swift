@@ -213,7 +213,7 @@ open class MockUserDefaultsPrimitives: UserDefaultsPrimitives {
 			guard let val = dict[key] else { return 0 }
 			if let i = val as? Int { return i }
 			if let b = val as? Bool { return b ? 1 : 0 }
-			if let n = val as? NSNumber { return n.integerValue }
+			if let n = val as? NSNumber { return n.intValue }
 			if let bi = val as? any BinaryInteger { return Int(clamping: bi) }
 			if let s = val as? String { return Int(s) ?? 0 }
 			return 0

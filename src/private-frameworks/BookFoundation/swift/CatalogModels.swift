@@ -319,7 +319,7 @@ open class MSeries: MResource {
 	}
 
 	public final var itemCountForDisplay: Int? {
-		(attributes["itemCountForDisplay"] as? NSNumber)?.integerValue
+		(attributes["itemCountForDisplay"] as? NSNumber)?.intValue
 	}
 
 	public final var assets: [MAsset]? {
@@ -355,7 +355,7 @@ public final class MAudiobookSeries: MSeries {
 	public override class var type: MResourceType { .audiobookSeries }
 
 	public var narratorCount: Int? {
-		(attributes["narratorCount"] as? NSNumber)?.integerValue ?? narratorNames?.count
+		(attributes["narratorCount"] as? NSNumber)?.intValue ?? narratorNames?.count
 	}
 
 	public var narratorNames: [String]? {
