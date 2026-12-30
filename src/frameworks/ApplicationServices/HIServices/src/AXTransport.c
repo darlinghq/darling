@@ -135,12 +135,13 @@ static Boolean parseMessage(const mach_msg_header_t *header, mach_msg_id_t id, A
 
 // --- The process that answers ---
 
-static _Atomic(const AXServerCallbacks *) serverCallbacks, alternateCallbacks;
-static pthread_mutex_t serverLock = PTHREAD_MUTEX_INITIALIZER;
+static _Atomic(const AXServerCallbacks *) providers[4]; // by the two highest bits of their tokens
+static Boolean started;
+static pthread_mutex_t serverLock = PTHREAD_MUTEX_INITIALIZER; // for changes of both
 
 static const AXServerCallbacks *callbacksFor(uint64_t token)
 {
-	return atomic_load(token & kAXServerAlternateTokenBit ? &alternateCallbacks : &serverCallbacks);
+	return atomic_load(&providers[token >> 62]);
 }
 static UInt32 ownPIDVersion;
 
@@ -434,7 +435,7 @@ static AXError startServer(const AXServerCallbacks *callbacks, _Atomic(const AXS
 		pthread_mutex_unlock(&serverLock);
 		return kAXErrorIllegalArgument;
 	}
-	if (atomic_load(&serverCallbacks) || atomic_load(&alternateCallbacks))
+	if (started)
 	{
 		atomic_store(slot, callbacks);
 		pthread_mutex_unlock(&serverLock);
@@ -461,6 +462,7 @@ static AXError startServer(const AXServerCallbacks *callbacks, _Atomic(const AXS
 			{
 				pthread_detach(thread);
 				_LSCheckInAccessibilityPort(port);
+				started = true;
 				error = kAXErrorSuccess;
 			}
 			else
@@ -479,12 +481,14 @@ static AXError startServer(const AXServerCallbacks *callbacks, _Atomic(const AXS
 
 AXError AXServerStart(const AXServerCallbacks *callbacks)
 {
-	return startServer(callbacks, &serverCallbacks);
+	return startServer(callbacks, &providers[0]);
 }
 
-AXError AXServerStartAlternate(const AXServerCallbacks *callbacks)
+AXError AXServerStartAlternate(const AXServerCallbacks *callbacks, AXServerToken tokenBit)
 {
-	return startServer(callbacks, &alternateCallbacks);
+	if (tokenBit != kAXServerAlternateTokenBit && tokenBit != kAXServerSecondAlternateTokenBit)
+		return kAXErrorIllegalArgument;
+	return startServer(callbacks, &providers[tokenBit >> 62]);
 }
 
 AXUIElementRef AXServerCreateElement(AXServerToken token)

@@ -226,6 +226,8 @@ endforeach()
 foreach(name IN LISTS carbon_hi_display_tests)
 	darling_guest_test(${name} DISPLAY ARCHS i386 LIBRARIES Carbon CoreFoundation CoreGraphics)
 endforeach()
+# The accessibility elements of the Data Browser, of an HIObject and of AppKit's place in HIServices, in one process
+darling_guest_test(carbon_accessibility_providers DISPLAY ARCHS i386 LIBRARIES Carbon CoreFoundation)
 darling_guest_test(carbon_hievent_core DISPLAY ARCHS i386 x86_64 LIBRARIES Carbon CoreFoundation)
 darling_guest_test(carbon_hiview_exports ARCHS i386 LIBRARIES Carbon)
 foreach(name IN LISTS carbon_hi_tests carbon_hi_display_tests)

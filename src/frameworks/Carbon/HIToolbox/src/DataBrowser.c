@@ -3783,7 +3783,7 @@ static Boolean ensureBrowserAXServer(void)
 	static Boolean running;
 
 	if (!running)
-		running = AXServerStart(&callbacks) == kAXErrorSuccess;
+		running = AXServerStartAlternate(&callbacks, kAXServerSecondAlternateTokenBit) == kAXErrorSuccess;
 	return running;
 }
 
@@ -3815,7 +3815,7 @@ AXUIElementRef AXUIElementCreateWithDataBrowserAndItemInfo(ControlRef inDataBrow
 			return AXServerCreateElement(item->token);
 	}
 
-	static AXServerToken nextToken = 1;
+	static AXServerToken nextToken = kAXServerSecondAlternateTokenBit;
 	BrowserAXItem* item = malloc(sizeof(*item));
 	if (!item)
 		return NULL;
