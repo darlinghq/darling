@@ -10,5 +10,6 @@ runner):
 |---|---|
 | Names and superclasses of the classes | from the imported names, measured |
 | Methods of the classes | unknown, they are stubs that log every message that their superclass does not have |
+| `+[UIView _naui_beginDebuggingAutolayout]` | zero-colon selector name observed from an unresolved Objective-C send at runtime; `NetAppsUtilitiesUI` ownership (inferred from `_naui_`), `NAUIAutolayoutDebugging` category name, `void` return type, and no-op behavior are guesses not yet measured on macOS |
 | Other names of the framework | missing |
 | Dylib versions `1.0.0`, 64-bit only | guess |
