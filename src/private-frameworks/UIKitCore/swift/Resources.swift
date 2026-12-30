@@ -22,12 +22,8 @@ extension UIImage: _ExpressibleByImageLiteral {
     }
 
     @nonobjc public required convenience init(imageLiteralResourceName name: String) {
-        // GUESS: returns an empty image when the named asset is absent, avoiding a trap on missing literals.
-        if UIImage(named: name) != nil {
-            self.init(failableImageLiteral: name)
-        } else {
-            self.init()
-        }
+        // A missing asset traps, as it does under Mac Catalyst on macOS 26.7.3 and 27.3.
+        self.init(failableImageLiteral: name)
     }
 }
 
