@@ -100,6 +100,7 @@ public struct ActionDrawerSearchResults {
 
 open class ActionDrawerDataSource: ObservableObject {
     public static let shared = ActionDrawerDataSource()
+    public let objectWillChange = ObservableObjectPublisher()
 
     private let lock = NSLock()
     private var actionsByID = OrderedDictionary<String, DrawerAction>()
