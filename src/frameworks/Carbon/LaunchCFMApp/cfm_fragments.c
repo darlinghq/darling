@@ -4,6 +4,7 @@
 #include <stdlib.h>
 
 #include "cfm_initblock.h"
+#include "cfm_libmap.h"
 #include "cfm_run.h"
 #include <string.h>
 
@@ -53,6 +54,7 @@ static void free_connection(struct cfm_connection *c)
 		free(c->symbols[i].name);
 	free(c->symbols);
 	free(c->library);
+	free(c->file_spec);
 	if (c->fragment != NULL && c->program == NULL) {
 		cfm_fragment_free(c->fragment);
 		free(c->fragment);
@@ -131,12 +133,140 @@ int cfm_fragments_add_program(struct cfm_fragments *f, const struct cfm_fragment
 	return c != NULL;
 }
 
+struct cfm_connection *cfm_fragments_library(struct cfm_fragments *f, const char *name)
+{
+	struct cfm_connection *c = connection_of(f, name);
+
+	return c != NULL && c->fragment != NULL ? c : NULL;
+}
+
+struct cfm_connection *cfm_fragments_add_library(struct cfm_fragments *f, const char *name, struct cfm_fragment *fragment)
+{
+	struct cfm_connection *c = add_connection(f, name);
+
+	if (c != NULL) {
+		c->fragment = fragment;
+		c->uses = 1;
+		c->term = fragment->entries.term.present ? fragment->entries.term.address : 0;
+		c->init_pending = 1;
+	}
+	return c;
+}
+
+static uint32_t call_init(const struct cfm_fragment *f, const struct cfm_host *host, uint32_t tvect, uint32_t arg);
+static void take_out(struct cfm_fragments *f, const struct cfm_connection *c);
+static uint8_t *map_bytes(const struct cfm_host *host, uint32_t length, uint32_t *address);
+
+/* With the lock held. Takes the libraries that still wait for their initialization out of the table. */
+static void drop_pending(struct cfm_fragments *f)
+{
+	size_t i = 0;
+
+	while (i < f->count)
+		if (f->connections[i]->init_pending) {
+			struct cfm_connection *c = f->connections[i];
+
+			take_out(f, c);
+			free_connection(c);
+		} else
+			i++;
+}
+
+/* Whether a library that c must be initialized after is still waiting */
+static int waits_for_another(const struct cfm_fragments *f, const struct cfm_connection *c)
+{
+	struct pef_import_library lib;
+	uint32_t i;
+	size_t k;
+
+	for (i = 0; i < c->fragment->loader.library_count; i++) {
+		if (pef_loader_library(&c->fragment->loader, i, &lib) != PEF_OK || !lib.init_before)
+			continue;
+		for (k = 0; k < f->count; k++)
+			if (f->connections[k] != c && f->connections[k]->init_pending && strcmp(f->connections[k]->library, lib.name) == 0)
+				return 1;
+	}
+	return 0;
+}
+
+/* With the lock held, which is let go while a routine runs (as get_fragment does) */
+static int16_t run_pending(struct cfm_fragments *f, int at_exit)
+{
+	const struct cfm_host *host = f->resolve.host;
+
+	for (;;) {
+		struct cfm_connection *c = NULL;
+		struct cfm_fragment *frag;
+		uint32_t block_at;
+		uint8_t *block;
+		size_t i;
+		int code = 0;
+
+		/* in the order they were added, which has a library after the ones it imports; libraries that import each other say
+		   with an import's initBefore flag which one is first (chapter 8, "Imported Library Description") */
+		for (i = 0; i < f->count && c == NULL; i++)
+			if (f->connections[i]->init_pending && !waits_for_another(f, f->connections[i]))
+				c = f->connections[i];
+		for (i = 0; i < f->count && c == NULL; i++)
+			if (f->connections[i]->init_pending)
+				c = f->connections[i];
+		if (c == NULL)
+			return CFM_FRAG_OK;
+		c->init_pending = 0;
+		frag = c->fragment;
+		if (f->loaded != NULL && !f->loaded(f->hook_ctx, frag))
+			code = CFM_FRAG_NO_MEMORY;
+		else if (frag->entries.init.present) {
+			block = map_bytes(host, CFM_INIT_BLOCK_AREA + CFM_FSSPEC_SIZE, &block_at);
+			if (block == NULL)
+				code = CFM_FRAG_NO_MEMORY;
+			else {
+				cfm_init_block_fill(block, block_at, c->container_at, c->container_length, c->library);
+				if (c->file_spec != NULL) {
+					memcpy(block + CFM_INIT_BLOCK_AREA, c->file_spec, CFM_FSSPEC_SIZE);
+					cfm_init_block_disk(block, block_at + CFM_INIT_BLOCK_AREA, c->container_offset, c->container_length);
+				}
+				c->initializing = 1;
+				if (f->init_depth++ == 0)
+					f->init_thread = pthread_self();
+				pthread_mutex_unlock(&f->lock);
+				atomic_fetch_add(&f->in_routine, 1);
+				code = cfm_init_error(call_init(frag, host, frag->entries.init.address, block_at));
+				atomic_fetch_sub(&f->in_routine, 1);
+				pthread_mutex_lock(&f->lock);
+				c->initializing = 0;
+				if (--f->init_depth == 0)
+					pthread_cond_broadcast(&f->init_done);
+			}
+		}
+		if (code != 0) {
+			take_out(f, c);
+			free_connection(c);
+			drop_pending(f);
+			return (int16_t)code;
+		}
+		if (at_exit && c->term != 0 && host->at_exit != NULL)
+			host->at_exit(host->ctx, c->term);
+	}
+}
+
+int16_t cfm_fragments_run_inits(struct cfm_fragments *f, int at_exit)
+{
+	int16_t result;
+
+	pthread_mutex_lock(&f->lock);
+	result = run_pending(f, at_exit);
+	pthread_mutex_unlock(&f->lock);
+	return result;
+}
+
 int16_t cfm_get_shared_library(struct cfm_fragments *f, const char *name, uint32_t arch, uint32_t options,
 	struct cfm_connection **connection)
 {
 	struct pef_import_library lib;
 	struct cfm_connection *c = NULL;
 	int16_t result = CFM_FRAG_OK;
+	size_t i;
 
 	if (options != CFM_LOAD_REFERENCE && options != CFM_LOAD_FIND && options != CFM_LOAD_PRIVATE)
 		return CFM_FRAG_PARAM;
@@ -152,12 +282,28 @@ int16_t cfm_get_shared_library(struct cfm_fragments *f, const char *name, uint32
 	if (c == NULL && options == CFM_LOAD_FIND)
 		result = CFM_FRAG_NO_LIBRARY;
 	else if (c == NULL) {
-		if (!f->resolver.find_library(&f->resolve, &lib))
+		const char *why = NULL;
+		const struct cfm_fragment *own = NULL;
+		size_t before = f->count;
+
+		/* a private copy of a library of the program's files is a new one */
+		if (options == CFM_LOAD_PRIVATE && cfm_library_group(name) == NULL && f->resolve.host->app_library != NULL)
+			own = f->resolve.host->app_library(f->resolve.host->app_libraries, name, 0, 0, 1, &why);
+		if (own == NULL && !f->resolver.find_library(&f->resolve, &lib)) {
 			result = f->resolve.miss.reason == CFM_MISS_LOAD ? CFM_FRAG_LIB_CONN : CFM_FRAG_NO_LIBRARY;
-		else if ((c = add_connection(f, name)) == NULL)
-			result = CFM_FRAG_NO_MEMORY;
-		else
-			c->private_copy = options == CFM_LOAD_PRIVATE;
+			drop_pending(f);
+		} else {
+			/* a fragment the search loaded is in the table already */
+			for (i = before; i < f->count; i++)
+				if (f->connections[i]->fragment != NULL && strcmp(f->connections[i]->library, name) == 0)
+					c = f->connections[i];
+			if (c == NULL && (c = add_connection(f, name)) == NULL)
+				result = CFM_FRAG_NO_MEMORY;
+			else
+				c->private_copy = options == CFM_LOAD_PRIVATE;
+		}
+		if (result == CFM_FRAG_OK && (result = run_pending(f, 0)) != CFM_FRAG_OK)
+			c = NULL;
 	} else if (options == CFM_LOAD_REFERENCE && c->fragment != NULL)
 		c->uses++;
 	pthread_mutex_unlock(&f->lock);
@@ -387,6 +533,7 @@ static int16_t get_fragment(struct cfm_fragments *f, const uint8_t *memory, uint
 	if (cfm_prepare_library(container, length, host, frag, &err) != CFM_OK) {
 		cfm_error_message(&err, f->last_error, sizeof f->last_error);
 		free(frag);
+		drop_pending(f);
 		/* an import that is not found is the library or the symbol that is missing (cfragNoLibraryErr, cfragNoSymbolErr: Mac OS Runtime
 		   Architectures, "Code Fragment Manager Reference"); a container libpef refuses is a format error */
 		if (err.miss.reason == CFM_MISS_LIBRARY || err.miss.reason == CFM_MISS_ABSENT)
@@ -395,6 +542,11 @@ static int16_t get_fragment(struct cfm_fragments *f, const uint8_t *memory, uint
 			result = CFM_FRAG_NO_SYMBOL;
 		else
 			result = err.status == CFM_ERR_PEF && err.pef != PEF_ERR_SECTION_CONTENTS_BOUNDS ? CFM_FRAG_FORMAT : CFM_FRAG_LIB_CONN;
+		goto out;
+	}
+	if ((result = run_pending(f, 0)) != CFM_FRAG_OK) {
+		cfm_fragment_free(frag);
+		free(frag);
 		goto out;
 	}
 	if ((c = add_connection(f, name)) == NULL) {
