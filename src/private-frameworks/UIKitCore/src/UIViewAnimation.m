@@ -99,6 +99,7 @@ static NSMutableArray<_UIViewAnimationGroup *> *animationStack(void)
 }
 
 static BOOL animationsDisabled;
+static NSUInteger animationDisableCount;
 
 static _UIViewAnimationGroup *currentGroup(void)
 {
@@ -124,8 +125,8 @@ static CAMediaTimingFunction *timingForOptions(UIViewAnimationOptions options)
 static BOOL animates(UIView *view, _UIViewAnimationGroup *group)
 {
 	UIWindow *window = [view window];
-	return group != nil && !group->_disabled && !animationsDisabled && group->_duration > 0
-	       && window != nil && ![window isHidden];
+	return group != nil && !group->_disabled && !animationsDisabled && animationDisableCount == 0
+	       && group->_duration > 0 && window != nil && ![window isHidden];
 }
 
 static BOOL isAnimatableKey(NSString *key)
@@ -514,8 +515,18 @@ static void addTransition(UIView *view, _UIViewAnimationGroup *group, UIViewAnim
 	}
 }
 
-+ (BOOL)areAnimationsEnabled { return !animationsDisabled; }
++ (BOOL)areAnimationsEnabled { return !animationsDisabled && animationDisableCount == 0; }
 + (void)setAnimationsEnabled:(BOOL)enabled { animationsDisabled = !enabled; }
+
+/* Private nestable animation disable/enable pair.  GUESS: reference-counted
+ * separately from setAnimationsEnabled: with underflow clamped at 0 (not yet
+ * measured on macOS). */
++ (void)disableAnimation { animationDisableCount++; }
++ (void)enableAnimation
+{
+	if (animationDisableCount > 0)
+		animationDisableCount--;
+}
 
 + (NSTimeInterval)inheritedAnimationDuration
 {
