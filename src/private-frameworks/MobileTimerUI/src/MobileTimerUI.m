@@ -114,3 +114,15 @@ EXPORT Coordinate MTUILocationCoordinate2DMake(double latitude, double longitude
 }
 
 @end
+
+// GUESS: selector name observed at runtime; MobileTimerUI ownership (inferred
+// from the mtui_ prefix), category name, and checking effective layout
+// direction are unmeasured on macOS (see MobileTimerUI/PROVENANCE.md).
+@implementation UIView (MTUIAdditions)
+
+- (BOOL)mtui_isRTL
+{
+	return [self effectiveUserInterfaceLayoutDirection] == UIUserInterfaceLayoutDirectionRightToLeft;
+}
+
+@end

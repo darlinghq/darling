@@ -230,6 +230,41 @@ static void testViews(void)
 			}
 		}
 	}
+	Class uiView = objc_getClass("UIView");
+	Class uiScrollView = objc_getClass("UIScrollView");
+	expect(uiView != Nil && uiScrollView != Nil, "UIView and UIScrollView classes loaded");
+	SEL rtlSel = sel_registerName("mtui_isRTL");
+	expect(uiView != Nil && [uiView instancesRespondToSelector:rtlSel], "UIView responds to mtui_isRTL");
+	expect(uiScrollView != Nil && [uiScrollView instancesRespondToSelector:rtlSel], "UIScrollView inherits mtui_isRTL");
+	Method rm = uiView != Nil ? class_getInstanceMethod(uiView, rtlSel) : NULL;
+	expect(rm != NULL, "-[UIView mtui_isRTL] registered");
+	expect(uiView != Nil && class_getInstanceMethod(class_getSuperclass(uiView), rtlSel) == NULL,
+		"mtui_isRTL defined on UIView, not its superclass");
+	if (rm) {
+		char ret[8] = {0};
+		method_getReturnType(rm, ret, sizeof(ret));
+		BOOL retOK = strcmp(ret, @encode(BOOL)) == 0;
+		BOOL argsOK = method_getNumberOfArguments(rm) == 2;
+		expect(retOK, "mtui_isRTL returns BOOL");
+		expect(argsOK, "mtui_isRTL takes 0 explicit args");
+		Dl_info impInfo = {0};
+		IMP imp = method_getImplementation(rm);
+		expect(fwOK && dladdr((const void *)imp, &impInfo) != 0
+			&& impInfo.dli_fbase == fwInfo.dli_fbase,
+			"mtui_isRTL IMP originates in MobileTimerUI");
+		if (retOK && argsOK) {
+			id v = [[[uiView alloc] init] autorelease];
+			expect(v != nil, "UIView created");
+			if (v != nil) {
+				SEL setAttr = sel_registerName("setSemanticContentAttribute:");
+				// UISemanticContentAttributeForceLeftToRight = 3, ForceRightToLeft = 4
+				((void (*)(id, SEL, NSInteger))objc_msgSend)(v, setAttr, 3);
+				expect(((BOOL (*)(id, SEL))objc_msgSend)(v, rtlSel) == NO, "mtui_isRTL is NO for ForceLeftToRight");
+				((void (*)(id, SEL, NSInteger))objc_msgSend)(v, setAttr, 4);
+				expect(((BOOL (*)(id, SEL))objc_msgSend)(v, rtlSel) == YES, "mtui_isRTL is YES for ForceRightToLeft");
+			}
+		}
+	}
 #endif
 }
 
