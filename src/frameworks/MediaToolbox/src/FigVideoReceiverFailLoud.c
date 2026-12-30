@@ -21,14 +21,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-// Private MediaToolbox notification and option keys. GUESS: self-named CFStrings,
-// not observed on macOS; nothing in Darling reads them yet.
+// Private MediaToolbox notification and option keys, with the texts of macOS 26.7.3.
 __attribute__((visibility("default"))) const CFStringRef kFigDataChannelResourceNotification_StateDidChange =
-	CFSTR("kFigDataChannelResourceNotification_StateDidChange");
+	CFSTR("FDCR_StateDidChange");
 __attribute__((visibility("default"))) const CFStringRef kFigVideoReceiverChannelSpecificSettingsKey_VideoTrackMatrix =
-	CFSTR("kFigVideoReceiverChannelSpecificSettingsKey_VideoTrackMatrix");
+	CFSTR("TrackMatrix");
 __attribute__((visibility("default"))) const CFStringRef kFigVideoReceiverSamplingOptionKey_DoNotConsume =
-	CFSTR("kFigVideoReceiverSamplingOptionKey_DoNotConsume");
+	CFSTR("SamplingOptionDoNotConsume");
 
 // Private MediaToolbox functions not yet implemented (Rung 6; FigVideoTargetCreateWithVideoReceiverEndpointID
 // is declared in WebKit OSS MediaToolboxSPI.h); calls fail loud instead of returning invented values.

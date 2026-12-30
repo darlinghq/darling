@@ -120,6 +120,13 @@ int main(void)
 			key_failures++;
 			continue;
 		}
+		const char *value = i == 0 ? "ScanFreeIOSurfaces" : "ScanUsedIOSurfaces"; /* macOS 26.7.3 */
+		CFStringRef expected = CFStringCreateWithCString(kCFAllocatorDefault, value, kCFStringEncodingUTF8);
+		if (!CFEqual(*sym, expected)) {
+			fprintf(stderr, "FAIL: %s is not %s\n", keys[i], value);
+			key_failures++;
+		}
+		CFRelease(expected);
 		CFSetAddValue(seen, *sym);
 	}
 	if (key_failures == 0 && CFSetGetCount(seen) != (CFIndex)nkeys) {

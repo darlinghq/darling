@@ -224,12 +224,11 @@ const CMTag kFigTagStereoLeftEye = TAG(StereoView, Flags, kCMStereoView_LeftEye)
 const CMTag kFigTagStereoRightEye = TAG(StereoView, Flags, kCMStereoView_RightEye);
 const CMTag kFigTagStereoNone = TAG(StereoView, Flags, kCMStereoView_None);
 
-// GUESS: no permitted source gives the category or OSType value of kFigTagResourceTypeVenueDescription;
-// use a distinct private category/OSType so it never collides with kFigTagInvalid or any public CMTag.
+// The value was read from the exported constant on macOS 26.7.3.
 const CMTag kFigTagResourceTypeVenueDescription = {
 	.category = 'rsrc',
 	.dataType = kCMTagDataType_OSType,
-	.value = 'vend',
+	.value = 'venu',
 };
 
 int64_t FigTagGetSInt64Value(CMTag tag);

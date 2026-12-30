@@ -121,6 +121,13 @@ int main(void)
 			key_failures++;
 			continue;
 		}
+		static const char *const values[] = { "FDCR_StateDidChange", "TrackMatrix", "SamplingOptionDoNotConsume" }; /* macOS 26.7.3 */
+		CFStringRef expected = CFStringCreateWithCString(kCFAllocatorDefault, values[i], kCFStringEncodingUTF8);
+		if (!CFEqual(*sym, expected)) {
+			fprintf(stderr, "FAIL: %s is not %s\n", keys[i], values[i]);
+			key_failures++;
+		}
+		CFRelease(expected);
 		CFSetAddValue(seen, *sym);
 	}
 	if (key_failures == 0 && CFSetGetCount(seen) != (CFIndex)nkeys) {

@@ -181,7 +181,7 @@ const CFStringRef kCVPixelFormatPlanes = CFSTR("Planes");
 const CFStringRef kCVPixelFormatQDCompatibility = CFSTR("QDCompatibility");
 const CFStringRef kCVPixelFormatVerticalSubsampling = CFSTR("VerticalSubsampling");
 
-// Private pixel-buffer pool scan option keys. GUESS: self-named CFStrings, not
-// observed on macOS; nothing in Darling reads them yet.
-const CFStringRef kCVPixelBufferPoolScanFreeIOSurfaces = CFSTR("CVPixelBufferPoolScanFreeIOSurfaces");
-const CFStringRef kCVPixelBufferPoolScanUsedIOSurfaces = CFSTR("CVPixelBufferPoolScanUsedIOSurfaces");
+// Private pixel-buffer pool scan option keys, with the texts of macOS 26.7.3;
+// nothing in Darling reads them yet.
+const CFStringRef kCVPixelBufferPoolScanFreeIOSurfaces = CFSTR("ScanFreeIOSurfaces");
+const CFStringRef kCVPixelBufferPoolScanUsedIOSurfaces = CFSTR("ScanUsedIOSurfaces");
