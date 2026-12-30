@@ -62,6 +62,28 @@ if (DARLING_PPC)
 			${fixture} ${CMAKE_CURRENT_BINARY_DIR}/m68k/${fixture})
 		set_tests_properties(classic_${fixture}_run PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
 	endforeach()
+	# more of them, which need no window system either; the rest of tests/m68k-classic is run by its run-all.sh
+	foreach (fixture
+		a5base1 adb1 async1 asyncfm1 blessed1 cdefpk1 centry1 copybounds1 cpal1 crsrvec1 cstack1 ctab24 cursres1 date1 dbgstr1 devmgr1
+		devmgr2 devmgr3 errsnd1 fcache1 fcb1 fcbsc1 files1 fixconv1 fontfl1 fsp1 gmach1 gmenu1 gvp1 gworld1 heap32_1 help1 initpack1
+		jswap1 launch1 lmq1 lowram1 lseg3 lseg5 mbar0 mbarlist1 meastext1 mem24 memfam1 memrealloc1 memutil1 menu1 menulist1 mmppc1
+		mmppc2 mmppc3 mplock1 nm1 onebit1 openrf1 openwd1 osflags1 pal1 paramtext1 partition1 pbrec1 pixmap24 portrgn1 preload1 print1
+		procinfo1 pt1 qderr1 qtmovie1 rec1 regs1 report1 reswrite1 rgn1 romver1 sane1 scrap1 screenclut1 scriptutil1 seghigh1 setvinfo1
+		slotint1 slotvbl1 snd65 sndalign1 sndcmd1 sndrv1 sound1 strhandle1 strings1 strip1 swmmu1 sysfolder1 sysmap1 sysres1 tbutil1
+		tedisp1 tejust1 tesel1 tm1 trace1 vbl1 vbltrap1 vblwait1 vinfo1 vols1 vpath1 vref1 vsize1)
+		add_test(NAME classic_${fixture}_run COMMAND sh ${CMAKE_SOURCE_DIR}/tests/m68k-classic/run-fixture.sh
+			${fixture} ${CMAKE_CURRENT_BINARY_DIR}/m68k/${fixture})
+		set_tests_properties(classic_${fixture}_run PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
+	endforeach()
+	# and those that show windows: skipped without a display
+	foreach (fixture
+		callback1 carbon1 cdef0 cdef1 colordlg1 copybits1 cport1 cportmove1 ctlrec1 ctlvar1 dlgfont1 dlgitem1 dlgpk1 font1 gdev1
+		getauxwin1 growclip1 killctl1 ldef0 lnew2 lowmem1 lseg1 lseg2 lseg4 pic32 portprocs1 qdmisc1 qtplay1 rgncl1 rsrchook1 run2
+		setwincolor1 showhide1 stdprocs1 tb1 wdefstrip1 width1 widthcache1 winlist1 winrec1 wstorbits1 wstorport1)
+		add_test(NAME classic_${fixture}_run COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/with-display.sh
+			sh ${CMAKE_SOURCE_DIR}/tests/m68k-classic/run-fixture.sh ${fixture} ${CMAKE_CURRENT_BINARY_DIR}/m68k/${fixture})
+		set_tests_properties(classic_${fixture}_run PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
+	endforeach()
 	# the Disk Driver over two attached floppy images, with 32-bit and 24-bit addressing: alone, since it counts the drives
 	foreach (flags 0080 4000)
 		add_test(NAME classic_floppy1_${flags}_run COMMAND sh ${CMAKE_SOURCE_DIR}/tests/m68k-classic/run-fixture.sh
