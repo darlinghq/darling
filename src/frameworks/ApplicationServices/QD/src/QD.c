@@ -18,6 +18,9 @@
 */
 
 #include <QD/QD.h>
+#ifndef __LP64__
+#include "QDPortPrivate.h"
+#endif
 #include <ATS/ATS.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -83,7 +86,11 @@ void ShowCursor(void)
 // were outstanding, and makes the cursor the arrow again.
 void InitCursor(void)
 {
+#ifndef __LP64__
+    QDSelectCursor(NULL, NULL, (Point) {0, 0});
+#else
     CGSCursorSetCurrent(NULL);
+#endif
     while (true) {
         pthread_mutex_lock(&gCursorLock);
         bool more = gCursorLevel > 0;
@@ -150,7 +157,7 @@ GDHandle GetMainDevice()
 CGDirectDisplayID QDGetCGDirectDisplayID(GDHandle a)
 {
     if (verbose) puts("STUB: QDGetCGDirectDisplayID called");
-	return (CGDirectDisplayID)a;
+	return (CGDirectDisplayID)(uintptr_t) a;
 }
 #endif
 

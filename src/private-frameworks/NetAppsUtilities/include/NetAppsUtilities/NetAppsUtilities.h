@@ -60,7 +60,19 @@ NAU_DECL_PAD_CLASS(NADecayingTimer, 32)
 NAU_DECL_PAD_CLASS(NADelegateDispatcher, 48)
 NAU_DECL_PAD_CLASS(NADelegateMethodLogSettings, 32)
 NAU_DECL_PAD_CLASS(NADescriptionBuilder, 48)
-NAU_DECL_PAD_CLASS(NAFuture, 48)
+#if !defined(__LP64__)
+NAU_CLASS_EXPORT @interface NAFuture : NSObject {
+@private
+	BOOL _finished;
+	BOOL _cancelled;
+	id _resultValue;
+	NSError *_resultError;
+	NSMutableArray *_completionBlocks;
+}
+@end
+#else
+NAU_CLASS_EXPORT @interface NAFuture : NSObject @end
+#endif
 NAU_DECL_PAD_CLASS(NAGroupDiffOperation, 32)
 NAU_DECL_PAD_CLASS(NAGroupedItemDiff, 40)
 NAU_DECL_PAD_CLASS(NAIdentity, 8)

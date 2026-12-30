@@ -144,6 +144,12 @@ __attribute__((visibility("hidden")))
 
 /* The tokens of a search field, drawn as rounded labels before the text.  They
  * are kept beside the text rather than as positions within it. */
+/* Answered by every text field, declared by no public Catalyst header. */
+@interface UITextField (UIKitConversationContext)
+- (id)conversationContext;
+- (void)setConversationContext:(id)context;
+@end
+
 @implementation UISearchTextField {
 	NSMutableArray<UISearchToken *> *_tokens;
 	NSMutableArray<UILabel *> *_chips;
@@ -163,8 +169,6 @@ __attribute__((visibility("hidden")))
 		[self setLeftView:glass];
 		[self setLeftViewMode:UITextFieldViewModeAlways];
 		[self setClearButtonMode:UITextFieldViewModeAlways];
-		[self setReturnKeyType:UIReturnKeySearch];
-		[self setAutocapitalizationType:UITextAutocapitalizationTypeNone];
 	}
 	return self;
 }
@@ -304,6 +308,11 @@ __attribute__((visibility("hidden")))
 - (void)_searchBarInit
 {
 	_field = [[UISearchTextField alloc] initWithFrame:CGRectZero];
+	/* A search bar's defaults differ from a text field's (observed on
+	 * macOS 26.7.3, Mac Catalyst). */
+	[_field setAutocorrectionType:UITextAutocorrectionTypeNo];
+	[_field setReturnKeyType:UIReturnKeySearch];
+	[_field setEnablesReturnKeyAutomatically:YES];
 	[_field setDelegate:self];
 	[_field addTarget:self action:@selector(_fieldChanged) forControlEvents:UIControlEventEditingChanged];
 	[self addSubview:_field];
@@ -595,10 +604,40 @@ __attribute__((visibility("hidden")))
 - (void)setAutocapitalizationType:(UITextAutocapitalizationType)value { [_field setAutocapitalizationType:value]; }
 - (UITextAutocorrectionType)autocorrectionType { return [_field autocorrectionType]; }
 - (void)setAutocorrectionType:(UITextAutocorrectionType)value { [_field setAutocorrectionType:value]; }
+- (UITextSpellCheckingType)spellCheckingType { return [_field spellCheckingType]; }
+- (void)setSpellCheckingType:(UITextSpellCheckingType)value { [_field setSpellCheckingType:value]; }
+- (UITextSmartQuotesType)smartQuotesType { return [_field smartQuotesType]; }
+- (void)setSmartQuotesType:(UITextSmartQuotesType)value { [_field setSmartQuotesType:value]; }
+- (UITextSmartDashesType)smartDashesType { return [_field smartDashesType]; }
+- (void)setSmartDashesType:(UITextSmartDashesType)value { [_field setSmartDashesType:value]; }
+- (UITextSmartInsertDeleteType)smartInsertDeleteType { return [_field smartInsertDeleteType]; }
+- (void)setSmartInsertDeleteType:(UITextSmartInsertDeleteType)value { [_field setSmartInsertDeleteType:value]; }
+- (UITextInlinePredictionType)inlinePredictionType { return [_field inlinePredictionType]; }
+- (void)setInlinePredictionType:(UITextInlinePredictionType)value { [_field setInlinePredictionType:value]; }
+- (UITextMathExpressionCompletionType)mathExpressionCompletionType { return [_field mathExpressionCompletionType]; }
+- (void)setMathExpressionCompletionType:(UITextMathExpressionCompletionType)value { [_field setMathExpressionCompletionType:value]; }
 - (UIKeyboardType)keyboardType { return [_field keyboardType]; }
 - (void)setKeyboardType:(UIKeyboardType)value { [_field setKeyboardType:value]; }
+- (UIKeyboardAppearance)keyboardAppearance { return [_field keyboardAppearance]; }
+- (void)setKeyboardAppearance:(UIKeyboardAppearance)value { [_field setKeyboardAppearance:value]; }
 - (UIReturnKeyType)returnKeyType { return [_field returnKeyType]; }
 - (void)setReturnKeyType:(UIReturnKeyType)value { [_field setReturnKeyType:value]; }
+- (BOOL)enablesReturnKeyAutomatically { return [_field enablesReturnKeyAutomatically]; }
+- (void)setEnablesReturnKeyAutomatically:(BOOL)value { [_field setEnablesReturnKeyAutomatically:value]; }
+- (UITextContentType)textContentType { return [_field textContentType]; }
+- (void)setTextContentType:(UITextContentType)value { [_field setTextContentType:value]; }
+- (UITextInputPasswordRules *)passwordRules { return [_field passwordRules]; }
+- (void)setPasswordRules:(UITextInputPasswordRules *)value { [_field setPasswordRules:value]; }
+- (UIWritingToolsBehavior)writingToolsBehavior { return [_field writingToolsBehavior]; }
+- (void)setWritingToolsBehavior:(UIWritingToolsBehavior)value { [_field setWritingToolsBehavior:value]; }
+- (UIWritingToolsResultOptions)allowedWritingToolsResultOptions { return [_field allowedWritingToolsResultOptions]; }
+- (void)setAllowedWritingToolsResultOptions:(UIWritingToolsResultOptions)value { [_field setAllowedWritingToolsResultOptions:value]; }
+- (BOOL)allowsNumberPadPopover { return [_field allowsNumberPadPopover]; }
+- (void)setAllowsNumberPadPopover:(BOOL)value { [_field setAllowsNumberPadPopover:value]; }
+- (BOOL)isSecureTextEntry { return [_field isSecureTextEntry]; }
+- (void)setSecureTextEntry:(BOOL)value { [_field setSecureTextEntry:value]; }
+- (id)conversationContext { return [_field conversationContext]; }
+- (void)setConversationContext:(id)value { [_field setConversationContext:value]; }
 
 #pragma mark - UITextFieldDelegate
 

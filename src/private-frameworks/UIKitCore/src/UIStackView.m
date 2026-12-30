@@ -54,6 +54,9 @@ static BOOL hasTextBaseline(UIView *view)
 	NSString *_signature;
 }
 
+/* A stack sizes itself from its arranged views, constraints of its own or not. */
+- (BOOL)_holdsConstraints { return YES; }
+
 - (instancetype)initWithFrame:(CGRect)frame
 {
 	if ((self = [super initWithFrame:frame]))

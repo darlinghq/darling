@@ -30,6 +30,7 @@ add_framework(IOSurface
         src/api.m
         src/constants.m
         src/IOSurfaceObjC.m
+        src/IOSurfacePrivate.m
         src/dmabuf.c
         src/diag.m
         src/gpubuffer.c

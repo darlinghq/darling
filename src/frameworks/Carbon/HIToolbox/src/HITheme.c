@@ -2075,7 +2075,10 @@ static OSStatus layoutTrack(const HIThemeTrackDrawInfo *info, TrackLayout *L)
 			Boolean relevance = info->kind == kThemeRelevanceBar;
 			GetThemeMetric(large ? kThemeMetricLargeProgressBarThickness : kThemeMetricNormalProgressBarThickness, &metric);
 			thickness = (relevance || large) ? 20 : metric;
-			grooveThickness = relevance ? 20 : 6;
+			// a relevance bar fills a lower rectangle instead of being cut off (10.14 draws it in 16 points)
+			if (relevance)
+				thickness = MIN(thickness, h ? r.size.height : r.size.width);
+			grooveThickness = relevance ? thickness : 6;
 			outsetAlong = h ? 1 : 0;
 			outsetAcross = h ? 0 : 1;
 			break;

@@ -25,6 +25,9 @@ enum { CFM_THUNK_WORDS = 7, CFM_THUNK_SIZE = 4 * CFM_THUNK_WORDS };
 /* The thunk of a transition vector at tvect: lhz r12,0(r1) (the marker); lis r12,hi16(tvect); ori r12,r12,lo16(tvect); lwz r0,0(r12);
    lwz r2,4(r12); mtctr r0; bctr. It reads the vector when it runs, so a vector patched later is seen. */
 void cfm_thunk_words(uint32_t tvect, uint32_t words[CFM_THUNK_WORDS]);
+/* The same length of code, which jumps to entry with the address of the vector in r12, for the entry to load it: the marker; lis and ori of r12;
+   lis r11,hi16(entry); ori r11,r11,lo16(entry); mtctr r11; bctr */
+void cfm_thunk_words_through(uint32_t tvect, uint32_t entry, uint32_t words[CFM_THUNK_WORDS]);
 
 struct cfm_upp {
 	const struct cfm_host *host;
@@ -32,6 +35,7 @@ struct cfm_upp {
 	struct cfm_codepool pool;
 	struct cfm_upp_entry { uint32_t tvect, thunk; } *entries;
 	size_t count, capacity;
+	uint32_t entry;  /* the code that the thunks go through (cfm_records.h), 0 for the vector's routine itself */
 };
 
 /* Nonzero on success; 0 if host->flush is not set (code is written at run time, so it is required) or the lock cannot be
