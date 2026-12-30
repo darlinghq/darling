@@ -205,8 +205,12 @@ static void checkUndo(void)
 		objc_registerClassPair(subCls);
 		gUndoSubDeallocs = 0;
 		@autoreleasepool {
-			id subMade = ((id (*)(id, SEL))objc_msgSend)(subCls, sel_registerName("makeUndoManager"));
+			NSUndoManager *subMade = ((id (*)(id, SEL))objc_msgSend)(subCls, sel_registerName("makeUndoManager"));
 			CHECK(subMade != nil && [subMade isKindOfClass: subCls]);
+			// Darling's NSUndoManager init registers a run-loop perform then clears _performRegistered.
+			[subMade setGroupsByEvent: NO];
+			if (subMade)
+				[[NSRunLoop currentRunLoop] cancelPerformSelectorsWithTarget: subMade];
 			CHECK(gUndoSubDeallocs == 0);
 		}
 		CHECK(gUndoSubDeallocs == 1);
