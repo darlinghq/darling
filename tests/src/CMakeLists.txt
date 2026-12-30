@@ -57,7 +57,7 @@ darling_guest_test(launchservices_kind_type_code ARC LIBRARIES Foundation CoreSe
 darling_guest_test(file_manager_classic_volume ARCHS i386 LIBRARIES CoreServices)
 # 68k programs for the classic launcher that need no window system (tests/m68k-classic), run through the darling of PATH
 if (DARLING_PPC)
-	foreach (fixture drvq1 gestalt68k1 macbin1 dcmp1 patchseg1 topmap1 unloadseg1 snddisp4 aevent1 dlgrec1 sndcalls1 pack1 dlgsel1)
+	foreach (fixture drvq1 gestalt68k1 macbin1 dcmp1 patchseg1 topmap1 unloadseg1 snddisp4 aevent1 dlgrec1 dlgstore1 sndcalls1 pack1 dlgsel1)
 		add_test(NAME classic_${fixture}_run COMMAND sh ${CMAKE_SOURCE_DIR}/tests/m68k-classic/run-fixture.sh
 			${fixture} ${CMAKE_CURRENT_BINARY_DIR}/m68k/${fixture})
 		set_tests_properties(classic_${fixture}_run PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
@@ -86,6 +86,10 @@ if (DARLING_PPC)
 	add_test(NAME cfm_menus_pef COMMAND /bin/bash ${CMAKE_SOURCE_DIR}/tests/ppc-cfm/check_menus_pef.sh
 		$<TARGET_FILE:make_pef_cfm_fixture> ${CMAKE_CURRENT_BINARY_DIR}/menus-pef)
 	set_tests_properties(cfm_menus_pef PROPERTIES TIMEOUT 600)
+	# windows and dialogs in storage of an InterfaceLib program (PEF)
+	add_test(NAME cfm_winrecord_pef COMMAND /bin/bash ${CMAKE_SOURCE_DIR}/tests/ppc-cfm/check_winrecord_pef.sh
+		$<TARGET_FILE:make_pef_cfm_fixture> ${CMAKE_CURRENT_BINARY_DIR}/winrecord-pef)
+	set_tests_properties(cfm_winrecord_pef PROPERTIES TIMEOUT 600 SKIP_RETURN_CODE 77)
 	# SANE in the 68K code of a PowerPC application (PEF)
 	add_test(NAME cfm_sane68k_pef COMMAND /bin/bash ${CMAKE_SOURCE_DIR}/tests/ppc-cfm/check_sane68k_pef.sh
 		$<TARGET_FILE:make_pef_cfm_fixture> ${CMAKE_CURRENT_BINARY_DIR}/sane68k-pef)

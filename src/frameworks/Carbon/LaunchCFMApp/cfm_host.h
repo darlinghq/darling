@@ -131,6 +131,12 @@ struct cfm_host {
 	   the bridge routines and the images are asked. Nonzero if there is one: the Memory Manager of a classic 68k program that loads PowerPC code
 	   works on the program's zone (Classic/classic_ppcmem.h). May be NULL. */
 	int (*program_routine)(void *ctx, const char *name, uint32_t *address);
+	/* Says whether the program of the process is one of InterfaceLib and not of CarbonLib, before its imports are bound (cfm_records.h).
+	   May be NULL. */
+	void (*set_classic_program)(void *ctx, int classic);
+	/* The address of a thunk that keeps the program's own window records in step around calls of the routine at address, which PowerPC code imports
+	   as name from library, and calls it (cfm_records.h). Nonzero on success; 0 leaves the import as it is. May be NULL. */
+	int (*record_wrap)(void *ctx, const char *library, const char *name, uint32_t address, uint32_t *wrapped);
 };
 
 /* The window ports of a classic application are the main display's memory (Imaging With QuickDraw, "The PixMap Record"): their

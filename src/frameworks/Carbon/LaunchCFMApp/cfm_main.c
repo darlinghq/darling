@@ -173,6 +173,9 @@ int cfm_main(int argc, char **argv, const struct cfm_host *host, FILE *err)
 	/* a regular file whose data fork is not a PEF container (a classic CODE application's is empty, bare or in MacBinary) goes to
 	   the classic back end's kind check. A PEF container, CFM-68K ones included, stays here. */
 	if (!loaded || !is_pef(&file)) {
+		/* PowerPC code that a 68k program loads is code of a classic program */
+		if (host->set_classic_program != NULL)
+			host->set_classic_program(host->ctx, 1);
 		status = classic_launch(path, loaded ? &file : NULL, host, err, &ppc);
 		if (status != CLASSIC_LAUNCH_NOT_CLASSIC) {
 			/* the classic back end ends with this status when it could not prepare the program or had to stop it */
@@ -220,6 +223,8 @@ int cfm_main(int argc, char **argv, const struct cfm_host *host, FILE *err)
 	}
 	/* before the imports are bound: the heap decides what the program's Memory Manager routines are */
 	set_partition(&container, host, path);
+	if (host->set_classic_program != NULL)
+		host->set_classic_program(host->ctx, !imports_carbonlib(&container));
 	if (cfm_prepare(container.data, container.length, host, &fragment, &e) != CFM_OK)
 		return fail_error(err, path, &e);
 	if (!host->map(host->ctx, CFM_PAGE_SIZE, &block, &block_address))

@@ -25,6 +25,19 @@ const struct cfm_bridge_routine *cfm_trap_export_find(const char *name);
 unsigned cfm_trap_export_count(void);
 const struct cfm_bridge_routine *cfm_trap_export_at(unsigned index);
 
+/* What the list of traps says of the call named name, whose windows the program may keep in storage of its own (cfm_records.h). kinds gets a letter
+   for each of the first eight parameters: w for a window, a dialog, a port or a BitMap (the portBits of a port is one), W for the address of one, e for
+   an event record and . for anything else; the rest is 0. A program written in C may import a call by its name in lower case, whose parameters
+   stand in the same order. */
+enum cfm_trap_class {
+	CFM_TRAP_NONE,         /* no trap of that name */
+	CFM_TRAP_OS,           /* an Operating System trap (memory, files, time): it knows no window */
+	CFM_TRAP_ASKS,         /* the call only asks or computes, and has no window among its parameters */
+	CFM_TRAP_ASKS_RECORD,  /* it only asks, and takes or gives a window */
+	CFM_TRAP_TOOLBOX       /* a Toolbox call, which may change a window's record */
+};
+enum cfm_trap_class cfm_trap_signature(const char *name, char kinds[8]);
+
 /* Runs an exported routine: the bridge routine's contract (cfm_bridge.h). Returns NULL, or a message that says why the call cannot go on (a
    trap whose parameters have no PowerPC equivalent here). */
 const char *cfm_trap_export_call(const struct cfm_bridge_env *env, const struct cfm_bridge_routine *routine,

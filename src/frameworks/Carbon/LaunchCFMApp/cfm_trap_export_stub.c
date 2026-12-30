@@ -9,6 +9,12 @@ const struct cfm_bridge_routine *cfm_trap_export_find(const char *name)
 	return NULL;
 }
 
+enum cfm_trap_class cfm_trap_signature(const char *name, char kinds[8])
+{
+	(void)name; (void)kinds;
+	return CFM_TRAP_NONE;
+}
+
 unsigned cfm_trap_export_count(void)
 {
 	return 0;
