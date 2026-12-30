@@ -7797,3 +7797,50 @@ endforeach()
 darling_guest_test(qd_device_colors ARCHS i386 LIBRARIES Carbon)
 # Styles of a bitmap font that has only a plain strike
 darling_guest_test(qd_bitmap_font_styles ARCHS i386 LIBRARIES Carbon)
+
+# ScreenSharingKit Swift APIs
+if (TARGET ScreenSharingKit AND SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND TARGET swiftFeatureFlags AND TARGET swiftCombine AND TARGET swiftNetwork AND TARGET swiftUniversalHID AND TARGET swiftScreenContinuityServices AND TARGET swiftAppKit AND TARGET swiftFoundation AND TARGET swiftCoreGraphics AND TARGET swiftQuartzCore AND TARGET swiftUniformTypeIdentifiers AND TARGET swiftDispatch AND TARGET swiftos AND TARGET swiftObjectiveC AND TARGET swiftDarwin)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	add_darling_swift_object(screensharingkit_api_test
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/screensharingkit_api.swift"
+		MODULES FeatureFlags Combine Network UniversalHID ScreenContinuityServices AppKit Foundation CoreGraphics QuartzCore UniformTypeIdentifiers Dispatch os ObjectiveC Darwin
+		SUBDIR_MODULES ScreenSharingKit/ScreenSharingKit
+		FLAGS -Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols
+			-Xcc "-I${CMAKE_SOURCE_DIR}/src/private-frameworks/ScreenSharingKit/include"
+			-Xcc "-fmodule-map-file=${CMAKE_SOURCE_DIR}/src/private-frameworks/ScreenSharingKit/shim/module.modulemap"
+			-Xcc "-fmodule-map-file=${swift_dir}/overlays/UniversalHID/shims/module.modulemap"
+			-Xcc "-fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap")
+	set(previous)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(test screensharingkit_api_${arch})
+		add_darling_executable(${test} ARCHS ${arch} SOURCES ${screensharingkit_api_test_OBJECT})
+		set_target_properties(${test} PROPERTIES LINKER_LANGUAGE C)
+		if (previous)
+			add_dependencies(${test} ${previous}) # they share the Swift object
+		endif()
+		set(previous ${test})
+		set_property(TARGET ${test} APPEND_STRING PROPERTY LINK_FLAGS
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+		add_dependencies(${test} ScreenSharingKit swiftFeatureFlags swiftCombine swiftNetwork swiftUniversalHID swiftScreenContinuityServices swiftAppKit swiftFoundation swiftCoreGraphics swiftQuartzCore swiftUniformTypeIdentifiers swiftDispatch swiftos swiftObjectiveC swiftDarwin)
+		target_link_libraries(${test} ScreenSharingKit AppKit Foundation CoreFoundation CoreGraphics QuartzCore LocalAuthentication UniformTypeIdentifiers objc system
+			"${swift_dir}/libswiftCore.dylib"
+			"${swift_dir}/libswift_Concurrency.dylib"
+			"$<TARGET_FILE:swiftFeatureFlags>"
+			"$<TARGET_FILE:swiftCombine>"
+			"$<TARGET_FILE:swiftNetwork>"
+			"$<TARGET_FILE:swiftUniversalHID>"
+			"$<TARGET_FILE:swiftScreenContinuityServices>"
+			"$<TARGET_FILE:swiftAppKit>"
+			"$<TARGET_FILE:swiftFoundation>"
+			"$<TARGET_FILE:swiftCoreGraphics>"
+			"$<TARGET_FILE:swiftQuartzCore>"
+			"$<TARGET_FILE:swiftUniformTypeIdentifiers>"
+			"$<TARGET_FILE:swiftDispatch>"
+			"$<TARGET_FILE:swiftos>"
+			"$<TARGET_FILE:swiftObjectiveC>"
+			"$<TARGET_FILE:swiftDarwin>")
+		add_test(NAME ${test} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${test}>)
+		set_tests_properties(${test} PROPERTIES TIMEOUT 120)
+	endforeach()
+endif()
