@@ -20,6 +20,19 @@
 #import <AVFAudio/AVAudioUnitComponent.h>
 #import "AVFAudioStub.h"
 
+// GUESS: the documentation names these string constants but does not give their values.
+NSString *const AVAudioUnitManufacturerNameApple = @"Apple";
+NSString *const AVAudioUnitTypeOutput = @"auou";
+NSString *const AVAudioUnitTypeMusicDevice = @"aumu";
+NSString *const AVAudioUnitTypeMusicEffect = @"aumf";
+NSString *const AVAudioUnitTypeFormatConverter = @"aufc";
+NSString *const AVAudioUnitTypeEffect = @"aufx";
+NSString *const AVAudioUnitTypeMixer = @"aumx";
+NSString *const AVAudioUnitTypePanner = @"aupn";
+NSString *const AVAudioUnitTypeGenerator = @"augn";
+NSString *const AVAudioUnitTypeOfflineEffect = @"auol";
+NSString *const AVAudioUnitTypeMIDIProcessor = @"aumi";
+
 @implementation AVAudioUnitComponent
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector

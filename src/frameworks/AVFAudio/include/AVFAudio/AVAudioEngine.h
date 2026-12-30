@@ -21,9 +21,10 @@
 #define AVFAUDIO_AVAUDIOENGINE_H
 
 #import <Foundation/Foundation.h>
+#import <CoreAudio/CoreAudioTypes.h>
 #import <AVFAudio/AVAudioTypes.h>
 
-@class AVAudioNode, AVAudioInputNode, AVAudioOutputNode, AVAudioMixerNode, AVAudioFormat, AVAudioPCMBuffer;
+@class AVAudioNode, AVAudioInputNode, AVAudioOutputNode, AVAudioMixerNode, AVAudioFormat, AVAudioPCMBuffer, AVAudioConnectionPoint;
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -47,6 +48,8 @@ typedef NS_ENUM(NSInteger, AVAudioEngineManualRenderingMode) {
 	AVAudioEngineManualRenderingModeRealtime = 1
 };
 
+typedef AVAudioEngineManualRenderingStatus (^AVAudioEngineManualRenderingBlock)(AVAudioFrameCount numberOfFrames, AudioBufferList *outBuffer, OSStatus * _Nullable outError);
+
 @interface AVAudioEngine : NSObject
 {
 @private
@@ -63,6 +66,9 @@ typedef NS_ENUM(NSInteger, AVAudioEngineManualRenderingMode) {
 - (void)detachNode:(AVAudioNode *)node;
 - (void)connect:(AVAudioNode *)node1 to:(AVAudioNode *)node2 format:(nullable AVAudioFormat *)format;
 - (void)connect:(AVAudioNode *)node1 to:(AVAudioNode *)node2 fromBus:(AVAudioNodeBus)bus1 toBus:(AVAudioNodeBus)bus2 format:(nullable AVAudioFormat *)format;
+- (void)connect:(AVAudioNode *)sourceNode toConnectionPoints:(NSArray<AVAudioConnectionPoint *> *)destNodes fromBus:(AVAudioNodeBus)sourceBus format:(nullable AVAudioFormat *)format;
+- (nullable AVAudioConnectionPoint *)inputConnectionPointForNode:(AVAudioNode *)node inputBus:(AVAudioNodeBus)bus;
+- (NSArray<AVAudioConnectionPoint *> *)outputConnectionPointsForNode:(AVAudioNode *)node outputBus:(AVAudioNodeBus)bus;
 - (void)disconnectNodeInput:(AVAudioNode *)node;
 - (void)disconnectNodeInput:(AVAudioNode *)node bus:(AVAudioNodeBus)bus;
 - (void)disconnectNodeOutput:(AVAudioNode *)node;
@@ -85,6 +91,7 @@ typedef NS_ENUM(NSInteger, AVAudioEngineManualRenderingMode) {
 @property (readonly, nonatomic) AVAudioFormat *manualRenderingFormat;
 @property (readonly, nonatomic) AVAudioFrameCount manualRenderingMaximumFrameCount;
 @property (readonly, nonatomic) AVAudioFramePosition manualRenderingSampleTime;
+@property (readonly, nonatomic) AVAudioEngineManualRenderingBlock manualRenderingBlock;
 
 @end
 

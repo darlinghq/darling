@@ -7776,3 +7776,9 @@ endforeach()
 darling_guest_test(qd_device_colors ARCHS i386 LIBRARIES Carbon)
 # Styles of a bitmap font that has only a plain strike
 darling_guest_test(qd_bitmap_font_styles ARCHS i386 LIBRARIES Carbon)
+
+# MusicSequenceFileLoad(Data): Standard MIDI Files; writing one is not implemented and touches no file
+darling_guest_test(audiotoolbox_music_sequence_file LIBRARIES AudioToolbox CoreFoundation)
+
+# vDSP_zvmags: squared magnitudes of a split complex vector
+darling_guest_test(vdsp_zvmags LIBRARIES Accelerate)

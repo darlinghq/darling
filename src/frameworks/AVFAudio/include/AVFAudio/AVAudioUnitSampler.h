@@ -19,6 +19,18 @@
 
 #import <AVFAudio/AVAudioUnitMIDIInstrument.h>
 
+NS_ASSUME_NONNULL_BEGIN
+
 @interface AVAudioUnitSampler : AVAudioUnitMIDIInstrument
 
+- (BOOL)loadSoundBankInstrumentAtURL:(NSURL *)bankURL program:(uint8_t)program bankMSB:(uint8_t)bankMSB bankLSB:(uint8_t)bankLSB error:(NSError **)outError;
+- (BOOL)loadInstrumentAtURL:(NSURL *)instrumentURL error:(NSError **)outError;
+- (BOOL)loadAudioFilesAtURLs:(NSArray<NSURL *> *)audioFiles error:(NSError **)outError;
+
+@property (nonatomic) float stereoPan;
+@property (nonatomic) float masterGain;
+@property (nonatomic) float globalTuning;
+
 @end
+
+NS_ASSUME_NONNULL_END

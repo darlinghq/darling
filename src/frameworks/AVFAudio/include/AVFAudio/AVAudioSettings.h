@@ -37,6 +37,12 @@ extern NSString *const AVEncoderBitRatePerChannelKey;
 extern NSString *const AVEncoderBitRateStrategyKey;
 extern NSString *const AVEncoderBitDepthHintKey;
 
+/* Bit rate strategies */
+extern NSString *const AVAudioBitRateStrategy_Constant;
+extern NSString *const AVAudioBitRateStrategy_LongTermAverage;
+extern NSString *const AVAudioBitRateStrategy_VariableConstrained;
+extern NSString *const AVAudioBitRateStrategy_Variable;
+
 /* Sample rate converter keys */
 extern NSString *const AVSampleRateConverterAlgorithmKey;
 extern NSString *const AVSampleRateConverterAudioQualityKey;

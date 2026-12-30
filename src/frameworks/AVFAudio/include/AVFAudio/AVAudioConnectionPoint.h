@@ -17,8 +17,21 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <Foundation/Foundation.h>
+#import <AVFAudio/AVAudioTypes.h>
+
+@class AVAudioNode;
+
+NS_ASSUME_NONNULL_BEGIN
 
 @interface AVAudioConnectionPoint : NSObject
 
+- (instancetype)initWithNode:(AVAudioNode *)node bus:(AVAudioNodeBus)bus NS_DESIGNATED_INITIALIZER;
+- (instancetype)init NS_UNAVAILABLE;
+
+@property (nonatomic, readonly, weak, nullable) AVAudioNode *node;
+@property (nonatomic, readonly) AVAudioNodeBus bus;
+
 @end
+
+NS_ASSUME_NONNULL_END

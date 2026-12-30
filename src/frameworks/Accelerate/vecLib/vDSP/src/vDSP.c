@@ -2787,10 +2787,14 @@ void* vDSP_zvmaD(void)
     return NULL;
 }
 
-void* vDSP_zvmags(void)
+// C[n*IC] = re(A[n*IA])^2 + im(A[n*IA])^2
+void vDSP_zvmags(const DSPSplitComplex *__A, vDSP_Stride __IA, float *__C, vDSP_Stride __IC, vDSP_Length __N)
 {
-    if (verbose) puts("STUB: vDSP_zvmags called");
-    return NULL;
+    for (vDSP_Length n = 0; n < __N; n++) {
+        const float re = __A->realp[n * __IA];
+        const float im = __A->imagp[n * __IA];
+        __C[n * __IC] = re * re + im * im;
+    }
 }
 
 void* vDSP_zvmagsD(void)

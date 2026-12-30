@@ -19,6 +19,14 @@
 
 #import <AVFAudio/AVAudioUnit.h>
 
+NS_ASSUME_NONNULL_BEGIN
+
 @interface AVAudioUnitEffect : AVAudioUnit
 
+- (instancetype)initWithAudioComponentDescription:(AudioComponentDescription)audioComponentDescription;
+
+@property (nonatomic) BOOL bypass;
+
 @end
+
+NS_ASSUME_NONNULL_END

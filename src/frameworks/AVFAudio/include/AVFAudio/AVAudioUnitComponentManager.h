@@ -1,7 +1,7 @@
 /*
  This file is part of Darling.
 
- Copyright (C) 2025 Darling Developers
+ Copyright (C) 2025-2026 Darling Developers
 
  Darling is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by
@@ -17,8 +17,23 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <Foundation/Foundation.h>
+#import <AudioToolbox/AudioToolbox.h>
+#import <AVFAudio/AVAudioUnitComponent.h>
+
+NS_ASSUME_NONNULL_BEGIN
 
 @interface AVAudioUnitComponentManager : NSObject
 
++ (instancetype)sharedAudioUnitComponentManager;
+
+- (NSArray<AVAudioUnitComponent *> *)componentsMatchingPredicate:(NSPredicate *)predicate;
+- (NSArray<AVAudioUnitComponent *> *)componentsPassingTest:(BOOL (^)(AVAudioUnitComponent *comp, BOOL *stop))testHandler;
+- (NSArray<AVAudioUnitComponent *> *)componentsMatchingDescription:(AudioComponentDescription)desc;
+
+@property (nonatomic, readonly) NSArray<NSString *> *tagNames;
+@property (nonatomic, readonly) NSArray<NSString *> *standardLocalizedTagNames;
+
 @end
+
+NS_ASSUME_NONNULL_END

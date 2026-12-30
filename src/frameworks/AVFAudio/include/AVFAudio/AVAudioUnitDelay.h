@@ -19,6 +19,15 @@
 
 #import <AVFAudio/AVAudioUnitEffect.h>
 
+NS_ASSUME_NONNULL_BEGIN
+
 @interface AVAudioUnitDelay : AVAudioUnitEffect
 
+@property (nonatomic) NSTimeInterval delayTime;
+@property (nonatomic) float feedback;
+@property (nonatomic) float lowPassCutoff;
+@property (nonatomic) float wetDryMix;
+
 @end
+
+NS_ASSUME_NONNULL_END

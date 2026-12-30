@@ -412,6 +412,22 @@ MusicEventIteratorHasNextEvent(MusicEventIterator inIterator, Boolean *outHasNex
 extern OSStatus
 MusicEventIteratorHasCurrentEvent(MusicEventIterator inIterator, Boolean *outHasCurEvent);
 
+extern OSStatus
+MusicSequenceFileLoad(MusicSequence inSequence, CFURLRef inFileRef,
+	MusicSequenceFileTypeID inFileTypeHint, MusicSequenceLoadFlags inFlags);
+
+extern OSStatus
+MusicSequenceFileLoadData(MusicSequence inSequence, CFDataRef inData,
+	MusicSequenceFileTypeID inFileTypeHint, MusicSequenceLoadFlags inFlags);
+
+extern OSStatus
+MusicSequenceFileCreate(MusicSequence inSequence, CFURLRef inFileRef,
+	MusicSequenceFileTypeID inFileType, MusicSequenceFileFlags inFlags, SInt16 inResolution);
+
+extern OSStatus
+MusicSequenceFileCreateData(MusicSequence inSequence, MusicSequenceFileTypeID inFileType,
+	MusicSequenceFileFlags inFlags, SInt16 inResolution, CFDataRef *outData);
+
 #ifdef __cplusplus
 }
 #endif

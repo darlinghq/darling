@@ -148,6 +148,25 @@ static NSArray *portsForDefaultDevice(BOOL input)
 
 @end
 
+@implementation AVAudioSessionDataSourceDescription
+
+- (NSNumber *)dataSourceID { return @(0); }
+- (NSString *)dataSourceName { return @""; }
+- (NSString *)location { return nil; }
+- (NSString *)orientation { return nil; }
+- (NSArray<NSString *> *)supportedPolarPatterns { return nil; }
+- (NSString *)selectedPolarPattern { return nil; }
+- (NSString *)preferredPolarPattern { return nil; }
+
+- (BOOL)setPreferredPolarPattern:(NSString *)pattern error:(NSError **)outError
+{
+    (void)pattern;
+    if (outError) *outError = nil;
+    return YES;
+}
+
+@end
+
 @implementation AVAudioSessionRouteDescription
 
 - (instancetype)init
