@@ -41,12 +41,23 @@ struct __LSSharedFileListFileStamp {
 	struct timespec modified;
 };
 
+struct __LSSharedFileListObserver {
+	uint64_t token;
+	CFRunLoopRef runLoop;
+	CFStringRef runLoopMode;
+	LSSharedFileListChangedProcPtr callback;
+	void *context;
+	struct __LSSharedFileListObserver *next;
+};
+
 struct __LSSharedFileList {
 	CFRuntimeBase _base;
 	pthread_mutex_t lock;
 	CFMutableArrayRef items;
 	CFStringRef listType;
 	CFMutableDictionaryRef properties;
+	struct __LSSharedFileListObserver *observers;
+	uint64_t nextObserverToken;
 	UInt32 seed;
 	char path[PATH_MAX]; // the property list the list is kept in, empty when there is no home
 	struct __LSSharedFileListFileStamp stamp;
@@ -81,6 +92,15 @@ static void __LSSharedFileListDeallocate(CFTypeRef cf) {
 	if (list->properties) {
 		CFRelease(list->properties);
 		list->properties = NULL;
+	}
+	struct __LSSharedFileListObserver *obs = list->observers;
+	list->observers = NULL;
+	while (obs) {
+		struct __LSSharedFileListObserver *next = obs->next;
+		CFRelease(obs->runLoop);
+		CFRelease(obs->runLoopMode);
+		free(obs);
+		obs = next;
 	}
 	pthread_mutex_destroy(&list->lock);
 }
@@ -509,6 +529,85 @@ static void __LSSharedFileListSyncLocked(struct __LSSharedFileList *list) {
 	}
 }
 
+static Boolean __LSSharedFileListHasObserverLocked(
+	struct __LSSharedFileList *list,
+	CFRunLoopRef runLoop,
+	CFStringRef runLoopMode,
+	LSSharedFileListChangedProcPtr callback,
+	void *context)
+{
+	for (struct __LSSharedFileListObserver *obs = list->observers; obs; obs = obs->next) {
+		if (obs->runLoop == runLoop && obs->callback == callback && obs->context == context
+			&& CFEqual(obs->runLoopMode, runLoopMode)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+static Boolean __LSSharedFileListHasTokenLocked(struct __LSSharedFileList *list, uint64_t token) {
+	for (struct __LSSharedFileListObserver *obs = list->observers; obs; obs = obs->next) {
+		if (obs->token == token) {
+			return true;
+		}
+	}
+	return false;
+}
+
+static void __LSSharedFileListNotifyObservers(struct __LSSharedFileList *list) {
+	if (!list) {
+		return;
+	}
+
+	struct __LSSharedFileListObserver *snapshot = NULL;
+	size_t count = 0;
+
+	pthread_mutex_lock(&list->lock);
+	for (struct __LSSharedFileListObserver *obs = list->observers; obs; obs = obs->next) {
+		count++;
+	}
+	if (count > 0) {
+		snapshot = (struct __LSSharedFileListObserver *)malloc(count * sizeof(*snapshot));
+		if (snapshot) {
+			size_t i = 0;
+			for (struct __LSSharedFileListObserver *obs = list->observers; obs; obs = obs->next) {
+				snapshot[i].token = obs->token;
+				snapshot[i].runLoop = (CFRunLoopRef)CFRetain(obs->runLoop);
+				snapshot[i].runLoopMode = (CFStringRef)CFRetain(obs->runLoopMode);
+				snapshot[i].callback = obs->callback;
+				snapshot[i].context = obs->context;
+				snapshot[i].next = NULL;
+				i++;
+			}
+		} else {
+			count = 0;
+		}
+	}
+	pthread_mutex_unlock(&list->lock);
+
+	for (size_t i = 0; i < count; i++) {
+		uint64_t token = snapshot[i].token;
+		CFRunLoopRef rl = snapshot[i].runLoop;
+		CFStringRef mode = snapshot[i].runLoopMode;
+		LSSharedFileListChangedProcPtr cb = snapshot[i].callback;
+		void *ctx = snapshot[i].context;
+		struct __LSSharedFileList *retainedList = (struct __LSSharedFileList *)CFRetain((CFTypeRef)list);
+		CFRunLoopPerformBlock(rl, mode, ^{
+			pthread_mutex_lock(&retainedList->lock);
+			Boolean active = __LSSharedFileListHasTokenLocked(retainedList, token);
+			pthread_mutex_unlock(&retainedList->lock);
+			if (active) {
+				cb((LSSharedFileListRef)retainedList, ctx);
+			}
+			CFRelease((CFTypeRef)retainedList);
+		});
+		CFRunLoopWakeUp(rl);
+		CFRelease(rl);
+		CFRelease(mode);
+	}
+	free(snapshot);
+}
+
 // A new identifier for an item of the list; zero is not used and no two items share one.
 static UInt32 __LSSharedFileListNewItemID(struct __LSSharedFileList *list) {
 	for (;;) {
@@ -728,6 +827,7 @@ LSSharedFileListItemRef LSSharedFileListInsertItemURL(
 		}
 	}
 
+	Boolean changed = false;
 	pthread_mutex_lock(&list->lock);
 	int lockFile = __LSSharedFileListLockFile(list);
 	__LSSharedFileListSyncLocked(list);
@@ -745,9 +845,13 @@ LSSharedFileListItemRef LSSharedFileListInsertItemURL(
 		CFArrayInsertValueAtIndex(list->items, insertIdx, item);
 		list->seed++;
 		__LSSharedFileListSaveLocked(list);
+		changed = true;
 	}
 	__LSSharedFileListUnlockFile(lockFile);
 	pthread_mutex_unlock(&list->lock);
+	if (changed) {
+		__LSSharedFileListNotifyObservers(list);
+	}
 
 	return (LSSharedFileListItemRef)item;
 }
@@ -758,6 +862,7 @@ OSStatus LSSharedFileListItemRemove(LSSharedFileListRef inList, LSSharedFileList
 	}
 
 	struct __LSSharedFileList *list = (struct __LSSharedFileList *)inList;
+	Boolean changed = false;
 	pthread_mutex_lock(&list->lock);
 	int lockFile = __LSSharedFileListLockFile(list);
 	__LSSharedFileListSyncLocked(list);
@@ -771,9 +876,13 @@ OSStatus LSSharedFileListItemRemove(LSSharedFileListRef inList, LSSharedFileList
 		CFRelease(removed);
 		list->seed++;
 		__LSSharedFileListSaveLocked(list);
+		changed = true;
 	}
 	__LSSharedFileListUnlockFile(lockFile);
 	pthread_mutex_unlock(&list->lock);
+	if (changed) {
+		__LSSharedFileListNotifyObservers(list);
+	}
 	return noErr;
 }
 
@@ -783,20 +892,27 @@ OSStatus LSSharedFileListRemoveAllItems(LSSharedFileListRef inList) {
 	}
 
 	struct __LSSharedFileList *list = (struct __LSSharedFileList *)inList;
+	Boolean changed = false;
 	pthread_mutex_lock(&list->lock);
 	int lockFile = __LSSharedFileListLockFile(list);
 	__LSSharedFileListSyncLocked(list);
 	if (list->items) {
 		CFIndex count = CFArrayGetCount(list->items);
-		for (CFIndex i = 0; i < count; i++) {
-			((struct __LSSharedFileListItem *)CFArrayGetValueAtIndex(list->items, i))->list = NULL;
+		if (count > 0) {
+			for (CFIndex i = 0; i < count; i++) {
+				((struct __LSSharedFileListItem *)CFArrayGetValueAtIndex(list->items, i))->list = NULL;
+			}
+			CFArrayRemoveAllValues(list->items);
+			list->seed++;
+			__LSSharedFileListSaveLocked(list);
+			changed = true;
 		}
-		CFArrayRemoveAllValues(list->items);
-		list->seed++;
-		__LSSharedFileListSaveLocked(list);
 	}
 	__LSSharedFileListUnlockFile(lockFile);
 	pthread_mutex_unlock(&list->lock);
+	if (changed) {
+		__LSSharedFileListNotifyObservers(list);
+	}
 	return noErr;
 }
 
@@ -869,6 +985,7 @@ OSStatus LSSharedFileListSetProperty(LSSharedFileListRef inList, CFStringRef inP
 	__LSSharedFileListSaveLocked(list);
 	__LSSharedFileListUnlockFile(lockFile);
 	pthread_mutex_unlock(&list->lock);
+	__LSSharedFileListNotifyObservers(list);
 	return noErr;
 }
 
@@ -919,7 +1036,84 @@ OSStatus LSSharedFileListItemSetProperty(LSSharedFileListItemRef inItem, CFStrin
 		__LSSharedFileListSaveLocked(list);
 		__LSSharedFileListUnlockFile(lockFile);
 		pthread_mutex_unlock(&list->lock);
+		__LSSharedFileListNotifyObservers(list);
 		CFRelease((CFTypeRef)list);
 	}
 	return noErr;
+}
+
+void LSSharedFileListAddObserver(
+	LSSharedFileListRef inList,
+	CFRunLoopRef inRunloop,
+	CFStringRef inRunloopMode,
+	LSSharedFileListChangedProcPtr callback,
+	void *context)
+{
+	if (!inList || !inRunloop || !inRunloopMode || !callback) {
+		return;
+	}
+
+	struct __LSSharedFileList *list = (struct __LSSharedFileList *)inList;
+	pthread_mutex_lock(&list->lock);
+	if (__LSSharedFileListHasObserverLocked(list, inRunloop, inRunloopMode, callback, context)) {
+		pthread_mutex_unlock(&list->lock);
+		return;
+	}
+
+	struct __LSSharedFileListObserver *obs = (struct __LSSharedFileListObserver *)malloc(sizeof(*obs));
+	if (!obs) {
+		pthread_mutex_unlock(&list->lock);
+		return;
+	}
+	obs->runLoopMode = CFStringCreateCopy(CFGetAllocator(inList), inRunloopMode);
+	if (!obs->runLoopMode) {
+		free(obs);
+		pthread_mutex_unlock(&list->lock);
+		return;
+	}
+	obs->token = ++list->nextObserverToken;
+	obs->runLoop = (CFRunLoopRef)CFRetain(inRunloop);
+	obs->callback = callback;
+	obs->context = context;
+	obs->next = NULL;
+
+	struct __LSSharedFileListObserver **tail = &list->observers;
+	while (*tail) {
+		tail = &(*tail)->next;
+	}
+	*tail = obs;
+	pthread_mutex_unlock(&list->lock);
+}
+
+void LSSharedFileListRemoveObserver(
+	LSSharedFileListRef inList,
+	CFRunLoopRef inRunloop,
+	CFStringRef inRunloopMode,
+	LSSharedFileListChangedProcPtr callback,
+	void *context)
+{
+	if (!inList || !inRunloop || !inRunloopMode || !callback) {
+		return;
+	}
+
+	struct __LSSharedFileList *list = (struct __LSSharedFileList *)inList;
+	struct __LSSharedFileListObserver *removed = NULL;
+
+	pthread_mutex_lock(&list->lock);
+	for (struct __LSSharedFileListObserver **pp = &list->observers; *pp; pp = &(*pp)->next) {
+		struct __LSSharedFileListObserver *obs = *pp;
+		if (obs->runLoop == inRunloop && obs->callback == callback && obs->context == context
+			&& CFEqual(obs->runLoopMode, inRunloopMode)) {
+			*pp = obs->next;
+			removed = obs;
+			break;
+		}
+	}
+	pthread_mutex_unlock(&list->lock);
+
+	if (removed) {
+		CFRelease(removed->runLoop);
+		CFRelease(removed->runLoopMode);
+		free(removed);
+	}
 }
