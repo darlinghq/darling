@@ -44,6 +44,7 @@ static UIColor *defaultBarColor(void)
 	BOOL _opaqueBar;
 	BOOL _largeTitles;
 	BOOL _atScrollEdge;
+	BOOL _hidesShadow;
 	UIColor *_barTint;
 	NSDictionary *_titleAttributes;
 	UINavigationBarAppearance *_standard;
@@ -455,6 +456,11 @@ static id searchControllerOf(UINavigationItem *item)
  * backdrop visual effect rendering is not yet modeled. */
 - (NSArray<UIVisualEffect *> *)backgroundEffects { return _backgroundEffects; }
 - (void)setBackgroundEffects:(NSArray<UIVisualEffect *> *)effects { _backgroundEffects = [effects copy]; }
+
+/* Private shadow-hiding flag queried/set by navigation bar callers;
+ * stored for round-trip compatibility, bar shadow rendering is not yet modeled. */
+- (BOOL)_hidesShadow { return _hidesShadow; }
+- (void)_setHidesShadow:(BOOL)hidesShadow { _hidesShadow = hidesShadow ? YES : NO; }
 
 @end
 

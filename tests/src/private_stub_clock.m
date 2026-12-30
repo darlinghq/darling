@@ -145,6 +145,125 @@ static void testViews(void)
 	typedef struct { double latitude, longitude; } Coordinate;
 	Coordinate place = CALL(Coordinate, MTUILocationCoordinate2DMake, double, double)(1.5, 200);
 	expect(place.latitude == 1.5 && place.longitude == 200, "coordinate");
+#ifdef DARLING
+	// Not yet measured on macOS 26.7.3 (see MobileTimerUI/PROVENANCE.md).
+	Class uiColor = objc_getClass("UIColor");
+	expect(uiColor != Nil, "UIColor class loaded");
+	static const struct { const char *name; const char *expected; } mtuiColors[] = {
+		{ "mtui_tintColor", "systemOrangeColor" },
+		{ "mtui_backgroundColor", "systemBackgroundColor" },
+		{ "mtui_cellSeparatorColor", "separatorColor" },
+		{ "mtui_startResumeButtonTextColor", "systemGreenColor" },
+		{ "mtui_startResumeButtonTintColor", "systemGreenColor" },
+		{ "mtui_worldClockMapLandColor", "systemGray2Color" },
+		{ "mtui_tertiaryTextColor", "tertiaryLabelColor" },
+		{ "mtui_primaryTextColor", "labelColor" },
+	};
+	void *mtuiSym = find("MTUIIsPadIdiom");
+	Dl_info fwInfo = {0};
+	BOOL fwOK = mtuiSym != NULL && dladdr(mtuiSym, &fwInfo) != 0;
+	for (size_t i = 0; i < sizeof(mtuiColors) / sizeof(mtuiColors[0]); i++) {
+		const char *name = mtuiColors[i].name;
+		SEL colorSel = sel_registerName(name);
+		SEL expectedSel = sel_registerName(mtuiColors[i].expected);
+		char what[128];
+		snprintf(what, sizeof(what), "UIColor responds to %s", name);
+		expect(uiColor != Nil && [uiColor respondsToSelector:colorSel], what);
+		Method cm = uiColor != Nil ? class_getClassMethod(uiColor, colorSel) : NULL;
+		snprintf(what, sizeof(what), "+[UIColor %s] registered", name);
+		expect(cm != NULL, what);
+		snprintf(what, sizeof(what), "%s defined on UIColor, not its superclass", name);
+		expect(uiColor != Nil && class_getClassMethod(class_getSuperclass(uiColor), colorSel) == NULL, what);
+		if (cm) {
+			char ret[8] = {0};
+			method_getReturnType(cm, ret, sizeof(ret));
+			BOOL retOK = strcmp(ret, @encode(id)) == 0;
+			BOOL argsOK = method_getNumberOfArguments(cm) == 2;
+			snprintf(what, sizeof(what), "%s returns id", name);
+			expect(retOK, what);
+			snprintf(what, sizeof(what), "%s takes 0 explicit args", name);
+			expect(argsOK, what);
+			Dl_info impInfo = {0};
+			IMP imp = method_getImplementation(cm);
+			snprintf(what, sizeof(what), "%s IMP originates in MobileTimerUI", name);
+			expect(fwOK && dladdr((const void *)imp, &impInfo) != 0
+				&& impInfo.dli_fbase == fwInfo.dli_fbase, what);
+			if (retOK && argsOK) {
+				id color = ((id (*)(id, SEL))objc_msgSend)(uiColor, colorSel);
+				snprintf(what, sizeof(what), "%s returns a UIColor", name);
+				expect(color != nil && [color isKindOfClass:uiColor], what);
+				id expected = ((id (*)(id, SEL))objc_msgSend)(uiColor, expectedSel);
+				snprintf(what, sizeof(what), "%s matches %s", name, mtuiColors[i].expected);
+				expect(expected != nil && [color isEqual:expected], what);
+			}
+		}
+	}
+	Class uiFont = objc_getClass("UIFont");
+	expect(uiFont != Nil, "UIFont class loaded");
+	SEL fontSel = sel_registerName("mtui_fontByAddingTimeFontAttributes");
+	expect(uiFont != Nil && [uiFont instancesRespondToSelector:fontSel], "UIFont responds to mtui_fontByAddingTimeFontAttributes");
+	Method fm = uiFont != Nil ? class_getInstanceMethod(uiFont, fontSel) : NULL;
+	expect(fm != NULL, "-[UIFont mtui_fontByAddingTimeFontAttributes] registered");
+	expect(uiFont != Nil && class_getInstanceMethod(class_getSuperclass(uiFont), fontSel) == NULL,
+		"mtui_fontByAddingTimeFontAttributes defined on UIFont, not its superclass");
+	if (fm) {
+		char ret[8] = {0};
+		method_getReturnType(fm, ret, sizeof(ret));
+		BOOL retOK = strcmp(ret, @encode(id)) == 0;
+		BOOL argsOK = method_getNumberOfArguments(fm) == 2;
+		expect(retOK, "mtui_fontByAddingTimeFontAttributes returns id");
+		expect(argsOK, "mtui_fontByAddingTimeFontAttributes takes 0 explicit args");
+		Dl_info impInfo = {0};
+		IMP imp = method_getImplementation(fm);
+		expect(fwOK && dladdr((const void *)imp, &impInfo) != 0
+			&& impInfo.dli_fbase == fwInfo.dli_fbase,
+			"mtui_fontByAddingTimeFontAttributes IMP originates in MobileTimerUI");
+		if (retOK && argsOK) {
+			id font = ((id (*)(id, SEL, double))objc_msgSend)(uiFont, sel_registerName("systemFontOfSize:"), 17.0);
+			expect(font != nil, "UIFont systemFontOfSize:17 created");
+			if (font != nil) {
+				id res = ((id (*)(id, SEL))objc_msgSend)(font, fontSel);
+				expect(res != nil && [res isKindOfClass:uiFont] && [res isEqual:font],
+					"mtui_fontByAddingTimeFontAttributes returns equal UIFont");
+			}
+		}
+	}
+	Class uiView = objc_getClass("UIView");
+	Class uiScrollView = objc_getClass("UIScrollView");
+	expect(uiView != Nil && uiScrollView != Nil, "UIView and UIScrollView classes loaded");
+	SEL rtlSel = sel_registerName("mtui_isRTL");
+	expect(uiView != Nil && [uiView instancesRespondToSelector:rtlSel], "UIView responds to mtui_isRTL");
+	expect(uiScrollView != Nil && [uiScrollView instancesRespondToSelector:rtlSel], "UIScrollView inherits mtui_isRTL");
+	Method rm = uiView != Nil ? class_getInstanceMethod(uiView, rtlSel) : NULL;
+	expect(rm != NULL, "-[UIView mtui_isRTL] registered");
+	expect(uiView != Nil && class_getInstanceMethod(class_getSuperclass(uiView), rtlSel) == NULL,
+		"mtui_isRTL defined on UIView, not its superclass");
+	if (rm) {
+		char ret[8] = {0};
+		method_getReturnType(rm, ret, sizeof(ret));
+		BOOL retOK = strcmp(ret, @encode(BOOL)) == 0;
+		BOOL argsOK = method_getNumberOfArguments(rm) == 2;
+		expect(retOK, "mtui_isRTL returns BOOL");
+		expect(argsOK, "mtui_isRTL takes 0 explicit args");
+		Dl_info impInfo = {0};
+		IMP imp = method_getImplementation(rm);
+		expect(fwOK && dladdr((const void *)imp, &impInfo) != 0
+			&& impInfo.dli_fbase == fwInfo.dli_fbase,
+			"mtui_isRTL IMP originates in MobileTimerUI");
+		if (retOK && argsOK) {
+			id v = [[[uiView alloc] init] autorelease];
+			expect(v != nil, "UIView created");
+			if (v != nil) {
+				SEL setAttr = sel_registerName("setSemanticContentAttribute:");
+				// UISemanticContentAttributeForceLeftToRight = 3, ForceRightToLeft = 4
+				((void (*)(id, SEL, NSInteger))objc_msgSend)(v, setAttr, 3);
+				expect(((BOOL (*)(id, SEL))objc_msgSend)(v, rtlSel) == NO, "mtui_isRTL is NO for ForceLeftToRight");
+				((void (*)(id, SEL, NSInteger))objc_msgSend)(v, setAttr, 4);
+				expect(((BOOL (*)(id, SEL))objc_msgSend)(v, rtlSel) == YES, "mtui_isRTL is YES for ForceRightToLeft");
+			}
+		}
+	}
+#endif
 }
 
 // Not yet measured on macOS 26.7.3 (see NetAppsUtilitiesUI/PROVENANCE.md).
