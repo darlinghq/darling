@@ -7,5 +7,6 @@ import records of applications that link the framework. No Apple binary was insp
 |---|---|
 | Swift type, protocol, associated type, method, and conformance signatures (`FeatureKey`, `Feature`, `Features`, `Request`, `ReadableFeatureStoreType`, `ComputeUnits`, `ComputeServiceCachePolicyType`, `PackageType`, `ConfigurationType`, `ConfigurationManagerType`, `FeatureResolverType`, `PackageServiceType`, `FileStore`, `RetentionTokenVendor`, `ComputeServiceDataSettings`, `ComputeServiceSettings`, `RequestEventProcessorRegistry`, `ComputeService`, `ComputeService.Response`) | demangled from application import records |
 | Library evolution (`-enable-library-evolution`) | inferred from resilient enum case constructor (`FWC`) symbols |
-| In-process `ComputeService` startup/perform execution, `ReadableFeatureStoreType` error types, and default protocol extension implementations | guess (deterministic thread-safe local implementations) |
+| `ComputeService.startup()` loading through the caller's managers, `ReadableFeatureStoreType` error types (`ComputationalGraphError`), and default protocol extension implementations | guess |
+| `ComputeService.perform` throws `ComputationalGraphError.executionUnavailable`: no graph can be run | guess |
 | Dylib versions `1.0.0`, 64-bit only | guess |

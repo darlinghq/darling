@@ -8,6 +8,7 @@ public enum ComputationalGraphError: Error, Equatable, Sendable {
 	case missingConfiguration
 	case missingFeature(String)
 	case featureTypeMismatch(String)
+	case executionUnavailable
 }
 
 // GUESS: named identifier for an input or output feature in a computational graph.

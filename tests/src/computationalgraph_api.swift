@@ -19,6 +19,11 @@ private func check(_ condition: Bool, _ label: String) {
 
 private enum SampleBuilderError: Error, Equatable { case rejected }
 
+private struct TestStore: ReadableFeatureStoreType {
+	let features: Features
+	func feature(for key: FeatureKey) throws -> Feature? { features[key] }
+}
+
 private struct TestPackage: PackageType {
 	let id: String
 	let fileURL: URL
@@ -40,7 +45,7 @@ private final class TestConfigManager: ConfigurationManagerType {
 	func fetchConfigurationIfNeeded() async throws -> TestConfig {
 		fetchCalls += 1
 		if let fetched { return fetched }
-		throw ComputationalGraphError.missingConfiguration
+		throw SampleBuilderError.rejected
 	}
 }
 
@@ -121,7 +126,7 @@ struct ComputationalGraphAPITest {
 		check(fileStore.containersDirectory == tmpC && fileStore.resourcesDirectory == tmpR && fileStore.modelsDirectory == tmpM, "FileStore directories")
 		let registry = RequestEventProcessorRegistry()
 
-		// 3. bundledConfiguration fallback without startup()
+		// 3. bundledConfiguration fallback without startup(); no graph can be run
 		let bundledCfg = TestConfig(id: "cfg-bundled", packageIDs: [], computeUnits: .cpuOnly)
 		let bundledMgr = TestConfigManager()
 		bundledMgr.bundled = bundledCfg
@@ -130,13 +135,16 @@ struct ComputationalGraphAPITest {
 			configurationManager: bundledMgr, featureResolver: bundledResolver, fileStore: fileStore,
 			packageService: TestPackageService(), retentionTokenVendor: nil, settings: settings, requestEventProcessorRegistry: registry
 		)
-		let bundledResp = try bundledSvc.perform { c in
-			check(c.id == "cfg-bundled", "perform uses bundledConfiguration without startup")
-			return Request(inputs: feats, id: "n-bundled", name: nil, outputKeys: [])
-		}
-		check(bundledResolver.calls == 0 && bundledResp.features == feats, "Empty outputKeys returns all features without invoking resolver")
+		do {
+			_ = try bundledSvc.perform { c in
+				check(c.id == "cfg-bundled", "perform uses bundledConfiguration without startup")
+				return Request(inputs: feats, id: "n-bundled", name: nil, outputKeys: [])
+			}
+			check(false, "perform does not report success")
+		} catch ComputationalGraphError.executionUnavailable { check(true, "perform throws executionUnavailable") }
+		check(bundledResolver.calls == 0, "perform does not invoke the resolver")
 
-		// 4. ComputeService missingConfiguration -> startup -> perform (subset filtering + resolver + errors)
+		// 4. ComputeService missingConfiguration -> startup -> perform, and the feature store accessors
 		let cfgMgr = TestConfigManager()
 		let pkgSvc = TestPackageService()
 		pkgSvc.packages["pkg-1"] = TestPackage(id: "pkg-1", fileURL: URL(fileURLWithPath: "/tmp/pkg1"))
@@ -164,13 +172,21 @@ struct ComputationalGraphAPITest {
 			check(false, "perform propagates requestBuilder error")
 		} catch SampleBuilderError.rejected { check(true, "perform propagates requestBuilder error") }
 
-		// Subset outputKeys filtering (kBytes omitted -> excluded from response)
-		let response = try service.perform { config in
-			check(config.id == "cfg-1", "perform passes loaded configuration")
-			return Request(inputs: feats, id: "node-1", name: "rank", outputKeys: [kStr, kInt64, kBadUTF8, kFloats, kInts])
-		}
-		check(response.configuration.id == "cfg-1" && response.features[kBytes] == nil, "outputKeys subset filters out unrequested keys")
-		check(resolver.resolvedKeys == Set([kFloats, kInts]), "FeatureResolver queried only for missing outputKeys")
+		var passedConfig = false
+		do {
+			_ = try service.perform { config in
+				passedConfig = config.id == "cfg-1"
+				return Request(inputs: feats, id: "node-1", name: "rank", outputKeys: [kStr, kInt64])
+			}
+			check(false, "perform does not report success after startup")
+		} catch ComputationalGraphError.executionUnavailable { check(true, "perform throws executionUnavailable after startup") }
+		check(passedConfig && resolver.calls == 0, "perform passes loaded configuration and does not resolve features")
+
+		// ReadableFeatureStoreType accessors, on a store of the caller's own
+		var stored = feats
+		stored[kFloats] = .floatList([0.25, 0.75])
+		stored[kInts] = .int32List([10, 20])
+		let response = TestStore(features: stored)
 		check(try response.stringList(for: kStr) == ["alpha", "graph"], "ReadableFeatureStoreType.stringList(for:)")
 		check(try response.floatList(for: kFloats) == [0.25, 0.75], "ReadableFeatureStoreType.floatList(for:)")
 		check(try response.int64List(for: kInts) == [10, 20], "int64List widens int32List")

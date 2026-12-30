@@ -71,18 +71,14 @@ public class RequestEventProcessorRegistry {
 	public init() {}
 }
 
-// GUESS: in-process ComputeService managing configuration startup, feature resolution, and request execution.
+// GUESS: ComputeService loads configurations and packages; it cannot execute requests.
 public final class ComputeService<Configuration: ConfigurationType>: @unchecked Sendable {
+	// Nothing constructs a Response, as no graph is run.
 	public struct Response: ReadableFeatureStoreType {
 		public typealias Key = FeatureKey
 
 		public let configuration: Configuration
-		public let features: Features
-
-		public init(configuration: Configuration, features: Features) {
-			self.configuration = configuration
-			self.features = features
-		}
+		let features: Features
 
 		public func feature(for key: FeatureKey) throws -> Feature? {
 			return features[key]
@@ -148,37 +144,14 @@ public final class ComputeService<Configuration: ConfigurationType>: @unchecked 
 		}
 	}
 
+	// GUESS: there is nothing here that can run a graph. After the configuration and the request have been built,
+	// perform throws ComputationalGraphError.executionUnavailable.
 	public func perform(_ requestBuilder: (Configuration) throws -> Request) throws -> Response {
 		let config = withLock { loadedConfiguration } ?? configurationManager.bundledConfiguration
 		guard let config else {
 			throw ComputationalGraphError.missingConfiguration
 		}
-		let request = try requestBuilder(config)
-		var combined = try config.features(for: request)
-		if let featureResolver {
-			let missingInputKeys = request.outputKeys.subtracting(Set(combined.keys))
-			if !missingInputKeys.isEmpty {
-				let resolved = try featureResolver.resolveFeatures(
-					inputKeys: missingInputKeys,
-					configuration: config,
-					nodeID: request.id
-				)
-				for key in resolved.keys {
-					if combined[key] == nil {
-						combined[key] = resolved[key]
-					}
-				}
-			}
-		}
-		if !request.outputKeys.isEmpty {
-			var filtered = Features()
-			for key in request.outputKeys {
-				if let val = combined[key] {
-					filtered[key] = val
-				}
-			}
-			return Response(configuration: config, features: filtered)
-		}
-		return Response(configuration: config, features: combined)
+		_ = try requestBuilder(config)
+		throw ComputationalGraphError.executionUnavailable
 	}
 }
