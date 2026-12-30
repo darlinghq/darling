@@ -6457,3 +6457,11 @@ if (TARGET ScreenSharing AND DARLING_ARCHS_64BIT)
 		add_dependencies(private_stub_screensharing_${arch} ScreenSharing)
 	endforeach()
 endif()
+
+# Private frameworks of Books
+if (TARGET BookCoverUtility AND TARGET BookLibraryCore AND TARGET BookUtility AND DARLING_ARCHS_64BIT)
+	darling_guest_test(private_stub_books ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES CoreGraphics)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(private_stub_books_${arch} BookCoverUtility BookLibraryCore BookUtility)
+	endforeach()
+endif()
