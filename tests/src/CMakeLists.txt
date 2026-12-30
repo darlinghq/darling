@@ -6565,7 +6565,7 @@ if (TARGET PromotedContentUI AND SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AN
 	add_darling_swift_object(promotedcontentui_swiftui_api_test
 		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/promotedcontentui_swiftui_api.swift"
 		MODULES SwiftUI CoreGraphics Darwin
-		SUBDIR_MODULES iOSSupport/PromotedContentUI
+		SUBDIR_MODULES iOSSupport/PromotedContentUI PromotedContentUI/PromotedContent iOSSupport/UIKit
 		FLAGS ${swiftui_flags} -Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols
 			-F "${DARLING_SWIFT_SDK}/System/iOSSupport/System/Library/Frameworks"
 			-Xcc "-fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap")
