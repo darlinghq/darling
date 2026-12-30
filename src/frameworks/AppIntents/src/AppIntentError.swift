@@ -98,7 +98,7 @@ public struct AppIntentError: Error, Equatable, Sendable {
     }
 
     /// Creates a custom error wrapping an underlying `CustomNSError`.
-    // GUESS: underlyingError is validated at compile time and not retained beyond the error classification.
+    // GUESS: the underlying error is dropped.
     @available(macOS 15.0, iOS 18.0, watchOS 11.0, tvOS 18.0, *)
     public init<E: CustomNSError>(description: LocalizedStringResource, underlyingError: E, kind: Kind = .default) {
         self.category = .custom

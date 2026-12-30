@@ -100,7 +100,7 @@ struct AppIntentsLifecycleErrorsTest {
         let entity = EphemeralEntity()
         let id1 = entity.id
         let id2 = entity.id
-        check(id1 != id2, "TransientAppEntity default id generates UUIDs")
+        check(id1 == id2 && EphemeralEntity().id == id1, "TransientAppEntity default id does not change between reads")
         do {
             let found = try await EphemeralEntity.defaultQuery.entities(for: [id1])
             check(found.isEmpty, "_TransientAppEntityQuery returns empty array")
