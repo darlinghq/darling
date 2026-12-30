@@ -18,24 +18,29 @@
 */
 
 #import <Contacts/CNChangeHistoryFetchRequest.h>
-#import <darling-stub-forwarding.h>
 
 @implementation CNChangeHistoryFetchRequest
 
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+@synthesize startingToken = _startingToken;
+@synthesize additionalContactKeyDescriptors = _additionalContactKeyDescriptors;
+@synthesize shouldUnifyResults = _shouldUnifyResults;
+@synthesize mutableObjects = _mutableObjects;
+@synthesize includeGroupChanges = _includeGroupChanges;
+@synthesize excludedTransactionAuthors = _excludedTransactionAuthors;
+
+- (instancetype)init
+{
+	if ((self = [super init]))
+		_shouldUnifyResults = YES;
+	return self;
 }
 
-- (void)forwardInvocation:(NSInvocation *)anInvocation {
-    DarlingStubForwardInvocation(self, anInvocation);
-}
-
-+ (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
-}
-
-+ (void)forwardInvocation:(NSInvocation *)anInvocation {
-    DarlingStubForwardInvocation(self, anInvocation);
+- (void)dealloc
+{
+	[_startingToken release];
+	[_additionalContactKeyDescriptors release];
+	[_excludedTransactionAuthors release];
+	[super dealloc];
 }
 
 @end
