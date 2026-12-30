@@ -48,34 +48,94 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 /* ---- Initialisation ---- */
 
+static struct OpaqueOTClientContextPtr* clientContexts;
+static struct OpaqueOTClientContextPtr defaultClient;
+static unsigned defaultClientCount;
+
+// Called with the engine lock held.
+struct OpaqueOTClientContextPtr* OTFindClientContext(OTClientContextPtr clientContext)
+{
+	if (!clientContext)
+		return gOTInitCount ? &defaultClient : NULL;
+	for (struct OpaqueOTClientContextPtr* context = clientContexts; context; context = context->next) {
+		if (context == clientContext)
+			return context;
+	}
+	return NULL;
+}
+
 OSStatus InitOpenTransportInContext(OTInitializationFlags flags, OTClientContextPtr* outContext)
 {
 	(void) flags;
+	struct OpaqueOTClientContextPtr* context = NULL;
+	if (outContext) {
+		*outContext = NULL;
+		context = calloc(1, sizeof(*context));
+		if (!context)
+			return kOTOutOfMemoryErr;
+	}
 	pthread_mutex_lock(&gOTLock);
 	if (gOTInitCount++ == 0)
 		OTRecordInitTime();
-	pthread_mutex_unlock(&gOTLock);
-	if (outContext)
-	{
-		struct OpaqueOTClientContextPtr* c = calloc(1, sizeof(*c));
-		c->magic = 0x4f544358u;
-		*outContext = c;
+	if (context) {
+		context->next = clientContexts;
+		clientContexts = context;
+		*outContext = context;
+	} else {
+		++defaultClientCount;
 	}
+	pthread_mutex_unlock(&gOTLock);
 	OTStartEngine();
 	return kOTNoError;
 }
 
 void CloseOpenTransportInContext(OTClientContextPtr cookie)
 {
+	struct OpaqueOTClientContextPtr* context = NULL;
 	pthread_mutex_lock(&gOTLock);
+	if (cookie) {
+		for (struct OpaqueOTClientContextPtr** link = &clientContexts; *link; link = &(*link)->next) {
+			if (*link == cookie) {
+				context = *link;
+				*link = context->next;
+				break;
+			}
+		}
+	} else if (defaultClientCount && --defaultClientCount == 0) {
+		defaultClient.notifier = NULL;
+	}
+	// Every close counts, also one that does not use the cookie of its initialisation.
 	if (gOTInitCount > 0)
 		gOTInitCount--;
 	pthread_mutex_unlock(&gOTLock);
-	if (cookie && cookie->magic == 0x4f544358u)
-	{
-		cookie->magic = 0;
-		free(cookie);
+	free(context);
+}
+
+OSStatus OTRegisterAsClientInContext(OTClientName name, OTNotifyUPP proc, OTClientContextPtr clientContext)
+{
+	if (!name || !proc)
+		return kOTBadReferenceErr;
+	pthread_mutex_lock(&gOTLock);
+	struct OpaqueOTClientContextPtr* context = OTFindClientContext(clientContext);
+	OSStatus status = context ? kOTNoError : kOTBadReferenceErr;
+	if (context) {
+		// Darling has no transport hardware changes to notify registered clients about, so the name is not kept.
+		context->notifier = proc;
 	}
+	pthread_mutex_unlock(&gOTLock);
+	return status;
+}
+
+OSStatus OTUnregisterAsClientInContext(OTClientContextPtr clientContext)
+{
+	pthread_mutex_lock(&gOTLock);
+	struct OpaqueOTClientContextPtr* context = OTFindClientContext(clientContext);
+	OSStatus status = context && context->notifier ? kOTNoError : kOTBadReferenceErr;
+	if (status == kOTNoError) {
+		context->notifier = NULL;
+	}
+	pthread_mutex_unlock(&gOTLock);
+	return status;
 }
 
 /* ---- Configurations ---- */
@@ -238,7 +298,7 @@ OSStatus OTOpenProvider(OTConfigurationRef cfg, OTOpenFlags oflag, int kindWante
 	return kOTNoError;
 }
 
-static void fillInfo(OTProv* p, TEndpointInfo* info)
+void OTFillEndpointInfo(OTProv* p, TEndpointInfo* info)
 {
 	memset(info, 0, sizeof(*info));
 	info->addr = sizeof(InetAddress);
@@ -270,7 +330,7 @@ EndpointRef OTOpenEndpointInContext(OTConfigurationRef config, OTOpenFlags oflag
 	if (e != kOTNoError)
 		return NULL;
 	if (info)
-		fillInfo(p, info);
+		OTFillEndpointInfo(p, info);
 	return p;
 }
 
@@ -291,7 +351,7 @@ static void asyncOpenRun(void* arg)
 	if (e == kOTNoError)
 	{
 		if (a->info && a->kind == OT_KIND_ENDPOINT)
-			fillInfo(p, a->info);
+			OTFillEndpointInfo(p, a->info);
 		p->async = 1;
 		pthread_mutex_lock(&gOTLock);
 		p->notify = a->upp;
@@ -544,7 +604,7 @@ OSStatus OTGetEndpointInfo(EndpointRef ref, TEndpointInfo* info)
 {
 	EP(p, ref)
 	if (info)
-		fillInfo(p, info);
+		OTFillEndpointInfo(p, info);
 	if (p->async)
 		OTPostEvent(p, T_GETINFOCOMPLETE, kOTNoError, info);
 	RET(p, kOTNoError);

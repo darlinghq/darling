@@ -229,6 +229,11 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_purge_space);
 CFM_TOOLBOX_ROUTINE(cfm_tb_compact_mem);
 /* The preferred partition of the program's 'SIZE' resource and the Memory Manager's count of allocated bytes (cfm_classic_calls.c) */
 void cfm_tb_set_partition(uint32_t bytes, long (*in_use)(void));
+/* The program has quit, by ExitToShell or by returning from main, and not by a failure: recorded for the update of its resource
+   files (cfm_main.c) */
+void cfm_tb_program_quits(void);
+int cfm_tb_program_has_quit(void);
+CFM_TOOLBOX_ROUTINE(cfm_tb_exit_to_shell);
 CFM_TOOLBOX_ROUTINE(cfm_tb_fs_open);
 CFM_TOOLBOX_ROUTINE(cfm_tb_fs_delete);
 CFM_TOOLBOX_ROUTINE(cfm_tb_create);

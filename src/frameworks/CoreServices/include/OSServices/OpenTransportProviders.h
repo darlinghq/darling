@@ -41,6 +41,69 @@ extern "C" {
 #define kRawIPName "rawip"
 #define kDNRName "dnr"
 
+enum {
+	AF_ATALK_DDP = 0x0100,
+	AF_ATALK_DDPNBP = 0x0101,
+	AF_ATALK_NBP = 0x0102,
+	AF_ATALK_MNODE = 0x0103
+};
+
+enum {
+	kNBPMaxNameLength = 32,
+	kNBPMaxTypeLength = 32,
+	kNBPMaxZoneLength = 32,
+	kNBPSlushLength = 9,
+	kNBPMaxEntityLength = (kNBPMaxNameLength + kNBPMaxTypeLength + kNBPMaxZoneLength + 3),
+	kNBPEntityBufferSize = (kNBPMaxNameLength + kNBPMaxTypeLength + kNBPMaxZoneLength + kNBPSlushLength),
+	kNBPWildCard = 0x3D,
+	kNBPImbeddedWildCard = 0xC5,
+	kNBPDefaultZone = 0x2A,
+	kZIPMaxZoneLength = kNBPMaxZoneLength
+};
+
+typedef struct DDPAddress {
+	OTAddressType fAddressType;
+	UInt16 fNetwork;
+	UInt8 fNodeID;
+	UInt8 fSocket;
+	UInt8 fDDPType;
+	UInt8 fPad;
+} DDPAddress;
+
+typedef struct NBPAddress {
+	OTAddressType fAddressType;
+	UInt8 fNBPNameBuffer[kNBPEntityBufferSize];
+} NBPAddress;
+
+typedef struct DDPNBPAddress {
+	OTAddressType fAddressType;
+	UInt16 fNetwork;
+	UInt8 fNodeID;
+	UInt8 fSocket;
+	UInt8 fDDPType;
+	UInt8 fPad;
+	UInt8 fNBPNameBuffer[kNBPEntityBufferSize];
+} DDPNBPAddress;
+
+typedef struct NBPEntity {
+	UInt8 fEntity[99];
+} NBPEntity;
+
+extern OTByteCount OTInitDDPNBPAddress(DDPNBPAddress* addr, const char* name, UInt16 net, UInt8 node,
+	UInt8 socket, UInt8 ddpType);
+extern Boolean OTCompareDDPAddresses(const DDPAddress* addr1, const DDPAddress* addr2);
+extern void OTInitNBPEntity(NBPEntity* entity);
+extern OTByteCount OTGetNBPEntityLengthAsAddress(const NBPEntity* entity);
+extern OTByteCount OTSetAddressFromNBPEntity(UInt8* nameBuf, const NBPEntity* entity);
+extern OTByteCount OTSetAddressFromNBPString(UInt8* addrBuf, const char* name, SInt32 len);
+extern Boolean OTSetNBPEntityFromAddress(NBPEntity* entity, const UInt8* addrBuf, OTByteCount len);
+extern Boolean OTSetNBPName(NBPEntity* entity, const char* name);
+extern Boolean OTSetNBPType(NBPEntity* entity, const char* typeVal);
+extern Boolean OTSetNBPZone(NBPEntity* entity, const char* zone);
+extern void OTExtractNBPName(const NBPEntity* entity, char* name);
+extern void OTExtractNBPType(const NBPEntity* entity, char* typeVal);
+extern void OTExtractNBPZone(const NBPEntity* entity, char* zone);
+
 /* ---- Internet types ---- */
 
 typedef UInt16 InetPort;

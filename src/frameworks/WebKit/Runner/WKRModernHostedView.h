@@ -26,5 +26,6 @@
 @class WKWebsiteDataStore;
 
 @interface WKRModernHostedView : WKRHostedView
-+ (void)prepareWebsiteDataStore:(WKWebsiteDataStore *)store;
+// The configuration of the view made next.
++ (void)prepareWebsiteDataStore:(WKWebsiteDataStore *)store URLSchemes:(NSArray<NSString *> *)schemes;
 @end
