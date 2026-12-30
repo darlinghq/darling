@@ -554,6 +554,8 @@ if (COMPONENT_gui)
 		add_subdirectory(SPShared)
 		add_subdirectory(GameServices)
 		add_subdirectory(ShimGameServices)
+
+		add_subdirectory(UniversalDrag)
 	endif()
 	darling_add_unit(pfw-ConsoleKit ConsoleKit)
 endif()
