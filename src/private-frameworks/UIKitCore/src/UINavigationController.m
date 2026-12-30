@@ -28,6 +28,7 @@ static const CGFloat barHeight = 44;
 	NSMutableArray<UIViewController *> *_stack;
 	BOOL _navigationBarHidden;
 	BOOL _toolbarShown;
+	BOOL _clipUnderlapWhileTransitioning;
 	UINavigationBar *_navigationBar;
 	UIToolbar *_toolbar;
 	_UITransition *_transition;
@@ -408,6 +409,18 @@ static const CGFloat barHeight = 44;
 }
 
 - (void)setToolbarHidden:(BOOL)hidden animated:(BOOL)animated { [self setToolbarHidden:hidden]; }
+
+/* Private transition-clipping flag queried/set by Mac Catalyst navigation controllers;
+ * stored for round-trip compatibility, transition clipping itself is not yet modeled. */
+- (BOOL)_clipUnderlapWhileTransitioning
+{
+	return _clipUnderlapWhileTransitioning;
+}
+
+- (void)_setClipUnderlapWhileTransitioning:(BOOL)clip
+{
+	_clipUnderlapWhileTransitioning = clip ? YES : NO;
+}
 
 @end
 
