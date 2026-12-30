@@ -364,6 +364,9 @@ QD_HIDDEN RGBColor QDMatchRGBColor(RGBColor color);
 QD_HIDDEN void QDMatchPictureComment(short kind, unsigned size, const void *bytes);
 
 QD_HIDDEN OSStatus QDUnionRegionForPort(RgnHandle first, RgnHandle second, RgnHandle result);
+
+// For QuickDraw drawing into a port while a context of QDBeginCGContext() is open on it (before and after)
+void QDSynchronizeCGContexts(CGrafPtr port);
 void QDWindowPortsTakeScreenWrites(const char *screen, const char *before, size_t screenRowBytes, size_t depth, int left, int top, int right, int bottom);
 void SetCPixel(short h, short v, const RGBColor *c);
 void CopyBits(const BitMap *srcBits, const BitMap *dstBits, const Rect *srcRect, const Rect *dstRect,

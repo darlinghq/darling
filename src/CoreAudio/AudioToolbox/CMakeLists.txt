@@ -39,6 +39,7 @@ set(audiotoolbox_sources
 	MusicDestination.cpp
 	MusicEventIterator.cpp
 	AudioToolbox.cpp
+	AudioToolboxPrivateFailLoud.c
 	AudioHardwareService.cpp
 	AUParameters.m
 	ATAudioTap.m
@@ -133,5 +134,14 @@ if (ENABLE_TESTS)
 		target_link_libraries(${exit_test} AudioToolbox system)
 		add_test(NAME ${exit_test} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${exit_test}>)
 		set_tests_properties(${exit_test} PROPERTIES TIMEOUT 90)
+	endforeach ()
+	foreach (arch IN LISTS DARLING_ARCHS)
+		set(fail_loud_test audiotoolbox_private_fail_loud_${arch})
+		add_darling_executable(${fail_loud_test} ARCHS ${arch} SOURCES
+			${CMAKE_SOURCE_DIR}/tests/src/audiotoolbox_private_fail_loud.c)
+		target_link_libraries(${fail_loud_test} system)
+		add_dependencies(${fail_loud_test} AudioToolbox)
+		add_test(NAME ${fail_loud_test} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${fail_loud_test}>)
+		set_tests_properties(${fail_loud_test} PROPERTIES TIMEOUT 90)
 	endforeach ()
 endif ()
