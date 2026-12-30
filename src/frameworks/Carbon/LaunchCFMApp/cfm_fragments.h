@@ -65,6 +65,12 @@ struct cfm_connection {
 	uint32_t program_length;
 	struct cfm_symbol_cache *symbols;
 	size_t symbol_count, symbol_capacity;
+	/* a fragment of a file of the program (cfm_fragments_add_library): its versions, and until its initialization routine has
+	   run the container and, when the file has a specification, where the container is in the file */
+	uint32_t current_version, old_def_version;
+	int init_pending;
+	uint32_t container_at, container_length, container_offset;
+	uint8_t *file_spec;
 };
 
 /* All connections of the process. */
@@ -112,6 +118,19 @@ void cfm_fragments_destroy(struct cfm_fragments *f);
    frees nothing. Nonzero on success. */
 int cfm_fragments_add_program(struct cfm_fragments *f, const struct cfm_fragment *fragment, const uint8_t *container,
 	uint32_t length);
+
+/* An import library that was prepared from a file (cfm_applibs.h), with one use; its initialization routine has yet to run
+   (cfm_fragments_run_inits). fragment becomes the table's. The caller holds the table's lock, or is its only thread. */
+struct cfm_connection *cfm_fragments_add_library(struct cfm_fragments *f, const char *name, struct cfm_fragment *fragment);
+
+/* The connection to the fragment of that name that is not a private copy, NULL if there is none; locking as above */
+struct cfm_connection *cfm_fragments_library(struct cfm_fragments *f, const char *name);
+
+/* Runs the initialization routines that the libraries added since the last call wait for, in the order they were added: a
+   library that another one imports is added first (Mac OS Runtime Architectures, chapter 1, "The Initialization Function").
+   With at_exit, their termination routines are arranged to run when the process ends. 0, or what the routine that failed
+   returned; its library and those still waiting are taken out. */
+int16_t cfm_fragments_run_inits(struct cfm_fragments *f, int at_exit);
 
 /* GetSharedLibrary: the connection to the library called name, by the rules of the reference (RT p. 1-17, step 1: a
    connection to a library the process already has is used again, GUESS G1). options is CFM_LOAD_REFERENCE (use the

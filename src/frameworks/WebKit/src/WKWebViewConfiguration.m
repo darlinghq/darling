@@ -196,6 +196,12 @@ static NSArray<NSString *> *integerConfigurationKeys(void) {
     return _schemeHandlers[[urlScheme lowercaseString]];
 }
 
+#ifdef DARLING_WEBKIT_UIKIT
+- (NSArray<NSString *> *)_wkr_urlSchemes {
+    return [_schemeHandlers allKeys];
+}
+#endif
+
 // Programs reach this by key-value coding, as "allowUniversalAccessFromFileURLs"; on macOS
 // only the underscored accessors exist. The value is only stored: the renderer is not told.
 - (BOOL)_allowUniversalAccessFromFileURLs { return _allowUniversalAccess; }

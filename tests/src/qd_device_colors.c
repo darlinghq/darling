@@ -286,6 +286,24 @@ static void testIndexedDevices(void)
 			isColor((*empty)->ctTable[0].rgb, 0xFFFF, 0xFFFF, 0xFFFF) && isColor((*empty)->ctTable[1].rgb, 0xFFFF, 0xCCCC, 0xCCCC));
 	DisposeHandle((Handle) empty);
 
+	// A table of the program's own with room for the request and ctSize 0: SaveEntries fills it, RestoreEntries takes it back
+	CTabHandle own = (CTabHandle) NewHandleClear(8 + 3 * 8);
+	CTabHandle restored = GetCTable(8);
+	struct { short size; short list[8]; } three = {2, {1, 7, 9}};
+	SaveEntries(NULL, own, (ReqListRec*) &three);
+	expect("SaveEntries fills a table with room for the request and ctSize 0",
+			QDError() == noErr && three.list[1] == 7 && three.list[2] == 9);
+	RGBColor none = {0, 0, 0};
+	(*restored)->ctTable[1].rgb = (*restored)->ctTable[7].rgb = (*restored)->ctTable[9].rgb = none;
+	RestoreEntries(own, restored, (ReqListRec*) &three);
+	expect("RestoreEntries from a table with room for the entries and ctSize 0 is not an error",
+			QDError() == noErr && three.list[1] == 7 && three.list[2] == 9);
+	expect("and restores every entry of the request", isColor((*restored)->ctTable[7].rgb, (*own)->ctTable[1].rgb.red,
+			(*own)->ctTable[1].rgb.green, (*own)->ctTable[1].rgb.blue) && isColor((*restored)->ctTable[9].rgb,
+			(*own)->ctTable[2].rgb.red, (*own)->ctTable[2].rgb.green, (*own)->ctTable[2].rgb.blue));
+	DisposeCTable(restored);
+	DisposeHandle((Handle) own);
+
 	// a 4 bit device: 16 entries
 	SetGDevice(main);
 	GDHandle gd4 = makeIndexedDevice(4, 4);

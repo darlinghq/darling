@@ -2,6 +2,7 @@
  This file is part of Darling.
 
  Copyright (C) 2017 Lubos Dolezel
+ Copyright (C) 2026 Darling Developers
 
  Darling is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by
@@ -17,9 +18,38 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#import "AVPlaybackPrivate.h"
 #import <AVFoundation/AVMetadataItem.h>
 #import <AVFoundation/AVMetadataItemInternal.h>
+#import <AVFoundation/AVMutableMetadataItem.h>
+#import <CoreFoundation/CFDateFormatter.h>
 #import <darling-stub-forwarding.h>
+#include <math.h>
+
+static NSDate *AVParseISO8601Exact(NSString *str, CFISO8601DateFormatOptions options)
+{
+    NSUInteger len = [str length];
+    if (len == 0 || len > 1024)
+        return nil;
+    CFDateFormatterRef formatter = CFDateFormatterCreateISO8601Formatter(kCFAllocatorDefault, options);
+    if (!formatter)
+        return nil;
+    CFTimeZoneRef gmt = CFTimeZoneCreateWithTimeIntervalFromGMT(kCFAllocatorDefault, 0);
+    if (gmt) {
+        CFDateFormatterSetProperty(formatter, kCFDateFormatterTimeZone, gmt);
+        CFRelease(gmt);
+    }
+    CFRange range = CFRangeMake(0, (CFIndex)len);
+    CFDateRef date = CFDateFormatterCreateDateFromString(kCFAllocatorDefault, formatter, (CFStringRef)str, &range);
+    CFRelease(formatter);
+    if (!date)
+        return nil;
+    if (range.location != 0 || range.length != (CFIndex)len) {
+        CFRelease(date);
+        return nil;
+    }
+    return [(NSDate *)date autorelease];
+}
 
 @implementation AVMetadataItem
 
@@ -57,13 +87,101 @@
     [super dealloc];
 }
 
+- (AVMetadataItemInternal *)_internal { return _internal; }
+
+- (id)_copyWithClass:(Class)cls zone:(NSZone *)zone
+{
+    AVMetadataItem *copy = [[cls allocWithZone:zone] init];
+    if (!copy)
+        return nil;
+    AVMetadataItemInternal *dst = [copy _internal];
+    dst->identifier = [_internal->identifier copy];
+    dst->keySpace = [_internal->keySpace copy];
+    dst->key = [_internal->key copyWithZone:nil];
+    dst->dataValue = [_internal->dataValue copy];
+    dst->value = [_internal->value copyWithZone:nil];
+    dst->dataType = [_internal->dataType copy];
+    return copy;
+}
+
 - (id)copyWithZone:(NSZone *)zone { return [self retain]; }
+
+- (id)mutableCopyWithZone:(NSZone *)zone
+{
+    return [self _copyWithClass:[AVMutableMetadataItem class] zone:zone];
+}
+
 - (NSString *)identifier { return _internal->identifier; }
 - (AVMetadataKeySpace)keySpace { return _internal->keySpace; }
-- (id)key { return _internal->key; }
-- (NSData *)dataValue { return _internal->dataValue; }
-- (id)value { return _internal->dataValue; }
-- (NSString *)dataType { return nil; }
+- (id<NSObject, NSCopying>)key { return _internal->key; }
+- (NSString *)dataType { return _internal->dataType; }
+
+- (NSData *)dataValue
+{
+    if (_internal->dataValue)
+        return _internal->dataValue;
+    if ([_internal->value isKindOfClass:[NSData class]])
+        return (NSData *)_internal->value;
+    return nil;
+}
+
+- (id<NSObject, NSCopying>)value
+{
+    return _internal->value ?: _internal->dataValue;
+}
+
+- (NSString *)stringValue
+{
+    id val = [self value];
+    if ([val isKindOfClass:[NSString class]])
+        return (NSString *)val;
+    if ([val isKindOfClass:[NSNumber class]])
+        return [(NSNumber *)val stringValue];
+    return nil;
+}
+
+- (NSNumber *)numberValue
+{
+    id val = [self value];
+    if ([val isKindOfClass:[NSNumber class]])
+        return (NSNumber *)val;
+    if ([val isKindOfClass:[NSString class]]) {
+        NSScanner *scanner = [NSScanner scannerWithString:(NSString *)val];
+        [scanner setCharactersToBeSkipped:nil];
+        double parsed = 0;
+        if ([scanner scanDouble:&parsed] && [scanner isAtEnd] && isfinite(parsed))
+            return @(parsed);
+    }
+    return nil;
+}
+
+- (NSDate *)dateValue
+{
+    id val = [self value];
+    if ([val isKindOfClass:[NSDate class]])
+        return (NSDate *)val;
+    if ([val isKindOfClass:[NSString class]]) {
+        NSString *str = (NSString *)val;
+        NSDate *date = AVParseISO8601Exact(str, kCFISO8601DateFormatWithInternetDateTime);
+        if (date)
+            return date;
+        date = AVParseISO8601Exact(str, kCFISO8601DateFormatWithInternetDateTime | kCFISO8601DateFormatWithFractionalSeconds);
+        if (date)
+            return date;
+        return AVParseISO8601Exact(str, kCFISO8601DateFormatWithFullDate);
+    }
+    return nil;
+}
+
+- (AVKeyValueStatus)statusOfValueForKey:(NSString *)key error:(NSError **)outError
+{
+    return AVPlaybackStatusOfKey(self, key, outError);
+}
+
+- (void)loadValuesAsynchronouslyForKeys:(NSArray<NSString *> *)keys completionHandler:(void (^)(void))handler
+{
+    AVPlaybackLoadKeys(keys, handler);
+}
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);

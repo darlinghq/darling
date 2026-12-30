@@ -392,6 +392,8 @@ static Boolean indexWrite(SKIndexRef index)
 		ok = false;
 	}
 	CFRelease(bytes);
+	for (CFIndex i = 0; ok && i < index->entryCount; i++)
+		index->entries[i].addPending = false;
 	return ok;
 }
 
@@ -668,6 +670,32 @@ SKDocumentID SKIndexGetDocumentID(SKIndexRef inIndex, SKDocumentRef inDocument)
 	return id;
 }
 
+SKDocumentIndexState SKIndexGetDocumentState(SKIndexRef inIndex, SKDocumentRef inDocument)
+{
+	if (!inIndex || !inDocument || CFGetTypeID(inIndex) != SKIndexGetTypeID() ||
+		CFGetTypeID(inDocument) != SKDocumentGetTypeID())
+		return kSKDocumentStateNotIndexed;
+	// Measured on 10.14.4: an added document is pending until the index is flushed, a removed one is not indexed
+	// at once. Searches here see the addition immediately.
+	SKDocumentIndexState state = kSKDocumentStateNotIndexed;
+	pthread_mutex_lock(&inIndex->lock);
+	SKDocumentID id = idForDocument(inIndex, inDocument);
+	SKIndexEntry *entry = id ? SKIndexEntryForID(inIndex, id) : NULL;
+	if (entry)
+		state = entry->addPending ? kSKDocumentStateAddPending : kSKDocumentStateIndexed;
+	pthread_mutex_unlock(&inIndex->lock);
+	return state;
+}
+
+SKDocumentRef SKIndexCopyDocumentForDocumentID(SKIndexRef inIndex, SKDocumentID inDocumentID)
+{
+	if (!inIndex || CFGetTypeID(inIndex) != SKIndexGetTypeID())
+		return NULL;
+	SKDocumentRef document;
+	SKIndexCopyDocumentRefsForDocumentIDs(inIndex, 1, &inDocumentID, &document);
+	return document;
+}
+
 #pragma mark - Analysis
 
 static CFIndex analysisNumber(SKIndexRef index, CFStringRef key, CFIndex fallback)
@@ -832,6 +860,8 @@ Boolean SKIndexAddDocumentWithText(SKIndexRef inIndex, SKDocumentRef inDocument,
 				} else if (isNew) {
 					inIndex->liveCount++;
 				}
+				if (ok)
+					entry->addPending = true;
 			}
 		}
 	}

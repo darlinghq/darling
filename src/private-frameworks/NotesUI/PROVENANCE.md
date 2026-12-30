@@ -25,6 +25,7 @@ No Apple binary, resource, private header or cache was read or inspected.
 
 | Class | Superclass | Reason |
 |---|---|---|
+| `ICAppGroupDefaultsController` | `NSUserDefaultsController` | `...DefaultsController`; runtime `NSUnknownKeyException` on key `values` during Notes Settings setup |
 | `ICAttachmentBrickView` | `NSView` | `...View` |
 | `ICAuthenticationAlert` | `NSAlert` | `...Alert` |
 | `ICCalculateGraphExpressionAttachmentView` | `NSView` | `...View` |
@@ -50,7 +51,6 @@ These derive from `NSObject` because the name does not show an AppKit base:
 - `ICActivityStreamSelection`
 - `ICAddAttachmentsManager`
 - `ICAddAttachmentsManagerAttachmentInfo`
-- `ICAppGroupDefaultsController`
 - `ICAttachmentInsertionController`
 - `ICAttachmentPreviewGenerator`
 - `ICAudioController`
@@ -148,7 +148,7 @@ Types, signatures and conformances are read from the mangled names in Notes' imp
 
 | Behaviour | Names |
 |---|---|
-| inferred from the name or from public API | `Font.systemSingleLineA`, `Color.quaternary`, `Color(NSColor)`, `ic_frame(size:)`, `withMutations`, `replace(placeholder:with:)` (every occurrence), `objectFromNib` (nib named after the class, in its bundle), `ICUnifiedNoteContext.perform(with:using:)` (the object's context), `ActivityEventResolver` (the object's context; throws without one), `$prefersViewContext` (default `false`) |
+| inferred from the name or from public API | `Font.systemSingleLineA`, `Color.quaternary`, `Color(NSColor)`, `ic_frame(size:)`, `withMutations`, `replace(placeholder:with:)` (every occurrence), `objectFromNib` (nib named after the class, in its bundle), `ICUnifiedNoteContext.perform(with:using:)` (the object's context), `ActivityEventResolver` (the object's context, or a new main-queue `NSManagedObjectContext` when `object` is `nil` or has no context), `$prefersViewContext` (default `false`) |
 | throws `CocoaError(.featureUnsupported)` after logging once | creating and appending notes, `managedObjectContext(for:)`, `ICActivityStreamDigest(object:)` |
 | returns the empty value, logging once where something is missing | everything else; the two `ActivityStream.Updater` publishers never publish |
 
@@ -162,10 +162,40 @@ Added from the list of methods that Notes was seen to call in a guest run. The n
 
 | Method | Behaviour |
 |---|---|
-| `sharedController`, `sharedInstance`, `sharedGenerator` | GUESS: one instance, made on first use |
+| `sharedController`, `sharedInstance`, `sharedGenerator`, `sharedService` | GUESS: one instance, made on first use |
 | `defaultTextStyles` | logs once that it is not implemented and returns an empty array |
 | `initWithNoteSectionType:`, `initWithModernManagedObjectContext:sectionIdentifier:`, `initWithDelegate:` | GUESS: keep the arguments; the delegate is not retained, the type is an `NSInteger` |
 | `convertFont:toHaveTrait:` | GUESS: what `NSFontManager` does, by inheritance |
 | `ic_cacheSystemImages` (`NSImage`) | GUESS: nothing |
 | `ic_fontWithSingleLineA` (`NSFont`) | GUESS: returns the font itself. Darling's `+fontWithDescriptor:size:` drops font feature settings |
 | `setCollapsed:` | GUESS: the receiver is `ICCollapsibleActivityView`, a class that Notes' nib names, here an `NSView` subclass that hides itself. It is not exported |
+| `listenForReachabilityChange` (`ICMentionNotificationController`), `generateMissingOrOutdatedAttachmentMetaDataIfNeededInContext:` (`ICAttachmentPreviewGenerator`) | GUESS: do nothing |
+| `setCollaborationControllerDelegate:`, `setCollaborationAnalyticsDelegate:` (`ICCollaborationController`), `setDelegate:` (`ICInvitationsCoreDataIndexer`) | GUESS: unretained delegate setters |
+| `setShouldIncludeOutlineParentItems:` (`ICInvitationsCoreDataIndexer`) | GUESS: stores a `BOOL` flag |
+| `ic_systemImageNamed:` (`NSImage`) | delegates to `+imageWithSystemSymbolName:accessibilityDescription:` (`nil` description); `nil` for a `nil` name |
+| `ic_addAnchorsToFillSuperview` (`NSView`) | disables autoresizing mask translation and activates leading, trailing, top and bottom constraints to `superview` (no-op without a superview) |
+| `ic_addItems:` (`NSMenu`) | adds each item in the array to the menu in order |
+| `setMainWindow:` (`ICLongRunningTaskController`) | GUESS: do nothing |
+| `initWithNoteContext:` (`ICPaperSearchIndexerBackgroundTask`) | GUESS: retains the note context and releases it on `dealloc` |
+| `ic_fontConvertedToSize:` (`NSFont`) | converts the font via `[[NSFontManager sharedFontManager] convertFont:self toSize:]`, falling back to `self` |
+| `ic_darkModeEnabled`, `ic_isDark` (`NSAppearance`) | matches the appearance (or `[NSAppearance currentDrawingAppearance]`) against Aqua and DarkAqua |
+| `ICBackgroundColor` (`NSColor`) | GUESS: `[NSColor textBackgroundColor]` |
+| `ic_isRTL`, `setIc_backgroundColor:` (`NSView`) | checks `NSUserInterfaceLayoutDirectionRightToLeft`; enables layer backing and sets `layer.backgroundColor` |
+| `ic_itemWithIdentifier:`, `ic_indexOfItemWithIdentifier:`, `ic_removeItemWithIdentifier:`, `ic_insertItemWithIdentifier:atIndex:` (`NSToolbar`) | finds, removes and inserts toolbar items by identifier |
+| `observe`, `updateIfNeededWithCompletion:` (`ICSystemPaperThumbnailService`) | GUESS: do nothing, then call the completion block later with an error (DarlingStubFailCompletion) |
+| `generatePreviewsIfNeeded` (`ICAttachmentPreviewGenerator`), `deleteAllDocCamPDFs` (`ICDocCamPDFGenerator`) | GUESS: do nothing |
+| `ic_isDeletePressed`, `ic_isForwardDeletePressed`, `ic_isRightArrowPressed`, `ic_isReturnOrEnterPressed` (`NSEvent`) | checks key-down/key-up single-character `charactersIgnoringModifiers` against AppKit delete, forward-delete, right-arrow and return/enter characters. GUESS: accepts `NSEventTypeKeyUp`, ignores modifier flags, and includes `NSBackspaceCharacter` and `NSNewlineCharacter` |
+| `sharedAppGroupDefaultsController` (`ICAppGroupDefaultsController`), `sharedMigrator` (`ICLockedNotesModeMigrator`), `sharedInstance` (`ICPasswordUtilities`) | GUESS: one instance, made on first use |
+| `supportsRTL` (`ICLocalizationUtilities`), `ic_alwaysShowLightContent` (`NSAppearance`) | GUESS: `NO` (`ic_alwaysShowLightContent` defaults to `NO`, updated by `setIc_alwaysShowLightContent:`) |
+| `globalZoomFactors`, `globalZoomFactorIndex` (`ICMZoomController`), `noteDefaultNamedStyle` (`ICTextStyle`) | GUESS: `@[@1.0]`, `0`, and `0` |
+| `ic_isFirstResponder`, `ic_containsFirstResponder` (`NSView`) | checks whether `window.firstResponder` equals the receiver or is a descendant view. GUESS: `ic_isFirstResponder` checks direct responder equality (without field-editor delegation) and `ic_containsFirstResponder` includes the receiver itself |
+| `ic_setImageWithSystemImageName:symbolFont:symbolScale:` (`NSImageView`) | sets the image from `+[NSImage ic_systemImageNamed:]`; GUESS: `symbolFont` and `symbolScale` are ignored |
+| `displayedSheet` (`ICPasswordUtilities`), `account:supportsMode:` (`ICLockedNotesModeMigrator`) | GUESS: `nil` and `NO` |
+| `pauseIfPlaying` (`ICAudioController`) | GUESS: do nothing |
+| `ICFlippedView` (`isFlipped`) | GUESS: `NSView` subclass returning `YES` from `isFlipped`, named by Notes' Help nibs; not exported |
+| `ic_fontByAddingSymbolicTraits:` (`NSFont`) | merges `traits` into `fontDescriptor.symbolicTraits` and converts via `+fontWithDescriptor:size:`, falling back to `self` |
+| `ic_firstItemIndexPath` (`NSCollectionView`) | returns `[NSIndexPath indexPathForItem:0 inSection:section]` for the first non-empty section, or `nil` when empty |
+| `disableFirstResponderChanges` (`ICMWindow`), `clear` (`ICSectionedSearchResults`) | GUESS: do nothing |
+| `initWithSearchString:` (`ICSearchResultRegexMatchFinder`) | GUESS: copies the search string and releases it on `dealloc` |
+| `presentWithTopic:` (`ICHelp`), `showReauthenticateTouchIDSheetInWindow:completionHandler:` (`ICPasswordUtilities`) | GUESS: do nothing; `completionHandler` is called later with an error |
+| `setIc_alwaysShowLightContent:` (`NSAppearance`) | GUESS: stores the boolean read back by `ic_alwaysShowLightContent` |

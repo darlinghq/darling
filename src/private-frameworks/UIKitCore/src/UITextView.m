@@ -53,6 +53,17 @@ NSNotificationName const UITextViewTextDidChangeNotification = @"UITextViewTextD
 	BOOL _enablesReturnKeyAutomatically;
 	BOOL _secureTextEntry;
 	UITextContentType _textContentType;
+	UITextInlinePredictionType _inlinePredictionType;
+	UITextMathExpressionCompletionType _mathExpressionCompletionType;
+	UITextInputPasswordRules *_passwordRules;
+	UIWritingToolsBehavior _writingToolsBehavior;
+	UIWritingToolsResultOptions _allowedWritingToolsResultOptions;
+	BOOL _allowsNumberPadPopover;
+	id _conversationContext;
+	__weak id<UITextDragDelegate> _textDragDelegate;
+	__weak id<UITextDropDelegate> _textDropDelegate;
+	__weak id<UITextPasteDelegate> _pasteDelegate;
+	UITextDragOptions _textDragOptions;
 	UIFont *_font;
 	UIColor *_textColor;
 	NSTextAlignment _textAlignment;
@@ -77,6 +88,7 @@ NSNotificationName const UITextViewTextDidChangeNotification = @"UITextViewTextD
 	_editor = [[_UITextEditor alloc] initWithHost:self textContainer:container];
 	_textAlignment = NSTextAlignmentNatural;
 	_autocapitalizationType = UITextAutocapitalizationTypeSentences;
+	_allowsNumberPadPopover = YES;
 	_textContainerInset = UIEdgeInsetsMake(8, 0, 8, 0);
 	_editable = YES;
 	_selectable = YES;

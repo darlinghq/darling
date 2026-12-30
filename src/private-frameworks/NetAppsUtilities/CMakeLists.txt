@@ -25,6 +25,7 @@ add_framework(NetAppsUtilities
 
 	SOURCES
 		src/NAScheduler.m
+		src/NAFuture.m
 		src/NetAppsUtilities.m
 
 	DEPENDENCIES

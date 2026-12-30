@@ -38,6 +38,14 @@ static void test_posted_events(void)
 	CHECK(PostEvent(mouseDown, 0x12345) == noErr);
 	CHECK(PostEvent(mouseUp, 0) == noErr);
 
+	// An application-defined event of a classic program keeps its message; PostEvent() of Carbon refuses the kind
+	extern OSStatus _HIPostClassicApplicationEvent(EventKind eventNum, UInt32 eventMsg);
+	enum { app1Evt = 12 };  // Events.h has the masks only
+	CHECK(PostEvent(app1Evt, 0x10006) == paramErr);
+	CHECK(_HIPostClassicApplicationEvent(app1Evt, 0x10006) == noErr);
+	CHECK(_HIPostClassicApplicationEvent(updateEvt, 0) == paramErr);
+	CHECK(GetNextEvent(app1Mask, &record) && record.what == app1Evt && record.message == 0x10006);
+
 	// EventAvail() does not take the event
 	CHECK(EventAvail(keyDownMask, &record) && record.what == keyDown && (record.message & keyCodeMask) == 0x6100 && (record.message & charCodeMask) != 0);
 	CHECK(EventAvail(keyDownMask, &record) && record.what == keyDown);

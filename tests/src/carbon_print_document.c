@@ -37,6 +37,31 @@ static void page(PMPrintSession session, PMPageFormat pageFormat, double gray)
 #endif
 }
 
+// What was drawn with Core Graphics is on the page, and nothing else covers the paper: rendered over blue,
+// the square is dark gray and the rest stays blue (a white picture of the page would hide both).
+static void checkPage(CGPDFPageRef pdfPage, size_t width, size_t height)
+{
+	CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+	unsigned char* pixels = calloc(height, width * 4);
+	CGContextRef bitmap = pixels ? CGBitmapContextCreate(pixels, width, height, 8, width * 4, space,
+		(CGBitmapInfo) kCGImageAlphaPremultipliedLast) : NULL;
+	CGColorSpaceRelease(space);
+	CHECK(pdfPage && bitmap);
+	if (pdfPage && bitmap)
+	{
+		CGContextSetRGBFillColor(bitmap, 0, 0, 1, 1);
+		CGContextFillRect(bitmap, CGRectMake(0, 0, width, height));
+		CGContextDrawPDFPage(bitmap, pdfPage);
+		// the rows of the bitmap go from the top
+		const unsigned char* inside = pixels + ((height - 70) * width + 70) * 4;
+		const unsigned char* outside = pixels + ((height - 300) * width + 300) * 4;
+		CHECK(inside[0] > 20 && inside[0] < 90 && inside[2] > 20 && inside[2] < 90);
+		CHECK(outside[0] < 30 && outside[1] < 30 && outside[2] > 220);
+	}
+	CGContextRelease(bitmap);
+	free(pixels);
+}
+
 int main(void)
 {
 	PMPrintSession session = NULL;
@@ -98,6 +123,7 @@ int main(void)
 		CGRect second = CGPDFPageGetBoxRect(CGPDFDocumentGetPage(document, 2), kCGPDFMediaBox);
 		CHECK(first.size.width == width && first.size.height == height);
 		CHECK(second.size.width == height && second.size.height == width);
+		checkPage(CGPDFDocumentGetPage(document, 1), (size_t) width, (size_t) height);
 		CGPDFDocumentRelease(document);
 	}
 

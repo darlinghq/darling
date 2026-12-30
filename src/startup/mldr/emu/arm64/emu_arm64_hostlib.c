@@ -473,9 +473,11 @@ static uintptr_t lookup_symbol(struct emu_arm64_vm* vm, uintptr_t token, uintptr
 	}
 	pthread_mutex_unlock(&lock);
 	if (!token) {
-		// dlsym(RTLD_DEFAULT): the host's own symbols
+		// dlsym(RTLD_DEFAULT): the host's own symbols. mldr replaces the C library's allocation functions for 32-bit
+		// programs (emu_lowheap32.c); ARM64 code may not call into mldr and gets the C library's.
 		emu_arm64_vm_show_host(vm);
-		return (uintptr_t)dlsym(RTLD_DEFAULT, name);
+		void* const found = dlsym(RTLD_NEXT, name);
+		return (uintptr_t)(found ? found : dlsym(RTLD_DEFAULT, name));
 	}
 	if (!handle.dso)
 		return 0;
