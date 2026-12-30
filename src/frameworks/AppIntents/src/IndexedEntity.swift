@@ -92,6 +92,11 @@ extension CSSearchableItemAttributeSet {
     /// Associates app entity metadata with this attribute set.
     // The key names, and that title and contentDescription are left alone, were observed with
     // associateAppEntity on macOS 26.7.3.
+    // macOS 26.7.3 puts these keys among the standard attributes, not the custom ones, which may not start with kMD.
+    private func _setAttribute(_ value: NSObject?, _ key: String) {
+        _ = perform(NSSelectorFromString("_csSetCopiedObject:forKey:"), with: value, with: key as NSString)
+    }
+
     // GUESS: the key of the property names, and storing only the sorted names (the values may not
     // conform to NSSecureCoding).
     public func associate(
@@ -105,32 +110,14 @@ extension CSSearchableItemAttributeSet {
         propertyDictionary: [String: Any] = [:],
         priority: Int = 0
     ) {
-        if let key = CSCustomAttributeKey(keyName: "_kMDItemAppEntityInstanceIdentifier") {
-            setValue(entityInstanceIdentifier as NSString, forCustomKey: key)
-        }
-        if let key = CSCustomAttributeKey(keyName: "_kMDItemAppEntityTypeIdentifier") {
-            setValue(entityTypeIdentifier as NSString, forCustomKey: key)
-        }
-        if let key = CSCustomAttributeKey(keyName: "kMDItemAppEntityTitle") {
-            setValue(displayTitle as NSString, forCustomKey: key)
-        }
-        if let key = CSCustomAttributeKey(keyName: "kMDItemAppEntitySubtitle") {
-            setValue(displaySubtitle.map { $0 as NSString }, forCustomKey: key)
-        }
-        if let key = CSCustomAttributeKey(keyName: "kMDItemAppEntityDisplayRepresentationSynonyms") {
-            setValue(displaySynonyms.isEmpty ? nil : (displaySynonyms as NSArray), forCustomKey: key)
-        }
-        if let key = CSCustomAttributeKey(keyName: "_kMDItemAppEntityTypeDisplayRepresentationName") {
-            setValue(typeDisplayName.map { $0 as NSString }, forCustomKey: key)
-        }
-        if let key = CSCustomAttributeKey(keyName: "_kMDItemAppEntityTypeDisplayRepresentationSynonyms") {
-            setValue(typeDisplaySynonyms.isEmpty ? nil : (typeDisplaySynonyms as NSArray), forCustomKey: key)
-        }
-        if let key = CSCustomAttributeKey(keyName: "_kMDItemAppEntityPriority") {
-            setValue(NSNumber(value: priority), forCustomKey: key)
-        }
-        if let key = CSCustomAttributeKey(keyName: "_kMDItemAppEntityPropertyKeys") {
-            setValue(propertyDictionary.isEmpty ? nil : (Array(propertyDictionary.keys).sorted() as NSArray), forCustomKey: key)
-        }
+        _setAttribute(entityInstanceIdentifier as NSString, "_kMDItemAppEntityInstanceIdentifier")
+        _setAttribute(entityTypeIdentifier as NSString, "_kMDItemAppEntityTypeIdentifier")
+        _setAttribute(displayTitle as NSString, "kMDItemAppEntityTitle")
+        _setAttribute(displaySubtitle.map { $0 as NSString }, "kMDItemAppEntitySubtitle")
+        _setAttribute(displaySynonyms.isEmpty ? nil : (displaySynonyms as NSArray), "kMDItemAppEntityDisplayRepresentationSynonyms")
+        _setAttribute(typeDisplayName.map { $0 as NSString }, "_kMDItemAppEntityTypeDisplayRepresentationName")
+        _setAttribute(typeDisplaySynonyms.isEmpty ? nil : (typeDisplaySynonyms as NSArray), "_kMDItemAppEntityTypeDisplayRepresentationSynonyms")
+        _setAttribute(NSNumber(value: priority), "_kMDItemAppEntityPriority")
+        _setAttribute(propertyDictionary.isEmpty ? nil : (Array(propertyDictionary.keys).sorted() as NSArray), "_kMDItemAppEntityPropertyKeys")
     }
 }
