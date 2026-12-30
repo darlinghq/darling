@@ -6449,3 +6449,11 @@ foreach (arch IN LISTS DARLING_ARCHS)
 		add_dependencies(lapack_dsyev_newlapack_${arch} LAPACK)
 	endif()
 endforeach()
+
+# Private framework of Screen Sharing
+if (TARGET ScreenSharing AND DARLING_ARCHS_64BIT)
+	darling_guest_test(private_stub_screensharing ARCHS ${DARLING_ARCHS_64BIT})
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(private_stub_screensharing_${arch} ScreenSharing)
+	endforeach()
+endif()

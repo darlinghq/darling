@@ -338,6 +338,8 @@ if (COMPONENT_gui_stubs)
 	darling_add_unit(pfw-BookKit BookKit)
 	darling_add_unit(pfw-FMCore FMCore)
 	darling_add_unit(pfw-PodcastServices PodcastServices)
+
+	darling_add_unit(pfw-ScreenSharing ScreenSharing)
 	darling_add_unit(pfw-ApplePushService ApplePushService)
 	darling_add_unit(pfw-NewsFoundation NewsFoundation)
 	darling_add_unit(pfw-NewsTransport NewsTransport)
