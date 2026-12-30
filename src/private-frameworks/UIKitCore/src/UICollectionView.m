@@ -1335,10 +1335,5 @@ static NSIndexSet *itemsOfSection(NSArray<NSIndexPath *> *paths, NSInteger secti
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)recognizer shouldReceiveTouch:(UITouch *)touch { return YES; }
 - (BOOL)gestureRecognizer:(UIGestureRecognizer *)recognizer
 	shouldRequireFailureOfGestureRecognizer:(UIGestureRecognizer *)other { return NO; }
-- (UIViewController *)previewingContext:(id<UIViewControllerPreviewing>)context viewControllerForLocation:(CGPoint)location
-{
-	return nil;
-}
-- (void)previewingContext:(id<UIViewControllerPreviewing>)context commitViewController:(UIViewController *)controller {}
 
 @end

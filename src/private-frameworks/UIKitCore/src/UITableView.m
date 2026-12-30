@@ -1909,7 +1909,9 @@ static NSIndexSet *rowsOfSection(NSArray<NSIndexPath *> *paths, NSInteger sectio
 
 /* A static table has automatic header and footer heights and no views of its
  * own; a dynamic one answers 0 to a subclass that calls super.  Observed on
- * macOS 26.7.3, Mac Catalyst. */
+ * macOS 26.7.3, Mac Catalyst.
+ * GUESS: the dynamic 0 holds for a table in a window too.  It was observed on
+ * tables outside one, with sectionHeaderHeight both automatic and set. */
 - (CGFloat)tableView:(UITableView *)tableView heightForHeaderInSection:(NSInteger)section
 {
 	return _staticDataSource != nil ? UITableViewAutomaticDimension : 0;
@@ -1926,12 +1928,6 @@ static NSIndexSet *rowsOfSection(NSArray<NSIndexPath *> *paths, NSInteger sectio
 - (void)tableView:(UITableView *)tableView willBeginEditingRowAtIndexPath:(NSIndexPath *)indexPath {}
 - (void)tableView:(UITableView *)tableView didEndEditingRowAtIndexPath:(NSIndexPath *)indexPath {}
 - (void)tableView:(UITableView *)tableView didBeginMultipleSelectionInteractionAtIndexPath:(NSIndexPath *)indexPath {}
-
-- (UIViewController *)previewingContext:(id<UIViewControllerPreviewing>)context viewControllerForLocation:(CGPoint)location
-{
-	return nil;
-}
-- (void)previewingContext:(id<UIViewControllerPreviewing>)context commitViewController:(UIViewController *)controller {}
 
 /* Only a static table (or a subclass that overrides them) answers for these, so
  * that the table does not ask for every row and section. */
