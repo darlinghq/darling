@@ -886,12 +886,26 @@ void _HIPostActivateRecord(WindowRef window, Boolean active)
 	ReleaseEvent(event);
 }
 
-OSErr PostEvent(EventKind eventNum, UInt32 eventMsg)
+// Queues an event of PostEvent()
+static OSStatus postClassicEvent(EventKind eventNum, UInt32 eventMsg)
 {
 	EventRef event;
 	Point where = globalMouse();
 	UInt16 modifiers = currentModifiers();
 
+	enable();
+	if (CreateEvent(NULL, kHIEventClassClassic, eventNum, 0, kEventAttributeNone, &event) != noErr)
+		return memFullErr;
+	SetEventParameter(event, kHIParamClassicMessage, typeUInt32, sizeof(eventMsg), &eventMsg);
+	SetEventParameter(event, kHIParamClassicWhere, typeQDPoint, sizeof(where), &where);
+	SetEventParameter(event, kHIParamClassicModifiers, typeUInt16, sizeof(modifiers), &modifiers);
+	OSStatus status = PostEventToQueue(GetMainEventQueue(), event, kEventPriorityStandard);
+	ReleaseEvent(event);
+	return status;
+}
+
+OSErr PostEvent(EventKind eventNum, UInt32 eventMsg)
+{
 	// QUIRK: only the mouse and key events can be posted (any other kind, autoKey and diskEvt included, is
 	// paramErr), the system event mask does not stop a post, and the message is made again: that of a mouse event
 	// is 0, that of a key event keeps the key code (bits 8-15) and gets the character the key produces on the
@@ -908,15 +922,22 @@ OSErr PostEvent(EventKind eventNum, UInt32 eventMsg)
 
 		eventMsg = (eventMsg & 0xFF00) | (character > 0 && character < 0x80 ? character : 0x10);
 	}
-	enable();
-	if (CreateEvent(NULL, kHIEventClassClassic, eventNum, 0, kEventAttributeNone, &event) != noErr)
-		return memFullErr;
-	SetEventParameter(event, kHIParamClassicMessage, typeUInt32, sizeof(eventMsg), &eventMsg);
-	SetEventParameter(event, kHIParamClassicWhere, typeQDPoint, sizeof(where), &where);
-	SetEventParameter(event, kHIParamClassicModifiers, typeUInt16, sizeof(modifiers), &modifiers);
-	OSStatus status = PostEventToQueue(GetMainEventQueue(), event, kEventPriorityStandard);
-	ReleaseEvent(event);
-	return status;
+	return postClassicEvent(eventNum, eventMsg);
+}
+
+// The application-defined events (app1Evt to app3Evt; System 7 took app4Evt for osEvt), which a classic program posts to
+// itself with PostEvent and takes like any other event (Inside Macintosh volume I, "The Toolbox Event Manager", and volume
+// II, pages 67 to 70: PostEvent refuses only a kind that the system event mask leaves out, and that mask starts with every
+// kind but keyUp). The classic Event Managers of LaunchCFMApp call this; PostEvent() above is the Carbon program's, which
+// refuses these kinds.
+// Test: test_posted_events in tests/src/classic_event_manager.c, check_events.c in tests/m68k-classic
+OSStatus _HIPostClassicApplicationEvent(EventKind eventNum, UInt32 eventMsg)
+{
+	enum { firstApplicationEvent = 12, lastApplicationEvent = 14 };  // app1Evt and app3Evt, which Events.h no longer names
+
+	if (eventNum < firstApplicationEvent || eventNum > lastApplicationEvent)
+		return paramErr;
+	return postClassicEvent(eventNum, eventMsg);
 }
 
 OSStatus SetEventMask(EventMask value)
