@@ -55,6 +55,9 @@ if (Python3_Interpreter_FOUND)
 	add_test(NAME screen_capture_conversion_host
 		COMMAND ${Python3_EXECUTABLE}
 			${CMAKE_CURRENT_SOURCE_DIR}/tests/screen_capture_conversion_host.py ${CMAKE_SOURCE_DIR})
+	add_test(NAME screen_capture_place_host
+		COMMAND ${Python3_EXECUTABLE}
+			${CMAKE_CURRENT_SOURCE_DIR}/tests/screen_capture_place_host.py ${CMAKE_SOURCE_DIR})
 	add_test(NAME screen_capture_remote_host
 		COMMAND ${Python3_EXECUTABLE}
 			${CMAKE_CURRENT_SOURCE_DIR}/tests/screen_capture_remote_host.py ${CMAKE_SOURCE_DIR})

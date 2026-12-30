@@ -57,6 +57,8 @@ struct darling_screen_capture_stream
 	uint32_t node_id;
 	int cursor;
 	_Atomic int64_t started;
+	/* What the portal told about it. */
+	struct darling_screencast_stream place;
 };
 
 /* A source sends a frame when what it shows changes. A stream started on a still screen, after one that had the
@@ -445,6 +447,7 @@ int darling_screen_capture_open_display(int32_t x, int32_t y, uint32_t width, ui
 	}
 	capture->callbacks = *callbacks;
 	capture->user_data = user_data;
+	capture->place = *stream;
 
 	memset(&config, 0, sizeof(config));
 	config.media = DARLING_PW_MEDIA_VIDEO;
@@ -494,6 +497,19 @@ int darling_screen_capture_open(int32_t x, int32_t y, uint32_t width, uint32_t h
 {
 	return darling_screen_capture_open_display(x, y, width, height, 1, show_cursor, allow_hdr,
 		callbacks, user_data, out);
+}
+
+int darling_screen_capture_place(const struct darling_screen_capture_stream* stream, int32_t* x, int32_t* y,
+	uint32_t* width, uint32_t* height)
+{
+	const struct darling_screencast_stream* place = &stream->place;
+	int sized = place->width > 0 && place->height > 0;
+
+	*x = place->has_position ? place->x : 0;
+	*y = place->has_position ? place->y : 0;
+	*width = sized ? (uint32_t) place->width : 0;
+	*height = sized ? (uint32_t) place->height : 0;
+	return place->has_position;
 }
 
 int darling_screen_capture_start(struct darling_screen_capture_stream* stream, int active)
