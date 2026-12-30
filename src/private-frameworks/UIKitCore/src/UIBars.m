@@ -50,6 +50,7 @@ static UIColor *defaultBarColor(void)
 	UINavigationBarAppearance *_standard;
 	UINavigationBarAppearance *_compact;
 	UINavigationBarAppearance *_scrollEdge;
+	NSArray<UIVisualEffect *> *_backgroundEffects;
 }
 
 - (instancetype)initWithFrame:(CGRect)frame
@@ -451,6 +452,10 @@ static id searchControllerOf(UINavigationItem *item)
 - (void)setCompactAppearance:(UINavigationBarAppearance *)appearance { _compact = [appearance copy]; }
 - (UINavigationBarAppearance *)scrollEdgeAppearance { return _scrollEdge; }
 - (void)setScrollEdgeAppearance:(UINavigationBarAppearance *)appearance { _scrollEdge = [appearance copy]; [self _applyColor]; }
+/* Private background effects array; stores a copy for round-trip compatibility,
+ * backdrop visual effect rendering is not yet modeled. */
+- (NSArray<UIVisualEffect *> *)backgroundEffects { return _backgroundEffects; }
+- (void)setBackgroundEffects:(NSArray<UIVisualEffect *> *)effects { _backgroundEffects = [effects copy]; }
 
 /* Private shadow-hiding flag queried/set by navigation bar callers;
  * stored for round-trip compatibility, bar shadow rendering is not yet modeled. */
