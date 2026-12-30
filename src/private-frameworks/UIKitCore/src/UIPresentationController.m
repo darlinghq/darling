@@ -391,6 +391,12 @@ static const NSTimeInterval presentationDuration = 0.3;
 	}];
 }
 
+
+/* UIContentContainer, for a subclass to call super. */
+- (void)viewWillTransitionToSize:(CGSize)size withTransitionCoordinator:(id<UIViewControllerTransitionCoordinator>)coordinator {}
+- (void)willTransitionToTraitCollection:(UITraitCollection *)traits
+	      withTransitionCoordinator:(id<UIViewControllerTransitionCoordinator>)coordinator {}
+
 @end
 
 @implementation UIPopoverPresentationController {

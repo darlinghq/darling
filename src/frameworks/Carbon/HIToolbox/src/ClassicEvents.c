@@ -588,6 +588,28 @@ static void aePoll(EventQueueRef queue, void* info)
 	}
 }
 
+// The Apple events wait from here on for the program's event loop. g_stateLock is held.
+static void queueAppleEvents(void)
+{
+	static bool queueing;
+
+	if (queueing)
+		return;
+	_HIAddEventPollProc(aePoll, NULL);
+	_AESetEventQueueing(true, aeQueued);
+	queueing = true;
+}
+
+// For the launcher of a classic program, before the program runs: a high-level event that arrives while the program
+// is starting up is its event loop's to receive (Inside Macintosh: Interapplication Communication, "Accepting and
+// Processing Apple Events"), and no handler runs before the program asks for it with AEProcessAppleEvent.
+void _HIClassicQueueAppleEvents(void)
+{
+	pthread_mutex_lock(&g_stateLock);
+	queueAppleEvents();
+	pthread_mutex_unlock(&g_stateLock);
+}
+
 static void enable(void)
 {
 	pthread_mutex_lock(&g_stateLock);
@@ -595,8 +617,7 @@ static void enable(void)
 	{
 		if (atomic_load(&g_suspendResume) == -1)
 			_HIClassicSetSuspendResumeResourceFile(kResFileNotOpened);
-		_HIAddEventPollProc(aePoll, NULL);
-		_AESetEventQueueing(true, aeQueued);
+		queueAppleEvents();
 		atomic_store(&g_enabled, true);
 		_HIObserveFrontProcess();
 	}

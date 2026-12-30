@@ -670,6 +670,8 @@ static void dialog_tests(void)
 		classic_sf_SFPutFile(0, prompt, orig, (void *)dhook, sf);
 		CHECK("a name that exists asks to replace it (a second dialog) and cancelling it keeps the dialog", ndlg == 2 && sf[0] == 1 && sf[10] == 5
 			&& !memcmp(sf + 11, "fresh", 5));
+		CHECK("the replace question is whole", dlgs[1].item[2].text[0] == 48
+			&& !memcmp(dlgs[1].item[2].text + 1, "A file named \"alpha\" already exists. Replace it?", 48));
 		begin(replace, 3);
 		memset(std, 0xEE, sizeof std);
 		classic_sf_CustomPutFile(prompt, orig, std, 0, 0, (void *)dhook_yd, NULL, NULL, NULL, &yd);
@@ -927,6 +929,7 @@ static void dialog_tests(void)
 			app_dialog_template.item[i].type = 128;
 		app_dialog_template.item[0].type = 4;
 		app_dialog_template.item[1].type = 4;
+		app_dialog_template.item[2].type = 8;  /* the prompt: static text */
 		app_dialog_template.item[6].type = 16;
 		app_dialog_template.item[6].text[0] = 4;
 		memcpy(app_dialog_template.item[6].text + 1, "tmpl", 4);
@@ -937,6 +940,11 @@ static void dialog_tests(void)
 		classic_sf_SFPPutFile(0, prompt, NULL, (void *)dhook, sf, 128, NULL);
 		CHECK("SFPPutFile with a dialog ID uses the program's dialog (its name item holds 'tmpl') and installs the file list's draw procedure",
 			sf[0] == 1 && sf[10] == 4 && !memcmp(sf + 11, "tmpl", 4) && dlgs[0].item[7].proc != NULL && hook_dialog == &dlgs[0]);
+		begin(ok, 1);
+		memset(sf, 0xEE, sizeof sf);
+		classic_sf_SFPPutFile(0, prompt, orig, (void *)dhook, sf, 128, NULL);
+		CHECK("the prompt and file name of the caller go into the items of a dialog given by ID", sf[0] == 1 && sf[10] == 4 && !memcmp(sf + 11, "orig", 4)
+			&& !memcmp(dlgs[0].item[2].text, prompt, prompt[0] + 1u));
 		app_dialog_id = 0;
 		begin(ok, 1);
 		memset(sf, 0xEE, sizeof sf);

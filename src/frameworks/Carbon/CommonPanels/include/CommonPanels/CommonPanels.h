@@ -23,6 +23,7 @@
 
 #include <CoreServices/CoreServices.h>
 #include <CommonPanels/ColorPicker.h>
+#include <CommonPanels/NSL.h>
 
 
 void* CCP_FontPanelClose(void);

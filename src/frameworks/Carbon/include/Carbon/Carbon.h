@@ -69,6 +69,7 @@
 
 #include <CarbonSound/CarbonSound.h>
 #include <CommonPanels/CommonPanels.h>
+#include <HTMLRendering/HTMLRendering.h>
 #include <Print/Print.h>
 #include <NavigationServices/NavigationServices.h>
 #include <SecurityHI/URLAccess.h>

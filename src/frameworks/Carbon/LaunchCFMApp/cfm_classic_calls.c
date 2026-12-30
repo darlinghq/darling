@@ -164,6 +164,32 @@ static uint32_t pascal_text(const struct cfm_bridge_env *env, uint32_t address)
 	return at;
 }
 
+/* The code of Darling's routine `name` for a PowerPC program's own thread of control, reached as its import of the name would be: through the
+   window translation where the program has windows in storage of its own. 0 when Darling has no such routine. */
+static uint32_t host_routine(const struct cfm_bridge_env *env, const char *name)
+{
+	static struct { const char *name; uint32_t code; } known[8];
+	static unsigned count;
+	uint32_t code, wrapped;
+	unsigned i;
+	void *fn;
+
+	for (i = 0; i < count; i++)
+		if (strcmp(known[i].name, name) == 0)
+			return known[i].code;
+	fn = env->host != NULL && env->host->find_routine != NULL ? (void *)env->host->find_routine(env->host->ctx, name) : NULL;
+	if (fn == NULL)
+		return 0;
+	code = (uint32_t)(uintptr_t)fn;
+	if (cfm_records_wrap(env->host, "InterfaceLib", name, code, &wrapped))
+		code = wrapped;
+	if (count < sizeof known / sizeof known[0]) {
+		known[count].name = name;  /* a string literal of the caller */
+		known[count++].code = code;
+	}
+	return code;
+}
+
 /* Darling's Carbon routine name with the C string in parameter index replaced by a Pascal one */
 static const char *c_form(const struct cfm_bridge_env *env, const uint32_t *args, uint32_t *result, const char *name, unsigned index)
 {
@@ -176,8 +202,13 @@ static const char *c_form(const struct cfm_bridge_env *env, const uint32_t *args
 	/* the routine that keeps a window's record in the program's storage (cfm_records.h) */
 	if (env->call != NULL && cfm_records_routine(name) != NULL)
 		r3 = env->call(env->ctx, (uint32_t)(uintptr_t)cfm_records_routine(name), a);
-	else if (!tbe_carbon((void *)env, name, a, &r3))
-		return refusal(name, "the Carbon routine cannot be found");
+	else if (!tbe_carbon((void *)env, name, a, &r3)) {
+		uint32_t code = env->call != NULL ? host_routine(env, name) : 0;
+
+		if (code == 0)
+			return refusal(name, "the Carbon routine cannot be found");
+		r3 = env->call(env->ctx, code, a);
+	}
 	*result = r3;
 	return NULL;
 }
@@ -255,6 +286,32 @@ void cfm_tb_set_partition(uint32_t bytes, long (*in_use)(void))
 	partition = bytes;
 	bytes_in_use = in_use;
 	launch_bytes = in_use != NULL ? in_use() : 0;
+}
+
+static int program_quit;
+
+void cfm_tb_program_quits(void)
+{
+	program_quit = 1;
+}
+
+int cfm_tb_program_has_quit(void)
+{
+	return program_quit;
+}
+
+/* ExitToShell() (Inside Macintosh: Processes): Darling's, which ends the process, after the quit is recorded */
+CFM_TOOLBOX_ROUTINE(cfm_tb_exit_to_shell)
+{
+	void (*leave)(void) = env->host->find_routine != NULL ? (void (*)(void))env->host->find_routine(env->host->ctx, "ExitToShell") : NULL;
+
+	(void)args;
+	(void)result;
+	if (leave == NULL)
+		return "ExitToShell: Darling has no ExitToShell";
+	cfm_tb_program_quits();
+	leave();
+	return NULL;
 }
 
 /* The free memory to report where Carbon's Memory Manager reports 'figure' */

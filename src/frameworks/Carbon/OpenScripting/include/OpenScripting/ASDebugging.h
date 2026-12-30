@@ -46,6 +46,21 @@ OSAError OSAGetHandlerNames(ComponentInstance scriptingComponent, SInt32 modeFla
 OSAError OSAGetSysTerminology(ComponentInstance scriptingComponent, SInt32 modeFlags, short terminologyID, AEDesc* terminologyList);
 OSAError OSACopyScriptingDefinition(const FSRef* ref, SInt32 modeFlags, CFDataRef* sdef);
 
+#if !__LP64__
+OSAError OSAGetAppTerminology(ComponentInstance scriptingComponent, long modeFlags, FSSpec *fileSpec,
+	short terminologyID, Boolean *didLaunch, AEDesc *terminologyList);
+OSAError ASGetAppTerminology(ComponentInstance scriptingComponent, FSSpec *fileSpec, short terminologyID,
+	Boolean *didLaunch, AEDesc *terminologyList);
+OSAError ASSetProperty(ComponentInstance scriptingComponent, OSAID contextID, const AEDesc *variableName,
+	OSAID scriptValueID);
+OSAError ASGetProperty(ComponentInstance scriptingComponent, OSAID contextID, const AEDesc *variableName,
+	OSAID *resultingScriptValueID);
+OSAError ASSetHandler(ComponentInstance scriptingComponent, OSAID contextID, const AEDesc *handlerName,
+	OSAID compiledScriptID);
+OSAError ASGetHandler(ComponentInstance scriptingComponent, OSAID contextID, const AEDesc *handlerName,
+	OSAID *resultingCompiledScriptID);
+#endif
+
 #ifdef __cplusplus
 }
 #endif

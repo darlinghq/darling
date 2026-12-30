@@ -54,6 +54,11 @@ int main(int argc, char **argv)
         CHECK([[table tableView:view titleForHeaderInSection:0] isEqualToString:@"General"]);
         CHECK([[table tableView:view titleForFooterInSection:0] isEqualToString:@"Footer one"]);
         CHECK([[table tableView:view titleForHeaderInSection:1] isEqualToString:@"More"]);
+        /* What a subclass gets from super in a static table. */
+        CHECK([table respondsToSelector:@selector(tableView:viewForHeaderInSection:)]);
+        CHECK([table tableView:view viewForHeaderInSection:0] == nil);
+        CHECK([table tableView:view heightForHeaderInSection:0] == UITableViewAutomaticDimension);
+        CHECK([table tableView:view heightForFooterInSection:1] == UITableViewAutomaticDimension);
         NSIndexPath *first = [NSIndexPath indexPathForRow:0 inSection:0];
         NSIndexPath *second = [NSIndexPath indexPathForRow:1 inSection:0];
         NSIndexPath *third = [NSIndexPath indexPathForRow:0 inSection:1];

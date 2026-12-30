@@ -782,6 +782,8 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "LMGetWindowList", cfm_tb_lm_get_window_list },
 	{ "InterfaceLib", "PBDeleteSync", cfm_tb_pb_delete },
 	{ "InterfaceLib", "PBGetWDInfoSync", cfm_tb_pb_get_wd_info },
+	{ "InterfaceLib", "ExitToShell", cfm_tb_exit_to_shell },
+	{ "CarbonLib", "ExitToShell", cfm_tb_exit_to_shell },
 	{ "InterfaceLib", "PBControlSync", cfm_tb_pb_control },
 	{ "InterfaceLib", "PBControlAsync", cfm_tb_pb_control_async },
 	{ "InterfaceLib", "PBOpenSync", cfm_tb_pb_open },
