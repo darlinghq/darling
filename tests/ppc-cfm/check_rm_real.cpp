@@ -47,6 +47,7 @@ static int checks, failures;
 // ---- what ResourcesImpl.cpp calls of the rest of CarbonCore ----
 
 static int disposed_handles;
+extern "C" void _MemorySetResourceHandle(Handle, bool) {}  // the handle's resource bit: tests/src/resource_handle_state.c
 void DisposeHandle(Handle h) { if (h) { disposed_handles++; free(*h); free(h); } }
 long GetHandleSize(Handle h) { return h && *h ? 0 : 0; }
 OSErr PtrToHand(const void *src, Handle *dst, long size)
