@@ -104,7 +104,13 @@ static NSError *AMWorkflowUnsupportedError(void)
 
 - (NSArray *)actions
 {
-    return @[];
+    return [NSArray array];
+}
+
+// SPI. GUESS: workflow variables list for KVC bindings; returns an empty array.
+- (NSArray *)variables
+{
+    return [NSArray array];
 }
 
 - (NSArray *)loadingErrors

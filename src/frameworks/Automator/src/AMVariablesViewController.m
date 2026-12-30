@@ -35,6 +35,24 @@
     return nil;
 }
 
+// SPI. GUESS: KVC-compliant variables accessor forwarding to representedObject when available.
++ (NSSet *)keyPathsForValuesAffectingVariables
+{
+    return [NSSet setWithObject: @"representedObject"];
+}
+
+- (NSArray *)variables
+{
+    id represented = [self representedObject];
+    if (represented != nil && represented != self &&
+        [represented respondsToSelector: @selector(variables)]) {
+        NSArray *vars = [represented performSelector: @selector(variables)];
+        if (vars != nil)
+            return vars;
+    }
+    return [NSArray array];
+}
+
 - (void)awakeFromNib
 {
 }

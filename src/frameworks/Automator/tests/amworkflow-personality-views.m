@@ -38,6 +38,34 @@
 }
 @end
 
+@interface AMMockScreen : NSObject {
+@public
+    NSRect visible;
+}
+- (NSRect)visibleFrame;
+@end
+
+@implementation AMMockScreen
+- (NSRect)visibleFrame
+{
+    return visible;
+}
+@end
+
+@interface AMVarsHost : NSObject {
+@public
+    NSArray *vars;
+}
+- (NSArray *)variables;
+@end
+
+@implementation AMVarsHost
+- (NSArray *)variables
+{
+    return vars;
+}
+@end
+
 static char kAMDeallocProbeKey;
 
 static id makeTrackedPersonality(Class personalityClass, BOOL *freedFlag)
@@ -76,6 +104,7 @@ static void report(int cond, const char *desc)
 - (BOOL)isVerticallyCentered;
 - (void)setVerticallyCentered:(BOOL)flag;
 - (NSArray *)am_constrainToSuperview;
+- (void)am_constrainToScreen:(id)screen adjustWidth:(BOOL)adjustWidth adjustHeight:(BOOL)adjustHeight;
 @end
 
 int main(void)
@@ -93,6 +122,9 @@ int main(void)
     Class glossyClass = NSClassFromString(@"AMGlossyStatusView");
     Class splitClass = NSClassFromString(@"AMSplitView");
     Class imageTextCellClass = NSClassFromString(@"AMImageTextCell");
+    Class tokenFieldCellClass = NSClassFromString(@"AMTokenFieldCell");
+    Class libraryVCClass = NSClassFromString(@"AMLibraryViewController");
+    Class varsVCClass = NSClassFromString(@"AMVariablesViewController");
     Class personalityClass = NSClassFromString(@"AMWorkflowPersonality");
     Class generalClass = NSClassFromString(@"AMGeneralWorkflowPersonality");
     Class metaDataClass = NSClassFromString(@"AMWorkflowMetaData");
@@ -148,6 +180,124 @@ int main(void)
         report([cell lineBreakMode] == NSLineBreakByTruncatingTail,
                "AMImageTextCell inherits NSTextFieldCell lineBreakMode");
         [cell release];
+    }
+
+    report(tokenFieldCellClass != Nil && [tokenFieldCellClass isSubclassOfClass: [NSTokenFieldCell class]],
+           "AMTokenFieldCell inherits from NSTokenFieldCell");
+    if (tokenFieldCellClass != Nil && [tokenFieldCellClass isSubclassOfClass: [NSTokenFieldCell class]]) {
+        NSTokenFieldCell *tokCell = [[tokenFieldCellClass alloc] initTextCell: @"Token"];
+        report(tokCell != nil && [tokCell isKindOfClass: [NSTokenFieldCell class]],
+               "AMTokenFieldCell instantiates as NSTokenFieldCell");
+        [tokCell release];
+    }
+
+    report(libraryVCClass != Nil && [libraryVCClass isSubclassOfClass: [NSViewController class]],
+           "AMLibraryViewController inherits from NSViewController");
+    if (libraryVCClass != Nil && [libraryVCClass isSubclassOfClass: [NSViewController class]]) {
+        NSViewController *libVC = [[libraryVCClass alloc] initWithNibName: nil bundle: nil];
+        report(libVC != nil && [libVC isKindOfClass: [NSViewController class]],
+               "AMLibraryViewController instantiates via initWithNibName:bundle:");
+        [libVC release];
+    }
+
+    report(varsVCClass != Nil && [varsVCClass isSubclassOfClass: [NSViewController class]],
+           "AMVariablesViewController inherits from NSViewController");
+    if (varsVCClass != Nil && [varsVCClass isSubclassOfClass: [NSViewController class]]) {
+        NSViewController *varsVC = [[varsVCClass alloc] initWithNibName: nil bundle: nil];
+        id defaultVars = nil;
+        @try {
+            defaultVars = [varsVC valueForKey: @"variables"];
+        } @catch (NSException *e) {
+            (void)e;
+        }
+        report([defaultVars isKindOfClass: [NSArray class]] && [(NSArray *)defaultVars count] == 0,
+               "AMVariablesViewController is KVC-compliant for variables");
+        AMVarsHost *host = [[AMVarsHost alloc] init];
+        host->vars = [NSArray arrayWithObject: @"v1"];
+        [varsVC setRepresentedObject: host];
+        id forwarded = nil;
+        @try {
+            forwarded = [varsVC valueForKey: @"variables"];
+        } @catch (NSException *e) {
+            (void)e;
+        }
+        report([forwarded isKindOfClass: [NSArray class]] && [(NSArray *)forwarded count] == 1 &&
+               [[(NSArray *)forwarded objectAtIndex: 0] isEqualToString: @"v1"],
+               "AMVariablesViewController forwards variables to representedObject");
+        host->vars = nil;
+        id nilFallback = nil;
+        @try {
+            nilFallback = [varsVC valueForKey: @"variables"];
+        } @catch (NSException *e) {
+            (void)e;
+        }
+        report([nilFallback isKindOfClass: [NSArray class]] && [(NSArray *)nilFallback count] == 0,
+               "AMVariablesViewController falls back to empty array when representedObject returns nil");
+        NSObject *plainObj = [[NSObject alloc] init];
+        [varsVC setRepresentedObject: plainObj];
+        id plainFallback = nil;
+        @try {
+            plainFallback = [varsVC valueForKey: @"variables"];
+        } @catch (NSException *e) {
+            (void)e;
+        }
+        report([plainFallback isKindOfClass: [NSArray class]] && [(NSArray *)plainFallback count] == 0,
+               "AMVariablesViewController falls back to empty array for non-conforming representedObject");
+        [plainObj release];
+        [varsVC setRepresentedObject: varsVC];
+        id selfFallback = nil;
+        @try {
+            selfFallback = [varsVC valueForKey: @"variables"];
+        } @catch (NSException *e) {
+            (void)e;
+        }
+        report([selfFallback isKindOfClass: [NSArray class]] && [(NSArray *)selfFallback count] == 0,
+               "AMVariablesViewController guards against self-referential representedObject");
+        [varsVC setRepresentedObject: nil];
+        [host release];
+        [varsVC release];
+    }
+
+    {
+        [NSApplication sharedApplication];
+        NSWindow *win = [[NSWindow alloc] initWithContentRect: NSMakeRect(500, 400, 1000, 800)
+                                                    styleMask: NSWindowStyleMaskBorderless
+                                                      backing: NSBackingStoreBuffered
+                                                        defer: YES];
+        report([win respondsToSelector: @selector(am_constrainToScreen:adjustWidth:adjustHeight:)],
+               "NSWindow respondsToSelector:@selector(am_constrainToScreen:adjustWidth:adjustHeight:)");
+        if ([win respondsToSelector: @selector(am_constrainToScreen:adjustWidth:adjustHeight:)]) {
+            AMMockScreen *screen = [[AMMockScreen alloc] init];
+            screen->visible = NSMakeRect(100, 50, 800, 600);
+
+            [win am_constrainToScreen: screen adjustWidth: YES adjustHeight: YES];
+            report(NSEqualRects([win frame], NSMakeRect(100, 50, 800, 600)),
+                   "am_constrainToScreen shrinks and clamps oversized window when adjust flags YES");
+
+            [win setFrame: NSMakeRect(500, 400, 1000, 800) display: NO];
+            [win am_constrainToScreen: screen adjustWidth: NO adjustHeight: NO];
+            report(NSEqualRects([win frame], NSMakeRect(100, -150, 1000, 800)),
+                   "am_constrainToScreen preserves size and pins top-left when adjust flags NO");
+
+            [win setFrame: NSMakeRect(500, 400, 1000, 800) display: NO];
+            [win am_constrainToScreen: screen adjustWidth: YES adjustHeight: NO];
+            report(NSEqualRects([win frame], NSMakeRect(100, -150, 800, 800)),
+                   "am_constrainToScreen adjusts only width when adjustWidth YES and adjustHeight NO");
+
+            [win setFrame: NSMakeRect(950, 10, 200, 150) display: NO];
+            [win am_constrainToScreen: screen adjustWidth: YES adjustHeight: YES];
+            report(NSEqualRects([win frame], NSMakeRect(700, 50, 200, 150)),
+                   "am_constrainToScreen clamps off-screen bottom-right window into visibleFrame");
+
+            AMMockScreen *emptyScreen = [[AMMockScreen alloc] init];
+            emptyScreen->visible = NSZeroRect;
+            [win am_constrainToScreen: emptyScreen adjustWidth: YES adjustHeight: YES];
+            report(NSEqualRects([win frame], NSMakeRect(700, 50, 200, 150)),
+                   "am_constrainToScreen is a no-op on empty visibleFrame");
+            [emptyScreen release];
+            [screen release];
+        }
+        [win release];
     }
 
     {
@@ -258,6 +408,14 @@ int main(void)
                "new AMWorkflow _workflowMetaData personality matches _workflowPersonality");
         report([workflow hasUnsavedChanges] == NO,
                "new AMWorkflow starts with hasUnsavedChanges == NO");
+        id wfVars = nil;
+        @try {
+            wfVars = [workflow valueForKey: @"variables"];
+        } @catch (NSException *e) {
+            (void)e;
+        }
+        report([wfVars isKindOfClass: [NSArray class]] && [(NSArray *)wfVars count] == 0,
+               "AMWorkflow is KVC-compliant for variables");
 
         BOOL firstFreed = NO;
         {

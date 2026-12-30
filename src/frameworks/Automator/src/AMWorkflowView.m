@@ -19,6 +19,8 @@
 
 #import <Automator/AMWorkflowView.h>
 #import <AppKit/NSLayoutConstraint.h>
+#import <AppKit/NSScreen.h>
+#import <AppKit/NSWindow.h>
 #import <darling-stub-forwarding.h>
 
 @implementation NSView (AMNSViewAdditions)
@@ -63,6 +65,53 @@
         nil];
     [NSLayoutConstraint activateConstraints: constraints];
     return constraints;
+}
+
+@end
+
+@implementation NSWindow (AMNSWindowAdditions)
+
+// SPI. GUESS: constrains the receiver's frame to the given screen's visibleFrame,
+// shrinking width/height only when adjustWidth/adjustHeight are YES.
+- (void)am_constrainToScreen:(NSScreen *)screen
+                 adjustWidth:(BOOL)adjustWidth
+                adjustHeight:(BOOL)adjustHeight
+{
+    if (screen == nil)
+        screen = [self screen];
+    if (screen == nil)
+        screen = [NSScreen mainScreen];
+    if (screen == nil) {
+        NSArray *screens = [NSScreen screens];
+        if ([screens count] > 0)
+            screen = [screens objectAtIndex: 0];
+    }
+    if (screen == nil)
+        return;
+
+    NSRect visible = [screen visibleFrame];
+    if (NSIsEmptyRect(visible))
+        return;
+
+    NSRect original = [self frame];
+    NSRect frame = original;
+    if (adjustWidth && frame.size.width > visible.size.width)
+        frame.size.width = visible.size.width;
+    if (adjustHeight && frame.size.height > visible.size.height)
+        frame.size.height = visible.size.height;
+
+    if (NSMaxX(frame) > NSMaxX(visible))
+        frame.origin.x = NSMaxX(visible) - frame.size.width;
+    if (NSMinX(frame) < NSMinX(visible))
+        frame.origin.x = NSMinX(visible);
+
+    if (NSMinY(frame) < NSMinY(visible))
+        frame.origin.y = NSMinY(visible);
+    if (NSMaxY(frame) > NSMaxY(visible))
+        frame.origin.y = NSMaxY(visible) - frame.size.height;
+
+    if (!NSEqualRects(frame, original))
+        [self setFrame: frame display: [self isVisible]];
 }
 
 @end
