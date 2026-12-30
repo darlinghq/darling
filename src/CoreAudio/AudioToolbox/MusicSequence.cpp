@@ -27,11 +27,14 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <AudioToolbox/MusicPlayer.h>
 #include <CarbonCore/MacErrors.h>
 #include <algorithm>
+#include <cerrno>
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
+#include <fcntl.h>
 #include <new>
 #include <sys/stat.h>
+#include <unistd.h>
 #include "MusicSequenceImpl.h"
 
 OpaqueMusicSequence::OpaqueMusicSequence()
@@ -492,22 +495,235 @@ OSStatus MusicSequenceFileLoad(MusicSequence inSequence, CFURLRef inFileRef,
 	}
 }
 
-// Writing a MIDI file is not implemented: no file is created or changed, and no data is returned.
+// Writing a Standard MIDI File: format 1, the tempo track first, then one chunk per track. Events that a MIDI file
+// cannot hold (user events, extended notes, parameters, AU presets) are left out.
+// GUESS: what macOS does with those, and the result codes for the failures here and below.
+namespace
+{
+
+void writeBE(std::vector<UInt8>& out, uint32_t value, int bytes)
+{
+	for (int shift = (bytes - 1) * 8; shift >= 0; shift -= 8)
+		out.push_back(static_cast<UInt8>(value >> shift));
+}
+
+void writeVLQ(std::vector<UInt8>& out, uint32_t value)
+{
+	UInt8 bytes[5];
+	int count = 0;
+	do {
+		bytes[count++] = value & 0x7Fu;
+		value >>= 7;
+	} while (value);
+	while (count > 1)
+		out.push_back(bytes[--count] | 0x80u);
+	out.push_back(bytes[0]);
+}
+
+// One message of a chunk. Of the messages of one tick the ends of notes come first, so that a note that ends where
+// the next one of its key starts is read back as two notes.
+struct TimedMessage
+{
+	uint64_t tick;
+	int order;
+	std::vector<UInt8> bytes;
+};
+
+// The ticks of a position; positions before the start are moved to it.
+bool tickOf(MusicTimeStamp beats, SInt16 resolution, uint64_t& tick)
+{
+	const double ticks = beats * resolution;
+	// Not a number fails this comparison too. The limit keeps every delta time writable.
+	if (!(ticks <= double(0x0FFFFFFF)))
+		return false;
+	tick = ticks > 0 ? static_cast<uint64_t>(ticks + 0.5) : 0;
+	return true;
+}
+
+bool writeTrack(const OpaqueMusicTrack& track, SInt16 resolution, std::vector<UInt8>& out)
+{
+	std::vector<TimedMessage> messages;
+	uint64_t end = 0;
+
+	for (const MusicEvent& event : track.events) {
+		uint64_t tick = 0;
+		if (!tickOf(event.time, resolution, tick))
+			return false;
+		std::vector<UInt8> bytes;
+
+		if (event.type == kMusicEventType_MIDINoteMessage) {
+			MIDINoteMessage note;
+			std::memcpy(&note, event.data.data(), sizeof(note));
+			uint64_t off = 0;
+			if (!tickOf(event.time + note.duration, resolution, off))
+				return false;
+			// A note on and off in one tick would be read in the wrong order.
+			off = std::max(off, tick + 1);
+			const UInt8 channel = note.channel & 0x0Fu;
+			const UInt8 key = note.note & 0x7Fu;
+			const UInt8 velocity = std::max<UInt8>(note.velocity & 0x7Fu, 1);
+			bytes = { static_cast<UInt8>(0x90u | channel), key, velocity };
+			messages.push_back({ off, 0, { static_cast<UInt8>(0x80u | channel), key,
+				static_cast<UInt8>(note.releaseVelocity & 0x7Fu) } });
+			end = std::max(end, off);
+		} else if (event.type == kMusicEventType_MIDIChannelMessage) {
+			MIDIChannelMessage message;
+			std::memcpy(&message, event.data.data(), sizeof(message));
+			const UInt8 kind = message.status & 0xF0u;
+			if (message.status < 0x80u || message.status >= 0xF0u)
+				continue;
+			bytes = { message.status, static_cast<UInt8>(message.data1 & 0x7Fu) };
+			if (kind != 0xC0u && kind != 0xD0u)
+				bytes.push_back(message.data2 & 0x7Fu);
+		} else if (event.type == kMusicEventType_MIDIRawData) {
+			UInt32 length = 0;
+			std::memcpy(&length, event.data.data() + offsetof(MIDIRawData, length), sizeof(length));
+			const UInt8* data = event.data.data() + offsetof(MIDIRawData, data);
+			if (length == 0 || length > 0x0FFFFFFFu)
+				continue;
+			// An F0 event leaves out its F0; anything else is written as it is, in an F7 event.
+			const bool sysex = data[0] == 0xF0u;
+			bytes.push_back(sysex ? 0xF0u : 0xF7u);
+			writeVLQ(bytes, length - (sysex ? 1 : 0));
+			bytes.insert(bytes.end(), data + (sysex ? 1 : 0), data + length);
+		} else if (event.type == kMusicEventType_Meta) {
+			const UInt8 metaType = event.data[offsetof(MIDIMetaEvent, metaEventType)];
+			UInt32 length = 0;
+			std::memcpy(&length, event.data.data() + offsetof(MIDIMetaEvent, dataLength), sizeof(length));
+			const UInt8* data = event.data.data() + offsetof(MIDIMetaEvent, data);
+			// The End of Track event is written below.
+			if (metaType == 0x2Fu || metaType >= 0x80u || length > 0x0FFFFFFFu)
+				continue;
+			bytes = { 0xFFu, metaType };
+			writeVLQ(bytes, length);
+			bytes.insert(bytes.end(), data, data + length);
+		} else if (event.type == kMusicEventType_ExtendedTempo) {
+			ExtendedTempoEvent tempo;
+			std::memcpy(&tempo, event.data.data(), sizeof(tempo));
+			if (!(tempo.bpm > 0))
+				continue;
+			const uint32_t mpq = static_cast<uint32_t>(std::min(std::max(60000000.0 / tempo.bpm + 0.5, 1.0), double(0xFFFFFF)));
+			bytes = { 0xFFu, 0x51u, 3 };
+			writeBE(bytes, mpq, 3);
+		} else {
+			continue;
+		}
+		messages.push_back({ tick, 1, std::move(bytes) });
+		end = std::max(end, tick);
+	}
+
+	std::stable_sort(messages.begin(), messages.end(), [](const TimedMessage& a, const TimedMessage& b) {
+		return a.tick != b.tick ? a.tick < b.tick : a.order < b.order;
+	});
+
+	if (track.hasLength) {
+		uint64_t length = 0;
+		if (!tickOf(track.length, resolution, length))
+			return false;
+		end = std::max(end, length);
+	}
+
+	std::vector<UInt8> chunk;
+	uint64_t last = 0;
+	for (const TimedMessage& message : messages) {
+		writeVLQ(chunk, static_cast<uint32_t>(message.tick - last));
+		last = message.tick;
+		chunk.insert(chunk.end(), message.bytes.begin(), message.bytes.end());
+	}
+	writeVLQ(chunk, static_cast<uint32_t>(end - last));
+	chunk.insert(chunk.end(), { 0xFFu, 0x2Fu, 0x00u });
+
+	out.insert(out.end(), { 'M', 'T', 'r', 'k' });
+	writeBE(out, static_cast<uint32_t>(chunk.size()), 4);
+	out.insert(out.end(), chunk.begin(), chunk.end());
+	return true;
+}
+
+// A resolution of 0 stands for the time resolution of the sequence (MusicPlayer.h).
+OSStatus writeFile(MusicSequence sequence, MusicSequenceFileTypeID fileType, SInt16 resolution, std::vector<UInt8>& out)
+{
+	if (fileType == kMusicSequenceFile_iMelodyType)
+		return kAudio_UnimplementedError;
+	if ((fileType != kMusicSequenceFile_MIDIType && fileType != kMusicSequenceFile_AnyType) || resolution < 0)
+		return kAudio_ParamError;
+
+	std::lock_guard<std::mutex> guard(musicimpl::lock());
+	// The times of a file are in beats.
+	if (sequence->type != kMusicSequenceType_Beats)
+		return kAudioToolboxErr_InvalidSequenceType;
+	if (resolution == 0)
+		resolution = sequence->timeResolution;
+	if (resolution <= 0 || sequence->tracks.size() >= 0xFFFF)
+		return kAudio_ParamError;
+
+	out.insert(out.end(), { 'M', 'T', 'h', 'd' });
+	writeBE(out, 6, 4);
+	writeBE(out, 1, 2);
+	writeBE(out, static_cast<uint32_t>(sequence->tracks.size() + 1), 2);
+	writeBE(out, static_cast<uint32_t>(resolution), 2);
+	if (!writeTrack(sequence->tempoTrack, resolution, out))
+		return kAudio_ParamError;
+	for (const std::unique_ptr<OpaqueMusicTrack>& track : sequence->tracks) {
+		if (!writeTrack(*track, resolution, out))
+			return kAudio_ParamError;
+	}
+	return noErr;
+}
+
+}
+
 OSStatus MusicSequenceFileCreateData(MusicSequence inSequence, MusicSequenceFileTypeID inFileType,
 	MusicSequenceFileFlags inFlags, SInt16 inResolution, CFDataRef *outData)
 {
-	(void)inFileType; (void)inFlags; (void)inResolution;
+	(void)inFlags; // only about files
 	if (!inSequence || !outData)
 		return kAudio_ParamError;
 	*outData = nullptr;
-	return kAudio_UnimplementedError;
+	try {
+		std::vector<UInt8> bytes;
+		const OSStatus status = writeFile(inSequence, inFileType, inResolution, bytes);
+		if (status != noErr)
+			return status;
+		*outData = CFDataCreate(kCFAllocatorDefault, bytes.data(), static_cast<CFIndex>(bytes.size()));
+		return *outData ? noErr : kAudio_MemFullError;
+	} catch (const std::bad_alloc&) {
+		return kAudio_MemFullError;
+	}
 }
 
+// An existing file is replaced only with kMusicSequenceFileFlags_EraseFile; without it the file is left as it is.
 OSStatus MusicSequenceFileCreate(MusicSequence inSequence, CFURLRef inFileRef,
 	MusicSequenceFileTypeID inFileType, MusicSequenceFileFlags inFlags, SInt16 inResolution)
 {
-	(void)inFileType; (void)inFlags; (void)inResolution;
 	if (!inSequence || !inFileRef)
 		return kAudio_ParamError;
-	return kAudio_UnimplementedError;
+	char path[4096];
+	if (!CFURLGetFileSystemRepresentation(inFileRef, true, reinterpret_cast<UInt8*>(path), sizeof(path)))
+		return kAudio_ParamError;
+
+	try {
+		std::vector<UInt8> bytes;
+		const OSStatus status = writeFile(inSequence, inFileType, inResolution, bytes);
+		if (status != noErr)
+			return status;
+
+		const bool erase = (inFlags & kMusicSequenceFileFlags_EraseFile) != 0;
+		const int fd = open(path, O_WRONLY | O_CREAT | (erase ? O_TRUNC : O_EXCL), 0666);
+		if (fd < 0)
+			return errno == EEXIST ? dupFNErr : kAudio_FilePermissionError;
+		size_t done = 0;
+		while (done < bytes.size()) {
+			const ssize_t n = write(fd, bytes.data() + done, bytes.size() - done);
+			if (n < 0 && errno == EINTR)
+				continue;
+			if (n <= 0)
+				break;
+			done += static_cast<size_t>(n);
+		}
+		if (close(fd) != 0 || done != bytes.size())
+			return kAudioFileUnspecifiedError;
+		return noErr;
+	} catch (const std::bad_alloc&) {
+		return kAudio_MemFullError;
+	}
 }

@@ -8166,7 +8166,7 @@ if (TARGET VFX AND SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND TARGET swift
 	endforeach()
 endif()
 
-# MusicSequenceFileLoad(Data): Standard MIDI Files; writing one is not implemented and touches no file
+# MusicSequenceFileLoad(Data) and FileCreate(Data): Standard MIDI Files
 darling_guest_test(audiotoolbox_music_sequence_file LIBRARIES AudioToolbox CoreFoundation)
 
 # vDSP_zvmags: squared magnitudes of a split complex vector

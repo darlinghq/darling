@@ -2,9 +2,9 @@
 //
 // MusicSequenceFileLoadData and MusicSequenceFileLoad (MusicPlayer.h) on small Standard MIDI Files made
 // from the "Standard MIDI Files 1.0" specification: the tempo map of a format 1 file, the time resolution,
-// and files that are refused and leave the sequence as it was. Writing a file is not implemented and must
-// not touch an existing one.
+// files that are refused and leave the sequence as it was, and writing a sequence that is read back.
 #include <AudioToolbox/AudioToolbox.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -83,17 +83,76 @@ int main(void)
 	CHECK(MusicSequenceFileLoad(sequence, directory, kMusicSequenceFile_MIDIType, 0) != noErr);
 	CFRelease(directory);
 
+	// A sequence written to data and read back: the tempo, a program change and two notes of one key, one ending
+	// where the other starts.
+	MusicSequence written = NULL, readBack = NULL;
+	MusicTrack out = NULL, outTempo = NULL;
+	CHECK(NewMusicSequence(&written) == noErr && NewMusicSequence(&readBack) == noErr);
+	CHECK(MusicSequenceGetTempoTrack(written, &outTempo) == noErr);
+	CHECK(MusicTrackNewExtendedTempoEvent(outTempo, 0, 100.0) == noErr);
+	CHECK(MusicSequenceNewTrack(written, &out) == noErr);
+	MIDIChannelMessage program = { 0xC2, 17, 0, 0 };
+	CHECK(MusicTrackNewMIDIChannelEvent(out, 0, &program) == noErr);
+	MIDINoteMessage first = { 2, 64, 90, 20, 1.5f }, second = { 2, 64, 70, 30, 0.5f };
+	CHECK(MusicTrackNewMIDINoteEvent(out, 0, &first) == noErr);
+	CHECK(MusicTrackNewMIDINoteEvent(out, 1.5, &second) == noErr);
+
+	CFDataRef data = NULL;
+	CHECK(MusicSequenceFileCreateData(written, kMusicSequenceFile_MIDIType, 0, 0, &data) == noErr && data != NULL);
+	if (data) {
+		CHECK(load(readBack, CFDataGetBytePtr(data), CFDataGetLength(data)) == noErr);
+		CHECK(trackCount(readBack) == 1);
+		CHECK(MusicSequenceGetIndTrack(readBack, 0, &track) == noErr);
+		CHECK(NewMusicEventIterator(track, &iterator) == noErr);
+		int notes = 0, programs = 0;
+		Boolean has = false;
+		while (MusicEventIteratorHasCurrentEvent(iterator, &has) == noErr && has) {
+			CHECK(MusicEventIteratorGetEventInfo(iterator, &time, &type, &event, &eventSize) == noErr);
+			if (type == kMusicEventType_MIDINoteMessage) {
+				const MIDINoteMessage* note = (const MIDINoteMessage*) event;
+				const MIDINoteMessage* expected = notes ? &second : &first;
+				CHECK(time == (notes ? 1.5 : 0.0) && note->channel == 2 && note->note == 64
+					&& note->velocity == expected->velocity && note->releaseVelocity == expected->releaseVelocity
+					&& note->duration == expected->duration);
+				notes++;
+			} else if (type == kMusicEventType_MIDIChannelMessage) {
+				const MIDIChannelMessage* message = (const MIDIChannelMessage*) event;
+				CHECK(message->status == 0xC2 && message->data1 == 17);
+				programs++;
+			}
+			MusicEventIteratorNextEvent(iterator);
+		}
+		CHECK(notes == 2 && programs == 1);
+		DisposeMusicEventIterator(iterator);
+		CHECK(MusicSequenceGetTempoTrack(readBack, &tempo) == noErr);
+		CHECK(NewMusicEventIterator(tempo, &iterator) == noErr);
+		CHECK(MusicEventIteratorGetEventInfo(iterator, &time, &type, &event, &eventSize) == noErr);
+		CHECK(type == kMusicEventType_ExtendedTempo && ((const ExtendedTempoEvent*) event)->bpm == 100.0);
+		DisposeMusicEventIterator(iterator);
+	}
+
+	// An existing file is only replaced with kMusicSequenceFileFlags_EraseFile.
 	char path[] = "/tmp/music_sequence_file.XXXXXX";
 	int fd = mkstemp(path);
 	CHECK(fd >= 0);
 	CHECK(write(fd, "keep", 4) == 4);
-	CFURLRef url = CFURLCreateFromFileSystemRepresentation(NULL, (const UInt8*) path, strlen(path), false);
-	CHECK(MusicSequenceFileCreate(sequence, url, kMusicSequenceFile_MIDIType, kMusicSequenceFileFlags_EraseFile, 0) != noErr);
-	char contents[8] = { 0 };
-	CHECK(pread(fd, contents, sizeof(contents), 0) == 4 && memcmp(contents, "keep", 4) == 0);
-	CFRelease(url);
 	close(fd);
+	CFURLRef url = CFURLCreateFromFileSystemRepresentation(NULL, (const UInt8*) path, strlen(path), false);
+	CHECK(MusicSequenceFileCreate(written, url, kMusicSequenceFile_MIDIType, 0, 0) != noErr);
+	char contents[8] = { 0 };
+	fd = open(path, O_RDONLY);
+	CHECK(read(fd, contents, sizeof(contents)) == 4 && memcmp(contents, "keep", 4) == 0);
+	close(fd);
+	CHECK(MusicSequenceFileCreate(written, url, kMusicSequenceFile_MIDIType, kMusicSequenceFileFlags_EraseFile, 0) == noErr);
+	fd = open(path, O_RDONLY);
+	CHECK(read(fd, contents, sizeof(contents)) == 8 && memcmp(contents, "MThd", 4) == 0);
+	close(fd);
+	CFRelease(url);
 	unlink(path);
+	if (data)
+		CFRelease(data);
+	DisposeMusicSequence(readBack);
+	DisposeMusicSequence(written);
 
 	CHECK(DisposeMusicSequence(sequence) == noErr);
 	if (g_failures == 0)
