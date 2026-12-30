@@ -263,7 +263,8 @@ endif()
 # 32-bit applications need an i386 WebKit.framework too, and the real WebKit does not build for
 # i386. With the webkit component, the stub is built for the i386 slice alone, and the real
 # build joins it to the framework binary (see src/external/WebKit/darling).
-if (COMPONENT_webkit AND "i386" IN_LIST DARLING_ARCHS)
+# With UIKit, the directory also builds the 64-bit Catalyst twin.
+if (COMPONENT_webkit AND ("i386" IN_LIST DARLING_ARCHS OR (COMPONENT_gui AND DARLING_ARCHS_64BIT)))
 	darling_add_unit(fw-WebKit WebKit)
 endif()
 

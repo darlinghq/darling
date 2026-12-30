@@ -18,24 +18,13 @@
 */
 
 #import <WebKit/WKProcessPool.h>
-#import <darling-stub-forwarding.h>
 
 @implementation WKProcessPool
 
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
-}
++ (BOOL)supportsSecureCoding { return YES; }
 
-- (void)forwardInvocation:(NSInvocation *)anInvocation {
-    DarlingStubForwardInvocation(self, anInvocation);
-}
-
-+ (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
-}
-
-+ (void)forwardInvocation:(NSInvocation *)anInvocation {
-    DarlingStubForwardInvocation(self, anInvocation);
-}
+// The pool has no public serializable settings.
+- (void)encodeWithCoder:(NSCoder *)coder {}
+- (instancetype)initWithCoder:(NSCoder *)coder { return [self init]; }
 
 @end

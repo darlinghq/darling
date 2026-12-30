@@ -17,25 +17,22 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#import <WebKit/WKContentRuleList.h>
-#import <darling-stub-forwarding.h>
+#import "WKStoreInternal.h"
+#import <objc/runtime.h>
+
+static char identifierKey;
 
 @implementation WKContentRuleList
 
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+- (instancetype)_initWithIdentifier:(NSString *)identifier {
+    if ((self = [super init])) {
+        objc_setAssociatedObject(self, &identifierKey, identifier, OBJC_ASSOCIATION_COPY_NONATOMIC);
+    }
+    return self;
 }
 
-- (void)forwardInvocation:(NSInvocation *)anInvocation {
-    DarlingStubForwardInvocation(self, anInvocation);
-}
-
-+ (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
-}
-
-+ (void)forwardInvocation:(NSInvocation *)anInvocation {
-    DarlingStubForwardInvocation(self, anInvocation);
+- (NSString *)identifier {
+    return objc_getAssociatedObject(self, &identifierKey);
 }
 
 @end
