@@ -5,6 +5,7 @@
 // Macintosh Toolbox Essentials, "Finder Interface"). Nothing here runs the application. Run with no arguments.
 #import <Foundation/Foundation.h>
 #import <CoreServices/CoreServices.h>
+#include <dlfcn.h>
 #include <stdio.h>
 #include <sys/xattr.h>
 #include <unistd.h>
@@ -122,6 +123,22 @@ int main(void)
 		CHECK(LSCanURLAcceptURL((__bridge CFURLRef) [NSURL fileURLWithPath:other], (__bridge CFURLRef) appURL, kLSRolesAll,
 			kLSAcceptDefault, &accepts) == noErr);
 		CHECK(!accepts);
+
+		// A document without an icon of its own has its application's icon for its type (Darling: the function AppKit asks)
+		CFDataRef (*copyIcon)(const char *) = (CFDataRef (*)(const char *)) dlsym(RTLD_DEFAULT, "_LSCopyClassicIconData");
+		if (copyIcon != NULL)
+		{
+			// The document's type is the one the bundle names, its creator the application's
+			NSString *pictured = [dir stringByAppendingPathComponent:@"pictured document"];
+			CHECK([[NSData data] writeToFile:pictured atomically:NO]);
+			setFinderCodes(pictured, [[NSString stringWithFormat:@"%s%s", type, creator] UTF8String]);
+			CFDataRef icon = copyIcon([pictured fileSystemRepresentation]);
+			CHECK(icon != NULL && CFDataGetLength(icon) > 8);
+			if (icon != NULL)
+				CFRelease(icon);
+			// and none for a type that the bundle does not name
+			CHECK(copyIcon([own fileSystemRepresentation]) == NULL);
+		}
 
 		CFStringRef kind = NULL;
 		CHECK(LSCopyKindStringForURL((__bridge CFURLRef) [NSURL fileURLWithPath:own], &kind) == noErr);
