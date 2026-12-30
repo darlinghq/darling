@@ -77,7 +77,6 @@ void* ColorSyncProfileCreateDisplayTransferTablesFromVCGT(void);
 void* ColorSyncProfileCreateLink(void);
 void* ColorSyncProfileCreateMutable(void);
 void* ColorSyncProfileCreateSanitizedCopy(void);
-void* ColorSyncProfileCreateWithDisplayID(void);
 void* ColorSyncProfileEstimateGamma(void);
 void* ColorSyncProfileEstimateGammaWithDisplayID(void);
 void* ColorSyncProfileFromCMProfile(void);
@@ -147,6 +146,7 @@ CFDataRef ColorSyncProfileCopyTag(ColorSyncProfileRef prof, CFStringRef signatur
 CFStringRef ColorSyncProfileCopyDescriptionString(ColorSyncProfileRef prof);
 CFArrayRef ColorSyncProfileCopyTagSignatures(ColorSyncProfileRef prof);
 bool ColorSyncProfileIsMatrixBased(ColorSyncProfileRef prof);
+ColorSyncProfileRef ColorSyncProfileCreateWithDisplayID(uint32_t displayID);
 ColorSyncProfileRef ColorSyncProfileCreateWithURL(CFURLRef url, CFErrorRef* error);
 CFURLRef ColorSyncProfileGetURL(ColorSyncProfileRef prof, CFErrorRef* error);
 ColorSyncMutableProfileRef ColorSyncProfileCreateMutableCopy(ColorSyncProfileRef prof);

@@ -26,6 +26,7 @@
 #include <math.h>
 #include <pthread.h>
 #include <stdlib.h>
+#include <stdatomic.h>
 #include <unistd.h>
 
 // --- Messages ---
@@ -134,13 +135,20 @@ static Boolean parseMessage(const mach_msg_header_t *header, mach_msg_id_t id, A
 
 // --- The process that answers ---
 
-static const AXServerCallbacks *serverCallbacks;
+static _Atomic(const AXServerCallbacks *) serverCallbacks, alternateCallbacks;
+static pthread_mutex_t serverLock = PTHREAD_MUTEX_INITIALIZER;
+
+static const AXServerCallbacks *callbacksFor(uint64_t token)
+{
+	return atomic_load(token & kAXServerAlternateTokenBit ? &alternateCallbacks : &serverCallbacks);
+}
 static UInt32 ownPIDVersion;
 
 // The most attributes in a request for several. Without a limit, one request could have a million values made.
 enum { kMaxNames = 256 };
 
-static AXError copyMultipleValues(uint64_t token, CFArrayRef names, Boolean stopOnError, CFTypeRef *result)
+static AXError copyMultipleValues(const AXServerCallbacks *callbacks, uint64_t token, CFArrayRef names,
+	Boolean stopOnError, CFTypeRef *result)
 {
 	if (CFArrayGetCount(names) > kMaxNames)
 		return kAXErrorIllegalArgument;
@@ -150,7 +158,7 @@ static AXError copyMultipleValues(uint64_t token, CFArrayRef names, Boolean stop
 		CFTypeRef value = NULL;
 		AXError error = kAXErrorIllegalArgument;
 		if (name != NULL && CFGetTypeID(name) == CFStringGetTypeID())
-			error = serverCallbacks->copyAttributeValue(token, name, &value);
+			error = callbacks->copyAttributeValue(token, name, &value);
 		if (error == kAXErrorSuccess && value == NULL)
 			error = kAXErrorNoValue;
 		if (error != kAXErrorSuccess) {
@@ -175,7 +183,7 @@ static Boolean isType(CFTypeRef value, CFTypeID type)
 // Answers a request in this process. The name and the argument can be anything.
 static AXError perform(AXOperation operation, uint64_t token, CFStringRef name, CFTypeRef argument, CFTypeRef *result)
 {
-	const AXServerCallbacks *callbacks = serverCallbacks;
+	const AXServerCallbacks *callbacks = callbacksFor(token);
 	AXError error, missing = kAXErrorFailure;
 	CFIndex count = 0;
 	Boolean settable = false;
@@ -183,6 +191,8 @@ static AXError perform(AXOperation operation, uint64_t token, CFStringRef name, 
 	CGPoint point;
 
 	*result = NULL;
+	if (!callbacks)
+		return kAXErrorNotImplemented;
 	switch (operation) {
 		case kAXOperationAttributeNames:
 			error = callbacks->copyAttributeNames(token, (CFArrayRef *) result);
@@ -197,7 +207,7 @@ static AXError perform(AXOperation operation, uint64_t token, CFStringRef name, 
 		case kAXOperationMultipleValuesStopOnError:
 			if (!isType(argument, CFArrayGetTypeID()))
 				return kAXErrorIllegalArgument;
-			return copyMultipleValues(token, argument, operation == kAXOperationMultipleValuesStopOnError, result);
+			return copyMultipleValues(callbacks, token, argument, operation == kAXOperationMultipleValuesStopOnError, result);
 		case kAXOperationElementAtPosition:
 			if (!isType(argument, AXValueGetTypeID()) || !AXValueGetValue(argument, kAXValueTypeCGPoint, &point))
 				return kAXErrorIllegalArgument;
@@ -281,11 +291,20 @@ static AXError writeValues(AXWriter *writer, CFArrayRef values)
 	return kAXErrorSuccess;
 }
 
-static void answer(AXOperation operation, uint64_t token, CFStringRef name, CFTypeRef argument, mach_port_t replyPort)
+static AXError performForSender(AXOperation operation, pid_t pid, UInt32 pidVersion, uint64_t token,
+	CFStringRef name, CFTypeRef argument, CFTypeRef *result)
+{
+	if (operation >= kAXOperationObserverAdd && operation <= kAXOperationObserverClose)
+		return axObserverRequest(operation, pid, pidVersion, token, name, argument, result);
+	return perform(operation, token, name, argument, result);
+}
+
+static void answer(AXOperation operation, pid_t pid, UInt32 pidVersion, uint64_t token, CFStringRef name,
+	CFTypeRef argument, mach_port_t replyPort)
 {
 	AXWriter writer = { NULL, 0, 0, getpid(), ownPIDVersion };
 	CFTypeRef result;
-	AXError error = perform(operation, token, name, argument, &result);
+	AXError error = performForSender(operation, pid, pidVersion, token, name, argument, &result);
 
 	if (!beginMessage(&writer)) {
 		mach_port_deallocate(mach_task_self(), replyPort);
@@ -314,6 +333,8 @@ typedef struct {
 	CFTypeRef name;
 	CFTypeRef argument;
 	mach_port_t replyPort;
+	pid_t pid;
+	UInt32 pidVersion;
 } Request;
 
 // Requests are received and read on a thread of their own, so that a long or hostile one does not hold up the main thread.
@@ -355,7 +376,11 @@ static void receiveRequest(mach_port_t port)
 
 	if (header == NULL)
 		return;
-	if (readRequest(header, &request)) {
+	const mach_msg_audit_trailer_t *trailer =
+		(const mach_msg_audit_trailer_t *) ((const UInt8 *) header + round_msg(header->msgh_size));
+	if (trailer->msgh_trailer_size >= sizeof(*trailer) && readRequest(header, &request)) {
+		request.pid = (pid_t) trailer->msgh_audit.val[5];
+		request.pidVersion = trailer->msgh_audit.val[7];
 		request.replyPort = header->msgh_remote_port;
 		pthread_mutex_lock(&waitingLock);
 		waiting = request;
@@ -392,41 +417,74 @@ static void performRequest(void *info)
 	// A client that has given up has destroyed its port. Its request must not have an effect any more: the client may have
 	// made it again.
 	if (mach_port_type(mach_task_self(), request.replyPort, &type) == KERN_SUCCESS && (type & MACH_PORT_TYPE_SEND_ONCE))
-		answer(request.operation, request.token, request.name, request.argument == kCFNull ? NULL : request.argument,
-			request.replyPort);
+		answer(request.operation, request.pid, request.pidVersion, request.token, request.name,
+			request.argument == kCFNull ? NULL : request.argument, request.replyPort);
 	else
 		mach_port_deallocate(mach_task_self(), request.replyPort);
 	releaseValues(&request);
 }
 
-AXError AXServerStart(const AXServerCallbacks *callbacks)
+static AXError startServer(const AXServerCallbacks *callbacks, _Atomic(const AXServerCallbacks *) *slot)
 {
+	if (!callbacks)
+		return kAXErrorIllegalArgument;
+	pthread_mutex_lock(&serverLock);
+	if (atomic_load(slot))
+	{
+		pthread_mutex_unlock(&serverLock);
+		return kAXErrorIllegalArgument;
+	}
+	if (atomic_load(&serverCallbacks) || atomic_load(&alternateCallbacks))
+	{
+		atomic_store(slot, callbacks);
+		pthread_mutex_unlock(&serverLock);
+		return kAXErrorSuccess;
+	}
 	audit_token_t token;
 	mach_msg_type_number_t count = TASK_AUDIT_TOKEN_COUNT;
-
-	if (callbacks == NULL || serverCallbacks != NULL)
-		return kAXErrorIllegalArgument;
-	if (task_info(mach_task_self(), TASK_AUDIT_TOKEN, (task_info_t) &token, &count) != KERN_SUCCESS)
-		return kAXErrorFailure;
 	mach_port_t port;
-	if (mach_port_allocate(mach_task_self(), MACH_PORT_RIGHT_RECEIVE, &port) != KERN_SUCCESS)
-		return kAXErrorFailure;
-	CFRunLoopSourceContext context = { .perform = performRequest };
-	requestSource = CFRunLoopSourceCreate(NULL, 0, &context);
-	ownPIDVersion = token.val[7];
-	serverCallbacks = callbacks;
-	CFRunLoopAddSource(CFRunLoopGetMain(), requestSource, kCFRunLoopCommonModes);
-	pthread_t thread;
-	if (pthread_create(&thread, NULL, receiveRequests, (void *) (uintptr_t) port) != 0) {
-		CFRunLoopSourceInvalidate(requestSource);
-		CFRelease(requestSource);
-		serverCallbacks = NULL;
-		mach_port_mod_refs(mach_task_self(), port, MACH_PORT_RIGHT_RECEIVE, -1);
-		return kAXErrorFailure;
+	AXError error = kAXErrorFailure;
+
+	if (task_info(mach_task_self(), TASK_AUDIT_TOKEN, (task_info_t) &token, &count) == KERN_SUCCESS &&
+			mach_port_allocate(mach_task_self(), MACH_PORT_RIGHT_RECEIVE, &port) == KERN_SUCCESS)
+	{
+		CFRunLoopSourceContext context = { .perform = performRequest };
+		requestSource = CFRunLoopSourceCreate(NULL, 0, &context);
+		if (requestSource)
+		{
+			ownPIDVersion = token.val[7];
+			CFRunLoopAddSource(CFRunLoopGetMain(), requestSource, kCFRunLoopCommonModes);
+			pthread_t thread;
+			// Before the thread: a request must not find no one to answer it
+			atomic_store(slot, callbacks);
+			if (pthread_create(&thread, NULL, receiveRequests, (void *) (uintptr_t) port) == 0)
+			{
+				pthread_detach(thread);
+				_LSCheckInAccessibilityPort(port);
+				error = kAXErrorSuccess;
+			}
+			else
+			{
+				atomic_store(slot, NULL);
+				CFRunLoopSourceInvalidate(requestSource);
+				CFRelease(requestSource);
+			}
+		}
+		if (error != kAXErrorSuccess)
+			mach_port_mod_refs(mach_task_self(), port, MACH_PORT_RIGHT_RECEIVE, -1);
 	}
-	pthread_detach(thread);
-	_LSCheckInAccessibilityPort(port);
-	return kAXErrorSuccess;
+	pthread_mutex_unlock(&serverLock);
+	return error;
+}
+
+AXError AXServerStart(const AXServerCallbacks *callbacks)
+{
+	return startServer(callbacks, &serverCallbacks);
+}
+
+AXError AXServerStartAlternate(const AXServerCallbacks *callbacks)
+{
+	return startServer(callbacks, &alternateCallbacks);
 }
 
 AXUIElementRef AXServerCreateElement(AXServerToken token)
@@ -527,6 +585,7 @@ static Boolean isResult(AXOperation operation, CFTypeRef argument, CFTypeRef res
 				if (!isType(CFArrayGetValueAtIndex(result, i), CFStringGetTypeID()))
 					return false;
 			return true;
+		case kAXOperationObserverRead:
 		case kAXOperationAttributeValues:
 			return isType(result, CFArrayGetTypeID());
 		case kAXOperationMultipleValues:
@@ -543,6 +602,9 @@ static Boolean isResult(AXOperation operation, CFTypeRef argument, CFTypeRef res
 			return isType(result, AXUIElementGetTypeID());
 		case kAXOperationSetValue:
 		case kAXOperationPerformAction:
+		case kAXOperationObserverAdd:
+		case kAXOperationObserverRemove:
+		case kAXOperationObserverClose:
 			return result == kCFNull;
 		default:
 			return true;
@@ -576,7 +638,9 @@ static AXError readReply(const mach_msg_header_t *header, const Server *server, 
 		CFRelease(value);
 		return kAXErrorCannotComplete;
 	}
-	if (operation == kAXOperationSetValue || operation == kAXOperationPerformAction) {
+	if (operation == kAXOperationSetValue || operation == kAXOperationPerformAction ||
+		operation == kAXOperationObserverAdd || operation == kAXOperationObserverRemove ||
+		operation == kAXOperationObserverClose) {
 		CFRelease(value);
 		value = NULL;
 	}
@@ -639,12 +703,10 @@ AXError axRequest(AXUIElementRef element, AXOperation operation, CFStringRef nam
 		return kAXErrorCannotComplete;
 	if (pid == getpid()) {
 		AXServerToken token;
-		if (serverCallbacks == NULL)
-			return kAXErrorNotImplemented;
 		// QUIRK: a request to the own process is answered on the thread that makes it, even if the main thread is busy.
 		// Not documented. Evidence: black-box observation on macOS 26.7.3 (tier 2).
 		// Test: accessibility_server, "the own process on another thread"
-		return AXServerGetToken(element, &token) ? perform(operation, token, name, argument, result) :
+		return AXServerGetToken(element, &token) ? performForSender(operation, pid, ownPIDVersion, token, name, argument, result) :
 			kAXErrorInvalidUIElement;
 	}
 
