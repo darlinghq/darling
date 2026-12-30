@@ -7,5 +7,5 @@ There is no public documentation. The install path and type, property, and class
 | Mac Catalyst install path (`/System/iOSSupport/System/Library/PrivateFrameworks/VFX.framework`) | observed from application load commands |
 | Swift class & property signatures (`VFXScene.effects: [VFXEffect]`, `VFXEffect.scene: VFXScene?`, `VFXEffect` metadata accessor) | demangled from application import records |
 | Library evolution (`-enable-library-evolution`) | inferred from dispatch thunk (`Tj`) symbols |
-| Pure Swift class hierarchy (not `NSObject` subclass), `open` subclassability, `init()`/`init(effects:)`, weak back-reference `VFXEffect.scene`, and `addEffect`/`removeEffect`/`removeAllEffects` ownership management | guess |
+| Pure Swift class hierarchy (not `NSObject` subclass), `open` subclassability, `init()`, weak back-reference `VFXEffect.scene`; no way to attach an effect to a scene | guess |
 | Dylib versions `1.0.0`, 64-bit only | guess |
