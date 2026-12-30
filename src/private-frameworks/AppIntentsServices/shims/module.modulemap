@@ -1,0 +1,4 @@
+module LinkMetadataShims {
+	header "LinkMetadataShims.h"
+	export *
+}

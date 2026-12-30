@@ -691,8 +691,11 @@ static void bitmap_text_bounds(const struct QDBitmapFont *font, struct Extras ex
 	for (short i = 0; i < byteCount; i++) {
 		struct QDBitmapGlyph glyph;
 		QDBitmapFontGlyph(font, text[i], &glyph);
-		for (int row = 0; row < font->ascent + font->descent; row++)
-			for (int column = 0; column < glyph.width; column++)
+		int first, last;
+		QDBitmapFontRows(font, &first, &last);
+		int from = -glyph.offset < 0 ? -glyph.offset : 0, to = glyph.advance - glyph.offset > glyph.width ? glyph.advance - glyph.offset : glyph.width;
+		for (int row = first + font->ascent; row < last + font->ascent; row++)
+			for (int column = from; column < to; column++)
 				if (QDBitmapGlyphBit(font, &glyph, column, row)) {
 					int gx = x + extra_offset(extras, text, i) + glyph.offset + column;
 					int gy = row - font->ascent;
@@ -1128,7 +1131,9 @@ static void draw_bitmap_text(struct QDPort *p, const struct QDBitmapFont *f, con
 		int cell = g.advance + extra_offset(extras, text, i + 1) - extra_offset(extras, text, i);
 		int imageLeft = x0 + g.offset, imageRight = imageLeft + g.width;
 		int left = x0 < imageLeft ? x0 : imageLeft, right = x0 + cell > imageRight ? x0 + cell : imageRight;
-		for (int row = -f->ascent; row < f->descent; row++) {
+		int top, bottom;
+		QDBitmapFontRows(f, &top, &bottom);
+		for (int row = top; row < bottom; row++) {
 			for (int x = left; x < right; x++) {
 				Boolean inCell = x >= x0 && x < x0 + cell;
 				Boolean glyph = QDBitmapGlyphBit(f, &g, x - imageLeft, row + f->ascent);
@@ -1212,8 +1217,8 @@ static void draw_text_pixels(struct QDPort *p, const void *text, short byteCount
 		CGContextSetShouldSmoothFonts(ctx, QDTextShouldAntialias(p));
 		CGContextTranslateCTM(ctx, 0, height);
 		CGContextScaleCTM(ctx, 1, -1);
-		Rect clip = p->clipRect;
-		if (p->clipRgn || p->clipIsRect)
+		Rect clip;
+		if (p->clipRgn && GetRegionBounds(p->clipRgn, &clip))
 			CGContextClipToRect(ctx, CGRectMake(clip.left, clip.top, clip.right - clip.left, clip.bottom - clip.top));
 		if (i == 0 && (p->txMode == kQDSrcCopy || p->txMode == kQDPatCopy || p->txMode == notSrcCopy)) {
 			CGContextSetRGBFillColor(ctx, p->txMode == notSrcCopy ? fg[0] : bk[0], p->txMode == notSrcCopy ? fg[1] : bk[1],

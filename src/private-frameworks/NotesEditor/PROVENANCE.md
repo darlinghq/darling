@@ -86,3 +86,15 @@ Added from the list of methods that Notes was seen to call in a guest run. The n
 | Method | Behaviour |
 |---|---|
 | `editorControllerWithIdentifier:options:` | GUESS: a new controller with an empty view, since `-view` raises without a nib; both arguments are ignored |
+| `dismissAutoCompleteUI` | GUESS: do nothing |
+| `textView` | GUESS: returns `nil` until an editor text view is wired |
+| `note`, `auxiliaryResponder` | GUESS: returns `nil` (no note or auxiliary responder loaded yet) |
+| `canStyleTextForFomatter:`, `isShowingPasswordScreen`, `canAddTable`, `isEditingTableCell`, `canAddPhoto` | GUESS: returns `NO` (note the observed selector spelling `canStyleTextForFomatter:`) |
+| `passwordViewController` (`ICMNoteEditorController`) | GUESS: returns `nil` (no password lock screen active) |
+| `sharedController` (`ICSharedWithYouController`) | GUESS: one instance, made on first use |
+| `setManagedObjectContext:` (`ICSharedWithYouController`) | GUESS: retains the managed object context and releases it on `dealloc` |
+| `validateUserInterfaceItem:`, `wantsNoteUndoManager`, `canZoomIn`, `canZoomOut`, `canZoomReset` (`ICMNoteEditorController`), `shouldResumeLastQuickNote` (`ICPaperCommonUtilities`) | GUESS: return `NO` |
+| `insertFile:`, `insertAudioAttachment:` (`ICMNoteEditorController`) | GUESS: do nothing (observed via AppKit supplemental target validation during Edit menu update) |
+| `pauseIfPlaying` (`ICMovieController`), `closeStylePopoverIfNecessary`, `scrollToFirstSearchMatchIfNecessaryForSearchResult:` (`ICMNoteEditorController`) | GUESS: do nothing |
+| `isSettingNote`, `invitation`, `searchRegexFinder` (`ICMNoteEditorController`) | GUESS: `NO`, `nil`, and `nil` |
+| `showStyleMenu:`, `highlightSearchMatchesForRegexFinder:` (`ICMNoteEditorController`) | GUESS: do nothing |
