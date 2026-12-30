@@ -166,6 +166,8 @@ endforeach()
 
 # AE calls the handlers of a program through the Mixed Mode Manager's converter of procedure pointers.
 darling_guest_test(ae_handler_callable LIBRARIES CoreServices)
+# AE: a receiver that has ended, for senders with and without a reply
+darling_guest_test(ae_receiver_gone LIBRARIES CoreServices)
 # Apple Event Manager: descriptors, lists, records and the built-in coercions
 darling_guest_test(ae_descriptors LIBRARIES CoreServices)
 darling_guest_test(coreservices_ae_dont_execute LIBRARIES CoreServices)
@@ -212,6 +214,9 @@ darling_guest_test(cb_services_symbols LIBRARIES CoreServices)
 # HIServices: the encoding of accessibility messages between processes
 darling_guest_test(accessibility_codec LIBRARIES ApplicationServices CoreFoundation)
 
+# HIServices: user info of notifications, whether anybody observes them, and elements that are destroyed
+darling_guest_test(accessibility_observers LIBRARIES ApplicationServices CoreFoundation)
+
 # HIToolbox: the classic launcher's wait for a new event
 darling_guest_test(carbon_wait_for_new_event LIBRARIES Carbon)
 # The Text Encoding Converter and the Unicode bases of the versions of the standard
@@ -235,6 +240,8 @@ endforeach()
 foreach(name IN LISTS carbon_hi_display_tests)
 	darling_guest_test(${name} DISPLAY ARCHS i386 LIBRARIES Carbon CoreFoundation CoreGraphics)
 endforeach()
+# The accessibility elements of the Data Browser, of an HIObject and of AppKit's place in HIServices, in one process
+darling_guest_test(carbon_accessibility_providers DISPLAY ARCHS i386 LIBRARIES Carbon CoreFoundation)
 darling_guest_test(carbon_hievent_core DISPLAY ARCHS i386 x86_64 LIBRARIES Carbon CoreFoundation)
 darling_guest_test(carbon_hiview_exports ARCHS i386 LIBRARIES Carbon)
 foreach(name IN LISTS carbon_hi_tests carbon_hi_display_tests)
@@ -251,6 +258,9 @@ endforeach()
 
 # HIServices: a process that answers accessibility requests
 darling_guest_test(accessibility_server LIBRARIES ApplicationServices CoreServices CoreFoundation)
+
+# HIServices: a callback that releases its observer is not called again
+darling_guest_test(accessibility_observer_released LIBRARIES ApplicationServices CoreFoundation)
 
 # HIServices: accessibility requests to other processes
 darling_guest_test(accessibility_requests LIBRARIES ApplicationServices CoreServices CoreFoundation)
@@ -635,7 +645,13 @@ set(pending_submodule_tests
 	appkit_layer_inherits_contents_scale
 	appkit_image_cgimage_scale
 	quartzcore_contents_scale
-	libnetwork_data_transfer_report_all_paths)
+	libnetwork_data_transfer_report_all_paths
+	appkit_event_loop_raise
+	appkit_process_commands_handlers
+	appkit_front_process_raise
+	appkit_wayland_queued_raise
+	appkit_workspace_front_from_threads
+	cg_display_stream_420)
 
 # AppKit, Foundation, CoreFoundation, system call, darlingserver and libxpc guest tests from those submodules. The third
 # field lists frameworks; a DISPLAY test is skipped without an X11 or Wayland display.
@@ -1117,7 +1133,13 @@ foreach (entry IN ITEMS
 		"appkit_image_cgimage_scale|cocotron/tests/appkit-image-cgimage-scale.m|AppKit,CoreGraphics|"
 		"quartzcore_contents_scale|cocotron/tests/quartzcore-contents-scale.m|QuartzCore,CoreGraphics|"
 		"xnu_proc_info_memory_diskio|xnu/darling/tests/proc-info-memory-diskio.c||"
-		"libnetwork_data_transfer_report_all_paths|libnetwork/tests/nw_data_transfer_report_all_paths.c|Network|")
+		"libnetwork_data_transfer_report_all_paths|libnetwork/tests/nw_data_transfer_report_all_paths.c|Network|"
+		"appkit_event_loop_raise|cocotron/tests/appkit-event-loop-raise.m|AppKit|DISPLAY"
+		"appkit_process_commands_handlers|cocotron/tests/appkit-process-commands-handlers.m|AppKit|DISPLAY"
+		"appkit_front_process_raise|cocotron/tests/appkit-front-process-raise.m|AppKit|DISPLAY"
+		"appkit_wayland_queued_raise|cocotron/tests/appkit-wayland-queued-raise.m|AppKit,CoreGraphics|DISPLAY"
+		"appkit_workspace_front_from_threads|cocotron/tests/appkit-workspace-front-from-threads.m|AppKit,ApplicationServices|DISPLAY"
+		"cg_display_stream_420|cocotron/tests/cg-display-stream-420.m|Cocoa,CoreGraphics,IOSurface|DISPLAY X11")
 	string(REPLACE "|" ";" entry "${entry};")
 	list(GET entry 0 name)
 	list(GET entry 1 source)
@@ -1180,7 +1202,8 @@ list(GET DARLING_TEST_RUNNER 0 launcher)
 foreach (entry IN ITEMS
 		"coregraphics_portal_displays|coregraphics-portal-displays.m|CoreGraphics,IOSurface|both,main,other,scaled,nopos,refused"
 		"cg_display_stream_frame_time|cg-display-stream-frame-time.m|CoreGraphics,IOSurface|rate"
-		"cg_portal_capture_allowed|cg-portal-capture-allowed.m|Cocoa,CoreGraphics,IOSurface|main")
+		"cg_portal_capture_allowed|cg-portal-capture-allowed.m|Cocoa,CoreGraphics,IOSurface|main"
+		"cg_portal_window_pictures|cg-portal-window-pictures.m|Cocoa,CoreGraphics|both,main,other,scaled")
 	string(REPLACE "|" ";" entry "${entry}")
 	list(GET entry 0 name)
 	list(GET entry 1 source)
@@ -1188,6 +1211,10 @@ foreach (entry IN ITEMS
 	list(GET entry 3 cases)
 	string(REPLACE "," ";" frameworks "${frameworks}")
 	string(REPLACE "," ";" cases "${cases}")
+	# The test of a submodule change that the pin does not have yet
+	if (NOT EXISTS "${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/${source}")
+		continue()
+	endif()
 	foreach (arch IN ITEMS x86_64 i386)
 		if (NOT "${arch}" IN_LIST DARLING_ARCHS)
 			continue()
@@ -4994,6 +5021,10 @@ endif()
 darling_guest_test(screencapturekit_restart DISPLAY ARCHS x86_64 LIBRARIES ScreenCaptureKit CoreGraphics CoreMedia CoreVideo Foundation)
 # ScreenCaptureKit: a stop while the stream starts
 darling_guest_test(screencapturekit_stop_while_starting DISPLAY ARCHS x86_64 LIBRARIES ScreenCaptureKit CoreMedia Foundation)
+# ScreenCaptureKit: starts, stops and updates in the order of the calls
+darling_guest_test(screencapturekit_stop_order DISPLAY ARCHS x86_64 LIBRARIES ScreenCaptureKit CoreMedia Foundation)
+# ScreenCaptureKit: updates while frames are made
+darling_guest_test(screencapturekit_update_while_running DISPLAY ARCHS x86_64 LIBRARIES ScreenCaptureKit AppKit CoreMedia Foundation)
 # ScreenCaptureKit: stream outputs, applications and windows
 darling_guest_test(screencapturekit_stream_outputs DISPLAY ARCHS x86_64 LIBRARIES ScreenCaptureKit CoreGraphics CoreMedia CoreVideo Foundation)
 darling_guest_test(screencapturekit_pixel_scale_type DISPLAY ARCHS x86_64 LIBRARIES ScreenCaptureKit CoreGraphics Foundation)

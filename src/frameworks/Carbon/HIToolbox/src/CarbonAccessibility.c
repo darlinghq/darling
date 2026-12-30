@@ -356,7 +356,7 @@ static void startAccessibility(void)
 		copyAttributeNames, copyAttribute, countValues, copyValues, attributeSettable, setAttribute,
 		copyParameterizedNames, copyParameterized, copyActionNames, describeAction, performAction, childAtPoint,
 	};
-	accessStatus = AXServerStartAlternate(&callbacks);
+	accessStatus = AXServerStartAlternate(&callbacks, kAXServerAlternateTokenBit);
 }
 
 AXUIElementRef AXUIElementCreateWithHIObjectAndIdentifier(HIObjectRef inHIObject, UInt64 inIdentifier)
