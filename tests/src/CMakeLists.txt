@@ -7210,7 +7210,6 @@ if (TARGET GLKit_iOSSupport)
 			"${CMAKE_SOURCE_DIR}/src/frameworks/OpenGLES/include")
 	endif()
 endif()
-endif()
 
 darling_guest_test(videotoolbox_throttle_key ARCHS ${DARLING_ARCHS} LIBRARIES CoreFoundation)
 foreach (arch IN LISTS DARLING_ARCHS)
