@@ -33,6 +33,9 @@ static const CGFloat barHeight = 44;
 	_UITransition *_transition;
 	Class _barClass;
 	Class _toolbarClass;
+	BOOL _showPending;
+	BOOL _showingPending;
+	UIViewController *_shownTop; // while a show is pending: whose view is in place
 }
 
 @synthesize delegate = _delegate;
@@ -47,7 +50,7 @@ static const CGFloat barHeight = 44;
 - (instancetype)initWithRootViewController:(UIViewController *)root
 {
 	if ((self = [self _initControllerWithNibName:nil bundle:nil]))
-		[self setViewControllers:@[root] animated:NO];
+		[self pushViewController:root animated:NO];
 	return self;
 }
 
@@ -150,9 +153,31 @@ static const CGFloat barHeight = 44;
 	[self _updateScrollEdges];
 }
 
+// QUIRK: off screen, a new top controller's view is loaded and put in place by the next
+// layout of the navigation controller's view, not by the call that changes the stack.
+// Not documented. Evidence: black-box observation on macOS 26.7.3 (tier 2), probe
+// mac-probes/uikit-container-child-load.m. Test: uikit_navigation_overrides.
+- (void)_showPendingTop
+{
+	if (!_showPending || _showingPending)
+		return;
+	_showingPending = YES;
+	[self _showTopFrom:_shownTop animated:NO push:YES];
+	_showingPending = NO;
+}
+
+/* The top controller takes part in the appearance callbacks from the start. */
+- (void)_beginAppearance:(BOOL)appearing animated:(BOOL)animated
+{
+	if (appearing && [self isViewLoaded])
+		[self _showPendingTop];
+	[super _beginAppearance:appearing animated:animated];
+}
+
 - (void)viewDidLayoutSubviews
 {
 	[super viewDidLayoutSubviews];
+	[self _showPendingTop];
 	[self _layoutBarsAndContent];
 }
 
@@ -213,10 +238,25 @@ static const CGFloat barHeight = 44;
 - (void)_showTopFrom:(UIViewController *)oldTop animated:(BOOL)animated push:(BOOL)push
 {
 	UIViewController *newTop = [self topViewController];
-	if (oldTop == newTop || ![self isViewLoaded])
+	if (![self isViewLoaded])
+		return;
+	BOOL visible = [self _isVisible];
+	if (!visible && !_showingPending) {
+		if (oldTop != newTop && !_showPending) {
+			_showPending = YES;
+			_shownTop = oldTop;
+		}
+		[[self view] setNeedsLayout];
+		return;
+	}
+	if (_showPending) {
+		oldTop = _shownTop;
+		_showPending = NO;
+		_shownTop = nil;
+	}
+	if (oldTop == newTop)
 		return;
 	[_transition completeTransition:YES];
-	BOOL visible = [self _isVisible];
 	id<UINavigationControllerDelegate> delegate = _delegate;
 	if (newTop != nil && [delegate respondsToSelector:@selector(navigationController:willShowViewController:animated:)])
 		[delegate navigationController:self willShowViewController:newTop animated:animated];
@@ -298,6 +338,17 @@ static const CGFloat barHeight = 44;
 
 - (void)setViewControllers:(NSArray<UIViewController *> *)controllers animated:(BOOL)animated
 {
+	[self _setStack:controllers animated:animated];
+}
+
+// QUIRK: pushing and popping do not go through -setViewControllers:animated:, so a
+// subclass that overrides it does not see them; -initWithRootViewController: does go
+// through -pushViewController:animated:. A push loads the controller's view before the
+// stack changes. Not documented. Evidence: black-box observation on macOS 26.7.3
+// (tier 2), probe mac-probes/uikit-navigation-overrides.m.
+// Test: uikit_navigation_overrides.
+- (void)_setStack:(NSArray<UIViewController *> *)controllers animated:(BOOL)animated
+{
 	UIViewController *oldTop = [self topViewController];
 	for (UIViewController *controller in [_stack copy]) {
 		if (![controllers containsObject:controller]) {
@@ -329,9 +380,13 @@ static const CGFloat barHeight = 44;
 
 - (void)pushViewController:(UIViewController *)controller animated:(BOOL)animated
 {
-	if (controller == nil || [_stack containsObject:controller])
+	if (controller == nil)
 		return;
-	[self setViewControllers:[_stack arrayByAddingObject:controller] animated:animated];
+	if ([_stack containsObject:controller])
+		[NSException raise:NSInvalidArgumentException
+		            format:@"%@ is already on the navigation stack of %@", controller, self];
+	[self loadViewIfNeeded];
+	[self _setStack:[_stack arrayByAddingObject:controller] animated:animated];
 }
 
 - (UIViewController *)popViewControllerAnimated:(BOOL)animated
@@ -339,25 +394,30 @@ static const CGFloat barHeight = 44;
 	if ([_stack count] < 2)
 		return nil;
 	UIViewController *top = [self topViewController];
-	[self setViewControllers:[_stack subarrayWithRange:NSMakeRange(0, [_stack count] - 1)] animated:animated];
+	[self _setStack:[_stack subarrayWithRange:NSMakeRange(0, [_stack count] - 1)] animated:animated];
 	return top;
 }
 
 - (NSArray<UIViewController *> *)popToViewController:(UIViewController *)controller animated:(BOOL)animated
+{
+	return [self _popToViewController:controller animated:animated];
+}
+
+- (NSArray<UIViewController *> *)_popToViewController:(UIViewController *)controller animated:(BOOL)animated
 {
 	NSUInteger index = [_stack indexOfObjectIdenticalTo:controller];
 	if (index == NSNotFound)
 		return nil;
 	NSArray *popped = [_stack subarrayWithRange:NSMakeRange(index + 1, [_stack count] - index - 1)];
 	if ([popped count] > 0)
-		[self setViewControllers:[_stack subarrayWithRange:NSMakeRange(0, index + 1)] animated:animated];
+		[self _setStack:[_stack subarrayWithRange:NSMakeRange(0, index + 1)] animated:animated];
 	return popped;
 }
 
 - (NSArray<UIViewController *> *)popToRootViewControllerAnimated:(BOOL)animated
 {
 	UIViewController *root = [_stack firstObject];
-	return root != nil ? [self popToViewController:root animated:animated] : nil;
+	return root != nil ? [self _popToViewController:root animated:animated] : nil;
 }
 
 - (void)viewDidLoad
