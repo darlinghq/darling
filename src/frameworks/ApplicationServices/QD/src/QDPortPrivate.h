@@ -218,17 +218,22 @@ struct QDBitmapFont {
 	unsigned short fontType;
 	short firstChar, lastChar, widMax, kernMax, fRectHeight, ascent, descent, leading, rowWords;
 	const uint8_t *strike, *locTable, *owTable;
+	Style synth;     // the styles that QuickDraw makes from the strike, which the font has no resource for
+	short extra;     // how much wider those styles make each character
 };
 struct QDBitmapGlyph {
 	int advance;     // the width the pen moves by
 	int offset;      // the distance of the image from the origin (offset plus kernMax)
 	int strikeLeft;  // the bit of the strike where the image starts
 	int width;       // the width of the image in pixels (0: none)
+	int strikeWidth; // the width of the image in the strike, before the style is made
 };
 QD_HIDDEN Boolean QDBitmapFontOpen(short family, short size, Style face, struct QDBitmapFont *f);
 QD_HIDDEN void QDBitmapFontClose(struct QDBitmapFont *f);
 QD_HIDDEN void QDBitmapFontGlyph(const struct QDBitmapFont *f, unsigned char c, struct QDBitmapGlyph *g);
 QD_HIDDEN Boolean QDBitmapGlyphBit(const struct QDBitmapFont *f, const struct QDBitmapGlyph *g, int column, int row);
+// The rows a character can cover, relative to the base line: from *top up to but not including *bottom
+QD_HIDDEN void QDBitmapFontRows(const struct QDBitmapFont *f, int *top, int *bottom);
 QD_HIDDEN short QDBitmapFontWidth(const struct QDBitmapFont *f, const unsigned char *text, short count);
 // Whether the port is a color port (CGrafPort): a GrafPort made by OpenPort or NewWindow is not.
 QD_HIDDEN Boolean QDPortIsColor(const struct QDPort *port);
