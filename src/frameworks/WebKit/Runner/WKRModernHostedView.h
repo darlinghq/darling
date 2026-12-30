@@ -23,5 +23,8 @@
 
 #import "WKRHostedView.h"
 
+@class WKWebsiteDataStore;
+
 @interface WKRModernHostedView : WKRHostedView
++ (void)prepareWebsiteDataStore:(WKWebsiteDataStore *)store;
 @end

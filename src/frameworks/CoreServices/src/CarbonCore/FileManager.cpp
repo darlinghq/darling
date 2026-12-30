@@ -25,6 +25,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <string>
 #include <cstring>
 #include <sys/stat.h>
+#include <sys/attr.h>
 #include <sys/types.h>
 #include <unistd.h>
 #include <algorithm>
@@ -1975,8 +1976,22 @@ OSErr FSGetVolumeInfo(FSVolumeRefNum volume, ItemCount volumeIndex, FSVolumeRefN
 				recorded.present = 0;
 		}
 
+		// What the volume itself records (getattrlist(2)); only disk image volumes answer
+		struct __attribute__((packed))
+		{
+			uint32_t length;
+			struct timespec created;
+			uint32_t files, folders;
+		} own;
+		struct attrlist request = {};
+		request.bitmapcount = ATTR_BIT_MAP_COUNT;
+		request.commonattr = ATTR_CMN_CRTIME;
+		request.volattr = ATTR_VOL_INFO | ATTR_VOL_FILECOUNT | ATTR_VOL_DIRCOUNT;
+		const bool recordsItself = (whichInfo & (kFSVolInfoCreateDate | kFSVolInfoFileCount | kFSVolInfoDirCount))
+			&& ::getattrlist(vol.mountPoint.c_str(), &request, &own, sizeof(own), 0) == 0;
+
 		if (whichInfo & kFSVolInfoCreateDate)
-			info->createDate = Darling::time_tToUTC(st.st_ctime);
+			info->createDate = Darling::time_tToUTC(recordsItself ? own.created.tv_sec : st.st_ctime);
 		if (whichInfo & kFSVolInfoModDate)
 			info->modifyDate = Darling::time_tToUTC(st.st_mtime);
 		if (whichInfo & kFSVolInfoBackupDate)
@@ -1993,9 +2008,9 @@ OSErr FSGetVolumeInfo(FSVolumeRefNum volume, ItemCount volumeIndex, FSVolumeRefN
 		if (whichInfo & kFSVolInfoCheckedDate)
 			memset(&info->checkedDate, 0, sizeof(info->checkedDate));
 		if (whichInfo & kFSVolInfoFileCount)
-			info->fileCount = (UInt32) (sf.f_files - sf.f_ffree);
+			info->fileCount = recordsItself ? own.files : (UInt32) (sf.f_files - sf.f_ffree);
 		if (whichInfo & kFSVolInfoDirCount)
-			info->folderCount = 0;
+			info->folderCount = recordsItself ? own.folders : 0;
 		uint64_t totalBytes = (UInt64) sf.f_blocks * sf.f_bsize, freeBytes = (UInt64) sf.f_bfree * sf.f_bsize;
 		uint32_t blockSize = (uint32_t) sf.f_bsize, totalBlocks = (uint32_t) sf.f_blocks, freeBlocks = (uint32_t) sf.f_bfree;
 
