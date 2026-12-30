@@ -26,6 +26,7 @@
 @property BOOL wantsNowMode;
 @property BOOL showsActivities;
 @property BOOL showsDetailsPane;
+@property BOOL showsStatusView;
 @property (readonly, copy) NSArray *currentFilters;
 @property (readonly, copy) NSError *loadError;
 - (instancetype)initWithStreamSource:(id)source capacity:(NSUInteger)capacity;
@@ -207,6 +208,53 @@ int main(void)
 			CHECK(small.defaultFont == nil, "defaultFont is per-instance");
 			controller.defaultFont = nil;
 			CHECK(controller.defaultFont == nil, "defaultFont accepts nil");
+		}
+#endif
+		SEL statusSel = @selector(showsStatusView);
+		SEL setStatusSel = @selector(setShowsStatusView:);
+		CHECK([controller respondsToSelector:statusSel], "CSKStreamViewController responds to showsStatusView");
+		CHECK([controller respondsToSelector:setStatusSel], "CSKStreamViewController responds to setShowsStatusView:");
+		CHECK(![NSObject instancesRespondToSelector:statusSel], "NSObject does not implement showsStatusView");
+		CHECK(![NSObject instancesRespondToSelector:setStatusSel], "NSObject does not implement setShowsStatusView:");
+		Method statusMethod = class_getInstanceMethod([CSKStreamViewController class], statusSel);
+		Method setStatusMethod = class_getInstanceMethod([CSKStreamViewController class], setStatusSel);
+		CHECK(statusMethod != NULL, "CSKStreamViewController implements -showsStatusView");
+		CHECK(setStatusMethod != NULL, "CSKStreamViewController implements -setShowsStatusView:");
+		if (statusMethod != NULL) {
+			Dl_info statusInfo = {0};
+			int statusImpOk = dladdr((const void *)method_getImplementation(statusMethod), &statusInfo) != 0;
+			CHECK(statusImpOk && statusInfo.dli_fname != NULL && strstr(statusInfo.dli_fname, "ConsoleKit.framework") != NULL,
+				"CSKStreamViewController -showsStatusView resides in ConsoleKit.framework");
+#ifdef DARLING
+			// Unmeasured on macOS: BOOL encoding and default/round-trip state.
+			char statusRet[16] = {0};
+			method_getReturnType(statusMethod, statusRet, sizeof(statusRet));
+			CHECK(strcmp(statusRet, @encode(BOOL)) == 0 && method_getNumberOfArguments(statusMethod) == 2,
+				"CSKStreamViewController -showsStatusView returns BOOL");
+#endif
+		}
+		if (setStatusMethod != NULL) {
+			Dl_info setStatusInfo = {0};
+			int setStatusImpOk = dladdr((const void *)method_getImplementation(setStatusMethod), &setStatusInfo) != 0;
+			CHECK(setStatusImpOk && setStatusInfo.dli_fname != NULL && strstr(setStatusInfo.dli_fname, "ConsoleKit.framework") != NULL,
+				"CSKStreamViewController -setShowsStatusView: resides in ConsoleKit.framework");
+#ifdef DARLING
+			char setStatusRet[16] = {0}, setStatusArg[16] = {0};
+			method_getReturnType(setStatusMethod, setStatusRet, sizeof(setStatusRet));
+			method_getArgumentType(setStatusMethod, 2, setStatusArg, sizeof(setStatusArg));
+			CHECK(strcmp(setStatusRet, @encode(void)) == 0 && method_getNumberOfArguments(setStatusMethod) == 3
+				&& strcmp(setStatusArg, @encode(BOOL)) == 0,
+				"CSKStreamViewController -setShowsStatusView: takes BOOL and returns void");
+#endif
+		}
+#ifdef DARLING
+		if ([controller respondsToSelector:statusSel] && [controller respondsToSelector:setStatusSel]) {
+			CHECK(!controller.showsStatusView, "showsStatusView defaults to NO");
+			controller.showsStatusView = YES;
+			CHECK(controller.showsStatusView, "showsStatusView round-trips YES");
+			CHECK(!small.showsStatusView, "showsStatusView is per-instance");
+			controller.showsStatusView = NO;
+			CHECK(!controller.showsStatusView, "showsStatusView round-trips NO");
 		}
 #endif
 

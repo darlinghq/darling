@@ -15,6 +15,9 @@
 @property BOOL wantsNowMode;
 @property BOOL showsActivities;
 @property BOOL showsDetailsPane;
+// GUESS: private display flag inferred from runtime lookup; default value and
+// rendering effect are unmeasured on macOS.
+@property BOOL showsStatusView;
 @property (readonly, copy) NSArray *currentFilters;
 @property (readonly, copy) NSArray<CSKMessage *> *messages;
 @property (readonly, copy) NSError *loadError;
