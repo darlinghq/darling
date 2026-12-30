@@ -111,7 +111,7 @@ typedef CF_ENUM(SInt32, MIDIObjectType) {
     kMIDIObjectType_ExternalDestination = 0x13
 };
 
-enum {
+enum : OSStatus {
     kMIDIInvalidClient = -10830,
     kMIDIInvalidPort = -10831,
     kMIDIWrongEndpointType = -10832,
@@ -150,30 +150,34 @@ typedef struct MIDIPacketList MIDIPacketList;
 #pragma pack(pop)
 
 #if defined(__arm__) || defined(__aarch64__)
-#define MIDIPacketNext(pkt) ((MIDIPacket *)(((uintptr_t)(&(pkt)->data[(pkt)->length]) + 3) & ~3))
+static inline MIDIPacket * _Nonnull MIDIPacketNext(const MIDIPacket * _Nonnull pkt)
+{
+    return (MIDIPacket *)(((uintptr_t)(&(pkt)->data[(pkt)->length]) + 3) & ~3);
+}
 #else
-#define MIDIPacketNext(pkt) ((MIDIPacket *)&(pkt)->data[(pkt)->length])
+static inline MIDIPacket * _Nonnull MIDIPacketNext(const MIDIPacket * _Nonnull pkt)
+{
+    return (MIDIPacket *)&(pkt)->data[(pkt)->length];
+}
 #endif
 
 /* Clients */
 
-typedef SInt32 MIDINotificationMessageID;
-
-typedef struct MIDINotification
-{
-    MIDINotificationMessageID messageID;
-    UInt32 messageSize;
-} MIDINotification;
-
-enum {
+typedef CF_ENUM(SInt32, MIDINotificationMessageID) {
     kMIDIMsgSetupChanged = 1,
     kMIDIMsgObjectAdded = 2,
     kMIDIMsgObjectRemoved = 3,
     kMIDIMsgPropertyChanged = 4,
     kMIDIMsgThruConnectionsChanged = 5,
     kMIDIMsgSerialPortOwnerChanged = 6,
-    kMIDIMsgIOError = 7
+    kMIDIMsgIOError = 7,
 };
+
+typedef struct MIDINotification
+{
+    MIDINotificationMessageID messageID;
+    UInt32 messageSize;
+} MIDINotification;
 
 typedef struct MIDIObjectAddRemoveNotification
 {
@@ -194,9 +198,9 @@ typedef struct MIDIObjectPropertyChangeNotification
     CFStringRef propertyName;
 } MIDIObjectPropertyChangeNotification;
 
-typedef void (*MIDINotifyProc)(const MIDINotification *message, void *refCon);
+typedef void (*MIDINotifyProc)(const MIDINotification * _Nonnull message, void * _Nullable refCon);
 #if __BLOCKS__
-typedef void (^MIDINotifyBlock)(const MIDINotification *message);
+typedef void (^MIDINotifyBlock)(const MIDINotification * _Nonnull message);
 #endif
 
 extern OSStatus MIDIClientCreate(CFStringRef name, MIDINotifyProc notifyProc, void *notifyRefCon,
@@ -222,9 +226,9 @@ extern ItemCount MIDIEntityGetNumberOfDestinations(MIDIEntityRef entity);
 
 /* Sending & receiving */
 
-typedef void (*MIDIReadProc)(const MIDIPacketList *pktlist, void *readProcRefCon, void *srcConnRefCon);
+typedef void (*MIDIReadProc)(const MIDIPacketList * _Nonnull pktlist, void * _Nullable readProcRefCon, void * _Nullable srcConnRefCon);
 #if __BLOCKS__
-typedef void (^MIDIReadBlock)(const MIDIPacketList *pktlist, void *srcConnRefCon);
+typedef void (^MIDIReadBlock)(const MIDIPacketList * _Nonnull pktlist, void * _Nullable srcConnRefCon);
 #endif
 
 extern OSStatus MIDIInputPortCreate(MIDIClientRef client, CFStringRef portName, MIDIReadProc readProc, void *refCon, MIDIPortRef *outPort);

@@ -1,10 +1,19 @@
 #ifndef _AUDIO_UNIT_PARAMETERS_H
 #define _AUDIO_UNIT_PARAMETERS_H
 
+
+#ifndef _DARLING_AT_ENUM_BASE
+#if defined(__cplusplus) || (defined(__OBJC__) && __has_feature(objc_fixed_enum))
+#define _DARLING_AT_ENUM_BASE(T) : T
+#else
+#define _DARLING_AT_ENUM_BASE(T)
+#endif
+#endif
+
 #include <CoreAudio/CoreAudioTypes.h>
 #include <AudioToolbox/AUComponent.h>
 
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
  kAUGroupParameterID_Volume = 7,
  kAUGroupParameterID_Sustain = 64,
  kAUGroupParameterID_Sostenuto = 66,
@@ -30,7 +39,7 @@ enum {
  kAUGroupParameterID_KeyPressure_FirstKey = 256,
  kAUGroupParameterID_KeyPressure_LastKey = 383
 };
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
 
  kPannerParam_Gain = 0,
 
@@ -53,7 +62,7 @@ enum {
 
 
 
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
 
     kSpatialMixerParam_Azimuth = 0,
 
@@ -96,7 +105,7 @@ enum {
 };
 
 
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
 
  kReverbParam_FilterFrequency = 14,
 
@@ -115,7 +124,7 @@ enum {
 
 
 
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
 
     k3DMixerParam_Azimuth = 0,
 
@@ -170,7 +179,7 @@ enum {
 
 
 
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
 
  kMultiChannelMixerParam_Volume = 0,
 
@@ -190,7 +199,7 @@ enum {
 
 
 
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
  kMatrixMixerParam_Volume = 0,
  kMatrixMixerParam_Enable = 1,
 
@@ -211,20 +220,20 @@ enum {
 
 
 
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
 
  kHALOutputParam_Volume = 14
 };
 
 
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
  kTimePitchParam_Rate = 0,
  kTimePitchParam_Pitch = 1,
  kTimePitchParam_EffectBlend = 2
 };
 
 
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
 
 
  kNewTimePitchParam_Rate = 0,
@@ -248,7 +257,7 @@ enum {
 };
 
 
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
 
  kAUSamplerParam_Gain = 900,
 
@@ -268,7 +277,7 @@ enum {
 
 
 
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
 
  kBandpassParam_CenterFrequency = 0,
 
@@ -277,7 +286,7 @@ enum {
 };
 
 
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
 
  kHipassParam_CutoffFrequency = 0,
 
@@ -286,7 +295,7 @@ enum {
 };
 
 
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
 
  kLowPassParam_CutoffFrequency = 0,
 
@@ -295,7 +304,7 @@ enum {
 };
 
 
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
 
  kHighShelfParam_CutOffFrequency = 0,
 
@@ -304,7 +313,7 @@ enum {
 };
 
 
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
 
  kAULowShelfParam_CutoffFrequency = 0,
 
@@ -313,7 +322,7 @@ enum {
 };
 
 
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
 
     kParametricEQParam_CenterFreq = 0,
 
@@ -325,7 +334,7 @@ enum {
 };
 
 
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
 
  kLimiterParam_AttackTime = 0,
 
@@ -342,7 +351,7 @@ enum {
 
 
 
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
 
  kDynamicsProcessorParam_Threshold = 0,
 
@@ -372,7 +381,7 @@ enum {
 
 
 
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
 
  kVarispeedParam_PlaybackRate = 0,
 
@@ -381,7 +390,7 @@ enum {
 
 
 
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
 
  kDistortionParam_Delay = 0,
 
@@ -422,7 +431,7 @@ enum {
 };
 
 
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
 
  kDelayParam_WetDryMix = 0,
 
@@ -435,7 +444,7 @@ enum {
 
  kDelayParam_LopassCutoff = 3
 };
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
 
  kAUNBandEQParam_GlobalGain = 0,
 
@@ -454,7 +463,7 @@ enum {
 
  kAUNBandEQParam_Bandwidth = 5000
 };
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
  kAUNBandEQFilterType_Parametric = 0,
  kAUNBandEQFilterType_2ndOrderButterworthLowPass = 1,
  kAUNBandEQFilterType_2ndOrderButterworthHighPass = 2,
@@ -472,7 +481,7 @@ enum {
 
 
 
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
 
  kRoundTripAACParam_Format = 0,
 
@@ -492,13 +501,13 @@ enum {
 
 
 
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
 
  kGraphicEQParam_NumberOfBands = 10000
 };
 
 
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
 
  kReverbParam_DryWetMix = 0,
 
@@ -543,7 +552,7 @@ enum {
 };
 
 
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
 
  kMultibandCompressorParam_Pregain = 0,
 
@@ -613,7 +622,7 @@ enum {
 };
 
 
-enum
+enum _DARLING_AT_ENUM_BASE(UInt32)
 {
 
  kMultibandFilter_LowFilterType = 0,
@@ -652,7 +661,7 @@ enum
 };
 
 
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
 
  kRogerBeepParam_InGateThreshold = 0,
 
@@ -672,7 +681,7 @@ enum {
 
 
 
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
 
  kStereoMixerParam_Volume = 0,
 
@@ -692,14 +701,14 @@ enum {
 };
 
 
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
 
  kAUNetReceiveParam_Status = 0,
  kAUNetReceiveParam_NumParameters = 1
 };
 
 
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
 
  kAUNetSendParam_Status = 0,
  kAUNetSendParam_NumParameters = 1
@@ -707,7 +716,7 @@ enum {
 
 
 
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
  kAUNetStatus_NotConnected = 0,
  kAUNetStatus_Connected = 1,
  kAUNetStatus_Overflow = 2,
@@ -718,7 +727,7 @@ enum {
 
 
 
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
 
  kMusicDeviceParam_Tuning = 0,
 
@@ -728,7 +737,7 @@ enum {
 
  kMusicDeviceParam_ReverbVolume = 2
 };
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
  kRandomParam_BoundA = 0,
  kRandomParam_BoundB = 1,
  kRandomParam_Curve = 2
@@ -739,7 +748,7 @@ enum {
 
 
 
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
 
  kReverb2Param_DryWetMix = 0,
 

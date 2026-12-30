@@ -1,6 +1,15 @@
 #ifndef _EXTENDED_AUDIO_FILE_H
 #define _EXTENDED_AUDIO_FILE_H
 
+
+#ifndef _DARLING_AT_ENUM_BASE
+#if defined(__cplusplus) || (defined(__OBJC__) && __has_feature(objc_fixed_enum))
+#define _DARLING_AT_ENUM_BASE(T) : T
+#else
+#define _DARLING_AT_ENUM_BASE(T)
+#endif
+#endif
+
 #include <CoreFoundation/CoreFoundation.h>
 #include <AudioToolbox/AudioFile.h>
 
@@ -15,7 +24,7 @@ typedef struct OpaqueExtAudioFile * ExtAudioFileRef;
 
 
 typedef UInt32 ExtAudioFilePropertyID;
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
  kExtAudioFileProperty_FileDataFormat = 'ffmt',
  kExtAudioFileProperty_FileChannelLayout = 'fclo',
  kExtAudioFileProperty_ClientDataFormat = 'cfmt',
@@ -36,7 +45,7 @@ enum {
  kExtAudioFileProperty_PacketTable = 'xpti'
 };
 
-enum {
+enum _DARLING_AT_ENUM_BASE(OSStatus) {
  kExtAudioFileError_InvalidProperty = -66561,
  kExtAudioFileError_InvalidPropertySize = -66562,
  kExtAudioFileError_NonPCMClientFormat = -66563,

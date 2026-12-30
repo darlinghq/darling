@@ -1,12 +1,21 @@
 #ifndef COREAUDIOTYPES_H
 #define COREAUDIOTYPES_H
+
+#ifndef _DARLING_AT_ENUM_BASE
+#if defined(__cplusplus) || (defined(__OBJC__) && __has_feature(objc_fixed_enum))
+#define _DARLING_AT_ENUM_BASE(T) : T
+#else
+#define _DARLING_AT_ENUM_BASE(T)
+#endif
+#endif
+
 #include <TargetConditionals.h>
 #include <MacTypes.h>
 #include <CoreFoundation/CFAvailability.h>
 
 #define COREAUDIOTYPES_VERSION 1052
 
-enum
+enum _DARLING_AT_ENUM_BASE(OSStatus)
 {
     kAudio_UnimplementedError = -4,
     kAudio_FileNotFoundError = -43,
@@ -79,7 +88,7 @@ typedef struct AudioStreamRangedDescription AudioStreamRangedDescription;
 
 
 static const Float64 kAudioStreamAnyRate = 0.0;
-enum
+enum _DARLING_AT_ENUM_BASE(UInt32)
 {
     kAudioFormatLinearPCM = 'lpcm',
     kAudioFormatAC3 = 'ac-3',
@@ -121,7 +130,7 @@ enum
     kAudioFormatFLAC = 'flac',
     kAudioFormatOpus = 'opus'
 };
-enum
+enum _DARLING_AT_ENUM_BASE(UInt32)
 {
     kAudioFormatFlagIsFloat = (1U << 0),
     kAudioFormatFlagIsBigEndian = (1U << 1),
@@ -148,7 +157,7 @@ enum
     kAppleLosslessFormatFlag_24BitSourceData = 3,
     kAppleLosslessFormatFlag_32BitSourceData = 4
 };
-enum
+enum _DARLING_AT_ENUM_BASE(UInt32)
 {
 
 
@@ -175,7 +184,7 @@ struct AudioStreamPacketDescription
     UInt32 mDataByteSize;
 };
 typedef struct AudioStreamPacketDescription AudioStreamPacketDescription;
-typedef UInt32 SMPTETimeType; enum
+typedef UInt32 SMPTETimeType; enum _DARLING_AT_ENUM_BASE(UInt32)
 {
     kSMPTETimeType24 = 0,
     kSMPTETimeType25 = 1,
@@ -190,7 +199,7 @@ typedef UInt32 SMPTETimeType; enum
     kSMPTETimeType50 = 10,
     kSMPTETimeType2398 = 11
 };
-typedef UInt32 SMPTETimeFlags; enum
+typedef UInt32 SMPTETimeFlags; enum _DARLING_AT_ENUM_BASE(UInt32)
 {
     kSMPTETimeUnknown = 0,
     kSMPTETimeValid = (1U << 0),
@@ -209,7 +218,7 @@ struct SMPTETime
     SInt16 mFrames;
 };
 typedef struct SMPTETime SMPTETime;
-typedef UInt32 AudioTimeStampFlags; enum
+typedef UInt32 AudioTimeStampFlags; enum _DARLING_AT_ENUM_BASE(UInt32)
 {
     kAudioTimeStampNothingValid = 0,
     kAudioTimeStampSampleTimeValid = (1U << 0),
@@ -243,7 +252,7 @@ typedef UInt32 AudioChannelLabel;
 
 
 typedef UInt32 AudioChannelLayoutTag;
-enum
+enum _DARLING_AT_ENUM_BASE(UInt32)
 {
     kAudioChannelLabel_Unknown = 0xFFFFFFFF,
     kAudioChannelLabel_Unused = 0,
@@ -383,7 +392,7 @@ typedef CF_OPTIONS(UInt32, AudioChannelFlags)
     kAudioChannelFlags_SphericalCoordinates = (1U<<1),
     kAudioChannelFlags_Meters = (1U<<2)
 };
-typedef UInt32 AudioChannelCoordinateIndex; enum
+typedef UInt32 AudioChannelCoordinateIndex; enum _DARLING_AT_ENUM_BASE(UInt32)
 {
     kAudioChannelCoordinates_LeftRight = 0,
     kAudioChannelCoordinates_BackFront = 1,
@@ -398,7 +407,7 @@ typedef UInt32 AudioChannelCoordinateIndex; enum
 
 
 
-enum
+enum _DARLING_AT_ENUM_BASE(UInt32)
 {
     kAudioChannelLayoutTag_UseChannelDescriptions = (0U<<16) | 0,
     kAudioChannelLayoutTag_UseChannelBitmap = (1U<<16) | 0,
@@ -585,7 +594,7 @@ struct AudioChannelLayout
 };
 typedef struct AudioChannelLayout AudioChannelLayout;
     static __inline__ __attribute__((always_inline)) UInt32 AudioChannelLayoutTag_GetNumberOfChannels(AudioChannelLayoutTag inLayoutTag) { return (UInt32)(inLayoutTag & 0x0000FFFF); }
-typedef long MPEG4ObjectID; enum
+typedef long MPEG4ObjectID; enum _DARLING_AT_ENUM_BASE(UInt32)
 {
     kMPEG4Object_AAC_Main = 1,
     kMPEG4Object_AAC_LC = 2,

@@ -25,7 +25,7 @@
 typedef NS_ENUM(NSUInteger, AVAudioSessionPortOverride) {
     AVAudioSessionPortOverrideNone = 0,
     AVAudioSessionPortOverrideSpeaker = 'spkr',
-};
+} NS_SWIFT_NAME(AVAudioSession.PortOverride);
 
 typedef NS_ENUM(NSUInteger, AVAudioSessionRouteChangeReason) {
     AVAudioSessionRouteChangeReasonUnknown = 0,
@@ -36,7 +36,7 @@ typedef NS_ENUM(NSUInteger, AVAudioSessionRouteChangeReason) {
     AVAudioSessionRouteChangeReasonWakeFromSleep = 6,
     AVAudioSessionRouteChangeReasonNoSuitableRouteForCategory = 7,
     AVAudioSessionRouteChangeReasonRouteConfigurationChange = 8,
-};
+} NS_SWIFT_NAME(AVAudioSession.RouteChangeReason);
 
 typedef NS_OPTIONS(NSUInteger, AVAudioSessionCategoryOptions) {
     AVAudioSessionCategoryOptionMixWithOthers = 0x1,
@@ -47,27 +47,27 @@ typedef NS_OPTIONS(NSUInteger, AVAudioSessionCategoryOptions) {
     AVAudioSessionCategoryOptionAllowBluetoothA2DP = 0x20,
     AVAudioSessionCategoryOptionAllowAirPlay = 0x40,
     AVAudioSessionCategoryOptionOverrideMutedMicrophoneInterruption = 0x80,
-};
+} NS_SWIFT_NAME(AVAudioSession.CategoryOptions);
 
 typedef NS_ENUM(NSUInteger, AVAudioSessionInterruptionType) {
     AVAudioSessionInterruptionTypeBegan = 1,
     AVAudioSessionInterruptionTypeEnded = 0,
-};
+} NS_SWIFT_NAME(AVAudioSession.InterruptionType);
 
 typedef NS_OPTIONS(NSUInteger, AVAudioSessionInterruptionOptions) {
     AVAudioSessionInterruptionOptionShouldResume = 1,
-};
+} NS_SWIFT_NAME(AVAudioSession.InterruptionOptions);
 
 typedef NS_ENUM(NSUInteger, AVAudioSessionInterruptionReason) {
     AVAudioSessionInterruptionReasonDefault = 0,
     AVAudioSessionInterruptionReasonAppWasSuspended = 1,
     AVAudioSessionInterruptionReasonBuiltInMicMuted = 2,
     AVAudioSessionInterruptionReasonRouteDisconnected = 4,
-};
+} NS_SWIFT_NAME(AVAudioSession.InterruptionReason);
 
 typedef NS_OPTIONS(NSUInteger, AVAudioSessionSetActiveOptions) {
     AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation = 1,
-};
+} NS_SWIFT_NAME(AVAudioSession.SetActiveOptions);
 
 typedef NS_ENUM(NSUInteger, AVAudioSessionSilenceSecondaryAudioHintType) {
     AVAudioSessionSilenceSecondaryAudioHintTypeBegin = 1,

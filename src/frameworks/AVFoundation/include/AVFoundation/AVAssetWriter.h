@@ -39,8 +39,8 @@ typedef NS_ENUM(NSInteger, AVAssetWriterStatus) {
 	id _internal;
 }
 
-+ (instancetype)assetWriterWithURL:(NSURL *)outputURL fileType:(AVFileType)outputFileType error:(NSError **)outError;
-- (instancetype)initWithURL:(NSURL *)outputURL fileType:(AVFileType)outputFileType error:(NSError **)outError;
++ (nullable instancetype)assetWriterWithURL:(NSURL *)outputURL fileType:(AVFileType)outputFileType error:(NSError **)outError;
+- (nullable instancetype)initWithURL:(NSURL *)outputURL fileType:(AVFileType)outputFileType error:(NSError **)outError NS_SWIFT_NAME(init(outputURL:fileType:));
 
 @property (nonatomic, readonly) NSURL *outputURL;
 @property (nonatomic, readonly) AVFileType outputFileType;
@@ -52,7 +52,7 @@ typedef NS_ENUM(NSInteger, AVAssetWriterStatus) {
 @property (nonatomic) CMTime movieFragmentInterval;
 
 - (BOOL)canAddInput:(AVAssetWriterInput *)input;
-- (void)addInput:(AVAssetWriterInput *)input;
+- (void)addInput:(AVAssetWriterInput *)input NS_SWIFT_NAME(add(_:));
 - (BOOL)startWriting;
 - (void)startSessionAtSourceTime:(CMTime)startTime;
 - (void)endSessionAtSourceTime:(CMTime)endTime;

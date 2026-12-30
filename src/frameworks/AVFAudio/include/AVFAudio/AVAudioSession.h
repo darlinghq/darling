@@ -24,37 +24,37 @@
 #define NS_TYPED_ENUM
 #endif
 
-typedef NSString * AVAudioSessionCategory NS_TYPED_ENUM;
-typedef NSString * AVAudioSessionMode NS_TYPED_ENUM;
-typedef NSString * AVAudioSessionPort NS_TYPED_ENUM;
+typedef NSString * AVAudioSessionCategory NS_TYPED_ENUM NS_SWIFT_NAME(AVAudioSession.Category);
+typedef NSString * AVAudioSessionMode NS_TYPED_ENUM NS_SWIFT_NAME(AVAudioSession.Mode);
+typedef NSString * AVAudioSessionPort NS_TYPED_ENUM NS_SWIFT_NAME(AVAudioSession.Port);
 
 /* Categories */
-extern NSString *const AVAudioSessionCategoryAmbient;
-extern NSString *const AVAudioSessionCategorySoloAmbient;
-extern NSString *const AVAudioSessionCategoryPlayback;
-extern NSString *const AVAudioSessionCategoryRecord;
-extern NSString *const AVAudioSessionCategoryPlayAndRecord;
-extern NSString *const AVAudioSessionCategoryMultiRoute;
+extern AVAudioSessionCategory const AVAudioSessionCategoryAmbient;
+extern AVAudioSessionCategory const AVAudioSessionCategorySoloAmbient;
+extern AVAudioSessionCategory const AVAudioSessionCategoryPlayback;
+extern AVAudioSessionCategory const AVAudioSessionCategoryRecord;
+extern AVAudioSessionCategory const AVAudioSessionCategoryPlayAndRecord;
+extern AVAudioSessionCategory const AVAudioSessionCategoryMultiRoute;
 
 /* Modes */
-extern NSString *const AVAudioSessionModeDefault;
-extern NSString *const AVAudioSessionModeVoiceChat;
-extern NSString *const AVAudioSessionModeGameChat;
-extern NSString *const AVAudioSessionModeVideoRecording;
-extern NSString *const AVAudioSessionModeMeasurement;
-extern NSString *const AVAudioSessionModeMoviePlayback;
-extern NSString *const AVAudioSessionModeVideoChat;
-extern NSString *const AVAudioSessionModeSpokenAudio;
-extern NSString *const AVAudioSessionModeSpatialCapture;
-extern NSString *const AVAudioSessionModeVoicePrompt;
+extern AVAudioSessionMode const AVAudioSessionModeDefault;
+extern AVAudioSessionMode const AVAudioSessionModeVoiceChat;
+extern AVAudioSessionMode const AVAudioSessionModeGameChat;
+extern AVAudioSessionMode const AVAudioSessionModeVideoRecording;
+extern AVAudioSessionMode const AVAudioSessionModeMeasurement;
+extern AVAudioSessionMode const AVAudioSessionModeMoviePlayback;
+extern AVAudioSessionMode const AVAudioSessionModeVideoChat;
+extern AVAudioSessionMode const AVAudioSessionModeSpokenAudio;
+extern AVAudioSessionMode const AVAudioSessionModeSpatialCapture;
+extern AVAudioSessionMode const AVAudioSessionModeVoicePrompt;
 
 /* Notifications */
-extern NSString *const AVAudioSessionInterruptionNotification;
-extern NSString *const AVAudioSessionRouteChangeNotification;
-extern NSString *const AVAudioSessionMediaServicesWereLostNotification;
-extern NSString *const AVAudioSessionMediaServicesWereResetNotification;
-extern NSString *const AVAudioSessionSilenceSecondaryAudioHintNotification;
-extern NSString *const AVAudioSessionSpatialPlaybackCapabilitiesChangedNotification;
+extern NSNotificationName const AVAudioSessionInterruptionNotification NS_SWIFT_NAME(AVAudioSession.interruptionNotification);
+extern NSNotificationName const AVAudioSessionRouteChangeNotification NS_SWIFT_NAME(AVAudioSession.routeChangeNotification);
+extern NSNotificationName const AVAudioSessionMediaServicesWereLostNotification NS_SWIFT_NAME(AVAudioSession.mediaServicesWereLostNotification);
+extern NSNotificationName const AVAudioSessionMediaServicesWereResetNotification NS_SWIFT_NAME(AVAudioSession.mediaServicesWereResetNotification);
+extern NSNotificationName const AVAudioSessionSilenceSecondaryAudioHintNotification NS_SWIFT_NAME(AVAudioSession.silenceSecondaryAudioHintNotification);
+extern NSNotificationName const AVAudioSessionSpatialPlaybackCapabilitiesChangedNotification NS_SWIFT_NAME(AVAudioSession.spatialPlaybackCapabilitiesChangedNotification);
 
 /* Notification userInfo Keys */
 extern NSString *const AVAudioSessionInterruptionTypeKey;
@@ -66,26 +66,26 @@ extern NSString *const AVAudioSessionSilenceSecondaryAudioHintTypeKey;
 extern NSString *const AVAudioSessionSpatialAudioEnabledKey;
 
 /* Port types */
-extern NSString *const AVAudioSessionPortBuiltInMic;
-extern NSString *const AVAudioSessionPortBuiltInSpeaker;
-extern NSString *const AVAudioSessionPortBuiltInReceiver;
-extern NSString *const AVAudioSessionPortHeadphones;
-extern NSString *const AVAudioSessionPortBluetoothHFP;
-extern NSString *const AVAudioSessionPortBluetoothA2DP;
-extern NSString *const AVAudioSessionPortBluetoothLE;
-extern NSString *const AVAudioSessionPortCarAudio;
-extern NSString *const AVAudioSessionPortAirPlay;
-extern NSString *const AVAudioSessionPortLineIn;
-extern NSString *const AVAudioSessionPortLineOut;
-extern NSString *const AVAudioSessionPortHDMI;
-extern NSString *const AVAudioSessionPortDisplayPort;
-extern NSString *const AVAudioSessionPortHeadsetMic;
-extern NSString *const AVAudioSessionPortUSBAudio;
-extern NSString *const AVAudioSessionPortPCI;
-extern NSString *const AVAudioSessionPortFireWire;
-extern NSString *const AVAudioSessionPortVirtual;
-extern NSString *const AVAudioSessionPortAVB;
-extern NSString *const AVAudioSessionPortThunderbolt;
+extern AVAudioSessionPort const AVAudioSessionPortBuiltInMic;
+extern AVAudioSessionPort const AVAudioSessionPortBuiltInSpeaker;
+extern AVAudioSessionPort const AVAudioSessionPortBuiltInReceiver;
+extern AVAudioSessionPort const AVAudioSessionPortHeadphones;
+extern AVAudioSessionPort const AVAudioSessionPortBluetoothHFP;
+extern AVAudioSessionPort const AVAudioSessionPortBluetoothA2DP;
+extern AVAudioSessionPort const AVAudioSessionPortBluetoothLE;
+extern AVAudioSessionPort const AVAudioSessionPortCarAudio;
+extern AVAudioSessionPort const AVAudioSessionPortAirPlay;
+extern AVAudioSessionPort const AVAudioSessionPortLineIn;
+extern AVAudioSessionPort const AVAudioSessionPortLineOut;
+extern AVAudioSessionPort const AVAudioSessionPortHDMI;
+extern AVAudioSessionPort const AVAudioSessionPortDisplayPort;
+extern AVAudioSessionPort const AVAudioSessionPortHeadsetMic;
+extern AVAudioSessionPort const AVAudioSessionPortUSBAudio;
+extern AVAudioSessionPort const AVAudioSessionPortPCI;
+extern AVAudioSessionPort const AVAudioSessionPortFireWire;
+extern AVAudioSessionPort const AVAudioSessionPortVirtual;
+extern AVAudioSessionPort const AVAudioSessionPortAVB;
+extern AVAudioSessionPort const AVAudioSessionPortThunderbolt;
 
 /* Orientations */
 extern NSString *const AVAudioSessionOrientationBack;
@@ -99,7 +99,16 @@ extern NSString *const AVAudioSessionPolarPatternCardioid;
 extern NSString *const AVAudioSessionPolarPatternOmnidirectional;
 extern NSString *const AVAudioSessionPolarPatternSubcardioid;
 
-@class AVAudioSessionDataSourceDescription;
+@interface AVAudioSessionDataSourceDescription : NSObject
+@property (readonly) NSNumber *dataSourceID;
+@property (readonly) NSString *dataSourceName;
+@property (readonly, nullable) NSString *location;
+@property (readonly, nullable) NSString *orientation;
+@property (readonly, nullable) NSArray<NSString *> *supportedPolarPatterns;
+@property (readonly, nullable) NSString *selectedPolarPattern;
+@property (readonly, nullable) NSString *preferredPolarPattern;
+- (BOOL)setPreferredPolarPattern:(nullable NSString *)pattern error:(NSError **)outError;
+@end
 
 // An audio input or output of a route.
 @interface AVAudioSessionPortDescription : NSObject {
@@ -108,7 +117,7 @@ extern NSString *const AVAudioSessionPolarPatternSubcardioid;
     NSString *_portName;
     NSString *_UID;
 }
-@property (readonly) NSString *portType;
+@property (readonly) AVAudioSessionPort portType;
 @property (readonly) NSString *portName;
 @property (readonly) NSString *UID;
 @property (readonly) BOOL hasHardwareVoiceCallProcessing;
@@ -121,6 +130,7 @@ extern NSString *const AVAudioSessionPolarPatternSubcardioid;
 @end
 
 // The inputs and outputs audio currently goes through.
+NS_ASSUME_NONNULL_BEGIN
 @interface AVAudioSessionRouteDescription : NSObject {
 @private
     NSArray *_inputs;
@@ -139,18 +149,18 @@ extern NSString *const AVAudioSessionPolarPatternSubcardioid;
 - (BOOL)setActive:(BOOL)active error:(NSError **)outError;
 - (BOOL)setActive:(BOOL)active withOptions:(AVAudioSessionSetActiveOptions)options error:(NSError **)outError;
 
-- (BOOL)setCategory:(NSString *)category error:(NSError **)outError;
-- (BOOL)setCategory:(NSString *)category withOptions:(AVAudioSessionCategoryOptions)options error:(NSError **)outError;
-- (BOOL)setCategory:(NSString *)category mode:(NSString *)mode options:(AVAudioSessionCategoryOptions)options error:(NSError **)outError;
-- (BOOL)setCategory:(NSString *)category mode:(NSString *)mode routeSharingPolicy:(AVAudioSessionRouteSharingPolicy)policy options:(AVAudioSessionCategoryOptions)options error:(NSError **)outError;
-- (NSString *)category;
+- (BOOL)setCategory:(AVAudioSessionCategory)category error:(NSError **)outError;
+- (BOOL)setCategory:(AVAudioSessionCategory)category withOptions:(AVAudioSessionCategoryOptions)options error:(NSError **)outError;
+- (BOOL)setCategory:(AVAudioSessionCategory)category mode:(AVAudioSessionMode)mode options:(AVAudioSessionCategoryOptions)options error:(NSError **)outError;
+- (BOOL)setCategory:(AVAudioSessionCategory)category mode:(AVAudioSessionMode)mode routeSharingPolicy:(AVAudioSessionRouteSharingPolicy)policy options:(AVAudioSessionCategoryOptions)options error:(NSError **)outError;
+@property (readonly) AVAudioSessionCategory category;
 @property (readonly) AVAudioSessionCategoryOptions categoryOptions;
 @property (readonly) AVAudioSessionRouteSharingPolicy routeSharingPolicy;
 
-- (BOOL)setMode:(NSString *)mode error:(NSError **)outError;
-- (NSString *)mode;
+- (BOOL)setMode:(AVAudioSessionMode)mode error:(NSError **)outError;
+@property (readonly) AVAudioSessionMode mode;
 
-- (double)sampleRate;
+@property (readonly) double sampleRate;
 - (BOOL)setPreferredSampleRate:(double)sampleRate error:(NSError **)outError;
 @property (readonly) double preferredSampleRate;
 @property (readonly) NSTimeInterval inputLatency;
@@ -158,8 +168,11 @@ extern NSString *const AVAudioSessionPolarPatternSubcardioid;
 @property (readonly) NSTimeInterval IOBufferDuration;
 - (BOOL)setPreferredIOBufferDuration:(NSTimeInterval)duration error:(NSError **)outError;
 @property (readonly) NSTimeInterval preferredIOBufferDuration;
-- (NSInteger)inputNumberOfChannels;
-- (NSInteger)outputNumberOfChannels;
+@property (readonly) NSInteger inputNumberOfChannels;
+@property (readonly) NSInteger outputNumberOfChannels;
+- (BOOL)overrideOutputAudioPort:(AVAudioSessionPortOverride)portOverride error:(NSError **)outError;
+- (BOOL)setAllowHapticsAndSystemSoundsDuringRecording:(BOOL)inValue error:(NSError **)outError;
+@property (readonly) BOOL allowHapticsAndSystemSoundsDuringRecording;
 
 - (BOOL)setPreferredInputNumberOfChannels:(NSInteger)count error:(NSError **)outError;
 @property (readonly) NSInteger preferredInputNumberOfChannels;
@@ -174,7 +187,15 @@ extern NSString *const AVAudioSessionPolarPatternSubcardioid;
 
 @interface AVAudioSession (AVAudioSessionRoute)
 @property (readonly) AVAudioSessionRouteDescription *currentRoute;
-@property (readonly) NSArray<AVAudioSessionPortDescription *> *availableInputs;
-@property (readonly) AVAudioSessionPortDescription *preferredInput;
-- (BOOL)setPreferredInput:(AVAudioSessionPortDescription *)inPort error:(NSError **)outError;
+@property (readonly, nullable) NSArray<AVAudioSessionPortDescription *> *availableInputs;
+@property (readonly, nullable) AVAudioSessionPortDescription *preferredInput;
+- (BOOL)setPreferredInput:(nullable AVAudioSessionPortDescription *)inPort error:(NSError **)outError;
+@property (readonly, nullable) NSArray<AVAudioSessionDataSourceDescription *> *inputDataSources;
+@property (readonly, nullable) AVAudioSessionDataSourceDescription *inputDataSource;
+- (BOOL)setInputDataSource:(nullable AVAudioSessionDataSourceDescription *)dataSource error:(NSError **)outError;
+@property (readonly, nullable) NSArray<AVAudioSessionDataSourceDescription *> *outputDataSources;
+@property (readonly, nullable) AVAudioSessionDataSourceDescription *outputDataSource;
+- (BOOL)setOutputDataSource:(nullable AVAudioSessionDataSourceDescription *)dataSource error:(NSError **)outError;
 @end
+
+NS_ASSUME_NONNULL_END

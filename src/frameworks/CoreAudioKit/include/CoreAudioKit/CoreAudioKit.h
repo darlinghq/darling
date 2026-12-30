@@ -21,8 +21,43 @@
 #ifndef _CoreAudioKit_H_
 #define _CoreAudioKit_H_
 
-#import <AppKit/AppKit.h>
 #import <Foundation/Foundation.h>
+#import <TargetConditionals.h>
+
+#if TARGET_OS_IPHONE
+#import <UIKit/UIKit.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+@interface CABTMIDICentralViewController : UITableViewController
+@end
+
+@interface CABTMIDILocalPeripheralViewController : UIViewController
+@end
+
+@interface CAInterAppAudioTransportView : UIView
+@property (nonatomic, getter=isEnabled) BOOL enabled;
+@property (nonatomic, readonly, getter=isPlaying) BOOL playing;
+@property (nonatomic, readonly, getter=isRecording) BOOL recording;
+@property (nonatomic, readonly, getter=isConnected) BOOL connected;
+@property (nonatomic, strong) UIColor *labelColor;
+@property (nonatomic, strong) UIColor *currentTimeLabelFont;
+@property (nonatomic, strong) UIColor *rewindButtonColor;
+@property (nonatomic, strong) UIColor *playButtonColor;
+@property (nonatomic, strong) UIColor *pauseButtonColor;
+@property (nonatomic, strong) UIColor *recordButtonColor;
+- (void)setOutputAudioUnit:(void *)au;
+@end
+
+@interface CAInterAppAudioSwitcherView : UIView
+@property (nonatomic, getter=isShowingAppNames) BOOL showingAppNames;
+- (void)setOutputAudioUnit:(void *)au;
+- (CGFloat)contentWidth;
+@end
+
+NS_ASSUME_NONNULL_END
+#else
+#import <AppKit/AppKit.h>
 
 #import <CoreAudioKit/AUAudioUnitHostViewProtocol.h>
 #import <CoreAudioKit/AUAudioUnitRemoteViewProtocol.h>
@@ -58,6 +93,7 @@
 #import <CoreAudioKit/AUGenericView.h>
 #import <CoreAudioKit/AUParameterClump.h>
 #import <CoreAudioKit/CAUIActionCell.h>
+#endif /* !TARGET_OS_IPHONE */
 #import <CoreAudioKit/TransportInfo.h>
 #import <CoreAudioKit/AMSNetworkBoxGroup.h>
 #import <CoreAudioKit/AMSNetworkDeviceOutlineView.h>

@@ -1,6 +1,15 @@
 #ifndef AUDIOFILE_H
 #define AUDIOFILE_H
 
+
+#ifndef _DARLING_AT_ENUM_BASE
+#if defined(__cplusplus) || (defined(__OBJC__) && __has_feature(objc_fixed_enum))
+#define _DARLING_AT_ENUM_BASE(T) : T
+#else
+#define _DARLING_AT_ENUM_BASE(T)
+#endif
+#endif
+
 #include <CoreServices/MacTypes.h>
 #include <CoreFoundation/CFURL.h>
 #include <CoreAudio/AudioHardware.h>
@@ -10,7 +19,7 @@ extern "C" {
 #endif
 
 typedef UInt32 AudioFileTypeID;
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
         kAudioFileAIFFType = 'AIFF',
         kAudioFileAIFCType = 'AIFC',
         kAudioFileWAVEType = 'WAVE',
@@ -31,7 +40,7 @@ enum {
   kAudioFileAMRType = 'amrf',
   kAudioFileFLACType = 'flac'
 };
-enum {
+enum _DARLING_AT_ENUM_BASE(OSStatus) {
         kAudioFileUnspecifiedError = 'wht?',
         kAudioFileUnsupportedFileTypeError = 'typ?',
         kAudioFileUnsupportedDataFormatError = 'fmt?',
@@ -51,12 +60,12 @@ enum {
   kAudioFilePositionError = -40,
   kAudioFileFileNotFoundError = -43
 };
-typedef UInt32 AudioFileFlags; enum {
+typedef CF_OPTIONS(UInt32, AudioFileFlags) {
  kAudioFileFlags_EraseFile = 1,
  kAudioFileFlags_DontPageAlignAudioData = 2
 };
 
-typedef SInt8 AudioFilePermissions; enum {
+typedef SInt8 AudioFilePermissions; enum _DARLING_AT_ENUM_BASE(UInt32) {
  kAudioFileReadPermission = 0x01,
  kAudioFileWritePermission = 0x02,
  kAudioFileReadWritePermission = 0x03
@@ -67,7 +76,7 @@ typedef struct OpaqueAudioFileID *AudioFileID;
 
 
 typedef UInt32 AudioFilePropertyID;
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
  kAudioFileLoopDirection_NoLooping = 0,
  kAudioFileLoopDirection_Forward = 1,
  kAudioFileLoopDirection_ForwardAndBackward = 2,
@@ -89,7 +98,7 @@ typedef struct AudioFile_SMPTE_Time AudioFile_SMPTE_Time;
 
 
 
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
  kAudioFileMarkerType_Generic = 0,
 };
 struct AudioFileMarker
@@ -120,7 +129,7 @@ static __inline__ __attribute__((always_inline)) size_t NumAudioFileMarkersToNum
 {
  return (__builtin_offsetof(AudioFileMarkerList, mMarkers) + (inNumMarkers) * sizeof(AudioFileMarker));
 }
-typedef UInt32 AudioFileRegionFlags; enum {
+typedef UInt32 AudioFileRegionFlags; enum _DARLING_AT_ENUM_BASE(UInt32) {
  kAudioFileRegionFlag_LoopEnable = 1,
  kAudioFileRegionFlag_PlayForward = 2,
  kAudioFileRegionFlag_PlayBackward = 4
@@ -152,7 +161,7 @@ struct AudioFramePacketTranslation
  UInt32 mFrameOffsetInPacket;
 };
 typedef struct AudioFramePacketTranslation AudioFramePacketTranslation;
-typedef UInt32 AudioBytePacketTranslationFlags; enum {
+typedef UInt32 AudioBytePacketTranslationFlags; enum _DARLING_AT_ENUM_BASE(UInt32) {
  kBytePacketTranslationFlag_IsEstimate = 1
 };
 struct AudioBytePacketTranslation
@@ -283,7 +292,7 @@ extern OSStatus
 AudioFileRemoveUserData ( AudioFileID inAudioFile,
       UInt32 inUserDataID,
       UInt32 inIndex);
-enum
+enum _DARLING_AT_ENUM_BASE(UInt32)
 {
  kAudioFilePropertyFileFormat = 'ffmt',
  kAudioFilePropertyDataFormat = 'dfmt',
@@ -331,7 +340,7 @@ AudioFileSetProperty( AudioFileID inAudioFile,
                         AudioFilePropertyID inPropertyID,
                         UInt32 inDataSize,
                         const void *inPropertyData);
-enum
+enum _DARLING_AT_ENUM_BASE(UInt32)
 {
  kAudioFileGlobalInfo_ReadableTypes = 'afrf',
  kAudioFileGlobalInfo_WritableTypes = 'afwf',

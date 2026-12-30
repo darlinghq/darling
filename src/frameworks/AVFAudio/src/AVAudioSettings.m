@@ -37,6 +37,12 @@ NSString *const AVEncoderBitRatePerChannelKey = @"AVEncoderBitRatePerChannelKey"
 NSString *const AVEncoderBitRateStrategyKey = @"AVEncoderBitRateStrategyKey";
 NSString *const AVEncoderBitDepthHintKey = @"AVEncoderBitDepthHintKey";
 
+/* Bit rate strategies */
+NSString *const AVAudioBitRateStrategy_Constant = @"AVAudioBitRateStrategy_Constant";
+NSString *const AVAudioBitRateStrategy_LongTermAverage = @"AVAudioBitRateStrategy_LongTermAverage";
+NSString *const AVAudioBitRateStrategy_VariableConstrained = @"AVAudioBitRateStrategy_VariableConstrained";
+NSString *const AVAudioBitRateStrategy_Variable = @"AVAudioBitRateStrategy_Variable";
+
 /* Sample rate converter keys */
 NSString *const AVSampleRateConverterAlgorithmKey = @"AVSampleRateConverterAlgorithmKey";
 NSString *const AVSampleRateConverterAudioQualityKey = @"AVSampleRateConverterQualityKey";

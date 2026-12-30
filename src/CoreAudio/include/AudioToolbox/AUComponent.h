@@ -19,6 +19,15 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 #ifndef AUCOMPONENT_H
 #define AUCOMPONENT_H
+
+#ifndef _DARLING_AT_ENUM_BASE
+#if defined(__cplusplus) || (defined(__OBJC__) && __has_feature(objc_fixed_enum))
+#define _DARLING_AT_ENUM_BASE(T) : T
+#else
+#define _DARLING_AT_ENUM_BASE(T)
+#endif
+#endif
+
 #include <MacTypes.h>
 #include <CoreFoundation/CFString.h>
 #include <AudioToolbox/AudioComponent.h>
@@ -29,7 +38,7 @@ extern "C" {
 #endif
 
 typedef AudioComponentInstance AudioUnit;
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
  kAudioUnitType_Output = 'auou',
  kAudioUnitType_MusicDevice = 'aumu',
  kAudioUnitType_MusicEffect = 'aumf',
@@ -39,29 +48,33 @@ enum {
  kAudioUnitType_Panner = 'aupn',
  kAudioUnitType_Generator = 'augn',
  kAudioUnitType_OfflineEffect = 'auol',
- kAudioUnitType_MIDIProcessor = 'aumi'
+ kAudioUnitType_MIDIProcessor = 'aumi',
+ kAudioUnitType_RemoteEffect = 'aurx',
+ kAudioUnitType_RemoteGenerator = 'aurg',
+ kAudioUnitType_RemoteInstrument = 'auri',
+ kAudioUnitType_RemoteMusicEffect = 'aurm'
 };
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
  kAudioUnitManufacturer_Apple = 'appl'
 };
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
  kAudioUnitSubType_GenericOutput = 'genr',
  kAudioUnitSubType_VoiceProcessingIO = 'vpio'
 };
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
  kAudioUnitSubType_RemoteIO = 'rioc'
 };
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
  kAudioUnitSubType_HALOutput = 'ahal',
  kAudioUnitSubType_DefaultOutput = 'def ',
  kAudioUnitSubType_SystemOutput = 'sys ',
 };
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
  kAudioUnitSubType_DLSSynth = 'dls ',
  kAudioUnitSubType_Sampler = 'samp',
  kAudioUnitSubType_MIDISynth = 'msyn'
 };
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
  kAudioUnitSubType_AUConverter = 'conv',
  kAudioUnitSubType_Varispeed = 'vari',
  kAudioUnitSubType_DeferredRenderer = 'defr',
@@ -72,12 +85,14 @@ enum {
  kAudioUnitSubType_AUiPodTimeOther = 'ipto',
  kAudioUnitSubType_RoundTripAAC = 'raac',
 };
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
  kAudioUnitSubType_TimePitch = 'tmpt'
 };
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
  kAudioUnitSubType_PeakLimiter = 'lmtr',
  kAudioUnitSubType_DynamicsProcessor = 'dcmp',
+ kAudioUnitSubType_Reverb2 = 'rvb2',
+ kAudioUnitSubType_AUiPodEQ = 'ipeq',
  kAudioUnitSubType_LowPassFilter = 'lpas',
  kAudioUnitSubType_HighPassFilter = 'hpas',
  kAudioUnitSubType_BandPassFilter = 'bpas',
@@ -89,7 +104,7 @@ enum {
  kAudioUnitSubType_SampleDelay = 'sdly',
  kAudioUnitSubType_NBandEQ = 'nbeq'
 };
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
  kAudioUnitSubType_GraphicEQ = 'greq',
  kAudioUnitSubType_MultiBandCompressor = 'mcmp',
  kAudioUnitSubType_MatrixReverb = 'mrev',
@@ -98,28 +113,28 @@ enum {
  kAudioUnitSubType_NetSend = 'nsnd',
  kAudioUnitSubType_RogerBeep = 'rogr'
 };
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
  kAudioUnitSubType_MultiChannelMixer = 'mcmx',
  kAudioUnitSubType_MatrixMixer = 'mxmx',
     kAudioUnitSubType_SpatialMixer = '3dem',
 };
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
  kAudioUnitSubType_StereoMixer = 'smxr',
  kAudioUnitSubType_3DMixer = '3dmx',
 
 };
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
  kAudioUnitSubType_SphericalHeadPanner = 'sphr',
  kAudioUnitSubType_VectorPanner = 'vbas',
  kAudioUnitSubType_SoundFieldPanner = 'ambi',
  kAudioUnitSubType_HRTFPanner = 'hrtf'
 };
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
  kAudioUnitSubType_NetReceive = 'nrcv',
  kAudioUnitSubType_ScheduledSoundPlayer = 'sspl',
  kAudioUnitSubType_AudioFilePlayer = 'afpl'
 };
-typedef UInt32 AudioUnitRenderActionFlags; enum
+typedef UInt32 AudioUnitRenderActionFlags; enum _DARLING_AT_ENUM_BASE(UInt32)
 {
  kAudioUnitRenderAction_PreRender = (1UL << 2),
  kAudioUnitRenderAction_PostRender = (1UL << 3),
@@ -130,7 +145,7 @@ typedef UInt32 AudioUnitRenderActionFlags; enum
  kAudioUnitRenderAction_PostRenderError = (1UL << 8),
  kAudioUnitRenderAction_DoNotCheckRenderArgs = (1UL << 9)
 };
-enum {
+enum _DARLING_AT_ENUM_BASE(OSStatus) {
  kAudioUnitErr_InvalidProperty = -10879,
  kAudioUnitErr_InvalidParameter = -10878,
  kAudioUnitErr_InvalidElement = -10877,
@@ -165,7 +180,7 @@ typedef UInt32 AudioUnitElement;
 typedef UInt32 AudioUnitParameterID;
 
 typedef Float32 AudioUnitParameterValue;
-typedef UInt32 AUParameterEventType; enum
+typedef UInt32 AUParameterEventType; enum _DARLING_AT_ENUM_BASE(UInt32)
 {
  kParameterEvent_Immediate = 1,
  kParameterEvent_Ramped = 2
@@ -221,8 +236,8 @@ typedef OSStatus
       UInt32 inNumberFrames,
       AudioBufferList * _Nullable ioData);
 typedef void
-(*AudioUnitPropertyListenerProc)( void * inRefCon,
-         AudioUnit inUnit,
+(*AudioUnitPropertyListenerProc)( void * _Nonnull inRefCon,
+         AudioUnit _Nonnull inUnit,
          AudioUnitPropertyID inID,
          AudioUnitScope inScope,
          AudioUnitElement inElement);
@@ -340,7 +355,7 @@ AudioUnitExtensionSetComponentList(CFStringRef extensionIdentifier, _Nullable CF
 extern _Nullable CFArrayRef
 AudioUnitExtensionCopyComponentList(CFStringRef extensionIdentifier);
 
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
  kAudioUnitRange = 0x0000,
  kAudioUnitInitializeSelect = 0x0001,
  kAudioUnitUninitializeSelect = 0x0002,
@@ -443,7 +458,7 @@ typedef OSStatus
         UInt32 inNumberFrames,
         AudioBufferList * ioData);
 
-enum {
+enum _DARLING_AT_ENUM_BASE(OSStatus) {
  kAudioUnitErr_IllegalInstrument = -10873,
  kAudioUnitErr_InstrumentTypeNotFound = -10872,
 } __attribute__((deprecated));

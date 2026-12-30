@@ -37,7 +37,7 @@ extern NSString * const AVURLAssetURLRequestAttributionKey API_AVAILABLE(macos(1
 + (NSArray<NSString *> *)audiovisualMIMETypes;
 + (instancetype)URLAssetWithURL:(NSURL *)URL options:(NSDictionary<NSString *, id> *)options;
 
-- (instancetype)initWithURL:(NSURL *)URL options:(NSDictionary<NSString *, id> *)options;
+- (nonnull instancetype)initWithURL:(nonnull NSURL *)URL options:(nullable NSDictionary<NSString *, id> *)options;
 
 @property (nonatomic, readonly, copy) NSURL *URL;
 

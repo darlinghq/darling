@@ -741,3 +741,132 @@ OSStatus AudioDeviceDuck(AudioDeviceID inDevice, Float32 inDuckedLevel,
 	// System-wide output ducking across processes is not implemented.
 	return kAudioHardwareUnsupportedOperationError;
 }
+
+namespace {
+
+struct LegacyDeviceListenerKey {
+	AudioDeviceID device;
+	UInt32 channel;
+	Boolean isInput;
+	AudioDevicePropertyID prop;
+	AudioDevicePropertyListenerProc proc;
+	bool operator==(const LegacyDeviceListenerKey& o) const {
+		return device == o.device && channel == o.channel && isInput == o.isInput && prop == o.prop && proc == o.proc;
+	}
+};
+
+struct LegacyDeviceListenerEntry {
+	LegacyDeviceListenerKey key;
+	void* clientData;
+	AudioObjectPropertyAddress addr;
+};
+
+static std::mutex gLegacyDeviceListenerMutex;
+static std::vector<std::unique_ptr<LegacyDeviceListenerEntry>> gLegacyDeviceListeners;
+
+static OSStatus legacyDevicePropertyBridge(AudioObjectID inObjectID, UInt32 inNumberAddresses,
+		const AudioObjectPropertyAddress* inAddresses, void* inClientData)
+{
+	auto* entry = static_cast<LegacyDeviceListenerEntry*>(inClientData);
+	if (!entry || !entry->key.proc)
+		return noErr;
+	for (UInt32 i = 0; i < inNumberAddresses; i++) {
+		entry->key.proc(inObjectID, inAddresses[i].mElement,
+			inAddresses[i].mScope == kAudioDevicePropertyScopeInput,
+			inAddresses[i].mSelector, entry->clientData);
+	}
+	return noErr;
+}
+
+} // namespace
+
+OSStatus AudioDeviceAddPropertyListener(AudioDeviceID inDevice, UInt32 inChannel, Boolean isInput,
+		AudioDevicePropertyID inPropertyID, AudioDevicePropertyListenerProc inProc, void* inClientData)
+{
+	if (!inProc)
+		return kAudioHardwareIllegalOperationError;
+	if (!GetObject(inDevice))
+		return kAudioHardwareBadDeviceError;
+
+	AudioObjectPropertyAddress addr = {
+		inPropertyID,
+		isInput ? kAudioDevicePropertyScopeInput : kAudioDevicePropertyScopeOutput,
+		inChannel
+	};
+	auto entry = std::make_unique<LegacyDeviceListenerEntry>();
+	entry->key = LegacyDeviceListenerKey{inDevice, inChannel, isInput, inPropertyID, inProc};
+	entry->clientData = inClientData;
+	entry->addr = addr;
+	LegacyDeviceListenerEntry* raw = entry.get();
+
+	OSStatus err = AudioObjectAddPropertyListener(inDevice, &addr, legacyDevicePropertyBridge, raw);
+	if (err == noErr) {
+		std::lock_guard<std::mutex> lock(gLegacyDeviceListenerMutex);
+		gLegacyDeviceListeners.push_back(std::move(entry));
+	}
+	return err;
+}
+
+OSStatus AudioDeviceRemovePropertyListener(AudioDeviceID inDevice, UInt32 inChannel, Boolean isInput,
+		AudioDevicePropertyID inPropertyID, AudioDevicePropertyListenerProc inProc)
+{
+	if (!inProc)
+		return kAudioHardwareIllegalOperationError;
+	LegacyDeviceListenerKey key{inDevice, inChannel, isInput, inPropertyID, inProc};
+	std::unique_ptr<LegacyDeviceListenerEntry> removed;
+	{
+		std::lock_guard<std::mutex> lock(gLegacyDeviceListenerMutex);
+		for (auto it = gLegacyDeviceListeners.begin(); it != gLegacyDeviceListeners.end(); ++it) {
+			if ((*it)->key == key) {
+				removed = std::move(*it);
+				gLegacyDeviceListeners.erase(it);
+				break;
+			}
+		}
+	}
+	if (!removed)
+		return noErr;
+	return AudioObjectRemovePropertyListener(inDevice, &removed->addr, legacyDevicePropertyBridge, removed.get());
+}
+
+OSStatus AudioStreamGetPropertyInfo(AudioStreamID inStream, UInt32 inChannel,
+		AudioDevicePropertyID inPropertyID, UInt32* outSize, Boolean* outWritable)
+{
+	AudioObjectPropertyAddress addr = { inPropertyID, kAudioObjectPropertyScopeGlobal, inChannel };
+	OSStatus err = noErr;
+	if (outSize) {
+		err = AudioObjectGetPropertyDataSize(inStream, &addr, 0, nullptr, outSize);
+		if (err != noErr)
+			return err;
+	}
+	if (outWritable) {
+		err = AudioObjectIsPropertySettable(inStream, &addr, outWritable);
+	}
+	return err;
+}
+
+OSStatus AudioStreamGetProperty(AudioStreamID inStream, UInt32 inChannel,
+		AudioDevicePropertyID inPropertyID, UInt32* ioPropertyDataSize, void* outPropertyData)
+{
+	AudioObjectPropertyAddress addr = { inPropertyID, kAudioObjectPropertyScopeGlobal, inChannel };
+	return AudioObjectGetPropertyData(inStream, &addr, 0, nullptr, ioPropertyDataSize, outPropertyData);
+}
+
+extern "C" const char* GetMacOSStatusErrorString(OSStatus err)
+{
+	static __thread char str[32];
+	char fourcc[5];
+	*(uint32_t*)fourcc = htonl((uint32_t)err);
+	fourcc[4] = '\0';
+	if (isprint((unsigned char)fourcc[0]) && isprint((unsigned char)fourcc[1]) && isprint((unsigned char)fourcc[2]) && isprint((unsigned char)fourcc[3])) {
+		snprintf(str, sizeof(str), "'%s'", fourcc);
+	} else {
+		snprintf(str, sizeof(str), "%d", (int)err);
+	}
+	return str;
+}
+
+extern "C" const char* GetMacOSStatusCommentString(OSStatus err)
+{
+	return "";
+}

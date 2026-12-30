@@ -19,6 +19,7 @@
 #include <AudioToolbox/AudioCodec.h>
 #include <AudioToolbox/AUParameters.h>
 #include <AudioToolbox/AUAudioUnit.h>
+#include <AudioToolbox/AUAudioUnitImplementation.h>
 
 // macOS only, as in Apple's AudioToolbox.h; the CA helper classes expect CoreServices/Carbon headers.
 #if !TARGET_OS_IPHONE

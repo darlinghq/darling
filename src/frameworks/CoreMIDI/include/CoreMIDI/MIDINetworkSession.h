@@ -17,8 +17,38 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <Foundation/Foundation.h>
+#import <CoreMIDI/MIDIServices.h>
+
+NS_ASSUME_NONNULL_BEGIN
+
+typedef NS_ENUM(NSUInteger, MIDINetworkConnectionPolicy) {
+    MIDINetworkConnectionPolicy_NoOne = 0,
+    MIDINetworkConnectionPolicy_HostsInContactList = 1,
+    MIDINetworkConnectionPolicy_Anyone = 2,
+};
+
+@class MIDINetworkConnection;
 
 @interface MIDINetworkSession : NSObject
 
++ (MIDINetworkSession *)defaultSession;
+
+@property (nonatomic, getter=isEnabled) BOOL enabled;
+@property (nonatomic, readonly) NSUInteger networkPort;
+@property (nonatomic, readonly) NSString *networkName;
+@property (nonatomic, readonly) NSString *localName;
+@property (nonatomic) MIDINetworkConnectionPolicy connectionPolicy;
+
+- (NSSet<MIDINetworkConnection *> *)contacts;
+- (BOOL)addContact:(id)contact;
+- (BOOL)removeContact:(id)contact;
+- (NSSet<MIDINetworkConnection *> *)connections;
+- (BOOL)addConnection:(MIDINetworkConnection *)connection;
+- (BOOL)removeConnection:(MIDINetworkConnection *)connection;
+- (MIDIEndpointRef)sourceEndpoint;
+- (MIDIEndpointRef)destinationEndpoint;
+
 @end
+
+NS_ASSUME_NONNULL_END

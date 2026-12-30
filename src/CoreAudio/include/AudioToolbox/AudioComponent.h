@@ -27,20 +27,18 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 extern "C" {
 #endif
 
-enum {
+typedef CF_OPTIONS(UInt32, AudioComponentFlags) {
 	kAudioComponentFlag_Unsearchable = 1,
 	kAudioComponentFlag_SandboxSafe = 2,
-	kAudioComponentFlag_IsV3AudioUnit = 3,
-	kAudioComponentFlag_RequiresAsyncInstantiation = 4,
-	kAudioComponentFlag_CanLoadInProcess = 8,
+	kAudioComponentFlag_IsV3AudioUnit = 4,
+	kAudioComponentFlag_RequiresAsyncInstantiation = 8,
+	kAudioComponentFlag_CanLoadInProcess = 16,
 };
-typedef UInt32 AudioComponentFlags;
 
-enum {
+typedef CF_OPTIONS(UInt32, AudioComponentInstantiationOptions) {
 	kAudioComponentInstantiation_LoadOutOfProcess = 1,
 	kAudioComponentInstantiation_LoadInProcess = 2,
 };
-typedef UInt32 AudioComponentInstantiationOptions;
 
 #pragma pack(push, 4)
 typedef struct {

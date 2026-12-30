@@ -285,6 +285,19 @@ OSStatus AudioHardwareAddPropertyListener(AudioHardwarePropertyID inPropertyID,
 OSStatus AudioHardwareRemovePropertyListener(AudioHardwarePropertyID inPropertyID,
 		AudioHardwarePropertyListenerProc inProc);
 
+typedef OSStatus (*AudioDevicePropertyListenerProc)(AudioDeviceID inDevice, UInt32 inChannel,
+		Boolean isInput, AudioDevicePropertyID inPropertyID, void* inClientData);
+
+OSStatus AudioDeviceAddPropertyListener(AudioDeviceID inDevice, UInt32 inChannel, Boolean isInput,
+		AudioDevicePropertyID inPropertyID, AudioDevicePropertyListenerProc inProc, void* inClientData);
+OSStatus AudioDeviceRemovePropertyListener(AudioDeviceID inDevice, UInt32 inChannel, Boolean isInput,
+		AudioDevicePropertyID inPropertyID, AudioDevicePropertyListenerProc inProc);
+
+OSStatus AudioStreamGetPropertyInfo(AudioStreamID inStream, UInt32 inChannel,
+		AudioDevicePropertyID inPropertyID, UInt32* outSize, Boolean* outWritable);
+OSStatus AudioStreamGetProperty(AudioStreamID inStream, UInt32 inChannel,
+		AudioDevicePropertyID inPropertyID, UInt32* ioPropertyDataSize, void* outPropertyData);
+
 // The transport of a device (kAudioDevicePropertyTransportType)
 enum
 {

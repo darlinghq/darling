@@ -22,7 +22,7 @@ struct AudioUnitNodeConnection
 typedef struct AudioUnitNodeConnection AudioUnitNodeConnection;
 typedef struct AudioUnitNodeConnection AUNodeConnection;
 
-enum
+enum _DARLING_AT_ENUM_BASE(OSStatus)
 {
 	kAUGraphErr_NodeNotFound              = -10860,
 	kAUGraphErr_InvalidConnection         = -10861,
@@ -57,8 +57,8 @@ struct AUNodeInteraction
 typedef struct AUNodeInteraction AUNodeInteraction;
 
 typedef void
-(*AudioUnitPropertyListenerProc)(void * inRefCon,
-								AudioUnit                       inUnit,
+(*AudioUnitPropertyListenerProc)(void * _Nonnull inRefCon,
+								AudioUnit _Nonnull              inUnit,
 								AudioUnitPropertyID     inID,
 								AudioUnitScope          inScope,
 								AudioUnitElement        inElement);

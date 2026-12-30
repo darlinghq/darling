@@ -1,11 +1,20 @@
 #ifndef AUDIOUNITPROPERTIES_H
 #define AUDIOUNITPROPERTIES_H
+
+#ifndef _DARLING_AT_ENUM_BASE
+#if defined(__cplusplus) || (defined(__OBJC__) && __has_feature(objc_fixed_enum))
+#define _DARLING_AT_ENUM_BASE(T) : T
+#else
+#define _DARLING_AT_ENUM_BASE(T)
+#endif
+#endif
+
 #include <CoreAudio/CoreAudioTypes.h>
 #include <AudioToolbox/AUComponent.h>
 #include <CoreFoundation/CoreFoundation.h>
 #include <os/availability.h>
 
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
  kAudioUnitScope_Global = 0,
  kAudioUnitScope_Input = 1,
  kAudioUnitScope_Output = 2,
@@ -16,7 +25,7 @@ enum {
  kAudioUnitScope_LayerItem = 7
 };
 
-enum
+enum _DARLING_AT_ENUM_BASE(UInt32)
 {
 
  kAudioUnitProperty_ClassInfo = 0,
@@ -98,14 +107,14 @@ typedef struct AUPreset {
 } AUPreset;
 
 
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
  kRenderQuality_Max = 127,
  kRenderQuality_High = 96,
  kRenderQuality_Medium = 64,
  kRenderQuality_Low = 32,
  kRenderQuality_Min = 0
 };
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
  kNumberOfResponseFrequencies = 1024
 };
 typedef struct AudioUnitFrequencyResponseBin
@@ -209,7 +218,7 @@ typedef struct AudioUnitParameterHistoryInfo
  Float32 updatesPerSecond;
  Float32 historyDurationInSeconds;
 } AudioUnitParameterHistoryInfo;
-typedef UInt32 AudioUnitParameterUnit; enum
+typedef CF_ENUM(UInt32, AudioUnitParameterUnit)
 {
  kAudioUnitParameterUnit_Generic = 0,
  kAudioUnitParameterUnit_Indexed = 1,
@@ -239,7 +248,7 @@ typedef UInt32 AudioUnitParameterUnit; enum
  kAudioUnitParameterUnit_Ratio = 25,
  kAudioUnitParameterUnit_CustomUnit = 26
 };
-typedef UInt32 AudioUnitParameterOptions; enum
+typedef CF_OPTIONS(UInt32, AudioUnitParameterOptions)
 {
  kAudioUnitParameterFlag_CFNameRelease = (1UL << 4),
 
@@ -287,7 +296,7 @@ typedef struct AudioUnitParameterInfo
 
 
 
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
  kAudioUnitClumpID_System = 0
 };
 
@@ -302,7 +311,7 @@ static __inline__ __attribute__((always_inline)) AudioUnitParameterOptions SetAu
 {
  return (flags & ~kAudioUnitParameterFlag_DisplayMask) | displayType;
 }
-enum {
+enum _DARLING_AT_ENUM_BASE(OSStatus) {
  kAudioUnitParameterName_Full = -1
 };
 
@@ -335,17 +344,17 @@ typedef struct AudioUnitParameterValueFromString {
  CFStringRef inString;
  AudioUnitParameterValue outValue;
 } AudioUnitParameterValueFromString;
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
 
  kAudioOutputUnitProperty_IsRunning = 2001
 };
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
  kAudioUnitProperty_AllParameterMIDIMappings = 41,
  kAudioUnitProperty_AddParameterMIDIMapping = 42,
  kAudioUnitProperty_RemoveParameterMIDIMapping = 43,
  kAudioUnitProperty_HotMapParameterMIDIMapping = 44
 };
-typedef UInt32 AUParameterMIDIMappingFlags; enum {
+typedef UInt32 AUParameterMIDIMappingFlags; enum _DARLING_AT_ENUM_BASE(UInt32) {
  kAUParameterMIDIMapping_AnyChannelFlag = (1L << 0),
  kAUParameterMIDIMapping_AnyNoteFlag = (1L << 1),
  kAUParameterMIDIMapping_SubRange = (1L << 2),
@@ -367,7 +376,7 @@ typedef struct AUParameterMIDIMapping
  UInt8 reserved2;
  UInt32 reserved3;
 } AUParameterMIDIMapping;
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
 
  kMusicDeviceProperty_MIDIXMLNames = 1006,
  kMusicDeviceProperty_PartGroup = 1010,
@@ -378,11 +387,11 @@ enum {
 
 
 
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
  kMusicDeviceSampleFrameMask_SampleOffset = 0xFFFFFF,
  kMusicDeviceSampleFrameMask_IsScheduled = 0x01000000
 };
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
 
  kAudioUnitOfflineProperty_InputSize = 3020,
  kAudioUnitOfflineProperty_OutputSize = 3021,
@@ -390,12 +399,12 @@ enum {
  kAudioUnitOfflineProperty_PreflightRequirements = 3023,
  kAudioUnitOfflineProperty_PreflightName = 3024
 };
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
  kOfflinePreflight_NotRequired = 0,
  kOfflinePreflight_Optional = 1,
  kOfflinePreflight_Required = 2
 };
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
 
  kAudioUnitProperty_DistanceAttenuationData = 3600
 } API_DEPRECATED("", macos(10.5, 10.11));
@@ -411,7 +420,7 @@ typedef struct AUDistanceAttenuationData
   Float32 outGain;
  } pairs[1];
 } AUDistanceAttenuationData API_DEPRECATED("", macos(10.5, 10.11));
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
 
   kAudioUnitMigrateProperty_FromPlugin = 4000,
  kAudioUnitMigrateProperty_OldAutomation = 4001
@@ -420,7 +429,7 @@ enum {
 
 
 
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
  kOtherPluginFormat_Undefined = 0,
  kOtherPluginFormat_kMAS = 1,
  kOtherPluginFormat_kVST = 2,
@@ -472,15 +481,15 @@ typedef struct AudioUnitPresetMAS_Settings
  UInt32 numberOfSettings;
  AudioUnitPresetMAS_SettingData settings[1];
 } AudioUnitPresetMAS_Settings;
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
  kAudioUnitProperty_SampleRateConverterComplexity = 3014
 };
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
  kAudioUnitSampleRateConverterComplexity_Linear = 'line',
  kAudioUnitSampleRateConverterComplexity_Normal = 'norm',
  kAudioUnitSampleRateConverterComplexity_Mastering = 'bats'
 };
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
  kAudioOutputUnitProperty_CurrentDevice = 2000,
  kAudioOutputUnitProperty_ChannelMap = 2002,
  kAudioOutputUnitProperty_EnableIO = 2003,
@@ -499,24 +508,24 @@ typedef struct AudioOutputUnitStartAtTimeParams {
  AudioTimeStamp mTimestamp;
  UInt32 mFlags;
 } AudioOutputUnitStartAtTimeParams;
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
  kAUVoiceIOProperty_BypassVoiceProcessing = 2100,
  kAUVoiceIOProperty_VoiceProcessingEnableAGC = 2101,
  kAUVoiceIOProperty_MuteOutput = 2104
 
 };
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
  kAUVoiceIOProperty_VoiceProcessingQuality = 2103
 } API_DEPRECATED("", macos(10.7, 10.9));
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
  kAUNBandEQProperty_NumberOfBands = 2200,
  kAUNBandEQProperty_MaxNumberOfBands = 2201,
  kAUNBandEQProperty_BiquadCoefficients = 2203
 };
-enum {
+enum _DARLING_AT_ENUM_BASE(OSStatus) {
     kAUVoiceIOErr_UnexpectedNumberOfInputChannels = -66784,
 };
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
 
  kAudioUnitProperty_MeteringMode = 3007,
 
@@ -534,7 +543,7 @@ typedef struct AudioUnitMeterClipping
  Boolean sawInfinity;
  Boolean sawNotANumber;
 } AudioUnitMeterClipping;
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
  kAudioUnitProperty_ReverbRoomType = 10,
  kAudioUnitProperty_UsesInternalReverb = 1005,
  kAudioUnitProperty_SpatializationAlgorithm = 3000,
@@ -546,7 +555,7 @@ enum {
 
 
 
-typedef UInt32 AUSpatializationAlgorithm; enum {
+typedef UInt32 AUSpatializationAlgorithm; enum _DARLING_AT_ENUM_BASE(UInt32) {
  kSpatializationAlgorithm_EqualPowerPanning = 0,
  kSpatializationAlgorithm_SphericalHead = 1,
  kSpatializationAlgorithm_HRTF = 2,
@@ -561,7 +570,7 @@ typedef UInt32 AUSpatializationAlgorithm; enum {
 
 
 
-typedef UInt32 AUReverbRoomType; enum {
+typedef UInt32 AUReverbRoomType; enum _DARLING_AT_ENUM_BASE(UInt32) {
  kReverbRoomType_SmallRoom = 0,
  kReverbRoomType_MediumRoom = 1,
  kReverbRoomType_LargeRoom = 2,
@@ -580,7 +589,7 @@ typedef UInt32 AUReverbRoomType; enum {
 
 
 
-typedef UInt32 AUSpatialMixerAttenuationCurve; enum {
+typedef UInt32 AUSpatialMixerAttenuationCurve; enum _DARLING_AT_ENUM_BASE(UInt32) {
  kSpatialMixerAttenuationCurve_Power = 0,
     kSpatialMixerAttenuationCurve_Exponential = 1,
     kSpatialMixerAttenuationCurve_Inverse = 2,
@@ -599,11 +608,11 @@ typedef struct MixerDistanceParams {
 
 
 
-typedef UInt32 AUSpatialMixerRenderingFlags; enum {
+typedef UInt32 AUSpatialMixerRenderingFlags; enum _DARLING_AT_ENUM_BASE(UInt32) {
  kSpatialMixerRenderingFlags_InterAuralDelay = (1L << 0),
  kSpatialMixerRenderingFlags_DistanceAttenuation = (1L << 2),
 };
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
  kAudioUnitProperty_3DMixerDistanceParams = 3010,
  kAudioUnitProperty_3DMixerAttenuationCurve = 3013,
  kAudioUnitProperty_DopplerShift = 3002,
@@ -615,7 +624,7 @@ enum {
 
 
 
-typedef UInt32 AU3DMixerRenderingFlags; enum {
+typedef UInt32 AU3DMixerRenderingFlags; enum _DARLING_AT_ENUM_BASE(UInt32) {
  k3DMixerRenderingFlags_InterAuralDelay = (1L << 0),
  k3DMixerRenderingFlags_DopplerShift = (1L << 1),
  k3DMixerRenderingFlags_DistanceAttenuation = (1L << 2),
@@ -628,18 +637,18 @@ typedef UInt32 AU3DMixerRenderingFlags; enum {
 
 
 
-typedef UInt32 AU3DMixerAttenuationCurve; enum {
+typedef UInt32 AU3DMixerAttenuationCurve; enum _DARLING_AT_ENUM_BASE(UInt32) {
  k3DMixerAttenuationCurve_Power = 0,
     k3DMixerAttenuationCurve_Exponential = 1,
     k3DMixerAttenuationCurve_Inverse = 2,
     k3DMixerAttenuationCurve_Linear = 3
 };
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
  kAudioUnitProperty_ScheduleAudioSlice = 3300,
  kAudioUnitProperty_ScheduleStartTimeStamp = 3301,
  kAudioUnitProperty_CurrentPlayTime = 3302
 };
-typedef UInt32 AUScheduledAudioSliceFlags; enum {
+typedef UInt32 AUScheduledAudioSliceFlags; enum _DARLING_AT_ENUM_BASE(UInt32) {
     kScheduledAudioSliceFlag_Complete = 0x01,
     kScheduledAudioSliceFlag_BeganToRender = 0x02,
     kScheduledAudioSliceFlag_BeganToRenderLate = 0x04,
@@ -664,7 +673,7 @@ struct ScheduledAudioSlice {
  UInt32 mNumberFrames;
  AudioBufferList * mBufferList;
 };
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
  kAudioUnitProperty_ScheduledFileIDs = 3310,
  kAudioUnitProperty_ScheduledFileRegion = 3311,
  kAudioUnitProperty_ScheduledFilePrime = 3312,
@@ -687,25 +696,25 @@ struct ScheduledAudioFileRegion {
  SInt64 mStartFrame;
  UInt32 mFramesToPlay;
 };
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
  kMusicDeviceProperty_UsesInternalReverb = kAudioUnitProperty_UsesInternalReverb,
  kMusicDeviceProperty_SoundBankData = 1008,
  kMusicDeviceProperty_StreamFromDisk = 1011,
  kMusicDeviceProperty_SoundBankFSRef = 1012
 };
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
  kMusicDeviceProperty_InstrumentName = 1001,
  kMusicDeviceProperty_InstrumentNumber = 1004
 };
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
  kMusicDeviceProperty_InstrumentCount = 1000,
  kMusicDeviceProperty_BankName = 1007,
  kMusicDeviceProperty_SoundBankURL = 1100
 };
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
  kAUMIDISynthProperty_EnablePreload = 4119
 };
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
 
  kAUSamplerProperty_LoadInstrument = 4102,
  kAUSamplerProperty_LoadAudioFiles = 4101
@@ -717,7 +726,7 @@ typedef struct AUSamplerInstrumentData {
  UInt8 bankLSB;
  UInt8 presetID;
 } AUSamplerInstrumentData;
-enum
+enum _DARLING_AT_ENUM_BASE(UInt32)
 {
  kInstrumentType_DLSPreset = 1,
  kInstrumentType_SF2Preset = kInstrumentType_DLSPreset,
@@ -732,16 +741,17 @@ enum
  kAUSampler_DefaultMelodicBankMSB = 0x79,
  kAUSampler_DefaultBankLSB = 0x00
 };
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
+ kAudioUnitProperty_IsInterAppConnected = 201,
  kAudioUnitProperty_DeferredRendererPullSize = 3320,
  kAudioUnitProperty_DeferredRendererExtraLatency = 3321,
  kAudioUnitProperty_DeferredRendererWaitFrames = 3322
 };
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
  kAUNetReceiveProperty_Hostname = 3511,
  kAUNetReceiveProperty_Password = 3512
 };
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
  kAUNetSendProperty_PortNum = 3513,
  kAUNetSendProperty_TransmissionFormat = 3514,
  kAUNetSendProperty_TransmissionFormatIndex = 3515,
@@ -749,7 +759,7 @@ enum {
  kAUNetSendProperty_Disconnect = 3517,
  kAUNetSendProperty_Password = 3518
 };
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
  kAUNetSendPresetFormat_PCMFloat32 = 0,
  kAUNetSendPresetFormat_PCMInt24 = 1,
  kAUNetSendPresetFormat_PCMInt16 = 2,
@@ -790,18 +800,18 @@ typedef struct AUHostIdentifier {
 
 
 
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
  kAudioUnitParameterFlag_Global = (1L << 0),
  kAudioUnitParameterFlag_Input = (1L << 1),
  kAudioUnitParameterFlag_Output = (1L << 2),
  kAudioUnitParameterFlag_Group = (1L << 3)
 };
 
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
  kAudioUnitParameterFlag_HasName = kAudioUnitParameterFlag_ValuesHaveStrings
 };
 
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
 
  kAudioUnitProperty_SRCAlgorithm = 9,
  kAudioUnitProperty_MIDIControlMapping = 17,
@@ -814,7 +824,7 @@ enum {
  kAudioOfflineUnitProperty_OutputSize = kAudioUnitOfflineProperty_OutputSize
 };
 
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
  kAudioUnitSRCAlgorithm_Polyphase = 'poly',
  kAudioUnitSRCAlgorithm_MediumQuality = 'csrc'
 };
@@ -840,19 +850,19 @@ typedef struct AudioUnitParameterValueName {
 
 
 
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
  kMusicDeviceProperty_GroupOutputBus = 1002,
  kMusicDeviceProperty_SoundBankFSSpec = 1003,
  kAudioUnitProperty_PannerMode = 3008
 };
 
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
  kAudioUnitProperty_SpeakerConfiguration = 3001
 };
 
 
 
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
  kSpeakerConfiguration_HeadPhones = 0,
  kSpeakerConfiguration_Stereo = 1,
  kSpeakerConfiguration_Quad = 2,
@@ -872,10 +882,22 @@ typedef struct AUSamplerBankPresetData {
  UInt8 reserved;
 } AUSamplerBankPresetData;
 
-enum {
+enum _DARLING_AT_ENUM_BASE(UInt32) {
  kAUSamplerProperty_LoadPresetFromBank = 4100,
  kAUSamplerProperty_BankAndPreset = kAUSamplerProperty_LoadPresetFromBank
 };
+
+enum _DARLING_AT_ENUM_BASE(UInt32) {
+ kAudioUnitProperty_PeerURL = 104,
+ kAudioOutputUnitProperty_NodeComponentDescription = 2014,
+ kAudioOutputUnitProperty_MIDICallbacks = 2010
+};
+
+typedef struct AudioOutputUnitMIDICallbacks {
+ void * _Nullable userData;
+ void (* _Nonnull MIDIEventProc)(void * _Nullable userData, UInt32 inStatus, UInt32 inData1, UInt32 inData2, UInt32 inOffsetSampleFrame);
+ void (* _Nonnull MIDISysExProc)(void * _Nullable userData, const UInt8 * _Nonnull inData, UInt32 inLength);
+} AudioOutputUnitMIDICallbacks;
 
 #define kAUPresetVersionKey             "version"
 #define kAUPresetTypeKey                        "type"

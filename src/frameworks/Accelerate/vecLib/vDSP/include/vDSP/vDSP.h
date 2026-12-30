@@ -500,7 +500,7 @@ void* vDSP_zvfill(void);
 void* vDSP_zvfillD(void);
 void* vDSP_zvma(void);
 void* vDSP_zvmaD(void);
-void* vDSP_zvmags(void);
+void vDSP_zvmags(const DSPSplitComplex *__A, vDSP_Stride __IA, float *__C, vDSP_Stride __IC, vDSP_Length __N);
 void* vDSP_zvmagsD(void);
 void* vDSP_zvmgsa(void);
 void* vDSP_zvmgsaD(void);
@@ -652,6 +652,13 @@ void zvmul(const DSPSplitComplex *__A, vDSP_Stride __IA, const DSPSplitComplex *
 void* zvmulD(void);
 void* zvsub(void);
 void* zvsubD(void);
+typedef DSPComplex COMPLEX;
+typedef DSPSplitComplex COMPLEX_SPLIT;
+#define FFT_RADIX2 kFFTRadix2
+#define FFT_RADIX3 kFFTRadix3
+#define FFT_RADIX5 kFFTRadix5
+#define FFT_FORWARD kFFTDirection_Forward
+#define FFT_INVERSE kFFTDirection_Inverse
 /*  END vDSP legacy names */
 
 #endif
