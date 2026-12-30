@@ -307,6 +307,13 @@ static void mock_drawstring(const uint8_t *text)
 		drawn_count++;
 	}
 }
+static int16_t truncate_width, truncate_where;
+static int16_t mock_truncstring(int16_t width, uint8_t *string, int16_t where)
+{
+	(void)string;
+	truncate_width = width; truncate_where = where;
+	return 0;
+}
 static void mock_drawdialog(void *dialog)
 {
 	struct mdialog *d = dialog;
@@ -405,6 +412,7 @@ static void (*dialog_mock(const char *name))(void)
 		{ "TextFont", mock_nop }, { "TextSize", mock_nop }, { "EraseRect", mock_nop }, { "FrameRect", mock_nop }, { "InvertRect", mock_nop },
 		{ "PaintRect", mock_nop }, { "ClipRect", mock_nop }, { "NewRgn", (void (*)(void))mock_newrgn }, { "GetClip", (void (*)(void))mock_getclip },
 		{ "SetClip", (void (*)(void))mock_setclip }, { "DisposeRgn", mock_nop }, { "MoveTo", mock_nop }, { "DrawString", (void (*)(void))mock_drawstring },
+		{ "TruncString", (void (*)(void))mock_truncstring },
 		{ "PBGetCatInfoSync", (void (*)(void))mock_getcatinfo }, { "FSGetVolumeInfo", (void (*)(void))mock_volinfo },
 		{ "FSMakeFSSpec", (void (*)(void))mock_makespec2 } };
 	size_t i;
@@ -617,6 +625,7 @@ static void dialog_tests(void)
 		classic_sf_SFGetFile(0, NULL, (void *)hide_hide, -1, types, (void *)dhook, sf);
 		CHECK("the open dialog's list item is a user item and its draw procedure ran: files shown, the file the filter hides is not",
 			drawn_has("alpha") && drawn_has("beta") && drawn_has("sub") && !drawn_has("hide"));
+		CHECK("the folder name is shortened in its middle to fit its box", truncate_where == 0x4000 && truncate_width > 0);
 		CHECK("the file list draws with the clip region of its box and gives the port's clip region back", clip_gets > 0 && clip_gets == clip_sets);
 			CHECK("the down arrow moves the selection, a click selects; Open (1) answers the selected file",
 			sf[0] == 1 && sf[10] == 4 && !memcmp(sf + 11, "beta", 4));

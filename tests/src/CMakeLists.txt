@@ -182,6 +182,10 @@ if (DARLING_PPC)
 			${CMAKE_SOURCE_DIR}/tests/m68k-classic/run-fixture.sh ${CMAKE_CURRENT_BINARY_DIR}/m68k/portmap1-${flags})
 		set_tests_properties(classic_portmap1_${flags}_run PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
 	endforeach()
+	# Standard File: a folder name wider than its box stays inside the box
+	add_test(NAME classic_sfname1_run COMMAND sh -c "test -n \"$DISPLAY$WAYLAND_DISPLAY\" || exit 77; exec bash \"$0\" \"$1\""
+		${CMAKE_SOURCE_DIR}/tests/m68k-classic/sfname1/run.sh ${CMAKE_CURRENT_BINARY_DIR}/m68k/sfname1)
+	set_tests_properties(classic_sfname1_run PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
 endif()
 
 # QuickDraw: what a picture records of CopyBits

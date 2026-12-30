@@ -211,6 +211,7 @@ CLASSIC_LATE_VOID(SelectDialogItemText, (void *dialog, int16_t item, int16_t sta
 CLASSIC_LATE_VOID(DrawDialog, (void *dialog), (dialog))
 CLASSIC_LATE_VOID(HiliteControl, (void *control, int16_t state), (control, state))
 CLASSIC_LATE(int16_t, GetControlHilite, (void *control), (control))
+CLASSIC_LATE(int16_t, TruncString, (int16_t width, uint8_t *string, int16_t where), (width, string, where))
 CLASSIC_LATE(int32_t, SetDialogDefaultItem, (void *dialog, int16_t item), (dialog, item))
 CLASSIC_LATE(int32_t, SetDialogCancelItem, (void *dialog, int16_t item), (dialog, item))
 CLASSIC_LATE(void *, GetDialogWindow, (void *dialog), (dialog))
@@ -568,11 +569,16 @@ static void show_directory(struct sfdlg *s)
 /* The user item procedures: the folder name, the file list and its scroll bar, drawn with QuickDraw in the dialog's port */
 static void draw_directory(const uint8_t *box, const struct sfdlg *s)
 {
+	uint8_t name[sizeof s->dir_name];
+
+	memcpy(name, s->dir_name, sizeof name);
 	EraseRect(box);
 	TextFont(0);
 	TextSize(12);
 	MoveTo((int16_t)(rect_at(box, 1) + 4), (int16_t)(rect_at(box, 2) - 6));
-	DrawString(s->dir_name);
+	/* GUESS C172: a name wider than the box is shortened in its middle (truncMiddle, 0x4000) */
+	TruncString((int16_t)(rect_at(box, 3) - rect_at(box, 1) - 6), name, 0x4000);
+	DrawString(name);
 	FrameRect(box);
 }
 
