@@ -4280,6 +4280,9 @@ if (TARGET AVFoundation AND TARGET MobileGestalt AND TARGET CoreServices)
 		endif()
 	endforeach()
 endif()
+if (TARGET MobileGestalt)
+	darling_guest_test(mobilegestalt_copy_ownership LIBRARIES MobileGestalt CoreFoundation)
+endif()
 darling_guest_test(avfoundation_quicktime_constants LIBRARIES AVFoundation)
 # AVFoundation re-exports AVFAudio, which the linker has to find in the build tree
 foreach (target IN ITEMS avfoundation_quicktime_constants_x86_64 avfoundation_quicktime_constants_i386
