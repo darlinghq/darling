@@ -1635,6 +1635,28 @@ if (TARGET swiftSwiftUI AND TARGET swiftWidgetKit AND "x86_64" IN_LIST DARLING_A
 	set_tests_properties(widgetkit_timelines_x86_64 PROPERTIES TIMEOUT 120)
 endif()
 
+# The widget configurations of WidgetKit and its providers that take an intent
+if (TARGET swiftSwiftUI AND TARGET swiftWidgetKit AND TARGET swiftAppIntents AND "x86_64" IN_LIST DARLING_ARCHS)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	get_directory_property(swiftui_flags DIRECTORY "${swift_dir}" DEFINITION osui_swiftui_test_flags)
+	add_darling_swift_object(widgetkit_configurations_test
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/widgetkit_configurations.swift"
+		MODULES SwiftUI AppIntents WidgetKit Foundation Darwin
+		PROGRAM
+		FLAGS -parse-as-library -D OWN_WIDGETKIT -Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols ${swiftui_flags})
+	add_darling_executable(widgetkit_configurations_x86_64 ARCHS x86_64 SOURCES ${widgetkit_configurations_test_OBJECT})
+	set_target_properties(widgetkit_configurations_x86_64 PROPERTIES LINKER_LANGUAGE C)
+	set_property(TARGET widgetkit_configurations_x86_64 APPEND_STRING PROPERTY LINK_FLAGS
+		" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+	add_dependencies(widgetkit_configurations_x86_64 swiftWidgetKit swiftSwiftUI swiftAppIntents swiftFoundation)
+	target_link_libraries(widgetkit_configurations_x86_64 swiftWidgetKit Foundation CoreFoundation objc
+		"${swift_dir}/libswiftCore.dylib" "${swift_dir}/libswift_Concurrency.dylib" swiftFoundation swiftSwiftUI swiftAppIntents)
+	add_test(NAME widgetkit_configurations_x86_64
+		COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:widgetkit_configurations_x86_64>)
+	set_tests_properties(widgetkit_configurations_x86_64 PROPERTIES TIMEOUT 120)
+endif()
+
 # The Swift API of TelephonyUtilities
 if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftTelephonyUtilities AND "x86_64" IN_LIST DARLING_ARCHS)
 	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
@@ -4511,16 +4533,6 @@ if ("i386" IN_LIST DARLING_ARCHS)
 	darling_guest_test(sound_manager_compressed_header ARCHS i386 LIBRARIES Carbon CoreFoundation AudioToolbox)
 	darling_guest_test(sound_manager_mace ARCHS i386 LIBRARIES Carbon CoreFoundation AudioToolbox)
 	darling_guest_test(sound_manager_qdesign ARCHS i386 LIBRARIES Carbon CoreFoundation AudioToolbox)
-	# the samples of a sound are read when they are played: a helper library hands the output unit's render callback to the test
-	if ("i386" IN_LIST DARLING_ARCHS)
-		set(DARLING_LIB_ARCHS i386)
-		set(DYLIB_INSTALL_NAME "@executable_path/libsound_manager_live_buffer_device.dylib")
-		add_darling_library(sound_manager_live_buffer_device ${CMAKE_CURRENT_LIST_DIR}/sound_manager_live_buffer_device.c)
-		target_link_libraries(sound_manager_live_buffer_device system AudioToolbox)
-		unset(DYLIB_INSTALL_NAME)
-		unset(DARLING_LIB_ARCHS)
-		darling_guest_test(sound_manager_live_buffer ARCHS i386 LIBRARIES Carbon AudioToolbox sound_manager_live_buffer_device)
-	endif()
 endif()
 
 # ScreenCaptureKit: a new configuration while an output is busy

@@ -214,8 +214,9 @@ if (COMPONENT_gui_stubs)
 	add_subdirectory(LiveCommunicationKit)
 	add_subdirectory(PaperKit)
 	add_subdirectory(ImagePlayground) # after PencilKit
-	add_subdirectory(WidgetKit)
+	# WidgetKit links AppIntents, whose target has to exist first.
 	add_subdirectory(AppIntents)
+	add_subdirectory(WidgetKit)
 	add_subdirectory(_MapKit_SwiftUI)
 	add_subdirectory(AppTrackingTransparency)
 	add_subdirectory(AdSupport)
