@@ -27,6 +27,22 @@ NSURL *FinderDropFolderForItem(NSURL *item)
     return [NSURL fileURLWithPath:[folder path] isDirectory:YES];
 }
 
+NSDragOperation FinderDropOnApplicationOperation(NSArray<NSURL *> *items, NSURL *application, NSDragOperation sourceMask)
+{
+    for (NSURL *item in items) {
+        Boolean accepts = false;
+        if (LSCanURLAcceptURL((__bridge CFURLRef) item, (__bridge CFURLRef) application, kLSRolesAll, kLSAcceptDefault, &accepts) != noErr || !accepts)
+            return NSDragOperationNone;
+    }
+    return sourceMask & NSDragOperationGeneric ? NSDragOperationGeneric : sourceMask & NSDragOperationCopy;
+}
+
+void FinderOpenDroppedItems(NSArray<NSURL *> *items, NSURL *application)
+{
+    for (NSURL *item in items)
+        [[NSWorkspace sharedWorkspace] openFile:[item path] withApplication:[application path]];
+}
+
 NSArray<NSURL *> *FinderDraggedFileURLs(NSPasteboard *pasteboard)
 {
     NSArray<NSURL *> *urls = [pasteboard readObjectsForClasses:@[ [NSURL class] ]

@@ -180,15 +180,19 @@ int cfm_main(int argc, char **argv, const struct cfm_host *host, FILE *err)
 	enum cfm_resfork_status sysres;
 	int16_t (*current_resource_file)(void);
 	int16_t app_refnum = 0;
+	int print;
 
 	if (argc < 2) {
-		fprintf(err, "usage: LaunchCFMApp <file.pef> [document ...]\n");
+		fprintf(err, "usage: LaunchCFMApp <file.pef> [-print] [document ...]\n");
 		return 2;
 	}
 	path = argv[1];
-	/* the paths after the program's own are the documents it is opened with; a file that is not there fails the launch */
-	if (!cfm_app_files_resolve(host, (const char *const *)argv + 2, (unsigned)(argc - 2), msg, sizeof msg))
+	/* the paths after the program's own are the documents it is opened with, or to print; a file that is not there fails the launch */
+	print = argc > 2 && strcmp(argv[2], "-print") == 0;
+	if (!cfm_app_files_resolve(host, (const char *const *)argv + 2 + print, (unsigned)(argc - 2 - print), msg, sizeof msg))
 		return fail(err, path, msg);
+	if (print)
+		cfm_app_files_to_print();
 	loaded = cfm_file_load(path, host, &file, msg, sizeof msg);
 	if (!loaded && !file.regular)
 		return fail(err, path, msg);
