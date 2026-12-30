@@ -6420,3 +6420,47 @@ if (TARGET Coherence AND SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND TARGET
 		set_tests_properties(${test} PROPERTIES TIMEOUT 120)
 	endforeach()
 endif()
+
+# FMFCore Swift APIs
+if (TARGET FMFCore AND TARGET FindMyLocate AND SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND TARGET swiftFoundation AND TARGET swiftObjectiveC AND TARGET swiftDarwin)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	set(fmfcore_test_modules Foundation ObjectiveC Darwin)
+	set(fmfcore_test_overlays swiftFoundation swiftObjectiveC swiftDarwin)
+	foreach (overlay IN ITEMS CoreLocation Contacts)
+		if (TARGET swift${overlay})
+			list(APPEND fmfcore_test_modules ${overlay})
+			list(APPEND fmfcore_test_overlays swift${overlay})
+		endif()
+	endforeach()
+
+	add_darling_swift_object(fmfcore_api_test
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/fmfcore_api.swift"
+		MODULES ${fmfcore_test_modules}
+		SUBDIR_MODULES FindMyLocate/FindMyLocate FMFCore/FMFCore
+		FLAGS
+			-Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols
+			-Xcc "-fmodule-map-file=${CMAKE_SOURCE_DIR}/src/private-frameworks/FMFCore/swift/Shims/module.modulemap"
+			-Xcc "-fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap")
+	set(previous)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(test fmfcore_api_${arch})
+		add_darling_executable(${test} ARCHS ${arch} SOURCES ${fmfcore_api_test_OBJECT})
+		set_target_properties(${test} PROPERTIES LINKER_LANGUAGE C)
+		if (previous)
+			add_dependencies(${test} ${previous}) # they share the Swift object
+		endif()
+		set(previous ${test})
+		set_property(TARGET ${test} APPEND_STRING PROPERTY LINK_FLAGS
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+		add_dependencies(${test} FMFCore FindMyLocate FMCore FMF ${fmfcore_test_overlays})
+		target_link_libraries(${test} FMFCore FindMyLocate FMCore FMF Contacts CoreLocation Foundation CoreFoundation objc system
+			"${swift_dir}/libswiftCore.dylib"
+			"${swift_dir}/libswift_Concurrency.dylib")
+		foreach (overlay_target IN LISTS fmfcore_test_overlays)
+			target_link_libraries(${test} "$<TARGET_FILE:${overlay_target}>")
+		endforeach()
+		add_test(NAME ${test} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${test}>)
+		set_tests_properties(${test} PROPERTIES TIMEOUT 120)
+	endforeach()
+endif()
