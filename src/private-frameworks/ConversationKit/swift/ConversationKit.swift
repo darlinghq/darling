@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Darling Developers
 
+import ConversationKitShims
 import Foundation
+import UIKit
 
 // GUESS: no requirement is known.
 public protocol PowerSaverManaging: AnyObject {}
@@ -50,4 +52,63 @@ public final class Features {
 
 	public var lvmEverywhereEnabled: Bool { false }
 	public var isFaceTimeLaunchPageEnabled: Bool { false }
+}
+
+// GUESS: class-bound protocol with no known requirements (not yet measured on macOS 26).
+public protocol VideoStatusProviding: AnyObject {}
+
+/// Stub: tracks no video status (GUESS: NSObject subclass, not yet measured on macOS 26).
+public final class VideoStatusProvider: NSObject, VideoStatusProviding {
+	public init(callCenter: TUCallCenter) {
+		_ = callCenter
+		super.init()
+		NSLog("STUB: ConversationKit.VideoStatusProvider.init(callCenter:) does nothing")
+	}
+}
+
+// GUESS: class-bound protocol (not yet measured on macOS 26).
+public protocol CallControlsFullScreenStatusViewing: AnyObject {
+	func update(statusLayoutGuide: UILayoutGuide)
+}
+
+/// Stub: empty full-screen call status view (GUESS: UIView subclass, not yet measured on macOS 26).
+open class CallControlsFullScreenStatusView: UIView, CallControlsFullScreenStatusViewing {
+	open func update(statusLayoutGuide: UILayoutGuide) {
+		_ = statusLayoutGuide
+		NSLog("STUB: ConversationKit.CallControlsFullScreenStatusView.update(statusLayoutGuide:) does nothing")
+	}
+}
+
+/// Stub: full-screen call status view model (GUESS: NSObject subclass with weak view reference, not yet measured on macOS 26).
+public final class CallControlsFullScreenStatusViewModel: NSObject {
+	public weak var view: (any CallControlsFullScreenStatusViewing)?
+
+	public init(powerSaverManager: any PowerSaverManaging, videoStatusProvider: (any VideoStatusProviding)?) {
+		_ = powerSaverManager
+		_ = videoStatusProvider
+		super.init()
+		NSLog("STUB: ConversationKit.CallControlsFullScreenStatusViewModel.init does nothing")
+	}
+
+	public func startObservingStatesIfNeeded() {
+		NSLog("STUB: ConversationKit.CallControlsFullScreenStatusViewModel.startObservingStatesIfNeeded does nothing")
+	}
+}
+
+/// Stub: empty call buttons stack view controller (GUESS: UIViewController subclass, not yet measured on macOS 26).
+public final class ButtonsStackViewController: UIViewController {
+	public init(
+		isFrontFacingOrExternal: @escaping (AVCaptureDevice) -> Bool,
+		updateVideoLayers: @escaping (AVCaptureDevicePosition) -> Void
+	) {
+		_ = isFrontFacingOrExternal
+		_ = updateVideoLayers
+		super.init(nibName: nil, bundle: nil)
+		NSLog("STUB: ConversationKit.ButtonsStackViewController.init does nothing")
+	}
+
+	@available(*, unavailable)
+	public required init?(coder: NSCoder) {
+		fatalError("init(coder:) is not implemented")
+	}
 }
