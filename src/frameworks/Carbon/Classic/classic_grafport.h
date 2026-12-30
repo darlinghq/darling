@@ -86,9 +86,6 @@ struct classic_qd_host {
 	int (*is_valid_port)(void *ctx, void *port);  /* optional: NULL treats non-NULL as valid */
 	void (*get_port_bounds)(void *ctx, void *port, struct classic_qd_rect *out);
 	void (*set_port_bounds)(void *ctx, void *port, const struct classic_qd_rect *r);
-	/* optional: the port's visible and clip regions become a copy of the region of the handle */
-	void (*set_vis_region)(void *ctx, void *port, void *region_handle);
-	void (*set_clip_region)(void *ctx, void *port, void *region_handle);
 	void (*get_pix_bounds)(void *ctx, void *port, struct classic_qd_rect *out);  /* optional */
 	void (*get_pen_location)(void *ctx, void *port, struct classic_qd_point *out);
 	void (*set_pen_location)(void *ctx, void *port, struct classic_qd_point pt);
@@ -149,6 +146,9 @@ struct classic_qd_host {
 	/* optional: the record's fgColor and bkColor as QuickDraw keeps them: pixel values in a color port, color numbers in a basic one */
 	int32_t (*get_fg_color_index)(void *ctx, void *port);
 	int32_t (*get_bk_color_index)(void *ctx, void *port);
+	/* optional: the port's visible and clip regions become a copy of the region of the handle */
+	void (*set_vis_region)(void *ctx, void *port, void *region_handle);
+	void (*set_clip_region)(void *ctx, void *port, void *region_handle);
 };
 
 struct classic_qd_state {
