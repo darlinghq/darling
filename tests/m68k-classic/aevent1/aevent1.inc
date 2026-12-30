@@ -4,6 +4,8 @@
 	.set _LoadSeg, 0xA9F0
 	.set _ExitToShell, 0xA9F4
 	.set _Gestalt, 0xA1AD
+	.set _TickCount, 0xA975
+	.set _Button, 0xA974
 	.set _Pack8, 0xA816
 	.set _WaitNextEvent, 0xA860
 	.set _HCreate, 0xA208
@@ -31,6 +33,7 @@
 	.set R_ID, 16			| long: its event ID
 	.set R_PROCESS_ERR, 20		| word: AEProcessAppleEvent
 	.set R_CALLS, 22		| word: how often a handler ran
+	.set R_EARLY, 24		| word: R_CALLS before the first event call
 	.set RECORD_SIZE, 32
 	.set RECORD_MAGIC, 0x41455631
 	.set PB_SIZE, 128

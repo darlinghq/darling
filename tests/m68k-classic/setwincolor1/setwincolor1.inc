@@ -6,6 +6,9 @@
 	.set _ExitToShell, 0xA9F4
 	.set _NewCWindow, 0xAA45
 	.set _SetWinColor, 0xAA41
+	.set _NewControl, 0xA954
+	.set _SetControlColor, 0xAA43
+	.set _GetCRefCon, 0xA95A
 	.set _DisposeWindow, 0xA914
 	.set _GetWRefCon, 0xA917
 
@@ -28,8 +31,9 @@
 | The result record, big-endian, in the file SETWINCOLOR1.result.
 	.set R_MAGIC, 0			| 'SWC1'
 	.set R_WINDOW, 4		| long: the WindowPtr NewCWindow gave (not NIL)
+	.set R_CREFCON, 12		| long: GetCRefCon of a control after SetControlColor (0x0badcafe)
 	.set R_REFCON, 8		| long: GetWRefCon of it after SetWinColor (0x12345678)
-	.set RECORD_SIZE, 12
+	.set RECORD_SIZE, 16
 	.set RECORD_MAGIC, 0x53574331
 
 	.set PB_SIZE, 128

@@ -398,6 +398,7 @@ static void parse_stream_properties(struct stream_parse_context* context,
 			{
 				stream->x = first;
 				stream->y = second;
+				stream->has_position = 1;
 			}
 			else if (key && strcmp(key, "source_type") == 0
 				&& dbus->message_iter_get_arg_type(&variant) == DBUS_TYPE_UINT32)

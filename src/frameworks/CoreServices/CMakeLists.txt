@@ -99,7 +99,7 @@ if (DARLING_PPC)
 		INSTALL_NAME /System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices
 		COMPATIBILITY_VERSION ${DYLIB_COMPAT_VERSION}
 		CURRENT_VERSION ${DYLIB_CURRENT_VERSION}
-		REEXPORT CoreFoundation CFNetwork CarbonCore AE LaunchServices OSServices DictionaryServices Metadata SearchKit
+		REEXPORT CoreFoundation CFNetwork CarbonCore AE LaunchServices OSServices DictionaryServices Metadata SearchKit WebServicesCore
 		LIBRARIES system)
 	add_dependencies(CoreServices_ppc cf_ppc_mirror)
 	darling_ppc_merge(CoreServices CoreServices)
@@ -127,3 +127,11 @@ configure_file(SystemVersionCompat.plist.in SystemVersionCompat.plist @ONLY)
 
 install(FILES ${CMAKE_CURRENT_BINARY_DIR}/SystemVersion.plist DESTINATION "libexec/darling/System/Library/CoreServices")
 install(FILES ${CMAKE_CURRENT_BINARY_DIR}/SystemVersionCompat.plist DESTINATION "libexec/darling/System/Library/CoreServices")
+
+# The CFNetwork submodule's sources are separate from the clean-room diagnostic implementation.
+function(add_cfnetwork_diagnostics)
+	if (TARGET CFNetwork_obj)
+		target_sources(CFNetwork_obj PRIVATE "${CMAKE_SOURCE_DIR}/src/frameworks/CoreServices/src/CFNetDiagnostics.c")
+	endif ()
+endfunction()
+cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL add_cfnetwork_diagnostics)

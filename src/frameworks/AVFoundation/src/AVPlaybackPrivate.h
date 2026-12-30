@@ -60,6 +60,8 @@ CGImageRef AVPlaybackCreateImageFromPixelBuffer(CVPixelBufferRef pixelBuffer);
 
 @interface AVMetadataItem (AVMetadataPrivate)
 - (instancetype)_initWithUserDataType:(uint32_t)type payload:(NSData *)payload;
+- (AVMetadataItemInternal *)_internal;
+- (id)_copyWithClass:(Class)cls zone:(NSZone *)zone;
 @end
 
 @interface AVAssetTrack (AVPlaybackPrivate)

@@ -2189,6 +2189,7 @@ static void quit_exit(struct run *r, int status)
 {
 	classic_reshandles_run_warnings(&r->l->mem);
 	run_app_term(r);
+	classic_update_resource_files();
 	classic_driver_goodbye();
 	print_unserved(r);
 	if (classic_idle_traced)
@@ -2721,6 +2722,16 @@ static int16_t reopened(const void *event, void *reply, void *refcon)
 	return 0;
 }
 
+/* A program's Apple events wait for its event loop from the start: its handlers run when it calls AEProcessAppleEvent, not
+   while it is still starting up (HIToolbox). */
+static void queue_apple_events(void)
+{
+	void (*queue)(void) = (void *)classic_glue_import("_HIClassicQueueAppleEvents");
+
+	if (queue != NULL)
+		queue();
+}
+
 static void take_reopen_events(void)
 {
 	int16_t (*install)(uint32_t, uint32_t, int16_t (*)(const void *, void *, void *), void *, uint8_t) =
@@ -2896,6 +2907,7 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 	classic_dcmp_install();
 	route_mixed_mode(&r);
 	engine_lock(&r);
+	queue_apple_events();
 	take_reopen_events();
 	if (l->kind == CLASSIC_KIND_DESK) {
 		status = run_desk_host(&r);
@@ -2911,8 +2923,10 @@ int classic_run(struct classic_launch *l, const struct classic_host *host, const
 			status = 0;
 		}
 	}
-	if (status != CLASSIC_EXIT_FAILURE)  /* a crash runs no clean-up */
+	if (status != CLASSIC_EXIT_FAILURE) {  /* a crash runs no clean-up */
+		classic_update_resource_files();
 		classic_driver_goodbye();
+	}
 	r.ended = 1;
 	print_unserved(&r);
 	if (classic_idle_traced)

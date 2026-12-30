@@ -485,7 +485,7 @@ CFArrayRef MDItemCopyAttributesBulk(CFArrayRef items, CFArrayRef names) {
 	return result;
 }
 
-CFDictionaryRef MDItemCopyAttributeList(MDItemRef item, ...) {
+static CFDictionaryRef _MDItemCopyAttributeArguments(MDItemRef item, va_list args) {
 	if (!item)
 		return NULL;
 	CFMutableDictionaryRef values = CFDictionaryCreateMutable(NULL, 0, &kCFTypeDictionaryKeyCallBacks,
@@ -495,13 +495,26 @@ CFDictionaryRef MDItemCopyAttributeList(MDItemRef item, ...) {
 
 	struct stat info;
 	bool exists = _MDItemStat(item, &info);
-	va_list args;
-	va_start(args, item);
 	CFStringRef name;
 	while ((name = va_arg(args, CFStringRef)) != NULL)
 		_MDItemAddAttribute(values, item, name, &info, exists);
-	va_end(args);
 	return values;
+}
+
+CFDictionaryRef MDItemCopyAttributeList(MDItemRef item, ...) {
+	va_list args;
+	va_start(args, item);
+	CFDictionaryRef result = _MDItemCopyAttributeArguments(item, args);
+	va_end(args);
+	return result;
+}
+
+CFDictionaryRef __MDItemCopyAttributesEllipsis1(MDItemRef item, ...) {
+	va_list args;
+	va_start(args, item);
+	CFDictionaryRef result = _MDItemCopyAttributeArguments(item, args);
+	va_end(args);
+	return result;
 }
 
 CFArrayRef MDItemCopyAttributeNames(MDItemRef item) {

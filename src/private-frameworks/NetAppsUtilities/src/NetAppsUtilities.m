@@ -86,7 +86,6 @@ NAU_PAD_CLASS(NADecayingTimer, 32)
 NAU_PAD_CLASS(NADelegateDispatcher, 48)
 NAU_PAD_CLASS(NADelegateMethodLogSettings, 32)
 NAU_PAD_CLASS(NADescriptionBuilder, 48)
-NAU_PAD_CLASS(NAFuture, 48)
 NAU_PAD_CLASS(NAGroupDiffOperation, 32)
 NAU_PAD_CLASS(NAGroupedItemDiff, 40)
 NAU_PAD_CLASS(NAIdentity, 8)
@@ -107,7 +106,6 @@ NAU_PAD_CLASS(NAValueThrottler, 40)
 @implementation NADelegateDispatcher @end
 @implementation NADelegateMethodLogSettings @end
 @implementation NADescriptionBuilder @end
-@implementation NAFuture @end
 @implementation NAGroupDiffOperation @end
 @implementation NAGroupedItemDiff @end
 @implementation NAIdentity @end
