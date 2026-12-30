@@ -20,6 +20,7 @@ add_darling_swift_object(ConversationKit
 	SOURCES
 		swift/ConversationKit.swift
 		swift/RecentsModels.swift
+		swift/RecentsController.swift
 	MODULES Foundation CoreGraphics ObjectiveC Contacts SwiftUI FaceTimeMessageStore
 	MODULE_SUBDIR iOSSupport
 	SUBDIR_MODULES iOSSupport/UIKit
