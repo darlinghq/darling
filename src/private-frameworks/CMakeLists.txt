@@ -542,6 +542,7 @@ if (COMPONENT_gui)
 		# The implementation behind the iOSSupport UIKit umbrella, and its AppKit bridge.
 		darling_add_unit(pfw-UIKitMacHelper UIKitMacHelper)
 		darling_add_unit(pfw-UIKitCore UIKitCore)
+		darling_add_unit(pfw-Home Home)
 		darling_add_unit(pfw-PrintKitUI PrintKitUI)
 		darling_add_unit(pfw-ShareSheet ShareSheet)
 		darling_add_unit(pfw-HomeUICommon HomeUICommon)
@@ -568,6 +569,8 @@ if (COMPONENT_gui)
 		add_subdirectory(CallsAppUI)
 
 		add_subdirectory(FaceTimeMac)
+
+		add_subdirectory(HomeDataModel)
 		add_subdirectory(TelephonyUI)
 		add_subdirectory(ScreenContinuityServices)
 		add_subdirectory(SPShared)

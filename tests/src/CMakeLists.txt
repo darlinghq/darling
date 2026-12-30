@@ -3409,6 +3409,14 @@ if (TARGET AXAssetLoader AND TARGET AccessibilitySharedSupport AND TARGET HMFoun
 	endforeach()
 endif()
 
+# Names and functions of Home
+if (TARGET Home AND DARLING_ARCHS_64BIT)
+	darling_guest_test(home_framework ARCHS ${DARLING_ARCHS_64BIT})
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(home_framework_${arch} Home)
+	endforeach()
+endif()
+
 # The functions of PhotosFormats
 if (TARGET PhotosFormats AND DARLING_ARCHS_64BIT)
 	darling_guest_test(photosformats_functions ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES UniformTypeIdentifiers)
@@ -6956,6 +6964,42 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND TARGET CloudKit AND TARGET 
 			add_dependencies(${target} swiftCoreLocation)
 			target_link_libraries(${target} CoreLocation swiftCoreLocation)
 		endif()
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+	endforeach()
+endif()
+
+# HomeKit without homes
+if (TARGET HomeKit AND DARLING_ARCHS_64BIT)
+	darling_guest_test(homekit ARCHS ${DARLING_ARCHS_64BIT})
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		add_dependencies(homekit_${arch} HomeKit)
+	endforeach()
+endif()
+
+# The types of HomeDataModel that Home imports
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET HomeDataModel AND TARGET HomeKit AND TARGET swiftFeatureFlags AND TARGET swiftos AND DARLING_ARCHS_64BIT)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	add_darling_swift_object(homedatamodel_types_test
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/homedatamodel_types.swift"
+		MODULES Foundation FeatureFlags os
+		SUBDIR_MODULES iOSSupport/HomeDataModel
+		FLAGS -Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap
+			-Xcc -fmodule-map-file=${CMAKE_SOURCE_DIR}/src/private-frameworks/HomeDataModel/swift/shims/module.modulemap
+			-Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols)
+	set(previous "")
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(target homedatamodel_types_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${homedatamodel_types_test_OBJECT})
+		set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C)
+		set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+		if (previous)
+			add_dependencies(${target} ${previous})
+		endif()
+		set(previous ${target})
+		target_link_libraries(${target} HomeDataModel HomeKit swiftFeatureFlags swiftos Foundation objc "${swift_dir}/libswiftCore.dylib" swiftFoundation)
 		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
 	endforeach()
