@@ -21,6 +21,11 @@ import Foundation
 import UniformTypeIdentifiers
 
 /// An entity that can go into the Spotlight index.
+// CoreSpotlight's setter of a standard attribute, which removes the attribute for nil.
+@objc private protocol _CSStandardAttributes {
+    @objc(_csSetCopiedObject:forKey:) func setStandardAttribute(_ value: NSObject?, forKey key: NSString)
+}
+
 @available(macOS 15.0, iOS 18.0, *)
 public protocol IndexedEntity: AppEntity {
     /// What the index holds about the entity.
@@ -94,7 +99,7 @@ extension CSSearchableItemAttributeSet {
     // associateAppEntity on macOS 26.7.3.
     // macOS 26.7.3 puts these keys among the standard attributes, not the custom ones, which may not start with kMD.
     private func _setAttribute(_ value: NSObject?, _ key: String) {
-        _ = perform(NSSelectorFromString("_csSetCopiedObject:forKey:"), with: value, with: key as NSString)
+        unsafeBitCast(self, to: _CSStandardAttributes.self).setStandardAttribute(value, forKey: key as NSString)
     }
 
     // GUESS: the key of the property names, and storing only the sorted names (the values may not

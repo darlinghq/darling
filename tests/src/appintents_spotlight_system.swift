@@ -21,9 +21,12 @@ private func checkExport(_ handle: UnsafeMutableRawPointer?, _ sym: String) {
     check(dlsym(handle, sym) != nil, "dlsym(\(sym))")
 }
 
+@objc private protocol StandardAttributes {
+    @objc(_csObjectForKey:) func standardAttribute(forKey key: NSString) -> AnyObject?
+}
+
 private func customValue(_ attrs: CSSearchableItemAttributeSet, _ name: String) -> Any? {
-    let result: Unmanaged<AnyObject>? = attrs.perform(NSSelectorFromString("_csObjectForKey:"), with: name as NSString)
-    return result?.takeUnretainedValue()
+    return unsafeBitCast(attrs, to: StandardAttributes.self).standardAttribute(forKey: name as NSString)
 }
 
 @available(macOS 15.0, iOS 18.0, *)
