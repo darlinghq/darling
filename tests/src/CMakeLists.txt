@@ -42,11 +42,13 @@ function(darling_guest_test name)
 	endforeach()
 endfunction()
 
+darling_guest_test(contacts_change_history ARCHS x86_64 LIBRARIES Foundation Contacts)
 # LaunchServices: the types of disk images (DiskImageMounter.app must be installed, it declares them)
 if (COMPONENT_gui)
 	darling_guest_test(disk_image_type_tags LIBRARIES CoreServices CoreFoundation)
 endif()
 
+darling_guest_test(photos_authorization LIBRARIES Foundation Photos)
 # launchservicesd: requests with missing or wrong contents
 darling_guest_test(launchservicesd_malformed_requests LIBRARIES CoreFoundation)
 
@@ -71,7 +73,7 @@ if (DARLING_PPC)
 		a5base1 adb1 async1 asyncfm1 blessed1 cdefpk1 centry1 copybounds1 cpal1 crsrvec1 cstack1 ctab24 cursres1 date1 dbgstr1 devmgr1
 		devmgr2 devmgr3 errsnd1 fcache1 fcb1 fcbsc1 files1 fixconv1 fontfl1 fsp1 gmach1 gmenu1 gvp1 gworld1 heap32_1 help1 initpack1
 		jswap1 launch1 lmq1 lowram1 lseg3 lseg5 mbar0 mbarlist1 meastext1 mem24 memfam1 memrealloc1 memutil1 menu1 menulist1 mmppc1
-		mmppc2 mmppc3 mplock1 nm1 onebit1 openrf1 openwd1 osflags1 pal1 paramtext1 partition1 pbrec1 pixmap24 portrgn1 preload1 print1
+		mmppc2 mmppc3 mplock1 nm1 onebit1 openapp1 openrf1 openwd1 osflags1 pal1 paramtext1 partition1 pbrec1 pixmap24 portrgn1 preload1 print1
 		procinfo1 pt1 qderr1 qtmovie1 rec1 regs1 report1 reswrite1 rgn1 romver1 sane1 scrap1 screenclut1 scriptutil1 seghigh1 setvinfo1
 		slotint1 slotvbl1 snd65 sndalign1 sndcmd1 sndrv1 sound1 strhandle1 strings1 strip1 swmmu1 sysfolder1 sysmap1 sysres1 tbutil1
 		tedisp1 tejust1 tesel1 tm1 trace1 vbl1 vbltrap1 vblwait1 vinfo1 vols1 vpath1 vref1 vsize1)
@@ -320,6 +322,13 @@ darling_guest_test(carbon_param_text ARCHS i386 LIBRARIES Carbon)
 
 # HIToolbox: the default button of a dialog, outlined for a classic program and in the default look for another
 darling_guest_test(carbon_dialog_default_button DISPLAY ARCHS i386 LIBRARIES Carbon)
+
+# OpenGL: a surface that one context rendered into, taken as a texture by a context of another device
+darling_guest_test(cgl_iosurface_other_device DISPLAY LIBRARIES AppKit OpenGL IOSurface)
+# HIToolbox: a window that changes size keeps what was drawn in it
+darling_guest_test(carbon_window_resize DISPLAY ARCHS i386 LIBRARIES Carbon)
+# HIToolbox: the content of a window that is shown is painted without any drawing of the program
+darling_guest_test(carbon_window_background DISPLAY LIBRARIES Carbon)
 
 # HIToolbox: the content color of a dialog and an alert from their color tables
 darling_guest_test(carbon_dialog_color_table DISPLAY ARCHS i386 LIBRARIES Carbon)
@@ -1430,6 +1439,7 @@ darling_guest_test(audiounit_callback_buffer ARCHS x86_64 i386 arm64 LIBRARIES A
 
 # libsqlite3
 darling_guest_test(sqlite_wal_synchronous LIBRARIES sqlite3)
+darling_guest_test(sqlite_modules LIBRARIES sqlite3)
 
 # AddressBookCore re-exports AddressBook
 if (TARGET AddressBookCore AND DARLING_ARCHS_64BIT)
@@ -2132,14 +2142,14 @@ foreach (name IN ITEMS
 	uikit_graphics_context uikit_hello_window uikit_image_empty uikit_image_values uikit_input_gesture_recognizers
 	uikit_input_menus uikit_input_scroll_physics uikit_insets_offset uikit_key_command_repeat_behavior
 	uikit_keyboard_notifications uikit_label_layout uikit_label_system_font uikit_label_text uikit_layout_margins uikit_layout_values
-	uikit_lists-leftovers_models uikit_lists-leftovers_views uikit_mac_idiom_setting uikit_nav_clip_underlap uikit_nested_collection_view uikit_pasteboard_content_size
+	uikit_lists-leftovers_models uikit_lists-leftovers_views uikit_mac_idiom_setting uikit_nav_clip_underlap uikit_navbar_background_effects uikit_navbar_hides_shadow uikit_nested_collection_view uikit_pasteboard_content_size
 	uikit_presentation_window_resize uikit_private_classes uikit_private_constants uikit_private_functions
 	uikit_private_geometry uikit_private_methods uikit_private_symbols uikit_remainder_dynamics uikit_remainder_members uikit_scene_configuration uikit_screens
 	uikit_scrolling_collectionview uikit_scrolling_indicators uikit_scrolling_scrollview uikit_scrolling_tableview uikit_split_separators uikit_subview_insets uikit_system_black_color
 	uikit_text_attachments uikit_text_drawing uikit_text_formatting_configuration uikit_text_input
 	uikit_text_styles uikit_textkit2_navigation uikit_textleft_search uikit_textleft_services
 	uikit_textleft_tokenizer uikit_super_delegates uikit_fitting_size uikit_text_placeholder uikit_view_render uikit_menu_repeat uikit_view_additive uikit_view_descendant uikit_view_disable_animation uikit_view_hierarchy uikit_view_nil_subview
-	uikit_views_visual uikit_visual_effect_group_name uikit_window_scene)
+	uikit_views_visual uikit_visual_effect_capture_group uikit_visual_effect_group_name uikit_window_root_sheet uikit_window_scene)
 
 	if (TARGET UIKitCore AND "x86_64" IN_LIST DARLING_ARCHS)
 		add_darling_executable(${name}_x86_64 ARCHS x86_64 SOURCES ${name}.m)
@@ -3001,6 +3011,15 @@ endif()
 # The Mac Catalyst ContactsUI is 64-bit only
 if (TARGET ContactsUI_iOSSupport)
 	darling_guest_test(contactsui_catalyst_names ARCHS x86_64)
+endif()
+
+# The Mac Catalyst MetalKit, where MTKView is a UIView (64-bit only)
+# MetalKit is added after this directory, so its target is named here before it exists.
+if (COMPONENT_dev_gui_common AND TARGET UIKitCore AND "x86_64" IN_LIST DARLING_ARCHS)
+	darling_guest_test(metalkit_catalyst_view DISPLAY ARC ARCHS x86_64 LIBRARIES UIKitCore QuartzCore CoreGraphics)
+	target_compile_definitions(metalkit_catalyst_view_x86_64 PRIVATE DARLING_IOSSUPPORT=1)
+	target_include_directories(metalkit_catalyst_view_x86_64 BEFORE PRIVATE "${CMAKE_SOURCE_DIR}/src/frameworks/UIKit/include")
+	target_link_libraries(metalkit_catalyst_view_x86_64 MetalKit_iOSSupport)
 endif()
 
 # The Mac Catalyst AVKit is 64-bit only
@@ -6197,6 +6216,7 @@ endif()
 # Names that applications import: constants and classes without behaviour of their own
 if (ENABLE_TESTS)
 	darling_guest_test(avfoundation_constants LIBRARIES Foundation AVFoundation AVFAudio)
+darling_guest_test(avfaudio_record_permission LIBRARIES Foundation AVFoundation AVFAudio)
 	darling_guest_test(vision_barcode_symbologies ARCHS arm64 x86_64 LIBRARIES Foundation Vision)
 	darling_guest_test(foundation_nil_directory_path ARCHS arm64 x86_64 i386 LIBRARIES Foundation)
 	if (TARGET AdSupport)

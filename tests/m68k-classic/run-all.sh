@@ -59,6 +59,8 @@ pids=()
 cleanup() {
 	timeout 90 darling shutdown > /dev/null 2>&1
 	[ ${#pids[@]} = 0 ] || kill "${pids[@]}" 2> /dev/null
+	wait
+	rm -r -- "$RUNTIME"
 }
 trap cleanup EXIT
 export XDG_RUNTIME_DIR=$RUNTIME XDG_CONFIG_HOME=$OUT/config

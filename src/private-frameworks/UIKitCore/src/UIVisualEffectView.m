@@ -21,7 +21,19 @@
 #import "UIKitPrivate.h"
 #import "UIKitNibCoding.h"
 
-@implementation UIVisualEffect
+@implementation UIVisualEffect {
+	id _captureGroup;
+}
+/* Private capture-group copy effect; stores the capture group for round-trip
+ * compatibility, backdrop copy rendering is not yet modeled. */
++ (instancetype)_effectCopyingFromCaptureGroup:(id)captureGroup
+{
+	UIVisualEffect *effect = [[self alloc] init];
+	if (effect != nil)
+		effect->_captureGroup = captureGroup;
+	return effect;
+}
+- (id)_captureGroup { return _captureGroup; }
 - (id)copyWithZone:(NSZone *)zone { return self; }
 @end
 
