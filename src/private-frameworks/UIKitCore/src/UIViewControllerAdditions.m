@@ -309,6 +309,23 @@ static _UIViewControllerExtras *extras(UIViewController *controller)
 	return [extras(self)->_contentScrollViews[@(edge)] nonretainedObjectValue];
 }
 
+/* GUESS: private precursor to setContentScrollView:forEdge:, observed at
+ * runtime; bitmask fan-out to setContentScrollView:forEdge: is unmeasured on
+ * macOS (test: tests/src/uikit_controllers_observable_scrollview.m). */
+- (void)_setObservableScrollView:(UIScrollView *)scrollView forEdges:(UIRectEdge)edges
+{
+	static const struct { UIRectEdge rect; NSDirectionalRectEdge dir; } map[] = {
+		{ UIRectEdgeTop, NSDirectionalRectEdgeTop },
+		{ UIRectEdgeLeft, NSDirectionalRectEdgeLeading },
+		{ UIRectEdgeBottom, NSDirectionalRectEdgeBottom },
+		{ UIRectEdgeRight, NSDirectionalRectEdgeTrailing },
+	};
+	for (size_t i = 0; i < sizeof(map) / sizeof(map[0]); i++) {
+		if (edges & map[i].rect)
+			[self setContentScrollView:scrollView forEdge:map[i].dir];
+	}
+}
+
 - (UIScrollView *)_barScrollViewForEdge:(NSDirectionalRectEdge)edge
 {
 	UIScrollView *chosen = [self contentScrollViewForEdge:edge];
