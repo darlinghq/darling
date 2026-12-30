@@ -66,11 +66,21 @@ CF_EXPORT AXUIElementRef AXServerCreateElement(AXServerToken token);
 // False if the element is not one of this process
 CF_EXPORT Boolean AXServerGetToken(AXUIElementRef element, AXServerToken *token);
 
-// Providers with disjoint tokens can share the per-process accessibility port.
+// Providers with disjoint tokens can share the per-process accessibility port. The two highest bits of a token say whose it
+// is: neither is set for the provider of AXServerStart, and one of them for each of the others.
 #define kAXServerAlternateTokenBit (UINT64_C(1) << 63)
-CF_EXPORT AXError AXServerStartAlternate(const AXServerCallbacks *callbacks);
+#define kAXServerSecondAlternateTokenBit (UINT64_C(1) << 62)
+CF_EXPORT AXError AXServerStartAlternate(const AXServerCallbacks *callbacks, AXServerToken tokenBit);
 CF_EXPORT AXUIElementRef AXServerCreateElementWithOwner(AXServerToken token, CFTypeRef owner);
 CF_EXPORT void AXServerPostNotification(AXUIElementRef element, CFStringRef notification);
+// The user info is kept until the observer reads it. Its values are of the types that an attribute can have, and its
+// elements are made with AXServerCreateElement, without an owner.
+CF_EXPORT void AXServerPostNotificationWithUserInfo(AXUIElementRef element, CFStringRef notification,
+	CFDictionaryRef userInfo);
+// Whether anybody waits for the notification, from any element. Without observers it takes no lock.
+CF_EXPORT Boolean AXServerIsObserved(CFStringRef notification);
+// The element is gone: posts AXUIElementDestroyed for it and forgets who observes it
+CF_EXPORT void AXServerElementDestroyed(AXServerToken token);
 
 CF_EXTERN_C_END
 
