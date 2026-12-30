@@ -388,6 +388,15 @@ static UIImage *symbolImage(NSString *name, UIImageConfiguration *configuration,
 	return [self imageWithTintColor:color renderingMode:UIImageRenderingModeAlwaysOriginal];
 }
 
+/* Private; returns an original-mode image tinted to color (unmeasured on macOS;
+ * test: tests/src/uikit_image_flat_color.m). */
+- (UIImage *)_flatImageWithColor:(UIColor *)color
+{
+	if (color == nil)
+		return imageFrom(self, [self CGImage]);
+	return [self imageWithTintColor:color];
+}
+
 - (UIImage *)imageWithConfiguration:(UIImageConfiguration *)configuration
 {
 	UIImageConfiguration *merged = [self configuration] != nil
