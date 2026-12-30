@@ -35,6 +35,12 @@ typedef CF_OPTIONS(UInt32, AXCopyMultipleAttributeOptions) {
 	kAXCopyMultipleAttributeOptionStopOnError = 0x1,
 };
 
+// Whether accessibility is enabled, and whether this process is trusted to use it
+Boolean AXAPIEnabled(void) API_DEPRECATED_WITH_REPLACEMENT("AXIsProcessTrusted", macos(10.0, 10.9));
+extern CFStringRef kAXTrustedCheckOptionPrompt API_AVAILABLE(macos(10.9));
+Boolean AXIsProcessTrustedWithOptions(CFDictionaryRef options) API_AVAILABLE(macos(10.9));
+Boolean AXIsProcessTrusted(void) API_AVAILABLE(macos(10.4));
+
 CFTypeID AXUIElementGetTypeID(void);
 AXUIElementRef AXUIElementCreateApplication(pid_t pid);
 AXUIElementRef AXUIElementCreateSystemWide(void);

@@ -68,12 +68,10 @@ Boolean GetApplicationIsDaemon(void)
     return g_isDaemon;
 }
 
-// These accessibility client functions are stubs: there is no accessibility server, so no observer can
-// be created. The public ones that return an AXError return a documented error.
-void* AXAPIEnabled(void)
+// The older name of the question that AXIsProcessTrusted() answers
+Boolean AXAPIEnabled(void)
 {
-    if (verbose) puts("STUB: AXAPIEnabled called");
-    return NULL;
+    return AXIsProcessTrusted();
 }
 
 // The accessibility right is what lets a program post input to others. There is no right to grant here, so
@@ -89,6 +87,8 @@ Boolean AXIsProcessTrustedWithOptions(CFDictionaryRef options)
     return CGPreflightPostEventAccess();
 }
 
+// These accessibility client functions are stubs. The public ones that return an AXError return a documented
+// error.
 AXError AXMakeProcessTrusted(void)
 {
     if (verbose) puts("STUB: AXMakeProcessTrusted called");

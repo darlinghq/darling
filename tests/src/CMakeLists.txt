@@ -246,6 +246,9 @@ darling_guest_test(accessibility_server LIBRARIES ApplicationServices CoreServic
 # HIServices: accessibility requests to other processes
 darling_guest_test(accessibility_requests LIBRARIES ApplicationServices CoreServices CoreFoundation)
 
+# HIServices: whether the process is trusted, which is so if it can post input
+darling_guest_test(accessibility_trusted DISPLAY LIBRARIES ApplicationServices CoreFoundation)
+
 # Carbon Scrap Manager over the clipboard of a second process.
 darling_guest_test(classic_foreign_scrap ARCHS i386 LIBRARIES Carbon AppKit)
 if (TEST classic_foreign_scrap_i386)
