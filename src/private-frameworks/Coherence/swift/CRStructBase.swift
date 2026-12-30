@@ -157,7 +157,8 @@ extension CRStruct_0 {
     }
     public func encode(to encoder: any Encoder) throws {
         willEncode()
-        _ = encoder.unkeyedContainer()
+        var container = encoder.singleValueContainer()
+        try container.encode(additionalFields.mapValues(\.payload))
     }
     public mutating func merge(_ other: Self) { _ = merge(other) as MergeResult }
     public mutating func merge(_ other: Self) -> MergeResult {

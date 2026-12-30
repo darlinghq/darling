@@ -171,11 +171,10 @@ public struct CRAttributedString<Scope: CRAttributeStringAttributeScope>: CRDT, 
             self.perCharAttributes = CRAttributedString.normalizedAttributes(perCharAttributes, count: text.utf16.count)
         }
         public init(from decoder: CRDecoder) throws {
-            self.text = try decoder.valueContainer().decode(String.self)
-            self.perCharAttributes = Array(repeating: Attributes(), count: self.text.utf16.count)
+            (self.text, self.perCharAttributes) = try CRAttributedString.decodeContent(from: decoder)
         }
         public func encode(to encoder: CREncoder) throws {
-            try encoder.valueContainer().encode(text)
+            try CRAttributedString.encodeContent(text, perCharAttributes, to: encoder)
         }
         public func visitReferences(_ visitor: any ReferenceVisitor) {}
         public func canMerge(delta: Delta) -> Bool { true }
@@ -289,11 +288,10 @@ public struct CRAttributedString<Scope: CRAttributeStringAttributeScope>: CRDT, 
         lhs.text == rhs.text && lhs.perCharAttributes == rhs.perCharAttributes
     }
     public init(from decoder: CRDecoder) throws {
-        let str = try decoder.valueContainer().decode(String.self)
-        self.init(str)
+        (self.text, self.perCharAttributes) = try Self.decodeContent(from: decoder)
     }
     public func encode(to encoder: CREncoder) throws {
-        try encoder.valueContainer().encode(text)
+        try Self.encodeContent(text, perCharAttributes, to: encoder)
     }
     public init(defaultState: ()) throws { self.init() }
     public var isDefaultState: Bool { text.isEmpty }
@@ -349,6 +347,41 @@ public struct CRAttributedString<Scope: CRAttributeStringAttributeScope>: CRDT, 
         return attrs + Array(repeating: Attributes(), count: target - attrs.count)
     }
     public func newRefs(from other: CRAttributedString<Scope>) -> Set<CRKeyPath> { [] }
+
+    // The text, then its runs: the length of each, and the names and values of its attributes.
+    internal static func encodeContent(_ text: String, _ perChar: [Attributes], to encoder: CREncoder) throws {
+        let container = try encoder.valueContainer()
+        try container.encode(text)
+        let runs = buildRuns(from: perChar)
+        try container.encode(Int64(runs.count))
+        for run in runs {
+            try container.encode(Int64(run.range.count))
+            try container.encode(Int64(run.attributes.storage.count))
+            for (name, value) in run.attributes.storage.sorted(by: { $0.key < $1.key }) {
+                try container.encode(name)
+                try value.encode(to: encoder)
+            }
+        }
+    }
+
+    internal static func decodeContent(from decoder: CRDecoder) throws -> (String, [Attributes]) {
+        let container = try decoder.valueContainer()
+        let text = try container.decode(String.self)
+        let length = text.utf16.count
+        var perChar: [Attributes] = []
+        for _ in 0..<(try container.readCount()) {
+            let runLength = try container.decode(Int64.self)
+            guard runLength > 0, runLength <= Int64(length - perChar.count) else { throw CRCodingError.invalidData }
+            var storage: [String: AnyCRValue] = [:]
+            for _ in 0..<(try container.readCount()) {
+                let name = try container.decode(String.self)
+                storage[name] = try AnyCRValue(from: decoder)
+            }
+            perChar.append(contentsOf: repeatElement(Attributes(storage: storage), count: Int(runLength)))
+        }
+        guard perChar.count == length else { throw CRCodingError.invalidData }
+        return (text, perChar)
+    }
 
     internal static func buildRuns(from perChar: [Attributes]) -> [Runs.Run] {
         guard !perChar.isEmpty else { return [] }

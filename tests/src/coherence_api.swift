@@ -264,6 +264,43 @@ struct CoherenceAPITest {
             check(badSig, "Capsule rejects bad signature")
         } catch { check(false, "Capsule serialization failed: \(error)") }
 
+        // Serialized data keeps the attributes of a string and what was written through a Ref
+        do {
+            typealias Text = CRAttributedString<TestAttrScope>
+            var styled = Text("Hello World")
+            var bold = Text.Attributes(); bold.bold = true; bold.size = 14
+            styled.addAttributes(bold, range: NSRange(location: 6, length: 5))
+            let restored = try Text(serializedData: try styled.serializedData(ctx, version: .version4))
+            check(restored == styled && restored.attributes(at: 6, effectiveRange: nil).size == 14
+                  && restored.attributes(at: 0, effectiveRange: nil).bold == nil, "CRAttributedString keeps attributes")
+            if let delta = styled.delta(ctx, from: Text("Hello World")) {
+                let decoded = try Text.Delta(serializedData: try delta.deltaSerializedData(ctx, version: .version4))
+                var target = Text("Hello World")
+                check(target.merge(delta: decoded) && target == styled, "CRAttributedString.Delta keeps attributes")
+            } else { check(false, "CRAttributedString delta missing") }
+
+            var doc = Capsule(TwoFieldStruct(), id: "root-2")
+            var token: Ref<OneFieldStruct>? = nil
+            doc.mutate { ref in
+                let r = Ref(ref, OneFieldStruct(), id: CRKeyPath(UUID()))
+                r[ref].name.wrappedValue = "written-through-ref"
+                token = r
+            }
+            var reloaded = try Capsule<TwoFieldStruct>(serializedData: try doc.serializedData(ctx, version: .version4))
+            reloaded = try Capsule<TwoFieldStruct>(serializedData: try reloaded.serializedData(ctx, version: .version4))
+            if let r = token {
+                check(reloaded[r].name.wrappedValue == "written-through-ref", "Capsule keeps values written through a Ref")
+                reloaded.mutate { ref in r[ref].name.wrappedValue = "changed-after-reload" }
+                let again = try Capsule<TwoFieldStruct>(serializedData: try reloaded.serializedData(ctx, version: .version4))
+                check(again[r].name.wrappedValue == "changed-after-reload", "Ref written after a reload")
+            } else { check(false, "Ref missing") }
+
+            var extra = EmptyStruct()
+            extra.additionalFields["more"] = AnyCRDT(payload: Data([1, 2]))
+            let json = try JSONDecoder().decode([String: Data].self, from: try JSONEncoder().encode(extra))
+            check(json == ["more": Data([1, 2])], "CRStruct_0 Encodable writes its fields")
+        } catch { check(false, "round-trip failed: \(error)") }
+
         // 8. Direct dladdr + dlsym ownership verification on loaded Coherence image
         let keySymbols = [
             "$s9Coherence4CRDTMp", "$s9Coherence6CRTypeMp", "$s9Coherence9CRCodableMp",

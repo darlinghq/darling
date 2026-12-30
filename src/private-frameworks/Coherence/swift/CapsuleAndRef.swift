@@ -40,6 +40,18 @@ public struct CapsuleMergeableDelta {
     }
 }
 
+// A value of a Ref as it was read from serialized data. Its type is only known to the Ref that asks for it.
+internal struct EncodedRefValue {
+    let data: Data
+}
+
+private func refValue<T: CRDT>(_ stored: Any?) -> T? {
+    if let encoded = stored as? EncodedRefValue {
+        return try? T(from: CRDecoder(data: encoded.data))
+    }
+    return stored as? T
+}
+
 @dynamicMemberLookup
 public struct Capsule<Root: CRDT>: CRMergeable {
     @dynamicMemberLookup
@@ -111,9 +123,14 @@ public struct Capsule<Root: CRDT>: CRMergeable {
         }
         let id = try CRKeyPath(from: decoder)
         let decodedRoot = try Root(from: decoder)
+        var decodedStore: [CRKeyPath: Any] = [:]
+        for _ in 0..<(try c.readCount()) {
+            let key = try CRKeyPath(from: decoder)
+            decodedStore[key] = EncodedRefValue(data: try c.decode(Data.self))
+        }
         self.root = decodedRoot
         self.rootID = id
-        self.store = [:]
+        self.store = decodedStore
     }
 
     public func serializedData(_ context: CRContext, version: CRCodableVersion) throws -> Data {
@@ -133,6 +150,19 @@ public struct Capsule<Root: CRDT>: CRMergeable {
         try c.encode(Int64(format))
         try rootID.encode(to: encoder)
         try root.encode(to: encoder)
+        try c.encode(Int64(store.count))
+        for (key, value) in store.sorted(by: { $0.key.rawValue.lexicographicallyPrecedes($1.key.rawValue) }) {
+            try key.encode(to: encoder)
+            if let encoded = value as? EncodedRefValue {
+                try c.encode(encoded.data)
+            } else if let codable = value as? any CRCodable {
+                let valueEncoder = CREncoder(context: context, version: version)
+                try codable.encode(to: valueEncoder)
+                try c.encode(valueEncoder.encodedData())
+            } else {
+                throw CRCodingError.invalidData
+            }
+        }
         return encoder.encodedData()
     }
 
@@ -160,7 +190,7 @@ public struct Capsule<Root: CRDT>: CRMergeable {
     }
 
     public subscript<T: CRDT>(ref: Coherence.Ref<T>) -> T {
-        if let existing = store[ref.id] as? T {
+        if let existing: T = refValue(store[ref.id]) {
             return existing
         }
         return ref.fallbackValue
@@ -253,17 +283,17 @@ public struct Ref<Target: CRDT>: CRValue, Equatable {
 
     public subscript<R: CRDT>(_ capsuleRef: Capsule<R>.Ref) -> Target {
         get {
-            (capsuleRef.store[id] as? Target) ?? fallbackValue
+            refValue(capsuleRef.store[id]) ?? fallbackValue
         }
         nonmutating _modify {
-            var current = (capsuleRef.store[id] as? Target) ?? fallbackValue
+            var current: Target = refValue(capsuleRef.store[id]) ?? fallbackValue
             defer { capsuleRef.store[id] = current }
             yield &current
         }
     }
 
     public subscript<R: CRDT>(_ capsule: Capsule<R>) -> Target {
-        (capsule.store[id] as? Target) ?? fallbackValue
+        refValue(capsule.store[id]) ?? fallbackValue
     }
 
     public static func == (lhs: Ref<Target>, rhs: Ref<Target>) -> Bool {

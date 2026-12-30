@@ -9,3 +9,4 @@ There is no public documentation. The install path and Swift type, protocol, pro
 | Library evolution (`-enable-library-evolution`) | inferred from dispatch thunk (`Tj`), property descriptor (`vpMV`), and resilient enum case constructor (`FWC`) symbols |
 | In-memory deterministic CRDT merge, delta, undo, reference traversal, observable difference, and JSON/binary serialization semantics | guess |
 | Dylib versions `1.0.0`, 64-bit only | guess |
+| Serialized layout of attributed strings (text and attribute runs) and of a capsule's `Ref` values is this implementation's own, not compatible with data written by macOS | guess |
