@@ -246,6 +246,11 @@ int cfm_main(int argc, char **argv, const struct cfm_host *host, FILE *err)
 
 		if (set_resource_file != NULL)
 			set_resource_file(app_refnum != 0 ? app_refnum : -1);
+		/* the program's Apple events wait for its event loop: no handler of it runs while it is still starting up */
+		void (*queue_apple_events)(void) = (void (*)(void))host->find_routine(host->ctx, "_HIClassicQueueAppleEvents");
+
+		if (queue_apple_events != NULL)
+			queue_apple_events();
 	}
 	/* a data fork that starts with a PEF container: cfrg 0, when the application has one, still says which fragment to run */
 	if (!ppc.found && app_refnum != 0) {
