@@ -22,7 +22,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "classic_appfiles.h"
 #include "classic_be.h"
 #include "classic_internal.h"
 #include "classic_segload.h"
@@ -45,8 +44,7 @@
 #define TRAP_LOADSEG 0xA9F0u
 #define APP_NAME_BYTES 34u    /* CurApName */
 #define APP_NAME_MAX 33u      /* the longest Pascal string it holds */
-/* a master pointer, then the Finder information (classic_appfiles.h) */
-#define APP_FILES_BYTES (4u + CLASSIC_APPFILES_BYTES)
+#define APP_FILES_BYTES 8u    /* a master pointer, then the Finder information: message word, count word */
 
 static uint8_t *guest(const struct classic_segloader *sl, uint32_t address, uint32_t length, const char *what, struct classic_error *err)
 {
@@ -820,7 +818,9 @@ enum classic_status classic_segload_init(struct classic_segloader *sl, const str
 	memset(err, 0, sizeof *err);
 	if (!io || !io->at || !io->load || !io->release || !img->jt_length)
 		return classic_fail(err, CLASSIC_ERR_ARG, "the segment loader needs the machine's three calls and an image with a jump table");
-	if (classic_map(host, img->address_limit, APP_FILES_BYTES, &img->app_files, err)
+	uint32_t files = img->app_files_bytes > APP_FILES_BYTES - 4 ? img->app_files_bytes + 4 : APP_FILES_BYTES;
+
+	if (classic_map(host, img->address_limit, files, &img->app_files, err)
 		|| !(handle = classic_lowmem_at(img, "AppParmHandle", 4, err))
 		|| !(sl->cur_jt_offset = classic_lowmem_at(img, "CurJTOffset", 2, err)))
 		return err->status;

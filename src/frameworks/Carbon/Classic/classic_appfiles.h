@@ -11,13 +11,10 @@
 
 struct cfm_host;
 
-enum {
-	CLASSIC_APPFILES_MAX = 32,                       /* documents taken; GUESS: more are left out */
-	CLASSIC_APPFILES_BYTES = 4 + CLASSIC_APPFILES_MAX * (8 + 64),
-};
-
 /* The paths of the documents, which have to stay valid; print: they are to be printed */
 void classic_appfiles_request(char *const *paths, int count, int print);
+/* The most bytes that the Finder information of the request takes (the count is an INTEGER, so at most 32767 files are taken) */
+uint32_t classic_appfiles_bound(void);
 /* The Finder information and its length (4 bytes, no files, without a request), made when it is first asked for, which has to be
    once the classic layer can open working directories */
 uint8_t *classic_appfiles(const struct cfm_host *host, uint32_t *length);

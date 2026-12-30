@@ -669,6 +669,7 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 	uint32_t code0_length;
 	int16_t cur_ref;
 	int depth = 0;
+	enum classic_status st;
 	char name[NAME_MAX_BYTES + 1], why[CLASSIC_ERROR_MESSAGE];
 
 	memset(l, 0, sizeof *l);
@@ -722,7 +723,10 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 		.addressing = getenv(CLASSIC_ADDRESSING_ENV),
 		/* the data fork is read only where its answer can matter: no override, and a CPU that has 32-bit addressing */
 		.carries_powerpc = getenv(CLASSIC_ADDRESSING_ENV) == NULL && l->model >= CLASSIC_MODEL_68020 && carries_powerpc(path, file) };
-	if (classic_build_image(&ch, &opt, &l->img, &e)
+	st = classic_build_image(&ch, &opt, &l->img, &e);
+	/* room for the documents of the launch in the application parameters (classic_segload_init) */
+	l->img.app_files_bytes = classic_appfiles_bound();
+	if (st
 		|| classic_segload_init(&l->seg, &ch, &l->img, &segio, &e)
 		|| classic_lm_bind(&l->lm, l->img.lowmem.host, &e)) {
 		classic_launch_free(l);
