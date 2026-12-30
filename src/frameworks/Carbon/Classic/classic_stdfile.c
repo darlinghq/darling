@@ -280,7 +280,7 @@ struct entry {
 struct dlgitem {
 	uint8_t type;
 	uint8_t box[8];       /* top, left, bottom, right (big-endian) */
-	char text[40];
+	char text[120];       /* room for the replace question with a name of 63 characters */
 };
 
 struct sfdlg {
@@ -940,7 +940,7 @@ static int confirm_replace(struct sfdlg *s, const uint8_t *name)
 			memset(raw, 0, 4);
 			memcpy(raw + 4, items[i].box, 8);
 			raw[12] = items[i].type;
-			raw[13] = (uint8_t)padded;
+			raw[13] = (uint8_t)len;
 			memset(raw + 14, 0, (size_t)padded);
 			memcpy(raw + 14, items[i].text, (size_t)len);
 			raw += 14 + padded;
@@ -1058,6 +1058,15 @@ static void *make_dialog(struct sfdlg *s)
 
 	if (rq->dialog_id != 0)
 		dialog = GetNewDialog(rq->dialog_id, NULL, (void *)(intptr_t)-1);
+	if (dialog != NULL && rq->put) {
+		/* the package puts the caller's prompt and file name into the items of its dialog, whoever made the dialog (IM volume I,
+		   "The Standard File Package") */
+		s->dialog = dialog;
+		if (rq->prompt != NULL)
+			set_text(s, s->it_prompt, rq->prompt);
+		if (rq->name != NULL)
+			set_text(s, s->it_name, rq->name);
+	}
 	if (dialog == NULL) {
 		items = make_items(s, &height);
 		if (items == NULL)

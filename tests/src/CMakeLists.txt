@@ -4,17 +4,21 @@
 set(DARLING_TEST_RUNNER "darling;exec" CACHE STRING
 	"Command list used to execute Darwin regression programs")
 
-# darling_guest_test(<name> [DISPLAY] [ARC] [ARCHS <arch>...] LIBRARIES <framework>...)
+# darling_guest_test(<name> [DISPLAY] [ARC] [TEST_FONTS] [ARCHS <arch>...] LIBRARIES <framework>...)
 # builds tests/src/<name>.m (or .c, .mm) for each enabled slice named and registers one test per slice. A DISPLAY test draws with
-# OpenGL and is skipped without an X11 or Wayland display.
+# OpenGL and is skipped without an X11 or Wayland display. A TEST_FONTS test sees only the fonts of the tests and those of
+# Darling, not the host's (with-test-fonts.sh).
 function(darling_guest_test name)
-	cmake_parse_arguments(T "DISPLAY;ARC" "" "ARCHS;LIBRARIES" ${ARGN})
+	cmake_parse_arguments(T "DISPLAY;ARC;TEST_FONTS" "" "ARCHS;LIBRARIES" ${ARGN})
 	if (NOT T_ARCHS)
 		set(T_ARCHS x86_64 i386)
 	endif()
 	set(runner ${DARLING_TEST_RUNNER})
 	if (T_DISPLAY)
 		set(runner sh ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/with-display.sh ${DARLING_TEST_RUNNER})
+	endif()
+	if (T_TEST_FONTS)
+		set(runner sh ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/with-test-fonts.sh ${runner})
 	endif()
 	set(source ${CMAKE_CURRENT_FUNCTION_LIST_DIR}/${name}.m)
 	if (NOT EXISTS ${source})
@@ -78,7 +82,7 @@ if (DARLING_PPC)
 	# and those that show windows: skipped without a display
 	foreach (fixture
 		callback1 carbon1 cdef0 cdef1 colordlg1 copybits1 cport1 cportmove1 ctlrec1 ctlvar1 dlgfont1 dlgitem1 dlgpk1 font1 gdev1
-		getauxwin1 growclip1 killctl1 ldef0 lnew2 lowmem1 lseg1 lseg2 lseg4 pic32 portprocs1 qdmisc1 qtplay1 rgncl1 rsrchook1 run2
+		getauxwin1 growclip1 killctl1 ldef0 lnew2 lowmem1 lseg1 lseg2 lseg4 pic32 portprocs1 qdmisc1 qtplay1 quitres1 rgncl1 rsrchook1 run2
 		setwincolor1 showhide1 stdprocs1 tb1 wdefstrip1 width1 widthcache1 winlist1 winrec1 wstorbits1 wstorport1)
 		add_test(NAME classic_${fixture}_run COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/with-display.sh
 			sh ${CMAKE_SOURCE_DIR}/tests/m68k-classic/run-fixture.sh ${fixture} ${CMAKE_CURRENT_BINARY_DIR}/m68k/${fixture})
@@ -120,6 +124,13 @@ if (DARLING_PPC)
 	add_test(NAME cfm_winlist_pef COMMAND /bin/bash ${CMAKE_SOURCE_DIR}/tests/ppc-cfm/check_winlist_pef.sh
 		$<TARGET_FILE:make_pef_cfm_fixture> ${CMAKE_CURRENT_BINARY_DIR}/winlist-pef)
 	set_tests_properties(cfm_winlist_pef PROPERTIES TIMEOUT 600 SKIP_RETURN_CODE 77)
+	# a quit writes the resource files an InterfaceLib program left open, a crash writes nothing (PEF)
+	add_test(NAME cfm_quitres_pef COMMAND /bin/bash ${CMAKE_SOURCE_DIR}/tests/ppc-cfm/check_quit_res_pef.sh
+		$<TARGET_FILE:make_pef_cfm_fixture> ${CMAKE_CURRENT_BINARY_DIR}/quitres-pef)
+	set_tests_properties(cfm_quitres_pef PROPERTIES TIMEOUT 900)
+	add_test(NAME cfm_cwtitle_pef COMMAND /bin/bash ${CMAKE_SOURCE_DIR}/tests/ppc-cfm/check_cwtitle_pef.sh
+		$<TARGET_FILE:make_pef_cfm_fixture> ${CMAKE_CURRENT_BINARY_DIR}/cwtitle-pef)
+	set_tests_properties(cfm_cwtitle_pef PROPERTIES TIMEOUT 600 SKIP_RETURN_CODE 77)
 	# SANE in the 68K code of a PowerPC application (PEF)
 	add_test(NAME cfm_sane68k_pef COMMAND /bin/bash ${CMAKE_SOURCE_DIR}/tests/ppc-cfm/check_sane68k_pef.sh
 		$<TARGET_FILE:make_pef_cfm_fixture> ${CMAKE_CURRENT_BINARY_DIR}/sane68k-pef)
@@ -178,6 +189,16 @@ endif()
 
 # LaunchServices: the accessibility ports that launchservicesd keeps
 darling_guest_test(launchservices_accessibility_ports LIBRARIES CoreServices CoreFoundation)
+
+# Carbon services and their Core Services and Application Services dependencies.
+darling_guest_test(cb_services_ae LIBRARIES ApplicationServices)
+darling_guest_test(cb_services_osservices ARCHS i386 LIBRARIES Carbon CoreServices Security AudioToolbox)
+darling_guest_test(cb_services_carbon ARCHS i386 LIBRARIES Carbon)
+darling_guest_test(cb_services_nsl_dialog DISPLAY ARCHS i386 LIBRARIES Carbon)
+darling_guest_test(carbon_url_access ARCHS i386 LIBRARIES Carbon)
+darling_guest_test(cb_services_content LIBRARIES ApplicationServices)
+darling_guest_test(cb_services_web LIBRARIES CoreServices CFNetwork WebServicesCore)
+darling_guest_test(cb_services_symbols LIBRARIES CoreServices)
 
 # HIServices: the encoding of accessibility messages between processes
 darling_guest_test(accessibility_codec LIBRARIES ApplicationServices CoreFoundation)
@@ -386,7 +407,7 @@ darling_guest_test(uifoundation_justified_last_line DISPLAY LIBRARIES AppKit)
 darling_guest_test(uifoundation_rtl_trailing_space DISPLAY LIBRARIES AppKit)
 darling_guest_test(appkit_label_text_overhang DISPLAY LIBRARIES AppKit)
 darling_guest_test(uifoundation_justified_bidi DISPLAY LIBRARIES AppKit)
-darling_guest_test(uifoundation_emoji_sequences DISPLAY LIBRARIES AppKit)
+darling_guest_test(uifoundation_emoji_sequences DISPLAY TEST_FONTS LIBRARIES AppKit)
 # UIFoundation: the scripting properties of NSTextStorage
 darling_guest_test(uifoundation_text_storage_scripting LIBRARIES AppKit)
 darling_guest_test(uifoundation_layoutmanager_background_runs DISPLAY LIBRARIES AppKit)
@@ -533,7 +554,10 @@ foreach (entry IN ITEMS
 		"configd_keylist_network_set|configd/darling/tests/sc-keylist-and-network-set.c|CoreFoundation,SystemConfiguration"
 		"foundation_nserror_properties|foundation/test/nserror-properties/NSErrorProperties.m|"
 		"posix_spawn_exception_ports|xnu/darling/tests/posix-spawn-exception-ports.c|"
-		"ifreq_path_properties|xnu/darling/tests/ifreq-path-properties.c|")
+		"ifreq_path_properties|xnu/darling/tests/ifreq-path-properties.c|"
+		"usb_host_devices|iokitd/tests/usb-host-devices.c|IOKit,CoreFoundation"
+		"usb_released_service|iokitd/tests/usb-released-service.c|IOKit,CoreFoundation"
+		"usb_registry|IOKitUser/tests/usb-registry.c|IOKit,CoreFoundation")
 	string(REPLACE "|" ";" entry "${entry}")
 	list(GET entry 0 name)
 	list(GET entry 1 source)
@@ -812,7 +836,7 @@ foreach (entry IN ITEMS
 		"coretext_font_compare|cocotron/tests/coretext-font-compare.m|CoreText|X86_64"
 		"coretext_font_manager_bundle_identifier|cocotron/tests/coretext-font-manager-bundle-identifier.c|CoreText,CoreFoundation|"
 		"coretext_font_for_uncovered_text|cocotron/tests/coretext-font-for-uncovered-text.c|CoreGraphics,CoreText|"
-		"coretext_font_weight_class|cocotron/tests/coretext-font-weight-class.m|CoreText|"
+		"coretext_font_weight_class|cocotron/tests/coretext-font-weight-class.m|CoreText|TEST_FONTS"
 		"coretext_line_kerning|cocotron/tests/coretext-line-kerning.m|CoreGraphics,CoreText|"
 		"coretext_quartzcore_names|cocotron/tests/coretext-quartzcore-names.m|CoreText,QuartzCore|"
 		"coretext_sample_strings|cocotron/tests/coretext-sample-strings.m|CoreText|"
@@ -904,7 +928,7 @@ foreach (entry IN ITEMS
 		"appkit_table_selected_row|cocotron/tests/appkit-table-selected-row.m|AppKit|DISPLAY"
 		"appkit_textview_page_move|cocotron/tests/appkit-textview-page-move.m|AppKit|DISPLAY"
 		"appkit_textview_untracked_container|cocotron/tests/appkit-textview-untracked-container.m|AppKit|DISPLAY"
-		"appkit_textview_vertical_move|cocotron/tests/appkit-textview-vertical-move.m|AppKit|DISPLAY"
+		"appkit_textview_vertical_move|cocotron/tests/appkit-textview-vertical-move.m|AppKit|DISPLAY,TEST_FONTS"
 		"appkit_toolbar_item_identifiers|cocotron/tests/appkit-toolbar-item-identifiers.m|AppKit|DISPLAY ARC"
 		"coregraphics_cgs_display_modes_count|cocotron/tests/coregraphics-cgs-display-modes-count.c|CoreGraphics|DISPLAY"
 		"coregraphics_context_stroked_path|cocotron/tests/coregraphics-context-stroked-path.c|CoreGraphics,CoreFoundation|"
@@ -960,8 +984,8 @@ foreach (entry IN ITEMS
 		"appkit_collection_view_drop_options|cocotron/tests/appkit-collection-view-drop-options.m|Foundation,AppKit|DISPLAY"
 		"appkit_color_archive_format|cocotron/tests/appkit-color-archive-format.m|Foundation,AppKit|DISPLAY"
 		"appkit_draw_trailing_spacing|cocotron/tests/appkit-draw-trailing-spacing.m|AppKit|DISPLAY"
-		"appkit_fix_font_sequences|cocotron/tests/appkit-fix-font-sequences.m|Cocoa|DISPLAY"
-		"coretext_emoji_sequences|cocotron/tests/coretext-emoji-sequences.m|Foundation,CoreGraphics,CoreText|"
+		"appkit_fix_font_sequences|cocotron/tests/appkit-fix-font-sequences.m|Cocoa|DISPLAY,TEST_FONTS"
+		"coretext_emoji_sequences|cocotron/tests/coretext-emoji-sequences.m|Foundation,CoreGraphics,CoreText|TEST_FONTS"
 		"appkit_popup_cell_perform_click|cocotron/tests/appkit-popup-cell-perform-click.m|AppKit|DISPLAY"
 		"appkit_post_event_to_process|cocotron/tests/appkit-post-event-to-process.m|Foundation,AppKit,ApplicationServices|DISPLAY"
 		"coregraphics_post_event_ended_process|cocotron/tests/coregraphics-post-event-ended-process.c|ApplicationServices|DISPLAY"
@@ -1093,6 +1117,10 @@ foreach (entry IN ITEMS
 	if (options MATCHES WAYLAND)
 		set(runner sh ${CMAKE_CURRENT_SOURCE_DIR}/with-wayland.sh ${DARLING_TEST_RUNNER})
 	endif()
+	# The result must not depend on the host's fonts.
+	if (options MATCHES TEST_FONTS)
+		set(runner sh ${CMAKE_CURRENT_SOURCE_DIR}/with-test-fonts.sh ${runner})
+	endif()
 	set(archs x86_64 i386)
 	# The exception test knows 64-bit thread states only, so it is built for x86_64 alone.
 	if (options MATCHES X86_64)
@@ -1113,6 +1141,14 @@ foreach (entry IN ITEMS
 		add_test(NAME ${target} COMMAND ${runner} $<TARGET_FILE:${target}>)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
 	endforeach()
+endforeach()
+
+# It draws thousands of frames, each with another thread changing the layers: 239 s on a slow host with a software
+# renderer. Fewer rounds would catch the race less often.
+foreach (arch IN ITEMS x86_64 i386)
+	if (TEST quartzcore_shadow_shapes_threads_${arch})
+		set_tests_properties(quartzcore_shadow_shapes_threads_${arch} PROPERTIES TIMEOUT 600)
+	endif()
 endforeach()
 
 # Screen capture through a ScreenCast portal, with the stand-in of cocotron's coregraphics-portal-displays/run.py, whose
@@ -2078,7 +2114,7 @@ foreach (name IN ITEMS
 	uikit_api_remainder uikit_application_launch uikit_application_state uikit_appservices2_focus_state
 	uikit_appservices2_services uikit_appservices_application uikit_appservices_device_screen
 	uikit_appservices_layout_guides uikit_appservices_pasteboard uikit_appservices_restoration
-	uikit_autolayout_constraints uikit_bar_item_appearance uikit_bitmap_context uikit_button_titles
+	uikit_autolayout_constraints uikit_bar_item_appearance uikit_bitmap_context uikit_bundle_identifiers uikit_button_titles
 	uikit_color_archive uikit_compositional_repeating uikit_constant_values uikit_content_size_adjusting
 	uikit_control_target_action
 	uikit_controller_initializers uikit_controllers_animation uikit_controllers_bars_edges uikit_controllers_bars_items
@@ -4345,8 +4381,8 @@ if (TARGET PromotedContentUI AND "x86_64" IN_LIST DARLING_ARCHS)
 	add_dependencies(promoted_content_ui_x86_64 PromotedContentUI)
 endif()
 
-# ImageIO destination types
-foreach (arch IN ITEMS x86_64 i386)
+# ImageIO destination types; the encoders are host libraries, which ARM64 programs reach another way
+foreach (arch IN ITEMS x86_64 i386 arm64)
 	if (NOT "${arch}" IN_LIST DARLING_ARCHS)
 		continue()
 	endif()
@@ -6423,7 +6459,8 @@ endif()
 
 # The UIKit-backed WebKit twin uses the same navigation state as the macOS stub.
 if (TARGET WebKit_iOSSupport)
-	foreach (name IN ITEMS wkwebview_catalyst wkwebview_members wkwebview_values wkwebview_unavailable wkwebview_catalyst_runner)
+	foreach (name IN ITEMS wkwebview_catalyst wkwebview_members wkwebview_values wkwebview_unavailable wkwebview_catalyst_runner
+		wkwebview_scheme_handler_catalyst)
 		darling_guest_test(${name} DISPLAY ARC ARCHS x86_64 arm64 LIBRARIES WebKit_iOSSupport UIKitCore CoreGraphics)
 		foreach (arch IN ITEMS x86_64 arm64)
 			if (TARGET ${name}_${arch})

@@ -509,12 +509,66 @@ Boolean OTGetIndexedPort(OTPortRecord* record, OTItemCount index)
 	return false;
 }
 
-// QUIRK: no port reference has a device type (always 0), as on macOS 10.14.4 (tier 2 black-box
-// observation, vd-upstream/mac-probes/rl1203-ot-utils.c). Test: tests/src/open_transport_utilities.c
+// GUESS: Use a marked 30-bit encoding for constructed references. Hardware port enumeration stays empty.
+#define OT_PORT_TAG UINT32_C(0x80000000)
+#define OT_PORT_TAG_MASK UINT32_C(0xc0000000)
+
+static Boolean constructedPort(OTPortRef ref)
+{
+	return (ref & OT_PORT_TAG_MASK) == OT_PORT_TAG;
+}
+
+OTPortRef OTCreatePortRef(OTBusType busType, OTDeviceType devType, OTSlotNumber slot, UInt16 other)
+{
+	if (busType > kOTLastBusIndex || devType > kOTPseudoDevice || slot > kOTLastSlotNumber || other > kOTLastOtherNumber)
+		return kOTInvalidPortRef;
+	return OT_PORT_TAG | ((UInt32) busType << 26) | ((UInt32) devType << 16) | ((UInt32) slot << 8) | other;
+}
+
+UInt16 OTGetBusTypeFromPortRef(OTPortRef ref)
+{
+	return constructedPort(ref) ? (ref >> 26) & 15 : kOTUnknownBusPort;
+}
+
+OTSlotNumber OTGetSlotFromPortRef(OTPortRef ref, UInt16* other)
+{
+	Boolean valid = constructedPort(ref);
+	if (other)
+		*other = valid ? ref & 255 : 0;
+	return valid ? (ref >> 8) & 255 : 0;
+}
+
+OTPortRef OTSetDeviceTypeInPortRef(OTPortRef ref, OTDeviceType devType)
+{
+	if (!constructedPort(ref) || devType > kOTPseudoDevice)
+		return kOTInvalidPortRef;
+	return (ref & ~UINT32_C(0x03ff0000)) | ((UInt32) devType << 16);
+}
+
+OTPortRef OTSetBusTypeInPortRef(OTPortRef ref, OTBusType busType)
+{
+	if (!constructedPort(ref) || busType > kOTLastBusIndex)
+		return kOTInvalidPortRef;
+	return (ref & ~UINT32_C(0x3c000000)) | ((UInt32) busType << 26);
+}
+
+// A reference made by OTCreatePortRef gives back its parts, as documented. Any other reference has no device type,
+// as every reference has on 10.14.4 (tier 2 black-box observation, vd-upstream/mac-probes/rl1203-ot-utils.c).
+// Test: tests/src/open_transport_utilities.c
 OTDeviceType OTGetDeviceTypeFromPortRef(OTPortRef ref)
 {
-	(void) ref;
-	return 0;
+	return constructedPort(ref) ? (ref >> 16) & 1023 : kOTNoDeviceType;
+}
+
+Boolean OTFindPort(OTPortRecord* portRecord, const char* portName)
+{
+	// The same port list is empty for both indexed and named lookups.
+	return false;
+}
+
+Boolean OTFindPortByRef(OTPortRecord* portRecord, OTPortRef ref)
+{
+	return false;
 }
 
 /* ---- Locks and the remaining run-time queries ---- */

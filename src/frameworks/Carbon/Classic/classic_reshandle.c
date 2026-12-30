@@ -375,6 +375,20 @@ void classic_reshandles_run_warnings(struct classic_mem *m)
 		o->unlock(o->ctx);
 }
 
+/* A changed resource is written from the bytes its handle holds now (Inside Macintosh volume I, "The Resource Manager": ChangedResource,
+   AddResource), so a file about to be closed or updated gets the bytes the program's handle has, not those it had when it was marked. */
+void classic_reshandles_write_back(void)
+{
+	struct classic_mem *m = heap24();
+	size_t i;
+
+	if (m == NULL || m->zone == NULL)
+		return;
+	for (i = 0; i < m->rh.count; i++)
+		if (m->rh.pairs[i].changed)
+			copy_back(m, m->rh.pairs[i].z, m->rh.pairs[i].h);
+}
+
 static uint32_t purge_due(void *ctx, uint32_t z)
 {
 	const struct classic_mem *m = ctx;
