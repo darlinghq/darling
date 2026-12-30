@@ -227,6 +227,20 @@ struct RealityFoundationAPITest {
               && parentA.children.isEmpty,
               "addChild(preservingWorldTransform: true) keeps the world transform on reparenting")
 
+        // A rotation below a non-uniform scale shears: leaving and rejoining such a parent gives the transform back
+        let stretched = Entity()
+        stretched.scale = SIMD3<Float>(3, 1, 1)
+        let tilted = Entity()
+        tilted.orientation = simd_quatf(angle: .pi / 4, axis: SIMD3<Float>(0, 0, 1))
+        tilted.position = SIMD3<Float>(1, 2, 0)
+        stretched.addChild(tilted, preservingWorldTransform: true)
+        let plain = Entity()
+        plain.addChild(tilted, preservingWorldTransform: true)
+        check(simd_length(tilted.position - SIMD3<Float>(1, 2, 0)) < 1e-4
+              && simd_length(tilted.scale - SIMD3<Float>(repeating: 1)) < 1e-4
+              && abs(tilted.orientation.angle - .pi / 4) < 1e-4,
+              "addChild(preservingWorldTransform: true) keeps the shear")
+
         let env = EnvironmentResource.defaultObject()
         let ibl = ImageBasedLightComponent(source: .single(env), intensityExponent: 1.5, global: true)
         let iblLocal = ImageBasedLightComponent(source: .single(env), intensityExponent: 0.5)

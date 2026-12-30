@@ -113,8 +113,15 @@ open class Entity: HasHierarchy, HasTransform, EventSource {
     private var isNinja: Bool = false
 
     var _position: SIMD3<Float> = .zero
-    var _orientation: simd_quatf = simd_quatf(angle: 0, axis: SIMD3<Float>(0, 1, 0))
-    var _scale: SIMD3<Float> = SIMD3<Float>(repeating: 1)
+    var _orientation: simd_quatf = simd_quatf(angle: 0, axis: SIMD3<Float>(0, 1, 0)) {
+        didSet { _shearedMatrix = nil }
+    }
+    var _scale: SIMD3<Float> = SIMD3<Float>(repeating: 1) {
+        didSet { _shearedMatrix = nil }
+    }
+    // The local rotation and scale, when keeping the world transform needs a shear that a rotation and a scale cannot
+    // express; _orientation and _scale then hold the nearest ones. Setting either of them replaces it.
+    private var _shearedMatrix: simd_float3x3?
 
     open var components: ComponentSet {
         get { ComponentSet(storage: componentStorage) }
@@ -129,14 +136,41 @@ open class Entity: HasHierarchy, HasTransform, EventSource {
 
     public init() {}
 
+    private static func _linear(_ rotation: simd_quatf, _ scale: SIMD3<Float>) -> simd_float3x3 {
+        simd_float3x3(columns: (rotation.act(SIMD3<Float>(scale.x, 0, 0)),
+                                rotation.act(SIMD3<Float>(0, scale.y, 0)),
+                                rotation.act(SIMD3<Float>(0, 0, scale.z))))
+    }
+
+    private var _localLinear: simd_float3x3 {
+        _shearedMatrix ?? Entity._linear(_orientation, _scale)
+    }
+
     // The transform of this entity in the space of the root of its hierarchy.
-    // GUESS: scales are multiplied per axis; the shear that a rotation below a non-uniform scale produces is dropped.
-    private var _worldTransform: (position: SIMD3<Float>, orientation: simd_quatf, scale: SIMD3<Float>) {
-        guard let parent else { return (_position, _orientation, _scale) }
+    private var _worldTransform: (linear: simd_float3x3, position: SIMD3<Float>) {
+        guard let parent else { return (_localLinear, _position) }
         let base = parent._worldTransform
-        return (base.position + base.orientation.act(base.scale * _position),
-                base.orientation * _orientation,
-                base.scale * _scale)
+        return (base.linear * _localLinear, base.position + base.linear * _position)
+    }
+
+    // Splits a local matrix into rotation and scale, and keeps the matrix when those two do not give it back.
+    // GUESS: the values that position, orientation and scale report for a sheared entity are those of RealityKit's
+    // decomposition; here the x axis keeps its direction and the others are made orthogonal to it.
+    private func _setLocalLinear(_ matrix: simd_float3x3) {
+        let (a, b, c) = matrix.columns
+        var scale = SIMD3<Float>(simd_length(a), simd_length(b), simd_length(c))
+        if matrix.determinant < 0 { scale.x = -scale.x }
+        let x = a / scale.x
+        let y = simd_normalize(b - x * simd_dot(x, b))
+        let z = simd_cross(x, y)
+        let rotation = simd_quatf(simd_float3x3(columns: (x, y, z)))
+        _orientation = rotation
+        _scale = scale
+        let (ra, rb, rc) = Entity._linear(rotation, scale).columns
+        let error = max(simd_length(ra - a), simd_length(rb - b), simd_length(rc - c))
+        if error > 1e-5 * max(abs(scale.x), abs(scale.y), abs(scale.z)) {
+            _shearedMatrix = matrix
+        }
     }
 
     func _addChildImpl(_ entity: Entity, preservingWorldTransform: Bool) {
@@ -157,11 +191,13 @@ open class Entity: HasHierarchy, HasTransform, EventSource {
         if preservingWorldTransform {
             let base = _worldTransform
             // A zero scale cannot be undone; the local transform is then left as it was.
-            if base.scale.x != 0 && base.scale.y != 0 && base.scale.z != 0 {
-                let inverse = base.orientation.inverse
-                entity._position = inverse.act(world.position - base.position) / base.scale
-                entity._orientation = inverse * world.orientation
-                entity._scale = world.scale / base.scale
+            if base.linear.determinant != 0 {
+                let inverse = base.linear.inverse
+                entity._position = inverse * (world.position - base.position)
+                let linear = inverse * world.linear
+                if linear.determinant != 0 {
+                    entity._setLocalLinear(linear)
+                }
             }
         }
     }
