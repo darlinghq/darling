@@ -5,7 +5,7 @@
 
 #import <Foundation/Foundation.h>
 
-@class WKFrameInfo, WKWebView;
+@class WKContentWorld, WKFrameInfo, WKWebView;
 
 NS_ASSUME_NONNULL_BEGIN
 
@@ -15,6 +15,8 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nullable, nonatomic, readonly, weak) WKWebView *webView;
 @property (nonatomic, readonly, copy) NSString *name;
 @property (nonatomic, readonly, copy) WKFrameInfo *frameInfo;
+
+@property (nonatomic, readonly) WKContentWorld *world API_AVAILABLE(macos(11.0), ios(14.0));
 
 @end
 

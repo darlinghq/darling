@@ -19,6 +19,16 @@
 
 #include <Foundation/Foundation.h>
 
-@protocol WKURLSchemeTask
+NS_ASSUME_NONNULL_BEGIN
+
+API_AVAILABLE(macos(10.13), ios(11.0))
+@protocol WKURLSchemeTask <NSObject>
+@property (nonatomic, readonly, copy) NSURLRequest *request;
+- (void)didReceiveResponse:(NSURLResponse *)response;
+- (void)didReceiveData:(NSData *)data;
+- (void)didFinish;
+- (void)didFailWithError:(NSError *)error;
 
 @end
+
+NS_ASSUME_NONNULL_END

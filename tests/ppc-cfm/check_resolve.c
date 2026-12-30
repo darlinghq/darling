@@ -194,7 +194,7 @@ static void test_table(void)
 		"ControlsLib", "WindowsLib", "DragLib", "ContextualMenu", "UnicodeConverter", "TextCommon",
 		"UnicodeUtilitiesLib", "ThreadsLib", "IconServicesLib", "ATSUnicodeLib", "OTClientLib", "NavigationLib",
 		"QuickTimeLib", "Apple;Carbon;Networking", "Apple;Carbon;Multimedia" };
-	static const char *const unknown[] = { "ICAp;InternetConfigLib", "stdclib", "STDCLIB", "StdCLi", "StdCLibX", "StdCLib ", "" };
+	static const char *const unknown[] = { "Vdmc;NoSuchLib", "stdclib", "STDCLIB", "StdCLi", "StdCLibX", "StdCLib ", "" };
 	struct rig g;
 	unsigned i;
 
@@ -267,8 +267,8 @@ static void test_find_library(void)
 		&& g.f.open_calls == 0);
 	CHECK("and is recorded", g.r.miss.reason == CFM_MISS_LIBRARY && streq(g.r.miss.library, "NoSuchRegistryLib"));
 	rig_init(&g);
-	CHECK("a name with punctuation is recorded exactly", find_lib(&g, "ICAp;InternetConfigLib", 0) == 0
-		&& streq(g.r.miss.library, "ICAp;InternetConfigLib"));
+	CHECK("a name with punctuation is recorded exactly", find_lib(&g, "Vdmc;NoSuchLib", 0) == 0
+		&& streq(g.r.miss.library, "Vdmc;NoSuchLib"));
 
 	rig_init(&g);
 	CHECK("a weak library with no group is not found", find_lib(&g, "NoSuchLib", 1) == 0);
