@@ -56,7 +56,7 @@ private struct TestOpParams: REMAsyncOperationParams {
 
 @main
 enum ReminderKitInternalAPITest {
-    static func main() {
+    static func main() async {
         var passed = 0
         var failed = 0
 
@@ -112,13 +112,12 @@ enum ReminderKitInternalAPITest {
         }
         check(asyncPromiseSem.wait(timeout: .now() + 5) == .success && asyncPromiseOut == 246, "async Promise(resolver:) retains until settled")
 
-        let taskPromiseSem = DispatchSemaphore(value: 0)
-        var taskPromiseOut = ""
-        _ = Promise<String>(task: Task { "from-task" }).then(on: zalgo) { val in
-            taskPromiseOut = val
-            taskPromiseSem.signal()
+        let taskPromiseOut: String = await withCheckedContinuation { cont in
+            _ = Promise<String>(task: Task { "from-task" }).then(on: zalgo) { val in
+                cont.resume(returning: val)
+            }
         }
-        check(taskPromiseSem.wait(timeout: .now() + 5) == .success && taskPromiseOut == "from-task", "Promise(task:) resolves")
+        check(taskPromiseOut == "from-task", "Promise(task:) resolves")
 
         var caughtError: Error?
         var nilResult: Int? = 99
@@ -193,20 +192,13 @@ enum ReminderKitInternalAPITest {
         errSubject.send(6)
         check(nextOut == 5, "sinkNextOutput fires once")
 
-        let asyncGroup = DispatchGroup()
-        asyncGroup.enter()
-        var asyncFirst = 0
+        let asyncFirst = await Just(123).firstValue()
         var asyncBuf = 0
-        Task {
-            asyncFirst = await Just(123).firstValue()
-            for await v in Just(456).rem_bufferedValues {
-                asyncBuf = v
-                break
-            }
-            asyncGroup.leave()
+        for await v in Just(456).rem_bufferedValues {
+            asyncBuf = v
+            break
         }
-        let asyncWait = asyncGroup.wait(timeout: .now() + 5)
-        check(asyncWait == .success && asyncFirst == 123 && asyncBuf == 456, "firstValue + rem_bufferedValues")
+        check(asyncFirst == 123 && asyncBuf == 456, "firstValue + rem_bufferedValues")
 
         // 5. Stdlib, Foundation, CoreLocation, Accounts, ReminderKit extensions
         check(CharacterSet.hashtagTokenPrefixCharacters.contains("#"), "hashtagTokenPrefixCharacters")

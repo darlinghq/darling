@@ -155,7 +155,7 @@ open class Promise<Value> {
 
     public convenience init(task: Task<Value, Error>) {
         self.init { fulfill, reject in
-            Task {
+            Task.detached {
                 do {
                     fulfill(try await task.value)
                 } catch {
