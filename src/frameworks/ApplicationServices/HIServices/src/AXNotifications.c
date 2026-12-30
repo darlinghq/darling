@@ -230,6 +230,31 @@ static AXError observerRemoteRequest(AXObserverRef observer, AXOperation operati
 	return error;
 }
 
+// For the registration of the element "observed", if there is one
+static void callObserver(AXObserverRef observer, AXUIElementRef observed, AXUIElementRef element, CFStringRef name,
+	CFDictionaryRef userInfo)
+{
+	pthread_mutex_lock(&observerLock);
+	struct Observation *entry = *observationLink(observer, observed, name);
+	void *refcon = entry ? entry->refcon : NULL;
+	pthread_mutex_unlock(&observerLock);
+	if (!entry)
+		return;
+	if (observer->callback) {
+		observer->callback(observer, element, name, refcon);
+		return;
+	}
+	// QUIRK: a notification without user info has an empty dictionary, not NULL.
+	// Not documented. Evidence: black-box observation on macOS 26.7.3 (tier 2). It was NULL there for AXUIElementDestroyed
+	// only; here it is never NULL.
+	// Test: accessibility_observers, "without user info"
+	CFDictionaryRef info = userInfo ? CFRetain(userInfo) : CFDictionaryCreate(NULL, NULL, NULL, 0,
+		&kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+	observer->infoCallback(observer, element, name, info, refcon);
+	if (info)
+		CFRelease(info);
+}
+
 static void deliver(void *info)
 {
 	AXObserverRef observer = copyObserver(info);
@@ -255,22 +280,14 @@ static void deliver(void *info)
 					!name || CFGetTypeID(name) != CFStringGetTypeID() ||
 					(userInfo && CFGetTypeID(userInfo) != CFDictionaryGetTypeID()))
 				continue;
-			pthread_mutex_lock(&observerLock);
-			struct Observation *entry = *observationLink(observer, element, name);
-			if (!entry && element->token) {
-				AXUIElementRef application = AXUIElementCreateApplication(element->pid);
-				if (application) {
-					entry = *observationLink(observer, application, name);
-					CFRelease(application);
-				}
+			// If the element and its application are both observed, each registration gets a call
+			AXUIElementRef application = element->token ? AXUIElementCreateApplication(element->pid) : NULL;
+			callObserver(observer, element, element, name, userInfo);
+			if (application) {
+				if (CFGetRetainCount(observer) > 1)
+					callObserver(observer, application, element, name, userInfo);
+				CFRelease(application);
 			}
-			void *refcon = entry ? entry->refcon : NULL;
-			Boolean registered = entry != NULL;
-			pthread_mutex_unlock(&observerLock);
-			if (registered && observer->callback)
-				observer->callback(observer, element, name, refcon);
-			if (registered && observer->infoCallback)
-				observer->infoCallback(observer, element, name, userInfo, refcon);
 		}
 	}
 	if (result)
@@ -436,10 +453,13 @@ CFRunLoopSourceRef AXObserverGetRunLoopSource(AXObserverRef observer)
 static AXError changeNotification(AXObserverRef observer, AXUIElementRef element, CFStringRef name, void *refcon,
 	Boolean add)
 {
-	if (!observer || CFGetTypeID(observer) != AXObserverGetTypeID())
+	if (!observer || !element || !name)
+		return kAXErrorIllegalArgument;
+	if (CFGetTypeID(observer) != AXObserverGetTypeID())
 		return kAXErrorInvalidUIElementObserver;
-	if (!element || CFGetTypeID(element) != AXUIElementGetTypeID() || element->pid != observer->pid ||
-			!name || CFGetTypeID(name) != CFStringGetTypeID() || CFStringGetLength(name) == 0)
+	if (CFGetTypeID(element) != AXUIElementGetTypeID() || element->systemWide)
+		return kAXErrorInvalidUIElement;
+	if (element->pid != observer->pid || CFGetTypeID(name) != CFStringGetTypeID() || CFStringGetLength(name) == 0)
 		return kAXErrorIllegalArgument;
 	struct Observation *newEntry = add ? malloc(sizeof(*newEntry)) : NULL;
 	if (add && !newEntry)

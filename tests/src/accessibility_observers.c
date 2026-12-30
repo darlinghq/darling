@@ -1,7 +1,10 @@
 // Copyright (C) 2026 Darling contributors
 //
 // What a process that posts accessibility notifications (HIServices/AXServer.h, Darling's own) can tell and ask: user
-// info, whether a notification is observed, and that an element is gone. The observed process is this program again.
+// info, whether a notification is observed, and that an element is gone; and what an AXObserver answers and calls. The
+// observed process is this program again.
+// The errors of the arguments, the calls and the empty user info are those of macOS 26.7.3 for a process that observes
+// itself.
 // "accessibility_observers <program>" observes the other slice of this test.
 // Prints OK, or one line per failure with a non-zero exit status.
 
@@ -23,6 +26,14 @@ static int failures;
 static const CFStringRef kValue = CFSTR("AXValueChanged"), kDestroyed = CFSTR("AXUIElementDestroyed");
 
 // --- The process that is observed: it has the elements 1 and 2 ---
+
+static Boolean gone[4];
+
+static AXError copyAttributeNames(AXServerToken token, CFArrayRef *names)
+{
+	*names = NULL;
+	return gone[token] ? kAXErrorInvalidUIElement : kAXErrorNoValue;
+}
 
 // The attributes are "1" and "2" for the elements, and "observed"
 static AXError copyAttributeValue(AXServerToken token, CFStringRef attribute, CFTypeRef *value)
@@ -56,6 +67,7 @@ static AXError performAction(AXServerToken token, CFStringRef action)
 		CFRelease(info);
 		CFRelease(value);
 	} else {
+		gone[token] = true;
 		AXServerElementDestroyed(token);
 	}
 	CFRelease(element);
@@ -63,7 +75,8 @@ static AXError performAction(AXServerToken token, CFStringRef action)
 	return kAXErrorSuccess;
 }
 
-static const AXServerCallbacks callbacks = { .copyAttributeValue = copyAttributeValue, .performAction = performAction };
+static const AXServerCallbacks callbacks = { .copyAttributeNames = copyAttributeNames,
+	.copyAttributeValue = copyAttributeValue, .performAction = performAction };
 
 // --- The observer ---
 
@@ -165,7 +178,26 @@ int main(int argc, char **argv)
 		CFEqual(CFDictionaryGetValue(seen.info, CFSTR("element")), two), "another user info");
 	AXUIElementPerformAction(one, CFSTR("post"));
 	expectCalls("without user info", 1, one, kValue, 3);
-	CHECK(seen.info == NULL || CFDictionaryGetCount(seen.info) == 0, "user info where there is none");
+	CHECK(seen.info != NULL && CFDictionaryGetCount(seen.info) == 0, "without user info: not an empty dictionary");
+
+	// The application too: both registrations get a call, that of the application last
+	CHECK(AXObserverAddNotification(observer, application, kValue, (void *) 5) == kAXErrorSuccess, "add the application");
+	AXUIElementPerformAction(one, CFSTR("post"));
+	expectCalls("the element and the application are observed", 2, one, kValue, 5);
+	AXUIElementPerformAction(two, CFSTR("post"));
+	expectCalls("only the application is observed", 1, two, kValue, 5);
+	CHECK(AXObserverRemoveNotification(observer, application, kValue) == kAXErrorSuccess, "remove the application");
+
+	// Arguments
+	AXUIElementRef systemWide = AXUIElementCreateSystemWide();
+	CHECK(AXObserverAddNotification(NULL, one, kValue, NULL) == kAXErrorIllegalArgument, "add: no observer");
+	CHECK(AXObserverRemoveNotification(NULL, one, kValue) == kAXErrorIllegalArgument, "remove: no observer");
+	CHECK(AXObserverAddNotification(observer, NULL, kValue, NULL) == kAXErrorIllegalArgument, "add: no element");
+	CHECK(AXObserverAddNotification(observer, one, NULL, NULL) == kAXErrorIllegalArgument, "add: no name");
+	CHECK(AXObserverAddNotification(observer, (AXUIElementRef) kValue, kValue, NULL) == kAXErrorInvalidUIElement,
+		"add: a string as the element");
+	CHECK(AXObserverAddNotification(observer, systemWide, kValue, NULL) == kAXErrorInvalidUIElement, "add: system-wide");
+	CFRelease(systemWide);
 	AXUIElementPerformAction(one, CFSTR("unsendable"));
 	expectCalls("user info that cannot be sent", 2, one, kValue, 3);
 
@@ -176,6 +208,7 @@ int main(int argc, char **argv)
 	expectCalls("destroyed", 1, one, kDestroyed, 1);
 	CHECK(AXObserverRemoveNotification(observer, one, kValue) == kAXErrorNotificationNotRegistered,
 		"registered after its element was destroyed");
+	CHECK(AXObserverAddNotification(observer, one, kValue, NULL) == kAXErrorInvalidUIElement, "add to a destroyed element");
 	AXUIElementPerformAction(two, CFSTR("destroy"));
 	expectCalls("the last observed element is destroyed", 1, two, kDestroyed, 4);
 
