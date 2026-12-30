@@ -194,6 +194,9 @@ foreach (test IN ITEMS classic_activate_events_i386 carbon_select_window_focus_x
 	endif()
 endforeach()
 
+# HIToolbox: the four substitution strings of the Dialog Manager
+darling_guest_test(carbon_param_text ARCHS i386 LIBRARIES Carbon)
+
 # HIToolbox: the default button of a dialog, outlined for a classic program and in the default look for another
 darling_guest_test(carbon_dialog_default_button DISPLAY ARCHS i386 LIBRARIES Carbon)
 
