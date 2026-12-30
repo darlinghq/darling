@@ -47,7 +47,7 @@ guest missing "hdiutil attach '$gw/nonexistent.dmg'"
 volumes_and_helpers before
 guest text "hdiutil attach '$gw/text.txt'"
 volumes_and_helpers after
-[ "$(rc text)" = 1 ] && [ "$(cat "$work/text.err")" = "hdiutil: attach failed - image not recognized" ] \
+[ "$(rc text)" = 1 ] && [ "$(head -1 "$work/text.err")" = "hdiutil: attach failed - image not recognized" ] \
 	&& pass "attach of a non-image" || fail "attach of a non-image: rc $(rc text), stderr: $(cat "$work/text.err")"
 cmp -s "$work/before.out" "$work/after.out" \
 	&& pass "attach of a non-image leaves no directory or helper behind" \

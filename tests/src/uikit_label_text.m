@@ -11,6 +11,25 @@
 
 #define CHECK(...) do { if (!(__VA_ARGS__)) { fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #__VA_ARGS__); return 1; } } while (0)
 
+/* The number of pixels drawn by the label. */
+static size_t ink(UILabel *label)
+{
+    size_t width = ceil(label.bounds.size.width), height = ceil(label.bounds.size.height);
+    uint8_t *pixels = calloc(width * height, 4);
+    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+    CGContextRef context = CGBitmapContextCreate(pixels, width, height, 8, width * 4, space, kCGImageAlphaPremultipliedLast);
+    UIGraphicsPushContext(context);
+    [label drawTextInRect:label.bounds];
+    UIGraphicsPopContext();
+    size_t count = 0;
+    for (size_t i = 0; i < width * height; i++)
+        count += pixels[4 * i + 3] > 0;
+    CGContextRelease(context);
+    CGColorSpaceRelease(space);
+    free(pixels);
+    return count;
+}
+
 int main(void)
 {
     @autoreleasepool {
@@ -73,6 +92,18 @@ int main(void)
         CGContextRelease(target);
         CGColorSpaceRelease(space);
         free(pixels);
+
+        /* A line with a direction mark, or with characters that come from
+         * another font, is drawn in a label of its own size. */
+        NSString *samples[] = { @"\u200eWelcome", @"Wel\u200ecome", @"\u65e5\u672c\u8a9e", @"a \u65e5 b" };
+        for (int i = 0; i < 4; i++) {
+            UILabel *one = [[UILabel alloc] init];
+            one.font = [UIFont boldSystemFontOfSize:28];
+            one.textColor = [UIColor blackColor];
+            one.text = samples[i];
+            [one sizeToFit];
+            CHECK(ink(one) > 100);
+        }
         printf("PASS\n");
         return 0;
     }

@@ -17,25 +17,31 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#import <WebKit/WKBackForwardListItem.h>
-#import <darling-stub-forwarding.h>
+#import "WKBackForwardListInternal.h"
+#import <objc/runtime.h>
+
+static char URLKey, initialURLKey, titleKey;
 
 @implementation WKBackForwardListItem
 
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+- (instancetype)_initWithURL:(NSURL *)URL initialURL:(NSURL *)initialURL {
+    if ((self = [super init])) {
+        [self _setURL:URL];
+        objc_setAssociatedObject(self, &initialURLKey, initialURL, OBJC_ASSOCIATION_COPY_NONATOMIC);
+    }
+    return self;
 }
 
-- (void)forwardInvocation:(NSInvocation *)anInvocation {
-    DarlingStubForwardInvocation(self, anInvocation);
+- (NSURL *)URL { return objc_getAssociatedObject(self, &URLKey); }
+- (NSURL *)initialURL { return objc_getAssociatedObject(self, &initialURLKey); }
+- (NSString *)title { return objc_getAssociatedObject(self, &titleKey); }
+
+- (void)_setURL:(NSURL *)URL {
+    objc_setAssociatedObject(self, &URLKey, URL, OBJC_ASSOCIATION_COPY_NONATOMIC);
 }
 
-+ (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
-}
-
-+ (void)forwardInvocation:(NSInvocation *)anInvocation {
-    DarlingStubForwardInvocation(self, anInvocation);
+- (void)_setTitle:(NSString *)title {
+    objc_setAssociatedObject(self, &titleKey, title, OBJC_ASSOCIATION_COPY_NONATOMIC);
 }
 
 @end

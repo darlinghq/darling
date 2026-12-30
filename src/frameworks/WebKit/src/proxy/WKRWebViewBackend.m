@@ -19,10 +19,23 @@
 
 #import "WKRWebViewBackend.h"
 
-#if !__LP64__ && !defined(__ppc__)
+#if (!__LP64__ && !defined(__ppc__)) || defined(DARLING_WEBKIT_UIKIT)
 
 #import "WKRClient.h"
 #import "WKRWebViewValue.h"
+#ifdef DARLING_WEBKIT_UIKIT
+#import "WKRUIKitInput.h"
+#import "../WKStoreInternal.h"
+#import <UIKit/UIImage.h>
+#import <UIKit/UIGraphicsImageContext.h>
+#import <WebKit/WKSnapshotConfiguration.h>
+#import <WebKit/WKBackForwardList.h>
+#import <WebKit/WKBackForwardListItem.h>
+#include "WKRSurface.h"
+#include "WKRValue.h"
+#include <limits.h>
+#include <math.h>
+#endif
 #import <WebKit/WKError.h>
 #import <WebKit/WKFrameInfo.h>
 #import <WebKit/WKNavigationAction.h>
@@ -75,9 +88,16 @@ static WKRFrameInfo *frameInfo(BOOL mainFrame, NSString *URLString)
 - (NSURLRequest *)request { return request; }
 - (WKFrameInfo *)sourceFrame { return sourceFrame; }
 - (WKFrameInfo *)targetFrame { return targetFrame; }
-- (NSInteger)navigationType { return navigationType; }
-- (NSUInteger)modifierFlags { return modifierFlags; }
+- (WKNavigationType)navigationType { return (WKNavigationType)navigationType; }
+#ifdef DARLING_WEBKIT_UIKIT
+- (UIKeyModifierFlags)modifierFlags { return (UIKeyModifierFlags)modifierFlags; }
+- (UIEventButtonMask)buttonNumber {
+    return buttonNumber == 0 ? UIEventButtonMaskPrimary : buttonNumber == 1 ? UIEventButtonMaskSecondary : 0;
+}
+#else
+- (NSEventModifierFlags)modifierFlags { return modifierFlags; }
 - (NSInteger)buttonNumber { return buttonNumber; }
+#endif
 - (void)dealloc
 {
     [request release];
@@ -159,6 +179,10 @@ static WKRNavigationAction *readNavigationAction(WKRReader *r)
 - (id)_wkr_backend;
 @end
 
+#ifdef DARLING_WEBKIT_UIKIT
+typedef void (^WKRSnapshotHandler)(CGImageRef frame, double scale);
+#endif
+
 @interface WKRWebViewBackend (Messages)
 - (BOOL)handleModernMessage:(WKRMessage *)message;
 - (void)sendConfiguration;
@@ -210,6 +234,14 @@ static WKRNavigationAction *readNavigationAction(WKRReader *r)
     uint32_t viewID = [super _ensureRemoteView];
     if (created && viewID != 0) {
         [backend sendConfiguration];
+#ifdef DARLING_WEBKIT_UIKIT
+        WKRChannel *channel = WKRClientCurrentChannel();
+        if (channel != NULL) {
+            WKRWriter writer;
+            WKRChannelBeginMessage(channel, &writer, viewID, 0);
+            WKRChannelSend(channel, WKR_MSG_MODERN_OBSERVE_SCROLL, &writer, MACH_PORT_NULL, 0);
+        }
+#endif
     }
     return viewID;
 }
@@ -238,14 +270,21 @@ static NSURLRequest *noRequest;   // always nil
     self = [super init];
     if (self != nil) {
         _client = (id <WKWebViewRemoteBackendClient>)client;
-        _view = (NSView *)client;
+        _view = (WKRHostView *)client;
         _configuration = [configuration retain];
         _navigations = [[NSMutableDictionary alloc] init];
         _evaluations = [[NSMutableDictionary alloc] init];
         _questions = [[NSMutableSet alloc] init];
+#ifdef DARLING_WEBKIT_UIKIT
+        _snapshots = [[NSMutableDictionary alloc] init];
+#endif
         _remote = [[WKRWebViewRemoteView alloc] initWithHostView:_view owner:self kind:WKR_VIEW_KIND_MODERN
                                                        frameName:nil groupName:nil];
         _remote->backend = self;
+#ifdef DARLING_WEBKIT_UIKIT
+        WKWebsiteDataStore *store = [_configuration websiteDataStore];
+        [_remote usePersistentDataStore:[store isPersistent] identifier:[[store _runnerDataStoreIdentifier] UUIDString]];
+#endif
         [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(userContentDidChange:)
                                                      name:WKRUserContentControllerDidChangeNotification object:nil];
     }
@@ -260,6 +299,9 @@ static NSURLRequest *noRequest;   // always nil
     [_pageNavigation release];
     [_evaluations release];
     [_questions release];
+#ifdef DARLING_WEBKIT_UIKIT
+    [_snapshots release];
+#endif
     [super dealloc];
 }
 
@@ -267,6 +309,16 @@ static NSURLRequest *noRequest;   // always nil
 {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
     [NSObject cancelPreviousPerformRequestsWithTarget:self];
+#ifdef DARLING_WEBKIT_UIKIT
+    [self _finishSnapshotsWithFrame:NULL scale:1];
+    NSArray *pending = [_evaluations allValues];
+    [_evaluations removeAllObjects];
+    for (void (^handler)(id, NSError *) in pending) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            handler(nil, [NSError errorWithDomain:WKErrorDomain code:WKErrorWebViewInvalidated userInfo:nil]);
+        });
+    }
+#endif
     _client = nil;
     _view = nil;
     if (_remote != nil) {
@@ -290,7 +342,13 @@ static NSURLRequest *noRequest;   // always nil
     WKRWriter w;
     WKPreferences *preferences = [_configuration preferences];
     WKUserContentController *controller = [_configuration userContentController];
-    NSArray *scripts = [controller userScripts];
+    NSMutableArray *scripts = [NSMutableArray array];
+    for (WKUserScript *script in [controller userScripts]) {
+        WKContentWorld *world = [script _contentWorld];
+        if (world == nil || world == [WKContentWorld pageWorld]) {
+            [scripts addObject:script];
+        }
+    }
     NSArray *names = [[controller scriptMessageHandlers] allKeys];
     NSUInteger i, count;
 
@@ -298,7 +356,11 @@ static NSURLRequest *noRequest;   // always nil
         return;
     }
     WKRChannelBeginMessage(channel, &w, [_remote wkr_viewID], 0);
-    WKRWriteU32(&w, [preferences javaScriptEnabled] ? 1 : 0);
+    BOOL javaScript = [preferences javaScriptEnabled];
+#ifdef DARLING_WEBKIT_UIKIT
+    javaScript = javaScript && [[_configuration defaultWebpagePreferences] allowsContentJavaScript];
+#endif
+    WKRWriteU32(&w, javaScript ? 1 : 0);
     WKRWriteU32(&w, [preferences javaScriptCanOpenWindowsAutomatically] ? 1 : 0);
     WKRWriteF64(&w, (double)[preferences minimumFontSize]);
     WKRWriteString(&w, [(id)_view customUserAgent]);
@@ -333,10 +395,112 @@ static NSURLRequest *noRequest;   // always nil
 
 #pragma mark - Display
 
+#ifdef DARLING_WEBKIT_UIKIT
+
+- (uint32_t)existingViewID
+{
+    return [_remote viewID];
+}
+
+static UIImage *snapshotFromFrame(CGImageRef frame, double scale, WKSnapshotConfiguration *options)
+    API_AVAILABLE(macos(10.13), ios(11.0));
+
+static UIImage *snapshotFromFrame(CGImageRef frame, double scale, WKSnapshotConfiguration *options)
+{
+    if (frame == NULL) {
+        return nil;
+    }
+    CGRect bounds = CGRectMake(0, 0, CGImageGetWidth(frame), CGImageGetHeight(frame));
+    CGRect crop = options ? [options rect] : CGRectNull;
+    if (CGRectIsNull(crop)) {
+        crop = bounds;
+    } else {
+        crop = CGRectIntersection(bounds, CGRectMake(crop.origin.x * scale, crop.origin.y * scale,
+            crop.size.width * scale, crop.size.height * scale));
+    }
+    if (CGRectIsEmpty(crop)) {
+        return nil;
+    }
+    CGImageRef image = CGImageCreateWithImageInRect(frame, crop);
+    if (image == NULL) {
+        return nil;
+    }
+    UIImage *snapshot = [UIImage imageWithCGImage:image scale:scale orientation:UIImageOrientationUp];
+    CGFloat width = [[options snapshotWidth] doubleValue];
+    if ([options snapshotWidth]) {
+        CGFloat height = width * CGImageGetHeight(image) / CGImageGetWidth(image);
+        if (width > 0 && height > 0 && width * scale <= WKR_SURFACE_MAX_PIXELS && height * scale <= WKR_SURFACE_MAX_PIXELS) {
+            UIGraphicsBeginImageContextWithOptions(CGSizeMake(width, height), NO, scale);
+            [snapshot drawInRect:CGRectMake(0, 0, width, height)];
+            snapshot = UIGraphicsGetImageFromCurrentImageContext();
+            UIGraphicsEndImageContext();
+        } else {
+            snapshot = nil;
+        }
+    }
+    CGImageRelease(image);
+    return snapshot;
+}
+
+- (void)_snapshotTimedOut:(NSNumber *)request {
+    WKRSnapshotHandler completion = [[[_snapshots objectForKey:request] retain] autorelease];
+    if (completion) {
+        [_snapshots removeObjectForKey:request];
+        completion(NULL, 1);
+    }
+}
+
+- (void)_finishSnapshotsWithFrame:(CGImageRef)frame scale:(double)scale {
+    NSArray *handlers = [_snapshots allValues];
+    for (NSNumber *request in [_snapshots allKeys]) {
+        [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(_snapshotTimedOut:) object:request];
+    }
+    [_snapshots removeAllObjects];
+    for (WKRSnapshotHandler handler in handlers) {
+        handler(frame, scale);
+    }
+}
+
+- (void)remoteView:(WKRRemoteView *)view didPresentFrame:(CGImageRef)image scale:(CGFloat)scale {
+    [self _finishSnapshotsWithFrame:image scale:scale];
+}
+
+- (void)takeSnapshotWithConfiguration:(WKSnapshotConfiguration *)configuration completionHandler:(void (^)(UIImage *, NSError *))handler
+{
+    if (!handler) {
+        return;
+    }
+    WKSnapshotConfiguration *options = [configuration copy];
+    WKRSnapshotHandler completion = ^(CGImageRef frame, double scale) {
+        if (frame != NULL) {
+            CGImageRetain(frame);
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            UIImage *snapshot = snapshotFromFrame(frame, scale, options);
+            if (frame != NULL) {
+                CGImageRelease(frame);
+            }
+            handler(snapshot, snapshot ? nil : [NSError errorWithDomain:WKErrorDomain code:WKErrorUnknown userInfo:nil]);
+        });
+    };
+    if ([_remote viewID] == 0) {
+        completion(NULL, 1);
+    } else if (options && ![options afterScreenUpdates]) {
+        completion([_remote currentFrameImage], [_remote currentFrameScale]);
+    } else {
+        NSNumber *request = [NSNumber numberWithUnsignedInt:++_nextRequestID];
+        [_snapshots setObject:[[completion copy] autorelease] forKey:request];
+        [self performSelector:@selector(_snapshotTimedOut:) withObject:request afterDelay:5];
+    }
+    [options release];
+}
+
+#else
 - (void)drawRect:(NSRect)rect
 {
     [_remote drawRect:rect];
 }
+#endif
 
 - (void)hostViewGeometryDidChange
 {
@@ -359,7 +523,9 @@ static NSURLRequest *noRequest;   // always nil
     [[self retain] autorelease];
     [_client backendDidStartProvisionalNavigation:navigation];
     [_client backendDidFailProvisionalNavigation:navigation error:error];
+#ifndef DARLING_WEBKIT_UIKIT
     [_client backendDidChangeURL:nil loading:NO];
+#endif
 }
 
 // LOAD_REQUEST with the whole request.
@@ -410,15 +576,59 @@ static NSURLRequest *noRequest;   // always nil
     return WKRChannelSend(channel, WKR_MSG_MODERN_LOAD_FILE, &w, MACH_PORT_NULL, 0) == 0 ? navigationID : 0;
 }
 
+#ifdef DARLING_WEBKIT_UIKIT
+- (uint32_t)_sendSimulatedNavigation:(WKNavigation *)navigation
+{
+    uint32_t viewID = [_remote ensureViewID];
+    WKRChannel *channel = [self channel];
+    NSData *data = [navigation contentData];
+    if (!viewID || !channel || [data length] > WKR_BODY_MAX) {
+        return 0;
+    }
+    uint32_t navigationID = [_remote _nextNavigationID];
+    WKRWriter writer;
+    WKRChannelBeginMessage(channel, &writer, viewID, 0);
+    WKRWriteU32(&writer, navigationID);
+    WKRWriteRequest(&writer, [navigation request], NO);
+    WKRWriteResponse(&writer, [navigation simulatedResponse]);
+    WKRWriteBytes(&writer, [data length] ? [data bytes] : "", (uint32_t)[data length]);
+    return WKRChannelSend(channel, WKR_MSG_MODERN_SIMULATED_LOAD, &writer, MACH_PORT_NULL, 0) == 0 ? navigationID : 0;
+}
+
+- (void)_failUnsupportedSecuritySettings:(WKNavigation *)navigation
+{
+    WKErrorCode code = [_configuration limitsNavigationsToAppBoundDomains] ? WKErrorNavigationAppBoundDomain : WKErrorUnknown;
+    NSError *error = [NSError errorWithDomain:WKErrorDomain code:code
+        userInfo:[NSDictionary dictionaryWithObject:@"The runner cannot apply the requested navigation restrictions."
+                                            forKey:NSLocalizedDescriptionKey]];
+    [_client backendDidStartProvisionalNavigation:navigation];
+    [_client backendDidFailProvisionalNavigation:navigation error:error];
+}
+#endif
+
 - (void)startNavigation:(WKNavigation *)navigation
 {
     uint32_t navigationID;
+#ifdef DARLING_WEBKIT_UIKIT
+    // A window running with stricter policies must not fall back to a less restricted context.
+    WKWebpagePreferences *pagePreferences = [_configuration defaultWebpagePreferences];
+    if ([_configuration limitsNavigationsToAppBoundDomains]
+        || [[pagePreferences valueForKey:@"lockdownModeEnabled"] boolValue]
+        || [[pagePreferences valueForKey:@"securityRestrictionMode"] integerValue]) {
+        [self performSelector:@selector(_failUnsupportedSecuritySettings:) withObject:navigation afterDelay:0];
+        return;
+    }
+#endif
     // preferences have no change notification: send what they are now
     [self sendConfiguration];
     if ([navigation wkr_steps] != 0) {
         navigationID = [_remote goBy:[navigation wkr_steps]];
     } else if ([navigation wkr_reload] != 0) {
         navigationID = [_remote reloadFromOrigin:([navigation wkr_reload] == 2)];
+#ifdef DARLING_WEBKIT_UIKIT
+    } else if ([navigation simulatedResponse] != nil) {
+        navigationID = [self _sendSimulatedNavigation:navigation];
+#endif
     } else if ([navigation contentData] != nil) {
         navigationID = [_remote loadData:[navigation contentData] MIMEType:[navigation contentMIMEType]
                             encodingName:[navigation contentEncodingName] baseURL:[[navigation request] URL]];
@@ -471,6 +681,20 @@ static NSURLRequest *noRequest;   // always nil
     return navigation;
 }
 
+#ifdef DARLING_WEBKIT_UIKIT
+- (WKNavigation *)goToBackForwardListItem:(WKBackForwardListItem *)item
+{
+    WKBackForwardList *history = [(WKWebView *)_view backForwardList];
+    NSArray *back = [history backList];
+    NSUInteger index = [back indexOfObjectIdenticalTo:item];
+    if (index != NSNotFound && [back count] - index <= INT_MAX) {
+        return [self _historyNavigation:-(int)([back count] - index)];
+    }
+    index = [[history forwardList] indexOfObjectIdenticalTo:item];
+    return index < INT_MAX ? [self _historyNavigation:(int)index + 1] : nil;
+}
+#endif
+
 #pragma mark - Script
 
 - (void)evaluateJavaScript:(NSString *)script completionHandler:(void (^)(id, NSError *))completionHandler
@@ -500,6 +724,84 @@ static NSURLRequest *noRequest;   // always nil
         [self performSelector:@selector(_failEvaluation:) withObject:[NSNumber numberWithUnsignedInt:requestID] afterDelay:0];
     }
 }
+
+#ifdef DARLING_WEBKIT_UIKIT
+static BOOL canSendScriptValue(id value, unsigned depth)
+{
+    if (depth >= WKR_VALUE_MAX_DEPTH - 1) {
+        return NO;
+    }
+    if ([value isKindOfClass:[NSArray class]]) {
+        for (id part in value) {
+            if (!canSendScriptValue(part, depth + 1)) {
+                return NO;
+            }
+        }
+        return YES;
+    }
+    if ([value isKindOfClass:[NSDictionary class]]) {
+        for (id key in value) {
+            if (![key isKindOfClass:[NSString class]] || !canSendScriptValue([value objectForKey:key], depth + 1)) {
+                return NO;
+            }
+        }
+        return YES;
+    }
+    return value == nil || value == [NSNull null] || [value isKindOfClass:[NSString class]]
+        || [value isKindOfClass:[NSNumber class]] || [value isKindOfClass:[NSDate class]];
+}
+
+- (void)_sendScript:(NSString *)script arguments:(NSDictionary *)arguments async:(BOOL)async
+              frame:(WKFrameInfo *)frame world:(WKContentWorld *)world completionHandler:(void (^)(id, NSError *))handler
+{
+    if (frame || !canSendScriptValue(arguments, 0)) {
+        if (handler) {
+            WKErrorCode code = frame ? WKErrorJavaScriptInvalidFrameTarget : WKErrorJavaScriptExceptionOccurred;
+            dispatch_async(dispatch_get_main_queue(), ^{
+                handler(nil, [NSError errorWithDomain:WKErrorDomain code:code userInfo:nil]);
+            });
+        }
+        return;
+    }
+    uint32_t viewID = [_remote ensureViewID];
+    WKRChannel *channel = [self channel];
+    if (++_nextRequestID == 0) {
+        _nextRequestID = 1;
+    }
+    NSNumber *key = [NSNumber numberWithUnsignedInt:_nextRequestID];
+    if (handler) {
+        [_evaluations setObject:[[handler copy] autorelease] forKey:key];
+    }
+
+    BOOL sent = NO;
+    if (viewID && channel) {
+        uint32_t worldKind = world == [WKContentWorld pageWorld] ? 0
+            : world == [WKContentWorld defaultClientWorld] ? 1 : 2;
+        WKRWriter writer;
+        WKRChannelBeginMessage(channel, &writer, viewID, 0);
+        WKRWriteU32(&writer, _nextRequestID);
+        WKRWriteU32(&writer, async);
+        WKRWriteString(&writer, script);
+        WKRWriteU32(&writer, worldKind);
+        WKRWriteString(&writer, [world name]);
+        WKRWriteValue(&writer, arguments);
+        sent = WKRChannelSend(channel, WKR_MSG_MODERN_SCRIPT_IN_WORLD, &writer, MACH_PORT_NULL, 0) == 0;
+    }
+    if (!sent) {
+        [self performSelector:@selector(_failEvaluation:) withObject:key afterDelay:0];
+    }
+}
+
+- (void)evaluateJavaScript:(NSString *)script inFrame:(WKFrameInfo *)frame inContentWorld:(WKContentWorld *)world completionHandler:(void (^)(id, NSError *))handler
+{
+    [self _sendScript:script arguments:nil async:NO frame:frame world:world completionHandler:handler];
+}
+
+- (void)callAsyncJavaScript:(NSString *)script arguments:(NSDictionary *)arguments inFrame:(WKFrameInfo *)frame inContentWorld:(WKContentWorld *)world completionHandler:(void (^)(id, NSError *))handler
+{
+    [self _sendScript:script arguments:arguments async:YES frame:frame world:world completionHandler:handler];
+}
+#endif
 
 - (void)_finishEvaluation:(NSNumber *)key result:(id)result error:(NSError *)error
 {
@@ -559,7 +861,7 @@ static NSURLRequest *noRequest;   // always nil
     NSNumber *values[4];
     WKRChannel *channel;
     WKRWebViewBackend *child = nil;
-    NSView *childView = nil;
+    WKRHostView *childView = nil;
     uint32_t viewID = 0;
     NSSize size = NSZeroSize;
     double scale = 1.0;
@@ -577,7 +879,7 @@ static NSURLRequest *noRequest;   // always nil
     features->height = [values[3] retain];
 
     if (!r->failed) {
-        childView = (NSView *)[_client backendCreateWebViewForNavigationAction:action windowFeatures:features];
+        childView = (WKRHostView *)[_client backendCreateWebViewForNavigationAction:action windowFeatures:features];
     }
     if (childView != nil && [childView respondsToSelector:@selector(_wkr_backend)]) {
         id candidate = [(id)childView _wkr_backend];
@@ -635,6 +937,20 @@ static NSURLRequest *noRequest;   // always nil
     WKRReader *r = &message->body;
     [[self retain] autorelease];
     switch (message->msgID) {
+#ifdef DARLING_WEBKIT_UIKIT
+    case WKR_MSG_MODERN_SCROLL_GEOMETRY: {
+        double width = WKRReadF64(r);
+        double height = WKRReadF64(r);
+        double x = WKRReadF64(r);
+        double y = WKRReadF64(r);
+        if (!r->failed && isfinite(width) && isfinite(height) && isfinite(x) && isfinite(y)
+            && width >= 0 && height >= 0) {
+            WKRUIKitScrollView *scroll = (WKRUIKitScrollView *)[(WKWebView *)_view scrollView];
+            [scroll applyPageContentSize:CGSizeMake(width, height) offset:CGPointMake(x, y)];
+        }
+        return YES;
+    }
+#endif
     case WKR_MSG_PROGRESS: {
         double progress = WKRReadF64(r);
         if (!r->failed) {
@@ -806,6 +1122,9 @@ static NSURLRequest *noRequest;   // always nil
     NSUInteger i, count = [keys count];
     [[self retain] autorelease];
     [_questions removeAllObjects];
+#ifdef DARLING_WEBKIT_UIKIT
+    [self _finishSnapshotsWithFrame:NULL scale:1];
+#endif
     [_navigations removeAllObjects];
     [self _endNavigation:0];
     for (i = 0; i < count; i++) {
