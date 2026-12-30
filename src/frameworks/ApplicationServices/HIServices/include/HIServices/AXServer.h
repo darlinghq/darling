@@ -66,9 +66,11 @@ CF_EXPORT AXUIElementRef AXServerCreateElement(AXServerToken token);
 // False if the element is not one of this process
 CF_EXPORT Boolean AXServerGetToken(AXUIElementRef element, AXServerToken *token);
 
-// Providers with disjoint tokens can share the per-process accessibility port.
+// Providers with disjoint tokens can share the per-process accessibility port. The two highest bits of a token say whose it
+// is: neither is set for the provider of AXServerStart, and one of them for each of the others.
 #define kAXServerAlternateTokenBit (UINT64_C(1) << 63)
-CF_EXPORT AXError AXServerStartAlternate(const AXServerCallbacks *callbacks);
+#define kAXServerSecondAlternateTokenBit (UINT64_C(1) << 62)
+CF_EXPORT AXError AXServerStartAlternate(const AXServerCallbacks *callbacks, AXServerToken tokenBit);
 CF_EXPORT AXUIElementRef AXServerCreateElementWithOwner(AXServerToken token, CFTypeRef owner);
 CF_EXPORT void AXServerPostNotification(AXUIElementRef element, CFStringRef notification);
 
