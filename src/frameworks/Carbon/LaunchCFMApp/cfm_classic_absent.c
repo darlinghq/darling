@@ -11,7 +11,7 @@
 #include <string.h>
 #include <time.h>
 
-#include "classic_appfiles.h"
+#include "cfm_app_files.h"
 #include "cfm_bridge.h"
 #include "cfm_host.h"
 #include "cfm_native.h"
@@ -429,7 +429,7 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_get_os_default)
 CFM_TOOLBOX_ROUTINE(cfm_tb_count_app_files)
 {
 	uint32_t length;
-	const uint8_t *info = classic_appfiles(env->host, &length);
+	const uint8_t *info = cfm_app_files_info(&length);
 	unsigned i;
 
 	(void)result;
@@ -446,7 +446,7 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_count_app_files)
 static uint8_t *app_file(const struct cfm_bridge_env *env, uint32_t index)
 {
 	uint32_t length, i;
-	uint8_t *info = classic_appfiles(env->host, &length), *record = info + 4;
+	uint8_t *info = cfm_app_files_info(&length), *record = info + 4;
 
 	index &= 0xFFFF;
 	if (index == 0 || index > (uint32_t)((info[2] << 8) | info[3]))

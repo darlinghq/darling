@@ -10,7 +10,7 @@
    RsrcZoneInit, OpenRFPerm); multiversal (MIT) Finder.yaml, FileMgr.yaml, ResourceMgr.yaml for signatures; the Resource
    Manager Reference for GetNextFOND (implemented in CarbonCore). Choices: cfm_pkg4_GUESS.tsv. */
 #include "cfm_pkg4.h"
-#include "classic_appfiles.h"
+#include "cfm_app_files.h"
 
 #include <string.h>
 
@@ -150,7 +150,7 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_rsrc_zone_init)
 }
 
 /* GetAppParms(VAR apName: Str255; VAR apRefNum: INTEGER; VAR apParam: Handle): the application's name, the resource file that is
-   current (K4-3) and a handle to the Finder information of the files the program was opened with (classic_appfiles.h), made once */
+   current (K4-3) and a handle to the Finder information of the files the program was opened with (cfm_app_files.h), made once */
 CFM_TOOLBOX_ROUTINE(cfm_tb_get_app_parms)
 {
 	static uint32_t parameters;
@@ -180,7 +180,7 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_get_app_parms)
 	if (handle_out != NULL) {
 		if (parameters == 0) {
 			uint32_t length;
-			const uint8_t *info = classic_appfiles(env->host, &length);
+			const uint8_t *info = cfm_app_files_info(&length);
 			uint8_t *master, *block;
 
 			if ((why = carbon(env, "NewHandleClear", length, &parameters)) != NULL)

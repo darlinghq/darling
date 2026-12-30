@@ -1,5 +1,4 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-#include "classic_appfiles.h"
 #include "classic_launch.h"
 #include "classic_files.h"
 #include "classic_driver.h"
@@ -669,7 +668,6 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 	uint32_t code0_length;
 	int16_t cur_ref;
 	int depth = 0;
-	enum classic_status st;
 	char name[NAME_MAX_BYTES + 1], why[CLASSIC_ERROR_MESSAGE];
 
 	memset(l, 0, sizeof *l);
@@ -723,10 +721,7 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 		.addressing = getenv(CLASSIC_ADDRESSING_ENV),
 		/* the data fork is read only where its answer can matter: no override, and a CPU that has 32-bit addressing */
 		.carries_powerpc = getenv(CLASSIC_ADDRESSING_ENV) == NULL && l->model >= CLASSIC_MODEL_68020 && carries_powerpc(path, file) };
-	st = classic_build_image(&ch, &opt, &l->img, &e);
-	/* room for the documents of the launch in the application parameters (classic_segload_init) */
-	l->img.app_files_bytes = classic_appfiles_bound();
-	if (st
+	if (classic_build_image(&ch, &opt, &l->img, &e)
 		|| classic_segload_init(&l->seg, &ch, &l->img, &segio, &e)
 		|| classic_lm_bind(&l->lm, l->img.lowmem.host, &e)) {
 		classic_launch_free(l);
@@ -868,13 +863,6 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 	classic_windows_bind(&l->env, l->img.lowmem.host);
 	classic_controls_bind(&l->env);
 	classic_files_bind(&l->env);
-	{
-		/* the documents of the launch, whose working directories the File Manager can open now */
-		uint32_t length;
-		const uint8_t *info = classic_appfiles(host, &length);
-
-		memcpy(l->img.app_files.host + 4, info, length);
-	}
 	classic_driver_bind(&l->env, l->img.lowmem.host);
 	l->fork_read = classic_fork_read;
 	classic_lists_bind(&l->env);
@@ -1025,8 +1013,29 @@ int classic_process_lowmem(const char *path, const struct cfm_host *host, int16_
 	return 1;
 }
 
-int classic_launch(const char *path, const struct cfm_file *file, const struct cfm_host *host, FILE *err,
-	struct classic_ppc_range *ppc)
+/* Hands the documents of the launch to the application as the Finder does when they are opened with it: one AppFile record each in the
+   Finder information (classic_segload_set_files), with the working directory, file type and name the launcher looked up (cfm_app_files.h) and a version
+   number of 0, which Inside Macintosh gives as the only one. Returns 0, or 1 after a message to err. */
+static int set_documents(struct classic_launch *l, const struct cfm_app_files *documents, struct launch_io *io)
+{
+	struct classic_app_file files[CLASSIC_MAX_APP_FILES];
+	struct classic_error e;
+	unsigned i;
+
+	for (i = 0; i < documents->count && i < CLASSIC_MAX_APP_FILES; i++) {
+		files[i] = (struct classic_app_file){ documents->file[i].vref, documents->file[i].type, 0, { 0 } };
+		memcpy(files[i].name, documents->file[i].name, sizeof files[i].name);
+	}
+	if (classic_segload_set_files(&l->seg, files, documents->count, &e) != CLASSIC_OK) {
+		fprintf(io->err, "LaunchCFMApp: %s: %s\n", io->path, e.message);
+		return 1;
+	}
+	classic_put16(l->img.app_files.host + 4, documents->message);
+	return 0;
+}
+
+int classic_launch(const char *path, const struct cfm_file *file, const struct cfm_host *host, const struct cfm_app_files *documents,
+	FILE *err, struct classic_ppc_range *ppc)
 {
 	static struct classic_launch state;  /* the Memory Manager and the accessors point into it for the life of the process */
 	static struct launch_io io;  /* as long as state: a thread of the run may use the host */
@@ -1039,6 +1048,10 @@ int classic_launch(const char *path, const struct cfm_file *file, const struct c
 		*ppc = state.ppc;
 	if (status != 0)
 		return status;
+	if (documents->count > 0 && set_documents(&state, documents, &io) != 0) {
+		classic_launch_free(&state);
+		return 1;
+	}
 	state.ppc_host = host;
 	/* a CFM-68K application starts at its init and main vectors (classic_run), not at CODE 0's entry, which runs into CODE 6 (CFM68K.md 7.5) */
 #ifdef CLASSIC_RUN_LOOP

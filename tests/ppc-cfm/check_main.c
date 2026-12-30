@@ -103,6 +103,10 @@ static struct {
 	int has_file, wrapped;
 	const struct cfm_host *host;
 	int result;
+	unsigned ndocuments;
+	char first_document[TMP_PATH];
+	int16_t first_vref;
+	uint32_t first_type;
 } cl;
 
 /* cfrg 0 of the application's resource file: none here (check_launch.c has the real one) */
@@ -112,11 +116,15 @@ int classic_ppc_application(const char *path, const struct cfm_host *host, struc
 	return 0;
 }
 
-int classic_launch(const char *path, const struct cfm_file *file, const struct cfm_host *host, FILE *err,
-	struct classic_ppc_range *ppc)
+int classic_launch(const char *path, const struct cfm_file *file, const struct cfm_host *host, const struct cfm_app_files *documents,
+	FILE *err, struct classic_ppc_range *ppc)
 {
 	(void)ppc;
 	cl.calls++;
+	cl.ndocuments = documents->count;
+	snprintf(cl.first_document, sizeof cl.first_document, "%s", documents->count > 0 ? documents->file[0].path : "");
+	cl.first_vref = documents->count > 0 ? documents->file[0].vref : 0;
+	cl.first_type = documents->count > 0 ? documents->file[0].type : 0;
 	snprintf(cl.path, sizeof cl.path, "%s", path);
 	cl.has_file = file != NULL;
 	cl.wrapped = file && file->wrapped;
@@ -124,6 +132,45 @@ int classic_launch(const char *path, const struct cfm_file *file, const struct c
 	if (cl.result != CLASSIC_LAUNCH_NOT_CLASSIC)
 		fprintf(err, "classic: %s\n", path);
 	return cl.result;
+}
+
+/* The File Manager of CarbonCore as the launcher finds it by name: a file that is there has the volume 5 and the Finder type 'TEXT' (the
+   first four bytes of the Finder information, at offset 72 of the FSCatalogInfo), one named "missing" is not found */
+static int32_t fake_path_make_ref(const char *path, void *ref, void *is_directory)
+{
+	(void)is_directory;
+	memset(ref, 0, 80);
+	snprintf(ref, 80, "%s", strrchr(path, '/') != NULL ? strrchr(path, '/') + 1 : path);
+	return strstr(path, "missing") != NULL ? -43 : 0;
+}
+
+static int16_t fake_get_catalog_info(const void *ref, uint32_t which, void *info, void *name, void *spec, void *parent)
+{
+	uint8_t *p = info;
+	const int16_t volume = 5;
+	const int32_t folder = strcmp(ref, "hosts") == 0 ? 100 : 2;  /* 2: the root folder */
+	uint8_t *s = spec;
+
+	(void)name; (void)parent;
+	if (which != 0x800u)
+		return -50;
+	memset(p, 0, 144);
+	memcpy(s, &volume, sizeof volume);
+	memcpy(s + 2, &folder, sizeof folder);
+	s[6] = (uint8_t)strlen(ref);
+	memcpy(s + 7, ref, s[6]);
+	memcpy(p + 72, "TEXT", 4);
+	return 0;
+}
+
+static cfm_routine fake_find_routine(void *ctx, const char *name)
+{
+	(void)ctx;
+	if (strcmp(name, "FSPathMakeRef") == 0)
+		return (cfm_routine)fake_path_make_ref;
+	if (strcmp(name, "FSGetCatalogInfo") == 0)
+		return (cfm_routine)fake_get_catalog_info;
+	return NULL;
 }
 
 /* Each run maps in a range of its own: the ones before it are still mapped */
@@ -137,6 +184,7 @@ static void new_host(struct cfm_host *h)
 	h->lookup = fake_lookup;
 	h->open_resource_file = fake_open_resource_file;
 	h->open_system_resources = NULL;
+	h->find_routine = fake_find_routine;
 	memset(&rf, 0, sizeof rf);
 	memset(&sysres, 0, sizeof sysres);
 	open_seq = 0;
@@ -178,11 +226,8 @@ static int said(const char *needle)
 static void test_command_line(void)
 {
 	struct cfm_host h;
-	char *argv[4] = { "LaunchCFMApp", "a", "b", NULL };
-
 	new_host(&h);
 	CHECK("no file: exit 2 and the usage line", run(NULL, &h) == 2 && said("usage: LaunchCFMApp <file.pef>"));
-	CHECK("two files: exit 2 and the usage line", run_args(3, argv, &h) == 2 && said("usage: LaunchCFMApp <file.pef>"));
 	CHECK("nothing ran", call_count == 0);
 }
 
@@ -435,6 +480,23 @@ static void test_classic_handoff(void)
 	CHECK("an empty data fork goes to the classic back end, with the path and the host, and its status is the exit status",
 		run(path, &h) == 7 && cl.calls == 1 && strcmp(cl.path, path) == 0 && !cl.has_file && cl.host == &h && said("classic: "));
 	CHECK("nothing of the PEF path ran", call_count == 0 && rf.calls == 0);
+	{
+		char first[TMP_PATH], second[TMP_PATH];
+		char *docs[4] = { "LaunchCFMApp", path, first, second };
+		char *missing[3] = { "LaunchCFMApp", path, "/tmp/missing.txt" };
+
+		tmp_write("first.txt", (const uint8_t *)"a", 1, first);
+		tmp_write("second.txt", (const uint8_t *)"b", 1, second);
+		cl.result = 7;
+		CHECK("the paths after the file reach the classic back end as the documents to open, with the volume and type the File Manager has",
+			run_args(4, docs, &h) == 7 && cl.ndocuments == 2 && strcmp(cl.first_document, first) == 0 && cl.first_vref == 5
+			&& cl.first_type == 0x54455854u);
+		CHECK("a command line with only the file gives it none", run(path, &h) == 7 && cl.ndocuments == 0);
+		cl.calls = 0;
+		CHECK("a document that is not there fails the launch before the back end is asked",
+			run_args(3, missing, &h) == 1 && cl.calls == 0 && said("cannot open the document /tmp/missing.txt"));
+		cl.calls = 1;  /* the checks below count the calls from the first one */
+	}
 	cl.result = CLASSIC_EXIT_RUN_LOOP_PENDING;
 	CHECK("a pending run loop's status passes through", run(path, &h) == CLASSIC_EXIT_RUN_LOOP_PENDING && cl.calls == 2);
 	cl.result = CLASSIC_LAUNCH_NOT_CLASSIC;

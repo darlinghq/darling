@@ -24,7 +24,7 @@ for core in interpreter jit; do
 	for mode in open print; do
 		run=appfiles_${core}_$mode
 		DARLING_PPC_CORE=$core timeout -s KILL 120 darling shell env "$@" /System/Library/Frameworks/Carbon.framework/Versions/A/Support/LaunchCFMApp \
-			"/Volumes/SystemRoot$OUT/appfiles.pef" -$mode "/Volumes/SystemRoot$OUT/docs/first.txt" "/Volumes/SystemRoot$OUT/docs/second one" \
+			"/Volumes/SystemRoot$OUT/appfiles.pef" $([ $mode = print ] && echo -print) "/Volumes/SystemRoot$OUT/docs/first.txt" "/Volumes/SystemRoot$OUT/docs/second one" \
 			</dev/null > "$OUT/$run.bin" 2> "$OUT/$run.err" || { echo "FAIL: $run: LaunchCFMApp exited with $?"; head -3 "$OUT/$run.err"; fail=1; continue; }
 		if python3 -I - "$OUT/$run.bin" "$mode" <<'PY'
 import struct, sys

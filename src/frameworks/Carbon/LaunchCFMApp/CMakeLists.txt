@@ -81,12 +81,12 @@ endif ()
 
 darling_ppc_executable(LaunchCFMApp
 	SOURCES
-		launchcfmapp.c cfm_applibs.c cfm_quit_alert.c cfm_appheap.c cfm_main.c cfm_file.c cfm_unpack.c cfm_initblock.c cfm_host_posix.c cfm_launch.c cfm_layout.c cfm_resolve.c cfm_libmap.c
+		launchcfmapp.c cfm_applibs.c cfm_quit_alert.c cfm_appheap.c cfm_main.c cfm_app_files.c cfm_file.c cfm_unpack.c cfm_initblock.c cfm_host_posix.c cfm_launch.c cfm_layout.c cfm_resolve.c cfm_libmap.c
 		cfm_status.c cfm_run.c cfm_resfork.c cfm_resource.c cfm_qd.c cfm_bridge.c cfm_gate.c cfm_native.c cfm_gestalt.c cfm_vectors.c cfm_stdclib.c cfm_upp.c cfm_callable.c cfm_codepool.c
 		cfm_mixedmode.c cfm_adapt.c cfm_toolbox.c cfm_fragments.c cfm_fragments_carbon.c cfm_call.s
 		cfm_trace.c cfm_trace_entry.s
 		cfm_m68k.c cfm_m68k_marshal.c cfm_m68k_dyn.c cfm_mm68k.c cfm_native_m68k.c
-		${classic_sources} cfm_classic_calls.c ${classic_dir}/classic_toolbox.c ${classic_dir}/classic_appfiles.c cfm_classic_absent.c cfm_lm.c
+		${classic_sources} cfm_classic_calls.c ${classic_dir}/classic_toolbox.c cfm_classic_absent.c cfm_lm.c
 		cfm_pkg1.c cfm_pkg2.c cfm_pkg3.c cfm_pkg4.c cfm_pkg5.c cfm_pkg6.c cfm_pkg7.c
 		${libpef_dir}/pef.c ${libpef_dir}/pef_pidata.c ${libpef_dir}/pef_loader.c ${libpef_dir}/pef_reloc.c
 		${libpef_dir}/pef_prepare.c ${libpef_dir}/pef_exports.c

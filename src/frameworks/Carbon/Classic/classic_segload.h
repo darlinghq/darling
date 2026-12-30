@@ -10,6 +10,7 @@
 #ifndef CLASSIC_SEGLOAD_H
 #define CLASSIC_SEGLOAD_H
 
+#include <string.h>
 #include <stdint.h>
 
 #include "classic_image.h"
@@ -68,6 +69,53 @@ enum classic_native {
    AppParmHandle at it. */
 enum classic_status classic_segload_init(struct classic_segloader *sl, const struct classic_host *host, struct classic_image *img,
 	const struct classic_segio *io, struct classic_error *err);
+/* One document of the Finder information (an AppFile record, Inside Macintosh: Files, "Finder Information"): the volume, the file
+   type, the version number and the name as a Pascal string of at most 63 characters. */
+struct classic_app_file {
+	int16_t vref;
+	uint32_t type;
+	int16_t version;
+	uint8_t name[64];
+};
+
+/* The most documents the Finder information holds: classic_segload_init maps room for them. */
+#define CLASSIC_MAX_APP_FILES 64u
+
+/* The Finder information: the message, the count, then the records, each padded to an even length. Returns its length. */
+static inline uint32_t classic_app_files_put(uint8_t *info, uint16_t message, const struct classic_app_file *files, unsigned count)
+{
+	uint32_t at = 4;
+	unsigned i, n;
+
+	info[0] = (uint8_t)(message >> 8);
+	info[1] = (uint8_t)message;
+	info[2] = (uint8_t)(count >> 8);
+	info[3] = (uint8_t)count;
+	for (i = 0; i < count; i++) {
+		uint8_t *record = info + at;
+
+		n = files[i].name[0];
+		record[0] = (uint8_t)((uint16_t)files[i].vref >> 8);
+		record[1] = (uint8_t)files[i].vref;
+		record[2] = (uint8_t)(files[i].type >> 24);
+		record[3] = (uint8_t)(files[i].type >> 16);
+		record[4] = (uint8_t)(files[i].type >> 8);
+		record[5] = (uint8_t)files[i].type;
+		record[6] = (uint8_t)((uint16_t)files[i].version >> 8);
+		record[7] = (uint8_t)files[i].version;
+		memcpy(record + 8, files[i].name, 1 + n);
+		if (!(n & 1))
+			record[9 + n] = 0;
+		at += 8 + ((1 + n + 1) & ~1u);
+	}
+	return at;
+}
+
+/* Replaces the empty list of classic_segload_init with message appOpen (0) and count documents, as the Finder hands them to an
+   application that is opened with them; GetAppParms and the CountAppFiles and GetAppFiles glue read them from AppParmHandle.
+   Fails, leaving the list as it was, if count is over CLASSIC_MAX_APP_FILES or a name is over 63 characters. */
+enum classic_status classic_segload_set_files(struct classic_segloader *sl, const struct classic_app_file *files, unsigned count,
+	struct classic_error *err);
 void classic_segload_free(struct classic_segloader *sl);
 
 /* The loaded code segment that holds pc: 1 with its id and the routine offset of pc in *offset (counted as the jump table counts it: from
