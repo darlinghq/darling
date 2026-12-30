@@ -8193,3 +8193,80 @@ if (TARGET WeatherDaemon AND SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND TA
 		set_tests_properties(${test} PROPERTIES TIMEOUT 120)
 	endforeach()
 endif()
+
+# ReminderKitInternal Wave 1A C and Swift APIs
+if (TARGET ReminderKitInternal AND SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT
+		AND TARGET ReminderKit AND TARGET Accounts AND TARGET Contacts
+		AND TARGET CoreLocation AND TARGET UserNotifications
+		AND TARGET swiftCombine AND TARGET swiftContacts AND TARGET swiftFoundation
+		AND TARGET swiftCoreLocation AND TARGET swiftDispatch AND TARGET swiftObjectiveC
+		AND TARGET swiftDarwin)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	set(_rki_test_extra_flags)
+	set(_rki_test_deps_map "${CMAKE_CURRENT_BINARY_DIR}/rki-test-deps.modulemap")
+	set(_rki_test_deps_content "")
+	if (NOT EXISTS "${DARLING_SWIFT_SDK}/System/Library/PrivateFrameworks/ReminderKit.framework/Modules/module.modulemap")
+		string(APPEND _rki_test_deps_content
+			"module ReminderKit [system] {\n"
+			"    umbrella header \"${CMAKE_SOURCE_DIR}/src/private-frameworks/ReminderKit/include/ReminderKit/ReminderKit.h\"\n"
+			"    export *\n"
+			"}\n")
+		list(APPEND _rki_test_extra_flags -I "${CMAKE_SOURCE_DIR}/src/private-frameworks/ReminderKit/include")
+	endif()
+	if (NOT EXISTS "${DARLING_SWIFT_SDK}/System/Library/Frameworks/Accounts.framework/Modules/module.modulemap")
+		string(APPEND _rki_test_deps_content
+			"module Accounts [system] {\n"
+			"    umbrella header \"${CMAKE_SOURCE_DIR}/src/frameworks/Accounts/include/Accounts/Accounts.h\"\n"
+			"    export *\n"
+			"}\n")
+		list(APPEND _rki_test_extra_flags -I "${CMAKE_SOURCE_DIR}/src/frameworks/Accounts/include")
+	endif()
+	if (NOT EXISTS "${DARLING_SWIFT_SDK}/System/Library/Frameworks/UserNotifications.framework/Modules/module.modulemap")
+		string(APPEND _rki_test_deps_content
+			"module UserNotifications [system] {\n"
+			"    umbrella header \"${CMAKE_SOURCE_DIR}/src/frameworks/UserNotifications/include/UserNotifications/UserNotifications.h\"\n"
+			"    export *\n"
+			"}\n")
+		list(APPEND _rki_test_extra_flags -I "${CMAKE_SOURCE_DIR}/src/frameworks/UserNotifications/include")
+	endif()
+	if (_rki_test_deps_content)
+		_darling_swift_write_if_different("${_rki_test_deps_map}" "${_rki_test_deps_content}")
+		list(APPEND _rki_test_extra_flags -Xcc "-fmodule-map-file=${_rki_test_deps_map}")
+	endif()
+	add_darling_swift_object(reminderkitinternal_api_test
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/reminderkitinternal_api.swift"
+		MODULES Combine Contacts Foundation CoreLocation Dispatch ObjectiveC Darwin
+		SUBDIR_MODULES ReminderKitInternal/ReminderKitInternal
+		FLAGS -Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols
+			-F "${DARLING_SWIFT_SDK}/System/Library/PrivateFrameworks"
+			-Xcc "-fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap"
+			${_rki_test_extra_flags})
+	set(previous)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(test reminderkitinternal_api_${arch})
+		add_darling_executable(${test} ARCHS ${arch} SOURCES ${reminderkitinternal_api_test_OBJECT})
+		set_target_properties(${test} PROPERTIES LINKER_LANGUAGE C)
+		if (previous)
+			add_dependencies(${test} ${previous}) # they share the Swift object
+		endif()
+		set(previous ${test})
+		set_property(TARGET ${test} APPEND_STRING PROPERTY LINK_FLAGS
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+		add_dependencies(${test} ReminderKitInternal ReminderKit Accounts Contacts CoreLocation UserNotifications
+			swiftCombine swiftContacts swiftFoundation swiftCoreLocation swiftDispatch swiftObjectiveC swiftDarwin)
+		target_link_libraries(${test} ReminderKitInternal ReminderKit Accounts Contacts CoreLocation UserNotifications
+			Foundation CoreFoundation objc system
+			"${swift_dir}/libswiftCore.dylib"
+			"${swift_dir}/libswift_Concurrency.dylib"
+			"$<TARGET_FILE:swiftCombine>"
+			"$<TARGET_FILE:swiftContacts>"
+			"$<TARGET_FILE:swiftFoundation>"
+			"$<TARGET_FILE:swiftCoreLocation>"
+			"$<TARGET_FILE:swiftDispatch>"
+			"$<TARGET_FILE:swiftObjectiveC>"
+			"$<TARGET_FILE:swiftDarwin>")
+		add_test(NAME ${test} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${test}>)
+		set_tests_properties(${test} PROPERTIES TIMEOUT 120)
+	endforeach()
+endif()
