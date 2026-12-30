@@ -5267,12 +5267,13 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET CommunicationsUI AND TARGET swiftFaceTimeMe
 	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
 	add_darling_swift_object(calls_app_frameworks_test
 		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/calls_app_frameworks.swift"
-		MODULES Foundation CoreGraphics FaceTimeMessageStore
-		SUBDIR_MODULES iOSSupport/UIKit iOSSupport/CommunicationsUI iOSSupport/CallsAppServices iOSSupport/CallsAppUI
+		MODULES Foundation CoreGraphics Contacts FaceTimeMessageStore
+		SUBDIR_MODULES iOSSupport/UIKit iOSSupport/CommunicationsUI iOSSupport/CallsAppServices iOSSupport/CallsAppUI CallHistory/CallHistory
 		FLAGS -F "${DARLING_SWIFT_SDK}/System/iOSSupport/System/Library/Frameworks"
 			-Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap
 			-Xcc -fmodule-map-file=${CMAKE_SOURCE_DIR}/src/private-frameworks/CommunicationsUI/swift/shims/module.modulemap
 			-Xcc -fmodule-map-file=${CMAKE_SOURCE_DIR}/src/private-frameworks/CallsAppServices/swift/shims/module.modulemap
+			-Xcc -fmodule-map-file=${CMAKE_SOURCE_DIR}/src/private-frameworks/CallHistory/swift/shims/module.modulemap
 			-Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols)
 	set(previous "")
 	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
@@ -5290,5 +5291,31 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET CommunicationsUI AND TARGET swiftFaceTimeMe
 			"${swift_dir}/libswift_Concurrency.dylib" swiftDarwin swiftObjectiveC swiftFoundation swiftCoreGraphics)
 		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+	endforeach()
+endif()
+
+if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftFaceTimeMessageStore AND TARGET CallHistory
+		AND TARGET swiftFoundation AND TARGET swiftContacts AND DARLING_ARCHS_64BIT)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	add_darling_swift_object(facetimemessagestore_history_test
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/facetimemessagestore_history.swift"
+		MODULES Foundation Contacts FaceTimeMessageStore
+		SUBDIR_MODULES CallHistory/CallHistory
+		FLAGS -Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap
+			-Xcc "-fmodule-map-file=${CMAKE_SOURCE_DIR}/src/private-frameworks/CallHistory/swift/shims/module.modulemap"
+			-Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(target facetimemessagestore_history_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${facetimemessagestore_history_test_OBJECT})
+		set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C)
+		set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+		add_dependencies(${target} swiftFaceTimeMessageStore CallHistory swiftFoundation swiftContacts)
+		target_link_libraries(${target} swiftFaceTimeMessageStore CallHistory Contacts Foundation CoreFoundation objc
+			"${swift_dir}/libswiftCore.dylib" "${swift_dir}/libswift_Concurrency.dylib"
+			"$<TARGET_FILE:swiftFoundation>")
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
 	endforeach()
 endif()
