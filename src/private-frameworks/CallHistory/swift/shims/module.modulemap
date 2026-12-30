@@ -1,0 +1,4 @@
+module CallHistoryShims {
+	header "CallHistoryShims.h"
+	export *
+}

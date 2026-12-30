@@ -177,6 +177,11 @@ static Rect map_rect(const struct mapping *m, Rect r)
 }
 
 // Unpacks one PackBits row of `want` bytes (`unit` 1: bytes, 2: 16-bit words).
+// QUIRK: a row need not unpack to exactly the bytes it has. A repeat that goes past the end of the row is cut there, and a row
+// whose data ends before the row is full is no error: its other bytes stay as the row before left them. A literal run that goes
+// past the end is still refused. Not in Inside Macintosh. Evidence: black-box observation on Mac OS X 10.14.4 (i386, tier 2):
+// pictures with such repeats and short rows draw and leave QDError() at noErr. What the rest of a short row gets there follows
+// no rule we know: keeping the row before is a GUESS. Test: tests/src/qd_picture_row_length.c
 static Boolean unpack_row(struct reader *r, size_t rowBytes, uint8_t *out, size_t want, int unit)
 {
 	size_t count = rowBytes > 250 ? u16(r) : u8(r);
@@ -193,14 +198,14 @@ static Boolean unpack_row(struct reader *r, size_t rowBytes, uint8_t *out, size_
 			n += len;
 		} else if (flag != -128) {
 			size_t len = (size_t) (1 - flag);
-			if (r->p + unit > end || n + len * unit > want) return false;
-			for (size_t i = 0; i < len; i++, n += unit)
+			if (r->p + unit > end) return false;
+			for (size_t i = 0; i < len && n + unit <= want; i++, n += unit)
 				memcpy(out + n, r->p, unit);
 			r->p += unit;
 		}
 	}
 	r->p = end;
-	return n == want;
+	return true;
 }
 
 static Boolean pixels(struct reader *r, unsigned op, struct QDPort *port, const struct mapping *m)
@@ -256,7 +261,7 @@ static Boolean pixels(struct reader *r, unsigned op, struct QDPort *port, const 
 		return false;
 	}
 	struct QDPort *t = PORT_FROM(tmp);
-	uint8_t *row = malloc(rowBytes * 4 + 8);
+	uint8_t *row = calloc(1, rowBytes * 4 + 8);
 	Boolean ok = row != NULL;
 	for (int y = 0; ok && y < height; y++) {
 		size_t want = rowBytes;

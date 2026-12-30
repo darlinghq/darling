@@ -20,12 +20,13 @@ if len(data) != 32 or data[:4] != b"MDF1":
     bad.append("no result record of 32 bytes (the application did not reach its end)")
 else:
     got = struct.unpack(">14H", data[4:])
-    want = (1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 0)
+    want = (1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 1, 1)
     names = ("menuProc of a NewMenu menu is not NIL", "menuProc of a GetMenu menu is not NIL", "the two are the same handle",
              "it is the handle of 'MDEF' 0", "the procedure pops its parameters", "the GetMenu menu has its item",
-             "a handle made after DisposeHandle of a menu keeps its bytes", "(unused)", "the draw message draws the item",
+             "a handle made after DisposeHandle of a menu keeps its bytes", "one CalcMenuSize calls a definition that passes on once", "the draw message draws the item",
              "the choose message gives the item at the point", "the choose message gives 0 outside the menu",
-             "the choose message gives 0 for a disabled item", "a definition can dispose of another menu", "(unused)")
+             "the choose message gives 0 for a disabled item", "a definition can dispose of another menu",
+             "a definition gets the size from the standard one and changes it")
     for n, g, w in zip(names, got, want):
         if g != w:
             bad.append("%s: %d, not %d" % (n, g, w))
