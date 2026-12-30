@@ -9,7 +9,7 @@ public enum MessagingCapability: Equatable, Hashable, Sendable {
 }
 
 // GUESS: messaging destination validated from a non-empty identifier string.
-public struct Destination: Equatable, Hashable, CustomStringConvertible, Sendable {
+public struct Destination: CustomStringConvertible, Sendable {
 	public let description: String
 
 	public init?(string: String) {
@@ -21,44 +21,17 @@ public struct Destination: Equatable, Hashable, CustomStringConvertible, Sendabl
 	}
 }
 
-// GUESS: thread-safe in-memory registration and capability query controller.
+// GUESS: there is no FindMy messaging service here. No destination is registered, and a capability query, which would
+// have to ask that service, throws NSFeatureUnsupportedError.
 open class QueryController: @unchecked Sendable {
-	public let serviceName: String
-
-	private let lock = NSLock()
-	private var capabilitiesByDestination: [Destination: Set<MessagingCapability>] = [:]
+	let serviceName: String
 
 	public init(serviceName: String) {
 		self.serviceName = serviceName
 	}
 
-	private func withLock<T>(_ body: () -> T) -> T {
-		lock.lock()
-		defer { lock.unlock() }
-		return body()
-	}
-
-	// GUESS: local-store mutator for registering a destination and its capabilities.
-	public func register(
-		destination: Destination,
-		capabilities: Set<MessagingCapability> = []
-	) {
-		withLock {
-			capabilitiesByDestination[destination] = capabilities
-		}
-	}
-
-	// GUESS: local-store mutator for removing a destination registration.
-	public func unregister(destination: Destination) {
-		withLock {
-			_ = capabilitiesByDestination.removeValue(forKey: destination)
-		}
-	}
-
 	open func isRegistered(destination: Destination) async -> Bool {
-		return withLock {
-			capabilitiesByDestination[destination] != nil
-		}
+		return false
 	}
 
 	open func destinationHasCapabilityWithDataReloadIfRequired(
@@ -66,8 +39,6 @@ open class QueryController: @unchecked Sendable {
 		capability: MessagingCapability
 	) async throws -> Bool {
 		try Task.checkCancellation()
-		return withLock {
-			capabilitiesByDestination[destination]?.contains(capability) ?? false
-		}
+		throw NSError(domain: NSCocoaErrorDomain, code: NSFeatureUnsupportedError)
 	}
 }

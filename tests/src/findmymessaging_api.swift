@@ -8,6 +8,17 @@ import Foundation
 private var passed = 0
 private var failures = 0
 
+private func throwsUnsupported(_ controller: QueryController, _ destination: Destination) async -> Bool {
+	do {
+		_ = try await controller.destinationHasCapabilityWithDataReloadIfRequired(
+			destination: destination, capability: .supportsBeaconSharingV3)
+		return false
+	} catch {
+		let e = error as NSError
+		return e.domain == NSCocoaErrorDomain && e.code == NSFeatureUnsupportedError
+	}
+}
+
 private func check(_ condition: Bool, _ label: String) {
 	if condition {
 		passed += 1
@@ -40,81 +51,23 @@ struct FindMyMessagingAPITest {
 		let cap = MessagingCapability.supportsBeaconSharingV3
 		check(cap == .supportsBeaconSharingV3, "MessagingCapability Equatable")
 
-		// 2. Destination validation, whitespace normalization, Equatable/Hashable, CustomStringConvertible
+		// 2. Destination validation, whitespace normalization, CustomStringConvertible
 		check(Destination(string: "") == nil, "Destination rejects empty string")
 		check(Destination(string: "   \t\n ") == nil, "Destination rejects whitespace-only string")
 		guard let destA = Destination(string: "  alice@example.com  "),
 			let destANorm = Destination(string: "alice@example.com"),
-			let destB = Destination(string: "bob@example.com"),
-			let destC = Destination(string: "carol@example.com") else {
+			let destB = Destination(string: "bob@example.com") else {
 			check(false, "Destination valid strings should succeed")
 			return
 		}
 		check(destA.description == "alice@example.com", "Destination trims and exposes description")
 		check(String(describing: destA) == "alice@example.com", "Destination CustomStringConvertible")
-		check(destA == destANorm && destA.hashValue == destANorm.hashValue, "Normalized destinations are equal and hash-consistent")
-		check(destA != destB, "Distinct destinations compare unequal")
+		check(destA.description == destANorm.description, "Normalized destinations have one description")
 
-		// 3. QueryController registration, overwrite (upgrade/downgrade), default arg, unregister, isolation
+		// 3. No messaging service: nothing is registered and capability queries fail
 		let controller = QueryController(serviceName: "com.example.findmy.messaging")
-		let otherController = QueryController(serviceName: "")
-		check(controller.serviceName == "com.example.findmy.messaging", "QueryController stores serviceName")
-		check(otherController.serviceName == "", "QueryController accepts empty serviceName")
-		check(await controller.isRegistered(destination: destA) == false, "Unregistered destination isRegistered == false")
-		check(try await controller.destinationHasCapabilityWithDataReloadIfRequired(
-			destination: destA, capability: .supportsBeaconSharingV3) == false,
-			"Unregistered destination capability == false")
-
-		controller.register(destination: destA, capabilities: [.supportsBeaconSharingV3])
-		controller.register(destination: destB)
-		check(await controller.isRegistered(destination: destANorm) == true, "Whitespace-normalized lookup finds destA")
-		check(await controller.isRegistered(destination: destB) == true, "Default-arg register marks destB registered")
-		check(await otherController.isRegistered(destination: destA) == false, "Distinct QueryController instances are isolated")
-		check(try await controller.destinationHasCapabilityWithDataReloadIfRequired(
-			destination: destANorm, capability: .supportsBeaconSharingV3) == true,
-			"Normalized destA has supportsBeaconSharingV3")
-		check(try await controller.destinationHasCapabilityWithDataReloadIfRequired(
-			destination: destB, capability: .supportsBeaconSharingV3) == false,
-			"Default-arg registered destB has no capabilities")
-
-		// Overwrite semantics: upgrade destB and downgrade destA
-		controller.register(destination: destB, capabilities: [.supportsBeaconSharingV3])
-		check(try await controller.destinationHasCapabilityWithDataReloadIfRequired(
-			destination: destB, capability: .supportsBeaconSharingV3) == true,
-			"Register overwrite upgrades destB capability")
-		controller.register(destination: destA, capabilities: [])
-		check(try await controller.destinationHasCapabilityWithDataReloadIfRequired(
-			destination: destA, capability: .supportsBeaconSharingV3) == false,
-			"Register overwrite downgrades destA capability")
-
-		// Unregister non-existent + double-unregister are safe no-ops
-		controller.unregister(destination: destC)
-		controller.unregister(destination: destA)
-		controller.unregister(destination: destA)
-		check(await controller.isRegistered(destination: destA) == false, "Unregistered destA returns false")
-		check(await controller.isRegistered(destination: destB) == true, "Unregistering destA/destC preserves destB")
-
-		// 4. Concurrent access under task group contention
-		let concurrentOK = await withTaskGroup(of: Bool.self) { group -> Bool in
-			for i in 0..<8 {
-				group.addTask {
-					guard let d = Destination(string: "user-\(i)@example.com") else { return false }
-					controller.register(destination: d, capabilities: [.supportsBeaconSharingV3])
-					let reg = await controller.isRegistered(destination: d)
-					let capOK = (try? await controller.destinationHasCapabilityWithDataReloadIfRequired(
-						destination: d, capability: .supportsBeaconSharingV3)) ?? false
-					controller.unregister(destination: d)
-					let afterUnreg = await controller.isRegistered(destination: d)
-					return reg && capOK && !afterUnreg
-				}
-			}
-			var allOK = true
-			for await ok in group {
-				allOK = allOK && ok
-			}
-			return allOK
-		}
-		check(concurrentOK, "Concurrent QueryController register/query/unregister succeeds")
+		check(await controller.isRegistered(destination: destA) == false, "No destination is registered")
+		check(await throwsUnsupported(controller, destB), "Capability query throws NSFeatureUnsupportedError")
 
 		// 5. Deterministic Task cancellation check
 		let cancelledResult: Bool = await {
