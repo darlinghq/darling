@@ -139,7 +139,7 @@ static void test_shape(void)
 
 static void test_missing(void)
 {
-	static const char *const names[] = { "ICAp;InternetConfigLib", "NoSuchLib",
+	static const char *const names[] = { "Vdmc;NoSuchLib", "NoSuchLib",
 		/* the library of QuickDraw 3D with the trademark sign as UTF-8 or as plain text, its Viewer library and names that RAVE is not imported by */
 		"QuickDraw\342\204\242 3D", "QuickDraw(TM) 3D", "QuickDraw\252 3D Viewer", "QuickDraw\252 3D RAVE", "RAVE", "QuickDraw 3D Accelerator" };
 	size_t i;
