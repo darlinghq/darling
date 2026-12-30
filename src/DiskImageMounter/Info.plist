@@ -43,7 +43,7 @@
 				<string>public.disk-image</string>
 			</array>
 		</dict>
-		<!-- .dsk, .image and the Apple II images .2mg, .2img and .hdv have no type on macOS 10.14.4: DarlingFallback keeps any other
+		<!-- .dsk, .image, .moof and the Apple II images .2mg, .2img and .hdv have no type on macOS 10.14.4: DarlingFallback keeps any other
 		     application that claims them ahead of this one (LaunchServices, kHandlerOrderSQL). -->
 		<dict>
 			<key>CFBundleTypeName</key>
@@ -192,6 +192,7 @@
 					<string>2mg</string>
 					<string>2img</string>
 					<string>hdv</string>
+					<string>moof</string>
 				</array>
 			</dict>
 		</dict>

@@ -1063,6 +1063,7 @@ CloseDialog	darling	Darling's CloseDialog disposes of the dialog but keeps the i
 SetDialogItem	darling	the item is the 68k user item procedure when the item type is userItem (procif=): called back through a thunk	fn=classic_SetDialogItem ptrs=none procif=item:itype:UserItemUPP procraw=item
 GetControlAction	darling	the procedure pointer the Control Manager keeps is a thunk when the application set one: given back as its 68k routine (procret=)	ptrs=none procret=ok
 SetControlAction	darling		procs=a
+GetControlVariant	darling		ptrs=none
 Alert	darling	Darling's Dialog Manager; the filter procedure is a 68k routine called back through a thunk	procs=fp
 StopAlert	darling		procs=fp
 NoteAlert	darling		procs=fp
@@ -1459,7 +1460,7 @@ FSpRstFLock	darling		fn=classic_FSpRstFLock ptrs=none
 FSpCatMove	darling		fn=classic_FSpCatMove ptrs=none,none
 FSpExchangeFiles	darling		fn=classic_FSpExchangeFiles ptrs=none,none
 PBOffLine	darling	the startup volume stays on line (GUESS F4)	fn=classic_PBOffLine ptrs=ioNamePtr
-PBMountVol	darling	Darling has no disk drives (GUESS F5)	fn=classic_PBMountVol ptrs=ioNamePtr
+PBMountVol	darling	a drive number names a mounted volume or nothing (GUESS F5)	fn=classic_PBMountVol ptrs=ioNamePtr
 PBHGetVInfoAsync	darling		fn=classic_PBHGetVInfoAsync ptrs=ioNamePtr
 PBSetVInfoAsync	darling		fn=classic_PBSetVInfoAsync ptrs=ioNamePtr
 PBHRenameAsync	darling		fn=classic_PBHRenameAsync ptrs=ioNamePtr,ioMisc

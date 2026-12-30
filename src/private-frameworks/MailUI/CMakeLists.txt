@@ -34,6 +34,7 @@ add_framework(MailUI
 		AppKit
 		MailSupport
 		OnBoardingKit
+		WebKit
 
 	LINK_FLAGS "-Wl,-no_implicit_dylibs"
 )

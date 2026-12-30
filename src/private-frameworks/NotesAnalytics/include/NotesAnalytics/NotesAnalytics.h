@@ -18,10 +18,12 @@ __attribute__((visibility("default"))) extern NSString *const kICNASubtrackerNam
 
 __attribute__((visibility("default")))
 @interface ICNAController : NSObject
++ (instancetype)sharedController;
 @end
 
 __attribute__((visibility("default")))
 @interface ICNAEventReporter : NSObject
++ (BOOL)isOptedInForAnalytics;
 @end
 
 __attribute__((visibility("default")))

@@ -18,28 +18,91 @@
 */
 
 #import <Vision/VNSequenceRequestHandler.h>
-#import <darling-stub-forwarding.h>
+#import "VNImageInput.h"
 
 @implementation VNSequenceRequestHandler
 
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+- (instancetype)init
 {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+    if ((self = [super init]))
+        _sequenceIdentity = [[NSObject alloc] init];
+    return self;
 }
 
-- (void)forwardInvocation:(NSInvocation *)anInvocation
+- (void)dealloc
 {
-    DarlingStubForwardInvocation(self, anInvocation);
+    [_sequenceIdentity release];
+    [super dealloc];
 }
 
-+ (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+- (BOOL)performRequests:(NSArray<VNRequest *> *)requests kind:(VNImageInputKind)kind
+    input:(const void *)input orientation:(int64_t)orientation error:(NSError **)error
 {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+    VNImageInput *frame = [[VNImageInput alloc] initWithKind: kind input: input orientation: orientation
+        options: nil depth: nil];
+    BOOL result = VNPerformImageRequests(requests, frame, _sequenceIdentity, error);
+    [frame release];
+    return result;
 }
 
-+ (void)forwardInvocation:(NSInvocation *)anInvocation
+- (BOOL)performRequests:(NSArray<VNRequest *> *)requests onCGImage:(CGImageRef)image error:(NSError **)error
 {
-    DarlingStubForwardInvocation(self, anInvocation);
+    return [self performRequests: requests kind: VNInputCGImage input: image orientation: VNImplicitOrientation error: error];
+}
+
+- (BOOL)performRequests:(NSArray<VNRequest *> *)requests onCGImage:(CGImageRef)image orientation:(CGImagePropertyOrientation)orientation error:(NSError **)error
+{
+    return [self performRequests: requests kind: VNInputCGImage input: image orientation: orientation error: error];
+}
+
+- (BOOL)performRequests:(NSArray<VNRequest *> *)requests onCIImage:(CIImage *)image error:(NSError **)error
+{
+    return [self performRequests: requests kind: VNInputCIImage input: image orientation: VNImplicitOrientation error: error];
+}
+
+- (BOOL)performRequests:(NSArray<VNRequest *> *)requests onCIImage:(CIImage *)image orientation:(CGImagePropertyOrientation)orientation error:(NSError **)error
+{
+    return [self performRequests: requests kind: VNInputCIImage input: image orientation: orientation error: error];
+}
+
+- (BOOL)performRequests:(NSArray<VNRequest *> *)requests onCVPixelBuffer:(CVPixelBufferRef)pixelBuffer error:(NSError **)error
+{
+    return [self performRequests: requests kind: VNInputPixelBuffer input: pixelBuffer orientation: VNImplicitOrientation error: error];
+}
+
+- (BOOL)performRequests:(NSArray<VNRequest *> *)requests onCVPixelBuffer:(CVPixelBufferRef)pixelBuffer orientation:(CGImagePropertyOrientation)orientation error:(NSError **)error
+{
+    return [self performRequests: requests kind: VNInputPixelBuffer input: pixelBuffer orientation: orientation error: error];
+}
+
+- (BOOL)performRequests:(NSArray<VNRequest *> *)requests onCMSampleBuffer:(CMSampleBufferRef)sampleBuffer error:(NSError **)error
+{
+    return [self performRequests: requests kind: VNInputSampleBuffer input: sampleBuffer orientation: VNImplicitOrientation error: error];
+}
+
+- (BOOL)performRequests:(NSArray<VNRequest *> *)requests onCMSampleBuffer:(CMSampleBufferRef)sampleBuffer orientation:(CGImagePropertyOrientation)orientation error:(NSError **)error
+{
+    return [self performRequests: requests kind: VNInputSampleBuffer input: sampleBuffer orientation: orientation error: error];
+}
+
+- (BOOL)performRequests:(NSArray<VNRequest *> *)requests onImageData:(NSData *)imageData error:(NSError **)error
+{
+    return [self performRequests: requests kind: VNInputData input: imageData orientation: VNImplicitOrientation error: error];
+}
+
+- (BOOL)performRequests:(NSArray<VNRequest *> *)requests onImageData:(NSData *)imageData orientation:(CGImagePropertyOrientation)orientation error:(NSError **)error
+{
+    return [self performRequests: requests kind: VNInputData input: imageData orientation: orientation error: error];
+}
+
+- (BOOL)performRequests:(NSArray<VNRequest *> *)requests onImageURL:(NSURL *)imageURL error:(NSError **)error
+{
+    return [self performRequests: requests kind: VNInputURL input: imageURL orientation: VNImplicitOrientation error: error];
+}
+
+- (BOOL)performRequests:(NSArray<VNRequest *> *)requests onImageURL:(NSURL *)imageURL orientation:(CGImagePropertyOrientation)orientation error:(NSError **)error
+{
+    return [self performRequests: requests kind: VNInputURL input: imageURL orientation: orientation error: error];
 }
 
 @end

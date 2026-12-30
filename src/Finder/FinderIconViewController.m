@@ -22,6 +22,7 @@
 #import "FinderDirectory.h"
 #import "FinderFolderStyle.h"
 #import "FinderFreeformLayout.h"
+#import "FinderTypeSelect.h"
 #import <ImageIO/ImageIO.h>
 #include <math.h>
 
@@ -233,14 +234,22 @@ static NSImage *FinderBackgroundImage(NSURL *url)
 
 @end
 
-// Tells the controller about double clicks, which the collection view leaves to its items; Return (without modifier
-// keys) asks for Rename, as in the Finder.
+@interface FinderIconViewController ()
+- (void)selectItemWithPrefix:(NSString *)search;
+@end
+
+// Tells the controller about double clicks, which the collection view leaves to its items.
 @interface FinderIconCollectionView : NSCollectionView
 @property (copy) void (^doubleClicked)(NSIndexPath *path);
 @property (copy) NSMenu *(^menuProvider)(NSIndexPath *path);
+@property (weak) FinderIconViewController *controller;
+- (void)resetTypeSelect;
 @end
 
-@implementation FinderIconCollectionView
+@implementation FinderIconCollectionView {
+    NSString *_typeSelectString;
+    NSTimeInterval _typeSelectTime;
+}
 
 // A right-click acts on the item under it: an item outside the selection becomes the selection, the background clears it
 - (NSMenu *)menuForEvent:(NSEvent *)event
@@ -265,7 +274,31 @@ static NSImage *FinderBackgroundImage(NSURL *url)
         [NSApp sendAction:@selector(rename:) to:nil from:self];
         return;
     }
+    FinderIconViewController *controller = self.controller;
+    NSString *typed = FinderTypeSelectCharacters(event);
+    if (typed != nil && controller != nil && !controller.isEditing) {
+        NSTimeInterval time = [NSDate timeIntervalSinceReferenceDate];
+        if (!FinderTypeSelectCanContinue(_typeSelectTime, time))
+            [self resetTypeSelect];
+        if (_typeSelectString != nil || ![typed isEqualToString:@" "]) {
+            _typeSelectString = _typeSelectString != nil ? [_typeSelectString stringByAppendingString:typed] : typed;
+            _typeSelectTime = time;
+            [controller selectItemWithPrefix:_typeSelectString];
+            return;
+        }
+    }
     [super keyDown:event];
+}
+
+- (void)resetTypeSelect
+{
+    _typeSelectString = nil;
+}
+
+- (void)viewDidHide
+{
+    [super viewDidHide];
+    [self resetTypeSelect];
 }
 
 - (void)mouseDown:(NSEvent *)event
@@ -311,6 +344,7 @@ static NSImage *FinderBackgroundImage(NSURL *url)
     layout.sectionInset = NSEdgeInsetsMake(12, 12, 12, 12);
 
     _collectionView = [[FinderIconCollectionView alloc] initWithFrame:[scroll bounds]];
+    _collectionView.controller = self;
     _collectionView.collectionViewLayout = layout;
     _collectionView.selectable = YES;
     _collectionView.allowsMultipleSelection = YES;
@@ -346,6 +380,13 @@ static NSImage *FinderBackgroundImage(NSURL *url)
 {
     [self view];
     return _collectionView;
+}
+
+- (void)setFolderURL:(NSURL *)folderURL
+{
+    if (_folderURL != folderURL && ![_folderURL isEqual:folderURL])
+        [_collectionView resetTypeSelect];
+    _folderURL = [folderURL copy];
 }
 
 - (void)applyStyle:(FinderFolderStyle *)style
@@ -421,6 +462,39 @@ static NSImage *FinderBackgroundImage(NSURL *url)
     self.collectionView.selectionIndexPaths = paths;
     if ([paths count] > 0)
         [self.collectionView scrollToItemsAtIndexPaths:paths scrollPosition:NSCollectionViewScrollPositionNearestHorizontalEdge];
+}
+
+- (void)selectItemWithPrefix:(NSString *)search
+{
+    CFLocaleRef locale = CFLocaleCopyCurrent();
+    NSString *folded = FinderTypeSelectFold(search, locale);
+    BOOL freeform = [self.collectionView.collectionViewLayout isKindOfClass:[FinderFreeformLayout class]];
+    NSIndexPath *match = nil;
+    NSRect firstFrame = NSZeroRect;
+    for (NSUInteger i = 0; i < [_items count]; ++i) {
+        NSString *name = [FinderDirectory displayNameForURL:_items[i]];
+        if (!FinderTypeSelectMatchesName(name, folded, locale))
+            continue;
+        NSIndexPath *path = [NSIndexPath indexPathForItem:i inSection:0];
+        if (!freeform) {
+            match = path;
+            break;
+        }
+        // Freeform layout can place items out of index order.
+        NSRect frame = [self.collectionView layoutAttributesForItemAtIndexPath:path].frame;
+        if (match == nil || NSMinY(frame) < NSMinY(firstFrame)
+            || (NSMinY(frame) == NSMinY(firstFrame) && NSMinX(frame) < NSMinX(firstFrame))) {
+            match = path;
+            firstFrame = frame;
+        }
+    }
+    CFRelease(locale);
+    if (match != nil) {
+        NSSet *selection = [NSSet setWithObject:match];
+        self.collectionView.selectionIndexPaths = selection;
+        [self.collectionView scrollToItemsAtIndexPaths:selection
+            scrollPosition:NSCollectionViewScrollPositionNearestHorizontalEdge | NSCollectionViewScrollPositionNearestVerticalEdge];
+    }
 }
 
 - (NSArray<NSURL *> *)selectedItems

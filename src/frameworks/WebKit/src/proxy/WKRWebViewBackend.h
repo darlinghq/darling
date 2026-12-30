@@ -17,10 +17,9 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-// The backend of the 32-bit WKWebView: the page is a real WKWebView in the WebKit runner. i386
-// only (the ppc slice has no WKWebView). Manual reference counting.
+// The page is a real WKWebView in the WebKit runner. Both AppKit and UIKit hosts use this client.
 
-#if !__LP64__ && !defined(__ppc__)
+#if (!__LP64__ && !defined(__ppc__)) || defined(DARLING_WEBKIT_UIKIT)
 
 #import "WKRRemoteView.h"
 #import "../WKWebViewBackend.h"
@@ -30,7 +29,7 @@
 @interface WKRWebViewBackend : NSObject <WKWebViewRemoteBackend, WKRRemoteViewOwner> {
 @private
     id <WKWebViewRemoteBackendClient> _client;   // not retained: it owns us
-    NSView *_view;                               // the client, as a view
+    WKRHostView *_view;                               // the client, as a view
     WKWebViewConfiguration *_configuration;
     WKRWebViewRemoteView *_remote;
     NSMutableDictionary *_navigations;           // navigation ID -> WKNavigation
@@ -38,10 +37,17 @@
     NSMutableDictionary *_evaluations;           // request ID -> completion handler
     NSMutableSet *_questions;                    // question IDs not yet answered
     uint32_t _nextRequestID;
+#ifdef DARLING_WEBKIT_UIKIT
+    NSMutableDictionary *_snapshots;
+#endif
 }
 
 // Whether a runner is installed.
 + (BOOL)isAvailable;
+
+#ifdef DARLING_WEBKIT_UIKIT
+- (uint32_t)existingViewID;
+#endif
 
 @end
 

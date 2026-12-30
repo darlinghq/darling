@@ -359,6 +359,8 @@ static void invalidateControl(ControlRef c)
 
 // Draws what is invalid now. A window that is not a compositing window shows the control as it changes.
 static void drawCustom(ControlRef c);
+// QD (QDPortPrivate.h): an application draws with QuickDraw while the controls' context is open
+void QDSynchronizeCGContexts(CGrafPtr port);
 static void drawButtonLike(ControlRef c, CGContextRef ctx);
 #ifndef __LP64__
 static void drawUserPane(ControlRef c);
@@ -599,7 +601,9 @@ static void drawCustom(ControlRef c)
 	RectRgn(box, &r);
 	SectRgn(clip, box, box);
 	SetClip(box);
+	QDSynchronizeCGContexts((CGrafPtr) port);
 	callDefinition(c, drawCntl, kControlEntireControl);
+	QDSynchronizeCGContexts((CGrafPtr) port);
 	SetClip(clip);
 	DisposeRgn(clip);
 	DisposeRgn(box);
@@ -690,7 +694,9 @@ static void drawUserPane(ControlRef c)
 	RectRgn(box, &r);
 	SectRgn(clip, box, box);
 	SetClip(box);
+	QDSynchronizeCGContexts((CGrafPtr) port);
 	c->paneDraw(c, kControlEntireControl);
+	QDSynchronizeCGContexts((CGrafPtr) port);
 	SetClip(clip);
 	DisposeRgn(clip);
 	DisposeRgn(box);
@@ -3611,7 +3617,9 @@ static void sendDrawWithPort(ControlRef c, EventRef event)
 	SectRgn(clip, box, box);
 	SetClip(box);
 	SetEventParameter(event, kEventParamGrafPort, typeGrafPtr, sizeof(port), &port);
+	QDSynchronizeCGContexts((CGrafPtr) port);
 	SendEventToEventTarget(event, c->target);
+	QDSynchronizeCGContexts((CGrafPtr) port);
 	SetPort(port);
 	SetClip(clip);
 	DisposeRgn(clip);
@@ -5549,6 +5557,7 @@ static OSStatus createToggle(int cls, WindowRef window, const Rect* boundsRect, 
 	c->max = 2;
 	c->value = initialValue;
 	c->autoToggle = autoToggle;
+	c->varCode = cls == kClassRadioButton ? 2 : 1;  // checkBoxProc and radioButProc; pushButProc is 0
 	return finishControl(window, c, boundsRect, outControl);
 }
 
@@ -6383,6 +6392,9 @@ ControlRef NewControl(WindowRef owningWindow, const Rect* boundsRect, ConstStr25
 	if (status != noErr || !c)
 		return NULL;
 	c->refCon = controlReference;
+	// the variation code is the low four bits of the definition ID (Control Manager, "Control Definition IDs"), for the
+	// System's controls as for those of a program's definition function
+	c->varCode = requestedProcID & 15;
 	if (c->cls == kClassTabs)
 	{
 		// the initial value of a tab control made this way is the ID of the 'tab#' resource that names its tabs

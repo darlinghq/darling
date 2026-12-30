@@ -42,6 +42,38 @@ int main(void)
 		UIBarButtonItemGroup *group = [item creatingFixedGroup];
 		CHECK(item.buttonGroup == group && group.barButtonItems.count == 1);
 
+		/* An item that outlives its group has no group, and direct init/mutation keep buttonGroup in sync. */
+		UIBarButtonItem *lone = [[UIBarButtonItem alloc] initWithPrimaryAction:action];
+		UIBarButtonItem *peer = [[UIBarButtonItem alloc] initWithPrimaryAction:action];
+		@autoreleasepool {
+			UIBarButtonItemGroup *brief = [lone creatingFixedGroup];
+			CHECK(lone.buttonGroup == brief);
+		}
+		CHECK(lone.buttonGroup == nil);
+		UIBarButtonItemGroup *direct = [[UIBarButtonItemGroup alloc] initWithBarButtonItems:@[lone, peer]
+		                                                                 representativeItem:nil];
+		CHECK(lone.buttonGroup == direct && peer.buttonGroup == direct);
+		direct.barButtonItems = @[lone];
+		CHECK(lone.buttonGroup == direct && peer.buttonGroup == nil);
+		UIBarButtonItemGroup *moved = [[UIBarButtonItemGroup alloc] initWithBarButtonItems:@[lone]
+		                                                                representativeItem:nil];
+		CHECK(lone.buttonGroup == moved);
+		direct.barButtonItems = @[];
+		CHECK(lone.buttonGroup == moved);
+
+		/* Weak associated delegates clear when their target is gone. */
+		UINavigationItem *navItem = [[UINavigationItem alloc] initWithTitle:@"Item"];
+		UIToolbar *toolbar = [[UIToolbar alloc] initWithFrame:CGRectMake(0, 0, 100, 44)];
+		@autoreleasepool {
+			NSObject *renameDel = [NSObject new];
+			NSObject *barDel = [NSObject new];
+			navItem.renameDelegate = (id<UINavigationItemRenameDelegate>)renameDel;
+			toolbar.delegate = (id<UIToolbarDelegate>)barDel;
+			CHECK(navItem.renameDelegate == (id)renameDel && toolbar.delegate == (id)barDel);
+		}
+		CHECK(navItem.renameDelegate == nil);
+		CHECK(toolbar.delegate == nil && [toolbar barPosition] == UIBarPositionBottom);
+
 		// Colors with the same components are equal and hash alike (NSObject's isEqual: contract).
 		CHECK([[UIColor redColor] isEqual:[UIColor colorWithRed:1 green:0 blue:0 alpha:1]]);
 		CHECK([[UIColor redColor] hash] == [[UIColor colorWithRed:1 green:0 blue:0 alpha:1] hash]);

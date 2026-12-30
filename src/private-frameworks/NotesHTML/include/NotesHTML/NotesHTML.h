@@ -48,6 +48,8 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface ICNFMCNetworkController : NSObject
++ (instancetype)sharedInstance;
++ (NSInteger)networkStatus;
 @end
 
 __attribute__((visibility("default")))
@@ -120,6 +122,9 @@ __attribute__((visibility("default")))
 
 __attribute__((visibility("default")))
 @interface NFPersistenceManager : NSObject
+// nil: there is no HTML store.
++ (NSPersistentStoreCoordinator *)persistentStoreCoordinator;
++ (NSManagedObjectContext *)managedObjectContext;
 @end
 
 __attribute__((visibility("default")))

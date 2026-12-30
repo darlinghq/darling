@@ -39,6 +39,8 @@ What the catalog contains:
 - `Vector`: a 10 point cyan PDF that keeps its vector data.
 - `Mask`: a black 6 point template image, 1x and 2x.
 - `Blob`: a data set, `{"darling": "coreui"}` as `public.json`.
+- `Packed`: a data set of 6000 lines that actool stores LZFSE compressed
+  (compression type "lossless").
 
 `CatalogViews.xib` holds a view whose background is `PairColor`, an image
 view showing `Mood` and a label whose text colour is `PlainColor`.

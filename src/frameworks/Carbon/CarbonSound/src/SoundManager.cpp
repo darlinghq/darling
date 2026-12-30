@@ -19,10 +19,14 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 // Sound Manager channels (sampled sound only), played through an AudioUnit on the default output
 // device. Each channel owns an output unit and a play list: a command that makes sound (a sound
-// header, a wait) is turned into samples when it is queued, and the other commands that take their
+// header, a wait) takes its place in it when it is queued, and the other commands that take their
 // place in the sequence (callBackCmd, volumeCmd, flushCmd) become entries between them, so that the
 // render callback of the output unit moves from one entry to the next without a gap and a callback
 // is made when the sound before it has been played.
+//
+// The samples of a sound header stay in the program's memory and are read when they are played (Inside Macintosh: Sound has the
+// program keep a sound that is playing locked in memory), so a program may go on writing into a buffer ahead of the place that
+// is being played, or queue one buffer again and again and refill it. Compressed sounds are still decoded when they are queued.
 
 #include <CarbonSound/Sound.h>
 #include <AudioToolbox/AudioToolbox.h>
@@ -31,6 +35,8 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <CarbonCore/MacRecordHeap.h>
 #include <CarbonCore/InterruptLevel.h>
 #include <CarbonCore/MixedModeCallable.h>
+#include <errno.h>
+#include <fcntl.h>
 #include <unistd.h>
 #include <time.h>
 
@@ -80,14 +86,95 @@ enum class Kind
 	Quiet     // a quietCmd waiting for the sound before it
 };
 
+// Plain samples where the program has them
+struct Samples
+{
+	const uint8_t* data = nullptr;
+	uint64_t frames = 0;
+	unsigned channels = 1, bits = 8;
+	OSType coding = 0;
+};
+
+// The left and right value of one frame of them
+void readSample(const Samples& samples, uint64_t frame, float value[2]);
+
+// Copies the program's memory, without faulting when some of it is no longer there: a sound may be disposed of while it is
+// queued. Returns false if it could not all be read.
+bool copyProgramMemory(void* to, const void* from, size_t length);
+
 struct Item
 {
 	Kind kind = Kind::Audio;
-	std::vector<float> frames; // interleaved left and right samples
+	std::vector<float> frames; // interleaved left and right samples, unless they are read from `source`
+	Samples source;            // the program's samples (source.data null: the sound is in `frames`)
+	double start = 0, step = 1; // the frame of `source` of the item's first frame, and how far each further one moves on
+	size_t sourceLength = 0;   // the item's frames when they are read from `source`
 	size_t position = 0;       // frames already played
 	SndCommand command = {};
 	bool isSound = false;      // sampled sound (Kind::Audio is also the silence of a waitCmd)
 	bool committed = false;    // its callBackCmd has been sent ahead: to the application this sound is over (see chainDue)
+
+	size_t length() const { return source.data ? sourceLength : frames.size() / 2; }
+
+	void readFrom(const Samples& samples, double from, double each)
+	{
+		source = samples;
+		start = from;
+		step = each;
+		sourceLength = samples.frames > from ? std::max<size_t>(1, (size_t) ((samples.frames - from) / each + 0.5)) : 0;
+	}
+
+	// The item's frames `at` to `at` + `count`, interleaved left and right
+	void read(size_t at, size_t count, float* out) const
+	{
+		if (!source.data)
+		{
+			std::copy_n(frames.begin() + (std::ptrdiff_t) (2 * at), 2 * count, out);
+			return;
+		}
+		enum { kBlock = 4096 }; // no more than a pipe takes at once (see copyProgramMemory)
+		uint8_t block[kBlock];
+		const size_t frameBytes = source.channels * (source.bits / 8);
+		uint64_t first = 0, held = 0; // the frames of the source that are in the block
+		bool readable = false;
+
+		for (size_t i = 0; i < count; i++)
+		{
+			const double where = start + (double) (at + i) * step;
+			const uint64_t a = std::min<uint64_t>(source.frames - 1, (uint64_t) where);
+			const uint64_t b = std::min<uint64_t>(source.frames - 1, a + 1);
+			const float t = (float) (where - (double) a);
+			float value[2] = { 0, 0 }, next[2] = { 0, 0 };
+
+			if (a < first || b >= first + held)
+			{
+				first = a;
+				held = std::min<uint64_t>(source.frames - a, kBlock / frameBytes);
+				readable = copyProgramMemory(block, source.data + first * frameBytes, (size_t) held * frameBytes);
+			}
+			if (readable)
+			{
+				Samples copy = source;
+				copy.data = block;
+				readSample(copy, a - first, value);
+				if (t > 0)
+					readSample(copy, b - first, next);
+			}
+			out[2 * i] = t > 0 ? value[0] * (1 - t) + next[0] * t : value[0];
+			out[2 * i + 1] = t > 0 ? value[1] * (1 - t) + next[1] * t : value[1];
+		}
+	}
+
+	// Takes the samples now: what the program does with its memory from here on is not heard.
+	void copySource()
+	{
+		if (!source.data)
+			return;
+		std::vector<float> copy(sourceLength * 2);
+		read(0, sourceLength, copy.data());
+		frames = std::move(copy);
+		source = {};
+	}
 };
 
 // The compressed sample formats that are played. The data is a sequence of packets of packetBytes bytes, one per channel in turn, each
@@ -407,9 +494,9 @@ std::deque<Item>::iterator chainDue(Channel* ch)
 	{
 		if (it->kind == Kind::Audio)
 		{
-			remaining += it->frames.size() / 2 - it->position;
+			remaining += it->length() - it->position;
 			if (!it->committed)
-				fresh += it->frames.size() / 2;
+				fresh += it->length();
 		}
 		else if (it->kind == Kind::Callback)
 			// (also with nothing before it: a sound that ended with a request leaves its callBackCmd at the head)
@@ -428,7 +515,9 @@ void sendAhead(Channel* ch, std::deque<Item>::iterator callback, Float64 rate)
 		if (it->kind == Kind::Audio && !it->committed)
 		{
 			it->committed = true;
-			fresh += it->frames.size() / 2;
+			// to the application this sound is over, so it may write its next one into the same memory
+			it->copySource();
+			fresh += it->length();
 		}
 	ch->due.push_back(callback->command);
 	ch->items.erase(callback);
@@ -639,12 +728,13 @@ OSStatus renderCallback(void* refCon, AudioUnitRenderActionFlags* flags, const A
 		{
 			case Kind::Audio:
 			{
-				const size_t total = item.frames.size() / 2;
+				const size_t total = item.length();
 				const size_t n = std::min<size_t>(frames - produced, total - item.position);
+				item.read(item.position, n, out + 2 * (size_t) produced);
 				for (size_t i = 0; i < n; i++)
 				{
-					out[2 * (produced + i)] = item.frames[2 * (item.position + i)] * ch->volumeLeft * (ch->amplitude / 255.0f);
-					out[2 * (produced + i) + 1] = item.frames[2 * (item.position + i) + 1] * ch->volumeRight * (ch->amplitude / 255.0f);
+					out[2 * (produced + i)] *= ch->volumeLeft * (ch->amplitude / 255.0f);
+					out[2 * (produced + i) + 1] *= ch->volumeRight * (ch->amplitude / 255.0f);
 				}
 				produced += n;
 				item.position += n;
@@ -1136,50 +1226,78 @@ OSErr describeSound(const SndCommand& cmd, SoundDescription* out)
 #endif
 }
 
-// Converts the samples of the sound header at `param2` to interleaved stereo samples at the sound's own rate.
-OSErr parseSound(const SndCommand& cmd, Float64* sourceRate, std::vector<float>* stereoOut)
+bool copyProgramMemory(void* to, const void* from, size_t length)
+{
+	// write() answers EFAULT for memory that is not mapped, where a plain copy would end the process
+	static std::mutex& lock = *new std::mutex;
+	static int ends[2] = { -1, -1 };
+	std::lock_guard<std::mutex> guard(lock);
+
+	if (ends[0] < 0)
+	{
+		if (pipe(ends) != 0)
+			return false;
+		fcntl(ends[0], F_SETFD, FD_CLOEXEC);
+		fcntl(ends[1], F_SETFD, FD_CLOEXEC);
+	}
+	const ssize_t written = write(ends[1], from, length);
+	if (written <= 0)
+	{
+		if (written < 0 && errno == EBADF)
+			ends[0] = -1; // a program that closes every descriptor takes the pipe too: the next call opens another
+		return false;
+	}
+	for (ssize_t done = 0; done < written;)
+	{
+		const ssize_t got = read(ends[0], (char*) to + done, (size_t) (written - done));
+		if (got <= 0)
+			return false;
+		done += got;
+	}
+	return (size_t) written == length;
+}
+
+void readSample(const Samples& samples, uint64_t i, float value[2])
+{
+	const unsigned channels = samples.channels;
+	const uint8_t* const data = samples.data;
+
+	for (unsigned c = 0; c < channels && c < 2; c++)
+	{
+		if (samples.bits == 16)
+		{
+			const uint8_t* p = data + (i * channels + c) * 2;
+			const int16_t sample = samples.coding == kLittleEndianSampleFormat ? (int16_t) ((p[1] << 8) | p[0]) : (int16_t) ((p[0] << 8) | p[1]);
+			value[c] = sample / 32768.0f;
+		}
+		else if (samples.coding == kTwosSampleFormat)
+			value[c] = (int8_t) data[i * channels + c] / 128.0f;
+		else
+			value[c] = (data[i * channels + c] - 128) / 128.0f;
+	}
+	if (channels == 1)
+		value[1] = value[0];
+}
+
+// Takes the sound of the sound header at `cmd.param2`: plain samples stay where they are (`samples`), the compressed ones are
+// decoded to interleaved stereo samples at the sound's own rate (`decoded`).
+OSErr parseSound(const SndCommand& cmd, Float64* sourceRate, Samples* samples, std::vector<float>* decoded)
 {
 	SoundDescription sound;
 	OSErr err = describeSound(cmd, &sound);
 	if (err != noErr)
 		return err;
 
-	const uint64_t frames = sound.frames;
-	const unsigned channels = sound.channels, bits = sound.bits;
-	const uint8_t* const data = sound.data;
-	const OSType coding = sound.coding;
-
 	*sourceRate = sound.sourceRate;
-	std::vector<float>& samples = *stereoOut;
 	if (sound.packets)
 	{
 		CompressedStream stream;
-		if (!stream.open(coding, channels, sound.sourceRate))
+		if (!stream.open(sound.coding, sound.channels, sound.sourceRate))
 			return badFormat;
-		stream.decode(data, (size_t) sound.packets, &samples);
+		stream.decode(sound.data, (size_t) sound.packets, decoded);
 		return noErr;
 	}
-	samples.resize((size_t) frames * 2);
-
-	for (uint64_t i = 0; i < frames; i++)
-	{
-		float value[2];
-		for (unsigned c = 0; c < channels; c++)
-		{
-			if (bits == 16)
-			{
-				const uint8_t* p = data + (i * channels + c) * 2;
-				const int16_t sample = coding == kLittleEndianSampleFormat ? (int16_t) ((p[1] << 8) | p[0]) : (int16_t) ((p[0] << 8) | p[1]);
-				value[c] = sample / 32768.0f;
-			}
-			else if (coding == kTwosSampleFormat)
-				value[c] = (int8_t) data[i * channels + c] / 128.0f;
-			else
-				value[c] = (data[i * channels + c] - 128) / 128.0f;
-		}
-		samples[2 * i] = value[0];
-		samples[2 * i + 1] = channels == 2 ? value[1] : value[0];
-	}
+	*samples = { sound.data, sound.frames, sound.channels, sound.bits, sound.coding };
 	return noErr;
 }
 
@@ -1201,6 +1319,28 @@ std::vector<float> resample(const std::vector<float>& in, Float64 from, Float64 
 			out[2 * i + c] = in[2 * a + c] * (1 - t) + in[2 * b + c] * t;
 	}
 	return out;
+}
+
+// Puts a sound that parseSound() took into an item, at `ratio` times the output's frames to one of its own
+void setSound(Item* item, const Samples& samples, const std::vector<float>& decoded, Float64 from, Float64 to)
+{
+	if (samples.data)
+		item->readFrom(samples, 0, from / to);
+	else
+		item->frames = resample(decoded, from, to);
+}
+
+// The rest of a sound that is playing goes on at another pitch: `from` / `to` times as fast as before
+void repitch(Item* item, Float64 from, Float64 to)
+{
+	if (item->source.data)
+		item->readFrom(item->source, item->start + (double) item->position * item->step, item->step * from / to);
+	else
+	{
+		std::vector<float> rest(item->frames.begin() + (std::ptrdiff_t) std::min(item->frames.size(), 2 * item->position), item->frames.end());
+		item->frames = resample(rest, from, to);
+	}
+	item->position = 0;
 }
 
 // ---- Commands --------------------------------------------------------------------------------
@@ -1424,9 +1564,7 @@ OSErr submit(Channel* ch, const SndCommand& cmd, bool noWait, bool immediate)
 					if (pitch != ch->notePitch)
 					{
 						Item& front = ch->items.front();
-						std::vector<float> rest(front.frames.begin() + (std::ptrdiff_t) std::min(front.frames.size(), 2 * front.position), front.frames.end());
-						front.frames = resample(rest, pitch, ch->notePitch);
-						front.position = 0;
+						repitch(&front, pitch, ch->notePitch);
 						ch->notePitch = pitch;
 						ch->changed.notify_all();
 					}
@@ -1437,8 +1575,9 @@ OSErr submit(Channel* ch, const SndCommand& cmd, bool noWait, bool immediate)
 			play.cmd = bufferCmd;
 			play.param2 = (SInt32) voice;
 			Float64 sourceRate = 0;
-			std::vector<float> samples;
-			OSErr err = parseSound(play, &sourceRate, &samples);
+			Samples samples;
+			std::vector<float> decoded;
+			OSErr err = parseSound(play, &sourceRate, &samples, &decoded);
 			if (err != noErr)
 				return err;
 			Item item;
@@ -1446,7 +1585,7 @@ OSErr submit(Channel* ch, const SndCommand& cmd, bool noWait, bool immediate)
 				std::lock_guard<std::mutex> lock(ch->mutex);
 				if (ch->items.empty() && !ch->started)
 					ch->outputRate = sourceRate;
-				item.frames = resample(samples, sourceRate * pitch, ch->outputRate);
+				setSound(&item, samples, decoded, sourceRate * pitch, ch->outputRate);
 				item.isSound = true;
 				ch->notePitch = pitch;
 			}
@@ -1456,8 +1595,9 @@ OSErr submit(Channel* ch, const SndCommand& cmd, bool noWait, bool immediate)
 		case bufferCmd:
 		{
 			Float64 sourceRate = 0;
-			std::vector<float> samples;
-			OSErr err = parseSound(cmd, &sourceRate, &samples);
+			Samples samples;
+			std::vector<float> decoded;
+			OSErr err = parseSound(cmd, &sourceRate, &samples, &decoded);
 			if (err != noErr)
 				return err;
 
@@ -1467,7 +1607,7 @@ OSErr submit(Channel* ch, const SndCommand& cmd, bool noWait, bool immediate)
 				std::lock_guard<std::mutex> lock(ch->mutex);
 				if (ch->items.empty() && !ch->started)
 					ch->outputRate = sourceRate;
-				item.frames = resample(samples, sourceRate * ((Float64) ch->rateMultiplier / 65536.0), ch->outputRate);
+				setSound(&item, samples, decoded, sourceRate * ((Float64) ch->rateMultiplier / 65536.0), ch->outputRate);
 				item.isSound = true;
 				ch->rate = (Fixed) (sourceRate / 22254.5454 * 65536.0 + 0.5);
 			}
@@ -1515,9 +1655,7 @@ OSErr submit(Channel* ch, const SndCommand& cmd, bool noWait, bool immediate)
 			if (before != wanted && audio)
 			{
 				Item& front = ch->items.front();
-				std::vector<float> rest(front.frames.begin() + (std::ptrdiff_t) std::min(front.frames.size(), 2 * front.position), front.frames.end());
-				front.frames = resample(rest, (Float64) wanted, (Float64) before);
-				front.position = 0;
+				repitch(&front, (Float64) wanted, (Float64) before);
 			}
 			ch->rate = wanted;
 			ch->rateBeforePause = 0;
@@ -1543,9 +1681,7 @@ OSErr submit(Channel* ch, const SndCommand& cmd, bool noWait, bool immediate)
 			if (before != wanted && !ch->items.empty() && ch->items.front().kind == Kind::Audio)
 			{
 				Item& front = ch->items.front();
-				std::vector<float> rest(front.frames.begin() + (std::ptrdiff_t) std::min(front.frames.size(), 2 * front.position), front.frames.end());
-				front.frames = resample(rest, (Float64) wanted, (Float64) before);
-				front.position = 0;
+				repitch(&front, (Float64) wanted, (Float64) before);
 				ch->changed.notify_all();
 			}
 			ch->rateMultiplier = wanted;
@@ -1722,7 +1858,7 @@ OSErr SndDisposeChannel(SndChannelPtr chan, Boolean quietNow)
 		if (quietNow || fromCallback)
 		{
 			for (const Item& item : ch->items)
-				cutShort = cutShort || (item.kind == Kind::Audio && item.position < item.frames.size() / 2);
+				cutShort = cutShort || (item.kind == Kind::Audio && item.position < item.length());
 			ch->items.clear();
 			ch->due.clear();
 		}
@@ -2295,7 +2431,7 @@ OSErr SndPlay(SndChannelPtr chan, SndListHandle sndHandle, Boolean async)
 		async = false;
 	}
 
-	// the resource is locked while its commands are queued, the sound is copied as it is queued
+	// the resource is locked while its commands are queued
 	SignedByte state = HGetState((Handle) sndHandle);
 	HLock((Handle) sndHandle);
 	const UInt8* base = (const UInt8*) *sndHandle;
@@ -2314,6 +2450,16 @@ OSErr SndPlay(SndChannelPtr chan, SndListHandle sndHandle, Boolean async)
 			command.param2 = (SInt32) (intptr_t) (base + command.param2);
 		}
 		error = SndDoCommand(chan, &command, true);
+	}
+	// SndPlay gives the handle back in the state it had, so what goes on after it returns is a copy
+	if (async)
+	{
+		if (std::shared_ptr<Channel> ch = findChannel(chan))
+		{
+			std::lock_guard<std::mutex> lock(ch->mutex);
+			for (Item& item : ch->items)
+				item.copySource();
+		}
 	}
 	HSetState((Handle) sndHandle, state);
 

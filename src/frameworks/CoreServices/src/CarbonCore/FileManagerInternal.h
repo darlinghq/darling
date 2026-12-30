@@ -38,9 +38,20 @@ static const char kBootVolumeName[] = "Macintosh HD";
 // What a program of the classic Mac OS (68k, or a PowerPC one of InterfaceLib) sees of a volume's place in the system: a drive of its own
 // and a disk driver, with the file system ID of HFS, 0. Every volume here is a local disk. Drive numbers 1 and 2 are the floppy drives
 // (Inside Macintosh: Files, "The Drive Queue"), so the startup volume is on drive 8 and each further volume on the next one; the driver
-// reference number is that of the SCSI disk at ID 0 (Inside Macintosh: Devices, the unit table).
+// reference number is that of the SCSI disk at ID 0 (Inside Macintosh: Devices, the unit table). The volume of an image that has a
+// floppy's tracks as recorded is in a floppy drive, whose driver is the Disk Driver (Inside Macintosh volume II, "The Disk Driver").
 static const SInt16 kClassicDiskDriverRefNum = -33;
-static inline SInt16 classicDriveNumber(FSVolumeRefNum vRefNum) { return (SInt16) (8 + (kBootVolumeRefNum - vRefNum)); }
+static const SInt16 kClassicFloppyDriverRefNum = -5;
+static const SInt16 kClassicFirstDrive = 8;
+// As many as a Macintosh had. The disks of further images are on drives like other volumes.
+static const int kClassicFloppyDrives = 3;
+SInt16 fsClassicDriveNumber(FSVolumeRefNum vRefNum);
+SInt16 fsClassicDriverRefNum(FSVolumeRefNum vRefNum);
+// A floppy drive (number 1 and up) exists once a floppy has been in it and stays when the disk is gone: false if there is no such
+// drive, else the volume in it, 0 for none, and the size of its disk
+bool fsClassicFloppyDrive(SInt16 drive, FSVolumeRefNum* vRefNum, uint32_t* blocks);
+// What the volume calls of a classic program take for a volume reference number: a drive number gives its volume, others stay
+SInt16 fsClassicVolumeOfDrive(SInt16 number);
 // true once LaunchCFMApp has said that the program of this process is a classic one
 extern bool g_fsClassicProgram;
 
@@ -105,6 +116,10 @@ static inline OSStatus fsRefOfItem(const uint8_t* path, FSRef* ref, Boolean* isD
 {
 	return FSPathMakeRefWithOptions(path, kFSPathMakeRefDoNotFollowLeafSymlink, ref, isDirectory);
 }
+
+__attribute__((visibility("hidden"))) OSStatus folderRefAtPath(const char* path, Boolean createFolder, FSRef* location);
+__attribute__((visibility("hidden"))) OSStatus findBuiltInFolder(long volume, OSType type, Boolean create, FSRef* location);
+__attribute__((visibility("hidden"))) void appendBuiltInFolderTypes(std::vector<OSType>& types);
 
 // The directory a (volume, directory ID) pair names: the default directory for ID 0 (the root of the volume when another volume
 // than the default one is named), the root of the volume for fsRtDirID, else a directory seen before (FileManagerHFS.cpp)

@@ -19,8 +19,7 @@
 #include "AXUIElementInternal.h"
 #include <pthread.h>
 
-// 0 for the default
-static float globalTimeout;
+float axGlobalTimeout;
 
 static Boolean elementEqual(CFTypeRef a, CFTypeRef b)
 {
@@ -107,7 +106,6 @@ AXError AXUIElementGetPid(AXUIElementRef element, pid_t *pid)
 	return kAXErrorSuccess;
 }
 
-// The timeouts are only kept so far: nothing is sent to other processes, so nothing waits for an answer.
 AXError AXUIElementSetMessagingTimeout(AXUIElementRef element, float timeoutInSeconds)
 {
 	if (element == NULL || timeoutInSeconds < 0)
@@ -115,7 +113,7 @@ AXError AXUIElementSetMessagingTimeout(AXUIElementRef element, float timeoutInSe
 	if (!isElement(element))
 		return kAXErrorInvalidUIElement;
 	if (element->systemWide)
-		globalTimeout = timeoutInSeconds;
+		axGlobalTimeout = timeoutInSeconds;
 	else
 		((struct __AXUIElement *) element)->timeout = timeoutInSeconds;
 	return kAXErrorSuccess;

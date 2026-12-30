@@ -156,7 +156,7 @@ public struct UIListContentConfiguration: UIContentConfiguration, Hashable {
         let header = kind == .plainHeader || kind == .groupedHeader
         let footer = kind == .plainFooter || kind == .groupedFooter
         textProperties = TextProperties(font: UIFont.systemFont(ofSize: header ? 13 : (footer ? 12 : 17),
-                                                          weight: header ? 0.3 : 0),
+                                                          weight: header ? .semibold : .regular),
                                         color: footer || kind == .groupedHeader ? .secondaryLabel : .label)
         secondaryTextProperties = TextProperties(font: UIFont.systemFont(ofSize: kind == .value ? 17 : 12),
                                                  color: .secondaryLabel)

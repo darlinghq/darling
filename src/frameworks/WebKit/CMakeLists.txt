@@ -20,6 +20,80 @@ set(DYLIB_CURRENT_VERSION "605.1.33")
 
 set(FRAMEWORK_VERSION "A")
 
+set(webkit_modern_sources
+    src/NSAttributedString.m
+    src/WKBackForwardList.m
+    src/WKBackForwardListItem.m
+    src/WKContentRuleList.m
+    src/WKContentRuleListStore.m
+    src/WKError.m
+    src/WKFindConfiguration.m
+    src/WKDownload.m
+    src/WKFrameInfo.m
+    src/WKHTTPCookieStore.m
+    src/WKNavigation.m
+    src/WKNavigationAction.m
+    src/WKNavigationResponse.m
+    src/WKOpenPanelParameters.m
+    src/WKPDFConfiguration.m
+    src/WKPreferences.m
+    src/WKWebpagePreferences.m
+    src/WKProcessPool.m
+    src/WKScriptMessage.m
+    src/WKSecurityOrigin.m
+    src/WKSnapshotConfiguration.m
+    src/WKURLSchemeTaskImpl.m
+    src/WKUserContentController.m
+    src/WKUserScript.m
+    src/WKWebsiteDataRecord.m
+    src/WKWebsiteDataStore.m
+    src/WKUnavailableWebViewBackend.m
+    src/WKWebView.m
+    src/WKWebExtensionMatchPattern.m
+    src/WKWebExtension.m
+    src/WKWebExtensionController.m
+    src/WKWebExtensionContext.m
+    src/WKWebExtensionValues.m
+    src/WKWebViewConfiguration.m
+    src/WKWindowFeatures.m
+)
+set(webkit_arc_sources
+    src/WKURLSchemeTaskImpl.m
+    src/WKFrameInfo.m
+    src/WKNavigationAction.m
+    src/WKNavigationResponse.m
+    src/WKOpenPanelParameters.m
+    src/WKWindowFeatures.m
+    src/WKDownload.m
+    src/WKContentRuleListStore.m
+    src/WKHTTPCookieStore.m
+    src/WKNavigation.m
+    src/WKPDFConfiguration.m
+    src/WKPreferences.m
+    src/WKScriptMessage.m
+    src/WKSnapshotConfiguration.m
+    src/WKUnavailableWebViewBackend.m
+    src/WKUserContentController.m
+    src/WKUserScript.m
+    src/WKWebView.m
+    src/WKWebExtensionMatchPattern.m
+    src/WKWebExtension.m
+    src/WKWebExtensionController.m
+    src/WKWebExtensionContext.m
+    src/WKWebExtensionValues.m
+    src/WKWebViewConfiguration.m
+    src/WKWebsiteDataStore.m
+)
+
+# UIKitCore is supplied by the GUI component. The twin has its own output directory.
+if (COMPONENT_gui AND DARLING_ARCHS_64BIT)
+    add_subdirectory(iOSSupport)
+endif ()
+
+if (WEBKIT_STUB_SLICE_ONLY AND NOT "i386" IN_LIST DARLING_ARCHS)
+    return ()
+endif ()
+
 if (WEBKIT_STUB_SLICE_ONLY)
     set(WEBKIT_STUB_FRAMEWORK_ARGS NO_INSTALL TARGET_NAME ${WEBKIT_STUB_TARGET} VERSION ${FRAMEWORK_VERSION})
     set(DARLING_LIB_ARCHS i386)
@@ -28,13 +102,14 @@ else ()
         VERSION ${FRAMEWORK_VERSION}
         HEADER "include/WebKit"
     )
-    set(WEBKIT_STUB_FRAMEWORK_ARGS IOSSUPPORT_ALIAS FAT CURRENT_VERSION VERSION ${FRAMEWORK_VERSION})
+    set(WEBKIT_STUB_FRAMEWORK_ARGS FAT CURRENT_VERSION VERSION ${FRAMEWORK_VERSION})
 endif ()
 
 add_framework(WebKit
     ${WEBKIT_STUB_FRAMEWORK_ARGS}
 
     SOURCES
+        ${webkit_modern_sources}
         src/WebKit.m
         src/_WKActivatedElementInfo.m
         src/_WKApplicationManifest.m
@@ -114,34 +189,23 @@ add_framework(WebKit
         src/WKTextTouchBarItemController.m
         src/WKAccessibilityWebPageObjectBase.m
         src/WKAccessibilityWebPageObject.m
-        src/WKBackForwardList.m
-        src/WKBackForwardListItem.m
         src/WKBrowsingContextController.m
         src/WKBrowsingContextGroup.m
         src/WKBrowsingContextHandle.m
         src/WKConnection.m
-        src/WKContentRuleList.m
-        src/WKContentRuleListStore.m
         src/WKDOMDocument.m
         src/WKDOMElement.m
         src/WKDOMNode.m
         src/WKDOMRange.m
         src/WKDOMText.m
         src/WKDOMTextIterator.m
-        src/WKError.m
-        src/WKFindConfiguration.m
-        src/WKFrameInfo.m
         src/WKFullKeyboardAccessWatcher.m
         src/WKFullScreenWindowController.m
-        src/WKHTTPCookieStore.m
         src/WKAnimationController.m
         src/WKImmediateActionController.m
         src/WKInspectorViewController.m
         src/WKInspectorWKWebView.m
-        src/WKNavigation.m
-        src/WKNavigationAction.m
         src/WKNavigationData.m
-        src/WKNavigationResponse.m
         src/WKNSArray.m
         src/WKNSData.m
         src/WKNSDictionary.m
@@ -153,31 +217,20 @@ add_framework(WebKit
         src/WKNSURLAuthenticationChallengeSender.m
         src/WKNSURLRequest.m
         src/WKObject.m
-        src/WKOpenPanelParameters.m
         src/WKObservablePageState.m
-        src/WKPDFConfiguration.m
-        src/WKPreferences.m
-        src/WKWebpagePreferences.m
         src/WKPrintingView.m
         src/WKProcessGroup.m
-        src/WKProcessPool.m
         src/WKReloadFrameErrorRecoveryAttempter.m
         src/WKRemoteObject.m
         src/WKRemoteObjectEncoder.m
         src/WKRemoteObjectDecoder.m
-        src/WKScriptMessage.m
-        src/WKSecurityOrigin.m
         src/WKSharingServicePickerDelegate.m
-        src/WKSnapshotConfiguration.m
         src/WKTextFinderMatch.m
         src/WKTextFinderClient.m
         src/WKTextInputView.m
         src/WKTextInputPanel.m
         src/WKTextInputWindowController.m
         src/WKTypeRefWrapper.m
-        src/WKURLSchemeTaskImpl.m
-        src/WKUserContentController.m
-        src/WKUserScript.m
         src/WKViewData.m
         src/WKView.m
         src/WKViewLayoutStrategy.m
@@ -194,12 +247,6 @@ add_framework(WebKit
         src/WKWebProcessPlugInPageGroup.m
         src/WKWebProcessPlugInRangeHandle.m
         src/WKWebProcessPlugInScriptWorld.m
-        src/WKWebsiteDataRecord.m
-        src/WKWebsiteDataStore.m
-        src/WKUnavailableWebViewBackend.m
-        src/WKWebView.m
-        src/WKWebViewConfiguration.m
-        src/WKWindowFeatures.m
         src/proxy/WKRClient.m
         src/proxy/WKRRemoteView.m
         src/proxy/WKRInput.m
@@ -255,20 +302,7 @@ target_include_directories(${WEBKIT_STUB_TARGET} PRIVATE
 # The web view classes are written with ARC in the 64-bit slices. Their 32-bit branches use manual
 # reference counting.
 darling_xarch_flags(webkit_arc ARCHS ${DARLING_ARCHS_64BIT} OPTIONS -fobjc-arc)
-set_source_files_properties(
-    src/WKNavigation.m
-    src/WKPDFConfiguration.m
-    src/WKPreferences.m
-    src/WKScriptMessage.m
-    src/WKSnapshotConfiguration.m
-    src/WKUnavailableWebViewBackend.m
-    src/WKUserContentController.m
-    src/WKUserScript.m
-    src/WKWebView.m
-    src/WKWebViewConfiguration.m
-    src/WKWebsiteDataStore.m
-    PROPERTIES COMPILE_FLAGS "${webkit_arc}"
-)
+set_source_files_properties(${webkit_arc_sources} PROPERTIES COMPILE_FLAGS "${webkit_arc}")
 
 # The ppc slice (opt-in, see cmake/darling_ppc.cmake): the proxy only, from a copy of this directory
 # without the annotations GCC does not parse: the WebKit 1 API over the runner (which is 64-bit) --

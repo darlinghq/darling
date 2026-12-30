@@ -54,6 +54,10 @@
 
 @end
 
+@interface UIBarButtonItem ()
+- (void)_setButtonGroup:(UIBarButtonItemGroup *)group;
+@end
+
 @implementation UIBarButtonItem {
 	UIBarButtonItemStyle _style;
 	CGFloat _width;
@@ -63,6 +67,7 @@
 	UIColor *_tintColor;
 	NSInteger _systemItem;
 	__weak UIView *_shownView;
+	__weak UIBarButtonItemGroup *_buttonGroup;
 }
 
 - (instancetype)init
@@ -225,6 +230,9 @@
 	return view;
 }
 
+- (UIBarButtonItemGroup *)buttonGroup { return _buttonGroup; }
+- (void)_setButtonGroup:(UIBarButtonItemGroup *)group { _buttonGroup = group; }
+
 @end
 
 @implementation UIBarButtonItemGroup {
@@ -235,14 +243,22 @@
 - (instancetype)initWithBarButtonItems:(NSArray *)items representativeItem:(UIBarButtonItem *)representative
 {
 	if ((self = [super init])) {
-		_barButtonItems = [items copy];
 		_representativeItem = representative;
+		[self setBarButtonItems:items];
 	}
 	return self;
 }
 
 - (NSArray *)barButtonItems { return _barButtonItems; }
-- (void)setBarButtonItems:(NSArray *)items { _barButtonItems = [items copy]; }
+- (void)setBarButtonItems:(NSArray *)items
+{
+	for (UIBarButtonItem *item in _barButtonItems)
+		if ([item buttonGroup] == self)
+			[item _setButtonGroup:nil];
+	_barButtonItems = [items copy];
+	for (UIBarButtonItem *item in _barButtonItems)
+		[item _setButtonGroup:self];
+}
 - (UIBarButtonItem *)representativeItem { return _representativeItem; }
 - (void)setRepresentativeItem:(UIBarButtonItem *)item { _representativeItem = item; }
 - (BOOL)isDisplayingRepresentativeItem { return NO; }

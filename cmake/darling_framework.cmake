@@ -190,6 +190,12 @@ function(darling_iossupport_twin macos_target)
 	# Only the twin's own sources are written for automatic reference counting.
 	set_source_files_properties(${TWIN_SOURCES} PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
 
+	if (DARLING_IOS)
+		set(twin_uikit UIKit)
+	else()
+		set(twin_uikit UIKitCore)
+	endif()
+
 	set(DARLING_LIB_64BIT_ONLY TRUE)
 	add_framework(${macos_target}
 		IOSSUPPORT
@@ -200,7 +206,7 @@ function(darling_iossupport_twin macos_target)
 			${twin_sources}
 			${TWIN_SOURCES}
 		DEPENDENCIES
-			UIKitCore
+			${twin_uikit}
 			${TWIN_DEPENDENCIES}
 	)
 
