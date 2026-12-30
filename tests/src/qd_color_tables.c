@@ -36,6 +36,8 @@ static void expect(const char* what, int ok)
 	}
 }
 
+extern void _ResourceManagerSetClassicLookupErrors(Boolean classic) __attribute__((weak_import));
+
 #ifndef __LP64__
 // A 'clut' resource whose ctSize is -1 is a table with no entries (ctSize is the number of entries minus one, Inside
 // Macintosh volume V, "Color QuickDraw"); GetCTable gives it like any other.
@@ -58,6 +60,18 @@ static void emptyTableResource(void)
 	memcpy(*h, empty, sizeof(empty));
 	AddResource(h, 'clut', 1000, "\p");
 	expect("the empty 'clut' is added", file != -1 && ResError() == noErr);
+
+	// For a classic program a lookup misses with resNotFound once a file has a resource of the type, which this one has now.
+	// That miss on the way to a standard table stays inside GetCTable. (The switch is Darling's, hence the weak import.)
+	if (_ResourceManagerSetClassicLookupErrors) {
+		_ResourceManagerSetClassicLookupErrors(true);
+		LMSetResErr(noErr);
+		CTabHandle std = GetCTable(8);
+		expect("classic program: GetCTable(8) leaves noErr", std != NULL && ResError() == noErr);
+		if (std)
+			DisposeCTable(std);
+		_ResourceManagerSetClassicLookupErrors(false);
+	}
 
 	CTabHandle t = GetCTable(1000);
 	expect("GetCTable of a table with no entries", t != NULL);
