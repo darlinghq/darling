@@ -1,7 +1,7 @@
 /*
  This file is part of Darling.
 
- Copyright (C) 2025 Darling Developers
+ Copyright (C) 2025-2026 Darling Developers
 
  Darling is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by
@@ -18,18 +18,16 @@
 */
 
 #import <AVFAudio/AVAudioUnitReverb.h>
-#import "AVFAudioStub.h"
 
-@implementation AVAudioUnitReverb
-
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
-{
-    return AVAudioStubSignature(aSelector);
+@implementation AVAudioUnitReverb {
+    float _wetDryMix;
 }
 
-- (void)forwardInvocation:(NSInvocation *)anInvocation
+@synthesize wetDryMix = _wetDryMix;
+
+- (void)loadFactoryPreset:(AVAudioUnitReverbPreset)preset
 {
-    NSLog(@"Stub called: %@ in %@", NSStringFromSelector([anInvocation selector]), [self class]);
+    (void)preset;
 }
 
 @end

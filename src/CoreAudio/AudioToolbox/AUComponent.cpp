@@ -22,6 +22,20 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <AudioToolbox/AudioOutputUnit.h>
 #include <CarbonCore/MacErrors.h>
 #include "ComponentDispatch.h"
+#include <mutex>
+#include <vector>
+#include <algorithm>
+
+namespace {
+struct AUListenerEntry {
+    AudioUnit unit;
+    AudioUnitPropertyID prop;
+    AudioUnitPropertyListenerProc proc;
+    void *userData;
+};
+static std::mutex g_auListenerMutex;
+static std::vector<AUListenerEntry> g_auListeners;
+}
 
 const CFStringRef kAudioComponentRegistrationsChangedNotification = CFSTR("AudioComponentRegistrationsChangedNotification");
 const CFStringRef kAudioComponentInstanceInvalidationNotification = CFSTR("AudioComponentInstanceInvalidationNotification");
@@ -85,7 +99,15 @@ AudioUnitAddPropertyListener(AudioUnit inUnit,
     AudioUnitPropertyListenerProc inProc,
     void * _Nullable inProcUserData)
 {
-    return dispatchCall(inUnit, kAudioUnitAddPropertyListenerSelect, inID, inProc, inProcUserData);
+    if (!inUnit || !inProc)
+        return paramErr;
+    OSStatus st = dispatchCall(inUnit, kAudioUnitAddPropertyListenerSelect, inID, inProc, inProcUserData);
+    if (st == badComponentSelector || st == unimpErr || st == (OSStatus)0x80008001) {
+        std::lock_guard<std::mutex> lock(g_auListenerMutex);
+        g_auListeners.push_back({inUnit, inID, inProc, inProcUserData});
+        return noErr;
+    }
+    return st;
 }
 
 OSStatus
@@ -95,7 +117,20 @@ AudioUnitRemovePropertyListenerWithUserData(
     AudioUnitPropertyListenerProc inProc,
     void * _Nullable inProcUserData)
 {
-    return dispatchCall(inUnit, kAudioUnitRemovePropertyListenerWithUserDataSelect, inID, inProc, inProcUserData);
+    if (!inUnit || !inProc)
+        return paramErr;
+    OSStatus st = dispatchCall(inUnit, kAudioUnitRemovePropertyListenerWithUserDataSelect, inID, inProc, inProcUserData);
+    if (st == badComponentSelector || st == unimpErr || st == (OSStatus)0x80008001) {
+        std::lock_guard<std::mutex> lock(g_auListenerMutex);
+        g_auListeners.erase(
+            std::remove_if(g_auListeners.begin(), g_auListeners.end(),
+                [&](const AUListenerEntry &e) {
+                    return e.unit == inUnit && e.prop == inID && e.proc == inProc && e.userData == inProcUserData;
+                }),
+            g_auListeners.end());
+        return noErr;
+    }
+    return st;
 }
 
 OSStatus

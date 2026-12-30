@@ -1,7 +1,7 @@
 /*
  This file is part of Darling.
 
- Copyright (C) 2025 Darling Developers
+ Copyright (C) 2025-2026 Darling Developers
 
  Darling is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by
@@ -20,16 +20,30 @@
 #import <AVFAudio/AVAudioUnitEQFilterParameters.h>
 #import "AVFAudioStub.h"
 
-@implementation AVAudioUnitEQFilterParameters
-
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
-{
-    return AVAudioStubSignature(aSelector);
+@implementation AVAudioUnitEQFilterParameters {
+    AVAudioUnitEQFilterType _filterType;
+    float _frequency;
+    float _bandwidth;
+    float _gain;
+    BOOL _bypass;
 }
 
-- (void)forwardInvocation:(NSInvocation *)anInvocation
+@synthesize filterType = _filterType;
+@synthesize frequency = _frequency;
+@synthesize bandwidth = _bandwidth;
+@synthesize gain = _gain;
+@synthesize bypass = _bypass;
+
+- (instancetype)init
 {
-    NSLog(@"Stub called: %@ in %@", NSStringFromSelector([anInvocation selector]), [self class]);
+    if (!(self = [super init]))
+        return nil;
+    _filterType = AVAudioUnitEQFilterTypeParametric;
+    _frequency = 1000.0f;
+    _bandwidth = 1.0f;
+    _gain = 0.0f;
+    _bypass = YES;
+    return self;
 }
 
 @end

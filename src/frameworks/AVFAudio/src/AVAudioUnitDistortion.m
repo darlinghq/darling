@@ -1,7 +1,7 @@
 /*
  This file is part of Darling.
 
- Copyright (C) 2025 Darling Developers
+ Copyright (C) 2025-2026 Darling Developers
 
  Darling is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by
@@ -18,18 +18,27 @@
 */
 
 #import <AVFAudio/AVAudioUnitDistortion.h>
-#import "AVFAudioStub.h"
 
-@implementation AVAudioUnitDistortion
-
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
-{
-    return AVAudioStubSignature(aSelector);
+@implementation AVAudioUnitDistortion {
+    float _preGain;
+    float _wetDryMix;
 }
 
-- (void)forwardInvocation:(NSInvocation *)anInvocation
+@synthesize preGain = _preGain;
+@synthesize wetDryMix = _wetDryMix;
+
+- (instancetype)init
 {
-    NSLog(@"Stub called: %@ in %@", NSStringFromSelector([anInvocation selector]), [self class]);
+    if (!(self = [super init]))
+        return nil;
+    _preGain = -6.0f;
+    _wetDryMix = 50.0f;
+    return self;
+}
+
+- (void)loadFactoryPreset:(NSInteger)preset
+{
+    (void)preset;
 }
 
 @end

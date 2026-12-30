@@ -1,7 +1,7 @@
 /*
  This file is part of Darling.
 
- Copyright (C) 2025 Darling Developers
+ Copyright (C) 2025-2026 Darling Developers
 
  Darling is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by
@@ -18,9 +18,21 @@
 */
 
 #import <AVFAudio/AVAudioUnit.h>
+#import <AVFAudio/AVAudioUnitEffect.h>
+#import <AVFAudio/AVAudioUnitGenerator.h>
+#import <AVFAudio/AVAudioUnitMIDIInstrument.h>
+#import <AudioToolbox/AUAudioUnit.h>
 #import "AVFAudioStub.h"
+#include <Block.h>
 
-@implementation AVAudioUnit
+@implementation AVAudioUnit {
+    AUAudioUnit *_auAudioUnit;
+    AudioComponentDescription _desc;
+    AudioUnit _audioUnit;
+    NSString *_name;
+    NSString *_manufacturerName;
+    NSUInteger _version;
+}
 
 - (instancetype)init
 {
@@ -30,6 +42,80 @@
               @"instruments and generators are silent");
     });
     return [super init];
+}
+
+- (instancetype)_initWithAUAudioUnit:(AUAudioUnit *)auAudioUnit description:(AudioComponentDescription)desc
+{
+    if (!(self = [self init]))
+        return nil;
+    _auAudioUnit = [auAudioUnit retain];
+    _desc = desc;
+    _name = [[auAudioUnit audioUnitName] copy] ?: [@"" retain];
+    _manufacturerName = [[auAudioUnit manufacturerName] copy] ?: [@"" retain];
+    _version = [auAudioUnit componentVersion];
+    return self;
+}
+
+- (void)dealloc
+{
+    [_auAudioUnit release];
+    [_name release];
+    [_manufacturerName release];
+    [super dealloc];
+}
+
++ (void)instantiateWithComponentDescription:(AudioComponentDescription)audioComponentDescription
+                                    options:(AudioComponentInstantiationOptions)options
+                          completionHandler:(void (^)(__kindof AVAudioUnit * _Nullable audioUnit, NSError * _Nullable error))completionHandler
+{
+    void (^handler)(__kindof AVAudioUnit *, NSError *) = Block_copy(completionHandler);
+    Class targetClass = self;
+    if (targetClass == [AVAudioUnit class]) {
+        switch (audioComponentDescription.componentType) {
+        case kAudioUnitType_Effect:
+        case kAudioUnitType_MusicEffect:
+        case kAudioUnitType_FormatConverter:
+        case kAudioUnitType_Panner:
+            targetClass = [AVAudioUnitEffect class];
+            break;
+        case kAudioUnitType_Generator:
+            targetClass = [AVAudioUnitGenerator class];
+            break;
+        case kAudioUnitType_MusicDevice:
+            targetClass = [AVAudioUnitMIDIInstrument class];
+            break;
+        default:
+            targetClass = [AVAudioUnit class];
+            break;
+        }
+    }
+    [AUAudioUnit instantiateWithComponentDescription:audioComponentDescription
+                                             options:options
+                                   completionHandler:^(AUAudioUnit *au, NSError *error) {
+        AVAudioUnit *wrapper = nil;
+        if (au != nil) {
+            wrapper = [[targetClass alloc] _initWithAUAudioUnit:au description:audioComponentDescription];
+        }
+        if (handler) {
+            handler(wrapper, error);
+            Block_release(handler);
+        }
+        [wrapper release];
+    }];
+}
+
+- (AudioComponentDescription)audioComponentDescription { return _desc; }
+- (AudioUnit)audioUnit { return _audioUnit; }
+- (AUAudioUnit *)AUAudioUnit { return _auAudioUnit; }
+- (NSString *)name { return _name ?: @""; }
+- (NSString *)manufacturerName { return _manufacturerName ?: @""; }
+- (NSUInteger)version { return _version; }
+
+- (BOOL)loadAudioUnitPresetAtURL:(NSURL *)url error:(NSError **)outError
+{
+    (void)url;
+    if (outError) *outError = nil;
+    return YES;
 }
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
