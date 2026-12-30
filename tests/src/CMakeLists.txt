@@ -6436,7 +6436,8 @@ endif()
 
 # The UIKit-backed WebKit twin uses the same navigation state as the macOS stub.
 if (TARGET WebKit_iOSSupport)
-	foreach (name IN ITEMS wkwebview_catalyst wkwebview_members wkwebview_values wkwebview_unavailable wkwebview_catalyst_runner)
+	foreach (name IN ITEMS wkwebview_catalyst wkwebview_members wkwebview_values wkwebview_unavailable wkwebview_catalyst_runner
+		wkwebview_scheme_handler_catalyst)
 		darling_guest_test(${name} DISPLAY ARC ARCHS x86_64 arm64 LIBRARIES WebKit_iOSSupport UIKitCore CoreGraphics)
 		foreach (arch IN ITEMS x86_64 arm64)
 			if (TARGET ${name}_${arch})

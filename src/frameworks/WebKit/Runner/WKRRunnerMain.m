@@ -143,7 +143,18 @@ static void handleViewCreate(WKRChannel *channel, WKRMessage *message)
             WKRChannelReplyStatus(channel, message, WKR_STATUS_BAD_MESSAGE);
             return;
         }
-        [WKRModernHostedView prepareWebsiteDataStore:store];
+        NSMutableArray *schemes = [NSMutableArray array];
+        for (uint32_t i = 0, count = WKRReadU32(r); i < count && !r->failed; i++) {
+            NSString *scheme = stringFromReader(r);
+            if (scheme) {
+                [schemes addObject:scheme];
+            }
+        }
+        if (r->failed) {
+            WKRChannelReplyStatus(channel, message, WKR_STATUS_BAD_MESSAGE);
+            return;
+        }
+        [WKRModernHostedView prepareWebsiteDataStore:store URLSchemes:schemes];
     }
     // The reply goes first: the view's first surface follows it.
     WKRChannelReplyStatus(channel, message, WKR_STATUS_OK);
