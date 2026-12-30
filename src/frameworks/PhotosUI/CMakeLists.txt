@@ -34,6 +34,7 @@ add_framework(PhotosUI
         system
         objc
         Foundation
+        CoreGraphics
 )
 target_include_directories(PhotosUI PRIVATE
     ${CMAKE_SOURCE_DIR}/src/frameworks/UIKit/include)
@@ -52,7 +53,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
     set(DARLING_SWIFT_STDLIB_MODULES "${DARLING_SWIFT_SOURCE_DIR}/stdlib-modules")
     # PhotosUI's headers import Photos, so when its overlay is built the object autolinks libswiftPhotos: compiled
     # after it, so that it always does, and linked after it.
-    set(photosui_swift_modules Foundation)
+    set(photosui_swift_modules Foundation CoreGraphics ObjectiveC)
     if (TARGET swiftPhotos)
         list(APPEND photosui_swift_modules Photos)
     endif()
@@ -65,8 +66,8 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
     target_sources(PhotosUI PRIVATE ${PhotosUI_OBJECT})
     set_property(TARGET PhotosUI APPEND_STRING PROPERTY LINK_FLAGS
         " -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${DARLING_SWIFT_SOURCE_DIR}\"")
-    target_link_libraries(PhotosUI PRIVATE "${DARLING_SWIFT_SOURCE_DIR}/libswiftCore.dylib" swiftFoundation)
-    add_dependencies(PhotosUI swiftFoundation)
+    target_link_libraries(PhotosUI PRIVATE "${DARLING_SWIFT_SOURCE_DIR}/libswiftCore.dylib" swiftFoundation swiftCoreGraphics swiftObjectiveC)
+    add_dependencies(PhotosUI swiftFoundation swiftCoreGraphics swiftObjectiveC)
     if (TARGET swiftPhotos)
         target_link_libraries(PhotosUI PRIVATE swiftPhotos)
     endif()

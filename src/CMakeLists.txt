@@ -345,6 +345,7 @@ endif()
 
 # host tests of the ASTC decoder (src/libtexturecodec): plain C, they need no Darling build
 add_subdirectory(${CMAKE_SOURCE_DIR}/src/libtexturecodec/tests ${CMAKE_CURRENT_BINARY_DIR}/texturecodec-tests)
+add_subdirectory(${CMAKE_SOURCE_DIR}/src/libdarlinginference/tests ${CMAKE_CURRENT_BINARY_DIR}/inference-tests)
 
 # host tests of the libate codec (src/libate): they need no Darling build
 add_subdirectory(${CMAKE_SOURCE_DIR}/src/libate/tests ${CMAKE_CURRENT_BINARY_DIR}/ate-tests)
@@ -498,6 +499,7 @@ if (HAVE_PIPEWIRE_LIBRARY)
 endif ()
 # the texture decoder of ImageIO; static, so it has no components
 darling_add_unit(core libtexturecodec)
+darling_add_unit(core libdarlinginference)
 
 # add the Mach-O build of libsimple now
 darling_add_unit(core libsimple "${CMAKE_CURRENT_BINARY_DIR}/libsimple-darling")
@@ -741,11 +743,13 @@ if (COMPONENT_cli OR COMPONENT_dev_gui_common)
 	add_subdirectory(libCRFSuite)
 	add_subdirectory(libIOReport)
 	add_subdirectory(libmis)
-	add_subdirectory(libCoreEntitlements)
+	darling_add_unit(security libCoreEntitlements)
 	add_subdirectory(libChineseTokenizer)
 	add_subdirectory(libCTGreenTeaLogger)
 	add_subdirectory(libspindump)
 	add_subdirectory(libLaunchServicesSupport)
+	add_subdirectory(libParallelCompression)
+	add_subdirectory(libAudioStatistics)
 	add_subdirectory(libSMC)
 	add_subdirectory(libtailspin)
 	add_subdirectory(libsystemstats)
@@ -944,6 +948,8 @@ if ((COMPONENT_jsc OR COMPONENT_webkit) AND (DARLING_ARCHS_64BIT OR NOT DARLING_
 	set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME "jsc")
 
 	darling_add_unit(jsc external/WebKit/darling)
+	# Mac Catalyst binaries, such as Books, load JavaScriptCore at its /System/iOSSupport path.
+	darling_iossupport_alias(JavaScriptCore)
 endif()
 
 # The WebKit runner, the helper through which the proxy slices of WebKit.framework (i386, ppc) show

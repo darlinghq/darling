@@ -892,6 +892,20 @@ static int enter_descriptor(struct cfm_mm68k *mm, uint32_t upp, const struct cfm
 	return 1;
 }
 
+/* The SANE packages, _Pack4 (FP68K), _Pack5 (Elems68K) and _Pack7 (DecStr68K), are the engine's own: the stub of the trap, at entry,
+   is bound to it. 0 when word is another trap or the engine can't serve it. */
+static int engine_package(struct cfm_mm68k *mm, uint16_t word, uint32_t entry)
+{
+	uint32_t n = (entry - cfm_m68k_native_address(&mm->m, 0)) / 2;
+
+	switch (word & ~TRAP_AUTOPOP) {
+	case 0xA9EB: return m68k_set_stub(mm->m.ctx, n, M68K_STUB_PACK4) != 0;
+	case 0xA9EC: return m68k_set_stub(mm->m.ctx, n, M68K_STUB_PACK5) != 0;
+	case 0xA9EE: return m68k_set_stub(mm->m.ctx, n, M68K_STUB_PACK7) != 0;
+	}
+	return 0;
+}
+
 /* The line 1010 exception: a trap word, a routine descriptor, or the thunk of one */
 static int serve_line_a(struct cfm_mm68k *mm, struct cfm_m68k_cpu *cpu)
 {
@@ -920,6 +934,8 @@ static int serve_line_a(struct cfm_mm68k *mm, struct cfm_m68k_cpu *cpu)
 		uint32_t entry = classic_tb_get_trap_address(mm->config.tb, word, toolbox);
 		int autopop = toolbox && (word & TRAP_AUTOPOP) != 0;
 
+		if (is_own_stub(mm, entry) && engine_package(mm, word, entry))
+			return enter_patched(mm, word, entry, cpu, sp, &back, autopop);
 		if (is_own_stub(mm, entry) || is_unimplemented(mm, entry)) {
 			uint32_t popped = 0;
 

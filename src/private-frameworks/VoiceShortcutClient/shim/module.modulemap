@@ -1,0 +1,4 @@
+module VoiceShortcutClientShim {
+	header "VoiceShortcutClientShim.h"
+	export *
+}

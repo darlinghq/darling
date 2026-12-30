@@ -22,6 +22,10 @@
 
 @implementation DDActionsManager
 
++ (instancetype)sharedManager {
+    return DarlingStubSharedObject(self);
+}
+
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
 }
