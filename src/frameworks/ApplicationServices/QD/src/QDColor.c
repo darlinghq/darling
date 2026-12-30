@@ -173,8 +173,16 @@ static CTabHandle tableFromResource(short ctID)
 // caller disposes of it with DisposeCTable.
 CTabHandle GetCTable(short ctID)
 {
+	SInt16 resError = LMGetResErr();
 	CTabHandle t = tableFromResource(ctID);
-	return t ? t : standardTable(ctID);
+	if (t)
+		return t;
+	t = standardTable(ctID);
+	// QUIRK: a standard table leaves ResError as it was, although no 'clut' resource of the ID was found. Not documented.
+	// Evidence: black-box observation on Mac OS X 10.14.4 (tier 2). Test: tests/src/qd_color_tables.c.
+	if (t)
+		LMSetResErr(resError);
+	return t;
 }
 
 // The standard table of a depth (1, 2, 4, 8) or of the grays (33, 34, 36, 40) as the system has it, whatever 'clut' resources the

@@ -115,6 +115,23 @@ int main(void)
 	expect("table 40 ramps down by one step", entryIs(t40, 1, 0xFEFE, 0xFEFE, 0xFEFE) && (*t40)->ctTable[1].value == 1);
 	expect("each call makes a new table", GetCTable(8) != t8);
 
+	// QUIRK: GetCTable of a standard table leaves ResError as it was, both ways (black-box observation on Mac OS X 10.14.4).
+	static const short standard[] = {1, 2, 4, 8, 33, 34, 36, 40};
+	static const OSErr stale[] = {noErr, resNotFound};
+	for (int i = 0; i < (int) (sizeof(standard) / sizeof(standard[0])); i++) {
+		for (int b = 0; b < 2; b++) {
+			LMSetResErr(stale[b]);
+			CTabHandle s = GetCTable(standard[i]);
+			OSErr after = ResError();
+			if (s == NULL || after != stale[b]) {
+				printf("FAIL: GetCTable(%d) with ResError %d: table %p, ResError %d\n", standard[i], stale[b], (void*) s, after);
+				failures++;
+			}
+			if (s)
+				DisposeCTable(s);
+		}
+	}
+
 	// The standard 4-color table (ID 2): white, two grays, black; ctFlags 0x8000, as observed on Mac OS X 10.14.4 (tier 2)
 	CTabHandle t2 = GetCTable(2);
 	expect("GetCTable(2)", t2 != NULL);
