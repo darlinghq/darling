@@ -2,7 +2,7 @@
 /* The documents a classic program is opened with, as the Finder lists them for a program that is opened with files (Inside Macintosh:
    Files, "Introduction to File Management", the Finder information of GetAppParms). The launcher takes them from its command line: the
    paths after the program's own. Resolved once, before the program starts, so that a file that is not there fails the launch, and shared by
-   the 68k Segment Loader (classic_segload_set_files) and the PowerPC routines (cfm_app_files_info). */
+   the 68k Segment Loader (classic_segload_set_files) and the PowerPC bridge routines CountAppFiles, GetAppFiles and ClrAppFiles. */
 #ifndef CFM_APP_FILES_H
 #define CFM_APP_FILES_H
 
@@ -11,7 +11,7 @@
 
 #include "cfm_host.h"
 
-/* The most documents a program is given: the Finder information of the 68k loader is one page */
+/* The most documents a program is given: the 68k loader maps room for that many */
 #define CFM_APP_FILES_MAX 64u
 
 struct cfm_app_file {
@@ -35,11 +35,13 @@ int cfm_app_files_resolve(const struct cfm_host *host, const char *const *paths,
 /* The documents of this launch are to be printed, not opened: the message is appPrint */
 void cfm_app_files_to_print(void);
 
-/* The Finder information of this launch's documents as GetAppParms hands it out (classic_app_files_put), made when first asked for,
-   and its length. The program may change it (ClrAppFiles). */
-uint8_t *cfm_app_files_info(uint32_t *length);
-
 /* The documents of this launch: count 0 if there are none */
 const struct cfm_app_files *cfm_app_files_current(void);
+
+/* The Finder information of the documents as the guest holds it, big-endian: the message (appOpen or appPrint), the count, then one AppFile record
+   each (vRefNum, fType, versNum, fName: a Pascal string of at most 63 bytes, the record padded to an even length). Its size, and the
+   function that writes it into a block of that size. A document that ClrAppFiles cleared has the file type 0. */
+uint32_t cfm_app_files_block_size(void);
+void cfm_app_files_fill(uint8_t *block);
 
 #endif

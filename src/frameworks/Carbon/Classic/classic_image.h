@@ -154,7 +154,7 @@ struct classic_image {
 	/* The room of the application heap, directly under the stack: the partition, page rounded, then CLASSIC_ZONE_HEADROOM. ApplLimit is
 	   the end of the partition part. Empty when the three regions did not fit below the zone's limit together (classic_world.c). */
 	struct classic_region heap;
-	struct classic_region app_files;  /* the Finder information, an empty list of files as classic_segload_init maps it */
+	struct classic_region app_files;  /* the Finder information of an empty list of files, mapped by classic_segload_init */
 	struct classic_region sound;  /* the sound buffers of the Sound Driver: the alternate one, then the main one at the end (classic_lowmem_sound_buffers) */
 	struct classic_region extra[CLASSIC_IMAGE_EXTRA];  /* the stacks of the threads that run 68k routines the Toolbox calls back (classic_image_add_region) */
 	size_t nextra;

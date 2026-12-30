@@ -824,8 +824,7 @@ enum classic_status classic_segload_init(struct classic_segloader *sl, const str
 		|| !(handle = classic_lowmem_at(img, "AppParmHandle", 4, err))
 		|| !(sl->cur_jt_offset = classic_lowmem_at(img, "CurJTOffset", 2, err)))
 		return err->status;
-	/* a handle to Finder information, in the region the image records as app_files: the message appOpen (0) and no files here,
-	   which classic_launch replaces with the documents of the launch; a
+	/* a handle to Finder information with the message appOpen (0) and no files, in the page the image records as app_files; a
 	   master pointer here, a Memory Manager block once task M2 serves one (GUESS C39) */
 	classic_put32(img->app_files.host, img->app_files.address + 4);
 	classic_put16(img->app_files.host + 4, 0);
@@ -845,6 +844,7 @@ enum classic_status classic_segload_set_files(struct classic_segloader *sl, cons
 	struct classic_error *err)
 {
 	uint8_t *info = sl->img->app_files.host + 4;  /* the Finder information follows the master pointer */
+	uint32_t at = 4;
 	unsigned i;
 
 	if (count > CLASSIC_MAX_APP_FILES)
@@ -854,7 +854,17 @@ enum classic_status classic_segload_set_files(struct classic_segloader *sl, cons
 		if (files[i].name[0] > APP_FILE_NAME_MAX)
 			return classic_fail(err, CLASSIC_ERR_ARG, "document %u has a name of %u characters, over the 63 of a file name", i,
 				files[i].name[0]);
-	classic_app_files_put(info, 0 /* appOpen */, files, count);
+	classic_put16(info, 0);  /* the message appOpen */
+	classic_put16(info + 2, (uint16_t)count);
+	for (i = 0; i < count; i++) {
+		uint32_t n = files[i].name[0];
+
+		classic_put16(info + at, (uint16_t)files[i].vref);
+		classic_put32(info + at + 2, files[i].type);
+		classic_put16(info + at + 6, (uint16_t)files[i].version);
+		memcpy(info + at + 8, files[i].name, 1 + n);
+		at += 8 + ((1 + n + 1) & ~1u);  /* the record is padded to an even length */
+	}
 	return CLASSIC_OK;
 }
 

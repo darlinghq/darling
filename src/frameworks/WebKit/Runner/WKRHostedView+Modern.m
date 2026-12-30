@@ -51,6 +51,42 @@ typedef void (^WKRPanelHandler)(BOOL ok, NSString *text);
 
 @end
 
+// Passes the web view's requests for the client's URL schemes to the client. One object serves every
+// view (WebKit hands the configuration, and with it the handler, on to the windows a page opens).
+@interface WKRSchemeForwarder : NSObject <WKURLSchemeHandler>
+@end
+
+// web view -> its hosted view; neither is kept alive
+static NSMapTable<WKWebView *, WKRModernHostedView *> *gHostedViews;
+// task ID -> task
+static NSMutableDictionary<NSNumber *, id <WKURLSchemeTask>> *gSchemeTasks;
+static uint32_t gNextSchemeTaskID;
+
+@interface WKRModernHostedView (WKRSchemes)
+- (void)_startSchemeTask:(uint32_t)taskID request:(NSURLRequest *)request;
+- (void)_stopSchemeTask:(uint32_t)taskID;
+@end
+
+@implementation WKRSchemeForwarder
+
+- (void)webView:(WKWebView *)webView startURLSchemeTask:(id <WKURLSchemeTask>)task
+{
+    WKRModernHostedView *view = [gHostedViews objectForKey:webView];
+    uint32_t taskID = ++gNextSchemeTaskID;
+    gSchemeTasks[@(taskID)] = task;
+    [view _startSchemeTask:taskID request:task.request];
+}
+
+- (void)webView:(WKWebView *)webView stopURLSchemeTask:(id <WKURLSchemeTask>)task
+{
+    for (NSNumber *key in [gSchemeTasks allKeysForObject:task]) {
+        [gSchemeTasks removeObjectForKey:key];
+        [[gHostedViews objectForKey:webView] _stopSchemeTask:key.unsignedIntValue];
+    }
+}
+
+@end
+
 @implementation WKRModernHostedView {
     WKWebView *_modern;
     NSMapTable<WKNavigation *, NSNumber *> *_navigationIDs;
@@ -71,10 +107,22 @@ static NSArray<NSString *> *observedKeys(void)
     return @[ @"title", @"URL", @"loading", @"estimatedProgress", @"canGoBack", @"canGoForward" ];
 }
 
-+ (void)prepareWebsiteDataStore:(WKWebsiteDataStore *)store
++ (void)prepareWebsiteDataStore:(WKWebsiteDataStore *)store URLSchemes:(NSArray<NSString *> *)schemes
 {
     gPendingConfiguration = [WKWebViewConfiguration new];
     gPendingConfiguration.websiteDataStore = store;
+    static WKRSchemeForwarder *forwarder;
+    if (!forwarder) {
+        forwarder = [WKRSchemeForwarder new];
+    }
+    for (NSString *scheme in schemes) {
+        // the client's WebKit accepted it; this one raises for a scheme it handles itself
+        @try {
+            [gPendingConfiguration setURLSchemeHandler:forwarder forURLScheme:scheme];
+        } @catch (NSException *exception) {
+            NSLog(@"WebKitRunner: cannot handle the URL scheme %@: %@", scheme, exception.reason);
+        }
+    }
 }
 
 - (NSView *)makeContentViewWithFrame:(NSRect)frame frameName:(NSString *)frameName groupName:(NSString *)groupName
@@ -89,6 +137,11 @@ static NSArray<NSString *> *observedKeys(void)
     _modern = [[WKWebView alloc] initWithFrame:frame configuration:configuration];
     _modern.navigationDelegate = self;
     _modern.UIDelegate = self;
+    if (!gHostedViews) {
+        gHostedViews = [NSMapTable weakToWeakObjectsMapTable];
+        gSchemeTasks = [NSMutableDictionary new];
+    }
+    [gHostedViews setObject:self forKey:_modern];
     for (NSString *key in observedKeys()) {
         [_modern addObserver:self forKeyPath:key options:0 context:NULL];
     }
@@ -107,6 +160,9 @@ static NSArray<NSString *> *observedKeys(void)
     _modern.navigationDelegate = nil;
     _modern.UIDelegate = nil;
     [_modern stopLoading];
+    if (_modern) {
+        [gHostedViews removeObjectForKey:_modern];
+    }
     // WebKit requires every handler it gave out to be called
     for (void (^handler)(BOOL) in _policyQuestions.allValues) {
         handler(NO);
@@ -384,10 +440,69 @@ static NSArray<NSString *> *observedKeys(void)
     }
 }
 
+- (void)_startSchemeTask:(uint32_t)taskID request:(NSURLRequest *)request
+{
+    WKRWriter w;
+    if ([self _begin:&w]) {
+        WKRWriteU32(&w, taskID);
+        WKRWriteRequest(&w, request, YES);
+        [self _send:WKR_MSG_MODERN_SCHEME_START writer:&w];
+    }
+}
+
+- (void)_stopSchemeTask:(uint32_t)taskID
+{
+    WKRWriter w;
+    if ([self _begin:&w]) {
+        WKRWriteU32(&w, taskID);
+        [self _send:WKR_MSG_MODERN_SCHEME_STOP writer:&w];
+    }
+}
+
+// What the client's handler answered. A task WebKit has stopped meanwhile is no longer listed.
+- (void)_answerSchemeTask:(uint32_t)messageID from:(WKRReader *)r
+{
+    NSNumber *key = @(WKRReadU32(r));
+    id <WKURLSchemeTask> task = gSchemeTasks[key];
+    if (r->failed || !task) {
+        return;
+    }
+    @try {
+        if (messageID == WKR_MSG_MODERN_SCHEME_RESPONSE) {
+            NSURLResponse *response = WKRReadResponse(r);
+            if (response) {
+                [task didReceiveResponse:response];
+            }
+        } else if (messageID == WKR_MSG_MODERN_SCHEME_DATA) {
+            uint32_t length = 0;
+            int isNull = 0;
+            const uint8_t *bytes = WKRReadBytes(r, &length, &isNull);
+            if (!r->failed && !isNull) {
+                [task didReceiveData:[NSData dataWithBytes:bytes length:length]];
+            }
+        } else if (messageID == WKR_MSG_MODERN_SCHEME_FINISH) {
+            [gSchemeTasks removeObjectForKey:key];
+            [task didFinish];
+        } else {
+            NSError *error = WKRReadError(r);
+            [gSchemeTasks removeObjectForKey:key];
+            [task didFailWithError:error ?: [NSError errorWithDomain:WKErrorDomain code:WKErrorUnknown userInfo:nil]];
+        }
+    } @catch (NSException *exception) {
+        NSLog(@"WebKitRunner: URL scheme task: %@", exception.reason);
+    }
+}
+
 - (void)handleMessage:(WKRMessage *)message
 {
     WKRReader *r = &message->body;
     switch (message->msgID) {
+    case WKR_MSG_MODERN_SCHEME_RESPONSE:
+    case WKR_MSG_MODERN_SCHEME_DATA:
+    case WKR_MSG_MODERN_SCHEME_FINISH:
+    case WKR_MSG_MODERN_SCHEME_FAIL:
+        [self _answerSchemeTask:message->msgID from:r];
+        break;
     case WKR_MSG_MODERN_CONFIGURE:
         [self _configureFrom:r];
         break;

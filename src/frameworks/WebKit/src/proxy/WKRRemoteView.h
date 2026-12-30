@@ -91,6 +91,7 @@ typedef struct WKRMappedSurface {
     CGImageRef _frameImage;
     NSString *_dataStoreIdentifier;
     BOOL _persistentDataStore;
+    NSArray *_urlSchemes;
 #endif
     BOOL _sentDrawsBackground;
 }
@@ -116,6 +117,8 @@ typedef struct WKRMappedSurface {
 - (uint32_t)ensureViewID;
 #ifdef DARLING_WEBKIT_UIKIT
 - (void)usePersistentDataStore:(BOOL)persistent identifier:(NSString *)identifier;
+// The schemes of the configuration's handlers; told to the runner when the view is created.
+- (void)useURLSchemes:(NSArray *)schemes;
 - (CGImageRef)currentFrameImage;
 - (double)currentFrameScale;
 #else
