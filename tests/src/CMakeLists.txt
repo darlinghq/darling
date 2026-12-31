@@ -42,6 +42,18 @@ function(darling_guest_test name)
 	endforeach()
 endfunction()
 
+# The version checks of dyld in a macOS process and in one that dyld makes a Mac Catalyst process.
+if ("x86_64" IN_LIST DARLING_ARCHS)
+	darling_guest_test(dyld_catalyst_version_checks ARCHS x86_64)
+	set_property(TARGET dyld_catalyst_version_checks_x86_64 APPEND_STRING PROPERTY LINK_FLAGS
+		" -Wl,-sectcreate,__DATA,__allow_alt_plat,${CMAKE_CURRENT_SOURCE_DIR}/dyld_catalyst_version_checks.m")
+	list(GET DARLING_TEST_RUNNER 0 launcher)
+	add_test(NAME dyld_catalyst_version_checks_forced_x86_64
+		COMMAND ${launcher} shell /usr/bin/env DYLD_FORCE_PLATFORM=6
+			/Volumes/SystemRoot$<TARGET_FILE:dyld_catalyst_version_checks_x86_64>)
+	set_tests_properties(dyld_catalyst_version_checks_forced_x86_64 PROPERTIES TIMEOUT 120)
+endif()
+
 darling_guest_test(contacts_change_history ARCHS x86_64 LIBRARIES Foundation Contacts)
 # LaunchServices: the types of disk images (DiskImageMounter.app must be installed, it declares them)
 if (COMPONENT_gui)
