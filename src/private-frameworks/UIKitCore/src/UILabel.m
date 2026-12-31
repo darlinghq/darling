@@ -576,9 +576,13 @@ static void setFontAttribute(NSMutableAttributedString *string, UIFont *font, CG
 	return CGRectMake(bounds.origin.x, bounds.origin.y, size.width, size.height);
 }
 
+/* QUIRK: a label of one line has the size of its whole text whatever width is asked for, also when it may shrink its
+ * font, so that -sizeToFit lets it grow for a longer text.  Not documented.  Evidence: black-box observation on
+ * macOS 27.3 (Mac Catalyst, both idioms, tier 2).  Test: tests/src/uikit_label_size_to_fit.m */
 - (CGSize)sizeThatFits:(CGSize)size
 {
-	CGRect bounds = CGRectMake(0, 0, size.width > 0 ? size.width : CGFLOAT_MAX, CGFLOAT_MAX);
+	BOOL limited = size.width > 0 && _numberOfLines != 1;
+	CGRect bounds = CGRectMake(0, 0, limited ? size.width : CGFLOAT_MAX, CGFLOAT_MAX);
 	return [self textRectForBounds:bounds limitedToNumberOfLines:_numberOfLines].size;
 }
 

@@ -550,6 +550,7 @@ static BOOL isSubviewOf(UIView *view, UIView *superview)
 		_UIViewSetLayingOut(self, outer);
 	}
 	[controller viewDidLayoutSubviews];
+	[controller _presentationContextDidLayOut];
 }
 
 #pragma mark - Hit testing and coordinates

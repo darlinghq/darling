@@ -101,4 +101,59 @@ typedef NS_ENUM(NSInteger, AVAudioStereoOrientation) {
     AVAudioStereoOrientationLandscapeLeft = 4,
 };
 
+typedef NS_OPTIONS(NSUInteger, AVAudioSessionActivationOptions) {
+    AVAudioSessionActivationOptionNone = 0,
+};
+
+typedef NS_ENUM(NSInteger, AVAudioSessionRenderingMode) {
+    AVAudioSessionRenderingModeNotApplicable = 0,
+    AVAudioSessionRenderingModeMonoStereo = 1,
+    AVAudioSessionRenderingModeSurround = 2,
+    AVAudioSessionRenderingModeSpatialAudio = 3,
+    AVAudioSessionRenderingModeDolbyAudio = 4,
+    AVAudioSessionRenderingModeDolbyAtmos = 5,
+};
+
+typedef NS_ENUM(NSInteger, AVAudioSessionMicrophoneInjectionMode) {
+    AVAudioSessionMicrophoneInjectionModeNone = 0,
+    AVAudioSessionMicrophoneInjectionModeSpokenAudio = 1,
+};
+
+typedef NS_ENUM(NSInteger, AVAudioSessionSoundStageSize) {
+    AVAudioSessionSoundStageSizeAutomatic = 0,
+    AVAudioSessionSoundStageSizeSmall = 1,
+    AVAudioSessionSoundStageSizeMedium = 2,
+    AVAudioSessionSoundStageSizeLarge = 3,
+};
+
+typedef NS_ENUM(NSInteger, AVAudioSessionAnchoringStrategy) {
+    AVAudioSessionAnchoringStrategyAutomatic = 0,
+    AVAudioSessionAnchoringStrategyScene = 1,
+    AVAudioSessionAnchoringStrategyFront = 2,
+};
+
+typedef NS_ENUM(NSInteger, AVAudioSessionSpatialExperience) {
+    AVAudioSessionSpatialExperienceHeadTracked = 0,
+    AVAudioSessionSpatialExperienceFixed = 1,
+    AVAudioSessionSpatialExperienceBypassed = 2,
+};
+
+typedef NS_ENUM(NSInteger, AVAudioSessionErrorCode) {
+    AVAudioSessionErrorCodeNone = 0,
+    AVAudioSessionErrorCodeMediaServicesFailed = 'msrv',
+    AVAudioSessionErrorCodeIsBusy = '!act',
+    AVAudioSessionErrorCodeIncompatibleCategory = '!cat',
+    AVAudioSessionErrorCodeCannotInterruptOthers = '!int',
+    AVAudioSessionErrorCodeMissingEntitlement = 'ent?',
+    AVAudioSessionErrorCodeSiriIsRecording = 'siri',
+    AVAudioSessionErrorCodeCannotStartPlaying = '!pla',
+    AVAudioSessionErrorCodeCannotStartRecording = '!rec',
+    AVAudioSessionErrorCodeBadParam = -50,
+    AVAudioSessionErrorCodeInsufficientPriority = '!pri',
+    AVAudioSessionErrorCodeResourceNotAvailable = '!res',
+    AVAudioSessionErrorCodeUnspecified = 'what',
+    AVAudioSessionErrorCodeExpiredSession = '!ses',
+    AVAudioSessionErrorCodeSessionNotActive = 'inac',
+};
+
 #endif

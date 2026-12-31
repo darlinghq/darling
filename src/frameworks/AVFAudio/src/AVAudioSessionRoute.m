@@ -19,6 +19,7 @@
 
 #import <AVFAudio/AVAudioSession.h>
 #import <CoreAudio/CoreAudio.h>
+#import "AVAudioSessionInternal.h"
 
 // The route is made from the default input and output devices of the system (Core Audio). A device's transport
 // gives the port type. Data sources and channel descriptions are not reported.
@@ -73,7 +74,7 @@ static NSString *portTypeForDevice(AudioObjectID device, BOOL input)
     }
 }
 
-static AudioObjectID defaultDevice(BOOL input)
+AudioObjectID DarlingAudioSessionDefaultDevice(BOOL input)
 {
     AudioObjectPropertyAddress address = {
         input ? kAudioHardwarePropertyDefaultInputDevice : kAudioHardwarePropertyDefaultOutputDevice,
@@ -88,7 +89,7 @@ static AudioObjectID defaultDevice(BOOL input)
 
 static NSArray *portsForDefaultDevice(BOOL input)
 {
-    AudioObjectID device = defaultDevice(input);
+    AudioObjectID device = DarlingAudioSessionDefaultDevice(input);
     if (device == kAudioObjectUnknown)
         return @[];
     AVAudioSessionPortDescription *port = [[AVAudioSessionPortDescription alloc] initWithDevice: device input: input];
@@ -121,6 +122,9 @@ static NSArray *portsForDefaultDevice(BOOL input)
 - (BOOL)hasHardwareVoiceCallProcessing { return NO; }
 - (BOOL)isSpatialAudioEnabled { return NO; }
 - (NSArray *)channels { return nil; }
+
+// Core Audio does not expose a Bluetooth microphone extension for the port.
+- (AVAudioSessionPortExtensionBluetoothMicrophone *)bluetoothMicrophoneExtension { return nil; }
 // GUESS: a port has no data sources, so this list and the ones of the session are empty.
 - (NSArray *)dataSources { return nil; }
 - (AVAudioSessionDataSourceDescription *)selectedDataSource { return nil; }
@@ -208,7 +212,7 @@ static AVAudioSessionPortDescription *g_preferredInput;
 
 - (BOOL)isInputAvailable
 {
-    return defaultDevice(YES) != kAudioObjectUnknown;
+    return DarlingAudioSessionDefaultDevice(YES) != kAudioObjectUnknown;
 }
 
 - (AVAudioSessionPortDescription *)preferredInput

@@ -87,6 +87,7 @@ set(webkit_arc_sources
 
 # UIKitCore is supplied by the GUI component. The twin has its own output directory.
 if (COMPONENT_gui AND DARLING_ARCHS_64BIT)
+    add_subdirectory(WebKitLegacy) # re-exported by the twin
     add_subdirectory(iOSSupport)
 endif ()
 
@@ -111,6 +112,8 @@ add_framework(WebKit
     SOURCES
         ${webkit_modern_sources}
         src/WebKit.m
+        src/WebPreferences.m
+        src/WebViewConstants.m
         src/_WKActivatedElementInfo.m
         src/_WKApplicationManifest.m
         src/_WKAttachmentDisplayOptions.m
@@ -161,6 +164,7 @@ add_framework(WebKit
         src/WebIconDatabase.m
         src/WebPolicyDelegate.m
         src/WebPrivateClasses.m
+        src/WebEnginelessClasses.m
         src/WebResource.m
         src/WebScriptObject.m
         src/WKCustomProtocolLoader.m
@@ -318,7 +322,7 @@ if (DARLING_PPC)
 	set(cf_ppc_mirror_dir "${CMAKE_BINARY_DIR}/src/external/corefoundation/ppc-mirror")
 	set(fnd_ppc_mirror "${CMAKE_BINARY_DIR}/src/external/foundation/ppc-mirror/foundation")
 	set(webkit_ppc_sources "")
-	foreach (source IN ITEMS src/WebKit.m src/WebView.m src/WebFrame.m src/HIWebView.m src/CarbonUtils.m
+	foreach (source IN ITEMS src/WebKit.m src/WebPreferences.m src/WebViewConstants.m src/WebView.m src/WebFrame.m src/HIWebView.m src/CarbonUtils.m
 			src/WebDataSource.m src/WebBackForwardList.m src/WebHistoryItem.m src/WebResource.m src/WebPolicyDelegate.m
 			src/WebArchive.m src/WebDownload.m src/WebIconDatabase.m src/WebFrameView.m
 			src/WebScriptObject.m src/DOMCore.m src/DOMStylesheets.m src/DOMCSS.m src/DOMEvents.m

@@ -29,40 +29,6 @@
 - (void)ignore;
 @end
 
-@interface WebCache : NSObject
-@end
-
-// Nothing is cached here.
-@implementation WebCache
-
-static BOOL cacheDisabled;
-
-WK_FORWARD_UNIMPLEMENTED_SELECTORS
-
-// Counts, sizes, live sizes and decoded sizes
-+ (NSArray *)statistics
-{
-    NSNumber *none = [NSNumber numberWithInt:0];
-    NSDictionary *kinds = [NSDictionary dictionaryWithObjectsAndKeys:none, @"Images", none, @"CSS", none, @"XSL", none, @"JavaScript", nil];
-    return [NSArray arrayWithObjects:kinds, kinds, kinds, kinds, nil];
-}
-
-+ (void)empty
-{
-}
-
-+ (void)setDisabled:(BOOL)disabled
-{
-    cacheDisabled = disabled;
-}
-
-+ (BOOL)isDisabled
-{
-    return cacheDisabled;
-}
-
-@end
-
 @protocol WebPolicyDelegate <NSObject>
 @end
 
@@ -143,61 +109,6 @@ static BOOL canShow(NSString *type)
 
 - (void)webView:(id)webView unableToImplementPolicyWithError:(NSError *)error frame:(id)frame
 {
-}
-
-@end
-
-@interface WebScriptWorld : NSObject
-@end
-
-@implementation WebScriptWorld
-
-WK_FORWARD_UNIMPLEMENTED_SELECTORS
-
-+ (WebScriptWorld *)standardWorld
-{
-    static id standard;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{ standard = [WebScriptWorld new]; });
-    return standard;
-}
-
-+ (WebScriptWorld *)world
-{
-    return [[self new] autorelease];
-}
-
-- (void)unregisterWorld
-{
-}
-
-@end
-
-@interface WebTextIterator : NSObject
-@end
-
-// Ranges of the document have no text here, so an iterator is at its end from the start.
-@implementation WebTextIterator
-
-WK_FORWARD_UNIMPLEMENTED_SELECTORS
-
-- (instancetype)initWithRange:(id)range
-{
-    return [self init];
-}
-
-- (void)advance
-{
-}
-
-- (BOOL)atEnd
-{
-    return YES;
-}
-
-- (NSUInteger)currentTextLength
-{
-    return 0;
 }
 
 @end

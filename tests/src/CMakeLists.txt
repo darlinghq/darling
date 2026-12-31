@@ -1193,6 +1193,7 @@ foreach (entry IN ITEMS
 		"appkit_color_archive_format|cocotron/tests/appkit-color-archive-format.m|Foundation,AppKit|DISPLAY"
 		"appkit_draw_trailing_spacing|cocotron/tests/appkit-draw-trailing-spacing.m|AppKit|DISPLAY"
 		"appkit_fix_font_sequences|cocotron/tests/appkit-fix-font-sequences.m|Cocoa|DISPLAY,TEST_FONTS"
+		"coretext_emoji_font_identity|cocotron/tests/coretext-emoji-font-identity.m|AppKit,CoreText|TEST_FONTS"
 		"coretext_emoji_sequences|cocotron/tests/coretext-emoji-sequences.m|Foundation,CoreGraphics,CoreText|TEST_FONTS"
 		"appkit_popup_cell_perform_click|cocotron/tests/appkit-popup-cell-perform-click.m|AppKit|DISPLAY"
 		"appkit_post_event_to_process|cocotron/tests/appkit-post-event-to-process.m|Foundation,AppKit,ApplicationServices|DISPLAY"
@@ -1613,6 +1614,33 @@ darling_guest_test(authservices_scope_callback LIBRARIES AuthenticationServices)
 
 # libSystem: fork() and posix_spawn() while other threads are in kevent
 darling_guest_test(kqueue_fork_locks ARCHS x86_64 i386 arm64)
+
+# WebKit's legacy classes for a macOS bundle loaded into a macOS process and into a Mac Catalyst one
+if (COMPONENT_gui AND "x86_64" IN_LIST DARLING_ARCHS)
+	darling_guest_test(catalyst_legacy_webkit ARCHS x86_64)
+	set_property(TARGET catalyst_legacy_webkit_x86_64 APPEND_STRING PROPERTY LINK_FLAGS
+		" -Wl,-sectcreate,__DATA,__allow_alt_plat,${CMAKE_CURRENT_SOURCE_DIR}/catalyst_legacy_webkit.m")
+	list(GET DARLING_TEST_RUNNER 0 launcher)
+	add_test(NAME catalyst_legacy_webkit_forced_x86_64
+		COMMAND ${launcher} shell /usr/bin/env DYLD_FORCE_PLATFORM=6
+			/Volumes/SystemRoot$<TARGET_FILE:catalyst_legacy_webkit_x86_64>)
+	set_tests_properties(catalyst_legacy_webkit_forced_x86_64 PROPERTIES TIMEOUT 120)
+
+	set(bundle_dir ${CMAKE_CURRENT_BINARY_DIR}/catalyst_legacy_webkit.bundle/Contents)
+	file(WRITE ${bundle_dir}/Info.plist
+"<?xml version=\"1.0\" encoding=\"UTF-8\"?>
+<plist version=\"1.0\"><dict>
+	<key>CFBundleExecutable</key><string>catalyst_legacy_webkit</string>
+	<key>CFBundlePackageType</key><string>BNDL</string>
+	<key>NSPrincipalClass</key><string>LegacyWebKitCheck</string>
+</dict></plist>
+")
+	add_darling_bundle(catalyst_legacy_webkit_bundle "" ${CMAKE_CURRENT_LIST_DIR}/catalyst_legacy_webkit_bundle.m)
+	target_link_libraries(catalyst_legacy_webkit_bundle system objc Foundation WebKit)
+	set_target_properties(catalyst_legacy_webkit_bundle PROPERTIES
+		OUTPUT_NAME catalyst_legacy_webkit PREFIX "" SUFFIX "" LIBRARY_OUTPUT_DIRECTORY ${bundle_dir}/MacOS)
+	add_dependencies(catalyst_legacy_webkit_x86_64 catalyst_legacy_webkit_bundle)
+endif()
 
 # libkqueue: the child of fork() keeps its standard input whatever the parent's kqueues watch
 darling_guest_test(kqueue_fork_keeps_stdin ARCHS x86_64 i386 arm64)
@@ -2228,6 +2256,38 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET Accessibility_x86_64)
 	set_tests_properties(weak_imports_swift_x86_64 PROPERTIES TIMEOUT 120)
 endif()
 
+# The questions about protocol conformances that the Swift runtime answers from the loaded libraries
+if (SWIFT_TOOLCHAIN_FOUND AND DARLING_ARCHS_64BIT AND TARGET swiftFoundation)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	foreach (part swift_conformance_lookup swift_conformance_lookup_plugin)
+		add_darling_swift_object(${part}_test
+			SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/${part}.swift"
+			FLAGS -Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap)
+	endforeach ()
+	set(targets swift_conformance_lookup_plugin)
+	set(DARLING_LIB_ARCHS ${DARLING_ARCHS_64BIT})
+	add_darling_library(swift_conformance_lookup_plugin SHARED ${swift_conformance_lookup_plugin_test_OBJECT})
+	unset(DARLING_LIB_ARCHS)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(target swift_conformance_lookup_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${swift_conformance_lookup_test_OBJECT})
+		add_dependencies(${target} swift_conformance_lookup_plugin)
+		add_test(NAME ${target}
+			COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}> "/Volumes/SystemRoot$<TARGET_FILE:swift_conformance_lookup_plugin>")
+		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+		list(APPEND targets ${target})
+	endforeach ()
+	foreach (target IN LISTS targets)
+		set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C)
+		set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+		add_dependencies(${target} swiftFoundation)
+		target_link_libraries(${target} Foundation CoreFoundation objc system
+			"${swift_dir}/libswiftCore.dylib" swiftFoundation)
+	endforeach ()
+endif()
+
 # The UUIDs of the displays (ColorSync asks CoreGraphics)
 darling_guest_test(colorsync_display_uuid DISPLAY LIBRARIES ColorSync CoreGraphics CoreFoundation)
 
@@ -2376,13 +2436,13 @@ foreach (name IN ITEMS
 	uikit_documents_pickers_controllers uikit_documents_pickers_document uikit_documents_pickers_more
 	uikit_documents_pickers_printing uikit_documents_pickers_sharing uikit_font_scaled_value uikit_extended_launch_time uikit_font_symbolic_width uikit_geometry uikit_graphics_context uikit_hello_window uikit_image_empty uikit_image_flat_color uikit_image_thumbnail uikit_image_values uikit_input_gesture_recognizers
 	uikit_input_menus uikit_input_scroll_physics uikit_insets_offset uikit_key_command_repeat_behavior
-	uikit_keyboard_notifications uikit_label_layout uikit_label_system_font uikit_label_text uikit_layout_margins uikit_layout_values uikit_legacy_size_with_font
+	uikit_keyboard_notifications uikit_label_layout uikit_label_system_font uikit_label_text uikit_label_size_to_fit uikit_layout_areas uikit_popover_click_outside uikit_layout_margins uikit_layout_values uikit_legacy_size_with_font
 	uikit_lists-leftovers_models uikit_lists-leftovers_views uikit_mac_idiom_setting uikit_nav_clip_underlap uikit_navbar_background_effects uikit_navbar_hides_shadow uikit_nested_collection_view uikit_pasteboard_content_size uikit_label_truncation
 	uikit_presentation_window_resize uikit_private_classes uikit_private_constants uikit_private_functions
 	uikit_private_geometry uikit_private_methods uikit_private_symbols uikit_remainder_dynamics uikit_remainder_members uikit_scene_configuration uikit_screens
 	uikit_scrolling_collectionview uikit_scrolling_indicators uikit_scrolling_scrollview uikit_scrolling_tableview uikit_split_separators uikit_subview_insets uikit_system_black_color
 	uikit_table_cell_style uikit_double_pass_frames uikit_button_same_values uikit_cell_same_values uikit_dynamic_color_class uikit_bar_custom_views uikit_cells_laid_out_alone uikit_text_input_traits_object uikit_mac_idiom uikit_layout_transform uikit_layout_requests uikit_system_spacing uikit_baselines uikit_toolbar_safe_area
-	uikit_invalidate_size uikit_search_bar_metrics uikit_tab_sidebar uikit_text_view_font uikit_table_estimated_heights uikit_popover_balloon uikit_presentation_context uikit_blur_backgrounds uikit_table_index_headings uikit_view_initializer_chains uikit_sheet_size uikit_table_grouped_sections uikit_text_field_background_view uikit_search_bar_stacked
+	uikit_invalidate_size uikit_search_bar_metrics uikit_tab_sidebar uikit_text_view_font uikit_table_estimated_heights uikit_popover_balloon uikit_presentation_context uikit_presentation_context_area uikit_blur_backgrounds uikit_table_index_headings uikit_view_initializer_chains uikit_sheet_size uikit_table_grouped_sections uikit_text_field_background_view uikit_search_bar_stacked
 	uikit_text_attachments uikit_text_drawing uikit_text_formatting_configuration uikit_text_input uikit_navigation_overrides uikit_tab_bar_controller_load
 	uikit_text_styles uikit_textkit2_navigation uikit_textleft_search uikit_textleft_services
 	uikit_textleft_tokenizer uikit_super_delegates uikit_fitting_size uikit_text_placeholder uikit_view_render uikit_menu_repeat uikit_view_additive uikit_view_descendant uikit_view_disable_animation uikit_view_hierarchy uikit_view_nil_subview
@@ -5553,8 +5613,10 @@ endif()
 
 # AVFoundation: sample buffer video renderer, and the source format hint of an asset writer input
 darling_guest_test(avfoundation_sample_buffer_video_renderer LIBRARIES AVFoundation CoreMedia CoreVideo QuartzCore)
+darling_guest_test(avfoundation_display_layer_ycbcr LIBRARIES AVFoundation CoreMedia CoreVideo QuartzCore CoreGraphics)
 darling_guest_test(avfoundation_asset_writer_input_hint LIBRARIES AVFoundation CoreMedia CoreVideo)
 foreach (target IN ITEMS avfoundation_sample_buffer_video_renderer_x86_64 avfoundation_sample_buffer_video_renderer_i386
+		avfoundation_display_layer_ycbcr_x86_64 avfoundation_display_layer_ycbcr_i386
 		avfoundation_asset_writer_input_hint_x86_64 avfoundation_asset_writer_input_hint_i386)
 	if (TARGET ${target})
 		set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
@@ -6154,6 +6216,8 @@ endif()
 # CoreMedia H.264 parameter sets, VideoToolbox compression sizes
 darling_guest_test(coremedia_h264_parameter_sets LIBRARIES CoreMedia CoreFoundation)
 darling_guest_test(videotoolbox_compression_sizes LIBRARIES VideoToolbox CoreMedia CoreVideo CoreFoundation)
+darling_guest_test(videotoolbox_requested_sizes LIBRARIES VideoToolbox CoreMedia CoreVideo CoreFoundation)
+darling_guest_test(videotoolbox_encode_after_complete LIBRARIES VideoToolbox CoreMedia CoreVideo CoreFoundation)
 
 # UIFoundation: the width of a wrapped line (the source is in tests/)
 foreach (arch IN ITEMS x86_64 i386)
@@ -7092,6 +7156,8 @@ endif()
 # AVFoundation capture names, CoreVideo extended pixels and the person segmentation request
 darling_guest_test(avfoundation_capture_missing LIBRARIES AVFoundation)
 darling_guest_test(avfoundation_audio_capture ARCHS x86_64 i386 LIBRARIES AVFoundation CoreMedia CoreAudio CoreFoundation)
+darling_guest_test(avfoundation_capture_capabilities ARCHS x86_64 i386 LIBRARIES AVFAudio AVFoundation CoreMedia CoreGraphics)
+darling_guest_test(avfaudio_session_capabilities ARCHS x86_64 i386 LIBRARIES AVFAudio)
 foreach (arch IN ITEMS x86_64 i386)
 	if (TARGET avfoundation_audio_capture_${arch})
 		set_property(TARGET avfoundation_audio_capture_${arch} APPEND_STRING PROPERTY LINK_FLAGS

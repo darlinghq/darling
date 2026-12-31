@@ -120,16 +120,25 @@ CGRect _UIKitBoundsBelowToolbar(UIView *container)
 	return [self _isSheet] ? [UIColor colorWithWhite:0 alpha:0.2] : nil;
 }
 
+- (BOOL)_coversContextOnly
+{
+	UIModalPresentationStyle style = [self presentationStyle];
+	return style == UIModalPresentationCurrentContext || style == UIModalPresentationOverCurrentContext;
+}
+
+/* The container keeps to the view of the context. */
+- (void)_presentingViewDidLayOut
+{
+	UIView *view = [_presentingViewController viewIfLoaded];
+	if ([self _coversContextOnly] && [view superview] != nil && [view superview] == [_containerView superview]
+	    && !CGRectEqualToRect([view frame], [_containerView frame]))
+		[_containerView setFrame:[view frame]];
+}
+
 - (CGRect)frameOfPresentedViewInContainerView
 {
 	CGRect bounds = [_containerView bounds];
 	UIModalPresentationStyle style = [self presentationStyle];
-	if (style == UIModalPresentationCurrentContext || style == UIModalPresentationOverCurrentContext) {
-		UIView *view = [_presentingViewController viewIfLoaded];
-		if ([view window] != nil)
-			return [view convertRect:[view bounds] toView:_containerView];
-		return bounds;
-	}
 	if (![self _isSheet])
 		return bounds;
 
@@ -214,10 +223,18 @@ CGRect _UIKitBoundsBelowToolbar(UIView *container)
 	UIViewController *presenting = _presentingViewController;
 	UIWindow *window = [[presenting view] window];
 
-	_containerView = [[_UIPresentationContainerView alloc] initWithFrame:[window bounds]];
+	/* A presentation in a context covers that context's view only, and what is next to it stays usable. */
+	UIView *covered = [self _coversContextOnly] ? [presenting view] : nil;
+	UIView *place = covered != nil && covered != window ? [covered superview] : nil;
+	_containerView = [[_UIPresentationContainerView alloc] initWithFrame:place != nil ? [covered frame] : [window bounds]];
 	[_containerView setOwner:self];
-	[_containerView setAutoresizingMask:UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight];
-	[window addSubview:_containerView];
+	if (place != nil) {
+		[_containerView setAutoresizingMask:[covered autoresizingMask]];
+		[place insertSubview:_containerView aboveSubview:covered];
+	} else {
+		[_containerView setAutoresizingMask:UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight];
+		[window addSubview:_containerView];
+	}
 
 	/* The dimming view also keeps clicks from reaching what is behind. */
 	_dimmingView = [[UIControl alloc] initWithFrame:[_containerView bounds]];
@@ -409,6 +426,8 @@ CGRect _UIKitBoundsBelowToolbar(UIView *container)
 			[delegate presentationControllerDidDismiss:self];
 	}];
 }
+
+- (BOOL)_isDimmingView:(UIView *)view { return view != nil && view == _dimmingView; }
 
 
 /* UIContentContainer, for a subclass to call super. */
@@ -711,6 +730,20 @@ static const CGFloat popoverRadius = 19, popoverArrowHeight = 10.5, popoverArrow
 - (UIColor *)_dimmingColor { return nil; }
 - (void)_userDismiss { [self _dismissByUser]; }
 
+/* The view that a press outside of the popover is let through to.  Any other press only closes the popover and does not
+ * reach what is under it. */
+- (UIView *)_viewForPressOutside:(CGPoint)location inWindow:(UIWindow *)window
+{
+	for (UIView *view in _passthroughViews) {
+		if ([view window] != window)
+			continue;
+		UIView *hit = [view hitTest:[view convertPoint:location fromView:nil] withEvent:nil];
+		if (hit != nil)
+			return hit;
+	}
+	return nil;
+}
+
 - (CGRect)_anchorRect
 {
 	UIView *view = _sourceView;
@@ -919,3 +952,19 @@ static const CGFloat popoverRadius = 19, popoverArrowHeight = 10.5, popoverArrow
 - (void)invalidateDetents {}
 
 @end
+
+UIView *_UIKitViewForPress(UIWindow *window, CGPoint location)
+{
+	UIView *view = [window hitTest:[window convertPoint:location fromView:nil] withEvent:nil];
+	/* One popover may lie over another. */
+	while ([[view superview] isKindOfClass:[_UIPresentationContainerView class]]) {
+		UIPresentationController *owner = [(_UIPresentationContainerView *)[view superview] owner];
+		if (![owner isKindOfClass:[UIPopoverPresentationController class]] || ![owner _isDimmingView:view])
+			break;
+		UIView *next = [(UIPopoverPresentationController *)owner _viewForPressOutside:location inWindow:window];
+		if (next == nil || next == view)
+			break;
+		view = next;
+	}
+	return view;
+}
