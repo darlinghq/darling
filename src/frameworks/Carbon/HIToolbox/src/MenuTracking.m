@@ -1253,7 +1253,10 @@ static bool barWanted(void)
 // Shows or hides the menu bar window
 static void updateBarWindow(void)
 {
-	if (!barWanted())
+	// The bar of the classic screen is as wide as the screen, which can change (_HIClassicScreenSetMode)
+	bool otherWidth = g_barWindow && g_barWindow->screen && g_barWindow->frame.size.width != mainDisplayBounds().size.width;
+
+	if (otherWidth || !barWanted())
 	{
 		if (g_barWindow)
 		{
@@ -1264,7 +1267,8 @@ static void updateBarWindow(void)
 			g_barWindow = NULL;
 			destroyMenuWindow(bar);
 		}
-		return;
+		if (!otherWidth)
+			return;
 	}
 	if (!g_barWindow)
 	{
