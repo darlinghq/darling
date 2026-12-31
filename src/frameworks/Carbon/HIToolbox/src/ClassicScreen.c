@@ -1430,6 +1430,27 @@ static bool pushOutside(const struct ScreenPixels* s, const struct HIScreenWindo
 	return wrote;
 }
 
+// Whether pixel x of two rows of the screen's layout differs
+static inline bool pixelDiffers(const uint8_t* a, const uint8_t* b, int depth, int x)
+{
+	switch (depth)
+	{
+		case 8:
+			return a[x] != b[x];
+		case 16:
+			return ((const uint16_t*) a)[x] != ((const uint16_t*) b)[x];
+		case 32:
+			return ((const uint32_t*) a)[x] != ((const uint32_t*) b)[x];
+		default:
+		{
+			size_t bit = (size_t) x * (size_t) depth;
+			unsigned mask = ((1u << depth) - 1) << (8 - (size_t) depth - bit % 8);
+
+			return ((a[bit / 8] ^ b[bit / 8]) & mask) != 0;
+		}
+	}
+}
+
 // Says whether the program had written into the block
 static bool syncDirect(void)
 {
@@ -1469,7 +1490,21 @@ static bool syncDirect(void)
 
 		if (x1 > s.width)
 			x1 = s.width;
-		takeDirectRow(&s, y, x0, x1, list, count);
+		// Only the pixels that differ were written. Between two of them the block may be older than the port of the window there,
+		// which drew something that is not painted yet.
+		for (int x = x0; x < x1;)
+		{
+			while (x < x1 && !pixelDiffers(now, then, s.depth, x))
+				x++;
+
+			int end = x;
+
+			while (end < x1 && pixelDiffers(now, then, s.depth, end))
+				end++;
+			if (x < end)
+				takeDirectRow(&s, y, x, end, list, count);
+			x = end;
+		}
 		memcpy(then + first, now + first, last - first);
 		// and the windows' buffers outside their content have it, as they have the rest of the screen
 		if (count > 0)
