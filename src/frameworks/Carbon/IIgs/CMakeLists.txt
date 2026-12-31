@@ -97,7 +97,7 @@ if (Python3_Interpreter_FOUND)
 			${CMAKE_CURRENT_SOURCE_DIR}/iigs_calls.tsv ${CMAKE_CURRENT_BINARY_DIR}/iigs_calls.inc
 		DEPENDS iigs_calls.py iigs_calls.tsv
 		VERBATIM)
-	add_library(iigs_system STATIC iigs_dispatch.c iigs_memory_tools.c iigs_tool_locator.c iigs_misc_tools.c iigs_text_tools.c iigs_loader_tools.c iigs_file_type.c iigs_os.c iigs_os_files.c
+	add_library(iigs_system STATIC iigs_dispatch.c iigs_memory_tools.c iigs_tool_locator.c iigs_misc_tools.c iigs_text_tools.c iigs_loader_tools.c iigs_resource.c iigs_file_type.c iigs_os.c iigs_os_files.c
 		iigs_os_control.c iigs_os_device.c iigs_os_host.c iigs_os_metadata.c iigs_os_open.c iigs_os_path.c ${CMAKE_CURRENT_BINARY_DIR}/iigs_calls.inc)
 	target_include_directories(iigs_system PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
 	target_link_libraries(iigs_system PUBLIC iigs_loader iigs_cpu)
@@ -118,6 +118,12 @@ if (Python3_Interpreter_FOUND)
 	target_link_libraries(test_iigs_loader_tools PRIVATE iigs_system)
 	foreach(check calls launched random)
 		add_test(NAME iigs_loader_${check} COMMAND test_iigs_loader_tools ${check} ${CMAKE_CURRENT_BINARY_DIR})
+	endforeach()
+
+	add_executable(test_iigs_resources ${IIGS_TESTS}/check_resources.c)
+	target_link_libraries(test_iigs_resources PRIVATE iigs_system)
+	foreach(check calls random)
+		add_test(NAME iigs_resources_${check} COMMAND test_iigs_resources ${check} ${CMAKE_CURRENT_BINARY_DIR})
 	endforeach()
 
 	add_executable(test_iigs_os ${IIGS_TESTS}/check_os.c)

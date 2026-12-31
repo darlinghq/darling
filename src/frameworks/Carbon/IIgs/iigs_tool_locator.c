@@ -21,6 +21,10 @@ struct iigs_tools *iigs_tools_create(struct iigs_tools_host host, const uint8_t 
 	struct iigs_tools *tools = calloc(1, sizeof(*tools));
 	if (!tools)
 		return NULL;
+	if (!(tools->resources = iigs_resources_create())) {
+		free(tools);
+		return NULL;
+	}
 	tools->host = host;
 	/* GUESS: without an image all settings are zero; Toolbox Reference 1, table 14-3, has no values of a new machine. */
 	if (battery)
@@ -41,6 +45,7 @@ void iigs_tools_destroy(struct iigs_tools *tools)
 		return;
 	for (size_t i = 0; i < sizeof(tools->messages) / sizeof(*tools->messages); ++i)
 		free(tools->messages[i].bytes);
+	iigs_resources_destroy(tools->resources);
 	free(tools);
 }
 

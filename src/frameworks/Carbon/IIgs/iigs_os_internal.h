@@ -185,6 +185,11 @@ uint16_t os_open_file(struct os_call *call);
 uint16_t os_directory_entry(struct os_call *call);
 uint16_t os_reference(struct os_call *call);
 uint16_t os_session(struct os_call *call);
+/* For the Resource Manager: an open resource fork by its reference number, or NULL */
+struct os_file *os_open_fork(struct iigs_os *os, uint16_t number);
+/* Put a file of our own with size bytes in the place of the fork's contents and give it to the host. It keeps fd, unless there is an
+ * error; then everything is as before. */
+uint16_t os_replace_fork(const struct iigs_os *os, struct os_file *file, int fd, uint32_t size);
 bool os_is_open(const struct iigs_os *os, const struct stat *identity);
 void os_close_all(struct iigs_os *os);
 
