@@ -621,7 +621,10 @@ static Boolean notAppleEvent(EventRef event, void* info)
 // The next event for the loop of ModalDialog. In a program of the classic launcher a high-level event stays in the queue for the
 // program's own event loop, which gives it to AEProcessAppleEvent: the loop of the dialog would take it out and nobody would process it
 // (the event of the launch, when the program asks something before it installs its handlers).
-// GUESS C176: ModalDialog leaves high-level events in the queue, and its filter function sees none.
+// QUIRK: ModalDialog leaves high-level events in the queue, and its filter function sees none.  Inside Macintosh does not say what
+// happens to them.  Black-box observation through the public API on Mac OS X 10.14.4 (i386): neither the event of the launch nor one
+// that a program sends to itself by its process number is taken by a modal dialog; the program's event loop gets them afterwards.
+// Test: classic_modal_dialog_apple_event
 OSStatus _HIClassicReceiveModalEvent(EventTimeout timeout, EventRef* event)
 {
 	if (!atomic_load(&g_classicLauncher))
