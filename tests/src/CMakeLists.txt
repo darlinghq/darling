@@ -9201,6 +9201,12 @@ endif()
 
 # Guest tests that no list above has
 include(${CMAKE_CURRENT_LIST_DIR}/listed-tests.cmake)
+# What another test plays at the same time is no echo to this one.
+foreach (arch IN ITEMS x86_64 i386)
+	if (TEST voice_processing_echo_${arch})
+		set_tests_properties(voice_processing_echo_${arch} PROPERTIES RUN_SERIAL TRUE)
+	endif ()
+endforeach ()
 include(${CMAKE_CURRENT_LIST_DIR}/listed-submodule-tests.cmake)
 
 # Tests that passed once their defect or their own mistake was fixed, or once built with their frameworks

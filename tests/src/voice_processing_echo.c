@@ -7,6 +7,7 @@
 #include <AudioToolbox/AudioToolbox.h>
 #include <CoreAudio/CoreAudio.h>
 #include <math.h>
+#include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
@@ -37,6 +38,8 @@ static float next_sample(State *state)
 	return 0.6 * (state->low - state->lower) * syllable * syllable;
 }
 
+static bool g_quiet;
+
 static OSStatus play(void *ref, AudioUnitRenderActionFlags *flags, const AudioTimeStamp *time, UInt32 bus, UInt32 frames, AudioBufferList *data)
 {
 	float *samples = data->mBuffers[0].mData;
@@ -44,7 +47,7 @@ static OSStatus play(void *ref, AudioUnitRenderActionFlags *flags, const AudioTi
 	{
 		const float sample = next_sample(ref);
 		for (UInt32 c = 0; c < g_channels; c++)
-			*samples++ = sample;
+			*samples++ = g_quiet ? 0 : sample;
 	}
 	return noErr;
 }
@@ -137,6 +140,9 @@ int main(int argc, char **argv)
 		return 1;
 	}
 
+	g_quiet = true;
+	const double room = run(&state, 1, 2);
+	g_quiet = false;
 	const double heard = run(&state, 1, 3), left = run(&state, 0, 6);
 	AudioComponentInstanceDispose(state.unit);
 	if (state.errors)
@@ -144,7 +150,7 @@ int main(int argc, char **argv)
 		printf("FAIL: %d errors\n", state.errors);
 		return 1;
 	}
-	if (heard < -50)
+	if (heard < -50 || heard - room < 20)
 	{
 		printf("PASS (the microphone doesn't hear the speaker: only the running was tested)\n");
 		return 0;
