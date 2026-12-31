@@ -106,7 +106,8 @@ if (Python3_Interpreter_FOUND)
 			${CMAKE_CURRENT_SOURCE_DIR}/iigs_calls.tsv ${CMAKE_CURRENT_BINARY_DIR}/iigs_calls.inc
 		DEPENDS iigs_calls.py iigs_calls.tsv
 		VERBATIM)
-	add_library(iigs_system STATIC iigs_dispatch.c iigs_memory_tools.c iigs_tool_locator.c iigs_misc_tools.c iigs_text_tools.c iigs_loader_tools.c iigs_resource.c iigs_tool_start.c iigs_desk.c iigs_file_type.c iigs_os.c iigs_os_files.c
+	add_library(iigs_system STATIC iigs_dispatch.c iigs_memory_tools.c iigs_tool_locator.c iigs_misc_tools.c iigs_text_tools.c iigs_loader_tools.c iigs_resource.c iigs_tool_start.c iigs_desk.c
+		iigs_firmware.c iigs_firmware_input.c iigs_firmware_screen.c iigs_file_type.c iigs_os.c iigs_os_files.c
 		iigs_os_control.c iigs_os_device.c iigs_os_host.c iigs_os_metadata.c iigs_os_open.c iigs_os_path.c ${CMAKE_CURRENT_BINARY_DIR}/iigs_calls.inc)
 	target_include_directories(iigs_system PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
 	target_link_libraries(iigs_system PUBLIC iigs_loader iigs_cpu)
@@ -115,6 +116,12 @@ if (Python3_Interpreter_FOUND)
 	target_link_libraries(test_iigs_dispatch PRIVATE iigs_system)
 	foreach(check table frames memory guest launch registered)
 		add_test(NAME iigs_dispatch_${check} COMMAND test_iigs_dispatch ${check} WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+	endforeach()
+
+	add_executable(test_iigs_firmware ${IIGS_TESTS}/check_firmware.c)
+	target_link_libraries(test_iigs_firmware PRIVATE iigs_system iigs_hardware)
+	foreach(check entries random)
+		add_test(NAME iigs_firmware_${check} COMMAND test_iigs_firmware ${check})
 	endforeach()
 
 	# The arithmetic tool sets. The expected values come from the 80-bit numbers of x86 processors.

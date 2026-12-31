@@ -132,7 +132,7 @@ static void strings(struct fixture *f)
 	string(f, PASCAL_PATH, 1, ":Test:Main");
 	string(f, OTHER_PATH, 2, ":Test:Other");
 	string(f, NAME, 1, "Dynamic");
-	put(&f->c, IIGS_RAM_SIZE - 1, 1, 5); /* a string that memory ends in */
+	f->c.memory->ram[IIGS_RAM_SIZE - 1] = 5; /* a string that memory ends in */
 }
 
 struct loaded {

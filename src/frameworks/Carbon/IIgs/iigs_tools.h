@@ -65,7 +65,7 @@ struct iigs_tools_host {
 	/* Remember how the display is set and show the text screen, or go back to what a token stands for. */
 	bool (*text_state)(void *context, bool restore, uint32_t *token);
 	/* Text input and output. stream is 0 for input, 1 for output and 2 for error output; pascal is the kind of the driver, and byte the
-	 * character or the control or status code. Returns an error of the Text Tool Set, 0, or IIGS_TEXT_WAIT.
+	 * character or the control or status code. Without it, the device in slot 3 is the text screen of the machine. Returns an error of the Text Tool Set, 0, or IIGS_TEXT_WAIT.
 	 */
 	uint16_t (*text_device)(void *context, unsigned stream, bool pascal, uint32_t slot, enum iigs_text_action action, uint8_t *byte);
 	/* Returns an error of the Desk Manager, or 0. */

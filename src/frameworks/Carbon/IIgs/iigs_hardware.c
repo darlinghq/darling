@@ -52,16 +52,15 @@ static void map(struct iigs_hardware *hardware)
 		if (!rom)
 			continue;
 		/* The language card (Hardware Reference, chapter 3) and bit 6 of the shadow register */
-		uint8_t rom_page = IIGS_PAGE_TRAP | IIGS_PAGE_READONLY;
+		uint8_t rom_page = IIGS_PAGE_IO | IIGS_PAGE_TRAP | IIGS_PAGE_READONLY;
 		for (unsigned page = 0xc1; page <= 0xff; ++page) {
 			uint8_t mapping = rom_page;
 			if (hardware->shadow & NO_IO)
 				mapping = 0;
 			else if (page >= 0xd0 && hardware->lc_ram)
 				mapping = IIGS_PAGE_IO;
-			else if (page >= 0xd0)
-				mapping = (uint8_t)(IIGS_PAGE_IO | IIGS_PAGE_TRAP |
-					(hardware->lc_write ? 0 : IIGS_PAGE_READONLY));
+			else if (page >= 0xd0 && hardware->lc_write)
+				mapping = IIGS_PAGE_IO | IIGS_PAGE_TRAP;
 			pages[page] = (uint8_t)((pages[page] & ~(IIGS_PAGE_TRAP | IIGS_PAGE_READONLY | IIGS_PAGE_IO)) | mapping);
 		}
 	}
@@ -182,7 +181,7 @@ static uint8_t mouse_data(struct iigs_hardware *hardware)
 /* Firmware Reference, Appendix E, PTRIG and PADDL0: an access of $C070 starts a timer for each paddle, and bit 7 of the paddle's register is set
    until that one ends. GUESS: 11 microseconds for each step of the position, so 2.8 milliseconds at most; the manuals at hand give no time.
    GUESS: the start of timers that still run starts them again. */
-enum { STEP_MICROSECONDS = 11, MIDDLE = 128, MOST = 255, STICK_PADDLES = 2 };
+enum { MIDDLE = 128, MOST = 255, STICK_PADDLES = 2 };
 
 static void start_paddles(struct iigs_hardware *hardware)
 {
@@ -201,7 +200,7 @@ static bool paddle_runs(const struct iigs_hardware *hardware, unsigned paddle)
 	unsigned position = way < 0 ? 0 : way ? MOST : MIDDLE;
 	uint64_t passed = hardware->cpu->cycles - hardware->paddles_started, speed = iigs_hardware_speed(hardware);
 	/* The longest takes much less than a second; that also keeps the product small. */
-	return passed < speed && passed * 1000000 < (uint64_t)position * STEP_MICROSECONDS * speed;
+	return passed < speed && passed * 1000000 < (uint64_t)position * IIGS_PADDLE_STEP * speed;
 }
 
 /* The plain key is a button only for a program that has asked for the paddles in the last second. One that looked for a joystick when it
@@ -215,8 +214,8 @@ static bool stick_button(const struct iigs_hardware *hardware)
 static uint8_t io_read(void *context, uint32_t address)
 {
 	struct iigs_hardware *hardware = context;
-	if ((uint16_t)address >= 0xd000)
-		return hardware->memory->ram[hardware->lc_ram ? language_ram(hardware, address) :
+	if ((uint16_t)address >= 0xc100)
+		return hardware->memory->ram[(uint16_t)address >= 0xd000 && hardware->lc_ram ? language_ram(hardware, address) :
 			0xff0000u | (uint16_t)address];
 	if ((uint16_t)address < 0xc000)
 		return hardware->memory->ram[bank_of(hardware, address >> 8, false) << 16 | (uint16_t)address];
@@ -303,8 +302,8 @@ static uint8_t io_read(void *context, uint32_t address)
 static void io_write(void *context, uint32_t address, uint8_t value)
 {
 	struct iigs_hardware *hardware = context;
-	if ((uint16_t)address >= 0xd000) {
-		if (hardware->lc_write)
+	if ((uint16_t)address >= 0xc100) {
+		if ((uint16_t)address >= 0xd000 && hardware->lc_write)
 			hardware->memory->ram[language_ram(hardware, address)] = value;
 		return;
 	}

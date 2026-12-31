@@ -33,6 +33,7 @@ enum iigs_dispatch_stop {
 	IIGS_DISPATCH_SHUTDOWN,       /* a program has shut the system down */
 	IIGS_DISPATCH_SYSTEM_FAILURE, /* the original stops with its failure screen; error has the number */
 	IIGS_DISPATCH_TEXT_INPUT,     /* the program waits for a character; go on with iigs_dispatch_resume_text */
+	IIGS_DISPATCH_FIRMWARE,       /* the program gives the machine back: to the Monitor or to BASIC, or for a restart */
 };
 
 /* The last call. After IIGS_STOP_TRAP, stop says why the processor cannot go on. */
@@ -45,6 +46,7 @@ struct iigs_dispatch_result {
 	uint16_t number, error;
 	uint8_t stack_bytes[128];     /* the parameters and the space for the result, from the lowest address */
 	size_t stack_size;
+	const char *firmware;         /* the name of an entry of the firmware, or NULL */
 };
 
 #define IIGS_GUEST_DEPTH 8u
@@ -69,7 +71,31 @@ struct iigs_guest_frame {
 	uint32_t token;
 	uint16_t stack; /* of the processor when the routine returns */
 	unsigned result_size;
-	bool emulation;
+	bool emulation, jsr;
+};
+
+/* The line that GETLN reads, and what of it has to be printed */
+struct iigs_firmware_line {
+	unsigned count, echo_count, echo_next;
+	uint8_t echo[4];
+	bool cursor_follows, finished;
+};
+
+/* What the routines of the firmware for the screen and the keyboard remember besides their bytes in page zero */
+struct iigs_firmware_state {
+	bool waiting; /* for a key, in the entry at wait_entry */
+	uint16_t wait_stack;
+	uint32_t wait_entry;
+	bool enhanced;                          /* the 80-column firmware is on */
+	bool alternate_characters;              /* were on before it */
+	bool controls_off, mouse_text;
+	uint8_t escape;                         /* how far an escape code has come */
+	bool cursor_off, cursor_follows;        /* cursor_follows: the next character that is printed is the new cursor */
+	bool own_cursor, cursor_shown;
+	uint8_t cursor, shown_cursor, under_cursor;
+	uint32_t cursor_cell;
+	struct iigs_firmware_line line;
+	bool text_copy;                         /* TEXT2COPY is on */
 };
 
 struct iigs_os;
@@ -101,6 +127,7 @@ struct iigs_dispatch {
 		unsigned stage;
 		bool active;
 	} oom;
+	struct iigs_firmware_state firmware;
 	struct iigs_guest_frame guest[IIGS_GUEST_DEPTH];
 	size_t guest_depth;
 };
@@ -121,7 +148,7 @@ bool iigs_dispatch_launch(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu,
 /* Forget what the calls of the System Loader have loaded. The embedder does it before it destroys mm or starts another program. */
 void iigs_loader_clear(struct iigs_dispatch *dispatch);
 
-/* Ask again for the character that a call of the Text Tool Set waits for. False if there is still none, or for another reason that the
+/* Ask again for the character that a call of the Text Tool Set or an entry of the firmware waits for. False if there is still none, or for another reason that the
  * result tells.
  */
 bool iigs_dispatch_resume_text(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu);

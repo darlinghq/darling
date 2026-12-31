@@ -469,6 +469,12 @@ static void misc(struct fixture *f)
 	CHECK(OK(1103, NORMAL, 0x1b) == ROUTINE);
 	STOP(1103, EDGE, IIGS_DISPATCH_BAD_FRAME, 0xffff);
 	CHECK(!OK(1003, NORMAL, 0x1b, 0));
+	/* Each vector has a routine from the start, but not the numbers after table 14-9. */
+	CHECK(OK(1103, NORMAL, 0x1b) == 0xe1026c && OK(1103, NORMAL, 0) == 0xe10200 && OK(1103, NORMAL, 0x2a) == 0xe102a8 && !OK(1103, NORMAL, 0x40));
+	CHECK(!OK(1003, NORMAL, 0x40, ROUTINE) && OK(1103, NORMAL, 0x40) == ROUTINE);
+	/* FWEntry: SETINV leaves $3F in Y. $F801 is no entry. */
+	CHECK(OK(2403, NORMAL, 0x12ab, 0x34cd, 0x56ef, 0xfe80) == 0x00cd003f);
+	STOP(2403, EDGE, IIGS_DISPATCH_BAD_FRAME, 0, 0, 0, 0xf801);
 	CHECK(!OK(2c03, NORMAL) && f->beeps == 1);
 	const uint8_t bell[] = {0x18, 0x6b}, silent[] = {0x38, 0x6b}; /* CLC or SEC, RTL */
 	CHECK(iigs_guest_write(f->c.memory, ROUTINE, bell, sizeof(bell)));

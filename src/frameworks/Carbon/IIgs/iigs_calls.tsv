@@ -96,6 +96,7 @@ tool	2003	GetNewID	2	2	Toolbox Ref. 1, ch. 14
 tool	2103	DeleteID	0	2	Toolbox Ref. 1, ch. 14
 tool	2203	StatusID	0	2	Toolbox Ref. 1, ch. 14
 tool	2303	IntSource	0	2	Toolbox Ref. 1, ch. 14
+tool	2403	FWEntry	8	2,2,2,2	Toolbox Ref. 1, ch. 14
 tool	2503	GetTick	4	-	Toolbox Ref. 1, ch. 14
 tool	2603	PackBytes	2	4,4,4,2	Toolbox Ref. 1, ch. 14
 tool	2703	UnPackBytes	2	4,2,4,4	Toolbox Ref. 1, ch. 14
