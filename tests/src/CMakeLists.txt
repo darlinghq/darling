@@ -414,13 +414,16 @@ endif()
 darling_guest_test(qd_port_pixel_value DISPLAY ARCHS i386 LIBRARIES Carbon)
 
 # QuickDraw: worlds made with noNewDevice, and AnimatePalette on the screen of 256 colors
-foreach (test IN ITEMS qd_gworld_no_new_device qd_animate_palette_batch qd_animated_entry_held)
+foreach (test IN ITEMS qd_gworld_no_new_device qd_animate_palette_batch qd_animated_entry_held qd_copybits_palette_entries)
 	darling_guest_test(${test} DISPLAY ARCHS i386 LIBRARIES Carbon)
 	if (TARGET ${test}_i386)
 		# SetDepth is declared for SDKs before 10.6
 		target_link_options(${test}_i386 PRIVATE -Wl,-sdk_version,10.5)
 	endif ()
 endforeach ()
+
+# QuickDraw: the Boolean source modes combine the pixel values of indexed maps
+darling_guest_test(qd_copybits_boolean_indexed ARCHS i386 LIBRARIES ApplicationServices)
 
 # Carbon: the windows are stacked as the window list has them; tests/carbon-window-list-order.sh looks at the screen
 darling_guest_test(carbon_window_list_order DISPLAY ARCHS i386 LIBRARIES Carbon)
