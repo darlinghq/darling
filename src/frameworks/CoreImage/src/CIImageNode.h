@@ -60,6 +60,10 @@ typedef struct {
 /* The part inside rect, which is finite and not empty. */
 - (CIImageNode *) nodeByCroppingToRect: (CGRect) rect;
 - (CIImageNode *) nodeByCompositingOverNode: (CIImageNode *) background;
+/* Every pixel changed on its own by the function, which gets a line of them and the context. It must leave clear
+   pixels clear: the extent stays the same. */
+- (CIImageNode *) nodeByMappingPixels: (void (*)(CIPixel *pixels, long count, const void *context)) function
+                              context: (NSData *) context;
 /* This node itself if the radius is too small to blur. */
 - (CIImageNode *) nodeByBlurringWithRadius: (double) radius;
 @end
