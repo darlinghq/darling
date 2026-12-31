@@ -3,7 +3,12 @@
 //
 // Text of QuickDraw II against a slow reference that reads the font in the guest's memory, the Font Manager, and QuickDraw II Auxiliary
 #include "iigs_managers.h"
+#include "iigs_os.h"
 #include "quickdraw_image.h"
+
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #define STATIC_FONT 0x030000u
 #define NAME (DATA + 0x600)
@@ -357,6 +362,100 @@ static void fonts(void)
 	CHECK(tool_error == 0x1b03);
 }
 
+/* A font file: the name of the family, then size bytes of a font whose header gets the family and the point size */
+static void font_file(int folder, const char *name, const char *family_name, unsigned family, unsigned points, uint8_t *font, size_t size)
+{
+	int fd = openat(folder, name, O_WRONLY | O_CREAT | O_EXCL, 0600);
+	uint8_t length = (uint8_t)strlen(family_name);
+	iigs_write(font + 2, 2, family);
+	iigs_write(font + 4, 2, 0);
+	iigs_write(font + 6, 2, points);
+	CHECK(fd >= 0 && write(fd, &length, 1) == 1 && write(fd, family_name, length) == length && write(fd, font, size) == (ssize_t)size);
+	close(fd);
+}
+
+static void font_files(void)
+{
+	static const char *const names[] = {"Filed.12,C80000", "FILED.20,C80000", "Geneva.14,c80000", "Short,C80000", "Offset,C80000", "Empty,C80000",
+		"Aux,C80001", "Text,040000"};
+	enum { FILED = 0x4100, GENEVA_14 = 0x0e000003, GENEVA_12 = 0x0c000003 };
+	char root[] = "/tmp/iigs-fonts-XXXXXX";
+	uint32_t address, size, count;
+	CHECK(mkdtemp(root));
+	int volume = open(root, O_RDONLY | O_DIRECTORY);
+	CHECK(volume >= 0 && !mkdirat(volume, "System", 0700) && !mkdirat(volume, "System/Fonts", 0700));
+	int folder = openat(volume, "System/Fonts", O_RDONLY | O_DIRECTORY);
+	CHECK(folder >= 0 && (dispatch.os = iigs_os_create()) && !iigs_os_register_volume(dispatch.os, "Start", root, false) &&
+		!iigs_os_set_program(dispatch.os, ":Start:Test"));
+	open_port(false, 0, 0);
+	/* The folder has nothing yet. */
+	TOOL(0x021b, m.id, 0x1000);
+	CHECK(tool_error == 0);
+	count = TOOL(0x091b, 0);
+	TOOL(0x0e1b, GENEVA_12, 0);
+	CHECK(iigs_guest_block(&qd, port_font(), &address, &size));
+	uint8_t *font = malloc(size), *wrong = malloc(size);
+	CHECK(font && wrong);
+	memcpy(font, m.memory->ram + address, size);
+	TOOL(0x031b);
+
+	font_file(folder, names[0], "Filed", FILED, 12, font, size);
+	font_file(folder, names[1], "Filed", FILED, 20, font, size);
+	font_file(folder, names[2], "Geneva", 3, 14, font, size);
+	font_file(folder, names[3], "Short", 0x4101, 12, font, size - 1);
+	memcpy(wrong, font, size);
+	iigs_write(wrong, 2, 0xffff);
+	font_file(folder, names[4], "Offset", 0x4102, 12, wrong, size);
+	font_file(folder, names[5], "", 0x4103, 12, font, size);
+	font_file(folder, names[6], "Aux", 0x4104, 12, font, size);
+	font_file(folder, names[7], "Text", 0x4105, 12, font, size);
+	TOOL(0x021b, 0x7777, 0x1000);
+	CHECK(tool_error == 0x0207 && TOOL(0x061b) == 0);
+	TOOL(0x021b, m.id, 0x1000);
+	CHECK(tool_error == 0 && TOOL(0x091b, 0) == count + 1 && TOOL(0x091b, 0x20) == count + 1);
+	iigs_guest_write(m.memory, NAME, "\x05" "Filed", 6);
+	CHECK(TOOL(0x0c1b, NAME) == FILED && TOOL(0x0b1b, FILED, 0) == 0);
+	for (unsigned family = 0x4101; family < 0x4106; ++family)
+		CHECK(TOOL(0x0b1b, family, 0) == 0x8000);
+
+	/* It is in memory when it is needed, and not before. */
+	TOOL(0x111b, 12u << 24 | FILED, 0, 1, TARGET);
+	CHECK(record_id() == (12u << 24 | FILED) && record_stats() == 0 && TOOL(0x101b, FILED, 0x18) == 2 && TOOL(0x101b, FILED, 0x19) == 0);
+	TOOL(0x0f1b, 12u << 24 | FILED, 0x10);
+	CHECK(tool_error == 0x1b06);
+	TOOL(0x1c1b, 12u << 24 | FILED, 0, TARGET);
+	CHECK(tool_error == 0 && record_stats() == 1 && iigs_guest_block(&qd, port_font(), &address, &count) && count == size);
+	iigs_write(font + 2, 2, FILED);
+	iigs_write(font + 6, 2, 12);
+	CHECK(!memcmp(m.memory->ram + address, font, size) && TOOL(0x101b, FILED, 0x19) == 1);
+	TOOL(0x1c1b, 10u << 24 | FILED, 0, TARGET);
+	CHECK(record_id() == (20u << 24 | FILED));
+	/* The file's font counts before Darling's of the same size, and Darling has the others. */
+	TOOL(0x1c1b, GENEVA_14, 0, TARGET);
+	CHECK(iigs_guest_block(&qd, port_font(), &address, &count) && count == size && record_id() == GENEVA_14);
+	TOOL(0x1c1b, 0x12000003, 0, TARGET);
+	CHECK(record_id() == 0x12000003 && iigs_guest_block(&qd, port_font(), &address, &count) && count != size);
+	/* A file that has gone */
+	TOOL(0x031b);
+	TOOL(0x021b, m.id, 0x1000);
+	CHECK(tool_error == 0 && !unlinkat(folder, names[0], 0));
+	uint32_t before = port_font();
+	TOOL(0x0e1b, 12u << 24 | FILED, 0);
+	CHECK(tool_error == 0x46 && port_font() == before);
+	TOOL(0x031b);
+	CHECK(tool_error == 0);
+	close_port();
+	for (unsigned i = 1; i < sizeof(names) / sizeof(*names); ++i)
+		CHECK(!unlinkat(folder, names[i], 0));
+	CHECK(!unlinkat(volume, "System/Fonts", AT_REMOVEDIR) && !unlinkat(volume, "System", AT_REMOVEDIR) && !rmdir(root));
+	close(folder);
+	close(volume);
+	iigs_os_destroy(dispatch.os);
+	dispatch.os = NULL;
+	free(font);
+	free(wrong);
+}
+
 /* CopyPixels in the same size, twice and half of it, with and without clipping */
 static void copied_pixels(void)
 {
@@ -482,6 +581,7 @@ int main(void)
 		close_port();
 	}
 	fonts();
+	font_files();
 	TOOL(0x0312);
 	CHECK(TOOL(0x0612) == 0);
 	TOOL(0x0304);
