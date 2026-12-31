@@ -621,13 +621,15 @@ int main(int argc, char **argv)
 	} tests[] = {
 		{"calls", calls}, {"waves", waves}, {"notes", notes}, {"sequence", sequence}, {"low_level", low_level}, {"speech", speech}, {"random", random_sounds},
 	};
-	for (unsigned i = 0; argc == 2 && i < sizeof(tests) / sizeof(*tests); ++i) {
-		if (!strcmp(argv[1], tests[i].name)) {
+	bool found = false;
+	/* All of them without a name */
+	for (unsigned i = 0; i < sizeof(tests) / sizeof(*tests); ++i) {
+		if (argc < 2 || !strcmp(argv[1], tests[i].name)) {
 			struct fixture *f = make_fixture();
 			tests[i].run(f);
 			destroy_fixture(f);
-			return 0;
+			found = true;
 		}
 	}
-	return 2;
+	return found ? 0 : 2;
 }
