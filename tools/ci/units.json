@@ -868,6 +868,18 @@
         "i386"
       ]
     },
+    "pfw-ToolKit": {
+      "dir": "src/private-frameworks/ToolKit",
+      "group": "fw",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ],
+      "build_paths": [
+        "swift-overlay-modules/ToolKit"
+      ]
+    },
     "rest": {
       "arches": [
         "x86_64",

@@ -1434,7 +1434,7 @@ static long sys_ioctl(struct emu_i386_state* st, const uint32_t a[6])
 }
 
 // fcntl and fcntl64: descriptor flags, status flags (converted between x86 and arm64 O_* numbering), and record
-// locks (5/6/7 use 16-byte i386_flock; 12/13/14 use 24-byte packed i386_flock64).
+// locks (5/6/7 use 16-byte i386_flock; 12/13/14 and the OFD commands 36/37/38 use 24-byte packed i386_flock64).
 static long sys_fcntl(struct emu_i386_state* st, const uint32_t a[6])
 {
 	(void)st;
@@ -1452,9 +1452,10 @@ static long sys_fcntl(struct emu_i386_state* st, const uint32_t a[6])
 	case F_SETFL:
 		return emu_host_syscall(SYS_fcntl, (int32_t)a[0], F_SETFL, emu_open_flags_x86_to_host(a[2]), 0, 0, 0);
 	case 5: case 6: case 7:
-	case 12: case 13: case 14: {
+	case 12: case 13: case 14:
+	case 36: case 37: case 38: {
 		const int is64 = cmd >= 12;
-		const int host_cmd = is64 ? (cmd - 12 + F_GETLK) : (cmd - 5 + F_GETLK);
+		const int host_cmd = cmd >= 36 ? (cmd - 36 + F_OFD_GETLK) : (cmd - (is64 ? 12 : 5) + F_GETLK);
 		struct flock hfl;
 		struct i386_flock gfl;
 		struct i386_flock64 gfl64;
@@ -1465,10 +1466,10 @@ static long sys_fcntl(struct emu_i386_state* st, const uint32_t a[6])
 			emu_flock64_i386_to_host(&gfl64, &hfl);
 		else
 			emu_flock_i386_to_host(&gfl, &hfl);
-		long r = host_cmd == F_SETLKW
+		long r = (host_cmd == F_SETLKW || host_cmd == F_OFD_SETLKW)
 			? emu_guest_host_syscall(SYS_fcntl, (int32_t)a[0], host_cmd, HPTR(&hfl), 0, 0, 0)
 			: emu_host_syscall(SYS_fcntl, (int32_t)a[0], host_cmd, HPTR(&hfl), 0, 0, 0);
-		if (r == 0 && host_cmd == F_GETLK) {
+		if (r == 0 && (host_cmd == F_GETLK || host_cmd == F_OFD_GETLK)) {
 			if (is64) {
 				emu_flock64_host_to_i386(&hfl, &gfl64);
 				r = copy_out(a[2], &gfl64, sizeof(gfl64));

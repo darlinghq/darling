@@ -423,18 +423,27 @@ static void applyText(UILabel *label, NSString *text, NSAttributedString *attrib
 	[_secondaryLabel setFrame:CGRectMake(x, top + text.height + gap, width, secondary.height)];
 }
 
-- (CGSize)sizeThatFits:(CGSize)size
+/* The height of the content with its margins, for the given width. */
+- (CGFloat)_naturalHeightForWidth:(CGFloat)totalWidth
 {
 	NSDirectionalEdgeInsets margins = _configuration.directionalLayoutMargins;
 	CGFloat column = [self _imageColumn];
-	CGFloat width = MAX(0, size.width - margins.leading - margins.trailing
+	CGFloat width = MAX(0, totalWidth - margins.leading - margins.trailing
 	                       - (column > 0 ? column + _configuration.imageToTextPadding : 0));
 	CGFloat text = [_textLabel isHidden] ? 0 : [_textLabel sizeThatFits:CGSizeMake(width, 0)].height;
 	CGFloat secondary = [_secondaryLabel isHidden] ? 0 : [_secondaryLabel sizeThatFits:CGSizeMake(width, 0)].height;
 	CGFloat content = _configuration.prefersSideBySideTextAndSecondaryText ? MAX(text, secondary)
 		: text + secondary + (text > 0 && secondary > 0 ? _configuration.textToSecondaryTextVerticalPadding : 0);
-	content = MAX(content, [self _imageSize].height);
-	return CGSizeMake(size.width, MAX(44, ceil(content) + margins.top + margins.bottom));
+	/* A reserved height counts in place of the image's own. */
+	CGFloat reserved = _configuration.imageProperties.reservedLayoutSize.height;
+	BOOL reserves = reserved > 0 && reserved != UIListContentImageStandardDimension && [_imageView image] != nil;
+	content = MAX(content, reserves ? reserved : [self _imageSize].height);
+	return ceil(content) + margins.top + margins.bottom;
+}
+
+- (CGSize)sizeThatFits:(CGSize)size
+{
+	return CGSizeMake(size.width, MAX(44, [self _naturalHeightForWidth:size.width]));
 }
 
 @end

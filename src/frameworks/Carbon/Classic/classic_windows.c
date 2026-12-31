@@ -69,7 +69,7 @@ CLASSIC_LATE_VOID(SetPortClipRegion, (void *port, void *rgn), (port, rgn))
 /* QuickDraw (QDPorts.c): SetPortBits for a window port; the Rect is top, left, bottom, right */
 CLASSIC_LATE(uint8_t, _QDPortSetBitMap, (void *port, char *baseAddr, int16_t rowBytes, const int16_t *bounds), (port, baseAddr, rowBytes, bounds))
 /* HIToolbox (MacWindows.c): the program stored a window definition function of its own in windowDefProc */
-CLASSIC_LATE_VOID(_HIWindowSetProgramDefinition, (void *window, uint8_t own), (window, own))
+CLASSIC_LATE_VOID(_HIWindowSetProgramDefinition, (void *window, uint8_t own, void *proc, int16_t variation), (window, own, proc, variation))
 
 /* The classic screen (HIToolbox ClassicScreen.c) and the window ports' buffers (QDDrawing.c) */
 CLASSIC_LATE(uint8_t, _HIClassicScreenOn, (void), ())
@@ -174,9 +174,19 @@ static bool set_port_bits(void *window, uint32_t base, uint16_t row_bytes, const
 		&& _QDPortSetBitMap(window, (char *)(uintptr_t)base, (int16_t)row_bytes, bounds);
 }
 
-static void set_own_definition(void *window, bool own)
+static void *stored_definition(uint32_t handle);
+
+/* field: windowDefProc, the handle of the definition function; with 24-bit addressing the variation code is in its high byte (Inside
+   Macintosh volume I, "The Window Record") */
+static void set_own_definition(void *window, bool own, uint32_t field)
 {
-	_HIWindowSetProgramDefinition(window, own ? 1 : 0);
+	int16_t variation = -1;
+
+	if (wdef_env && wdef_env->addr_mask) {
+		variation = (int16_t)((field >> 24) & 15);
+		field &= wdef_env->addr_mask;
+	}
+	_HIWindowSetProgramDefinition(window, own ? 1 : 0, own ? stored_definition(field) : NULL, variation);
 }
 
 /* The storage is the window record (Inside Macintosh: Macintosh Toolbox Essentials, "NewWindow"), and the Window Manager makes a window's
@@ -401,24 +411,34 @@ static void unwatch_definition(void *window)
 	pthread_mutex_unlock(&definition_lock);
 }
 
-/* before a call: a definition of the application's own is not a document window of the system (MacWindows.c, classicOwnDefinition) */
+/* before a call: a definition of the application's own that was stored since the last one */
 static void check_definitions(void)
 {
 	unsigned i;
 
 	if (!definition_count)
 		return;
-	pthread_mutex_lock(&definition_lock);
-	for (i = 0; i < definition_count; i++) {
-		struct definition *d = &definitions[i];
-		uint32_t now = classic_get32((uint8_t *)d->window + RECORD_DEF_PROC);
+	for (;;) {
+		void *window = NULL;
+		uint32_t field = 0, made = 0;
 
-		if (now != d->seen) {
-			d->seen = now;
-			_HIWindowSetProgramDefinition(d->window, now != d->made);
+		/* one at a time, with the lock released: the definition that is called makes traps of its own */
+		pthread_mutex_lock(&definition_lock);
+		for (i = 0; i < definition_count && window == NULL; i++) {
+			struct definition *d = &definitions[i];
+			uint32_t now = classic_get32((uint8_t *)d->window + RECORD_DEF_PROC);
+
+			if (now != d->seen) {
+				d->seen = field = now;
+				made = d->made;
+				window = d->window;
+			}
 		}
+		pthread_mutex_unlock(&definition_lock);
+		if (window == NULL)
+			return;
+		set_own_definition(window, field != made, field);
 	}
-	pthread_mutex_unlock(&definition_lock);
 }
 
 /* the window definition ID of a window made from a 'WIND' resource */
@@ -1099,16 +1119,33 @@ enum { WDEF_POOL = 8, WDEF_PROC_INFO = 0x3BB0 };
    "Procedure Information": Pascal stack, a 4-byte result, then 2-, 4-, 2- and 4-byte parameters) */
 
 static uint32_t wdef_code[WDEF_POOL];  /* the 68k address of each pool entry's definition function, 0 for unused */
+/* or the handle of a definition that the program stored in windowDefProc, whose block may move between calls */
+static uint32_t wdef_handle[WDEF_POOL];
+
+/* the 68k address of the code that the handle holds, 0 for none */
+static uint32_t handle_code(uint32_t handle)
+{
+	uint32_t code = 0;
+
+	if (handle == 0 || !wdef_env || !wdef_env->read_guest || !wdef_env->read_guest((void *)wdef_env, handle, 4, &code))
+		return 0;
+	if (wdef_env->addr_mask)
+		code &= wdef_env->addr_mask;
+	return code;
+}
 
 static int32_t wdef_call(unsigned n, int16_t var_code, void *window, int16_t message, int32_t param)
 {
-	uint32_t args[4], result = 0, port_was = 0;
+	uint32_t args[4], result = 0, port_was = 0, code;
 	const char *why;
 	void *storage;
 	struct classic_grafport *gp;
 	uint8_t *slot;
 
 	if (!wdef_env || !wdef_env->call68k)
+		return 0;
+	code = wdef_handle[n] ? handle_code(wdef_handle[n]) : wdef_code[n];
+	if (code == 0)
 		return 0;
 	args[0] = (uint32_t)(uint16_t)var_code;
 	/* the application knows its window by its storage */
@@ -1127,11 +1164,11 @@ static int32_t wdef_call(unsigned n, int16_t var_code, void *window, int16_t mes
 		port_was = classic_get32(slot);
 		classic_grafport_update_slot(gp);
 	}
-	why = wdef_env->call68k(wdef_env->call_ctx, wdef_code[n], WDEF_PROC_INFO, args, NULL, 0, &result);
+	why = wdef_env->call68k(wdef_env->call_ctx, code, WDEF_PROC_INFO, args, NULL, 0, &result);
 	if (slot)
 		classic_put32(slot, port_was);
 	if (why)
-		fprintf(stderr, "classic: the window definition function at 0x%08x did not run: %s\n", (unsigned)wdef_code[n], why);
+		fprintf(stderr, "classic: the window definition function at 0x%08x did not run: %s\n", (unsigned)code, why);
 	return (int32_t)result;
 }
 
@@ -1143,6 +1180,24 @@ static int32_t wdef_call(unsigned n, int16_t var_code, void *window, int16_t mes
 WDEF_THUNK(0) WDEF_THUNK(1) WDEF_THUNK(2) WDEF_THUNK(3) WDEF_THUNK(4) WDEF_THUNK(5) WDEF_THUNK(6) WDEF_THUNK(7)
 static void *const wdef_thunks[WDEF_POOL] = { (void *)wdef_thunk_0, (void *)wdef_thunk_1, (void *)wdef_thunk_2, (void *)wdef_thunk_3,
 	(void *)wdef_thunk_4, (void *)wdef_thunk_5, (void *)wdef_thunk_6, (void *)wdef_thunk_7 };
+
+/* a native function that calls the definition function whose handle this is, NULL when there is none */
+static void *stored_definition(uint32_t handle)
+{
+	unsigned i;
+
+	if (handle_code(handle) == 0)
+		return NULL;
+	for (i = 0; i < WDEF_POOL; i++)
+		if (wdef_handle[i] == handle)
+			return wdef_thunks[i];
+	for (i = 0; i < WDEF_POOL; i++)
+		if (wdef_code[i] == 0 && wdef_handle[i] == 0) {
+			wdef_handle[i] = handle;
+			return wdef_thunks[i];
+		}
+	return NULL;
+}
 
 /* kDocumentWindowClass of Carbon's MacWindows.h */
 enum { DOCUMENT_WINDOW_CLASS = 6 };
@@ -1184,7 +1239,7 @@ static uint8_t wdef_resolve(int16_t proc_id, void **proc, uint32_t *cls, uint32_
 	for (i = 0; i < WDEF_POOL && wdef_code[i] != code; i++)
 		;
 	if (i == WDEF_POOL)
-		for (i = 0; i < WDEF_POOL && wdef_code[i] != 0; i++)
+		for (i = 0; i < WDEF_POOL && (wdef_code[i] != 0 || wdef_handle[i] != 0); i++)
 			;
 	if (i == WDEF_POOL)  /* more different definition functions than the pool has thunks */
 		return 0;

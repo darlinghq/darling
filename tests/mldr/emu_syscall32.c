@@ -402,6 +402,7 @@ static void test_fcntl(void)
 	char lfn[64];
 	snprintf(lfn, sizeof(lfn), "t32lk.%d", getpid());
 	int lfd = open(lfn, O_CREAT | O_RDWR | O_TRUNC, 0600);
+	int other = open(lfn, O_RDWR);
 	unlink(lfn);
 	uint8_t* lk = gbuf(24);
 	int16_t wr = F_WRLCK, un = F_UNLCK;
@@ -416,6 +417,24 @@ static void test_fcntl(void)
 		SYS(221, lfd, 12 /* F_GETLK64 */, guest(lk), 0, 0, 0) == 0 && field(lk, 0, 2) == F_UNLCK, "fcntl64 24-byte F_SETLKW64 and F_GETLK64");
 	memcpy(lk, &un, 2);
 	SYS(221, lfd, 13 /* F_SETLK64 */, guest(lk), 0, 0, 0);
+	// A separate open in this process conflicts. The returned lock has a 64-bit offset and no owning PID.
+	memset(lk, 0, 24);
+	memcpy(lk, &wr, 2);
+	memcpy(lk + 4, &off64, 8);
+	check(SYS(221, lfd, 37 /* F_OFD_SETLK */, guest(lk), 0, 0, 0) == 0 &&
+		SYS(221, other, 37, guest(lk), 0, 0, 0) == -EAGAIN, "fcntl64 OFD locks belong to the open description");
+	check(SYS(221, lfd, 36 /* F_OFD_GETLK */, guest(lk), 0, 0, 0) == 0 && field(lk, 0, 2) == F_UNLCK,
+		"fcntl64 ignores the open description's own OFD lock");
+	memcpy(lk, &wr, 2);
+	check(SYS(221, other, 36, guest(lk), 0, 0, 0) == 0 &&
+		field(lk, 0, 2) == F_WRLCK && field(lk, 4, 8) == (uint64_t)off64 && field(lk, 20, 4) == UINT32_MAX,
+		"fcntl64 reports the conflicting OFD lock");
+	memcpy(lk, &un, 2);
+	memset(lk + 20, 0, 4);
+	check(SYS(221, lfd, 38 /* F_OFD_SETLKW */, guest(lk), 0, 0, 0) == 0, "fcntl64 releases the OFD lock");
+	memcpy(lk, &wr, 2);
+	check(SYS(221, other, 37 /* F_OFD_SETLK */, guest(lk), 0, 0, 0) == 0, "fcntl64 lets a separate open lock the released range");
+	close(other);
 	check(SYS(143, lfd, 2 | 4 /* LOCK_EX | LOCK_NB */, 0, 0, 0, 0) == 0 && SYS(143, lfd, 8 /* LOCK_UN */, 0, 0, 0, 0) == 0, "flock");
 	close(lfd);
 	int null = open("/dev/null", O_WRONLY);

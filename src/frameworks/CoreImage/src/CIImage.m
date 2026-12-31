@@ -18,11 +18,13 @@
 */
 
 #import <CoreImage/CIImage.h>
+#import <CoreImage/CIFilter.h>
 #import <ImageIO/ImageIO.h>
 #import <IOSurface/IOSurfaceRef.h>
 #import <darling-stub-forwarding.h>
 #import <CoreImage/CIColor.h>
 #import "CIImageNode.h"
+#import "CIFilterSupport.h"
 #import "CIPlanarBuffer.h"
 #include <math.h>
 
@@ -292,6 +294,77 @@ static CIImage *imageWithNode(CIImageNode *node)
         return self;
     }
     return imageWithNode([top nodeByCompositingOverNode: bottom]);
+}
+
+- (CIImage *) imageByApplyingFilter: (NSString *) filterName {
+    return [self imageByApplyingFilter: filterName withInputParameters: nil];
+}
+
+- (CIImage *) imageByApplyingFilter: (NSString *) filterName withInputParameters: (NSDictionary *) parameters {
+    CIFilter *filter = [CIFilter filterWithName: filterName];
+    if ([[filter inputKeys] containsObject: kCIInputImageKey]) {
+        [filter setValue: self forKey: kCIInputImageKey];
+    }
+    for (NSString *key in parameters) {
+        [filter setValue: [parameters objectForKey: key] forKey: key];
+    }
+    return [filter outputImage];
+}
+
+- (CIImage *) imageByApplyingGaussianBlurWithSigma: (double) sigma {
+    CIImageNode *node = [self _node];
+    CIImageNode *blurred = [node nodeByBlurringWithRadius: sigma];
+    return blurred == node ? self : imageWithNode(blurred);
+}
+
+- (CIImage *) imageByClampingToExtent {
+    CIImageNode *node = [self _node];
+    if (node == nil || CGRectIsInfinite(node->_extent)) {
+        return self;
+    }
+    CIImageNode *clamped = [node nodeByClampingToRect: node->_extent];
+    return imageWithNode(clamped);
+}
+
+static void premultiply(CIPixel *pixels, long count, const void *context)
+{
+    for (long i = 0; i < count; i++) {
+        pixels[i] = CIPremultiplied(pixels[i]);
+    }
+}
+
+static void unpremultiply(CIPixel *pixels, long count, const void *context)
+{
+    for (long i = 0; i < count; i++) {
+        pixels[i] = CIStraight(pixels[i]);
+    }
+}
+
+static void makeOpaque(CIPixel *pixels, long count, const void *context)
+{
+    for (long i = 0; i < count; i++) {
+        pixels[i].a = 1;
+    }
+}
+
+- (CIImage *) imageByPremultiplyingAlpha {
+    CIImageNode *node = [self _node];
+    return node == nil ? self : imageWithNode([node nodeByMappingPixels: premultiply context: nil]);
+}
+
+- (CIImage *) imageByUnpremultiplyingAlpha {
+    CIImageNode *node = [self _node];
+    return node == nil ? self : imageWithNode([node nodeByMappingPixels: unpremultiply context: nil]);
+}
+
+- (CIImage *) imageBySettingAlphaOneInExtent: (CGRect) extent {
+    CGRect area = CGRectIntersection([self extent], extent);
+    if ([self _node] == nil || CGRectIsNull(area) || CGRectIsEmpty(area)) {
+        return [CIImage emptyImage];
+    }
+    // Opaque first: the crop then clears what is outside.
+    CIImageNode *opaque = [[self _node] nodeByMappingPixels: makeOpaque context: nil];
+    return imageWithNode(CGRectIsInfinite(area) ? opaque : [opaque nodeByCroppingToRect: area]);
 }
 
 /* The matrices that bring an upright picture of the orientation's pixel layout to display orientation, for

@@ -588,7 +588,7 @@ void _QDPortAdoptPixMap(struct QDPort *p, PixMapHandle pm) {
 
 // For the Window Manager (not an Apple API, exported on purpose like _QDPortOriginPixels): the pixels of the port that exist (the part of its
 // rectangle that its pixel map covers: all of it for a port with pixels of its own, the part on the display for one that has the display's
-// memory laid out for it) are made white: all ones at 16 and 32 bits, index 0 below (white in the standard table of the depth).
+// memory laid out for it) are made white: all ones at 16 and 32 bits, below that the index of white in the color table (QDTableInkValue).
 // _QDPortClearRectToWhite does it for the part `part` of the port's rectangle (in the port's coordinates; NULL for all of it).
 void _QDPortClearRectToWhite(CGrafPtr port, const Rect *part) {
 	struct QDPort *p = PORT_FROM(port);
@@ -602,16 +602,19 @@ void _QDPortClearRectToWhite(CGrafPtr port, const Rect *part) {
 	unsigned char *origin = (unsigned char *) QDPortOriginPixels(p);
 	size_t skip = QDPortOriginSkip(p), x0 = (size_t) (area.left - p->portRect.left), x1 = (size_t) (area.right - p->portRect.left);
 
+	unsigned white = depth <= 8 ? QDTableInkValue(p->pixMap.pmTable, (short) depth, false) : 0xFF;
+
 	for (size_t y = (size_t) (area.top - p->portRect.top); y < (size_t) (area.bottom - p->portRect.top); y++) {
 		if (depth >= 8) {
-			memset(origin + y * p->rowBytes + x0 * bytes, depth <= 8 ? 0 : 0xFF, (x1 - x0) * bytes);
+			memset(origin + y * p->rowBytes + x0 * bytes, (int) white, (x1 - x0) * bytes);
 		} else {
 			unsigned mask = (1u << depth) - 1;
 
 			for (size_t x = x0; x < x1; x++) {
-				size_t bit = (skip + x) * depth;
+				size_t bit = (skip + x) * depth, shift = 8 - depth - bit % 8;
+				unsigned char *at = &origin[y * p->rowBytes + bit / 8];
 
-				origin[y * p->rowBytes + bit / 8] &= (unsigned char) ~(mask << (8 - depth - bit % 8));
+				*at = (unsigned char) ((*at & ~(mask << shift)) | (white << shift));
 			}
 		}
 	}
@@ -660,7 +663,30 @@ struct QDPort *QDPortFromPixMapHandle(PixMapHandle pm) {
 	if (pm == NULL)
 		return NULL;
 	struct QDPort *port = (struct QDPort *) ((char *) pm - offsetof(struct QDPort, pixMapPtr));
-	return QDPortIsLive(port) ? port : NULL;
+	if (!QDPortIsLive(port))
+		return NULL;
+	QDPortTakeRowBytes(port);
+	return port;
+}
+
+// The rowBytes field of the pixel map is what QuickDraw goes by (Inside Macintosh: Imaging With QuickDraw, "The PixMap Record"), and a
+// program may store another row length there for the pixels of its own world, the one it then writes them with. It is taken when its rows
+// hold the width and fit the block the world was made with. (The field has the low 14 bits only: a longer row is Darling's to keep.)
+void QDPortTakeRowBytes(struct QDPort *p) {
+	if (p == NULL || !QDPortIsLive(p) || !p->ownsPixels || p->screenMapped || p->rowBytes > 0x3FFF)
+		return;
+
+	size_t rowBytes = (size_t) (p->pixMap.rowBytes & 0x3FFF);
+	if (rowBytes == p->rowBytes)
+		return;
+
+	size_t width = (size_t) (p->pixMap.bounds.right - p->pixMap.bounds.left);
+	size_t height = (size_t) (p->pixMap.bounds.bottom - p->pixMap.bounds.top);
+	// (length is the size of the block, which stays)
+	if (rowBytes * 8 < width * (size_t) p->pixMap.pixelSize || rowBytes * height > p->length)
+		return;
+	p->rowBytes = rowBytes;
+	QDPortSyncBitMapView(p);
 }
 
 // The pixels never move or get purged (QDWorldPixelsNew), so locking always succeeds; the lock state is kept for GetPixelsState.

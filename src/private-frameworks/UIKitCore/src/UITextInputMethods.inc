@@ -19,6 +19,13 @@
 /* The UIKeyInput and UITextInput members UITextField and UITextView share;
  * included inside each @implementation. */
 
+- (UITextInputTraits *)textInputTraits
+{
+	if (_inputTraits == nil)
+		_inputTraits = [[UITextInputTraits alloc] _initWithOwner:self];
+	return _inputTraits;
+}
+
 - (BOOL)hasText { return [[_editor string] length] > 0; }
 - (void)insertText:(NSString *)text { [_editor insertText:text]; }
 - (void)deleteBackward { [_editor deleteBackward]; }
@@ -222,6 +229,7 @@ static NSUInteger indexOf(UITextPosition *position)
 	if (_cursor == nil) {
 		_cursor = [[UIStandardTextCursorView alloc] initWithFrame:CGRectZero];
 		[self addSubview:_cursor];
+		[(UITextInputTraits *)[self textInputTraits] _colorCaret:_cursor];
 	}
 	CGPoint origin = [self _textOrigin];
 	[_cursor setFrame:CGRectOffset([_editor caretRectForIndex:selected.location], origin.x, origin.y)];

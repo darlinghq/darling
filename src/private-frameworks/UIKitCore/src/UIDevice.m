@@ -27,6 +27,7 @@
  * ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 
+#import "UIKitPrivate.h"
 #import <UIKit/UIDevice.h>
 #import <Foundation/NSProcessInfo.h>
 #include <dispatch/dispatch.h>
@@ -49,7 +50,7 @@ NSNotificationName const UIDeviceProximityStateDidChangeNotification = @"UIDevic
 /*
  * name, model, localizedModel, systemName and userInterfaceIdiom describe the device an iOS or
  * Mac Catalyst process sees.  A Mac Catalyst process on macOS 26.7.3 answers "iPad", "iPad",
- * "iPad", "iPadOS" and the Pad idiom, so the same values are returned here.  The documentation
+ * "iPad", "iPadOS" and, unless it is made for the Mac idiom, the Pad idiom, so the same values are returned here.  The documentation
  * says name is generic for callers without the user-assigned-name entitlement, which also keeps
  * the host name out of the answer.
  */
@@ -88,9 +89,24 @@ NSNotificationName const UIDeviceProximityStateDidChangeNotification = @"UIDevic
     return @"iPadOS";
 }
 
+/* An application whose UIDeviceFamily holds 6 ("Optimize Interface for Mac") has the Mac idiom, whatever other
+ * families it lists; any other Mac Catalyst process has the Pad idiom. */
+BOOL _UIKitHasMacIdiom(void)
+{
+    static BOOL mac;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        id families = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"UIDeviceFamily"];
+        for (id family in [families isKindOfClass:[NSArray class]] ? families : families != nil ? @[ families ] : @[])
+            if ([family respondsToSelector:@selector(integerValue)] && [family integerValue] == 6)
+                mac = YES;
+    });
+    return mac;
+}
+
 - (UIUserInterfaceIdiom)userInterfaceIdiom
 {
-    return UIUserInterfaceIdiomPad;
+    return _UIKitHasMacIdiom() ? UIUserInterfaceIdiomMac : UIUserInterfaceIdiomPad;
 }
 
 // No orientation sensor exists, so the orientation is never determined.

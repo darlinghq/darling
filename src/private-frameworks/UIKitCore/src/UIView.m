@@ -168,7 +168,6 @@ static BOOL overridesDrawRect(Class cls)
 	if (!CGSizeEqualToSize(old.size, bounds.size)) {
 		if (_autoresizesSubviews)
 			[self _resizeSubviewsFromSize:old.size];
-		[self setNeedsLayout];
 		if (_drawsContent && (_contentMode == UIViewContentModeRedraw))
 			[self setNeedsDisplay];
 	}
@@ -268,15 +267,23 @@ static BOOL overridesDrawRect(Class cls)
 - (void)invalidateIntrinsicContentSize
 {
 	_UIViewIntrinsicSizeDidInvalidate(self);
-	[[[self superview] layer] setNeedsLayout];
+	[[self superview] _subviewIntrinsicContentSizeDidChange:self];
 }
+
+/* For a superview that places its subviews by their intrinsic sizes, as AppSupportUI's containers do: it is not laid
+ * out for this by itself. */
+- (void)_subviewIntrinsicContentSizeDidChange:(UIView *)subview {}
 
 - (UIEdgeInsets)layoutMargins { return _UIViewEffectiveLayoutMargins(self, _layoutMargins); }
 
 - (void)setLayoutMargins:(UIEdgeInsets)margins
 {
+	// QUIRK: margins that the view already has ask for no layout, also not inside its own layoutSubviews.
+	// Not documented. Evidence: observed on macOS 26.7.3 (Catalyst, tier 2). Test: uikit_cell_same_values.
+	if (UIEdgeInsetsEqualToEdgeInsets(_layoutMargins, margins))
+		return;
 	_layoutMargins = margins;
-	_UIViewLayoutInputsDidChange(self);
+	_UIViewLayoutInsetsDidChange(self);
 	[self setNeedsLayout];
 	[self layoutMarginsDidChange];
 }
@@ -372,7 +379,11 @@ static BOOL isSubviewOf(UIView *view, UIView *superview)
 	UIWindow *oldWindow = [view window];
 	UIWindow *newWindow = [self window];
 	if (view->_superview == self) {
-		/* Reordering within the same superview: no move callbacks. */
+		/* Reordering within the same superview: no move callbacks, and nothing
+		 * at all for a view that is there already. */
+		NSUInteger last = [_subviews count] - 1;
+		if ([_subviews indexOfObjectIdenticalTo:view] == MIN((NSUInteger)MAX(index, 0), last) && [view->_layer superlayer] == _layer)
+			return;
 		[_subviews removeObjectIdenticalTo:view];
 		NSUInteger at = MIN((NSUInteger)MAX(index, 0), [_subviews count]);
 		[_subviews insertObject:view atIndex:at];
@@ -388,7 +399,6 @@ static BOOL isSubviewOf(UIView *view, UIView *superview)
 		_UIViewWillLeaveSuperview(view, oldSuperview);
 		[oldSuperview willRemoveSubview:view];
 		[oldSuperview->_subviews removeObjectIdenticalTo:view];
-		[oldSuperview setNeedsLayout];
 	}
 	[view->_layer removeFromSuperlayer];
 	NSUInteger at = MIN((NSUInteger)MAX(index, 0), [_subviews count]);
@@ -396,12 +406,12 @@ static BOOL isSubviewOf(UIView *view, UIView *superview)
 	view->_superview = self;
 	[self _insertLayerOfSubviewAtIndex:at];
 	_UIViewNoteConstraintClass(view);
-	_UIViewLayoutInputsDidChange(self);
+	_UIViewLayoutSubviewAdded(self, view);
 	[view didMoveToSuperview];
 	if (oldWindow != newWindow)
 		[view _propagateDidMoveToWindow];
 	[self didAddSubview:view];
-	[self setNeedsLayout];
+	/* The change of the sublayers has asked for a layout of the receiver. */
 	[view setNeedsLayout];
 }
 
@@ -478,7 +488,6 @@ static BOOL isSubviewOf(UIView *view, UIView *superview)
 	[self didMoveToSuperview];
 	if (oldWindow != nil)
 		[self _propagateDidMoveToWindow];
-	[superview setNeedsLayout];
 }
 
 - (void)didAddSubview:(UIView *)subview {}
@@ -534,7 +543,12 @@ static BOOL isSubviewOf(UIView *view, UIView *superview)
 	UIViewController *controller = _viewController;
 	[controller viewWillLayoutSubviews];
 	_UIViewApplyConstraintLayout(self);
-	[self layoutSubviews];
+	BOOL outer = _UIViewSetLayingOut(self, YES);
+	@try {
+		[self layoutSubviews];
+	} @finally {
+		_UIViewSetLayingOut(self, outer);
+	}
 	[controller viewDidLayoutSubviews];
 }
 

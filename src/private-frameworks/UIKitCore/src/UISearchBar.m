@@ -36,6 +36,8 @@ __attribute__((visibility("hidden")))
 {
 	CGContextRef context = UIGraphicsGetCurrentContext();
 	CGContextSetRGBStrokeColor(context, 0.55, 0.55, 0.55, 1);
+	CGContextTranslateCTM(context, 0, ([self bounds].size.height - [self bounds].size.width * 16 / 18) / 2);
+	CGContextScaleCTM(context, [self bounds].size.width / 18, [self bounds].size.width / 18);
 	CGContextSetLineWidth(context, 1.5);
 	CGContextStrokeEllipseInRect(context, CGRectMake(3, 3, 9, 9));
 	CGContextMoveToPoint(context, 11, 11);
@@ -163,7 +165,7 @@ __attribute__((visibility("hidden")))
 		_chips = [NSMutableArray array];
 		_allowsDeletingTokens = _allowsCopyingTokens = YES;
 		[self setBorderStyle:UITextBorderStyleRoundedRect];
-		_UISearchGlassView *glass = [[_UISearchGlassView alloc] initWithFrame:CGRectMake(0, 0, 18, 18)];
+		_UISearchGlassView *glass = [[_UISearchGlassView alloc] initWithFrame:_UIKitHasMacIdiom() ? CGRectMake(0, 0, 15, 15) : CGRectMake(0, 0, 21, 19)];
 		[glass setOpaque:NO];
 		[glass setUserInteractionEnabled:NO];
 		[self setLeftView:glass];
@@ -175,8 +177,10 @@ __attribute__((visibility("hidden")))
 
 - (CGRect)leftViewRectForBounds:(CGRect)bounds
 {
+	/* The places of the glass and the text, and the size of a search bar below, are those
+	 * of macOS 26.7.3 (measured, mac-probes/uikit-search-field.m). */
 	CGRect rect = [super leftViewRectForBounds:bounds];
-	rect.origin.x += 6;
+	rect.origin.x += _UIKitHasMacIdiom() ? 13 : 12;
 	return rect;
 }
 
@@ -192,6 +196,8 @@ __attribute__((visibility("hidden")))
 {
 	CGRect rect = [super textRectForBounds:bounds];
 	CGFloat width = [self _chipsWidth];
+	if ([self leftView] != nil && [self leftViewMode] == UITextFieldViewModeAlways)
+		width += _UIKitHasMacIdiom() ? 2 : 3;
 	rect.origin.x += width;
 	rect.size.width = MAX(0, rect.size.width - width);
 	return rect;
@@ -341,7 +347,7 @@ __attribute__((visibility("hidden")))
 
 - (CGFloat)_height
 {
-	return 54 + ([_prompt isHidden] || _prompt == nil ? 0 : 20) + ([self _hasScopeBar] ? 36 : 0);
+	return 44 + ([_prompt isHidden] || _prompt == nil ? 0 : 20) + ([self _hasScopeBar] ? 36 : 0);
 }
 
 - (CGSize)intrinsicContentSize { return CGSizeMake(UIViewNoIntrinsicMetric, [self _height]); }
@@ -353,19 +359,20 @@ __attribute__((visibility("hidden")))
 	CGSize size = [self bounds].size;
 	CGFloat top = _prompt == nil || [_prompt isHidden] ? 0 : 20;
 	[_prompt setFrame:CGRectMake(8, 2, size.width - 16, 18)];
-	CGFloat right = size.width - 8;
+	CGFloat margin = _UIKitHasMacIdiom() ? 0 : 8;
+	CGFloat right = size.width - margin;
 	if (_showsCancelButton) {
 		right -= 68;
-		[_cancel setFrame:CGRectMake(right + 4, top + 10, 68, 34)];
+		[_cancel setFrame:CGRectMake(right + 4, top, 68, 36)];
 	}
 	for (UIButton *button in @[ _results ?: (id)[NSNull null], _bookmark ?: (id)[NSNull null] ]) {
 		if (![button isKindOfClass:[UIButton class]] || [button isHidden])
 			continue;
 		right -= 34;
-		[button setFrame:CGRectMake(right + 2, top + 10, 32, 34)];
+		[button setFrame:CGRectMake(right + 2, top, 32, 36)];
 	}
-	[_field setFrame:CGRectMake(8, top + 10, MAX(0, right - 8), 34)];
-	[_scope setFrame:CGRectMake(8, top + 54, size.width - 16, 30)];
+	[_field setFrame:CGRectMake(margin, top, MAX(0, right - margin), 36)];
+	[_scope setFrame:CGRectMake(8, top + 44, size.width - 16, 30)];
 }
 
 - (void)drawRect:(CGRect)rect
@@ -599,6 +606,8 @@ __attribute__((visibility("hidden")))
 }
 
 #pragma mark - UITextInputTraits, those of the search field
+
+- (id)textInputTraits { return [_field valueForKey:@"textInputTraits"]; }
 
 - (UITextAutocapitalizationType)autocapitalizationType { return [_field autocapitalizationType]; }
 - (void)setAutocapitalizationType:(UITextAutocapitalizationType)value { [_field setAutocapitalizationType:value]; }

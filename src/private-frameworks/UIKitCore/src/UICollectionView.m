@@ -77,6 +77,8 @@ static UICollectionView *collectionOf(UIView *view)
 	BOOL _inside;                 /* a Command or Shift click, not highlighted */
 }
 
+- (BOOL)_mayBeLaidOutAlone { return YES; }
+
 - (void)_cellInit
 {
 	_contentView = [[UIView alloc] initWithFrame:[self bounds]];
