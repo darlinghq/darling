@@ -145,6 +145,7 @@ static const CGFloat refreshHeight = 44;
 - (BOOL)isTracking { return _dragging; }
 /* QUIRK: still dragging while a flick decelerates.  Not documented.  Evidence:
  * black-box observation on macOS 26.7.3 (tier 2).
+ * GUESS: on iOS the same; not measured.
  * Test: tests/src/uikit_input_scroll_physics.m */
 - (BOOL)isDragging { return _dragging || (_decelerating && _flicked); }
 - (BOOL)isDecelerating { return _decelerating; }

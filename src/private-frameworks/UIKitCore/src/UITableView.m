@@ -67,7 +67,7 @@ static UITableView *tableOf(UIView *view)
 
 /* QUIRK: the font sizes of the two labels in each cell style (Default, Value1, Value2, Subtitle), first for the Pad
  * idiom, then for the Mac idiom. Not documented. Evidence: black-box observation in Mac Catalyst processes on macOS
- * 26.7.3 (tier 2). Test: tests/src/uikit_mac_idiom.m */
+ * 26.7.3 (tier 2). GUESS: on iOS as for the Pad idiom. Test: tests/src/uikit_mac_idiom.m */
 static UIFont *labelFontOfCell(UITableViewCellStyle style, BOOL detail)
 {
 	static const CGFloat sizes[2][4][2] = { { { 17, 17 }, { 17, 17 }, { 13, 13 }, { 17, 15 } },
