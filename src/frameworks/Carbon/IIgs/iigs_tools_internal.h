@@ -124,6 +124,10 @@ void iigs_misc_blanks_on(struct iigs_tools *tools);
  * becomes the parameter_block of the result. */
 void iigs_misc_failure(struct iigs_dispatch *dispatch, const struct iigs_memory *memory, uint16_t error, uint32_t text);
 void iigs_misc_reset(struct iigs_tools *tools, struct iigs_memory *memory);
+/* For EMStartUp: the limits of the mouse and of absolute devices, and the heartbeat, which runs while the Event Manager is active */
+void iigs_misc_start_events(struct iigs_tools *tools, struct iigs_memory *memory, const uint16_t limits[4]);
+/* A place of the mouse inside its limits, of which there is a least and a greatest one */
+uint16_t iigs_mouse_between(uint16_t place, const uint16_t *limits);
 
 /* Make sure that the tools have a user ID of their own, tools->owner. */
 bool iigs_tools_own_id(struct iigs_tools *tools, struct iigs_mm *mm);

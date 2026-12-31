@@ -437,6 +437,41 @@ static uint16_t extent_of(int widest, int kern, unsigned width)
 	return (uint16_t)(-kern > extent ? -kern : extent);
 }
 
+/* A handle with the 'FOND' of the system font (Inside Macintosh: Text, "The Font Family Resource"): its one font has 12 points, the size
+ * that the managers ask for.
+ */
+static Handle system_family(void)
+{
+	enum { POINTS = 12, FIRST = 2, WIDEST = 6, ASCENT = 18, DESCENT = 20, METRICS = 8, FONTS = 52, FAMILY_SIZE = 60 };
+	Handle family = NewHandleClear(FAMILY_SIZE);
+	if (!family)
+		return NULL;
+	uint8_t *bytes = (uint8_t *)*family;
+	/* ascent, descent, leading and the greatest width, in 4096ths of the size */
+	const uint8_t from[] = {ASCENT, DESCENT, 0, WIDEST};
+	bytes[0] = 0x40; /* the font has no widths of its own in the family */
+	memcpy(bytes + 4, iigs_system_nfnt + FIRST, 4);
+	for (unsigned i = 0; i < 4; ++i) {
+		unsigned value = from[i] ? be16(iigs_system_nfnt + from[i]) * 4096u / POINTS : 0;
+		bytes[METRICS + 2 * i] = (uint8_t)(value >> 8);
+		bytes[METRICS + 2 * i + 1] = (uint8_t)value;
+	}
+	bytes[FONTS + 3] = POINTS;
+	bytes[FONTS + 7] = POINTS; /* the ID of the 'NFNT' */
+	return family;
+}
+
+bool iigs_system_font_install(void)
+{
+	Handle font, family = system_family();
+	if (!family || PtrToHand(iigs_system_nfnt, &font, sizeof(iigs_system_nfnt)) != noErr || new_resource_file() == -1)
+		return false;
+	AddResource(font, 'NFNT', 12, "\p");
+	if (ResError() == noErr)
+		AddResource(family, 'FOND', 0, "\p");
+	return ResError() == noErr;
+}
+
 /* The system font in guest memory. Apple's font is not available, so the widths differ. Its descent is less than 2 (Toolbox Reference 1,
  * chapter 13, underlined menu items). GUESS: 7 lines above the base line and 1 below, so that it is as high as its size says.
  */

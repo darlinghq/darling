@@ -36,6 +36,7 @@ enum iigs_dispatch_stop {
 	IIGS_DISPATCH_MIDI_OUTPUT,    /* the program waits until its MIDI data are sent; let time pass, then run the processor again */
 	IIGS_DISPATCH_SPEECH,         /* the program waits until a text is spoken; go on as for MIDI_OUTPUT */
 	IIGS_DISPATCH_FIRMWARE,       /* the program gives the machine back: to the Monitor or to BASIC, or for a restart */
+	IIGS_DISPATCH_RETURNED,       /* only inside iigs_guest_run: the routine is done */
 };
 
 /* The last call. After IIGS_STOP_TRAP, stop says why the processor cannot go on. */
@@ -136,6 +137,8 @@ struct iigs_dispatch {
 	struct iigs_firmware_state firmware;
 	struct iigs_guest_frame guest[IIGS_GUEST_DEPTH];
 	size_t guest_depth;
+	unsigned runs;    /* of iigs_guest_run that are not over */
+	size_t run_depth; /* what guest_depth was when the last of them began */
 };
 
 /* Add a tool set of the system. The handlers and the context stay the caller's. False if the set is there already or incomplete. */
