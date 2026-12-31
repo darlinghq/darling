@@ -636,6 +636,7 @@ static const struct { const char *key; PropKind kind; } supportedProps[] = {
 	{ "TransferFunction", PK_STRING },
 	{ "YCbCrMatrix", PK_STRING },
 	{ "PixelAspectRatio", PK_DICT },
+	{ "PixelTransferProperties", PK_DICT },
 	{ "MasteringDisplayColorVolume", PK_DATA },
 	{ "ContentLightLevelInfo", PK_DATA },
 	{ "AllowTemporalCompression", PK_BOOL },
