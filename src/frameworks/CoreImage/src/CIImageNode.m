@@ -558,6 +558,50 @@ static void convolve(const CIPixel *in, CIPixel *out, long length, long step, co
 }
 @end
 
+@interface CICombineNode : CIImageNode {
+@public
+    CIImageNode *_inputs[3];
+    void (*_function)(CIPixel *first, const CIPixel *second, const CIPixel *third, long count);
+}
+@end
+
+@implementation CICombineNode
+- (void) getPixels: (CIPixel *) dst count: (long) count x: (double) x y: (double) y dx: (double) dx dy: (double) dy {
+    // Not on the stack: a chain of images can be long.
+    CIPixel *other = calloc(2 * count, sizeof(CIPixel));
+    memset(dst, 0, count * sizeof(CIPixel));
+    if (other == NULL) {
+        return;
+    }
+    [_inputs[0] getPixels: dst count: count x: x y: y dx: dx dy: dy];
+    [_inputs[1] getPixels: other count: count x: x y: y dx: dx dy: dy];
+    [_inputs[2] getPixels: other + count count: count x: x y: y dx: dx dy: dy];
+    _function(dst, other, other + count, count);
+    free(other);
+}
+- (CIPixel) pixelAtX: (double) x y: (double) y {
+    CIPixel pixel;
+    [self getPixels: &pixel count: 1 x: x y: y dx: 1 dy: 0];
+    return pixel;
+}
+- (CIImageNode *) nodeForArea: (CGRect) area {
+    CIImageNode *inputs[3];
+    BOOL changed = NO;
+    for (int i = 0; i < 3; i++) {
+        inputs[i] = [_inputs[i] nodeForArea: area];
+        changed |= inputs[i] != _inputs[i];
+    }
+    return changed ? [CIImageNode nodeByCombining: inputs[0] with: inputs[1] and: inputs[2] function: _function
+        extent: _extent] : self;
+}
+- (void) dealloc {
+    for (int i = 0; i < 3; i++) {
+        [_inputs[i] release];
+    }
+    [super dealloc];
+}
+@end
+
 #pragma mark Colours
 
 @interface CIPixelMapNode : CIImageNode {
@@ -774,6 +818,26 @@ static CGRect circleExtent(CGPoint center, double radius)
         node->_extent = CGRectUnion(_extent, background->_extent);
     }
     return node;
+}
+
++ (CIImageNode *) nodeByCombining: (CIImageNode *) first with: (CIImageNode *) second and: (CIImageNode *) third
+                         function: (void (*)(CIPixel *first, const CIPixel *second, const CIPixel *third, long count)) function
+                           extent: (CGRect) extent {
+    CICombineNode *node = [[[CICombineNode alloc] init] autorelease];
+    node->_inputs[0] = [first retain];
+    node->_inputs[1] = [second retain];
+    node->_inputs[2] = [third retain];
+    node->_function = function;
+    node->_extent = extent;
+    return node;
+}
+
+- (BOOL) isColor: (CIPixel *) color {
+    if (![self isKindOfClass: [CIColorNode class]]) {
+        return NO;
+    }
+    *color = ((CIColorNode *) self)->_pixel;
+    return YES;
 }
 
 /* The radius is the standard deviation. The documentation does not say how far the blur goes: macOS 26.7.3 has
