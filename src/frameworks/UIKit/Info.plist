@@ -14,7 +14,9 @@
 	<string>FMWK</string>
 	<key>CFBundleShortVersionString</key>
 	<string>1.0</string>
+	<!-- Programs compare it to tell UIKit releases apart. 9126 is UIKit of macOS 26 (the 26.5 SDK's UIKit.tbd has
+	     9126.5.5, macOS 26.7.3 has 9126.6.8). GUESS: 9126.4 for the 26.4 that Darling reports. -->
 	<key>CFBundleVersion</key>
-	<string>1</string>
+	<string>9126.4</string>
 </dict>
 </plist>
