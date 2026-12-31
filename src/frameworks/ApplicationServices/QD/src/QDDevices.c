@@ -801,11 +801,19 @@ Boolean _QDDeviceHoldAnimatedEntry(GDHandle gd, long index, Boolean hold)
 	return true;
 }
 
-Boolean _QDTableEntryHeld(CTabHandle table, long index)
+const unsigned char *_QDMainTableMarks(CTabHandle table)
 {
-	GDHandle main = GetMainDevice();
-	return main && *main && (*main)->gdPMap && *(*main)->gdPMap && (*(*main)->gdPMap)->pmTable == table
-		&& _QDDeviceEntryMarked(main, index, kQDEntryReserved | kQDEntryAnimated);
+	// The color searches ask this for every color they have not met. It must not go through GetMainDevice, which also asks
+	// Quartz for the geometry of every display, and the marks do not depend on that.
+	pthread_mutex_lock(&gLock);
+	if (!gScreens)
+		buildScreens();
+	GDHandle main = gMainDeviceSet ? gMainDeviceOverride : (gScreens ? handleOf(gScreens) : NULL);
+	pthread_mutex_unlock(&gLock);
+	if (!main || !*main || !(*main)->gdPMap || !*(*main)->gdPMap || (*(*main)->gdPMap)->pmTable != table)
+		return NULL;
+	struct QDDevice *d = ownRecordOf(main);
+	return d ? d->entryFlags : NULL;
 }
 
 void ProtectEntry(short index, Boolean protect)

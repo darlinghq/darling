@@ -284,4 +284,8 @@ NS_ASSUME_NONNULL_END
 /* Whether the application is made for the Mac idiom (UIDeviceFamily 6). */
 extern BOOL _UIKitHasMacIdiom(void) __attribute__((visibility("hidden")));
 
+/* Whether the process is an iOS program (device or Simulator) and not a Mac Catalyst one.  Where the two platforms differ, the
+ * iOS behaviour goes behind this and the Catalyst one, which can be measured on a Mac, is the other branch. */
+extern BOOL _UIKitIsIOS(void) __attribute__((visibility("hidden")));
+
 #endif /* UIKITCORE_UIKITPRIVATE_H */
