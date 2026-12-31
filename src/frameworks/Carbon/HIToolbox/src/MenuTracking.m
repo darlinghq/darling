@@ -682,6 +682,90 @@ static CFStringRef copyKeyEquivalentText(const struct HIMenuItemInfo* info)
 	return text;
 }
 
+// The icon of an item, between the mark and the text (Inside Macintosh: Macintosh Toolbox Essentials, Menu Manager, "Icons in Menu
+// Items"): the resource whose ID is the icon number plus 256, an 'ICON' of 32 by 32 pixels, the same reduced to 16 by 16, or an 'SICN'
+// of 16 by 16; or the handle of SetMenuItemIconHandle.
+struct ItemIcon
+{
+	int side;               // as it is drawn, in points; 0 for an item without an icon
+	int bits;               // the side of the picture
+	Handle picture;         // 1 bit per pixel; NULL when it is missing, which leaves the room empty
+};
+
+enum { kIconGap = 4 };
+
+static struct ItemIcon itemIcon(const struct HIMenuItemInfo* info)
+{
+	struct ItemIcon icon = { 0, 0, NULL };
+
+	if (info->iconType != kMenuNoIcon)
+	{
+		// GUESS: the other types (color icons, suites, IconRefs, images) are not drawn and get no room
+		if (info->iconType == kMenuIconType)
+			icon = (struct ItemIcon) { 32, 32, info->icon };
+		else if (info->iconType == kMenuShrinkIconType)
+			icon = (struct ItemIcon) { 16, 32, info->icon };
+		else if (info->iconType == kMenuSmallIconType)
+			icon = (struct ItemIcon) { 16, 16, info->icon };
+	}
+	else if (info->formCode == 0x1E)
+		icon = (struct ItemIcon) { 16, 16, GetResource('SICN', (SInt16) (info->iconID + 256)) };
+	else if (info->formCode == 0x1D)
+		icon = (struct ItemIcon) { 16, 32, GetResource('ICON', (SInt16) (info->iconID + 256)) };
+	else if (info->iconID != 0 && info->formCode != 0x1C)
+		icon = (struct ItemIcon) { 32, 32, GetResource('ICON', (SInt16) (info->iconID + 256)) };
+	if (icon.picture && (!*icon.picture || GetHandleSize(icon.picture) < icon.bits * icon.bits / 8))
+		icon.picture = NULL;
+	return icon;
+}
+
+static CGFloat itemIconAdvance(const struct HIMenuItemInfo* info)
+{
+	int side = itemIcon(info).side;
+
+	return side ? side + kIconGap : 0;
+}
+
+// QUIRK: an item with an icon of 32 points is 36 points high, one with an icon of 16 points 21, also when the resource is missing, and
+// the menu is wider by the icon and 4 points. The heights and the gap are not documented. Evidence: black-box observation on macOS 10.14.4
+// (i386, tier 2) with CalcMenuSize. Test: carbon_menu_item_icons. GUESS: on the classic screen an item with an icon of 16 pixels
+// keeps the 16 pixels of an item.
+static CGFloat itemHeightWithIcon(const struct HIMenuItemInfo* info)
+{
+	int side = itemIcon(info).side;
+	CGFloat height = side == 32 ? 36 : side == 16 ? (_HIClassicScreenOn() ? 16 : 21) : 0;
+
+	return MAX(height, itemHeight());
+}
+
+// Draws the set pixels of the icon in the fill color of the context, with its left edge at x. A reduced icon has a pixel where one of the
+// four pixels it stands for is set (GUESS).
+static void drawItemIcon(CGContextRef ctx, struct ItemIcon icon, CGFloat x, CGFloat midY)
+{
+	if (!icon.picture)
+		return;
+
+	const UInt8* bits = (const UInt8*) *icon.picture;
+	int rowBytes = icon.bits / 8, step = icon.bits / icon.side;
+	CGFloat top = floor(midY) - icon.side / 2;
+
+	for (int row = 0; row < icon.side; row++)
+		for (int column = 0; column < icon.side; column++)
+		{
+			bool set = false;
+
+			for (int i = 0; i < step * step; i++)
+			{
+				int px = column * step + i % step, py = row * step + i / step;
+
+				if (bits[py * rowBytes + px / 8] >> (7 - px % 8) & 1)
+					set = true;
+			}
+			if (set)
+				CGContextFillRect(ctx, CGRectMake(x + column, top + row, 1, 1));
+		}
+}
+
 static void computeLayout(MenuRef menu, struct MenuLayout* layout)
 {
 	ItemCount count = _HIMenuItemCount(menu);
@@ -709,8 +793,8 @@ static void computeLayout(MenuRef menu, struct MenuLayout* layout)
 			item->height = separatorHeight;
 		else
 		{
-			item->height = itemHeight();
-			CGFloat w = textWidth(info.title) + info.indent * 12;
+			item->height = itemHeightWithIcon(&info);
+			CGFloat w = textWidth(info.title) + info.indent * 12 + itemIconAdvance(&info);
 
 			if (info.submenu)
 				anySubmenu = true;
@@ -871,7 +955,9 @@ static void drawClassicMenu(struct MenuWindow* win, MenuRef menu, const struct M
 			drawInkText(ctx, text, 4, mid, markInk, 1, false);
 			CFRelease(text);
 		}
-		drawInkText(ctx, info.title, 14 + info.indent * 12, mid, textInk, 1, false);
+		CGContextSetRGBFillColor(ctx, textInk.red, textInk.green, textInk.blue, 1);
+		drawItemIcon(ctx, itemIcon(&info), 14 + info.indent * 12, mid);
+		drawInkText(ctx, info.title, 14 + info.indent * 12 + itemIconAdvance(&info), mid, textInk, 1, false);
 
 		CFStringRef key = copyKeyEquivalentText(&info);
 
@@ -952,7 +1038,9 @@ static void drawMenu(struct MenuWindow* win, MenuRef menu, const struct MenuLayo
 			drawText(ctx, text, 6, mid, gray, alpha, false);
 			CFRelease(text);
 		}
-		drawText(ctx, info.title, kMarkColumn + info.indent * 12, mid, gray, alpha, false);
+		CGContextSetGrayFillColor(ctx, gray, alpha);
+		drawItemIcon(ctx, itemIcon(&info), kMarkColumn + info.indent * 12, mid);
+		drawText(ctx, info.title, kMarkColumn + info.indent * 12 + itemIconAdvance(&info), mid, gray, alpha, false);
 		CFStringRef key = copyKeyEquivalentText(&info);
 
 		if (key)
