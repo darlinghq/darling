@@ -20,6 +20,7 @@
 #import <CoreImage/CIColorInvert.h>
 #import <CoreImage/CIImage.h>
 #import <darling-stub-forwarding.h>
+#import "CIFilterSupport.h"
 #import "CIImageNode.h"
 
 // Linear components, as observed on macOS 26.7.3; the coverage stays. Test: coreimage_color_invert
@@ -50,6 +51,16 @@ static void invert(CIPixel *pixels, long count, const void *context)
         return inputImage;
     }
     return [[[CIImage alloc] _initWithNode: [input nodeByMappingPixels: invert context: nil]] autorelease];
+}
+
+- (CIImage *) inputImage {
+    return (CIImage *) inputImage;
+}
+
+- (void) setInputImage: (CIImage *) value {
+    id new = [(id) value retain];
+    [(id) inputImage release];
+    inputImage = new;
 }
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {

@@ -64,6 +64,15 @@ typedef struct {
    pixels clear: the extent stays the same. */
 - (CIImageNode *) nodeByMappingPixels: (void (*)(CIPixel *pixels, long count, const void *context)) function
                               context: (NSData *) context;
+/* Each pixel made from the pixels of the three images at its place by the function, which gets a line of each
+   and leaves the result in the first. A nil image is clear. The extent is the given one. */
++ (CIImageNode *) nodeByCombining: (CIImageNode *) first with: (CIImageNode *) second and: (CIImageNode *) third
+                         function: (void (*)(CIPixel *first, const CIPixel *second, const CIPixel *third, long count)) function
+                           extent: (CGRect) extent;
+/* Whether the node is one colour everywhere, which is then in *color. */
+- (BOOL) isColor: (CIPixel *) color;
+/* The pixels of the rect, which is finite, with those of its edges going on outwards over all of the plane. */
+- (CIImageNode *) nodeByClampingToRect: (CGRect) rect;
 /* This node itself if the radius is too small to blur. */
 - (CIImageNode *) nodeByBlurringWithRadius: (double) radius;
 @end

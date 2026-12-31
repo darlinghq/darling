@@ -157,6 +157,10 @@ static id value(NSString *text)
     return [NSNumber numberWithDouble: [text doubleValue]];
 }
 
+#ifndef kKnownFilters
+#define kKnownFilters @""
+#endif
+
 static NSString *rectText(CGRect r)
 {
     if (CGRectIsInfinite(r)) {
@@ -254,12 +258,124 @@ static NSString *text(id object)
     return type == CGColorSpaceGetTypeID() ? @"colorspace" : NSStringFromClass([object class]);
 }
 
+/* The filters that are tested, to pick their names out of the lists of macOS, which are far longer. */
+static NSString *picked(NSArray *names)
+{
+    NSArray *known = [kKnownFilters componentsSeparatedByString: @" "];
+    NSMutableArray *some = [NSMutableArray array];
+    for (NSString *name in names) {
+        if ([known containsObject: [name substringFromIndex: 2]]) {
+            [some addObject: [name substringFromIndex: 2]];
+        }
+    }
+    return [some componentsJoinedByString: @","];
+}
+
+/* "method <name> key=value..." applies a method of CIImage to the image and gives the result as a filter's;
+   "categories <name>,..." the filters that are in all of them. */
+static NSString *method(NSArray *words, BOOL linear)
+{
+    NSString *name = [words objectAtIndex: 1];
+    NSMutableDictionary *values = [NSMutableDictionary dictionary];
+    NSMutableDictionary *parameters = [NSMutableDictionary dictionary];
+    NSString *points = @"0,0/3,4/6,1/5,7";
+    for (NSUInteger i = 2; i < [words count]; i++) {
+        NSString *word = [words objectAtIndex: i];
+        NSRange equals = [word rangeOfString: @"="];
+        if (equals.location == NSNotFound) {
+            continue;
+        }
+        NSString *key = [word substringToIndex: equals.location];
+        NSString *rest = [word substringFromIndex: equals.location + 1];
+        if ([key isEqual: @"at"]) {
+            points = rest;
+        } else if ([key hasPrefix: @"input"]) {
+            id v = value(rest);
+            if (v != nil) {
+                [parameters setObject: v forKey: key];
+            }
+        } else {
+            id v = [key isEqual: @"Filter"] ? rest : value(rest);
+            if (v != nil) {
+                [values setObject: v forKey: key];
+            }
+        }
+    }
+    CIImage *image = [values objectForKey: @"Image"], *output = nil;
+    CGRect rect = [[values objectForKey: @"Rect"] CGRectValue];
+    NSString *filter = [values objectForKey: @"Filter"];
+    if ([name isEqual: @"apply"]) {
+        output = [image imageByApplyingFilter: filter];
+    } else if ([name isEqual: @"applyParameters"]) {
+        output = [image imageByApplyingFilter: filter withInputParameters: parameters];
+    } else if ([name isEqual: @"blur"]) {
+        output = [image imageByApplyingGaussianBlurWithSigma: [[values objectForKey: @"Sigma"] doubleValue]];
+    } else if ([name isEqual: @"clamp"]) {
+        output = [image imageByClampingToExtent];
+    } else if ([name isEqual: @"premultiply"]) {
+        output = [image imageByPremultiplyingAlpha];
+    } else if ([name isEqual: @"unpremultiply"]) {
+        output = [image imageByUnpremultiplyingAlpha];
+    } else if ([name isEqual: @"alphaOne"]) {
+        output = [image imageBySettingAlphaOneInExtent: rect];
+    }
+    if (output == nil) {
+        return @"nil";
+    }
+    NSMutableString *result = [NSMutableString stringWithString: rectText([output extent])];
+    for (NSString *point in [points componentsSeparatedByString: @"/"]) {
+        NSArray *a = numbers(point);
+        [result appendFormat: @" | %@", pixelText(output, CGPointMake(at(a, 0), at(a, 1)), linear)];
+    }
+    return result;
+}
+
+/* "builtin <class method> property=value..." gives the class of the filter of CIFilterBuiltins, and each property
+   after it was set, read back as the input parameter. */
+static NSString *builtin(NSArray *words)
+{
+    CIFilter *filter = [[CIFilter class] performSelector: NSSelectorFromString([words objectAtIndex: 1])];
+    if (filter == nil) {
+        return @"no filter";
+    }
+    NSMutableString *result = [NSMutableString stringWithString: NSStringFromClass([filter class])];
+    for (NSUInteger i = 2; i < [words count]; i++) {
+        NSArray *pair = [[words objectAtIndex: i] componentsSeparatedByString: @"="];
+        NSString *property = [pair objectAtIndex: 0];
+        [filter setValue: value([pair objectAtIndex: 1]) forKey: property];
+        NSString *key = [@"input" stringByAppendingString: [[property substringToIndex: 1] uppercaseString]];
+        key = [key stringByAppendingString: [property substringFromIndex: 1]];
+        if ([property isEqual: @"inputImage"]) {
+            key = property;
+        }
+        [result appendFormat: @" %@", text([filter valueForKey: key])];
+    }
+    return result;
+}
+
 /* One line: a filter name, then key=value words; "at=x,y/x,y" names the pixels to look at. The result is the
    extent and the pixels. "attributes Name" gives the input keys and the attributes. */
 static NSString *run(const char *line, BOOL linear)
 {
     NSArray *words = [[NSString stringWithUTF8String: line] componentsSeparatedByString: @" "];
     NSString *name = [words objectAtIndex: 0];
+    if ([name isEqual: @"builtin"]) {
+        return builtin(words);
+    }
+    if ([name isEqual: @"method"]) {
+        return method(words, linear);
+    }
+    if ([name isEqual: @"category"]) {
+        return picked([CIFilter filterNamesInCategory:
+            [words count] > 1 ? [@"CICategory" stringByAppendingString: [words objectAtIndex: 1]] : nil]);
+    }
+    if ([name isEqual: @"categories"]) {
+        NSMutableArray *categories = [NSMutableArray array];
+        for (NSString *one in [words count] > 1 ? [[words objectAtIndex: 1] componentsSeparatedByString: @","] : nil) {
+            [categories addObject: [@"CICategory" stringByAppendingString: one]];
+        }
+        return picked([CIFilter filterNamesInCategories: categories]);
+    }
     if ([name isEqual: @"attributes"]) {
         CIFilter *filter = [CIFilter filterWithName: [words objectAtIndex: 1]];
         if (filter == nil) {

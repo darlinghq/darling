@@ -147,3 +147,77 @@ CIImage *CIFilterColorCube(CIImage *image, NSNumber *dimension, NSData *data, CG
     [parameters appendData: data];
     return CIFilterMap(image, lookUp, [parameters bytes], [parameters length]);
 }
+
+static CGRect extentOf(CIImageNode *node)
+{
+    return node != nil ? node->_extent : CGRectNull;
+}
+
+static CIImage *combined(CIImageNode *first, CIImageNode *second, CIImageNode *third, CICombineFunction function, CGRect extent)
+{
+    if (CGRectIsNull(extent) || CGRectIsEmpty(extent)) {
+        return [CIImage emptyImage];
+    }
+    return [[[CIImage alloc] _initWithNode: [CIImageNode nodeByCombining: first with: second and: third
+        function: function extent: extent]] autorelease];
+}
+
+// QUIRK: without one of the two images a compositing operation has no output, while a blend mode gives the other one.
+// Not documented. Evidence: black-box observation on macOS 26.7.3 (tier 2). Test: coreimage_compositing_filters
+CIImage *CIFilterComposite(CIImage *image, CIImage *background, CICombineFunction function, CIExtentRule rule)
+{
+    if (image == nil || background == nil) {
+        return nil;
+    }
+    CIImageNode *top = [image _node], *bottom = [background _node];
+    CGRect extent;
+    switch (rule) {
+        case kCIExtentUnion:
+            extent = CGRectUnion(extentOf(top), extentOf(bottom));
+            break;
+        case kCIExtentIntersection:
+            extent = CGRectIntersection(extentOf(top), extentOf(bottom));
+            break;
+        case kCIExtentImage:
+            extent = extentOf(top);
+            break;
+        default:
+            extent = extentOf(bottom);
+            break;
+    }
+    return combined(top, bottom, nil, function, extent);
+}
+
+CIImage *CIFilterBlend(CIImage *image, CIImage *background, CICombineFunction function)
+{
+    if (image == nil || background == nil) {
+        return image != nil ? image : background;
+    }
+    CIImageNode *top = [image _node], *bottom = [background _node];
+    return combined(top, bottom, nil, function, CGRectUnion(extentOf(top), extentOf(bottom)));
+}
+
+// QUIRK: a mask of one colour that selects only one of the two images gives that image's extent, and nil if that image
+// is missing. Not documented. Evidence: black-box observation on macOS 26.7.3 (tier 2).
+// Test: coreimage_compositing_filters
+CIImage *CIFilterMasked(CIImage *image, CIImage *background, CIImage *mask, CICombineFunction function,
+    float (*value)(CIPixel pixel))
+{
+    CIImageNode *top = [image _node], *bottom = [background _node], *selector = [mask _node];
+    CIPixel color = {0, 0, 0, 0};
+    CGRect extent;
+    CIImage *chosen = nil;
+    if (selector == nil || [selector isColor: &color]) {
+        float one = value(color);
+        chosen = one >= 1 ? image : one <= 0 ? background : nil;
+        extent = one >= 1 ? extentOf(top) : one <= 0 ? extentOf(bottom) : CGRectUnion(extentOf(top), extentOf(bottom));
+    } else {
+        CGRect shown = CGRectIntersection(extentOf(top), extentOf(selector));
+        extent = CGRectUnion(CGRectIsEmpty(shown) ? CGRectNull : shown, extentOf(bottom));
+    }
+    if (CGRectIsNull(extent)) {
+        // An empty image where the side the mask selects was given, and nothing where it was not.
+        return chosen != nil ? [CIImage emptyImage] : nil;
+    }
+    return top == nil && bottom == nil ? nil : combined(top, bottom, selector, function, extent);
+}

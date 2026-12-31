@@ -67,3 +67,105 @@ CGAffineTransform CIFilterAffine(NSAffineTransform *transform);
 /* The image with its straight colours looked up in the cube, in the given colour space (nil and linear spaces
    leave them linear). Nil if the data does not have dimension^3 RGBA float entries. */
 CIImage *CIFilterColorCube(CIImage *image, NSNumber *dimension, NSData *data, CGColorSpaceRef space);
+
+typedef void (*CICombineFunction)(CIPixel *first, const CIPixel *second, const CIPixel *third, long count);
+
+/* The rules for the extent of a compositing operation. */
+typedef enum {
+    kCIExtentUnion,
+    kCIExtentIntersection,
+    kCIExtentImage,
+    kCIExtentBackground,
+} CIExtentRule;
+
+/* The image composited with the background; nil if one of them is missing. */
+CIImage *CIFilterComposite(CIImage *image, CIImage *background, CICombineFunction function, CIExtentRule rule);
+/* The same for a blend mode: with one of them missing the other is the result. */
+CIImage *CIFilterBlend(CIImage *image, CIImage *background, CICombineFunction function);
+/* The image over the background where the mask says so; the function gets image, background and mask. */
+CIImage *CIFilterMasked(CIImage *image, CIImage *background, CIImage *mask, CICombineFunction function,
+    float (*value)(CIPixel pixel));
+
+#pragma mark Blend modes
+
+/* The result of the W3C Compositing and Blending specification for a mode that works on the straight colours, here
+   the linear ones, as on macOS 26.7.3. */
+static inline CIPixel CIFilterBlended(CIPixel s, CIPixel b, CIPixel mixed)
+{
+    float both = s.a * b.a;
+    CIPixel result = {
+        (1 - b.a) * s.r + (1 - s.a) * b.r + both * mixed.r,
+        (1 - b.a) * s.g + (1 - s.a) * b.g + both * mixed.g,
+        (1 - b.a) * s.b + (1 - s.a) * b.b + both * mixed.b,
+        s.a + b.a * (1 - s.a),
+    };
+    return result;
+}
+
+static inline void CIFilterBlendSeparable(CIPixel *top, const CIPixel *bottom, long count, float (*mode)(float cb, float cs))
+{
+    for (long i = 0; i < count; i++) {
+        CIPixel s = CIStraight(top[i]), b = CIStraight(bottom[i]);
+        CIPixel mixed = {mode(b.r, s.r), mode(b.g, s.g), mode(b.b, s.b), 1};
+        top[i] = CIFilterBlended(top[i], bottom[i], mixed);
+    }
+}
+
+static inline void CIFilterBlendWhole(CIPixel *top, const CIPixel *bottom, long count, CIPixel (*mode)(CIPixel cb, CIPixel cs))
+{
+    for (long i = 0; i < count; i++) {
+        CIPixel mixed = mode(CIStraight(bottom[i]), CIStraight(top[i]));
+        top[i] = CIFilterBlended(top[i], bottom[i], mixed);
+    }
+}
+
+// Lum, ClipColor, SetLum, Sat and SetSat of the specification.
+static inline float CIFilterLuminosity(CIPixel c)
+{
+    return 0.3f * c.r + 0.59f * c.g + 0.11f * c.b;
+}
+
+static inline CIPixel CIFilterSetLuminosity(CIPixel c, float luminosity)
+{
+    float change = luminosity - CIFilterLuminosity(c);
+    c.r += change;
+    c.g += change;
+    c.b += change;
+    float l = CIFilterLuminosity(c), low = fminf(c.r, fminf(c.g, c.b)), high = fmaxf(c.r, fmaxf(c.g, c.b));
+    float *component[3] = {&c.r, &c.g, &c.b};
+    for (int k = 0; k < 3; k++) {
+        if (low < 0 && l - low != 0) {
+            *component[k] = l + (*component[k] - l) * l / (l - low);
+        }
+        if (high > 1 && high - l != 0) {
+            *component[k] = l + (*component[k] - l) * (1 - l) / (high - l);
+        }
+    }
+    return c;
+}
+
+static inline float CIFilterSaturation(CIPixel c)
+{
+    return fmaxf(c.r, fmaxf(c.g, c.b)) - fminf(c.r, fminf(c.g, c.b));
+}
+
+static inline CIPixel CIFilterSetSaturation(CIPixel c, float saturation)
+{
+    float low = fminf(c.r, fminf(c.g, c.b)), range = CIFilterSaturation(c);
+    float scale = range > 0 ? saturation / range : 0;
+    c.r = (c.r - low) * scale;
+    c.g = (c.g - low) * scale;
+    c.b = (c.b - low) * scale;
+    return c;
+}
+
+static inline void CIFilterMix(CIPixel *top, const CIPixel *bottom, const CIPixel *mask, long count, float (*value)(CIPixel pixel))
+{
+    for (long i = 0; i < count; i++) {
+        float t = value(mask[i]);
+        top[i].r = bottom[i].r + (top[i].r - bottom[i].r) * t;
+        top[i].g = bottom[i].g + (top[i].g - bottom[i].g) * t;
+        top[i].b = bottom[i].b + (top[i].b - bottom[i].b) * t;
+        top[i].a = bottom[i].a + (top[i].a - bottom[i].a) * t;
+    }
+}
