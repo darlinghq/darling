@@ -1,8 +1,8 @@
 /*
  * Copyright (C) 2026 Lubos Dolezel
  *
- * A press outside of a popover closes it.  On a Mac the press also reaches what is under it (observed by hand with a Mac
- * Catalyst program on macOS); views in passthroughViews get their presses while the popover stays (documented).
+ * A press outside of a popover closes it and does not reach what is under it (observed by hand with a Mac Catalyst program
+ * on macOS); views in passthroughViews get their presses while the popover stays (documented).
  */
 #import <UIKit/UIKit.h>
 #import <objc/message.h>
@@ -79,21 +79,21 @@ static void click(UIView *view)
 	CHECK("a popover is shown", root.presentedViewController != nil);
 	click(button);
 	CHECK("a click outside closes it", root.presentedViewController == nil);
-	CHECK("and reaches the button", presses == 2);
+	CHECK("and does not reach the button", presses == 1);
 	click(button);
-	CHECK("the next click does as well", presses == 3);
+	CHECK("the next click does", presses == 2);
 
 	[self showFrom:source passing:@[button]];
 	click(button);
-	CHECK("a view let through gets its click", presses == 4);
+	CHECK("a view let through gets its click", presses == 3);
 	CHECK("and the popover stays", root.presentedViewController != nil);
 	click(root.view);
-	CHECK("a click elsewhere closes it", root.presentedViewController == nil && presses == 4);
+	CHECK("a click elsewhere closes it", root.presentedViewController == nil && presses == 3);
 
 	refuses = YES;
 	UIViewController *content = [self showFrom:source passing:nil];
 	click(button);
-	CHECK("the delegate keeps it open", root.presentedViewController == content && presses == 4);
+	CHECK("the delegate keeps it open", root.presentedViewController == content && presses == 3);
 	CHECK("and is told once", attempts == 1);
 	puts(failures ? "FAIL" : "PASS");
 	fflush(stdout);
