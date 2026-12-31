@@ -170,6 +170,23 @@ moved() {
 }
 t "detach after the image was moved" moved
 
+# another process, which could be a mount in another prefix, reads the image: no writable volume, but a volume
+shared() {
+	perl -e 'open(F, "<", $ARGV[0]) and flock(F, 1) or die; print "locked\n"; close(STDOUT); sleep 60' moved.dmg >locked &
+	local reader=$! i result
+	for i in 1 2 3 4 5 6 7 8 9 10; do
+		[ -s locked ] && break
+		sleep 1
+	done
+	attach moved.dmg && ! touch "$M/shared" 2>/dev/null && [ -f "$M/after" ]
+	result=$?
+	hdiutil detach "$M" || result=1
+	kill $reader
+	wait $reader 2>/dev/null
+	return $result
+}
+t "attach an image which another process reads" shared
+
 # "10.0" in lastMountedVersion is what Mac OS X leaves there (TN1150)
 foreign() {
 	hdiutil create -size 8m -fs HFS+ -layout NONE -volname Other other || return 1
