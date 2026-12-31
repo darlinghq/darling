@@ -225,6 +225,95 @@ static int screenShade(int x, int y)
 	return shade;
 }
 
+// The rows of a picture, from the top of the control, that have black in the columns [left, right) of the control
+static int blackRows(const Bitmap picture, int left, int right, int* first, int* last)
+{
+	int pixels = 0;
+
+	*first = *last = -1;
+	for (int y = 0; y < kPictureHeight; y++)
+		for (int x = left; x < right; x++)
+			if (isBlack(picture, kMargin + x, y))
+			{
+				if (*first < 0)
+					*first = y - kMargin;
+				*last = y - kMargin;
+				pixels++;
+			}
+	return pixels;
+}
+
+// A check box or a radio button lower than the usual 12 pixels stays within the control
+static void lowButtons(WindowRef window)
+{
+	static Bitmap picture;
+	enum { kLow = 9 };
+
+	setLook(kClassic);
+	for (int radio = 0; radio < 2; radio++)
+	{
+		const char* name = radio ? "low radio button" : "low check box";
+		ControlRef control = NULL;
+		Rect r = rectAt(10, 10, kWidth, kLow);
+		int first, last;
+
+		if (radio)
+			CreateRadioButtonControl(window, &r, CFSTR(""), 1, false, &control);
+		else
+			CreateCheckBoxControl(window, &r, CFSTR(""), 1, false, &control);
+		draw(control, picture);
+		blackRows(picture, 0, kWidth, &first, &last);
+		check(first == 0 && last == kLow - 1, name, "as high as the control");
+		check(blackAndWhite(picture), name, "black and white");
+		check(isBlack(picture, kMargin + kLow / 2, kMargin + kLow / 2), name, "its mark is in the middle");
+		DisposeControl(control);
+	}
+}
+
+// The system font of a classic program can be a bitmap font in its resources, and the classic look has the titles in it. This one has
+// the letter A only: a stroke of a pixel, five rows high, in a width of four
+static void systemFontTitle(WindowRef window)
+{
+	static const unsigned short font[] = {
+		0x9000, 'A', 'A', 4, 0, 0xFFFE, 1, 5, 13, 3, 2, 0, 1,
+		0x8000, 0x8000, 0x8000, 0x8000, 0x8000,
+		0, 1, 1,
+		0x0004, 0x0004, 0xFFFF
+	};
+	static Bitmap picture;
+	UniChar name[] = { 'c', 'l', 'o', 'o', 'k' };
+	FSRef folder, file;
+	ResFileRefNum resources = -1;
+	Handle data = NewHandle(sizeof(font));
+	ControlRef control = NULL;
+	Rect r = rectAt(10, 10, kWidth, kHeight);
+	int first, last;
+
+	for (size_t i = 0; i < sizeof(font) / 2; i++)
+	{
+		((unsigned char*) *data)[2 * i] = font[i] >> 8;
+		((unsigned char*) *data)[2 * i + 1] = font[i] & 0xFF;
+	}
+	if (FSFindFolder(kOnSystemDisk, kTemporaryFolderType, true, &folder) == noErr)
+	{
+		if (FSMakeFSRefUnicode(&folder, 5, name, kTextEncodingUnknown, &file) == noErr)
+			FSDeleteObject(&file);
+		if (FSCreateResourceFile(&folder, 5, name, kFSCatInfoNone, NULL, 0, NULL, &file, NULL) == noErr)
+			FSOpenResourceFile(&file, 0, NULL, fsRdWrPerm, &resources);
+	}
+	check(resources >= 0, "title in the system font", "a resource file");
+	if (resources < 0)
+		return;
+	AddResource(data, 'NFNT', 12, (ConstStr255Param) "");
+	setLook(kClassic);
+	CreateCheckBoxControl(window, &r, CFSTR("AA"), 0, false, &control);
+	draw(control, picture);
+	check(blackRows(picture, 14, kWidth, &first, &last) == 10 && last - first == 4, "title in the system font", "two strokes of five pixels");
+	DisposeControl(control);
+	CloseResFile(resources);
+	FSDeleteObject(&file);
+}
+
 static void runEvents(double seconds)
 {
 	EventRef event;
@@ -342,6 +431,9 @@ int main(int argc, char** argv)
 	runEvents(0.5);
 	check(!screenBlack(content.left + 20 - 3, content.top + 50), "default push button", "the outline is removed");
 	check(screenBlack(content.left + 140 - 3, content.top + 50), "default push button", "the outline moves");
+
+	lowButtons(window);
+	systemFontTitle(window);
 
 	if (!failures)
 		printf("PASS classic_control_look\n");
