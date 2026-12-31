@@ -70,6 +70,11 @@ add_test(NAME iigs_memory_model COMMAND test_iigs_memory_manager model)
 add_test(NAME iigs_memory_model_long COMMAND test_iigs_memory_manager model-long)
 set_tests_properties(iigs_memory_model_long PROPERTIES LABELS long)
 
+# The ProDOS types of host files
+add_executable(test_iigs_file_type ${IIGS_TESTS}/check_file_type.c iigs_file_type.c)
+target_include_directories(test_iigs_file_type PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+add_test(NAME iigs_file_type COMMAND test_iigs_file_type ${IIGS_TESTS}/file_types.tsv)
+
 find_package(Python3 QUIET COMPONENTS Interpreter)
 if (Python3_Interpreter_FOUND)
 	set(fixtures all-records version1 express external v2-flags v1-padding v2-padding v1-short multiple-dp startup dynamic)
