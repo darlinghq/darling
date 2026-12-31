@@ -163,8 +163,9 @@ if (DARLING_PPC)
 	set_tests_properties(classic_mdefstd1_run PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
 endif()
 
-# Icon Services and NSWorkspace: the icons in the resources of a file of the classic Mac OS
+# Icon Services and NSWorkspace: icons from classic Mac resources and IIgs icon files
 darling_guest_test(classic_file_icon LIBRARIES AppKit ApplicationServices CoreServices)
+darling_guest_test(iigs_file_icon LIBRARIES AppKit ApplicationServices CoreServices)
 
 # AE: the sender attributes of received Apple events
 darling_guest_test(ae_sender_attributes LIBRARIES CoreServices CoreFoundation)
