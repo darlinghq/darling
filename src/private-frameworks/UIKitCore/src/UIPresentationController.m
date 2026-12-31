@@ -409,7 +409,7 @@ CGRect _UIKitBoundsBelowToolbar(UIView *container)
 }
 
 /* Shared by popovers and sheets: asks the delegate, then dismisses. */
-- (BOOL)_dismissByUser
+- (void)_dismissByUser
 {
 	id<UIAdaptivePresentationControllerDelegate> delegate = _delegate;
 	if ([_presentedViewController isModalInPresentation]
@@ -417,7 +417,7 @@ CGRect _UIKitBoundsBelowToolbar(UIView *container)
 	        && ![delegate presentationControllerShouldDismiss:self])) {
 		if ([delegate respondsToSelector:@selector(presentationControllerDidAttemptToDismiss:)])
 			[delegate presentationControllerDidAttemptToDismiss:self];
-		return NO;
+		return;
 	}
 	if ([delegate respondsToSelector:@selector(presentationControllerWillDismiss:)])
 		[delegate presentationControllerWillDismiss:self];
@@ -425,7 +425,6 @@ CGRect _UIKitBoundsBelowToolbar(UIView *container)
 		if ([delegate respondsToSelector:@selector(presentationControllerDidDismiss:)])
 			[delegate presentationControllerDidDismiss:self];
 	}];
-	return YES;
 }
 
 - (BOOL)_isDimmingView:(UIView *)view { return view != nil && view == _dimmingView; }
@@ -639,8 +638,6 @@ static const CGFloat popoverRadius = 19, popoverArrowHeight = 10.5, popoverArrow
 	UIBarButtonItem *_barButtonItem;
 	NSArray *_passthroughViews;
 	UIColor *_backgroundColor;
-	/* The press being tracked asked for the dismissal already. */
-	BOOL _askedOnPress;
 }
 
 @dynamic delegate;
@@ -731,13 +728,10 @@ static const CGFloat popoverRadius = 19, popoverArrowHeight = 10.5, popoverArrow
 }
 - (BOOL)shouldRemovePresentersView { return NO; }
 - (UIColor *)_dimmingColor { return nil; }
-- (void)_userDismiss
-{
-	if (!_askedOnPress)
-		[self _dismissByUser];
-}
+- (void)_userDismiss { [self _dismissByUser]; }
 
-/* Where a press outside of the popover goes; nil if it stays with the popover. */
+/* The view that a press outside of the popover is let through to.  Any other press only closes the popover and does not
+ * reach what is under it. */
 - (UIView *)_viewForPressOutside:(CGPoint)location inWindow:(UIWindow *)window
 {
 	for (UIView *view in _passthroughViews) {
@@ -747,17 +741,7 @@ static const CGFloat popoverRadius = 19, popoverArrowHeight = 10.5, popoverArrow
 		if (hit != nil)
 			return hit;
 	}
-	_askedOnPress = NO;
-	/* QUIRK: on a Mac the press that closes a popover also reaches what is under it, as with a transient NSPopover; on
-	 * iOS it only closes the popover.  Not documented for UIKit.  Evidence: observed by hand in a Mac Catalyst program on
-	 * macOS (tier 2).  Test: tests/src/uikit_popover_click_outside.m */
-	if (_UIKitIsIOS())
-		return nil;
-	_askedOnPress = YES;
-	if (![self _dismissByUser])
-		return nil;
-	[[self containerView] setUserInteractionEnabled:NO];
-	return [window hitTest:[window convertPoint:location fromView:nil] withEvent:nil];
+	return nil;
 }
 
 - (CGRect)_anchorRect
