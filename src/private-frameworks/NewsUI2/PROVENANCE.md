@@ -12,5 +12,7 @@ the framework. No Apple binary was inspected.
 | `AudioAppIntentHandler`: contents, how an application gets one, what its methods do | unknown, they only log; no public initializer |
 | Objective-C classes: superclass `NSObject`, `TSAppDelegate` as application delegate | guess |
 | Methods of the Objective-C classes | unknown, they are stubs that log every message that `NSObject` does not have |
+| `SceneDelegate` class name (`NewsUI2.SceneDelegate`) | from `News.app/Contents/Info.plist` `UIApplicationSceneManifest` |
+| `SceneDelegate` startup split view (`Today`, `News+`, `Following` + unavailable placeholder) | guess, Darling's own UI |
 | Other names of the framework | missing |
 | Dylib versions `1.0.0`, 64-bit only | guess |
