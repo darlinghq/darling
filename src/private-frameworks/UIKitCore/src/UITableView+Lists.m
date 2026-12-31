@@ -23,7 +23,10 @@
 #import "UIKitScrolling.h"
 #import <objc/runtime.h>
 
-static const CGFloat indexWidth = 15, indexLine = 24, indexCondensedLine = 23;
+static const CGFloat indexWidth = 15, indexCondensedLine = 23;
+
+/* The titles stand closer on iOS: GUESS, not measured. */
+static CGFloat indexLine(void) { return _UIKitIsIOS() ? 14 : 24; }
 
 /* The titles at the right edge of a table, over its whole height inside the insets.
  * QUIRK: titles that fit at 24 points each stand in the middle.  When there is less room, fewer of them, evenly chosen from
@@ -40,7 +43,7 @@ static const CGFloat indexWidth = 15, indexLine = 24, indexCondensedLine = 23;
 
 @implementation _UISectionIndexView
 
-- (BOOL)_isCondensed { return [titles count] > 2 && [titles count] * indexLine > [self bounds].size.height; }
+- (BOOL)_isCondensed { return [titles count] > 2 && [titles count] * indexLine() > [self bounds].size.height; }
 
 /* The number of titles with a place of their own. */
 - (NSUInteger)_shownCount
@@ -48,7 +51,7 @@ static const CGFloat indexWidth = 15, indexLine = 24, indexCondensedLine = 23;
 	NSUInteger count = [titles count];
 	if (![self _isCondensed])
 		return count;
-	NSUInteger room = floor(([self bounds].size.height + 30) / (2 * indexLine));
+	NSUInteger room = floor(([self bounds].size.height + 30) / (2 * indexLine()));
 	return MIN(MAX(room, 2), count);
 }
 
@@ -56,7 +59,7 @@ static const CGFloat indexWidth = 15, indexLine = 24, indexCondensedLine = 23;
 - (CGRect)_titleArea
 {
 	NSUInteger shown = [self _shownCount];
-	CGFloat height = [self _isCondensed] ? (2 * shown - 1) * indexCondensedLine : shown * indexLine;
+	CGFloat height = [self _isCondensed] ? (2 * shown - 1) * MIN(indexCondensedLine, indexLine()) : shown * indexLine();
 	CGRect bounds = [self bounds];
 	return CGRectMake(0, (bounds.size.height - height) / 2, bounds.size.width, height);
 }

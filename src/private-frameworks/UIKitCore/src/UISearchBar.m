@@ -348,8 +348,8 @@ __attribute__((visibility("hidden")))
 /* QUIRK: a program with the Pad idiom has no cancel button in a search bar, although -showsCancelButton answers YES.  With
  * the Mac idiom it is a button of 36 points with a picture instead of a title, 11 points from the field.  Which picture is
  * not known; the cross is a GUESS.  Evidence: black-box observation of Mac Catalyst on macOS 26.7.3 (tier 2).
- * Test: tests/src/uikit_table_index_headings.m */
-- (BOOL)_hasCancelButton { return _showsCancelButton && _UIKitHasMacIdiom(); }
+ * On iOS the button has a title.  Test: tests/src/uikit_table_index_headings.m */
+- (BOOL)_hasCancelButton { return _showsCancelButton && (_UIKitHasMacIdiom() || _UIKitIsIOS()); }
 
 - (CGFloat)_height
 {
@@ -368,8 +368,9 @@ __attribute__((visibility("hidden")))
 	CGFloat margin = _UIKitHasMacIdiom() ? 0 : 8;
 	CGFloat right = size.width - margin;
 	if ([self _hasCancelButton]) {
-		right -= 47;
-		[_cancel setFrame:CGRectMake(size.width - 36, top, 36, 36)];
+		CGFloat width = _UIKitIsIOS() ? 68 : 36, gap = _UIKitIsIOS() ? 4 : 11;
+		right = size.width - width - gap;
+		[_cancel setFrame:CGRectMake(size.width - width, top, width, 36)];
 	}
 	for (UIButton *button in @[ _results ?: (id)[NSNull null], _bookmark ?: (id)[NSNull null] ]) {
 		if (![button isKindOfClass:[UIButton class]] || [button isHidden])
@@ -584,7 +585,10 @@ __attribute__((visibility("hidden")))
 	_showsCancelButton = shows;
 	if ([self _hasCancelButton] && _cancel == nil) {
 		_cancel = [UIButton buttonWithType:UIButtonTypeSystem];
-		[_cancel setImage:[UIImage systemImageNamed:@"xmark"] forState:UIControlStateNormal];
+		if (_UIKitIsIOS())
+			[_cancel setTitle:@"Cancel" forState:UIControlStateNormal];
+		else
+			[_cancel setImage:[UIImage systemImageNamed:@"xmark"] forState:UIControlStateNormal];
 		[_cancel setAccessibilityLabel:@"Cancel"];
 		[_cancel addTarget:self action:@selector(_cancelled) forControlEvents:UIControlEventTouchUpInside];
 		[self addSubview:_cancel];
