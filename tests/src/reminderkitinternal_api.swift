@@ -48,6 +48,10 @@ private final class TestRegion: CLCircularRegion {
         self.testRadius = radius
         super.init()
     }
+
+    required init?(coder: NSCoder) {
+        return nil
+    }
 }
 
 private struct TestOpParams: REMAsyncOperationParams {
