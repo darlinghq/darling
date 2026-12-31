@@ -281,12 +281,12 @@ static BOOL leavesDragToWindow(UIView *view)
 	/* A secondary click (or Control-click) opens a context menu where one is
 	 * offered; else the secondary button reaches only the recognizers that
 	 * ask for it. */
+	UIView *pressed = nil;
 	if ([pointer phase] == UIMHPointerPhaseDown) {
+		pressed = _UIKitViewForPress([self _frontWindow], [pointer location]);
 		_secondaryTouch = [pointer buttonNumber] == 1;
 		if (_secondaryTouch || ([pointer modifierFlags] & UIMHModifierControl)) {
-			UIWindow *window = [self _frontWindow];
-			UIView *view = [window hitTest:[window convertPoint:[pointer location] fromView:nil] withEvent:nil];
-			if (view != nil && _UIKitPresentContextMenu(view, host, [pointer location])) {
+			if (pressed != nil && _UIKitPresentContextMenu(pressed, host, [pointer location])) {
 				_activeTouch = nil;
 				return;
 			}
@@ -299,7 +299,7 @@ static BOOL leavesDragToWindow(UIView *view)
 		if (window == nil)
 			return;
 		CGPoint location = [pointer location];
-		UIView *view = [window hitTest:[window convertPoint:location fromView:nil] withEvent:nil];
+		UIView *view = pressed;
 		_activeTouch = [[UITouch alloc] _initWithWindow:window view:view location:location
 		                                      timestamp:[pointer timestamp]
 		                                       tapCount:(NSUInteger)MAX([pointer clickCount], 1)];
