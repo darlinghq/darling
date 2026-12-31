@@ -26,6 +26,7 @@ struct iigs_tools *iigs_tools_create(struct iigs_tools_host host, const uint8_t 
 	if (battery)
 		memcpy(tools->battery, battery, sizeof(tools->battery));
 	iigs_misc_boot(tools, NULL);
+	iigs_text_reset(tools);
 	return tools;
 }
 
@@ -231,6 +232,8 @@ static uint16_t housekeeping(struct iigs_invocation *call)
 	case 0x01:
 		default_tools(tools);
 		iigs_misc_boot(tools, call->memory);
+		iigs_text_reset(tools);
+		tools->text_active = false;
 		break;
 	case 0x03:
 		default_tools(tools);
@@ -241,6 +244,7 @@ static uint16_t housekeeping(struct iigs_invocation *call)
 	case 0x05:
 		default_tools(tools);
 		iigs_misc_reset(tools, call->memory);
+		iigs_text_reset(tools);
 		break;
 	case 0x06:
 		/* GUESS: the manual says TRUE and gives no number for it. */

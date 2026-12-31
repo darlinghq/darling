@@ -42,7 +42,7 @@ struct reader {
 static bool fail(struct iigs_omf_error *error, size_t offset, const char *message)
 {
 	if (error)
-		*error = (struct iigs_omf_error){offset, message};
+		*error = (struct iigs_omf_error){.offset = offset, .message = message};
 	return false;
 }
 
@@ -56,6 +56,14 @@ static uint32_t take(struct reader *r, unsigned size)
 	uint32_t value = iigs_read(r->bytes + r->position, size);
 	r->position += size;
 	return value;
+}
+
+/* GS/OS Reference, chapter 8, LoadSegNum: these three have errors of their own. */
+static bool refuse(struct iigs_omf_error *error, size_t offset, const char *message, uint16_t code)
+{
+	if (error)
+		*error = (struct iigs_omf_error){offset, message, code};
+	return false;
 }
 
 static void *grow(void *old, size_t used, size_t *capacity, size_t element)
@@ -93,7 +101,7 @@ static bool header(struct reader *r, struct segment *segment, size_t number)
 	const uint8_t *p = r->bytes + base;
 	uint8_t version = p[15];
 	if (version != 1 && version != 2)
-		return fail(r->error, base + 15, "unsupported OMF version");
+		return refuse(r->error, base + 15, "unsupported OMF version", 0x1102);
 	uint64_t length = iigs_read(p, 4);
 	/* GUESS: the GS/OS Reference (appendix F) and the ProDOS 16 Reference (appendix D) leave out the header of version 1.
 	 * Its first field is taken as a count of 512-byte blocks, and KIND as one byte at $0C, as version 1 files have them.
@@ -132,10 +140,13 @@ static bool header(struct reader *r, struct segment *segment, size_t number)
 	uint32_t name_offset = iigs_read(p + 40, 2);
 	uint32_t body_offset = iigs_read(p + 42, 2);
 
-	if (p[14] != 4 || p[32] != 0 || (version == 2 && p[33] > 1) ||
-		s->bank_size > 0x10000 || s->alignment > 0x10000 ||
+	if (p[14] != 4 || p[32] != 0)
+		return refuse(r->error, base, "numbers of another machine", 0x110b);
+	if (s->number != number)
+		return refuse(r->error, base + 34, "segment number out of sequence", 0x1109);
+	if ((version == 2 && p[33] > 1) || s->bank_size > 0x10000 || s->alignment > 0x10000 ||
 		(version == 2 && (s->alignment & (s->alignment - 1)) != 0) ||
-		(version == 1 && (s->alignment & 1)) || s->number != number ||
+		(version == 1 && (s->alignment & 1)) ||
 		!known_kind(s->kind & IIGS_OMF_TYPE) ||
 		s->size > IIGS_RAM_SIZE || reserved > s->size ||
 		(s->size ? s->entry >= s->size : s->entry != 0) ||
@@ -539,9 +550,9 @@ uint32_t iigs_omf_literal_size(const struct iigs_omf *file, size_t index, uint32
 	return 0;
 }
 
-static uint16_t place(struct iigs_mm *mm, const struct iigs_omf_segment *s, uint16_t owner, uint32_t *handle)
+static uint16_t place(struct iigs_mm *mm, const struct iigs_omf_segment *s, uint16_t owner, uint16_t attributes, uint32_t *handle)
 {
-	uint16_t attrs = IIGS_MM_LOCKED;
+	uint16_t attrs = IIGS_MM_LOCKED | attributes;
 	struct iigs_mm_placement limits = { .upper = IIGS_RAM_SIZE, .bank_size = s->bank_size };
 	uint32_t origin = s->origin;
 	/* GS/OS Reference, Appendix F, Segment Types and Segment Header. */
@@ -666,7 +677,7 @@ bool iigs_omf_load_segment(struct iigs_mm *mm, struct iigs_omf_image *image, siz
 	if (loaded->handle)
 		(void)iigs_mm_dispose(mm, loaded->handle);
 	*loaded = (struct iigs_loaded_segment){0};
-	if (place(mm, &s->info, image->owner, &loaded->handle) ||
+	if (place(mm, &s->info, image->owner, 0, &loaded->handle) ||
 		!iigs_mm_info(mm, loaded->handle, &block))
 		return fail(error, s->offset, "cannot place dynamic segment");
 	loaded->address = block.address;
@@ -689,6 +700,20 @@ bool iigs_omf_unload_segment(struct iigs_mm *mm, struct iigs_omf_image *image, s
 	*loaded = (struct iigs_loaded_segment){0};
 	patch_jumps(mm, image, (uint16_t)(index + 1));
 	return true;
+}
+
+void iigs_omf_release_segment(struct iigs_mm *mm, struct iigs_omf_image *image, size_t index)
+{
+	struct iigs_loaded_segment *loaded = &image->segments[index];
+	const uint32_t purge[] = {3, loaded->handle};
+	uint32_t unused;
+	(void)iigs_mm_call(mm, 0x22, 0, &loaded->handle, &unused); /* HUnlock */
+	(void)iigs_mm_call(mm, 0x24, 0, purge, &unused);           /* SetPurge */
+	loaded->materialized = false;
+	if (dynamic(&image->file->segments[index])) {
+		loaded->address = 0;
+		patch_jumps(mm, image, (uint16_t)(index + 1));
+	}
 }
 
 bool iigs_omf_jump(struct iigs_mm *mm, struct iigs_omf_image *image,
@@ -732,7 +757,7 @@ bool iigs_omf_jump(struct iigs_mm *mm, struct iigs_omf_image *image,
 	return fail(error, 0, "caller is not a jump-table entry");
 }
 
-bool iigs_omf_prepare(const struct iigs_omf *file, struct iigs_mm *mm, uint16_t owner,
+bool iigs_omf_prepare(const struct iigs_omf *file, struct iigs_mm *mm, uint16_t owner, uint16_t attributes,
 	struct iigs_omf_image *image, struct iigs_omf_error *error)
 {
 	if (error)
@@ -757,7 +782,7 @@ bool iigs_omf_prepare(const struct iigs_omf *file, struct iigs_mm *mm, uint16_t 
 				continue;
 			struct iigs_loaded_segment *loaded = &image->segments[i];
 			struct iigs_mm_block block;
-			if (place(mm, &s->info, owner, &loaded->handle) ||
+			if (place(mm, &s->info, owner, kind == IIGS_OMF_DP_STACK ? 0 : attributes, &loaded->handle) ||
 				!iigs_mm_info(mm, loaded->handle, &block)) {
 				fail(error, s->offset, "cannot place segment");
 				goto invalid;
@@ -787,22 +812,24 @@ bool iigs_omf_prepare(const struct iigs_omf *file, struct iigs_mm *mm, uint16_t 
 			break;
 		}
 	}
-	if (image->entry && !image->direct_page) {
-		/* GS/OS Reference, Appendix F, Direct-Page/Stack Segments. */
-		struct iigs_omf_segment defaults = { .kind = IIGS_OMF_DP_STACK, .size = 4096 };
-		struct iigs_mm_block stack;
-		if (place(mm, &defaults, owner, &image->stack_handle) ||
-			!iigs_mm_info(mm, image->stack_handle, &stack)) {
-			fail(error, 0, "cannot allocate default direct-page/stack");
-			goto invalid;
-		}
-		image->direct_page = (uint16_t)stack.address;
-		image->stack = (uint16_t)(stack.address + stack.size - 1);
-	}
 	return true;
 invalid:
 	iigs_omf_unload(mm, image);
 	return false;
+}
+
+bool iigs_omf_default_stack(struct iigs_mm *mm, struct iigs_omf_image *image, struct iigs_omf_error *error)
+{
+	if (!image->entry || image->direct_page)
+		return true;
+	/* GS/OS Reference, chapter 2: the loader returns zeros, and it is GS/OS that allocates the block. */
+	struct iigs_omf_segment defaults = { .kind = IIGS_OMF_DP_STACK, .size = 4096 };
+	struct iigs_mm_block stack;
+	if (place(mm, &defaults, image->owner, 0, &image->stack_handle) || !iigs_mm_info(mm, image->stack_handle, &stack))
+		return fail(error, 0, "cannot allocate default direct-page/stack");
+	image->direct_page = (uint16_t)stack.address;
+	image->stack = (uint16_t)(stack.address + stack.size - 1);
+	return true;
 }
 
 bool iigs_omf_materialize_static(struct iigs_mm *mm, struct iigs_omf_image *image, size_t index,
@@ -827,8 +854,12 @@ bool iigs_omf_load(const struct iigs_omf *file, struct iigs_mm *mm, uint16_t own
 bool iigs_omf_load_resolved(const struct iigs_omf *file, struct iigs_mm *mm, uint16_t owner,
 	struct iigs_omf_libraries libraries, struct iigs_omf_image *image, struct iigs_omf_error *error)
 {
-	if (!iigs_omf_prepare(file, mm, owner, image, error))
+	if (!iigs_omf_prepare(file, mm, owner, 0, image, error))
 		return false;
+	if (!iigs_omf_default_stack(mm, image, error)) {
+		iigs_omf_unload(mm, image);
+		return false;
+	}
 	image->libraries = libraries;
 	for (size_t i = 0; i < file->count; ++i) {
 		if (!iigs_omf_materialize_static(mm, image, i, error)) {

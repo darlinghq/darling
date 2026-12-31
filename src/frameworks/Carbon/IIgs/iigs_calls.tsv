@@ -109,6 +109,59 @@ tool	3103	GetInterruptState	0	4,2	Toolbox Ref. 3, ch. 39
 tool	3203	GetIntStateRecSize	2	-	Toolbox Ref. 3, ch. 39
 tool	3303	ReadMouse2	6	-	Toolbox Ref. 3, ch. 39
 tool	3F03	DoSysPrefs	2	2,2	System 6 Programmer's Ref., p. 16
+tool	010C	TextBootInit	0	-	Toolbox Ref. 2, ch. 23
+tool	020C	TextStartUp	0	-	Toolbox Ref. 2, ch. 23
+tool	030C	TextShutDown	0	-	Toolbox Ref. 2, ch. 23
+tool	040C	TextVersion	2	-	Toolbox Ref. 2, ch. 23
+tool	050C	TextReset	0	-	Toolbox Ref. 2, ch. 23
+tool	060C	TextStatus	2	-	Toolbox Ref. 2, ch. 23
+tool	090C	SetInGlobals	0	2,2	Toolbox Ref. 2, ch. 23
+tool	0A0C	SetOutGlobals	0	2,2	Toolbox Ref. 2, ch. 23
+tool	0B0C	SetErrGlobals	0	2,2	Toolbox Ref. 2, ch. 23
+tool	0C0C	GetInGlobals	4	-	Toolbox Ref. 2, ch. 23
+tool	0D0C	GetOutGlobals	4	-	Toolbox Ref. 2, ch. 23
+tool	0E0C	GetErrGlobals	4	-	Toolbox Ref. 2, ch. 23
+tool	0F0C	SetInputDevice	0	2,4	Toolbox Ref. 2, ch. 23
+tool	100C	SetOutputDevice	0	2,4	Toolbox Ref. 2, ch. 23
+tool	110C	SetErrorDevice	0	2,4	Toolbox Ref. 2, ch. 23
+tool	120C	GetInputDevice	6	-	Toolbox Ref. 2, ch. 23
+tool	130C	GetOutputDevice	6	-	Toolbox Ref. 2, ch. 23
+tool	140C	GetErrorDevice	6	-	Toolbox Ref. 2, ch. 23
+tool	150C	InitTextDev	0	2	Toolbox Ref. 2, ch. 23
+tool	160C	CtlTextDev	0	2,2	Toolbox Ref. 2, ch. 23
+tool	170C	StatusTextDev	0	2,2	Toolbox Ref. 2, ch. 23
+tool	180C	WriteChar	0	2	Toolbox Ref. 2, ch. 23
+tool	190C	ErrWriteChar	0	2	Toolbox Ref. 2, ch. 23
+tool	1A0C	WriteLine	0	4	Toolbox Ref. 2, ch. 23
+tool	1B0C	ErrWriteLine	0	4	Toolbox Ref. 2, ch. 23
+tool	1C0C	WriteString	0	4	Toolbox Ref. 2, ch. 23
+tool	1D0C	ErrWriteString	0	4	Toolbox Ref. 2, ch. 23
+tool	1E0C	TextWriteBlock	0	4,2,2	Toolbox Ref. 2, ch. 23
+tool	1F0C	ErrWriteBlock	0	4,2,2	Toolbox Ref. 2, ch. 23
+tool	200C	WriteCString	0	4	Toolbox Ref. 2, ch. 23
+tool	210C	ErrWriteCString	0	4	Toolbox Ref. 2, ch. 23
+tool	220C	ReadChar	2	2	Toolbox Ref. 2, ch. 23
+tool	230C	TextReadBlock	0	4,2,2,2	Toolbox Ref. 2, ch. 23
+tool	240C	ReadLine	2	4,2,2,2	Toolbox Ref. 2, ch. 23
+tool	0111	LoaderInitialization	0	-	GS/OS Ref., ch. 8
+tool	0211	LoaderStartup	0	-	GS/OS Ref., ch. 8
+tool	0311	LoaderShutDown	0	-	GS/OS Ref., ch. 8
+tool	0411	LoaderVersion	2	-	GS/OS Ref., ch. 8
+tool	0511	LoaderReset	0	-	GS/OS Ref., ch. 8
+tool	0611	LoaderStatus	2	-	GS/OS Ref., ch. 8
+tool	0911	InitialLoad	10	2,4,2	GS/OS Ref., ch. 8
+tool	0A11	Restart	10	2	GS/OS Ref., ch. 8
+tool	0B11	LoadSegNum	4	2,2,2	GS/OS Ref., ch. 8
+tool	0C11	UnloadSegNum	0	2,2,2	GS/OS Ref., ch. 8
+tool	0D11	LoadSegName	10	2,4,4	GS/OS Ref., ch. 8
+tool	0E11	UnloadSeg	6	4	GS/OS Ref., ch. 8
+tool	1011	GetUserID	2	4	GS/OS Ref., ch. 8
+tool	1111	LGetPathname	4	2,2	GS/OS Ref., ch. 8
+tool	1211	UserShutDown	2	2,2	GS/OS Ref., ch. 8
+tool	1311	RenamePathname	0	4,4	GS/OS Ref., ch. 8
+tool	2011	InitialLoad2	10	2,4,2,2	GS/OS Ref., ch. 8
+tool	2111	GetUserID2	2	4	GS/OS Ref., ch. 8
+tool	2211	LGetPathname2	4	2,2	GS/OS Ref., ch. 8
 os	0001	CREATE	0	4,2,2,4,2,2,2	GS/OS Ref., app. A, p. 369
 os	0002	DESTROY	0	4	GS/OS Ref., app. A, p. 374
 os	0004	CHANGE_PATH	0	4,4	GS/OS Ref., app. A, p. 365
