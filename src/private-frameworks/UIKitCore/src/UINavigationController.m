@@ -112,6 +112,26 @@ static const CGFloat barHeight = 44;
 	return MAX([[self navigationBar] _contentHeight], barHeight);
 }
 
+/* The size its top controller prefers is the navigation controller's own.
+ * QUIRK: on a Mac what is read back includes the height of the navigation bar.
+ * Evidence: black-box observation on macOS 27.3, Mac Catalyst, both idioms (tier 2). Test: tests/src/uikit_sheet_size.m */
+- (void)preferredContentSizeDidChangeForChildContentContainer:(id<UIContentContainer>)container
+{
+	[super preferredContentSizeDidChangeForChildContentContainer:container];
+	if (container == (id)[self topViewController])
+		[self setPreferredContentSize:[container preferredContentSize]];
+}
+
+- (CGSize)preferredContentSize
+{
+	CGSize size = [super preferredContentSize];
+	if (size.width <= 0 && size.height <= 0 && [self topViewController] != nil)
+		size = [[self topViewController] preferredContentSize];
+	if (size.height > 0 && !_navigationBarHidden && !_UIKitIsIOS())
+		size.height += [self _navigationBarHeight];
+	return size;
+}
+
 /* The bars stay inside the view when additionalSafeAreaInsets take more than there is (macOS 26.7.3). */
 - (UIEdgeInsets)_barInsets
 {

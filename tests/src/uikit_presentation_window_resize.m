@@ -104,10 +104,10 @@ int main(void)
 				window.frame = CGRectMake(0, 0, 600, 500);
 				[window layoutIfNeeded];
 				Spin(0.1);
-				UIView *container = modal.view.superview;
+				UIView *container = modal.presentationController.containerView;
 				CHECK(container != nil);
 				CHECK(CGRectEqualToRect(container.bounds, CGRectMake(0, 0, 600, 500)));
-				CGRect frame = modal.view.frame;
+				CGRect frame = [modal.view convertRect:modal.view.bounds toView:container];
 				if (styles[i] == UIModalPresentationFormSheet) {
 					CHECK(CGRectGetMaxX(frame) <= 600 && CGRectGetMaxY(frame) <= 500);
 					CHECK(CGRectGetMidX(frame) == 300 && CGRectGetMidY(frame) == 250);

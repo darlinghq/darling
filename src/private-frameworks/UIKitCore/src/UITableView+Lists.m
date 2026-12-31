@@ -192,8 +192,8 @@ static char extrasKey;
 		[self setNeedsLayout]; \
 	}
 
-UIKIT_TABLE_PROPERTY(CGFloat, estimatedSectionHeaderHeight, setEstimatedSectionHeaderHeight, 0, @(value), [value doubleValue])
-UIKIT_TABLE_PROPERTY(CGFloat, estimatedSectionFooterHeight, setEstimatedSectionFooterHeight, 0, @(value), [value doubleValue])
+UIKIT_TABLE_PROPERTY(CGFloat, estimatedSectionHeaderHeight, setEstimatedSectionHeaderHeight, UITableViewAutomaticDimension, @(value), [value doubleValue])
+UIKIT_TABLE_PROPERTY(CGFloat, estimatedSectionFooterHeight, setEstimatedSectionFooterHeight, UITableViewAutomaticDimension, @(value), [value doubleValue])
 UIKIT_TABLE_PROPERTY(CGFloat, fillerRowHeight, setFillerRowHeight, 0, @(value), [value doubleValue])
 UIKIT_TABLE_PROPERTY(UITableViewSeparatorInsetReference, separatorInsetReference, setSeparatorInsetReference, UITableViewSeparatorInsetFromCellEdges, @(value), [value integerValue])
 UIKIT_TABLE_PROPERTY(UITableViewSelfSizingInvalidation, selfSizingInvalidation, setSelfSizingInvalidation, UITableViewSelfSizingInvalidationEnabled, @(value), [value integerValue])

@@ -1187,6 +1187,9 @@ foreach (entry IN ITEMS
 		"appkit_subview_change_cost|cocotron/tests/appkit-subview-change-cost.m|AppKit,QuartzCore|DISPLAY"
 		"quartzcore_filter_key_paths|cocotron/tests/quartzcore-filter-key-paths.m|QuartzCore,CoreImage|"
 		"quartzcore_layer_filters|cocotron/tests/quartzcore-layer-filters.m|Foundation,CoreGraphics,CoreImage,OpenGL,QuartzCore|DISPLAY"
+		"quartzcore_backdrop_shapes|cocotron/tests/quartzcore-backdrop-shapes.m|Foundation,CoreGraphics,CoreImage,OpenGL,QuartzCore|DISPLAY"
+		"quartzcore_backdrop_reuse|cocotron/tests/quartzcore-backdrop-reuse.m|Foundation,CoreGraphics,OpenGL,QuartzCore|DISPLAY"
+		"quartzcore_renderer_clip_half_points|cocotron/tests/quartzcore-renderer-clip-half-points.m|AppKit,CoreGraphics,Foundation,OpenGL,QuartzCore|DISPLAY"
 		"foundation_nsxml_resolve_namespaces|foundation/tests/nsxml-resolve-namespaces.m|Foundation|"
 		"xnu_sendfile_no_sigpipe|xnu/darling/tests/sendfile-no-sigpipe.c||"
 		"xnu_siginfo_handler|xnu/darling/tests/siginfo-handler.c||"
@@ -2332,7 +2335,7 @@ foreach (name IN ITEMS
 	uikit_private_geometry uikit_private_methods uikit_private_symbols uikit_remainder_dynamics uikit_remainder_members uikit_scene_configuration uikit_screens
 	uikit_scrolling_collectionview uikit_scrolling_indicators uikit_scrolling_scrollview uikit_scrolling_tableview uikit_split_separators uikit_subview_insets uikit_system_black_color
 	uikit_table_cell_style uikit_double_pass_frames uikit_button_same_values uikit_cell_same_values uikit_dynamic_color_class uikit_bar_custom_views uikit_cells_laid_out_alone uikit_text_input_traits_object uikit_mac_idiom uikit_layout_transform uikit_layout_requests uikit_system_spacing uikit_baselines uikit_toolbar_safe_area
-	uikit_invalidate_size uikit_search_bar_metrics uikit_tab_sidebar uikit_text_view_font uikit_table_estimated_heights uikit_table_index_headings
+	uikit_invalidate_size uikit_search_bar_metrics uikit_tab_sidebar uikit_text_view_font uikit_table_estimated_heights uikit_popover_balloon uikit_blur_backgrounds uikit_table_index_headings uikit_view_initializer_chains uikit_sheet_size uikit_table_grouped_sections uikit_text_field_background_view uikit_search_bar_stacked
 	uikit_text_attachments uikit_text_drawing uikit_text_formatting_configuration uikit_text_input uikit_navigation_overrides uikit_tab_bar_controller_load
 	uikit_text_styles uikit_textkit2_navigation uikit_textleft_search uikit_textleft_services
 	uikit_textleft_tokenizer uikit_super_delegates uikit_fitting_size uikit_text_placeholder uikit_view_render uikit_menu_repeat uikit_view_additive uikit_view_descendant uikit_view_disable_animation uikit_view_hierarchy uikit_view_nil_subview
@@ -2353,6 +2356,9 @@ foreach (name IN ITEMS
 		endforeach()
 		add_dependencies(${name}_x86_64 UIKit)
 		target_link_libraries(${name}_x86_64 UIKit Foundation CoreGraphics CoreFoundation QuartzCore objc)
+		if (name STREQUAL uikit_blur_backgrounds)
+			target_link_libraries(${name}_x86_64 OpenGL)
+		endif()
 		if (name STREQUAL uikit_toolbar_safe_area)
 			target_link_libraries(${name}_x86_64 AppKit)
 		endif()

@@ -339,8 +339,33 @@ static UIEdgeInsets insetsForSubview(UIView *view, UIEdgeInsets insets, UIEdgeIn
 	                        insetAtDistance(insets.right, CGRectGetMaxX(bounds) - CGRectGetMaxX(frame)));
 }
 
+/* The left and right margins that a view controller's view has at least; an ancestor's for a table (see below). */
+static UIEdgeInsets systemMinimumMargins(UIView *view)
+{
+	BOOL isTable = [view isKindOfClass:[UITableView class]];
+	for (UIView *ancestor = view; ancestor != nil; ancestor = isTable ? [ancestor superview] : nil) {
+		UIViewController *controller = [ancestor _viewController];
+		if (controller == nil || !(isTable || [controller viewRespectsSystemMinimumLayoutMargins]))
+			continue;
+		NSDirectionalEdgeInsets least = [controller systemMinimumLayoutMargins];
+		UIEdgeInsets margins = UIEdgeInsetsMake(0, least.leading, 0, least.trailing);
+		if (ancestor == view)
+			return margins;
+		margins = insetsForSubview(ancestor, margins, UIEdgeInsetsZero, [ancestor convertRect:[view bounds] fromView:view]);
+		return UIEdgeInsetsMake(0, margins.left, 0, margins.right);
+	}
+	return UIEdgeInsetsZero;
+}
+
+/* QUIRK: a table takes the horizontal minimum of the view controller whose view it is in, reduced by its distance from
+ * that view's edges, also where the controller doesn't respect the minimum.
+ * Evidence: black-box observation on macOS 27.3, Mac Catalyst, both idioms (tier 2).
+ * Test: tests/src/uikit_table_grouped_sections.m */
 UIEdgeInsets _UIViewEffectiveLayoutMargins(UIView *view, UIEdgeInsets own)
 {
+	UIEdgeInsets least = systemMinimumMargins(view);
+	own.left = MAX(own.left, least.left);
+	own.right = MAX(own.right, least.right);
 	_UIViewLayoutState *state = existingState(view);
 	UIView *superview = [view superview];
 	if (state != nil && state->preservesSuperviewMargins && superview != nil) {

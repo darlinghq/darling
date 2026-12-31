@@ -274,8 +274,12 @@ static _UIViewControllerExtras *extras(UIViewController *controller)
 - (void)setWantsFullScreenLayout:(BOOL)wants { extras(self)->_fullScreenLayout = wants; }
 - (BOOL)viewRespectsSystemMinimumLayoutMargins { return !extras(self)->_ignoresMinimumMargins; }
 - (void)setViewRespectsSystemMinimumLayoutMargins:(BOOL)respects { extras(self)->_ignoresMinimumMargins = !respects; }
-/* The horizontal margin of a regular width window. */
-- (NSDirectionalEdgeInsets)systemMinimumLayoutMargins { return (NSDirectionalEdgeInsets){0, 20, 0, 20}; }
+/* 16 in a narrow view and 20 in a wide one. GUESS: the limit; macOS 27.3 has 16 at a width of 380 and 20 at 500. */
+- (NSDirectionalEdgeInsets)systemMinimumLayoutMargins
+{
+	CGFloat margin = [self isViewLoaded] && [[self view] bounds].size.width < 414 ? 16 : 20;
+	return (NSDirectionalEdgeInsets){0, margin, 0, margin};
+}
 /* A form sheet keeps the keyboard up by default. */
 - (BOOL)disablesAutomaticKeyboardDismissal { return [self modalPresentationStyle] == UIModalPresentationFormSheet; }
 - (BOOL)performsActionsWhilePresentingModally { return !extras(self)->_noModalActions; }
