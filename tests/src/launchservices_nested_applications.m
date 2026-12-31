@@ -18,9 +18,13 @@
 static int g_failures;
 #define CHECK(...) do { if (!(__VA_ARGS__)) { printf("FAIL %d: %s\n", __LINE__, #__VA_ARGS__); g_failures++; } } while (0)
 
+// The registry keeps what it knows of removed applications, and a process ID comes back after a restart: the names of
+// each run have a random number.
+static uint32_t g_run;
+
 static NSString* identifierOf(NSString* place)
 {
-	return [NSString stringWithFormat:@"org.darlinghq.test.nested%d.%@", (int) getpid(), place];
+	return [NSString stringWithFormat:@"org.darlinghq.test.nested%u.%@", g_run, place];
 }
 
 static void makeApp(NSString* path, NSString* place, NSDictionary* more)
@@ -55,6 +59,7 @@ int main(void)
 {
 	@autoreleasepool
 	{
+		g_run = arc4random();
 		NSFileManager* files = [NSFileManager defaultManager];
 		char temporary[PATH_MAX];
 		snprintf(temporary, sizeof(temporary), "%s/nested-applications.XXXXXX", [NSHomeDirectory() fileSystemRepresentation]);
@@ -62,8 +67,8 @@ int main(void)
 			return 1;
 		NSString* root = [NSString stringWithUTF8String:temporary];
 		NSString* made = [root stringByAppendingPathComponent:@"Outer.app"];
-		NSString* outer = [NSString stringWithFormat:@"/Applications/NestedTest%d.app", (int) getpid()];
-		NSString* extension = [NSString stringWithFormat:@"lsnested%d", (int) getpid()];
+		NSString* outer = [NSString stringWithFormat:@"/Applications/NestedTest%u.app", g_run];
+		NSString* extension = [NSString stringWithFormat:@"lsnested%u", g_run];
 
 		makeApp(made, @"outer", @{});
 		makeApp([made stringByAppendingPathComponent:@"Contents/Applications/A.app"], @"contents", @{});
