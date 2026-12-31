@@ -1,0 +1,370 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Lubos Dolezel
+
+#include "iigs_handlers.h"
+
+#include <string.h>
+
+static const struct iigs_call calls[] = {
+#include "iigs_calls.inc"
+};
+
+/* The vectors of the system's and of the user's tool sets. The second of each pair is for a routine that was itself called by JSL to
+ * make the call: there are two return addresses on the stack (IIgs Technical Note 73).
+ */
+#define TOOL_VECTOR 0xe10000u
+#define TOOL_VECTOR_2 0xe10004u
+#define USER_VECTOR 0xe10008u
+#define USER_VECTOR_2 0xe1000cu
+
+/* GUESS: where a routine of the guest and an initialization segment return to. The addresses are ours, in the page of the system's
+ * vectors that native code answers; Apple's manuals name none for this.
+ */
+#define GUEST_RETURN 0xe101fcu
+#define INIT_RETURN 0xe101f4u
+
+const struct iigs_call *iigs_call_lookup(enum iigs_call_family family, uint16_t number)
+{
+	size_t lower = 0, upper = sizeof(calls) / sizeof(*calls);
+	while (lower < upper) {
+		size_t index = lower + (upper - lower) / 2;
+		const struct iigs_call *call = &calls[index];
+		if (family < call->family || (family == call->family && number < call->number))
+			upper = index;
+		else if (family > call->family || number > call->number)
+			lower = index + 1;
+		else
+			return call;
+	}
+	return NULL;
+}
+
+iigs_handler iigs_handler_for(const struct iigs_call *call)
+{
+	static const struct iigs_handler_table *const toolsets[256] = {
+		[2] = &iigs_memory_handlers,
+	};
+	if (!call || call->family != IIGS_CALL_TOOL)
+		return NULL;
+	const struct iigs_handler_table *table = toolsets[call->number & 0xff];
+	unsigned function = call->number >> 8;
+	return table && function < table->count ? table->handlers[function] : NULL;
+}
+
+/* W65C816S data sheet, stack pointer: in emulation mode the stack stays in page one. offset 1 is the byte pushed last. */
+static uint16_t stack_address(const struct iigs_cpu *cpu, unsigned offset)
+{
+	uint16_t value = (uint16_t)(cpu->s + offset);
+	return cpu->e ? (uint16_t)(0x100u | (value & 0xffu)) : value;
+}
+
+static bool stack_read(const struct iigs_cpu *cpu, unsigned offset, uint8_t *bytes, unsigned size)
+{
+	for (unsigned i = 0; i < size; ++i) {
+		if (!iigs_guest_read(cpu->memory, stack_address(cpu, offset + i), bytes + i, 1))
+			return false;
+	}
+	return true;
+}
+
+static bool stack_writable(const struct iigs_cpu *cpu, unsigned offset, unsigned size)
+{
+	for (unsigned i = 0; i < size; ++i) {
+		if (!iigs_guest_range(cpu->memory, stack_address(cpu, offset + i), 1, true))
+			return false;
+	}
+	return true;
+}
+
+/* Writes all bytes or none. */
+static bool stack_write(const struct iigs_cpu *cpu, unsigned offset, const uint8_t *bytes, unsigned size)
+{
+	if (!stack_writable(cpu, offset, size))
+		return false;
+	for (unsigned i = 0; i < size; ++i)
+		iigs_guest_write(cpu->memory, stack_address(cpu, offset + i), bytes + i, 1);
+	return true;
+}
+
+static bool stop(struct iigs_dispatch *dispatch, enum iigs_dispatch_stop reason)
+{
+	dispatch->result.stop = reason;
+	return false;
+}
+
+static bool bad_guest(struct iigs_dispatch *dispatch)
+{
+	dispatch->guest_depth = 0;
+	dispatch->oom.active = false;
+	return stop(dispatch, IIGS_DISPATCH_BAD_FRAME);
+}
+
+void iigs_dispatch_install(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu)
+{
+	cpu->memory->page[TOOL_VECTOR >> 8] |= IIGS_PAGE_TRAP;
+	cpu->memory->page[GUEST_RETURN >> 8] |= IIGS_PAGE_TRAP;
+	cpu->context = dispatch;
+	cpu->trap = iigs_dispatch_trap;
+}
+
+/* Take the parameters off the stack, leave the result there and go back to the program. The accumulator gets the error, the carry flag
+ * says whether there is one, and the decimal flag is clear (Toolbox Reference 1, chapter 2).
+ */
+static bool complete_tool(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu, uint16_t error, uint32_t value)
+{
+	const struct iigs_dispatch_result *report = &dispatch->result;
+	uint8_t returns[6], result[16] = {0};
+	bool second = (report->vector & 4) != 0;
+	unsigned header = second ? 6u : 3u;
+	unsigned result_size = report->call->result_bytes;
+	unsigned length = (unsigned)report->stack_size - result_size;
+	iigs_write(result, result_size < 4 ? result_size : 4, value);
+	if (!stack_read(cpu, 1, returns, header) || !stack_write(cpu, header + length + 1, result, result_size) ||
+		(second && !stack_write(cpu, length + 4, returns + 3, 3)))
+		return stop(dispatch, IIGS_DISPATCH_BAD_FRAME);
+	uint32_t rtl = iigs_read(returns, 3);
+	cpu->s = stack_address(cpu, length + 3);
+	cpu->pc = (uint16_t)(rtl + 1);
+	cpu->pbr = (uint8_t)(rtl >> 16);
+	cpu->a = error;
+	cpu->p = (uint8_t)((cpu->p & ~(IIGS_P_C | IIGS_P_D)) | (error ? IIGS_P_C : 0));
+	return true;
+}
+
+static struct iigs_guest_registers registers(const struct iigs_cpu *cpu)
+{
+	return (struct iigs_guest_registers){cpu->a, cpu->x, cpu->y, cpu->d, cpu->dbr, cpu->p};
+}
+
+static bool invoke(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu,
+	iigs_handler handler, const struct iigs_guest_result *returned)
+{
+	struct iigs_dispatch_result *report = &dispatch->result;
+	const struct iigs_call *call = report->call;
+	struct iigs_invocation request = {
+		.dispatch = dispatch, .memory = cpu->memory, .report = report, .returned = returned,
+		.guest.registers = registers(cpu),
+	};
+	/* A program pushes the first parameter first, so it is at the highest address. */
+	unsigned offset = (unsigned)report->stack_size - call->result_bytes;
+	for (unsigned i = 0; i < call->parameter_count; ++i) {
+		offset -= call->parameter_bytes[i];
+		request.arguments[i] = iigs_read(report->stack_bytes + offset, call->parameter_bytes[i]);
+	}
+	uint16_t error = handler(&request);
+	report->error = error;
+	if (report->stop != IIGS_DISPATCH_NONE)
+		return false;
+	if (request.guest.resume)
+		return iigs_guest_enter(dispatch, cpu, &request.guest) || bad_guest(dispatch);
+	return complete_tool(dispatch, cpu, error, request.value);
+}
+
+bool iigs_guest_enter(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu, const struct iigs_guest_request *request)
+{
+	uint8_t frame[3 + 2 * IIGS_GUEST_STACK_BYTES] = {0};
+	if (!request->resume || request->argument_size > IIGS_GUEST_STACK_BYTES ||
+		request->result_size > IIGS_GUEST_STACK_BYTES || dispatch->guest_depth == IIGS_GUEST_DEPTH ||
+		!iigs_guest_range(cpu->memory, request->target, 1, false) ||
+		(cpu->memory->page[request->target >> 8] & IIGS_PAGE_TRAP))
+		return false;
+	unsigned size = 3 + request->argument_size + request->result_size;
+	/* Do not let the frame wrap in page one over the stack that is there. */
+	if (cpu->e && size > (cpu->s & 0xffu))
+		return false;
+	iigs_write(frame, 3, GUEST_RETURN - 1);
+	memcpy(frame + 3, request->arguments, request->argument_size);
+	struct iigs_cpu entry = *cpu;
+	entry.s = stack_address(cpu, 0u - size);
+	if (!stack_write(&entry, 1, frame, size))
+		return false;
+	dispatch->guest[dispatch->guest_depth++] = (struct iigs_guest_frame){
+		.cpu = *cpu, .report = dispatch->result, .resume = request->resume,
+		.stack = stack_address(cpu, 0u - request->result_size), .result_size = request->result_size, .emulation = cpu->e,
+	};
+	entry.pc = (uint16_t)request->target;
+	entry.pbr = (uint8_t)(request->target >> 16);
+	entry.a = request->registers.a;
+	entry.x = request->registers.x;
+	entry.y = request->registers.y;
+	entry.d = request->registers.d;
+	entry.dbr = request->registers.dbr;
+	entry.p = request->registers.p;
+	if (entry.e)
+		entry.p |= IIGS_P_M | IIGS_P_X;
+	if (entry.p & IIGS_P_X) {
+		entry.x &= 0xffu;
+		entry.y &= 0xffu;
+	}
+	*cpu = entry;
+	return true;
+}
+
+static bool return_from_guest(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu)
+{
+	if (!dispatch->guest_depth)
+		return bad_guest(dispatch);
+	const struct iigs_guest_frame *saved = &dispatch->guest[--dispatch->guest_depth];
+	iigs_handler resume = saved->resume;
+	struct iigs_guest_result returned = {.registers = registers(cpu)};
+	dispatch->result = saved->report;
+	if (cpu->s != saved->stack || cpu->e != saved->emulation || !stack_read(cpu, 1, returned.bytes, saved->result_size))
+		return bad_guest(dispatch);
+	/* The time and the interrupt lines are those of the running machine. */
+	struct iigs_cpu restored = saved->cpu;
+	restored.cycles = cpu->cycles;
+	restored.irq = cpu->irq;
+	restored.nmi = cpu->nmi;
+	*cpu = restored;
+	return invoke(dispatch, cpu, resume, &returned);
+}
+
+static bool continue_launch(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu, struct iigs_omf_error *error)
+{
+	struct iigs_omf_image *image = dispatch->image;
+	/* GS/OS Reference, chapter 8, InitialLoad: an initialization segment runs as soon as it is loaded. */
+	while (dispatch->launch.next < image->count) {
+		size_t index = dispatch->launch.next++;
+		if (!iigs_omf_materialize_static(dispatch->mm, image, index, error))
+			goto invalid;
+		const struct iigs_omf_segment *segment = iigs_omf_segment(image->file, index);
+		uint32_t address = image->segments[index].address;
+		if (!address || (segment->kind & IIGS_OMF_TYPE) != IIGS_OMF_INIT)
+			continue;
+		uint8_t rtl[3];
+		struct iigs_cpu entry = *cpu;
+		iigs_write(rtl, sizeof(rtl), INIT_RETURN - 1);
+		entry.s = stack_address(cpu, 0u - (unsigned)sizeof(rtl));
+		if (!stack_write(&entry, 1, rtl, sizeof(rtl))) {
+			if (error)
+				*error = (struct iigs_omf_error){0, "cannot push initialization return frame"};
+			goto invalid;
+		}
+		/* GUESS: the loader runs in the full native mode, as a program does; the manual leaves the registers of the segment open. */
+		if (!entry.e)
+			entry.p &= (uint8_t)~(IIGS_P_M | IIGS_P_X);
+		entry.pbr = (uint8_t)((address + segment->entry) >> 16);
+		entry.pc = (uint16_t)(address + segment->entry);
+		*cpu = entry;
+		return true;
+	}
+	/* GS/OS Reference, chapter 2, table 2-3 */
+	dispatch->launch.active = false;
+	cpu->a = image->owner;
+	cpu->x = cpu->y = 0;
+	cpu->d = image->direct_page;
+	cpu->s = image->stack;
+	cpu->pbr = (uint8_t)(image->entry >> 16);
+	cpu->pc = (uint16_t)image->entry;
+	cpu->e = false;
+	cpu->p &= (uint8_t)~(IIGS_P_M | IIGS_P_X);
+	return true;
+invalid:
+	dispatch->launch.active = false;
+	iigs_omf_unload(dispatch->mm, image);
+	dispatch->image = NULL;
+	return stop(dispatch, IIGS_DISPATCH_BAD_FRAME);
+}
+
+bool iigs_dispatch_launch(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu,
+	const struct iigs_omf *file, uint16_t owner, struct iigs_omf_image *image, struct iigs_omf_error *error)
+{
+	if (dispatch->guest_depth || dispatch->launch.active) {
+		if (error)
+			*error = (struct iigs_omf_error){0, "another dispatch operation is in progress"};
+		return false;
+	}
+	if (!iigs_omf_prepare(file, dispatch->mm, owner, image, error))
+		return false;
+	if (!image->entry) {
+		iigs_omf_unload(dispatch->mm, image);
+		if (error)
+			*error = (struct iigs_omf_error){0, "load file has no main entry"};
+		return false;
+	}
+	iigs_dispatch_install(dispatch, cpu);
+	dispatch->image = image;
+	image->libraries = dispatch->libraries;
+	dispatch->launch.next = 0;
+	dispatch->launch.stack = cpu->s;
+	dispatch->launch.emulation = cpu->e;
+	dispatch->launch.active = true;
+	return continue_launch(dispatch, cpu, error);
+}
+
+/* The instruction that a return address of a JSL belongs to */
+static uint32_t jsl(uint32_t rtl)
+{
+	return (rtl & 0xff0000u) | (uint16_t)(rtl - 3);
+}
+
+/* The jump-table entry of a segment that is not in memory: load it, and go on in it as if the program had jumped there itself. */
+static bool jump_load(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu)
+{
+	uint32_t target;
+	struct iigs_omf_error error;
+	if (!dispatch->mm || !dispatch->image ||
+		!iigs_omf_jump(dispatch->mm, dispatch->image, dispatch->result.caller, &target, &error))
+		return stop(dispatch, IIGS_DISPATCH_BAD_FRAME);
+	cpu->s = stack_address(cpu, 3);
+	cpu->pc = (uint16_t)target;
+	cpu->pbr = (uint8_t)(target >> 16);
+	return true;
+}
+
+bool iigs_dispatch_trap(void *context, struct iigs_cpu *cpu)
+{
+	struct iigs_dispatch *dispatch = context;
+	struct iigs_dispatch_result *report = &dispatch->result;
+	uint8_t returns[6];
+	*report = (struct iigs_dispatch_result){.vector = (uint32_t)cpu->pbr << 16 | cpu->pc};
+	if (!cpu->memory || !cpu->memory->ram)
+		return stop(dispatch, IIGS_DISPATCH_BAD_FRAME);
+	if (report->vector == GUEST_RETURN)
+		return return_from_guest(dispatch, cpu);
+	if (report->vector == INIT_RETURN) {
+		if (!dispatch->launch.active || cpu->s != dispatch->launch.stack || cpu->e != dispatch->launch.emulation)
+			return stop(dispatch, IIGS_DISPATCH_BAD_FRAME);
+		return continue_launch(dispatch, cpu, NULL);
+	}
+	if (!stack_read(cpu, 1, returns, 3))
+		return stop(dispatch, IIGS_DISPATCH_BAD_FRAME);
+	report->caller = jsl(iigs_read(returns, 3));
+	bool second = false;
+	switch (report->vector) {
+	case IIGS_JUMP_LOAD_VECTOR:
+		return jump_load(dispatch, cpu);
+	case TOOL_VECTOR_2:
+	case USER_VECTOR_2:
+		second = true;
+		if (!stack_read(cpu, 4, returns + 3, 3))
+			return stop(dispatch, IIGS_DISPATCH_BAD_FRAME);
+		report->caller = jsl(iigs_read(returns + 3, 3));
+		break;
+	case TOOL_VECTOR:
+	case USER_VECTOR:
+		break;
+	default:
+		return stop(dispatch, IIGS_DISPATCH_BAD_FRAME);
+	}
+	report->family = report->vector == USER_VECTOR || report->vector == USER_VECTOR_2 ? IIGS_CALL_USER : IIGS_CALL_TOOL;
+	report->number = cpu->x;
+	const struct iigs_call *call = report->call = iigs_call_lookup(report->family, report->number);
+	if (!call)
+		return stop(dispatch, IIGS_DISPATCH_MISSING);
+	unsigned header = second ? 6u : 3u;
+	unsigned length = 0;
+	for (unsigned i = 0; i < call->parameter_count; ++i)
+		length += call->parameter_bytes[i];
+	unsigned total = length + call->result_bytes;
+	if (!stack_read(cpu, header + 1, report->stack_bytes, total))
+		return stop(dispatch, IIGS_DISPATCH_BAD_FRAME);
+	report->stack_size = total;
+	iigs_handler handler = iigs_handler_for(call);
+	if (!handler)
+		return stop(dispatch, IIGS_DISPATCH_MISSING);
+	/* Check now what complete_tool will write: the handler's work could not be taken back. */
+	if (!stack_writable(cpu, header + length + 1, call->result_bytes) || (second && !stack_writable(cpu, length + 4, 3)))
+		return stop(dispatch, IIGS_DISPATCH_BAD_FRAME);
+	return invoke(dispatch, cpu, handler, NULL);
+}

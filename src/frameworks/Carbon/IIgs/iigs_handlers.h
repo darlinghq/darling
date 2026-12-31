@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Lubos Dolezel
+//
+// What the native side of a call gets from the dispatcher, for the files that implement tool sets
+#ifndef IIGS_HANDLERS_H
+#define IIGS_HANDLERS_H
+
+#include "iigs_dispatch.h"
+
+struct iigs_guest_registers {
+	uint16_t a, x, y, d;
+	uint8_t dbr, p;
+};
+
+#define IIGS_GUEST_STACK_BYTES 128u
+
+/* A routine of the guest to run before the call is answered. It is entered as by JSL and returns by RTL. */
+struct iigs_guest_request {
+	iigs_handler resume; /* goes on with the call when the routine has returned */
+	uint32_t target;
+	struct iigs_guest_registers registers; /* the caller's, unless the handler changes them */
+	/* The routine takes its arguments off the stack and leaves the result, whose space is above them. */
+	unsigned argument_size, result_size;
+	uint8_t arguments[IIGS_GUEST_STACK_BYTES]; /* from the lowest address, after the return address */
+};
+
+struct iigs_guest_result {
+	struct iigs_guest_registers registers;
+	uint8_t bytes[IIGS_GUEST_STACK_BYTES];
+};
+
+struct iigs_invocation {
+	struct iigs_dispatch *dispatch;
+	struct iigs_memory *memory;
+	const struct iigs_dispatch_result *report;
+	uint32_t arguments[32]; /* in the order in which the manual declares them */
+	uint32_t value;         /* the result */
+	/* A handler that sets guest.resume is suspended: its error and value are ignored, and resume is called with the same arguments
+	 * and with returned set.
+	 */
+	struct iigs_guest_request guest;
+	const struct iigs_guest_result *returned;
+};
+
+/* The handlers of a tool set by their function numbers, the high bytes of the calls' numbers */
+struct iigs_handler_table {
+	const iigs_handler *handlers;
+	size_t count;
+};
+#define IIGS_HANDLER_TABLE(array) { array, sizeof(array) / sizeof((array)[0]) }
+extern const struct iigs_handler_table iigs_memory_handlers;
+/* The handler of a row of the table, or NULL */
+iigs_handler iigs_handler_for(const struct iigs_call *call);
+
+/* Enter a routine of the guest from where the processor stands. False, with nothing changed, if the stack or the target is not
+ * usable memory or too many calls wait already. The dispatcher does it for a handler that fills in call->guest.
+ */
+bool iigs_guest_enter(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu, const struct iigs_guest_request *request);
+
+#endif

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Lubos Dolezel
 //
-// What the tests of the Memory Manager and of the loader share
+// What the tests of the Memory Manager, of the loader and of the dispatcher share
 #ifndef IIGS_TEST_H
 #define IIGS_TEST_H
 

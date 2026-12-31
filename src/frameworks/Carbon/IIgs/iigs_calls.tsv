@@ -1,0 +1,40 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Lubos Dolezel
+#
+# The calls of the Apple IIgs system that Darling serves; iigs_calls.py makes a C table of it. Sizes are bytes on the stack, the
+# parameters in the order in which the manual declares them. The last column says where the manual describes the call.
+family	number	name	result_bytes	parameter_bytes	document
+tool	0102	MMBootInit	0	-	Toolbox Ref. 1, ch. 12
+tool	0202	MMStartUp	2	-	Toolbox Ref. 1, ch. 12
+tool	0302	MMShutDown	0	2	Toolbox Ref. 1, ch. 12
+tool	0402	MMVersion	2	-	Toolbox Ref. 1, ch. 12
+tool	0502	MMReset	0	-	Toolbox Ref. 1, ch. 12
+tool	0602	MMStatus	2	-	Toolbox Ref. 1, ch. 12
+tool	0902	NewHandle	4	4,2,2,4	Toolbox Ref. 1, ch. 12
+tool	0A02	ReAllocHandle	0	4,2,2,4,4	Toolbox Ref. 1, ch. 12
+tool	0B02	RestoreHandle	0	4	Toolbox Ref. 1, ch. 12
+tool	0C02	AddToOOMQueue	0	4	Toolbox Ref. 3, ch. 36
+tool	0D02	RemoveFromOOMQueue	0	4	Toolbox Ref. 3, ch. 36
+tool	1002	DisposeHandle	0	4	Toolbox Ref. 1, ch. 12
+tool	1102	DisposeAll	0	2	Toolbox Ref. 1, ch. 12
+tool	1202	PurgeHandle	0	4	Toolbox Ref. 1, ch. 12
+tool	1302	PurgeAll	0	2	Toolbox Ref. 1, ch. 12
+tool	1802	GetHandleSize	4	4	Toolbox Ref. 1, ch. 12
+tool	1902	SetHandleSize	0	4,4	Toolbox Ref. 1, ch. 12
+tool	1A02	FindHandle	4	4	Toolbox Ref. 1, ch. 12
+tool	1B02	FreeMem	4	-	Toolbox Ref. 1, ch. 12
+tool	1C02	MaxBlock	4	-	Toolbox Ref. 1, ch. 12
+tool	1D02	TotalMem	4	-	Toolbox Ref. 1, ch. 12
+tool	1E02	CheckHandle	0	4	Toolbox Ref. 1, ch. 12
+tool	1F02	CompactMem	0	-	Toolbox Ref. 1, ch. 12
+tool	2002	HLock	0	4	Toolbox Ref. 1, ch. 12
+tool	2102	HLockAll	0	2	Toolbox Ref. 1, ch. 12
+tool	2202	HUnlock	0	4	Toolbox Ref. 1, ch. 12
+tool	2302	HUnlockAll	0	2	Toolbox Ref. 1, ch. 12
+tool	2402	SetPurge	0	2,4	Toolbox Ref. 1, ch. 12
+tool	2502	SetPurgeAll	0	2,2	Toolbox Ref. 1, ch. 12
+tool	2802	PtrToHand	0	4,4,4	Toolbox Ref. 1, ch. 12
+tool	2902	HandToPtr	0	4,4,4	Toolbox Ref. 1, ch. 12
+tool	2A02	HandToHand	0	4,4,4	Toolbox Ref. 1, ch. 12
+tool	2B02	BlockMove	0	4,4,4	Toolbox Ref. 1, ch. 12
+tool	2F02	RealFreeMem	4	-	Toolbox Ref. 3, ch. 36
