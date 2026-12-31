@@ -455,6 +455,25 @@ tool	0912	CopyPixels	0	4,4,4,4,2,4	Toolbox Ref. 2, ch. 17
 tool	0A12	WaitCursor	0	-	Toolbox Ref. 2, ch. 17
 tool	0B12	DrawIcon	0	4,2,2,2	Toolbox Ref. 2, ch. 17
 tool	0C12	SpecialRect	0	4,2,2	Toolbox Ref. 3, ch. 44
+tool	011A	SeqBootInit	0	-	Toolbox Ref. 3, ch. 40
+tool	021A	SeqStartUp	0	2,2,2,2	Toolbox Ref. 3, ch. 40
+tool	031A	SeqShutDown	0	-	Toolbox Ref. 3, ch. 40
+tool	041A	SeqVersion	2	-	Toolbox Ref. 3, ch. 40
+tool	051A	SeqReset	0	-	Toolbox Ref. 3, ch. 40
+tool	061A	SeqStatus	2	-	Toolbox Ref. 3, ch. 40
+tool	091A	SetIncr	0	2	Toolbox Ref. 3, ch. 40
+tool	0A1A	ClearIncr	2	-	Toolbox Ref. 3, ch. 40
+tool	0B1A	GetTimer	2	-	Toolbox Ref. 3, ch. 40
+tool	0C1A	GetLoc	6	-	Toolbox Ref. 3, ch. 40
+tool	0D1A	SeqAllNotesOff	0	-	Toolbox Ref. 3, ch. 40
+tool	0E1A	SetTrkInfo	0	2,2,2	Toolbox Ref. 3, ch. 40
+tool	0F1A	StartSeq	0	4,4,4	Toolbox Ref. 3, ch. 40
+tool	101A	StepSeq	0	-	Toolbox Ref. 3, ch. 40
+tool	111A	StopSeq	0	2	Toolbox Ref. 3, ch. 40
+tool	121A	SetInstTable	0	4	Toolbox Ref. 3, ch. 40
+tool	131A	StartInts	0	-	Toolbox Ref. 3, ch. 40
+tool	141A	StopInts	0	-	Toolbox Ref. 3, ch. 40
+tool	151A	StartSeqRel	0	4,4,4	Toolbox Ref. 3, ch. 40
 tool	011B	FMBootInit	0	-	Toolbox Ref. 1, ch. 8
 tool	021B	FMStartUp	0	2,2	Toolbox Ref. 1, ch. 8
 tool	031B	FMShutDown	0	-	Toolbox Ref. 1, ch. 8
@@ -477,6 +496,17 @@ tool	181B	FMSetSysFont	0	4	Toolbox Ref. 1, ch. 8
 tool	191B	FMGetSysFID	4	-	Toolbox Ref. 1, ch. 8
 tool	1A1B	FMGetCurFID	4	-	Toolbox Ref. 1, ch. 8
 tool	1C1B	InstallWithStats	0	4,2,4	Toolbox Ref. 3, ch. 32
+tool	011D	ACEBootInit	0	-	Toolbox Ref. 3, ch. 27
+tool	021D	ACEStartUp	0	2	Toolbox Ref. 3, ch. 27
+tool	031D	ACEShutDown	0	-	Toolbox Ref. 3, ch. 27
+tool	041D	ACEVersion	2	-	Toolbox Ref. 3, ch. 27
+tool	051D	ACEReset	0	-	Toolbox Ref. 3, ch. 27
+tool	061D	ACEStatus	2	-	Toolbox Ref. 3, ch. 27
+tool	071D	ACEInfo	4	2	Toolbox Ref. 3, ch. 27
+tool	091D	ACECompress	0	4,4,4,4,2,2	Toolbox Ref. 3, ch. 27
+tool	0A1D	ACEExpand	0	4,4,4,4,2,2	Toolbox Ref. 3, ch. 27
+tool	0B1D	ACECompBegin	0	-	Toolbox Ref. 3, ch. 27
+tool	0C1D	ACEExpBegin	0	-	Toolbox Ref. 3, ch. 27
 tool	011E	ResourceBootInit	0	-	Toolbox Ref. 3, ch. 45
 tool	021E	ResourceStartUp	0	2	Toolbox Ref. 3, ch. 45
 tool	031E	ResourceShutDown	0	-	Toolbox Ref. 3, ch. 45
@@ -517,6 +547,18 @@ tool	271E	LoadAbsResource	4	4,4,2,4	Toolbox Ref. 3, ch. 45
 tool	281E	ResourceConverter	0	4,2,2	Toolbox Ref. 3, ch. 45
 tool	2E1E	OpenResourceFileByID	2	2,2	System 6.0.1 Prog. Ref., ch. 1
 tool	2F1E	CompactResourceFile	0	2,2	System 6.0.1 Prog. Ref., ch. 1
+tool	0120	MidiBootInit	0	-	Toolbox Ref. 3, ch. 38
+tool	0220	MidiStartUp	0	2,2	Toolbox Ref. 3, ch. 38
+tool	0320	MidiShutDown	0	-	Toolbox Ref. 3, ch. 38
+tool	0420	MidiVersion	2	-	Toolbox Ref. 3, ch. 38
+tool	0520	MidiReset	0	-	Toolbox Ref. 3, ch. 38
+tool	0620	MidiStatus	2	-	Toolbox Ref. 3, ch. 38
+tool	0920	MidiControl	0	2,4	Toolbox Ref. 3, ch. 38
+tool	0A20	MidiDevice	0	2,4	Toolbox Ref. 3, ch. 38
+tool	0B20	MidiClock	0	2,4	Toolbox Ref. 3, ch. 38
+tool	0C20	MidiInfo	4	2	Toolbox Ref. 3, ch. 38
+tool	0D20	MidiReadPacket	2	4,2	Toolbox Ref. 3, ch. 38
+tool	0E20	MidiWritePacket	2	4	Toolbox Ref. 3, ch. 38
 os	0001	CREATE	0	4,2,2,4,2,2,2	GS/OS Ref., app. A, p. 369
 os	0002	DESTROY	0	4	GS/OS Ref., app. A, p. 374
 os	0004	CHANGE_PATH	0	4,4	GS/OS Ref., app. A, p. 365
