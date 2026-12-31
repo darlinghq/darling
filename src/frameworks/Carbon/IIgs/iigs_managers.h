@@ -76,6 +76,11 @@ bool iigs_event_next(struct iigs_managers *managers, uint16_t mask, bool remove,
 void iigs_event_pack(uint8_t *bytes, const struct iigs_event *event);
 void iigs_event_unpack(const uint8_t *bytes, struct iigs_event *event);
 void iigs_events_close(struct iigs_managers *managers);
+/* For the hardware registers of the machine: where the mouse is and whether its button is down, and the next key, if there is one. The key
+ * is taken from the queue, or from Carbon while the Event Manager is not started.
+ */
+void iigs_event_mouse(struct iigs_managers *managers, uint16_t *x, uint16_t *y, bool *down);
+bool iigs_event_key(struct iigs_managers *managers, uint8_t *key);
 
 /* The address of the port that stands for a window of ours, or 0 */
 uint32_t iigs_window_address(struct iigs_managers *managers, WindowRef ref);
