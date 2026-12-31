@@ -23,8 +23,9 @@
 // recorded as sandboxed, which sandbox_check() reports, but the command can do all that it could do
 // without a sandbox. Do not rely on it to confine a program.
 //
-// Provenance: written from the manual page sandbox-exec(1), which gives the options. The exit codes
-// are the sysexits(3) values for each failure; the manual page does not list them.
+// Provenance: written from the manual page sandbox-exec(1), which gives the options. It does not list
+// the exit codes: they are those seen on macOS 26.7.3 (64 for a wrong command line, 65 for a profile
+// that cannot be read or compiled, 71 for a command that cannot be run).
 #include <err.h>
 #include <errno.h>
 #include <sandbox/sandbox.h>
@@ -34,7 +35,7 @@
 #include <sysexits.h>
 #include <unistd.h>
 
-// Prints how to call the program and ends it; Example (#bybylang): fn usage() { eprint("usage: ..."); exit(64) }
+// Prints how to call the program and ends it
 static void __attribute__((noreturn)) usage(void)
 {
 	fprintf(stderr, "usage: sandbox-exec [-f profile-file] [-n profile-name] [-p profile-string]\n"
@@ -42,37 +43,37 @@ static void __attribute__((noreturn)) usage(void)
 	exit(EX_USAGE);
 }
 
-// Adds one -D key=value to the profile parameters; Example (#bybylang): fn set_param(params, text) { key, value = split(text, "="); params[key] = value }
+// Adds one -D key=value to the profile parameters
 static void set_param(void *params, char *definition)
 {
-	// the value starts after the first '='; Example (#bybylang): at = find(definition, "=")
+	// the value starts after the first '='
 	char *value = strchr(definition, '=');
 
-	if (value == NULL || value == definition)
+	if (value == NULL)
 		errx(EX_USAGE, "-D %s: expected key=value", definition);
-	// ends the key where the '=' was; Example (#bybylang): key = definition[0..at]; value = definition[at + 1..]
+	// ends the key where the '=' was
 	*value++ = '\0';
 	if (sandbox_set_param(params, definition, value) != 0)
 		err(EX_OSERR, "-D %s", definition);
 }
 
-// Compiles the profile, applies it to this process and becomes the command; Example (#bybylang): fn main(args) { apply(compile(profile)); exec(command) }
+// Compiles the profile, applies it to this process and becomes the command
 int main(int argc, char *argv[])
 {
 	const char *file = NULL, *name = NULL, *string = NULL;
 	void *params = sandbox_create_params(), *profile;
 	char *error = NULL;
-	int option;
+	int option, profiles = 0;
 
 	if (params == NULL)
 		err(EX_OSERR, "sandbox_create_params");
 
-	// getopt() stops at the command, so its own options stay with it; Example (#bybylang): for option in args until not starts_with("-")
+	// getopt() stops at the command, so its own options stay with it
 	while ((option = getopt(argc, argv, "f:n:p:D:")) != -1) {
 		switch (option) {
-			case 'f': file = optarg; break;
-			case 'n': name = optarg; break;
-			case 'p': string = optarg; break;
+			case 'f': file = optarg; profiles++; break;
+			case 'n': name = optarg; profiles++; break;
+			case 'p': string = optarg; profiles++; break;
 			case 'D': set_param(params, optarg); break;
 			default: usage();
 		}
@@ -80,14 +81,14 @@ int main(int argc, char *argv[])
 	argc -= optind;
 	argv += optind;
 
-	// one profile and a command are needed; Example (#bybylang): if count(file, name, string) != 1 or len(command) == 0 { usage() }
-	if ((file != NULL) + (name != NULL) + (string != NULL) != 1 || argc == 0)
+	// one profile and a command are needed
+	if (profiles != 1 || argc == 0)
 		usage();
 
 	if (file != NULL) {
-		// libsandbox does not read the file, so a missing one has to be noticed here; Example (#bybylang): if not readable(file) { fail(file) }
+		// libsandbox does not read the file, so a missing one has to be noticed here
 		if (access(file, R_OK) != 0)
-			err(EX_NOINPUT, "%s", file);
+			err(EX_DATAERR, "%s", file);
 		profile = sandbox_compile_file(file, params, &error);
 	} else if (name != NULL) {
 		profile = sandbox_compile_named(name, params, &error);

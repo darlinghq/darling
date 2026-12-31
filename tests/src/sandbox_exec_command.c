@@ -17,7 +17,7 @@ extern int sandbox_check(pid_t pid, const char *operation, int type, ...);
 
 static int failures;
 
-// Runs a program and gives its exit status, or -1 if it did not start or was killed; Example (#bybylang): fn run(args) { return spawn(args).wait() }
+// Runs a program and gives its exit status, or -1 if it did not start or was killed
 static int run(char *const argv[])
 {
 	pid_t pid;
@@ -28,7 +28,7 @@ static int run(char *const argv[])
 	return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
 }
 
-// Counts and prints a result that differs from the expected one; Example (#bybylang): fn check(got, want, what) { if got != want { fail(what) } }
+// Counts and prints a result that differs from the expected one
 static void check(int got, int want, const char *what)
 {
 	if (got != want) {
@@ -43,7 +43,7 @@ int main(int argc, char *argv[])
 	unsigned int size = sizeof(self);
 	char tool[] = "/usr/bin/sandbox-exec", allow[] = "(version 1)(allow default)";
 
-	// the command: 42 if it has a sandbox and got its option, else 1; Example (#bybylang): if args[1] == "-child" { exit(sandboxed() ? 42 : 1) }
+	// the command: 42 if it has a sandbox and got its option, else 1
 	if (argc > 1)
 		return strcmp(argv[1], "-child") == 0 && argc == 3 && strcmp(argv[2], "-x") == 0
 				&& sandbox_check(getpid(), NULL, 0) == 1 ? 42 : 1;
@@ -54,10 +54,12 @@ int main(int argc, char *argv[])
 	check(run((char *[]){tool, "-p", allow, self, "-child", "-x", NULL}), 42, "-p");
 	check(run((char *[]){tool, "-D", "HOME=/tmp", "-p", allow, self, "-child", "-x", NULL}), 42, "-D and -p");
 	check(run((char *[]){tool, "-n", "no-network", self, "-child", "-x", NULL}), 42, "-n");
-	if (run((char *[]){tool, "-f", "/nonexistent.sb", self, "-child", "-x", NULL}) == 42) {
-		failures++;
-		printf("FAIL -f with a missing file ran the command\n");
-	}
+	// exit codes as on macOS 26.7.3: the manual page does not list them
+	check(run((char *[]){tool, "-f", "/nonexistent.sb", self, "-child", "-x", NULL}), 65, "-f with a missing file");
+	check(run((char *[]){tool, self, NULL}), 64, "no profile");
+	check(run((char *[]){tool, "-p", allow, "-p", allow, self, "-child", "-x", NULL}), 64, "two profiles");
+	check(run((char *[]){tool, "-D", "=x", "-p", allow, self, "-child", "-x", NULL}), 42, "-D with an empty key");
+	check(run((char *[]){tool, "-p", allow, "/nonexistent", NULL}), 71, "a command that is not there");
 	printf(failures ? "FAILED\n" : "PASS\n");
 	return failures != 0;
 }
