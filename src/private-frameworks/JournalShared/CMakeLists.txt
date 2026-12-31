@@ -21,17 +21,19 @@ add_framework(JournalShared
 		Foundation
 		CoreFoundation
 		CoreGraphics
+		CoreLocation
 		CoreData
 		CloudKit
 		AVFoundation
 		AVFAudio # re-exported by AVFoundation
+		CoreMedia
 		CoreSpotlight
 		UniformTypeIdentifiers
 
 	LINK_FLAGS "-Wl,-no_implicit_dylibs"
 )
 
-if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND TARGET swiftFeatureFlags AND TARGET swiftFoundation AND TARGET swiftCoreGraphics AND TARGET swiftCoreData AND TARGET swiftCloudKit AND TARGET swiftAVFoundation AND TARGET swiftUniformTypeIdentifiers AND TARGET swiftObjectiveC AND TARGET swiftDarwin)
+if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND TARGET swiftFeatureFlags AND TARGET swiftFoundation AND TARGET swiftCoreGraphics AND TARGET swiftCoreLocation AND TARGET swiftCoreData AND TARGET swiftCloudKit AND TARGET swiftAVFoundation AND TARGET swiftUniformTypeIdentifiers AND TARGET swiftObjectiveC AND TARGET swiftDarwin)
 	set(DARLING_SWIFT_STDLIB_MODULES "${DARLING_SWIFT_SOURCE_DIR}/stdlib-modules")
 	add_darling_swift_object(JournalShared
 		SOURCES
@@ -39,7 +41,10 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND TARGET swiftFeatureFlags AN
 			swift/ServicesAndConfig.swift
 			swift/DiagnosticsAndMedia.swift
 			swift/Extensions.swift
-		MODULES FeatureFlags Foundation CoreGraphics CoreData CloudKit AVFoundation UniformTypeIdentifiers ObjectiveC Darwin
+			swift/AssetMetadataMedia.swift
+			swift/AssetMetadataLocationAndHealth.swift
+			swift/AssetMetadataWellnessAndReader.swift
+		MODULES FeatureFlags Foundation CoreGraphics CoreLocation CoreData CloudKit AVFoundation UniformTypeIdentifiers ObjectiveC Darwin
 		MODULE_SUBDIR JournalShared
 		FLAGS -enable-library-evolution -Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols
 			-Xcc "-fmodule-map-file=${DARLING_SWIFT_SOURCE_DIR}/overlays/shims/overlay-shims.modulemap")
@@ -49,7 +54,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND TARGET swiftFeatureFlags AN
 	target_link_libraries(JournalShared PRIVATE
 		"${DARLING_SWIFT_SOURCE_DIR}/libswiftCore.dylib"
 		"${DARLING_SWIFT_SOURCE_DIR}/libswift_Concurrency.dylib")
-	foreach (module IN ITEMS FeatureFlags Foundation CoreGraphics CoreData CloudKit AVFoundation UniformTypeIdentifiers ObjectiveC Darwin)
+	foreach (module IN ITEMS FeatureFlags Foundation CoreGraphics CoreLocation CoreData CloudKit AVFoundation UniformTypeIdentifiers ObjectiveC Darwin)
 		target_link_libraries(JournalShared PRIVATE "$<TARGET_FILE:swift${module}>")
 		add_dependencies(JournalShared swift${module})
 	endforeach()

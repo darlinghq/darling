@@ -306,7 +306,12 @@ QD_HIDDEN void QDPortMoveOrigin(struct QDPort *port, short dh, short dv);
 QD_HIDDEN Boolean QDDisplayPixelFormat(PixMap *pm);
 // The color table of the main screen changed: what shows it is shown again (QDDevices.c).
 QD_HIDDEN void QDDeviceTableChanged(GDHandle gd);
-enum { kQDEntryProtected = 1, kQDEntryReserved = 2 };
+// Animated: held by the Palette Manager for an animated palette entry, apart from the program's own ReserveEntry.
+enum { kQDEntryProtected = 1, kQDEntryReserved = 2, kQDEntryAnimated = 4 };
+// Marks or unmarks an entry of a device's table as animated; true when that changed something.
+QD_HIDDEN Boolean _QDDeviceHoldAnimatedEntry(GDHandle gd, long index, Boolean hold);
+// Whether the table is the main screen's and the entry is reserved or animated: Color QuickDraw draws with no such entry.
+QD_HIDDEN Boolean _QDTableEntryHeld(CTabHandle table, long index);
 // whether the entry of the device's color table carries the mark (ProtectEntry, ReserveEntry)
 QD_HIDDEN Boolean _QDDeviceEntryMarked(GDHandle gd, long index, unsigned char mark);
 // Whether the BitMap is the one of the main screen when the screen has more than one bit a pixel (qd.screenBits): it has the base

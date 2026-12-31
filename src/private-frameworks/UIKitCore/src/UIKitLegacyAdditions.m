@@ -140,8 +140,17 @@ static NSDictionary *attributesFor(UIFont *font, NSLineBreakMode mode, NSTextAli
 
 - (CGSize)sizeWithFont:(UIFont *)font
 {
+	/* GUESS: a nil font gives CGSizeZero instead of an exception; not measured on macOS. */
+	if (font == nil)
+		return CGSizeZero;
 	CGSize size = [self sizeWithAttributes:@{NSFontAttributeName: font}];
 	return CGSizeMake(ceil(size.width), ceil(size.height));
+}
+
+/* GUESS: private selector observed at runtime; same as sizeWithFont:, not measured on macOS. */
+- (CGSize)_legacy_sizeWithFont:(UIFont *)font
+{
+	return [self sizeWithFont:font];
 }
 
 - (CGSize)sizeWithFont:(UIFont *)font constrainedToSize:(CGSize)size lineBreakMode:(NSLineBreakMode)mode

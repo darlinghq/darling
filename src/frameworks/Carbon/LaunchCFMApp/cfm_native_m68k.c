@@ -149,6 +149,25 @@ static int serve_standard_definition(uint32_t args_at)
 	}
 }
 
+/* ResLoad of the process, for the low memory of the 68K side (cfm_mm68k.h) */
+static uint8_t process_res_load(void)
+{
+	static uint8_t (*get)(void);
+
+	if (get == NULL)
+		get = (uint8_t (*)(void))classic_glue_import("LMGetResLoad");
+	return get();
+}
+
+static void process_set_res_load(uint8_t load)
+{
+	static void (*set)(uint8_t);
+
+	if (set == NULL)
+		set = (void (*)(uint8_t))classic_glue_import("SetResLoad");
+	set(load);
+}
+
 /* A trap that the generated glue serves is served by the Darling function the glue calls; the glue of a trap that the classic layer serves
    with its own functions (a 68k launch's Memory Manager and shadow ports, `own`) is not used here, where memory and ports are Carbon's.
    Any other trap is served by the routine of its name (classic_trapcall). */
@@ -220,6 +239,8 @@ const char *cfm_native_attach_m68k(struct cfm_native *n)
 	c.tb = n->env.classic;
 	c.trap = serve_trap;
 	c.trap_ctx = n;
+	c.res_load = process_res_load;
+	c.set_res_load = process_set_res_load;
 	if (!cfm_mm68k_init(&mm, &c))
 		return "no memory for the 68K side of Mixed Mode (the host cannot flush code, or has no guest memory accessor)";
 	cfm_mm68k_ops(&mm, &ops);

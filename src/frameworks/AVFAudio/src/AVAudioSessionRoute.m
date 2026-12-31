@@ -121,6 +121,7 @@ static NSArray *portsForDefaultDevice(BOOL input)
 - (BOOL)hasHardwareVoiceCallProcessing { return NO; }
 - (BOOL)isSpatialAudioEnabled { return NO; }
 - (NSArray *)channels { return nil; }
+// GUESS: a port has no data sources, so this list and the ones of the session are empty.
 - (NSArray *)dataSources { return nil; }
 - (AVAudioSessionDataSourceDescription *)selectedDataSource { return nil; }
 - (AVAudioSessionDataSourceDescription *)preferredDataSource { return nil; }
@@ -144,6 +145,26 @@ static NSArray *portsForDefaultDevice(BOOL input)
 - (NSUInteger)hash
 {
     return [_UID hash];
+}
+
+@end
+
+// GUESS: there are no data sources, so nothing hands out an instance; the values of an application's own are empty.
+@implementation AVAudioSessionDataSourceDescription
+
+- (NSNumber *)dataSourceID { return @(0); }
+- (NSString *)dataSourceName { return @""; }
+- (NSString *)location { return nil; }
+- (NSString *)orientation { return nil; }
+- (NSArray<NSString *> *)supportedPolarPatterns { return nil; }
+- (NSString *)selectedPolarPattern { return nil; }
+- (NSString *)preferredPolarPattern { return nil; }
+
+- (BOOL)setPreferredPolarPattern:(NSString *)pattern error:(NSError **)outError
+{
+    (void)pattern;
+    if (outError) *outError = nil;
+    return YES;
 }
 
 @end
