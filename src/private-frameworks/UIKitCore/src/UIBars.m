@@ -570,10 +570,14 @@ static CGFloat naturalWidth(UIView *view)
 	}
 	if (_titleView != nil) {
 		CGRect frame = [_titleView frame];
-		CGFloat margin = MAX(left, bounds.size.width - right);
+		/* In the middle of the bar if it fits there, else in the room between the buttons, 16 from them; without a button 20
+		 * from the edge.  Measured with Mac Catalyst on macOS 27.3; iOS was not measured. */
+		CGFloat first = [_leftViews count] > 0 ? left + 8 : 20;
+		CGFloat last = [_rightViews count] > 0 ? right - 8 : bounds.size.width - 20;
 		CGFloat adjustment = [self titleVerticalPositionAdjustmentForBarMetrics:UIBarMetricsDefault];
-		frame.size.width = MIN(naturalWidth(_titleView), MAX(bounds.size.width - 2 * margin, 0));
-		frame.origin = CGPointMake(floor((bounds.size.width - frame.size.width) / 2),
+		frame.size.width = MIN(naturalWidth(_titleView), MAX(last - first, 0));
+		CGFloat middle = floor((bounds.size.width - frame.size.width) / 2);
+		frame.origin = CGPointMake(MAX(first, MIN(middle, last - frame.size.width)),
 		                           floor((44 - frame.size.height) / 2) + adjustment);
 		[_titleView setFrame:frame];
 	}
