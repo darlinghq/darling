@@ -499,6 +499,12 @@ if (TARGET classic_screen_disabled_title_i386)
 	# the screen has a base address for a program linked against an SDK before 10.6
 	target_link_options(classic_screen_disabled_title_i386 PRIVATE -Wl,-sdk_version,10.5)
 endif()
+# HIToolbox: a menu that a definition procedure of the application draws hides what is under it
+darling_guest_test(classic_screen_menu_definition_pixels DISPLAY ARCHS i386 LIBRARIES Carbon)
+if (TARGET classic_screen_menu_definition_pixels_i386)
+	# the screen has a base address for a program linked against an SDK before 10.6
+	target_link_options(classic_screen_menu_definition_pixels_i386 PRIVATE -Wl,-sdk_version,10.5)
+endif()
 # HIToolbox: what a control draws with QuickDraw is kept on a screen of 256 colours
 darling_guest_test(carbon_control_draw_8bit DISPLAY ARCHS i386 LIBRARIES Carbon)
 if (TARGET carbon_control_draw_8bit_i386)
