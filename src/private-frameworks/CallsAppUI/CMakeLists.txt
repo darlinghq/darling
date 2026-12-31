@@ -6,7 +6,7 @@ project(CallsAppUI)
 if (NOT SWIFT_TOOLCHAIN_FOUND OR NOT BUILD_TARGET_64BIT)
 	return()
 endif()
-if (NOT TARGET UIKitCore OR NOT TARGET CommunicationsUI OR NOT TARGET CallsAppServices OR NOT TARGET swiftFaceTimeMessageStore OR NOT TARGET swiftFoundation OR NOT TARGET swiftCoreGraphics)
+if (NOT TARGET UIKitCore OR NOT TARGET CommunicationsUI OR NOT TARGET CallsAppServices OR NOT TARGET swiftFaceTimeMessageStore OR NOT TARGET swiftFoundation OR NOT TARGET swiftCoreGraphics OR NOT TARGET swiftObjectiveC)
 	return()
 endif()
 set(DYLIB_COMPAT_VERSION "1.0.0")
@@ -16,7 +16,7 @@ set(DARLING_SWIFT_STDLIB_MODULES "${DARLING_SWIFT_SOURCE_DIR}/stdlib-modules")
 
 add_darling_swift_object(CallsAppUI
 	SOURCES swift/CallsAppUI.swift
-	MODULES Foundation CoreGraphics Contacts FaceTimeMessageStore
+	MODULES Foundation CoreGraphics ObjectiveC Contacts FaceTimeMessageStore
 	MODULE_SUBDIR iOSSupport
 	SUBDIR_MODULES iOSSupport/UIKit iOSSupport/CommunicationsUI iOSSupport/CallsAppServices CallHistory/CallHistory
 	# No autolinking: it would add AppKit and more, which UIKit's headers mention.
@@ -47,4 +47,5 @@ add_framework(CallsAppUI
 set_target_properties(CallsAppUI PROPERTIES LINKER_LANGUAGE C)
 set_property(TARGET CallsAppUI APPEND_STRING PROPERTY LINK_FLAGS
 	" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${DARLING_SWIFT_SOURCE_DIR}\"")
-target_link_libraries(CallsAppUI PRIVATE "${DARLING_SWIFT_SOURCE_DIR}/libswiftCore.dylib" "${DARLING_SWIFT_SOURCE_DIR}/libswift_Concurrency.dylib" swiftFaceTimeMessageStore swiftFoundation swiftCoreGraphics)
+target_link_libraries(CallsAppUI PRIVATE "${DARLING_SWIFT_SOURCE_DIR}/libswiftCore.dylib" "${DARLING_SWIFT_SOURCE_DIR}/libswift_Concurrency.dylib" swiftFaceTimeMessageStore swiftFoundation swiftCoreGraphics swiftObjectiveC)
+add_dependencies(CallsAppUI swiftFaceTimeMessageStore swiftFoundation swiftCoreGraphics swiftObjectiveC swiftContacts)
