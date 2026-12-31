@@ -1,5 +1,8 @@
 # Guest tests of the submodules, registered with darling_listed_test() of listed-tests.cmake
 
+darling_listed_test(cfnetwork_cfhost_cancel_source src/external/cfnetwork/tests/cfhost-cancel-source.c ARCHS x86_64 i386 LIBRARIES CFNetwork CoreFoundation)
+darling_listed_test(cfnetwork_cfhost_names_of_address src/external/cfnetwork/tests/cfhost-names-of-address.c ARCHS x86_64 i386 LIBRARIES CFNetwork CoreFoundation)
+darling_listed_test(libinfo_getnameinfo_async src/external/Libinfo/tests/getnameinfo-async.c ARCHS x86_64 i386 LIBRARIES CoreFoundation)
 darling_listed_test(cocotron_appkit_about_panel_no_bundle_name src/external/cocotron/tests/appkit-about-panel-no-bundle-name.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_accessibility_constants src/external/cocotron/tests/appkit-accessibility-constants.m ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_accessibility_custom_rotor src/external/cocotron/tests/appkit-accessibility-custom-rotor.m ARCHS x86_64 i386 LIBRARIES AppKit)
