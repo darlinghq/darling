@@ -1206,6 +1206,46 @@ static void starting(void)
 	CHECK(!tool_error && !TOOL(0x0604));
 }
 
+/* The color of a dot of the 640 by 200 screen, after the manual's figures 16-20 to 16-23 */
+static uint32_t dot(int x, int y)
+{
+	const uint8_t *ram = m.memory->ram, *row = ram + IIGS_SCREEN + (unsigned)y * 160u;
+	unsigned control = ram[IIGS_SCBS + (unsigned)y], entry;
+	if (control & 0x80) {
+		static const unsigned minipalette[4] = {2, 3, 0, 1};
+		entry = minipalette[x % 4] * 4 + (row[x / 4] >> (6 - x % 4 * 2) & 3);
+	} else {
+		int at = x / 2;
+		while ((entry = at % 2 ? row[at / 2] & 15u : row[at / 2] >> 4) == 0 && (control & 0x20) && at > 0)
+			--at;
+	}
+	unsigned color = get_word(IIGS_PALETTES + (control & 15) * 32 + entry * 2);
+	return 0xff000000u | (color >> 8 & 15) * 0x110000u | (color >> 4 & 15) * 0x1100u | (color & 15) * 0x11u;
+}
+
+static void screen_pictures(void)
+{
+	static uint32_t picture[400][700];
+	static uint32_t line[1920];
+	for (unsigned i = 0; i < IIGS_SCREEN_BYTES; ++i) /* many zeros, for the fill mode */
+		m.memory->ram[IIGS_SCREEN + i] = (uint8_t)(any(256) & (any(2) ? 0xff : any(2) ? 0x0f : 0));
+	for (unsigned i = 0; i < 200; ++i)
+		m.memory->ram[IIGS_SCBS + i] = (uint8_t)any(256);
+	for (unsigned i = 0; i < 512; ++i)
+		m.memory->ram[IIGS_PALETTES + i] = (uint8_t)any(256);
+	memset(picture, 0x5a, sizeof(picture));
+	iigs_screen_picture(m.memory, picture[0], 700);
+	for (int y = 0; y < 400; ++y)
+		for (int x = 0; x < 700; ++x)
+			CHECK(picture[y][x] == (x < 640 ? dot(x, y / 2) : 0x5a5a5a5au));
+	for (int y = 0; y < 200; ++y)
+		for (size_t times = 1; times <= 3; ++times) {
+			iigs_screen_line(m.memory->ram + IIGS_SCBS, m.memory->ram + IIGS_SCREEN + (unsigned)y * 160u, (unsigned)y, line, 640 * times);
+			for (size_t x = 0; x < 640 * times; ++x)
+				CHECK(line[x] == dot((int)(x / times), y));
+		}
+}
+
 int main(void)
 {
 	start_machine();
@@ -1240,6 +1280,7 @@ int main(void)
 	TOOL(0x0304);
 	CHECK(tool_error == 0 && TOOL(0x0604) == 0);
 	starting();
+	screen_pictures();
 	iigs_qd_destroy(&qd);
 	destroy(&m);
 	return 0;
