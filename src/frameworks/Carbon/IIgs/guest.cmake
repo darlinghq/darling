@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Lubos Dolezel
+#
+# iigs_guest: the Apple IIgs support as code of the guest, with the tool sets that are built on Darling's Carbon. It is for i386 only, since
+# QuickDraw and the managers of HIToolbox are. Included where a program is made of it, after the frameworks.
+get_filename_component(iigs_moira ${CMAKE_CURRENT_LIST_DIR}/../../../external/moira/Moira ABSOLUTE)
+get_filename_component(iigs_m68k ${CMAKE_CURRENT_LIST_DIR}/../../../startup/mldr/emu/m68k ABSOLUTE)
+if (NOT "i386" IN_LIST DARLING_ARCHS)
+	message(STATUS "The Apple IIgs support is not built for the guest: DARLING_ARCHS has no i386")
+	return()
+endif()
+if (NOT EXISTS ${iigs_moira}/Moira.h)
+	message(STATUS "The Apple IIgs support is not built for the guest: src/external/moira is not checked out")
+	return()
+endif()
+
+add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/iigs/iigs_calls.inc
+	COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/iigs
+	COMMAND python3 ${CMAKE_CURRENT_LIST_DIR}/iigs_calls.py ${CMAKE_CURRENT_LIST_DIR}/iigs_calls.tsv ${CMAKE_CURRENT_BINARY_DIR}/iigs/iigs_calls.inc
+	DEPENDS ${CMAKE_CURRENT_LIST_DIR}/iigs_calls.py ${CMAKE_CURRENT_LIST_DIR}/iigs_calls.tsv
+	VERBATIM)
+set(iigs_sources iigs_cpu.c iigs_machine.c iigs_guest.c iigs_memory_manager.c iigs_omf.c iigs_dispatch.c iigs_memory_tools.c iigs_file_type.c
+	iigs_misc_tools.c iigs_tool_locator.c iigs_text_tools.c iigs_loader_tools.c iigs_resource.c iigs_os.c iigs_os_control.c iigs_os_device.c iigs_os_files.c
+	iigs_os_host.c iigs_os_metadata.c iigs_os_open.c iigs_os_path.c
+	iigs_math.c iigs_sane.c iigs_sane_packages.cpp iigs_arithmetic.c)
+list(TRANSFORM iigs_sources PREPEND ${CMAKE_CURRENT_LIST_DIR}/)
+# SANE is that of the 68k emulation.
+set(iigs_sane_sources ${iigs_m68k}/emu_m68k_sane.cpp ${iigs_m68k}/emu_m68k_sane_dec.cpp ${iigs_m68k}/emu_m68k_sane_elems.cpp
+	${iigs_moira}/FPU/FpuEnv.cpp ${iigs_moira}/FPU/FpuEnvMath.cpp ${iigs_moira}/FPU/FpuFormats.cpp ${iigs_moira}/FPU/MFloat80.cpp)
+add_darling_object_library(iigs_guest ARCHS i386 SOURCES ${iigs_sources} ${iigs_sane_sources} ${CMAKE_CURRENT_BINARY_DIR}/iigs/iigs_calls.inc)
+target_include_directories(iigs_guest PRIVATE ${CMAKE_CURRENT_LIST_DIR} ${CMAKE_CURRENT_BINARY_DIR}/iigs ${iigs_m68k} ${iigs_moira}
+	${iigs_moira}/.. ${CMAKE_CURRENT_LIST_DIR}/../../CoreServices/src/CarbonCore)
+set_target_properties(iigs_guest PROPERTIES C_STANDARD 11 CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
+# It uses 128-bit integers, which clang has for i386 on request only. It expands them in place, without calls of a library.
+set_source_files_properties(${iigs_sane_sources} PROPERTIES COMPILE_OPTIONS "-w;-fforce-enable-int128")
