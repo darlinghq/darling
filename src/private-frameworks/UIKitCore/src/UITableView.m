@@ -2151,10 +2151,13 @@ static NSIndexSet *rowsOfSection(NSArray<NSIndexPath *> *paths, NSInteger sectio
 	BOOL multiple = _editing ? [self allowsMultipleSelectionDuringEditing] : _allowsMultipleSelection;
 	if (_editing && !multiple && !_allowsSelectionDuringEditing)
 		return;
+	/* On iOS a tap adds a row to a multiple selection or takes it away, outside of editing too (documentation of
+	 * allowsMultipleSelection, which describes the Mac separately). */
+	BOOL toggles = multiple && (_editing || _UIKitIsIOS());
 	BOOL extends = [self _extendsSelectionWithModifiers:flags];
 	if (extends && (flags & UIKeyModifierShift)) {
 		[self _extendSelectionTo:path];
-	} else if ((extends || (_editing && multiple)) && [_selected containsObject:path]) {
+	} else if ((extends || toggles) && [_selected containsObject:path]) {
 		[self _userDeselect:path];
 		_anchor = _rangeEnd = path;
 	} else {
@@ -2165,14 +2168,16 @@ static NSIndexSet *rowsOfSection(NSArray<NSIndexPath *> *paths, NSInteger sectio
 		 * also where several rows can be selected (observed on macOS 26.7.3).
 		 * While editing, and for one-row selection of an unselected row,
 		 * only the other rows are deselected. */
-		if (!extends && !(_editing && multiple))
+		if (!extends && !toggles)
 			for (NSIndexPath *each in [_selected copy])
 				[self _userDeselect:each];
 		[self _select:path];
 		_anchor = _rangeEnd = path;
 		[self _didSelect:path];
 		if (!extends) {
+			/* Extending a selection is no primary action. */
 			if ([delegate respondsToSelector:@selector(tableView:performPrimaryActionForRowAtIndexPath:)] && !_editing
+			    && (!toggles || [_selected count] == 1)
 			    && (![delegate respondsToSelector:@selector(tableView:canPerformPrimaryActionForRowAtIndexPath:)]
 			        || [delegate tableView:self canPerformPrimaryActionForRowAtIndexPath:path]))
 				[delegate tableView:self performPrimaryActionForRowAtIndexPath:path];
