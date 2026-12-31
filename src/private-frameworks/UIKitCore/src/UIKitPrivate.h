@@ -178,7 +178,8 @@ FOUNDATION_EXPORT void _UIKitDispatchScroll(UIView * _Nullable view, UIMHScrollE
 @end
 
 @interface UIPresentationController (UIKitCorePrivate)
-- (void)_dismissByUser;
+/* NO if the presented controller or the delegate refused. */
+- (BOOL)_dismissByUser;
 - (void)_setPresentingViewController:(UIViewController *)presenting;
 - (void)_presentingViewDidLayOut;
 - (void)_presentAnimated:(BOOL)animated source:(UIViewController *)source completion:(nullable void (^)(void))completion;
@@ -305,5 +306,7 @@ extern BOOL _UIKitHasMacIdiom(void) __attribute__((visibility("hidden")));
 /* Whether the process is an iOS program (device or Simulator) and not a Mac Catalyst one.  Where the two platforms differ, the
  * iOS behaviour goes behind this and the Catalyst one, which can be measured on a Mac, is the other branch. */
 extern BOOL _UIKitIsIOS(void) __attribute__((visibility("hidden")));
+/* The view a button press goes to.  It may dismiss popovers it is outside of. */
+extern UIView *_UIKitViewForPress(UIWindow *window, CGPoint location) __attribute__((visibility("hidden")));
 
 #endif /* UIKITCORE_UIKITPRIVATE_H */
