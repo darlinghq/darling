@@ -8783,11 +8783,12 @@ long GrowWindow(WindowRef window, Point startPt, const Rect* bBox)
 // nothing for a window without the grow box.
 // Test: test_classic_draw_grow_icon in tests/src/classic_window_manager.c
 // DrawGrowIcon on the classic screen (Inside Macintosh volume I, DrawGrowIcon; Macintosh Toolbox Essentials, DrawGrowIcon): the
-// lines that mark off the scroll bars, 15 pixels in from the right and the bottom of the port rectangle, and in the corner they
-// leave the size box, which an inactive window has empty. It is drawn with QuickDraw in the window's port. The size box's picture
+// lines that mark off the scroll bars, 15 pixels in from the right and the bottom of the port rectangle, where a scroll bar has its
+// border (its rectangle is that of the area and the window frame, right - 15 to right + 1), and in the corner they are the border of
+// the size box, which an inactive window has empty. It is drawn with QuickDraw in the window's port. The size box's picture
 // (two overlapping squares) is our own. It is drawn inside the port's clip region, which a program sets to the 15 by 15 corner to have
 // the size box without the lines.
-// Test: tests/m68k-classic/growclip1
+// Test: tests/m68k-classic/growclip1, tests/src/classic_screen_grow_icon_lines.c
 static void drawGrowIconOnScreen(WindowRef window)
 {
 	GrafPtr saved;
@@ -8801,10 +8802,10 @@ static void drawGrowIconOnScreen(WindowRef window)
 	Rect box = { (short) (r.bottom - 15), (short) (r.right - 15), r.bottom, r.right };
 
 	EraseRect(&box);
-	MoveTo((short) (r.right - 16), r.top);
-	LineTo((short) (r.right - 16), (short) (r.bottom - 1));
-	MoveTo(r.left, (short) (r.bottom - 16));
-	LineTo((short) (r.right - 1), (short) (r.bottom - 16));
+	MoveTo((short) (r.right - 15), r.top);
+	LineTo((short) (r.right - 15), (short) (r.bottom - 1));
+	MoveTo(r.left, (short) (r.bottom - 15));
+	LineTo((short) (r.right - 1), (short) (r.bottom - 15));
 	if (window->hilited)
 	{
 		Rect large = { (short) (box.top + 5), (short) (box.left + 5), (short) (box.top + 13), (short) (box.left + 13) };
