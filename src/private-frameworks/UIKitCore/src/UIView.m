@@ -267,7 +267,12 @@ static BOOL overridesDrawRect(Class cls)
 - (void)invalidateIntrinsicContentSize
 {
 	_UIViewIntrinsicSizeDidInvalidate(self);
+	[[self superview] _subviewIntrinsicContentSizeDidChange:self];
 }
+
+/* For a superview that places its subviews by their intrinsic sizes, as AppSupportUI's containers do: it is not laid
+ * out for this by itself. */
+- (void)_subviewIntrinsicContentSizeDidChange:(UIView *)subview {}
 
 - (UIEdgeInsets)layoutMargins { return _UIViewEffectiveLayoutMargins(self, _layoutMargins); }
 
