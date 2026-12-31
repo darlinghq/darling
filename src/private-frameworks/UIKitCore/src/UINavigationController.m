@@ -112,12 +112,21 @@ static const CGFloat barHeight = 44;
 	return MAX([[self navigationBar] _contentHeight], barHeight);
 }
 
+/* The bars stay inside the view when additionalSafeAreaInsets take more than there is (macOS 26.7.3). */
+- (UIEdgeInsets)_barInsets
+{
+	UIEdgeInsets safe = [[self view] safeAreaInsets];
+	safe.top = MAX(safe.top, 0);
+	safe.bottom = MAX(safe.bottom, 0);
+	return safe;
+}
+
 /* Where a controller's view goes: under the bars it extends below, else in
  * what they leave.  The safe area of an extended view counts the bars. */
 - (CGRect)_contentFrameFor:(UIViewController *)controller
 {
 	CGRect frame = [[self view] bounds];
-	UIEdgeInsets safe = [[self view] safeAreaInsets];
+	UIEdgeInsets safe = [self _barInsets];
 	UIEdgeInsets covered = UIEdgeInsetsZero;
 	if (!_navigationBarHidden) {
 		CGFloat height = [self _navigationBarHeight];
@@ -146,7 +155,7 @@ static const CGFloat barHeight = 44;
 	if (![self isViewLoaded])
 		return;
 	CGRect bounds = [[self view] bounds];
-	UIEdgeInsets safe = [[self view] safeAreaInsets];
+	UIEdgeInsets safe = [self _barInsets];
 	[[self navigationBar] setFrame:CGRectMake(0, safe.top, bounds.size.width, [self _navigationBarHeight])];
 	[[self toolbar] setFrame:CGRectMake(0, bounds.size.height - safe.bottom - barHeight, bounds.size.width, barHeight)];
 	if (_transition == nil && [self topViewController] != nil)

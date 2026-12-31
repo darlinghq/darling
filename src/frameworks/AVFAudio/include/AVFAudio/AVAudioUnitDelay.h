@@ -22,6 +22,13 @@
 NS_ASSUME_NONNULL_BEGIN
 
 @interface AVAudioUnitDelay : AVAudioUnitEffect
+{
+@private
+    NSTimeInterval _delayTime;
+    float _feedback;
+    float _lowPassCutoff;
+    float _wetDryMix;
+}
 
 @property (nonatomic) NSTimeInterval delayTime;
 @property (nonatomic) float feedback;

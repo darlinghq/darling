@@ -134,6 +134,60 @@ static BOOL hasTextBaseline(UIView *view)
 	[self _arrangementChanged];
 }
 
+/* The distance between two neighbours, between their baselines in a stack that is arranged by them. */
+- (CGFloat)_spacingFrom:(UIView *)before to:(UIView *)view
+{
+	CGFloat spacing = [self customSpacingAfterView:before];
+	if (spacing == UIStackViewSpacingUseDefault)
+		spacing = _spacing;
+	/* As the stack's own spacing the default is none (observed on macOS 26.7.3). */
+	if (spacing == UIStackViewSpacingUseDefault)
+		return 0;
+	if (spacing != UIStackViewSpacingUseSystem)
+		return spacing;
+	BOOL baselines = _baselineRelative && _axis == UILayoutConstraintAxisVertical;
+	NSLayoutYAxisAnchor *above = baselines ? [before lastBaselineAnchor] : [before bottomAnchor];
+	NSLayoutYAxisAnchor *below = baselines ? [view firstBaselineAnchor] : [view topAnchor];
+	return [[below constraintEqualToSystemSpacingBelowAnchor:above multiplier:1] constant];
+}
+
+/* QUIRK: a horizontal stack has the first baseline of its first view where the alignment puts the views' tops
+ * on one line, and the last baseline of its last view where it does so with the bottoms; else that of the
+ * highest view.  Documented is the highest view for all.  Evidence: black-box observation on macOS 26.7.3
+ * (Mac Catalyst, tier 2).  Test: tests/src/uikit_baselines.m */
+- (UIView *)_viewForBaseline:(BOOL)last
+{
+	BOOL lined = _axis == UILayoutConstraintAxisVertical || _alignment == UIStackViewAlignmentFill;
+	if (last)
+		lined |= _alignment == UIStackViewAlignmentBottom || _alignment == UIStackViewAlignmentLastBaseline;
+	else
+		lined |= _alignment == UIStackViewAlignmentTop || _alignment == UIStackViewAlignmentFirstBaseline;
+	UIView *found = nil;
+	CGFloat height = 0;
+	for (UIView *view in [self arrangedSubviews]) {
+		if ([view isHidden])
+			continue;
+		CGFloat own = lined ? 0 : [view intrinsicContentSize].height;
+		if (found == nil || (lined ? last : own > height)) {
+			found = view;
+			height = own;
+		}
+	}
+	return found;
+}
+
+- (UIView *)viewForFirstBaselineLayout
+{
+	UIView *view = [self _viewForBaseline:NO];
+	return view != nil ? [view viewForFirstBaselineLayout] : self;
+}
+
+- (UIView *)viewForLastBaselineLayout
+{
+	UIView *view = [self _viewForBaseline:YES];
+	return view != nil ? [view viewForLastBaselineLayout] : self;
+}
+
 - (UILayoutConstraintAxis)axis { return _axis; }
 - (void)setAxis:(UILayoutConstraintAxis)axis { _axis = axis; [self _arrangementChanged]; }
 - (UIStackViewDistribution)distribution { return _distribution; }
@@ -165,9 +219,13 @@ static NSLayoutConstraint *relate(id item, NSLayoutAttribute attribute, NSLayout
 /* What the arrangement's constraints depend on. */
 - (NSString *)_signatureOfViews:(NSArray<UIView *> *)views insets:(UIEdgeInsets)insets
 {
-	NSMutableString *signature = [NSMutableString stringWithFormat:@"%ld %ld %ld %g %g %g %g %g", (long)_axis,
-	        (long)_distribution, (long)_alignment, _spacing, insets.top, insets.left, insets.bottom, insets.right];
+	NSMutableString *signature = [NSMutableString stringWithFormat:@"%ld %ld %ld %d %g %g %g %g %g", (long)_axis,
+	        (long)_distribution, (long)_alignment, _baselineRelative, _spacing, insets.top, insets.left, insets.bottom, insets.right];
+	UIView *before = nil;
 	for (UIView *view in views) {
+		if (before != nil)
+			[signature appendFormat:@" %g", [self _spacingFrom:before to:view]];
+		before = view;
 		CGSize size = [view intrinsicContentSize];
 		[signature appendFormat:@" %p %g %g %g %g", view, size.width, size.height,
 		        [view contentHuggingPriorityForAxis:_axis], [view contentCompressionResistancePriorityForAxis:_axis]];
@@ -227,10 +285,12 @@ static NSLayoutConstraint *relate(id item, NSLayoutAttribute attribute, NSLayout
 		UIView *before = views[i - 1], *view = views[i];
 		if (!equalGaps && !equalCenters) {
 			/* A vertical stack may space its views from baseline to baseline. */
-			if (_baselineRelative && !horizontal)
-				EQUAL(view, NSLayoutAttributeFirstBaseline, before, NSLayoutAttributeLastBaseline, _spacing);
+			BOOL baselines = _baselineRelative && !horizontal;
+			CGFloat spacing = [self _spacingFrom:before to:view];
+			if (baselines)
+				EQUAL(view, NSLayoutAttributeFirstBaseline, before, NSLayoutAttributeLastBaseline, spacing);
 			else
-				EQUAL(view, start, before, end, _spacing);
+				EQUAL(view, start, before, end, spacing);
 			continue;
 		}
 		UILayoutGuide *spacer = [[UILayoutGuide alloc] init];

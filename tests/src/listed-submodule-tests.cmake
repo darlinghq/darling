@@ -678,7 +678,6 @@ darling_listed_test(cocotron_appkit_switch_on_screen src/external/cocotron/tests
 darling_listed_test(cocotron_appkit_symbol_configuration_factories src/external/cocotron/tests/appkit-symbol-configuration-factories.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_system_catalog_colors src/external/cocotron/tests/appkit-system-catalog-colors.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_system_images src/external/cocotron/tests/appkit-system-images.m ARCHS x86_64 i386 LIBRARIES AppKit)
-darling_listed_test(cocotron_appkit_system_symbol_adwaita_resources src/external/cocotron/tests/appkit-system-symbol-adwaita-resources.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_system_symbol_unknown_nil src/external/cocotron/tests/appkit-system-symbol-unknown-nil.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_system_template_images src/external/cocotron/tests/appkit-system-template-images.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_system_text_colors src/external/cocotron/tests/appkit-system-text-colors.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)

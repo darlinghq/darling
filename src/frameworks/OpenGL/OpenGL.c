@@ -819,6 +819,8 @@ struct _CGLContextObject {
     // over a swap.
     int single_buffered;
     int front_dirty;
+    // The back buffer was swapped out and nothing was drawn since, so it holds no frame.
+    int back_undefined;
     // the program's draw framebuffer: drawing into a framebuffer object leaves the drawable as it was
     GLuint draw_framebuffer;
     int drawable_hidden;
@@ -872,8 +874,9 @@ _Static_assert(offsetof(struct _CGLContextObject, rend) == offsetof(struct _CGLC
                "the context starts with the public layout");
 
 static struct _CGLContextObject *g_activeContexts = NULL;
-// set once a single-buffered context exists: until then a draw call has nothing to note (see gl_exports.h)
-atomic_int gl_any_single_buffered;
+// set once a single-buffered context or a surface texture exists: until then a draw call has nothing to note (see
+// gl_exports.h)
+atomic_int gl_note_draws;
 static pthread_mutex_t g_activeContextsMutex = PTHREAD_MUTEX_INITIALIZER;
 
 struct _CGLPixelFormatObj {
@@ -3131,11 +3134,12 @@ static CGLError createContext(CGLPixelFormatObj pixelFormat, CGLContextObj share
     context->single_buffered = !cgl_gles_mode && pixelFormat &&
         !attributes_have(pixelFormat->attributes, kCGLPFADoubleBuffer, NULL);
     context->front_dirty = 0;
+    context->back_undefined = 0;
     context->draw_framebuffer = 0;
     context->drawable_hidden = 0;
     memset(&context->kept, 0, sizeof(context->kept));
     if (context->single_buffered)
-        atomic_store_explicit(&gl_any_single_buffered, 1, memory_order_relaxed);
+        atomic_store_explicit(&gl_note_draws, 1, memory_order_relaxed);
     context->profile = profile == kCGLOGLPVersion_Legacy ? 0 : profile;
     pthread_mutex_init(&context->profile_lock, NULL);
     pthread_mutex_init(&context->make_current_lock, NULL);
@@ -3404,8 +3408,10 @@ static CGLError flushDrawable(CGLContextObj context) {
         cgl_swap_pace(&context->pacer, context->swap_interval);
     postWindowWillFirstSwap(surf);
     EGLBoolean ok = p_eglSwapBuffers(context->egl_display, surf);
-    if (ok)
+    if (ok) {
+        context->back_undefined = 1;
         postWindowDidSwap(surf);
+    }
     return ok ? kCGLNoError : kCGLBadDrawable;
 }
 
@@ -4079,6 +4085,7 @@ typedef const GLubyte *(*cgl_get_stringi_proc)(GLenum name, GLuint index);
 static cgl_copy_image_proc p_glCopyImageSubData;
 static cgl_blit_framebuffer_proc p_glBlitFramebuffer;
 static cgl_get_stringi_proc p_glGetStringi;
+static pthread_once_t image_functions_once = PTHREAD_ONCE_INIT;
 
 static void load_image_functions(void) {
     p_glCopyImageSubData = (cgl_copy_image_proc) p_eglGetProcAddress("glCopyImageSubData");
@@ -4443,8 +4450,7 @@ static enum dmabuf_import dmabuf_import(CGLContextObj context) {
     if (support != DMABUF_IMPORT_UNKNOWN)
         return (enum dmabuf_import) support;
 
-    static pthread_once_t once = PTHREAD_ONCE_INIT;
-    pthread_once(&once, load_image_functions);
+    pthread_once(&image_functions_once, load_image_functions);
 
     support = DMABUF_IMPORT_UNSUPPORTED;
     const char *extensions = p_eglQueryString(context->egl_display, EGL_EXTENSIONS);
@@ -5018,6 +5024,21 @@ static int has_gl_extension(int major, const char *name) {
     }
     const GLubyte *extensions = host_glGetString(GL_EXTENSIONS);
     return extensions && has_extension((const char *) extensions, name);
+}
+
+// What the host's OpenGL under the current context has: 1 or 0, and -1 when no
+// context is current. Private, for the frameworks that share objects with the
+// host's OpenGL (QuartzCore imports the memory of Metal textures): the extensions
+// a context reports are those of its profile, as on macOS.
+CGL_EXPORT int _CGLHostHasExtension(const char *name) {
+    if (!CGLGetCurrentContext())
+        return -1;
+    const char *version = (const char *) host_glGetString(GL_VERSION);
+    int major = 0;
+    if (!version || sscanf(version, "%d", &major) != 1)
+        return -1;
+    pthread_once(&image_functions_once, load_image_functions);
+    return has_gl_extension(major, name);
 }
 
 // Whether the EGL device behind the display is a software renderer
@@ -6301,7 +6322,9 @@ static int windowedDrawableSize(CGLContextObj context, EGLint *width, EGLint *he
 static void captureSurfaceImage(CGLContextObj context) {
     struct surface_image *image = context->surface_image;
     EGLint width = 0, height = 0;
-    if (image == NULL || atomic_load(&image->references) < 2 || !windowedDrawableSize(context, &width, &height))
+    // after a swap the back buffer is undefined: the frame taken before the swap stays
+    if (image == NULL || context->back_undefined || atomic_load(&image->references) < 2
+        || !windowedDrawableSize(context, &width, &height))
         return;
     pthread_mutex_lock(&image->lock);
     if (width != image->width || height != image->height) {
@@ -6396,6 +6419,8 @@ static void tieSurfaceTexture(CGLContextObj context, GLenum target, GLint intern
         free(pixels);
         return;
     }
+    // from now on the draw calls note what they do, for captureSurfaceImage()
+    atomic_store_explicit(&gl_note_draws, 1, memory_order_relaxed);
     pthread_mutex_lock(&g_surfaceTexturesMutex);
     struct surface_image *image = source->surface_image;
     if (image == NULL) {
@@ -6673,11 +6698,16 @@ static CGLContextObj singleBufferedWindow(void) {
     return context && context->single_buffered && hasWindowDrawable(context) ? context : NULL;
 }
 
-// What the generated gl* functions call before a draw call, once there is a single-buffered context.
+// What the generated gl* functions call before a draw call, once gl_note_draws is set.
 void gl_note_drawing(void) {
     CGLContextObj context = CGLGetCurrentContext();
     // no query here: a list of vertices may be called between glBegin and glEnd
-    if (context && context->single_buffered && context->draw_framebuffer == 0)
+    if (context == NULL)
+        return;
+    if (context->draw_framebuffer != 0)
+        return;
+    context->back_undefined = 0;
+    if (context->single_buffered)
         context->front_dirty = 1;
 }
 
@@ -7017,9 +7047,11 @@ static void noteCurrentDrawFramebuffer(GLenum target) {
         noteDrawFramebuffer(context);
 }
 
-// Only single-buffered contexts need it, and each is created, which sets the flag, before it can bind anything.
+// Single-buffered contexts need it, and each is created, which sets the flag, before it can bind anything. A source of
+// surface textures may have bound its framebuffer before the flag was set: it then counts as the window's until the
+// next binding.
 static void trackDrawFramebuffer(GLenum target, GLuint framebuffer) {
-    if (!atomic_load_explicit(&gl_any_single_buffered, memory_order_relaxed))
+    if (!atomic_load_explicit(&gl_note_draws, memory_order_relaxed))
         return;
     CGLContextObj context = CGLGetCurrentContext();
     if (context != NULL && target != GL_READ_FRAMEBUFFER)
@@ -7028,7 +7060,7 @@ static void trackDrawFramebuffer(GLenum target, GLuint framebuffer) {
 
 // deleting the bound framebuffer binds the window's
 static void trackDeletedFramebuffers(GLsizei n, const GLuint *framebuffers) {
-    if (!atomic_load_explicit(&gl_any_single_buffered, memory_order_relaxed))
+    if (!atomic_load_explicit(&gl_note_draws, memory_order_relaxed))
         return;
     CGLContextObj context = CGLGetCurrentContext();
     for (GLsizei i = 0; context != NULL && i < n; i++)

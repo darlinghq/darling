@@ -30,6 +30,8 @@ NS_ASSUME_NONNULL_BEGIN
 /* Frame, bounds, position, margins or visibility changed. */
 FOUNDATION_EXPORT void _UIViewLayoutInputsDidChange(UIView *view) UIKIT_HIDDEN;
 FOUNDATION_EXPORT void _UIViewLayoutInsetsDidChange(UIView *view) UIKIT_HIDDEN;
+FOUNDATION_EXPORT CGRect _UIKitBoundsBelowToolbar(UIView *container) UIKIT_HIDDEN;
+FOUNDATION_EXPORT void _UIKitChangeSafeArea(UIView *view, void (^change)(void)) UIKIT_HIDDEN;
 FOUNDATION_EXPORT void _UIViewLayoutSubviewAdded(UIView *superview, UIView *view) UIKIT_HIDDEN;
 /* The view is about to leave superview: deactivate the constraints that tie its subtree
  * to views outside it. */
@@ -39,6 +41,7 @@ FOUNDATION_EXPORT void _UIViewWillLeaveSuperview(UIView *view, UIView *superview
 FOUNDATION_EXPORT void _UIViewNoteConstraintClass(UIView *view) UIKIT_HIDDEN;
 /* Brings constraints up to date and solves them for the hierarchy view is in. */
 FOUNDATION_EXPORT void _UIViewApplyConstraintLayout(UIView *view) UIKIT_HIDDEN;
+FOUNDATION_EXPORT BOOL _UIViewSetLayingOut(UIView *view, BOOL layingOut) UIKIT_HIDDEN;
 FOUNDATION_EXPORT void _UIViewIntrinsicSizeDidInvalidate(UIView *view) UIKIT_HIDDEN;
 /* The layout margins of a view whose own margins are these. */
 FOUNDATION_EXPORT UIEdgeInsets _UIViewEffectiveLayoutMargins(UIView *view, UIEdgeInsets own) UIKIT_HIDDEN;
@@ -56,6 +59,11 @@ FOUNDATION_EXPORT void _UIViewSetUsesConstraints(void) UIKIT_HIDDEN;
 - (BOOL)_mayBeLaidOutAlone;
 - (void)_prepareForFirstIntrinsicContentSizeCalculation;
 - (void)_prepareForSecondIntrinsicContentSizeCalculationWithLayoutEngineBounds:(CGRect)bounds;
+@end
+
+@interface UILabel (UIKitCoreLayoutPrivate)
+/* The font of the line that gives the first or last baseline, nil if there is none. */
+- (nullable UIFont *)_fontOfBaseline:(BOOL)last;
 @end
 
 @interface UILayoutGuide (UIKitCorePrivate)

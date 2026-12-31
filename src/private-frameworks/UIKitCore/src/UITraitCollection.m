@@ -344,8 +344,12 @@ static id<UITraitChangeRegistration> addRegistration(id object, NSArray *traits,
 {
 	UIView *superview = [self superview];
 	UIWindowScene *scene = [self isKindOfClass:[UIWindow class]] ? [(UIWindow *)self windowScene] : nil;
-	UITraitCollection *traits = superview != nil ? [superview traitCollection]
-	    : scene != nil ? [scene traitCollection] : _UIKitSystemTraits();
+	return [self _traitCollectionBelow:superview != nil ? [superview traitCollection]
+	    : scene != nil ? [scene traitCollection] : _UIKitSystemTraits()];
+}
+
+- (UITraitCollection *)_traitCollectionBelow:(UITraitCollection *)traits
+{
 	traits = traitsWithOverrides(traits, [self _traitOverrideSource]);
 	UIViewController *controller = [self _viewController];
 	if (controller != nil) {
@@ -381,7 +385,11 @@ static id<UITraitChangeRegistration> addRegistration(id object, NSArray *traits,
  * traits did change. */
 - (void)_traitsMayHaveChanged
 {
-	UITraitCollection *current = [self traitCollection];
+	[self _traitsMayHaveChangedTo:[self traitCollection]];
+}
+
+- (void)_traitsMayHaveChangedTo:(UITraitCollection *)current
+{
 	UITraitCollection *previous = objc_getAssociatedObject(self, &cacheKey) ?: _UIKitSystemTraits();
 	objc_setAssociatedObject(self, &cacheKey, current, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 	/* An interface file's size class variations, before anyone hears of the change. */
@@ -402,8 +410,18 @@ static id<UITraitChangeRegistration> addRegistration(id object, NSArray *traits,
 			notifyRegistrations(self, previous, current);
 		}];
 	}
-	for (UIView *subview in [self subviews])
-		[subview _traitsMayHaveChanged];
+	static IMP ownGetter;
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{ ownGetter = class_getMethodImplementation([UIView class], @selector(traitCollection)); });
+	for (UIView *subview in [self subviews]) {
+		/* Each view starts from what this one has by now: a callback may have
+		 * changed it, or moved the view, and a class may have its own getter. */
+		if ([subview superview] == self
+		    && class_getMethodImplementation(object_getClass(subview), @selector(traitCollection)) == ownGetter)
+			[subview _traitsMayHaveChangedTo:[subview _traitCollectionBelow:objc_getAssociatedObject(self, &cacheKey)]];
+		else
+			[subview _traitsMayHaveChanged];
+	}
 }
 
 TRAIT_OBSERVABLE

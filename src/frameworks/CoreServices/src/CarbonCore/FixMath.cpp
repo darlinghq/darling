@@ -149,7 +149,8 @@ Fract FracDiv(Fract x, Fract y)
 	return divShift(x, y, 30);
 }
 
-// The argument is read as unsigned, 0 up to 4 - 2^-30, and the root is unsigned, 0 up to 2: the integer square root of x * 2^30.
+// The argument is read as unsigned, 0 up to 4 - 2^-30, and the root is unsigned, 0 up to 2: the integer nearest to the square root of
+// x * 2^30. n ends as what the integer below the root leaves over; the root is nearer to the next one when that is more than the integer.
 Fract FracSqrt(Fract x)
 {
 	uint64_t n = uint64_t(uint32_t(x)) << 30;
@@ -164,6 +165,8 @@ Fract FracSqrt(Fract x)
 		} else
 			root >>= 1;
 	}
+	if (n > root)
+		root++;
 	return int32_t(uint32_t(root));
 }
 
@@ -178,10 +181,10 @@ Fract FracCos(Fixed x)
 	return FloatToFract(cosf(FixedToFloat(x)));
 }
 
+// The arctangent of y / x: the angle of the point (x, y) in Fixed radians, from -pi to pi.
 Fixed FixATan2(int32_t x, int32_t y)
 {
-	float f = atan2f(x, y);
-	return FloatToFixed(f);
+	return Fixed(lround(atan2(y, x) * Darling::FixedRatio));
 }
 
 double Frac2X(Fract f)

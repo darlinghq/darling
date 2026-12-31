@@ -159,6 +159,8 @@ static inline size_t QDScreenRowBytes(size_t width, int pixelSize) {
 // A port record that a program made in its own storage (OpenPort, OpenCPort: QDCallerPorts.c) stands for a port of this framework: the
 // address the program holds resolves to that port, with what the program wrote into its record taken over. Any other pointer is itself.
 QD_HIDDEN struct QDPort *QDPortResolve(const void *p);
+// Takes over a row length that the program stored in the pixel map of an offscreen world
+QD_HIDDEN void QDPortTakeRowBytes(struct QDPort *port);
 #define PORT_FROM(p) QDPortResolve(p)
 
 extern GrafPtr gCurrentPort;
@@ -321,6 +323,8 @@ QD_HIDDEN Boolean _QDScreenPixMapOfBitMap(const BitMap *bits, PixMap *screen);
 QD_HIDDEN Boolean QDPortConvert(struct QDPort *port, const PixMap *format);
 QD_HIDDEN void QDWindowPortsConvert(const PixMap *format);
 QD_HIDDEN void QDWindowPortsFlush(void);
+// The pixel value of black or white in a map of 1, 2, 4 or 8 bits with this color table (QDDevices.c)
+QD_HIDDEN unsigned QDTableInkValue(CTabHandle table, short depth, Boolean black);
 QD_HIDDEN uint64_t QDNow(void);
 // A color table was changed or disposed of: the colors that were matched to it are matched again (QDColor.c)
 QD_HIDDEN void QDColorTablesChanged(void);

@@ -97,6 +97,8 @@ enum classic_status classic_mem_init(struct classic_mem *m, const struct classic
 	classic_LMSetTheZone(lm, m->the_zone);
 	classic_put32(sys + CLASSIC_ZONE_BKLIM, guest(m, sys) + CLASSIC_SYSHEAP_FREE);
 	classic_put32(sys + CLASSIC_ZONE_ZCBFREE, CLASSIC_SYSHEAP_FREE);
+	classic_put16(app + CLASSIC_ZONE_MOREMAST, CLASSIC_ZONE_MASTERS);
+	classic_put16(sys + CLASSIC_ZONE_MOREMAST, CLASSIC_ZONE_MASTERS);
 	sync_zone(m);
 	return CLASSIC_OK;
 }
@@ -134,6 +136,8 @@ enum classic_status classic_mem_init_zone(struct classic_mem *m, const struct cl
 	classic_LMSetTheZone(lm, app);
 	classic_put32(m->sys_zone + CLASSIC_ZONE_BKLIM, sys + CLASSIC_SYSHEAP_FREE);
 	classic_put32(m->sys_zone + CLASSIC_ZONE_ZCBFREE, CLASSIC_SYSHEAP_FREE);
+	classic_put16(m->app_zone + CLASSIC_ZONE_MOREMAST, CLASSIC_ZONE_MASTERS);
+	classic_put16(m->sys_zone + CLASSIC_ZONE_MOREMAST, CLASSIC_ZONE_MASTERS);
 	sync_zone(m);
 	classic_zone_publish(m->zone);
 	return CLASSIC_OK;

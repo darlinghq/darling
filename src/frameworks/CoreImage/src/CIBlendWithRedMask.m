@@ -2,6 +2,7 @@
  This file is part of Darling.
 
  Copyright (C) 2017 Lubos Dolezel
+ Copyright (C) 2026 Lubos Dolezel
 
  Darling is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by
@@ -19,8 +20,66 @@
 
 #import <CoreImage/CIBlendWithRedMask.h>
 #import <darling-stub-forwarding.h>
+#import "CIFilterSupport.h"
+
+// The mask is the red component of the mask image, as macOS 26.7.3 takes it.
+static float redMaskValue(CIPixel pixel)
+{
+    return pixel.r;
+}
+
+static void redMask(CIPixel *top, const CIPixel *bottom, const CIPixel *mask, long count)
+{
+    CIFilterMix(top, bottom, mask, count, redMaskValue);
+}
 
 @implementation CIBlendWithRedMask
+
+- (NSDictionary *) _classAttributes {
+    return [NSDictionary dictionaryWithObjectsAndKeys:
+        @"Blend With Red Mask", kCIAttributeFilterDisplayName,
+        [NSArray arrayWithObjects: kCICategoryBuiltIn, kCICategoryHighDynamicRange, kCICategoryStillImage, kCICategoryStylize, kCICategoryVideo, nil], kCIAttributeFilterCategories,
+        @"10.13", kCIAttributeFilterAvailable_Mac,
+        @"11", kCIAttributeFilterAvailable_iOS,
+        [NSDictionary dictionaryWithObjectsAndKeys: @"CIImage", kCIAttributeClass, @"Background Image", kCIAttributeDisplayName, kCIAttributeTypeImage, kCIAttributeType, nil], @"inputBackgroundImage",
+        [NSDictionary dictionaryWithObjectsAndKeys: @"CIImage", kCIAttributeClass, @"Image", kCIAttributeDisplayName, kCIAttributeTypeImage, kCIAttributeType, nil], @"inputImage",
+        [NSDictionary dictionaryWithObjectsAndKeys: @"CIImage", kCIAttributeClass, @"Mask Image", kCIAttributeDisplayName, kCIAttributeTypeImage, kCIAttributeType, nil], @"inputMaskImage",
+        nil];
+}
+
+- (CIImage *) outputImage {
+    return CIFilterMasked(inputImage, inputBackgroundImage, inputMaskImage, redMask, redMaskValue);
+}
+
+- (CIImage *) inputImage {
+    return (CIImage *) inputImage;
+}
+
+- (void) setInputImage: (CIImage *) value {
+    id new = [(id) value retain];
+    [(id) inputImage release];
+    inputImage = new;
+}
+
+- (CIImage *) backgroundImage {
+    return (CIImage *) inputBackgroundImage;
+}
+
+- (void) setBackgroundImage: (CIImage *) value {
+    id new = [(id) value retain];
+    [(id) inputBackgroundImage release];
+    inputBackgroundImage = new;
+}
+
+- (CIImage *) maskImage {
+    return (CIImage *) inputMaskImage;
+}
+
+- (void) setMaskImage: (CIImage *) value {
+    id new = [(id) value retain];
+    [(id) inputMaskImage release];
+    inputMaskImage = new;
+}
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);

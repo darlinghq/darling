@@ -170,6 +170,20 @@ static CGImageRef createImageOfRect(CIImage *image, CGRect rect)
     CGImageRelease(drawn);
 }
 
+static BOOL isLinear(CGColorSpaceRef space)
+{
+    if (space == NULL) {
+        return YES;
+    }
+    CFStringRef name = CGColorSpaceCopyName(space);
+    if (name == NULL) {
+        return NO;
+    }
+    BOOL linear = CFStringFind(name, CFSTR("Linear"), 0).location != kCFNotFound;
+    CFRelease(name);
+    return linear;
+}
+
 // Writes nothing if the bounds do not meet the extent, else all of the bounds, transparent outside it. A nil
 // colour space leaves the values linear.
 - (void) render: (CIImage *) image
@@ -182,15 +196,7 @@ static CGImageRef createImageOfRect(CIImage *image, CGRect rect)
         !CGRectIntersectsRect(bounds, [image extent]) || CGRectIsEmpty(CGRectIntersection(bounds, [image extent]))) {
         return;
     }
-    BOOL linear = colorSpace == NULL;
-    if (colorSpace != NULL) {
-        CFStringRef name = CGColorSpaceCopyName(colorSpace);
-        if (name != NULL) {
-            linear = CFStringFind(name, CFSTR("Linear"), 0).location != kCFNotFound;
-            CFRelease(name);
-        }
-    }
-    CIImageNodeRender([image _node], CGRectIntegral(bounds), data, rowBytes, format, linear);
+    CIImageNodeRender([image _node], CGRectIntegral(bounds), data, rowBytes, format, isLinear(colorSpace));
 }
 
 + (CIContext *) context {
@@ -210,11 +216,12 @@ static CGImageRef createImageOfRect(CIImage *image, CGRect rect)
 }
 
 /* A pixel of the image goes to its own place in the buffer, whose lower left corner is the origin. There are only
-   32BGRA, 420v and 420f: into any other buffer nothing is written, which the method has no way to report.
-   QUIRK: what the image does not cover keeps its values. Not documented. Evidence: black-box observation on macOS
-   26.7.3 (tier 2). Test: coreimage_render_planar. */
-- (void) render: (CIImage *) image toCVPixelBuffer: (CVPixelBufferRef) buffer {
+   32BGRA, 420v and 420f: into any other buffer nothing is written, which the methods have no way to report.
+   QUIRK: what the image and the bounds do not cover keeps its values. Not documented. Evidence: black-box observation on
+   macOS 26.7.3 (tier 2). Tests: coreimage_render_planar, coreimage_render_bounds. */
 #ifndef __ppc__
+static void renderToPixelBuffer(CIImage *image, CVPixelBufferRef buffer, CGRect bounds, BOOL linear)
+{
     if (image == nil || buffer == NULL) {
         return;
     }
@@ -223,7 +230,7 @@ static CGImageRef createImageOfRect(CIImage *image, CGRect rect)
         return;
     }
     CGRect whole = CGRectMake(0, 0, CVPixelBufferGetWidth(buffer), CVPixelBufferGetHeight(buffer));
-    CGRect area = CGRectIntersection(whole, [image extent]);
+    CGRect area = CGRectIntersection(CGRectIntersection(whole, [image extent]), bounds);
     if (CGRectIsNull(area) || CGRectIsEmpty(area)) {
         return;
     }
@@ -232,7 +239,7 @@ static CGImageRef createImageOfRect(CIImage *image, CGRect rect)
     if (planar) {
         uint8_t *rgba = malloc(width * height * 4);
         if (rgba != NULL) {
-            CIImageNodeRender([image _node], area, rgba, width * 4, kCIFormatRGBA8, NO);
+            CIImageNodeRender([image _node], area, rgba, width * 4, kCIFormatRGBA8, linear);
             CIPlanarBufferWriteRGBA(buffer, rgba, x, y, width, height);
             free(rgba);
         }
@@ -241,8 +248,8 @@ static CGImageRef createImageOfRect(CIImage *image, CGRect rect)
     CVPixelBufferLockBaseAddress(buffer, 0);
     uint8_t *base = CVPixelBufferGetBaseAddress(buffer);
     size_t rowBytes = CVPixelBufferGetBytesPerRow(buffer);
-    if ([image _isComputed]) {
-        CIImageNodeRender([image _node], area, base + y * rowBytes + x * 4, rowBytes, kCIFormatBGRA8, NO);
+    if ([image _isComputed] || linear) {
+        CIImageNodeRender([image _node], area, base + y * rowBytes + x * 4, rowBytes, kCIFormatBGRA8, linear);
     } else {
         CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
         CGContextRef context = CGBitmapContextCreate(base, whole.size.width, whole.size.height, 8, rowBytes, space,
@@ -256,6 +263,20 @@ static CGImageRef createImageOfRect(CIImage *image, CGRect rect)
         CGColorSpaceRelease(space);
     }
     CVPixelBufferUnlockBaseAddress(buffer, 0);
+}
+#endif
+
+- (void) render: (CIImage *) image toCVPixelBuffer: (CVPixelBufferRef) buffer {
+#ifndef __ppc__
+    renderToPixelBuffer(image, buffer, CGRectInfinite, NO);
+#endif
+}
+
+// The bounds are in the coordinates of the image and leave out pixels, they do not move them. A nil colour space
+// leaves the values linear.
+- (void) render: (CIImage *) image toCVPixelBuffer: (CVPixelBufferRef) buffer bounds: (CGRect) bounds colorSpace: (CGColorSpaceRef) colorSpace {
+#ifndef __ppc__
+    renderToPixelBuffer(image, buffer, bounds, isLinear(colorSpace));
 #endif
 }
 

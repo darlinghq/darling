@@ -38,6 +38,10 @@ typedef NS_ENUM(NSInteger, AVAudioUnitReverbPreset) {
 };
 
 @interface AVAudioUnitReverb : AVAudioUnitEffect
+{
+@private
+    float _wetDryMix;
+}
 
 - (void)loadFactoryPreset:(AVAudioUnitReverbPreset)preset;
 @property (nonatomic) float wetDryMix;
