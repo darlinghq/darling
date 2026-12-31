@@ -427,6 +427,13 @@ darling_guest_test(carbon_window_own_definition DISPLAY ARCHS i386 LIBRARIES Car
 # A push button title on the classic screen is bounded by the control, not by the theme's label rectangle.
 darling_guest_test(classic_screen_button_title DISPLAY ARCHS i386 LIBRARIES Carbon)
 
+# The classic screen finds white and black in the color table that the program gave it
+darling_guest_test(classic_screen_table_colors DISPLAY ARCHS i386 LIBRARIES Carbon)
+if (TARGET classic_screen_table_colors_i386)
+	# SetDepth changes the screen only for a program linked against an SDK before 10.6
+	target_link_options(classic_screen_table_colors_i386 PRIVATE -Wl,-sdk_version,10.5)
+endif()
+
 # QuickDraw: a copy into a window's portBits above the window, with the window system's windows and on the classic screen
 darling_guest_test(classic_screen_copybits_above_window DISPLAY ARCHS i386 LIBRARIES Carbon)
 if (TARGET classic_screen_copybits_above_window_i386)
