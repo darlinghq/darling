@@ -150,12 +150,27 @@ static bool video_switch(struct iigs_hardware *hardware, unsigned number)
 	return true;
 }
 
+/* The Disk II registers of slot 6 (IIgs Technical Note 30, which corrects tables 7-3 and 7-4 of the Hardware Reference): the drive is on
+   after $C0E9, and data and state go through $C0EC to $C0EF. GUESS: a program that goes through all registers once does not use the drive;
+   one that waits for it asks hundreds of times. */
+static void disk_port(struct iigs_hardware *hardware, uint32_t address, bool write)
+{
+	enum { ENOUGH = 512 };
+	unsigned number = address & 0xff;
+	if (number == 0xe8 || number == 0xe9)
+		hardware->drive = number & 1;
+	else if (number >= 0xec && hardware->drive && hardware->disk_uses < ENOUGH && ++hardware->disk_uses == ENOUGH && hardware->disk)
+		hardware->disk(hardware->context, address, write);
+}
+
 static void report(struct iigs_hardware *hardware, uint32_t address, bool write)
 {
 	unsigned number = address & 0xff;
 	if (!hardware->reported[number] && hardware->unserved)
 		hardware->unserved(hardware->context, address, write);
 	hardware->reported[number] = true;
+	if (number >= 0xe0 && number <= 0xef)
+		disk_port(hardware, address, write);
 }
 
 /* Firmware Reference, Appendix E, MOUSEDATA: the register gives the way to the right and then the way down, each in the low seven bits with
@@ -433,6 +448,8 @@ void iigs_hardware_install(struct iigs_hardware *hardware, struct iigs_memory *m
 	hardware->new_video = 0x01;
 	hardware->shadow = NO_HIRES1 | NO_HIRES2 | NO_AUX_HIRES | NO_SUPER;
 	iigs_doc_start(&hardware->doc);
+	hardware->drive = false;
+	hardware->disk_uses = 0;
 	memset(hardware->reported, 0, sizeof(hardware->reported));
 	memory->context = hardware;
 	memory->io_read = io_read;

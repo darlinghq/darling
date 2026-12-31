@@ -23,6 +23,8 @@ struct iigs_hardware {
 	void (*speaker)(void *context);
 	/* A register that nothing here answers, once for each. A read gives 0. */
 	void (*unserved)(void *context, uint32_t address, bool write);
+	/* The program works the disk drive itself: with the drive on, it goes to the data registers again and again. Told once. */
+	void (*disk)(void *context, uint32_t address, bool write);
 
 	uint8_t key, modifiers;
 	bool key_down, button;
@@ -39,6 +41,8 @@ struct iigs_hardware {
 	bool lc_ram, lc_bank2, lc_prewrite, lc_write; /* the language card */
 	bool scan_enabled, scan_line; /* interrupts of a line: on, and one is waiting for its routine */
 	struct iigs_doc doc;
+	bool drive;                  /* the disk drive is on */
+	unsigned disk_uses;
 	bool reported[256];
 };
 
