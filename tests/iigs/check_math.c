@@ -4,7 +4,7 @@
 // Integer Math against slow references in 80-bit arithmetic. FracSin, FracCos, FracSqrt and FixATan2 are Darling's in a guest; elsewhere they
 // come from functions of the same contract.
 #include "iigs_math.h"
-#include "tool_test.h"
+#include "tool_call.h"
 
 #include <math.h>
 

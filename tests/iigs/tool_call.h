@@ -2,8 +2,8 @@
 // Copyright (C) 2026 Lubos Dolezel
 //
 // Tool calls as a program makes them, with pushed parameters and a JSL to the dispatcher, for the tests of single tool sets
-#ifndef IIGS_TOOL_TEST_H
-#define IIGS_TOOL_TEST_H
+#ifndef IIGS_TOOL_CALL_H
+#define IIGS_TOOL_CALL_H
 
 #include "iigs_handlers.h"
 #include "iigs_test.h"
