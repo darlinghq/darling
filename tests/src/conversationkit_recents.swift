@@ -84,7 +84,12 @@ private final class DummyVoicemailBuilder: RecentsListViewController.VoicemailDe
 }
 
 private final class DummyProvider: RecentCallProviding, RecentsControllable {
-	weak var delegate: (any RecentCallProviderDelegate & WeaklyHoldable)?
+	var failOnDispatch = false
+	weak var delegateStorage: (any RecentCallProviderDelegate & WeaklyHoldable)?
+	var delegate: (any RecentCallProviderDelegate & WeaklyHoldable)? {
+		get { if failOnDispatch { expect(false, "unexpected delegate read on unmeasured protocol") }; return delegateStorage }
+		set { if failOnDispatch { expect(false, "unexpected delegate write on unmeasured protocol") }; delegateStorage = newValue }
+	}
 	var presentScreenTimeShield: (@Sendable (any TUFilteredRequest) -> Void)?
 	func contactsForConversation(_ conversation: TUConversation) -> [CNContact] { [] }
 	func deleteVideoMessageCallItems(_ items: [RecentsCallItem]) async throws {}
@@ -96,11 +101,22 @@ private final class DummyProvider: RecentCallProviding, RecentsControllable {
 	func deleteAllRecentCalls() {}
 	func saveToPhotoLibrary(_ uniqueIDs: [UUID]) async throws {}
 	func deleteAllItemsForContacts(_ items: [RecentsCallItem]) async throws {}
-	func recentCallItems(faceTimeHandles: [String]) -> [RecentsCallItem]? { [] }
-	var hasFinishedInitialFetch: Bool { true }
-	func prePopulateContactsCache() {}
+	func recentCallItems(faceTimeHandles: [String]) -> [RecentsCallItem]? {
+		if failOnDispatch { expect(false, "unexpected recentCallItems dispatch on unmeasured protocol") }
+		return []
+	}
+	var hasFinishedInitialFetch: Bool {
+		if failOnDispatch { expect(false, "unexpected hasFinishedInitialFetch dispatch on unmeasured protocol") }
+		return true
+	}
+	func prePopulateContactsCache() {
+		if failOnDispatch { expect(false, "unexpected prePopulateContactsCache dispatch on unmeasured protocol") }
+	}
 	var recentFaceTimeCallsCount: Int { 0 }
-	var didChangeNotificationName: NSNotification.Name? { nil }
+	var didChangeNotificationName: NSNotification.Name? {
+		if failOnDispatch { expect(false, "unexpected didChangeNotificationName dispatch on unmeasured protocol") }
+		return nil
+	}
 	func callItems(
 		for queries: [(predicate: (any HistoryItemProtocol) -> Bool, requireMostRecentItemMatch: Bool)],
 		faceTimeHandles: [String]
@@ -191,6 +207,7 @@ private final class DummyProvider: RecentCallProviding, RecentsControllable {
 		let factory = DummyDetailFactory()
 		let catDelegate = DummyCatalystDelegate()
 		let vmBuilder = DummyVoicemailBuilder()
+		provider.failOnDispatch = true
 		let vc = RecentsListViewController(recentCallProvider: provider, detailControllerFactory: factory, contactStore: nil)
 		vc.touchBarController = nil
 		vc.contactPreview = nil
@@ -213,9 +230,52 @@ private final class DummyProvider: RecentCallProviding, RecentsControllable {
 			message: msg, deleteAction: { actions += 1 }, callbackAction: { actions += 1 }, showDetail: { actions += 1 }
 		)
 		expect(modalReason == "test" && vc.collectionView.collectionViewLayout is UICollectionViewFlowLayout
+			&& vc.title == "Recents"
 			&& factory.calls == 4 && catDelegate.itemRequests == 1 && catDelegate.handleRequests == 1
 			&& vmBuilder.created == 1 && actions == 3,
-			"RecentsListViewController collectionView, delegates, factory, and voicemail builder")
+			"RecentsListViewController title, collectionView, delegates, factory, and voicemail builder")
+
+		let env = ProcessInfo.processInfo.environment ?? [:]
+		if !(env["DISPLAY"] ?? "").isEmpty || !(env["WAYLAND_DISPLAY"] ?? "").isEmpty {
+			_ = vc.view
+			vc.view.frame = CGRect(x: 0, y: 0, width: 320, height: 480)
+			vc.view.layoutIfNeeded()
+			vc.viewDidLayoutSubviews()
+			expect(vc.collectionView.superview === vc.view, "RecentsListViewController attaches collectionView to view")
+			expect(vc.collectionView.dataSource != nil && vc.collectionView.delegate != nil,
+				"RecentsListViewController wires collectionView dataSource and delegate")
+			let flow = vc.collectionView.collectionViewLayout as? UICollectionViewFlowLayout
+			expect(flow?.itemSize.width == 296 && flow?.itemSize.height == 52,
+				"viewDidLayoutSubviews sizes items to collectionView width minus sectionInset")
+			expect(vc.collectionView.numberOfSections == 1 && vc.collectionView.numberOfItems(inSection: 0) == 0,
+				"RecentsListViewController collectionView reports 1 section with 0 items")
+			let emptyStack = vc.view.subviews.first { $0 is UIStackView } as? UIStackView
+			let labels = emptyStack?.arrangedSubviews.compactMap { ($0 as? UILabel)?.text } ?? []
+			expect(emptyStack != nil && emptyStack?.isHidden == false && emptyStack?.isUserInteractionEnabled == false
+				&& labels == ["No Recents", "Recent FaceTime calls will appear here."],
+				"RecentsListViewController shows non-blocking No Recents placeholder")
+			let cvIdx = vc.view.subviews.firstIndex { $0 === vc.collectionView }
+			let stackIdx = vc.view.subviews.firstIndex { $0 === emptyStack }
+			expect(cvIdx != nil && stackIdx != nil && cvIdx! < stackIdx!, "Empty state stacks above collectionView")
+
+			// Re-entering viewDidLoad must not duplicate the empty-state stack or reorder collectionView above it.
+			vc.viewDidLoad()
+			let stackCount = vc.view.subviews.filter { $0 is UIStackView }.count
+			let cvIdx2 = vc.view.subviews.firstIndex { $0 === vc.collectionView }
+			let stackIdx2 = vc.view.subviews.firstIndex { $0 === emptyStack }
+			expect(stackCount == 1 && cvIdx2 != nil && stackIdx2 != nil && cvIdx2! < stackIdx2!,
+				"viewDidLoad re-entry keeps single empty-state stack above collectionView")
+
+			// Narrow width clamps itemSize.width to >= 1 without retaining stale wide width.
+			vc.view.frame = CGRect(x: 0, y: 0, width: 10, height: 100)
+			vc.view.layoutIfNeeded()
+			vc.viewDidLayoutSubviews()
+			expect(flow?.itemSize.width == 1 && flow?.itemSize.height == 52,
+				"viewDidLayoutSubviews clamps narrow width to 1")
+		} else {
+			print("note: skipping UIKit view assertions (no DISPLAY or WAYLAND_DISPLAY)")
+		}
+		provider.failOnDispatch = false
 
 		let insets = DetailsViewPopoverConstants.edgeInsets
 		expect(DetailsViewPopoverConstants.popoverWidth == 320
