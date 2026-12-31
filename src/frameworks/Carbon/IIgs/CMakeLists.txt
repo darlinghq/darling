@@ -58,3 +58,33 @@ if (CA65 AND LD65)
 else()
 	iigs_skipped_test(iigs_cpu_arithmetic "ca65 and ld65 (cc65) are not installed")
 endif()
+
+# The Memory Manager and the loader of OMF files
+add_library(iigs_loader STATIC iigs_guest.c iigs_memory_manager.c iigs_omf.c)
+target_include_directories(iigs_loader PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+
+add_executable(test_iigs_memory_manager ${IIGS_TESTS}/check_memory_manager.c)
+target_link_libraries(test_iigs_memory_manager PRIVATE iigs_loader)
+add_test(NAME iigs_memory_manager COMMAND test_iigs_memory_manager contract)
+add_test(NAME iigs_memory_model COMMAND test_iigs_memory_manager model)
+add_test(NAME iigs_memory_model_long COMMAND test_iigs_memory_manager model-long)
+set_tests_properties(iigs_memory_model_long PROPERTIES LABELS long)
+
+find_package(Python3 QUIET COMPONENTS Interpreter)
+if (Python3_Interpreter_FOUND)
+	set(fixtures all-records version1 express external v2-flags v1-padding v2-padding v1-short multiple-dp)
+	list(TRANSFORM fixtures REPLACE "(.+)" "${CMAKE_CURRENT_BINARY_DIR}/\\1.omf")
+	add_custom_command(OUTPUT ${fixtures}
+		COMMAND ${Python3_EXECUTABLE} ${IIGS_TESTS}/omf_fixtures.py ${CMAKE_CURRENT_BINARY_DIR}
+		DEPENDS ${IIGS_TESTS}/omf_fixtures.py ${IIGS_TESTS}/omf_write.py
+		VERBATIM)
+	add_executable(test_iigs_omf ${IIGS_TESTS}/check_omf.c ${fixtures})
+	target_link_libraries(test_iigs_omf PRIVATE iigs_loader)
+	foreach(check contract compat fuzz fuzz-long)
+		string(REPLACE - _ name iigs_omf_${check})
+		add_test(NAME ${name} COMMAND test_iigs_omf ${check} WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+	endforeach()
+	set_tests_properties(iigs_omf_fuzz_long PROPERTIES LABELS long)
+else()
+	iigs_skipped_test(iigs_omf "Python 3 is not installed")
+endif()
