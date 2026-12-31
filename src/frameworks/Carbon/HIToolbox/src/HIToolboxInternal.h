@@ -228,7 +228,8 @@ CGSWindowID _HIWindowGetCGSWindowID(WindowRef window);
 // Takes the strips the windows should have and gives up those they should not; returns whether any
 // window changed.
 bool _HIWindowsUpdateStrips(void);
-void _HIWindowSetProgramDefinition(WindowRef window, Boolean own);
+void _HIWindowSetProgramDefinition(WindowRef window, Boolean own,
+	SInt32 (*proc)(SInt16 varCode, WindowRef window, SInt16 message, SInt32 param), SInt16 variation);
 // Whether a visible window has a strip
 bool _HIWindowsAnyStripVisible(void);
 // Calls the block with every visible window that has a strip, and the rectangle of the strip in global coordinates

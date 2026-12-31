@@ -524,6 +524,7 @@
 { "_HISetClassicWindowDefinitions", 0x1u },
 { "_HISetEventStreamFilter", 0x1u },
 { "_HISetProgramWindowAddresses", 0x3u },
+{ "_HIWindowSetProgramDefinition", 0x4u },
 { "_HIWindowsForEachStrip", 0x1u },
 { "_HeimCredRegisterMech", 0x1Cu },
 { "_IODataQueueEnqueueWithReadCallback", 0x10u },
