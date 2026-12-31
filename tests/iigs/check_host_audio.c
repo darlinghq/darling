@@ -45,9 +45,10 @@ static void output(void)
 	}
 	took = seconds() - start;
 	double expected = 32768.0 / IIGS_DOC_RATE;
-	if (took < expected - 0.2 || took > expected + 0.5)
+	/* The first sound of a process waits for the device. */
+	if (took < expected - 0.2 || took > expected + 1.5)
 		fprintf(stderr, "%f seconds and not %f\n", took, expected);
-	CHECK(took > expected - 0.2 && took < expected + 0.5);
+	CHECK(took > expected - 0.2 && took < expected + 1.5);
 	/* A program that does not poll for a while does not catch up. */
 	usleep(300000);
 	for (unsigned i = 0; i < 3; ++i)
