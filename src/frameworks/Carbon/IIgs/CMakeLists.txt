@@ -59,6 +59,15 @@ else()
 	iigs_skipped_test(iigs_cpu_arithmetic "ca65 and ld65 (cc65) are not installed")
 endif()
 
+# The registers and the sound chip
+add_library(iigs_hardware STATIC iigs_hardware.c iigs_doc.c)
+target_include_directories(iigs_hardware PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+foreach(check hardware doc)
+	add_executable(test_iigs_${check} ${IIGS_TESTS}/check_${check}.c)
+	target_link_libraries(test_iigs_${check} PRIVATE iigs_hardware iigs_cpu)
+	add_test(NAME iigs_${check} COMMAND test_iigs_${check})
+endforeach()
+
 # The Memory Manager and the loader of OMF files
 add_library(iigs_loader STATIC iigs_guest.c iigs_memory_manager.c iigs_omf.c)
 target_include_directories(iigs_loader PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
