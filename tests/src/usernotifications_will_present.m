@@ -28,12 +28,18 @@ static int failures;
 } while (0)
 
 @interface Delegate : NSObject <UNUserNotificationCenterDelegate>
+{
+	int _calls;
+	UNNotificationPresentationOptions _answer;
+	NSString *_lastIdentifier;
+}
 @property (assign) int calls;
 @property (assign) UNNotificationPresentationOptions answer;
 @property (copy) NSString *lastIdentifier;
 @end
 
 @implementation Delegate
+@synthesize calls = _calls, answer = _answer, lastIdentifier = _lastIdentifier;
 - (void) userNotificationCenter: (UNUserNotificationCenter *) center
         willPresentNotification: (UNNotification *) notification
           withCompletionHandler: (void (^)(UNNotificationPresentationOptions)) completionHandler
