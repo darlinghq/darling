@@ -247,7 +247,14 @@ static bool thumbnailOptionIsTrue(CFDictionaryRef options, CFStringRef key) {
     if (options == NULL)
         return false;
     CFTypeRef value = CFDictionaryGetValue(options, key);
-    return value != NULL && CFGetTypeID(value) == CFBooleanGetTypeID() && CFBooleanGetValue((CFBooleanRef)value);
+    if (value == NULL)
+        return false;
+    if (CFGetTypeID(value) == CFBooleanGetTypeID())
+        return CFBooleanGetValue((CFBooleanRef)value);
+    // macOS 26.7.3 takes a number for these options too
+    int number = 0;
+    return CFGetTypeID(value) == CFNumberGetTypeID() && CFNumberGetValue((CFNumberRef)value, kCFNumberIntType, &number) &&
+           number != 0;
 }
 
 /* Source pixel, in the stored image (sw x sh, row 0 at the top), of the displayed
@@ -267,6 +274,90 @@ static void orientedSource(int orientation, size_t sw, size_t sh, size_t x, size
     case 8: *sx = sw - 1 - y; *sy = x; break;
     default: *sx = x; *sy = y; break;
     }
+}
+
+/* The stored size of a thumbnail whose longer side is to be at most maxSide
+   pixels (0: no limit); an image is never made bigger.
+
+   QUIRK: the shorter side is not the exact proportion rounded. The picture is first halved, with both sides rounded
+   down, while the longer side stays at least maxSide (a JPEG at most three times, to an eighth), and the shorter side of
+   that is multiplied by maxSide / longer side held as a float and rounded, halves to even. A halved picture that already
+   has the wanted longer side takes the exact proportion, halves to even. So 100x50 at 7 is 7x3 and 1000x999 at 100 is
+   100x99. Evidence: black-box observation on macOS 26.7.3 (tier 2), PNG and JPEG sources: this rule gives 1615 of 1629
+   PNG sizes and all 200 JPEG sizes measured. Not copied: a PNG narrower than 8 pixels and far taller than wide, which
+   macOS makes two pixels wide, and six other PNG sizes that are off by one.
+   Test: tests/src/imageio_thumbnail_sizes.c */
+static void thumbnailSize(size_t width, size_t height, size_t maxSide, bool jpeg, size_t *outWidth, size_t *outHeight) {
+    size_t longer = width > height ? width : height;
+    size_t shorter = width > height ? height : width;
+
+    *outWidth = width;
+    *outHeight = height;
+    if (maxSide == 0 || maxSide >= longer)
+        return;
+
+    size_t factor = 1;
+    while (factor * 2 <= longer / maxSide && (!jpeg || factor < 8))
+        factor *= 2;
+    size_t reducedLonger = longer / factor;
+    size_t reducedShorter = shorter / factor;
+    if (reducedShorter == 0)
+        reducedShorter = 1;
+
+    long other;
+    if (reducedLonger == maxSide) {
+        other = lrint((double) shorter * maxSide / longer);
+    } else {
+        float scale = (float) maxSide / (float) reducedLonger;
+        other = lrint((double) reducedShorter * scale);
+    }
+    if (other < 1)
+        other = 1;
+    if ((size_t) other > maxSide)
+        other = maxSide;
+    *outWidth = width == longer ? maxSide : (size_t) other;
+    *outHeight = height == longer ? maxSide : (size_t) other;
+}
+
+/* A bitmap context for a thumbnail of image, in the format macOS 26.7.3 makes one: gray stays gray, anything else is
+   RGB; 8 or 16 bits per component as the source; without alpha in the source, the alpha is skipped (first for 8 bits,
+   last for 16), with it, it is premultiplied (first for 8-bit RGB, last otherwise). */
+static O2ContextRef createThumbnailContext(O2ImageRef image, size_t width, size_t height, size_t *bytesPerPixel) {
+    O2ImageAlphaInfo alpha = O2ImageGetAlphaInfo(image);
+    bool opaque = alpha == kO2ImageAlphaNone || alpha == kO2ImageAlphaNoneSkipLast || alpha == kO2ImageAlphaNoneSkipFirst;
+    O2ColorSpaceRef source = O2ImageGetColorSpace(image);
+    bool gray = source != NULL && O2ColorSpaceGetModel(source) == kO2ColorSpaceModelMonochrome;
+    bool rgb = source != NULL && O2ColorSpaceGetModel(source) == kO2ColorSpaceModelRGB;
+    // There is no 16-bit gray with alpha here
+    size_t bits = O2ImageGetBitsPerComponent(image) == 16 && (!gray || opaque) ? 16 : 8;
+
+    O2BitmapInfo info;
+    size_t components;
+    if (gray) {
+        components = opaque ? 1 : 2;
+        info = opaque ? kO2ImageAlphaNone : kO2ImageAlphaPremultipliedLast;
+    } else {
+        components = 4;
+        if (bits == 16)
+            info = opaque ? kO2ImageAlphaNoneSkipLast : kO2ImageAlphaPremultipliedLast;
+        else
+            info = opaque ? kO2ImageAlphaNoneSkipFirst : kO2ImageAlphaPremultipliedFirst;
+    }
+    if (bits == 16) {
+#ifdef __BIG_ENDIAN__
+        info |= kO2BitmapByteOrder16Big;
+#else
+        info |= kO2BitmapByteOrder16Little;
+#endif
+    }
+    *bytesPerPixel = components * bits / 8;
+
+    O2ColorSpaceRef deviceRGB = NULL;
+    if (!gray && !rgb)
+        source = deviceRGB = O2ColorSpaceCreateDeviceRGB();
+    O2ContextRef context = O2BitmapContextCreate(NULL, width, height, bits, width * *bytesPerPixel, source, info);
+    O2ColorSpaceRelease(deviceRGB);
+    return context;
 }
 
 CGImageRef CGImageSourceCreateThumbnailAtIndex(CGImageSourceRef self, size_t index, CFDictionaryRef options) {
@@ -295,36 +386,38 @@ CGImageRef CGImageSourceCreateThumbnailAtIndex(CGImageSourceRef self, size_t ind
             orientation = 1;
     }
     bool transposed = orientation >= 5;
-    double displayW = transposed ? height : width;
-    double displayH = transposed ? width : height;
 
     /* Without kCGImageSourceThumbnailMaxPixelSize the thumbnail may be as big as the
-       image; it is never scaled up. */
-    double scale = 1.0;
+       image. */
+    size_t maxSide = 0;
     CFTypeRef maxValue = options ? CFDictionaryGetValue(options, kCGImageSourceThumbnailMaxPixelSize) : NULL;
-    if (maxValue != NULL && CFGetTypeID(maxValue) == CFNumberGetTypeID()) {
+    bool limited = maxValue != NULL && CFGetTypeID(maxValue) == CFNumberGetTypeID();
+    if (limited) {
         double maxPixelSize = 0;
         CFNumberGetValue((CFNumberRef)maxValue, kCFNumberDoubleType, &maxPixelSize);
-        double longest = fmax(displayW, displayH);
-        if (maxPixelSize > 0 && longest > maxPixelSize)
-            scale = maxPixelSize / longest;
+        if (maxPixelSize >= 1 && maxPixelSize < 2147483648.0)
+            maxSide = (size_t) maxPixelSize;
     }
-    if (orientation == 1 && scale == 1.0)
+    /* QUIRK: the image itself is the thumbnail only when the options hold neither a maximum size nor the transform
+       key; either of them, also with a value that changes nothing, gives a newly drawn picture in the format of
+       createThumbnailContext(). Evidence: black-box observation on macOS 26.7.3 (tier 2).
+       Test: tests/src/imageio_thumbnail_sizes.c */
+    if (orientation == 1 && !limited &&
+        (options == NULL || !CFDictionaryContainsKey(options, kCGImageSourceCreateThumbnailWithTransform)))
         return (CGImageRef)image;
 
     /* Scale upright first, then move the pixels for the orientation: the scaled draw
        is the plain path every image takes, and the remap is exact. */
-    size_t storedW = (size_t)fmax(1, lround(width * scale));
-    size_t storedH = (size_t)fmax(1, lround(height * scale));
+    CFStringRef type = CGImageSourceGetType(self);
+    size_t storedW, storedH;
+    thumbnailSize(width, height, maxSide, type != NULL && CFEqual(type, CFSTR("public.jpeg")), &storedW, &storedH);
     size_t thumbW = transposed ? storedH : storedW;
     size_t thumbH = transposed ? storedW : storedH;
-    O2ColorSpaceRef colorSpace = O2ColorSpaceCreateDeviceRGB();
-    O2BitmapInfo info = kO2BitmapByteOrder32Big | kO2ImageAlphaPremultipliedLast;
-    O2ContextRef upright = O2BitmapContextCreate(NULL, storedW, storedH, 8, storedW * 4, colorSpace, info);
+    size_t bytesPerPixel = 0;
+    O2ContextRef upright = createThumbnailContext(image, storedW, storedH, &bytesPerPixel);
     O2ContextRef oriented = (upright != NULL && orientation != 1)
-            ? O2BitmapContextCreate(NULL, thumbW, thumbH, 8, thumbW * 4, colorSpace, info)
+            ? createThumbnailContext(image, thumbW, thumbH, &bytesPerPixel)
             : NULL;
-    O2ColorSpaceRelease(colorSpace);
     if (upright == NULL || (orientation != 1 && oriented == NULL)) {
         if (upright != NULL)
             O2ContextRelease(upright);
@@ -346,7 +439,7 @@ CGImageRef CGImageSourceCreateThumbnailAtIndex(CGImageSourceRef self, size_t ind
             for (size_t x = 0; x < thumbW; x++) {
                 size_t sx, sy;
                 orientedSource(orientation, storedW, storedH, x, y, &sx, &sy);
-                memcpy(dst + y * dstRow + x * 4, src + sy * srcRow + sx * 4, 4);
+                memcpy(dst + y * dstRow + x * bytesPerPixel, src + sy * srcRow + sx * bytesPerPixel, bytesPerPixel);
             }
         }
         thumbnail = O2BitmapContextCreateImage(oriented);

@@ -4589,6 +4589,9 @@ endforeach()
 
 darling_guest_test(imageio_copy_image_source LIBRARIES ImageIO CoreGraphics)
 darling_guest_test(imageio_private_create LIBRARIES ImageIO CoreGraphics CoreFoundation)
+# ImageIO: thumbnail sizes and formats; the properties written to JPEG, PNG and TIFF and copied between them
+darling_guest_test(imageio_thumbnail_sizes LIBRARIES ImageIO CoreGraphics CoreFoundation)
+darling_guest_test(imageio_write_properties LIBRARIES ImageIO CoreGraphics CoreFoundation)
 
 # CoreVideo, Contacts, Intents, CloudKit, ProtocolBuffer, Vision and QuickLookUI
 darling_guest_test(contacts_constants LIBRARIES Contacts)
