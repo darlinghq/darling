@@ -1201,9 +1201,20 @@ Point TEGetPoint(SInt16 offset, TEHandle hTE)
 	return p;
 }
 
+// The height of the lines from one line number to the other, both included, numbered from 1.
+// QUIRK: the two numbers may be given in either order, and each is brought into the lines the record has (0 counts as the
+// first line, a number past the end as the last; a record without text has one line). Not documented. Evidence: black-box
+// observation on macOS 10.14.4 i386 (tier 2). Test: tests/src/carbon_te_get_height.c
 SInt32 TEGetHeight(SInt32 endLine, SInt32 startLine, TEHandle hTE)
 {
-	return hTE ? (endLine - startLine) * effectiveLineHeight(hTE) : 0;
+	if (!hTE)
+		return 0;
+
+	SInt32 lines = MAX((*hTE)->nLines, 1);
+	SInt32 first = MIN(MAX(MIN(startLine, endLine), 1), lines);
+	SInt32 last = MIN(MAX(MAX(startLine, endLine), 1), lines);
+
+	return (last - first + 1) * effectiveLineHeight(hTE);
 }
 
 // The area of the selection within the view rectangle, in the port's coordinates; empty for a caret. An inactive record

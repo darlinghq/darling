@@ -363,6 +363,8 @@ darling_guest_test(carbon_cb_control_definitions DISPLAY ARCHS i386 LIBRARIES Ca
 darling_guest_test(carbon_cb_menus DISPLAY ARCHS i386 LIBRARIES Carbon)
 darling_guest_test(carbon_cb_appearance DISPLAY ARCHS i386 LIBRARIES Carbon)
 darling_guest_test(carbon_cb_textedit ARCHS i386 LIBRARIES Carbon)
+# TextEdit: the height of a range of lines
+darling_guest_test(carbon_te_get_height DISPLAY ARCHS i386 LIBRARIES Carbon)
 darling_guest_test(carbon_cb_upps ARCHS i386 LIBRARIES Carbon)
 darling_guest_test(carbon_cb_drag ARCHS i386 LIBRARIES Carbon ApplicationServices)
 darling_guest_test(carbon_cb_events ARCHS i386 LIBRARIES Carbon)
