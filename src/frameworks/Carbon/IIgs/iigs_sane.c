@@ -581,18 +581,23 @@ static uint16_t format_decimal(struct iigs_invocation *call)
 	return answer(call, arguments.bytes, 0, 0, 0, 0);
 }
 
-/* Table D-24 */
+/* QUIRK: opword 0 is the Pascal scanner, 1 the formatter and 2 the C scanner. This contradicts table D-24 of the Apple Numerics Manual (second
+ * edition, page 260), which prints 2, 3 and 4, the numbers that table E-24 has for the 68000.
+ * Evidence: opwords found in calls of several independent third-party programs: 0 in three, 1 in five, 2 in one, 3 and 4 in none. Not observed
+ * on the original. That 2 is the C scanner rests on one program and on the order of the other two (inference).
+ * Test: quirk_scanner_opwords in tests/iigs/check_sane.c
+ */
 static uint16_t decstr816(struct iigs_invocation *call)
 {
 	uint8_t head[2];
 	if (!iigs_tool_stack(call, 0, head, 2))
 		return unknown(call);
 	switch (head[0]) {
-	case 2:
+	case 0:
 		return scan(call, true);
-	case 3:
+	case 1:
 		return format_decimal(call);
-	case 4:
+	case 2:
 		return scan(call, false);
 	default:
 		return unknown(call);

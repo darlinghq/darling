@@ -424,14 +424,17 @@ static uint32_t text_at(uint32_t address, const char *text, bool pascal)
 	return address;
 }
 
-static void scanners_and_formatter(void)
+/* The QUIRK of iigs_sane.c: the opwords are 0, 1 and 2, and those of table D-24 (3 and 4) stop the program, see unknown_opwords. The strings and
+ * indexes are those of the manual's chapter 17: a Pascal string begins at index 1 after its length, a C string at index 0 and ends with a 0.
+ */
+static void quirk_scanner_opwords(void)
 {
 	static const struct { const char *text; int start, end, valid; long double value; } samples[] = {
 		{ "12.75", 0, 5, 1, 12.75L }, { "  -3e2 x", 0, 6, 0, -300 }, { "ab7", 2, 3, 1, 7 }, { "1.5e", 0, 3, 1, 1.5L }, { "0.001", 0, 5, 1, 0.001L },
 	};
 	for (unsigned i = 0; i < 5; ++i)
-		for (unsigned opword = 2; opword <= 4; opword += 2) {
-			bool pascal = opword == 2;
+		for (unsigned opword = 0; opword <= 2; opword += 2) {
+			bool pascal = opword == 0;
 			WORDS(B, samples[i].start + pascal);
 			WORDS(D, 77);
 			text_at(A, samples[i].text, pascal);
@@ -442,23 +445,23 @@ static void scanners_and_formatter(void)
 	/* a string without an end stops at the end of the number */
 	WORDS(B, 0);
 	text_at(A, "42abc", false);
-	ADDRESSES(10, 0x5504, A, B, C, D); /* the high byte is ignored */
+	ADDRESSES(10, 0x5502, A, B, C, D); /* the high byte is ignored */
 	CHECK(value_of_record(C) == 42 && get_word(B) == 2);
 
 	record(1, -3, "12345");
 	WORDS(C, 1, 2);
-	ADDRESSES(10, 3, C, D, A);
+	ADDRESSES(10, 1, C, D, A);
 	CHECK(!memcmp(m.memory->ram + A, "\006-12.35", 7) || !memcmp(m.memory->ram + A, "\006-12.34", 7) || !memcmp(m.memory->ram + A, "\007-12.345", 8));
 	record(0, 2, "15");
 	WORDS(C, 0, 3);
-	ADDRESSES(10, 3, C, D, A);
+	ADDRESSES(10, 1, C, D, A);
 	CHECK(!memcmp(m.memory->ram + A + 1, " 1.50e+3", 8));
 }
 
 /* With an opword of no table it is not known what is on the stack. */
 static void unknown_opwords(void)
 {
-	static const struct { uint16_t function, opword; } calls[] = { { 9, 0x001f }, { 9, 0x0600 }, { 9, 0x051e }, { 10, 0 }, { 10, 1 }, { 10, 5 }, { 11, 0x22 }, { 11, 1 } };
+	static const struct { uint16_t function, opword; } calls[] = { { 9, 0x001f }, { 9, 0x0600 }, { 9, 0x051e }, { 10, 3 }, { 10, 4 }, { 10, 5 }, { 11, 0x22 }, { 11, 1 } };
 	for (unsigned i = 0; i < sizeof(calls) / sizeof(*calls); ++i) {
 		const uint8_t code[] = { 0xf4, 0, 0, 0xf4, 0, 0, 0xf4, 0, 0, 0xf4, 0, 0, 0xf4, 0, 0, 0xf4, 0, 0, 0xf4, 0, 0, 0xf4, 0, 0,
 			0xf4, (uint8_t)calls[i].opword, (uint8_t)(calls[i].opword >> 8), 0xa2, 0x0a, (uint8_t)calls[i].function, 0x22, 0, 0, 0xe1, 0xdb };
@@ -589,8 +592,9 @@ static void bad_addresses(void)
 					call_sane(9, format << 8 | operation, values, sizes);
 			}
 	for (unsigned i = 0; i < 4; ++i) {
+		ADDRESSES(10, 0, addresses[i], addresses[i], addresses[i], addresses[i]);
 		ADDRESSES(10, 2, addresses[i], addresses[i], addresses[i], addresses[i]);
-		ADDRESSES(10, 3, addresses[i], addresses[i], addresses[i]);
+		ADDRESSES(10, 1, addresses[i], addresses[i], addresses[i]);
 		ADDRESSES(11, 0x1a, addresses[i]);
 	}
 }
@@ -618,7 +622,7 @@ int main(void)
 	answers_in_registers();
 	auxiliary();
 	decimals();
-	scanners_and_formatter();
+	quirk_scanner_opwords();
 	elementary();
 	environment_and_halts();
 	bad_addresses();
