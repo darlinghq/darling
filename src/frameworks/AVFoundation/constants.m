@@ -1125,17 +1125,6 @@ NSString *const AVCaptureDeviceTypeExternal = @"AVCaptureDeviceTypeExternal";
 NSString *const AVCaptureDeviceTypeContinuityCamera = @"AVCaptureDeviceTypeContinuityCamera";
 NSString *const AVCaptureDeviceTypeDeskViewCamera = @"AVCaptureDeviceTypeDeskViewCamera";
 
-@interface AVCaptureDeviceDiscoverySession : NSObject
-@end
-@implementation AVCaptureDeviceDiscoverySession
-+ (id) discoverySessionWithDeviceTypes: (id) types mediaType: (id) mediaType position: (NSInteger) pos {
-    return [[[self alloc] init] autorelease];
-}
-- (NSArray *) devices {
-    return [NSArray array];
-}
-@end
-
 @interface AVCapturePhotoSettings : NSObject
 @end
 @implementation AVCapturePhotoSettings

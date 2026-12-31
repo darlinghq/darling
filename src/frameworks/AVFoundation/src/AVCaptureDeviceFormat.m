@@ -20,12 +20,23 @@
 #import <AVFoundation/AVCaptureDevice.h>
 #import <AVFoundation/AVCaptureDeviceFormat.h>
 #import <darling-stub-forwarding.h>
+#import "audio/DarlingAudioCapture.h"
 
 @implementation AVCaptureDeviceFormat
 
+- (CMFormatDescriptionRef)formatDescription
+{
+	return DarlingAudioFormatDescription(self);
+}
+
+- (NSArray *)videoSupportedFrameRateRanges
+{
+	return DarlingAudioFormatDescription(self) ? [NSArray array] : nil;
+}
+
 // The cameras of the host deliver no wide color.
 - (NSArray<NSNumber *> *)supportedColorSpaces {
-    return @[ @(AVCaptureColorSpace_sRGB) ];
+    return DarlingAudioFormatDescription(self) ? [NSArray array] : @[ @(AVCaptureColorSpace_sRGB) ];
 }
 
 - (BOOL)isMultiCamSupported {

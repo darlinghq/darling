@@ -63,19 +63,6 @@ int DarlingCameraBackendOpenRemote(int *fdOut);
 /* The CoreVideo pixel formats the frame converter can write. */
 NSArray<NSNumber *> *DarlingCameraOutputPixelFormats(void);
 
-/* Associated-object keys shared with the primary class implementations. */
-extern const char kDarlingCameraUniqueIDKey;
-extern const char kDarlingCameraNodeIDKey;
-extern const char kDarlingCameraDeviceTypeKey;
-extern const char kDarlingCameraNameKey;
-extern const char kDarlingCameraFormatsKey;
-extern const char kDarlingCameraActiveFormatKey;
-extern const char kDarlingCameraPortsKey;
-extern const char kDarlingCameraConnectionsKey;
-extern const char kDarlingCameraEnabledKey;
-extern const char kDarlingCameraDeviceInputDeviceKey;
-extern const char kDarlingCameraMediaTypeKey;
-
 @interface AVCaptureDevice (DarlingCamera)
 /* One device per PipeWire video source, or the portal camera when the source
  * list is unavailable. The Camera portal still performs source selection when
@@ -95,15 +82,6 @@ extern const char kDarlingCameraMediaTypeKey;
 - (uint32_t)darling_width;
 - (uint32_t)darling_height;
 - (uint32_t)darling_framerate;
-@end
-
-@interface AVCaptureInputPort (DarlingCamera)
-+ (AVCaptureInputPort *)darling_videoPortForDevice:(AVCaptureDevice *)device;
-- (AVMediaType)darling_mediaType;
-@end
-
-@interface AVCaptureDeviceInput (DarlingCamera)
-+ (AVCaptureDeviceInput *)darling_inputWithDevice:(AVCaptureDevice *)device;
 @end
 
 @interface AVCaptureOutput (DarlingCamera)

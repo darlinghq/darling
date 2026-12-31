@@ -1393,6 +1393,13 @@ CMTime CMSampleBufferGetOutputPresentationTimeStamp(CMSampleBufferRef sbuf)
 	return CMSampleBufferGetPresentationTimeStamp(sbuf);
 }
 
+size_t CMSampleBufferGetSampleSize(CMSampleBufferRef sbuf, CMItemIndex sampleIndex)
+{
+	if (!sbuf || sampleIndex < 0 || sampleIndex >= sbuf->numSamples || !sbuf->numSizes)
+		return 0;
+	return sbuf->sizes[sbuf->numSizes == 1 ? 0 : sampleIndex];
+}
+
 /* One size entry for many samples gives each sample's size. */
 size_t CMSampleBufferGetTotalSampleSize(CMSampleBufferRef sbuf)
 {
@@ -1443,12 +1450,29 @@ static CMSampleTimingInfo timingOfSample(CMSampleBufferRef sbuf, CMItemCount ind
 {
 	CMSampleTimingInfo timing = sbuf->timing[sbuf->numTiming == 1 ? 0 : index];
 	if (sbuf->numTiming == 1 && CMTIME_IS_NUMERIC(timing.duration)) {
-		CMTime step = CMTimeMultiply(timing.duration, (int32_t)index);
+		CMTime step = timing.duration;
+		if (index <= INT32_MAX)
+			step = CMTimeMultiply(step, (int32_t)index);
+		else if (__builtin_mul_overflow(step.value, index, &step.value))
+			step = CMTimeMakeWithSeconds(CMTimeGetSeconds(timing.duration) * index, step.timescale);
 		timing.presentationTimeStamp = CMTimeAdd(timing.presentationTimeStamp, step);
 		if (CMTIME_IS_VALID(timing.decodeTimeStamp))
 			timing.decodeTimeStamp = CMTimeAdd(timing.decodeTimeStamp, step);
 	}
 	return timing;
+}
+
+OSStatus CMSampleBufferGetSampleTimingInfo(CMSampleBufferRef sbuf, CMItemIndex sampleIndex,
+	CMSampleTimingInfo *timingInfoOut)
+{
+	if (!sbuf || !timingInfoOut)
+		return kCMSampleBufferError_RequiredParameterMissing;
+	if (sampleIndex < 0 || sampleIndex >= sbuf->numSamples)
+		return kCMSampleBufferError_SampleIndexOutOfRange;
+	if (!sbuf->numTiming)
+		return kCMSampleBufferError_BufferHasNoSampleTimingInfo;
+	*timingInfoOut = timingOfSample(sbuf, sampleIndex);
+	return noErr;
 }
 
 /* Each sample in turn, as a sample buffer of its own sharing the data through a block buffer that

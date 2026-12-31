@@ -20,7 +20,14 @@
 #include <Foundation/Foundation.h>
 #import <AVFoundation/AVCaptureInputPort.h>
 
+@class AVCaptureInputPort, AVCaptureOutput, AVCaptureAudioChannel;
+
 @interface AVCaptureConnection : NSObject
+
+@property(nonatomic, readonly) NSArray<AVCaptureInputPort *> * _Nonnull inputPorts;
+@property(nonatomic, readonly, nullable) AVCaptureOutput *output;
+@property(nonatomic, readonly, getter=isActive) BOOL active;
+@property(nonatomic, readonly) NSArray<AVCaptureAudioChannel *> * _Nonnull audioChannels;
 
 @property(nonatomic, getter=isEnabled) BOOL enabled;
 @property(nonatomic, readonly) NSArray<AVCaptureInputPort *> *videoPorts;

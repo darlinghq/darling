@@ -10,6 +10,7 @@
  */
 
 #import "DarlingCameraBackend.h"
+#import "../DarlingCaptureGraph.h"
 
 #import <CoreMedia/CoreMedia.h>
 #import <CoreVideo/CoreVideo.h>
@@ -81,19 +82,7 @@ int DarlingCameraBackendOpenRemote(int *fdOut)
 #endif
 }
 
-/* Properties of the objects below are kept with the objects themselves. The
- * public headers describe them, but they have no storage in the stub classes. */
-const char kDarlingCameraUniqueIDKey;
-const char kDarlingCameraNodeIDKey;
-const char kDarlingCameraDeviceTypeKey;
-const char kDarlingCameraNameKey;
-const char kDarlingCameraFormatsKey;
-const char kDarlingCameraActiveFormatKey;
-const char kDarlingCameraPortsKey;
-const char kDarlingCameraConnectionsKey;
-const char kDarlingCameraEnabledKey;
-const char kDarlingCameraDeviceInputDeviceKey;
-const char kDarlingCameraMediaTypeKey;
+static const char kDarlingCameraNodeIDKey;
 
 NSArray<NSNumber *> *DarlingCameraOutputPixelFormats(void)
 {
@@ -116,7 +105,7 @@ NSArray<NSNumber *> *DarlingCameraOutputPixelFormats(void)
 	return formats;
 }
 
-static char kCameraConnectionOutputKey;
+static char kCameraConnectionOutputKey, kCameraConnectionInputsKey;
 static char kCameraFormatWidthKey, kCameraFormatHeightKey, kCameraFormatRateKey;
 
 static id associated(id object, const void *key)
@@ -190,28 +179,7 @@ static AVCaptureDeviceFormat *DarlingCameraClosestFormat(NSArray *formats, uint3
 
 @implementation AVCaptureInputPort (DarlingCamera)
 
-+ (AVCaptureInputPort *)darling_videoPortForDevice:(AVCaptureDevice *)device
-{
-	AVCaptureInputPort *port = [[self alloc] init];
-	associate(port, &kDarlingCameraMediaTypeKey, AVMediaTypeVideo);
-	associate(port, &kDarlingCameraDeviceInputDeviceKey, device);
-	return [port autorelease];
-}
-
-- (AVMediaType)darling_mediaType { return associated(self, &kDarlingCameraMediaTypeKey); }
-
-@end
-
-@implementation AVCaptureDeviceInput (DarlingCamera)
-
-+ (AVCaptureDeviceInput *)darling_inputWithDevice:(AVCaptureDevice *)device
-{
-	AVCaptureDeviceInput *input = [[self alloc] init];
-	associate(input, &kDarlingCameraDeviceInputDeviceKey, device);
-	associate(input, &kDarlingCameraPortsKey,
-		[NSArray arrayWithObject: [AVCaptureInputPort darling_videoPortForDevice: device]]);
-	return [input autorelease];
-}
+- (AVMediaType)darling_mediaType { return associated(self, &kDarlingCaptureMediaTypeKey); }
 
 @end
 
@@ -219,19 +187,25 @@ static AVCaptureDeviceFormat *DarlingCameraClosestFormat(NSArray *formats, uint3
 
 - (void)darling_addConnection:(AVCaptureConnection *)connection
 {
-	NSMutableArray *connections = associated(self, &kDarlingCameraConnectionsKey);
-	if (!connections)
+	@synchronized (self)
 	{
-		connections = [NSMutableArray array];
-		associate(self, &kDarlingCameraConnectionsKey, connections);
+		NSArray *connections = [self connections];
+		if (![connections containsObject: connection])
+			objc_setAssociatedObject(self, &kDarlingCaptureConnectionsKey,
+				[connections arrayByAddingObject: connection], OBJC_ASSOCIATION_RETAIN);
 	}
-	if (![connections containsObject: connection])
-		[connections addObject: connection];
 }
 
 - (void)darling_removeConnection:(AVCaptureConnection *)connection
 {
-	[associated(self, &kDarlingCameraConnectionsKey) removeObject: connection];
+	@synchronized (self)
+	{
+		NSMutableArray *connections = [[self connections] mutableCopy];
+		[connections removeObjectIdenticalTo: connection];
+		objc_setAssociatedObject(self, &kDarlingCaptureConnectionsKey, [[connections copy] autorelease],
+			OBJC_ASSOCIATION_RETAIN);
+		[connections release];
+	}
 }
 
 @end
@@ -242,12 +216,18 @@ static AVCaptureDeviceFormat *DarlingCameraClosestFormat(NSArray *formats, uint3
 	output:(AVCaptureOutput *)output
 {
 	AVCaptureConnection *connection = [[self alloc] init];
-	associate(connection, &kDarlingCameraPortsKey, ports);
-	associate(connection, &kCameraConnectionOutputKey, output);
+	associate(connection, &kDarlingCapturePortsKey, ports);
+	// A connection can keep using its ports until a configuration is committed.
+	NSMutableArray *inputs = [NSMutableArray array];
+	for (AVCaptureInputPort *port in ports)
+		if ([port input])
+			[inputs addObject: [port input]];
+	associate(connection, &kCameraConnectionInputsKey, inputs);
+	DarlingCaptureSetWeakLink(connection, &kCameraConnectionOutputKey, output);
 	return [connection autorelease];
 }
 
-- (AVCaptureOutput *)darling_output { return associated(self, &kCameraConnectionOutputKey); }
+- (AVCaptureOutput *)darling_output { return DarlingCaptureWeakLink(self, &kCameraConnectionOutputKey); }
 
 @end
 
@@ -260,12 +240,12 @@ static AVCaptureDevice *DarlingCameraMakeDevice(NSString *uniqueID, NSString *na
 		[AVCaptureDeviceFormat darling_formatWithWidth: 1920 height: 1080 framerate: 30],
 	];
 
-	associate(device, &kDarlingCameraUniqueIDKey, uniqueID);
+	associate(device, &kDarlingCaptureUniqueIDKey, uniqueID);
 	associate(device, &kDarlingCameraNodeIDKey, [NSNumber numberWithUnsignedInt: nodeId]);
-	associate(device, &kDarlingCameraDeviceTypeKey, AVCaptureDeviceTypeBuiltInWideAngleCamera);
-	associate(device, &kDarlingCameraNameKey, name);
-	associate(device, &kDarlingCameraFormatsKey, formats);
-	associate(device, &kDarlingCameraActiveFormatKey, [formats objectAtIndex: 1]);
+	associate(device, &kDarlingCaptureDeviceTypeKey, AVCaptureDeviceTypeBuiltInWideAngleCamera);
+	associate(device, &kDarlingCaptureNameKey, name);
+	associate(device, &kDarlingCaptureFormatsKey, formats);
+	associate(device, &kDarlingCaptureActiveFormatKey, [formats objectAtIndex: 1]);
 	return [device autorelease];
 }
 
@@ -635,7 +615,7 @@ static CMSampleBufferRef DarlingCameraCreateSampleBuffer(
 {
 	if (!atomic_load(&m_running))
 		return NO;
-	if (![m_connection isEnabled])
+	if (![m_connection darling_deliveryEnabled])
 		return NO;
 	return YES;
 }

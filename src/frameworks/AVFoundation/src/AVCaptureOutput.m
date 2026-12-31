@@ -18,7 +18,7 @@
 */
 
 #import <AVFoundation/AVCaptureOutput.h>
-#import "camera/DarlingCameraBackend.h"
+#import "DarlingCaptureGraph.h"
 #import <objc/runtime.h>
 #import <darling-stub-forwarding.h>
 
@@ -26,7 +26,16 @@
 
 - (NSArray<AVCaptureConnection *> *)connections
 {
-	return objc_getAssociatedObject(self, &kDarlingCameraConnectionsKey) ?: [NSArray array];
+	return objc_getAssociatedObject(self, &kDarlingCaptureConnectionsKey) ?: [NSArray array];
+}
+
+- (AVCaptureConnection *)connectionWithMediaType:(AVMediaType)mediaType
+{
+	for (AVCaptureConnection *connection in [self connections])
+		for (AVCaptureInputPort *port in [connection inputPorts])
+			if ([[port mediaType] isEqualToString: mediaType])
+				return connection;
+	return nil;
 }
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {

@@ -52,6 +52,8 @@ extern NSNotificationName const AVCaptureSessionWasInterruptedNotification API_A
 
 @interface AVCaptureSession : NSObject
 
+@property(nonatomic, readonly) NSArray<AVCaptureConnection *> * _Nonnull connections API_AVAILABLE(macos(10.15));
+
 @property(nonatomic, readonly) NSArray<AVCaptureInput *> *inputs;
 @property(nonatomic, readonly) NSArray<AVCaptureOutput *> *outputs;
 @property(nonatomic, readonly, getter=isRunning) BOOL running;

@@ -23,15 +23,25 @@
 #import <darling-stub-forwarding.h>
 #import <objc/runtime.h>
 
-@interface DarlingCaptureSessionState : NSObject {
+#import "audio/DarlingAudioCapture.h"
+#import <AVFoundation/AVError.h>
+
+__attribute__((visibility("hidden")))
+@interface DarlingCaptureSessionState : NSObject
+{
 @public
 	NSMutableArray *inputs;
 	NSMutableArray *outputs;
-	NSMutableArray *engines;
+	NSMutableArray *connections;
+	NSMutableDictionary *engines;
 	AVCaptureSessionPreset sessionPreset;
+	id disconnectObserver;
+	NSUInteger configurationDepth;
 	BOOL running;
 }
 @end
+
+DARLING_PRIVATE_CAPTURE_CLASS(DarlingCaptureSessionState);
 
 @implementation DarlingCaptureSessionState
 
@@ -39,15 +49,26 @@
 {
 	[inputs release];
 	[outputs release];
+	[connections release];
 	[engines release];
 	[sessionPreset release];
+	[disconnectObserver release];
 	[super dealloc];
 }
 
 @end
 
-static char kDarlingCaptureSessionStateKey;
-#define STATE(self_) ((DarlingCaptureSessionState *)objc_getAssociatedObject(self_, &kDarlingCaptureSessionStateKey))
+static char sessionStateKey, weakSessionKey;
+#define STATE(session) ((DarlingCaptureSessionState *)objc_getAssociatedObject(session, &sessionStateKey))
+
+static NSValue *engineKey(AVCaptureConnection *connection)
+{
+	return [NSValue valueWithPointer: connection];
+}
+
+@interface AVCaptureSession ()
+- (void)darling_microphoneDisconnected:(AVCaptureDevice *)device;
+@end
 
 @implementation AVCaptureSession
 
@@ -57,208 +78,453 @@ static char kDarlingCaptureSessionStateKey;
 	if (self)
 	{
 		DarlingCaptureSessionState *state = [[DarlingCaptureSessionState alloc] init];
-		objc_setAssociatedObject(self, &kDarlingCaptureSessionStateKey, state,
-			OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+		objc_setAssociatedObject(self, &sessionStateKey, state, OBJC_ASSOCIATION_RETAIN);
+		state->inputs = [[NSMutableArray alloc] init];
+		state->outputs = [[NSMutableArray alloc] init];
+		state->connections = [[NSMutableArray alloc] init];
+		state->engines = [[NSMutableDictionary alloc] init];
+		state->sessionPreset = [AVCaptureSessionPresetHigh copy];
+
+		NSObject *observation = [[[NSObject alloc] init] autorelease];
+		DarlingCaptureSetWeakLink(observation, &weakSessionKey, self);
+		state->disconnectObserver = [[[NSNotificationCenter defaultCenter]
+			addObserverForName: AVCaptureDeviceWasDisconnectedNotification object: nil queue: nil
+			usingBlock: ^(NSNotification *notification) {
+				[DarlingCaptureWeakLink(observation, &weakSessionKey) darling_microphoneDisconnected: notification.object];
+			}] retain];
 		[state release];
-		STATE(self)->inputs = [[NSMutableArray alloc] init];
-		STATE(self)->outputs = [[NSMutableArray alloc] init];
-		STATE(self)->engines = [[NSMutableArray alloc] init];
-		STATE(self)->sessionPreset = [AVCaptureSessionPresetHigh copy];
 	}
 	return self;
 }
 
+- (void)darling_stopEngineForConnection:(AVCaptureConnection *)connection
+{
+	DarlingCaptureSessionState *state = STATE(self);
+	id engine = [state->engines objectForKey: engineKey(connection)];
+	[connection darling_setActive: NO];
+	[engine stop];
+	[state->engines removeObjectForKey: engineKey(connection)];
+}
+
+- (void)darling_detachConnection:(AVCaptureConnection *)connection
+{
+	[self darling_stopEngineForConnection: connection];
+	[[connection output] darling_removeConnection: connection];
+	[connection darling_setSession: nil];
+	[STATE(self)->connections removeObjectIdenticalTo: connection];
+}
+
 - (void)dealloc
 {
-	[self stopRunning];
+	DarlingCaptureSessionState *state = STATE(self);
+	if (state)
+	{
+		if (state->disconnectObserver)
+			[[NSNotificationCenter defaultCenter] removeObserver: state->disconnectObserver];
+		NSArray *connections = [state->connections copy];
+		for (AVCaptureConnection *connection in connections)
+			[self darling_detachConnection: connection];
+		[connections release];
+	}
 	[super dealloc];
 }
 
-- (NSArray<AVCaptureInput *> *)inputs { return STATE(self)->inputs; }
-- (NSArray<AVCaptureOutput *> *)outputs { return STATE(self)->outputs; }
-- (BOOL)isRunning { return STATE(self)->running; }
-- (AVCaptureSessionPreset)sessionPreset { return STATE(self)->sessionPreset; }
+- (NSArray<AVCaptureInput *> *)inputs
+{
+	@synchronized (self) { return [[STATE(self)->inputs copy] autorelease]; }
+}
+
+- (NSArray<AVCaptureOutput *> *)outputs
+{
+	@synchronized (self) { return [[STATE(self)->outputs copy] autorelease]; }
+}
+
+- (NSArray<AVCaptureConnection *> *)connections
+{
+	@synchronized (self) { return [[STATE(self)->connections copy] autorelease]; }
+}
+
+- (BOOL)isRunning
+{
+	@synchronized (self) { return STATE(self)->running; }
+}
+
++ (BOOL)automaticallyNotifiesObserversForKey:(NSString *)key
+{
+	return [key isEqualToString: @"running"] ? NO : [super automaticallyNotifiesObserversForKey: key];
+}
+
+- (AVCaptureSessionPreset)sessionPreset
+{
+	@synchronized (self) { return [[STATE(self)->sessionPreset retain] autorelease]; }
+}
 
 - (void)setSessionPreset:(AVCaptureSessionPreset)sessionPreset
 {
-	if (!sessionPreset || STATE(self)->running)
-		return;
-	if (![sessionPreset isEqualToString: STATE(self)->sessionPreset])
+	@synchronized (self)
 	{
-		[STATE(self)->sessionPreset release];
-		STATE(self)->sessionPreset = [sessionPreset copy];
+		DarlingCaptureSessionState *state = STATE(self);
+		if (!sessionPreset || state->running)
+			return;
+		AVCaptureSessionPreset copy = [sessionPreset copy];
+		[state->sessionPreset release];
+		state->sessionPreset = copy;
 	}
 }
 
 - (BOOL)canAddInput:(AVCaptureInput *)input
 {
-	if (input == nil || [STATE(self)->inputs containsObject: input])
-		return NO;
-	for (AVCaptureInput *existing in STATE(self)->inputs) {
-		if ([existing isKindOfClass: [AVCaptureDeviceInput class]] && [input isKindOfClass: [AVCaptureDeviceInput class]]) {
-			AVCaptureDevice *d1 = [(AVCaptureDeviceInput *) existing device];
-			AVCaptureDevice *d2 = [(AVCaptureDeviceInput *) input device];
-			if ([d1 hasMediaType: AVMediaTypeVideo] && [d2 hasMediaType: AVMediaTypeVideo])
+	@synchronized (self)
+	{
+		if (!input || [STATE(self)->inputs containsObject: input])
+			return NO;
+		if (![input isKindOfClass: [AVCaptureDeviceInput class]])
+			return YES;
+		AVCaptureDevice *device = [(AVCaptureDeviceInput *)input device];
+		if (![device isConnected])
+			return NO;
+		for (AVCaptureInput *existing in STATE(self)->inputs)
+		{
+			if (![existing isKindOfClass: [AVCaptureDeviceInput class]])
+				continue;
+			AVCaptureDevice *other = [(AVCaptureDeviceInput *)existing device];
+			if (device == other || ([device hasMediaType: AVMediaTypeVideo] && [other hasMediaType: AVMediaTypeVideo]))
 				return NO;
 		}
+		return YES;
 	}
-	return YES;
 }
 
 - (BOOL)canAddOutput:(AVCaptureOutput *)output
 {
-	return output != nil && ![STATE(self)->outputs containsObject: output];
+	@synchronized (self)
+	{
+		return output && ![STATE(self)->outputs containsObject: output];
+	}
+}
+
+- (AVCaptureDeviceFormat *)darling_cameraFormatForDevice:(AVCaptureDevice *)device
+{
+	AVCaptureDeviceFormat *format = [device darling_formatForPreset: STATE(self)->sessionPreset];
+	for (AVCaptureOutput *output in STATE(self)->outputs)
+	{
+		if ([output isKindOfClass: [AVCaptureVideoDataOutput class]])
+		{
+			AVCaptureDeviceFormat *requested = [device
+				darling_formatForVideoSettings: [(AVCaptureVideoDataOutput *)output videoSettings]];
+			if (requested)
+			{
+				format = requested;
+				break;
+			}
+		}
+	}
+	return format ?: [device activeFormat];
+}
+
+- (AVError)darling_startEngineForConnection:(AVCaptureConnection *)connection
+{
+	DarlingCaptureSessionState *state = STATE(self);
+	if ([state->engines objectForKey: engineKey(connection)])
+		return 0;
+
+	AVCaptureInputPort *port = [[connection inputPorts] firstObject];
+	AVCaptureInput *input = [port input];
+	AVCaptureDevice *device = [input isKindOfClass: [AVCaptureDeviceInput class]]
+		? [(AVCaptureDeviceInput *)input device] : nil;
+	AVCaptureVideoDataOutput *output = (AVCaptureVideoDataOutput *)[connection output];
+	id engine = nil;
+
+	if ([[port mediaType] isEqualToString: AVMediaTypeAudio])
+	{
+		DarlingAudioCaptureEngine *audioEngine = [[DarlingAudioCaptureEngine alloc]
+			initWithDevice: device connection: connection];
+		if (![audioEngine start])
+		{
+			[audioEngine release];
+			return [device isConnected] ? AVErrorUnknown : AVErrorDeviceNotConnected;
+		}
+		engine = audioEngine;
+	}
+	else if ([input isKindOfClass: [AVCaptureScreenInput class]])
+	{
+		DarlingScreenCaptureEngine *screenEngine = [[DarlingScreenCaptureEngine alloc]
+			initWithOutput: output connection: connection
+			videoSettings: [output videoSettings] alwaysDiscardsLateVideoFrames: [output isAlwaysDiscardsLateVideoFrames]
+			screenInput: (AVCaptureScreenInput *)input];
+		[screenEngine start];
+		engine = screenEngine;
+	}
+	else if (device)
+	{
+		AVCaptureDeviceFormat *format = [self darling_cameraFormatForDevice: device];
+		if (format)
+		{
+			[device setActiveFormat: format];
+			DarlingCameraCaptureEngine *cameraEngine = [[DarlingCameraCaptureEngine alloc]
+				initWithOutput: output connection: connection
+				delegate: [output sampleBufferDelegate] queue: [output sampleBufferDelegateQueue]
+				format: format videoSettings: [output videoSettings]
+				alwaysDiscardsLateVideoFrames: [output isAlwaysDiscardsLateVideoFrames]];
+			[cameraEngine start];
+			engine = cameraEngine;
+		}
+	}
+	if (engine)
+	{
+		[state->engines setObject: engine forKey: engineKey(connection)];
+		[connection darling_setActive: YES];
+		[engine release];
+	}
+	return 0;
+}
+
+- (AVError)darling_startEngines
+{
+	AVError result = 0;
+	for (AVCaptureConnection *connection in STATE(self)->connections)
+	{
+		AVError error = [self darling_startEngineForConnection: connection];
+		if (error)
+			result = error;
+	}
+	return result;
+}
+
+- (void)darling_postRuntimeError:(AVError)code
+{
+	NSError *error = [NSError errorWithDomain: AVFoundationErrorDomain code: code userInfo: nil];
+	[[NSNotificationCenter defaultCenter] postNotificationName: AVCaptureSessionRuntimeErrorNotification object: self
+		userInfo: [NSDictionary dictionaryWithObject: error forKey: AVCaptureSessionErrorKey]];
+}
+
+- (void)darling_updateConnections
+{
+	DarlingCaptureSessionState *state = STATE(self);
+	if (state->configurationDepth)
+		return;
+
+	AVCaptureInputPort *videoPort = nil;
+	NSMutableArray *audioPorts = [NSMutableArray array];
+	for (AVCaptureInput *input in state->inputs)
+		for (AVCaptureInputPort *port in [input ports])
+		{
+			if ([[port mediaType] isEqualToString: AVMediaTypeAudio])
+				[audioPorts addObject: port];
+			if ([[port mediaType] isEqualToString: AVMediaTypeVideo] &&
+				(!videoPort || ([input isKindOfClass: [AVCaptureScreenInput class]] &&
+				![[videoPort input] isKindOfClass: [AVCaptureScreenInput class]])))
+				videoPort = port;
+		}
+
+	NSMutableArray *wanted = [NSMutableArray array];
+	for (AVCaptureOutput *output in state->outputs)
+	{
+		NSArray *ports = nil;
+		if ([output isKindOfClass: [AVCaptureAudioDataOutput class]])
+			ports = audioPorts;
+		else if (videoPort && [output isKindOfClass: [AVCaptureVideoDataOutput class]])
+			ports = [NSArray arrayWithObject: videoPort];
+		for (AVCaptureInputPort *port in ports)
+		{
+			NSArray *inputPorts = [NSArray arrayWithObject: port];
+			AVCaptureConnection *match = nil;
+			for (AVCaptureConnection *connection in state->connections)
+				if ([connection output] == output && [[connection inputPorts] isEqualToArray: inputPorts])
+				{
+					match = connection;
+					break;
+				}
+			if (!match)
+			{
+				match = [AVCaptureConnection darling_connectionWithInputPorts: inputPorts output: output];
+				[match darling_setSession: self];
+				[output darling_addConnection: match];
+			}
+			[match darling_commitEnabled];
+			[wanted addObject: match];
+		}
+	}
+
+	NSArray *previous = [[state->connections copy] autorelease];
+	for (AVCaptureConnection *connection in previous)
+		if (![wanted containsObject: connection])
+			[self darling_detachConnection: connection];
+
+	[state->connections setArray: wanted];
+	if (state->running)
+	{
+		AVError error = [self darling_startEngines];
+		if (error)
+			[self darling_postRuntimeError: error];
+	}
+}
+
+- (void)darling_captureEnabledChanged
+{
+	@synchronized (self)
+	{
+		if (!STATE(self)->configurationDepth)
+			for (AVCaptureConnection *connection in STATE(self)->connections)
+				[connection darling_commitEnabled];
+	}
 }
 
 - (void)addInput:(AVCaptureInput *)input
 {
-	if ([self canAddInput: input])
-		[STATE(self)->inputs addObject: input];
+	@synchronized (self)
+	{
+		if ([self canAddInput: input])
+		{
+			[STATE(self)->inputs addObject: input];
+			for (AVCaptureInputPort *port in [input ports])
+				[port darling_setSession: self];
+			[self darling_updateConnections];
+		}
+	}
 }
 
 - (void)addOutput:(AVCaptureOutput *)output
 {
-	if ([self canAddOutput: output]) {
-		[STATE(self)->outputs addObject: output];
-		if (STATE(self)->running)
-			[self startRunning];
+	@synchronized (self)
+	{
+		if ([self canAddOutput: output])
+		{
+			[STATE(self)->outputs addObject: output];
+			[self darling_updateConnections];
+		}
 	}
 }
 
 - (void)removeInput:(AVCaptureInput *)input
 {
-	[STATE(self)->inputs removeObject: input];
+	@synchronized (self)
+	{
+		if ([STATE(self)->inputs containsObject: input])
+		{
+			for (AVCaptureInputPort *port in [input ports])
+				[port darling_setSession: nil];
+			[STATE(self)->inputs removeObjectIdenticalTo: input];
+			[self darling_updateConnections];
+		}
+	}
 }
 
 - (void)removeOutput:(AVCaptureOutput *)output
 {
-	[STATE(self)->outputs removeObject: output];
+	@synchronized (self)
+	{
+		[STATE(self)->outputs removeObjectIdenticalTo: output];
+		[self darling_updateConnections];
+	}
 }
 
-- (BOOL)canSetSessionPreset:(AVCaptureSessionPreset)preset
+- (BOOL)canSetSessionPreset:(AVCaptureSessionPreset)preset { return preset != nil; }
+
+- (void)beginConfiguration
 {
-	return preset != nil;
+	@synchronized (self) { ++STATE(self)->configurationDepth; }
 }
 
-- (void)beginConfiguration {}
-- (void)commitConfiguration {}
+- (void)commitConfiguration
+{
+	@synchronized (self)
+	{
+		DarlingCaptureSessionState *state = STATE(self);
+		if (state->configurationDepth && --state->configurationDepth == 0)
+			[self darling_updateConnections];
+	}
+}
+
+- (void)darling_setRunning:(BOOL)value
+{
+	[self willChangeValueForKey: @"running"];
+	STATE(self)->running = value;
+	[self didChangeValueForKey: @"running"];
+}
 
 - (void)startRunning
 {
-	if (STATE(self)->running)
-		return;
-
-	AVCaptureDevice *videoDevice = nil;
-	AVCaptureScreenInput *screenInput = nil;
-	for (AVCaptureInput *input in STATE(self)->inputs)
+	@synchronized (self)
 	{
-		if ([input isKindOfClass: [AVCaptureScreenInput class]])
-		{
-			if (!screenInput)
-				screenInput = (AVCaptureScreenInput *) input;
-		}
-		else if ([input isKindOfClass: [AVCaptureDeviceInput class]])
-		{
-			AVCaptureDevice *device = [(AVCaptureDeviceInput *) input device];
-			if ([device hasMediaType: AVMediaTypeVideo] && !videoDevice)
-				videoDevice = device;
-		}
-	}
+		DarlingCaptureSessionState *state = STATE(self);
+		if (state->running || state->configurationDepth)
+			return;
 
-	if (!videoDevice && !screenInput)
-		return;
-
-	/* The preset selects the capture resolution; videoSettings may refine it
-	 * with explicit kCVPixelBufferWidth/HeightKey values. Screen inputs derive
-	 * their resolution from cropRect and scaleFactor instead. */
-	AVCaptureDeviceFormat *format = nil;
-	if (videoDevice)
-	{
-		format = [videoDevice darling_formatForPreset: STATE(self)->sessionPreset];
-		for (AVCaptureOutput *output in STATE(self)->outputs)
+		BOOL usableInput = NO;
+		for (AVCaptureInput *input in state->inputs)
 		{
-			if ([output isKindOfClass: [AVCaptureVideoDataOutput class]])
+			if ([input isKindOfClass: [AVCaptureScreenInput class]])
+				usableInput = YES;
+			else if ([input isKindOfClass: [AVCaptureDeviceInput class]])
 			{
-				AVCaptureDeviceFormat *settingsFormat = [videoDevice
-					darling_formatForVideoSettings: [(AVCaptureVideoDataOutput *) output videoSettings]];
-				if (settingsFormat)
+				AVCaptureDevice *device = [(AVCaptureDeviceInput *)input device];
+				if (![device isConnected])
+					continue;
+				if ([device hasMediaType: AVMediaTypeAudio])
+					usableInput = YES;
+				else if ([device hasMediaType: AVMediaTypeVideo])
 				{
-					format = settingsFormat;
-					break;
+					AVCaptureDeviceFormat *format = [self darling_cameraFormatForDevice: device];
+					if (format)
+					{
+						[device setActiveFormat: format];
+						usableInput = YES;
+					}
 				}
 			}
 		}
-		if (format)
-			[videoDevice setActiveFormat: format];
-		else
-			format = [videoDevice activeFormat];
-		if (!format && !screenInput)
+		// GUESS: keep an empty session idle because there is no source to start.
+		if (!usableInput)
 			return;
-	}
 
-	STATE(self)->running = YES;
-	[[NSNotificationCenter defaultCenter] postNotificationName: AVCaptureSessionDidStartRunningNotification object: self];
-
-	for (AVCaptureOutput *output in STATE(self)->outputs)
-	{
-		if (![output isKindOfClass: [AVCaptureVideoDataOutput class]])
-			continue;
-		if ([[output connections] count] == 0)
+		AVError error = [self darling_startEngines];
+		if (!error || state->engines.count)
 		{
-			NSMutableArray *ports = [NSMutableArray array];
-			for (AVCaptureInput *input in STATE(self)->inputs)
-				[ports addObjectsFromArray: [input ports]];
-			AVCaptureConnection *connection = [AVCaptureConnection darling_connectionWithInputPorts: ports
-				output: output];
-			[output darling_addConnection: connection];
+			[self darling_setRunning: YES];
+			[[NSNotificationCenter defaultCenter] postNotificationName: AVCaptureSessionDidStartRunningNotification object: self];
 		}
-		for (AVCaptureConnection *connection in [output connections])
-		{
-			AVCaptureVideoDataOutput *videoOutput = (AVCaptureVideoDataOutput *) output;
-			if (screenInput)
-			{
-				DarlingScreenCaptureEngine *engine = [[DarlingScreenCaptureEngine alloc]
-					initWithOutput: videoOutput
-					connection: connection
-					videoSettings: [videoOutput videoSettings]
-					alwaysDiscardsLateVideoFrames: [videoOutput isAlwaysDiscardsLateVideoFrames]
-					screenInput: screenInput];
-				[engine start];
-				[STATE(self)->engines addObject: engine];
-				[engine release];
-			}
-			else if (format)
-			{
-				DarlingCameraCaptureEngine *engine = [[DarlingCameraCaptureEngine alloc]
-					initWithOutput: videoOutput
-					connection: connection
-					delegate: [videoOutput sampleBufferDelegate]
-					queue: [videoOutput sampleBufferDelegateQueue]
-					format: format
-					videoSettings: [videoOutput videoSettings]
-					alwaysDiscardsLateVideoFrames: [videoOutput isAlwaysDiscardsLateVideoFrames]];
-				[engine start];
-				[STATE(self)->engines addObject: engine];
-				[engine release];
-			}
-		}
+		if (error)
+			[self darling_postRuntimeError: error];
 	}
 }
 
 - (void)stopRunning
 {
-	for (id engine in STATE(self)->engines)
+	@synchronized (self)
 	{
-		if ([engine isKindOfClass: [DarlingCameraCaptureEngine class]]
-				|| [engine isKindOfClass: [DarlingScreenCaptureEngine class]])
-			[engine stop];
+		DarlingCaptureSessionState *state = STATE(self);
+		for (AVCaptureConnection *connection in state->connections)
+			[self darling_stopEngineForConnection: connection];
+		if (state->running)
+		{
+			[self darling_setRunning: NO];
+			[[NSNotificationCenter defaultCenter] postNotificationName: AVCaptureSessionDidStopRunningNotification object: self];
+		}
 	}
-	[STATE(self)->engines removeAllObjects];
-	if (STATE(self)->running) {
-		STATE(self)->running = NO;
-		[[NSNotificationCenter defaultCenter] postNotificationName: AVCaptureSessionDidStopRunningNotification object: self];
-	} else {
-		STATE(self)->running = NO;
+}
+
+- (void)darling_microphoneDisconnected:(AVCaptureDevice *)device
+{
+	if (!DarlingAudioIsDevice(device))
+		return;
+
+	@synchronized (self)
+	{
+		if (!STATE(self)->running)
+			return;
+		NSMutableArray *inputs = [[STATE(self)->inputs mutableCopy] autorelease];
+		for (AVCaptureConnection *connection in STATE(self)->connections)
+			for (AVCaptureInputPort *port in [connection inputPorts])
+				if ([port input])
+					[inputs addObject: [port input]];
+		for (AVCaptureInput *input in inputs)
+			if ([input isKindOfClass: [AVCaptureDeviceInput class]] && [(AVCaptureDeviceInput *)input device] == device)
+			{
+				[self stopRunning];
+				[self darling_postRuntimeError: AVErrorDeviceWasDisconnected];
+				break;
+			}
 	}
 }
 

@@ -19,16 +19,14 @@
 
 #import <AVFoundation/AVCaptureDevice.h>
 #import <AVFoundation/AVCaptureSystemPressure.h>
+#import <AVFoundation/AVError.h>
 #import "camera/DarlingCameraBackend.h"
-#include <CoreAudio/AudioHardware.h>
+#import "audio/DarlingAudioCapture.h"
 #include <dispatch/dispatch.h>
-#include <dlfcn.h>
 #import <objc/runtime.h>
 #import <darling-stub-forwarding.h>
 #include <pthread.h>
 #include <stdatomic.h>
-
-typedef OSStatus (*GetPropertyDataFunc)(AudioObjectID, const AudioObjectPropertyAddress*, UInt32, const void*, UInt32*, void*);
 
 static atomic_int g_videoAuthorizationStatus = AVAuthorizationStatusNotDetermined;
 static pthread_mutex_t g_preferredCameraLock = PTHREAD_MUTEX_INITIALIZER;
@@ -43,31 +41,53 @@ static dispatch_queue_t videoAuthorizationQueue(void)
 	return queue;
 }
 
-// CoreAudio is only loaded if a client asks about the microphone, as it brings
-// in the audio backend, which most AVFoundation clients have no use for.
-static BOOL hasDefaultInputDevice(void)
+static char configurationLockKey, discoveryTypesKey, discoveryMediaKey, discoveryPositionKey;
+
+static BOOL microphoneType(AVCaptureDeviceType type)
 {
-	static GetPropertyDataFunc getPropertyData;
-	static dispatch_once_t once;
-
-	dispatch_once(&once, ^{
-		void* coreAudio = dlopen("/System/Library/Frameworks/CoreAudio.framework/CoreAudio", RTLD_LAZY | RTLD_LOCAL);
-		if (coreAudio)
-			getPropertyData = (GetPropertyDataFunc) dlsym(coreAudio, "AudioObjectGetPropertyData");
-	});
-
-	if (!getPropertyData)
-		return NO;
-
-	AudioDeviceID device = kAudioObjectUnknown;
-	UInt32 size = sizeof(device);
-	AudioObjectPropertyAddress address = {
-		kAudioHardwarePropertyDefaultInputDevice, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMaster
-	};
-
-	return getPropertyData(kAudioObjectSystemObject, &address, 0, NULL, &size, &device) == noErr
-		&& device != kAudioObjectUnknown;
+	return [type isEqualToString: AVCaptureDeviceTypeMicrophone] ||
+		[type isEqualToString: AVCaptureDeviceTypeBuiltInMicrophone];
 }
+
+static BOOL matchesPosition(AVCaptureDevice *device, AVCaptureDevicePosition position)
+{
+	return position == AVCaptureDevicePositionUnspecified || [device position] == position;
+}
+
+@implementation AVCaptureDeviceDiscoverySession
+
++ (instancetype)discoverySessionWithDeviceTypes:(NSArray *)deviceTypes
+	mediaType:(AVMediaType)mediaType position:(AVCaptureDevicePosition)position
+{
+	AVCaptureDeviceDiscoverySession *session = [[[self alloc] init] autorelease];
+	objc_setAssociatedObject(session, &discoveryTypesKey, deviceTypes, OBJC_ASSOCIATION_COPY);
+	objc_setAssociatedObject(session, &discoveryMediaKey, mediaType, OBJC_ASSOCIATION_COPY);
+	objc_setAssociatedObject(session, &discoveryPositionKey, [NSNumber numberWithInteger: position], OBJC_ASSOCIATION_RETAIN);
+	return session;
+}
+
+- (NSArray *)devices
+{
+	NSArray *types = objc_getAssociatedObject(self, &discoveryTypesKey);
+	AVMediaType media = objc_getAssociatedObject(self, &discoveryMediaKey);
+	AVCaptureDevicePosition position = [objc_getAssociatedObject(self, &discoveryPositionKey) integerValue];
+	NSMutableOrderedSet *result = [NSMutableOrderedSet orderedSet];
+	for (AVCaptureDeviceType type in types)
+	{
+		BOOL audio = microphoneType(type);
+		AVMediaType deviceMedia = audio ? AVMediaTypeAudio : AVMediaTypeVideo;
+		if (media && ![media isEqualToString: deviceMedia])
+			continue;
+		if (audio && position != AVCaptureDevicePositionUnspecified)
+			continue;
+		for (AVCaptureDevice *device in [AVCaptureDevice devicesWithMediaType: deviceMedia])
+			if ((audio || [[device deviceType] isEqualToString: type]) && matchesPosition(device, position))
+				[result addObject: device];
+	}
+	return [result array];
+}
+
+@end
 
 @implementation AVCaptureDevice
 
@@ -78,16 +98,13 @@ static BOOL hasDefaultInputDevice(void)
 
 + (NSArray*)devices
 {
-	return [AVCaptureDevice darling_cameraDevices];
+	return [[AVCaptureDevice darling_cameraDevices] arrayByAddingObjectsFromArray: DarlingAudioDevices()];
 }
 
 + (NSArray*)devicesWithMediaType:(AVMediaType)mediaType
 {
 	if ([mediaType isEqualToString: AVMediaTypeAudio])
-	{
-		/* Audio devices are enumerated by CoreAudio, not by the camera portal. */
-		return [NSArray array];
-	}
+		return DarlingAudioDevices();
 	if ([mediaType isEqualToString: AVMediaTypeVideo])
 		return [AVCaptureDevice darling_cameraDevices];
 	return [NSArray array];
@@ -95,7 +112,34 @@ static BOOL hasDefaultInputDevice(void)
 
 + (AVCaptureDevice*)defaultDeviceWithMediaType:(AVMediaType)mediaType
 {
+	if ([mediaType isEqualToString: AVMediaTypeAudio])
+		return DarlingAudioDefaultDevice();
 	return [mediaType isEqualToString: AVMediaTypeVideo] ? [AVCaptureDevice darling_cameraDevice] : nil;
+}
+
++ (AVCaptureDevice *)deviceWithUniqueID:(NSString *)uniqueID
+{
+	if (!uniqueID)
+		return nil;
+	for (AVCaptureDevice *device in [self darling_cameraDevices])
+		if ([[device uniqueID] isEqualToString: uniqueID])
+			return device;
+	for (AVCaptureDevice *device in DarlingAudioDevices())
+		if ([[device uniqueID] isEqualToString: uniqueID])
+			return device;
+	return nil;
+}
+
++ (AVCaptureDevice *)defaultDeviceWithDeviceType:(AVCaptureDeviceType)deviceType
+	mediaType:(AVMediaType)mediaType position:(AVCaptureDevicePosition)position
+{
+	if (!deviceType)
+		return nil;
+	if (microphoneType(deviceType))
+		return (!mediaType || [mediaType isEqualToString: AVMediaTypeAudio]) &&
+			position == AVCaptureDevicePositionUnspecified ? DarlingAudioDefaultDevice() : nil;
+	return [[[AVCaptureDeviceDiscoverySession discoverySessionWithDeviceTypes: [NSArray arrayWithObject: deviceType]
+		mediaType: mediaType position: position] devices] firstObject];
 }
 
 + (AVAuthorizationStatus)authorizationStatusForMediaType:(AVMediaType)mediaType
@@ -113,7 +157,7 @@ static BOOL hasDefaultInputDevice(void)
 		return (AVAuthorizationStatus) atomic_load(&g_videoAuthorizationStatus);
 	}
 
-	if (!hasDefaultInputDevice())
+	if (!DarlingAudioHasDefaultInput())
 		return AVAuthorizationStatusRestricted;
 
 	return AVAuthorizationStatusAuthorized;
@@ -240,22 +284,80 @@ static BOOL hasDefaultInputDevice(void)
 
 - (NSString *)uniqueID
 {
-	return objc_getAssociatedObject(self, &kDarlingCameraUniqueIDKey);
+	return objc_getAssociatedObject(self, &kDarlingCaptureUniqueIDKey);
 }
 
 - (NSString *)modelID
 {
+	if (DarlingAudioIsDevice(self))
+	{
+		// GUESS: use the stable device UID when the driver has no model UID.
+		return DarlingAudioDeviceModel(self) ?: [self uniqueID];
+	}
 	return [self uniqueID] ?: [self localizedName] ?: @"";
 }
 
 - (AVCaptureDeviceType)deviceType
 {
-	return objc_getAssociatedObject(self, &kDarlingCameraDeviceTypeKey);
+	return objc_getAssociatedObject(self, &kDarlingCaptureDeviceTypeKey);
 }
 
 - (NSString *)localizedName
 {
-	return objc_getAssociatedObject(self, &kDarlingCameraNameKey);
+	return objc_getAssociatedObject(self, &kDarlingCaptureNameKey);
+}
+
+- (NSString *)manufacturer
+{
+	return DarlingAudioIsDevice(self) ? DarlingAudioDeviceManufacturer(self) ?: @"" : @"";
+}
+
+- (int32_t)transportType
+{
+	return DarlingAudioIsDevice(self) ? DarlingAudioDeviceTransport(self) : 0;
+}
+
+- (AVCaptureDevicePosition)position
+{
+	return AVCaptureDevicePositionUnspecified;
+}
+
+- (BOOL)isConnected
+{
+	return DarlingAudioIsDevice(self) ? DarlingAudioDeviceConnected(self) : [self uniqueID] != nil;
+}
+
+- (BOOL)lockForConfiguration:(NSError **)error
+{
+	if (![self isConnected])
+	{
+		if (error)
+			*error = [NSError errorWithDomain: AVFoundationErrorDomain code: AVErrorDeviceNotConnected userInfo: nil];
+		return NO;
+	}
+
+	NSRecursiveLock *lock;
+	@synchronized (self)
+	{
+		lock = objc_getAssociatedObject(self, &configurationLockKey);
+		if (!lock)
+		{
+			lock = [[[NSRecursiveLock alloc] init] autorelease];
+			objc_setAssociatedObject(self, &configurationLockKey, lock, OBJC_ASSOCIATION_RETAIN);
+		}
+	}
+	[lock lock];
+	if ([self isConnected])
+		return YES;
+	[lock unlock];
+	if (error)
+		*error = [NSError errorWithDomain: AVFoundationErrorDomain code: AVErrorDeviceNotConnected userInfo: nil];
+	return NO;
+}
+
+- (void)unlockForConfiguration
+{
+	[objc_getAssociatedObject(self, &configurationLockKey) unlock];
 }
 
 - (BOOL)isInUseByAnotherApplication
@@ -265,25 +367,26 @@ static BOOL hasDefaultInputDevice(void)
 
 - (NSArray<AVCaptureDeviceFormat *> *)formats
 {
-	return objc_getAssociatedObject(self, &kDarlingCameraFormatsKey) ?: [NSArray array];
+	return objc_getAssociatedObject(self, &kDarlingCaptureFormatsKey) ?: [NSArray array];
 }
 
 - (AVCaptureDeviceFormat *)activeFormat
 {
-	return objc_getAssociatedObject(self, &kDarlingCameraActiveFormatKey)
+	return objc_getAssociatedObject(self, &kDarlingCaptureActiveFormatKey)
 		?: [[self formats] firstObject];
 }
 
 - (void)setActiveFormat:(AVCaptureDeviceFormat *)format
 {
-	if ([[self formats] containsObject: format])
-		objc_setAssociatedObject(self, &kDarlingCameraActiveFormatKey, format,
-			OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+	// A microphone has only its current native format.
+	if (!DarlingAudioIsDevice(self) && [[self formats] containsObject: format])
+		objc_setAssociatedObject(self, &kDarlingCaptureActiveFormatKey, format,
+			OBJC_ASSOCIATION_RETAIN);
 }
 
 - (BOOL)hasMediaType:(AVMediaType)mediaType
 {
-	return [mediaType isEqualToString: AVMediaTypeVideo];
+	return [mediaType isEqualToString: DarlingAudioIsDevice(self) ? AVMediaTypeAudio : AVMediaTypeVideo];
 }
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {

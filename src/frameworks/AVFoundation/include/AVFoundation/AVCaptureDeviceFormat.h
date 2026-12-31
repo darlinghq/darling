@@ -18,8 +18,14 @@
 */
 
 #include <Foundation/Foundation.h>
+#import <CoreMedia/CMFormatDescription.h>
+
+@class AVFrameRateRange;
 
 @interface AVCaptureDeviceFormat : NSObject
+
+@property(nonatomic, readonly) CMFormatDescriptionRef _Nonnull formatDescription;
+@property(nonatomic, readonly) NSArray<AVFrameRateRange *> * _Nonnull videoSupportedFrameRateRanges;
 
 // AVCaptureColorSpace values, narrowest first.
 @property (nonatomic, readonly) NSArray<NSNumber *> *supportedColorSpaces NS_REFINED_FOR_SWIFT;
