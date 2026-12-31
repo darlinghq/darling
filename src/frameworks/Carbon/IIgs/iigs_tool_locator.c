@@ -477,6 +477,36 @@ static uint16_t put_message(struct iigs_tools *tools, struct iigs_message *messa
 	return 0;
 }
 
+/* Message type 1 (volume 2, 24-15): a word that is 0 to open the files and 1 to print them, and their pathnames as Pascal strings, the last
+ * of which is empty. */
+bool iigs_tools_open_files(struct iigs_tools *tools, const char *const *paths, size_t count, bool print)
+{
+	enum { OPEN_FILES = 1 };
+	size_t size = 2 + 1;
+	for (size_t i = 0; i < count; ++i) {
+		size_t length = strlen(paths[i]);
+		if (!length || length > 255 || size > 0xffff)
+			return false;
+		size += 1 + length;
+	}
+	struct iigs_message *message = find_message(tools, OPEN_FILES);
+	if (!message)
+		message = free_message(tools);
+	uint8_t *data = message ? calloc(1, size) : NULL;
+	if (!data)
+		return false;
+	iigs_write(data, 2, print);
+	uint8_t *to = data + 2;
+	for (size_t i = 0; i < count; ++i) {
+		*to = (uint8_t)strlen(paths[i]);
+		memcpy(to + 1, paths[i], *to);
+		to += 1 + *to;
+	}
+	uint16_t error = put_message(tools, message, OPEN_FILES, data, (uint32_t)size);
+	free(data);
+	return !error;
+}
+
 /* Table 24-3. The call also returns errors of the Memory Manager (volume 3, 51-2). */
 static uint16_t message_center(struct iigs_invocation *call)
 {

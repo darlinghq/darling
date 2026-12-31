@@ -367,6 +367,26 @@ tool	1806	SetEventMask	0	2	Toolbox Ref. 1, ch. 7
 tool	1A06	SetAutoKeyLimit	0	2	Toolbox Ref. 3, ch. 31
 tool	1B06	GetKeyTranslation	2	-	Toolbox Ref. 3, ch. 31
 tool	1C06	SetKeyTranslation	0	2	Toolbox Ref. 3, ch. 31
+tool	0108	SoundBootInit	0	-	Toolbox Ref. 2, ch. 21
+tool	0208	SoundStartUp	0	2	Toolbox Ref. 2, ch. 21
+tool	0308	SoundShutDown	0	-	Toolbox Ref. 2, ch. 21
+tool	0408	SoundVersion	2	-	Toolbox Ref. 2, ch. 21
+tool	0508	SoundReset	0	-	Toolbox Ref. 2, ch. 21
+tool	0608	SoundToolStatus	2	-	Toolbox Ref. 2, ch. 21
+tool	0908	WriteRamBlock	0	4,2,2	Toolbox Ref. 2, ch. 21
+tool	0A08	ReadRamBlock	0	4,2,2	Toolbox Ref. 2, ch. 21
+tool	0B08	GetTableAddress	4	-	Toolbox Ref. 2, ch. 21
+tool	0C08	GetSoundVolume	2	2	Toolbox Ref. 2, ch. 21
+tool	0D08	SetSoundVolume	0	2,2	Toolbox Ref. 2, ch. 21
+tool	0E08	FFStartSound	0	2,4	Toolbox Ref. 2, ch. 21
+tool	0F08	FFStopSound	0	2	Toolbox Ref. 2, ch. 21
+tool	1008	FFSoundStatus	2	-	Toolbox Ref. 2, ch. 21
+tool	1108	FFGeneratorStatus	2	2	Toolbox Ref. 2, ch. 21
+tool	1408	FFSoundDoneStatus	2	2	Toolbox Ref. 2, ch. 21
+tool	1508	FFSetUpSound	0	2,4	Toolbox Ref. 3, ch. 47
+tool	1608	FFStartPlaying	0	2	Toolbox Ref. 3, ch. 47
+tool	1708	SetDOCReg	0	4	Toolbox Ref. 3, ch. 47
+tool	1808	ReadDOCReg	0	4	Toolbox Ref. 3, ch. 47
 tool	010A	SANEBootInit	0	-	Toolbox Ref. 2, ch. 18
 tool	020A	SANEStartUp	0	2	Toolbox Ref. 2, ch. 18
 tool	030A	SANEShutDown	0	-	Toolbox Ref. 2, ch. 18
@@ -563,6 +583,19 @@ tool	0912	CopyPixels	0	4,4,4,4,2,4	Toolbox Ref. 2, ch. 17
 tool	0A12	WaitCursor	0	-	Toolbox Ref. 2, ch. 17
 tool	0B12	DrawIcon	0	4,2,2,2	Toolbox Ref. 2, ch. 17
 tool	0C12	SpecialRect	0	4,2,2	Toolbox Ref. 3, ch. 44
+tool	0119	NSBootInit	0	-	Toolbox Ref. 3, ch. 41
+tool	0219	NSStartUp	0	2,4	Toolbox Ref. 3, ch. 41
+tool	0319	NSShutDown	0	-	Toolbox Ref. 3, ch. 41
+tool	0419	NSVersion	2	-	Toolbox Ref. 3, ch. 41
+tool	0519	NSReset	0	-	Toolbox Ref. 3, ch. 41
+tool	0619	NSStatus	2	-	Toolbox Ref. 3, ch. 41
+tool	0919	AllocGen	2	2	Toolbox Ref. 3, ch. 41
+tool	0A19	DeallocGen	0	2	Toolbox Ref. 3, ch. 41
+tool	0B19	NoteOn	0	2,2,2,4	Toolbox Ref. 3, ch. 41
+tool	0C19	NoteOff	0	2,2	Toolbox Ref. 3, ch. 41
+tool	0D19	AllNotesOff	0	-	Toolbox Ref. 3, ch. 41
+tool	0E19	NSSetUpdateRate	2	2	Toolbox Ref. 3, ch. 41
+tool	0F19	NSSetUserUpdateRtn	4	4	Toolbox Ref. 3, ch. 41
 tool	011A	SeqBootInit	0	-	Toolbox Ref. 3, ch. 40
 tool	021A	SeqStartUp	0	2,2,2,2	Toolbox Ref. 3, ch. 40
 tool	031A	SeqShutDown	0	-	Toolbox Ref. 3, ch. 40
@@ -667,6 +700,20 @@ tool	0B20	MidiClock	0	2,4	Toolbox Ref. 3, ch. 38
 tool	0C20	MidiInfo	4	2	Toolbox Ref. 3, ch. 38
 tool	0D20	MidiReadPacket	2	4,2	Toolbox Ref. 3, ch. 38
 tool	0E20	MidiWritePacket	2	4	Toolbox Ref. 3, ch. 38
+tool	0132	Speech32BootInit	0	-	Toolbox Ref. 2, table A-3
+tool	0232	Speech32StartUp	0	-	observed; see iigs_speech_tools.c
+tool	0332	Speech32ShutDown	0	-	Toolbox Ref. 2, table A-3
+tool	0432	Speech32Version	2	-	Toolbox Ref. 2, table A-3
+tool	0532	Speech32Reset	0	-	Toolbox Ref. 2, table A-3
+tool	0632	Speech32Status	2	-	Toolbox Ref. 2, table A-3
+tool	0932	Speech32Speak	0	2,2,2,4	observed; see iigs_speech_tools.c
+tool	0133	Speech33BootInit	0	-	Toolbox Ref. 2, table A-3
+tool	0233	Speech33StartUp	0	-	observed; see iigs_speech_tools.c
+tool	0333	Speech33ShutDown	0	-	Toolbox Ref. 2, table A-3
+tool	0433	Speech33Version	2	-	Toolbox Ref. 2, table A-3
+tool	0533	Speech33Reset	0	-	Toolbox Ref. 2, table A-3
+tool	0633	Speech33Status	2	-	Toolbox Ref. 2, table A-3
+tool	0933	Speech33Speak	0	2,2,2,4	observed; see iigs_speech_tools.c
 os	0001	CREATE	0	4,2,2,4,2,2,2	GS/OS Ref., app. A, p. 369
 os	0002	DESTROY	0	4	GS/OS Ref., app. A, p. 374
 os	0004	CHANGE_PATH	0	4,4	GS/OS Ref., app. A, p. 365

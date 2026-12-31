@@ -98,6 +98,26 @@ static void modes(void)
 	scan();
 	CHECK(doc.reg[IIGS_DOC_CONTROL + 2] & IIGS_DOC_HALT && !(doc.reg[IIGS_DOC_CONTROL + 3] & IIGS_DOC_HALT));
 	CHECK(scan() == -0x10 * 64 / 4);
+	/* It begins with the next scan, whichever of the two it is, and the oscillators of other pairs do not wait. */
+	for (unsigned i = 2; i < 4; ++i) {
+		iigs_doc_start(&doc);
+		sound(i, 1, 0, IIGS_DOC_SWAP);
+		sound(i ^ 1, 2, 0, IIGS_DOC_SWAP | IIGS_DOC_HALT);
+		sound(1, 1, 0, 0);
+		sound(4, 1, 0, 0);
+		for (unsigned j = 0; j < 256; ++j)
+			scan();
+		CHECK(!(doc.reg[IIGS_DOC_CONTROL + (i ^ 1)] & IIGS_DOC_HALT) && !doc.accumulator[i ^ 1]);
+		scan();
+		CHECK(doc.accumulator[i ^ 1] == 0x200 && doc.accumulator[1] == 0x200 && doc.accumulator[4] == 0x200);
+	}
+	/* What is left at the end of a table goes on in a free run. */
+	iigs_doc_start(&doc);
+	sound(0, 1, 0, 0);
+	iigs_doc_set(&doc, IIGS_DOC_HIGH, 3);
+	for (unsigned i = 0; i < 171; ++i)
+		scan();
+	CHECK(doc.accumulator[0] == 171 * 0x300 - 0x20000);
 	/* In sync mode the odd one begins with the even one, also when that is let go. */
 	iigs_doc_start(&doc);
 	sound(5, 1, 0, 0);

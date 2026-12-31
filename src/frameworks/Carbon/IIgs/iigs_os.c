@@ -110,6 +110,17 @@ uint16_t iigs_os_set_prefix(struct iigs_os *os, unsigned number, const char *pat
 	return error;
 }
 
+int iigs_os_open_path(const struct iigs_os *os, const char *path)
+{
+	char expanded[OS_PATH];
+	struct os_location location;
+	if (!os || !path || os_expand(os, path, 0, true, expanded) || os_resolve(os, expanded, &location))
+		return -1;
+	int fd = location.exists ? os_open_subject(&location, O_RDONLY) : -1;
+	close(location.parent);
+	return fd;
+}
+
 uint16_t iigs_os_set_program(struct iigs_os *os, const char *path)
 {
 	if (!os || !path)

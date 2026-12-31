@@ -148,6 +148,8 @@ uint16_t os_path_arg(const struct os_call *call, unsigned field, char path[OS_PA
 uint16_t os_options(const struct os_call *call, unsigned field);
 
 /* iigs_os_path.c */
+/* The length of the character of UTF-8 at from, which has size bytes, at least one; 0 if there is none */
+size_t os_utf8(const uint8_t *from, size_t size, uint32_t *code);
 uint16_t os_errno(int error);
 unsigned os_find_volume(const struct iigs_os *os, const char *name);
 unsigned os_find_device(const struct iigs_os *os, const char *name);

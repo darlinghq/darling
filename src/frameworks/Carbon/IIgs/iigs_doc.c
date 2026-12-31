@@ -102,7 +102,8 @@ static void end(struct iigs_doc *doc, unsigned i, bool zero)
 {
 	uint8_t *control = &doc->reg[IIGS_DOC_CONTROL + i], *mate = &doc->reg[IIGS_DOC_CONTROL + (i ^ 1)];
 	unsigned mode = *control & IIGS_DOC_SWAP;
-	doc->accumulator[i] = 0;
+	/* In a loop the rest goes on into the next turn. The formula of the frequency (Toolbox Reference 3, page 47-11) holds only like this. */
+	doc->accumulator[i] &= mode || zero ? 0 : (UINT32_C(1) << (17 + (doc->reg[IIGS_DOC_SIZE + i] & 7))) - 1;
 	if (*control & IIGS_DOC_WITH_INTERRUPT)
 		doc->interrupts |= UINT32_C(1) << i;
 	if (mode == IIGS_DOC_ONE_SHOT || mode == IIGS_DOC_SWAP || zero)
@@ -119,9 +120,9 @@ static void end(struct iigs_doc *doc, unsigned i, bool zero)
 static int32_t scan(struct iigs_doc *doc)
 {
 	int32_t sum = 0;
-	unsigned count = enabled(doc);
+	unsigned count = enabled(doc), waits = count;
 	for (unsigned i = 0; i < count; ++i) {
-		if (doc->reg[IIGS_DOC_CONTROL + i] & IIGS_DOC_HALT)
+		if (doc->reg[IIGS_DOC_CONTROL + i] & IIGS_DOC_HALT || i == waits)
 			continue;
 		/* Figure 5-7: the bits of the accumulator below the pages of the pointer */
 		unsigned shape = doc->reg[IIGS_DOC_SIZE + i], size = shape >> 3 & 7, resolution = shape & 7;
@@ -134,8 +135,12 @@ static int32_t scan(struct iigs_doc *doc)
 		}
 		sum += (byte - 0x80) * doc->reg[IIGS_DOC_VOLUME + i];
 		doc->accumulator[i] += (uint32_t)doc->reg[IIGS_DOC_HIGH + i] << 8 | doc->reg[IIGS_DOC_LOW + i];
-		if (doc->accumulator[i] >> (17 + resolution))
+		if (doc->accumulator[i] >> (17 + resolution)) {
+			/* GUESS: the other one of a pair in swap mode begins with the next scan, so that they do not sound at once. */
+			if ((doc->reg[IIGS_DOC_CONTROL + i] & IIGS_DOC_SWAP) == IIGS_DOC_SWAP)
+				waits = i | 1;
 			end(doc, i, false);
+		}
 	}
 	return sum;
 }

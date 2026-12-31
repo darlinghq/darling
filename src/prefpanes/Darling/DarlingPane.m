@@ -329,7 +329,7 @@ static CGFloat HeightOfText(NSString *text, NSFont *font, CGFloat width)
 
     NSFont *font = [NSFont systemFontOfSize:[NSFont systemFontSize]];
     [view addSubview:MakeLabel([setting.title stringByAppendingString:@":"], NSMakeRect(kMargin, y + 3, kLabelWidth, 17),
-                               font, [NSColor blackColor], NSTextAlignmentRight)];
+                               font, [NSColor controlTextColor], NSTextAlignmentRight)];
 
     CGFloat controlHeight = 22;
     if (setting.kind == DPKindBool || setting.kind == DPKindChoice) {
@@ -472,7 +472,7 @@ static NSString *DisplayNameOfBundle(NSBundle *bundle, NSString *path)
                   toView:view x:kMargin y:y width:fullWidth] + 12;
 
     NSFont *font = [NSFont systemFontOfSize:[NSFont systemFontSize]];
-    [view addSubview:MakeLabel(NSLocalizedString(@"Application:", nil), NSMakeRect(kMargin, y + 3, kLabelWidth, 17), font, [NSColor blackColor], NSTextAlignmentRight)];
+    [view addSubview:MakeLabel(NSLocalizedString(@"Application:", nil), NSMakeRect(kMargin, y + 3, kLabelWidth, 17), font, [NSColor controlTextColor], NSTextAlignmentRight)];
     _applicationPopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(kControlX, y, kControlWidth + 60, 22) pullsDown:NO];
     _installedApplications = [self scanInstalledApplications];
     [_applicationPopup addItemWithTitle:NSLocalizedString(@"Choose an application…", nil)];
@@ -483,7 +483,7 @@ static NSString *DisplayNameOfBundle(NSBundle *bundle, NSString *path)
     [view addSubview:_applicationPopup];
     y += 22 + 8;
 
-    [view addSubview:MakeLabel(NSLocalizedString(@"Bundle identifier:", nil), NSMakeRect(kMargin, y + 3, kLabelWidth, 17), font, [NSColor blackColor], NSTextAlignmentRight)];
+    [view addSubview:MakeLabel(NSLocalizedString(@"Bundle identifier:", nil), NSMakeRect(kMargin, y + 3, kLabelWidth, 17), font, [NSColor controlTextColor], NSTextAlignmentRight)];
     _applicationField = [[NSTextField alloc] initWithFrame:NSMakeRect(kControlX, y, kControlWidth + 60, 22)];
     [[_applicationField cell] setPlaceholderString:@"com.example.Application"];
     [_applicationField setDelegate:self];
@@ -532,7 +532,7 @@ static NSString *DisplayNameOfBundle(NSBundle *bundle, NSString *path)
     row.setting = setting;
     [view addSubview:MakeLabel([setting.title stringByAppendingString:@":"], NSMakeRect(kMargin, y + 3, kLabelWidth, 17),
                                font, [NSColor grayColor], NSTextAlignmentRight)];
-    row.label = MakeLabel(nil, NSMakeRect(kControlX, y + 3, 160, 17), font, [NSColor blackColor], NSTextAlignmentLeft);
+    row.label = MakeLabel(nil, NSMakeRect(kControlX, y + 3, 160, 17), font, [NSColor controlTextColor], NSTextAlignmentLeft);
     [view addSubview:row.label];
     row.button = [[NSButton alloc] initWithFrame:NSMakeRect(kControlX + 164, y - 2, 86, 26)];
     [row.button setTitle:NSLocalizedString(@"Forget", nil)];
@@ -573,7 +573,7 @@ static NSString *DisplayNameOfBundle(NSBundle *bundle, NSString *path)
                   toView:view x:kMargin y:y width:fullWidth] + 12;
 
     NSFont *font = [NSFont systemFontOfSize:[NSFont systemFontSize]];
-    [view addSubview:MakeLabel(NSLocalizedString(@"Program:", nil), NSMakeRect(kMargin, y + 3, kLabelWidth, 17), font, [NSColor blackColor], NSTextAlignmentRight)];
+    [view addSubview:MakeLabel(NSLocalizedString(@"Program:", nil), NSMakeRect(kMargin, y + 3, kLabelWidth, 17), font, [NSColor controlTextColor], NSTextAlignmentRight)];
     _classicPopup = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(kControlX, y, kControlWidth + 60, 22) pullsDown:NO];
     [_classicPopup setTarget:self];
     [_classicPopup setAction:@selector(classicProgramChosen:)];

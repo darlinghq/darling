@@ -68,6 +68,10 @@ foreach(check hardware doc text_screen)
 	add_test(NAME iigs_${check} COMMAND test_iigs_${check})
 endforeach()
 
+add_executable(test_iigs_stick ${IIGS_TESTS}/check_stick.c iigs_stick.c)
+target_link_libraries(test_iigs_stick PRIVATE iigs_hardware iigs_cpu)
+add_test(NAME iigs_stick COMMAND test_iigs_stick)
+
 # The Memory Manager and the loader of OMF files
 add_library(iigs_loader STATIC iigs_guest.c iigs_memory_manager.c iigs_omf.c)
 target_include_directories(iigs_loader PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
@@ -133,6 +137,23 @@ if (Python3_Interpreter_FOUND)
 	add_executable(test_iigs_speech ${IIGS_TESTS}/check_speech.c iigs_speech.c)
 	target_link_libraries(test_iigs_speech PRIVATE iigs_system m)
 	add_test(NAME iigs_speech COMMAND test_iigs_speech)
+
+	add_executable(test_iigs_sound ${IIGS_TESTS}/check_sound.c iigs_sound.c iigs_notes.c iigs_speech.c iigs_speech_tools.c)
+	target_link_libraries(test_iigs_sound PRIVATE iigs_system iigs_hardware m)
+	foreach(check calls waves notes sequence low_level speech random)
+		add_test(NAME iigs_sound_${check} COMMAND test_iigs_sound ${check})
+	endforeach()
+
+	# Why a program ended
+	set(end_programs ${CMAKE_CURRENT_BINARY_DIR}/end_programs)
+	add_custom_command(OUTPUT ${end_programs}/made
+		COMMAND ${Python3_EXECUTABLE} ${IIGS_TESTS}/end_programs.py ${end_programs}
+		COMMAND ${CMAKE_COMMAND} -E touch ${end_programs}/made
+		DEPENDS ${IIGS_TESTS}/end_programs.py ${IIGS_TESTS}/omf_write.py
+		VERBATIM)
+	add_executable(test_iigs_end ${IIGS_TESTS}/check_end.c iigs_end.c ${end_programs}/made)
+	target_link_libraries(test_iigs_end PRIVATE iigs_system iigs_hardware)
+	add_test(NAME iigs_end COMMAND test_iigs_end ${end_programs})
 
 	# The arithmetic tool sets. The expected values come from the 80-bit numbers of x86 processors.
 	set(packages ${CMAKE_CURRENT_LIST_DIR}/../../../startup/mldr/emu/m68k)
