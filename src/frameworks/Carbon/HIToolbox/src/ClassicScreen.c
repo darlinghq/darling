@@ -208,6 +208,8 @@ static struct
 	int shadowDepth;
 	// _CGSDisplayFramebufferWrites when the block was last compared with the shadow, 0 when writes are not counted
 	uint64_t comparedWrites;
+	// A window definition function draws a frame while the Window Manager paints (paintArea)
+	bool definitionDraws;
 } g_screen;
 
 // The pixels of the screen
@@ -1445,6 +1447,27 @@ static bool pushOutside(const struct ScreenPixels* s, const struct HIScreenWindo
 	return wrote;
 }
 
+// Whether pixel x of two rows of the screen's layout differs
+static inline bool pixelDiffers(const uint8_t* a, const uint8_t* b, int depth, int x)
+{
+	switch (depth)
+	{
+		case 8:
+			return a[x] != b[x];
+		case 16:
+			return ((const uint16_t*) a)[x] != ((const uint16_t*) b)[x];
+		case 32:
+			return ((const uint32_t*) a)[x] != ((const uint32_t*) b)[x];
+		default:
+		{
+			size_t bit = (size_t) x * (size_t) depth;
+			unsigned mask = ((1u << depth) - 1) << (8 - (size_t) depth - bit % 8);
+
+			return ((a[bit / 8] ^ b[bit / 8]) & mask) != 0;
+		}
+	}
+}
+
 // Says whether the program had written into the block
 static bool syncDirect(void)
 {
@@ -1453,6 +1476,10 @@ static bool syncDirect(void)
 	ItemCount count;
 	bool changed = false;
 
+	// The calls that a definition function makes come here too. What the Window Manager has painted by then, of windows that others
+	// cover, is not the program's: paint accepts it at the end.
+	if (g_screen.definitionDraws)
+		return false;
 	if (!g_screen.on || !screenPixels(&s) || !shadowEnsure(&s))
 		return false;
 	count = _HIWindowsCopyScreenList(&list);
@@ -1484,7 +1511,21 @@ static bool syncDirect(void)
 
 		if (x1 > s.width)
 			x1 = s.width;
-		takeDirectRow(&s, y, x0, x1, list, count);
+		// Only the pixels that differ were written. Between two of them the block may be older than the port of the window there,
+		// which drew something that is not painted yet.
+		for (int x = x0; x < x1;)
+		{
+			while (x < x1 && !pixelDiffers(now, then, s.depth, x))
+				x++;
+
+			int end = x;
+
+			while (end < x1 && pixelDiffers(now, then, s.depth, end))
+				end++;
+			if (x < end)
+				takeDirectRow(&s, y, x, end, list, count);
+			x = end;
+		}
 		memcpy(then + first, now + first, last - first);
 		// and the windows' buffers outside their content have it, as they have the rest of the screen
 		if (count > 0)
@@ -1547,7 +1588,13 @@ static void paintArea(const Rect* area, WindowRef from, bool desk)
 		if (!(from && i == first))
 		{
 			if (list[i].definition)
+			{
+				bool nested = g_screen.definitionDraws;
+
+				g_screen.definitionDraws = true;
 				_HIWindowDrawWithDefinition(list[i].window, &part);
+				g_screen.definitionDraws = nested;
+			}
 			else
 				drawFrame(&s, &list[i], &gray);
 		}
@@ -1800,7 +1847,8 @@ void _HIClassicScreenWindowDrew(WindowRef window, const Rect* global)
 // the block do, so that a later paint of the windows keeps it.
 void _HIClassicScreenAcceptBlock(void)
 {
-	if (!g_screen.on)
+	// (not in the middle of the Window Manager's painting: a window may show there that the next one to be painted covers)
+	if (!g_screen.on || g_screen.definitionDraws)
 		return;
 	syncDirect();
 	// what was drawn is shown even while the program does not come back to its event loop
