@@ -4,10 +4,11 @@
 // The sound of the Apple IIgs through the Sound Manager, and its MIDI interface through CoreMIDI with the test's own virtual endpoints.
 // This runs in the guest only.
 #include "iigs_host_audio.h"
-#include "iigs_test.h"
+#include "tool_test.h"
 
 #include <Carbon/Carbon.h>
 #include <CoreMIDI/MIDIServices.h>
+#include <math.h>
 #include <pthread.h>
 #include <string.h>
 #include <unistd.h>
@@ -52,6 +53,67 @@ static void output(void)
 	for (unsigned i = 0; i < 3; ++i)
 		iigs_output_poll(output);
 	iigs_output_close(output);
+}
+
+#define CALLER (&c)
+/* A program plays the note A for a second, and then speaks: a person or a recording can tell whether it is right. The first sound is the
+ * table of above, and there is half a second of silence between them. */
+static void tools(void)
+{
+	enum { INSTRUMENT = 0x034000, TEXT = 0x034100, WAVE = 0x034200 };
+	static struct caller c;
+	static struct iigs_doc doc;
+	static struct iigs_audio audio;
+	static struct iigs_sound sound;
+	struct machine m = machine();
+	uint32_t handle;
+	c.memory = m.memory;
+	c.dispatch.mm = m.mm;
+	c.dispatch.launch.owner = m.id;
+	iigs_doc_start(&doc);
+	audio.memory = m.memory;
+	sound = (struct iigs_sound){.memory = m.memory, .doc = &doc, .audio = &audio};
+	CHECK(iigs_audio_register(&audio, &c.dispatch) && iigs_sound_register(&sound, &c.dispatch));
+	CHECK(!iigs_mm_allocate(m.mm, 0x8000, m.id, IIGS_MM_LOCKED | IIGS_MM_FIXED | IIGS_MM_ADDRESS, ENTRY, &handle));
+	struct iigs_output *output = iigs_output_create(&sound);
+	CHECK(output);
+	/* The first segment stays until NoteOff; one wave of a page, which is a sine */
+	static const uint8_t instrument[] = {127, 0, 0x7f, 127, 0, 0, 0, 0, 0x7f, [24] = 2, 0, 0, 0, 0, 0, 1, 0, 127, 0x40, 0, 0, 0, 0};
+	static const char text[] = "\x0b" "3mAHn 1dEY.";
+	uint8_t wave[256];
+	for (unsigned i = 0; i < sizeof(wave); ++i)
+		wave[i] = (uint8_t)lround(128 + 100 * sin(i * 6.283185307179586 / 256));
+	CHECK(iigs_guest_write(m.memory, INSTRUMENT, instrument, sizeof(instrument)));
+	CHECK(iigs_guest_write(m.memory, TEXT, text, sizeof(text) - 1) && iigs_guest_write(m.memory, WAVE, wave, sizeof(wave)));
+	OK(0208, NORMAL, 0x2000);
+	OK(0219, NORMAL, 500, 0);
+	OK(0908, NORMAL, WAVE, 0x4000, 256);
+	uint32_t generator = OK(0919, NORMAL, 64) & 0xffff;
+	usleep(500000);
+	OK(0B19, NORMAL, generator, 69, 127, INSTRUMENT);
+	for (double start = seconds(); seconds() < start + 1; usleep(20000))
+		iigs_output_poll(output);
+	CHECK(iigs_sound_sounds(&sound));
+	OK(0C19, NORMAL, generator, 69);
+	for (double start = seconds(); seconds() < start + 0.5; usleep(20000))
+		iigs_output_poll(output);
+	CHECK(!iigs_sound_sounds(&sound));
+	/* The call returns when the text is spoken. */
+	OK(0232, NORMAL);
+	STOP(0932, NORMAL, IIGS_DISPATCH_SPEECH, 0x0150, 8, 2, TEXT);
+	double start = seconds(), expected = sound.speech.text.frames / (double)IIGS_SPEECH_RATE;
+	while (iigs_cpu_run(&c.cpu, 1000) == IIGS_STOP_TRAP && c.dispatch.result.stop == IIGS_DISPATCH_SPEECH && seconds() < start + 10) {
+		iigs_output_poll(output);
+		usleep(20000);
+	}
+	double took = seconds() - start;
+	CHECK(c.dispatch.result.stop == IIGS_DISPATCH_NONE && !c.cpu.a && took > expected - 0.2 && took < expected + 0.5);
+	usleep(200000); /* what is queued */
+	printf("note 440 Hz for 1 s, text %.2f s\n", expected);
+	iigs_output_close(output);
+	iigs_audio_close(&audio);
+	iigs_sound_close(&sound);
+	destroy(&m);
 }
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
@@ -130,6 +192,7 @@ static void midi(void)
 int main(void)
 {
 	output();
+	tools();
 	midi();
 	return 0;
 }
