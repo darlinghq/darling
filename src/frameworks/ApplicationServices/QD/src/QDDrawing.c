@@ -1661,6 +1661,32 @@ static Boolean direct_boolean_modes(const struct QDPort *s, const struct QDPort 
 	return !plain && s->pixMap.pixelSize >= 16 && d->pixMap.pixelSize >= 16 && fg.red == 0 && fg.green == 0 && fg.blue == 0 && is_white(bg);
 }
 
+// QUIRK: with indexed pixels in both maps and the default colors, the Boolean source modes combine the pixel values bit by bit, after the
+// color of the source pixel was translated to the destination's color table: srcOr gives source OR destination, srcXor their XOR, srcBic
+// destination AND NOT source, and the not variants the same with the inverted source value. So a program that clears the shape of a sprite with
+// srcBic (value 0, white) and then adds the sprite with srcOr gets the colors of the sprite. Imaging With QuickDraw describes the modes for
+// black and white and speaks of "weighted portions" for other colors. Observed on Mac OS X 10.14.4 (i386, tier 2) between two 8-bit
+// worlds, with one color table and with a source table in another order. GUESS: 2 and 4 bits are the same. Other foreground and background
+// colors keep the mask behavior. Test: tests/src/qd_copybits_boolean_indexed.c
+static Boolean indexed_boolean_modes(const struct QDPort *s, const struct QDPort *d, Boolean plain, RGBColor fg, RGBColor bg)
+{
+	return !plain && s->pixMap.pixelSize <= 8 && d->pixMap.pixelSize <= 8 && s->pixMap.pixelSize > 1 && d->pixMap.pixelSize > 1
+		&& s->pixMap.pmTable && *s->pixMap.pmTable && d->pixMap.pmTable && *d->pixMap.pmTable
+		&& fg.red == 0 && fg.green == 0 && fg.blue == 0 && is_white(bg);
+}
+
+static uint8_t boolean_value(short mode, unsigned source, unsigned destination)
+{
+	switch (mode) {
+		case kSrcOr: return (uint8_t) (source | destination);
+		case kSrcXor: return (uint8_t) (source ^ destination);
+		case kSrcBic: return (uint8_t) (~source & destination);
+		case kNotSrcOr: return (uint8_t) (~source | destination);
+		case kNotSrcXor: return (uint8_t) (~source ^ destination);
+		default: return (uint8_t) (source & destination); // kNotSrcBic
+	}
+}
+
 // Narrows *r to what it has in common with b.
 static void narrow(Rect *r, const Rect *b)
 {
@@ -2049,10 +2075,12 @@ static void copy_pixels(const BitMap *srcBits, const BitMap *dstBits, const Rect
 	if (tmp) { snap = *s; snap.pixels = (Ptr) tmp; rs = &snap; }
 	Boolean matching = QDColorMatchingActive();
 	Boolean bitwise = !matching && m_ >= kSrcOr && m_ <= kNotSrcBic && m_ != kNotSrcCopy && !m && direct_boolean_modes(s, d, ss.plain || ds.plain, fg, bg);
+	Boolean values = !matching && m_ >= kSrcOr && m_ <= kNotSrcBic && m_ != kNotSrcCopy && !m && indexed_boolean_modes(s, d, ss.plain || ds.plain, fg, bg);
+	Boolean sameValues = values && same_indexes(s, d);
 	Boolean raw = !matching && !m && m_ == kSrcCopy && !ss.plain && same_indexes(s, d);
-	struct PaletteLink *link = !raw && !ss.plain && !ds.plain ? palette_link(s, ds.p) : NULL;
+	struct PaletteLink *link = !raw && !sameValues && !ss.plain && !ds.plain ? palette_link(s, ds.p) : NULL;
 	// (the index of an entry is that of the screen's table)
-	Boolean ownIndexes = link && d->pixMap.pixelSize == screen_depth() && d->pixMap.pixelSize <= 8 && (m_ == kSrcCopy || m_ == kTransparent);
+	Boolean ownIndexes = link && d->pixMap.pixelSize == screen_depth() && d->pixMap.pixelSize <= 8 && (m_ == kSrcCopy || m_ == kTransparent || values);
 	Boolean keep = !link && !matching && !raw && !m && m_ == kSrcCopy && !ss.plain && !ds.plain && _QDIsClassicEnvironment() && s->pixMap.pixelSize == 8
 		&& d->pixMap.pixelSize == 8 && s->pixMap.pixelType == 0 && d->pixMap.pixelType == 0 && s->pixMap.pmTable && *s->pixMap.pmTable
 		&& d->pixMap.pmTable && *d->pixMap.pmTable;
@@ -2168,6 +2196,16 @@ static void copy_pixels(const BitMap *srcBits, const BitMap *dstBits, const Rect
 					c = l->color;
 					if (ownIndexes) own = l->index;
 				}
+			}
+			if (values) {
+				int from_, to_;
+				const uint8_t *sa = pixel_at(rs, sx, sy, &from_);
+				uint8_t *da = pixel_at(d, dx, dy, &to_);
+				unsigned mask = (1u << d->pixMap.pixelSize) - 1;
+				unsigned v = sameValues ? (unsigned) (*sa >> from_) & mask : own >= 0 ? (unsigned) own : ctab_nearest(d->pixMap.pmTable, c);
+				uint8_t result = (uint8_t) (boolean_value(m_, v, (unsigned) (*da >> to_)) & mask);
+				copyRawPixel(da, to_, &result, 0, d->pixMap.pixelSize);
+				continue;
 			}
 			if (ss.plain && m_ == kSrcCopy) c = luminance(c) < 0x8000 ? fg : bg;
 			else if (matching) c = QDMatchRGBColor(c);

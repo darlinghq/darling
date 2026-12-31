@@ -422,6 +422,9 @@ foreach (test IN ITEMS qd_gworld_no_new_device qd_animate_palette_batch qd_anima
 	endif ()
 endforeach ()
 
+# QuickDraw: the Boolean source modes combine the pixel values of indexed maps
+darling_guest_test(qd_copybits_boolean_indexed ARCHS i386 LIBRARIES ApplicationServices)
+
 # Carbon: the windows are stacked as the window list has them; tests/carbon-window-list-order.sh looks at the screen
 darling_guest_test(carbon_window_list_order DISPLAY ARCHS i386 LIBRARIES Carbon)
 
