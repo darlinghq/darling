@@ -558,6 +558,37 @@ static void convolve(const CIPixel *in, CIPixel *out, long length, long step, co
 }
 @end
 
+#pragma mark Colours
+
+@interface CIPixelMapNode : CIImageNode {
+@public
+    CIImageNode *_input;
+    void (*_function)(CIPixel *pixels, long count, const void *context);
+    NSData *_context;
+}
+@end
+
+@implementation CIPixelMapNode
+- (CIPixel) pixelAtX: (double) x y: (double) y {
+    CIPixel pixel = [_input pixelAtX: x y: y];
+    _function(&pixel, 1, [_context bytes]);
+    return pixel;
+}
+- (void) getPixels: (CIPixel *) dst count: (long) count x: (double) x y: (double) y dx: (double) dx dy: (double) dy {
+    [_input getPixels: dst count: count x: x y: y dx: dx dy: dy];
+    _function(dst, count, [_context bytes]);
+}
+- (CIImageNode *) nodeForArea: (CGRect) area {
+    CIImageNode *input = [_input nodeForArea: area];
+    return input == _input ? self : [input nodeByMappingPixels: _function context: _context];
+}
+- (void) dealloc {
+    [_input release];
+    [_context release];
+    [super dealloc];
+}
+@end
+
 @implementation CIImageNode
 - (void) getPixels: (CIPixel *) dst count: (long) count x: (double) x y: (double) y dx: (double) dx dy: (double) dy {
     for (long i = 0; i < count; i++) {
@@ -722,6 +753,16 @@ static CGRect circleExtent(CGPoint center, double radius)
     node->_maxX = CGRectGetMaxX(rect);
     node->_maxY = CGRectGetMaxY(rect);
     node->_extent = integralRect(node->_minX, node->_minY, node->_maxX, node->_maxY);
+    return node;
+}
+
+- (CIImageNode *) nodeByMappingPixels: (void (*)(CIPixel *pixels, long count, const void *context)) function
+                              context: (NSData *) context {
+    CIPixelMapNode *node = [[[CIPixelMapNode alloc] init] autorelease];
+    node->_input = [self retain];
+    node->_function = function;
+    node->_context = [context retain];
+    node->_extent = _extent;
     return node;
 }
 
