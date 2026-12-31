@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 Lubos Dolezel
 
-"""Writes the load files of check_omf.c into the folder given."""
+"""Writes the load files of check_omf.c and check_dispatch.c into the folder given."""
 
 import sys
 from pathlib import Path
@@ -68,3 +68,19 @@ padded[:4] = len(padded).to_bytes(4, "little")
 	segment(1, "code", 1, [literal(b"\xdb")], origin=0x028000)
 	+ segment(2, "first", 512, [literal(b"D"), reserve(511)], kind=0x12)
 	+ segment(3, "second", 256, [literal(b"S"), reserve(255)], kind=0x12, origin=0x4000))
+
+# Two initialization segments, with a pathname table between them, before the program
+(out / "startup.omf").write_bytes(
+	segment(1, "init1", 1, [literal(b"\x6b")], kind=0x10, origin=0x027000)
+	+ segment(2, "path", 16, [literal(bytes.fromhex("01 00 00 00 00 00 00 00 00 00 03 61 62 63 00 00"))],
+		kind=4, origin=0x028000)
+	+ segment(3, "init2", 1, [literal(b"\x6b")], kind=0x10, origin=0x029000)
+	+ segment(4, "run", 2, [literal(b"\x18\xdb")], origin=0x02a000, entry=1))
+
+# A program that calls a dynamic segment through the jump table twice: JSL $059012, JSL $059012, STP. The segment is INY, RTL.
+(out / "dynamic.omf").write_bytes(
+	segment(1, "main", 9, [literal(bytes.fromhex("22 12 90 05 22 12 90 05 db"))], origin=0x02a000)
+	+ segment(2, "jump", 26, [
+		literal(bytes.fromhex("00 00 00 00 00 00 00 00 00 00 01 00 03 00 00 00 00 00 22 00 00 e1 00 00 00 00"))
+	], kind=2, origin=0x059000)
+	+ segment(3, "dynamic", 2, [literal(b"\xc8\x6b")], kind=0x8000, origin=0x058000))

@@ -70,9 +70,14 @@ add_test(NAME iigs_memory_model COMMAND test_iigs_memory_manager model)
 add_test(NAME iigs_memory_model_long COMMAND test_iigs_memory_manager model-long)
 set_tests_properties(iigs_memory_model_long PROPERTIES LABELS long)
 
+# The ProDOS types of host files
+add_executable(test_iigs_file_type ${IIGS_TESTS}/check_file_type.c iigs_file_type.c)
+target_include_directories(test_iigs_file_type PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+add_test(NAME iigs_file_type COMMAND test_iigs_file_type ${IIGS_TESTS}/file_types.tsv)
+
 find_package(Python3 QUIET COMPONENTS Interpreter)
 if (Python3_Interpreter_FOUND)
-	set(fixtures all-records version1 express external v2-flags v1-padding v2-padding v1-short multiple-dp)
+	set(fixtures all-records version1 express external v2-flags v1-padding v2-padding v1-short multiple-dp startup dynamic)
 	list(TRANSFORM fixtures REPLACE "(.+)" "${CMAKE_CURRENT_BINARY_DIR}/\\1.omf")
 	add_custom_command(OUTPUT ${fixtures}
 		COMMAND ${Python3_EXECUTABLE} ${IIGS_TESTS}/omf_fixtures.py ${CMAKE_CURRENT_BINARY_DIR}
@@ -85,6 +90,50 @@ if (Python3_Interpreter_FOUND)
 		add_test(NAME ${name} COMMAND test_iigs_omf ${check} WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 	endforeach()
 	set_tests_properties(iigs_omf_fuzz_long PROPERTIES LABELS long)
+
+	# The calls of guest programs into the system
+	add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/iigs_calls.inc
+		COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/iigs_calls.py
+			${CMAKE_CURRENT_SOURCE_DIR}/iigs_calls.tsv ${CMAKE_CURRENT_BINARY_DIR}/iigs_calls.inc
+		DEPENDS iigs_calls.py iigs_calls.tsv
+		VERBATIM)
+	add_library(iigs_system STATIC iigs_dispatch.c iigs_memory_tools.c iigs_file_type.c iigs_os.c iigs_os_files.c
+		iigs_os_control.c iigs_os_device.c iigs_os_host.c iigs_os_metadata.c iigs_os_open.c iigs_os_path.c ${CMAKE_CURRENT_BINARY_DIR}/iigs_calls.inc)
+	target_include_directories(iigs_system PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
+	target_link_libraries(iigs_system PUBLIC iigs_loader iigs_cpu)
+
+	add_executable(test_iigs_dispatch ${IIGS_TESTS}/check_dispatch.c ${fixtures})
+	target_link_libraries(test_iigs_dispatch PRIVATE iigs_system)
+	foreach(check table frames memory guest launch registered)
+		add_test(NAME iigs_dispatch_${check} COMMAND test_iigs_dispatch ${check} WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+	endforeach()
+
+	add_executable(test_iigs_os ${IIGS_TESTS}/check_os.c)
+	target_link_libraries(test_iigs_os PRIVATE iigs_system -Wl,--wrap=os_host_attribute -Wl,--wrap=os_host_set_attribute)
+	foreach(check types written sidecar forks dates system bounds confinement names random)
+		add_test(NAME iigs_os_${check} COMMAND test_iigs_os ${check} ${CMAKE_CURRENT_BINARY_DIR} ${IIGS_TESTS}/file_types.tsv)
+		set_tests_properties(iigs_os_${check} PROPERTIES SKIP_RETURN_CODE 77)
+	endforeach()
+
+	add_executable(test_iigs_os_open ${IIGS_TESTS}/check_os_open.c)
+	target_link_libraries(test_iigs_os_open PRIVATE iigs_system)
+	foreach(check transfer positions access information levels references resources backup directory filesystem devices sessions quit
+			notifications replaced)
+		add_test(NAME iigs_os_open_${check} COMMAND test_iigs_os_open ${check} ${CMAKE_CURRENT_BINARY_DIR})
+	endforeach()
 else()
 	iigs_skipped_test(iigs_omf "Python 3 is not installed")
+	iigs_skipped_test(iigs_dispatch "Python 3 is not installed")
 endif()
+
+# The icons of IIgs files, which are a part of LaunchServices in Darling
+set(LAUNCHSERVICES ${CMAKE_CURRENT_LIST_DIR}/../../CoreServices/src/LaunchServices)
+add_executable(test_iigs_file_icons ${IIGS_TESTS}/check_file_icons.c
+	${LAUNCHSERVICES}/LSIIgsIcon.c ${LAUNCHSERVICES}/LSIIgsIconFile.c)
+target_compile_definitions(test_iigs_file_icons PRIVATE _GNU_SOURCE LS_IIGS_ICON_TEST)
+target_include_directories(test_iigs_file_icons PRIVATE ${LAUNCHSERVICES})
+# -pthread, not find_package(Threads): see src/libpef/tests/CMakeLists.txt
+target_compile_options(test_iigs_file_icons PRIVATE -pthread)
+target_link_options(test_iigs_file_icons PRIVATE -pthread)
+add_test(NAME iigs_file_icons COMMAND test_iigs_file_icons WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+set_tests_properties(iigs_file_icons PROPERTIES SKIP_RETURN_CODE 77)

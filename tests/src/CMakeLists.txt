@@ -163,8 +163,9 @@ if (DARLING_PPC)
 	set_tests_properties(classic_mdefstd1_run PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
 endif()
 
-# Icon Services and NSWorkspace: the icons in the resources of a file of the classic Mac OS
+# Icon Services and NSWorkspace: icons from classic Mac resources and IIgs icon files
 darling_guest_test(classic_file_icon LIBRARIES AppKit ApplicationServices CoreServices)
+darling_guest_test(iigs_file_icon LIBRARIES AppKit ApplicationServices CoreServices)
 
 # AE: the sender attributes of received Apple events
 darling_guest_test(ae_sender_attributes LIBRARIES CoreServices CoreFoundation)
@@ -645,6 +646,20 @@ foreach (arch IN ITEMS x86_64 i386)
 	set_tests_properties(${target} PROPERTIES TIMEOUT 120)
 endforeach()
 
+# The files of Apple IIgs programs: their types and resource forks as the File Manager and ditto have them
+if ("x86_64" IN_LIST DARLING_ARCHS)
+	set(iigs "${CMAKE_SOURCE_DIR}/src/frameworks/Carbon/IIgs")
+	add_darling_executable(iigs_files_x86_64 ARCHS x86_64 SOURCES iigs_files.c
+		"${iigs}/iigs_file_type.c" "${iigs}/iigs_guest.c" "${iigs}/iigs_os.c" "${iigs}/iigs_os_control.c"
+		"${iigs}/iigs_os_device.c" "${iigs}/iigs_os_files.c" "${iigs}/iigs_os_host.c" "${iigs}/iigs_os_metadata.c"
+		"${iigs}/iigs_os_open.c" "${iigs}/iigs_os_path.c")
+	target_include_directories(iigs_files_x86_64 PRIVATE "${iigs}")
+	target_link_libraries(iigs_files_x86_64 CoreServices)
+	add_test(NAME iigs_files_x86_64 COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:iigs_files_x86_64>
+		"/Volumes/SystemRoot${CMAKE_SOURCE_DIR}/tests/iigs/file_types.tsv")
+	set_tests_properties(iigs_files_x86_64 PROPERTIES TIMEOUT 240)
+endif()
+
 # libsystem_kernel: <file>/..namedfork/rsrc, also of files on a mounted MFS image
 set(namedfork_images "${CMAKE_CURRENT_BINARY_DIR}/classic-images")
 add_custom_command(OUTPUT "${namedfork_images}/mfs.dsk"
@@ -939,6 +954,10 @@ foreach (entry IN ITEMS
 		"coretext_font_smoothing_grey|cocotron/tests/coretext-font-smoothing-grey.c|CoreText,CoreGraphics,CoreFoundation|"
 		"coretext_frame_alignment|cocotron/tests/coretext-frame-alignment.m|CoreText,CoreGraphics|"
 		"coretext_line_bidi|cocotron/tests/coretext-line-bidi.m|CoreText|"
+		"coretext_line_break_modes|cocotron/tests/coretext-line-break-modes.m|AppKit,CoreText,CoreGraphics|"
+		"coretext_line_heights|cocotron/tests/coretext-line-heights.m|AppKit,CoreText,CoreGraphics|"
+		"coretext_paragraph_indents|cocotron/tests/coretext-paragraph-indents.m|AppKit,CoreText,CoreGraphics|"
+		"coretext_tab_stops|cocotron/tests/coretext-tab-stops.m|AppKit,CoreText,CoreGraphics|"
 		"nsstring_ascii_search|foundation/tests/nsstring-ascii-search.m|CoreFoundation|"
 		"appkit_accessibility_entry_point_names|cocotron/tests/appkit-accessibility-entry-point-names.m|AppKit|DISPLAY"
 		"appkit_accessibility_window_attributes|cocotron/tests/appkit-accessibility-window-attributes.m|AppKit|DISPLAY"
@@ -1193,6 +1212,7 @@ foreach (entry IN ITEMS
 		"appkit_color_archive_format|cocotron/tests/appkit-color-archive-format.m|Foundation,AppKit|DISPLAY"
 		"appkit_draw_trailing_spacing|cocotron/tests/appkit-draw-trailing-spacing.m|AppKit|DISPLAY"
 		"appkit_fix_font_sequences|cocotron/tests/appkit-fix-font-sequences.m|Cocoa|DISPLAY,TEST_FONTS"
+		"appkit_fix_font_uifont|cocotron/tests/appkit-fix-font-uifont.m|Cocoa|DISPLAY,TEST_FONTS"
 		"coretext_emoji_font_identity|cocotron/tests/coretext-emoji-font-identity.m|AppKit,CoreText|TEST_FONTS"
 		"coretext_emoji_sequences|cocotron/tests/coretext-emoji-sequences.m|Foundation,CoreGraphics,CoreText|TEST_FONTS"
 		"appkit_popup_cell_perform_click|cocotron/tests/appkit-popup-cell-perform-click.m|AppKit|DISPLAY"
@@ -1306,6 +1326,16 @@ foreach (entry IN ITEMS
 		"appkit_visual_effect_view_mask_image|cocotron/tests/appkit-visual-effect-view-mask-image.m|AppKit|DISPLAY"
 		"appkit_layer_inherits_contents_scale|cocotron/tests/appkit-layer-inherits-contents-scale.m|AppKit,QuartzCore|DISPLAY"
 		"appkit_image_cgimage_scale|cocotron/tests/appkit-image-cgimage-scale.m|AppKit,CoreGraphics|"
+		"appkit_image_files_for_scales|cocotron/tests/appkit-image-files-for-scales.m|AppKit|"
+		"appkit_accessibility_hit_test|cocotron/tests/appkit-accessibility-hit-test.m|AppKit,ApplicationServices|DISPLAY"
+		"appkit_ib_custom_formatter_nib|cocotron/tests/appkit-ib-custom-formatter-nib.m|AppKit|"
+		"appkit_opengl_update_second_thread|cocotron/tests/appkit-opengl-update-second-thread.m|AppKit,OpenGL|DISPLAY"
+		"appkit_system_symbol_filter_bar|cocotron/tests/appkit-system-symbol-filter-bar.m|AppKit|DISPLAY"
+		"appkit_textfield_textview_command|cocotron/tests/appkit-textfield-textview-command.m|AppKit|DISPLAY"
+		"appkit_view_invalidate_tells_superview|cocotron/tests/appkit-view-invalidate-tells-superview.m|AppKit|DISPLAY"
+		"appkit_view_update_constraints_flag|cocotron/tests/appkit-view-update-constraints-flag.m|AppKit|DISPLAY"
+		"quartzcore_calayer_subclass_ivars|cocotron/tests/quartzcore-calayer-subclass-ivars.m|QuartzCore|"
+		"quartzcore_nested_transaction_values|cocotron/tests/quartzcore-nested-transaction-values.m|Foundation,QuartzCore|"
 		"quartzcore_contents_scale|cocotron/tests/quartzcore-contents-scale.m|QuartzCore,CoreGraphics|"
 		"xnu_proc_info_memory_diskio|xnu/darling/tests/proc-info-memory-diskio.c||"
 		"libnetwork_data_transfer_report_all_paths|libnetwork/tests/nw_data_transfer_report_all_paths.c|Network|"
@@ -1439,6 +1469,12 @@ foreach (name IN ITEMS appkit_image_item_provider foundation_nsitemprovider_type
 		target_compile_definitions(${name}_x86_64 PRIVATE DARLING=1)
 	endif()
 endforeach()
+
+# Both write the same image files beside the program.
+if (TARGET appkit_image_files_for_scales_x86_64 AND TARGET appkit_image_files_for_scales_i386)
+	set_tests_properties(appkit_image_files_for_scales_x86_64 appkit_image_files_for_scales_i386 PROPERTIES
+		RESOURCE_LOCK appkit_image_files_for_scales)
+endif()
 
 # With the capture backend built in, a capture can still fail where access is granted.
 foreach (arch IN ITEMS x86_64 i386)
@@ -5376,6 +5412,21 @@ foreach (arch IN ITEMS x86_64 i386)
 		$<TARGET_FILE:${target}>)
 	set_tests_properties(${target} PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
 endforeach()
+# AppKit: a window is not presented before it has drawn its new size (a small Wayland compositor of the test's own)
+foreach (arch IN ITEMS x86_64 i386)
+	if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+		continue()
+	endif()
+	set(target appkit_wayland_reconfigure_during_resize_${arch})
+	add_darling_executable(${target} ARCHS ${arch}
+		SOURCES "${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/appkit-wayland-reconfigure-during-resize.m")
+	target_link_libraries(${target} system objc Foundation AppKit)
+	list(JOIN DARLING_TEST_RUNNER " " runner)
+	add_test(NAME ${target} COMMAND sh -c "command -v wayland-scanner >/dev/null && pkg-config wayland-server wayland-protocols || exit 77; exec \"$@\"" sh
+		bash "${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/appkit-wayland-reconfigure-during-resize.sh"
+		$<TARGET_FILE:${target}> "${runner}" ${CMAKE_CURRENT_BINARY_DIR}/${target}.out)
+	set_tests_properties(${target} PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
+endforeach()
 # CoreGraphics: posted keys pass the event taps of each process once
 foreach (arch IN ITEMS x86_64 i386)
 	set(source "${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/appkit-event-tap-posted-keys.m")
@@ -7365,7 +7416,7 @@ endforeach()
 
 # FaceTimeMessageStore, CallsAppServices and CallsAppUI
 if (SWIFT_TOOLCHAIN_FOUND AND TARGET CommunicationsUI AND TARGET swiftFaceTimeMessageStore
-		AND TARGET CallsAppServices AND TARGET CallsAppUI AND TARGET TelephonyUtilities AND TARGET UIKitCore
+		AND TARGET CallsAppServices AND TARGET CallsAppUI AND TARGET swiftTelephonyUtilities AND TARGET UIKitCore
 		AND TARGET swiftFoundation AND TARGET swiftCoreGraphics AND DARLING_ARCHS_64BIT)
 	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
 	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
