@@ -59,6 +59,8 @@ struct iigs_qd {
 	bool started, shown;
 	uint16_t owner, master_scb;
 	uint32_t port, standard_port, system_font, port_block, screen_block;
+	uint32_t rom_font;        /* the system font that QDStartUp made */
+	uint16_t buffer_dims[4];  /* the record of SaveBufDims */
 	CTabHandle bit_colors[2];   /* for 4 and for 2 bits */
 	struct iigs_world worlds[IIGS_WORLDS];
 	uint64_t clock;
@@ -74,6 +76,10 @@ struct iigs_qd {
 	/* The embedder's screen takes the size of the mode that QDStartUp chooses. */
 	void (*screen_mode)(void *context, bool mode640);
 	void *screen_context;
+	/* text: the font that was used last, as a resource */
+	short resource_file; /* or -1 */
+	uint32_t font_check;
+	Handle font_resource;
 };
 
 /* A call that draws, between iigs_draw_begin and iigs_draw_end */
@@ -139,5 +145,25 @@ extern const uint16_t iigs_standard_colors[2][16];
 void iigs_screen_line(const uint8_t *controls, const uint8_t *row, unsigned y, uint32_t *pixels, size_t count);
 /* The picture of the screen, made from guest memory with the palette and mode of each line: 640 by 400 pixels, x8r8g8b8 */
 void iigs_screen_picture(const struct iigs_memory *memory, uint32_t *pixels, size_t row_pixels);
+
+/* Four bits for each pixel in 320 mode and two in 640 mode, from a word of the image, which is in memory with its low byte first */
+void iigs_word_pattern(uint8_t *bytes, uint16_t color);
+/* SpecialRect of QuickDraw II Auxiliary */
+uint16_t iigs_filled_frame(struct iigs_invocation *call, struct iigs_qd *qd);
+
+/* The system font: the font in the ROM is "Shaston 8" (Toolbox Reference 1, tables 8-2 and 8-6, corrected in volume 3, chapter 32) */
+enum { IIGS_SYSTEM_FAMILY = 0xfffe, IIGS_SYSTEM_SIZE = 8 };
+
+/* Text (iigs_text.c) */
+uint16_t iigs_text_draw(struct iigs_qd *qd, const uint8_t *text, uint32_t length);
+uint16_t iigs_text_width(struct iigs_qd *qd, const uint8_t *text, uint32_t length, int16_t *width);
+uint16_t iigs_text_bounds(struct iigs_qd *qd, const uint8_t *text, uint32_t length, Rect *bounds);
+uint16_t iigs_text_info(struct iigs_qd *qd, int16_t info[4]);
+/* The system font in a new block of the program */
+uint16_t iigs_system_font(struct iigs_qd *qd, uint32_t *handle);
+void iigs_system_font_dispose(struct iigs_qd *qd);
+/* Darling's font of the family number, plain, as a font of the guest in a new block */
+uint16_t iigs_make_font(struct iigs_qd *qd, uint16_t family, uint8_t size, uint16_t owner, uint32_t *handle);
+void iigs_text_close(struct iigs_qd *qd);
 
 #endif
