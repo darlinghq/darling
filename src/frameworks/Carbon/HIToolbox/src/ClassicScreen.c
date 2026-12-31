@@ -196,6 +196,8 @@ static struct
 	int shadowDepth;
 	// _CGSDisplayFramebufferWrites when the block was last compared with the shadow, 0 when writes are not counted
 	uint64_t comparedWrites;
+	// A window definition function draws a frame while the Window Manager paints (paintArea)
+	bool definitionDraws;
 } g_screen;
 
 // The pixels of the screen
@@ -1459,6 +1461,10 @@ static bool syncDirect(void)
 	ItemCount count;
 	bool changed = false;
 
+	// The calls that a definition function makes come here too. What the Window Manager has painted by then, of windows that others
+	// cover, is not the program's: paint accepts it at the end.
+	if (g_screen.definitionDraws)
+		return false;
 	if (!g_screen.on || !screenPixels(&s) || !shadowEnsure(&s))
 		return false;
 	count = _HIWindowsCopyScreenList(&list);
@@ -1567,7 +1573,13 @@ static void paintArea(const Rect* area, WindowRef from, bool desk)
 		if (!(from && i == first))
 		{
 			if (list[i].definition)
+			{
+				bool nested = g_screen.definitionDraws;
+
+				g_screen.definitionDraws = true;
 				_HIWindowDrawWithDefinition(list[i].window, &part);
+				g_screen.definitionDraws = nested;
+			}
 			else
 				drawFrame(&s, &list[i], &gray);
 		}
@@ -1820,7 +1832,8 @@ void _HIClassicScreenWindowDrew(WindowRef window, const Rect* global)
 // the block do, so that a later paint of the windows keeps it.
 void _HIClassicScreenAcceptBlock(void)
 {
-	if (!g_screen.on)
+	// (not in the middle of the Window Manager's painting: a window may show there that the next one to be painted covers)
+	if (!g_screen.on || g_screen.definitionDraws)
 		return;
 	syncDirect();
 	// what was drawn is shown even while the program does not come back to its event loop

@@ -452,6 +452,13 @@ if (TARGET classic_screen_writes_around_window_i386)
 	target_link_options(classic_screen_writes_around_window_i386 PRIVATE -Wl,-sdk_version,10.5)
 endif()
 
+# A window with a definition function of the program's own keeps its pixels while the window behind it is painted
+darling_guest_test(classic_screen_definition_over_window DISPLAY ARCHS i386 LIBRARIES Carbon)
+if (TARGET classic_screen_definition_over_window_i386)
+	# as the programs of the classic launcher: linked against an SDK before 10.6, so the display's memory is what it shows
+	target_link_options(classic_screen_definition_over_window_i386 PRIVATE -Wl,-sdk_version,10.5)
+endif()
+
 # SizeWindow keeps the pixels of a window at every depth of the classic screen
 darling_guest_test(classic_window_resize_pixels DISPLAY ARCHS i386 LIBRARIES Carbon)
 if (TARGET classic_window_resize_pixels_i386)
