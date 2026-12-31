@@ -2182,6 +2182,38 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET Accessibility_x86_64)
 	set_tests_properties(weak_imports_swift_x86_64 PROPERTIES TIMEOUT 120)
 endif()
 
+# The questions about protocol conformances that the Swift runtime answers from the loaded libraries
+if (SWIFT_TOOLCHAIN_FOUND AND DARLING_ARCHS_64BIT AND TARGET swiftFoundation)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	foreach (part swift_conformance_lookup swift_conformance_lookup_plugin)
+		add_darling_swift_object(${part}_test
+			SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/${part}.swift"
+			FLAGS -Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap)
+	endforeach ()
+	set(targets swift_conformance_lookup_plugin)
+	set(DARLING_LIB_ARCHS ${DARLING_ARCHS_64BIT})
+	add_darling_library(swift_conformance_lookup_plugin SHARED ${swift_conformance_lookup_plugin_test_OBJECT})
+	unset(DARLING_LIB_ARCHS)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(target swift_conformance_lookup_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${swift_conformance_lookup_test_OBJECT})
+		add_dependencies(${target} swift_conformance_lookup_plugin)
+		add_test(NAME ${target}
+			COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}> "/Volumes/SystemRoot$<TARGET_FILE:swift_conformance_lookup_plugin>")
+		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+		list(APPEND targets ${target})
+	endforeach ()
+	foreach (target IN LISTS targets)
+		set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C)
+		set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+		add_dependencies(${target} swiftFoundation)
+		target_link_libraries(${target} Foundation CoreFoundation objc system
+			"${swift_dir}/libswiftCore.dylib" swiftFoundation)
+	endforeach ()
+endif()
+
 # The UUIDs of the displays (ColorSync asks CoreGraphics)
 darling_guest_test(colorsync_display_uuid DISPLAY LIBRARIES ColorSync CoreGraphics CoreFoundation)
 

@@ -529,6 +529,10 @@
 	path = src/external/swift-log
 	url = ../swift-log.git
 	branch = master
+[submodule "src/external/swift-runtime"]
+	path = src/external/swift-runtime
+	url = ../swift-runtime.git
+	branch = release/6.3
 [submodule "src/external/swift-runtime-headers"]
 	path = src/external/swift-runtime-headers
 	url = ../swift-runtime-headers.git
