@@ -161,8 +161,15 @@ struct QDPort *QDPortFromPixMap(const void *bits)
 	struct QDPort *record = QDPortFromBitsInRecord(bits);
 	if (record)
 		return record;
-	if (bits_is_pixmap_handle((const BitMap *) bits))
-		return QDPortFromPixMapHandle((PixMapHandle) ((const BitMap *) bits)->baseAddr);
+	// The portBits of a color port made in the program's own record holds the handle of the port's pixel map, which may be one that the
+	// program made: it is the current port when the pixels that the port draws into are those of that map.
+	if (bits_is_pixmap_handle((const BitMap *) bits)) {
+		PixMapHandle handle = (PixMapHandle) ((const BitMap *) bits)->baseAddr;
+		struct QDPort *owner = QDPortFromPixMapHandle(handle);
+		if (owner)
+			return owner;
+		bits = *handle;
+	}
 	struct QDPort *current = (struct QDPort *) gCurrentPort;
 	return current && bits && QDPortIsLive(current) && is_copy_of(&current->pixMap, bits) ? current : NULL;
 }
