@@ -19,8 +19,7 @@
 /*
  * Presentation controllers.  A presentation puts a container view over the
  * window, with a dimming view and the presented controller's view in it.  A
- * Mac Catalyst sheet is a panel centred in the window; the sizes used for the
- * sheet styles are Darling's choice, UIKit documents none.
+ * Mac Catalyst sheet is a panel centred in the window.
  */
 #import "UIKitLayoutPrivate.h"
 #import "UITransitionPrivate.h"
@@ -136,12 +135,15 @@ CGRect _UIKitBoundsBelowToolbar(UIView *container)
 
 	bounds = _UIKitBoundsBelowToolbar(_containerView);
 	CGSize size;
-	if (style == UIModalPresentationPageSheet) {
+	if (style == UIModalPresentationPageSheet && _UIKitIsIOS()) {
 		size = CGSizeMake(704, bounds.size.height - 40);
 	} else {
 		size = [_presentedViewController preferredContentSize];
+		/* QUIRK: a page sheet has the size of a form sheet, 620 x 680 when the controller prefers none.
+		 * Evidence: black-box observation on macOS 27.3, Mac Catalyst, both idioms (tier 2).
+		 * Test: tests/src/uikit_sheet_size.m */
 		if (size.width <= 0 || size.height <= 0)
-			size = CGSizeMake(540, 620);
+			size = _UIKitIsIOS() ? CGSizeMake(540, 620) : CGSizeMake(620, 680);
 	}
 	size.width = MIN(size.width, MAX(bounds.size.width - 40, 0));
 	size.height = MIN(size.height, MAX(bounds.size.height - 40, 0));
@@ -755,9 +757,26 @@ static const CGFloat popoverRadius = 19, popoverArrowHeight = 10.5, popoverArrow
 
 @end
 
+/* A sheet lies in a view of its own size, not directly in the container: applications fit their view to its superview. */
+@interface _UISheetView : UIView {
+@public
+	UIView *_content;
+}
+@end
+
+@implementation _UISheetView
+- (void)setFrame:(CGRect)frame
+{
+	[super setFrame:frame];
+	if ([_content superview] == self)
+		[_content setFrame:[self bounds]];
+}
+@end
+
 /* The detents are stored; a Mac sheet is not resizable by dragging, so they do
  * not change its size. */
 @implementation UISheetPresentationController {
+	_UISheetView *_sheet;
 	UIView *_sourceView;
 	NSArray *_detents;
 	NSString *_selected;
@@ -777,6 +796,27 @@ static const CGFloat popoverRadius = 19, popoverArrowHeight = 10.5, popoverArrow
 	if ((self = [super initWithPresentedViewController:presented presentingViewController:presenting]))
 		_detents = @[[UISheetPresentationControllerDetent largeDetent]];
 	return self;
+}
+
+- (UIView *)presentedView
+{
+	UIView *content = [super presentedView];
+	if (_sheet != nil || content == nil || ![self _isSheet])
+		return _sheet ?: content;
+	_sheet = [[_UISheetView alloc] initWithFrame:[content bounds]];
+	_sheet->_content = content;
+	[_sheet addSubview:content];
+	return _sheet;
+}
+
+- (void)dismissalTransitionDidEnd:(BOOL)completed
+{
+	[super dismissalTransitionDidEnd:completed];
+	if (!completed || _sheet == nil)
+		return;
+	if ([_sheet->_content superview] == _sheet)
+		[_sheet->_content removeFromSuperview];
+	_sheet = nil;
 }
 
 - (UIView *)sourceView { return _sourceView; }
