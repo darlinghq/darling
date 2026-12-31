@@ -743,6 +743,19 @@ static UIFont *labelFontOfCell(UITableViewCellStyle style, BOOL detail)
 	[_textLabel setFrame:area];
 }
 
+/* A header is as high as the constraints in its content view make it.  Observed on macOS 26.7.3, Mac Catalyst. */
+- (CGSize)systemLayoutSizeFittingSize:(CGSize)targetSize
+          withHorizontalFittingPriority:(UILayoutPriority)horizontal
+                verticalFittingPriority:(UILayoutPriority)vertical
+{
+	if (![_contentView _holdsConstraints])
+		return [super systemLayoutSizeFittingSize:targetSize withHorizontalFittingPriority:horizontal
+					  verticalFittingPriority:vertical];
+	[self layoutIfNeeded];
+	return [_contentView systemLayoutSizeFittingSize:targetSize withHorizontalFittingPriority:horizontal
+				 verticalFittingPriority:vertical];
+}
+
 - (void)prepareForReuse
 {
 }
@@ -756,6 +769,8 @@ static UIFont *labelFontOfCell(UITableViewCellStyle style, BOOL detail)
 	NSInteger rows;
 	NSString *headerTitle, *footerTitle;
 	CGFloat top, headerHeight, footerHeight, leading, total;
+	BOOL headerFits, footerFits;   /* the delegate's view decides, and has not been measured yet */
+	BOOL headerKnown, footerKnown; /* a measured height, which the next geometry starts from */
 	NSMutableData *rowTops;    /* rows + 1 CGFloats, absolute */
 	NSMutableData *rowHeights; /* rows CGFloats */
 	NSMutableData *rowStates;  /* rows bytes, a UITableRowState each */
@@ -1121,16 +1136,30 @@ static BOOL delegateProvides(id delegate, SEL selector)
 		                                     : @selector(tableView:viewForFooterInSection:));
 	if (height != UITableViewAutomaticDimension)
 		return fromDelegate || hasContent ? MAX(height, 0) : 0;
-	return hasContent ? defaultHeaderHeight : 0;
+	if (!hasContent)
+		return 0;
+	/* The view that the delegate gives sets an automatic height; it is measured when it is shown. */
+	_UITableSection *stored = _sections[section];
+	*(header ? &stored->headerFits : &stored->footerFits) = YES;
+	if (header ? stored->headerKnown : stored->footerKnown)
+		return header ? stored->headerHeight : stored->footerHeight;
+	return defaultHeaderHeight;
 }
 
 - (void)_readModel
 {
 	_needsReload = NO;
+	NSArray<_UITableSection *> *before = _sections;
 	_sections = [NSMutableArray array];
 	NSInteger count = [self _dataSectionCount];
 	for (NSInteger i = 0; i < count; i++) {
 		_UITableSection *section = [[_UITableSection alloc] init];
+		if (i < (NSInteger)[before count]) {
+			section->headerHeight = before[i]->headerHeight;
+			section->footerHeight = before[i]->footerHeight;
+			section->headerKnown = before[i]->headerKnown;
+			section->footerKnown = before[i]->footerKnown;
+		}
 		section->rows = [_dataSource tableView:self numberOfRowsInSection:i];
 		if ([_dataSource respondsToSelector:@selector(tableView:titleForHeaderInSection:)])
 			section->headerTitle = [_dataSource tableView:self titleForHeaderInSection:i];
@@ -1478,8 +1507,10 @@ static BOOL delegateProvides(id delegate, SEL selector)
 	return view;
 }
 
-- (void)_tileSupplementary:(NSMutableDictionary<NSNumber *, UIView *> *)views header:(BOOL)header visible:(CGRect)visible
+/* Whether a header or footer turned out to have another height than the one it was placed with. */
+- (BOOL)_tileSupplementary:(NSMutableDictionary<NSNumber *, UIView *> *)views header:(BOOL)header visible:(CGRect)visible
 {
+	BOOL changed = NO;
 	NSMutableSet *keep = [NSMutableSet set];
 	CGFloat top = visible.origin.y + [self adjustedContentInset].top;
 	for (NSUInteger i = 0; i < [_sections count]; i++) {
@@ -1504,6 +1535,8 @@ static BOOL delegateProvides(id delegate, SEL selector)
 				[[self delegate] tableView:self willDisplayHeaderView:view forSection:i];
 		}
 		[view setFrame:rect];
+		if (header ? section->headerFits : section->footerFits)
+			changed |= [self _measureHeader:header view:view section:section];
 		if (header)
 			[self bringSubviewToFront:view];
 		[keep addObject:@(i)];
@@ -1516,6 +1549,20 @@ static BOOL delegateProvides(id delegate, SEL selector)
 			                                   ? [(UITableViewHeaderFooterView *)view reuseIdentifier] : nil];
 		}
 	}
+	return changed;
+}
+
+- (BOOL)_measureHeader:(BOOL)header view:(UIView *)view section:(_UITableSection *)section
+{
+	CGFloat *height = header ? &section->headerHeight : &section->footerHeight;
+	CGFloat before = *height;
+	CGFloat fitting = ceil([view systemLayoutSizeFittingSize:CGSizeMake([view bounds].size.width, 0)
+				   withHorizontalFittingPriority:UILayoutPriorityRequired
+					 verticalFittingPriority:UILayoutPriorityFittingSizeLevel].height);
+	*height = fitting > 0 ? fitting : defaultHeaderHeight;
+	*(header ? &section->headerFits : &section->footerFits) = NO;
+	*(header ? &section->headerKnown : &section->footerKnown) = YES;
+	return *height != before;
 }
 
 - (void)_tile
@@ -1567,8 +1614,12 @@ static BOOL delegateProvides(id delegate, SEL selector)
 		[self _tile];
 		return;
 	}
-	[self _tileSupplementary:_headers header:YES visible:visible];
-	[self _tileSupplementary:_footers header:NO visible:visible];
+	BOOL moved = [self _tileSupplementary:_headers header:YES visible:visible];
+	moved |= [self _tileSupplementary:_footers header:NO visible:visible];
+	if (moved) {
+		[self _placeSectionsKeeping:shown at:shownTop];
+		[self _tile];
+	}
 }
 
 - (void)layoutSubviews
