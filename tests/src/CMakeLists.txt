@@ -6820,6 +6820,21 @@ if (DARLING_PPC AND TARGET ApplicationServices_ppc)
 		"$<TARGET_PROPERTY:qd_cursor_image_ppc_ppc,PPC_FILE>")
 endif()
 
+# Decoded PNG, TIFF and JPEG samples in a big-endian program, whose calls to the image libraries mldr/emu bridges
+if (DARLING_PPC AND TARGET ImageIO_ppc)
+	darling_ppc_executable(cocotron_coregraphics_image_source_depths
+		SOURCES ${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/coregraphics-image-source-depths.c
+		INCLUDE_DIRECTORIES ${CMAKE_SOURCE_DIR}/src/external/cocotron/tests
+		COMPILE_OPTIONS -std=gnu99
+		START_FILE crt1.10.5
+		LIBRARIES ImageIO CoreGraphics CoreFoundation system)
+	add_custom_target(cocotron_coregraphics_image_source_depths_ppc_build ALL)
+	add_dependencies(cocotron_coregraphics_image_source_depths_ppc_build cocotron_coregraphics_image_source_depths_ppc)
+	add_test(NAME cocotron_coregraphics_image_source_depths_ppc COMMAND ${DARLING_TEST_RUNNER}
+		"$<TARGET_PROPERTY:cocotron_coregraphics_image_source_depths_ppc,PPC_FILE>")
+	set_tests_properties(cocotron_coregraphics_image_source_depths_ppc PROPERTIES TIMEOUT 240)
+endif()
+
 # OpenGL: single-buffered contexts on windows
 darling_guest_test(opengl_single_buffer DISPLAY LIBRARIES Carbon AGL OpenGL)
 darling_guest_test(opengl_single_buffer_view DISPLAY LIBRARIES AppKit OpenGL CoreFoundation)
