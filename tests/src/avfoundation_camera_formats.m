@@ -51,7 +51,7 @@ static void checkFormat(AVCaptureDeviceFormat *format)
 	}
 }
 
-static BOOL refuses(AVCaptureDevice *device, CMTime duration)
+static BOOL refuses(AVCaptureDevice *device, CMTime duration, NSString *name)
 {
 	@try
 	{
@@ -59,7 +59,7 @@ static BOOL refuses(AVCaptureDevice *device, CMTime duration)
 	}
 	@catch (NSException *exception)
 	{
-		return [exception.name isEqualToString: NSInvalidArgumentException];
+		return [exception.name isEqualToString: name];
 	}
 	return NO;
 }
@@ -114,12 +114,16 @@ int main(void)
 			AVFrameRateRange *range = device.activeFormat.videoSupportedFrameRateRanges.firstObject;
 			CHECK(CMTimeCompare(device.activeVideoMinFrameDuration, range.minFrameDuration) == 0);
 			CHECK(CMTimeCompare(device.activeVideoMaxFrameDuration, range.maxFrameDuration) == 0);
-			CHECK(refuses(device, CMTimeMake(1, 100000)));
-			CHECK(refuses(device, CMTimeMake(1000, 1)));
+			// The setters need the configuration lock.
+			CHECK(refuses(device, CMTimeMake(1, 15), NSGenericException));
+			CHECK([device lockForConfiguration: NULL]);
+			CHECK(refuses(device, CMTimeMake(1, 100000), NSInvalidArgumentException));
+			CHECK(refuses(device, CMTimeMake(1000, 1), NSInvalidArgumentException));
 			device.activeVideoMinFrameDuration = CMTimeMake(1, 15);
 			CHECK(CMTimeCompare(device.activeVideoMinFrameDuration, CMTimeMake(1, 15)) == 0);
 			device.activeVideoMinFrameDuration = kCMTimeInvalid;
 			CHECK(CMTimeCompare(device.activeVideoMinFrameDuration, range.minFrameDuration) == 0);
+			[device unlockForConfiguration];
 
 			AVCaptureDeviceFormat *smallest = device.formats.firstObject;
 			const double full = measuredRate(device, smallest, range.minFrameDuration), reduced = measuredRate(device, smallest, CMTimeMake(1, 12));
@@ -127,8 +131,10 @@ int main(void)
 			CHECK(reduced > 11 && reduced < 13);
 			if (device.formats.count > 1)
 			{
+				CHECK([device lockForConfiguration: NULL]);
 				device.activeFormat = device.formats.lastObject;
 				CHECK(CMTimeCompare(device.activeVideoMinFrameDuration, range.minFrameDuration) == 0);
+				[device unlockForConfiguration];
 			}
 		}
 	}

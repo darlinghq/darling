@@ -73,6 +73,8 @@ NSArray<NSNumber *> *DarlingCameraOutputPixelFormats(void);
 /* Picks the device format that best matches a session preset. Returns nil
  * when the preset is unknown or the device has no formats. */
 - (AVCaptureDeviceFormat *)darling_formatForPreset:(AVCaptureSessionPreset)preset;
+// What setActiveFormat: does, without the check of the configuration lock.
+- (void)darling_chooseFormat:(AVCaptureDeviceFormat *)format;
 /* Applies the width and height keys of videoSettings by selecting a supported
  * capture format. Returns nil when no format matches. */
 - (AVCaptureDeviceFormat *)darling_formatForVideoSettings:(NSDictionary *)settings;
@@ -103,11 +105,6 @@ NSArray<NSNumber *> *DarlingCameraOutputPixelFormats(void);
 @interface AVCaptureOutput (DarlingCamera)
 - (void)darling_addConnection:(AVCaptureConnection *)connection;
 - (void)darling_removeConnection:(AVCaptureConnection *)connection;
-@end
-
-@interface AVCaptureConnection (DarlingCamera)
-+ (AVCaptureConnection *)darling_connectionWithInputPorts:(NSArray *)ports output:(AVCaptureOutput *)output;
-- (AVCaptureOutput *)darling_output;
 @end
 
 /* Owns one PipeWire capture stream and its delivery thread. The session owns

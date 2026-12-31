@@ -25,6 +25,7 @@
 #import <CoreGraphics/CoreGraphics.h>
 #import <QuartzCore/CATransaction.h>
 #import <objc/runtime.h>
+#import "DarlingCaptureGraph.h"
 
 @interface DarlingVideoPreviewLayerState : NSObject
 {
@@ -33,6 +34,7 @@
 	AVCaptureVideoDataOutput *m_output;
 	dispatch_queue_t m_queue;
 	NSString *m_videoGravity;
+	BOOL m_connectAutomatically;
 }
 @end
 
@@ -64,7 +66,19 @@ static DarlingVideoPreviewLayerState *DarlingVideoPreviewLayerStateForLayer(AVCa
 	return [[[self alloc] initWithSession: session] autorelease];
 }
 
++ (instancetype)layerWithSessionWithNoConnection:(AVCaptureSession *)session
+{
+	return [[[self alloc] initWithSessionWithNoConnection: session] autorelease];
+}
+
 - (instancetype)initWithSession:(AVCaptureSession *)session
+{
+	if ((self = [self initWithSessionWithNoConnection: nil]))
+		[self setSession: session];
+	return self;
+}
+
+- (instancetype)initWithSessionWithNoConnection:(AVCaptureSession *)session
 {
 	self = [super init];
 	if (self)
@@ -73,14 +87,14 @@ static DarlingVideoPreviewLayerState *DarlingVideoPreviewLayerStateForLayer(AVCa
 		state->m_videoGravity = [AVLayerVideoGravityResizeAspect copy];
 		self.contentsGravity = kCAGravityResizeAspect;
 		state->m_queue = dispatch_queue_create("org.darlinghq.avfoundation.preview", DISPATCH_QUEUE_SERIAL);
-		[self setSession: session];
+		[self setSessionWithNoConnection: session];
 	}
 	return self;
 }
 
 - (void)dealloc
 {
-	[self setSession: nil];
+	[self setSessionWithNoConnection: nil];
 	DarlingVideoPreviewLayerState *state = objc_getAssociatedObject(self, &kDarlingVideoPreviewLayerStateKey);
 	if (state)
 	{
@@ -100,13 +114,41 @@ static DarlingVideoPreviewLayerState *DarlingVideoPreviewLayerStateForLayer(AVCa
 
 - (void)setSession:(AVCaptureSession *)session
 {
+	[self darling_setSession: session connectAutomatically: YES];
+}
+
+- (void)setSessionWithNoConnection:(AVCaptureSession *)session
+{
+	[self darling_setSession: session connectAutomatically: NO];
+}
+
+- (AVCaptureOutput *)darling_previewOutput
+{
 	DarlingVideoPreviewLayerState *state = DarlingVideoPreviewLayerStateForLayer(self);
-	if (session == state->m_session)
+	if (!state->m_output)
+	{
+		if (!state->m_queue)
+			state->m_queue = dispatch_queue_create("org.darlinghq.avfoundation.preview", DISPATCH_QUEUE_SERIAL);
+		state->m_output = [[AVCaptureVideoDataOutput alloc] init];
+		[state->m_output darling_setPreviewLayer: self];
+		[state->m_output setSampleBufferDelegate: self queue: state->m_queue];
+	}
+	return state->m_output;
+}
+
+- (void)darling_setSession:(AVCaptureSession *)session connectAutomatically:(BOOL)connectAutomatically
+{
+	DarlingVideoPreviewLayerState *state = DarlingVideoPreviewLayerStateForLayer(self);
+	if (session == state->m_session && connectAutomatically && state->m_connectAutomatically)
 		return;
 
-	if (state->m_session && state->m_output)
+	if (state->m_output)
 	{
-		[state->m_session removeOutput: state->m_output];
+		if (state->m_connectAutomatically)
+			[state->m_session removeOutput: state->m_output];
+		else
+			for (AVCaptureConnection *connection in [state->m_output connections])
+				[state->m_session removeConnection: connection];
 		[state->m_output setSampleBufferDelegate: nil queue: NULL];
 		[state->m_output release];
 		state->m_output = nil;
@@ -115,17 +157,16 @@ static DarlingVideoPreviewLayerState *DarlingVideoPreviewLayerStateForLayer(AVCa
 	[state->m_session autorelease];
 	state->m_session = [session retain];
 
-	if (state->m_session)
+	state->m_connectAutomatically = connectAutomatically;
+	if (state->m_session && connectAutomatically)
 	{
-		state->m_output = [[AVCaptureVideoDataOutput alloc] init];
-		[state->m_output setSampleBufferDelegate: self queue: state->m_queue];
-		if ([state->m_session canAddOutput: state->m_output])
-			[state->m_session addOutput: state->m_output];
+		AVCaptureOutput *output = [self darling_previewOutput];
+		if ([state->m_session canAddOutput: output])
+			[state->m_session addOutput: output];
 	}
 }
 
-/* Connections are created when the session starts, so read them from the
- * output instead of caching a possibly nil connection here. */
+// The backing output owns the current connections of the layer.
 - (AVCaptureConnection *)connection
 {
 	return [[DarlingVideoPreviewLayerStateForLayer(self)->m_output connections] firstObject];
@@ -133,7 +174,7 @@ static DarlingVideoPreviewLayerState *DarlingVideoPreviewLayerStateForLayer(AVCa
 
 - (NSString *)videoGravity
 {
-	return DarlingVideoPreviewLayerStateForLayer(self)->m_videoGravity;
+	return DarlingVideoPreviewLayerStateForLayer(self)->m_videoGravity ?: AVLayerVideoGravityResizeAspect;
 }
 
 - (void)setVideoGravity:(NSString *)videoGravity
@@ -149,6 +190,124 @@ static DarlingVideoPreviewLayerState *DarlingVideoPreviewLayerStateForLayer(AVCa
 		self.contentsGravity = kCAGravityResizeAspectFill;
 	else
 		self.contentsGravity = kCAGravityResizeAspect;
+}
+
+- (BOOL)isPreviewing
+{
+	AVCaptureConnection *connection = [self connection];
+	return [connection isActive] && [connection darling_deliveryEnabled];
+}
+
+// Without a video format there is no picture rectangle. The conversions then give zero, as macOS does for a layer
+// without a session.
+- (CGRect)darling_videoRect
+{
+	CGRect bounds = self.bounds;
+	AVCaptureConnection *connection = [self connection];
+	CMVideoDimensions dimensions = connection ? [connection darling_videoDimensions] : (CMVideoDimensions){0};
+	if (dimensions.width <= 0 || dimensions.height <= 0 ||
+		CGRectGetWidth(bounds) <= 0 || CGRectGetHeight(bounds) <= 0)
+		return CGRectNull;
+
+	NSString *gravity = [self videoGravity];
+	if ([gravity isEqualToString: AVLayerVideoGravityResize])
+		return bounds;
+	CGFloat scaleX = CGRectGetWidth(bounds) / dimensions.width;
+	CGFloat scaleY = CGRectGetHeight(bounds) / dimensions.height;
+	CGFloat scale = [gravity isEqualToString: AVLayerVideoGravityResizeAspectFill]
+		? MAX(scaleX, scaleY) : MIN(scaleX, scaleY);
+	CGSize size = CGSizeMake(dimensions.width * scale, dimensions.height * scale);
+	return CGRectMake(CGRectGetMidX(bounds) - size.width / 2,
+		CGRectGetMidY(bounds) - size.height / 2, size.width, size.height);
+}
+
+- (CGPoint)captureDevicePointOfInterestForPoint:(CGPoint)pointInLayer
+{
+	CGRect image = [self darling_videoRect];
+	if (CGRectIsNull(image))
+		return CGPointZero;
+	return CGPointMake((pointInLayer.x - image.origin.x) / image.size.width,
+		(pointInLayer.y - image.origin.y) / image.size.height);
+}
+
+- (CGPoint)pointForCaptureDevicePointOfInterest:(CGPoint)captureDevicePointOfInterest
+{
+	CGRect image = [self darling_videoRect];
+	if (CGRectIsNull(image))
+		return CGPointZero;
+	return CGPointMake(image.origin.x + captureDevicePointOfInterest.x * image.size.width,
+		image.origin.y + captureDevicePointOfInterest.y * image.size.height);
+}
+
+- (CGRect)metadataOutputRectOfInterestForRect:(CGRect)rectInLayerCoordinates
+{
+	CGRect image = [self darling_videoRect];
+	if (CGRectIsNull(image))
+		return CGRectZero;
+	return CGRectMake((rectInLayerCoordinates.origin.x - image.origin.x) / image.size.width,
+		(rectInLayerCoordinates.origin.y - image.origin.y) / image.size.height,
+		rectInLayerCoordinates.size.width / image.size.width,
+		rectInLayerCoordinates.size.height / image.size.height);
+}
+
+- (CGRect)rectForMetadataOutputRectOfInterest:(CGRect)rectInMetadataOutputCoordinates
+{
+	CGRect image = [self darling_videoRect];
+	if (CGRectIsNull(image))
+		return CGRectZero;
+	return CGRectMake(image.origin.x + rectInMetadataOutputCoordinates.origin.x * image.size.width,
+		image.origin.y + rectInMetadataOutputCoordinates.origin.y * image.size.height,
+		rectInMetadataOutputCoordinates.size.width * image.size.width,
+		rectInMetadataOutputCoordinates.size.height * image.size.height);
+}
+
+- (AVMetadataObject *)transformedMetadataObjectForMetadataObject:(AVMetadataObject *)metadataObject
+{
+	// This preview has no metadata from its source to transform.
+	return nil;
+}
+
+- (BOOL)isOrientationSupported
+{
+	return [[self connection] isVideoOrientationSupported];
+}
+
+- (BOOL)isMirroringSupported
+{
+	return [[self connection] isVideoMirroringSupported];
+}
+
+- (BOOL)automaticallyAdjustsMirroring
+{
+	AVCaptureConnection *connection = [self connection];
+	return !connection || [connection automaticallyAdjustsVideoMirroring];
+}
+
+- (void)setAutomaticallyAdjustsMirroring:(BOOL)automaticallyAdjustsMirroring
+{
+	[[self connection] setAutomaticallyAdjustsVideoMirroring: automaticallyAdjustsMirroring];
+}
+
+- (BOOL)isMirrored
+{
+	return [[self connection] isVideoMirrored];
+}
+
+- (void)setMirrored:(BOOL)mirrored
+{
+	AVCaptureConnection *connection = [self connection];
+	if (!connection && mirrored)
+		[NSException raise: NSInvalidArgumentException format: @"Video mirroring is unavailable"];
+	[connection setVideoMirrored: mirrored];
+}
+
+- (BOOL)isDeferredStartSupported { return NO; }
+- (BOOL)isDeferredStartEnabled { return NO; }
+
+- (void)setDeferredStartEnabled:(BOOL)deferredStartEnabled
+{
+	if (deferredStartEnabled)
+		[NSException raise: NSInvalidArgumentException format: @"Deferred start is unavailable"];
 }
 
 - (void)captureOutput:(AVCaptureOutput *)captureOutput didOutputSampleBuffer:(CMSampleBufferRef)sampleBuffer fromConnection:(AVCaptureConnection *)connection
