@@ -403,6 +403,8 @@ darling_guest_test(qd_color_tables ARCHS i386 LIBRARIES Carbon)
 darling_guest_test(qd_copybits_colors ARCHS i386 LIBRARIES Carbon)
 # QuickDraw: the width of 9 point Monaco
 darling_guest_test(qd_monaco_advance ARCHS i386 LIBRARIES Carbon)
+# QuickDraw: null and return have no width and are not drawn
+darling_guest_test(qd_text_control_codes ARCHS i386 LIBRARIES ApplicationServices)
 # QuickDraw: the colors of an indexed screen follow the palette of the front window, else the application's default one
 darling_guest_test(qd_window_palette DISPLAY ARCHS i386 LIBRARIES Carbon)
 if (TARGET qd_window_palette_i386)
