@@ -660,7 +660,30 @@ struct QDPort *QDPortFromPixMapHandle(PixMapHandle pm) {
 	if (pm == NULL)
 		return NULL;
 	struct QDPort *port = (struct QDPort *) ((char *) pm - offsetof(struct QDPort, pixMapPtr));
-	return QDPortIsLive(port) ? port : NULL;
+	if (!QDPortIsLive(port))
+		return NULL;
+	QDPortTakeRowBytes(port);
+	return port;
+}
+
+// The rowBytes field of the pixel map is what QuickDraw goes by (Inside Macintosh: Imaging With QuickDraw, "The PixMap Record"), and a
+// program may store another row length there for the pixels of its own world, the one it then writes them with. It is taken when its rows
+// hold the width and fit the block the world was made with. (The field has the low 14 bits only: a longer row is Darling's to keep.)
+void QDPortTakeRowBytes(struct QDPort *p) {
+	if (p == NULL || !QDPortIsLive(p) || !p->ownsPixels || p->screenMapped || p->rowBytes > 0x3FFF)
+		return;
+
+	size_t rowBytes = (size_t) (p->pixMap.rowBytes & 0x3FFF);
+	if (rowBytes == p->rowBytes)
+		return;
+
+	size_t width = (size_t) (p->pixMap.bounds.right - p->pixMap.bounds.left);
+	size_t height = (size_t) (p->pixMap.bounds.bottom - p->pixMap.bounds.top);
+	// (length is the size of the block, which stays)
+	if (rowBytes * 8 < width * (size_t) p->pixMap.pixelSize || rowBytes * height > p->length)
+		return;
+	p->rowBytes = rowBytes;
+	QDPortSyncBitMapView(p);
 }
 
 // The pixels never move or get purged (QDWorldPixelsNew), so locking always succeeds; the lock state is kept for GetPixelsState.
