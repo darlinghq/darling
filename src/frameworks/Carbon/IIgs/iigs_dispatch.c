@@ -16,6 +16,10 @@ static const struct iigs_call calls[] = {
 #define TOOL_VECTOR_2 0xe10004u
 #define USER_VECTOR 0xe10008u
 #define USER_VECTOR_2 0xe1000cu
+/* Operating system calls (GS/OS Reference, chapter 3): the call's number and the address of its parameter block follow the JSL, or are on
+ * the stack. */
+#define OS_VECTOR 0xe100a8u
+#define OS_VECTOR_STACK 0xe100b0u
 
 /* GUESS: where a routine of the guest and an initialization segment return to. The addresses are ours, in the page of the system's
  * vectors that native code answers; Apple's manuals name none for this.
@@ -44,8 +48,10 @@ iigs_handler iigs_handler_for(const struct iigs_call *call)
 	static const struct iigs_handler_table *const toolsets[256] = {
 		[2] = &iigs_memory_handlers,
 	};
-	if (!call || call->family != IIGS_CALL_TOOL)
+	if (!call || call->family == IIGS_CALL_USER)
 		return NULL;
+	if (call->family == IIGS_CALL_OS)
+		return iigs_os_handler;
 	const struct iigs_handler_table *table = toolsets[call->number & 0xff];
 	unsigned function = call->number >> 8;
 	return table && function < table->count ? table->handlers[function] : NULL;
@@ -131,6 +137,47 @@ static bool complete_tool(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu, 
 	return true;
 }
 
+/* A JSL in emulation mode pushes its three bytes one after the other, also below page one; only then does the stack pointer go back
+ * into the page (W65C816S data sheet, stack pointer). PEA does the same with its two.
+ */
+static bool os_return_address(const struct iigs_cpu *cpu, uint8_t bytes[3])
+{
+	if (!cpu->e)
+		return stack_read(cpu, 1, bytes, 3);
+	return iigs_guest_read(cpu->memory, (uint16_t)(stack_address(cpu, 3) - 2), bytes, 3);
+}
+
+/* The number and the address that the program has pushed before the JSL */
+static bool os_stack_arguments(const struct iigs_cpu *cpu, uint8_t bytes[6])
+{
+	if (!cpu->e)
+		return stack_read(cpu, 4, bytes, 6);
+	for (unsigned i = 0; i < 6; i += 2) {
+		if (!iigs_guest_read(cpu->memory, (uint16_t)(stack_address(cpu, 5 + i) - 1), bytes + i, 2))
+			return false;
+	}
+	return true;
+}
+
+/* Go back behind the call. The accumulator has the error, the carry flag says whether there is one, and the zero flag that there is none
+ * (GS/OS Reference, table 3-2).
+ */
+static bool complete_os(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu, uint16_t error)
+{
+	uint8_t returns[3];
+	if (!os_return_address(cpu, returns))
+		return stop(dispatch, IIGS_DISPATCH_BAD_FRAME);
+	bool on_stack = dispatch->result.vector == OS_VECTOR_STACK;
+	/* GUESS: the call takes the parameters off the stack. The book says nothing of it, but its example has no code after the JSL that
+	 * would. */
+	cpu->s = stack_address(cpu, on_stack ? 9u : 3u);
+	cpu->pc = (uint16_t)(iigs_read(returns, 2) + (on_stack ? 1u : 7u));
+	cpu->pbr = returns[2];
+	cpu->a = error;
+	cpu->p = (uint8_t)((cpu->p & ~(IIGS_P_C | IIGS_P_Z)) | (error ? IIGS_P_C : IIGS_P_Z));
+	return true;
+}
+
 static struct iigs_guest_registers registers(const struct iigs_cpu *cpu)
 {
 	return (struct iigs_guest_registers){cpu->a, cpu->x, cpu->y, cpu->d, cpu->dbr, cpu->p};
@@ -147,7 +194,7 @@ static bool invoke(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu,
 	};
 	/* A program pushes the first parameter first, so it is at the highest address. */
 	unsigned offset = (unsigned)report->stack_size - call->result_bytes;
-	for (unsigned i = 0; i < call->parameter_count; ++i) {
+	for (unsigned i = 0; call->family == IIGS_CALL_TOOL && i < call->parameter_count; ++i) {
 		offset -= call->parameter_bytes[i];
 		request.arguments[i] = iigs_read(report->stack_bytes + offset, call->parameter_bytes[i]);
 	}
@@ -157,7 +204,7 @@ static bool invoke(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu,
 		return false;
 	if (request.guest.resume)
 		return iigs_guest_enter(dispatch, cpu, &request.guest) || bad_guest(dispatch);
-	return complete_tool(dispatch, cpu, error, request.value);
+	return call->family == IIGS_CALL_OS ? complete_os(dispatch, cpu, error) : complete_tool(dispatch, cpu, error, request.value);
 }
 
 bool iigs_guest_enter(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu, const struct iigs_guest_request *request)
@@ -312,6 +359,32 @@ static bool jump_load(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu)
 	return true;
 }
 
+static bool dispatch_os(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu)
+{
+	struct iigs_dispatch_result *report = &dispatch->result;
+	uint8_t returns[3], bytes[6];
+	if (!os_return_address(cpu, returns))
+		return stop(dispatch, IIGS_DISPATCH_BAD_FRAME);
+	uint32_t rtl = iigs_read(returns, 3);
+	report->caller = jsl(rtl);
+	if (report->vector == OS_VECTOR_STACK) {
+		if (!os_stack_arguments(cpu, bytes))
+			return stop(dispatch, IIGS_DISPATCH_BAD_FRAME);
+		memcpy(report->stack_bytes, bytes, sizeof(bytes));
+		report->stack_size = sizeof(bytes);
+	} else {
+		for (unsigned i = 0; i < sizeof(bytes); ++i) {
+			if (!iigs_guest_read(cpu->memory, (rtl & 0xff0000u) | (uint16_t)(rtl + 1 + i), bytes + i, 1))
+				return stop(dispatch, IIGS_DISPATCH_BAD_FRAME);
+		}
+	}
+	report->family = IIGS_CALL_OS;
+	report->number = (uint16_t)iigs_read(bytes, 2);
+	report->parameter_block = iigs_read(bytes + 2, 4);
+	report->call = iigs_call_lookup(report->family, report->number);
+	return report->call && dispatch->os ? invoke(dispatch, cpu, iigs_os_handler, NULL) : stop(dispatch, IIGS_DISPATCH_MISSING);
+}
+
 bool iigs_dispatch_trap(void *context, struct iigs_cpu *cpu)
 {
 	struct iigs_dispatch *dispatch = context;
@@ -327,6 +400,8 @@ bool iigs_dispatch_trap(void *context, struct iigs_cpu *cpu)
 			return stop(dispatch, IIGS_DISPATCH_BAD_FRAME);
 		return continue_launch(dispatch, cpu, NULL);
 	}
+	if (report->vector == OS_VECTOR || report->vector == OS_VECTOR_STACK)
+		return dispatch_os(dispatch, cpu);
 	if (!stack_read(cpu, 1, returns, 3))
 		return stop(dispatch, IIGS_DISPATCH_BAD_FRAME);
 	report->caller = jsl(iigs_read(returns, 3));

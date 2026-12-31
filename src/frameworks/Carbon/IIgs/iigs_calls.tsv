@@ -2,7 +2,9 @@
 # Copyright (C) 2026 Lubos Dolezel
 #
 # The calls of the Apple IIgs system that Darling serves; iigs_calls.py makes a C table of it. Sizes are bytes on the stack, the
-# parameters in the order in which the manual declares them. The last column says where the manual describes the call.
+# parameters in the order in which the manual declares them. The last column says where the manual describes the call. An operating system
+# call (os; GS/OS from 2001, ProDOS 16 from 0001) has its parameters in a block in memory: the sizes are those of its fields, without the
+# parameter count of GS/OS.
 family	number	name	result_bytes	parameter_bytes	document
 tool	0102	MMBootInit	0	-	Toolbox Ref. 1, ch. 12
 tool	0202	MMStartUp	2	-	Toolbox Ref. 1, ch. 12
@@ -38,3 +40,30 @@ tool	2902	HandToPtr	0	4,4,4	Toolbox Ref. 1, ch. 12
 tool	2A02	HandToHand	0	4,4,4	Toolbox Ref. 1, ch. 12
 tool	2B02	BlockMove	0	4,4,4	Toolbox Ref. 1, ch. 12
 tool	2F02	RealFreeMem	4	-	Toolbox Ref. 3, ch. 36
+os	0001	CREATE	0	4,2,2,4,2,2,2	GS/OS Ref., app. A, p. 369
+os	0002	DESTROY	0	4	GS/OS Ref., app. A, p. 374
+os	0004	CHANGE_PATH	0	4,4	GS/OS Ref., app. A, p. 365
+os	0005	SET_FILE_INFO	0	4,2,2,4,2,2,2,2,2	GS/OS Ref., app. A, p. 404
+os	0006	GET_FILE_INFO	0	4,2,2,4,2,2,2,2,2,4	GS/OS Ref., app. A, p. 389
+os	0009	SET_PREFIX	0	2,4	GS/OS Ref., app. A, p. 408
+os	000A	GET_PREFIX	0	2,4	GS/OS Ref., app. A, p. 394
+os	000B	CLEAR_BACKUP_BIT	0	4	GS/OS Ref., app. A, p. 367
+os	000E	EXPAND_PATH	0	4,4,2	GS/OS Ref., app. A, p. 378
+os	0027	GET_NAME	0	4	GS/OS Ref., app. A, p. 393
+os	0028	GET_BOOT_VOL	0	4	GS/OS Ref., app. A, p. 382
+os	002A	GET_VERSION	0	2	GS/OS Ref., app. A, p. 395
+os	2001	Create	0	4,2,2,4,2,4,4	GS/OS Ref., ch. 7, p. 102
+os	2002	Destroy	0	4	GS/OS Ref., ch. 7, p. 117
+os	2004	ChangePath	0	4,4	GS/OS Ref., ch. 7, p. 98
+os	2005	SetFileInfo	0	4,2,2,4,2,8,8,4,4,4,4,4	GS/OS Ref., ch. 7, p. 185
+os	2006	GetFileInfo	0	4,2,2,4,2,8,8,4,4,4,4,4	GS/OS Ref., ch. 7, p. 154
+os	2009	SetPrefix	0	2,4	GS/OS Ref., ch. 7, p. 191
+os	200A	GetPrefix	0	2,4	GS/OS Ref., ch. 7, p. 163
+os	200B	ClearBackupBit	0	4	GS/OS Ref., ch. 7, p. 100
+os	200C	SetSysPrefs	0	2	GS/OS Ref., ch. 7, p. 192
+os	200D	Null	0	-	GS/OS Ref., ch. 7, p. 172
+os	200E	ExpandPath	0	4,4,2	GS/OS Ref., ch. 7, p. 140
+os	200F	GetSysPrefs	0	2	GS/OS Ref., ch. 7, p. 168
+os	2027	GetName	0	4	GS/OS Ref., ch. 7, p. 162
+os	2028	GetBootVol	0	4	GS/OS Ref., ch. 7, p. 146
+os	202A	GetVersion	0	2	GS/OS Ref., ch. 7, p. 169

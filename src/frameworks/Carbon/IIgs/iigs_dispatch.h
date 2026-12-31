@@ -8,7 +8,11 @@
 
 #include "iigs_omf.h"
 
-enum iigs_call_family { IIGS_CALL_TOOL, IIGS_CALL_USER };
+enum iigs_call_family {
+	IIGS_CALL_TOOL,
+	IIGS_CALL_OS, /* GS/OS, whose numbers start at $2000, and ProDOS 16 */
+	IIGS_CALL_USER,
+};
 
 /* A row of iigs_calls.tsv */
 struct iigs_call {
@@ -16,7 +20,7 @@ struct iigs_call {
 	uint16_t number;
 	const char *name;
 	uint8_t result_bytes, parameter_count;
-	uint8_t parameter_bytes[32];
+	uint8_t parameter_bytes[32]; /* of an operating system call: the fields of the parameter block, without the parameter count */
 };
 /* The row of a call, or NULL. A program's own tool sets (IIGS_CALL_USER) have none. */
 const struct iigs_call *iigs_call_lookup(enum iigs_call_family family, uint16_t number);
@@ -34,6 +38,7 @@ struct iigs_dispatch_result {
 	enum iigs_call_family family;
 	const struct iigs_call *call; /* NULL when the table does not have it */
 	uint32_t caller, vector;      /* the program's JSL, and the address it jumped to */
+	uint32_t parameter_block;     /* of an operating system call */
 	uint16_t number, error;
 	uint8_t stack_bytes[128];     /* the parameters and the space for the result, from the lowest address */
 	size_t stack_size;
@@ -55,9 +60,11 @@ struct iigs_guest_frame {
 	bool emulation;
 };
 
-/* The state of one machine. The embedder sets mm, and libraries if it has any, and the rest to zero. */
+struct iigs_os;
+/* The state of one machine. The embedder sets mm, and os and libraries if it has any, and the rest to zero. */
 struct iigs_dispatch {
 	struct iigs_mm *mm;
+	struct iigs_os *os;
 	struct iigs_omf_libraries libraries;
 	struct iigs_omf_image *image;
 	struct iigs_dispatch_result result;

@@ -49,6 +49,8 @@ struct iigs_handler_table {
 };
 #define IIGS_HANDLER_TABLE(array) { array, sizeof(array) / sizeof((array)[0]) }
 extern const struct iigs_handler_table iigs_memory_handlers;
+/* All operating system calls that have a row in the table */
+uint16_t iigs_os_handler(struct iigs_invocation *call);
 /* The handler of a row of the table, or NULL */
 iigs_handler iigs_handler_for(const struct iigs_call *call);
 
