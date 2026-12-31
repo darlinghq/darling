@@ -72,7 +72,7 @@ set_tests_properties(iigs_memory_model_long PROPERTIES LABELS long)
 
 find_package(Python3 QUIET COMPONENTS Interpreter)
 if (Python3_Interpreter_FOUND)
-	set(fixtures all-records version1 express external v2-flags v1-padding v2-padding v1-short multiple-dp)
+	set(fixtures all-records version1 express external v2-flags v1-padding v2-padding v1-short multiple-dp startup dynamic)
 	list(TRANSFORM fixtures REPLACE "(.+)" "${CMAKE_CURRENT_BINARY_DIR}/\\1.omf")
 	add_custom_command(OUTPUT ${fixtures}
 		COMMAND ${Python3_EXECUTABLE} ${IIGS_TESTS}/omf_fixtures.py ${CMAKE_CURRENT_BINARY_DIR}
@@ -85,6 +85,23 @@ if (Python3_Interpreter_FOUND)
 		add_test(NAME ${name} COMMAND test_iigs_omf ${check} WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 	endforeach()
 	set_tests_properties(iigs_omf_fuzz_long PROPERTIES LABELS long)
+
+	# The calls of guest programs into the system
+	add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/iigs_calls.inc
+		COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/iigs_calls.py
+			${CMAKE_CURRENT_SOURCE_DIR}/iigs_calls.tsv ${CMAKE_CURRENT_BINARY_DIR}/iigs_calls.inc
+		DEPENDS iigs_calls.py iigs_calls.tsv
+		VERBATIM)
+	add_library(iigs_system STATIC iigs_dispatch.c iigs_memory_tools.c ${CMAKE_CURRENT_BINARY_DIR}/iigs_calls.inc)
+	target_include_directories(iigs_system PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
+	target_link_libraries(iigs_system PUBLIC iigs_loader iigs_cpu)
+
+	add_executable(test_iigs_dispatch ${IIGS_TESTS}/check_dispatch.c ${fixtures})
+	target_link_libraries(test_iigs_dispatch PRIVATE iigs_system)
+	foreach(check table frames memory guest launch)
+		add_test(NAME iigs_dispatch_${check} COMMAND test_iigs_dispatch ${check} WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+	endforeach()
 else()
 	iigs_skipped_test(iigs_omf "Python 3 is not installed")
+	iigs_skipped_test(iigs_dispatch "Python 3 is not installed")
 endif()
