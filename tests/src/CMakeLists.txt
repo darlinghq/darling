@@ -358,6 +358,8 @@ darling_guest_test(carbon_dialog_default_button DISPLAY ARCHS i386 LIBRARIES Car
 
 # OpenGL: a surface that one context rendered into, taken as a texture by a context of another device
 darling_guest_test(cgl_iosurface_other_device DISPLAY LIBRARIES AppKit OpenGL IOSurface)
+# OpenGL: what QuartzCore asks about the host's OpenGL, whatever a context's profile reports
+darling_guest_test(cgl_host_extension DISPLAY LIBRARIES OpenGL)
 # HIToolbox: a window that changes size keeps what was drawn in it
 darling_guest_test(carbon_window_resize DISPLAY ARCHS i386 LIBRARIES Carbon)
 # HIToolbox: the content of a window that is shown is painted without any drawing of the program
@@ -426,6 +428,20 @@ darling_guest_test(carbon_window_own_definition DISPLAY ARCHS i386 LIBRARIES Car
 
 # A push button title on the classic screen is bounded by the control, not by the theme's label rectangle.
 darling_guest_test(classic_screen_button_title DISPLAY ARCHS i386 LIBRARIES Carbon)
+
+# The classic screen finds white and black in the color table that the program gave it
+darling_guest_test(classic_screen_table_colors DISPLAY ARCHS i386 LIBRARIES Carbon)
+if (TARGET classic_screen_table_colors_i386)
+	# SetDepth changes the screen only for a program linked against an SDK before 10.6
+	target_link_options(classic_screen_table_colors_i386 PRIVATE -Wl,-sdk_version,10.5)
+endif()
+
+# SizeWindow keeps the pixels of a window at every depth of the classic screen
+darling_guest_test(classic_window_resize_pixels DISPLAY ARCHS i386 LIBRARIES Carbon)
+if (TARGET classic_window_resize_pixels_i386)
+	# SetDepth changes the screen only for a program linked against an SDK before 10.6
+	target_link_options(classic_window_resize_pixels_i386 PRIVATE -Wl,-sdk_version,10.5)
+endif()
 
 # QuickDraw: a copy into a window's portBits above the window, with the window system's windows and on the classic screen
 darling_guest_test(classic_screen_copybits_above_window DISPLAY ARCHS i386 LIBRARIES Carbon)
@@ -729,12 +745,15 @@ set(pending_submodule_tests
 # AppKit, Foundation, CoreFoundation, system call, darlingserver and libxpc guest tests from those submodules. The third
 # field lists frameworks; a DISPLAY test is skipped without an X11 or Wayland display.
 foreach (entry IN ITEMS
+		"appkit_system_symbol_svg_resources|cocotron/tests/appkit-system-symbol-adwaita-resources.m|AppKit|DISPLAY"
 		"appkit_layout_huge_intrinsic_size|cocotron/tests/appkit-layout-huge-intrinsic-size.m|AppKit|DISPLAY"
 		"appkit_layout_huge_sizes|cocotron/tests/appkit-layout-huge-sizes.m|AppKit|DISPLAY"
+		"appkit_layout_wakeup|cocotron/tests/appkit-layout-wakeup.m|AppKit|DISPLAY"
 		"appkit_layout_solver_rounding|cocotron/tests/appkit-layout-solver-rounding.m|AppKit|DISPLAY"
 		"quartzcore_change_inside_layout|cocotron/tests/quartzcore-change-inside-layout.m|QuartzCore|"
 		"coregraphics_one_bit_text_position|cocotron/tests/coregraphics-one-bit-text-position.c|ApplicationServices|"
 		"coretext_feature_font_shaping_reuse|cocotron/tests/coretext-feature-font-shaping-reuse.m|CoreText|"
+		"coretext_value_equality|cocotron/tests/coretext-value-equality.m|CoreText,CoreGraphics,CoreFoundation|"
 		"appkit_system_font_bundled|cocotron/tests/appkit-system-font-bundled.m|AppKit|DISPLAY"
 		"appkit_system_font_line_metrics|cocotron/tests/appkit-system-font-line-metrics.m|AppKit,CoreText|DISPLAY"
 		"coretext_system_font_release|cocotron/tests/coretext-system-font-release.m|CoreText,CoreGraphics|"
@@ -1108,6 +1127,7 @@ foreach (entry IN ITEMS
 		"foundation_kvc_set_proxy_member|foundation/tests/kvc-set-proxy-member.m|Foundation|"
 		"foundation_kvc_struct_getters|foundation/tests/kvc-struct-getters.m|Foundation|"
 		"corefoundation_preferences_current_application_name|corefoundation/tests/preferences-current-application-name.m|Foundation|ARC"
+		"corefoundation_preferences_two_writers|corefoundation/tests/preferences-two-writers.m|Foundation|ARC"
 		"xnu_posix_spawn_disclaim|xnu/darling/tests/posix-spawn-disclaim.c||"
 		"xnu_utimensat_times|xnu/darling/tests/utimensat-times.c||"
 		"metalkit_view_layer|metal/test/guest/metalkit_view_layer.m|AppKit,MetalKit,QuartzCore|X86_64"
@@ -1537,6 +1557,24 @@ darling_guest_test(kqueue_fork_locks ARCHS x86_64 i386 arm64)
 
 # libkqueue: the child of fork() keeps its standard input whatever the parent's kqueues watch
 darling_guest_test(kqueue_fork_keeps_stdin ARCHS x86_64 i386 arm64)
+
+# dyld: fork() while dlopen() runs an initializer
+set(DYLIB_INSTALL_NAME "@executable_path/libfork_dlopen_initializer_lib.dylib")
+add_darling_library(fork_dlopen_initializer_lib ${CMAKE_CURRENT_LIST_DIR}/fork_dlopen_initializer_lib.c)
+target_link_libraries(fork_dlopen_initializer_lib system)
+unset(DYLIB_INSTALL_NAME)
+darling_guest_test(fork_dlopen_initializer ARCHS x86_64 i386 arm64)
+foreach (arch IN ITEMS x86_64 i386 arm64)
+	if (TARGET fork_dlopen_initializer_${arch})
+		add_dependencies(fork_dlopen_initializer_${arch} fork_dlopen_initializer_lib)
+	endif()
+endforeach()
+
+# libsystem_kernel: joined threads leave no memory mapped behind
+darling_guest_test(thread_exit_memory ARCHS x86_64 i386 arm64)
+
+# proc_info: the listed threads can be asked about
+darling_guest_test(proc_list_threads ARCHS x86_64 i386 arm64)
 
 # the host's CPU type, for each architecture a program can run as
 darling_guest_test(host_info_cpu_subtype ARCHS x86_64 i386 arm64)
@@ -2289,7 +2327,7 @@ foreach (name IN ITEMS
 	uikit_text_attachments uikit_text_drawing uikit_text_formatting_configuration uikit_text_input uikit_navigation_overrides uikit_tab_bar_controller_load
 	uikit_text_styles uikit_textkit2_navigation uikit_textleft_search uikit_textleft_services
 	uikit_textleft_tokenizer uikit_super_delegates uikit_fitting_size uikit_text_placeholder uikit_view_render uikit_menu_repeat uikit_view_additive uikit_view_descendant uikit_view_disable_animation uikit_view_hierarchy uikit_view_nil_subview
-	uikit_views_visual uikit_visual_effect_capture_group uikit_visual_effect_group_name uikit_window_root_sheet uikit_window_scene uikit_trait_change_order)
+	uikit_views_visual uikit_visual_effect_capture_group uikit_visual_effect_group_name uikit_window_root_sheet uikit_window_scene uikit_trait_change_order uikit_system_symbols)
 
 	if (TARGET UIKitCore AND "x86_64" IN_LIST DARLING_ARCHS)
 		add_darling_executable(${name}_x86_64 ARCHS x86_64 SOURCES ${name}.m)
@@ -7990,6 +8028,11 @@ endforeach()
 
 # QuickDraw: Color2Index, Index2Color and the entries of color tables on the current device
 darling_guest_test(qd_device_colors ARCHS i386 LIBRARIES Carbon)
+# Lines with thick pens in the modes that show how often a pixel is drawn
+darling_guest_test(qd_line_pen_modes ARCHS i386 LIBRARIES Carbon)
+
+# ScrollRect inside the clip region
+darling_guest_test(qd_scroll_clip ARCHS i386 LIBRARIES Carbon)
 # Styles of a bitmap font that has only a plain strike
 darling_guest_test(qd_bitmap_font_styles ARCHS i386 LIBRARIES Carbon)
 

@@ -440,6 +440,39 @@ short HasDepth(GDHandle aDevice, short depth, short whichFlags, short flags)
 
 static void pushScreenPalette(struct QDDevice *d);
 
+// The pixel value of black or white in a map with this color table. The standard tables have white at 0 and black at the last entry (Imaging
+// With QuickDraw, "Color Tables"), and that is the answer while the table has them there, or has them nowhere (a program that fades the
+// screen changes all entries for a moment). A table that has the exact color at another entry gives that one.
+unsigned QDTableInkValue(CTabHandle table, short depth, Boolean black)
+{
+	unsigned count = 1u << depth, standard = black ? count - 1 : 0, found = standard;
+	unsigned short level = black ? 0 : 0xFFFF;
+
+	if (!table || !*table)
+		return standard;
+	const ColorTable *ct = *table;
+	for (int i = ct->ctSize; i >= 0; i--) {
+		const ColorSpec *entry = &ct->ctTable[i];
+		unsigned value = ct->ctFlags & 0x8000 ? (unsigned) i : (unsigned) (unsigned short) entry->value;
+
+		if (value >= count || entry->rgb.red != level || entry->rgb.green != level || entry->rgb.blue != level)
+			continue;
+		if (value == standard)
+			return standard;
+		found = value;
+	}
+	return found;
+}
+
+// For the Window Manager (not an Apple API, exported on purpose like _QDPortOriginPixels): the same for the main screen, which paints the
+// parts of the classic screen that are not windows' pixels with it
+unsigned _QDScreenInkValue(short depth, Boolean black)
+{
+	GDHandle device = GetMainDevice();
+
+	return QDTableInkValue(device && *device && (*device)->gdPMap && *(*device)->gdPMap ? (*(*device)->gdPMap)->pmTable : NULL, depth, black);
+}
+
 // The pixel description of a screen device for a depth: indexed (1, 2, 4 or 8 bits, the standard table of GetCTable), 1-5-5-5 (16)
 // or the 32-bit BGRA of the display.
 static void describeDepth(struct QDDevice *d, short depth)

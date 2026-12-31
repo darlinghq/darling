@@ -171,6 +171,8 @@ extern void _QDSetPortBitsAreScreen(Boolean on);
 extern void _QDSetClassicScreen(Boolean on);
 // (QDPorts.c) the pixel map of the window's own pixels, which a port that draws into a BitMap of the program (SetPortBits) still has
 extern PixMapHandle _QDPortPixMap(CGrafPtr port);
+// (QDDevices.c) the pixel value of black or white in the color table of the main screen, at 2, 4 or 8 bits
+extern unsigned _QDScreenInkValue(short depth, Boolean black);
 // A world for the system's own drawing, whose pixels take no room from the program's heap (QuickDraw, QDPorts.c)
 extern QDErr _QDNewSystemGWorld(GWorldPtr* offscreenGWorld, short PixelDepth, const Rect* boundsRect);
 
@@ -261,7 +263,8 @@ Boolean _HIClassicScreenOn(void)
 #pragma mark Pixels
 
 // The value of a black or a white pixel at the depth of the screen: a set bit is black at 1 bit, the standard tables of 2, 4 and
-// 8 bits have white at 0 and black at the last entry (Imaging With QuickDraw, "Color Tables"), the direct depths are the screen's own 1-5-5-5 and
+// 8 bits have white at 0 and black at the last entry (Imaging With QuickDraw, "Color Tables"), a table that the program gave the screen
+// may have them elsewhere, the direct depths are the screen's own 1-5-5-5 and
 // xRGB in the byte order of the process
 static uint32_t pixelValue(int depth, bool black)
 {
@@ -270,11 +273,9 @@ static uint32_t pixelValue(int depth, bool black)
 		case 1:
 			return black ? 1 : 0;
 		case 2:
-			return black ? 3 : 0;
 		case 4:
-			return black ? 0xF : 0;
 		case 8:
-			return black ? 0xFF : 0;
+			return _QDScreenInkValue((short) depth, black);
 		case 16:
 			return black ? 0 : 0x7FFF;
 		default:
