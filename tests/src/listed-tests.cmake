@@ -311,6 +311,7 @@ darling_listed_test(coreaudio_device_duck tests/src/coreaudio_device_duck.c ARCH
 darling_listed_test(coreaudio_device_name_string tests/src/coreaudio_device_name_string.c ARCHS x86_64 i386 LIBRARIES CoreAudio)
 darling_listed_test(coreaudio_hardware_property_listener tests/src/coreaudio_hardware_property_listener.c ARCHS x86_64 i386 LIBRARIES CoreAudio)
 darling_listed_test(coreaudio_host_clock tests/src/coreaudio_host_clock.c ARCHS x86_64 i386 LIBRARIES CoreAudio)
+darling_listed_test(coreaudio_input_block_size tests/src/coreaudio_input_block_size.c ARCHS x86_64 i386 LIBRARIES CoreAudio)
 darling_listed_test(coreaudio_no_server_default_device tests/src/coreaudio_no_server_default_device.c ARCHS x86_64 i386 LIBRARIES CoreAudio AudioToolbox Carbon)
 darling_listed_test(coreaudio_no_server_loop_lifetime tests/src/coreaudio_no_server_loop_lifetime.c ARCHS x86_64 i386 LIBRARIES CoreAudio)
 darling_listed_test(coreaudio_process_tap tests/src/coreaudio_process_tap.m ARC ARCHS x86_64 i386 LIBRARIES CoreAudio)
