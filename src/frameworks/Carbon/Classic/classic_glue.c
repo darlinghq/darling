@@ -377,6 +377,9 @@ void classic_alias_before(void)
 	   table (the window list observer names windows by their storage) */
 	struct { void *window; int16_t was[4], now[4]; } moved[FIRST_ALIASES];
 	unsigned i, nmoved = 0;
+	/* and the windows whose windowDefProc it wrote: the definition that is stored is called, which makes traps of its own */
+	struct { void *window; uint32_t field; bool own; } defined[FIRST_ALIASES];
+	unsigned ndefined = 0;
 
 	pthread_mutex_lock(&alias_lock);
 	for (i = 0; alias_ops && i < classic_alias_count; i++) {
@@ -390,13 +393,20 @@ void classic_alias_before(void)
 			alias_ops->set_window_kind(a->window, (int16_t)kind);
 		if (ref_con != a->ref_con)
 			alias_ops->set_ref_con(a->window, (int32_t)ref_con);
-		/* windowDefProc: Darling's window has no definition function of its own behind the field, so the application's handle
-		   is only stored, for the application to read back */
+		/* windowDefProc: the application's handle is read back from Darling's record, and the function it holds is the window's */
 		if (def_proc != a->def_proc) {
-			classic_put32((uint8_t *)a->window + RECORD_DEF_PROC, def_proc);
-			/* a definition of the application's own is not a document window of the system (MacWindows.c, classicOwnDefinition) */
-			if (alias_ops->set_own_definition)
-				alias_ops->set_own_definition(a->window, def_proc != a->made_def_proc);
+			if (alias_ops->set_own_definition && ndefined == FIRST_ALIASES) {
+				/* (the rest at the next trap) */
+				def_proc = a->def_proc;
+			} else {
+				classic_put32((uint8_t *)a->window + RECORD_DEF_PROC, def_proc);
+				if (alias_ops->set_own_definition) {
+					defined[ndefined].window = a->window;
+					defined[ndefined].field = def_proc;
+					defined[ndefined].own = def_proc != a->made_def_proc;
+					ndefined++;
+				}
+			}
 		}
 		a->kind = kind;
 		a->def_proc = def_proc;
@@ -428,6 +438,8 @@ void classic_alias_before(void)
 		}
 	}
 	pthread_mutex_unlock(&alias_lock);
+	for (i = 0; i < ndefined; i++)
+		alias_ops->set_own_definition(defined[i].window, defined[i].own, defined[i].field);
 	for (i = 0; i < nmoved; i++)
 		alias_ops->port_rect_changed(moved[i].window, moved[i].was, moved[i].now);
 }
