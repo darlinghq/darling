@@ -550,9 +550,13 @@ static void drawSelection(TEHandle h)
 	{
 		if (t->active)
 			invertRange(h, t->selStart, t->selEnd);
-		else
+		else if (privateOf(h)->featureBits & (1u << teFOutlineHilite))
 		{
-			// An inactive selection is outlined
+			// An inactive selection is outlined only for a program that asks for it (Inside Macintosh: Text, chapter 2, TEFeatureFlag)
+			// QUIRK: teFOutlineHilite is off in a new record, which the documentation does not say. Evidence: black-box observation on
+			// Mac OS X 10.14.4, i386 (tier 2). With the feature set the outline appears there only when the text is drawn again, and
+			// here with TEDeactivate already.
+			// Test: test_inactive_selection in tests/src/classic_text_edit.c
 			Rect r = t->selRect;
 
 			FrameRect(&r);
@@ -685,7 +689,7 @@ static void redraw(TEHandle h, const Rect* area, bool erase)
 	InvokeTEDoTextUPP(*h, 0, lengthOf(h), teDraw, &port, &position, g_doTextHook);
 }
 
-// Only the selection: it is inverted (or its outline drawn) over the text that is drawn already
+// Only the selection: it is inverted (or its outline drawn, see drawSelection) over the text that is drawn already
 static void redrawSelection(TEHandle h)
 {
 	TEPtr t = *h;
@@ -1098,7 +1102,7 @@ void TEDeactivate(TEHandle hTE)
 	(*hTE)->active = 0;
 	(*hTE)->caretState = 0;
 	if ((*hTE)->selStart != (*hTE)->selEnd)
-		redrawSelection(hTE);		// its outline is drawn
+		redrawSelection(hTE);		// its outline is drawn if the program wants one
 }
 
 void TEIdle(TEHandle hTE)
