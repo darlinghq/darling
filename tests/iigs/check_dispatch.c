@@ -409,6 +409,14 @@ static void runs(void)
 	CHECK(cpu->s == before.s && cpu->pc == before.pc && cpu->p == before.p && cpu->x == before.x && cpu->cycles > before.cycles);
 	CHECK(s->dispatch.result.number == report.number && s->dispatch.result.stop == IIGS_DISPATCH_NONE && !s->dispatch.runs);
 
+	/* A call of a tool set, with a result and with an error */
+	uint32_t value;
+	uint16_t error;
+	CHECK(iigs_tool_run(&nested, 0x1c02, NULL, 0, 4, &value, &error) && value == largest && !error);
+	const struct iigs_tool_argument request[] = {{4, 0x100}, {2, 0x7fff}, {2, 0}, {4, 0}};
+	CHECK(iigs_tool_run(&nested, 0x0902, request, 4, 4, &value, &error) && error == 0x0207);
+	CHECK(cpu->s == before.s && cpu->pc == before.pc && cpu->x == before.x && s->dispatch.result.stop == IIGS_DISPATCH_NONE);
+
 	/* What cannot be run stops the program. */
 	CHECK(!iigs_guest_run(&nested, 0xe10000, NULL, 0) && s->dispatch.result.stop == IIGS_DISPATCH_BAD_FRAME);
 	CHECK(!iigs_guest_run(&nested, CALLBACK, parameter, 4)); /* It has stopped already. */
