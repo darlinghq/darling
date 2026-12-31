@@ -434,7 +434,9 @@ uint16_t os_named_file(struct os_call *call)
 			error = set_info(call, &location, &metadata);
 	}
 	close(location.parent);
-	if (!error && op != 6)
+	if (!error && op != 6) {
 		os_stamp_parents(call->os, path);
+		call->changed_volume = (uint16_t)location.volume;
+	}
 	return error;
 }

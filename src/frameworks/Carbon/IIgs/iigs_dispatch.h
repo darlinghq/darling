@@ -29,6 +29,8 @@ enum iigs_dispatch_stop {
 	IIGS_DISPATCH_NONE,
 	IIGS_DISPATCH_MISSING,        /* a call that is not served */
 	IIGS_DISPATCH_BAD_FRAME,      /* a jump to no known vector, or a stack that cannot be right */
+	IIGS_DISPATCH_QUIT,           /* the program has ended; see iigs_os_quit_result */
+	IIGS_DISPATCH_SHUTDOWN,       /* a program has shut the system down */
 	IIGS_DISPATCH_SYSTEM_FAILURE, /* the original stops with its failure screen; error has the number */
 };
 

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Lubos Dolezel
 //
-// The operating system calls that work with open files and devices
+// The operating system calls that work with open files and devices, and those that end a program
 
 #include "os_test.h"
 
@@ -722,6 +722,160 @@ static void sessions(struct context *ctx)
 	}
 }
 
+static const struct iigs_os_quit *end_program(struct context *ctx, const char *path, unsigned flags)
+{
+	uint32_t pb = block(ctx, 2);
+	if (path)
+		input(ctx, INPUT, path);
+	put(ctx, pb, 4, path ? INPUT : 0);
+	put(ctx, pb + 4, 2, flags);
+	ctx->may_stop = true;
+	CHECK(run(ctx, class_of(ctx) | 0x29) == 0 && ctx->dispatch.result.stop == IIGS_DISPATCH_QUIT);
+	ctx->may_stop = false;
+	return iigs_os_quit_result(ctx->dispatch.os);
+}
+
+static void start_next(struct context *ctx, const struct iigs_os_quit *next, const char *path, bool first)
+{
+	CHECK(next->error == 0 && next->path && !strcmp(next->path, path) && next->first == first);
+	CHECK(iigs_os_set_program(ctx->dispatch.os, next->path) == 0);
+}
+
+static void quit(struct context *ctx)
+{
+	host_file(ctx, "File", "file");
+	(void)ref_block(ctx, 1, 5);
+	CHECK(run(ctx, 0x201a) == 0 && iigs_os_set_prefix(ctx->dispatch.os, 11, ":Work") == 0);
+	uint32_t number = opened(ctx, "11:File", 3, 0);
+	/* A shell starts a second one, and that a program. Files are closed, the level is 0, and the standard prefixes stay if asked. */
+	const struct iigs_os_quit *next = end_program(ctx, "*/Apps/Second", 0xa000);
+	CHECK(next->flags == 0xa000);
+	start_next(ctx, next, ":Work:Apps:Second", false);
+	CHECK(close_number(ctx, number) == 0x43);
+	uint32_t pb = block(ctx, 1);
+	CHECK(run(ctx, 0x201b) == 0 && get(ctx, pb, 2) == 0);
+	CHECK(open_path(ctx, "11:File", 1, 0, &number) == 0);
+	start_next(ctx, end_program(ctx, ":Work:Apps:Third", 0x8000), ":Work:Apps:Third", false);
+	pb = ref_block(ctx, 2, 11);
+	put(ctx, pb + 2, 4, OUTPUT);
+	CHECK(run(ctx, 0x200a) == 0);
+	expect_string(ctx, OUTPUT, ".CONSOLE");
+	/* Each comes back when the next is done, then the first program of all. */
+	start_next(ctx, end_program(ctx, NULL, 0), ":Work:Apps:Second", false);
+	start_next(ctx, end_program(ctx, ":Work:Last", 0), ":Work:Last", false);
+	ctx->standard = false;
+	start_next(ctx, end_program(ctx, "", 0), ":Work:Apps:Test", false);
+	start_next(ctx, end_program(ctx, "/Work/Last", 0), ":Work:Last", false);
+	start_next(ctx, end_program(ctx, NULL, 0), ":Work:Apps:Test", true);
+	ctx->standard = true;
+	/* A program can also wait for itself. */
+	start_next(ctx, end_program(ctx, ":Work:Last", 0), ":Work:Last", false);
+	start_next(ctx, end_program(ctx, NULL, 0x8000), ":Work:Last", false);
+	/* A pathname that is none: the program has ended all the same. */
+	next = end_program(ctx, ":Work::Bad", 0);
+	CHECK(next->error == 0x40 && !next->path && !next->first);
+	/* More programs that wait than there are user IDs */
+	for (unsigned i = 0; i < 300; ++i)
+		start_next(ctx, end_program(ctx, ":Work:Deep", 0x8000), ":Work:Deep", false);
+	for (unsigned i = 0; i < 299; ++i)
+		start_next(ctx, end_program(ctx, NULL, 0), ":Work:Deep", false);
+	start_next(ctx, end_program(ctx, NULL, 0), ":Work:Last", false);
+	start_next(ctx, end_program(ctx, NULL, 0), ":Work:Apps:Test", true);
+	pb = block(ctx, 1);
+	put(ctx, pb, 4, IIGS_RAM_SIZE - 1);
+	CHECK(run(ctx, 0x2029) == 0x53);
+}
+
+/* A routine that keeps the registers and tries a call of its own: at address, with its results from there on. */
+static void add_routine(struct context *ctx, uint32_t address, uint32_t results, uint32_t events)
+{
+	uint8_t code[] = {
+		0, 0, 0, 0, 0, 0, 0x5a, 0xa5, 0, 0, 0, 0, 0, 0, 0, 0,
+		0x8f, 0, 0, 0, 0x8a, 0x8f, 0, 0, 0, /* STA results; TXA; STA results + 2 */
+		0x22, 0xa8, 0, 0xe1, 0x0d, 0x20, 0, 0, 0, 0, /* Null */
+		0x8f, 0, 0, 0, 0x6b, /* STA results + 4; RTL */
+	};
+	iigs_write(code + 8, 4, events);
+	iigs_write(code + 17, 3, results);
+	iigs_write(code + 22, 3, results + 2);
+	iigs_write(code + 31, 4, results + 0x80);
+	iigs_write(code + 36, 3, results + 4);
+	CHECK(iigs_guest_write(ctx->memory, address, code, sizeof(code)));
+	put(ctx, results, 4, 0);
+	put(ctx, results + 4, 2, 0);
+	uint32_t pb = block(ctx, 1);
+	put(ctx, pb, 4, 0x55000000 | address);
+	CHECK(run(ctx, 0x2034) == 0 && run(ctx, 0x2034) == 0);
+}
+
+static void notifications(struct context *ctx)
+{
+	const uint32_t first = 0x060000, second = 0x061000, results = 0x062000, others = 0x063000;
+	add_routine(ctx, first, results, 0x40);
+	add_routine(ctx, second, others, 0x60);
+	CHECK(ctx->dispatch.os->notify.count == 2);
+	/* A call that writes nothing */
+	host_file(ctx, "File", "file");
+	uint32_t number = opened(ctx, ":Work:File", 3, 0);
+	CHECK(get(ctx, results, 4) == 0);
+	/* Both routines hear of a volume that has changed, and the call still returns its own error and results. */
+	CHECK(write_bytes(ctx, number, "x") == 0);
+	for (unsigned i = 0; i < 2; ++i) {
+		uint32_t at = i ? others : results;
+		CHECK(get(ctx, at, 2) == 0x2013 && get(ctx, at + 2, 2) == 1 && get(ctx, at + 4, 2) == 7);
+		CHECK(get(ctx, (i ? second : first) + 12, 4) == 0x40);
+		put(ctx, at, 4, 0);
+	}
+	CHECK(!ctx->dispatch.os->notify.running && ctx->dispatch.guest_depth == 0);
+
+	/* From a program in emulation mode too: it goes on in that mode, with its stack. */
+	uint8_t code[] = {0x22, 0xa8, 0, 0xe1, 1, 0x20, 0, 0, 0, 0, 0xdb};
+	uint32_t pb = block(ctx, 1);
+	input(ctx, INPUT, ":Work:New");
+	put(ctx, pb, 4, INPUT);
+	iigs_write(code + 6, 4, BLOCK);
+	CHECK(iigs_guest_write(ctx->memory, 0x0800, code, sizeof(code)));
+	ctx->cpu = (struct iigs_cpu){.pc = 0x0800, .s = 0x01f0, .e = true, .p = IIGS_P_I | IIGS_P_M | IIGS_P_X, .x = 0x12, .memory = ctx->memory};
+	iigs_dispatch_install(&ctx->dispatch, &ctx->cpu);
+	CHECK(iigs_cpu_run(&ctx->cpu, 1000) == IIGS_STOP_STP && ctx->cpu.a == 0 && ctx->cpu.e && ctx->cpu.s == 0x01f0 && ctx->cpu.x == 0x12);
+	CHECK(exists(ctx, "New") && get(ctx, results, 2) == 0x2001 && get(ctx, others, 2) == 0x2001);
+
+	/* One that is removed, and one whose memory has other contents now */
+	pb = block(ctx, 1);
+	put(ctx, pb, 4, first);
+	CHECK(run(ctx, 0x2035) == 0 && run(ctx, 0x2035) == 0 && ctx->dispatch.os->notify.count == 1);
+	put(ctx, results, 4, 0);
+	put(ctx, others, 4, 0);
+	put(ctx, second + 6, 2, 0);
+	CHECK(write_bytes(ctx, number, "y") == 0 && get(ctx, results, 4) == 0 && get(ctx, others, 4) == 0);
+	pb = block(ctx, 1);
+	put(ctx, pb, 4, second);
+	CHECK(run(ctx, 0x2034) == 0x53);
+	put(ctx, second + 6, 2, 0xa55a);
+
+	/* The end of the system: files are closed, the routines hear of it, and then the machine stops. */
+	(void)ref_block(ctx, 1, 3);
+	ctx->may_stop = true;
+	CHECK(run(ctx, 0x2003) == 0 && ctx->dispatch.result.stop == IIGS_DISPATCH_SHUTDOWN);
+	CHECK(iigs_os_shutdown_flags(ctx->dispatch.os) == 3 && get(ctx, second + 12, 4) == 0x20 && get(ctx, others + 4, 2) == 7);
+	CHECK(close_number(ctx, number) == 0x43);
+
+	/* A routine that leaves the stack in disorder stops the machine; the next program can make calls. */
+	put(ctx, second + 16, 1, 0x48);
+	put(ctx, second + 17, 1, 0x6b);
+	number = opened(ctx, ":Work:File", 3, 0);
+	CHECK(iigs_guest_write(ctx->memory, second + 16, "\xf4\x00\x00\x5c\xfc\x01\xe1", 7));
+	iigs_write(code + 4, 2, 0x2002);
+	pb = block(ctx, 1);
+	input(ctx, INPUT, ":Work:New");
+	put(ctx, pb, 4, INPUT);
+	CHECK(iigs_guest_write(ctx->memory, CODE, code, sizeof(code)));
+	ctx->cpu = (struct iigs_cpu){.pc = (uint16_t)CODE, .pbr = CODE >> 16, .s = STACK, .memory = ctx->memory};
+	CHECK((iigs_dispatch_install(&ctx->dispatch, &ctx->cpu), iigs_cpu_run(&ctx->cpu, 1000)) == IIGS_STOP_TRAP);
+	CHECK(ctx->dispatch.result.stop == IIGS_DISPATCH_BAD_FRAME);
+	CHECK(close_number(ctx, number) == 0);
+}
+
 static void replaced(struct context *ctx, const char *directory)
 {
 	struct outside outside;
@@ -752,7 +906,7 @@ int main(int argc, char **argv)
 	static const struct { const char *name; void (*check)(struct context *ctx); } checks[] = {
 		{"transfer", transfer}, {"positions", positions}, {"access", access_rules}, {"information", information}, {"levels", levels},
 		{"references", references}, {"resources", resources}, {"backup", backup}, {"directory", directory}, {"filesystem", file_system},
-		{"devices", devices}, {"sessions", sessions},
+		{"devices", devices}, {"sessions", sessions}, {"quit", quit}, {"notifications", notifications},
 	};
 	struct context *ctx = start(argv[2]);
 	bool found = strcmp(argv[1], "replaced") == 0;

@@ -102,6 +102,8 @@ static bool bad_guest(struct iigs_dispatch *dispatch)
 {
 	dispatch->guest_depth = 0;
 	dispatch->oom.active = false;
+	if (dispatch->os)
+		iigs_os_abandon(dispatch->os);
 	return stop(dispatch, IIGS_DISPATCH_BAD_FRAME);
 }
 
@@ -217,17 +219,20 @@ bool iigs_guest_enter(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu, cons
 		return false;
 	unsigned size = 3 + request->argument_size + request->result_size;
 	/* Do not let the frame wrap in page one over the stack that is there. */
-	if (cpu->e && size > (cpu->s & 0xffu))
+	bool emulation = cpu->e && !request->native;
+	if (emulation && size > (cpu->s & 0xffu))
 		return false;
 	iigs_write(frame, 3, GUEST_RETURN - 1);
 	memcpy(frame + 3, request->arguments, request->argument_size);
 	struct iigs_cpu entry = *cpu;
-	entry.s = stack_address(cpu, 0u - size);
+	entry.e = emulation;
+	uint16_t expected = stack_address(&entry, 0u - request->result_size);
+	entry.s = stack_address(&entry, 0u - size);
 	if (!stack_write(&entry, 1, frame, size))
 		return false;
 	dispatch->guest[dispatch->guest_depth++] = (struct iigs_guest_frame){
 		.cpu = *cpu, .report = dispatch->result, .resume = request->resume,
-		.stack = stack_address(cpu, 0u - request->result_size), .result_size = request->result_size, .emulation = cpu->e,
+		.stack = expected, .result_size = request->result_size, .emulation = emulation,
 	};
 	entry.pc = (uint16_t)request->target;
 	entry.pbr = (uint8_t)(request->target >> 16);

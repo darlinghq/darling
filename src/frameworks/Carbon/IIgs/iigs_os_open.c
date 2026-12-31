@@ -377,10 +377,11 @@ static uint16_t own_fork(struct os_file *file)
 	return 0;
 }
 
-static void changed(struct os_file *file)
+static void changed(struct os_call *call, struct os_file *file)
 {
 	file->dirty = true;
 	file->changed = time(NULL);
+	call->changed_volume = file->volume;
 }
 
 static uint16_t write_file(struct os_call *call, struct os_file *file)
@@ -411,7 +412,7 @@ static uint16_t write_file(struct os_call *call, struct os_file *file)
 	if (done) {
 		if (file->resource && file->mark > file->size)
 			file->size = file->mark;
-		changed(file);
+		changed(call, file);
 	}
 	return error;
 }
@@ -458,7 +459,7 @@ static uint16_t position(struct os_call *call, struct os_file *file)
 		return error;
 	if (file->resource)
 		file->size = (uint32_t)value;
-	changed(file);
+	changed(call, file);
 	return 0;
 }
 

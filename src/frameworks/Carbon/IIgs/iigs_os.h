@@ -18,7 +18,18 @@ uint16_t iigs_os_register_volume(struct iigs_os *os, const char *name, const cha
 /* 0 to 31, or the one that GS/OS writes @ */
 #define IIGS_OS_USER_PREFIX 32u
 uint16_t iigs_os_set_prefix(struct iigs_os *os, unsigned number, const char *path);
-/* The program that is about to start; the prefixes become those that it finds then. */
+/* The program that is about to start; the prefixes become those that it finds then. The first one is what GS/OS calls the start program. */
 uint16_t iigs_os_set_program(struct iigs_os *os, const char *path);
+
+/* After IIGS_DISPATCH_QUIT: what is to run next. It is good until the next program ends. */
+struct iigs_os_quit {
+	const char *path; /* NULL if there is none */
+	uint16_t flags;   /* as the program gave them */
+	uint16_t error;   /* what is wrong with the pathname that the program gave, or 0 */
+	bool first;       /* The program names none and none waits for its end: path is the start program. */
+};
+const struct iigs_os_quit *iigs_os_quit_result(const struct iigs_os *os);
+/* After IIGS_DISPATCH_SHUTDOWN: bit 0, restart; bit 1, erase the RAM disks */
+uint16_t iigs_os_shutdown_flags(const struct iigs_os *os);
 
 #endif

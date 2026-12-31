@@ -20,12 +20,13 @@
 #define OS_BLOCK 512u
 #define OS_MAX_FILE 0xffffffu
 #define OS_FILES 255u
+#define OS_NOTIFY 64u
 #define OS_PRODOS 1u /* the number of the file system */
 #define OS_FIELDS 17u /* the most fields of a call */
 
 /* GS/OS Reference, appendix E, table E-1 */
 enum os_error {
-	OS_COUNT = 0x04, OS_NO_DEVICE = 0x10, OS_DEVICE = 0x11, OS_REQUEST = 0x20, OS_CODE = 0x21, OS_BAD_CALL = 0x22,
+	OS_COUNT = 0x04, OS_ACTIVE = 0x07, OS_NO_DEVICE = 0x10, OS_DEVICE = 0x11, OS_REQUEST = 0x20, OS_CODE = 0x21, OS_BAD_CALL = 0x22,
 	OS_IRQ_FULL = 0x25, OS_IO = 0x27, OS_DISCONNECTED = 0x28, OS_PROTECTED = 0x2b, OS_SYNTAX = 0x40, OS_REF = 0x43, OS_PATH_MISSING = 0x44, OS_VOLUME = 0x45, OS_FILE = 0x46, OS_EXISTS = 0x47, OS_FULL = 0x48,
 	OS_FORMAT = 0x4a, OS_STORAGE = 0x4b, OS_EOF = 0x4c, OS_RANGE = 0x4d, OS_ACCESS = 0x4e, OS_BUFFER = 0x4f, OS_BUSY = 0x50,
 	OS_PARAM = 0x53, OS_MEMORY = 0x54, OS_DUP_VOLUME = 0x57, OS_LEVEL = 0x59, OS_PATH_PAIR = 0x5b, OS_UNSUPPORTED = 0x5d,
@@ -68,13 +69,25 @@ struct os_file {
 	bool terminators[256];
 };
 
+/* The routines of the guest that AddNotifyProc has registered, and the event that they are told of */
+struct os_notify {
+	uint32_t queue[OS_NOTIFY], event;
+	unsigned count, next;
+	uint16_t device, error;
+	enum iigs_dispatch_stop stop;
+	bool running;
+};
+
 struct iigs_os {
 	struct os_volume volumes[OS_VOLUMES];
 	struct os_file files[OS_FILES];
+	struct os_notify notify;
+	struct iigs_os_quit quit;
 	char *prefix[IIGS_OS_USER_PREFIX + 1];
-	char *program;
+	char *program, *first_program, *quit_path, **quit_stack;
+	size_t quit_depth;
 	unsigned volume_count, stamp;
-	uint16_t preferences, last_device;
+	uint16_t preferences, shutdown_flags, last_device;
 	uint16_t standard[3]; /* the reference numbers of the last files opened as prefix 10, 11 and 12 */
 	uint8_t level;
 	bool internal_level, session, uppercase;
@@ -113,6 +126,8 @@ struct os_call {
 	unsigned count, offsets[OS_FIELDS + 1], sizes[OS_FIELDS + 1];
 	uint8_t block[96];
 	uint32_t written; /* the fields that go back to the guest */
+	uint16_t changed_volume; /* the volume that the call has written to, or 0 */
+	enum iigs_dispatch_stop stop;
 };
 
 /* iigs_os.c: the fields of the parameter block. A field that the block does not have reads as 0 and is not written. */
@@ -175,5 +190,11 @@ void os_close_all(struct iigs_os *os);
 
 /* iigs_os_device.c */
 uint16_t os_device(struct os_call *call);
+
+/* iigs_os_control.c */
+uint16_t os_notify(struct os_call *call);
+uint16_t os_end(struct os_call *call);
+/* The call is done, except that routines of the guest may have to hear of it. */
+uint16_t os_finish(struct os_call *call, uint16_t error);
 
 #endif

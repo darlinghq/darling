@@ -71,12 +71,14 @@ os	0024	FORMAT	0	4,4,2	GS/OS Ref., app. 380p. 380
 os	0025	ERASE_DISK	0	4,4,2	GS/OS Ref., app. 376p. 376
 os	0027	GET_NAME	0	4	GS/OS Ref., app. 393p. 393
 os	0028	GET_BOOT_VOL	0	4	GS/OS Ref., app. 382p. 382
+os	0029	QUIT	0	4,2	GS/OS Ref., app. 399p. 399
 os	002A	GET_VERSION	0	2	GS/OS Ref., app. 395p. 395
 os	002C	D_INFO	0	2,4	GS/OS Ref., app. 375p. 375
 os	0031	ALLOC_INTERRUPT	0	2,4	GS/OS Ref., app. 364p. 364
 os	0032	DEALLOC_INTERRUPT	0	2	GS/OS Ref., app. 373p. 373
 os	2001	Create	0	4,2,2,4,2,4,4	GS/OS Ref., ch. 7, p. 102
 os	2002	Destroy	0	4	GS/OS Ref., ch. 7, p. 117
+os	2003	OSShutdown	0	2	GS/OS Ref., ch. 7, p. 177
 os	2004	ChangePath	0	4,4	GS/OS Ref., ch. 7, p. 98
 os	2005	SetFileInfo	0	4,2,2,4,2,8,8,4,4,4,4,4	GS/OS Ref., ch. 7, p. 185
 os	2006	GetFileInfo	0	4,2,2,4,2,8,8,4,4,4,4,4	GS/OS Ref., ch. 7, p. 154
@@ -110,6 +112,7 @@ os	2025	EraseDisk	0	4,4,2,2	GS/OS Ref., ch. 7, p. 138
 os	2026	ResetCache	0	-	GS/OS Ref., ch. 7, p. 182
 os	2027	GetName	0	4	GS/OS Ref., ch. 7, p. 162
 os	2028	GetBootVol	0	4	GS/OS Ref., ch. 7, p. 146
+os	2029	Quit	0	4,2	GS/OS Ref., ch. 7, p. 178
 os	202A	GetVersion	0	2	GS/OS Ref., ch. 7, p. 169
 os	202B	GetFSTInfo	0	2,2,4,2,2,2,4,4	GS/OS Ref., ch. 7, p. 158
 os	202C	DInfo	0	2,4,2,4,2,2,2,2,2,2,4	GS/OS Ref., ch. 7, p. 119
@@ -120,6 +123,8 @@ os	2030	DWrite	0	2,4,4,4,2,4	GS/OS Ref., ch. 7, p. 135
 os	2031	BindInt	0	2,2,4	GS/OS Ref., ch. 7, p. 97
 os	2032	UnbindInt	0	2	GS/OS Ref., ch. 7, p. 194
 os	2033	FSTSpecific	0	2,2,2	GS/OS Ref., ch. 7, p. 145; ch. 12, p. 294
+os	2034	AddNotifyProc	0	4	GS/OS Ref., ch. 7, p. 95
+os	2035	DelNotifyProc	0	4	GS/OS Ref., ch. 7, p. 116
 os	2036	DRename	0	2,4	GS/OS Ref., ch. 7, p. 125
 os	2037	GetStdRefNum	0	2,2	GS/OS Ref., ch. 7, p. 167
 os	2038	GetRefNum	0	4,2,2,2,2,2	GS/OS Ref., ch. 7, p. 165

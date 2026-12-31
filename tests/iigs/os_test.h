@@ -27,6 +27,7 @@ struct context {
 	char root[4096];
 	int dir;
 	bool standard;
+	bool may_stop; /* the calls that end a program are among those that run gets */
 };
 
 static inline struct context *start(const char *directory)
@@ -143,6 +144,11 @@ static inline uint16_t invoke(struct context *ctx, unsigned selector, uint32_t p
 	iigs_dispatch_install(&ctx->dispatch, &ctx->cpu);
 	enum iigs_stop stop = iigs_cpu_run(&ctx->cpu, 2000);
 	CHECK(ctx->dispatch.result.number == selector && ctx->dispatch.result.call);
+	if (ctx->may_stop && stop == IIGS_STOP_TRAP) {
+		CHECK((selector & 0x1fff) == 0x29 || selector == 0x2003);
+		CHECK(ctx->dispatch.result.stop == (selector == 0x2003 ? IIGS_DISPATCH_SHUTDOWN : IIGS_DISPATCH_QUIT));
+		return ctx->dispatch.result.error;
+	}
 	CHECK(stop == IIGS_STOP_STP && ctx->dispatch.result.stop == IIGS_DISPATCH_NONE);
 	CHECK(ctx->cpu.s == STACK && ctx->cpu.x == 0x5050 && ctx->cpu.y == 0x6080);
 	CHECK(ctx->cpu.pc == (uint16_t)(CODE + (stack ? sizeof(stacked) : sizeof(direct))));
