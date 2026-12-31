@@ -41,12 +41,12 @@ static double smoothstep(double t)
     return t * t * (3 - 2 * t);
 }
 
-static double toLinear(double v)
+double CIToLinear(double v)
 {
     return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4);
 }
 
-static double fromLinear(double v)
+double CIFromLinear(double v)
 {
     return v <= 0.0031308 ? v * 12.92 : 1.055 * pow(v, 1 / 2.4) - 0.055;
 }
@@ -55,15 +55,15 @@ static CIPixel pixelFromSRGB(double r, double g, double b, double a)
 {
     CIPixel p;
     a = clamp01(a);
-    p.r = toLinear(clamp01(r)) * a;
-    p.g = toLinear(clamp01(g)) * a;
-    p.b = toLinear(clamp01(b)) * a;
+    p.r = CIToLinear(clamp01(r)) * a;
+    p.g = CIToLinear(clamp01(g)) * a;
+    p.b = CIToLinear(clamp01(b)) * a;
     p.a = a;
     return p;
 }
 
 /* Device and sRGB components are taken as they are; other colours are matched to sRGB first. */
-static CIPixel pixelFromColor(CIColor *color)
+CIPixel CIPixelFromColor(CIColor *color)
 {
     size_t count = [color numberOfComponents];
     const CGFloat *components = [color components];
@@ -613,7 +613,7 @@ static void convolve(const CIPixel *in, CIPixel *out, long length, long step, co
 
 + (CIImageNode *) nodeWithColor: (CIColor *) color {
     CIColorNode *node = [[[CIColorNode alloc] init] autorelease];
-    node->_pixel = pixelFromColor(color);
+    node->_pixel = CIPixelFromColor(color);
     return node;
 }
 
@@ -649,7 +649,7 @@ static void convolve(const CIPixel *in, CIPixel *out, long length, long step, co
     node->_width = width;
     node->_height = height;
     for (int i = 0; i < 256; i++) {
-        node->_linear[i] = toLinear(i / 255.0);
+        node->_linear[i] = CIToLinear(i / 255.0);
     }
     node->_extent = CGRectMake(0, 0, width, height);
     return node;
@@ -661,8 +661,8 @@ static CIGradientNode *gradientNode(int kind, CGPoint point, CIColor *color0, CI
     node->_kind = kind;
     node->_x0 = point.x;
     node->_y0 = point.y;
-    node->_color0 = pixelFromColor(color0);
-    node->_color1 = pixelFromColor(color1);
+    node->_color0 = CIPixelFromColor(color0);
+    node->_color1 = CIPixelFromColor(color1);
     return node;
 }
 
@@ -726,8 +726,8 @@ static CGRect circleExtent(CGPoint center, double radius)
     node->_centerY = center.y;
     node->_width = width;
     node->_sharpness = sharpness;
-    node->_color0 = pixelFromColor(color0);
-    node->_color1 = pixelFromColor(color1);
+    node->_color0 = CIPixelFromColor(color0);
+    node->_color1 = CIPixelFromColor(color1);
     return node;
 }
 
@@ -815,7 +815,7 @@ static void makeCurve(void)
         union { float value; uint32_t bits; } low = {0}, high = {1}, middle;
         while (high.bits - low.bits > 1) {
             middle.bits = low.bits + (high.bits - low.bits) / 2;
-            if (byte(fromLinear(middle.value)) >= k) {
+            if (byte(CIFromLinear(middle.value)) >= k) {
                 high = middle;
             } else {
                 low = middle;
@@ -888,11 +888,15 @@ BOOL CIImageNodeRender(CIImageNode *node, CGRect area, void *data, size_t rowByt
                 }
                 continue;
             }
-            double c[4] = {p.r, p.g, p.b, clamp01(p.a)};
+            double alpha = p.a > 0 ? p.a : 0;
+            double c[4] = {p.r, p.g, p.b, clamp01(alpha)};
             if (!linear) {
                 for (int i = 0; i < 3; i++) {
                     // The curve applies to the colour, not to the colour times alpha.
-                    c[i] = c[3] > 0 ? fromLinear(clamp01(c[i] / c[3])) * c[3] : 0;
+                    // QUIRK: an alpha above 1 (from a colour matrix bias or an addition) is not limited before this, only
+                    // the bytes that come out of it. Not documented. Evidence: black-box observation on macOS 26.7.3
+                    // (tier 2). Test: coreimage_color_filters (CIColorMatrix with a bias of the alpha).
+                    c[i] = alpha > 0 ? clamp01(CIFromLinear(clamp01(c[i] / alpha)) * alpha) : 0;
                 }
             }
             if (layout < 0) {
