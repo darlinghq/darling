@@ -994,7 +994,8 @@ static uint16_t screen(struct iigs_invocation *call)
 static void set_buffer(struct iigs_qd *qd, uint16_t width, uint16_t height, uint16_t extent, bool forced)
 {
 	/* GUESS: the words are those of the image in 640 mode and one extent; the manual does not say how the call works them out. */
-	uint32_t pixels = (width ? width : IIGS_SCREEN_ROW) * 4u + extent;
+	width = width ? width : IIGS_SCREEN_ROW;
+	uint32_t pixels = width * 4u + extent;
 	const uint16_t dims[4] = {width, height, (uint16_t)((pixels + 15) / 16), forced ? extent : 0};
 	memcpy(qd->buffer_dims, dims, sizeof(dims));
 }

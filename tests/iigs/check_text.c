@@ -156,28 +156,47 @@ static void styles(void)
 	TOOL(0xa204, 0);
 	iigs_guest_write(m.memory, NAME, "\x04Hill", 5);
 	for (unsigned face = 0; face < 32; face = face ? face * 2 : 1) {
-		uint32_t ink = 0, below = 0;
+		uint32_t ink = 0;
 		memset(m.memory->ram + IMAGE, 0, ROWS * ROW_BYTES);
 		TOOL(0x9a04, face);
 		TOOL(0x3a04, (uint32_t)(origin_h + 6), (uint32_t)(origin_v + 20));
 		TOOL(0xa504, NAME);
 		for (int y = 0; y < ROWS; ++y)
-			for (int x = 0; x < width; ++x) {
+			for (int x = 0; x < width; ++x)
 				ink += pixel(IMAGE, x, y) != 0;
-				below += y >= 20 && pixel(IMAGE, x, y) != 0;
-			}
-		CHECK(ink > 0 && (face || !below));
+		CHECK(ink > 0);
 		plain = face ? plain : ink;
 		if (face == 1)
 			CHECK(ink > plain);
-		if (face == 4)
-			CHECK(below > 0);
+		/* A font whose descent is less than 2 is not underlined (Toolbox Reference 1, SetMItemStyle). */
 		if (face)
-			CHECK(memcmp(m.memory->ram + IMAGE, m.memory->ram + SOURCE, ROWS * ROW_BYTES));
+			CHECK(!memcmp(m.memory->ram + IMAGE, m.memory->ram + SOURCE, ROWS * ROW_BYTES) == (face == 4));
 		else
 			memcpy(m.memory->ram + SOURCE, m.memory->ram + IMAGE, ROWS * ROW_BYTES);
 	}
 	TOOL(0x9a04, 0);
+}
+
+/* Every character of ASCII has an image of its own in the system font. */
+static void characters(void)
+{
+	static uint8_t images[0x7f - 0x21][ROWS * ROW_BYTES];
+	TOOL(0x2604, rectangle_at(origin_v, origin_h, origin_v + ROWS, origin_h + width));
+	for (uint32_t character = 0x20, last = 0; character < 0x7f; ++character) {
+		memset(m.memory->ram + IMAGE, 0, ROWS * ROW_BYTES);
+		TOOL(0x3a04, (uint32_t)(origin_h + 6), (uint32_t)(origin_v + 20));
+		TOOL(0xa404, character);
+		if (character == 0x20)
+			continue;
+		memcpy(images[last], m.memory->ram + IMAGE, sizeof(images[0]));
+		bool empty = true;
+		for (unsigned i = 0; empty && i < sizeof(images[0]); ++i)
+			empty = !images[last][i];
+		CHECK(!empty);
+		for (uint32_t i = 0; i < last; ++i)
+			CHECK(memcmp(images[i], images[last], sizeof(images[0])));
+		++last;
+	}
 }
 
 static void buffers(void)
@@ -250,6 +269,23 @@ static void fonts(void)
 	CHECK(TOOL(0x9b04) == 0 && TOOL(0xd304) == 12);
 	TOOL(0x9604, TARGET);
 	CHECK(get_word(TARGET) == guest_word(address + 12 + 18) && get_word(TARGET) > 7);
+	/* spaces, with a line below them */
+	iigs_guest_write(m.memory, NAME, "\x04    ", 5);
+	TOOL(0x9c04, 0);
+	TOOL(0xa004, 0xffff);
+	TOOL(0xa204, 0);
+	for (unsigned face = 0; face < 8; face += 4) {
+		unsigned ink = 0;
+		memset(m.memory->ram + IMAGE, 0, ROWS * ROW_BYTES);
+		TOOL(0x9a04, face);
+		TOOL(0x3a04, 6, 20);
+		TOOL(0xa504, NAME);
+		for (int y = 0; y < ROWS; ++y)
+			for (int x = 0; x < width; ++x)
+				ink += pixel(IMAGE, x, y) != 0;
+		CHECK(face ? ink && pixel(IMAGE, 8, 21) : !ink);
+	}
+	TOOL(0x9a04, 0);
 	TOOL(0x0e1b, SYSTEM, 0);
 	CHECK(port_font() == rom);
 	TOOL(0x0e1b, GENEVA_12, 0);
@@ -439,6 +475,7 @@ int main(void)
 		open_port(places[i].mode640, places[i].top, places[i].left);
 		text();
 		styles();
+		characters();
 		copied_pixels();
 		icons();
 		framed_rectangles();

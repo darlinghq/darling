@@ -11,7 +11,7 @@ https://github.com/TakWolf/ark-pixel-font/releases/download/2026.11.10/ark-pixel
 SystemFontSymbols.bdf. The converter and the symbols are those of the classic system font, in ../Classic/resources.
 
 The screen has 200 lines, so the characters get 7 lines above the base line and 1 below. One that is higher or goes lower, such as a
-capital with an accent or a "g", loses the lines that look like their neighbours until it fits.
+capital with an accent or a "g", loses the lines that look like their neighbours until it fits. The last line moves up, for "_".
 """
 import os
 import sys
@@ -32,7 +32,8 @@ def squeeze(glyph):
         return advance, (0, 0, 0, 0), []
     while bottom < -DESCENT:
         same = [i for i in range(1, len(rows)) if rows[i] == rows[i - 1]]
-        rows.pop(same[-1] if same else -1)
+        if len(rows) > 1:
+            rows.pop(same[-1] if same else -1)
         bottom += 1
     while bottom + len(rows) > ASCENT:
         same = [i for i in range(1, len(rows)) if rows[i] == rows[i - 1]]
