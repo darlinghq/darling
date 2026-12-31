@@ -2,6 +2,7 @@
  This file is part of Darling.
 
  Copyright (C) 2017 Lubos Dolezel
+ Copyright (C) 2026 Lubos Dolezel
 
  Darling is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by
@@ -18,7 +19,18 @@
 */
 
 #include <Foundation/Foundation.h>
+#import <CoreImage/CIFilter.h>
+#import <CoreImage/CIImage.h>
+#import <CoreImage/CIColor.h>
+#import <CoreImage/CIVector.h>
 
-@interface CIColorMatrix : NSObject
-
+@interface CIColorMatrix : CIFilter
+{
+    CIImage *inputImage;
+    CIVector *inputRVector;
+    CIVector *inputGVector;
+    CIVector *inputBVector;
+    CIVector *inputAVector;
+    CIVector *inputBiasVector;
+}
 @end

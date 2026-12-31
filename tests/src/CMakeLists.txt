@@ -42,6 +42,18 @@ function(darling_guest_test name)
 	endforeach()
 endfunction()
 
+# The version checks of dyld in a macOS process and in one that dyld makes a Mac Catalyst process.
+if ("x86_64" IN_LIST DARLING_ARCHS)
+	darling_guest_test(dyld_catalyst_version_checks ARCHS x86_64)
+	set_property(TARGET dyld_catalyst_version_checks_x86_64 APPEND_STRING PROPERTY LINK_FLAGS
+		" -Wl,-sectcreate,__DATA,__allow_alt_plat,${CMAKE_CURRENT_SOURCE_DIR}/dyld_catalyst_version_checks.m")
+	list(GET DARLING_TEST_RUNNER 0 launcher)
+	add_test(NAME dyld_catalyst_version_checks_forced_x86_64
+		COMMAND ${launcher} shell /usr/bin/env DYLD_FORCE_PLATFORM=6
+			/Volumes/SystemRoot$<TARGET_FILE:dyld_catalyst_version_checks_x86_64>)
+	set_tests_properties(dyld_catalyst_version_checks_forced_x86_64 PROPERTIES TIMEOUT 120)
+endif()
+
 darling_guest_test(contacts_change_history ARCHS x86_64 LIBRARIES Foundation Contacts)
 # LaunchServices: the types of disk images (DiskImageMounter.app must be installed, it declares them)
 if (COMPONENT_gui)
@@ -707,7 +719,7 @@ set(pending_submodule_tests
 	coredata_request_entity_after_use
 	coredata_sort_by_expression
 	coredata_value_transformers
-	foundation_keyed_unarchiver_class_hints)
+	foundation_keyed_unarchiver_class_hints appkit_layer_backed_subview_order appkit_window_full_size_content_toolbar)
 
 # AppKit, Foundation, CoreFoundation, system call, darlingserver and libxpc guest tests from those submodules. The third
 # field lists frameworks; a DISPLAY test is skipped without an X11 or Wayland display.
@@ -805,6 +817,8 @@ foreach (entry IN ITEMS
 		"quartzcore_animation_transforms|cocotron/tests/quartzcore-animation-transforms.m|AppKit,QuartzCore|DISPLAY,X86_64"
 		"quartzcore_keyframe_animation_render|cocotron/tests/quartzcore-keyframe-animation-render.m|AppKit,QuartzCore,OpenGL|DISPLAY"
 		"quartzcore_shape_layer_stroke_range|cocotron/tests/quartzcore-shape-layer-stroke-range.m|AppKit,QuartzCore|DISPLAY"
+		"quartzcore_offscreen_reuse|cocotron/tests/quartzcore-offscreen-reuse.m|AppKit,QuartzCore,OpenGL,CoreGraphics|DISPLAY"
+		"quartzcore_discrete_animation_frames|cocotron/tests/quartzcore-discrete-animation-frames.m|AppKit,QuartzCore|DISPLAY"
 		"quartzcore_layer_contains_point|cocotron/tests/quartzcore-layer-contains-point.m|ApplicationServices,QuartzCore|ARC"
 		"quartzcore_shape_layer_animation|cocotron/tests/quartzcore-shape-layer-animation.m|AppKit,QuartzCore,OpenGL|DISPLAY"
 		"appkit_button_redraws_background|cocotron/tests/appkit-button-redraws-background.m|AppKit|DISPLAY,ARC"
@@ -918,6 +932,8 @@ foreach (entry IN ITEMS
 		"appkit_wayland_after_dispatch_raise|cocotron/tests/appkit-wayland-after-dispatch-raise.m|AppKit|DISPLAY"
 		"appkit_window_aspect_ratio_and_increments|cocotron/tests/appkit-window-aspect-ratio-and-increments.m|Cocoa|DISPLAY"
 		"appkit_window_buttons_over_layer_content|cocotron/tests/appkit-window-buttons-over-layer-content.m|AppKit,CoreGraphics,OpenGL,QuartzCore|DISPLAY"
+		"appkit_layer_backed_subview_order|cocotron/tests/appkit-layer-backed-subview-order.m|AppKit,QuartzCore|DISPLAY"
+		"appkit_window_full_size_content_toolbar|cocotron/tests/appkit-window-full-size-content-toolbar.m|AppKit|DISPLAY"
 		"appkit_window_close_widget_action|cocotron/tests/appkit-window-close-widget-action.m|AppKit|DISPLAY"
 		"appkit_window_init_frame|cocotron/tests/appkit-window-init-frame.m|AppKit|DISPLAY"
 		"appkit_window_restorable_state_encoding|cocotron/tests/appkit-window-restorable-state-encoding.m|AppKit|DISPLAY"
@@ -926,6 +942,7 @@ foreach (entry IN ITEMS
 		"appkit_workspace_running_applications|cocotron/tests/appkit-workspace-running-applications.m|AppKit|DISPLAY"
 		"cg_screen_capture_sharing|cocotron/tests/cg-screen-capture-sharing.m|Cocoa,CoreGraphics,IOSurface|X11"
 		"cg_screen_capture_sharing_gone|cocotron/tests/cg-screen-capture-sharing-gone.m|Cocoa,CoreGraphics,IOSurface|X11"
+		"cg_screen_capture_sharing_stale|cocotron/tests/cg-screen-capture-sharing-stale.m|Cocoa,CoreGraphics,OpenGL|X11"
 		"cg_screen_capture_window|cocotron/tests/cg-screen-capture-window.m|Cocoa,CoreGraphics,IOSurface|X11"
 		"cgbitmapcontext_16bit|cocotron/tests/cgbitmapcontext-16bit.m|CoreGraphics|"
 		"coredata_accessor_race|cocotron/tests/coredata-accessor-race.m|CoreData|"
@@ -2255,19 +2272,19 @@ foreach (name IN ITEMS
 	uikit_controllers_containers uikit_controllers_presentation uikit_controls_text_images uikit_coverage_classes
 	uikit_coverage_constants uikit_coverage_legacy uikit_coverage_members uikit_default_png uikit_device
 	uikit_documents_pickers_controllers uikit_documents_pickers_document uikit_documents_pickers_more
-	uikit_documents_pickers_printing uikit_documents_pickers_sharing uikit_font_scaled_value uikit_extended_launch_time uikit_font_symbolic_width uikit_geometry uikit_graphics_context uikit_hello_window uikit_image_empty uikit_image_flat_color uikit_image_values uikit_input_gesture_recognizers
+	uikit_documents_pickers_printing uikit_documents_pickers_sharing uikit_font_scaled_value uikit_extended_launch_time uikit_font_symbolic_width uikit_geometry uikit_graphics_context uikit_hello_window uikit_image_empty uikit_image_flat_color uikit_image_thumbnail uikit_image_values uikit_input_gesture_recognizers
 	uikit_input_menus uikit_input_scroll_physics uikit_insets_offset uikit_key_command_repeat_behavior
 	uikit_keyboard_notifications uikit_label_layout uikit_label_system_font uikit_label_text uikit_layout_margins uikit_layout_values uikit_legacy_size_with_font
-	uikit_lists-leftovers_models uikit_lists-leftovers_views uikit_mac_idiom_setting uikit_nav_clip_underlap uikit_navbar_background_effects uikit_navbar_hides_shadow uikit_nested_collection_view uikit_pasteboard_content_size
+	uikit_lists-leftovers_models uikit_lists-leftovers_views uikit_mac_idiom_setting uikit_nav_clip_underlap uikit_navbar_background_effects uikit_navbar_hides_shadow uikit_nested_collection_view uikit_pasteboard_content_size uikit_label_truncation
 	uikit_presentation_window_resize uikit_private_classes uikit_private_constants uikit_private_functions
 	uikit_private_geometry uikit_private_methods uikit_private_symbols uikit_remainder_dynamics uikit_remainder_members uikit_scene_configuration uikit_screens
 	uikit_scrolling_collectionview uikit_scrolling_indicators uikit_scrolling_scrollview uikit_scrolling_tableview uikit_split_separators uikit_subview_insets uikit_system_black_color
-	uikit_table_cell_style uikit_double_pass_frames uikit_button_same_values uikit_cell_same_values uikit_dynamic_color_class uikit_cells_laid_out_alone uikit_text_input_traits_object uikit_mac_idiom uikit_layout_transform uikit_layout_requests
-	uikit_invalidate_size uikit_search_bar_metrics uikit_tab_sidebar uikit_text_view_font
+	uikit_table_cell_style uikit_double_pass_frames uikit_button_same_values uikit_cell_same_values uikit_dynamic_color_class uikit_bar_custom_views uikit_cells_laid_out_alone uikit_text_input_traits_object uikit_mac_idiom uikit_layout_transform uikit_layout_requests uikit_system_spacing uikit_baselines uikit_toolbar_safe_area
+	uikit_invalidate_size uikit_search_bar_metrics uikit_tab_sidebar uikit_text_view_font uikit_table_estimated_heights
 	uikit_text_attachments uikit_text_drawing uikit_text_formatting_configuration uikit_text_input uikit_navigation_overrides uikit_tab_bar_controller_load
 	uikit_text_styles uikit_textkit2_navigation uikit_textleft_search uikit_textleft_services
 	uikit_textleft_tokenizer uikit_super_delegates uikit_fitting_size uikit_text_placeholder uikit_view_render uikit_menu_repeat uikit_view_additive uikit_view_descendant uikit_view_disable_animation uikit_view_hierarchy uikit_view_nil_subview
-	uikit_views_visual uikit_visual_effect_capture_group uikit_visual_effect_group_name uikit_window_root_sheet uikit_window_scene)
+	uikit_views_visual uikit_visual_effect_capture_group uikit_visual_effect_group_name uikit_window_root_sheet uikit_window_scene uikit_trait_change_order)
 
 	if (TARGET UIKitCore AND "x86_64" IN_LIST DARLING_ARCHS)
 		add_darling_executable(${name}_x86_64 ARCHS x86_64 SOURCES ${name}.m)
@@ -2284,6 +2301,9 @@ foreach (name IN ITEMS
 		endforeach()
 		add_dependencies(${name}_x86_64 UIKit)
 		target_link_libraries(${name}_x86_64 UIKit Foundation CoreGraphics CoreFoundation QuartzCore objc)
+		if (name STREQUAL uikit_toolbar_safe_area)
+			target_link_libraries(${name}_x86_64 AppKit)
+		endif()
 		add_test(NAME ${name}_x86_64 COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/with-display.sh ${DARLING_TEST_RUNNER} $<TARGET_FILE:${name}_x86_64>)
 		set_tests_properties(${name}_x86_64 PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
 	endif()
@@ -4570,6 +4590,9 @@ endforeach()
 
 darling_guest_test(imageio_copy_image_source LIBRARIES ImageIO CoreGraphics)
 darling_guest_test(imageio_private_create LIBRARIES ImageIO CoreGraphics CoreFoundation)
+# ImageIO: thumbnail sizes and formats; the properties written to JPEG, PNG and TIFF and copied between them
+darling_guest_test(imageio_thumbnail_sizes LIBRARIES ImageIO CoreGraphics CoreFoundation)
+darling_guest_test(imageio_write_properties LIBRARIES ImageIO CoreGraphics CoreFoundation)
 
 # CoreVideo, Contacts, Intents, CloudKit, ProtocolBuffer, Vision and QuickLookUI
 darling_guest_test(contacts_constants LIBRARIES Contacts)
@@ -4951,6 +4974,12 @@ darling_guest_test(coreimage_filter_name_copy LIBRARIES CoreImage)
 darling_guest_test(coreimage_register_filter LIBRARIES CoreImage)
 darling_guest_test(coreimage_generators LIBRARIES CoreImage CoreGraphics)
 darling_guest_test(coreimage_gaussian_blur LIBRARIES CoreImage CoreGraphics)
+darling_guest_test(coreimage_color_invert LIBRARIES CoreImage CoreGraphics)
+darling_guest_test(coreimage_color_filters LIBRARIES CoreImage CoreGraphics)
+darling_guest_test(coreimage_generator_filters LIBRARIES CoreImage CoreGraphics)
+darling_guest_test(coreimage_compositing_filters LIBRARIES CoreImage CoreGraphics)
+darling_guest_test(coreimage_filter_methods LIBRARIES CoreImage CoreGraphics)
+darling_guest_test(coreimage_area_filters LIBRARIES CoreImage CoreGraphics)
 darling_guest_test(coreimage_planar_buffer LIBRARIES CoreImage CoreGraphics CoreVideo)
 darling_guest_test(coreimage_render_planar LIBRARIES CoreImage CoreGraphics CoreVideo)
 # these include headers of private frameworks

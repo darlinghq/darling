@@ -56,6 +56,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 @interface UIWindow (UIKitCorePrivate)
 - (void)_hostDidResize:(CGSize)size;
+- (void)_setHostTopInset:(CGFloat)inset;
+- (CGFloat)_outsideTitlebarHeight;
 @end
 
 @interface UIWindowScene (UIKitCorePrivate) <UIMHHostWindowClient>
@@ -65,6 +67,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)_makeKeyWindow:(UIWindow *)window;
 @property (nonatomic, readonly, nullable) UIMHHostWindow *_hostWindow;
 - (void)_hostWasCreated;
+/* A scroll view began or ceased to show scrolled content under the toolbar. */
+- (void)_scrollView:(UIScrollView *)scrollView isScrolledUnderToolbar:(BOOL)scrolled;
 @end
 
 @interface UIOpenURLContext (UIKitCorePrivate)
@@ -103,6 +107,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (instancetype)_initWithWindow:(UIWindow *)window view:(nullable UIView *)view location:(CGPoint)location
                       timestamp:(NSTimeInterval)timestamp tapCount:(NSUInteger)tapCount;
 - (void)_updatePhase:(UITouchPhase)phase location:(CGPoint)location timestamp:(NSTimeInterval)timestamp;
+/* Where the touch began, in its window. */
+- (CGPoint)_startLocation;
 @end
 
 @interface UIEvent (UIKitCorePrivate)

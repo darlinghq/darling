@@ -543,7 +543,12 @@ static BOOL isSubviewOf(UIView *view, UIView *superview)
 	UIViewController *controller = _viewController;
 	[controller viewWillLayoutSubviews];
 	_UIViewApplyConstraintLayout(self);
-	[self layoutSubviews];
+	BOOL outer = _UIViewSetLayingOut(self, YES);
+	@try {
+		[self layoutSubviews];
+	} @finally {
+		_UIViewSetLayingOut(self, outer);
+	}
 	[controller viewDidLayoutSubviews];
 }
 
