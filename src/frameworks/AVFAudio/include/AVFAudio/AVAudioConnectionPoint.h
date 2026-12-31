@@ -25,6 +25,11 @@
 NS_ASSUME_NONNULL_BEGIN
 
 @interface AVAudioConnectionPoint : NSObject
+{
+@private
+    id _node; // weak
+    AVAudioNodeBus _bus;
+}
 
 - (instancetype)initWithNode:(AVAudioNode *)node bus:(AVAudioNodeBus)bus NS_DESIGNATED_INITIALIZER;
 - (instancetype)init NS_UNAVAILABLE;
