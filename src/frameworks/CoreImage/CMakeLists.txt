@@ -22,6 +22,7 @@ set(CoreImage_sources
         src/CIColorMatrix.m
         src/CIColorInvert.m
         src/CIFilterSupport.m
+        src/CIFilterBuiltins.m
         src/CIPortraitEffect.m
         src/CIPortraitEffectLight.m
         src/CIPortraitEffectCommercial.m

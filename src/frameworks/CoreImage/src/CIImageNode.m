@@ -602,6 +602,33 @@ static void convolve(const CIPixel *in, CIPixel *out, long length, long step, co
 }
 @end
 
+/* The pixels of the edges of a rect going on outwards. */
+@interface CIEdgeNode : CIImageNode {
+@public
+    CIImageNode *_input;
+    CGRect _rect;
+}
+@end
+
+@implementation CIEdgeNode
+static double held(double v, double low, double length)
+{
+    return length < 1 ? low + length / 2 : fmin(fmax(v, low + 0.5), low + length - 0.5);
+}
+- (CIPixel) pixelAtX: (double) x y: (double) y {
+    return [_input pixelAtX: held(x, _rect.origin.x, _rect.size.width)
+                          y: held(y, _rect.origin.y, _rect.size.height)];
+}
+- (CIImageNode *) nodeForArea: (CGRect) area {
+    CIImageNode *input = [_input nodeForArea: _rect];
+    return input == _input ? self : [input nodeByClampingToRect: _rect];
+}
+- (void) dealloc {
+    [_input release];
+    [super dealloc];
+}
+@end
+
 #pragma mark Colours
 
 @interface CIPixelMapNode : CIImageNode {
@@ -838,6 +865,13 @@ static CGRect circleExtent(CGPoint center, double radius)
     }
     *color = ((CIColorNode *) self)->_pixel;
     return YES;
+}
+
+- (CIImageNode *) nodeByClampingToRect: (CGRect) rect {
+    CIEdgeNode *node = [[[CIEdgeNode alloc] init] autorelease];
+    node->_input = [self retain];
+    node->_rect = rect;
+    return node;
 }
 
 /* The radius is the standard deviation. The documentation does not say how far the blur goes: macOS 26.7.3 has

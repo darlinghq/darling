@@ -71,6 +71,8 @@ typedef struct {
                            extent: (CGRect) extent;
 /* Whether the node is one colour everywhere, which is then in *color. */
 - (BOOL) isColor: (CIPixel *) color;
+/* The pixels of the rect, which is finite, with those of its edges going on outwards over all of the plane. */
+- (CIImageNode *) nodeByClampingToRect: (CGRect) rect;
 /* This node itself if the radius is too small to blur. */
 - (CIImageNode *) nodeByBlurringWithRadius: (double) radius;
 @end
