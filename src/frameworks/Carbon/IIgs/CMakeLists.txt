@@ -134,6 +134,12 @@ if (Python3_Interpreter_FOUND)
 	target_link_libraries(test_iigs_speech PRIVATE iigs_system m)
 	add_test(NAME iigs_speech COMMAND test_iigs_speech)
 
+	add_executable(test_iigs_sound ${IIGS_TESTS}/check_sound.c iigs_sound.c iigs_notes.c)
+	target_link_libraries(test_iigs_sound PRIVATE iigs_system iigs_hardware m)
+	foreach(check calls waves notes sequence low_level random)
+		add_test(NAME iigs_sound_${check} COMMAND test_iigs_sound ${check})
+	endforeach()
+
 	# The arithmetic tool sets. The expected values come from the 80-bit numbers of x86 processors.
 	set(packages ${CMAKE_CURRENT_LIST_DIR}/../../../startup/mldr/emu/m68k)
 	set(moira ${CMAKE_CURRENT_LIST_DIR}/../../../external/moira/Moira)

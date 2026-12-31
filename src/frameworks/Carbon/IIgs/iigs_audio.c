@@ -19,7 +19,7 @@ static struct iigs_guest_request next_routine(struct iigs_audio *audio)
 	audio->first = (audio->first + 1) % (sizeof(audio->routines) / sizeof(*audio->routines));
 	--audio->waiting;
 	struct iigs_guest_request request = {
-		.target = routine.address, .native = true, .registers = {.a = routine.a, .d = routine.page, .dbr = routine.bank, .p = IIGS_P_I},
+		.target = routine.address, .native = true, .registers = {.a = routine.a, .d = routine.page, .dbr = routine.bank, .p = routine.is_interrupt ? IIGS_P_I | IIGS_P_M | IIGS_P_X : IIGS_P_I},
 	};
 	if (routine.has_word) {
 		request.result_size = 2; /* it is still there when the routine returns */
