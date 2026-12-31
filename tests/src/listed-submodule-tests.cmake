@@ -1089,7 +1089,7 @@ darling_listed_test(cocotron_coredata_foreign_store src/external/cocotron/tests/
 darling_listed_test(cocotron_coredata_history_requests src/external/cocotron/tests/coredata-history-requests.m ARCHS x86_64 i386 LIBRARIES CoreData)
 darling_listed_test(cocotron_coredata_inaccessible_fault src/external/cocotron/tests/coredata-inaccessible-fault.m ARCHS x86_64 i386 LIBRARIES CoreData)
 darling_listed_test(cocotron_coredata_incremental_store src/external/cocotron/tests/coredata-incremental-store.m ARCHS x86_64 i386 LIBRARIES CoreData)
-darling_listed_test(cocotron_coredata_inherited_properties src/external/cocotron/tests/coredata-inherited-properties.m ARCHS x86_64 i386 LIBRARIES CoreData)
+darling_listed_test(cocotron_coredata_inherited_properties src/external/cocotron/tests/coredata-inherited-properties.m ARCHS x86_64 i386 LIBRARIES CoreData sqlite3)
 darling_listed_test(cocotron_coredata_instance_sizes src/external/cocotron/tests/coredata-instance-sizes.m ARCHS x86_64 i386 LIBRARIES CoreData)
 darling_listed_test(cocotron_coredata_legacy_instance_sizes src/external/cocotron/tests/coredata-legacy-instance-sizes.m ARCHS x86_64 i386 LIBRARIES CoreData)
 darling_listed_test(cocotron_coredata_managed_object_validation src/external/cocotron/tests/coredata-managed-object-validation.m ARCHS x86_64 i386 LIBRARIES CoreData)
