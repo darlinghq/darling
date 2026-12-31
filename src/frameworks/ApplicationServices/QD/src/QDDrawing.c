@@ -1236,28 +1236,31 @@ static void scroll_rect(const Rect *r, short dh, short dv, RgnHandle updateRgn)
 	Rect area;
 	if (!SectRect(r, &p->pixMap.bounds, &area)) return;
 	QDPortTakeScreenWrites(p, &area);
-	Rect moved = area, source;
-	OffsetRect(&moved, dh, dv);
-	Boolean any = SectRect(&moved, &area, &moved);
-	RgnHandle all = NewRgn(), part = NewRgn(), own = updateRgn ? NULL : NewRgn();
+	// What is scrolled is the rectangle inside the visible and the clip region (Inside Macintosh: Imaging With QuickDraw, "ScrollRect"): no
+	// pixel from outside that area comes in, and the part of the area that none of its own pixels moves to is erased.
+	RgnHandle all = NewRgn(), moved = NewRgn(), own = updateRgn ? NULL : NewRgn();
 	RgnHandle uncovered = updateRgn ? updateRgn : own;
-	if (!all || !part || !uncovered) {
+	if (!all || !moved || !uncovered) {
 		gQDError = cNoMemErr;
 	} else {
 		RectRgn(all, &area);
-		if (any) {
-			RectRgn(part, &moved);
-			DiffRgn(all, part, uncovered);
-			source = moved;
-			OffsetRect(&source, (short) -dh, (short) -dv);
-			CopyBits((const BitMap *) &p->pixMap, (const BitMap *) &p->pixMap, &source, &moved, 0, NULL);
-		} else {
-			CopyRgn(all, uncovered);
+		SectRgn(all, p->visRgn, all);
+		SectRgn(all, p->clipRgn, all);
+		CopyRgn(all, moved);
+		OffsetRgn(moved, dh, dv);
+		SectRgn(all, moved, moved);
+		if (!EmptyRgn(moved)) {
+			Rect to, from;
+			GetRegionBounds(moved, &to);
+			from = to;
+			OffsetRect(&from, (short) -dh, (short) -dv);
+			CopyBits((const BitMap *) &p->pixMap, (const BitMap *) &p->pixMap, &from, &to, 0, moved);
 		}
+		DiffRgn(all, moved, uncovered);
 		EraseRgn(uncovered);
 	}
 	if (all) DisposeRgn(all);
-	if (part) DisposeRgn(part);
+	if (moved) DisposeRgn(moved);
 	if (own) DisposeRgn(own);
 }
 
