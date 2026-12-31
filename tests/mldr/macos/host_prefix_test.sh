@@ -110,7 +110,7 @@ check_programs() { local P="$1" a prog var libs inc
 			var="${prog#*:}"; prog="${prog%%:*}"
 			libs=($(grep "^$var=" "$W/found.txt" | sed 's/^[A-Z_]*=//' | tr ';' '\n'))
 			# -Wno-visibility: png.h declares a function taking struct tm, which our time.h lacks (see PROVENANCE.md)
-			clang -target "$(tgt "$a")" -O1 -Wall -Werror -Wno-visibility -nostdinc -isystem "$LIBC" -isystem "$RES" "${inc[@]}" "$FIX/progs/$prog.c" \
+			clang -target "$(tgt "$a")" -O2 -Wall -Werror -Wno-visibility -nostdinc -isystem "$LIBC" -isystem "$RES" "${inc[@]}" "$FIX/progs/$prog.c" \
 				-nostdlib -Wl,-no_fixup_chains -L"$OUT/obj/ls-$a" -lSystem "${libs[@]}" -o "$W/$prog-$a" 2> "$W/$prog-$a.err" \
 				|| { bad "$prog does not compile or link for $a"; head -5 "$W/$prog-$a.err"; return 1; }
 			local so se rc
@@ -193,7 +193,7 @@ check_cocotron_symbols() { local P="$1" f o n=0 need have missing
 # every stub, against inventory + decisions: failure value or abort by its name
 check_functions() { local P="$1" INV="${2:-$OUT/gen/inv}" DEC="${3:-$HP/decisions.tsv}" a pkg stem name kind ret via params mode value nullargs outspec n=0
 	for a in "${ARCHS[@]}"; do
-		[ -x "$W/hp_call-$a" ] || clang -target "$(tgt "$a")" -O1 -nostdinc -ffreestanding -w "$FIX/hp_call.c" -o "$W/hp_call-$a" || { bad "hp_call does not build"; return 1; }
+		[ -x "$W/hp_call-$a" ] || clang -target "$(tgt "$a")" -O2 -nostdinc -ffreestanding -w "$FIX/hp_call.c" -o "$W/hp_call-$a" || { bad "hp_call does not build"; return 1; }
 	done
 	: > "$W/summary.txt"
 	while IFS=$'\t' read -r pkg stem _; do
@@ -288,12 +288,26 @@ check_fetch() { # a pinned archive with a wrong hash must not be used. The archi
 	say "ok: a wrong pinned hash stops the fetch before anything is extracted"
 }
 
+check_tbd_stub() { local T="$W/tbd" rc=0
+	rm -rf "$T"; mkdir -p "$T"
+	printf 'exports:\n  - symbols: [ _foo, _bar ]\n' > "$T/missing.tbd"
+	python3 -I "$HP/tbd_stub.py" "$T/missing.tbd" "$T/missing.out" || { bad "tbd_stub failed on missing dyld_stub_binder"; return 1; }
+	[ "$(grep -ow 'dyld_stub_binder' "$T/missing.out" | wc -l | tr -d ' ')" = 1 ] || { bad "tbd_stub did not add dyld_stub_binder once"; return 1; }
+	printf 'exports:\n  - symbols: [ _foo, dyld_stub_binder, _bar ]\n' > "$T/mid.tbd"
+	python3 -I "$HP/tbd_stub.py" "$T/mid.tbd" "$T/mid.out" || { bad "tbd_stub failed on middle dyld_stub_binder"; return 1; }
+	cmp -s "$T/mid.tbd" "$T/mid.out" || { bad "tbd_stub modified a stub that already has dyld_stub_binder"; return 1; }
+	printf 'exports:\n  - other: []\n' > "$T/bad.tbd"
+	python3 -I "$HP/tbd_stub.py" "$T/bad.tbd" "$T/bad.out" > /dev/null 2>&1 || rc=$?
+	[ "$rc" != 0 ] || { bad "tbd_stub accepted a stub without symbols:"; return 1; }
+	say "ok: tbd_stub.py adds dyld_stub_binder once when absent, skips it anywhere in symbols, and fails without symbols"
+}
+
 echo "== host_prefix: prefix $OUT/prefix"
 P0="$OUT/prefix"
 for c in check_layout check_install_names check_cmake check_control check_programs check_functions check_fontset check_cocotron_symbols check_headers; do
 	"$c" "$P0" || { echo "FAIL: $c"; fails=$((fails + 1)); }
 done
-for c in check_no_inter check_uses check_fetch; do "$c" || { echo "FAIL: $c"; fails=$((fails + 1)); }; done
+for c in check_no_inter check_uses check_fetch check_tbd_stub; do "$c" || { echo "FAIL: $c"; fails=$((fails + 1)); }; done
 [ "$fails" = 0 ] || { echo "host_prefix: $fails check(s) failed"; exit 1; }
 
 # without Rosetta the x86_64 programs and stubs are linked but not run

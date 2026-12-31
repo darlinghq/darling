@@ -15,6 +15,9 @@ OUT="$(cd "$1" && pwd -P)"
 P="$OUT/prefix"
 # targets.tsv: the guest architectures, their minimum macOS version and the link stub of the private libSystem for each
 ARCHS=($(grep -v '^#' "$HERE/targets.tsv" | cut -f1))
+for a in "${ARCHS[@]}"; do
+	case "$a" in arm64|x86_64) ;; *) echo "FAIL: host_prefix assumes LP64 arches (arm64, x86_64), got $a" >&2; exit 2 ;; esac
+done
 tgt() { echo "$1-apple-macos$(awk -F'\t' -v a="$1" '$1 == a { print $2 }' "$HERE/targets.tsv")"; }
 tbd_for() { # the stub for arch $1: LS_TBD_<ARCH> (upper case), else the one in libsystem/
 	local v="LS_TBD_$(echo "$1" | tr a-z A-Z)"
@@ -35,7 +38,6 @@ if [ -n "${COCOTRON:-}" ]; then USES="$OUT/uses"; python3 -I "$HERE/uses.py" "$C
 python3 -I "$HERE/inventory.py" "$P" "$USES" "$OUT/gen/inv" "$MACOS/libsystem/libc/include" "$(tgt "${ARCHS[0]}")"
 python3 -I "$HERE/gen_stubs.py" "$OUT/gen/inv" "$OUT/gen/stubs"
 
-RES="$(clang -print-resource-dir)/include"
 mkdir -p "$P/lib/pkgconfig" "$OUT/obj"
 for a in "${ARCHS[@]}"; do
 	mkdir -p "$OUT/obj/ls-$a"

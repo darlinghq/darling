@@ -6,7 +6,8 @@ One function per name that inventory.py found as a function in the real header. 
 failure value; every other aborts after writing "host_prefix stub: NAME" to stderr. The stubs take no header: only the
 register classes of the arguments matter, and a failure stub that is handed an object (a non-NULL argument it lists) aborts, because
 the stand-in never makes one. The one object it does make is the empty FcFontSet that fontconfig answers a list or sort with when
-no font matches (value "emptyset": nfont 0, sfont 0, fonts NULL, heap allocated); value "freeset" is FcFontSetDestroy for it.
+no font matches (value "emptyset": LP64 16-byte layout nfont@0, sfont@4, fonts@8, asserted in tests/mldr/macos/host_prefix/progs/fontconfig.c;
+heap allocated); value "freeset" is FcFontSetDestroy for it.
 """
 import os, sys
 
@@ -56,7 +57,8 @@ def main(inv, out):
             body = []
             if nullargs != "-":
                 for i in nullargs.split(","):
-                    if params[int(i)] != "ptr":
+                    idx = int(i)
+                    if idx < 0 or idx >= len(params) or params[idx] != "ptr":
                         sys.exit("gen_stubs: %s: argument %s is not a pointer" % (name, i))
                     body.append("if (a%s != 0) { %s }" % (i, die(name, ": argument %s is not NULL" % i)))
             if outspec != "-":

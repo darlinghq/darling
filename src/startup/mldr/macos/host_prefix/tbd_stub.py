@@ -7,8 +7,10 @@ The x86_64 stub lists every export but that one; ld64 wants it to link a dylib. 
 import re, sys
 
 text = open(sys.argv[1], encoding="utf-8").read()
-if not re.search(r"symbols:\s*\[\s*dyld_stub_binder\b", text):
-    text, n = re.subn(r"symbols:(\s*)\[", r"symbols:\1[ dyld_stub_binder,", text, count=1)
-    if n != 1:
-        sys.exit("tbd_stub: no symbols list in %s" % sys.argv[1])
+m = re.search(r"symbols:(\s*)\[([^\]]*)\]", text)
+if not m:
+    sys.exit("tbd_stub: no symbols list in %s" % sys.argv[1])
+if not re.search(r"\bdyld_stub_binder\b", m.group(2)):
+    sep = "," if m.group(2).strip() else ""
+    text = text[:m.start()] + "symbols:%s[ dyld_stub_binder%s%s]" % (m.group(1), sep, m.group(2)) + text[m.end():]
 open(sys.argv[2], "w", encoding="utf-8").write(text)

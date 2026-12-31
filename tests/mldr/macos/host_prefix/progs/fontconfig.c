@@ -1,5 +1,9 @@
+#include <stddef.h>
 #include <stdio.h>
 #include <fontconfig/fontconfig.h>
+_Static_assert(sizeof(FcFontSet) == 16, "gen_stubs.py emptyset/freeset assumes 16-byte LP64 FcFontSet");
+_Static_assert(offsetof(FcFontSet, nfont) == 0 && offsetof(FcFontSet, sfont) == 4 && offsetof(FcFontSet, fonts) == 8,
+               "gen_stubs.py freeset assumes nfont@0, sfont@4, fonts@8");
 /* The answers of a start without fonts: no config, no match and the result code fontconfig sets; and the empty FcFontSet that a
    list or a sort gives (fontconfig does not answer NULL), walked the way cocotron walks a set, then destroyed. With an argument it
    makes and destroys the set many times, so that a destroy that frees nothing shows as memory. */

@@ -40,6 +40,6 @@ environment paths off, find modes `ONLY`) have consequences that the caller has 
 
 `tests/mldr/macos/host_prefix_test.sh` takes `HP_OUT`, `COCOTRON` and `DARLING` (see its header). Without `DARLING` and `COCOTRON` the
 check that compiles real cocotron files (`tests/mldr/macos/host_prefix/cc.sh`: one architecture, arm64, against Darling's headers; it
-needs the header submodules of the Darling checkout, ICU included) does not run, and the last line of the suite says so. The prefix,
-the sources and the test files take about 236 MB up to the ninth mutation; each rebuilt mutant adds about 80 MB until it is deleted.
+needs the header submodules of the Darling checkout, ICU included) does not run, and the last line of the suite says so. The full suite including all 22 mutations peaks at 236 MiB (each rebuilt mutant adds about 80 MB until deleted).
+The stand-in headers and `FcFontSet` stubs assume 64-bit LP64 guest architectures (`arm64`, `x86_64` in `targets.tsv`).
 Serialise the heavy runs of a shared machine with a lock.
