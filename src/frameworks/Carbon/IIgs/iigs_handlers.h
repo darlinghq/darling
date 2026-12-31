@@ -18,8 +18,10 @@ struct iigs_guest_registers {
 struct iigs_guest_request {
 	iigs_handler resume; /* goes on with the call when the routine has returned */
 	uint32_t target;
+	uint32_t token; /* for resume, which finds it in returned */
 	struct iigs_guest_registers registers; /* the caller's, unless the handler changes them */
 	bool native; /* enter it in native mode, also from emulation mode */
+	bool tool_entry; /* it is a function of a tool set, which finds two return addresses */
 	/* The routine takes its arguments off the stack and leaves the result, whose space is above them. */
 	unsigned argument_size, result_size;
 	uint8_t arguments[IIGS_GUEST_STACK_BYTES]; /* from the lowest address, after the return address */
@@ -27,6 +29,7 @@ struct iigs_guest_request {
 
 struct iigs_guest_result {
 	struct iigs_guest_registers registers;
+	uint32_t token;
 	uint8_t bytes[IIGS_GUEST_STACK_BYTES];
 };
 
