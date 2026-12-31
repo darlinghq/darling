@@ -473,6 +473,9 @@ if (TARGET classic_window_resize_pixels_i386)
 	target_link_options(classic_window_resize_pixels_i386 PRIVATE -Wl,-sdk_version,10.5)
 endif()
 
+# The Apple event of the launch of a classic program waits while the program runs a modal dialog
+darling_guest_test(classic_modal_dialog_apple_event DISPLAY ARCHS i386 LIBRARIES Carbon)
+
 # QuickDraw: a copy into a window's portBits above the window, with the window system's windows and on the classic screen
 darling_guest_test(classic_screen_copybits_above_window DISPLAY ARCHS i386 LIBRARIES Carbon)
 if (TARGET classic_screen_copybits_above_window_i386)
