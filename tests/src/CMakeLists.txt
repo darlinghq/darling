@@ -428,6 +428,9 @@ endforeach ()
 # QuickDraw: the Boolean source modes combine the pixel values of indexed maps
 darling_guest_test(qd_copybits_boolean_indexed ARCHS i386 LIBRARIES ApplicationServices)
 
+# HIToolbox: the classic Event Manager (posted events, their times, masks, high-level events)
+darling_guest_test(classic_event_manager DISPLAY ARCHS i386 LIBRARIES Carbon)
+
 # Carbon: the windows are stacked as the window list has them; tests/carbon-window-list-order.sh looks at the screen
 darling_guest_test(carbon_window_list_order DISPLAY ARCHS i386 LIBRARIES Carbon)
 
