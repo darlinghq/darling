@@ -280,8 +280,11 @@ static unsigned ctab_nearest_search(CTabHandle t, RGBColor c)
 	long long bestDist = -1;   // 64 bits: a squared difference of 16-bit components does not fit a 32-bit long
 	if (n > 256)
 		n = 256;
+	// reserved and animated entries of the screen's table are not there for a color search
+	const unsigned char *marks = _QDMainTableMarks(t);
+	const unsigned char held = kQDEntryReserved | kQDEntryAnimated;
 	for (unsigned i = 0; i < n; i++) {
-		if (_QDTableEntryHeld(t, (long) i))
+		if (marks && (marks[i] & held))
 			continue;
 		long long dr = (long long) c.red - ct->ctTable[i].rgb.red, dg = (long long) c.green - ct->ctTable[i].rgb.green,
 			db = (long long) c.blue - ct->ctTable[i].rgb.blue;
@@ -291,7 +294,7 @@ static unsigned ctab_nearest_search(CTabHandle t, RGBColor c)
 			position = i;
 		}
 	}
-	if (bestDist >= 0 && n == (unsigned) ct->ctSize + 1 && !_QDTableEntryHeld(t, ct->ctSize))
+	if (bestDist >= 0 && n == (unsigned) ct->ctSize + 1 && !(marks && (marks[ct->ctSize] & held)))
 		position = (unsigned) QDPreferLastBlack(t, position);
 	if (n)
 		best = (ct->ctFlags & 0x8000) ? position : (unsigned) (uint16_t) ct->ctTable[position].value;

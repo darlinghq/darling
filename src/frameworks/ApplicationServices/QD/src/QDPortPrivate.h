@@ -312,8 +312,9 @@ QD_HIDDEN void QDDeviceTableChanged(GDHandle gd);
 enum { kQDEntryProtected = 1, kQDEntryReserved = 2, kQDEntryAnimated = 4 };
 // Marks or unmarks an entry of a device's table as animated; true when that changed something.
 QD_HIDDEN Boolean _QDDeviceHoldAnimatedEntry(GDHandle gd, long index, Boolean hold);
-// Whether the table is the main screen's and the entry is reserved or animated: Color QuickDraw draws with no such entry.
-QD_HIDDEN Boolean _QDTableEntryHeld(CTabHandle table, long index);
+// The marks of the entries of the main screen's color table, or NULL for any other table. Color QuickDraw draws with no
+// reserved or animated entry of that table.
+QD_HIDDEN const unsigned char *_QDMainTableMarks(CTabHandle table);
 // whether the entry of the device's color table carries the mark (ProtectEntry, ReserveEntry)
 QD_HIDDEN Boolean _QDDeviceEntryMarked(GDHandle gd, long index, unsigned char mark);
 // Whether the BitMap is the one of the main screen when the screen has more than one bit a pixel (qd.screenBits): it has the base

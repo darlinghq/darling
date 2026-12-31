@@ -399,6 +399,8 @@ set(carbon_api_tests carbon_param_text ${carbon_hi_tests} ${carbon_hi_display_te
 	carbon_cb_textedit carbon_cb_upps carbon_cb_drag carbon_cb_events carbon_cb_keyboards carbon_cb_lists
 	carbon_cb_machelp carbon_cb_tsmte carbon_cb_text_services carbon_cb_translation carbon_cb_type_select)
 darling_guest_test(qd_color_tables ARCHS i386 LIBRARIES Carbon)
+# QuickDraw: a copy of many colors to an indexed pixel map takes no seconds
+darling_guest_test(qd_copybits_colors ARCHS i386 LIBRARIES Carbon)
 # QuickDraw: the width of 9 point Monaco
 darling_guest_test(qd_monaco_advance ARCHS i386 LIBRARIES Carbon)
 # QuickDraw: the colors of an indexed screen follow the palette of the front window, else the application's default one
@@ -8719,6 +8721,7 @@ endif()
 
 # UIFoundation: the range of the glyphs a full container leaves over
 darling_guest_test(uifoundation_layoutmanager_unlaid_glyphs LIBRARIES AppKit)
+darling_guest_test(uifoundation_text_container_line_limits DISPLAY LIBRARIES AppKit CoreGraphics)
 
 # It needs to be the active application: another test's window on the same display would take that
 foreach (arch IN ITEMS x86_64 i386 ppc)
