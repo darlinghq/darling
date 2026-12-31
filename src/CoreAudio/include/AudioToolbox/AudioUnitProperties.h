@@ -514,6 +514,22 @@ enum _DARLING_AT_ENUM_BASE(UInt32) {
  kAUVoiceIOProperty_MuteOutput = 2104
 
 };
+typedef enum _DARLING_AT_ENUM_BASE(UInt32) {
+ kAUVoiceIOOtherAudioDuckingLevelDefault = 0,
+ kAUVoiceIOOtherAudioDuckingLevelMin = 10,
+ kAUVoiceIOOtherAudioDuckingLevelMid = 20,
+ kAUVoiceIOOtherAudioDuckingLevelMax = 30
+} AUVoiceIOOtherAudioDuckingLevel;
+
+typedef struct AUVoiceIOOtherAudioDuckingConfiguration {
+ Boolean mEnableAdvancedDucking;
+ AUVoiceIOOtherAudioDuckingLevel mDuckingLevel;
+} AUVoiceIOOtherAudioDuckingConfiguration;
+
+enum _DARLING_AT_ENUM_BASE(UInt32) {
+ kAUVoiceIOProperty_OtherAudioDuckingConfiguration = 2108
+};
+
 enum _DARLING_AT_ENUM_BASE(UInt32) {
  kAUVoiceIOProperty_VoiceProcessingQuality = 2103
 } API_DEPRECATED("", macos(10.7, 10.9));
