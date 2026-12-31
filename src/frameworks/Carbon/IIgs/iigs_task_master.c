@@ -190,11 +190,11 @@ static void redraw_scrolled(void)
 {
 	struct iigs_window *window = scrolling.window;
 	struct iigs_managers *managers = iigs_managers_enter(scrolling.call);
-	uint32_t address = window->address;
 	iigs_window_stale(window);
 	if (window->content_draw && !iigs_window_update(scrolling.call, managers, window))
 		scrolling.failed = true;
-	scrolling.window = iigs_window_at(managers, address);
+	if (window->closed)
+		scrolling.window = NULL;
 }
 
 static pascal void scroll_action(ControlRef bar, ControlPartCode part)
@@ -349,7 +349,7 @@ static uint16_t mouse_task(struct iigs_invocation *call, struct iigs_managers *m
 		if (!(task->mask & TM_CONTENT))
 			return CONTENT;
 		activate(call, managers, window);
-		if (window->frame & QUICK_CONTENT)
+		if (!window->closed && window->frame & QUICK_CONTENT)
 			return CONTENT;
 		break;
 	case GO_AWAY:
@@ -403,7 +403,7 @@ static uint16_t mouse_task(struct iigs_invocation *call, struct iigs_managers *m
  */
 static uint16_t do_task(struct iigs_invocation *call)
 {
-	struct iigs_managers *managers = iigs_managers_enter(call);
+	struct iigs_managers *managers = iigs_windows_enter(call);
 	uint8_t bytes[IIGS_EVENT_SIZE + 8];
 	struct task task = {.record = call->arguments[1], .accessory = call->report->number >> 8 == 0x5f};
 	uint16_t code = 0;

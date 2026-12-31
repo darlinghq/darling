@@ -553,6 +553,7 @@ tool	560E	WindowGlobal	2	2	Toolbox Ref. 2, ch. 25
 tool	570E	SetContentOrigin2	0	2,2,2,4	Toolbox Ref. 2, ch. 25
 tool	5C0E	ResizeWindow	0	2,4,4	Toolbox Ref. 3, ch. 52
 tool	5F0E	TaskMasterDA	2	2,4	Toolbox Ref. 3, ch. 52
+tool	6B0E	HandleDiskInsert	4	2,2	GUESS: in no manual, see iigs_windows.c
 tool	6C0E	UpdateWindow	0	2,4	System 6.0.1 Programmer's Ref., Window Manager
 tool	0111	LoaderInitialization	0	-	GS/OS Ref., ch. 8
 tool	0211	LoaderStartup	0	-	GS/OS Ref., ch. 8
@@ -583,6 +584,40 @@ tool	0912	CopyPixels	0	4,4,4,4,2,4	Toolbox Ref. 2, ch. 17
 tool	0A12	WaitCursor	0	-	Toolbox Ref. 2, ch. 17
 tool	0B12	DrawIcon	0	4,2,2,2	Toolbox Ref. 2, ch. 17
 tool	0C12	SpecialRect	0	4,2,2	Toolbox Ref. 3, ch. 44
+tool	0114	LEBootInit	0	-	Toolbox Ref. 1, ch. 10
+tool	0214	LEStartUp	0	2,2	Toolbox Ref. 1, ch. 10
+tool	0314	LEShutDown	0	-	Toolbox Ref. 1, ch. 10
+tool	0414	LEVersion	2	-	Toolbox Ref. 1, ch. 10
+tool	0514	LEReset	0	-	Toolbox Ref. 1, ch. 10
+tool	0614	LEStatus	2	-	Toolbox Ref. 1, ch. 10
+tool	0914	LENew	4	4,4,2	Toolbox Ref. 1, ch. 10
+tool	0A14	LEDispose	0	4	Toolbox Ref. 1, ch. 10
+tool	0B14	LESetText	0	4,2,4	Toolbox Ref. 1, ch. 10
+tool	0C14	LEIdle	0	4	Toolbox Ref. 1, ch. 10
+tool	0D14	LEClick	0	4,4	Toolbox Ref. 1, ch. 10
+tool	0E14	LESetSelect	0	2,2,4	Toolbox Ref. 1, ch. 10
+tool	0F14	LEActivate	0	4	Toolbox Ref. 1, ch. 10
+tool	1014	LEDeactivate	0	4	Toolbox Ref. 1, ch. 10
+tool	1114	LEKey	0	2,2,4	Toolbox Ref. 1, ch. 10
+tool	1214	LECut	0	4	Toolbox Ref. 1, ch. 10
+tool	1314	LECopy	0	4	Toolbox Ref. 1, ch. 10
+tool	1414	LEPaste	0	4	Toolbox Ref. 1, ch. 10
+tool	1514	LEDelete	0	4	Toolbox Ref. 1, ch. 10
+tool	1614	LEInsert	0	4,2,4	Toolbox Ref. 1, ch. 10
+tool	1714	LEUpdate	0	4	Toolbox Ref. 1, ch. 10
+tool	1814	LETextBox	0	4,2,4,2	Toolbox Ref. 1, ch. 10
+tool	1914	LEFromScrap	0	-	Toolbox Ref. 1, ch. 10
+tool	1A14	LEToScrap	0	-	Toolbox Ref. 1, ch. 10
+tool	1B14	LEScrapHandle	4	-	Toolbox Ref. 1, ch. 10
+tool	1C14	LEGetScrapLen	2	-	Toolbox Ref. 1, ch. 10
+tool	1D14	LESetScrapLen	0	2	Toolbox Ref. 1, ch. 10
+tool	1E14	LESetHilite	0	4,4	Toolbox Ref. 1, ch. 10
+tool	1F14	LESetCaret	0	4,4	Toolbox Ref. 1, ch. 10
+tool	2014	LETextBox2	0	4,2,4,2	Toolbox Ref. 1, ch. 10
+tool	2114	LESetJust	0	2,4	Toolbox Ref. 1, ch. 10
+tool	2214	LEGetTextHand	4	4	Toolbox Ref. 1, ch. 10
+tool	2314	LEGetTextLen	2	4	Toolbox Ref. 1, ch. 10
+tool	2514	LEClassifyKey	2	4	System 6.0.1 Programmer's Ref., LineEdit Tool Set
 tool	0119	NSBootInit	0	-	Toolbox Ref. 3, ch. 41
 tool	0219	NSStartUp	0	2,4	Toolbox Ref. 3, ch. 41
 tool	0319	NSShutDown	0	-	Toolbox Ref. 3, ch. 41

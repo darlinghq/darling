@@ -395,6 +395,11 @@ void iigs_tool_invoke(struct iigs_invocation *call, uint16_t number, const struc
 	request->registers.p &= (uint8_t)~(IIGS_P_M | IIGS_P_X);
 }
 
+bool iigs_dispatch_waits(enum iigs_dispatch_stop stop)
+{
+	return stop == IIGS_DISPATCH_TEXT_INPUT || stop == IIGS_DISPATCH_MIDI_OUTPUT || stop == IIGS_DISPATCH_SPEECH;
+}
+
 bool iigs_guest_run(struct iigs_invocation *call, uint32_t target, const void *arguments, unsigned size)
 {
 	enum { MOST_RUNS = 8, SLICE = 10000000 }; /* Each run takes native stack. */
@@ -433,7 +438,7 @@ bool iigs_guest_run(struct iigs_invocation *call, uint32_t target, const void *a
 	--dispatch->runs;
 	dispatch->run_depth = outer;
 	/* What waits for the embedder can't be gone on with from here. */
-	if (stopped != IIGS_STOP_TRAP || dispatch->result.stop == IIGS_DISPATCH_TEXT_INPUT || dispatch->result.stop == IIGS_DISPATCH_MIDI_OUTPUT)
+	if (stopped != IIGS_STOP_TRAP || iigs_dispatch_waits(dispatch->result.stop))
 		return bad_guest(dispatch);
 	if (dispatch->result.stop != IIGS_DISPATCH_RETURNED)
 		return false;
