@@ -23,7 +23,10 @@
 
 @interface AVCaptureDeviceInput : AVCaptureInput
 
-+ (instancetype)deviceInputWithDevice:(AVCaptureDevice *)device error:(NSError **)error;
++ (nullable instancetype)deviceInputWithDevice:(AVCaptureDevice * _Nonnull)device
+	error:(NSError * _Nullable * _Nullable)outError;
+- (nullable instancetype)initWithDevice:(AVCaptureDevice * _Nonnull)device
+	error:(NSError * _Nullable * _Nullable)outError;
 
 @property(nonatomic, readonly) AVCaptureDevice *device;
 

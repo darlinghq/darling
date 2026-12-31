@@ -89,6 +89,12 @@ typedef NS_ENUM(NSInteger, AVCaptureColorSpace) {
 	AVCaptureColorSpace_AppleLog = 3,
 };
 
+typedef NS_ENUM(NSInteger, AVCaptureDevicePosition) {
+	AVCaptureDevicePositionUnspecified = 0,
+	AVCaptureDevicePositionBack = 1,
+	AVCaptureDevicePositionFront = 2,
+};
+
 @class AVCaptureSystemPressureState;
 
 @interface AVCaptureDevice : NSObject
@@ -96,6 +102,9 @@ typedef NS_ENUM(NSInteger, AVCaptureColorSpace) {
 + (NSArray*)devices;
 + (NSArray*)devicesWithMediaType:(AVMediaType)mediaType;
 + (AVCaptureDevice*)defaultDeviceWithMediaType:(AVMediaType)mediaType;
++ (nullable AVCaptureDevice *)deviceWithUniqueID:(NSString * _Nonnull)deviceUniqueID;
++ (nullable AVCaptureDevice *)defaultDeviceWithDeviceType:(AVCaptureDeviceType _Nonnull)deviceType
+	mediaType:(nullable AVMediaType)mediaType position:(AVCaptureDevicePosition)position API_AVAILABLE(macos(10.15));
 
 + (AVAuthorizationStatus)authorizationStatusForMediaType:(AVMediaType)mediaType;
 + (void)requestAccessForMediaType:(AVMediaType)mediaType completionHandler:(void (^)(BOOL granted))handler;
@@ -115,7 +124,23 @@ typedef NS_ENUM(NSInteger, AVCaptureColorSpace) {
 @property(nonatomic, readonly) NSArray<AVCaptureDeviceFormat *> *formats;
 @property(nonatomic, retain) AVCaptureDeviceFormat *activeFormat;
 
+@property(nonatomic, readonly) AVCaptureDevicePosition position API_AVAILABLE(macos(10.15));
+@property(nonatomic, readonly, getter=isConnected) BOOL connected;
+@property(nonatomic, readonly) NSString * _Nonnull manufacturer;
+@property(nonatomic, readonly) int32_t transportType;
+
+- (BOOL)lockForConfiguration:(NSError * _Nullable * _Nullable)outError;
+- (void)unlockForConfiguration;
 - (BOOL)hasMediaType:(AVMediaType)mediaType;
 @property(nonatomic, readonly) AVCaptureSystemPressureState *systemPressureState;
+
+@end
+
+API_AVAILABLE(macos(10.15))
+@interface AVCaptureDeviceDiscoverySession : NSObject
+
++ (instancetype _Nonnull)discoverySessionWithDeviceTypes:(NSArray<AVCaptureDeviceType> * _Nonnull)deviceTypes
+	mediaType:(nullable AVMediaType)mediaType position:(AVCaptureDevicePosition)position;
+@property(nonatomic, readonly) NSArray<AVCaptureDevice *> * _Nonnull devices;
 
 @end

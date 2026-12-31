@@ -19,7 +19,7 @@
 
 #import <AVFoundation/AVCaptureDeviceInput.h>
 #import <AVFoundation/AVError.h>
-#import "camera/DarlingCameraBackend.h"
+#import "DarlingCaptureGraph.h"
 #import <objc/runtime.h>
 #import <darling-stub-forwarding.h>
 
@@ -27,19 +27,32 @@
 
 + (instancetype)deviceInputWithDevice:(AVCaptureDevice *)device error:(NSError **)error
 {
-	if (!device)
+	return [[[self alloc] initWithDevice: device error: error] autorelease];
+}
+
+- (instancetype)initWithDevice:(AVCaptureDevice *)device error:(NSError **)error
+{
+	if (!device || ![device isConnected])
 	{
 		if (error)
-			// AVErrorDeviceNotConnected, from the public AVError enum.
-			*error = [NSError errorWithDomain: AVFoundationErrorDomain code: 11800 userInfo: nil];
+			*error = [NSError errorWithDomain: AVFoundationErrorDomain code: AVErrorDeviceNotConnected userInfo: nil];
+		[self release];
 		return nil;
 	}
-	return [AVCaptureDeviceInput darling_inputWithDevice: device];
+	self = [super init];
+	if (self)
+	{
+		AVMediaType mediaType = [device hasMediaType: AVMediaTypeAudio] ? AVMediaTypeAudio : AVMediaTypeVideo;
+		AVCaptureInputPort *port = [AVCaptureInputPort darling_portWithInput: self mediaType: mediaType];
+		objc_setAssociatedObject(self, &kDarlingCaptureDeviceInputDeviceKey, device, OBJC_ASSOCIATION_RETAIN);
+		objc_setAssociatedObject(self, &kDarlingCapturePortsKey, [NSArray arrayWithObject: port], OBJC_ASSOCIATION_RETAIN);
+	}
+	return self;
 }
 
 - (AVCaptureDevice *)device
 {
-	return objc_getAssociatedObject(self, &kDarlingCameraDeviceInputDeviceKey);
+	return objc_getAssociatedObject(self, &kDarlingCaptureDeviceInputDeviceKey);
 }
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {

@@ -18,7 +18,16 @@
 */
 
 #include <Foundation/Foundation.h>
+#import <CoreMedia/CMFormatDescription.h>
+#import <AVFoundation/AVMediaFormat.h>
+
+@class AVCaptureInput;
 
 @interface AVCaptureInputPort : NSObject
+
+@property(nonatomic, readonly) AVCaptureInput * _Nonnull input;
+@property(nonatomic, readonly) AVMediaType _Nonnull mediaType;
+@property(nonatomic, readonly, nullable) CMFormatDescriptionRef formatDescription;
+@property(nonatomic, getter=isEnabled) BOOL enabled;
 
 @end

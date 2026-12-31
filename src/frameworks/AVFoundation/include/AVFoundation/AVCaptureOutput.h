@@ -19,9 +19,11 @@
 
 #include <Foundation/Foundation.h>
 #import <AVFoundation/AVCaptureConnection.h>
+#import <AVFoundation/AVMediaFormat.h>
 
 @interface AVCaptureOutput : NSObject
 
 @property(nonatomic, readonly) NSArray<AVCaptureConnection *> *connections;
+- (nullable AVCaptureConnection *)connectionWithMediaType:(AVMediaType _Nonnull)mediaType;
 
 @end
