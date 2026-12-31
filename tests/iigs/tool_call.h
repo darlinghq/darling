@@ -79,6 +79,13 @@ static inline int get_word(uint32_t address)
 	return (int16_t)iigs_read(m.memory->ram + address, 2);
 }
 
+/* A rectangle at DATA */
+static inline uint32_t rectangle_at(int top, int left, int bottom, int right)
+{
+	WORDS(DATA, top, left, bottom, right);
+	return DATA;
+}
+
 /* Each function of a tool set has a row, and each of its rows a handler. */
 static void check_rows(uint8_t number, unsigned count)
 {
