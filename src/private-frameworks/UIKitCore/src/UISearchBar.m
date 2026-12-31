@@ -152,6 +152,10 @@ __attribute__((visibility("hidden")))
 - (void)setConversationContext:(id)context;
 @end
 
+@interface UITextField ()
+- (CGFloat)_borderRadius;
+@end
+
 @implementation UISearchTextField {
 	NSMutableArray<UISearchToken *> *_tokens;
 	NSMutableArray<UILabel *> *_chips;
@@ -183,6 +187,9 @@ __attribute__((visibility("hidden")))
 	rect.origin.x += _UIKitHasMacIdiom() ? 13 : 12;
 	return rect;
 }
+
+/* GUESS: half the height, as in pictures of macOS 26 and later. */
+- (CGFloat)_borderRadius { return _UIKitIsIOS() ? [super _borderRadius] : [self bounds].size.height / 2; }
 
 - (CGFloat)_chipsWidth
 {
@@ -365,12 +372,17 @@ __attribute__((visibility("hidden")))
 	CGSize size = [self bounds].size;
 	CGFloat top = _prompt == nil || [_prompt isHidden] ? 0 : 20;
 	[_prompt setFrame:CGRectMake(8, 2, size.width - 16, 18)];
-	CGFloat margin = _UIKitHasMacIdiom() ? 0 : 8;
+	CGFloat margin = _UIKitHasMacIdiom() ? 0 : 8, outside = 0;
+	/* The margins below the title of a navigation bar are those of macOS 27.3 (measured, tests/src/uikit_search_bar_stacked.m). */
+	if (!_UIKitIsIOS() && [[self superview] isKindOfClass:[UINavigationBar class]]) {
+		margin = outside = _UIKitHasMacIdiom() ? 12 : 20;
+		top += 10;
+	}
 	CGFloat right = size.width - margin;
 	if ([self _hasCancelButton]) {
 		CGFloat width = _UIKitIsIOS() ? 68 : 36, gap = _UIKitIsIOS() ? 4 : 11;
-		right = size.width - width - gap;
-		[_cancel setFrame:CGRectMake(size.width - width, top, width, 36)];
+		right = size.width - outside - width - gap;
+		[_cancel setFrame:CGRectMake(size.width - outside - width, top, width, 36)];
 	}
 	for (UIButton *button in @[ _results ?: (id)[NSNull null], _bookmark ?: (id)[NSNull null] ]) {
 		if (![button isKindOfClass:[UIButton class]] || [button isHidden])
