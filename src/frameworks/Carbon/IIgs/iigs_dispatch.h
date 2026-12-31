@@ -65,16 +65,21 @@ struct iigs_guest_frame {
 	struct iigs_cpu cpu;
 	struct iigs_dispatch_result report;
 	iigs_handler resume;
+	uint32_t token;
 	uint16_t stack; /* of the processor when the routine returns */
 	unsigned result_size;
 	bool emulation;
 };
 
 struct iigs_os;
-/* The state of one machine. The embedder sets mm, and os, libraries and unserved if it has any, and the rest to zero. */
+struct iigs_tools;
+/* The state of one machine. The embedder sets mm, and os, tools, libraries and unserved if it has any, and the rest to zero. Without tools
+ * (iigs_tools.h) there is no Tool Locator and no Miscellaneous Tool Set.
+ */
 struct iigs_dispatch {
 	struct iigs_mm *mm;
 	struct iigs_os *os;
+	struct iigs_tools *tools;
 	/* A program has made an operating system call with a number that is not known. It gets an error and goes on. */
 	void (*unserved)(void *context, const struct iigs_dispatch_result *result);
 	void *unserved_context;

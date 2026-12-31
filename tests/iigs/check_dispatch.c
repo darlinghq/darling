@@ -203,10 +203,13 @@ static void frames(void)
 	CHECK(cpu->a == IIGS_MM_HANDLE && (cpu->p & IIGS_P_C) && cpu->s == 6 && cpu->pbr == 2 && cpu->pc == 0x0104);
 
 	/* Calls that are not served stop at the vector, with the processor as it was. */
-	const uint8_t unknown[] = {0xa2, 0x03, 0x02, 0x22, 0, 0, 0xe1, 0xdb};
+	const uint8_t unknown[] = {0xa2, 0x07, 0x02, 0x22, 0, 0, 0xe1, 0xdb};
 	CHECK(run(s, unknown, sizeof(unknown)) == IIGS_STOP_TRAP);
 	CHECK(result->stop == IIGS_DISPATCH_MISSING && !result->call && result->family == IIGS_CALL_TOOL);
-	CHECK(result->number == 0x0203 && result->caller == CODE + 3 && cpu->s == STACK - 3);
+	CHECK(result->number == 0x0207 && result->caller == CODE + 3 && cpu->s == STACK - 3);
+	/* So do those of the tool sets that need a state, when there is none. */
+	enter(s, 0xe10000, 0x0403, 0x2000);
+	CHECK(!iigs_dispatch_trap(&s->dispatch, cpu) && result->stop == IIGS_DISPATCH_MISSING && result->call);
 	enter(s, 0xe1000c, 0x0902, 0x2000);
 	iigs_write(ram + 0x2001, 3, 0x020203);
 	iigs_write(ram + 0x2004, 3, 0x030303);

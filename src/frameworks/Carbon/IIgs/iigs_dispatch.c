@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Lubos Dolezel
 
-#include "iigs_handlers.h"
+#include "iigs_tools_internal.h"
 
 #include <string.h>
 
@@ -20,11 +20,17 @@ static const struct iigs_call calls[] = {
  * the stack. */
 #define OS_VECTOR 0xe100a8u
 #define OS_VECTOR_STACK 0xe100b0u
+/* Where a function of a tool set can jump to when it is done, with the error in X and the size of its parameters in Y (IIgs Technical
+ * Note 73). The first one also takes back the busy flag of the Scheduler, which this system does not need. */
+#define TO_BUSY_STRIP 0xe10180u
+#define TO_STRIP 0xe10184u
 
-/* GUESS: where a routine of the guest and an initialization segment return to. The addresses are ours, in the page of the system's
- * vectors that native code answers; Apple's manuals name none for this.
+/* GUESS: where a routine of the guest, a function of a tool set of the guest and an initialization segment return to, and
+ * IIGS_NATIVE_TOOL_VECTOR. The addresses are ours, in the page of the system's vectors that native code answers; Apple's manuals name
+ * none for this.
  */
 #define GUEST_RETURN 0xe101fcu
+#define TOOL_RETURN 0xe101f0u
 #define INIT_RETURN 0xe101f4u
 
 const struct iigs_call *iigs_call_lookup(enum iigs_call_family family, uint16_t number)
@@ -44,8 +50,16 @@ const struct iigs_call *iigs_call_lookup(enum iigs_call_family family, uint16_t 
 }
 
 static const struct iigs_handler_table *const own_toolsets[256] = {
+	[1] = &iigs_locator_handlers,
 	[2] = &iigs_memory_handlers,
+	[3] = &iigs_misc_handlers,
 };
+
+/* The first and the third need the state in dispatch->tools. */
+static const struct iigs_handler_table *own_toolset(const struct iigs_dispatch *dispatch, uint8_t number)
+{
+	return number == 2 || (dispatch->tools && dispatch->mm) ? own_toolsets[number] : NULL;
+}
 
 bool iigs_dispatch_register(struct iigs_dispatch *dispatch, uint8_t number, struct iigs_toolset toolset)
 {
@@ -72,8 +86,34 @@ iigs_handler iigs_handler_for(const struct iigs_dispatch *dispatch, const struct
 	if (table && function == 4) /* the version call of every tool set (Toolbox Reference 1, chapter 2) */
 		return toolset_version;
 	if (!table)
-		table = own_toolsets[call->number & 0xff];
+		table = own_toolset(dispatch, (uint8_t)call->number);
 	return table && function < table->count ? table->handlers[function] : NULL;
+}
+
+bool iigs_tool_native(const struct iigs_dispatch *dispatch, uint16_t number)
+{
+	return iigs_handler_for(dispatch, iigs_call_lookup(IIGS_CALL_TOOL, number)) != NULL;
+}
+
+bool iigs_tool_present(const struct iigs_dispatch *dispatch, uint16_t set)
+{
+	return set && set < 256 && (dispatch->toolsets[set].handlers || own_toolset(dispatch, (uint8_t)set) ||
+		(dispatch->tools && dispatch->tools->slots[0][set].table));
+}
+
+uint16_t iigs_tool_version(const struct iigs_dispatch *dispatch, uint8_t set)
+{
+	static const uint16_t versions[256] = {
+		[1] = IIGS_TOOL_LOCATOR_VERSION, [2] = IIGS_MM_VERSION, [3] = IIGS_MISC_TOOLS_VERSION,
+	};
+	if (dispatch->toolsets[set].handlers)
+		return dispatch->toolsets[set].version;
+	return own_toolset(dispatch, set) ? versions[set] : 0;
+}
+
+bool iigs_tool_target(const struct iigs_memory *memory, uint32_t address)
+{
+	return address && iigs_guest_range(memory, address, 1, false) && !(memory->page[address >> 8] & IIGS_PAGE_TRAP);
 }
 
 /* W65C816S data sheet, stack pointer: in emulation mode the stack stays in page one. offset 1 is the byte pushed last. */
@@ -132,6 +172,8 @@ void iigs_dispatch_install(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu)
 	cpu->memory->page[GUEST_RETURN >> 8] |= IIGS_PAGE_TRAP;
 	cpu->context = dispatch;
 	cpu->trap = iigs_dispatch_trap;
+	if (dispatch->tools)
+		iigs_misc_install(dispatch->tools, cpu->memory);
 }
 
 /* Take the parameters off the stack, leave the result there and go back to the program. The accumulator gets the error, the carry flag
@@ -237,9 +279,13 @@ static bool invoke(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu,
 	const struct iigs_call *call = report->call;
 	struct iigs_invocation request = {
 		.dispatch = dispatch, .memory = cpu->memory, .report = report, .returned = returned, .cpu = cpu,
-		.context = call->family == IIGS_CALL_TOOL ? dispatch->toolsets[call->number & 0xff].context : NULL,
+		.context = call && call->family == IIGS_CALL_TOOL ? dispatch->toolsets[call->number & 0xff].context : NULL,
 		.guest.registers = registers(cpu),
 	};
+	if (!call) { /* a routine that interrupted the program */
+		handler(&request);
+		return report->stop == IIGS_DISPATCH_NONE;
+	}
 	/* A program pushes the first parameter first, so it is at the highest address. */
 	unsigned offset = (unsigned)report->stack_size - call->result_bytes;
 	for (unsigned i = 0; call->family == IIGS_CALL_TOOL && i < call->parameter_count; ++i) {
@@ -257,19 +303,20 @@ static bool invoke(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu,
 
 bool iigs_guest_enter(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu, const struct iigs_guest_request *request)
 {
-	uint8_t frame[3 + 2 * IIGS_GUEST_STACK_BYTES] = {0};
+	uint8_t frame[6 + 2 * IIGS_GUEST_STACK_BYTES] = {0};
 	if (!request->resume || request->argument_size > IIGS_GUEST_STACK_BYTES ||
 		request->result_size > IIGS_GUEST_STACK_BYTES || dispatch->guest_depth == IIGS_GUEST_DEPTH ||
-		!iigs_guest_range(cpu->memory, request->target, 1, false) ||
-		(cpu->memory->page[request->target >> 8] & IIGS_PAGE_TRAP))
+		!iigs_tool_target(cpu->memory, request->target))
 		return false;
-	unsigned size = 3 + request->argument_size + request->result_size;
+	unsigned header = request->tool_entry ? 6 : 3;
+	unsigned size = header + request->argument_size + request->result_size;
 	/* Do not let the frame wrap in page one over the stack that is there. */
 	bool emulation = cpu->e && !request->native;
 	if (emulation && size > (cpu->s & 0xffu))
 		return false;
-	iigs_write(frame, 3, GUEST_RETURN - 1);
-	memcpy(frame + 3, request->arguments, request->argument_size);
+	iigs_write(frame, 3, TOOL_RETURN - 1);
+	iigs_write(frame + header - 3, 3, GUEST_RETURN - 1);
+	memcpy(frame + header, request->arguments, request->argument_size);
 	struct iigs_cpu entry = *cpu;
 	entry.e = emulation;
 	uint16_t expected = stack_address(&entry, 0u - request->result_size);
@@ -277,7 +324,7 @@ bool iigs_guest_enter(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu, cons
 	if (!stack_write(&entry, 1, frame, size))
 		return false;
 	dispatch->guest[dispatch->guest_depth++] = (struct iigs_guest_frame){
-		.cpu = *cpu, .report = dispatch->result, .resume = request->resume,
+		.cpu = *cpu, .report = dispatch->result, .resume = request->resume, .token = request->token,
 		.stack = expected, .result_size = request->result_size, .emulation = emulation,
 	};
 	entry.pc = (uint16_t)request->target;
@@ -304,7 +351,7 @@ static bool return_from_guest(struct iigs_dispatch *dispatch, struct iigs_cpu *c
 		return bad_guest(dispatch);
 	const struct iigs_guest_frame *saved = &dispatch->guest[--dispatch->guest_depth];
 	iigs_handler resume = saved->resume;
-	struct iigs_guest_result returned = {.registers = registers(cpu)};
+	struct iigs_guest_result returned = {.registers = registers(cpu), .token = saved->token};
 	dispatch->result = saved->report;
 	if (cpu->s != saved->stack || cpu->e != saved->emulation || !stack_read(cpu, 1, returned.bytes, saved->result_size))
 		return bad_guest(dispatch);
@@ -410,6 +457,48 @@ static bool jump_load(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu)
 	return true;
 }
 
+/* Go back to an RTL address that is on the stack, and take pop bytes off. */
+static bool long_return(struct iigs_cpu *cpu, uint32_t rtl, unsigned pop)
+{
+	cpu->s = stack_address(cpu, pop);
+	cpu->pc = (uint16_t)(rtl + 1);
+	cpu->pbr = (uint8_t)(rtl >> 16);
+	return true;
+}
+
+/* Take the parameters from under the two return addresses. */
+static bool strip(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu)
+{
+	uint8_t returns[6];
+	if (!stack_read(cpu, 1, returns, 6) || !stack_write(cpu, cpu->y + 4u, returns + 3, 3))
+		return stop(dispatch, IIGS_DISPATCH_BAD_FRAME);
+	cpu->a = cpu->x;
+	cpu->p = (uint8_t)((cpu->p & ~IIGS_P_C) | (cpu->x ? IIGS_P_C : 0));
+	return long_return(cpu, iigs_read(returns, 3), cpu->y + 3u);
+}
+
+/* Have the guest's own tool set answer a call: the function gets its work area in A and Y, and finds two return addresses on the stack
+ * (Toolbox Reference 2, appendix A).
+ */
+static bool enter_tool(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu, const struct iigs_tool_slot *slot, uint32_t target, bool second)
+{
+	if (!second) {
+		uint8_t rtl[3];
+		struct iigs_cpu entry = *cpu;
+		iigs_write(rtl, sizeof(rtl), TOOL_RETURN - 1);
+		entry.s = stack_address(cpu, 0u - (unsigned)sizeof(rtl));
+		if (!stack_write(&entry, 1, rtl, sizeof(rtl)))
+			return stop(dispatch, IIGS_DISPATCH_BAD_FRAME);
+		cpu->s = entry.s;
+	}
+	cpu->a = (uint16_t)slot->work_area;
+	cpu->y = (uint16_t)(slot->work_area >> 16);
+	cpu->p &= (uint8_t)~(IIGS_P_M | IIGS_P_X);
+	cpu->pc = (uint16_t)target;
+	cpu->pbr = (uint8_t)(target >> 16);
+	return true;
+}
+
 static bool dispatch_os(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu)
 {
 	struct iigs_dispatch_result *report = &dispatch->result;
@@ -465,10 +554,16 @@ bool iigs_dispatch_trap(void *context, struct iigs_cpu *cpu)
 	report->caller = jsl(iigs_read(returns, 3));
 	bool second = false;
 	switch (report->vector) {
+	case TOOL_RETURN:
+		return long_return(cpu, iigs_read(returns, 3), 3);
+	case TO_BUSY_STRIP:
+	case TO_STRIP:
+		return strip(dispatch, cpu);
 	case IIGS_JUMP_LOAD_VECTOR:
 		return jump_load(dispatch, cpu);
 	case TOOL_VECTOR_2:
 	case USER_VECTOR_2:
+	case IIGS_NATIVE_TOOL_VECTOR:
 		second = true;
 		if (!stack_read(cpu, 4, returns + 3, 3))
 			return stop(dispatch, IIGS_DISPATCH_BAD_FRAME);
@@ -483,6 +578,12 @@ bool iigs_dispatch_trap(void *context, struct iigs_cpu *cpu)
 	report->family = report->vector == USER_VECTOR || report->vector == USER_VECTOR_2 ? IIGS_CALL_USER : IIGS_CALL_TOOL;
 	report->number = cpu->x;
 	const struct iigs_call *call = report->call = iigs_call_lookup(report->family, report->number);
+	if (dispatch->tools && !cpu->e && report->vector != IIGS_NATIVE_TOOL_VECTOR) {
+		const struct iigs_tool_slot *slot = &dispatch->tools->slots[report->family == IIGS_CALL_USER][report->number & 0xff];
+		uint32_t entry = iigs_tool_entry(cpu->memory, slot, report->number >> 8);
+		if (entry && iigs_tool_target(cpu->memory, entry + 1))
+			return enter_tool(dispatch, cpu, slot, entry + 1, second);
+	}
 	if (!call)
 		return stop(dispatch, IIGS_DISPATCH_MISSING);
 	unsigned header = second ? 6u : 3u;
