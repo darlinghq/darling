@@ -81,8 +81,8 @@
 
 - (instancetype)initWithFrame:(CGRect)frame
 {
-	if ((self = [super initWithFrame:frame]))
-		[self _effectViewInit];
+	if ((self = [self initWithEffect:nil]))
+		[self setFrame:frame];
 	return self;
 }
 
@@ -104,8 +104,10 @@
 
 - (instancetype)initWithEffect:(UIVisualEffect *)effect
 {
-	if ((self = [self initWithFrame:CGRectZero]))
+	if ((self = [super initWithFrame:CGRectZero])) {
+		[self _effectViewInit];
 		[self setEffect:effect];
+	}
 	return self;
 }
 

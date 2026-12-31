@@ -154,11 +154,17 @@ static UIFont *labelFontOfCell(UITableViewCellStyle style, BOOL detail)
 	return self;
 }
 
+/* QUIRK: a cell made with -init or -initWithFrame: goes through -initWithStyle:reuseIdentifier:, where subclasses set
+ * themselves up, and gets that one's size, not the frame's.
+ * Evidence: black-box observation on macOS 27.3, Mac Catalyst (tier 2). Test: tests/src/uikit_view_initializer_chains.m */
+- (instancetype)init
+{
+	return [self initWithFrame:CGRectMake(0, 0, 320, defaultRowHeight)];
+}
+
 - (instancetype)initWithFrame:(CGRect)frame
 {
-	if ((self = [super initWithFrame:frame]))
-		[self _cellInit:UITableViewCellStyleDefault identifier:nil];
-	return self;
+	return [self initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
 }
 
 - (instancetype)initWithFrame:(CGRect)frame reuseIdentifier:(NSString *)identifier
