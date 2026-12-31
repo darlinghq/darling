@@ -88,7 +88,7 @@ static int run_to(const char *program, char **env, const char *errors)
 	posix_spawn_file_actions_t actions;
 	posix_spawn_file_actions_init(&actions);
 	if (errors != NULL)
-		// send the child's stderr to a file; Example (#bybylang): child.stderr = open(errors, w)
+		// the child's standard error goes to the file
 		posix_spawn_file_actions_addopen(&actions, 2, errors, O_WRONLY | O_CREAT | O_TRUNC, 0644);
 	int rc = posix_spawn(&pid, program, &actions, NULL, args, env);
 	posix_spawn_file_actions_destroy(&actions);
@@ -107,14 +107,13 @@ static int run(const char *program, char **env)
 	return run_to(program, env, NULL);
 }
 
-// Whether the start of the file contains the word; Example (#bybylang): fn mentions(path, word) -> bool
+// Whether the start of the file contains the word
 static int file_mentions(const char *path, const char *word)
 {
 	char text[4096];
 	FILE *f = fopen(path, "r");
 	if (f == NULL)
 		return 0;
-	// read what fits and end it as a string; Example (#bybylang): text = f.read(4095)
 	size_t length = fread(text, 1, sizeof(text) - 1, f);
 	text[length] = 0;
 	fclose(f);
@@ -197,7 +196,6 @@ int main(int argc, char **argv)
 	snprintf(simulator, sizeof(simulator), "%s/simulator-program", base);
 	snprintf(path, sizeof(path), "%s/usr/lib/libz.1.dylib", root);
 	unlink(path);
-	// check each simulator platform in turn; Example (#bybylang): for p in platforms
 	for (size_t i = 0; i < sizeof(platforms) / sizeof(platforms[0]); i++) {
 		if (make_simulator_copy(self, simulator, platforms[i]) != 0) {
 			printf("FAIL cannot make the simulator copy\n");
