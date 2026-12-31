@@ -23,11 +23,15 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <poll.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/attr.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <sys/xattr.h>
 #include <unistd.h>
 
@@ -360,6 +364,118 @@ static void test_resource_fork_written_in_pieces(void)
 	CHECK(unlink(f) == 0);
 	free(fork);
 	free(back);
+}
+
+// A live filename can end in the same suffix that Linux prints for an
+// unlinked descriptor. A partial write must still preserve the rest of the
+// fork, and removing it must not expose an older copy (macOS 27.3.1, APFS).
+static void test_resource_fork_deleted_suffix(void)
+{
+	const char* original = P("ordinary");
+	const char* path = P("live (deleted)");
+	enum { size = 128 * 1024 };
+	unsigned char* data = pattern(size, 7);
+	unsigned char* back = malloc(size);
+
+	CHECK(back != NULL);
+	if (back != NULL)
+	{
+		make_file("ordinary", "");
+		CHECK(setxattr(original, RF, data, size, 0, 0) == 0);
+		CHECK(rename(original, path) == 0);
+		CHECK(setxattr(path, RF, "Z", 1, 1, 0) == 0);
+		data[1] = 'Z';
+		CHECK(getxattr(path, RF, back, size, 0, 0) == size && !memcmp(data, back, size));
+		CHECK(removexattr(path, RF, 0) == 0);
+		CHECK(getxattr(path, RF, NULL, 0, 0, 0) == -1 && errno == ENOATTR);
+		CHECK(setxattr(path, RF, data, size, 0, XATTR_CREATE) == 0);
+		CHECK(unlink(path) == 0);
+	}
+	free(back);
+	free(data);
+}
+
+// At most one byte is outstanding in each direction. Do not wait forever
+// if a writer gets stuck, or deliver SIGPIPE if the peer has already exited.
+static int writer_receive(int fd, char* op)
+{
+	struct pollfd p = { fd, POLLIN, 0 };
+	if (poll(&p, 1, 10000) <= 0)
+		return -1;
+	return (int) recv(fd, op, 1, MSG_DONTWAIT);
+}
+
+static int writer_finished(pid_t child)
+{
+	int status;
+
+	for (int i = 0; i < 500; i++)
+	{
+		pid_t p = waitpid(child, &status, WNOHANG);
+		if (p == child)
+			return WIFEXITED(status) && WEXITSTATUS(status) == 0;
+		if (p < 0 && errno != EINTR)
+			return 0;
+		usleep(10000);
+	}
+	kill(child, SIGKILL);
+	for (int i = 0; i < 100 && waitpid(child, &status, WNOHANG) == 0; i++)
+		usleep(10000);
+	return 0;
+}
+
+// Two processes write different bytes of a small resource fork. Whatever
+// their order, both edits must survive (macOS 27.3.1, APFS and HFS+).
+static void test_resource_fork_concurrent_writes(void)
+{
+	const char* path = P("writers");
+	int fd = open(path, O_CREAT | O_RDWR, 0600);
+	int channel[2];
+	CHECK(fd >= 0);
+	if (fd < 0) return;
+	int rc = socketpair(AF_UNIX, SOCK_STREAM, 0, channel);
+	CHECK(rc == 0);
+	if (rc) { close(fd); unlink(path); return; }
+
+	pid_t child = fork();
+	if (child == 0)
+	{
+		close(channel[0]);
+		int other = open(path, O_RDWR);
+		char op;
+		int n;
+		if (other < 0) _exit(1);
+		while ((n = writer_receive(channel[1], &op)) == 1)
+		{
+			// Use a separate open, the inherited descriptor and the path.
+			if (op == 2)
+				rc = setxattr(path, RF, "B", 1, 1, 0);
+			else
+				rc = fsetxattr(op == 0 ? other : fd, RF, "B", 1, 1, 0);
+			if (rc || send(channel[1], &op, 1, MSG_DONTWAIT | MSG_NOSIGNAL) != 1)
+				_exit(1);
+		}
+		_exit(n != 0);
+	}
+	close(channel[1]);
+	CHECK(child > 0);
+	enum { rounds = 300 };
+	int i;
+	for (i = 0; child > 0 && i < rounds; i++)
+	{
+		char op = i % 3, reply, buf[2];
+		CHECK(fsetxattr(fd, RF, "00", 2, 0, 0) == 0);
+		if (send(channel[0], &op, 1, MSG_DONTWAIT | MSG_NOSIGNAL) != 1) break;
+		CHECK(fsetxattr(fd, RF, "A", 1, 0, 0) == 0);
+		if (writer_receive(channel[0], &reply) != 1 || reply != op) break;
+		CHECK(fgetxattr(fd, RF, buf, sizeof(buf), 0, 0) == 2 && !memcmp(buf, "AB", 2));
+	}
+	CHECK(i == rounds);
+	close(channel[0]);
+	if (child > 0)
+		CHECK(writer_finished(child));
+	close(fd);
+	CHECK(unlink(path) == 0);
 }
 
 // QUIRK: an empty write at a position past the end of the fork succeeds and leaves the fork as it is (macOS
@@ -833,6 +949,8 @@ int main(void)
 
 	test_large_resource_fork();
 	test_resource_fork_written_in_pieces();
+	test_resource_fork_deleted_suffix();
+	test_resource_fork_concurrent_writes();
 	test_resource_fork_empty_write();
 	test_large_named_attribute();
 	test_native_attributes_stay_native();
