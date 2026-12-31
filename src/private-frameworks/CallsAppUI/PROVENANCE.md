@@ -11,6 +11,7 @@ measured by name with public runtime functions and programs of our own on macOS 
 | Requirements of `RecentsDetailProvider`, and which of them have a default | from the imported names |
 | What the defaults return | guess |
 | Requirements of `LegacyMailboxServiceProtocol`, cases of `AppType` other than `FaceTime` | unknown, missing |
-| The views are empty | known difference, logged |
+| `RecentsViewController` empty-list UI (`Recents` header, `All`/`Missed` segmented filter, `UITableView`, `"No Recents"` / `"No Missed Calls"` placeholder) | guess, Darling's own UI |
+| `VoicemailDetailViewController` is empty | known difference, logged |
 | Other names of the framework | missing |
 | Dylib versions `1.0.0`, 64-bit only | guess |
