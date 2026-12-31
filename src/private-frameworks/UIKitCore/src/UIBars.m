@@ -109,6 +109,41 @@ BOOL _UIKitBarsHaveGlass(void)
 
 @end
 
+@interface UIKitBarGlassView : UIView
+- (void)_setMaterialTint:(UIColor *)tint;
+@end
+
+@implementation UIKitBarGlassView {
+	CALayer *_backdrop;
+	UIColor *_materialTint;
+}
+
+- (void)_setMaterialTint:(UIColor *)tint
+{
+	_materialTint = tint;
+	UIColor *fallback = _UIKitConfigureBackdrop(&_backdrop, UIKitBackdropBarGlass, [self traitCollection], tint);
+	[self setBackgroundColor:fallback];
+	if (_backdrop != nil && [_backdrop superlayer] == nil) {
+		[_backdrop setDarlingFillsSuperlayerBounds:YES];
+		[_backdrop setFrame:[self bounds]];
+		[[self layer] insertSublayer:_backdrop atIndex:0];
+	}
+}
+
+- (void)setBounds:(CGRect)bounds
+{
+	[super setBounds:bounds];
+	[_backdrop setFrame:[self bounds]];
+}
+
+- (void)traitCollectionDidChange:(UITraitCollection *)previous
+{
+	[super traitCollectionDidChange:previous];
+	[self _setMaterialTint:_materialTint];
+}
+
+@end
+
 /* Puts backgrounds behind a bar's buttons, given in the order they stand in: neighbours share one, while a prominent
  * button has its own, filled with its tint, and so has one that doesn't share.
  * GUESS: the size and the plain look are taken from pictures of macOS 26, not measured. */
@@ -134,10 +169,9 @@ NSArray<UIView *> *_UIKitBarGlass(UIView *bar, NSArray<UIBarButtonItem *> *items
 			[[made lastObject] setFrame:CGRectUnion([[made lastObject] frame], frame)];
 			continue;
 		}
-		UIView *glass = [[UIView alloc] initWithFrame:frame];
+		UIKitBarGlassView *glass = [[UIKitBarGlassView alloc] initWithFrame:frame];
 		[glass setUserInteractionEnabled:NO];
-		[glass setBackgroundColor:[item style] == UIBarButtonItemStyleDone ? [item tintColor] ?: [bar tintColor]
-		                                                                   : [UIColor colorWithWhite:0.5 alpha:0.16]];
+		[glass _setMaterialTint:[item style] == UIBarButtonItemStyleDone ? [item tintColor] ?: [bar tintColor] : nil];
 		[[glass layer] setCornerRadius:18];
 		[bar insertSubview:glass atIndex:0];
 		[made addObject:glass];
@@ -260,7 +294,7 @@ static id searchControllerOf(UINavigationItem *item)
 	if ([self _showsLargeTitle])
 		height += 52;
 	if ([searchControllerOf(top) respondsToSelector:@selector(searchBar)])
-		height += 52;
+		height += _UIKitIsIOS() ? 52 : 54;
 	return height;
 }
 
@@ -570,10 +604,14 @@ static CGFloat naturalWidth(UIView *view)
 	}
 	if (_titleView != nil) {
 		CGRect frame = [_titleView frame];
-		CGFloat margin = MAX(left, bounds.size.width - right);
+		/* In the middle of the bar if it fits there, else in the room between the buttons, 16 from them; without a button 20
+		 * from the edge.  Measured with Mac Catalyst on macOS 27.3; iOS was not measured. */
+		CGFloat first = [_leftViews count] > 0 ? left + 8 : 20;
+		CGFloat last = [_rightViews count] > 0 ? right - 8 : bounds.size.width - 20;
 		CGFloat adjustment = [self titleVerticalPositionAdjustmentForBarMetrics:UIBarMetricsDefault];
-		frame.size.width = MIN(naturalWidth(_titleView), MAX(bounds.size.width - 2 * margin, 0));
-		frame.origin = CGPointMake(floor((bounds.size.width - frame.size.width) / 2),
+		frame.size.width = MIN(naturalWidth(_titleView), MAX(last - first, 0));
+		CGFloat middle = floor((bounds.size.width - frame.size.width) / 2);
+		frame.origin = CGPointMake(MAX(first, MIN(middle, last - frame.size.width)),
 		                           floor((44 - frame.size.height) / 2) + adjustment);
 		[_titleView setFrame:frame];
 	}
@@ -582,7 +620,11 @@ static CGFloat naturalWidth(UIView *view)
 		[_largeLabel setFrame:CGRectMake(16, y, MAX(bounds.size.width - 32, 0), 52)];
 		y += 52;
 	}
-	[_searchBar setFrame:CGRectMake(8, y, MAX(bounds.size.width - 16, 0), 52)];
+	/* On macOS the search bar is as wide as this one, and has its margins inside. */
+	if (_UIKitIsIOS())
+		[_searchBar setFrame:CGRectMake(8, y, MAX(bounds.size.width - 16, 0), 52)];
+	else
+		[_searchBar setFrame:CGRectMake(0, y, bounds.size.width, 54)];
 	[_glass makeObjectsPerformSelector:@selector(removeFromSuperview)];
 	_glass = _UIKitBarGlass(self, [_madeItems sortedArrayUsingComparator:^(UIBarButtonItem *a, UIBarButtonItem *b) {
 		CGFloat first = minX(self, [a _view]), second = minX(self, [b _view]);
