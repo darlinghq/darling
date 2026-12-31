@@ -211,6 +211,46 @@ tool	1311	RenamePathname	0	4,4	GS/OS Ref., ch. 8
 tool	2011	InitialLoad2	10	2,4,2,2	GS/OS Ref., ch. 8
 tool	2111	GetUserID2	2	4	GS/OS Ref., ch. 8
 tool	2211	LGetPathname2	4	2,2	GS/OS Ref., ch. 8
+tool	011E	ResourceBootInit	0	-	Toolbox Ref. 3, ch. 45
+tool	021E	ResourceStartUp	0	2	Toolbox Ref. 3, ch. 45
+tool	031E	ResourceShutDown	0	-	Toolbox Ref. 3, ch. 45
+tool	041E	ResourceVersion	2	-	Toolbox Ref. 3, ch. 45
+tool	051E	ResourceReset	0	-	Toolbox Ref. 3, ch. 45
+tool	061E	ResourceStatus	2	-	Toolbox Ref. 3, ch. 45
+tool	091E	CreateResourceFile	0	4,2,2,4	Toolbox Ref. 3, ch. 45
+tool	0A1E	OpenResourceFile	2	2,4,4	Toolbox Ref. 3, ch. 45
+tool	0B1E	CloseResourceFile	0	2	Toolbox Ref. 3, ch. 45
+tool	0C1E	AddResource	0	4,2,2,4	Toolbox Ref. 3, ch. 45
+tool	0D1E	UpdateResourceFile	0	2	Toolbox Ref. 3, ch. 45
+tool	0E1E	LoadResource	4	2,4	Toolbox Ref. 3, ch. 45
+tool	0F1E	RemoveResource	0	2,4	Toolbox Ref. 3, ch. 45
+tool	101E	MarkResourceChange	0	2,2,4	Toolbox Ref. 3, ch. 45
+tool	111E	SetCurResourceFile	0	2	Toolbox Ref. 3, ch. 45
+tool	121E	GetCurResourceFile	2	-	Toolbox Ref. 3, ch. 45
+tool	131E	SetCurResourceApp	0	2	Toolbox Ref. 3, ch. 45
+tool	141E	GetCurResourceApp	2	-	Toolbox Ref. 3, ch. 45
+tool	151E	HomeResourceFile	2	2,4	Toolbox Ref. 3, ch. 45
+tool	161E	WriteResource	0	2,4	Toolbox Ref. 3, ch. 45
+tool	171E	ReleaseResource	0	2,2,4	Toolbox Ref. 3, ch. 45
+tool	181E	DetachResource	0	2,4	Toolbox Ref. 3, ch. 45
+tool	191E	UniqueResourceID	4	2,2	Toolbox Ref. 3, ch. 45
+tool	1A1E	SetResourceID	0	4,2,4	Toolbox Ref. 3, ch. 45
+tool	1B1E	GetResourceAttr	2	2,4	Toolbox Ref. 3, ch. 45
+tool	1C1E	SetResourceAttr	0	2,2,4	Toolbox Ref. 3, ch. 45
+tool	1D1E	GetResourceSize	4	2,4	Toolbox Ref. 3, ch. 45
+tool	1E1E	MatchResourceHandle	0	4,4	Toolbox Ref. 3, ch. 45
+tool	1F1E	GetOpenFileRefNum	2	2	Toolbox Ref. 3, ch. 45
+tool	201E	CountTypes	2	-	Toolbox Ref. 3, ch. 45
+tool	211E	GetIndType	2	2	Toolbox Ref. 3, ch. 45
+tool	221E	CountResources	4	2	Toolbox Ref. 3, ch. 45
+tool	231E	GetIndResource	4	2,4	Toolbox Ref. 3, ch. 45
+tool	241E	SetResourceLoad	2	2	Toolbox Ref. 3, ch. 45
+tool	251E	SetResourceFileDepth	2	2	Toolbox Ref. 3, ch. 45
+tool	261E	GetMapHandle	4	2	Toolbox Ref. 3, ch. 45
+tool	271E	LoadAbsResource	4	4,4,2,4	Toolbox Ref. 3, ch. 45
+tool	281E	ResourceConverter	0	4,2,2	Toolbox Ref. 3, ch. 45
+tool	2E1E	OpenResourceFileByID	2	2,2	System 6.0.1 Prog. Ref., ch. 1
+tool	2F1E	CompactResourceFile	0	2,2	System 6.0.1 Prog. Ref., ch. 1
 os	0001	CREATE	0	4,2,2,4,2,2,2	GS/OS Ref., app. A, p. 369
 os	0002	DESTROY	0	4	GS/OS Ref., app. A, p. 374
 os	0004	CHANGE_PATH	0	4,4	GS/OS Ref., app. A, p. 365
