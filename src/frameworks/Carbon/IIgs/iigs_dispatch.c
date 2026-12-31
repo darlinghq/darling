@@ -433,7 +433,14 @@ static bool dispatch_os(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu)
 	report->number = (uint16_t)iigs_read(bytes, 2);
 	report->parameter_block = iigs_read(bytes + 2, 4);
 	report->call = iigs_call_lookup(report->family, report->number);
-	return report->call && dispatch->os ? invoke(dispatch, cpu, iigs_os_handler, NULL) : stop(dispatch, IIGS_DISPATCH_MISSING);
+	if (!dispatch->os)
+		return stop(dispatch, IIGS_DISPATCH_MISSING);
+	if (report->call)
+		return invoke(dispatch, cpu, iigs_os_handler, NULL);
+	report->error = 0x01; /* a bad call number (GS/OS Reference, table 3-3) */
+	if (dispatch->unserved)
+		dispatch->unserved(dispatch->unserved_context, report);
+	return complete_os(dispatch, cpu, report->error);
 }
 
 bool iigs_dispatch_trap(void *context, struct iigs_cpu *cpu)

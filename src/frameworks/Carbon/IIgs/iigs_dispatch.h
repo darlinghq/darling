@@ -71,10 +71,13 @@ struct iigs_guest_frame {
 };
 
 struct iigs_os;
-/* The state of one machine. The embedder sets mm, and os and libraries if it has any, and the rest to zero. */
+/* The state of one machine. The embedder sets mm, and os, libraries and unserved if it has any, and the rest to zero. */
 struct iigs_dispatch {
 	struct iigs_mm *mm;
 	struct iigs_os *os;
+	/* A program has made an operating system call with a number that is not known. It gets an error and goes on. */
+	void (*unserved)(void *context, const struct iigs_dispatch_result *result);
+	void *unserved_context;
 	struct iigs_omf_libraries libraries;
 	struct iigs_omf_image *image;
 	struct iigs_toolset toolsets[256]; /* see iigs_dispatch_register */
