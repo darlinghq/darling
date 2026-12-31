@@ -53,6 +53,8 @@ static BOOL solving;
 	NSMutableArray<UILayoutGuide *> *guides;
 	_UISystemLayoutGuide *system[SystemGuideCount];
 	BOOL noTranslation, updated, preservesSuperviewMargins, marginsIgnoreSafeArea;
+	/* Its -layoutSubviews is running. */
+	BOOL layingOut;
 	uint64_t intrinsicInvalidatedAt;
 	/* The width the second intrinsic size calculation was made for; 0 for none. */
 	CGFloat secondPassWidth;
@@ -189,6 +191,18 @@ static void markChanged(UIView *view)
 	markRoot(rootOf(view));
 }
 
+/* QUIRK: has the pass that lays out the view made again.  A view that is laid out
+ * alone is not laid out itself for this, only what the pass moves is: a cell whose
+ * -layoutSubviews changes its constraints, or a size they use, is not laid out
+ * again and again.  Not documented.  Evidence: black-box observation on macOS
+ * 26.7.3 (Mac Catalyst, tier 2).  Test: tests/src/uikit_cells_laid_out_alone.m */
+static void askForPass(UIView *view)
+{
+	while ([view superview] != nil)
+		view = [view superview];
+	[[view layer] setNeedsLayout];
+}
+
 static void markAloneBelow(UIView *view)
 {
 	for (UIView *subview in [view subviews]) {
@@ -211,8 +225,9 @@ static void constraintsChanged(UIView *view)
 	markChanged(view);
 	/* The layers are flagged directly: invalidating constraints or the intrinsic content size does not send
 	 * -setNeedsLayout (checked on macOS 26.7.3, Mac Catalyst).  Test: uikit_swift_property_wrappers. */
-	[[view layer] setNeedsLayout];
-	[[rootOf(view) layer] setNeedsLayout];
+	if (!layoutState(view)->layingOut || !laidOutAlone(view))
+		[[view layer] setNeedsLayout];
+	askForPass(view);
 }
 
 void _UIViewLayoutInputsDidChange(UIView *view)
@@ -265,7 +280,7 @@ void _UIViewIntrinsicSizeDidInvalidate(UIView *view)
 	 * pass asks for the size again, and only a changed frame has its superview
 	 * laid out. Not documented. Evidence: black-box observation on macOS 26.7.3
 	 * (Mac Catalyst, tier 2). Test: tests/src/uikit_invalidate_size.m */
-	[[rootOf(view) layer] setNeedsLayout];
+	askForPass(view);
 }
 
 static BOOL itemIsWithin(id item, UIView *view)
@@ -410,6 +425,19 @@ static void updateSystemGuides(UIView *view)
 	}
 	for (UIView *subview in [view subviews])
 		updateSystemGuides(subview);
+}
+
+/* Around -layoutSubviews.  Returns the previous value. */
+BOOL _UIViewSetLayingOut(UIView *view, BOOL layingOut)
+{
+	if (!usesConstraints)
+		return NO;
+	_UIViewLayoutState *state = layingOut ? layoutState(view) : existingState(view);
+	if (state == nil)
+		return NO;
+	BOOL previous = state->layingOut;
+	state->layingOut = layingOut;
+	return previous;
 }
 
 #pragma mark - The layout pass

@@ -39,6 +39,7 @@ FOUNDATION_EXPORT void _UIViewWillLeaveSuperview(UIView *view, UIView *superview
 FOUNDATION_EXPORT void _UIViewNoteConstraintClass(UIView *view) UIKIT_HIDDEN;
 /* Brings constraints up to date and solves them for the hierarchy view is in. */
 FOUNDATION_EXPORT void _UIViewApplyConstraintLayout(UIView *view) UIKIT_HIDDEN;
+FOUNDATION_EXPORT BOOL _UIViewSetLayingOut(UIView *view, BOOL layingOut) UIKIT_HIDDEN;
 FOUNDATION_EXPORT void _UIViewIntrinsicSizeDidInvalidate(UIView *view) UIKIT_HIDDEN;
 /* The layout margins of a view whose own margins are these. */
 FOUNDATION_EXPORT UIEdgeInsets _UIViewEffectiveLayoutMargins(UIView *view, UIEdgeInsets own) UIKIT_HIDDEN;
