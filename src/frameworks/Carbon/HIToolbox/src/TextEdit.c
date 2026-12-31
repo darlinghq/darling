@@ -2054,7 +2054,11 @@ void TECustomHook(short which, void** addr, TEHandle hTE)
 
 #pragma mark Boxes of text
 
-// Draws the text in the box, justified, with the font of the port and no record
+// Draws the text in the box, justified, with the font of the port and no record.
+// QUIRK: the box is erased first, all of it, in the background color of the port. The Text volume of Inside Macintosh only says that the
+// text is drawn. Evidence: black-box observation on Mac OS X 10.14.4 i386 (tier 2): one character in a box that was painted before
+// leaves nothing of the paint in the box, and all of it outside, whatever the justification.
+// Test: tests/src/carbon_te_text_box_erases.c
 void TETextBox(const void* text, SInt32 length, const Rect* box, SInt16 just)
 {
 	if (!text || !box || length < 0)
@@ -2075,6 +2079,7 @@ void TETextBox(const void* text, SInt32 length, const Rect* box, SInt16 just)
 	PortState state;
 
 	enter(h, &state);
+	EraseRect(&rect);
 	drawLines(h, &rect, false);
 	QDFlushPortBuffer((CGrafPtr) port, NULL);
 	leave(&state);

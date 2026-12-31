@@ -425,6 +425,9 @@ foreach (test IN ITEMS qd_gworld_no_new_device qd_animate_palette_batch qd_anima
 	endif ()
 endforeach ()
 
+# HIToolbox: TETextBox erases its box
+darling_guest_test(carbon_te_text_box_erases ARCHS i386 LIBRARIES Carbon)
+
 # QuickDraw: the Boolean source modes combine the pixel values of indexed maps
 darling_guest_test(qd_copybits_boolean_indexed ARCHS i386 LIBRARIES ApplicationServices)
 
