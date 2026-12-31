@@ -425,6 +425,8 @@ foreach (test IN ITEMS qd_gworld_no_new_device qd_animate_palette_batch qd_anima
 	endif ()
 endforeach ()
 
+# HIToolbox: each line of a TextEdit record with styles has its own height
+darling_guest_test(carbon_te_line_heights ARCHS i386 LIBRARIES Carbon)
 # HIToolbox: TETextBox erases its box
 darling_guest_test(carbon_te_text_box_erases ARCHS i386 LIBRARIES Carbon)
 
