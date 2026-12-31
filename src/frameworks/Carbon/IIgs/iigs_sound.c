@@ -130,10 +130,13 @@ bool iigs_sound_sounds(const struct iigs_sound *sound)
 	return sound->speech.playing || (sound->doc && iigs_doc_sounds(sound->doc));
 }
 
-bool iigs_sound_used(const struct iigs_sound *sound)
+bool iigs_sound_used(struct iigs_sound *sound)
 {
-	return sound->started || sound->speech.started[0] || sound->speech.started[1] || iigs_sound_sounds(sound) ||
-		(sound->doc && sound->doc->address);
+	bool used = sound->speech.used || (sound->doc && sound->doc->used);
+	sound->speech.used = false;
+	if (sound->doc)
+		sound->doc->used = false;
+	return used;
 }
 
 static uint16_t start_tools(struct iigs_sound *sound, uint16_t page)

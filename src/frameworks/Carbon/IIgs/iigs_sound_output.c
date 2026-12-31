@@ -8,10 +8,14 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* A piece is a hundredth of a second. DEPTH of them are on their way to the device: enough for a poll that comes late, and little enough that
- * a sound follows what causes it. The Sound Manager can tell of the end of a piece while the device still reads it, so there is room for
- * PIECES. A device that takes nothing for GONE microseconds is not waited for. */
-enum { PIECE = IIGS_DOC_RATE / 100, DEPTH = 8, PIECES = 24, LATE = 100000, PIECE_TIME = 10000, GONE = 1000000 };
+/* A piece is a hundredth of a second. The Sound Manager can tell of the end of a piece while the device still reads it, so there is room for
+ * more of them than are queued. A device that takes nothing for GONE microseconds is not waited for. The channel is given up REST
+ * microseconds after the last use of the sound chip, so that the device of the host can sleep. */
+enum { PIECE = IIGS_DOC_RATE / 100, PIECES = 24, PIECE_TIME = 10000, LATE = 100000, GONE = 1000000, REST = 30000000 };
+/* How many pieces are on their way to the device. All of them delay a sound, and too few leave a gap: there have to be as many as the device
+ * takes between two polls, which depends on the size of its buffer and on the program. It starts with MOST, and later it is what was
+ * taken in the last WINDOW to two of them, and SPARE. */
+enum { MOST = 8, SPARE = 2, WINDOW = 1000000 };
 
 struct iigs_output {
 	struct iigs_sound *sound;
@@ -22,6 +26,9 @@ struct iigs_output {
 	atomic_uint played;  /* counted by the Sound Manager's thread */
 	unsigned queued, seen; /* seen: of the played ones, at the last poll */
 	uint64_t moved;      /* when the device last played a piece */
+	uint64_t used;       /* when the program last used the chip */
+	uint64_t window;     /* when the present window began */
+	unsigned taken[2];   /* the most pieces between two polls, in the last window and in this one */
 	uint64_t made;       /* until when there is sound, in microseconds */
 	struct {
 		ExtSoundHeader header;
@@ -110,27 +117,60 @@ static void open_channel(struct iigs_output *output)
 	}
 }
 
+static unsigned depth(const struct iigs_output *output)
+{
+	unsigned taken = output->taken[0] > output->taken[1] ? output->taken[0] : output->taken[1];
+	return taken + SPARE < MOST ? taken + SPARE : MOST;
+}
+
+static void measure(struct iigs_output *output, unsigned taken, uint64_t time)
+{
+	if (time - output->window >= WINDOW) {
+		output->taken[0] = output->taken[1];
+		output->taken[1] = 0;
+		output->window = time;
+	}
+	if (taken > output->taken[1])
+		output->taken[1] = taken;
+}
+
+/* A program that makes no sound does not open the device. With the first use of the sound chip it runs, before there is anything to hear, and
+ * then it goes on for a while: to start it again for each sound would delay every one. */
+static bool open_or_rest(struct iigs_output *output, uint64_t time)
+{
+	bool used = iigs_sound_used(output->sound) || iigs_sound_sounds(output->sound);
+	if (used)
+		output->used = time;
+	if (!output->channel && !output->failed && used) {
+		open_channel(output);
+		output->steady = false;
+		output->queued = output->seen = 0;
+		atomic_store(&output->played, 0);
+		output->moved = output->window = time;
+		output->taken[0] = output->taken[1] = MOST;
+	} else if (output->channel && time - output->used >= REST) {
+		close_channel(output);
+	}
+	return output->channel;
+}
+
 /* Keep the device supplied. It sets the pace: when it starts it takes much at once to fill its own buffer, and then nothing for a moment, and
  * pieces that followed a clock would leave gaps. False if there is no device, or it does not play. */
 static bool supply(struct iigs_output *output, uint64_t time)
 {
-	/* A program that makes no sound does not open the device. With the first use of the sound chip it runs, before there is anything to
-	 * hear, and then it goes on: to start it again for each sound would delay every one. */
-	if (!output->channel && !output->failed && iigs_sound_used(output->sound)) {
-		open_channel(output);
-		output->moved = time;
-	}
-	if (!output->channel)
+	if (!open_or_rest(output, time))
 		return false;
 	unsigned played = atomic_load(&output->played);
 	if (played != output->seen)
 		output->moved = time;
-	output->seen = played;
-	if (played >= DEPTH)
+	if (output->steady)
+		measure(output, played - output->seen, time);
+	else if (played >= MOST)
 		output->steady = true;
+	output->seen = played;
 	if (time - output->moved >= GONE)
 		return false;
-	while (output->channel && output->queued - played < DEPTH)
+	while (output->channel && output->queued - played < depth(output))
 		queue_piece(output, output->steady);
 	return output->channel;
 }

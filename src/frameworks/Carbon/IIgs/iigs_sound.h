@@ -57,6 +57,7 @@ struct iigs_sound {
 	struct {
 		bool started[2], playing;
 		bool waits;          /* a call waits for the end; voice and stack tell which */
+		bool used;           /* started; see iigs_sound_used */
 		unsigned voice;
 		uint16_t stack;
 		struct iigs_speech text;
@@ -65,8 +66,9 @@ struct iigs_sound {
 
 bool iigs_sound_register(struct iigs_sound *sound, struct iigs_dispatch *dispatch);
 void iigs_sound_close(struct iigs_sound *sound);
-/* Whether the program has used the tool sets or the chip so far */
-bool iigs_sound_used(const struct iigs_sound *sound);
+/* Whether the program has started one of the tool sets or written to the chip since the last call of this. The embedder can make its
+ * device ready then, before there is anything to hear. */
+bool iigs_sound_used(struct iigs_sound *sound);
 /* Whether there is anything to hear */
 bool iigs_sound_sounds(const struct iigs_sound *sound);
 /* The next samples, IIGS_DOC_RATE of them in a second, for one channel. Notes, sequences and the program's update routine go on with them;
