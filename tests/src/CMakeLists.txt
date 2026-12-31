@@ -5681,6 +5681,18 @@ if (DARLING_PPC)
 		"$<TARGET_PROPERTY:mmap_shared_anon_ppc_ppc,PPC_FILE>")
 endif()
 
+# System V shared memory from a PowerPC program, whose Linux calls are translated (listed-tests.cmake has the other slices)
+if (DARLING_PPC)
+	darling_ppc_executable(sysv_shared_memory_ppc
+		SOURCES sysv_shared_memory.c
+		START_FILE crt1.10.5
+		LIBRARIES system)
+	add_custom_target(sysv_shared_memory_ppc_build ALL)
+	add_dependencies(sysv_shared_memory_ppc_build sysv_shared_memory_ppc_ppc)
+	add_test(NAME sysv_shared_memory_ppc COMMAND ${DARLING_TEST_RUNNER}
+		"$<TARGET_PROPERTY:sysv_shared_memory_ppc_ppc,PPC_FILE>")
+endif()
+
 # AVFoundation: sample buffer video renderer, and the source format hint of an asset writer input
 darling_guest_test(avfoundation_sample_buffer_video_renderer LIBRARIES AVFoundation CoreMedia CoreVideo QuartzCore)
 darling_guest_test(avfoundation_display_layer_ycbcr LIBRARIES AVFoundation CoreMedia CoreVideo QuartzCore CoreGraphics)
