@@ -52,6 +52,14 @@ struct iigs_invocation;
 /* The native side of a call; the value is the tool error or 0. See iigs_handlers.h. */
 typedef uint16_t (*iigs_handler)(struct iigs_invocation *call);
 
+struct iigs_handler_table;
+/* A tool set that the embedder adds: one that has a state of its own, or that needs libraries which the dispatcher does without */
+struct iigs_toolset {
+	uint16_t version; /* what its version call returns; not 0 */
+	const struct iigs_handler_table *handlers;
+	void *context;    /* for its handlers */
+};
+
 /* A call that waits for a routine of the guest */
 struct iigs_guest_frame {
 	struct iigs_cpu cpu;
@@ -69,6 +77,7 @@ struct iigs_dispatch {
 	struct iigs_os *os;
 	struct iigs_omf_libraries libraries;
 	struct iigs_omf_image *image;
+	struct iigs_toolset toolsets[256]; /* see iigs_dispatch_register */
 	struct iigs_dispatch_result result;
 	struct {
 		size_t next;
@@ -84,6 +93,9 @@ struct iigs_dispatch {
 	struct iigs_guest_frame guest[IIGS_GUEST_DEPTH];
 	size_t guest_depth;
 };
+
+/* Add a tool set of the system. The handlers and the context stay the caller's. False if the set is there already or incomplete. */
+bool iigs_dispatch_register(struct iigs_dispatch *dispatch, uint8_t number, struct iigs_toolset toolset);
 
 /* Have the processor's jumps to the vectors of the system come to iigs_dispatch_trap. */
 void iigs_dispatch_install(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu);

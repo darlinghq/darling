@@ -104,7 +104,7 @@ if (Python3_Interpreter_FOUND)
 
 	add_executable(test_iigs_dispatch ${IIGS_TESTS}/check_dispatch.c ${fixtures})
 	target_link_libraries(test_iigs_dispatch PRIVATE iigs_system)
-	foreach(check table frames memory guest launch)
+	foreach(check table frames memory guest launch registered)
 		add_test(NAME iigs_dispatch_${check} COMMAND test_iigs_dispatch ${check} WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 	endforeach()
 

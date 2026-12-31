@@ -43,17 +43,36 @@ const struct iigs_call *iigs_call_lookup(enum iigs_call_family family, uint16_t 
 	return NULL;
 }
 
-iigs_handler iigs_handler_for(const struct iigs_call *call)
+static const struct iigs_handler_table *const own_toolsets[256] = {
+	[2] = &iigs_memory_handlers,
+};
+
+bool iigs_dispatch_register(struct iigs_dispatch *dispatch, uint8_t number, struct iigs_toolset toolset)
 {
-	static const struct iigs_handler_table *const toolsets[256] = {
-		[2] = &iigs_memory_handlers,
-	};
+	if (!number || !toolset.version || !toolset.handlers || own_toolsets[number] || dispatch->toolsets[number].handlers)
+		return false;
+	dispatch->toolsets[number] = toolset;
+	return true;
+}
+
+static uint16_t toolset_version(struct iigs_invocation *call)
+{
+	call->value = call->dispatch->toolsets[call->report->number & 0xff].version;
+	return 0;
+}
+
+iigs_handler iigs_handler_for(const struct iigs_dispatch *dispatch, const struct iigs_call *call)
+{
 	if (!call || call->family == IIGS_CALL_USER)
 		return NULL;
 	if (call->family == IIGS_CALL_OS)
 		return iigs_os_handler;
-	const struct iigs_handler_table *table = toolsets[call->number & 0xff];
+	const struct iigs_handler_table *table = dispatch->toolsets[call->number & 0xff].handlers;
 	unsigned function = call->number >> 8;
+	if (table && function == 4) /* the version call of every tool set (Toolbox Reference 1, chapter 2) */
+		return toolset_version;
+	if (!table)
+		table = own_toolsets[call->number & 0xff];
 	return table && function < table->count ? table->handlers[function] : NULL;
 }
 
@@ -118,15 +137,18 @@ void iigs_dispatch_install(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu)
 /* Take the parameters off the stack, leave the result there and go back to the program. The accumulator gets the error, the carry flag
  * says whether there is one, and the decimal flag is clear (Toolbox Reference 1, chapter 2).
  */
-static bool complete_tool(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu, uint16_t error, uint32_t value)
+static bool complete_tool(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu, uint16_t error, const struct iigs_invocation *call)
 {
 	const struct iigs_dispatch_result *report = &dispatch->result;
-	uint8_t returns[6], result[16] = {0};
+	uint8_t returns[6], result[sizeof(call->result)] = {0};
 	bool second = (report->vector & 4) != 0;
 	unsigned header = second ? 6u : 3u;
 	unsigned result_size = report->call->result_bytes;
-	unsigned length = (unsigned)report->stack_size - result_size;
-	iigs_write(result, result_size < 4 ? result_size : 4, value);
+	unsigned length = (unsigned)report->stack_size - result_size + call->extra_bytes;
+	if (call->result_size)
+		memcpy(result, call->result, result_size);
+	else
+		iigs_write(result, result_size < 4 ? result_size : 4, call->value);
 	if (!stack_read(cpu, 1, returns, header) || !stack_write(cpu, header + length + 1, result, result_size) ||
 		(second && !stack_write(cpu, length + 4, returns + 3, 3)))
 		return stop(dispatch, IIGS_DISPATCH_BAD_FRAME);
@@ -136,7 +158,30 @@ static bool complete_tool(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu, 
 	cpu->pbr = (uint8_t)(rtl >> 16);
 	cpu->a = error;
 	cpu->p = (uint8_t)((cpu->p & ~(IIGS_P_C | IIGS_P_D)) | (error ? IIGS_P_C : 0));
+	if (call->registers.set) {
+		uint16_t mask = cpu->p & IIGS_P_X ? 0xff : 0xffff;
+		cpu->x = call->registers.x & mask;
+		cpu->y = call->registers.y & mask;
+		cpu->p = (uint8_t)((cpu->p & ~call->registers.mask) | (call->registers.status & call->registers.mask));
+	}
 	return true;
+}
+
+bool iigs_tool_result(struct iigs_invocation *call, const void *bytes, unsigned size)
+{
+	if (!size || size > sizeof(call->result) || size != call->report->call->result_bytes)
+		return false;
+	memcpy(call->result, bytes, size);
+	call->result_size = size;
+	return true;
+}
+
+bool iigs_tool_stack(const struct iigs_invocation *call, unsigned offset, void *bytes, unsigned size)
+{
+	const struct iigs_dispatch_result *report = call->report;
+	unsigned header = report->vector & 4 ? 6u : 3u;
+	return offset < 0x10000 && size < 0x10000 &&
+		stack_read(call->cpu, header + (unsigned)report->stack_size - report->call->result_bytes + 1 + offset, bytes, size);
 }
 
 /* A JSL in emulation mode pushes its three bytes one after the other, also below page one; only then does the stack pointer go back
@@ -191,7 +236,8 @@ static bool invoke(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu,
 	struct iigs_dispatch_result *report = &dispatch->result;
 	const struct iigs_call *call = report->call;
 	struct iigs_invocation request = {
-		.dispatch = dispatch, .memory = cpu->memory, .report = report, .returned = returned,
+		.dispatch = dispatch, .memory = cpu->memory, .report = report, .returned = returned, .cpu = cpu,
+		.context = call->family == IIGS_CALL_TOOL ? dispatch->toolsets[call->number & 0xff].context : NULL,
 		.guest.registers = registers(cpu),
 	};
 	/* A program pushes the first parameter first, so it is at the highest address. */
@@ -206,7 +252,7 @@ static bool invoke(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu,
 		return false;
 	if (request.guest.resume)
 		return iigs_guest_enter(dispatch, cpu, &request.guest) || bad_guest(dispatch);
-	return call->family == IIGS_CALL_OS ? complete_os(dispatch, cpu, error) : complete_tool(dispatch, cpu, error, request.value);
+	return call->family == IIGS_CALL_OS ? complete_os(dispatch, cpu, error) : complete_tool(dispatch, cpu, error, &request);
 }
 
 bool iigs_guest_enter(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu, const struct iigs_guest_request *request)
@@ -440,7 +486,7 @@ bool iigs_dispatch_trap(void *context, struct iigs_cpu *cpu)
 	if (!stack_read(cpu, header + 1, report->stack_bytes, total))
 		return stop(dispatch, IIGS_DISPATCH_BAD_FRAME);
 	report->stack_size = total;
-	iigs_handler handler = iigs_handler_for(call);
+	iigs_handler handler = iigs_handler_for(dispatch, call);
 	if (!handler)
 		return stop(dispatch, IIGS_DISPATCH_MISSING);
 	/* Check now what complete_tool will write: the handler's work could not be taken back. */
