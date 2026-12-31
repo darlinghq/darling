@@ -6,11 +6,15 @@
 #define IIGS_TOOLS_INTERNAL_H
 
 #include "iigs_handlers.h"
+#include "iigs_os.h"
 #include "iigs_tools.h"
 
 /* Technical Note 100 */
 #define IIGS_TOOL_LOCATOR_VERSION 0x0300u
 #define IIGS_MISC_TOOLS_VERSION 0x0301u
+#define IIGS_TEXT_TOOLS_VERSION 0x0300u
+/* GUESS: that of GS/OS, which the loader is a part of. The manual gives only the format. */
+#define IIGS_LOADER_VERSION IIGS_OS_VERSION
 
 #define IIGS_HEARTBEAT_TASKS 256u
 
@@ -28,6 +32,19 @@ struct iigs_message {
 	uint8_t name[65];
 };
 
+struct iigs_text_device {
+	uint32_t location; /* the slot, or the address of the driver */
+	uint16_t type;
+	uint8_t and_mask, or_mask;
+};
+
+/* Where a call of the Text Tool Set is, while it waits for a device */
+struct iigs_text_transfer {
+	uint32_t address, length, offset;
+	uint8_t stream, character, end, tail, phase;
+	bool reading, echo, line, single, done;
+};
+
 struct iigs_tools {
 	struct iigs_tools_host host;
 	struct iigs_tool_slot slots[2][256], defaults[256]; /* the system's tool sets, then the user's; what TLShutDown goes back to */
@@ -36,6 +53,10 @@ struct iigs_tools {
 	struct { uint32_t handle, token; } text_saves[16];
 	struct iigs_message messages[256];
 	uint32_t message_bytes;
+
+	struct iigs_text_device text[3];
+	struct iigs_text_transfer transfers[IIGS_GUEST_DEPTH + 1]; /* a driver of the guest can make calls too */
+	bool text_active;
 
 	uint8_t battery[256];
 	bool misc_active, misc_data; /* the data that GetAddr points to is in memory */
@@ -48,7 +69,17 @@ struct iigs_tools {
 	struct { uint16_t x, y, mode; bool down; } mouse; /* as last read */
 };
 
-extern const struct iigs_handler_table iigs_locator_handlers, iigs_misc_handlers;
+extern const struct iigs_handler_table iigs_locator_handlers, iigs_misc_handlers, iigs_text_handlers, iigs_loader_handlers;
+
+/* TextBootInit */
+void iigs_text_reset(struct iigs_tools *tools);
+/* Go on with the call that waits for a character. */
+uint16_t iigs_text_continue(struct iigs_invocation *call);
+
+/* The program's jump through a jump table: load the segment that it wants. */
+bool iigs_loader_jump(struct iigs_dispatch *dispatch, uint32_t instruction, uint32_t *target);
+/* An initialization segment will not return. */
+void iigs_loader_abandon(struct iigs_dispatch *dispatch);
 
 /* What BootInit does, and Reset; memory is NULL while there is no guest yet. */
 void iigs_misc_boot(struct iigs_tools *tools, struct iigs_memory *memory);
