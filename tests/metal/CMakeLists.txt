@@ -50,7 +50,7 @@ darling_metal_test_header(old_api_stage_region_metallib "${metal_dir}/deps/indiu
 darling_metal_test_header(old_api_argbuf_metallib "${metal_dir}/deps/indium/test/reflection-types/argbuf.metallib")
 
 # libraries that programs load from their own directory
-foreach (file IN ITEMS dynlib-main dynlib-lib mesh)
+foreach (file IN ITEMS dynlib-main dynlib-lib mesh stitch)
 	configure_file("${metal_dir}/test/guest/${file}.metallib" "${CMAKE_CURRENT_BINARY_DIR}/${file}.metallib" COPYONLY)
 endforeach()
 configure_file("${metal_dir}/test/guest/dynlib-lib.metallib" "${CMAKE_CURRENT_BINARY_DIR}/dynlib.metallib" COPYONLY)
