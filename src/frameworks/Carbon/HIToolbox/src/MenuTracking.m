@@ -1345,7 +1345,9 @@ void _HIMenuBarActivated(void)
 {
 	// The application that becomes the active one owns the menu bar
 	_CGSSetMenuBarOwnerProcess(getpid());
-	_HIMenuStripsChanged();
+	// No other program draws on the classic screen, so its bar is still there. A program may have drawn over it, as games do.
+	if (!_HIClassicScreenOn())
+		_HIMenuStripsChanged();
 }
 
 void _HIMenuBarChanged(void)

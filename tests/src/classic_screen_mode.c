@@ -10,6 +10,7 @@
 #include <Carbon/Carbon.h>
 #include <dlfcn.h>
 #include <stdio.h>
+#include <string.h>
 
 #ifdef __LP64__
 int main(void)
@@ -140,6 +141,20 @@ static void menuBar(void)
 	checkTitle(one, 5, 45);
 	checkTitle(two, 45, 78);
 	CHECK(pixel(100, 11) == 0 && pixel(100, 12) == 15);   // the line under the bar
+
+	// what a program draws over the bar stays when the window of the screen becomes the active one
+	void (*activated)(void) = (void (*)(void)) dlsym(RTLD_DEFAULT, "_HIMenuBarActivated");
+	const PixMap* pm = *(*GetMainDevice())->gdPMap;
+	unsigned char* row = (unsigned char*) pm->baseAddr + 6L * (pm->rowBytes & 0x3FFF);
+	CHECK(activated);
+	if (activated)
+	{
+		memset(row, 0xFF, 40);
+		activated();
+		CHECK(pixel(0, 6) == 15 && pixel(60, 6) == 15);
+		DrawMenuBar();
+		CHECK(pixel(3, 6) == 0);
+	}
 
 	// the usual titles have 11 pixels on both sides of their text, and begin at 10
 	CHECK(width(one, 0) == noErr && start(10) == noErr);
