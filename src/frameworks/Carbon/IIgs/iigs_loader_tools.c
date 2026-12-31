@@ -369,6 +369,31 @@ static bool in_memory(struct iigs_dispatch *dispatch, const struct iigs_omf_imag
 		block.owner == image->owner && block.address;
 }
 
+static bool holds(const struct iigs_omf_image *image, uint32_t address, const char **name, uint32_t *offset)
+{
+	for (size_t i = 0; image && i < image->count; ++i) {
+		const struct iigs_omf_segment *segment = iigs_omf_segment(image->file, i);
+		uint32_t start = image->segments[i].address;
+		if (image->segments[i].materialized && address >= start && address - start < segment->size) {
+			*name = segment->name;
+			*offset = address - start;
+			return true;
+		}
+	}
+	return false;
+}
+
+bool iigs_dispatch_locate(const struct iigs_dispatch *dispatch, uint32_t address, const char **name, uint32_t *offset)
+{
+	if (holds(dispatch->image, address, name, offset))
+		return true;
+	for (unsigned i = 0; dispatch->loader && i < LOAD_FILES; ++i) {
+		if (dispatch->loader->files[i].omf && holds(&dispatch->loader->files[i].image, address, name, offset))
+			return true;
+	}
+	return false;
+}
+
 static bool is_static(const struct iigs_omf_image *image, size_t index)
 {
 	return image->segments[index].handle && !(iigs_omf_segment(image->file, index)->kind & IIGS_OMF_DYNAMIC);
