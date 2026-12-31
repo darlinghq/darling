@@ -220,12 +220,32 @@ static int ensure_portal_session(int show_cursor)
 	return 0;
 }
 
+/* Locks portal_mutex and sees to a session. Captures that were asked for while a dialog was open have waited for the
+ * lock: when that dialog gave no session, its answer is theirs too, and the user is not asked once more for each. */
+static int lock_portal_session(int show_cursor)
+{
+	static atomic_uint failures;
+	static int failure;
+	unsigned int before = atomic_load(&failures);
+	int result;
+
+	pthread_mutex_lock(&portal_mutex);
+	if (!portal_sessions[show_cursor ? 1 : 0].session && atomic_load(&failures) != before)
+		return failure;
+	result = ensure_portal_session(show_cursor);
+	if (result != 0)
+	{
+		failure = result;
+		atomic_fetch_add(&failures, 1);
+	}
+	return result;
+}
+
 int darling_screen_capture_request_access(void)
 {
 	int result;
 
-	pthread_mutex_lock(&portal_mutex);
-	result = ensure_portal_session(0);
+	result = lock_portal_session(0);
 	pthread_mutex_unlock(&portal_mutex);
 	return result;
 }
@@ -452,8 +472,7 @@ int darling_screen_capture_open_display(int32_t x, int32_t y, uint32_t width, ui
 	if (!callbacks)
 		return -EINVAL;
 
-	pthread_mutex_lock(&portal_mutex);
-	result = ensure_portal_session(show_cursor);
+	result = lock_portal_session(show_cursor);
 	if (result != 0)
 	{
 		pthread_mutex_unlock(&portal_mutex);
