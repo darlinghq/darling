@@ -529,6 +529,8 @@ NSString *const UITextFieldDidEndEditingReasonKey = @"UITextFieldEndEditingReaso
 				    rect.size.width, ceil(height))];
 }
 
+- (CGFloat)_borderRadius { return 6; }
+
 - (void)drawRect:(CGRect)dirty
 {
 	CGContextRef context = UIGraphicsGetCurrentContext();
@@ -539,7 +541,8 @@ NSString *const UITextFieldDidEndEditingReasonKey = @"UITextFieldEndEditingReaso
 	if (_borderStyle != UITextBorderStyleRoundedRect && image != nil) {
 		[image drawInRect:[self borderRectForBounds:bounds]];
 	} else if (_borderStyle == UITextBorderStyleRoundedRect) {
-		CGPathRef path = CGPathCreateWithRoundedRect(CGRectInset(bounds, 0.5, 0.5), 6, 6, NULL);
+		CGFloat radius = MIN([self _borderRadius], MAX(MIN(bounds.size.width, bounds.size.height) - 1, 0) / 2);
+		CGPathRef path = CGPathCreateWithRoundedRect(CGRectInset(bounds, 0.5, 0.5), radius, radius, NULL);
 		CGContextSetRGBFillColor(context, 1, 1, 1, 1);
 		CGContextSetRGBStrokeColor(context, 0.8, 0.8, 0.8, 1);
 		CGContextAddPath(context, path);

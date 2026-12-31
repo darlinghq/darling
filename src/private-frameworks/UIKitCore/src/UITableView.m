@@ -1186,15 +1186,16 @@ static CGFloat groupedAutomaticHeight(BOOL header, BOOL title)
 	id<UITableViewDelegate> delegate = [self delegate];
 	if (section > 0 || title != nil)
 		return YES;
-	if (delegateProvides(delegate, @selector(tableView:viewForHeaderInSection:))) {
-		/* Without an estimate the view decides at once, unless the height is given. */
-		if (_UIKitIsIOS() || [self estimatedSectionHeaderHeight] != 0 || _sectionHeaderHeight != UITableViewAutomaticDimension
-		    || delegateProvides(delegate, @selector(tableView:heightForHeaderInSection:)))
-			return YES;
-		return [delegate tableView:self viewForHeaderInSection:section] != nil;
-	}
-	return  (delegateProvides(delegate, @selector(tableView:heightForHeaderInSection:))
-	           && [self _asksDelegateAboutHeader:YES title:title]);
+	if (!delegateProvides(delegate, @selector(tableView:viewForHeaderInSection:)))
+		return delegateProvides(delegate, @selector(tableView:heightForHeaderInSection:))
+		       && [self _asksDelegateAboutHeader:YES title:title];
+	if (_UIKitIsIOS() || [self estimatedSectionHeaderHeight] != 0 || _sectionHeaderHeight != UITableViewAutomaticDimension)
+		return YES;
+	/* Without an estimate an automatic height is that of the view, at once. */
+	if (delegateProvides(delegate, @selector(tableView:heightForHeaderInSection:))
+	    && [delegate tableView:self heightForHeaderInSection:section] != UITableViewAutomaticDimension)
+		return YES;
+	return [delegate tableView:self viewForHeaderInSection:section] != nil;
 }
 
 - (CGFloat)_heightForHeader:(BOOL)header section:(NSInteger)section title:(NSString *)title

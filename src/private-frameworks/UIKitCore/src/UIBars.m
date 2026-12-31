@@ -260,7 +260,7 @@ static id searchControllerOf(UINavigationItem *item)
 	if ([self _showsLargeTitle])
 		height += 52;
 	if ([searchControllerOf(top) respondsToSelector:@selector(searchBar)])
-		height += 52;
+		height += _UIKitIsIOS() ? 52 : 54;
 	return height;
 }
 
@@ -586,7 +586,11 @@ static CGFloat naturalWidth(UIView *view)
 		[_largeLabel setFrame:CGRectMake(16, y, MAX(bounds.size.width - 32, 0), 52)];
 		y += 52;
 	}
-	[_searchBar setFrame:CGRectMake(8, y, MAX(bounds.size.width - 16, 0), 52)];
+	/* On macOS the search bar is as wide as this one, and has its margins inside. */
+	if (_UIKitIsIOS())
+		[_searchBar setFrame:CGRectMake(8, y, MAX(bounds.size.width - 16, 0), 52)];
+	else
+		[_searchBar setFrame:CGRectMake(0, y, bounds.size.width, 54)];
 	[_glass makeObjectsPerformSelector:@selector(removeFromSuperview)];
 	_glass = _UIKitBarGlass(self, [_madeItems sortedArrayUsingComparator:^(UIBarButtonItem *a, UIBarButtonItem *b) {
 		CGFloat first = minX(self, [a _view]), second = minX(self, [b _view]);
