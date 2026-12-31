@@ -44,7 +44,8 @@ int main(void)
 		field.text = @"Hello";
 		field.textColor = [UIColor redColor];
 		UIGraphicsPushContext(context);
-		[field drawRect:field.bounds];
+		[field layoutIfNeeded];
+		[field.layer renderInContext:context];
 		UIGraphicsPopContext();
 		countInk(pixels, &upper, &lower);
 		CHECK(upper > 20 && lower == 0);

@@ -384,7 +384,7 @@ static void mock__HIWaitForNewEvent(double seconds)
 static void *own_def_window;
 static int own_def_value = -1;
 static unsigned own_def_calls;
-static void mock__HIWindowSetProgramDefinition(void *window, uint8_t own)
+static void mock__HIWindowSetProgramDefinition(void *window, uint8_t own, void *proc, int16_t variation)
 {
 	own_def_window = window;
 	own_def_value = own;

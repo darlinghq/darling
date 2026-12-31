@@ -16,14 +16,15 @@ set(DARLING_SWIFT_STDLIB_MODULES "${DARLING_SWIFT_SOURCE_DIR}/stdlib-modules")
 
 add_darling_swift_object(CallsAppServices
 	SOURCES swift/CallsAppServices.swift
-	MODULES Foundation CoreGraphics FaceTimeMessageStore
+	MODULES Foundation CoreGraphics Contacts FaceTimeMessageStore
 	MODULE_SUBDIR iOSSupport
-	SUBDIR_MODULES iOSSupport/UIKit iOSSupport/CommunicationsUI
+	SUBDIR_MODULES iOSSupport/UIKit iOSSupport/CommunicationsUI CallHistory/CallHistory
 	# No autolinking: it would add AppKit and more, which UIKit's headers mention.
 	FLAGS -F "${DARLING_SWIFT_SDK}/System/iOSSupport/System/Library/Frameworks"
 		-Xcc -fmodule-map-file=${DARLING_SWIFT_SOURCE_DIR}/overlays/shims/overlay-shims.modulemap
 		-Xcc -fmodule-map-file=${CMAKE_CURRENT_SOURCE_DIR}/swift/shims/module.modulemap
 		-Xcc -fmodule-map-file=${CMAKE_SOURCE_DIR}/src/private-frameworks/CommunicationsUI/swift/shims/module.modulemap
+		-Xcc -fmodule-map-file=${CMAKE_SOURCE_DIR}/src/private-frameworks/CallHistory/swift/shims/module.modulemap
 		-enable-library-evolution -Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols)
 
 add_framework(CallsAppServices

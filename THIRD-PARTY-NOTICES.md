@@ -192,6 +192,15 @@ adapt the corresponding files from [Swift 5.2.2](https://github.com/swiftlang/sw
 commit `d66af16429153d81a8f5791a6da9d9b3d4b61bc7`. Copyright (c) 2014–2018 Apple Inc. and the Swift project authors.
 The original file headers and Apache License 2.0 with Runtime Library Exception are retained in the Swift submodule.
 
+## Swift runtime, `src/external/swift-runtime` (submodule)
+
+- Source: <https://github.com/swiftlang/swift>, tag `swift-6.3.3-RELEASE`, commit
+  `064859e41d68596f486c5d724401cb370f260409`: the parts that `libswiftCore.dylib` is built from.
+- Copyright (c) Apple Inc. and the Swift project authors. Apache License 2.0 with Runtime Library Exception
+  (`LICENSE.txt` in the submodule).
+- Built as `/usr/lib/swift/libswiftCore.dylib` by darling-swift (`runtime/`). Darling's changes are the commits after
+  the import.
+
 ## Swift System, `src/external/swift-system` (submodule)
 
 - Source: <https://github.com/apple/swift-system>, tag `1.4.0`, commit
@@ -294,6 +303,15 @@ organisation: `main` is the upstream history, `master` is upstream plus Darling'
   links; it can be replaced by another build of FluidSynth 2.
 - Its submodule `gcem` (<https://github.com/kthohr/gcem>, Apache License 2.0), a header-only library,
   is compiled into it.
+
+
+## SpeexDSP, `src/external/speexdsp` (submodule)
+
+- Copyright 2002-2008 Xiph.org Foundation, Jean-Marc Valin, David Rowe, Analog Devices Inc., CSIRO and others.
+- Source: <https://github.com/xiph/speexdsp>, mirrored unmodified at <https://github.com/darlinghq/darling-speexdsp>.
+- Licence: three-clause BSD (`src/external/speexdsp/COPYING`).
+- Use: its echo canceller, preprocessor and resampler are compiled into the CoreAudio component, whose voice processing
+  unit removes echo and noise with them.
 
 
 ## astc-encoder, `src/external/astc-encoder` (submodule)

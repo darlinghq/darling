@@ -140,9 +140,12 @@ AudioHardwareStreamPW::Timestamps AudioHardwareStreamPW::timestamps(uint64_t fra
 		return result;
 	}
 
-	// The oldest unread capture was taken `delayNs` ago; the current block's
-	// host time follows it and is kept monotonic across buffers.
-	uint64_t inputHost = nowHost - std::min(nowHost, delayHost);
+	// The buffer's first frame was taken `delayNs` ago and the current block starts queuedFrames after it.
+	// The host time is kept monotonic across buffers.
+	const uint64_t offsetHost = m_rate > 0
+		? AudioConvertNanosToHostTime(static_cast<UInt64>(queuedFrames * 1e9 / m_rate))
+		: 0;
+	uint64_t inputHost = std::min(nowHost, nowHost - std::min(nowHost, delayHost) + offsetHost);
 	if (inputHost <= m_lastInputHost)
 		inputHost = m_lastInputHost + 1;
 	m_lastInputHost = inputHost;

@@ -154,8 +154,10 @@ static Boolean is_copy_of(const PixMap *pm, const void *bits);
 struct QDPort *QDPortFromPixMap(const void *bits)
 {
 	for (struct QDPort *p = gPorts; p; p = p->next)
-		if ((const void *) &p->pixMap == bits || (p->grafPortLayout && (const char *) p + 2 == (const char *) bits))
+		if ((const void *) &p->pixMap == bits || (p->grafPortLayout && (const char *) p + 2 == (const char *) bits)) {
+			QDPortTakeRowBytes(p);
 			return p;
+		}
 	struct QDPort *record = QDPortFromBitsInRecord(bits);
 	if (record)
 		return record;
@@ -278,7 +280,12 @@ static unsigned ctab_nearest_search(CTabHandle t, RGBColor c)
 	long long bestDist = -1;   // 64 bits: a squared difference of 16-bit components does not fit a 32-bit long
 	if (n > 256)
 		n = 256;
+	// reserved and animated entries of the screen's table are not there for a color search
+	const unsigned char *marks = _QDMainTableMarks(t);
+	const unsigned char held = kQDEntryReserved | kQDEntryAnimated;
 	for (unsigned i = 0; i < n; i++) {
+		if (marks && (marks[i] & held))
+			continue;
 		long long dr = (long long) c.red - ct->ctTable[i].rgb.red, dg = (long long) c.green - ct->ctTable[i].rgb.green,
 			db = (long long) c.blue - ct->ctTable[i].rgb.blue;
 		long long dist = dr * dr + dg * dg + db * db;
@@ -287,7 +294,7 @@ static unsigned ctab_nearest_search(CTabHandle t, RGBColor c)
 			position = i;
 		}
 	}
-	if (bestDist >= 0 && n == (unsigned) ct->ctSize + 1)
+	if (bestDist >= 0 && n == (unsigned) ct->ctSize + 1 && !(marks && (marks[ct->ctSize] & held)))
 		position = (unsigned) QDPreferLastBlack(t, position);
 	if (n)
 		best = (ct->ctFlags & 0x8000) ? position : (unsigned) (uint16_t) ct->ctTable[position].value;
@@ -549,7 +556,12 @@ static void pattern_pixel(struct QDPort *p, int x, int y, const QDPattern *pat, 
 		case 0: store(p, a, shift, bit ? fg : bg); break;
 		case 1: if (bit) store(p, a, shift, fg); break;
 		case 2:
-			if (bit) {
+			if (bit && p->pixMap.pixelSize <= 8) {
+				// an index is inverted as it is, whatever colors the table has: the same drawing a second time brings the picture back
+				// (observed on Mac OS X 10.14.4, i386; test: tests/src/qd_line_pen_modes.c)
+				p->changed = true;
+				a[0] ^= (uint8_t) (((1u << p->pixMap.pixelSize) - 1) << shift);
+			} else if (bit) {
 				RGBColor c = load(p, a, shift);
 				c.red = ~c.red; c.green = ~c.green; c.blue = ~c.blue;
 				store(p, a, shift, c);
@@ -992,46 +1004,70 @@ void FrameRect(const Rect *r) { rect_entry(kVerbFrame, r, NULL); }
 void MoveTo(short h, short v) { struct QDPort *p = current(); if (p) { if (p->rgnSave) QDRgnDefMove(p); p->penLoc.h = h; p->penLoc.v = v; } }
 void Move(short dh, short dv) { struct QDPort *p = current(); if (p) { if (p->rgnSave) QDRgnDefMove(p); p->penLoc.h += dh; p->penLoc.v += dv; } }
 
-// The pen rectangle hangs below and to the right of each pixel of a line (which pixels: QDLines.c).
-static void pen_pixel(struct QDPort *p, int x, int y)
+// The first and the last pixel on each row of a line that goes down from (x0, y0). False without memory.
+static Boolean line_rows(int x0, int y0, int x1, int y1, int *left, int *right)
 {
-	Rect pen;
-	SetRect(&pen, (short) x, (short) y, (short) (x + p->penSize.h), (short) (y + p->penSize.v));
-	pen_fill_rect(p, &pen);
-}
-
-static void draw_line(struct QDPort *p, int x0, int y0, int x1, int y1)
-{
-	int dx = x1 - x0, dy = y1 - y0, ax = abs(dx), ay = abs(dy);
-	Boolean steep = ay > ax;
-	int major = steep ? ay : ax, minor = steep ? ax : ay;
-	if (major == 0) {
-		pen_pixel(p, x0, y0);
-		return;
-	}
-	// The line is worked out from its end with the smaller minor coordinate.
-	int minorDelta = steep ? dx : dy;
-	if (minorDelta < 0) {
-		int t = x0; x0 = x1; x1 = t;
-		t = y0; y0 = y1; y1 = t;
-		dx = -dx;
-		dy = -dy;
-	}
-	Boolean majorGrows = steep ? dy > 0 : dx > 0;
+	int dx = x1 - x0, dy = y1 - y0, ax = abs(dx);
+	Boolean steep = dy > ax;
+	int major = steep ? dy : ax, minor = steep ? ax : dy;
 	int stackOffsets[256];
 	int *offsets = major < 256 ? stackOffsets : malloc((size_t) (major + 1) * sizeof(int));
 	if (!offsets)
-		return;
-	QDLineMinorOffsets(major, minor, steep, majorGrows, offsets);
+		return false;
+	// The line is worked out from its end with the smaller minor coordinate.
+	QDLineMinorOffsets(major, minor, steep, steep ? dx >= 0 : dx > 0, offsets);
+	for (int row = 0; row <= dy; row++) {
+		left[row] = INT_MAX;
+		right[row] = INT_MIN;
+	}
 	for (int i = 0; i <= major; i++) {
-		int along = majorGrows ? i : -i;
-		if (steep)
-			pen_pixel(p, x0 + offsets[i], y0 + along);
-		else
-			pen_pixel(p, x0 + along, y0 + offsets[i]);
+		int row = steep ? (dx >= 0 ? i : dy - i) : offsets[i];
+		int x = steep ? (dx >= 0 ? x0 : x1) + offsets[i] : x0 + (dx > 0 ? i : -i);
+		if (x < left[row])
+			left[row] = x;
+		if (x > right[row])
+			right[row] = x;
 	}
 	if (offsets != stackOffsets)
 		free(offsets);
+	return true;
+}
+
+// A line covers every pixel that the pen touches on its way, and each of them is drawn once, however often the pen passes over it: a mode
+// like patXor shows the difference (observed on Mac OS X 10.14.4, i386; test: tests/src/qd_line_pen_modes.c). The pen
+// rectangle hangs below and to the right of each pixel of the line (which pixels: QDLines.c). These go one step at a time on both axes
+// and never turn back, so the area has one run of pixels on each row, which is what is painted.
+static void draw_line(struct QDPort *p, int x0, int y0, int x1, int y1)
+{
+	if (y1 < y0) {
+		int t = x0; x0 = x1; x1 = t;
+		t = y0; y0 = y1; y1 = t;
+	}
+	int lineRows = y1 - y0 + 1, penWidth = p->penSize.h, penHeight = p->penSize.v;
+	int stackEdges[512];
+	int *left = lineRows <= 256 ? stackEdges : malloc((size_t) lineRows * 2 * sizeof(int)), *right = left + lineRows;
+	if (!left)
+		return;
+	if (line_rows(x0, y0, x1, y1, left, right)) {
+		Rect run = {0, 0, 0, 0};
+		for (int row = 0; row < lineRows + penHeight - 1; row++) {
+			// the rows of the line whose pen rectangles reach this one
+			int first = row < penHeight ? 0 : row - penHeight + 1, last = row < lineRows ? row : lineRows - 1;
+			int runLeft = left[first] < left[last] ? left[first] : left[last];
+			int runRight = (right[first] > right[last] ? right[first] : right[last]) + penWidth;
+			short top = (short) (y0 + row);
+			if (run.bottom == top && run.left == (short) runLeft && run.right == (short) runRight && row > 0) {
+				run.bottom++;
+				continue;
+			}
+			if (row > 0)
+				pen_fill_rect(p, &run);
+			SetRect(&run, (short) runLeft, top, (short) runRight, (short) (top + 1));
+		}
+		pen_fill_rect(p, &run);
+	}
+	if (left != stackEdges)
+		free(left);
 }
 
 static void std_line_pixels(struct QDPort *p, short h, short v)
@@ -1203,28 +1239,31 @@ static void scroll_rect(const Rect *r, short dh, short dv, RgnHandle updateRgn)
 	Rect area;
 	if (!SectRect(r, &p->pixMap.bounds, &area)) return;
 	QDPortTakeScreenWrites(p, &area);
-	Rect moved = area, source;
-	OffsetRect(&moved, dh, dv);
-	Boolean any = SectRect(&moved, &area, &moved);
-	RgnHandle all = NewRgn(), part = NewRgn(), own = updateRgn ? NULL : NewRgn();
+	// What is scrolled is the rectangle inside the visible and the clip region (Inside Macintosh: Imaging With QuickDraw, "ScrollRect"): no
+	// pixel from outside that area comes in, and the part of the area that none of its own pixels moves to is erased.
+	RgnHandle all = NewRgn(), moved = NewRgn(), own = updateRgn ? NULL : NewRgn();
 	RgnHandle uncovered = updateRgn ? updateRgn : own;
-	if (!all || !part || !uncovered) {
+	if (!all || !moved || !uncovered) {
 		gQDError = cNoMemErr;
 	} else {
 		RectRgn(all, &area);
-		if (any) {
-			RectRgn(part, &moved);
-			DiffRgn(all, part, uncovered);
-			source = moved;
-			OffsetRect(&source, (short) -dh, (short) -dv);
-			CopyBits((const BitMap *) &p->pixMap, (const BitMap *) &p->pixMap, &source, &moved, 0, NULL);
-		} else {
-			CopyRgn(all, uncovered);
+		SectRgn(all, p->visRgn, all);
+		SectRgn(all, p->clipRgn, all);
+		CopyRgn(all, moved);
+		OffsetRgn(moved, dh, dv);
+		SectRgn(all, moved, moved);
+		if (!EmptyRgn(moved)) {
+			Rect to, from;
+			GetRegionBounds(moved, &to);
+			from = to;
+			OffsetRect(&from, (short) -dh, (short) -dv);
+			CopyBits((const BitMap *) &p->pixMap, (const BitMap *) &p->pixMap, &from, &to, 0, moved);
 		}
+		DiffRgn(all, moved, uncovered);
 		EraseRgn(uncovered);
 	}
 	if (all) DisposeRgn(all);
-	if (part) DisposeRgn(part);
+	if (moved) DisposeRgn(moved);
 	if (own) DisposeRgn(own);
 }
 

@@ -344,7 +344,8 @@ OBJECT(badge, setBadge, UIBarButtonItemBadge *, COPY, CHANGED_ITEM)
 	NSDictionary *own = [self titleTextAttributesForState:UIControlStateNormal];
 	UIBarButtonItemStateAppearance *state = [self isEnabled] ? [appearance normal] : [appearance disabled];
 	NSDictionary *fromBar = [state titleTextAttributes];
-	UIColor *color = own[NSForegroundColorAttributeName] ?: [self tintColor] ?: fromBar[NSForegroundColorAttributeName];
+	UIColor *tint = _UIKitBarsHaveGlass() && [self style] == UIBarButtonItemStyleDone ? nil : [self tintColor];
+	UIColor *color = own[NSForegroundColorAttributeName] ?: tint ?: fromBar[NSForegroundColorAttributeName];
 	if (color != nil) {
 		[button setTitleColor:color forState:UIControlStateNormal];
 		[button setTintColor:color];

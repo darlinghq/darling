@@ -15,7 +15,6 @@ foreach (name IN ITEMS
 	NewsDaemon
 	ProactiveEventTracker
 	ShareKit
-	TVAppServices
 	TokenGeneration
 	TokenGenerationCore
 )

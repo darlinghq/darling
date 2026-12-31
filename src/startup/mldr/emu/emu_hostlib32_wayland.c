@@ -278,8 +278,6 @@ static int guest_args(const struct emu_i386_state* st, uint32_t* w, size_t n)
 	return at + 4u * n > EMU_GUEST32_TOP || emu_copy_from_guest(w, (const void*)(uintptr_t)at, 4u * n) ? -EFAULT : 0;
 }
 
-static void forget_proxy(void* proxy);
-
 typedef void* (*marshal_fn)(void*, uint32_t, const struct host_interface*, uint32_t, uint32_t, uint64_t*);
 
 // struct wl_proxy* wl_proxy_marshal_array_flags(struct wl_proxy* proxy, uint32_t opcode,
@@ -340,8 +338,6 @@ static int thunk_marshal_array_flags(struct emu_i386_state* st, void* host_fn)
 		}
 	}
 	void* r = ((marshal_fn)host_fn)(proxy, a[1], iface, a[3], a[4], n ? args : NULL);
-	if (a[4] & 1) // WL_MARSHAL_FLAG_DESTROY: the proxy is gone
-		forget_proxy(proxy);
 	uint32_t gr = 0;
 	if (wl_to_guest(r, &gr) != 0) {
 		dprintf(2, "[mldr/emu32] wl_proxy_marshal_array_flags: failed to wrap proxy above 4 GiB\n");
@@ -351,16 +347,16 @@ static int thunk_marshal_array_flags(struct emu_i386_state* st, void* host_fn)
 	return 0;
 }
 
-// What a guest dispatcher was registered with
-struct dispatch {
-	uint32_t fn;
-	uint32_t data;
-};
+// The guest's dispatcher and its data, 32 bits each, are the pointer that libwayland keeps in the proxy and passes to
+// host_dispatch; it never follows it. A record of our own could not be freed safely: a thread that dispatches an event
+// reads the pointer from the proxy without a lock, while another thread may destroy that proxy, or make a new one at the
+// same address.
+_Static_assert(sizeof(void*) == 8, "two guest words fit a host pointer");
 
 static int host_dispatch(const void* user, void* target, uint32_t opcode, const struct host_message* msg,
 	uint64_t* args)
 {
-	const struct dispatch* d = user;
+	const uint32_t fn = (uint32_t)((uintptr_t)user >> 32), data = (uint32_t)(uintptr_t)user;
 	char types[MAX_ARGS];
 	const size_t n = signature_args(msg->signature, types);
 	if (n > MAX_ARGS)
@@ -439,37 +435,14 @@ static int host_dispatch(const void* user, void* target, uint32_t opcode, const 
 			pthread_mutex_lock(&g_lock);
 			const uint32_t guest_msg = guest_event(msg);
 			pthread_mutex_unlock(&g_lock);
-			const uint32_t cb[5] = { d->data, gtarget, opcode, guest_msg, block };
-			r = (int)emu_hostlib32_invoke_guest(d->fn, cb, 5);
+			const uint32_t cb[5] = { data, gtarget, opcode, guest_msg, block };
+			r = (int)emu_hostlib32_invoke_guest(fn, cb, 5);
 		} else {
 			dprintf(2, "[mldr/emu32] a Wayland event target above 4 GiB could not be wrapped\n");
 		}
 	}
 	(void)emu_arena32_free(block, true);
 	return r;
-}
-
-// The dispatchers registered, by proxy: freed with it
-struct registered {
-	void* proxy;
-	struct dispatch* d;
-};
-static struct registered* g_reg;
-static size_t g_nreg, g_capreg;
-
-static void forget_proxy(void* proxy)
-{
-	struct dispatch* old = NULL;
-	pthread_mutex_lock(&g_lock);
-	for (size_t i = 0; i < g_nreg; i++) {
-		if (g_reg[i].proxy == proxy) {
-			old = g_reg[i].d;
-			g_reg[i] = g_reg[--g_nreg];
-			break;
-		}
-	}
-	pthread_mutex_unlock(&g_lock);
-	free(old);
 }
 
 typedef int (*add_dispatcher_fn)(void*, int (*)(const void*, void*, uint32_t, const struct host_message*, uint64_t*),
@@ -485,28 +458,8 @@ static int thunk_add_dispatcher(struct emu_i386_state* st, void* host_fn)
 	void* proxy = NULL;
 	if (wl_to_host(a[0], &proxy) != 0)
 		return -EFAULT;
-	struct dispatch* d = malloc(sizeof(*d));
-	if (d == NULL)
-		return -ENOMEM;
-	d->fn = a[1];
-	d->data = a[2];
-	const int r = ((add_dispatcher_fn)host_fn)(proxy, host_dispatch, d, (void*)(uintptr_t)a[3]);
-	if (r != 0) {
-		free(d); // the proxy has a dispatcher or listener already
-	} else {
-		pthread_mutex_lock(&g_lock);
-		if (g_nreg == g_capreg) {
-			const size_t ncap = g_capreg ? 2 * g_capreg : 64;
-			struct registered* n = realloc(g_reg, ncap * sizeof(*n));
-			if (n != NULL) {
-				g_reg = n;
-				g_capreg = ncap;
-			}
-		}
-		if (g_nreg < g_capreg)
-			g_reg[g_nreg++] = (struct registered){ proxy, d };
-		pthread_mutex_unlock(&g_lock);
-	}
+	const void* user = (const void*)((uintptr_t)a[1] << 32 | a[2]);
+	const int r = ((add_dispatcher_fn)host_fn)(proxy, host_dispatch, user, (void*)(uintptr_t)a[3]);
 	st->eax = (uint32_t)r;
 	return 0;
 }
@@ -521,7 +474,6 @@ static int thunk_proxy_destroy(struct emu_i386_state* st, void* host_fn)
 	if (wl_to_host(a[0], &proxy) != 0)
 		return -EFAULT;
 	((void (*)(void*))host_fn)(proxy);
-	forget_proxy(proxy);
 	st->eax = 0;
 	return 0;
 }

@@ -20,13 +20,19 @@
 #import <UIKit/UIFontTextStyle.h>
 
 /* Default sizes and weights of the text styles in a Mac Catalyst process,
- * observed on macOS 27.3. */
+ * observed on macOS 27.3, and those of the Mac idiom on macOS 26.7.3. */
 static void textStyleSize(UIFontTextStyle style, CGFloat *size, BOOL *semibold)
 {
 	static NSDictionary<NSString *, NSNumber *> *sizes;
 	static dispatch_once_t once;
 	dispatch_once(&once, ^{
-		sizes = @{ UIFontTextStyleLargeTitle : @34, UIFontTextStyleTitle1 : @28, UIFontTextStyleTitle2 : @22,
+		sizes = _UIKitHasMacIdiom()
+			? @{ UIFontTextStyleLargeTitle : @26, UIFontTextStyleTitle1 : @22, UIFontTextStyleTitle2 : @17,
+			     UIFontTextStyleTitle3 : @15, UIFontTextStyleHeadline : @13, UIFontTextStyleSubheadline : @11,
+			     UIFontTextStyleBody : @13, UIFontTextStyleCallout : @12, UIFontTextStyleFootnote : @10,
+			     UIFontTextStyleCaption1 : @10, UIFontTextStyleCaption2 : @10,
+			     UIFontTextStyleExtraLargeTitle : @36, UIFontTextStyleExtraLargeTitle2 : @28 }
+			: @{ UIFontTextStyleLargeTitle : @34, UIFontTextStyleTitle1 : @28, UIFontTextStyleTitle2 : @22,
 			   UIFontTextStyleTitle3 : @20, UIFontTextStyleHeadline : @17, UIFontTextStyleSubheadline : @15,
 			   UIFontTextStyleBody : @17, UIFontTextStyleCallout : @16, UIFontTextStyleFootnote : @13,
 			   UIFontTextStyleCaption1 : @12, UIFontTextStyleCaption2 : @11,
@@ -51,6 +57,13 @@ static void textStyleSize(UIFontTextStyle style, CGFloat *size, BOOL *semibold)
         compatibleWithTraitCollection:(UITraitCollection *)traitCollection
 {
 	return [self preferredFontForTextStyle:style];
+}
+
+/* GUESS: private selector observed at runtime; delegating to defaultMetrics
+ * (1x here) is unmeasured on macOS (test: tests/src/uikit_font_scaled_value.m). */
+- (CGFloat)_scaledValueForValue:(CGFloat)value
+{
+	return [[UIFontMetrics defaultMetrics] scaledValueForValue:value];
 }
 
 @end

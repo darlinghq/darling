@@ -128,7 +128,11 @@
 		/* Under Mac Catalyst the background is not obscured and the
 		 * navigation bar stays (observed on macOS 27.3): both NO. */
 		_results = searchResultsController;
-		_automaticallyShowsScopeBar = YES;
+		/* QUIRK: neither the cancel button nor the scope bar comes by itself, where the documentation of iOS says YES.
+		 * Evidence: black-box observation of Mac Catalyst on macOS 26.7.3, both idioms (tier 2).
+		 * Test: tests/src/uikit_documents_pickers_more.m */
+		_manualCancel = !_UIKitIsIOS();
+		_automaticallyShowsScopeBar = _UIKitIsIOS();
 	}
 	return self;
 }
@@ -185,6 +189,8 @@
 {
 	if (_searchBar == nil) {
 		_searchBar = [[_UISearchControllerBar alloc] initWithFrame:CGRectMake(0, 0, 320, 56)];
+		/* As observed on macOS 27.3; a search bar without a controller has no placeholder. */
+		[_searchBar setPlaceholder:@"Search"];
 		[_searchBar _setController:self];
 	}
 	return _searchBar;

@@ -36,6 +36,13 @@ OSStatus AudioOutputUnitStop(AudioUnit ci)
     return dispatchCall(ci, kAudioOutputUnitStopSelect);
 }
 
+void * _Nullable AudioOutputUnitGetHostIcon(AudioUnit au, float desiredPointSize)
+{
+    (void)au;
+    (void)desiredPointSize;
+    return nullptr;
+}
+
 OSStatus AudioUnitInitialize(AudioUnit inUnit)
 {
     return dispatchCall(inUnit, kAudioUnitInitializeSelect);

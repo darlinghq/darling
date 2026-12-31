@@ -66,6 +66,7 @@ static const CGFloat refreshHeight = 44;
 	CALayer *_horizontalIndicator;
 	UIRefreshControl *_refreshControl;
 	UIEdgeInsets _safeArea;       /* what the safe area added last */
+	__weak UIWindowScene *_toolbarScene; /* whose toolbar has the content scrolled under it */
 	BOOL _scrollDisabled;
 	BOOL _pocketsDisabled;        /* only remembered, no pockets are drawn */
 	BOOL _dragging;
@@ -239,6 +240,7 @@ static const CGFloat refreshHeight = 44;
 	[super didMoveToWindow];
 	if ([self window] != nil)
 		[self _followSafeArea];
+	[self _updateToolbarBackground];
 }
 
 - (void)_followSafeArea
@@ -249,7 +251,7 @@ static const CGFloat refreshHeight = 44;
 	CGPoint old = CGPointMake(-_contentInset.left - _safeArea.left, -_contentInset.top - _safeArea.top);
 	_safeArea = safe;
 	/* What is left of the safe area for the subviews. */
-	_UIViewLayoutInputsDidChange(self);
+	_UIViewLayoutInsetsDidChange(self);
 	[self _adjustedInsetChangedFrom:old];
 }
 
@@ -309,6 +311,19 @@ static const CGFloat refreshHeight = 44;
 		[self _didScroll];
 		[self _updateBarEdges];
 	}
+}
+
+/* Moves the offset together with content that changed its place, so that nothing moves on the screen.  A drag or an
+ * animation goes on from there. */
+- (void)_shiftContentOffsetBy:(CGFloat)distance
+{
+	if (distance == 0)
+		return;
+	_animationFrom.y += distance;
+	_animationTo.y += distance;
+	CGRect bounds = [self bounds];
+	bounds.origin.y += distance;
+	[self setBounds:bounds];
 }
 
 - (void)_didScroll
@@ -593,8 +608,31 @@ static void setIndicatorOpacity(CALayer *layer, float opacity, NSTimeInterval du
 }
 
 /* The bars of the containing controllers look at where the content is. */
+/* The toolbar of the window gets a background while content that begins below it is scrolled under it.  A program that
+ * puts a bar of its own in that place has content that begins higher. */
+- (void)_updateToolbarBackground
+{
+	UIWindow *window = [self window];
+	UIWindowScene *scene = [window windowScene];
+	CGFloat covered = [window safeAreaInsets].top;
+	BOOL scrolled = NO;
+	if (covered > 0 && [self bounds].origin.y > [self _minimumOffset].y) {
+		CGFloat top = CGRectGetMinY([self convertRect:[self bounds] toView:window]);
+		scrolled = top < covered && top + _safeArea.top >= covered;
+		for (UIView *view = self; view != nil && scrolled; view = [view superview])
+			scrolled = ![view isHidden];
+	}
+	UIWindowScene *old = _toolbarScene;
+	if (old != nil && (!scrolled || old != scene))
+		[old _scrollView:self isScrolledUnderToolbar:NO];
+	if (scrolled && old != scene)
+		[scene _scrollView:self isScrolledUnderToolbar:YES];
+	_toolbarScene = scrolled ? scene : nil;
+}
+
 - (void)_updateBarEdges
 {
+	[self _updateToolbarBackground];
 	if ([self window] == nil)
 		return;
 	UIViewController *controller = nil;

@@ -38,9 +38,13 @@ void assignParams(ComponentParameters* cp, size_t totalArgs, size_t argumentInde
 template <typename ...Args>
 OSStatus dispatchCall(AudioComponentInstance inUnit, SInt16 sel, Args... args)
 {
+    if (!inUnit)
+        return paramErr;
     if (AudioComponentManager::isOurInstance(inUnit))
     {
         AudioComponentPlugInInterface* iface = AudioComponentManager::instance()->instanceInterface(inUnit);
+        if (!iface || !iface->Lookup)
+            return badComponentInstance;
         AudioComponentMethod method = iface->Lookup(sel);
         if (method != nullptr)
             {
