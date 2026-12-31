@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Lubos Dolezel
 //
-// The Sound Tool Set ($08; Toolbox Reference 2, chapter 21, and 3, chapter 47) and the Note Synthesizer ($19; volume 3, chapter 41).
-// Both only set the registers and the memory of the sound chip, so what they play and what a program does to the chip itself are one
+// The Sound Tool Set ($08; Toolbox Reference 2, chapter 21, and 3, chapter 47), the Note Synthesizer ($19; volume 3, chapter 41) and the
+// speech tool sets ($32 and $33; see iigs_speech_tools.c). The first two only set the registers and the memory of the sound chip, so what they play and what a program does to the chip itself are one
 // sound. They have no clock of their own: time goes on with the samples that the embedder asks for.
 #ifndef IIGS_SOUND_H
 #define IIGS_SOUND_H
 
 #include "iigs_audio.h"
 #include "iigs_doc.h"
+#include "iigs_speech.h"
 
 enum { IIGS_GENERATORS = 15, IIGS_NOTE_GENERATORS = 14, IIGS_ENVELOPE = 8 };
 
@@ -53,16 +54,28 @@ struct iigs_sound {
 	uint16_t rate;           /* updates of the notes, in units of 0.4 Hz */
 	uint32_t routine, serial, elapsed;
 	uint8_t clock;           /* the generator of the MIDI clock, and one more, or 0 */
+	struct {
+		bool started[2], playing;
+		bool waits;          /* a call waits for the end; voice and stack tell which */
+		unsigned voice;
+		uint16_t stack;
+		struct iigs_speech text;
+	} speech;
 };
 
 bool iigs_sound_register(struct iigs_sound *sound, struct iigs_dispatch *dispatch);
 void iigs_sound_close(struct iigs_sound *sound);
+/* Whether there is anything to hear */
+bool iigs_sound_sounds(const struct iigs_sound *sound);
 /* The next samples, IIGS_DOC_RATE of them in a second, for one channel. Notes, sequences and the program's update routine go on with them;
  * see iigs_audio_run_routines for the latter. */
 void iigs_sound_render(struct iigs_sound *sound, int16_t *samples, size_t count);
 
 /* Between the files of these tool sets */
 extern const struct iigs_handler_table iigs_note_handlers;
+bool iigs_speech_register(struct iigs_sound *sound, struct iigs_dispatch *dispatch);
+/* Add the next sample of the text that is spoken, if any. */
+void iigs_speech_mix(struct iigs_sound *sound, int16_t *sample);
 void iigs_generator_halt(struct iigs_sound *sound, unsigned number);
 /* Write the first bytes of a generator control block (volume 3, figure 41-4) into the direct page of the program. */
 void iigs_generator_control(struct iigs_sound *sound, unsigned number, uint8_t user, const struct iigs_note *note);

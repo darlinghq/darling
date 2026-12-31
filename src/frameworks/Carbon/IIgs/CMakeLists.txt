@@ -134,9 +134,9 @@ if (Python3_Interpreter_FOUND)
 	target_link_libraries(test_iigs_speech PRIVATE iigs_system m)
 	add_test(NAME iigs_speech COMMAND test_iigs_speech)
 
-	add_executable(test_iigs_sound ${IIGS_TESTS}/check_sound.c iigs_sound.c iigs_notes.c)
+	add_executable(test_iigs_sound ${IIGS_TESTS}/check_sound.c iigs_sound.c iigs_notes.c iigs_speech.c iigs_speech_tools.c)
 	target_link_libraries(test_iigs_sound PRIVATE iigs_system iigs_hardware m)
-	foreach(check calls waves notes sequence low_level random)
+	foreach(check calls waves notes sequence low_level speech random)
 		add_test(NAME iigs_sound_${check} COMMAND test_iigs_sound ${check})
 	endforeach()
 
