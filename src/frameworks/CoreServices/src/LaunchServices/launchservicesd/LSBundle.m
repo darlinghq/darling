@@ -513,7 +513,8 @@ static FSEventStreamRef g_eventStream;
 {
 	if (self == [LSBundle class])
 	{
-		MONITORED_DIRECTORIES = @[
+		// Kept for as long as the daemon runs: the file event callback uses it.
+		MONITORED_DIRECTORIES = [@[
 			// Declares the system's built-in types (CoreTypes.bundle). It comes first so that the system
 			// declarations are registered before, and preferred over, those of any application.
 			@"/System/Library/CoreServices",
@@ -523,7 +524,7 @@ static FSEventStreamRef g_eventStream;
 
 			@"/Applications",
 			@"/System/Applications",
-		];
+		] retain];
 
 		FMDatabase* db = [FMDatabase databaseWithPath: @"/private/var/db/launchservices.db"];
 		if (![db open])
