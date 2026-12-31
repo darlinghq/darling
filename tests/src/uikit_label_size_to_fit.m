@@ -41,6 +41,18 @@ int main(void)
 			CHECK(fabs([label sizeThatFits:CGSizeZero].width - whole.width) < 0.01);
 		}
 	}
+	/* The blanks at the end of a line count, up to the width asked for (macOS 27.3, Mac Catalyst). */
+	@autoreleasepool {
+		CGFloat text = [makeLabel(@"Menu", 0, NO) sizeThatFits:CGSizeZero].width;
+		for (NSInteger lines = 0; lines < 3; lines++) {
+			UILabel *label = makeLabel(@"Menu   ", lines, NO);
+			CGFloat whole = [label intrinsicContentSize].width;
+			CHECK(whole > text + 5);
+			CHECK([label sizeThatFits:CGSizeMake(200, 1000)].width == whole);
+			CHECK([label sizeThatFits:CGSizeMake(text + 2, 1000)].width == (lines == 1 ? whole : text + 2));
+			CHECK([label sizeThatFits:CGSizeMake(text + 2, 1000)].height == [label intrinsicContentSize].height);
+		}
+	}
 	printf(g_failures ? "%d failures\n" : "OK\n", g_failures);
 	return g_failures != 0;
 }
