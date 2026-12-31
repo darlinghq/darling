@@ -22,6 +22,8 @@ enum iigs_mm_error {
 	IIGS_MM_ID = 0x0207, IIGS_MM_ATTR = 0x0208
 };
 
+#define IIGS_MM_VERSION 0x0301u /* Technical Note 100 */
+
 struct iigs_mm;
 struct iigs_mm_block {
 	uint32_t address, size;
