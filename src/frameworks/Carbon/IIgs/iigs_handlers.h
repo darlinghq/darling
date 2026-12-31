@@ -24,7 +24,7 @@ struct iigs_guest_request {
 	bool tool_entry; /* it is a function of a tool set, which finds two return addresses */
 	/* The routine takes its arguments off the stack and leaves the result, whose space is above them. */
 	unsigned argument_size, result_size;
-	uint8_t arguments[IIGS_GUEST_STACK_BYTES]; /* from the lowest address, after the return address */
+	uint8_t arguments[2 * IIGS_GUEST_STACK_BYTES]; /* from the lowest address, after the return address; then what the result's space holds */
 };
 
 struct iigs_guest_result {

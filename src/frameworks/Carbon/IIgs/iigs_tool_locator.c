@@ -21,8 +21,10 @@ struct iigs_tools *iigs_tools_create(struct iigs_tools_host host, const uint8_t 
 	struct iigs_tools *tools = calloc(1, sizeof(*tools));
 	if (!tools)
 		return NULL;
-	if (!(tools->resources = iigs_resources_create())) {
-		free(tools);
+	tools->resources = iigs_resources_create();
+	tools->desk = iigs_desk_create();
+	if (!tools->resources || !tools->desk) {
+		iigs_tools_destroy(tools);
 		return NULL;
 	}
 	tools->host = host;
@@ -46,6 +48,7 @@ void iigs_tools_destroy(struct iigs_tools *tools)
 	for (size_t i = 0; i < sizeof(tools->messages) / sizeof(*tools->messages); ++i)
 		free(tools->messages[i].bytes);
 	iigs_resources_destroy(tools->resources);
+	free(tools->desk);
 	free(tools);
 }
 
@@ -82,7 +85,7 @@ uint32_t iigs_tool_entry(const struct iigs_memory *memory, const struct iigs_too
 }
 
 /* The Tool Locator's own user ID, of the type for tool sets */
-static bool own_id(struct iigs_tools *tools, struct iigs_mm *mm)
+bool iigs_tools_own_id(struct iigs_tools *tools, struct iigs_mm *mm)
 {
 	return (tools->owner && !iigs_id_status(mm, tools->owner)) || !iigs_id_new(mm, 0x4000, &tools->owner);
 }
@@ -105,7 +108,7 @@ static uint32_t native_table(struct iigs_invocation *call, uint8_t set)
 			count = function + 1;
 	}
 	uint32_t size = count * (4 + ROUTINE);
-	if (!count || !own_id(tools, mm) || iigs_mm_allocate(mm, size, tools->owner,
+	if (!count || !iigs_tools_own_id(tools, mm) || iigs_mm_allocate(mm, size, tools->owner,
 			IIGS_MM_FIXED | IIGS_MM_LOCKED | IIGS_MM_NO_CROSS | IIGS_MM_NO_SPECIAL, 0, handle))
 		return 0;
 	uint8_t bytes[256 * (4 + ROUTINE)] = {0};
@@ -398,7 +401,7 @@ static uint16_t save_text(struct iigs_invocation *call)
 		block.owner == tools->owner)
 		++index;
 	uint32_t handle, token = 0;
-	if (index == count || !tools->host.text_state || !own_id(tools, mm))
+	if (index == count || !tools->host.text_state || !iigs_tools_own_id(tools, mm))
 		return IIGS_MM_MEMORY;
 	uint16_t error = iigs_mm_allocate(mm, TEXT_SCREENS * TEXT_SCREEN, tools->owner, IIGS_MM_FIXED | IIGS_MM_NO_SPECIAL, 0, &handle);
 	if (error)

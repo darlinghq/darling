@@ -22,6 +22,33 @@ struct iigs_mount_prompt {
 enum iigs_text_action { IIGS_TEXT_INIT, IIGS_TEXT_READ, IIGS_TEXT_WRITE, IIGS_TEXT_STATUS, IIGS_TEXT_CONTROL };
 #define IIGS_TEXT_WAIT 0xffffu /* no error of the Text Tool Set: there is nothing to read yet */
 
+/* What the Desk Manager wants of the windows on the screen */
+enum iigs_desk_window_action {
+	IIGS_DESK_FRONT,  /* Which window is the front one? Sets window, to 0 if there is none. */
+	IIGS_DESK_SELECT, /* Bring window to the front. */
+	IIGS_DESK_CLICK,  /* The mouse was pressed at where, in the part of the window that FindWindow has returned: follow it, and move, size
+	                   * or zoom the window. close says whether the close box was clicked. */
+};
+struct iigs_desk_window_request {
+	enum iigs_desk_window_action action;
+	uint32_t window, where; /* the address of the window; the place as an event record has it */
+	uint16_t part, modifiers;
+	bool close;
+};
+
+struct iigs_desk_menu_entry {
+	uint16_t id;
+	const uint8_t *title; /* ends with 0. That of a new accessory is a line for the Menu Manager with its codes. */
+};
+
+/* The menu of classic accessories. The strings can have characters of the text screen. */
+struct iigs_desk_classic_menu {
+	const char *title, *quit, *select;
+	const struct iigs_desk_menu_entry *entries; /* quit is not among them */
+	size_t count;
+};
+enum { IIGS_DESK_CONTROL_PANEL = 1, IIGS_DESK_DISPLAY_MODE }; /* the IDs of the built-in ones */
+
 /* What the machine is part of. Each function may be NULL. */
 struct iigs_tools_host {
 	void *context;
@@ -41,6 +68,13 @@ struct iigs_tools_host {
 	 * character or the control or status code. Returns an error of the Text Tool Set, 0, or IIGS_TEXT_WAIT.
 	 */
 	uint16_t (*text_device)(void *context, unsigned stream, bool pascal, uint32_t slot, enum iigs_text_action action, uint8_t *byte);
+	/* Returns an error of the Desk Manager, or 0. */
+	uint16_t (*desk_window)(void *context, struct iigs_desk_window_request *request);
+	/* Put the new desk accessories at the end of a menu, in place of those that are there already. */
+	uint16_t (*desk_menu)(void *context, uint16_t menu, const struct iigs_desk_menu_entry *entries, size_t count);
+	/* Show the menu on the text screen. Returns the ID of what the user has chosen, or 0 for quit. */
+	uint16_t (*desk_choose)(void *context, const struct iigs_desk_classic_menu *menu);
+	void (*desk_builtin)(void *context, uint16_t id); /* run a built-in classic accessory */
 	/* The four last bytes of the battery RAM for its other bytes; without it they stay as they are */
 	void (*battery_checksum)(void *context, const uint8_t bytes[252], uint8_t checksum[4]);
 };

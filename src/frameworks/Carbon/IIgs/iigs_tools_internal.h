@@ -14,6 +14,7 @@
 #define IIGS_MISC_TOOLS_VERSION 0x0301u
 #define IIGS_TEXT_TOOLS_VERSION 0x0300u
 #define IIGS_RESOURCE_VERSION 0x0101u
+#define IIGS_DESK_VERSION 0x0303u
 /* GUESS: that of GS/OS, which the loader is a part of. The manual gives only the format. */
 #define IIGS_LOADER_VERSION IIGS_OS_VERSION
 
@@ -60,6 +61,7 @@ struct iigs_tools {
 	bool text_active;
 
 	struct iigs_resources *resources;
+	struct iigs_desk *desk;
 
 	uint8_t battery[256];
 	bool misc_active, misc_data; /* the data that GetAddr points to is in memory */
@@ -73,7 +75,7 @@ struct iigs_tools {
 };
 
 extern const struct iigs_handler_table iigs_locator_handlers, iigs_misc_handlers, iigs_text_handlers, iigs_loader_handlers;
-extern const struct iigs_handler_table iigs_resource_handlers;
+extern const struct iigs_handler_table iigs_resource_handlers, iigs_desk_handlers;
 
 /* TextBootInit */
 void iigs_text_reset(struct iigs_tools *tools);
@@ -91,6 +93,12 @@ struct iigs_resources *iigs_resources_create(void);
 void iigs_resources_destroy(struct iigs_resources *resources);
 /* A converter routine will not return. */
 void iigs_resources_abandon(struct iigs_dispatch *dispatch);
+/* Make another application the current one if it has started the Resource Manager, and return which was current, or 0. */
+uint16_t iigs_resources_switch(struct iigs_resources *resources, uint16_t application);
+
+struct iigs_desk *iigs_desk_create(void);
+/* The routine of a desk accessory will not return. */
+void iigs_desk_abandon(struct iigs_dispatch *dispatch);
 
 /* What BootInit does, and Reset; memory is NULL while there is no guest yet. */
 void iigs_misc_boot(struct iigs_tools *tools, struct iigs_memory *memory);
@@ -98,6 +106,8 @@ void iigs_misc_boot(struct iigs_tools *tools, struct iigs_memory *memory);
 void iigs_misc_install(struct iigs_tools *tools, struct iigs_memory *memory);
 void iigs_misc_reset(struct iigs_tools *tools, struct iigs_memory *memory);
 
+/* Make sure that the tools have a user ID of their own, tools->owner. */
+bool iigs_tools_own_id(struct iigs_tools *tools, struct iigs_mm *mm);
 /* Whether native code answers a call */
 bool iigs_tool_native(const struct iigs_dispatch *dispatch, uint16_t number);
 bool iigs_tool_present(const struct iigs_dispatch *dispatch, uint16_t set);
