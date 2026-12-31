@@ -58,3 +58,14 @@ if (CA65 AND LD65)
 else()
 	iigs_skipped_test(iigs_cpu_arithmetic "ca65 and ld65 (cc65) are not installed")
 endif()
+
+# The Memory Manager
+add_library(iigs_loader STATIC iigs_guest.c iigs_memory_manager.c)
+target_include_directories(iigs_loader PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+
+add_executable(test_iigs_memory_manager ${IIGS_TESTS}/check_memory_manager.c)
+target_link_libraries(test_iigs_memory_manager PRIVATE iigs_loader)
+add_test(NAME iigs_memory_manager COMMAND test_iigs_memory_manager contract)
+add_test(NAME iigs_memory_model COMMAND test_iigs_memory_manager model)
+add_test(NAME iigs_memory_model_long COMMAND test_iigs_memory_manager model-long)
+set_tests_properties(iigs_memory_model_long PROPERTIES LABELS long)
