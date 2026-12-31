@@ -18,7 +18,10 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
 #include "VoiceProcessingAU.h"
+#include <CoreAudio/HostTime.h>
 #include <cstring>
+#include <limits>
+#include <stdexcept>
 
 #pragma GCC visibility push(default)
 AUDIOCOMPONENT_ENTRY(AUOutputBaseFactory, VoiceProcessingAU);
@@ -45,6 +48,46 @@ void VoiceProcessingAU::PostConstructor()
 	mono.mBitsPerChannel = 32;
 	mono.mBytesPerFrame = mono.mBytesPerPacket = sizeof(Float32);
 	GetOutput(1)->SetStreamFormat(mono);
+}
+
+bool VoiceProcessingAU::prepareProcessing(const CAStreamBasicDescription* playback, const CAStreamBasicDescription* recording)
+{
+	m_processor.reset();
+	if (!recording)
+		return false;
+
+	const VoiceProcessor::Format microphone = { recording->mSampleRate, recording->mChannelsPerFrame };
+	try
+	{
+		m_processor = std::make_unique<VoiceProcessor>(microphone, playback
+			? VoiceProcessor::Format{ playback->mSampleRate, playback->mChannelsPerFrame } : microphone);
+	}
+	catch (const std::invalid_argument&)
+	{
+		// A rate or number of channels outside of what is processed: the sound is recorded as it is.
+		return false;
+	}
+	return true;
+}
+
+// Host time in seconds; not a number if the device doesn't tell it
+static double hostSeconds(const AudioTimeStamp& time)
+{
+	return (time.mFlags & kAudioTimeStampHostTimeValid) ? AudioConvertHostTimeToNanos(time.mHostTime) / 1e9
+		: std::numeric_limits<double>::quiet_NaN();
+}
+
+void VoiceProcessingAU::soundPlayed(const Float32* samples, UInt32 frames, const AudioTimeStamp& time)
+{
+	m_processor->playback(samples, frames, hostSeconds(time));
+}
+
+UInt32 VoiceProcessingAU::processRecording(Float32* samples, UInt32 frames, const AudioTimeStamp& time)
+{
+	m_processor->setBypass(m_bypass);
+	m_processor->setAutomaticGain(m_automaticGain);
+	m_processor->capture(samples, frames, hostSeconds(time));
+	return UInt32(m_processor->latencyFrames());
 }
 
 std::atomic<UInt32>* VoiceProcessingAU::setting(AudioUnitPropertyID inID)
