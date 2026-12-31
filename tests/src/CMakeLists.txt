@@ -429,6 +429,13 @@ darling_guest_test(carbon_window_own_definition DISPLAY ARCHS i386 LIBRARIES Car
 # A push button title on the classic screen is bounded by the control, not by the theme's label rectangle.
 darling_guest_test(classic_screen_button_title DISPLAY ARCHS i386 LIBRARIES Carbon)
 
+# The look of the controls on the classic screen: Automatic, Classic and Modern
+darling_guest_test(classic_control_look DISPLAY ARCHS i386 LIBRARIES Carbon)
+if (TARGET classic_control_look_i386)
+	# as the programs of the classic launcher: the display memory has the depth that SetDepth gives it
+	target_link_options(classic_control_look_i386 PRIVATE -Wl,-sdk_version,10.5)
+endif()
+
 # The classic screen finds white and black in the color table that the program gave it
 darling_guest_test(classic_screen_table_colors DISPLAY ARCHS i386 LIBRARIES Carbon)
 if (TARGET classic_screen_table_colors_i386)
@@ -5298,6 +5305,17 @@ if (TARGET PreferencePanes AND TARGET DarlingPane AND "x86_64" IN_LIST DARLING_A
 		$<TARGET_FILE:darling_prefpane_scroll_x86_64>)
 	# It writes a preference that the classic tests use, and puts it back.
 	set_tests_properties(darling_prefpane_scroll_x86_64 PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
+endif()
+
+# Darling.prefPane: what its controls write and remove
+if (TARGET PreferencePanes AND TARGET DarlingPane AND "x86_64" IN_LIST DARLING_ARCHS)
+	add_darling_executable(darling_prefpane_x86_64 ARCHS x86_64 SOURCES darling_prefpane.m)
+	target_compile_options(darling_prefpane_x86_64 PRIVATE -fobjc-arc)
+	target_link_libraries(darling_prefpane_x86_64 system objc Foundation Cocoa PreferencePanes)
+	add_dependencies(darling_prefpane_x86_64 DarlingPane)
+	add_test(NAME darling_prefpane_x86_64 COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/with-display.sh ${DARLING_TEST_RUNNER}
+		$<TARGET_FILE:darling_prefpane_x86_64>)
+	set_tests_properties(darling_prefpane_x86_64 PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
 endif()
 
 # AppIntents: IntentPerson and its handles, the protocol that configures a widget, the types of mail intents, URLs,
