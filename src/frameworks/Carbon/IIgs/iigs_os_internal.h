@@ -173,4 +173,7 @@ uint16_t os_session(struct os_call *call);
 bool os_is_open(const struct iigs_os *os, const struct stat *identity);
 void os_close_all(struct iigs_os *os);
 
+/* iigs_os_device.c */
+uint16_t os_device(struct os_call *call);
+
 #endif

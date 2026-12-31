@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Lubos Dolezel
 //
-// The operating system calls that work with open files
+// The operating system calls that work with open files and devices
 
 #include "os_test.h"
 
@@ -533,6 +533,181 @@ static void directory(struct context *ctx)
 	CHECK(entry(ctx, file, 1, 1) == 0x4b && entry(ctx, 99, 1, 1) == 0x43);
 }
 
+static void file_system(struct context *ctx)
+{
+	uint32_t pb = ref_block(ctx, 8, 1);
+	put(ctx, pb + 4, 4, OUTPUT);
+	CHECK(run(ctx, 0x202b) == 0 && get(ctx, pb + 2, 2) == 1 && get(ctx, pb + 12, 2) == 512);
+	CHECK(get(ctx, pb + 14, 4) == 65535 && get(ctx, pb + 18, 4) == 0xffffff);
+	expect_string(ctx, OUTPUT, "ProDOS");
+	put(ctx, pb, 2, 2);
+	CHECK(run(ctx, 0x202b) == 0x53);
+
+	/* FSTSpecific: which folders get a new date */
+	CHECK(mkdirat(ctx->dir, "Outer", 0755) == 0 && mkdirat(ctx->dir, "Outer/Inner", 0755) == 0);
+	static const char *const folders[] = {".", "Outer", "Outer/Inner"};
+	pb = ref_block(ctx, 3, 1);
+	put(ctx, pb + 2, 2, 0x8001);
+	CHECK(run(ctx, 0x2033) == 0 && get(ctx, pb + 4, 2) == 2);
+	for (unsigned option = 0; option < 3; ++option) {
+		pb = ref_block(ctx, 3, 1);
+		put(ctx, pb + 2, 2, 1);
+		put(ctx, pb + 4, 2, option);
+		CHECK(run(ctx, 0x2033) == 0);
+		put(ctx, pb + 2, 2, 0x8001);
+		put(ctx, pb + 4, 2, 9);
+		CHECK(run(ctx, 0x2033) == 0 && get(ctx, pb + 4, 2) == option);
+		if (!option)
+			host_file(ctx, "Outer/Inner/File", "");
+		struct timespec times[2] = {{.tv_sec = 1}, {.tv_sec = 1}};
+		for (unsigned i = 0; i < 3; ++i)
+			CHECK(utimensat(ctx->dir, folders[i], times, 0) == 0);
+		uint32_t number = opened(ctx, ":Work:Outer:Inner:File", 3, 0);
+		CHECK(write_bytes(ctx, number, "x") == 0 && close_number(ctx, number) == 0);
+		for (unsigned i = 0; i < 3; ++i) {
+			struct stat st;
+			CHECK(fstatat(ctx->dir, folders[i], &st, 0) == 0 && (st.st_mtime > 1) == (option + i >= 3 || (option == 2)));
+		}
+	}
+
+	/* Names in capital letters */
+	pb = ref_block(ctx, 3, 1);
+	put(ctx, pb + 2, 2, 2);
+	CHECK(run(ctx, 0x2033) == 0);
+	put(ctx, pb + 2, 2, 0x8002);
+	put(ctx, pb + 4, 2, 9);
+	CHECK(run(ctx, 0x2033) == 0 && get(ctx, pb + 4, 2) == 0);
+	CHECK(name_call(ctx, 0x2001, ":Work:small", NULL) == 0 && exists(ctx, "SMALL"));
+	CHECK(name_call(ctx, 0x2004, ":Work:Small", ":Work:Outer:other") == 0 && exists(ctx, "Outer/OTHER"));
+	CHECK(entry(ctx, opened(ctx, ":Work", 1, 0), 1, 1) == 0);
+	expect_string(ctx, OUTPUT, "OUTER");
+
+	static const struct { unsigned count, system, command, value; uint16_t error; } bad[] = {
+		{3, 2, 1, 0, 0x64}, {2, 1, 1, 0, 4}, {3, 1, 1, 3, 0x53}, {3, 1, 2, 2, 0x53}, {3, 1, 3, 0, 0x53},
+	};
+	for (unsigned i = 0; i < sizeof(bad) / sizeof(*bad); ++i) {
+		pb = ref_block(ctx, bad[i].count, bad[i].system);
+		put(ctx, pb + 2, 2, bad[i].command);
+		put(ctx, pb + 4, 2, bad[i].value);
+		CHECK(run(ctx, 0x2033) == bad[i].error);
+	}
+}
+
+/* DStatus and DControl */
+static uint16_t device_list(struct context *ctx, unsigned number, unsigned code, uint32_t count, uint32_t *done)
+{
+	uint32_t pb = ref_block(ctx, 5, 1);
+	put(ctx, pb + 2, 2, code);
+	put(ctx, pb + 4, 4, SECOND);
+	put(ctx, pb + 8, 4, count);
+	put(ctx, pb + 12, 4, 0x55);
+	uint16_t error = run(ctx, number);
+	*done = get(ctx, pb + 12, 4);
+	return error;
+}
+
+static void devices(struct context *ctx)
+{
+	uint32_t pb = ref_block(ctx, 1, 0), done;
+	ctx->standard = false;
+	CHECK(run(ctx, 0x0021) == 0x60);
+	CHECK(iigs_os_register_volume(ctx->dispatch.os, "Locked", ctx->root, true) == 0);
+	static const struct { const char *name; uint16_t error, number; } lookups[] = {
+		{".D1", 0, 1}, {".d2", 0, 2}, {"/work", 0, 1}, {":Locked:", 0, 2}, {".D3", 0x10, 0}, {"/None", 0x45, 0}, {"/", 0x40, 0},
+		{"/Work/File", 0x40, 0}, {"Work", 0x10, 0},
+	};
+	for (unsigned standard = 0; standard < 2; ++standard) {
+		ctx->standard = standard;
+		for (unsigned i = 0; i < sizeof(lookups) / sizeof(*lookups); ++i) {
+			pb = block(ctx, 2);
+			input(ctx, INPUT, lookups[i].name);
+			put(ctx, pb, 4, INPUT);
+			CHECK(run(ctx, class_of(ctx) | 0x20) == lookups[i].error && get(ctx, pb + 4, 2) == lookups[i].number);
+		}
+		for (unsigned number = 1; number <= 3; ++number) {
+			pb = ref_block(ctx, 2, number);
+			put(ctx, pb + 2, 4, OUTPUT);
+			CHECK(run(ctx, class_of(ctx) | 0x2c) == (number == 3 ? 0x11 : 0));
+			if (number < 3)
+				expect_string(ctx, OUTPUT, number == 1 ? ".D1" : ".D2");
+		}
+		pb = block(ctx, 5);
+		input(ctx, INPUT, ".D2");
+		put(ctx, pb, 4, INPUT);
+		put(ctx, pb + 4, 4, OUTPUT);
+		CHECK(run(ctx, class_of(ctx) | 0x08) == 0);
+		expect_string(ctx, OUTPUT, standard ? ":Locked" : "/Locked");
+		CHECK(get(ctx, pb + 8, 4) > 0 && get(ctx, pb + 12, 4) == 0 && get(ctx, pb + 16, 2) == 1);
+		input(ctx, INPUT, ":Work");
+		CHECK(run(ctx, class_of(ctx) | 0x08) == 0x10);
+		input(ctx, INPUT, ".D1");
+		CHECK(run(ctx, class_of(ctx) | 0x08) == 0 && get(ctx, pb + 12, 4) <= get(ctx, pb + 8, 4));
+		for (unsigned op = 0x24; op <= 0x25; ++op) {
+			pb = block(ctx, 3);
+			put(ctx, pb, 4, INPUT);
+			CHECK(run(ctx, class_of(ctx) | op) == 0x5d);
+		}
+		/* No handler can be bound to an interrupt. */
+		(void)block(ctx, 3);
+		CHECK(run(ctx, class_of(ctx) | 0x31) == 0x25);
+		(void)block(ctx, 1);
+		CHECK(run(ctx, class_of(ctx) | 0x32) == 0x53);
+	}
+	ctx->standard = false;
+	CHECK(run(ctx, 0x0021) == 0 && get(ctx, BLOCK, 2) == 1);
+	for (unsigned op = 0x22; op <= 0x23; ++op) {
+		(void)ref_block(ctx, 3, 1);
+		CHECK(run(ctx, op) == 0x28);
+		(void)ref_block(ctx, 3, 9);
+		CHECK(run(ctx, op) == 0x11);
+	}
+
+	ctx->standard = true;
+	for (unsigned number = 1; number <= 2; ++number) {
+		pb = ref_block(ctx, 11, number);
+		put(ctx, pb + 2, 4, OUTPUT);
+		CHECK(run(ctx, 0x202c) == 0 && get(ctx, pb + 6, 2) == (number == 1 ? 0xe0 : 0xa0));
+		CHECK(get(ctx, pb + 8, 4) > 0 && get(ctx, pb + 16, 2) == 0x1000 && get(ctx, pb + 18, 2) == 0x13);
+		put(ctx, pb + 24, 4, SECOND);
+		CHECK(run(ctx, 0x202c) == 0x60);
+	}
+	CHECK(device_list(ctx, 0x202d, 0, 6, &done) == 0 && done == 6 && get(ctx, SECOND, 2) == 0x10 && get(ctx, SECOND + 2, 4) > 0);
+	CHECK(device_list(ctx, 0x202d, 0, 2, &done) == 0 && done == 2 && device_list(ctx, 0x202d, 0, 1, &done) == 0x22 && done == 0);
+	CHECK(device_list(ctx, 0x202d, 1, 2, &done) == 0 && done == 2 && get(ctx, SECOND, 2) == 0);
+	CHECK(device_list(ctx, 0x202d, 2, 2, &done) == 0 && done == 2 && device_list(ctx, 0x202d, 3, 2, &done) == 0 && done == 0);
+	CHECK(device_list(ctx, 0x202d, 4, 2, &done) == 0x21);
+	pb = ref_block(ctx, 5, 2);
+	put(ctx, pb + 4, 4, OUTPUT);
+	put(ctx, pb + 8, 4, 2);
+	CHECK(run(ctx, 0x202d) == 0 && get(ctx, OUTPUT, 2) == 0x14);
+
+	put(ctx, SECOND, 2, 0);
+	CHECK(device_list(ctx, 0x202e, 0, 0, &done) == 0 && done == 0 && device_list(ctx, 0x202e, 4, 2, &done) == 0 && done == 2);
+	CHECK(device_list(ctx, 0x202e, 3, 2, &done) == 0 && done == 2 && device_list(ctx, 0x202e, 6, 2, &done) == 0);
+	put(ctx, SECOND, 2, 0x8000);
+	CHECK(device_list(ctx, 0x202e, 4, 2, &done) == 0x53 && device_list(ctx, 0x202e, 4, 1, &done) == 0x22);
+	CHECK(device_list(ctx, 0x202e, 3, 2, &done) == 0x22 && done == 0);
+	CHECK(device_list(ctx, 0x202e, 1, 0, &done) == 0x21 && device_list(ctx, 0x202e, 2, 0, &done) == 0x21);
+	for (unsigned op = 0x202f; op <= 0x2030; ++op) {
+		pb = ref_block(ctx, 6, 1);
+		put(ctx, pb + 16, 4, 1);
+		CHECK(run(ctx, op) == 0x20 && get(ctx, pb + 16, 4) == 0);
+	}
+
+	static const struct { const char *name; uint16_t error; } renames[] = {
+		{".D2", 0x67}, {"", 0x53}, {".small", 0x53}, {".A:B", 0x53}, {".A2345678901234567890123456789012", 0x53},
+		{".A234567890123456789012345678901", 0x53}, {".A23456789012345678901234567890", 0}, {".DISK", 0},
+	};
+	for (unsigned i = 0; i < sizeof(renames) / sizeof(*renames); ++i) {
+		pb = ref_block(ctx, 2, 1);
+		input(ctx, INPUT, renames[i].name);
+		put(ctx, pb + 2, 4, INPUT);
+		CHECK(run(ctx, 0x2036) == renames[i].error);
+	}
+	host_file(ctx, "File", "file");
+	expect_read(ctx, opened(ctx, ".disk/File", 1, 0), 9, "file");
+}
+
 static void sessions(struct context *ctx)
 {
 	static const struct { unsigned call; bool session; } steps[] = {
@@ -576,8 +751,8 @@ int main(int argc, char **argv)
 	CHECK(argc == 3 && setenv("TZ", "UTC0", 1) == 0);
 	static const struct { const char *name; void (*check)(struct context *ctx); } checks[] = {
 		{"transfer", transfer}, {"positions", positions}, {"access", access_rules}, {"information", information}, {"levels", levels},
-		{"references", references}, {"resources", resources}, {"backup", backup}, {"directory", directory},
-	 {"sessions", sessions},
+		{"references", references}, {"resources", resources}, {"backup", backup}, {"directory", directory}, {"filesystem", file_system},
+		{"devices", devices}, {"sessions", sessions},
 	};
 	struct context *ctx = start(argv[2]);
 	bool found = strcmp(argv[1], "replaced") == 0;

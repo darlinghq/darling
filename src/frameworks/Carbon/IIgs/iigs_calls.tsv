@@ -45,6 +45,7 @@ os	0002	DESTROY	0	4	GS/OS Ref., app. 374p. 374
 os	0004	CHANGE_PATH	0	4,4	GS/OS Ref., app. 365p. 365
 os	0005	SET_FILE_INFO	0	4,2,2,4,2,2,2,2,2	GS/OS Ref., app. 404p. 404
 os	0006	GET_FILE_INFO	0	4,2,2,4,2,2,2,2,2,4	GS/OS Ref., app. 389p. 389
+os	0008	VOLUME	0	4,4,4,4,2	GS/OS Ref., app. 409p. 409
 os	0009	SET_PREFIX	0	2,4	GS/OS Ref., app. 408p. 408
 os	000A	GET_PREFIX	0	2,4	GS/OS Ref., app. 394p. 394
 os	000B	CLEAR_BACKUP_BIT	0	4	GS/OS Ref., app. 367p. 367
@@ -62,14 +63,24 @@ os	0019	GET_EOF	0	2,4	GS/OS Ref., app. 388p. 388
 os	001A	SET_LEVEL	0	2	GS/OS Ref., app. 406p. 406
 os	001B	GET_LEVEL	0	2	GS/OS Ref., app. 392p. 392
 os	001C	GET_DIR_ENTRY	0	2,2,2,2,4,2,2,4,4,8,8,2,4,2	GS/OS Ref., app. 384p. 384
+os	0020	GET_DEV_NUM	0	4,2	GS/OS Ref., app. 383p. 383
+os	0021	GET_LAST_DEV	0	2	GS/OS Ref., app. 391p. 391
+os	0022	READ_BLOCK	0	2,4,4	GS/OS Ref., app. 402p. 402
+os	0023	WRITE_BLOCK	0	2,4,4	GS/OS Ref., app. 412p. 412
+os	0024	FORMAT	0	4,4,2	GS/OS Ref., app. 380p. 380
+os	0025	ERASE_DISK	0	4,4,2	GS/OS Ref., app. 376p. 376
 os	0027	GET_NAME	0	4	GS/OS Ref., app. 393p. 393
 os	0028	GET_BOOT_VOL	0	4	GS/OS Ref., app. 382p. 382
 os	002A	GET_VERSION	0	2	GS/OS Ref., app. 395p. 395
+os	002C	D_INFO	0	2,4	GS/OS Ref., app. 375p. 375
+os	0031	ALLOC_INTERRUPT	0	2,4	GS/OS Ref., app. 364p. 364
+os	0032	DEALLOC_INTERRUPT	0	2	GS/OS Ref., app. 373p. 373
 os	2001	Create	0	4,2,2,4,2,4,4	GS/OS Ref., ch. 7, p. 102
 os	2002	Destroy	0	4	GS/OS Ref., ch. 7, p. 117
 os	2004	ChangePath	0	4,4	GS/OS Ref., ch. 7, p. 98
 os	2005	SetFileInfo	0	4,2,2,4,2,8,8,4,4,4,4,4	GS/OS Ref., ch. 7, p. 185
 os	2006	GetFileInfo	0	4,2,2,4,2,8,8,4,4,4,4,4	GS/OS Ref., ch. 7, p. 154
+os	2008	Volume	0	4,4,4,4,2,2	GS/OS Ref., ch. 7, p. 195
 os	2009	SetPrefix	0	2,4	GS/OS Ref., ch. 7, p. 191
 os	200A	GetPrefix	0	2,4	GS/OS Ref., ch. 7, p. 163
 os	200B	ClearBackupBit	0	4	GS/OS Ref., ch. 7, p. 100
@@ -93,10 +104,23 @@ os	201C	GetDirEntry	0	2,2,2,2,4,2,2,4,4,8,8,2,4,2,4,4,4	GS/OS Ref., ch. 7, p. 14
 os	201D	BeginSession	0	-	GS/OS Ref., ch. 7, p. 96
 os	201E	EndSession	0	-	GS/OS Ref., ch. 7, p. 137
 os	201F	SessionStatus	0	2	GS/OS Ref., ch. 7, p. 183
+os	2020	GetDevNumber	0	4,2	GS/OS Ref., ch. 7, p. 147
+os	2024	Format	0	4,4,2,2	GS/OS Ref., ch. 7, p. 143
+os	2025	EraseDisk	0	4,4,2,2	GS/OS Ref., ch. 7, p. 138
 os	2026	ResetCache	0	-	GS/OS Ref., ch. 7, p. 182
 os	2027	GetName	0	4	GS/OS Ref., ch. 7, p. 162
 os	2028	GetBootVol	0	4	GS/OS Ref., ch. 7, p. 146
 os	202A	GetVersion	0	2	GS/OS Ref., ch. 7, p. 169
+os	202B	GetFSTInfo	0	2,2,4,2,2,2,4,4	GS/OS Ref., ch. 7, p. 158
+os	202C	DInfo	0	2,4,2,4,2,2,2,2,2,2,4	GS/OS Ref., ch. 7, p. 119
+os	202D	DStatus	0	2,2,4,4,4	GS/OS Ref., ch. 7, p. 126
+os	202E	DControl	0	2,2,4,4,4	GS/OS Ref., ch. 7, p. 106
+os	202F	DRead	0	2,4,4,4,2,4	GS/OS Ref., ch. 7, p. 123
+os	2030	DWrite	0	2,4,4,4,2,4	GS/OS Ref., ch. 7, p. 135
+os	2031	BindInt	0	2,2,4	GS/OS Ref., ch. 7, p. 97
+os	2032	UnbindInt	0	2	GS/OS Ref., ch. 7, p. 194
+os	2033	FSTSpecific	0	2,2,2	GS/OS Ref., ch. 7, p. 145; ch. 12, p. 294
+os	2036	DRename	0	2,4	GS/OS Ref., ch. 7, p. 125
 os	2037	GetStdRefNum	0	2,2	GS/OS Ref., ch. 7, p. 167
 os	2038	GetRefNum	0	4,2,2,2,2,2	GS/OS Ref., ch. 7, p. 165
 os	2039	GetRefInfo	0	2,2,4	GS/OS Ref., ch. 7, p. 164
