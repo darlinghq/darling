@@ -663,7 +663,7 @@ endif()
 # The tool sets of the Apple IIgs on Darling's own frameworks. The same tests run on the host, see src/frameworks/Carbon/IIgs.
 include("${CMAKE_SOURCE_DIR}/src/frameworks/Carbon/IIgs/guest.cmake")
 if (TARGET iigs_guest)
-	foreach (test IN ITEMS math sane quickdraw)
+	foreach (test IN ITEMS math sane quickdraw text)
 		set(target iigs_${test}_i386)
 		add_darling_executable(${target} ARCHS i386 SOURCES "${CMAKE_SOURCE_DIR}/tests/iigs/check_${test}.c" $<TARGET_OBJECTS:iigs_guest>)
 		target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}/src/frameworks/Carbon/IIgs")

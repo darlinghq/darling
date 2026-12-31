@@ -486,11 +486,17 @@ void iigs_solid_pattern(uint8_t *bytes, uint16_t color, bool mode640)
 	memset(bytes, (int)value, IIGS_PATTERN_BYTES);
 }
 
+void iigs_word_pattern(uint8_t *bytes, uint16_t color)
+{
+	for (unsigned i = 0; i < IIGS_PATTERN_BYTES; i += 2)
+		iigs_write(bytes + i, 2, color);
+}
+
 #pragma mark Life
 
 bool iigs_qd_create(struct iigs_qd *qd, struct iigs_memory *memory, struct iigs_mm *mm)
 {
-	*qd = (struct iigs_qd){.memory = memory, .mm = mm, .seed = 1};
+	*qd = (struct iigs_qd){.memory = memory, .mm = mm, .seed = 1, .resource_file = -1};
 	qd->bit_colors[0] = bit_colors(4);
 	qd->bit_colors[1] = bit_colors(2);
 	qd->clip = NewRgn();
@@ -503,6 +509,7 @@ bool iigs_qd_create(struct iigs_qd *qd, struct iigs_memory *memory, struct iigs_
 void iigs_qd_destroy(struct iigs_qd *qd)
 {
 	iigs_world_forget(qd);
+	iigs_text_close(qd);
 	DisposeRgn(qd->clip);
 	DisposeRgn(qd->drawn);
 	for (unsigned i = 0; i < 3; ++i)
