@@ -22,7 +22,7 @@ struct iigs_output {
 	SndChannelPtr channel;
 	SndCallBackUPP callback;
 	bool failed;
-	bool steady;         /* the device has begun to play */
+	bool steady;         /* the device has begun to take sound; until then it gets silence */
 	atomic_uint played;  /* counted by the Sound Manager's thread */
 	unsigned queued, seen; /* seen: of the played ones, at the last poll */
 	uint64_t moved;      /* when the device last played a piece */
@@ -166,7 +166,7 @@ static bool supply(struct iigs_output *output, uint64_t time)
 		output->moved = time;
 	if (output->steady) {
 		measure(output, played - output->seen, time);
-	} else if (played >= MOST) {
+	} else if (played) {
 		output->steady = true;
 		output->window = time;
 	}
