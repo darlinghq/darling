@@ -1533,6 +1533,18 @@ darling_guest_test(kqueue_fork_locks ARCHS x86_64 i386 arm64)
 # libkqueue: the child of fork() keeps its standard input whatever the parent's kqueues watch
 darling_guest_test(kqueue_fork_keeps_stdin ARCHS x86_64 i386 arm64)
 
+# dyld: fork() while dlopen() runs an initializer
+set(DYLIB_INSTALL_NAME "@executable_path/libfork_dlopen_initializer_lib.dylib")
+add_darling_library(fork_dlopen_initializer_lib ${CMAKE_CURRENT_LIST_DIR}/fork_dlopen_initializer_lib.c)
+target_link_libraries(fork_dlopen_initializer_lib system)
+unset(DYLIB_INSTALL_NAME)
+darling_guest_test(fork_dlopen_initializer ARCHS x86_64 i386 arm64)
+foreach (arch IN ITEMS x86_64 i386 arm64)
+	if (TARGET fork_dlopen_initializer_${arch})
+		add_dependencies(fork_dlopen_initializer_${arch} fork_dlopen_initializer_lib)
+	endif()
+endforeach()
+
 # the host's CPU type, for each architecture a program can run as
 darling_guest_test(host_info_cpu_subtype ARCHS x86_64 i386 arm64)
 
