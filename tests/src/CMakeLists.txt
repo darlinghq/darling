@@ -8012,6 +8012,8 @@ endforeach()
 
 # QuickDraw: Color2Index, Index2Color and the entries of color tables on the current device
 darling_guest_test(qd_device_colors ARCHS i386 LIBRARIES Carbon)
+# Lines with thick pens in the modes that show how often a pixel is drawn
+darling_guest_test(qd_line_pen_modes ARCHS i386 LIBRARIES Carbon)
 # Styles of a bitmap font that has only a plain strike
 darling_guest_test(qd_bitmap_font_styles ARCHS i386 LIBRARIES Carbon)
 
