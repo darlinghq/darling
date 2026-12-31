@@ -72,7 +72,7 @@ static CGFloat descenderDepth(id font)
 
 static UIFont *defaultFont(void)
 {
-	return [UIFont systemFontOfSize:17];
+	return [UIFont systemFontOfSize:[UIFont labelFontSize]];
 }
 
 - (void)_labelInit

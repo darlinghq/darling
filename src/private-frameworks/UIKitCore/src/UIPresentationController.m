@@ -283,6 +283,10 @@ static const NSTimeInterval presentationDuration = 0.3;
 			self->_presentersIndex = [[[old superview] subviews] indexOfObjectIdenticalTo:old];
 			[old removeFromSuperview];
 		}
+		/* The container may have changed size during the transition, when its layout leaves the presented view alone:
+		 * the view appears with the frame for the current size, laid out. */
+		[view setFrame:[self frameOfPresentedViewInContainerView]];
+		[view layoutIfNeeded];
 		[presented _endAppearance:YES animated:animated];
 		if (removes)
 			[presenting _endAppearance:NO animated:animated];

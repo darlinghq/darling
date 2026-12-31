@@ -16,6 +16,8 @@
  You should have received a copy of the GNU General Public License
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
+#import "UIKitPrivate.h"
+#import "UIInputPrivate.h"
 #import "UITextEditor.h"
 #import <UIKit/UITextField.h>
 #import "UIKitNibCoding.h"
@@ -35,6 +37,7 @@ NSString *const UITextFieldDidEndEditingReasonKey = @"UITextFieldEndEditingReaso
 	__weak id<UITextInputDelegate> _inputDelegate;
 	id<UITextInputTokenizer> _tokenizer;
 	UIStandardTextCursorView *_cursor;
+	UITextInputTraits *_inputTraits;
 	NSDictionary *_typingAttributes;
 	NSDictionary *_defaultAttributes;
 	NSDictionary *_markedTextStyle;
@@ -159,7 +162,7 @@ NSString *const UITextFieldDidEndEditingReasonKey = @"UITextFieldEndEditingReaso
 	[self _changed];
 }
 
-- (UIFont *)font { return _font ?: [UIFont systemFontOfSize:17]; }
+- (UIFont *)font { return _font ?: [UIFont systemFontOfSize:[UIFont labelFontSize]]; }
 - (void)setFont:(UIFont *)font { _font = font; [self _changed]; }
 - (UIColor *)textColor { return _textColor ?: [UIColor blackColor]; }
 - (void)setTextColor:(UIColor *)color { _textColor = color; [self _changed]; }

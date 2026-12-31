@@ -217,19 +217,20 @@ CGFloat NUIHeightIn(NUIPlatformView *view, CGSize own, CGSize limit)
 	[self _layoutArrangement];
 }
 
-// NSView of Darling sends these two to the superview; UIView has its superview laid out by itself.
+// NSView of Darling sends this to the superview; UIView has its superview laid out by itself.
 - (void)_didChangeHiddenStateOfSubview:(NSView *)view
 {
 	[super _didChangeHiddenStateOfSubview:view];
 	[self _arrangementDidChange];
 }
+#endif
 
-- (void)_subviewIntrinsicContentSizeDidChange:(NSView *)view
+// Both NSView and UIView of Darling send this to the superview of a view whose intrinsic size changed.
+- (void)_subviewIntrinsicContentSizeDidChange:(NUIPlatformView *)view
 {
 	// Not super as well: this tells the superview already, and each nested container would double the calls.
 	[self _arrangementDidChange];
 }
-#endif
 
 - (void)_arrangementDidChange
 {

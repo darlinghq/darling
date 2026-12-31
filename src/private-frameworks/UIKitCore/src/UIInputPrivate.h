@@ -38,4 +38,11 @@ FOUNDATION_EXPORT NSArray<UIMHMenuItem *> *_UIKitMenuItems(NSArray<UIMenuElement
 FOUNDATION_EXPORT UIResponder *_UIKitCommandResponder(UIWindow * _Nullable window)
 	__attribute__((visibility("hidden")));
 
+/* What the key "textInputTraits" of a text view gives. */
+@interface UITextInputTraits : NSObject
+- (instancetype)_initWithOwner:(UIView<UITextInputTraits> *)owner;
+- (void)_colorCaret:(UIView *)caret;
+@property (nonatomic, retain) UIColor *insertionPointColor;
+@end
+
 #endif

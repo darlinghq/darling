@@ -29,6 +29,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 /* Frame, bounds, position, margins or visibility changed. */
 FOUNDATION_EXPORT void _UIViewLayoutInputsDidChange(UIView *view) UIKIT_HIDDEN;
+FOUNDATION_EXPORT void _UIViewLayoutInsetsDidChange(UIView *view) UIKIT_HIDDEN;
+FOUNDATION_EXPORT void _UIViewLayoutSubviewAdded(UIView *superview, UIView *view) UIKIT_HIDDEN;
 /* The view is about to leave superview: deactivate the constraints that tie its subtree
  * to views outside it. */
 FOUNDATION_EXPORT void _UIViewWillLeaveSuperview(UIView *view, UIView *superview) UIKIT_HIDDEN;
@@ -50,6 +52,8 @@ FOUNDATION_EXPORT void _UIViewSetUsesConstraints(void) UIKIT_HIDDEN;
 - (NSArray *)_layoutEngineConstraints;
 /* UIKit's private two-pass hooks; applications' own views override them. */
 - (BOOL)_needsDoubleUpdateConstraintsPass;
+/* Whether the contents of a view of this kind have a layout pass of their own (cells, header and footer views). */
+- (BOOL)_mayBeLaidOutAlone;
 - (void)_prepareForFirstIntrinsicContentSizeCalculation;
 - (void)_prepareForSecondIntrinsicContentSizeCalculationWithLayoutEngineBounds:(CGRect)bounds;
 @end

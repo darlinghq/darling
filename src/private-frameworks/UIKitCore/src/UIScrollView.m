@@ -249,7 +249,7 @@ static const CGFloat refreshHeight = 44;
 	CGPoint old = CGPointMake(-_contentInset.left - _safeArea.left, -_contentInset.top - _safeArea.top);
 	_safeArea = safe;
 	/* What is left of the safe area for the subviews. */
-	_UIViewLayoutInputsDidChange(self);
+	_UIViewLayoutInsetsDidChange(self);
 	[self _adjustedInsetChangedFrom:old];
 }
 

@@ -275,4 +275,7 @@ FOUNDATION_EXPORT void _UIKitExtendStateRestoration(NSInteger by) __attribute__(
 
 NS_ASSUME_NONNULL_END
 
+/* Whether the application is made for the Mac idiom (UIDeviceFamily 6). */
+extern BOOL _UIKitHasMacIdiom(void) __attribute__((visibility("hidden")));
+
 #endif /* UIKITCORE_UIKITPRIVATE_H */
