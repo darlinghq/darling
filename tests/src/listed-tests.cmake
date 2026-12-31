@@ -545,6 +545,7 @@ darling_listed_test(imageio_source_missing_file tests/src/imageio_source_missing
 darling_listed_test(imageio_source_queries tests/src/imageio_source_queries.c ARCHS x86_64 i386 LIBRARIES CoreGraphics ImageIO)
 darling_listed_test(imageio_tga_tiff_keys tests/src/imageio_tga_tiff_keys.c ARCHS x86_64 i386 LIBRARIES ImageIO CoreFoundation)
 darling_listed_test(imagekit_device_views tests/src/imagekit_device_views.m ARCHS x86_64 i386 LIBRARIES ImageKit AppKit)
+darling_listed_test(imagekit_image_view_coder_hook tests/src/imagekit_image_view_coder_hook.m ARCHS x86_64 i386 LIBRARIES ImageKit AppKit)
 darling_listed_test(intents-equality tests/src/intents-equality.m ARC ARCHS x86_64 LIBRARIES Intents)
 darling_listed_test(intents-relevant-shortcut-widget-kind tests/src/intents-relevant-shortcut-widget-kind.m ARCHS x86_64 LIBRARIES Intents)
 darling_listed_test(ioctl_siocgifconf tests/src/ioctl_siocgifconf.c ARCHS x86_64 i386)
