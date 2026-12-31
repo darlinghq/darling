@@ -48,6 +48,10 @@ struct cfm_mm68k_config {
 	struct classic_tb *tb;             /* the trap tables; NULL: no A-line trap is served */
 	cfm_mm68k_trap_fn trap;            /* serves a trap natively; NULL: none */
 	void *trap_ctx;
+	/* LMGetResLoad and SetResLoad of the process, or NULL: the low-memory byte ResLoad (0x0A5E) then shows the first to 68K code, and a
+	   byte that 68K code stores there is passed to the second */
+	uint8_t (*res_load)(void);
+	void (*set_res_load)(uint8_t load);
 };
 
 /* One descriptor made by NewRoutineDescriptor: the guest address of its thunk, the routine, its procedure information and its ISA */
@@ -69,6 +73,7 @@ struct cfm_mm68k {
 	uint32_t *vbl_tasks;               /* the vertical retrace tasks that 68K code installed: their routine is 68K code */
 	size_t vbl_count, vbl_capacity;
 	char message[300];
+	uint8_t res_load;                  /* the byte last put in the low memory for ResLoad */
 	int broken;                        /* a run ended in an error: the engine's state is not trusted any more */
 };
 

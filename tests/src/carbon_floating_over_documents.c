@@ -34,13 +34,19 @@ int main(void)
 		{ "\017floating-second", { 200, 120, 500, 520 }, documentProc },
 	};
 
+	WindowRef window = NULL;
 	for (int i = 0; i < 3; i++) {
-		WindowRef window = NewCWindow(NULL, &windows[i].bounds, windows[i].title, true, windows[i].procID, (WindowRef) -1, true, 0);
+		window = NewCWindow(NULL, &windows[i].bounds, windows[i].title, true, windows[i].procID, (WindowRef) -1, true, 0);
 		if (window == NULL) {
 			printf("FAIL: NewCWindow %d\n", i);
 			return 1;
 		}
 		spin(20);
+	}
+	// The floating window does not become the active one, and the document shown last is that
+	if (ActiveNonFloatingWindow() != window || !IsWindowActive(window)) {
+		printf("FAIL: the second document is not the active window\n");
+		return 1;
 	}
 	printf("READY\n");
 	spin(400);

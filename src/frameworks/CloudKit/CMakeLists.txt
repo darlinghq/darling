@@ -90,6 +90,8 @@ add_separated_framework(CloudKit
         src/CKFetchArchivedRecordsOperationInfo.m
         src/CKDPStreamingAssetFooter.m
         src/CKRecordValue.m
+        src/CKMergeableDelta.m
+        src/CKMergeableRecordValue.m
         src/CKRecordValueStore.m
         src/CKEncryptedRecordValueStore.m
         src/CKRecord.m

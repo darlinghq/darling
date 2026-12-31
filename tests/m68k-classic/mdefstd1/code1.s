@@ -183,6 +183,36 @@ done:
 	bne 8f
 	move.w #1,G_RECORD + R_GONE(a5)
 8:
+	| a definition of our own that passes every message on to the standard one (d4) and makes the menu 7 wider when it sizes it
+	move.l G_GET(a5),-(sp)
+	.word _CalcMenuSize
+	move.l G_GET(a5),a1
+	move.l (a1),a1
+	move.l 2(a1),G_SIZE(a5)		| menuWidth, menuHeight
+	lea pass_mdef(pc),a0
+	moveq #pass_mdef_end - pass_mdef,d0
+	.word 0xA9E3			| _PtrToHand
+	tst.w d0
+	bne 9f
+	move.l d4,G_STD(a5)
+	clr.w G_CALLS(a5)
+	move.l G_GET(a5),a1
+	move.l (a1),a1
+	move.l a0,6(a1)			| menuProc
+	move.l G_GET(a5),-(sp)
+	.word _CalcMenuSize
+	move.l G_GET(a5),a1
+	move.l (a1),a1
+	move.l d4,6(a1)
+	move.w G_CALLS(a5),G_RECORD + R_CALLS(a5)
+	move.l 2(a1),d0
+	sub.l #7 << 16,d0
+	cmp.l G_SIZE(a5),d0
+	bne 9f
+	tst.w G_SIZE(a5)
+	beq 9f
+	move.w #1,G_RECORD + R_PASS(a5)
+9:
 	bsr write_result
 	.word _ExitToShell
 
@@ -194,6 +224,27 @@ own_mdef:
 	lea 18(sp),sp
 	jmp (a0)
 own_mdef_end:
+
+| the definition that passes on: the standard one gets the same five parameters; menuWidth grows after mSizeMsg
+pass_mdef:
+	addq.w #1,G_CALLS(a5)
+	move.w 20(sp),-(sp)		| message
+	move.l 18(sp),-(sp)		| theMenu
+	move.l 18(sp),-(sp)		| menuRect
+	move.l 18(sp),-(sp)		| hitPt
+	move.l 18(sp),-(sp)		| whichItem
+	move.l G_STD(a5),a0
+	move.l (a0),a0
+	jsr (a0)
+	cmp.w #2,20(sp)			| mSizeMsg
+	bne 1f
+	move.l 16(sp),a0
+	move.l (a0),a0
+	addq.w #7,2(a0)
+1:	move.l (sp)+,a0
+	lea 18(sp),sp
+	jmp (a0)
+pass_mdef_end:
 
 | MyMenu(d6, the GetMenu menu, G_RECT, d7, G_ITEM) through menuProc (d4)
 call_mdef:

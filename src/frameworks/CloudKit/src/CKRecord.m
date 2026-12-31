@@ -19,6 +19,7 @@
 
 #import "CKInternal.h"
 #import "CKSecureDecoding.h"
+#import <CloudKit/CKMergeableRecordValue.h>
 
 NSString * const CKRecordTypeUserRecord = @"Users";
 NSString * const CKRecordTypeShare = @"cloudkit.share";
@@ -38,6 +39,7 @@ static NSInteger CKValueKind(id value)
     if ([value isKindOfClass:[CKReference class]]) return 4;
     if ([value isKindOfClass:[CKAsset class]]) return 5;
     if ([value isKindOfClass:[CLLocation class]]) return 6;
+    if ([value isKindOfClass:[CKMergeableRecordValue class]]) return 7;
     return -1;
 }
 
@@ -81,6 +83,22 @@ static BOOL CKIsShareSystemKey(CKRecord *record, NSString *key)
             [key isEqualToString:CKShareTypeKey]);
 }
 
+// Returns a copy of a validated field value, copying mutable elements inside arrays too.
+static id CKCopyStoredValue(id value)
+{
+    if ([value isKindOfClass:[NSArray class]]) {
+        NSArray *array = (NSArray *)value;
+        NSMutableArray *copied = [NSMutableArray arrayWithCapacity:array.count];
+        for (id element in array) {
+            [copied addObject:[element conformsToProtocol:@protocol(NSCopying)] ? [element copy] : element];
+        }
+        return [copied copy];
+    }
+    if ([value conformsToProtocol:@protocol(NSCopying)])
+        return [value copy];
+    return value;
+}
+
 // Validates a value and returns the copy to store.
 static id CKCopyValidatedValue(id value)
 {
@@ -97,13 +115,11 @@ static id CKCopyValidatedValue(id value)
             else if (k != kind)
                 CKRaiseInvalid(@"CKException", [NSString stringWithFormat:@"The elements of this list are of different kinds: %@", value]);
         }
-        return [value copy];
+        return CKCopyStoredValue(value);
     }
     if (CKValueKind(value) < 0)
         CKRaiseInvalid(NSInvalidArgumentException, [NSString stringWithFormat:@"CloudKit does not store values of class %@", [value class]]);
-    if ([value conformsToProtocol:@protocol(NSCopying)])
-        return [value copy];
-    return value;
+    return CKCopyStoredValue(value);
 }
 
 @implementation CKRecord
@@ -158,7 +174,8 @@ static id CKCopyValidatedValue(id value)
         _share = [CKDecodeObject(coder, [CKReference class], @"Share", &failed) copy];
 
         NSSet *valueClasses = [NSSet setWithObjects:[NSString class], [NSNumber class], [NSData class], [NSDate class],
-                               [NSArray class], [CKReference class], [CKAsset class], [CLLocation class], nil];
+                               [NSArray class], [CKReference class], [CKAsset class], [CLLocation class],
+                               [CKMergeableRecordValue class], nil];
         NSDictionary *values = [coder decodeObjectOfClasses:[valueClasses setByAddingObject:[NSDictionary class]] forKey:@"Values"];
         NSSet *changed = [coder decodeObjectOfClasses:[NSSet setWithObjects:[NSSet class], [NSString class], nil] forKey:@"ChangedKeys"];
         BOOL badValues = values != nil && ![values isKindOfClass:[NSDictionary class]];
@@ -211,7 +228,11 @@ static id CKCopyValidatedValue(id value)
 - (id)copyWithZone:(NSZone *)zone
 {
     CKRecord *copy = [[[self class] allocWithZone:zone] initWithRecordType:_recordType recordID:_recordID];
-    copy->_values = [_values mutableCopy];
+    NSMutableDictionary *copiedValues = [NSMutableDictionary dictionaryWithCapacity:_values.count];
+    for (CKRecordFieldKey key in _values) {
+        copiedValues[key] = CKCopyStoredValue(_values[key]);
+    }
+    copy->_values = copiedValues;
     copy->_changedKeys = [_changedKeys mutableCopy];
     copy->_recordChangeTag = _recordChangeTag;
     copy->_creatorUserRecordID = _creatorUserRecordID;

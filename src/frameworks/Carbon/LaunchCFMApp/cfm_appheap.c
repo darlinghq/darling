@@ -667,3 +667,14 @@ int cfm_appheap_init(const struct cfm_host *host, const char *path, uint32_t siz
 	carbon_set_record_heap(&record);
 	return 1;
 }
+
+void cfm_appheap_release(void *p)
+{
+	if (!active || !ours(p))
+		return;
+	enter();
+	if (classic_zone_ptr_size(&zone, at(p)) >= 0)
+		classic_zone_dispose_ptr(&zone, at(p));
+	zone.err = 0;
+	done();
+}

@@ -4,6 +4,10 @@ Finder (`src/Finder`, installed as `/System/Library/CoreServices/Finder.app`) sh
 LaunchServices hands it folders and volumes: it declares Finder's "Folder" (`fold`) and "Volume" (`disk`) document
 types.
 
+Files dropped on the icon or row of an application that opens all of them (`LSCanURLAcceptURL`: those of its
+document declarations, and for a single-file application of the classic system also the documents with its creator
+or of the types it names) are opened with it; a drop on any other file does what it did before.
+
 ## Running the tests
 
 In-process tests, in the guest (`build/tmp/helpers/src-test.sh <mode> <file>`; each makes its own directory):

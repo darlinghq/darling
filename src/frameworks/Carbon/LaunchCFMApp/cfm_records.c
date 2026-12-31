@@ -9,11 +9,13 @@
 #include <string.h>
 #include <strings.h>
 
+#include "cfm_appheap.h"
 #include "cfm_codepool.h"
 #include "cfm_trap_export.h"
 #include "classic_be.h"
 #include "classic_glue.h"
 #include "classic_late.h"
+#include "classic_menus.h"
 #include "classic_windows.h"
 
 #define MAX_WRAPPED 0x7FF0u  /* the index of a thunk is the immediate of a li */
@@ -30,6 +32,7 @@ void cfm_records_set_classic(void *ctx, int classic)
 	classic_program = classic;
 	main_thread = pthread_self();
 	main_thread_known = 1;
+	classic_window_release_storage = cfm_appheap_release;
 }
 
 /* The records are the program's: a routine that another thread runs meanwhile (a completion routine of the Sound Manager) does not take or refresh
@@ -50,7 +53,14 @@ static int is_program(void)
 
 cfm_routine cfm_records_routine(const char *name)
 {
-	return classic_program ? (cfm_routine)classic_window_cfm_routine(name) : NULL;
+	classic_ppcmem_fn menu;
+
+	if (!classic_program)
+		return NULL;
+	/* A MenuHandle of a classic program is a MenuInfo record, for the program's imports and for the Toolbox traps of its 68K code alike. A
+	   disposed handle goes through the Memory Manager that serves the caller (launchcfmapp.c puts the menu's part in front of it). */
+	menu = strcmp(name, "DisposeHandle") != 0 ? classic_menu_cfm_routine(name, NULL) : NULL;
+	return menu != NULL ? (cfm_routine)menu : (cfm_routine)classic_window_cfm_routine(name);
 }
 
 /* ---- which parameters are windows ---- */
