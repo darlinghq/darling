@@ -5507,8 +5507,10 @@ endif()
 
 # AVFoundation: sample buffer video renderer, and the source format hint of an asset writer input
 darling_guest_test(avfoundation_sample_buffer_video_renderer LIBRARIES AVFoundation CoreMedia CoreVideo QuartzCore)
+darling_guest_test(avfoundation_display_layer_ycbcr LIBRARIES AVFoundation CoreMedia CoreVideo QuartzCore CoreGraphics)
 darling_guest_test(avfoundation_asset_writer_input_hint LIBRARIES AVFoundation CoreMedia CoreVideo)
 foreach (target IN ITEMS avfoundation_sample_buffer_video_renderer_x86_64 avfoundation_sample_buffer_video_renderer_i386
+		avfoundation_display_layer_ycbcr_x86_64 avfoundation_display_layer_ycbcr_i386
 		avfoundation_asset_writer_input_hint_x86_64 avfoundation_asset_writer_input_hint_i386)
 	if (TARGET ${target})
 		set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
