@@ -50,6 +50,13 @@ static int failures;
 - (UIView *)tableView:(UITableView *)table viewForFooterInSection:(NSInteger)section { return nil; }
 @end
 
+/* On a display with one pixel a point 17.5 is 18. */
+static CGFloat Pixels(CGFloat height)
+{
+	CGFloat scale = MAX(UIScreen.mainScreen.traitCollection.displayScale, 1);
+	return ceil(height * scale) / scale;
+}
+
 static UITableView *Table(UIView *parent, Class cls, int titled, UITableViewStyle style)
 {
 	static NSMutableArray *kept;
@@ -89,15 +96,16 @@ int main(void)
 		UIView *parent = controller.view;
 		parent.frame = CGRectMake(0, 0, 640, 700);
 		/* An automatic header without a title */
-		CGFloat head = UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomMac ? 24 : 17.5;
+		CGFloat foot = Pixels(17.5);
+		CGFloat head = UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomMac ? 24 : foot;
 		UITableViewStyle grouped = UITableViewStyleGrouped;
 
-		Check("nothing", Table(parent, Source.class, 0, grouped), 35, head, 17.5, 35 + 3 * 101.5 + 2 * head + 20);
-		Check("heights only", Table(parent, Heights.class, 0, grouped), 35, head, 17.5, 35 + 3 * 101.5 + 2 * head + 20);
-		Check("header views", Table(parent, Views.class, 0, grouped), head, head, 17.5, 3 * (101.5 + head) + 20);
-		Check("header views and heights", Table(parent, ViewsAndHeights.class, 0, grouped), 20, 20, 17.5, 384.5);
+		Check("nothing", Table(parent, Source.class, 0, grouped), 35, head, foot, 35 + 3 * (84 + foot) + 2 * head + 20);
+		Check("heights only", Table(parent, Heights.class, 0, grouped), 35, head, foot, 35 + 3 * (84 + foot) + 2 * head + 20);
+		Check("header views", Table(parent, Views.class, 0, grouped), head, head, foot, 3 * (84 + foot + head) + 20);
+		Check("header views and heights", Table(parent, ViewsAndHeights.class, 0, grouped), 20, 20, foot, 3 * (104 + foot) + 20);
 		Check("footer views and heights", Table(parent, FootersAndHeights.class, 0, grouped), 35, head, 6, 35 + 270 + 2 * head + 20);
-		Check("title and heights", Table(parent, Heights.class, 2, grouped), 35, 20, 17.5, 35 + 3 * 101.5 + 20 + head + 20);
+		Check("title and heights", Table(parent, Heights.class, 2, grouped), 35, 20, foot, 35 + 3 * (84 + foot) + 20 + head + 20);
 
 		UITableView *table = Table(parent, Source.class, 0, grouped);
 		table.sectionHeaderHeight = 11;
@@ -110,9 +118,12 @@ int main(void)
 		table = Table(parent, Heights.class, 0, grouped);
 		table.estimatedSectionHeaderHeight = table.estimatedSectionFooterHeight = 0;
 		Check("heights without estimates", table, 20, 20, 6, 350);
+		table = Table(parent, Views.class, 0, grouped);
+		table.estimatedSectionHeaderHeight = table.estimatedSectionFooterHeight = 0;
+		Check("no header view and no estimate", table, 35, head, foot, 35 + 3 * (84 + foot) + 2 * head + 20);
 		table = Table(parent, Source.class, 0, grouped);
 		table.tableHeaderView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 480, 30)];
-		Check("a table header", table, 30, head, 17.5, 30 + 3 * 101.5 + 2 * head + 20);
+		Check("a table header", table, 30, head, foot, 30 + 3 * (84 + foot) + 2 * head + 20);
 
 		/* Rows keep clear of the margins, and those are at least the view controller's. */
 		table = Table(parent, Source.class, 0, UITableViewStyleInsetGrouped);
