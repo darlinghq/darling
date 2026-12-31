@@ -33,11 +33,6 @@
 @end
 
 
-@interface NSTextContainer (UIFoundationLineBreakMode)
-- (NSLineBreakMode) lineBreakMode;
-- (void) setLineBreakMode: (NSLineBreakMode) mode;
-@end
-
 static inline BOOL UIFIsTruncatingLineBreakMode(NSLineBreakMode mode) {
     return mode == NSLineBreakByTruncatingHead || mode == NSLineBreakByTruncatingMiddle ||
            mode == NSLineBreakByTruncatingTail;

@@ -1399,6 +1399,29 @@ static CGFloat _glyphRunWidth(NSLayoutManager *self, NSFont *font, _UIFKerning k
     return fragment != NULL ? fragment->location : NSZeroPoint;
 }
 
+// The whitespace that hangs past an end of its line is at that end, inside the padding.
+- (NSPoint) _location: (NSPoint) location ofHangingGlyphAtIndex: (NSUInteger) glyphIndex
+             fragment: (NSGlyphFragment *) fragment {
+    CGFloat left = [fragment->container lineFragmentPadding];
+    CGFloat right = NSWidth(fragment->rect) - left;
+    if ([fragment->container containerSize].width <= 0 || (location.x >= left && location.x <= right))
+        return location;
+    NSString *string = [_textStorage string];
+    NSCharacterSet *spaces = [NSCharacterSet whitespaceCharacterSet];
+    NSUInteger end = [self characterIndexForGlyphAtIndex: glyphIndex];
+    while (end < [string length] && [spaces characterIsMember: [string characterAtIndex: end]])
+        end++;
+    // Only whitespace with nothing else after it on the line hangs.
+    if (end < [string length] &&
+            ![[NSCharacterSet newlineCharacterSet] characterIsMember: [string characterAtIndex: end]]) {
+        NSGlyphFragment *next = fragmentAtGlyphIndex(self, [self glyphIndexForCharacterAtIndex: end], NULL);
+        if (next == NULL || NSMinY(next->rect) == NSMinY(fragment->rect))
+            return location;
+    }
+    location.x = location.x < left ? left : right;
+    return location;
+}
+
 - (NSPoint) locationForGlyphAtIndex: (NSUInteger) glyphIndex {
 
 #if DEBUG_LM_LAYOUT
@@ -1452,7 +1475,7 @@ static CGFloat _glyphRunWidth(NSLayoutManager *self, NSFont *font, _UIFKerning k
             if (glyphAdvance(self, font, kerning, sizes, glyphIndex, glyphs[left], NSNullGlyph) == 0)
                 location.x -= kerning.spacing;
         }
-        return location;
+        return [self _location: location ofHangingGlyphAtIndex: glyphIndex fragment: fragment];
     }
 
     // The location of a glyph is the start of its nominally spaced run plus the advances of the glyphs before it.
@@ -1475,7 +1498,7 @@ static CGFloat _glyphRunWidth(NSLayoutManager *self, NSFont *font, _UIFKerning k
         }
     }
 
-    return location;
+    return [self _location: location ofHangingGlyphAtIndex: glyphIndex fragment: fragment];
 }
 
 - (NSRect) lineFragmentUsedRectForGlyphAtIndex: (NSUInteger) glyphIndex
@@ -1576,6 +1599,13 @@ static CGFloat _glyphRunWidth(NSLayoutManager *self, NSFont *font, _UIFKerning k
                 usedRect = NSUnionRect(usedRect, fragment->usedRect);
         }
     } while (more && !stop);
+
+    // QUIRK: the glyphs that no container has a line for are visited once, with empty rects and no container.
+    // Evidence: black-box observation on macOS 26.7.3 (tier 2).
+    // Test: uifoundation_text_container_line_limits.
+    NSUInteger laid = laidOutGlyphEnd(self), count = [self numberOfGlyphs];
+    if (!stop && layoutState(self)->containerFull && laid < count && NSMaxRange(glyphRange) > laid)
+        block(NSZeroRect, NSZeroRect, nil, NSMakeRange(laid, count - laid), &stop);
 }
 #endif /* __BLOCKS__ */
 
@@ -2870,7 +2900,18 @@ static inline void _appendRectToCache(NSLayoutManager *self, NSRect rect) {
                                     [[NSCharacterSet newlineCharacterSet]
                                             characterIsMember: [[_textStorage string] characterAtIndex: lastCharacter]]));
 
+                // Where the whitespace at the end of this part starts.
+                NSUInteger spaces = NSMaxRange(range);
+                while (spaces > range.location) {
+                    NSUInteger character = [self characterIndexForGlyphAtIndex: spaces - 1];
+                    if (character >= [_textStorage length] || ![[NSCharacterSet whitespaceAndNewlineCharacterSet]
+                                characterIsMember: [[_textStorage string] characterAtIndex: character]])
+                        break;
+                    spaces--;
+                }
+
                 if (ltor) {
+                    CGFloat pen = fragment->location.x, textEnd = pen;
                     for (i = 0; i < length; i++) {
                         NSGlyph glyph = glyphs[i];
 
@@ -2878,6 +2919,9 @@ static inline void _appendRectToCache(NSLayoutManager *self, NSRect rect) {
                             glyph = NSNullGlyph;
 
                         advance = glyphAdvance(self, font, kerning, sizes, range.location + i, glyph, previousGlyph);
+                        pen += advance;
+                        if (range.location + i < spaces)
+                            textEnd = pen;
                         if (range.location + i < intersect.location) {
                             // Not yet part of intersect - advance the fill rect
                             // origin
@@ -2898,6 +2942,12 @@ static inline void _appendRectToCache(NSLayoutManager *self, NSRect rect) {
                         right = MAX(right, lineRight);
                     if (comesFrom && fragment->location.x == leftmost)
                         fill.origin.x = MIN(fill.origin.x, lineLeft);
+                    // The whitespace that hangs past the end of the line has no box out there.
+                    if (spaces < NSMaxRange(range) && NSMaxRange(range) == NSMaxRange(line) &&
+                            [container containerSize].width > 0 && textEnd <= lineRight + 0.01) {
+                        right = MIN(right, lineRight);
+                        fill.origin.x = MIN(fill.origin.x, lineRight);
+                    }
                     fill.size.width = right - fill.origin.x;
                 } else {
                     // Start from the right

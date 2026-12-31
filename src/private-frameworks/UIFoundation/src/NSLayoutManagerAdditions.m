@@ -195,7 +195,8 @@ static const char limitsSuspiciousKey;
         index = hidden.length != 0 && index == hidden.location ? NSMaxRange(hidden) : index + 1;
     }
     if (positions != NULL)
-        positions[count] = NSMaxX(rect);
+        positions[count] = NSMaxX(rect) -
+                [[self textContainerForGlyphAtIndex: charIndex effectiveRange: NULL] lineFragmentPadding];
     if (characterIndexes != NULL)
         characterIndexes[count] = NSMaxRange(line);
     return count + 1;

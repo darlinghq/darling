@@ -676,7 +676,9 @@ static NSRect rectWithUnclippedHeight(NSRect rect, CGFloat height, CGFloat conta
 #if DEBUG_GETLINEFRAGMENTRECT
             NSLog(@"_lineBreakMode: NSLineBreakByWordWrapping");
 #endif
-            if (_lineRange.length > 1) {
+            // The spaces that end a wrapped line hang past it, as many as there are
+            // (black-box observation on macOS 26.7.3; test: uifoundation_text_container_line_limits).
+            if (_lineRange.length > 1 && character != ' ') {
                 if (fragmentWidth + glyphAdvance + glyphMaxWidth >
                     _scanRect.size.width) {
 #if DEBUG_GETLINEFRAGMENTRECT
@@ -1210,6 +1212,12 @@ static NSRect rectWithUnclippedHeight(NSRect rect, CGFloat height, CGFloat conta
             }
             // Every part of a line has the rect of the whole line, with its spacing.
             NSRect line = NSMakeRect(NSMinX(finalRect), finalY, NSWidth(finalRect), totalH);
+            // The used rect ends where the line does: what overflows it, as trailing spaces do, is not counted.
+            if (_containerSize.width > 0) {
+                CGFloat usedLeft = MIN(MAX(NSMinX(usedRect), NSMinX(line)), NSMaxX(line));
+                usedRect.size.width = MAX(MIN(NSMaxX(usedRect), NSMaxX(line)) - usedLeft, 0);
+                usedRect.origin.x = usedLeft;
+            }
             [UIF_EXTRA_NSTypesetter(self)->_layoutManager setLineFragmentRect: line
                                   forGlyphRange: range
                                        usedRect: usedRect];

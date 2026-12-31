@@ -76,6 +76,17 @@ static void checkUnlaid(NSLayoutManager *manager, NSTextContainer *container, NS
     effective = NSMakeRange(7, 7);
     CHECK([manager textContainerForGlyphAtIndex: count effectiveRange: &effective] == nil);
     CHECK(NSEqualRanges(effective, NSMakeRange(7, 7)));
+#if __BLOCKS__
+    // Overflow is visited once, however little of it is asked for.
+    __block NSUInteger visits = 0;
+    [manager enumerateLineFragmentsForGlyphRange: NSMakeRange(count - 1, 1)
+                                      usingBlock: ^(NSRect rect, NSRect used, NSTextContainer *c, NSRange range, BOOL *stop) {
+        visits++;
+        CHECK(NSEqualRects(rect, NSZeroRect) && NSEqualRects(used, NSZeroRect) && c == nil);
+        CHECK(NSEqualRanges(range, overflow));
+    }];
+    CHECK(visits == 1);
+#endif
     // Overflow has a range, even though no container could give it a line.
     CHECK([manager firstUnlaidGlyphIndex] == count);
 }
@@ -219,6 +230,7 @@ static void checkTruncation(NSString *text, NSDictionary *attributes, CGFloat wi
 
     [container setMaximumNumberOfLines: 2];
     CHECK(NSEqualRanges([manager glyphRangeForTextContainer: container], NSMakeRange(0, NSMaxRange(second))));
+    CHECK(fabs(NSWidth([manager usedRectForTextContainer: container]) - width) < 0.1);
     checkUnlaid(manager, container, NSMakeRange(0, NSMaxRange(second)));
 
     [container setLineBreakMode: NSLineBreakByTruncatingTail];
@@ -320,6 +332,42 @@ static void checkCutPoints(NSDictionary *attributes, CGFloat cell) {
     CHECK(NSEqualRanges([manager truncatedGlyphRangeInLineFragmentForGlyphAtIndex: 8], NSMakeRange(17, 15)));
 }
 
+// Spaces that do not fit at the end of a wrapped line hang: the used rect and the carets stay within the line.
+static void checkTrailingSpaces(NSDictionary *attributes, CGFloat cell) {
+    NSString *text = @"abcdefghij          klm";
+    const NSTextAlignment alignments[] = {NSTextAlignmentLeft, NSTextAlignmentRight, NSTextAlignmentCenter};
+    for (int padded = 0; padded < 2; padded++) {
+        for (int i = 0; i < 3; i++) {
+            CGFloat padding = padded * 5, width = cell * 10.5 + 2 * padding;
+            NSMutableParagraphStyle *style = [[[NSMutableParagraphStyle alloc] init] autorelease];
+            [style setAlignment: alignments[i]];
+            NSMutableDictionary *aligned = [[attributes mutableCopy] autorelease];
+            [aligned setObject: style forKey: NSParagraphStyleAttributeName];
+            NSTextContainer *container = containerWithSize(width, 1e7);
+            [container setLineFragmentPadding: padding];
+            GeometryManager *manager = layout(text, aligned, container);
+            [manager ensureLayoutForTextContainer: container];
+
+            // The text alone is aligned; the spaces count where there is room for them after it.
+            CGFloat x = i == 0 ? 0 : i == 1 ? cell * 0.5 : cell * 0.25;
+            CGFloat usedWidth = i == 1 ? cell * 10 + 2 * padding : width - x;
+            NSRange range = NSMakeRange(0, 0);
+            NSRect used = [manager lineFragmentUsedRectForGlyphAtIndex: 0 effectiveRange: &range];
+            CHECK(NSEqualRanges(range, NSMakeRange(0, 20)));
+            CHECK(fabs(NSMinX(used) - x) < 0.1 && fabs(NSWidth(used) - usedWidth) < 0.1);
+            used = [manager usedRectForTextContainer: container];
+            CHECK(fabs(NSMinX(used) - x) < 0.1 && fabs(NSWidth(used) - usedWidth) < 0.1);
+            CHECK(fabs([manager locationForGlyphAtIndex: 19].x - (width - padding)) < 0.1);
+            NSRect box = [manager boundingRectForGlyphRange: NSMakeRange(19, 1) inTextContainer: container];
+            CHECK(fabs(NSMinX(box) - (width - padding)) < 0.1 && NSWidth(box) < 0.1);
+            CGFloat positions[21];
+            NSUInteger ends = [manager getLineFragmentInsertionPointsForCharacterAtIndex: 0 alternatePositions: NO
+                                        inDisplayOrder: YES positions: positions characterIndexes: NULL];
+            CHECK(ends > 0 && ends <= 21 && fabs(positions[ends - 1] - (width - padding)) < 0.1);
+        }
+    }
+}
+
 static void checkEditing(NSDictionary *attributes, CGFloat width) {
     NSMutableString *text = [NSMutableString string];
     while ([text length] < 24000)
@@ -405,6 +453,7 @@ int main(void) {
         checkHeightAndFlow(attributes, width);
         checkTruncation(text, attributes, width);
         checkCutPoints(attributes, [@"M" sizeWithAttributes: attributes].width);
+        checkTrailingSpaces(attributes, [@"M" sizeWithAttributes: attributes].width);
         checkEditing(attributes, width);
         checkUnbounded(text, attributes, width);
     }
