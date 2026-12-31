@@ -363,6 +363,11 @@ add_subdirectory(${CMAKE_SOURCE_DIR}/tools/macfork ${CMAKE_CURRENT_BINARY_DIR}/m
 # host tests of the classic 68k image builder (src/frameworks/Carbon/Classic): plain C, they need no Darling build
 add_subdirectory(${CMAKE_SOURCE_DIR}/src/frameworks/Carbon/Classic ${CMAKE_CURRENT_BINARY_DIR}/classic-image-tests)
 
+# host tests of the Apple IIgs support (src/frameworks/Carbon/IIgs): plain C, they need no Darling build
+if (ENABLE_TESTS)
+	add_subdirectory(${CMAKE_SOURCE_DIR}/src/frameworks/Carbon/IIgs ${CMAKE_CURRENT_BINARY_DIR}/iigs-tests)
+endif()
+
 # before startup, which builds a host library against libpipewire
 include(PipeWire)
 add_subdirectory(startup)

@@ -497,6 +497,30 @@ static Boolean portColor(short entry, RGBColor *color, Boolean *ownIndex)
 	return true;
 }
 
+// What a pixel of a map whose color table names palette entries becomes in a port with a palette (copy_pixels, QDDrawing.c). True with
+// the entry's color when the port's palette has the entry; *index is the pixel value of the main screen's table that belongs to the entry
+// (an animated or an explicit one), or -1 when the color is matched as any other.
+Boolean QDPaletteLinkedEntry(GrafPtr port, unsigned entry, RGBColor *color, short *index)
+{
+	PaletteHandle palette = port ? GetPalette((WindowRef) port) : NULL;
+	GDHandle gd;
+	*index = -1;
+	if (!palette || !*palette || entry >= (unsigned) (*palette)->pmEntries)
+		return false;
+	short usage = (*palette)->pmInfo[entry].ciUsage;
+	*color = (*palette)->pmInfo[entry].ciRGB;
+	CTabHandle table = screenTable(&gd);
+	if (!table || entry > (unsigned) (*table)->ctSize)
+		return true;
+	if ((usage & pmAnimated) && installed(usage, gd) && !reservedEntry(table, (short) entry) && !_QDDeviceEntryMarked(gd, (short) entry, kQDEntryProtected))
+		*index = (short) entry;
+	else if ((usage & pmExplicit) && !(usage & pmAnimated)) {
+		*index = (short) entry;
+		*color = (*table)->ctTable[entry].rgb;
+	}
+	return true;
+}
+
 void PmForeColor(short dstEntry)
 {
 	RGBColor c;

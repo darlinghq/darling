@@ -167,7 +167,8 @@ protected bits. The launcher must not rely on any of them.
   become part of the font: the check mark (U+2713, for the Menu Manager's `kCheckCharCode`), less-than or equal, greater-than
   or equal, not equal, almost equal, infinity, and the single guillemets. A ninth glyph is Darling's logo (FONT-2 below). The
   Apple logo ($F0, U+F8FF) is never taken from a font (the Ark Pixel font has one; the converter leaves it out). The other
-  characters without a glyph are listed at the top of SystemFont.r.
+  characters without a glyph are listed at the top of SystemFont.r. The converter adds null and return with no width and a tab
+  like the space, which a font for text always has (IM volume I, Font Manager, "Characters in a Font").
   To make SystemFont.r again: download the release above, check the SHA-256, and run
   `bdf_to_nfnt.py --family 0 --name "Ark Pixel" --size 12 --nfnt-id 12 --notice ... SystemFont.r ark-pixel-12px-proportional-latin.bdf SystemFontSymbols.bdf`
   (the notice lines are those at the top of the file). The build does not do it: CMake downloads nothing, and the source font

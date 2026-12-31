@@ -163,8 +163,9 @@ if (DARLING_PPC)
 	set_tests_properties(classic_mdefstd1_run PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
 endif()
 
-# Icon Services and NSWorkspace: the icons in the resources of a file of the classic Mac OS
+# Icon Services and NSWorkspace: icons from classic Mac resources and IIgs icon files
 darling_guest_test(classic_file_icon LIBRARIES AppKit ApplicationServices CoreServices)
+darling_guest_test(iigs_file_icon LIBRARIES AppKit ApplicationServices CoreServices)
 
 # AE: the sender attributes of received Apple events
 darling_guest_test(ae_sender_attributes LIBRARIES CoreServices CoreFoundation)
@@ -403,6 +404,8 @@ darling_guest_test(qd_color_tables ARCHS i386 LIBRARIES Carbon)
 darling_guest_test(qd_copybits_colors ARCHS i386 LIBRARIES Carbon)
 # QuickDraw: the width of 9 point Monaco
 darling_guest_test(qd_monaco_advance ARCHS i386 LIBRARIES Carbon)
+# QuickDraw: null and return have no width and are not drawn
+darling_guest_test(qd_text_control_codes ARCHS i386 LIBRARIES ApplicationServices)
 # QuickDraw: the colors of an indexed screen follow the palette of the front window, else the application's default one
 darling_guest_test(qd_window_palette DISPLAY ARCHS i386 LIBRARIES Carbon)
 if (TARGET qd_window_palette_i386)
@@ -414,13 +417,16 @@ endif()
 darling_guest_test(qd_port_pixel_value DISPLAY ARCHS i386 LIBRARIES Carbon)
 
 # QuickDraw: worlds made with noNewDevice, and AnimatePalette on the screen of 256 colors
-foreach (test IN ITEMS qd_gworld_no_new_device qd_animate_palette_batch qd_animated_entry_held)
+foreach (test IN ITEMS qd_gworld_no_new_device qd_animate_palette_batch qd_animated_entry_held qd_copybits_palette_entries)
 	darling_guest_test(${test} DISPLAY ARCHS i386 LIBRARIES Carbon)
 	if (TARGET ${test}_i386)
 		# SetDepth is declared for SDKs before 10.6
 		target_link_options(${test}_i386 PRIVATE -Wl,-sdk_version,10.5)
 	endif ()
 endforeach ()
+
+# QuickDraw: the Boolean source modes combine the pixel values of indexed maps
+darling_guest_test(qd_copybits_boolean_indexed ARCHS i386 LIBRARIES ApplicationServices)
 
 # Carbon: the windows are stacked as the window list has them; tests/carbon-window-list-order.sh looks at the screen
 darling_guest_test(carbon_window_list_order DISPLAY ARCHS i386 LIBRARIES Carbon)
@@ -445,12 +451,36 @@ if (TARGET classic_screen_table_colors_i386)
 	target_link_options(classic_screen_table_colors_i386 PRIVATE -Wl,-sdk_version,10.5)
 endif()
 
+# The classic screen at another size, with pixels that are not square, and with square corners
+darling_guest_test(classic_screen_mode DISPLAY ARCHS i386 LIBRARIES Carbon)
+if (TARGET classic_screen_mode_i386)
+	# SetDepth changes the screen only for a program linked against an SDK before 10.6
+	target_link_options(classic_screen_mode_i386 PRIVATE -Wl,-sdk_version,10.5)
+endif()
+
+# What a program writes into the screen on both sides of a window leaves what that window drew
+darling_guest_test(classic_screen_writes_around_window DISPLAY ARCHS i386 LIBRARIES Carbon)
+if (TARGET classic_screen_writes_around_window_i386)
+	# SetDepth changes the screen only for a program linked against an SDK before 10.6
+	target_link_options(classic_screen_writes_around_window_i386 PRIVATE -Wl,-sdk_version,10.5)
+endif()
+
+# A window with a definition function of the program's own keeps its pixels while the window behind it is painted
+darling_guest_test(classic_screen_definition_over_window DISPLAY ARCHS i386 LIBRARIES Carbon)
+if (TARGET classic_screen_definition_over_window_i386)
+	# as the programs of the classic launcher: linked against an SDK before 10.6, so the display's memory is what it shows
+	target_link_options(classic_screen_definition_over_window_i386 PRIVATE -Wl,-sdk_version,10.5)
+endif()
+
 # SizeWindow keeps the pixels of a window at every depth of the classic screen
 darling_guest_test(classic_window_resize_pixels DISPLAY ARCHS i386 LIBRARIES Carbon)
 if (TARGET classic_window_resize_pixels_i386)
 	# SetDepth changes the screen only for a program linked against an SDK before 10.6
 	target_link_options(classic_window_resize_pixels_i386 PRIVATE -Wl,-sdk_version,10.5)
 endif()
+
+# The Apple event of the launch of a classic program waits while the program runs a modal dialog
+darling_guest_test(classic_modal_dialog_apple_event DISPLAY ARCHS i386 LIBRARIES Carbon)
 
 # QuickDraw: a copy into a window's portBits above the window, with the window system's windows and on the classic screen
 darling_guest_test(classic_screen_copybits_above_window DISPLAY ARCHS i386 LIBRARIES Carbon)
@@ -463,6 +493,12 @@ endif()
 
 # HIToolbox: a window that comes in front on the classic screen has its own background
 darling_guest_test(classic_screen_dialog DISPLAY ARCHS i386 LIBRARIES Carbon)
+# HIToolbox: the title of a disabled menu is dimmed on the classic screen
+darling_guest_test(classic_screen_disabled_title DISPLAY ARCHS i386 LIBRARIES Carbon)
+if (TARGET classic_screen_disabled_title_i386)
+	# the screen has a base address for a program linked against an SDK before 10.6
+	target_link_options(classic_screen_disabled_title_i386 PRIVATE -Wl,-sdk_version,10.5)
+endif()
 # HIToolbox: what a control draws with QuickDraw is kept on a screen of 256 colours
 darling_guest_test(carbon_control_draw_8bit DISPLAY ARCHS i386 LIBRARIES Carbon)
 if (TARGET carbon_control_draw_8bit_i386)
@@ -472,6 +508,17 @@ darling_guest_test(classic_unexpected_quit DISPLAY)
 if (TARGET classic_screen_dialog_i386)
 	target_link_options(classic_screen_dialog_i386 PRIVATE -Wl,-sdk_version,10.5)
 endif()
+
+# The order of tool windows and documents on the classic screen is the program's
+darling_guest_test(classic_screen_tool_window_order DISPLAY ARCHS i386 LIBRARIES Carbon)
+
+# The window and menu titles of these programs are Pascal string literals
+foreach (test classic_modal_dialog_apple_event classic_screen_definition_over_window classic_screen_disabled_title
+		classic_screen_tool_window_order classic_screen_writes_around_window)
+	if (TARGET ${test}_i386)
+		target_compile_options(${test}_i386 PRIVATE -fpascal-strings)
+	endif()
+endforeach()
 
 # HIToolbox: NewControl with the classic definition IDs, and the auxiliary control record
 darling_guest_test(hitoolbox_classic_controls DISPLAY ARCHS i386 LIBRARIES Carbon)
@@ -598,6 +645,20 @@ foreach (arch IN ITEMS x86_64 i386)
 	add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
 	set_tests_properties(${target} PROPERTIES TIMEOUT 120)
 endforeach()
+
+# The files of Apple IIgs programs: their types and resource forks as the File Manager and ditto have them
+if ("x86_64" IN_LIST DARLING_ARCHS)
+	set(iigs "${CMAKE_SOURCE_DIR}/src/frameworks/Carbon/IIgs")
+	add_darling_executable(iigs_files_x86_64 ARCHS x86_64 SOURCES iigs_files.c
+		"${iigs}/iigs_file_type.c" "${iigs}/iigs_guest.c" "${iigs}/iigs_os.c" "${iigs}/iigs_os_control.c"
+		"${iigs}/iigs_os_device.c" "${iigs}/iigs_os_files.c" "${iigs}/iigs_os_host.c" "${iigs}/iigs_os_metadata.c"
+		"${iigs}/iigs_os_open.c" "${iigs}/iigs_os_path.c")
+	target_include_directories(iigs_files_x86_64 PRIVATE "${iigs}")
+	target_link_libraries(iigs_files_x86_64 CoreServices)
+	add_test(NAME iigs_files_x86_64 COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:iigs_files_x86_64>
+		"/Volumes/SystemRoot${CMAKE_SOURCE_DIR}/tests/iigs/file_types.tsv")
+	set_tests_properties(iigs_files_x86_64 PROPERTIES TIMEOUT 240)
+endif()
 
 # libsystem_kernel: <file>/..namedfork/rsrc, also of files on a mounted MFS image
 set(namedfork_images "${CMAKE_CURRENT_BINARY_DIR}/classic-images")
@@ -893,6 +954,10 @@ foreach (entry IN ITEMS
 		"coretext_font_smoothing_grey|cocotron/tests/coretext-font-smoothing-grey.c|CoreText,CoreGraphics,CoreFoundation|"
 		"coretext_frame_alignment|cocotron/tests/coretext-frame-alignment.m|CoreText,CoreGraphics|"
 		"coretext_line_bidi|cocotron/tests/coretext-line-bidi.m|CoreText|"
+		"coretext_line_break_modes|cocotron/tests/coretext-line-break-modes.m|AppKit,CoreText,CoreGraphics|"
+		"coretext_line_heights|cocotron/tests/coretext-line-heights.m|AppKit,CoreText,CoreGraphics|"
+		"coretext_paragraph_indents|cocotron/tests/coretext-paragraph-indents.m|AppKit,CoreText,CoreGraphics|"
+		"coretext_tab_stops|cocotron/tests/coretext-tab-stops.m|AppKit,CoreText,CoreGraphics|"
 		"nsstring_ascii_search|foundation/tests/nsstring-ascii-search.m|CoreFoundation|"
 		"appkit_accessibility_entry_point_names|cocotron/tests/appkit-accessibility-entry-point-names.m|AppKit|DISPLAY"
 		"appkit_accessibility_window_attributes|cocotron/tests/appkit-accessibility-window-attributes.m|AppKit|DISPLAY"
@@ -1147,6 +1212,7 @@ foreach (entry IN ITEMS
 		"appkit_color_archive_format|cocotron/tests/appkit-color-archive-format.m|Foundation,AppKit|DISPLAY"
 		"appkit_draw_trailing_spacing|cocotron/tests/appkit-draw-trailing-spacing.m|AppKit|DISPLAY"
 		"appkit_fix_font_sequences|cocotron/tests/appkit-fix-font-sequences.m|Cocoa|DISPLAY,TEST_FONTS"
+		"appkit_fix_font_uifont|cocotron/tests/appkit-fix-font-uifont.m|Cocoa|DISPLAY,TEST_FONTS"
 		"coretext_emoji_font_identity|cocotron/tests/coretext-emoji-font-identity.m|AppKit,CoreText|TEST_FONTS"
 		"coretext_emoji_sequences|cocotron/tests/coretext-emoji-sequences.m|Foundation,CoreGraphics,CoreText|TEST_FONTS"
 		"appkit_popup_cell_perform_click|cocotron/tests/appkit-popup-cell-perform-click.m|AppKit|DISPLAY"
@@ -1260,6 +1326,16 @@ foreach (entry IN ITEMS
 		"appkit_visual_effect_view_mask_image|cocotron/tests/appkit-visual-effect-view-mask-image.m|AppKit|DISPLAY"
 		"appkit_layer_inherits_contents_scale|cocotron/tests/appkit-layer-inherits-contents-scale.m|AppKit,QuartzCore|DISPLAY"
 		"appkit_image_cgimage_scale|cocotron/tests/appkit-image-cgimage-scale.m|AppKit,CoreGraphics|"
+		"appkit_image_files_for_scales|cocotron/tests/appkit-image-files-for-scales.m|AppKit|"
+		"appkit_accessibility_hit_test|cocotron/tests/appkit-accessibility-hit-test.m|AppKit,ApplicationServices|DISPLAY"
+		"appkit_ib_custom_formatter_nib|cocotron/tests/appkit-ib-custom-formatter-nib.m|AppKit|"
+		"appkit_opengl_update_second_thread|cocotron/tests/appkit-opengl-update-second-thread.m|AppKit,OpenGL|DISPLAY"
+		"appkit_system_symbol_filter_bar|cocotron/tests/appkit-system-symbol-filter-bar.m|AppKit|DISPLAY"
+		"appkit_textfield_textview_command|cocotron/tests/appkit-textfield-textview-command.m|AppKit|DISPLAY"
+		"appkit_view_invalidate_tells_superview|cocotron/tests/appkit-view-invalidate-tells-superview.m|AppKit|DISPLAY"
+		"appkit_view_update_constraints_flag|cocotron/tests/appkit-view-update-constraints-flag.m|AppKit|DISPLAY"
+		"quartzcore_calayer_subclass_ivars|cocotron/tests/quartzcore-calayer-subclass-ivars.m|QuartzCore|"
+		"quartzcore_nested_transaction_values|cocotron/tests/quartzcore-nested-transaction-values.m|Foundation,QuartzCore|"
 		"quartzcore_contents_scale|cocotron/tests/quartzcore-contents-scale.m|QuartzCore,CoreGraphics|"
 		"xnu_proc_info_memory_diskio|xnu/darling/tests/proc-info-memory-diskio.c||"
 		"libnetwork_data_transfer_report_all_paths|libnetwork/tests/nw_data_transfer_report_all_paths.c|Network|"
@@ -1393,6 +1469,12 @@ foreach (name IN ITEMS appkit_image_item_provider foundation_nsitemprovider_type
 		target_compile_definitions(${name}_x86_64 PRIVATE DARLING=1)
 	endif()
 endforeach()
+
+# Both write the same image files beside the program.
+if (TARGET appkit_image_files_for_scales_x86_64 AND TARGET appkit_image_files_for_scales_i386)
+	set_tests_properties(appkit_image_files_for_scales_x86_64 appkit_image_files_for_scales_i386 PROPERTIES
+		RESOURCE_LOCK appkit_image_files_for_scales)
+endif()
 
 # With the capture backend built in, a capture can still fail where access is granted.
 foreach (arch IN ITEMS x86_64 i386)
@@ -2390,7 +2472,7 @@ foreach (name IN ITEMS
 	uikit_documents_pickers_controllers uikit_documents_pickers_document uikit_documents_pickers_more
 	uikit_documents_pickers_printing uikit_documents_pickers_sharing uikit_font_scaled_value uikit_extended_launch_time uikit_font_symbolic_width uikit_geometry uikit_graphics_context uikit_hello_window uikit_image_empty uikit_image_flat_color uikit_image_thumbnail uikit_image_values uikit_input_gesture_recognizers
 	uikit_input_menus uikit_input_scroll_physics uikit_insets_offset uikit_key_command_repeat_behavior
-	uikit_keyboard_notifications uikit_label_layout uikit_label_system_font uikit_label_text uikit_label_size_to_fit uikit_layout_areas uikit_layout_passes_by_change uikit_layout_random_changes uikit_popover_click_outside uikit_layout_margins uikit_layout_values uikit_legacy_size_with_font
+	uikit_keyboard_notifications uikit_label_layout uikit_label_system_font uikit_label_text uikit_label_size_to_fit uikit_layout_areas uikit_layout_passes_by_change uikit_layout_random_changes uikit_popover_click_outside uikit_bundle_version uikit_layout_margins uikit_layout_values uikit_legacy_size_with_font
 	uikit_lists-leftovers_models uikit_lists-leftovers_views uikit_mac_idiom_setting uikit_nav_clip_underlap uikit_navbar_background_effects uikit_navbar_hides_shadow uikit_nested_collection_view uikit_pasteboard_content_size uikit_label_truncation
 	uikit_presentation_window_resize uikit_private_classes uikit_private_constants uikit_private_functions
 	uikit_private_geometry uikit_private_methods uikit_private_symbols uikit_remainder_dynamics uikit_remainder_members uikit_scene_configuration uikit_screens
@@ -5336,6 +5418,21 @@ foreach (arch IN ITEMS x86_64 i386)
 		$<TARGET_FILE:${target}>)
 	set_tests_properties(${target} PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
 endforeach()
+# AppKit: a window is not presented before it has drawn its new size (a small Wayland compositor of the test's own)
+foreach (arch IN ITEMS x86_64 i386)
+	if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+		continue()
+	endif()
+	set(target appkit_wayland_reconfigure_during_resize_${arch})
+	add_darling_executable(${target} ARCHS ${arch}
+		SOURCES "${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/appkit-wayland-reconfigure-during-resize.m")
+	target_link_libraries(${target} system objc Foundation AppKit)
+	list(JOIN DARLING_TEST_RUNNER " " runner)
+	add_test(NAME ${target} COMMAND sh -c "command -v wayland-scanner >/dev/null && pkg-config wayland-server wayland-protocols || exit 77; exec \"$@\"" sh
+		bash "${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/appkit-wayland-reconfigure-during-resize.sh"
+		$<TARGET_FILE:${target}> "${runner}" ${CMAKE_CURRENT_BINARY_DIR}/${target}.out)
+	set_tests_properties(${target} PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
+endforeach()
 # CoreGraphics: posted keys pass the event taps of each process once
 foreach (arch IN ITEMS x86_64 i386)
 	set(source "${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/appkit-event-tap-posted-keys.m")
@@ -7325,7 +7422,7 @@ endforeach()
 
 # FaceTimeMessageStore, CallsAppServices and CallsAppUI
 if (SWIFT_TOOLCHAIN_FOUND AND TARGET CommunicationsUI AND TARGET swiftFaceTimeMessageStore
-		AND TARGET CallsAppServices AND TARGET CallsAppUI AND TARGET TelephonyUtilities AND TARGET UIKitCore
+		AND TARGET CallsAppServices AND TARGET CallsAppUI AND TARGET swiftTelephonyUtilities AND TARGET UIKitCore
 		AND TARGET swiftFoundation AND TARGET swiftCoreGraphics AND DARLING_ARCHS_64BIT)
 	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
 	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")

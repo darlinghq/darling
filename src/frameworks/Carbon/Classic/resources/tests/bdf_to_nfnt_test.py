@@ -190,6 +190,18 @@ class ConverterTest(unittest.TestCase):
             self.assertEqual(f.advance(code), 10, "$%02X" % code)
             self.assertEqual(f.picture(code)[6:8], [".#.#", "..#"], "$%02X" % code)   # drawn one pixel in from the origin
 
+    def test_null_tab_and_return(self):
+        # a font with a space has these three codes, which are not drawn as the missing glyph
+        main = bdf({0x20: (5, 0, 0, []), 0x41: (6, 0, 0, ["#"]), 0xFFFE: (4, 0, 0, ["###"])}, default=0xFFFE)
+        rc, text = self.convert([main], "--family", "1", "--name", "X")
+        self.assertEqual(rc, 0)
+        f = Font(resources(text)[("NFNT", 128 + 10)][1])
+        self.assertEqual(f.firstChar, 0)
+        for code, advance in ((0x00, 0), (0x0D, 0), (0x09, 5)):
+            self.assertEqual(f.advance(code), advance, "$%02X" % code)
+            self.assertEqual(f.picture(code), [""] * 10, "$%02X" % code)
+        self.assertEqual(f.advance(0x0A), 4)          # any other control character is the missing glyph
+
     def test_errors(self):
         no_default = bdf({0x41: (6, 0, 0, ["#"])})
         self.assertEqual(self.convert([no_default], "--family", "1", "--name", "X")[0], 1)
@@ -219,6 +231,9 @@ class ShippedFontTest(unittest.TestCase):
         self.assertEqual(f.ascent + f.descent + f.leading, 16)   # a classic menu item's line (MenuTracking.m)
         for code in (0x11, 0x12, 0x13, 0x20, 0x41, 0x61, 0x80, 0xA5):
             self.assertNotEqual(f.ow[code - f.firstChar], 0xFFFF, "no glyph for $%02X" % code)
+        for code, advance in ((0x00, 0), (0x0D, 0), (0x09, f.advance(0x20))):
+            self.assertEqual(f.advance(code), advance, "$%02X" % code)
+            self.assertEqual(f.picture(code), [""] * 16, "$%02X" % code)
         # $14 and $F0 draw Darling's own logo (SystemFontSymbols.bdf), 11 by 11 pixels on the baseline, advance 13: a Macintosh with
         # a screen on a penguin's feet, a head above it
         expected = [""] * 2 + ["." + r.rstrip(".") for r in LOGO] + [""] * 3

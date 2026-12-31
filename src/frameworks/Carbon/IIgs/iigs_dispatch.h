@@ -1,0 +1,118 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Lubos Dolezel
+//
+// Calls from a guest program into the system. The program jumps to a vector in bank $E1, whose page traps; native code reads the
+// parameters from the guest's stack, does the work, and returns to the program as the original would.
+#ifndef IIGS_DISPATCH_H
+#define IIGS_DISPATCH_H
+
+#include "iigs_omf.h"
+
+enum iigs_call_family {
+	IIGS_CALL_TOOL,
+	IIGS_CALL_OS, /* GS/OS, whose numbers start at $2000, and ProDOS 16 */
+	IIGS_CALL_USER,
+};
+
+/* A row of iigs_calls.tsv */
+struct iigs_call {
+	enum iigs_call_family family;
+	uint16_t number;
+	const char *name;
+	uint8_t result_bytes, parameter_count;
+	uint8_t parameter_bytes[32]; /* of an operating system call: the fields of the parameter block, without the parameter count */
+};
+/* The row of a call, or NULL. A program's own tool sets (IIGS_CALL_USER) have none. */
+const struct iigs_call *iigs_call_lookup(enum iigs_call_family family, uint16_t number);
+
+enum iigs_dispatch_stop {
+	IIGS_DISPATCH_NONE,
+	IIGS_DISPATCH_MISSING,        /* a call that is not served */
+	IIGS_DISPATCH_BAD_FRAME,      /* a jump to no known vector, or a stack that cannot be right */
+	IIGS_DISPATCH_QUIT,           /* the program has ended; see iigs_os_quit_result */
+	IIGS_DISPATCH_SHUTDOWN,       /* a program has shut the system down */
+	IIGS_DISPATCH_SYSTEM_FAILURE, /* the original stops with its failure screen; error has the number */
+};
+
+/* The last call. After IIGS_STOP_TRAP, stop says why the processor cannot go on. */
+struct iigs_dispatch_result {
+	enum iigs_dispatch_stop stop;
+	enum iigs_call_family family;
+	const struct iigs_call *call; /* NULL when the table does not have it */
+	uint32_t caller, vector;      /* the program's JSL, and the address it jumped to */
+	uint32_t parameter_block;     /* of an operating system call */
+	uint16_t number, error;
+	uint8_t stack_bytes[128];     /* the parameters and the space for the result, from the lowest address */
+	size_t stack_size;
+};
+
+#define IIGS_GUEST_DEPTH 8u
+
+struct iigs_invocation;
+/* The native side of a call; the value is the tool error or 0. See iigs_handlers.h. */
+typedef uint16_t (*iigs_handler)(struct iigs_invocation *call);
+
+struct iigs_handler_table;
+/* A tool set that the embedder adds: one that has a state of its own, or that needs libraries which the dispatcher does without */
+struct iigs_toolset {
+	uint16_t version; /* what its version call returns; not 0 */
+	const struct iigs_handler_table *handlers;
+	void *context;    /* for its handlers */
+};
+
+/* A call that waits for a routine of the guest */
+struct iigs_guest_frame {
+	struct iigs_cpu cpu;
+	struct iigs_dispatch_result report;
+	iigs_handler resume;
+	uint32_t token;
+	uint16_t stack; /* of the processor when the routine returns */
+	unsigned result_size;
+	bool emulation;
+};
+
+struct iigs_os;
+struct iigs_tools;
+/* The state of one machine. The embedder sets mm, and os, tools, libraries and unserved if it has any, and the rest to zero. Without tools
+ * (iigs_tools.h) there is no Tool Locator and no Miscellaneous Tool Set.
+ */
+struct iigs_dispatch {
+	struct iigs_mm *mm;
+	struct iigs_os *os;
+	struct iigs_tools *tools;
+	/* A program has made an operating system call with a number that is not known. It gets an error and goes on. */
+	void (*unserved)(void *context, const struct iigs_dispatch_result *result);
+	void *unserved_context;
+	struct iigs_omf_libraries libraries;
+	struct iigs_omf_image *image;
+	struct iigs_toolset toolsets[256]; /* see iigs_dispatch_register */
+	struct iigs_dispatch_result result;
+	struct {
+		size_t next;
+		uint16_t stack;
+		bool emulation, active;
+	} launch;
+	struct {
+		uint32_t queue[IIGS_OOM_QUEUE_CAPACITY], requested;
+		size_t count, next;
+		unsigned stage;
+		bool active;
+	} oom;
+	struct iigs_guest_frame guest[IIGS_GUEST_DEPTH];
+	size_t guest_depth;
+};
+
+/* Add a tool set of the system. The handlers and the context stay the caller's. False if the set is there already or incomplete. */
+bool iigs_dispatch_register(struct iigs_dispatch *dispatch, uint8_t number, struct iigs_toolset toolset);
+
+/* Have the processor's jumps to the vectors of the system come to iigs_dispatch_trap. */
+void iigs_dispatch_install(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu);
+bool iigs_dispatch_trap(void *context, struct iigs_cpu *cpu);
+
+/* Load a program and set the processor to its first instruction, or to that of its first initialization segment: the segments after
+ * it are loaded once it has returned. The file must outlive the image. On false nothing stays loaded.
+ */
+bool iigs_dispatch_launch(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu,
+	const struct iigs_omf *file, uint16_t owner, struct iigs_omf_image *image, struct iigs_omf_error *error);
+
+#endif

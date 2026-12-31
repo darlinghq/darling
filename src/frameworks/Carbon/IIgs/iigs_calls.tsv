@@ -1,0 +1,200 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Lubos Dolezel
+#
+# The calls of the Apple IIgs system that Darling serves; iigs_calls.py makes a C table of it. Sizes are bytes on the stack, the
+# parameters in the order in which the manual declares them. The last column says where the manual describes the call. An operating system
+# call (os; GS/OS from 2001, ProDOS 16 from 0001) has its parameters in a block in memory: the sizes are those of its fields, without the
+# parameter count of GS/OS.
+family	number	name	result_bytes	parameter_bytes	document
+tool	0101	TLBootInit	0	-	Toolbox Ref. 2, ch. 24
+tool	0201	TLStartUp	0	-	Toolbox Ref. 2, ch. 24
+tool	0301	TLShutDown	0	-	Toolbox Ref. 2, ch. 24
+tool	0401	TLVersion	2	-	Toolbox Ref. 2, ch. 24
+tool	0501	TLReset	0	-	Toolbox Ref. 2, ch. 24
+tool	0601	TLStatus	2	-	Toolbox Ref. 2, ch. 24
+tool	0901	GetTSPtr	4	2,2	Toolbox Ref. 2, ch. 24
+tool	0A01	SetTSPtr	0	2,2,4	Toolbox Ref. 2, ch. 24
+tool	0B01	GetFuncPtr	4	2,2	Toolbox Ref. 2, ch. 24
+tool	0C01	GetWAP	4	2,2	Toolbox Ref. 2, ch. 24
+tool	0D01	SetWAP	0	2,2,4	Toolbox Ref. 2, ch. 24
+tool	0E01	LoadTools	0	4	Toolbox Ref. 2, ch. 24
+tool	0F01	LoadOneTool	0	2,2	Toolbox Ref. 2, ch. 24
+tool	1001	UnloadOneTool	0	2	Toolbox Ref. 2, ch. 24
+tool	1101	TLMountVolume	2	2,2,4,4,4,4	Toolbox Ref. 2, ch. 24
+tool	1201	TLTextMountVolume	2	4,4,4,4	Toolbox Ref. 2, ch. 24
+tool	1301	SaveTextState	4	-	Toolbox Ref. 2, ch. 24
+tool	1401	RestoreTextState	0	4	Toolbox Ref. 2, ch. 24
+tool	1501	MessageCenter	0	2,2,4	Toolbox Ref. 2, ch. 24
+tool	1601	SetDefaultTPT	0	-	Toolbox Ref. 3, ch. 51
+tool	1701	MessageByName	4	2,4	Toolbox Ref. 3, ch. 51
+tool	0102	MMBootInit	0	-	Toolbox Ref. 1, ch. 12
+tool	0202	MMStartUp	2	-	Toolbox Ref. 1, ch. 12
+tool	0302	MMShutDown	0	2	Toolbox Ref. 1, ch. 12
+tool	0402	MMVersion	2	-	Toolbox Ref. 1, ch. 12
+tool	0502	MMReset	0	-	Toolbox Ref. 1, ch. 12
+tool	0602	MMStatus	2	-	Toolbox Ref. 1, ch. 12
+tool	0902	NewHandle	4	4,2,2,4	Toolbox Ref. 1, ch. 12
+tool	0A02	ReAllocHandle	0	4,2,2,4,4	Toolbox Ref. 1, ch. 12
+tool	0B02	RestoreHandle	0	4	Toolbox Ref. 1, ch. 12
+tool	0C02	AddToOOMQueue	0	4	Toolbox Ref. 3, ch. 36
+tool	0D02	RemoveFromOOMQueue	0	4	Toolbox Ref. 3, ch. 36
+tool	1002	DisposeHandle	0	4	Toolbox Ref. 1, ch. 12
+tool	1102	DisposeAll	0	2	Toolbox Ref. 1, ch. 12
+tool	1202	PurgeHandle	0	4	Toolbox Ref. 1, ch. 12
+tool	1302	PurgeAll	0	2	Toolbox Ref. 1, ch. 12
+tool	1802	GetHandleSize	4	4	Toolbox Ref. 1, ch. 12
+tool	1902	SetHandleSize	0	4,4	Toolbox Ref. 1, ch. 12
+tool	1A02	FindHandle	4	4	Toolbox Ref. 1, ch. 12
+tool	1B02	FreeMem	4	-	Toolbox Ref. 1, ch. 12
+tool	1C02	MaxBlock	4	-	Toolbox Ref. 1, ch. 12
+tool	1D02	TotalMem	4	-	Toolbox Ref. 1, ch. 12
+tool	1E02	CheckHandle	0	4	Toolbox Ref. 1, ch. 12
+tool	1F02	CompactMem	0	-	Toolbox Ref. 1, ch. 12
+tool	2002	HLock	0	4	Toolbox Ref. 1, ch. 12
+tool	2102	HLockAll	0	2	Toolbox Ref. 1, ch. 12
+tool	2202	HUnlock	0	4	Toolbox Ref. 1, ch. 12
+tool	2302	HUnlockAll	0	2	Toolbox Ref. 1, ch. 12
+tool	2402	SetPurge	0	2,4	Toolbox Ref. 1, ch. 12
+tool	2502	SetPurgeAll	0	2,2	Toolbox Ref. 1, ch. 12
+tool	2802	PtrToHand	0	4,4,4	Toolbox Ref. 1, ch. 12
+tool	2902	HandToPtr	0	4,4,4	Toolbox Ref. 1, ch. 12
+tool	2A02	HandToHand	0	4,4,4	Toolbox Ref. 1, ch. 12
+tool	2B02	BlockMove	0	4,4,4	Toolbox Ref. 1, ch. 12
+tool	2F02	RealFreeMem	4	-	Toolbox Ref. 3, ch. 36
+tool	0103	MTBootInit	0	-	Toolbox Ref. 1, ch. 14
+tool	0203	MTStartUp	0	-	Toolbox Ref. 1, ch. 14
+tool	0303	MTShutDown	0	-	Toolbox Ref. 1, ch. 14
+tool	0403	MTVersion	2	-	Toolbox Ref. 1, ch. 14
+tool	0503	MTReset	0	-	Toolbox Ref. 1, ch. 14
+tool	0603	MTStatus	2	-	Toolbox Ref. 1, ch. 14
+tool	0903	WriteBRam	0	4	Toolbox Ref. 1, ch. 14
+tool	0A03	ReadBRam	0	4	Toolbox Ref. 1, ch. 14
+tool	0B03	WriteBParam	0	2,2	Toolbox Ref. 1, ch. 14
+tool	0C03	ReadBParam	2	2	Toolbox Ref. 1, ch. 14
+tool	0D03	ReadTimeHex	8	-	Toolbox Ref. 1, ch. 14
+tool	0E03	WriteTimeHex	0	2,2,2	Toolbox Ref. 1, ch. 14
+tool	0F03	ReadAsciiTime	0	4	Toolbox Ref. 1, ch. 14
+tool	1003	SetVector	0	2,4	Toolbox Ref. 1, ch. 14
+tool	1103	GetVector	4	2	Toolbox Ref. 1, ch. 14
+tool	1203	SetHeartBeat	0	4	Toolbox Ref. 1, ch. 14
+tool	1303	DelHeartBeat	0	4	Toolbox Ref. 1, ch. 14
+tool	1403	ClrHeartBeat	0	-	Toolbox Ref. 1, ch. 14
+tool	1503	SysFailMgr	0	2,4	Toolbox Ref. 1, ch. 14
+tool	1603	GetAddr	4	2	Toolbox Ref. 1, ch. 14
+tool	1703	ReadMouse	6	-	Toolbox Ref. 1, ch. 14
+tool	1803	InitMouse	0	2	Toolbox Ref. 1, ch. 14
+tool	1903	SetMouse	0	2	Toolbox Ref. 1, ch. 14
+tool	1A03	HomeMouse	0	-	Toolbox Ref. 1, ch. 14
+tool	1B03	ClearMouse	0	-	Toolbox Ref. 1, ch. 14
+tool	1C03	ClampMouse	0	2,2,2,2	Toolbox Ref. 1, ch. 14
+tool	1D03	GetMouseClamp	8	-	Toolbox Ref. 1, ch. 14
+tool	1E03	PosMouse	0	2,2	Toolbox Ref. 1, ch. 14
+tool	1F03	ServeMouse	2	-	Toolbox Ref. 1, ch. 14
+tool	2003	GetNewID	2	2	Toolbox Ref. 1, ch. 14
+tool	2103	DeleteID	0	2	Toolbox Ref. 1, ch. 14
+tool	2203	StatusID	0	2	Toolbox Ref. 1, ch. 14
+tool	2303	IntSource	0	2	Toolbox Ref. 1, ch. 14
+tool	2503	GetTick	4	-	Toolbox Ref. 1, ch. 14
+tool	2603	PackBytes	2	4,4,4,2	Toolbox Ref. 1, ch. 14
+tool	2703	UnPackBytes	2	4,2,4,4	Toolbox Ref. 1, ch. 14
+tool	2803	Munger	2	4,4,4,2,4,2,4	Toolbox Ref. 1, ch. 14
+tool	2903	GetIRQEnable	2	-	Toolbox Ref. 1, ch. 14
+tool	2A03	SetAbsClamp	0	2,2,2,2	Toolbox Ref. 1, ch. 14
+tool	2B03	GetAbsClamp	8	-	Toolbox Ref. 1, ch. 14
+tool	2C03	SysBeep	0	-	Toolbox Ref. 1, ch. 14
+tool	2E03	AddToQueue	0	4,4	Toolbox Ref. 3, ch. 39
+tool	2F03	DeleteFromQueue	0	4,4	Toolbox Ref. 3, ch. 39
+tool	3003	SetInterruptState	0	4,2	Toolbox Ref. 3, ch. 39
+tool	3103	GetInterruptState	0	4,2	Toolbox Ref. 3, ch. 39
+tool	3203	GetIntStateRecSize	2	-	Toolbox Ref. 3, ch. 39
+tool	3303	ReadMouse2	6	-	Toolbox Ref. 3, ch. 39
+tool	3F03	DoSysPrefs	2	2,2	System 6 Programmer's Ref., p. 16
+os	0001	CREATE	0	4,2,2,4,2,2,2	GS/OS Ref., app. A, p. 369
+os	0002	DESTROY	0	4	GS/OS Ref., app. A, p. 374
+os	0004	CHANGE_PATH	0	4,4	GS/OS Ref., app. A, p. 365
+os	0005	SET_FILE_INFO	0	4,2,2,4,2,2,2,2,2	GS/OS Ref., app. A, p. 404
+os	0006	GET_FILE_INFO	0	4,2,2,4,2,2,2,2,2,4	GS/OS Ref., app. A, p. 389
+os	0008	VOLUME	0	4,4,4,4,2	GS/OS Ref., app. A, p. 409
+os	0009	SET_PREFIX	0	2,4	GS/OS Ref., app. A, p. 408
+os	000A	GET_PREFIX	0	2,4	GS/OS Ref., app. A, p. 394
+os	000B	CLEAR_BACKUP_BIT	0	4	GS/OS Ref., app. A, p. 367
+os	000E	EXPAND_PATH	0	4,4,2	GS/OS Ref., app. A, p. 378
+os	0010	OPEN	0	2,4,4	GS/OS Ref., app. A, p. 397
+os	0011	NEWLINE	0	2,2,2	GS/OS Ref., app. A, p. 396
+os	0012	READ	0	2,4,4,4	GS/OS Ref., app. A, p. 400
+os	0013	WRITE	0	2,4,4,4	GS/OS Ref., app. A, p. 411
+os	0014	CLOSE	0	2	GS/OS Ref., app. A, p. 368
+os	0015	FLUSH	0	2	GS/OS Ref., app. A, p. 379
+os	0016	SET_MARK	0	2,4	GS/OS Ref., app. A, p. 407
+os	0017	GET_MARK	0	2,4	GS/OS Ref., app. A, p. 392
+os	0018	SET_EOF	0	2,4	GS/OS Ref., app. A, p. 403
+os	0019	GET_EOF	0	2,4	GS/OS Ref., app. A, p. 388
+os	001A	SET_LEVEL	0	2	GS/OS Ref., app. A, p. 406
+os	001B	GET_LEVEL	0	2	GS/OS Ref., app. A, p. 392
+os	001C	GET_DIR_ENTRY	0	2,2,2,2,4,2,2,4,4,8,8,2,4,2	GS/OS Ref., app. A, p. 384
+os	0020	GET_DEV_NUM	0	4,2	GS/OS Ref., app. A, p. 383
+os	0021	GET_LAST_DEV	0	2	GS/OS Ref., app. A, p. 391
+os	0022	READ_BLOCK	0	2,4,4	GS/OS Ref., app. A, p. 402
+os	0023	WRITE_BLOCK	0	2,4,4	GS/OS Ref., app. A, p. 412
+os	0024	FORMAT	0	4,4,2	GS/OS Ref., app. A, p. 380
+os	0025	ERASE_DISK	0	4,4,2	GS/OS Ref., app. A, p. 376
+os	0027	GET_NAME	0	4	GS/OS Ref., app. A, p. 393
+os	0028	GET_BOOT_VOL	0	4	GS/OS Ref., app. A, p. 382
+os	0029	QUIT	0	4,2	GS/OS Ref., app. A, p. 399
+os	002A	GET_VERSION	0	2	GS/OS Ref., app. A, p. 395
+os	002C	D_INFO	0	2,4	GS/OS Ref., app. A, p. 375
+os	0031	ALLOC_INTERRUPT	0	2,4	GS/OS Ref., app. A, p. 364
+os	0032	DEALLOC_INTERRUPT	0	2	GS/OS Ref., app. A, p. 373
+os	2001	Create	0	4,2,2,4,2,4,4	GS/OS Ref., ch. 7, p. 102
+os	2002	Destroy	0	4	GS/OS Ref., ch. 7, p. 117
+os	2003	OSShutdown	0	2	GS/OS Ref., ch. 7, p. 177
+os	2004	ChangePath	0	4,4	GS/OS Ref., ch. 7, p. 98
+os	2005	SetFileInfo	0	4,2,2,4,2,8,8,4,4,4,4,4	GS/OS Ref., ch. 7, p. 185
+os	2006	GetFileInfo	0	4,2,2,4,2,8,8,4,4,4,4,4	GS/OS Ref., ch. 7, p. 154
+os	2008	Volume	0	4,4,4,4,2,2	GS/OS Ref., ch. 7, p. 195
+os	2009	SetPrefix	0	2,4	GS/OS Ref., ch. 7, p. 191
+os	200A	GetPrefix	0	2,4	GS/OS Ref., ch. 7, p. 163
+os	200B	ClearBackupBit	0	4	GS/OS Ref., ch. 7, p. 100
+os	200C	SetSysPrefs	0	2	GS/OS Ref., ch. 7, p. 192
+os	200D	Null	0	-	GS/OS Ref., ch. 7, p. 172
+os	200E	ExpandPath	0	4,4,2	GS/OS Ref., ch. 7, p. 140
+os	200F	GetSysPrefs	0	2	GS/OS Ref., ch. 7, p. 168
+os	2010	Open	0	2,4,2,2,2,2,4,2,8,8,4,4,4,4,4	GS/OS Ref., ch. 7, p. 173
+os	2011	NewLine	0	2,2,2,4	GS/OS Ref., ch. 7, p. 170
+os	2012	Read	0	2,4,4,4,2	GS/OS Ref., ch. 7, p. 180
+os	2013	Write	0	2,4,4,4,2	GS/OS Ref., ch. 7, p. 197
+os	2014	Close	0	2	GS/OS Ref., ch. 7, p. 101
+os	2015	Flush	0	2,2	GS/OS Ref., ch. 7, p. 142; GS/OS Tech Note 13
+os	2016	SetMark	0	2,2,4	GS/OS Ref., ch. 7, p. 190
+os	2017	GetMark	0	2,4	GS/OS Ref., ch. 7, p. 161
+os	2018	SetEOF	0	2,2,4	GS/OS Ref., ch. 7, p. 184
+os	2019	GetEOF	0	2,4	GS/OS Ref., ch. 7, p. 153
+os	201A	SetLevel	0	2,2	GS/OS Ref., ch. 7, p. 189; GS/OS Tech Note 13
+os	201B	GetLevel	0	2,2	GS/OS Ref., ch. 7, p. 161; GS/OS Tech Note 13
+os	201C	GetDirEntry	0	2,2,2,2,4,2,2,4,4,8,8,2,4,2,4,4,4	GS/OS Ref., ch. 7, p. 148
+os	201D	BeginSession	0	-	GS/OS Ref., ch. 7, p. 96
+os	201E	EndSession	0	-	GS/OS Ref., ch. 7, p. 137
+os	201F	SessionStatus	0	2	GS/OS Ref., ch. 7, p. 183
+os	2020	GetDevNumber	0	4,2	GS/OS Ref., ch. 7, p. 147
+os	2024	Format	0	4,4,2,2	GS/OS Ref., ch. 7, p. 143
+os	2025	EraseDisk	0	4,4,2,2	GS/OS Ref., ch. 7, p. 138
+os	2026	ResetCache	0	-	GS/OS Ref., ch. 7, p. 182
+os	2027	GetName	0	4	GS/OS Ref., ch. 7, p. 162
+os	2028	GetBootVol	0	4	GS/OS Ref., ch. 7, p. 146
+os	2029	Quit	0	4,2	GS/OS Ref., ch. 7, p. 178
+os	202A	GetVersion	0	2	GS/OS Ref., ch. 7, p. 169
+os	202B	GetFSTInfo	0	2,2,4,2,2,2,4,4	GS/OS Ref., ch. 7, p. 158
+os	202C	DInfo	0	2,4,2,4,2,2,2,2,2,2,4	GS/OS Ref., ch. 7, p. 119
+os	202D	DStatus	0	2,2,4,4,4	GS/OS Ref., ch. 7, p. 126
+os	202E	DControl	0	2,2,4,4,4	GS/OS Ref., ch. 7, p. 106
+os	202F	DRead	0	2,4,4,4,2,4	GS/OS Ref., ch. 7, p. 123
+os	2030	DWrite	0	2,4,4,4,2,4	GS/OS Ref., ch. 7, p. 135
+os	2031	BindInt	0	2,2,4	GS/OS Ref., ch. 7, p. 97
+os	2032	UnbindInt	0	2	GS/OS Ref., ch. 7, p. 194
+os	2033	FSTSpecific	0	2,2,2	GS/OS Ref., ch. 7, p. 145; ch. 12, p. 294
+os	2034	AddNotifyProc	0	4	GS/OS Ref., ch. 7, p. 95
+os	2035	DelNotifyProc	0	4	GS/OS Ref., ch. 7, p. 116
+os	2036	DRename	0	2,4	GS/OS Ref., ch. 7, p. 125
+os	2037	GetStdRefNum	0	2,2	GS/OS Ref., ch. 7, p. 167
+os	2038	GetRefNum	0	4,2,2,2,2,2	GS/OS Ref., ch. 7, p. 165
+os	2039	GetRefInfo	0	2,2,4	GS/OS Ref., ch. 7, p. 164

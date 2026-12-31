@@ -1,0 +1,72 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Lubos Dolezel
+//
+// What the dispatcher, the Tool Locator and the Miscellaneous Tool Set share
+#ifndef IIGS_TOOLS_INTERNAL_H
+#define IIGS_TOOLS_INTERNAL_H
+
+#include "iigs_handlers.h"
+#include "iigs_tools.h"
+
+/* Technical Note 100 */
+#define IIGS_TOOL_LOCATOR_VERSION 0x0300u
+#define IIGS_MISC_TOOLS_VERSION 0x0301u
+
+#define IIGS_HEARTBEAT_TASKS 256u
+
+/* Function pointer table and work area of a tool set that the program has installed. fallback is the table that it replaced, for functions
+ * past the end of the new one. */
+struct iigs_tool_slot {
+	uint32_t table, work_area, fallback;
+};
+
+struct iigs_message {
+	uint8_t *bytes; /* NULL: free */
+	uint32_t size;
+	uint16_t id;
+	bool named;
+	uint8_t name[65];
+};
+
+struct iigs_tools {
+	struct iigs_tools_host host;
+	struct iigs_tool_slot slots[2][256], defaults[256]; /* the system's tool sets, then the user's; what TLShutDown goes back to */
+	uint32_t native_tables[256];                        /* handles */
+	uint16_t owner;                                     /* of the Tool Locator's blocks */
+	struct { uint32_t handle, token; } text_saves[16];
+	struct iigs_message messages[256];
+	uint32_t message_bytes;
+
+	uint8_t battery[256];
+	bool misc_active, misc_data; /* the data that GetAddr points to is in memory */
+	uint16_t interrupts;         /* that are on, as GetIRQEnable returns them */
+	uint32_t vectors[256];
+	uint32_t heartbeat[IIGS_HEARTBEAT_TASKS], due[IIGS_HEARTBEAT_TASKS];
+	size_t heartbeat_count, due_count, due_next;
+	uint64_t heartbeat_tick, tick_origin;
+	uint16_t mouse_clamp[4], absolute_clamp[4]; /* least and greatest X, then of Y */
+	struct { uint16_t x, y, mode; bool down; } mouse; /* as last read */
+};
+
+extern const struct iigs_handler_table iigs_locator_handlers, iigs_misc_handlers;
+
+/* What BootInit does, and Reset; memory is NULL while there is no guest yet. */
+void iigs_misc_boot(struct iigs_tools *tools, struct iigs_memory *memory);
+/* Put the data that GetAddr points to into memory, unless it is there. */
+void iigs_misc_install(struct iigs_tools *tools, struct iigs_memory *memory);
+void iigs_misc_reset(struct iigs_tools *tools, struct iigs_memory *memory);
+
+/* Whether native code answers a call */
+bool iigs_tool_native(const struct iigs_dispatch *dispatch, uint16_t number);
+bool iigs_tool_present(const struct iigs_dispatch *dispatch, uint16_t set);
+/* The version of a tool set of ours, or 0 */
+uint16_t iigs_tool_version(const struct iigs_dispatch *dispatch, uint8_t set);
+/* The entry of a function in the tables of a slot, one less than its address, or 0 */
+uint32_t iigs_tool_entry(const struct iigs_memory *memory, const struct iigs_tool_slot *slot, unsigned function);
+/* Whether a routine of the guest can be there */
+bool iigs_tool_target(const struct iigs_memory *memory, uint32_t address);
+
+/* Where the native functions of a tool set begin when they are called through a function pointer table */
+#define IIGS_NATIVE_TOOL_VECTOR 0xe101ecu
+
+#endif

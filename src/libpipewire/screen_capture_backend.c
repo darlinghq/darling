@@ -39,6 +39,8 @@ struct portal_cache
 	struct darling_screencast_session* session;
 	const struct darling_screencast_stream* streams;
 	uint32_t count;
+	/* Which session of this mode it is. */
+	unsigned int number;
 };
 
 struct darling_screen_capture_stream
@@ -56,6 +58,7 @@ struct darling_screen_capture_stream
 	/* The source, and since when the stream has been started (nanoseconds, 0: not started). */
 	uint32_t node_id;
 	int cursor;
+	unsigned int session;
 	_Atomic int64_t started;
 	/* What the portal told about it. */
 	struct darling_screencast_stream place;
@@ -68,6 +71,7 @@ struct darling_screen_capture_stream
 static struct
 {
 	uint32_t node_id;
+	unsigned int session; /* a later session may have a node of the same id */
 	struct darling_screen_capture_frame frame;
 	uint8_t* memory;
 } kept[2]; /* without and with the cursor */
@@ -89,6 +93,7 @@ static void keep_frame(struct darling_screen_capture_stream* capture)
 	pthread_mutex_lock(&kept_mutex);
 	free(kept[capture->cursor].memory);
 	kept[capture->cursor].node_id = capture->node_id;
+	kept[capture->cursor].session = capture->session;
 	kept[capture->cursor].frame = capture->last;
 	kept[capture->cursor].memory = capture->memory;
 	capture->memory = NULL;
@@ -101,7 +106,8 @@ static int take_kept_frame(struct darling_screen_capture_stream* capture)
 	int taken = 0;
 
 	pthread_mutex_lock(&kept_mutex);
-	if (kept[capture->cursor].memory && kept[capture->cursor].node_id == capture->node_id)
+	if (kept[capture->cursor].memory && kept[capture->cursor].node_id == capture->node_id
+		&& kept[capture->cursor].session == capture->session)
 	{
 		free(capture->memory);
 		capture->memory = kept[capture->cursor].memory;
@@ -174,6 +180,14 @@ static int portal_error(int result)
 	}
 }
 
+/* Called with portal_mutex held. The next capture asks the user again. */
+static void drop_portal_session(struct portal_cache* cache)
+{
+	darling_screencast_session_destroy(cache->session);
+	cache->session = NULL;
+	cache->number++;
+}
+
 /* Called with portal_mutex held. */
 static int ensure_portal_session(int show_cursor)
 {
@@ -184,6 +198,8 @@ static int ensure_portal_session(int show_cursor)
 	struct darling_screencast_session* session = NULL;
 	int result;
 
+	if (cache->session && darling_screencast_session_ended(cache->session))
+		drop_portal_session(cache);
 	if (cache->session)
 		return 0;
 	if (!api.dbus)
@@ -415,6 +431,20 @@ static void destroy_capture(struct darling_screen_capture_stream* capture)
 	free(capture);
 }
 
+/* Whether the sharing that the stream shows was stopped. */
+static int sharing_stopped(struct darling_screen_capture_stream* capture)
+{
+	struct portal_cache* cache = &portal_sessions[capture->cursor];
+	int stopped;
+
+	/* Held while a dialog is open. */
+	if (pthread_mutex_trylock(&portal_mutex) != 0)
+		return 0;
+	stopped = cache->number != capture->session || darling_screencast_session_ended(cache->session);
+	pthread_mutex_unlock(&portal_mutex);
+	return stopped;
+}
+
 /* The callbacks run on this thread, one of the program's own: PipeWire's thread must not run macOS code. */
 static void* pump(void* argument)
 {
@@ -441,8 +471,10 @@ static void* pump(void* argument)
 			if (capture->callbacks.frame)
 				capture->callbacks.frame(&capture->last, capture->user_data);
 		}
-		if (!failed && !atomic_load(&capture->stop)
-			&& darling_pw_stream_state(capture->pipe) == DARLING_PW_STATE_ERROR)
+		int state = darling_pw_stream_state(capture->pipe);
+		/* A stream whose source is gone is only paused, as one whose source changes its format. */
+		if (!failed && !atomic_load(&capture->stop) && (state == DARLING_PW_STATE_ERROR
+			|| (started && state != DARLING_PW_STATE_STREAMING && sharing_stopped(capture))))
 		{
 			failed = 1;
 			if (capture->callbacks.error)
@@ -462,8 +494,10 @@ int darling_screen_capture_open_display(int32_t x, int32_t y, uint32_t width, ui
 	struct darling_screen_capture_stream* capture;
 	struct darling_pw_stream_config config;
 	struct darling_pw_stream* pipe = NULL;
-	const struct darling_screencast_stream* stream;
-	uint32_t index, count, node_id;
+	struct darling_screencast_stream stream;
+	struct portal_cache* cache = &portal_sessions[show_cursor ? 1 : 0];
+	unsigned int session;
+	uint32_t index;
 	int fd = -1, result;
 
 	if (!out)
@@ -478,17 +512,17 @@ int darling_screen_capture_open_display(int32_t x, int32_t y, uint32_t width, ui
 		pthread_mutex_unlock(&portal_mutex);
 		return result;
 	}
-	index = select_stream(portal_sessions[show_cursor ? 1 : 0].streams,
-		portal_sessions[show_cursor ? 1 : 0].count, x, y, width, height, only_display);
-	count = portal_sessions[show_cursor ? 1 : 0].count;
-	if (index >= count)
+	index = select_stream(cache->streams, cache->count, x, y, width, height, only_display);
+	if (index >= cache->count)
 	{
 		pthread_mutex_unlock(&portal_mutex);
 		return -ENODATA;
 	}
-	stream = &portal_sessions[show_cursor ? 1 : 0].streams[index];
-	node_id = stream->node_id;
-	fd = darling_screencast_session_take_fd(portal_sessions[show_cursor ? 1 : 0].session);
+	stream = cache->streams[index];
+	session = cache->number;
+	fd = darling_screencast_session_take_fd(cache->session);
+	if (fd < 0)
+		drop_portal_session(cache);
 	pthread_mutex_unlock(&portal_mutex);
 
 	if (fd < 0)
@@ -501,7 +535,7 @@ int darling_screen_capture_open_display(int32_t x, int32_t y, uint32_t width, ui
 	}
 	capture->callbacks = *callbacks;
 	capture->user_data = user_data;
-	capture->place = *stream;
+	capture->place = stream;
 
 	memset(&config, 0, sizeof(config));
 	config.media = DARLING_PW_MEDIA_VIDEO;
@@ -511,12 +545,12 @@ int darling_screen_capture_open_display(int32_t x, int32_t y, uint32_t width, ui
 	/* ScreenCast v6 gives an object.serial for PW_KEY_TARGET_OBJECT. Older
 	 * portals (including version 5) only announce a node id; that id is valid
 	 * as pw_stream_connect()'s target in the PipeWire remote from the portal. */
-	if (stream->serial != 0)
-		config.target_object = stream->target_object;
+	if (stream.serial != 0)
+		config.target_object = stream.target_object;
 	else
-		config.target_id = stream->node_id;
-	config.width = stream->width > 0 ? (uint32_t) stream->width : 0;
-	config.height = stream->height > 0 ? (uint32_t) stream->height : 0;
+		config.target_id = stream.node_id;
+	config.width = stream.width > 0 ? (uint32_t) stream.width : 0;
+	config.height = stream.height > 0 ? (uint32_t) stream.height : 0;
 	config.framerate = 30;
 	config.rgb_only = !allow_hdr;
 	config.allow_hdr = allow_hdr && darling_pw_runtime_supports_hdr();
@@ -533,7 +567,8 @@ int darling_screen_capture_open_display(int32_t x, int32_t y, uint32_t width, ui
 		return result;
 	}
 	capture->pipe = pipe;
-	capture->node_id = node_id;
+	capture->node_id = stream.node_id;
+	capture->session = session;
 	capture->cursor = show_cursor ? 1 : 0;
 	result = pthread_create(&capture->thread, NULL, pump, capture);
 	if (result != 0)

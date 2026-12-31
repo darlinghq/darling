@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Lubos Dolezel
+//
+// What the native side of a call gets from the dispatcher, for the files that implement tool sets
+#ifndef IIGS_HANDLERS_H
+#define IIGS_HANDLERS_H
+
+#include "iigs_dispatch.h"
+
+struct iigs_guest_registers {
+	uint16_t a, x, y, d;
+	uint8_t dbr, p;
+};
+
+#define IIGS_GUEST_STACK_BYTES 128u
+
+/* A routine of the guest to run before the call is answered. It is entered as by JSL and returns by RTL. */
+struct iigs_guest_request {
+	iigs_handler resume; /* goes on with the call when the routine has returned */
+	uint32_t target;
+	uint32_t token; /* for resume, which finds it in returned */
+	struct iigs_guest_registers registers; /* the caller's, unless the handler changes them */
+	bool native; /* enter it in native mode, also from emulation mode */
+	bool tool_entry; /* it is a function of a tool set, which finds two return addresses */
+	/* The routine takes its arguments off the stack and leaves the result, whose space is above them. */
+	unsigned argument_size, result_size;
+	uint8_t arguments[IIGS_GUEST_STACK_BYTES]; /* from the lowest address, after the return address */
+};
+
+struct iigs_guest_result {
+	struct iigs_guest_registers registers;
+	uint32_t token;
+	uint8_t bytes[IIGS_GUEST_STACK_BYTES];
+};
+
+struct iigs_invocation {
+	struct iigs_dispatch *dispatch;
+	struct iigs_memory *memory;
+	const struct iigs_dispatch_result *report;
+	uint32_t arguments[32]; /* in the order in which the manual declares them */
+	uint32_t value;         /* the result */
+	uint8_t result[128];    /* the result instead of value, once iigs_tool_result has set it */
+	unsigned result_size;
+	void *context;          /* of a tool set that the embedder has added */
+	const struct iigs_cpu *cpu;
+	/* SANE only: the opword says what else is on the stack. The call takes these many more bytes off it, and answers in registers. */
+	unsigned extra_bytes;
+	struct {
+		bool set;
+		uint16_t x, y;
+		uint8_t mask, status; /* the bits of the status register that change, and their values */
+	} registers;
+	/* A handler that sets guest.resume is suspended: its error and value are ignored, and resume is called with the same arguments
+	 * and with returned set.
+	 */
+	struct iigs_guest_request guest;
+	const struct iigs_guest_result *returned;
+};
+
+/* The handlers of a tool set by their function numbers, the high bytes of the calls' numbers */
+struct iigs_handler_table {
+	const iigs_handler *handlers;
+	size_t count;
+};
+#define IIGS_HANDLER_TABLE(array) { array, sizeof(array) / sizeof((array)[0]) }
+extern const struct iigs_handler_table iigs_memory_handlers;
+/* All operating system calls that have a row in the table */
+uint16_t iigs_os_handler(struct iigs_invocation *call);
+/* A routine of the guest that such a call waits for will not return. */
+void iigs_os_abandon(struct iigs_os *os);
+/* The handler of a row of the table, or NULL */
+iigs_handler iigs_handler_for(const struct iigs_dispatch *dispatch, const struct iigs_call *call);
+/* Set a result by its bytes, from the lowest address. False if the call has a result of another size. */
+bool iigs_tool_result(struct iigs_invocation *call, const void *bytes, unsigned size);
+/* Read the stack above the return address and the parameters in the table; offset 0 is what the program has pushed last there. */
+bool iigs_tool_stack(const struct iigs_invocation *call, unsigned offset, void *bytes, unsigned size);
+
+/* Enter a routine of the guest from where the processor stands. False, with nothing changed, if the stack or the target is not
+ * usable memory or too many calls wait already. The dispatcher does it for a handler that fills in call->guest.
+ */
+bool iigs_guest_enter(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu, const struct iigs_guest_request *request);
+
+#endif

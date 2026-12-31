@@ -1661,6 +1661,32 @@ static Boolean direct_boolean_modes(const struct QDPort *s, const struct QDPort 
 	return !plain && s->pixMap.pixelSize >= 16 && d->pixMap.pixelSize >= 16 && fg.red == 0 && fg.green == 0 && fg.blue == 0 && is_white(bg);
 }
 
+// QUIRK: with indexed pixels in both maps and the default colors, the Boolean source modes combine the pixel values bit by bit, after the
+// color of the source pixel was translated to the destination's color table: srcOr gives source OR destination, srcXor their XOR, srcBic
+// destination AND NOT source, and the not variants the same with the inverted source value. So a program that clears the shape of a sprite with
+// srcBic (value 0, white) and then adds the sprite with srcOr gets the colors of the sprite. Imaging With QuickDraw describes the modes for
+// black and white and speaks of "weighted portions" for other colors. Observed on Mac OS X 10.14.4 (i386, tier 2) between two 8-bit
+// worlds, with one color table and with a source table in another order. GUESS: 2 and 4 bits are the same. Other foreground and background
+// colors keep the mask behavior. Test: tests/src/qd_copybits_boolean_indexed.c
+static Boolean indexed_boolean_modes(const struct QDPort *s, const struct QDPort *d, Boolean plain, RGBColor fg, RGBColor bg)
+{
+	return !plain && s->pixMap.pixelSize <= 8 && d->pixMap.pixelSize <= 8 && s->pixMap.pixelSize > 1 && d->pixMap.pixelSize > 1
+		&& s->pixMap.pmTable && *s->pixMap.pmTable && d->pixMap.pmTable && *d->pixMap.pmTable
+		&& fg.red == 0 && fg.green == 0 && fg.blue == 0 && is_white(bg);
+}
+
+static uint8_t boolean_value(short mode, unsigned source, unsigned destination)
+{
+	switch (mode) {
+		case kSrcOr: return (uint8_t) (source | destination);
+		case kSrcXor: return (uint8_t) (source ^ destination);
+		case kSrcBic: return (uint8_t) (~source & destination);
+		case kNotSrcOr: return (uint8_t) (~source | destination);
+		case kNotSrcXor: return (uint8_t) (~source ^ destination);
+		default: return (uint8_t) (source & destination); // kNotSrcBic
+	}
+}
+
 // Narrows *r to what it has in common with b.
 static void narrow(Rect *r, const Rect *b)
 {
@@ -1940,6 +1966,36 @@ static void callCustomXFer(struct QDPort *d, const Rect *bounds, int x, int y, c
 	}
 }
 
+// The pixel values of a map whose color table names palette entries, for a copy into a port with a palette
+struct PaletteLink { RGBColor color; short index; Boolean linked; };
+
+enum { kQDColorTablePalette = 0x4000 };	// ctFlags: the value fields of the table are palette entries
+
+static short screen_depth(void)
+{
+	GDHandle gd = GetMainDevice();
+	return gd && *gd && (*gd)->gdPMap && *(*gd)->gdPMap ? (*(*gd)->gdPMap)->pixelSize : 0;
+}
+
+// A color table with bit 14 of ctFlags set is a table of palette entries: the position in the table is the pixel value and the value
+// field names the entry of the palette of the port that is drawn into. A pixel of an animated or explicit entry gets the entry's own
+// index of the screen, so that AnimatePalette and AnimateEntry change what a program composed off the screen and copied; any other
+// entry gives its color (Apple's "develop", January 1990, "All About the Palette Manager", and Winter 1991, "Palette Manager Animation";
+// Inside Macintosh volume VI, chapter 20). Returns NULL when the copy is an ordinary one.
+// GUESS: a port without a palette, and an entry that its palette does not have, take the colors of the table itself.
+static struct PaletteLink *palette_link(const struct QDPort *s, struct QDPort *d)
+{
+	CTabHandle table = s->pixMap.pmTable;
+	if (s->pixMap.pixelSize > 8 || !table || !*table || !((*table)->ctFlags & kQDColorTablePalette) || !GetPalette((WindowRef) d))
+		return NULL;
+	struct PaletteLink *link = calloc(256, sizeof(*link));
+	if (!link)
+		return NULL;
+	for (unsigned i = 0; i < 256 && i <= (unsigned) (*table)->ctSize; i++)
+		link[i].linked = QDPaletteLinkedEntry((GrafPtr) d, (unsigned) (uint16_t) (*table)->ctTable[i].value, &link[i].color, &link[i].index);
+	return link;
+}
+
 // The copy: pixels of the source rectangle, scaled to the destination rectangle by taking the nearest source pixel,
 // in the transfer mode, where the region contains the pixel (in destination coordinates) and, when there is a mask, where the
 // mask does (CopyMask) or in proportion to it (CopyDeepMask). The mask is sampled over the destination rectangle the
@@ -2019,14 +2075,20 @@ static void copy_pixels(const BitMap *srcBits, const BitMap *dstBits, const Rect
 	if (tmp) { snap = *s; snap.pixels = (Ptr) tmp; rs = &snap; }
 	Boolean matching = QDColorMatchingActive();
 	Boolean bitwise = !matching && m_ >= kSrcOr && m_ <= kNotSrcBic && m_ != kNotSrcCopy && !m && direct_boolean_modes(s, d, ss.plain || ds.plain, fg, bg);
+	Boolean values = !matching && m_ >= kSrcOr && m_ <= kNotSrcBic && m_ != kNotSrcCopy && !m && indexed_boolean_modes(s, d, ss.plain || ds.plain, fg, bg);
+	Boolean sameValues = values && same_indexes(s, d);
 	Boolean raw = !matching && !m && m_ == kSrcCopy && !ss.plain && same_indexes(s, d);
-	Boolean keep = !matching && !raw && !m && m_ == kSrcCopy && !ss.plain && !ds.plain && _QDIsClassicEnvironment() && s->pixMap.pixelSize == 8
+	struct PaletteLink *link = !raw && !sameValues && !ss.plain && !ds.plain ? palette_link(s, ds.p) : NULL;
+	// (the index of an entry is that of the screen's table)
+	Boolean ownIndexes = link && d->pixMap.pixelSize == screen_depth() && d->pixMap.pixelSize <= 8 && (m_ == kSrcCopy || m_ == kTransparent || values);
+	Boolean keep = !link && !matching && !raw && !m && m_ == kSrcCopy && !ss.plain && !ds.plain && _QDIsClassicEnvironment() && s->pixMap.pixelSize == 8
 		&& d->pixMap.pixelSize == 8 && s->pixMap.pixelType == 0 && d->pixMap.pixelType == 0 && s->pixMap.pmTable && *s->pixMap.pmTable
 		&& d->pixMap.pmTable && *d->pixMap.pmTable;
-	if (!matching && !m && m_ == kSrcCopy && !ss.plain && !ds.plain && sw == dw && sh == dh
+	if (!link && !matching && !m && m_ == kSrcCopy && !ss.plain && !ds.plain && sw == dw && sh == dh
 			&& copy_rows(rs, d, dstRect, srcRect->left - dstRect->left, srcRect->top - dstRect->top, raw, maskRgn, useClip)) {
 		free(tmp);
 		free(cols);
+		free(link);
 		return;
 	}
 	RGBColor *customSource = NULL;
@@ -2036,6 +2098,7 @@ static void copy_pixels(const BitMap *srcBits, const BitMap *dstBits, const Rect
 		if (!d->customXFer || m) {
 			free(tmp);
 			free(cols);
+			free(link);
 			gQDError = paramErr;
 			return;
 		}
@@ -2046,6 +2109,7 @@ static void copy_pixels(const BitMap *srcBits, const BitMap *dstBits, const Rect
 			free(customPixels);
 			free(tmp);
 			free(cols);
+			free(link);
 			gQDError = memFullErr;
 			return;
 		}
@@ -2123,6 +2187,26 @@ static void copy_pixels(const BitMap *srcBits, const BitMap *dstBits, const Rect
 			}
 			RGBColor c;
 			if (!sample_source(rs, srcRect, &cols[x].src, &row, &c)) continue;
+			short own = -1;
+			if (link) {
+				int shift_;
+				const uint8_t *sa = pixel_at(rs, sx, sy, &shift_);
+				const struct PaletteLink *l = &link[(*sa >> shift_) & ((1u << rs->pixMap.pixelSize) - 1)];
+				if (l->linked) {
+					c = l->color;
+					if (ownIndexes) own = l->index;
+				}
+			}
+			if (values) {
+				int from_, to_;
+				const uint8_t *sa = pixel_at(rs, sx, sy, &from_);
+				uint8_t *da = pixel_at(d, dx, dy, &to_);
+				unsigned mask = (1u << d->pixMap.pixelSize) - 1;
+				unsigned v = sameValues ? (unsigned) (*sa >> from_) & mask : own >= 0 ? (unsigned) own : ctab_nearest(d->pixMap.pmTable, c);
+				uint8_t result = (uint8_t) (boolean_value(m_, v, (unsigned) (*da >> to_)) & mask);
+				copyRawPixel(da, to_, &result, 0, d->pixMap.pixelSize);
+				continue;
+			}
 			if (ss.plain && m_ == kSrcCopy) c = luminance(c) < 0x8000 ? fg : bg;
 			else if (matching) c = QDMatchRGBColor(c);
 			if (bitwise) {
@@ -2157,6 +2241,12 @@ static void copy_pixels(const BitMap *srcBits, const BitMap *dstBits, const Rect
 				c.green = widen8((uint8_t) (((o.green >> 8) * (255 - weight) + (c.green >> 8) * weight) / 255));
 				c.blue = widen8((uint8_t) (((o.blue >> 8) * (255 - weight) + (c.blue >> 8) * weight) / 255));
 			}
+			if (own >= 0 && weight == 255) {
+				int shift_;
+				uint8_t *da = pixel_at(d, dx, dy, &shift_), value = (uint8_t) own;
+				copyRawPixel(da, shift_, &value, 0, d->pixMap.pixelSize);
+				continue;
+			}
 			surf_put(d, dx, dy, c);
 			if (m_ == kSrcCopy && !m && !ds.plain && !ss.plain && d->pixMap.pixelSize == 32 && s->pixMap.pixelSize == 32)
 				copy_high_byte(d, dx, dy, rs, sx, sy);
@@ -2166,6 +2256,7 @@ static void copy_pixels(const BitMap *srcBits, const BitMap *dstBits, const Rect
 	free(customSource);
 	free(tmp);
 	free(cols);
+	free(link);
 }
 
 static void copy_core(const BitMap *srcBits, const BitMap *dstBits, const Rect *srcRect, const Rect *dstRect,

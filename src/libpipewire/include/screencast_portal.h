@@ -105,6 +105,9 @@ int darling_screencast_session_fd(const struct darling_screencast_session* sessi
  * time. A remote is one connection, so two streams cannot share it. */
 int darling_screencast_session_take_fd(struct darling_screencast_session* session);
 
+/* Whether the session has ended: the user can stop the sharing at any time, and the bus may be gone. Does not wait. */
+int darling_screencast_session_ended(struct darling_screencast_session* session);
+
 /* Returns the streams announced by Start(). The returned array is owned by the
  * session and stays valid until it is destroyed. */
 const struct darling_screencast_stream* darling_screencast_session_streams(

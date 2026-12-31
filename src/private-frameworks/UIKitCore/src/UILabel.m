@@ -437,6 +437,18 @@ static void setFontAttribute(NSMutableAttributedString *string, UIFont *font, CG
 	return string;
 }
 
+/* The width of the widest line of a frame. QUIRK: a label is as wide as its text with the blanks at the end of a line,
+ * which CTFramesetterSuggestFrameSizeWithConstraints() leaves out.
+ * Black-box observation of a Mac Catalyst program on macOS 27.3 (tier 2). Test: tests/src/uikit_label_size_to_fit.m */
+static CGFloat widestLine(CTFrameRef frame)
+{
+	CFArrayRef lines = CTFrameGetLines(frame);
+	CGFloat widest = 0;
+	for (CFIndex i = 0; i < CFArrayGetCount(lines); i++)
+		widest = MAX(widest, CTLineGetTypographicBounds((CTLineRef)CFArrayGetValueAtIndex(lines, i), NULL, NULL, NULL));
+	return widest;
+}
+
 /* The font scale that makes a single line fit width, no smaller than
  * minimumScaleFactor; 1 when the label does not shrink its text.
  * QUIRK: a minimumScaleFactor of 0 (the default) sets no lower limit, although
@@ -451,10 +463,15 @@ static void setFontAttribute(NSMutableAttributedString *string, UIFont *font, CG
 	CTFramesetterRef framesetter = [self _createFramesetterWithScale:1 color:nil];
 	if (framesetter == NULL)
 		return 1;
-	CGSize size = CTFramesetterSuggestFrameSizeWithConstraints(framesetter, CFRangeMake(0, 0), NULL,
-	                                                           CGSizeMake(CGFLOAT_MAX, CGFLOAT_MAX), NULL);
+	CGPathRef path = CGPathCreateWithRect(CGRectMake(0, 0, CGFLOAT_MAX, 100000), NULL);
+	CTFrameRef frame = CTFramesetterCreateFrame(framesetter, CFRangeMake(0, 0), path, NULL);
+	CGPathRelease(path);
 	CFRelease(framesetter);
-	return size.width <= width ? 1 : MAX(width / ceil(size.width), MAX(MIN(_minimumScaleFactor, 1), 0));
+	if (frame == NULL)
+		return 1;
+	CGFloat needed = widestLine(frame);
+	CFRelease(frame);
+	return needed <= width ? 1 : MAX(width / ceil(needed), MAX(MIN(_minimumScaleFactor, 1), 0));
 }
 
 /* The fonts of a range of the label's text. */
@@ -494,15 +511,17 @@ static void setFontAttribute(NSMutableAttributedString *string, UIFont *font, CG
 }
 
 /* The height of the first lines (all of them for 0) when any is in the system
- * font, else a negative number: CoreText's own measure then stands. */
+ * font, else a negative number: CoreText's own measure then stands. widest gets
+ * the width of the widest of all lines. */
 - (CGFloat)_systemTextHeight:(CTFramesetterRef)framesetter width:(CGFloat)width scale:(CGFloat)scale
-                       lines:(NSInteger)maximum available:(CGFloat)available
+                       lines:(NSInteger)maximum available:(CGFloat)available widest:(CGFloat *)widest
 {
 	CGPathRef path = CGPathCreateWithRect(CGRectMake(0, 0, width, 100000), NULL);
 	CTFrameRef frame = CTFramesetterCreateFrame(framesetter, CFRangeMake(0, 0), path, NULL);
 	CGPathRelease(path);
 	if (frame == NULL)
 		return -1;
+	*widest = widestLine(frame);
 	CFArrayRef lines = CTFrameGetLines(frame);
 	CFIndex count = CFArrayGetCount(lines);
 	if (maximum > 0)
@@ -557,7 +576,7 @@ static void setFontAttribute(NSMutableAttributedString *string, UIFont *font, CG
 	CGSize size = CTFramesetterSuggestFrameSizeWithConstraints(framesetter, CFRangeMake(0, 0), NULL,
 	                                                           CGSizeMake(maxWidth, CGFLOAT_MAX), NULL);
 	CGFloat systemHeight = [self _systemTextHeight:framesetter width:maxWidth scale:scale lines:numberOfLines
-	                                        available:bounds.size.height];
+	                                        available:bounds.size.height widest:&size.width];
 	CFRelease(framesetter);
 	size.width = MIN(ceil(size.width), bounds.size.width);
 	size.height = systemHeight >= 0 ? MIN(ceil(systemHeight), bounds.size.height)
