@@ -159,6 +159,8 @@ static inline size_t QDScreenRowBytes(size_t width, int pixelSize) {
 // A port record that a program made in its own storage (OpenPort, OpenCPort: QDCallerPorts.c) stands for a port of this framework: the
 // address the program holds resolves to that port, with what the program wrote into its record taken over. Any other pointer is itself.
 QD_HIDDEN struct QDPort *QDPortResolve(const void *p);
+// Takes over a row length that the program stored in the pixel map of an offscreen world
+QD_HIDDEN void QDPortTakeRowBytes(struct QDPort *port);
 #define PORT_FROM(p) QDPortResolve(p)
 
 extern GrafPtr gCurrentPort;

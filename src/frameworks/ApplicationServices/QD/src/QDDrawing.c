@@ -154,8 +154,10 @@ static Boolean is_copy_of(const PixMap *pm, const void *bits);
 struct QDPort *QDPortFromPixMap(const void *bits)
 {
 	for (struct QDPort *p = gPorts; p; p = p->next)
-		if ((const void *) &p->pixMap == bits || (p->grafPortLayout && (const char *) p + 2 == (const char *) bits))
+		if ((const void *) &p->pixMap == bits || (p->grafPortLayout && (const char *) p + 2 == (const char *) bits)) {
+			QDPortTakeRowBytes(p);
 			return p;
+		}
 	struct QDPort *record = QDPortFromBitsInRecord(bits);
 	if (record)
 		return record;

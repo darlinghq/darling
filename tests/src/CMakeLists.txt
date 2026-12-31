@@ -307,6 +307,9 @@ if (TARGET qd_palette_recompose_i386)
 	target_link_options(qd_palette_recompose_i386 PRIVATE -Wl,-sdk_version,10.5)
 endif()
 
+# QuickDraw: a row length the program stores in the pixel map of an offscreen world
+darling_guest_test(qd_gworld_row_bytes ARCHS i386 LIBRARIES Carbon)
+
 # QuickDraw: a pixel map stored in the portPixMap field of a port
 darling_guest_test(qd_port_pixmap_field DISPLAY ARCHS i386 LIBRARIES Carbon)
 # the same from a 68k program, with 32-bit and with 24-bit addresses; it makes a window, so it needs a display
