@@ -19,6 +19,7 @@
 #import <AVFoundation/AVCaptureDeviceFormat.h>
 #import <AVFoundation/AVCaptureDeviceInput.h>
 #import <AVFoundation/AVCaptureInputPort.h>
+#import <AVFoundation/AVFrameRateRange.h>
 #import <AVFoundation/AVCaptureOutput.h>
 #import <AVFoundation/AVCaptureConnection.h>
 #import <AVFoundation/AVCaptureVideoDataOutput.h>
@@ -77,11 +78,26 @@ NSArray<NSNumber *> *DarlingCameraOutputPixelFormats(void);
 - (AVCaptureDeviceFormat *)darling_formatForVideoSettings:(NSDictionary *)settings;
 @end
 
+@interface AVCaptureDevice (DarlingFormat)
+/* Whether the client set activeFormat; its choice goes before a session's preset, until a preset is set again. */
+- (BOOL)darling_hasChosenFormat;
+- (void)darling_forgetChosenFormat;
+/* activeFormat as set by a session. */
+- (void)darling_activateFormat:(AVCaptureDeviceFormat *)format;
+@end
+
 @interface AVCaptureDeviceFormat (DarlingCamera)
 + (AVCaptureDeviceFormat *)darling_formatWithWidth:(uint32_t)width height:(uint32_t)height framerate:(uint32_t)framerate;
 - (uint32_t)darling_width;
 - (uint32_t)darling_height;
 - (uint32_t)darling_framerate;
+/* Nil for a format without a picture size, i.e. one that isn't a camera's. */
+- (CMFormatDescriptionRef)darling_videoFormatDescription;
+- (NSArray<AVFrameRateRange *> *)darling_frameRateRanges;
+@end
+
+@interface AVFrameRateRange (DarlingCamera)
++ (AVFrameRateRange *)darling_rangeWithMinFrameRate:(int32_t)minimum maxFrameRate:(int32_t)maximum;
 @end
 
 @interface AVCaptureOutput (DarlingCamera)
@@ -112,7 +128,11 @@ NSArray<NSNumber *> *DarlingCameraOutputPixelFormats(void);
 	atomic_bool m_threadValid;
 	atomic_int m_inFlight;
 	int64_t m_lastPtsNs;
+	int64_t m_nextPtsNs;
+	AVCaptureDevice *m_device;
 }
+/* The device whose activeVideoMinFrameDuration limits the frame rate, also while the engine runs. */
+@property (nonatomic, retain) AVCaptureDevice *device;
 #endif
 - (instancetype)initWithOutput:(AVCaptureVideoDataOutput *)output
 	connection:(AVCaptureConnection *)connection

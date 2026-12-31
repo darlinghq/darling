@@ -169,6 +169,10 @@ static NSValue *engineKey(AVCaptureConnection *connection)
 		AVCaptureSessionPreset copy = [sessionPreset copy];
 		[state->sessionPreset release];
 		state->sessionPreset = copy;
+		// From here on the preset decides about the format, unless the client picks one again.
+		for (AVCaptureInput *input in state->inputs)
+			if ([input isKindOfClass: [AVCaptureDeviceInput class]])
+				[[(AVCaptureDeviceInput *)input device] darling_forgetChosenFormat];
 	}
 }
 
@@ -205,7 +209,8 @@ static NSValue *engineKey(AVCaptureConnection *connection)
 
 - (AVCaptureDeviceFormat *)darling_cameraFormatForDevice:(AVCaptureDevice *)device
 {
-	AVCaptureDeviceFormat *format = [device darling_formatForPreset: STATE(self)->sessionPreset];
+	AVCaptureDeviceFormat *format = [device darling_hasChosenFormat]
+		? [device activeFormat] : [device darling_formatForPreset: STATE(self)->sessionPreset];
 	for (AVCaptureOutput *output in STATE(self)->outputs)
 	{
 		if ([output isKindOfClass: [AVCaptureVideoDataOutput class]])
@@ -260,12 +265,15 @@ static NSValue *engineKey(AVCaptureConnection *connection)
 		AVCaptureDeviceFormat *format = [self darling_cameraFormatForDevice: device];
 		if (format)
 		{
-			[device setActiveFormat: format];
+			[device darling_activateFormat: format];
 			DarlingCameraCaptureEngine *cameraEngine = [[DarlingCameraCaptureEngine alloc]
 				initWithOutput: output connection: connection
 				delegate: [output sampleBufferDelegate] queue: [output sampleBufferDelegateQueue]
 				format: format videoSettings: [output videoSettings]
 				alwaysDiscardsLateVideoFrames: [output isAlwaysDiscardsLateVideoFrames]];
+#if defined(HAVE_PIPEWIRE) && HAVE_PIPEWIRE
+			[cameraEngine setDevice: device];
+#endif
 			[cameraEngine start];
 			engine = cameraEngine;
 		}
