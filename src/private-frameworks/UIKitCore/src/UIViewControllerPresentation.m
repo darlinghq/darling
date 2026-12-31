@@ -54,8 +54,8 @@ static _UIViewControllerPresentation *state(UIViewController *controller)
 	_UIViewControllerPresentation *info = objc_getAssociatedObject(controller, presentationKey);
 	if (info == nil) {
 		info = [[_UIViewControllerPresentation alloc] init];
-		/* Documented for navigation controllers, "such as" which others do too: of the system's containers it is these
-		 * two (black-box observation on macOS 27.3, Mac Catalyst). Test: tests/src/uikit_presentation_context.m */
+		/* The documentation names the navigation controller as one that starts with YES. The tab bar controller is the only
+		 * other one (black-box observation on macOS 27.3, Mac Catalyst). Test: tests/src/uikit_presentation_context.m */
 		info->_definesContext = [controller isKindOfClass:[UINavigationController class]]
 		                        || [controller isKindOfClass:[UITabBarController class]];
 		objc_setAssociatedObject(controller, presentationKey, info, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
