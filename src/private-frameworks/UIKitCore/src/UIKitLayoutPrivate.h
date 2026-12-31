@@ -30,6 +30,7 @@ NS_ASSUME_NONNULL_BEGIN
 /* Frame, bounds, position, margins or visibility changed. */
 FOUNDATION_EXPORT void _UIViewLayoutInputsDidChange(UIView *view) UIKIT_HIDDEN;
 FOUNDATION_EXPORT void _UIViewLayoutInsetsDidChange(UIView *view) UIKIT_HIDDEN;
+FOUNDATION_EXPORT CGRect _UIKitBoundsBelowToolbar(UIView *container) UIKIT_HIDDEN;
 FOUNDATION_EXPORT void _UIKitChangeSafeArea(UIView *view, void (^change)(void)) UIKIT_HIDDEN;
 FOUNDATION_EXPORT void _UIViewLayoutSubviewAdded(UIView *superview, UIView *view) UIKIT_HIDDEN;
 /* The view is about to leave superview: deactivate the constraints that tie its subtree

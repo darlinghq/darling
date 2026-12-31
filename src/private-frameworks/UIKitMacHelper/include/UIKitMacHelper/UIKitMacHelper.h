@@ -190,6 +190,8 @@ typedef NS_OPTIONS(NSUInteger, UIMHScrollPhase) {
 /* The height of what the window shows over the top of its content: the toolbar,
  * and the title bar where it is part of the content. */
 @property (nonatomic, readonly) CGFloat topInset;
+/* Whether the client shows content scrolled under the toolbar, which has a background then. */
+@property (nonatomic) BOOL contentIsScrolledUnderToolbar;
 @property (nonatomic) CGSize minimumContentSize;
 @property (nonatomic) CGSize maximumContentSize;
 @property (nonatomic, readonly, getter=isKeyWindow) BOOL keyWindow;

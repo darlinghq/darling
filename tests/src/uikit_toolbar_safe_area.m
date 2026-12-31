@@ -1,8 +1,8 @@
 /* Copyright (C) 2026 Lubos Dolezel
  *
  * The content of a Mac Catalyst window lies under the window's toolbar, whose height is the top of the safe area. The
- * numbers for the views of controllers were measured on macOS 26.7.3 (Mac Catalyst, SDK of iOS 18).
- * With the argument "show" the program leaves its window on the screen. */
+ * numbers for the views of controllers were measured on macOS 26.7.3 (Mac Catalyst, SDK of iOS 18); where a sheet is and
+ * when the toolbar has a background are Darling's own choice. */
 #import <UIKit/UIKit.h>
 #import <AppKit/NSToolbar.h>
 #import <AppKit/NSToolbarItem.h>
@@ -10,14 +10,11 @@
 #import <objc/runtime.h>
 #include <math.h>
 #include <stdio.h>
-#include <string.h>
 
-static int failures, windowDrags, itemActions, contentActions, taps, moves, cancels, scrolls;
+static int failures, windowDrags, itemActions, contentActions, taps, moves, cancels;
 #define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); failures++; } } while (0)
 #define EQUAL(a, b) do { double x_ = (a), y_ = (b); \
 	if (fabs(x_ - y_) > 0.01) { printf("FAIL line %d: %s is %g, not %g\n", __LINE__, #a, x_, y_); failures++; } } while (0)
-
-static BOOL showing;
 
 @interface TellingView : UIView
 @property (nonatomic) int changes;
@@ -75,6 +72,12 @@ static id nativeWindow(void)
 		if ([[window valueForKey:@"visible"] boolValue])
 			return window;
 	return nil;
+}
+
+/* Asks Darling's AppKit. */
+static BOOL toolbarHasBackground(void)
+{
+	return ((BOOL (*)(id, SEL))objc_msgSend)(nativeWindow(), sel_registerName("_hasScrolledContentUnderTitlebar"));
 }
 
 /* Sends a mouse event of AppKit's to a place in the content, counted from its top left. */
@@ -173,8 +176,6 @@ static void noteDrag(id self, SEL _cmd, id event) { windowDrags++; }
 	EQUAL([self barTop], 0);
 	EQUAL(_page.view.safeAreaInsets.top, barHeight);
 	EQUAL(_page.changes, 1);
-	if (showing)
-		return;
 
 	/* The bar's button is under the empty part of the toolbar. */
 	Method performDrag = class_getInstanceMethod(NSClassFromString(@"NSWindow"), sel_registerName("performWindowDragWithEvent:"));
@@ -274,9 +275,62 @@ static void noteDrag(id self, SEL _cmd, id event) { windowDrags++; }
 	[self settle];
 	EQUAL(table.adjustedContentInset.top, 52);
 	EQUAL(table.contentOffset.y, -52);
+	CHECK(!toolbarHasBackground());
+	table.contentOffset = CGPointMake(0, 100);
+	CHECK(toolbarHasBackground());
+	table.hidden = YES;
+	table.contentOffset = CGPointMake(0, 110);
+	CHECK(!toolbarHasBackground());
+	table.hidden = NO;
+	table.contentOffset = CGPointMake(0, 100);
+	CHECK(toolbarHasBackground());
+	table.contentOffset = CGPointMake(0, -52);
+	CHECK(!toolbarHasBackground());
 	_toolbar.visible = NO;
 	[self settle];
 	EQUAL(table.contentOffset.y, 0);
+	_toolbar.visible = YES;
+	[self settle];
+	table.contentOffset = CGPointMake(0, 100);
+	CHECK(toolbarHasBackground());
+	[table removeFromSuperview];
+	CHECK(!toolbarHasBackground());
+
+	/* A sheet stays below the toolbar, and a full-screen presentation has its safe area. */
+	UIViewController *shown = [UIViewController new];
+	shown.modalPresentationStyle = UIModalPresentationPageSheet;
+	[_navigation presentViewController:shown animated:NO completion:nil];
+	[self settle];
+	CHECK([_window convertRect:shown.view.bounds fromView:shown.view].origin.y >= 52);
+	EQUAL(shown.view.safeAreaInsets.top, 0);
+	[_navigation dismissViewControllerAnimated:NO completion:nil];
+	[self settle];
+	shown = [UIViewController new];
+	shown.modalPresentationStyle = UIModalPresentationFullScreen;
+	[_navigation presentViewController:shown animated:NO completion:nil];
+	[self settle];
+	EQUAL([_window convertRect:shown.view.bounds fromView:shown.view].origin.y, 0);
+	EQUAL(shown.view.safeAreaInsets.top, 52);
+	[_navigation dismissViewControllerAnimated:NO completion:nil];
+	[self settle];
+
+	/* The columns of a split view are as high as the window. */
+	UISplitViewController *split = [[UISplitViewController alloc] initWithStyle:UISplitViewControllerStyleDoubleColumn];
+	UIViewController *side = [UIViewController new];
+	UINavigationController *detail = [[UINavigationController alloc] initWithRootViewController:[UIViewController new]];
+	[split setViewController:side forColumn:UISplitViewControllerColumnPrimary];
+	[split setViewController:detail forColumn:UISplitViewControllerColumnSecondary];
+	split.preferredDisplayMode = UISplitViewControllerDisplayModeOneBesideSecondary;
+	_window.rootViewController = split;
+	[self settle];
+	UIView *bar = detail.navigationBar;
+	EQUAL([_window convertRect:side.view.bounds fromView:side.view].origin.y, 0);
+	EQUAL(side.view.safeAreaInsets.top, 52);
+	EQUAL([_window convertRect:bar.bounds fromView:bar].origin.y, 52);
+	/* A column can take back what the split view gives it, unlike a child of another controller. */
+	detail.additionalSafeAreaInsets = UIEdgeInsetsMake(-52, 0, 0, 0);
+	[self settle];
+	EQUAL([_window convertRect:bar.bounds fromView:bar].origin.y, 0);
 
 	printf(failures ? "%d FAILED\n" : "ALL PASSED\n", failures);
 	fflush(stdout);
@@ -288,7 +342,6 @@ static void noteDrag(id self, SEL _cmd, id event) { windowDrags++; }
 int main(int argc, char **argv)
 {
 	setvbuf(stdout, NULL, _IOLBF, 0);
-	showing = argc > 1 && strcmp(argv[1], "show") == 0;
 	@autoreleasepool {
 		return UIApplicationMain(argc, argv, nil, @"Delegate");
 	}

@@ -42,6 +42,26 @@ static const CGFloat pointsPerScrollLine = 10;
 @property (nonatomic, weak) UIMHHostWindow *owner;
 @end
 
+/* What AppKit asks to give the toolbar over scrolled content a background and a separator. */
+@protocol NSScrollViewSeparatorTrackingAdapter
+- (NSRect)scrollViewFrame;
+- (BOOL)hasScrolledContentsUnderTitlebar;
+@end
+
+@interface NSWindow (DarlingSeparatorTracking)
+- (BOOL)registerScrollViewSeparatorTrackingAdapter:(id<NSScrollViewSeparatorTrackingAdapter>)adapter;
+- (void)unregisterScrollViewSeparatorTrackingAdapter:(id<NSScrollViewSeparatorTrackingAdapter>)adapter;
+@end
+
+@interface UIMHScrolledContent : NSObject <NSScrollViewSeparatorTrackingAdapter>
+@property (nonatomic, weak) NSView *view;
+@end
+
+@implementation UIMHScrolledContent
+- (NSRect)scrollViewFrame { return [_view convertRect:[_view bounds] toView:nil]; }
+- (BOOL)hasScrolledContentsUnderTitlebar { return YES; }
+@end
+
 @interface UIMHHostWindow () <NSWindowDelegate>
 - (void)hostViewDidResize:(NSSize)size;
 - (void)setPress:(NSEvent *)event;
@@ -348,6 +368,7 @@ static UIMHKeyEvent *keyEventFrom(NSEvent *event, BOOL down)
 	UIMHHostView *_view;
 	CALayer *_rootLayer;
 	CGFloat _topInset;
+	UIMHScrolledContent *_scrolledContent;
 	NSEvent *_press;
 }
 
@@ -416,6 +437,25 @@ static UIMHKeyEvent *keyEventFrom(NSEvent *event, BOOL down)
 - (CGFloat)topInset
 {
 	return _topInset;
+}
+
+- (BOOL)contentIsScrolledUnderToolbar
+{
+	return _scrolledContent != nil;
+}
+
+- (void)setContentIsScrolledUnderToolbar:(BOOL)scrolled
+{
+	if (scrolled == (_scrolledContent != nil))
+		return;
+	if (scrolled) {
+		_scrolledContent = [[UIMHScrolledContent alloc] init];
+		[_scrolledContent setView:_view];
+		[_window registerScrollViewSeparatorTrackingAdapter:_scrolledContent];
+	} else {
+		[_window unregisterScrollViewSeparatorTrackingAdapter:_scrolledContent];
+		_scrolledContent = nil;
+	}
 }
 
 - (void)setPress:(NSEvent *)event

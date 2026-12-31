@@ -22,6 +22,7 @@
  * Mac Catalyst sheet is a panel centred in the window; the sizes used for the
  * sheet styles are Darling's choice, UIKit documents none.
  */
+#import "UIKitLayoutPrivate.h"
 #import "UITransitionPrivate.h"
 #import "UIKitPrivate.h"
 
@@ -49,6 +50,17 @@ static const NSTimeInterval presentationDuration = 0.3;
 	[owner containerViewDidLayoutSubviews];
 }
 @end
+
+/* Where sheets, popovers and alerts go: the toolbar's items would lie over what is higher.  GUESS: on macOS sheets and
+ * popovers are windows of their own; where they are placed has not been measured. */
+CGRect _UIKitBoundsBelowToolbar(UIView *container)
+{
+	CGRect bounds = [container bounds];
+	CGFloat top = MIN(MAX([container safeAreaInsets].top, 0), bounds.size.height);
+	bounds.origin.y += top;
+	bounds.size.height -= top;
+	return bounds;
+}
 
 @implementation UIPresentationController {
 	__weak UIViewController *_presentedViewController;
@@ -122,6 +134,7 @@ static const NSTimeInterval presentationDuration = 0.3;
 	if (![self _isSheet])
 		return bounds;
 
+	bounds = _UIKitBoundsBelowToolbar(_containerView);
 	CGSize size;
 	if (style == UIModalPresentationPageSheet) {
 		size = CGSizeMake(704, bounds.size.height - 40);
@@ -466,7 +479,7 @@ static const NSTimeInterval presentationDuration = 0.3;
  * first permitted side with room. */
 - (CGRect)frameOfPresentedViewInContainerView
 {
-	CGRect bounds = [[self containerView] bounds];
+	CGRect bounds = _UIKitBoundsBelowToolbar([self containerView]);
 	CGSize size = [[self presentedViewController] preferredContentSize];
 	if (size.width <= 0 || size.height <= 0)
 		size = CGSizeMake(320, 480);

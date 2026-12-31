@@ -32,6 +32,7 @@ static const CGSize defaultSceneSize = { 1024, 768 };
 	__weak UIWindow *_keyWindow;
 	UITouch *_activeTouch;
 	BOOL _touchMayDragWindow;
+	NSHashTable<UIScrollView *> *_scrolledUnderToolbar;
 	BOOL _secondaryTouch;
 }
 
@@ -169,6 +170,17 @@ static const CGSize defaultSceneSize = { 1024, 768 };
 	for (UIWindow *each in [_windows copy])
 		if (![each isHidden])
 			[each _hostDidResize:size];
+}
+
+- (void)_scrollView:(UIScrollView *)scrollView isScrolledUnderToolbar:(BOOL)scrolled
+{
+	if (scrolled && _scrolledUnderToolbar == nil)
+		_scrolledUnderToolbar = [NSHashTable weakObjectsHashTable];
+	if (scrolled)
+		[_scrolledUnderToolbar addObject:scrollView];
+	else
+		[_scrolledUnderToolbar removeObject:scrollView];
+	[_host setContentIsScrolledUnderToolbar:[[_scrolledUnderToolbar allObjects] count] > 0];
 }
 
 - (void)hostWindow:(UIMHHostWindow *)window didChangeTopInset:(CGFloat)inset

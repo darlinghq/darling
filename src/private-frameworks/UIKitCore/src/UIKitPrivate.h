@@ -66,6 +66,8 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)_makeKeyWindow:(UIWindow *)window;
 @property (nonatomic, readonly, nullable) UIMHHostWindow *_hostWindow;
 - (void)_hostWasCreated;
+/* A scroll view began or ceased to show scrolled content under the toolbar. */
+- (void)_scrollView:(UIScrollView *)scrollView isScrolledUnderToolbar:(BOOL)scrolled;
 @end
 
 @interface UIOpenURLContext (UIKitCorePrivate)
