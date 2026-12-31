@@ -110,7 +110,8 @@ static void effects(void)
 
 	view.effect = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterial];
 	CALayer *material = backdrop(view);
-	expect(material != nil && material.darlingFillsSuperlayerBounds && material.backgroundFilters.count == 1,
+	expect(material != nil && material.darlingFillsSuperlayerBounds && material.backgroundFilters.count == 2 &&
+	       [[material.backgroundFilters.lastObject valueForKey:@"inputAmount"] doubleValue] > 1,
 	       "effect uses a QuartzCore backdrop");
 	expect(view.layer == backing && view.subviews.count == 1 && view.subviews.firstObject == content &&
 	       CGColorEqualToColor(view.backgroundColor.CGColor, backing.backgroundColor),
@@ -128,7 +129,8 @@ static void effects(void)
 	for (NSInteger style = UIBlurEffectStyleSystemThinMaterial; style <= UIBlurEffectStyleSystemThickMaterial; style++) {
 		view.effect = [UIBlurEffect effectWithStyle:style];
 		CGFloat alpha = CGColorGetAlpha(material.backgroundColor);
-		expect(alpha > ultraThin, "system materials get more opaque");
+		/* The two thinnest look the same on macOS 27.3. */
+		expect(alpha >= ultraThin, "system materials get more opaque");
 		ultraThin = alpha;
 	}
 
