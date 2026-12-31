@@ -59,6 +59,11 @@ FOUNDATION_EXPORT void _UIViewSetUsesConstraints(void) UIKIT_HIDDEN;
 - (void)_prepareForSecondIntrinsicContentSizeCalculationWithLayoutEngineBounds:(CGRect)bounds;
 @end
 
+@interface UILabel (UIKitCoreLayoutPrivate)
+/* The font of the line that gives the first or last baseline, nil if there is none. */
+- (nullable UIFont *)_fontOfBaseline:(BOOL)last;
+@end
+
 @interface UILayoutGuide (UIKitCorePrivate)
 - (void)_layoutSetFrame:(CGRect)frame;
 @end

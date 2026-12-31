@@ -863,22 +863,83 @@ static char containerSafeAreaKey;
 - (float)_layoutCompressionPriorityForAxis:(NSInteger)axis { return [self contentCompressionResistancePriorityForAxis:axis]; }
 - (BOOL)_layoutIgnoresBoundsOrigin { return NO; }
 
-/* Views with a font (labels, text views) centre their text vertically; the baselines of
- * other views are their edges. */
+/* For the system spacing between baselines. */
+- (BOOL)_layoutLineHeight:(CGFloat *)height depth:(CGFloat *)depth lastLine:(BOOL)last
+{
+	UIView *text = last ? [self viewForLastBaselineLayout] : [self viewForFirstBaselineLayout];
+	if (text != nil && text != self)
+		return [text _layoutLineHeight:height depth:depth lastLine:last];
+	if (![self isKindOfClass:[UILabel class]] && ![self isKindOfClass:[UITextField class]] && ![self isKindOfClass:[UITextView class]])
+		return NO;
+	UIFont *font = [(UILabel *)self font];
+	if (font == nil)
+		return NO;
+	*height = [font lineHeight];
+	*depth = -[font descender];
+	return YES;
+}
+
+/* QUIRK: a baseline lies on a whole point, for the first line from the top and for
+ * the last from the bottom of a line's rounded height.  Text fields have one in the
+ * middle, text views that scroll and views that only have a font none.  A view that
+ * names another one for its baseline has that one's.  Only the last is documented.
+ * Evidence: black-box observation on macOS 26.7.3 (Mac Catalyst, tier 2).
+ * Test: tests/src/uikit_baselines.m */
+static CGFloat depthOfLine(UIFont *font)
+{
+	static char key;
+	NSNumber *depth = objc_getAssociatedObject(font, &key);
+	if (depth == nil) {
+		UILabel *line = [[UILabel alloc] init];
+		[line setFont:font];
+		[line setText:@"x"];
+		depth = @([line intrinsicContentSize].height - round([font ascender]));
+		objc_setAssociatedObject(font, &key, depth, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+	}
+	return [depth doubleValue];
+}
+
 - (CGFloat)_layoutFirstBaselineOffsetFromTop
 {
-	if (![self respondsToSelector:@selector(font)])
+	UIView *view = [self viewForFirstBaselineLayout];
+	if (view != nil && view != self) {
+		CGFloat offset = [view _layoutFirstBaselineOffsetFromTop];
+		if ([self isKindOfClass:[UIStackView class]])
+			return offset + ([(UIStackView *)self isLayoutMarginsRelativeArrangement] ? [self layoutMargins].top : 0);
+		return [view isDescendantOfView:self] ? [view convertPoint:CGPointMake(0, offset) toView:self].y : offset;
+	}
+	if ([self isKindOfClass:[UILabel class]])
+		return round([[(UILabel *)self _fontOfBaseline:NO] ascender]);
+	if ([self isKindOfClass:[UITextView class]] && ![(UITextView *)self isScrollEnabled])
+		return [(UITextView *)self textContainerInset].top + round([[(UITextView *)self font] ascender]);
+	if (![self isKindOfClass:[UITextField class]] && ![self isKindOfClass:[UIButton class]])
 		return 0;
 	UIFont *font = (UIFont *)[(id)self font];
-	return MAX(0, ([self bounds].size.height - [font lineHeight]) / 2) + [font ascender];
+	return round(MAX(0, ([self bounds].size.height - [font lineHeight]) / 2) + [font ascender]);
 }
 
 - (CGFloat)_layoutLastBaselineOffsetFromBottom
 {
-	if (![self respondsToSelector:@selector(font)])
+	UIView *view = [self viewForLastBaselineLayout];
+	if (view != nil && view != self) {
+		CGFloat offset = [view _layoutLastBaselineOffsetFromBottom];
+		if ([self isKindOfClass:[UIStackView class]])
+			return offset + ([(UIStackView *)self isLayoutMarginsRelativeArrangement] ? [self layoutMargins].bottom : 0);
+		if (![view isDescendantOfView:self])
+			return offset;
+		CGRect bounds = [view bounds];
+		return CGRectGetMaxY([self bounds]) - [view convertPoint:CGPointMake(0, CGRectGetMaxY(bounds) - offset) toView:self].y;
+	}
+	if ([self isKindOfClass:[UILabel class]]) {
+		UIFont *font = [(UILabel *)self _fontOfBaseline:YES];
+		return font != nil ? depthOfLine(font) : 0;
+	}
+	if ([self isKindOfClass:[UITextView class]] && ![(UITextView *)self isScrollEnabled])
+		return [(UITextView *)self textContainerInset].bottom + depthOfLine([(UITextView *)self font]);
+	if (![self isKindOfClass:[UITextField class]] && ![self isKindOfClass:[UIButton class]])
 		return 0;
-	UIFont *font = (UIFont *)[(id)self font];
-	return MAX(0, ([self bounds].size.height - [font lineHeight]) / 2) - [font descender];
+	CGFloat height = [self bounds].size.height;
+	return height > 0 ? height - [self _layoutFirstBaselineOffsetFromTop] : depthOfLine((UIFont *)[(id)self font]);
 }
 
 - (CGSize)_intrinsicContentSizeForLayout { return [self intrinsicContentSize]; }
