@@ -30,4 +30,5 @@ add_darling_object_library(iigs_guest ARCHS i386 SOURCES ${iigs_sources} ${iigs_
 target_include_directories(iigs_guest PRIVATE ${CMAKE_CURRENT_LIST_DIR} ${CMAKE_CURRENT_BINARY_DIR}/iigs ${iigs_m68k} ${iigs_moira}
 	${iigs_moira}/.. ${CMAKE_CURRENT_LIST_DIR}/../../CoreServices/src/CarbonCore)
 set_target_properties(iigs_guest PROPERTIES C_STANDARD 11 CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
-set_source_files_properties(${iigs_sane_sources} PROPERTIES COMPILE_OPTIONS -w)
+# It uses 128-bit integers, which clang has for i386 on request only. It expands them in place, without calls of a library.
+set_source_files_properties(${iigs_sane_sources} PROPERTIES COMPILE_OPTIONS "-w;-fforce-enable-int128")
