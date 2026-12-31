@@ -368,6 +368,50 @@ static void checkTrailingSpaces(NSDictionary *attributes, CGFloat cell) {
     }
 }
 
+// The last line of a container fits without its line spacing, not without its paragraph spacing. A first line that only
+// lacks room for spacing ends with the container. A long glyph or a clipped line has no used rect past the container.
+static void checkSpacingAndOverflow(NSDictionary *attributes) {
+    CGFloat h = 0;
+    for (int after = 0; after < 2; after++) {
+        NSMutableParagraphStyle *style = [[[NSMutableParagraphStyle alloc] init] autorelease];
+        if (after)
+            [style setParagraphSpacing: 9];
+        else
+            [style setLineSpacing: 5];
+        CGFloat spacing = after ? 9 : 5;
+        NSMutableDictionary *spaced = [[attributes mutableCopy] autorelease];
+        [spaced setObject: style forKey: NSParagraphStyleAttributeName];
+        NSTextContainer *tall = containerWithSize(200, 1e7);
+        GeometryManager *manager = layout(@"HH\nHH\nHH", spaced, tall);
+        [manager ensureLayoutForTextContainer: tall];
+        h = NSHeight([manager lineFragmentRectForGlyphAtIndex: 0 effectiveRange: NULL]) - spacing;
+
+        for (int room = 0; room < 2; room++) {
+            NSTextContainer *container = containerWithSize(200, h + spacing + h + 2 - 3 * room);
+            manager = layout(@"HH\nHH\nHH", spaced, container);
+            [manager ensureLayoutForTextContainer: container];
+            BOOL second = !after && !room;
+            CHECK(NSMaxRange([manager glyphRangeForTextContainer: container]) == (second ? 6 : 3));
+            if (second) {
+                NSRect rect = [manager lineFragmentRectForGlyphAtIndex: 3 effectiveRange: NULL];
+                CHECK(fabs(NSHeight(rect) - h) < 0.1);
+            }
+        }
+
+        NSTextContainer *low = containerWithSize(200, h + 2);
+        manager = layout(@"HH\nHH", spaced, low);
+        [manager ensureLayoutForTextContainer: low];
+        CHECK(fabs(NSHeight([manager lineFragmentRectForGlyphAtIndex: 0 effectiveRange: NULL]) - (h + 2)) < 0.1);
+        CHECK(fabs(NSHeight([manager lineFragmentUsedRectForGlyphAtIndex: 0 effectiveRange: NULL]) -
+                   (h + 2 - (after ? 9 : 0))) < 0.1);
+    }
+
+    NSTextContainer *narrow = containerWithSize(3, 1e7);
+    GeometryManager *manager = layout(@"xxx", attributes, narrow);
+    [manager ensureLayoutForTextContainer: narrow];
+    CHECK(fabs(NSWidth([manager usedRectForTextContainer: narrow]) - 3) < 0.1);
+}
+
 static void checkEditing(NSDictionary *attributes, CGFloat width) {
     NSMutableString *text = [NSMutableString string];
     while ([text length] < 24000)
@@ -453,6 +497,7 @@ int main(void) {
         checkHeightAndFlow(attributes, width);
         checkTruncation(text, attributes, width);
         checkCutPoints(attributes, [@"M" sizeWithAttributes: attributes].width);
+        checkSpacingAndOverflow(attributes);
         checkTrailingSpaces(attributes, [@"M" sizeWithAttributes: attributes].width);
         checkEditing(attributes, width);
         checkUnbounded(text, attributes, width);

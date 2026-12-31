@@ -972,11 +972,36 @@ static NSRect rectWithUnclippedHeight(NSRect rect, CGFloat height, CGFloat conta
         CGFloat usedY = finalY + psb;
         _lineBaseline = usedY + _lineHeight - _maxDescender;
         totalH = baseH + ls + psb + psa;
-        if (NSIsEmptyRect(finalRect) || !UIFLineFits(_firstLineInContainer, finalY + totalH, _containerSize.height)) {
+        if (NSIsEmptyRect(finalRect)) {
             _scanRect = NSZeroRect;
             return;
         }
-        CGFloat usedH = baseH + ls;
+        // QUIRK: the last line of a container fits without its line spacing, which it then does not have. A first line
+        // that only lacks room for its spacing ends with the container. A string that is drawn also leaves out the
+        // paragraph spacing after its last line.
+        // Evidence: black-box observation on macOS 26.7.3 (tier 2).
+        // Tests: uifoundation_text_container_line_limits, appkit_draw_trailing_spacing.
+        CGFloat usedCut = 0;
+        CGFloat height = _containerSize.height;
+        CGFloat after = [UIF_EXTRA_NSTypesetter(self)->_layoutManager _paragraphSpacingAfterLastLineFits] ? 0 : psa;
+        if (height > 0 && finalY + totalH > height) {
+            CGFloat needed = totalH - ls - (psa - after);
+            if (_firstLineInContainer) {
+                if (after == psa && finalY + totalH - ls - psa <= height) {
+                    totalH = height - finalY;
+                    usedCut = totalH - psb - psa - (baseH + ls);
+                }
+            } else if (UIFLineFits(NO, finalY + needed, height)) {
+                totalH = needed;
+                usedCut = -ls;
+                if (after == 0)
+                    psa = 0;
+            } else {
+                _scanRect = NSZeroRect;
+                return;
+            }
+        }
+        CGFloat usedH = baseH + ls + usedCut;
         CGFloat dx = finalRect.origin.x - _lineInitialRect.origin.x;
 
         // First, we need to reorder the fragments according to the bidi algo. A line that is left to right from end

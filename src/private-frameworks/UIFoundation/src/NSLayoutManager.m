@@ -4391,6 +4391,12 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
     return NO;
 }
 
+// Whether the last line of a container needs room for the spacing of its paragraph. The layout manager that strings are
+// drawn with overrides this.
+- (BOOL) _paragraphSpacingAfterLastLineFits {
+    return NO;
+}
+
 // The attributes whose font gives the line of a character its height and baseline, nil for those of the text itself.
 // AppKit's string drawing answers with the ones it was given, before fonts were substituted.
 - (NSDictionary *) _lineMetricsAttributesAtIndex: (NSUInteger) index {
