@@ -109,6 +109,20 @@ static char portInputKey, portSessionKey, portEnabledKey;
 	DarlingCaptureSetWeakLink(self, &portSessionKey, session);
 }
 
+- (AVCaptureDeviceType)sourceDeviceType
+{
+	AVCaptureInput *input = [self input];
+	return [input isKindOfClass: [AVCaptureDeviceInput class]]
+		? [[(AVCaptureDeviceInput *)input device] deviceType] : nil;
+}
+
+- (AVCaptureDevicePosition)sourceDevicePosition
+{
+	AVCaptureInput *input = [self input];
+	return [input isKindOfClass: [AVCaptureDeviceInput class]]
+		? [[(AVCaptureDeviceInput *)input device] position] : AVCaptureDevicePositionUnspecified;
+}
+
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
 }

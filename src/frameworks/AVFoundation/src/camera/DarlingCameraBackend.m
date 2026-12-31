@@ -105,7 +105,6 @@ NSArray<NSNumber *> *DarlingCameraOutputPixelFormats(void)
 	return formats;
 }
 
-static char kCameraConnectionOutputKey, kCameraConnectionInputsKey;
 static char kCameraFormatDescriptionKey, kCameraFormatRangesKey;
 static char kCameraFormatWidthKey, kCameraFormatHeightKey, kCameraFormatRateKey;
 
@@ -220,27 +219,6 @@ static AVCaptureDeviceFormat *DarlingCameraClosestFormat(NSArray *formats, uint3
 		[connections release];
 	}
 }
-
-@end
-
-@implementation AVCaptureConnection (DarlingCamera)
-
-+ (AVCaptureConnection *)darling_connectionWithInputPorts:(NSArray *)ports
-	output:(AVCaptureOutput *)output
-{
-	AVCaptureConnection *connection = [[self alloc] init];
-	associate(connection, &kDarlingCapturePortsKey, ports);
-	// A connection can keep using its ports until a configuration is committed.
-	NSMutableArray *inputs = [NSMutableArray array];
-	for (AVCaptureInputPort *port in ports)
-		if ([port input])
-			[inputs addObject: [port input]];
-	associate(connection, &kCameraConnectionInputsKey, inputs);
-	DarlingCaptureSetWeakLink(connection, &kCameraConnectionOutputKey, output);
-	return [connection autorelease];
-}
-
-- (AVCaptureOutput *)darling_output { return DarlingCaptureWeakLink(self, &kCameraConnectionOutputKey); }
 
 @end
 
@@ -692,7 +670,14 @@ static CMSampleBufferRef DarlingCameraCreateSampleBuffer(
  * duration, so that a rate that doesn't divide the camera's is met on average. */
 - (BOOL)darling_leavesOutFrameAt:(int64_t)ptsNs duration:(int64_t *)durationNs
 {
-	const CMTime minimum = m_device ? [m_device activeVideoMinFrameDuration] : kCMTimeInvalid;
+	CMTime minimum = m_device ? [m_device activeVideoMinFrameDuration] : kCMTimeInvalid;
+	AVCaptureInput *input = [[[m_connection inputPorts] firstObject] input];
+	if ([input isKindOfClass: [AVCaptureDeviceInput class]])
+	{
+		const CMTime override = [(AVCaptureDeviceInput *)input darling_videoMinFrameDurationOverride];
+		if (CMTIME_IS_NUMERIC(override) && (!CMTIME_IS_NUMERIC(minimum) || CMTimeCompare(override, minimum) > 0))
+			minimum = override;
+	}
 	const int64_t minimumNs = CMTIME_IS_NUMERIC(minimum) ? (int64_t) (CMTimeGetSeconds(minimum) * 1e9) : 0;
 	const int64_t slack = *durationNs / 2;
 

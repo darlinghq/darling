@@ -7110,6 +7110,8 @@ endif()
 # AVFoundation capture names, CoreVideo extended pixels and the person segmentation request
 darling_guest_test(avfoundation_capture_missing LIBRARIES AVFoundation)
 darling_guest_test(avfoundation_audio_capture ARCHS x86_64 i386 LIBRARIES AVFoundation CoreMedia CoreAudio CoreFoundation)
+darling_guest_test(avfoundation_capture_capabilities ARCHS x86_64 i386 LIBRARIES AVFAudio AVFoundation CoreMedia CoreGraphics)
+darling_guest_test(avfaudio_session_capabilities ARCHS x86_64 i386 LIBRARIES AVFAudio)
 foreach (arch IN ITEMS x86_64 i386)
 	if (TARGET avfoundation_audio_capture_${arch})
 		set_property(TARGET avfoundation_audio_capture_${arch} APPEND_STRING PROPERTY LINK_FLAGS
