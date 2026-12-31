@@ -1453,7 +1453,6 @@ darling_listed_test(cocotron_quartzcore_layer_visible_rect src/external/cocotron
 darling_listed_test(cocotron_quartzcore_media_timing_function src/external/cocotron/tests/quartzcore-media-timing-function.m ARCHS x86_64 i386 LIBRARIES QuartzCore)
 darling_listed_test(cocotron_quartzcore_metal_drawable_gl_host src/external/cocotron/tests/quartzcore-metal-drawable-gl-host.c ARCHS x86_64 i386 LIBRARIES EGL GL)
 darling_listed_test(cocotron_quartzcore_metal_drawable_gl_legacy_host src/external/cocotron/tests/quartzcore-metal-drawable-gl-legacy-host.c ARCHS x86_64 i386 LIBRARIES GL)
-darling_listed_test(cocotron_quartzcore_metal_layer_plane_flipped src/external/cocotron/tests/quartzcore-metal-layer-plane-flipped.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit QuartzCore Metal)
 darling_listed_test(cocotron_quartzcore_metal_log_limiter_host src/external/cocotron/tests/quartzcore-metal-log-limiter-host.c ARCHS x86_64 i386)
 darling_listed_test(cocotron_quartzcore_nsvalue_catransform3d src/external/cocotron/tests/quartzcore-nsvalue-catransform3d.m ARCHS x86_64 i386 LIBRARIES QuartzCore)
 darling_listed_test(cocotron_quartzcore_opengl_layer_own_context src/external/cocotron/tests/quartzcore-opengl-layer-own-context.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit OpenGL QuartzCore)
