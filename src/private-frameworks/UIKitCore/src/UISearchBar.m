@@ -358,7 +358,7 @@ __attribute__((visibility("hidden")))
  * On iOS the button has a title.  Test: tests/src/uikit_table_index_headings.m */
 - (BOOL)_hasCancelButton { return _showsCancelButton && (_UIKitHasMacIdiom() || _UIKitIsIOS()); }
 
-/* The height is 44 under Mac Catalyst and 56 on iOS, since iOS 11 (https://stackoverflow.com/a/46356265).  GUESS: not
+/* The height is 44 under Mac Catalyst and 56 on iOS, since iOS 11 (https://stackoverflow.com/a/46353872).  GUESS: not
  * looked up for iOS 26 and later. */
 - (CGFloat)_height
 {

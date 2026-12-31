@@ -869,6 +869,7 @@ enum UITableRowState {
 	_separatorColor = [UIColor colorWithWhite:0.78 alpha:1];
 	/* Zero, as observed for a new table under Mac Catalyst on macOS 27.3.  Separators don't reach the edge on iOS
 	 * (documentation of separatorInset), where the default is 15 (https://cnblogs.com/Zev_Fung/p/5650922.html).
+	 * GUESS: that source is of iOS 7 and later; the default of recent versions was not looked up.
 	 * GUESS: the inset grouped style, which is newer than that source, has 20 on iOS too. */
 	_separatorInset = style == UITableViewStyleInsetGrouped ? UIEdgeInsetsMake(0, 20, 0, 0)
 	                : _UIKitIsIOS() ? UIEdgeInsetsMake(0, 15, 0, 0) : UIEdgeInsetsZero;
