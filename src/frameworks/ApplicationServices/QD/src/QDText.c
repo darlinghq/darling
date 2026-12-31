@@ -157,6 +157,11 @@ static CTFontRef create_font(const struct QDPort *p)
 	return create_font_for(p->txFont, p->txSize, p->txFace, NULL);
 }
 
+// The attribute of the characters that take no room and draw nothing. A font has the codes 0 and 13 for the text that a program draws with
+// the ends of its lines, usually with zero length, so they are not its missing glyph (Inside Macintosh volume I, Font Manager, "Characters
+// in a Font"); it is the same for all fonts on Mac OS X 10.14.4. The third such code, the tab, is a space. Test: tests/src/qd_text_control_codes.c
+#define kEmptyCharacter CFSTR("QDEmptyCharacter")
+
 static CTLineRef create_line_uncached(const struct QDPort *p, const unsigned char *bytes, short byteCount, const RGBColor *color)
 {
 	CFStringRef string = CFStringCreateWithBytes(NULL, bytes, byteCount, kCFStringEncodingMacRoman, false);
@@ -179,6 +184,22 @@ static CTLineRef create_line_uncached(const struct QDPort *p, const unsigned cha
 	CFDictionaryRef attributes = CFDictionaryCreate(NULL, keys, values, cgColor ? 5 : 4, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
 	CFRelease(zero);
 	CFAttributedStringRef attributed = CFAttributedStringCreate(NULL, string, attributes);
+	for (short i = 0; attributed && i < byteCount; i++) {
+		if (bytes[i] != 0 && bytes[i] != '\t' && bytes[i] != '\r')
+			continue;
+		// MacRoman has one UTF-16 unit for each byte
+		CFMutableAttributedStringRef marked = CFAttributedStringCreateMutableCopy(NULL, 0, attributed);
+		if (!marked)
+			break;
+		for (; i < byteCount; i++)
+			if (bytes[i] == 0 || bytes[i] == '\t' || bytes[i] == '\r') {
+				CFAttributedStringReplaceString(marked, CFRangeMake(i, 1), CFSTR(" "));
+				if (bytes[i] != '\t')
+					CFAttributedStringSetAttribute(marked, CFRangeMake(i, 1), kEmptyCharacter, kCFBooleanTrue);
+			}
+		CFRelease(attributed);
+		attributed = marked;
+	}
 	CTLineRef line = attributed ? CTLineCreateWithAttributedString(attributed) : NULL;
 	if (attributed) CFRelease(attributed);
 	CFRelease(attributes);
@@ -387,7 +408,7 @@ static int for_glyph_runs(const struct QDPort *p, CTLineRef line, GlyphRunSink s
 	for (CFIndex runIndex = 0; runs && runIndex < CFArrayGetCount(runs); runIndex++) {
 		CTRunRef run = (CTRunRef) CFArrayGetValueAtIndex(runs, runIndex);
 		CFIndex count = CTRunGetGlyphCount(run);
-		if (count <= 0)
+		if (count <= 0 || CFDictionaryContainsKey(CTRunGetAttributes(run), kEmptyCharacter))
 			continue;
 		CGGlyph *glyphs = malloc((size_t) count * sizeof(*glyphs));
 		CGPoint *places = malloc((size_t) count * sizeof(*places));

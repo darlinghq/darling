@@ -403,6 +403,8 @@ darling_guest_test(qd_color_tables ARCHS i386 LIBRARIES Carbon)
 darling_guest_test(qd_copybits_colors ARCHS i386 LIBRARIES Carbon)
 # QuickDraw: the width of 9 point Monaco
 darling_guest_test(qd_monaco_advance ARCHS i386 LIBRARIES Carbon)
+# QuickDraw: null and return have no width and are not drawn
+darling_guest_test(qd_text_control_codes ARCHS i386 LIBRARIES ApplicationServices)
 # QuickDraw: the colors of an indexed screen follow the palette of the front window, else the application's default one
 darling_guest_test(qd_window_palette DISPLAY ARCHS i386 LIBRARIES Carbon)
 if (TARGET qd_window_palette_i386)
@@ -414,13 +416,16 @@ endif()
 darling_guest_test(qd_port_pixel_value DISPLAY ARCHS i386 LIBRARIES Carbon)
 
 # QuickDraw: worlds made with noNewDevice, and AnimatePalette on the screen of 256 colors
-foreach (test IN ITEMS qd_gworld_no_new_device qd_animate_palette_batch qd_animated_entry_held)
+foreach (test IN ITEMS qd_gworld_no_new_device qd_animate_palette_batch qd_animated_entry_held qd_copybits_palette_entries)
 	darling_guest_test(${test} DISPLAY ARCHS i386 LIBRARIES Carbon)
 	if (TARGET ${test}_i386)
 		# SetDepth is declared for SDKs before 10.6
 		target_link_options(${test}_i386 PRIVATE -Wl,-sdk_version,10.5)
 	endif ()
 endforeach ()
+
+# QuickDraw: the Boolean source modes combine the pixel values of indexed maps
+darling_guest_test(qd_copybits_boolean_indexed ARCHS i386 LIBRARIES ApplicationServices)
 
 # Carbon: the windows are stacked as the window list has them; tests/carbon-window-list-order.sh looks at the screen
 darling_guest_test(carbon_window_list_order DISPLAY ARCHS i386 LIBRARIES Carbon)
@@ -445,12 +450,36 @@ if (TARGET classic_screen_table_colors_i386)
 	target_link_options(classic_screen_table_colors_i386 PRIVATE -Wl,-sdk_version,10.5)
 endif()
 
+# The classic screen at another size, with pixels that are not square, and with square corners
+darling_guest_test(classic_screen_mode DISPLAY ARCHS i386 LIBRARIES Carbon)
+if (TARGET classic_screen_mode_i386)
+	# SetDepth changes the screen only for a program linked against an SDK before 10.6
+	target_link_options(classic_screen_mode_i386 PRIVATE -Wl,-sdk_version,10.5)
+endif()
+
+# What a program writes into the screen on both sides of a window leaves what that window drew
+darling_guest_test(classic_screen_writes_around_window DISPLAY ARCHS i386 LIBRARIES Carbon)
+if (TARGET classic_screen_writes_around_window_i386)
+	# SetDepth changes the screen only for a program linked against an SDK before 10.6
+	target_link_options(classic_screen_writes_around_window_i386 PRIVATE -Wl,-sdk_version,10.5)
+endif()
+
+# A window with a definition function of the program's own keeps its pixels while the window behind it is painted
+darling_guest_test(classic_screen_definition_over_window DISPLAY ARCHS i386 LIBRARIES Carbon)
+if (TARGET classic_screen_definition_over_window_i386)
+	# as the programs of the classic launcher: linked against an SDK before 10.6, so the display's memory is what it shows
+	target_link_options(classic_screen_definition_over_window_i386 PRIVATE -Wl,-sdk_version,10.5)
+endif()
+
 # SizeWindow keeps the pixels of a window at every depth of the classic screen
 darling_guest_test(classic_window_resize_pixels DISPLAY ARCHS i386 LIBRARIES Carbon)
 if (TARGET classic_window_resize_pixels_i386)
 	# SetDepth changes the screen only for a program linked against an SDK before 10.6
 	target_link_options(classic_window_resize_pixels_i386 PRIVATE -Wl,-sdk_version,10.5)
 endif()
+
+# The Apple event of the launch of a classic program waits while the program runs a modal dialog
+darling_guest_test(classic_modal_dialog_apple_event DISPLAY ARCHS i386 LIBRARIES Carbon)
 
 # QuickDraw: a copy into a window's portBits above the window, with the window system's windows and on the classic screen
 darling_guest_test(classic_screen_copybits_above_window DISPLAY ARCHS i386 LIBRARIES Carbon)
@@ -463,6 +492,12 @@ endif()
 
 # HIToolbox: a window that comes in front on the classic screen has its own background
 darling_guest_test(classic_screen_dialog DISPLAY ARCHS i386 LIBRARIES Carbon)
+# HIToolbox: the title of a disabled menu is dimmed on the classic screen
+darling_guest_test(classic_screen_disabled_title DISPLAY ARCHS i386 LIBRARIES Carbon)
+if (TARGET classic_screen_disabled_title_i386)
+	# the screen has a base address for a program linked against an SDK before 10.6
+	target_link_options(classic_screen_disabled_title_i386 PRIVATE -Wl,-sdk_version,10.5)
+endif()
 # HIToolbox: what a control draws with QuickDraw is kept on a screen of 256 colours
 darling_guest_test(carbon_control_draw_8bit DISPLAY ARCHS i386 LIBRARIES Carbon)
 if (TARGET carbon_control_draw_8bit_i386)
@@ -472,6 +507,17 @@ darling_guest_test(classic_unexpected_quit DISPLAY)
 if (TARGET classic_screen_dialog_i386)
 	target_link_options(classic_screen_dialog_i386 PRIVATE -Wl,-sdk_version,10.5)
 endif()
+
+# The order of tool windows and documents on the classic screen is the program's
+darling_guest_test(classic_screen_tool_window_order DISPLAY ARCHS i386 LIBRARIES Carbon)
+
+# The window and menu titles of these programs are Pascal string literals
+foreach (test classic_modal_dialog_apple_event classic_screen_definition_over_window classic_screen_disabled_title
+		classic_screen_tool_window_order classic_screen_writes_around_window)
+	if (TARGET ${test}_i386)
+		target_compile_options(${test}_i386 PRIVATE -fpascal-strings)
+	endif()
+endforeach()
 
 # HIToolbox: NewControl with the classic definition IDs, and the auxiliary control record
 darling_guest_test(hitoolbox_classic_controls DISPLAY ARCHS i386 LIBRARIES Carbon)

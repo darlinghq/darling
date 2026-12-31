@@ -124,6 +124,8 @@ struct OpaqueMenuRef
 	bool sizeInvalid;
 	// The menu definition function of the application that sizes, draws and tracks the menu (SetMenuDefinition), or NULL
 	void* defProc;
+	// The width of the title in the menu bar of the classic screen (_HIClassicScreenSetMenuTitleWidth), or 0 for the usual one
+	SInt16 classicTitleWidth;
 };
 
 static pthread_mutex_t g_menuLock;
@@ -730,7 +732,7 @@ OSStatus SetRootMenu(MenuRef inMenu)
 // Macintosh volume I, Menu Manager, "The Menu Bar"), whether the bar is shown or not
 SInt16 _HIMenuBarPreferredHeight(void)
 {
-	return _HIClassicScreenOn() ? 20 : 22;
+	return _HIClassicScreenOn() ? _HIClassicScreenMenuBarHeight() : 22;
 }
 
 SInt16 GetMBarHeight(void)
@@ -2666,6 +2668,46 @@ void _HIMenuGetItem(MenuRef menu, MenuItemIndex index, struct HIMenuItemInfo* in
 	info->submenu = submenuOf(item);
 	info->indent = item->indent;
 	info->style = item->style;
+}
+
+// For programs that lay out their menu bar themselves on the classic screen (_HIClassicScreenBegin): the title takes exactly this width in
+// the menu bar, with its text at the left end and no space added. 0 is the usual title, with space on both sides of its text.
+OSStatus _HIClassicScreenSetMenuTitleWidth(MenuRef menu, SInt16 width)
+{
+	if (!isMenu(menu) || width < 0)
+		return paramErr;
+
+	lockMenus();
+	bool changed = menu->classicTitleWidth != width;
+	menu->classicTitleWidth = width;
+	unlockMenus();
+	if (changed)
+		_HIMenuBarChanged();
+	return noErr;
+}
+
+SInt16 _HIMenuClassicTitleWidth(MenuRef menu)
+{
+	return menu->classicTitleWidth;
+}
+
+static SInt16 g_classicBarStart = 10;
+
+// Where the first title begins, in pixels from the left end of the menu bar of the classic screen
+OSStatus _HIClassicScreenSetMenuBarStart(SInt16 start)
+{
+	if (start < 0)
+		return paramErr;
+	bool changed = g_classicBarStart != start;
+	g_classicBarStart = start;
+	if (changed)
+		_HIMenuBarChanged();
+	return noErr;
+}
+
+SInt16 _HIClassicScreenMenuBarStart(void)
+{
+	return g_classicBarStart;
 }
 
 CFStringRef _HIMenuTitle(MenuRef menu)

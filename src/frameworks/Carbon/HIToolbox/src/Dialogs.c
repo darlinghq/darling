@@ -1431,7 +1431,11 @@ static DialogItemIndex modalLoop(Dialog* d, ModalFilterUPP filter)
 	while (!hit)
 	{
 		EventRef event = NULL;
+#ifndef __LP64__
+		OSStatus status = _HIClassicReceiveModalEvent(kEventDurationSecond / 10, &event);
+#else
 		OSStatus status = ReceiveNextEvent(0, NULL, kEventDurationSecond / 10, true, &event);
+#endif
 		EventRecord record;
 		WindowRef updated = windowToUpdate(event);
 		bool behind = updated && updated != window && programUpdates(updated);

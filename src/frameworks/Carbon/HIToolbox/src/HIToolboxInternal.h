@@ -168,6 +168,7 @@ void _HIClassicSetSuspendResumeEvents(Boolean accepts);
 void _HIClassicSetSuspendResumeResourceFile(SInt16 file);
 void _HIClassicSetScrapRefresh(void (*refresh)(int));
 Boolean _HIClassicAcceptsSuspendResume(void);
+OSStatus _HIClassicReceiveModalEvent(EventTimeout timeout, EventRef* event);
 UInt32 _HIScrapClipboardGeneration(void);
 OSStatus _HIClearClipboardScrap(UInt32* generation);
 #define kHIParamConvertClipboard 'cvcb'
@@ -251,6 +252,7 @@ CGPoint _HIClassicHostOffset(void);
 Boolean _HIClassicScreenOn(void);
 // The height GetMBarHeight() gives while the menu bar is shown, which it gives as 0 while the bar is hidden
 SInt16 _HIMenuBarPreferredHeight(void);
+SInt16 _HIClassicScreenMenuBarHeight(void);
 // Paints the part of the screen (global coordinates) again: the desk, then the windows from the back to the front
 void _HIClassicScreenInvalidate(const Rect* global);
 // The window's port changed in the part (global coordinates, in its content): that part, and the windows in front of it
@@ -266,6 +268,7 @@ Boolean _HIClassicScreenRepaintChanged(void);
 // Whether the window system's window is the classic screen's, and a close request for it (the window system's close button)
 Boolean _HIClassicScreenIsSurface(CGSWindowID window);
 void _HIClassicScreenCloseRequested(void);
+void _HIClassicScreenSetCloseHandler(void (*handler)(void));
 // Has the window system's events of the windows go to this layer (done once a window exists)
 void _HIWindowsObserveWindowSystem(void);
 // Sends the program the quit Apple event (kCoreEventClass, kAEQuitApplication), as the Finder asks a program to quit
