@@ -645,8 +645,10 @@ static void queue(void)
 	TOOL(0x1506, 0xffff, 0);
 	CHECK(!iigs_event_key(&managers, &key));
 	TOOL(0x1406, 3, 0x01000042);
+	CHECK(iigs_event_key(&managers, &key) && key == 0x42);
+	/* With the limit of 0 set above, an auto-key event has to be alone in the queue. */
 	TOOL(0x1406, 5, 0x43);
-	CHECK(iigs_event_key(&managers, &key) && key == 0x42 && iigs_event_key(&managers, &key) && key == 0x43);
+	CHECK(iigs_event_key(&managers, &key) && key == 0x43);
 	CHECK(!iigs_event_key(&managers, &key) && key == 0x43);
 	iigs_event_mouse(&managers, &x, &y, &down);
 	CHECK(x < desk_width && y < 200 && !down);
