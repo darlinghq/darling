@@ -174,6 +174,26 @@ static inline NSGlyphFragment *fragmentAtGlyphIndex(NSLayoutManager *self,
     return result;
 }
 
+// QUIRK: the range answered for a glyph without a line fragment is that of the glyphs around it without one (a container
+// that is full leaves the rest of the text without), and {NSNotFound, 0} for an index past the last glyph. Not documented.
+// Evidence: black-box observation on macOS 26.7.3 x86_64 (tier 2). Test: tests/src/uifoundation_layoutmanager_unlaid_glyphs.m
+static NSGlyphFragment *lineFragmentAtGlyphIndex(NSLayoutManager *self, NSUInteger index, NSRange *effectiveRange) {
+    NSUInteger count = [self numberOfGlyphs];
+    NSRange range = NSMakeRange(NSNotFound, 0);
+    NSGlyphFragment *result = NULL;
+
+    if (index < count) {
+        result = fragmentAtGlyphIndex(self, index, &range);
+        if (result == NULL && range.location == NSNotFound)
+            range = NSMakeRange(0, count);
+        else if (result == NULL && range.length > count - range.location)
+            range.length = count - range.location;
+    }
+    if (effectiveRange != NULL)
+        *effectiveRange = range;
+    return result;
+}
+
 static const char layoutStateKey;
 
 static UIFLayoutState *layoutState(NSLayoutManager *self) {
@@ -983,7 +1003,7 @@ enum {
 
     [self validateGlyphsAndLayoutForGlyphRange: NSMakeRange(glyphIndex, 1)];
     NSGlyphFragment *fragment =
-            fragmentAtGlyphIndex(self, glyphIndex, effectiveGlyphRange);
+            lineFragmentAtGlyphIndex(self, glyphIndex, glyphIndex < [self numberOfGlyphs] ? effectiveGlyphRange : NULL);
     if (fragment == NULL) {
 
 #if DEBUG_textContainerForGlyphAtIndex_effectiveRange
@@ -1017,7 +1037,7 @@ enum {
 
     [self validateGlyphsAndLayoutForGlyphRange: NSMakeRange(glyphIndex, 1)];
     NSGlyphFragment *fragment =
-            fragmentAtGlyphIndex(self, glyphIndex, effectiveGlyphRange);
+            lineFragmentAtGlyphIndex(self, glyphIndex, effectiveGlyphRange);
 
     if (fragment == NULL) {
 
@@ -1184,7 +1204,7 @@ static CGFloat _glyphRunWidth(NSLayoutManager *self, NSFont *font, _UIFKerning k
 
     [self validateGlyphsAndLayoutForGlyphRange: NSMakeRange(glyphIndex, 1)];
     NSGlyphFragment *fragment =
-            fragmentAtGlyphIndex(self, glyphIndex, effectiveGlyphRange);
+            lineFragmentAtGlyphIndex(self, glyphIndex, effectiveGlyphRange);
 
     if (fragment == NULL) {
 
