@@ -4085,6 +4085,7 @@ typedef const GLubyte *(*cgl_get_stringi_proc)(GLenum name, GLuint index);
 static cgl_copy_image_proc p_glCopyImageSubData;
 static cgl_blit_framebuffer_proc p_glBlitFramebuffer;
 static cgl_get_stringi_proc p_glGetStringi;
+static pthread_once_t image_functions_once = PTHREAD_ONCE_INIT;
 
 static void load_image_functions(void) {
     p_glCopyImageSubData = (cgl_copy_image_proc) p_eglGetProcAddress("glCopyImageSubData");
@@ -4449,8 +4450,7 @@ static enum dmabuf_import dmabuf_import(CGLContextObj context) {
     if (support != DMABUF_IMPORT_UNKNOWN)
         return (enum dmabuf_import) support;
 
-    static pthread_once_t once = PTHREAD_ONCE_INIT;
-    pthread_once(&once, load_image_functions);
+    pthread_once(&image_functions_once, load_image_functions);
 
     support = DMABUF_IMPORT_UNSUPPORTED;
     const char *extensions = p_eglQueryString(context->egl_display, EGL_EXTENSIONS);
@@ -5024,6 +5024,21 @@ static int has_gl_extension(int major, const char *name) {
     }
     const GLubyte *extensions = host_glGetString(GL_EXTENSIONS);
     return extensions && has_extension((const char *) extensions, name);
+}
+
+// What the host's OpenGL under the current context has: 1 or 0, and -1 when no
+// context is current. Private, for the frameworks that share objects with the
+// host's OpenGL (QuartzCore imports the memory of Metal textures): the extensions
+// a context reports are those of its profile, as on macOS.
+CGL_EXPORT int _CGLHostHasExtension(const char *name) {
+    if (!CGLGetCurrentContext())
+        return -1;
+    const char *version = (const char *) host_glGetString(GL_VERSION);
+    int major = 0;
+    if (!version || sscanf(version, "%d", &major) != 1)
+        return -1;
+    pthread_once(&image_functions_once, load_image_functions);
+    return has_gl_extension(major, name);
 }
 
 // Whether the EGL device behind the display is a software renderer
