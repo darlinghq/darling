@@ -757,8 +757,17 @@ static UIFont *labelFontOfCell(UITableViewCellStyle style, BOOL detail)
 	NSString *headerTitle, *footerTitle;
 	CGFloat top, headerHeight, footerHeight, leading, total;
 	NSMutableData *rowTops;    /* rows + 1 CGFloats, absolute */
+	NSMutableData *rowHeights; /* rows CGFloats */
+	NSMutableData *rowStates;  /* rows bytes, a UITableRowState each */
 }
 @end
+
+/* What the height of a row is worth. */
+enum UITableRowState {
+	UITableRowEstimated,    /* the delegate has not been asked for the height yet */
+	UITableRowSelfSizing,   /* the cell decides, and has not been measured yet */
+	UITableRowKnown,
+};
 
 @implementation _UITableSection
 @end
@@ -773,7 +782,8 @@ static UIFont *labelFontOfCell(UITableViewCellStyle style, BOOL detail)
 	NSMutableDictionary<NSString *, NSMutableArray *> *_reuse;
 	NSMutableDictionary<NSString *, Class> *_cellClasses;
 	NSMutableDictionary<NSString *, Class> *_headerClasses;
-	NSMutableDictionary<NSIndexPath *, NSNumber *> *_measured;
+	/* Heights that the next geometry starts from, a CGFloat for each row, negative for none. */
+	NSArray<NSData *> *_carried;
 	NSMutableArray<NSIndexPath *> *_selected;
 	/* The ends of the range that Shift extends. */
 	NSIndexPath *_anchor, *_rangeEnd;
@@ -822,7 +832,6 @@ static UIFont *labelFontOfCell(UITableViewCellStyle style, BOOL detail)
 	_reuse = [NSMutableDictionary dictionary];
 	_cellClasses = [NSMutableDictionary dictionary];
 	_headerClasses = [NSMutableDictionary dictionary];
-	_measured = [NSMutableDictionary dictionary];
 	_selected = [NSMutableArray array];
 	_needsReload = YES;
 	[self setAlwaysBounceVertical:YES];
@@ -977,21 +986,113 @@ static UIFont *labelFontOfCell(UITableViewCellStyle style, BOOL detail)
 	return 1;
 }
 
-- (CGFloat)_heightForRow:(NSIndexPath *)path
+/* The height of a row that is not known: the delegate's estimate or the table's. */
+- (CGFloat)_estimatedHeightForRow:(NSIndexPath *)path
 {
 	id<UITableViewDelegate> delegate = [self delegate];
-	CGFloat height = _rowHeight;
-	if ([delegate respondsToSelector:@selector(tableView:heightForRowAtIndexPath:)])
-		height = [delegate tableView:self heightForRowAtIndexPath:path];
-	if (height != UITableViewAutomaticDimension)
-		return height;
-	NSNumber *measured = _measured[path];
-	if (measured != nil)
-		return [measured doubleValue];
-	height = _estimatedRowHeight;
+	CGFloat height = _estimatedRowHeight;
 	if ([delegate respondsToSelector:@selector(tableView:estimatedHeightForRowAtIndexPath:)])
 		height = [delegate tableView:self estimatedHeightForRowAtIndexPath:path];
 	return height > 0 ? height : defaultRowHeight;
+}
+
+- (CGFloat)_ownHeightOfRow:(NSIndexPath *)path
+{
+	id<UITableViewDelegate> delegate = [self delegate];
+	return [delegate respondsToSelector:@selector(tableView:heightForRowAtIndexPath:)]
+		? [delegate tableView:self heightForRowAtIndexPath:path] : _rowHeight;
+}
+
+/* With estimates, which are the default, the delegate is asked for the height of a row only when the row comes near the
+ * visible part; an estimated height of 0 turns them off (documentation of estimatedRowHeight). */
+- (BOOL)_defersRowHeights
+{
+	return _estimatedRowHeight != 0
+		|| [[self delegate] respondsToSelector:@selector(tableView:estimatedHeightForRowAtIndexPath:)];
+}
+
+- (BOOL)_hasRow:(NSIndexPath *)path
+{
+	return path != nil && [path section] < (NSInteger)[_sections count] && [path row] < _sections[[path section]]->rows;
+}
+
+- (enum UITableRowState)_stateOfRow:(NSIndexPath *)path
+{
+	return [self _hasRow:path] ? ((const uint8_t *)[_sections[[path section]]->rowStates bytes])[[path row]] : UITableRowKnown;
+}
+
+- (CGFloat)_topOfRow:(NSIndexPath *)path
+{
+	return [self _hasRow:path] ? ((const CGFloat *)[_sections[[path section]]->rowTops bytes])[[path row]] : 0;
+}
+
+- (CGFloat)_heightOfRow:(NSIndexPath *)path
+{
+	return [self _hasRow:path] ? ((const CGFloat *)[_sections[[path section]]->rowHeights bytes])[[path row]] : 0;
+}
+
+/* Whether the height is another one now.  The rows are placed by _placeSections. */
+- (BOOL)_setHeight:(CGFloat)height state:(enum UITableRowState)state ofRow:(NSIndexPath *)path
+{
+	if (![self _hasRow:path])
+		return NO;
+	_UITableSection *section = _sections[[path section]];
+	CGFloat *stored = (CGFloat *)[section->rowHeights mutableBytes] + [path row];
+	BOOL changed = *stored != height;
+	*stored = height;
+	((uint8_t *)[section->rowStates mutableBytes])[[path row]] = state;
+	return changed;
+}
+
+/* Asks the delegate for the height of a row that has an estimate.  Whether the height changed. */
+- (BOOL)_settleRow:(NSIndexPath *)path
+{
+	if ([self _stateOfRow:path] != UITableRowEstimated)
+		return NO;
+	CGFloat height = [self _ownHeightOfRow:path];
+	if (height != UITableViewAutomaticDimension)
+		return [self _setHeight:MAX(height, 0) state:UITableRowKnown ofRow:path];
+	if ([self _hasRow:path])
+		((uint8_t *)[_sections[[path section]]->rowStates mutableBytes])[[path row]] = UITableRowSelfSizing;
+	return NO;
+}
+
+/* The height and state of a row for a new geometry.  carried is the height it had before, negative for none. */
+- (void)_startRow:(NSIndexPath *)path carried:(CGFloat)carried
+{
+	CGFloat height = UITableViewAutomaticDimension;
+	enum UITableRowState state = UITableRowKnown;
+	if ([[self delegate] respondsToSelector:@selector(tableView:heightForRowAtIndexPath:)] && [self _defersRowHeights])
+		state = UITableRowEstimated;
+	else
+		height = [self _ownHeightOfRow:path];
+	if (state == UITableRowKnown && height == UITableViewAutomaticDimension)
+		state = UITableRowSelfSizing;
+	if (state != UITableRowKnown)
+		height = carried >= 0 ? carried : [self _estimatedHeightForRow:path];
+	[self _setHeight:MAX(height, 0) state:state ofRow:path];
+}
+
+- (void)_forgetHeightOfRow:(NSIndexPath *)path
+{
+	if ([self _hasRow:path])
+		[self _startRow:path carried:[self _heightOfRow:path]];
+}
+
+/* The heights of the rows down to the bottom edge of the visible part.  A reload starts from them, so that the rows that
+ * are visible stay where they are, as they do on macOS. */
+- (NSArray<NSData *> *)_heightsAboveBottomEdge
+{
+	NSMutableArray *heights = [NSMutableArray array];
+	CGFloat bottom = CGRectGetMaxY([self bounds]);
+	for (_UITableSection *section in _sections) {
+		const CGFloat *tops = [section->rowTops bytes];
+		NSInteger count = 0;
+		while (count < section->rows && tops[count] < bottom)
+			count++;
+		[heights addObject:[section->rowHeights subdataWithRange:NSMakeRange(0, count * sizeof(CGFloat))]];
+	}
+	return heights;
 }
 
 /* UITableViewController answers the header and footer methods for a subclass
@@ -1045,26 +1146,49 @@ static BOOL delegateProvides(id delegate, SEL selector)
 	[self _computeGeometry];
 }
 
+/* QUIRK: a height that turns out to differ from the estimate moves the rows below it, and the rows that were on screen keep
+ * their place there: the content offset follows.  The position of a row that is asked for (-rectForRowAtIndexPath:) counts
+ * the estimates of the rows above it, its height is its own.  A reload and an update keep the visible rows in place too.
+ * Not documented.  Evidence: black-box observation of Mac Catalyst on macOS 26.7.3 (tier 2).
+ * Test: tests/src/uikit_table_estimated_heights.m */
 - (void)_computeGeometry
 {
-	CGFloat y = 0;
+	NSArray<NSData *> *carried = _carried;
+	_carried = nil;
 	_geometryWidth = [self bounds].size.width;
+	for (NSUInteger i = 0; i < [_sections count]; i++) {
+		_UITableSection *section = _sections[i];
+		section->leading = _style != UITableViewStylePlain && section->headerTitle == nil ? groupedSpacing : 0;
+		section->headerHeight = [self _heightForHeader:YES section:i title:section->headerTitle];
+		section->footerHeight = [self _heightForHeader:NO section:i title:section->footerTitle];
+		section->rowTops = [NSMutableData dataWithLength:(section->rows + 1) * sizeof(CGFloat)];
+		section->rowHeights = [NSMutableData dataWithLength:section->rows * sizeof(CGFloat)];
+		section->rowStates = [NSMutableData dataWithLength:section->rows];
+		NSData *before = i < [carried count] ? carried[i] : nil;
+		NSInteger known = [before length] / sizeof(CGFloat);
+		for (NSInteger row = 0; row < section->rows; row++) @autoreleasepool {
+			[self _startRow:[NSIndexPath indexPathForRow:row inSection:i]
+			        carried:row < known ? ((const CGFloat *)[before bytes])[row] : -1];
+		}
+	}
+	[self _placeSections];
+}
+
+- (void)_placeSections
+{
+	CGFloat y = 0;
 	if (_tableHeaderView != nil) {
 		[_tableHeaderView setFrame:CGRectMake(0, 0, _geometryWidth, [_tableHeaderView bounds].size.height)];
 		y = [_tableHeaderView bounds].size.height;
 	}
-	for (NSUInteger i = 0; i < [_sections count]; i++) {
-		_UITableSection *section = _sections[i];
+	for (_UITableSection *section in _sections) {
 		section->top = y;
-		section->leading = _style != UITableViewStylePlain && section->headerTitle == nil ? groupedSpacing : 0;
-		section->headerHeight = [self _heightForHeader:YES section:i title:section->headerTitle];
-		section->footerHeight = [self _heightForHeader:NO section:i title:section->footerTitle];
 		y += section->leading + section->headerHeight;
-		section->rowTops = [NSMutableData dataWithLength:(section->rows + 1) * sizeof(CGFloat)];
+		const CGFloat *heights = [section->rowHeights bytes];
 		CGFloat *tops = [section->rowTops mutableBytes];
 		for (NSInteger row = 0; row < section->rows; row++) {
 			tops[row] = y;
-			y += [self _heightForRow:[NSIndexPath indexPathForRow:row inSection:i]];
+			y += heights[row];
 		}
 		tops[section->rows] = y;
 		y += section->footerHeight;
@@ -1077,11 +1201,69 @@ static BOOL delegateProvides(id delegate, SEL selector)
 	[self setContentSize:CGSizeMake(_geometryWidth, y)];
 }
 
+/* Places the rows anew.  path, whose top was at top, keeps its place on the screen; nil for none. */
+- (void)_placeSectionsKeeping:(NSIndexPath *)path at:(CGFloat)top
+{
+	CGFloat offset = [self contentOffset].y;
+	[self _placeSections];
+	if (path == nil)
+		return;
+	offset += [self _topOfRow:path] - top;
+	if (![self isTracking])
+		offset = MIN(offset, MAX([self _maximumOffset].y, [self _minimumOffset].y));
+	[self _shiftContentOffsetBy:offset - [self contentOffset].y];
+}
+
+/* The heights of the last geometry hold for its width only. */
+- (void)_followWidth
+{
+	if (_geometryWidth == [self bounds].size.width)
+		return;
+	NSMutableArray *heights = [NSMutableArray array];
+	for (_UITableSection *section in _sections)
+		[heights addObject:section->rowHeights];
+	_carried = heights;
+	[self _computeGeometry];
+}
+
+- (NSIndexPath *)_firstShownRowOf:(NSArray<NSIndexPath *> *)paths
+{
+	for (NSIndexPath *path in paths)
+		if (_visible[path] != nil)
+			return path;
+	return nil;
+}
+
+/* The rows in the visible part, with their own heights.  A row that is lower than its estimate lets further ones in. */
+- (NSArray<NSIndexPath *> *)_settleVisibleRows
+{
+	for (;;) {
+		NSArray *paths = [self indexPathsForRowsInRect:[self bounds]];
+		NSIndexPath *shown = [self _firstShownRowOf:paths];
+		CGFloat top = [self _topOfRow:shown];
+		CGFloat bottom = CGRectGetMaxY([self bounds]), moved = 0;
+		BOOL changed = NO, below = shown == nil;
+		for (NSIndexPath *path in paths) {
+			/* Rows above the one that keeps its place push nothing down. */
+			below = below || [path isEqual:shown];
+			if (below && [self _topOfRow:path] + moved >= bottom)
+				break;
+			CGFloat height = [self _heightOfRow:path];
+			changed |= [self _settleRow:path];
+			if (below)
+				moved += [self _heightOfRow:path] - height;
+		}
+		if (!changed)
+			return paths;
+		[self _placeSectionsKeeping:shown at:top];
+	}
+}
+
 - (void)_ensureModel
 {
 	if (_needsReload) {
 		[self _recycleAll];
-		[_measured removeAllObjects];
+		_carried = [self _heightsAboveBottomEdge];
 		[self _readModel];
 	}
 }
@@ -1140,8 +1322,15 @@ static BOOL delegateProvides(id delegate, SEL selector)
 	[self _ensureModel];
 	if (path == nil || [path section] >= (NSInteger)[_sections count] || [path row] >= _sections[[path section]]->rows)
 		return CGRectZero;
-	const CGFloat *tops = [_sections[[path section]]->rowTops bytes];
-	return CGRectMake(0, tops[[path row]], [self bounds].size.width, tops[[path row] + 1] - tops[[path row]]);
+	CGFloat top = ((const CGFloat *)[_sections[[path section]]->rowTops bytes])[[path row]];
+	CGFloat height = [self _heightOfRow:path];
+	/* The height is the row's own, also where the rows above it still have estimates (see _computeGeometry). */
+	if ([self _stateOfRow:path] == UITableRowEstimated) {
+		CGFloat own = [self _ownHeightOfRow:path];
+		if (own != UITableViewAutomaticDimension)
+			height = MAX(own, 0);
+	}
+	return CGRectMake(0, top, [self bounds].size.width, height);
 }
 
 - (NSArray<NSIndexPath *> *)indexPathsForRowsInRect:(CGRect)rect
@@ -1213,12 +1402,10 @@ static BOOL delegateProvides(id delegate, SEL selector)
 	return [view isKindOfClass:[UITableViewHeaderFooterView class]] ? (id)view : nil;
 }
 
-- (void)scrollToRowAtIndexPath:(NSIndexPath *)path atScrollPosition:(UITableViewScrollPosition)position animated:(BOOL)animated
+/* The offset that brings a row to a position; the row's place is that of the present geometry. */
+- (CGPoint)_offsetForRow:(NSIndexPath *)path position:(UITableViewScrollPosition)position
 {
-	[self layoutIfNeeded];
 	CGRect row = [self rectForRowAtIndexPath:path];
-	if (CGRectIsEmpty(row))
-		return;
 	UIEdgeInsets inset = [self adjustedContentInset];
 	CGFloat visible = [self bounds].size.height - inset.top - inset.bottom;
 	CGPoint offset = [self contentOffset];
@@ -1226,12 +1413,46 @@ static BOOL delegateProvides(id delegate, SEL selector)
 	case UITableViewScrollPositionTop: offset.y = row.origin.y - inset.top; break;
 	case UITableViewScrollPositionMiddle: offset.y = CGRectGetMidY(row) - inset.top - visible / 2; break;
 	case UITableViewScrollPositionBottom: offset.y = CGRectGetMaxY(row) - inset.top - visible; break;
-	default:
-		row.origin.x = offset.x;
+	default: return offset;
+	}
+	return [self _clampOffset:offset];
+}
+
+- (void)scrollToRowAtIndexPath:(NSIndexPath *)path atScrollPosition:(UITableViewScrollPosition)position animated:(BOOL)animated
+{
+	[self _ensureModel];
+	[self _followWidth];
+	if (![self _hasRow:path])
+		return;
+	/* The rows that will be visible get their own heights first, without cells unless a cell decides its height.  What is on
+	 * the screen now stays in place until the scroll. */
+	BOOL changed;
+	do {
+		NSIndexPath *shown = [self _firstShownRowOf:[self indexPathsForRowsInRect:[self bounds]]];
+		CGFloat top = [self _topOfRow:shown];
+		changed = [self _settleRow:path];
+		if ([self _stateOfRow:path] == UITableRowSelfSizing) {
+			[self layoutIfNeeded];
+			break;
+		}
+		if (!changed && position != UITableViewScrollPositionNone) {
+			CGRect target = [self bounds];
+			target.origin = [self _offsetForRow:path position:position];
+			for (NSIndexPath *row in [self indexPathsForRowsInRect:target])
+				changed |= [self _settleRow:row];
+		}
+		if (changed)
+			[self _placeSectionsKeeping:shown at:top];
+	} while (changed);
+	CGRect row = [self rectForRowAtIndexPath:path];
+	if (CGRectIsEmpty(row))
+		return;
+	if (position == UITableViewScrollPositionNone) {
+		row.origin.x = [self contentOffset].x;
 		[self scrollRectToVisible:row animated:animated];
 		return;
 	}
-	[self setContentOffset:[self _clampOffset:offset] animated:animated];
+	[self setContentOffset:[self _offsetForRow:path position:position] animated:animated];
 }
 
 #pragma mark Tiling
@@ -1299,8 +1520,10 @@ static BOOL delegateProvides(id delegate, SEL selector)
 
 - (void)_tile
 {
+	NSArray *paths = [self _settleVisibleRows];
 	CGRect visible = [self bounds];
-	NSArray *paths = [self indexPathsForRowsInRect:visible];
+	NSIndexPath *shown = [self _firstShownRowOf:paths];
+	CGFloat shownTop = [self _topOfRow:shown];
 	NSSet *wanted = [NSSet setWithArray:paths];
 	for (NSIndexPath *path in [_visible allKeys])
 		if (![wanted containsObject:path])
@@ -1322,30 +1545,25 @@ static BOOL delegateProvides(id delegate, SEL selector)
 			[cell setHighlighted:NO animated:NO];
 			[cell setFrame:rect];
 			[self insertSubview:cell atIndex:_backgroundView != nil ? 1 : 0];
-			/* A self-sizing row takes the height its cell asks for. */
-			CGFloat fixed = _rowHeight;
-			if ([delegate respondsToSelector:@selector(tableView:heightForRowAtIndexPath:)])
-				fixed = [delegate tableView:self heightForRowAtIndexPath:path];
-			if (fixed == UITableViewAutomaticDimension && _measured[path] == nil) {
-				CGFloat height = ceil([cell systemLayoutSizeFittingSize:CGSizeMake(rect.size.width, 0)
-						     withHorizontalFittingPriority:UILayoutPriorityRequired
-							   verticalFittingPriority:UILayoutPriorityFittingSizeLevel].height);
-				if (height <= 0)
-					height = defaultRowHeight;
-				_measured[path] = @(height);
-				if (height != rect.size.height)
-					remeasured = YES;
-			}
 			if ([delegate respondsToSelector:@selector(tableView:willDisplayCell:forRowAtIndexPath:)])
 				[delegate tableView:self willDisplayCell:cell forRowAtIndexPath:path];
 		}
 		[cell setFrame:rect];
+		/* A self-sizing row takes the height its cell asks for. */
+		if ([self _stateOfRow:path] == UITableRowSelfSizing) {
+			CGFloat height = ceil([cell systemLayoutSizeFittingSize:CGSizeMake(rect.size.width, 0)
+					     withHorizontalFittingPriority:UILayoutPriorityRequired
+						   verticalFittingPriority:UILayoutPriorityFittingSizeLevel].height);
+			if (height <= 0)
+				height = defaultRowHeight;
+			remeasured |= [self _setHeight:height state:UITableRowKnown ofRow:path];
+		}
 		[self _configureCell:cell atIndexPath:path];
 		[cell _setSeparatorColor:_separatorStyle == UITableViewCellSeparatorStyleNone ? nil : _separatorColor
 		                   inset:_separatorInset];
 	}
 	if (remeasured) {
-		[self _computeGeometry];
+		[self _placeSectionsKeeping:shown at:shownTop];
 		[self _tile];
 		return;
 	}
@@ -1360,8 +1578,7 @@ static BOOL delegateProvides(id delegate, SEL selector)
 		return;
 	_tiling = YES;
 	[self _ensureModel];
-	if (_geometryWidth != [self bounds].size.width)
-		[self _computeGeometry];
+	[self _followWidth];
 	[_backgroundView setFrame:[self bounds]];
 	[self _tile];
 	[self _layoutLists];
@@ -1456,6 +1673,39 @@ static NSIndexSet *rowsOfSection(NSArray<NSIndexPath *> *paths, NSInteger sectio
 	return rows;
 }
 
+/* The heights of the rows that remain, in their new places. */
+- (NSArray<NSData *> *)_heightsAfterUpdatesOf:(NSArray<_UITableSection *> *)old
+{
+	NSInteger count = (NSInteger)[old count] - (NSInteger)[_deletedSections count] + (NSInteger)[_insertedSections count];
+	NSMutableArray *result = [NSMutableArray array];
+	for (NSInteger i = 0; i < count; i++)
+		[result addObject:[NSData data]];
+	for (NSInteger i = 0; i < (NSInteger)[old count]; i++) {
+		if ([_deletedSections containsIndex:i])
+			continue;
+		NSInteger now = shiftedIndex(i, _deletedSections, _insertedSections);
+		NSMutableIndexSet *removed = [rowsOfSection(_deletedRows, i) mutableCopy];
+		[removed addIndexes:rowsOfSection(_movedFrom, i)];
+		NSMutableIndexSet *added = [rowsOfSection(_insertedRows, now) mutableCopy];
+		[added addIndexes:rowsOfSection(_movedTo, now)];
+		const CGFloat *before = [old[i]->rowHeights bytes];
+		NSMutableData *heights = [NSMutableData data];
+		const CGFloat none = -1;
+		NSInteger row = 0;
+		for (NSInteger from = 0; from < old[i]->rows; from++) {
+			if ([removed containsIndex:from])
+				continue;
+			for (; [added containsIndex:row]; row++)
+				[heights appendBytes:&none length:sizeof(none)];
+			[heights appendBytes:&before[from] length:sizeof(CGFloat)];
+			row++;
+		}
+		if (now < count)
+			result[now] = heights;
+	}
+	return result;
+}
+
 - (void)endUpdates
 {
 	if (_batch == 0 || --_batch > 0)
@@ -1498,8 +1748,8 @@ static NSIndexSet *rowsOfSection(NSArray<NSIndexPath *> *paths, NSInteger sectio
 	}
 	_selected = selected;
 	_anchor = _rangeEnd = nil;
+	_carried = [self _heightsAfterUpdatesOf:old];
 	[self _recycleAll];
-	[_measured removeAllObjects];
 	[self _readModel];
 	[self setNeedsLayout];
 	[self layoutIfNeeded];
@@ -1564,12 +1814,12 @@ static NSIndexSet *rowsOfSection(NSArray<NSIndexPath *> *paths, NSInteger sectio
 {
 	[self _ensureModel];
 	for (NSIndexPath *path in paths) {
-		[_measured removeObjectForKey:path];
+		[self _forgetHeightOfRow:path];
 		if (_visible[path] != nil)
 			[self _recycleCellAt:path];
 	}
 	if (_batch == 0) {
-		[self _computeGeometry];
+		[self _placeSections];
 		[self setNeedsLayout];
 		[self layoutIfNeeded];
 	}

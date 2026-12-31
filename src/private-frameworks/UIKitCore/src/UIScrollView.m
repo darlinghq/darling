@@ -313,6 +313,19 @@ static const CGFloat refreshHeight = 44;
 	}
 }
 
+/* Moves the offset together with content that changed its place, so that nothing moves on the screen.  A drag or an
+ * animation goes on from there. */
+- (void)_shiftContentOffsetBy:(CGFloat)distance
+{
+	if (distance == 0)
+		return;
+	_animationFrom.y += distance;
+	_animationTo.y += distance;
+	CGRect bounds = [self bounds];
+	bounds.origin.y += distance;
+	[self setBounds:bounds];
+}
+
 - (void)_didScroll
 {
 	[self _layoutIndicators];
