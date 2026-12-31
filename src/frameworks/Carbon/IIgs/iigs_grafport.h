@@ -165,5 +165,8 @@ void iigs_system_font_dispose(struct iigs_qd *qd);
 /* Darling's font of the family number, plain, as a font of the guest in a new block */
 uint16_t iigs_make_font(struct iigs_qd *qd, uint16_t family, uint8_t size, uint16_t owner, uint32_t *handle);
 void iigs_text_close(struct iigs_qd *qd);
+/* The size of a font from the header of its Macintosh part, which is head bytes behind its start. False if no font can be so. */
+enum { IIGS_FONT_MF_HEADER = 26 };
+bool iigs_font_size(const uint8_t bytes[IIGS_FONT_MF_HEADER], uint32_t head, uint32_t *size);
 
 #endif

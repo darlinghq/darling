@@ -4,7 +4,7 @@
 
 void iigs_managers_create(struct iigs_managers *managers, struct iigs_qd *qd)
 {
-	*managers = (struct iigs_managers){.qd = qd, .memory = qd->memory, .mm = qd->mm};
+	*managers = (struct iigs_managers){.qd = qd, .memory = qd->memory, .mm = qd->mm, .fonts.folder = -1};
 }
 
 void iigs_managers_destroy(struct iigs_managers *managers)

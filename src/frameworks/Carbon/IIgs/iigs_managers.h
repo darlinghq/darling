@@ -16,6 +16,7 @@ struct iigs_managers {
 		bool started;
 		uint16_t owner;
 		uint32_t system; /* the font ID */
+		int folder;      /* of the font files, or -1 */
 		struct iigs_font *list;
 		struct iigs_font_family *families;
 	} fonts;

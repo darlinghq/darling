@@ -3,11 +3,14 @@
 //
 // The Font Manager (Toolbox Reference 1, chapter 8, and 3, chapter 32). The families have the numbers of the Macintosh's (table 8-2), so
 // they are Darling's fonts of those numbers, made into fonts of the guest when a program asks for one. Darling scales its fonts itself,
-// so every size of them is a real one.
+// so every size of them is a real one. The files of the FONTS folder add to them.
 #include "iigs_managers.h"
+#include "iigs_os_internal.h"
 
+#include <fcntl.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 /* Table 8-6 */
 enum { IN_MEMORY = 0x0001, UNREAL = 0x0002, OF_PROGRAM_FAMILY = 0x0004, OF_PROGRAM = 0x0008, PURGEABLE = 0x0010, NOT_DISK = 0x0020,
@@ -21,15 +24,17 @@ struct iigs_font_family {
 	struct iigs_font_family *next;
 	uint16_t number;
 	bool program; /* of AddFamily */
+	bool scaled;  /* Darling has it, in every size. */
 	uint8_t name[LONGEST_NAME + 1];
 };
 
-/* A font in the guest's memory */
+/* A font in the guest's memory, or in a file */
 struct iigs_font {
 	struct iigs_font *next;
-	uint32_t id, handle;
+	uint32_t id, handle; /* handle is 0 until the file is loaded. */
 	uint16_t stats;
-	bool ours; /* made from a font of Darling's */
+	bool ours;  /* The Font Manager has made the block. */
+	char *file; /* or NULL */
 };
 
 static unsigned function(const struct iigs_invocation *call)
@@ -45,19 +50,17 @@ static struct iigs_font_family *family_of(struct iigs_managers *managers, uint32
 	return family;
 }
 
-static bool add_family(struct iigs_managers *managers, uint16_t number, const uint8_t *name, bool program)
+static struct iigs_font_family *add_family(struct iigs_managers *managers, uint16_t number, const uint8_t *name)
 {
 	struct iigs_font_family **link = &managers->fonts.families, *family = calloc(1, sizeof(*family));
 	if (!family)
-		return false;
+		return NULL;
 	while (*link)
 		link = &(*link)->next;
 	family->number = number;
-	family->program = program;
 	family->name[0] = name[0] > LONGEST_NAME ? LONGEST_NAME : name[0];
 	memcpy(family->name + 1, name + 1, family->name[0]);
-	*link = family;
-	return true;
+	return *link = family;
 }
 
 static struct iigs_font *add_font(struct iigs_managers *managers, uint32_t id, uint32_t handle, uint16_t stats, bool ours)
@@ -78,6 +81,7 @@ void iigs_fonts_close(struct iigs_managers *managers)
 		managers->fonts.list = font->next;
 		if (font->ours)
 			iigs_mm_dispose(managers->mm, font->handle);
+		free(font->file);
 		free(font);
 	}
 	while (managers->fonts.families) {
@@ -85,8 +89,120 @@ void iigs_fonts_close(struct iigs_managers *managers)
 		managers->fonts.families = family->next;
 		free(family);
 	}
+	if (managers->fonts.folder != -1)
+		close(managers->fonts.folder);
+	managers->fonts.folder = -1;
 	managers->fonts.started = false;
 }
+
+#pragma mark Font files
+
+/* The font in a file: the name of the family as a Pascal string, then the font as it is in memory (Apple II File Type Note $C8/0000).
+ * The numbers in the font are from outside, so all that it says of its size must fit into the file.
+ */
+struct font_file {
+	uint8_t name[256];
+	uint32_t id, start, size;
+};
+
+static bool read_font_file(int fd, struct font_file *font)
+{
+	enum { LARGEST = 0x100000 };
+	uint8_t head[8], part[IIGS_FONT_MF_HEADER];
+	struct stat status;
+	uint32_t needed;
+	if (fstat(fd, &status) || !S_ISREG(status.st_mode) || status.st_size > LARGEST || pread(fd, font->name, 1, 0) != 1 || !font->name[0] ||
+		pread(fd, font->name + 1, font->name[0], 1) != font->name[0])
+		return false;
+	font->start = font->name[0] + 1u;
+	if (pread(fd, head, sizeof(head), font->start) != sizeof(head))
+		return false;
+	uint32_t family = iigs_read(head + 2, 2), size = iigs_read(head + 6, 2), before = iigs_read(head, 2) * 2;
+	font->id = size << 24 | (iigs_read(head + 4, 2) & 0xff) << 16 | family;
+	font->size = (uint32_t)status.st_size - font->start;
+	return family && family != 0xffff && family != IIGS_SYSTEM_FAMILY && size && size < 256 && before >= sizeof(head) &&
+		pread(fd, part, sizeof(part), font->start + before) == sizeof(part) && iigs_font_size(part, before, &needed) && needed <= font->size;
+}
+
+static int open_font_file(int folder, const char *name)
+{
+	return openat(folder, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
+}
+
+/* The files of type $C8 and auxiliary type 0 in the folder that is for them. A file that has no font is left out. */
+static uint16_t list_font_files(struct iigs_managers *managers, const struct iigs_os *os)
+{
+	enum { MOST_FILES = 1024 };
+	char path[OS_PATH];
+	struct os_location location;
+	/* Darling has fonts without the folder, so it is no error if there is none. */
+	if (!os || os_expand(os, "*:SYSTEM:FONTS", 0, false, path))
+		return 0;
+	if (!os_resolve(os, path, &location) && location.exists && S_ISDIR(location.stat.st_mode))
+		managers->fonts.folder = os_open_subject(&location, O_RDONLY | O_DIRECTORY);
+	if (location.parent >= 0)
+		close(location.parent);
+	int again = managers->fonts.folder < 0 ? -1 : openat(managers->fonts.folder, ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+	DIR *folder = again < 0 ? NULL : fdopendir(again);
+	if (!folder) {
+		if (again >= 0)
+			close(again);
+		return 0;
+	}
+	struct dirent *entry;
+	uint16_t error = 0;
+	for (unsigned count = 0; !error && count < MOST_FILES && (entry = readdir(folder)) != NULL; ++count) {
+		struct os_location file = {.parent = managers->fonts.folder, .volume = location.volume, .exists = true};
+		struct os_metadata metadata;
+		struct font_file font;
+		char visible[OS_NAME + 1];
+		if (!os_visible(entry->d_name, visible) || strlen(entry->d_name) > OS_NAME ||
+			fstatat(file.parent, entry->d_name, &file.stat, AT_SYMLINK_NOFOLLOW) || !S_ISREG(file.stat.st_mode))
+			continue;
+		strcpy(file.leaf, entry->d_name);
+		if (os_metadata_read(&file, &metadata, NULL) || metadata.type.type != 0xc8 || metadata.type.aux)
+			continue;
+		int fd = open_font_file(file.parent, file.leaf);
+		if (fd < 0)
+			continue;
+		bool good = read_font_file(fd, &font);
+		close(fd);
+		if (!good)
+			continue;
+		struct iigs_font *listed = add_font(managers, font.id, 0, 0, true);
+		if (!listed || !(listed->file = strdup(file.leaf)) ||
+			(!family_of(managers, font.id & 0xffff) && !add_family(managers, font.id & 0xffff, font.name)))
+			error = IIGS_MM_MEMORY;
+	}
+	closedir(folder);
+	return error;
+}
+
+static uint16_t load_font_file(struct iigs_managers *managers, struct iigs_font *listed)
+{
+	struct font_file font;
+	uint32_t address, size;
+	int fd = open_font_file(managers->fonts.folder, listed->file);
+	if (fd < 0)
+		return os_errno(errno);
+	uint16_t error = read_font_file(fd, &font) && font.id == listed->id ? 0 : OS_IO;
+	uint8_t *bytes = error ? NULL : malloc(font.size);
+	if (!error && !bytes)
+		error = IIGS_MM_MEMORY;
+	if (!error && pread(fd, bytes, font.size, font.start) != (ssize_t)font.size)
+		error = OS_IO;
+	close(fd);
+	if (!error)
+		error = iigs_mm_allocate(managers->mm, font.size, managers->fonts.owner, 0, 0, &listed->handle);
+	if (!error && iigs_guest_block(managers->qd, listed->handle, &address, &size)) {
+		iigs_guest_write(managers->memory, address, bytes, font.size);
+		listed->stats |= IN_MEMORY;
+	}
+	free(bytes);
+	return error;
+}
+
+#pragma mark Calls
 
 /* The font becomes the current one of the port, which remembers what was asked for. */
 static void make_current(struct iigs_managers *managers, struct iigs_font *font, uint32_t asked)
@@ -120,17 +236,25 @@ static uint16_t start_up(struct iigs_invocation *call)
 	struct iigs_managers *managers = call->context;
 	if (managers->fonts.started)
 		return TWICE;
+	/* It is the owner of the fonts, and the errors of the Memory Manager are those of this call. */
 	managers->fonts.owner = (uint16_t)call->arguments[0];
+	if (iigs_id_status(managers->mm, managers->fonts.owner))
+		return IIGS_MM_ID;
 	managers->fonts.system = (uint32_t)IIGS_SYSTEM_SIZE << 24 | IIGS_SYSTEM_FAMILY;
 	managers->fonts.started = true;
 	managers->qd->system_font = managers->qd->rom_font;
-	bool good = true;
-	for (size_t i = 0; good && i < sizeof(families) / sizeof(*families); ++i)
-		good = add_family(managers, families[i].number, families[i].name, false);
-	struct iigs_font *font = good ? add_font(managers, managers->fonts.system, managers->qd->rom_font, IN_MEMORY, false) : NULL;
-	if (!font) {
+	struct iigs_font *font = add_font(managers, managers->fonts.system, managers->qd->rom_font, IN_MEMORY, false);
+	for (size_t i = 0; font && i < sizeof(families) / sizeof(*families); ++i) {
+		struct iigs_font_family *family = add_family(managers, families[i].number, families[i].name);
+		if (family)
+			family->scaled = families[i].number != IIGS_SYSTEM_FAMILY;
+		else
+			font = NULL;
+	}
+	uint16_t error = font ? list_font_files(managers, call->dispatch->os) : IIGS_MM_MEMORY;
+	if (error) {
 		iigs_fonts_close(managers);
-		return IIGS_MM_MEMORY;
+		return error;
 	}
 	if (managers->qd->started)
 		make_current(managers, font, font->id);
@@ -180,10 +304,11 @@ static bool matches(const struct iigs_font *font, uint32_t id, unsigned specs)
 {
 	uint32_t other = font->id;
 	return (specs & ANY_FAMILY || (other & 0xffff) == (id & 0xffff)) && (specs & ANY_SIZE || other >> 24 == id >> 24) &&
-		(specs & ANY_STYLE ? part_of(other, id) : ((other ^ id) & 0xff0000) == 0) && !(specs & REAL_ONLY && font->stats & UNREAL);
+		(!(specs & MEMORY_ONLY) || font->stats & IN_MEMORY) && (specs & ANY_STYLE ? part_of(other, id) : ((other ^ id) & 0xff0000) == 0) && !(specs & REAL_ONLY && font->stats & UNREAL);
 }
 
-static struct iigs_font *in_memory(struct iigs_managers *managers, uint32_t id)
+/* The font of the list, which has all that are in memory or in a file */
+static struct iigs_font *listed(struct iigs_managers *managers, uint32_t id)
 {
 	struct iigs_font *font = managers->fonts.list;
 	while (font && font->id != id)
@@ -191,7 +316,7 @@ static struct iigs_font *in_memory(struct iigs_managers *managers, uint32_t id)
 	return font;
 }
 
-/* The font at the position, counted from 1: those in memory first, then those that Darling could make. Position 0 only counts. */
+/* The font at the position, counted from 1: the list first, then those that Darling could make. Position 0 only counts. */
 static bool find(struct iigs_managers *managers, uint32_t id, unsigned specs, unsigned position, uint32_t *found, uint16_t *stats,
 	unsigned *count)
 {
@@ -205,11 +330,11 @@ static bool find(struct iigs_managers *managers, uint32_t id, unsigned specs, un
 			return true;
 		}
 	for (const struct iigs_font_family *family = managers->fonts.families; family && !(specs & MEMORY_ONLY); family = family->next) {
-		if (family->program || family->number == IIGS_SYSTEM_FAMILY)
+		if (!family->scaled)
 			continue;
 		for (unsigned i = 0; i < (specs & ANY_SIZE ? sizeof(usual_sizes) : 1); ++i) {
 			const struct iigs_font could = {.id = (specs & ANY_SIZE ? (uint32_t)usual_sizes[i] << 24 : id & 0xff000000u) | family->number};
-			if (!in_memory(managers, could.id) && matches(&could, id, specs) && ++at == position) {
+			if (!listed(managers, could.id) && matches(&could, id, specs) && ++at == position) {
 				*found = could.id;
 				*stats = 0;
 				return true;
@@ -241,8 +366,8 @@ static unsigned misfit(uint32_t size, uint32_t wanted)
 	return size > wanted ? size - wanted + 2 : 0x200 + wanted - size;
 }
 
-/* The font of a description, made if it is one of Darling's; the chapter's "Best-fit font algorithm". A font that the program has added is
- * not scaled: its nearest size is taken.
+/* The font of a description, made if it is one of Darling's; the chapter's "Best-fit font algorithm". A font of
+ * the program or of a file is not scaled: its nearest size is taken.
  */
 static uint16_t obtain(struct iigs_managers *managers, uint32_t id, struct iigs_font **result)
 {
@@ -256,7 +381,7 @@ static uint16_t obtain(struct iigs_managers *managers, uint32_t id, struct iigs_
 			best = font;
 	}
 	const struct iigs_font_family *family = family_of(managers, number);
-	if ((!best || best->id >> 24 != size) && family && !family->program && number != IIGS_SYSTEM_FAMILY) {
+	if ((!best || best->id >> 24 != size) && family && family->scaled) {
 		uint16_t error = iigs_make_font(managers->qd, (uint16_t)number, (uint8_t)size, managers->fonts.owner, &handle);
 		if (error)
 			return error;
@@ -266,9 +391,9 @@ static uint16_t obtain(struct iigs_managers *managers, uint32_t id, struct iigs_
 		}
 	}
 	if (!best)
-		best = in_memory(managers, managers->fonts.system);
+		best = listed(managers, managers->fonts.system);
 	*result = best;
-	return best ? 0 : NO_FONT;
+	return !best ? NO_FONT : best->stats & IN_MEMORY ? 0 : load_font_file(managers, best);
 }
 
 static uint16_t family_call(struct iigs_invocation *call)
@@ -309,7 +434,10 @@ static uint16_t family_call(struct iigs_invocation *call)
 		if (function(call) == 0x0d) {
 			if (arguments[0] == 0xffff || !arguments[0])
 				return BAD_FAMILY;
-			return add_family(managers, (uint16_t)arguments[0], name, true) ? 0 : IIGS_MM_MEMORY;
+			if (!(family = add_family(managers, (uint16_t)arguments[0], name)))
+				return IIGS_MM_MEMORY;
+			family->program = true;
+			return 0;
 		}
 		while (family && memcmp(family->name, name, name[0] + 1u))
 			family = family->next;
@@ -371,7 +499,8 @@ static uint16_t font_call(struct iigs_invocation *call)
 	case 0x0f: /* SetPurgeStat */
 		if ((error = bad_id(id, 0)) != 0)
 			return error;
-		if (!(font = in_memory(managers, id)))
+		font = listed(managers, id);
+		if (!font || !(font->stats & IN_MEMORY))
 			return find(managers, id, 0, 1, &found, &stats, NULL) ? NOT_IN_MEMORY : NO_FONT;
 		if (id == managers->fonts.system && arguments[1] & PURGEABLE)
 			return SYSTEM_PURGE;

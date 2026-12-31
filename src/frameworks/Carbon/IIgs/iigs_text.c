@@ -14,7 +14,7 @@
 #include <unistd.h>
 
 /* A family number of our own; the resource of a size has the number 128 * family + size. */
-enum { FAMILY = 200, SIZE = 12, FONT_ID = FAMILY * 128 + SIZE, MF_HEADER = 26, IIGS_HEADER = 12 };
+enum { FAMILY = 200, SIZE = 12, FONT_ID = FAMILY * 128 + SIZE, MF_HEADER = IIGS_FONT_MF_HEADER, IIGS_HEADER = 12 };
 
 static uint32_t be16(const uint8_t *bytes)
 {
@@ -86,6 +86,21 @@ static uint32_t checksum(const uint8_t *bytes, uint32_t size)
 	return sum | 1;
 }
 
+bool iigs_font_size(const uint8_t bytes[IIGS_FONT_MF_HEADER], uint32_t head, uint32_t *size)
+{
+	uint32_t first = iigs_read(bytes + 2, 2), last = iigs_read(bytes + 4, 2);
+	if (last < first || last > 255)
+		return false;
+	/* The strike, the places in it, and the offsets and widths, both with an entry for the missing symbol and one more. */
+	uint64_t strike = strike_size(iigs_read(bytes + 24, 2), iigs_read(bytes + 14, 2));
+	if (strike >= IIGS_RAM_SIZE)
+		return false;
+	uint32_t table = 2 * (last - first + 3), end = MF_HEADER + (uint32_t)strike + table;
+	uint32_t widths = 16 + 2 * iigs_read(bytes + 16, 2);
+	*size = head + (widths > end ? widths : end) + table;
+	return true;
+}
+
 /* The font of a handle. One that the Memory Manager does not know is taken as the address of a pointer to a font. The font tells its size
  * then (Toolbox Reference 2, "Font record" and "MF part").
  */
@@ -100,19 +115,8 @@ static bool find_font(struct iigs_qd *qd, uint32_t handle, uint32_t *address, ui
 	if (!*address || !iigs_guest_read(qd->memory, *address, bytes, 2))
 		return false;
 	uint32_t head = iigs_read(bytes, 2) * 2;
-	if (!iigs_guest_read(qd->memory, *address + head, bytes, sizeof(bytes)))
-		return false;
-	uint32_t first = iigs_read(bytes + 2, 2), last = iigs_read(bytes + 4, 2);
-	if (last < first || last > 255)
-		return false;
-	/* The strike, the places in it, and the offsets and widths, both with an entry for the missing symbol and one more. */
-	uint64_t strike = strike_size(iigs_read(bytes + 24, 2), iigs_read(bytes + 14, 2));
-	if (strike >= IIGS_RAM_SIZE)
-		return false;
-	uint32_t table = 2 * (last - first + 3), end = MF_HEADER + (uint32_t)strike + table;
-	uint32_t widths = 16 + 2 * iigs_read(bytes + 16, 2);
-	*size = head + (widths > end ? widths : end) + table;
-	return iigs_guest_range(qd->memory, *address, *size, false);
+	return iigs_guest_read(qd->memory, *address + head, bytes, sizeof(bytes)) && iigs_font_size(bytes, head, size) &&
+		iigs_guest_range(qd->memory, *address, *size, false);
 }
 
 /* Makes the font of the current port the font resource. False when the port has none that can be read. */
