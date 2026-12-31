@@ -43,6 +43,7 @@ struct iigs_audio_routine {
 	uint32_t address;
 	uint16_t page, a, word;
 	uint8_t bank;
+	bool is_interrupt; /* it has registers of 8 bits, and page and bank 0 */
 	bool has_word; /* word is on the stack above the return address, and stays there */
 };
 
