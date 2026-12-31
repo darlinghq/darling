@@ -668,7 +668,17 @@ set(pending_submodule_tests
 	appkit_front_process_raise
 	appkit_wayland_queued_raise
 	appkit_workspace_front_from_threads
-	cg_display_stream_420)
+	cg_display_stream_420
+	coredata_sqlite_schema
+	coredata_store_files
+	coredata_entity_in_block
+	coredata_execute_request
+	coredata_fetch_no_pending
+	coredata_ordered
+	coredata_primitive_accessors
+	coredata_request_entity_after_use
+	coredata_sort_by_expression
+	coredata_value_transformers)
 
 # AppKit, Foundation, CoreFoundation, system call, darlingserver and libxpc guest tests from those submodules. The third
 # field lists frameworks; a DISPLAY test is skipped without an X11 or Wayland display.
@@ -731,6 +741,16 @@ foreach (entry IN ITEMS
 		"coregraphics_event_access|cocotron/tests/coregraphics-event-access.c|ApplicationServices|DISPLAY"
 		"coredata_uuid_attribute|cocotron/tests/coredata-uuid-attribute.m|CoreData|ARC"
 		"coredata_fetch_sort|cocotron/tests/coredata-fetch-sort.m|CoreData|ARC"
+		"coredata_sqlite_schema|cocotron/tests/coredata-sqlite-schema.m|CoreData,sqlite3|"
+		"coredata_store_files|cocotron/tests/coredata-store-files.m|CoreData,sqlite3|"
+		"coredata_entity_in_block|cocotron/tests/coredata-entity-in-block.m|CoreData|"
+		"coredata_execute_request|cocotron/tests/coredata-execute-request.m|CoreData|ARC"
+		"coredata_fetch_no_pending|cocotron/tests/coredata-fetch-no-pending.m|CoreData|"
+		"coredata_ordered|cocotron/tests/coredata-ordered.m|CoreData,sqlite3|"
+		"coredata_primitive_accessors|cocotron/tests/coredata-primitive-accessors.m|CoreData|ARC"
+		"coredata_request_entity_after_use|cocotron/tests/coredata-request-entity-after-use.m|CoreData|ARC"
+		"coredata_sort_by_expression|cocotron/tests/coredata-sort-by-expression.m|CoreData|"
+		"coredata_value_transformers|cocotron/tests/coredata-value-transformers.m|CoreData|ARC"
 		"appkit_viewcontroller_presentation|cocotron/tests/appkit-viewcontroller-presentation.m|AppKit|DISPLAY"
 		"appkit_stub_classes|cocotron/tests/appkit-stub-classes.m|AppKit|DISPLAY"
 		"appkit_textview_commands_ask|cocotron/tests/appkit-textview-commands-ask.m|AppKit|DISPLAY"
