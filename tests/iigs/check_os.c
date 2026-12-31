@@ -586,8 +586,13 @@ static void system_calls(struct context *ctx)
 static void bounds(struct context *ctx)
 {
 	static const struct { unsigned number, least, most; } counts[] = {
-		{0x2001, 1, 7}, {0x2002, 1, 1}, {0x2004, 2, 2}, {0x2005, 2, 12}, {0x2006, 2, 12}, {0x2009, 2, 2}, {0x200a, 2, 2},
-		{0x200b, 1, 1}, {0x200c, 1, 1}, {0x200d, 0, 0}, {0x200e, 2, 3}, {0x200f, 1, 1}, {0x2027, 1, 1}, {0x2028, 1, 1}, {0x202a, 1, 1},
+		{0x2001, 1, 7}, {0x2002, 1, 1}, {0x2004, 2, 2}, {0x2005, 2, 12}, {0x2006, 2, 12},
+		{0x2009, 2, 2}, {0x200a, 2, 2}, {0x200b, 1, 1}, {0x200c, 1, 1}, {0x200d, 0, 0}, {0x200e, 2, 3}, {0x200f, 1, 1},
+		{0x2010, 2, 15}, {0x2011, 4, 4}, {0x2012, 4, 5}, {0x2013, 4, 5}, {0x2014, 1, 1}, {0x2015, 1, 2}, {0x2016, 3, 3},
+		{0x2017, 2, 2}, {0x2018, 3, 3}, {0x2019, 2, 2}, {0x201a, 1, 2}, {0x201b, 1, 2}, {0x201c, 5, 17}, {0x201d, 0, 0},
+		{0x201e, 0, 0}, {0x201f, 1, 1}, {0x2026, 0, 0}, {0x2027, 1, 1},
+		{0x2028, 1, 1}, {0x202a, 1, 1},
+		{0x2037, 2, 2}, {0x2038, 2, 6}, {0x2039, 2, 3},
 	};
 	unsigned rows = 0;
 	for (unsigned number = 0; number < 0x10000; ++number)
@@ -724,9 +729,9 @@ static void random_blocks(struct context *ctx, const char *directory)
 		if (call)
 			calls[count++] = call;
 	}
-	CHECK(count == 27);
+	CHECK(count == 60);
 	uint32_t seed = 0xb47c5ff3;
-	for (unsigned i = 0; i < 60000; ++i) {
+	for (unsigned i = 0; i < 120000; ++i) {
 		const struct iigs_call *call = calls[i % count];
 		ctx->standard = call->number >> 13 != 0;
 		uint8_t bytes[96];

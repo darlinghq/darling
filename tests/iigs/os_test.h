@@ -161,6 +161,29 @@ static inline uint16_t run_stack(struct context *ctx, unsigned selector)
 	return invoke(ctx, selector, BLOCK, true);
 }
 
+/* A block whose first field is a reference number */
+static inline uint32_t ref_block(struct context *ctx, unsigned count, uint32_t number)
+{
+	uint32_t pb = block(ctx, count);
+	put(ctx, pb, 2, number);
+	return pb;
+}
+
+/* Open a file and return the error; *number is 0 if there is one. fork is that of the GS/OS call. */
+static inline uint16_t open_path(struct context *ctx, const char *path, unsigned access, unsigned fork, uint32_t *number)
+{
+	uint32_t pb = block(ctx, 15);
+	input(ctx, INPUT, path);
+	put(ctx, pb + 2, 4, INPUT);
+	if (ctx->standard) {
+		put(ctx, pb + 6, 2, access);
+		put(ctx, pb + 8, 2, fork);
+	}
+	uint16_t error = run(ctx, ctx->standard ? 0x2010 : 0x0010);
+	*number = get(ctx, pb, 2);
+	return error;
+}
+
 static inline void host_file(struct context *ctx, const char *name, const char *contents)
 {
 	int fd = openat(ctx->dir, name, O_WRONLY | O_CLOEXEC | O_NOFOLLOW | O_EXCL | O_CREAT, 0644);

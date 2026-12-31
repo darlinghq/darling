@@ -57,6 +57,14 @@ bool os_equal(const char *left, const char *right)
 	return fold((unsigned char)*left) == fold((unsigned char)*right);
 }
 
+void os_uppercase(char *name)
+{
+	for (; *name; ++name) {
+		if (*name >= 'a' && *name <= 'z')
+			*name = (char)(*name - ('a' - 'A'));
+	}
+}
+
 unsigned os_find_volume(const struct iigs_os *os, const char *name)
 {
 	for (unsigned i = 0; i < os->volume_count; ++i) {
@@ -113,6 +121,12 @@ static unsigned prefix_number(const char *path, size_t length)
 			return 34;
 	}
 	return number;
+}
+
+unsigned os_prefix_only(const char *path)
+{
+	size_t length = strcspn(path, ":/");
+	return path[length] && !path[length + 1] ? prefix_number(path, length) : 33;
 }
 
 /* GS/OS Reference, Abstract File System, Prefix Designators and Pathnames. */
