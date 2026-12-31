@@ -553,6 +553,7 @@ tool	560E	WindowGlobal	2	2	Toolbox Ref. 2, ch. 25
 tool	570E	SetContentOrigin2	0	2,2,2,4	Toolbox Ref. 2, ch. 25
 tool	5C0E	ResizeWindow	0	2,4,4	Toolbox Ref. 3, ch. 52
 tool	5F0E	TaskMasterDA	2	2,4	Toolbox Ref. 3, ch. 52
+tool	6B0E	HandleDiskInsert	4	2,2	GUESS: in no manual, see iigs_windows.c
 tool	6C0E	UpdateWindow	0	2,4	System 6.0.1 Programmer's Ref., Window Manager
 tool	0111	LoaderInitialization	0	-	GS/OS Ref., ch. 8
 tool	0211	LoaderStartup	0	-	GS/OS Ref., ch. 8
