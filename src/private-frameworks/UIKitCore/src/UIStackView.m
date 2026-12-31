@@ -52,6 +52,8 @@ static BOOL hasTextBaseline(UIView *view)
 	NSArray<NSLayoutConstraint *> *_arrangement;
 	NSArray<UILayoutGuide *> *_spacers;
 	NSString *_signature;
+	/* The margins in it. */
+	UIEdgeInsets _arrangementInsets;
 }
 
 /* A stack sizes itself from its arranged views, constraints of its own or not. */
@@ -114,6 +116,7 @@ static BOOL hasTextBaseline(UIView *view)
 		return;
 	[_arrangedSubviews removeObjectIdenticalTo:view];
 	[_arrangedSubviews insertObject:view atIndex:MIN(index, [_arrangedSubviews count])];
+	_UIViewLayoutListsDidChange(view); /* a stack view is arranged otherwise inside of another one */
 	[view setTranslatesAutoresizingMaskIntoConstraints:NO];
 	if ([view superview] != self)
 		[self addSubview:view];
@@ -124,6 +127,8 @@ static BOOL hasTextBaseline(UIView *view)
 - (void)removeArrangedSubview:(UIView *)view
 {
 	[_arrangedSubviews removeObjectIdenticalTo:view];
+	if (view != nil)
+		_UIViewLayoutListsDidChange(view);
 	[self _arrangementChanged];
 }
 
@@ -188,18 +193,19 @@ static BOOL hasTextBaseline(UIView *view)
 	return view != nil ? [view viewForLastBaselineLayout] : self;
 }
 
+/* Setting what the stack view has already asks for no layout, as on macOS 27.3 (Mac Catalyst). */
 - (UILayoutConstraintAxis)axis { return _axis; }
-- (void)setAxis:(UILayoutConstraintAxis)axis { _axis = axis; [self _arrangementChanged]; }
+- (void)setAxis:(UILayoutConstraintAxis)axis { if (_axis == axis) return; _axis = axis; [self _arrangementChanged]; }
 - (UIStackViewDistribution)distribution { return _distribution; }
-- (void)setDistribution:(UIStackViewDistribution)d { _distribution = d; [self _arrangementChanged]; }
+- (void)setDistribution:(UIStackViewDistribution)d { if (_distribution == d) return; _distribution = d; [self _arrangementChanged]; }
 - (UIStackViewAlignment)alignment { return _alignment; }
-- (void)setAlignment:(UIStackViewAlignment)a { _alignment = a; [self _arrangementChanged]; }
+- (void)setAlignment:(UIStackViewAlignment)a { if (_alignment == a) return; _alignment = a; [self _arrangementChanged]; }
 - (CGFloat)spacing { return _spacing; }
-- (void)setSpacing:(CGFloat)spacing { _spacing = spacing; [self _arrangementChanged]; }
+- (void)setSpacing:(CGFloat)spacing { if (_spacing == spacing) return; _spacing = spacing; [self _arrangementChanged]; }
 - (BOOL)isBaselineRelativeArrangement { return _baselineRelative; }
-- (void)setBaselineRelativeArrangement:(BOOL)value { _baselineRelative = value; [self _arrangementChanged]; }
+- (void)setBaselineRelativeArrangement:(BOOL)value { if (_baselineRelative == value) return; _baselineRelative = value; [self _arrangementChanged]; }
 - (BOOL)isLayoutMarginsRelativeArrangement { return _marginsRelative; }
-- (void)setLayoutMarginsRelativeArrangement:(BOOL)value { _marginsRelative = value; [self _arrangementChanged]; }
+- (void)setLayoutMarginsRelativeArrangement:(BOOL)value { if (_marginsRelative == value) return; _marginsRelative = value; [self _arrangementChanged]; }
 
 #pragma mark - Constraints
 
@@ -253,6 +259,7 @@ static NSLayoutConstraint *relate(id item, NSLayoutAttribute attribute, NSLayout
 	if ([signature isEqualToString:_signature])
 		return;
 	_signature = signature;
+	_arrangementInsets = insets;
 	for (NSLayoutConstraint *constraint in _arrangement)
 		[constraint _detachFromOwner:self];
 
@@ -398,6 +405,14 @@ static NSLayoutConstraint *relate(id item, NSLayoutAttribute attribute, NSLayout
 		[constraint _attachToOwner:self];
 	_arrangement = constraints;
 	_spacers = spacers;
+}
+
+- (BOOL)_checkArrangementMargins
+{
+	if (!_marginsRelative || _signature == nil || UIEdgeInsetsEqualToEdgeInsets(_arrangementInsets, [self layoutMargins]))
+		return NO;
+	_UIViewLayoutListsDidChange(self);
+	return YES;
 }
 
 - (NSArray *)_layoutEngineConstraints
