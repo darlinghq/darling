@@ -906,7 +906,7 @@ static void other_bank(void)
 	enum call { PAINT, OVAL, HIDDEN, REGION, FROM_IMAGE, BETWEEN_IMAGES, CALLS };
 	uint32_t region = TOOL(0x6704), corner_h = (uint32_t)(origin_h + LEFT), corner_v = (uint32_t)(origin_v + TOP);
 	TOOL(0x6b04, region, corner_h, corner_v, (uint32_t)(origin_h + RIGHT), (uint32_t)(origin_v + BOTTOM));
-	TOOL(0x3604);
+	blank(); /* the clipping is still that of the last check */
 	TOOL(0x3704, 5);
 	random_image(SOURCE);
 	m.memory->shadow_write = copy_write;
