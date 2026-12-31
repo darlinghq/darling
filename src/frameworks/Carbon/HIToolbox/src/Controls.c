@@ -5970,10 +5970,36 @@ OSStatus GetControlRegion(ControlRef inControl, ControlPartCode inPart, RgnHandl
 	ReleaseEvent(event);
 	if (status != eventNotHandledErr)
 		return status;
-	if (inPart != kControlStructureMetaPart)
-		return errInvalidPartCode;
 	if (!IsValidControlHandle(inControl))
 		return controlHandleInvalidErr;
+	// QUIRK: of the parts of a scroll bar only the indicator has a region, across the whole width of the bar; the arrows and the page
+	// areas are invalid parts. Not documented. Evidence: black-box observation on Mac OS X 10.14.4, i386 (tier 2).
+	// Test: test_scroll_bar_region in tests/src/carbon_cb_controls.c
+	if (inPart == kControlIndicatorPart && inControl->cls == kClassScrollBar && !inControl->defProc)
+	{
+		HIThemeTrackDrawInfo info;
+		HIRect thumb;
+		Rect bounds;
+
+		trackInfoOf(inControl, &info);
+		if (HIThemeGetTrackPartBounds(&info, kAppearancePartIndicator, &thumb) != noErr)
+			return errInvalidPartCode;
+		GetControlBounds(inControl, &bounds);
+		if (info.attributes & kThemeTrackHorizontal)
+		{
+			bounds.right = (short) (bounds.left + lround(CGRectGetMaxX(thumb)));
+			bounds.left = (short) (bounds.left + lround(CGRectGetMinX(thumb)));
+		}
+		else
+		{
+			bounds.bottom = (short) (bounds.top + lround(CGRectGetMaxY(thumb)));
+			bounds.top = (short) (bounds.top + lround(CGRectGetMinY(thumb)));
+		}
+		RectRgn(outRegion, &bounds);
+		return noErr;
+	}
+	if (inPart != kControlStructureMetaPart)
+		return errInvalidPartCode;
 	if (inControl->defProc)
 		callDefinition(inControl, calcCntlRgn, (SInt32) (uintptr_t) outRegion);
 	else
