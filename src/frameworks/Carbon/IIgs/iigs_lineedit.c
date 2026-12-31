@@ -730,7 +730,7 @@ static void count_font(const struct box *box, struct box_line *line)
 }
 
 /* The line that begins here: up to a return, or to the spaces before the word that does not fit. A word that is alone on its line and does
- * not fit is split.
+ * not fit is split. GUESS: the spaces before that word are not drawn on the next line; the manual does not say what becomes of them.
  */
 static struct box_line measure(struct box *box, uint32_t begin, int room)
 {
