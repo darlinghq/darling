@@ -416,7 +416,129 @@ CGRect _UIKitBoundsBelowToolbar(UIView *container)
 
 @end
 
+/* The balloon of a popover: a rounded shape with an arrow at the side of the source, an outline and a shadow; the content is
+ * clipped to the rounded part.  A background view class of the application takes the shape's place.
+ * The sizes come from a picture of a popover on macOS 26 or later.  GUESS: there the background is blurred glass; without a
+ * blur it is opaque here, in about the tone it has in the picture (dark) and in a light gray (light). */
+static const CGFloat popoverRadius = 19, popoverArrowHeight = 10.5, popoverArrowHalf = 14.5;
+
+@interface _UIPopoverView : UIView {
+@public
+	UIView *_clip, *_content;
+	UIPopoverBackgroundView *_background;
+	UIPopoverArrowDirection _arrow;
+	CGFloat _arrowOffset; /* from the middle of the side to the tip */
+	CGFloat _arrowHeight;
+	UIEdgeInsets _insets; /* of the content in the body, for a background of the application */
+	UIColor *_color;
+}
+@end
+
+@implementation _UIPopoverView
+
++ (Class)layerClass { return [CAShapeLayer class]; }
+
+- (CGRect)_body
+{
+	CGRect body = [self bounds];
+	if (_arrow == UIPopoverArrowDirectionUp || _arrow == UIPopoverArrowDirectionDown)
+		body.size.height -= _arrowHeight;
+	else if (_arrow == UIPopoverArrowDirectionLeft || _arrow == UIPopoverArrowDirectionRight)
+		body.size.width -= _arrowHeight;
+	if (_arrow == UIPopoverArrowDirectionUp)
+		body.origin.y += _arrowHeight;
+	else if (_arrow == UIPopoverArrowDirectionLeft)
+		body.origin.x += _arrowHeight;
+	return body;
+}
+
+/* The outline of the body, clockwise from the top left corner.  Each side is drawn in its own direction: "along" runs from
+ * corner to corner and "out" points away from the body. */
+- (UIBezierPath *)_shape
+{
+	static const UIPopoverArrowDirection directions[] = {
+		UIPopoverArrowDirectionUp, UIPopoverArrowDirectionRight, UIPopoverArrowDirectionDown, UIPopoverArrowDirectionLeft
+	};
+	CGRect body = [self _body];
+	CGFloat radius = MIN(popoverRadius, MIN(body.size.width, body.size.height) / 2);
+	const CGPoint corners[] = {
+		{ CGRectGetMinX(body), CGRectGetMinY(body) }, { CGRectGetMaxX(body), CGRectGetMinY(body) },
+		{ CGRectGetMaxX(body), CGRectGetMaxY(body) }, { CGRectGetMinX(body), CGRectGetMaxY(body) }
+	};
+	UIBezierPath *path = [UIBezierPath bezierPath];
+	[path moveToPoint:CGPointMake(corners[0].x + radius, corners[0].y)];
+	for (int side = 0; side < 4; side++) {
+		CGFloat length = side % 2 == 0 ? body.size.width : body.size.height;
+		CGPoint start = corners[side], along = { side == 0 ? 1 : side == 2 ? -1 : 0, side == 1 ? 1 : side == 3 ? -1 : 0 };
+		CGPoint (^at)(CGFloat, CGFloat) = ^(CGFloat far, CGFloat out) {
+			return CGPointMake(start.x + along.x * far + along.y * out, start.y + along.y * far - along.x * out);
+		};
+		if (_arrow == directions[side]) {
+			CGFloat room = MAX(length / 2 - radius - popoverArrowHalf, 0);
+			CGFloat offset = MIN(MAX(_arrowOffset, -room), room);
+			CGFloat tip = length / 2 + (side < 2 ? offset : -offset);
+			/* Straight at 45 degrees between a rounded foot and a rounded tip. */
+			[path addLineToPoint:at(tip - popoverArrowHalf, 0)];
+			[path addQuadCurveToPoint:at(tip - 9.5, 2.75) controlPoint:at(tip - 12.25, 0)];
+			[path addLineToPoint:at(tip - 3.5, 8.75)];
+			[path addQuadCurveToPoint:at(tip + 3.5, 8.75) controlPoint:at(tip, 12.25)];
+			[path addLineToPoint:at(tip + 9.5, 2.75)];
+			[path addQuadCurveToPoint:at(tip + popoverArrowHalf, 0) controlPoint:at(tip + 12.25, 0)];
+		}
+		[path addLineToPoint:at(length - radius, 0)];
+		[path addArcWithCenter:at(length - radius, -radius) radius:radius
+		            startAngle:(side - 1) * M_PI_2 endAngle:side * M_PI_2 clockwise:YES];
+	}
+	[path closePath];
+	return path;
+}
+
+- (void)_updateColors
+{
+	CAShapeLayer *layer = (CAShapeLayer *)[self layer];
+	if (_background != nil) {
+		[layer setFillColor:NULL];
+		return;
+	}
+	BOOL dark = [[self traitCollection] userInterfaceStyle] == UIUserInterfaceStyleDark;
+	UIColor *color = _color != nil ? [_color resolvedColorWithTraitCollection:[self traitCollection]]
+	                               : [UIColor colorWithWhite:dark ? 0.2 : 0.96 alpha:1];
+	[layer setFillColor:[color CGColor]];
+	[layer setStrokeColor:[[UIColor colorWithWhite:dark ? 1 : 0 alpha:dark ? 0.3 : 0.15] CGColor]];
+}
+
+- (void)traitCollectionDidChange:(UITraitCollection *)previous
+{
+	[super traitCollectionDidChange:previous];
+	[self _updateColors];
+}
+
+- (void)layoutSubviews
+{
+	[super layoutSubviews];
+	[_clip setFrame:UIEdgeInsetsInsetRect([self _body], _insets)];
+	[_content setFrame:[_clip bounds]];
+	[self _updateColors];
+	if (_background != nil) {
+		[_background setFrame:[self bounds]];
+		[_background setArrowDirection:_arrow];
+		[_background setArrowOffset:_arrowOffset];
+		return;
+	}
+	CGPathRef path = [[self _shape] CGPath];
+	CAShapeLayer *layer = (CAShapeLayer *)[self layer];
+	[layer setPath:path];
+	[layer setLineWidth:1];
+	[layer setShadowPath:path];
+	[layer setShadowOpacity:0.25];
+	[layer setShadowRadius:10];
+	[layer setShadowOffset:CGSizeMake(0, 4)];
+}
+
+@end
+
 @implementation UIPopoverPresentationController {
+	_UIPopoverView *_balloon;
 	UIPopoverArrowDirection _permitted;
 	UIPopoverArrowDirection _arrow;
 	UIView *_sourceView;
@@ -454,7 +576,65 @@ CGRect _UIKitBoundsBelowToolbar(UIView *container)
 - (NSArray *)passthroughViews { return _passthroughViews; }
 - (void)setPassthroughViews:(NSArray *)views { _passthroughViews = [views copy]; }
 - (UIColor *)backgroundColor { return _backgroundColor; }
-- (void)setBackgroundColor:(UIColor *)color { _backgroundColor = color; }
+- (void)setBackgroundColor:(UIColor *)color
+{
+	_backgroundColor = color;
+	if (_balloon != nil) {
+		_balloon->_color = color;
+		[_balloon _updateColors];
+	}
+}
+
+/* What is presented is the balloon around the controller's view. */
+- (UIView *)presentedView
+{
+	if (_balloon != nil)
+		return _balloon;
+	UIView *content = [super presentedView];
+	if (content == nil)
+		return nil;
+	_UIPopoverView *balloon = [[_UIPopoverView alloc] initWithFrame:CGRectZero];
+	Class cls = [self popoverBackgroundViewClass];
+	balloon->_arrowHeight = [self _arrowHeight];
+	balloon->_insets = [self _contentInsets];
+	balloon->_color = _backgroundColor;
+	if (cls != Nil) {
+		balloon->_background = [[cls alloc] initWithFrame:CGRectZero];
+		[balloon addSubview:balloon->_background];
+	}
+	balloon->_clip = [[UIView alloc] initWithFrame:CGRectZero];
+	if (cls == Nil)
+		[[balloon->_clip layer] setCornerRadius:popoverRadius];
+	[balloon->_clip setClipsToBounds:YES];
+	[balloon addSubview:balloon->_clip];
+	balloon->_content = content;
+	[balloon->_clip addSubview:content];
+	_balloon = balloon;
+	return balloon;
+}
+
+- (CGFloat)_arrowHeight
+{
+	Class cls = [self popoverBackgroundViewClass];
+	return cls != Nil ? [cls arrowHeight] : popoverArrowHeight;
+}
+
+- (UIEdgeInsets)_contentInsets
+{
+	Class cls = [self popoverBackgroundViewClass];
+	return cls != Nil ? [cls contentViewInsets] : UIEdgeInsetsZero;
+}
+
+/* The application gets its view back without the balloon. */
+- (void)dismissalTransitionDidEnd:(BOOL)completed
+{
+	[super dismissalTransitionDidEnd:completed];
+	if (!completed || _balloon == nil)
+		return;
+	if ([_balloon->_content superview] == _balloon->_clip)
+		[_balloon->_content removeFromSuperview];
+	_balloon = nil;
+}
 - (BOOL)shouldRemovePresentersView { return NO; }
 - (UIColor *)_dimmingColor { return nil; }
 - (void)_userDismiss { [self _dismissByUser]; }
@@ -483,27 +663,44 @@ CGRect _UIKitBoundsBelowToolbar(UIView *container)
 	CGSize size = [[self presentedViewController] preferredContentSize];
 	if (size.width <= 0 || size.height <= 0)
 		size = CGSizeMake(320, 480);
-	size.width = MIN(size.width, bounds.size.width);
-	size.height = MIN(size.height, bounds.size.height);
+	UIEdgeInsets insets = [self _contentInsets];
+	CGFloat arrow = [self _arrowHeight];
+	size.width = MIN(size.width + insets.left + insets.right, bounds.size.width);
+	size.height = MIN(size.height + insets.top + insets.bottom, bounds.size.height);
 	CGRect anchor = [self _anchorRect];
 	CGFloat x = CGRectGetMidX(anchor) - size.width / 2;
 	CGFloat y = CGRectGetMidY(anchor) - size.height / 2;
-	if ((_permitted & UIPopoverArrowDirectionUp) && CGRectGetMaxY(anchor) + size.height <= CGRectGetMaxY(bounds)) {
+	/* The arrow lies between the source and the body. */
+	if ((_permitted & UIPopoverArrowDirectionUp) && CGRectGetMaxY(anchor) + size.height + arrow <= CGRectGetMaxY(bounds)) {
 		y = CGRectGetMaxY(anchor);
 		_arrow = UIPopoverArrowDirectionUp;
-	} else if ((_permitted & UIPopoverArrowDirectionDown) && CGRectGetMinY(anchor) - size.height >= CGRectGetMinY(bounds)) {
-		y = CGRectGetMinY(anchor) - size.height;
+	} else if ((_permitted & UIPopoverArrowDirectionDown)
+	           && CGRectGetMinY(anchor) - size.height - arrow >= CGRectGetMinY(bounds)) {
+		y = CGRectGetMinY(anchor) - size.height - arrow;
 		_arrow = UIPopoverArrowDirectionDown;
-	} else if ((_permitted & UIPopoverArrowDirectionLeft) && CGRectGetMaxX(anchor) + size.width <= CGRectGetMaxX(bounds)) {
+	} else if ((_permitted & UIPopoverArrowDirectionLeft)
+	           && CGRectGetMaxX(anchor) + size.width + arrow <= CGRectGetMaxX(bounds)) {
 		x = CGRectGetMaxX(anchor);
 		_arrow = UIPopoverArrowDirectionLeft;
-	} else if ((_permitted & UIPopoverArrowDirectionRight) && CGRectGetMinX(anchor) - size.width >= CGRectGetMinX(bounds)) {
-		x = CGRectGetMinX(anchor) - size.width;
+	} else if ((_permitted & UIPopoverArrowDirectionRight)
+	           && CGRectGetMinX(anchor) - size.width - arrow >= CGRectGetMinX(bounds)) {
+		x = CGRectGetMinX(anchor) - size.width - arrow;
 		_arrow = UIPopoverArrowDirectionRight;
 	}
-	x = MAX(CGRectGetMinX(bounds), MIN(x, CGRectGetMaxX(bounds) - size.width));
-	y = MAX(CGRectGetMinY(bounds), MIN(y, CGRectGetMaxY(bounds) - size.height));
-	return CGRectMake(floor(x), floor(y), size.width, size.height);
+	BOOL vertical = _arrow == UIPopoverArrowDirectionUp || _arrow == UIPopoverArrowDirectionDown;
+	if (vertical)
+		size.height += arrow;
+	else if (_arrow == UIPopoverArrowDirectionLeft || _arrow == UIPopoverArrowDirectionRight)
+		size.width += arrow;
+	x = floor(MAX(CGRectGetMinX(bounds), MIN(x, CGRectGetMaxX(bounds) - size.width)));
+	y = floor(MAX(CGRectGetMinY(bounds), MIN(y, CGRectGetMaxY(bounds) - size.height)));
+	if (_balloon != nil) {
+		_balloon->_arrow = _arrow;
+		_balloon->_arrowOffset = vertical ? CGRectGetMidX(anchor) - (x + size.width / 2)
+		                                  : CGRectGetMidY(anchor) - (y + size.height / 2);
+		[_balloon setNeedsLayout];
+	}
+	return CGRectMake(x, y, size.width, size.height);
 }
 
 - (void)presentationTransitionWillBegin
