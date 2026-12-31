@@ -206,6 +206,11 @@ static AVAudioSessionPortDescription *g_preferredInput;
     return portsForDefaultDevice(YES);
 }
 
+- (BOOL)isInputAvailable
+{
+    return defaultDevice(YES) != kAudioObjectUnknown;
+}
+
 - (AVAudioSessionPortDescription *)preferredInput
 {
     @synchronized ([AVAudioSession class]) {

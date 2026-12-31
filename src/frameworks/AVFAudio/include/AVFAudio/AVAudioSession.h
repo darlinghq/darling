@@ -199,6 +199,7 @@ typedef NS_ENUM(NSUInteger, AVAudioSessionRecordPermission) {
 @interface AVAudioSession (AVAudioSessionRoute)
 @property (readonly) AVAudioSessionRouteDescription *currentRoute;
 @property (readonly, nullable) NSArray<AVAudioSessionPortDescription *> *availableInputs;
+@property (readonly, getter=isInputAvailable) BOOL inputAvailable;
 @property (readonly, nullable) AVAudioSessionPortDescription *preferredInput;
 - (BOOL)setPreferredInput:(nullable AVAudioSessionPortDescription *)inPort error:(NSError **)outError;
 @property (readonly, nullable) NSArray<AVAudioSessionDataSourceDescription *> *inputDataSources;
