@@ -99,6 +99,8 @@ struct OpaqueVTCompressionSession {
 	AVCodecContext *avctx;
 	AVFrame *frame;
 	AVPacket *packet;
+	VTPixelTransferSessionRef transfer; /* for a scaling mode other than stretching, with the session's transfer properties */
+	CVPixelBufferRef transferred; /* its latest image, in the size of the session */
 	CMVideoFormatDescriptionRef formatDesc;
 	EncItem *pendHead, *pendTail;
 	/* Presentation times of the latest frames by sequence number, for the decode times of the packets. */
@@ -854,6 +856,13 @@ static void close_encoder(VTCS s)
 	if (s->avctx) avcodec_free_context(&s->avctx);
 	if (s->frame) av_frame_free(&s->frame);
 	if (s->packet) av_packet_free(&s->packet);
+	if (s->transfer) {
+		VTPixelTransferSessionInvalidate(s->transfer);
+		CFRelease(s->transfer);
+		s->transfer = NULL;
+	}
+	CVPixelBufferRelease(s->transferred);
+	s->transferred = NULL;
 	EncItem *it = s->pendHead;
 	while (it) { EncItem *n = it->next; free_item(it); it = n; }
 	s->pendHead = s->pendTail = NULL;
@@ -904,6 +913,7 @@ static OSType pick_source_format(CFDictionaryRef attrs)
 	return fmt;
 }
 
+/* The buffers have the size that the attributes ask for: the encoder scales the images to the size of the session. */
 static CVPixelBufferPoolRef make_pool(int32_t w, int32_t h, OSType fmt, CFDictionaryRef srcAttrs)
 {
 	CFMutableDictionaryRef a = srcAttrs ? CFDictionaryCreateMutableCopy(NULL, 0, srcAttrs)
@@ -913,8 +923,8 @@ static CVPixelBufferPoolRef make_pool(int32_t w, int32_t h, OSType fmt, CFDictio
 	CFNumberRef nh = CFNumberCreate(NULL, kCFNumberSInt32Type, &h);
 	CFNumberRef nf = CFNumberCreate(NULL, kCFNumberSInt32Type, &fmt);
 	CFNumberRef nz = CFNumberCreate(NULL, kCFNumberSInt32Type, &zero);
-	CFDictionarySetValue(a, kCVPixelBufferWidthKey, nw);
-	CFDictionarySetValue(a, kCVPixelBufferHeightKey, nh);
+	CFDictionaryAddValue(a, kCVPixelBufferWidthKey, nw);
+	CFDictionaryAddValue(a, kCVPixelBufferHeightKey, nh);
 	CFDictionarySetValue(a, kCVPixelBufferPixelFormatTypeKey, nf);
 	if (srcAttrs == NULL) {
 		CFDictionarySetValue(a, CFSTR("ExtendedPixelsRight"), nz);
@@ -1418,6 +1428,52 @@ static bool fill_frame(VTCS s, CVPixelBufferRef pb)
 	return true;
 }
 
+/*
+ * The image in the size of the session when the pixel transfer properties ask for a scaling mode that keeps the shape of
+ * the image or cuts it. Otherwise, and for formats that cannot be transferred, the source itself, which fill_frame
+ * stretches. The result belongs to the session or is the source.
+ */
+static CVPixelBufferRef transfer_image(VTCS s, CVPixelBufferRef source)
+{
+	pthread_mutex_lock(&s->lock);
+	CFDictionaryRef properties = CFDictionaryGetValue(s->props, kVTCompressionPropertyKey_PixelTransferProperties);
+	if (properties)
+		CFRetain(properties);
+	pthread_mutex_unlock(&s->lock);
+	if (properties == NULL)
+		return source;
+
+	CVPixelBufferRef result = source;
+	CFTypeRef mode = CFDictionaryGetValue(properties, kVTPixelTransferPropertyKey_ScalingMode);
+	bool sameSize = CVPixelBufferGetWidth(source) == (size_t)s->width && CVPixelBufferGetHeight(source) == (size_t)s->height;
+	if (mode == NULL || CFEqual(mode, kVTScalingMode_Normal) ||
+		(sameSize && CVBufferGetAttachment(source, kCVImageBufferCleanApertureKey, NULL) == NULL &&
+		CVBufferGetAttachment(source, kCVImageBufferPixelAspectRatioKey, NULL) == NULL))
+		goto done;
+	if (s->transfer == NULL) {
+		if (VTPixelTransferSessionCreate(NULL, &s->transfer) != noErr) {
+			s->transfer = NULL;
+			goto done;
+		}
+		VTSessionSetProperties(s->transfer, properties);
+	}
+	OSType format = CVPixelBufferGetPixelFormatType(source);
+	if (s->transferred && CVPixelBufferGetPixelFormatType(s->transferred) != format) {
+		CVPixelBufferRelease(s->transferred);
+		s->transferred = NULL;
+	}
+	if (s->transferred == NULL &&
+		CVPixelBufferCreate(NULL, s->width, s->height, format, NULL, &s->transferred) != kCVReturnSuccess) {
+		s->transferred = NULL;
+		goto done;
+	}
+	if (VTPixelTransferSessionTransferImage(s->transfer, source, s->transferred) == noErr)
+		result = s->transferred;
+done:
+	CFRelease(properties);
+	return result;
+}
+
 static void encode_item(VTCS s, EncItem *it)
 {
 	pthread_mutex_lock(&s->lock);
@@ -1440,7 +1496,7 @@ static void encode_item(VTCS s, EncItem *it)
 		st = open_encoder(s);
 		s->encoderBaseSeq = s->nextSeq;
 	}
-	if (st == noErr && !fill_frame(s, it->pixelBuffer))
+	if (st == noErr && !fill_frame(s, transfer_image(s, it->pixelBuffer)))
 		st = kVTPixelTransferNotSupportedErr;
 	if (st == noErr) {
 		it->seq = s->nextSeq++;
