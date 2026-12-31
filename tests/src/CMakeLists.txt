@@ -511,6 +511,14 @@ endif()
 # The order of tool windows and documents on the classic screen is the program's
 darling_guest_test(classic_screen_tool_window_order DISPLAY ARCHS i386 LIBRARIES Carbon)
 
+# The window and menu titles of these programs are Pascal string literals
+foreach (test classic_modal_dialog_apple_event classic_screen_definition_over_window classic_screen_disabled_title
+		classic_screen_tool_window_order classic_screen_writes_around_window)
+	if (TARGET ${test}_i386)
+		target_compile_options(${test}_i386 PRIVATE -fpascal-strings)
+	endif()
+endforeach()
+
 # HIToolbox: NewControl with the classic definition IDs, and the auxiliary control record
 darling_guest_test(hitoolbox_classic_controls DISPLAY ARCHS i386 LIBRARIES Carbon)
 
