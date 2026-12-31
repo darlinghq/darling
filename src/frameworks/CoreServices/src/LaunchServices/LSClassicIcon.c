@@ -27,9 +27,11 @@
 #include <CoreServices/CoreServices.h>
 #include <LaunchServices/IconsCorePriv.h>
 #include "LSClassic.h"
+#include "LSIIgsIconFile.h"
 #include <limits.h>
 #include <pthread.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 
@@ -315,17 +317,28 @@ CFDataRef _LSCopyClassicIconData(const char *path)
 
 	if (path == NULL || stat(path, &st) != 0 || !S_ISREG(st.st_mode))
 		return NULL;
-	if (FSPathMakeRef((const UInt8 *) path, &ref, NULL) != noErr ||
-			FSGetCatalogInfo(&ref, kFSCatInfoFinderInfo, &info, NULL, NULL, NULL) != noErr)
-		return NULL;
-
-	OSType type, creator;
-	UInt16 flags;
-	memcpy(&type, info.finderInfo, sizeof(type));
-	memcpy(&creator, info.finderInfo + 4, sizeof(creator));
-	memcpy(&flags, info.finderInfo + 8, sizeof(flags));
+	Boolean haveInfo = FSPathMakeRef((const UInt8 *) path, &ref, NULL) == noErr &&
+		FSGetCatalogInfo(&ref, kFSCatInfoFinderInfo, &info, NULL, NULL, NULL) == noErr;
+	OSType type = 0, creator = 0;
+	UInt16 flags = 0;
+	if (haveInfo)
+	{
+		memcpy(&type, info.finderInfo, sizeof(type));
+		memcpy(&creator, info.finderInfo + 4, sizeof(creator));
+		memcpy(&flags, info.finderInfo + 8, sizeof(flags));
+	}
+	// A companion or a name suffix can identify the file when catalog information cannot.
+	size_t length;
+	uint8_t *bytes = _LSCopyIIgsIconData(path, type, creator, &length);
+	if (bytes != NULL)
+	{
+		CFDataRef family = CFDataCreate(NULL, bytes, (CFIndex) length);
+		free(bytes);
+		if (family != NULL)
+			return family;
+	}
 	// A file without a type and a custom icon is not of the classic Mac OS; its resources are not looked at
-	if (type == 0 && !(flags & kCustomIconFlag))
+	if (!haveInfo || (type == 0 && !(flags & kCustomIconFlag)))
 		return NULL;
 
 	CFDataRef family = NULL;
