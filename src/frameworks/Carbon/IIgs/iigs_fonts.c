@@ -396,6 +396,18 @@ static uint16_t obtain(struct iigs_managers *managers, uint32_t id, struct iigs_
 	return !best ? NO_FONT : best->stats & IN_MEMORY ? 0 : load_font_file(managers, best);
 }
 
+uint16_t iigs_font_install(struct iigs_managers *managers, uint32_t id)
+{
+	struct iigs_font *font;
+	id = real_id(managers, id);
+	uint16_t error = bad_id(id, 0);
+	if (!error)
+		error = obtain(managers, id, &font);
+	if (!error)
+		make_current(managers, font, id);
+	return error;
+}
+
 static uint16_t family_call(struct iigs_invocation *call)
 {
 	struct iigs_managers *managers = call->context;

@@ -674,7 +674,7 @@ if (TARGET iigs_guest)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 240)
 	endforeach()
 	# The managers, on the classic screen in both modes of the Super Hi-Res screen; needs a display
-	foreach (test IN ITEMS windows)
+	foreach (test IN ITEMS windows lineedit)
 		set(target iigs_${test}_i386)
 		add_darling_executable(${target} ARCHS i386 SOURCES "${CMAKE_SOURCE_DIR}/tests/iigs/check_${test}.c" $<TARGET_OBJECTS:iigs_guest>)
 		target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}/src/frameworks/Carbon/IIgs")

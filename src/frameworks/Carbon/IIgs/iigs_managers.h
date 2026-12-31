@@ -53,6 +53,13 @@ struct iigs_managers {
 		struct iigs_font_family *families;
 	} fonts;
 
+	struct {
+		bool started;
+		uint16_t owner, scrap_length;
+		uint32_t scrap; /* a handle */
+		struct iigs_line *list;
+	} lines;
+
 	bool auxiliary; /* QuickDraw II Auxiliary is started. */
 };
 
@@ -61,7 +68,8 @@ void iigs_managers_destroy(struct iigs_managers *managers);
 /* Adds the tool sets; they get the managers as their context. The Event Manager needs the dispatcher's tools. */
 bool iigs_managers_register(struct iigs_managers *managers, struct iigs_dispatch *dispatch);
 
-extern const struct iigs_handler_table iigs_event_handlers, iigs_window_handlers, iigs_auxiliary_handlers, iigs_font_handlers;
+extern const struct iigs_handler_table iigs_event_handlers, iigs_window_handlers, iigs_auxiliary_handlers, iigs_font_handlers,
+	iigs_line_handlers;
 
 /* Every call of a tool set on top of the windows begins with it: what the program has drawn into the screen since the last call is no
  * damage to repair, and the background of new parts of windows is the program's.
@@ -92,5 +100,20 @@ void iigs_windows_close(struct iigs_managers *managers);
 uint16_t iigs_managers_desk_window(struct iigs_managers *managers, struct iigs_desk_window_request *request);
 
 void iigs_fonts_close(struct iigs_managers *managers);
+/* InstallFont without a scaling word, for the current port */
+uint16_t iigs_font_install(struct iigs_managers *managers, uint32_t id);
+
+/* LineEdit's records; a handle that is not a record's does nothing. */
+enum iigs_line_action { IIGS_LINE_IDLE, IIGS_LINE_ACTIVATE, IIGS_LINE_DEACTIVATE, IIGS_LINE_UPDATE, IIGS_LINE_KEY, IIGS_LINE_CLICK,
+	IIGS_LINE_CUT, IIGS_LINE_COPY, IIGS_LINE_PASTE, IIGS_LINE_DELETE };
+uint16_t iigs_line_new(struct iigs_managers *managers, const Rect *dest, const Rect *view, uint16_t most, uint32_t *handle);
+void iigs_line_dispose(struct iigs_managers *managers, uint32_t handle);
+uint16_t iigs_line_do(struct iigs_managers *managers, uint32_t handle, enum iigs_line_action action, const struct iigs_event *event);
+void iigs_line_set_text(struct iigs_managers *managers, uint32_t handle, const uint8_t *text, uint32_t length);
+void iigs_line_select(struct iigs_managers *managers, uint32_t handle, uint16_t from, uint16_t to);
+void iigs_lines_close(struct iigs_managers *managers);
+/* Draws text in a rectangle of the current port, with wrap as LETextBox2 does. */
+uint16_t iigs_text_box(struct iigs_invocation *call, struct iigs_managers *managers, const uint8_t *text, uint32_t length, const Rect *rect,
+	int just, bool wrap);
 
 #endif
