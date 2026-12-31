@@ -44,12 +44,12 @@ allowed() {
 allowed "$1" || { echo "$1 is in the tree that is copied: use a directory under build-macos/" >&2; exit 2; }
 mkdir -p "$1" && build=$(cd -P "$1" && pwd -P) || exit 2
 shift
-probes=${*:-guard a b c d-setter d-tsd d-machdep d-trap d-gs f-vfork f-lseek f-pipe f-time f-fork-pid f-unset f-got f-host-symbol f-cpu g h e-missing e-sdk \
+probes=${*:-guard a b b-arm64-missing c d-setter d-tsd d-machdep d-trap d-gs f-vfork f-lseek f-pipe f-time f-fork-pid f-unset f-got f-host-symbol f-cpu g h e-missing e-sdk \
 	m-drop-any m-mq m-kobject m-legacy m-reread m-send-retry m-rcv-retry m-vector m-descriptors m-timeout m-vector-data m-notify m-voucher m-cast m-vector-reread m-restart-descriptors m-flags m-rcv-once \
 	m-limit m-vector-limit m-trailer m-large m-vector-receive m-internal-restart m-internal-timeout m-retry-timeout m-class}
 for probe in $probes; do
 	case $probe in
-	guard | a | b | c | d-setter | d-tsd | d-machdep | d-trap | d-gs | f-vfork | f-lseek | f-pipe | f-time | f-fork-pid | \
+	guard | a | b | b-arm64-missing | c | d-setter | d-tsd | d-machdep | d-trap | d-gs | f-vfork | f-lseek | f-pipe | f-time | f-fork-pid | \
 	f-unset | f-got | f-host-symbol | f-cpu | g | h | e-missing | e-sdk | \
 	m-drop-any | m-mq | m-kobject | m-legacy | m-reread | m-send-retry | m-rcv-retry | m-vector | m-descriptors | m-timeout | m-vector-data | m-notify | m-voucher | m-cast | \
 	m-vector-reread | m-restart-descriptors | m-flags | m-rcv-once | \
@@ -149,6 +149,9 @@ for probe in $probes; do
 		edit $xnu/libsyscall/mach/mach_init.c 's/#if defined\(DARLING\) && !defined\(DARLING_HOST_XNU\)\n(#include <darling)/#ifdef DARLING\n$1/' || applied= ;;
 	b) expect='\(b\)'
 		edit $xnu/osfmk/mach/arm/syscall_sw.h 's/#if defined\(DARLING\) && !defined\(DARLING_HOST_XNU\)/#ifdef DARLING/' || applied= ;;
+	b-arm64-missing) expect='\(b\) both, arm64 slice: no object sends through a legacy trap' why='mach_msg\.c\.o does not import _mach_msg2_trap'
+		# drop _mach_msg2_trap from arm64 mach_msg.c.o only, keeping x86_64 and the build intact
+		edit $xnu/libsyscall/mach/mach_msg.c 's/(static mach_msg_return_t\nmach_msg2_restart\()/#ifdef __arm64__\n#define mach_msg2_trap(a,b,c,d,e,f,g,h) ((void)(a),(void)(b),(void)(c),(void)(d),(void)(e),(void)(f),(void)(g),(void)(h), MACH_SEND_INVALID_DEST)\n#endif\n$1/' || applied= ;;
 	c) expect='\(c\)'
 		edit $xnu/darling/src/libsystem_kernel/CMakeLists.txt 's/\t\t\t\$\{libsyscall_pre1050_objects\}\n(\t\t\t\$<TARGET_OBJECTS:libsyscall_dynamic>\n\t\tDEPENDENCIES)/$1/' || applied= ;;
 	d-setter) expect='\(d\)'
@@ -272,7 +275,13 @@ for probe in $probes; do
 	fi
 	sh "$copy/tests/host-xnu/run.sh" "$dir" > "$build/$probe.log" 2>&1
 	status=$?
-	if [ $status != 0 ] && grep -Eq "^FAIL $expect" "$build/$probe.log" && { [ -z "$why" ] || grep -Eq "$why" "$build/$probe.log"; }; then
+	if [ $status != 0 ] && EXPECT="^FAIL $expect" WHY="$why" awk '
+		BEGIN { exp_re = ENVIRON["EXPECT"]; why_re = ENVIRON["WHY"]; in_blk = 0; ok = 0; matched = 0 }
+		$0 ~ exp_re { matched = 1; in_blk = 1; if (why_re == "") ok = 1; next }
+		in_blk && /^    / { if (why_re != "" && $0 ~ why_re) ok = 1; next }
+		{ in_blk = 0 }
+		END { exit !(matched && ok) }
+	' "$build/$probe.log"; then
 		echo "PROBE $probe: red as expected"
 	else
 		echo "PROBE $probe: DID NOT FAIL as expected (exit $status)"

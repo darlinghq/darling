@@ -74,12 +74,25 @@ check_slice() {
 	printf '%s\n' _calloc | diff - "$t/undefined" > "$t/undefined.diff"
 	result "(b) $label: undefined symbols" "$t/undefined.diff"
 	# a current XNU kills a send through the legacy traps in native programs: no object imports one, and mach_msg's
-	# imports the new one
+	# imports the new one. Skip arch-only objects that lack this slice (for example x86_64 select-pre1050.c.o).
 	{
-		find "$2/$libdir" -name '*.o' -exec nm -arch $arch -Au {} + > "$t/imports" &&
-			nm -arch $arch -Au "$static" >> "$t/imports" || echo "nm failed"
-		grep -E ' _mach_msg(_overwrite)?_trap$' "$t/imports"
-		grep -q '/mach_msg\.c\.o: _mach_msg2_trap$' "$t/imports" || echo "mach_msg.c.o does not import _mach_msg2_trap"
+		if find "$2/$libdir" -name '*.o' -exec sh -c '
+			arch=$1
+			shift
+			for obj do
+				archs=$(lipo -archs "$obj") || exit 1
+				[ -n "$archs" ] || exit 1
+				case " $archs " in
+				*" $arch "*) nm -arch "$arch" -Au "$obj" || exit 1 ;;
+				esac
+			done
+		' _ "$arch" {} + > "$t/imports" &&
+			nm -arch "$arch" -Au "$static" >> "$t/imports"; then
+			grep -E ' _mach_msg(_overwrite)?_trap$' "$t/imports"
+			grep -q '/mach_msg\.c\.o: _mach_msg2_trap$' "$t/imports" || echo "mach_msg.c.o does not import _mach_msg2_trap"
+		else
+			echo "nm or lipo failed"
+		fi
 	} > "$t/traps"
 	result "(b) $label: no object sends through a legacy trap" "$t/traps"
 
