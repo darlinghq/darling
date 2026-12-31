@@ -2433,6 +2433,20 @@ if ("i386" IN_LIST DARLING_ARCHS AND "x86_64" IN_LIST DARLING_ARCHS)
 	set_tests_properties(cgl_renderer_accelerated PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 240)
 endif()
 
+# objc: weak references at addresses in every part of the 32-bit space
+darling_guest_test(objc_weak_referrer_addresses ARCHS x86_64 i386 LIBRARIES objc)
+if (DARLING_PPC AND TARGET objc_ppc)
+	darling_ppc_executable(objc_weak_referrer_addresses_ppc
+		SOURCES objc_weak_referrer_addresses.c
+		START_FILE crt1.10.5
+		LIBRARIES objc system)
+	add_custom_target(objc_weak_referrer_addresses_ppc_build ALL)
+	add_dependencies(objc_weak_referrer_addresses_ppc_build objc_weak_referrer_addresses_ppc_ppc)
+	add_test(NAME objc_weak_referrer_addresses_ppc COMMAND ${DARLING_TEST_RUNNER}
+		"$<TARGET_PROPERTY:objc_weak_referrer_addresses_ppc_ppc,PPC_FILE>")
+	set_tests_properties(objc_weak_referrer_addresses_ppc PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120)
+endif()
+
 # X11: 32-bit pixel words in both byte orders (window icon, screen capture)
 set(word_order_variants "")
 foreach (arch IN ITEMS x86_64 i386)
