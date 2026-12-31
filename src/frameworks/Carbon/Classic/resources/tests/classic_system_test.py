@@ -699,7 +699,10 @@ def font_checks(res):
     check("NFNT 12: the tables follow the strike and end the resource", ow_at == loc_at + 2 * count and ow_at + 2 * count == len(d),
           (loc_at, ow_at, len(d)))
     ow = struct.unpack(">%dH" % count, d[ow_at:])
-    check("NFNT 12: from kCommandCharCode ($11)", first == 0x11, first)
+    check("NFNT 12: from $00", first == 0, first)
+    # null and return take no room, the tab is a space (IM volume I, Font Manager, "Characters in a Font")
+    check("NFNT 12: null, tab and return", [ow[c - first] & 0xFF for c in (0x00, 0x0D)] == [0, 0] and ow[0x09 - first] == ow[0x20 - first]
+          and ow[0x09 - first] != 0xFFFF, (ow[0], ow[9], ow[13], ow[32]))
     check("NFNT 12: the command, check and diamond marks and the letters have glyphs",
           all(ow[c - first] != 0xFFFF for c in (0x11, 0x12, 0x13, 0x41, 0x61, 0x80)))
     # $14 (kAppleLogoCharCode, the Apple menu's title) and $F0 (the Apple logo's place in Mac OS Roman) draw Darling's own logo, not
