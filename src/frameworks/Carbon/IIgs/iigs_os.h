@@ -9,6 +9,9 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+/* What GetVersion returns. GUESS: a version of GS/OS with the calls that the manuals of System 6 describe. */
+#define IIGS_OS_VERSION 0x0402u
+
 /* The embedder owns this state and can use it for one program after the other. The functions below return GS/OS errors, or 0. */
 struct iigs_os;
 struct iigs_os *iigs_os_create(void);

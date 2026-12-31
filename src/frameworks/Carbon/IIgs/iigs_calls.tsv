@@ -143,6 +143,25 @@ tool	210C	ErrWriteCString	0	4	Toolbox Ref. 2, ch. 23
 tool	220C	ReadChar	2	2	Toolbox Ref. 2, ch. 23
 tool	230C	TextReadBlock	0	4,2,2,2	Toolbox Ref. 2, ch. 23
 tool	240C	ReadLine	2	4,2,2,2	Toolbox Ref. 2, ch. 23
+tool	0111	LoaderInitialization	0	-	GS/OS Ref., ch. 8
+tool	0211	LoaderStartup	0	-	GS/OS Ref., ch. 8
+tool	0311	LoaderShutDown	0	-	GS/OS Ref., ch. 8
+tool	0411	LoaderVersion	2	-	GS/OS Ref., ch. 8
+tool	0511	LoaderReset	0	-	GS/OS Ref., ch. 8
+tool	0611	LoaderStatus	2	-	GS/OS Ref., ch. 8
+tool	0911	InitialLoad	10	2,4,2	GS/OS Ref., ch. 8
+tool	0A11	Restart	10	2	GS/OS Ref., ch. 8
+tool	0B11	LoadSegNum	4	2,2,2	GS/OS Ref., ch. 8
+tool	0C11	UnloadSegNum	0	2,2,2	GS/OS Ref., ch. 8
+tool	0D11	LoadSegName	10	2,4,4	GS/OS Ref., ch. 8
+tool	0E11	UnloadSeg	6	4	GS/OS Ref., ch. 8
+tool	1011	GetUserID	2	4	GS/OS Ref., ch. 8
+tool	1111	LGetPathname	4	2,2	GS/OS Ref., ch. 8
+tool	1211	UserShutDown	2	2,2	GS/OS Ref., ch. 8
+tool	1311	RenamePathname	0	4,4	GS/OS Ref., ch. 8
+tool	2011	InitialLoad2	10	2,4,2,2	GS/OS Ref., ch. 8
+tool	2111	GetUserID2	2	4	GS/OS Ref., ch. 8
+tool	2211	LGetPathname2	4	2,2	GS/OS Ref., ch. 8
 os	0001	CREATE	0	4,2,2,4,2,2,2	GS/OS Ref., app. A, p. 369
 os	0002	DESTROY	0	4	GS/OS Ref., app. A, p. 374
 os	0004	CHANGE_PATH	0	4,4	GS/OS Ref., app. A, p. 365

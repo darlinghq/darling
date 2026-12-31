@@ -33,6 +33,7 @@ struct iigs_omf_segment {
 struct iigs_omf_error {
 	size_t offset;
 	const char *message;
+	uint16_t code; /* the error of the System Loader for a file that it does not take, or 0 */
 };
 struct iigs_omf *iigs_omf_parse(const uint8_t *bytes, size_t length, struct iigs_omf_error *error);
 void iigs_omf_free(struct iigs_omf *file);
@@ -66,11 +67,16 @@ bool iigs_omf_load_resolved(const struct iigs_omf *file, struct iigs_mm *mm, uin
 bool iigs_omf_load_segment(struct iigs_mm *mm, struct iigs_omf_image *image, size_t index,
 	struct iigs_omf_error *error);
 bool iigs_omf_unload_segment(struct iigs_mm *mm, struct iigs_omf_image *image, size_t index);
+/* Make the block of a segment purgeable. The segment has to be loaded again, also if the block is still there. */
+void iigs_omf_release_segment(struct iigs_mm *mm, struct iigs_omf_image *image, size_t index);
 void iigs_omf_unload(struct iigs_mm *mm, struct iigs_omf_image *image);
 
 /* The steps of iigs_omf_load_resolved, for a launch that runs initialization segments between them */
-bool iigs_omf_prepare(const struct iigs_omf *file, struct iigs_mm *mm, uint16_t owner,
+/* attributes are more attributes for the blocks of the segments, except the direct page. */
+bool iigs_omf_prepare(const struct iigs_omf *file, struct iigs_mm *mm, uint16_t owner, uint16_t attributes,
 	struct iigs_omf_image *image, struct iigs_omf_error *error);
+/* A program without a direct-page/stack segment gets 4 KB for it when it starts. */
+bool iigs_omf_default_stack(struct iigs_mm *mm, struct iigs_omf_image *image, struct iigs_omf_error *error);
 bool iigs_omf_materialize_static(struct iigs_mm *mm, struct iigs_omf_image *image, size_t index,
 	struct iigs_omf_error *error);
 bool iigs_omf_jump(struct iigs_mm *mm, struct iigs_omf_image *image,

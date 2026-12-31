@@ -6,12 +6,15 @@
 #define IIGS_TOOLS_INTERNAL_H
 
 #include "iigs_handlers.h"
+#include "iigs_os.h"
 #include "iigs_tools.h"
 
 /* Technical Note 100 */
 #define IIGS_TOOL_LOCATOR_VERSION 0x0300u
 #define IIGS_MISC_TOOLS_VERSION 0x0301u
 #define IIGS_TEXT_TOOLS_VERSION 0x0300u
+/* GUESS: that of GS/OS, which the loader is a part of. The manual gives only the format. */
+#define IIGS_LOADER_VERSION IIGS_OS_VERSION
 
 #define IIGS_HEARTBEAT_TASKS 256u
 
@@ -66,12 +69,17 @@ struct iigs_tools {
 	struct { uint16_t x, y, mode; bool down; } mouse; /* as last read */
 };
 
-extern const struct iigs_handler_table iigs_locator_handlers, iigs_misc_handlers, iigs_text_handlers;
+extern const struct iigs_handler_table iigs_locator_handlers, iigs_misc_handlers, iigs_text_handlers, iigs_loader_handlers;
 
 /* TextBootInit */
 void iigs_text_reset(struct iigs_tools *tools);
 /* Go on with the call that waits for a character. */
 uint16_t iigs_text_continue(struct iigs_invocation *call);
+
+/* The program's jump through a jump table: load the segment that it wants. */
+bool iigs_loader_jump(struct iigs_dispatch *dispatch, uint32_t instruction, uint32_t *target);
+/* An initialization segment will not return. */
+void iigs_loader_abandon(struct iigs_dispatch *dispatch);
 
 /* What BootInit does, and Reset; memory is NULL while there is no guest yet. */
 void iigs_misc_boot(struct iigs_tools *tools, struct iigs_memory *memory);

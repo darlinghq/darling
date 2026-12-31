@@ -74,6 +74,7 @@ struct iigs_guest_frame {
 
 struct iigs_os;
 struct iigs_tools;
+struct iigs_loader;
 /* The state of one machine. The embedder sets mm, and os, tools, libraries and unserved if it has any, and the rest to zero. Without tools
  * (iigs_tools.h) the Memory Manager is the only tool set of its own.
  */
@@ -85,12 +86,13 @@ struct iigs_dispatch {
 	void (*unserved)(void *context, const struct iigs_dispatch_result *result);
 	void *unserved_context;
 	struct iigs_omf_libraries libraries;
-	struct iigs_omf_image *image;
+	struct iigs_omf_image *image; /* of the program; NULL once it is shut down */
+	struct iigs_loader *loader;   /* the other files that the System Loader has loaded; see iigs_loader_clear */
 	struct iigs_toolset toolsets[256]; /* see iigs_dispatch_register */
 	struct iigs_dispatch_result result;
 	struct {
 		size_t next;
-		uint16_t stack;
+		uint16_t owner, stack;
 		bool emulation, active;
 	} launch;
 	struct {
@@ -115,6 +117,9 @@ bool iigs_dispatch_trap(void *context, struct iigs_cpu *cpu);
  */
 bool iigs_dispatch_launch(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu,
 	const struct iigs_omf *file, uint16_t owner, struct iigs_omf_image *image, struct iigs_omf_error *error);
+
+/* Forget what the calls of the System Loader have loaded. The embedder does it before it destroys mm or starts another program. */
+void iigs_loader_clear(struct iigs_dispatch *dispatch);
 
 /* Ask again for the character that a call of the Text Tool Set waits for. False if there is still none, or for another reason that the
  * result tells.

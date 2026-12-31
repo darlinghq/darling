@@ -337,8 +337,7 @@ static uint16_t system_info(struct os_call *call)
 		return os_result_string(call, os_arg(call, 1), name);
 	}
 	case 0x2a:
-		/* GUESS: report a GS/OS version with the documented System 6 call surface. */
-		os_put(call, 1, 0x0402);
+		os_put(call, 1, IIGS_OS_VERSION);
 		return 0;
 	default: return 0;
 	}
