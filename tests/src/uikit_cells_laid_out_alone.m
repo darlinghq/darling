@@ -36,6 +36,31 @@ static int measured[32], failures, rows;
 }
 @end
 
+typedef NS_ENUM(int, Change) { ChangeNothing, ChangeSize, ChangeConstant, ChangeCell };
+
+/* Changes what its constraints read while it is laid out. */
+@interface ChangingCell : UITableViewCell {
+@public
+	Change change;
+	int laidOut;
+	NSLayoutConstraint *leading;
+	UILabel *label;
+}
+@end
+@implementation ChangingCell
+- (void)layoutSubviews
+{
+	laidOut++;
+	[super layoutSubviews];
+	if (change == ChangeSize)
+		[label invalidateIntrinsicContentSize];
+	else if (change == ChangeConstant)
+		leading.constant += 1;
+	else if (change == ChangeCell)
+		[self setNeedsUpdateConstraints];
+}
+@end
+
 static CountingLabel *addLabel(int tag, UIView *view, CGFloat top)
 {
 	CountingLabel *label = [[CountingLabel alloc] init];
@@ -177,6 +202,38 @@ int main(void)
 		table.frame = CGRectMake(0, 0, 150, 800);
 		layOut(root);
 		CHECK("a narrower table has narrower rows", label.frame.size.width == 130 && labelInRow(table, 3).frame.size.width == 130);
+
+		/* A cell is not laid out for what its constraints read, neither from its -layoutSubviews nor from outside. */
+		for (Change change = ChangeNothing; change <= ChangeCell; change++) {
+			root = newRoot();
+			ChangingCell *cell = [[ChangingCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
+			cell->change = change;
+			cell.frame = CGRectMake(0, 0, 200, 60);
+			cell->label = [[UILabel alloc] init];
+			cell->label.translatesAutoresizingMaskIntoConstraints = NO;
+			[cell.contentView addSubview:cell->label];
+			cell->leading = [cell->label.leadingAnchor constraintEqualToAnchor:cell.contentView.leadingAnchor constant:3];
+			[NSLayoutConstraint activateConstraints:@[cell->leading, [cell->label.topAnchor constraintEqualToAnchor:cell.contentView.topAnchor]]];
+			[root addSubview:cell];
+			layOut(root);
+			BOOL clean = cell->laidOut > 0 && ![cell.layer needsLayout] && ![root.layer needsLayout];
+			cell->laidOut = 0;
+			layOut(root);
+			if (!clean || cell->laidOut != 0)
+				printf("     change %d: %d more times\n", change, cell->laidOut);
+			CHECK("a cell that changes its constraints is not laid out again for them", clean && cell->laidOut == 0);
+			cell->leading.constant = 20;
+			layOut(root);
+			[cell->label invalidateIntrinsicContentSize];
+			layOut(root);
+			CHECK("a change from outside moves the label only", cell->laidOut == 0 && cell->label.frame.origin.x == 20);
+			[cell setNeedsUpdateConstraints];
+			layOut(root);
+			CHECK("the cell's own constraints lay it out", cell->laidOut == 1);
+			[cell setNeedsLayout];
+			layOut(root);
+			CHECK("and so does -setNeedsLayout", cell->laidOut == 2);
+		}
 
 		/* A constraint from outside. */
 		root = newRoot();

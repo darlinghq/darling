@@ -53,6 +53,8 @@ static BOOL solving;
 	NSMutableArray<UILayoutGuide *> *guides;
 	_UISystemLayoutGuide *system[SystemGuideCount];
 	BOOL noTranslation, updated, preservesSuperviewMargins, marginsIgnoreSafeArea;
+	/* Its -layoutSubviews is running. */
+	BOOL layingOut;
 	uint64_t intrinsicInvalidatedAt;
 	/* The width the second intrinsic size calculation was made for; 0 for none. */
 	CGFloat secondPassWidth;
@@ -189,6 +191,18 @@ static void markChanged(UIView *view)
 	markRoot(rootOf(view));
 }
 
+/* QUIRK: has the pass that lays out the view made again.  A view that is laid out
+ * alone is not laid out itself for this, only what the pass moves is: a cell whose
+ * -layoutSubviews changes its constraints, or a size they use, is not laid out
+ * again and again.  Not documented.  Evidence: black-box observation on macOS
+ * 26.7.3 (Mac Catalyst, tier 2).  Test: tests/src/uikit_cells_laid_out_alone.m */
+static void askForPass(UIView *view)
+{
+	while ([view superview] != nil)
+		view = [view superview];
+	[[view layer] setNeedsLayout];
+}
+
 static void markAloneBelow(UIView *view)
 {
 	for (UIView *subview in [view subviews]) {
@@ -211,8 +225,9 @@ static void constraintsChanged(UIView *view)
 	markChanged(view);
 	/* The layers are flagged directly: invalidating constraints or the intrinsic content size does not send
 	 * -setNeedsLayout (checked on macOS 26.7.3, Mac Catalyst).  Test: uikit_swift_property_wrappers. */
-	[[view layer] setNeedsLayout];
-	[[rootOf(view) layer] setNeedsLayout];
+	if (!layoutState(view)->layingOut || !laidOutAlone(view))
+		[[view layer] setNeedsLayout];
+	askForPass(view);
 }
 
 void _UIViewLayoutInputsDidChange(UIView *view)
@@ -265,7 +280,7 @@ void _UIViewIntrinsicSizeDidInvalidate(UIView *view)
 	 * pass asks for the size again, and only a changed frame has its superview
 	 * laid out. Not documented. Evidence: black-box observation on macOS 26.7.3
 	 * (Mac Catalyst, tier 2). Test: tests/src/uikit_invalidate_size.m */
-	[[rootOf(view) layer] setNeedsLayout];
+	askForPass(view);
 }
 
 static BOOL itemIsWithin(id item, UIView *view)
@@ -410,6 +425,19 @@ static void updateSystemGuides(UIView *view)
 	}
 	for (UIView *subview in [view subviews])
 		updateSystemGuides(subview);
+}
+
+/* Around -layoutSubviews.  Returns the previous value. */
+BOOL _UIViewSetLayingOut(UIView *view, BOOL layingOut)
+{
+	if (!usesConstraints)
+		return NO;
+	_UIViewLayoutState *state = layingOut ? layoutState(view) : existingState(view);
+	if (state == nil)
+		return NO;
+	BOOL previous = state->layingOut;
+	state->layingOut = layingOut;
+	return previous;
 }
 
 #pragma mark - The layout pass
@@ -835,22 +863,83 @@ static char containerSafeAreaKey;
 - (float)_layoutCompressionPriorityForAxis:(NSInteger)axis { return [self contentCompressionResistancePriorityForAxis:axis]; }
 - (BOOL)_layoutIgnoresBoundsOrigin { return NO; }
 
-/* Views with a font (labels, text views) centre their text vertically; the baselines of
- * other views are their edges. */
+/* For the system spacing between baselines. */
+- (BOOL)_layoutLineHeight:(CGFloat *)height depth:(CGFloat *)depth lastLine:(BOOL)last
+{
+	UIView *text = last ? [self viewForLastBaselineLayout] : [self viewForFirstBaselineLayout];
+	if (text != nil && text != self)
+		return [text _layoutLineHeight:height depth:depth lastLine:last];
+	if (![self isKindOfClass:[UILabel class]] && ![self isKindOfClass:[UITextField class]] && ![self isKindOfClass:[UITextView class]])
+		return NO;
+	UIFont *font = [(UILabel *)self font];
+	if (font == nil)
+		return NO;
+	*height = [font lineHeight];
+	*depth = -[font descender];
+	return YES;
+}
+
+/* QUIRK: a baseline lies on a whole point, for the first line from the top and for
+ * the last from the bottom of a line's rounded height.  Text fields have one in the
+ * middle, text views that scroll and views that only have a font none.  A view that
+ * names another one for its baseline has that one's.  Only the last is documented.
+ * Evidence: black-box observation on macOS 26.7.3 (Mac Catalyst, tier 2).
+ * Test: tests/src/uikit_baselines.m */
+static CGFloat depthOfLine(UIFont *font)
+{
+	static char key;
+	NSNumber *depth = objc_getAssociatedObject(font, &key);
+	if (depth == nil) {
+		UILabel *line = [[UILabel alloc] init];
+		[line setFont:font];
+		[line setText:@"x"];
+		depth = @([line intrinsicContentSize].height - round([font ascender]));
+		objc_setAssociatedObject(font, &key, depth, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+	}
+	return [depth doubleValue];
+}
+
 - (CGFloat)_layoutFirstBaselineOffsetFromTop
 {
-	if (![self respondsToSelector:@selector(font)])
+	UIView *view = [self viewForFirstBaselineLayout];
+	if (view != nil && view != self) {
+		CGFloat offset = [view _layoutFirstBaselineOffsetFromTop];
+		if ([self isKindOfClass:[UIStackView class]])
+			return offset + ([(UIStackView *)self isLayoutMarginsRelativeArrangement] ? [self layoutMargins].top : 0);
+		return [view isDescendantOfView:self] ? [view convertPoint:CGPointMake(0, offset) toView:self].y : offset;
+	}
+	if ([self isKindOfClass:[UILabel class]])
+		return round([[(UILabel *)self _fontOfBaseline:NO] ascender]);
+	if ([self isKindOfClass:[UITextView class]] && ![(UITextView *)self isScrollEnabled])
+		return [(UITextView *)self textContainerInset].top + round([[(UITextView *)self font] ascender]);
+	if (![self isKindOfClass:[UITextField class]] && ![self isKindOfClass:[UIButton class]])
 		return 0;
 	UIFont *font = (UIFont *)[(id)self font];
-	return MAX(0, ([self bounds].size.height - [font lineHeight]) / 2) + [font ascender];
+	return round(MAX(0, ([self bounds].size.height - [font lineHeight]) / 2) + [font ascender]);
 }
 
 - (CGFloat)_layoutLastBaselineOffsetFromBottom
 {
-	if (![self respondsToSelector:@selector(font)])
+	UIView *view = [self viewForLastBaselineLayout];
+	if (view != nil && view != self) {
+		CGFloat offset = [view _layoutLastBaselineOffsetFromBottom];
+		if ([self isKindOfClass:[UIStackView class]])
+			return offset + ([(UIStackView *)self isLayoutMarginsRelativeArrangement] ? [self layoutMargins].bottom : 0);
+		if (![view isDescendantOfView:self])
+			return offset;
+		CGRect bounds = [view bounds];
+		return CGRectGetMaxY([self bounds]) - [view convertPoint:CGPointMake(0, CGRectGetMaxY(bounds) - offset) toView:self].y;
+	}
+	if ([self isKindOfClass:[UILabel class]]) {
+		UIFont *font = [(UILabel *)self _fontOfBaseline:YES];
+		return font != nil ? depthOfLine(font) : 0;
+	}
+	if ([self isKindOfClass:[UITextView class]] && ![(UITextView *)self isScrollEnabled])
+		return [(UITextView *)self textContainerInset].bottom + depthOfLine([(UITextView *)self font]);
+	if (![self isKindOfClass:[UITextField class]] && ![self isKindOfClass:[UIButton class]])
 		return 0;
-	UIFont *font = (UIFont *)[(id)self font];
-	return MAX(0, ([self bounds].size.height - [font lineHeight]) / 2) - [font descender];
+	CGFloat height = [self bounds].size.height;
+	return height > 0 ? height - [self _layoutFirstBaselineOffsetFromTop] : depthOfLine((UIFont *)[(id)self font]);
 }
 
 - (CGSize)_intrinsicContentSizeForLayout { return [self intrinsicContentSize]; }

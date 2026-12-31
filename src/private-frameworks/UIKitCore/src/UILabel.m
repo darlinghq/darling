@@ -16,6 +16,7 @@
  You should have received a copy of the GNU General Public License
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
+#import "UIKitLayoutPrivate.h"
 #import "UIKitPrivate.h"
 #import <CoreText/CoreText.h>
 #import "UIKitNibCoding.h"
@@ -428,6 +429,29 @@ static void setFontAttribute(NSMutableAttributedString *string, UIFont *font, CG
 {
 	CGRect bounds = CGRectMake(0, 0, size.width > 0 ? size.width : CGFLOAT_MAX, CGFLOAT_MAX);
 	return [self textRectForBounds:bounds limitedToNumberOfLines:_numberOfLines].size;
+}
+
+/* QUIRK: the baselines are those of the text the label itself holds, in that text's fonts.  A label
+ * without text has them for the font its getter gives; one whose getter gives a text it does not hold,
+ * as a subclass that shows its text in another label may, has its first at the top and its last at the
+ * bottom edge.  Not documented.  Evidence: black-box observation on macOS 26.7.3 (Mac Catalyst, tier 2;
+ * measured there for one line only).  Test: tests/src/uikit_baselines.m */
+- (UIFont *)_fontOfBaseline:(BOOL)last
+{
+	if ([_text length] == 0 && [_attributedText length] == 0)
+		return [[self text] length] == 0 ? [self font] : nil;
+	UIFont *own = _font ?: defaultFont();
+	if ([_attributedText length] == 0)
+		return own;
+	UIFont *found = nil;
+	NSUInteger length = [_attributedText length];
+	NSRange range = NSMakeRange(0, 0);
+	while (NSMaxRange(range) < length) {
+		UIFont *font = [_attributedText attribute:NSFontAttributeName atIndex:NSMaxRange(range) effectiveRange:&range] ?: own;
+		if (found == nil || (_numberOfLines == 1 ? [font ascender] > [found ascender] : last))
+			found = font;
+	}
+	return found;
 }
 
 - (CGSize)intrinsicContentSize

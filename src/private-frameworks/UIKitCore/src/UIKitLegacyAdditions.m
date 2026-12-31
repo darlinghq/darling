@@ -107,7 +107,10 @@
 
 static char spacingKey;
 
-/* Stored only: the arrangement still uses the stack view's spacing. */
+@interface UIStackView (UIKitArrangement)
+- (void)_arrangementChanged;
+@end
+
 @implementation UIStackView (UIKitCustomSpacing)
 
 - (void)setCustomSpacing:(CGFloat)spacing afterView:(UIView *)view
@@ -118,6 +121,7 @@ static char spacingKey;
 		objc_setAssociatedObject(self, &spacingKey, table, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 	}
 	[table setObject:@(spacing) forKey:view];
+	[self _arrangementChanged];
 }
 
 - (CGFloat)customSpacingAfterView:(UIView *)view
