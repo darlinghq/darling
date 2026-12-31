@@ -671,6 +671,18 @@ if (TARGET iigs_guest)
 		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 240)
 	endforeach()
+	# The managers, on the classic screen in both modes of the Super Hi-Res screen; needs a display
+	foreach (test IN ITEMS windows)
+		set(target iigs_${test}_i386)
+		add_darling_executable(${target} ARCHS i386 SOURCES "${CMAKE_SOURCE_DIR}/tests/iigs/check_${test}.c" $<TARGET_OBJECTS:iigs_guest>)
+		target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}/src/frameworks/Carbon/IIgs")
+		target_link_libraries(${target} cxx CoreServices Carbon)
+		target_link_options(${target} PRIVATE -Wl,-sdk_version,10.5)
+		foreach (width IN ITEMS 320 640)
+			add_test(NAME iigs_${test}_${width}_i386 COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}> ${width})
+			set_tests_properties(iigs_${test}_${width}_i386 PROPERTIES TIMEOUT 240)
+		endforeach()
+	endforeach()
 endif()
 
 # libsystem_kernel: <file>/..namedfork/rsrc, also of files on a mounted MFS image

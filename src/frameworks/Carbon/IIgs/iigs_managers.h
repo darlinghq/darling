@@ -6,11 +6,42 @@
 #define IIGS_MANAGERS_H
 
 #include "iigs_grafport.h"
+#include "iigs_tools.h"
+
+#define IIGS_EVENT_SIZE 16u
+
+/* An event record; where is on the screen. */
+struct iigs_event {
+	uint16_t what, modifiers;
+	uint32_t message, when;
+	Point where;
+};
 
 struct iigs_managers {
 	struct iigs_qd *qd;
 	struct iigs_memory *memory;
 	struct iigs_mm *mm;
+	struct iigs_dispatch *dispatch;
+
+	struct {
+		bool started;
+		uint16_t direct_page, mask, limit, translation;
+		uint32_t size, count;
+		struct iigs_event *queue; /* the oldest first */
+		UInt32 last_pass;
+	} events;
+
+	struct {
+		bool started, was_system; /* was_system: the window that was deactivated last belongs to the system */
+		uint16_t owner, global;
+		uint32_t port, room;      /* the manager's port, and memory for a rectangle that a routine of the program gets */
+		uint32_t handles[2];      /* the blocks of both */
+		uint32_t desk, pattern;   /* the region of the desk as a handle, and what the program gave as its pattern */
+		uint32_t background;      /* a region of the program that follows the desk not covered by windows */
+		uint32_t info_port;       /* the current port before StartInfoDrawing */
+		uint32_t colors;          /* the color table of new windows that name none, or 0 */
+		struct iigs_window *list;
+	} windows;
 
 	struct {
 		bool started;
@@ -26,10 +57,33 @@ struct iigs_managers {
 
 void iigs_managers_create(struct iigs_managers *managers, struct iigs_qd *qd);
 void iigs_managers_destroy(struct iigs_managers *managers);
-/* Adds the tool sets; they get the managers as their context. */
+/* Adds the tool sets; they get the managers as their context. The Event Manager needs the dispatcher's tools. */
 bool iigs_managers_register(struct iigs_managers *managers, struct iigs_dispatch *dispatch);
 
-extern const struct iigs_handler_table iigs_auxiliary_handlers, iigs_font_handlers;
+extern const struct iigs_handler_table iigs_event_handlers, iigs_window_handlers, iigs_auxiliary_handlers, iigs_font_handlers;
+
+/* Every call of a tool set on top of the windows begins with it: what the program has drawn into the screen since the last call is no
+ * damage to repair, and the background of new parts of windows is the program's.
+ */
+struct iigs_managers *iigs_managers_enter(struct iigs_invocation *call);
+
+/* Before a call of Darling's that follows the mouse from a click at where; the first one only says whether the button is up again */
+bool iigs_event_click_over(struct iigs_managers *managers, Point *where);
+void iigs_event_before_tracking(struct iigs_managers *managers, Point where);
+/* The next event of the mask, or a null event and false; windows: activate and update events too */
+bool iigs_event_next(struct iigs_managers *managers, uint16_t mask, bool remove, bool windows, struct iigs_event *event);
+void iigs_event_pack(uint8_t *bytes, const struct iigs_event *event);
+void iigs_event_unpack(const uint8_t *bytes, struct iigs_event *event);
+void iigs_events_close(struct iigs_managers *managers);
+
+/* The address of the port that stands for a window of ours, or 0 */
+uint32_t iigs_window_address(struct iigs_managers *managers, WindowRef ref);
+/* For an activate event: whether the active window changes between one of the program and one of the system */
+bool iigs_window_changes_kind(struct iigs_managers *managers, uint32_t address, bool active, bool remember);
+void iigs_windows_background(struct iigs_managers *managers);
+void iigs_windows_close(struct iigs_managers *managers);
+/* What the Desk Manager asks for, as desk_window of struct iigs_tools_host; the context there is the embedder's. */
+uint16_t iigs_managers_desk_window(struct iigs_managers *managers, struct iigs_desk_window_request *request);
 
 void iigs_fonts_close(struct iigs_managers *managers);
 

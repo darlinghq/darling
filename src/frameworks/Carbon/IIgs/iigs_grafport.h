@@ -161,6 +161,10 @@ uint16_t iigs_text_bounds(struct iigs_qd *qd, const uint8_t *text, uint32_t leng
 uint16_t iigs_text_info(struct iigs_qd *qd, int16_t info[4]);
 /* The system font in a new block of the program */
 uint16_t iigs_system_font(struct iigs_qd *qd, uint32_t *handle);
+/* For the launcher, before its screen begins: Darling's managers draw their texts with family 0 of the open resource files, which becomes
+ * the font that the program draws with.
+ */
+bool iigs_system_font_install(void);
 void iigs_system_font_dispose(struct iigs_qd *qd);
 /* Darling's font of the family number, plain, as a font of the guest in a new block */
 uint16_t iigs_make_font(struct iigs_qd *qd, uint16_t family, uint8_t size, uint16_t owner, uint32_t *handle);
