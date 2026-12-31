@@ -1858,6 +1858,18 @@ int darling_pw_stream_get_time(struct darling_pw_stream* stream, struct darling_
 			out->delay_ticks -= (int64_t) ((uint64_t) age_ns * time.rate.denom
 				/ ((uint64_t) time.rate.num * 1000000000));
 	}
+	else if (stream->config.media == DARLING_PW_MEDIA_AUDIO && time.rate.num && time.rate.denom)
+	{
+		/* What was recorded time.delay before time.now is older than that by now. */
+		struct timespec now;
+		int64_t age_ns;
+
+		clock_gettime(CLOCK_MONOTONIC, &now);
+		age_ns = (int64_t) now.tv_sec * 1000000000 + now.tv_nsec - time.now;
+		if (age_ns > 0 && age_ns < 1000000000)
+			out->delay_ticks += (int64_t) ((uint64_t) age_ns * time.rate.denom
+				/ ((uint64_t) time.rate.num * 1000000000));
+	}
 	return 0;
 }
 

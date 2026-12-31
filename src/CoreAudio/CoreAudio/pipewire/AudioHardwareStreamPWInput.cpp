@@ -34,7 +34,8 @@ void AudioHardwareStreamPWInput::processBuffer(const darling_pw_buffer& buffer,
 				break;
 
 			const size_t bytes = size_t(frames) * bytesPerFrame;
-			const Timestamps stamp = timestamps(startFrame + PWFramesForBytes(used, bytesPerFrame), true);
+			const Timestamps stamp = timestamps(startFrame + PWFramesForBytes(used, bytesPerFrame), true,
+				PWFramesForBytes(used, bytesPerFrame));
 
 			AudioBufferList list{};
 			list.mNumberBuffers = 1;

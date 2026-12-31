@@ -590,3 +590,6 @@
 [submodule "src/external/harfbuzz"]
 	path = src/external/harfbuzz
 	url = ../darling-harfbuzz.git
+[submodule "src/external/speexdsp"]
+	path = src/external/speexdsp
+	url = ../darling-speexdsp.git
