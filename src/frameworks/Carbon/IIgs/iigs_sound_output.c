@@ -12,10 +12,10 @@
  * more of them than are queued. A device that takes nothing for GONE microseconds is not waited for. The channel is given up REST
  * microseconds after the last use of the sound chip, so that the device of the host can sleep. */
 enum { PIECE = IIGS_DOC_RATE / 100, PIECES = 24, PIECE_TIME = 10000, LATE = 100000, GONE = 1000000, REST = 30000000 };
-/* How many pieces are on their way to the device. All of them delay a sound, and too few leave a gap: there have to be as many as the device
- * takes between two polls, which depends on the size of its buffer and on the program. It starts with MOST, and later it is what was
- * taken in the last WINDOW to two of them, and SPARE. */
-enum { MOST = 8, SPARE = 2, WINDOW = 1000000 };
+/* How many pieces are on their way to the device. All of them delay a sound, and too few leave a gap. A device takes its sound in bites, whose
+ * size only it knows, so there are as many pieces as it took between two polls in the last WINDOW to two of them, and SPARE. Before that is
+ * known, there are MOST. */
+enum { MOST = 8, SPARE = 1, WINDOW = 1000000 };
 
 struct iigs_output {
 	struct iigs_sound *sound;
@@ -147,7 +147,8 @@ static bool open_or_rest(struct iigs_output *output, uint64_t time)
 		output->queued = output->seen = 0;
 		atomic_store(&output->played, 0);
 		output->moved = output->window = time;
-		output->taken[0] = output->taken[1] = MOST;
+		output->taken[0] = MOST;
+		output->taken[1] = 0;
 	} else if (output->channel && time - output->used >= REST) {
 		close_channel(output);
 	}
@@ -163,10 +164,12 @@ static bool supply(struct iigs_output *output, uint64_t time)
 	unsigned played = atomic_load(&output->played);
 	if (played != output->seen)
 		output->moved = time;
-	if (output->steady)
+	if (output->steady) {
 		measure(output, played - output->seen, time);
-	else if (played >= MOST)
+	} else if (played >= MOST) {
 		output->steady = true;
+		output->window = time;
+	}
 	output->seen = played;
 	if (time - output->moved >= GONE)
 		return false;

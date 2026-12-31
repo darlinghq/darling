@@ -71,7 +71,7 @@ static void output(void)
 #define CALLER (&c)
 static void poll_for(struct iigs_output *output, double time)
 {
-	for (double start = seconds(); seconds() < start + time; usleep(20000))
+	for (double start = seconds(); seconds() < start + time; usleep(5000))
 		iigs_output_poll(output);
 }
 
@@ -148,7 +148,7 @@ static void tools(const char *path)
 	double start = seconds(), expected = sound.speech.text.frames / (double)IIGS_SPEECH_RATE;
 	while (iigs_cpu_run(&c.cpu, 1000) == IIGS_STOP_TRAP && c.dispatch.result.stop == IIGS_DISPATCH_SPEECH && seconds() < start + 10) {
 		iigs_output_poll(output);
-		usleep(20000);
+		usleep(5000);
 	}
 	double took = seconds() - start;
 	CHECK(c.dispatch.result.stop == IIGS_DISPATCH_NONE && !c.cpu.a && took > expected - 0.2 && took < expected + 0.5);

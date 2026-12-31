@@ -6,7 +6,7 @@ only a null sink, records that, and checks the sounds one by one; then runs it a
 
 check_host_audio.py [--keep FILE] <command that runs the guest program>
 
-The server of the user is not touched. Exit status 77 if the host has no pulseaudio and parec."""
+The server of the user is not touched. Exit status 77 if the host has no pulseaudio, parec and pacat."""
 import argparse
 import array
 import math
@@ -55,7 +55,7 @@ def record(command, directory):
         ["pulseaudio", "-n", "--daemonize=no", "--use-pid-file=no", "--exit-idle-time=-1", "--log-target=file:" + os.path.join(directory, "log"),
          "-L", "module-native-protocol-unix socket=%s auth-anonymous=1" % socket, "-L", "module-null-sink sink_name=test rate=%d" % RATE],
         env=server_env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    recorder = None
+    recorder = silence = None
     try:
         for _ in range(100):
             if os.path.exists(socket):
@@ -65,6 +65,9 @@ def record(command, directory):
             sys.exit("the audio server does not start")
         recorder = subprocess.Popen(["parec", "-d", "test.monitor", "--format=s16le", "--rate=%d" % RATE, "--channels=1", "--latency-msec=10",
                                      "--raw"], env=env, stdout=subprocess.PIPE)
+        # A null sink takes up to two seconds of sound at once unless a stream asks for less, and then nothing. This keeps it at the pace of a
+        # device, so that the delays are those of the program.
+        silence = subprocess.Popen(["pacat", "--latency-msec=10", "--raw", "/dev/zero"], env=env, stderr=subprocess.DEVNULL)
         data, begins = bytearray(), []
 
         def read():
@@ -75,17 +78,18 @@ def record(command, directory):
 
         reader = threading.Thread(target=read)
         reader.start()
-        time.sleep(1)
+        time.sleep(3) # the sound that the sink took before the silence began
+        first = len(begins)
         result = run(command, env)
         time.sleep(1)
         recorder.terminate()
         reader.join()
     finally:
-        for process in (recorder, server):
+        for process in (recorder, silence, server):
             if process:
                 process.terminate()
                 process.wait()
-    return array.array("h", bytes(data[:len(data) & ~1])), min(begins[len(begins) // 4:], default=0), result
+    return array.array("h", bytes(data[:len(data) & ~1])), min(begins[first:], default=0), result
 
 
 def split(samples, rest):
@@ -184,8 +188,8 @@ def main():
     parser.add_argument("--keep", help="write the recording there, 16 bits, mono, %d Hz" % RATE)
     parser.add_argument("command", nargs=argparse.REMAINDER)
     options = parser.parse_args()
-    if not all(map(shutil.which, ("pulseaudio", "parec"))):
-        print("skipped: no pulseaudio and parec")
+    if not all(map(shutil.which, ("pulseaudio", "parec", "pacat"))):
+        print("skipped: no pulseaudio, parec and pacat")
         return 77
     with tempfile.TemporaryDirectory() as directory:
         speech = os.path.join(directory, "speech")
