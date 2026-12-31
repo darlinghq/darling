@@ -13,6 +13,7 @@
 #define IIGS_TOOL_LOCATOR_VERSION 0x0300u
 #define IIGS_MISC_TOOLS_VERSION 0x0301u
 #define IIGS_TEXT_TOOLS_VERSION 0x0300u
+#define IIGS_RESOURCE_VERSION 0x0101u
 /* GUESS: that of GS/OS, which the loader is a part of. The manual gives only the format. */
 #define IIGS_LOADER_VERSION IIGS_OS_VERSION
 
@@ -58,6 +59,8 @@ struct iigs_tools {
 	struct iigs_text_transfer transfers[IIGS_GUEST_DEPTH + 1]; /* a driver of the guest can make calls too */
 	bool text_active;
 
+	struct iigs_resources *resources;
+
 	uint8_t battery[256];
 	bool misc_active, misc_data; /* the data that GetAddr points to is in memory */
 	uint16_t interrupts;         /* that are on, as GetIRQEnable returns them */
@@ -70,6 +73,7 @@ struct iigs_tools {
 };
 
 extern const struct iigs_handler_table iigs_locator_handlers, iigs_misc_handlers, iigs_text_handlers, iigs_loader_handlers;
+extern const struct iigs_handler_table iigs_resource_handlers;
 
 /* TextBootInit */
 void iigs_text_reset(struct iigs_tools *tools);
@@ -80,6 +84,13 @@ uint16_t iigs_text_continue(struct iigs_invocation *call);
 bool iigs_loader_jump(struct iigs_dispatch *dispatch, uint32_t instruction, uint32_t *target);
 /* An initialization segment will not return. */
 void iigs_loader_abandon(struct iigs_dispatch *dispatch);
+/* The path of the first load file of a user ID, as LGetPathname2 returns it */
+uint16_t iigs_loader_path(struct iigs_invocation *call, uint16_t owner, uint32_t *address);
+
+struct iigs_resources *iigs_resources_create(void);
+void iigs_resources_destroy(struct iigs_resources *resources);
+/* A converter routine will not return. */
+void iigs_resources_abandon(struct iigs_dispatch *dispatch);
 
 /* What BootInit does, and Reset; memory is NULL while there is no guest yet. */
 void iigs_misc_boot(struct iigs_tools *tools, struct iigs_memory *memory);

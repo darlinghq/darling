@@ -209,6 +209,28 @@ static uint16_t write_out(const struct iigs_os *os, struct os_file *file)
 	return error;
 }
 
+struct os_file *os_open_fork(struct iigs_os *os, uint16_t number)
+{
+	struct os_file *file = reference(os, number);
+	return file && file->resource && current(file) ? file : NULL;
+}
+
+uint16_t os_replace_fork(const struct iigs_os *os, struct os_file *file, int fd, uint32_t size)
+{
+	struct os_file old = *file;
+	file->fd = fd;
+	file->base = file->mark = 0;
+	file->size = size;
+	file->owned = file->dirty = true;
+	file->changed = time(NULL);
+	uint16_t error = write_out(os, file);
+	if (error)
+		*file = old;
+	else
+		close(old.fd);
+	return error;
+}
+
 static uint16_t to_disk(int fd)
 {
 	/* Not every file system can do it for a folder. */

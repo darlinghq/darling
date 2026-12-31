@@ -651,11 +651,9 @@ static uint16_t get_user(struct iigs_invocation *call)
 	return NO_ENTRY;
 }
 
-static uint16_t get_path(struct iigs_invocation *call)
+static uint16_t path_address(struct iigs_invocation *call, uint16_t owner, uint16_t number, bool standard, uint32_t *address)
 {
 	struct iigs_mm *mm = call->dispatch->mm;
-	uint16_t owner = (uint16_t)call->arguments[0], number = (uint16_t)call->arguments[1];
-	bool standard = call->report->number == 0x2211;
 	struct load_file *file = find_file(call->dispatch, owner, number);
 	const char *path = file ? file->path : program_path(call->dispatch, owner, number);
 	if (!path)
@@ -682,8 +680,13 @@ static uint16_t get_path(struct iigs_invocation *call)
 	}
 	if (!iigs_mm_info(mm, *handle, &block) || !iigs_guest_write(call->memory, block.address, bytes, size))
 		return IIGS_MM_HANDLE;
-	call->value = block.address;
+	*address = block.address;
 	return 0;
+}
+
+static uint16_t get_path(struct iigs_invocation *call)
+{
+	return path_address(call, (uint16_t)call->arguments[0], (uint16_t)call->arguments[1], call->report->number == 0x2211, &call->value);
 }
 
 static bool replace_path(char **path, const char *old, const char *new_path)
@@ -773,6 +776,16 @@ static uint16_t shut_down(struct iigs_invocation *call)
 	return 0;
 }
 
+static bool prepared(struct iigs_dispatch *dispatch)
+{
+	return dispatch->loader || (dispatch->loader = calloc(1, sizeof(*dispatch->loader)));
+}
+
+uint16_t iigs_loader_path(struct iigs_invocation *call, uint16_t owner, uint32_t *address)
+{
+	return prepared(call->dispatch) ? path_address(call, owner, 1, true, address) : IIGS_MM_MEMORY;
+}
+
 static uint16_t housekeeping(struct iigs_invocation *call)
 {
 	switch (call->report->number >> 8) {
@@ -791,7 +804,7 @@ static uint16_t loader_call(struct iigs_invocation *call)
 		[0x13] = rename_path, [0x20] = initial_load, [0x21] = get_user, [0x22] = get_path,
 	};
 	struct iigs_dispatch *dispatch = call->dispatch;
-	if (!dispatch->loader && !(dispatch->loader = calloc(1, sizeof(*dispatch->loader))))
+	if (!prepared(dispatch))
 		return IIGS_MM_MEMORY;
 	/* An initialization segment cannot load others. */
 	return dispatch->loader->pending ? OS_BUSY : calls[call->report->number >> 8](call);

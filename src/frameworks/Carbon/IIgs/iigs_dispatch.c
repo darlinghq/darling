@@ -55,6 +55,7 @@ static const struct iigs_handler_table *const own_toolsets[256] = {
 	[3] = &iigs_misc_handlers,
 	[12] = &iigs_text_handlers,
 	[17] = &iigs_loader_handlers,
+	[30] = &iigs_resource_handlers,
 };
 
 /* All but the Memory Manager need the state in dispatch->tools. */
@@ -107,7 +108,7 @@ uint16_t iigs_tool_version(const struct iigs_dispatch *dispatch, uint8_t set)
 {
 	static const uint16_t versions[256] = {
 		[1] = IIGS_TOOL_LOCATOR_VERSION, [2] = IIGS_MM_VERSION, [3] = IIGS_MISC_TOOLS_VERSION,
-		[12] = IIGS_TEXT_TOOLS_VERSION, [17] = IIGS_LOADER_VERSION,
+		[12] = IIGS_TEXT_TOOLS_VERSION, [17] = IIGS_LOADER_VERSION, [30] = IIGS_RESOURCE_VERSION,
 	};
 	if (dispatch->toolsets[set].handlers)
 		return dispatch->toolsets[set].version;
@@ -167,6 +168,7 @@ static bool bad_guest(struct iigs_dispatch *dispatch)
 	if (dispatch->os)
 		iigs_os_abandon(dispatch->os);
 	iigs_loader_abandon(dispatch);
+	iigs_resources_abandon(dispatch);
 	return stop(dispatch, IIGS_DISPATCH_BAD_FRAME);
 }
 
