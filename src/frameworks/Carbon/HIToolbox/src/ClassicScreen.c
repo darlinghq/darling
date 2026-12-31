@@ -57,16 +57,26 @@
 // diameter given by the variation code) whose whole title bar is inverted when it is active. The books give no pixel sizes of the
 // shadow and the boxes: the one-pixel shadow, the 11-pixel boxes 8 pixels in from the ends of the title bar and the 7-pixel
 // double border (1 black, 1 white, 2 black, 3 white) are our choices.
-enum { kTitleBar = 19, kBoxSize = 11, kBoxInset = 8, kDBoxBorder = 7, kSizeBox = 15 };
+enum { kMenuBar = 20, kLowMenuBar = 13, kTitleBar = 19, kLowTitleBar = 13, kBoxSize = 11, kBoxInset = 8, kDBoxBorder = 7, kSizeBox = 15 };
+
+// The height of the title bars (_HIClassicScreenSetTitleBarHeight), and of the boxes in them: 2 pixels are free above and below
+static short g_titleBar = kTitleBar;
+// The height of the menu bar with the line under it (_HIClassicScreenSetMenuBarHeight)
+static short g_menuBar = kMenuBar;
+
+static short boxSize(void)
+{
+	return g_titleBar - 4 < kBoxSize ? g_titleBar - 4 : kBoxSize;
+}
 
 Rect _HIClassicFrameInsets(const struct HIClassicFrame* frame)
 {
 	switch (frame->kind)
 	{
 		case kHIClassicFrameDocument:
-			return (Rect) { kTitleBar, 1, 2, 2 };
+			return (Rect) { g_titleBar, 1, 2, 2 };
 		case kHIClassicFrameRounded:
-			return (Rect) { kTitleBar, 1, 1, 1 };
+			return (Rect) { g_titleBar, 1, 1, 1 };
 		case kHIClassicFrameDBox:
 			return (Rect) { kDBoxBorder, kDBoxBorder, kDBoxBorder, kDBoxBorder };
 		case kHIClassicFramePlain:
@@ -111,7 +121,7 @@ Rect _HIClassicFramePart(const struct HIClassicFrame* frame, const Rect* content
 
 	Rect outline = outlineOf(frame, content);
 	Rect bar = { outline.top, outline.left, content->top, outline.right };
-	short middle = (short) ((bar.top + 1 + bar.bottom - 1) / 2);
+	short middle = (short) ((bar.top + 1 + bar.bottom - 1) / 2), box = boxSize();
 
 	switch (part)
 	{
@@ -120,13 +130,13 @@ Rect _HIClassicFramePart(const struct HIClassicFrame* frame, const Rect* content
 		case inGoAway:
 			if (!frame->goAway)
 				return none;
-			return (Rect) { (short) (middle - kBoxSize / 2), (short) (bar.left + kBoxInset), (short) (middle - kBoxSize / 2 + kBoxSize),
-				(short) (bar.left + kBoxInset + kBoxSize) };
+			return (Rect) { (short) (middle - box / 2), (short) (bar.left + kBoxInset), (short) (middle - box / 2 + box),
+				(short) (bar.left + kBoxInset + box) };
 		case inZoomIn:
 		case inZoomOut:
 			if (!frame->zoom)
 				return none;
-			return (Rect) { (short) (middle - kBoxSize / 2), (short) (bar.right - kBoxInset - kBoxSize), (short) (middle - kBoxSize / 2 + kBoxSize),
+			return (Rect) { (short) (middle - box / 2), (short) (bar.right - kBoxInset - box), (short) (middle - box / 2 + box),
 				(short) (bar.right - kBoxInset) };
 		default:
 			return none;
@@ -180,6 +190,8 @@ static struct
 {
 	bool on;
 	CGSWindowID surface;
+	CGSize shown;       // the size of its content in pixels of the window system
+	bool squareCorners; // the desk goes into the corners of the screen (_HIClassicScreenSetSquareCorners)
 	Pattern desk;
 	// The screen as it was painted last: a change (the depth that InitGraf sets, ...) clears the framebuffer, and all of it is
 	// painted again
@@ -772,22 +784,23 @@ static void drawBox(const struct ScreenPixels* s, const Rect* box, const Rect* c
 	}
 }
 
-// The title bar of a document window: the active window's has six horizontal lines across it and its boxes; an inactive window's
-// is plain. Both show the title in the middle.
+// The title bar of a document window: the active window's has six horizontal lines across it (five in a low one) and its boxes; an
+// inactive window's is plain. Both show the title in the middle.
 static void drawDocumentTitleBar(const struct ScreenPixels* s, const struct HIScreenWindow* w, const Rect* outline, const Rect* clip)
 {
 	Rect bar = { (short) (outline->top + 1), (short) (outline->left + 1), (short) (w->content.top - 1), (short) (outline->right - 1) };
 
-	if (bar.bottom - bar.top < 12 || bar.right - bar.left < 40)
+	if (bar.bottom - bar.top < kLowTitleBar - 2 || bar.right - bar.left < 40)
 		return;
 
 	short middle = (short) ((bar.top + bar.bottom) / 2);
+	int lines = bar.bottom - bar.top < 14 ? 5 : 6;
 
 	if (w->hilited)
 	{
-		for (int i = 0; i < 6; i++)
+		for (int i = 0; i < lines; i++)
 		{
-			Rect line = { (short) (middle - 5 + 2 * i), (short) (bar.left + 1), (short) (middle - 4 + 2 * i), (short) (bar.right - 1) };
+			Rect line = { (short) (middle - lines + 1 + 2 * i), (short) (bar.left + 1), (short) (middle - lines + 2 + 2 * i), (short) (bar.right - 1) };
 
 			fillSolid(s, &line, clip, true);
 		}
@@ -974,6 +987,8 @@ static void drawScreenCorners(const struct ScreenPixels* s, const Rect* clip)
 	Rect all = { 0, 0, (short) s->height, (short) s->width };
 	uint32_t black = pixelValue(s->depth, true);
 
+	if (g_screen.squareCorners)
+		return;
 	for (int y = 0; y < s->height; y++)
 	{
 		if (y >= kCorner / 2 && y < s->height - kCorner / 2)
@@ -1896,9 +1911,23 @@ static void waitedForQuit(CFRunLoopTimerRef timer, void* info)
 		askForceQuit(timer, info);
 }
 
+// For the layer that runs a program on the screen and closes it in its own way: handler is called on the main thread for each close
+// request, instead of the quit Apple event and the question above. NULL goes back to these.
+static void (*g_closeHandler)(void);
+
+void _HIClassicScreenSetCloseHandler(void (*handler)(void))
+{
+	g_closeHandler = handler;
+}
+
 // A close request of the window system for the screen
 void _HIClassicScreenCloseRequested(void)
 {
+	if (g_closeHandler)
+	{
+		g_closeHandler();
+		return;
+	}
 	CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
 
 	switch (HIClassicCloseRequest(&g_close, now))
@@ -2027,12 +2056,73 @@ OSStatus _HIClassicScreenBegin(SInt16 width, SInt16 height, SInt16 scale, const 
 	_QDSetClassicScreen(true);
 	g_screen.on = true;
 	g_screen.surface = wid;
+	g_screen.shown = frame.size;
 	memset(&g_close, 0, sizeof(g_close));
 	g_close.aware = appleEventAware;
 	_HIWindowsObserveWindowSystem();
 	g_screen.desk = deskPattern ? *deskPattern : kGray;
 	_HIClassicScreenCheck();
 	return noErr;
+}
+
+// Another size of the classic screen, for a program that switches the mode of its monitor: width by height pixels, each across by down
+// pixels of the window, which keeps its size (so width * across and height * down stay what they are). A scale in each direction, because
+// the modes of a monitor need not all have square pixels. The depth is SetDepth's, and the pixels are lost with a change of either. The
+// windows of the program stay where they are. paramErr for a size that does not fill the window.
+OSStatus _HIClassicScreenSetMode(SInt16 width, SInt16 height, SInt16 across, SInt16 down)
+{
+	CGDirectDisplayID display = CGMainDisplayID();
+
+	if (!g_screen.on || width <= 0 || height <= 0 || across <= 0 || down <= 0 || width * across != (int) g_screen.shown.width ||
+		height * down != (int) g_screen.shown.height)
+		return paramErr;
+
+	CGSConnectionID cid = CGSMainConnectionID();
+	CGRect before = CGDisplayBounds(display);
+
+	if (_CGSDisplaySetScreenWindow(display, cid, g_screen.surface, CGSizeMake(width, height)) != kCGErrorSuccess)
+		return paramErr;
+	if (_CGSDisplaySetScreenWindowScales(display, (uint32_t) across, (uint32_t) down) != kCGErrorSuccess)
+		return paramErr;
+	if (before.size.width != width || before.size.height != height)
+		g_screen.base = NULL;   // all of it is painted again
+	return noErr;
+}
+
+// Whether the desk goes into the corners of the screen. The Window Manager of the Macintosh rounds them (drawScreenCorners); a program
+// for another machine with the same managers has the whole screen.
+void _HIClassicScreenSetSquareCorners(Boolean square)
+{
+	g_screen.squareCorners = square;
+	if (g_screen.on)
+	{
+		g_screen.base = NULL;
+		_HIClassicScreenCheck();
+	}
+}
+
+// The height of the title bars of the windows made after it, with the line under them: 19 pixels, or down to 13 for a screen with few
+// lines and a low system font. paramErr for another height.
+OSStatus _HIClassicScreenSetTitleBarHeight(SInt16 height)
+{
+	if (height < kLowTitleBar || height > kTitleBar)
+		return paramErr;
+	g_titleBar = height;
+	return noErr;
+}
+
+// The same for the menu bar, of 20 pixels or down to 13. To be set before the menu bar is drawn.
+OSStatus _HIClassicScreenSetMenuBarHeight(SInt16 height)
+{
+	if (height < kLowMenuBar || height > kMenuBar)
+		return paramErr;
+	g_menuBar = height;
+	return noErr;
+}
+
+SInt16 _HIClassicScreenMenuBarHeight(void)
+{
+	return g_menuBar;
 }
 
 #else
@@ -2046,6 +2136,11 @@ CGPoint _HIClassicHostOffset(void)
 Boolean _HIClassicScreenOn(void)
 {
 	return false;
+}
+
+SInt16 _HIClassicScreenMenuBarHeight(void)
+{
+	return 20;
 }
 
 void _HIClassicScreenInvalidate(const Rect* global)

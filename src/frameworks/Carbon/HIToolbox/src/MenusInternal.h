@@ -61,6 +61,9 @@ ItemCount _HIMenuItemCount(MenuRef menu);
 void _HIMenuStandardSize(MenuRef menu, SInt16* width, SInt16* height);
 void _HIMenuGetItem(MenuRef menu, MenuItemIndex index, struct HIMenuItemInfo* info);
 CFStringRef _HIMenuTitle(MenuRef menu);
+// The title's width that _HIClassicScreenSetMenuTitleWidth() has set, or 0, and the place of the first title
+SInt16 _HIMenuClassicTitleWidth(MenuRef menu);
+SInt16 _HIClassicScreenMenuBarStart(void);
 Boolean _HIMenuIsEnabled(MenuRef menu);
 MenuAttributes _HIMenuAttributes(MenuRef menu);
 void _HISetMenuID(MenuRef menu, MenuID menuID);

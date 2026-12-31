@@ -373,7 +373,8 @@ enum {
 
 // The metrics of the classic screen's menu bar and menus: the bar is MBarHeight high (20 pixels, Inside Macintosh volume I, Menu
 // Manager), an item 16 pixels (the height of a line of the 12-point system font that classic menus use), and a menu has a one-pixel
-// outline instead of the padding; the font is 12 points
+// outline instead of the padding; the font is 12 points. With a lower menu bar (_HIClassicScreenSetMenuBarHeight) the items are lower
+// too: they have the menu bar's height without its line.
 static CGFloat barHeight(void)
 {
 	return _HIClassicScreenOn() ? GetMBarHeight() : kBarHeight;
@@ -381,7 +382,12 @@ static CGFloat barHeight(void)
 
 static CGFloat itemHeight(void)
 {
-	return _HIClassicScreenOn() ? 16 : kItemHeight;
+	if (!_HIClassicScreenOn())
+		return kItemHeight;
+
+	SInt16 bar = _HIClassicScreenMenuBarHeight();
+
+	return bar < 17 ? bar - 1 : 16;
 }
 
 static CGFloat menuPadding(void)
@@ -967,6 +973,7 @@ struct BarTitle
 	MenuRef menu;
 	CGFloat left;
 	CGFloat width;
+	CGFloat inset;           // from the left end of the title to its text
 	CFStringRef text;
 };
 
@@ -982,7 +989,8 @@ static ItemCount copyBarTitles(struct BarTitle** outTitles)
 	MenuRef* menus;
 	ItemCount count = _HICopyMenuBarMenus(&menus);
 	struct BarTitle* titles = calloc(count + 1, sizeof(struct BarTitle));
-	CGFloat x = kBarLeading;
+	bool classic = _HIClassicScreenOn();
+	CGFloat x = classic ? _HIClassicScreenMenuBarStart() : kBarLeading;
 
 	for (ItemCount i = 0; i < count; i++)
 	{
@@ -991,7 +999,10 @@ static ItemCount copyBarTitles(struct BarTitle** outTitles)
 		titles[i].menu = menus[i];
 		titles[i].text = title ? CFRetain(title) : CFSTR("");
 		titles[i].left = x;
-		titles[i].width = ceil(textWidth(titles[i].text)) + kTitleExtra;
+		SInt16 given = classic ? _HIMenuClassicTitleWidth(menus[i]) : 0;
+
+		titles[i].width = given ? given : ceil(textWidth(titles[i].text)) + kTitleExtra;
+		titles[i].inset = given ? 0 : kTitleExtra / 2;
 		x += titles[i].width;
 	}
 	free(menus);
@@ -1032,7 +1043,7 @@ static void drawClassicBar(CGContextRef ctx, size_t width, struct BarTitle* titl
 			fillInk(ctx, CGRectMake(titles[i].left, 0, titles[i].width, height - 1), ink);
 			ink = background;
 		}
-		drawInkText(ctx, titles[i].text, titles[i].left + kTitleExtra / 2, (height - 1) / 2, ink, disabled ? 0.5 : 1, false);
+		drawInkText(ctx, titles[i].text, titles[i].left + titles[i].inset, (height - 1) / 2, ink, disabled ? 0.5 : 1, false);
 	}
 }
 
@@ -1058,7 +1069,7 @@ static void drawBarInto(CGContextRef ctx, size_t width, struct BarTitle* titles,
 		bool disabled = !_HIMenuIsEnabled(titles[i].menu);
 
 		HIThemeDrawMenuTitle(&bounds, &titleRect, &titleInfo, ctx, kHIThemeOrientationInverted, &label);
-		drawText(ctx, titles[i].text, titles[i].left + kTitleExtra / 2, kBarHeight / 2, isSelected ? 1 : 0, disabled ? 0.247 : 0.847, false);
+		drawText(ctx, titles[i].text, titles[i].left + titles[i].inset, kBarHeight / 2, isSelected ? 1 : 0, disabled ? 0.247 : 0.847, false);
 	}
 }
 
@@ -1253,7 +1264,10 @@ static bool barWanted(void)
 // Shows or hides the menu bar window
 static void updateBarWindow(void)
 {
-	if (!barWanted())
+	// The bar of the classic screen is as wide as the screen, which can change (_HIClassicScreenSetMode)
+	bool otherWidth = g_barWindow && g_barWindow->screen && g_barWindow->frame.size.width != mainDisplayBounds().size.width;
+
+	if (otherWidth || !barWanted())
 	{
 		if (g_barWindow)
 		{
@@ -1264,7 +1278,8 @@ static void updateBarWindow(void)
 			g_barWindow = NULL;
 			destroyMenuWindow(bar);
 		}
-		return;
+		if (!otherWidth)
+			return;
 	}
 	if (!g_barWindow)
 	{
@@ -1330,7 +1345,9 @@ void _HIMenuBarActivated(void)
 {
 	// The application that becomes the active one owns the menu bar
 	_CGSSetMenuBarOwnerProcess(getpid());
-	_HIMenuStripsChanged();
+	// No other program draws on the classic screen, so its bar is still there. A program may have drawn over it, as games do.
+	if (!_HIClassicScreenOn())
+		_HIMenuStripsChanged();
 }
 
 void _HIMenuBarChanged(void)
