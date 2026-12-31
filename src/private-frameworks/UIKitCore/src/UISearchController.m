@@ -189,6 +189,8 @@
 {
 	if (_searchBar == nil) {
 		_searchBar = [[_UISearchControllerBar alloc] initWithFrame:CGRectMake(0, 0, 320, 56)];
+		/* As observed on macOS 27.3; a search bar without a controller has no placeholder. */
+		[_searchBar setPlaceholder:@"Search"];
 		[_searchBar _setController:self];
 	}
 	return _searchBar;

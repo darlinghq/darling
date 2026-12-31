@@ -30,7 +30,12 @@ NSNotificationName const UITableViewSelectionDidChangeNotification = @"UITableVi
  * them; these are Darling's choices. */
 static const CGFloat defaultRowHeight = 44;
 static const CGFloat defaultHeaderHeight = 28;
-static const CGFloat groupedSpacing = 18;
+/* The space above the first section of a grouped table when that has no header, and an automatic footer without text. */
+static const CGFloat groupedTopSpacing = 35;
+static const CGFloat groupedBottomSpacing = 20;
+static const CGFloat groupedFooterHeight = 17.5;
+/* GUESS: measured from a picture of a Mac Catalyst program on macOS. */
+static const CGFloat insetGroupedCornerRadius = 12;
 static const CGFloat cellMargin = 16;
 
 @interface UITableView (CellTouches)
@@ -83,6 +88,7 @@ static UIFont *labelFontOfCell(UITableViewCellStyle style, BOOL detail)
 	UIView *_selectedBackgroundView;
 	CALayer *_separator;
 	UIEdgeInsets _separatorInset;
+	UIEdgeInsets _tableSeparatorInset;
 	__weak UITableView *_editingTable; /* the target of the editing controls */
 	BOOL _hasSeparatorInset;
 	BOOL _tracking;
@@ -434,7 +440,26 @@ static UIFont *labelFontOfCell(UITableViewCellStyle style, BOOL detail)
 		return;
 	_separatorInset = inset;
 	_hasSeparatorInset = YES;
+	[self _layoutSeparator];
 	[self setNeedsLayout];
+}
+
+- (void)_layoutSeparator
+{
+	UIEdgeInsets used = _hasSeparatorInset ? _separatorInset : _tableSeparatorInset;
+	CGSize size = [self bounds].size;
+	/* One pixel of the display, whole or it would be drawn over parts of two. */
+	CGFloat pixel = 1 / MAX([[self traitCollection] displayScale], 1);
+	[_separator setFrame:CGRectMake(used.left, size.height - pixel, MAX(0, size.width - used.left - used.right), pixel)];
+}
+
+/* The rounded corners of the first and last row of a section in an inset grouped table. */
+- (void)_roundCorners:(CACornerMask)corners radius:(CGFloat)radius
+{
+	CALayer *layer = [self layer];
+	[layer setCornerRadius:corners != 0 ? radius : 0];
+	[layer setMaskedCorners:corners];
+	[layer setMasksToBounds:YES];
 }
 
 - (void)_setSeparatorColor:(UIColor *)color inset:(UIEdgeInsets)inset
@@ -450,11 +475,8 @@ static UIFont *labelFontOfCell(UITableViewCellStyle style, BOOL detail)
 		[[self layer] addSublayer:_separator];
 	}
 	[_separator setBackgroundColor:[color CGColor]];
-	UIEdgeInsets used = _hasSeparatorInset ? _separatorInset : inset;
-	CGSize size = [self bounds].size;
-	/* One pixel of the display, whole or it would be drawn over parts of two. */
-	CGFloat pixel = 1 / MAX([[self traitCollection] displayScale], 1);
-	[_separator setFrame:CGRectMake(used.left, size.height - pixel, MAX(0, size.width - used.left - used.right), pixel)];
+	_tableSeparatorInset = inset;
+	[self _layoutSeparator];
 }
 
 - (void)prepareForReuse
@@ -468,6 +490,7 @@ static UIFont *labelFontOfCell(UITableViewCellStyle style, BOOL detail)
 	[_backgroundView setFrame:bounds];
 	[_selectedBackgroundView setFrame:bounds];
 	CGFloat right = bounds.size.width, left = 0;
+	[self _layoutSeparator];
 	_UIKitLayoutBackground(self);
 	[self _updateConfigurationIfNeeded];
 	if (_editControl != nil) {
@@ -845,7 +868,9 @@ enum UITableRowState {
 	_separatorStyle = UITableViewCellSeparatorStyleSingleLine;
 	_separatorColor = [UIColor colorWithWhite:0.78 alpha:1];
 	/* Zero, as observed for a new table under Mac Catalyst on macOS 27.3. */
-	_separatorInset = UIEdgeInsetsZero;
+	_separatorInset = style == UITableViewStyleInsetGrouped ? UIEdgeInsetsMake(0, 20, 0, 0) : UIEdgeInsetsZero;
+	if (!_UIKitIsIOS())
+		[self setLayoutMargins:UIEdgeInsetsZero];
 	_allowsSelection = YES;
 	_visible = [NSMutableDictionary dictionary];
 	_headers = [NSMutableDictionary dictionary];
@@ -1125,12 +1150,48 @@ static BOOL delegateProvides(id delegate, SEL selector)
 		     && [delegate methodForSelector:selector] == [UITableViewController instanceMethodForSelector:selector]);
 }
 
+static CGFloat groupedAutomaticHeight(BOOL header, BOOL title)
+{
+	if (_UIKitHasMacIdiom())
+		return header ? 24 : title ? 23 : groupedFooterHeight;
+	return title ? (header ? 40.5 : 30) : groupedFooterHeight;
+}
+
+/* Whether the delegate decides about a header or footer.
+ * QUIRK: in a grouped table, one without a title whose view the delegate cannot provide has the automatic height, and the
+ * delegate is not asked for the height, unless the table's own height is set or its estimate is 0.
+ * Evidence: black-box observation on macOS 27.3, Mac Catalyst, both idioms (tier 2).
+ * Test: tests/src/uikit_table_grouped_sections.m */
+- (BOOL)_asksDelegateAboutHeader:(BOOL)header title:(NSString *)title
+{
+	if (_style == UITableViewStylePlain || _UIKitIsIOS() || title != nil)
+		return YES;
+	if (delegateProvides([self delegate], header ? @selector(tableView:viewForHeaderInSection:)
+	                                             : @selector(tableView:viewForFooterInSection:)))
+		return YES;
+	return (header ? _sectionHeaderHeight : _sectionFooterHeight) != UITableViewAutomaticDimension
+	       || (header ? [self estimatedSectionHeaderHeight] : [self estimatedSectionFooterHeight]) == 0;
+}
+
+/* Only the first section of a grouped table goes without a header; the others have at least an empty one. */
+- (BOOL)_groupedSectionHasHeader:(NSInteger)section title:(NSString *)title
+{
+	id<UITableViewDelegate> delegate = [self delegate];
+	return section > 0 || title != nil || delegateProvides(delegate, @selector(tableView:viewForHeaderInSection:))
+	       || (delegateProvides(delegate, @selector(tableView:heightForHeaderInSection:))
+	           && [self _asksDelegateAboutHeader:YES title:title]);
+}
+
 - (CGFloat)_heightForHeader:(BOOL)header section:(NSInteger)section title:(NSString *)title
 {
 	id<UITableViewDelegate> delegate = [self delegate];
 	CGFloat height = header ? _sectionHeaderHeight : _sectionFooterHeight;
-	BOOL fromDelegate = NO;
-	if (header && delegateProvides(delegate, @selector(tableView:heightForHeaderInSection:))) {
+	BOOL fromDelegate = NO, grouped = _style != UITableViewStylePlain;
+	if (header && grouped && ![self _groupedSectionHasHeader:section title:title])
+		return 0;
+	if (![self _asksDelegateAboutHeader:header title:title]) {
+		/* The table's own height, or the automatic one, stands. */
+	} else if (header && delegateProvides(delegate, @selector(tableView:heightForHeaderInSection:))) {
 		height = [delegate tableView:self heightForHeaderInSection:section];
 		fromDelegate = YES;
 	} else if (!header && delegateProvides(delegate, @selector(tableView:heightForFooterInSection:))) {
@@ -1141,15 +1202,15 @@ static BOOL delegateProvides(id delegate, SEL selector)
 		|| delegateProvides(delegate, header ? @selector(tableView:viewForHeaderInSection:)
 		                                     : @selector(tableView:viewForFooterInSection:));
 	if (height != UITableViewAutomaticDimension)
-		return fromDelegate || hasContent ? MAX(height, 0) : 0;
+		return fromDelegate || hasContent || grouped ? MAX(height, 0) : 0;
 	if (!hasContent)
-		return 0;
+		return grouped ? groupedAutomaticHeight(header, NO) : 0;
 	/* The view that the delegate gives sets an automatic height; it is measured when it is shown. */
 	_UITableSection *stored = _sections[section];
 	*(header ? &stored->headerFits : &stored->footerFits) = YES;
 	if (header ? stored->headerKnown : stored->footerKnown)
 		return header ? stored->headerHeight : stored->footerHeight;
-	return defaultHeaderHeight;
+	return grouped ? groupedAutomaticHeight(header, title != nil) : defaultHeaderHeight;
 }
 
 - (void)_readModel
@@ -1193,7 +1254,8 @@ static BOOL delegateProvides(id delegate, SEL selector)
 	_geometryWidth = [self bounds].size.width;
 	for (NSUInteger i = 0; i < [_sections count]; i++) {
 		_UITableSection *section = _sections[i];
-		section->leading = _style != UITableViewStylePlain && section->headerTitle == nil ? groupedSpacing : 0;
+		section->leading = _style != UITableViewStylePlain && i == 0 && _tableHeaderView == nil
+			&& ![self _groupedSectionHasHeader:i title:section->headerTitle] ? groupedTopSpacing : 0;
 		section->headerHeight = [self _heightForHeader:YES section:i title:section->headerTitle];
 		section->footerHeight = [self _heightForHeader:NO section:i title:section->footerTitle];
 		section->rowTops = [NSMutableData dataWithLength:(section->rows + 1) * sizeof(CGFloat)];
@@ -1233,6 +1295,8 @@ static BOOL delegateProvides(id delegate, SEL selector)
 		[_tableFooterView setFrame:CGRectMake(0, y, _geometryWidth, [_tableFooterView bounds].size.height)];
 		y += [_tableFooterView bounds].size.height;
 	}
+	if (_style != UITableViewStylePlain && [_sections count] > 0 && !_UIKitIsIOS())
+		y += groupedBottomSpacing;
 	[self setContentSize:CGSizeMake(_geometryWidth, y)];
 }
 
@@ -1365,7 +1429,9 @@ static BOOL delegateProvides(id delegate, SEL selector)
 		if (own != UITableViewAutomaticDimension)
 			height = MAX(own, 0);
 	}
-	return CGRectMake(0, top, [self bounds].size.width, height);
+	/* The rows of an inset grouped table keep clear of the table's margins. */
+	UIEdgeInsets margins = _style == UITableViewStyleInsetGrouped ? [self layoutMargins] : UIEdgeInsetsZero;
+	return CGRectMake(margins.left, top, MAX([self bounds].size.width - margins.left - margins.right, 0), height);
 }
 
 - (NSArray<NSIndexPath *> *)indexPathsForRowsInRect:(CGRect)rect
@@ -1565,7 +1631,13 @@ static BOOL delegateProvides(id delegate, SEL selector)
 	CGFloat fitting = ceil([view systemLayoutSizeFittingSize:CGSizeMake([view bounds].size.width, 0)
 				   withHorizontalFittingPriority:UILayoutPriorityRequired
 					 verticalFittingPriority:UILayoutPriorityFittingSizeLevel].height);
-	*height = fitting > 0 ? fitting : defaultHeaderHeight;
+	if (_style != UITableViewStylePlain) {
+		NSString *title = header ? section->headerTitle : section->footerTitle;
+		CGFloat least = groupedAutomaticHeight(header, title != nil);
+		*height = title != nil ? MAX(fitting, least) : fitting > 0 ? fitting : least;
+	} else {
+		*height = fitting > 0 ? fitting : defaultHeaderHeight;
+	}
 	*(header ? &section->headerFits : &section->footerFits) = NO;
 	*(header ? &section->headerKnown : &section->footerKnown) = YES;
 	return *height != before;
@@ -1612,7 +1684,12 @@ static BOOL delegateProvides(id delegate, SEL selector)
 			remeasured |= [self _setHeight:height state:UITableRowKnown ofRow:path];
 		}
 		[self _configureCell:cell atIndexPath:path];
-		[cell _setSeparatorColor:_separatorStyle == UITableViewCellSeparatorStyleNone ? nil : _separatorColor
+		BOOL inset = _style == UITableViewStyleInsetGrouped, last = [path row] == _sections[[path section]]->rows - 1;
+		if (inset)
+			[cell _roundCorners:([path row] == 0 ? kCALayerMinXMinYCorner | kCALayerMaxXMinYCorner : 0)
+			                    | (last ? kCALayerMinXMaxYCorner | kCALayerMaxXMaxYCorner : 0)
+			             radius:_UIKitIsIOS() ? 10 : insetGroupedCornerRadius];
+		[cell _setSeparatorColor:_separatorStyle == UITableViewCellSeparatorStyleNone || (inset && last) ? nil : _separatorColor
 		                   inset:_separatorInset];
 	}
 	if (remeasured) {
