@@ -154,6 +154,9 @@ bool iigs_dispatch_launch(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu,
 /* Forget what the calls of the System Loader have loaded. The embedder does it before it destroys mm or starts another program. */
 void iigs_loader_clear(struct iigs_dispatch *dispatch);
 
+/* The segment in memory, of the program or of a file that it has loaded, that an address is in. The name is good until it is unloaded. */
+bool iigs_dispatch_locate(const struct iigs_dispatch *dispatch, uint32_t address, const char **name, uint32_t *offset);
+
 /* Ask again for the character that a call of the Text Tool Set or an entry of the firmware waits for. False if there is still none, or for another reason that the
  * result tells.
  */

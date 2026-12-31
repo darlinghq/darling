@@ -275,6 +275,20 @@ static void locator_message(struct fixture *f)
 	CHECK(!OK(1501, NORMAL, 2, created & 0xffff, dst));
 	CHECK(iigs_mm_info(f->c.dispatch.mm, dst, &block) && block.size == 7);
 	CHECK(f->c.memory->ram[block.address + 6] == 0x55);
+	/* The documents that the user has opened with the program; the next ones take the place of them. */
+	struct iigs_tools *tools = f->c.dispatch.tools;
+	const char *const paths[] = {":Disk:Letter", ":Disk:Folder:Second"}, *const wrong[] = {":Disk:Letter", ""};
+	char long_path[257];
+	memset(long_path, 'a', 256);
+	long_path[256] = 0;
+	const char *const too_long[] = {long_path};
+	CHECK(iigs_tools_open_files(tools, paths, 1, false) && iigs_tools_open_files(tools, paths, 2, true));
+	CHECK(!iigs_tools_open_files(tools, wrong, 2, false) && !iigs_tools_open_files(tools, too_long, 1, false));
+	CHECK(!OK(1501, NORMAL, 2, 1, dst) && iigs_mm_info(f->c.dispatch.mm, dst, &block) && block.size == 6 + 2 + 13 + 20 + 1);
+	CHECK(!memcmp(f->c.memory->ram + block.address + 4, "\1\0\1\0\14:Disk:Letter\23:Disk:Folder:Second", 38));
+	CHECK(!f->c.memory->ram[block.address + 41]);
+	long_path[255] = 0;
+	CHECK(iigs_tools_open_files(tools, too_long, 1, false) && !OK(1501, NORMAL, 3, 1, 0));
 	put(&f->c, DATA + 2, 1, 65);
 	ERR(1701, EDGE, 0x0113, 0, DATA);
 	CHECK(!iigs_mm_dispose(f->c.dispatch.mm, dst));

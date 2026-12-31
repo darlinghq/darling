@@ -23,6 +23,8 @@ uint16_t iigs_os_register_volume(struct iigs_os *os, const char *name, const cha
 uint16_t iigs_os_set_prefix(struct iigs_os *os, unsigned number, const char *path);
 /* The program that is about to start; the prefixes become those that it finds then. The first one is what GS/OS calls the start program. */
 uint16_t iigs_os_set_program(struct iigs_os *os, const char *path);
+/* The file or folder of the host that a path names, opened for reading, or -1. The descriptor is the caller's. */
+int iigs_os_open_path(const struct iigs_os *os, const char *path);
 
 /* After IIGS_DISPATCH_QUIT: what is to run next. It is good until the next program ends. */
 struct iigs_os_quit {
