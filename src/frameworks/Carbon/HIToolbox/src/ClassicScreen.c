@@ -57,10 +57,12 @@
 // diameter given by the variation code) whose whole title bar is inverted when it is active. The books give no pixel sizes of the
 // shadow and the boxes: the one-pixel shadow, the 11-pixel boxes 8 pixels in from the ends of the title bar and the 7-pixel
 // double border (1 black, 1 white, 2 black, 3 white) are our choices.
-enum { kTitleBar = 19, kLowTitleBar = 13, kBoxSize = 11, kBoxInset = 8, kDBoxBorder = 7, kSizeBox = 15 };
+enum { kMenuBar = 20, kLowMenuBar = 13, kTitleBar = 19, kLowTitleBar = 13, kBoxSize = 11, kBoxInset = 8, kDBoxBorder = 7, kSizeBox = 15 };
 
 // The height of the title bars (_HIClassicScreenSetTitleBarHeight), and of the boxes in them: 2 pixels are free above and below
 static short g_titleBar = kTitleBar;
+// The height of the menu bar with the line under it (_HIClassicScreenSetMenuBarHeight)
+static short g_menuBar = kMenuBar;
 
 static short boxSize(void)
 {
@@ -1909,9 +1911,23 @@ static void waitedForQuit(CFRunLoopTimerRef timer, void* info)
 		askForceQuit(timer, info);
 }
 
+// For the layer that runs a program on the screen and closes it in its own way: handler is called on the main thread for each close
+// request, instead of the quit Apple event and the question above. NULL goes back to these.
+static void (*g_closeHandler)(void);
+
+void _HIClassicScreenSetCloseHandler(void (*handler)(void))
+{
+	g_closeHandler = handler;
+}
+
 // A close request of the window system for the screen
 void _HIClassicScreenCloseRequested(void)
 {
+	if (g_closeHandler)
+	{
+		g_closeHandler();
+		return;
+	}
 	CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
 
 	switch (HIClassicCloseRequest(&g_close, now))
@@ -2095,6 +2111,20 @@ OSStatus _HIClassicScreenSetTitleBarHeight(SInt16 height)
 	return noErr;
 }
 
+// The same for the menu bar, of 20 pixels or down to 13. To be set before the menu bar is drawn.
+OSStatus _HIClassicScreenSetMenuBarHeight(SInt16 height)
+{
+	if (height < kLowMenuBar || height > kMenuBar)
+		return paramErr;
+	g_menuBar = height;
+	return noErr;
+}
+
+SInt16 _HIClassicScreenMenuBarHeight(void)
+{
+	return g_menuBar;
+}
+
 #else
 
 // 64-bit programs have no classic Window Manager
@@ -2106,6 +2136,11 @@ CGPoint _HIClassicHostOffset(void)
 Boolean _HIClassicScreenOn(void)
 {
 	return false;
+}
+
+SInt16 _HIClassicScreenMenuBarHeight(void)
+{
+	return 20;
 }
 
 void _HIClassicScreenInvalidate(const Rect* global)

@@ -3,7 +3,9 @@
 // The classic screen at another size and with pixels that are not square (_HIClassicScreenSetMode), as a program that switches the mode of
 // its monitor has it: the main device, the menu bar and a window follow the size, the pixels of the block are those of the size and depth,
 // and a size that does not fill the window of the screen is refused. Then the corners of the screen, which are rounded unless asked for
-// square ones (_HIClassicScreenSetSquareCorners), and title bars of another height (_HIClassicScreenSetTitleBarHeight). i386 only (the
+// square ones (_HIClassicScreenSetSquareCorners), title bars and a menu bar of another height (_HIClassicScreenSetTitleBarHeight,
+// _HIClassicScreenSetMenuBarHeight), titles of a given width (_HIClassicScreenSetMenuTitleWidth, _HIClassicScreenSetMenuBarStart),
+// and a handler for the close button of the window (_HIClassicScreenSetCloseHandler). i386 only (the
 // classic screen is 32-bit). Needs a window system.
 #include <Carbon/Carbon.h>
 #include <dlfcn.h>
@@ -77,6 +79,84 @@ static short titleBar(void)
 	return (short) (bounds.top - structure.top);
 }
 
+// The highlighted title of the menu is black from its left end to the next title; the row is below the letters
+static void checkTitle(MenuRef menu, short left, short right)
+{
+	HiliteMenu(GetMenuID(menu));
+	for (short x = (short) (left - 3); x < right + 3; x++)
+		if ((pixel(x, 11) == 15) != (x >= left && x < right))
+		{
+			printf("FAIL: title from %d to %d: pixel %d is %d\n", left, right, x, pixel(x, 11));
+			failures++;
+			break;
+		}
+	HiliteMenu(0);
+}
+
+static int closes;
+
+static void closeAsked(void)
+{
+	closes++;
+}
+
+// Every close request of the window system goes to the handler
+static void closeHandler(void)
+{
+	void (*set)(void (*)(void)) = (void (*)(void (*)(void))) dlsym(RTLD_DEFAULT, "_HIClassicScreenSetCloseHandler");
+	void (*request)(void) = (void (*)(void)) dlsym(RTLD_DEFAULT, "_HIClassicScreenCloseRequested");
+
+	CHECK(set && request);
+	if (!set || !request)
+		return;
+	set(closeAsked);
+	request();
+	request();
+	CHECK(closes == 2);
+	set(NULL);
+}
+
+static void menuBar(void)
+{
+	OSStatus (*height)(SInt16) = (OSStatus (*)(SInt16)) dlsym(RTLD_DEFAULT, "_HIClassicScreenSetMenuBarHeight");
+	OSStatus (*start)(SInt16) = (OSStatus (*)(SInt16)) dlsym(RTLD_DEFAULT, "_HIClassicScreenSetMenuBarStart");
+	OSStatus (*width)(MenuRef, SInt16) = (OSStatus (*)(MenuRef, SInt16)) dlsym(RTLD_DEFAULT, "_HIClassicScreenSetMenuTitleWidth");
+	MenuRef one = NewMenu(128, (ConstStr255Param) "\3" "One"), two = NewMenu(129, (ConstStr255Param) "\3" "Two");
+
+	if (!height || !start || !width)
+	{
+		printf("FAIL: no classic menu bar with other sizes\n");
+		failures++;
+		return;
+	}
+	CHECK(GetMBarHeight() == 20);
+	CHECK(height(12) == paramErr && height(21) == paramErr);
+	CHECK(height(13) == noErr && GetMBarHeight() == 13);
+	CHECK(width(NULL, 20) == paramErr && width(one, -1) == paramErr && start(-1) == paramErr);
+	InsertMenu(one, 0);
+	InsertMenu(two, 0);
+	CHECK(width(one, 40) == noErr && width(two, 33) == noErr && start(5) == noErr);
+	DrawMenuBar();
+	checkTitle(one, 5, 45);
+	checkTitle(two, 45, 78);
+	CHECK(pixel(100, 11) == 0 && pixel(100, 12) == 15);   // the line under the bar
+
+	// the usual titles have 11 pixels on both sides of their text, and begin at 10
+	CHECK(width(one, 0) == noErr && start(10) == noErr);
+	DrawMenuBar();
+	CGrafPtr old, port = CreateNewPort();
+	GetPort(&old);
+	SetPort(port);
+	short usual = (short) (StringWidth((ConstStr255Param) "\3" "One") + 22);
+	SetPort(old);
+	DisposePort(port);
+	checkTitle(one, 10, (short) (10 + usual));
+	checkTitle(two, (short) (10 + usual), (short) (43 + usual));
+	ClearMenuBar();
+	DisposeMenu(one);
+	DisposeMenu(two);
+}
+
 int main(void)
 {
 	OSStatus (*begin)(SInt16, SInt16, SInt16, const char*, const Pattern*, Boolean)
@@ -120,6 +200,9 @@ int main(void)
 	CHECK(titleBar() == 13);
 	CHECK(titleHeight(19) == noErr);
 	CHECK(titleBar() == 19);
+	square(true);   // the round corners would be over the bar
+	menuBar();
+	closeHandler();
 	if (!failures)
 		printf("PASS classic_screen_mode\n");
 	return failures ? 1 : 0;
