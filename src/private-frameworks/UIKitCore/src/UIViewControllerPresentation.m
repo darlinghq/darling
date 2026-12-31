@@ -199,6 +199,14 @@ static _UIViewControllerPresentation *state(UIViewController *controller)
 	[controller _presentAnimated:animated source:self completion:completion];
 }
 
+- (void)_presentationContextDidLayOut
+{
+	/* Every controller comes here at each layout; most never present anything. */
+	_UIViewControllerPresentation *info = objc_getAssociatedObject(self, presentationKey);
+	if (info != nil && info->_presented != nil)
+		[state(info->_presented)->_controller _presentingViewDidLayOut];
+}
+
 - (void)_didEndPresentation
 {
 	_UIViewControllerPresentation *info = state(self);

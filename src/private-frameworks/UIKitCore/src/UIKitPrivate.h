@@ -180,6 +180,7 @@ FOUNDATION_EXPORT void _UIKitDispatchScroll(UIView * _Nullable view, UIMHScrollE
 @interface UIPresentationController (UIKitCorePrivate)
 - (void)_dismissByUser;
 - (void)_setPresentingViewController:(UIViewController *)presenting;
+- (void)_presentingViewDidLayOut;
 - (void)_presentAnimated:(BOOL)animated source:(UIViewController *)source completion:(nullable void (^)(void))completion;
 - (void)_dismissAnimated:(BOOL)animated completion:(nullable void (^)(void))completion;
 /* The user asked to dismiss, by clicking outside. */
@@ -236,6 +237,7 @@ FOUNDATION_EXPORT void _UIKitDispatchScroll(UIView * _Nullable view, UIMHScrollE
 @interface UIViewController (UIKitCorePresentation)
 /* Ends a presentation: forgets the relation between the two controllers. */
 - (void)_didEndPresentation;
+- (void)_presentationContextDidLayOut;
 - (BOOL)_isDismissing;
 - (void)_setDismissing:(BOOL)dismissing;
 - (void)_setPresenting:(BOOL)presenting;
