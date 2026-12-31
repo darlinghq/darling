@@ -2,7 +2,8 @@
 // Copyright (C) 2026 Lubos Dolezel
 //
 // The sound of the Apple IIgs through the Sound Manager, and its MIDI interface through CoreMIDI with the test's own virtual endpoints.
-// This runs in the guest only.
+// This runs in the guest only. check_host_audio.py records what is heard and judges it; with a file name as its argument, the program
+// writes the samples of the speech there for it.
 #include "iigs_host_audio.h"
 #include "tool_test.h"
 
@@ -11,6 +12,7 @@
 #include <math.h>
 #include <pthread.h>
 #include <string.h>
+#include <sys/time.h>
 #include <unistd.h>
 
 static double seconds(void)
@@ -18,6 +20,15 @@ static double seconds(void)
 	UnsignedWide time;
 	Microseconds(&time);
 	return (time.hi * 4294967296.0 + time.lo) / 1e6;
+}
+
+/* A line for check_host_audio.py: the call that starts a sound comes now. */
+static void starts(const char *what)
+{
+	struct timeval now;
+	gettimeofday(&now, NULL);
+	printf("%s at %ld.%06d\n", what, (long)now.tv_sec, (int)now.tv_usec);
+	fflush(stdout);
 }
 
 /* An oscillator that plays its table once stops when so much time has gone by, also on a system without a sound device. */
@@ -37,6 +48,7 @@ static void output(void)
 	iigs_doc_set(&doc, IIGS_DOC_VOLUME, 40);
 	iigs_doc_set(&doc, IIGS_DOC_POINTER, 0);
 	iigs_doc_set(&doc, IIGS_DOC_SIZE, 7 << 3 | 7);
+	starts("table");
 	iigs_doc_set(&doc, IIGS_DOC_CONTROL, IIGS_DOC_ONE_SHOT);
 	double start = seconds(), took;
 	while (iigs_doc_sounds(&doc) && seconds() < start + 10) {
@@ -57,9 +69,29 @@ static void output(void)
 }
 
 #define CALLER (&c)
-/* A program plays the note A for a second, and then speaks: a person or a recording can tell whether it is right. The first sound is the
- * table of above, and there is half a second of silence between them. */
-static void tools(void)
+static void poll_for(struct iigs_output *output, double time)
+{
+	for (double start = seconds(); seconds() < start + time; usleep(20000))
+		iigs_output_poll(output);
+}
+
+/* The note A for a second */
+static void note(struct caller *caller, struct iigs_sound *sound, struct iigs_output *output, uint32_t instrument)
+{
+	#undef CALLER
+	#define CALLER caller
+	uint32_t generator = OK(0919, NORMAL, 64) & 0xffff;
+	starts("note");
+	OK(0B19, NORMAL, generator, 69, 127, instrument);
+	poll_for(output, 1);
+	CHECK(iigs_sound_sounds(sound));
+	OK(0C19, NORMAL, generator, 69);
+	#undef CALLER
+	#define CALLER (&c)
+}
+
+/* A program plays a note three times, after a rest of half a second and one that is so long that the channel stops, and then speaks. */
+static void tools(const char *path)
 {
 	enum { INSTRUMENT = 0x034000, TEXT = 0x034100, WAVE = 0x034200 };
 	static struct caller c;
@@ -89,19 +121,30 @@ static void tools(void)
 	OK(0208, NORMAL, 0x2000);
 	OK(0219, NORMAL, 500, 0);
 	OK(0908, NORMAL, WAVE, 0x4000, 256);
-	uint32_t generator = OK(0919, NORMAL, 64) & 0xffff;
-	usleep(500000);
-	OK(0B19, NORMAL, generator, 69, 127, INSTRUMENT);
-	for (double start = seconds(); seconds() < start + 1; usleep(20000))
-		iigs_output_poll(output);
-	CHECK(iigs_sound_sounds(&sound));
-	OK(0C19, NORMAL, generator, 69);
-	for (double start = seconds(); seconds() < start + 0.5; usleep(20000))
-		iigs_output_poll(output);
+	/* The tool sets are started some time before the first note, as in most programs. */
+	poll_for(output, 0.5);
+	note(&c, &sound, output, INSTRUMENT);
+	poll_for(output, 0.5);
 	CHECK(!iigs_sound_sounds(&sound));
+	note(&c, &sound, output, INSTRUMENT);
+	poll_for(output, 3);
+	note(&c, &sound, output, INSTRUMENT);
+	poll_for(output, 0.5);
 	/* The call returns when the text is spoken. */
 	OK(0232, NORMAL);
+	starts("speech");
 	STOP(0932, NORMAL, IIGS_DISPATCH_SPEECH, 0x0150, 8, 2, TEXT);
+	if (path) {
+		struct iigs_sound same = sound;
+		FILE *file = fopen(path, "wb");
+		CHECK(file);
+		for (uint64_t i = 0; i < (uint64_t)same.speech.text.frames * IIGS_DOC_RATE / IIGS_SPEECH_RATE; ++i) {
+			int16_t sample = 0;
+			iigs_speech_mix(&same, &sample);
+			CHECK(fwrite(&sample, sizeof(sample), 1, file) == 1);
+		}
+		CHECK(!fclose(file));
+	}
 	double start = seconds(), expected = sound.speech.text.frames / (double)IIGS_SPEECH_RATE;
 	while (iigs_cpu_run(&c.cpu, 1000) == IIGS_STOP_TRAP && c.dispatch.result.stop == IIGS_DISPATCH_SPEECH && seconds() < start + 10) {
 		iigs_output_poll(output);
@@ -110,7 +153,6 @@ static void tools(void)
 	double took = seconds() - start;
 	CHECK(c.dispatch.result.stop == IIGS_DISPATCH_NONE && !c.cpu.a && took > expected - 0.2 && took < expected + 0.5);
 	usleep(200000); /* what is queued */
-	printf("note 440 Hz for 1 s, text %.2f s\n", expected);
 	iigs_output_close(output);
 	iigs_audio_close(&audio);
 	iigs_sound_close(&sound);
@@ -190,10 +232,10 @@ static void midi(void)
 	MIDIClientDispose(client);
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
 	output();
-	tools();
+	tools(argc > 1 ? argv[1] : NULL);
 	midi();
 	return 0;
 }

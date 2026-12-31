@@ -671,6 +671,10 @@ if (TARGET iigs_guest)
 		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 240)
 	endforeach()
+	# What is heard of it, recorded from an audio server of the test, and the same without one
+	add_test(NAME iigs_host_audio_recording_i386 COMMAND python3 -I "${CMAKE_SOURCE_DIR}/tests/iigs/check_host_audio.py"
+		${DARLING_TEST_RUNNER} $<TARGET_FILE:iigs_host_audio_i386>)
+	set_tests_properties(iigs_host_audio_recording_i386 PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
 endif()
 
 # libsystem_kernel: <file>/..namedfork/rsrc, also of files on a mounted MFS image

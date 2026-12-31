@@ -65,6 +65,8 @@ struct iigs_sound {
 
 bool iigs_sound_register(struct iigs_sound *sound, struct iigs_dispatch *dispatch);
 void iigs_sound_close(struct iigs_sound *sound);
+/* Whether the program has used the tool sets or the chip so far */
+bool iigs_sound_used(const struct iigs_sound *sound);
 /* Whether there is anything to hear */
 bool iigs_sound_sounds(const struct iigs_sound *sound);
 /* The next samples, IIGS_DOC_RATE of them in a second, for one channel. Notes, sequences and the program's update routine go on with them;

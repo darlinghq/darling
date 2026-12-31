@@ -450,7 +450,18 @@ static void sequence(struct fixture *f)
 static void low_level(struct fixture *f)
 {
 	static struct iigs_hardware hardware;
+	CHECK(!iigs_sound_used(&f->sound));
+	/* A write to the sound memory is a use of the chip. */
+	iigs_doc_write(&f->doc, 0, 0x60);
+	iigs_doc_write(&f->doc, 2, 0);
+	CHECK(!iigs_sound_used(&f->sound));
+	iigs_doc_write(&f->doc, 1, 0x80);
+	CHECK(iigs_sound_used(&f->sound));
+	f->doc.control = 0x0f;
+	f->doc.address = 0;
+	CHECK(!iigs_sound_used(&f->sound));
 	OK(0208, NORMAL, PAGE);
+	CHECK(iigs_sound_used(&f->sound));
 	uint32_t table = OK(0B08, NORMAL);
 	iigs_hardware_install(&hardware, f->m.memory, &f->c.cpu);
 	f->sound.doc = &hardware.doc;
