@@ -23,6 +23,8 @@ static struct iigs_cpu cpu;
 static struct iigs_hardware hardware;
 static unsigned wanted, clicked, unserved;
 static uint32_t unserved_address;
+static unsigned disk_told;
+static uint32_t disk_address;
 
 static void want_key(void *context)
 {
@@ -42,6 +44,14 @@ static void no_register(void *context, uint32_t address, bool write)
 	(void)write;
 	++unserved;
 	unserved_address = address;
+}
+
+static void no_disk(void *context, uint32_t address, bool write)
+{
+	(void)context;
+	(void)write;
+	++disk_told;
+	disk_address = address;
 }
 
 /* Runs the bytes in native mode with 8-bit registers, to an STP */
@@ -310,11 +320,88 @@ static void scan_line(void)
 static void others(void)
 {
 	unserved = 0;
-	CHECK(load(0xe0c0e8) == 0 && unserved == 1 && unserved_address == 0xe0c0e8);
-	load(0xe0c0e8);
+	CHECK(load(0xe0c0d8) == 0 && unserved == 1 && unserved_address == 0xe0c0d8);
+	load(0xe0c0d8);
 	CHECK(unserved == 1);
 	store(0x00c046, 0);
 	CHECK(unserved == 2 && unserved_address == 0x00c046);
+}
+
+/* Hardware Reference, chapter 7: tables 7-2 to 7-8. There is a drive and no disk in it. */
+static void disk_port(void)
+{
+	enum { MILLISECOND = IIGS_CYCLES_FAST / 1000, SECOND = IIGS_CYCLES_FAST, NOT_YET = 0x80 };
+	hardware.speed = 0x80;
+	store(0xe0c031, 0xff);
+	CHECK(load(0xe0c031) == 0xc0);
+	store(0xe0c031, 0);
+
+	/* The mode is written while the drive is off, and the status has it in its low bits. */
+	load(0xe0c0e8);
+	load(0xe0c0ed);
+	store(0xe0c0ef, 0xef);
+	CHECK(load(0xe0c0ee) == (0x80 | 0x0f));
+	load(0xe0c0e9);
+	CHECK(load(0xe0c0ee) == (0x80 | 0x20 | 0x0f));
+	store(0xe0c0ef, 0);
+	CHECK(load(0xe0c0ee) == (0x80 | 0x20 | 0x0f));
+	/* Whoever writes waits for bit 7 of the handshake, and at the end for bit 6. */
+	load(0xe0c0ef);
+	CHECK((load(0xe0c0ec) & 0xc0) == 0xc0);
+
+	/* Reading: bytes come at their rate, and no mark is among them. */
+	load(0xe0c0ee);
+	unsigned bytes = 0, kinds = 0;
+	bool seen[256] = {false};
+	uint64_t start = cpu.cycles;
+	while (cpu.cycles - start < 100 * MILLISECOND) {
+		cpu.cycles += 10;
+		uint8_t byte = load(0xe0c0ec);
+		if (!(byte & NOT_YET))
+			continue;
+		++bytes;
+		CHECK(byte != 0xd5);
+		kinds += !seen[byte];
+		seen[byte] = true;
+	}
+	CHECK(bytes > 2600 && bytes <= 3125 && kinds > 100);
+	CHECK(load(0xe0c0ed) == 0);
+
+	/* A program that looks for a disk for some seconds and then rests, or asks for a key, is let alone. */
+	load(0xe0c0ec);
+	disk_told = 0;
+	for (unsigned i = 0; i < 100 * 100; ++i) {
+		cpu.cycles += SECOND / 100;
+		if (i % 2500 == 2499)
+			cpu.cycles += 2 * SECOND;
+		load(0xe0c0ec);
+	}
+	CHECK(!disk_told);
+	for (unsigned i = 0; i < 100 * 100; ++i) {
+		cpu.cycles += SECOND / 100;
+		if (i % 2500 == 2499)
+			load(0xe0c000);
+		load(0xe0c0ec);
+	}
+	CHECK(!disk_told);
+	for (unsigned i = 0; i < 65 * 100; ++i) {
+		cpu.cycles += SECOND / 100;
+		/* Trying again with the drive off for a moment is no rest. */
+		if (i % 300 == 0) {
+			load(0xe0c0e8);
+			load(0xe0c0e9);
+		}
+		load(0xe0c0ec);
+	}
+	CHECK(disk_told == 2 && disk_address == 0xe0c0ec);
+	/* With the drive off nothing is looked for. */
+	disk_told = 0;
+	load(0xe0c0e8);
+	for (unsigned i = 0; i < 65 * 100; ++i) {
+		cpu.cycles += SECOND / 100;
+		CHECK(load(0xe0c0ec) == 0);
+	}
+	CHECK(!disk_told);
 }
 
 /* Hardware Reference, chapter 3: figure 3-4 and table 3-1 */
@@ -368,7 +455,7 @@ int main(void)
 		return 1;
 	iigs_cpu_reset(&cpu, &memory);
 	memory.page[0xff00] |= IIGS_PAGE_TRAP;        /* the pages of the ROM, as the firmware has them */
-	hardware = (struct iigs_hardware){.want_key = want_key, .speaker = speaker, .unserved = no_register};
+	hardware = (struct iigs_hardware){.want_key = want_key, .speaker = speaker, .unserved = no_register, .disk = no_disk};
 	iigs_hardware_install(&hardware, &memory, &cpu);
 	keyboard();
 	joystick();
@@ -378,6 +465,7 @@ int main(void)
 	auxiliary();
 	scan_line();
 	others();
+	disk_port();
 	language_card();
 	iigs_memory_free(&memory);
 	printf("%u failures\n", failures);

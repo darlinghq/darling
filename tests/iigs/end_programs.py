@@ -35,7 +35,11 @@ program("Control Panel", "22 90 00 e1 db")				# JSL $E10090
 program("Unknown ROM place", "22 01 f8 ff db")			# JSL $FFF801
 program("Uses SmartPort", "5c 0d c5 00")					# JML $00C50D
 program("Own toolset", "a2 34 09 22 00 00 e1 db")			# a tool call with an unknown stack frame
-program("Reads the disk", "e2 20 af e9 c0 00 af ec c0 00 10 fa db")	# LDA $00C0E9, then LDA $00C0EC, BPL back
+# LDA $00C0E9, then LDA $00C0EC, CMP #$D5, BNE back: the first byte of every mark
+program("Reads the disk", "e2 20 af e9 c0 00 af ec c0 00 c9 d5 d0 f8 db")
+# The same for $6000 bytes at most, with DEX, BNE; then LDA $00C0E8 and Quit
+program("Tries the disk", "a2 00 60 e2 20 af e9 c0 00 af ec c0 00 c9 d5 f0 04 ca d0 f5 ea af e8 c0 00 c2 30 22 a8 00 e1 29 20 00 00 00 00",
+	relocations=[(33, 0, 4, 0)], data=b"\0\0")
 program("Looks at the disk", "e2 20 af e9 c0 00 af ec c0 00 af ee c0 00 c2 30 22 a8 00 e1 29 20 00 00 00 00",
 	relocations=[(22, 0, 4, 0)], data=b"\0\0")
 program("Breaks", "00 00")
