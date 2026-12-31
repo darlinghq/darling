@@ -1556,6 +1556,9 @@ endforeach()
 # libsystem_kernel: joined threads leave no memory mapped behind
 darling_guest_test(thread_exit_memory ARCHS x86_64 i386 arm64)
 
+# proc_info: the listed threads can be asked about
+darling_guest_test(proc_list_threads ARCHS x86_64 i386 arm64)
+
 # the host's CPU type, for each architecture a program can run as
 darling_guest_test(host_info_cpu_subtype ARCHS x86_64 i386 arm64)
 
