@@ -242,7 +242,7 @@ int main(int argc, char **argv)
 		CHECK([bundle load] && [[bundle principalClass] isSubclassOfClass:[NSPreferencePane class]], "the principal class is an NSPreferencePane");
 
 		// a clean start: none of the keys the test changes is set
-		for (NSString *key in @[ @"ControlKeyActsAsCommand", @"DisplayBackend", @"X11BackingScale", @"DarlingMenuBarStyle", @"DarlingInWindowMenuBar", @"TerminateAfterLastWindowClosed" ])
+		for (NSString *key in @[ @"ControlKeyActsAsCommand", @"DisplayBackend", @"X11BackingScale", @"DarlingMenuBarStyle", @"DarlingInWindowMenuBar", @"DarlingControlLook", @"TerminateAfterLastWindowClosed" ])
 			Run(@"/usr/bin/defaults", @[ @"delete", kAppKit, key ], NULL);
 		Run(@"/usr/bin/defaults", @[ @"delete", kTestApplication ], NULL);
 		// the classic launcher's list of the programs it started: the test adds two programs of its own
@@ -378,6 +378,12 @@ int main(int argc, char **argv)
 		ChooseItem(style, 0);
 		CHECK(DefaultsRead(kAppKit, @"DarlingMenuBarStyle") == nil, "Default removes the style");
 
+		// the look of the controls, for every application
+		NSPopUpButton *controlLook = (NSPopUpButton *)Control(@"DarlingControlLook", 0);
+		CHECK([controlLook numberOfItems] == 2 && [controlLook indexOfSelectedItem] == 0 && [[controlLook titleOfSelectedItem] isEqualToString:@"Standard (macOS Mojave)"], "the look is the standard one by default: %s", [[controlLook titleOfSelectedItem] UTF8String]);
+		ChooseItem(controlLook, 1);
+		CHECK([DefaultsRead(kAppKit, @"DarlingControlLook") isEqualToString:@"rounded"], "the rounded look: %s", [DefaultsRead(kAppKit, @"DarlingControlLook") UTF8String]);
+
 		// per-application overrides
 		Anchor(@"applications");
 		NSPopUpButton *terminate = (NSPopUpButton *)Control(@"TerminateAfterLastWindowClosed", 1);
@@ -389,6 +395,14 @@ int main(int argc, char **argv)
 		CHECK([terminate isEnabled] && [[[terminate itemAtIndex:0] title] isEqualToString:@"Same as for all applications"], "a bundle identifier enables the application's popups");
 		ChooseItem(terminate, 1);
 		CHECK([DefaultsRead(kTestApplication, @"TerminateAfterLastWindowClosed") isEqualToString:@"1"] && DefaultsRead(kAppKit, @"TerminateAfterLastWindowClosed") == nil, "the application's own domain gets the value, the global one stays unset");
+		NSPopUpButton *applicationLook = (NSPopUpButton *)Control(@"DarlingControlLook", 0);
+		CHECK([applicationLook numberOfItems] == 3 && [applicationLook indexOfSelectedItem] == 0, "the look of one application: that of all, standard or rounded");
+		ChooseItem(applicationLook, 1);
+		CHECK([DefaultsRead(kTestApplication, @"DarlingControlLook") isEqualToString:@"standard"] && [DefaultsRead(kAppKit, @"DarlingControlLook") isEqualToString:@"rounded"], "an application keeps the standard look while the others have the rounded one");
+		ChooseItem(applicationLook, 0);
+		CHECK(DefaultsRead(kTestApplication, @"DarlingControlLook") == nil, "Same as for all applications removes the application's look");
+		ChooseItem(controlLook, 0);
+		CHECK(DefaultsRead(kAppKit, @"DarlingControlLook") == nil, "Standard removes the look for all applications");
 		NSPopUpButton *global = (NSPopUpButton *)Control(@"TerminateAfterLastWindowClosed", 0);
 		ChooseItem(global, 1);
 		CHECK([DefaultsRead(kAppKit, @"TerminateAfterLastWindowClosed") isEqualToString:@"1"] && [DefaultsRead(kTestApplication, @"TerminateAfterLastWindowClosed") isEqualToString:@"1"], "the global value is separate");
