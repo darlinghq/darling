@@ -345,6 +345,12 @@ __attribute__((visibility("hidden")))
 
 - (BOOL)_hasScopeBar { return _showsScopeBar && [_scopeButtonTitles count] >= 2; }
 
+/* QUIRK: a program with the Pad idiom has no cancel button in a search bar, although -showsCancelButton answers YES.  With
+ * the Mac idiom it is a button of 36 points with a picture instead of a title, 11 points from the field.  Which picture is
+ * not known; the cross is a GUESS.  Evidence: black-box observation of Mac Catalyst on macOS 26.7.3 (tier 2).
+ * On iOS the button has a title.  Test: tests/src/uikit_table_index_headings.m */
+- (BOOL)_hasCancelButton { return _showsCancelButton && (_UIKitHasMacIdiom() || _UIKitIsIOS()); }
+
 - (CGFloat)_height
 {
 	return 44 + ([_prompt isHidden] || _prompt == nil ? 0 : 20) + ([self _hasScopeBar] ? 36 : 0);
@@ -361,9 +367,10 @@ __attribute__((visibility("hidden")))
 	[_prompt setFrame:CGRectMake(8, 2, size.width - 16, 18)];
 	CGFloat margin = _UIKitHasMacIdiom() ? 0 : 8;
 	CGFloat right = size.width - margin;
-	if (_showsCancelButton) {
-		right -= 68;
-		[_cancel setFrame:CGRectMake(right + 4, top, 68, 36)];
+	if ([self _hasCancelButton]) {
+		CGFloat width = _UIKitIsIOS() ? 68 : 36, gap = _UIKitIsIOS() ? 4 : 11;
+		right = size.width - width - gap;
+		[_cancel setFrame:CGRectMake(size.width - width, top, width, 36)];
 	}
 	for (UIButton *button in @[ _results ?: (id)[NSNull null], _bookmark ?: (id)[NSNull null] ]) {
 		if (![button isKindOfClass:[UIButton class]] || [button isHidden])
@@ -576,9 +583,13 @@ __attribute__((visibility("hidden")))
 - (void)setShowsCancelButton:(BOOL)shows animated:(BOOL)animated
 {
 	_showsCancelButton = shows;
-	if (shows && _cancel == nil) {
+	if ([self _hasCancelButton] && _cancel == nil) {
 		_cancel = [UIButton buttonWithType:UIButtonTypeSystem];
-		[_cancel setTitle:@"Cancel" forState:UIControlStateNormal];
+		if (_UIKitIsIOS())
+			[_cancel setTitle:@"Cancel" forState:UIControlStateNormal];
+		else
+			[_cancel setImage:[UIImage systemImageNamed:@"xmark"] forState:UIControlStateNormal];
+		[_cancel setAccessibilityLabel:@"Cancel"];
 		[_cancel addTarget:self action:@selector(_cancelled) forControlEvents:UIControlEventTouchUpInside];
 		[self addSubview:_cancel];
 	}

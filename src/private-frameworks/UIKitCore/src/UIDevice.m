@@ -28,6 +28,9 @@
  */
 
 #import "UIKitPrivate.h"
+#include <mach-o/loader.h>
+
+extern uint32_t dyld_get_active_platform(void);
 #import <UIKit/UIDevice.h>
 #import <Foundation/NSProcessInfo.h>
 #include <dispatch/dispatch.h>
@@ -102,6 +105,12 @@ BOOL _UIKitHasMacIdiom(void)
                 mac = YES;
     });
     return mac;
+}
+
+BOOL _UIKitIsIOS(void)
+{
+    uint32_t platform = dyld_get_active_platform();
+    return platform == PLATFORM_IOS || platform == PLATFORM_IOSSIMULATOR;
 }
 
 - (UIUserInterfaceIdiom)userInterfaceIdiom
