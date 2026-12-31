@@ -54,8 +54,10 @@
     return self;
 }
 
-// Private hook, run once a view has been decoded from a coder. Interface Builder (ibtoold, Xcode 26)
-// replaces it and stops with an assertion when it is missing. Darling has nothing to do here itself.
+// QUIRK: IKImageView has this private method, which Interface Builder (ibtoold) replaces; it stops with
+// an assertion when the class does not have it. Evidence: black-box observation on macOS 26.7.3 (tier 2):
+// the method is IKImageView's own, not NSView's, and decoding an IKImageView from a keyed archive or a nib
+// does not send it. Test: tests/src/imagekit_image_view_coder_hook.m
 - (void)_didInitWithCoder
 {
 }
@@ -75,7 +77,6 @@
             [self setRotationAngle: [coder decodeDoubleForKey: @"IKDarlingRotationAngle"]];
             [self setBackgroundColor: [coder decodeObjectForKey: @"IKDarlingBackgroundColor"]];
         }
-        [self _didInitWithCoder];
     }
     return self;
 }
