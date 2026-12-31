@@ -708,6 +708,9 @@ set(pending_submodule_tests
 	coredata_sort_by_expression
 	coredata_value_transformers)
 
+	cg_display_stream_420
+	foundation_keyed_unarchiver_class_hints)
+
 # AppKit, Foundation, CoreFoundation, system call, darlingserver and libxpc guest tests from those submodules. The third
 # field lists frameworks; a DISPLAY test is skipped without an X11 or Wayland display.
 foreach (entry IN ITEMS
@@ -1213,7 +1216,8 @@ foreach (entry IN ITEMS
 		"appkit_accessibility_server|cocotron/tests/appkit-accessibility-server.m|AppKit,ApplicationServices|DISPLAY"
 		"appkit_wayland_queued_raise|cocotron/tests/appkit-wayland-queued-raise.m|AppKit,CoreGraphics|DISPLAY"
 		"appkit_workspace_front_from_threads|cocotron/tests/appkit-workspace-front-from-threads.m|AppKit,ApplicationServices|DISPLAY"
-		"cg_display_stream_420|cocotron/tests/cg-display-stream-420.m|Cocoa,CoreGraphics,IOSurface|DISPLAY X11")
+		"cg_display_stream_420|cocotron/tests/cg-display-stream-420.m|Cocoa,CoreGraphics,IOSurface|DISPLAY X11"
+		"foundation_keyed_unarchiver_class_hints|foundation/tests/keyed-unarchiver-class-hints.m|Foundation|")
 	string(REPLACE "|" ";" entry "${entry};")
 	list(GET entry 0 name)
 	list(GET entry 1 source)
