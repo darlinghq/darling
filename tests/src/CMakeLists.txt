@@ -8616,6 +8616,7 @@ endif()
 
 # UIFoundation: the range of the glyphs a full container leaves over
 darling_guest_test(uifoundation_layoutmanager_unlaid_glyphs LIBRARIES AppKit)
+darling_guest_test(uifoundation_text_container_line_limits DISPLAY LIBRARIES AppKit CoreGraphics)
 
 # It needs to be the active application: another test's window on the same display would take that
 foreach (arch IN ITEMS x86_64 i386 ppc)

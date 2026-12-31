@@ -83,3 +83,19 @@ static inline CGFloat _UIFGlyphAdvance(NSFont *font, _UIFKerning kerning, NSGlyp
 // An edit moved the glyphs from glyphIndex on by delta: the typesetter's own per glyph data (bidi levels) moves with them.
 - (void) _movePerGlyphDataFromIndex: (NSUInteger) glyphIndex by: (NSInteger) delta;
 @end
+
+
+@interface NSLayoutManager (UIFoundationContainerLayout)
+- (NSTextContainer *) _laidTextContainerBeforeGlyphAtIndex: (NSUInteger) index
+                                                lineCount: (NSUInteger *) lineCount
+                                            endsContainer: (BOOL *) endsContainer;
+- (void) _setContainerLineCount: (NSUInteger) lineCount lastGlyph: (NSUInteger) glyphIndex;
+- (NSUInteger) _truncateLine: (NSRange) line availableRect: (NSRect) available mode: (NSLineBreakMode) mode
+                    alignment: (NSTextAlignment) alignment baseLevel: (uint8_t) baseLevel
+                     baseline: (CGFloat) baseline typesetter: (NSTypesetter *) typesetter;
+- (void) _setContainerEndAtGlyphIndex: (NSUInteger) glyphIndex closed: (BOOL) closed;
+// What truncatedGlyphRangeInLineFragmentForGlyphAtIndex: answers, and what the ellipsis replaces (length 0: nothing).
+- (NSRange) _truncatedRangeAtGlyphIndex: (NSUInteger) glyphIndex;
+- (NSRange) _hiddenRangeAtGlyphIndex: (NSUInteger) glyphIndex;
+- (void) _finishedLayoutWithFullContainers;
+@end
