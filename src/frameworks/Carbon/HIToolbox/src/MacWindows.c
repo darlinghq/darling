@@ -640,10 +640,11 @@ static void unlinkWindow(WindowRef window)
 	syncListLocked();
 }
 
-// The layer of a window. On the classic screen a modal, alert or floating window is a window of the list like any other (the Window
-// Manager of the classic Mac OS has no layers: SelectWindow and BringToFront put any window in front of all the others, Inside
-// Macintosh volume I). It is the Dialog Manager's modal loop that keeps a dialog in front, and a program with tool windows orders
-// them itself, with SendBehind and BringToFront, until the list is as it wants it.
+// The layer of a window. On the classic screen a modal or alert window is a window of the list like any other (the Window Manager of the
+// classic Mac OS has no layers: SelectWindow and BringToFront put any window in front of all the others, Inside Macintosh volume I). It is
+// the Dialog Manager's modal loop that keeps a dialog in front. So is a tool window that NewWindow or one of its relatives made: the
+// program orders such windows itself, with SendBehind and BringToFront, until the list is as it wants it. GUESS: a floating window of
+// CreateNewWindow, a call of the Window Manager that has a floating layer (Mac OS 8.5), is in that layer.
 static int layerOf(WindowRef window)
 {
 	// A sheet is in the layer of the window it is on
@@ -652,7 +653,7 @@ static int layerOf(WindowRef window)
 
 	int layer = layerOfClass(window->windowClass);
 
-	return window->screen && layer <= 2 ? 0 : layer;
+	return window->screen && (layer == 2 || (layer == 1 && window->classic)) ? 0 : layer;
 }
 
 // Puts the window in front of the windows of its layer (lock held)
