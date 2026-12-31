@@ -408,16 +408,33 @@ static UILayoutGuide *systemGuide(UIView *view, int kind, NSString *identifier)
 	return system->guide;
 }
 
+static void tellSafeAreaChanged(UIView *view)
+{
+	[view safeAreaInsetsDidChange];
+	[[view _viewController] viewSafeAreaInsetsDidChange];
+}
+
+/* The view of a controller and a view with a method for it are told of their first safe area too. */
+static BOOL wantsSafeAreaChanges(UIView *view)
+{
+	static IMP plain;
+	if (plain == NULL)
+		plain = [UIView instanceMethodForSelector:@selector(safeAreaInsetsDidChange)];
+	return [view _viewController] != nil || [view methodForSelector:@selector(safeAreaInsetsDidChange)] != plain;
+}
+
 /* Brings the system guides of a subtree up to date and tells views whose safe area changed. */
 static void updateSystemGuides(UIView *view)
 {
 	_UIKitUpdateLayoutSupport(view);
 	_UIViewLayoutState *state = existingState(view);
+	if (state == nil && wantsSafeAreaChanges(view))
+		state = layoutState(view);
 	if (state != nil) {
 		UIEdgeInsets safe = [view safeAreaInsets];
 		if (!UIEdgeInsetsEqualToEdgeInsets(safe, state->reportedSafeArea)) {
 			state->reportedSafeArea = safe;
-			[view safeAreaInsetsDidChange];
+			tellSafeAreaChanged(view);
 		}
 		for (int i = 0; i < SystemGuideCount; i++)
 			if (state->system[i] != nil)
@@ -690,8 +707,19 @@ static char additionalSafeAreaKey;
 static char containerSafeAreaKey;
 
 /* A subview's safe area is the part of its superview's that it covers, and a view
- * controller adds its own to its view.  A window has none: the content view of its host
- * window lies below the title bar. */
+ * controller adds its own to its view.
+ *
+ * QUIRK: negative additional insets make the safe area of a root view controller, or of one in a column of a split
+ * view controller, smaller, below zero too. Those of another child view controller take back only what the bars of
+ * containers added: its view has no less than its superview gives it. The documentation doesn't mention negative
+ * values. Evidence: black-box observation of Mac Catalyst on macOS 26.7.3 x86_64 (tier 2), with programs built with
+ * the SDKs of iOS 18 and 26. Test: tests/src/uikit_toolbar_safe_area.m */
+static BOOL controllerReducesInheritedSafeArea(UIViewController *controller)
+{
+	UIViewController *parent = [controller parentViewController];
+	return parent == nil || [parent isKindOfClass:[UISplitViewController class]];
+}
+
 - (UIEdgeInsets)safeAreaInsets
 {
 	UIEdgeInsets insets = UIEdgeInsetsZero;
@@ -702,11 +730,17 @@ static char containerSafeAreaKey;
 	}
 	UIViewController *controller = [self _viewController];
 	if (controller != nil) {
+		UIEdgeInsets inherited = insets;
 		UIEdgeInsets more = [controller additionalSafeAreaInsets];
 		UIEdgeInsets bars = UIEdgeInsetsZero;
 		[objc_getAssociatedObject(controller, &containerSafeAreaKey) getValue:&bars];
 		insets = UIEdgeInsetsMake(insets.top + more.top + bars.top, insets.left + more.left + bars.left,
 		                          insets.bottom + more.bottom + bars.bottom, insets.right + more.right + bars.right);
+		if (!controllerReducesInheritedSafeArea(controller))
+			insets = UIEdgeInsetsMake(MAX(insets.top, inherited.top), MAX(insets.left, inherited.left),
+			                          MAX(insets.bottom, inherited.bottom), MAX(insets.right, inherited.right));
+		else if (insets.top < 0 && [superview isKindOfClass:[UIWindow class]])
+			insets.top = MIN(insets.top + [(UIWindow *)superview _outsideTitlebarHeight], 0);
 	}
 	return insets;
 }
@@ -1016,36 +1050,58 @@ static CGFloat depthOfLine(UIFont *font)
 	return insets;
 }
 
-/* The safe areas of the views under a view, to tell those that change. */
-static void collectSafeAreas(UIView *view, NSMapTable *areas)
+/* The safe areas of a view and those under it, to tell those that change; outer views come first. */
+static void collectSafeAreas(UIView *view, NSMutableArray<UIView *> *views, NSMutableArray<NSValue *> *areas)
 {
-	for (UIView *subview in [view subviews]) {
-		UIEdgeInsets safe = [subview safeAreaInsets];
-		[areas setObject:[NSValue valueWithBytes:&safe objCType:@encode(UIEdgeInsets)] forKey:subview];
-		collectSafeAreas(subview, areas);
+	UIEdgeInsets safe = [view safeAreaInsets];
+	[views addObject:view];
+	[areas addObject:[NSValue valueWithBytes:&safe objCType:@encode(UIEdgeInsets)]];
+	for (UIView *subview in [view subviews])
+		collectSafeAreas(subview, views, areas);
+}
+
+/* Makes a change to the safe area of a view and tells it and the views under it, each once and only if its own is another
+ * one afterwards. */
+void _UIKitChangeSafeArea(UIView *view, void (^change)(void))
+{
+	NSMutableArray<UIView *> *views = [NSMutableArray array];
+	NSMutableArray<NSValue *> *areas = [NSMutableArray array];
+	if (view != nil)
+		collectSafeAreas(view, views, areas);
+	change();
+	if (view == nil)
+		return;
+	constraintsChanged(view);
+	markAloneBelow(view);
+	for (NSUInteger i = 0; i < [views count]; i++) {
+		UIView *each = views[i];
+		UIEdgeInsets old = UIEdgeInsetsZero, safe = [each safeAreaInsets];
+		[areas[i] getValue:&old];
+		if (UIEdgeInsetsEqualToEdgeInsets(old, safe))
+			continue;
+		_UIViewLayoutState *state = wantsSafeAreaChanges(each) ? layoutState(each) : existingState(each);
+		/* A change inside one of these calls has told it. */
+		if (state != nil && UIEdgeInsetsEqualToEdgeInsets(state->reportedSafeArea, safe))
+			continue;
+		if (state != nil)
+			state->reportedSafeArea = safe;
+		tellSafeAreaChanged(each);
+		if ([each _viewController] != nil)
+			[each setNeedsLayout];
 	}
 }
 
 static void setControllerInsets(UIViewController *controller, const void *key, UIEdgeInsets insets)
 {
-	NSMapTable *before = [NSMapTable strongToStrongObjectsMapTable];
-	collectSafeAreas([controller viewIfLoaded], before);
-	objc_setAssociatedObject(controller, key,
-	                         [NSValue valueWithBytes:&insets objCType:@encode(UIEdgeInsets)],
-	                         OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-	UIView *view = [controller viewIfLoaded];
-	if (view != nil) {
-		layoutState(view)->reportedSafeArea = [view safeAreaInsets];
-		[view safeAreaInsetsDidChange];
-		constraintsChanged(view);
-		markAloneBelow(view);
-	}
-	for (UIView *subview in before) {
-		UIEdgeInsets old = UIEdgeInsetsZero;
-		[[before objectForKey:subview] getValue:&old];
-		if (!UIEdgeInsetsEqualToEdgeInsets(old, [subview safeAreaInsets]))
-			[subview safeAreaInsetsDidChange];
-	}
+	UIEdgeInsets old = UIEdgeInsetsZero;
+	[objc_getAssociatedObject(controller, key) getValue:&old];
+	if (UIEdgeInsetsEqualToEdgeInsets(old, insets))
+		return;
+	_UIKitChangeSafeArea([controller viewIfLoaded], ^{
+		objc_setAssociatedObject(controller, key,
+		                         [NSValue valueWithBytes:&insets objCType:@encode(UIEdgeInsets)],
+		                         OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+	});
 }
 
 - (void)setAdditionalSafeAreaInsets:(UIEdgeInsets)insets
@@ -1056,10 +1112,7 @@ static void setControllerInsets(UIViewController *controller, const void *key, U
 /* What the bars of a container cover of this controller's view. */
 - (void)_setContainerSafeAreaInsets:(UIEdgeInsets)insets
 {
-	UIEdgeInsets old = UIEdgeInsetsZero;
-	[objc_getAssociatedObject(self, &containerSafeAreaKey) getValue:&old];
-	if (!UIEdgeInsetsEqualToEdgeInsets(old, insets))
-		setControllerInsets(self, &containerSafeAreaKey, insets);
+	setControllerInsets(self, &containerSafeAreaKey, insets);
 }
 
 @end
