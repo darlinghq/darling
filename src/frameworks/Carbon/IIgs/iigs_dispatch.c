@@ -24,6 +24,7 @@ static const struct iigs_call calls[] = {
  * Note 73). The first one also takes back the busy flag of the Scheduler, which this system does not need. */
 #define TO_BUSY_STRIP 0xe10180u
 #define TO_STRIP 0xe10184u
+#define MIDI_INPUT_POLL 0xe101b2u /* Toolbox Reference 3, page 38-22 */
 
 /* GUESS: where a routine of the guest, a function of a tool set of the guest and an initialization segment return to, and
  * IIGS_NATIVE_TOOL_VECTOR. The addresses are ours, in the page of the system's vectors that native code answers; Apple's manuals name
@@ -633,6 +634,10 @@ bool iigs_dispatch_trap(void *context, struct iigs_cpu *cpu)
 	case TO_BUSY_STRIP:
 	case TO_STRIP:
 		return strip(dispatch, cpu);
+	case MIDI_INPUT_POLL:
+		if (dispatch->midi_poll.run)
+			dispatch->midi_poll.run(dispatch->midi_poll.context);
+		return long_return(cpu, iigs_read(returns, 3), 3);
 	case IIGS_JUMP_LOAD_VECTOR:
 		return jump_load(dispatch, cpu);
 	case TOOL_VECTOR_2:

@@ -49,7 +49,7 @@ static inline struct outcome execute(struct caller *c, enum iigs_call_family fam
 	c->cpu.s = TOOL_STACK;
 	c->cpu.x = number;
 	c->cpu.pc = (uint16_t)ENTRY;
-	c->cpu.pbr = (uint8_t)(ENTRY >> 16);
+	c->cpu.pbr = c->cpu.dbr = (uint8_t)(ENTRY >> 16);
 	unsigned whole = sig->result_bytes;
 	c->cpu.s = (uint16_t)(c->cpu.s - whole);
 	memset(ram + c->cpu.s + 1, 0, whole);

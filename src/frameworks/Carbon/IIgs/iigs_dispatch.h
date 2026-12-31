@@ -33,6 +33,7 @@ enum iigs_dispatch_stop {
 	IIGS_DISPATCH_SHUTDOWN,       /* a program has shut the system down */
 	IIGS_DISPATCH_SYSTEM_FAILURE, /* the original stops with its failure screen; error has the number */
 	IIGS_DISPATCH_TEXT_INPUT,     /* the program waits for a character; go on with iigs_dispatch_resume_text */
+	IIGS_DISPATCH_MIDI_OUTPUT,    /* the program waits until its MIDI data are sent; let time pass, then run the processor again */
 	IIGS_DISPATCH_FIRMWARE,       /* the program gives the machine back: to the Monitor or to BASIC, or for a restart */
 };
 
@@ -115,6 +116,10 @@ struct iigs_dispatch {
 	struct iigs_omf_image *image; /* of the program; NULL once it is shut down */
 	struct iigs_loader *loader;   /* the other files that the System Loader has loaded; see iigs_loader_clear */
 	struct iigs_toolset toolsets[256]; /* see iigs_dispatch_register */
+	struct {
+		void (*run)(void *context);
+		void *context;
+	} midi_poll; /* what MidiInputPoll does, when there is a MIDI Tool Set */
 	struct iigs_dispatch_result result;
 	struct {
 		size_t next;
