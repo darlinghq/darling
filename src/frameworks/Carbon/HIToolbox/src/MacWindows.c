@@ -3247,16 +3247,14 @@ WindowRef ActiveNonFloatingWindow(void)
 	return g_activeWindow && !isFloating(g_activeWindow) ? g_activeWindow : NULL;
 }
 
+// The next window of the window list (Inside Macintosh volume I, Window Manager, "Window Records": nextWindow).
+// QUIRK: a hidden window is given like a visible one. The documentation of GetNextWindow does not say whether it is.
+// Evidence: black-box observation on Mac OS X 10.14.4, i386 (tier 2).
+// Test: test_show_window_activates in tests/src/carbon_windows.c
 WindowRef GetNextWindow(WindowRef window)
 {
-	WindowRef next = NULL;
-
 	pthread_mutex_lock(&g_lock);
-	if (isLive(window))
-	{
-		for (next = window->next; next && !next->visible; next = next->next)
-			;
-	}
+	WindowRef next = isLive(window) ? window->next : NULL;
 	pthread_mutex_unlock(&g_lock);
 	return next;
 }
