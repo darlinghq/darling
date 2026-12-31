@@ -22,6 +22,10 @@
 NS_ASSUME_NONNULL_BEGIN
 
 @interface AVAudioUnitEffect : AVAudioUnit
+{
+@private
+    BOOL _bypass;
+}
 
 - (instancetype)initWithAudioComponentDescription:(AudioComponentDescription)audioComponentDescription;
 

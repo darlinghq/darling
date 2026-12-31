@@ -128,6 +128,29 @@ static DPSetting *Identity(NSString *key, NSString *title, NSString *help, NSStr
     return s;
 }
 
+// The look of the controls of classic programs (classic_screen.h): for every program, or (with a
+// creator code) for the programs of that creator, where "auto" asks for Automatic whatever the
+// setting for every program is.
++ (DPSetting *)classicControlLookSettingForCreator:(NSString *)creator title:(NSString *)title
+{
+    NSArray *looks = @[ @"classic", @"modern" ];
+    NSArray *titles = @[ NSLocalizedString(@"Classic", nil), NSLocalizedString(@"Modern", nil) ];
+    if (creator == nil) {
+        DPSetting *s = Choice(@"ClassicControlLook", kClassic, DPScopeUser,
+            NSLocalizedString(@"Controls of classic programs", nil),
+            NSLocalizedString(@"The buttons, check boxes, radio buttons, pop-up menus and scroll bars of a classic Mac OS program. Classic draws them black and white, as the first Macs did, whatever the colours of the screen. Modern draws them as other applications do, except on a black and white screen, where those cannot be read and they are Classic. Automatic is the same as Modern. The program's own setting below wins over this one.", nil),
+            NSLocalizedString(@"Automatic", nil), looks, titles);
+        s.defaultTitle = NSLocalizedString(@"Automatic", nil);
+        return s;
+    }
+    DPSetting *s = Choice([@"ClassicControlLook." stringByAppendingString:creator], kClassic, DPScopeUser, title, nil,
+        NSLocalizedString(@"as for all programs", nil),
+        [@[ @"auto" ] arrayByAddingObjectsFromArray:looks],
+        [@[ NSLocalizedString(@"Automatic", nil) ] arrayByAddingObjectsFromArray:titles]);
+    s.defaultTitle = NSLocalizedString(@"Same as for all programs", nil);
+    return s;
+}
+
 + (NSArray<DPSetting *> *)applicationSettings
 {
     return @[
@@ -351,7 +374,8 @@ static DPSetting *Identity(NSString *key, NSString *title, NSString *help, NSStr
         section.identifier = @"classic";
         section.title = NSLocalizedString(@"Classic", nil);
         section.note = NSLocalizedString(@"Classic Mac OS programs (68K and PowerPC) read these settings when they start: a change applies to programs started afterwards.", nil);
-        section.userSettings = @[ [self classicDepthSettingForCreator:nil title:nil], [self classicSizeSettingForCreator:nil title:nil] ];
+        section.userSettings = @[ [self classicDepthSettingForCreator:nil title:nil], [self classicSizeSettingForCreator:nil title:nil],
+            [self classicControlLookSettingForCreator:nil title:nil] ];
         [list addObject:section];
 
         // Application lifecycle (the section's own controls are the global value and the per-application list)

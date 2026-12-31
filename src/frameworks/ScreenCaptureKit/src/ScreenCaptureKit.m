@@ -1316,10 +1316,10 @@ static void SCDisplayStreamStopped(SCStream *stream, CGDisplayStreamRef displayS
     if (stopped)
         return SCStoppedError();
     if (status != kCGErrorSuccess) {
-        /* Without permission (or without any capture service) the client sees
+        /* When the user says no (or without any capture service) the client sees
          * the error for a denied screen recording request. */
-        return CGPreflightScreenCaptureAccess() ? SCMakeError(SCStreamErrorFailedToStart,
-            @"The display stream could not be started.") : SCDeniedError();
+        return status == kCGErrorCannotComplete ? SCDeniedError() : SCMakeError(SCStreamErrorFailedToStart,
+            @"The display stream could not be started.");
     }
     return nil;
 }

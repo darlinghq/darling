@@ -216,6 +216,7 @@ if (COMPONENT_gui_stubs)
 	add_subdirectory(ImagePlayground) # after PencilKit
 	# WidgetKit links AppIntents, whose target has to exist first.
 	add_subdirectory(RealityFoundation)
+	add_subdirectory(RealityKit)
 	add_subdirectory(AppIntents)
 	add_subdirectory(WidgetKit)
 	add_subdirectory(_MapKit_SwiftUI)

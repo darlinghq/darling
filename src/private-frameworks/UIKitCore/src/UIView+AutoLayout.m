@@ -53,6 +53,8 @@ static BOOL solving;
 	NSMutableArray<UILayoutGuide *> *guides;
 	_UISystemLayoutGuide *system[SystemGuideCount];
 	BOOL noTranslation, updated, preservesSuperviewMargins, marginsIgnoreSafeArea;
+	/* Its -layoutSubviews is running. */
+	BOOL layingOut;
 	uint64_t intrinsicInvalidatedAt;
 	/* The width the second intrinsic size calculation was made for; 0 for none. */
 	CGFloat secondPassWidth;
@@ -189,6 +191,18 @@ static void markChanged(UIView *view)
 	markRoot(rootOf(view));
 }
 
+/* QUIRK: has the pass that lays out the view made again.  A view that is laid out
+ * alone is not laid out itself for this, only what the pass moves is: a cell whose
+ * -layoutSubviews changes its constraints, or a size they use, is not laid out
+ * again and again.  Not documented.  Evidence: black-box observation on macOS
+ * 26.7.3 (Mac Catalyst, tier 2).  Test: tests/src/uikit_cells_laid_out_alone.m */
+static void askForPass(UIView *view)
+{
+	while ([view superview] != nil)
+		view = [view superview];
+	[[view layer] setNeedsLayout];
+}
+
 static void markAloneBelow(UIView *view)
 {
 	for (UIView *subview in [view subviews]) {
@@ -211,8 +225,9 @@ static void constraintsChanged(UIView *view)
 	markChanged(view);
 	/* The layers are flagged directly: invalidating constraints or the intrinsic content size does not send
 	 * -setNeedsLayout (checked on macOS 26.7.3, Mac Catalyst).  Test: uikit_swift_property_wrappers. */
-	[[view layer] setNeedsLayout];
-	[[rootOf(view) layer] setNeedsLayout];
+	if (!layoutState(view)->layingOut || !laidOutAlone(view))
+		[[view layer] setNeedsLayout];
+	askForPass(view);
 }
 
 void _UIViewLayoutInputsDidChange(UIView *view)
@@ -265,7 +280,7 @@ void _UIViewIntrinsicSizeDidInvalidate(UIView *view)
 	 * pass asks for the size again, and only a changed frame has its superview
 	 * laid out. Not documented. Evidence: black-box observation on macOS 26.7.3
 	 * (Mac Catalyst, tier 2). Test: tests/src/uikit_invalidate_size.m */
-	[[rootOf(view) layer] setNeedsLayout];
+	askForPass(view);
 }
 
 static BOOL itemIsWithin(id item, UIView *view)
@@ -393,16 +408,33 @@ static UILayoutGuide *systemGuide(UIView *view, int kind, NSString *identifier)
 	return system->guide;
 }
 
+static void tellSafeAreaChanged(UIView *view)
+{
+	[view safeAreaInsetsDidChange];
+	[[view _viewController] viewSafeAreaInsetsDidChange];
+}
+
+/* The view of a controller and a view with a method for it are told of their first safe area too. */
+static BOOL wantsSafeAreaChanges(UIView *view)
+{
+	static IMP plain;
+	if (plain == NULL)
+		plain = [UIView instanceMethodForSelector:@selector(safeAreaInsetsDidChange)];
+	return [view _viewController] != nil || [view methodForSelector:@selector(safeAreaInsetsDidChange)] != plain;
+}
+
 /* Brings the system guides of a subtree up to date and tells views whose safe area changed. */
 static void updateSystemGuides(UIView *view)
 {
 	_UIKitUpdateLayoutSupport(view);
 	_UIViewLayoutState *state = existingState(view);
+	if (state == nil && wantsSafeAreaChanges(view))
+		state = layoutState(view);
 	if (state != nil) {
 		UIEdgeInsets safe = [view safeAreaInsets];
 		if (!UIEdgeInsetsEqualToEdgeInsets(safe, state->reportedSafeArea)) {
 			state->reportedSafeArea = safe;
-			[view safeAreaInsetsDidChange];
+			tellSafeAreaChanged(view);
 		}
 		for (int i = 0; i < SystemGuideCount; i++)
 			if (state->system[i] != nil)
@@ -410,6 +442,19 @@ static void updateSystemGuides(UIView *view)
 	}
 	for (UIView *subview in [view subviews])
 		updateSystemGuides(subview);
+}
+
+/* Around -layoutSubviews.  Returns the previous value. */
+BOOL _UIViewSetLayingOut(UIView *view, BOOL layingOut)
+{
+	if (!usesConstraints)
+		return NO;
+	_UIViewLayoutState *state = layingOut ? layoutState(view) : existingState(view);
+	if (state == nil)
+		return NO;
+	BOOL previous = state->layingOut;
+	state->layingOut = layingOut;
+	return previous;
 }
 
 #pragma mark - The layout pass
@@ -662,8 +707,19 @@ static char additionalSafeAreaKey;
 static char containerSafeAreaKey;
 
 /* A subview's safe area is the part of its superview's that it covers, and a view
- * controller adds its own to its view.  A window has none: the content view of its host
- * window lies below the title bar. */
+ * controller adds its own to its view.
+ *
+ * QUIRK: negative additional insets make the safe area of a root view controller, or of one in a column of a split
+ * view controller, smaller, below zero too. Those of another child view controller take back only what the bars of
+ * containers added: its view has no less than its superview gives it. The documentation doesn't mention negative
+ * values. Evidence: black-box observation of Mac Catalyst on macOS 26.7.3 x86_64 (tier 2), with programs built with
+ * the SDKs of iOS 18 and 26. Test: tests/src/uikit_toolbar_safe_area.m */
+static BOOL controllerReducesInheritedSafeArea(UIViewController *controller)
+{
+	UIViewController *parent = [controller parentViewController];
+	return parent == nil || [parent isKindOfClass:[UISplitViewController class]];
+}
+
 - (UIEdgeInsets)safeAreaInsets
 {
 	UIEdgeInsets insets = UIEdgeInsetsZero;
@@ -674,11 +730,17 @@ static char containerSafeAreaKey;
 	}
 	UIViewController *controller = [self _viewController];
 	if (controller != nil) {
+		UIEdgeInsets inherited = insets;
 		UIEdgeInsets more = [controller additionalSafeAreaInsets];
 		UIEdgeInsets bars = UIEdgeInsetsZero;
 		[objc_getAssociatedObject(controller, &containerSafeAreaKey) getValue:&bars];
 		insets = UIEdgeInsetsMake(insets.top + more.top + bars.top, insets.left + more.left + bars.left,
 		                          insets.bottom + more.bottom + bars.bottom, insets.right + more.right + bars.right);
+		if (!controllerReducesInheritedSafeArea(controller))
+			insets = UIEdgeInsetsMake(MAX(insets.top, inherited.top), MAX(insets.left, inherited.left),
+			                          MAX(insets.bottom, inherited.bottom), MAX(insets.right, inherited.right));
+		else if (insets.top < 0 && [superview isKindOfClass:[UIWindow class]])
+			insets.top = MIN(insets.top + [(UIWindow *)superview _outsideTitlebarHeight], 0);
 	}
 	return insets;
 }
@@ -835,22 +897,83 @@ static char containerSafeAreaKey;
 - (float)_layoutCompressionPriorityForAxis:(NSInteger)axis { return [self contentCompressionResistancePriorityForAxis:axis]; }
 - (BOOL)_layoutIgnoresBoundsOrigin { return NO; }
 
-/* Views with a font (labels, text views) centre their text vertically; the baselines of
- * other views are their edges. */
+/* For the system spacing between baselines. */
+- (BOOL)_layoutLineHeight:(CGFloat *)height depth:(CGFloat *)depth lastLine:(BOOL)last
+{
+	UIView *text = last ? [self viewForLastBaselineLayout] : [self viewForFirstBaselineLayout];
+	if (text != nil && text != self)
+		return [text _layoutLineHeight:height depth:depth lastLine:last];
+	if (![self isKindOfClass:[UILabel class]] && ![self isKindOfClass:[UITextField class]] && ![self isKindOfClass:[UITextView class]])
+		return NO;
+	UIFont *font = [(UILabel *)self font];
+	if (font == nil)
+		return NO;
+	*height = [font lineHeight];
+	*depth = -[font descender];
+	return YES;
+}
+
+/* QUIRK: a baseline lies on a whole point, for the first line from the top and for
+ * the last from the bottom of a line's rounded height.  Text fields have one in the
+ * middle, text views that scroll and views that only have a font none.  A view that
+ * names another one for its baseline has that one's.  Only the last is documented.
+ * Evidence: black-box observation on macOS 26.7.3 (Mac Catalyst, tier 2).
+ * Test: tests/src/uikit_baselines.m */
+static CGFloat depthOfLine(UIFont *font)
+{
+	static char key;
+	NSNumber *depth = objc_getAssociatedObject(font, &key);
+	if (depth == nil) {
+		UILabel *line = [[UILabel alloc] init];
+		[line setFont:font];
+		[line setText:@"x"];
+		depth = @([line intrinsicContentSize].height - round([font ascender]));
+		objc_setAssociatedObject(font, &key, depth, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+	}
+	return [depth doubleValue];
+}
+
 - (CGFloat)_layoutFirstBaselineOffsetFromTop
 {
-	if (![self respondsToSelector:@selector(font)])
+	UIView *view = [self viewForFirstBaselineLayout];
+	if (view != nil && view != self) {
+		CGFloat offset = [view _layoutFirstBaselineOffsetFromTop];
+		if ([self isKindOfClass:[UIStackView class]])
+			return offset + ([(UIStackView *)self isLayoutMarginsRelativeArrangement] ? [self layoutMargins].top : 0);
+		return [view isDescendantOfView:self] ? [view convertPoint:CGPointMake(0, offset) toView:self].y : offset;
+	}
+	if ([self isKindOfClass:[UILabel class]])
+		return round([[(UILabel *)self _fontOfBaseline:NO] ascender]);
+	if ([self isKindOfClass:[UITextView class]] && ![(UITextView *)self isScrollEnabled])
+		return [(UITextView *)self textContainerInset].top + round([[(UITextView *)self font] ascender]);
+	if (![self isKindOfClass:[UITextField class]] && ![self isKindOfClass:[UIButton class]])
 		return 0;
 	UIFont *font = (UIFont *)[(id)self font];
-	return MAX(0, ([self bounds].size.height - [font lineHeight]) / 2) + [font ascender];
+	return round(MAX(0, ([self bounds].size.height - [font lineHeight]) / 2) + [font ascender]);
 }
 
 - (CGFloat)_layoutLastBaselineOffsetFromBottom
 {
-	if (![self respondsToSelector:@selector(font)])
+	UIView *view = [self viewForLastBaselineLayout];
+	if (view != nil && view != self) {
+		CGFloat offset = [view _layoutLastBaselineOffsetFromBottom];
+		if ([self isKindOfClass:[UIStackView class]])
+			return offset + ([(UIStackView *)self isLayoutMarginsRelativeArrangement] ? [self layoutMargins].bottom : 0);
+		if (![view isDescendantOfView:self])
+			return offset;
+		CGRect bounds = [view bounds];
+		return CGRectGetMaxY([self bounds]) - [view convertPoint:CGPointMake(0, CGRectGetMaxY(bounds) - offset) toView:self].y;
+	}
+	if ([self isKindOfClass:[UILabel class]]) {
+		UIFont *font = [(UILabel *)self _fontOfBaseline:YES];
+		return font != nil ? depthOfLine(font) : 0;
+	}
+	if ([self isKindOfClass:[UITextView class]] && ![(UITextView *)self isScrollEnabled])
+		return [(UITextView *)self textContainerInset].bottom + depthOfLine([(UITextView *)self font]);
+	if (![self isKindOfClass:[UITextField class]] && ![self isKindOfClass:[UIButton class]])
 		return 0;
-	UIFont *font = (UIFont *)[(id)self font];
-	return MAX(0, ([self bounds].size.height - [font lineHeight]) / 2) - [font descender];
+	CGFloat height = [self bounds].size.height;
+	return height > 0 ? height - [self _layoutFirstBaselineOffsetFromTop] : depthOfLine((UIFont *)[(id)self font]);
 }
 
 - (CGSize)_intrinsicContentSizeForLayout { return [self intrinsicContentSize]; }
@@ -927,36 +1050,58 @@ static char containerSafeAreaKey;
 	return insets;
 }
 
-/* The safe areas of the views under a view, to tell those that change. */
-static void collectSafeAreas(UIView *view, NSMapTable *areas)
+/* The safe areas of a view and those under it, to tell those that change; outer views come first. */
+static void collectSafeAreas(UIView *view, NSMutableArray<UIView *> *views, NSMutableArray<NSValue *> *areas)
 {
-	for (UIView *subview in [view subviews]) {
-		UIEdgeInsets safe = [subview safeAreaInsets];
-		[areas setObject:[NSValue valueWithBytes:&safe objCType:@encode(UIEdgeInsets)] forKey:subview];
-		collectSafeAreas(subview, areas);
+	UIEdgeInsets safe = [view safeAreaInsets];
+	[views addObject:view];
+	[areas addObject:[NSValue valueWithBytes:&safe objCType:@encode(UIEdgeInsets)]];
+	for (UIView *subview in [view subviews])
+		collectSafeAreas(subview, views, areas);
+}
+
+/* Makes a change to the safe area of a view and tells it and the views under it, each once and only if its own is another
+ * one afterwards. */
+void _UIKitChangeSafeArea(UIView *view, void (^change)(void))
+{
+	NSMutableArray<UIView *> *views = [NSMutableArray array];
+	NSMutableArray<NSValue *> *areas = [NSMutableArray array];
+	if (view != nil)
+		collectSafeAreas(view, views, areas);
+	change();
+	if (view == nil)
+		return;
+	constraintsChanged(view);
+	markAloneBelow(view);
+	for (NSUInteger i = 0; i < [views count]; i++) {
+		UIView *each = views[i];
+		UIEdgeInsets old = UIEdgeInsetsZero, safe = [each safeAreaInsets];
+		[areas[i] getValue:&old];
+		if (UIEdgeInsetsEqualToEdgeInsets(old, safe))
+			continue;
+		_UIViewLayoutState *state = wantsSafeAreaChanges(each) ? layoutState(each) : existingState(each);
+		/* A change inside one of these calls has told it. */
+		if (state != nil && UIEdgeInsetsEqualToEdgeInsets(state->reportedSafeArea, safe))
+			continue;
+		if (state != nil)
+			state->reportedSafeArea = safe;
+		tellSafeAreaChanged(each);
+		if ([each _viewController] != nil)
+			[each setNeedsLayout];
 	}
 }
 
 static void setControllerInsets(UIViewController *controller, const void *key, UIEdgeInsets insets)
 {
-	NSMapTable *before = [NSMapTable strongToStrongObjectsMapTable];
-	collectSafeAreas([controller viewIfLoaded], before);
-	objc_setAssociatedObject(controller, key,
-	                         [NSValue valueWithBytes:&insets objCType:@encode(UIEdgeInsets)],
-	                         OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-	UIView *view = [controller viewIfLoaded];
-	if (view != nil) {
-		layoutState(view)->reportedSafeArea = [view safeAreaInsets];
-		[view safeAreaInsetsDidChange];
-		constraintsChanged(view);
-		markAloneBelow(view);
-	}
-	for (UIView *subview in before) {
-		UIEdgeInsets old = UIEdgeInsetsZero;
-		[[before objectForKey:subview] getValue:&old];
-		if (!UIEdgeInsetsEqualToEdgeInsets(old, [subview safeAreaInsets]))
-			[subview safeAreaInsetsDidChange];
-	}
+	UIEdgeInsets old = UIEdgeInsetsZero;
+	[objc_getAssociatedObject(controller, key) getValue:&old];
+	if (UIEdgeInsetsEqualToEdgeInsets(old, insets))
+		return;
+	_UIKitChangeSafeArea([controller viewIfLoaded], ^{
+		objc_setAssociatedObject(controller, key,
+		                         [NSValue valueWithBytes:&insets objCType:@encode(UIEdgeInsets)],
+		                         OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+	});
 }
 
 - (void)setAdditionalSafeAreaInsets:(UIEdgeInsets)insets
@@ -967,10 +1112,7 @@ static void setControllerInsets(UIViewController *controller, const void *key, U
 /* What the bars of a container cover of this controller's view. */
 - (void)_setContainerSafeAreaInsets:(UIEdgeInsets)insets
 {
-	UIEdgeInsets old = UIEdgeInsetsZero;
-	[objc_getAssociatedObject(self, &containerSafeAreaKey) getValue:&old];
-	if (!UIEdgeInsetsEqualToEdgeInsets(old, insets))
-		setControllerInsets(self, &containerSafeAreaKey, insets);
+	setControllerInsets(self, &containerSafeAreaKey, insets);
 }
 
 @end
