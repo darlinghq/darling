@@ -431,6 +431,9 @@ darling_guest_test(qd_copybits_boolean_indexed ARCHS i386 LIBRARIES ApplicationS
 # Carbon: the windows are stacked as the window list has them; tests/carbon-window-list-order.sh looks at the screen
 darling_guest_test(carbon_window_list_order DISPLAY ARCHS i386 LIBRARIES Carbon)
 
+# HIToolbox: the update region of a window whose port has another origin
+darling_guest_test(carbon_window_update_origin DISPLAY ARCHS i386 LIBRARIES Carbon)
+
 # Carbon: a window has the frame of the program's own window definition; tests/carbon-window-own-definition.sh looks and clicks
 darling_guest_test(carbon_window_own_definition DISPLAY ARCHS i386 LIBRARIES Carbon)
 
