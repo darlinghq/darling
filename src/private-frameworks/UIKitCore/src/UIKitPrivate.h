@@ -57,6 +57,7 @@ NS_ASSUME_NONNULL_BEGIN
 @interface UIWindow (UIKitCorePrivate)
 - (void)_hostDidResize:(CGSize)size;
 - (void)_setHostTopInset:(CGFloat)inset;
+- (CGFloat)_outsideTitlebarHeight;
 @end
 
 @interface UIWindowScene (UIKitCorePrivate) <UIMHHostWindowClient>

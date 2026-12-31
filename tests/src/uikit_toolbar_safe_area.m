@@ -229,8 +229,14 @@ static void noteDrag(id self, SEL _cmd, id event) { windowDrags++; }
 	EQUAL(((TellingView *)_page.view).changes, 1);
 	_navigation.additionalSafeAreaInsets = UIEdgeInsetsMake(-52, 0, 0, 0);
 	[self settle];
-	EQUAL(_navigation.view.safeAreaInsets.top, -52);
+	/* The title bar over the content on macOS leaves 28 - 52 here. The window manager's is outside of it, and a program
+	 * that takes back what it covers must not lose the top of its content. */
+	EQUAL(_navigation.view.safeAreaInsets.top, -24);
 	EQUAL([self barTop], 0);
+	_navigation.additionalSafeAreaInsets = UIEdgeInsetsMake(-28, 0, 0, 0);
+	EQUAL(_navigation.view.safeAreaInsets.top, 0);
+	_navigation.additionalSafeAreaInsets = UIEdgeInsetsMake(10, 0, 0, 0);
+	EQUAL(_navigation.view.safeAreaInsets.top, 10);
 	_navigation.additionalSafeAreaInsets = UIEdgeInsetsZero;
 	_toolbar.visible = YES;
 	[self settle];

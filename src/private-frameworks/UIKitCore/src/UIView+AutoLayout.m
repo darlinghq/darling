@@ -711,6 +711,8 @@ static BOOL controllerReducesInheritedSafeArea(UIViewController *controller)
 		if (!controllerReducesInheritedSafeArea(controller))
 			insets = UIEdgeInsetsMake(MAX(insets.top, inherited.top), MAX(insets.left, inherited.left),
 			                          MAX(insets.bottom, inherited.bottom), MAX(insets.right, inherited.right));
+		else if (insets.top < 0 && [superview isKindOfClass:[UIWindow class]])
+			insets.top = MIN(insets.top + [(UIWindow *)superview _outsideTitlebarHeight], 0);
 	}
 	return insets;
 }
