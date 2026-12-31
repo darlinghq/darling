@@ -23,7 +23,7 @@ set(iigs_sources iigs_cpu.c iigs_machine.c iigs_guest.c iigs_memory_manager.c ii
 	iigs_misc_tools.c iigs_tool_locator.c iigs_text_tools.c iigs_loader_tools.c iigs_resource.c iigs_tool_start.c iigs_desk.c iigs_os.c iigs_os_control.c iigs_os_device.c iigs_os_files.c
 	iigs_os_host.c iigs_os_metadata.c iigs_os_open.c iigs_os_path.c
 	iigs_math.c iigs_sane.c iigs_sane_packages.cpp iigs_arithmetic.c
-	iigs_grafport.c iigs_quickdraw.c iigs_screen.c)
+	iigs_grafport.c iigs_quickdraw.c iigs_screen.c iigs_text.c iigs_managers.c iigs_fonts.c iigs_auxiliary.c)
 list(TRANSFORM iigs_sources PREPEND ${CMAKE_CURRENT_LIST_DIR}/)
 # SANE is that of the 68k emulation.
 set(iigs_sane_sources ${iigs_m68k}/emu_m68k_sane.cpp ${iigs_m68k}/emu_m68k_sane_dec.cpp ${iigs_m68k}/emu_m68k_sane_elems.cpp
@@ -34,3 +34,4 @@ target_include_directories(iigs_guest PRIVATE ${CMAKE_CURRENT_LIST_DIR} ${CMAKE_
 set_target_properties(iigs_guest PROPERTIES C_STANDARD 11 CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
 # It uses 128-bit integers, which clang has for i386 on request only. It expands them in place, without calls of a library.
 set_source_files_properties(${iigs_sane_sources} PROPERTIES COMPILE_OPTIONS "-w;-fforce-enable-int128")
+set_source_files_properties(${CMAKE_CURRENT_LIST_DIR}/iigs_text.c ${CMAKE_CURRENT_LIST_DIR}/iigs_fonts.c PROPERTIES COMPILE_OPTIONS "-fpascal-strings")
