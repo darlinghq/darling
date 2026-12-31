@@ -677,6 +677,18 @@ if (TARGET iigs_guest)
 	add_test(NAME iigs_host_audio_recording_i386 COMMAND python3 -I "${CMAKE_SOURCE_DIR}/tests/iigs/check_host_audio.py"
 		${DARLING_TEST_RUNNER} $<TARGET_FILE:iigs_host_audio_i386>)
 	set_tests_properties(iigs_host_audio_recording_i386 PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
+	# The managers, on the classic screen in both modes of the Super Hi-Res screen; needs a display
+	foreach (test IN ITEMS windows)
+		set(target iigs_${test}_i386)
+		add_darling_executable(${target} ARCHS i386 SOURCES "${CMAKE_SOURCE_DIR}/tests/iigs/check_${test}.c" $<TARGET_OBJECTS:iigs_guest>)
+		target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}/src/frameworks/Carbon/IIgs")
+		target_link_libraries(${target} cxx CoreServices Carbon CoreMIDI)
+		target_link_options(${target} PRIVATE -Wl,-sdk_version,10.5)
+		foreach (width IN ITEMS 320 640)
+			add_test(NAME iigs_${test}_${width}_i386 COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}> ${width})
+			set_tests_properties(iigs_${test}_${width}_i386 PROPERTIES TIMEOUT 240)
+		endforeach()
+	endforeach()
 endif()
 
 # libsystem_kernel: <file>/..namedfork/rsrc, also of files on a mounted MFS image
