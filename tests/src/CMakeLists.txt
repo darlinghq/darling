@@ -6171,6 +6171,7 @@ endif()
 darling_guest_test(coremedia_h264_parameter_sets LIBRARIES CoreMedia CoreFoundation)
 darling_guest_test(videotoolbox_compression_sizes LIBRARIES VideoToolbox CoreMedia CoreVideo CoreFoundation)
 darling_guest_test(videotoolbox_requested_sizes LIBRARIES VideoToolbox CoreMedia CoreVideo CoreFoundation)
+darling_guest_test(videotoolbox_encode_after_complete LIBRARIES VideoToolbox CoreMedia CoreVideo CoreFoundation)
 
 # UIFoundation: the width of a wrapped line (the source is in tests/)
 foreach (arch IN ITEMS x86_64 i386)

@@ -78,6 +78,7 @@ struct OpaqueVTCompressionSession {
 	const AVCodec *codec;
 	bool hardware; /* the codec is an encoder of the host's video hardware */
 	bool hardwareRequired;
+	bool lowLatency; /* the specification asks for the low-latency rate control */
 	enum AVPixelFormat pixFmt; /* the frame format the encoder takes: planar 4:2:0 or NV12 */
 
 	VTCompressionOutputCallback callback;
@@ -92,7 +93,8 @@ struct OpaqueVTCompressionSession {
 
 	pthread_mutex_t lock; /* protects the fields below up to "queue-only" */
 	bool invalidated;
-	bool propsDirty;
+	bool propsDirty; /* a changed property needs a new encoder instance */
+	bool rateDirty; /* the bit rate or the frame rate changed: the running encoder takes them */
 	CFMutableDictionaryRef props;
 
 	/* queue-only state */
@@ -106,6 +108,8 @@ struct OpaqueVTCompressionSession {
 	/* Presentation times of the latest frames by sequence number, for the decode times of the packets. */
 	CMTime ptsRing[PTS_RING];
 	int64_t nextSeq;
+	double encoderFrameRate; /* the frame rate that the current encoder instance counts with */
+	bool formatStale; /* the encoder instance is new: its parameter sets may differ from those of formatDesc */
 	int64_t encoderBaseSeq; /* the sequence number of the first frame of the current encoder instance */
 	bool fullRange;
 };
@@ -611,6 +615,8 @@ static bool profile_level_valid(CMVideoCodecType codec, CFStringRef s)
 	if (!strncmp(buf, "H264_Baseline_", 14)) rest = buf + 14;
 	else if (!strncmp(buf, "H264_Main_", 10)) rest = buf + 10;
 	else if (!strncmp(buf, "H264_High_", 10)) rest = buf + 10;
+	else if (!strcmp(buf, "H264_ConstrainedBaseline_AutoLevel") || !strcmp(buf, "H264_ConstrainedHigh_AutoLevel"))
+		return true;
 	if (rest == NULL)
 		return false;
 	if (!strcmp(rest, "AutoLevel"))
@@ -693,11 +699,17 @@ OSStatus VTCompressionSessionSetPropertyInternal(VTSessionRef sessionRef, CFStri
 			case PK_PROFILE: ok = t == CFStringGetTypeID() && profile_level_valid(s->codecType, value); break;
 			}
 			if (value == NULL || ok) {
+				CFTypeRef old = CFDictionaryGetValue(s->props, key);
+				bool changed = old == NULL || value == NULL ? old != value : !CFEqual(old, value);
 				if (value == NULL)
 					CFDictionaryRemoveValue(s->props, key);
 				else
 					CFDictionarySetValue(s->props, key, value);
-				s->propsDirty = true;
+				if (changed && (CFEqual(key, kVTCompressionPropertyKey_AverageBitRate) ||
+					CFEqual(key, kVTCompressionPropertyKey_ExpectedFrameRate)))
+					s->rateDirty = true;
+				else if (changed && !CFEqual(key, kVTCompressionPropertyKey_DataRateLimits)) /* has no effect yet */
+					s->propsDirty = true;
 			} else {
 				st = kVTParameterErr;
 			}
@@ -976,6 +988,7 @@ OSStatus VTCompressionSessionCreate(CFAllocatorRef allocator, int32_t width, int
 	s->codec = choice.codec;
 	s->hardware = choice.hardware;
 	s->hardwareRequired = choice.hardwareRequired;
+	spec_bool(encoderSpecification, kVTVideoEncoderSpecification_EnableLowLatencyRateControl, &s->lowLatency);
 	s->pixFmt = choice.pixFmt;
 	s->callback = outputCallback;
 	s->callbackRefCon = outputCallbackRefCon;
@@ -1044,7 +1057,8 @@ static OSStatus open_selected_encoder(VTCS s)
 	get_prop_number(s, "AverageBitRate", &bitrate);
 	get_prop_number(s, "MaxKeyFrameInterval", &keyint);
 	get_prop_number(s, "MaxKeyFrameIntervalDuration", &keydur);
-	bool realtime = get_prop_bool(s, "RealTime", false);
+	/* The low-latency rate control is for live use: a frame comes out before the next one is needed. */
+	bool realtime = s->lowLatency || get_prop_bool(s, "RealTime", false);
 	bool reorder = get_prop_bool(s, "AllowFrameReordering", true);
 	bool temporal = get_prop_bool(s, "AllowTemporalCompression", true);
 	double minQP = 0, maxQP = 0, vbvRate = 0, vbvDuration = 0;
@@ -1061,6 +1075,7 @@ static OSStatus open_selected_encoder(VTCS s)
 	if (pl != NULL)
 		CFStringGetCString(pl, profile, sizeof(profile), kCFStringEncodingUTF8);
 	s->propsDirty = false;
+	s->rateDirty = false;
 	pthread_mutex_unlock(&s->lock);
 
 	if (fps < 1 || fps > 1000)
@@ -1095,6 +1110,7 @@ static OSStatus open_selected_encoder(VTCS s)
 
 	const char *prof = NULL;
 	if (strstr(profile, "Baseline")) { prof = "baseline"; c->max_b_frames = 0; }
+	else if (strstr(profile, "ConstrainedHigh")) { prof = "high"; c->max_b_frames = 0; }
 	else if (strstr(profile, "Main10")) prof = "main10";
 	else if (strstr(profile, "Main")) prof = "main";
 	else if (strstr(profile, "High")) prof = "high";
@@ -1130,6 +1146,8 @@ static OSStatus open_selected_encoder(VTCS s)
 		return kVTVideoEncoderMalfunctionErr;
 	}
 	s->avctx = c;
+	s->encoderFrameRate = fps;
+	s->formatStale = s->formatDesc != NULL;
 	s->frame = av_frame_alloc();
 	s->packet = av_packet_alloc();
 	if (s->frame == NULL || s->packet == NULL) {
@@ -1144,6 +1162,37 @@ static OSStatus open_selected_encoder(VTCS s)
 		return kVTAllocationFailedErr;
 	}
 	return noErr;
+}
+
+/*
+ * Gives a new bit rate or frame rate to the running encoder, so that the stream goes on without a key frame. FFmpeg's
+ * encoders read the bit rate again with each frame, while the frame rate is fixed when they are opened: the bit rate for
+ * that frame rate stands for both. Returns false if only a new encoder instance can take the change.
+ */
+static bool update_rate(VTCS s)
+{
+	pthread_mutex_lock(&s->lock);
+	double fps = 30, bitrate = 0, keyint = 0, keydur = 0;
+	get_prop_number(s, "ExpectedFrameRate", &fps);
+	get_prop_number(s, "AverageBitRate", &bitrate);
+	get_prop_number(s, "MaxKeyFrameInterval", &keyint);
+	get_prop_number(s, "MaxKeyFrameIntervalDuration", &keydur);
+	s->rateDirty = false;
+	pthread_mutex_unlock(&s->lock);
+	if (fps < 1 || fps > 1000)
+		fps = 30;
+	bool sameFps = fps == s->encoderFrameRate;
+	if (!sameFps && keyint <= 0 && keydur > 0) /* the interval in frames follows from the frame rate */
+		return false;
+	if (bitrate <= 0 && s->avctx->bit_rate == 0)
+		return sameFps;
+	if (bitrate <= 0 || s->avctx->bit_rate == 0)
+		return false;
+	double rate = bitrate * s->encoderFrameRate / fps;
+	if (rate < 1000 || rate > INT32_MAX)
+		return false;
+	s->avctx->bit_rate = (int64_t)rate;
+	return true;
 }
 
 static OSStatus open_encoder(VTCS s)
@@ -1207,6 +1256,12 @@ static OSStatus make_format_description(VTCS s, const uint8_t *annexb, size_t si
 	CFRelease(atoms); CFRelease(ext); CFRelease(record);
 	if (st != noErr)
 		return kVTAllocationFailedErr;
+	s->formatStale = false;
+	/* A stream that goes on with the same parameter sets keeps its description. */
+	if (s->formatDesc && CMFormatDescriptionEqual(s->formatDesc, fd)) {
+		CFRelease(fd);
+		return noErr;
+	}
 	if (s->formatDesc) CFRelease(s->formatDesc);
 	s->formatDesc = fd;
 	return noErr;
@@ -1262,7 +1317,7 @@ static void emit_packet(VTCS s, AVPacket *pkt)
 		return;
 
 	OSStatus st = noErr;
-	if (s->formatDesc == NULL) {
+	if (s->formatDesc == NULL || s->formatStale) {
 		const uint8_t *hdr = s->avctx->extradata;
 		size_t hl = s->avctx->extradata_size;
 		st = hdr ? make_format_description(s, hdr, hl) : kVTVideoEncoderMalfunctionErr;
@@ -1480,11 +1535,14 @@ static void encode_item(VTCS s, EncItem *it)
 	pthread_mutex_lock(&s->lock);
 	bool inv = s->invalidated;
 	bool dirty = s->propsDirty;
+	bool rateDirty = s->rateDirty;
 	pthread_mutex_unlock(&s->lock);
 	if (inv) {
 		free_item(it);
 		return;
 	}
+	if (s->avctx != NULL && !dirty && rateDirty)
+		dirty = !update_rate(s);
 	if (s->avctx != NULL && dirty) {
 		/* Changed properties apply to a new encoder instance: finish the frames of the old one first. */
 		avcodec_send_frame(s->avctx, NULL);
@@ -1523,12 +1581,15 @@ static void encode_item(VTCS s, EncItem *it)
 
 static void complete_all(VTCS s)
 {
-	if (s->avctx == NULL)
+	/* With no frame held back there is nothing to drain, and the stream goes on with the frames that follow. */
+	if (s->avctx == NULL || s->pendHead == NULL)
 		return;
 	avcodec_send_frame(s->avctx, NULL);
 	receive_all(s);
 	fail_pending(s, kVTVideoEncoderMalfunctionErr);
-	if (s->avctx->codec->capabilities & AV_CODEC_CAP_ENCODER_FLUSH)
+	/* libx264 says that it can be flushed, but takes no more frames once it was drained: its lookahead thread has ended.
+	 * The next frame opens a new instance. */
+	if (s->hardware && (s->avctx->codec->capabilities & AV_CODEC_CAP_ENCODER_FLUSH))
 		avcodec_flush_buffers(s->avctx);
 	else
 		close_encoder(s);
