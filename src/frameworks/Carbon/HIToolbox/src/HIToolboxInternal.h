@@ -168,6 +168,7 @@ void _HIClassicSetSuspendResumeEvents(Boolean accepts);
 void _HIClassicSetSuspendResumeResourceFile(SInt16 file);
 void _HIClassicSetScrapRefresh(void (*refresh)(int));
 Boolean _HIClassicAcceptsSuspendResume(void);
+OSStatus _HIClassicReceiveModalEvent(EventTimeout timeout, EventRef* event);
 UInt32 _HIScrapClipboardGeneration(void);
 OSStatus _HIClearClipboardScrap(UInt32* generation);
 #define kHIParamConvertClipboard 'cvcb'

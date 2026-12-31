@@ -122,6 +122,8 @@ enum
 };
 
 static atomic_bool g_enabled;
+// The program runs in the classic launcher (_HIClassicQueueAppleEvents)
+static atomic_bool g_classicLauncher;
 static atomic_int g_suspendResume = -1;
 static pthread_mutex_t g_stateLock = PTHREAD_MUTEX_INITIALIZER;
 static EventMask g_systemEventMask = everyEvent & ~keyUpMask;
@@ -608,6 +610,23 @@ void _HIClassicQueueAppleEvents(void)
 	pthread_mutex_lock(&g_stateLock);
 	queueAppleEvents();
 	pthread_mutex_unlock(&g_stateLock);
+	atomic_store(&g_classicLauncher, true);
+}
+
+static Boolean notAppleEvent(EventRef event, void* info)
+{
+	return GetEventClass(event) != kEventClassAppleEvent;
+}
+
+// The next event for the loop of ModalDialog. In a program of the classic launcher a high-level event stays in the queue for the
+// program's own event loop, which gives it to AEProcessAppleEvent: the loop of the dialog would take it out and nobody would process it
+// (the event of the launch, when the program asks something before it installs its handlers).
+// GUESS C176: ModalDialog leaves high-level events in the queue, and its filter function sees none.
+OSStatus _HIClassicReceiveModalEvent(EventTimeout timeout, EventRef* event)
+{
+	if (!atomic_load(&g_classicLauncher))
+		return ReceiveNextEvent(0, NULL, timeout, true, event);
+	return _HIReceiveNextEventMatching(notAppleEvent, NULL, NULL, timeout, true, event);
 }
 
 static void enable(void)
