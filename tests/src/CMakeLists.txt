@@ -512,6 +512,28 @@ if ("i386" IN_LIST DARLING_ARCHS)
 	set_tests_properties(carbon_floating_over_documents_i386 PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
 endif()
 
+# The model names among the hw sysctls
+darling_guest_test(sysctl_hw_product)
+
+# CoreFoundation's functions on mutable strings that aren't its own; stripping combining marks and diacritics
+darling_guest_test(cfstring_custom_mutable LIBRARIES Foundation)
+darling_guest_test(cfstring_strip_marks LIBRARIES Foundation)
+
+# kevent() with a wait of less than a millisecond in a process with many kqueues
+darling_guest_test(kevent_short_wait_many)
+
+# -[NSProcessInfo isMacCatalystApp] in a macOS process and in one that dyld makes a Mac Catalyst process
+darling_guest_test(processinfo_mac_catalyst)
+if ("x86_64" IN_LIST DARLING_ARCHS)
+	set_property(TARGET processinfo_mac_catalyst_x86_64 APPEND_STRING PROPERTY LINK_FLAGS
+		" -Wl,-sectcreate,__DATA,__allow_alt_plat,${CMAKE_CURRENT_SOURCE_DIR}/processinfo_mac_catalyst.m")
+	list(GET DARLING_TEST_RUNNER 0 launcher)
+	add_test(NAME processinfo_mac_catalyst_forced_x86_64
+		COMMAND ${launcher} shell /usr/bin/env DYLD_FORCE_PLATFORM=6
+			/Volumes/SystemRoot$<TARGET_FILE:processinfo_mac_catalyst_x86_64>)
+	set_tests_properties(processinfo_mac_catalyst_forced_x86_64 PROPERTIES TIMEOUT 120)
+endif()
+
 # HIToolbox: the classic Window Manager of 32-bit programs
 darling_guest_test(classic_window_manager DISPLAY ARCHS i386 LIBRARIES Carbon)
 
@@ -652,6 +674,12 @@ if (DARLING_PPC)
 endif()
 
 set(pending_submodule_tests
+	appkit_layout_huge_intrinsic_size
+	appkit_layout_huge_sizes
+	appkit_layout_solver_rounding
+	quartzcore_change_inside_layout
+	coregraphics_one_bit_text_position
+	coretext_feature_font_shaping_reuse
 	coregraphics_tone_mapping_draw
 	coretext_integer_line_metrics
 	quartzcore_remote_external_effect
@@ -683,6 +711,12 @@ set(pending_submodule_tests
 # AppKit, Foundation, CoreFoundation, system call, darlingserver and libxpc guest tests from those submodules. The third
 # field lists frameworks; a DISPLAY test is skipped without an X11 or Wayland display.
 foreach (entry IN ITEMS
+		"appkit_layout_huge_intrinsic_size|cocotron/tests/appkit-layout-huge-intrinsic-size.m|AppKit|DISPLAY"
+		"appkit_layout_huge_sizes|cocotron/tests/appkit-layout-huge-sizes.m|AppKit|DISPLAY"
+		"appkit_layout_solver_rounding|cocotron/tests/appkit-layout-solver-rounding.m|AppKit|DISPLAY"
+		"quartzcore_change_inside_layout|cocotron/tests/quartzcore-change-inside-layout.m|QuartzCore|"
+		"coregraphics_one_bit_text_position|cocotron/tests/coregraphics-one-bit-text-position.c|ApplicationServices|"
+		"coretext_feature_font_shaping_reuse|cocotron/tests/coretext-feature-font-shaping-reuse.m|CoreText|"
 		"appkit_system_font_bundled|cocotron/tests/appkit-system-font-bundled.m|AppKit|DISPLAY"
 		"appkit_system_font_line_metrics|cocotron/tests/appkit-system-font-line-metrics.m|AppKit,CoreText|DISPLAY"
 		"coretext_system_font_release|cocotron/tests/coretext-system-font-release.m|CoreText,CoreGraphics|"
@@ -2226,7 +2260,9 @@ foreach (name IN ITEMS
 	uikit_presentation_window_resize uikit_private_classes uikit_private_constants uikit_private_functions
 	uikit_private_geometry uikit_private_methods uikit_private_symbols uikit_remainder_dynamics uikit_remainder_members uikit_scene_configuration uikit_screens
 	uikit_scrolling_collectionview uikit_scrolling_indicators uikit_scrolling_scrollview uikit_scrolling_tableview uikit_split_separators uikit_subview_insets uikit_system_black_color
-	uikit_text_attachments uikit_text_drawing uikit_text_formatting_configuration uikit_text_input
+	uikit_table_cell_style uikit_double_pass_frames uikit_button_same_values uikit_cell_same_values uikit_dynamic_color_class uikit_cells_laid_out_alone uikit_text_input_traits_object uikit_mac_idiom uikit_layout_transform uikit_layout_requests
+	uikit_invalidate_size uikit_search_bar_metrics uikit_tab_sidebar uikit_text_view_font
+	uikit_text_attachments uikit_text_drawing uikit_text_formatting_configuration uikit_text_input uikit_navigation_overrides uikit_tab_bar_controller_load
 	uikit_text_styles uikit_textkit2_navigation uikit_textleft_search uikit_textleft_services
 	uikit_textleft_tokenizer uikit_super_delegates uikit_fitting_size uikit_text_placeholder uikit_view_render uikit_menu_repeat uikit_view_additive uikit_view_descendant uikit_view_disable_animation uikit_view_hierarchy uikit_view_nil_subview
 	uikit_views_visual uikit_visual_effect_capture_group uikit_visual_effect_group_name uikit_window_root_sheet uikit_window_scene)

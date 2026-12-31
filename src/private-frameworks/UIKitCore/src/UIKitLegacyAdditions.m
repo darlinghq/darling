@@ -18,6 +18,7 @@
 */
 
 
+#import "UIKitPrivate.h"
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 
@@ -248,9 +249,9 @@ static NSDictionary *attributesFor(UIFont *font, NSLineBreakMode mode, NSTextAli
 /* The sizes a Mac Catalyst process on macOS 26.7 reports. */
 @implementation UIFont (UIKitSystemSizes)
 
-+ (CGFloat)systemFontSize { return 14; }
-+ (CGFloat)labelFontSize { return 17; }
-+ (CGFloat)buttonFontSize { return 18; }
-+ (CGFloat)smallSystemFontSize { return 12; }
++ (CGFloat)systemFontSize { return _UIKitHasMacIdiom() ? 10 : 14; }
++ (CGFloat)labelFontSize { return _UIKitHasMacIdiom() ? 13 : 17; }
++ (CGFloat)buttonFontSize { return _UIKitHasMacIdiom() ? 14 : 18; }
++ (CGFloat)smallSystemFontSize { return _UIKitHasMacIdiom() ? 9 : 12; }
 
 @end

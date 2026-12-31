@@ -33,6 +33,9 @@
 
 - (instancetype)_initWithProvider:(UIColor *(^)(UITraitCollection *))provider
 {
+	/* No provider, no color: as on macOS 26.7.3. */
+	if (provider == nil)
+		return nil;
 	if ((self = [super init]))
 		_provider = [provider copy];
 	return self;
@@ -40,8 +43,15 @@
 
 - (UIColor *)resolvedColorWithTraitCollection:(UITraitCollection *)traits
 {
-	return [_provider(traits) resolvedColorWithTraitCollection:traits];
+	UIColor *color = _provider(traits);
+	if (color == nil)
+		[NSException raise:NSInternalInconsistencyException format:@"The provider of the dynamic color %p gave no color", self];
+	return [color resolvedColorWithTraitCollection:traits];
 }
+
+/* The initializers and factory methods of UIColor sent to this class (that of a color an application has at hand)
+ * give a color with the components they are given, which follows no traits. */
+- (instancetype)init { return (id)[[UIColor alloc] init]; }
 
 - (Class)classForCoder { return [UIColor class]; }
 

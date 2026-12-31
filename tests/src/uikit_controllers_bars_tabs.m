@@ -47,11 +47,12 @@ int main(void)
 		CHECK(one.tabBarController == controller && child.tabBarController == controller);
 		CHECK([controller tabForIdentifier:@"child"] == child);
 		controller.selectedTab = child;
-		CHECK(controller.selectedTab == group);
+		/* As on macOS 26.7.3 (mac-probes/uikit-tab-sidebar-groups.m), so is the sidebar below. */
+		CHECK(controller.selectedTab == child);
 
 		one.badgeValue = @"3";
 		CHECK([controller.viewControllers[0].tabBarItem.badgeValue isEqual:@"3"]);
-		CHECK(controller.sidebar.hidden && controller.mode == UITabBarControllerModeAutomatic);
+		CHECK(!controller.sidebar.hidden && controller.mode == UITabBarControllerModeAutomatic);
 		UISearchTab *search = [[UISearchTab alloc] initWithViewControllerProvider:provider];
 		CHECK(search.preferredPlacement == UITabPlacementPinned && [search.title isEqual:@"Search"]);
 
