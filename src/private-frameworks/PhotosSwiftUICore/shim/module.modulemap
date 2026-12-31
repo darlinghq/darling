@@ -1,0 +1,4 @@
+module PhotosSwiftUICoreShims {
+    header "PhotosSwiftUICoreShims.h"
+    export *
+}

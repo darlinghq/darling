@@ -1,0 +1,4 @@
+module BookFoundationShim [system] {
+	header "../include/BookFoundation/BookFoundation.h"
+	export *
+}

@@ -16,7 +16,7 @@ enum {
 	VECTOR_LINE_A = 10,
 	SR_X = 0x10, SR_CCR = 0x1F, SR_N = 8, SR_Z = 4, SR_SUPERVISOR = 0x2000,
 	TRAP_TOOLBOX = 0x0800, TRAP_AUTOPOP = 0x0400, TRAP_RETURNS_A0 = 0x0100,
-	LOWMEM_END = 0x10000, CURRENT_A5 = 0x904, A5_WORLD_SIZE = 0x10000,
+	LOWMEM_END = 0x10000, RES_LOAD = 0x0A5E, CURRENT_A5 = 0x904, A5_WORLD_SIZE = 0x10000,
 	GET_TRAP_ADDRESS = 0xA146, SET_TRAP_ADDRESS = 0xA047, UNIMPLEMENTED_WORD = 0xA89F,
 };
 
@@ -127,6 +127,27 @@ static int wr(struct cfm_mm68k *mm, uint32_t address, unsigned size, uint32_t va
 	for (i = 0; i < size; i++)
 		p[i] = (uint8_t)(value >> (8 * (size - 1 - i)));
 	return 1;
+}
+
+/* ResLoad is a global of the Resource Manager that programs read as well as set with SetResLoad (Inside Macintosh: More Macintosh
+   Toolbox, Resource Manager): 68K code saves the byte, turns loading on, and restores what it saved. push puts the value of the
+   process in the byte before 68K code runs, pull hands back one that the code has changed. */
+static void push_res_load(struct cfm_mm68k *mm)
+{
+	uint8_t *p = mm->config.res_load != NULL ? access_guest(mm, RES_LOAD, 1) : NULL;
+
+	if (p != NULL)
+		*p = mm->res_load = mm->config.res_load() != 0;
+}
+
+static void pull_res_load(struct cfm_mm68k *mm)
+{
+	const uint8_t *p = mm->config.res_load != NULL && mm->config.set_res_load != NULL ? access_guest(mm, RES_LOAD, 1) : NULL;
+
+	if (p != NULL && *p != mm->res_load) {
+		mm->res_load = *p;
+		mm->config.set_res_load(*p != 0);
+	}
 }
 
 uint32_t cfm_mm68k_lowmem(const struct cfm_mm68k *mm)
@@ -505,12 +526,14 @@ static const char *run_untraced(struct cfm_mm68k *mm, uint32_t proc, const struc
 	if (!push_call(mm, info, args, &cpu, &result_at))
 		return mm->message[0] != 0 ? mm->message : "the 68K stack cannot be written";
 	cpu.pc = proc;
+	push_res_load(mm);
 	if (cfm_m68k_exec(&mm->m, &cpu, &e) != CFM_M68K_OK) {
 		cfm_m68k_error_message(&e, mm->message, sizeof mm->message);
 		if (mm->m.depth == 0)
 			mm->broken = 1;
 		return mm->message;
 	}
+	pull_res_load(mm);
 	*result = pull_result(mm, info, &cpu, result_at);
 	if (mm->m.depth == 0) {
 		for (i = 2; i < 8; i++)
@@ -667,9 +690,11 @@ static int call_powerpc(struct cfm_mm68k *mm, uint32_t thunk, uint32_t proc_info
 	if (cfm_trace_flags() & CFM_TRACE_CALLS)
 		cfm_trace_log("mixedmode 68k->ppc 0x%08x(0x%x, 0x%x, 0x%x, 0x%x, 0x%x, 0x%x, 0x%x, 0x%x) procInfo 0x%x", thunk, words[0], words[1],
 			words[2], words[3], words[4], words[5], words[6], words[7], proc_info);
+	pull_res_load(mm);
 	left = let_go(mm);
 	r3 = mm->config.call(mm->config.call_ctx, thunk, words);
 	take_back(mm, &left);
+	push_res_load(mm);
 	if (cfm_trace_flags() & CFM_TRACE_CALLS)
 		cfm_trace_log("mixedmode 68k->ppc 0x%08x = 0x%x", thunk, r3);
 	r3 = narrow(r3, info.result_size);
@@ -775,9 +800,11 @@ static int serve_native_trap(struct cfm_mm68k *mm, uint16_t word, struct cfm_m68
 	if (cfm_trace_flags() & CFM_TRACE_TRAPS)
 		cfm_trace_log("trap 0x%04x %s(d0=0x%x d1=0x%x d2=0x%x a0=0x%x a1=0x%x sp=0x%x pc=0x%x)", word, name, cpu->d[0], cpu->d[1],
 			cpu->d[2], cpu->a[0], cpu->a[1], cpu->a[7], cpu->pc);
+	pull_res_load(mm);
 	left = let_go(mm);
 	served = mm->config.trap(mm->config.trap_ctx, word, cpu->d, cpu->a, args_at, popped, why, sizeof why);
 	take_back(mm, &left);
+	push_res_load(mm);
 	if (!served) {
 		snprintf(mm->message, sizeof mm->message, "%s", why[0] != 0 ? why : "a trap could not be served");
 		if (cfm_trace_flags() & CFM_TRACE_TRAPS)

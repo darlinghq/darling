@@ -23,9 +23,11 @@
 #import <Foundation/Foundation.h>
 #import <AVFAudio/AVAudioTypes.h>
 
-@class AVAudioEngine, AVAudioFormat;
+@class AVAudioEngine, AVAudioFormat, AVAudioPCMBuffer, AVAudioTime, AUAudioUnit;
 
 NS_ASSUME_NONNULL_BEGIN
+
+typedef void (^AVAudioNodeTapBlock)(AVAudioPCMBuffer *buffer, AVAudioTime *when);
 
 @interface AVAudioNode : NSObject
 {
@@ -36,10 +38,18 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, readonly, nullable) AVAudioEngine *engine;
 @property (nonatomic, readonly) NSUInteger numberOfInputs;
 @property (nonatomic, readonly) NSUInteger numberOfOutputs;
+@property (nonatomic, readonly, nullable) AVAudioTime *lastRenderTime;
+@property (nonatomic, readonly) AUAudioUnit *AUAudioUnit;
+@property (nonatomic, readonly) NSTimeInterval latency;
+@property (nonatomic, readonly) NSTimeInterval outputPresentationLatency;
 @property (nonatomic) float volume;
 
-- (nullable AVAudioFormat *)outputFormatForBus:(AVAudioNodeBus)bus;
-- (nullable AVAudioFormat *)inputFormatForBus:(AVAudioNodeBus)bus;
+- (AVAudioFormat *)outputFormatForBus:(AVAudioNodeBus)bus;
+- (AVAudioFormat *)inputFormatForBus:(AVAudioNodeBus)bus;
+- (nullable NSString *)nameForInputBus:(AVAudioNodeBus)bus;
+- (nullable NSString *)nameForOutputBus:(AVAudioNodeBus)bus;
+- (void)installTapOnBus:(AVAudioNodeBus)bus bufferSize:(AVAudioFrameCount)bufferSize format:(nullable AVAudioFormat *)format block:(AVAudioNodeTapBlock)tapBlock;
+- (void)removeTapOnBus:(AVAudioNodeBus)bus;
 - (void)reset;
 
 @end

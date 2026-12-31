@@ -159,6 +159,8 @@ static inline size_t QDScreenRowBytes(size_t width, int pixelSize) {
 // A port record that a program made in its own storage (OpenPort, OpenCPort: QDCallerPorts.c) stands for a port of this framework: the
 // address the program holds resolves to that port, with what the program wrote into its record taken over. Any other pointer is itself.
 QD_HIDDEN struct QDPort *QDPortResolve(const void *p);
+// Takes over a row length that the program stored in the pixel map of an offscreen world
+QD_HIDDEN void QDPortTakeRowBytes(struct QDPort *port);
 #define PORT_FROM(p) QDPortResolve(p)
 
 extern GrafPtr gCurrentPort;
@@ -306,7 +308,12 @@ QD_HIDDEN void QDPortMoveOrigin(struct QDPort *port, short dh, short dv);
 QD_HIDDEN Boolean QDDisplayPixelFormat(PixMap *pm);
 // The color table of the main screen changed: what shows it is shown again (QDDevices.c).
 QD_HIDDEN void QDDeviceTableChanged(GDHandle gd);
-enum { kQDEntryProtected = 1, kQDEntryReserved = 2 };
+// Animated: held by the Palette Manager for an animated palette entry, apart from the program's own ReserveEntry.
+enum { kQDEntryProtected = 1, kQDEntryReserved = 2, kQDEntryAnimated = 4 };
+// Marks or unmarks an entry of a device's table as animated; true when that changed something.
+QD_HIDDEN Boolean _QDDeviceHoldAnimatedEntry(GDHandle gd, long index, Boolean hold);
+// Whether the table is the main screen's and the entry is reserved or animated: Color QuickDraw draws with no such entry.
+QD_HIDDEN Boolean _QDTableEntryHeld(CTabHandle table, long index);
 // whether the entry of the device's color table carries the mark (ProtectEntry, ReserveEntry)
 QD_HIDDEN Boolean _QDDeviceEntryMarked(GDHandle gd, long index, unsigned char mark);
 // Whether the BitMap is the one of the main screen when the screen has more than one bit a pixel (qd.screenBits): it has the base

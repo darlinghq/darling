@@ -237,6 +237,11 @@ struct OpaqueWindowPtr
 	short roundDiameter;     // a window of the classic screen made with rDocProc: the diameter of its corners (else 0)
 	HIClassicWindowDefProc defProc;   // the window definition function of the classic environment, NULL for none
 	SInt16 defVariation;     // the variation code it is called with (the low 4 bits of the window definition ID)
+	// while defStored: defProc is the one the program stored in windowDefProc, and these are what the window was made with
+	bool defStored;
+	bool madeDefReady;
+	HIClassicWindowDefProc madeDefProc;
+	SInt16 madeDefVariation;
 	bool defReady;           // the definition got its wNew message (a window of the classic screen asks it for its regions)
 	bool defCalculating;     // the definition is running its wCalcRgns message
 	Rect defInsets;          // a window of the classic screen with a definition: how far the structure it calculated reaches past
@@ -367,7 +372,8 @@ static CGRect hostFrameOfFrame(CGRect frame, CGPoint* shift)
 	*shift = CGPointZero;
 	if (CGRectIsNull(limit))
 		return frame;
-	if (CGRectIsNull(shown))
+	// (a frame that only touches the screens has an intersection with no area, not a null one, and is on no screen either)
+	if (CGRectIsEmpty(shown))
 		shown = CGRectMake(frame.origin.x, frame.origin.y, MIN(frame.size.width, limit.size.width), MIN(frame.size.height, limit.size.height));
 	*shift = CGPointMake(shown.origin.x - frame.origin.x, shown.origin.y - frame.origin.y);
 	return shown;
@@ -454,6 +460,7 @@ static Rect structureOf(WindowRef window);
 static void calcDefinitionRegions(WindowRef window);
 static void showDefinitionFrame(WindowRef window, CGrafPtr port);
 static void paintDefinitionFrame(WindowRef window);
+static Rect standardStructureOf(WindowRef window);
 #endif
 
 // Whether the window's frame is the program's: its window definition function calculates, draws and hit-tests it
@@ -2684,6 +2691,31 @@ static void ownWaitingFloatingWindows(WindowRef document)
 		orderWindowSystem(waiting[i], kCGSOrderAbove);
 }
 
+// The floating windows are in front of all documents (Window Manager Reference, kFloatingWindowClass). The window system keeps them in
+// front of the window that they belong to, so they go over to the document that was just shown in front of the others.
+static void floatingWindowsFollow(WindowRef document)
+{
+	WindowRef floating[16];
+	int count = 0;
+
+	if (document->screen || isFloating(document) || layerOfClass(document->windowClass) != 0)
+		return;
+	pthread_mutex_lock(&g_lock);
+	for (struct OpaqueWindowPtr* w = g_windows; w && count < 16; w = w->next)
+	{
+		if (w->visible && !w->collapsed && !w->appHidden && !w->covered && !w->screen && w->cgsWindow && isFloating(w) &&
+			w->ownerWindow != document)
+			floating[count++] = w;
+	}
+	pthread_mutex_unlock(&g_lock);
+	// the one at the back first, so that they stay in their order
+	while (count-- > 0)
+	{
+		if (ownerOfWindow(floating[count]) == document)
+			orderWindowSystem(floating[count], kCGSOrderAbove);
+	}
+}
+
 // A window the window system had other windows attached to is gone from the screen: they lose the attachment and are shown
 // again, attached to a new owner (the next window of the program for a classic one, which becomes its anchor).
 static void windowLeftScreen(WindowRef gone)
@@ -2920,6 +2952,7 @@ void ShowWindow(WindowRef window)
 	if (_HIMenuStripsMainWindowOnly() && canActivate(window) && (!g_activeWindow || frontActivatable() == window))
 		mainWindowChosen(window);
 	orderOnScreen(window);
+	floatingWindowsFollow(window);
 	// On the classic screen the port of the window that is shown gets its visible region, and the windows behind it lose what it
 	// covers (Inside Macintosh volume I, Window Manager: ShowWindow recalculates the visible regions of the window and of those
 	// behind it, as CalcVisBehind does). A window that NewWindow puts behind the others is placed while it is still hidden, which
@@ -4138,9 +4171,14 @@ static void calcDefinitionRegions(WindowRef window)
 	if (!fields->strucRgn || !fields->contRgn)
 		return;
 	window->defCalculating = true;
-	// the definition replaces the regions; one that leaves them as they are has no frame
+	// the definition replaces the regions; one that leaves them as they are has no frame. A definition that the program stored in
+	// place of another finds the regions of the System's frame there
 	RectRgn(fields->contRgn, &window->content);
-	RectRgn(fields->strucRgn, &window->content);
+	if (window->defStored)
+		bounds = standardStructureOf(window);
+	else
+		bounds = window->content;
+	RectRgn(fields->strucRgn, &bounds);
 	GetPort(&saved);
 	SetPortWindowPort(window);
 	window->defProc(window->defVariation, window, kHIClassicWindowMsgCalcRgns, 0);
@@ -4169,6 +4207,19 @@ static void calcDefinitionRegions(WindowRef window)
 		bounds = window->content;
 	window->defInsets = (Rect) { (short) MAX(0, window->content.top - bounds.top), (short) MAX(0, window->content.left - bounds.left),
 		(short) MAX(0, bounds.bottom - window->content.bottom), (short) MAX(0, bounds.right - window->content.right) };
+}
+
+// The structure the window has with the frame of Darling's own
+static Rect standardStructureOf(WindowRef window)
+{
+	bool ready = window->defReady;
+
+	window->defReady = false;
+
+	Rect structure = structureOf(window);
+
+	window->defReady = ready;
+	return structure;
 }
 
 // wHit: the part of the window the global point is in (wNoHit and wInContent to wInZoomOut are 0 to 6)
@@ -4400,6 +4451,95 @@ static Boolean trackBoxWithDefinition(WindowRef window, Point start, WindowPartC
 	if (lit)
 		drawWithDefinition(window, &everything, !window->screen ? 0 : part == inGoAway ? 4 : (last == inZoomIn ? 5 : 6));
 	return inLast;
+}
+
+// Back to the frame the window was made with: the one of its own definition, or Darling's
+static void restoreMadeDefinition(WindowRef window)
+{
+	Rect before = structureOf(window);
+	uint32_t style;
+
+	window->defStored = false;
+	window->defProc = window->madeDefProc;
+	window->defVariation = window->madeDefVariation;
+	window->defReady = window->madeDefReady;
+	if (window->defProc)
+	{
+		syncRecord(window);
+		adoptDefinitionFrame(window);
+		paintDefinitionFrame(window);
+	}
+	else
+	{
+		if (!window->screen && window->cgsWindow && styleOfWindow(window->windowClass, window->attributes, &style) == noErr)
+		{
+			_CGSWindowSetStyle(connection(), window->cgsWindow, style);
+			applyBounds(window, &window->content, 0);
+		}
+		syncRecord(window);
+	}
+	if (window->screen && window->visible)
+	{
+		Rect after = structureOf(window);
+
+		_HIClassicScreenInvalidate(&before);
+		_HIClassicScreenInvalidate(&after);
+	}
+}
+
+// The program stored the definition function proc in windowDefProc (Inside Macintosh volume I, Window Manager, "Defining Your Own
+// Windows": the Window Manager calls the function whose handle the field holds): it calculates the regions now, and draws and
+// hit-tests the frame from then on. One that leaves the regions as the System's definition made them (it calls that definition, or
+// does nothing) keeps Darling's frame.
+static void useStoredDefinition(WindowRef window, HIClassicWindowDefProc proc, SInt16 variation)
+{
+	if (window->defStored)
+		restoreMadeDefinition(window);
+	if (!proc)
+		return;
+	// the menu strip goes before the regions are calculated: it is not part of the System's frame
+	_HIWindowsUpdateStrips();
+	syncRecord(window);
+
+	Rect standard = standardStructureOf(window);
+
+	window->madeDefProc = window->defProc;
+	window->madeDefVariation = window->defVariation;
+	window->madeDefReady = window->defReady;
+	window->defStored = true;
+	window->defProc = proc;
+	if (variation >= 0)
+		window->defVariation = variation;
+	window->defReady = true;
+	calcDefinitionRegions(window);
+
+	struct ClassicWindowFields* fields = window->port ? classicFields(window) : NULL;
+	Rect structure = standard, content = window->content;
+
+	if (fields && fields->strucRgn && fields->contRgn)
+	{
+		GetRegionBounds(fields->strucRgn, &structure);
+		GetRegionBounds(fields->contRgn, &content);
+	}
+	if (EqualRect(&structure, &standard) && EqualRect(&content, &window->content))
+	{
+		window->defStored = false;
+		window->defProc = window->madeDefProc;
+		window->defVariation = window->madeDefVariation;
+		window->defReady = window->madeDefReady;
+		syncRecord(window);
+		return;
+	}
+	syncRecord(window);
+	adoptDefinitionFrame(window);
+	paintDefinitionFrame(window);
+	if (window->screen && window->visible)
+	{
+		Rect after = structureOf(window);
+
+		_HIClassicScreenInvalidate(&standard);
+		_HIClassicScreenInvalidate(&after);
+	}
 }
 #endif
 
@@ -5766,14 +5906,22 @@ bool _HIWindowsUpdateStrips(void)
 }
 
 // The classic layer saw the program store a window definition function of its own in the window's record (windowDefProc), or the one
-// the window was made with again (own false): see classicOwnDefinition. Darling still draws the window as it did, but its menu strip
-// follows.
-void _HIWindowSetProgramDefinition(WindowRef window, Boolean own)
+// the window was made with again (own false): see classicOwnDefinition. proc calls the function that is stored (NULL when there is
+// none to call), with the variation code of the field, or -1 to keep the window's.
+void _HIWindowSetProgramDefinition(WindowRef window, Boolean own, HIClassicWindowDefProc proc, SInt16 variation)
 {
-	if (!IsValidWindowPtr(window) || window->programDefinition == (bool) own)
+	if (!IsValidWindowPtr(window))
 		return;
+
+	bool changed = window->programDefinition != (bool) own;
+
 	window->programDefinition = own;
-	_HIMenuBarChanged();
+#ifndef __LP64__
+	if (!window->definitionObject && (window->defStored || (own && proc)))
+		useStoredDefinition(window, own ? proc : NULL, variation);
+#endif
+	if (changed)
+		_HIMenuBarChanged();
 }
 
 bool _HIWindowsAnyStripVisible(void)

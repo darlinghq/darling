@@ -154,8 +154,10 @@ static Boolean is_copy_of(const PixMap *pm, const void *bits);
 struct QDPort *QDPortFromPixMap(const void *bits)
 {
 	for (struct QDPort *p = gPorts; p; p = p->next)
-		if ((const void *) &p->pixMap == bits || (p->grafPortLayout && (const char *) p + 2 == (const char *) bits))
+		if ((const void *) &p->pixMap == bits || (p->grafPortLayout && (const char *) p + 2 == (const char *) bits)) {
+			QDPortTakeRowBytes(p);
 			return p;
+		}
 	struct QDPort *record = QDPortFromBitsInRecord(bits);
 	if (record)
 		return record;
@@ -279,6 +281,8 @@ static unsigned ctab_nearest_search(CTabHandle t, RGBColor c)
 	if (n > 256)
 		n = 256;
 	for (unsigned i = 0; i < n; i++) {
+		if (_QDTableEntryHeld(t, (long) i))
+			continue;
 		long long dr = (long long) c.red - ct->ctTable[i].rgb.red, dg = (long long) c.green - ct->ctTable[i].rgb.green,
 			db = (long long) c.blue - ct->ctTable[i].rgb.blue;
 		long long dist = dr * dr + dg * dg + db * db;
@@ -287,7 +291,7 @@ static unsigned ctab_nearest_search(CTabHandle t, RGBColor c)
 			position = i;
 		}
 	}
-	if (bestDist >= 0 && n == (unsigned) ct->ctSize + 1)
+	if (bestDist >= 0 && n == (unsigned) ct->ctSize + 1 && !_QDTableEntryHeld(t, ct->ctSize))
 		position = (unsigned) QDPreferLastBlack(t, position);
 	if (n)
 		best = (ct->ctFlags & 0x8000) ? position : (unsigned) (uint16_t) ct->ctTable[position].value;

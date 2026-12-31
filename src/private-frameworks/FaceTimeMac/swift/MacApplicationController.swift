@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Darling Developers
 
 import ConversationKit
+import ConversationKitShims
 import FaceTimeAuthentication
 import FaceTimeMacHelperCore
 import FaceTimeMacShims

@@ -275,6 +275,7 @@ struct QDPort *QDPortResolve(const void *address) {
 	struct QDCallerPort *c = gCallers != NULL ? find(address) : NULL;
 	if (c == NULL) {
 		takeStoredPixMap((struct QDPort *) address);
+		QDPortTakeRowBytes((struct QDPort *) address);
 		return (struct QDPort *) address;
 	}
 	takeOver(c);
