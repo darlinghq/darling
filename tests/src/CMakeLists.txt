@@ -1568,6 +1568,33 @@ darling_guest_test(authservices_scope_callback LIBRARIES AuthenticationServices)
 # libSystem: fork() and posix_spawn() while other threads are in kevent
 darling_guest_test(kqueue_fork_locks ARCHS x86_64 i386 arm64)
 
+# WebKit's legacy classes for a macOS bundle loaded into a macOS process and into a Mac Catalyst one
+if (COMPONENT_gui AND "x86_64" IN_LIST DARLING_ARCHS)
+	darling_guest_test(catalyst_legacy_webkit ARCHS x86_64)
+	set_property(TARGET catalyst_legacy_webkit_x86_64 APPEND_STRING PROPERTY LINK_FLAGS
+		" -Wl,-sectcreate,__DATA,__allow_alt_plat,${CMAKE_CURRENT_SOURCE_DIR}/catalyst_legacy_webkit.m")
+	list(GET DARLING_TEST_RUNNER 0 launcher)
+	add_test(NAME catalyst_legacy_webkit_forced_x86_64
+		COMMAND ${launcher} shell /usr/bin/env DYLD_FORCE_PLATFORM=6
+			/Volumes/SystemRoot$<TARGET_FILE:catalyst_legacy_webkit_x86_64>)
+	set_tests_properties(catalyst_legacy_webkit_forced_x86_64 PROPERTIES TIMEOUT 120)
+
+	set(bundle_dir ${CMAKE_CURRENT_BINARY_DIR}/catalyst_legacy_webkit.bundle/Contents)
+	file(WRITE ${bundle_dir}/Info.plist
+"<?xml version=\"1.0\" encoding=\"UTF-8\"?>
+<plist version=\"1.0\"><dict>
+	<key>CFBundleExecutable</key><string>catalyst_legacy_webkit</string>
+	<key>CFBundlePackageType</key><string>BNDL</string>
+	<key>NSPrincipalClass</key><string>LegacyWebKitCheck</string>
+</dict></plist>
+")
+	add_darling_bundle(catalyst_legacy_webkit_bundle "" ${CMAKE_CURRENT_LIST_DIR}/catalyst_legacy_webkit_bundle.m)
+	target_link_libraries(catalyst_legacy_webkit_bundle system objc Foundation WebKit)
+	set_target_properties(catalyst_legacy_webkit_bundle PROPERTIES
+		OUTPUT_NAME catalyst_legacy_webkit PREFIX "" SUFFIX "" LIBRARY_OUTPUT_DIRECTORY ${bundle_dir}/MacOS)
+	add_dependencies(catalyst_legacy_webkit_x86_64 catalyst_legacy_webkit_bundle)
+endif()
+
 # libkqueue: the child of fork() keeps its standard input whatever the parent's kqueues watch
 darling_guest_test(kqueue_fork_keeps_stdin ARCHS x86_64 i386 arm64)
 

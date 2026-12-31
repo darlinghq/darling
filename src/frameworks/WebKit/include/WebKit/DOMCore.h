@@ -20,7 +20,12 @@
 // The core of the DOM: documents, nodes, elements and attributes.
 
 #import <WebKit/WebScriptObject.h>
+#ifdef DARLING_WEBKIT_LEGACY_UIKIT
+#import <Foundation/Foundation.h>
+@class NSColor, NSImage;
+#else
 #import <AppKit/AppKit.h>
+#endif
 
 @class DOMAbstractView, DOMAttr, DOMCDATASection, DOMCSSRuleList, DOMCSSStyleDeclaration, DOMCSSStyleSheet,
     DOMComment, DOMDocument, DOMDocumentFragment, DOMDocumentType, DOMElement, DOMEntityReference, DOMEvent,
