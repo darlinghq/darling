@@ -32,6 +32,22 @@ NSString *const UITextFieldDidEndEditingReasonKey = @"UITextFieldEndEditingReaso
 @interface UITextField () <_UITextEditorHost>
 @end
 
+/* The text and the placeholder are in a view of their own, as on macOS: a view that a program inserts below the others, as a
+ * background, must not cover them. */
+@interface _UITextFieldCanvas : UIView {
+@public
+	__weak UITextField *_field;
+}
+@end
+
+@interface UITextField ()
+- (void)_drawContentInRect:(CGRect)bounds;
+@end
+
+@implementation _UITextFieldCanvas
+- (void)drawRect:(CGRect)dirty { [_field _drawContentInRect:[self bounds]]; }
+@end
+
 @implementation UITextField {
 	_UITextEditor *_editor;
 	__weak id<UITextInputDelegate> _inputDelegate;
@@ -73,6 +89,7 @@ NSString *const UITextFieldDidEndEditingReasonKey = @"UITextFieldEndEditingReaso
 	BOOL _editing;
 	CGFloat _scroll;
 	BOOL _dragSelects;
+	_UITextFieldCanvas *_canvas;
 }
 
 - (void)_fieldInit
@@ -84,6 +101,20 @@ NSString *const UITextFieldDidEndEditingReasonKey = @"UITextFieldEndEditingReaso
 	_minimumFontSize = 0;
 	[self setOpaque:NO];
 	[self setContentMode:UIViewContentModeRedraw];
+	_canvas = [[_UITextFieldCanvas alloc] initWithFrame:[self bounds]];
+	_canvas->_field = self;
+	[_canvas setOpaque:NO];
+	[_canvas setBackgroundColor:nil];
+	[_canvas setUserInteractionEnabled:NO];
+	[_canvas setContentMode:UIViewContentModeRedraw];
+	[_canvas setAutoresizingMask:UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight];
+	[self addSubview:_canvas];
+}
+
+- (void)setNeedsDisplay
+{
+	[super setNeedsDisplay];
+	[_canvas setNeedsDisplay];
 }
 
 - (instancetype)initWithFrame:(CGRect)frame
@@ -518,6 +549,13 @@ NSString *const UITextFieldDidEndEditingReasonKey = @"UITextFieldEndEditingReaso
 		CGContextSetRGBStrokeColor(context, 0.5, 0.5, 0.5, 1);
 		CGContextStrokeRect(context, CGRectInset(bounds, 0.5, 0.5));
 	}
+	CGContextRestoreGState(context);
+}
+
+- (void)_drawContentInRect:(CGRect)bounds
+{
+	CGContextRef context = UIGraphicsGetCurrentContext();
+	CGContextSaveGState(context);
 	CGRect textRect = [self textRectForBounds:bounds];
 	CGContextClipToRect(context, CGRectInset(textRect, -1, 0));
 	if (![self hasText])

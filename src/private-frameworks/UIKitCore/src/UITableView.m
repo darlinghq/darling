@@ -1157,6 +1157,13 @@ static CGFloat groupedAutomaticHeight(BOOL header, BOOL title)
 	return title ? (header ? 40.5 : 30) : groupedFooterHeight;
 }
 
+/* GUESS: a height that isn't given is one of whole pixels; the measured ones are from a display with two pixels a point. */
+- (CGFloat)_wholePixels:(CGFloat)height
+{
+	CGFloat scale = MAX([[self traitCollection] displayScale], 1);
+	return ceil(height * scale) / scale;
+}
+
 /* Whether the delegate decides about a header or footer.
  * QUIRK: in a grouped table, one without a title whose view the delegate cannot provide has the automatic height, and the
  * delegate is not asked for the height, unless the table's own height is set or its estimate is 0.
@@ -1177,8 +1184,16 @@ static CGFloat groupedAutomaticHeight(BOOL header, BOOL title)
 - (BOOL)_groupedSectionHasHeader:(NSInteger)section title:(NSString *)title
 {
 	id<UITableViewDelegate> delegate = [self delegate];
-	return section > 0 || title != nil || delegateProvides(delegate, @selector(tableView:viewForHeaderInSection:))
-	       || (delegateProvides(delegate, @selector(tableView:heightForHeaderInSection:))
+	if (section > 0 || title != nil)
+		return YES;
+	if (delegateProvides(delegate, @selector(tableView:viewForHeaderInSection:))) {
+		/* Without an estimate the view decides at once, unless the height is given. */
+		if (_UIKitIsIOS() || [self estimatedSectionHeaderHeight] != 0 || _sectionHeaderHeight != UITableViewAutomaticDimension
+		    || delegateProvides(delegate, @selector(tableView:heightForHeaderInSection:)))
+			return YES;
+		return [delegate tableView:self viewForHeaderInSection:section] != nil;
+	}
+	return  (delegateProvides(delegate, @selector(tableView:heightForHeaderInSection:))
 	           && [self _asksDelegateAboutHeader:YES title:title]);
 }
 
@@ -1204,13 +1219,13 @@ static CGFloat groupedAutomaticHeight(BOOL header, BOOL title)
 	if (height != UITableViewAutomaticDimension)
 		return fromDelegate || hasContent || grouped ? MAX(height, 0) : 0;
 	if (!hasContent)
-		return grouped ? groupedAutomaticHeight(header, NO) : 0;
+		return grouped ? [self _wholePixels:groupedAutomaticHeight(header, NO)] : 0;
 	/* The view that the delegate gives sets an automatic height; it is measured when it is shown. */
 	_UITableSection *stored = _sections[section];
 	*(header ? &stored->headerFits : &stored->footerFits) = YES;
 	if (header ? stored->headerKnown : stored->footerKnown)
 		return header ? stored->headerHeight : stored->footerHeight;
-	return grouped ? groupedAutomaticHeight(header, title != nil) : defaultHeaderHeight;
+	return grouped ? [self _wholePixels:groupedAutomaticHeight(header, title != nil)] : defaultHeaderHeight;
 }
 
 - (void)_readModel
@@ -1633,7 +1648,7 @@ static CGFloat groupedAutomaticHeight(BOOL header, BOOL title)
 					 verticalFittingPriority:UILayoutPriorityFittingSizeLevel].height);
 	if (_style != UITableViewStylePlain) {
 		NSString *title = header ? section->headerTitle : section->footerTitle;
-		CGFloat least = groupedAutomaticHeight(header, title != nil);
+		CGFloat least = [self _wholePixels:groupedAutomaticHeight(header, title != nil)];
 		*height = title != nil ? MAX(fitting, least) : fitting > 0 ? fitting : least;
 	} else {
 		*height = fitting > 0 ? fitting : defaultHeaderHeight;
