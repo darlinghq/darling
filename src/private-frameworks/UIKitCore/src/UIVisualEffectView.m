@@ -28,30 +28,39 @@
 @end
 
 typedef struct {
-	CGFloat radius, light, lightAlpha, dark, darkAlpha;
+	CGFloat radius, saturation, gray, alpha; /* of the blur, of the colors behind, and the tint laid over them */
+} UIKitMaterialLook;
+typedef struct {
+	UIKitMaterialLook light, dark;
 } UIKitMaterial;
 
-/* GUESS: blur radii and tint strengths for the public style families and glass. */
+/* QUIRK: blur radii, saturation and tints of the public styles. Not documented. Evidence: black-box observation on macOS 27.3,
+ * Mac Catalyst, of effect views over gray and colored bands, drawn by -drawViewHierarchyInRect:afterScreenUpdates: (tier 2).
+ * GUESS: iOS uses the same. Test: tests/src/uikit_blur_backgrounds.m */
+#define UIKIT_BRIGHT { 19, 1.45, .97, .80 }
+#define UIKIT_LIGHT  { 30, 1.46, .98, .30 }
+#define UIKIT_DARK   { 19, 1.44, .11, .73 }
 static const UIKitMaterial materials[] = {
-	[UIBlurEffectStyleExtraLight]              = {14, .98, .78, .98, .78},
-	[UIBlurEffectStyleLight]                   = {14, .96, .65, .96, .65},
-	[UIBlurEffectStyleDark]                    = {14, .12, .62, .12, .62},
-	[UIBlurEffectStyleRegular]                 = {14, .96, .55, .19, .45},
-	[UIBlurEffectStyleProminent]               = {14, .97, .73, .18, .64},
-	[UIBlurEffectStyleSystemUltraThinMaterial] = {14, .97, .23, .23, .22},
-	[UIBlurEffectStyleSystemThinMaterial]      = {14, .97, .35, .22, .32},
-	[UIBlurEffectStyleSystemMaterial]          = {14, .97, .50, .21, .46},
-	[UIBlurEffectStyleSystemThickMaterial]     = {14, .97, .67, .20, .62},
-	[UIBlurEffectStyleSystemChromeMaterial]    = {14, .97, .80, .18, .76},
+	[UIBlurEffectStyleExtraLight]              = { UIKIT_BRIGHT, UIKIT_BRIGHT },
+	[UIBlurEffectStyleLight]                   = { UIKIT_LIGHT, UIKIT_LIGHT },
+	[UIBlurEffectStyleDark]                    = { UIKIT_DARK, UIKIT_DARK },
+	[UIBlurEffectStyleRegular]                 = { UIKIT_LIGHT, UIKIT_DARK },
+	[UIBlurEffectStyleProminent]               = { UIKIT_BRIGHT, UIKIT_DARK },
+	[UIBlurEffectStyleSystemUltraThinMaterial] = { { 29, 1.51, .95, .44 }, { 29, 1.42, .18, .42 } },
+	[UIBlurEffectStyleSystemThinMaterial]      = { { 29, 1.51, .95, .44 }, { 29, 1.42, .18, .42 } },
+	[UIBlurEffectStyleSystemMaterial]          = { { 28, 1.42, .92, .63 }, { 28, 1.45, .17, .61 } },
+	[UIBlurEffectStyleSystemThickMaterial]     = { { 29, 1.38, .91, .77 }, { 29, 1.46, .17, .71 } },
+	[UIBlurEffectStyleSystemChromeMaterial]    = { { 29, 1, .99, .80 }, { 29, 1, .235, .80 } },
 };
 static const UIKitMaterial glassMaterials[] = {
-	/* QUIRK: the dark balloon blends blurred window content with gray.
-	 * Evidence: maintainer's black-box picture of macOS 26 or later (tier 2).
-	 * Test: uikit_blur_backgrounds. GUESS: the light gray and its opacity. */
-	[UIKitBackdropPopover - UIKitBackdropPopover]    = {14, .97, .65, .45, .35},
-	[UIKitBackdropGlass - UIKitBackdropPopover]      = {14, .96, .60, .24, .45},
-	[UIKitBackdropClearGlass - UIKitBackdropPopover] = {8, .96, .24, .24, .20},
-	[UIKitBackdropBarGlass - UIKitBackdropPopover]   = {14, .96, .22, .22, .25},
+	/* QUIRK: a popover looks like regular glass. Evidence for dark: a maintainer's picture of macOS 26 or later (tier 2).
+	 * GUESS: the light one, which is that of regular glass, as the dark ones are nearly equal.
+	 * Test: tests/src/uikit_blur_backgrounds.m */
+	[UIKitBackdropPopover - UIKitBackdropPopover]    = { { 14, 1.82, .90, .58 }, { 14, 1.99, .45, .35 } },
+	[UIKitBackdropGlass - UIKitBackdropPopover]      = { { 12, 1.82, .90, .58 }, { 12, 1.99, .40, .43 } },
+	[UIKitBackdropClearGlass - UIKitBackdropPopover] = { { 13, 1.33, .875, .32 }, { 13, 1.33, .345, .29 } },
+	/* GUESS: not measured. */
+	[UIKitBackdropBarGlass - UIKitBackdropPopover]   = { { 14, 1, .96, .22 }, { 14, 1, .22, .25 } },
 };
 
 UIColor *_UIKitConfigureBackdrop(CALayer *__strong *target, NSInteger material, UITraitCollection *traits,
@@ -81,29 +90,33 @@ UIColor *_UIKitConfigureBackdrop(CALayer *__strong *target, NSInteger material, 
 			legacyDark = dark;
 		legacy = [UIColor colorWithWhite:legacyDark ? .12 : .96
 		                           alpha:material == UIBlurEffectStyleExtraLight ? .92 : .82];
-		if (family < 0 || family > UIBlurEffectStyleSystemChromeMaterial || materials[family].radius == 0)
+		if (family < 0 || family > UIBlurEffectStyleSystemChromeMaterial || materials[family].light.radius == 0)
 			family = UIBlurEffectStyleRegular;
 		values = materials[family];
 	}
 	if (target == NULL)
 		return legacy;
 	/* The tint keeps its own alpha, including an opaque tint. */
-	UIColor *color = tint ?: [UIColor colorWithWhite:dark ? values.dark : values.light
-	                                          alpha:dark ? values.darkAlpha : values.lightAlpha];
+	UIKitMaterialLook look = dark ? values.dark : values.light;
+	UIColor *color = tint ?: [UIColor colorWithWhite:look.gray alpha:look.alpha];
 	CALayer *layer = *target;
 	if (layer == nil)
 		*target = layer = [NSClassFromString(@"CABackdropLayer") layer];
 	if (layer != nil) {
 		id blur = [[layer backgroundFilters] firstObject];
-		if ([[blur valueForKey:@"inputRadius"] doubleValue] != values.radius) {
+		id saturate = [[layer backgroundFilters] lastObject];
+		if ([[blur valueForKey:@"inputRadius"] doubleValue] != look.radius ||
+		    [[saturate valueForKey:@"inputAmount"] doubleValue] != look.saturation) {
 			blur = [NSClassFromString(@"CAFilter") filterWithType:@"gaussianBlur"];
 			if (blur == nil) {
 				[layer removeFromSuperlayer];
 				*target = nil;
 				return legacy;
 			}
-			[blur setValue:@(values.radius) forKey:@"inputRadius"];
-			[layer setBackgroundFilters:@[blur]];
+			[blur setValue:@(look.radius) forKey:@"inputRadius"];
+			saturate = [NSClassFromString(@"CAFilter") filterWithType:@"colorSaturate"];
+			[saturate setValue:@(look.saturation) forKey:@"inputAmount"];
+			[layer setBackgroundFilters:@[blur, saturate]];
 		}
 		[layer setBackgroundColor:[[color resolvedColorWithTraitCollection:traits] CGColor]];
 		[layer setDarlingFallbackColor:[[legacy resolvedColorWithTraitCollection:traits] CGColor]];
