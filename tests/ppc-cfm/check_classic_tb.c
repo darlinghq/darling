@@ -213,6 +213,12 @@ static void test_lowmem(void)
 		classic_tb_start_standard_file(&tb, &env) == NULL && classic_tb_sf_save_disk(&tb) == 100 && classic_tb_cur_dir_store(&tb) == 2);
 	default_dir = 100;
 	CHECK("a second start leaves them alone", classic_tb_start_standard_file(&tb, &env) == NULL && classic_tb_cur_dir_store(&tb) == 2);
+	reset();
+	default_dir = 100;
+	classic_tb_set_launch_directory(-100, 7);
+	CHECK("the folder of the launch comes before a default directory that the program has set since", classic_tb_start_standard_file(&tb, &env)
+		== NULL && classic_tb_sf_save_disk(&tb) == 100 && classic_tb_cur_dir_store(&tb) == 7);
+	classic_tb_set_launch_directory(0, 0);
 	(void)err;
 }
 
