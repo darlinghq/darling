@@ -91,11 +91,12 @@ endif()
 
 # The icons of IIgs files, which are a part of LaunchServices in Darling
 set(LAUNCHSERVICES ${CMAKE_CURRENT_LIST_DIR}/../../CoreServices/src/LaunchServices)
-find_package(Threads REQUIRED)
 add_executable(test_iigs_file_icons ${IIGS_TESTS}/check_file_icons.c
 	${LAUNCHSERVICES}/LSIIgsIcon.c ${LAUNCHSERVICES}/LSIIgsIconFile.c)
 target_compile_definitions(test_iigs_file_icons PRIVATE _GNU_SOURCE LS_IIGS_ICON_TEST)
 target_include_directories(test_iigs_file_icons PRIVATE ${LAUNCHSERVICES})
-target_link_libraries(test_iigs_file_icons PRIVATE Threads::Threads)
+# -pthread, not find_package(Threads): see src/libpef/tests/CMakeLists.txt
+target_compile_options(test_iigs_file_icons PRIVATE -pthread)
+target_link_options(test_iigs_file_icons PRIVATE -pthread)
 add_test(NAME iigs_file_icons COMMAND test_iigs_file_icons WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 set_tests_properties(iigs_file_icons PROPERTIES SKIP_RETURN_CODE 77)
