@@ -27,6 +27,7 @@
 @implementation WKPreferences {
     BOOL _developerExtras, _fullScreen, _javaScriptClipboard, _domPaste;
     BOOL _allowFileAccess;
+    BOOL _allowsPictureInPicture;
 }
 
 @synthesize minimumFontSize = _minimumFontSize;
@@ -121,10 +122,12 @@ static NSArray<NSString *> *boolPreferenceKeys(void) {
     return self;
 }
 
-// Programs reach this by key-value coding, as "allowFileAccessFromFileURLs"; on macOS only
-// the underscored accessors exist. The value is only stored: the renderer is not told.
+// Programs reach these by key-value coding, under the names without the underscore; on macOS
+// only the underscored accessors exist. The values are only stored: the renderer is not told.
 - (BOOL)_allowFileAccessFromFileURLs { return _allowFileAccess; }
 - (void)_setAllowFileAccessFromFileURLs:(BOOL)flag { _allowFileAccess = flag; }
+- (BOOL)_allowsPictureInPictureMediaPlayback { return _allowsPictureInPicture; }
+- (void)_setAllowsPictureInPictureMediaPlayback:(BOOL)flag { _allowsPictureInPicture = flag; }
 
 @end
 
@@ -137,7 +140,7 @@ static NSArray<NSString *> *boolPreferenceKeys(void) {
 #pragma clang diagnostic ignored "-Wprotocol"
 #import <objc/runtime.h>
 
-static char kMinimumFontSize, kWindows, kJavaScript, kTabFocus, kAllowFileAccess;
+static char kMinimumFontSize, kWindows, kJavaScript, kTabFocus, kAllowFileAccess, kPictureInPicture;
 
 static void setFlag(id object, const void *key, BOOL value) {
     objc_setAssociatedObject(object, key, [NSNumber numberWithBool:value], OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -175,6 +178,8 @@ static char kDeveloperExtras, kFullScreen, kJavaScriptClipboard, kDOMPaste;
 - (void)_setDOMPasteAllowed:(BOOL)flag { setFlag(self, &kDOMPaste, flag); }
 - (BOOL)_allowFileAccessFromFileURLs { return [objc_getAssociatedObject(self, &kAllowFileAccess) boolValue]; }
 - (void)_setAllowFileAccessFromFileURLs:(BOOL)flag { setFlag(self, &kAllowFileAccess, flag); }
+- (BOOL)_allowsPictureInPictureMediaPlayback { return [objc_getAssociatedObject(self, &kPictureInPicture) boolValue]; }
+- (void)_setAllowsPictureInPictureMediaPlayback:(BOOL)flag { setFlag(self, &kPictureInPicture, flag); }
 
 WK_FORWARD_UNIMPLEMENTED_SELECTORS
 
