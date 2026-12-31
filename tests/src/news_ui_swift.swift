@@ -117,6 +117,21 @@ if !(env["DISPLAY"] ?? "").isEmpty || !(env["WAYLAND_DISPLAY"] ?? "").isEmpty {
 				if let table = sidebar.view.subviews.first(where: { $0 is UITableView }) as? UITableView {
 					let rows = table.dataSource?.tableView(table, numberOfRowsInSection: 0) ?? 0
 					expect(rows == 3, "News sidebar lists 3 sections")
+					for row in 0..<rows {
+						let index = IndexPath(row: row, section: 0)
+						guard let cell = table.dataSource?.tableView(table, cellForRowAt: index),
+							let icon = cell.imageView, let label = cell.textLabel
+						else {
+							expect(false, "News sidebar row \(row) has a cell with an image view and a label")
+							continue
+						}
+						cell.frame = CGRect(x: 0, y: 0, width: 220, height: 44)
+						cell.layoutIfNeeded()
+						let size = icon.image?.size ?? .zero
+						expect(size.width > 0 && size.height > 0, "News sidebar row \(row) has an icon")
+						expect(icon.frame.width > 0 && label.frame.minX >= icon.frame.maxX,
+							"News sidebar row \(row) text is right of the icon")
+					}
 					table.delegate?.tableView?(table, didSelectRowAt: IndexPath(row: 1, section: 0))
 					expect(detail.title == "News+", "selecting sidebar row 1 switches detail section to News+")
 				} else {

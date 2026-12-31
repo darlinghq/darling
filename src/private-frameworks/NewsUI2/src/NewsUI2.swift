@@ -84,7 +84,11 @@ private final class NewsFeedPlaceholderViewController: UIViewController {
 }
 
 private final class NewsSidebarViewController: UIViewController, UITableViewDataSource, UITableViewDelegate {
-	private let sections = ["Today", "News+", "Following"]
+	private let sections = [
+		(title: "Today", symbol: "text.page"),
+		(title: "News+", symbol: "plus.square"),
+		(title: "Following", symbol: "rectangle.stack"),
+	]
 	private let tableView = UITableView(frame: .zero, style: .plain)
 	private let onSelect: (String) -> Void
 
@@ -119,13 +123,14 @@ private final class NewsSidebarViewController: UIViewController, UITableViewData
 	func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
 		let cell = tableView.dequeueReusableCell(withIdentifier: "NewsSection")
 			?? UITableViewCell(style: .default, reuseIdentifier: "NewsSection")
-		cell.textLabel?.text = sections[indexPath.row]
+		cell.textLabel?.text = sections[indexPath.row].title
+		cell.imageView?.image = UIImage(systemName: sections[indexPath.row].symbol)
 		return cell
 	}
 
 	func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
 		guard indexPath.section == 0, indexPath.row >= 0, indexPath.row < sections.count else { return }
-		onSelect(sections[indexPath.row])
+		onSelect(sections[indexPath.row].title)
 	}
 }
 
