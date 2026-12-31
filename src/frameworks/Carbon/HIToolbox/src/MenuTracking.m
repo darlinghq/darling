@@ -1025,14 +1025,20 @@ static void drawClassicBar(CGContextRef ctx, size_t width, struct BarTitle* titl
 		bool isSelected = titles[i].menu == selected || (!selected && _HIHilitedMenuID() != 0 && GetMenuID(titles[i].menu) == _HIHilitedMenuID());
 		bool disabled = !_HIMenuIsEnabled(titles[i].menu);
 
-		struct MenuInk ink = menuInk(titles[i].menu, 0, kMCPartTitle, 0);
+		struct MenuInk ink = menuInk(titles[i].menu, 0, kMCPartTitle, 0), behind = background;
 
 		if (isSelected)
 		{
 			fillInk(ctx, CGRectMake(titles[i].left, 0, titles[i].width, height - 1), ink);
+			behind = ink;
 			ink = background;
 		}
-		drawInkText(ctx, titles[i].text, titles[i].left + kTitleExtra / 2, (height - 1) / 2, ink, disabled ? 0.5 : 1, false);
+		drawInkText(ctx, titles[i].text, titles[i].left + kTitleExtra / 2, (height - 1) / 2, ink, 1, false);
+		// The letters of the classic screen have no gray in between: a disabled title is dimmed like a disabled item (dimRect)
+		for (int y = 0; disabled && y < height - 1; y++)
+			for (int x = (int) titles[i].left; x < titles[i].left + titles[i].width; x++)
+				if ((x + y) & 1)
+					fillInk(ctx, CGRectMake(x, y, 1, 1), behind);
 	}
 }
 
