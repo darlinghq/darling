@@ -29,6 +29,9 @@ FOUNDATION_EXPORT BOOL _UIKitPerformKeyCommand(UIWindow *window, UIResponder *re
 /* Shows the context menu offered at a point of the view or its ancestors. */
 FOUNDATION_EXPORT BOOL _UIKitPresentContextMenu(UIView *view, UIMHHostWindow *host, CGPoint location)
 	__attribute__((visibility("hidden")));
+/* Shows the menu of a control that has it as its primary action; the location is that of the touch in the window. */
+FOUNDATION_EXPORT BOOL _UIKitPresentControlMenu(UIControl *control, CGPoint location)
+	__attribute__((visibility("hidden")));
 /* The native items for the children of a menu; actions and commands start at
  * the responder (the first responder when nil). */
 FOUNDATION_EXPORT NSArray<UIMHMenuItem *> *_UIKitMenuItems(NSArray<UIMenuElement *> *elements,

@@ -77,6 +77,8 @@ void AudioHardwareStreamPAInput::paStreamReadCB(pa_stream* s, size_t length, voi
 			latencyNs = uint64_t(pa_bytes_to_usec(std::max(readable, nbytes), spec)) * 1000;
 		}
 		const uint64_t nowHost = mach_absolute_time();
+		const double recordedNs = This->m_clock.hostTime(double(AudioConvertHostTimeToNanos(nowHost)), -double(latencyNs),
+			double(This->m_frames) * 1e9 / rate);
 
 		const bool hole = !data;
 		if (hole || This->m_convertSignedUnsigned)
@@ -108,9 +110,8 @@ void AudioHardwareStreamPAInput::paStreamReadCB(pa_stream* s, size_t length, voi
 				This->transformSignedUnsigned(abl);
 
 			const uint64_t offsetNs = uint64_t(double(offset / frameBytes) * 1e9 / rate);
-			const uint64_t agoNs = latencyNs > offsetNs ? latencyNs - offsetNs : 0;
-			uint64_t inputHost = nowHost - std::min(nowHost, AudioConvertNanosToHostTime(agoNs));
-			// Keep host time monotonic even when PA's latency estimate jumps.
+			uint64_t inputHost = std::min(nowHost, AudioConvertNanosToHostTime(uint64_t(std::max(0.0, recordedNs)) + offsetNs));
+			// Keep host time monotonic even when the stream was moved to a device with another latency.
 			if (inputHost <= This->m_lastInputHost)
 				inputHost = This->m_lastInputHost + 1;
 			This->m_lastInputHost = inputHost;

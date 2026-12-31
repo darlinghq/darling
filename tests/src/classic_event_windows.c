@@ -59,6 +59,13 @@ static void test_update_and_activate(void)
 	BeginUpdate(first);
 	EndUpdate(first);
 
+	// Nor is there an event for a region that the program drew without having asked for its event
+	CHECK(InvalWindowRect(first, &(Rect) { 0, 0, 10, 10 }) == noErr);
+	CHECK(EventAvail(updateMask, &record));
+	BeginUpdate(first);
+	EndUpdate(first);
+	CHECK(!next(updateMask, &record));
+
 	// A second window takes over the activation: the first gets the deactivate event, the second the activate one
 	WindowRef second = NewWindow(NULL, &(Rect) { 150, 150, 350, 450 }, (ConstStr255Param) "\1b", true, noGrowDocProc, (WindowRef) -1, false, 0);
 	CHECK(second != NULL);

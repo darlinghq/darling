@@ -20,10 +20,12 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #ifndef VOICEPROCESSINGAU_H
 #define VOICEPROCESSINGAU_H
 #include "AUHAL.h"
+#include "VoiceProcessor.h"
 #include <atomic>
+#include <memory>
 
 // The I/O unit for calls: records on element 1 and plays on element 0 from the start, each on a device of its own.
-// The microphone's sound isn't processed yet (echo, noise, gain); the settings for it are kept.
+// The echo of what it plays and steady noise are removed from the microphone's sound, and its level is evened out.
 class VoiceProcessingAU : public AUHAL
 {
 public:
@@ -37,11 +39,16 @@ public:
 
 protected:
 	bool recordingMuted() const override { return m_muted; }
+	bool prepareProcessing(const CAStreamBasicDescription* playback, const CAStreamBasicDescription* recording) override;
+	void soundPlayed(const Float32* samples, UInt32 frames, const AudioTimeStamp& time) override;
+	UInt32 processRecording(Float32* samples, UInt32 frames, const AudioTimeStamp& time) override;
 
 private:
 	std::atomic<UInt32>* setting(AudioUnitPropertyID inID);
 
 	std::atomic<UInt32> m_bypass{0}, m_automaticGain{1}, m_muted{0};
+	// Replaced only while no device runs
+	std::unique_ptr<VoiceProcessor> m_processor;
 	AUVoiceIOOtherAudioDuckingConfiguration m_ducking = { false, kAUVoiceIOOtherAudioDuckingLevelDefault };
 };
 

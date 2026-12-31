@@ -305,6 +305,15 @@ organisation: `main` is the upstream history, `master` is upstream plus Darling'
   is compiled into it.
 
 
+## SpeexDSP, `src/external/speexdsp` (submodule)
+
+- Copyright 2002-2008 Xiph.org Foundation, Jean-Marc Valin, David Rowe, Analog Devices Inc., CSIRO and others.
+- Source: <https://github.com/xiph/speexdsp>, mirrored unmodified at <https://github.com/darlinghq/darling-speexdsp>.
+- Licence: three-clause BSD (`src/external/speexdsp/COPYING`).
+- Use: its echo canceller, preprocessor and resampler are compiled into the CoreAudio component, whose voice processing
+  unit removes echo and noise with them.
+
+
 ## astc-encoder, `src/external/astc-encoder` (submodule)
 
 - Copyright 2011-2026 Arm Limited.

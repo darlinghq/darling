@@ -1912,20 +1912,22 @@ OSStatus _HIThemeDrawMonochromeButton(const HIRect *inBounds, const HIThemeButto
 		case kThemeCheckBoxSmall:
 		case kThemeCheckBoxMini:
 		{
-			// A square of 12 pixels at the left, with an X when it is on, a dash when mixed, a second outline when pressed
-			CGRect box = CGRectMake(x, y + floor((h - 12) / 2), 12, 12);
+			// A square of 12 pixels, or less in a lower control, at the left, with an X when it is on, a dash when mixed, a second
+			// outline when pressed
+			int size = (int) (h > 12 ? 12 : h);
+			CGRect box = CGRectMake(x, y + floor((h - size) / 2), size, size);
 
-			monoFill(inContext, box.origin.x, box.origin.y, 12, 12, false);
+			monoFill(inContext, box.origin.x, box.origin.y, size, size, false);
 			monoFrame(inContext, box);
 			if (pressed)
 				monoFrame(inContext, CGRectInset(box, 1, 1));
 			if (mixed)
-				monoFill(inContext, box.origin.x + 3, box.origin.y + 5, 6, 2, true);
+				monoFill(inContext, box.origin.x + 3, box.origin.y + size / 2 - 1, size - 6, 2, true);
 			else if (on)
-				for (int i = 1; i < 11; i++)
+				for (int i = 1; i < size - 1; i++)
 				{
 					monoFill(inContext, box.origin.x + i, box.origin.y + i, 1, 1, true);
-					monoFill(inContext, box.origin.x + 11 - i, box.origin.y + i, 1, 1, true);
+					monoFill(inContext, box.origin.x + size - 1 - i, box.origin.y + i, 1, 1, true);
 				}
 			label = CGRectMake(x + 17, y, w > 17 ? w - 17 : 0, h);
 			break;
@@ -1934,16 +1936,18 @@ OSStatus _HIThemeDrawMonochromeButton(const HIRect *inBounds, const HIThemeButto
 		case kThemeRadioButtonSmall:
 		case kThemeRadioButtonMini:
 		{
-			// A circle of 12 pixels at the left, with a black dot when it is on, a second outline when pressed
-			CGRect box = CGRectMake(x, y + floor((h - 12) / 2), 12, 12);
+			// A circle of 12 pixels, or less in a lower control, at the left, with a black dot when it is on, a second outline when
+			// pressed
+			int size = (int) (h > 12 ? 12 : h);
+			CGRect box = CGRectMake(x, y + floor((h - size) / 2), size, size);
 
-			monoRoundRect(inContext, box, 6, 0, true);
+			monoRoundRect(inContext, box, size / 2, 0, true);
 			if (pressed)
-				monoRoundRect(inContext, CGRectInset(box, 1, 1), 5, -1, true);
+				monoRoundRect(inContext, CGRectInset(box, 1, 1), size / 2 - 1, -1, true);
 			if (mixed)
-				monoFill(inContext, box.origin.x + 3, box.origin.y + 5, 6, 2, true);
+				monoFill(inContext, box.origin.x + 3, box.origin.y + size / 2 - 1, size - 6, 2, true);
 			else if (on)
-				monoRoundRect(inContext, CGRectInset(box, 3, 3), 3, 1, false);
+				monoRoundRect(inContext, CGRectInset(box, 3, 3), size / 2 - 3, 1, false);
 			label = CGRectMake(x + 17, y, w > 17 ? w - 17 : 0, h);
 			break;
 		}

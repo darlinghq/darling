@@ -54,6 +54,10 @@ static _UIViewControllerPresentation *state(UIViewController *controller)
 	_UIViewControllerPresentation *info = objc_getAssociatedObject(controller, presentationKey);
 	if (info == nil) {
 		info = [[_UIViewControllerPresentation alloc] init];
+		/* The documentation names the navigation controller as one that starts with YES. The tab bar controller is the only
+		 * other one (black-box observation on macOS 27.3, Mac Catalyst). Test: tests/src/uikit_presentation_context.m */
+		info->_definesContext = [controller isKindOfClass:[UINavigationController class]]
+		                        || [controller isKindOfClass:[UITabBarController class]];
 		objc_setAssociatedObject(controller, presentationKey, info, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 	}
 	return info;
@@ -193,6 +197,14 @@ static _UIViewControllerPresentation *state(UIViewController *controller)
 	state(context)->_presented = presented;
 	[presented loadViewIfNeeded];
 	[controller _presentAnimated:animated source:self completion:completion];
+}
+
+- (void)_presentationContextDidLayOut
+{
+	/* Every controller comes here at each layout; most never present anything. */
+	_UIViewControllerPresentation *info = objc_getAssociatedObject(self, presentationKey);
+	if (info != nil && info->_presented != nil)
+		[state(info->_presented)->_controller _presentingViewDidLayOut];
 }
 
 - (void)_didEndPresentation

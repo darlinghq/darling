@@ -3256,10 +3256,112 @@ static CTFontRef copyFont(ControlRef c, CGFloat* sizeOut)
 // How far outside the label rectangle the title of a push button is still drawn
 static const CGFloat kPushButtonTitleCutOutset = 3;
 
+#ifndef __LP64__
+// A title in the system font of the Font Manager (family 0), as the classic control definitions draw it: a program or its launcher can
+// have a system font of its own in its resources. It is drawn into a world of its own and goes through the context as a mask. False
+// when the title is not in the characters of that font, or when the font is an outline font, which comes with gray edges.
+static bool drawTitleInSystemFont(CGContextRef ctx, CFStringRef string, CGRect rect, int just, CGFloat level, CGRect cut)
+{
+	Str255 text;
+	GWorldPtr world = NULL;
+	CGrafPtr old;
+	GDHandle device;
+	FontInfo info;
+	Rect box = { 0, 0, 1, 1 };
+	bool drawn = false;
+
+	if (!CFStringGetPascalString(string, text, sizeof(text), kCFStringEncodingMacRoman))
+		return false;
+	GetGWorld(&old, &device);
+	if (NewGWorld(&world, 32, &box, NULL, NULL, 0) != noErr)
+		return false;
+	SetGWorld(world, NULL);
+	TextFont(0);
+	TextSize(0);
+	TextFace(normal);
+	GetFontInfo(&info);
+
+	short width = StringWidth(text), height = info.ascent + info.descent;
+
+	SetGWorld(old, device);
+	DisposeGWorld(world);
+	world = NULL;
+	SetRect(&box, 0, 0, width, height);
+	if (width > 0 && height > 0 && NewGWorld(&world, 32, &box, NULL, NULL, 0) == noErr)
+	{
+		PixMapHandle pixels = GetGWorldPixMap(world);
+
+		SetGWorld(world, NULL);
+		TextFont(0);
+		TextSize(0);
+		TextFace(normal);
+		EraseRect(&box);
+		MoveTo(0, info.ascent);
+		DrawString(text);
+		if (LockPixels(pixels))
+		{
+			const uint8_t* from = (const uint8_t*) GetPixBaseAddr(pixels);
+			size_t row = GetPixRowBytes(pixels);
+			CFMutableDataRef mask = CFDataCreateMutable(NULL, (CFIndex) width * height);
+
+			bool bitmap = true;
+
+			CFDataSetLength(mask, (CFIndex) width * height);
+			for (short y = 0; y < height; y++)
+				for (short x = 0; x < width; x++)
+				{
+					uint8_t gray = from[y * row + x * 4 + 1];   // black letters on white
+
+					CFDataGetMutableBytePtr(mask)[y * width + x] = gray;
+					bitmap = bitmap && (gray == 0 || gray == 255);
+				}
+			UnlockPixels(pixels);
+			if (!bitmap)
+			{
+				CFRelease(mask);
+				SetGWorld(old, device);
+				DisposeGWorld(world);
+				return false;
+			}
+
+			CGDataProviderRef provider = CGDataProviderCreateWithCFData(mask);
+			CGImageRef image = CGImageMaskCreate(width, height, 8, 8, width, provider, NULL, false);
+			CGFloat x = rect.origin.x, y = floor(rect.origin.y + (rect.size.height - height) / 2);
+
+			if (just == 0)
+				x += floor((rect.size.width - width) / 2);
+			else if (just > 0)
+				x += rect.size.width - width;
+			CGContextSaveGState(ctx);
+			CGContextClipToRect(ctx, cut);
+			CGContextSetGrayFillColor(ctx, level, 1);
+			CGContextSetInterpolationQuality(ctx, kCGInterpolationNone);
+			CGContextTranslateCTM(ctx, floor(x), y + height);
+			CGContextScaleCTM(ctx, 1, -1);
+			CGContextDrawImage(ctx, CGRectMake(0, 0, width, height), image);
+			CGContextRestoreGState(ctx);
+			CGImageRelease(image);
+			CGDataProviderRelease(provider);
+			CFRelease(mask);
+			drawn = true;
+		}
+	}
+	SetGWorld(old, device);
+	if (world)
+		DisposeGWorld(world);
+	return drawn;
+}
+#endif
+
 static void drawStringCut(CGContextRef ctx, CFStringRef string, CGRect rect, int just, ControlRef c, CGFloat level, bool crisp, CGRect cut)
 {
 	if (!string || CFStringGetLength(string) == 0)
 		return;
+#ifndef __LP64__
+	if (crisp && g_classicControlLook == kHIClassicControlLookClassic && !(c->hasFontStyle && c->fontStyle.flags) &&
+		drawTitleInSystemFont(ctx, string, rect, just, level, cut))
+		return;
+#endif
 
 	CTFontRef font = copyFont(c, NULL);
 	CGColorSpaceRef space = CGColorSpaceCreateDeviceGray();
@@ -5970,10 +6072,36 @@ OSStatus GetControlRegion(ControlRef inControl, ControlPartCode inPart, RgnHandl
 	ReleaseEvent(event);
 	if (status != eventNotHandledErr)
 		return status;
-	if (inPart != kControlStructureMetaPart)
-		return errInvalidPartCode;
 	if (!IsValidControlHandle(inControl))
 		return controlHandleInvalidErr;
+	// QUIRK: of the parts of a scroll bar only the indicator has a region, across the whole width of the bar; the arrows and the page
+	// areas are invalid parts. Not documented. Evidence: black-box observation on Mac OS X 10.14.4, i386 (tier 2).
+	// Test: test_scroll_bar_region in tests/src/carbon_cb_controls.c
+	if (inPart == kControlIndicatorPart && inControl->cls == kClassScrollBar && !inControl->defProc)
+	{
+		HIThemeTrackDrawInfo info;
+		HIRect thumb;
+		Rect bounds;
+
+		trackInfoOf(inControl, &info);
+		if (HIThemeGetTrackPartBounds(&info, kAppearancePartIndicator, &thumb) != noErr)
+			return errInvalidPartCode;
+		GetControlBounds(inControl, &bounds);
+		if (info.attributes & kThemeTrackHorizontal)
+		{
+			bounds.right = (short) (bounds.left + lround(CGRectGetMaxX(thumb)));
+			bounds.left = (short) (bounds.left + lround(CGRectGetMinX(thumb)));
+		}
+		else
+		{
+			bounds.bottom = (short) (bounds.top + lround(CGRectGetMaxY(thumb)));
+			bounds.top = (short) (bounds.top + lround(CGRectGetMinY(thumb)));
+		}
+		RectRgn(outRegion, &bounds);
+		return noErr;
+	}
+	if (inPart != kControlStructureMetaPart)
+		return errInvalidPartCode;
 	if (inControl->defProc)
 		callDefinition(inControl, calcCntlRgn, (SInt32) (uintptr_t) outRegion);
 	else

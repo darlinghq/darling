@@ -474,6 +474,7 @@ add_framework(AVFoundation
         src/AVSampleBufferDisplayLayerContentLayer.m
         src/AVSampleBufferDisplayLayerInternal.m
         src/AVSampleBufferDisplayLayer.m
+        src/DarlingVideoLayerImage.m
         src/AVSampleBufferVideoRenderer.m
         src/AVVideoPerformanceMetricsInternal.m
         src/AVVideoPerformanceMetrics.m

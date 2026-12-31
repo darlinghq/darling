@@ -5491,6 +5491,9 @@ void BeginUpdate(WindowRef window)
 	SetPortVisibleRegion(window->port, clipped);
 	DisposeRgn(clipped);
 	SetEmptyRgn(window->updateRegion);
+	// An update event comes from a region that is not empty (Inside Macintosh volume I, Window Manager, BeginUpdate): one that was
+	// asked for before and has not been given yet is not needed any more
+	cancelWindowUpdate(window);
 	window->updateSavedVisible = saved;
 	window->inUpdate = true;
 }

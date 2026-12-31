@@ -21,6 +21,7 @@
 #import <AVFoundation/AVCaptureVideoDataOutput.h>
 #import <AVFoundation/AVAnimation.h>
 #import <CoreVideo/CoreVideo.h>
+#import "DarlingVideoLayerImage.h"
 #import <CoreGraphics/CoreGraphics.h>
 #import <QuartzCore/CATransaction.h>
 #import <objc/runtime.h>
@@ -55,39 +56,6 @@ static DarlingVideoPreviewLayerState *DarlingVideoPreviewLayerStateForLayer(AVCa
 
 @interface AVCaptureVideoPreviewLayer () <AVCaptureVideoDataOutputSampleBufferDelegate>
 @end
-
-static CGBitmapInfo previewBitmapInfoForPixelFormat(OSType format)
-{
-	switch (format)
-	{
-		case kCVPixelFormatType_32BGRA: return kCGBitmapByteOrder32Little | kCGImageAlphaNoneSkipFirst;
-		case kCVPixelFormatType_32ARGB: return kCGBitmapByteOrder32Big | kCGImageAlphaNoneSkipFirst;
-		case kCVPixelFormatType_32RGBA: return kCGBitmapByteOrder32Big | kCGImageAlphaNoneSkipLast;
-		case kCVPixelFormatType_32ABGR: return kCGBitmapByteOrder32Little | kCGImageAlphaNoneSkipLast;
-		default: return 0;
-	}
-}
-
-static CGImageRef createPreviewImageFromPixelBuffer(CVPixelBufferRef buffer)
-{
-	CGBitmapInfo info = previewBitmapInfoForPixelFormat(CVPixelBufferGetPixelFormatType(buffer));
-	if (info == 0 || CVPixelBufferLockBaseAddress(buffer, kCVPixelBufferLock_ReadOnly) != kCVReturnSuccess)
-		return NULL;
-	size_t width = CVPixelBufferGetWidth(buffer);
-	size_t height = CVPixelBufferGetHeight(buffer);
-	size_t rowBytes = CVPixelBufferGetBytesPerRow(buffer);
-	CFDataRef data = CFDataCreate(NULL, CVPixelBufferGetBaseAddress(buffer), rowBytes * height);
-	CVPixelBufferUnlockBaseAddress(buffer, kCVPixelBufferLock_ReadOnly);
-	if (data == NULL)
-		return NULL;
-	CGDataProviderRef provider = CGDataProviderCreateWithCFData(data);
-	CFRelease(data);
-	CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
-	CGImageRef image = CGImageCreate(width, height, 8, 32, rowBytes, space, info, provider, NULL, false, kCGRenderingIntentDefault);
-	CGColorSpaceRelease(space);
-	CGDataProviderRelease(provider);
-	return image;
-}
 
 @implementation AVCaptureVideoPreviewLayer
 
@@ -189,7 +157,7 @@ static CGImageRef createPreviewImageFromPixelBuffer(CVPixelBufferRef buffer)
 	CVImageBufferRef imageBuffer = CMSampleBufferGetImageBuffer(sampleBuffer);
 	if (!imageBuffer)
 		return;
-	CGImageRef image = createPreviewImageFromPixelBuffer(imageBuffer);
+	CGImageRef image = DarlingCreateVideoLayerImage(imageBuffer);
 	if (!image)
 		return;
 	AVCaptureVideoPreviewLayer *layer = [self retain];
