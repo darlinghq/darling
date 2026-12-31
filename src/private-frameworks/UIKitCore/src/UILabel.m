@@ -33,6 +33,19 @@
 
 /* UILabel lays out and draws through CoreText (the layer UIKit's text sits
  * on): one framesetter over the label's text and attributes. */
+/* The size of a text, and what it was measured with.  A layout pass asks for the same few sizes of a label again and again. */
+@interface _UILabelMeasurement : NSObject {
+@public
+	NSAttributedString *string;
+	CGSize available, size;
+	CGFloat lineHeight;
+	NSInteger lines;
+}
+@end
+
+@implementation _UILabelMeasurement
+@end
+
 @implementation UILabel {
 	NSString *_text;
 	UIFont *_font;
@@ -46,6 +59,7 @@
 	CGFloat _preferredMaxLayoutWidth;
 	/* The width the layout engine found for the label; a wrapping label
 	 * without a preferred width is as high as its text is at this width. */
+	NSMutableArray<_UILabelMeasurement *> *_measurements;    /* the latest first */
 	CGFloat _layoutWidth;
 	/* Set while the text has its own attributes; its string is _text. */
 	NSAttributedString *_attributedText;
@@ -523,10 +537,18 @@ static void setFontAttribute(NSMutableAttributedString *string, UIFont *font, CG
 		                  MIN(ceil(needed.height), bounds.size.height));
 	}
 	CGFloat scale = [self _scaleForWidth:bounds.size.width];
-	CTFramesetterRef framesetter = [self _createFramesetterWithScale:scale color:nil];
-	if (framesetter == NULL)
+	NSAttributedString *string = [self _drawnStringWithScale:scale color:nil];
+	if (string == nil)
 		return CGRectMake(bounds.origin.x, bounds.origin.y, 0, 0);
 	CGFloat lineHeight = [[self font] lineHeight] * scale;
+	for (_UILabelMeasurement *known in _measurements) {
+		if (known->lines == numberOfLines && known->lineHeight == lineHeight
+		    && CGSizeEqualToSize(known->available, bounds.size) && [known->string isEqualToAttributedString:string])
+			return CGRectMake(bounds.origin.x, bounds.origin.y, known->size.width, known->size.height);
+	}
+	CTFramesetterRef framesetter = CTFramesetterCreateWithAttributedString((__bridge CFAttributedStringRef)string);
+	if (framesetter == NULL)
+		return CGRectMake(bounds.origin.x, bounds.origin.y, 0, 0);
 	CGFloat maxHeight = numberOfLines > 0 ? ceil(lineHeight * numberOfLines) : CGFLOAT_MAX;
 	CGFloat maxWidth = numberOfLines == 1 ? CGFLOAT_MAX : bounds.size.width;
 	/* A line CoreText lays out can be a little taller than the font's line
@@ -540,6 +562,17 @@ static void setFontAttribute(NSMutableAttributedString *string, UIFont *font, CG
 	size.width = MIN(ceil(size.width), bounds.size.width);
 	size.height = systemHeight >= 0 ? MIN(ceil(systemHeight), bounds.size.height)
 	                                : MIN(ceil(MAX(size.height, lineHeight)), MIN(maxHeight, bounds.size.height));
+	_UILabelMeasurement *measured = [[_UILabelMeasurement alloc] init];
+	measured->string = string;
+	measured->available = bounds.size;
+	measured->lineHeight = lineHeight;
+	measured->lines = numberOfLines;
+	measured->size = size;
+	if (_measurements == nil)
+		_measurements = [NSMutableArray array];
+	if ([_measurements count] == 4)
+		[_measurements removeLastObject];
+	[_measurements insertObject:measured atIndex:0];
 	return CGRectMake(bounds.origin.x, bounds.origin.y, size.width, size.height);
 }
 
