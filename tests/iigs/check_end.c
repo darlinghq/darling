@@ -95,7 +95,8 @@ static void run(const char *folder, const char *name, struct iigs_end_text *text
 		m.memory.page[BREAK >> 8] |= IIGS_PAGE_TRAP;
 		m.cpu.trap = answered;
 		enum iigs_stop stop = IIGS_STOP_BUDGET;
-		for (unsigned i = 0; i < 100 && stop == IIGS_STOP_BUDGET && !iigs_end_told(&m.end); ++i)
+		/* The one that waits for a disk is told of after half a minute of the machine's time. */
+		for (unsigned i = 0; i < 10000 && stop == IIGS_STOP_BUDGET && !iigs_end_told(&m.end); ++i)
 			stop = iigs_cpu_run(&m.cpu, 10000);
 		CHECK(stop != IIGS_STOP_BUDGET || iigs_end_told(&m.end));
 		if (!iigs_end_told(&m.end) && stop == IIGS_STOP_TRAP)
@@ -141,6 +142,7 @@ static const struct {
 	{"Uses SmartPort,B30000", IIGS_END_DISK, "disk drive directly.", {"Routine: SmartPort", "Address: $00C50D", 0}},
 	{"Own toolset,B30000", IIGS_END_CALL, "toolbox call ($0934)", {"Call: $0934", "native mode", 0}},
 	{"Reads the disk,B30000", IIGS_END_DISK, "the Apple IIgs disk drive directly.", {"Disk register: $00C0EC (read)", "+ $8)", 0}},
+	{"Tries the disk,B30000", IIGS_END_NORMAL, "", {0}},
 	{"Looks at the disk,B30000", IIGS_END_NORMAL, "", {0}},
 	{"Breaks,B30000", IIGS_END_CRASH, "a software break", {"segment \u201cmain\u201d + $2)", 0, 0}},
 	{"Breaks later,B30000", IIGS_END_CRASH, "a software break", {"Before that, 2 requests were refused: $2077. That is a likely cause, but not a proven one.", 0, 0}},
