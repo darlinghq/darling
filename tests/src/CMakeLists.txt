@@ -2485,7 +2485,7 @@ foreach (name IN ITEMS
 	uikit_documents_pickers_controllers uikit_documents_pickers_document uikit_documents_pickers_more
 	uikit_documents_pickers_printing uikit_documents_pickers_sharing uikit_font_scaled_value uikit_extended_launch_time uikit_font_symbolic_width uikit_geometry uikit_graphics_context uikit_hello_window uikit_image_empty uikit_image_flat_color uikit_image_thumbnail uikit_image_values uikit_input_gesture_recognizers
 	uikit_input_menus uikit_input_scroll_physics uikit_insets_offset uikit_key_command_repeat_behavior
-	uikit_keyboard_notifications uikit_label_layout uikit_label_system_font uikit_label_text uikit_label_size_to_fit uikit_layout_areas uikit_popover_click_outside uikit_bundle_version uikit_layout_margins uikit_layout_values uikit_legacy_size_with_font
+	uikit_keyboard_notifications uikit_label_layout uikit_label_system_font uikit_label_text uikit_label_size_to_fit uikit_layout_areas uikit_layout_passes_by_change uikit_layout_random_changes uikit_popover_click_outside uikit_bundle_version uikit_layout_margins uikit_layout_values uikit_legacy_size_with_font
 	uikit_lists-leftovers_models uikit_lists-leftovers_views uikit_mac_idiom_setting uikit_nav_clip_underlap uikit_navbar_background_effects uikit_navbar_hides_shadow uikit_nested_collection_view uikit_pasteboard_content_size uikit_label_truncation
 	uikit_presentation_window_resize uikit_private_classes uikit_private_constants uikit_private_functions
 	uikit_private_geometry uikit_private_methods uikit_private_symbols uikit_remainder_dynamics uikit_remainder_members uikit_scene_configuration uikit_screens
@@ -5239,6 +5239,12 @@ endif()
 # the host's shell: "bash" alone names the guest target
 add_test(NAME xnu_mount_table_host COMMAND /usr/bin/env bash ${CMAKE_SOURCE_DIR}/src/external/xnu/darling/tests/run-mount-table-host.sh)
 set_tests_properties(xnu_mount_table_host PROPERTIES TIMEOUT 300)
+
+# CoreAutoLayout: the layout engine built for the host, under the address and undefined behaviour sanitizers; skipped
+# without clang and GNUstep Base
+add_test(NAME coreautolayout_engine_host COMMAND /usr/bin/env bash
+	${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/coreautolayout-engine-host.sh)
+set_tests_properties(coreautolayout_engine_host PROPERTIES TIMEOUT 1200 SKIP_RETURN_CODE 77)
 
 # Foundation: tests of the foundation submodule
 foreach (name IN ITEMS nsxpc-custom-transport nsstring-resolve-symlinks-cache filecoordinator-non-file-url
