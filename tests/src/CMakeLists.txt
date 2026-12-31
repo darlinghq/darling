@@ -1155,6 +1155,8 @@ foreach (entry IN ITEMS
 		"appkit_event_loop_raise|cocotron/tests/appkit-event-loop-raise.m|AppKit|DISPLAY"
 		"appkit_process_commands_handlers|cocotron/tests/appkit-process-commands-handlers.m|AppKit|DISPLAY"
 		"appkit_front_process_raise|cocotron/tests/appkit-front-process-raise.m|AppKit|DISPLAY"
+		"appkit_process_command_at_start|cocotron/tests/appkit-process-command-at-start.m|AppKit|DISPLAY"
+		"appkit_accessibility_server|cocotron/tests/appkit-accessibility-server.m|AppKit,ApplicationServices|DISPLAY"
 		"appkit_wayland_queued_raise|cocotron/tests/appkit-wayland-queued-raise.m|AppKit,CoreGraphics|DISPLAY"
 		"appkit_workspace_front_from_threads|cocotron/tests/appkit-workspace-front-from-threads.m|AppKit,ApplicationServices|DISPLAY"
 		"cg_display_stream_420|cocotron/tests/cg-display-stream-420.m|Cocoa,CoreGraphics,IOSurface|DISPLAY X11")
@@ -1218,7 +1220,7 @@ endforeach()
 # cases follow the frameworks.
 list(GET DARLING_TEST_RUNNER 0 launcher)
 foreach (entry IN ITEMS
-		"coregraphics_portal_displays|coregraphics-portal-displays.m|CoreGraphics,IOSurface|both,main,other,scaled,nopos,refused"
+		"coregraphics_portal_displays|coregraphics-portal-displays.m|CoreGraphics,IOSurface|both,main,other,scaled,nopos,refused,desktop,placed,part,small"
 		"cg_display_stream_frame_time|cg-display-stream-frame-time.m|CoreGraphics,IOSurface|rate"
 		"cg_portal_capture_allowed|cg-portal-capture-allowed.m|Cocoa,CoreGraphics,IOSurface|main"
 		"cg_portal_window_pictures|cg-portal-window-pictures.m|Cocoa,CoreGraphics|both,main,other,scaled")
@@ -8350,12 +8352,12 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND TARGET swiftAppIntents AND 
 endif()
 
 # JournalShared Wave 1A core Swift APIs
-if (TARGET JournalShared AND TARGET CoreSpotlight AND SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND TARGET swiftFeatureFlags AND TARGET swiftFoundation AND TARGET swiftCoreGraphics AND TARGET swiftCoreData AND TARGET swiftCloudKit AND TARGET swiftAVFoundation AND TARGET swiftUniformTypeIdentifiers AND TARGET swiftObjectiveC AND TARGET swiftDarwin)
+if (TARGET JournalShared AND TARGET CoreLocation AND TARGET CoreData AND TARGET CloudKit AND TARGET AVFoundation AND TARGET AVFAudio AND TARGET CoreMedia AND TARGET CoreSpotlight AND TARGET UniformTypeIdentifiers AND SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND TARGET swiftFeatureFlags AND TARGET swiftFoundation AND TARGET swiftCoreGraphics AND TARGET swiftCoreLocation AND TARGET swiftCoreData AND TARGET swiftCloudKit AND TARGET swiftAVFoundation AND TARGET swiftUniformTypeIdentifiers AND TARGET swiftObjectiveC AND TARGET swiftDarwin)
 	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
 	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
 	add_darling_swift_object(journalshared_api_test
 		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/journalshared_api.swift"
-		MODULES FeatureFlags Foundation CoreGraphics CoreData CloudKit AVFoundation UniformTypeIdentifiers ObjectiveC Darwin
+		MODULES FeatureFlags Foundation CoreGraphics CoreLocation CoreData CloudKit AVFoundation UniformTypeIdentifiers ObjectiveC Darwin
 		SUBDIR_MODULES JournalShared/JournalShared
 		FLAGS -Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols
 			-Xcc "-fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap")
@@ -8370,13 +8372,14 @@ if (TARGET JournalShared AND TARGET CoreSpotlight AND SWIFT_TOOLCHAIN_FOUND AND 
 		set(previous ${test})
 		set_property(TARGET ${test} APPEND_STRING PROPERTY LINK_FLAGS
 			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
-		add_dependencies(${test} JournalShared AVFAudio CoreSpotlight swiftFeatureFlags swiftFoundation swiftCoreGraphics swiftCoreData swiftCloudKit swiftAVFoundation swiftUniformTypeIdentifiers swiftObjectiveC swiftDarwin)
-		target_link_libraries(${test} JournalShared Foundation CoreFoundation CoreGraphics CoreData CloudKit AVFoundation AVFAudio CoreSpotlight UniformTypeIdentifiers objc system
+		add_dependencies(${test} JournalShared AVFAudio CoreMedia CoreLocation CoreSpotlight swiftFeatureFlags swiftFoundation swiftCoreGraphics swiftCoreLocation swiftCoreData swiftCloudKit swiftAVFoundation swiftUniformTypeIdentifiers swiftObjectiveC swiftDarwin)
+		target_link_libraries(${test} JournalShared Foundation CoreFoundation CoreGraphics CoreLocation CoreData CloudKit AVFoundation AVFAudio CoreMedia CoreSpotlight UniformTypeIdentifiers objc system
 			"${swift_dir}/libswiftCore.dylib"
 			"${swift_dir}/libswift_Concurrency.dylib"
 			"$<TARGET_FILE:swiftFeatureFlags>"
 			"$<TARGET_FILE:swiftFoundation>"
 			"$<TARGET_FILE:swiftCoreGraphics>"
+			"$<TARGET_FILE:swiftCoreLocation>"
 			"$<TARGET_FILE:swiftCoreData>"
 			"$<TARGET_FILE:swiftCloudKit>"
 			"$<TARGET_FILE:swiftAVFoundation>"
@@ -8594,6 +8597,85 @@ if (TARGET _Coherence_CloudKit_Private AND TARGET Coherence AND TARGET CloudKit 
 			add_dependencies(${test} swiftCoreLocation)
 			target_link_libraries(${test} CoreLocation "$<TARGET_FILE:swiftCoreLocation>")
 		endif()
+		add_test(NAME ${test} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${test}>)
+		set_tests_properties(${test} PROPERTIES TIMEOUT 120)
+	endforeach()
+endif()
+
+# JournalShared Wave 1B asset metadata and audio reader Swift APIs
+if (TARGET JournalShared AND TARGET CoreLocation AND TARGET CoreData AND TARGET CloudKit AND TARGET AVFoundation AND TARGET AVFAudio AND TARGET CoreMedia AND TARGET CoreSpotlight AND TARGET UniformTypeIdentifiers AND SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND TARGET swiftFeatureFlags AND TARGET swiftFoundation AND TARGET swiftCoreGraphics AND TARGET swiftCoreLocation AND TARGET swiftCoreData AND TARGET swiftCloudKit AND TARGET swiftAVFoundation AND TARGET swiftUniformTypeIdentifiers AND TARGET swiftObjectiveC AND TARGET swiftDarwin)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	add_darling_swift_object(journalshared_wave1b_api_test
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/journalshared_wave1b_api.swift"
+		MODULES FeatureFlags Foundation CoreGraphics CoreLocation CoreData CloudKit AVFoundation UniformTypeIdentifiers ObjectiveC Darwin
+		SUBDIR_MODULES JournalShared/JournalShared
+		FLAGS -Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols
+			-Xcc "-fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap")
+	set(previous)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(test journalshared_wave1b_api_${arch})
+		add_darling_executable(${test} ARCHS ${arch} SOURCES ${journalshared_wave1b_api_test_OBJECT})
+		set_target_properties(${test} PROPERTIES LINKER_LANGUAGE C)
+		if (previous)
+			add_dependencies(${test} ${previous}) # they share the Swift object
+		endif()
+		set(previous ${test})
+		set_property(TARGET ${test} APPEND_STRING PROPERTY LINK_FLAGS
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+		add_dependencies(${test} JournalShared AVFAudio CoreMedia CoreLocation CoreSpotlight swiftFeatureFlags swiftFoundation swiftCoreGraphics swiftCoreLocation swiftCoreData swiftCloudKit swiftAVFoundation swiftUniformTypeIdentifiers swiftObjectiveC swiftDarwin)
+		target_link_libraries(${test} JournalShared Foundation CoreFoundation CoreGraphics CoreLocation CoreData CloudKit AVFoundation AVFAudio CoreMedia CoreSpotlight UniformTypeIdentifiers objc system
+			"${swift_dir}/libswiftCore.dylib"
+			"${swift_dir}/libswift_Concurrency.dylib"
+			"$<TARGET_FILE:swiftFeatureFlags>"
+			"$<TARGET_FILE:swiftFoundation>"
+			"$<TARGET_FILE:swiftCoreGraphics>"
+			"$<TARGET_FILE:swiftCoreLocation>"
+			"$<TARGET_FILE:swiftCoreData>"
+			"$<TARGET_FILE:swiftCloudKit>"
+			"$<TARGET_FILE:swiftAVFoundation>"
+			"$<TARGET_FILE:swiftUniformTypeIdentifiers>"
+			"$<TARGET_FILE:swiftObjectiveC>"
+			"$<TARGET_FILE:swiftDarwin>")
+		add_test(NAME ${test} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${test}>)
+		set_tests_properties(${test} PROPERTIES TIMEOUT 120)
+	endforeach()
+endif()
+
+# WeatherCore Wave 1A Swift APIs
+if (TARGET WeatherCore AND TARGET CoreLocation AND SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND TARGET swiftTeaSettings AND TARGET swiftTeaFoundation AND TARGET swiftFoundation AND TARGET swiftCoreLocation AND TARGET swiftDispatch AND TARGET swiftos AND TARGET swiftObjectiveC AND TARGET swiftDarwin)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	add_darling_swift_object(weathercore_api_test
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/weathercore_api.swift"
+		MODULES TeaSettings TeaFoundation Foundation CoreLocation Dispatch os ObjectiveC Darwin
+		SUBDIR_MODULES WeatherCore/WeatherCore
+		FLAGS -Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols
+			-Xcc "-fmodule-map-file=${CMAKE_SOURCE_DIR}/src/private-frameworks/TeaFoundation/shim/module.modulemap"
+			-Xcc "-fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap")
+	set(previous)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(test weathercore_api_${arch})
+		add_darling_executable(${test} ARCHS ${arch} SOURCES ${weathercore_api_test_OBJECT})
+		set_target_properties(${test} PROPERTIES LINKER_LANGUAGE C)
+		if (previous)
+			add_dependencies(${test} ${previous}) # they share the Swift object
+		endif()
+		set(previous ${test})
+		set_property(TARGET ${test} APPEND_STRING PROPERTY LINK_FLAGS
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+		add_dependencies(${test} WeatherCore CoreLocation swiftTeaSettings swiftTeaFoundation swiftFoundation swiftCoreLocation swiftDispatch swiftos swiftObjectiveC swiftDarwin)
+		target_link_libraries(${test} WeatherCore Foundation CoreFoundation CoreLocation objc system
+			"${swift_dir}/libswiftCore.dylib"
+			"${swift_dir}/libswift_Concurrency.dylib"
+			"$<TARGET_FILE:swiftTeaSettings>"
+			"$<TARGET_FILE:swiftTeaFoundation>"
+			"$<TARGET_FILE:swiftFoundation>"
+			"$<TARGET_FILE:swiftCoreLocation>"
+			"$<TARGET_FILE:swiftDispatch>"
+			"$<TARGET_FILE:swiftos>"
+			"$<TARGET_FILE:swiftObjectiveC>"
+			"$<TARGET_FILE:swiftDarwin>")
 		add_test(NAME ${test} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${test}>)
 		set_tests_properties(${test} PROPERTIES TIMEOUT 120)
 	endforeach()
