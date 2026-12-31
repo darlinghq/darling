@@ -201,7 +201,7 @@ static void guest_tools(struct fixture *f)
 	CHECK(OK(0901, NORMAL, 0x8000, 1) == DATA);
 	/* The table of our own tool set has one routine for each function. */
 	uint32_t native = OK(0901, NORMAL, 0, 1);
-	CHECK(native && iigs_read(memory->ram + native, 4) == 0x18 && OK(0901, NORMAL, 0, 1) == native);
+	CHECK(native && iigs_read(memory->ram + native, 4) == 0x1a && OK(0901, NORMAL, 0, 1) == native);
 	CHECK(OK(0b01, NORMAL, 0, 0x0401) == iigs_read(memory->ram + native + 16, 4));
 	ERR(0b01, EDGE, 2, 0, 0x0701);
 	ERR(0901, EDGE, 1, 0x8000, 2);
@@ -707,6 +707,7 @@ int main(int argc, char **argv)
 	struct fixture *f = make_fixture();
 	if (!strcmp(argv[1], "locator")) {
 		locator(f);
+		f->c.coverage[0x18][1] = f->c.coverage[0x19][1] = NORMAL | EDGE; /* check_desk.c tests them. */
 		check_coverage(&f->c, 1);
 	} else if (!strcmp(argv[1], "misc")) {
 		misc(f);

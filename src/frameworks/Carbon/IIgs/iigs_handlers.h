@@ -21,10 +21,11 @@ struct iigs_guest_request {
 	uint32_t token; /* for resume, which finds it in returned */
 	struct iigs_guest_registers registers; /* the caller's, unless the handler changes them */
 	bool native; /* enter it in native mode, also from emulation mode */
+	bool makes_call; /* the target is the vector for calls of tool sets: see iigs_tool_invoke */
 	bool tool_entry; /* it is a function of a tool set, which finds two return addresses */
 	/* The routine takes its arguments off the stack and leaves the result, whose space is above them. */
 	unsigned argument_size, result_size;
-	uint8_t arguments[IIGS_GUEST_STACK_BYTES]; /* from the lowest address, after the return address */
+	uint8_t arguments[2 * IIGS_GUEST_STACK_BYTES]; /* from the lowest address, after the return address; then what the result's space holds */
 };
 
 struct iigs_guest_result {
@@ -74,6 +75,15 @@ iigs_handler iigs_handler_for(const struct iigs_dispatch *dispatch, const struct
 bool iigs_tool_result(struct iigs_invocation *call, const void *bytes, unsigned size);
 /* Read the stack above the return address and the parameters in the table; offset 0 is what the program has pushed last there. */
 bool iigs_tool_stack(const struct iigs_invocation *call, unsigned offset, void *bytes, unsigned size);
+
+struct iigs_tool_argument {
+	unsigned size;
+	uint32_t value;
+};
+/* Have the guest make a call of a tool set before the call is answered: through the vector, so that tables which a program has
+ * installed count. */
+void iigs_tool_invoke(struct iigs_invocation *call, uint16_t number, const struct iigs_tool_argument *arguments, unsigned count,
+	unsigned result_size, iigs_handler resume);
 
 /* Enter a routine of the guest from where the processor stands. False, with nothing changed, if the stack or the target is not
  * usable memory or too many calls wait already. The dispatcher does it for a handler that fills in call->guest.

@@ -155,6 +155,8 @@ static inline void random_calls(struct caller *c, unsigned set, unsigned from)
 		(void)execute(c, IIGS_CALL_TOOL, call->number, call, args);
 		/* A routine of the guest at a random address may run until the budget is used up. */
 		c->dispatch.guest_depth = 0;
+		iigs_resources_abandon(&c->dispatch);
+		iigs_desk_abandon(&c->dispatch);
 		++made;
 	}
 }

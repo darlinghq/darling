@@ -97,6 +97,14 @@ static struct application *application(struct iigs_resources *resources, uint16_
 	return NULL;
 }
 
+uint16_t iigs_resources_switch(struct iigs_resources *resources, uint16_t id)
+{
+	uint16_t previous = resources->current;
+	if (!id || application(resources, id))
+		resources->current = id;
+	return previous;
+}
+
 /* NULL if the current application has not started the Resource Manager */
 static struct application *current(const struct iigs_invocation *call)
 {

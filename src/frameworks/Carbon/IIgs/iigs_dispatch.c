@@ -53,6 +53,7 @@ static const struct iigs_handler_table *const own_toolsets[256] = {
 	[1] = &iigs_locator_handlers,
 	[2] = &iigs_memory_handlers,
 	[3] = &iigs_misc_handlers,
+	[5] = &iigs_desk_handlers,
 	[12] = &iigs_text_handlers,
 	[17] = &iigs_loader_handlers,
 	[30] = &iigs_resource_handlers,
@@ -107,7 +108,7 @@ bool iigs_tool_present(const struct iigs_dispatch *dispatch, uint16_t set)
 uint16_t iigs_tool_version(const struct iigs_dispatch *dispatch, uint8_t set)
 {
 	static const uint16_t versions[256] = {
-		[1] = IIGS_TOOL_LOCATOR_VERSION, [2] = IIGS_MM_VERSION, [3] = IIGS_MISC_TOOLS_VERSION,
+		[1] = IIGS_TOOL_LOCATOR_VERSION, [2] = IIGS_MM_VERSION, [3] = IIGS_MISC_TOOLS_VERSION, [5] = IIGS_DESK_VERSION,
 		[12] = IIGS_TEXT_TOOLS_VERSION, [17] = IIGS_LOADER_VERSION, [30] = IIGS_RESOURCE_VERSION,
 	};
 	if (dispatch->toolsets[set].handlers)
@@ -169,6 +170,7 @@ static bool bad_guest(struct iigs_dispatch *dispatch)
 		iigs_os_abandon(dispatch->os);
 	iigs_loader_abandon(dispatch);
 	iigs_resources_abandon(dispatch);
+	iigs_desk_abandon(dispatch);
 	return stop(dispatch, IIGS_DISPATCH_BAD_FRAME);
 }
 
@@ -312,7 +314,7 @@ bool iigs_guest_enter(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu, cons
 	uint8_t frame[6 + 2 * IIGS_GUEST_STACK_BYTES] = {0};
 	if (!request->resume || request->argument_size > IIGS_GUEST_STACK_BYTES ||
 		request->result_size > IIGS_GUEST_STACK_BYTES || dispatch->guest_depth == IIGS_GUEST_DEPTH ||
-		!iigs_tool_target(cpu->memory, request->target))
+		!(request->makes_call ? request->target == TOOL_VECTOR : iigs_tool_target(cpu->memory, request->target)))
 		return false;
 	unsigned header = request->tool_entry ? 6 : 3;
 	unsigned size = header + request->argument_size + request->result_size;
@@ -322,7 +324,7 @@ bool iigs_guest_enter(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu, cons
 		return false;
 	iigs_write(frame, 3, TOOL_RETURN - 1);
 	iigs_write(frame + header - 3, 3, GUEST_RETURN - 1);
-	memcpy(frame + header, request->arguments, request->argument_size);
+	memcpy(frame + header, request->arguments, request->argument_size + request->result_size);
 	struct iigs_cpu entry = *cpu;
 	entry.e = emulation;
 	uint16_t expected = stack_address(&entry, 0u - request->result_size);
@@ -349,6 +351,23 @@ bool iigs_guest_enter(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu, cons
 	}
 	*cpu = entry;
 	return true;
+}
+
+void iigs_tool_invoke(struct iigs_invocation *call, uint16_t number, const struct iigs_tool_argument *arguments, unsigned count,
+	unsigned result_size, iigs_handler resume)
+{
+	struct iigs_guest_request *request = &call->guest;
+	request->argument_size = 0;
+	for (unsigned i = count; i-- > 0; ) {
+		iigs_write(request->arguments + request->argument_size, arguments[i].size, arguments[i].value);
+		request->argument_size += arguments[i].size;
+	}
+	request->result_size = result_size;
+	request->target = TOOL_VECTOR;
+	request->resume = resume;
+	request->native = request->makes_call = true;
+	request->registers.x = number;
+	request->registers.p &= (uint8_t)~(IIGS_P_M | IIGS_P_X);
 }
 
 static bool return_from_guest(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu)
