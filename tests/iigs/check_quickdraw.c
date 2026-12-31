@@ -695,7 +695,13 @@ static void round_rectangles(void)
 		for (int y = 0; y < ROWS; ++y)
 			for (int x = 0; x < width; ++x)
 				CHECK(pixel(IMAGE, x, y) || shape_set[y][x]);
-		CHECK(!pixel(IMAGE, left - origin_h + across / 2, top - origin_v) && !pixel(IMAGE, left - origin_h, top - origin_v + height / 2));
+		/* It begins with the first pixels of the shape: an oval as high as the rectangle need not reach the rectangle's side. */
+		int x = 0, y = 0, middle_h = left - origin_h + across / 2, middle_v = top - origin_v + height / 2;
+		while (x < width - 1 && !shape_set[middle_v][x])
+			++x;
+		while (y < ROWS - 1 && !shape_set[y][middle_h])
+			++y;
+		CHECK(x - (left - origin_h) <= 1 && y - (top - origin_v) <= 1 && !pixel(IMAGE, x, middle_v) && !pixel(IMAGE, middle_h, y));
 	}
 }
 

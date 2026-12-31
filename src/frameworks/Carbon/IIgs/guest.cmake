@@ -20,7 +20,8 @@ add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/iigs/iigs_calls.inc
 	DEPENDS ${CMAKE_CURRENT_LIST_DIR}/iigs_calls.py ${CMAKE_CURRENT_LIST_DIR}/iigs_calls.tsv
 	VERBATIM)
 set(iigs_sources iigs_cpu.c iigs_machine.c iigs_guest.c iigs_memory_manager.c iigs_omf.c iigs_dispatch.c iigs_memory_tools.c iigs_file_type.c
-	iigs_misc_tools.c iigs_tool_locator.c iigs_os.c iigs_os_control.c iigs_os_device.c iigs_os_files.c iigs_os_host.c iigs_os_metadata.c iigs_os_open.c iigs_os_path.c
+	iigs_misc_tools.c iigs_tool_locator.c iigs_text_tools.c iigs_loader_tools.c iigs_resource.c iigs_os.c iigs_os_control.c iigs_os_device.c iigs_os_files.c
+	iigs_os_host.c iigs_os_metadata.c iigs_os_open.c iigs_os_path.c
 	iigs_math.c iigs_sane.c iigs_sane_packages.cpp iigs_arithmetic.c
 	iigs_grafport.c iigs_quickdraw.c iigs_screen.c)
 list(TRANSFORM iigs_sources PREPEND ${CMAKE_CURRENT_LIST_DIR}/)
