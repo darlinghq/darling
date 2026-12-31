@@ -592,6 +592,20 @@ tool	0B20	MidiClock	0	2,4	Toolbox Ref. 3, ch. 38
 tool	0C20	MidiInfo	4	2	Toolbox Ref. 3, ch. 38
 tool	0D20	MidiReadPacket	2	4,2	Toolbox Ref. 3, ch. 38
 tool	0E20	MidiWritePacket	2	4	Toolbox Ref. 3, ch. 38
+tool	0132	Speech32BootInit	0	-	Toolbox Ref. 2, table A-3
+tool	0232	Speech32StartUp	0	-	observed; see iigs_speech_tools.c
+tool	0332	Speech32ShutDown	0	-	Toolbox Ref. 2, table A-3
+tool	0432	Speech32Version	2	-	Toolbox Ref. 2, table A-3
+tool	0532	Speech32Reset	0	-	Toolbox Ref. 2, table A-3
+tool	0632	Speech32Status	2	-	Toolbox Ref. 2, table A-3
+tool	0932	Speech32Speak	0	2,2,2,4	observed; see iigs_speech_tools.c
+tool	0133	Speech33BootInit	0	-	Toolbox Ref. 2, table A-3
+tool	0233	Speech33StartUp	0	-	observed; see iigs_speech_tools.c
+tool	0333	Speech33ShutDown	0	-	Toolbox Ref. 2, table A-3
+tool	0433	Speech33Version	2	-	Toolbox Ref. 2, table A-3
+tool	0533	Speech33Reset	0	-	Toolbox Ref. 2, table A-3
+tool	0633	Speech33Status	2	-	Toolbox Ref. 2, table A-3
+tool	0933	Speech33Speak	0	2,2,2,4	observed; see iigs_speech_tools.c
 os	0001	CREATE	0	4,2,2,4,2,2,2	GS/OS Ref., app. A, p. 369
 os	0002	DESTROY	0	4	GS/OS Ref., app. A, p. 374
 os	0004	CHANGE_PATH	0	4,4	GS/OS Ref., app. A, p. 365

@@ -493,6 +493,94 @@ static void low_level(struct fixture *f)
 	f->sound.doc = &f->doc;
 }
 
+/* The speech tool sets, as the program calls them that they are known from */
+static void speech(struct fixture *f)
+{
+	static const uint32_t words[2][3] = {{0x0150, 8, 2}, {0x0050, 4, 7}};
+	static const char text[] = "\x0b" "3mAHn 1dEY.";
+	unsigned lengths[2];
+	CHECK(iigs_guest_write(f->m.memory, DATA, text, sizeof(text) - 1));
+	/* LoadTools finds both. */
+	f->c.dispatch.tools = iigs_tools_create((struct iigs_tools_host){0}, NULL);
+	CHECK(f->c.dispatch.tools);
+	const uint8_t tools[] = {2, 0, 0x32, 0, 0, 1, 0x33, 0, 0, 1};
+	CHECK(iigs_guest_write(f->m.memory, DATA + 64, tools, sizeof(tools)));
+	OK(0E01, NORMAL, DATA + 64);
+	iigs_tools_destroy(f->c.dispatch.tools);
+	f->c.dispatch.tools = NULL;
+	for (unsigned voice = 0; voice < 2; ++voice) {
+		uint16_t base = (uint16_t)(0x3200 + 0x100 * voice);
+#define VOICE(function, how, ...) (voice ? RUN(function##33, how, ##__VA_ARGS__) : RUN(function##32, how, ##__VA_ARGS__))
+#define SPEAK(how, address) VOICE(09, how, words[voice][0], words[voice][1], words[voice][2], address)
+		ok_impl(VOICE(01, NORMAL), 4);
+		ok_impl(VOICE(01, EDGE), 4);
+		CHECK((uint16_t)ok_impl(VOICE(04, NORMAL), 2) == 0x0100 && (uint16_t)ok_impl(VOICE(04, EDGE), 2) == 0x0100);
+		CHECK(!ok_impl(VOICE(06, NORMAL), 2));
+		error_impl(SPEAK(EDGE, DATA), base | 3);
+		ok_impl(VOICE(02, NORMAL), 4);
+		error_impl(VOICE(02, EDGE), base | 1);
+		CHECK(ok_impl(VOICE(06, EDGE), 2) == 0xffff);
+		/* A string that goes on beyond the end of the memory, one without characters, and one without codes */
+		*ram(f, 0xffffff) = 1;
+		error_impl(SPEAK(EDGE, 0xffffff), base | 2);
+		*ram(f, 0xffffff) = 0;
+		ok_impl(SPEAK(EDGE, 0xffffff), 4);
+		put(&f->c, DATA + 32, 4, 0x3f3f3f03);
+		ok_impl(SPEAK(EDGE, DATA + 32), 4);
+		/* The program waits until the text is spoken. */
+		stopped_impl(SPEAK(NORMAL, DATA), IIGS_DISPATCH_SPEECH);
+		CHECK(iigs_sound_sounds(&f->sound));
+		struct iigs_cpu waiting = f->c.cpu;
+		iigs_sound_render(&f->sound, f->samples, 2000);
+		CHECK(!silent(f, 0, 2000));
+		CHECK(iigs_cpu_run(&f->c.cpu, 1000) == IIGS_STOP_TRAP && f->c.dispatch.result.stop == IIGS_DISPATCH_SPEECH);
+		/* A call from a routine that interrupts it, with another stack */
+		f->c.alternate = true;
+		error_impl(SPEAK(EDGE, DATA), base | 4);
+		f->c.alternate = false;
+		f->c.cpu = waiting;
+		lengths[voice] = 2000;
+		while (iigs_sound_sounds(&f->sound) && lengths[voice] < 4 * SECOND) {
+			iigs_sound_render(&f->sound, f->samples, 100);
+			lengths[voice] += 100;
+		}
+		CHECK(!iigs_sound_sounds(&f->sound) && lengths[voice] > SECOND / 4);
+		CHECK(iigs_cpu_run(&f->c.cpu, 1000) == IIGS_STOP_STP && !f->c.cpu.a && f->c.cpu.s == TOOL_STACK && !(f->c.cpu.p & IIGS_P_C));
+		/* ShutDown ends the text, and the call that waits returns. */
+		stopped_impl(SPEAK(NORMAL, DATA), IIGS_DISPATCH_SPEECH);
+		waiting = f->c.cpu;
+		f->c.alternate = true;
+		ok_impl(VOICE(03, NORMAL), 4);
+		f->c.alternate = false;
+		f->c.cpu = waiting;
+		CHECK(!iigs_sound_sounds(&f->sound) && iigs_cpu_run(&f->c.cpu, 1000) == IIGS_STOP_STP && !f->c.cpu.a);
+		ok_impl(VOICE(03, EDGE), 4);
+		ok_impl(VOICE(05, NORMAL), 4);
+		ok_impl(VOICE(05, EDGE), 4);
+	}
+	CHECK(lengths[0] != lengths[1]); /* the speed */
+	/* Another function stops the program with a report. */
+	CHECK(!iigs_call_lookup(IIGS_CALL_TOOL, 0x0a32) && !iigs_call_lookup(IIGS_CALL_TOOL, 0x0733));
+	check_coverage(&f->c, 0x32);
+	check_coverage(&f->c, 0x33);
+	/* Any words and characters */
+	uint32_t seed = 0x591e7cd2;
+	OK(0232, NORMAL);
+	for (unsigned i = 0; i < 2000; ++i) {
+		*ram(f, DATA) = (uint8_t)random_value(&seed);
+		for (unsigned j = 1; j < 256; ++j)
+			*ram(f, DATA + j) = (uint8_t)random_value(&seed);
+		uint32_t value = random_value(&seed);
+		struct outcome out = RUN(0932, NORMAL, value & 0xffff, value >> 16, random_value(&seed) & 0xffff, DATA);
+		CHECK(!out.error && (out.stop == IIGS_DISPATCH_NONE || out.stop == IIGS_DISPATCH_SPEECH));
+		iigs_sound_render(&f->sound, f->samples, 500);
+		OK(0332, NORMAL);
+		OK(0232, NORMAL);
+		f->sound.speech.waits = false; /* the program that has waited is gone */
+	}
+	OK(0332, NORMAL);
+}
+
 static void random_sounds(struct fixture *f)
 {
 	uint32_t seed = 0x71a9b2c3;
@@ -531,7 +619,7 @@ int main(int argc, char **argv)
 		const char *name;
 		void (*run)(struct fixture *f);
 	} tests[] = {
-		{"calls", calls}, {"waves", waves}, {"notes", notes}, {"sequence", sequence}, {"low_level", low_level}, {"random", random_sounds},
+		{"calls", calls}, {"waves", waves}, {"notes", notes}, {"sequence", sequence}, {"low_level", low_level}, {"speech", speech}, {"random", random_sounds},
 	};
 	for (unsigned i = 0; argc == 2 && i < sizeof(tests) / sizeof(*tests); ++i) {
 		if (!strcmp(argv[1], tests[i].name)) {

@@ -121,7 +121,13 @@ void iigs_sound_render(struct iigs_sound *sound, int16_t *samples, size_t count)
 			if (doc->interrupts)
 				refill(sound);
 		}
+		iigs_speech_mix(sound, samples + i);
 	}
+}
+
+bool iigs_sound_sounds(const struct iigs_sound *sound)
+{
+	return sound->speech.playing || (sound->doc && iigs_doc_sounds(sound->doc));
 }
 
 static uint16_t start_tools(struct iigs_sound *sound, uint16_t page)
@@ -456,5 +462,6 @@ bool iigs_sound_register(struct iigs_sound *sound, struct iigs_dispatch *dispatc
 	};
 	/* The versions of System 6.0.1 (IIgs Technical Note 100) */
 	return iigs_dispatch_register(dispatch, 0x08, (struct iigs_toolset){.version = 0x0303, .handlers = &sound_handlers, .context = sound}) &&
-		iigs_dispatch_register(dispatch, 0x19, (struct iigs_toolset){.version = 0x0104, .handlers = &iigs_note_handlers, .context = sound});
+		iigs_dispatch_register(dispatch, 0x19, (struct iigs_toolset){.version = 0x0104, .handlers = &iigs_note_handlers, .context = sound}) &&
+		iigs_speech_register(sound, dispatch);
 }
