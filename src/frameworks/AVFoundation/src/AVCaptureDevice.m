@@ -41,6 +41,7 @@ static dispatch_queue_t videoAuthorizationQueue(void)
 	return queue;
 }
 
+static char chosenFormatKey, minFrameDurationKey, maxFrameDurationKey;
 static char configurationLockKey, discoveryTypesKey, discoveryMediaKey, discoveryPositionKey;
 
 static BOOL microphoneType(AVCaptureDeviceType type)
@@ -379,9 +380,79 @@ static BOOL matchesPosition(AVCaptureDevice *device, AVCaptureDevicePosition pos
 - (void)setActiveFormat:(AVCaptureDeviceFormat *)format
 {
 	// A microphone has only its current native format.
-	if (!DarlingAudioIsDevice(self) && [[self formats] containsObject: format])
+	if (DarlingAudioIsDevice(self) || ![[self formats] containsObject: format])
+		return;
+	[self darling_activateFormat: format];
+	objc_setAssociatedObject(self, &chosenFormatKey, @YES, OBJC_ASSOCIATION_RETAIN);
+}
+
+- (BOOL)darling_hasChosenFormat
+{
+	return objc_getAssociatedObject(self, &chosenFormatKey) != nil;
+}
+
+- (void)darling_forgetChosenFormat
+{
+	objc_setAssociatedObject(self, &chosenFormatKey, nil, OBJC_ASSOCIATION_RETAIN);
+}
+
+- (void)darling_activateFormat:(AVCaptureDeviceFormat *)format
+{
+	if (format != [self activeFormat])
+	{
 		objc_setAssociatedObject(self, &kDarlingCaptureActiveFormatKey, format,
 			OBJC_ASSOCIATION_RETAIN);
+		objc_setAssociatedObject(self, &minFrameDurationKey, nil, OBJC_ASSOCIATION_RETAIN);
+		objc_setAssociatedObject(self, &maxFrameDurationKey, nil, OBJC_ASSOCIATION_RETAIN);
+	}
+}
+
+static void setFrameDuration(AVCaptureDevice *device, const void *key, CMTime duration)
+{
+	NSValue *value = nil;
+	if (CMTIME_IS_VALID(duration))
+	{
+		BOOL supported = NO;
+		for (AVFrameRateRange *range in [[device activeFormat] videoSupportedFrameRateRanges])
+			if (CMTimeCompare(duration, [range minFrameDuration]) >= 0 && CMTimeCompare(duration, [range maxFrameDuration]) <= 0)
+				supported = YES;
+		if (!supported)
+			[NSException raise: NSInvalidArgumentException format: @"The active format doesn't support a frame duration of %lld/%d s",
+				(long long) duration.value, (int) duration.timescale];
+		value = [NSValue valueWithBytes: &duration objCType: @encode(CMTime)];
+	}
+	objc_setAssociatedObject(device, key, value, OBJC_ASSOCIATION_RETAIN);
+}
+
+- (CMTime)activeVideoMinFrameDuration
+{
+	NSValue *value = objc_getAssociatedObject(self, &minFrameDurationKey);
+	AVFrameRateRange *range = [[[self activeFormat] videoSupportedFrameRateRanges] firstObject];
+	CMTime duration = range ? [range minFrameDuration] : kCMTimeInvalid;
+	if (value)
+		[value getValue: &duration];
+	return duration;
+}
+
+- (void)setActiveVideoMinFrameDuration:(CMTime)duration
+{
+	setFrameDuration(self, &minFrameDurationKey, duration);
+}
+
+- (CMTime)activeVideoMaxFrameDuration
+{
+	NSValue *value = objc_getAssociatedObject(self, &maxFrameDurationKey);
+	AVFrameRateRange *range = [[[self activeFormat] videoSupportedFrameRateRanges] firstObject];
+	CMTime duration = range ? [range maxFrameDuration] : kCMTimeInvalid;
+	if (value)
+		[value getValue: &duration];
+	return duration;
+}
+
+// Kept only: a camera of the host can't be told to deliver at least so many pictures.
+- (void)setActiveVideoMaxFrameDuration:(CMTime)duration
+{
+	setFrameDuration(self, &maxFrameDurationKey, duration);
 }
 
 - (BOOL)hasMediaType:(AVMediaType)mediaType

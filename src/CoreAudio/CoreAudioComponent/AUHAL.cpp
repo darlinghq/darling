@@ -831,7 +831,12 @@ OSStatus AUHAL::doRecord(const AudioTimeStamp* inNow, const AudioBufferList* inI
 	const UInt32 deviceFrameBytes = convert ? desc.mChannelsPerFrame * sizeof(Float32) : frameBytes;
 	const UInt32 totalFrames = inInputData->mBuffers[0].mDataByteSize / deviceFrameBytes;
 
-	if (convert)
+	if (recordingMuted())
+	{
+		m_recordConverted.assign(size_t(totalFrames) * frameBytes, 0);
+		source = m_recordConverted.data();
+	}
+	else if (convert)
 	{
 		const size_t samples = size_t(totalFrames) * desc.mChannelsPerFrame;
 		m_recordConverted.resize(size_t(totalFrames) * frameBytes);

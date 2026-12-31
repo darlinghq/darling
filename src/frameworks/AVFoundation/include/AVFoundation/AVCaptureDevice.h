@@ -18,6 +18,7 @@
 */
 
 #include <Foundation/Foundation.h>
+#import <CoreMedia/CMTime.h>
 #import <AVFoundation/AVMediaFormat.h>
 #import <AVFoundation/AVCaptureDeviceFormat.h>
 
@@ -123,6 +124,10 @@ typedef NS_ENUM(NSInteger, AVCaptureDevicePosition) {
 @property(nonatomic, readonly, getter=isInUseByAnotherApplication) BOOL inUseByAnotherApplication;
 @property(nonatomic, readonly) NSArray<AVCaptureDeviceFormat *> *formats;
 @property(nonatomic, retain) AVCaptureDeviceFormat *activeFormat;
+// The shortest and the longest time between two pictures. kCMTimeInvalid sets the default of the active format; so does
+// a change of that format. A duration outside of the format's frame rate ranges raises NSInvalidArgumentException.
+@property(nonatomic) CMTime activeVideoMinFrameDuration;
+@property(nonatomic) CMTime activeVideoMaxFrameDuration API_AVAILABLE(macos(10.9));
 
 @property(nonatomic, readonly) AVCaptureDevicePosition position API_AVAILABLE(macos(10.15));
 @property(nonatomic, readonly, getter=isConnected) BOOL connected;

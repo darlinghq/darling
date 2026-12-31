@@ -94,6 +94,9 @@ private:
 	bool m_outputDeviceChosen = false, m_inputDeviceChosen = false;
 
 protected:
+	// Whether the client gets silence in place of what the input device records. Asked on the recording thread.
+	virtual bool recordingMuted() const { return false; }
+
 	AURenderCallbackStruct m_outputAvailableCb = { 0 };
 	bool m_enableOutput = true, m_enableInput = false;
 	std::atomic<bool> m_running{false};

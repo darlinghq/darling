@@ -137,6 +137,8 @@ darling_listed_test(auditon_getsinfo tests/src/auditon_getsinfo.c ARCHS x86_64 i
 darling_listed_test(augraph_legacy tests/src/augraph_legacy.c ARCHS x86_64 i386 LIBRARIES AudioToolbox)
 darling_listed_test(auhal_output_sample_formats tests/src/auhal_output_sample_formats.c ARCHS x86_64 i386 LIBRARIES AudioToolbox)
 darling_listed_test(auhal_render_quality tests/src/auhal_render_quality.c ARCHS x86_64 i386 LIBRARIES AudioToolbox AudioUnit)
+darling_listed_test(voice_processing_unit tests/src/voice_processing_unit.c ARCHS x86_64 i386 LIBRARIES AudioToolbox AudioUnit CoreAudio)
+darling_listed_test(avfoundation_camera_formats tests/src/avfoundation_camera_formats.m ARCHS x86_64 i386 LIBRARIES AVFAudio AVFoundation CoreMedia CoreVideo Foundation)
 darling_listed_test(auparameter_tree tests/src/auparameter_tree.m ARCHS x86_64 LIBRARIES AudioToolbox)
 darling_listed_test(authkit_constants tests/src/authkit_constants.m ARCHS x86_64 i386 LIBRARIES AuthKit)
 darling_listed_test(authservices_passkey_extensions tests/src/authservices_passkey_extensions.m ARCHS x86_64 i386 LIBRARIES AuthenticationServices)

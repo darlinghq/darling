@@ -106,6 +106,7 @@ NSArray<NSNumber *> *DarlingCameraOutputPixelFormats(void)
 }
 
 static char kCameraConnectionOutputKey, kCameraConnectionInputsKey;
+static char kCameraFormatDescriptionKey, kCameraFormatRangesKey;
 static char kCameraFormatWidthKey, kCameraFormatHeightKey, kCameraFormatRateKey;
 
 static id associated(id object, const void *key)
@@ -168,8 +169,20 @@ static AVCaptureDeviceFormat *DarlingCameraClosestFormat(NSArray *formats, uint3
 	associate(format, &kCameraFormatWidthKey, [NSNumber numberWithUnsignedInt: width]);
 	associate(format, &kCameraFormatHeightKey, [NSNumber numberWithUnsignedInt: height]);
 	associate(format, &kCameraFormatRateKey, [NSNumber numberWithUnsignedInt: framerate]);
+	/* The layout most cameras of macOS list; an output converts to any of DarlingCameraOutputPixelFormats(). */
+	CMVideoFormatDescriptionRef description = NULL;
+	if (CMVideoFormatDescriptionCreate(NULL, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, width, height, NULL, &description) == noErr)
+	{
+		associate(format, &kCameraFormatDescriptionKey, (id) description);
+		CFRelease(description);
+	}
+	/* Lower rates than the camera's come from leaving out frames. */
+	associate(format, &kCameraFormatRangesKey, @[ [AVFrameRateRange darling_rangeWithMinFrameRate: 1 maxFrameRate: framerate] ]);
 	return [format autorelease];
 }
+
+- (CMFormatDescriptionRef)darling_videoFormatDescription { return (CMFormatDescriptionRef) associated(self, &kCameraFormatDescriptionKey); }
+- (NSArray<AVFrameRateRange *> *)darling_frameRateRanges { return associated(self, &kCameraFormatRangesKey); }
 
 - (uint32_t)darling_width { return unsignedProperty(self, &kCameraFormatWidthKey); }
 - (uint32_t)darling_height { return unsignedProperty(self, &kCameraFormatHeightKey); }
@@ -338,6 +351,8 @@ static AVCaptureDevice *DarlingCameraMakeDevice(NSString *uniqueID, NSString *na
 
 @implementation DarlingCameraCaptureEngine
 
+@synthesize device = m_device;
+
 - (instancetype)initWithOutput:(AVCaptureVideoDataOutput *)output
 	connection:(AVCaptureConnection *)connection
 	delegate:(id)delegate queue:(dispatch_queue_t)queue
@@ -364,7 +379,7 @@ static AVCaptureDevice *DarlingCameraMakeDevice(NSString *uniqueID, NSString *na
 	atomic_store(&m_running, false);
 	atomic_store(&m_threadValid, false);
 	atomic_store(&m_inFlight, 0);
-	m_lastPtsNs = -1;
+	m_lastPtsNs = m_nextPtsNs = -1;
 	return self;
 }
 
@@ -376,6 +391,7 @@ static AVCaptureDevice *DarlingCameraMakeDevice(NSString *uniqueID, NSString *na
 	if (m_queue)
 		dispatch_release(m_queue);
 	[m_format release];
+	[m_device release];
 	[m_videoSettings release];
 	[super dealloc];
 }
@@ -672,6 +688,28 @@ static CMSampleBufferRef DarlingCameraCreateSampleBuffer(
 	atomic_fetch_sub(&m_inFlight, 1);
 }
 
+/* Whether the frame comes too early for the device's activeVideoMinFrameDuration. Frames are kept on a grid of that
+ * duration, so that a rate that doesn't divide the camera's is met on average. */
+- (BOOL)darling_leavesOutFrameAt:(int64_t)ptsNs duration:(int64_t *)durationNs
+{
+	const CMTime minimum = m_device ? [m_device activeVideoMinFrameDuration] : kCMTimeInvalid;
+	const int64_t minimumNs = CMTIME_IS_NUMERIC(minimum) ? (int64_t) (CMTimeGetSeconds(minimum) * 1e9) : 0;
+	const int64_t slack = *durationNs / 2;
+
+	if (ptsNs < 0 || minimumNs <= *durationNs + *durationNs / 100)
+	{
+		m_nextPtsNs = -1;
+		return NO;
+	}
+	if (m_nextPtsNs < 0 || ptsNs > m_nextPtsNs + minimumNs || ptsNs < m_nextPtsNs - 2 * minimumNs)
+		m_nextPtsNs = ptsNs;
+	if (ptsNs < m_nextPtsNs - slack)
+		return YES;
+	m_nextPtsNs += minimumNs;
+	*durationNs = minimumNs;
+	return NO;
+}
+
 - (void)deliverFrames
 {
 	while (atomic_load(&m_running))
@@ -724,10 +762,19 @@ static CMSampleBufferRef DarlingCameraCreateSampleBuffer(
 			droppedFrame = (buffer.flags & DARLING_PW_BUFFER_FLAG_CORRUPTED) != 0;
 			if (buffer.flags & DARLING_PW_BUFFER_FLAG_DISCONT)
 				m_lastPtsNs = -1;
+			/* A source can leave its timestamps unset, which shows as a time that stands still. */
+			if (m_lastPtsNs >= 0 && ptsNs <= m_lastPtsNs)
+				ptsNs = -1;
 			if (ptsNs < 0)
 				ptsNs = m_lastPtsNs >= 0 ? m_lastPtsNs + durationNs : -1;
 			if (ptsNs >= 0)
 				m_lastPtsNs = ptsNs;
+			if ([self darling_leavesOutFrameAt: ptsNs duration: &durationNs])
+			{
+				darling_pw_stream_lent_queue(m_stream, NULL, 0);
+				darling_pw_stream_unlock(m_stream);
+				continue;
+			}
 
 			if (DarlingCameraCopyPlanes(m_stream, &buffer, planes, strides) == 0)
 				copyBlock = planes[0];
