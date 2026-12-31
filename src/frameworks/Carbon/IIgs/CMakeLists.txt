@@ -108,6 +108,33 @@ if (Python3_Interpreter_FOUND)
 		add_test(NAME iigs_dispatch_${check} COMMAND test_iigs_dispatch ${check} WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 	endforeach()
 
+	# The arithmetic tool sets. The expected values come from the 80-bit numbers of x86 processors.
+	set(packages ${CMAKE_CURRENT_LIST_DIR}/../../../startup/mldr/emu/m68k)
+	set(moira ${CMAKE_CURRENT_LIST_DIR}/../../../external/moira/Moira)
+	if (NOT CMAKE_SYSTEM_PROCESSOR MATCHES "x86|i.86|AMD64")
+		iigs_skipped_test(iigs_math "the build machine has no x86 processor")
+		iigs_skipped_test(iigs_sane "the build machine has no x86 processor")
+	else()
+		add_executable(test_iigs_math ${IIGS_TESTS}/check_math.c iigs_math.c)
+		target_link_libraries(test_iigs_math PRIVATE iigs_system m)
+		add_test(NAME iigs_math COMMAND test_iigs_math)
+		if (EXISTS ${moira}/Moira.h)
+			enable_language(CXX)
+			add_library(iigs_sane_packages STATIC ${packages}/emu_m68k_sane.cpp ${packages}/emu_m68k_sane_dec.cpp
+				${packages}/emu_m68k_sane_elems.cpp ${moira}/FPU/FpuEnv.cpp ${moira}/FPU/FpuEnvMath.cpp
+				${moira}/FPU/FpuFormats.cpp ${moira}/FPU/MFloat80.cpp)
+			target_include_directories(iigs_sane_packages PUBLIC ${packages} ${moira} ${moira}/..
+				${CMAKE_CURRENT_LIST_DIR}/../../CoreServices/src/CarbonCore)
+			target_compile_features(iigs_sane_packages PUBLIC cxx_std_20)
+			target_compile_options(iigs_sane_packages PRIVATE -w)
+			add_executable(test_iigs_sane ${IIGS_TESTS}/check_sane.c iigs_sane.c iigs_sane_packages.cpp)
+			target_link_libraries(test_iigs_sane PRIVATE iigs_system iigs_sane_packages m)
+			add_test(NAME iigs_sane COMMAND test_iigs_sane)
+		else()
+			iigs_skipped_test(iigs_sane "src/external/moira is not checked out")
+		endif()
+	endif()
+
 	add_executable(test_iigs_os ${IIGS_TESTS}/check_os.c)
 	target_link_libraries(test_iigs_os PRIVATE iigs_system -Wl,--wrap=os_host_attribute -Wl,--wrap=os_host_set_attribute)
 	foreach(check types written sidecar forks dates system bounds confinement names random)

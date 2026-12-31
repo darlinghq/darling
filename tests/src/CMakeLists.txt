@@ -660,6 +660,19 @@ if ("x86_64" IN_LIST DARLING_ARCHS)
 	set_tests_properties(iigs_files_x86_64 PROPERTIES TIMEOUT 240)
 endif()
 
+# The tool sets of the Apple IIgs on Darling's own frameworks. The same tests run on the host, see src/frameworks/Carbon/IIgs.
+include("${CMAKE_SOURCE_DIR}/src/frameworks/Carbon/IIgs/guest.cmake")
+if (TARGET iigs_guest)
+	foreach (test IN ITEMS math sane)
+		set(target iigs_${test}_i386)
+		add_darling_executable(${target} ARCHS i386 SOURCES "${CMAKE_SOURCE_DIR}/tests/iigs/check_${test}.c" $<TARGET_OBJECTS:iigs_guest>)
+		target_include_directories(${target} PRIVATE "${CMAKE_SOURCE_DIR}/src/frameworks/Carbon/IIgs")
+		target_link_libraries(${target} cxx CoreServices)
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 240)
+	endforeach()
+endif()
+
 # libsystem_kernel: <file>/..namedfork/rsrc, also of files on a mounted MFS image
 set(namedfork_images "${CMAKE_CURRENT_BINARY_DIR}/classic-images")
 add_custom_command(OUTPUT "${namedfork_images}/mfs.dsk"
