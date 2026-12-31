@@ -478,6 +478,7 @@ static CIPixel over(CIPixel top, CIPixel bottom)
     CIImageNode *_input;
     double _radius;
     long _reach;        // how far the blur goes beyond a pixel
+    BOOL _box;          // all pixels within the reach weigh the same
 }
 @end
 
@@ -521,7 +522,7 @@ static void convolve(const CIPixel *in, CIPixel *out, long length, long step, co
         // The part of the normal distribution over each pixel; what lies beyond the reach goes to all of them.
         double scale = 1 / (_radius * M_SQRT2), total = erf((_reach + 0.5) * scale);
         for (long k = 0; k < count; k++) {
-            weights[k] = (erf((k - _reach + 0.5) * scale) - erf((k - _reach - 0.5) * scale)) / 2 / total;
+            weights[k] = _box ? 1.0f / count : (erf((k - _reach + 0.5) * scale) - erf((k - _reach - 0.5) * scale)) / 2 / total;
         }
         // Along the rows, which stay clear where the input has none, then along the columns.
         for (long y = 0; y < sourceHeight; y++) {
@@ -865,6 +866,27 @@ static CGRect circleExtent(CGPoint center, double radius)
     }
     *color = ((CIColorNode *) self)->_pixel;
     return YES;
+}
+
++ (CIImageNode *) nodeWithPixel: (CIPixel) pixel {
+    CIColorNode *node = [[[CIColorNode alloc] init] autorelease];
+    node->_pixel = pixel;
+    return node;
+}
+
+- (CIImageNode *) nodeByBoxBlurringWithReach: (long) reach {
+    if (reach < 1) {
+        return self;
+    }
+    CIBlurNode *node = [[[CIBlurNode alloc] init] autorelease];
+    node->_input = [self retain];
+    node->_radius = reach;
+    node->_reach = reach;
+    node->_box = YES;
+    if (!CGRectIsInfinite(_extent)) {
+        node->_extent = CGRectInset(_extent, -reach, -reach);
+    }
+    return node;
 }
 
 - (CIImageNode *) nodeByClampingToRect: (CGRect) rect {

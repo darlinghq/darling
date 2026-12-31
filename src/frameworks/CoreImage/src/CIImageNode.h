@@ -73,6 +73,10 @@ typedef struct {
 - (BOOL) isColor: (CIPixel *) color;
 /* The pixels of the rect, which is finite, with those of its edges going on outwards over all of the plane. */
 - (CIImageNode *) nodeByClampingToRect: (CGRect) rect;
+/* One colour everywhere, given in the working space. */
++ (CIImageNode *) nodeWithPixel: (CIPixel) pixel;
+/* The average of the square of pixels that go `reach` to each side; this node itself for a reach below 1. */
+- (CIImageNode *) nodeByBoxBlurringWithReach: (long) reach;
 /* This node itself if the radius is too small to blur. */
 - (CIImageNode *) nodeByBlurringWithRadius: (double) radius;
 @end

@@ -29,10 +29,24 @@
 @property (nonatomic, readonly) CIImage *outputImage;
 @end
 
+@protocol CIAreaAverage <CIFilter>
+@end
+
+@protocol CIAreaMaximum <CIFilter>
+@end
+
+@protocol CIAreaMinimum <CIFilter>
+@end
+
 @protocol CIBlendWithMask <CIFilter>
 @property (nonatomic, retain) CIImage *inputImage;
 @property (nonatomic, retain) CIImage *backgroundImage;
 @property (nonatomic, retain) CIImage *maskImage;
+@end
+
+@protocol CIBoxBlur <CIFilter>
+@property (nonatomic, retain) CIImage *inputImage;
+@property (nonatomic) float radius;
 @end
 
 @protocol CICheckerboardGenerator <CIFilter>
@@ -189,9 +203,13 @@
 @interface CIFilter (CIFilterBuiltins)
 + (CIFilter<CIQRCodeGenerator> *) QRCodeGenerator;
 + (CIFilter<CICompositeOperation> *) additionCompositingFilter;
++ (CIFilter<CIAreaAverage> *) areaAverageFilter;
++ (CIFilter<CIAreaMaximum> *) areaMaximumFilter;
++ (CIFilter<CIAreaMinimum> *) areaMinimumFilter;
 + (CIFilter<CIBlendWithMask> *) blendWithAlphaMaskFilter;
 + (CIFilter<CIBlendWithMask> *) blendWithMaskFilter;
 + (CIFilter<CIBlendWithMask> *) blendWithRedMaskFilter;
++ (CIFilter<CIBoxBlur> *) boxBlurFilter;
 + (CIFilter<CICheckerboardGenerator> *) checkerboardGeneratorFilter;
 + (CIFilter<CICompositeOperation> *) colorBlendModeFilter;
 + (CIFilter<CICompositeOperation> *) colorBurnBlendModeFilter;
