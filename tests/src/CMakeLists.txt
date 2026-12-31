@@ -1147,6 +1147,7 @@ foreach (entry IN ITEMS
 		"appkit_color_archive_format|cocotron/tests/appkit-color-archive-format.m|Foundation,AppKit|DISPLAY"
 		"appkit_draw_trailing_spacing|cocotron/tests/appkit-draw-trailing-spacing.m|AppKit|DISPLAY"
 		"appkit_fix_font_sequences|cocotron/tests/appkit-fix-font-sequences.m|Cocoa|DISPLAY,TEST_FONTS"
+		"coretext_emoji_font_identity|cocotron/tests/coretext-emoji-font-identity.m|AppKit,CoreText|TEST_FONTS"
 		"coretext_emoji_sequences|cocotron/tests/coretext-emoji-sequences.m|Foundation,CoreGraphics,CoreText|TEST_FONTS"
 		"appkit_popup_cell_perform_click|cocotron/tests/appkit-popup-cell-perform-click.m|AppKit|DISPLAY"
 		"appkit_post_event_to_process|cocotron/tests/appkit-post-event-to-process.m|Foundation,AppKit,ApplicationServices|DISPLAY"

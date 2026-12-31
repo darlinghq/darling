@@ -320,7 +320,7 @@ darling_listed_test(cocotron_appkit_layer_backed_sibling_backdrop src/external/c
 darling_listed_test(cocotron_appkit_layer_backed_sibling_overlap src/external/cocotron/tests/appkit-layer-backed-sibling-overlap.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_layer_backed_subtree_origin src/external/cocotron/tests/appkit-layer-backed-subtree-origin.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit QuartzCore)
 darling_listed_test(cocotron_appkit_layer_backed_subviews src/external/cocotron/tests/appkit-layer-backed-subviews.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit QuartzCore)
-darling_listed_test(cocotron_appkit_layer_backed_transparency src/external/cocotron/tests/appkit-layer-backed-transparency.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
+darling_listed_test(cocotron_appkit_layer_backed_transparency src/external/cocotron/tests/appkit-layer-backed-transparency.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit QuartzCore)
 darling_listed_test(cocotron_appkit_layer_backing_scale src/external/cocotron/tests/appkit-layer-backing-scale.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_layer_contents_ownership src/external/cocotron/tests/appkit-layer-contents-ownership.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit QuartzCore)
 darling_listed_test(cocotron_appkit_layer_draw_cost src/external/cocotron/tests/appkit-layer-draw-cost.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
