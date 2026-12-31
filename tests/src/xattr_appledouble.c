@@ -31,6 +31,7 @@
 #include <sys/attr.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/time.h>
 #include <sys/wait.h>
 #include <sys/xattr.h>
 #include <unistd.h>
@@ -475,6 +476,73 @@ static void test_resource_fork_concurrent_writes(void)
 	if (child > 0)
 		CHECK(writer_finished(child));
 	close(fd);
+	CHECK(unlink(path) == 0);
+}
+
+// A descriptor stays usable when the name it was opened by is removed and
+// the file keeps another one.
+static void test_resource_fork_other_link(void)
+{
+	const char* first = P("first-link");
+	const char* second = P("second-link");
+	char buf[4];
+
+	make_file("first-link", "");
+	int fd = open(first, O_RDWR);
+	CHECK(fd >= 0);
+	CHECK(link(first, second) == 0);
+	CHECK(unlink(first) == 0);
+	CHECK(fgetxattr(fd, RF, NULL, 0, 0, 0) == -1 && errno == ENOATTR);
+	CHECK(fsetxattr(fd, RF, "abc", 3, 0, 0) == 0);
+	CHECK(fsetxattr(fd, RF, "Z", 1, 1, 0) == 0);
+	CHECK(fgetxattr(fd, RF, buf, sizeof(buf), 0, 0) == 3 && !memcmp(buf, "aZc", 3));
+	CHECK(fremovexattr(fd, RF, 0) == 0);
+	close(fd);
+	CHECK(unlink(second) == 0);
+}
+
+static void count_signal(int sig)
+{
+}
+
+// Writing the fork does not fail with EINTR, also while another process writes it
+// and a timer interrupts this one.
+static void test_resource_fork_writes_with_signals(void)
+{
+	const char* path = P("signalled");
+
+	make_file("signalled", "");
+	CHECK(setxattr(path, RF, "0000", 4, 0, 0) == 0);
+	pid_t child = fork();
+	if (child == 0)
+	{
+		// ends by itself if the parent is gone
+		for (pid_t parent = getppid(); getppid() == parent; )
+			setxattr(path, RF, "c", 1, 1, 0);
+		_exit(0);
+	}
+	CHECK(child > 0);
+
+	struct sigaction action = { 0 }, old;
+	action.sa_handler = count_signal;
+	action.sa_flags = SA_RESTART;
+	CHECK(sigaction(SIGALRM, &action, &old) == 0);
+	struct itimerval timer = { { 0, 500 }, { 0, 500 } };
+	CHECK(setitimer(ITIMER_REAL, &timer, NULL) == 0);
+	int failed = 0;
+	for (int i = 0; i < 2000; i++)
+		failed += setxattr(path, RF, "p", 1, 2, 0) != 0;
+	memset(&timer, 0, sizeof(timer));
+	CHECK(setitimer(ITIMER_REAL, &timer, NULL) == 0);
+	CHECK(sigaction(SIGALRM, &old, NULL) == 0);
+	CHECK(failed == 0);
+
+	if (child > 0)
+	{
+		kill(child, SIGKILL);
+		while (waitpid(child, NULL, 0) < 0 && errno == EINTR)
+			;
+	}
 	CHECK(unlink(path) == 0);
 }
 
@@ -951,6 +1019,8 @@ int main(void)
 	test_resource_fork_written_in_pieces();
 	test_resource_fork_deleted_suffix();
 	test_resource_fork_concurrent_writes();
+	test_resource_fork_other_link();
+	test_resource_fork_writes_with_signals();
 	test_resource_fork_empty_write();
 	test_large_named_attribute();
 	test_native_attributes_stay_native();
