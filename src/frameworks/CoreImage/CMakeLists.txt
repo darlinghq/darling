@@ -21,6 +21,7 @@ set(CoreImage_sources
         third_party/qrcodegen/qrcodegen.c
         src/CIColorMatrix.m
         src/CIColorInvert.m
+        src/CIFilterSupport.m
         src/CIPortraitEffect.m
         src/CIPortraitEffectLight.m
         src/CIPortraitEffectCommercial.m

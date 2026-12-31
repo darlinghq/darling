@@ -75,6 +75,12 @@ BOOL CIImageNodeRender(CIImageNode *node, CGRect area, void *data, size_t rowByt
 /* The area as a new image in device RGB, or NULL if it is too large to allocate. */
 CGImageRef CIImageNodeCreateCGImage(CIImageNode *node, CGRect area);
 
+/* The sRGB transfer curve and its inverse. */
+double CIToLinear(double v);
+double CIFromLinear(double v);
+/* The colour in the working space; clear for nil. */
+CIPixel CIPixelFromColor(CIColor *color);
+
 @interface CIImage (CIImageNodePrivate)
 - (instancetype) _initWithNode: (CIImageNode *) node;
 /* The node of this image; a new one for an image made from a CGImage; nil for the empty image. */
