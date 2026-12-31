@@ -426,6 +426,40 @@ static uint16_t shape(struct iigs_invocation *call)
 	return good ? 0 : iigs_bad_pointer(call);
 }
 
+uint16_t iigs_filled_frame(struct iigs_invocation *call, struct iigs_qd *qd)
+{
+	enum { PEN_BYTES = PORT_PEN_VISIBLE - PORT_PEN_SIZE };
+	Rect rect;
+	if (!iigs_get_rect(qd->memory, call->arguments[0], &rect) || !iigs_guest_range(qd->memory, qd->port, PORT_SIZE, true))
+		return iigs_bad_pointer(call);
+	bool mode640 = (port_get(qd, PORT_SCB, 2) & IIGS_SCB_640) != 0;
+	uint8_t *pen = qd->memory->ram + qd->port + PORT_PEN_SIZE, before[PEN_BYTES];
+	uint16_t error = 0;
+	memcpy(before, pen, PEN_BYTES);
+	memset(pen, 0, PEN_BYTES);
+	memset(pen + PORT_PEN_MASK - PORT_PEN_SIZE, 0xff, IIGS_MASK_BYTES);
+	pen[0] = 1;
+	pen[2] = mode640 ? 2 : 1;
+	for (unsigned frame = 0; !error && frame < 2; ++frame) {
+		struct iigs_draw draw;
+		/* All 16 bits of a color count (System 6.0.1 reference, "Clarifications of Previous QuickDraw II Auxiliary Documentation"). */
+		iigs_word_pattern(pen + PORT_PEN_PATTERN - PORT_PEN_SIZE, (uint16_t)call->arguments[frame ? 1 : 2]);
+		if (!iigs_draw_begin(qd, &draw, &error)) {
+			error = start_error(qd, call, error);
+			break;
+		}
+		if (frame) {
+			FrameRect(&rect);
+		} else {
+			PaintRect(&rect);
+			RectRgn(qd->drawn, &rect);
+		}
+		iigs_draw_end(&draw);
+	}
+	memcpy(pen, before, PEN_BYTES);
+	return error;
+}
+
 static uint16_t draw_region(struct iigs_invocation *call)
 {
 	struct iigs_qd *qd = qd_of(call);
@@ -954,6 +988,18 @@ static uint16_t screen(struct iigs_invocation *call)
 
 #pragma mark Life
 
+/* Darling's text needs no buffer. The sizes are kept for SaveBufDims (Toolbox Reference 2, "Fonts and text in QuickDraw II"): the width of
+ * the widest image in bytes, and the height, the words of a row and the forced extent of the buffer.
+ */
+static void set_buffer(struct iigs_qd *qd, uint16_t width, uint16_t height, uint16_t extent, bool forced)
+{
+	/* GUESS: the words are those of the image in 640 mode and one extent; the manual does not say how the call works them out. */
+	width = width ? width : IIGS_SCREEN_ROW;
+	uint32_t pixels = width * 4u + extent;
+	const uint16_t dims[4] = {width, height, (uint16_t)((pixels + 15) / 16), forced ? extent : 0};
+	memcpy(qd->buffer_dims, dims, sizeof(dims));
+}
+
 /* What QDStartUp has allocated. The program can have disposed of it with all other blocks of its user ID. */
 static void release(struct iigs_qd *qd)
 {
@@ -967,7 +1013,8 @@ static void release(struct iigs_qd *qd)
 	}
 	if (iigs_mm_info(qd->mm, qd->screen_block, &block) && block.address == IIGS_SCREEN)
 		iigs_mm_dispose(qd->mm, qd->screen_block);
-	qd->port_block = qd->screen_block = 0;
+	iigs_system_font_dispose(qd);
+	qd->port_block = qd->screen_block = qd->system_font = 0;
 }
 
 static uint16_t start_up(struct iigs_invocation *call)
@@ -991,11 +1038,18 @@ static uint16_t start_up(struct iigs_invocation *call)
 		release(qd);
 		return SCREEN_RESERVED;
 	}
-	error = iigs_open_port(qd, qd->standard_port);
+	error = iigs_system_font(qd, &qd->rom_font);
+	qd->system_font = qd->rom_font;
+	if (!error)
+		error = iigs_open_port(qd, qd->standard_port);
 	if (error) {
 		release(qd);
 		return error;
 	}
+	/* The sizes that QDStartUp gives SetBufDims: twice the height and the fbrExtent of the system font, which has it in its header */
+	uint32_t font;
+	if (iigs_guest_block(qd, qd->rom_font, &font, &size))
+		set_buffer(qd, (uint16_t)call->arguments[2], 2 * IIGS_SYSTEM_SIZE, (uint16_t)(2 * iigs_read(qd->memory->ram + font + 10, 2)), false);
 	const uint16_t *standard = iigs_standard_colors[(qd->master_scb & IIGS_SCB_640) != 0];
 	memset(scbs, qd->master_scb & 0xff, sizeof(scbs));
 	iigs_guest_write(qd->memory, IIGS_SCBS, scbs, sizeof(scbs));
@@ -1249,6 +1303,114 @@ static uint16_t get_pixel(struct iigs_invocation *call)
 	return 0;
 }
 
+#pragma mark Text
+
+/* The bytes that a text call names: a character, a Pascal string, a C string or a text with a length */
+static bool text_of(struct iigs_invocation *call, unsigned kind, const uint8_t **text, uint32_t *length, uint8_t *one)
+{
+	struct iigs_memory *memory = call->memory;
+	uint32_t address = call->arguments[0];
+	if (kind == 0) {
+		*one = (uint8_t)address;
+		*text = one;
+		*length = 1;
+		return true;
+	}
+	if (kind == 3)
+		*length = call->arguments[1];
+	else if (!iigs_guest_range(memory, address, 1, false))
+		return false;
+	if (kind == 1) {
+		*length = memory->ram[address];
+		++address;
+	} else if (kind == 2) {
+		uint32_t end = address;
+		while (iigs_guest_range(memory, end, 1, false) && memory->ram[end] && end - address < 0xffff)
+			++end;
+		*length = end - address;
+	}
+	if (!iigs_guest_range(memory, address, *length, false))
+		return false;
+	*text = memory->ram + address;
+	return true;
+}
+
+static uint16_t text_call(struct iigs_invocation *call)
+{
+	struct iigs_qd *qd = qd_of(call);
+	unsigned number = function(call) - 0xa4;
+	const uint8_t *text;
+	uint32_t length;
+	uint8_t one;
+	if (!qd->started)
+		return NOT_STARTED;
+	if (!text_of(call, number & 3, &text, &length, &one) || !iigs_guest_range(qd->memory, qd->port, PORT_SIZE, true))
+		return iigs_bad_pointer(call);
+	if (number < 4)
+		return iigs_text_draw(qd, text, length);
+	if (number < 8) {
+		int16_t width = 0;
+		uint16_t error = iigs_text_width(qd, text, length, &width);
+		call->value = (uint16_t)width;
+		return error;
+	}
+	Rect bounds;
+	uint16_t error = iigs_text_bounds(qd, text, length, &bounds);
+	if (!error && !iigs_put_rect(qd->memory, call->arguments[(number & 3) == 3 ? 2 : 1], &bounds))
+		return iigs_bad_pointer(call);
+	return error;
+}
+
+static uint16_t font_info(struct iigs_invocation *call)
+{
+	struct iigs_qd *qd = qd_of(call);
+	int16_t info[4];
+	uint8_t bytes[8];
+	if (!qd->started)
+		return NOT_STARTED;
+	uint16_t error = iigs_text_info(qd, info);
+	if (error)
+		return error;
+	for (unsigned i = 0; i < 4; ++i)
+		iigs_write(bytes + 2 * i, 2, (uint16_t)info[i]);
+	return iigs_guest_write(qd->memory, call->arguments[0], bytes, 8) ? 0 : iigs_bad_pointer(call);
+}
+
+static uint16_t system_font(struct iigs_invocation *call)
+{
+	struct iigs_qd *qd = qd_of(call);
+	if (function(call) == 0xb2)
+		qd->system_font = call->arguments[0];
+	else
+		call->value = qd->system_font;
+	return 0;
+}
+
+static uint16_t buffer_dims(struct iigs_invocation *call)
+{
+	struct iigs_qd *qd = qd_of(call);
+	const uint32_t *arguments = call->arguments;
+	uint8_t bytes[8];
+	switch (function(call)) {
+	case 0xcb: case 0xcc:
+		set_buffer(qd, (uint16_t)arguments[0], (uint16_t)arguments[1], (uint16_t)arguments[2], function(call) == 0xcc);
+		return 0;
+	case 0xcd:
+		for (unsigned i = 0; i < 4; ++i)
+			iigs_write(bytes + 2 * i, 2, qd->buffer_dims[i]);
+		return iigs_guest_write(qd->memory, arguments[0], bytes, 8) ? 0 : iigs_bad_pointer(call);
+	case 0xce:
+		if (!iigs_guest_read(qd->memory, arguments[0], bytes, 8))
+			return iigs_bad_pointer(call);
+		for (unsigned i = 0; i < 4; ++i)
+			qd->buffer_dims[i] = (uint16_t)iigs_read(bytes + 2 * i, 2);
+		return 0;
+	default:
+		/* InflateTextBuffer: every font fits. */
+		return 0;
+	}
+}
+
 #pragma mark The cursor
 
 /* The cursor is not drawn into the guest's screen: whoever shows the screen puts it on top. */
@@ -1311,12 +1473,16 @@ static const iigs_handler handlers[] = {
 	[0x7c] = draw_region, [0x7d] = draw_region, [0x7e] = scroll, [0x7f] = paint_pixels, [0x80] = point, [0x81] = point, [0x82] = point,
 	[0x83] = point, [0x84] = convert_point, [0x85] = convert_point, [0x86] = random_number, [0x87] = random_number, [0x88] = get_pixel,
 	[0x89] = map, [0x8a] = map, [0x8b] = map, [0x8c] = map, [0x8e] = cursor, [0x8f] = cursor, [0x90] = cursor, [0x91] = cursor,
-	[0x92] = cursor, [0x94] = port_field, [0x95] = port_field, [0x98] = port_field, [0x99] = port_field, [0x9a] = port_field,
+	[0x92] = cursor, [0x94] = port_field, [0x95] = port_field, [0x96] = font_info, [0x98] = port_field, [0x99] = port_field, [0x9a] = port_field,
 	[0x9b] = port_field, [0x9c] = port_field, [0x9d] = port_field, [0x9e] = port_field, [0x9f] = port_field, [0xa0] = port_field,
-	[0xa1] = port_field, [0xa2] = port_field, [0xa3] = port_field, [0xb0] = port_field, [0xb1] = port_field, [0xb4] = port_region,
+	[0xa1] = port_field, [0xa2] = port_field, [0xa3] = port_field, [0xa4] = text_call, [0xa5] = text_call, [0xa6] = text_call,
+	[0xa7] = text_call, [0xa8] = text_call, [0xa9] = text_call, [0xaa] = text_call, [0xab] = text_call, [0xac] = text_call,
+	[0xad] = text_call, [0xae] = text_call, [0xaf] = text_call, [0xb0] = port_field, [0xb1] = port_field, [0xb2] = system_font,
+	[0xb3] = system_font, [0xb4] = port_region,
 	[0xb5] = port_region, [0xbc] = draw_polygon, [0xbd] = draw_polygon, [0xbe] = draw_polygon, [0xbf] = draw_polygon,
 	[0xc0] = draw_polygon, [0xc1] = open_polygon, [0xc2] = close_polygon, [0xc3] = kill_polygon, [0xc4] = move_polygon,
 	[0xc5] = move_polygon, [0xc6] = port_field, [0xc7] = port_field, [0xc8] = port_field, [0xc9] = port_field, [0xca] = cursor,
+	[0xcb] = buffer_dims, [0xcc] = buffer_dims, [0xcd] = buffer_dims, [0xce] = buffer_dims, [0xd7] = buffer_dims,
 	[0xd0] = port_field, [0xd1] = port_field, [0xd2] = port_field, [0xd3] = port_field, [0xd4] = port_field, [0xd5] = port_field,
 	[0xd6] = pixels_to_port,
 };
