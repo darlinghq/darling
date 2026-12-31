@@ -115,6 +115,8 @@ static char spacingKey;
 
 - (void)setCustomSpacing:(CGFloat)spacing afterView:(UIView *)view
 {
+	if ([self customSpacingAfterView:view] == spacing)
+		return;
 	NSMapTable *table = objc_getAssociatedObject(self, &spacingKey);
 	if (table == nil) {
 		table = [NSMapTable weakToStrongObjectsMapTable];
