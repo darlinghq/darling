@@ -252,6 +252,12 @@ organisation: `main` is the upstream history, `master` is upstream plus Darling'
 - Licence: `libsane` is GPL version 2 or later with the SANE exception; the API header `sane.h` is in the public domain.
 - Use: the scanner data source of TWAIN.framework loads the host distribution's `libsane.so.1` at run time through `libdarling-sane.so`. Its declarations of the interface were written from the SANE standard. Nothing of SANE is built into or shipped with Darling.
 
+## X.Org misc-fixed font 5x8, letters of the Apple IIgs text screen
+
+- Upstream: [font-misc-misc](https://gitlab.freedesktop.org/xorg/font/misc-misc), file `5x8.bdf`.
+- Licence: public domain. The notice in the font is "Public domain font.  Share and enjoy."
+- Use: `src/frameworks/Carbon/IIgs/iigs_text_font.h` has its 95 letters from space to tilde as a table.
+
 ## Dynarmic (optional ARM64 emulator backend)
 
 - Source: <https://github.com/x86sim/dynarmic>, commit
