@@ -31,6 +31,22 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
+/* Private QuartzCore surface used for materials. */
+@interface CALayer (UIKitBackdropLayer)
+@property (nonatomic) BOOL darlingFillsSuperlayerBounds;
+@end
+
+typedef NS_ENUM(NSInteger, UIKitBackdropMaterial) {
+	UIKitBackdropPopover = -4,
+	UIKitBackdropGlass,
+	UIKitBackdropClearGlass,
+	UIKitBackdropBarGlass,
+};
+
+extern UIColor *_UIKitConfigureBackdrop(CALayer *_Nullable __strong *_Nullable layer, NSInteger material,
+                                        UITraitCollection *traits, UIColor *_Nullable tint)
+    __attribute__((visibility("hidden")));
+
 @interface UIView (UIKitCorePrivate)
 /* The view controller whose root view this is (it is the next responder). */
 @property (nonatomic, weak, nullable, setter=_setViewController:) UIViewController *_viewController;

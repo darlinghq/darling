@@ -109,6 +109,41 @@ BOOL _UIKitBarsHaveGlass(void)
 
 @end
 
+@interface UIKitBarGlassView : UIView
+- (void)_setMaterialTint:(UIColor *)tint;
+@end
+
+@implementation UIKitBarGlassView {
+	CALayer *_backdrop;
+	UIColor *_materialTint;
+}
+
+- (void)_setMaterialTint:(UIColor *)tint
+{
+	_materialTint = tint;
+	UIColor *fallback = _UIKitConfigureBackdrop(&_backdrop, UIKitBackdropBarGlass, [self traitCollection], tint);
+	[self setBackgroundColor:fallback];
+	if (_backdrop != nil && [_backdrop superlayer] == nil) {
+		[_backdrop setDarlingFillsSuperlayerBounds:YES];
+		[_backdrop setFrame:[self bounds]];
+		[[self layer] insertSublayer:_backdrop atIndex:0];
+	}
+}
+
+- (void)setBounds:(CGRect)bounds
+{
+	[super setBounds:bounds];
+	[_backdrop setFrame:[self bounds]];
+}
+
+- (void)traitCollectionDidChange:(UITraitCollection *)previous
+{
+	[super traitCollectionDidChange:previous];
+	[self _setMaterialTint:_materialTint];
+}
+
+@end
+
 /* Puts backgrounds behind a bar's buttons, given in the order they stand in: neighbours share one, while a prominent
  * button has its own, filled with its tint, and so has one that doesn't share.
  * GUESS: the size and the plain look are taken from pictures of macOS 26, not measured. */
@@ -134,10 +169,9 @@ NSArray<UIView *> *_UIKitBarGlass(UIView *bar, NSArray<UIBarButtonItem *> *items
 			[[made lastObject] setFrame:CGRectUnion([[made lastObject] frame], frame)];
 			continue;
 		}
-		UIView *glass = [[UIView alloc] initWithFrame:frame];
+		UIKitBarGlassView *glass = [[UIKitBarGlassView alloc] initWithFrame:frame];
 		[glass setUserInteractionEnabled:NO];
-		[glass setBackgroundColor:[item style] == UIBarButtonItemStyleDone ? [item tintColor] ?: [bar tintColor]
-		                                                                   : [UIColor colorWithWhite:0.5 alpha:0.16]];
+		[glass _setMaterialTint:[item style] == UIBarButtonItemStyleDone ? [item tintColor] ?: [bar tintColor] : nil];
 		[[glass layer] setCornerRadius:18];
 		[bar insertSubview:glass atIndex:0];
 		[made addObject:glass];

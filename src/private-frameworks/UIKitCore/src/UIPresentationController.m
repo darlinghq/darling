@@ -418,10 +418,31 @@ CGRect _UIKitBoundsBelowToolbar(UIView *container)
 
 @end
 
-/* The balloon of a popover: a rounded shape with an arrow at the side of the source, an outline and a shadow; the content is
- * clipped to the rounded part.  A background view class of the application takes the shape's place.
- * The sizes come from a picture of a popover on macOS 26 or later.  GUESS: there the background is blurred glass; without a
- * blur it is opaque here, in about the tone it has in the picture (dark) and in a light gray (light). */
+/* The balloon of a popover has a rounded body, an arrow, an outline and a shadow. */
+@interface _UIPopoverShapeLayer : CAShapeLayer
+@property (nonatomic) BOOL usesBackdrop;
+@end
+
+@implementation _UIPopoverShapeLayer
+
+- (void)setUsesBackdrop:(BOOL)usesBackdrop
+{
+	if (_usesBackdrop == usesBackdrop)
+		return;
+	_usesBackdrop = usesBackdrop;
+	[self setNeedsDisplay];
+}
+
+/* Keep the shape's model colors available while its material is drawn by
+ * the masked backdrop and the outline above it. */
+- (void)drawInContext:(CGContextRef)context
+{
+	if (!_usesBackdrop)
+		[super drawInContext:context];
+}
+
+@end
+
 static const CGFloat popoverRadius = 19, popoverArrowHeight = 10.5, popoverArrowHalf = 14.5;
 
 @interface _UIPopoverView : UIView {
@@ -433,12 +454,14 @@ static const CGFloat popoverRadius = 19, popoverArrowHeight = 10.5, popoverArrow
 	CGFloat _arrowHeight;
 	UIEdgeInsets _insets; /* of the content in the body, for a background of the application */
 	UIColor *_color;
+	CALayer *_backdrop;
+	CAShapeLayer *_outline;
 }
 @end
 
 @implementation _UIPopoverView
 
-+ (Class)layerClass { return [CAShapeLayer class]; }
++ (Class)layerClass { return _UIKitIsIOS() ? [CAShapeLayer class] : [_UIPopoverShapeLayer class]; }
 
 - (CGRect)_body
 {
@@ -502,11 +525,57 @@ static const CGFloat popoverRadius = 19, popoverArrowHeight = 10.5, popoverArrow
 		[layer setFillColor:NULL];
 		return;
 	}
-	BOOL dark = [[self traitCollection] userInterfaceStyle] == UIUserInterfaceStyleDark;
-	UIColor *color = _color != nil ? [_color resolvedColorWithTraitCollection:[self traitCollection]]
-	                               : [UIColor colorWithWhite:dark ? 0.2 : 0.96 alpha:1];
+
+	UITraitCollection *traits = [self traitCollection];
+	BOOL dark = [traits userInterfaceStyle] == UIUserInterfaceStyleDark;
+	BOOL nativeMaterial = !_UIKitIsIOS() && _color == nil;
+	UIColor *color = [_color resolvedColorWithTraitCollection:traits];
+	if (nativeMaterial || color == nil) {
+		color = _UIKitConfigureBackdrop(nativeMaterial ? &_backdrop : NULL, UIKitBackdropPopover, traits, nil);
+	} else if (!_UIKitIsIOS()) {
+		color = [color colorWithAlphaComponent:1];
+	}
 	[layer setFillColor:[color CGColor]];
 	[layer setStrokeColor:[[UIColor colorWithWhite:dark ? 1 : 0 alpha:dark ? 0.3 : 0.15] CGColor]];
+
+	if (!nativeMaterial || _backdrop == nil) {
+		[_backdrop removeFromSuperlayer];
+		[_outline removeFromSuperlayer];
+		_backdrop = nil;
+		_outline = nil;
+		if (!_UIKitIsIOS()) {
+			[(_UIPopoverShapeLayer *)layer setUsesBackdrop:NO];
+			[layer setShadowColor:CGColorGetConstantColor(kCGColorBlack)];
+		}
+		return;
+	}
+
+	if ([_backdrop superlayer] == nil) {
+		CAShapeLayer *mask = [CAShapeLayer layer];
+		[_backdrop setMask:mask];
+		[_backdrop setDarlingFillsSuperlayerBounds:YES];
+		[layer insertSublayer:_backdrop atIndex:0];
+		_outline = [CAShapeLayer layer];
+		[_outline setFillColor:NULL];
+		[layer insertSublayer:_outline above:_backdrop];
+	}
+	CGRect bounds = [self bounds];
+	[_backdrop setFrame:bounds];
+	CAShapeLayer *mask = (CAShapeLayer *)[_backdrop mask];
+	[mask setFrame:[_backdrop bounds]];
+	[mask setPath:[layer path]];
+	[_outline setFrame:bounds];
+	[_outline setPath:[layer path]];
+	[_outline setLineWidth:[layer lineWidth]];
+	[_outline setStrokeColor:[layer strokeColor]];
+	/* QuartzCore takes the backdrop sample before drawing the shadow of
+	 * this path, then composites the masked surface above the shadow. */
+	[_backdrop setShadowPath:[layer shadowPath]];
+	[_backdrop setShadowOpacity:[layer shadowOpacity]];
+	[_backdrop setShadowRadius:[layer shadowRadius]];
+	[_backdrop setShadowOffset:[layer shadowOffset]];
+	[layer setShadowColor:[[UIColor clearColor] CGColor]];
+	[(_UIPopoverShapeLayer *)layer setUsesBackdrop:YES];
 }
 
 - (void)traitCollectionDidChange:(UITraitCollection *)previous
@@ -520,8 +589,8 @@ static const CGFloat popoverRadius = 19, popoverArrowHeight = 10.5, popoverArrow
 	[super layoutSubviews];
 	[_clip setFrame:UIEdgeInsetsInsetRect([self _body], _insets)];
 	[_content setFrame:[_clip bounds]];
-	[self _updateColors];
 	if (_background != nil) {
+		[self _updateColors];
 		[_background setFrame:[self bounds]];
 		[_background setArrowDirection:_arrow];
 		[_background setArrowOffset:_arrowOffset];
@@ -535,6 +604,7 @@ static const CGFloat popoverRadius = 19, popoverArrowHeight = 10.5, popoverArrow
 	[layer setShadowOpacity:0.25];
 	[layer setShadowRadius:10];
 	[layer setShadowOffset:CGSizeMake(0, 4)];
+	[self _updateColors];
 }
 
 @end
