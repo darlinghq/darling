@@ -2,6 +2,7 @@
  This file is part of Darling.
 
  Copyright (C) 2017 Lubos Dolezel
+ Copyright (C) 2026 Marco Rolappe
 
  Darling is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by
@@ -112,6 +113,7 @@ static void completeWithError(void (^handler)(NSError *), WKErrorCode code) {
     NSInteger _microphoneCaptureState;
     NSInteger _fullscreenState;
     BOOL _writingToolsActive;
+    BOOL _drawsBackground;
 #ifdef DARLING_WEBKIT_UIKIT
     UIView *_pageView;
     UIFindInteraction *_findInteraction;
@@ -146,6 +148,10 @@ static void completeWithError(void (^handler)(NSError *), WKErrorCode code) {
     return handlesURLScheme(urlScheme);
 }
 
+// Reached by key-value coding, as "drawsBackground". Only stored: the view draws as before.
+- (BOOL)_drawsBackground { return _drawsBackground; }
+- (void)_setDrawsBackground:(BOOL)flag { _drawsBackground = flag; }
+
 - (instancetype)initWithFrame:(WKViewRect)frame configuration:(WKWebViewConfiguration *)configuration {
     if ((self = [super initWithFrame:frame])) {
         [self _setUpWithConfiguration:configuration];
@@ -166,6 +172,7 @@ static void completeWithError(void (^handler)(NSError *), WKErrorCode code) {
 
 - (void)_setUpWithConfiguration:(WKWebViewConfiguration *)configuration {
     _configuration = [(configuration ?: [WKWebViewConfiguration new]) copy];
+    _drawsBackground = [[_configuration valueForKey:@"drawsBackground"] boolValue];
     _title = @"";
     // macOS reads an empty string, not nil, before a user agent is set (observed on 26.7.3).
     _customUserAgent = @"";
@@ -928,6 +935,7 @@ static void completeWithError(void (^handler)(NSError *), WKErrorCode code) {
     BOOL allowsLinkPreview;
     BOOL allowsMagnification;
     BOOL inspectable;
+    BOOL drawsBackground;
 }
 @end
 
@@ -973,6 +981,7 @@ static Class <WKWebViewBackend> gBackendClass;
     state->title = @"";
     state->pageZoom = 1.0;
     state->allowsLinkPreview = YES;
+    state->drawsBackground = [[state->configuration valueForKey:@"drawsBackground"] boolValue];
     objc_setAssociatedObject(self, &kState, state, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     if (!cls && [WKRWebViewBackend isAvailable]) {
         cls = [WKRWebViewBackend class];
@@ -1047,6 +1056,8 @@ static Class <WKWebViewBackend> gBackendClass;
 
 - (BOOL)hasOnlySecureContent { return NO; }
 - (SecTrustRef)serverTrust { return NULL; }
+- (BOOL)_drawsBackground { return [self _state]->drawsBackground; }
+- (void)_setDrawsBackground:(BOOL)flag { [self _state]->drawsBackground = flag; }
 
 // The setters are private; they exist so that key-value observers hear of changes. Each is only
 // called when the value changes.
