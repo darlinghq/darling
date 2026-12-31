@@ -26,6 +26,7 @@
 
 #include <HIToolbox/HITheme.h>
 #include "HIToolboxPrivate.h"
+#include <CoreGraphics/CGStylePrivate.h>
 #include <CoreText/CoreText.h>
 #include <math.h>
 #include <string.h>
@@ -1044,16 +1045,43 @@ OSStatus HIThemeDrawFocusRect(const HIRect *inRect, Boolean inHasFocus, CGContex
 	return noErr;
 }
 
+// What is drawn between the two calls gets one focus ring as a group: a transparency layer, composited with a focus ring
+// style. With kHIThemeFocusRingOnly only the ring is painted, so a control can be drawn again just for its outline.
+//
+// QUIRK: the blue of the ring at half opacity, and its width of two pixels. Not documented. Evidence: black-box
+// observation on macOS 10.14.4 and 26.7.3 (tier 2, the same pixels on both) of the ring around filled rectangles, over
+// a transparent and a white background. Test: test_quirk_focus_ring_pixels in tests/src/hitheme_focus.c
 OSStatus HIThemeBeginFocus(CGContextRef inContext, HIThemeFocusRing inRing, void *inReserved)
 {
 	if (inContext == NULL)
 		return paramErr;
-	if (inRing > kHIThemeFocusRingBelow)
-		return paramErr;
+
+	CGFocusRingStyle ring;
+	memset(&ring, 0, sizeof(ring));
+	ring.alpha = 0.5;
+	ring.radius = 2;
+	switch (inRing)
+	{
+		case kHIThemeFocusRingOnly:
+			ring.ordering = kCGFocusRingOrderingNone;
+			break;
+		case kHIThemeFocusRingAbove:
+			ring.ordering = kCGFocusRingOrderingAbove;
+			break;
+		case kHIThemeFocusRingBelow:
+			ring.ordering = kCGFocusRingOrderingBelow;
+			break;
+		default:
+			return paramErr;
+	}
+
+	CGColorRef color = CGColorCreateGenericRGB(60 / 255.0, 154 / 255.0, 252 / 255.0, 1);
+	CGStyleRef style = CGStyleCreateFocusRingWithColor(&ring, color);
 	CGContextSaveGState(inContext);
-	CGColorRef ring = CGColorCreateGenericRGB(0.30, 0.60, 0.95, 0.75);
-	CGContextSetShadowWithColor(inContext, CGSizeZero, 3, ring);
-	CGColorRelease(ring);
+	CGContextSetStyle(inContext, style);
+	CGContextBeginTransparencyLayer(inContext, NULL);
+	CGStyleRelease(style);
+	CGColorRelease(color);
 	return noErr;
 }
 
@@ -1061,6 +1089,7 @@ OSStatus HIThemeEndFocus(CGContextRef inContext)
 {
 	if (inContext == NULL)
 		return paramErr;
+	CGContextEndTransparencyLayer(inContext);
 	CGContextRestoreGState(inContext);
 	return noErr;
 }
