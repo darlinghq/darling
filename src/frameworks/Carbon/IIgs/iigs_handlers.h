@@ -19,6 +19,7 @@ struct iigs_guest_request {
 	iigs_handler resume; /* goes on with the call when the routine has returned */
 	uint32_t target;
 	struct iigs_guest_registers registers; /* the caller's, unless the handler changes them */
+	bool native; /* enter it in native mode, also from emulation mode */
 	/* The routine takes its arguments off the stack and leaves the result, whose space is above them. */
 	unsigned argument_size, result_size;
 	uint8_t arguments[IIGS_GUEST_STACK_BYTES]; /* from the lowest address, after the return address */
@@ -51,6 +52,8 @@ struct iigs_handler_table {
 extern const struct iigs_handler_table iigs_memory_handlers;
 /* All operating system calls that have a row in the table */
 uint16_t iigs_os_handler(struct iigs_invocation *call);
+/* A routine of the guest that such a call waits for will not return. */
+void iigs_os_abandon(struct iigs_os *os);
 /* The handler of a row of the table, or NULL */
 iigs_handler iigs_handler_for(const struct iigs_call *call);
 

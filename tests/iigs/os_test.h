@@ -27,6 +27,7 @@ struct context {
 	char root[4096];
 	int dir;
 	bool standard;
+	bool may_stop; /* the calls that end a program are among those that run gets */
 };
 
 static inline struct context *start(const char *directory)
@@ -143,6 +144,11 @@ static inline uint16_t invoke(struct context *ctx, unsigned selector, uint32_t p
 	iigs_dispatch_install(&ctx->dispatch, &ctx->cpu);
 	enum iigs_stop stop = iigs_cpu_run(&ctx->cpu, 2000);
 	CHECK(ctx->dispatch.result.number == selector && ctx->dispatch.result.call);
+	if (ctx->may_stop && stop == IIGS_STOP_TRAP) {
+		CHECK((selector & 0x1fff) == 0x29 || selector == 0x2003);
+		CHECK(ctx->dispatch.result.stop == (selector == 0x2003 ? IIGS_DISPATCH_SHUTDOWN : IIGS_DISPATCH_QUIT));
+		return ctx->dispatch.result.error;
+	}
 	CHECK(stop == IIGS_STOP_STP && ctx->dispatch.result.stop == IIGS_DISPATCH_NONE);
 	CHECK(ctx->cpu.s == STACK && ctx->cpu.x == 0x5050 && ctx->cpu.y == 0x6080);
 	CHECK(ctx->cpu.pc == (uint16_t)(CODE + (stack ? sizeof(stacked) : sizeof(direct))));
@@ -159,6 +165,29 @@ static inline uint16_t run(struct context *ctx, unsigned selector)
 static inline uint16_t run_stack(struct context *ctx, unsigned selector)
 {
 	return invoke(ctx, selector, BLOCK, true);
+}
+
+/* A block whose first field is a reference number */
+static inline uint32_t ref_block(struct context *ctx, unsigned count, uint32_t number)
+{
+	uint32_t pb = block(ctx, count);
+	put(ctx, pb, 2, number);
+	return pb;
+}
+
+/* Open a file and return the error; *number is 0 if there is one. fork is that of the GS/OS call. */
+static inline uint16_t open_path(struct context *ctx, const char *path, unsigned access, unsigned fork, uint32_t *number)
+{
+	uint32_t pb = block(ctx, 15);
+	input(ctx, INPUT, path);
+	put(ctx, pb + 2, 4, INPUT);
+	if (ctx->standard) {
+		put(ctx, pb + 6, 2, access);
+		put(ctx, pb + 8, 2, fork);
+	}
+	uint16_t error = run(ctx, ctx->standard ? 0x2010 : 0x0010);
+	*number = get(ctx, pb, 2);
+	return error;
 }
 
 static inline void host_file(struct context *ctx, const char *name, const char *contents)

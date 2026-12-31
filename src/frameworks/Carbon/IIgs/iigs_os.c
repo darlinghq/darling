@@ -15,6 +15,7 @@ struct iigs_os *iigs_os_create(void)
 	struct iigs_os *os = calloc(1, sizeof(*os));
 	if (!os)
 		return NULL;
+	os->stamp = OS_STAMP_ALL;
 	/* GS/OS Reference, table 2-5 */
 	for (unsigned i = 10; i <= 12; ++i) {
 		os->prefix[i] = strdup(".CONSOLE");
@@ -30,10 +31,16 @@ void iigs_os_destroy(struct iigs_os *os)
 {
 	if (!os)
 		return;
+	os_close_all(os);
 	for (unsigned i = 0; i < os->volume_count; ++i)
 		close(os->volumes[i].fd);
 	for (unsigned i = 0; i <= IIGS_OS_USER_PREFIX; ++i)
 		free(os->prefix[i]);
+	while (os->quit_depth)
+		free(os->quit_stack[--os->quit_depth]);
+	free(os->quit_stack);
+	free(os->quit_path);
+	free(os->first_program);
 	free(os->program);
 	free(os);
 }
@@ -114,14 +121,15 @@ uint16_t iigs_os_set_program(struct iigs_os *os, const char *path)
 	char *last = strrchr(expanded, ':');
 	if (expanded[0] != ':' || last == expanded || !last[1])
 		return OS_SYNTAX;
-	char *program = strdup(expanded);
+	char *program = strdup(expanded), *first = os->first_program ? NULL : strdup(expanded);
 	last[1] = 0;
 	/* GS/OS Reference, tables 2-5 and 2-6: the folder of the program. Prefix 1 stays empty if it is too long for ProDOS 16. */
 	bool is_short = strlen(expanded) <= 64;
 	char *folder[] = {is_short ? strdup(expanded) : NULL, strdup(expanded), strdup(expanded)};
 	static const unsigned numbers[] = {1, 9, IIGS_OS_USER_PREFIX};
-	if (!program || (is_short && !folder[0]) || !folder[1] || !folder[2]) {
+	if (!program || (!first && !os->first_program) || (is_short && !folder[0]) || !folder[1] || !folder[2]) {
 		free(program);
+		free(first);
 		for (unsigned i = 0; i < 3; ++i)
 			free(folder[i]);
 		return OS_MEMORY;
@@ -134,6 +142,9 @@ uint16_t iigs_os_set_program(struct iigs_os *os, const char *path)
 		free(os->prefix[numbers[i]]);
 		os->prefix[numbers[i]] = folder[i];
 	}
+	if (first)
+		os->first_program = first;
+	os->notify.running = false;
 	free(os->program);
 	os->program = program;
 	return 0;
@@ -186,35 +197,46 @@ uint16_t os_string(const struct os_call *call, uint32_t pointer, char result[OS_
 	return 0;
 }
 
-uint16_t os_result_string(const struct os_call *call, uint32_t pointer, const char *string)
+/* The size of the buffer, the length of the string, the string. A string that does not fit leaves its length, and with partial also what
+ * there is room for (GS/OS Reference, chapter 3, GS/OS result buffer).
+ */
+static uint16_t result_buffer(struct iigs_memory *memory, uint32_t pointer, const char *string, bool partial)
 {
-	uint32_t length = (uint32_t)strlen(string);
-	struct iigs_memory *memory = call->inv->memory;
 	uint8_t header[2];
-	pointer = os_pointer(pointer);
-	if (!pointer)
-		return OS_PARAM;
-	if (!call->standard) {
-		if (length > UINT8_MAX)
-			return OS_BUFFER;
-		header[0] = (uint8_t)length;
-		return iigs_guest_range(memory, pointer, length + 1, true) && iigs_guest_write(memory, pointer, header, 1) &&
-			(!length || iigs_guest_write(memory, pointer + 1, string, length)) ? 0 : OS_PARAM;
-	}
-	/* The size of the buffer, the length of the string, the string. A string that does not fit leaves its length. */
-	if (!iigs_guest_read(memory, pointer, header, 2))
+	uint32_t length = (uint32_t)strlen(string);
+	if (!pointer || !iigs_guest_read(memory, pointer, header, 2))
 		return OS_PARAM;
 	uint32_t capacity = iigs_read(header, 2);
 	if (capacity < 4)
 		return OS_BUFFER;
 	if (!iigs_guest_range(memory, pointer, capacity, true))
 		return OS_PARAM;
+	bool fits = capacity - 4 >= length;
 	iigs_write(header, 2, length);
 	iigs_guest_write(memory, pointer + 2, header, 2);
-	if (capacity - 4 < length)
+	if (fits || partial)
+		iigs_guest_write(memory, pointer + 4, string, fits ? length : capacity - 4);
+	return fits ? 0 : OS_BUFFER;
+}
+
+uint16_t os_result_string(const struct os_call *call, uint32_t pointer, const char *string)
+{
+	struct iigs_memory *memory = call->inv->memory;
+	pointer = os_pointer(pointer);
+	if (call->standard)
+		return result_buffer(memory, pointer, string, false);
+	uint32_t length = (uint32_t)strlen(string);
+	uint8_t header = (uint8_t)length;
+	if (length > UINT8_MAX)
 		return OS_BUFFER;
-	iigs_guest_write(memory, pointer + 4, string, length);
-	return 0;
+	return pointer && iigs_guest_range(memory, pointer, length + 1, true) && iigs_guest_write(memory, pointer, &header, 1) &&
+		(!length || iigs_guest_write(memory, pointer + 1, string, length)) ? 0 : OS_PARAM;
+}
+
+uint16_t os_entry_string(const struct os_call *call, uint32_t pointer, const char *string)
+{
+	/* In the ProDOS 16 call too it is a buffer of GS/OS (GS/OS Technical Note 13). */
+	return result_buffer(call->inv->memory, os_pointer(pointer), string, true);
 }
 
 uint16_t os_options(const struct os_call *call, unsigned field)
@@ -231,7 +253,7 @@ uint16_t os_options(const struct os_call *call, unsigned field)
 	if (capacity < 4 || !iigs_guest_range(memory, pointer, capacity, true))
 		return OS_PARAM;
 	iigs_write(header, 2, 2);
-	iigs_write(header + 2, 2, 1);
+	iigs_write(header + 2, 2, OS_PRODOS);
 	unsigned size = capacity < 6 ? 2u : 4u;
 	if (!iigs_guest_write(memory, pointer + 2, header, size))
 		return OS_PARAM;
@@ -286,10 +308,8 @@ static uint16_t expand(struct os_call *call)
 		error = os_expand(call->os, input, 0, true, output);
 	if (error)
 		return error;
-	for (char *p = output; *p; ++p) {
-		if (flags && *p >= 'a' && *p <= 'z')
-			*p = (char)(*p - ('a' - 'A'));
-	}
+	if (flags)
+		os_uppercase(output);
 	return os_result_string(call, os_arg(call, 2), output);
 }
 
@@ -332,20 +352,39 @@ struct os_spec {
 
 #define FIELD(n) (1u << (n))
 #define FIELDS(first, last) ((FIELD((last) + 1) - 1) & ~(FIELD(first) - 1))
-#define SPECS 0x2bu
+#define SPECS 0x3au
 static const struct os_spec specs[2][SPECS] = {
 	[0] = {
 		[0x01] = {os_named_file, FIELD(5), 0}, [0x02] = {os_named_file, 0, 0}, [0x04] = {os_named_file, 0, 0},
-		[0x05] = {os_named_file, 0, 0}, [0x06] = {os_named_file, FIELDS(2, 10), 0},
+		[0x05] = {os_named_file, 0, 0}, [0x06] = {os_named_file, FIELDS(2, 10), 0}, [0x08] = {os_device, FIELDS(3, 5), 0},
 		[0x09] = {prefix, 0, 0}, [0x0a] = {prefix, 0, 0}, [0x0b] = {os_named_file, 0, 0}, [0x0e] = {expand, 0, 0},
-		[0x27] = {system_info, 0, 0}, [0x28] = {system_info, 0, 0}, [0x2a] = {system_info, FIELD(1), 0},
+		[0x10] = {os_open_file, FIELD(1), 0}, [0x11] = {os_open_file, 0, 0}, [0x12] = {os_open_file, FIELD(4), 0},
+		[0x13] = {os_open_file, FIELD(4), 0}, [0x14] = {os_open_file, 0, 0}, [0x15] = {os_open_file, 0, 0},
+		[0x16] = {os_open_file, 0, 0}, [0x17] = {os_open_file, FIELD(2), 0}, [0x18] = {os_open_file, 0, 0},
+		[0x19] = {os_open_file, FIELD(2), 0}, [0x1a] = {os_open_file, 0, 0}, [0x1b] = {os_open_file, FIELD(1), 0},
+		[0x1c] = {os_directory_entry, FIELD(2) | FIELDS(6, 14), 0}, [0x20] = {os_device, FIELD(2), 0}, [0x21] = {os_device, FIELD(1), 0},
+		[0x22] = {os_device, 0, 0}, [0x23] = {os_device, 0, 0}, [0x24] = {os_device, 0, 0}, [0x25] = {os_device, 0, 0},
+		[0x27] = {system_info, 0, 0}, [0x28] = {system_info, 0, 0}, [0x29] = {os_end, 0, 0}, [0x2a] = {system_info, FIELD(1), 0},
+		[0x2c] = {os_device, 0, 0}, [0x31] = {os_device, 0, 0}, [0x32] = {os_device, 0, 0},
 	},
 	[1] = {
-		[0x01] = {os_named_file, FIELD(5), 1}, [0x02] = {os_named_file, 0, 1}, [0x04] = {os_named_file, 0, 2},
-		[0x05] = {os_named_file, 0, 2}, [0x06] = {os_named_file, FIELDS(2, 7) | FIELDS(9, 12), 2},
+		[0x01] = {os_named_file, FIELD(5), 1}, [0x02] = {os_named_file, 0, 1}, [0x03] = {os_end, 0, 1}, [0x04] = {os_named_file, 0, 2},
+		[0x05] = {os_named_file, 0, 2}, [0x06] = {os_named_file, FIELDS(2, 7) | FIELDS(9, 12), 2}, [0x08] = {os_device, FIELDS(3, 6), 2},
 		[0x09] = {prefix, 0, 2}, [0x0a] = {prefix, 0, 2}, [0x0b] = {os_named_file, 0, 1},
 		[0x0c] = {system_info, 0, 1}, [0x0d] = {system_info, 0, 0}, [0x0e] = {expand, 0, 2}, [0x0f] = {system_info, FIELD(1), 1},
-		[0x27] = {system_info, 0, 1}, [0x28] = {system_info, 0, 1}, [0x2a] = {system_info, FIELD(1), 1},
+		[0x10] = {os_open_file, FIELD(1) | FIELDS(5, 10) | FIELDS(12, 15), 2}, [0x11] = {os_open_file, 0, 4},
+		[0x12] = {os_open_file, FIELD(4), 4}, [0x13] = {os_open_file, FIELD(4), 4}, [0x14] = {os_open_file, 0, 1},
+		[0x15] = {os_open_file, 0, 1}, [0x16] = {os_open_file, 0, 3}, [0x17] = {os_open_file, FIELD(2), 2},
+		[0x18] = {os_open_file, 0, 3}, [0x19] = {os_open_file, FIELD(2), 2}, [0x1a] = {os_open_file, 0, 1},
+		[0x1b] = {os_open_file, FIELD(1), 1}, [0x1c] = {os_directory_entry, FIELD(2) | FIELDS(6, 14) | FIELDS(16, 17), 5},
+		[0x1d] = {os_session, 0, 0}, [0x1e] = {os_session, 0, 0}, [0x1f] = {os_session, FIELD(1), 1}, [0x20] = {os_device, FIELD(2), 2},
+		[0x24] = {os_device, 0, 3}, [0x25] = {os_device, 0, 3}, [0x26] = {os_session, 0, 0},
+		[0x27] = {system_info, 0, 1}, [0x28] = {system_info, 0, 1}, [0x29] = {os_end, 0, 0}, [0x2a] = {system_info, FIELD(1), 1},
+		[0x2b] = {os_device, FIELD(2) | FIELDS(4, 8), 2}, [0x2c] = {os_device, FIELDS(3, 10), 2}, [0x2d] = {os_device, FIELD(5), 5},
+		[0x2e] = {os_device, FIELD(5), 5}, [0x2f] = {os_device, FIELD(6), 6}, [0x30] = {os_device, FIELD(6), 6},
+		[0x31] = {os_device, 0, 3}, [0x32] = {os_device, 0, 1}, [0x33] = {os_device, FIELD(3), 1}, [0x34] = {os_notify, 0, 1},
+		[0x35] = {os_notify, 0, 1}, [0x36] = {os_device, 0, 2}, [0x37] = {os_reference, FIELD(2), 2},
+		[0x38] = {os_reference, FIELDS(2, 3), 2}, [0x39] = {os_reference, FIELD(2), 2},
 	},
 };
 
@@ -389,7 +428,8 @@ uint16_t iigs_os_handler(struct iigs_invocation *inv)
 		.standard = number >> 13 != 0, .operation = number & 0x1fffu,
 	};
 	const struct os_spec *spec = &specs[call.standard][call.operation];
-	uint16_t error = prepare(&call, spec);
+	/* GS/OS Reference, chapter 6: a routine that hears of an event cannot make calls. */
+	uint16_t error = call.os->notify.running ? OS_ACTIVE : prepare(&call, spec);
 	if (error)
 		return error;
 	error = spec->run(&call);
@@ -397,5 +437,5 @@ uint16_t iigs_os_handler(struct iigs_invocation *inv)
 		if (call.written & FIELD(i))
 			iigs_guest_write(inv->memory, call.address + call.offsets[i], call.block + call.offsets[i], call.sizes[i]);
 	}
-	return error;
+	return os_finish(&call, error);
 }

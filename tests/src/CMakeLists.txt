@@ -649,8 +649,9 @@ endforeach()
 if ("x86_64" IN_LIST DARLING_ARCHS)
 	set(iigs "${CMAKE_SOURCE_DIR}/src/frameworks/Carbon/IIgs")
 	add_darling_executable(iigs_files_x86_64 ARCHS x86_64 SOURCES iigs_files.c
-		"${iigs}/iigs_file_type.c" "${iigs}/iigs_guest.c" "${iigs}/iigs_os.c" "${iigs}/iigs_os_files.c"
-		"${iigs}/iigs_os_host.c" "${iigs}/iigs_os_metadata.c" "${iigs}/iigs_os_path.c")
+		"${iigs}/iigs_file_type.c" "${iigs}/iigs_guest.c" "${iigs}/iigs_os.c" "${iigs}/iigs_os_control.c"
+		"${iigs}/iigs_os_device.c" "${iigs}/iigs_os_files.c" "${iigs}/iigs_os_host.c" "${iigs}/iigs_os_metadata.c"
+		"${iigs}/iigs_os_open.c" "${iigs}/iigs_os_path.c")
 	target_include_directories(iigs_files_x86_64 PRIVATE "${iigs}")
 	target_link_libraries(iigs_files_x86_64 CoreServices)
 	add_test(NAME iigs_files_x86_64 COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:iigs_files_x86_64>

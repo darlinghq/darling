@@ -10,27 +10,27 @@
 #include <string.h>
 #include <unistd.h>
 
-static uint32_t blocks_of(uint32_t size)
+uint32_t os_blocks(uint32_t size)
 {
 	return size / OS_BLOCK + (size % OS_BLOCK != 0);
 }
 
-static uint32_t size_of(off_t size)
+uint32_t os_size(off_t size)
 {
 	if (size <= 0)
 		return 0;
 	return (uint64_t)size > UINT32_MAX ? UINT32_MAX : (uint32_t)size;
 }
 
-static bool same_object(const struct stat *a, const struct stat *b)
+bool os_same_object(const struct stat *a, const struct stat *b)
 {
 	return a->st_dev == b->st_dev && a->st_ino == b->st_ino;
 }
 
-static bool subject_current(int parent, const char *leaf, const struct stat *identity)
+bool os_subject_current(int parent, const char *leaf, const struct stat *identity)
 {
 	struct stat st;
-	return fstatat(parent, leaf, &st, AT_SYMLINK_NOFOLLOW) == 0 && same_object(&st, identity) &&
+	return fstatat(parent, leaf, &st, AT_SYMLINK_NOFOLLOW) == 0 && os_same_object(&st, identity) &&
 		(S_ISDIR(st.st_mode) || (S_ISREG(st.st_mode) && st.st_nlink == 1));
 }
 
@@ -88,7 +88,7 @@ static bool change_date(const struct os_call *call, unsigned field, time_t base,
 	return decode_clock(&record, when);
 }
 
-static void put_dates(struct os_call *call, unsigned field, time_t value, bool packed)
+void os_dates(struct os_call *call, unsigned field, time_t value, bool packed)
 {
 	struct tm record;
 	bool valid = localtime_r(&value, &record) && record.tm_year >= 0 &&
@@ -117,22 +117,27 @@ static void put_dates(struct os_call *call, unsigned field, time_t value, bool p
 	}
 }
 
+unsigned os_storage(const struct stat *stat, const struct os_metadata *metadata)
+{
+	return S_ISDIR(stat->st_mode) ? 0x0d : metadata->resource ? 5 : 1;
+}
+
 static uint16_t get_info(struct os_call *call, const struct os_location *location,
 	const struct os_metadata *metadata)
 {
 	os_put(call, 2, metadata->access);
 	os_put(call, 3, metadata->type.type);
 	os_put(call, 4, metadata->type.aux);
-	os_put(call, 5, S_ISDIR(location->stat.st_mode) ? 0x0du : metadata->resource ? 5u : 1u);
-	put_dates(call, 6, metadata->created, !call->standard);
-	put_dates(call, call->standard ? 7u : 8u, metadata->modified, !call->standard);
-	uint32_t blocks = size_of(location->stat.st_blocks);
+	os_put(call, 5, os_storage(&location->stat, metadata));
+	os_dates(call, 6, metadata->created, !call->standard);
+	os_dates(call, call->standard ? 7u : 8u, metadata->modified, !call->standard);
+	uint32_t blocks = os_size(location->stat.st_blocks);
 	os_put(call, 10, blocks);
 	if (!call->standard)
 		return 0;
-	os_put(call, 9, size_of(location->stat.st_size));
+	os_put(call, 9, os_size(location->stat.st_size));
 	os_put(call, 11, metadata->resource_eof);
-	os_put(call, 12, blocks_of(metadata->resource_eof));
+	os_put(call, 12, os_blocks(metadata->resource_eof));
 	return os_options(call, 8);
 }
 
@@ -208,6 +213,8 @@ static uint16_t create(struct os_call *call, struct os_location *location)
 			return OS_FILE;
 		if (!S_ISREG(location->stat.st_mode))
 			return OS_ADD_FORK;
+		if (os_is_open(call->os, &location->stat))
+			return OS_BUSY;
 		struct os_metadata metadata;
 		uint16_t error = os_metadata_read(location, &metadata, NULL);
 		if (error)
@@ -224,6 +231,8 @@ static uint16_t create(struct os_call *call, struct os_location *location)
 	bool directory = storage == 0x0d;
 	if (location->trailing && !directory)
 		return OS_SYNTAX;
+	if (call->os->uppercase)
+		os_uppercase(location->leaf);
 	uint16_t error = fresh_name(location);
 	if (error)
 		return error;
@@ -290,7 +299,7 @@ static uint16_t destroy_file(const struct os_location *location)
 	}
 	int mode = S_ISDIR(location->stat.st_mode) ? AT_REMOVEDIR : 0;
 	uint16_t error = 0;
-	if (!subject_current(location->parent, location->leaf, &location->stat))
+	if (!os_subject_current(location->parent, location->leaf, &location->stat))
 		error = OS_ACCESS;
 	else if (unlinkat(location->parent, location->leaf, mode) < 0)
 		error = os_errno(errno);
@@ -306,9 +315,11 @@ static uint16_t destroy_file(const struct os_location *location)
 /* GS/OS Reference, chapter 12, ProDOS FST, SetTimeStamp: a change of a file is one of all the folders that it is in. The call has done its
  * work by now, so a folder that belongs to another user keeps its date and is no error.
  */
-static void stamp_parents(const struct iigs_os *os, const char *path)
+void os_stamp_parents(const struct iigs_os *os, const char *path)
 {
 	char parent[OS_PATH];
+	if (os->stamp == OS_STAMP_FILE)
+		return;
 	strcpy(parent, path);
 	size_t length = strlen(parent);
 	if (parent[length - 1] == ':')
@@ -324,6 +335,8 @@ static void stamp_parents(const struct iigs_os *os, const char *path)
 			close(fd);
 		}
 		close(location.parent);
+		if (os->stamp == OS_STAMP_PARENT)
+			break;
 	}
 }
 
@@ -339,7 +352,7 @@ static uint16_t change_path(struct os_call *call, const struct os_location *from
 		return error;
 	if (from->volume != to.volume || to.root || from->root)
 		error = OS_PATH_PAIR;
-	else if (to.exists && !same_object(&from->stat, &to.stat))
+	else if (to.exists && !os_same_object(&from->stat, &to.stat))
 		error = OS_EXISTS;
 	else if (to.exists) {
 		/* A case-only rename uses the spelling the guest supplied. */
@@ -350,11 +363,13 @@ static uint16_t change_path(struct os_call *call, const struct os_location *from
 		}
 	}
 	if (!error && !to.exists) {
+		if (call->os->uppercase)
+			os_uppercase(to.leaf);
 		error = fresh_name(&to);
 		bool data_moved = false;
 		char old_name[OS_NAME + 1], new_name[OS_NAME + 1];
 		bool has = has_companion(from, old_name);
-		if (!error && !subject_current(from->parent, from->leaf, &from->stat))
+		if (!error && !os_subject_current(from->parent, from->leaf, &from->stat))
 			error = OS_ACCESS;
 		if (!error && os_host_rename_new(from->parent, from->leaf, to.parent, to.leaf) < 0)
 			error = errno == EINVAL ? OS_PATH_PAIR : os_errno(errno);
@@ -376,7 +391,7 @@ static uint16_t change_path(struct os_call *call, const struct os_location *from
 		if (error && data_moved)
 			(void)os_host_rename_new(to.parent, to.leaf, from->parent, from->leaf);
 		if (!error)
-			stamp_parents(call->os, path);
+			os_stamp_parents(call->os, path);
 	}
 	close(to.parent);
 	return error;
@@ -392,6 +407,7 @@ uint16_t os_named_file(struct os_call *call)
 	if (error)
 		return error;
 	unsigned op = call->operation;
+	call->os->last_device = (uint16_t)location.volume;
 	if (op != 6 && call->os->volumes[location.volume - 1].read_only)
 		error = OS_PROTECTED;
 	else if (op == 1)
@@ -405,18 +421,22 @@ uint16_t os_named_file(struct os_call *call)
 			error = get_info(call, &location, &metadata);
 		else if (!error && location.root)
 			error = OS_ACCESS;
-		else if (!error && !subject_current(location.parent, location.leaf, &location.stat))
+		else if (!error && !os_subject_current(location.parent, location.leaf, &location.stat))
 			error = OS_ACCESS;
 		else if (!error && (op == 2 || op == 4)) {
 			if (!(metadata.access & (op == 2 ? OS_DESTROY : OS_RENAME)))
 				error = OS_ACCESS;
+			else if (os_is_open(call->os, &location.stat))
+				error = OS_BUSY;
 			else
 				error = op == 2 ? destroy_file(&location) : change_path(call, &location, &metadata);
 		} else if (!error)
 			error = set_info(call, &location, &metadata);
 	}
 	close(location.parent);
-	if (!error && op != 6)
-		stamp_parents(call->os, path);
+	if (!error && op != 6) {
+		os_stamp_parents(call->os, path);
+		call->changed_volume = (uint16_t)location.volume;
+	}
 	return error;
 }

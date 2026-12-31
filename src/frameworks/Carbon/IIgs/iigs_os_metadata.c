@@ -99,7 +99,7 @@ static bool read_all(int fd, uint8_t *data, size_t size, uint64_t base)
 	return true;
 }
 
-static uint16_t copy(int to, uint64_t to_base, int from, uint64_t from_base, uint32_t size)
+uint16_t os_copy(int to, uint64_t to_base, int from, uint64_t from_base, uint32_t size)
 {
 	uint8_t bytes[16384];
 	while (size) {
@@ -343,7 +343,7 @@ static uint16_t write_pieces(int fd, const char filler[16], const struct piece *
 		big_write(entry + 4, 4, (uint32_t)offset);
 		big_write(entry + 8, 4, piece->size);
 		error = piece->bytes ? write_all(fd, piece->bytes, piece->size, offset) :
-			copy(fd, offset, piece->fd, piece->base, piece->size);
+			os_copy(fd, offset, piece->fd, piece->base, piece->size);
 		offset += piece->size;
 	}
 	return error ? error : write_all(fd, header, header_size, 0);

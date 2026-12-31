@@ -91,6 +91,87 @@ static void ditto(const char *from, const char *to)
 	CHECK(waitpid(pid, &status, 0) == pid && status == 0);
 }
 
+#define BLOCK 0x1000u
+#define NAME 0x2000u
+#define DATA 0x3000u
+
+/* A call of a program, without the program: its number and the fields of its parameter block, each with its size */
+struct field { uint8_t size; uint32_t value; };
+static struct iigs_memory memory;
+
+static uint16_t call(unsigned number, unsigned count, struct field *fields)
+{
+	struct iigs_call row = {.parameter_count = (uint8_t)count};
+	struct iigs_dispatch dispatch = {.os = os};
+	struct iigs_dispatch_result report = {.number = (uint16_t)number, .parameter_block = BLOCK, .call = &row};
+	struct iigs_invocation inv = {.dispatch = &dispatch, .memory = &memory, .report = &report};
+	uint32_t at = BLOCK + 2;
+	iigs_write(memory.ram + BLOCK, 2, count);
+	for (unsigned i = 0; i < count; ++i) {
+		row.parameter_bytes[i] = fields[i].size;
+		iigs_write(memory.ram + at, fields[i].size, fields[i].value);
+		at += fields[i].size;
+	}
+	uint16_t error = iigs_os_handler(&inv);
+	at = BLOCK + 2;
+	for (unsigned i = 0; i < count; ++i) {
+		fields[i].value = iigs_read(memory.ram + at, fields[i].size);
+		at += fields[i].size;
+	}
+	return error;
+}
+
+static uint32_t open_guest(const char *path, unsigned access, unsigned resource)
+{
+	iigs_write(memory.ram + NAME, 2, (uint32_t)strlen(path));
+	memcpy(memory.ram + NAME + 2, path, strlen(path));
+	struct field fields[] = {{2, 0}, {4, NAME}, {2, access}, {2, resource}};
+	CHECK(call(0x2010, 4, fields) == 0);
+	return fields[0].value;
+}
+
+static void close_guest(uint32_t number)
+{
+	CHECK(call(0x2014, 1, (struct field[]){{2, number}}) == 0);
+}
+
+/* What a program does with open files, and what the File Manager sees of it */
+static void open_files(const uint8_t *large)
+{
+	CHECK((memory.ram = calloc(IIGS_RAM_SIZE, 1)));
+	make("Text");
+	change("Text", 0xb3, 0xdb03, large, 100);
+	FSRef ref = reference("Text");
+	uint32_t number = open_guest(":Work:Text", 3, 1);
+	memcpy(memory.ram + DATA, large, 40000);
+	struct field transfer[] = {{2, number}, {4, DATA}, {4, 40000}, {4, 0}};
+	CHECK(call(0x2013, 4, transfer) == 0 && transfer[3].value == 40000);
+	FSCatalogInfo info;
+	CHECK(call(0x2015, 1, (struct field[]){{2, number}}) == 0);
+	CHECK(FSGetCatalogInfo(&ref, kFSCatInfoRsrcSizes, &info, NULL, NULL, NULL) == noErr && info.rsrcLogicalSize == 40000);
+	CHECK(call(0x2018, 3, (struct field[]){{2, number}, {2, 0}, {4, 50000}}) == 0);
+	close_guest(number);
+	CHECK(FSGetCatalogInfo(&ref, kFSCatInfoRsrcSizes, &info, NULL, NULL, NULL) == noErr && info.rsrcLogicalSize == 50000);
+	memset(memory.ram + DATA + 40000, 0, 10000);
+	expect("Text", 0xb3, 0xdb03, memory.ram + DATA, 50000);
+
+	/* The data of the file, and the folder: there is no sidecar in it for the guest. */
+	number = open_guest(":Work:Text", 3, 0);
+	CHECK(call(0x2013, 4, (struct field[]){{2, number}, {4, DATA}, {4, 10}, {4, 0}}) == 0);
+	CHECK(call(0x2015, 1, (struct field[]){{2, number}}) == 0);
+	close_guest(number);
+	CHECK(FSGetCatalogInfo(&ref, kFSCatInfoDataSizes, &info, NULL, NULL, NULL) == noErr && info.dataLogicalSize == 10);
+	number = open_guest(":Work", 1, 0);
+	struct field entry[] = {{2, number}, {2, 0}, {2, 1}, {2, 1}, {4, NAME}, {2, 0}, {2, 0}, {4, 0}};
+	iigs_write(memory.ram + NAME, 2, 64);
+	CHECK(call(0x201c, 8, entry) == 0 && entry[5].value == 1 && entry[6].value == 0xb3 && entry[7].value == 10);
+	CHECK(iigs_read(memory.ram + NAME + 2, 2) == 4 && !memcmp(memory.ram + NAME + 4, "Text", 4));
+	CHECK(call(0x201c, 8, entry) == 0x61);
+	close_guest(number);
+	CHECK(unlink("Text") == 0);
+	free(memory.ram);
+}
+
 int main(int argc, char **argv)
 {
 	char root[] = "/tmp/iigs-files.XXXXXX";
@@ -157,6 +238,8 @@ int main(int argc, char **argv)
 	CHECK(FSWriteFork(file, fsFromStart, 0, 500, large, &written) == noErr && FSCloseFork(file) == noErr);
 	expect("Text", 0x06, 0x2000, large, 500);
 	CHECK(unlink("Text") == 0);
+
+	open_files(large);
 
 	iigs_os_destroy(os);
 	/* Nothing is left over, sidecars included. */

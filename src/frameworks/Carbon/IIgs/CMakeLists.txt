@@ -98,7 +98,7 @@ if (Python3_Interpreter_FOUND)
 		DEPENDS iigs_calls.py iigs_calls.tsv
 		VERBATIM)
 	add_library(iigs_system STATIC iigs_dispatch.c iigs_memory_tools.c iigs_file_type.c iigs_os.c iigs_os_files.c
-		iigs_os_host.c iigs_os_metadata.c iigs_os_path.c ${CMAKE_CURRENT_BINARY_DIR}/iigs_calls.inc)
+		iigs_os_control.c iigs_os_device.c iigs_os_host.c iigs_os_metadata.c iigs_os_open.c iigs_os_path.c ${CMAKE_CURRENT_BINARY_DIR}/iigs_calls.inc)
 	target_include_directories(iigs_system PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
 	target_link_libraries(iigs_system PUBLIC iigs_loader iigs_cpu)
 
@@ -113,6 +113,13 @@ if (Python3_Interpreter_FOUND)
 	foreach(check types written sidecar forks dates system bounds confinement names random)
 		add_test(NAME iigs_os_${check} COMMAND test_iigs_os ${check} ${CMAKE_CURRENT_BINARY_DIR} ${IIGS_TESTS}/file_types.tsv)
 		set_tests_properties(iigs_os_${check} PROPERTIES SKIP_RETURN_CODE 77)
+	endforeach()
+
+	add_executable(test_iigs_os_open ${IIGS_TESTS}/check_os_open.c)
+	target_link_libraries(test_iigs_os_open PRIVATE iigs_system)
+	foreach(check transfer positions access information levels references resources backup directory filesystem devices sessions quit
+			notifications replaced)
+		add_test(NAME iigs_os_open_${check} COMMAND test_iigs_os_open ${check} ${CMAKE_CURRENT_BINARY_DIR})
 	endforeach()
 else()
 	iigs_skipped_test(iigs_omf "Python 3 is not installed")
