@@ -32,6 +32,7 @@ enum iigs_dispatch_stop {
 	IIGS_DISPATCH_QUIT,           /* the program has ended; see iigs_os_quit_result */
 	IIGS_DISPATCH_SHUTDOWN,       /* a program has shut the system down */
 	IIGS_DISPATCH_SYSTEM_FAILURE, /* the original stops with its failure screen; error has the number */
+	IIGS_DISPATCH_TEXT_INPUT,     /* the program waits for a character; go on with iigs_dispatch_resume_text */
 };
 
 /* The last call. After IIGS_STOP_TRAP, stop says why the processor cannot go on. */
@@ -74,7 +75,7 @@ struct iigs_guest_frame {
 struct iigs_os;
 struct iigs_tools;
 /* The state of one machine. The embedder sets mm, and os, tools, libraries and unserved if it has any, and the rest to zero. Without tools
- * (iigs_tools.h) there is no Tool Locator and no Miscellaneous Tool Set.
+ * (iigs_tools.h) the Memory Manager is the only tool set of its own.
  */
 struct iigs_dispatch {
 	struct iigs_mm *mm;
@@ -114,5 +115,10 @@ bool iigs_dispatch_trap(void *context, struct iigs_cpu *cpu);
  */
 bool iigs_dispatch_launch(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu,
 	const struct iigs_omf *file, uint16_t owner, struct iigs_omf_image *image, struct iigs_omf_error *error);
+
+/* Ask again for the character that a call of the Text Tool Set waits for. False if there is still none, or for another reason that the
+ * result tells.
+ */
+bool iigs_dispatch_resume_text(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu);
 
 #endif

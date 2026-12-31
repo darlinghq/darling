@@ -53,9 +53,10 @@ static const struct iigs_handler_table *const own_toolsets[256] = {
 	[1] = &iigs_locator_handlers,
 	[2] = &iigs_memory_handlers,
 	[3] = &iigs_misc_handlers,
+	[12] = &iigs_text_handlers,
 };
 
-/* The first and the third need the state in dispatch->tools. */
+/* All but the Memory Manager need the state in dispatch->tools. */
 static const struct iigs_handler_table *own_toolset(const struct iigs_dispatch *dispatch, uint8_t number)
 {
 	return number == 2 || (dispatch->tools && dispatch->mm) ? own_toolsets[number] : NULL;
@@ -105,6 +106,7 @@ uint16_t iigs_tool_version(const struct iigs_dispatch *dispatch, uint8_t set)
 {
 	static const uint16_t versions[256] = {
 		[1] = IIGS_TOOL_LOCATOR_VERSION, [2] = IIGS_MM_VERSION, [3] = IIGS_MISC_TOOLS_VERSION,
+		[12] = IIGS_TEXT_TOOLS_VERSION,
 	};
 	if (dispatch->toolsets[set].handlers)
 		return dispatch->toolsets[set].version;
@@ -364,6 +366,14 @@ static bool return_from_guest(struct iigs_dispatch *dispatch, struct iigs_cpu *c
 	return invoke(dispatch, cpu, resume, &returned);
 }
 
+bool iigs_dispatch_resume_text(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu)
+{
+	if (dispatch->result.stop != IIGS_DISPATCH_TEXT_INPUT || dispatch->result.vector != ((uint32_t)cpu->pbr << 16 | cpu->pc))
+		return false;
+	dispatch->result.stop = IIGS_DISPATCH_NONE;
+	return invoke(dispatch, cpu, iigs_text_continue, NULL);
+}
+
 static bool continue_launch(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu, struct iigs_omf_error *error)
 {
 	struct iigs_omf_image *image = dispatch->image;
@@ -382,7 +392,7 @@ static bool continue_launch(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu
 		entry.s = stack_address(cpu, 0u - (unsigned)sizeof(rtl));
 		if (!stack_write(&entry, 1, rtl, sizeof(rtl))) {
 			if (error)
-				*error = (struct iigs_omf_error){0, "cannot push initialization return frame"};
+				*error = (struct iigs_omf_error){.message = "cannot push initialization return frame"};
 			goto invalid;
 		}
 		/* GUESS: the loader runs in the full native mode, as a program does; the manual leaves the registers of the segment open. */
@@ -416,7 +426,7 @@ bool iigs_dispatch_launch(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu,
 {
 	if (dispatch->guest_depth || dispatch->launch.active) {
 		if (error)
-			*error = (struct iigs_omf_error){0, "another dispatch operation is in progress"};
+			*error = (struct iigs_omf_error){.message = "another dispatch operation is in progress"};
 		return false;
 	}
 	if (!iigs_omf_prepare(file, dispatch->mm, owner, image, error))
@@ -424,7 +434,7 @@ bool iigs_dispatch_launch(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu,
 	if (!image->entry) {
 		iigs_omf_unload(dispatch->mm, image);
 		if (error)
-			*error = (struct iigs_omf_error){0, "load file has no main entry"};
+			*error = (struct iigs_omf_error){.message = "load file has no main entry"};
 		return false;
 	}
 	iigs_dispatch_install(dispatch, cpu);
