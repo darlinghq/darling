@@ -29,9 +29,13 @@
 
 BUILTIN(QRCodeGenerator, CIQRCodeGenerator, CIQRCodeGenerator)
 BUILTIN(additionCompositingFilter, CICompositeOperation, CIAdditionCompositing)
+BUILTIN(areaAverageFilter, CIAreaAverage, CIAreaAverage)
+BUILTIN(areaMaximumFilter, CIAreaMaximum, CIAreaMaximum)
+BUILTIN(areaMinimumFilter, CIAreaMinimum, CIAreaMinimum)
 BUILTIN(blendWithAlphaMaskFilter, CIBlendWithMask, CIBlendWithAlphaMask)
 BUILTIN(blendWithMaskFilter, CIBlendWithMask, CIBlendWithMask)
 BUILTIN(blendWithRedMaskFilter, CIBlendWithMask, CIBlendWithRedMask)
+BUILTIN(boxBlurFilter, CIBoxBlur, CIBoxBlur)
 BUILTIN(checkerboardGeneratorFilter, CICheckerboardGenerator, CICheckerboardGenerator)
 BUILTIN(colorBlendModeFilter, CICompositeOperation, CIColorBlendMode)
 BUILTIN(colorBurnBlendModeFilter, CICompositeOperation, CIColorBurnBlendMode)

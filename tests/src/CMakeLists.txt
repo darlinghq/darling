@@ -4892,6 +4892,7 @@ darling_guest_test(coreimage_color_filters LIBRARIES CoreImage CoreGraphics)
 darling_guest_test(coreimage_generator_filters LIBRARIES CoreImage CoreGraphics)
 darling_guest_test(coreimage_compositing_filters LIBRARIES CoreImage CoreGraphics)
 darling_guest_test(coreimage_filter_methods LIBRARIES CoreImage CoreGraphics)
+darling_guest_test(coreimage_area_filters LIBRARIES CoreImage CoreGraphics)
 darling_guest_test(coreimage_planar_buffer LIBRARIES CoreImage CoreGraphics CoreVideo)
 darling_guest_test(coreimage_render_planar LIBRARIES CoreImage CoreGraphics CoreVideo)
 # these include headers of private frameworks

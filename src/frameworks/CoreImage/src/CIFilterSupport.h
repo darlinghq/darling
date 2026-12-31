@@ -86,6 +86,16 @@ CIImage *CIFilterBlend(CIImage *image, CIImage *background, CICombineFunction fu
 CIImage *CIFilterMasked(CIImage *image, CIImage *background, CIImage *mask, CICombineFunction function,
     float (*value)(CIPixel pixel));
 
+typedef enum {
+    kCIAreaAverage,
+    kCIAreaMaximum,
+    kCIAreaMinimum,
+} CIAreaStatistic;
+
+/* A 1 x 1 image at the origin with the statistic of the image's pixels in the rectangle; the empty image if they
+   have none in common, nil without an image. */
+CIImage *CIFilterArea(CIImage *image, CIVector *area, CIAreaStatistic statistic);
+
 #pragma mark Blend modes
 
 /* The result of the W3C Compositing and Blending specification for a mode that works on the straight colours, here

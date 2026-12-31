@@ -221,3 +221,53 @@ CIImage *CIFilterMasked(CIImage *image, CIImage *background, CIImage *mask, CICo
     }
     return top == nil && bottom == nil ? nil : combined(top, bottom, selector, function, extent);
 }
+
+// QUIRK: only the whole pixels of the rectangle that are inside the image count. A rectangle of size zero (the default) or outside
+// the image and an infinite image without a rectangle give the empty image. Not documented. Evidence: black-box
+// Without an image the result is the empty image too. Test: coreimage_area_filters
+CIImage *CIFilterArea(CIImage *image, CIVector *area, CIAreaStatistic statistic)
+{
+    CIImageNode *input = [image _node];
+    CGRect rect = CGRectIntersection(area != nil ? [area CGRectValue] : CGRectZero, extentOf(input));
+    if (input == nil || CGRectIsNull(rect) || CGRectIsEmpty(rect) || CGRectIsInfinite(rect)) {
+        return [CIImage emptyImage];
+    }
+    double left = ceil(CGRectGetMinX(rect)), bottom = ceil(CGRectGetMinY(rect));
+    rect = CGRectMake(left, bottom, floor(CGRectGetMaxX(rect)) - left, floor(CGRectGetMaxY(rect)) - bottom);
+    if (rect.size.width < 1 || rect.size.height < 1) {
+        return [CIImage emptyImage];
+    }
+    if (!(rect.size.width <= 32768 && rect.size.height <= 32768)) {
+        return [CIImage emptyImage];
+    }
+    input = [input nodeForArea: rect];
+    long width = rect.size.width, height = rect.size.height;
+    double sum[4] = {0, 0, 0, 0};
+    float result[4] = {0, 0, 0, 0};
+    BOOL first = YES;
+    CIPixel line[256];
+    for (long y = 0; y < height; y++) {
+        for (long x = 0; x < width; x += 256) {
+            long count = width - x < 256 ? width - x : 256;
+            [input getPixels: line count: count x: rect.origin.x + x + 0.5 y: rect.origin.y + y + 0.5 dx: 1 dy: 0];
+            for (long i = 0; i < count; i++) {
+                float c[4] = {line[i].r, line[i].g, line[i].b, line[i].a};
+                for (int k = 0; k < 4; k++) {
+                    sum[k] += c[k];
+                    if (first || (statistic == kCIAreaMaximum ? c[k] > result[k] : c[k] < result[k])) {
+                        result[k] = c[k];
+                    }
+                }
+                first = NO;
+            }
+        }
+    }
+    if (statistic == kCIAreaAverage) {
+        for (int k = 0; k < 4; k++) {
+            result[k] = sum[k] / ((double) width * height);
+        }
+    }
+    CIPixel pixel = {result[0], result[1], result[2], result[3]};
+    CIImageNode *node = [[CIImageNode nodeWithPixel: pixel] nodeByCroppingToRect: CGRectMake(0, 0, 1, 1)];
+    return [[[CIImage alloc] _initWithNode: node] autorelease];
+}
