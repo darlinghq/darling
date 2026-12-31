@@ -42,6 +42,7 @@ struct iigs_managers {
 		uint32_t colors;          /* the color table of new windows that name none, or 0 */
 		struct iigs_window *list;
 	} windows;
+	struct iigs_window *closed_windows; /* see iigs_windows_enter */
 
 	struct {
 		bool started;

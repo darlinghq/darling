@@ -9,6 +9,7 @@ void iigs_managers_create(struct iigs_managers *managers, struct iigs_qd *qd)
 
 void iigs_managers_destroy(struct iigs_managers *managers)
 {
+	managers->dispatch = NULL; /* No call is active any more. */
 	iigs_windows_close(managers);
 	iigs_events_close(managers);
 	iigs_fonts_close(managers);
