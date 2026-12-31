@@ -560,5 +560,6 @@ static const iigs_handler handlers[] = {
 	[0x0e] = load_tools, [0x0f] = load_one, [0x10] = unload_one,
 	[0x11] = mount_volume, [0x12] = mount_volume, [0x13] = save_text, [0x14] = restore_text,
 	[0x15] = message_center, [0x16] = housekeeping, [0x17] = message_by_name,
+	[0x18] = iigs_start_up_tools, [0x19] = iigs_shut_down_tools,
 };
 const struct iigs_handler_table iigs_locator_handlers = IIGS_HANDLER_TABLE(handlers);

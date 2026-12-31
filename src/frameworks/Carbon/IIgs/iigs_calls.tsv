@@ -27,6 +27,8 @@ tool	1401	RestoreTextState	0	4	Toolbox Ref. 2, ch. 24
 tool	1501	MessageCenter	0	2,2,4	Toolbox Ref. 2, ch. 24
 tool	1601	SetDefaultTPT	0	-	Toolbox Ref. 3, ch. 51
 tool	1701	MessageByName	4	2,4	Toolbox Ref. 3, ch. 51
+tool	1801	StartUpTools	4	2,2,4	Toolbox Ref. 3, ch. 51
+tool	1901	ShutDownTools	0	2,4	Toolbox Ref. 3, ch. 51
 tool	0102	MMBootInit	0	-	Toolbox Ref. 1, ch. 12
 tool	0202	MMStartUp	2	-	Toolbox Ref. 1, ch. 12
 tool	0302	MMShutDown	0	2	Toolbox Ref. 1, ch. 12

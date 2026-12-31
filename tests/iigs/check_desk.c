@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Lubos Dolezel
 //
-// The calls of the Desk Manager, made by a guest program
+// The calls of the Desk Manager, and StartUpTools and ShutDownTools, made by a guest program
 
 #include "tool_test.h"
 
@@ -27,8 +27,11 @@ enum { CODE, EVENT, ANSWER, RESULT, APPLICATION, CLOSED, TOLD, CHOSEN, RUNS, RUN
 #define WORD(n) (SEEN + 2 * (n))
 #define RECORD 0x034500u
 #define STRINGS 0x034600u
+#define PATH 0x034700u
 #define A_WINDOW 0x034800u
 #define OTHER_WINDOW 0x034900u
+#define CODE_OF_TOOLS 0x035000u
+#define LOG 0x033000u /* of the tool sets below: the size of what follows, then the numbers of the calls and their parameters */
 
 #define LONG(address) (uint8_t)(address), (uint8_t)((address) >> 8), (uint8_t)((address) >> 16)
 #define COUNT_UP(address) 0xaf, LONG(address), 0x1a, 0x8f, LONG(address) /* LDA, INC, STA */
@@ -40,7 +43,7 @@ struct fixture {
 	int dir;
 	uint64_t tick;
 	uint32_t front;
-	unsigned selected, clicked, built_in, menu, entries, shown;
+	unsigned selected, clicked, built_in, menu, entries, shown, missing;
 	uint16_t choices[8];
 	bool close, text;
 	char title[40];
@@ -49,6 +52,11 @@ struct fixture {
 static uint64_t ticks(void *context)
 {
 	return ((const struct fixture *)context)->tick;
+}
+
+static void missing_toolset(void *context, uint16_t number)
+{
+	((struct fixture *)context)->missing = number;
 }
 
 static bool text_state(void *context, bool restore, uint32_t *token)
@@ -161,7 +169,7 @@ static struct fixture *start(const char *directory)
 	f->c.dispatch.mm = f->m.mm;
 	f->c.dispatch.os = iigs_os_create();
 	f->c.dispatch.tools = iigs_tools_create((struct iigs_tools_host){
-		.context = f, .ticks = ticks, .text_state = text_state, .desk_window = desk_window,
+		.context = f, .ticks = ticks, .missing_toolset = missing_toolset, .text_state = text_state, .desk_window = desk_window,
 		.desk_menu = desk_menu, .desk_choose = desk_choose, .desk_builtin = desk_builtin,
 	}, NULL);
 	CHECK(f->c.dispatch.os && f->c.dispatch.tools);
@@ -407,6 +415,168 @@ static void classic_accessories(struct fixture *f)
 	CHECK(OK(0405, NORMAL) == 0x303 && OK(0405, EDGE) == 0x303 && !OK(0105, NORMAL) && !OK(0105, EDGE));
 }
 
+/* A tool set of the guest. Its functions note their number and the words of their parameters in the log, take the parameters off the stack,
+ * and return the error that is in the word at failing + 2 * function. */
+static void tool_set(struct fixture *f, uint8_t set, unsigned words, uint16_t version, uint16_t error)
+{
+	enum { FUNCTIONS = 0x15, SPACE = 0x400 };
+	uint32_t table = CODE_OF_TOOLS + set * SPACE;
+	uint8_t *ram = f->c.memory->ram;
+	memset(ram + table, 0, SPACE);
+	put(&f->c, table, 4, FUNCTIONS);
+	uint8_t *out = ram + table + FUNCTIONS * 4;
+	for (unsigned function = 1; function < FUNCTIONS; ++function) {
+		if (function > 4 && function != 0x0a && function != 0x14)
+			continue;
+		put(&f->c, table + function * 4, 4, (uint32_t)(out - ram) - 1);
+		if (function == 4) {
+			const uint8_t code[] = {0xa9, (uint8_t)version, (uint8_t)(version >> 8), 0x83, 7, 0xa9, 0, 0, 0x18, 0x6b};
+			memcpy(out, code, sizeof(code));
+			out += sizeof(code);
+			continue;
+		}
+		unsigned count = function == 2 ? words : 0;
+		uint16_t result = function == 2 ? error : function == 3 ? 0x0303 : 0;
+		const uint8_t begin[] = {0x9b, 0xaf, LONG(LOG), 0xaa, 0x98, 0x9f, LONG(LOG + 2), 0xe8, 0xe8}; /* TXY, LDA, TAX, TYA, STA, INX, INX */
+		memcpy(out, begin, sizeof(begin));
+		out += sizeof(begin);
+		for (unsigned i = count; i-- > 0; ) {
+			const uint8_t word[] = {0xa3, (uint8_t)(7 + 2 * i), 0x9f, LONG(LOG + 2), 0xe8, 0xe8};
+			memcpy(out, word, sizeof(word));
+			out += sizeof(word);
+		}
+		const uint8_t end[] = {0x8a, 0x8f, LONG(LOG)};
+		memcpy(out, end, sizeof(end));
+		out += sizeof(end);
+		for (unsigned i = 6; count && i; i -= 2) {
+			const uint8_t move[] = {0xa3, (uint8_t)(i - 1), 0x83, (uint8_t)(i - 1 + 2 * count)};
+			memcpy(out, move, sizeof(move));
+			out += sizeof(move);
+		}
+		const uint8_t leave[] = {
+			0x3b, 0x18, 0x69, (uint8_t)(2 * count), 0, 0x1b, 0xa9, (uint8_t)result, (uint8_t)(result >> 8), 0xc9, 1, 0, 0x6b,
+		};
+		memcpy(out, leave, sizeof(leave));
+		out += sizeof(leave);
+	}
+	CHECK(out <= ram + table + SPACE);
+	CHECK(!OK(0a01, NORMAL, 0, set, table));
+}
+
+static void check_log(struct fixture *f, const uint16_t *words, unsigned count)
+{
+	const uint8_t *log = f->c.memory->ram + LOG;
+	if (iigs_read(log, 2) != 2 * count)
+		fprintf(stderr, "%u words in the log, not %u\n", iigs_read(log, 2) / 2, count);
+	for (unsigned i = 0; i < count; ++i) {
+		if (iigs_read(log + 2 + 2 * i, 2) != words[i])
+			fprintf(stderr, "word %u is %04x, not %04x\n", i, iigs_read(log + 2 + 2 * i, 2), words[i]);
+		CHECK(iigs_read(log + 2 + 2 * i, 2) == words[i]);
+	}
+	CHECK(iigs_read(log, 2) == 2 * count);
+	put(&f->c, LOG, 2, 0);
+}
+#define LOGGED(...) check_log(f, (const uint16_t[]){__VA_ARGS__}, sizeof((const uint16_t[]){__VA_ARGS__}) / 2)
+
+static uint32_t record(struct fixture *f, uint8_t *bytes, uint16_t mode, const uint8_t *sets, unsigned count)
+{
+	memset(bytes, 0, 12);
+	iigs_write(bytes + 2, 2, mode);
+	iigs_write(bytes + 6, 4, 0x123456); /* not a handle; it is only an output of StartUpTools */
+	iigs_write(bytes + 10, 2, count);
+	for (unsigned i = 0; i < count; ++i) {
+		iigs_write(bytes + 12 + 4 * i, 2, sets[i]);
+		iigs_write(bytes + 14 + 4 * i, 2, 0x0100);
+	}
+	CHECK(iigs_guest_write(f->c.memory, RECORD, bytes, 12 + 4 * count));
+	return 12 + 4 * count;
+}
+
+/* Toolbox Reference 3, 51-3 to 51-12, 51-17 to 51-19 and E-69; System 6.0.1 Programmer's Reference, p. 32; Technical Notes 24 and 83 */
+static void start_up_tools(struct fixture *f)
+{
+	static const struct { uint8_t set, words; } sets[] = {
+		{0x04, 4}, {0x06, 7}, {0x0e, 1}, {0x0f, 2}, {0x10, 2}, {0x12, 0}, {0x14, 2}, {0x17, 2}, {0x19, 3}, {0x1a, 4}, {0x23, 0},
+	};
+	uint8_t bytes[12 + 4 * 16];
+	const uint8_t *ram = f->c.memory->ram;
+	struct iigs_mm_block block;
+	uint16_t id = f->m.id;
+	ERR(1801, EDGE, 0x103, id, 3, RECORD);
+	ERR(1801, EDGE, 0x103, id, 0, 0);
+	ERR(1801, EDGE, 0x103, id, 1, 0x123456);
+	uint32_t size = record(f, bytes, 0x80, (const uint8_t[]){0x99}, 1);
+	put(&f->c, RECORD, 2, 1);
+	ERR(1801, EDGE, 0x103, id, 0, RECORD);
+	put(&f->c, RECORD, 2, 0);
+	ERR(1801, EDGE, 0x207, 0x3fff, 0, RECORD);
+	ERR(1801, EDGE, 0x46, id, 0, RECORD); /* GS/OS runs no program. */
+
+	/* The program has a resource fork with a record in it. */
+	const char *path = ":Test:Main";
+	put(&f->c, PATH, 2, (uint32_t)strlen(path));
+	CHECK(iigs_guest_write(f->c.memory, PATH + 2, path, (uint32_t)strlen(path)));
+	CHECK(!OK(021e, NORMAL, id) && !OK(091e, NORMAL, 0, 6, 0xc3, PATH));
+	uint32_t file = OK(0a1e, NORMAL, 3, 0, PATH);
+	size = record(f, bytes, 0, (const uint8_t[]){0x04}, 1);
+	CHECK(!OK(0c1e, NORMAL, block_of(f, id, bytes, size), 0, 0x8013, 9) && !OK(0b1e, NORMAL, file) && !OK(031e, NORMAL));
+	CHECK(!iigs_os_set_program(f->c.dispatch.os, path));
+
+	record(f, bytes, 0x80, (const uint8_t[]){0x99}, 1);
+	ERR(1801, EDGE, 0x104, id, 0, RECORD);
+	CHECK(f->missing == 0x99 && OK(141e, NORMAL) == 0x401e); /* The Resource Manager is shut down again. */
+	for (unsigned i = 0; i < sizeof(sets) / sizeof(*sets); ++i)
+		tool_set(f, sets[i].set, sets[i].words, 0x0201, 0);
+	put(&f->c, LOG, 2, 0);
+	record(f, bytes, 0x80, (const uint8_t[]){0x04}, 1);
+	put(&f->c, RECORD + 14, 2, 0x0202);
+	ERR(1801, EDGE, 0x104, id, 0, RECORD);
+	put(&f->c, RECORD + 14, 2, 0x0201);
+	put(&f->c, LOG, 2, 0);
+
+	/* In any order, with some that are there in any case, twice, or not in the manual */
+	record(f, bytes, 0x80, (const uint8_t[]){5, 0x23, 0x1a, 0x19, 0x17, 0x14, 0x0f, 0x10, 0x0e, 0x06, 0x12, 0x04, 3, 0x1e, 1, 4}, 16);
+	CHECK(OK(1801, NORMAL, id, 0, RECORD) == RECORD && OK(0605, NORMAL) == 1 && OK(061e, NORMAL) == 1 && OK(141e, NORMAL) == id);
+	uint32_t pages = iigs_read(ram + RECORD + 6, 4);
+	file = iigs_read(ram + RECORD + 4, 2);
+	CHECK(file && OK(121e, NORMAL) == file && iigs_mm_info(f->m.mm, pages, &block) && block.owner == id && block.size == 0xb00);
+	CHECK(block.address < 0x10000 && !(block.address & 0xff));
+	uint16_t page = (uint16_t)block.address;
+	LOGGED(0x204, page, 0x80, 160, id, 0x212, 0x206, (uint16_t)(page + 0x300), 20, 0, 640, 0, 200, id, 0x20e, id,
+		0x210, id, (uint16_t)(page + 0x400), 0x20f, id, (uint16_t)(page + 0x500), 0x214, id, (uint16_t)(page + 0x600),
+		0x217, id, (uint16_t)(page + 0x700), 0x219, 0, 0, 0, 0x21a, (uint16_t)(page + 0x800), 0, 0, 20, 0x141a, 0x223, 0x0a12);
+	/* An error of a tool set does not keep the others from being shut down; it is returned at the end. */
+	ERR(1901, EDGE, 0x303, 0, RECORD);
+	LOGGED(0x323, 0x31a, 0x319, 0x317, 0x314, 0x30f, 0x310, 0x30e, 0x306, 0x312, 0x304);
+	CHECK(!OK(0605, NORMAL) && OK(141e, NORMAL) == 0x401e && !iigs_mm_info(f->m.mm, pages, &block));
+
+	/* A record in a block, and one in a resource. Standard File may have been shut down by an accessory. */
+	size = record(f, bytes, 0, (const uint8_t[]){0x17}, 1);
+	uint32_t handle = block_of(f, id, bytes, size);
+	CHECK(OK(1801, NORMAL, id, 1, handle) == handle && !OK(1901, NORMAL, 1, handle) && !iigs_mm_info(f->m.mm, handle, &block));
+	put(&f->c, LOG, 2, 0);
+	ERR(1801, EDGE, 0x1e06, id, 2, 8);
+	handle = OK(1801, NORMAL, id, 2, 9);
+	CHECK(iigs_mm_info(f->m.mm, handle, &block) && iigs_read(ram + block.address + 4, 2) == OK(121e, NORMAL));
+	CHECK(iigs_mm_info(f->m.mm, iigs_read(ram + block.address + 6, 4), &block));
+	LOGGED(0x204, (uint16_t)block.address, 0, 160, id);
+	ERR(1901, EDGE, 0x303, 1, handle);
+	CHECK(!iigs_mm_info(f->m.mm, handle, &block) && !OK(1901, EDGE, 0, 0));
+	ERR(1901, EDGE, 0x103, 2, 9);
+	put(&f->c, LOG, 2, 0);
+
+	/* One that does not start: those before it are shut down, and the program keeps its block. */
+	tool_set(f, 0x0e, 1, 0x0201, 0x0e01);
+	put(&f->c, LOG, 2, 0);
+	size = record(f, bytes, 0, (const uint8_t[]){0x0e, 0x06, 0x17}, 3);
+	handle = block_of(f, id, bytes, size);
+	struct outcome out = RUN(1801, EDGE, id, 1, handle);
+	CHECK(out.error == 0x0e01 && !iigs_read(out.bytes, 4) && iigs_mm_info(f->m.mm, handle, &block) && OK(141e, NORMAL) == 0x401e);
+	page = (uint16_t)iigs_read(ram + LOG + 4, 2);
+	LOGGED(0x206, page, 20, 0, 320, 0, 200, id, 0x20e, id, 0x306);
+	CHECK(f->c.coverage[0x18][1] == (NORMAL | EDGE) && f->c.coverage[0x19][1] == (NORMAL | EDGE));
+}
+
 int main(int argc, char **argv)
 {
 	CHECK(argc == 3);
@@ -416,6 +586,8 @@ int main(int argc, char **argv)
 		tasks(f);
 		classic_accessories(f);
 		check_coverage(&f->c, 5);
+	} else if (!strcmp(argv[1], "start_tools")) {
+		start_up_tools(f);
 	} else {
 		CHECK(!strcmp(argv[1], "random") && !OK(0e05, NORMAL, new_accessory(f, f->m.id, ACTION, 0, 0x2e)) && !OK(1e05, NORMAL, 1));
 		CHECK(!OK(0f05, NORMAL, classic_accessory(f, "Test")) && OK(1505, NORMAL, 1));

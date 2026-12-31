@@ -47,6 +47,16 @@ struct iigs_text_transfer {
 	bool reading, echo, line, single, done;
 };
 
+/* Where StartUpTools or ShutDownTools is, while it waits for a call of a tool set */
+struct iigs_tool_start {
+	uint32_t record, pages, path;  /* the record's address or handle, and handles */
+	uint32_t page;                 /* the address of the next tool set's direct pages */
+	uint16_t owner, kind, mode, file, error;
+	uint8_t sets[256];             /* in the order in which they start */
+	unsigned loaded, count, started; /* loaded: entries of the record; the others count in sets */
+	bool running, stopping, disposes; /* disposes: of the record, at the end */
+};
+
 struct iigs_tools {
 	struct iigs_tools_host host;
 	struct iigs_tool_slot slots[2][256], defaults[256]; /* the system's tool sets, then the user's; what TLShutDown goes back to */
@@ -60,6 +70,7 @@ struct iigs_tools {
 	struct iigs_text_transfer transfers[IIGS_GUEST_DEPTH + 1]; /* a driver of the guest can make calls too */
 	bool text_active;
 
+	struct iigs_tool_start starts[IIGS_GUEST_DEPTH + 1];
 	struct iigs_resources *resources;
 	struct iigs_desk *desk;
 
@@ -76,6 +87,9 @@ struct iigs_tools {
 
 extern const struct iigs_handler_table iigs_locator_handlers, iigs_misc_handlers, iigs_text_handlers, iigs_loader_handlers;
 extern const struct iigs_handler_table iigs_resource_handlers, iigs_desk_handlers;
+
+uint16_t iigs_start_up_tools(struct iigs_invocation *call);
+uint16_t iigs_shut_down_tools(struct iigs_invocation *call);
 
 /* TextBootInit */
 void iigs_text_reset(struct iigs_tools *tools);
