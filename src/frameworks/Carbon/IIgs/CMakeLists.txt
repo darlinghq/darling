@@ -1,0 +1,60 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Lubos Dolezel
+#
+# The parts of the Apple IIgs support that need nothing from Darling, built with the build machine's compiler for the host
+# tests in tests/iigs, which ctest runs. Nothing here is installed. The directory can also be configured by itself:
+#   cmake -S src/frameworks/Carbon/IIgs -B build
+cmake_minimum_required(VERSION 3.16)
+if (CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+	project(iigs C)
+	enable_testing()
+endif()
+get_filename_component(IIGS_TESTS ${CMAKE_CURRENT_LIST_DIR}/../../../../tests/iigs ABSOLUTE)
+
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_C_STANDARD_REQUIRED ON)
+add_compile_options(-Wall -Wextra -Wshadow -Wconversion)
+
+# The memory and the 65C816 processor
+add_library(iigs_cpu STATIC iigs_cpu.c iigs_machine.c)
+target_include_directories(iigs_cpu PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+
+add_executable(test_iigs_cpu_machine ${IIGS_TESTS}/check_cpu_machine.c)
+target_link_libraries(test_iigs_cpu_machine PRIVATE iigs_cpu)
+add_test(NAME iigs_cpu_machine COMMAND test_iigs_cpu_machine)
+
+# A test whose tool or library is absent is still listed, and says what it needs.
+function(iigs_skipped_test name reason)
+	add_test(NAME ${name} COMMAND sh -c "echo 'skipped: ${reason}'; exit 77")
+	set_tests_properties(${name} PROPERTIES SKIP_RETURN_CODE 77)
+endfunction()
+
+# The public single-step tests, https://github.com/SingleStepTests/65816 (MIT). They are several gigabytes and not part of
+# Darling: clone them by hand and give the folder. zlib reads them plain or packed.
+set(IIGS_TESTS65816_DIR "" CACHE PATH "The folder v1 of a copy of https://github.com/SingleStepTests/65816, for the test iigs_cpu_vectors")
+find_package(ZLIB QUIET)
+if (ZLIB_FOUND)
+	add_executable(test_iigs_cpu_vectors ${IIGS_TESTS}/check_cpu_vectors.c)
+	target_link_libraries(test_iigs_cpu_vectors PRIVATE iigs_cpu ZLIB::ZLIB)
+	add_test(NAME iigs_cpu_vectors COMMAND test_iigs_cpu_vectors "${IIGS_TESTS65816_DIR}")
+	set_tests_properties(iigs_cpu_vectors PROPERTIES SKIP_RETURN_CODE 77)
+else()
+	iigs_skipped_test(iigs_cpu_vectors "zlib is not installed")
+endif()
+
+# A guest program, made with the assembler and the linker of cc65 (https://cc65.github.io)
+find_program(CA65 ca65)
+find_program(LD65 ld65)
+if (CA65 AND LD65)
+	add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/cpu_arithmetic.bin
+		COMMAND ${CA65} -o cpu_arithmetic.o ${IIGS_TESTS}/cpu_arithmetic.s
+		COMMAND ${LD65} -C ${IIGS_TESTS}/cpu_arithmetic.cfg -o cpu_arithmetic.bin cpu_arithmetic.o
+		DEPENDS ${IIGS_TESTS}/cpu_arithmetic.s ${IIGS_TESTS}/cpu_arithmetic.cfg
+		WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}
+		VERBATIM)
+	add_executable(test_iigs_cpu_arithmetic ${IIGS_TESTS}/check_cpu_arithmetic.c ${CMAKE_CURRENT_BINARY_DIR}/cpu_arithmetic.bin)
+	target_link_libraries(test_iigs_cpu_arithmetic PRIVATE iigs_cpu)
+	add_test(NAME iigs_cpu_arithmetic COMMAND test_iigs_cpu_arithmetic ${CMAKE_CURRENT_BINARY_DIR}/cpu_arithmetic.bin)
+else()
+	iigs_skipped_test(iigs_cpu_arithmetic "ca65 and ld65 (cc65) are not installed")
+endif()
