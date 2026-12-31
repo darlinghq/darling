@@ -706,9 +706,7 @@ set(pending_submodule_tests
 	coredata_primitive_accessors
 	coredata_request_entity_after_use
 	coredata_sort_by_expression
-	coredata_value_transformers)
-
-	cg_display_stream_420
+	coredata_value_transformers
 	foundation_keyed_unarchiver_class_hints)
 
 # AppKit, Foundation, CoreFoundation, system call, darlingserver and libxpc guest tests from those submodules. The third
