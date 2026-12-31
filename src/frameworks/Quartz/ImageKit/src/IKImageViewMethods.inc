@@ -54,6 +54,12 @@
     return self;
 }
 
+// Private hook, run once a view has been decoded from a coder. Interface Builder (ibtoold, Xcode 26)
+// replaces it and stops with an assertion when it is missing. Darling has nothing to do here itself.
+- (void)_didInitWithCoder
+{
+}
+
 // GUESS: the coder keys are Darling's own. Settings of an Interface Builder archive other
 // than the ones NSView reads are not applied, and the image is not archived.
 - (instancetype)initWithCoder:(NSCoder *)coder
@@ -69,6 +75,7 @@
             [self setRotationAngle: [coder decodeDoubleForKey: @"IKDarlingRotationAngle"]];
             [self setBackgroundColor: [coder decodeObjectForKey: @"IKDarlingBackgroundColor"]];
         }
+        [self _didInitWithCoder];
     }
     return self;
 }
