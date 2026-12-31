@@ -58,15 +58,93 @@ static void enter(struct system *s, uint32_t vector, uint16_t number, uint16_t s
 	s->cpu = (struct iigs_cpu){.memory = s->m.memory, .s = stack, .x = number, .pc = (uint16_t)vector, .pbr = (uint8_t)(vector >> 16)};
 }
 
-/* Each row has a handler, and each function of the tool set that the Memory Manager answers has a row. */
+static uint16_t eight_bytes(struct iigs_invocation *call)
+{
+	const uint8_t bytes[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+	CHECK(call->context == &call->dispatch->mm && !iigs_tool_result(call, bytes, 4));
+	CHECK(iigs_tool_result(call, bytes, sizeof(bytes)));
+	return 0;
+}
+
+/* Parameters that are not in the table, as those of SANE: one word that the program has pushed before the others */
+static uint16_t in_registers(struct iigs_invocation *call)
+{
+	uint8_t word[2];
+	CHECK(iigs_tool_stack(call, 0, word, sizeof(word)) && iigs_read(word, 2) == 0xabcd);
+	call->extra_bytes = 2;
+	call->registers.set = true;
+	call->registers.x = 0x1234;
+	call->registers.y = 0x5678;
+	call->registers.mask = IIGS_P_Z | IIGS_P_N;
+	call->registers.status = IIGS_P_N | IIGS_P_V;
+	return 0;
+}
+
+/* Tool sets that the embedder adds. The table has no rows for them here, so the calls start at the return of a routine of the guest. */
+static void registered(void)
+{
+	struct system *s = start();
+	static const iigs_handler functions[] = {[9] = eight_bytes, [10] = in_registers};
+	static const struct iigs_handler_table handlers = IIGS_HANDLER_TABLE(functions), none = {0};
+	const struct iigs_toolset toolset = {.version = 0x0302, .handlers = &handlers, .context = &s->dispatch.mm};
+	const struct iigs_call version = {IIGS_CALL_TOOL, 0x04fe, "Version", 2, 0, {0}}, eight = {IIGS_CALL_TOOL, 0x09fe, "Eight", 8, 1, {2}};
+	const struct iigs_call registers = {IIGS_CALL_TOOL, 0x0afe, "Registers", 0, 1, {2}}, absent = {IIGS_CALL_TOOL, 0x0bfe, "Absent", 0, 0, {0}};
+
+	CHECK(!iigs_handler_for(&s->dispatch, &version) && !iigs_handler_for(&s->dispatch, &eight));
+	CHECK(!iigs_dispatch_register(&s->dispatch, 0, toolset) && !iigs_dispatch_register(&s->dispatch, 2, toolset));
+	CHECK(!iigs_dispatch_register(&s->dispatch, 0xfe, (struct iigs_toolset){.version = 1}));
+	CHECK(!iigs_dispatch_register(&s->dispatch, 0xfe, (struct iigs_toolset){.handlers = &none}));
+	CHECK(iigs_dispatch_register(&s->dispatch, 0xfe, toolset) && !iigs_dispatch_register(&s->dispatch, 0xfe, toolset));
+	CHECK(iigs_handler_for(&s->dispatch, &eight) == eight_bytes && !iigs_handler_for(&s->dispatch, &absent));
+
+	const struct {
+		const struct iigs_call *row;
+		uint32_t vector;
+		unsigned parameters, extra;
+	} calls[] = {{&version, 0xe10000, 0, 0}, {&eight, 0xe10000, 2, 0}, {&eight, 0xe10004, 2, 0}, {&registers, 0xe10000, 2, 2}, {&registers, 0xe10004, 2, 2}};
+	for (size_t i = 0; i < sizeof(calls) / sizeof(*calls); ++i) {
+		struct iigs_cpu *cpu = &s->cpu;
+		uint8_t *ram = s->m.memory->ram;
+		unsigned header = calls[i].vector & 4 ? 6 : 3, parameters = calls[i].parameters + calls[i].extra;
+		enter(s, calls[i].vector, calls[i].row->number, 0x2000);
+		iigs_dispatch_install(&s->dispatch, cpu);
+		cpu->p = IIGS_P_Z | IIGS_P_D | IIGS_P_C;
+		iigs_write(ram + 0x2001, 3, CODE - 1);
+		if (header == 6)
+			iigs_write(ram + 0x2004, 3, CODE - 1);
+		iigs_write(ram + 0x2001 + header, 2, 0x1111);
+		iigs_write(ram + 0x2003 + header, 2, 0xabcd);
+		s->dispatch.result = (struct iigs_dispatch_result){.vector = calls[i].vector, .number = calls[i].row->number, .call = calls[i].row,
+			.stack_size = calls[i].parameters + calls[i].row->result_bytes};
+		ram[CALLBACK] = 0x6b;
+		struct iigs_guest_request request = {.target = CALLBACK, .resume = iigs_handler_for(&s->dispatch, calls[i].row)};
+		CHECK(iigs_guest_enter(&s->dispatch, cpu, &request));
+		CHECK(iigs_cpu_run(cpu, 1) != IIGS_STOP_TRAP && iigs_dispatch_trap(&s->dispatch, cpu));
+		CHECK(cpu->pbr == CODE >> 16 && cpu->pc == (uint16_t)CODE && cpu->a == 0 && !(cpu->p & (IIGS_P_C | IIGS_P_D)));
+		/* Of two return addresses the outer one is still on the stack. */
+		CHECK(cpu->s == 0x2003 + parameters);
+		uint32_t answer = 0x2001 + header + parameters;
+		if (calls[i].row == &version)
+			CHECK(iigs_read(ram + answer, 2) == 0x0302);
+		if (calls[i].row == &eight)
+			CHECK(iigs_read(ram + answer, 4) == 0x04030201 && iigs_read(ram + answer + 4, 4) == 0x08070605);
+		if (calls[i].row == &registers)
+			CHECK(cpu->x == 0x1234 && cpu->y == 0x5678 && (cpu->p & (IIGS_P_Z | IIGS_P_N | IIGS_P_V)) == IIGS_P_N);
+	}
+	finish(s);
+}
+
+/* Each function of the tool set that the Memory Manager answers has a row, and each of its rows a handler. */
 static void table(void)
 {
+	const struct iigs_dispatch dispatch = {0};
 	unsigned rows = 0;
 	for (uint32_t number = 0; number < 0x10000; ++number) {
 		const struct iigs_call *row = iigs_call_lookup(IIGS_CALL_TOOL, (uint16_t)number);
 		CHECK(!iigs_call_lookup(IIGS_CALL_USER, (uint16_t)number));
-		if (row) {
-			CHECK(row->number == number && iigs_handler_for(row));
+		CHECK(!row || row->number == number);
+		if (row && (number & 0xff) == 2) {
+			CHECK(iigs_handler_for(&dispatch, row));
 			++rows;
 		}
 	}
@@ -74,7 +152,7 @@ static void table(void)
 	for (size_t i = 0; i < iigs_memory_handlers.count; ++i)
 		handlers += iigs_memory_handlers.handlers[i] != NULL;
 	CHECK(rows == handlers && rows == 34);
-	CHECK(!iigs_handler_for(NULL));
+	CHECK(!iigs_handler_for(&dispatch, NULL));
 
 	const struct iigs_call *row = iigs_call_lookup(IIGS_CALL_TOOL, 0x0a02);
 	CHECK(strcmp(row->name, "ReAllocHandle") == 0 && row->result_bytes == 0 && row->parameter_count == 5);
@@ -368,6 +446,8 @@ int main(int argc, char **argv)
 		guest();
 	else if (strcmp(argv[1], "launch") == 0)
 		launch();
+	else if (strcmp(argv[1], "registered") == 0)
+		registered();
 	else
 		return 1;
 	return 0;
