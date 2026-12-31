@@ -70,6 +70,11 @@ add_test(NAME iigs_memory_model COMMAND test_iigs_memory_manager model)
 add_test(NAME iigs_memory_model_long COMMAND test_iigs_memory_manager model-long)
 set_tests_properties(iigs_memory_model_long PROPERTIES LABELS long)
 
+# The ProDOS types of host files
+add_executable(test_iigs_file_type ${IIGS_TESTS}/check_file_type.c iigs_file_type.c)
+target_include_directories(test_iigs_file_type PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+add_test(NAME iigs_file_type COMMAND test_iigs_file_type ${IIGS_TESTS}/file_types.tsv)
+
 find_package(Python3 QUIET COMPONENTS Interpreter)
 if (Python3_Interpreter_FOUND)
 	set(fixtures all-records version1 express external v2-flags v1-padding v2-padding v1-short multiple-dp startup dynamic)
@@ -92,7 +97,8 @@ if (Python3_Interpreter_FOUND)
 			${CMAKE_CURRENT_SOURCE_DIR}/iigs_calls.tsv ${CMAKE_CURRENT_BINARY_DIR}/iigs_calls.inc
 		DEPENDS iigs_calls.py iigs_calls.tsv
 		VERBATIM)
-	add_library(iigs_system STATIC iigs_dispatch.c iigs_memory_tools.c ${CMAKE_CURRENT_BINARY_DIR}/iigs_calls.inc)
+	add_library(iigs_system STATIC iigs_dispatch.c iigs_memory_tools.c iigs_file_type.c iigs_os.c iigs_os_files.c
+		iigs_os_host.c iigs_os_metadata.c iigs_os_path.c ${CMAKE_CURRENT_BINARY_DIR}/iigs_calls.inc)
 	target_include_directories(iigs_system PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
 	target_link_libraries(iigs_system PUBLIC iigs_loader iigs_cpu)
 
@@ -100,6 +106,13 @@ if (Python3_Interpreter_FOUND)
 	target_link_libraries(test_iigs_dispatch PRIVATE iigs_system)
 	foreach(check table frames memory guest launch)
 		add_test(NAME iigs_dispatch_${check} COMMAND test_iigs_dispatch ${check} WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+	endforeach()
+
+	add_executable(test_iigs_os ${IIGS_TESTS}/check_os.c)
+	target_link_libraries(test_iigs_os PRIVATE iigs_system -Wl,--wrap=os_host_attribute -Wl,--wrap=os_host_set_attribute)
+	foreach(check types written sidecar forks dates system bounds confinement names random)
+		add_test(NAME iigs_os_${check} COMMAND test_iigs_os ${check} ${CMAKE_CURRENT_BINARY_DIR} ${IIGS_TESTS}/file_types.tsv)
+		set_tests_properties(iigs_os_${check} PROPERTIES SKIP_RETURN_CODE 77)
 	endforeach()
 else()
 	iigs_skipped_test(iigs_omf "Python 3 is not installed")

@@ -645,6 +645,19 @@ foreach (arch IN ITEMS x86_64 i386)
 	set_tests_properties(${target} PROPERTIES TIMEOUT 120)
 endforeach()
 
+# The files of Apple IIgs programs: their types and resource forks as the File Manager and ditto have them
+if ("x86_64" IN_LIST DARLING_ARCHS)
+	set(iigs "${CMAKE_SOURCE_DIR}/src/frameworks/Carbon/IIgs")
+	add_darling_executable(iigs_files_x86_64 ARCHS x86_64 SOURCES iigs_files.c
+		"${iigs}/iigs_file_type.c" "${iigs}/iigs_guest.c" "${iigs}/iigs_os.c" "${iigs}/iigs_os_files.c"
+		"${iigs}/iigs_os_host.c" "${iigs}/iigs_os_metadata.c" "${iigs}/iigs_os_path.c")
+	target_include_directories(iigs_files_x86_64 PRIVATE "${iigs}")
+	target_link_libraries(iigs_files_x86_64 CoreServices)
+	add_test(NAME iigs_files_x86_64 COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:iigs_files_x86_64>
+		"/Volumes/SystemRoot${CMAKE_SOURCE_DIR}/tests/iigs/file_types.tsv")
+	set_tests_properties(iigs_files_x86_64 PROPERTIES TIMEOUT 240)
+endif()
+
 # libsystem_kernel: <file>/..namedfork/rsrc, also of files on a mounted MFS image
 set(namedfork_images "${CMAKE_CURRENT_BINARY_DIR}/classic-images")
 add_custom_command(OUTPUT "${namedfork_images}/mfs.dsk"

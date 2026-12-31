@@ -7,7 +7,7 @@ import csv
 import re
 import sys
 
-FAMILIES = ("tool",)
+FAMILIES = ("tool", "os")
 STACK_BYTES = 128  # of iigs_dispatch_result
 
 
@@ -18,12 +18,15 @@ def row_of(row):
 	number = int(row["number"], 16)
 	if family not in FAMILIES or not re.fullmatch("[A-Za-z_][A-Za-z_0-9]*", name or "") or not row["document"]:
 		raise ValueError("bad family, name or document")
-	if not number >> 8 or not number & 255:
-		raise ValueError("not the number of a tool call")
+	system = family == "os"
+	if (number >> 8 not in (0, 0x20) if system else not number >> 8) or not number & 255:
+		raise ValueError("not a number of this family")
 	result = int(row["result_bytes"])
 	parameters = [] if row["parameter_bytes"] == "-" else [int(size) for size in row["parameter_bytes"].split(",")]
-	if result not in range(0, 17, 2) or len(parameters) > 32 or any(size not in (2, 4) for size in parameters):
-		raise ValueError("bad stack sizes")
+	if result not in range(0, 17, 2) or len(parameters) > 32 or any(size not in ((2, 4, 8) if system else (2, 4)) for size in parameters):
+		raise ValueError("bad sizes")
+	if system and result:
+		raise ValueError("an operating system call has no result on the stack")
 	if result + sum(parameters) > STACK_BYTES:
 		raise ValueError("more parameters than a dispatcher records")
 	return FAMILIES.index(family), number, name, result, parameters
