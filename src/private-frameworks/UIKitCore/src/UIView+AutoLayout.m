@@ -22,6 +22,7 @@
  * selectors of CoreAutoLayout/DarlingLayoutItem.h at the end of this file.
  */
 #import "UIKitLayoutPrivate.h"
+#import "UIKitPrivate.h"
 #import "UIKitScrolling.h"
 #import "DarlingLayoutEngine.h"
 #import "NSLayoutConstraintInternal.h"
@@ -30,8 +31,9 @@
 enum { SystemGuideSafeArea, SystemGuideMargins, SystemGuideReadable, SystemGuideCount };
 
 /* The widest readable content, observed for the default text size in a Mac Catalyst
- * process on macOS 27.3. */
-static const CGFloat readableContentWidth = 920;
+ * process on macOS 27.3.  On iOS it is 672 (https://useyourloaf.com/blog/readable-content-guides/),
+ * and other text sizes, which this doesn't follow, have other widths there. */
+static CGFloat readableContentWidth(void) { return _UIKitIsIOS() ? 672 : 920; }
 
 static BOOL usesConstraints;
 static BOOL solving;
@@ -535,7 +537,7 @@ static UIEdgeInsets systemGuideInsets(UIView *view, int kind)
 		return [view safeAreaInsets];
 	UIEdgeInsets margins = [view layoutMargins];
 	if (kind == SystemGuideReadable) {
-		CGFloat excess = [view bounds].size.width - margins.left - margins.right - readableContentWidth;
+		CGFloat excess = [view bounds].size.width - margins.left - margins.right - readableContentWidth();
 		if (excess > 0) {
 			margins.left += excess / 2;
 			margins.right += excess / 2;
