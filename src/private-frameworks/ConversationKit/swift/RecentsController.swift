@@ -98,6 +98,18 @@ public protocol RecentsListViewControllerMacCatalystDelegate {
 	)
 }
 
+private final class RecentsCollectionAdapter: NSObject, UICollectionViewDataSource, UICollectionViewDelegate {
+	static let cellReuseIdentifier = "CNKRecentsCallCell"
+
+	func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int {
+		0
+	}
+
+	func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
+		collectionView.dequeueReusableCell(withReuseIdentifier: Self.cellReuseIdentifier, for: indexPath)
+	}
+}
+
 open class RecentsListViewController: UIViewController {
 	// GUESS: non-class-bound protocol (existential layout not yet measured on macOS 26).
 	public protocol VoicemailDetailBuilding {
@@ -118,19 +130,103 @@ open class RecentsListViewController: UIViewController {
 	open var presentScreenTimeShield: ((any TUFilteredRequest) -> Void)?
 	open var setPreventsApplicationTerminationWhenModal: (String) -> Void = { _ in }
 
+	private var collectionAdapter: RecentsCollectionAdapter?
+	private var emptyStateView: UIStackView?
+
 	public init(
 		recentCallProvider: any RecentCallProviding & RecentsControllable,
 		detailControllerFactory: (any RecentCallDetailControllerFactoryProtocol)?,
 		contactStore: CNContactStore?
 	) {
-		_ = (recentCallProvider, detailControllerFactory, contactStore)
-		self.collectionView = UICollectionView(frame: .zero, collectionViewLayout: UICollectionViewFlowLayout())
+		// Do not dispatch through recentCallProvider: its protocol witness table layout is unmeasured on macOS 26.
+		let layout = UICollectionViewFlowLayout()
+		layout.scrollDirection = .vertical
+		layout.minimumLineSpacing = 4
+		layout.sectionInset = UIEdgeInsets(top: 8, left: 12, bottom: 8, right: 12)
+		layout.itemSize = CGSize(width: 280, height: 52)
+		self.collectionView = UICollectionView(frame: .zero, collectionViewLayout: layout)
 		super.init(nibName: nil, bundle: nil)
+		self.title = "Recents"
 	}
 
 	@available(*, unavailable)
 	public required init?(coder: NSCoder) {
 		fatalError("init(coder:) is not implemented")
+	}
+
+	override open func viewDidLoad() {
+		super.viewDidLoad()
+		view.backgroundColor = .secondarySystemBackground
+
+		let adapter = collectionAdapter ?? RecentsCollectionAdapter()
+		collectionAdapter = adapter
+		collectionView.frame = view.bounds
+		collectionView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+		collectionView.backgroundColor = .clear
+		collectionView.register(UICollectionViewCell.self, forCellWithReuseIdentifier: RecentsCollectionAdapter.cellReuseIdentifier)
+		collectionView.dataSource = adapter
+		collectionView.delegate = adapter
+		if collectionView.superview !== view {
+			view.addSubview(collectionView)
+		}
+
+		guard emptyStateView?.superview !== view else { return }
+		let heading = UILabel()
+		heading.text = "No Recents"
+		heading.font = UIFont.boldSystemFont(ofSize: 18)
+		heading.textColor = .label
+		heading.textAlignment = .center
+
+		let detail = UILabel()
+		detail.text = "Recent FaceTime calls will appear here."
+		detail.font = UIFont.systemFont(ofSize: 13)
+		detail.textColor = .secondaryLabel
+		detail.textAlignment = .center
+		detail.numberOfLines = 0
+
+		let stack = UIStackView(arrangedSubviews: [heading, detail])
+		stack.axis = .vertical
+		stack.alignment = .center
+		stack.spacing = 6
+		stack.isUserInteractionEnabled = false
+		stack.translatesAutoresizingMaskIntoConstraints = false
+		view.addSubview(stack)
+		emptyStateView = stack
+
+		let safe = view.safeAreaLayoutGuide
+		let emptyLeading: NSLayoutConstraint = stack.leadingAnchor.constraint(greaterThanOrEqualTo: safe.leadingAnchor, constant: 20)
+		let emptyTrailing: NSLayoutConstraint = stack.trailingAnchor.constraint(lessThanOrEqualTo: safe.trailingAnchor, constant: -20)
+		let emptyTop: NSLayoutConstraint = stack.topAnchor.constraint(greaterThanOrEqualTo: safe.topAnchor, constant: 8)
+		let emptyBottom: NSLayoutConstraint = stack.bottomAnchor.constraint(lessThanOrEqualTo: safe.bottomAnchor, constant: -8)
+		let emptyCenterY: NSLayoutConstraint = stack.centerYAnchor.constraint(equalTo: safe.centerYAnchor)
+		emptyLeading.priority = NSLayoutConstraint.Priority(999)
+		emptyTrailing.priority = NSLayoutConstraint.Priority(998)
+		emptyTop.priority = NSLayoutConstraint.Priority(999)
+		emptyBottom.priority = NSLayoutConstraint.Priority(998)
+		emptyCenterY.priority = NSLayoutConstraint.Priority(900)
+		NSLayoutConstraint.activate([
+			stack.centerXAnchor.constraint(equalTo: safe.centerXAnchor),
+			emptyCenterY,
+			emptyLeading,
+			emptyTrailing,
+			emptyTop,
+			emptyBottom,
+		])
+	}
+
+	override open func viewDidLayoutSubviews() {
+		super.viewDidLayoutSubviews()
+		guard let layout = collectionView.collectionViewLayout as? UICollectionViewFlowLayout,
+			layout.scrollDirection == .vertical,
+			collectionView.bounds.width > 0
+		else { return }
+		let insets = collectionView.adjustedContentInset
+		let available = collectionView.bounds.width - insets.left - insets.right
+			- layout.sectionInset.left - layout.sectionInset.right
+		let width = max(1, available)
+		if layout.itemSize.width != width {
+			layout.itemSize = CGSize(width: width, height: 52)
+		}
 	}
 }
 
