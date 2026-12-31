@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Lubos Dolezel
 
-#include "iigs_tools_internal.h"
+#include "iigs_firmware.h"
 
 #include <string.h>
 
@@ -178,6 +178,7 @@ void iigs_dispatch_install(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu)
 {
 	cpu->memory->page[TOOL_VECTOR >> 8] |= IIGS_PAGE_TRAP;
 	cpu->memory->page[GUEST_RETURN >> 8] |= IIGS_PAGE_TRAP;
+	iigs_firmware_install(dispatch, cpu->memory);
 	cpu->context = dispatch;
 	cpu->trap = iigs_dispatch_trap;
 	if (dispatch->tools)
@@ -280,6 +281,15 @@ static struct iigs_guest_registers registers(const struct iigs_cpu *cpu)
 	return (struct iigs_guest_registers){cpu->a, cpu->x, cpu->y, cpu->d, cpu->dbr, cpu->p};
 }
 
+/* GS/OS Reference, table 2-1: the high bit of the word at $E100BE says that a call is not finished. Only a routine that the call has
+ * the guest run can see it. */
+static void show_os_busy(const struct iigs_dispatch *dispatch, struct iigs_memory *memory, bool busy)
+{
+	for (size_t i = 0; i < dispatch->guest_depth; ++i)
+		busy |= dispatch->guest[i].report.family == IIGS_CALL_OS && dispatch->guest[i].report.call;
+	memory->ram[0xe100bf] = busy ? 0x80 : 0;
+}
+
 static bool invoke(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu,
 	iigs_handler handler, const struct iigs_guest_result *returned)
 {
@@ -302,6 +312,8 @@ static bool invoke(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu,
 	}
 	uint16_t error = handler(&request);
 	report->error = error;
+	if (call->family == IIGS_CALL_OS)
+		show_os_busy(dispatch, cpu->memory, request.guest.resume != NULL);
 	if (report->stop != IIGS_DISPATCH_NONE)
 		return false;
 	if (request.guest.resume)
@@ -309,21 +321,32 @@ static bool invoke(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu,
 	return call->family == IIGS_CALL_OS ? complete_os(dispatch, cpu, error) : complete_tool(dispatch, cpu, error, &request);
 }
 
+/* The firmware is not there while the program has the memory of the language card in its place, and then neither is the way back. */
+static bool can_jsr(const struct iigs_memory *memory, uint32_t target)
+{
+	return target <= 0xffff && !(memory->page[target >> 8] & IIGS_PAGE_UNMAPPED) && memory->page[IIGS_FIRMWARE_RETURN >> 8] & IIGS_PAGE_TRAP;
+}
+
 bool iigs_guest_enter(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu, const struct iigs_guest_request *request)
 {
 	uint8_t frame[6 + 2 * IIGS_GUEST_STACK_BYTES] = {0};
 	if (!request->resume || request->argument_size > IIGS_GUEST_STACK_BYTES ||
 		request->result_size > IIGS_GUEST_STACK_BYTES || dispatch->guest_depth == IIGS_GUEST_DEPTH ||
-		!(request->makes_call ? request->target == TOOL_VECTOR : iigs_tool_target(cpu->memory, request->target)))
+		!(request->jsr ? can_jsr(cpu->memory, request->target) :
+			request->makes_call ? request->target == TOOL_VECTOR : iigs_tool_target(cpu->memory, request->target)))
 		return false;
-	unsigned header = request->tool_entry ? 6 : 3;
+	unsigned header = request->jsr ? 2 : request->tool_entry ? 6 : 3;
 	unsigned size = header + request->argument_size + request->result_size;
 	/* Do not let the frame wrap in page one over the stack that is there. */
-	bool emulation = cpu->e && !request->native;
-	if (emulation && size > (cpu->s & 0xffu))
+	bool emulation = request->jsr || (cpu->e && !request->native);
+	if (emulation && !request->jsr && size > (cpu->s & 0xffu))
 		return false;
-	iigs_write(frame, 3, TOOL_RETURN - 1);
-	iigs_write(frame + header - 3, 3, GUEST_RETURN - 1);
+	if (request->jsr) {
+		iigs_write(frame, 2, IIGS_FIRMWARE_RETURN - 1);
+	} else {
+		iigs_write(frame, 3, TOOL_RETURN - 1);
+		iigs_write(frame + header - 3, 3, GUEST_RETURN - 1);
+	}
 	memcpy(frame + header, request->arguments, request->argument_size + request->result_size);
 	struct iigs_cpu entry = *cpu;
 	entry.e = emulation;
@@ -333,7 +356,7 @@ bool iigs_guest_enter(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu, cons
 		return false;
 	dispatch->guest[dispatch->guest_depth++] = (struct iigs_guest_frame){
 		.cpu = *cpu, .report = dispatch->result, .resume = request->resume, .token = request->token,
-		.stack = expected, .result_size = request->result_size, .emulation = emulation,
+		.stack = expected, .result_size = request->result_size, .emulation = emulation, .jsr = request->jsr,
 	};
 	entry.pc = (uint16_t)request->target;
 	entry.pbr = (uint8_t)(request->target >> 16);
@@ -370,7 +393,7 @@ void iigs_tool_invoke(struct iigs_invocation *call, uint16_t number, const struc
 	request->registers.p &= (uint8_t)~(IIGS_P_M | IIGS_P_X);
 }
 
-static bool return_from_guest(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu)
+static bool return_from_guest(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu, uint32_t vector)
 {
 	if (!dispatch->guest_depth)
 		return bad_guest(dispatch);
@@ -378,7 +401,7 @@ static bool return_from_guest(struct iigs_dispatch *dispatch, struct iigs_cpu *c
 	iigs_handler resume = saved->resume;
 	struct iigs_guest_result returned = {.registers = registers(cpu), .token = saved->token};
 	dispatch->result = saved->report;
-	if (cpu->s != saved->stack || cpu->e != saved->emulation || !stack_read(cpu, 1, returned.bytes, saved->result_size))
+	if (cpu->s != saved->stack || cpu->e != saved->emulation || saved->jsr != (vector == IIGS_FIRMWARE_RETURN) || !stack_read(cpu, 1, returned.bytes, saved->result_size))
 		return bad_guest(dispatch);
 	/* The time and the interrupt lines are those of the running machine. */
 	struct iigs_cpu restored = saved->cpu;
@@ -393,6 +416,8 @@ bool iigs_dispatch_resume_text(struct iigs_dispatch *dispatch, struct iigs_cpu *
 {
 	if (dispatch->result.stop != IIGS_DISPATCH_TEXT_INPUT || dispatch->result.vector != ((uint32_t)cpu->pbr << 16 | cpu->pc))
 		return false;
+	if (dispatch->result.firmware)
+		return iigs_dispatch_trap(dispatch, cpu);
 	dispatch->result.stop = IIGS_DISPATCH_NONE;
 	return invoke(dispatch, cpu, iigs_text_continue, NULL);
 }
@@ -576,8 +601,21 @@ bool iigs_dispatch_trap(void *context, struct iigs_cpu *cpu)
 	*report = (struct iigs_dispatch_result){.vector = (uint32_t)cpu->pbr << 16 | cpu->pc};
 	if (!cpu->memory || !cpu->memory->ram)
 		return stop(dispatch, IIGS_DISPATCH_BAD_FRAME);
-	if (report->vector == GUEST_RETURN)
-		return return_from_guest(dispatch, cpu);
+	/* A routine that the program has put in the place of a vector, or the usual one that such a routine goes on to */
+	uint32_t vector = iigs_firmware_saved(report->vector), target;
+	if (vector != report->vector)
+		report->vector = vector;
+	else if (vector >> 8 == TOOL_VECTOR >> 8 && !(vector & 3) && iigs_firmware_patched(cpu->memory, vector, &target)) {
+		if (!iigs_tool_target(cpu->memory, target))
+			return stop(dispatch, IIGS_DISPATCH_BAD_FRAME);
+		cpu->pc = (uint16_t)target;
+		cpu->pbr = (uint8_t)(target >> 16);
+		return true;
+	}
+	if (vector == GUEST_RETURN || (vector == IIGS_FIRMWARE_RETURN && dispatch->guest_depth))
+		return return_from_guest(dispatch, cpu, vector);
+	if (iigs_firmware_owns(vector))
+		return iigs_firmware_trap(dispatch, cpu);
 	if (report->vector == INIT_RETURN) {
 		if (!dispatch->launch.active || cpu->s != dispatch->launch.stack || cpu->e != dispatch->launch.emulation)
 			return stop(dispatch, IIGS_DISPATCH_BAD_FRAME);

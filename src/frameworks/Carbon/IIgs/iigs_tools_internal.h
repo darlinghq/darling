@@ -77,7 +77,7 @@ struct iigs_tools {
 	uint8_t battery[256];
 	bool misc_active, misc_data; /* the data that GetAddr points to is in memory */
 	uint16_t interrupts;         /* that are on, as GetIRQEnable returns them */
-	uint32_t vectors[256];
+	uint32_t vectors[256];       /* those that are not in bank $E1 */
 	uint32_t heartbeat[IIGS_HEARTBEAT_TASKS], due[IIGS_HEARTBEAT_TASKS];
 	size_t heartbeat_count, due_count, due_next;
 	uint64_t heartbeat_tick, tick_origin;
@@ -118,6 +118,11 @@ void iigs_desk_abandon(struct iigs_dispatch *dispatch);
 void iigs_misc_boot(struct iigs_tools *tools, struct iigs_memory *memory);
 /* Put the data that GetAddr points to into memory, unless it is there. */
 void iigs_misc_install(struct iigs_tools *tools, struct iigs_memory *memory);
+/* Turn the interrupts of the vertical blanks on. */
+void iigs_misc_blanks_on(struct iigs_tools *tools);
+/* SysFailMgr: the dispatcher stops, and the embedder shows the failure. text is the address of the program's message, or 0, and
+ * becomes the parameter_block of the result. */
+void iigs_misc_failure(struct iigs_dispatch *dispatch, const struct iigs_memory *memory, uint16_t error, uint32_t text);
 void iigs_misc_reset(struct iigs_tools *tools, struct iigs_memory *memory);
 
 /* Make sure that the tools have a user ID of their own, tools->owner. */

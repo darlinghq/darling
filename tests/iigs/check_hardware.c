@@ -330,6 +330,10 @@ static void language_card(void)
 	load(0xe0c08b);                              /* bank 1, for reading; the first read of two */
 	store(0x00d000, 0x22);
 	CHECK(memory.ram[0x00c000] == 0x22 && load(0x00d000) == 0x22 && load(0xe0c012) == 0x80 && load(0xe0c011) == 0);
+	/* The ROM of the slots stays where it is. */
+	memory.ram[ROM | 0xc305] = 0x9b;
+	store(0x00c305, 0x22);
+	CHECK(load(0x00c305) == 0x9b && load(0x01c305) == 0x9b);
 	store(0x00f000, 0x23);
 	load(0xe0c080);                              /* bank 2, protected */
 	CHECK(load(0x00d000) == 0x21 && load(0x00f000) == 0x23 && load(0xe0c011) == 0x80);

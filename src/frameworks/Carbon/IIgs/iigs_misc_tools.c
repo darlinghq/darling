@@ -4,8 +4,8 @@
 // The Miscellaneous Tool Set (Toolbox Reference 1, chapter 14, and 3, chapter 39): battery RAM, clock, vectors, heartbeat tasks, mouse,
 // user IDs, queues and packed data
 
+#include "iigs_firmware.h"
 #include "iigs_os_internal.h"
-#include "iigs_tools_internal.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -17,8 +17,6 @@ enum {
 };
 
 #define VBL_INTERRUPTS 2u /* in the word of GetIRQEnable, figure 14-1 */
-#define VBL_VECTOR 0x0cu  /* table 14-9 */
-#define BELL_VECTOR 0x1bu
 
 /* Parameters of the battery RAM, table 14-3 */
 #define BELL_VOLUME 0x1fu
@@ -99,8 +97,10 @@ void iigs_misc_boot(struct iigs_tools *tools, struct iigs_memory *memory)
 	memcpy(tools->mouse_clamp, limits, sizeof(limits));
 	memcpy(tools->absolute_clamp, limits, sizeof(limits));
 	iigs_misc_reset(tools, NULL);
-	if (memory)
+	if (memory) {
+		iigs_firmware_reset_vectors(memory);
 		iigs_misc_install(tools, memory);
+	}
 }
 
 static uint16_t housekeeping(struct iigs_invocation *call)
@@ -249,24 +249,49 @@ static uint16_t data_address(struct iigs_invocation *call)
 	return 0;
 }
 
-/* Table 14-9, and volume 3, 39-3. A vector that the program has not set is 0, but for those of the dispatchers. */
+/* Table 14-9 has the first ones in the order of the vectors in bank $E1, but for those of the operating system. 0 if it is not there. */
+static uint32_t firmware_vector(uint32_t number)
+{
+	return number == 0x2a ? 0xe100a8 : number == 0x2b ? 0xe100b0 : number < 0x2a ? 0xe10000 + number * 4 : 0;
+}
+
+/* Table 14-9, and volume 3, 39-3. The other vectors are 0 while the program has not set them. */
 static uint16_t vectors(struct iigs_invocation *call)
 {
 	struct iigs_tools *tools = call->dispatch->tools;
-	uint32_t number = call->arguments[0];
+	uint32_t number = call->arguments[0], vector = firmware_vector(number);
 	if (number >= sizeof(tools->vectors) / sizeof(*tools->vectors))
 		return bad_frame(call);
 	if (call->report->number == 0x1003) {
 		if (call->arguments[1] >= IIGS_RAM_SIZE)
 			return bad_frame(call);
-		tools->vectors[number] = call->arguments[1];
+		if (vector)
+			iigs_firmware_set_vector(call->memory, vector, call->arguments[1]);
+		else
+			tools->vectors[number] = call->arguments[1];
 		return 0;
 	}
-	call->value = tools->vectors[number];
-	if (!call->value && number < 4)
-		call->value = 0xe10000u + number * 4;
-	else if (!call->value && (number == 0x2a || number == 0x2b))
-		call->value = 0xe100a8;
+	call->value = vector ? iigs_firmware_vector(call->memory, vector) : tools->vectors[number];
+	return 0;
+}
+
+static uint16_t firmware_returned(struct iigs_invocation *call)
+{
+	const struct iigs_guest_registers *registers = &call->returned->registers;
+	const uint8_t result[] = {
+		(uint8_t)registers->y, 0, (uint8_t)registers->x, 0, (uint8_t)registers->a, 0, 0, registers->p, /* the status is a high byte */
+	};
+	return iigs_tool_result(call, result, sizeof(result)) ? 0 : bad_frame(call);
+}
+
+/* FWEntry (page 14-17): the entry of the firmware runs in emulation mode, with a direct page and a data bank of 0. */
+static uint16_t firmware_entry(struct iigs_invocation *call)
+{
+	const uint32_t *arguments = call->arguments;
+	call->guest = (struct iigs_guest_request){
+		.target = arguments[3], .resume = firmware_returned, .jsr = true,
+		.registers = {(uint8_t)arguments[0], (uint8_t)arguments[1], (uint8_t)arguments[2], 0, 0, call->cpu->p & (uint8_t)~IIGS_P_D},
+	};
 	return 0;
 }
 
@@ -283,6 +308,13 @@ static uint16_t interrupts_on(struct iigs_invocation *call)
 	return 0;
 }
 
+void iigs_misc_blanks_on(struct iigs_tools *tools)
+{
+	if (!(tools->interrupts & VBL_INTERRUPTS))
+		tools->heartbeat_tick = host_ticks(tools);
+	tools->interrupts |= VBL_INTERRUPTS;
+}
+
 /* Table 14-6: an even number turns a source on, the next odd one turns it off. The keyboard needs the vertical blanks, which stay on. */
 static uint16_t interrupt_source(struct iigs_invocation *call)
 {
@@ -294,10 +326,9 @@ static uint16_t interrupt_source(struct iigs_invocation *call)
 		tools->interrupts &= (uint16_t)~(1u << source);
 		return 0;
 	}
-	bool blanks = tools->interrupts & VBL_INTERRUPTS;
-	tools->interrupts |= (uint16_t)(1u << source | (source ? 0 : VBL_INTERRUPTS));
-	if (!blanks && tools->interrupts & VBL_INTERRUPTS)
-		tools->heartbeat_tick = host_ticks(tools);
+	if (source < 2)
+		iigs_misc_blanks_on(tools);
+	tools->interrupts |= (uint16_t)(1u << source);
 	return 0;
 }
 
@@ -317,9 +348,11 @@ static bool write_link(struct iigs_memory *memory, uint32_t address, uint32_t li
 }
 
 /* Volume 3, 39-3: without tasks the vertical blanks are turned off, unless the program has its own handler for them. */
-static void heartbeat_removed(struct iigs_tools *tools)
+static void heartbeat_removed(struct iigs_dispatch *dispatch, const struct iigs_memory *memory)
 {
-	if (!tools->heartbeat_count && !tools->vectors[VBL_VECTOR])
+	struct iigs_tools *tools = dispatch->tools;
+	uint32_t handler;
+	if (!tools->heartbeat_count && !dispatch->firmware.text_copy && !iigs_firmware_patched(memory, IIGS_VECTOR_BLANK, &handler))
 		tools->interrupts &= (uint16_t)~VBL_INTERRUPTS;
 }
 
@@ -327,7 +360,7 @@ static uint16_t clear_heartbeat(struct iigs_invocation *call)
 {
 	struct iigs_tools *tools = call->dispatch->tools;
 	tools->heartbeat_count = tools->due_count = tools->due_next = 0;
-	heartbeat_removed(tools);
+	heartbeat_removed(call->dispatch, call->memory);
 	return 0;
 }
 
@@ -355,7 +388,7 @@ static uint16_t heartbeat(struct iigs_invocation *call)
 			return DAMAGED_QUEUE;
 		--tools->heartbeat_count;
 		memmove(&tools->heartbeat[index], &tools->heartbeat[index + 1], (tools->heartbeat_count - index) * sizeof(*tools->heartbeat));
-		heartbeat_removed(tools);
+		heartbeat_removed(call->dispatch, call->memory);
 		return 0;
 	}
 	if (found)
@@ -393,6 +426,27 @@ static void count_heartbeat(struct iigs_tools *tools, struct iigs_memory *memory
 	}
 }
 
+/* TEXT2COPY (Firmware Reference, appendix C). GUESS: the manual names page 2 but gives the addresses of page 1, $0400 to $07FF. Page 1 is
+ * shadowed anyway, so page 2 is what a program needs the copies for. */
+static void copy_text(struct iigs_memory *memory)
+{
+	enum { TEXT_PAGE_2 = 0x800, TEXT_PAGE_SIZE = 0x400 };
+	memcpy(memory->ram + 0xe00000 + TEXT_PAGE_2, memory->ram + TEXT_PAGE_2, TEXT_PAGE_SIZE);
+}
+
+/* Have the guest run a routine between two instructions of the program. */
+static bool interrupt(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu, struct iigs_guest_request request)
+{
+	request.resume = task_returned;
+	request.native = true;
+	request.registers.p = (uint8_t)(cpu->p | IIGS_P_M | IIGS_P_X | IIGS_P_I);
+	dispatch->result = (struct iigs_dispatch_result){0};
+	if (iigs_guest_enter(dispatch, cpu, &request))
+		return true;
+	dispatch->result.stop = IIGS_DISPATCH_BAD_FRAME;
+	return false;
+}
+
 /* A blank for each call, so that a machine which stood still for long does not run only tasks. The interrupt disable flag of the processor
  * does not hold the tasks back.
  */
@@ -408,6 +462,12 @@ bool iigs_tools_poll(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu)
 	if (tools->due_next == tools->due_count && now > tools->heartbeat_tick) {
 		++tools->heartbeat_tick;
 		count_heartbeat(tools, cpu->memory);
+		if (dispatch->firmware.text_copy)
+			copy_text(cpu->memory);
+		/* The program's own handler, with the registers that appendix D gives. The tasks that are due come with the next calls. */
+		struct iigs_guest_request request = {.registers = {.a = cpu->a, .x = cpu->x, .y = cpu->y}};
+		if (iigs_firmware_patched(cpu->memory, IIGS_VECTOR_BLANK, &request.target))
+			return interrupt(dispatch, cpu, request);
 	}
 	while (tools->due_next < tools->due_count) {
 		uint32_t address = tools->due[tools->due_next++];
@@ -418,15 +478,9 @@ bool iigs_tools_poll(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu)
 		/* A task that ran before it can have removed it. */
 		if (!queued || !read_header(cpu->memory, address, header) || !iigs_tool_target(cpu->memory, address + 8))
 			continue;
-		struct iigs_guest_request request = {
-			.resume = task_returned, .target = address + 8, .native = true,
-			.registers = {cpu->a, cpu->x, cpu->y, cpu->d, cpu->dbr, (uint8_t)(cpu->p | IIGS_P_M | IIGS_P_X | IIGS_P_I)},
-		};
-		dispatch->result = (struct iigs_dispatch_result){0};
-		if (iigs_guest_enter(dispatch, cpu, &request))
-			return true;
-		dispatch->result.stop = IIGS_DISPATCH_BAD_FRAME;
-		return false;
+		return interrupt(dispatch, cpu, (struct iigs_guest_request){
+			.target = address + 8, .registers = {cpu->a, cpu->x, cpu->y, cpu->d, cpu->dbr, 0},
+		});
 	}
 	return true;
 }
@@ -566,28 +620,30 @@ static uint16_t bell_returned(struct iigs_invocation *call)
 
 static uint16_t system_beep(struct iigs_invocation *call)
 {
-	const struct iigs_tools *tools = call->dispatch->tools;
-	if (!tools->vectors[BELL_VECTOR]) {
-		beep(tools);
+	if (!iigs_firmware_patched(call->memory, IIGS_VECTOR_BELL, &call->guest.target)) {
+		beep(call->dispatch->tools);
 		return 0;
 	}
-	call->guest.target = tools->vectors[BELL_VECTOR];
 	call->guest.resume = bell_returned;
 	call->guest.native = true;
 	call->guest.registers.p |= IIGS_P_M | IIGS_P_X;
 	return 0;
 }
 
-/* The embedder shows the failure. The dispatcher's parameter_block is the address of the program's message, or 0. */
+void iigs_misc_failure(struct iigs_dispatch *dispatch, const struct iigs_memory *memory, uint16_t error, uint32_t text)
+{
+	struct iigs_dispatch_result *report = &dispatch->result;
+	uint8_t length;
+	report->stop = text && (!iigs_guest_read(memory, text, &length, 1) || !iigs_guest_range(memory, text, length + 1u, false)) ?
+		IIGS_DISPATCH_BAD_FRAME : IIGS_DISPATCH_SYSTEM_FAILURE;
+	report->error = error;
+	report->parameter_block = text;
+}
+
 static uint16_t system_failure(struct iigs_invocation *call)
 {
-	uint32_t text = call->arguments[1];
-	uint8_t length;
-	if (text && (!iigs_guest_read(call->memory, text, &length, 1) || !iigs_guest_range(call->memory, text, length + 1u, false)))
-		return bad_frame(call);
-	call->dispatch->result.parameter_block = text;
-	call->dispatch->result.stop = IIGS_DISPATCH_SYSTEM_FAILURE;
-	return (uint16_t)call->arguments[0];
+	iigs_misc_failure(call->dispatch, call->memory, (uint16_t)call->arguments[0], call->arguments[1]);
+	return call->report->error;
 }
 
 /* Volume 3, figure 39-2. A program can move only the beginning of the record. */
@@ -865,7 +921,7 @@ static const iigs_handler handlers[] = {
 	[0x17] = read_mouse, [0x18] = init_mouse, [0x19] = set_mouse, [0x1a] = place_mouse, [0x1b] = place_mouse,
 	[0x1c] = set_clamp, [0x1d] = get_clamp, [0x1e] = place_mouse, [0x1f] = read_mouse,
 	[0x20] = new_id, [0x21] = delete_id, [0x22] = status_id,
-	[0x23] = interrupt_source, [0x25] = ticks, [0x26] = pack_call, [0x27] = pack_call, [0x28] = munger, [0x29] = interrupts_on,
+	[0x23] = interrupt_source, [0x24] = firmware_entry, [0x25] = ticks, [0x26] = pack_call, [0x27] = pack_call, [0x28] = munger, [0x29] = interrupts_on,
 	[0x2a] = set_clamp, [0x2b] = get_clamp, [0x2c] = system_beep, [0x2e] = queue, [0x2f] = queue,
 	[0x30] = interrupt_state, [0x31] = interrupt_state, [0x32] = interrupt_state_size, [0x33] = read_mouse,
 	[0x3f] = system_preferences,

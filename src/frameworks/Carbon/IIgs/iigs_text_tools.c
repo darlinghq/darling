@@ -3,13 +3,13 @@
 //
 // The Text Tool Set (Toolbox Reference 2, chapter 23): characters and strings to and from a device of the host, or a driver of the guest
 
-#include "iigs_tools_internal.h"
+#include "iigs_firmware.h"
 
 #include <string.h>
 
 enum { INPUT, OUTPUT, ERROR_OUTPUT };
 enum { BASIC, PASCAL, RAM };
-enum { BAD_TYPE = 0x0c01, BAD_NUMBER = 0x0c02, DEVICE_ERROR = 0x0c40 };
+enum { BAD_TYPE = 0x0c01, BAD_NUMBER = 0x0c02, BAD_MODE = 0x0c03, DEVICE_ERROR = 0x0c40 };
 enum { RECEIVE, SEND, ECHO };
 
 void iigs_text_reset(struct iigs_tools *tools)
@@ -75,6 +75,25 @@ static uint16_t get_device(struct iigs_invocation *call)
 	return iigs_tool_result(call, result, sizeof(result)) ? 0 : BAD_TYPE;
 }
 
+/* The text screen and the keyboard, which are the device in slot 3, through the entries of its firmware */
+static uint16_t use_screen(struct iigs_invocation *call, bool pascal, enum iigs_text_action action, uint8_t byte, iigs_handler resume)
+{
+	if (action == IIGS_TEXT_STATUS) /* always ready */
+		return 0;
+	if (action == IIGS_TEXT_CONTROL)
+		return BAD_MODE;
+	/* The caller of a Pascal device sends the line feed itself (page 23-5). */
+	if (action == IIGS_TEXT_WRITE && pascal && (byte & 0x7f) == 0x0d) {
+		iigs_firmware_put(call->cpu, FW_COLUMN, 0);
+		return 0;
+	}
+	call->guest = (struct iigs_guest_request){
+		.target = action == IIGS_TEXT_INIT ? FW_VIDEO_START : action == IIGS_TEXT_READ ? FW_BASIC_IN : FW_BASIC_OUT,
+		.resume = resume, .jsr = true, .registers = {.a = byte, .p = call->cpu->p & IIGS_P_I},
+	};
+	return 0;
+}
+
 /* Have a device do something. When this is left to the guest, or has to wait, resume goes on with the call. */
 static uint16_t use_device(struct iigs_invocation *call, unsigned stream, enum iigs_text_action action, uint8_t *byte, iigs_handler resume)
 {
@@ -95,8 +114,10 @@ static uint16_t use_device(struct iigs_invocation *call, unsigned stream, enum i
 	/* A BASIC driver can do no more. */
 	if (device->type == BASIC && (action == IIGS_TEXT_STATUS || action == IIGS_TEXT_CONTROL))
 		return BAD_TYPE;
-	if (!tools->host.text_device)
-		return BAD_TYPE;
+	if (!tools->host.text_device) {
+		enum { SCREEN_SLOT = 3 };
+		return device->location == SCREEN_SLOT ? use_screen(call, device->type == PASCAL, action, *byte, resume) : BAD_TYPE;
+	}
 	uint16_t error = tools->host.text_device(tools->host.context, stream, device->type == PASCAL, device->location, action, byte);
 	if (error != IIGS_TEXT_WAIT)
 		return error;

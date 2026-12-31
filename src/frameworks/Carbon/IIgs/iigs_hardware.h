@@ -11,6 +11,7 @@
 
 enum { IIGS_KEY_SHIFT = 0x01, IIGS_KEY_CONTROL = 0x02, IIGS_KEY_CAPS = 0x04, IIGS_KEY_REPEAT = 0x08, IIGS_KEY_PAD = 0x10,
 	IIGS_KEY_OPTION = 0x40, IIGS_KEY_COMMAND = 0x80 }; /* the bits of $C025 */
+enum { IIGS_PADDLE_STEP = 11 }; /* microseconds. GUESS: see iigs_hardware.c */
 enum { IIGS_CYCLES_FAST = 2800000, IIGS_CYCLES_SLOW = 1024000 }; /* in a second */
 
 struct iigs_hardware {

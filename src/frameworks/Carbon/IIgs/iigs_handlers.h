@@ -22,6 +22,7 @@ struct iigs_guest_request {
 	struct iigs_guest_registers registers; /* the caller's, unless the handler changes them */
 	bool native; /* enter it in native mode, also from emulation mode */
 	bool makes_call; /* the target is the vector for calls of tool sets: see iigs_tool_invoke */
+	bool jsr; /* enter it as by JSR in emulation mode; it is in bank $00, may be an entry of the firmware, and returns by RTS */
 	bool tool_entry; /* it is a function of a tool set, which finds two return addresses */
 	/* The routine takes its arguments off the stack and leaves the result, whose space is above them. */
 	unsigned argument_size, result_size;
@@ -43,7 +44,7 @@ struct iigs_invocation {
 	uint8_t result[128];    /* the result instead of value, once iigs_tool_result has set it */
 	unsigned result_size;
 	void *context;          /* of a tool set that the embedder has added */
-	const struct iigs_cpu *cpu;
+	struct iigs_cpu *cpu;   /* the dispatcher sets its registers when the call is done; only the firmware's routines change them */
 	/* SANE only: the opword says what else is on the stack. The call takes these many more bytes off it, and answers in registers. */
 	unsigned extra_bytes;
 	struct {
