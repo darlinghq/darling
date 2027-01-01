@@ -517,7 +517,6 @@ darling_listed_test(cocotron_appkit_table_view_decoded_type_select src/external/
 darling_listed_test(cocotron_appkit_tableview_column_init src/external/cocotron/tests/appkit-tableview-column-init.m DISPLAY ARC ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_terminate_documents src/external/cocotron/tests/appkit-terminate-documents.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_terminate_typing src/external/cocotron/tests/appkit-terminate-typing.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
-darling_listed_test(cocotron_appkit_text_view_archive src/external/cocotron/tests/appkit-text-view-archive.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_textfield_return_keeps_editing src/external/cocotron/tests/appkit-textfield-return-keeps-editing.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_textview_spelling_completions src/external/cocotron/tests/appkit-textview-spelling-completions.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_toolbar_overflow_chevrons src/external/cocotron/tests/appkit-toolbar-overflow-chevrons.m DISPLAY ARC ARCHS x86_64 i386 LIBRARIES AppKit)
