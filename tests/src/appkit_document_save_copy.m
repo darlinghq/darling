@@ -220,6 +220,36 @@ int main(void)
             [what stringByAppendingString: @": date of the new file"]);
     }
 
+#ifndef ON_MACOS
+    // A copy written onto the document's own file, also through a linked folder: the new date is recorded, so that it is
+    // not taken for another program's later. The edits stay (what macOS does with them is not measured).
+    NSString *link = [folder stringByAppendingPathComponent: @"link"];
+    expect([[NSFileManager defaultManager] createSymbolicLinkAtPath: link withDestinationPath: folder error: NULL],
+        @"link the folder");
+    for (int i = 0; i < 2; i++) {
+        for (int way = 0; way < Ways; way++) {
+            for (int linked = 0; linked < 2; linked++) {
+                NSString *name = [NSString stringWithFormat: @"%d.txt", ++number];
+                NSString *path = [folder stringByAppendingPathComponent: name];
+                NSString *onto = linked ? [link stringByAppendingPathComponent: name] : path;
+                NSString *what = [NSString stringWithFormat: @"onto itself, operation %d, way %d, linked %d",
+                    (int) copies[i], way, linked];
+                printf("step: %s\n", [what UTF8String]);
+                SCDocument *document = editedDocument(path);
+                NSDate *old = dateOfFile(path);
+
+                expect(save(document, way, onto, copies[i]), [what stringByAppendingString: @": saved"]);
+                expect([document isDocumentEdited], [what stringByAppendingString: @": still edited"]);
+                expect([[[document fileURL] path] isEqualToString: path],
+                    [what stringByAppendingString: @": same file URL"]);
+                expect(![dateOfFile(path) isEqualToDate: old], [what stringByAppendingString: @": file written"]);
+                expect([[document fileModificationDate] isEqualToDate: dateOfFile(path)],
+                    [what stringByAppendingString: @": date recorded"]);
+            }
+        }
+    }
+#endif
+
     [[NSFileManager defaultManager] removeItemAtPath: folder error: NULL];
     printf("%s\n", failures ? "FAILED" : "PASSED");
     [pool drain];
