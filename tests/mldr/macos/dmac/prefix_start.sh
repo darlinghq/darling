@@ -277,7 +277,8 @@ sys.exit(1) if s.count(a) != 1 else open(p, "w").write(s.replace(a, code + "\n" 
 PYEND
 	DMAC_SRC="$d" OUT="$d/bin" "$REPO/src/startup/mldr/macos/dmac/build.sh" | tail -1
 }
-ACCT='static int seam_fill(struct passwd *pw, char *b, struct passwd **res) { pw->pw_dir = b; strcpy(b, "'"$H"'"); *res = pw; return 0; }'
+cesc() { printf '%s' "$1" | sed 's/[\\"]/\\&/g'; } # a path as the inside of a C string
+ACCT='static int seam_fill(struct passwd *pw, char *b, struct passwd **res) { pw->pw_dir = b; strcpy(b, "'"$(cesc "$H")"'"); *res = pw; return 0; }'
 # the account lookup answers ERANGE for a buffer below 8 KiB, then gives the home folder $H
 RANGE="$(seam erange "$ACCT"'
 #define getpwuid_r seam_getpwuid_r
@@ -295,7 +296,7 @@ static int seam_getpwuid_r(uid_t u, struct passwd *pw, char *b, size_t n, struct
 LONG="$(seam longhome '#define getpwuid_r seam_getpwuid_r
 static int seam_getpwuid_r(uid_t u, struct passwd *pw, char *b, size_t n, struct passwd **res) { (void)u; if (n < 8192) return ERANGE; pw->pw_dir = b; b[0] = 47; memset(b + 1, 97, 4000); b[4001] = 0; *res = pw; return 0; }')"
 STATS="$(seam stat '#define stat(a, b) seam_stat(a, b)
-static int seam_stat(const char *p, struct stat *st) { if (strcmp(p, "/private") == 0) { errno = EACCES; return -1; } return (stat)(p, st); }')"
+static int seam_stat(const char *p, struct stat *st) { if (strcmp(p, "'"$(cesc "$S/users")"'") == 0) { errno = EACCES; return -1; } return (stat)(p, st); }')"
 PREP="$(seam prepare '#define pfx_prepare(p, o) seam_prepare(p, o)
 static int seam_prepare(const char *p, const struct pfx_ops *o) { FILE *f = fopen(getenv("SEAM_OUT"), "w"); if (f) { fputs(p, f); fclose(f); } return (pfx_prepare)(p, o); }')"
 UID0="$(seam uid0 '#define getuid seam_getuid
@@ -320,7 +321,7 @@ else
 	# S3: an effective uid of 0 refuses --prefix, plain --root is not touched
 	NEGDMAC="$ROOT" neg "an effective uid of 0 refuses --prefix" 64 "effective uid of 0" --prefix "$S/users/plain" "$N"
 	NEGDMAC="$UID0" neg "a real uid of 0 refuses --prefix" 64 "real or effective uid of 0" --prefix "$S/users/plain" "$N"
-	# a folder above home that cannot be examined (the seam refuses stat of /private, which is above the temporary home)
+	# a folder above home that cannot be examined (the seam refuses stat of $S/users, the folder above the temporary home that the script makes itself)
 	NEGDMAC="$STATS" neg "a folder above home that cannot be examined" 64 "cannot examine a folder of" --prefix "$S/users/plain" "$N"
 	# pfx_prepare gets the resolved folder, not the name as given
 	ln -sfn "$S/p/seam-prep" "$S/link-prep"; P="$(fresh seam-prep)"; XENV=(SEAM_OUT="$S/prepared"); GODMAC="$PREP" go --prefix "$S/link-prep" "$N"; XENV=()
