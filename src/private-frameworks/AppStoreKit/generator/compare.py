@@ -28,18 +28,32 @@ def main():
         del args[i:i + 2]
     wanted = [l.split("\t")[0] for l in open(args[0]).read().splitlines() if l and not l.startswith("#")]
     out = subprocess.run([nm, "-gUj", args[1]], capture_output=True, text=True, check=True).stdout
-    have = set(out.split())
-    if not wanted or not have:
-        print("empty list: %d wanted, %d exported" % (len(wanted), len(have)))
+    # A library with several architectures is listed one after the other, each under a heading; every one must be complete.
+    slices = {"": set()}
+    current = ""
+    for line in out.splitlines():
+        heading = re.search(r"\(for architecture (\w+)\):$", line)
+        if heading:
+            current = heading[1]
+            slices[current] = set()
+        elif line:
+            slices[current].add(line.strip())
+    if len(slices) > 1:
+        del slices[""]
+    if not wanted or not all(slices.values()):
+        print("empty list: %d wanted, exported %s" % (len(wanted), {a: len(h) for a, h in slices.items()}))
         sys.exit(2)
-    missing = [n for n in wanted if n not in have]
-    total = collections.Counter(map(kind, wanted))
-    for label, count in collections.Counter(map(kind, missing)).most_common():
-        print("missing %4d of %4d  %s" % (count, total[label], label))
-    print("wanted %d, matched %d, missing %d" % (len(wanted), len(wanted) - len(missing), len(missing)))
-    if missing:
-        print("\n".join(missing))
-    sys.exit(1 if missing else 0)
+    failed = False
+    for arch, have in slices.items():
+        missing = [n for n in wanted if n not in have]
+        total = collections.Counter(map(kind, wanted))
+        for label, count in collections.Counter(map(kind, missing)).most_common():
+            print("missing %4d of %4d  %s" % (count, total[label], label))
+        print("%s wanted %d, matched %d, missing %d" % (arch, len(wanted), len(wanted) - len(missing), len(missing)))
+        if missing:
+            print("\n".join(missing))
+            failed = True
+    sys.exit(1 if failed else 0)
 
 
 if __name__ == "__main__":

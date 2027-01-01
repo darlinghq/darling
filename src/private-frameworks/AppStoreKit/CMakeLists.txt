@@ -21,6 +21,7 @@ set(generator "${CMAKE_CURRENT_SOURCE_DIR}/generator")
 set(generated "${CMAKE_CURRENT_BINARY_DIR}/generated/AppStoreKit.swift")
 file(GLOB hand CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/hand/*.swift")
 add_custom_command(OUTPUT "${generated}"
+	BYPRODUCTS "${CMAKE_CURRENT_BINARY_DIR}/generated/UNDECIDED.tsv"
 	COMMAND "${Python3_EXECUTABLE}" -B "${generator}/generate.py" --names "${generator}/names.txt"
 		--hand "${CMAKE_CURRENT_SOURCE_DIR}/hand" --demangler "${demangler}" --out "${CMAKE_CURRENT_BINARY_DIR}/generated"
 	DEPENDS "${generator}/generate.py" "${generator}/model.py" "${generator}/layout.py" "${generator}/tables.py"
@@ -72,6 +73,7 @@ add_framework(AppStoreKit
 )
 set_target_properties(AppStoreKit PROPERTIES LINKER_LANGUAGE C)
 set_property(TARGET AppStoreKit APPEND_STRING PROPERTY LINK_FLAGS " \"-Wl,-alias_list,${generator}/aliases.txt\"")
+set_property(TARGET AppStoreKit APPEND PROPERTY LINK_DEPENDS "${generator}/aliases.txt")
 set_property(TARGET AppStoreKit APPEND_STRING PROPERTY LINK_FLAGS
 	" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${DARLING_SWIFT_SOURCE_DIR}\"")
 # By file: the targets would also link the libraries that the overlays link.
@@ -90,8 +92,9 @@ add_dependencies(AppStoreKit AppStoreKit_generated swiftDispatch JetEngine JetUI
 
 # A later edit must not drop a name unseen.
 find_program(AppStoreKit_NM NAMES llvm-nm HINTS "${SWIFT_TOOLCHAIN_USR}/bin")
-if (AppStoreKit_NM)
-	add_test(NAME appstorekit_exports
-		COMMAND "${Python3_EXECUTABLE}" -B "${generator}/compare.py" "${generator}/names.txt" "$<TARGET_FILE:AppStoreKit>"
-			--llvm-nm "${AppStoreKit_NM}")
+if (NOT AppStoreKit_NM)
+	message(FATAL_ERROR "AppStoreKit: its export check needs llvm-nm, which the Swift toolchain at ${SWIFT_TOOLCHAIN_USR} has.")
 endif()
+add_test(NAME appstorekit_exports
+	COMMAND "${Python3_EXECUTABLE}" -B "${generator}/compare.py" "${generator}/names.txt" "$<TARGET_FILE:AppStoreKit>"
+		--llvm-nm "${AppStoreKit_NM}")
