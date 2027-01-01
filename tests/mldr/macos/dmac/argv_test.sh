@@ -11,10 +11,10 @@ MK="$REPO/src/startup/mldr/emu"
 DMAC="${DMAC:-$("$REPO/src/startup/mldr/macos/dmac/build.sh" | tail -1)}"
 mkdir -p "$OUT/eng/dyld/out/test" "$OUT/eng/fex" "$OUT/eng/ppc/build" "$OUT/g"
 G="$OUT/g"; E="$OUT/eng"; bad=0
-for p in "$E/dyld/out/test/launch" "$E/fex/fex_host" "$E/ppc/build/ppcg_host"; do
-	printf '#!/bin/sh\necho $$ > "$STUB_DIR/pid"\nprintf "%%s\\n" "$0" "$@" > "$STUB_DIR/argv"\nexit "${STUB_RC:-0}"\n' > "$p"; chmod +x "$p"
-done
-: > "$E/dyld/out/test/dyld"
+# The stub tools are shell scripts: dmac checks the Mach-O slices of an engine file and lets a file that is not Mach-O through
+# (the kernel runs a script). The guest dyld is mapped by the launcher, so its stub is a real Mach-O header of the host's arch.
+stub() { printf '#!/bin/sh\necho $$ > "$STUB_DIR/pid"\nprintf "%%s\\n" "$0" "$@" > "$STUB_DIR/argv"\nexit "${STUB_RC:-0}"\n' > "$1"; chmod +x "$1"; }
+for p in "$E/dyld/out/test/launch" "$E/fex/fex_host" "$E/ppc/build/ppcg_host"; do stub "$p"; done
 python3 -I "$MK/fex/macos/mkguest.py" "$G/x64" --format x86_64
 python3 -I "$MK/fex/macos/mkguest.py" "$G/i386" --format i386
 python3 -I "$MK/ppc/macos/mkguest.py" "$G/ppc"
@@ -30,6 +30,9 @@ def fat(name, rows):
 	open(g + name, "wb").write(b)
 fat("/fat", [(0x0100000c, 0x8000, hdr(0x0100000c)), (0x01000007, 0xc000, hdr(0x01000007))])
 fat("/fat-arm64-ppc", [(0x0100000c, 0xc000, hdr(0x0100000c)), (18, 0x10000, ppc)])
+fat("/fat-x64-ppc", [(0x01000007, 0x8000, hdr(0x01000007)), (18, 0x10000, ppc)])
+fat("/fat-badrow-arm64", [(0x0100000c, 0x8100, hdr(0x0100000c)), (0x01000007, 0xc000, hdr(0x01000007))])
+fat("/fat-badrow-x64", [(0x0100000c, 0x8000, hdr(0x0100000c)), (0x01000007, 0xc080, hdr(0x01000007))])
 fat("/fat-arm64", [(0x0100000c, 0x8000, hdr(0x0100000c))])
 fat("/fat-arm64-i386", [(0x0100000c, 0x8000, hdr(0x0100000c)), (7, 0xc000, struct.pack("<8I", 0xfeedface, 7, 0, 2, 0, 0, 0, 0))])
 open(g + "/m68k", "wb").write(struct.pack(">7I", 0xfeedface, 6, 0, 2, 0, 0, 0))
@@ -43,6 +46,13 @@ b = struct.pack(">II", 0xcafebabe, 2) + struct.pack(">5I", 6, 0, 0x1000, 28, 12)
 open(g + "/norun", "wb").write(b.ljust(0x2020, b"\0"))
 PY
 export STUB_DIR="$OUT"
+# HOSTF: a Mach-O of this host's arch, OTHERF one of the other arch, OTHERFAT a fat file without this host's arch
+for a in arm64 x86_64; do [ "$a" = "$HOST_ARCH" ] || OTHER=$a; done
+if [ "$HOST_ARCH" = x86_64 ]; then HOSTF="$G/x64"; OTHERF="$G/arm64"; OTHERFAT="$G/fat-arm64-ppc"
+else HOSTF="$G/arm64"; OTHERF="$G/x64"; OTHERFAT="$G/fat-x64-ppc"; fi
+OTHERHAS="$OTHER, ppc"
+if [ "$HOST_ARCH" = x86_64 ]; then HOSTBAD="$G/fat-badrow-x64"; else HOSTBAD="$G/fat-badrow-arm64"; fi
+cp "$HOSTF" "$E/dyld/out/test/dyld"
 # run NAME WANT_RC WANT_ARGV_LINES(|-joined, empty = none recorded) ARGS...
 run() {
 	local name="$1" want="$2" args="$3"; shift 3
@@ -54,8 +64,9 @@ run() {
 }
 neg() { # NAME CODE MSG ARGS...
 	local name="$1" code="$2" msg="$3"; shift 3
-	"$DMAC" run --engines "$E" "$@" > /dev/null 2> "$OUT/stderr"; local rc=$?
-	if [ "$rc" = "$code" ] && grep -q "^dmac: .*$msg" "$OUT/stderr"; then echo "ok: $name (exit $code)"; else echo "FAIL: $name rc=$rc want $code msg '$msg': $(cat "$OUT/stderr")"; bad=1; fi
+	perl -e 'alarm 20; exec @ARGV' "$DMAC" run --engines "$E" "$@" > /dev/null 2> "$OUT/stderr"; local rc=$?
+	if [ "$rc" = 142 ]; then echo "FAIL: $name hung: dmac gave no answer in 20 s"; bad=1
+	elif [ "$rc" = "$code" ] && grep -q "^dmac: .*$msg" "$OUT/stderr"; then echo "ok: $name (exit $code)"; else echo "FAIL: $name rc=$rc want $code msg '$msg': $(cat "$OUT/stderr")"; bad=1; fi
 }
 L="$E/dyld/out/test/dyld"
 # what a missing engine's message says: the build command, or on an x86_64 host that no script builds it there
@@ -122,5 +133,38 @@ mv "$E/ppc/build/ppcg_host.off" "$E/ppc/build/ppcg_host"
 mv "$E/dyld/out/test/dyld" "$E/dyld/out/test/dyld.off"
 neg "dyld not found" 67 "dyld .*dyld not found ($(built src/startup/mldr/macos/dyld-port/run.sh)" "$N"
 mv "$E/dyld/out/test/dyld.off" "$E/dyld/out/test/dyld"
+# engine files that are not what will run (the stubs are scripts, which pass: every row above)
+LT="$E/dyld/out/test/launch"; DY="$L"
+swap() { cp "$2" "$1"; } # FILE SRC
+swap "$DY" "$OTHERF"; neg "dyld of the other arch" 67 "dyld $DY: contains $OTHER, needs $HOST_ARCH" "$N"
+swap "$DY" "$OTHERFAT"; neg "dyld fat without this host's arch" 67 "dyld $DY: contains $OTHERHAS, needs $HOST_ARCH" "$N"
+swap "$DY" "$G/ppc"; neg "dyld of a third arch" 67 "dyld $DY: contains ppc, needs $HOST_ARCH" "$N"
+swap "$DY" "$G/trunc"; neg "dyld Mach-O header cut short" 67 "dyld $DY: truncated Mach-O header: 20 bytes, needs $HOST_ARCH" "$N"
+: > "$DY"; neg "dyld empty" 67 "dyld $DY: not a Mach-O file, needs $HOST_ARCH" "$N"
+printf '#!/bin/sh\n' > "$DY"; neg "dyld a script" 67 "dyld $DY: not a Mach-O file, needs $HOST_ARCH" "$N"
+swap "$DY" "$HOSTBAD"; neg "dyld fat whose row for this host is defective keeps the reason" 67 "dyld $DY: $HOST_ARCH row: unaligned fat slice, needs $HOST_ARCH" "$N"
+chmod 000 "$DY"; neg "dyld that cannot be read" 67 "dyld $DY: Permission denied" "$N"; chmod 644 "$DY"
+rm -f "$DY"; mkfifo "$DY"; neg "dyld a FIFO does not hang dmac" 67 "dyld $DY: not a regular file" "$N"; rm -f "$DY"; cp "$HOSTF" "$DY"
+swap "$DY" "$G/fat"; run "dyld fat holding this host's arch" 0 "launch|$L|$N" "$N"
+swap "$DY" "$HOSTF"; run "dyld of this host's arch" 0 "launch|$L|$N" "$N"
+swap "$LT" "$OTHERF"; neg "launch of the other arch" 67 "engine $LT: contains $OTHER, needs $HOST_ARCH" "$N"
+swap "$LT" "$G/trunc"; neg "launch Mach-O header cut short" 67 "engine $LT: truncated Mach-O header: 20 bytes, needs $HOST_ARCH" "$N"
+swap "$LT" "$HOSTBAD"; neg "launch fat whose row for this host is defective keeps the reason" 67 "engine $LT: $HOST_ARCH row: unaligned fat slice, needs $HOST_ARCH" "$N"
+: > "$LT"; neg "launch empty" 67 "engine $LT: neither a Mach-O file nor a #! script, needs $HOST_ARCH" "$N"
+printf '\177ELF' > "$LT"; neg "launch an ELF file" 67 "engine $LT: neither a Mach-O file nor a #! script" "$N"
+# a header-only Mach-O passes the check and then cannot run (exec fails, or the kernel kills it): anything but 67 and a "needs" message
+passes() { # NAME ARGS...
+	local name="$1"; shift
+	local rc; rc="$(bash -c '"$@" > /dev/null 2> "$0"; echo $?' "$OUT/stderr" perl -e 'alarm 20; exec @ARGV' "$DMAC" run --engines "$E" "$@" 2> /dev/null)" # the kernel may kill the fake engine
+	if [ "$rc" = 142 ]; then echo "FAIL: $name hung: dmac gave no answer in 20 s"; bad=1
+	elif [ "$rc" != 67 ] && ! grep -q "^dmac: .*needs" "$OUT/stderr"; then echo "ok: $name (rc $rc)"; else echo "FAIL: $name rc=$rc: $(cat "$OUT/stderr")"; bad=1; fi
+}
+swap "$LT" "$G/fat"; passes "launch fat holding this host's arch" "$N"
+swap "$LT" "$HOSTF"; passes "launch of this host's arch" "$N"
+chmod 111 "$LT"; passes "launch that may be executed but not read is left to execv" "$N"; chmod 755 "$LT"
+rm -f "$LT"; mkfifo "$LT"; passes "launch a FIFO does not hang dmac" "$N"; rm -f "$LT"; stub "$LT"
+swap "$ME" "$OTHERF"; neg "emulator host of the other arch" 67 "engine $ME: contains $OTHER, needs $HOST_ARCH" "$M"
+swap "$ME" "$OTHERFAT"; neg "emulator host fat without this host's arch" 67 "engine $ME: contains $OTHERHAS, needs $HOST_ARCH" "$M"
+swap "$ME" "$HOSTF"; passes "emulator host of this host's arch" "$M"; stub "$ME"
 chmod -x "$ME"; neg "engine without exec permission" 69 "exec" "$M"; chmod +x "$ME"
 exit $bad

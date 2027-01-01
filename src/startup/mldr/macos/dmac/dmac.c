@@ -44,6 +44,31 @@ static const char *not_found(const struct dmac_engine *e, char *buf, size_t n)
 	return buf;
 }
 
+// The engine file at `file` is what will run: its Mach-O slices must hold `want` (see dmac_engine_check). A host tool
+// (`macho_only` 0) that cannot be opened for reading, or is not a regular file, is left to execv, which only needs it to be
+// executable; the guest dyld is read by the launcher, so it must be readable and regular. The open does not block on a FIFO.
+// The read narrows the window between a wrong build and the engine's own error; it does not make the later execv safe
+// against a file that changes.
+static int engine_file(const char *what, const char *file, enum dmac_arch want, int macho_only, const struct dmac_engine *e)
+{
+	char w[PATH_MAX + 16], nf[160];
+	uint8_t h[MLDR_FAT_MAX_HEADER];
+	struct stat st;
+	struct dmac_choice c;
+	snprintf(w, sizeof w, "%s %s", what, file);
+	if (access(file, F_OK) != 0) return die(E_NO_ENGINE, "%s %s", w, not_found(e, nf, sizeof nf));
+	int fd = open(file, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+	if (fd >= 0 && fstat(fd, &st) == 0 && !S_ISREG(st.st_mode)) {
+		close(fd);
+		return macho_only ? die(E_NO_ENGINE, "%s: not a regular file", w, "") : 0;
+	}
+	ssize_t got = fd < 0 || fstat(fd, &st) != 0 ? -1 : read(fd, h, sizeof h);
+	if (got < 0) return macho_only ? die(E_NO_ENGINE, "%s: %s", w, strerror(errno)) : 0;
+	close(fd);
+	if (dmac_engine_check(h, (size_t)got, (uint64_t)st.st_size, want, macho_only, &c)) return die(E_NO_ENGINE, "%s: %s", w, c.msg);
+	return 0;
+}
+
 int main(int argc, char **argv)
 {
 	const char *engines = getenv("DMAC_ENGINES"), *root = NULL, *libsys = NULL, *alarm = NULL;
@@ -137,8 +162,9 @@ int main(int argc, char **argv)
 		if (!native && !alarm) printf("note: the engine's default alarm is 10 s (exit 70)\n");
 		return 0;
 	}
-	if (access(path, F_OK) != 0) return die(E_NO_ENGINE, "engine %s %s", path, not_found(e, why, sizeof why));
-	if (native && access(dyld, F_OK) != 0) return die(E_NO_ENGINE, "dyld %s %s", dyld, not_found(e, why, sizeof why));
+	// the tool runs on this host; the guest dyld is of the guest's arch
+	if ((rc = engine_file("engine", path, DMAC_NATIVE, 0, e))) return rc;
+	if (native && (rc = engine_file("dyld", dyld, c.arch, 1, e))) return rc;
 	execv(path, av);
 	return die(E_EXEC, "exec %s: %s", path, strerror(errno));
 }

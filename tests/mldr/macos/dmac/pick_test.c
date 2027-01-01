@@ -73,6 +73,16 @@ static void engine(enum dmac_arch native, enum dmac_arch guest, const char *path
 #define I DMAC_I386
 #define P DMAC_PPC
 
+/* dmac_engine_check on the first bytes of an engine file. */
+static void eng_file(const char *name, const uint8_t *f, size_t n, enum dmac_arch want, int macho_only, int rc_want, const char *msg)
+{
+	struct dmac_choice c;
+	int rc = dmac_engine_check(f, n < MLDR_FAT_MAX_HEADER ? n : MLDR_FAT_MAX_HEADER, n, want, macho_only, &c);
+	int ok = rc == rc_want && (!msg || strstr(c.msg, msg));
+	printf("%s engine: %s (rc=%d msg=%s)\n", ok ? "ok:" : "FAIL:", name, rc, c.msg);
+	if (!ok) bad++;
+}
+
 int main(void)
 {
 	static uint8_t f[0x10000];
@@ -173,5 +183,35 @@ int main(void)
 	static const uint32_t swapped[] = { 0x01000007, 0x01000007 };
 	mkfat(f, 0xa000, ax, 2, 1, 0, swapped);
 	expect("arm64 row with an x86_64 slice header", run(f, 0xa000, 0, &c), 66, &c, 0, "not a valid arm64 header");
+
+	/* Engine files: the slice of the wanted arch must be there and usable. */
+	uint8_t t[64];
+	thin(t, 0x0100000c, 0, 1);
+	eng_file("thin arm64 for arm64", t, 32, DMAC_ARM64, 0, 0, 0);
+	eng_file("thin arm64 for x86_64", t, 32, DMAC_X86_64, 0, 67, "contains arm64, needs x86_64");
+	thin(t, 18, 1, 0);
+	eng_file("big-endian 32-bit ppc for ppc", t, 32, DMAC_PPC, 1, 0, 0);
+	thin(t, 0x0100000c, 0, 1);
+	eng_file("thin header cut short", t, 20, DMAC_ARM64, 0, 67, "truncated Mach-O header: 20 bytes, needs arm64");
+	eng_file("a #! script for a host tool", (const uint8_t *)"#!/bin/sh\n", 10, DMAC_ARM64, 0, 0, 0);
+	eng_file("a #! script for a dyld", (const uint8_t *)"#!/bin/sh\n", 10, DMAC_ARM64, 1, 67, "not a Mach-O file, needs arm64");
+	eng_file("an empty host tool", t, 0, DMAC_ARM64, 0, 67, "neither a Mach-O file nor a #! script");
+	eng_file("an ELF host tool", (const uint8_t *)"\177ELF....", 8, DMAC_ARM64, 0, 67, "neither a Mach-O file nor a #! script");
+	mkfat(f, 0xa000, ax, 2, 1, 0, 0);
+	eng_file("fat arm64+x86_64 for x86_64", f, 0xa000, DMAC_X86_64, 1, 0, 0);
+	eng_file("fat arm64+x86_64 for ppc", f, 0xa000, DMAC_PPC, 1, 67, "contains arm64, x86_64, needs ppc");
+	mkfat(f, 0xa000, ax, 2, 1, 1, 0);
+	eng_file("fat64 for arm64", f, 0xa000, DMAC_ARM64, 1, 0, 0);
+	d[0] = (struct fatrow){ 0x0100000c, 0x8100, 64 };
+	mkfat(f, 0xa000, d, 1, 1, 0, 0);
+	eng_file("defective arm64 row keeps its reason", f, 0xa000, DMAC_ARM64, 1, 67, "arm64 row: unaligned fat slice, needs arm64");
+	d[0] = (struct fatrow){ 0x0100000c, 0x80000000u, 64 };
+	mkfat(f, 0xa000, d, 1, 1, 0, 0);
+	eng_file("row offset far past the file", f, 0xa000, DMAC_ARM64, 1, 67, "beyond end of file");
+	mkfat(f, 0xa000, ax, 2, 1, 0, 0);
+	w32(f + 4, 0, 1);
+	eng_file("fat with no rows", f, 0xa000, DMAC_ARM64, 1, 67, "bad fat header");
+	w32(f + 4, 65, 1);
+	eng_file("fat with 65 rows", f, 0xa000, DMAC_ARM64, 1, 67, "bad fat header");
 	return bad ? 1 : 0;
 }

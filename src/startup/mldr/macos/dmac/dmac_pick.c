@@ -4,7 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 
-enum { E_UNRUNNABLE = 65, E_MALFORMED = 66 };
+enum { E_UNRUNNABLE = 65, E_MALFORMED = 66, E_NO_ENGINE = 67 };
 
 struct row { enum dmac_arch arch; const char *name; uint32_t cputype; int align; int big, wide; }; // align: log2 of the guest's page
 // One byte order and one magic width per arch, as the engines accept.
@@ -138,4 +138,37 @@ int dmac_check_slice(struct dmac_choice *c, const uint8_t *slice_hdr, size_t len
 	snprintf(c->msg, sizeof c->msg, "%s fat row points at a slice that is not a valid %s header: %s", dmac_arch_name(c->arch),
 		dmac_arch_name(c->arch), rc ? t.msg : r->name);
 	return E_MALFORMED;
+}
+
+/* A Mach-O file, thin or fat, by its first bytes. */
+static int is_macho(const uint8_t *h, size_t n)
+{
+	if (n < 4) return 0;
+	if (mldr_fat_is_magic(h)) return 1;
+	uint32_t m = rd(h, 0);
+	return m == 0xfeedfaceu || m == 0xfeedfacfu || m == 0xcefaedfeu || m == 0xcffaedfeu;
+}
+
+int dmac_engine_check(const uint8_t *hdr, size_t len, uint64_t file_size, enum dmac_arch want, int macho_only, struct dmac_choice *c)
+{
+	char found[64] = "", bad[sizeof c->msg] = "";
+	size_t used = 0;
+	memset(c, 0, sizeof *c);
+	if (!is_macho(hdr, len)) {
+		if (!macho_only && len >= 2 && memcmp(hdr, "#!", 2) == 0) return 0; // a script: the kernel runs its interpreter
+		snprintf(c->msg, sizeof c->msg, macho_only ? "not a Mach-O file, needs %s" : "neither a Mach-O file nor a #! script, needs %s", dmac_arch_name(want));
+		return E_NO_ENGINE;
+	}
+	for (size_t i = 0; i < sizeof rows / sizeof *rows; i++) {
+		struct dmac_choice t;
+		int rc = dmac_pick(hdr, len, file_size, rows[i].arch, rows[i].arch, &t);
+		if (rc == 0) {
+			if (rows[i].arch == want) return 0;
+			used += (size_t)snprintf(found + used, sizeof found - used, "%s%s", used ? ", " : "", rows[i].name);
+		} else if (rc == E_MALFORMED && rows[i].arch == want) snprintf(bad, sizeof bad, "%s", t.msg); // why the wanted slice is no good
+	}
+	if (bad[0]) snprintf(c->msg, sizeof c->msg, "%s, needs %s", bad, dmac_arch_name(want));
+	else if (used) snprintf(c->msg, sizeof c->msg, "contains %s, needs %s", found, dmac_arch_name(want));
+	else snprintf(c->msg, sizeof c->msg, "has no runnable arm64, x86_64, i386 or ppc slice, needs %s", dmac_arch_name(want));
+	return E_NO_ENGINE;
 }

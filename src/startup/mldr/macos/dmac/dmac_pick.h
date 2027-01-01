@@ -34,4 +34,10 @@ const struct dmac_engine *dmac_engine_for(enum dmac_arch native, enum dmac_arch 
 /* The slice's own Mach-O header must be the one its fat row promised. Returns 0 or 66. */
 int dmac_check_slice(struct dmac_choice *c, const uint8_t *slice_hdr, size_t len);
 
+/* Whether an engine file, by its first bytes, is what will run: a Mach-O file (thin or fat) must hold a slice of `want`.
+ * Anything else is refused, except a `#!` script when not `macho_only` (the host tool the kernel runs; the guest dyld
+ * is mapped by the launcher and must be Mach-O). Returns 0 or 67, with a message saying what the file contains, or why its
+ * slice of `want` is unusable. */
+int dmac_engine_check(const uint8_t *hdr, size_t len, uint64_t file_size, enum dmac_arch want, int macho_only, struct dmac_choice *c);
+
 #endif
