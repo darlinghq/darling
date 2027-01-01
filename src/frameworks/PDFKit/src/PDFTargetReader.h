@@ -19,6 +19,7 @@
 
 #import <PDFKit/PDFDocument.h>
 #import <CoreGraphics/CoreGraphics.h>
+#import "PDFNameList.h"
 
 @class PDFAction, PDFDocumentReader;
 
@@ -40,7 +41,8 @@ static inline BOOL DarlingPDFVisit(CFMutableSetRef seen, const void *object)
     CGPDFDocumentRef _documentRef; // kept by _lock
     CGPDFDictionaryRef _catalog;
     CFMutableDictionaryRef _pageNumbers; // page dictionary -> index + 1
-    NSMutableDictionary *_names; // name bytes -> NSValue of the destination object
+    DarlingPDFNameList _names; // name -> destination object
+    BOOL _namesRead;
     // Many entries may share one string object: its URL is made once and shared.
     CFMutableDictionaryRef _urls; // string -> NSURL, NSNull if it makes none
     NSMutableIndexSet *_unreadablePages;

@@ -63,7 +63,7 @@ static NSData *stringBytes(CGPDFStringRef string)
     objc_storeWeak(&_document, nil);
     if (_pageNumbers)
         CFRelease(_pageNumbers);
-    [_names release];
+    free(_names.names);
     CFRelease(_urls);
     [_unreadablePages release];
     [_lock release];
@@ -143,7 +143,7 @@ static NSData *stringBytes(CGPDFStringRef string)
 // The name tree of /Names /Dests.
 - (void)readNames
 {
-    _names = [[NSMutableDictionary alloc] init];
+    _namesRead = YES;
     CFMutableSetRef seen = CFSetCreateMutable(NULL, 0, NULL);
     @try {
         CGPDFDictionaryRef names, tree;
@@ -157,13 +157,11 @@ static NSData *stringBytes(CGPDFStringRef string)
             CGPDFArrayRef array;
             if (CGPDFDictionaryGetArray(node, "Names", &array) && DarlingPDFVisit(seen, array)) {
                 size_t count = CGPDFArrayGetCount(array);
-                for (size_t i = 0; i + 1 < count && [_names count] < maximumEntries; i += 2) {
+                for (size_t i = 0; i + 1 < count && _names.count < maximumEntries; i += 2) {
                     CGPDFStringRef key;
                     CGPDFObjectRef value;
-                    // a repeated name is not stored again: the dictionary may copy its key
-                    if (CGPDFArrayGetString(array, i, &key) && CGPDFArrayGetObject(array, i + 1, &value) && value
-                            && ![_names objectForKey: stringBytes(key)])
-                        [_names setObject: [NSValue valueWithPointer: value] forKey: stringBytes(key)];
+                    if (CGPDFArrayGetString(array, i, &key) && CGPDFArrayGetObject(array, i + 1, &value) && value)
+                        DarlingPDFAddName(&_names, CGPDFStringGetBytePtr(key), CGPDFStringGetLength(key), value);
                 }
             }
             if (CGPDFDictionaryGetArray(node, "Kids", &array) && DarlingPDFVisit(seen, array)) {
@@ -180,6 +178,8 @@ static NSData *stringBytes(CGPDFStringRef string)
     } @finally {
         CFRelease(seen);
     }
+    // what was read before an exception is kept
+    DarlingPDFSortNames(&_names);
 }
 
 // The array of a destination, which is that array, a dictionary with /D, or the name of one of these.
@@ -196,9 +196,10 @@ static NSData *stringBytes(CGPDFStringRef string)
             if (CGPDFDictionaryGetDictionary([self catalog], "Dests", &dictionary))
                 CGPDFDictionaryGetObject(dictionary, name, &object);
         } else {
-            if (!_names)
+            if (!_namesRead)
                 [self readNames];
-            object = [[_names objectForKey: stringBytes(string)] pointerValue];
+            object = (CGPDFObjectRef)DarlingPDFFindName(&_names, CGPDFStringGetBytePtr(string),
+                    CGPDFStringGetLength(string));
         }
     }
     // A name does not lead to another name, so there is no loop to follow.
