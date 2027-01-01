@@ -168,6 +168,17 @@ EOS
 	check "log: a provider with no parent and a full stderr ends within 2 s" "$(grep -c '^ok   pipeend: ' "$RUN/out-pipeend")" 2
 	bound 60 "$RUN/out-pipelast" "$B/h0_provider_test" "$B/dh-provider" "$RUN/pipelast.log" pipelast "$B/h0_boot_probe" 2> /dev/null
 	check "log: the last line of a provider that ends by itself is written (the flush at the end)" "$(grep -c '^ok   pipelast: ' "$RUN/out-pipelast")" 1
+	# dh-run's last line ("provider exited") comes after every process is reaped and only if stderr takes it at once: a full stderr must not hold dh-run.
+	bound 60 "$RUN/out-once" "$B/dh-run" --provider "$B/h0_once_provider" -- "$RUN/sleeper" 20 2> "$RUN/err-once"; rc=$?
+	check "dh-run: the provider ended right after its PING (before the guest starts): exit status 6" "$rc" 6
+	check "dh-run: and the line says so" "$(grep -c 'dh-run: provider exited' "$RUN/err-once")" 1
+	local F="$RUN/fullfifo" holder dr pp i; mkfifo "$F"
+	perl -e 'use Fcntl; sysopen(F, $ARGV[0], O_RDWR) or exit 1; sleep 90' "$F" & holder=$!
+	startb 60 "$RUN/out-full" "$B/dh-run" --provider "$B/dh-provider" -- "$RUN/sleeper" 40 2> "$F"; dp=$LASTB
+	for i in $(seq 100); do dr=$(pgrep -f "^$B/dh-run --provider $B/dh-provider -- $RUN/sleeper 40" | head -1); pp=$(pgrep -P "${dr:-1}" -f "$B/dh-provider" | head -1); [ -n "$pp" ] && pgrep -f "^$RUN/sleeper 40" > /dev/null && break; sleep 0.1; done
+	perl -e 'use Fcntl; sysopen(F, $ARGV[0], O_WRONLY | O_NONBLOCK) or exit 1; my $b = "x" x 4096; 1 while syswrite(F, $b)' "$F"
+	kill -KILL "$pp"; endb $dp; rc=$?; kill "$holder" 2> /dev/null
+	check "dh-run: the provider killed while stderr is full and unread: dh-run still ends, with status 6" "$rc" 6
 	# No program of this run's bin folder (provider, fake providers) is left: dh-run ends its provider on every path. Other runs' are not ours.
 	local left="" pids="" t
 	for t in 1 2 3 4 5 6; do

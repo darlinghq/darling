@@ -9,6 +9,8 @@
 
 static int ncases, fails;
 static void expect(const char *name, long long got, long long want) { ncases++; if (got == want) printf("ok %s\n", name); else { printf("FAIL %s: got %lld, want %lld\n", name, got, want); fails++; } }
+#include <sys/resource.h>
+static double cpu(void) { struct rusage u; getrusage(RUSAGE_SELF, &u); return (double)u.ru_utime.tv_sec + (double)u.ru_stime.tv_sec + (double)(u.ru_utime.tv_usec + u.ru_stime.tv_usec) / 1e6; }
 static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec + (double)t.tv_nsec / 1e9; }
 
 static int rd, wr; // the pipe the writer is pointed at
@@ -21,6 +23,7 @@ static void fill_pipe(void) { int fl = fcntl(wr, F_GETFL); fcntl(wr, F_SETFL, fl
 static void wait_quiet(void) { for (int i = 0; i < 400; i++) { if (dh_log_flush(10)) break; } usleep(50000); }
 static unsigned waiting(void) { pthread_mutex_lock(&lg_mu); unsigned n = lg_n; pthread_mutex_unlock(&lg_mu); return n; }
 
+static void *start_reading_later(void *a) { (void)a; usleep(300000); atomic_store(&reading, 1); return NULL; }
 static pthread_mutex_t locks[8];
 static void *logger(void *p) { long i = (long)p; for (int k = 0; k < 100; k++) { pthread_mutex_lock(&locks[i]); dh_log("thread %ld line %d\n", i, k); pthread_mutex_unlock(&locks[i]); } return NULL; }
 
@@ -75,6 +78,13 @@ int main(void)
 	clear(); dh_log_set_burst(3); for (int i = 0; i < 10; i++) dh_log_guest("second flood %d\n", i);
 	dh_log_flush(500); usleep(100000);
 	expect("the flush before the end writes the count of dropped guest lines at once", count("7 messages of guests not logged"), 1);
+	// the queue is full when the flush wants to add the count of dropped guest lines: it adds it as soon as there is room, within its time
+	atomic_store(&reading, 0); usleep(20000); clear(); fill_pipe(); dh_log_set_burst(3);
+	for (int i = 0; i < 300; i++) dh_log("filler %d\n", i);
+	for (int i = 0; i < 8; i++) dh_log_guest("full queue guest %d\n", i);
+	pthread_t rt2; pthread_create(&rt2, NULL, start_reading_later, NULL);
+	int fok = dh_log_flush(3000); pthread_join(rt2, NULL); usleep(100000);
+	expect("the flush with a full queue still writes the count of dropped guest lines", fok == 1 && count("5 messages of guests not logged") == 1, 1);
 	// a policy line has a bucket of its own
 	clear(); pthread_mutex_lock(&lg_mu); lg_policy.tokens = lg_policy.burst = DH_LOG_POLICY_BURST; pthread_mutex_unlock(&lg_mu); for (int i = 0; i < 12; i++) dh_log_policy("policy line %d\n", i);
 	usleep(2500000); wait_quiet();
@@ -87,9 +97,17 @@ int main(void)
 	usleep(300000); atomic_store(&reading, 1); wait_quiet(); wait_quiet(); usleep(200000);
 	expect("O_NONBLOCK on the shared stderr: all 200 lines come out once the pipe is read", count("nonblock "), 200);
 	fcntl(wr, F_SETFL, fl0);
-	// any other error loses the line, and the writer goes on
-	clear(); __atomic_store_n(&lg_fd, -1, __ATOMIC_RELAXED); for (int i = 0; i < 3; i++) dh_log("to a bad descriptor %d\n", i); usleep(300000); __atomic_store_n(&lg_fd, wr, __ATOMIC_RELAXED); dh_log("back again\n"); wait_quiet();
-	expect("a write error loses the lines and the writer goes on", count("back again\n"), 1);
+	// a dead reader (EPIPE) and a closed descriptor (EBADF) lose the lines, the writer goes on and does not spin on the count it cannot write
+	for (int k = 0; k < 2; k++) {
+		int p2[2]; if (pipe(p2)) return 2; close(p2[0]); if (k) close(p2[1]); // k 0: the write end of a pipe without reader, k 1: a descriptor that is closed
+		clear(); __atomic_store_n(&lg_fd, p2[1], __ATOMIC_RELAXED); double c0 = cpu();
+		for (int i = 0; i < 3; i++) dh_log("to a dead log %d\n", i);
+		usleep(1500000); double used = cpu() - c0;
+		__atomic_store_n(&lg_fd, wr, __ATOMIC_RELAXED); dh_log("back again %d\n", k); wait_quiet();
+		expect(k ? "EBADF: the writer does not spin (CPU of 1.5 s under 0.3 s)" : "EPIPE: the writer does not spin (CPU of 1.5 s under 0.3 s)", used < 0.3, 1);
+		expect(k ? "EBADF: the writer goes on once the log works again" : "EPIPE: the writer goes on once the log works again", count(k ? "back again 1\n" : "back again 0\n"), 1);
+		if (!k) close(p2[1]);
+	}
 
 	// eight threads log while each holds a lock that the main thread wants, with a pipe nobody reads
 	atomic_store(&reading, 0); usleep(20000); clear(); fill_pipe();

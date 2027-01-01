@@ -25,6 +25,8 @@ mut control-chars-kept provider/dh_log.c "s/if ((unsigned char)l\\[i\\] < 0x20 |
 mut lost-before-older-lines provider/dh_log.c 's/if (lg_n || lg_lost) break;/if (lg_n || lg_lost) { if (lg_lost \&\& lg_n) { lg_n = lg_n; } break; }/; s/if (lg_n) { len = lg_len\[lg_head\]; before = lg_before\[lg_head\];/if (lg_lost \&\& lg_n) { before = lg_lost; lg_lost = 0; } if (lg_n) { len = lg_len[lg_head]; if (!before) before = lg_before[lg_head];/' --only unit
 mut flush-without-report provider/dh_log.c 's/^	report(); \/\/ the counts/	\/\/ the counts/' --only unit
 mut direct-dprintf-in-kind provider/dh_channel.c 's/dh_log("dh-provider: dh_chan_closed on a channel/dprintf(2, "dh-provider: dh_chan_closed on a channel/' --only grep
+mut writer-spins-after-error provider/dh_log.c 's/if (lg_n || (lg_lost \&\& !lg_err)) break;/if (lg_n || lg_lost) break;/' --only unit
+mut ubsan-overflow provider/dh_log.c 's/lg_len\[i\] = (unsigned short)n;/{ volatile int v = 0x7fffffff; v += (n > 0); } lg_len[i] = (unsigned short)n;/' --asan --only unit
 mut direct-fprintf-in-provider provider/dh_provider.c 's/dh_log("dh-provider: up mode/fprintf(stderr, "dh-provider: up mode/' --only grep
 mut direct-fprintf-in-kind provider/dh_channel.c 's/dh_log("dh-provider: dh_chan_closed on a channel/fprintf(stderr, "dh-provider: dh_chan_closed on a channel/' --only grep
 exit $((bad != 0))

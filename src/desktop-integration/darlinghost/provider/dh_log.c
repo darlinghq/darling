@@ -18,7 +18,7 @@
 static pthread_mutex_t lg_mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t lg_more = PTHREAD_COND_INITIALIZER, lg_done = PTHREAD_COND_INITIALIZER;
 static char lg_q[DH_LOG_QUEUE][DH_LOG_LINE]; static unsigned short lg_len[DH_LOG_QUEUE]; static unsigned long lg_before[DH_LOG_QUEUE]; // lg_before: lines lost just before this one
-static unsigned lg_head, lg_n; static int lg_busy, lg_started; // lg_busy: the writer holds a line it has not finished writing
+static unsigned lg_head, lg_n; static int lg_busy, lg_started, lg_err; // lg_busy: the writer holds a line it has not finished writing
 static unsigned long lg_lost, lg_guest_dropped, lg_policy_dropped; // lg_lost: lost since the last line that was queued
 static struct timespec lg_reported; // when the counts were last put in the queue
 typedef struct { double tokens, burst; struct timespec last; } bucket;
@@ -67,8 +67,8 @@ static void *writer(void *a)
 			struct timespec now; clock_gettime(CLOCK_MONOTONIC, &now);
 			double since = (double)(now.tv_sec - lg_reported.tv_sec) + (double)(now.tv_nsec - lg_reported.tv_nsec) / 1e9;
 			if ((lg_guest_dropped || lg_policy_dropped) && since >= DH_LOG_REPORT_SEC) report();
-			if (lg_n || lg_lost) break;
-			if (lg_guest_dropped || lg_policy_dropped) { struct timespec rel = { 0, 100000000L }; pthread_cond_timedwait_relative_np(&lg_more, &lg_mu, &rel); } // counts waiting: look again soon
+			if (lg_n || (lg_lost && !lg_err)) break; // after a write error a count alone is not tried again, only with the next line
+			if ((lg_guest_dropped || lg_policy_dropped) && !lg_err) { struct timespec rel = { 0, 100000000L }; pthread_cond_timedwait_relative_np(&lg_more, &lg_mu, &rel); } // counts waiting: look again soon
 			else pthread_cond_wait(&lg_more, &lg_mu); // nothing to do: no wake-up until a line comes
 		}
 		len = 0; before = lg_lost;
@@ -76,11 +76,11 @@ static void *writer(void *a)
 		else lg_lost = 0; // only a count, nothing behind it
 		lg_busy = 1;
 		pthread_mutex_unlock(&lg_mu);
-		unsigned long gone = 0;
-		if (before) { char s[96]; int k = snprintf(s, sizeof s, "dh-provider: %lu log lines lost, the log is not read fast enough\n", before); if (k > 0 && put_line(s, (size_t)k)) gone++; }
-		if (len && put_line(line, len)) gone++;
+		unsigned long gone = 0; int err = 0;
+		if (before) { char s[96]; int k = snprintf(s, sizeof s, "dh-provider: %lu log lines lost, the log is not read fast enough\n", before); if (k > 0 && put_line(s, (size_t)k)) { gone += before; err = 1; } }
+		if (len && put_line(line, len)) { gone++; err = 1; }
 		pthread_mutex_lock(&lg_mu);
-		lg_busy = 0; lg_lost += gone; // a line that could not be written counts as lost
+		lg_busy = 0; lg_err = err; lg_lost += gone; // a line that could not be written counts as lost
 		if (!lg_n) pthread_cond_broadcast(&lg_done);
 		pthread_mutex_unlock(&lg_mu);
 	}
@@ -134,8 +134,11 @@ int dh_log_flush(unsigned ms)
 	pthread_mutex_lock(&lg_mu);
 	report(); // the counts of dropped lines are written too
 	pthread_cond_signal(&lg_more);
-	while ((lg_n || lg_busy || lg_lost) && lg_started) if (pthread_cond_timedwait(&lg_done, &lg_mu, &until)) break;
-	ok = !(lg_n || lg_busy || lg_lost);
+	while ((lg_n || lg_busy || (pending() && !lg_err)) && lg_started) {
+		if (pthread_cond_timedwait(&lg_done, &lg_mu, &until)) break;
+		if (!lg_n && (lg_guest_dropped || lg_policy_dropped)) { report(); pthread_cond_signal(&lg_more); } // the queue was full before
+	}
+	ok = !(lg_n || lg_busy || pending());
 	pthread_mutex_unlock(&lg_mu);
 	return ok;
 }

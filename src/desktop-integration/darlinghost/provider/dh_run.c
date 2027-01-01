@@ -37,6 +37,7 @@
 #include <limits.h>
 #include <pwd.h>
 #include <stdio.h>
+#include <poll.h>
 #include <pthread.h>
 #include <signal.h>
 #include <spawn.h>
@@ -64,6 +65,14 @@ static int checked_in(const char *name)
 	for (int i = 0; i < S.ntable; i++)
 		if (!strcmp(S.table[i].name, name)) return *(volatile enum machsrv_kind *)&S.table[i].kind == MS_CHECKED_IN;
 	return 0;
+}
+
+// The last line, after every process is reaped: written only if stderr takes it at once (a line of at most PIPE_BUF bytes to a pipe with room for it
+// does not block), so a full stderr cannot hold dh-run back from its end.
+static void say_last(const char *m)
+{
+	struct pollfd p = { .fd = 2, .events = POLLOUT };
+	if (poll(&p, 1, 0) == 1 && (p.revents & POLLOUT)) { ssize_t w = write(2, m, strlen(m)); (void)w; }
 }
 
 // A send that times out hands its rights back in the header: the copied service right and, for a request, the unsent reply right.
@@ -240,7 +249,7 @@ int main(int argc, char **argv)
 	if (pthread_create(&th, 0, pump, 0)) return 3;
 	pid_t ppid_, dpid = 0, gpid;
 	int pdead = 0; // the provider leader was reaped; ppid_ stays for the group kill
-	int rc = 3, status = 0;
+	int rc = 3, status = 0, pexit = 0;
 	mach_port_t svc = MACH_PORT_NULL;
 	int32_t apid = 0; uint32_t pv = 0;
 	int sr = spawn_grp(pargv, &ppid_, 0, 1, home, tmp);
@@ -276,17 +285,18 @@ int main(int argc, char **argv)
 	}
 	if (got_sig) goto out;
 	stop_pump = 1; pthread_join(th, 0); stop_pump = 2; // the guest is served by machsrv_serve itself
-	if (waitpid(ppid_, NULL, WNOHANG) == ppid_) { fprintf(stderr, "dh-run: provider exited\n"); rc = 6; goto out; }
+	if (waitpid(ppid_, NULL, WNOHANG) == ppid_) { pexit = 1; rc = 6; goto out; }
 	if (machsrv_spawn(&S, guest, &gpid)) { fprintf(stderr, "dh-run: cannot start the guest %s\n", guest[0]); goto out; }
 	for (pid_t w = 0; w != gpid && !got_sig;) { // machsrv_serve, plus a check for a forwarded signal
 		machsrv_step(&S, 100);
 		if ((w = waitpid(gpid, &status, WNOHANG)) < 0 && errno != EINTR) { fprintf(stderr, "dh-run: wait failed\n"); goto out; }
-		if (w != gpid && waitpid(ppid_, NULL, WNOHANG) == ppid_) { rc = 6; reap(gpid, 0); fprintf(stderr, "dh-run: provider exited\n"); goto out; } // end the guest first: a full stderr would hold dh-run here // the guest's own exit wins
+		if (w != gpid && waitpid(ppid_, NULL, WNOHANG) == ppid_) { pexit = 1; rc = 6; reap(gpid, 0); goto out; } // the guest is ended first, the line comes last (say_last) // the guest's own exit wins
 	}
 	if (got_sig) { reap(gpid, 0); goto out; } // guest first, then provider and driver below
 	rc = WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
 out:
 	if (stop_pump != 2) { stop_pump = 1; pthread_join(th, 0); }
 	reap(dpid, 1); reap(ppid_, 1); // ppid_ is kept after it is reaped: the group may still have members
+	if (pexit) say_last("dh-run: provider exited\n");
 	return got_sig ? 128 + got_sig : rc;
 }

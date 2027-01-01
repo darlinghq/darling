@@ -8,7 +8,7 @@
 #   DH_TEST_LIBSYSTEM  the private libSystem.B.dylib (default build-macos/libsystem/libSystem.B.dylib)
 # Each run builds into a fresh build-macos/darlinghost/run-* directory; old ones are left alone.
 set -uo pipefail
-EXPECT_COMMON=216 # provider 97, dh-run 20, bootstrap 62, host-side 37; the native guest section adds 60 (bootstrap 59 + 3 of the log queue: set by reading, not run)
+EXPECT_COMMON=219 # provider 97, dh-run 20, bootstrap 65, host-side 37; the native guest section adds 60 (bootstrap 59 + 3 + 3 of the log queue: set by reading, not run)
 D="$(cd "$(dirname "$0")/.." && pwd)"; REPO="$(cd "$D/../../.." && pwd)"; MLDR="$REPO/src/startup/mldr/macos"; LS="$MLDR/libsystem"; MS="$MLDR/machsrv"
 . "$MLDR/host/host_arch.sh"
 ARCH=$HOST_ARCH; BATCH=1000; SAN=()
@@ -62,6 +62,7 @@ build provider-test clang "${CF[@]}" "$D/tests/h0_provider_test.c" "$D/provider/
 build boot-probe clang "${CF[@]}" "$D/tests/h0_boot_probe.c" -o "$B/h0_boot_probe"
 build env-provider clang "${CF[@]}" "$D/tests/h0_env_provider.c" -o "$B/h0_env_provider"
 build boot-client clang "${CF[@]}" -I"$D/provider" "$D/tests/h0_boot_client.c" "$D/provider/dh_bootstrap_raw.c" -o "$B/h0_boot_client"
+build once clang "${CF[@]}" -I"$D/provider" "$D/tests/h0_once_provider.c" "$D/provider/dh_bootstrap_raw.c" -o "$B/h0_once_provider"
 build fake clang "${CF[@]}" "$D/tests/h0_fake_provider.c" "$D/provider/dh_bootstrap_raw.c" -o "$B/h0_fake_provider"
 build hostlib "$D/tools/build_client.sh" host "$ARCH" "$RUN/hostlib" -DDH_TEST_COUNTERS ${SAN[@]+"${SAN[@]}"} &&
 	build host-client clang "${CF[@]}" ${SAN[@]+"${SAN[@]}"} "$D/tests/h0_host_client.c" "$RUN/hostlib/libdarlinghost_host.a" "${MSRC[@]}" -o "$B/h0_host_client"
