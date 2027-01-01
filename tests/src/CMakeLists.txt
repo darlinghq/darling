@@ -241,6 +241,7 @@ foreach (arch IN ITEMS x86_64 i386 arm64)
 		add_dependencies(appkit_document_safe_write_${arch} appkit_document_safe_write_lib)
 	endif()
 endforeach()
+darling_guest_test(appkit_document_revert ARCHS x86_64 i386 arm64 LIBRARIES AppKit)
 
 # LaunchServices: the accessibility ports that launchservicesd keeps
 darling_guest_test(launchservices_accessibility_ports LIBRARIES CoreServices CoreFoundation)
