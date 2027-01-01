@@ -115,6 +115,9 @@ static int open_fds(void)
 static int no_child_left(void) { int s; errno = 0; return waitpid(-1, &s, WNOHANG) == -1 && errno == ECHILD; }
 static void on_alarm(int sig) { static const char m[] = "FAIL: timed out in the reader tests\n"; (void) sig; write(1, m, sizeof m - 1); _exit(1); }
 static void reap_handler(int sig) { int s; (void) sig; while (waitpid(-1, &s, WNOHANG) > 0) {} }
+static int saved_err = -1;
+static void err_begin(const char *file) { fflush(stderr); saved_err = dup(2); int fd = open(file, O_WRONLY | O_CREAT | O_TRUNC, 0600); dup2(fd, 2); close(fd); }
+static const char *err_end(const char *file) { fflush(stderr); dup2(saved_err, 2); close(saved_err); return slurp(file); }
 static int dotfiles(const char *dir)
 {
 	int n = 0;
@@ -135,6 +138,7 @@ static const struct pfx_account ACCT = { "tester", "Test User,Room 1", 501, 20 }
 
 struct run { const char *prefix; int reads, handoffs, files_at_handoff, env_clean_at_handoff, reads_at_handoff; int fail; };
 static int rd(struct pfx_account *o, void *c) { struct run *r = c; r->reads++; if (r->fail) return -1; *o = ACCT; return 0; }
+static int rd_bad(struct pfx_account *o, void *c) { struct run *r = c; r->reads++; *o = ACCT; o->name = "a:b"; return 0; }
 static int ho(void *c)
 {
 	struct run *r = c;
@@ -171,6 +175,9 @@ static int slot8(void)
 	CHECK(pfx_prepare(fresh("slot8"), &ops) == 7);
 	CHECK(slot_in_handoff == 1);
 	CHECK(ha_tsd_word(8) == 0);
+	/* the same prefix again is complete: no read at all, and slot 8 still 0 */
+	slot_in_handoff = -1;
+	CHECK(pfx_prepare(P("%s/slot8", tmp), &ops) == 7 && slot_in_handoff == 1 && ha_tsd_word(8) == 0);
 	printf(failures ? "slot8 FAILED: %d\n" : "slot8 OK\n", failures);
 	return failures != 0;
 }
@@ -422,6 +429,50 @@ int main(int argc, char **argv)
 		CHECK(s.reads == 1 && s.handoffs == 1 && s.reads_at_handoff == 1);
 		CHECK(s.files_at_handoff && s.env_clean_at_handoff);
 		CHECK(strstr(slurp(P("%s/private/etc/passwd", s.prefix)), "tester:*:501:20:") != NULL);
+
+		/* a complete prefix: no read, no message, also with a read-only etc and var/run */
+		struct run c = { fresh("complete"), 0, 0, 0, 0, 0, 0 };
+		assert(pfx_write_account_files(c.prefix, &ACCT) == 0 && pfx_write_resolv_links(c.prefix) == 0);
+		chmod(P("%s/private/etc", c.prefix), 0555);
+		chmod(P("%s/private/var/run", c.prefix), 0555);
+		ops.ctx = &c;
+		err_begin(P("%s/err1", tmp));
+		int rc = pfx_prepare(c.prefix, &ops);
+		const char *msg = err_end(P("%s/err1", tmp));
+		chmod(P("%s/private/etc", c.prefix), 0755);
+		chmod(P("%s/private/var/run", c.prefix), 0755);
+		CHECK(rc == 42 && c.reads == 0 && c.handoffs == 1);
+		CHECK(!*msg);
+		CHECK(c.files_at_handoff && c.env_clean_at_handoff);
+
+		/* one file missing: the account is read, and only that file is written */
+		struct run m = { fresh("missing1"), 0, 0, 0, 0, 0, 0 };
+		assert(pfx_write_account_files(m.prefix, &ACCT) == 0 && pfx_write_resolv_links(m.prefix) == 0);
+		assert(unlink(P("%s/private/etc/group", m.prefix)) == 0);
+		ops.ctx = &m;
+		CHECK(pfx_missing_account_file(m.prefix) && !strcmp(pfx_missing_account_file(m.prefix), "group"));
+		CHECK(pfx_prepare(m.prefix, &ops) == 42 && m.reads == 1 && !pfx_missing_account_file(m.prefix));
+		CHECK(!pfx_missing_account_file(c.prefix));
+
+		/* a file missing and no account: stop, the message names the file and the uid, nothing is handed over */
+		struct run n = { fresh("missing2"), 0, 0, 0, 0, 0, 1 };
+		ops.ctx = &n;
+		char want[64];
+		snprintf(want, sizeof want, "of uid %u", (unsigned) getuid());
+		err_begin(P("%s/err2", tmp));
+		rc = pfx_prepare(n.prefix, &ops);
+		msg = err_end(P("%s/err2", tmp));
+		CHECK(rc == -1 && n.handoffs == 0 && strstr(msg, "no passwd") && strstr(msg, want));
+
+		/* a file missing and a name the files cannot hold: the same */
+		struct run b = { fresh("missing3"), 0, 0, 0, 0, 0, 0 };
+		ops.ctx = &b;
+		ops.read_account = rd_bad;
+		err_begin(P("%s/err3", tmp));
+		rc = pfx_prepare(b.prefix, &ops);
+		msg = err_end(P("%s/err3", tmp));
+		CHECK(rc == -1 && b.handoffs == 0 && strstr(msg, "login name") && !exists(P("%s/private", b.prefix)));
+		ops.read_account = rd;
 
 		/* no account: no handoff and nothing written */
 		struct run f = { fresh("noacct"), 0, 0, 0, 0, 0, 1 };

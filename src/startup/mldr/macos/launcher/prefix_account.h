@@ -15,6 +15,13 @@ struct pfx_account {
 	gid_t gid;
 };
 
+/* Whether NAME is usable as a login name in the files: not empty, no colon, newline, carriage return or slash. */
+int pfx_name_ok(const char *name);
+
+/* The first of passwd, master.passwd and group that the prefix does not have (a link counts as having), or NULL when all
+ * three exist. Nothing is created or written. */
+const char *pfx_missing_account_file(const char *prefix);
+
 /* Writes private/etc/passwd, master.passwd and group under PREFIX. A file that exists (also a link, also a dangling one) is
  * never changed, and nothing is written through a link in the path. No password hash is copied. Returns 0, or -1 when
  * the account is refused or a file could not be written (the others are still tried). */
@@ -40,8 +47,11 @@ struct pfx_ops {
 	void *ctx;
 };
 
-/* Returns -1 without a handoff when the account cannot be read. A file that cannot be written is reported on stderr and
- * the handoff still happens, as in the Linux launcher. Otherwise returns what handoff returns. */
+/* The account is read only when one of the three files is missing, so a complete prefix launches without it and with a
+ * read-only etc (the host database cannot be asked under machsrv). A missing file and an account that cannot be read, or
+ * whose name the files cannot hold, stop the launch: -1 and a message naming the file and the uid, no handoff. A file
+ * that cannot be written is only reported on stderr and the handoff still happens, as in the Linux launcher. Otherwise
+ * returns what handoff returns. */
 int pfx_prepare(const char *prefix, const struct pfx_ops *ops);
 
 /* read_account for the real launcher: the account of the current user from the host's database, asked in a forked child that

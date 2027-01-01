@@ -61,4 +61,7 @@ probe wrleak prefix_account.c 's/^\tclose(fds\[1\]);$//'
 probe gidfromuid prefix_account.c 's/w->gid = res->pw_gid/w->gid = res->pw_uid/'
 probe gecosdropped prefix_account.c 's/^\tif (res->pw_gecos) strncpy.*$//'
 probe namecut prefix_account.c 's/if (strlen(res->pw_name) >= sizeof w->name) return -1;//;s/strcpy(w->name, res->pw_name)/memcpy(w->name, res->pw_name, 256)/'
+probe readalways prefix_account.c 's/const char \*missing = pfx_missing_account_file(prefix);/const char *missing = "passwd";/'
+probe goon prefix_account.c 's/^\t\t\treturn -1;$//'
+probe missingwrong prefix_account.c 's/if (etc < 0 || fstatat(etc, names\[i\], &st, AT_SYMLINK_NOFOLLOW) != 0) missing = names\[i\];/{ (void) st; if (etc < 0) missing = names[i]; }/'
 echo "prefix_account_unit OK"

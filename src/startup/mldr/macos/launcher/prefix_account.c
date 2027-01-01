@@ -27,7 +27,7 @@
 
 #define GUEST_LOGIN_SHELL "/bin/zsh"
 
-static int name_ok(const char *s)
+int pfx_name_ok(const char *s)
 {
 	return s && *s && !strpbrk(s, ":\n\r/");
 }
@@ -141,12 +141,30 @@ static int open_prefix(const char *prefix)
 	return open(prefix, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
 }
 
+const char *pfx_missing_account_file(const char *prefix)
+{
+	static const char *const names[] = { "passwd", "master.passwd", "group" };
+	const char *missing = NULL;
+	int root = open_prefix(prefix), priv = -1, etc = -1;
+	struct stat st;
+
+	if (root >= 0) priv = openat(root, "private", O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+	if (priv >= 0) etc = openat(priv, "etc", O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+	for (int i = 2; i >= 0; i--)
+		if (etc < 0 || fstatat(etc, names[i], &st, AT_SYMLINK_NOFOLLOW) != 0) missing = names[i];
+	for (int fd = 0; fd < 3; fd++) {
+		int all[3] = { root, priv, etc };
+		if (all[fd] >= 0) close(all[fd]);
+	}
+	return missing;
+}
+
 int pfx_write_account_files(const char *prefix, const struct pfx_account *acct)
 {
 	char content[8192];
 	int rc = 0, root, etc;
 
-	if (!acct || !name_ok(acct->name)) return -1;
+	if (!acct || !pfx_name_ok(acct->name)) return -1;
 	if ((root = open_prefix(prefix)) < 0) return -1;
 	if ((etc = open_dir(root, "private/etc")) < 0) { close(root); return -1; }
 	for (int i = 0; i < 3; i++) {
@@ -254,13 +272,22 @@ int pfx_read_host_account(struct pfx_account *out, void *ctx)
 
 int pfx_prepare(const char *prefix, const struct pfx_ops *ops)
 {
-	struct pfx_account acct;
+	struct pfx_account acct = { 0 };
+	const char *missing = pfx_missing_account_file(prefix);
 
-	if (ops->read_account(&acct, ops->ctx) != 0) {
-		fprintf(stderr, "launcher: cannot read the host account\n");
-		return -1;
+	/* A complete prefix needs no account, and no write access: that is the usual launch, and under machsrv the host
+	 * database cannot be asked. Only a missing file needs the account, and then the launch stops without it. */
+	if (missing) {
+		if (ops->read_account(&acct, ops->ctx) != 0) {
+			fprintf(stderr, "launcher: the prefix has no %s and the host account of uid %u cannot be read\n", missing, (unsigned) getuid());
+			return -1;
+		}
+		if (!pfx_name_ok(acct.name)) {
+			fprintf(stderr, "launcher: the prefix has no %s and the login name of uid %u cannot be used in it\n", missing, (unsigned) getuid());
+			return -1;
+		}
+		if (pfx_write_account_files(prefix, &acct) != 0) fprintf(stderr, "launcher: account files not written in the prefix\n");
 	}
-	if (pfx_write_account_files(prefix, &acct) != 0) fprintf(stderr, "launcher: account files not written in the prefix\n");
 	if (pfx_write_resolv_links(prefix) != 0) fprintf(stderr, "launcher: resolv.conf links not made in the prefix\n");
 	pfx_scrub_env();
 	return ops->handoff(ops->ctx);
