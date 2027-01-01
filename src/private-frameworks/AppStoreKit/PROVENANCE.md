@@ -1,0 +1,52 @@
+# AppStoreKit: where each part comes from
+
+AppStoreKit is a private framework that the App Store links. Nothing here comes from Apple's headers, binaries, cache
+libraries or disassembly, and nothing was read from the application except the names its main executable imports.
+
+## What was read
+
+| What | Where it is used |
+|---|---|
+| The names that the App Store's own main executable imports from AppStoreKit | `generator/names.txt`, and through it every declaration |
+| Darling's own code: JetEngine, JetUI, GameCenterUI, AppleMediaServicesUI, FeatureFlags and the AppState overlay | types that the declarations name |
+| A run on a hosted Mac that asked the runtime, by name, for the size of `any P` (darling CI run 53081395573, macOS 26.6) | `generator/protocol-sizes.txt` |
+| Runs of our own stub builds of AppStoreKit under Darling, watched from outside (runs b121 to b142 of lane cl-macos-apps) | below |
+
+From our runs: `+[ASKRebootstrapCoordinator sharedCoordinator]` was seen in our crash log of run b137, and
+`registerAppBootstrapHandler:` in the log of our stub in run b138. The argument registers of the `ASKCommerce*` and
+`ASKBuildType*` C functions were seen in our logging stub in runs b130 to b138; C names carry no types, so their
+argument and result types are our reading of that. The runs stopped at `localizedString(_:comment:)`,
+`BootstrapPendingClosuresHandler.init`, `ManagedRestriction.isEnabled`, `RenderPipelineDiagnostics.Recorder.init` and
+`CGSize.aspectRatio`, which is why those have bodies.
+
+## What the names give, and what they don't
+
+A Swift name gives the declaration: type, member, parameter types and labels, generic constraints. It does not give
+bodies, stored layout, default arguments, raw values, the order of enumeration cases, superclasses or whether a member
+is final. The generator chooses those, and writes every choice to `UNDECIDED.tsv` next to the generated source.
+One imported name is spelled differently by the compiler here; `generator/aliases.txt` exports it under both.
+`generator/show.py` prints that source.
+
+Protocols: the run above measured the 111 protocols whose descriptor the App Store imports (110 of AppStoreKit and
+`JetEngine.ImpressionsTracker`): 68 are class bound and 43 are not. A size of 16 does not tell `AnyObject` from a
+superclass bound; `AnyObject` is declared, which is a guess for the protocols that a view or view controller adopts.
+For the 14 AppStoreKit protocols that were not asked, `generator/tables.py` gives the guess and its reason.
+
+## What we chose
+
+- Every superclass is a guess. Seven classes have an imported Objective-C metaclass and so have some Objective-C
+  ancestor; `generator/tables.py` lists all of them.
+- All strings are our own: user-visible texts, notification names, the build types, the resource and system image URL
+  schemes (`darling-resource`, `darling-system-image`). Preference and payload keys equal to the name of their constant
+  are guesses.
+- The bits of `RectCorner`, layout numbers and the defaults of the bag are our own.
+- Questions about restrictions take the answer that claims least, and log: no managed restriction is reported (Darling
+  has no device management that could set one), there is no shop demonstration mode, and changing the account is
+  restricted (there is no account).
+
+## Behaviour
+
+- A member that has no body stops the program and says that it is not implemented in Darling.
+- A body that does nothing or answers "nothing" logs once that it is a stub.
+- Nothing reports a sign-in, a purchase or a licence as successful. `ASKBootstrapV2.start` fails with our own error.
+- There is no store behind this framework. With it the App Store's names resolve; it does not make the App Store work.
