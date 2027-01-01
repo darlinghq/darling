@@ -144,6 +144,7 @@ bool g_macho; // guest memory is owned by gmem
 guest_sys g_sys;
 int g_gargc;
 char** g_gargv; // guest argv, argv[0] first
+bool g_rooted; // --root: libraries and the program come from inside it
 const char* g_libsystem; // file bound for /usr/lib/libSystem.B.dylib
 DylibMap g_dylibs[kMaxDylibs];
 size_t g_ndylibs;
@@ -1968,6 +1969,13 @@ void load_image_deps(const macho_arch* arch, uint64_t base, const macho_image& i
     for (int j = 0; j < i; ++j)
       if (strcmp(dep, img.deps[j]) == 0) die("duplicate dependency %s", dep);
     const DylibMap* m = lookup_dylib_map(dep);
+    if (!m && g_rooted) { // only inside the root
+      char found[1024];
+      const int e = guest_sys_root_lookup(dep, found, sizeof found);
+      if (e) die("no mapping for dependency %s, and not in the root: %s", dep, strerror(e));
+      dep_ptrs[n++] = &g_loaded[load_dylib(arch, base, dep, found)];
+      continue;
+    }
     if (!m) {
       // Keep the g_libsystem fallback to preserve x86guest/probes.py's anchor.
       if (strcmp(dep, "/usr/lib/libSystem.B.dylib") != 0 || !g_libsystem) die("no mapping for dependency %s", dep);
@@ -2063,11 +2071,14 @@ int main(int argc, char** argv) {
   if (!image || (strcmp(mode, "i386") != 0 && strcmp(mode, "x86_64") != 0)) die("usage: fex_host [--mode i386|x86_64] [--libsystem DYLIB] [--dylib GUEST_PATH=HOST_PATH]... [--root DIR [--vchroot]] [--alarm SECONDS] IMAGE [GUEST ARGS...]");
   g_is32 = strcmp(mode, "i386") == 0;
   if (g_sys.vchroot && !root) die("--vchroot needs --root");
-  static char argv0[1024];
+  static char inside[1024], argv0[1024];
   if (root) {
     int e = guest_sys_set_root(root);
     if (e) die("--root %s: %s", root, strerror(e));
-    if (g_sys.vchroot) g_gargv[0] = const_cast<char*>(guest_sys_show(&g_sys, image, argv0, sizeof argv0));
+    g_rooted = true;
+    if ((e = guest_sys_image(image, inside, sizeof inside))) die("%s is not a program inside the root: %s", image, strerror(e));
+    image = inside;
+    if (g_sys.vchroot) g_gargv[0] = const_cast<char*>(guest_sys_show(&g_sys, inside, argv0, sizeof argv0));
   }
   const bool macho = is_macho(image);
   g_macho = macho;

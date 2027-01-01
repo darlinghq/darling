@@ -90,6 +90,7 @@ extern size_t darwin_ppc_block_count(void);
 extern void darwin_ppc_run(uintptr_t base, struct emu_ppc_cpu *, const struct emu_ppc_host_ops *);
 
 static const char *g_libsystem;
+static bool g_rooted; /* --root: libraries and the program come from inside it */
 #define MAX_DYLIBS 8
 
 struct dylib_map {
@@ -642,6 +643,13 @@ static void load_image_deps(uint64_t base, const struct macho_image *img, const 
 		for (int j = 0; j < i; j++)
 			if (strcmp(dep, img->deps[j]) == 0) die("duplicate dependency %s", dep);
 		const struct dylib_map *m = lookup_dylib_map(dep);
+		if (!m && g_rooted) { /* only inside the root */
+			char found[1024];
+			const int e = guest_sys_root_lookup(dep, found, sizeof found);
+			if (e) die("no mapping for dependency %s, and not in the root: %s", dep, strerror(e));
+			dep_ptrs[n++] = &g_loaded[load_dylib(base, dep, found)];
+			continue;
+		}
 		if (!m) {
 			if (strcmp(dep, "/usr/lib/libSystem.B.dylib") != 0 || !g_libsystem) die("no mapping for dependency %s", dep);
 		}
@@ -703,12 +711,16 @@ int main(int argc, char **argv)
 	if (i >= argc) die("usage: ppcg_host [--libsystem DYLIB] [--dylib GUEST_PATH=HOST_PATH]... [--root DIR [--vchroot]] [--alarm SECONDS] IMAGE [GUEST ARGS...]");
 	g_gargc = argc - i;
 	g_gargv = argv + i;
-	static char argv0[1024];
+	const char *image = argv[i];
+	static char inside[1024], argv0[1024];
 	if (g_gs.vchroot && !root) die("--vchroot needs --root");
 	if (root) {
 		int e = guest_sys_set_root(root);
 		if (e) die("--root %s: %s", root, strerror(e));
-		if (g_gs.vchroot) g_gargv[0] = (char *)guest_sys_show(&g_gs, argv[i], argv0, sizeof argv0);
+		g_rooted = true;
+		if ((e = guest_sys_image(image, inside, sizeof inside))) die("%s is not a program inside the root: %s", image, strerror(e));
+		image = inside;
+		if (g_gs.vchroot) g_gargv[0] = (char *)guest_sys_show(&g_gs, inside, argv0, sizeof argv0);
 	}
 	int translated = 0;
 	size_t tsz = sizeof translated;
@@ -723,7 +735,7 @@ int main(int argc, char **argv)
 	struct emu_ppc_cpu cpu;
 	memset(&cpu, 0, sizeof cpu);
 	uint32_t sp = 0;
-	cpu.pc = load_macho(argv[i], &sp);
+	cpu.pc = load_macho(image, &sp);
 	cpu.gpr[1] = sp;
 	struct sigaction sa;
 	memset(&sa, 0, sizeof sa);

@@ -303,6 +303,25 @@ int guest_sys_set_root(const char *dir)
 	return set_root(canon) != 0 ? EINVAL : 0;
 }
 
+int guest_sys_image(const char *path, char *out, size_t cap)
+{
+	char canon[VCHROOT_MAX], guest[VCHROOT_MAX];
+	const int err = canonical(path, canon);
+	if (err) return err;
+	if (v_unexpand(canon, guest, sizeof guest) != 0) return EACCES;
+	return (size_t)snprintf(out, cap, "%s", canon) >= cap ? ENAMETOOLONG : 0;
+}
+
+int guest_sys_root_lookup(const char *guest, char *out, size_t cap)
+{
+	struct stat st;
+	if (!g_active || guest[0] != '/') return ENOENT;
+	const int err = resolve_path(guest, 1, 0, AT_FDCWD, out, cap);
+	if (err) return err;
+	if (stat(out, &st) != 0) return errno;
+	return S_ISREG(st.st_mode) ? 0 : ENOENT;
+}
+
 const char *guest_sys_show(const struct guest_sys *gs, const char *host, char *buf, size_t cap)
 {
 	return gs->vchroot && v_unexpand(host, buf, cap) == 0 ? buf : host;
