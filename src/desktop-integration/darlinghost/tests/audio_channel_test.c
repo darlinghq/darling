@@ -24,6 +24,7 @@
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -606,6 +607,42 @@ static void t_dead_stream(void)
 	dh_audio_close(CONN, h);
 }
 
+// The offscreen clock (provider/audio/dh_audio_channel.c, pace_tick): a channel opened without DHA_X_FAST takes 480 frames every 10 ms at 48000 Hz. The limit of the time case is
+// named here, before the run: 2 seconds of frames take 1.95 s to 2.40 s from the open to the last frame taken out of the ring. The capture of the provider (DH_AUDIO_CAPTURE, set by
+// main before it starts the provider) is limited to 24000 frames here: the file of the first channel must be exactly 24000 frames of 2 x 4 bytes, one line is logged (acapstops 1),
+// and the stream plays on to its 96000 frames.
+static char cap_base[400];
+static uint64_t clk_consumed(const dh_audio_clock_t *c) { return ((uint64_t)c->consumed_hi << 32) | c->consumed_lo; }
+static void t_clocked(void)
+{
+	uint32_t h, w = 0, hb; dh_audio_desc d; static uint8_t z[480 * 4]; static float o[64 * 2]; dh_audio_clock_t c; uint32_t got = 0;
+	g_fast = 0; rebase();
+	int over0 = stat1("aoverruns"); long t0 = now_ms();
+	expect("  a clocked channel opens", open_a(2, DH_AFMT_S16LE, 4096, &h, &d), DH_OK);
+	expect("  it has no dha_read: DH_E_UNSUPPORTED", dh_audio_read_offscreen(CONN, h, o, sizeof o, &got), DH_E_UNSUPPORTED);
+	int werr = 0; for (int i = 0; i < 200; i++) werr += wr(h, z, 480, 4, 5000000, &w) != DH_OK || w != 480;
+	expect("  200 writes of 480 frames are taken", werr, 0);
+	uint64_t cons = 0; for (int i = 0; i < 1000 && cons < 96000; i++) { if (!dh_audio_clock(CONN, h, &c)) cons = clk_consumed(&c); if (cons < 96000) pause_ms(5); }
+	long dt = now_ms() - t0;
+	expect("  2 s of frames are all taken out of the ring", cons >= 96000, 1);
+	expect("  and it took 1.95 s to 2.40 s by the clock (not faster: the clock paces it)", dt >= 1950 && dt <= 2400, 1);
+	printf("  2 s of frames took %ld ms\n", dt);
+	expect("  the clock's frames counter fits: at least the frames taken", (((uint64_t)c.frames_hi << 32) | c.frames_lo) >= 96000, 1);
+	struct stat sb; char path[420]; snprintf(path, sizeof path, "%s.0", cap_base);
+	expect("  the capture stopped at its limit once (acapstops 1)", wait_stat("acapstops", 1), 1);
+	expect("  the capture file is exactly 24000 frames of 2 x 4 bytes", stat(path, &sb) == 0 && sb.st_size == 24000 * 8, 1);
+	dh_audio_close(CONN, h);
+	// a client that fills too late: silence and a counted underrun
+	expect("  a second clocked channel opens", open_a(2, DH_AFMT_S16LE, 4096, &hb, &d), DH_OK);
+	pause_ms(300);
+	expect("  nothing written for 300 ms: underruns are counted (at least 25 of the 30 ticks)", !dh_audio_clock(CONN, hb, &c) && c.underruns >= 25, 1);
+	// a provider that wakes late: ticks beyond the catch-up are overruns
+	kill(prov, SIGSTOP); pause_ms(150); kill(prov, SIGCONT); pause_ms(100);
+	expect("  a provider stopped for 150 ms: at least 5 overruns counted (two ticks are caught up)", stat1("aoverruns") - over0 >= 5, 1);
+	dh_audio_close(CONN, hb); g_fast = DHA_X_FAST;
+	expect("  back to the baseline", back(1), 0);
+}
+
 // A close while the provider hangs (SIGSTOP by its pid): the client marks the connection at the first request that runs into its limit, and every close after
 // that returns DH_OK at once; the DESTROY lies in the provider's queue (or is kept by the client) and runs after SIGCONT: the 16 streams of this process are free again.
 extern uint32_t dh_test_call_ms;
@@ -1095,6 +1132,7 @@ int main(int argc, char **argv)
 	if (machsrv_init(&S) || machsrv_declare(&S, name) == MACH_PORT_NULL) return 2;
 	char *plain[] = { argv[1], "--test", NULL }, *mem[] = { argv[1], "--test", "--test-conn-mem-cap", "200000", NULL }, *offs[] = { argv[1], "--offscreen", NULL };
 	// As dh-run does (dh_test_spawn.h): the Mac's own bootstrap port, which CoreAudio needs, machsrv's port only as the registered triple.
+	if (!strcmp(mode, "clocked")) { snprintf(cap_base, sizeof cap_base, "%s/dhcap-%d", getenv("TMPDIR") ? getenv("TMPDIR") : "/tmp", (int)getpid()); setenv("DH_AUDIO_CAPTURE", cap_base, 1); setenv("DH_AUDIO_CAPTURE_FRAMES", "24000", 1); }
 	int sp = dh_test_spawn_provider(&S, !strcmp(mode, "mem") ? mem : off ? offs : plain, &prov);
 	if (sp || prov <= 0) { prov = 0; return 3; }
 	for (int i = 0; i < 1100 && S.table[0].kind != MS_CHECKED_IN; i++) machsrv_step(&S, 10);
@@ -1124,11 +1162,14 @@ int main(int argc, char **argv)
 		uint32_t h; dh_audio_desc d = { 2, 1, 0, 0, 256 };
 		expect("an --offscreen provider: a channel opens, offscreen", dh_audio_open(CONN, &d, &h) | (d.rate_hz != 48000), 0);
 		expect("  the silent device is refused (not a --test provider)", dh_audio_open_ex(CONN, &d, DHA_X_SILENT_DEVICE, &(uint32_t){ 0 }), DH_E_INVAL);
+		expect("  the fast mode is refused without its name (DHA_X_FAST on a provider that is not --test): DH_E_INVAL", dh_audio_open_ex(CONN, &d, DHA_X_FAST, &(uint32_t){ 0 }), DH_E_INVAL);
+		{ float o[8]; uint32_t got = 0; expect("  an offscreen channel is clocked by default: dha_read is DH_E_UNSUPPORTED", dh_audio_read_offscreen(CONN, h, o, sizeof o, &got), DH_E_UNSUPPORTED); }
 		dh_audio_close(CONN, h);
 		{ dh_audio_device_info di; for (int i = 0; i < 5; i++) dh_audio_get_device(CONN, &di); pause_ms(200); stats(); int refs0 = val("arefs"), recv0 = val("arecv"), ent0 = val("aentries"), thr0 = val("athreads"), bad = 0;
 		  for (int i = 0; i < 200; i++) bad += dh_audio_get_device(CONN, &di) != DH_OK; pause_ms(200); stats();
 		  expect("  200 questions offscreen: all answered, and the provider's references are exact (at most 2 more, no more receive rights, entries and threads)", bad == 0 && val("arefs") <= refs0 + 2 && val("arecv") <= recv0 && val("aentries") <= ent0 && val("athreads") <= thr0, 1); }
 	} else if (!strcmp(mode, "devkill")) t_devkill();
+	else if (!strcmp(mode, "clocked")) t_clocked();
 	else if (!strcmp(mode, "seqlock")) { t_seqlock(); t_dead_stream(); t_close_hang(); }
 	else if (!strcmp(mode, "devquery")) t_devquery();
 	else if (!strcmp(mode, "devthreads")) { t_devthreads(); t_devquery_reconnects(); t_share_reuse(); t_qfork(); }
