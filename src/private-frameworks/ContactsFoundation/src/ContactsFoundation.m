@@ -294,8 +294,7 @@ static inline void ContactsFoundationForwardInvocation(id receiver, NSInvocation
 	errno = saved_errno;
 }
 
-#define CONTACTSFOUNDATION_FWD_CLASS(Cls) \
-	CONTACTSFOUNDATION_EXPORT @implementation Cls \
+#define CONTACTSFOUNDATION_FWD_METHODS \
 	+ (NSMethodSignature *)methodSignatureForSelector:(SEL)s { \
 		NSMethodSignature *sig = [super methodSignatureForSelector:s]; \
 		return sig ? sig : DarlingStubMethodSignature(s); \
@@ -305,7 +304,11 @@ static inline void ContactsFoundationForwardInvocation(id receiver, NSInvocation
 		NSMethodSignature *sig = [super methodSignatureForSelector:s]; \
 		return sig ? sig : DarlingStubMethodSignature(s); \
 	} \
-	- (void)forwardInvocation:(NSInvocation *)inv { ContactsFoundationForwardInvocation(self, inv); } \
+	- (void)forwardInvocation:(NSInvocation *)inv { ContactsFoundationForwardInvocation(self, inv); }
+
+#define CONTACTSFOUNDATION_FWD_CLASS(Cls) \
+	CONTACTSFOUNDATION_EXPORT @implementation Cls \
+	CONTACTSFOUNDATION_FWD_METHODS \
 	@end
 
 CONTACTSFOUNDATION_FWD_CLASS(CNACAccountProvider)
@@ -591,7 +594,86 @@ CONTACTSFOUNDATION_EXPORT @implementation CNWeakProxy
 }
 - (void)forwardInvocation:(NSInvocation *)inv { ContactsFoundationForwardInvocation(self, inv); }
 @end
-CONTACTSFOUNDATION_FWD_CLASS(CNWrappedDictionary)
+/* GUESS: from the class name, an immutable dictionary that keeps its contents in another one, for subclasses to derive from. */
+CONTACTSFOUNDATION_EXPORT @implementation CNWrappedDictionary {
+	NSDictionary *_dictionary;
+}
+CONTACTSFOUNDATION_FWD_METHODS
+
+- (instancetype)initWithObjects:(const id [])objects forKeys:(const id<NSCopying> [])keys count:(NSUInteger)count
+{
+	if ((self = [super init])) {
+		_dictionary = [[NSDictionary alloc] initWithObjects:objects forKeys:keys count:count];
+		if (_dictionary == nil) {
+			[self release];
+			return nil;
+		}
+	}
+	return self;
+}
+
+/* Through the initialiser a subclass may override, which the compiler does not see as NSObject's designated one. */
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wobjc-designated-initializers"
+- (instancetype)init
+{
+	return [self initWithObjects:NULL forKeys:NULL count:0];
+}
+#pragma clang diagnostic pop
+
+/* NSDictionary's file initialisers release the receiver and answer a plain dictionary. */
+static id CNWrappedDictionaryInitWithContents(CNWrappedDictionary *self, NSDictionary *contents)
+{
+	if (contents == nil) {
+		[self release];
+		return nil;
+	}
+	self = [self initWithDictionary:contents];
+	[contents release];
+	return self;
+}
+
+- (instancetype)initWithContentsOfFile:(NSString *)path
+{
+	return CNWrappedDictionaryInitWithContents(self, [[NSDictionary alloc] initWithContentsOfFile:path]);
+}
+
+- (instancetype)initWithContentsOfURL:(NSURL *)url
+{
+	return CNWrappedDictionaryInitWithContents(self, [[NSDictionary alloc] initWithContentsOfURL:url]);
+}
+
+- (instancetype)initWithContentsOfURL:(NSURL *)url error:(NSError **)error
+{
+	return CNWrappedDictionaryInitWithContents(self, [[NSDictionary alloc] initWithContentsOfURL:url error:error]);
+}
+
+- (void)dealloc
+{
+	[_dictionary release];
+	[super dealloc];
+}
+
+- (NSUInteger)count
+{
+	return [_dictionary count];
+}
+
+- (id)objectForKey:(id)key
+{
+	return [_dictionary objectForKey:key];
+}
+
+- (NSEnumerator *)keyEnumerator
+{
+	return [_dictionary keyEnumerator];
+}
+
+- (id)copyWithZone:(NSZone *)zone
+{
+	return [self retain];
+}
+@end
 CONTACTSFOUNDATION_FWD_CLASS(CNWrappingCancelableToken)
 CONTACTSFOUNDATION_FWD_CLASS(SynchronousQueueSchedulerCancelationToken)
 CONTACTSFOUNDATION_FWD_CLASS(_CNACAccountStaticProvider)
@@ -658,3 +740,4 @@ CONTACTSFOUNDATION_FWD_CLASS(CNManualObservable)
 CONTACTSFOUNDATION_FWD_CLASS(CNMapObservable)
 
 #undef CONTACTSFOUNDATION_FWD_CLASS
+#undef CONTACTSFOUNDATION_FWD_METHODS
