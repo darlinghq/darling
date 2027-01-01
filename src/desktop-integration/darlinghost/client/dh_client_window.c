@@ -186,3 +186,102 @@ int32_t dh_inject_event(uint32_t conn, uint32_t win, const dh_event *ev)
 	dh_cchan_leave(c);
 	return r;
 }
+
+// The wait for the region lock: spin, yield, then 100 us sleeps, at most 2 s. It also ends when the channel closes, and pings the provider every 100 ms.
+typedef struct { dh_cchan *c; uint32_t conn; uint64_t start, ping_at; } lockwait;
+static int32_t lock_pause(uint32_t n, void *p)
+{
+	lockwait *x = p;
+	if (dh_cchan_closing(x->c)) return DH_E_HANDLE;
+	if (n < 64) return DH_OK;
+	if (n < 128) { sched_yield(); return DH_OK; }
+	uint64_t t = dh_bell_now_ns();
+	if (t - x->start >= 2000000000ull) return DH_E_TIMEOUT;
+	if (t >= x->ping_at) { x->ping_at = t + 100000000ull; int32_t r = dh_conn_check(x->conn, 1); if (r) return r; }
+	struct timespec ts = { 0, 100000 };
+	nanosleep(&ts, NULL);
+	return DH_OK;
+}
+
+int32_t dh_present(uint32_t conn, uint32_t win, const dh_present_desc *pd, const void *pixels, uint32_t buf_bytes, const dh_rect *rects, uint32_t n_rects)
+{
+	if (!pd || !pixels || !win) return DH_E_INVAL;
+	if (!rects && n_rects) return DH_E_INVAL;
+	if (n_rects > DH_MAX_RECTS) return DH_E_LIMIT;
+	dh_cchan *c = dh_cchan_enter(conn, win);
+	if (!c) return DH_E_HANDLE;
+	const wst *s = dh_cchan_kind(c);
+	dh_present_desc d = *pd; // one read: the flags here and the sizes in dhw_publish are the same values
+	uint64_t a;
+	int32_t r = d.flags & ~DH_PRESENT_NOTIFY ? DH_E_INVAL : dh_conn_check(conn, 1);
+	if (r == DH_OK && (r = dh_cchan_region(c, 1, &a)) == DH_OK) {
+		lockwait x = { c, conn, dh_bell_now_ns(), 0 };
+		dhw_wait wt = { 0xFFFFFFFFu, lock_pause, &x };
+		x.ping_at = x.start + 100000000ull;
+		r = dhw_publish((dhw_region *)(uintptr_t)a, s->max_w, s->max_h, &d, pixels, buf_bytes, rects, n_rects, d.flags & DH_PRESENT_NOTIFY, &wt);
+		if (r == DH_OK) dh_cchan_ring(c, 0); // after the unlock; a dead provider shows at the next call
+	}
+	dh_cchan_leave(c);
+	return r;
+}
+
+// What a window or the queue may deliver, and the values of the fields that a provider could get wrong; the text of key events is in darlinghost.h.
+// 0: drop the event.
+static int sane(const wst *s, dh_event *e)
+{
+	uint32_t t = e->type;
+	if (s->is_queue ? !dhw_type_for_queue(t) : !(dhw_type_for_window(t) || t == DH_EV_PRESENT_DONE)) return 0;
+	e->flags &= DH_EVF_REPEAT | DH_EVF_INSIDE;
+	e->mods &= DH_MOD_SHIFT | DH_MOD_CTRL | DH_MOD_ALT | DH_MOD_CMD | DH_MOD_CAPS;
+	if (t == DH_EV_KEY_DOWN) {
+		if (e->x && !dhw_scalar_ok((uint32_t)e->x)) e->x = 0;
+		if (e->y && !dhw_scalar_ok((uint32_t)e->y)) e->y = 0;
+		if (e->code >= 54 && e->code <= 63) { e->x = e->y = 0; e->flags &= ~DH_EVF_REPEAT; }
+	} else if (t == DH_EV_KEY_UP) e->x = e->y = 0;
+	else if (t == DH_EV_TEXT && !dhw_scalar_ok(e->code)) e->code = 0;
+	else if (t == DH_EV_RESIZE && (e->x < 1 || (uint32_t)e->x > s->max_w || e->y < 1 || (uint32_t)e->y > s->max_h || !dhw_scale_valid(e->code))) return 0;
+	return 1;
+}
+
+// One record out of the ring. 1: taken, 2: taken and dropped, 0: none, below 0: the provider broke the ring's rules, which stays so.
+static int32_t pop_event(wst *s, dh_event *e)
+{
+	uint32_t n = 0;
+	pthread_mutex_lock(&s->rmu);
+	int32_t r = dh_ring_pop(&s->ring, e, 1, &n);
+	pthread_mutex_unlock(&s->rmu);
+	return r ? DH_E_PROVIDER : n ? (sane(s, e) ? 1 : 2) : 0;
+}
+
+int32_t dh_next_event(uint32_t conn, uint32_t win, dh_event *ev, uint32_t timeout_us)
+{
+	int32_t r;
+	if (!ev) return DH_E_INVAL;
+	dh_cchan *c = enter_win(conn, win, &r);
+	if (!c) return r;
+	wst *s = dh_cchan_kind(c);
+	uint64_t end = timeout_us == DH_WAIT_FOREVER ? 0 : dh_bell_now_ns() + (uint64_t)timeout_us * 1000;
+	for (uint32_t dropped = 0;;) {
+		dh_event e;
+		if ((r = pop_event(s, &e)) > 0) {
+			dh_cchan_ring(c, 0); // after every release of ring space, so a provider with events waiting learns of it
+			if (r == 2) { if (++dropped > 4 * DHW_RING_N) { r = DH_E_PROVIDER; break; } continue; }
+			*ev = e; r = DH_OK; break;
+		}
+		if (r < 0) break;
+		if (dh_cchan_closing(c)) { r = DH_E_HANDLE; break; }
+		uint64_t t = end ? dh_bell_now_ns() : 0;
+		// ANY message ends the wait, so DH_OK only says: look again
+		r = dh_cchan_wait(c, 0, !end ? DH_WAIT_FOREVER : t >= end ? 0 : (uint32_t)((end - t + 999) / 1000));
+		if (r == DH_E_TIMEOUT && end && dh_bell_now_ns() < end) r = DH_OK;
+		if (r == DH_E_TIMEOUT) { // the last look, after the last wait
+			int32_t k = pop_event(s, &e);
+			if (k == 1) { dh_cchan_ring(c, 0); *ev = e; r = DH_OK; }
+			else if (k < 0) r = k;
+			break;
+		}
+		if (r != DH_OK) break;
+	}
+	dh_cchan_leave(c);
+	return r;
+}

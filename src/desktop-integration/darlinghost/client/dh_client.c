@@ -619,8 +619,6 @@ static int32_t chan(uint32_t conn, const void *buf, uint32_t n)
 	int32_t r = buf || !n ? use(conn) : DH_E_INVAL;
 	return r ? r : DH_E_UNSUPPORTED;
 }
-int32_t dh_present(uint32_t conn, uint32_t win, const dh_present_desc *pd, const void *pixels, uint32_t buf_bytes, const dh_rect *rects, uint32_t n_rects) { return !rects && n_rects ? DH_E_INVAL : n_rects > DH_MAX_RECTS ? DH_E_LIMIT : chan(conn, pixels, buf_bytes); }
-int32_t dh_next_event(uint32_t conn, uint32_t win, dh_event *ev, uint32_t timeout_us) { return chan(conn, 0, 0); }
 int32_t dh_readback(uint32_t conn, uint32_t win, void *out, uint32_t buf_bytes, uint32_t stride_px, uint32_t *w, uint32_t *h, uint32_t *present_count) { return chan(conn, out, buf_bytes); }
 int32_t dh_test_readback(uint32_t conn, const dh_test_target *t, void *out, uint32_t buf_bytes, uint32_t stride_px, uint32_t *w, uint32_t *h, uint32_t *present_count) { return chan(conn, out, buf_bytes); }
 int32_t dh_test_inject(uint32_t conn, const dh_test_target *t, const dh_event *ev) { return chan(conn, 0, 0); }
