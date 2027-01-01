@@ -757,7 +757,8 @@ static void gli_get_pixel_mapusv(GLIContext rend, GLenum a0, GLushort *a1) {
 }
 static void gli_get_pointerv(GLIContext rend, GLenum a0, GLvoid **a1) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, GLvoid **)) gli_host(115))(a0, a1);
+    extern void override_glGetPointerv(GLenum, GLvoid **);
+    override_glGetPointerv(a0, a1);
     if (acquired == 2)
         gl_release_transient();
 }
@@ -935,7 +936,8 @@ static void gli_interleaved_arrays(GLIContext rend, GLenum a0, GLsizei a1, const
 }
 static GLboolean gli_is_enabled(GLIContext rend, GLenum a0) {
     int acquired = gli_enter(rend);
-    GLboolean result = ((GLboolean (*)(GLenum)) gli_host(143))(a0);
+    extern GLboolean override_glIsEnabled(GLenum);
+    GLboolean result = override_glIsEnabled(a0);
     if (acquired == 2)
         gl_release_transient();
     return result;
@@ -3499,19 +3501,26 @@ static GLboolean gli_is_vertex_array_EXT(GLIContext rend, GLuint a0) {
 }
 static void gli_element_pointer_APPLE(GLIContext rend, GLenum a0, const GLvoid *a1) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, const GLvoid *)) gli_host(554))(a0, a1);
+    extern void override_glElementPointerAPPLE(GLenum, const GLvoid *);
+    override_glElementPointerAPPLE(a0, a1);
     if (acquired == 2)
         gl_release_transient();
 }
 static void gli_draw_element_array_APPLE(GLIContext rend, GLenum a0, GLint a1, GLsizei a2) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, GLint, GLsizei)) gli_host(555))(a0, a1, a2);
+    extern void override_glDrawElementArrayAPPLE(GLenum, GLint, GLsizei);
+    GL_BEFORE_DRAW(GL_DRAWS_PRIMITIVES);
+    override_glDrawElementArrayAPPLE(a0, a1, a2);
+    GL_AFTER_DRAW(GL_DRAWS_PRIMITIVES);
     if (acquired == 2)
         gl_release_transient();
 }
 static void gli_draw_range_element_array_APPLE(GLIContext rend, GLenum a0, GLuint a1, GLuint a2, GLint a3, GLsizei a4) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, GLuint, GLuint, GLint, GLsizei)) gli_host(556))(a0, a1, a2, a3, a4);
+    extern void override_glDrawRangeElementArrayAPPLE(GLenum, GLuint, GLuint, GLint, GLsizei);
+    GL_BEFORE_DRAW(GL_DRAWS_PRIMITIVES);
+    override_glDrawRangeElementArrayAPPLE(a0, a1, a2, a3, a4);
+    GL_AFTER_DRAW(GL_DRAWS_PRIMITIVES);
     if (acquired == 2)
         gl_release_transient();
 }
@@ -4179,13 +4188,19 @@ static void gli_stencil_mask_separate(GLIContext rend, GLenum a0, GLuint a1) {
 }
 static void gli_multi_draw_element_array_APPLE(GLIContext rend, GLenum a0, const GLint *a1, const GLsizei *a2, GLsizei a3) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, const GLint *, const GLsizei *, GLsizei)) gli_host(663))(a0, a1, a2, a3);
+    extern void override_glMultiDrawElementArrayAPPLE(GLenum, const GLint *, const GLsizei *, GLsizei);
+    GL_BEFORE_DRAW(GL_DRAWS_PRIMITIVES);
+    override_glMultiDrawElementArrayAPPLE(a0, a1, a2, a3);
+    GL_AFTER_DRAW(GL_DRAWS_PRIMITIVES);
     if (acquired == 2)
         gl_release_transient();
 }
 static void gli_multi_draw_range_element_array_APPLE(GLIContext rend, GLenum a0, GLuint a1, GLuint a2, const GLint *a3, const GLsizei *a4, GLsizei a5) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, GLuint, GLuint, const GLint *, const GLsizei *, GLsizei)) gli_host(664))(a0, a1, a2, a3, a4, a5);
+    extern void override_glMultiDrawRangeElementArrayAPPLE(GLenum, GLuint, GLuint, const GLint *, const GLsizei *, GLsizei);
+    GL_BEFORE_DRAW(GL_DRAWS_PRIMITIVES);
+    override_glMultiDrawRangeElementArrayAPPLE(a0, a1, a2, a3, a4, a5);
+    GL_AFTER_DRAW(GL_DRAWS_PRIMITIVES);
     if (acquired == 2)
         gl_release_transient();
 }

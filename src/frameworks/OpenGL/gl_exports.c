@@ -3417,11 +3417,12 @@ void glDisable(GLenum a0) {
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern GLboolean override_glIsEnabled(GLenum a0);
 GLboolean glIsEnabled(GLenum a0) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return (GLboolean) 0;
-    GLboolean result = ((GLboolean (*)(GLenum)) GL_REAL(26))(a0);
+    GLboolean result = override_glIsEnabled(a0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
     return result;
@@ -5045,11 +5046,12 @@ void glEdgeFlagPointer(GLsizei a0, const GLvoid *a1) {
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glGetPointerv(GLenum a0, GLvoid **a1);
 void glGetPointerv(GLenum a0, GLvoid **a1) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLvoid **)) GL_REAL(222))(a0, a1);
+    override_glGetPointerv(a0, a1);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -17964,43 +17966,56 @@ void glTessellationModeAMD(GLenum a0) {
         gl_release_transient();
 }
 #endif
+extern void override_glElementPointerAPPLE(GLenum a0, const void *a1);
 void glElementPointerAPPLE(GLenum a0, const void *a1) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, const void *)) GL_REAL(1603))(a0, a1);
+    override_glElementPointerAPPLE(a0, a1);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glDrawElementArrayAPPLE(GLenum a0, GLint a1, GLsizei a2);
 void glDrawElementArrayAPPLE(GLenum a0, GLint a1, GLsizei a2) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLint, GLsizei)) GL_REAL(1604))(a0, a1, a2);
+    GL_BEFORE_DRAW(GL_DRAWS_PRIMITIVES);
+    override_glDrawElementArrayAPPLE(a0, a1, a2);
+    GL_AFTER_DRAW(GL_DRAWS_PRIMITIVES);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glDrawRangeElementArrayAPPLE(GLenum a0, GLuint a1, GLuint a2, GLint a3, GLsizei a4);
 void glDrawRangeElementArrayAPPLE(GLenum a0, GLuint a1, GLuint a2, GLint a3, GLsizei a4) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLuint, GLuint, GLint, GLsizei)) GL_REAL(1605))(a0, a1, a2, a3, a4);
+    GL_BEFORE_DRAW(GL_DRAWS_PRIMITIVES);
+    override_glDrawRangeElementArrayAPPLE(a0, a1, a2, a3, a4);
+    GL_AFTER_DRAW(GL_DRAWS_PRIMITIVES);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glMultiDrawElementArrayAPPLE(GLenum a0, const GLint *a1, const GLsizei *a2, GLsizei a3);
 void glMultiDrawElementArrayAPPLE(GLenum a0, const GLint *a1, const GLsizei *a2, GLsizei a3) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, const GLint *, const GLsizei *, GLsizei)) GL_REAL(1606))(a0, a1, a2, a3);
+    GL_BEFORE_DRAW(GL_DRAWS_PRIMITIVES);
+    override_glMultiDrawElementArrayAPPLE(a0, a1, a2, a3);
+    GL_AFTER_DRAW(GL_DRAWS_PRIMITIVES);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glMultiDrawRangeElementArrayAPPLE(GLenum a0, GLuint a1, GLuint a2, const GLint *a3, const GLsizei *a4, GLsizei a5);
 void glMultiDrawRangeElementArrayAPPLE(GLenum a0, GLuint a1, GLuint a2, const GLint *a3, const GLsizei *a4, GLsizei a5) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLuint, GLuint, const GLint *, const GLsizei *, GLsizei)) GL_REAL(1607))(a0, a1, a2, a3, a4, a5);
+    GL_BEFORE_DRAW(GL_DRAWS_PRIMITIVES);
+    override_glMultiDrawRangeElementArrayAPPLE(a0, a1, a2, a3, a4, a5);
+    GL_AFTER_DRAW(GL_DRAWS_PRIMITIVES);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -23921,7 +23936,7 @@ void glGetPointervEXT(GLenum a0, void **a1) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, void **)) GL_REAL(2209))(a0, a1);
+    override_glGetPointerv(a0, a1);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }

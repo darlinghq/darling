@@ -73,6 +73,7 @@ struct vertex_array {
 struct vertex_values {
     GLint textures, attribs;
     GLuint elements;
+    struct vertex_element element;
     struct vertex_array arrays[];
 };
 
@@ -122,6 +123,7 @@ static struct vertex_values *values_create(GLint textures, GLint attribs) {
         return NULL;
     struct vertex_values *values = calloc(1, sizeof(*values) + count * sizeof(*values->arrays));
     if (values) {
+        values->element.type = GL_UNSIGNED_INT;
         values->textures = textures;
         values->attribs = attribs;
         for (size_t i = 0; i < count; i++) {
@@ -139,6 +141,7 @@ static void copy_values(struct vertex_values *to, const struct vertex_values *fr
     memcpy(to->arrays + TEXCOORD + to->textures, from->arrays + TEXCOORD + from->textures,
            (size_t) attribs * sizeof(*to->arrays));
     to->elements = from->elements;
+    to->element = from->element;
 }
 
 static struct vertex_values *current_values(const struct vertex_state *state) {
@@ -392,6 +395,7 @@ static void replay_pointer(unsigned slot, GLuint index, const struct vertex_arra
 
 static void apply(struct vertex_state *state, const struct vertex_values *wanted) {
     struct vertex_values *applied = state->applied;
+    applied->element = wanted->element;
     GLuint buffer = state->array_buffer;
     GLenum texture = state->client_texture;
     for (size_t i = 0; i < array_count(applied); i++) {
@@ -848,4 +852,19 @@ void vertex_snapshot_destroy(struct vertex_snapshot *snapshot) {
     pthread_mutex_unlock(&state->group->lock);
     free(snapshot->values);
     free(snapshot);
+}
+
+struct vertex_element vertex_get_element(const struct vertex_state *state) {
+    return state->applied->element;
+}
+
+void vertex_set_element(struct vertex_state *state, const struct vertex_element *element) {
+    pthread_mutex_lock(&state->group->lock);
+    state->applied->element = current_values(state)->element = *element;
+    pthread_mutex_unlock(&state->group->lock);
+}
+
+const void *vertex_element_offset(const struct vertex_element *element, GLint first) {
+    uintptr_t size = element->type == GL_UNSIGNED_BYTE ? 1 : element->type == GL_UNSIGNED_SHORT ? 2 : 4;
+    return (const void *) ((uintptr_t) element->pointer + (uintptr_t) first * size);
 }

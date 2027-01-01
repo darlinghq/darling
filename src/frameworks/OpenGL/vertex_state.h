@@ -35,4 +35,14 @@ int vertex_restore(struct vertex_state *state, const struct vertex_snapshot *sna
 void vertex_snapshot_destroy(struct vertex_snapshot *snapshot);
 void vertex_recapture(struct vertex_state *state);
 
+struct vertex_element {
+    const void *pointer;
+    GLenum type;
+    GLboolean enabled;
+};
+
+struct vertex_element vertex_get_element(const struct vertex_state *state);
+void vertex_set_element(struct vertex_state *state, const struct vertex_element *element);
+const void *vertex_element_offset(const struct vertex_element *element, GLint first);
+
 #endif
