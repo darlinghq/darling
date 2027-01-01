@@ -347,9 +347,10 @@ MAIL_EXPORT @interface MFLibraryIMAPStore : MFRemoteStore @end
 - (BOOL)isSentMailbox;
 - (MFMailbox *)selfOrOnlyVisibleChildHidingGmail:(BOOL)hidingGmail;
 - (id)account;
-- (NSArray *)children;
-- (NSMutableArray *)mutableCopyOfChildren;
-- (NSMutableArray *)mutableCopyOfChildrenIncludingHiddenChildren:(BOOL)includeHidden hidingGmail:(BOOL)hidingGmail;
+- (BOOL)isAccountActive;
+// GUESS: the result types, and the numbers, which are our own and not checked against macOS (see PROVENANCE.md).
+- (NSInteger)mailboxType;
+- (NSInteger)type;
 - (NSUInteger)displayCount;
 - (BOOL)hasMessages;
 - (BOOL)isPlaceholder;
@@ -358,7 +359,6 @@ MAIL_EXPORT @interface MFLibraryIMAPStore : MFRemoteStore @end
 - (NSString *)accountRelativePath;
 - (NSURL *)URL;
 - (id)userInfoObjectForKey:(id)key;
-- (void)enumerateVisibleChildrenHidingGmail:(BOOL)hidingGmail usingBlock:(void (^)(id child, NSUInteger idx, BOOL *stop))block;
 @end
 
 @interface MailFramework (Framework)
@@ -384,6 +384,7 @@ MAIL_EXPORT @interface MFLibraryIMAPStore : MFRemoteStore @end
 @interface MFLocalAccount (Shared)
 + (MFLocalAccount *)localAccount;
 - (NSString *)identifier;
+- (BOOL)isAccountActive;
 - (MFMailbox *)rootMailbox;
 @end
 
@@ -414,6 +415,75 @@ MAIL_EXPORT @interface MFLibraryIMAPStore : MFRemoteStore @end
 
 @interface MFVIPSendersController (Shared)
 + (MFVIPSendersController *)sharedInstance;
+@end
+
+@interface MFLibrary (Library)
++ (BOOL)isInitialized;
+- (void)setInitialized:(BOOL)initialized;
++ (id)log;
++ (NSInteger)libraryStatusAsWriter:(BOOL)writer;
+- (id)persistence;
+- (void)upgradeMessageDirectoriesIfNeeded;
+- (void)updateDatabaseValuesIfNeeded;
+- (NSArray *)messagesMatchingCriterion:(id)criterion options:(NSUInteger)options searchType:(NSInteger)searchType;
+@end
+
+@interface MFLibraryStore (Library)
++ (NSUInteger)defaultLoadOptions;
+@end
+
+@interface MFMailbox (Library)
++ (NSArray *)smartMailboxes;
++ (void)setSmartMailboxes:(NSArray *)mailboxes;
++ (NSDictionary *)_switchMailboxTypesFromPersistedTypesForMailboxDictionary:(NSDictionary *)dictionary;
+- (id)initWithDictionaryRepresentation:(NSDictionary *)dictionary copyUUID:(BOOL)copyUUID;
+- (NSString *)displayName;
+- (NSString *)persistentUIIdentifier;
+- (NSArray *)children;
+- (NSString *)displayNameUsingAccountNameIfSpecial:(BOOL)useAccountName allowOrphanedAlertString:(BOOL)allowAlert;
+- (BOOL)isSpecialMailbox;
+- (MFMailbox *)selfOrOnlyVisibleChildHidingGmail:(BOOL)hidingGmail;
+- (id)account;
+- (NSMutableArray *)mutableCopyOfChildren;
+- (NSMutableArray *)mutableCopyOfChildrenIncludingHiddenChildren:(BOOL)includeHidden hidingGmail:(BOOL)hidingGmail;
+- (NSString *)accountRelativePath;
+- (void)enumerateVisibleChildrenHidingGmail:(BOOL)hidingGmail usingBlock:(void (^)(id child, NSUInteger idx, BOOL *stop))block;
+@end
+
+@interface MFSpecialMailbox (Library)
+- (MFMessageCriterion *)criterion;
+@end
+
+@interface MFSyncedSmartMailboxesFile (Library)
++ (MFSyncedSmartMailboxesFile *)syncedSmartMailboxesFile;
+@end
+
+@interface MFVIPSendersController (Library)
+- (NSArray *)VIPSendersMailboxes;
+@end
+
+@interface MFMessageCriterion (Library)
+- (NSInteger)criterionType;
+- (void)setCriterionType:(NSInteger)type;
+- (NSInteger)qualifier;
+- (void)setQualifier:(NSInteger)qualifier;
+- (NSInteger)specialMailboxTypeCode;
+- (void)setSpecialMailboxTypeCode:(NSInteger)code;
+@end
+
+@interface MFMessageSortingInformation (Library)
+- (id)sortValues;
+- (void)setSortValues:(id)values;
+- (BOOL)skipAutomaticSecondarySort;
+- (void)setSkipAutomaticSecondarySort:(BOOL)skip;
+@end
+
+@interface MFMessageSortingValue (Library)
++ (id)copySortDataForMessages:(id)messages sortOrders:(id)sortOrders includeDataForAutomaticSecondarySort:(BOOL)include withDelegate:(id)delegate;
+@end
+
+@interface MFMessageThread (Library)
++ (NSArray *)messagesByExpandingThreads:(id<NSFastEnumeration>)messages;
 @end
 
 #endif

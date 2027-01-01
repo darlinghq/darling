@@ -466,6 +466,7 @@ darling_listed_test(cocotron_appkit_open_panel_large_directory src/external/coco
 darling_listed_test(cocotron_appkit_open_panel_list_icons src/external/cocotron/tests/appkit-open-panel-list-icons.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_open_panel_look src/external/cocotron/tests/appkit-open-panel-look.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_open_panel_navigation src/external/cocotron/tests/appkit-open-panel-navigation.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
+darling_listed_test(cocotron_appkit_panel_message src/external/cocotron/tests/appkit-panel-message.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_opengl_context_ivar_layout src/external/cocotron/tests/appkit-opengl-context-ivar-layout.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit OpenGL)
 darling_listed_test(cocotron_appkit_opengl_default_pixel_format src/external/cocotron/tests/appkit-opengl-default-pixel-format.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit OpenGL)
 darling_listed_test(cocotron_appkit_opengl_plain_view_restack src/external/cocotron/tests/appkit-opengl-plain-view-restack.m DISPLAY ARCHS x86_64 i386 LIBRARIES Cocoa OpenGL)

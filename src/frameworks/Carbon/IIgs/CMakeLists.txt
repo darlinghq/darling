@@ -110,7 +110,7 @@ if (Python3_Interpreter_FOUND)
 			${CMAKE_CURRENT_SOURCE_DIR}/iigs_calls.tsv ${CMAKE_CURRENT_BINARY_DIR}/iigs_calls.inc
 		DEPENDS iigs_calls.py iigs_calls.tsv
 		VERBATIM)
-	add_library(iigs_system STATIC iigs_dispatch.c iigs_memory_tools.c iigs_tool_locator.c iigs_misc_tools.c iigs_text_tools.c iigs_loader_tools.c iigs_resource.c iigs_tool_start.c iigs_desk.c iigs_scheduler.c
+	add_library(iigs_system STATIC iigs_dispatch.c iigs_memory_tools.c iigs_tool_locator.c iigs_misc_tools.c iigs_text_tools.c iigs_loader_tools.c iigs_resource.c iigs_tool_start.c iigs_desk.c iigs_scheduler.c iigs_adb.c
 		iigs_firmware.c iigs_firmware_input.c iigs_firmware_screen.c iigs_scan.c iigs_audio.c iigs_sequencer.c iigs_midi.c iigs_file_type.c iigs_os.c iigs_os_files.c
 		iigs_os_control.c iigs_os_device.c iigs_os_host.c iigs_os_metadata.c iigs_os_open.c iigs_os_path.c ${CMAKE_CURRENT_BINARY_DIR}/iigs_calls.inc)
 	target_include_directories(iigs_system PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
@@ -188,7 +188,7 @@ if (Python3_Interpreter_FOUND)
 
 	add_executable(test_iigs_tools ${IIGS_TESTS}/check_tools.c)
 	target_link_libraries(test_iigs_tools PRIVATE iigs_system)
-	foreach(check locator misc packing text random)
+	foreach(check locator misc adb packing text random)
 		add_test(NAME iigs_tools_${check} COMMAND test_iigs_tools ${check})
 	endforeach()
 

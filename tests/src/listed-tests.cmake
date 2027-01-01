@@ -303,6 +303,7 @@ darling_listed_test(consolekit-search tests/src/consolekit-search.m DISPLAY ARCH
 darling_listed_test(consolekit-sources tests/src/consolekit-sources.m ARCHS x86_64 LIBRARIES AppKit ConsoleKit)
 darling_listed_test(consolekit-store tests/src/consolekit-store.m ARCHS x86_64 LIBRARIES AppKit ConsoleKit)
 darling_listed_test(consolekit-stream tests/src/consolekit-stream.m DISPLAY ARCHS x86_64 LIBRARIES AppKit ConsoleKit)
+darling_listed_test(consolekit-token-field tests/src/consolekit-token-field.m DISPLAY ARCHS x86_64 LIBRARIES AppKit ConsoleKit)
 darling_listed_test(contacts_error tests/src/contacts_error.m ARCHS x86_64 i386 LIBRARIES Contacts)
 darling_listed_test(contacts_key_constants tests/src/contacts_key_constants.m ARCHS x86_64 i386 LIBRARIES Contacts)
 darling_listed_test(control_user_pane_functions tests/src/control_user_pane_functions.c DISPLAY ARCHS x86_64 i386 LIBRARIES Carbon)
