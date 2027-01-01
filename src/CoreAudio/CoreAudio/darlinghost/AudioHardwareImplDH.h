@@ -33,6 +33,9 @@ DH_HIDDEN DHLink DHEnsure(DHHandle *h);                       // may probe: one 
 DH_HIDDEN bool DHMarkLost(int32_t rc, bool needSeen);          // the one decision that the provider (DH_E_PROVIDER_GONE) or the device (DH_E_PROVIDER) is lost; true once
 DH_HIDDEN bool DHMarkGone();                                  // the provider is gone, for good; true for the first caller only
 DH_HIDDEN bool DHForked();                                    // this is a child of the process that connected
+// The first line of every entry of the device: a child of a fork answers before it takes any lock (a thread of the parent may have held it). A grep case
+// (forkguard.sh) checks that each entry has it.
+#define DH_CHILD_GUARD(ret) do { if (DHForked()) return ret; } while (0)
 DH_HIDDEN bool DHMarkDead();                                  // no device any more (this process asks again later); first caller only
 DH_HIDDEN void DHStale();                                     // the format may have changed: the next DHEnsure asks the device again
 DH_HIDDEN bool DHTakeReturn();                                // the device came back after it was dead: true once
@@ -65,7 +68,7 @@ public:
 	void refreshFormat() override;
 	void syncFormat(const DHHandle &h); // adopts the rate of the device; a new rate is announced, and so is a return, before anybody uses them
 	bool hasProperty(const AudioObjectPropertyAddress*) override;
-	Float64 nominalSampleRate() override { std::lock_guard<std::recursive_mutex> g(m_bsMu); return m_asbd.mSampleRate; }
+	Float64 nominalSampleRate() override { if (DHForked()) return 48000; std::lock_guard<std::recursive_mutex> g(m_bsMu); return m_asbd.mSampleRate; } // DH_CHILD_GUARD
 	bool validateFormat(const AudioStreamBasicDescription *f) const override;
 	OSStatus start(AudioDeviceIOProcID, AudioTimeStamp*, UInt32) override; // gives up after DHTuning::startBudgetMs; no exception leaves these three
 	OSStatus stop(AudioDeviceIOProcID) override;

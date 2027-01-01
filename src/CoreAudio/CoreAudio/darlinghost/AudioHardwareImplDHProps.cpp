@@ -88,6 +88,7 @@ AudioHardwareImplDH::AudioHardwareImplDH() : AudioHardwareImpl(kDHOutputObject)
 
 bool AudioHardwareImplDH::validateFormat(const AudioStreamBasicDescription *f) const
 {
+	DH_CHILD_GUARD(false);
 	std::lock_guard<std::recursive_mutex> g(m_bsMu);
 	// Native float32, interleaved, one or two channels, and the rate of the device: a foreign rate would play at the wrong speed.
 	const bool native = (f->mFormatFlags & kAudioFormatFlagIsFloat) && !(f->mFormatFlags & kAudioFormatFlagIsNonInterleaved)
@@ -98,6 +99,7 @@ bool AudioHardwareImplDH::validateFormat(const AudioStreamBasicDescription *f) c
 
 void AudioHardwareImplDH::refreshFormat()
 {
+	if (DHForked()) return; // DH_CHILD_GUARD (void)
 	DHHandle h;
 	if (DHEnsure(&h) == kDHReady)
 		syncFormat(h);
@@ -128,6 +130,7 @@ void AudioHardwareImplDH::syncFormat(const DHHandle &h)
 // A device that is not there has one property that can be asked: whether it is alive.
 bool AudioHardwareImplDH::hasProperty(const AudioObjectPropertyAddress *a)
 {
+	DH_CHILD_GUARD(false);
 	DHHandle h;
 	if (DHEnsure(&h) != kDHReady)
 		return a->mSelector == kAudioDevicePropertyDeviceIsAlive;
@@ -136,6 +139,7 @@ bool AudioHardwareImplDH::hasProperty(const AudioObjectPropertyAddress *a)
 
 OSStatus AudioHardwareImplDH::setBufferSize(uint32_t bytes)
 {
+	DH_CHILD_GUARD(kAudioHardwareBadObjectError);
 	std::lock_guard<std::recursive_mutex> g(m_bsMu); // the format is read under it too: syncFormat writes it
 	const uint32_t bpf = m_asbd.mBytesPerFrame;
 	if (!bpf || bytes % bpf || bytes / bpf < 128 || bytes / bpf > 2048)
@@ -145,6 +149,7 @@ OSStatus AudioHardwareImplDH::setBufferSize(uint32_t bytes)
 
 OSStatus AudioHardwareImplDH::setPropertyData(const AudioObjectPropertyAddress *a, UInt32 qs, const void *q, UInt32 size, const void *data)
 {
+	DH_CHILD_GUARD(kAudioHardwareBadObjectError);
 	if (a->mSelector == kAudioDevicePropertyNominalSampleRate)
 	{
 		if (!data || size != sizeof(Float64))
@@ -158,6 +163,7 @@ OSStatus AudioHardwareImplDH::setPropertyData(const AudioObjectPropertyAddress *
 
 OSStatus AudioHardwareImplDH::getPropertyData(const AudioObjectPropertyAddress *a, UInt32 qs, const void *q, UInt32 *ioDataSize, void *outData)
 {
+	DH_CHILD_GUARD(kAudioHardwareBadObjectError);
 	DHHandle h;
 	if (DHEnsure(&h) != kDHReady && !DHLastKnown(&h))
 	{

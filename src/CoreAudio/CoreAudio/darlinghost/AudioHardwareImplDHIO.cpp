@@ -270,6 +270,7 @@ OSStatus AudioHardwareImplDH::startBody(AudioDeviceIOProcID id, StartJob *job)
 // join is over. Not running: the error. Waits for a start that is in its open, and for a stop that is being joined, unless this is an IOProc.
 OSStatus AudioHardwareImplDH::stop(AudioDeviceIOProcID id)
 {
+	DH_CHILD_GUARD(kAudioHardwareNotRunningError);
 	try { return stopBody(id); }
 	catch (...) { return kAudioHardwareUnspecifiedError; } // bad_alloc, system_error: no exception reaches the program
 }
@@ -329,6 +330,7 @@ OSStatus AudioHardwareImplDH::stopBody(AudioDeviceIOProcID id)
 
 OSStatus AudioHardwareImplDH::destroyIOProcID(AudioDeviceIOProcID id)
 {
+	DH_CHILD_GUARD(AudioHardwareImpl::destroyIOProcID(id));
 	try { return destroyBody(id); }
 	catch (...) { return kAudioHardwareUnspecifiedError; }
 }
@@ -347,6 +349,7 @@ OSStatus AudioHardwareImplDH::destroyBody(AudioDeviceIOProcID id)
 
 bool AudioHardwareImplDH::running()
 {
+	DH_CHILD_GUARD(false);
 	std::lock_guard<std::mutex> g(m_mu);
 	for (auto &r : m_slots)
 		if (r.second.st == kRunning)
@@ -613,6 +616,7 @@ static const UInt32 kDHStartTimeIsInput = 1; // kAudioDeviceStartTimeIsInputFlag
 // The first start the device can make: the later of the request and the time now, rounded up to a whole block. Output only.
 OSStatus AudioHardwareImplDH::getNearestStartTime(AudioTimeStamp *io, UInt32 flags)
 {
+	DH_CHILD_GUARD(kAudioHardwareNotRunningError);
 	if (flags & kDHStartTimeIsInput)
 		return kAudioHardwareUnsupportedOperationError;
 	AudioTimeStamp t, now;

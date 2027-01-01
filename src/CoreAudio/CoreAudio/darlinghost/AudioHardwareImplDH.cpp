@@ -130,6 +130,7 @@ DHLink DHEnsure(DHHandle *h)
 	if (!l.connected)
 	{
 		uint32_t conn = 0, mode = 0;
+		l.atomPid = getpid(); // before the connect: a child forked meanwhile must not wait for a probe of its parent
 		int32_t rc = api.connect(&conn, &mode);
 		if (rc != DH_OK)
 			return fail(rc);

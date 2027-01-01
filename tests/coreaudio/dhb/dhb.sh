@@ -8,6 +8,10 @@ D="$(cd "$(dirname "$0")" && pwd)"; REPO="$(cd "$D/../../.." && pwd)"
 CA="$REPO/src/CoreAudio/CoreAudio"; DH="$REPO/src/desktop-integration/darlinghost/include"
 ONLY=; SAN=; ARCH=$(uname -m); MUT=0
 while [ $# -gt 0 ]; do case "$1" in --only) ONLY=$2; shift ;; --tsan) SAN="-fsanitize=thread" ;; --asan) SAN="-fsanitize=address,undefined -fno-sanitize-recover=all" ;; --arch) ARCH=$2; shift ;; --mutants) MUT=1 ;; *) echo "usage: dhb.sh [--only link] [--tsan|--asan] [--arch A] [--mutants]" >&2; exit 2 ;; esac; shift; done
+# a forked child of the test makes threads: TSan would end it (and it sees nothing in a child); symbols are not needed
+export TSAN_OPTIONS="${TSAN_OPTIONS:+$TSAN_OPTIONS:}die_after_fork=0:symbolize=0"; export ASAN_OPTIONS="${ASAN_OPTIONS:+$ASAN_OPTIONS:}symbolize=0"
+# every entry of the device has its child guard (grep case)
+"$(dirname "$0")/forkguard.sh" >/dev/null || { "$(dirname "$0")/forkguard.sh"; exit 1; }
 W=$(mktemp -d "${TMPDIR:-/tmp}/dhb.XXXXXX"); trap 'rm -rf "$W"' EXIT
 build() { # $1 output, $2 the CoreAudio source directory (the mutants use a copy)
 	local ca=$2 src=("$2/AudioHardwareImpl.cpp" "$2/AudioHardwareStream.cpp" "$2/AudioHardwareListenerRegistry.cpp" "$D/dhb_test.cpp" "$D/dhb_streams.cpp" "$D/dhb_deaths.cpp" "$D/dhb_races.cpp" "$D/dhb_times.cpp" "$D/dhb_life.cpp" "$D/dhb_dev.cpp") f
