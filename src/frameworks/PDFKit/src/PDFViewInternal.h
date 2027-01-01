@@ -120,6 +120,7 @@ extern unsigned DarlingPDFGeometryGeneration __attribute__((visibility("hidden")
 - (void)_darlingStartTracking;
 - (void)_darlingStopTracking;
 - (void)_darlingDropCursor;
+- (void)_darlingForgetCursor;
 @end
 
 // PDFViewScrollView.m

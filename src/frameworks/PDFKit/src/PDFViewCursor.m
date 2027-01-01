@@ -24,6 +24,13 @@
 
 @implementation DarlingPDFCursorTracker
 
+// The window has set the arrow; what is shown from now on is not this view's.
+- (void)mouseExited:(NSEvent *)event
+{
+    (void)event;
+    [_view _darlingForgetCursor];
+}
+
 - (void)mouseMoved:(NSEvent *)event
 {
     [_view mouseMoved:event];
@@ -56,8 +63,7 @@
     if (_darlingState == NULL || _darlingState->tracking == nil)
         return;
     // not through _darlingDropCursor: leaving the window has done that
-    [_darlingState->cursor release];
-    _darlingState->cursor = nil;
+    [self _darlingForgetCursor];
     ((DarlingPDFCursorTracker *)[_darlingState->tracking owner])->_view = nil;
     [self removeTrackingArea:_darlingState->tracking];
     [_darlingState->tracking release];
@@ -109,17 +115,38 @@
         return;
     if ([NSCursor currentCursor] == _darlingState->cursor)
         [[NSCursor arrowCursor] set];
+    [self _darlingForgetCursor];
+}
+
+- (void)_darlingForgetCursor
+{
+    if (_darlingState == NULL)
+        return;
     [_darlingState->cursor release];
     _darlingState->cursor = nil;
+}
+
+// Sets the cursor for the area and remembers it as this view's.
+- (void)_darlingSetCursorForArea:(PDFAreaOfInterest)area
+{
+    [self setCursorForAreaOfInterest:area];
+    if (_darlingState != NULL) {
+        [_darlingState->cursor release];
+        _darlingState->cursor = [[NSCursor currentCursor] retain];
+    }
 }
 
 // A view an application has put on or over this one keeps its own cursor. Darling tells a tracking
 // area of the pointer whatever lies over it.
 - (void)_darlingShowCursorFor:(NSEvent *)event
 {
-    // the cursor stays as it is while a selection is dragged; the release may not have reached us
-    if (_darlingState != NULL && _darlingState->dragging && [self _darlingDragButtonIsDown])
+    // While a selection is dragged the cursor stays as it is inside the view. Leaving brings the arrow, and
+    // the window asks with cursorUpdate: on the way back. The release may not have reached us.
+    if (_darlingState != NULL && _darlingState->dragging && [self _darlingDragButtonIsDown]) {
+        if ([event type] == NSCursorUpdate)
+            [self _darlingSetCursorForArea:kPDFPageArea | kPDFTextArea];
         return;
+    }
     // from the top of the window, where a toolbar may lie over this view; without a window, this view
     NSView *top = self;
     while ([top superview] != nil)
@@ -131,11 +158,7 @@
         [self _darlingDropCursor];
         return;
     }
-    [self setCursorForAreaOfInterest:[self areaOfInterestForMouse:event]];
-    if (_darlingState != NULL) {
-        [_darlingState->cursor release];
-        _darlingState->cursor = [[NSCursor currentCursor] retain];
-    }
+    [self _darlingSetCursorForArea:[self areaOfInterestForMouse:event]];
 }
 
 // A hidden view, or one below a hidden view, is told of the pointer no more.

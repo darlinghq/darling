@@ -3,6 +3,8 @@
 // selection is dragged outside it, with made-up events, through a window's tracking areas and with a
 // posted button press. At size 10 a glyph is 5 by 10, from 2 below
 // the baseline. Without a window server the cursors say SKIP.
+// The posted press moves the real pointer and presses the real button, so run it on a private Xvfb. It
+// says SKIP on Wayland.
 #import <AppKit/AppKit.h>
 #import <CoreGraphics/CoreGraphics.h>
 #import <Foundation/Foundation.h>
@@ -252,6 +254,28 @@ static void testWindowTracking(void)
     [window platformWindowSetCursorEvent:nil];
     CHECK(moves == 2);
     CHECK([NSCursor currentCursor] == [NSCursor arrowCursor]);
+
+    // out of the view, where somebody else's I-beam stays when the view is then hidden
+    window->pointer = onPage(view, 17, 53);
+    [window platformWindowSetCursorEvent:nil];
+    window->pointer = NSMakePoint(350, 100);
+    [window platformWindowSetCursorEvent:nil];
+    [[NSCursor IBeamCursor] set];
+    [view setHidden:YES];
+    CHECK([NSCursor currentCursor] == [NSCursor IBeamCursor]);
+    [view setHidden:NO];
+
+    // out and back in the middle of a selection drag
+    window->pointer = onPage(view, 17, 53);
+    [window platformWindowSetCursorEvent:nil];
+    drag(view, NSLeftMouseDown, onPage(view, 10.5, 53));
+    window->pointer = NSMakePoint(350, 100);
+    [window platformWindowSetCursorEvent:nil];
+    CHECK([NSCursor currentCursor] == [NSCursor arrowCursor]);
+    window->pointer = onPage(view, 60, 20);
+    [window platformWindowSetCursorEvent:nil];
+    CHECK([NSCursor currentCursor] == [NSCursor IBeamCursor]);
+    drag(view, NSLeftMouseUp, onPage(view, 60, 20));
     [view removeFromSuperview];
 }
 
@@ -561,6 +585,19 @@ static void testAutoscrollEnds(void)
     CHECK(gone == 1);
 }
 
+// The view's own look at the button finds it up after made-up events, as after a release it never got.
+static void testLostRelease(void)
+{
+    PDFView *view = makeSmallView([PDFView class]);
+    CHECK([NSEvent pressedMouseButtons] == 0);
+    pressFirst(view);
+    drag(view, NSLeftMouseDragged, NSMakePoint(50, -10));
+    CGFloat at = NSMinY([[view documentView] visibleRect]);
+    spin(0.3);
+    CHECK(NSMinY([[view documentView] visibleRect]) == at);
+    drag(view, NSLeftMouseUp, NSMakePoint(50, -10));
+}
+
 static void pump(NSTimeInterval seconds)
 {
     NSDate *until = [NSDate dateWithTimeIntervalSinceNow:seconds];
@@ -576,10 +613,7 @@ static void post(NSWindow *window, CGEventType type, NSPoint at)
 {
     NSPoint screen = [window convertBaseToScreen:at];
     CGPoint point = CGPointMake(screen.x, [[NSScreen mainScreen] frame].size.height - screen.y);
-    if (type == kCGEventMouseMoved) {
-        CGWarpMouseCursorPosition(point);
-        return;
-    }
+    // posted, not warped: Darling on X11 takes no motion event from a warp, and drops others for a while
     CGEventRef event = CGEventCreateMouseEvent(NULL, type, point, kCGMouseButtonLeft);
     CGEventPost(kCGHIDEventTap, event);
     CFRelease(event);
@@ -588,6 +622,11 @@ static void post(NSWindow *window, CGEventType type, NSPoint at)
 // A press posted to the window server, with the view's own look at the button.
 static void testPostedDrag(void)
 {
+    const char *backend = getenv("DARLING_APPKIT_BACKEND");
+    if (backend != NULL && *backend != '\0' ? strcmp(backend, "wayland") == 0 : getenv("WAYLAND_DISPLAY") != NULL) {
+        printf("SKIP the posted press: it needs X11, not Wayland\n");
+        return;
+    }
     NSWindow *window = [[[NSWindow alloc] initWithContentRect:NSMakeRect(300, 300, 300, 300)
         styleMask:NSTitledWindowMask backing:NSBackingStoreBuffered defer:NO] autorelease];
     [window setReleasedWhenClosed:NO];
@@ -605,7 +644,7 @@ static void testPostedDrag(void)
     pump(0.5);
     CHECK([NSEvent pressedMouseButtons] == 1);
     // ten points below the view, and nothing more is done
-    post(window, kCGEventMouseMoved, [view convertPoint:NSMakePoint(50, -10) toView:nil]);
+    post(window, kCGEventLeftMouseDragged, [view convertPoint:NSMakePoint(50, -10) toView:nil]);
     pump(0.3);
     CGFloat once = NSMinY([[view documentView] visibleRect]);
     pump(0.6);
@@ -642,6 +681,7 @@ int main(void)
             testTrackerForgets();
             testAutoscrollDirections();
             testAutoscrollEnds();
+            testLostRelease();
             testRemovedWhileDragging();
             testModesAndClosing();
             testPostedDrag();
