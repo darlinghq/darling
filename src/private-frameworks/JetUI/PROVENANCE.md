@@ -51,6 +51,10 @@ signatures and argument labels are read from those names.
 - Children without height (stacks) or width (rows) take no spacing.
 - `AspectRatio.horizontalFraction` is horizontal / vertical, `verticalFraction` the inverse.
 - `Pin` puts the first child right after the second, centred on it vertically.
+- GUESS: `traitCollection` on a view, a window and a view controller comes from its width (under 600 points is
+  compact) and layout direction. A controller without a loaded view is regular and left to right.
+- `measurements(fitting:in:)` on a view and `JetTraitsViewController.traitCollection` are `@objc`, so that
+  subclasses in other modules can override them.
 - Raw values of the option sets.
 - The argument labels of the enum cases with a payload (the names show that there is one, not which).
 

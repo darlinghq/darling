@@ -61,6 +61,14 @@ extern const CGSize JUMeasuringSizeExpanded;
 + (instancetype)traitCollectionWithTraitsFromCollections:(NSArray<JUTraitCollection *> *)collections;
 @end
 
+@interface NSView (JetUI)
+@property (nonatomic, readonly) JUTraitCollection *traitCollection;
+@end
+
+@interface NSWindow (JetUI)
+@property (nonatomic, readonly) JUTraitCollection *traitCollection;
+@end
+
 NS_ASSUME_NONNULL_END
 
 #endif

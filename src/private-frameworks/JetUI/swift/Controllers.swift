@@ -8,7 +8,7 @@ import JetUIShims
 open class JetTraitsViewController: NSViewController {
     private var lastTraits: JUTraitCollection?
 
-    open var traitCollection: JUTraitCollection {
+    @objc open var traitCollection: JUTraitCollection {
         let width = isViewLoaded ? view.bounds.width : 0
         let direction: JUTraitEnvironmentLayoutDirection = isViewLoaded
             && view.userInterfaceLayoutDirection == .rightToLeft ? .rightToLeft : .leftToRight

@@ -103,3 +103,53 @@ BOOL JUMeasurementsEqual(JUMeasurements first, JUMeasurements second)
 }
 
 @end
+
+static JUTraitCollection *ju_traits_for_metrics(CGFloat width, BOOL rightToLeft)
+{
+	JUTraitEnvironmentLayoutDirection dir = rightToLeft
+		? JUTraitEnvironmentLayoutDirectionRightToLeft
+		: JUTraitEnvironmentLayoutDirectionLeftToRight;
+	JUUserInterfaceSizeClass sizeClass = (width > 0 && width < 600)
+		? JUUserInterfaceSizeClassCompact
+		: JUUserInterfaceSizeClassRegular;
+	return [JUTraitCollection traitCollectionWithTraitsFromCollections:@[
+		[JUTraitCollection traitCollectionWithLayoutDirection:dir],
+		[JUTraitCollection traitCollectionWithHorizontalSizeClass:sizeClass],
+	]];
+}
+
+@implementation NSView (JetUI)
+
+- (JUTraitCollection *)traitCollection
+{
+	return ju_traits_for_metrics(self.bounds.size.width,
+		self.userInterfaceLayoutDirection == NSUserInterfaceLayoutDirectionRightToLeft);
+}
+
+@end
+
+@interface NSViewController (JetUI)
+- (JUTraitCollection *)traitCollection;
+@end
+
+@implementation NSViewController (JetUI)
+
+- (JUTraitCollection *)traitCollection
+{
+	if (self.isViewLoaded)
+		return self.view.traitCollection;
+	return ju_traits_for_metrics(0, NO);
+}
+
+@end
+
+@implementation NSWindow (JetUI)
+
+- (JUTraitCollection *)traitCollection
+{
+	if (self.contentView)
+		return self.contentView.traitCollection;
+	return ju_traits_for_metrics(self.frame.size.width, NO);
+}
+
+@end

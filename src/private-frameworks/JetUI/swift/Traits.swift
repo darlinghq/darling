@@ -10,6 +10,9 @@ import JetUIShims
     var traitCollection: JUTraitCollection { get }
 }
 
+extension NSView: JetTraitEnvironment {}
+extension NSWindow: JetTraitEnvironment {}
+
 // Open, so that the initializing entry point that applications call is exported.
 open class TraitEnvironmentPlaceholder: JetTraitEnvironment {
     public final let traitCollection: JUTraitCollection
