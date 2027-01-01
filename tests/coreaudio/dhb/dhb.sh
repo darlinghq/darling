@@ -29,6 +29,9 @@ if [ $MUT = 1 ]; then
 		rm -rf "$W/m"; cp -R "$CA" "$W/m"
 		sed "$3" "$W/m/darlinghost/$2" > "$W/m/darlinghost/$2.new" && mv "$W/m/darlinghost/$2.new" "$W/m/darlinghost/$2"
 		cmp -s "$CA/darlinghost/$2" "$W/m/darlinghost/$2" && { echo "FAIL mutant $1: the edit changed nothing"; rc=1; return; }
+		if [ "$4" = "@forkguard" ]; then # the guard list: an entry without its guard must turn forkguard.sh red (no build needed)
+			if "$D/forkguard.sh" "$W/m/darlinghost" > /dev/null; then echo "FAIL mutant $1: forkguard.sh stays green"; rc=1; else echo "ok   mutant $1: forkguard.sh is red"; fi; return
+		fi
 		if ! build "$W/tm" "$W/m" 2> "$W/mb.log"; then echo "FAIL mutant $1: does not build"; head -3 "$W/mb.log"; rc=1; return; fi
 		perl -e 'alarm 120; exec @ARGV' "$W/tm" ${ONLY:-$5} > "$W/mo.log" 2> /dev/null; mrc=$?
 		if [ "$4" = "@hang" ]; then # a defect that must hang: the run is ended by the alarm (status 142), no other end counts

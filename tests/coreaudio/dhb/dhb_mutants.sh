@@ -84,6 +84,10 @@ mutant "a negative time is no start time" AudioHardwareImplDHIO.cpp 's/if (!(t.m
 mutant "the time may go back" AudioHardwareImplDHIO.cpp 's/s = dhclk_mono_s(\&m_lastSample, s);/s += 0;/' "offscreen: the time does not go back when the stream that was read further stops" times
 mutant "the line jumps to the clock" AudioHardwareImplDHIO.cpp 's/const double step = std::max(-0.1 \* elapsed, std::min(0.1 \* elapsed, raw - cur));/const double step = raw - cur;/' "a clock that jitters by 5 ms: the line never moves faster than 1.1 of the host time" times
 mutant "a late clock stops the line" AudioHardwareImplDHIO.cpp 's/\*sample = m_line + (n > m_lineHost ? double(n - m_lineHost) \* m_lineRate : 0);/*sample = m_line;/' "change of track, the new clock held: the time goes on at the host's rate" times
+
+mutant "a child's start has no pid before the connect" AudioHardwareImplDH.cpp '/l.atomPid = getpid(); \/\/ before the connect/d' "fork during the first connect: the child's start, stop and state return at once" races
+mutant "a deferred job waits for start and stop only" AudioHardwareImplDHIO.cpp '/DHRunDeferred(); \/\/ a job that found no thread/d' "a later call that is no IOProc runs it" life
+mutant "an entry has no child guard" AudioHardwareImplDHIO.cpp '/^	DH_CHILD_GUARD(false);$/d' "@forkguard" races
 mutant "the channel of the second open stays the job's after its close" AudioHardwareImplDHIO.cpp '/Open again, once/,/job->ch = 0;/{/job->ch = 0;/d;}' "a throw at the second open: the first channel was closed once" streams
 mutant "the channel of a rate change stays the job's after its close" AudioHardwareImplDHIO.cpp '/The default device changed since the probe/,/job->ch = 0;/{/job->ch = 0;/d;}' "a throw after a rate change: the first channel was closed once" streams
 mutant "a huge sample time of the guest is converted" AudioHardwareImplDHIO.cpp 's/if (sv \&\& !(in->mSampleTime > -9e18 \&\& in->mSampleTime < 9e18))/if (false)/' "offscreen: NaN, infinity and huge sample times are refused" times

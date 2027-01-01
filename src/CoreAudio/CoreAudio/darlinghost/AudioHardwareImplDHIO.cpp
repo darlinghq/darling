@@ -72,6 +72,7 @@ void AudioHardwareImplDH::resetLine()
 
 struct AudioHardwareImplDH::StartJob
 {
+	bool io = false; // the caller of start is an IOProc (it does not wait for a stop)
 	std::mutex mu;
 	std::condition_variable cv;
 	bool done = false;
@@ -90,9 +91,10 @@ struct AudioHardwareImplDH::StartJob
 // channel and lets go of the slot (the slot was told to cancel, so no stream is left running).
 OSStatus AudioHardwareImplDH::start(AudioDeviceIOProcID id, AudioTimeStamp*, UInt32)
 {
-	DHRunDeferred();
 	if (DHForked()) return kAudioHardwareBadDeviceError; // fork guard start: the pid first, before any lock; a child starts nothing
+	try { DHRunDeferred(); } catch (...) {}
 	auto job = std::make_shared<StartJob>();
+	job->io = AudioHardwareStreamDH::inIOThread(); // the job runs on a thread that is no IOProc: it must know what its caller is
 	job->deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(DHGetTuning().startBudgetMs);
 	bool made = false;
 	try
@@ -155,7 +157,7 @@ OSStatus AudioHardwareImplDH::startBody(AudioDeviceIOProcID id, StartJob *job)
 		if (m_dying.count(id))
 			return paramErr;
 		auto it = m_slots.find(id);
-		if (it != m_slots.end() && it->second.st == kStopping && !AudioHardwareStreamDH::inIOThread())
+		if (it != m_slots.end() && it->second.st == kStopping && !job->io)
 		{
 			const uint64_t gen = it->second.gen; // wait for that stop, not for whoever starts the ID after it
 			m_cv.wait(g, [&] { auto i = m_slots.find(id); return i == m_slots.end() || i->second.gen != gen || m_dying.count(id); });
@@ -271,13 +273,12 @@ OSStatus AudioHardwareImplDH::startBody(AudioDeviceIOProcID id, StartJob *job)
 OSStatus AudioHardwareImplDH::stop(AudioDeviceIOProcID id)
 {
 	DH_CHILD_GUARD(kAudioHardwareNotRunningError);
-	try { return stopBody(id); }
+	try { DHRunDeferred(); return stopBody(id); }
 	catch (...) { return kAudioHardwareUnspecifiedError; } // bad_alloc, system_error: no exception reaches the program
 }
 
 OSStatus AudioHardwareImplDH::stopBody(AudioDeviceIOProcID id)
 {
-	DHRunDeferred();
 	if (DHForked()) return kAudioHardwareNotRunningError; // fork guard stop: a slot of the parent may be Starting for good here, and m_mu may be held
 	std::shared_ptr<AudioHardwareStreamDH> s;
 	const bool io = AudioHardwareStreamDH::inIOThread();
@@ -350,6 +351,7 @@ OSStatus AudioHardwareImplDH::destroyBody(AudioDeviceIOProcID id)
 bool AudioHardwareImplDH::running()
 {
 	DH_CHILD_GUARD(false);
+	DHRunDeferred(); // a job that found no thread waits for any later call of a thread that is no IOProc
 	std::lock_guard<std::mutex> g(m_mu);
 	for (auto &r : m_slots)
 		if (r.second.st == kRunning)
@@ -550,6 +552,7 @@ OSStatus AudioHardwareImplDH::getCurrentTime(AudioTimeStamp *out)
 {
 	memset(out, 0, sizeof(*out));
 	if (DHForked()) return kAudioHardwareNotRunningError; // the streams of the parent are not ours
+	DHRunDeferred();
 	uint64_t epoch;
 	{ std::lock_guard<std::mutex> t(m_timeMu); epoch = m_epoch; }
 	double ts; uint64_t now;

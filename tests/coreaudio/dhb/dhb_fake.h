@@ -30,6 +30,7 @@ struct Fake
 	std::atomic<int> openDelayMs{0}, clockDelayMs{0}, closeDelayMs{0};
 	// "Not answering", as the client library reports it: the first request that runs into its limit takes silentFirstMs and is DH_E_TIMEOUT, every
 	// later one is DH_E_TIMEOUT at once, until `silent` is set false again (the provider answers a ping).
+	std::atomic<int> connectDelayMs{0}, connectEntered{0}; // entered: counted before the delay
 	std::atomic<bool> silent{false}, silentFirstDone{false};
 	std::atomic<int> silentFirstMs{300};
 	bool stalled(int32_t *rc)
@@ -67,6 +68,8 @@ struct Fake
 	void own() { if (getpid() != owner) _exit(99); }
 	int32_t connect(uint32_t *conn, uint32_t *m)
 	{
+		connectEntered++;
+		if (connectDelayMs) std::this_thread::sleep_for(std::chrono::milliseconds(connectDelayMs));
 		{ int32_t srx; if (stalled(&srx)) return srx; }
 		own();
 		connects++;

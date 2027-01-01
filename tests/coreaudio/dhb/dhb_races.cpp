@@ -229,6 +229,36 @@ static void forkDuringStart()
 	w.dev()->destroyIOProcID(id);
 }
 
+// The parent forks during the FIRST connect (400 ms): the child must not wait for the probe of its parent, which stays locked in the child.
+static void forkDuringConnect()
+{
+	World w;
+	Io io;
+	const AudioDeviceIOProcID id = mk(w, io);
+	fake->connectDelayMs = 400;
+	std::thread t([&] { w.dev()->start(id, nullptr, 0); });
+	waitFor([&] { return fake->connectEntered > 0; }); // inside the connect, which takes 400 ms
+	sleepMs(20);
+	fflush(stdout);
+	const pid_t pid = fork();
+	if (pid == 0)
+	{
+		alarm(3); // a hang is a 255 here
+		int bad = 0;
+		if (w.dev()->start(id, nullptr, 0) != kAudioHardwareBadDeviceError) bad |= 1;
+		if (w.dev()->stop(id) != kAudioHardwareNotRunningError) bad |= 2;
+		if (w.dev()->running()) bad |= 4;
+		_exit(bad);
+	}
+	int st = 0;
+	waitpid(pid, &st, 0);
+	t.join();
+	fake->connectDelayMs = 0;
+	CHECK("fork during the first connect: the child's start, stop and state return at once", WIFEXITED(st) ? WEXITSTATUS(st) : 255, 0);
+	w.dev()->stop(id);
+	w.dev()->destroyIOProcID(id);
+}
+
 // Every public path, from several threads, from the IOProc and from the listener that is told about an end. If the backend holds a
 // lock of its own across an IOProc or a notification, something here takes it again and the watchdog calls the hang.
 static void everyPath()
@@ -289,6 +319,7 @@ static void everyPath()
 
 void races()
 {
+	forkDuringConnect(); // first: the fork cases after the long ones would not be reached by the 120 s alarm of a mutant run
 	everyPath();
 	stopFromIOProc();
 	twoStoppers();

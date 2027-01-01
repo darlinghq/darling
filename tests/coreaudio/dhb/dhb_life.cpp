@@ -310,6 +310,25 @@ static void hang()
 		w.dev()->stop(id);
 		w.dev()->destroyIOProcID(id);
 	}
+	{	// 5: a provider that is dead (not hanging) gives its error in milliseconds, for a start and for a read
+		World w;
+		w.ensure();
+		Io io;
+		const AudioDeviceIOProcID id = mk(w, io);
+		fake->goneNow();
+		DHStale();
+		auto t0 = Clock::now();
+		const OSStatus rc = w.dev()->start(id, nullptr, 0);
+		const long a = msSince(t0);
+		t0 = Clock::now();
+		AudioObjectPropertyAddress pa = { kAudioDevicePropertyLatency, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMaster };
+		UInt32 sz = 4, v = 0;
+		w.dev()->getPropertyData(&pa, 0, nullptr, &sz, &v);
+		const long b = msSince(t0);
+		CHECK("hang 5: a dead provider: the start is an error", rc != 0, 1);
+		CHECK("hang 5: a dead provider: start and read answer in milliseconds", a < 300 && b < 300, 1);
+		w.dev()->destroyIOProcID(id);
+	}
 	{	// 6: while an open is held, the calls that an audio thread or the program makes are not held
 		World w;
 		w.ensure();
@@ -353,8 +372,31 @@ static void noThread()
 	w.dev()->destroyIOProcID(id);
 }
 
+// A job that found no thread, asked for by an IOProc, is run by any later call of a thread that is no IOProc: here the state of the device.
+static void deferredRun()
+{
+	World w;
+	w.ensure();
+	Io io;
+	const AudioDeviceIOProcID id = mk(w, io);
+	std::atomic<bool> once{false};
+	io.onCall = [&](int call) {
+		if (call < 5 || !w.dev()->running() || once.exchange(true)) return; // once the slot is Running (the start has published it)
+		DHGetHooks().failDetach = true;
+		w.dev()->stop(id); // from its own IOProc: the join is a job for another thread, and there is none
+		DHGetHooks().failDetach = false;
+	};
+	w.dev()->start(id, nullptr, 0);
+	waitFor([&] { return DHDeferredPending() >= 2; }); // the close of the channel and the join
+	CHECK("stop from the IOProc with no thread: the jobs wait", DHDeferredPending(), 2u);
+	w.dev()->running();
+	CHECK("a later call that is no IOProc runs it", DHDeferredPending(), 0u);
+	w.dev()->destroyIOProcID(id);
+}
+
 void life()
 {
+	deferredRun();
 	noThread();
 	duringOpen(true);
 	duringOpen(false);

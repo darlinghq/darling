@@ -42,6 +42,7 @@ DH_HIDDEN bool DHTakeReturn();                                // the device came
 DH_HIDDEN int32_t DHOpen(uint32_t conn, dh_audio_desc *d, uint32_t *ch); // DH_E_LIMIT is retried for a short time
 DH_HIDDEN void DHCloseBounded(uint32_t conn, uint32_t ch);      // close with no wait for the provider (a moment only)
 DH_HIDDEN bool DHLastKnown(DHHandle *h);                      // the last answer of the device, for a read that the provider does not answer
+DH_HIDDEN size_t DHDeferredPending();                         // how many wait (tests)
 DH_HIDDEN void DHRunDeferred();                               // jobs that found no thread and could not run on an IOProc thread: run them now (not from an IOProc)
 DH_HIDDEN void DHDetach(std::function<void()> job);           // a thread for a job that must not run on the caller's
 DH_HIDDEN void DHResetForTest();                              // tests: forget the connection (the provider of the test is another)
@@ -81,6 +82,9 @@ public:
 	// stream that has one; while that clock is late (or its stream has ended) the line goes on at the nominal rate, and a clock that comes
 	// back moves it by at most a tenth of the time since the last call, so the line never stands still and never goes back.
 	bool deviceTimeAt(uint64_t now, double *sample, uint64_t *nowUsed, bool needClock);
+	// The time of the device is ONE line that belongs to the device (five rules in deviceTimeAt), followed by the clock of the oldest published
+	// stream by at most a tenth of the time; each stream has its offset to it, fixed at its own first clock. Real time only: offscreen the
+	// virtual clock of the oldest stream is the time (a later stream has no offset there: known issue).
 	bool isReference(const AudioHardwareStreamDH *who); // no older stream runs
 	bool lineIsReal();                                  // a clock has been seen since the device began to run
 	int64_t offsetAtFirstClock(uint64_t now, const dhclk_t &c, int64_t ownNowSample, bool offscreen); // the offset of a stream, at its own first clock

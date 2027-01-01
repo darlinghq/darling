@@ -120,10 +120,13 @@ DHLink DHEnsure(DHHandle *h)
 		bool announce = false;
 		if (rc == DH_E_PROVIDER_GONE || rc == DH_E_PROVIDER)
 			announce = DHMarkLost(rc, true);
-		std::lock_guard<std::mutex> g(l.mu);
-		l.nextTry = Clock::now() + std::chrono::milliseconds(DHGetTuning().retryMs);
-		const DHLink result = l.gone ? kDHGone : kDHNone;
-		if (announce)
+		DHLink result;
+		{
+			std::lock_guard<std::mutex> g(l.mu);
+			l.nextTry = Clock::now() + std::chrono::milliseconds(DHGetTuning().retryMs);
+			result = l.gone ? kDHGone : kDHNone;
+		}
+		if (announce) // after the lock: with no thread to be had the announcement runs here, and a listener reads a property (l.mu)
 			DHDetach(DHAnnounceChange);
 		return result;
 	};
@@ -216,8 +219,13 @@ void DHRunDeferred()
 	std::vector<std::function<void()>> jobs;
 	{ std::lock_guard<std::mutex> g(g_deferMu); jobs.swap(g_deferred); }
 	for (auto &j : jobs)
-		j();
+	{
+		try { j(); }
+		catch (...) {} // a job's own failure is nobody's to hear here
+	}
 }
+
+size_t DHDeferredPending() { std::lock_guard<std::mutex> g(g_deferMu); return g_deferred.size(); } // for the tests
 
 void DHDetach(std::function<void()> job)
 {
