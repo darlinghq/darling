@@ -90,6 +90,18 @@ static int32_t sess_open(Sess *s, const dh_vdec_desc *d)
 		CHECK(!mach_port_mod_refs(mach_task_self(), s->space, MACH_PORT_RIGHT_SEND, 1), @"second reference");
 		ports[1] = ports[0];
 	}
+	if (s->quirk >= Q_KOBJECT_MEMORY && s->quirk <= Q_KOBJECT_HOST) { /* a send right to a kernel object, as a hostile guest supplies it */
+		mach_port_deallocate(mach_task_self(), ports[0]);
+		if (s->quirk == Q_KOBJECT_MEMORY) {
+			memory_object_size_t n = 16384;
+			CHECK(!mach_make_memory_entry_64(mach_task_self(), &n, 0, VM_PROT_READ | VM_PROT_WRITE | MAP_MEM_NAMED_CREATE, &ports[0],
+			    MACH_PORT_NULL), @"memory entry");
+		} else if (s->quirk == Q_KOBJECT_TASK) {
+			ports[0] = mach_task_self();
+			CHECK(!mach_port_mod_refs(mach_task_self(), ports[0], MACH_PORT_RIGHT_SEND, 1), @"task port reference");
+		} else
+			ports[0] = mach_host_self();
+	}
 	int32_t st = core_create(s, d, ports, so);
 	if (st == DH_E_PROVIDER_GONE)
 		return st;

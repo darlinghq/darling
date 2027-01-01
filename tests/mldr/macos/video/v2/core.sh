@@ -23,7 +23,7 @@ build() { # build SAN...: objects with their own defines, then one link
 	local san=("$@") f=(-arch "$ARCH" -fobjc-arc -O1 -g -Wno-deprecated-declarations ${san[@]+"${san[@]}"}
 	    -I"$DH/include" -I"$DH/provider" -I"$HERE" -I"$VDEC_SRC")
 	clang "${f[@]}" -Wall -Wextra -Werror -Wno-unused-parameter -DDH_KIND_VDEC -c "${CHAN_SRC:-$DH/provider/dh_channel.c}" -o "$T/chan.o" &&
-	clang "${f[@]}" -Wall -Wextra -Werror -c "$VDEC_SRC/vdec_ctl.m" -o "$T/ctl.o" &&
+	clang "${f[@]}" -Wall -Wextra -Werror -DVDEC_TEST_BELL_OK -c "$VDEC_SRC/vdec_ctl.m" -o "$T/ctl.o" &&
 	clang "${f[@]}" -Wall -Wextra -Werror -Wno-unused-parameter "$HERE/vdec_core_test.m" "$T/chan.o" "$T/ctl.o" \
 	    "$VDEC_SRC/vdec_engine.m" "$VDEC_SRC/vdec_deliver.m" "$VDEC_SRC/vdec_fmt.m" "$VDEC_SRC/vdec_avcc.c" "${FW[@]}" -o "$T/core"
 }

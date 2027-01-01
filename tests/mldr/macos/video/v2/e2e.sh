@@ -20,7 +20,7 @@ f=(-arch "$ARCH" -fobjc-arc -O1 -g -Wall -Wextra -Werror -Wno-deprecated-declara
     -I"$DH/client" -I"$HERE" -I"$VDEC_SRC" -DVDEC_E2E)
 [ -z "$SAN" ] || f+=(-fsanitize=address)
 clang "${f[@]}" -DDH_KIND_VDEC -c "$DH/provider/dh_channel.c" -o "$T/chan.o"
-clang "${f[@]}" "$HERE/vdec_core_test.m" "$T/chan.o" "$DH/client/dh_client_region.c" "$VDEC_SRC"/vdec_{ctl,engine,deliver,fmt}.m \
+clang "${f[@]}" -DVDEC_TEST_BELL_OK "$HERE/vdec_core_test.m" "$T/chan.o" "$DH/client/dh_client_region.c" "$VDEC_SRC"/vdec_{ctl,engine,deliver,fmt}.m \
     "$VDEC_SRC"/vdec_{avcc,rings}.c -framework AVFoundation -framework CoreMedia -framework CoreVideo -framework VideoToolbox \
     -framework Foundation -o "$T/e2e"
 for fmt in 420v BGRA; do

@@ -101,12 +101,61 @@ static void t_refuse(AVURLAsset *a)
 
 /* The same send right as both of the guest's doorbells: the channel holds two references to that name, and releases both at the
  * close (sess_end checks that none is left). */
+/* A guest that supplies a send right to a kernel object as a doorbell: the first ring would end the provider. Refused at CREATE. */
+static void t_kobject_bell(AVURLAsset *a)
+{
+	for (int q = Q_KOBJECT_MEMORY; q <= Q_KOBJECT_HOST; q++) {
+		Sess s = { .quirk = q };
+		dh_vdec_desc d = desc_of(a);
+		CHECK(sess_open(&s, &d) == DH_E_INVAL, @"quirk %d: a kernel object as a doorbell was accepted", q);
+		CHECK(!g_reserved, @"quirk %d: bytes stay reserved", q);
+		sess_end(&s);
+	}
+}
+
 static void t_same_port(AVURLAsset *a)
 {
 	dh_vdec_desc d = desc_of(a);
 	Sess s = { .quirk = Q_SAME_PORT };
 	CHECK(!sess_open(&s, &d), @"open");
 	CHECK(refs(s.space, 1) == 2, @"references of the shared doorbell: %u", refs(s.space, 1)); /* one for each doorbell the channel holds */
+	sess_end(&s);
+}
+
+/* A guest can change the cache mode of every memory entry it may write, under the provider's mapping. The ring memory is writable for
+ * it and is accessed by the ring code only (aligned, see dh_shared.h). The slots are where the provider itself copies rows with memcpy, so
+ * they must stay out of reach: read-only entries, and a memory object of their own, not a slice of the ring's. Then a mode change on the
+ * ring entry must not reach the slots, and a mode change on a slot entry must be refused. Unaligned copies into the slots afterwards
+ * end the test with SIGBUS if they were reachable. */
+static void t_mode_change(AVURLAsset *a)
+{
+	static const int modes[] = { (MAP_MEM_IO << 24), (MAP_MEM_WCOMB << 24), (MAP_MEM_INNERWBACK << 24), (MAP_MEM_POSTED << 24),
+	    (MAP_MEM_WTHRU << 24), (MAP_MEM_COPYBACK << 24) };
+	dh_vdec_desc d = desc_of(a);
+	Sess s = { 0 };
+	CHECK(!sess_open(&s, &d), @"open");
+	uint8_t *slots = s.rings->cfg.slots_base;
+	uint32_t sb = s.rings->cfg.slot_bytes;
+	for (unsigned m = 0; m < sizeof modes / sizeof *modes; m++) {
+		memory_object_size_t n = 16384;
+		mach_port_t e = MACH_PORT_NULL;
+		CHECK(!mach_make_memory_entry_64(mach_task_self(), &n, 0, MAP_MEM_ONLY | modes[m] | VM_PROT_READ | VM_PROT_WRITE, &e,
+		    s.p[VDEC_RP_RING]), @"the test cannot change the mode of the ring entry (mode %x)", modes[m]);
+		for (uint32_t i = 0; i < d.slots ? i < d.slots : i < VDEC_SLOTS_DEFAULT; i++) {
+			mach_port_t x = MACH_PORT_NULL;
+			n = 16384;
+			CHECK(mach_make_memory_entry_64(mach_task_self(), &n, 0, MAP_MEM_ONLY | modes[m] | VM_PROT_READ | VM_PROT_WRITE, &x,
+			    s.p[VDEC_RP_SLOT0 + i]) != KERN_SUCCESS, @"a guest changed the mode %x of slot %u", modes[m], i);
+			n = 16384; /* also when it asks with read protection only: the copy into the slots depends on this refusal */
+			CHECK(mach_make_memory_entry_64(mach_task_self(), &n, 0, MAP_MEM_ONLY | modes[m] | VM_PROT_READ, &x,
+			    s.p[VDEC_RP_SLOT0 + i]) != KERN_SUCCESS, @"a guest changed the mode %x of slot %u with read protection", modes[m], i);
+		}
+		/* what the engine does to a slot: an unaligned memcpy of a row */
+		uint8_t row[61];
+		memset(row, 0x5a, sizeof row);
+		memcpy(slots + 1, row, sizeof row);
+		memcpy(slots + (uint64_t)(s.rings->cfg.slots - 1) * sb + 3, row, sizeof row);
+	}
 	sess_end(&s);
 }
 

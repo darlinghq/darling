@@ -11,6 +11,7 @@
 
 #include "clip_samples.h"
 #include "dh_channel_core.h"
+#include "vdec_bell_stand_in.h"
 #include "vdec_ctl.h"
 #include "vdec_proto.h"
 #include "vdec_rings.h"
@@ -276,6 +277,7 @@ static void *run(void *arg)
 int main(int argc, char **argv)
 {
 	g_argc = argc, g_argv = argv;
+	vdec_test_bell_ok = bell_ok_in_process; /* until the guest runs in a second process */
 	dispatch_async(dispatch_get_main_queue(), ^{
 		CHECK(!dh_chan_init(0, 1ull << 30, 1ull << 29), @"the core refused the vdec kind's schema");
 		pthread_t t;

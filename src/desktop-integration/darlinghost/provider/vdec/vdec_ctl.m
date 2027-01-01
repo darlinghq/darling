@@ -189,9 +189,21 @@ static kern_return_t slot_entry_new(mach_port_t parent, uint64_t off, uint64_t n
 	return KERN_SUCCESS;
 }
 
+#if defined(DH_TEST_HOOKS) || defined(VDEC_TEST_BELL_OK)
+/* Tests that play guest and provider in one process hold the doorbells' receive rights themselves, which the real check refuses. */
+int (*vdec_test_bell_ok)(mach_port_t);
+#define BELL_OK(p) (vdec_test_bell_ok ? vdec_test_bell_ok(p) : dh_bell_target_ok(p))
+#else
+#define BELL_OK(p) dh_bell_target_ok(p)
+#endif
+
 static int32_t vdec_open(dh_chan *ch, const dh_req *q, dh_rsp *r, void **state)
 {
 	if (q->id != DH_MSG_VDEC_CREATE || q->body_size != sizeof(dh_vdec_desc) || q->n_ports != 2 || !q->ports[0] || !q->ports[1])
+		return DH_E_INVAL;
+	/* The guest supplies both doorbells, and a send to a kernel object (a memory entry, the task or host port) ends the sender with
+	 * EXC_GUARD. So each is checked once, here, before anything is taken or sent. The core releases the rights on a refusal. */
+	if (!BELL_OK(q->ports[0]) || !BELL_OK(q->ports[1]))
 		return DH_E_INVAL;
 	dh_vdec_desc d;
 	memcpy(&d, q->body, sizeof d);
@@ -233,6 +245,8 @@ static int32_t vdec_open(dh_chan *ch, const dh_req *q, dh_rsp *r, void **state)
 	s->slot_bytes = (uint32_t)slot_bytes;
 	s->low_latency = (d.flags & DH_VDEC_LOW_LATENCY) != 0;
 	s->fmt = fmt;
+	/* Two memory objects, never two slices of one: the cache mode belongs to the whole object, so one page the guest may write (the
+	 * rings) would let it change the mode of the slots too, and our unaligned row copies into them would end the provider. */
 	if (region_new(ring_total, &s->ring_mem, &ent[VDEC_RP_RING]) || region_new(s->slots_total, &s->slot_mem, &parent))
 		goto fail;
 	if (step_fails() || dh_pbell_open(&s->bell[0]) || step_fails() || dh_pbell_open(&s->bell[1]))

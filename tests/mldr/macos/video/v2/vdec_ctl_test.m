@@ -5,6 +5,7 @@
 
 #include "clip_samples.h"
 #include "vdec_ctl_fake.h"
+#include "vdec_bell_stand_in.h"
 #include "vdec_rings_fake.h"
 #include "vdec_ctl_harness.h"
 #include "vdec_ctl_cases.h"
@@ -17,6 +18,7 @@ int main(int argc, char **argv)
 			fprintf(stderr, "usage: vdec_ctl_test <clip>\n");
 			return 2;
 		}
+		vdec_test_bell_ok = bell_ok_in_process;
 		g_ctlq = dispatch_queue_create("dh.control", DISPATCH_QUEUE_SERIAL);
 		AVURLAsset *a = [AVURLAsset URLAssetWithURL:[NSURL fileURLWithPath:@(argv[1])] options:nil];
 		NSArray<ClipSample *> *smp = clip_samples(a);
@@ -27,6 +29,8 @@ int main(int argc, char **argv)
 		t_refuse(a);
 		t_limits(a);
 		t_same_port(a);
+		t_kobject_bell(a);
+		t_mode_change(a);
 		t_caps(a);
 		t_leaks(a);
 		t_undelivered(a);
