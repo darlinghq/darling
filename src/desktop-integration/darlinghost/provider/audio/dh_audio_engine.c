@@ -20,6 +20,12 @@ uint32_t dh_aeng_ring_for(uint32_t block, uint32_t period) {
 	return r > 0xffffffffull ? 0xffffffffu : (uint32_t)r;
 }
 
+uint32_t dh_aeng_device_period(uint32_t rate_hz) {
+	uint32_t rate, period, latency;
+	if (!rate_hz || dh_aeng_dev_probe(&rate, &period, &latency)) return 0;
+	return (uint32_t)(((uint64_t)period * rate_hz + rate - 1) / rate);
+}
+
 int32_t dh_aeng_check(const dh_audio_desc *d) {
 	if (!d || d->flags || d->latency_us > DH_AENG_MAX_TARGET_US || !dh_aeng_ring_frames(d->ring_frames)) return DH_E_INVAL;
 	if (!d->channels || d->channels > MAX_CHANNELS) return DH_E_INVAL;
@@ -126,12 +132,15 @@ uint32_t dh_aeng_run(dh_aeng *e, float *out, uint32_t frames, uint32_t out_ch, u
 // before this pull, so that consumed <= frames always holds and the silence played so far is frames - consumed.
 uint32_t dh_aeng_dev_block(dh_aeng *e, float *out, uint32_t frames, uint32_t out_ch, uint64_t ticks, double st, int st_valid) {
 	uint64_t f = e->dev_next;
+	uint32_t got;
 	if (st_valid && st >= 0) {
 		if (e->have_prev && st - e->prev_end >= 1.0 && st - e->prev_end <= (double)e->rate) f += (uint64_t)(st - e->prev_end);
 		e->prev_end = st + frames; e->have_prev = 1;
 	} else e->have_prev = 0;
 	e->dev_next = f + frames;
-	return dh_aeng_run(e, out, frames, out_ch, ticks, f, 1);
+	got = dh_aeng_run(e, out, frames, out_ch, ticks, f, 1);
+	if (e->flags & DH_AENG_MUTE) memset(out, 0, (size_t)frames * out_ch * sizeof(float)); // after the pull: the ring is consumed and the clock goes on
+	return got;
 }
 
 static uint64_t frames_to_ns(uint64_t f, uint32_t rate) { return f / rate * 1000000000ull + f % rate * 1000000000ull / rate; }
@@ -149,6 +158,8 @@ static void *worker_main(void *p) {
 	for (;;) {
 		kern_return_t kr = semaphore_wait(e->sem);
 		if (atomic_load_explicit(&e->stop, memory_order_acquire)) break;
+		// One call covers every signal so far. A signal that comes during the call is not drained: the next wait returns at once.
+		while (semaphore_timedwait(e->sem, (mach_timespec_t){ 0, 0 }) == KERN_SUCCESS) {}
 		if (kr == KERN_SUCCESS && e->space) e->space(e->ctx);
 	}
 	return NULL;
@@ -168,7 +179,7 @@ static void destroy(dh_aeng *e) {
 
 int32_t dh_aeng_create(dh_audio_desc *d, const dh_aeng_cfg *cfg, dh_aeng **out) {
 	uint32_t rate = DH_AENG_OFFSCREEN_RATE, period = DH_AENG_OFFSCREEN_PERIOD, latency = 0, granted, fb;
-	uint64_t target;
+	uint64_t target, dev_us;
 	dh_audio_desc in;
 	dh_aeng *e;
 	int32_t r;
@@ -185,9 +196,11 @@ int32_t dh_aeng_create(dh_audio_desc *d, const dh_aeng_cfg *cfg, dh_aeng **out) 
 	if (cfg->sink == DH_AENG_DEVICE && (r = dh_aeng_dev_probe(&rate, &period, &latency))) return r;
 	target = (uint64_t)in.latency_us * rate / 1000000u;
 	if (target > granted) return DH_E_INVAL;
+	// the device reads the ring a period at a time, and the writer adds a block at a time: less than both is an underrun in every cycle
+	if (cfg->sink == DH_AENG_DEVICE && (!cfg->block_frames || (uint64_t)period + cfg->block_frames > granted)) return DH_E_INVAL;
 	if (!(e = calloc(1, sizeof *e))) return DH_E_LIMIT;
 	e->channels = in.channels; e->format = in.format; e->sink = cfg->sink; e->flags = cfg->flags; e->frame_bytes = fb;
-	e->rate = rate; e->period = period; e->latency_frames = latency; e->target_frames = (uint32_t)target;
+	e->rate = rate; e->period = period; e->latency_frames = latency;
 	e->space = cfg->space; e->ctx = cfg->ctx;
 	e->tb_numer = e->tb_denom = 1;
 	if (cfg->sink == DH_AENG_DEVICE) {
@@ -204,7 +217,8 @@ int32_t dh_aeng_create(dh_audio_desc *d, const dh_aeng_cfg *cfg, dh_aeng **out) 
 		if ((r = dh_aeng_dev_open(e))) { destroy(e); return r; }
 	}
 	d->ring_frames = granted; d->rate_hz = rate; d->period_frames = period;
-	{ uint64_t dev_us = (uint64_t)latency * 1000000u / rate; d->latency_us = in.latency_us > dev_us ? in.latency_us : (uint32_t)dev_us; }
+	dev_us = (uint64_t)latency * 1000000u / rate + in.latency_us; // target plus the device's own latency
+	d->latency_us = dev_us > 0xffffffffu ? 0xffffffffu : (uint32_t)dev_us;
 	*out = e;
 	return DH_OK;
 }

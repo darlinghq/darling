@@ -12,7 +12,7 @@
 
 struct dh_aeng {
 	dh_ring ring;    // consumer side: used only by the puller (callback, or the offscreen caller)
-	uint32_t channels, format, sink, flags, frame_bytes, rate, period, latency_frames, target_frames;
+	uint32_t channels, format, sink, flags, frame_bytes, rate, period, latency_frames;
 	dh_aeng_space_fn space; void *ctx;
 	// Puller-private running counters; the snapshot below is what others read.
 	uint64_t frames, consumed;

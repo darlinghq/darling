@@ -33,7 +33,7 @@ int dh_aeng_have_device(void) { AudioDeviceID id; return default_device(&id); }
 int32_t dh_aeng_dev_probe(uint32_t *rate, uint32_t *period, uint32_t *latency) {
 	AudioDeviceID id;
 	Float64 hz = 0;
-	UInt32 buf = 0, lat = 0, safety = 0, slat = 0;
+	UInt32 buf = 0, lat = 0, slat = 0;
 	AudioStreamID st[8];
 	AudioObjectPropertyAddress a = { kAudioDevicePropertyStreams, kAudioObjectPropertyScopeOutput, kAudioObjectPropertyElementMain };
 	UInt32 sz = sizeof st;
@@ -42,10 +42,9 @@ int32_t dh_aeng_dev_probe(uint32_t *rate, uint32_t *period, uint32_t *latency) {
 	    !get(id, kAudioDevicePropertyBufferFrameSize, kAudioObjectPropertyScopeGlobal, &buf, sizeof buf) ||
 	    !get(id, kAudioDevicePropertyLatency, kAudioObjectPropertyScopeOutput, &lat, sizeof lat))
 		return DH_E_PROVIDER;
-	get(id, kAudioDevicePropertySafetyOffset, kAudioObjectPropertyScopeOutput, &safety, sizeof safety); // absent on some devices: 0
 	if (AudioObjectGetPropertyData(id, &a, 0, NULL, &sz, st) == noErr && sz >= sizeof st[0]) get(st[0], kAudioStreamPropertyLatency, kAudioObjectPropertyScopeGlobal, &slat, sizeof slat);
 	if (!(hz >= 8000.0 && hz <= 384000.0) || !buf) return DH_E_PROVIDER;
-	*rate = (uint32_t)hz; *period = buf; *latency = lat + safety + slat + buf;
+	*rate = (uint32_t)hz; *period = buf; *latency = lat + slat; // what comes after the callback's output time stamp; the buffer and the safety offset are already in it
 	return DH_OK;
 }
 
@@ -55,12 +54,12 @@ static OSStatus render(void *ref, AudioUnitRenderActionFlags *flags, const Audio
 	uint64_t ticks = ts->mFlags & kAudioTimeStampHostTimeValid ? ts->mHostTime : mach_absolute_time();
 	(void)bus;
 	if (io->mNumberBuffers != 1 || b->mNumberChannels != OUT_CHANNELS || !b->mData || b->mDataByteSize / (OUT_CHANNELS * sizeof(float)) < frames) {
-		for (UInt32 i = 0; i < io->mNumberBuffers; i++) memset(io->mBuffers[i].mData, 0, io->mBuffers[i].mDataByteSize);
+		for (UInt32 i = 0; i < io->mNumberBuffers; i++) if (io->mBuffers[i].mData) memset(io->mBuffers[i].mData, 0, io->mBuffers[i].mDataByteSize);
 		*flags |= kAudioUnitRenderAction_OutputIsSilence;
 		return noErr;
 	}
 	dh_aeng_dev_block(e, b->mData, frames, OUT_CHANNELS, ticks, ts->mSampleTime, (ts->mFlags & kAudioTimeStampSampleTimeValid) != 0);
-	if (e->flags & DH_AENG_MUTE) { memset(b->mData, 0, (size_t)frames * OUT_CHANNELS * sizeof(float)); *flags |= kAudioUnitRenderAction_OutputIsSilence; }
+	if (e->flags & DH_AENG_MUTE) *flags |= kAudioUnitRenderAction_OutputIsSilence; // dh_aeng_dev_block has zeroed the samples
 	return noErr;
 }
 

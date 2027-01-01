@@ -41,7 +41,7 @@ static int32_t open_eng(mem *m, dh_audio_desc *d, uint32_t sink, uint32_t flags,
 	uint32_t granted = dh_aeng_ring_frames(d->ring_frames), fb = d->channels * (d->format == DH_AFMT_S16LE || d->format == DH_AFMT_S16BE ? 2 : 4);
 	int32_t r;
 	mem_new(m, granted ? granted : 256, fb);
-	dh_aeng_cfg cfg = { sink, flags, m->head, m->tail, m->data, (uint64_t)(granted ? granted : 256) * fb, 0, 0 };
+	dh_aeng_cfg cfg = { sink, flags, m->head, m->tail, m->data, (uint64_t)(granted ? granted : 256) * fb, 0, 0, 0 };
 	if ((r = dh_aeng_create(d, &cfg, e)) == DH_OK)
 		dh_ring_init(&m->prod, DH_RING_PRODUCER, m->head, m->tail, m->data, granted, fb);
 	return r;
@@ -100,7 +100,7 @@ static void t_check(void) {
 	check("create: period", d.period_frames, DH_AENG_OFFSCREEN_PERIOD);
 	check("create: latency is the target", d.latency_us, 5000);
 	finish(e, &m);
-	dh_aeng_cfg ok = { DH_AENG_OFFSCREEN, 0, m.head, m.tail, m.data, 1024 * 4, 0, 0 };
+	dh_aeng_cfg ok = { DH_AENG_OFFSCREEN, 0, m.head, m.tail, m.data, 1024 * 4, 0, 0, 0 };
 	mem_new(&m, 1024, 4); ok.head = m.head; ok.tail = m.tail; ok.data = m.data;
 	struct { const char *name; dh_aeng_cfg c; } cs[] = {
 		{ "create: bad sink", vary(ok, "sink", 2) },
@@ -544,9 +544,12 @@ static uint32_t top_up(mem *m, uint32_t n) { // zeros until the ring is full
 	return total;
 }
 static int32_t open_dev(mem *m, dh_audio_desc *d, uint32_t flags, dh_aeng **e) {
-	uint32_t granted = dh_aeng_ring_frames(d->ring_frames), fb = d->channels * (d->format == DH_AFMT_S16LE || d->format == DH_AFMT_S16BE ? 2 : 4);
-	dh_aeng_cfg cfg = { DH_AENG_DEVICE, flags, 0, 0, 0, (uint64_t)granted * fb, on_space, 0 };
+	uint32_t granted, fb = d->channels * (d->format == DH_AFMT_S16LE || d->format == DH_AFMT_S16BE ? 2 : 4);
+	dh_aeng_cfg cfg = { .sink = DH_AENG_DEVICE, .flags = flags, .space = on_space, .block_frames = 64 };
 	int32_t r;
+	if (d->ring_frames < 16384) d->ring_frames = 16384; // the ring must hold a device period and a block, whatever this host's period is
+	granted = dh_aeng_ring_frames(d->ring_frames);
+	cfg.data_bytes = (uint64_t)granted * fb;
 	mem_new(m, granted, fb); cfg.head = m->head; cfg.tail = m->tail; cfg.data = m->data;
 	memset(m->data, 0, (size_t)granted * fb);
 	if ((r = dh_aeng_create(d, &cfg, e)) == DH_OK) dh_ring_init(&m->prod, DH_RING_PRODUCER, m->head, m->tail, m->data, granted, fb);
@@ -585,7 +588,7 @@ static void t_device(void) {
 	printf("     measured: %.0f frames in %.3f s = %.1f Hz (nominal %u), ticks span %.3f s\n", frames, w, frames / w, c2.rate_hz, ns / 1e9);
 	check("device: clock rate within 5% of nominal", fabs(frames / w / c2.rate_hz - 1.0) < 0.05, 1);
 	check("device: ticks and frames agree within 5%", fabs(ns / 1e9 / (frames / c2.rate_hz) - 1.0) < 0.05, 1);
-	check("device: consumed follows frames", c2.consumed > c1.consumed && c2.consumed <= c2.frames + 65536, 1);
+	check("device: consumed follows frames", c2.consumed > c1.consumed && c2.consumed <= c2.frames, 1);
 	check("device: no underrun while fed", c2.underruns, c1.underruns);
 	check("device: status", dh_aeng_status(e), 0);
 	check("device: reported rate", c2.rate_hz, d.rate_hz);

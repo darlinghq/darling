@@ -20,12 +20,15 @@
 //                (dh_aeng_ring_frames), so a caller can size the ring memory before create.
 // Out fields (the in values of rate_hz and period_frames are ignored): ring_frames the granted size; rate_hz the device's nominal rate
 // (8000 to 384000), or DH_AENG_OFFSCREEN_RATE; period_frames the device buffer size, or DH_AENG_OFFSCREEN_PERIOD; latency_us the
-// latency the chain has when the writer keeps the queue at the target: max(target, device latency).
+// latency the chain has when the writer keeps the queue at the target: target PLUS the device latency (latency_frames below).
+// A DEVICE ring must hold the device period plus one writer block (cfg.block_frames, at least 1), else create is DH_E_INVAL; the
+// period is known before create from dh_aeng_device_period, and dh_aeng_ring_for gives a ring that is enough.
 //
 // Sample conversion is to 32-bit float, native order, in the provider. Non-finite samples play as 0 and the rest is clamped to
 // [-1, 1], because the content is the guest's. The device sink is always 2 channels (mono is played on both).
 //
-// Threads. create, close, status and clock may be called from any thread. dh_aeng_pull is for one thread at a time, never after close.
+// Threads. create, close, status and clock may be called from any thread until close is called; after that the engine is freed when
+// the done callback runs, and any call on it is a use after free. dh_aeng_pull is for one thread at a time, never after close.
 // Device failure: with no output device create returns DH_E_PROVIDER. If the device goes away while playing, the callbacks stop, the
 // clock stops, the ring fills and the writer's own timeout reports it; the engine does not reopen anything. A change of the default
 // device or of its rate is followed by CoreAudio's default output unit, which converts the stream rate we started with: the rate and
@@ -56,6 +59,7 @@ typedef struct dh_aeng_cfg {
 	uint64_t data_bytes;
 	dh_aeng_space_fn space; // may be NULL (offscreen)
 	void *ctx;
+	uint32_t block_frames; // device: the writer's block size in frames; offscreen: ignored
 } dh_aeng_cfg;
 
 typedef struct dh_aeng_clock {
@@ -68,12 +72,17 @@ typedef struct dh_aeng_clock {
 	// Invariant, both sinks: consumed <= frames; frames - consumed is the silence played before that frame; a frame written to the
 	// ring as the W-th (W >= consumed) plays at device frame W + (frames - consumed), if no underrun comes first. Device: the pair
 	// is that of the START of a callback's block (its ring count before the pull). Offscreen: the END of the pull.
-	uint32_t underruns, rate_hz, period_frames, latency_frames, timebase_numer, timebase_denom;
+	uint32_t underruns, rate_hz, period_frames;
+	uint32_t latency_frames; // device latency plus stream latency only: what comes AFTER `ticks` (whose time stamp already has the buffer and the safety offset)
+	uint32_t timebase_numer, timebase_denom;
 } dh_aeng_clock;
 
 // The smallest ring, in frames, that the writer's blocks of `block` frames need against a device period of `period`: the writer can
 // only add whole blocks, and the device takes a period at a time. Below it playback underruns all the time. Round up with
 // dh_aeng_ring_frames; above DH_AENG_MAX_RING create refuses it.
+// The default output device's period in frames at the client rate rate_hz (rounded up), or 0: no device, rate_hz 0. Offscreen has no
+// device and no such floor. Call before create to size the ring.
+uint32_t dh_aeng_device_period(uint32_t rate_hz);
 uint32_t dh_aeng_ring_for(uint32_t block, uint32_t period);
 // The ring size create will grant for a request, or 0 if out of range.
 uint32_t dh_aeng_ring_frames(uint32_t requested);
@@ -85,7 +94,8 @@ int32_t dh_aeng_create(dh_audio_desc *d, const dh_aeng_cfg *cfg, dh_aeng **out);
 // Offscreen only: writes exactly `frames` frames of float, the client's channels, and sets *took to those that came from the ring (the
 // caller rings the doorbell if it is not 0). DH_E_DISCONNECTED once the ring's producer broke the rules: silence from then on.
 int32_t dh_aeng_pull(dh_aeng *e, float *out, uint32_t frames, uint32_t *took);
-// A consistent snapshot, lock-free for both sides.
+// A consistent snapshot. The writer (the callback) takes no lock and never waits; a reader retries while a write is in progress.
+// Device sink: every field is 0 until the first callback has run (ticks 0 means not started).
 int32_t dh_aeng_clock_get(const dh_aeng *e, dh_aeng_clock *c);
 void dh_aeng_clock_pack(const dh_aeng_clock *c, dh_audio_clock_t *out);
 // DH_OK, or DH_E_DISCONNECTED once the stream ended for good.
