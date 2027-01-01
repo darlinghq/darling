@@ -55,7 +55,7 @@ if (HAVE_PIPEWIRE_LIBRARY)
 	target_include_directories(darling-pwclient-elf PRIVATE ${CMAKE_SOURCE_DIR}/src/libpipewire/include
 		${PIPEWIRE_INCLUDE_DIR} ${PC_PIPEWIRE_INCLUDE_DIRS})
 	target_compile_definitions(darling-pwclient-elf PRIVATE _GNU_SOURCE)
-	target_link_libraries(darling-pwclient-elf PRIVATE ${PIPEWIRE_ELF_LIBRARY})
+	target_link_libraries(darling-pwclient-elf PRIVATE ${PIPEWIRE_ELF_LIBRARY} ${CMAKE_DL_LIBS})
 	target_link_options(darling-pwclient-elf PRIVATE -Wl,--no-undefined)
 	install(TARGETS darling-pwclient-elf DESTINATION libexec/darling/lib)
 endif()
