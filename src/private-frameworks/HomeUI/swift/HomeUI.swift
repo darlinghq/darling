@@ -203,6 +203,6 @@ open class ActionSetAccessoryPickerViewController: HUItemCollectionViewControlle
 	}
 }
 
-/// Placeholder: on macOS the argument is the data model of HomeDataModel, which does not exist here.
+/// Placeholder: on macOS the argument is a data model of HomeDataModel, whose type is not known.
 open class DataModelAccessoryControlViewController: AccessoryControlViewController<AnyObject> {
 }

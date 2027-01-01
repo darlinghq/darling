@@ -23,6 +23,6 @@ version for Mac Catalyst. Behavior was observed with `dlsym`, public types and t
 | `+[UIColor hf_keyColor]` | private category selector observed as unrecognized selector in Darling arm64 runtime run of macOS 26 binary (no shared cache; no disassembly, SDK header, `.swiftinterface`, or other restricted material used). Placement in `HomeUI` (vs `Home`) and value (`+[UIColor systemOrangeColor]`) are `GUESS` and not yet directly measured on macOS 26 |
 | `ActionSetAccessoryPickerViewControllerDelegate` | whether it is an Objective-C protocol on macOS is not known |
 | What the Swift types do | nothing, they log. Lists are empty, the failable `init` gives nil. Cases without imported names, stored values and defaults: guess |
-| `StateSnapshot` of HomeDataModel | only the name, declared for the build and not linked |
+| `StateSnapshot` of HomeDataModel | the type of the HomeDataModel module, which HomeUI is compiled against and does not link |
 | Other names of the framework | missing |
 | Dylib versions `1.0.0`, 64-bit only | guess |
