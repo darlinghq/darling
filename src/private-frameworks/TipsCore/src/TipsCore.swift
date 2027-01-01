@@ -69,8 +69,8 @@ extension URLQueryItem {
 // or a `let` member has a direct getter, the others a dispatch thunk, as in the .tbd.
 @objc(TPSAssetsInfo)
 public class TPSAssetsInfo: NSObject {
-	let videoIdentifier: String?
-	let videoURL: URL?
+	public final var videoIdentifier: String?
+	public final var videoURL: URL?
 	public final var imageIdentifier: String?
 	public final var imageURL: URL?
 
@@ -109,12 +109,12 @@ public class SupportArticle {
 
 @objc(TPSUserGuideTopic)
 public class UserGuideTopic: NSObject {
-	let productId: String?
-	let version: String?
+	public private(set) var productId: String
+	public private(set) var version: String?
 	public private(set) var topicId: String?
 
 	public override init() {
-		productId = nil
+		productId = ""
 		version = nil
 		super.init()
 	}

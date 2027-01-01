@@ -7,6 +7,9 @@ import Darwin
 import Foundation
 import TipsCore
 
+// Read at the first log message: with it the log is also written to stderr.
+setenv("OS_ACTIVITY_DT_MODE", "1", 1)
+
 var failures = 0
 
 func check(_ ok: Bool, _ what: String) {
@@ -24,6 +27,10 @@ let empty = TPSAssetsInfo()
 check(empty.imageIdentifier == nil && empty.imageURL == nil, "TPSAssetsInfo()")
 let assets = TPSAssetsInfo(videoIdentifier: "v", videoURL: nil, imageIdentifier: "i", imageURL: image)
 check(assets.imageIdentifier == "i" && assets.imageURL == image, "TPSAssetsInfo")
+check(assets.videoIdentifier == "v" && assets.videoURL == nil, "TPSAssetsInfo video")
+empty.videoIdentifier = "w"
+empty.videoURL = image
+check(empty.videoIdentifier == "w" && empty.videoURL == image, "TPSAssetsInfo video setters")
 empty.imageIdentifier = "j"
 empty.imageURL = image
 check(empty.imageIdentifier == "j" && empty.imageURL == image, "TPSAssetsInfo setters")
@@ -37,8 +44,10 @@ check(article.identifier == "a" && article.title == nil && article.body == nil, 
 article.title = "t"
 article.body = "b"
 check(article.title == "t" && article.body == "b" && article.supportSiteURLString == nil, "SupportArticle getters")
-check(UserGuideTopic().topicId == nil, "UserGuideTopic()")
-check(UserGuideTopic(productIdentifier: "p", topicIdentifier: "c", version: "1").topicId == "c", "UserGuideTopic.topicId")
+let none = UserGuideTopic()
+check(none.topicId == nil && none.productId == "" && none.version == nil, "UserGuideTopic()")
+let topic = UserGuideTopic(productIdentifier: "p", topicIdentifier: "c", version: "1")
+check(topic.topicId == "c" && topic.productId == "p" && topic.version == "1", "UserGuideTopic getters")
 check(NSStringFromClass(TPSAssetsInfo.self) == "TPSAssetsInfo"
 	&& NSStringFromClass(LinkedDocument.self) == "TPSLinkedDocument"
 	&& NSStringFromClass(UserGuideTopic.self) == "TPSUserGuideTopic", "Objective-C names")
@@ -50,9 +59,8 @@ let stubs: [NSObject.Type] = [TPSAppController.self, TPSCollection.self, TPSComm
 check(stubs.allSatisfy { $0.init().isKind(of: $0) }, "the Objective-C classes")
 check(TPSAnalyticsLaunchTypeAppShortcuts == "TPSAnalyticsLaunchTypeAppShortcuts", "the constant in Swift")
 
-// With this variable the log is also written to stderr, which goes to a file here.
+// stderr goes to a file here.
 // Debug messages are never written there, so logDebug is only called.
-setenv("OS_ACTIVITY_DT_MODE", "1", 1)
 var path = Array("/tmp/tipscore.XXXXXX".utf8CString)
 let file = path.withUnsafeMutableBufferPointer { mkstemp($0.baseAddress!) }
 let saved = dup(2)
