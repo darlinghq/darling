@@ -48,6 +48,7 @@ bool iigs_control_test(struct iigs_invocation *call, struct iigs_managers *manag
 		*part = (uint16_t)result & 0xff;
 		return go_on;
 	}
+	case IIGS_CONTROL_ITEM: *part = PtInRect(where, &rect) ? control->hooks->part : 0; return true;
 	case IIGS_CONTROL_TEXT: *part = PtInRect(where, &rect) ? PART_TEXT : 0; return true;
 	case IIGS_CONTROL_GROW: *part = PtInRect(where, &rect) ? PART_GROW : 0; return true;
 	case IIGS_CONTROL_POP_UP: *part = PtInRect(where, &rect) ? PART_POP_UP : 0; return true;
@@ -299,6 +300,8 @@ static bool act(struct iigs_invocation *call, struct iigs_managers *managers, st
 	uint8_t stack[6];
 	if (!record)
 		return true;
+	if (control->hooks && control->hooks->act)
+		return control->hooks->act(call, managers, control, part);
 	if (action & 0x80000000)
 		action = (uint32_t)iigs_read(record + CTL_ACTION, 4);
 	if (!action)
@@ -389,7 +392,7 @@ static uint16_t track_bar(struct iigs_invocation *call, struct iigs_managers *ma
 	tracked.failed = false;
 	control->tracking = true;
 	const Point point = {.v = (short)(click.v - place.whole.top), .h = (short)(click.h - place.whole.left)};
-	ControlActionUPP upp = action && part != PART_THUMB ? NewControlActionUPP(bar_action) : NULL;
+	ControlActionUPP upp = (action || (control->hooks && control->hooks->act)) && part != PART_THUMB ? NewControlActionUPP(bar_action) : NULL;
 	uint16_t result = from_part(control, TrackControl(control->host, point, upp));
 	if (upp)
 		DisposeControlActionUPP(upp);
@@ -524,6 +527,8 @@ uint16_t iigs_control_track(struct iigs_invocation *call, struct iigs_managers *
 		result = iigs_pop_up_track(call, managers, control, &place, where);
 	else if (control->kind == IIGS_CONTROL_GROW && record[CTL_FLAG] & CTL_CALLS_WINDOWS)
 		result = track_size(call, managers, control, where);
+	else if (control->kind == IIGS_CONTROL_ITEM)
+		result = part;
 	else if (part >= PART_INDICATORS)
 		result = track_indicator(call, managers, control, where, local, part);
 	else

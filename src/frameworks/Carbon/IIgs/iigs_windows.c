@@ -509,6 +509,7 @@ static void drop(struct iigs_managers *managers, struct iigs_window *window)
 	if (window->address) {
 		uint8_t handles[8];
 		iigs_controls_kill(managers, window->address);
+		iigs_dialog_gone(managers, window->address);
 		iigs_guest_read(managers->memory, window->address + PORT_CLIP, handles, 8);
 		iigs_mm_dispose(managers->mm, iigs_read(handles, 4));
 		iigs_mm_dispose(managers->mm, iigs_read(handles + 4, 4));
@@ -625,6 +626,19 @@ static uint16_t make_window(struct iigs_invocation *call, struct iigs_managers *
 		ShowWindow(window->window);
 	call->value = window->address;
 	return settle(call);
+}
+
+uint16_t iigs_window_new(struct iigs_invocation *call, struct iigs_managers *managers, uint8_t list[LIST_SIZE], uint32_t *address)
+{
+	uint32_t value = call->value;
+	*address = 0;
+	if (!managers->windows.started)
+		return NO_MEMORY;
+	uint16_t error = make_window(call, managers, list, 0);
+	if (!error)
+		*address = call->value;
+	call->value = value;
+	return error;
 }
 
 static uint16_t new_window(struct iigs_invocation *call)
