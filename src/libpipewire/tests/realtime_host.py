@@ -106,6 +106,13 @@ static void* pump(void* stream)
 	waitpid(child, NULL, 0);
 	return NULL;
 }
+/* A stream that stops right after its start. */
+static void* brief(void* stream)
+{
+	darling_pw_stream_raise_thread(stream);
+	darling_pw_stream_release_thread(stream);
+	return NULL;
+}
 int main(int argc, char** argv)
 {
 	setvbuf(stdout, NULL, _IOLBF, 0);
@@ -134,6 +141,35 @@ int main(int argc, char** argv)
 		return 0;
 	}
 #endif
+	if (!strcmp(argv[1], "quick"))
+	{
+		pthread_t t;
+		struct darling_pw_stream* s = open_stream(NULL);
+		usleep(300000);
+		pthread_create(&t, NULL, brief, s);
+		pthread_join(t, NULL);
+		darling_pw_stream_destroy(s);
+		s = open_stream(NULL);
+		usleep(300000);
+		pthread_create(&t, NULL, pump, s);
+		pthread_join(t, NULL);
+		printf("second loop realtime %d\n", s->realtime);
+		darling_pw_stream_destroy(s);
+		return 0;
+	}
+	if (!strcmp(argv[1], "churn"))
+	{
+		/* Streams destroyed right after their creation, then, outside the window of the request limit, one more. */
+		for (int i = 0; i < 50; i++)
+			darling_pw_stream_destroy(open_stream(NULL));
+		sleep(RT_WINDOW_SECONDS + 2);
+		struct darling_pw_stream* s = open_stream(NULL);
+		for (int i = 0; i < 100 && !s->realtime; i++)
+			usleep(10000);
+		printf("the long stream: loop realtime %d\n", s->realtime);
+		darling_pw_stream_destroy(s);
+		return 0;
+	}
 	if (!strcmp(argv[1], "raise"))
 	{
 		struct darling_pw_stream* s[3];
@@ -301,6 +337,8 @@ with tempfile.TemporaryDirectory(prefix="pwrt-") as tmp:
                 "/org/freedesktop/RealtimeKit1", "org.freedesktop.RealtimeKit1", "MinNiceLevel"], text=True).split()[1]
             run("the pump is raised, what it starts is not", ["raise", "1"], [f"pump nice {level}",
                 "thread started from it: nice 0", "forked child: nice 0", "this thread: nice 0"], NS)
+            run("stopped at once, then a second stream", ["quick"], [f"pump nice {level}", "second loop realtime 1"], NS)
+            run("50 streams destroyed at once, then a long one", ["churn"], ["the long stream: loop realtime 1"], NS)
         run("no rtkit for the pump", ["raise", "1"], ["pump nice 0"], NS,
             {"DBUS_SYSTEM_BUS_ADDRESS": "unix:path=/nonexistent"}, logs=1)
         run("invalid bus address", ["play", "0"], normal, NS,
@@ -336,8 +374,10 @@ with tempfile.TemporaryDirectory(prefix="pwrt-") as tmp:
                 fake.kill()
                 fake.wait()
         # Three streams: the level of the service, two raised threads alive; a refusal is said once.
+        # A refused nice level does not end the realtime requests.
         for answer, count, lines, logs in (("ok", 3, ["high -7"] * 2 + ["request"] * 2, 0),
-                                           ("denyhigh", 3, ["high -7", "request"], 1)):
+                                           ("denyhigh", 3, ["high -7", "request", "request"], 1),
+                                           ("deny", 3, ["high -7", "request"], 1)):
             log = tmp / f"{answer}-raise.log"
             log.write_text("")
             fake = subprocess.Popen([sys.executable, __file__, "--fake-rtkit", env["DBUS_SESSION_BUS_ADDRESS"],

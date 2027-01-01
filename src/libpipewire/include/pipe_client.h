@@ -270,6 +270,9 @@ int darling_pw_stream_queue(struct darling_pw_stream* stream, void* cookie, size
  * own, for its best nice level. Without rtkit, refused or too slow, the thread stays as it is. */
 void darling_pw_stream_raise_thread(struct darling_pw_stream* stream);
 
+/* That thread calls this before it ends: it waits, for 1.7 s at most, until rtkit has answered. */
+void darling_pw_stream_release_thread(struct darling_pw_stream* stream);
+
 /* For callers that cannot reach the buffers of the server, such as 32-bit code behind the
  * host library bridge: the same as dequeue and queue, but the data is copied. These must be
  * called with the stream lock held, and only one buffer is lent at a time. The lock may be

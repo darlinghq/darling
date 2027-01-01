@@ -1319,8 +1319,8 @@ static const struct pw_stream_events stream_events = {
 };
 
 /* Realtime scheduling for the loop thread of an audio stream, from rtkit. Only PipeWire's code and ours runs on that
- * thread (a stream with callbacks of its caller does not get it). The loop lock must not inherit priorities: it is
- * held while a program's IOProc runs, which would then be realtime and killed by RLIMIT_RTTIME if it hangs. */
+ * thread (a stream with callbacks of its caller does not get it). The loop lock must not inherit priorities: a caller
+ * may hold it while it runs the program's code, which would then be realtime and killed by RLIMIT_RTTIME if it hangs. */
 #define RT_PRIORITY 10 /* under PipeWire's own data loop */
 #define RT_TIME_USEC 200000 /* the most rtkit accepts */
 #define RT_BUS_MS 500 /* for the bus to accept us, and again for its answer */
@@ -1331,14 +1331,15 @@ static const struct pw_stream_events stream_events = {
 #define RT_WINDOW_SECONDS 20
 
 static pthread_mutex_t rt_mutex = PTHREAD_MUTEX_INITIALIZER;
-/* The limits above hold for each kind of request: loop threads (realtime) and raised threads. */
+/* The limits above hold for each kind of request: loop threads (realtime) and raised threads. rtkit may allow one
+ * and refuse the other, so a refusal ends only its own kind. */
 struct rt_budget
 {
-	int threads, requests;
+	int threads, requests, failed;
 	time_t window;
 };
 static struct rt_budget loop_budget, raise_budget;
-static int rt_failed;
+static int rt_logged; /* one line per process */
 
 struct loop_thread
 {
@@ -1458,7 +1459,7 @@ static const char* request_rtkit(int pid, int tid, int realtime)
 	return result < 0 ? strerror(-result) : NULL;
 }
 
-/* One request at a time: after a failure the process does not ask again. The wait for another request is short, so
+/* One request at a time: after a failure the process does not ask for that kind again. The wait for another request is short, so
  * that a stream's destruction stays bounded and a child forked during a request, which inherits the locked mutex,
  * does not hang; a thread whose wait runs out stays at normal priority. Returns 1 when rtkit did it. */
 static int ask_rtkit(struct rt_budget* budget, int pid, int tid, int realtime)
@@ -1480,7 +1481,7 @@ static int ask_rtkit(struct rt_budget* budget, int pid, int tid, int realtime)
 		budget->window = now.tv_sec;
 		budget->requests = 0;
 	}
-	if (!rt_failed && __atomic_load_n(&budget->threads, __ATOMIC_RELAXED) < RT_THREADS
+	if (!budget->failed && __atomic_load_n(&budget->threads, __ATOMIC_RELAXED) < RT_THREADS
 		&& budget->requests < RT_REQUESTS)
 	{
 		budget->requests++;
@@ -1492,8 +1493,11 @@ static int ask_rtkit(struct rt_budget* budget, int pid, int tid, int realtime)
 		}
 		else
 		{
-			rt_failed = 1;
-			fprintf(stderr, "darling-pwclient: no %s priority for audio: %s\n", realtime ? "realtime" : "higher", why);
+			budget->failed = 1;
+			if (!rt_logged)
+				fprintf(stderr, "darling-pwclient: no %s priority for audio: %s\n",
+					realtime ? "realtime" : "higher", why);
+			rt_logged = 1;
 		}
 	}
 	pthread_mutex_unlock(&rt_mutex);
@@ -1543,7 +1547,7 @@ void darling_pw_stream_raise_thread(struct darling_pw_stream* stream)
 	struct sched_param param;
 	int policy;
 
-	if (!stream || stream->has_raise_helper || stream->config.media != DARLING_PW_MEDIA_AUDIO)
+	if (!stream || stream->has_raise_helper || stream->raised || stream->config.media != DARLING_PW_MEDIA_AUDIO)
 		return;
 	/* A nice level is inherited. With this flag, threads and processes that the program starts from this thread,
 	 * such as from its IOProc, begin at nice 0 again. */
@@ -1736,12 +1740,22 @@ fail:
 	return -errno;
 }
 
+void darling_pw_stream_release_thread(struct darling_pw_stream* stream)
+{
+	/* rtkit refuses a thread that has ended, as it does the process, and a later thread can get its id. */
+	if (stream && stream->has_raise_helper)
+	{
+		pthread_join(stream->raise_helper, NULL);
+		stream->has_raise_helper = 0;
+	}
+}
+
 void darling_pw_stream_destroy(struct darling_pw_stream* stream)
 {
 	if (!stream)
 		return;
 
-	/* The helper uses the loop. It waits for RT_TURN_MS and twice RT_BUS_MS at most. */
+	/* The helper uses the loop. Each waits for RT_TURN_MS and three times RT_BUS_MS at most. */
 	if (stream->has_helper)
 		pthread_join(stream->helper, NULL);
 	if (stream->has_raise_helper)
