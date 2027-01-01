@@ -297,7 +297,26 @@ MAILUI_EXPORT @interface RichMessageChildCellView : MUIRichMessageCellBase @end
 
 @interface NSColor (MailUIQuoting)
 + (NSArray<NSColor *> *)quotingColorList;
+- (NSString *)cssColorStringForAppearance:(NSAppearance *)appearance;
 - (NSString *)cssColorString;
+@end
+
+// GUESS: the types of these (see PROVENANCE.md).
+@interface MUISearchResultsSuggester (Start)
++ (instancetype)linksSuggesterWithBundleID:(NSString *)bundleID messageRepository:(id)repository senderQueryManager:(id)manager;
++ (instancetype)documentsSuggesterWithBundleID:(NSString *)bundleID messageRepository:(id)repository senderQueryManager:(id)manager;
+@end
+
+@interface MUISearchRecentSuggester (Start)
++ (instancetype)suggesterWithPersistentDirectory:(id)directory;
+@end
+
+@interface MUISearchRankedSuggester (Start)
++ (instancetype)suggesterWithBundleID:(NSString *)bundleID;
+@end
+
+@interface MUIRichMessageCellBase (Start)
++ (CGFloat)_calculateRowHeightUsingTextField:(NSTextField *)textField;
 @end
 
 #endif
