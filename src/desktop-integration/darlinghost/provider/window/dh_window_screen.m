@@ -17,7 +17,7 @@
 	NSWindow *nsw; NSView *view; // main only from here on
 	uint32_t conn; int popup; // of which connection; a menu window
 	uint32_t w, h, scale, max_w, max_h, buttons;
-	int32_t px, py; int placed, setting, moved; // the corner the program knows; it has set one; its frame is being set; MOVE was sent since
+	int32_t px, py; int placed, setting, moved, resized; // the corner the program knows; it has set one; its frame is being set; MOVE, RESIZE was sent since
 	uint64_t down[4]; // the keys whose KEY_DOWN was sent
 }
 @end
@@ -25,6 +25,7 @@
 @end
 
 static int activates = 1; // set once, before the loop runs
+static int entered, left; // main only: this program has taken the front once, for its first window; the user is in another program now
 static __weak DHSWindow *typed_to; // without activation: the ordinary window that was shown or clicked last gets the keys sent to this process
 static NSMutableArray<DHSWindow *> *all; // main only: every window that has its NSWindow
 
@@ -88,8 +89,8 @@ static int32_t scalar_of(NSString *s) { // the first scalar; 0 for none and for 
 	(void)n; NSSize c = view.bounds.size;
 	uint32_t nw = (uint32_t)fmin(fmax(lround(c.width * scale / 100.0), 1), max_w), nh = (uint32_t)fmin(fmax(lround(c.height * scale / 100.0), 1), max_h);
 	if (scale && (nw != w || nh != h)) {
-		w = nw; h = nh;
-		[self send:(dh_event){ .type = DH_EV_RESIZE, .x = (int32_t)w, .y = (int32_t)h, .code = scale } at:NSProcessInfo.processInfo.systemUptime];
+		w = nw; h = nh; resized = 1;
+		[self tellSize];
 	}
 	[self windowDidMove:n]; // the left and the top edge move the corner
 }
@@ -101,6 +102,8 @@ static int32_t scalar_of(NSString *s) { // the first scalar; 0 for none and for 
 	px = x; py = y; moved = 1;
 	[self tellPlace];
 }
+- (int)frameWaits { os_unfair_lock_lock(&lock); int f = !!(asked & 1u << DH_WSET_FRAME); os_unfair_lock_unlock(&lock); return f; }
+- (void)tellSize { [self send:(dh_event){ .type = DH_EV_RESIZE, .x = (int32_t)w, .y = (int32_t)h, .code = scale } at:NSProcessInfo.processInfo.systemUptime]; }
 - (void)tellPlace { [self send:(dh_event){ .type = DH_EV_MOVE, .x = px, .y = py } at:NSProcessInfo.processInfo.systemUptime]; }
 - (void)size:(uint32_t)nw h:(uint32_t)nh scale:(uint32_t)s {
 	w = nw; h = nh; scale = s;
@@ -176,7 +179,8 @@ void dhs_main(int activate) {
 			return e;
 		}];
 #endif
-		(void)[NSNotificationCenter.defaultCenter addObserverForName:NSApplicationDidResignActiveNotification object:nil queue:nil usingBlock:^(NSNotification *n) { (void)n; popups_check(); }];
+		(void)[NSNotificationCenter.defaultCenter addObserverForName:NSApplicationDidResignActiveNotification object:nil queue:nil usingBlock:^(NSNotification *n) { (void)n; left = 1; popups_check(); }];
+		(void)[NSNotificationCenter.defaultCenter addObserverForName:NSApplicationDidBecomeActiveNotification object:nil queue:nil usingBlock:^(NSNotification *n) { (void)n; left = 0; }];
 		if (!activate) quiet_input();
 		dhs_menu_start();
 		[NSApp run];
@@ -235,7 +239,12 @@ static void apply(DHSWindow *o, const dhw_set_body *b) {
 	case DH_WSET_SHOW:
 		if (o->popup) { if (popup_ok(o)) [o->nsw orderFrontRegardless]; else [o windowShouldClose:o->nsw]; break; }
 		if (!activates) { typed_to = o; [o->nsw orderFrontRegardless]; break; }
-		[o->nsw makeKeyAndOrderFront:nil]; [NSApp activateIgnoringOtherApps:YES]; break;
+		// The program takes the front once, for its first window. After that only the user brings it back: a program that shows a window while
+		// the user is in another one gets it among its own windows, behind those of the program in front, and the keyboard stays there.
+		if (left) { [o->nsw orderFront:nil]; break; }
+		[o->nsw makeKeyAndOrderFront:nil];
+		if (!entered) { entered = 1; [NSApp activateIgnoringOtherApps:YES]; }
+		break;
 	case DH_WSET_HIDE: [o->nsw orderOut:nil]; popups_check(); break;
 	case DH_WSET_FRAME: {
 		o->setting = 1;
@@ -245,6 +254,10 @@ static void apply(DHSWindow *o, const dhw_set_body *b) {
 		[o->nsw setFrameOrigin:[o->nsw frameRectForContentRect:c].origin];
 		o->setting = 0; o->placed = 1; o->px = b->x; o->py = b->y;
 		if (o->popup) popups_check();
+		// The user may have resized or moved it since the program asked. Not while a newer frame waits: that one tells. The size is told after every
+		// frame from the first resize on, and the queue drops it if the program knows it, so a RESIZE that crossed two frames cannot stay the last word.
+		if ([o frameWaits]) break;
+		if (o->resized) [o tellSize];
 		if (o->moved) { o->moved = 0; [o tellPlace]; } // the program may still read an older place after this frame
 	}
 	}
