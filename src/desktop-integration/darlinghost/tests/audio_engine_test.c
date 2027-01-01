@@ -412,6 +412,123 @@ static void t_life(void) {
 }
 
 
+// The device sink's block logic, driven without a device: start-of-block stamps, as the render callback gets them.
+typedef struct { mem m; dh_aeng *e; uint64_t pushed; } rig;
+static void rig_open(rig *r, uint32_t ring) {
+	dh_audio_desc d = desc(1, DH_AFMT_S16LE, ring);
+	open_eng(&r->m, &d, DH_AENG_OFFSCREEN, 0, &r->e);
+	r->pushed = 0;
+}
+static void rig_push(rig *r, uint32_t n) { // frame number k carries the value k, so an output sample names its ring frame
+	int16_t v[4096]; uint32_t done;
+	for (uint32_t i = 0; i < n; i++) v[i] = (int16_t)(r->pushed + i);
+	dh_ring_push(&r->m.prod, v, n, &done);
+	r->pushed += done;
+}
+// One block. Fills *c with the snapshot it published, counts wrong samples in *wrong, and notes in track_at the device frame at which ring
+// frame track_w came out (when it does).
+static int64_t track_w = -1, track_at = -1;
+static uint32_t rig_block(rig *r, uint32_t n, uint64_t ticks, double st, int valid, dh_aeng_clock *c, long *wrong) {
+	float out[4096]; uint32_t got = dh_aeng_dev_block(r->e, out, n, 1, ticks, st, valid);
+	dh_aeng_clock_get(r->e, c);
+	for (uint32_t i = 0; i < n; i++) {
+		if (i < got) { *wrong += out[i] != (float)(int16_t)(c->consumed + i) / 32768.0f; if ((int64_t)(c->consumed + i) == track_w) track_at = (int64_t)(c->frames + i); }
+		else *wrong += out[i] != 0.0f;
+	}
+	return got;
+}
+static void t_devblock(void) {
+	rig r; dh_aeng_clock c; long wrong = 0; uint32_t got;
+	rig_open(&r, 1024);
+	// full blocks: each snapshot is the block's start, so its consumed names the first frame of the block
+	rig_push(&r, 600);
+	got = rig_block(&r, 128, 1000, 0, 1, &c, &wrong);
+	check("devblock: first block starts at frame 0", c.frames + c.consumed, 0);
+	check("devblock: took a full block", got, 128);
+	check("devblock: ticks are the callback's", c.ticks, 1000);
+	rig_block(&r, 128, 2000, 128, 1, &c, &wrong);
+	check("devblock: second block starts at 128", c.frames, 128);
+	check("devblock: consumed is the count before the pull", c.consumed, 128);
+	// no underrun so far: ring frame W plays at W + (frames - consumed); frame 500 is still in the ring
+	uint64_t predicted = 500 + (c.frames - c.consumed);
+	track_w = 500; track_at = -1;
+	rig_block(&r, 128, 3000, 256, 1, &c, &wrong);
+	rig_block(&r, 128, 4000, 384, 1, &c, &wrong);
+	check("devblock: ring frame 500 plays where predicted", track_at, (long long)predicted);
+	// partial block: 88 frames left, 128 asked
+	rig_block(&r, 128, 5000, 512, 1, &c, &wrong);
+	check("devblock: partial block starts where the last ended", c.frames, 512);
+	check("devblock: partial block consumed before", c.consumed, 512);
+	check("devblock: a short block is one underrun", c.underruns, 1);
+	rig_block(&r, 128, 6000, 640, 1, &c, &wrong); // empty: 40 frames of silence came before it
+	check("devblock: after the partial block frames - consumed is its silence", c.frames - c.consumed, 40);
+	check("devblock: the empty block counts too", c.underruns, 2);
+	rig_push(&r, 400); // ring frames 600..999
+	rig_block(&r, 128, 7000, 768, 1, &c, &wrong);
+	check("devblock: the block after silence starts at frame 768", c.frames, 768);
+	check("devblock: its consumed is 600", c.consumed, 600);
+	check("devblock: invariant consumed <= frames", c.consumed <= c.frames, 1);
+	rig_push(&r, 400); // ring frames 1000..1399, so that the blocks below stay full
+	predicted = 900 + (c.frames - c.consumed); // frame 900 follows 300 frames later: device frame 768 + 300
+	track_w = 900; track_at = -1;
+	for (int i = 0; i < 3; i++) rig_block(&r, 128, 8000 + i, 896 + 128 * i, 1, &c, &wrong);
+	check("devblock: prediction after silence", track_at, (long long)predicted);
+	// a gap in the output unit's sample time is device time that passed: frames jumps, consumed does not
+	uint64_t k = c.consumed, f = c.frames;
+	rig_block(&r, 128, 9000, 1280 + 1000, 1, &c, &wrong);
+	check("devblock: a gap adds its frames", c.frames, (long long)f + 128 + 1000);
+	check("devblock: a gap consumes nothing", c.consumed, (long long)k + 128); // the start of the block after the last one
+	// a restart, as when the default device changes: the sample time goes back. frames does not.
+	uint64_t before = c.frames;
+	rig_block(&r, 128, 10000, 10, 1, &c, &wrong);
+	check("devblock: a restart does not go back", c.frames, (long long)before + 128);
+	rig_block(&r, 128, 11000, 10 + 128, 1, &c, &wrong);
+	check("devblock: and continues from there", c.frames, (long long)before + 256);
+	before = c.frames;
+	rig_block(&r, 128, 12000, 5e9, 1, &c, &wrong); // a jump over a second is a restart too
+	check("devblock: a huge jump adds no giant gap", c.frames, (long long)before + 128);
+	before = c.frames;
+	rig_block(&r, 128, 13000, 0, 0, &c, &wrong);
+	check("devblock: no sample time, no gap", c.frames, (long long)before + 128);
+	check("devblock: invariant at the end", c.consumed <= c.frames, 1);
+	check("devblock: every sample right", wrong, 0);
+	finish(r.e, &r.m);
+}
+
+// M3: the ring must hold more than a device period. The writer adds whole blocks whenever they fit; the device takes a period.
+static uint64_t steady_underruns(uint32_t block, uint32_t period, uint32_t ring_req) {
+	rig r; dh_aeng_clock c; uint32_t done; static int16_t blk[2048];
+	static float out[4096];
+	rig_open(&r, ring_req);
+	uint64_t u0 = 0;
+	for (int cb = 0; cb < 300; cb++) {
+		uint32_t avail; // the writer always fills the ring with whole blocks
+		for (;;) {
+			if (dh_ring_avail(&r.m.prod, &avail) || avail < block) break;
+			dh_ring_push(&r.m.prod, blk, block, &done);
+		}
+		dh_aeng_dev_block(r.e, out, period, 1, 0, cb * (double)period, 1);
+		dh_aeng_clock_get(r.e, &c);
+		if (cb == 3) u0 = c.underruns; // the first callbacks may find the ring still filling
+	}
+	uint64_t u = c.underruns - u0;
+	finish(r.e, &r.m);
+	return u;
+}
+static void t_period(void) {
+	static const uint32_t blocks[] = { 128, 512, 2048 }, periods[] = { 480, 512, 4096 };
+	for (int b = 0; b < 3; b++) for (int p = 0; p < 3; p++) {
+		char name[128]; uint32_t B = blocks[b], P = periods[p], ring = dh_aeng_ring_for(B, P);
+		snprintf(name, sizeof name, "period: block %u, period %u, ring %u: no underrun", B, P, ring);
+		check(name, steady_underruns(B, P, ring), 0);
+		if (2 * B < P) { // the old rule, two blocks, is broken exactly here
+			snprintf(name, sizeof name, "period: block %u, period %u, ring 2 blocks: underruns", B, P);
+			check(name, steady_underruns(B, P, 2 * B) > 0, 1);
+		}
+	}
+	check("period: ring_for is max(2 block, 2 period + block)", dh_aeng_ring_for(128, 512) * 1000000ull + dh_aeng_ring_for(2048, 480), 1152 * 1000000ull + 4096);
+}
+
 int main(int argc, char **argv) {
 	page = (size_t)sysconf(_SC_PAGESIZE);
 	if (argc < 2) { fputs("usage: audio_engine_test MODE...\n", stderr); return 2; }
@@ -424,6 +541,7 @@ int main(int argc, char **argv) {
 		else if (!strcmp(a, "hostile")) t_hostile();
 		else if (!strcmp(a, "wrap")) t_wrap();
 		else if (!strcmp(a, "life")) t_life();
+		else if (!strcmp(a, "devblock")) { t_devblock(); t_period(); }
 		else { fprintf(stderr, "unknown mode %s\n", a); return 2; }
 	}
 	return bad;
