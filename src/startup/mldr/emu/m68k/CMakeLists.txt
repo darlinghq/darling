@@ -331,6 +331,17 @@ if (APPLE)
 		add_test(NAME mldr_m68kb_${check} COMMAND mldr_m68kb_${check}_test)
 		set_tests_properties(mldr_m68kb_${check} PROPERTIES TIMEOUT 180)
 	endforeach()
+	# The guest side of the bridge (LaunchCFMApp/cfm_m68k_stub.c) over the shim in one process: its functions under other names
+	# (tests/mldr/m68kb_guest_hooks.h), as the process has the engine's own m68k_create and the rest.
+	set(CFM_LAUNCHER_STUB_DIR ${M68K_ROOT}/src/frameworks/Carbon/LaunchCFMApp)
+	add_executable(mldr_m68kb_guest_test ${M68K_ROOT}/tests/mldr/m68kb_guest.c ${CFM_LAUNCHER_STUB_DIR}/cfm_m68k_stub.c)
+	target_include_directories(mldr_m68kb_guest_test PRIVATE ${M68K_ROOT}/tests/mldr ${CFM_LAUNCHER_STUB_DIR})
+	target_compile_options(mldr_m68kb_guest_test PRIVATE -std=gnu11 -Wall -Wextra -pthread
+		-include ${M68K_ROOT}/tests/mldr/m68kb_guest_hooks.h)
+	target_link_options(mldr_m68kb_guest_test PRIVATE -pthread)
+	target_link_libraries(mldr_m68kb_guest_test PRIVATE m68k_bridge_shim)
+	add_test(NAME mldr_m68kb_guest COMMAND mldr_m68kb_guest_test)
+	set_tests_properties(mldr_m68kb_guest PROPERTIES TIMEOUT 180)
 	# the speed of the engine through the shim: run by hand, it prints (tests/mldr/m68kb_bench.c)
 	add_executable(mldr_m68kb_bench ${M68K_ROOT}/tests/mldr/m68kb_bench.c)
 	target_include_directories(mldr_m68kb_bench PRIVATE ${M68K_ROOT}/tests/mldr)
