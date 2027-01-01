@@ -70,7 +70,7 @@ struct RemoteConfigurationTest {
 	static func main() async {
 		checkNames()
 		checkForwarding()
-		expect(RCEndpointConfigEnvironment.QA.darlingValue == 1, "environment value")
+		expect(RCEndpointConfigEnvironment.QA.darlingValue == 0, "environment value")
 
 		// Twice: the second call must behave like the first, which logs.
 		for _ in 0..<2 {

@@ -4,8 +4,9 @@
 import Foundation
 
 extension RCEndpointConfigEnvironment {
-	// GUESS: the value behind the imported name QA is not known.
-	public static var QA: RCEndpointConfigEnvironment { RCEndpointConfigEnvironment(darlingValue: 1) }
+	// GUESS: the value behind the imported name QA is not known. 0 is safe for a caller that treats the type as a string
+	// enumeration, which retains and releases what it gets: it is nil then.
+	public static var QA: RCEndpointConfigEnvironment { RCEndpointConfigEnvironment(darlingValue: 0) }
 }
 
 private let logFetchStub: Void = NSLog("Stub called: RCConfigurationManager.fetchSingleConfiguration(settings:networkActivity:), nothing is fetched")
