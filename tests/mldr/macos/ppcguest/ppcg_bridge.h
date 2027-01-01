@@ -94,10 +94,8 @@ static const char *ppcg_bridge_open(uint8_t *base, uint64_t size)
 	for (size_t i = 0; i < PPCG_NTABLES; i++) tabs[i] = &g_tables[i];
 	if (hl_provider_open(tabs, PPCG_NTABLES, EMU_HL_ABI_PPC32, &env, err, sizeof err)) return err;
 	hl_host_seal();
-#ifdef HL_BRIDGE_TEST /* a host that opens only the classic provider has no use for the probes of pin: its own tests pin */
-	const char *why = ppcg_pin_rules(&env);
+	const char *why = ppcg_pin_rules(&env); /* every bridged host: the provider (classic's too) relies on pin */
 	if (why) { snprintf(err, sizeof err, "the guest window breaks a rule of the provider: %s", why); return err; }
-#endif
 	return NULL;
 }
 

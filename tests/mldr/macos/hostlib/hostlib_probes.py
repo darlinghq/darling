@@ -179,6 +179,7 @@ MUT = [
  ("window: no guard behind it", "tests/mldr/macos/ppcguest/ppcg_bridge.h", "HA_PAGE_SIZE, hl_env_pin", "0, hl_env_pin", "hostlib_run.sh", "guard_after is not a whole number"),
  ("window: a hole inside it", "tests/mldr/macos/ppcguest/ppcg_host.c", '\tif (r < 0) die("gmem_init failed (%ld)", r);\n', '\tif (r < 0) die("gmem_init failed (%ld)", r);\n\tmunmap(g_gs.win + 0x40000000u, HA_PAGE_SIZE);\n', "hostlib_run.sh", "a page of the guest's 4 GiB is not a mapping"),
  ("window: the guard is unmapped", "tests/mldr/macos/ppcguest/ppcg_host.c", '\tif (r < 0) die("gmem_init failed (%ld)", r);\n', '\tif (r < 0) die("gmem_init failed (%ld)", r);\n\tmunmap(g_gs.win + WINDOW_SIZE, HA_PAGE_SIZE);\n', "hostlib_run.sh", "guard behind the window is not a mapping"),
+ ("window: the guard is readable", "tests/mldr/macos/ppcguest/ppcg_host.c", '\tif (r < 0) die("gmem_init failed (%ld)", r);\n', '\tif (r < 0) die("gmem_init failed (%ld)", r);\n\tmprotect(g_gs.win + WINDOW_SIZE, HA_PAGE_SIZE, PROT_READ);\n', "hostlib_run.sh", "the guard behind the window is accessible"),
  ("window: pin accepts an unmapped range", M + "hl_pin.h", "\tif (gmem_check(a, len, access) != 0) return -1;\n", "", "hostlib_run.sh", "pin accepted"),
 ]
 

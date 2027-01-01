@@ -19,7 +19,10 @@ static const char *ppcg_window_rules(const struct hl_host_env *e)
 	if (e->guest_size != 1ull << 32) return "the window is not exactly 4 GiB";
 	if (e->guard_after < pg || e->guard_after % pg) return "guard_after is not a whole number of host pages, at least one";
 	if (!e->pin || !e->unpin) return "pin or unpin is missing";
-	const uint64_t end = base + e->guest_size + e->guard_after; /* the window and its guard, with no gap between */
+	const uint64_t wend = base + e->guest_size, end = wend + e->guard_after; /* the window and its guard, with no gap between */
+	/* Every page up to the end of the guard is a mapping, and what lies behind the window's end has no access. The kernel may join
+	 * the window's last entry with the guard, or give the guard several entries: only the protection of what reaches past the
+	 * window's end counts, whatever the entries look like. */
 	for (uint64_t at = base; at < end;) {
 		mach_vm_address_t a = at;
 		mach_vm_size_t sz = 0;
@@ -27,18 +30,10 @@ static const char *ppcg_window_rules(const struct hl_host_env *e)
 		mach_msg_type_number_t n = VM_REGION_BASIC_INFO_COUNT_64;
 		mach_port_t obj;
 		if (mach_vm_region(mach_task_self(), &a, &sz, VM_REGION_BASIC_INFO_64, (vm_region_info_t)&info, &n, &obj) != KERN_SUCCESS || a > at)
-			return at < base + e->guest_size ? "a page of the guest's 4 GiB is not a mapping (a hole)" : "the guard behind the window is not a mapping";
+			return at < wend ? "a page of the guest's 4 GiB is not a mapping (a hole)" : "the guard behind the window is not a mapping";
 		at = a + sz;
+		if (at > wend && info.protection != VM_PROT_NONE) return "the guard behind the window is accessible";
 	}
-	/* the guard begins where the window ends, and nothing of the window is beyond it */
-	mach_vm_address_t g = base + e->guest_size;
-	mach_vm_size_t gs = 0;
-	vm_region_basic_info_data_64_t gi;
-	mach_msg_type_number_t gn = VM_REGION_BASIC_INFO_COUNT_64;
-	mach_port_t o2;
-	if (mach_vm_region(mach_task_self(), &g, &gs, VM_REGION_BASIC_INFO_64, (vm_region_info_t)&gi, &gn, &o2) != KERN_SUCCESS || g != base + e->guest_size ||
-	    gi.protection != VM_PROT_NONE || gs < e->guard_after)
-		return "the guard behind the window is not one inaccessible mapping of guard_after bytes";
 	return NULL;
 }
 
