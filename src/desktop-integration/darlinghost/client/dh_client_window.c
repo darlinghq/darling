@@ -176,7 +176,7 @@ int32_t dh_screen_info(uint32_t conn, uint32_t index, dh_screen_info_t *out)
 		dh_screen_info_t si;
 		memcpy(&si, (const char *)dh_reply_body(&m, 0) + 4, sizeof si); // after the status
 		// The screen and the area of it that a window can use: a size, a scale, and a visible area that lies in it.
-		if (!si.w || !si.h || !dhw_scale_valid(si.scale_pct) || si.vis_w > si.w || si.vis_h > si.h || (int64_t)si.vis_x < (int64_t)si.x || (int64_t)si.vis_y < (int64_t)si.y ||
+		if (!si.w || !si.h || !dhw_scale_valid(si.scale_pct) || (int64_t)si.vis_x < (int64_t)si.x || (int64_t)si.vis_y < (int64_t)si.y ||
 		    (int64_t)si.vis_x + si.vis_w > (int64_t)si.x + si.w || (int64_t)si.vis_y + si.vis_h > (int64_t)si.y + si.h) r = DH_E_PROVIDER;
 		else *out = si;
 	}

@@ -426,7 +426,8 @@ static int provider_took(dhw_region *r)
 	return 0;
 }
 static _Atomic int wd_off;
-static void *watchdog(void *x) { for (int i = 0; i < 800 && !wd_off; i++) nap_ms(10); if (!wd_off) { printf("FAIL %s\nCASES %d\n", (const char *)x, ncases); _exit(1); } return x; }
+static int wd_iters = 800;
+static void *watchdog(void *x) { for (int i = 0; i < wd_iters && !wd_off; i++) nap_ms(10); if (!wd_off) { printf("FAIL %s\nCASES %d\n", (const char *)x, ncases); _exit(1); } return x; }
 struct presone { uint32_t win; _Atomic int32_t r; _Atomic int done; };
 static void *present_once(void *x)
 {
@@ -472,11 +473,11 @@ static void two_cases(void)
 	}
 	pthread_join(ta, 0); pthread_join(tb, 0);
 	expect("two presenters: samples were taken", kept > 100, 1);
-	expect("two presenters: no frame seen was a mix of the two", torn, 0);
+	expect("two presenters mixed: no frame seen was a mix of the two", torn, 0);
 	uint32_t last = *(uint32_t *)px; int mixed = last != 0x11111111u && last != 0x22222222u;
 	for (uint32_t y = 0; y < H && !mixed; y++)
 		for (uint32_t x = 0; x < W; x++) if (*(uint32_t *)(px + (size_t)y * ds + 4 * x) != last) { mixed = 1; break; }
-	expect("two presenters: the last frame is one whole frame", mixed, 0);
+	expect("two presenters mixed: the last frame is one whole frame", mixed, 0);
 	dh_disconnect(conn);
 }
 static void lock_cases(void)
@@ -509,15 +510,13 @@ static void lock_cases(void)
 	dh_disconnect(conn);
 }
 
-struct flood { dhw_region *r; _Atomic int stop; };
-static void *flooder(void *x) // keeps the ring full of events of an unknown type, as a hostile provider would
+struct flood { uint32_t win; _Atomic int stop; };
+// Fills the window's ring through the provider, which rings the client's bell after each event as a real provider does, with events that the client
+// drops (a button above 31): the reader never waits long, and only the count of drops can end its call.
+static void *flooder(void *x)
 {
-	struct flood *f = x; uint32_t head = 0;
-	while (!f->stop) {
-		if (head - __atomic_load_n(&f->r->tail, __ATOMIC_ACQUIRE) >= DHW_RING_N) { sched_yield(); continue; }
-		f->r->events[head % DHW_RING_N] = (dh_event){ .type = 99 };
-		__atomic_store_n(&f->r->head, ++head, __ATOMIC_RELEASE);
-	}
+	struct flood *f = x;
+	while (!f->stop) { dh_event e = { .type = DH_EV_MOUSE_DOWN, .code = 40 }; dh_inject_event(conn, f->win, &e); }
 	return x;
 }
 static void overflow_cases(void)
@@ -542,10 +541,11 @@ static void flood_cases(void)
 {
 	uint32_t v, md; dh_event e;
 	expect("connect", dh_connect(DH_API_VERSION, 0, &conn, &v, &md), DH_OK);
-	uint32_t win = mkwin(64, 48); struct flood f = { regof(win), 0 }; pthread_t th, wd;
+	uint32_t win = mkwin(64, 48); struct flood f = { win, 0 }; pthread_t th, wd;
+	wd_iters = 3000; // a loaded machine: the flood needs a thousand injected events, each a call to the provider
 	pthread_create(&th, 0, flooder, &f);
 	pthread_create(&wd, 0, watchdog, (void *)"a flood of dropped events: the call ends with DH_E_PROVIDER");
-	int32_t r = dh_next_event(conn, win, &e, 20000000); wd_off = 1; pthread_join(wd, 0); // a long timeout: the call polls every 100 ms while the ring is empty
+	int32_t r = dh_next_event(conn, win, &e, 25000000); wd_off = 1; pthread_join(wd, 0); 
 	expect("a flood of dropped events: the call ends with DH_E_PROVIDER", r, DH_E_PROVIDER);
 	f.stop = 1; pthread_join(th, 0);
 	dh_disconnect(conn);

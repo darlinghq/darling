@@ -128,14 +128,14 @@ for s in "${SECTIONS[@]}"; do
 		mut events $W "hostile events: a modifier key has no character and no REPEAT" '{ e->x = e->y = 0; e->flags &= ~DH_EVF_REPEAT; }' '{ e->x = e->y = 0; }'
 		mut events $W "hostile events: invalid characters count as 0" '	e->flags &= DH_EVF_REPEAT | DH_EVF_INSIDE;' ''
 		mut events $W "hostile events: the unknown, misplaced and out of range ones are dropped" 'if (s->is_queue ? !dhw_type_for_queue(t) : !(dhw_type_for_window(t) || t == DH_EV_PRESENT_DONE)) return 0;' ''
-		mut events $W "hostile events: the unknown, misplaced and out of range ones are dropped" '|| !dhw_scale_valid(e->code))) return 0;' '|| 0)) return 0;'
-		mut events $W "hostile ring: a head that runs away" 'return r ? DH_E_PROVIDER : n ?' 'return r ? 0 : n ?'
+		mut events $W "hostile events: the unknown, misplaced and out of range ones are dropped" '|| !dhw_scale_valid(e->code)) return 0;' '|| 0) return 0;'
+		mut events $W "hostile ring: a head that runs away" 'r ? DH_E_PROVIDER : n ?' 'r ? 0 : n ?'
 		mut events $W "mouse: a button above 31, a SCROLL of 0 and a FOCUS of 77 are dropped" 'else if (t == DH_EV_SCROLL ? e->code == 0 : e->code > 31) return 0;' 'else if (t == DH_EV_SCROLL ? e->code == 0 : 0) return 0;'
 		mut events $W "mouse: a button above 31, a SCROLL of 0 and a FOCUS of 77 are dropped" 'else if (t == DH_EV_SCROLL ? e->code == 0 : e->code > 31) return 0;' 'else if (t == DH_EV_SCROLL ? 0 : e->code > 31) return 0;'
 		mut events $W "mouse: a button above 31, a SCROLL of 0 and a FOCUS of 77 are dropped" '} else if (t == DH_EV_FOCUS && e->code > 1) return 0;' '} else if (0) return 0;'
 		mut events $W "mouse: x is clamped to the largest size of the window" 'e->x = e->x < 0 ? 0 : e->x > mx ? mx : e->x;' '(void)mx;'
 		mut events $W "mouse: y is clamped to the largest size of the window" 'e->y = e->y < 0 ? 0 : e->y > my ? my : e->y;' '(void)my;'
-		mut events $W "mouse: the button of MOUSE_MOVE is 0" 'if (t == DH_EV_MOUSE_MOVE) e->code = 0;' ''
+		mut events $W "mouse: the button of MOUSE_MOVE is 0" 'if (t == DH_EV_MOUSE_MOVE) e->code = 0;' 'if (t == DH_EV_MOUSE_MOVE) (void)0;'
 		mut events $W "mouse: a click in the area of a window that its program made larger arrives at its true position" 'int32_t mx = (int32_t)(s->max_w - 1), my = (int32_t)(s->max_h - 1);' 'int32_t mx = 31, my = 23;'
 		;;
 	thread)
@@ -149,7 +149,7 @@ for s in "${SECTIONS[@]}"; do
 	}
 	(void)0;' 'int32_t dh_present(' 'static void spin(void) { for (int i = 0; i < 300000; i++) sched_yield(); }
 int32_t dh_present('
-		mut thread $W "two threads first on a connection" '	pthread_mutex_lock(&qmu); // two threads that are first: one opens, the other finds it' '	'
+		mut thread $W "two threads first on a connection" '	pthread_mutex_lock(qm); // two threads that are first: one opens, the other finds it' '	'
 		;;
 	lock)
 		section lock 8
@@ -159,7 +159,7 @@ int32_t dh_present('
 		;;
 	two)
 		section two 4
-		mut two $W "two presenters: " '		if (!pthread_mutex_trylock(&s->pmu)) return DH_OK;' '		pthread_mutex_trylock(&s->pmu); return DH_OK;'
+		mut two $W "two presenters mixed: " '		if (!pthread_mutex_trylock(&s->pmu)) return DH_OK;' '		pthread_mutex_trylock(&s->pmu); return DH_OK;'
 		;;
 	overflow)
 		section overflow 8
@@ -171,7 +171,7 @@ int32_t dh_present('
 		mut kill $W "next_event with a wait for ever after the provider died" '		if (r != DH_OK) break;
 	}' '		if (r != DH_OK) { r = DH_E_TIMEOUT; break; }
 	}'
-		mut kill $W "a broken ring and a dead provider: DH_E_PROVIDER_GONE" 'return g ? g : DH_E_PROVIDER; }' 'return DH_E_PROVIDER; }'
+		mut kill $W "a broken ring and a dead provider: DH_E_PROVIDER_GONE" 'return g ? g : DH_E_PROVIDER; }' '(void)g; return DH_E_PROVIDER; }'
 		mut kill $W "screen_info after the provider died" '	int32_t r = dh_call(conn, q, rsize, 0, m);
 	return r == DH_E_DISCONNECTED' '	int32_t r = dh_call(conn, q, rsize, 0, m);
 	if (r == DH_E_PROVIDER_GONE) r = DH_E_PROVIDER;
@@ -219,7 +219,6 @@ int32_t dh_present('
 			if [ $rc -eq 1 ] && grep -q "^FAIL fake $v: " "$m.out"; then echo "caught: $label ($v)"; else echo "NOT CAUGHT: $label ($v, rc $rc)"; bad=$((bad + 1)); fi
 		}
 		fmut size "a failed create destroys the provider's window" 'if (handle && !dup) destroy_remote(conn, handle);' ''
-		fmut screen "a screen with a visible area outside it is refused" 'si.vis_w > si.w ||' '0 ||'
 		fmut size "the region size is checked against the promised one" 'handle && body[2] == want &&' 'handle &&'
 		fmut small "a smaller region is refused too" 'handle && body[2] == want &&' 'handle &&'
 		fmut entry "a refused add fails the create" 'if (r != DH_E_HANDLE) r = DH_E_PROVIDER;' 'if (r != DH_E_HANDLE) r = DH_OK;'
