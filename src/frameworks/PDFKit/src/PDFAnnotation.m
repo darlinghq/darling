@@ -184,6 +184,17 @@ static void collectEntry(const char *key, CGPDFObjectRef value, void *info)
     }
 }
 
+// Collects the entries of a dictionary, counted against the budget; NO when there is not enough left.
+static BOOL collectEntries(CGPDFDictionaryRef dictionary, Entries *entries, DarlingPDFReadBudget *budget)
+{
+    size_t size = CGPDFDictionaryGetCount(dictionary);
+    if (size > budget->values)
+        return NO;
+    budget->values -= size;
+    CGPDFDictionaryApplyFunction(dictionary, collectEntry, entries);
+    return YES;
+}
+
 // GUESS: entries that lead to other objects of the document are left out at every depth: page,
 // parent, popup, replies, kids, appearances and actions.
 static BOOL isLeftOut(const char *key)
@@ -196,14 +207,22 @@ static BOOL isLeftOut(const char *key)
     return NO;
 }
 
+// Whether a name of the file can be taken; counted against the budget.
+static BOOL takeName(const char *name, DarlingPDFReadBudget *budget)
+{
+    size_t length = strnlen(name, DARLING_PDF_MAXIMUM_NAME_LENGTH + 1);
+    BOOL fits = length <= DARLING_PDF_MAXIMUM_NAME_LENGTH && length < budget->bytes;
+    budget->bytes -= MIN(length, budget->bytes);
+    return fits;
+}
+
 // Adds the value of a key, which is written with a slash as the annotation keys are.
 static void addValue(NSMutableDictionary *values, const char *key, CGPDFObjectRef object, NSUInteger depth,
     DarlingPDFReadBudget *budget)
 {
-    // the name of a key is copied too, so it comes out of the budget like a name that is a value
-    if (isLeftOut(key) || strlen(key) >= budget->bytes)
+    // malformed input is bounded
+    if (!takeName(key, budget) || isLeftOut(key))
         return;
-    budget->bytes -= strlen(key);
     NSString *name = [NSString stringWithFormat: @"/%s", key];
     if (!name || [values objectForKey: name])
         return;
@@ -216,9 +235,11 @@ static void addValue(NSMutableDictionary *values, const char *key, CGPDFObjectRe
 // a stream, and once the budget is used up.
 static id objectFromPDF(CGPDFObjectRef object, NSUInteger depth, DarlingPDFReadBudget *budget)
 {
-    if (!object || budget->values == 0)
+    if (budget->values == 0)
         return nil;
     budget->values--;
+    if (!object)
+        return nil;
     switch (CGPDFObjectGetType(object)) {
     case kCGPDFObjectTypeBoolean: {
         CGPDFBoolean value;
@@ -235,9 +256,8 @@ static id objectFromPDF(CGPDFObjectRef object, NSUInteger depth, DarlingPDFReadB
     }
     case kCGPDFObjectTypeName: {
         const char *name;
-        if (!CGPDFObjectGetValue(object, kCGPDFObjectTypeName, &name) || strlen(name) >= budget->bytes)
+        if (!CGPDFObjectGetValue(object, kCGPDFObjectTypeName, &name) || !takeName(name, budget))
             return nil;
-        budget->bytes -= strlen(name);
         return [NSString stringWithFormat: @"/%s", name];
     }
     case kCGPDFObjectTypeString: {
@@ -267,7 +287,8 @@ static id objectFromPDF(CGPDFObjectRef object, NSUInteger depth, DarlingPDFReadB
         if (depth >= maximumNesting || !CGPDFObjectGetValue(object, kCGPDFObjectTypeDictionary, &dictionary))
             return nil;
         Entries entries = { .count = 0 };
-        CGPDFDictionaryApplyFunction(dictionary, collectEntry, &entries);
+        if (!collectEntries(dictionary, &entries, budget))
+            return nil;
         NSMutableDictionary *result = [NSMutableDictionary dictionary];
         for (NSUInteger i = 0; i < entries.count; i++)
             addValue(result, entries.keys[i], entries.values[i], depth + 1, budget);
@@ -307,7 +328,7 @@ static NSDictionary *annotationValues(CGPDFDictionaryRef dictionary, DarlingPDFR
     // this resolves every entry before the first is seen, so one of them may lose all the others
     @try {
         Entries entries = { .count = 0 };
-        CGPDFDictionaryApplyFunction(dictionary, collectEntry, &entries);
+        collectEntries(dictionary, &entries, budget);
         for (NSUInteger i = 0; i < entries.count; i++)
             addValue(values, entries.keys[i], entries.values[i], 0, budget);
     } @catch (NSException *exception) {
