@@ -618,6 +618,17 @@ static int check_address_values(void)
 		{@"\"a b\"@example.org", @"\"a b\"@example.org", nil},
 		{@"a@b.c (see <x>)", @"a@b.c", nil},
 		{@"Ann\r\nExample <a@example.org>", @"a@example.org", @"Ann  Example"},
+		// More than one recipient, or an open comment that would hide one.
+		{@"Ann <a@x.org>, Bob <b@x.org>", nil, nil},
+		{@"a@x.org, Bob <b@x.org>", nil, nil},
+		{@"Ann <a@x.org>, b@x.org", nil, nil},
+		{@"Ann <a@x.org>;", nil, nil},
+		{@"<a@x.org> <b@x.org>", nil, nil},
+		{@"a@x.org (, b@x.org", nil, nil},
+		{@"Example, Ann <a@x.org>", nil, nil},
+		{@"a@x.org (Example, Ann)", @"a@x.org", nil},
+		{@"<a@x.org> (Bob (b), \\) <c@x.org>)", @"a@x.org", nil},
+		{@"\"A\\\", <B>\" <a@x.org> \r\n ", @"a@x.org", @"A\", <B>"},
 	};
 	if (![@"" respondsToSelector:@selector(emailAddressValue)]) { fprintf(stderr, "FAIL no emailAddressValue\n"); return 1; }
 	int f = 0;
