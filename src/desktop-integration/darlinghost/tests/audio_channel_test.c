@@ -691,15 +691,15 @@ static void t_drain(void)
 	for (int i = 0; i < 5; i++) {
 		uint32_t h, w = 0; dh_audio_desc d = { 2, DH_AFMT_S16LE, 0, 0, 4096 }; dh_audio_clock_t c; int32_t r = dh_audio_open_ex(CONN, &d, DHA_X_SILENT_DEVICE, &h);
 		if (r == DH_E_PROVIDER) { printf("SKIP the drain: no output device\n"); return; }
-		dh_audio_write(CONN, h, z, n[i] * 4, 0, &w);
+		int32_t wr_r = dh_audio_write(CONN, h, z, n[i] * 4, 0, &w), cl_r = 0;
 		long t0 = now_ms(); int over = 0, reached = 0; uint64_t last = 0;
 		while (now_ms() - t0 < 2500 && !reached) {
-			if (dh_audio_clock(CONN, h, &c)) break;
+			if ((cl_r = dh_audio_clock(CONN, h, &c))) break;
 			uint64_t cons = ((uint64_t)c.consumed_hi << 32) | c.consumed_lo, fr = ((uint64_t)c.frames_hi << 32) | c.frames_lo;
 			over |= cons > w || cons > fr || cons < last; last = cons; reached = cons == w;
 			if (!reached) pause_ms(5);
 		}
-		printf("#   drain of %u frames: consumed %llu of %u after %ld ms (period %u)\n", n[i], (unsigned long long)last, w, now_ms() - t0, c.period_frames);
+		printf("#   drain of %u frames: consumed %llu of %u after %ld ms (period %u, write %d, clock %d)\n", n[i], (unsigned long long)last, w, now_ms() - t0, c.period_frames, wr_r, cl_r);
 		snprintf(nm, sizeof nm, "after %u frames written and played, the clock's consumed reaches them (and never passes them or goes back)", n[i]);
 		if (over || w != n[i]) expect(nm, 0, 1); else expect(nm, reached, 1); // the engine promises it (f43f8a78a9): within two periods after the ring ran empty
 		dh_audio_close(CONN, h);
