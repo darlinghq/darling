@@ -12,6 +12,7 @@
 #include "dh_bell.h"
 #include "dh_bootstrap_raw.h"
 #include "machsrv.h"
+#include "dh_client_chan.h"
 #include <spawn.h>
 #include "dh_regport.h"
 #include <fcntl.h>
@@ -481,6 +482,48 @@ static void t_mem(void)
 	expect("closed: the bytes come back", wait_stat("bytes", 0), 0);
 }
 
+// One absolute deadline: a reader that makes room every 350 ms wakes the writer again and again, and the write still ends at its own timeout, not one timeout after the last wake.
+struct slow { uint32_t h; volatile int go; };
+static void *slow_reader(void *a) { struct slow *t = a; static float o[100 * 2]; uint32_t n; while (t->go) { pause_ms(350); dh_audio_read_offscreen(CONN, t->h, o, sizeof o, &n); } return 0; }
+static void t_deadline(void)
+{
+	uint32_t h, w = 0; dh_audio_desc d; static uint8_t z[2000 * 4]; struct slow t; pthread_t th;
+	open_a(2, DH_AFMT_S16LE, 256, &h, &d); t.h = h; t.go = 1; pthread_create(&th, 0, slow_reader, &t);
+	long t0 = now_ms(); int32_t r = dh_audio_write(CONN, h, z, sizeof z, 400000, &w); long ms = now_ms() - t0;
+	t.go = 0; pthread_join(th, 0);
+	expect("a write with a 400 ms timeout while room comes every 350 ms: DH_E_TIMEOUT at 400 ms, not later", r == DH_E_TIMEOUT && ms >= 380 && ms < 600 && w >= 256 && w < 2000, 1);
+	dh_audio_close(CONN, h);
+}
+
+// The clock page is a seqlock: a publish in the middle of a read must make the client read again, not return half old and half new words.
+extern void (*dha_test_mid_clock)(void);
+static uint32_t mid_h;
+static void mid_pull(void) { uint32_t n = 0; static float o[100 * 2]; dh_audio_read_offscreen(CONN, mid_h, o, sizeof o, &n); }
+static void t_seqlock(void)
+{
+	uint32_t h, w = 0; dh_audio_desc d; static uint8_t z[100 * 4]; dh_audio_clock_t c;
+	open_a(2, DH_AFMT_S16LE, 256, &h, &d); mid_h = h; wr(h, z, 100, 4, 0, &w);
+	dha_test_mid_clock = mid_pull; // the pull moves frames and consumed by 100 in the middle of the read
+	int32_t r = dh_audio_clock(CONN, h, &c);
+	expect("clock: a publish in the middle of the read is read again, not torn", r == DH_OK && c.consumed_lo == 100 && c.frames_lo == 100, 1);
+	dh_audio_close(CONN, h);
+}
+
+// The stream of a channel whose ring indices break the rules ends for good: the provider says so in the clock page, and the next write and clock read fail at once.
+static void t_dead_stream(void)
+{
+	uint32_t h, w = 0, n = 0; dh_audio_desc d; static uint8_t z[100 * 4]; static float o[100 * 2]; dh_audio_clock_t c;
+	open_a(2, DH_AFMT_S16LE, 256, &h, &d); wr(h, z, 100, 4, 0, &w);
+	dh_cchan *cc = dh_cchan_enter(CONN, h, DH_CK_AUDIO); uint64_t a = 0;
+	expect("  the ring region of the channel is there", cc && !dh_cchan_region(cc, 1, &a), 1);
+	if (cc) { *(volatile uint32_t *)(uintptr_t)a = 0x7fffffffu; dh_cchan_leave(cc); } // the head word, far beyond the ring
+	dh_audio_read_offscreen(CONN, h, o, sizeof o, &n); // the engine pulls, sees the index, ends the stream and publishes it
+	uint32_t w2 = 77; int32_t r = dh_audio_write(CONN, h, z, sizeof z, 0, &w2);
+	expect("  a write after the stream ended: DH_E_DISCONNECTED, nothing written", r == DH_E_DISCONNECTED && w2 == 0, 1);
+	expect("  a clock read after the stream ended: DH_E_DISCONNECTED", dh_audio_clock(CONN, h, &c), DH_E_DISCONNECTED);
+	dh_audio_close(CONN, h);
+}
+
 static void t_kill(void)
 {
 	uint32_t h, w = 0, v, md; dh_audio_desc d; static uint8_t z[256 * 4]; struct wt t = { 0, 1000, DH_WAIT_FOREVER }; pthread_t th;
@@ -599,7 +642,7 @@ int main(int argc, char **argv)
 	int r = dh_host_resolve() || dh_connect(DH_API_VERSION, off ? DH_OFFSCREEN : dev ? DH_TEST : 0, &CONN, &v, &md);
 	expect("resolve and connect", r, 0);
 	if (!strcmp(mode, "main")) {
-		warm(); rebase(); t_tone(); t_formats(); t_ring(); t_clock(); t_offscreen_reads(); t_desc(); t_close_during_write(); t_kid_killed(); t_limits(); t_hostile(); t_rounds(300);
+		warm(); rebase(); t_tone(); t_formats(); t_ring(); t_deadline(); t_clock(); t_offscreen_reads(); t_desc(); t_close_during_write(); t_kid_killed(); t_limits(); t_hostile(); t_rounds(300);
 	} else if (!strcmp(mode, "mem")) t_mem();
 	else if (!strcmp(mode, "device")) t_device();
 	else if (!strcmp(mode, "offscreen")) {
@@ -608,6 +651,7 @@ int main(int argc, char **argv)
 		expect("  the silent device is refused (not a --test provider)", dh_audio_open_ex(CONN, &d, DHA_X_SILENT_DEVICE, &(uint32_t){ 0 }), DH_E_INVAL);
 		dh_audio_close(CONN, h);
 	} else if (!strcmp(mode, "devkill")) t_devkill();
+	else if (!strcmp(mode, "seqlock")) { t_seqlock(); t_dead_stream(); }
 	else if (!strcmp(mode, "kill")) t_kill();
 	stop = 1; pthread_join(pt, 0);
 	if (strcmp(mode, "kill") && strcmp(mode, "devkill") && prov > 0) { int st = 0, alive = waitpid(prov, &st, WNOHANG) == 0; if (alive) { kill(prov, SIGKILL); waitpid(prov, &st, 0); } prov = 0; expect("the provider lived through everything", alive, 1); }

@@ -136,6 +136,10 @@ int32_t dh_audio_write(uint32_t conn, uint32_t ch, const void *frames, uint32_t 
 	return r;
 }
 
+#ifdef DHA_TEST_HOOKS
+// Test builds only (build_client.sh host -DDHA_TEST_HOOKS): called once in the middle of the next clock read, where a publish makes a torn copy.
+void (*dha_test_mid_clock)(void);
+#endif
 int32_t dh_audio_clock(uint32_t conn, uint32_t ch, dh_audio_clock_t *out)
 {
 	uint32_t w[12] = { 0 };
@@ -151,7 +155,11 @@ int32_t dh_audio_clock(uint32_t conn, uint32_t ch, dh_audio_clock_t *out)
 		uint32_t s1 = __atomic_load_n(&p->seq, __ATOMIC_ACQUIRE);
 		if (s1 & 1) continue;
 		st = __atomic_load_n(&p->status, __ATOMIC_RELAXED);
+#ifdef DHA_TEST_HOOKS
+		for (int i = 0; i < 12; i++) { w[i] = __atomic_load_n(&p->w[i], __ATOMIC_RELAXED); if (i == 3 && dha_test_mid_clock) { void (*h)(void) = dha_test_mid_clock; dha_test_mid_clock = NULL; h(); } }
+#else
 		for (int i = 0; i < 12; i++) w[i] = __atomic_load_n(&p->w[i], __ATOMIC_RELAXED);
+#endif
 		__atomic_thread_fence(__ATOMIC_ACQUIRE);
 		ok = __atomic_load_n(&p->seq, __ATOMIC_RELAXED) == s1;
 	} while (!ok && dh_bell_now_ns() < end);
