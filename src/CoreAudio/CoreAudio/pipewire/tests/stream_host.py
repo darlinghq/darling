@@ -48,7 +48,6 @@ public:
     'pipewire/PWConfig.h': '''#pragma once
 #include <pipe_client.h>
 #include <CoreAudio/CoreAudioTypes.h>
-#define DARLING_PW_BRIDGED 0
 static const uint32_t kPWStockFrames = 1024;
 inline uint32_t PWFramesForBytes(size_t bytes, uint32_t frame) { return frame ? bytes / frame : 0; }
 inline bool PWStreamConfigForASBD(const AudioStreamBasicDescription& f, bool capture, uint32_t, const char*,
@@ -74,7 +73,24 @@ def build(out):
         'AudioHardwareStream::AudioHardwareStream(AudioHardwareImpl* hw, bool) : m_hw(hw) {}\n'
         'AudioHardwareStream::~AudioHardwareStream() {}\n')
     lib = SRC / 'libpipewire'
-    (out / 'client.c').write_text(f'#include "{lib}/pipe_client.c"\n'
+    # The calls that need the loop lock are watched: another thread must not get it while one of them runs.
+    (out / 'client.c').write_text('#include <pipe_client.h>\n'
+        '#define darling_pw_stream_lend real_lend\n#define darling_pw_stream_lent_queue real_lent_queue\n'
+        f'#include "{lib}/pipe_client.c"\n'
+        '''#undef darling_pw_stream_lend
+#undef darling_pw_stream_lent_queue
+int t_unlocked, t_queued;
+static void* take(void* s) { darling_pw_stream_lock(s); darling_pw_stream_unlock(s); return NULL; }
+static void locked(struct darling_pw_stream* s) {
+	static int watched; pthread_t t; struct timespec end;
+	if (__atomic_add_fetch(&watched, 1, __ATOMIC_RELAXED) > 8) return;
+	pthread_create(&t, NULL, take, s); clock_gettime(CLOCK_REALTIME, &end); end.tv_nsec += 50000000;
+	end.tv_sec += end.tv_nsec / 1000000000; end.tv_nsec %= 1000000000;
+	if (pthread_timedjoin_np(t, NULL, &end)) pthread_detach(t); else t_unlocked++;
+}
+int darling_pw_stream_lend(struct darling_pw_stream* s, struct darling_pw_lent_buffer* b) { locked(s); return real_lend(s, b); }
+int darling_pw_stream_lent_queue(struct darling_pw_stream* s, const void* d, uint32_t n) { locked(s); t_queued = n; return real_lent_queue(s, d, n); }
+'''
         'void t_disconnect(struct darling_pw_stream* s) { pw_thread_loop_lock(s->loop); pw_stream_disconnect(s->stream);'
         ' pw_thread_loop_unlock(s->loop); }\n')
     pw = subprocess.check_output(['pkg-config', '--cflags', '--libs', 'libpipewire-0.3'], text=True).split()
@@ -91,7 +107,7 @@ def build(out):
 out = Path(sys.argv[1]).resolve()
 build(out)
 failed = 0
-for scenario in ('unlocked', 'stop', 'destroy', 'self-stop', 'resize', 'two', 'gone'):
+for scenario in ('unlocked', 'stop', 'destroy', 'self-stop', 'resize', 'two', 'gone', 'short', 'locked'):
     try:
         p = subprocess.run([out / 'stream_host', scenario], capture_output=True, text=True, timeout=20,
             env=dict(os.environ, ASAN_OPTIONS='detect_leaks=0'))

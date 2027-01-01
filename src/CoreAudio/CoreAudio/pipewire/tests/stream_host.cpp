@@ -13,6 +13,7 @@
 #include <unistd.h>
 
 extern "C" void t_disconnect(darling_pw_stream* stream);
+extern "C" int t_unlocked, t_queued;
 
 namespace {
 struct Client
@@ -21,6 +22,7 @@ struct Client
 	std::atomic<int> calls{0}, sizes{0};
 	std::atomic<bool> inside{false};
 	std::function<void()> act;
+	bool half = false;
 };
 
 struct Stream : AudioHardwareStreamPWOutput
@@ -39,6 +41,8 @@ OSStatus proc(AudioObjectID, const AudioTimeStamp*, const AudioBufferList*, cons
 	c.inside = true;
 	c.calls++;
 	memset(out->mBuffers[0].mData, 0, bytes);
+	if (c.half)
+		out->mBuffers[0].mDataByteSize = bytes / 2;
 	if (c.act)
 		c.act();
 	c.inside = false;
@@ -156,6 +160,22 @@ int main(int, char** argv)
 		t.join();
 		silent(*c);
 		delete s;
+	}
+	else if (scenario == "short")
+	{
+		// What the IOProc did not write must not be queued: it would play what the buffer held before.
+		c->half = true;
+		s = play(*c);
+		running(*c, 10);
+		assert(t_queued == 1024 * 8 / 2);
+		delete s;
+	}
+	else if (scenario == "locked")
+	{
+		s = play(*c);
+		running(*c, 10);
+		delete s;
+		assert(t_unlocked == 0);
 	}
 	else
 		return 2;
