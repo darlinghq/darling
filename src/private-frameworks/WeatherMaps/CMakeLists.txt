@@ -33,6 +33,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND TARGET WeatherCore AND TARG
 	add_darling_swift_object(WeatherMaps
 		SOURCES
 			swift/SettingsAndExtensions.swift
+			swift/OverlayAndStatistics.swift
 		MODULES TeaSettings TeaFoundation WeatherKit SwiftUI Foundation CoreGraphics os ObjectiveC
 		MODULE_SUBDIR iOSSupport
 		SUBDIR_MODULES iOSSupport/UIKit WeatherCore/WeatherCore
