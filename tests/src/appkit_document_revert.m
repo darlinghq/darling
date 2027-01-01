@@ -30,6 +30,8 @@ static void expect(BOOL ok, NSString *what)
     return self;
 }
 - (id)mainWindow { return nil; }
+// A save creates the shared document controller, which asks NSApp for the Open Recent menu.
+- (id)mainMenu { return nil; }
 - (NSInteger)runModalForWindow:(id)window { return answer; }
 @end
 
