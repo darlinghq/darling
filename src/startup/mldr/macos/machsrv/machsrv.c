@@ -151,19 +151,20 @@ static int service(struct machsrv *s, mach_msg_header_t *m)
 	return 1;
 }
 
-// The job calls of upstream liblaunch: ids 402 (check_in2) and 404 (look_up2) of the MIG subsystem at 400, on the
+// The job calls of upstream liblaunch: ids 402 (check_in2), 403 (register2) and 404 (look_up2) of the MIG subsystem at 400, on the
 // same table as the XPC form. The layouts are those mig makes from job.defs, compiled and measured (PROVENANCE, "Mach layer M1b").
 // A reply goes out only to a send-once right; a request with none changes nothing, and its right is released by the caller.
 #pragma pack(push, 4)
 struct jq_name { mach_msg_header_t h; NDR_record_t ndr; char name[MACHSRV_NAME_LEN]; uint64_t flags; };                  // 402
+struct jq_reg { mach_msg_header_t h; mach_msg_body_t body; mach_msg_port_descriptor_t port; NDR_record_t ndr; char name[MACHSRV_NAME_LEN]; uint64_t flags; }; // 403
 struct jq_look { mach_msg_header_t h; NDR_record_t ndr; char name[MACHSRV_NAME_LEN]; int pid; unsigned char instance[16]; uint64_t flags; }; // 404
 struct jr_err { mach_msg_header_t h; NDR_record_t ndr; int code; };
 struct jr_port { mach_msg_header_t h; mach_msg_body_t body; mach_msg_port_descriptor_t port; };
 struct jr_in { struct jr_port p; NDR_record_t ndr; unsigned char instance[16]; };
 #pragma pack(pop)
-_Static_assert(sizeof(struct jq_name) == 168 && sizeof(struct jq_look) == 188, "request sizes of ids 402 to 404");
+_Static_assert(sizeof(struct jq_name) == 168 && sizeof(struct jq_reg) == 184 && sizeof(struct jq_look) == 188, "request sizes of ids 402 to 404");
 _Static_assert(sizeof(struct jr_err) == 36 && sizeof(struct jr_port) == 40 && sizeof(struct jr_in) == 64, "reply sizes of ids 402 to 404");
-enum { JOB_FIRST = 400, JOB_LAST = 499, JOB_CHECK_IN2 = 402, JOB_LOOK_UP2 = 404 };
+enum { JOB_FIRST = 400, JOB_LAST = 499, JOB_CHECK_IN2 = 402, JOB_REGISTER2 = 403, JOB_LOOK_UP2 = 404 };
 enum { MACHSRV_NOT_PRIVILEGED = 1100 /* BOOTSTRAP_NOT_PRIVILEGED */, JOB_PER_PID = 1 << 0, JOB_STRICT_CHECKIN = 1 << 6 };
 
 static void job_send(struct machsrv *s, mach_msg_header_t *req, void *buf, mach_msg_size_t size, int complex)
@@ -194,12 +195,16 @@ static int job(struct machsrv *s, mach_msg_header_t *m)
 	int id = m->msgh_id, complex = !!(m->msgh_bits & MACH_MSGH_BITS_COMPLEX), i, ok;
 	const char *name = 0;
 	uint64_t flags = 0;
+	struct jq_reg *reg = (void *)m;
 	if (s->log) fprintf(s->log, "job id=%x\n", id);
 	purge(s);
 	if (!m->msgh_remote_port || MACH_MSGH_BITS_REMOTE(m->msgh_bits) != MACH_MSG_TYPE_PORT_SEND_ONCE) return 0;
 	if (id == JOB_CHECK_IN2 && (ok = m->msgh_size == sizeof(struct jq_name) && !complex)) { name = ((struct jq_name *)m)->name; flags = ((struct jq_name *)m)->flags; }
 	else if (id == JOB_LOOK_UP2 && (ok = m->msgh_size == sizeof(struct jq_look) && !complex)) { name = ((struct jq_look *)m)->name; flags = ((struct jq_look *)m)->flags; }
-	else { job_error(s, m, id == JOB_CHECK_IN2 || id == JOB_LOOK_UP2 ? MIG_BAD_ARGUMENTS : MIG_BAD_ID); return 1; }
+	else if (id == JOB_REGISTER2 && (ok = m->msgh_size == sizeof *reg && complex)) {
+		ok = reg->body.msgh_descriptor_count == 1 && reg->port.type == MACH_MSG_PORT_DESCRIPTOR && reg->port.disposition == MACH_MSG_TYPE_PORT_SEND;
+		name = reg->name; flags = reg->flags;
+	} else { job_error(s, m, id == JOB_CHECK_IN2 || id == JOB_LOOK_UP2 || id == JOB_REGISTER2 ? MIG_BAD_ARGUMENTS : MIG_BAD_ID); return 1; }
 	if (!ok || !memchr(name, 0, MACHSRV_NAME_LEN)) { job_error(s, m, MIG_BAD_ARGUMENTS); return 1; }
 	i = find(s, name);
 	if (id == JOB_LOOK_UP2) {
@@ -217,6 +222,13 @@ static int job(struct machsrv *s, mach_msg_header_t *m)
 			mach_port_mod_refs(t, p, MACH_PORT_RIGHT_RECEIVE, -1);
 			job_error(s, m, MACHSRV_NO_ROOM);
 		} else job_port(s, m, p, MACH_MSG_TYPE_PORT_RECEIVE, 1); // a name unknown here is created, as launchd does for a job that checks in
+	} else { // register2. A null port is a descriptor with name 0: nothing to register, and a name in use stays (launchd asks "active" first)
+		mach_port_t port = reg->port.name;
+		mach_port_type_t ty;
+		if (i >= 0) job_error(s, m, s->table[i].kind == MS_CHECKIN ? MACHSRV_NOT_PRIVILEGED : MACHSRV_ACTIVE);
+		else if (!port) job_error(s, m, 0);
+		else if (mach_port_type(mach_task_self(), port, &ty) || (ty & MACH_PORT_TYPE_DEAD_NAME) || put(s, name, port, MS_SEND, 1)) job_error(s, m, MACHSRV_NO_ROOM);
+		else { reg->port.name = MACH_PORT_NULL; job_error(s, m, 0); } // the table owns the right now
 	}
 	return 1;
 }

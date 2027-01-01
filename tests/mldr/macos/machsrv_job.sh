@@ -81,6 +81,8 @@ for A in "${ARCHS[@]}"; do
 	probe unknown402 machsrv.c 's/else if (i < 0 \&\& (flags \& JOB_STRICT_CHECKIN))/else if (i < 0)/'
 	probe perpid machsrv.c 's/ || (flags \& JOB_PER_PID)//' 's/else if (flags \& JOB_PER_PID) {/else if (0) {/'
 	probe badid machsrv.c 's/MIG_BAD_ARGUMENTS : MIG_BAD_ID)/MIG_BAD_ARGUMENTS : MIG_BAD_ARGUMENTS)/'
+	probe nullbad machsrv.c 's/reg->port.type == MACH_MSG_PORT_DESCRIPTOR \&\&/reg->port.name \&\& reg->port.type == MACH_MSG_PORT_DESCRIPTOR \&\&/'
+	probe notcleared machsrv.c 's/reg->port.name = MACH_PORT_NULL; job_error/job_error/'
 done
 echo "== the privileged look-up of libbootstrap.c"
 for A in "${ARCHS[@]}"; do

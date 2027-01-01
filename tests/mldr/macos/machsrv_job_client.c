@@ -106,6 +106,7 @@ static kern_return_t xpc_look(const char *n, mach_port_t *p)
 	*w++ = 1; *w++ = 0; *w++ = 0; *w++ = 19u << 16; // one null-port descriptor
 	*w++ = 0x40585043; *w++ = 5; *w++ = 0xf000; len = w++; *w++ = 2; // magic, version, dictionary with two keys
 	memcpy(w, "name", 5); w += 2; *w++ = 0x9000; *w++ = k; memcpy(w, n, k); w += (k + 3) >> 2;
+	// the tag written below is that of an unsigned 64-bit value in the dictionary, a protocol constant
 	memcpy(w, "type", 5); w += 2; *w++ = 0x4000; *w++ = 7; *w++ = 0; // arch-lint: not-page
 	*len = (unsigned)((char *)w - (char *)(len + 1));
 	m.h.msgh_bits = MACH_MSGH_BITS_COMPLEX | MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, MACH_MSG_TYPE_MAKE_SEND_ONCE);
@@ -125,7 +126,7 @@ static void t_in_tree(void)
 	Dl_info di;
 	char me[1024], full[1024];
 	uint32_t n = sizeof me;
-	void *fns[] = { (void *)bootstrap_look_up3, (void *)bootstrap_check_in2, (void *)vproc_mig_look_up2, (void *)vproc_mig_check_in2 };
+	void *fns[] = { (void *)bootstrap_look_up3, (void *)bootstrap_check_in2, (void *)bootstrap_register2, (void *)vproc_mig_look_up2, (void *)vproc_mig_check_in2, (void *)vproc_mig_register2 };
 	int all = 1;
 	_NSGetExecutablePath(me, &n);
 	realpath(me, full);
@@ -160,10 +161,37 @@ static void t_look_up_and_check_in(void)
 	CK(look("job.test.declared", &r) == BOOTSTRAP_UNKNOWN_SERVICE);
 }
 
+static void t_register(void)
+{
+	mach_port_t p = newport(1), q = 0, d = newport(1);
+	CK(bootstrap_register2(bootstrap_port, "job.test.reg", p, 0) == 0);
+	CK(look("job.test.reg", &q) == 0 && same_port(q, p) && xpc_look("job.test.reg", &q) == 0);
+	CK(bootstrap_register2(bootstrap_port, "job.test.reg", d, 0) == BOOTSTRAP_SERVICE_ACTIVE);
+	CK(check_in("job.test.reg", &q, 0) == BOOTSTRAP_SERVICE_ACTIVE);
+	CK(bootstrap_register2(bootstrap_port, "job.test.declared2", d, 0) == BOOTSTRAP_NOT_PRIVILEGED); // not checked in: another job's
+	CK(bootstrap_register2(bootstrap_port, "job.test.pp", d, BOOTSTRAP_PER_PID_SERVICE) == BOOTSTRAP_NOT_PRIVILEGED && look("job.test.pp", &q) == BOOTSTRAP_UNKNOWN_SERVICE);
+	// a null port: nothing to register on an unknown name, and a name in use stays
+	CK(bootstrap_register2(bootstrap_port, "job.test.nul", MACH_PORT_NULL, 0) == 0 && look("job.test.nul", &q) == BOOTSTRAP_UNKNOWN_SERVICE);
+	CK(bootstrap_register2(bootstrap_port, "job.test.reg", MACH_PORT_NULL, 0) == BOOTSTRAP_SERVICE_ACTIVE && look("job.test.reg", &q) == 0);
+	CK(bootstrap_register2(bootstrap_port, "job.test.declared2", MACH_PORT_NULL, 0) == BOOTSTRAP_NOT_PRIVILEGED);
+	mach_port_t dead = newport(1);
+	mach_port_mod_refs(mach_task_self(), dead, MACH_PORT_RIGHT_RECEIVE, -1);
+	CK(bootstrap_register2(bootstrap_port, "job.test.dead", dead, 0) == BOOTSTRAP_NO_MEMORY && look("job.test.dead", &q) == BOOTSTRAP_UNKNOWN_SERVICE);
+	drop(p); // the name ends with its port
+	CK(look("job.test.reg", &q) == BOOTSTRAP_UNKNOWN_SERVICE);
+	for (int i = 0; i < 70; i++) { // the table holds 64 names: full is 1105, and the right we sent is still ours
+		char n[32]; snprintf(n, sizeof n, "job.test.fill%d", i);
+		mach_port_t f = newport(1);
+		kern_return_t kr = bootstrap_register2(bootstrap_port, n, f, 0);
+		if (kr) { CK(kr == BOOTSTRAP_NO_MEMORY && has(f, MACH_PORT_TYPE_RECEIVE)); break; }
+		if (i == 69) CK(0 && "the table was never full");
+	}
+}
+
 // Requests built by hand: what the generated stubs cannot send
 static void t_malformed(void)
 {
-	union { __Request__check_in2_t c; __Request__look_up2_t l; char b[512]; } q;
+	union { __Request__check_in2_t c; __Request__register2_t r; __Request__look_up2_t l; char b[512]; } q;
 	unsigned rs = 0;
 	int code = 0, id;
 	// wrong size, the complex bit, a name without its NUL: each an error with MIG_BAD_ARGUMENTS in the 36-byte form, id + 100
@@ -181,6 +209,20 @@ static void t_malformed(void)
 	CK(rpc(&q, sizeof q.l, 404, SEND_ONCE, &rs, &code) == 504 && code == MIG_BAD_ARGUMENTS);
 	memset(&q, 0, sizeof q);
 	CK(rpc(&q, sizeof q.l + 4, 404, SEND_ONCE, &rs, &code) == 504 && code == MIG_BAD_ARGUMENTS);
+	// 403: not complex, no descriptor or two, a descriptor that is not a port or not a send right
+	memset(&q, 0, sizeof q);
+	CK(rpc(&q, sizeof q.r, 403, SEND_ONCE, &rs, &code) == 503 && code == MIG_BAD_ARGUMENTS);
+	for (int variant = 0; variant < 4; variant++) {
+		memset(&q, 0, sizeof q);
+		q.r.Head.msgh_bits = MACH_MSGH_BITS_COMPLEX;
+		q.r.msgh_body.msgh_descriptor_count = variant == 0 ? 0 : variant == 1 ? 2 : 1;
+		q.r.serviceport.name = MACH_PORT_NULL;
+		q.r.serviceport.disposition = variant == 3 ? MACH_MSG_TYPE_MAKE_SEND_ONCE : MACH_MSG_TYPE_COPY_SEND;
+		q.r.serviceport.type = variant == 2 ? MACH_MSG_OOL_DESCRIPTOR : MACH_MSG_PORT_DESCRIPTOR;
+		if (variant == 3) q.r.serviceport.name = newport(1); // a send-once right arrives as one, and is released with the request
+		if (variant == 2) continue; // an OOL descriptor has another size: covered by the wrong-size case
+		CK(rpc(&q, sizeof q.r, 403, SEND_ONCE, &rs, &code) == 503 && code == MIG_BAD_ARGUMENTS);
+	}
 	// other ids of 400 to 499: MIG_BAD_ID, also for 401 (reboot2), which machsrv does not serve; the others are dropped
 	memset(&q, 0, sizeof q);
 	int ids[] = { 400, 401, 405, 499 };
@@ -201,11 +243,11 @@ static void t_malformed(void)
 // 1000 rounds of each call leave the server's port space as it was
 static void t_leaks(void)
 {
-	union { __Request__check_in2_t c; __Request__look_up2_t l; char b[512]; } q;
-	mach_port_t x;
+	union { __Request__check_in2_t c; __Request__register2_t r; __Request__look_up2_t l; char b[512]; } q;
+	mach_port_t x, y;
 	int before, after;
 	enum { ROUNDS = 1000 };
-	struct { const char *what; int kind; } calls[] = { {"look_up hit", 0}, {"look_up miss", 1}, {"check_in new", 2}, {"malformed 402", 6},
+	struct { const char *what; int kind; } calls[] = { {"look_up hit", 0}, {"look_up miss", 1}, {"check_in new", 2}, {"register", 3}, {"register null", 4}, {"register active", 5}, {"malformed 402", 6}, {"malformed 403", 7},
 		{"bad id", 8}, {"plain send reply", 9}, {"no reply", 10}, {"check_in active", 11} };
 	look("job.test.active", &x); // the first call may allocate a name of its own
 	mach_port_deallocate(mach_task_self(), x);
@@ -217,7 +259,11 @@ static void t_leaks(void)
 			case 0: if (!look("job.test.active", &x)) mach_port_deallocate(mach_task_self(), x); break;
 			case 1: look("job.test.miss", &x); break;
 			case 2: if (!check_in("job.test.leak", &x, 0)) drop(x); break;
+			case 3: x = newport(1); bootstrap_register2(bootstrap_port, "job.test.leak", x, 0); drop(x); look("job.test.miss", &y); break;
+			case 4: bootstrap_register2(bootstrap_port, "job.test.leak", MACH_PORT_NULL, 0); break;
+			case 5: x = newport(1); bootstrap_register2(bootstrap_port, "job.test.active", x, 0); drop(x); break;
 			case 6: rpc(&q, 100, 402, SEND_ONCE, 0, 0); break;
+			case 7: q.r.Head.msgh_bits = MACH_MSGH_BITS_COMPLEX; q.r.msgh_body.msgh_descriptor_count = 1; q.r.serviceport.name = newport(1); q.r.serviceport.disposition = MACH_MSG_TYPE_MAKE_SEND_ONCE; q.r.serviceport.type = MACH_MSG_PORT_DESCRIPTOR; rpc(&q, sizeof q.r, 403, SEND_ONCE, 0, 0); break;
 			case 8: rpc(&q, 32, 405, SEND_ONCE, 0, 0); break;
 			case 9: rpc(&q, sizeof q.l, 404, PLAIN_SEND | NOWAIT, 0, 0); break;
 			case 10: rpc(&q, sizeof q.l, 404, 0, 0, 0); break;
@@ -237,6 +283,7 @@ int main(void)
 	if (!is_machsrv()) return REFUSED;
 	t_in_tree();
 	t_look_up_and_check_in();
+	t_register();
 	t_malformed();
 	t_leaks();
 	return bad;
