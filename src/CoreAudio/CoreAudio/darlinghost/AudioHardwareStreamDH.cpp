@@ -1,0 +1,143 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#include "AudioHardwareStreamDH.h"
+#include <chrono>
+#include <cstring>
+#include <mach/mach_time.h>
+#include <vector>
+#include "DHClock.h"
+
+using SteadyClock = std::chrono::steady_clock;
+
+static thread_local bool t_ioThread;
+
+AudioHardwareStreamDH::AudioHardwareStreamDH(AudioHardwareImplDH *dev, const DHStreamParams &p)
+: AudioHardwareStream(dev, false), m_dev(dev), m_p(p)
+{
+}
+
+AudioHardwareStreamDH::~AudioHardwareStreamDH()
+{
+	closeChannel();
+}
+
+bool AudioHardwareStreamDH::inIOThread() { return t_ioThread; }
+
+bool AudioHardwareStreamDH::closeChannel()
+{
+	if (m_closed.exchange(true))
+		return false;
+	DHGetApi().close(m_p.conn, m_p.ch);
+	return true;
+}
+
+void AudioHardwareStreamDH::begin()
+{
+	m_thread = std::thread([this] { run(); });
+	m_tid = m_thread.get_id();
+}
+
+void AudioHardwareStreamDH::requestStop()
+{
+	m_stop = true;
+	closeChannel();
+}
+
+void AudioHardwareStreamDH::join()
+{
+	if (m_thread.joinable() && !onOwnThread())
+		m_thread.join();
+}
+
+void AudioHardwareStreamDH::stop()
+{
+	requestStop();
+	join();
+}
+
+static DHEnd endOf(int32_t rc, bool stopping)
+{
+	switch (rc)
+	{
+		case DH_E_PROVIDER_GONE: return kDHEndGone;
+		case DH_E_DISCONNECTED: return kDHEndDisconnected;
+		case DH_E_HANDLE: return stopping ? kDHEndStopped : kDHEndDisconnected; // closed by us, or by the provider
+		default: return kDHEndAbnormal;
+	}
+}
+
+static AudioTimeStamp stamp(int64_t sample, uint64_t host)
+{
+	AudioTimeStamp t = {};
+	t.mSampleTime = Float64(sample);
+	t.mHostTime = host;
+	t.mRateScalar = 1.0;
+	t.mFlags = kAudioTimeStampSampleTimeValid | kAudioTimeStampHostTimeValid | kAudioTimeStampRateScalarValid;
+	return t;
+}
+
+void AudioHardwareStreamDH::run()
+{
+	t_ioThread = true;
+	const DHApi &api = DHGetApi();
+	const uint32_t bpf = m_p.channels * 4, blockBytes = m_p.block * bpf;
+	mach_timebase_info_data_t tb = {1, 1};
+	mach_timebase_info(&tb);
+	std::vector<uint8_t> buf(blockBytes);
+	struct { UInt32 n; AudioBuffer b; } out = { 1, { m_p.channels, blockBytes, buf.data() } };
+	AudioBufferList none = {};
+	AudioTimeStamp noTime = {};
+	uint64_t written = 0, hostLast = 0, nowLast = 0;
+	int64_t nowSampleLast = INT64_MIN;
+	auto progress = SteadyClock::now();
+	bool armed = false; // the stall timer runs from the first frame the device took
+	DHEnd end = kDHEndStopped;
+
+	while (!m_stop && end == kDHEndStopped)
+	{
+		dh_audio_clock_t raw;
+		int32_t rc = api.clock(m_p.conn, m_p.ch, &raw);
+		if (rc != DH_OK) { end = endOf(rc, m_stop); break; }
+		if (raw.rate_hz != m_p.rate) { end = kDHEndAbnormal; break; } // the device is not the one we made the audio for
+
+		// An offscreen clock is virtual (nanoseconds, only moving with reads): "now" is its own, never extrapolated.
+		const uint64_t now = m_p.offscreen ? dh_u64(raw.ticks_lo, raw.ticks_hi) : mach_absolute_time();
+		dhclk_t c;
+		if (dhclk_read(&c, raw.ticks_lo, raw.ticks_hi, raw.frames_lo, raw.frames_hi, raw.consumed_lo, raw.consumed_hi, raw.rate_hz,
+				raw.timebase_numer, raw.timebase_denom, tb.numer, tb.denom, m_p.offscreen, now) < 0)
+		{ end = kDHEndDisconnected; break; }
+		int64_t next = 0, nowSample = 0;
+		if (dhclk_next_sample(&c, written, &next)) { end = kDHEndDisconnected; break; }
+		// A saturated answer is not fed to the monotonic helpers: it would pin the time for good.
+		uint64_t hostNext = 0;
+		if (dhclk_host_of(&c, next, &hostNext) == 0) hostNext = dhclk_mono(&hostLast, hostNext); else hostNext = hostLast;
+		if (dhclk_sample_at(&c, now, &nowSample) == 0) nowSample = dhclk_mono_s(&nowSampleLast, nowSample); else nowSample = nowSampleLast;
+		const AudioTimeStamp tNow = stamp(nowSample, dhclk_mono(&nowLast, now)), tOut = stamp(next, hostNext);
+
+		memset(buf.data(), 0, blockBytes);
+		m_p.proc(m_dev->id(), &tNow, &none, &noTime, reinterpret_cast<AudioBufferList*>(&out), &tOut, m_p.clientData);
+		if (m_stop)
+			break;
+
+		const uint8_t *p = buf.data();
+		uint32_t left = m_p.block;
+		while (left && !m_stop)
+		{
+			uint32_t n = 0;
+			rc = api.write(m_p.conn, m_p.ch, p, left * bpf, DHGetTuning().writeTimeoutUs, &n);
+			if (rc != DH_OK && rc != DH_E_TIMEOUT) { end = endOf(rc, m_stop); break; }
+			if (n > left) { end = kDHEndDisconnected; break; } // more than was offered: the provider is broken
+			if (n)
+			{
+				// Frames taken count also after a timeout; the rest is sent again.
+				written += n; p += n * bpf; left -= n;
+				progress = SteadyClock::now(); armed = true;
+			}
+			else if (!m_p.offscreen && armed && SteadyClock::now() - progress > std::chrono::milliseconds(DHGetTuning().stallMs))
+			{ end = kDHEndStalled; break; }
+			else if (rc == DH_OK && left)
+				std::this_thread::sleep_for(std::chrono::milliseconds(1)); // taken nothing and no wait: do not spin
+		}
+	}
+	if (end != kDHEndStopped && !m_stop)
+		m_dev->streamEnded(this, end); // the last thing: the stream may be joined and freed at any moment after
+}

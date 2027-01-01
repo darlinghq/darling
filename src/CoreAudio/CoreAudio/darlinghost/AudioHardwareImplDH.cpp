@@ -117,11 +117,20 @@ DHLink DHEnsure(DHHandle *h)
 	return kDHReady;
 }
 
-void DHMarkGone()
+bool DHMarkGone()
 {
 	Link &l = link();
 	std::lock_guard<std::mutex> g(l.mu);
+	bool first = !l.gone;
 	l.gone = true;
+	return first;
+}
+
+bool DHForked()
+{
+	Link &l = link();
+	std::lock_guard<std::mutex> g(l.mu);
+	return l.connected && getpid() != l.pid;
 }
 
 bool DHMarkDead()

@@ -7,6 +7,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <set>
 #include "DHBackend.h"
 
 static const AudioObjectID kDHSystemObject = kAudioObjectSystemObject, kDHOutputObject = kAudioObjectSystemObject + 1;
@@ -27,7 +28,8 @@ enum DHLink { kDHNone, kDHReady, kDHGone, kDHChild };
 struct DHHandle { uint32_t conn = 0; bool offscreen = false; DHFormat fmt; };
 
 DH_HIDDEN DHLink DHEnsure(DHHandle *h);                       // may probe: one dh_connect and one open and close
-DH_HIDDEN void DHMarkGone();                                  // the provider is gone, for good
+DH_HIDDEN bool DHMarkGone();                                  // the provider is gone, for good; true for the first caller only
+DH_HIDDEN bool DHForked();                                    // this is a child of the process that connected
 DH_HIDDEN bool DHMarkDead();                                  // no device any more (this process asks again later); first caller only
 DH_HIDDEN void DHSetFormat(const DHFormat &fmt);              // a new open showed another rate or period
 DH_HIDDEN int32_t DHOpen(uint32_t conn, dh_audio_desc *d, uint32_t *ch); // DH_E_LIMIT is retried for a short time
@@ -55,8 +57,17 @@ public:
 	void refreshFormat() override;
 	Float64 nominalSampleRate() override { return m_asbd.mSampleRate; }
 	bool validateFormat(const AudioStreamBasicDescription *f) const override;
+	OSStatus start(AudioDeviceIOProcID, AudioTimeStamp*, UInt32) override;
+	OSStatus stop(AudioDeviceIOProcID) override;
+	OSStatus destroyIOProcID(AudioDeviceIOProcID) override;
+	bool running();
+	void streamEnded(AudioHardwareStreamDH *who, int end); // from the thread of a stream that gave up; the end is a DHEnd
 protected:
 	AudioHardwareStream* createStream(AudioDeviceIOProc, void*) override { return nullptr; }
+private:
+	std::mutex m_mu; // the two below; never held across a dh_ call, an IOProc, a join or a notification
+	std::map<AudioDeviceIOProcID, std::shared_ptr<AudioHardwareStreamDH>> m_run;
+	std::set<AudioDeviceIOProcID> m_starting;
 };
 
 DH_HIDDEN AudioHardwareImplDH *DHDevice();
