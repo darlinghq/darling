@@ -46,9 +46,10 @@ static void (*g_window)(void *const *engines, unsigned n); /* runs inside the ne
 static void (*g_hook)(enum gs_point p, struct guest_thr *t);
 static int (*g_kill)(struct guest_thr *t);
 /* what the hooks and the threads of a row tell each other */
-static _Atomic int f_go, f_release, f_spun, f_about, f_saw, f_in_second, f_stage, f_exit, f_freed, f_prelock;
-static _Atomic int n_flush, n_park, n_deliver, n_done, n_send, n_req, n_round, n_stacked, n_fault;
+static _Atomic int f_go, f_release, f_spun, f_about, f_saw, f_in_second, f_stage, f_unlocked, f_locked, f_exit, f_freed, f_prelock;
+static _Atomic int n_flush, n_park, n_gatewait, n_deliver, n_done, n_send, n_req, n_round, n_stacked, n_fault;
 static int g_pipe[2];
+static pthread_mutex_t g_held = PTHREAD_MUTEX_INITIALIZER;
 
 static void fail(const char *what)
 {
@@ -792,6 +793,218 @@ static void x7(void)
 	stop_all(), join(a);
 }
 
+/* ---- X1: a thread that was asked to park starts a stop of its own, and another begins right after it ---- */
+
+static void b_x1(struct worker *w)
+{
+	guest_stop_start(w->t);
+	atomic_store(&w->ready, 1);
+	WAIT(atomic_load(&f_go));
+	guest_stop_code_change(CHANGE_AT, CHANGE_LEN);
+	run_translated(w);
+}
+static void h_x1(enum gs_point p, struct guest_thr *t)
+{
+	if (p == GS_LEAVE_RUN_SPIN) atomic_store(&f_spun, 1);
+	if (p == GS_BEFORE_KILL && !n_req++) {
+		atomic_store(&f_go, 1);
+		WAIT(atomic_load(&f_spun)); /* it has left SIG for STOPPER */
+	}
+	if (p == GS_UNLOCKED && t) {
+		atomic_store(&f_unlocked, 1);
+		WAIT(atomic_load(&f_release));
+	}
+}
+static void w_x1(void *const *e, unsigned n)
+{
+	struct worker *a = g_w[0];
+	(void)e, (void)n;
+	if (atomic_load(&f_stage) != 2) return;
+	atomic_store(&f_release, 1);
+	WAIT(state_of(a) == GUEST_STOP_GATE || atomic_load(&a->counter));
+	window_check(2);
+}
+static void x1(void)
+{
+	struct worker *a = spawn(b_x1);
+	WAIT(atomic_load(&a->ready));
+	g_hook = h_x1;
+	g_window = w_x1;
+	guest_stop_code_change(CHANGE_AT, CHANGE_LEN);
+	WAIT(atomic_load(&f_unlocked));
+	atomic_store(&f_stage, 2);
+	guest_stop_code_change(CHANGE_AT, CHANGE_LEN);
+	CHECK(n_flush == 3);
+	advances(a);
+	stop_all(), join(a);
+}
+
+/* ---- X2: a second stop before a thread at a gate is back ---- */
+
+static void h_x2(enum gs_point p, struct guest_thr *t)
+{
+	static _Atomic int woke;
+	(void)t;
+	if (p == GS_GATE_WAIT) n_gatewait++;
+	if (p == GS_GATE_WOKE && !woke++) WAIT(atomic_load(&f_release));
+}
+static void w_x2(void *const *e, unsigned n)
+{
+	struct worker *a = g_w[0];
+	(void)e, (void)n;
+	if (atomic_load(&f_stage) == 1) {
+		atomic_store(&f_go, 1);
+		WAIT(atomic_load(&n_gatewait) >= 1);
+	} else {
+		atomic_store(&f_release, 1);
+		WAIT(atomic_load(&n_gatewait) >= 2 || atomic_load(&a->counter));
+	}
+	window_check(2);
+}
+static void x2(void)
+{
+	struct worker *a = spawn(b_from_host);
+	WAIT(atomic_load(&a->ready));
+	g_hook = h_x2;
+	g_window = w_x2;
+	atomic_store(&f_stage, 1);
+	guest_stop_code_change(CHANGE_AT, CHANGE_LEN);
+	atomic_store(&f_stage, 2);
+	guest_stop_code_change(CHANGE_AT, CHANGE_LEN);
+	CHECK(n_flush == 2);
+	advances(a);
+	stop_all(), join(a);
+}
+
+/* ---- X3: end wakes the parked; X5: it flushes before it does ---- */
+
+static void w_asleep(void *const *e, unsigned n)
+{
+	(void)e, (void)n;
+	WAIT(atomic_load(&n_park) && blocked(g_w[0]->pthread));
+}
+static void x3(void)
+{
+	struct worker *a = spawn(b_translated);
+	advances(a);
+	g_window = w_asleep;
+	guest_stop_code_change(CHANGE_AT, CHANGE_LEN);
+	const uint64_t c = atomic_load(&a->counter);
+	const uint64_t until = clock_gettime_nsec_np(CLOCK_UPTIME_RAW) + 5000000000ull;
+	while (atomic_load(&a->counter) == c) {
+		if (clock_gettime_nsec_np(CLOCK_UPTIME_RAW) > until) fail("a parked thread was not resumed");
+		sched_yield();
+	}
+	g_checks++;
+	stop_all(), join(a);
+}
+static void w_long(void *const *e, unsigned n) { (void)e, (void)n; window_check(100); }
+static void x5(void)
+{
+	struct worker *a = spawn(b_translated);
+	advances(a);
+	g_window = w_long;
+	for (int i = 0; i < 3; i++) guest_stop_code_change(CHANGE_AT, CHANGE_LEN), advances(a);
+	CHECK(n_flush == 3);
+	stop_all(), join(a);
+}
+
+/* ---- X4, X8: a stop requested by a guest thread ---- */
+
+static void w_x4(void *const *engines, unsigned n)
+{
+	CHECK(n <= 1);
+	if (n != 1 || engines[0] != g_w[0]) fail("the caller's engine was not flushed");
+}
+static void b_x4(struct worker *w)
+{
+	guest_stop_start(w->t);
+	guest_stop_code_change(CHANGE_AT, CHANGE_LEN);
+}
+static void x4(void)
+{
+	g_window = w_x4;
+	struct worker *a = spawn(b_x4);
+	join(a);
+	CHECK(n_flush == 1);
+}
+static void b_x8(struct worker *w)
+{
+	guest_stop_start(w->t);
+	guest_stop_enter_host();
+	guest_stop_code_change(CHANGE_AT, CHANGE_LEN);
+	if (state_of(w) != GUEST_STOP_HOST) fail("a caller in the host was left running");
+	g_checks++;
+	guest_stop_leave_host();
+}
+static void x8(void)
+{
+	struct worker *a = spawn(b_x8);
+	join(a);
+	CHECK(n_flush == 1);
+}
+
+/* ---- X6: no thread is parked outside translated code, where it may hold a lock ---- */
+
+static void b_x6(struct worker *w)
+{
+	guest_stop_start(w->t);
+	CHECK(!pthread_mutex_lock(&g_held));
+	atomic_store(&f_locked, 1);
+	WAIT(atomic_load(&n_done));
+	CHECK(!pthread_mutex_unlock(&g_held));
+	run_translated(w);
+}
+static void w_x6(void *const *e, unsigned n)
+{
+	(void)e, (void)n;
+	if (pthread_mutex_trylock(&g_held)) fail("a thread was parked holding a lock");
+	pthread_mutex_unlock(&g_held);
+	g_checks++;
+}
+static void x6(void)
+{
+	struct worker *a = spawn(b_x6);
+	WAIT(atomic_load(&f_locked));
+	g_hook = h_done;
+	g_window = w_x6;
+	guest_stop_code_change(CHANGE_AT, CHANGE_LEN);
+	CHECK(n_flush == 1);
+	advances(a);
+	stop_all(), join(a);
+}
+
+/* ---- T2: the last slot ---- */
+
+static void w_t2(void *const *engines, unsigned n)
+{
+	int last = 0;
+	if (n != GUEST_THR_MAX) fail("flush did not get every engine");
+	for (unsigned i = 0; i < n; i++) last |= engines[i] == g_w[0];
+	if (!last) fail("the last slot's engine was not flushed");
+	window_check(2);
+}
+static void t2(void)
+{
+	static struct worker idle[GUEST_THR_MAX - 1]; /* NEW threads: counted as stopped, with engines */
+	struct guest_thr *first[GUEST_THR_MAX - 1];
+	guest_thr_lock();
+	for (int i = 0; i < GUEST_THR_MAX - 1; i++) {
+		first[i] = guest_thr_claim();
+		CHECK(first[i]);
+		first[i]->engine = &idle[i];
+	}
+	guest_thr_unlock();
+	struct worker *a = spawn(b_translated); /* slot 63 */
+	CHECK(a->t == guest_thr_slot(GUEST_THR_MAX - 1));
+	advances(a);
+	g_window = w_t2;
+	guest_stop_code_change(CHANGE_AT, CHANGE_LEN);
+	CHECK(n_flush == 1 && n_park == 1);
+	advances(a);
+	stop_all(), join(a);
+}
+
 static void on_alarm(int sig)
 {
 	(void)sig;
@@ -803,7 +1016,8 @@ static void on_alarm(int sig)
 static const struct { const char *name; void (*fn)(void); } rows[] = {
 	{ "U1", u1 }, { "U2", u2 }, { "U3", u3 }, { "U4", u4 }, { "U5", u5 }, { "U6", u6 }, { "U7", u7 },
 	{ "U8", u8 }, { "U9", u9 }, { "U10", u10 }, { "U11", u11 }, { "U12", u12 }, { "U13", u13 }, { "U14", u14 },
-	{ "U15", u15 }, { "U16", u16 }, { "U17", u17 }, { "X7", x7 },
+	{ "U15", u15 }, { "U16", u16 }, { "U17", u17 }, { "X1", x1 }, { "X2", x2 }, { "X3", x3 }, { "X4", x4 },
+	{ "X5", x5 }, { "X6", x6 }, { "X7", x7 }, { "X8", x8 }, { "T2", t2 },
 };
 
 int main(int argc, char **argv)

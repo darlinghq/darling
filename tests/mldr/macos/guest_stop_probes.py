@@ -32,6 +32,8 @@ SPIN = "while (atomic_load(&t->stop.pending)) {"
 LOOP_SIG = "if (atomic_load(&t->stop.state) != GUEST_STOP_SIG) return; /* never CAS on a state read later */"
 CLEAR = "atomic_store(&t->stop.pending, 0); /* first, before any state change */\n\tGS_HOOK(GS_HANDLER_CLEARED, t);\n"
 MISSED = "atomic_compare_exchange_strong(&t->stop.state, &sig, GUEST_STOP_RUN); /* missed: the stopper signals again */"
+FLUSH = "g_engine.flush(engines, n, addr, len);\n"
+WAKE = "atomic_fetch_add(&g_epoch, 1);\n\tha_stop_wake_all(&g_epoch);\n"
 PREV = "const uint32_t prev = self ? leave_run(self, GUEST_STOP_STOPPER) : GUEST_STOP_HOST;\n"
 NESTED = "\tif (prev == GUEST_STOP_STOPPER) die(self->id, \"started a stop inside a stop\"); /* it would wait for its own lock */\n"
 FOREIGN_IF = "if (!t || !atomic_load(&t->stop.pending)) {"
@@ -77,14 +79,35 @@ M = [
     ("pending set after the mark", "U7", says("U7", "EINTR"), S,
      [("\t\t\t\tatomic_store(&t->stop.pending, 1);\n", ""),
       ("GS_HOOK(GS_BEFORE_KILL, t);\n", "GS_HOOK(GS_BEFORE_KILL, t);\n\t\t\t\t\tatomic_store(&t->stop.pending, 1);\n")]),
+    ("woken before the epoch moves", "X3", says("X3", "a parked thread was not resumed"), S,
+     [("atomic_fetch_add(&g_epoch, 1);\n\tha_stop_wake_all(&g_epoch);\n",
+       "ha_stop_wake_all(&g_epoch);\n\tusleep(10000);\n\tatomic_fetch_add(&g_epoch, 1);\n")]),
     ("flush gets another range", "U1", says("U1", "flush got another range"), S,
      [("g_engine.flush(engines, n, addr, len);", "g_engine.flush(engines, n, addr + 4096, len);")]),
+    ("stop stops at slot 63", "T2", says("T2", "counter moved during stop"), S,
+     [("for (unsigned i = 0; i < GUEST_THR_MAX; i++) {\n\t\t\tstruct guest_thr *t = guest_thr_slot(i);",
+       "for (unsigned i = 0; i < GUEST_THR_MAX - 1; i++) {\n\t\t\tstruct guest_thr *t = guest_thr_slot(i);")]),
+    ("flush stops at slot 63", "T2", says("T2", "flush did not get every engine"), S,
+     [("for (unsigned i = 0; i < GUEST_THR_MAX; i++) {\n\t\tstruct guest_thr *t = guest_thr_slot(i);\n\t\tif",
+       "for (unsigned i = 0; i < GUEST_THR_MAX - 1; i++) {\n\t\tstruct guest_thr *t = guest_thr_slot(i);\n\t\tif")]),
     ("no pending-entry test in the fault handler", "U16", FAULT, S,
      [("return (a0 == (uint64_t)(uintptr_t)on_stop_signal", "return 0;\n\treturn (a0 == (uint64_t)(uintptr_t)on_stop_signal")]),
     ("failed send ignored", "U17", says("U17", "stop returned without a delivery"), S,
      [('if (GS_KILL(t) != 0) die(t->id, "could not be signalled");', "(void)GS_KILL(t);")]),
     # state restore, wake, flush and caller cases
+    ("stopper asked to park returns without a gate", "X1", moved("X1"), S,
+     [("if (prev == GUEST_STOP_RUN || prev == GUEST_STOP_SIG) leave_host(self);", "if (prev == GUEST_STOP_RUN) leave_host(self);")]),
+    ("gate waits for one epoch only", "X2", moved("X2"), S,
+     [("while ((e = atomic_load(&g_epoch)) & 1) {", "if ((e = atomic_load(&g_epoch)) & 1) {")]),
+    ("end wakes nobody", "X3", says("X3", "a parked thread was not resumed"), S, [("ha_stop_wake_all(&g_epoch);", "")]),
+    ("caller's engine not flushed", "X4", says("X4", "the caller's engine was not flushed"), S,
+     [("if (t->used && t->engine) engines", "if (t != self && t->used && t->engine) engines")]),
+    ("threads resumed before the flush", "X5", moved("X5"), S, [(FLUSH + "\t" + WAKE, WAKE + "\t" + FLUSH)]),
+    ("parks outside translated code", "X6", says("X6", "a thread was parked holding a lock"), S,
+     [("& 1) && translated_at(t, pc)) {", "& 1)) {")]),
     ("no gate at the end of the fault handler", "X7", TIMEOUT, S, [("if (translated_at(t, pc)) gate(t);", "(void)t;")]),
+    ("stopper from the host left running", "X8", says("X8", "a caller in the host was left running"), S,
+     [("else atomic_store(&self->stop.state, prev);", "else leave_host(self);")]),
     ("unregistered thread ignores a foreign signal", "U14", says("U14", "survived a foreign SIGEMT"), S,
      [(FOREIGN_IF, "if (!t) return;\n\t" + FOREIGN_IF)]),
 ]
