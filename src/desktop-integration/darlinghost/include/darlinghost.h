@@ -337,17 +337,17 @@ typedef struct { uint32_t flags, rate_hz, period_frames, latency_frames, generat
 #define DH_AUDIO_DEVICE_PRESENT 1u
 int32_t dh_audio_get_device(uint32_t conn, dh_audio_device_info *out);
 /* dh_audio_open: the samples are 1 or 2 channels (3 to 8: DH_E_UNSUPPORTED) of one of the DH_AFMT_* formats, interleaved, in the byte order the
-   format names; the provider converts and the bridge never swaps. ring_frames 256 to 1048576, granted as the next power of two; latency_us 0 to
+   format names; the provider converts and the bridge never swaps. ring_frames 256 to 1048576, granted as the next power of two, or more on a device channel whose period asks for a larger ring (the provider says so and the client opens once more); latency_us 0 to
    2,000,000 is the target queue depth and must fit the ring. Out: the granted ring_frames, rate_hz (the device's, or 48000 offscreen), period_frames,
    latency_us (the target plus the device and stream latency). A just closed channel still counts against the limits: DH_E_LIMIT, retry.
    dh_audio_write: buf_bytes is a whole number of frames (else DH_E_INVAL). It writes what fits, and waits for room until the one absolute deadline
    timeout_us (0 polls, a signal never shortens it); *frames_written, also after DH_E_TIMEOUT or another error, is what went into the ring. DH_E_HANDLE
-   after a close by another thread, DH_E_PROVIDER_GONE for a provider that died (within about 100 ms), DH_E_DISCONNECTED if the stream ended for good. While the
-   provider dies its ports go one after another: a write in that moment reports what the next request would say (DH_E_PROVIDER_GONE), so DH_E_HANDLE from a
-   write still means that the channel was closed by this process, and is never a sign that the provider lives.
+   after a close by another thread, DH_E_PROVIDER_GONE for a provider that died (within about 100 ms), DH_E_DISCONNECTED if the stream ended for good. A write
+   never rings a doorbell with dh_cchan_ring, so the sentence about a ring and HANDLE does not apply to it: DH_E_HANDLE from a write means that this process
+   closed the channel or the connection, and is never a sign that the provider lives.
    One writer thread at a time; a second one is memory-safe but its frames may interleave with the first's.
    dh_audio_clock: a consistent snapshot, with no message to the provider; see dh_audio_clock_t for the meaning of the fields. On a device channel the clock is
-   0 in every field but rate_hz, period_frames and latency_frames until the device has taken its first period. To wait for a drain: once the ring has run empty,
+   0 in every field but rate_hz, period_frames, latency_frames, timebase_numer and timebase_denom until the device has taken its first period. To wait for a drain: once the ring has run empty,
    consumed equals the number of frames written (never more, and never going back), on a device channel within two device periods; it means that the provider
    has handed the last of them to the device, and they are HEARD latency_frames after the time stamp of that frame. The provider refreshes the clock about once per
    period while the ring is empty. On an offscreen channel the clock moves only with dh_audio_read_offscreen.
