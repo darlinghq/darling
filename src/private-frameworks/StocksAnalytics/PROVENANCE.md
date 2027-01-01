@@ -13,8 +13,9 @@ binary was inspected.
 | Which protocols are class-bound | guess; if wrong, a client that stores such a value would corrupt memory or crash |
 | `SessionObserver` only keeps the window, weakly | guess |
 | `backgroundTask` runs the work at once | guess |
+| What `Assembly` registers and how it is shared. No `AgreedToTermsAndConditionsProvider`: only the application knows what its user agreed to | guess |
 | Dylib versions `1.0.0`, 64-bit only | guess |
 
 Nothing is recorded or sent.
 
-Missing: the conformance of `Assembly` to `TeaFoundation.BundleAssemblyType`, and the names that need `NewsAds`.
+Missing: the names that need `NewsAds`.
