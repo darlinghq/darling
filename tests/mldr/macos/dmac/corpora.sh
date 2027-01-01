@@ -54,6 +54,6 @@ arch_dir() { # ARCH DIR ENGINE MODE_ARGS...
 }
 arch_dir x86_64 "$CORPUS_X86_64" "$FEX" --mode x86_64
 arch_dir i386 "$CORPUS_I386" "$FEX" --mode i386
-arch_dir ppc "$CORPUS_PPC" "$PPC"
+arch_dir ppc "$CORPUS_PPC" "$PPC_ENGINE"
 
 dsummary

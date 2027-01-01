@@ -58,8 +58,8 @@ multi32() { # ARCH DIR THREE_TEXT HUGE_TEXT
 if ready i386 "$FEX" "BUILD_ONLY=1 src/startup/mldr/emu/fex/macos/run.sh" "$I386_MULTI" multidylib_test_ref; then
 	E=("$FEX" --mode i386); multi32 i386 "$I386_MULTI" "three=20260790,20260790,1,0" "huge=16000020,20260790"
 fi
-if ready ppc "$PPC" "PPC_EXTRA_TARGETS=ppcg_host BUILD_ONLY=1 src/startup/mldr/emu/ppc/macos/run.sh" "$PPC_MULTI" multidylib_test_ref; then
-	E=("$PPC"); multi32 ppc "$PPC_MULTI" "three=20260760,0" "huge=16000020,20260760"
+if ready ppc "$PPC_ENGINE" "PPC_EXTRA_TARGETS=ppcg_host BUILD_ONLY=1 src/startup/mldr/emu/ppc/macos/run.sh" "$PPC_MULTI" multidylib_test_ref; then
+	E=("$PPC_ENGINE"); multi32 ppc "$PPC_MULTI" "three=20260760,0" "huge=16000020,20260760"
 fi
 
 # arm64 --vchroot: mach_m6.sh's guest in a copy of its root (it creates and removes files there); t_on.out is

@@ -48,9 +48,9 @@ fexarch() { # ARCH DIR HARNESS
 }
 fexarch x86_64 "$X86" x86guest
 fexarch i386 "$I386" i386guest
-if [ ! -x "$PPC" ]; then dskip ppc "PPC_EXTRA_TARGETS=ppcg_host BUILD_ONLY=1 src/startup/mldr/emu/ppc/macos/run.sh"
+if [ ! -x "$PPC_ENGINE" ]; then dskip ppc "PPC_EXTRA_TARGETS=ppcg_host BUILD_ONLY=1 src/startup/mldr/emu/ppc/macos/run.sh"
 elif [ ! -f "$PPCG/g/bsd" ] || [ ! -f "$PPCG/lib/libSystem.B.dylib" ]; then dskip ppc "tests/mldr/macos/ppcguest/run.sh (OUT=$PPCG)"
-else guestrows ppc "$PPCG" "hello from the ppc guest" "$PPC"; fi
+else guestrows ppc "$PPCG" "hello from the ppc guest" "$PPC_ENGINE"; fi
 
 # libc_test (malloc, stdio, qsort, strtod, setjmp, stat, dirent, iovec, atexit): the musl-based libSystem, one source
 # per arch. The fixture holds the symlink the program reads; each script passes its own environment probe. The x86_64
@@ -73,7 +73,7 @@ LFX="$D_OUT/libc-fixture"; rm -rf "$LFX"; mkdir -p "$LFX"; ln -s target_name.txt
 printf 'tok42 99 12.5\n' > "$D_OUT/libc-stdin.txt" # x86_64_libc.sh's stdin
 libcrow x86_64 "$LX" "$LX/g" X64_LIBC_TEST=hello_env "$D_OUT/libc-stdin.txt" @W@,@W@/link "$FEX" --mode x86_64
 libcrow i386 "$LI" "$LI" I386_LIBC_TEST=hello_env /dev/null @W@,@W@/link "$FEX" --mode i386
-libcrow ppc "$LP" "$LP/g" PPC_LIBC_ENV_PROBE=darwin-ppc-ok /dev/null main,@W@,@W@/link "$PPC"
+libcrow ppc "$LP" "$LP/g" PPC_LIBC_ENV_PROBE=darwin-ppc-ok /dev/null main,@W@,@W@/link "$PPC_ENGINE"
 
 # arm64: libc.sh's programs in its root, with libc.sh's environment and a copy of its work dir as cwd (libc_misc exits
 # 9 when argc > 2). malloc_stress is left out (libc.sh's own row covers it), tty_probe needs a pty, strerr_probe

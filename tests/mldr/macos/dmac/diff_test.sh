@@ -299,6 +299,10 @@ selftest() (
 	local wr=""; for k in 0 1 2 3 5; do mkdir -p "$ws/t$k/x"; (. "$ws/wipe.sh"; STUB_RC=$k wipe_dir "$ws/t$k" 2> /dev/null); wr="$wr $k:$([ -e "$ws/t$k" ] && echo kept || echo gone)"; done
 	mkdir -p "$ws/tgt"; : > "$ws/tgt/keep"; ln -s tgt "$ws/lnk"; (. "$ws/wipe.sh"; STUB_RC=0 wipe_dir "$ws/lnk//")
 	mkdir -p "$ws/t6"; (. "$ws/wipe.sh"; PATH="$ws/fake:$PATH"; STUB_RC=0 wipe_dir "$ws/t6//"); local rr=$?
+	local g="$f/guard" gr=""; wipe "$g" || exit 2; mkdir -p "$g/empty" "$g/marked" "$g/file" "$g/m300" "$g/m000"; : > "$g/marked/.m"; : > "$g/file/x"; : > "$g/m300/x"; : > "$g/m000/x"; chmod 300 "$g/m300"; chmod 000 "$g/m000"
+	for k in nothere empty marked file m300 m000; do (. "$ws/wipe.sh"; wipe_guard "$g/$k" .m); gr="$gr $k:$?"; done; chmod 700 "$g/m300" "$g/m000"
+	sel guard && echo "guard:$gr"
+	sel ppc_override && echo "ppc_override: $(PPC=/guest ENGINES=/E bash -c ". '$1/paths.sh'; bash -c '. \"$1/paths.sh\"; echo \$PPCG \$PPC_ENGINE'; echo \$PPC" | tr '\n' ' ' | sed 's/ $//')"
 	sel wipe2 && echo "wipe2:$wr $([ ! -e "$ws/lnk" ] && [ -e "$ws/tgt/keep" ] && echo slash_link_only || echo slash_link_followed) $([ $rr != 0 ] && [ "$(cat "$ws/rm.args" 2> /dev/null)" = "-rf -x $ws/t6" ] && echo rm_x_failed_returns || echo rm_x_$rr)"
 	sel age && echo "age: $(python3 -I -B "$T/age.py" "$1" "$f/age")"
 	sel times && echo "times: $(python3 -I -B "$T/times.py" "$1")"
@@ -382,6 +386,8 @@ recursive_chmod: 0
 wipe: link_refused dir_removed outside_kept
 clean: hardlinked_kept symlink_target_kept tree_cleared outside_link_reported other_flags_kept outside_file_kept root_refused swap_link_kept swap_dir_not_entered
 clean2: device_refused device_late_refused acl_reported_rest_cleaned newline_cleaned mode000_flags_cleared swapped_mode_kept
+guard: nothere:0 empty:0 marked:0 file:1 m300:1 m000:1
+ppc_override: /guest /E/ppc/build/ppcg_host /guest
 wipe2: 0:gone 1:kept 2:kept 3:gone 5:kept slash_link_only rm_x_failed_returns
 age: same distinct whole old
 times: unchanged - copied 999999899000000000 explicit 999999950000000000 written - changed changed dir_written - dir_explicit True
@@ -408,7 +414,7 @@ mut() { # NAME FILE OLD NEW
 	[ $((nmut % JOBS)) != 0 ] || wait
 }
 mut1() { # DIR NAME FILE OLD NEW
-	local d="$1"; shift; wipe "$d" || return; mkdir -p "$d"; cp "$HERE/diff.sh" "$HERE/difftree.py" "$HERE/wipe.sh" "$d/"
+	local d="$1"; shift; wipe "$d" || return; mkdir -p "$d"; cp "$HERE/diff.sh" "$HERE/difftree.py" "$HERE/wipe.sh" "$HERE/paths.sh" "$d/"
 	python3 -I - "$d/$2" "$3" "$4" <<'PY' || { echo "FAIL: mutation $1 does not apply"; return; }
 import sys
 p, old, new = sys.argv[1:]
@@ -478,6 +484,8 @@ mut "another device met late is only reported" difftree.py 'raise CleanRefused("
 mut "clean stops at the first error" difftree.py 'self.bad += 1' 'raise SystemExit(3)'
 mut "mode changed before the swap is looked at" difftree.py 'if (cur.st_dev, cur.st_ino) != (st.st_dev, st.st_ino):' 'if False:'
 mut "flags of a mode-000 file not cleared" difftree.py 'os.chflags(name, now.st_flags & ~BLOCKING, follow_symlinks=False)' 'pass'
+mut "a directory that cannot be listed passes the guard" wipe.sh 'l="$(ls -A "$d" 2> /dev/null)" || return 1' 'l="$(ls -A "$d" 2> /dev/null)"'
+mut "ppc engine takes the guest dir's name" paths.sh 'PPC_ENGINE="$ENGINES/ppc/build/ppcg_host"' 'PPC="$ENGINES/ppc/build/ppcg_host"; PPC_ENGINE="$PPC"'
 mut "wipe goes on after status 1" wipe.sh 'case "$rc" in 0|3) ;;' 'case "$rc" in 0|1|3) ;;'
 mut "wipe follows a link with a slash" wipe.sh 'rm -rf -x "${d%"${d##*[!/]}"}"' 'rm -rf -x "$d"'
 mut "wipe without rm -x" wipe.sh 'rm -rf -x "${d%' 'rm -rf "${d%'

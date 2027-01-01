@@ -6,6 +6,15 @@
 # gives and 127 a missing python3. rm -x (macOS only; GNU rm says --one-file-system) keeps rm on one device as a second net, and
 # there is no fallback to a plain rm: a rm that does not know it makes wipe_dir fail, and every caller stops on that.
 WIPE_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# wipe_guard DIR MARKER: 0 when wiping DIR is fine for a caller that wipes what it made: DIR is absent, holds the marker file,
+# or can be listed and is empty. A DIR that cannot be listed (mode 300 or 000) is refused: its content is not known.
+wipe_guard() {
+	local d="$1" m="$2" l
+	[ -e "$d" ] || return 0
+	[ ! -e "$d/$m" ] || return 0
+	l="$(ls -A "$d" 2> /dev/null)" || return 1
+	[ -z "$l" ]
+}
 wipe_dir() { # DIR
 	local d="$1" rc
 	[ -e "$d" ] || [ -L "$d" ] || return 0

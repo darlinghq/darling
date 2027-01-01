@@ -58,12 +58,12 @@ elif [ -x "$FEX" ]; then
 else skip x86_64 "BUILD_ONLY=1 src/startup/mldr/emu/fex/macos/run.sh"; skip i386 "BUILD_ONLY=1 src/startup/mldr/emu/fex/macos/run.sh"; fi
 
 # ppc through ppcg_host (the hello from emu/ppc/macos/mkguest.py; whether ppcg_host runs it is what this row finds out)
-if [ -x "$PPC" ]; then
+if [ -x "$PPC_ENGINE" ]; then
 	G="$OUT/g"; mkdir -p "$G"
 	python3 -I "$EMU/ppc/macos/mkguest.py" "$G/ppc"
 	python3 -I "$EMU/ppc/macos/mkguest.py" "$G/ppc-exit3" --mode exit3
-	row ppc hello "hello ppc" 0 "$G/ppc" -- "$PPC"
-	row ppc exit3 "" 3 "$G/ppc-exit3" -- "$PPC"
+	row ppc hello "hello ppc" 0 "$G/ppc" -- "$PPC_ENGINE"
+	row ppc exit3 "" 3 "$G/ppc-exit3" -- "$PPC_ENGINE"
 else skip ppc "PPC_EXTRA_TARGETS=ppcg_host BUILD_ONLY=1 src/startup/mldr/emu/ppc/macos/run.sh"; fi
 
 # A fat file with no runnable slice must start no engine: no banner, status 65, dmac: prefix

@@ -37,10 +37,11 @@ else COMMIT="unknown (not a git checkout)"; fi
 echo "ci: testing commit $COMMIT"
 MIN="${MIN_FREE_GIB:-10}"; case "$MIN" in ''|*[!0-9]*) echo "ci: MIN_FREE_GIB must be a number of GiB"; exit 64 ;; esac
 # --out is wiped on every run, so it must be new, empty, or an earlier ci.sh output (marker file)
-if [ -e "$CI_OUT" ] && [ ! -e "$CI_OUT/.dmac-ci" ] && [ -n "$(ls -A "$CI_OUT" 2> /dev/null)" ]; then
-	echo "ci: $CI_OUT exists and is not a ci.sh output dir; refusing to wipe it"; exit 64
+. "$HERE/wipe.sh"
+if ! wipe_guard "$CI_OUT" .dmac-ci; then
+	echo "ci: $CI_OUT exists and is not a ci.sh output dir, or cannot be listed; refusing to wipe it"; exit 64
 fi
-. "$HERE/wipe.sh"; wipe_dir "$CI_OUT" || exit 2; mkdir -p "$CI_OUT/fail" && CI_OUT="$(cd "$CI_OUT" && pwd -P)" || exit 2
+wipe_dir "$CI_OUT" || exit 2; mkdir -p "$CI_OUT/fail" && CI_OUT="$(cd "$CI_OUT" && pwd -P)" || exit 2
 : > "$CI_OUT/.dmac-ci"; echo "$COMMIT" > "$CI_OUT/commit.txt"
 free="$(df -k "$CI_OUT" | awk 'NR == 2 { print int($4 / 1048576) }')"
 [ "$free" -ge "$MIN" ] || { echo "ci: only $free GiB free where $CI_OUT is, below MIN_FREE_GIB=$MIN"; exit 2; }
