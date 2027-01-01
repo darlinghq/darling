@@ -94,6 +94,23 @@ static int fake_map(void *ctx, uint32_t length, uint8_t **host, uint32_t *addres
 	return *host != NULL;
 }
 
+/* the regions given back: each must be one that is mapped, whole */
+static unsigned unmap_calls, unmap_wrong;
+
+static void fake_unmap(void *ctx, uint8_t *host, uint32_t length)
+{
+	struct fake *f = ctx;
+	unsigned i;
+
+	unmap_calls++;
+	for (i = 0; i < FAKE_MAPS; i++)
+		if (f->mem[i] == host && f->map_len[i] == length) {
+			f->map_len[i] = 0;
+			return;
+		}
+	unmap_wrong++;
+}
+
 static int fake_protect(void *ctx, uint8_t *host, uint32_t length, unsigned prot)
 {
 	struct fake *f = ctx;
@@ -309,6 +326,34 @@ static const uint8_t *block_of(const struct fake *f, uint32_t address)
 static uint32_t be32(const uint8_t *p)
 {
 	return (uint32_t)p[0] << 24 | (uint32_t)p[1] << 16 | (uint32_t)p[2] << 8 | p[3];
+}
+
+/* The last close of a connection gives the memory of its sections back, and only that */
+static void test_sections_released(void)
+{
+	struct fake fk;
+	struct cfm_host h;
+	struct cfm_fragments fr;
+	struct cfm_connection *c = NULL;
+	uint8_t file[CAP];
+	uint32_t main_at = 0;
+	unsigned i, sections = 0;
+	size_t len = fixture_build("lifecycle", file, sizeof file);
+
+	fake_init(&fk);
+	h = host_of(&fk);
+	h.unmap = fake_unmap;
+	unmap_calls = unmap_wrong = 0;
+	CHECK("unmap: the table starts", cfm_fragments_init(&fr, &h));
+	CHECK("unmap: a container is prepared, twice", cfm_get_mem_fragment(&fr, file, (uint32_t)len, "Lib", CFM_LOAD_REFERENCE, &c, &main_at)
+		== CFM_FRAG_OK && cfm_get_mem_fragment(&fr, file, (uint32_t)len, "Lib", CFM_LOAD_REFERENCE, &c, &main_at) == CFM_FRAG_OK);
+	for (i = 0; c != NULL && i < c->fragment->section_count; i++)
+		sections += c->fragment->section_address[i] != 0;
+	CHECK("unmap: the first close keeps the sections", cfm_close_connection(&fr, c) == CFM_FRAG_OK && unmap_calls == 0);
+	CHECK("unmap: the last close gives each of them back once", cfm_close_connection(&fr, c) == CFM_FRAG_OK && sections != 0
+		&& unmap_calls == sections && unmap_wrong == 0);
+	cfm_fragments_destroy(&fr);
+	fake_release(&fk);
 }
 
 static void test_disk_fragment(void)
@@ -1030,6 +1075,7 @@ int main(void)
 {
 	alarm(60);   /* a call that waits for a lock its own caller holds ends the test, it does not hang it */
 	test_lifecycle();
+	test_sections_released();
 	test_disk_fragment();
 	test_counts();
 	test_hooks();
