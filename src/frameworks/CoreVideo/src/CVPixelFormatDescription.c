@@ -173,6 +173,7 @@ static void ensureRegistryInitializedLocked(void)
 		{ kCVPixelFormatType_OneComponent32Float,32, 32, 1, false, false, true,  false, NULL },
 		{ kCVPixelFormatType_TwoComponent8,      16,  8, 1, false, false, false, false, NULL },
 		{ kCVPixelFormatType_422YpCbCr8,         32,  8, 2, false, false, false, true,  &kCVPixelFormatComponentRange_VideoRange },
+		{ kCVPixelFormatType_4444YpCbCrA8,       32,  8, 1, false, true,  false, true,  &kCVPixelFormatComponentRange_VideoRange },
 		{ kCVPixelFormatType_422YpCbCr8_yuvs,    32,  8, 2, false, false, false, true,  &kCVPixelFormatComponentRange_VideoRange },
 	};
 
@@ -193,6 +194,19 @@ static void ensureRegistryInitializedLocked(void)
 		{ 16, 8, 2, 1 },
 	};
 
+	static const struct PlaneSpec biPlanar444[] = {
+		{  8, 8, 1, 1 },
+		{ 16, 8, 1, 1 },
+	};
+	static const struct PlaneSpec biPlanar42010[] = {
+		{ 16, 10, 1, 1 },
+		{ 32, 10, 2, 2 },
+	};
+
+	addPlanarFormatLocked(kCVPixelFormatType_420YpCbCr8PlanarFullRange, 3, planar420, kCVPixelFormatComponentRange_FullRange);
+	addPlanarFormatLocked(kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange, 2, biPlanar42010, kCVPixelFormatComponentRange_VideoRange);
+	addPlanarFormatLocked(kCVPixelFormatType_420YpCbCr10BiPlanarFullRange, 2, biPlanar42010, kCVPixelFormatComponentRange_FullRange);
+	addPlanarFormatLocked(kCVPixelFormatType_444YpCbCr8BiPlanarVideoRange, 2, biPlanar444, kCVPixelFormatComponentRange_VideoRange);
 	addPlanarFormatLocked(kCVPixelFormatType_420YpCbCr8Planar, 3, planar420, kCVPixelFormatComponentRange_VideoRange);
 	addPlanarFormatLocked(kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, 2, biPlanar420, kCVPixelFormatComponentRange_VideoRange);
 	addPlanarFormatLocked(kCVPixelFormatType_420YpCbCr8BiPlanarFullRange, 2, biPlanar420, kCVPixelFormatComponentRange_FullRange);

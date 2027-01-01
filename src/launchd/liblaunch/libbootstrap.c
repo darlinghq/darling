@@ -67,7 +67,18 @@ bootstrap_create_server(mach_port_t bp, cmd_t server_cmd, uid_t server_uid, bool
 kern_return_t
 bootstrap_subset(mach_port_t bp, mach_port_t requestor_port, mach_port_t *subset_port)
 {
-	return vproc_mig_subset(bp, requestor_port, subset_port);
+	kern_return_t kr = vproc_mig_subset(bp, requestor_port, subset_port);
+
+	if (kr == VPROC_ERR_TRY_PER_USER) {
+		mach_port_t puc;
+
+		if (vproc_mig_lookup_per_user_context(bp, 0, &puc) == 0) {
+			kr = vproc_mig_subset(puc, requestor_port, subset_port);
+			mach_port_deallocate(mach_task_self(), puc);
+		}
+	}
+
+	return kr;
 }
 
 kern_return_t

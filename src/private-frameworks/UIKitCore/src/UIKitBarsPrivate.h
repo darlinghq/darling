@@ -42,6 +42,9 @@
 - (CGFloat)_contentHeight;
 @end
 
+/* Whether bar buttons stand on glass, as in programs for macOS 26. */
+FOUNDATION_EXPORT BOOL _UIKitBarsHaveGlass(void) __attribute__((visibility("hidden")));
+
 /* Shows a menu below a view. */
 FOUNDATION_EXPORT void _UIKitShowBarMenu(UIMenu * _Nonnull menu, UIView * _Nullable view) __attribute__((visibility("hidden")));
 

@@ -275,6 +275,7 @@ OSStatus AudioDeviceDuck(AudioDeviceID inDevice, Float32 inDuckedLevel,
 		const AudioTimeStamp* inStartTime, Float32 inRampDuration);
 
 OSStatus AudioHardwareGetProperty(AudioHardwarePropertyID inPropId, UInt32* ioPropertyDataSize, void* outPropertyData);
+OSStatus AudioHardwareSetProperty(AudioHardwarePropertyID inPropertyID, UInt32 inPropertyDataSize, const void* inPropertyData);
 OSStatus AudioHardwareGetPropertyInfo(AudioHardwarePropertyID inPropertyID, UInt32* outSize, Boolean* outWritable);
 
 // Deprecated: AudioObjectAddPropertyListener on kAudioObjectSystemObject does the same.
@@ -284,6 +285,14 @@ OSStatus AudioHardwareAddPropertyListener(AudioHardwarePropertyID inPropertyID,
 		AudioHardwarePropertyListenerProc inProc, void* inClientData);
 OSStatus AudioHardwareRemovePropertyListener(AudioHardwarePropertyID inPropertyID,
 		AudioHardwarePropertyListenerProc inProc);
+
+typedef OSStatus (*AudioDevicePropertyListenerProc)(AudioDeviceID inDevice, UInt32 inChannel,
+		Boolean isInput, AudioDevicePropertyID inPropertyID, void* inClientData);
+
+OSStatus AudioDeviceAddPropertyListener(AudioDeviceID inDevice, UInt32 inChannel, Boolean isInput,
+		AudioDevicePropertyID inPropertyID, AudioDevicePropertyListenerProc inProc, void* inClientData);
+OSStatus AudioDeviceRemovePropertyListener(AudioDeviceID inDevice, UInt32 inChannel, Boolean isInput,
+		AudioDevicePropertyID inPropertyID, AudioDevicePropertyListenerProc inProc);
 
 // The transport of a device (kAudioDevicePropertyTransportType)
 enum

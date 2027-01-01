@@ -681,4 +681,48 @@ EMAIL_EXPORT @interface EMThread : EMQueryingCollection @end
 - (instancetype)initWithUserDefaults:(NSUserDefaults *)defaults keyPath:(NSString *)keyPath keyRepresentsDisabled:(BOOL)disabled handler:(void (^)(NSString *key, BOOL enabled))handler;
 @end
 
+@interface EMHideMyEmail (Compose)
++ (instancetype)sharedInstance;
+- (BOOL)isAvailable;
+@end
+
+@interface EMDaemonInterface (Startup)
+- (instancetype)initWithDirectConnectionToMaild;
+- (instancetype)initWithListenerEndpoint:(id)endpoint;
+- (void)checkInMailAppEndpoint:(id)endpoint;
+- (id)listenerEndpoint;
+- (EMVIPManager *)vipManager;
+- (EMMailboxRepository *)mailboxRepository;
+- (EMMessageRepository *)messageRepository;
+- (EMSenderRepository *)senderRepository;
+@end
+
+@interface EMRemoteContentURLSession (Compose)
+- (instancetype)initWithCache:(EMRemoteContentURLCache *)cache;
+- (EMRemoteContentURLCache *)cache;
+@end
+
+@interface EMRemoteContentURLSchemeHandler (Compose)
+- (instancetype)initWithSession:(EMRemoteContentURLSession *)session
+                   schemePrefix:(NSString *)schemePrefix
+                  allowProxying:(BOOL)allowProxying;
+- (EMRemoteContentURLSession *)session;
+- (NSString *)schemePrefix;
+- (BOOL)allowProxying;
+- (NSString *)remoteContentHTTPScheme;
+- (NSString *)remoteContentHTTPSScheme;
+- (void)setOnWebViewConfiguration:(id)configuration;
+- (void)webView:(id)webView startURLSchemeTask:(id)urlSchemeTask;
+- (void)webView:(id)webView stopURLSchemeTask:(id)urlSchemeTask;
+@end
+
+@interface EMWebViewScriptHandler (Compose)
++ (instancetype)addScriptHandlerForWebView:(id)webView
+                                       key:(NSString *)key
+                                   handler:(void (^)(id body))handler;
+- (NSString *)name;
+- (void (^)(id body))handler;
+- (void)userContentController:(id)userContentController didReceiveScriptMessage:(id)message;
+@end
+
 #endif

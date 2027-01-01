@@ -18,8 +18,10 @@
 */
 // The requests of AXUIElement.h
 #include "AXTransport.h"
+#include "AXUIElementInternal.h"
 #include <HIServices/AXValue.h>
 #include <CoreGraphics/CoreGraphics.h>
+#include <CoreGraphics/CoreGraphicsPrivate.h>
 
 // The result, if there is one, is only stored on success.
 static AXError request(AXUIElementRef element, AXOperation operation, CFStringRef name, CFTypeRef argument,
@@ -98,7 +100,12 @@ AXError AXUIElementSetAttributeValue(AXUIElementRef element, CFStringRef attribu
 {
 	if (element == NULL || attribute == NULL || value == NULL)
 		return kAXErrorIllegalArgument;
-	return request(element, kAXOperationSetValue, attribute, value, NULL);
+	const AXError error = request(element, kAXOperationSetValue, attribute, value, NULL);
+	// The application activates itself, but the window system can want the consent of the process that has the focus.
+	if (error == kAXErrorSuccess && element->token == 0 && CFEqual(attribute, CFSTR("AXFrontmost")) &&
+			CFEqual(value, kCFBooleanTrue))
+		_CGSGiveFocusToProcess(element->pid);
+	return error;
 }
 
 AXError AXUIElementCopyParameterizedAttributeNames(AXUIElementRef element, CFArrayRef *names)
@@ -137,13 +144,41 @@ AXError AXUIElementPerformAction(AXUIElementRef element, CFStringRef action)
 	return request(element, kAXOperationPerformAction, action, NULL, NULL);
 }
 
+// The process that has the frontmost window at a point, or 0
+static pid_t processAtPosition(CGPoint point)
+{
+	CFArrayRef windows = CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly, kCGNullWindowID);
+	pid_t pid = 0;
+
+	for (CFIndex i = 0; windows != NULL && pid == 0 && i < CFArrayGetCount(windows); i++) {
+		CFDictionaryRef window = CFArrayGetValueAtIndex(windows, i), bounds = CFDictionaryGetValue(window, kCGWindowBounds);
+		CFNumberRef owner = CFDictionaryGetValue(window, kCGWindowOwnerPID);
+		CGRect frame;
+		if (bounds != NULL && owner != NULL && CGRectMakeWithDictionaryRepresentation(bounds, &frame) &&
+				CGRectContainsPoint(frame, point))
+			CFNumberGetValue(owner, kCFNumberIntType, &pid);
+	}
+	if (windows != NULL)
+		CFRelease(windows);
+	return pid;
+}
+
 AXError AXUIElementCopyElementAtPosition(AXUIElementRef application, float x, float y, AXUIElementRef *element)
 {
 	if (application == NULL || element == NULL)
 		return kAXErrorIllegalArgument;
 	const CGPoint point = { x, y };
+	AXUIElementRef owner = NULL;
+	if (CFGetTypeID(application) == AXUIElementGetTypeID() && application->systemWide) {
+		const pid_t pid = processAtPosition(point);
+		if (pid == 0)
+			return kAXErrorNoValue;
+		application = owner = AXUIElementCreateApplication(pid);
+	}
 	AXValueRef argument = AXValueCreate(kAXValueTypeCGPoint, &point);
 	const AXError error = request(application, kAXOperationElementAtPosition, NULL, argument, element);
 	CFRelease(argument);
+	if (owner != NULL)
+		CFRelease(owner);
 	return error;
 }

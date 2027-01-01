@@ -695,3 +695,18 @@ OSStatus CMTagCollectionCreateFromData(CFDataRef data, CFAllocatorRef allocator,
 	}
 	return finishCollection(result, status, (Collection **)newCollectionOut);
 }
+
+// Private FigTagCollection wrappers for the public CMTagCollection functions.
+Boolean FigTagCollectionContainsTag(CMTagCollectionRef tagCollection, CMTag tag);
+Boolean FigTagCollectionContainsTag(CMTagCollectionRef tagCollection, CMTag tag)
+{
+	return CMTagCollectionContainsTag(tagCollection, tag);
+}
+
+OSStatus FigTagCollectionGetTagsWithCategory(CMTagCollectionRef tagCollection, CMTagCategory category,
+	CMTag *tagBuffer, CMItemCount tagBufferCount, CMItemCount *numberOfTagsCopied);
+OSStatus FigTagCollectionGetTagsWithCategory(CMTagCollectionRef tagCollection, CMTagCategory category,
+	CMTag *tagBuffer, CMItemCount tagBufferCount, CMItemCount *numberOfTagsCopied)
+{
+	return CMTagCollectionGetTagsWithCategory(tagCollection, category, tagBuffer, tagBufferCount, numberOfTagsCopied);
+}

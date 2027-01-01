@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* make_fixture <name> <out.pef>: writes one fixture of fixture.h (or toolbox-first, of fixture_first.h, mace, of fixture_mace.h, carbonlib, of fixture_carbonlib.h, cfrgdisk and cfrgdisk-rsrc, of fixture_cfrgdisk.h, quesa, of fixture_quesa.h, rave, of fixture_rave.h, bundle, of fixture_bundle.h, port, of fixture_port.h, window, of fixture_window.h, window-update, of fixture_window_update.h, wincoords, of fixture_wincoords.h, sysres, of fixture_sysres.h, cdef, of fixture_cdef.h, ldef, of fixture_ldef.h, wdef, of fixture_wdef.h, alert, of fixture_alert.h, stdfile, of fixture_stdfile.h, screenmode, of fixture_screenmode.h, depthkeep, of fixture_depthkeep.h, mbar, of fixture_mbar.h, vbl and vbl-rd, of fixture_vbl.h, qtmovie, of fixture_qtmovie.h, or volsize-carbon and volsize-classic, of fixture_volsize.h) to a file. */
+/* make_fixture <name> <out.pef>: writes one fixture of fixture.h (or toolbox-first, of fixture_first.h, mace, of fixture_mace.h, carbonlib, of fixture_carbonlib.h, internetconfig and internetconfig-icap, of fixture_internetconfig.h, cfrgdisk and cfrgdisk-rsrc, of fixture_cfrgdisk.h, quesa, of fixture_quesa.h, rave, of fixture_rave.h, bundle, of fixture_bundle.h, port, of fixture_port.h, window, of fixture_window.h, winrecord, of fixture_winrecord.h, winlist, of fixture_winlist.h, ctlrecord, of fixture_ctlrecord.h, cwtitle, of fixture_cwtitle.h, shortframe, of fixture_shortframe.h, window-update, of fixture_window_update.h, wincoords, of fixture_wincoords.h, sysres, of fixture_sysres.h, cdef, of fixture_cdef.h, ldef, of fixture_ldef.h, wdef, of fixture_wdef.h, alert, of fixture_alert.h, stdfile, of fixture_stdfile.h, screenmode, of fixture_screenmode.h, depthkeep, of fixture_depthkeep.h, mbar, of fixture_mbar.h, sane68k, of fixture_sane68k.h, menus, of fixture_menus.h, vbl and vbl-rd, of fixture_vbl.h, qtmovie, of fixture_qtmovie.h, or volsize-carbon and volsize-classic, of fixture_volsize.h, appfiles, of fixture_appfiles.h, odoc, of fixture_odoc.h) to a file. */
 #include <stdio.h>
 #include <string.h>
 
@@ -18,10 +18,15 @@
 #include "fixture_heap.h"
 #include "fixture_fileold.h"
 #include "fixture_vbl.h"
+#include "fixture_appfiles.h"
 #include "fixture_volsize.h"
+#include "fixture_odoc.h"
 #include "fixture_mace.h"
 #include "fixture_mbar.h"
+#include "fixture_sane68k.h"
+#include "fixture_menus.h"
 #include "fixture_carbonlib.h"
+#include "fixture_internetconfig.h"
 #include "fixture_cfrgdisk.h"
 #include "fixture_quesa.h"
 #include "fixture_qtmovie.h"
@@ -34,6 +39,13 @@
 #include "fixture_wincoords.h"
 #include "fixture_window.h"
 #include "fixture_window_update.h"
+#include "fixture_quitres.h"
+#include "fixture_applibs.h"
+#include "fixture_winrecord.h"
+#include "fixture_winlist.h"
+#include "fixture_ctlrecord.h"
+#include "fixture_cwtitle.h"
+#include "fixture_shortframe.h"
 
 int main(int argc, char **argv)
 {
@@ -42,7 +54,7 @@ int main(int argc, char **argv)
 	FILE *f;
 
 	if (argc != 3) {
-		fprintf(stderr, "usage: make_fixture <hello|lifecycle|init-fails|missing-lib|missing-sym|weak-lib|setjmp|foreign-range|foreign-key|slots|toolbox-first|mace|carbonlib|cfrgdisk|cfrgdisk-rsrc|quesa|rave|bundle|port|window|window-update|wincoords|sysres|cdef|ldef|wdef|fcb|own|drvq|heap|vbl|vbl-rd|auxwin|alert|stdfile|screenmode|depthkeep|mbar|fileold|qtmovie|curapref|volsize-carbon|volsize-classic> <out.pef>\n");
+		fprintf(stderr, "usage: make_fixture <hello|lifecycle|init-fails|missing-lib|missing-sym|weak-lib|setjmp|foreign-range|foreign-key|slots|toolbox-first|mace|carbonlib|internetconfig|internetconfig-icap|cfrgdisk|cfrgdisk-rsrc|quesa|rave|bundle|port|window|winrecord|winlist|ctlrecord|cwtitle|shortframe|window-update|wincoords|sysres|cdef|ldef|wdef|fcb|own|drvq|heap|vbl|vbl-rd|auxwin|alert|stdfile|screenmode|depthkeep|mbar|sane68k|menus|fileold|qtmovie|curapref|volsize-carbon|volsize-classic|appfiles|odoc|quitres-exit|quitres-return|quitres-crash> <out.pef>\n");
 		return 2;
 	}
 	/* larger than the others, and with a second file */
@@ -53,8 +65,22 @@ int main(int argc, char **argv)
 		}
 		return 0;
 	}
+	/* a folder of files */
+	if (strcmp(argv[1], "applibs") == 0) {
+		if (!fx_applibs(argv[2])) {
+			fprintf(stderr, "make_fixture: cannot write %s\n", argv[2]);
+			return 1;
+		}
+		return 0;
+	}
 	if (strcmp(argv[1], "toolbox-first") == 0)
 		len = fx_toolbox_first(b);
+	else if (strcmp(argv[1], "quitres-exit") == 0)
+		len = fx_quitres(b, FXQR_EXIT);
+	else if (strcmp(argv[1], "quitres-return") == 0)
+		len = fx_quitres(b, FXQR_RETURN);
+	else if (strcmp(argv[1], "quitres-crash") == 0)
+		len = fx_quitres(b, FXQR_CRASH);
 	else if (strcmp(argv[1], "volsize-carbon") == 0)
 		len = fx_volsize(b, "CarbonLib");
 	else if (strcmp(argv[1], "volsize-classic") == 0)
@@ -63,6 +89,10 @@ int main(int argc, char **argv)
 		len = fx_mace(b);
 	else if (strcmp(argv[1], "carbonlib") == 0)
 		len = fx_carbonlib(b);
+	else if (strcmp(argv[1], "internetconfig") == 0)
+		len = fx_internetconfig(b, "InternetConfigLib");
+	else if (strcmp(argv[1], "internetconfig-icap") == 0)
+		len = fx_internetconfig(b, "ICAp;InternetConfigLib");
 	else if (strcmp(argv[1], "cfrgdisk") == 0) {
 		uint32_t app_length, part_offset, part_length;
 
@@ -79,6 +109,16 @@ int main(int argc, char **argv)
 		len = fx_bundle(b);
 	else if (strcmp(argv[1], "window") == 0)
 		len = fx_window(b);
+	else if (strcmp(argv[1], "winrecord") == 0)
+		len = fx_winrecord(b, sizeof b);
+	else if (strcmp(argv[1], "winlist") == 0)
+		len = fx_winlist(b, sizeof b);
+	else if (strcmp(argv[1], "ctlrecord") == 0)
+		len = fx_ctlrecord(b, sizeof b);
+	else if (strcmp(argv[1], "shortframe") == 0)
+		len = fx_shortframe(b, sizeof b);
+	else if (strcmp(argv[1], "cwtitle") == 0)
+		len = fx_cwtitle(b, sizeof b);
 	else if (strcmp(argv[1], "window-update") == 0)
 		len = fx_window_update(b);
 	else if (strcmp(argv[1], "wincoords") == 0)
@@ -101,6 +141,10 @@ int main(int argc, char **argv)
 		len = fx_vbl(b, 0);
 	else if (strcmp(argv[1], "vbl-rd") == 0)
 		len = fx_vbl(b, 1);
+	else if (strcmp(argv[1], "appfiles") == 0)
+		len = fx_appfiles(b);
+	else if (strcmp(argv[1], "odoc") == 0)
+		len = fx_odoc(b);
 	else if (strcmp(argv[1], "auxwin") == 0)
 		len = fx_auxwin(b);
 	else if (strcmp(argv[1], "cdef") == 0)
@@ -115,8 +159,12 @@ int main(int argc, char **argv)
 		len = fx_screenmode(b);
 	else if (strcmp(argv[1], "depthkeep") == 0)
 		len = fx_depthkeep(b);
+	else if (strcmp(argv[1], "sane68k") == 0)
+		len = fx_sane68k(b);
 	else if (strcmp(argv[1], "mbar") == 0)
 		len = fx_mbar(b);
+	else if (strcmp(argv[1], "menus") == 0)
+		len = fx_menus(b);
 	else if (strcmp(argv[1], "port") == 0) {
 		unsigned bctrl[FXP_STEPS];
 

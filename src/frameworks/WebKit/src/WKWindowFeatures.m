@@ -18,6 +18,25 @@
 */
 
 #import <WebKit/WKWindowFeatures.h>
+#import <CoreGraphics/CoreGraphics.h>
+#if __has_feature(objc_arc)
+
+@implementation WKWindowFeatures
+
+- (instancetype)_initWithWindowRect:(CGRect)rect {
+    if ((self = [super init]) && !CGRectIsNull(rect)) {
+        _x = @(rect.origin.x);
+        _y = @(rect.origin.y);
+        _width = @(rect.size.width);
+        _height = @(rect.size.height);
+    }
+    return self;
+}
+
+@end
+
+#else
+#pragma clang diagnostic ignored "-Wobjc-property-implementation"
 #import <darling-stub-forwarding.h>
 
 @implementation WKWindowFeatures
@@ -39,3 +58,5 @@
 }
 
 @end
+
+#endif

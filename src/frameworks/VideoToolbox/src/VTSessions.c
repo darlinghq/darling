@@ -157,6 +157,8 @@ struct OpaqueVTDecompressionSession {
 	int32_t height;
 	OSType outputPixelFormat;
 	CFDictionaryRef destinationAttributes;
+	int32_t outputWidth, outputHeight; // the size that the destination attributes ask for; 0 for that of the picture
+	VTPixelTransferSessionRef transfer; // scales the pictures to it; used under lock
 
 	VTDecompressionOutputCallbackRecord outputCallbackRecord;
 
@@ -295,6 +297,15 @@ static void remove_pending_frame(struct OpaqueVTDecompressionSession *session, P
 
 #pragma mark - CFRuntime Class
 
+static void release_transfer(struct OpaqueVTDecompressionSession *session)
+{
+	if (session->transfer) {
+		VTPixelTransferSessionInvalidate(session->transfer);
+		CFRelease(session->transfer);
+		session->transfer = NULL;
+	}
+}
+
 static void VTDecompressionSessionFinalize(CFTypeRef cf)
 {
 	struct OpaqueVTDecompressionSession *session = (struct OpaqueVTDecompressionSession *)cf;
@@ -323,6 +334,7 @@ static void VTDecompressionSessionFinalize(CFTypeRef cf)
 			session->sws[i] = NULL;
 		}
 	}
+	release_transfer(session);
 
 	PendingFrame *curr = session->pendingFramesHead;
 	while (curr) {
@@ -514,20 +526,6 @@ static inline uint8_t clamp_u8(int v)
 	return (uint8_t)(v < 0 ? 0 : (v > 255 ? 255 : v));
 }
 
-static bool output_format_supported(OSType format)
-{
-	switch (format) {
-	case kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange:
-	case kCVPixelFormatType_420YpCbCr8BiPlanarFullRange:
-	case kCVPixelFormatType_420YpCbCr8Planar:
-	case kCVPixelFormatType_32BGRA:
-	case kCVPixelFormatType_32ARGB:
-		return true;
-	default:
-		return false;
-	}
-}
-
 // Whether the conversion below can turn a decoded frame of this format into the output format.
 static bool frame_convertible(int frameFormat, OSType outputFormat)
 {
@@ -544,6 +542,12 @@ static bool frame_convertible(int frameFormat, OSType outputFormat)
 	default:
 		return false;
 	}
+}
+
+static bool output_format_supported(OSType format)
+{
+	return frame_convertible(AV_PIX_FMT_YUV420P, format) ||
+		(VTPixelTransferFormatSupported(format) && VTPixelTransferAvailable());
 }
 
 // The conversion matrix of a 4:2:0 frame follows its colour space (BT.709 when it is unspecified and the
@@ -727,8 +731,18 @@ static OSStatus create_pixel_buffer_from_avframe(
 	OSType pixelFormat = session->outputPixelFormat;
 	if (pixelFormat == 0)
 		pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
-	if (!frame_convertible(frame->format, pixelFormat))
-		return kVTVideoDecoderUnsupportedDataFormatErr;
+	bool intermediate = !frame_convertible(frame->format, pixelFormat);
+	if (intermediate) {
+		if (frame->format == AV_PIX_FMT_BGRA)
+			pixelFormat = kCVPixelFormatType_32BGRA;
+		else if (frame->format == AV_PIX_FMT_ARGB)
+			pixelFormat = kCVPixelFormatType_32ARGB;
+		else
+			pixelFormat = frame->format == AV_PIX_FMT_YUVJ420P || frame->color_range == AVCOL_RANGE_JPEG ?
+				kCVPixelFormatType_420YpCbCr8BiPlanarFullRange : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
+		if (!frame_convertible(frame->format, pixelFormat))
+			return kVTVideoDecoderUnsupportedDataFormatErr;
+	}
 
 	CVPixelBufferRef pixbuf = NULL;
 	OSStatus allocStatus = create_locked_decode_buffer(session, width, height, pixelFormat, &pixbuf);
@@ -748,7 +762,7 @@ static OSStatus create_pixel_buffer_from_avframe(
 			}
 			size_t uvHeight = (height + 1) / 2;
 			for (size_t y = 0; y < uvHeight; y++) {
-				memcpy(dstUV + y * dstStrideUV, frame->data[1] + y * frame->linesize[1], width);
+				memcpy(dstUV + y * dstStrideUV, frame->data[1] + y * frame->linesize[1], (width + 1) / 2 * 2);
 			}
 		} else {
 			const uint8_t *srcY = frame->data[0];
@@ -817,6 +831,14 @@ static OSStatus create_pixel_buffer_from_avframe(
 		CVBufferSetAttachment((CVBufferRef)pixbuf, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_709_2, kCVAttachmentMode_ShouldPropagate);
 	else if (frame->colorspace == AVCOL_SPC_BT2020_NCL)
 		CVBufferSetAttachment((CVBufferRef)pixbuf, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_2020, kCVAttachmentMode_ShouldPropagate);
+	else if (intermediate && (pixelFormat == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange ||
+		pixelFormat == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange)) {
+		CFStringRef matrix = VTPixelTransferMatrixForColorSpace(frame->colorspace);
+		if (!matrix && !CVBufferGetAttachment(pixbuf, kCVImageBufferYCbCrMatrixKey, NULL))
+			matrix = height >= 720 ? kCVImageBufferYCbCrMatrix_ITU_R_709_2 : kCVImageBufferYCbCrMatrix_ITU_R_601_4;
+		if (matrix)
+			CVBufferSetAttachment(pixbuf, kCVImageBufferYCbCrMatrixKey, matrix, kCVAttachmentMode_ShouldPropagate);
+	}
 
 	*pixelBufferOut = pixbuf;
 	return noErr;
@@ -930,6 +952,8 @@ OSStatus VTDecompressionSessionSetProperty(VTDecompressionSessionRef session, CF
 	} else {
 		CFDictionaryRemoveValue(session->customProperties, propertyKey);
 	}
+	if (CFEqual(propertyKey, kVTDecompressionPropertyKey_PixelTransferProperties))
+		release_transfer(session); // the next picture makes one with the new properties
 	pthread_mutex_unlock(&session->lock);
 	return noErr;
 }
@@ -1102,6 +1126,8 @@ OSStatus VTSessionSetProperty(VTSessionRef session, CFStringRef propertyKey, CFT
 		return VTDecompressionSessionSetProperty((VTDecompressionSessionRef)session, propertyKey, propertyValue);
 	if (CFGetTypeID(session) == VTCompressionSessionGetTypeID())
 		return VTCompressionSessionSetPropertyInternal(session, propertyKey, propertyValue);
+	if (CFGetTypeID(session) == VTPixelTransferSessionGetTypeID())
+		return VTPixelTransferSessionSetPropertyInternal(session, propertyKey, propertyValue);
 	return kVTInvalidSessionErr;
 }
 
@@ -1113,6 +1139,8 @@ OSStatus VTSessionSetProperties(VTSessionRef session, CFDictionaryRef propertyDi
 		return VTDecompressionSessionSetProperties((VTDecompressionSessionRef)session, propertyDictionary);
 	if (CFGetTypeID(session) == VTCompressionSessionGetTypeID())
 		return VTCompressionSessionSetPropertiesInternal(session, propertyDictionary);
+	if (CFGetTypeID(session) == VTPixelTransferSessionGetTypeID())
+		return VTPixelTransferSessionSetPropertiesInternal(session, propertyDictionary);
 	return kVTInvalidSessionErr;
 }
 
@@ -1127,6 +1155,8 @@ OSStatus VTSessionCopyProperty(VTSessionRef session, CFStringRef propertyKey, CF
 		return VTDecompressionSessionCopyProperty((VTDecompressionSessionRef)session, propertyKey, allocator, propertyValueOut);
 	if (CFGetTypeID(session) == VTCompressionSessionGetTypeID())
 		return VTCompressionSessionCopyPropertyInternal(session, propertyKey, allocator, propertyValueOut);
+	if (CFGetTypeID(session) == VTPixelTransferSessionGetTypeID())
+		return VTPixelTransferSessionCopyPropertyInternal(session, propertyKey, propertyValueOut);
 	return kVTInvalidSessionErr;
 }
 
@@ -1140,6 +1170,8 @@ OSStatus VTSessionCopySupportedPropertyDictionary(VTSessionRef session, CFDictio
 		return VTDecompressionSessionCopySupportedPropertyDictionary((VTDecompressionSessionRef)session, supportedPropertyDictionaryOut);
 	if (CFGetTypeID(session) == VTCompressionSessionGetTypeID())
 		return VTCompressionSessionCopySupportedPropertyDictionaryInternal(session, supportedPropertyDictionaryOut);
+	if (CFGetTypeID(session) == VTPixelTransferSessionGetTypeID())
+		return VTPixelTransferSessionCopySupportedPropertyDictionaryInternal(session, supportedPropertyDictionaryOut);
 	return kVTInvalidSessionErr;
 }
 
@@ -1384,6 +1416,16 @@ static OSStatus open_decoder(const AVCodec *codec, enum AVCodecID codecId, CMVid
 	return noErr;
 }
 
+static int32_t requested_length(CFDictionaryRef attributes, CFStringRef key)
+{
+	CFTypeRef value = CFDictionaryGetValue(attributes, key);
+	int32_t length = 0;
+	if (value == NULL || CFGetTypeID(value) != CFNumberGetTypeID() ||
+	    !CFNumberGetValue((CFNumberRef)value, kCFNumberSInt32Type, &length) || length < 0)
+		return 0;
+	return length;
+}
+
 OSStatus VTDecompressionSessionCreateWithOptions(
 	CFAllocatorRef allocator,
 	CMVideoFormatDescriptionRef videoFormatDescription,
@@ -1473,6 +1515,8 @@ OSStatus VTDecompressionSessionCreateWithOptions(
 	bool outputFormatFound = false;
 	if (destinationImageBufferAttributes != NULL) {
 		session->destinationAttributes = (CFDictionaryRef)CFRetain(destinationImageBufferAttributes);
+		session->outputWidth = requested_length(destinationImageBufferAttributes, kCVPixelBufferWidthKey);
+		session->outputHeight = requested_length(destinationImageBufferAttributes, kCVPixelBufferHeightKey);
 		CFTypeRef fmt = CFDictionaryGetValue(destinationImageBufferAttributes, kCVPixelBufferPixelFormatTypeKey);
 		if (fmt != NULL) {
 			// A single format or a list in order of preference: the first one that can be produced is used.
@@ -1606,10 +1650,14 @@ OSStatus VTDecompressionSessionCopyBlackPixelBuffer(VTDecompressionSessionRef se
 				memset(dst + y * dstStride, 0x80, uvWidth);
 			}
 		}
-	} else {
+	} else if (pixelFormat == kCVPixelFormatType_32BGRA || pixelFormat == kCVPixelFormatType_32ARGB) {
 		uint8_t *dst = (uint8_t*)CVPixelBufferGetBaseAddress(pixbuf);
 		size_t totalBytes = CVPixelBufferGetDataSize(pixbuf);
 		memset(dst, 0, totalBytes);
+	} else if (!VTPixelTransferFillBlack(pixbuf)) {
+		CVPixelBufferUnlockBaseAddress(pixbuf, 0);
+		CVPixelBufferRelease(pixbuf);
+		return kVTPixelTransferNotSupportedErr;
 	}
 
 	CVPixelBufferUnlockBaseAddress(pixbuf, 0);
@@ -1637,6 +1685,41 @@ static void deliver_frame(struct OpaqueVTDecompressionSession *session, PendingF
 	free_pending_frame(pf);
 }
 
+// Transfers to the requested format and size when the direct path did not provide both.
+static OSStatus transfer_to_requested_output(struct OpaqueVTDecompressionSession *session, CVPixelBufferRef *image)
+{
+	size_t width = CVPixelBufferGetWidth(*image), height = CVPixelBufferGetHeight(*image);
+	size_t wantedWidth = session->outputWidth ? session->outputWidth : width;
+	size_t wantedHeight = session->outputHeight ? session->outputHeight : height;
+	OSType wantedFormat = session->outputPixelFormat;
+	if (width == wantedWidth && height == wantedHeight && CVPixelBufferGetPixelFormatType(*image) == wantedFormat)
+		return noErr;
+
+	if (session->transfer == NULL) {
+		OSStatus status = VTPixelTransferSessionCreate(kCFAllocatorDefault, &session->transfer);
+		if (status != noErr) {
+			session->transfer = NULL;
+			return status;
+		}
+		CFTypeRef properties = CFDictionaryGetValue(session->customProperties, kVTDecompressionPropertyKey_PixelTransferProperties);
+		if (properties && CFGetTypeID(properties) == CFDictionaryGetTypeID())
+			VTSessionSetProperties(session->transfer, (CFDictionaryRef)properties);
+	}
+	CVPixelBufferRef scaled = NULL;
+	OSStatus status = create_locked_decode_buffer(session, wantedWidth, wantedHeight, wantedFormat, &scaled);
+	if (status != noErr)
+		return status;
+	CVPixelBufferUnlockBaseAddress(scaled, 0);
+	status = VTPixelTransferSessionTransferImage(session->transfer, *image, scaled);
+	if (status != noErr) {
+		CVPixelBufferRelease(scaled);
+		return status;
+	}
+	CVPixelBufferRelease(*image);
+	*image = scaled;
+	return noErr;
+}
+
 static void deliver_picture(struct OpaqueVTDecompressionSession *session, PendingFrame *pf, AVFrame *frame)
 {
 	if (pf->decodeFlags & kVTDecodeFrame_DoNotOutputFrame) {
@@ -1650,7 +1733,9 @@ static void deliver_picture(struct OpaqueVTDecompressionSession *session, Pendin
 	frame->height -= frame->crop_top + frame->crop_bottom;
 	CVPixelBufferRef image = NULL;
 	OSStatus status = create_pixel_buffer_from_avframe(session, frame, &image);
-	deliver_frame(session, pf, status, 0, image);
+	if (status == noErr)
+		status = transfer_to_requested_output(session, &image);
+	deliver_frame(session, pf, status, 0, status == noErr ? image : NULL);
 	if (image)
 		CVPixelBufferRelease(image);
 }
@@ -2184,22 +2269,4 @@ Boolean VTIsStereoMVHEVCDecodeSupported(void)
 // because their effect is unknown.
 void VTApplyRestrictions(int restrictions)
 {
-}
-
-#pragma mark - Pixel Transfer Stubs
-
-OSStatus VTPixelTransferSessionCreate(CFAllocatorRef allocator, VTPixelTransferSessionRef *pixelTransferSessionOut)
-{
-	if (pixelTransferSessionOut != NULL)
-		*pixelTransferSessionOut = NULL;
-	return kVTPixelTransferNotSupportedErr;
-}
-
-void VTPixelTransferSessionInvalidate(VTPixelTransferSessionRef session) { }
-CFTypeID VTPixelTransferSessionGetTypeID(void) { return 0; }
-
-OSStatus VTPixelTransferSessionTransferImage(VTPixelTransferSessionRef session, CVPixelBufferRef sourceBuffer,
-	CVPixelBufferRef destinationBuffer)
-{
-	return kVTInvalidSessionErr;
 }

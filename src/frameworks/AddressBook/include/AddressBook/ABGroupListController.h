@@ -17,8 +17,9 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <Foundation/Foundation.h>
+#import <AddressBook/ABBookStateSaving.h>
 
-@interface ABGroupListController : NSObject
+@interface ABGroupListController : NSObject <ABBookStateSaving>
 
 @end

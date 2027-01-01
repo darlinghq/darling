@@ -86,6 +86,13 @@ enum {
 	teFromRecal = 16
 };
 
+enum {
+	teFind = 0,
+	teHighlight = 1,
+	teDraw = -1,
+	teCaret = -2
+};
+
 typedef void (*HighHookProcPtr)(const Rect* r, TEPtr pTE);
 typedef Boolean (*EOLHookProcPtr)(char theChar, TEPtr pTE, TEHandle hTE);
 typedef void (*CaretHookProcPtr)(const Rect* r, TEPtr pTE);
@@ -113,6 +120,66 @@ typedef TERecalcProcPtr TERecalcUPP;
 typedef TEDoTextProcPtr TEDoTextUPP;
 typedef TEClickLoopProcPtr TEClickLoopUPP;
 typedef WordBreakProcPtr WordBreakUPP;
+
+#if !__LP64__
+HighHookUPP NewHighHookUPP(HighHookProcPtr userRoutine);
+void DisposeHighHookUPP(HighHookUPP userUPP);
+void InvokeHighHookUPP(const Rect* r, TEPtr pTE, HighHookUPP userUPP);
+
+EOLHookUPP NewEOLHookUPP(EOLHookProcPtr userRoutine);
+void DisposeEOLHookUPP(EOLHookUPP userUPP);
+Boolean InvokeEOLHookUPP(char theChar, TEPtr pTE, TEHandle hTE, EOLHookUPP userUPP);
+
+CaretHookUPP NewCaretHookUPP(CaretHookProcPtr userRoutine);
+void DisposeCaretHookUPP(CaretHookUPP userUPP);
+void InvokeCaretHookUPP(const Rect* r, TEPtr pTE, CaretHookUPP userUPP);
+
+WidthHookUPP NewWidthHookUPP(WidthHookProcPtr userRoutine);
+void DisposeWidthHookUPP(WidthHookUPP userUPP);
+unsigned InvokeWidthHookUPP(unsigned short textLen, unsigned short textOffset, void* textBufferPtr, TEPtr pTE, TEHandle hTE,
+	WidthHookUPP userUPP);
+
+TextWidthHookUPP NewTextWidthHookUPP(TextWidthHookProcPtr userRoutine);
+void DisposeTextWidthHookUPP(TextWidthHookUPP userUPP);
+unsigned InvokeTextWidthHookUPP(unsigned short textLen, unsigned short textOffset, void* textBufferPtr, TEPtr pTE,
+	TEHandle hTE, TextWidthHookUPP userUPP);
+
+NWidthHookUPP NewNWidthHookUPP(NWidthHookProcPtr userRoutine);
+void DisposeNWidthHookUPP(NWidthHookUPP userUPP);
+unsigned InvokeNWidthHookUPP(unsigned short styleRunLen, unsigned short styleRunOffset, short slop, short direction,
+	void* textBufferPtr, short* lineStart, TEPtr pTE, TEHandle hTE, NWidthHookUPP userUPP);
+
+DrawHookUPP NewDrawHookUPP(DrawHookProcPtr userRoutine);
+void DisposeDrawHookUPP(DrawHookUPP userUPP);
+void InvokeDrawHookUPP(unsigned short textOffset, unsigned short drawLen, void* textBufferPtr, TEPtr pTE, TEHandle hTE,
+	DrawHookUPP userUPP);
+
+HitTestHookUPP NewHitTestHookUPP(HitTestHookProcPtr userRoutine);
+void DisposeHitTestHookUPP(HitTestHookUPP userUPP);
+Boolean InvokeHitTestHookUPP(unsigned short styleRunLen, unsigned short styleRunOffset, unsigned short slop,
+	void* textBufferPtr, TEPtr pTE, TEHandle hTE, unsigned short* pixelWidth, unsigned short* charOffset, Boolean* pixelInChar,
+	HitTestHookUPP userUPP);
+
+TEFindWordUPP NewTEFindWordUPP(TEFindWordProcPtr userRoutine);
+void DisposeTEFindWordUPP(TEFindWordUPP userUPP);
+void InvokeTEFindWordUPP(unsigned short currentPos, short caller, TEPtr pTE, TEHandle hTE, unsigned short* wordStart,
+	unsigned short* wordEnd, TEFindWordUPP userUPP);
+
+TERecalcUPP NewTERecalcUPP(TERecalcProcPtr userRoutine);
+void DisposeTERecalcUPP(TERecalcUPP userUPP);
+void InvokeTERecalcUPP(TEPtr pTE, unsigned short changeLength, unsigned short* lineStart, unsigned short* firstChar,
+	unsigned short* lastChar, TERecalcUPP userUPP);
+
+TEDoTextUPP NewTEDoTextUPP(TEDoTextProcPtr userRoutine);
+void DisposeTEDoTextUPP(TEDoTextUPP userUPP);
+void InvokeTEDoTextUPP(TEPtr pTE, unsigned short firstChar, unsigned short lastChar, short selector,
+	GrafPtr* currentGrafPort, short* charPosition, TEDoTextUPP userUPP);
+
+TEClickLoopUPP NewTEClickLoopUPP(TEClickLoopProcPtr userRoutine);
+void DisposeTEClickLoopUPP(TEClickLoopUPP userUPP);
+Boolean InvokeTEClickLoopUPP(TEPtr pTE, TEClickLoopUPP userUPP);
+
+#endif
 
 struct TERec {
 	Rect destRect;
@@ -261,6 +328,14 @@ void TEClick(Point pt, Boolean fExtend, TEHandle hTE);
 OSErr TEFromScrap(void);
 OSErr TEToScrap(void);
 Handle TEScrapHandle(void);
+Handle TEGetScrapHandle(void);
+void TESetScrapHandle(Handle value);
+TEDoTextUPP TEGetDoTextHook(void);
+void TESetDoTextHook(TEDoTextUPP value);
+TERecalcUPP TEGetRecalcHook(void);
+void TESetRecalcHook(TERecalcUPP value);
+TEFindWordUPP TEGetFindWordHook(void);
+void TESetFindWordHook(TEFindWordUPP value);
 SInt32 TEGetScrapLength(void);
 void TESetScrapLength(SInt32 length);
 OSErr TEGetHiliteRgn(RgnHandle region, TEHandle hTE);

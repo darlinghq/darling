@@ -15,11 +15,11 @@ try:
     data = open(path, "rb").read()
 except OSError:
     data = b""
-if len(data) != 48:
-    bad.append("the result record is %d bytes, not 48 (the application did not reach its end)" % len(data))
+if len(data) != 52:
+    bad.append("the result record is %d bytes, not 52 (the application did not reach its end)" % len(data))
 else:
     (magic, h_high, master_lock, hstate_lock, hstate_bset, hstate_bclr, purged_nil, purged_state, locked_kept, deref, blockmove, strip,
-     res_data, res_state, res_size, grow, free_ok, ptrsize) = struct.unpack(">4s8H4I2HI2H", data)
+     res_data, res_state, res_size, grow, free_ok, ptrsize, empty_mem_err, _) = struct.unpack(">4s8H4I2HI4H", data)
     if magic != b"MM24":
         bad.append("bad magic %r" % magic)
     if h_high >= 0x0100:
@@ -54,6 +54,8 @@ else:
         bad.append("SetHandleSize did not keep the contents (first long 0x%08x)" % grow)
     if free_ok != 1:
         bad.append("FreeMem is not positive")
+    if empty_mem_err != 0:
+        bad.append("MemErr after Get1Resource with SetResLoad(false) is 0x%04x, not 0" % empty_mem_err)
     if ptrsize != 16:
         bad.append("GetPtrSize of a 16-byte pointer is %d" % ptrsize)
 if bad:

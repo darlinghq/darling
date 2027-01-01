@@ -8,28 +8,6 @@
 #import "proxy/WKRLegacyDelegates.h"
 #include "WKRLegacyWire.h"
 
-NSString *WebElementImageKey = @"WebElementImage";
-NSString *WebElementImageURLKey = @"WebElementImageURL";
-NSString *WebElementLinkLabelKey = @"WebElementLinkLabel";
-NSString *WebElementLinkTargetFrameKey = @"WebElementTargetFrame";
-NSString *WebElementLinkTitleKey = @"WebElementLinkTitle";
-NSString *WebElementLinkURLKey = @"WebElementLinkURL";
-
-NSString *const WebViewDidBeginEditingNotification = @"WebViewDidBeginEditingNotification";
-NSString *const WebViewDidChangeSelectionNotification = @"WebViewDidChangeSelectionNotification";
-
-NSString *WebViewProgressStartedNotification = @"WebProgressStartedNotification";
-NSString *WebViewProgressEstimateChangedNotification = @"WebProgressEstimateChangedNotification";
-NSString *WebViewProgressFinishedNotification = @"WebProgressFinishedNotification";
-
-NSString *WebElementDOMNodeKey = @"WebElementDOMNode";
-NSString *WebElementFrameKey = @"WebElementFrame";
-NSString *WebElementIsSelectedKey = @"WebElementIsSelected";
-
-NSString *WebActionElementKey = @"WebActionElementKey";
-NSString *WebActionModifierFlagsKey = @"WebActionModifierFlagsKey";
-NSString *WebActionOriginalURLKey = @"WebActionOriginalURLKey";
-
 @interface WebPreferences : NSObject
 + (WebPreferences *)standardPreferences;
 - (instancetype)initWithIdentifier:(NSString *)anIdentifier;

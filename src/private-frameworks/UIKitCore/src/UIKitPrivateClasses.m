@@ -141,6 +141,11 @@ DEFINE_CLASS(UITextEffectsWindow, UIAutoRotatingWindow)
 @end
 
 @interface _UIVisualEffectBackdropView : _UIVisualEffectSubview
+/* GUESS: NSInteger renderMode (defaults to 0) and strong nullable id captureGroup
+ * (defaults to nil); not yet measured on macOS. Darling stores both without
+ * altering backdrop rendering. */
+@property (nonatomic) NSInteger renderMode;
+@property (nonatomic, strong, nullable) id captureGroup;
 @end
 
 @implementation _UIVisualEffectBackdropView
@@ -438,7 +443,9 @@ DEFINE_CLASS(UIWKTextInteractionAssistant, UITextInteractionAssistant)
 #define NO_INIT - (instancetype)init { RAISE_FOR_INIT(NSInternalInconsistencyException); return nil; }
 
 DEFINE_INTERACTION(_UIScrollPocketCollectorInteraction)
-DEFINE_INTERACTION(_UIScrollPocketContainerInteraction, NO_INIT)
+// Scroll pocket container interaction initialized for a scroll view edge. Test: tests/src/uikit_private_methods.m
+DEFINE_INTERACTION(_UIScrollPocketContainerInteraction, NO_INIT
+	- (instancetype)initWithScrollView:(UIScrollView *)scrollView edge:(UIRectEdge)edge { return [super init]; })
 // News makes one with this initializer. Test: tests/src/uikit_private_methods.m
 DEFINE_INTERACTION(_UIScrollPocketInteraction, NO_INIT
 	- (instancetype)initWithScrollView:(UIScrollView *)scrollView edge:(UIRectEdge)edge style:(NSInteger)style { return [super init]; })

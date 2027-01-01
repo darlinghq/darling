@@ -30,6 +30,10 @@
 #define LSD_KEY_OP "darling-op"
 #define LSD_KEY_ERR "err"
 
+// Nothing to do: the reply shows that the daemon has finished its first registration of the installed
+// applications, which it does before it answers anything.
+#define LSD_OP_SYNC "sync"
+
 // Add or refresh an application bundle in the database.
 // Request: "path" (string). Reply: "err".
 #define LSD_OP_REGISTER "register"

@@ -33,6 +33,8 @@
 #import <CloudKit/CKPropertyCoding.h>
 #import <CloudKit/CKRecordKeyValueSetting.h>
 #import <CloudKit/CKRecordValue.h>
+#import <CloudKit/CKMergeableDelta.h>
+#import <CloudKit/CKMergeableRecordValue.h>
 #import <CloudKit/CKSQLiteDelegate.h>
 #import <CloudKit/CKSQLiteItem.h>
 #import <CloudKit/CKShortDescription.h>

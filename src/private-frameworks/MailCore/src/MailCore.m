@@ -4,6 +4,7 @@
 #import <MailCore/MailCore.h>
 #import <darling-stub-forwarding.h>
 #include <errno.h>
+#include <objc/runtime.h>
 
 #if __has_feature(objc_arc)
 #error "MailCore.m must be compiled with MRC (-fno-objc-arc)"
@@ -387,6 +388,167 @@ MAILCORE_FWD_CLASS(MCRemotePlaceholderFileWrapper)
 + (MCProgressManager *)sharedInstance { return DarlingStubSharedObject(self); }
 @end
 
+@implementation MCSharedPreferencesController (Shared)
++ (MCSharedPreferencesController *)sharedInstance { return DarlingStubSharedObject(self); }
+- (NSString *)defaultFromAddress
+{
+	NSString *address = nil;
+	@autoreleasepool {
+		@synchronized (self) {
+			address = [objc_getAssociatedObject(self, @selector(defaultFromAddress)) retain];
+		}
+	}
+	return [address autorelease];
+}
+- (void)setDefaultFromAddress:(NSString *)address
+{
+	@autoreleasepool {
+		@synchronized (self) {
+			objc_setAssociatedObject(self, @selector(defaultFromAddress), address, OBJC_ASSOCIATION_COPY);
+		}
+	}
+}
+- (BOOL)disableRemoteContent
+{
+	BOOL disabled = NO;
+	@autoreleasepool {
+		@synchronized (self) {
+			disabled = [objc_getAssociatedObject(self, @selector(disableRemoteContent)) boolValue];
+		}
+	}
+	return disabled;
+}
+- (void)setDisableRemoteContent:(BOOL)disable
+{
+	@autoreleasepool {
+		@synchronized (self) {
+			objc_setAssociatedObject(self, @selector(disableRemoteContent), [NSNumber numberWithBool:disable], OBJC_ASSOCIATION_RETAIN);
+		}
+	}
+}
+@end
+
+@implementation MailCoreFramework (Framework)
+// Mail passes its application object, not a string: kept, never copied.
++ (void)setUserAgent:(id)userAgent
+{
+	Class cls = [MailCoreFramework class];
+	@autoreleasepool {
+		@synchronized (cls) {
+			objc_setAssociatedObject(cls, @selector(userAgent), userAgent, OBJC_ASSOCIATION_RETAIN);
+		}
+	}
+}
++ (id)userAgent
+{
+	Class cls = [MailCoreFramework class];
+	id agent = nil;
+	@autoreleasepool {
+		@synchronized (cls) {
+			agent = [objc_getAssociatedObject(cls, @selector(userAgent)) retain];
+		}
+	}
+	return [agent autorelease];
+}
++ (NSBundle *)bundle
+{
+	return [NSBundle bundleForClass:[MailCoreFramework class]];
+}
+@end
+
+// GUESS: PROVENANCE.md says why.
+@implementation MCActivityMonitor (Compose)
++ (MCActivityMonitor *)currentMonitor
+{
+	NSMutableDictionary *dict = [[NSThread currentThread] threadDictionary];
+	if (dict == nil) {
+		return nil;
+	}
+	NSString *key = @"DarlingMCActivityMonitorCurrent";
+	MCActivityMonitor *monitor = [dict objectForKey:key];
+	if (monitor == nil) {
+		monitor = [[self alloc] init];
+		if (monitor != nil) {
+			[dict setObject:monitor forKey:key];
+			[monitor release];
+		}
+	}
+	return monitor;
+}
+- (NSString *)taskName { return objc_getAssociatedObject(self, @selector(taskName)); }
+- (void)setTaskName:(NSString *)taskName { objc_setAssociatedObject(self, @selector(taskName), taskName, OBJC_ASSOCIATION_COPY); }
+- (NSUInteger)priority { return [objc_getAssociatedObject(self, @selector(priority)) unsignedIntegerValue]; }
+- (void)setPriority:(NSUInteger)priority { objc_setAssociatedObject(self, @selector(priority), [NSNumber numberWithUnsignedInteger:priority], OBJC_ASSOCIATION_RETAIN); }
+- (BOOL)canBeCancelled { return [objc_getAssociatedObject(self, @selector(canBeCancelled)) boolValue]; }
+- (void)setCanBeCancelled:(BOOL)canBeCancelled { objc_setAssociatedObject(self, @selector(canBeCancelled), [NSNumber numberWithBool:canBeCancelled], OBJC_ASSOCIATION_RETAIN); }
+- (double)percentDone
+{
+	double value = 0.0;
+	@autoreleasepool {
+		@synchronized (self) {
+			value = [objc_getAssociatedObject(self, @selector(percentDone)) doubleValue];
+		}
+	}
+	return value;
+}
+- (void)setPercentDone:(double)percentDone
+{
+	[self setPercentDone:percentDone withKey:0];
+}
+- (NSUInteger)acquireExclusiveAccessKey
+{
+	NSUInteger granted = 0;
+	@autoreleasepool {
+		@synchronized (self) {
+			NSUInteger active = [objc_getAssociatedObject(self, @selector(acquireExclusiveAccessKey)) unsignedIntegerValue];
+			if (active == 0) {
+				NSUInteger next = [objc_getAssociatedObject(self, @selector(relinquishExclusiveAccessKey:)) unsignedIntegerValue] + 1;
+				if (next == 0) next = 1;
+				objc_setAssociatedObject(self, @selector(relinquishExclusiveAccessKey:), [NSNumber numberWithUnsignedInteger:next], OBJC_ASSOCIATION_RETAIN);
+				objc_setAssociatedObject(self, @selector(acquireExclusiveAccessKey), [NSNumber numberWithUnsignedInteger:next], OBJC_ASSOCIATION_RETAIN);
+				granted = next;
+			}
+		}
+	}
+	return granted;
+}
+- (void)setPercentDone:(double)percentDone withKey:(NSUInteger)key
+{
+	@autoreleasepool {
+		@synchronized (self) {
+			NSUInteger active = [objc_getAssociatedObject(self, @selector(acquireExclusiveAccessKey)) unsignedIntegerValue];
+			if (key == active) {
+				objc_setAssociatedObject(self, @selector(percentDone), [NSNumber numberWithDouble:percentDone], OBJC_ASSOCIATION_RETAIN);
+			}
+		}
+	}
+}
+- (void)relinquishExclusiveAccessKey:(NSUInteger)key
+{
+	if (key == 0) return;
+	@autoreleasepool {
+		@synchronized (self) {
+			NSUInteger active = [objc_getAssociatedObject(self, @selector(acquireExclusiveAccessKey)) unsignedIntegerValue];
+			if (active == key) {
+				objc_setAssociatedObject(self, @selector(acquireExclusiveAccessKey), nil, OBJC_ASSOCIATION_RETAIN);
+			}
+		}
+	}
+}
+- (void)postActivityStarting {}
+- (void)postActivityFinished {}
+@end
+
+@implementation MCInvocationQueue (Compose)
+- (instancetype)initWithMaxConcurrentOperationCount:(NSInteger)count
+{
+	if ((self = [super init])) {
+		[self setMaxConcurrentOperationCount:count];
+	}
+	return self;
+}
+@end
+
 // GUESS: PROVENANCE.md says why.
 @implementation NSDictionary (MailCoreAdditions)
 static id numberForKey(NSDictionary *dictionary, id key, SEL value)
@@ -396,4 +558,12 @@ static id numberForKey(NSDictionary *dictionary, id key, SEL value)
 }
 - (NSInteger)integerForKey:(id)key { return [numberForKey(self, key, @selector(integerValue)) integerValue]; }
 - (BOOL)boolForKey:(id)key { return [numberForKey(self, key, @selector(boolValue)) boolValue]; }
+@end
+
+// GUESS: PROVENANCE.md says why.
+@implementation NSString (MailCoreAdditions)
+- (BOOL)containsOnlyWhitespace
+{
+	return [self rangeOfCharacterFromSet:[[NSCharacterSet whitespaceAndNewlineCharacterSet] invertedSet]].location == NSNotFound;
+}
 @end

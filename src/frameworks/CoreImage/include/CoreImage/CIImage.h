@@ -72,6 +72,18 @@ extern const CIFormat kCIFormatRGBAf;
 - (CIImage *) imageByCroppingToRect: (CGRect) rect;
 - (CIImage *) imageByCompositingOverImage: (CIImage *) background;
 
+// The output of the filter of that name with its defaults, the given parameters and this image as input; nil if
+// there is no such filter.
+- (CIImage *) imageByApplyingFilter: (NSString *) filterName;
+- (CIImage *) imageByApplyingFilter: (NSString *) filterName withInputParameters: (NSDictionary *) parameters;
+- (CIImage *) imageByApplyingGaussianBlurWithSigma: (double) sigma;
+// The pixels of the edges go on outwards without end.
+- (CIImage *) imageByClampingToExtent;
+- (CIImage *) imageByPremultiplyingAlpha;
+- (CIImage *) imageByUnpremultiplyingAlpha;
+// The part inside the extent, made opaque.
+- (CIImage *) imageBySettingAlphaOneInExtent: (CGRect) extent;
+
 // The pixels this image is made of; NULL for the empty image and for an infinite one.
 - (CGImageRef) CGImage;
 // Orientation values use the TIFF/EXIF numbering (1 to 8), as CGImagePropertyOrientation does.

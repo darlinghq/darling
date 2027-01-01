@@ -4,7 +4,9 @@
 // Prints PASS, or the failures with a non-zero exit status.
 #import <Foundation/Foundation.h>
 #include <dlfcn.h>
+#include <objc/message.h>
 #include <objc/runtime.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
@@ -157,15 +159,63 @@ static void checkFunctions(void)
 	CHECK(threshold && *threshold == 20 && keyword && *keyword == 0x41424144 && flags && *flags == 0);
 }
 
+#ifdef DARLING
+static int gUndoSubDeallocs = 0;
+
+static void undoSubDeallocIMP(id self, SEL _cmd)
+{
+	gUndoSubDeallocs++;
+	struct objc_super sup = { self, class_getSuperclass(object_getClass(self)) };
+	((void (*)(struct objc_super *, SEL))objc_msgSendSuper)(&sup, _cmd);
+}
+#endif
+
 static void checkUndo(void)
 {
-	NSUndoManager *undo = [[objc_getClass("ABUndoManager") new] autorelease];
+	Class cls = objc_getClass("ABUndoManager");
+	CHECK(cls != Nil);
+	if (!cls)
+		return;
+
+	NSUndoManager *undo = [[cls new] autorelease];
 	UndoTarget *target = [[UndoTarget new] autorelease];
 	target.name = @"new";
 	[[undo prepareWithInvocationTarget: target] setName: @"old"];
 	CHECK([undo canUndo]);
 	[undo undo];
 	CHECK([target.name isEqual: @"old"]);
+
+	NSUndoManager *made1 = ((id (*)(id, SEL))objc_msgSend)(cls, sel_registerName("makeUndoManager"));
+	NSUndoManager *made2 = ((id (*)(id, SEL))objc_msgSend)(cls, sel_registerName("makeUndoManager"));
+	CHECK(made1 != nil && [made1 isKindOfClass: cls]);
+	CHECK(made2 != nil && [made2 isKindOfClass: cls] && made2 != made1);
+	target.name = @"after";
+	[made1 beginUndoGrouping];
+	[[made1 prepareWithInvocationTarget: target] setName: @"before"];
+	[made1 endUndoGrouping];
+	CHECK([made1 canUndo] && ![made2 canUndo]);
+	[made1 undo];
+	CHECK([target.name isEqual: @"before"]);
+
+#ifdef DARLING
+	Class subCls = objc_allocateClassPair(cls, "TestABUndoManagerSub", 0);
+	CHECK(subCls != Nil);
+	if (subCls != Nil) {
+		CHECK(class_addMethod(subCls, sel_registerName("dealloc"), (IMP)undoSubDeallocIMP, "v@:"));
+		objc_registerClassPair(subCls);
+		gUndoSubDeallocs = 0;
+		@autoreleasepool {
+			NSUndoManager *subMade = ((id (*)(id, SEL))objc_msgSend)(subCls, sel_registerName("makeUndoManager"));
+			CHECK(subMade != nil && [subMade isKindOfClass: subCls]);
+			// Darling's NSUndoManager init registers a run-loop perform then clears _performRegistered.
+			[subMade setGroupsByEvent: NO];
+			if (subMade)
+				[[NSRunLoop currentRunLoop] cancelPerformSelectorsWithTarget: subMade];
+			CHECK(gUndoSubDeallocs == 0);
+		}
+		CHECK(gUndoSubDeallocs == 1);
+	}
+#endif
 }
 
 static void checkBlocks(void)
@@ -180,10 +230,134 @@ static void checkBlocks(void)
 	CHECK(isEntry && !(*isEntry)(@"no entry") && readOnly && !(*readOnly)(nil) && editable && (*editable)(nil));
 }
 
+struct RepoRaceGate {
+	Class cls;
+	pthread_mutex_t lock;
+	pthread_cond_t cond;
+	int ready;
+	int go;
+};
+
+static void *sharedRepoThread(void *arg)
+{
+	struct RepoRaceGate *gate = (struct RepoRaceGate *)arg;
+	pthread_mutex_lock(&gate->lock);
+	gate->ready++;
+	pthread_cond_broadcast(&gate->cond);
+	while (!gate->go)
+		pthread_cond_wait(&gate->cond, &gate->lock);
+	pthread_mutex_unlock(&gate->lock);
+
+	id res = nil;
+	@autoreleasepool {
+		res = [((id (*)(id, SEL))objc_msgSend)(gate->cls, sel_registerName("sharedRepository")) retain];
+	}
+	return (void *)res;
+}
+
+#ifdef DARLING
+static void *sharedRepoNoPoolThread(void *arg)
+{
+	Class cls = (Class)arg;
+	return (void *)[((id (*)(id, SEL))objc_msgSend)(cls, sel_registerName("sharedRepository")) retain];
+}
+#endif
+
+static void checkAccountRepository(void)
+{
+	Class cls = objc_getClass("ABAccountRepository");
+	CHECK(cls != Nil);
+	if (!cls)
+		return;
+
+	struct RepoRaceGate gate = { cls, PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, 0, 0 };
+	pthread_t threads[4];
+	int created[4] = { 0, 0, 0, 0 };
+	int expected = 0;
+	for (int i = 0; i < 4; i++) {
+		created[i] = (pthread_create(&threads[i], NULL, sharedRepoThread, &gate) == 0);
+		CHECK(created[i]);
+		if (created[i])
+			expected++;
+	}
+
+	pthread_mutex_lock(&gate.lock);
+	while (gate.ready < expected)
+		pthread_cond_wait(&gate.cond, &gate.lock);
+	gate.go = 1;
+	pthread_cond_broadcast(&gate.cond);
+	pthread_mutex_unlock(&gate.lock);
+
+	id results[4] = { nil, nil, nil, nil };
+	for (int i = 0; i < 4; i++) {
+		if (!created[i])
+			continue;
+		void *res = NULL;
+		CHECK(pthread_join(threads[i], &res) == 0);
+		results[i] = (id)res;
+	}
+	pthread_cond_destroy(&gate.cond);
+	pthread_mutex_destroy(&gate.lock);
+
+	id repo = ((id (*)(id, SEL))objc_msgSend)(cls, sel_registerName("sharedRepository"));
+	CHECK(repo != nil && [repo isKindOfClass: cls]);
+	for (int i = 0; i < 4; i++) {
+		if (created[i]) {
+			CHECK(results[i] != nil && results[i] == repo);
+			[results[i] release];
+		}
+	}
+	if (!repo)
+		return;
+
+	CHECK(((id (*)(id, SEL))objc_msgSend)(cls, sel_registerName("sharedRepository")) == repo);
+
+	NSArray *all = ((id (*)(id, SEL))objc_msgSend)(repo, sel_registerName("allAccounts"));
+	NSArray *enabled = ((id (*)(id, SEL))objc_msgSend)(repo, sel_registerName("enabledAccounts"));
+	CHECK([all isKindOfClass: [NSArray class]]);
+	CHECK([enabled isKindOfClass: [NSArray class]]);
+
+#ifdef DARLING
+	CHECK([all count] == 0 && [enabled count] == 0);
+	id unknownInst = ((id (*)(id, SEL))objc_msgSend)(repo, sel_registerName("_darlingUnknownAccountRepoSelector"));
+	CHECK(unknownInst == nil);
+	id unknownCls = ((id (*)(id, SEL))objc_msgSend)(cls, sel_registerName("_darlingUnknownAccountRepoClassSelector"));
+	CHECK(unknownCls == nil);
+
+	pthread_t noPoolThread;
+	if (pthread_create(&noPoolThread, NULL, sharedRepoNoPoolThread, cls) == 0) {
+		void *noPoolRes = NULL;
+		CHECK(pthread_join(noPoolThread, &noPoolRes) == 0);
+		CHECK((id)noPoolRes == repo);
+		[(id)noPoolRes release];
+	} else {
+		CHECK(0);
+	}
+#endif
+}
+
+static void checkStateSaving(void)
+{
+	Protocol *proto = objc_getProtocol("ABBookStateSaving");
+	CHECK(proto != NULL);
+	if (!proto)
+		return;
+	const char *const names[] = { "ABGroupListController", "ABPersonListController" };
+	for (size_t i = 0; i < sizeof(names) / sizeof(*names); i++) {
+		Class cls = objc_getClass(names[i]);
+		if (cls == Nil || ![cls conformsToProtocol: proto]) {
+			printf("FAIL %s: does not conform to ABBookStateSaving\n", names[i]);
+			failures++;
+		}
+	}
+}
+
 int main(void)
 {
 	@autoreleasepool {
 		checkClasses();
+		checkStateSaving();
+		checkAccountRepository();
 		checkLabels();
 		checkFunctions();
 		checkBlocks();

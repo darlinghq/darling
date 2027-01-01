@@ -12,8 +12,10 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <linux/capability.h>
 #include <linux/futex.h>
 #include <linux/sem.h>
+#include <linux/shm.h>
 #include <net/if.h>
 #include <pthread.h>
 #include <signal.h>
@@ -1434,7 +1436,7 @@ static long sys_ioctl(struct emu_i386_state* st, const uint32_t a[6])
 }
 
 // fcntl and fcntl64: descriptor flags, status flags (converted between x86 and arm64 O_* numbering), and record
-// locks (5/6/7 use 16-byte i386_flock; 12/13/14 use 24-byte packed i386_flock64).
+// locks (5/6/7 use 16-byte i386_flock; 12/13/14 and the OFD commands 36/37/38 use 24-byte packed i386_flock64).
 static long sys_fcntl(struct emu_i386_state* st, const uint32_t a[6])
 {
 	(void)st;
@@ -1452,9 +1454,10 @@ static long sys_fcntl(struct emu_i386_state* st, const uint32_t a[6])
 	case F_SETFL:
 		return emu_host_syscall(SYS_fcntl, (int32_t)a[0], F_SETFL, emu_open_flags_x86_to_host(a[2]), 0, 0, 0);
 	case 5: case 6: case 7:
-	case 12: case 13: case 14: {
+	case 12: case 13: case 14:
+	case 36: case 37: case 38: {
 		const int is64 = cmd >= 12;
-		const int host_cmd = is64 ? (cmd - 12 + F_GETLK) : (cmd - 5 + F_GETLK);
+		const int host_cmd = cmd >= 36 ? (cmd - 36 + F_OFD_GETLK) : (cmd - (is64 ? 12 : 5) + F_GETLK);
 		struct flock hfl;
 		struct i386_flock gfl;
 		struct i386_flock64 gfl64;
@@ -1465,10 +1468,10 @@ static long sys_fcntl(struct emu_i386_state* st, const uint32_t a[6])
 			emu_flock64_i386_to_host(&gfl64, &hfl);
 		else
 			emu_flock_i386_to_host(&gfl, &hfl);
-		long r = host_cmd == F_SETLKW
+		long r = (host_cmd == F_SETLKW || host_cmd == F_OFD_SETLKW)
 			? emu_guest_host_syscall(SYS_fcntl, (int32_t)a[0], host_cmd, HPTR(&hfl), 0, 0, 0)
 			: emu_host_syscall(SYS_fcntl, (int32_t)a[0], host_cmd, HPTR(&hfl), 0, 0, 0);
-		if (r == 0 && host_cmd == F_GETLK) {
+		if (r == 0 && (host_cmd == F_GETLK || host_cmd == F_OFD_GETLK)) {
 			if (is64) {
 				emu_flock64_host_to_i386(&hfl, &gfl64);
 				r = copy_out(a[2], &gfl64, sizeof(gfl64));
@@ -1609,6 +1612,50 @@ static long sys_sysinfo(struct emu_i386_state* st, const uint32_t a[6])
 	struct i386_sysinfo gsi;
 	emu_sysinfo_host_to_i386(&hsi, &gsi);
 	return copy_out(a[0], &gsi, sizeof(gsi));
+}
+
+// capget and capset: the kernel takes one data element for version 1 of the header, two for versions 2 and 3, and
+// none for a version it refuses, which it replaces in the header with its own.
+static size_t cap_data_size(uint32_t version)
+{
+	if (version == _LINUX_CAPABILITY_VERSION_1)
+		return sizeof(struct __user_cap_data_struct);
+	if (version == _LINUX_CAPABILITY_VERSION_2 || version == _LINUX_CAPABILITY_VERSION_3)
+		return 2 * sizeof(struct __user_cap_data_struct);
+	return 0;
+}
+
+static long sys_capget(struct emu_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	struct __user_cap_header_struct header;
+	struct __user_cap_data_struct data[2];
+	long rc = copy_in(&header, a[0], sizeof(header));
+	if (rc != 0)
+		return rc;
+	const uint32_t version = header.version;
+	long r = emu_host_syscall(SYS_capget, HPTR(&header), a[1] ? HPTR(data) : 0, 0, 0, 0, 0);
+	if (header.version != version && (rc = copy_out(a[0], &header, sizeof(header))) != 0)
+		return rc;
+	return r == 0 && a[1] ? copy_out(a[1], data, cap_data_size(version)) : r;
+}
+
+static long sys_capset(struct emu_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	struct __user_cap_header_struct header;
+	struct __user_cap_data_struct data[2] = { 0 };
+	long rc = copy_in(&header, a[0], sizeof(header));
+	if (rc != 0)
+		return rc;
+	const uint32_t version = header.version;
+	const size_t len = cap_data_size(version);
+	if (len && (rc = copy_in(data, a[1], len)) != 0)
+		return rc;
+	long r = emu_host_syscall(SYS_capset, HPTR(&header), HPTR(data), 0, 0, 0, 0);
+	if (header.version != version && (rc = copy_out(a[0], &header, sizeof(header))) != 0)
+		return rc;
+	return r;
 }
 
 // The guest's TLS descriptor, which set_thread_area fills in (struct user_desc).
@@ -2441,6 +2488,62 @@ static long sys_semctl(struct emu_i386_state* st, const uint32_t a[6])
 	return semctl_common((int32_t)a[0], (int32_t)a[1], (int32_t)a[2], a[3], 0);
 }
 
+static long sys_shmat(struct emu_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	uint32_t size = 0;
+	long r = emu_guest32_shmat(emu_guest32_default(), (int32_t)a[0], a[1], (int32_t)a[2], &size);
+	if (r >= 0) {
+		emu_protect_code_range((uint64_t)r, size, (a[2] & SHM_RDONLY) ? PROT_READ : PROT_READ | PROT_WRITE);
+		emu_invalidate_code_range((uint64_t)r, size);
+	}
+	return r;
+}
+
+static long sys_shmdt(struct emu_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	uint32_t size = 0;
+	long r = emu_guest32_shmdt(emu_guest32_default(), a[0], &size);
+	if (r == 0) {
+		emu_protect_code_range(a[0], size, PROT_NONE);
+		emu_invalidate_code_range(a[0], size);
+	}
+	return r;
+}
+
+// The separate call takes the 64-bit form of the structure, with or without IPC_64.
+static long sys_shmctl(struct emu_i386_state* st, const uint32_t a[6])
+{
+	(void)st;
+	const int32_t shmid = (int32_t)a[0];
+	const int32_t cmd = (int32_t)a[1] & ~IPC_64;
+	struct i386_shmid64_ds gds;
+	struct shmid64_ds hds;
+
+	switch (cmd) {
+	case IPC_RMID:
+		return emu_host_syscall(SYS_shmctl, shmid, cmd, 0, 0, 0, 0);
+	case IPC_SET:
+		if (copy_in(&gds, a[2], sizeof(gds)) != 0)
+			return -EFAULT;
+		emu_shmid64_i386_to_host(&gds, &hds);
+		return emu_host_syscall(SYS_shmctl, shmid, cmd, HPTR(&hds), 0, 0, 0);
+	case IPC_STAT: {
+		memset(&hds, 0, sizeof(hds));
+		long rc = emu_host_syscall(SYS_shmctl, shmid, cmd, HPTR(&hds), 0, 0, 0);
+		if (rc < 0)
+			return rc;
+		emu_shmid64_host_to_i386(&hds, &gds);
+		return copy_out(a[2], &gds, sizeof(gds)) != 0 ? -EFAULT : rc;
+	}
+	default:
+		if (diag_first(6, 0x20000u | (uint32_t)cmd))
+			dprintf(2, "[mldr/emu32] i386 shmctl cmd %d is not translated: returning ENOSYS\n", cmd);
+		return -ENOSYS;
+	}
+}
+
 static long sys_ipc(struct emu_i386_state* st, const uint32_t a[6])
 {
 	(void)st;
@@ -2534,6 +2637,8 @@ static const struct sys32_entry g_table[EMU_SYSCALL32_MAX] = {
 	CUSTOM(180, "pread64", sys_pread64),
 	CUSTOM(181, "pwrite64", sys_pwrite64),
 	DIRECT_BUF(183, "getcwd", SYS_getcwd, 0, 1),
+	CUSTOM(184, "capget", sys_capget),
+	CUSTOM(185, "capset", sys_capset),
 	CUSTOM(191, "ugetrlimit", sys_ugetrlimit),
 	CUSTOM(187, "sendfile", sys_sendfile),
 	CUSTOM(239, "sendfile64", sys_sendfile64),
@@ -2636,6 +2741,10 @@ static const struct sys32_entry g_table[EMU_SYSCALL32_MAX] = {
 	CUSTOM(122, "uname", sys_uname),
 	CUSTOM(393, "semget", sys_semget),
 	CUSTOM(394, "semctl", sys_semctl),
+	DIRECT(395, "shmget", SYS_shmget),
+	CUSTOM(396, "shmctl", sys_shmctl),
+	CUSTOM(397, "shmat", sys_shmat),
+	CUSTOM(398, "shmdt", sys_shmdt),
 	CUSTOM(420, "semtimedop_time64", sys_semtimedop_time64),
 	CUSTOM(55, "fcntl", sys_fcntl),
 	CUSTOM(221, "fcntl64", sys_fcntl),

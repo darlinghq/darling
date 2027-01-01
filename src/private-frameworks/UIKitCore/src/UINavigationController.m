@@ -28,11 +28,15 @@ static const CGFloat barHeight = 44;
 	NSMutableArray<UIViewController *> *_stack;
 	BOOL _navigationBarHidden;
 	BOOL _toolbarShown;
+	BOOL _clipUnderlapWhileTransitioning;
 	UINavigationBar *_navigationBar;
 	UIToolbar *_toolbar;
 	_UITransition *_transition;
 	Class _barClass;
 	Class _toolbarClass;
+	BOOL _showPending;
+	BOOL _showingPending;
+	UIViewController *_shownTop; // while a show is pending: whose view is in place
 }
 
 @synthesize delegate = _delegate;
@@ -47,7 +51,7 @@ static const CGFloat barHeight = 44;
 - (instancetype)initWithRootViewController:(UIViewController *)root
 {
 	if ((self = [self _initControllerWithNibName:nil bundle:nil]))
-		[self setViewControllers:@[root] animated:NO];
+		[self pushViewController:root animated:NO];
 	return self;
 }
 
@@ -108,12 +112,41 @@ static const CGFloat barHeight = 44;
 	return MAX([[self navigationBar] _contentHeight], barHeight);
 }
 
+/* The size its top controller prefers is the navigation controller's own.
+ * QUIRK: on a Mac what is read back includes the height of the navigation bar.
+ * Evidence: black-box observation on macOS 27.3, Mac Catalyst, both idioms (tier 2). Test: tests/src/uikit_sheet_size.m */
+- (void)preferredContentSizeDidChangeForChildContentContainer:(id<UIContentContainer>)container
+{
+	[super preferredContentSizeDidChangeForChildContentContainer:container];
+	if (container == (id)[self topViewController])
+		[self setPreferredContentSize:[container preferredContentSize]];
+}
+
+- (CGSize)preferredContentSize
+{
+	CGSize size = [super preferredContentSize];
+	if (size.width <= 0 && size.height <= 0 && [self topViewController] != nil)
+		size = [[self topViewController] preferredContentSize];
+	if (size.height > 0 && !_navigationBarHidden && !_UIKitIsIOS())
+		size.height += [self _navigationBarHeight];
+	return size;
+}
+
+/* The bars stay inside the view when additionalSafeAreaInsets take more than there is (macOS 26.7.3). */
+- (UIEdgeInsets)_barInsets
+{
+	UIEdgeInsets safe = [[self view] safeAreaInsets];
+	safe.top = MAX(safe.top, 0);
+	safe.bottom = MAX(safe.bottom, 0);
+	return safe;
+}
+
 /* Where a controller's view goes: under the bars it extends below, else in
  * what they leave.  The safe area of an extended view counts the bars. */
 - (CGRect)_contentFrameFor:(UIViewController *)controller
 {
 	CGRect frame = [[self view] bounds];
-	UIEdgeInsets safe = [[self view] safeAreaInsets];
+	UIEdgeInsets safe = [self _barInsets];
 	UIEdgeInsets covered = UIEdgeInsetsZero;
 	if (!_navigationBarHidden) {
 		CGFloat height = [self _navigationBarHeight];
@@ -142,7 +175,7 @@ static const CGFloat barHeight = 44;
 	if (![self isViewLoaded])
 		return;
 	CGRect bounds = [[self view] bounds];
-	UIEdgeInsets safe = [[self view] safeAreaInsets];
+	UIEdgeInsets safe = [self _barInsets];
 	[[self navigationBar] setFrame:CGRectMake(0, safe.top, bounds.size.width, [self _navigationBarHeight])];
 	[[self toolbar] setFrame:CGRectMake(0, bounds.size.height - safe.bottom - barHeight, bounds.size.width, barHeight)];
 	if (_transition == nil && [self topViewController] != nil)
@@ -150,9 +183,31 @@ static const CGFloat barHeight = 44;
 	[self _updateScrollEdges];
 }
 
+// QUIRK: off screen, a new top controller's view is loaded and put in place by the next
+// layout of the navigation controller's view, not by the call that changes the stack.
+// Not documented. Evidence: black-box observation on macOS 26.7.3 (tier 2), probe
+// mac-probes/uikit-container-child-load.m. Test: uikit_navigation_overrides.
+- (void)_showPendingTop
+{
+	if (!_showPending || _showingPending)
+		return;
+	_showingPending = YES;
+	[self _showTopFrom:_shownTop animated:NO push:YES];
+	_showingPending = NO;
+}
+
+/* The top controller takes part in the appearance callbacks from the start. */
+- (void)_beginAppearance:(BOOL)appearing animated:(BOOL)animated
+{
+	if (appearing && [self isViewLoaded])
+		[self _showPendingTop];
+	[super _beginAppearance:appearing animated:animated];
+}
+
 - (void)viewDidLayoutSubviews
 {
 	[super viewDidLayoutSubviews];
+	[self _showPendingTop];
 	[self _layoutBarsAndContent];
 }
 
@@ -213,10 +268,25 @@ static const CGFloat barHeight = 44;
 - (void)_showTopFrom:(UIViewController *)oldTop animated:(BOOL)animated push:(BOOL)push
 {
 	UIViewController *newTop = [self topViewController];
-	if (oldTop == newTop || ![self isViewLoaded])
+	if (![self isViewLoaded])
+		return;
+	BOOL visible = [self _isVisible];
+	if (!visible && !_showingPending) {
+		if (oldTop != newTop && !_showPending) {
+			_showPending = YES;
+			_shownTop = oldTop;
+		}
+		[[self view] setNeedsLayout];
+		return;
+	}
+	if (_showPending) {
+		oldTop = _shownTop;
+		_showPending = NO;
+		_shownTop = nil;
+	}
+	if (oldTop == newTop)
 		return;
 	[_transition completeTransition:YES];
-	BOOL visible = [self _isVisible];
 	id<UINavigationControllerDelegate> delegate = _delegate;
 	if (newTop != nil && [delegate respondsToSelector:@selector(navigationController:willShowViewController:animated:)])
 		[delegate navigationController:self willShowViewController:newTop animated:animated];
@@ -298,6 +368,17 @@ static const CGFloat barHeight = 44;
 
 - (void)setViewControllers:(NSArray<UIViewController *> *)controllers animated:(BOOL)animated
 {
+	[self _setStack:controllers animated:animated];
+}
+
+// QUIRK: pushing and popping do not go through -setViewControllers:animated:, so a
+// subclass that overrides it does not see them; -initWithRootViewController: does go
+// through -pushViewController:animated:. A push loads the controller's view before the
+// stack changes. Not documented. Evidence: black-box observation on macOS 26.7.3
+// (tier 2), probe mac-probes/uikit-navigation-overrides.m.
+// Test: uikit_navigation_overrides.
+- (void)_setStack:(NSArray<UIViewController *> *)controllers animated:(BOOL)animated
+{
 	UIViewController *oldTop = [self topViewController];
 	for (UIViewController *controller in [_stack copy]) {
 		if (![controllers containsObject:controller]) {
@@ -329,9 +410,13 @@ static const CGFloat barHeight = 44;
 
 - (void)pushViewController:(UIViewController *)controller animated:(BOOL)animated
 {
-	if (controller == nil || [_stack containsObject:controller])
+	if (controller == nil)
 		return;
-	[self setViewControllers:[_stack arrayByAddingObject:controller] animated:animated];
+	if ([_stack containsObject:controller])
+		[NSException raise:NSInvalidArgumentException
+		            format:@"%@ is already on the navigation stack of %@", controller, self];
+	[self loadViewIfNeeded];
+	[self _setStack:[_stack arrayByAddingObject:controller] animated:animated];
 }
 
 - (UIViewController *)popViewControllerAnimated:(BOOL)animated
@@ -339,25 +424,30 @@ static const CGFloat barHeight = 44;
 	if ([_stack count] < 2)
 		return nil;
 	UIViewController *top = [self topViewController];
-	[self setViewControllers:[_stack subarrayWithRange:NSMakeRange(0, [_stack count] - 1)] animated:animated];
+	[self _setStack:[_stack subarrayWithRange:NSMakeRange(0, [_stack count] - 1)] animated:animated];
 	return top;
 }
 
 - (NSArray<UIViewController *> *)popToViewController:(UIViewController *)controller animated:(BOOL)animated
+{
+	return [self _popToViewController:controller animated:animated];
+}
+
+- (NSArray<UIViewController *> *)_popToViewController:(UIViewController *)controller animated:(BOOL)animated
 {
 	NSUInteger index = [_stack indexOfObjectIdenticalTo:controller];
 	if (index == NSNotFound)
 		return nil;
 	NSArray *popped = [_stack subarrayWithRange:NSMakeRange(index + 1, [_stack count] - index - 1)];
 	if ([popped count] > 0)
-		[self setViewControllers:[_stack subarrayWithRange:NSMakeRange(0, index + 1)] animated:animated];
+		[self _setStack:[_stack subarrayWithRange:NSMakeRange(0, index + 1)] animated:animated];
 	return popped;
 }
 
 - (NSArray<UIViewController *> *)popToRootViewControllerAnimated:(BOOL)animated
 {
 	UIViewController *root = [_stack firstObject];
-	return root != nil ? [self popToViewController:root animated:animated] : nil;
+	return root != nil ? [self _popToViewController:root animated:animated] : nil;
 }
 
 - (void)viewDidLoad
@@ -408,6 +498,23 @@ static const CGFloat barHeight = 44;
 }
 
 - (void)setToolbarHidden:(BOOL)hidden animated:(BOOL)animated { [self setToolbarHidden:hidden]; }
+
+/* Private transition-clipping flag queried/set by Mac Catalyst navigation controllers;
+ * stored for round-trip compatibility, transition clipping itself is not yet modeled. */
+- (BOOL)_clipUnderlapWhileTransitioning
+{
+	return _clipUnderlapWhileTransitioning;
+}
+
+- (void)_setClipUnderlapWhileTransitioning:(BOOL)clip
+{
+	_clipUnderlapWhileTransitioning = clip ? YES : NO;
+}
+
+/* For a subclass to call super.  The section is the content one, as observed on
+ * macOS 26.7.3 for a controller of its own. */
+- (BOOL)navigationBar:(UINavigationBar *)bar shouldPushItem:(UINavigationItem *)item { return YES; }
+- (NSInteger)navigationBarNSToolbarSection:(UINavigationBar *)bar { return 3; }
 
 @end
 

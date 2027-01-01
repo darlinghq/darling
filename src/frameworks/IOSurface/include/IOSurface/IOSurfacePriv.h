@@ -162,7 +162,9 @@ typedef struct
 {
 	uint32_t version;
 	// The DMA-BUF that holds the plane, and its size: the whole surface, or for
-	// a plane after the first that starts on a host page, the plane alone.
+	// a plane after the first that starts on a host page, the plane alone. The
+	// size can exceed IOSurfaceGetAllocSize: the buffer has room for three rows
+	// past the end, for GPUs that work in blocks of rows, up to a host page.
 	int fd;
 	uint64_t size;
 	// Where the plane starts in the DMA-BUF (0 for a plane's own buffer), and

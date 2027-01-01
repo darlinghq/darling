@@ -5,6 +5,7 @@
 	.set _ExitToShell, 0xA9F4
 	.set _GetResource, 0xA9A0
 	.set _HandToHand, 0xA9E1
+	.set _HPurge, 0xA049
 	.set _GetMenu, 0xA9BF
 	.set _CalcMenuSize, 0xA948
 	.set _HCreate, 0xA208
@@ -28,7 +29,8 @@
 	.set R_COPY, 4			| long: menuWidth and menuHeight of a copy of 'MENU' 128 after CalcMenuSize
 	.set R_MENU, 8			| long: the same of the menu GetMenu makes of it
 	.set R_RESULT, 12		| word: HandToHand's result
-	.set RECORD_SIZE, 16
+	.set R_PURGEABLE, 16		| long: the same of the copy, made purgeable, sized again
+	.set RECORD_SIZE, 20
 	.set RECORD_MAGIC, 0x4d535a31
 
 	.set IO_NAMEPTR, 18

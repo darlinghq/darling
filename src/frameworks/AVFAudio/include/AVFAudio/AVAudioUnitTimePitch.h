@@ -19,6 +19,20 @@
 
 #import <AVFAudio/AVAudioUnitTimeEffect.h>
 
+NS_ASSUME_NONNULL_BEGIN
+
 @interface AVAudioUnitTimePitch : AVAudioUnitTimeEffect
+{
+@private
+    float _rate;
+    float _pitch;
+    float _overlap;
+}
+
+@property (nonatomic) float rate;
+@property (nonatomic) float pitch;
+@property (nonatomic) float overlap;
 
 @end
+
+NS_ASSUME_NONNULL_END

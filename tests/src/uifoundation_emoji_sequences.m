@@ -23,6 +23,7 @@
 // part of a sequence gets all of it.
 
 #import <AppKit/AppKit.h>
+#include <math.h>
 #include <stdio.h>
 
 static int failures;
@@ -33,6 +34,9 @@ static void expect(BOOL ok, const char *name, const char *what) {
         failures++;
     }
 }
+
+// The width of one emoji of the font that was found.
+static CGFloat emojiWidth;
 
 // sequence is what stands between "a" and "b"
 static void checkSequence(const char *name, NSString *sequence) {
@@ -63,12 +67,13 @@ static void checkSequence(const char *name, NSString *sequence) {
 
     // one picture, not one for each of its parts
     CGFloat width = [manager locationForGlyphAtIndex: after].x - [manager locationForGlyphAtIndex: 1].x;
-    expect(width > 10 && width < 40, name, "it takes the room of one picture");
+    expect(width > 10 && fabs(width - emojiWidth) < 1, name, "it takes the room of one picture");
 }
 
 int main(void) {
     @autoreleasepool {
         [NSApplication sharedApplication];
+        emojiWidth = [@"\U0001F600" sizeWithAttributes: @{ NSFontAttributeName: [NSFont systemFontOfSize: 20] }].width;
         checkSequence("family", @"\U0001F468\u200D\U0001F469\u200D\U0001F467");
         checkSequence("flag", @"\U0001F1E8\U0001F1FF");
         checkSequence("keycap", @"1\uFE0F\u20E3");

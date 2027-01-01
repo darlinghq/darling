@@ -261,6 +261,7 @@ EMAILFOUNDATION_EXPORT @interface _EFSamplingObservable : EFObservable @end
 + (EFScheduler *)mainThreadScheduler;
 + (EFScheduler *)globalAsyncScheduler;
 + (EFScheduler *)dispatchQueueSchedulerWithQueue:(dispatch_queue_t)queue;
++ (EFScheduler *)serialDispatchQueueSchedulerWithName:(NSString *)name;
 + (EFScheduler *)serialDispatchQueueSchedulerWithName:(NSString *)name qualityOfService:(NSQualityOfService)qualityOfService;
 - (void)performBlock:(dispatch_block_t)block;
 - (void)performSyncBlock:(dispatch_block_t)block;
@@ -270,6 +271,25 @@ EMAILFOUNDATION_EXPORT @interface _EFSamplingObservable : EFObservable @end
 + (EFDevice *)currentDevice;
 - (BOOL)isInternal;
 - (BOOL)isRunningNative;
+@end
+
+@interface EFObserver (Observers)
++ (id)observerWithResultBlock:(void (^)(id result))resultBlock;
++ (id)observerWithResultBlock:(void (^)(id result))resultBlock completionBlock:(void (^)(void))completionBlock failureBlock:(void (^)(NSError *error))failureBlock;
+- (void)observerDidReceiveResult:(id)result;
+- (void)observerDidComplete;
+- (void)observerDidFailWithError:(NSError *)error;
+@end
+
+@interface EFObservable (Observables)
++ (id)observableObserver;
+- (EFCancelationToken *)subscribe:(id)observer;
+@end
+
+@interface _EFManualObservable (Observers)
+- (void)observerDidReceiveResult:(id)result;
+- (void)observerDidComplete;
+- (void)observerDidFailWithError:(NSError *)error;
 @end
 
 @interface NSObject (EmailFoundationAdditions)
@@ -283,8 +303,11 @@ EMAILFOUNDATION_EXPORT @interface _EFSamplingObservable : EFObservable @end
 @interface NSArray (EmailFoundationAdditions)
 - (BOOL)ef_all:(BOOL (^)(id object))test;
 - (BOOL)ef_any:(BOOL (^)(id object))test;
+- (id)ef_firstObjectPassingTest:(BOOL (^)(id object))test;
 - (NSArray *)ef_filter:(BOOL (^)(id object))test;
+- (NSArray *)ef_map:(id (^)(id object))map;
 - (NSArray *)ef_compactMap:(id (^)(id object))map;
+- (NSArray *)ef_arrayByAddingAbsentObjectsFromArray:(NSArray *)otherArray;
 - (NSString *)ef_shortDescriptionStringWithLimit:(NSUInteger)limit;
 @end
 
@@ -303,6 +326,16 @@ EMAILFOUNDATION_EXPORT @interface _EFSamplingObservable : EFObservable @end
 
 @interface NSMutableSet (EmailFoundationAdditions)
 - (void)ef_removeObjectsInArray:(NSArray *)array;
+@end
+
+// GUESS: the types of both categories (see PROVENANCE.md).
+@interface EFDebouncer (Debounce)
+- (instancetype)initWithTimeInterval:(NSTimeInterval)interval scheduler:(id)scheduler startAfter:(BOOL)startAfter block:(void (^)(id result))block;
+- (void)debounceResult:(id)result;
+@end
+
+@interface _EFManualObservable (Replay)
+- (id)replay:(NSUInteger)count;
 @end
 
 #endif

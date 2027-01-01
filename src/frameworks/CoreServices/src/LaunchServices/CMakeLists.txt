@@ -8,6 +8,11 @@ include_directories(${PC_DBUS_INCLUDE_DIRS})
 # Darling's private commpage capability bits (darling/commpage_caps.h)
 include_directories(${CMAKE_SOURCE_DIR}/src/external/xnu/darling/include)
 
+# iigs_file_type.c: the types of Apple IIgs files, by the same rules as in the Apple IIgs support
+set(IIGS_DIR ${CMAKE_SOURCE_DIR}/src/frameworks/Carbon/IIgs)
+set_source_files_properties(${IIGS_DIR}/iigs_file_type.c PROPERTIES COMPILE_OPTIONS "-fvisibility=hidden")
+set_source_files_properties(LSIIgs.c LSIIgsIcon.c PROPERTIES COMPILE_OPTIONS "-I${IIGS_DIR}")
+
 generate_sdk_subframework(LaunchServices
 	BASE_PATH ${coreservices_sdk_path}
 	VERSION ${SUBFRAMEWORK_VERSION}
@@ -25,6 +30,10 @@ add_framework(LaunchServices
 		LaunchServices.c
 		LSClassic.c
 		LSClassicIcon.c
+		LSIIgsIcon.c
+		LSIIgsIconFile.c
+		LSIIgs.c
+		${IIGS_DIR}/iigs_file_type.c
 		LSAccessibility.c
 		LSDMach.c
 		LaunchServices.cpp
@@ -91,19 +100,19 @@ if (DARLING_PPC)
 	set(ls_ppc_sources "")
 	foreach (source IN ITEMS IconsCore.c LaunchServices.c LSRunning.m constants.c LSHostOpen.c
 			LSHostOpenURL.c LSHostOpenBus.c LSInfo.m LSOpen.m UTType.m LSDMach.c LSClassic.c LSClassicIcon.c
-			LSAccessibility.c)
+			LSIIgsIcon.c LSIIgsIconFile.c LSIIgs.c LSAccessibility.c)
 		list(APPEND ls_ppc_sources "${ls_ppc_mirror}/${source}")
 	endforeach ()
 	darling_ppc_mirror(launchservices_ppc_mirror_target "${CMAKE_CURRENT_SOURCE_DIR}" "${ls_ppc_mirror}"
 		BYPRODUCTS ${ls_ppc_sources})
 	# (the C++ source is not Objective-C and is compiled as it is, in the C++ of the other slices for ICU's headers)
-	list(APPEND ls_ppc_sources LaunchServices.cpp)
+	list(APPEND ls_ppc_sources LaunchServices.cpp ${IIGS_DIR}/iigs_file_type.c)
 	set_source_files_properties(LaunchServices.cpp PROPERTIES PPC_COMPILE_FLAGS "-std=gnu++17")
 	darling_ppc_library(LaunchServices
 		SOURCES ${ls_ppc_sources}
 		COMPILE_DEPENDS "${ls_ppc_mirror}.stamp" "${cf_ppc_mirror_dir}/corefoundation.stamp" "${fnd_ppc_mirror}.stamp"
 			"${fmdb_ppc_mirror}.stamp"
-		INCLUDE_DIRECTORIES "${ls_ppc_mirror}"
+		INCLUDE_DIRECTORIES "${ls_ppc_mirror}" "${IIGS_DIR}"
 			"${cf_ppc_mirror_dir}/corefoundation" "${cf_ppc_mirror_dir}/corefoundation/include"
 			"${fnd_ppc_mirror}/include" "${fnd_ppc_mirror}/include/Foundation" "${fmdb_ppc_mirror}"
 			${DARLING_PPC_DBUS_INCLUDE_DIRS} "${CMAKE_SOURCE_DIR}/src/external/xnu/darling/include"

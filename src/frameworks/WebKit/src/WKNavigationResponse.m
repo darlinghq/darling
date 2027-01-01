@@ -18,6 +18,23 @@
 */
 
 #import <WebKit/WKNavigationResponse.h>
+#if __has_feature(objc_arc)
+
+@implementation WKNavigationResponse
+
+- (instancetype)_initWithResponse:(NSURLResponse *)response mainFrame:(BOOL)mainFrame canShowMIMEType:(BOOL)canShowMIMEType {
+    if ((self = [super init])) {
+        _response = [response copy];
+        _forMainFrame = mainFrame;
+        _canShowMIMEType = canShowMIMEType;
+    }
+    return self;
+}
+
+@end
+
+#else
+#pragma clang diagnostic ignored "-Wobjc-property-implementation"
 #import <darling-stub-forwarding.h>
 
 @implementation WKNavigationResponse
@@ -39,3 +56,5 @@
 }
 
 @end
+
+#endif

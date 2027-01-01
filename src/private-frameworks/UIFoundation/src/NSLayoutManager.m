@@ -49,6 +49,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import "NSLayoutManager-Private.h"
 #include <mach-o/dyld_priv.h>
 #import "NSTypesetter_concrete.h"
+#import "NSTextContainer-Private.h"
+#import "UITextLineLimits.h"
 
 // AppKit's UIFont wraps an NSFont without being one. UIFoundation cannot link AppKit, so it asks by selector.
 @interface NSObject (UIFoundationWrappedFont)
@@ -61,7 +63,25 @@ typedef struct {
     NSPoint location;
     NSTextContainer *container;
     BOOL leftToRight;
+    BOOL endsContainer;
+    BOOL ellipsis;
+    BOOL fillsWidth;
+    NSUInteger containerLineCount;
+    NSRange truncatedRange;
+    NSRange reportedTruncatedRange;
+    NSRange truncatedLine;
+    CGFloat truncatedUsedX;
+    CGFloat truncatedUsedWidth;
 } NSGlyphFragment;
+
+static NSRect reportedUsedRect(const NSGlyphFragment *fragment) {
+    NSRect used = fragment->usedRect;
+    if (fragment->truncatedRange.length != 0) {
+        used.origin.x = fragment->truncatedUsedX;
+        used.size.width = fragment->truncatedUsedWidth;
+    }
+    return used;
+}
 
 typedef struct {
     int _xxxNeedSomething;
@@ -174,6 +194,26 @@ static inline NSGlyphFragment *fragmentAtGlyphIndex(NSLayoutManager *self,
     return result;
 }
 
+// QUIRK: the range answered for a glyph without a line fragment is that of the glyphs around it without one (a container
+// that is full leaves the rest of the text without), and {NSNotFound, 0} for an index past the last glyph. Not documented.
+// Evidence: black-box observation on macOS 26.7.3 x86_64 (tier 2). Test: tests/src/uifoundation_layoutmanager_unlaid_glyphs.m
+static NSGlyphFragment *lineFragmentAtGlyphIndex(NSLayoutManager *self, NSUInteger index, NSRange *effectiveRange) {
+    NSUInteger count = [self numberOfGlyphs];
+    NSRange range = NSMakeRange(NSNotFound, 0);
+    NSGlyphFragment *result = NULL;
+
+    if (index < count) {
+        result = fragmentAtGlyphIndex(self, index, &range);
+        if (result == NULL && range.location == NSNotFound)
+            range = NSMakeRange(0, count);
+        else if (result == NULL && range.length > count - range.location)
+            range.length = count - range.location;
+    }
+    if (effectiveRange != NULL)
+        *effectiveRange = result != NULL && result->truncatedRange.length != 0 ? result->truncatedLine : range;
+    return result;
+}
+
 static const char layoutStateKey;
 
 static UIFLayoutState *layoutState(NSLayoutManager *self) {
@@ -214,8 +254,7 @@ static NSUInteger firstEntryEndingAfterGlyph(NSLayoutManager *self, NSUInteger g
 }
 
 // The first entry whose line fragment rect ends below y: the count when there is none.
-static NSUInteger firstEntryEndingBelowY(NSLayoutManager *self, CGFloat y) {
-    NSUInteger low = 0, high = NSCountRangeEntries(self->_glyphFragments);
+static NSUInteger firstEntryEndingBelowY(NSLayoutManager *self, CGFloat y, NSUInteger low, NSUInteger high) {
     while (low < high) {
         NSUInteger middle = low + (high - low) / 2;
         if (NSMaxY(fragmentAtEntry(self, middle, NULL)->rect) <= y)
@@ -248,6 +287,7 @@ static void truncateLayout(NSLayoutManager *self, NSUInteger glyphIndex) {
         NSRangeEntriesRemoveEntryAtIndex(self->_glyphFragments, --count);
     self->_extraLineFragmentRect = NSZeroRect;
     self->_extraLineFragmentUsedRect = NSZeroRect;
+    self->_extraLineFragmentTextContainer = nil;
     layoutState(self)->containerFull = NO;
     if (glyphIndex == 0)
         self->_layoutInvalid = YES;
@@ -585,21 +625,39 @@ static BOOL usesScreenFontsByDefault(void) {
     _textFont = [font retain];
 }
 
+// Only the last container truncates a line because the next one does not fit its height.
+static void relayoutTruncatingContainer(NSLayoutManager *self, NSTextContainer *container) {
+    if (UIFIsTruncatingLineBreakMode([container lineBreakMode]))
+        [self textContainerChangedGeometry: container];
+}
+
 - (void) addTextContainer: (NSTextContainer *) container {
+    NSTextContainer *last = [_textContainers lastObject];
     [_textContainers addObject: container];
     [container setLayoutManager: self];
+    layoutState(self)->containerFull = NO;
+    if (last != nil)
+        relayoutTruncatingContainer(self, last);
 }
 
 - (void) removeTextContainerAtIndex: (NSUInteger) index {
-    [[_textContainers objectAtIndex: index] _darlingDetachFromLayoutManager: self];
+    NSTextContainer *container = [_textContainers objectAtIndex: index];
+    [self textContainerChangedGeometry: container];
+    [container _darlingDetachFromLayoutManager: self];
     [_textContainers removeObjectAtIndex: index];
+    if (index != 0 && index == [_textContainers count])
+        relayoutTruncatingContainer(self, [_textContainers lastObject]);
 }
 
 - (void) insertTextContainer: (NSTextContainer *) container
                      atIndex: (NSUInteger) index
 {
+    NSTextContainer *last = [_textContainers lastObject];
     [_textContainers insertObject: container atIndex: index];
     [container setLayoutManager: self];
+    [self textContainerChangedGeometry: container];
+    if (last != nil && index == [_textContainers count] - 1)
+        relayoutTruncatingContainer(self, last);
 }
 
 - (void) insertGlyph: (NSGlyph) glyph
@@ -801,6 +859,33 @@ enum {
     }
 }
 
+- (NSTextContainer *) _laidTextContainerBeforeGlyphAtIndex: (NSUInteger) index
+                                                lineCount: (NSUInteger *) lineCount
+                                            endsContainer: (BOOL *) endsContainer {
+    NSGlyphFragment *fragment = index != 0 ? fragmentAtGlyphIndex(self, index - 1, NULL) : NULL;
+    if (fragment == NULL)
+        return nil;
+    *lineCount = fragment->containerLineCount;
+    *endsContainer = fragment->endsContainer;
+    return fragment->container;
+}
+
+- (void) _setContainerLineCount: (NSUInteger) lineCount lastGlyph: (NSUInteger) glyphIndex {
+    NSGlyphFragment *fragment = fragmentAtGlyphIndex(self, glyphIndex, NULL);
+    if (fragment != NULL)
+        fragment->containerLineCount = lineCount;
+}
+
+- (void) _setContainerEndAtGlyphIndex: (NSUInteger) glyphIndex closed: (BOOL) closed {
+    NSGlyphFragment *fragment = fragmentAtGlyphIndex(self, glyphIndex, NULL);
+    if (fragment != NULL)
+        fragment->endsContainer = closed;
+}
+
+- (void) _finishedLayoutWithFullContainers {
+    layoutState(self)->containerFull = YES;
+}
+
 - (NSFont *) _fontForGlyphRange: (NSRange) glyphRange {
     NSRange characterRange = [self characterRangeForGlyphRange: glyphRange
                                               actualGlyphRange: NULL];
@@ -983,7 +1068,7 @@ enum {
 
     [self validateGlyphsAndLayoutForGlyphRange: NSMakeRange(glyphIndex, 1)];
     NSGlyphFragment *fragment =
-            fragmentAtGlyphIndex(self, glyphIndex, effectiveGlyphRange);
+            lineFragmentAtGlyphIndex(self, glyphIndex, glyphIndex < [self numberOfGlyphs] ? effectiveGlyphRange : NULL);
     if (fragment == NULL) {
 
 #if DEBUG_textContainerForGlyphAtIndex_effectiveRange
@@ -1017,7 +1102,7 @@ enum {
 
     [self validateGlyphsAndLayoutForGlyphRange: NSMakeRange(glyphIndex, 1)];
     NSGlyphFragment *fragment =
-            fragmentAtGlyphIndex(self, glyphIndex, effectiveGlyphRange);
+            lineFragmentAtGlyphIndex(self, glyphIndex, effectiveGlyphRange);
 
     if (fragment == NULL) {
 
@@ -1047,6 +1132,220 @@ static CGFloat glyphAdvance(NSLayoutManager *self, NSFont *font, _UIFKerning ker
             return [size sizeValue].width;
     }
     return _UIFGlyphAdvance(font, kerning, glyph == NSControlGlyph ? NSNullGlyph : glyph, previousGlyph);
+}
+
+// A synthetic glyph uses the line's first font, including its screen advances. CoreText supplies a missing ellipsis.
+static CGFloat ellipsisForFont(NSFont *font, CGGlyph *glyph, CTFontRef *fallback) {
+    unichar character = 0x2026;
+    NSGlyph primary = NSNullGlyph;
+    *glyph = 0;
+    *fallback = NULL;
+    if (font == nil)
+        return 0;
+    [font getGlyphs: &primary forCharacters: &character length: 1];
+    if (primary != NSNullGlyph && primary != NSControlGlyph) {
+        *glyph = primary;
+        return [font advancementForGlyph: primary].width;
+    }
+    NSString *string = [NSString stringWithCharacters: &character length: 1];
+    *fallback = CTFontCreateForString((CTFontRef) font, (CFStringRef) string, CFRangeMake(0, 1));
+    if (*fallback == NULL)
+        return 0;
+    CTFontGetGlyphsForCharacters(*fallback, &character, glyph, 1);
+    CGSize advance = CGSizeZero;
+    if (*glyph != 0)
+        CTFontGetAdvancesForGlyphs(*fallback, kCTFontOrientationHorizontal, glyph, &advance, 1);
+    return advance.width;
+}
+
+typedef struct {
+    NSLayoutManager *manager;
+    NSTypesetter *typesetter;
+    NSString *string;
+    NSDictionary *attachments;
+    CGFloat left;
+    CGFloat right;
+} UIFTruncationContext;
+
+static CGFloat truncationAdvance(UIFTruncationContext *context, NSUInteger index, CGFloat pen,
+                                 NSGlyph previous, NSGlyph *glyph) {
+    NSLayoutManager *manager = context->manager;
+    NSTextStorage *storage = [manager textStorage];
+    NSDictionary *attributes = [storage attributesAtIndex: index effectiveRange: NULL];
+    unichar character = [context->string characterAtIndex: index];
+    *glyph = NSNullGlyph;
+    if (character == '\t') {
+        NSParagraphStyle *style = [attributes objectForKey: NSParagraphStyleAttributeName] ?: [NSParagraphStyle defaultParagraphStyle];
+        CGFloat x = context->left + pen;
+        NSTextTab *tab = [context->typesetter textTabForGlyphLocation: x writingDirection: [style baseWritingDirection]
+                                                       maxLocation: context->right];
+        CGFloat interval = [style defaultTabInterval];
+        CGFloat stop = tab != nil ? [tab location] : interval > 0 ? (floor(x / interval) + 1) * interval : x;
+        return MAX(stop - x, 0);
+    }
+    if (character == NSAttachmentCharacter) {
+        NSTextAttachment *attachment = [attributes objectForKey: NSAttachmentAttributeName];
+        id<NSTextAttachmentCell> cell = [attachment attachmentCell];
+        CGRect bounds;
+        NSSize size = NSTextAttachmentLayoutBounds(attachment, cell, attributes, index, &bounds)
+                ? NSSizeFromCGSize(bounds.size) : [cell cellSize];
+        [manager setAttachmentSize: size forGlyphRange: NSMakeRange(index, 1)];
+        return size.width;
+    }
+    [manager getGlyphs: glyph range: NSMakeRange(index, 1)];
+    NSFont *font = [context->typesetter substituteFontForFont: NSFontAttributeInDictionary(attributes)];
+    return glyphAdvance(manager, font, _UIFKerningForAttributes(attributes), context->attachments, index, *glyph, previous);
+}
+
+static UIFLineCluster truncationCluster(void *data, size_t index, size_t lower, size_t upper, double pen) {
+    UIFTruncationContext *context = data;
+    _UIFGlyphSequence *sequence = [context->manager _glyphSequenceAtCharacterIndex: index];
+    NSRange cluster = sequence != nil ? sequence->_range : [context->string rangeOfComposedCharacterSequenceAtIndex: index];
+    NSUInteger start = MAX(cluster.location, lower), end = MIN(NSMaxRange(cluster), upper);
+    NSGlyph previous = NSNullGlyph;
+    CGFloat width = 0;
+    bool space = true;
+    for (NSUInteger i = start; i < end; i++) {
+        unichar character = [context->string characterAtIndex: i];
+        space = space && (character == ' ' || character == '\t');
+        NSGlyph glyph;
+        width += truncationAdvance(context, i, pen + width, previous, &glyph);
+        previous = glyph;
+    }
+    UIFLineCluster result = {start, end, MAX(width, 0), space};
+    return result;
+}
+
+typedef struct {
+    NSRange range;
+    CGFloat width;
+    CGFloat x;
+} UIFTruncatedRun;
+
+- (NSUInteger) _truncateLine: (NSRange) line availableRect: (NSRect) available mode: (NSLineBreakMode) mode
+                    alignment: (NSTextAlignment) alignment baseLevel: (uint8_t) baseLevel
+                     baseline: (CGFloat) baseline typesetter: (NSTypesetter *) typesetter {
+    NSString *string = [_textStorage string];
+    NSUInteger end, contentsEnd;
+    [string getLineStart: NULL end: &end contentsEnd: &contentsEnd forRange: NSMakeRange(line.location, 0)];
+    if (NSMaxRange(line) >= contentsEnd)
+        return NSMaxRange(line);
+
+    NSGlyphFragment *first = fragmentAtGlyphIndex(self, line.location, NULL);
+    NSTextContainer *container = first->container;
+    NSRect rect = first->rect;
+    NSRect used = first->usedRect;
+    // The typesetter's available width already excludes insets and indents.
+    CGFloat padding = [container lineFragmentPadding];
+    UIFTruncationContext context = {self, typesetter, string, attachmentSizes(self, NO),
+                                    NSMinX(available) - padding, NSMaxX(available) - padding};
+
+    NSFont *font = [typesetter substituteFontForFont:
+            NSFontAttributeInDictionary([_textStorage attributesAtIndex: line.location effectiveRange: NULL])];
+    CGGlyph glyph;
+    CTFontRef fallback;
+    CGFloat ellipsisWidth = ellipsisForFont(font, &glyph, &fallback);
+    if (fallback != NULL)
+        CFRelease(fallback);
+
+    UIFHiddenLineRange cut = UIFChooseHiddenLineRange(line.location, contentsEnd, NSWidth(available) - ellipsisWidth,
+            mode != NSLineBreakByTruncatingHead, mode != NSLineBreakByTruncatingTail, truncationCluster, &context);
+    NSRange hidden = NSMakeRange(cut.start, cut.end - cut.start);
+    NSRange fullLine = NSMakeRange(line.location, end - line.location);
+    NSMutableData *runData = [NSMutableData data];
+    NSMutableData *levelData = [NSMutableData data];
+    CGFloat width = 0;
+    for (NSUInteger index = line.location; index < end;) {
+        uint8_t level = baseLevel;
+        CGFloat advance = 0;
+        NSUInteger next;
+        if (index == hidden.location) {
+            next = NSMaxRange(hidden);
+            advance = ellipsisWidth;
+        } else if (index >= contentsEnd) {
+            next = end;
+        } else {
+            NSRange attributes;
+            [_textStorage attributesAtIndex: index effectiveRange: &attributes];
+            NSUInteger stop = MIN(NSMaxRange(attributes), index < hidden.location ? hidden.location : contentsEnd);
+            [typesetter getGlyphsInRange: NSMakeRange(index, 1) glyphs: NULL characterIndexes: NULL
+                       glyphInscriptions: NULL elasticBits: NULL bidiLevels: &level];
+            NSGlyph previous = NSNullGlyph;
+            next = index;
+            do {
+                NSGlyph current;
+                advance += truncationAdvance(&context, next, width + advance, previous, &current);
+                BOOL endsRun = current == NSControlGlyph || [string characterAtIndex: next] == '\t' ||
+                        [string characterAtIndex: next] == NSAttachmentCharacter;
+                next++;
+                if (endsRun || next == stop)
+                    break;
+                uint8_t nextLevel = baseLevel;
+                [typesetter getGlyphsInRange: NSMakeRange(next, 1) glyphs: NULL characterIndexes: NULL
+                           glyphInscriptions: NULL elasticBits: NULL bidiLevels: &nextLevel];
+                if (nextLevel != level)
+                    break;
+                previous = current;
+            } while (next < stop);
+        }
+        UIFTruncatedRun run = {NSMakeRange(index, next - index), advance, 0};
+        [runData appendBytes: &run length: sizeof(run)];
+        [levelData appendBytes: &level length: sizeof(level)];
+        width += advance;
+        index = next;
+    }
+
+    NSUInteger count = [levelData length];
+    NSMutableData *orderData = [NSMutableData dataWithLength: count * sizeof(NSUInteger)];
+    NSUInteger *order = [orderData mutableBytes];
+    UIFTruncatedRun *runs = [runData mutableBytes];
+    uint8_t *levels = [levelData mutableBytes];
+    for (NSUInteger i = 0; i < count; i++)
+        order[i] = i;
+    NSBidiHelperReorder(order, NULL, levels, count);
+    CGFloat x = NSMinX(available);
+    if (alignment == NSRightTextAlignment)
+        x += MAX(NSWidth(available) - width, 0);
+    else if (alignment == NSCenterTextAlignment)
+        x += MAX(NSWidth(available) - width, 0) / 2;
+    CGFloat usedX = x - padding, usedWidth = MIN(width, NSWidth(available)) + 2 * padding;
+    // QUIRK: only a hidden end of the line is reported as truncated, with its terminator. A head or middle ellipsis
+    // answers NSNotFound, and the container uses the whole width of such a line when spaces were dropped with it.
+    // Evidence: black-box observation on macOS 26.7.3 (tier 2).
+    // Test: uifoundation_text_container_line_limits.
+    BOOL hidesEnd = cut.end == contentsEnd;
+    NSRange reported = hidesEnd ? NSMakeRange(hidden.location, end - hidden.location) : NSMakeRange(NSNotFound, 0);
+    for (NSUInteger i = 0; i < count; i++) {
+        runs[order[i]].x = x;
+        x += runs[order[i]].width;
+    }
+
+    // Replace the wrapped runs with the visible runs and one fragment that owns the hidden range.
+    NSUInteger entry = firstEntryEndingAfterGlyph(self, line.location);
+    NSUInteger after = firstEntryEndingAfterGlyph(self, NSMaxRange(line));
+    while (after > entry)
+        NSRangeEntriesRemoveEntryAtIndex(_glyphFragments, --after);
+    for (NSUInteger i = 0; i < count; i++) {
+        UIFTruncatedRun run = runs[i];
+        [self setTextContainer: container forGlyphRange: run.range];
+        NSGlyphFragment *fragment = fragmentForGlyphRange(self, run.range);
+        fragment->truncatedRange = hidden;
+        fragment->reportedTruncatedRange = reported;
+        fragment->fillsWidth = !hidesEnd && cut.droppedSpace;
+        fragment->truncatedLine = fullLine;
+        fragment->truncatedUsedX = usedX;
+        fragment->truncatedUsedWidth = usedWidth;
+        fragment->ellipsis = NSEqualRanges(run.range, hidden);
+        if (fragment->ellipsis)
+            fragment->leftToRight = !(baseLevel & 1);
+        NSDictionary *attributes = [_textStorage attributesAtIndex: run.range.location effectiveRange: NULL];
+        CGFloat rise = fragment->ellipsis ? 0 : [typesetter _raiseForAttributes: attributes inLayoutManager: self];
+        NSRect runUsed = NSMakeRect(run.x, NSMinY(used), run.width, NSHeight(used));
+        [self setLineFragmentRect: rect forGlyphRange: run.range usedRect: runUsed];
+        [self setLocation: NSMakePoint(run.x - NSMinX(rect), baseline - rise - NSMinY(rect))
+                forStartOfGlyphRange: run.range];
+    }
+    return end;
 }
 
 static CGFloat _glyphRunWidth(NSLayoutManager *self, NSFont *font, _UIFKerning kerning, NSDictionary *attachmentSizes, NSUInteger firstGlyph,
@@ -1100,6 +1399,29 @@ static CGFloat _glyphRunWidth(NSLayoutManager *self, NSFont *font, _UIFKerning k
     return fragment != NULL ? fragment->location : NSZeroPoint;
 }
 
+// The whitespace that hangs past an end of its line is at that end, inside the padding.
+- (NSPoint) _location: (NSPoint) location ofHangingGlyphAtIndex: (NSUInteger) glyphIndex
+             fragment: (NSGlyphFragment *) fragment {
+    CGFloat left = [fragment->container lineFragmentPadding];
+    CGFloat right = NSWidth(fragment->rect) - left;
+    if ([fragment->container containerSize].width <= 0 || (location.x >= left && location.x <= right))
+        return location;
+    NSString *string = [_textStorage string];
+    NSCharacterSet *spaces = [NSCharacterSet whitespaceCharacterSet];
+    NSUInteger end = [self characterIndexForGlyphAtIndex: glyphIndex];
+    while (end < [string length] && [spaces characterIsMember: [string characterAtIndex: end]])
+        end++;
+    // Only whitespace with nothing else after it on the line hangs.
+    if (end < [string length] &&
+            ![[NSCharacterSet newlineCharacterSet] characterIsMember: [string characterAtIndex: end]]) {
+        NSGlyphFragment *next = fragmentAtGlyphIndex(self, [self glyphIndexForCharacterAtIndex: end], NULL);
+        if (next == NULL || NSMinY(next->rect) == NSMinY(fragment->rect))
+            return location;
+    }
+    location.x = location.x < left ? left : right;
+    return location;
+}
+
 - (NSPoint) locationForGlyphAtIndex: (NSUInteger) glyphIndex {
 
 #if DEBUG_LM_LAYOUT
@@ -1129,6 +1451,14 @@ static CGFloat _glyphRunWidth(NSLayoutManager *self, NSFont *font, _UIFKerning k
                                    fragment->location.y - fragment->rect.origin.y);
 
     // In a right-to-left run the glyphs on the left are those displayed there.
+    // QUIRK: the ellipsis stands at the first hidden glyph, the other hidden glyphs are at its end.
+    // Evidence: black-box observation on macOS 26.7.3 (tier 2).
+    // Test: uifoundation_text_container_line_limits.
+    if (fragment->ellipsis) {
+        if (glyphIndex > effectiveRange.location)
+            location.x += NSWidth(fragment->usedRect);
+        return location;
+    }
     if (!fragment->leftToRight) {
         NSGlyph glyphs[effectiveRange.length];
         NSUInteger order[effectiveRange.length];
@@ -1145,7 +1475,7 @@ static CGFloat _glyphRunWidth(NSLayoutManager *self, NSFont *font, _UIFKerning k
             if (glyphAdvance(self, font, kerning, sizes, glyphIndex, glyphs[left], NSNullGlyph) == 0)
                 location.x -= kerning.spacing;
         }
-        return location;
+        return [self _location: location ofHangingGlyphAtIndex: glyphIndex fragment: fragment];
     }
 
     // The location of a glyph is the start of its nominally spaced run plus the advances of the glyphs before it.
@@ -1168,7 +1498,7 @@ static CGFloat _glyphRunWidth(NSLayoutManager *self, NSFont *font, _UIFKerning k
         }
     }
 
-    return location;
+    return [self _location: location ofHangingGlyphAtIndex: glyphIndex fragment: fragment];
 }
 
 - (NSRect) lineFragmentUsedRectForGlyphAtIndex: (NSUInteger) glyphIndex
@@ -1184,7 +1514,7 @@ static CGFloat _glyphRunWidth(NSLayoutManager *self, NSFont *font, _UIFKerning k
 
     [self validateGlyphsAndLayoutForGlyphRange: NSMakeRange(glyphIndex, 1)];
     NSGlyphFragment *fragment =
-            fragmentAtGlyphIndex(self, glyphIndex, effectiveGlyphRange);
+            lineFragmentAtGlyphIndex(self, glyphIndex, effectiveGlyphRange);
 
     if (fragment == NULL) {
 
@@ -1199,8 +1529,28 @@ static CGFloat _glyphRunWidth(NSLayoutManager *self, NSFont *font, _UIFKerning k
     NSLog(@"returning rect: %@", NSStringFromRect(fragment->usedRect));
 #endif
 
-    return fragment->usedRect;
+    return reportedUsedRect(fragment);
 }
+
+- (NSRange) _truncatedRangeAtGlyphIndex: (NSUInteger) glyphIndex {
+    [self validateGlyphsAndLayoutForGlyphRange: NSMakeRange(glyphIndex, 1)];
+    NSGlyphFragment *fragment = fragmentAtGlyphIndex(self, glyphIndex, NULL);
+    return fragment != NULL && fragment->truncatedRange.length != 0
+            ? fragment->reportedTruncatedRange : NSMakeRange(NSNotFound, 0);
+}
+
+- (NSRange) _hiddenRangeAtGlyphIndex: (NSUInteger) glyphIndex {
+    [self validateGlyphsAndLayoutForGlyphRange: NSMakeRange(glyphIndex, 1)];
+    NSGlyphFragment *fragment = fragmentAtGlyphIndex(self, glyphIndex, NULL);
+    return fragment != NULL ? fragment->truncatedRange : NSMakeRange(0, 0);
+}
+
+#if !__BLOCKS__
+// The PowerPC build omits the category that uses Blocks.
+- (NSRange) truncatedGlyphRangeInLineFragmentForGlyphAtIndex: (NSUInteger) glyphIndex {
+    return [self _truncatedRangeAtGlyphIndex: glyphIndex];
+}
+#endif
 
 #if __BLOCKS__
 - (void) enumerateLineFragmentsForGlyphRange: (NSRange) glyphRange
@@ -1242,12 +1592,20 @@ static CGFloat _glyphRunWidth(NSLayoutManager *self, NSFont *font, _UIFKerning k
         if (more && line == NULL) {
             line = fragment;
             lineRange = range;
-            usedRect = fragment->usedRect;
+            usedRect = reportedUsedRect(fragment);
         } else if (more) {
             lineRange = NSUnionRange(lineRange, range);
-            usedRect = NSUnionRect(usedRect, fragment->usedRect);
+            if (fragment->truncatedRange.length == 0)
+                usedRect = NSUnionRect(usedRect, fragment->usedRect);
         }
     } while (more && !stop);
+
+    // QUIRK: the glyphs that no container has a line for are visited once, with empty rects and no container.
+    // Evidence: black-box observation on macOS 26.7.3 (tier 2).
+    // Test: uifoundation_text_container_line_limits.
+    NSUInteger laid = laidOutGlyphEnd(self), count = [self numberOfGlyphs];
+    if (!stop && layoutState(self)->containerFull && laid < count && NSMaxRange(glyphRange) > laid)
+        block(NSZeroRect, NSZeroRect, nil, NSMakeRange(laid, count - laid), &stop);
 }
 #endif /* __BLOCKS__ */
 
@@ -1268,6 +1626,7 @@ static CGFloat _glyphRunWidth(NSLayoutManager *self, NSFont *font, _UIFKerning k
         NSResetRangeEntries(_glyphFragments);
         _extraLineFragmentRect = NSZeroRect;
         _extraLineFragmentUsedRect = NSZeroRect;
+        _extraLineFragmentTextContainer = nil;
         state->containerFull = NO;
     }
     NSUInteger end = laidOutGlyphEnd(self);
@@ -1324,7 +1683,7 @@ static CGFloat _glyphRunWidth(NSLayoutManager *self, NSFont *font, _UIFKerning k
     {
         [_delegate layoutManager: self didCompleteLayoutForTextContainer: [_textContainers lastObject] atEnd: atEnd];
     }
-    if (atEnd && state->usedRectEstimated) {
+    if ((atEnd || state->containerFull) && state->usedRectEstimated) {
         // The text views are as tall as the estimate said, which the lines now laid out replace.
         state->usedRectEstimated = NO;
         state->needsResize = YES;
@@ -1383,7 +1742,7 @@ static CGFloat _glyphRunWidth(NSLayoutManager *self, NSFont *font, _UIFKerning k
 
     UIFLayoutState *state = layoutState(self);
     BOOL estimates = NO;
-    if (_allowsNonContiguousLayout) {
+    if (_allowsNonContiguousLayout && [_textContainers count] == 1 && [container maximumNumberOfLines] == 0) {
         // The lines not laid out are estimated, from the ones that are, so the first look at a long text does not lay
         // it all out. Enough of it is laid out for the estimate to rest on something.
         [self _layoutThroughGlyphIndex: 4096 belowY: -CGFLOAT_MAX];
@@ -1406,7 +1765,11 @@ static CGFloat _glyphRunWidth(NSLayoutManager *self, NSFont *font, _UIFKerning k
         while (NSNextRangeEnumeratorEntry(&enumerator, &range,
                                           (void **) &fragment)) {
             if (fragment->container == container) {
-                NSRect rect = fragment->usedRect;
+                NSRect rect = reportedUsedRect(fragment);
+                if (fragment->fillsWidth) {
+                    rect.origin.x = NSMinX(fragment->rect);
+                    rect.size.width = NSWidth(fragment->rect);
+                }
 #if DEBUG_usedRectForTextContainer
                 NSLog(@"fragmentRange: %@ has width: %f",
                       NSStringFromRange(range), rect.size.width);
@@ -1502,14 +1865,10 @@ static CGFloat _glyphRunWidth(NSLayoutManager *self, NSFont *font, _UIFKerning k
 #define DEBUG_setTextContainer_forGlyphRange 0
 #endif
 
-    NSGlyphFragment *insert = NSZoneMalloc(NULL, sizeof(NSGlyphFragment));
-
-    insert->rect = NSZeroRect;
-    insert->usedRect = NSZeroRect;
-    insert->location = NSZeroPoint;
+    NSGlyphFragment *insert = NSZoneCalloc(NULL, 1, sizeof(NSGlyphFragment));
     insert->container = container;
     // Get the direction for the fragment
-    uint8_t bidiLevel;
+    uint8_t bidiLevel = 0;
     [_typesetter getGlyphsInRange: NSMakeRange(glyphRange.location, 1)
                            glyphs: NULL
                  characterIndexes: NULL
@@ -1754,8 +2113,6 @@ static NSRange paragraphsForInvalidation(NSTextStorage *storage, NSRange charRan
         return NO;
 
     UIFLayoutState *state = layoutState(self);
-    // The text may fit the container where it did not.
-    state->containerFull = NO;
     NSString *string = [_textStorage string];
     NSUInteger length = [string length];
     NSUInteger laidEnd = laidOutGlyphEnd(self);
@@ -1784,7 +2141,8 @@ static NSRange paragraphsForInvalidation(NSTextStorage *storage, NSRange charRan
             last < NSCountRangeEntries(_glyphFragments) && typesetterLaysOutParts(_typesetter) &&
             !typesetterOverridesGeometryOrSpacing(_typesetter) &&
             container != nil && [container class] == [NSTextContainer class] &&
-            [container isSimpleRectangularTextContainer] && [container maximumNumberOfLines] == 0;
+            [container isSimpleRectangularTextContainer] && [container maximumNumberOfLines] == 0 &&
+            [_textContainers count] == 1 && !state->containerFull && !UIFIsTruncatingLineBreakMode([container lineBreakMode]);
     if (patchable) {
         fragmentAtEntry(self, first, &firstRange);
         fragmentAtEntry(self, last, &lastRange);
@@ -1931,11 +2289,24 @@ static NSRange paragraphsForInvalidation(NSTextStorage *storage, NSRange charRan
     NSLog(@"textContainerChangedGeometry: %@", container);
 #endif
 
-    NSRange range = NSMakeRange(0, [_textStorage length]);
-
-    [self invalidateLayoutForCharacterRange: range
-                                     isSoft: NO
-                       actualCharacterRange: NULL];
+    NSUInteger index = [_textContainers indexOfObjectIdenticalTo: container];
+    if (index == NSNotFound)
+        return;
+    if (index == 0) {
+        [self invalidateLayoutForCharacterRange: NSMakeRange(0, [_textStorage length])
+                                        isSoft: NO actualCharacterRange: NULL];
+        return;
+    }
+    NSUInteger count = NSCountRangeEntries(_glyphFragments);
+    for (NSUInteger entry = 0; entry < count; entry++) {
+        NSRange range;
+        NSGlyphFragment *fragment = fragmentAtEntry(self, entry, &range);
+        if ([_textContainers indexOfObjectIdenticalTo: fragment->container] >= index) {
+            truncateLayout(self, range.location);
+            return;
+        }
+    }
+    layoutState(self)->containerFull = NO;
 }
 
 - (void) ensureLayoutForTextContainer: (NSTextContainer *) container {
@@ -1960,6 +2331,16 @@ static NSRange paragraphsForInvalidation(NSTextStorage *storage, NSRange charRan
     [self validateGlyphsAndLayoutForGlyphRange: glyphRange];
 }
 
+- (NSRange) _laidEntriesForContainer: (NSTextContainer *) container {
+    if ([_textContainers count] == 1)
+        return NSMakeRange(0, container == [_textContainers objectAtIndex: 0] ? NSCountRangeEntries(_glyphFragments) : 0);
+    NSRange glyphs = [self _currentGlyphRangeForTextContainer: container];
+    if (glyphs.length == 0)
+        return NSMakeRange(0, 0);
+    NSUInteger start = firstEntryEndingAfterGlyph(self, glyphs.location);
+    return NSMakeRange(start, firstEntryEndingAfterGlyph(self, NSMaxRange(glyphs)) - start);
+}
+
 - (NSUInteger) glyphIndexForPoint: (NSPoint) point
                        inTextContainer: (NSTextContainer *) container
         fractionOfDistanceThroughGlyph: (CGFloat *) fraction
@@ -1974,8 +2355,11 @@ static NSRange paragraphsForInvalidation(NSTextStorage *storage, NSRange charRan
 #endif
 
     // The lines down to the point are laid out, and only the lines from the one holding it on are looked at.
-    [self _layoutThroughGlyphIndex: 0 belowY: point.y + 1];
-    if (laidOutGlyphEnd(self) < [_textStorage length] && NSCountRangeEntries(_glyphFragments) > 0) {
+    if ([_textContainers count] > 1)
+        [self validateGlyphsAndLayoutForContainer: container];
+    else
+        [self _layoutThroughGlyphIndex: 0 belowY: point.y + 1];
+    if ([_textContainers count] == 1 && laidOutGlyphEnd(self) < [_textStorage length] && NSCountRangeEntries(_glyphFragments) > 0) {
         // The line holding the point is not the last one laid out, so that what is after its end is known.
         [self _layoutThroughGlyphIndex: 0 belowY: point.y + 1 + fragmentAtEntry(self, NSCountRangeEntries(_glyphFragments) - 1, NULL)->rect.size.height];
     }
@@ -1998,9 +2382,10 @@ static NSRange paragraphsForInvalidation(NSTextStorage *storage, NSRange charRan
         *fraction = 0;
 
     state = NSRangeEntryEnumerator(_glyphFragments);
-    state.index = firstEntryEndingBelowY(self, point.y);
+    NSRange entries = [self _laidEntriesForContainer: container];
+    state.index = firstEntryEndingBelowY(self, point.y, entries.location, NSMaxRange(entries));
 
-    while (NSNextRangeEnumeratorEntry(&state, &range, (void **) &fragment)) {
+    while (state.index < NSMaxRange(entries) && NSNextRangeEnumeratorEntry(&state, &range, (void **) &fragment)) {
         if (point.y < NSMinY(fragment->rect)) {
             // Otherwise a click in the line's left padding would return
             // the end of the line.
@@ -2040,6 +2425,13 @@ static NSRange paragraphsForInvalidation(NSTextStorage *storage, NSRange charRan
                       NSStringFromPoint(point));
 #endif
 
+                if (fragment->ellipsis) {
+                    CGFloat width = NSMaxX(fragment->usedRect) - fragment->location.x;
+                    CGFloat part = width > 0 ? (point.x - fragment->location.x) / width : 0;
+                    if (fraction != NULL)
+                        *fraction = fragment->leftToRight ? part : 1 - part;
+                    return range.location;
+                }
                 NSRect glyphRect = fragment->usedRect;
                 glyphRect.origin.x = fragment->location.x;
                 NSGlyph glyphs[range.length];
@@ -2284,11 +2676,16 @@ static NSRange paragraphsForInvalidation(NSTextStorage *storage, NSRange charRan
 #endif
 
     // Only the lines down to the rect are laid out, and only the ones that reach into it are looked at.
-    [self _layoutThroughGlyphIndex: 0 belowY: NSMaxY(bounds)]; {
+    if ([_textContainers count] > 1)
+        [self validateGlyphsAndLayoutForContainer: container];
+    else
+        [self _layoutThroughGlyphIndex: 0 belowY: NSMaxY(bounds)];
+    {
         NSRange result = NSMakeRange(NSNotFound, 0);
-        NSUInteger count = NSCountRangeEntries(_glyphFragments);
+        NSRange entries = [self _laidEntriesForContainer: container];
+        NSUInteger end = NSMaxRange(entries);
 
-        for (NSUInteger entry = firstEntryEndingBelowY(self, NSMinY(bounds)); entry < count; entry++) {
+        for (NSUInteger entry = firstEntryEndingBelowY(self, NSMinY(bounds), entries.location, end); entry < end; entry++) {
             NSRange range;
             NSGlyphFragment *fragment = fragmentAtEntry(self, entry, &range);
 
@@ -2429,6 +2826,12 @@ static inline void _appendRectToCache(NSLayoutManager *self, NSRect rect) {
 #endif
 
             break;
+        } else if (fragment->container == container && fragment->ellipsis) {
+            // QUIRK: each hidden glyph has the box of the ellipsis, so a background on hidden text is drawn under it.
+            // Evidence: black-box observation on macOS 26.7.3 (tier 2).
+            // Test: uifoundation_text_container_line_limits.
+            _appendRectToCache(self, NSMakeRect(fragment->location.x, NSMinY(fragment->usedRect),
+                    remainder.length == 0 ? 0 : NSWidth(fragment->usedRect), NSHeight(fragment->usedRect)));
         } else if (fragment->container == container) {
 #if DEBUG_rectArrayForGlyphRange_withinSelectedGlyphRange_inTextContainer_rectCount
             NSLog(@"This existing range is %@\n", NSStringFromRange(range));
@@ -2460,8 +2863,9 @@ static inline void _appendRectToCache(NSLayoutManager *self, NSRect rect) {
                 if (!NSLocationInRange(range.location, line))
                     line = [self _lineOfFragment: fragment range: range forRange: NSMakeRange(start, end - start)
                                       leftmost: &leftmost rightmost: &rightmost];
-                BOOL goesOn = end > NSMaxRange(line);
-                BOOL comesFrom = start < line.location && range.location == line.location;
+                BOOL truncated = fragment->truncatedRange.length != 0;
+                BOOL goesOn = !truncated && end > NSMaxRange(line);
+                BOOL comesFrom = !truncated && start < line.location && range.location == line.location;
                 CGFloat top = NSMinY(start < line.location ? fragment->rect : fragment->usedRect);
                 CGFloat bottom = NSMaxY(goesOn ? fragment->rect : fragment->usedRect);
                 fill.origin.y = top;
@@ -2491,12 +2895,23 @@ static inline void _appendRectToCache(NSLayoutManager *self, NSRect rect) {
                 CGFloat lineLeft = NSMinX(fragment->rect) + [container lineFragmentPadding];
                 CGFloat lineRight = NSMaxX(fragment->rect) - [container lineFragmentPadding];
                 NSUInteger lastCharacter = [self characterIndexForGlyphAtIndex: NSMaxRange(range) - 1];
-                BOOL toLineEnd = NSMaxRange(range) == NSMaxRange(line) && NSMaxRange(range) <= end &&
+                BOOL toLineEnd = !truncated && NSMaxRange(range) == NSMaxRange(line) && NSMaxRange(range) <= end &&
                         (goesOn || (lastCharacter < [_textStorage length] &&
                                     [[NSCharacterSet newlineCharacterSet]
                                             characterIsMember: [[_textStorage string] characterAtIndex: lastCharacter]]));
 
+                // Where the whitespace at the end of this part starts.
+                NSUInteger spaces = NSMaxRange(range);
+                while (spaces > range.location) {
+                    NSUInteger character = [self characterIndexForGlyphAtIndex: spaces - 1];
+                    if (character >= [_textStorage length] || ![[NSCharacterSet whitespaceAndNewlineCharacterSet]
+                                characterIsMember: [[_textStorage string] characterAtIndex: character]])
+                        break;
+                    spaces--;
+                }
+
                 if (ltor) {
+                    CGFloat pen = fragment->location.x, textEnd = pen;
                     for (i = 0; i < length; i++) {
                         NSGlyph glyph = glyphs[i];
 
@@ -2504,6 +2919,9 @@ static inline void _appendRectToCache(NSLayoutManager *self, NSRect rect) {
                             glyph = NSNullGlyph;
 
                         advance = glyphAdvance(self, font, kerning, sizes, range.location + i, glyph, previousGlyph);
+                        pen += advance;
+                        if (range.location + i < spaces)
+                            textEnd = pen;
                         if (range.location + i < intersect.location) {
                             // Not yet part of intersect - advance the fill rect
                             // origin
@@ -2524,6 +2942,12 @@ static inline void _appendRectToCache(NSLayoutManager *self, NSRect rect) {
                         right = MAX(right, lineRight);
                     if (comesFrom && fragment->location.x == leftmost)
                         fill.origin.x = MIN(fill.origin.x, lineLeft);
+                    // The whitespace that hangs past the end of the line has no box out there.
+                    if (spaces < NSMaxRange(range) && NSMaxRange(range) == NSMaxRange(line) &&
+                            [container containerSize].width > 0 && textEnd <= lineRight + 0.01) {
+                        right = MIN(right, lineRight);
+                        fill.origin.x = MIN(fill.origin.x, lineRight);
+                    }
                     fill.size.width = right - fill.origin.x;
                 } else {
                     // Start from the right
@@ -2569,8 +2993,8 @@ static inline void _appendRectToCache(NSLayoutManager *self, NSRect rect) {
             _appendRectToCache(self, fill);
         }
         // Remove the range we just processed
-        remainder.length = NSMaxRange(remainder) - NSMaxRange(range);
-        remainder.location = NSMaxRange(range);
+        NSUInteger next = MIN(NSMaxRange(range), end);
+        remainder = NSMakeRange(next, end - next);
 
     } while (remainder.length > 0);
 
@@ -2632,7 +3056,10 @@ static inline void _appendRectToCache(NSLayoutManager *self, NSRect rect) {
 
 // The glyphs are laid out from the start of the text on, up to the glyph before this one; the number of glyphs when all are.
 - (NSUInteger) firstUnlaidGlyphIndex {
-    return laidOutGlyphEnd(self);
+    // QUIRK: after the last container fills, the glyphs with no line still count as processed.
+    // Evidence: black-box observation on macOS 26.7.3 (tier 2).
+    // Test: uifoundation_text_container_line_limits.
+    return layoutState(self)->containerFull ? [self numberOfGlyphs] : laidOutGlyphEnd(self);
 }
 
 - (NSUInteger) firstUnlaidCharacterIndex {
@@ -3258,14 +3685,14 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
             objectForKey: NSStrikethroughStyleAttributeName] boolValue];
 
     if (underline || strikeThru) {
-        NSRange lineGlyphRange;
-        NSRect lineRect =
-                [self lineFragmentRectForGlyphAtIndex: glyphRange.location
-                                       effectiveRange: &lineGlyphRange];
-        // That range is only the run's.
+        NSRange run;
+        NSRect lineRect = [self lineFragmentRectForGlyphAtIndex: glyphRange.location effectiveRange: NULL];
+        NSGlyphFragment *fragment = fragmentAtGlyphIndex(self, glyphRange.location, &run);
+        if (fragment == NULL)
+            return;
         CGFloat left, right;
-        lineGlyphRange = [self _lineOfFragment: fragmentAtGlyphIndex(self, glyphRange.location, NULL)
-                                         range: lineGlyphRange
+        NSRange lineGlyphRange = [self _lineOfFragment: fragment
+                                         range: run
                                       forRange: NSMakeRange(0, [self numberOfGlyphs])
                                       leftmost: &left
                                      rightmost: &right];
@@ -3632,6 +4059,44 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
     return newXOffset;
 }
 
+- (void) _drawEllipsisForFragment: (NSGlyphFragment *) fragment atPoint: (NSPoint) origin
+                       usedHeight: (CGFloat) usedHeight {
+    // The colour is that of the first hidden character, the font that of the line, which measured the ellipsis.
+    NSUInteger start = fragment->truncatedRange.location;
+    NSDictionary *attributes = [_textStorage attributesAtIndex: start effectiveRange: NULL];
+    NSFont *font = [self _fontForGlyphRange: NSMakeRange(fragment->truncatedLine.location, 1)];
+    CGContextRef context = _UIFoundationCurrentCGContext();
+    CGGlyph glyph;
+    CTFontRef fallback;
+    if (context == NULL)
+        return;
+    ellipsisForFont(font, &glyph, &fallback);
+    NSPoint point = fragment->location;
+    if (!_UIFoundationCurrentContextIsFlipped())
+        point.y = usedHeight - point.y;
+    point.x += origin.x;
+    point.y += origin.y;
+    NSColor *color = NSForegroundColorAttributeInDictionary(attributes);
+    if (glyph != 0 && fallback == NULL) {
+        [self showPackedGlyphs: (char *) &glyph length: sizeof(glyph) glyphRange: NSMakeRange(start, 1)
+                       atPoint: point font: font color: color printingAdjustment: NSZeroSize];
+    } else if (glyph != 0) {
+        CGContextSaveGState(context);
+        [(color ?: _UIFoundationTextColorForRole(_UIFoundationTextColorRoleControlText)) setFill];
+        CGAffineTransform matrix = CGContextGetTextMatrix(context);
+        CGContextTranslateCTM(context, point.x, point.y);
+        if (_UIFoundationCurrentContextIsFlipped())
+            CGContextScaleCTM(context, 1, -1);
+        CGContextSetTextMatrix(context, CGAffineTransformIdentity);
+        CGPoint position = CGPointZero;
+        CTFontDrawGlyphs(fallback, &glyph, &position, 1, context);
+        CGContextSetTextMatrix(context, matrix);
+        CGContextRestoreGState(context);
+    }
+    if (fallback != NULL)
+        CFRelease(fallback);
+}
+
 - (void) drawGlyphsForGlyphRange: (NSRange) glyphRange
                          atPoint: (NSPoint) origin
 {
@@ -3669,8 +4134,13 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
     // attributes)
     while (NSNextRangeEnumeratorEntry(&state, &range, (void **) &fragment)) {
 
-        if (range.location >= NSMaxRange(glyphRange))
+        if (range.location >= NSMaxRange(glyphRange) || fragment->container != container)
             break;
+
+        if (fragment->ellipsis) {
+            [self _drawEllipsisForFragment: fragment atPoint: origin usedHeight: usedHeight];
+            continue;
+        }
 
 #if DEBUG_LM_DRAWGLYPHSFORGLYPHRANGE
         NSLog(@"    looking at range: %@", NSStringFromRange(range));
@@ -3682,6 +4152,10 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
         NSRange intersect = NSIntersectionRange(range, glyphRange);
 
         if (intersect.length > 0) {
+            if (fragment->truncatedRange.length != 0 && !NSEqualRanges(intersect, range)) {
+                NSUInteger leftGlyph = fragment->leftToRight ? intersect.location : NSMaxRange(intersect) - 1;
+                glyphXOffset = NSMinX(fragment->rect) + [self locationForGlyphAtIndex: leftGlyph].x - fragment->location.x;
+            }
             // We don't care about the actual range or effective range here
             // because we know we're within a glyph fragment which means that
             // the character range and attributes are already limited correctly.
@@ -3914,6 +4388,12 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
 // Whether natural alignment is left also in a right-to-left paragraph. As observed on macOS 26.7.3 (black-box), it is in strings
 // that AppKit draws, text fields included, whose layout manager overrides this, and not in a text view.
 - (BOOL) _naturalAlignmentIsLeft {
+    return NO;
+}
+
+// Whether the last line of a container needs room for the spacing of its paragraph. The layout manager that strings are
+// drawn with overrides this.
+- (BOOL) _paragraphSpacingAfterLastLineFits {
     return NO;
 }
 

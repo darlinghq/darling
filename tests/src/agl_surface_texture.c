@@ -18,6 +18,7 @@
 #include <OpenGL/gl.h>
 #include <OpenGL/glext.h>
 #include <stdio.h>
+#include <string.h>
 #include <stdlib.h>
 
 #ifdef __LP64__
@@ -291,6 +292,12 @@ static void redraw(AGLContext source, AGLContext reader, float r, float g, float
 
 static void flushSource(AGLContext source) { glFlush(); }
 
+static void swapAndFinishSource(AGLContext source)
+{
+	aglSwapBuffers(source);
+	glFinish();
+}
+
 static int quadIs(int r, int g, int b)
 {
 	drawQuad(GL_TEXTURE_RECTANGLE_EXT, 256, 128);
@@ -330,6 +337,10 @@ static void followsSource(WindowRef window, AGLPixelFormat pf, int share)
 	redraw(source, reader, 0, 0, 1, aglSwapBuffers);
 	glBindTexture(GL_TEXTURE_RECTANGLE_EXT, textures[0]);
 	CHECK(quadIs(0, 0, 255));
+	// and finished after the swap, when the back buffer holds no frame
+	redraw(source, reader, 0, 1, 1, swapAndFinishSource);
+	glBindTexture(GL_TEXTURE_RECTANGLE_EXT, textures[0]);
+	CHECK(quadIs(0, 255, 255));
 	CHECK(glGetError() == GL_NO_ERROR);
 	CHECK(textureSizeIs(GL_TEXTURE_RECTANGLE_EXT, 256, 128));
 
@@ -355,6 +366,75 @@ static void followsSource(WindowRef window, AGLPixelFormat pf, int share)
 	CHECK(aglSetCurrentContext(NULL));
 	CHECK(aglDestroyContext(reader));
 	CHECK(aglDestroyPBuffer(buffer));
+}
+
+// Every pixel of the texture is the pixel of the source's drawable, however the implementation moves them, and
+// neither context's scissor test or pixel store state gets in the way.
+static void exactPixels(WindowRef window, int width, int height, AGLPixelFormat pf)
+{
+	AGLContext source = aglCreateContext(pf, NULL);
+	AGLPbuffer buffer = NULL;
+	AGLContext reader = makeReader(pf, NULL, &buffer);
+	unsigned char *pattern = malloc((size_t) width * height * 4), *drawn = malloc((size_t) width * height * 4),
+		*taken = malloc((size_t) width * height * 4);
+	CHECK(source && reader && pattern && drawn && taken);
+	if (!source || !reader || !pattern || !drawn || !taken)
+		return;
+	CHECK(aglSetWindowRef(source, window));
+	GLuint texture = 0;
+	for (int frame = 0; frame < 3; frame++) {
+		for (int i = 0; i < width * height * 4; i++)
+			pattern[i] = (unsigned char) ((i * 2654435761u + frame * 40503u) >> 13);
+		CHECK(aglSetCurrentContext(source));
+		glViewport(0, 0, width, height);
+		glDisable(GL_DITHER);
+		glRasterPos2f(-1, -1);
+		glDrawPixels(width, height, GL_RGBA, GL_UNSIGNED_BYTE, pattern);
+		glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, drawn);
+		// what must not reach the frame's way into the texture
+		glEnable(GL_SCISSOR_TEST);
+		glScissor(1, 1, 2, 2);
+		glFlush();
+		CHECK(glGetError() == GL_NO_ERROR);
+		CHECK(glIsEnabled(GL_SCISSOR_TEST));
+		glDisable(GL_SCISSOR_TEST);
+
+		CHECK(aglSetCurrentContext(reader));
+		if (!texture) {
+			glGenTextures(1, &texture);
+			glBindTexture(GL_TEXTURE_RECTANGLE_EXT, texture);
+			CHECK(aglSurfaceTexture(reader, GL_TEXTURE_RECTANGLE_EXT, GL_RGBA, source));
+		}
+		glEnable(GL_SCISSOR_TEST);
+		glScissor(1, 1, 2, 2);
+		glPixelStorei(GL_UNPACK_ROW_LENGTH, 7);
+		glBindTexture(GL_TEXTURE_RECTANGLE_EXT, texture);
+		memset(taken, 0, (size_t) width * height * 4);
+		glGetTexImage(GL_TEXTURE_RECTANGLE_EXT, 0, GL_RGBA, GL_UNSIGNED_BYTE, taken);
+		GLint rowLength = 0;
+		glGetIntegerv(GL_UNPACK_ROW_LENGTH, &rowLength);
+		CHECK(rowLength == 7);
+		glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+		glDisable(GL_SCISSOR_TEST);
+		CHECK(glGetError() == GL_NO_ERROR);
+
+		// the window's top row is at t = 0
+		int wrong = 0;
+		for (int y = 0; y < height; y++)
+			wrong += memcmp(taken + (size_t) y * width * 4, drawn + (size_t) (height - 1 - y) * width * 4,
+			                (size_t) width * 4) != 0;
+		if (wrong)
+			printf("   frame %d: %d of %d rows differ\n", frame, wrong, height);
+		CHECK(wrong == 0);
+	}
+	glDeleteTextures(1, &texture);
+	CHECK(aglSetCurrentContext(NULL));
+	CHECK(aglDestroyContext(source));
+	CHECK(aglDestroyContext(reader));
+	CHECK(aglDestroyPBuffer(buffer));
+	free(pattern);
+	free(drawn);
+	free(taken);
 }
 
 static void viewSource(WindowRef window, AGLPixelFormat pf)
@@ -599,6 +679,8 @@ int main(void)
 		windowSource(oddWindow, 200, 120, pf, otherPf);
 		followsSource(window, pf, 0);
 		followsSource(window, pf, 1);
+		exactPixels(window, 256, 128, pf);
+		exactPixels(oddWindow, 200, 120, pf);
 		viewSource(window, pf);
 		cubeMap(squareWindow, window, pf);
 		notWindowed(window, pf);

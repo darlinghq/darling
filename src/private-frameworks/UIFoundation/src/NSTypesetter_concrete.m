@@ -42,6 +42,8 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 - (NSPoint) _fragmentLocationForGlyphAtIndex: (NSUInteger) glyphIndex;
 @end
 #import "NSTextAttachment-Private.h"
+#import "NSTextContainer-Private.h"
+#import "UITextLineLimits.h"
 
 @interface NSLayoutManager (private)
 - (void) _rollbackLatestFragment;
@@ -354,6 +356,13 @@ static BOOL endsParagraph(NSString *string, NSUInteger characterIndex) {
     return characterIndex >= contentsEnd;
 }
 
+// The container proposes a clipped rect. Decide whether the whole line fits once its largest glyph and spacing are known.
+static NSRect rectWithUnclippedHeight(NSRect rect, CGFloat height, CGFloat containerHeight) {
+    if (!NSIsEmptyRect(rect) && containerHeight > 0 && NSMaxY(rect) >= containerHeight)
+        rect.size.height = MAX(rect.size.height, height);
+    return rect;
+}
+
 - (void) _scanLineFragmentForProposedRect: (NSRect) proposedRect
                               remainingRect: (NSRectPointer) remainingRect
 {
@@ -389,6 +398,7 @@ static BOOL endsParagraph(NSString *string, NSUInteger characterIndex) {
             _scanRect.size.height = wantedHeight;
         if (_scanRect.size.height <= 0 || _scanRect.size.width <= 0)
             _scanRect = NSZeroRect;
+        _scanRect = rectWithUnclippedHeight(_scanRect, wantedHeight, _containerSize.height);
         _lineInitialRect = _scanRect;
     } else {
         NSUInteger charIndex = characterIndexForLayoutGlyph(UIF_EXTRA_NSTypesetter(self)->_layoutManager,
@@ -399,6 +409,7 @@ static BOOL endsParagraph(NSString *string, NSUInteger characterIndex) {
                                                         atIndex: charIndex
                                                writingDirection: dir
                                                   remainingRect: remainingRect];
+        _scanRect = rectWithUnclippedHeight(_scanRect, wantedHeight, _containerSize.height);
         if (_scanRect.origin.y > proposedRect.origin.y || _scanRect.size.height <= 0) {
 #if DEBUG_GETLINEFRAGMENTRECT
             NSLog(@"don't move the rects down");
@@ -665,7 +676,9 @@ static BOOL endsParagraph(NSString *string, NSUInteger characterIndex) {
 #if DEBUG_GETLINEFRAGMENTRECT
             NSLog(@"_lineBreakMode: NSLineBreakByWordWrapping");
 #endif
-            if (_lineRange.length > 1) {
+            // The spaces that end a wrapped line hang past it, as many as there are
+            // (black-box observation on macOS 26.7.3; test: uifoundation_text_container_line_limits).
+            if (_lineRange.length > 1 && character != ' ') {
                 if (fragmentWidth + glyphAdvance + glyphMaxWidth >
                     _scanRect.size.width) {
 #if DEBUG_GETLINEFRAGMENTRECT
@@ -827,17 +840,11 @@ static BOOL endsParagraph(NSString *string, NSUInteger characterIndex) {
 #endif
             endOfString = YES;
         } else {
-            if (!NSLocationInRange(_nextGlyphLocation, _glyphCacheRange))
-                loadGlyphAndCharacterCacheForLocation(self, _nextGlyphLocation);
-
-            NSInteger nextChar =
-                    _characterCache[glyphIndex - _glyphCacheRange.location];
-            // The line goes on to the line feed after a carriage return.
             NSString *string = UIF_EXTRA_NSTypesetter(self)->_string;
-            BOOL beforeLineFeed = nextChar == 0x0d && glyphIndex + 1 < [string length] &&
-                    [string characterAtIndex: glyphIndex + 1] == 0x0a;
-            if (!beforeLineFeed && [[NSCharacterSet newlineCharacterSet]
-                        characterIsMember: nextChar]) {
+            NSUInteger last = _nextGlyphLocation - 1;
+            unichar character = [string characterAtIndex: last];
+            BOOL beforeLineFeed = character == 0x0d && [string characterAtIndex: last + 1] == 0x0a;
+            if (!beforeLineFeed && [[NSCharacterSet newlineCharacterSet] characterIsMember: character]) {
 #if DEBUG_GETLINEFRAGMENTRECT
                 NSLog(@"and at the end of the line...");
 #endif
@@ -884,6 +891,7 @@ static BOOL endsParagraph(NSString *string, NSUInteger characterIndex) {
                                                             atIndex: charIndex
                                                    writingDirection: dir
                                                       remainingRect: remainingRect];
+            _scanRect = rectWithUnclippedHeight(_scanRect, height, _containerSize.height);
         }
         if (!NSEqualRects(_scanRect, NSZeroRect)) {
 #if DEBUG_GETLINEFRAGMENTRECT
@@ -962,8 +970,38 @@ static BOOL endsParagraph(NSString *string, NSUInteger characterIndex) {
 
         finalY = finalRect.origin.y;
         CGFloat usedY = finalY + psb;
+        _lineBaseline = usedY + _lineHeight - _maxDescender;
         totalH = baseH + ls + psb + psa;
-        CGFloat usedH = baseH + ls;
+        if (NSIsEmptyRect(finalRect)) {
+            _scanRect = NSZeroRect;
+            return;
+        }
+        // QUIRK: the last line of a container fits without its line spacing, which it then does not have. A first line
+        // that only lacks room for its spacing ends with the container. A string that is drawn also leaves out the
+        // paragraph spacing after its last line.
+        // Evidence: black-box observation on macOS 26.7.3 (tier 2).
+        // Tests: uifoundation_text_container_line_limits, appkit_draw_trailing_spacing.
+        CGFloat usedCut = 0;
+        CGFloat height = _containerSize.height;
+        CGFloat after = [UIF_EXTRA_NSTypesetter(self)->_layoutManager _paragraphSpacingAfterLastLineFits] ? 0 : psa;
+        if (height > 0 && finalY + totalH > height) {
+            CGFloat needed = totalH - ls - (psa - after);
+            if (_firstLineInContainer) {
+                if (after == psa && finalY + totalH - ls - psa <= height) {
+                    totalH = height - finalY;
+                    usedCut = totalH - psb - psa - (baseH + ls);
+                }
+            } else if (UIFLineFits(NO, finalY + needed, height)) {
+                totalH = needed;
+                usedCut = -ls;
+                if (after == 0)
+                    psa = 0;
+            } else {
+                _scanRect = NSZeroRect;
+                return;
+            }
+        }
+        CGFloat usedH = baseH + ls + usedCut;
         CGFloat dx = finalRect.origin.x - _lineInitialRect.origin.x;
 
         // First, we need to reorder the fragments according to the bidi algo. A line that is left to right from end
@@ -1165,7 +1203,7 @@ static BOOL endsParagraph(NSString *string, NSUInteger characterIndex) {
             location.x += dx;
             CGFloat above, below;
             // Room that the paragraph style adds or takes is above the glyphs.
-            location.y = usedY + _lineHeight - _maxDescender - [self _raiseOfGlyphs: range above: &above below: &below];
+            location.y = _lineBaseline - [self _raiseOfGlyphs: range above: &above below: &below];
             // The line fragment padding is part of the line: the used rect
             // covers it on both ends of the line, around the glyphs.
             CGFloat padding = _container.lineFragmentPadding;
@@ -1199,6 +1237,12 @@ static BOOL endsParagraph(NSString *string, NSUInteger characterIndex) {
             }
             // Every part of a line has the rect of the whole line, with its spacing.
             NSRect line = NSMakeRect(NSMinX(finalRect), finalY, NSWidth(finalRect), totalH);
+            // The used rect ends where the line does: what overflows it, as trailing spaces do, is not counted.
+            if (_containerSize.width > 0) {
+                CGFloat usedLeft = MIN(MAX(NSMinX(usedRect), NSMinX(line)), NSMaxX(line));
+                usedRect.size.width = MAX(MIN(NSMaxX(usedRect), NSMaxX(line)) - usedLeft, 0);
+                usedRect.origin.x = usedLeft;
+            }
             [UIF_EXTRA_NSTypesetter(self)->_layoutManager setLineFragmentRect: line
                                   forGlyphRange: range
                                        usedRect: usedRect];
@@ -1206,6 +1250,7 @@ static BOOL endsParagraph(NSString *string, NSUInteger characterIndex) {
             [UIF_EXTRA_NSTypesetter(self)->_layoutManager setLocation: NSMakePoint(location.x - NSMinX(line), location.y - NSMinY(line))
                     forStartOfGlyphRange: range];
         }
+        _fullLineRect.origin.x += dx;
         // Some cleaning after we're done with the current line
         [_glyphRangesInLine removeAllRanges];
         _wordWrapWidth = 0;
@@ -1397,6 +1442,24 @@ static BOOL endsParagraph(NSString *string, NSUInteger characterIndex) {
                          forTypesetter: self];
 }
 
+- (void) _useTextContainer: (NSTextContainer *) container forTypesetter: (NSTypesetter *) target {
+    [container retain];
+    [_container release];
+    _container = container;
+    _containerSize = [container containerSize];
+    UIF_EXTRA_NSTypesetter(self)->_currentTextContainer = container;
+    UIF_EXTRA_NSTypesetter(target)->_currentTextContainer = container;
+}
+
+- (void) _startLineAtGlyph: (NSUInteger) glyphIndex y: (CGFloat) y {
+    _nextGlyphLocation = glyphIndex;
+    _lineRange = NSMakeRange(glyphIndex, 0);
+    _scanRect = NSMakeRect(0, y, 1e7, 0);
+    _previousGlyph = NSNullGlyph;
+    _maxAscender = _maxDescender = 0;
+    _wordWrapWidth = 0;
+}
+
 - (void) _layoutGlyphsBodyStartingAtGlyphIndex: (NSUInteger) glyphIndex
                          endingBeforeGlyphIndex: (NSUInteger) endGlyphIndex
                        maxNumberOfLineFragments: (NSUInteger) maxNumLines
@@ -1410,68 +1473,139 @@ static BOOL endsParagraph(NSString *string, NSUInteger characterIndex) {
     _currentParagraphBidiLevel = 2;
     [self _updateBidiLevelsForRange: NSMakeRange(glyphIndex, MAX(stopGlyph, glyphIndex) - glyphIndex)];
 
-    _nextGlyphLocation = glyphIndex;
-    _numberOfGlyphs = [UIF_EXTRA_NSTypesetter(self)->_string length];
-    _glyphCacheRange = NSMakeRange(0, 0);
-    _previousGlyph = NSNullGlyph;
+    NSLayoutManager *manager = UIF_EXTRA_NSTypesetter(self)->_layoutManager;
+    NSArray *containers = UIF_EXTRA_NSTypesetter(self)->_textContainers;
+    NSUInteger containerLines = 0;
+    BOOL endedContainer = NO;
+    NSTextContainer *previous = [manager _laidTextContainerBeforeGlyphAtIndex: glyphIndex
+                  lineCount: &containerLines endsContainer: &endedContainer];
+    CGFloat y = previous != nil ? NSMaxY([manager lineFragmentRectForGlyphAtIndex: glyphIndex - 1 effectiveRange: NULL]) : 0;
+    NSUInteger containerIndex = previous != nil ? [containers indexOfObjectIdenticalTo: previous] : 0;
+    [self _useTextContainer: [containers objectAtIndex: containerIndex] forTypesetter: target];
+    NSUInteger limit = [_container maximumNumberOfLines];
+    NSLineBreakMode containerMode = [_container lineBreakMode];
+    _firstLineInContainer = previous == nil;
+    if (previous != nil && !endedContainer)
+        [manager _setContainerEndAtGlyphIndex: glyphIndex - 1 closed: NO];
 
+    _numberOfGlyphs = length;
+    _glyphCacheRange = NSMakeRange(0, 0);
     _attributesRange = NSMakeRange(0, 0);
     _attributesGlyphRange = NSMakeRange(0, 0);
     _attributes = nil;
     _font = nil;
-
-    _lineRange = NSMakeRange(glyphIndex, 0);
     [_glyphRangesInLine removeAllRanges];
-    _scanRect.origin.x = 0;
-    _scanRect.origin.y = 0;
-    if (glyphIndex > 0) {
-        // The line fragment of the glyph before is laid out: this one goes below it.
-        NSRect above = [UIF_EXTRA_NSTypesetter(self)->_layoutManager lineFragmentRectForGlyphAtIndex: glyphIndex - 1
-                                                                                      effectiveRange: NULL];
-        _scanRect.origin.y = NSMaxY(above);
-    }
-    _scanRect.size.width = 1e7; // That's what Cocoa is sending
-    _scanRect.size.height = 0;
-    _maxAscender = _maxDescender = 0;
-    _wordWrapWidth = 0;
-    NSUInteger lines = 0;
-    while (_nextGlyphLocation < _numberOfGlyphs) {
+    [self _startLineAtGlyph: glyphIndex y: y];
 
-#if DEBUG_LAYOUTGLYPHSINLAYOUTMANAGER
-        NSLog(@"checking glyph location: %d", _nextGlyphLocation);
-#endif
+    NSUInteger lines = 0, lineStart = glyphIndex, lastLineStart = glyphIndex;
+    BOOL completedLine = NO;
+    NSRect lastAvailable = NSZeroRect;
+    NSTextAlignment lastAlignment = NSLeftTextAlignment;
+    uint8_t lastBaseLevel = 0;
+    CGFloat lastBaseline = 0;
+    while (_nextGlyphLocation < length) {
+        BOOL full = endedContainer || (limit != 0 && containerLines >= limit);
 
-        if (_paragraphGlyphRange.location == NSNotFound ||
-            _nextGlyphLocation < _paragraphGlyphRange.location ||
-            _nextGlyphLocation >= NSMaxRange(_paragraphSeparatorGlyphRange)) {
-            NSUInteger pStart = 0, pEnd = 0, pContentsEnd = 0;
-            [UIF_EXTRA_NSTypesetter(self)->_string getParagraphStart: &pStart
-                                                                 end: &pEnd
-                                                         contentsEnd: &pContentsEnd
-                                                            forRange: NSMakeRange(_nextGlyphLocation, 0)];
-            _paragraphGlyphRange = NSMakeRange(pStart, pContentsEnd - pStart);
-            _paragraphSeparatorGlyphRange = NSMakeRange(pContentsEnd, pEnd - pContentsEnd);
+        if (!full) {
+            if (_paragraphGlyphRange.location == NSNotFound ||
+                _nextGlyphLocation < _paragraphGlyphRange.location ||
+                _nextGlyphLocation >= NSMaxRange(_paragraphSeparatorGlyphRange)) {
+                NSUInteger pStart = 0, pEnd = 0, pContentsEnd = 0;
+                [UIF_EXTRA_NSTypesetter(self)->_string getParagraphStart: &pStart
+                                                                     end: &pEnd
+                                                             contentsEnd: &pContentsEnd
+                                                                forRange: NSMakeRange(_nextGlyphLocation, 0)];
+                _paragraphGlyphRange = NSMakeRange(pStart, pContentsEnd - pStart);
+                _paragraphSeparatorGlyphRange = NSMakeRange(pContentsEnd, pEnd - pContentsEnd);
+            }
+
+            if (!NSLocationInRange(_nextGlyphLocation, _attributesRange))
+                [self fetchAttributes];
+
+            _lineCompleted = NO;
+            ((void(*)(id, SEL))_layoutNextFragment)(self, NULL);
+
+            full = NSEqualRects(_scanRect, NSZeroRect);
+            if (full) {
+                for (NSUInteger i = [_glyphRangesInLine count]; i > 0; i--)
+                    [manager _rollbackLatestFragment];
+                [_glyphRangesInLine removeAllRanges];
+                [self _startLineAtGlyph: lineStart y: y];
+            } else if (_lineCompleted) {
+                lines++;
+                containerLines++;
+                _firstLineInContainer = NO;
+                if (limit != 0)
+                    [manager _setContainerLineCount: containerLines lastGlyph: _nextGlyphLocation - 1];
+                lastLineStart = lineStart;
+                lineStart = _nextGlyphLocation;
+                y = NSMinY(_scanRect);
+                completedLine = YES;
+                if (UIFIsTruncatingLineBreakMode(containerMode)) {
+                    lastAvailable = _fullLineRect;
+                    lastAlignment = _alignment;
+                    lastBaseLevel = _currentParagraphBidiLevel;
+                    lastBaseline = _lineBaseline;
+                }
+                full = _nextGlyphLocation < length && ((limit != 0 && containerLines >= limit) ||
+                        (_containerSize.height > 0 && y >= _containerSize.height));
+            } else {
+                continue;
+            }
         }
 
-        if (!NSLocationInRange(_nextGlyphLocation, _attributesRange))
-            [self fetchAttributes];
-
-        _lineCompleted = NO;
-        ((void(*)(id, SEL))_layoutNextFragment)(self, NULL);
-        if (NSEqualRects(_scanRect, NSZeroRect)) {
-#if DEBUGLAYOUTGLYPHSINLAYOUTMANAGER
-            NSLog(@"_scanRect is zero - bailing...");
-#endif
-            break;
-        }
-        if (_lineCompleted) {
-            lines++;
-            // The end of the range is a paragraph end: a paragraph is laid out in one go, so that its lines do not depend
-            // on where an earlier call stopped. (A text of one huge paragraph is therefore laid out whole.)
-            if ((_nextGlyphLocation >= stopGlyph && (_paragraphBreak || _nextGlyphLocation >= _numberOfGlyphs)) ||
-                (maxNumLines != 0 && lines >= maxNumLines))
+        if (full) {
+            NSUInteger normalEnd = _nextGlyphLocation;
+            BOOL atLineLimit = limit != 0 && containerLines >= limit;
+            // QUIRK: the last admitted line may take the rest of its paragraph, but a hard break ends it. A container
+            // that is too low for the next line leaves the text to the next container, if there is one, unchanged.
+            // Evidence: black-box observation on macOS 26.7.3 (tier 2).
+            // Test: uifoundation_text_container_line_limits.
+            if (completedLine && UIFIsTruncatingLineBreakMode(containerMode) &&
+                    (atLineLimit || containerIndex + 1 == [containers count])) {
+                _nextGlyphLocation = [manager _truncateLine: NSMakeRange(lastLineStart, _nextGlyphLocation - lastLineStart)
+                                              availableRect: lastAvailable mode: containerMode alignment: lastAlignment
+                                                  baseLevel: lastBaseLevel baseline: lastBaseline typesetter: target];
+                if (limit != 0)
+                    [manager _setContainerLineCount: containerLines lastGlyph: _nextGlyphLocation - 1];
+            }
+            if (_nextGlyphLocation >= length)
                 break;
+            BOOL hardBreak = _nextGlyphLocation > 0 &&
+                    [[NSCharacterSet newlineCharacterSet] characterIsMember:
+                            [UIF_EXTRA_NSTypesetter(self)->_string characterAtIndex: _nextGlyphLocation - 1]];
+            _paragraphBreak = hardBreak &&
+                    [target actionForControlCharacterAtIndex: _nextGlyphLocation - 1] == NSTypesetterParagraphBreakAction;
+            if (!_firstLineInContainer && !endedContainer) {
+                // A failed next line can fit after an edit, so only remember a definite container end.
+                BOOL closed = normalEnd < _nextGlyphLocation || atLineLimit ||
+                        (_containerSize.height > 0 && y >= _containerSize.height);
+                [manager _setContainerEndAtGlyphIndex: _nextGlyphLocation - 1 closed: closed];
+            }
+            // QUIRK: text past a container's maximum number of lines does not go on to the next container.
+            // Evidence: black-box observation on macOS 26.7.3 (tier 2).
+            // Test: uifoundation_text_container_line_limits.
+            if (atLineLimit || ++containerIndex == [containers count]) {
+                [manager _finishedLayoutWithFullContainers];
+                break;
+            }
+
+            // Start the next container at its own origin, with a new line count.
+            [self _useTextContainer: [containers objectAtIndex: containerIndex] forTypesetter: target];
+            limit = [_container maximumNumberOfLines];
+            containerMode = [_container lineBreakMode];
+            _firstLineInContainer = YES;
+            endedContainer = completedLine = NO;
+            containerLines = 0;
+            lineStart = _nextGlyphLocation;
+            y = 0;
+            [self _startLineAtGlyph: lineStart y: y];
         }
+
+        // A paragraph is laid out in one go so its lines do not depend on where an earlier call stopped.
+        if ((_nextGlyphLocation >= stopGlyph && (_paragraphBreak || _nextGlyphLocation >= length)) ||
+            (maxNumLines != 0 && lines >= maxNumLines))
+            break;
     }
     if (nextGlyph != NULL)
         *nextGlyph = _nextGlyphLocation;
@@ -1562,7 +1696,6 @@ static BOOL endsParagraph(NSString *string, NSUInteger characterIndex) {
         return;
 
     NSTextStorage *ts = [layoutManager textStorage];
-    NSTextContainer *container = [[containers objectAtIndex: 0] retain];
 
     struct _UIFActiveTypesetter node;
     node.target = target;
@@ -1589,7 +1722,7 @@ static BOOL endsParagraph(NSString *string, NSUInteger characterIndex) {
         UIF_EXTRA_NSTypesetter(target)->_textContainers = containers;
         UIF_EXTRA_NSTypesetter(target)->_attributedString = [ts retain];
         UIF_EXTRA_NSTypesetter(target)->_string = [ts string];
-        UIF_EXTRA_NSTypesetter(target)->_currentTextContainer = container;
+        UIF_EXTRA_NSTypesetter(target)->_currentTextContainer = nil;
         UIF_EXTRA_NSTypesetter(target)->_currentParagraphStyle = nil;
     }
 
@@ -1603,11 +1736,6 @@ static BOOL endsParagraph(NSString *string, NSUInteger characterIndex) {
         UIF_EXTRA_NSTypesetter(self)->_layoutManager = layoutManager;
         UIF_EXTRA_NSTypesetter(self)->_textContainers = containers;
         [self setAttributedString: ts];
-
-        [_container release];
-        _container = [container retain];
-        UIF_EXTRA_NSTypesetter(self)->_currentTextContainer = _container;
-        _containerSize = [_container containerSize];
 
         [self _layoutGlyphsBodyStartingAtGlyphIndex: glyphIndex
                                endingBeforeGlyphIndex: endGlyphIndex
@@ -1642,7 +1770,6 @@ static BOOL endsParagraph(NSString *string, NSUInteger characterIndex) {
         UIF_EXTRA_NSTypesetter(self)->_textContainers = nil;
         [UIF_EXTRA_NSTypesetter(self)->_layoutManager release];
         UIF_EXTRA_NSTypesetter(self)->_layoutManager = nil;
-        [container release];
     }
 }
 

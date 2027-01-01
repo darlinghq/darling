@@ -19,6 +19,8 @@
 #import "UIKitPrivate.h"
 #import "UIGestureRecognizerPrivate.h"
 #import "UIKitNibCoding.h"
+#import "UIKitLayoutPrivate.h"
+#import "UIKitBarsPrivate.h"
 
 // The values were read from a Mac Catalyst process on macOS 27.3; the documentation gives only
 // their order (normal below status bar below alert).
@@ -37,6 +39,7 @@ NSNotificationName const UIWindowDidResignKeyNotification = @"UIWindowDidResignK
 	UIWindowLevel _windowLevel;
 	UIViewController *_rootViewController;
 	BOOL _keyWindow;
+	CGFloat _hostTopInset;
 }
 
 /* A window starts hidden.  A window made without a scene joins the scene
@@ -134,9 +137,37 @@ NSNotificationName const UIWindowDidResignKeyNotification = @"UIWindowDidResignK
 	[_windowScene _windowDidChangeVisibility:self];
 	if (root != nil)
 		[root _endAppearance:!hidden animated:NO];
+	if (!hidden)
+		[self _grantAwaitedFocus];
 	[[NSNotificationCenter defaultCenter]
 		postNotificationName:hidden ? UIWindowDidBecomeHiddenNotification : UIWindowDidBecomeVisibleNotification
 		              object:self];
+}
+
+/* What the native window shows over the content, a toolbar for one, is outside the safe area. */
+- (UIEdgeInsets)safeAreaInsets
+{
+	return UIEdgeInsetsMake(MAX(_hostTopInset - MAX([self frame].origin.y, 0), 0), 0, 0, 0);
+}
+
+/* The height that macOS has for the title bar over the content of a window without a toolbar.  In Darling the window
+ * manager draws the title bar outside the content, which has no safe area there then.  A program that takes the title bar
+ * back with a negative additionalSafeAreaInsets.top would get a negative one, and its content cut off; it is given what
+ * macOS gives it instead.  The heights are those of AppKit's toolbar geometry, measured on macOS 26.7.3 with programs
+ * built with the SDKs of macOS 15 and 26. */
+- (CGFloat)_outsideTitlebarHeight
+{
+	UIMHHostWindow *host = [_windowScene _hostWindow];
+	if (host == nil || _hostTopInset > 0 || [host isFullScreen])
+		return 0;
+	return _UIKitBarsHaveGlass() ? 32 : 28;
+}
+
+- (void)_setHostTopInset:(CGFloat)inset
+{
+	if (inset == _hostTopInset)
+		return;
+	_UIKitChangeSafeArea(self, ^{ _hostTopInset = inset; });
 }
 
 - (void)_hostDidResize:(CGSize)size
@@ -157,6 +188,13 @@ NSNotificationName const UIWindowDidResignKeyNotification = @"UIWindowDidResignK
 - (UIViewController *)rootViewController
 {
 	return _rootViewController;
+}
+
+/* Private root sheet presentation controller; window-level root sheets are not
+ * modeled, so return nil. */
+- (UISheetPresentationController *)_rootSheetPresentationController
+{
+	return nil;
 }
 
 /* The root view controller's view fills the window and resizes with it. */
