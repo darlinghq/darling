@@ -481,6 +481,7 @@ uint16_t iigs_line_do(struct iigs_managers *managers, uint32_t handle, enum iigs
 	}
 	case IIGS_LINE_KEY: key(&session, (uint8_t)event->message, event->modifiers); break;
 	case IIGS_LINE_CLICK: click(&session, event); break;
+	case IIGS_LINE_SELECT_ALL: TESetSelect(0, session.length, line->text); break;
 	case IIGS_LINE_CUT:
 	case IIGS_LINE_COPY: {
 		/* GUESS: nothing is taken from a password field, and nothing is cut out of it. The manual does not say; other programs could read
@@ -509,6 +510,18 @@ uint16_t iigs_line_do(struct iigs_managers *managers, uint32_t handle, enum iigs
 	}
 	finish(&session);
 	return error;
+}
+
+void iigs_line_move(struct iigs_managers *managers, uint32_t handle, short h, short v)
+{
+	struct iigs_line *line = line_at(managers, handle);
+	uint8_t *record = line ? record_of(managers, line) : NULL;
+	static const unsigned fields[] = {EDIT_DEST, EDIT_VIEW};
+	for (unsigned i = 0; record && i < 2; ++i) {
+		Rect rect = iigs_unpack_rect(record + fields[i]);
+		OffsetRect(&rect, h, v);
+		iigs_pack_rect(record + fields[i], &rect);
+	}
 }
 
 void iigs_line_select(struct iigs_managers *managers, uint32_t handle, uint16_t from, uint16_t to)

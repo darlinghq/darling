@@ -518,6 +518,7 @@ tool	2F0E	GetContentRgn	4	4	Toolbox Ref. 2, ch. 25
 tool	300E	GetUpdateRgn	4	4	Toolbox Ref. 2, ch. 25
 tool	310E	GetDefProc	4	4	Toolbox Ref. 2, ch. 25
 tool	320E	SetDefProc	0	4,4	Toolbox Ref. 2, ch. 25
+tool	330E	GetWControls	4	4	Toolbox Ref. 2, ch. 25
 tool	340E	SetOriginMask	0	2,4	Toolbox Ref. 2, ch. 25
 tool	350E	GetInfoRefCon	4	4	Toolbox Ref. 2, ch. 25
 tool	360E	SetInfoRefCon	0	4,4	Toolbox Ref. 2, ch. 25
@@ -548,13 +549,69 @@ tool	4F0E	GetRectInfo	0	4,4	Toolbox Ref. 2, ch. 25
 tool	500E	StartInfoDrawing	0	4,4	Toolbox Ref. 2, ch. 25
 tool	510E	EndInfoDrawing	0	-	Toolbox Ref. 2, ch. 25
 tool	520E	GetFirstWindow	4	-	Toolbox Ref. 2, ch. 25
+tool	530E	WindDragRect	4	4,4,2,2,4,4,4,2	Toolbox Ref. 2, ch. 25
 tool	550E	DrawInfoBar	0	4	Toolbox Ref. 3, ch. 52
 tool	560E	WindowGlobal	2	2	Toolbox Ref. 2, ch. 25
 tool	570E	SetContentOrigin2	0	2,2,2,4	Toolbox Ref. 2, ch. 25
 tool	5C0E	ResizeWindow	0	2,4,4	Toolbox Ref. 3, ch. 52
 tool	5F0E	TaskMasterDA	2	2,4	Toolbox Ref. 3, ch. 52
+tool	610E	NewWindow2	4	4,4,4,4,2,4,2	Toolbox Ref. 3, ch. 52
 tool	6B0E	HandleDiskInsert	4	2,2	GUESS: in no manual, see iigs_windows.c
 tool	6C0E	UpdateWindow	0	2,4	System 6.0.1 Programmer's Ref., Window Manager
+tool	0110	CtlBootInit	0	-	Toolbox Ref. 1, ch. 4
+tool	0210	CtlStartUp	0	2,2	Toolbox Ref. 1, ch. 4
+tool	0310	CtlShutDown	0	-	Toolbox Ref. 1, ch. 4
+tool	0410	CtlVersion	2	-	Toolbox Ref. 1, ch. 4
+tool	0510	CtlReset	0	-	Toolbox Ref. 1, ch. 4
+tool	0610	CtlStatus	2	-	Toolbox Ref. 1, ch. 4
+tool	0910	NewControl	4	4,4,4,2,2,2,2,4,4,4	Toolbox Ref. 1, ch. 4
+tool	0A10	DisposeControl	0	4	Toolbox Ref. 1, ch. 4
+tool	0B10	KillControls	0	4	Toolbox Ref. 1, ch. 4
+tool	0C10	SetCtlTitle	0	4,4	Toolbox Ref. 1, ch. 4
+tool	0D10	GetCtlTitle	4	4	Toolbox Ref. 1, ch. 4
+tool	0E10	HideControl	0	4	Toolbox Ref. 1, ch. 4
+tool	0F10	ShowControl	0	4	Toolbox Ref. 1, ch. 4
+tool	1010	DrawControls	0	4	Toolbox Ref. 1, ch. 4
+tool	1110	HiliteControl	0	2,4	Toolbox Ref. 1, ch. 4
+tool	1210	CtlNewRes	0	-	Toolbox Ref. 1, ch. 4
+tool	1310	FindControl	2	4,2,2,4	Toolbox Ref. 1, ch. 4
+tool	1410	TestControl	2	2,2,4	Toolbox Ref. 1, ch. 4
+tool	1510	TrackControl	2	2,2,4,4	Toolbox Ref. 1, ch. 4
+tool	1610	MoveControl	0	2,2,4	Toolbox Ref. 1, ch. 4
+tool	1710	DragControl	0	2,2,4,4,2,4	Toolbox Ref. 1, ch. 4
+tool	1810	SetCtlIcons	4	4	Toolbox Ref. 1, ch. 4
+tool	1910	SetCtlValue	0	2,4	Toolbox Ref. 1, ch. 4
+tool	1A10	GetCtlValue	2	4	Toolbox Ref. 1, ch. 4
+tool	1B10	SetCtlParams	0	2,2,4	Toolbox Ref. 1, ch. 4
+tool	1C10	GetCtlParams	4	4	Toolbox Ref. 1, ch. 4
+tool	1D10	DragRect	4	4,4,2,2,4,4,4,2	Toolbox Ref. 1, ch. 4
+tool	1E10	GrowSize	4	-	Toolbox Ref. 1, ch. 4
+tool	1F10	GetCtlDPage	2	-	Toolbox Ref. 1, ch. 4
+tool	2010	SetCtlAction	0	4,4	Toolbox Ref. 1, ch. 4
+tool	2110	GetCtlAction	4	4	Toolbox Ref. 1, ch. 4
+tool	2210	SetCtlRefCon	0	4,4	Toolbox Ref. 1, ch. 4
+tool	2310	GetCtlRefCon	4	4	Toolbox Ref. 1, ch. 4
+tool	2410	EraseControl	0	4	Toolbox Ref. 1, ch. 4
+tool	2510	DrawOneCtl	0	4	Toolbox Ref. 1, ch. 4
+tool	2610	FindTargetCtl	4	-	Toolbox Ref. 3, ch. 28
+tool	2710	MakeNextCtlTarget	4	-	Toolbox Ref. 3, ch. 28
+tool	2810	MakeThisCtlTarget	0	4	Toolbox Ref. 3, ch. 28
+tool	2910	SendEventToCtl	2	2,4,4	Toolbox Ref. 3, ch. 28
+tool	2A10	GetCtlID	4	4	Toolbox Ref. 3, ch. 28
+tool	2B10	SetCtlID	0	4,4	Toolbox Ref. 3, ch. 28
+tool	2C10	CallCtlDefProc	4	4,2,4	Toolbox Ref. 3, ch. 28
+tool	2D10	NotifyCtls	0	2,2,4,4	Toolbox Ref. 3, ch. 28
+tool	2E10	GetCtlMoreFlags	2	4	Toolbox Ref. 3, ch. 28
+tool	2F10	SetCtlMoreFlags	0	2,4	Toolbox Ref. 3, ch. 28
+tool	3010	GetCtlHandleFromID	4	4,4	Toolbox Ref. 3, ch. 28
+tool	3110	NewControl2	4	4,2,4	Toolbox Ref. 3, ch. 28
+tool	3410	SetCtlParamPtr	0	4	Toolbox Ref. 3, ch. 28
+tool	3510	GetCtlParamPtr	4	-	Toolbox Ref. 3, ch. 28
+tool	3710	InvalCtls	0	4	Toolbox Ref. 3, ch. 28
+tool	3C10	SetCtlValueByID	0	2,4,4	System 6.0.1 Programmer's Ref., Control Manager
+tool	3D10	GetCtlValueByID	2	4,4	System 6.0.1 Programmer's Ref., Control Manager
+tool	3E10	InvalOneCtlByID	0	4,4	System 6.0.1 Programmer's Ref., Control Manager
+tool	3F10	HiliteCtlByID	0	2,4,4	System 6.0.1 Programmer's Ref., Control Manager
 tool	0111	LoaderInitialization	0	-	GS/OS Ref., ch. 8
 tool	0211	LoaderStartup	0	-	GS/OS Ref., ch. 8
 tool	0311	LoaderShutDown	0	-	GS/OS Ref., ch. 8
