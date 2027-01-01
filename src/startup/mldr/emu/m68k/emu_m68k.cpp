@@ -878,11 +878,32 @@ uint32_t m68k_ctx::Run(uint32_t regs_addr, uint32_t budget)
 	Guard guard;
 	guard.outer = CurrentGuard();
 	guard.base = m_base;
+	// Moira throws moira::BusError (a failed MMU translation of the 68030 or 68040) and moira::AddressError, and catches them in
+	// execute() except in two places (the trace exception, outside every try block, and the jump to pc in Load): there they would
+	// cross this extern "C" function and end the process. The CPU is halted, as after any double bus fault: the run ends with POLL
+	// and M68K_PENDING_HALTED, the registers as they are. Only these two types are caught: any other exception (std::bad_alloc, say)
+	// leaves m68k_run as before and ends the process, and is not taken for a halted CPU.
+	const auto halt = [this] {
+		flags |= moira::State::HALTED;
+		m_loaded = true;
+		m_event = M68K_EVENT(M68K_EVENT_POLL, 0);
+	};
 	if (sigsetjmp(guard.jump, 0) == 0)
 	{
 		SetCurrentGuard(&guard);
-		Load(r);
-		m_loaded = true;
+		try
+		{
+			Load(r);
+			m_loaded = true;
+		}
+		catch (const moira::BusError&)
+		{
+			halt();
+		}
+		catch (const moira::AddressError&)
+		{
+			halt();
+		}
 	}
 	else if (m_jit && m_jit->DroppedBlock(m_left, pc, chained))
 	{
@@ -913,19 +934,30 @@ uint32_t m68k_ctx::Run(uint32_t regs_addr, uint32_t budget)
 		m_event = M68K_EVENT(M68K_EVENT_FAULT, m_access | (guard.signal == SIGBUS ? M68K_FAULT_BUS : 0));
 #endif
 	}
-	while (!m_event)
+	try
 	{
-		if (!m_left)
-			m_event = M68K_EVENT(M68K_EVENT_POLL, 0);
-		// a halted CPU runs nothing, whatever the budget: without this a run with no budget never ends, and one with a budget
-		// idles through all of it (a halted CPU is never compiled: MayRunCompiled)
-		else if (isHalted())
-			m_event = M68K_EVENT(M68K_EVENT_POLL, 0);
-		// a trace exception that is due after the STOP ends the stopped state: execute() takes it
-		else if (isStopped() && !(flags & moira::State::TRACE_EXC))
-			m_event = M68K_EVENT(M68K_EVENT_HALT, 1);
-		else if (!RunCompiled())
-			Step();
+		while (!m_event)
+		{
+			if (!m_left)
+				m_event = M68K_EVENT(M68K_EVENT_POLL, 0);
+			// a halted CPU runs nothing, whatever the budget: without this a run with no budget never ends, and one with a budget
+			// idles through all of it (a halted CPU is never compiled: MayRunCompiled)
+			else if (isHalted())
+				m_event = M68K_EVENT(M68K_EVENT_POLL, 0);
+			// a trace exception that is due after the STOP ends the stopped state: execute() takes it
+			else if (isStopped() && !(flags & moira::State::TRACE_EXC))
+				m_event = M68K_EVENT(M68K_EVENT_HALT, 1);
+			else if (!RunCompiled())
+				Step();
+		}
+	}
+	catch (const moira::BusError&)
+	{
+		halt();
+	}
+	catch (const moira::AddressError&)
+	{
+		halt();
 	}
 	SetCurrentGuard(guard.outer);
 	m_instructions += static_cast<uint32_t>(allowed - m_left);

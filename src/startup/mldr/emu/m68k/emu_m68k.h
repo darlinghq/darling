@@ -139,9 +139,12 @@ struct m68k_regs {
 // A double bus fault halted the CPU (a guest can cause one with the MMU of a 68030, 68LC040 or 68040 only). Nothing runs until a
 // reset: each run of the block ends with POLL at once, whatever its budget, with the same registers and this bit. Clearing the bit is
 // not a reset: the instruction at pc, the one that faulted, runs again. Other blocks of the context run still, with the MMU as the
-// halted program left it: its registers are the context's. Known limit: a bus error while the stack frame of a trace exception is
-// written, or while the first instruction of a run is fetched, is not caught and is no halt: the C++ exception leaves
-// m68k_run, which ends the process.
+// halted program left it: its registers are the context's.
+// Two more ways to get there are caught too, because Moira's exception for them (moira::BusError, moira::AddressError) would cross
+// this extern "C" interface and end the process: the trace exception that is taken after an instruction when the MMU cannot translate
+// its frame, and the first fetch of a run, at pc, when the MMU cannot translate that (a program in user mode, with a translation
+// that covers only the supervisor's). In both the run ends with POLL and this bit, the registers as they are; a fetch of pc
+// that the host refuses, not the MMU, is a FAULT event as before.
 #define M68K_PENDING_HALTED 4U
 
 #ifdef __cplusplus
