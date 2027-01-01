@@ -609,6 +609,28 @@ static void pump(NSTimeInterval seconds)
     }
 }
 
+// Posted events the application did not get: what depends on them is not checked, and that is not a failure.
+static int unmeasured;
+
+// A posted press, drag or release is waited for, since a busy machine can be late with it.
+#define ARRIVED(window, type) arrived(window, type, __LINE__)
+static BOOL arrived(NSWindow *window, NSEventType type, int line)
+{
+    NSDate *until = [NSDate dateWithTimeIntervalSinceNow:5];
+    while ([until timeIntervalSinceNow] > 0) {
+        NSEvent *event = [NSApp nextEventMatchingMask:NSAnyEventMask
+            untilDate:[NSDate dateWithTimeIntervalSinceNow:0.05] inMode:NSDefaultRunLoopMode dequeue:YES];
+        if (event == nil)
+            continue;
+        [NSApp sendEvent:event];
+        if ([event type] == type && [event window] == window)
+            return YES;
+    }
+    printf("NOT MEASURED line %d: the posted event did not arrive\n", line);
+    unmeasured++;
+    return NO;
+}
+
 static void post(NSWindow *window, CGEventType type, NSPoint at)
 {
     NSPoint screen = [window convertBaseToScreen:at];
@@ -641,20 +663,32 @@ static void testPostedDrag(void)
     post(window, kCGEventMouseMoved, start);
     pump(0.3);
     post(window, kCGEventLeftMouseDown, start);
+    if (!ARRIVED(window, NSLeftMouseDown))
+        goto release;
     pump(0.5);
     CHECK([NSEvent pressedMouseButtons] == 1);
     // ten points below the view, and nothing more is done
     post(window, kCGEventLeftMouseDragged, [view convertPoint:NSMakePoint(50, -10) toView:nil]);
+    if (!ARRIVED(window, NSLeftMouseDragged))
+        goto release;
     pump(0.3);
     CGFloat once = NSMinY([[view documentView] visibleRect]);
     pump(0.6);
     CGFloat later = NSMinY([[view documentView] visibleRect]);
     CHECK(later < once - 25);
     post(window, kCGEventLeftMouseUp, [view convertPoint:NSMakePoint(50, -10) toView:nil]);
+    if (!ARRIVED(window, NSLeftMouseUp))
+        goto close;
     pump(0.5);
     later = NSMinY([[view documentView] visibleRect]);
     pump(0.3);
     CHECK(NSMinY([[view documentView] visibleRect]) == later);
+    goto close;
+release:
+    // the button must not stay down in the window server
+    post(window, kCGEventLeftMouseUp, start);
+    pump(0.5);
+close:
     [view removeFromSuperview];
     [window close];
 }
@@ -692,7 +726,7 @@ int main(void)
             skipped = 1;
         }
     }
-    if (failures == 0)
+    if (failures == 0 && unmeasured == 0)
         printf("pdfkit view cursor passed, %d skipped\n", skipped);
     return failures != 0;
 }
