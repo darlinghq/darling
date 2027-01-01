@@ -37,13 +37,13 @@ struct hostlib_handle {
 	const struct emu_hl_library* description;   // NULL for a library without one: see lookup_symbol
 };
 
-struct ffmpeg_op_entry;
+struct special_op;
 
 struct hostlib_symbol {
 	const void* target;
 	const struct emu_hl_library* library;
 	const struct emu_hl_func* function;
-	const struct ffmpeg_op_entry* special;   // NULL: the bridge's generic call
+	const struct special_op* special;   // NULL: the bridge's generic call
 };
 
 // A described function's guest entry: x8 is the indirect result register of AAPCS64, which a function returning a
@@ -233,25 +233,28 @@ uintptr_t emu_arm64_hostlib_intern_string(struct emu_arm64_vm* vm, const char* t
 // (darwin-arm64-skip in ffmpeg.hostlib), and log callbacks, which take a va_list. Those functions have operations of
 // their own here. The printf-like functions are described here with the format argument their variadic arguments
 // follow, for every FFmpeg version the generated descriptions are of.
-enum ffmpeg_special {
+enum special_op_kind {
 	FFMPEG_PRINTF = 1,      // variadic arguments as a printf format says
 	FFMPEG_VA_LIST,         // a printf format and the va_list of its arguments
 	FFMPEG_LOG_CALLBACK,    // av_log_set_callback()
 	FFMPEG_FILE,            // writes to the FILE that is its first argument
 	FFMPEG_FOPEN,           // av_fopen_utf8(), which returns a FILE
+	TIFF_SET_HANDLER,       // sets the handler for libtiff's errors or warnings
+	TIFF_GET_FIELD,         // variadic arguments that are all pointers, as many as the tag has
+	TIFF_CALL_HANDLER,      // a handler of the host's own, which TIFF_SET_HANDLER gave to the guest
 };
 
-struct ffmpeg_op_entry {
+struct special_op {
 	const char* name;
-	enum ffmpeg_special op;
-	uint8_t format;   // FFMPEG_VA_LIST: the argument indexes of the format and the va_list
+	enum special_op_kind op;
+	uint8_t format;   // FFMPEG_VA_LIST, TIFF_*_HANDLER (of the handler): the argument indexes of the format and the va_list
 	uint8_t va;
 	struct emu_hl_ann variadic;   // FFMPEG_PRINTF
 };
 
 #define FFMPEG_PRINTF_AT(format) { .arg = EMU_HL_VA_ARG, .kind = EMU_HL_A_VARARGS, .value = EMU_HL_VA_PRINTF | ((format) << 8) }
 
-static const struct ffmpeg_op_entry ffmpeg_ops[] = {
+static const struct special_op ffmpeg_ops[] = {
 	{ "av_log", FFMPEG_PRINTF, 0, 0, FFMPEG_PRINTF_AT(3) },
 	{ "av_log_once", FFMPEG_PRINTF, 0, 0, FFMPEG_PRINTF_AT(5) },
 	{ "avio_printf", FFMPEG_PRINTF, 0, 0, FFMPEG_PRINTF_AT(2) },
@@ -266,8 +269,33 @@ static const struct ffmpeg_op_entry ffmpeg_ops[] = {
 	{ "av_fopen_utf8", FFMPEG_FOPEN, 0, 0 },
 };
 
-static const struct ffmpeg_op_entry* ffmpeg_op(const struct emu_hl_library* lib, const struct emu_hl_func* fn)
+// libtiff's handlers for errors and warnings take a va_list too. The Ext handlers get the client data of the file as
+// their first argument. tiff_handlers has an entry for each of these setters, in this order.
+static const struct special_op tiff_setters[] = {
+	{ "TIFFSetErrorHandler", TIFF_SET_HANDLER, 1, 2 },
+	{ "TIFFSetWarningHandler", TIFF_SET_HANDLER, 1, 2 },
+	{ "TIFFSetErrorHandlerExt", TIFF_SET_HANDLER, 2, 3 },
+	{ "TIFFSetWarningHandlerExt", TIFF_SET_HANDLER, 2, 3 },
+};
+static const struct special_op tiff_getters[] = {
+	{ "TIFFGetField", TIFF_GET_FIELD },
+	{ "TIFFGetFieldDefaulted", TIFF_GET_FIELD },
+};
+#define TIFF_SETTER_COUNT (sizeof(tiff_setters) / sizeof(*tiff_setters))
+
+static const struct special_op* special_op_for(const struct emu_hl_library* lib, const struct emu_hl_func* fn)
 {
+	if (!strcmp(lib->name, "tiff")) {
+		for (size_t i = 0; i < TIFF_SETTER_COUNT; ++i) {
+			if (!strcmp(emu_hl_name(lib, fn->name), tiff_setters[i].name))
+				return &tiff_setters[i];
+		}
+		for (size_t i = 0; i < sizeof(tiff_getters) / sizeof(*tiff_getters); ++i) {
+			if (!strcmp(emu_hl_name(lib, fn->name), tiff_getters[i].name))
+				return &tiff_getters[i];
+		}
+		return NULL;
+	}
 	if (strcmp(lib->name, "ffmpeg") != 0)
 		return NULL;
 	for (size_t i = 0; i < sizeof(ffmpeg_ops) / sizeof(*ffmpeg_ops); ++i) {
@@ -331,7 +359,7 @@ static bool ffmpeg_layouts_match(const struct emu_hl_library* lib, void* dso)
 static int ffmpeg_va_list_call(struct emu_arm64_vm* vm, struct darling_emu_arm64_state* state,
 	const struct hostlib_symbol* symbol, uintptr_t* fault_address)
 {
-	const struct ffmpeg_op_entry* op = symbol->special;
+	const struct special_op* op = symbol->special;
 	struct emu_arm64_sysv_va_list args;
 	if (!emu_arm64_hostcall_va_list(vm, state->x[op->format], state->x[op->va], &args)) {
 		// A format the host cannot be given the arguments for: nothing is logged, and a line to format stays empty.
@@ -358,6 +386,25 @@ static int ffmpeg_va_list_call(struct emu_arm64_vm* vm, struct darling_emu_arm64
 static void (*log_default)(void*, int, const char*, va_list);
 static void* _Atomic log_guest;
 
+#define GUEST_VA_SLOTS 32
+
+// A message with a va_list for a callback of the guest: its arguments as a Darwin va_list in slots. Returns the format
+// to go with it. For a format whose arguments the guest cannot be given as they are, that is "%s", and the message is
+// formatted here.
+static const char* message_for_guest(const char* format, va_list args, uint64_t slots[GUEST_VA_SLOTS],
+	char* message, size_t capacity)
+{
+	va_list copy;
+	va_copy(copy, args);
+	const bool converted = emu_arm64_hostcall_darwin_va_list(format, copy, slots, GUEST_VA_SLOTS);
+	va_end(copy);
+	if (converted)
+		return format;
+	vsnprintf(message, capacity, format, args);
+	slots[0] = (uintptr_t)message;
+	return "%s";
+}
+
 static void log_to_guest(void* context, int level, const char* format, va_list args)
 {
 	void (*callback)(void*, int, const char*, const uint64_t*) = atomic_load(&log_guest);
@@ -366,20 +413,9 @@ static void log_to_guest(void* context, int level, const char* format, va_list a
 			log_default(context, level, format, args);
 		return;
 	}
-	uint64_t slots[32];
-	va_list copy;
-	va_copy(copy, args);
-	const bool converted = emu_arm64_hostcall_darwin_va_list(format, copy, slots, sizeof(slots) / sizeof(*slots));
-	va_end(copy);
-	if (converted) {
-		callback(context, level, format, slots);
-		return;
-	}
-	// a format whose arguments the guest cannot be given as they are: the message, formatted here
+	uint64_t slots[GUEST_VA_SLOTS];
 	char message[1024];
-	vsnprintf(message, sizeof(message), format, args);
-	slots[0] = (uintptr_t)message;
-	callback(context, level, "%s", slots);
+	callback(context, level, message_for_guest(format, args, slots, message, sizeof(message)), slots);
 }
 
 static void ffmpeg_set_log_callback(struct emu_arm64_vm* vm, const struct darling_emu_arm64_state* state,
@@ -460,6 +496,130 @@ static bool allocate_stubs(struct emu_arm64_vm* vm)
 	return true;
 }
 
+// The guest entry of a host function; 0 when there are no more. The caller holds the lock.
+static uintptr_t stub_for(struct emu_arm64_vm* vm, struct hostlib_symbol symbol)
+{
+	size_t i = 0;
+	for (; i < symbol_count; ++i) {
+		if (symbols[i].target == symbol.target && symbols[i].function == symbol.function)
+			break;
+	}
+	if (i == symbol_count && i < DARLING_EMU_DLSYM_MAX_SLOTS && (stubs || allocate_stubs(vm)))
+		symbols[symbol_count++] = symbol;
+	return i < symbol_count ? (uintptr_t)stubs[i] : 0;
+}
+
+// The handlers the guest set, for each of tiff_setters: its own function, and the host function that runs it.
+static struct tiff_handler {
+	uintptr_t guest;
+	void* _Atomic run;
+} tiff_handlers[TIFF_SETTER_COUNT];
+
+// libtiff calls the handlers on the thread that called it, so there is a guest thread to run the guest's.
+static void tiff_message(size_t setter, const char* module, const char* format, va_list args)
+{
+	void (*handler)(const char*, const char*, const uint64_t*) = atomic_load(&tiff_handlers[setter].run);
+	if (!handler || !emu_arm64_hostcall_active())
+		return;
+	uint64_t slots[GUEST_VA_SLOTS];
+	char message[1024];
+	handler(module, message_for_guest(format, args, slots, message, sizeof(message)), slots);
+}
+
+static void tiff_message_ext(size_t setter, void* client, const char* module, const char* format, va_list args)
+{
+	void (*handler)(void*, const char*, const char*, const uint64_t*) = atomic_load(&tiff_handlers[setter].run);
+	if (!handler || !emu_arm64_hostcall_active())
+		return;
+	uint64_t slots[GUEST_VA_SLOTS];
+	char message[1024];
+	handler(client, module, message_for_guest(format, args, slots, message, sizeof(message)), slots);
+}
+
+static void tiff_error(const char* module, const char* format, va_list args)
+{
+	tiff_message(0, module, format, args);
+}
+
+static void tiff_warning(const char* module, const char* format, va_list args)
+{
+	tiff_message(1, module, format, args);
+}
+
+static void tiff_error_ext(void* client, const char* module, const char* format, va_list args)
+{
+	tiff_message_ext(2, client, module, format, args);
+}
+
+static void tiff_warning_ext(void* client, const char* module, const char* format, va_list args)
+{
+	tiff_message_ext(3, client, module, format, args);
+}
+
+// TIFFSetErrorHandler() and its siblings return the handler that was set before. The first one is libtiff's own; the
+// guest gets a stub for it, which it can call and set again.
+static void tiff_set_handler(struct emu_arm64_vm* vm, struct darling_emu_arm64_state* state,
+	const struct hostlib_symbol* symbol)
+{
+	static const void* const bridges[TIFF_SETTER_COUNT] = { tiff_error, tiff_warning, tiff_error_ext, tiff_warning_ext };
+	static const struct special_op call_ops[TIFF_SETTER_COUNT] = {
+		{ "", TIFF_CALL_HANDLER, 1, 2 }, { "", TIFF_CALL_HANDLER, 1, 2 },
+		{ "", TIFF_CALL_HANDLER, 2, 3 }, { "", TIFF_CALL_HANDLER, 2, 3 },
+	};
+	const size_t setter = symbol->special - tiff_setters;
+	const void* (*set)(const void*) = (void*)symbol->target;
+	const uintptr_t guest = state->x[0];
+	void* run = NULL;
+	if (guest && emu_arm64_vm_access(vm, guest, 4, PROT_EXEC))
+		run = emu_arm64_callback_for(NULL, -1, guest);
+
+	pthread_mutex_lock(&lock);
+	const void* host = run ? bridges[setter] : NULL;
+	for (size_t i = 0; guest && i < symbol_count; ++i) {
+		if ((uintptr_t)stubs[i] == guest && symbols[i].special && symbols[i].special->op == TIFF_CALL_HANDLER)
+			host = symbols[i].target;
+	}
+	struct tiff_handler* handler = &tiff_handlers[setter];
+	const uintptr_t previous_guest = handler->guest;
+	handler->guest = guest;
+	atomic_store(&handler->run, run);
+	const void* previous = set(host);
+	if (previous == bridges[setter])
+		state->x[0] = previous_guest;
+	else if (previous)
+		state->x[0] = stub_for(vm, (struct hostlib_symbol){ previous, symbol->library, symbol->function, &call_ops[setter] });
+	else
+		state->x[0] = 0;
+	pthread_mutex_unlock(&lock);
+}
+
+// TIFFGetField(tiff, tag, ...): the arguments after the tag say where the values go, at most three of them (a colour map).
+// Darling's ARM64 code passes them in the registers after the named ones, as AAPCS64 on Linux takes them. For a tag with
+// fewer, libtiff does not read the others. A value that is a pointer points to libtiff's own memory, which the guest can
+// read.
+static void tiff_get_field(struct darling_emu_arm64_state* state, const struct hostlib_symbol* symbol)
+{
+	struct emu_host_call call = {0};
+	emu_host_call_add(&call, false, state->x[0]);
+	emu_host_call_add(&call, false, (uint32_t)state->x[1]);
+	for (unsigned i = 2; i < 5; ++i)
+		emu_host_call_add(&call, false, state->x[i]);
+	state->x[0] = (uint32_t)emu_host_call_run(&call, symbol->target).x0;
+}
+
+static void tiff_call_handler(struct emu_arm64_vm* vm, const struct darling_emu_arm64_state* state,
+	const struct hostlib_symbol* symbol)
+{
+	const struct special_op* op = symbol->special;
+	struct emu_arm64_sysv_va_list args;
+	if (!emu_arm64_hostcall_va_list(vm, state->x[op->format], state->x[op->va], &args))
+		return; // a format the host cannot be given the arguments for: no message
+	struct emu_host_call call = {0};
+	for (unsigned i = 0; i <= op->va; ++i)
+		emu_host_call_add(&call, false, i == op->va ? (uintptr_t)&args : state->x[i]);
+	emu_host_call_run(&call, symbol->target);
+}
+
 static uintptr_t lookup_symbol(struct emu_arm64_vm* vm, uintptr_t token, uintptr_t address)
 {
 	char name[256];
@@ -494,7 +654,7 @@ static uintptr_t lookup_symbol(struct emu_arm64_vm* vm, uintptr_t token, uintptr
 		// emu_arm64_hostcall_enter_host, with the argument registers in order.
 		return (uintptr_t)target;
 	}
-	const struct ffmpeg_op_entry* special = ffmpeg_op(lib, function);
+	const struct special_op* special = special_op_for(lib, function);
 	const char* reason = NULL;
 	if (special && special->op == FFMPEG_PRINTF) {
 		if (!emu_arm64_hostcall_supported(lib, function->type, &special->variadic, 1, &reason))
@@ -513,14 +673,7 @@ static uintptr_t lookup_symbol(struct emu_arm64_vm* vm, uintptr_t token, uintptr
 	}
 
 	pthread_mutex_lock(&lock);
-	size_t i = 0;
-	for (; i < symbol_count; ++i) {
-		if (symbols[i].target == target && symbols[i].function == function)
-			break;
-	}
-	if (i == symbol_count && i < DARLING_EMU_DLSYM_MAX_SLOTS && (stubs || allocate_stubs(vm)))
-		symbols[symbol_count++] = (struct hostlib_symbol){ target, lib, function, special };
-	const uintptr_t stub = i < symbol_count ? (uintptr_t)stubs[i] : 0;
+	const uintptr_t stub = stub_for(vm, (struct hostlib_symbol){ target, lib, function, special });
 	pthread_mutex_unlock(&lock);
 	// Out of stubs, a function that needs no operation of the bridge's own is entered at its host address, where
 	// emu_arm64_hostcall_enter_host finds its description by its symbol.
@@ -596,6 +749,15 @@ static int dispatch_symbol(struct emu_arm64_vm* vm, struct darling_emu_arm64_sta
 	case FFMPEG_FOPEN:
 		// The FILE would be the host's, which the guest's stdio cannot use: the call fails, as fopen() can.
 		state->x[0] = 0;
+		return 0;
+	case TIFF_SET_HANDLER:
+		tiff_set_handler(vm, state, &symbol);
+		return 0;
+	case TIFF_GET_FIELD:
+		tiff_get_field(state, &symbol);
+		return 0;
+	case TIFF_CALL_HANDLER:
+		tiff_call_handler(vm, state, &symbol);
 		return 0;
 	}
 	return -ENOSYS;
