@@ -19,11 +19,15 @@ mut() {
 	if cmp -s "$F" "$D/$file"; then echo "BROKEN $name: the expression changed nothing"; bad=$((bad + 1)); rm -rf "$S"; return; fi
 	local out; out=$("$S/src/desktop-integration/darlinghost/tests/region.sh" ${ARCHFLAG:-} --only "$mode" 2>&1)
 	if grep -q "^FAIL build" <<<"$out"; then echo "BROKEN $name: the mutant does not build"; bad=$((bad + 1))
-	elif grep -qE "^FAIL .*($re)" <<<"$out"; then echo "red   $name"
+	elif grep -E "^FAIL " <<<"$out" | grep -qE "$re"; then echo "red   $name"
 	elif grep -qE "^FAIL [a-z]+: ended early" <<<"$out"; then echo "EARLY $name: $(grep -E "^FAIL" <<<"$out" | head -3 | tr '\n' '|')"; bad=$((bad + 1)); else echo "GREEN $name"; bad=$((bad + 1)); fi
 	rm -rf "$S"
 }
 ONLY="$*"
+# the unchanged tree first: a broken or overloaded machine must not make every defect look caught
+if [ -z "$ONLY" ]; then
+	out=$("$D/tests/region.sh" ${ARCHFLAG:-} 2>&1); if grep -q '^FAIL' <<<"$out" || ! grep -q ' 0 failed' <<<"$out"; then echo "the unchanged tree is not green:"; grep '^FAIL\|cases' <<<"$out"; exit 1; fi
+fi
 mut round-no-limit provider/dh_region.c 's/if (!bytes || bytes > DH_REGION_MAX) return 0;/if (!bytes) return 0;/' region 'round: (one byte over|2\^32|UINT64)'
 mut destroy-keeps-entry provider/dh_region.c 's/if (r->entry) mach_port_deallocate(TASK, r->entry);//' region 'destroy: no entry left'
 mut destroy-keeps-mapping provider/dh_region.c 's/if (r->addr) mach_vm_deallocate/if (0) mach_vm_deallocate/' region 'destroy: the mapping is gone'
@@ -39,7 +43,7 @@ mut cunmap-noop client/dh_client_region.c 's/if (addr \&\& size) mach_vm_dealloc
 mut crelease-noop client/dh_client_region.c 's/if (MACH_PORT_VALID(entry)) mach_port_deallocate/if (0) mach_port_deallocate/' cregion 'release: the slice'
 export REGION_BOUND=${REGION_BOUND:-90} # a mutant that blocks is caught by the limit: the mode then ends early
 mut bell-junk-is-nothing include/dh_bell.h '/^\tmach_msg_destroy(&m.h);$/{n;s/return 1;/return 0;/;};s/if (kr == MACH_RCV_TOO_LARGE) return 1;/if (kr == MACH_RCV_TOO_LARGE) return 0;/' bell 'stop wake|junk'
-mut bell-ring-blocks include/dh_bell.h 's/MACH_SEND_MSG | MACH_SEND_TIMEOUT, sizeof h/MACH_SEND_MSG, sizeof h/' bell 'full queue'
+mut bell-ring-blocks include/dh_bell.h 's/MACH_SEND_MSG | MACH_SEND_TIMEOUT, sizeof h/MACH_SEND_MSG, sizeof h/' bell 'full queue|^FAIL bell: ended early' # the ring blocks the main thread for ever: the time limit is the proof here
 mut bell-ring-keeps-ref include/dh_bell.h 's/{ mach_port_deallocate(mach_task_self(), h.msgh_remote_port); return DH_OK; }/return DH_OK;/' bell 'full queue: (no reference|references back)'
 mut bell-signal-ends-wait include/dh_bell.h 's/if (timeout_us != DH_WAIT_FOREVER \&\& dh_bell_now_ns() >= end) return DH_E_TIMEOUT;/if (timeout_us != DH_WAIT_FOREVER) return DH_E_TIMEOUT;/' bell 'signals|wait: and waited'
 mut bell-no-drain include/dh_bell.h 's/for (int i = 0; i < DH_BELL_DRAIN; i++) {/for (int i = 0; i < 0; i++) {/' bell 'full queue: one wait empties'

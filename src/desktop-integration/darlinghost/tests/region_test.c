@@ -1029,10 +1029,10 @@ static int killring_one(const char *bin, const char *log, int i)
 	if (start_provider(bin, log) || dh_test_rk_open(conn, 0, 1 << 20, 3 * DH_REGION_UNIT + 68, 8, &ch)) return 1;
 	struct wt t = WT(ch, 0, 0); pthread_create(&t.th, 0, ringer, &t);
 	usleep((useconds_t)((i * 37) % 23) * 1000 + (i % 7) * 100); kill(prov, SIGKILL);
-	if (waitpid(prov, &ps, 0) != prov || !WIFSIGNALED(ps) || WTERMSIG(ps) != SIGKILL) return 4; // it ended by itself before our kill: a crash, or a sanitizer
 	if (!wait_done(&t, 6000)) return 2;
 	pthread_join(t.th, 0);
 	int32_t r = atomic_load(&t.r), next = dh_test_rk_ctl(conn, probe, RK_STATS, 0, 0, 0); // a request with a reply, not another ring
+	if (waitpid(prov, &ps, 0) != prov || !WIFSIGNALED(ps) || WTERMSIG(ps) != SIGKILL) return 4; // asked only now, so that the request above meets the dying provider; it ended by itself before our kill: a crash, or a sanitizer
 	if (r == DH_E_PROVIDER_GONE) return 0;
 	if (r == DH_E_HANDLE && next == DH_E_PROVIDER_GONE) return 10;
 	return 3;
