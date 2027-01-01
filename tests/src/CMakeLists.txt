@@ -9617,6 +9617,7 @@ darling_listed_test(cocotron_appkit_private_fail_loud_batch4 src/external/cocotr
 darling_listed_test(cocotron_appkit_private_fail_loud src/external/cocotron/tests/appkit-private-fail-loud.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
 darling_listed_test(cocotron_appkit_reexports_swift_overlay src/external/cocotron/tests/appkit-reexports-swift-overlay.c DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
 darling_listed_test(cocotron_appkit_save_panel_allowed_type_extension src/external/cocotron/tests/appkit-save-panel-allowed-type-extension.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
+darling_listed_test(cocotron_appkit_save_panel_dark_sidebar src/external/cocotron/tests/appkit-save-panel-dark-sidebar.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
 darling_listed_test(cocotron_appkit_save_panel_replace_confirmation src/external/cocotron/tests/appkit-save-panel-replace-confirmation.m DISPLAY ARC ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
 darling_listed_test(cocotron_appkit_save_panel_slash_names src/external/cocotron/tests/appkit-save-panel-slash-names.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics CoreText QuartzCore)
 darling_listed_test(cocotron_appkit_scroll_view_separator_tracking src/external/cocotron/tests/appkit-scroll-view-separator-tracking.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit Cocoa CoreGraphics CoreText QuartzCore)
