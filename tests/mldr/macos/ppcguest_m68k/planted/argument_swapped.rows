@@ -1,0 +1,2 @@
+# the zone and the number of stubs swapped at create: the zone is wrong, the stubs are enough
+zone: Time in low memory is the guest's clock plus its zone, within 5 s

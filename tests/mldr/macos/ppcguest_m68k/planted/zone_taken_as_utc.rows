@@ -1,0 +1,2 @@
+# the zone is passed as 0 (UTC)
+zone: Time in low memory is the guest's clock plus its zone, within 5 s

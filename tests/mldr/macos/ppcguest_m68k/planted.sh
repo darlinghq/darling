@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # The red side of the proof: each planted/*.patch is a defect in the model of the bridge (proof_bridge.c): a result not written back,
 # an argument swapped, a wrong byte order. For each one the file is patched, mldr_proof_native is built and run under a time limit,
-# and the file is put back. It must not pass, and the way it ended is named: a check (FAIL lines, status 1), the time limit (124), a
+# and the file is put back. It must fail exactly the rows of NAME.rows (no more, no fewer; a row that did not run because its set-up failed is NOTRUN and is not a catch), and the way it ended is named: a check (status 1), the time limit (124), a
 # crash (128 + signal). Usage: planted.sh BUILD_DIR   (a build directory of the emu/m68k project with the target mldr_proof_native)
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -18,19 +18,29 @@ run() { cmake --build "$B" --target mldr_proof_native > "$B/planted_build.log" 2
 	"$ROOT/tests/mldr/with_limit.sh" 60 "$B/mldr_proof_native" > "$B/planted_run.log" 2>&1; }
 run; rc=$?
 [ $rc -eq 0 ] || { echo "FAIL: the unplanted proof does not pass (status $rc)"; exit 1; }
-echo "unplanted: PASS"
+echo "unplanted: PASS ($(shasum -a 256 "$B/mldr_proof_native" | cut -c1-12))"
 for p in "$HERE"/planted/*.patch; do
 	name=$(basename "$p" .patch)
 	cp "$SAVE" "$F"
 	(cd "$HERE" && patch -s -p1 < "$p") || { echo "FAIL: $name does not apply"; bad=1; continue; }
+	touch "$F"
 	run; rc=$?
-	cp "$SAVE" "$F"
+	cp "$SAVE" "$F"; touch "$F"
+	# the rows that must fail, one per line in NAME.rows (lines with # are comments); the run must fail exactly those rows
+	want=$(grep -v '^#' "${p%.patch}.rows" | LC_ALL=C sort)
+	got=$(grep '^FAIL ' "$B/planted_run.log" | sed 's/^FAIL //' | LC_ALL=C sort)
 	case $rc in
-	0) echo "SURVIVED: $name (the proof passed)"; bad=1 ;;
-	99) echo "FAIL: $name does not build"; bad=1 ;;
-	124) echo "ended by the time limit: $name" ;;
-	1) echo "caught by a check: $name ($(grep -c '^FAIL' "$B/planted_run.log") FAIL lines)" ;;
-	*) echo "ended by a crash: $name (status $rc)" ;;
+	99) echo "FAIL: $name does not build"; bad=1; continue ;;
+	0) echo "SURVIVED: $name (the proof passed)"; bad=1; continue ;;
 	esac
+	if grep -q '^NOTRUN ' "$B/planted_run.log"; then
+		echo "NOT CAUGHT: $name (a set-up failed, which is not a catch): $(grep '^NOTRUN ' "$B/planted_run.log" | head -1)"; bad=1; continue
+	fi
+	how="caught by a check"; [ $rc -eq 124 ] && how="ended by the time limit"; [ $rc -gt 1 ] && [ $rc -ne 124 ] && how="ended by a crash (status $rc)"
+	if [ "$got" = "$want" ]; then
+		echo "$how: $name, by exactly its $(printf '%s\n' "$want" | wc -l | tr -d ' ') row(s): $(printf '%s' "$want" | head -1 | cut -c1-60)"
+	else
+		echo "WRONG ROWS: $name ($how)"; echo "  wanted: $(printf '%s | ' $want | head -c 300)"; printf '%s\n' "$got" | sed 's/^/  got: /' | head -12; bad=1
+	fi
 done
 [ $bad -eq 0 ] && echo "PASS planted" || exit 1
