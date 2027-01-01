@@ -17,6 +17,7 @@ COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 
+#import "NSLayoutManager-Private.h"
 #import "NSTextStorage_concrete.h"
 #import <AppKit/NSAttributedString.h>
 #import <AppKit/NSColor.h>
@@ -118,7 +119,16 @@ NSString *const NSTextStorageDidProcessEditingNotification =
     return self;
 }
 
+// The text and its attributes are archived as those of any attributed string.
 - (void) encodeWithCoder: (NSCoder *) coder {
+    [super encodeWithCoder: coder];
+    if ([coder allowsKeyedCoding])
+        [coder encodeConditionalObject: _delegate forKey: @"NSDelegate"];
+}
+
+- (Class) classForCoder {
+    Class class = [self class];
+    return class == [NSTextStorage_concrete class] ? [NSTextStorage class] : class;
 }
 
 // The initializers a subclass reaches through super. The storage is the subclass's own: these only set up what
@@ -150,6 +160,9 @@ static void updateDelegateObservation(NSTextStorage *self, id delegate, BOOL add
 
 - (void) dealloc {
     updateDelegateObservation(self, _delegate, NO);
+    // A layout manager can outlive its text.
+    for (NSLayoutManager *manager in _layoutManagers)
+        [manager _textStorageIsGone: self];
     [_layoutManagers release];
     NS_EXTRA_FREE(NSTextStorage, self);
     [super dealloc];

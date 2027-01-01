@@ -20,6 +20,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE. */
 #import <AppKit/NSGlyphGenerator.h>
 #import <AppKit/NSImage.h>
 #import <AppKit/NSLayoutManager.h>
+#import <AppKit/NSTextBlock.h>
 #import <AppKit/NSTextAttachment.h>
 #import <AppKit/NSTextContainer.h>
 #import <AppKit/NSTextStorage.h>
@@ -97,6 +98,7 @@ typedef struct {
 
 @interface NSTextContainer (NSTextContainer_layoutManagerDetach)
 - (void) _darlingDetachFromLayoutManager: (NSLayoutManager *) layoutManager;
+- (void) _darlingSetLayoutManagerFromArchive: (NSLayoutManager *) layoutManager;
 @end
 
 // Layout state the legacy ivar layout of NSLayoutManager has no room for, kept on the instance.
@@ -116,11 +118,236 @@ typedef struct {
     BOOL spellingStateSet;
     // Where the line fragment most recently set for a glyph range starts, for -_rollbackLatestFragment.
     NSUInteger lastInserted;
+    // One more than the typesetter behavior that was set; 0: none was set.
+    NSInteger behaviorPlusOne;
+    // By block (not by its contents), the UIFTextBlockRects: sorted by glyph range, none overlapping.
+    CFMutableDictionaryRef blockBounds;
+    CFMutableDictionaryRef blockLayouts;
 }
 @end
 
 @implementation UIFLayoutState
+- (void) dealloc {
+    if (blockBounds != NULL)
+        CFRelease(blockBounds);
+    if (blockLayouts != NULL)
+        CFRelease(blockLayouts);
+    [super dealloc];
+}
 @end
+
+// The rectangle of a text block over a range of glyphs.
+typedef struct {
+    NSTextBlock *block;
+    // Not retained; nil for a rectangle set from outside.
+    NSTextContainer *container;
+    NSRange range;
+    NSRect rect;
+    // How many blocks the block is in.
+    NSUInteger depth;
+} UIFTextBlockRect;
+
+// The rectangles of one block. A text can have thousands of blocks, which an edit before them moves.
+@interface UIFTextBlockRects : NSObject {
+@public
+    UIFTextBlockRect *rects;
+    NSUInteger count, capacity;
+}
+@end
+
+@implementation UIFTextBlockRects
+- (void) dealloc {
+    free(rects);
+    [super dealloc];
+}
+@end
+
+static void removeBlockRects(UIFTextBlockRects *entries, NSRange range) {
+    NSUInteger end = NSMaxRange(range);
+    memmove(entries->rects + range.location, entries->rects + end, (entries->count - end) * sizeof(*entries->rects));
+    entries->count -= range.length;
+}
+
+// The position of the first rectangle that ends after index.
+static NSUInteger firstBlockRectEndingAfter(UIFTextBlockRects *entries, NSUInteger index) {
+    NSUInteger low = 0, high = entries->count;
+    while (low < high) {
+        NSUInteger middle = low + (high - low) / 2;
+        if (NSMaxRange(entries->rects[middle].range) <= index)
+            low = middle + 1;
+        else
+            high = middle;
+    }
+    return low;
+}
+
+// Valid until a rectangle of the block is set or dropped.
+static UIFTextBlockRect *blockRectAtIndex(CFDictionaryRef table, NSTextBlock *block, NSUInteger index) {
+    UIFTextBlockRects *entries = table != NULL && block != nil ? (UIFTextBlockRects *) CFDictionaryGetValue(table, block) : nil;
+    if (entries == nil)
+        return NULL;
+    NSUInteger i = firstBlockRectEndingAfter(entries, index);
+    return i < entries->count && entries->rects[i].range.location <= index ? &entries->rects[i] : NULL;
+}
+
+// Sets the rectangle of block over range. What was set for it over a part of range is dropped as a whole.
+static void setBlockRect(CFMutableDictionaryRef *table, NSTextBlock *block, NSRange range, NSRect rect,
+                         NSTextContainer *container, NSUInteger depth) {
+    if (*table == NULL) {
+        // The blocks are told apart by identity.
+        CFDictionaryKeyCallBacks keys = kCFTypeDictionaryKeyCallBacks;
+        keys.equal = NULL;
+        keys.hash = NULL;
+        *table = CFDictionaryCreateMutable(NULL, 0, &keys, &kCFTypeDictionaryValueCallBacks);
+    }
+    UIFTextBlockRects *entries = (UIFTextBlockRects *) CFDictionaryGetValue(*table, block);
+    if (entries == nil) {
+        entries = [[UIFTextBlockRects alloc] init];
+        CFDictionarySetValue(*table, block, entries);
+        [entries release];
+    }
+    NSUInteger i = firstBlockRectEndingAfter(entries, range.location), end = i;
+    while (end < entries->count && entries->rects[end].range.location < NSMaxRange(range))
+        end++;
+    removeBlockRects(entries, NSMakeRange(i, end - i));
+    if (entries->count == entries->capacity) {
+        entries->capacity = entries->capacity != 0 ? entries->capacity * 2 : 1;
+        entries->rects = reallocf(entries->rects, entries->capacity * sizeof(*entries->rects));
+        if (entries->rects == NULL) {
+            entries->count = entries->capacity = 0;
+            [NSException raise: NSMallocException format: @"no memory for the rectangles of a text block"];
+        }
+    }
+    memmove(entries->rects + i + 1, entries->rects + i, (entries->count - i) * sizeof(*entries->rects));
+    entries->rects[i] = (UIFTextBlockRect) {block, container, range, rect, depth};
+    entries->count++;
+}
+
+static void forEachBlock(CFDictionaryRef table, CFDictionaryApplierFunction function, void *context) {
+    if (table != NULL)
+        CFDictionaryApplyFunction(table, function, context);
+}
+
+typedef struct {
+    NSRange range;
+    CGFloat bottom;
+    BOOL found;
+} UIFTextBlockSearch;
+
+static void searchBlockRects(const void *key, const void *value, void *context) {
+    UIFTextBlockRects *entries = (UIFTextBlockRects *) value;
+    UIFTextBlockSearch *search = context;
+    NSRange range = search->range;
+    for (NSUInteger i = firstBlockRectEndingAfter(entries, range.location);
+            i < entries->count && entries->rects[i].range.location < NSMaxRange(range); i++) {
+        search->range = NSUnionRange(search->range, entries->rects[i].range);
+        if (entries->rects[i].container != nil)
+            search->bottom = MAX(search->bottom, NSMaxY(entries->rects[i].rect));
+        search->found = YES;
+    }
+}
+
+static BOOL blockRectsIntersect(CFDictionaryRef table, NSRange range) {
+    UIFTextBlockSearch search = {range, 0, NO};
+    forEachBlock(table, searchBlockRects, &search);
+    return search.found;
+}
+
+// The range with the whole of each block that has glyphs in it.
+static NSRange rangeWithWholeBlocks(CFDictionaryRef table, NSRange range) {
+    UIFTextBlockSearch search = {range, 0, NO};
+    do {
+        range = search.range;
+        forEachBlock(table, searchBlockRects, &search);
+    } while (!NSEqualRanges(search.range, range));
+    return range;
+}
+
+// Where the lines of the range and the blocks they are in end, when the last of the lines ends at bottom.
+static CGFloat bottomWithBlocks(CFDictionaryRef table, NSRange range, CGFloat bottom) {
+    UIFTextBlockSearch search = {range, bottom, NO};
+    forEachBlock(table, searchBlockRects, &search);
+    return search.bottom;
+}
+
+static void findBlockOnBothSides(const void *key, const void *value, void *context) {
+    UIFTextBlockRects *entries = (UIFTextBlockRects *) value;
+    UIFTextBlockSearch *search = context;
+    NSUInteger index = search->range.location, i = firstBlockRectEndingAfter(entries, index - 1);
+    if (i < entries->count && entries->rects[i].range.location < index &&
+            (NSMaxRange(entries->rects[i].range) > index ||
+             (i + 1 < entries->count && entries->rects[i + 1].range.location == index)))
+        search->found = YES;
+}
+
+// Whether the glyph at index and the one before it are in the same block.
+static BOOL blockContinuesAtIndex(CFDictionaryRef table, NSUInteger index) {
+    UIFTextBlockSearch search = {NSMakeRange(index, 0), 0, NO};
+    if (index > 0)
+        forEachBlock(table, findBlockOnBothSides, &search);
+    return search.found;
+}
+
+static void dropBlockRects(const void *key, const void *value, void *context) {
+    UIFTextBlockRects *entries = (UIFTextBlockRects *) value;
+    NSRange range = *(NSRange *) context;
+    NSUInteger i = firstBlockRectEndingAfter(entries, range.location), end = i;
+    while (end < entries->count && entries->rects[end].range.location < NSMaxRange(range))
+        end++;
+    removeBlockRects(entries, NSMakeRange(i, end - i));
+}
+
+typedef struct {
+    NSUInteger index;
+    NSInteger delta;
+    CGFloat shift;
+} UIFTextBlockMove;
+
+static void moveRectsOfBlock(const void *key, const void *value, void *context) {
+    UIFTextBlockRects *entries = (UIFTextBlockRects *) value;
+    const UIFTextBlockMove *move = context;
+    for (NSUInteger i = firstBlockRectEndingAfter(entries, move->index); i < entries->count; i++) {
+        entries->rects[i].range.location += move->delta;
+        entries->rects[i].rect.origin.y += move->shift;
+    }
+}
+
+// Moves the rectangles from the glyph at index on, which an edit before them moved.
+static void moveBlockRects(CFDictionaryRef table, NSUInteger index, NSInteger delta, CGFloat shift) {
+    UIFTextBlockMove move = {index, delta, shift};
+    forEachBlock(table, moveRectsOfBlock, &move);
+}
+
+typedef struct {
+    NSUInteger index;
+    CGFloat top;
+} UIFTextBlockCut;
+
+static void truncateRectsOfBlock(const void *key, const void *value, void *context) {
+    UIFTextBlockRects *entries = (UIFTextBlockRects *) value;
+    const UIFTextBlockCut *cut = context;
+    NSUInteger i = firstBlockRectEndingAfter(entries, cut->index);
+    if (i < entries->count) {
+        UIFTextBlockRect *entry = &entries->rects[i];
+        if (entry->range.location < cut->index && entry->container != nil) {
+            entry->range.length = cut->index - entry->range.location;
+            if (NSMaxY(entry->rect) > cut->top)
+                entry->rect.size.height = MAX(cut->top - NSMinY(entry->rect), 0);
+            i++;
+        }
+    }
+    removeBlockRects(entries, NSMakeRange(i, entries->count - i));
+}
+
+// Drops the rectangles from the glyph at index on. What is left of a block that goes over index ends at top, where the
+// line of that glyph starts: laying the line out again makes the block as tall as it then is.
+static void truncateBlockRects(CFMutableDictionaryRef table, NSUInteger index, CGFloat top) {
+    UIFTextBlockCut cut = {index, top};
+    if (index == 0 && table != NULL)
+        CFDictionaryRemoveAllValues(table);
+    else
+        forEachBlock(table, truncateRectsOfBlock, &cut);
+}
 
 @interface NSLayoutManager (UIFoundationGlyphSequenceDrawing)
 - (NSRange) _rangeWithWholeSequences: (NSRange) range;
@@ -283,12 +510,18 @@ static CGFloat laidOutMaxY(NSLayoutManager *self) {
 static void truncateLayout(NSLayoutManager *self, NSUInteger glyphIndex) {
     NSUInteger count = NSCountRangeEntries(self->_glyphFragments);
     NSUInteger first = firstEntryEndingAfterGlyph(self, glyphIndex);
+    UIFLayoutState *state = layoutState(self);
+    if (state->blockBounds != NULL) {
+        CGFloat top = first < count ? NSMinY(fragmentAtEntry(self, first, NULL)->rect) : laidOutMaxY(self);
+        truncateBlockRects(state->blockBounds, glyphIndex, top);
+        truncateBlockRects(state->blockLayouts, glyphIndex, CGFLOAT_MAX);
+    }
     while (count > first)
         NSRangeEntriesRemoveEntryAtIndex(self->_glyphFragments, --count);
     self->_extraLineFragmentRect = NSZeroRect;
     self->_extraLineFragmentUsedRect = NSZeroRect;
     self->_extraLineFragmentTextContainer = nil;
-    layoutState(self)->containerFull = NO;
+    state->containerFull = NO;
     if (glyphIndex == 0)
         self->_layoutInvalid = YES;
 }
@@ -331,47 +564,72 @@ static BOOL usesScreenFontsByDefault(void) {
     return dyld_get_program_sdk_version() < 0x000a0800;
 }
 
+// The bits of NSLMFlags in the archives of the system. The typesetter behavior is not archived.
+enum {
+    UIFLayoutManagerAttachmentScaling = 0x3,
+    UIFLayoutManagerBackgroundLayout = 0x4,
+    UIFLayoutManagerShowsInvisibleCharacters = 0x8,
+    UIFLayoutManagerShowsControlCharacters = 0x10,
+    UIFLayoutManagerNoScreenFonts = 0x20,
+    UIFLayoutManagerUsesFontLeading = 0x40,
+    UIFLayoutManagerNonContiguousLayout = 0x80,
+};
+
 - initWithCoder: (NSCoder *) coder {
-    if ([coder allowsKeyedCoding]) {
-        NSKeyedUnarchiver *keyed = (NSKeyedUnarchiver *) coder;
-
-        // The text storage owns the layout manager (and text view can own the
-        // storage) Retaining it here would create a retain cycle.
-        _textStorage = [[[keyed decodeObjectForKey: @"NSTextStorage"] retain]
-                autorelease];
-        [_textStorage addLayoutManager: self];
-
-        _rangeToTemporaryAttributes = NSCreateRangeToCopiedObjectEntries(0);
-        NSRangeEntryInsert(_rangeToTemporaryAttributes,
-                           NSMakeRange(0, [_textStorage length]),
-                           [NSDictionary dictionary]);
-
-        _typesetter = [NSTypesetter new];
-        _glyphGenerator = [[NSGlyphGenerator sharedGlyphGenerator] retain];
-        _delegate = [keyed decodeObjectForKey: @"NSDelegate"];
-        _textContainers = [NSMutableArray new];
-        [_textContainers
-                addObjectsFromArray:
-                        [keyed decodeObjectForKey: @"NSTextContainers"]];
-        for (NSTextContainer *container in _textContainers) {
-            if ([container layoutManager] == nil) {
-                [container setLayoutManager: self];
-            }
-        }
-        _glyphFragments = NSCreateRangeToOwnedPointerEntries(2);
-        _invalidFragments = NSCreateRangeToOwnedPointerEntries(2);
-        _layoutInvalid = YES;
-        _doesNotUseScreenFonts = !usesScreenFontsByDefault();
-        _defaultAttachmentScaling = NSImageScaleNone;
-        _rectCacheCapacity = 16;
-        _rectCacheCount = 0;
-        _rectCache = NSZoneMalloc(NULL, sizeof(NSRect) * _rectCacheCapacity);
-    } else {
-        [NSException raise: NSInvalidArgumentException
-                    format: @"-[%@ %s] is not implemented for coder %@",
-                            [self class], sel_getName(_cmd), coder];
+    if (![coder allowsKeyedCoding]) {
+        [self release];
+        [NSException raise: NSInvalidArgumentException format: @"NSLayoutManager requires keyed coding"];
+        return nil;
     }
+    if ((self = [self init]) == nil)
+        return nil;
+
+    // The screen font bit says what the archiving system did; here it is a default of the system.
+    int flags = [coder decodeIntForKey: @"NSLMFlags"];
+    _defaultAttachmentScaling = flags & UIFLayoutManagerAttachmentScaling;
+    _showsInvisibleCharacters = (flags & UIFLayoutManagerShowsInvisibleCharacters) != 0;
+    _showsControlCharacters = (flags & UIFLayoutManagerShowsControlCharacters) != 0;
+    [self setBackgroundLayoutEnabled: (flags & UIFLayoutManagerBackgroundLayout) != 0];
+    [self setUsesFontLeading: (flags & UIFLayoutManagerUsesFontLeading) != 0];
+    [self setAllowsNonContiguousLayout: (flags & UIFLayoutManagerNonContiguousLayout) != 0];
+    if ([coder containsValueForKey: @"NSHyphenationFactor"])
+        [self setHyphenationFactor: [coder decodeFloatForKey: @"NSHyphenationFactor"]];
+    _delegate = [coder decodeObjectForKey: @"NSDelegate"];
+    for (NSTextContainer *container in [coder decodeObjectForKey: @"NSTextContainers"]) {
+        if ([_textContainers indexOfObjectIdenticalTo: container] != NSNotFound)
+            continue;
+        [_textContainers addObject: container];
+        [container _darlingSetLayoutManagerFromArchive: self];
+    }
+
+    // Storage owns us. It can be absent when the manager was archived on its own.
+    NSTextStorage *storage = [coder decodeObjectForKey: @"NSTextStorage"];
+    [storage addLayoutManager: self];
     return self;
+}
+
+- (void) encodeWithCoder: (NSCoder *) coder {
+    if (![coder allowsKeyedCoding])
+        [NSException raise: NSInvalidArgumentException format: @"NSLayoutManager requires keyed coding"];
+    int flags = (int) _defaultAttachmentScaling & UIFLayoutManagerAttachmentScaling;
+    if ([self backgroundLayoutEnabled])
+        flags |= UIFLayoutManagerBackgroundLayout;
+    if (_showsInvisibleCharacters)
+        flags |= UIFLayoutManagerShowsInvisibleCharacters;
+    if (_showsControlCharacters)
+        flags |= UIFLayoutManagerShowsControlCharacters;
+    if (_doesNotUseScreenFonts)
+        flags |= UIFLayoutManagerNoScreenFonts;
+    if ([self usesFontLeading])
+        flags |= UIFLayoutManagerUsesFontLeading;
+    if ([self allowsNonContiguousLayout])
+        flags |= UIFLayoutManagerNonContiguousLayout;
+    [coder encodeInt: flags forKey: @"NSLMFlags"];
+    if ([self hyphenationFactor] != 0)
+        [coder encodeFloat: [self hyphenationFactor] forKey: @"NSHyphenationFactor"];
+    [coder encodeObject: _textStorage forKey: @"NSTextStorage"];
+    [coder encodeConditionalObject: _delegate forKey: @"NSDelegate"];
+    [coder encodeObject: _textContainers forKey: @"NSTextContainers"];
 }
 
 - init {
@@ -485,7 +743,12 @@ static BOOL usesScreenFontsByDefault(void) {
     // The sizes belong to the glyphs of the old text.
     objc_setAssociatedObject(self, &attachmentSizesKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 
-    _layoutInvalid = YES;
+    truncateLayout(self, 0);
+}
+
+- (void) _textStorageIsGone: (NSTextStorage *) textStorage {
+    if (_textStorage == textStorage)
+        _textStorage = nil;
 }
 
 // Moves every layout manager of the current text storage, and their text views, to textStorage.
@@ -536,9 +799,27 @@ static BOOL usesScreenFontsByDefault(void) {
 }
 
 - (void) setTypesetter: (NSTypesetter *) typesetter {
-    typesetter = [typesetter retain];
+    if (_typesetter == typesetter)
+        return;
+    typesetter = typesetter != nil ? [typesetter retain] : [[NSATSTypesetter alloc] init];
     [_typesetter release];
     _typesetter = typesetter;
+    truncateLayout(self, 0);
+}
+
+// QUIRK: the layout manager and its typesetter each have a behavior: neither setter changes the other's, and a new layout
+// manager has the 10.4 one, which is also what NSTypesetterLatestBehavior sets. Not documented. Evidence: black-box
+// observation on macOS 10.14.4 and 27.3 (tier 2), where the lines of plain text are also as tall with each of them.
+// Test: cocotron's tests/appkit-text-system-apis.m
+- (NSTypesetterBehavior) typesetterBehavior {
+    NSInteger behavior = layoutState(self)->behaviorPlusOne;
+    return behavior != 0 ? behavior - 1 : NSTypesetterBehavior_10_4;
+}
+
+- (void) setTypesetterBehavior: (NSTypesetterBehavior) behavior {
+    if (behavior < NSTypesetterOriginalBehavior || behavior > NSTypesetterBehavior_10_4)
+        behavior = NSTypesetterBehavior_10_4;
+    layoutState(self)->behaviorPlusOne = behavior + 1;
 }
 
 - (float) hyphenationFactor {
@@ -582,6 +863,17 @@ static BOOL usesScreenFontsByDefault(void) {
         return font;
     NSFont *screenFont = [font screenFontWithRenderingMode: NSFontDefaultRenderingMode];
     return screenFont != nil ? screenFont : font;
+}
+
+- (NSFont *) substituteFontForFont: (NSFont *) font {
+    return [self _layoutFontForFont: font];
+}
+
+- (void) textContainerChangedTextView: (NSTextContainer *) container {
+    if ([_textContainers indexOfObjectIdenticalTo: container] != NSNotFound) {
+        [self textContainerChangedGeometry: container];
+        [[container textView] setNeedsDisplay: YES];
+    }
 }
 
 - (BOOL) showsControlCharacters {
@@ -781,16 +1073,36 @@ enum {
 {
 }
 
-// Known gap, not macOS behaviour: -setIntAttribute:value:forGlyphAtIndex: is documented as setting a
-// per-glyph attribute (inscription, subclass-defined tags). There is no
-// per-glyph storage here, so the call is accepted and has no effect, like
-// -setNotShownAttribute:forGlyphAtIndex:. Deliberate gap, as for
-// -insertGlyphs:length:forStartingGlyphAtIndex:characterIndex:.
-// Test: the same CHECKs (in-range calls only).
+// Known gap, not macOS behaviour: the attributes of a glyph (soft, elastic, bidirectional level, inscription) cannot be
+// set, like -setNotShownAttribute:forGlyphAtIndex:. They are what the glyph generator gives the glyph. An attribute of a
+// subclass is the subclass's to keep, as documented.
 - (void) setIntAttribute: (NSInteger) intAttribute
                    value: (NSInteger) value
          forGlyphAtIndex: (NSUInteger) glyphIndex
 {
+}
+
+// QUIRK: -1 for an attribute that is not one of the system's and for a glyph past the end, whatever was set before. Not
+// documented. Evidence: black-box observation on macOS 10.14.4 and 27.3 (tier 2).
+// Test: cocotron's tests/appkit-text-system-apis.m
+- (NSInteger) intAttribute: (NSInteger) attribute forGlyphAtIndex: (NSUInteger) glyphIndex {
+    if (glyphIndex >= [self numberOfGlyphs])
+        return -1;
+    switch (attribute) {
+        case NSGlyphAttributeSoft:
+        case NSGlyphAttributeInscribe:
+            return 0;
+        case NSGlyphAttributeElastic:
+            return [[_textStorage string] characterAtIndex: [self characterIndexForGlyphAtIndex: glyphIndex]] == ' ';
+        case NSGlyphAttributeBidiLevel: {
+            unsigned char level = 0;
+            [self getGlyphsInRange: NSMakeRange(glyphIndex, 1) glyphs: NULL characterIndexes: NULL
+                 glyphInscriptions: NULL elasticBits: NULL bidiLevels: &level];
+            return level;
+        }
+        default:
+            return -1;
+    }
 }
 
 - (_UIFGlyphSequence *) _glyphSequenceAtCharacterIndex: (NSUInteger) charIndex {
@@ -1609,6 +1921,33 @@ static CGFloat _glyphRunWidth(NSLayoutManager *self, NSFont *font, _UIFKerning k
 }
 #endif /* __BLOCKS__ */
 
+// Lays out the lines of range again, at most limit of them, whole paragraphs otherwise. Returns what was laid out.
+- (NSRange) _layoutCharactersInRange: (NSRange) range usingTypesetter: (NSTypesetter *) typesetter
+        maximumNumberOfLineFragments: (NSUInteger) limit {
+    UIFLayoutState *state = layoutState(self);
+    if (range.length == 0 || limit == 0 || state->laying || [_textContainers count] == 0)
+        return NSMakeRange(range.location, 0);
+
+    // Glyph indexes are character indexes.
+    NSUInteger end = NSMaxRange([[_textStorage string] paragraphRangeForRange: range]);
+    [self _layoutThroughGlyphIndex: range.location + 1 belowY: -CGFLOAT_MAX];
+    if (range.location >= laidOutGlyphEnd(self))
+        return NSMakeRange(range.location, 0);
+    NSRange line;
+    [self lineFragmentRectForGlyphAtIndex: range.location effectiveRange: &line];
+    NSUInteger start = line.location, next = start;
+    truncateLayout(self, start);
+    _layoutInvalid = NO;
+    state->laying = YES;
+    @try {
+        [typesetter _layoutGlyphsInLayoutManager: self startingAtGlyphIndex: start endingBeforeGlyphIndex: end
+                        maxNumberOfLineFragments: limit nextGlyphIndex: &next];
+    } @finally {
+        state->laying = NO;
+    }
+    return NSMakeRange(start, MAX(next, start) - start);
+}
+
 // Lays out, line by line from where the layout ends, until the glyph before target is laid out and the laid out lines
 // reach down to y (-CGFLOAT_MAX: any), or the text ends. Layout that is there is kept: an edit brings it up to date.
 - (void) _layoutThroughGlyphIndex: (NSUInteger) target belowY: (CGFloat) y {
@@ -1931,6 +2270,126 @@ static CGFloat _glyphRunWidth(NSLayoutManager *self, NSFont *font, _UIFKerning k
     fragment->location = NSMakePoint(fragment->rect.origin.x + location.x, fragment->rect.origin.y + location.y);
 }
 
+// The glyphs from each of the indexes to the next one follow the glyph that was placed. Known gap, not macOS behaviour: a
+// glyph inside a run that is laid out right to left, or that was truncated, keeps its place.
+- (void) setLocations: (const NSPoint *) locations
+  startingGlyphIndexes: (const NSUInteger *) glyphIndexes
+                 count: (NSUInteger) count
+         forGlyphRange: (NSRange) range
+{
+    if (locations == NULL || glyphIndexes == NULL || count == 0)
+        return;
+    UIFLayoutState *state = layoutState(self);
+    for (NSUInteger i = 0; i < count; i++) {
+        NSUInteger index = glyphIndexes[i];
+        if (index >= [self numberOfGlyphs] || !NSLocationInRange(index, range))
+            continue;
+        NSRange fragmentRange;
+        NSGlyphFragment *fragment = fragmentAtGlyphIndex(self, index, &fragmentRange);
+        if (fragment != NULL && index != fragmentRange.location && fragment->leftToRight &&
+            !fragment->ellipsis && fragment->truncatedRange.length == 0) {
+            NSGlyphFragment *first = NSZoneMalloc(NULL, sizeof(*first));
+            NSGlyphFragment *second = NSZoneMalloc(NULL, sizeof(*second));
+            *first = *fragment;
+            *second = *fragment;
+            BOOL laying = state->laying;
+            state->laying = YES;
+            NSPoint oldLocation;
+            @try {
+                oldLocation = [self locationForGlyphAtIndex: index];
+            } @finally {
+                state->laying = laying;
+            }
+            CGFloat split = NSMinX(first->rect) + oldLocation.x;
+            CGFloat right = NSMaxX(first->usedRect);
+            if (split > NSMinX(first->usedRect) && split < right) {
+                first->usedRect.size.width = split - NSMinX(first->usedRect);
+                second->usedRect.origin.x = split;
+                second->usedRect.size.width = right - split;
+            }
+            first->endsContainer = NO;
+            NSRangeEntriesRemoveEntryAtIndex(_glyphFragments, firstEntryEndingAfterGlyph(self, index));
+            NSRangeEntryInsert(_glyphFragments, NSMakeRange(fragmentRange.location, index - fragmentRange.location), first);
+            fragmentRange = NSMakeRange(index, NSMaxRange(fragmentRange) - index);
+            NSRangeEntryInsert(_glyphFragments, fragmentRange, second);
+            fragment = second;
+        }
+        if (fragment != NULL && index == fragmentRange.location)
+            [self setLocation: locations[i] forStartOfGlyphRange: fragmentRange];
+    }
+}
+
+// The line at range, which the typesetter laid out, is part of block: bounds are those the line alone gives the block.
+- (void) _addLine: (NSRange) range toTextBlock: (NSTextBlock *) block depth: (NSUInteger) depth bounds: (NSRect) bounds
+           layout: (NSRect) layout inTextContainer: (NSTextContainer *) container {
+    UIFLayoutState *state = layoutState(self);
+    if (range.location > 0) {
+        UIFTextBlockRect *before = blockRectAtIndex(state->blockBounds, block, range.location - 1);
+        UIFTextBlockRect *layoutBefore = blockRectAtIndex(state->blockLayouts, block, range.location - 1);
+        if (before != NULL && layoutBefore != NULL && before->container == container &&
+            NSMaxRange(before->range) == range.location) {
+            before->range.length += range.length;
+            before->rect = NSUnionRect(before->rect, bounds);
+            layoutBefore->range = before->range;
+            return;
+        }
+    }
+    setBlockRect(&state->blockBounds, block, range, bounds, container, depth);
+    setBlockRect(&state->blockLayouts, block, range, layout, container, depth);
+}
+
+static BOOL isGlyphRange(NSLayoutManager *self, NSRange range) {
+    NSUInteger count = [self numberOfGlyphs];
+    return range.length != 0 && range.location <= count && range.length <= count - range.location;
+}
+
+- (void) setBoundsRect: (NSRect) rect forTextBlock: (NSTextBlock *) block glyphRange: (NSRange) range {
+    if (block != nil && isGlyphRange(self, range))
+        setBlockRect(&layoutState(self)->blockBounds, block, range, rect, nil, 0);
+}
+
+- (void) setLayoutRect: (NSRect) rect forTextBlock: (NSTextBlock *) block glyphRange: (NSRange) range {
+    if (block != nil && isGlyphRange(self, range))
+        setBlockRect(&layoutState(self)->blockLayouts, block, range, rect, nil, 0);
+}
+
+static NSRect blockRectWithEffectiveRange(CFDictionaryRef table, NSTextBlock *block, NSUInteger index, NSRangePointer effective) {
+    UIFTextBlockRect *entry = blockRectAtIndex(table, block, index);
+    if (effective != NULL)
+        *effective = entry != NULL ? entry->range : NSMakeRange(NSNotFound, 0);
+    return entry != NULL ? entry->rect : NSZeroRect;
+}
+
+// QUIRK: only the very range a rectangle was set for has it; a part of it has none. Not documented. Evidence: black-box
+// observation on macOS 10.14.4 and 27.3 (tier 2). Test: cocotron's tests/appkit-text-system-apis.m
+static NSRect blockRectForRange(CFDictionaryRef table, NSTextBlock *block, NSRange range) {
+    UIFTextBlockRect *entry = blockRectAtIndex(table, block, range.location);
+    return entry != NULL && NSEqualRanges(entry->range, range) ? entry->rect : NSZeroRect;
+}
+
+- (NSRect) boundsRectForTextBlock: (NSTextBlock *) block glyphRange: (NSRange) range {
+    return blockRectForRange(layoutState(self)->blockBounds, block, range);
+}
+
+- (NSRect) layoutRectForTextBlock: (NSTextBlock *) block glyphRange: (NSRange) range {
+    return blockRectForRange(layoutState(self)->blockLayouts, block, range);
+}
+
+- (NSRect) boundsRectForTextBlock: (NSTextBlock *) block atIndex: (NSUInteger) index
+                   effectiveRange: (NSRangePointer) effectiveRange {
+    return blockRectWithEffectiveRange(layoutState(self)->blockBounds, block, index, effectiveRange);
+}
+
+- (NSRect) layoutRectForTextBlock: (NSTextBlock *) block atIndex: (NSUInteger) index
+                   effectiveRange: (NSRangePointer) effectiveRange {
+    return blockRectWithEffectiveRange(layoutState(self)->blockLayouts, block, index, effectiveRange);
+}
+
+// Glyphs are made when they are asked for: only the glyph sequences made so far can be out of date.
+- (void) invalidateGlyphsOnLayoutInvalidationForGlyphRange: (NSRange) range {
+    forgetGlyphSequences(self);
+}
+
 - (void) setExtraLineFragmentRect: (NSRect) fragmentRect
                          usedRect: (NSRect) usedRect
                     textContainer: (NSTextContainer *) container
@@ -2132,6 +2591,16 @@ static NSRange paragraphsForInvalidation(NSTextStorage *storage, NSRange charRan
     if (editEnd < length)
         end = NSMaxRange([string paragraphRangeForRange: NSMakeRange(editEnd, 0)]);
     NSInteger oldEnd = (NSInteger) end - delta;
+    NSUInteger editedStart = start;
+    // A text block is as tall as all of its lines: it is laid out as a whole.
+    BOOL blocks = state->blockBounds != NULL && oldEnd > (NSInteger) start &&
+            blockRectsIntersect(state->blockBounds, NSMakeRange(start, oldEnd - start + 1));
+    if (blocks) {
+        NSRange whole = rangeWithWholeBlocks(state->blockBounds, NSMakeRange(start, oldEnd - start));
+        start = whole.location;
+        oldEnd = NSMaxRange(whole);
+        end = oldEnd + delta;
+    }
 
     NSUInteger first = firstEntryEndingAfterGlyph(self, start);
     NSUInteger last = oldEnd > (NSInteger) start ? firstEntryEndingAfterGlyph(self, oldEnd - 1) : first;
@@ -2150,8 +2619,18 @@ static NSRange paragraphsForInvalidation(NSTextStorage *storage, NSRange charRan
         patchable = firstRange.location == start && NSMaxRange(lastRange) == (NSUInteger) oldEnd;
     }
     if (!patchable) {
-        truncateLayout(self, start);
+        // A block that went on here can now end before: its last paragraph makes it as tall as it then is.
+        if (blocks && blockContinuesAtIndex(state->blockBounds, editedStart))
+            editedStart = [string paragraphRangeForRange: NSMakeRange(editedStart - 1, 0)].location;
+        truncateLayout(self, editedStart);
         return NO;
+    }
+    // A block after the paragraphs, or the one they are in, has room around its lines.
+    NSRange oldRange = NSMakeRange(start, oldEnd - start);
+    CGFloat oldBlockBottom = blocks ? bottomWithBlocks(state->blockBounds, oldRange, NSMaxY(fragmentAtEntry(self, last, NULL)->rect)) : 0;
+    if (blocks) {
+        forEachBlock(state->blockBounds, dropBlockRects, &oldRange);
+        forEachBlock(state->blockLayouts, dropBlockRects, &oldRange);
     }
 
     // Take the lines of the paragraphs away and move the glyph ranges of the lines after them.
@@ -2159,9 +2638,13 @@ static NSRange paragraphsForInvalidation(NSTextStorage *storage, NSRange charRan
     while (removed-- > 0)
         NSRangeEntriesRemoveEntryAtIndex(_glyphFragments, last--);
     CGFloat oldBottom = first < NSCountRangeEntries(_glyphFragments) ? fragmentAtEntry(self, first, NULL)->rect.origin.y : 0;
+    if (blocks)
+        oldBottom = oldBlockBottom;
     if (delta != 0) {
         NSRangeEntriesExpandAndWipe(_glyphFragments, NSMakeRange((NSUInteger) oldEnd, 0), delta);
         [_typesetter _movePerGlyphDataFromIndex: (NSUInteger) oldEnd by: delta];
+        moveBlockRects(state->blockBounds, (NSUInteger) oldEnd, delta, 0);
+        moveBlockRects(state->blockLayouts, (NSUInteger) oldEnd, delta, 0);
     }
 
     // Lay the paragraphs out again.
@@ -2183,14 +2666,17 @@ static NSRange paragraphsForInvalidation(NSTextStorage *storage, NSRange charRan
     NSRange afterRange = NSMakeRange(NSNotFound, 0);
     if (after < NSCountRangeEntries(_glyphFragments))
         fragmentAtEntry(self, after, &afterRange);
-    if (next != end || after == 0 || afterRange.location != end) {
-        // The lines did not come out as the paragraphs: what is after them is not where the layout says.
+    if (next != end || after == 0 || afterRange.location != end ||
+        blockContinuesAtIndex(state->blockBounds, end)) {
+        // The lines did not come out as the paragraphs, or a block now goes on after them: what is after them is not where
+        // the layout says.
         truncateLayout(self, start);
         return NO;
     }
 
     // The lines after the paragraphs move down, or up, by what the paragraphs grew by.
-    CGFloat shift = NSMaxY(fragmentAtEntry(self, after - 1, NULL)->rect) - oldBottom;
+    CGFloat shift = bottomWithBlocks(state->blockBounds, NSMakeRange(start, end - start),
+                                     NSMaxY(fragmentAtEntry(self, after - 1, NULL)->rect)) - oldBottom;
     if (shift != 0) {
         NSUInteger count = NSCountRangeEntries(_glyphFragments);
         for (NSUInteger entry = after; entry < count; entry++) {
@@ -2199,6 +2685,8 @@ static NSRange paragraphsForInvalidation(NSTextStorage *storage, NSRange charRan
             fragment->usedRect.origin.y += shift;
             fragment->location.y += shift;
         }
+        moveBlockRects(state->blockBounds, end, 0, shift);
+        moveBlockRects(state->blockLayouts, end, 0, shift);
         if (!NSEqualRects(_extraLineFragmentRect, NSZeroRect)) {
             _extraLineFragmentRect.origin.y += shift;
             _extraLineFragmentUsedRect.origin.y += shift;
@@ -3111,6 +3599,119 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
     CGContextRestoreGState(context);
 }
 
+// The implementations below, to tell whether a subclass (or a program that replaces methods) has its own.
+static IMP ownShowPackedGlyphs, ownShowCGGlyphs, ownShowCGGlyphsWithMatrix;
+
+#define SHOW_PACKED_GLYPHS @selector(showPackedGlyphs:length:glyphRange:atPoint:font:color:printingAdjustment:)
+#define SHOW_CG_GLYPHS @selector(showCGGlyphs:positions:count:font:textMatrix:attributes:inContext:)
+#define SHOW_CG_GLYPHS_WITH_MATRIX @selector(showCGGlyphs:positions:count:font:matrix:attributes:inContext:)
+
++ (void) load {
+    ownShowPackedGlyphs = class_getMethodImplementation(self, SHOW_PACKED_GLYPHS);
+    ownShowCGGlyphs = class_getMethodImplementation(self, SHOW_CG_GLYPHS);
+    ownShowCGGlyphsWithMatrix = class_getMethodImplementation(self, SHOW_CG_GLYPHS_WITH_MATRIX);
+}
+
+// The positions are where the glyphs go in user space: textMatrix, which turns the glyphs over in a flipped view, does not
+// apply to them.
+- (void) showCGGlyphs: (const CGGlyph *) glyphs positions: (const CGPoint *) positions count: (NSInteger) count
+                 font: (NSFont *) font textMatrix: (CGAffineTransform) textMatrix
+           attributes: (NSDictionary *) attributes inContext: (CGContextRef) context
+{
+    if (glyphs == NULL || positions == NULL || count <= 0 || font == nil || context == NULL)
+        return;
+    CGContextSaveGState(context);
+    CGContextSetTextMatrix(context, textMatrix);
+    if (CGAffineTransformIsIdentity(textMatrix)) {
+        CTFontDrawGlyphs((CTFontRef) font, glyphs, positions, count, context);
+    } else {
+        CGAffineTransform inverse = CGAffineTransformInvert(textMatrix);
+        NSMutableData *data = [NSMutableData dataWithLength: count * sizeof(CGPoint)];
+        CGPoint *converted = [data mutableBytes];
+        for (NSInteger i = 0; i < count; i++)
+            converted[i] = CGPointApplyAffineTransform(positions[i], inverse);
+        CTFontDrawGlyphs((CTFontRef) font, glyphs, converted, count, context);
+    }
+    CGContextRestoreGState(context);
+}
+
+// What macOS had before 10.15.
+- (void) showCGGlyphs: (const CGGlyph *) glyphs positions: (const NSPoint *) positions count: (NSUInteger) count
+                 font: (NSFont *) font matrix: (NSAffineTransform *) textMatrix
+           attributes: (NSDictionary *) attributes inContext: (NSGraphicsContext *) graphicsContext
+{
+    CGAffineTransform matrix = CGAffineTransformIdentity;
+    if (textMatrix != nil) {
+        NSAffineTransformStruct values = [textMatrix transformStruct];
+        matrix = CGAffineTransformMake(values.m11, values.m12, values.m21, values.m22, values.tX, values.tY);
+    }
+    [self showCGGlyphs: glyphs positions: (const CGPoint *) positions count: count font: font textMatrix: matrix
+            attributes: attributes inContext: (CGContextRef) [graphicsContext graphicsPort]];
+}
+
+// Draws glyphs with the colour that is set, through the method a subclass overrides.
+// QUIRK: an override of the method with matrix: is called rather than one of its replacement. Not documented. Evidence:
+// black-box observation on macOS 10.14.4 (tier 2); macOS 27.3 calls the one with textMatrix: only.
+// Test: cocotron's tests/appkit-text-system-apis.m
+- (void) _showCGGlyphs: (const CGGlyph *) glyphs positions: (const CGPoint *) positions count: (NSUInteger) count
+                  font: (NSFont *) font attributes: (NSDictionary *) attributes inContext: (CGContextRef) context
+{
+    CGAffineTransform matrix = CGContextGetTextMatrix(context);
+    matrix.tx = matrix.ty = 0;
+    if ([self methodForSelector: SHOW_CG_GLYPHS_WITH_MATRIX] != ownShowCGGlyphsWithMatrix) {
+        NSAffineTransform *transform = [NSAffineTransform transform];
+        NSAffineTransformStruct values = {matrix.a, matrix.b, matrix.c, matrix.d, 0, 0};
+        [transform setTransformStruct: values];
+        [self showCGGlyphs: glyphs positions: (const NSPoint *) positions count: count font: font matrix: transform
+                attributes: attributes inContext: _UIFoundationCurrentGraphicsContext()];
+    } else {
+        [self showCGGlyphs: glyphs positions: positions count: count font: font textMatrix: matrix
+                attributes: attributes inContext: context];
+    }
+}
+
+- (BOOL) _overridesShowCGGlyphs {
+    return [self methodForSelector: SHOW_CG_GLYPHS] != ownShowCGGlyphs ||
+           [self methodForSelector: SHOW_CG_GLYPHS_WITH_MATRIX] != ownShowCGGlyphsWithMatrix;
+}
+
+// Shows the glyphs of a run whose first one is at point. With attributes they go through -showCGGlyphs:..., which a
+// subclass overrides; without, they are drawn in one operation.
+- (void) _showGlyphs: (const CGGlyph *) glyphs count: (NSUInteger) count glyphRange: (NSRange) glyphRange
+             atPoint: (NSPoint) point font: (NSFont *) font color: (NSColor *) color attributes: (NSDictionary *) attributes
+{
+    CGContextRef context = _UIFoundationCurrentCGContext();
+    if (context == NULL || count == 0)
+        return;
+    // Sets the font, its size and the text matrix in the current context.
+    [font set];
+    if (color)
+        [color setFill];
+    else
+        [_UIFoundationTextColorForRole(_UIFoundationTextColorRoleControlText) setFill];
+    CGSize advances[count];
+    [font getAdvancements: advances forCGGlyphs: glyphs count: count];
+    // The pair kerning the layout gave a glyph moves the glyphs after it, and so does spacing; a mark stays on its base.
+    if (count > 1) {
+        _UIFKerning kerning = [self _kerningForGlyphRange: glyphRange];
+        for (NSUInteger i = 1; i < count; ++i)
+            advances[i - 1].width += _UIFGlyphAdvance(font, kerning, glyphs[i], glyphs[i - 1]) - advances[i].width;
+    }
+
+    if (attributes != nil) {
+        CGPoint positions[count];
+        CGPoint position = NSPointToCGPoint(point);
+        for (NSUInteger i = 0; i < count; i++) {
+            positions[i] = position;
+            position.x += advances[i].width;
+        }
+        [self _showCGGlyphs: glyphs positions: positions count: count font: font attributes: attributes inContext: context];
+        return;
+    }
+    CGContextSetTextPosition(context, point.x, point.y);
+    CGContextShowGlyphsWithAdvances(context, glyphs, advances, count);
+}
+
 - (void) showPackedGlyphs: (char *) glyphs
                     length: (NSUInteger) length
                 glyphRange: (NSRange) glyphRange
@@ -3119,40 +3720,24 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
                      color: (NSColor *) color
         printingAdjustment: (NSSize) printingAdjustment
 {
-    CGContextRef context = _UIFoundationCurrentCGContext();
-    if (context == NULL)
-        return;
-    // Sets the font, its size and the text matrix in the current context.
-    [font set];
-    if (color)
-        [color setFill];
+    [self _showGlyphs: (const CGGlyph *) glyphs count: length / sizeof(CGGlyph) glyphRange: glyphRange atPoint: point
+                 font: font color: color attributes: nil];
+}
+
+// Most layout managers override none of the methods that show glyphs, and their text takes the short way.
+- (void) _drawPackedGlyphs: (char *) glyphs length: (NSUInteger) length range: (NSRange) range atPoint: (NSPoint) point
+                      font: (NSFont *) font attributes: (NSDictionary *) attributes
+{
+    NSColor *color = NSForegroundColorAttributeInDictionary(attributes);
+    if ([self _overridesShowCGGlyphs])
+        [self _showGlyphs: (const CGGlyph *) glyphs count: length / sizeof(CGGlyph) glyphRange: range atPoint: point
+                     font: font color: color attributes: attributes ?: [NSDictionary dictionary]];
+    else if ([self methodForSelector: SHOW_PACKED_GLYPHS] != ownShowPackedGlyphs)
+        [self showPackedGlyphs: glyphs length: length glyphRange: range atPoint: point font: font color: color
+            printingAdjustment: NSZeroSize];
     else
-        [_UIFoundationTextColorForRole(_UIFoundationTextColorRoleControlText) setFill];
-    CGGlyph *cgGlyphs = (CGGlyph *) glyphs;
-    NSInteger cgGlyphsLength = length / 2;
-    CGSize advances[cgGlyphsLength];
-    NSGlyph nsglyphs[cgGlyphsLength];
-    for (NSInteger i = 0; i < cgGlyphsLength; ++i) {
-        nsglyphs[i] = cgGlyphs[i];
-    }
-    [font getAdvancements: advances forGlyphs: nsglyphs count: cgGlyphsLength];
-    // The pair kerning the layout gave a glyph moves the glyphs after it, and so does spacing; a mark stays on its base.
-    if (cgGlyphsLength > 1) {
-        _UIFKerning kerning = [self _kerningForGlyphRange: glyphRange];
-        for (NSInteger i = 1; i < cgGlyphsLength; ++i)
-            advances[i - 1].width += _UIFGlyphAdvance(font, kerning, nsglyphs[i], nsglyphs[i - 1]) - advances[i].width;
-    }
-
-#if DEBUG_LM_SHOWPACKEDGLYPHS
-    for (NSInteger i = 0; i < cgGlyphsLength; i++) {
-        NSLog(@"glyph: %d advancement: %@", nsglyphs[i],
-              NSStringFromSize(advances[i]));
-    }
-#endif
-
-    CGContextSetTextPosition(context, point.x, point.y);
-    CGContextShowGlyphsWithAdvances(context, cgGlyphs, advances,
-                                    cgGlyphsLength);
+        [self _showGlyphs: (const CGGlyph *) glyphs count: length / sizeof(CGGlyph) glyphRange: range atPoint: point
+                     font: font color: color attributes: nil];
 }
 
 - (void) drawSelectionAtPoint: (NSPoint) origin {
@@ -3215,6 +3800,59 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
         _fillRect(rectArray[i]);
 }
 
+static int compareTextBlockDepth(const void *first, const void *second) {
+    const UIFTextBlockRect *a = first, *b = second;
+    NSUInteger x = a->depth, y = b->depth;
+    if (x == y) {
+        x = a->range.location;
+        y = b->range.location;
+    }
+    return x < y ? -1 : x > y;
+}
+
+typedef struct {
+    NSRange range;
+    NSTextContainer *container;
+    NSMutableData *drawn;
+} UIFTextBlockCollection;
+
+static void collectBlockRects(const void *key, const void *value, void *context) {
+    UIFTextBlockRects *entries = (UIFTextBlockRects *) value;
+    UIFTextBlockCollection *collection = context;
+    for (NSUInteger i = firstBlockRectEndingAfter(entries, collection->range.location);
+            i < entries->count && entries->rects[i].range.location < NSMaxRange(collection->range); i++) {
+        UIFTextBlockRect *entry = &entries->rects[i];
+        if (entry->container == nil || entry->container == collection->container)
+            [collection->drawn appendBytes: entry length: sizeof(*entry)];
+    }
+}
+
+// The text blocks that have glyphs in the range, an outer one before those in it.
+- (void) _drawTextBlocksInGlyphRange: (NSRange) glyphRange inTextContainer: (NSTextContainer *) container
+                             atPoint: (NSPoint) origin flipped: (BOOL) flipped usedHeight: (CGFloat) usedHeight {
+    CFDictionaryRef table = layoutState(self)->blockBounds;
+    if (table == NULL)
+        return;
+    UIFTextBlockCollection collection = {glyphRange, container, [NSMutableData data]};
+    forEachBlock(table, collectBlockRects, &collection);
+    // A copy: a block can draw itself, and then also ask for layout.
+    UIFTextBlockRect *drawn = [collection.drawn mutableBytes];
+    NSUInteger count = [collection.drawn length] / sizeof(*drawn);
+    qsort(drawn, count, sizeof(*drawn), compareTextBlockDepth);
+    for (NSUInteger i = 0; i < count; i++)
+        [[drawn[i].block retain] autorelease];
+    for (NSUInteger i = 0; i < count; i++) {
+        NSRect frame = drawn[i].rect;
+        if (NSIsEmptyRect(frame))
+            continue;
+        if (!flipped)
+            frame.origin.y = usedHeight - NSMaxY(frame);
+        NSRange characters = [self characterRangeForGlyphRange: drawn[i].range actualGlyphRange: NULL];
+        [drawn[i].block drawBackgroundWithFrame: NSOffsetRect(frame, origin.x, origin.y) inView: [container textView]
+                                 characterRange: characters layoutManager: self];
+    }
+}
+
 - (void) drawBackgroundForGlyphRange: (NSRange) glyphRange
                              atPoint: (NSPoint) origin
 {
@@ -3241,6 +3879,8 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
         NSUInteger limit = NSMaxRange(characterRange);
         BOOL isFlipped = _UIFoundationCurrentContextIsFlipped();
         CGFloat usedHeight = [self _usedHeightForContainer: container flipped: isFlipped];
+        [self _drawTextBlocksInGlyphRange: glyphRange inTextContainer: container
+                                atPoint: origin flipped: isFlipped usedHeight: usedHeight];
 
         while (location < limit) {
             NSRange effectiveRange;
@@ -3643,7 +4283,6 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
 #define DEBUG_LM_DRAWGLYPHS 0
 #endif
 
-    NSColor *color = NSForegroundColorAttributeInDictionary(attributes);
     NSFont *font = [self _layoutFontForFont: NSFontAttributeInDictionary(attributes)];
 
     // First draw the packed glyphs
@@ -3659,13 +4298,8 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
         CGContextSaveGState(shadowContext);
         [shadow set];
     }
-    [self showPackedGlyphs: packedGlyphs
-                        length: packedGlyphsLength
-                    glyphRange: range
-                       atPoint: point
-                          font: font
-                         color: color
-            printingAdjustment: NSZeroSize];
+    [self _drawPackedGlyphs: packedGlyphs length: packedGlyphsLength
+                      range: range atPoint: point font: font attributes: attributes];
     if (shadowContext != NULL)
         CGContextRestoreGState(shadowContext);
 
@@ -3801,7 +4435,8 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
             CGContextScaleCTM(context, 1, -1);
         CGContextSetTextMatrix(context, CGAffineTransformIdentity);
         for (NSUInteger i = 0; i < sequence->_count; i++)
-            CTFontDrawGlyphs(sequence->_fonts[i], &sequence->_glyphs[i], &sequence->_positions[i], 1, context);
+            [self _showCGGlyphs: &sequence->_glyphs[i] positions: &sequence->_positions[i] count: 1
+                           font: (NSFont *) sequence->_fonts[i] attributes: attributes inContext: context];
         CGContextSetTextMatrix(context, textMatrix);
         CGContextRestoreGState(context);
     }
@@ -4076,20 +4711,21 @@ static void _strokeLines(CGPathRef path, CGFloat lineWidth, CGLineCap lineCap,
         point.y = usedHeight - point.y;
     point.x += origin.x;
     point.y += origin.y;
-    NSColor *color = NSForegroundColorAttributeInDictionary(attributes);
     if (glyph != 0 && fallback == NULL) {
-        [self showPackedGlyphs: (char *) &glyph length: sizeof(glyph) glyphRange: NSMakeRange(start, 1)
-                       atPoint: point font: font color: color printingAdjustment: NSZeroSize];
+        [self _drawPackedGlyphs: (char *) &glyph length: sizeof(glyph) range: NSMakeRange(start, 1)
+                        atPoint: point font: font attributes: attributes];
     } else if (glyph != 0) {
         CGContextSaveGState(context);
-        [(color ?: _UIFoundationTextColorForRole(_UIFoundationTextColorRoleControlText)) setFill];
+        [(NSForegroundColorAttributeInDictionary(attributes)
+                  ?: _UIFoundationTextColorForRole(_UIFoundationTextColorRoleControlText)) setFill];
         CGAffineTransform matrix = CGContextGetTextMatrix(context);
         CGContextTranslateCTM(context, point.x, point.y);
         if (_UIFoundationCurrentContextIsFlipped())
             CGContextScaleCTM(context, 1, -1);
         CGContextSetTextMatrix(context, CGAffineTransformIdentity);
         CGPoint position = CGPointZero;
-        CTFontDrawGlyphs(fallback, &glyph, &position, 1, context);
+        [self _showCGGlyphs: &glyph positions: &position count: 1 font: (NSFont *) fallback attributes: attributes
+                  inContext: context];
         CGContextSetTextMatrix(context, matrix);
         CGContextRestoreGState(context);
     }

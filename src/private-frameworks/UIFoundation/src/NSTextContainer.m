@@ -53,8 +53,8 @@ static NSString *const _NSTextContainerViewFrameDidChangeNotification =
     if ([coder allowsKeyedCoding]) {
         NSKeyedUnarchiver *keyed = (NSKeyedUnarchiver *) coder;
 
-        _size.width = [keyed decodeFloatForKey: @"NSWidth"];
-        _size.height = 1e7;
+        _size.width = [keyed decodeDoubleForKey: @"NSWidth"];
+        _size.height = [keyed containsValueForKey: @"NSHeight"] ? [keyed decodeDoubleForKey: @"NSHeight"] : 1e7;
         _textView = [keyed decodeObjectForKey: @"NSTextView"];
         _layoutManager = [keyed decodeObjectForKey: @"NSLayoutManager"];
         _lineFragmentPadding = NSTextContainerDefaultLineFragmentPadding;
@@ -62,13 +62,34 @@ static NSString *const _NSTextContainerViewFrameDidChangeNotification =
         int flags = [coder decodeIntForKey: @"NSTCFlags"];
         NS_EXTRA(NSTextContainer, self)->_widthTracksTextView = (flags & 1) != 0;
         NS_EXTRA(NSTextContainer, self)->_heightTracksTextView = (flags & 2) != 0;
-        // TODO: maximumNumberOfLines
+        if ([keyed containsValueForKey: @"NSPadding"])
+            _lineFragmentPadding = [keyed decodeDoubleForKey: @"NSPadding"];
     } else {
         [NSException raise: NSInvalidArgumentException
                     format: @"-[%@ %s] is not implemented for coder %@",
                             [self class], sel_getName(_cmd), coder];
     }
     return self;
+}
+
+- (void) encodeWithCoder: (NSCoder *) coder {
+    if (![coder allowsKeyedCoding])
+        [NSException raise: NSInvalidArgumentException format: @"NSTextContainer requires keyed coding"];
+    [coder encodeDouble: _size.width forKey: @"NSWidth"];
+    // No limit when there is none. Like on macOS, the archive leaves the number of lines, the line break mode and the
+    // exclusion paths out.
+    if (_size.height < 1e7)
+        [coder encodeDouble: _size.height forKey: @"NSHeight"];
+    [coder encodeObject: _textView forKey: @"NSTextView"];
+    [coder encodeObject: _layoutManager forKey: @"NSLayoutManager"];
+    [coder encodeInt: ([self widthTracksTextView] ? 1 : 0) | ([self heightTracksTextView] ? 2 : 0)
+                forKey: @"NSTCFlags"];
+    if (_lineFragmentPadding != NSTextContainerDefaultLineFragmentPadding)
+        [coder encodeDouble: _lineFragmentPadding forKey: @"NSPadding"];
+}
+
+- (void) _darlingSetLayoutManagerFromArchive: (NSLayoutManager *) manager {
+    _layoutManager = manager;
 }
 
 // initWithSize: is the documented designated initializer (macOS 10.11); the older
@@ -178,6 +199,7 @@ static const char textLayoutManagerKey;
 }
 
 - (void) setTextView: (NSTextView *) textView {
+    BOOL changed = textView != _textView;
     if (NS_EXTRA(NSTextContainer, self)->_heightTracksTextView || NS_EXTRA(NSTextContainer, self)->_widthTracksTextView) {
         if (_textView) {
             [[NSNotificationCenter defaultCenter]
@@ -188,6 +210,9 @@ static const char textLayoutManagerKey;
     }
     _textView = textView;
     [_textView setTextContainer: self];
+    // A view that goes away changes no layout.
+    if (changed && textView != nil)
+        [_layoutManager textContainerChangedTextView: self];
     if (NS_EXTRA(NSTextContainer, self)->_heightTracksTextView || NS_EXTRA(NSTextContainer, self)->_widthTracksTextView) {
         if (_textView) {
             [_textView setPostsFrameChangedNotifications: YES];

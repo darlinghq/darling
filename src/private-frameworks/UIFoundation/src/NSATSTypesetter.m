@@ -36,6 +36,21 @@ static void makeSharedTypesetter(void) {
     return sharedTypesetter;
 }
 
++ (NSATSTypesetter *) sharedTypesetter {
+    return [self sharedSystemTypesetter];
+}
+
+- (NSRect) lineFragmentRectForProposedRect: (NSRect) proposedRect
+                            remainingRect: (NSRect *) remainingRect
+{
+    NSRect fragment = NSZeroRect;
+    NSTypesetter_concrete *engine = [NSTypesetter_concrete _activeEngineForTypesetter: self];
+    [self getLineFragmentRect: &fragment usedRect: NULL remainingRect: remainingRect
+       forStartingGlyphAtIndex: [engine _activeGlyphIndex] proposedRect: proposedRect lineSpacing: 0
+         paragraphSpacingBefore: 0 paragraphSpacingAfter: 0];
+    return fragment;
+}
+
 - (void) getLineFragmentRect: (NSRectPointer) lineFragmentRect
                        usedRect: (NSRectPointer) lineFragmentUsedRect
                   remainingRect: (NSRectPointer) remainingRect
