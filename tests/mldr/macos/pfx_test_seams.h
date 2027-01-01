@@ -14,8 +14,10 @@ int pfx_t_getpwuid_r(uid_t, struct passwd *, char *, size_t, struct passwd **);
 pid_t pfx_t_waitpid(pid_t, int *, int);
 ssize_t pfx_t_read(int, void *, size_t);
 ssize_t pfx_t_write(int, const void *, size_t);
+int pfx_t_mkdirat(int, const char *, mode_t);
 #define PFX_GETPWUID_R pfx_t_getpwuid_r
 #define PFX_WAITPID pfx_t_waitpid
 #define PFX_READ pfx_t_read
 #define PFX_WRITE pfx_t_write
+#define PFX_MKDIRAT pfx_t_mkdirat
 #endif

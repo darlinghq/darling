@@ -13,6 +13,7 @@
 #include <errno.h>
 #include <pwd.h>
 #include <sched.h>
+#include <sys/stat.h>
 #include <signal.h>
 #include <stdatomic.h>
 #include <sys/mman.h>
@@ -95,6 +96,19 @@ ssize_t pfx_t_read(int fd, void *b, size_t n)
 	return read(fd, b, n);
 }
 
+/* Another launcher wins the race for "etc": 1 it made the directory, 2 it put a link out of the prefix, 3 a file */
+static int mk_mode;
+static const char *mk_target;
+int pfx_t_mkdirat(int fd, const char *name, mode_t mode)
+{
+	if (!mk_mode || strcmp(name, "etc")) return mkdirat(fd, name, mode);
+	if (mk_mode == 1) mkdirat(fd, name, mode);
+	if (mk_mode == 2) symlinkat(mk_target, fd, name);
+	if (mk_mode == 3) close(openat(fd, name, O_WRONLY | O_CREAT | O_EXCL, 0600));
+	errno = EEXIST;
+	return -1;
+}
+
 static int fwrite_mode; /* the file writes in this process: 0 real, 1 short, 2 fail, 3 fail the first, 4 watch WATCH */
 static int fwrite_calls, watch_seen;
 static const char *watch;
@@ -123,7 +137,7 @@ static int open_fds(void)
 	return n;
 }
 static int no_child_left(void) { int s; errno = 0; return waitpid(-1, &s, WNOHANG) == -1 && errno == ECHILD; }
-static void on_alarm(int sig) { static const char m[] = "FAIL: timed out in the reader tests\n"; (void) sig; write(1, m, sizeof m - 1); _exit(1); }
+static void on_alarm(int sig) { static const char m[] = "TIMEOUT: the reader tests did not end\n"; (void) sig; write(1, m, sizeof m - 1); _exit(1); }
 static void reap_handler(int sig) { int s; (void) sig; while (waitpid(-1, &s, WNOHANG) > 0) {} }
 static int saved_err = -1;
 static void err_begin(const char *file) { fflush(stderr); saved_err = dup(2); int fd = open(file, O_WRONLY | O_CREAT | O_TRUNC, 0600); dup2(fd, 2); close(fd); }
@@ -196,6 +210,7 @@ int main(int argc, char **argv)
 {
 	assert((argc == 2 || argc == 3) && strlen(argv[1]) < 900);
 	parent_pid = getpid();
+	setvbuf(stdout, NULL, _IOLBF, 0); /* a kill or _exit must not lose the lines before it */
 	umask(022);
 	strcpy(tmp, argv[1]);
 	if (argc == 3) return slot8();
@@ -314,6 +329,7 @@ int main(int argc, char **argv)
 			pid_t pid;
 			atomic_store(ready, 0);
 			if ((pid = fork()) == 0) {
+				alarm(30); /* a way out if the parent is killed while this child waits at the barrier */
 				atomic_fetch_add(ready, 1);
 				while (atomic_load(ready) < 2) sched_yield();
 				_exit(pfx_write_account_files(p, &ACCT) == 0 && pfx_write_resolv_links(p) == 0 ? 0 : 1);
@@ -395,6 +411,9 @@ int main(int argc, char **argv)
 		pw_mode = 1;
 		CHECK(pfx_read_host_account(&r, NULL) == 0);
 		CHECK(!strcmp(r.name, "tester") && !strcmp(r.gecos, "Test User,Room 1") && r.uid == 3000000000u && r.gid == 20);
+		int fds_before = open_fds(); /* no descriptor stays open after a successful read (early: a leak could hang the rest) */
+		pfx_read_host_account(&r, NULL);
+		CHECK(open_fds() == fds_before);
 		pw_mode = 5;
 		CHECK(pfx_read_host_account(&r, NULL) == 0 && strlen(r.gecos) == 255 && r.gecos[254] == 'g'); /* cut, not refused */
 		pw_mode = 2; CHECK(pfx_read_host_account(&r, NULL) == -1); /* no such user */
@@ -431,6 +450,22 @@ int main(int argc, char **argv)
 		CHECK(open_fds() == before);
 		pw_mode = 0;
 		alarm(0);
+	}
+
+	/* a lost race: the directory is there (fine), or a link out of the prefix or a file is there instead (refused) */
+	{
+		const char *out = fresh("lostout");
+		assert(mkdir(P("%s/etc", out), 0755) == 0);
+		mk_target = P("%s/etc", out);
+		for (int m = 1; m <= 3; m++) {
+			const char *p = fresh(P("lost%d", m));
+			assert(mkdir(P("%s/private", p), 0755) == 0);
+			mk_mode = m;
+			int rc = pfx_write_account_files(p, &ACCT);
+			mk_mode = 0;
+			if (m == 1) CHECK(rc == 0 && exists(P("%s/private/etc/passwd", p)));
+			else CHECK(rc == -1 && !exists(P("%s/etc/passwd", out)) && !exists(P("%s/etc/group", out)));
+		}
 	}
 
 	/* resolv.conf: the two links, with the targets the plan gives */
@@ -501,6 +536,8 @@ int main(int argc, char **argv)
 		chmod(P("%s/private/etc", c.prefix), 0555);
 		chmod(P("%s/private/var/run", c.prefix), 0555);
 		ops.ctx = &c;
+		setenv("LAUNCHD_SOCKET", "/x", 1); /* set again: a complete prefix is scrubbed too */
+		setenv("__LAUNCHD_FD", "3", 1);
 		err_begin(P("%s/err1", tmp));
 		int rc = pfx_prepare(c.prefix, &ops);
 		const char *msg = err_end(P("%s/err1", tmp));

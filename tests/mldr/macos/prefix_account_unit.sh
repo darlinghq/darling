@@ -30,7 +30,13 @@ probe() { # NAME FILE SED_EXPR: the test must fail against the source with this 
 	local rc=0; run "$d" "m_$1" "$HOST_ARCH" || rc=$?
 	[ "$rc" != 99 ] || { echo "FAIL: probe $1 did not build"; exit 6; }
 	[ "$rc" != 0 ] || { echo "FAIL: probe $1 was not caught"; exit 6; }
-	echo "  ok: probe $1 caught ($(grep -m1 -E 'FAIL|Assertion' "$OUT/m_$1.$HOST_ARCH.out" || echo crash))"
+	# a catch is a named FAIL line of the test; the time limit (exit 142 or 124, or the test's own TIMEOUT line) or a crash is not one
+	local o="$OUT/m_$1.$HOST_ARCH.out"
+	if ! grep -q '^FAIL: line' "$o"; then
+		if [ "$rc" = 142 ] || [ "$rc" = 124 ] || grep -q '^TIMEOUT' "$o"; then echo "FAIL: probe $1 ended by the time limit, not caught (exit $rc)"; exit 6; fi
+		echo "FAIL: probe $1 ended without a FAIL line, not caught (exit $rc)"; exit 6
+	fi
+	echo "  ok: probe $1 caught ($(grep -m1 '^FAIL: line' "$o"))"
 }
 echo "== planted defects (each must be caught)"
 probe follow prefix_account.c 's/O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600/O_EXCL | O_CLOEXEC, 0600/;s/linkat(dir, tmp, dir, name, 0) == 0 || errno == EEXIST/renameat(dir, tmp, dir, name) == 0/'
@@ -48,7 +54,7 @@ probe envsudo prefix_account.c 's/, "SUDO_COMMAND"//'
 probe readlate prefix_account.c 's/^\tstruct pfx_account acct;$/\tstruct pfx_account acct = { "tester", NULL, 501, 20 };/;s/if (ops->read_account(&acct, ops->ctx) != 0) {/if (0) {/;s/^\treturn ops->handoff(ops->ctx);/\tint hr = ops->handoff(ops->ctx); ops->read_account(\&acct, ops->ctx); return hr;/'
 probe scrublate prefix_account.c 's/^\tpfx_scrub_env();$//;s/^\treturn ops->handoff(ops->ctx);/\tint hr = ops->handoff(ops->ctx); pfx_scrub_env(); return hr;/'
 probe directlookup prefix_account.c 's/read_via_child(&w) != 0/lookup(\&w) != 0/;s/^static int read_via_child/__attribute__((unused)) static int read_via_child/'
-probe eexist prefix_account.c 's/mkdirat(fd, c, 0755) == 0 || errno == EEXIST/mkdirat(fd, c, 0755) == 0/'
+probe eexist prefix_account.c 's/PFX_MKDIRAT(fd, c, 0755) == 0 || errno == EEXIST/PFX_MKDIRAT(fd, c, 0755) == 0/'
 probe tmptrust prefix_account.c 's/O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600/O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600/'
 probe tmpnoretry prefix_account.c 's/attempt < 16/attempt < 1/'
 probe statusread prefix_account.c 's/return got == sizeof \*w ? 0 : -1;/return got == sizeof *w \&\& WEXITSTATUS(status) == 0 ? 0 : -1;/'
@@ -66,10 +72,12 @@ probe goon prefix_account.c 's/^\t\t\treturn -1;$//'
 probe missingwrong prefix_account.c 's/if (etc < 0 || fstatat(etc, names\[i\], &st, AT_SYMLINK_NOFOLLOW) != 0) missing = names\[i\];/{ (void) st; if (etc < 0) missing = names[i]; }/'
 probe groupdev prefix_account.c 's/{ "_developer", 204, "", 1 }/{ "_developer", 204, "", 0 }/'
 probe groupkmem prefix_account.c 's/{ "kmem", 2, "root", 0 }/{ "kmem", 3, "root", 0 }/'
-probe dirmode prefix_account.c 's/mkdirat(fd, c, 0755)/mkdirat(fd, c, 0700)/'
+probe dirmode prefix_account.c 's/PFX_MKDIRAT(fd, c, 0755)/PFX_MKDIRAT(fd, c, 0700)/'
 probe signeduid prefix_account.c 's/"%s:\*:%u:%u:%s:\/Users/"%s:*:%d:%u:%s:\/Users/'
 probe shortwrite prefix_account.c 's/PFX_WRITE(fd, content, len) == (ssize_t) len/PFX_WRITE(fd, content, len) >= 0/'
 probe stopfirst prefix_account.c 's/\t\t\trc = -1;/\t\t\t{ rc = -1; break; }/'
 probe inplace prefix_account.c 's/tmp, sizeof tmp, ".%s.%08x", name, (unsigned) PFX_RAND32()/tmp, sizeof tmp, "%s%.0s", name, ""/;s/^\tunlinkat(dir, tmp, 0);$//'
 probe writefailstops prefix_account.c 's/if (pfx_write_account_files(prefix, &acct) != 0) fprintf(stderr, "launcher: account files not written in the prefix\\n");/if (pfx_write_account_files(prefix, \&acct) != 0) return -1;/'
+probe scrubcomplete prefix_account.c 's/^\tpfx_scrub_env();$/\tif (missing) pfx_scrub_env();/'
+probe racefollow prefix_account.c 's/^\t\t\tnext = openat(fd, c, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);/\t\t\tnext = openat(fd, c, O_RDONLY | O_DIRECTORY | O_CLOEXEC);/'
 echo "prefix_account_unit OK"

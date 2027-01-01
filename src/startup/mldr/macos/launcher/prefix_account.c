@@ -20,6 +20,7 @@
 #define PFX_WAITPID waitpid
 #define PFX_READ read
 #define PFX_WRITE write
+#define PFX_MKDIRAT mkdirat
 #endif
 #ifndef PFX_RAND32
 #define PFX_RAND32() arc4random()
@@ -104,7 +105,7 @@ static int open_dir(int root, const char *rel)
 	strcpy(copy, rel);
 	for (char *save, *c = strtok_r(copy, "/", &save); c && fd >= 0; c = strtok_r(NULL, "/", &save)) {
 		int next = openat(fd, c, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
-		if (next < 0 && errno == ENOENT && (mkdirat(fd, c, 0755) == 0 || errno == EEXIST))
+		if (next < 0 && errno == ENOENT && (PFX_MKDIRAT(fd, c, 0755) == 0 || errno == EEXIST))
 			next = openat(fd, c, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
 		close(fd);
 		fd = next;
