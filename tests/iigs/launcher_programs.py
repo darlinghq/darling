@@ -116,6 +116,9 @@ def write(out):
 	program(out, "Wants a document", [word(3), word(1), word(0), word(0), tool(0x1501), "90 02 00 00", *QUIT])
 	program(out, "Copies its document", [*MANAGERS, *DOCUMENT, *QUIT], DOCUMENT_DATA, [("part", 2, "text")])
 	program(out, "Copies what it pastes", [*MANAGERS, *PASTE, *QUIT], [("pasted", PASTED)])
+	# TLTextMountVolume, whose dialog stays until it is answered. The texts are of odd and even lengths.
+	program(out, "Asks for a disk", [*MANAGERS, word(0), ("push", "line1"), ("push", "line2"), ("push", "yes"), ("push", "no"), tool(0x1201),
+		"68", *QUIT], [("line1", b"\x0cInsert disk:"), ("line2", b"\x05Data2"), ("yes", b"\x02OK"), ("no", b"\x06Cancel")])
 	program(out, "Breaks", ["00 00"])
 	# Quit with the path of a program that is to be started next
 	program(out, "Starts another", ["22 a8 00 e1 29 20", ("long", "next"), "00 00"], [("path", b"\6\0Breaks"), ("next", b"\1\0\0\0\0\0")],
