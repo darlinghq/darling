@@ -145,6 +145,9 @@ static void loadInfoKeywords(CGPDFDictionaryRef info, NSMutableDictionary *dest)
 
 @end
 
+// Set on a document that a password has unlocked: without it, an unlocked encrypted one opened with the empty one.
+static char PDFUnlockedByPasswordKey;
+
 @implementation PDFDocument
 
 - (PDFDocumentReader *)_reader
@@ -346,10 +349,18 @@ static void loadInfoKeywords(CGPDFDictionaryRef info, NSMutableDictionary *dest)
     const char *cPassword = (password != nil) ? [password UTF8String] : "";
     BOOL unlocked;
     @synchronized (_reader) {
-        if (CGPDFDocumentIsUnlocked(_documentRef))
+        if (CGPDFDocumentIsUnlocked(_documentRef)) {
+            // A later password can add the owner's rights (macOS 26.7.3, run 53087713482). CoreGraphics locks the
+            // document on a wrong one, so this is tried only where the empty password opens it again.
+            if (CGPDFDocumentIsEncrypted(_documentRef) && [self accessPermissions] != 0xFF &&
+                    objc_getAssociatedObject(self, &PDFUnlockedByPasswordKey) == nil &&
+                    !CGPDFDocumentUnlockWithPassword(_documentRef, cPassword))
+                CGPDFDocumentUnlockWithPassword(_documentRef, "");
             return YES;
+        }
         unlocked = CGPDFDocumentUnlockWithPassword(_documentRef, cPassword);
         if (unlocked) {
+            objc_setAssociatedObject(self, &PDFUnlockedByPasswordKey, @YES, OBJC_ASSOCIATION_RETAIN);
             // The page count of a locked document may not have been readable.
             [_pages release];
             _pages = nil;
@@ -370,14 +381,16 @@ static void loadInfoKeywords(CGPDFDictionaryRef info, NSMutableDictionary *dest)
 - (BOOL)allowsPrinting
 {
     @synchronized (_reader) {
-        return (_documentRef != NULL) && CGPDFDocumentAllowsPrinting(_documentRef);
+        // A new document allows it (macOS 26.7.3, run 53087713482).
+        return (_documentRef == NULL) || CGPDFDocumentAllowsPrinting(_documentRef);
     }
 }
 
 - (BOOL)allowsCopying
 {
     @synchronized (_reader) {
-        return (_documentRef != NULL) && CGPDFDocumentAllowsCopying(_documentRef);
+        // A new document allows it (macOS 26.7.3, run 53087713482).
+        return (_documentRef == NULL) || CGPDFDocumentAllowsCopying(_documentRef);
     }
 }
 

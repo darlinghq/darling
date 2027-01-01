@@ -42,6 +42,7 @@ add_framework(Quartz
 
 set(QuickLookUI_BUILD ${CMAKE_CURRENT_BINARY_DIR}/QuickLookUI/QuickLookUI)
 set(QuickLook_BUILD ${CMAKE_BINARY_DIR}/src/frameworks/QuickLook/QuickLook)
+set(SceneKit_BUILD ${CMAKE_BINARY_DIR}/src/frameworks/SceneKit/SceneKit)
 set(ImageKit_BUILD ${CMAKE_CURRENT_BINARY_DIR}/ImageKit/ImageKit)
 set(QuartzComposer_BUILD ${CMAKE_CURRENT_BINARY_DIR}/QuartzComposer/QuartzComposer)
 set(QuartzFilters_BUILD ${CMAKE_CURRENT_BINARY_DIR}/QuartzFilters/QuartzFilters)
@@ -55,6 +56,8 @@ endif()
 reexport(Quartz QuickLook ${QuickLook_BUILD})
 reexport(Quartz QuickLookUI ${QuickLookUI_BUILD})
 reexport(Quartz ImageKit ${ImageKit_BUILD})
+# Preview imports a SceneKit constant (kC3DIOSceneSourceTriggerOptionsForRealtimeViewer) from Quartz.
+reexport(Quartz SceneKit ${SceneKit_BUILD})
 reexport(Quartz QuartzComposer ${QuartzComposer_BUILD})
 reexport(Quartz QuartzFilters ${QuartzFilters_BUILD})
 # PDFKit is built with the other stubbed frameworks (gui_stubs), which is not part of every

@@ -19,7 +19,7 @@ static void template_at(bool control)
 	iigs_write(bytes + 0x36, 2, 5);
 	iigs_write(bytes + 0x38, 4, TEXT);
 	iigs_write(bytes + 0x3c, 4, 7);
-	iigs_write(bytes + 0x40, 4, 64);
+	iigs_write(bytes + 0x40, 4, control ? 0 : 64);
 	CHECK(iigs_guest_write(m.memory, PARAM, bytes, sizeof(bytes)));
 	CHECK(iigs_guest_write(m.memory, TEXT, "one\rtwo", 7));
 }
@@ -79,6 +79,40 @@ static void definition_test(uint32_t control)
 	CHECK(get_long(cpu.s + 1u) >= 0x106);
 }
 
+/* The pixels of the screen where the control's scroll bar is: the bounds of the control end at 140 of a window whose content begins
+   20 pixels from the left and 50 lines down, and the size box is below the bar. */
+static void bar_pixels(uint8_t *pixels)
+{
+	const int per_byte = desk_width == 640 ? 4 : 2, left = (20 + 140 - 16) / per_byte, bytes = 16 / per_byte;
+	for (int y = 50 + 10; y < 50 + 100 - 16; ++y, pixels += bytes)
+		memcpy(pixels, m.memory->ram + IIGS_SCREEN + y * 160 + left, (size_t)bytes);
+}
+
+/* What TextEdit shows of its scroll bar after it has painted the text is what the Control Manager shows. */
+static void bar_test(uint32_t window, uint32_t control)
+{
+	enum { LONG = 2000, PIXELS = (100 - 16 - 10) * 8 };
+	uint32_t text = TOOL(0x0902, LONG, m.id, 0, 0);
+	CHECK(text && !tool_error);
+	uint32_t at = get_long(text) & 0xffffff;
+	for (unsigned i = 0; i < LONG; ++i)
+		m.memory->ram[at + i] = i % 10 == 9 ? '\r' : 'a';
+	TOOL(0x0b22, 5, at, LONG, 0, 0, control);
+	CHECK(!tool_error);
+	TOOL(0x1010, window);
+	TOOL(0x1d22, LONG / 2, LONG / 2, control);
+	CHECK(!tool_error);
+	RunCurrentEventLoop(0.1); /* the screen as it is now is what the host last saw */
+	TOOL(0x1222, control);
+	CHECK(!tool_error);
+	uint8_t after_edit[PIXELS] = {0}, after_control[PIXELS] = {0};
+	bar_pixels(after_edit);
+	TOOL(0x2510, get_long(get_long(control) + 0x92));
+	bar_pixels(after_control);
+	CHECK(!memcmp(after_edit, after_control, sizeof(after_edit)));
+	TOOL(0x1002, text);
+}
+
 static void control_test(uint32_t window)
 {
 	template_at(true);
@@ -109,6 +143,8 @@ static void control_test(uint32_t window)
 	CHECK(!tool_error);
 	TOOL(0x1002, template);
 	CHECK(!tool_error);
+
+	bar_test(window, control);
 
 	/* The guest can shrink or dispose the record handle between calls. */
 	TOOL(0x1902, 26, control);

@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Lubos Dolezel
 //
 // One scanner seen through Carbon's ICA API and through ImageCaptureCore in one process: the same device, and only
-// one of the two can have it open. Needs a scanner (SANE's "test" backend will do); skips without one.
+// one of the two can have it open. Needs SANE's "test" backend (sane_test_backend.h), or a scanner with --real-scanner.
 //
 // CFLAGS: -framework Foundation -framework Carbon -framework ImageCaptureCore
 
@@ -10,6 +10,7 @@
 #include <Carbon/Carbon.h>
 #include <ImageCapture/ImageCapture.h>
 #include <stdio.h>
+#include "sane_test_backend.h"
 
 static int failures;
 
@@ -68,8 +69,15 @@ static void runUntil(BOOL (^done)(void))
     CHECK(done());
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
+    int guard = sane_test_config_guard(&argc, argv);
+    if (!guard) {
+        guard = sane_test_device_guard();
+    }
+    if (guard) {
+        return guard;
+    }
     @autoreleasepool {
         ICAGetDeviceListPB list = { { 0 } };
         CHECK(ICAGetDeviceList(&list, NULL) == noErr);
@@ -81,7 +89,7 @@ int main(void)
         NSArray *devices = [dictionary objectForKey:(NSString *)kICADevicesArrayKey];
         if (![devices count]) {
             printf("no scanner: skipped\n");
-            return failures != 0;
+            return failures ? 1 : SANE_TEST_SKIP;
         }
 
         Watcher *watcher = [[Watcher alloc] init];
