@@ -90,7 +90,7 @@ function(mig defFileName)
 			set(MIG_DEPFILE_ARGS DEPFILE ${MIG_USER_SOURCE}.d)
 		endif()
 
-		# MIG writes into a directory of its own, and only the files that changed are copied to the outputs. A new
+		# MIG writes into a directory of its own, and only the files that changed are moved to the outputs. A new
 		# migcom, or a change to an included .defs file that does not change these stubs, then leaves them and
 		# everything compiled from them alone (ninja looks at the timestamps of a custom command's outputs again).
 		set(MIG_OUT_DIR ${CMAKE_CURRENT_BINARY_DIR}/${dirName})

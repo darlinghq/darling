@@ -232,13 +232,13 @@ static UTType *UTRuntimeDeclaredType(NSString *identifier)
 // macOS 26.1, arm64, tier 2, probe x42-device-model-uttype.m): resolves declared device types
 // matching tag class "com.apple.device-model-code", falls back to the declared "com.apple.device"
 // type (never nil and never dynamic) for unknown or empty model codes, and raises
-// NSInternalInconsistencyException ("Invalid parameter not satisfying: modelCode != nil") for nil.
+// NSInternalInconsistencyException for nil.
 // Test: tests/src/uttype_conformance_and_tags.m (quirk_device_model_code section).
 + (UTType *)_typeWithDeviceModelCode:(NSString *)modelCode
 {
 	if (modelCode == nil)
 		[NSException raise: NSInternalInconsistencyException
-		            format: @"Invalid parameter not satisfying: modelCode != nil"];
+		            format: @"A device model code is required"];
 	if ([modelCode isKindOfClass: [NSString class]] && [modelCode length] > 0) {
 		// Several declared types can carry one model code (com.apple.visionpro and com.apple.vision-pro both
 		// carry RealityDevice14,1, for which macOS 26.1 returns vision-pro). Taking the subtype is our rule.

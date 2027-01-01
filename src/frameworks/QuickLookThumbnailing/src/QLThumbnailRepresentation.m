@@ -17,15 +17,34 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#import <QuickLookThumbnailing/QLThumbnailRepresentation.h>
+#import <AppKit/NSImage.h>
+#import "QLThumbnailing-Private.h"
 
-// Placeholder: thumbnail generation is not implemented, so the framework never creates
-// representations and the documented properties keep their zero values.
 @implementation QLThumbnailRepresentation
 
 @synthesize CGImage = _CGImage;
 @synthesize NSImage = _NSImage;
 @synthesize type = _type;
 @synthesize contentRect = _contentRect;
+
+- (instancetype)_darlingInitWithImage:(CGImageRef)image scale:(CGFloat)scale contentRect:(CGRect)contentRect
+{
+    if ((self = [super init])) {
+        _CGImage = CGImageRetain(image);
+        // Looked up, because a program without AppKit can use this framework as well.
+        _NSImage = [[NSClassFromString(@"NSImage") alloc] initWithCGImage:image
+                                                                     size:NSMakeSize(CGImageGetWidth(image) / scale, CGImageGetHeight(image) / scale)];
+        _type = QLThumbnailRepresentationTypeThumbnail;
+        _contentRect = contentRect;
+    }
+    return self;
+}
+
+- (void)dealloc
+{
+    CGImageRelease(_CGImage);
+    [_NSImage release];
+    [super dealloc];
+}
 
 @end

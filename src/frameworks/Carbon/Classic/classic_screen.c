@@ -21,6 +21,7 @@
 #define FINDER_INFO_CREATOR 4u       /* the creator in the 32 bytes of Finder information (FileInfo: fdType, fdCreator, ...) */
 #define CLASSIC_MBAR_HEIGHT 20       /* Inside Macintosh volume I, Menu Manager: the menu bar is 20 pixels high */
 #define CF_UTF8 0x08000100u          /* kCFStringEncodingUTF8 */
+#define CF_MAC_ROMAN 0u              /* kCFStringEncodingMacRoman */
 #define CF_NUMBER_INT 9              /* kCFNumberIntType */
 
 int classic_screen_wanted(enum classic_setting app, enum classic_setting global, int desk, int has_size, uint16_t size_flags)
@@ -295,6 +296,42 @@ int classic_screen_parse_depth(const char *spec)
 	return classic_screen_valid_depth((int)n) ? (int)n : 0;
 }
 
+int classic_screen_parse_control_look(const char *spec)
+{
+	if (!spec)
+		return -1;
+	if (!strcmp(spec, "auto") || !strcmp(spec, "Auto") || !strcmp(spec, "AUTO"))
+		return CLASSIC_LOOK_AUTOMATIC;
+	if (!strcmp(spec, "classic") || !strcmp(spec, "Classic"))
+		return CLASSIC_LOOK_CLASSIC;
+	if (!strcmp(spec, "modern") || !strcmp(spec, "Modern"))
+		return CLASSIC_LOOK_MODERN;
+	return -1;
+}
+
+static int classic_controls_required;
+
+void classic_screen_require_classic_controls(void)
+{
+	classic_controls_required = 1;
+}
+
+/* The look of the controls: the classic one when a launcher asked for it, else ClassicControlLook.<creator>, else ClassicControlLook,
+   else Automatic */
+static int choose_control_look(const struct routines *r, uint32_t creator)
+{
+	char key[48], spec[16];
+	int look = -1;
+
+	if (classic_controls_required)
+		return CLASSIC_LOOK_CLASSIC;
+	if (app_key(creator, CLASSIC_CONTROL_LOOK_KEY, key, sizeof key) && read_text(r, key, spec, sizeof spec))
+		look = classic_screen_parse_control_look(spec);
+	if (look < 0 && read_text(r, CLASSIC_CONTROL_LOOK_KEY, spec, sizeof spec))
+		look = classic_screen_parse_control_look(spec);
+	return look < 0 ? CLASSIC_LOOK_AUTOMATIC : look;
+}
+
 int classic_screen_valid_depth(int depth)
 {
 	return depth == 1 || depth == 2 || depth == 4 || depth == 8 || depth == 16 || depth == 32;
@@ -326,15 +363,19 @@ static int read_depth(const struct routines *r, const char *key)
 }
 
 /* The depth the user set: ClassicScreenDepth.<creator>, else ClassicScreenDepth; CLASSIC_DEPTH_AUTOMATIC for "auto" or no setting */
-static int setting_depth(const struct routines *r, uint32_t creator)
+static int setting_depth(const struct routines *r, uint32_t creator, char setting[48])
 {
 	char key[48];
 	int depth = 0;
 
 	if (app_key(creator, CLASSIC_SCREEN_DEPTH_KEY, key, sizeof key))
 		depth = read_depth(r, key);
-	if (!depth)
+	if (depth)
+		snprintf(setting, 48, "%s", key);
+	else {
 		depth = read_depth(r, CLASSIC_SCREEN_DEPTH_KEY);
+		snprintf(setting, 48, "%s", CLASSIC_SCREEN_DEPTH_KEY);
+	}
 	return depth ? depth : CLASSIC_DEPTH_AUTOMATIC;
 }
 
@@ -405,16 +446,19 @@ static const char *depth_name(int depth)
 }
 
 int classic_screen_depth_note(char *text, size_t size, const char *name, uint32_t creator, int depth, int remembered, const char *evidence,
-	int width, int height, int size_set)
+	int width, int height, int size_set, const char *setting, int automatic)
 {
-	char who[32], why[160], code[5], screen[64];
+	char who[32], why[192], code[5], screen[64];
 	int printable = creator_code(creator, code);
 
 	if (printable)
 		snprintf(who, sizeof who, "creator '%s'", code);
 	else
 		snprintf(who, sizeof who, "no creator code");
-	if (remembered)
+	if (setting)
+		snprintf(why, sizeof why, "the setting %s for %s says so (Automatic would give %s)", setting,
+			strchr(setting, '.') ? "this program" : "every program", depth_name(automatic));
+	else if (remembered)
 		snprintf(why, sizeof why, "it switched to that depth when it ran before");
 	else if (depth == 1)
 		snprintf(why, sizeof why, "it has no colour resources");
@@ -525,14 +569,19 @@ enum depth_source { DEPTH_SETTING, DEPTH_REMEMBERED, DEPTH_AUTOMATIC };
 /* The depth of a 68K application: the setting (setting_depth) or, when it says automatic, the remembered one, or the rule of
    classic_screen_auto_depth. *source says which; evidence gets the colour resources found for the rule (the line of
    classic_screen_depth_note is printed by the caller, once the size is known). *size_depth is the depth that decides the size of the
-   screen: the setting's or the rule's, not the remembered one, since the program made its switch on a screen of that size. */
+   screen: the setting's or the rule's, not the remembered one, since the program made its switch on a screen of that size.
+   When a setting decided, setting gets its key and *automatic the depth that Automatic would have given. */
 static int choose_68k_depth(const struct routines *r, uint32_t creator, char *evidence, size_t evidence_size, enum depth_source *source,
-	int *size_depth)
+	int *size_depth, char setting[48], int *automatic)
 {
-	int depth = setting_depth(r, creator);
+	int depth = setting_depth(r, creator, setting);
 
 	*source = DEPTH_SETTING;
-	if (depth == CLASSIC_DEPTH_AUTOMATIC) {
+	if (depth != CLASSIC_DEPTH_AUTOMATIC) {
+		*automatic = remembered_depth(r, creator);
+		if (!*automatic)
+			*automatic = classic_screen_auto_depth(colour_evidence(r, evidence, evidence_size));
+	} else {
 		*source = DEPTH_AUTOMATIC;
 		depth = classic_screen_auto_depth(colour_evidence(r, evidence, evidence_size));
 	}
@@ -546,13 +595,17 @@ static int choose_68k_depth(const struct routines *r, uint32_t creator, char *ev
 
 /* The depth of a PowerPC application: ClassicScreenDepth.<creator>, else ClassicScreenDepth, else the remembered one; 0 with none of them
    (Automatic leaves the screen at the display's depth) */
-static int choose_powerpc_depth(const struct routines *r, uint32_t creator, enum depth_source *source)
+static int choose_powerpc_depth(const struct routines *r, uint32_t creator, enum depth_source *source, char setting[48], int *automatic)
 {
-	int depth = setting_depth(r, creator);
+	int depth = setting_depth(r, creator, setting);
 
 	*source = DEPTH_SETTING;
-	if (depth != CLASSIC_DEPTH_AUTOMATIC)
+	if (depth != CLASSIC_DEPTH_AUTOMATIC) {
+		*automatic = remembered_depth(r, creator);
+		if (!*automatic)
+			*automatic = CLASSIC_DISPLAY_DEPTH;
 		return depth;
+	}
 	depth = remembered_depth(r, creator);
 	*source = depth ? DEPTH_REMEMBERED : DEPTH_AUTOMATIC;
 	return depth;
@@ -572,13 +625,18 @@ struct list_routines {
 };
 
 /* Records the application in ClassicKnownPrograms (a dictionary of creator code to name in the domain of the settings), where System
-   Settings finds the programs that can be given a depth of their own. Written only when the name it has for the creator differs. */
-static void record_program(const struct routines *r, const struct cfm_host *host, uint32_t creator, const char *name)
+   Settings finds the programs that can be given a depth of their own. Written only when the name it has for the creator differs.
+   The name that is kept is the file's name as the host has it (UTF-8), from the path. The name given to the launcher is in Mac OS
+   Roman for a 68K program (CurApName), where a character like the trademark sign is one byte that is no UTF-8; it is read as Mac OS
+   Roman when the path has no UTF-8 name, so that such a program is recorded too. */
+static void record_program(const struct routines *r, const struct cfm_host *host, uint32_t creator, const char *path, const char *name)
 {
 	struct list_routines l;
 	char code[5];
 	const void *list, *k, *v, *d, *key, *known;
 	void *copy = NULL;
+
+	const char *host_name = path && strrchr(path, '/') ? strrchr(path, '/') + 1 : path;
 
 	if (!name || !name[0] || !creator_code(creator, code))
 		return;
@@ -592,7 +650,9 @@ static void record_program(const struct routines *r, const struct cfm_host *host
 #undef FIND
 	list = copy_value(r, CLASSIC_KNOWN_PROGRAMS_KEY);
 	k = r->string_create(NULL, code, CF_UTF8);
-	v = r->string_create(NULL, name, CF_UTF8);
+	v = host_name && host_name[0] ? r->string_create(NULL, host_name, CF_UTF8) : NULL;
+	if (!v)
+		v = r->string_create(NULL, name, CF_MAC_ROMAN);
 	d = r->string_create(NULL, CLASSIC_SCREEN_DOMAIN, CF_UTF8);
 	key = r->string_create(NULL, CLASSIC_KNOWN_PROGRAMS_KEY, CF_UTF8);
 	if (k && v && d && key) {
@@ -634,7 +694,8 @@ int classic_screen_choose(const char *path, const struct cfm_file *file, const s
 	uint16_t flags = 0;
 	enum depth_source source;
 	int has_size, wanted, width, height, scale, depth, size_depth = 0, size_set, started;
-	char key[48], app_spec[32], global_spec[32], evidence[128];
+	char key[48], app_spec[32], global_spec[32], evidence[128], setting[48];
+	int automatic = 0;
 	const char *size_app = NULL, *size_global = NULL;
 
 	if (depth_out)
@@ -643,7 +704,14 @@ int classic_screen_choose(const char *path, const struct cfm_file *file, const s
 	if (!bind(&r, host))
 		return 0;
 	creator = classic_screen_creator(path, file, host);
-	record_program(&r, host, creator, name);
+	record_program(&r, host, creator, path, name);
+	{
+		/* a host without the routine keeps the Automatic look */
+		void (*set_look)(int32_t) = (void (*)(int32_t))host->find_routine(host->ctx, "_HIClassicSetControlLook");
+
+		if (set_look)
+			set_look(choose_control_look(&r, creator));
+	}
 	if (app_key(creator, CLASSIC_SCREEN_KEY, key, sizeof key))
 		app = read_setting(&r, key);
 	global = read_setting(&r, CLASSIC_SCREEN_KEY);
@@ -651,8 +719,8 @@ int classic_screen_choose(const char *path, const struct cfm_file *file, const s
 	wanted = classic_screen_wanted(app, global, desk, has_size, flags);
 	/* the depth: a 68K application's is set by the launch (classic_init_screen), a PowerPC application's here */
 	evidence[0] = 0;
-	depth = powerpc ? choose_powerpc_depth(&r, creator, &source)
-		: choose_68k_depth(&r, creator, evidence, sizeof evidence, &source, &size_depth);
+	depth = powerpc ? choose_powerpc_depth(&r, creator, &source, setting, &automatic)
+		: choose_68k_depth(&r, creator, evidence, sizeof evidence, &source, &size_depth, setting, &automatic);
 	if (depth_out)
 		*depth_out = depth;
 	/* the size and the scale: the application's own setting, then the one for every application */
@@ -662,10 +730,11 @@ int classic_screen_choose(const char *path, const struct cfm_file *file, const s
 		size_global = global_spec;
 	size_set = classic_screen_pick_size(size_app, size_global, wanted, powerpc, !powerpc && classic_screen_colour_era_depth(size_depth), carbon,
 		&width, &height);
-	if (log && (source == DEPTH_REMEMBERED || (source == DEPTH_AUTOMATIC && !powerpc))) {
+	if (log && (source == DEPTH_REMEMBERED || (source == DEPTH_AUTOMATIC && !powerpc) || (source == DEPTH_SETTING && depth != automatic))) {
 		char note[512];
 
-		classic_screen_depth_note(note, sizeof note, name, creator, depth, source == DEPTH_REMEMBERED, evidence, width, height, size_set);
+		classic_screen_depth_note(note, sizeof note, name, creator, depth, source == DEPTH_REMEMBERED, evidence, width, height, size_set,
+			source == DEPTH_SETTING ? setting : NULL, automatic);
 		fputs(note, log);
 	}
 	/* MBarHeight is the height of the menu bar (Inside Macintosh volume I, Menu Manager: 20 pixels). A program reads it to

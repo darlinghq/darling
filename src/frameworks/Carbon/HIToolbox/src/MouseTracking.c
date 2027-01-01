@@ -157,4 +157,30 @@ OSStatus TrackMouseLocation(GrafPtr inPort, Point* outPt, MouseTrackingResult* o
 	return TrackMouseLocationWithOptions(inPort, 0, kEventDurationForever, outPt, NULL, outResult);
 }
 
+OSStatus TrackMouseRegion(GrafPtr inPort, RgnHandle inRegion, Boolean* ioWasInRgn, MouseTrackingResult* outResult)
+{
+	if (!inRegion || !ioWasInRgn || !outResult)
+		return paramErr;
+
+	for (;;)
+	{
+		Point where;
+		MouseTrackingResult result;
+		OSStatus status = TrackMouseLocation(inPort, &where, &result);
+		if (status != noErr)
+			return status;
+
+		Boolean inside = PtInRgn(where, inRegion);
+		if (result == kMouseTrackingMouseMoved || result == kMouseTrackingMouseDragged)
+		{
+			if (inside == (*ioWasInRgn != 0))
+				continue;
+			result = inside ? kMouseTrackingMouseEntered : kMouseTrackingMouseExited;
+		}
+		*ioWasInRgn = inside;
+		*outResult = result;
+		return noErr;
+	}
+}
+
 #endif

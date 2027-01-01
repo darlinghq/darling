@@ -13,7 +13,6 @@ generate_sdk_framework(MapKit
 )
 
 add_framework(MapKit
-    IOSSUPPORT_ALIAS
     FAT
     CURRENT_VERSION
     VERSION ${FRAMEWORK_VERSION}
@@ -21,13 +20,17 @@ add_framework(MapKit
     SOURCES
         src/MapKit.m
         src/MKStringConstants.m
+        src/MKMapsAppNames.m
         src/MKGeometry.m
+        src/MKMapCameraBoundary.m
+        src/MKMapCameraZoomRange.m
         src/MKMapConfiguration.m
         src/MKPointOfInterestFilter.m
         src/MKLocalPointsOfInterestRequest.m
         src/MKLookAroundViewController.m
         src/MKMarkerAnnotationView.m
         src/MKMapControls.m
+        src/MKPitchButton.m
         src/MKMapFeatureAnnotation.m
         src/MKMouseOverLabelRecognizer.m
         src/MKURLParser.m
@@ -415,3 +418,6 @@ add_framework(MapKit
         CoreFoundation
         CoreLocation
 )
+
+# The Mac Catalyst framework of the same name: its views stand on UIKit.
+add_subdirectory(iOSSupport)

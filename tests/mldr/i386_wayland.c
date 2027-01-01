@@ -114,6 +114,17 @@ static int dispatch(const void* data, void* target, uint32_t opcode, const struc
 	return 0;
 }
 
+// The listener of a proxy with a dispatcher is the data the dispatcher was registered with
+static void check_listener(const void* data)
+{
+	union wl_argument none[1] = { { .n = 0 } };
+	struct wl_proxy* callback = marshal((struct wl_proxy*)display, 0, &wl_callback_interface, 0, none);
+	const int r = wl_proxy_add_dispatcher(callback, dispatch, data, NULL);
+	const void* listener = wl_proxy_get_listener(callback);
+	CHECK(r == 0 && listener == data, "wl_proxy_get_listener: %p for a dispatcher with data %p", listener, data);
+	wl_proxy_destroy(callback);
+}
+
 static struct wl_proxy* bind(struct wl_proxy* registry, uint32_t name, const struct wl_interface* iface,
 	uint32_t version)
 {
@@ -147,6 +158,10 @@ int main(void)
 		globals);
 	CHECK(callback_done == 1, "wl_callback.done");
 	wl_proxy_destroy(callback);
+	check_listener(&display);
+	check_listener(none); // on the stack, a high address
+	check_listener(NULL);
+	check_listener((const void*)0x77);
 	CHECK(compositor_name && shm_name && wm_base_name, "wl_compositor, wl_shm and xdg_wm_base are offered");
 	if (!compositor_name || !shm_name || !wm_base_name)
 		return 1;

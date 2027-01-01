@@ -25709,18 +25709,6 @@ void* dsyequb_(void)
     return NULL;
 }
 
-void* dsyev(void)
-{
-    if (verbose) puts("STUB: dsyev called");
-    return NULL;
-}
-
-void* dsyev_(void)
-{
-    if (verbose) puts("STUB: dsyev_ called");
-    return NULL;
-}
-
 void* dsyevd(void)
 {
     if (verbose) puts("STUB: dsyevd called");

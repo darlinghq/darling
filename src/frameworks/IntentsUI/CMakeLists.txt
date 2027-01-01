@@ -20,7 +20,14 @@ add_framework(IntentsUI
 
     SOURCES
         src/IntentsUI.c
+        src/INUIRemoteViewController.m
 
     DEPENDENCIES
+        UIKitCore
         system
+        objc
+        Foundation
 )
+target_include_directories(IntentsUI PRIVATE
+    ${CMAKE_SOURCE_DIR}/src/frameworks/UIKit/include)
+set_source_files_properties(src/INUIRemoteViewController.m PROPERTIES COMPILE_OPTIONS "-fobjc-arc")

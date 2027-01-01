@@ -45,9 +45,26 @@ extension _AssistantIntent {
         public static func buildExpression(_ expression: Phrase<Intent>) -> [Phrase<Intent>] { [expression] }
     }
 
+    /// Lists phrases that do not run an intent.
+    @resultBuilder
+    public enum NegativeAssistantIntentPhrasesBuilder {
+        /// Joins the listed phrases.
+        public static func buildBlock(_ components: [NegativeAssistantIntentPhrases]...)
+            -> [NegativeAssistantIntentPhrases] {
+            components.flatMap { $0 }
+        }
+
+        /// Takes the phrases for one intent.
+        public static func buildExpression(_ expression: NegativeAssistantIntentPhrases)
+            -> [NegativeAssistantIntentPhrases] { [expression] }
+    }
+
     /// Lists the examples for several parameters.
     @resultBuilder
     public enum ParameterValueBuilder {
+        /// No examples.
+        public static func buildBlock() -> [Value] { [] }
+
         /// Joins the listed examples.
         public static func buildBlock(_ components: [Value]...) -> [Value] { components.flatMap { $0 } }
 
@@ -74,6 +91,7 @@ public protocol _AssistantIntentsProvider {
     static var intents: [_AssistantIntent] { get }
 
     /// Phrases that do not run an intent.
+    @_AssistantIntent.NegativeAssistantIntentPhrasesBuilder
     static var negativePhrases: [_AssistantIntent.NegativeAssistantIntentPhrases] { get }
 
     /// Entities that there is only one of.

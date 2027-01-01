@@ -21,18 +21,13 @@
 #ifndef _IOBluetoothUI_H_
 #define _IOBluetoothUI_H_
 
+#import <AppKit/AppKit.h>
 #import <Foundation/Foundation.h>
 
 #import <IOBluetoothUI/CBCentralManagerDelegate.h>
 #import <IOBluetoothUI/CBPeripheralDelegate.h>
 #import <IOBluetoothUI/IOBluetoothDeviceInquiryTableViewDelegate.h>
 #import <IOBluetoothUI/IOBluetoothDevicePairDelegate.h>
-#import <IOBluetoothUI/NSControlTextEditingDelegate.h>
-#import <IOBluetoothUI/NSMenuDelegate.h>
-#import <IOBluetoothUI/NSTableViewDataSource.h>
-#import <IOBluetoothUI/NSTableViewDelegate.h>
-#import <IOBluetoothUI/NSTextFieldDelegate.h>
-#import <IOBluetoothUI/NSWindowDelegate.h>
 #import <IOBluetoothUI/AudioOptionsViewInEarDetection.h>
 #import <IOBluetoothUI/AudioOptionsViewMicSwitching.h>
 #import <IOBluetoothUI/AudioOptionsViewListeningMode.h>

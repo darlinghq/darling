@@ -76,6 +76,14 @@ static void checkPixels(CountingPDFView *view, NSInteger redX, NSInteger redY, N
     CHECK([red redComponent] > 0.9 && [red greenComponent] < 0.1);
     CHECK([white redComponent] > 0.9 && [white greenComponent] > 0.9);
     CHECK([corner redComponent] < 0.1);
+    if (!([red redComponent] > 0.9 && [red greenComponent] < 0.1 && [white redComponent] > 0.9 &&
+          [white greenComponent] > 0.9 && [corner redComponent] < 0.1))
+        // Which call it was, and the red and green components it read.
+        fprintf(stderr, "checkPixels scale %g bounds origin %g,%g: red %ld,%ld is %g/%g, white %ld,%ld is %g/%g, corner %g/%g\n",
+                (double)[view scaleFactor], (double)[view bounds].origin.x, (double)[view bounds].origin.y,
+                (long)redX, (long)redY, (double)[red redComponent], (double)[red greenComponent],
+                (long)whiteX, (long)whiteY, (double)[white redComponent], (double)[white greenComponent],
+                (double)[corner redComponent], (double)[corner greenComponent]);
 }
 
 static void checkFactors(PDFView *view)
@@ -126,16 +134,24 @@ int main(void)
         CHECK(view->setCalls == 1 && documentN == 3);
 
         // documentView: none without a document, then the same PDFDocumentView inside the view. With the default page breaks
-        // it is 208 points wide for a 200 point page at scale 1. Its height is not checked: macOS holds all pages in it.
+        // it is 208 points wide for two 200 point pages. Darling only: its height of 619 for them, and the scroll view
+        // that holds it.
         CountingPDFView *fresh = [[[CountingPDFView alloc] initWithFrame:NSMakeRect(0, 0, 400, 500)] autorelease];
         CHECK([fresh documentView] == nil);
         [fresh setDocument:document];
         NSView *pageView = [fresh documentView];
         CHECK([pageView isKindOfClass:NSClassFromString(@"PDFDocumentView")]);
         CHECK(pageView == [fresh documentView] && [pageView isDescendantOf:fresh]);
-        // Darling only, from here down to the point in the page (inPage): one page, centred in the view.
         CHECK_NEAR([pageView frame].size.width, 208);
-        CHECK_NEAR([pageView frame].origin.x, 96);
+        CHECK_NEAR([pageView frame].size.height, 619);
+        NSScrollView *scroll = [pageView enclosingScrollView];
+        CHECK(scroll != nil && [scroll documentView] == pageView && [scroll isDescendantOf:fresh]);
+        CHECK([fresh enclosingScrollView] == nil);
+        // Darling only, from here down to the point in the page (inPage): a single page, centred in the view.
+        [fresh setDisplayMode:kPDFDisplaySinglePage];
+        PDFPage *first = [fresh currentPage];
+        CHECK_NEAR([fresh convertPoint:NSZeroPoint fromPage:first].x, 100);
+        CHECK_NEAR([fresh convertPoint:NSZeroPoint fromPage:first].y, 100);
 
         // The page is drawn once per display, by drawPage:toContext:, on the background.
         [fresh setBackgroundColor:[NSColor blackColor]];
@@ -144,6 +160,8 @@ int main(void)
         // At scale 1.5 the page reaches pixels that were background at scale 1, also with a moved bounds origin.
         [fresh setScaleFactor:1.5];
         checkPixels(fresh, 60, 465, 340, 40);
+        CHECK_NEAR([pageView frame].size.width, 216);
+        CHECK_NEAR([scroll magnification], 1.5);
         [fresh setBoundsOrigin:NSMakePoint(10, 20)];
         checkPixels(fresh, 60, 465, 340, 40);
         [fresh setBoundsOrigin:NSZeroPoint];
@@ -161,11 +179,22 @@ int main(void)
 
         // The page follows the bounds.
         [fresh setBoundsOrigin:NSMakePoint(10, 20)];
-        CHECK_NEAR([pageView frame].origin.x, 106);
+        CHECK_NEAR([fresh convertPoint:NSZeroPoint fromPage:first].x, 110);
         [fresh setBoundsOrigin:NSZeroPoint];
         [fresh setBounds:NSMakeRect(0, 0, 600, 500)];
-        CHECK_NEAR([pageView frame].origin.x, 196);
+        CHECK_NEAR([fresh convertPoint:NSZeroPoint fromPage:first].x, 200);
         [fresh setBounds:NSMakeRect(0, 0, 400, 500)];
+        // A change of scale keeps the centre of what is visible; goToPage: brings the top of a page's row to the top.
+        [fresh setDisplayMode:kPDFDisplaySinglePageContinuous];
+        [fresh setScaleFactor:3.0];
+        [fresh goToPage:first];
+        NSPoint top = [fresh convertPoint:NSMakePoint(0, 300) fromPage:first];
+        CHECK(top.y > 400 && top.y <= 500);
+        [fresh goToPage:[document pageAtIndex:1]];
+        CHECK_NEAR([fresh convertPoint:NSMakePoint(0, 300) fromPage:[document pageAtIndex:1]].y, top.y);
+        [fresh goToPage:first];
+        [fresh setScaleFactor:1.0];
+        [fresh setDisplayMode:kPDFDisplaySinglePage];
 
         // A click on the page is the PDFView's; views of an application get their own.
         CHECK([fresh hitTest:NSMakePoint(200, 250)] == fresh);

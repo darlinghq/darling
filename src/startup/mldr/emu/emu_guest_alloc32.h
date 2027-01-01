@@ -19,7 +19,8 @@ extern "C" {
 // so is a range that crosses 4 GiB. Host mappings created after that check and unseen are not protected.
 // Mappings the loader makes must go through this allocator, or they count as the host's.
 //
-// A guest page is 4 KiB; the host maps in its own page size (the backend needs 4 KiB pages, as FEX does).
+// A guest page is 4 KiB; the host maps in its own page size. i386 through FEX needs 4 KiB host pages; PowerPC does
+// not.
 
 #define EMU_GUEST32_TOP          (1ULL << 32)
 #define EMU_GUEST32_WINDOW_LO    0x10000000ULL
@@ -48,6 +49,16 @@ struct emu_guest_space32 {
 	struct emu_guest_range* taken;
 	size_t taken_count;
 	size_t taken_cap;
+	// The 4 KiB pieces of mapped host pages that the guest does not use (sorted, disjoint, not adjacent): a host page
+	// larger than the guest's is unmapped only once every piece of it is here. Empty on a host with 4 KiB pages.
+	struct emu_guest_range* released;
+	size_t released_count;
+	size_t released_cap;
+	// The System V shared memory segments the guest has attached, one entry each in no order. Unmapping or replacing the
+	// start of one forgets it; doing so further in shortens it.
+	struct emu_guest_range* attached;
+	size_t attached_count;
+	size_t attached_cap;
 };
 
 // window_lo/window_hi bound where hint-less mmap and mremap(MAYMOVE) place memory. Both are page aligned.
@@ -76,6 +87,11 @@ long emu_guest32_mmap(struct emu_guest_space32* space, uint32_t addr, uint32_t l
 long emu_guest32_munmap(struct emu_guest_space32* space, uint32_t addr, uint32_t len);
 long emu_guest32_mremap(struct emu_guest_space32* space, uint32_t old_addr, uint32_t old_len, uint32_t new_len,
 	int flags, uint32_t new_addr);
+
+// shmat and shmdt. A segment without an address goes where a hint-less mmap would; an address that is taken is -EINVAL, as
+// on Linux without SHM_REMAP, which is not supported. *size is the number of bytes attached or given back.
+long emu_guest32_shmat(struct emu_guest_space32* space, int shmid, uint32_t addr, int flags, uint32_t* size);
+long emu_guest32_shmdt(struct emu_guest_space32* space, uint32_t addr, uint32_t* size);
 
 // mmap and munmap on the default space with the host calls' convention (MAP_FAILED and errno), for mldr's loader and
 // the main thread's stack: what they map is the guest's. An address of 4 GiB or more fails with EINVAL.

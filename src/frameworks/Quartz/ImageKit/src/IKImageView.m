@@ -18,40 +18,25 @@
 */
 
 #import <ImageKit/IKImageView.h>
-#import <Foundation/NSRaise.h>
 #import <darling-stub-forwarding.h>
+#import "IKDarlingImageCanvas.h"
+#include <math.h>
 
 @implementation IKImageView
 
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+- (void)ik_setUp
 {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+    _scrollView = [[NSScrollView alloc] initWithFrame: [self bounds]];
+    [_scrollView setDrawsBackground: NO];
+    // GUESS: no scrollers until asked for; those that show hide when there is nothing to scroll.
+    [_scrollView setAutohidesScrollers: YES];
+    _canvas = [[IKDarlingImageCanvas alloc] initWithScrollView: _scrollView];
+    [_scrollView setDocumentView: _canvas];
+    // Below any subviews an archive brought, so that they stay in front of the image.
+    [self addSubview: _scrollView positioned: NSWindowBelow relativeTo: nil];
+    [_canvas relayout];
 }
 
-- (void)forwardInvocation:(NSInvocation *)anInvocation
-{
-    DarlingStubForwardInvocation(self, anInvocation);
-}
-
-+ (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
-{
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
-}
-
-+ (void)forwardInvocation:(NSInvocation *)anInvocation
-{
-    DarlingStubForwardInvocation(self, anInvocation);
-}
-
-- (instancetype)initWithCoder:(NSCoder *)coder
-{
-    NSUnimplementedMethod();
-    return self;
-}
-
-- (void)_didInitWithCoder
-{
-    NSUnimplementedMethod();
-}
+#include "IKImageViewMethods.inc"
 
 @end

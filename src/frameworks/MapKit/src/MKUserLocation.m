@@ -22,6 +22,37 @@
 
 @implementation MKUserLocation
 
+@synthesize title = _title;
+@synthesize subtitle = _subtitle;
+
+- (void)dealloc
+{
+    [_title release];
+    [_subtitle release];
+    [super dealloc];
+}
+
+- (BOOL)isUpdating
+{
+    return NO;
+}
+
+- (CLLocation *)location
+{
+    return nil;
+}
+
+- (CLHeading *)heading
+{
+    return nil;
+}
+
+// GUESS: not a valid coordinate as long as there is no location.
+- (CLLocationCoordinate2D)coordinate
+{
+    return kCLLocationCoordinate2DInvalid;
+}
+
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
 {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);

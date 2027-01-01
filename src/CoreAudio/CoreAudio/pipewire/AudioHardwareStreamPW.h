@@ -51,7 +51,9 @@ protected:
 		AudioTimeStamp io;
 	};
 
-	Timestamps timestamps(uint64_t frameCount, bool capture);
+	// queuedFrames: output frames ahead of frameCount that the server does not have yet; for input, the frames of
+	// the buffer before frameCount.
+	Timestamps timestamps(uint64_t frameCount, bool capture, int64_t queuedFrames = 0);
 	// Gives the buffer of processBuffer() back to the server with `bytes` of its data.
 	void queueBuffer(const darling_pw_buffer& buffer, void* cookie, size_t bytes);
 	uint32_t blockFrames() const;
@@ -80,6 +82,7 @@ protected:
 	std::atomic<bool> m_running{false};
 	std::atomic<uint64_t> m_frames{0};
 	uint64_t m_lastInputHost = 0;
+	uint64_t m_lastOutputHost = 0;
 
 	// Where 32-bit code has the data of the buffer that is lent to it.
 	std::vector<uint8_t> m_scratch;

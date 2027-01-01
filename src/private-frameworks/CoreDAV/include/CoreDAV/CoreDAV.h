@@ -1,0 +1,460 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Copyright (C) 2026 Darling Developers */
+
+#ifndef COREDAV_H
+#define COREDAV_H
+
+#import <Foundation/Foundation.h>
+
+#ifndef COREDAV_EXPORT
+#define COREDAV_EXPORT __attribute__((visibility("default")))
+#endif
+
+COREDAV_EXPORT extern NSString * const CalDAVHTTPHeader_XAppleDAVPushToken;
+COREDAV_EXPORT extern NSString * const CoreDAVErrorDomain;
+COREDAV_EXPORT extern NSString * const CoreDAVHTTPHeader_Accept;
+COREDAV_EXPORT extern NSString * const CoreDAVHTTPHeader_AcceptCharset;
+COREDAV_EXPORT extern NSString * const CoreDAVHTTPHeader_AcceptEncoding;
+COREDAV_EXPORT extern NSString * const CoreDAVHTTPHeader_AcceptLanguage;
+COREDAV_EXPORT extern NSString * const CoreDAVHTTPHeader_AcceptRanges;
+COREDAV_EXPORT extern NSString * const CoreDAVHTTPHeader_Age;
+COREDAV_EXPORT extern NSString * const CoreDAVHTTPHeader_Allow;
+COREDAV_EXPORT extern NSString * const CoreDAVHTTPHeader_AppleClientInfo;
+COREDAV_EXPORT extern NSString * const CoreDAVHTTPHeader_Authorization;
+COREDAV_EXPORT extern NSString * const CoreDAVHTTPHeader_Brief;
+COREDAV_EXPORT extern NSString * const CoreDAVHTTPHeader_CacheControl;
+COREDAV_EXPORT extern NSString * const CoreDAVHTTPHeader_Connection;
+COREDAV_EXPORT extern NSString * const CoreDAVHTTPHeader_ContentDisposition;
+COREDAV_EXPORT extern NSString * const CoreDAVHTTPHeader_ContentEncoding;
+COREDAV_EXPORT extern NSString * const CoreDAVHTTPHeader_ContentLanguage;
+COREDAV_EXPORT extern NSString * const CoreDAVHTTPHeader_ContentLength;
+COREDAV_EXPORT extern NSString * const CoreDAVHTTPHeader_ContentLocation;
+COREDAV_EXPORT extern NSString * const CoreDAVHTTPHeader_ContentMD5;
+COREDAV_EXPORT extern NSString * const CoreDAVHTTPHeader_ContentRange;
+COREDAV_EXPORT extern NSString * const CoreDAVHTTPHeader_ContentType;
+COREDAV_EXPORT extern NSString * const CoreDAVHTTPHeader_DAV;
+COREDAV_EXPORT extern NSString * const CoreDAVHTTPHeader_Date;
+COREDAV_EXPORT extern NSString * const CoreDAVHTTPHeader_Depth;
+COREDAV_EXPORT extern NSString * const CoreDAVHTTPHeader_Destination;
+COREDAV_EXPORT extern NSString * const CoreDAVHTTPHeader_ETag;
+COREDAV_EXPORT extern NSString * const CoreDAVHTTPHeader_Expect;
+COREDAV_EXPORT extern NSString * const CoreDAVHTTPHeader_Expires;
+COREDAV_EXPORT extern NSString * const CoreDAVHTTPHeader_From;
+COREDAV_EXPORT extern NSString * const CoreDAVHTTPHeader_Host;
+COREDAV_EXPORT extern NSString * const CoreDAVHTTPHeader_If;
+COREDAV_EXPORT extern NSString * const CoreDAVHTTPHeader_IfMatch;
+COREDAV_EXPORT extern NSString * const CoreDAVHTTPHeader_IfModifiedSince;
+COREDAV_EXPORT extern NSString * const CoreDAVHTTPHeader_IfNoneMatch;
+COREDAV_EXPORT extern NSString * const CoreDAVHTTPHeader_IfRange;
+COREDAV_EXPORT extern NSString * const CoreDAVHTTPHeader_IfUnmodifiedSince;
+COREDAV_EXPORT extern NSString * const CoreDAVHTTPHeader_Label;
+COREDAV_EXPORT extern NSString * const CoreDAVHTTPHeader_LastModified;
+COREDAV_EXPORT extern NSString * const CoreDAVHTTPHeader_Location;
+COREDAV_EXPORT extern NSString * const CoreDAVHTTPHeader_LockToken;
+COREDAV_EXPORT extern NSString * const CoreDAVHTTPHeader_MaxForwards;
+COREDAV_EXPORT extern NSString * const CoreDAVHTTPHeader_Overwrite;
+COREDAV_EXPORT extern NSString * const CoreDAVHTTPHeader_Position;
+COREDAV_EXPORT extern NSString * const CoreDAVHTTPHeader_Pragma;
+COREDAV_EXPORT extern NSString * const CoreDAVHTTPHeader_Prefer;
+COREDAV_EXPORT extern NSString * const CoreDAVHTTPHeader_ProxyAuthenticate;
+COREDAV_EXPORT extern NSString * const CoreDAVHTTPHeader_ProxyAuthorization;
+COREDAV_EXPORT extern NSString * const CoreDAVHTTPHeader_Range;
+COREDAV_EXPORT extern NSString * const CoreDAVHTTPHeader_Referer;
+COREDAV_EXPORT extern NSString * const CoreDAVHTTPHeader_RetryAfter;
+COREDAV_EXPORT extern NSString * const CoreDAVHTTPHeader_Server;
+COREDAV_EXPORT extern NSString * const CoreDAVHTTPHeader_TE;
+COREDAV_EXPORT extern NSString * const CoreDAVHTTPHeader_TimeOut;
+COREDAV_EXPORT extern NSString * const CoreDAVHTTPHeader_Trailer;
+COREDAV_EXPORT extern NSString * const CoreDAVHTTPHeader_TransferEncoding;
+COREDAV_EXPORT extern NSString * const CoreDAVHTTPHeader_Upgrade;
+COREDAV_EXPORT extern NSString * const CoreDAVHTTPHeader_UserAgent;
+COREDAV_EXPORT extern NSString * const CoreDAVHTTPHeader_Vary;
+COREDAV_EXPORT extern NSString * const CoreDAVHTTPHeader_Via;
+COREDAV_EXPORT extern NSString * const CoreDAVHTTPHeader_WWWAuthenticate;
+COREDAV_EXPORT extern NSString * const CoreDAVHTTPHeader_Warning;
+COREDAV_EXPORT extern NSString * const CoreDAVHTTPHeader_XAcceptClientEncoding;
+COREDAV_EXPORT extern NSString * const CoreDAVHTTPHeader_XClientToken;
+COREDAV_EXPORT extern NSString * const CoreDAVHTTPHeader_XClientTokenRequest;
+COREDAV_EXPORT extern NSString * const CoreDAVHTTPHeader_XGuardianRestrictedRelaxed;
+COREDAV_EXPORT extern NSString * const CoreDAVHTTPHeader_XMobileMeDAVOptions;
+COREDAV_EXPORT extern NSString * const CoreDAVHTTPHeader_XWebLoginRequired;
+COREDAV_EXPORT extern NSString * const CoreDAVHTTPHeaders;
+COREDAV_EXPORT extern NSString * const CoreDAVHTTPStatusErrorDomain;
+COREDAV_EXPORT extern NSString * const cdXMLACE;
+COREDAV_EXPORT extern NSString * const cdXMLACL;
+COREDAV_EXPORT extern NSString * const cdXMLACLPrincipalPropertySet;
+COREDAV_EXPORT extern NSString * const cdXMLAddMember;
+COREDAV_EXPORT extern NSString * const cdXMLAll;
+COREDAV_EXPORT extern NSString * const cdXMLAllProp;
+COREDAV_EXPORT extern NSString * const cdXMLAppleBookmarksURI;
+COREDAV_EXPORT extern NSString * const cdXMLAppleExtraAttributes;
+COREDAV_EXPORT extern NSString * const cdXMLApplyToPrincipalCollectionSet;
+COREDAV_EXPORT extern NSString * const cdXMLAuthenticated;
+COREDAV_EXPORT extern NSString * const cdXMLBind;
+COREDAV_EXPORT extern NSString * const cdXMLCalDAVAnyOf;
+COREDAV_EXPORT extern NSString * const cdXMLCalDAVCalendarFreeBusyReport;
+COREDAV_EXPORT extern NSString * const cdXMLCalDAVCalendarHomeSet;
+COREDAV_EXPORT extern NSString * const cdXMLCalDAVCalendarMultiGetReport;
+COREDAV_EXPORT extern NSString * const cdXMLCalDAVCalendarQueryReport;
+COREDAV_EXPORT extern NSString * const cdXMLCalDAVCalendarSearchReport;
+COREDAV_EXPORT extern NSString * const cdXMLCalDAVInboxURL;
+COREDAV_EXPORT extern NSString * const cdXMLCalDAVLimit;
+COREDAV_EXPORT extern NSString * const cdXMLCalDAVNResults;
+COREDAV_EXPORT extern NSString * const cdXMLCalDAVOutboxURL;
+COREDAV_EXPORT extern NSString * const cdXMLCalDAVTest;
+COREDAV_EXPORT extern NSString * const cdXMLCalDAVURI;
+COREDAV_EXPORT extern NSString * const cdXMLCalDAVUserAddressSet;
+COREDAV_EXPORT extern NSString * const cdXMLCalDAVValidSplit;
+COREDAV_EXPORT extern NSString * const cdXMLCalDAVValidTimezone;
+COREDAV_EXPORT extern NSString * const cdXMLCalendar;
+COREDAV_EXPORT extern NSString * const cdXMLCalendarColor;
+COREDAV_EXPORT extern NSString * const cdXMLCalendarData;
+COREDAV_EXPORT extern NSString * const cdXMLCalendarDescription;
+COREDAV_EXPORT extern NSString * const cdXMLCalendarFreeBusySet;
+COREDAV_EXPORT extern NSString * const cdXMLCalendarOrder;
+COREDAV_EXPORT extern NSString * const cdXMLCalendarServerAPSBundleID;
+COREDAV_EXPORT extern NSString * const cdXMLCalendarServerAllowedSharingModes;
+COREDAV_EXPORT extern NSString * const cdXMLCalendarServerCanBePublished;
+COREDAV_EXPORT extern NSString * const cdXMLCalendarServerCanBeShared;
+COREDAV_EXPORT extern NSString * const cdXMLCalendarServerCategory;
+COREDAV_EXPORT extern NSString * const cdXMLCalendarServerCourierServer;
+COREDAV_EXPORT extern NSString * const cdXMLCalendarServerCreatedBy;
+COREDAV_EXPORT extern NSString * const cdXMLCalendarServerDropboxURL;
+COREDAV_EXPORT extern NSString * const cdXMLCalendarServerEmailAddress;
+COREDAV_EXPORT extern NSString * const cdXMLCalendarServerEmailAddressSet;
+COREDAV_EXPORT extern NSString * const cdXMLCalendarServerGetCTag;
+COREDAV_EXPORT extern NSString * const cdXMLCalendarServerLanguage;
+COREDAV_EXPORT extern NSString * const cdXMLCalendarServerLastModifiedBy;
+COREDAV_EXPORT extern NSString * const cdXMLCalendarServerMatchResults;
+COREDAV_EXPORT extern NSString * const cdXMLCalendarServerNotificationURL;
+COREDAV_EXPORT extern NSString * const cdXMLCalendarServerPhoneNumber;
+COREDAV_EXPORT extern NSString * const cdXMLCalendarServerPrivateComments;
+COREDAV_EXPORT extern NSString * const cdXMLCalendarServerPublishURL;
+COREDAV_EXPORT extern NSString * const cdXMLCalendarServerPushKey;
+COREDAV_EXPORT extern NSString * const cdXMLCalendarServerPushTransports;
+COREDAV_EXPORT extern NSString * const cdXMLCalendarServerReadFreeBusy;
+COREDAV_EXPORT extern NSString * const cdXMLCalendarServerRefreshInterval;
+COREDAV_EXPORT extern NSString * const cdXMLCalendarServerRegion;
+COREDAV_EXPORT extern NSString * const cdXMLCalendarServerShared;
+COREDAV_EXPORT extern NSString * const cdXMLCalendarServerSource;
+COREDAV_EXPORT extern NSString * const cdXMLCalendarServerSubscribedStripAlarms;
+COREDAV_EXPORT extern NSString * const cdXMLCalendarServerSubscribedStripAttachments;
+COREDAV_EXPORT extern NSString * const cdXMLCalendarServerSubscribedStripTodos;
+COREDAV_EXPORT extern NSString * const cdXMLCalendarServerSubscriptionURL;
+COREDAV_EXPORT extern NSString * const cdXMLCalendarServerTitle;
+COREDAV_EXPORT extern NSString * const cdXMLCalendarServerTokenURL;
+COREDAV_EXPORT extern NSString * const cdXMLCalendarServerTransport;
+COREDAV_EXPORT extern NSString * const cdXMLCalendarServerUID;
+COREDAV_EXPORT extern NSString * const cdXMLCalendarServerURI;
+COREDAV_EXPORT extern NSString * const cdXMLCalendarServerXMPPHeartbeat;
+COREDAV_EXPORT extern NSString * const cdXMLCalendarServerXMPPHeartbeatMinutes;
+COREDAV_EXPORT extern NSString * const cdXMLCalendarServerXMPPHeartbeatURI;
+COREDAV_EXPORT extern NSString * const cdXMLCalendarServerXMPPServer;
+COREDAV_EXPORT extern NSString * const cdXMLCalendarServerXMPPURI;
+COREDAV_EXPORT extern NSString * const cdXMLCalendarTimeZone;
+COREDAV_EXPORT extern NSString * const cdXMLCardDAVAddressBook;
+COREDAV_EXPORT extern NSString * const cdXMLCardDAVAddressBookDescription;
+COREDAV_EXPORT extern NSString * const cdXMLCardDAVAddressBookHomeSet;
+COREDAV_EXPORT extern NSString * const cdXMLCardDAVAddressBookMultiGetReport;
+COREDAV_EXPORT extern NSString * const cdXMLCardDAVAddressBookQueryReport;
+COREDAV_EXPORT extern NSString * const cdXMLCardDAVAddressData;
+COREDAV_EXPORT extern NSString * const cdXMLCardDAVAllOf;
+COREDAV_EXPORT extern NSString * const cdXMLCardDAVAnyOf;
+COREDAV_EXPORT extern NSString * const cdXMLCardDAVCollation;
+COREDAV_EXPORT extern NSString * const cdXMLCardDAVContains;
+COREDAV_EXPORT extern NSString * const cdXMLCardDAVDirectory;
+COREDAV_EXPORT extern NSString * const cdXMLCardDAVDirectoryGateway;
+COREDAV_EXPORT extern NSString * const cdXMLCardDAVFilter;
+COREDAV_EXPORT extern NSString * const cdXMLCardDAVGuardianRestricted;
+COREDAV_EXPORT extern NSString * const cdXMLCardDAVICloudQuotaAvailable;
+COREDAV_EXPORT extern NSString * const cdXMLCardDAVICloudQuotaUsed;
+COREDAV_EXPORT extern NSString * const cdXMLCardDAVLimit;
+COREDAV_EXPORT extern NSString * const cdXMLCardDAVMatchType;
+COREDAV_EXPORT extern NSString * const cdXMLCardDAVMaxImageSize;
+COREDAV_EXPORT extern NSString * const cdXMLCardDAVMaxResourceSize;
+COREDAV_EXPORT extern NSString * const cdXMLCardDAVMeCard;
+COREDAV_EXPORT extern NSString * const cdXMLCardDAVNResults;
+COREDAV_EXPORT extern NSString * const cdXMLCardDAVName;
+COREDAV_EXPORT extern NSString * const cdXMLCardDAVOtherBytes;
+COREDAV_EXPORT extern NSString * const cdXMLCardDAVPropFilter;
+COREDAV_EXPORT extern NSString * const cdXMLCardDAVResourceBytes;
+COREDAV_EXPORT extern NSString * const cdXMLCardDAVResourceCount;
+COREDAV_EXPORT extern NSString * const cdXMLCardDAVSearchAddressBook;
+COREDAV_EXPORT extern NSString * const cdXMLCardDAVSyncWallpaper;
+COREDAV_EXPORT extern NSString * const cdXMLCardDAVTest;
+COREDAV_EXPORT extern NSString * const cdXMLCardDAVTextMatch;
+COREDAV_EXPORT extern NSString * const cdXMLCardDAVURI;
+COREDAV_EXPORT extern NSString * const cdXMLCardDAVUnicodeCasemap;
+COREDAV_EXPORT extern NSString * const cdXMLCardDAVValidAddressData;
+COREDAV_EXPORT extern NSString * const cdXMLCollection;
+COREDAV_EXPORT extern NSString * const cdXMLComp;
+COREDAV_EXPORT extern NSString * const cdXMLCompFilter;
+COREDAV_EXPORT extern NSString * const cdXMLCoreDAVNoUIDConflict;
+COREDAV_EXPORT extern NSString * const cdXMLCreationDate;
+COREDAV_EXPORT extern NSString * const cdXMLCurrentUserPrincipal;
+COREDAV_EXPORT extern NSString * const cdXMLCurrentUserPrivilegeSet;
+COREDAV_EXPORT extern NSString * const cdXMLDAVURI;
+COREDAV_EXPORT extern NSString * const cdXMLDeny;
+COREDAV_EXPORT extern NSString * const cdXMLDepth;
+COREDAV_EXPORT extern NSString * const cdXMLDescription;
+COREDAV_EXPORT extern NSString * const cdXMLDisplayName;
+COREDAV_EXPORT extern NSString * const cdXMLError;
+COREDAV_EXPORT extern NSString * const cdXMLExclusive;
+COREDAV_EXPORT extern NSString * const cdXMLExpandProperty;
+COREDAV_EXPORT extern NSString * const cdXMLExpandedGroupMemberSet;
+COREDAV_EXPORT extern NSString * const cdXMLFilter;
+COREDAV_EXPORT extern NSString * const cdXMLGetContent;
+COREDAV_EXPORT extern NSString * const cdXMLGetContentType;
+COREDAV_EXPORT extern NSString * const cdXMLGetETag;
+COREDAV_EXPORT extern NSString * const cdXMLGetLastModified;
+COREDAV_EXPORT extern NSString * const cdXMLGrant;
+COREDAV_EXPORT extern NSString * const cdXMLGroupMemberSet;
+COREDAV_EXPORT extern NSString * const cdXMLGroupMembership;
+COREDAV_EXPORT extern NSString * const cdXMLHREF;
+COREDAV_EXPORT extern NSString * const cdXMLInclude;
+COREDAV_EXPORT extern NSString * const cdXMLInherited;
+COREDAV_EXPORT extern NSString * const cdXMLInvert;
+COREDAV_EXPORT extern NSString * const cdXMLIsFamilyCalendar;
+COREDAV_EXPORT extern NSString * const cdXMLIsMarkedImmutableSharees;
+COREDAV_EXPORT extern NSString * const cdXMLIsMarkedUndeletable;
+COREDAV_EXPORT extern NSString * const cdXMLLocation;
+COREDAV_EXPORT extern NSString * const cdXMLMMAPSEnv;
+COREDAV_EXPORT extern NSString * const cdXMLMMPTag;
+COREDAV_EXPORT extern NSString * const cdXMLMMUserState;
+COREDAV_EXPORT extern NSString * const cdXMLMMeBulkCRUD;
+COREDAV_EXPORT extern NSString * const cdXMLMMeBulkDelete;
+COREDAV_EXPORT extern NSString * const cdXMLMMeBulkInsert;
+COREDAV_EXPORT extern NSString * const cdXMLMMeBulkMaxResources;
+COREDAV_EXPORT extern NSString * const cdXMLMMeBulkMaxSize;
+COREDAV_EXPORT extern NSString * const cdXMLMMeBulkRequests;
+COREDAV_EXPORT extern NSString * const cdXMLMMeBulkSimple;
+COREDAV_EXPORT extern NSString * const cdXMLMMeBulkSupported;
+COREDAV_EXPORT extern NSString * const cdXMLMMeBulkUpdate;
+COREDAV_EXPORT extern NSString * const cdXMLMMeCalURI;
+COREDAV_EXPORT extern NSString * const cdXMLMMeCtagOkay;
+COREDAV_EXPORT extern NSString * const cdXMLMMeDAVURI;
+COREDAV_EXPORT extern NSString * const cdXMLMMeDelete;
+COREDAV_EXPORT extern NSString * const cdXMLMMeIfMatch;
+COREDAV_EXPORT extern NSString * const cdXMLMMeImageError;
+COREDAV_EXPORT extern NSString * const cdXMLMMeInvalidImageType;
+COREDAV_EXPORT extern NSString * const cdXMLMMeMaxImageSize;
+COREDAV_EXPORT extern NSString * const cdXMLMMeMultiPut;
+COREDAV_EXPORT extern NSString * const cdXMLMMeResource;
+COREDAV_EXPORT extern NSString * const cdXMLMMeXMPPDAVURL;
+COREDAV_EXPORT extern NSString * const cdXMLMatch;
+COREDAV_EXPORT extern NSString * const cdXMLMaxAttendeesPerInstance;
+COREDAV_EXPORT extern NSString * const cdXMLMaxResources;
+COREDAV_EXPORT extern NSString * const cdXMLMkcol;
+COREDAV_EXPORT extern NSString * const cdXMLMkcolResponse;
+COREDAV_EXPORT extern NSString * const cdXMLMultiGet;
+COREDAV_EXPORT extern NSString * const cdXMLMultiStatus;
+COREDAV_EXPORT extern NSString * const cdXMLMute;
+COREDAV_EXPORT extern NSString * const cdXMLName;
+COREDAV_EXPORT extern NSString * const cdXMLNameSpace;
+COREDAV_EXPORT extern NSString * const cdXMLNotification;
+COREDAV_EXPORT extern NSString * const cdXMLNumberOfMatchesWithinLimits;
+COREDAV_EXPORT extern NSString * const cdXMLOpaque;
+COREDAV_EXPORT extern NSString * const cdXMLOwner;
+COREDAV_EXPORT extern NSString * const cdXMLParamFilter;
+COREDAV_EXPORT extern NSString * const cdXMLPrincipal;
+COREDAV_EXPORT extern NSString * const cdXMLPrincipalCollectionSet;
+COREDAV_EXPORT extern NSString * const cdXMLPrincipalMatch;
+COREDAV_EXPORT extern NSString * const cdXMLPrincipalPropertySearch;
+COREDAV_EXPORT extern NSString * const cdXMLPrincipalSearchProperty;
+COREDAV_EXPORT extern NSString * const cdXMLPrincipalSearchPropertySet;
+COREDAV_EXPORT extern NSString * const cdXMLPrincipalURL;
+COREDAV_EXPORT extern NSString * const cdXMLPrivilege;
+COREDAV_EXPORT extern NSString * const cdXMLProp;
+COREDAV_EXPORT extern NSString * const cdXMLPropFilter;
+COREDAV_EXPORT extern NSString * const cdXMLPropFind;
+COREDAV_EXPORT extern NSString * const cdXMLPropName;
+COREDAV_EXPORT extern NSString * const cdXMLPropStat;
+COREDAV_EXPORT extern NSString * const cdXMLProperty;
+COREDAV_EXPORT extern NSString * const cdXMLPropertySearch;
+COREDAV_EXPORT extern NSString * const cdXMLPropertyUpdate;
+COREDAV_EXPORT extern NSString * const cdXMLProtected;
+COREDAV_EXPORT extern NSString * const cdXMLQuotaAvailable;
+COREDAV_EXPORT extern NSString * const cdXMLQuotaExceeded;
+COREDAV_EXPORT extern NSString * const cdXMLQuotaUsed;
+COREDAV_EXPORT extern NSString * const cdXMLRead;
+COREDAV_EXPORT extern NSString * const cdXMLReadACL;
+COREDAV_EXPORT extern NSString * const cdXMLReadCurrentUserPrivilegeSet;
+COREDAV_EXPORT extern NSString * const cdXMLRefreshRate;
+COREDAV_EXPORT extern NSString * const cdXMLRemove;
+COREDAV_EXPORT extern NSString * const cdXMLReport;
+COREDAV_EXPORT extern NSString * const cdXMLResourceID;
+COREDAV_EXPORT extern NSString * const cdXMLResourceType;
+COREDAV_EXPORT extern NSString * const cdXMLResponse;
+COREDAV_EXPORT extern NSString * const cdXMLResponseDescription;
+COREDAV_EXPORT extern NSString * const cdXMLScheduleCalendarTransp;
+COREDAV_EXPORT extern NSString * const cdXMLScheduleDefaultCalendarURL;
+COREDAV_EXPORT extern NSString * const cdXMLScheduleInbox;
+COREDAV_EXPORT extern NSString * const cdXMLScheduleOutbox;
+COREDAV_EXPORT extern NSString * const cdXMLSelf;
+COREDAV_EXPORT extern NSString * const cdXMLSet;
+COREDAV_EXPORT extern NSString * const cdXMLStatus;
+COREDAV_EXPORT extern NSString * const cdXMLSubscribed;
+COREDAV_EXPORT extern NSString * const cdXMLSupportedCalendarComponentSet;
+COREDAV_EXPORT extern NSString * const cdXMLSupportedReport;
+COREDAV_EXPORT extern NSString * const cdXMLSupportedReportSet;
+COREDAV_EXPORT extern NSString * const cdXMLSyncCollection;
+COREDAV_EXPORT extern NSString * const cdXMLSyncLevel;
+COREDAV_EXPORT extern NSString * const cdXMLSyncToken;
+COREDAV_EXPORT extern NSString * const cdXMLTimeRange;
+COREDAV_EXPORT extern NSString * const cdXMLTransparent;
+COREDAV_EXPORT extern NSString * const cdXMLUnauthenticated;
+COREDAV_EXPORT extern NSString * const cdXMLUnbind;
+COREDAV_EXPORT extern NSString * const cdXMLUnlock;
+COREDAV_EXPORT extern NSString * const cdXMLValidSyncToken;
+COREDAV_EXPORT extern NSString * const cdXMLWrite;
+COREDAV_EXPORT extern NSString * const cdXMLWriteACL;
+COREDAV_EXPORT extern NSString * const cdXMLWriteContent;
+COREDAV_EXPORT extern NSString * const cdXMLWriteProperties;
+COREDAV_EXPORT extern NSString * const cdXMLiCalURI;
+COREDAV_EXPORT extern NSString * const kCDVRedirectReasonKey;
+COREDAV_EXPORT extern NSString * const kCDVRedirectURLKey;
+
+/* Rung 4: results from a guest probe. */
+COREDAV_EXPORT BOOL CDVHTTPStatusCodeRepresentsRedirection(NSInteger code);
+COREDAV_EXPORT BOOL CDVHTTPStatusCodeRepresentsClientError(NSInteger code);
+COREDAV_EXPORT BOOL CDVHTTPStatusCodeRepresentsServerError(NSInteger code);
+
+/* GUESS: signatures unknown. */
+COREDAV_EXPORT void *CDVAbstractMethod(void);
+COREDAV_EXPORT void *CDVAppleClientInfoString(void);
+COREDAV_EXPORT void *CDVCleanedStringsFromResponseHeaders(void);
+COREDAV_EXPORT void *CDVDefaultUserAgent(void);
+COREDAV_EXPORT void *CDVExtractValuesFromRedirectString(void);
+COREDAV_EXPORT void *CDVHTTPStatusCodeAsStatusString(void);
+COREDAV_EXPORT void *CDVHTTPStatusCodeFromStatusLine(void);
+COREDAV_EXPORT void *CDVInheritedInitializerUsageDisallowed(void);
+COREDAV_EXPORT void *CDVLog(void);
+COREDAV_EXPORT void *CDVPLog(void);
+COREDAV_EXPORT void *CDVRelativeOrderHeaderString(void);
+COREDAV_EXPORT void *CDVRunLoopModesToPerformDelayedSelectorsIn(void);
+COREDAV_EXPORT void *CDVRunLoopModesToPerformDelayedSelectorsInFromRunLoop(void);
+COREDAV_EXPORT void *CDVUnimplemented(void);
+COREDAV_EXPORT void *_CoreDAVSecCopyIdentityFromPersist(void);
+COREDAV_EXPORT void *_CoreDAVSecDeleteIdentityByPersistentRef(void);
+COREDAV_EXPORT void *_CoreDAVSecIdentityCopySSLClientAuthenticationChain(void);
+COREDAV_EXPORT void *_systemVersionDict(void);
+COREDAV_EXPORT void *initializeLibXMLParser(void);
+
+/* Rung 4: values from a guest probe (see PROVENANCE.md). GUESS: const and the exact type. */
+COREDAV_EXPORT extern const char * const cdXMLEncoding;
+COREDAV_EXPORT extern const char * const cdXMLVersion;
+
+COREDAV_EXPORT @interface CoreDAVAction : NSObject @end
+COREDAV_EXPORT @interface CoreDAVContainer : NSObject @end
+COREDAV_EXPORT @interface CoreDAVDiscoveryAccountInfo : NSObject @end
+COREDAV_EXPORT @interface CoreDAVExpandProperty : NSObject @end
+COREDAV_EXPORT @interface CoreDAVItem : NSObject @end
+COREDAV_EXPORT @interface CoreDAVItemParserMapping : NSObject @end
+COREDAV_EXPORT @interface CoreDAVLeafDataPayload : NSObject @end
+COREDAV_EXPORT @interface CoreDAVLogging : NSObject @end
+COREDAV_EXPORT @interface CoreDAVNullParser : NSObject @end
+COREDAV_EXPORT @interface CoreDAVOctetStreamParser : NSObject @end
+COREDAV_EXPORT @interface CoreDAVParseRule : NSObject @end
+COREDAV_EXPORT @interface CoreDAVRequestLogger : NSObject @end
+COREDAV_EXPORT @interface CoreDAVSRVResourceRecord : NSObject @end
+COREDAV_EXPORT @interface CoreDAVTask : NSObject @end
+COREDAV_EXPORT @interface CoreDAVTaskGroup : NSObject @end
+COREDAV_EXPORT @interface CoreDAVURLAuthenticationChallengeProxy : NSObject @end
+COREDAV_EXPORT @interface CoreDAVXMLData : NSObject @end
+COREDAV_EXPORT @interface CoreDAVXMLData_Impl : NSObject @end
+COREDAV_EXPORT @interface CoreDAVXMLElementAttribute : NSObject @end
+COREDAV_EXPORT @interface CoreDAVXMLElementGenerator : NSObject @end
+COREDAV_EXPORT @interface CardDAVAddressBookContainer : CoreDAVContainer @end
+COREDAV_EXPORT @interface CardDAVUpdateMeCardTaskGroup : CoreDAVTaskGroup @end
+COREDAV_EXPORT @interface CoreDAVACEItem : CoreDAVItem @end
+COREDAV_EXPORT @interface CoreDAVACLItem : CoreDAVItem @end
+COREDAV_EXPORT @interface CoreDAVACLTask : CoreDAVTask @end
+COREDAV_EXPORT @interface CoreDAVActionBackedTask : CoreDAVTask @end
+COREDAV_EXPORT @interface CoreDAVBulkChangeTask : CoreDAVTask @end
+COREDAV_EXPORT @interface CoreDAVBulkRequestsItem : CoreDAVItem @end
+COREDAV_EXPORT @interface CoreDAVBulkRequestsSetItem : CoreDAVItem @end
+COREDAV_EXPORT @interface CoreDAVBulkRequestsSupportedItem : CoreDAVItem @end
+COREDAV_EXPORT @interface CoreDAVBulkUploadTaskGroup : CoreDAVTaskGroup @end
+COREDAV_EXPORT @interface CoreDAVCalendarServerEmailAddressSetItem : CoreDAVItem @end
+COREDAV_EXPORT @interface CoreDAVCalendarServerPushTransportsItem : CoreDAVItem @end
+COREDAV_EXPORT @interface CoreDAVCalendarServerTransportItem : CoreDAVItem @end
+COREDAV_EXPORT @interface CoreDAVContainerInfoSyncTaskGroup : CoreDAVTaskGroup @end
+COREDAV_EXPORT @interface CoreDAVContainerInfoTaskGroup : CoreDAVTaskGroup @end
+COREDAV_EXPORT @interface CoreDAVContainerMultiGetTask : CoreDAVTask @end
+COREDAV_EXPORT @interface CoreDAVContainerQueryTask : CoreDAVTask @end
+COREDAV_EXPORT @interface CoreDAVContainerSyncTaskGroup : CoreDAVTaskGroup @end
+COREDAV_EXPORT @interface CoreDAVCopyOrMoveTask : CoreDAVTask @end
+COREDAV_EXPORT @interface CoreDAVCurrentUserPrincipalItem : CoreDAVItem @end
+COREDAV_EXPORT @interface CoreDAVCurrentUserPrivilegeSetItem : CoreDAVItem @end
+COREDAV_EXPORT @interface CoreDAVDenyItem : CoreDAVItem @end
+COREDAV_EXPORT @interface CoreDAVDiscoveryTaskGroup : CoreDAVTaskGroup @end
+COREDAV_EXPORT @interface CoreDAVErrorItem : CoreDAVItem @end
+COREDAV_EXPORT @interface CoreDAVGetAccountPropertiesTaskGroup : CoreDAVTaskGroup @end
+COREDAV_EXPORT @interface CoreDAVGetTask : CoreDAVTask @end
+COREDAV_EXPORT @interface CoreDAVGrantItem : CoreDAVItem @end
+COREDAV_EXPORT @interface CoreDAVHeadTask : CoreDAVTask @end
+COREDAV_EXPORT @interface CoreDAVICloudQuotaItem : CoreDAVItem @end
+COREDAV_EXPORT @interface CoreDAVInvertItem : CoreDAVItem @end
+COREDAV_EXPORT @interface CoreDAVItemWithHrefChildItem : CoreDAVItem @end
+COREDAV_EXPORT @interface CoreDAVItemWithHrefChildren : CoreDAVItem @end
+COREDAV_EXPORT @interface CoreDAVItemWithNoChildren : CoreDAVItem @end
+COREDAV_EXPORT @interface CoreDAVLeafItem : CoreDAVItem @end
+COREDAV_EXPORT @interface CoreDAVMatchResultsItem : CoreDAVItem @end
+COREDAV_EXPORT @interface CoreDAVMkcolResponseItem : CoreDAVItem @end
+COREDAV_EXPORT @interface CoreDAVMoveWithFallbackTaskGroup : CoreDAVTaskGroup @end
+COREDAV_EXPORT @interface CoreDAVMultiGetWithFallbackTaskGroup : CoreDAVTaskGroup @end
+COREDAV_EXPORT @interface CoreDAVMultiMoveWithFallbackTaskGroup : CoreDAVTaskGroup @end
+COREDAV_EXPORT @interface CoreDAVMultiPutTask : CoreDAVTask @end
+COREDAV_EXPORT @interface CoreDAVMultiStatusItem : CoreDAVItem @end
+COREDAV_EXPORT @interface CoreDAVOctetStreamToFileParser : CoreDAVOctetStreamParser @end
+COREDAV_EXPORT @interface CoreDAVOptionsTask : CoreDAVTask @end
+COREDAV_EXPORT @interface CoreDAVOrderedAction : CoreDAVAction @end
+COREDAV_EXPORT @interface CoreDAVPrincipalItem : CoreDAVItem @end
+COREDAV_EXPORT @interface CoreDAVPrincipalSearchPropertyItem : CoreDAVItem @end
+COREDAV_EXPORT @interface CoreDAVPrincipalSearchPropertySetItem : CoreDAVItem @end
+COREDAV_EXPORT @interface CoreDAVPrincipalSearchPropertySetTask : CoreDAVTask @end
+COREDAV_EXPORT @interface CoreDAVPropFindItem : CoreDAVItem @end
+COREDAV_EXPORT @interface CoreDAVPropStatItem : CoreDAVItem @end
+COREDAV_EXPORT @interface CoreDAVPropertyFindBaseTask : CoreDAVTask @end
+COREDAV_EXPORT @interface CoreDAVPropertySearchItem : CoreDAVItem @end
+COREDAV_EXPORT @interface CoreDAVPropertyUpdateItem : CoreDAVItem @end
+COREDAV_EXPORT @interface CoreDAVRecursiveContainerSyncTaskGroup : CoreDAVTaskGroup @end
+COREDAV_EXPORT @interface CoreDAVRemoveItem : CoreDAVItem @end
+COREDAV_EXPORT @interface CoreDAVResourceTypeItem : CoreDAVItem @end
+COREDAV_EXPORT @interface CoreDAVResponseItem : CoreDAVItem @end
+COREDAV_EXPORT @interface CoreDAVSRVLookupTask : CoreDAVTask @end
+COREDAV_EXPORT @interface CoreDAVSetItem : CoreDAVItem @end
+COREDAV_EXPORT @interface CoreDAVSupportedReportItem : CoreDAVItem @end
+COREDAV_EXPORT @interface CoreDAVSupportedReportSetItem : CoreDAVItem @end
+COREDAV_EXPORT @interface CoreDAVUpdateACLTaskGroup : CoreDAVTaskGroup @end
+COREDAV_EXPORT @interface CoreDAVValidatePrincipalsTaskGroup : CoreDAVTaskGroup @end
+COREDAV_EXPORT @interface CoreDAVXMLParser : NSXMLParser @end
+COREDAV_EXPORT @interface CardDAVBulkChangeTask : CoreDAVBulkChangeTask @end
+COREDAV_EXPORT @interface CardDAVBulkUploadTaskGroup : CoreDAVBulkUploadTaskGroup @end
+COREDAV_EXPORT @interface CardDAVFolderGetTask : CoreDAVGetTask @end
+COREDAV_EXPORT @interface CardDAVFolderInfoTaskGroup : CoreDAVContainerInfoTaskGroup @end
+COREDAV_EXPORT @interface CardDAVFolderMultiGetTask : CoreDAVContainerMultiGetTask @end
+COREDAV_EXPORT @interface CardDAVFolderQueryTask : CoreDAVContainerQueryTask @end
+COREDAV_EXPORT @interface CardDAVFolderSyncTaskGroup : CoreDAVContainerSyncTaskGroup @end
+COREDAV_EXPORT @interface CardDAVGetAccountPropertiesTaskGroup : CoreDAVGetAccountPropertiesTaskGroup @end
+COREDAV_EXPORT @interface CardDAVMultiPutTask : CoreDAVMultiPutTask @end
+COREDAV_EXPORT @interface CoreDAVCopyTask : CoreDAVCopyOrMoveTask @end
+COREDAV_EXPORT @interface CoreDAVDeleteTask : CoreDAVActionBackedTask @end
+COREDAV_EXPORT @interface CoreDAVExpandPropertiesTask : CoreDAVPropertyFindBaseTask @end
+COREDAV_EXPORT @interface CoreDAVFolderContentsMultiGetTask : CoreDAVContainerMultiGetTask @end
+COREDAV_EXPORT @interface CoreDAVGetToFileTask : CoreDAVGetTask @end
+COREDAV_EXPORT @interface CoreDAVHrefItem : CoreDAVLeafItem @end
+COREDAV_EXPORT @interface CoreDAVItemWithHrefChildItemTolerateBarePayload : CoreDAVItemWithHrefChildItem @end
+COREDAV_EXPORT @interface CoreDAVMkcolTask : CoreDAVActionBackedTask @end
+COREDAV_EXPORT @interface CoreDAVMoveTask : CoreDAVCopyOrMoveTask @end
+COREDAV_EXPORT @interface CoreDAVPostOrPutTask : CoreDAVActionBackedTask @end
+COREDAV_EXPORT @interface CoreDAVPrincipalPropertySearchTask : CoreDAVPropertyFindBaseTask @end
+COREDAV_EXPORT @interface CoreDAVPropFindTask : CoreDAVPropertyFindBaseTask @end
+COREDAV_EXPORT @interface CoreDAVPropPatchTask : CoreDAVActionBackedTask @end
+COREDAV_EXPORT @interface CoreDAVSyncReportItem : CoreDAVMultiStatusItem @end
+COREDAV_EXPORT @interface CoreDAVSyncReportTask : CoreDAVPropertyFindBaseTask @end
+COREDAV_EXPORT @interface CoreDAVPostTask : CoreDAVPostOrPutTask @end
+COREDAV_EXPORT @interface CoreDAVPutTask : CoreDAVPostOrPutTask @end
+COREDAV_EXPORT @interface CoreDAVPutStreamTask : CoreDAVPutTask @end
+
+#endif

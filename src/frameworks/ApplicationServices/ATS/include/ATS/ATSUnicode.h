@@ -29,6 +29,15 @@ typedef const UniChar *ConstUniCharArrayPtr;
 typedef FourCharCode ATSUFontVariationAxis;
 typedef Fixed ATSUFontVariationValue;
 typedef UInt16 ATSUFontFallbackMethod;
+typedef UInt16 ATSUFontFeatureType;
+typedef UInt16 ATSUFontFeatureSelector;
+typedef UInt16 ATSUStyleComparison;
+enum {
+	kATSUStyleUnequal = 0,
+	kATSUStyleContains = 1,
+	kATSUStyleEquals = 2,
+	kATSUStyleContainedBy = 3,
+};
 typedef UInt32 FontNameCode;
 typedef UInt32 FontPlatformCode;
 typedef UInt32 FontScriptCode;
@@ -55,6 +64,48 @@ struct ATSTrapezoid {
 	FixedPoint lowerLeft;
 };
 typedef struct ATSTrapezoid ATSTrapezoid;
+
+typedef UInt16 ATSUCursorMovementType;
+enum {
+	kATSUByCharacter = 0,
+	kATSUByTypographicCluster = 1,
+	kATSUByWord = 2,
+	kATSUByCharacterCluster = 3,
+	kATSUByCluster = 1,
+};
+
+struct ATSURGBAlphaColor {
+	float red;
+	float green;
+	float blue;
+	float alpha;
+};
+typedef struct ATSURGBAlphaColor ATSURGBAlphaColor;
+typedef ATSURGBAlphaColor ATSUBackgroundColor;
+
+typedef UInt32 ATSUHighlightMethod;
+enum {
+	kInvertHighlighting = 0,
+	kRedrawHighlighting = 1,
+};
+
+typedef UInt32 ATSUBackgroundDataType;
+enum {
+	kATSUBackgroundColor = 0,
+	kATSUBackgroundCallback = 1,
+};
+
+union ATSUBackgroundData {
+	ATSUBackgroundColor backgroundColor;
+	void *backgroundUPP;
+};
+typedef union ATSUBackgroundData ATSUBackgroundData;
+
+struct ATSUUnhighlightData {
+	ATSUBackgroundDataType dataType;
+	ATSUBackgroundData unhighlightData;
+};
+typedef struct ATSUUnhighlightData ATSUUnhighlightData;
 
 enum {
 	kATSUDefaultFontFallbacks = 0,
@@ -135,6 +186,7 @@ enum {
 
 enum {
 	kATSUFromTextBeginning = 0xFFFFFFFFUL,
+	kATSUClearAll = 0xFFFFFFFFUL,
 	kATSUToTextEnd = 0xFFFFFFFFUL,
 	kATSUUseGrafPortPenLoc = 0xFFFFFFFFUL,
 	kATSUInvalidFontID = 0,
@@ -190,7 +242,15 @@ OSStatus ATSUGetAllAttributes(ATSUStyle iStyle, ATSUAttributeInfo oAttributeInfo
 OSStatus ATSUCopyAttributes(ATSUStyle iSourceStyle, ATSUStyle iDestinationStyle);
 OSStatus ATSUOverwriteAttributes(ATSUStyle iSourceStyle, ATSUStyle iDestinationStyle);
 OSStatus ATSUUnderwriteAttributes(ATSUStyle iSourceStyle, ATSUStyle iDestinationStyle);
-OSStatus ATSUCompareStyles(ATSUStyle iFirstStyle, ATSUStyle iSecondStyle, Boolean *oEqual);
+OSStatus ATSUCompareStyles(ATSUStyle iFirstStyle, ATSUStyle iSecondStyle, ATSUStyleComparison *oComparison);
+OSStatus ATSUSetFontFeatures(ATSUStyle iStyle, ItemCount iFeatureCount, const ATSUFontFeatureType iType[],
+		const ATSUFontFeatureSelector iSelector[]);
+OSStatus ATSUGetFontFeature(ATSUStyle iStyle, ItemCount iFeatureIndex, ATSUFontFeatureType *oFeatureType,
+		ATSUFontFeatureSelector *oFeatureSelector);
+OSStatus ATSUGetAllFontFeatures(ATSUStyle iStyle, ItemCount iMaximumFeatureCount, ATSUFontFeatureType oFeatureType[],
+		ATSUFontFeatureSelector oFeatureSelector[], ItemCount *oActualFeatureCount);
+OSStatus ATSUClearFontFeatures(ATSUStyle iStyle, ItemCount iFeatureCount, const ATSUFontFeatureType iType[],
+		const ATSUFontFeatureSelector iSelector[]);
 OSStatus ATSUSetVariations(ATSUStyle iStyle, ItemCount iVariationCount, const ATSUFontVariationAxis iAxes[],
 		const ATSUFontVariationValue iValue[]);
 OSStatus ATSUClearFontVariations(ATSUStyle iStyle, ItemCount iAxisCount, const ATSUFontVariationAxis iAxes[]);
@@ -255,6 +315,59 @@ OSStatus ATSUOffsetToPosition(ATSUTextLayout iTextLayout, UniCharArrayOffset iOf
 OSStatus ATSUPositionToOffset(ATSUTextLayout iTextLayout, ATSUTextMeasurement iLocationX, ATSUTextMeasurement iLocationY,
 		UniCharArrayOffset *ioPrimaryOffset, Boolean *oIsLeading, UniCharArrayOffset *oSecondaryOffset);
 
+OSStatus ATSUBatchBreakLines(ATSUTextLayout iTextLayout, UniCharArrayOffset iRangeStart, UniCharCount iRangeLength,
+		ATSUTextMeasurement iLineWidth, ItemCount *oBreakCount);
+
+// ---------------------------------------------------------------- object state
+OSStatus ATSUSetStyleRefCon(ATSUStyle iStyle, URefCon iRefCon);
+OSStatus ATSUGetStyleRefCon(ATSUStyle iStyle, URefCon *oRefCon);
+OSStatus ATSUStyleIsEmpty(ATSUStyle iStyle, Boolean *oIsClear);
+OSStatus ATSUSetTextLayoutRefCon(ATSUTextLayout iTextLayout, URefCon iRefCon);
+OSStatus ATSUGetTextLayoutRefCon(ATSUTextLayout iTextLayout, URefCon *oRefCon);
+OSStatus ATSUGetTransientFontMatching(ATSUTextLayout iTextLayout, Boolean *oTransientFontMatching);
+OSStatus ATSUClearLayoutCache(ATSUTextLayout iTextLayout, UniCharArrayOffset iLineStart);
+OSStatus ATSUClearLayoutControls(ATSUTextLayout iTextLayout, ItemCount iTagCount, const ATSUAttributeTag iTag[]);
+OSStatus ATSUClearLineControls(ATSUTextLayout iTextLayout, UniCharArrayOffset iLineStart, ItemCount iTagCount,
+		const ATSUAttributeTag iTag[]);
+OSStatus ATSUGetAllLayoutControls(ATSUTextLayout iTextLayout, ATSUAttributeInfo oAttributeInfoArray[],
+		ItemCount iTagValuePairArraySize, ItemCount *oTagValuePairCount);
+OSStatus ATSUGetAllLineControls(ATSUTextLayout iTextLayout, UniCharArrayOffset iLineStart, ATSUAttributeInfo oAttributeInfoArray[],
+		ItemCount iTagValuePairArraySize, ItemCount *oTagValuePairCount);
+OSStatus ATSUGetContinuousAttributes(ATSUTextLayout iTextLayout, UniCharArrayOffset iOffset, UniCharCount iLength,
+		ATSUStyle oStyle);
+
+// ---------------------------------------------------------------- cursor movement
+OSStatus ATSUNextCursorPosition(ATSUTextLayout iTextLayout, UniCharArrayOffset iOldOffset, ATSUCursorMovementType iMovementType,
+		UniCharArrayOffset *oNewOffset);
+OSStatus ATSUPreviousCursorPosition(ATSUTextLayout iTextLayout, UniCharArrayOffset iOldOffset,
+		ATSUCursorMovementType iMovementType, UniCharArrayOffset *oNewOffset);
+OSStatus ATSURightwardCursorPosition(ATSUTextLayout iTextLayout, UniCharArrayOffset iOldOffset,
+		ATSUCursorMovementType iMovementType, UniCharArrayOffset *oNewOffset);
+OSStatus ATSULeftwardCursorPosition(ATSUTextLayout iTextLayout, UniCharArrayOffset iOldOffset,
+		ATSUCursorMovementType iMovementType, UniCharArrayOffset *oNewOffset);
+OSStatus ATSUOffsetToCursorPosition(ATSUTextLayout iTextLayout, UniCharArrayOffset iOffset, Boolean iIsLeading,
+		ATSUCursorMovementType iMovementType, ATSUCaret *oMainCaret, ATSUCaret *oSecondCaret, Boolean *oCaretIsSplit);
+OSStatus ATSUPositionToCursorOffset(ATSUTextLayout iTextLayout, ATSUTextMeasurement iLocationX, ATSUTextMeasurement iLocationY,
+		ATSUCursorMovementType iMovementType, UniCharArrayOffset *ioPrimaryOffset, Boolean *oIsLeading,
+		UniCharArrayOffset *oSecondaryOffset);
+
+#ifndef __LP64__
+// ---------------------------------------------------------------- highlighting
+typedef struct MacRegion **RgnHandle;  // as in QD/QD.h, which includes this header by way of ATS.h
+
+OSStatus ATSUGetTextHighlight(ATSUTextLayout iTextLayout, ATSUTextMeasurement iTextBasePointX,
+		ATSUTextMeasurement iTextBasePointY, UniCharArrayOffset iHighlightStart, UniCharCount iHighlightLength,
+		RgnHandle oHighlightRegion);
+OSStatus ATSUHighlightText(ATSUTextLayout iTextLayout, ATSUTextMeasurement iTextBasePointX, ATSUTextMeasurement iTextBasePointY,
+		UniCharArrayOffset iHighlightStart, UniCharCount iHighlightLength);
+OSStatus ATSUUnhighlightText(ATSUTextLayout iTextLayout, ATSUTextMeasurement iTextBasePointX,
+		ATSUTextMeasurement iTextBasePointY, UniCharArrayOffset iHighlightStart, UniCharCount iHighlightLength);
+OSStatus ATSUHighlightInactiveText(ATSUTextLayout iTextLayout, ATSUTextMeasurement iTextBasePointX,
+		ATSUTextMeasurement iTextBasePointY, UniCharArrayOffset iHighlightStart, UniCharCount iHighlightLength);
+OSStatus ATSUSetHighlightingMethod(ATSUTextLayout iTextLayout, ATSUHighlightMethod iMethod,
+		const ATSUUnhighlightData *iUnhighlightData);
+#endif
+
 // ---------------------------------------------------------------- fonts
 OSStatus ATSUFontCount(ItemCount *oFontCount);
 OSStatus ATSUGetFontIDs(ATSUFontID oFontIDs[], ItemCount iArraySize, ItemCount *oFontCount);
@@ -272,6 +385,15 @@ OSStatus ATSUCountFontInstances(ATSUFontID iFontID, ItemCount *oInstances);
 OSStatus ATSUGetFontInstance(ATSUFontID iFontID, ItemCount iFontInstanceIndex, ItemCount iMaximumVariations,
 		ATSUFontVariationAxis oAxes[], ATSUFontVariationValue oValues[], ItemCount *oActualVariationCount);
 OSStatus ATSUGetFontInstanceNameCode(ATSUFontID iFontID, ItemCount iInstanceIndex, FontNameCode *oNameCode);
+OSStatus ATSUCountFontFeatureTypes(ATSUFontID iFontID, ItemCount *oTypeCount);
+OSStatus ATSUGetFontFeatureTypes(ATSUFontID iFontID, ItemCount iMaximumTypes, ATSUFontFeatureType oTypes[],
+		ItemCount *oActualTypeCount);
+OSStatus ATSUCountFontFeatureSelectors(ATSUFontID iFontID, ATSUFontFeatureType iType, ItemCount *oSelectorCount);
+OSStatus ATSUGetFontFeatureSelectors(ATSUFontID iFontID, ATSUFontFeatureType iType, ItemCount iMaximumSelectors,
+		ATSUFontFeatureSelector oSelectors[], Boolean oSelectorIsOnByDefault[], ItemCount *oActualSelectorCount,
+		Boolean *oIsMutuallyExclusive);
+OSStatus ATSUGetFontFeatureNameCode(ATSUFontID iFontID, ATSUFontFeatureType iType, ATSUFontFeatureSelector iSelector,
+		FontNameCode *oNameCode);
 OSStatus ATSUCountFontVariations(ATSUFontID iFontID, ItemCount *oVariationCount);
 OSStatus ATSUGetIndFontVariation(ATSUFontID iFontID, ItemCount iVariationIndex, ATSUFontVariationAxis *oATSUFontVariationAxis,
 		ATSUFontVariationValue *oMinimumValue, ATSUFontVariationValue *oMaximumValue, ATSUFontVariationValue *oDefaultValue);

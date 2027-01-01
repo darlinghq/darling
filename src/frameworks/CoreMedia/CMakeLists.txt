@@ -24,6 +24,7 @@ add_framework(CoreMedia
         src/CMTimeMapping.c
         src/CMSampleBuffer.c
         src/CMCore.c
+        src/CMParameterSets.c
         src/CMAttachment.c
         src/CMTimebase.c
         src/CMSimpleQueue.c

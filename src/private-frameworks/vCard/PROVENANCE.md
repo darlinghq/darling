@@ -1,0 +1,23 @@
+# vCard.framework Clean-Room Provenance
+
+Minimal LP64 Darling forwarding-stub implementation (`version A`, `compatibility_version 1.0.0`, `current_version 1.0.0`). Provides link/load compatibility, 232 `NSString` constants, 4 other symbols, and minimal catch-all forwarding for 79 classes only, not vCard functionality.
+
+| Fact | Rung | Source |
+|---|---|---|
+| Framework name `vCard` | Rung 5 | The SDK's `vCard.tbd` |
+| `compatibility_version 1.0.0`, `current_version 1.0.0` | GUESS | Darling's default; not a claim about Apple's version |
+| Bundle version `A` | Rung 5 | The install name in the SDK's `vCard.tbd` |
+| Linked libraries: `libSystem` (C library), `libobjc` (class runtime, `NSObject`), `Foundation` (`NSString`, `NSInvocation`, superclass `NSFormatter`, and the class of constant strings through its re-export of `CoreFoundation`) | Own code | What this stub's source uses |
+| Exact 394 exported symbol names (79 classes, 79 metaclasses, 232 `NSString` constants, 4 other symbols, 0 ivars) | Rung 5 | The names in the SDK's `vCard.tbd`, except those named at the end |
+| Values of 232 `NSString` constants | Rung 4 | Darling guest black-box runtime probe (collected in a Darling guest) |
+| 1 function without known signature (`byteBufferWithCapacity`), returning `NULL` | Rung 4 for the page kind, GUESS for being a function, signature and result | Darling guest black-box runtime probe: executable page |
+| 3 placeholder data symbols (`CNVCardUnknownYear`, `CNVCardYearlessDateMagicInterval`, `sFilterIMPPsForService`) | Rung 4 for the page kind, GUESS for being data (where the page is executable), type and value | Darling guest black-box runtime probe: a data page without a string, or an executable page, which also holds constants, and a name that reads like a constant's. The placeholders are zero unless the end of this file says otherwise |
+| Direct superclass `NSObject` of 62 classes; `CNVCardActivityAlertLineGenerator` derives from `CNVCardLineGenerator`, `CNVCardAlternateDateComponentsLineGenerator` derives from `CNVCardLineGenerator`, `CNVCardDateComponentsFormatter` derives from `NSFormatter`, `CNVCardDateComponentsLineGenerator` derives from `CNVCardLineGenerator`, `CNVCardEmailLineGenerator` derives from `CNVCardLineGenerator`, `CNVCardInstantMessagingLineGenerator` derives from `CNVCardLineGenerator`, `CNVCardLegacyInstantMessagingLineGenerator` derives from `CNVCardLineGenerator`, `CNVCardLine21SerializationStrategy` derives from `CNVCardLineSerializationStrategyImpl`, `CNVCardLine30SerializationStrategy` derives from `CNVCardLineSerializationStrategyImpl`, `CNVCardLiteralLine` derives from `CNVCardLine`, `CNVCardMutableImage` derives from `CNVCardImage`, `CNVCardMutableNameComponents` derives from `CNVCardNameComponents`, `CNVCardOptions` derives from `CNVCardWritingOptions`, `CNVCardPhoneLineGenerator` derives from `CNVCardLineGenerator`, `CNVCardSocialProfileLineGenerator` derives from `CNVCardLineGenerator`, `CNVCardStreetAddressLineGenerator` derives from `CNVCardLineGenerator`, `CNVCardVersionPlaceholderLine` derives from `CNVCardLine` | Rung 4 | Darling guest black-box runtime probe (collected in a Darling guest) |
+| Observed LP64 `instanceSize` values (`8` to `424` bytes across the 79 classes; 46 classes exceed `8` bytes) | Rung 4 | Darling guest black-box runtime probe (reference note only; NOT mimicked or padded in this stub; zero-ivar `8`-byte layout is `GUESS`) |
+| Forwarding-stub behavior: an unknown method is logged and returns zero, and `errno` is kept | Rung 6 / GUESS | Darling repository convention (`<darling-stub-forwarding.h>`) |
+
+Zero ivars, properties, protocols, or methods beyond forwarding are fabricated.
+The guest probe saw `CNVCardImage` conform to `NSCopying`, `NSMutableCopying`, `NSCoding` or `NSSecureCoding`; in this stub it does not.
+Internal layout, properties, protocols, methods of all 79 classes, and the meaning of the 4 other symbols remain unknown. The functions return `NULL`, so a caller that expects a structure or a floating-point result gets an undefined value.
+A guest probe read `CNVCardUnknownYear` as 1604. It read `CNVCardYearlessDateMagicInterval` as -1.25139e+10 with the low 32 bits 0x76000000; of the 12 doubles that fit, only -12513873600 is a whole number of hours (1604-06-14 12:00, counted from 2001-01-01), so the exact value is worked out on the assumption that it is a whole number of hours, not read. `sFilterIMPPsForService` holds a block; the one here returns zero (GUESS).
+Left out: the 108 instance variable offsets, the 20 Swift names and the two Swift classes (`CNVCardTagInclusion`, `CNVCardNameComponentPostProcessor`) of the `.tbd`.

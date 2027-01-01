@@ -19,18 +19,28 @@
 import Foundation
 
 // The comparisons that a property query offers. The system calls the closure of the one that was chosen, with the value
-// to compare with; nothing in Darling runs queries, so the closures are kept and never called. Of the documented
-// comparators, those for equality and for text that contains other text are here.
+// to compare with; nothing in Darling runs queries, so the closures are kept and never called. The initializers with
+// resolvers are not here yet.
 
 /// A comparison of a property with a value, which it turns into something that the query understands.
 @available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
 public class EntityQueryComparator<Property, PropertyType, InputType, ComparatorMappingType>
     where Property: EntityProperty<PropertyType>, PropertyType: _IntentValue, PropertyType: Sendable,
           InputType: _IntentValue {
-    let mappingTransform: (InputType) -> ComparatorMappingType
+    // What the system would call: with one value, or with the two ends of a range.
+    enum Transform {
+        case value((InputType) -> ComparatorMappingType)
+        case range((InputType, InputType) -> ComparatorMappingType)
+    }
+
+    let transform: Transform
 
     init(mappingTransform: @escaping (InputType) -> ComparatorMappingType) {
-        self.mappingTransform = mappingTransform
+        transform = .value(mappingTransform)
+    }
+
+    init(rangeTransform: @escaping (InputType, InputType) -> ComparatorMappingType) {
+        transform = .range(rangeTransform)
     }
 }
 
@@ -46,8 +56,79 @@ public final class EqualToComparator<Property, PropertyType, ComparatorMappingTy
     }
 }
 
+/// Whether a property does not have the value.
+@available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
+public final class NotEqualToComparator<Property, PropertyType, ComparatorMappingType>:
+    EntityQueryComparator<Property, PropertyType, PropertyType, ComparatorMappingType>
+    where Property: EntityProperty<PropertyType>, PropertyType: _IntentValue, PropertyType: Equatable,
+          PropertyType: Sendable {
+    /// Offers the comparison.
+    public override init(mappingTransform: @escaping (PropertyType) -> ComparatorMappingType) {
+        super.init(mappingTransform: mappingTransform)
+    }
+}
+
+/// Whether a property is less than the value.
+@available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
+public final class LessThanComparator<Property, PropertyType, ComparatorMappingType>:
+    EntityQueryComparator<Property, PropertyType, PropertyType.UnwrappedType, ComparatorMappingType>
+    where Property: EntityProperty<PropertyType>, PropertyType: _IntentValue, PropertyType: Sendable,
+          PropertyType.UnwrappedType: Comparable {
+    /// Offers the comparison.
+    public override init(mappingTransform: @escaping (PropertyType.UnwrappedType) -> ComparatorMappingType) {
+        super.init(mappingTransform: mappingTransform)
+    }
+}
+
+/// Whether a property is at most the value.
+@available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
+public final class LessThanOrEqualToComparator<Property, PropertyType, ComparatorMappingType>:
+    EntityQueryComparator<Property, PropertyType, PropertyType.UnwrappedType, ComparatorMappingType>
+    where Property: EntityProperty<PropertyType>, PropertyType: _IntentValue, PropertyType: Sendable,
+          PropertyType.UnwrappedType: Comparable {
+    /// Offers the comparison.
+    public override init(mappingTransform: @escaping (PropertyType.UnwrappedType) -> ComparatorMappingType) {
+        super.init(mappingTransform: mappingTransform)
+    }
+}
+
+/// Whether a property is greater than the value.
+@available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
+public final class GreaterThanComparator<Property, PropertyType, ComparatorMappingType>:
+    EntityQueryComparator<Property, PropertyType, PropertyType.UnwrappedType, ComparatorMappingType>
+    where Property: EntityProperty<PropertyType>, PropertyType: _IntentValue, PropertyType: Sendable,
+          PropertyType.UnwrappedType: Comparable {
+    /// Offers the comparison.
+    public override init(mappingTransform: @escaping (PropertyType.UnwrappedType) -> ComparatorMappingType) {
+        super.init(mappingTransform: mappingTransform)
+    }
+}
+
+/// Whether a property is at least the value.
+@available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
+public final class GreaterThanOrEqualToComparator<Property, PropertyType, ComparatorMappingType>:
+    EntityQueryComparator<Property, PropertyType, PropertyType.UnwrappedType, ComparatorMappingType>
+    where Property: EntityProperty<PropertyType>, PropertyType: _IntentValue, PropertyType: Sendable,
+          PropertyType.UnwrappedType: Comparable {
+    /// Offers the comparison.
+    public override init(mappingTransform: @escaping (PropertyType.UnwrappedType) -> ComparatorMappingType) {
+        super.init(mappingTransform: mappingTransform)
+    }
+}
+
+/// Whether a property is between two values.
+@available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
+public final class IsBetweenComparator<Property, PropertyType, InputType, ComparatorMappingType>:
+    EntityQueryComparator<Property, PropertyType, InputType, ComparatorMappingType>
+    where Property: EntityProperty<PropertyType>, PropertyType: _IntentValue, PropertyType: Sendable,
+          InputType: Comparable, InputType == PropertyType.UnwrappedType {
+    /// Offers the comparison.
+    public init(mappingTransform: @escaping (InputType, InputType) -> ComparatorMappingType) {
+        super.init(rangeTransform: mappingTransform)
+    }
+}
+
 /// Whether a property contains the value.
-// The initializers for attributed strings and arrays, and those with resolvers, are not here yet.
 @available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
 public final class ContainsComparator<Property, PropertyType, InputType, ComparatorMappingType>:
     EntityQueryComparator<Property, PropertyType, InputType, ComparatorMappingType>
@@ -62,6 +143,27 @@ public final class ContainsComparator<Property, PropertyType, InputType, Compara
     /// Offers the comparison for optional text.
     public init(mappingTransform: @escaping (InputType) -> ComparatorMappingType)
         where PropertyType: ExpressibleByNilLiteral, InputType == String, PropertyType.UnwrappedType == String {
+        super.init(mappingTransform: mappingTransform)
+    }
+
+    /// Offers the comparison for attributed text.
+    public init(mappingTransform: @escaping (InputType) -> ComparatorMappingType)
+        where Property: EntityProperty<AttributedString>, PropertyType == AttributedString,
+              InputType == AttributedString {
+        super.init(mappingTransform: mappingTransform)
+    }
+
+    /// Offers the comparison for optional attributed text.
+    public init(mappingTransform: @escaping (InputType) -> ComparatorMappingType)
+        where PropertyType: ExpressibleByNilLiteral, InputType == AttributedString,
+              PropertyType.UnwrappedType == AttributedString {
+        super.init(mappingTransform: mappingTransform)
+    }
+
+    /// Offers the comparison for a list, with one of its elements.
+    public init(mappingTransform: @escaping (InputType) -> ComparatorMappingType)
+        where PropertyType: _SequenceIntentValue, PropertyType: Sequence, InputType: Equatable,
+              InputType == PropertyType.Element {
         super.init(mappingTransform: mappingTransform)
     }
 }

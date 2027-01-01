@@ -38,7 +38,7 @@ int main(void)
 	classic_image_free(&img);
 
 	fx_init(&x);
-	x.host.fail_map = 3;  /* lowmem, stub page, then the heap's room with the stack and the world */
+	x.host.fail_map = 4;  /* lowmem, stub page, spare block, then the heap's room with the stack and the world */
 	CHECK("where the heap's room cannot be mapped, the stack and the world are mapped alone", build(&x, &img, &err) == CLASSIC_OK
 		&& img.heap.length == 0 && img.heap.host == NULL);
 	CHECK("and ApplLimit is the bottom of the stack", classic_get32(classic_image_at(&img, 0x130, 4)) == img.stack.address);
@@ -173,8 +173,8 @@ int main(void)
 	classic_image_free(&img);
 
 	fx_init(&x);
-	x.host.fail_map = 3;  /* lowmem, stub page, the heap's room with the stack (refused), then the stack with the A5 world above it */
-	x.host.at_top = 4;
+	x.host.fail_map = 4;  /* lowmem, stub page, spare block, the heap's room with the stack (refused), then the stack with the A5 world above it */
+	x.host.at_top = 5;
 	CHECK("a world that ends at the top of the guest is refused", build(&x, &img, &err) == CLASSIC_ERR_HOST && strstr(err.message, "very top"));
 	classic_image_free(&img);
 

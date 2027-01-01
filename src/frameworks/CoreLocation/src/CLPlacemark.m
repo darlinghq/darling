@@ -215,10 +215,10 @@ static NSDictionary *postalKeys(void)
 {
     NSMutableString *description = [NSMutableString string];
     if (self.name)
-        [description appendFormat:@"%@ @ ", self.name];
-    [description appendFormat:@"<%+.8f,%+.8f> +/- %.2fm", _location.coordinate.latitude, _location.coordinate.longitude, _location.horizontalAccuracy];
+        [description appendFormat:@"%@: ", self.name];
+    [description appendFormat:@"%.8f, %.8f within %.2f m", _location.coordinate.latitude, _location.coordinate.longitude, _location.horizontalAccuracy];
     if (_region)
-        [description appendFormat:@", region %@", _region];
+        [description appendFormat:@", in %@", _region];
     return description;
 }
 

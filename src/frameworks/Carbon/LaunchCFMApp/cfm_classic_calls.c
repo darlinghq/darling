@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "cfm_bridge.h"
+#include "cfm_records.h"
 #include "cfm_toolbox.h"
 #include "cfm_upp.h"
 #include "classic_be.h"
@@ -88,7 +89,313 @@ static void os_err(uint32_t *result, int32_t err)
 	*result = (uint32_t)err;
 }
 
+/* ---- the File Manager's C interface (Universal Interfaces, Files.h: "create", "fsopen" and the rest, declared CALL_NOT_IN_CARBON) ----
+   The same calls as the Pascal ones, with each file name a C string. A Pascal copy of the name is made in the scratch of the Toolbox
+   calls behind the FSSpec that the call makes there. */
+
+enum { C_NAME_AT = 70 /* sizeof(FSSpec) */, C_NAME_SIZE = 256, C_SCRATCH_SIZE = C_NAME_AT + 2 * C_NAME_SIZE, C_BAD_NAME = -37 /* bdNamErr */ };
+
+/* The guest address of a Pascal copy, in slot 0 or 1 of the scratch at at, of the C string at address. *err is paramErr for no string and bdNamErr for one
+   that is longer than a Pascal string. */
+static uint32_t pascal_name(const struct cfm_bridge_env *env, uint32_t at, uint32_t address, unsigned slot, int32_t *err)
+{
+	uint32_t length;
+	uint8_t *copy = at == 0 ? NULL : tbe_guest((void *)env, at + C_NAME_AT + slot * C_NAME_SIZE, C_NAME_SIZE);
+
+	*err = CLASSIC_TB_PARAMERR;
+	if (copy == NULL || address == 0)
+		return 0;
+	for (length = 0; length < C_NAME_SIZE; length++) {
+		const uint8_t *c = tbe_guest((void *)env, address + length, 1);
+
+		if (c == NULL)
+			return 0;
+		if (*c == 0) {
+			copy[0] = (uint8_t)length;
+			*err = CLASSIC_TB_NOERR;
+			return at + C_NAME_AT + slot * C_NAME_SIZE;
+		}
+		if (length + 1 < C_NAME_SIZE)
+			copy[length + 1] = *c;
+	}
+	*err = C_BAD_NAME;
+	return 0;
+}
+
+/* routine with the C strings among its parameters (the first, and for a rename the third) replaced by Pascal copies */
+static const char *c_string_call(const struct cfm_bridge_env *env, const uint32_t *args, uint32_t *result, cfm_bridge_fn routine,
+	int names)
+{
+	uint32_t a[CFM_BRIDGE_ARGS];
+	uint32_t at = tbe_scratch((void *)env, C_SCRATCH_SIZE);
+	int32_t err = 0;
+
+	memcpy(a, args, sizeof a);
+	a[0] = pascal_name(env, at, args[0], 0, &err);
+	if (err == CLASSIC_TB_NOERR && names == 2)
+		a[2] = pascal_name(env, at, args[2], 1, &err);
+	if (err != CLASSIC_TB_NOERR) {
+		os_err(result, err);
+		return NULL;
+	}
+	return routine(env, a, result);
+}
+
+/* ---- the C forms of the Window Manager's and Resource Manager's calls (Universal Interfaces, MacWindows.h: "setwtitle", "getwtitle",
+   "newwindow", "newcwindow"; Resources.h: "getnamedresource"), declared CALL_NOT_IN_CARBON. A Mac OS Pascal string holds 255 bytes:
+   a longer C string is cut. */
+
+/* The guest address of a Pascal copy of the C string at address, cut at 255 bytes; 0 for no string */
+static uint32_t pascal_text(const struct cfm_bridge_env *env, uint32_t address)
+{
+	uint32_t at = tbe_scratch((void *)env, C_SCRATCH_SIZE), length;
+	uint8_t *copy = at == 0 ? NULL : tbe_guest((void *)env, at, C_NAME_SIZE);
+
+	if (copy == NULL || address == 0)
+		return 0;
+	for (length = 0; length < C_NAME_SIZE - 1; length++) {
+		const uint8_t *c = tbe_guest((void *)env, address + length, 1);
+
+		if (c == NULL || *c == 0)
+			break;
+		copy[length + 1] = *c;
+	}
+	copy[0] = (uint8_t)length;
+	return at;
+}
+
+/* The code of Darling's routine `name` for a PowerPC program's own thread of control, reached as its import of the name would be: through the
+   window translation where the program has windows in storage of its own. 0 when Darling has no such routine. */
+static uint32_t host_routine(const struct cfm_bridge_env *env, const char *name)
+{
+	static struct { const char *name; uint32_t code; } known[8];
+	static unsigned count;
+	uint32_t code, wrapped;
+	unsigned i;
+	void *fn;
+
+	for (i = 0; i < count; i++)
+		if (strcmp(known[i].name, name) == 0)
+			return known[i].code;
+	fn = env->host != NULL && env->host->find_routine != NULL ? (void *)env->host->find_routine(env->host->ctx, name) : NULL;
+	if (fn == NULL)
+		return 0;
+	code = (uint32_t)(uintptr_t)fn;
+	if (cfm_records_wrap(env->host, "InterfaceLib", name, code, &wrapped))
+		code = wrapped;
+	if (count < sizeof known / sizeof known[0]) {
+		known[count].name = name;  /* a string literal of the caller */
+		known[count++].code = code;
+	}
+	return code;
+}
+
+/* Darling's Carbon routine name with the C string in parameter index replaced by a Pascal one */
+static const char *c_form(const struct cfm_bridge_env *env, const uint32_t *args, uint32_t *result, const char *name, unsigned index)
+{
+	uint32_t a[CFM_BRIDGE_ARGS], r3 = args[0];
+
+	memcpy(a, args, sizeof a);
+	a[index] = pascal_text(env, args[index]);
+	if (args[index] != 0 && a[index] == 0)
+		return refusal(name, "no guest memory for the string");
+	/* the routine that keeps a window's record in the program's storage (cfm_records.h) */
+	if (env->call != NULL && cfm_records_routine(name) != NULL)
+		r3 = env->call(env->ctx, (uint32_t)(uintptr_t)cfm_records_routine(name), a);
+	else if (!tbe_carbon((void *)env, name, a, &r3)) {
+		uint32_t code = env->call != NULL ? host_routine(env, name) : 0;
+
+		if (code == 0)
+			return refusal(name, "the Carbon routine cannot be found");
+		r3 = env->call(env->ctx, code, a);
+	}
+	*result = r3;
+	return NULL;
+}
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_set_wtitle) { return c_form(env, args, result, "SetWTitle", 1); }
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_new_window) { return c_form(env, args, result, "NewWindow", 2); }
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_new_c_window) { return c_form(env, args, result, "NewCWindow", 2); }
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_get_named_resource) { return c_form(env, args, result, "GetNamedResource", 1); }
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_get_wtitle)
+{
+	uint32_t at = tbe_scratch((void *)env, C_SCRATCH_SIZE), a[CFM_BRIDGE_ARGS];
+	uint8_t *title = at == 0 ? NULL : tbe_guest((void *)env, at, C_NAME_SIZE), *out;
+	const char *message;
+
+	if (title == NULL)
+		return refusal("getwtitle", "no guest memory for the string");
+	title[0] = 0;
+	memcpy(a, args, sizeof a);
+	a[1] = at;
+	message = cfm_tb_get_wtitle(env, a, result);
+	if (message != NULL)
+		return message;
+	out = tbe_guest((void *)env, args[1], (uint32_t)title[0] + 1);
+	if (out != NULL) {
+		memcpy(out, title + 1, title[0]);
+		out[title[0]] = 0;
+	}
+	*result = args[0];
+	return NULL;
+}
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_create) { return c_string_call(env, args, result, cfm_tb_create, 1); }
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_fs_open) { return c_string_call(env, args, result, cfm_tb_fs_open, 1); }
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_fs_delete) { return c_string_call(env, args, result, cfm_tb_fs_delete, 1); }
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_fs_rename) { return c_string_call(env, args, result, cfm_tb_rename, 2); }
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_get_finfo) { return c_string_call(env, args, result, cfm_tb_get_finfo, 1); }
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_set_finfo) { return c_string_call(env, args, result, cfm_tb_set_finfo, 1); }
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_set_flock) { return c_string_call(env, args, result, cfm_tb_set_flock, 1); }
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_rst_flock) { return c_string_call(env, args, result, cfm_tb_rst_flock, 1); }
+
+/* ---- the Printing Manager of the classic Mac OS, which Carbon does not have (Inside Macintosh volume II, "The Printing Manager") ----
+   A PowerPC program gets the Printing Manager of a Mac on which no printer is chosen: PrOpen fails with resNotFound, the dialogs
+   are cancelled and no printing port is made. PrError answers the last error until PrSetError changes it. */
+
+enum { PR_NO_DRIVER = -192 };
+
+static int16_t pr_error;
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_pr_open) { (void)env; (void)args; (void)result; pr_error = PR_NO_DRIVER; return NULL; }
+CFM_TOOLBOX_ROUTINE(cfm_tb_pr_nothing) { (void)env; (void)args; (void)result; return NULL; }
+CFM_TOOLBOX_ROUTINE(cfm_tb_pr_error) { (void)env; (void)args; os_err(result, pr_error); return NULL; }
+CFM_TOOLBOX_ROUTINE(cfm_tb_pr_set_error) { (void)env; (void)result; pr_error = (int16_t)low16(args[0]); return NULL; }
+/* FALSE, or NIL */
+CFM_TOOLBOX_ROUTINE(cfm_tb_pr_none)
+{
+	(void)env; (void)args;
+	pr_error = PR_NO_DRIVER;
+	*result = 0;
+	return NULL;
+}
+
 /* ---- Memory Manager ---- */
+
+/* The application partition of a classic program: the preferred size of its 'SIZE' resource, which the Process Manager gives it
+   (Inside Macintosh: Processes, "The Size Resource"). The free memory of its heap is that partition less what has been allocated
+   since launch; a partition below the figure of Carbon's Memory Manager counts as that figure. Without a 'SIZE' resource
+   Carbon's figures stay as they are. */
+static uint32_t partition;
+static long (*bytes_in_use)(void);
+static long launch_bytes;
+
+void cfm_tb_set_partition(uint32_t bytes, long (*in_use)(void))
+{
+	partition = bytes;
+	bytes_in_use = in_use;
+	launch_bytes = in_use != NULL ? in_use() : 0;
+}
+
+static int program_quit;
+
+void cfm_tb_program_quits(void)
+{
+	program_quit = 1;
+}
+
+int cfm_tb_program_has_quit(void)
+{
+	return program_quit;
+}
+
+/* ExitToShell() (Inside Macintosh: Processes): Darling's, which ends the process, after the quit is recorded */
+CFM_TOOLBOX_ROUTINE(cfm_tb_exit_to_shell)
+{
+	void (*leave)(void) = env->host->find_routine != NULL ? (void (*)(void))env->host->find_routine(env->host->ctx, "ExitToShell") : NULL;
+
+	(void)args;
+	(void)result;
+	if (leave == NULL)
+		return "ExitToShell: Darling has no ExitToShell";
+	cfm_tb_program_quits();
+	leave();
+	return NULL;
+}
+
+/* The free memory to report where Carbon's Memory Manager reports 'figure' */
+static uint32_t free_memory(uint32_t figure)
+{
+	uint32_t whole = partition > figure ? partition : figure;
+	long used;
+
+	if (partition == 0)
+		return figure;
+	used = bytes_in_use != NULL ? bytes_in_use() - launch_bytes : 0;
+	if (used <= 0)
+		return whole;
+	return (unsigned long)used < whole ? whole - (uint32_t)used : 0;
+}
+
+/* Carbon's routine for the MemError and the NIL arguments; the figure is then the partition's */
+static const char *heap_report(const struct cfm_bridge_env *env, const uint32_t *args, uint32_t *result, const char *name)
+{
+	if (!tbe_carbon((void *)env, name, args, result))
+		return refusal(name, "Darling's Carbon has no such routine here");
+	return NULL;
+}
+
+static void report_free(const struct cfm_bridge_env *env, uint32_t address)
+{
+	uint8_t *size = address == 0 ? NULL : tbe_guest((void *)env, address, 4);
+
+	if (size != NULL)
+		classic_put32(size, free_memory(classic_get32(size)));
+}
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_free_mem)
+{
+	const char *m = heap_report(env, args, result, "FreeMem");
+
+	if (m == NULL)
+		*result = free_memory(*result);
+	return m;
+}
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_max_block)
+{
+	const char *m = heap_report(env, args, result, "MaxBlock");
+
+	if (m == NULL)
+		*result = free_memory(*result);
+	return m;
+}
+
+CFM_TOOLBOX_ROUTINE(cfm_tb_max_mem)
+{
+	const char *m = heap_report(env, args, result, "MaxMem");
+
+	if (m == NULL)
+		*result = free_memory(*result);
+	return m;
+}
+
+/* PurgeSpace(VAR total, VAR contig) */
+CFM_TOOLBOX_ROUTINE(cfm_tb_purge_space)
+{
+	const char *m = heap_report(env, args, result, "PurgeSpace");
+
+	if (m == NULL) {
+		report_free(env, args[0]);
+		report_free(env, args[1]);
+	}
+	return m;
+}
+
+/* CompactMem(cbNeeded): the largest free block, of which no more than the size asked for matters. Carbon answers with that size
+   up to its own figure, so the figure is asked for with FreeMem. */
+CFM_TOOLBOX_ROUTINE(cfm_tb_compact_mem)
+{
+	uint32_t figure, could;
+	const char *m = heap_report(env, args, result, "CompactMem");
+
+	if (m != NULL || partition == 0 || !tbe_carbon((void *)env, "FreeMem", args, &figure))
+		return m;
+	could = free_memory(figure);
+	*result = args[0] < could ? args[0] : could;
+	return m;
+}
 
 CFM_TOOLBOX_ROUTINE(cfm_tb_new_ptr_sys_clear)
 {
@@ -216,7 +523,12 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_lm_get_window_list)
 	NEED_CLASSIC("LMGetWindowList");
 
 	(void)args;
-	return classic_tb_window_list(tb, &ce, result);
+	m = classic_tb_window_list(tb, &ce, result);
+	if (m == NULL) {
+		*result = cfm_records_guest(*result);  /* the global too names a window by the program's storage */
+		classic_tb_note_window_list(tb, *result);
+	}
+	return m;
 }
 
 /* LMGetTicks, LMGetMBarHeight and LMGetMainDevice: the low-memory globals Ticks, MBarHeight and MainDevice as Carbon's functions of the same
@@ -306,7 +618,7 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_lm_set_sys_evt_mask)
    Toolbox Essentials, "Event Manager"): the null, mouse, key and disk events, not the update, activate or high-level ones. The
    queue is the application's, whichever thread asks (a Time Manager task polls it from a thread of its own), which is what HIToolbox's
    _HIClassicOSEvent does; GetNextEvent and EventAvail would look at the calling thread's own queue. */
-enum { OS_EVENT_MASK = 0x00BF };
+enum { OS_EVENT_MASK = 0x70BF };  /* with app1Evt to app3Evt */
 
 static const char *os_event(const struct cfm_bridge_env *env, const uint32_t args[CFM_BRIDGE_ARGS], uint32_t *result, const char *routine, uint32_t remove)
 {
@@ -751,6 +1063,17 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_vinstall)
 	m = classic_tb_vinstall(tb, &ce, args[0], &err);
 	os_err(result, err);
 	return m;
+}
+
+/* GetVBLQHdr (Inside Macintosh: Processes, Vertical Retrace Manager): the header of the queue that VInstall and VRemove work on */
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_vbl_q_hdr)
+{
+	NEED_CLASSIC("GetVBLQHdr");
+
+	(void)args;
+	/* the header is in the launcher's own memory, which the program addresses as it is */
+	*result = (uint32_t)(uintptr_t)classic_tb_vbl_queue_header(tb);
+	return NULL;
 }
 
 CFM_TOOLBOX_ROUTINE(cfm_tb_vremove)

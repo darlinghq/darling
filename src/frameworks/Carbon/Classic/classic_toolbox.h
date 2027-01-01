@@ -104,6 +104,8 @@ struct classic_tb {
 	/* the device, VBL and MIDI managers */
 	int timer_on;
 	uint8_t vbl_fallback[10];                  /* the VBL queue header when there is no low-memory block to hold it */
+	uint8_t *vbl_header;                       /* VBLQueue in a 68k program's low memory, when the block is not the one bound above */
+	uint32_t vbl_system;                       /* the element that is in the queue from the start, or 0 */
 };
 
 /* The page size LockMemory and UnlockMemory round to (the Virtual Memory Manager's) */
@@ -127,6 +129,12 @@ uint8_t *classic_tb_global(const struct classic_tb *tb, const char *name, uint32
 /* The guest addresses of the application zone record and the system zone record. Stores them and, when the low-memory block is
    bound, ApplZone, SysZone and TheZone with them (TheZone is the application zone until SetZone says otherwise). */
 void classic_tb_set_zones(struct classic_tb *tb, uint32_t appl_zone, uint32_t sys_zone);
+/* Keeps the VBL queue in the header at `header` (VBLQueue of the program's low memory), which is made empty. */
+void classic_tb_set_vbl_header(struct classic_tb *tb, uint8_t *header);
+/* Puts the system's own element (guest address task, at host, 14 bytes) at the head of the queue of classic_tb_set_vbl_header. */
+void classic_tb_set_vbl_system_task(struct classic_tb *tb, uint32_t task, uint8_t *host);
+/* The host address of the VBL queue header that VInstall and VRemove keep (qFlags, qHead, qTail: 10 bytes): what GetVBLQHdr returns */
+uint8_t *classic_tb_vbl_queue_header(struct classic_tb *tb);
 
 /* The trap tables: the list says which slots exist, base is the guest address of the stub area (2 bytes per slot, the even addresses a
    68K routine has, and one for _Unimplemented: CLASSIC_TB_STUB_BYTES in all; the odd address after a trap's stands for its routine
@@ -135,8 +143,14 @@ enum { CLASSIC_TB_STUB_BYTES = 2 * (1 + CLASSIC_TB_OS_SLOTS + CLASSIC_TB_TOOL_SL
 enum { CLASSIC_TB_STUB_AREA_BYTES = CLASSIC_TB_STUB_BYTES };
 void classic_tb_set_traps(struct classic_tb *tb, const struct classic_tb_trap *traps, size_t ntraps, uint32_t base);
 
-/* Standard File's globals start as the default directory: SFSaveDisk the negative of its volume's reference number, CurDirStore its
-   directory ID. They are set when the first accessor asks, if both are still 0 (Standard File itself sets them after each dialog). */
+/* The folder that the program was launched from, in which Standard File starts (Inside Macintosh: Files, Standard File Package, "Setting the
+   Current Directory"): a default directory that the program sets before its first dialog does not change that. The launcher tells it; until
+   then, and in a host that does not, it is 0, 0. */
+void classic_tb_set_launch_directory(int16_t vol, int32_t dir);
+int classic_tb_launch_directory(int16_t *vol, int32_t *dir);
+
+/* Standard File's globals start as the folder of the launch, else as the default directory: SFSaveDisk the negative of its volume's reference
+   number, CurDirStore its directory ID. They are set when the first accessor asks, if both are still 0 (Standard File itself sets them after each dialog). */
 const char *classic_tb_start_standard_file(struct classic_tb *tb, const struct classic_tb_env *env);
 
 /* The accessors of the low-memory globals (LMGetCurDirStore and its siblings read these). With no block bound they answer 0. */

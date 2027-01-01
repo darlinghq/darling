@@ -18,28 +18,30 @@
 */
 
 #import <CloudKit/CKFetchWebAuthTokenOperation.h>
-#import <darling-stub-forwarding.h>
+#import "CKInternal.h"
 
 @implementation CKFetchWebAuthTokenOperation
 
-- (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+@synthesize APIToken = _APIToken;
+@synthesize fetchWebAuthTokenCompletionBlock = _fetchWebAuthTokenCompletionBlock;
+
+- (instancetype)init
 {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
+    return [super init];
 }
 
-- (void)forwardInvocation:(NSInvocation *)anInvocation
+- (instancetype)initWithAPIToken:(NSString *)APIToken
 {
-    DarlingStubForwardInvocation(self, anInvocation);
+    if ((self = [super init]))
+        _APIToken = [APIToken copy];
+    return self;
 }
 
-+ (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector
+// There is no account, so there is never a token.
+- (void)_performWithError:(NSError *)error
 {
-    return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);
-}
-
-+ (void)forwardInvocation:(NSInvocation *)anInvocation
-{
-    DarlingStubForwardInvocation(self, anInvocation);
+    if (_fetchWebAuthTokenCompletionBlock)
+        _fetchWebAuthTokenCompletionBlock(nil, error);
 }
 
 @end

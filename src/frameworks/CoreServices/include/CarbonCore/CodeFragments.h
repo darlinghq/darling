@@ -20,6 +20,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #ifndef _CS_CODEFRAGMENTS_H
 #define _CS_CODEFRAGMENTS_H
 #include <CoreServices/MacTypes.h>
+#include <CoreFoundation/CFBundle.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -65,6 +66,45 @@ OSErr FindSymbol(CFragConnectionID connID, ConstStr255Param symName, Ptr* symAdd
 // unimpErr). A length of kCFragGoesToEOF (0) means to the end of the file.
 enum { kCFragGoesToEOF = 0 };
 struct FSSpec;
+enum {
+	kMemoryCFragLocator = 0, kDataForkCFragLocator = 1, kResourceCFragLocator = 2,
+	kNamedFragmentCFragLocator = 4, kCFBundleCFragLocator = 5, kCFBundlePreCFragLocator = 6
+};
+#pragma pack(push, 2)
+typedef struct CFragSystem7DiskFlatLocator {
+	struct FSSpec* fileSpec;
+	UInt32 offset, length;
+} CFragSystem7DiskFlatLocator;
+typedef struct CFragSystem7MemoryLocator {
+	LogicalAddress address;
+	UInt32 length;
+	Boolean inPlace;
+	UInt8 reservedA;
+	UInt16 reservedB;
+} CFragSystem7MemoryLocator;
+typedef struct CFragSystem7SegmentedLocator {
+	struct FSSpec* fileSpec;
+	OSType rsrcType;
+	SInt16 rsrcID;
+	UInt16 reservedA;
+} CFragSystem7SegmentedLocator;
+typedef struct CFragCFBundleLocator {
+	CFBundleRef fragmentBundle;
+	UInt32 offset, length;
+} CFragCFBundleLocator;
+typedef struct CFragSystem7Locator {
+	SInt32 where;
+	union {
+		CFragSystem7DiskFlatLocator onDisk;
+		CFragSystem7MemoryLocator inMem;
+		CFragSystem7SegmentedLocator inSegs;
+		CFragCFBundleLocator inBundle;
+	} u;
+} CFragSystem7Locator, *CFragSystem7LocatorPtr;
+#pragma pack(pop)
+#if !__LP64__
+OSErr ConvertBundlePreLocator(CFragSystem7LocatorPtr initBlockLocator);
+#endif
 OSErr GetMemFragment(void* memAddr, UInt32 length, ConstStr63Param fragName, CFragLoadOptions options, CFragConnectionID* connID,
 	Ptr* mainAddr, Str255 errMessage);
 OSErr GetDiskFragment(const struct FSSpec* fileSpec, UInt32 offset, UInt32 length, ConstStr63Param fragName, CFragLoadOptions options,

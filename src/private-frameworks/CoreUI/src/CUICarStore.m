@@ -338,19 +338,35 @@ static size_t decodeLZFSE(void *destination, size_t capacity, const void *source
 #endif /* __ppc__ */
 }
 
-// The SVG document of a vector rendition's payload: plain text, or LZFSE compressed ("bvx").
-static NSData *svgDocument(Span payload) {
-    if (payload.length >= 4 && memcmp(payload.bytes, "bvx", 3) == 0) {
-        size_t expected = payload.length >= 8 ? le32(payload.bytes + 4) : 0;
-        if (expected == 0 || expected > 16 * 1024 * 1024)
-            expected = 65536;
-        NSMutableData *decoded = [NSMutableData dataWithLength: expected];
-        size_t produced = decodeLZFSE([decoded mutableBytes], expected, payload.bytes, payload.length);
+// Decodes a whole LZFSE stream ("bvx" blocks) whose decoded size the record does not give; nil on failure.
+static NSData *decodedLZFSEStream(Span payload) {
+    static const size_t limit = 512 * 1024 * 1024;
+    // The first block says how much it holds; further blocks make the buffer grow.
+    size_t capacity = payload.length >= 8 ? le32(payload.bytes + 4) : 0;
+    if (capacity == 0 || capacity >= limit)
+        capacity = 65536;
+    // one byte to spare: a full buffer means that the output was cut short
+    for (capacity++; capacity <= limit; capacity *= 2) {
+        NSMutableData *decoded = [NSMutableData dataWithLength: capacity];
+        size_t produced = decodeLZFSE([decoded mutableBytes], capacity, payload.bytes, payload.length);
         if (produced == 0)
             return nil;
-        [decoded setLength: produced];
-        return decoded;
+        if (produced < capacity) {
+            [decoded setLength: produced];
+            return decoded;
+        }
     }
+    return nil;
+}
+
+static BOOL isLZFSEStream(Span payload) {
+    return payload.length >= 4 && memcmp(payload.bytes, "bvx", 3) == 0;
+}
+
+// The SVG document of a vector rendition's payload: plain text, or LZFSE compressed.
+static NSData *svgDocument(Span payload) {
+    if (isLZFSEStream(payload))
+        return decodedLZFSEStream(payload);
     return [NSData dataWithBytes: payload.bytes length: payload.length];
 }
 
@@ -1027,10 +1043,15 @@ static NSString *systemColorNameOfRecord(Span trailer) {
     Span payload, data;
     if (!payloadOfDWAR(valueSpan(rendition), &payload))
         return nil;
-    // A data rendition with flags in its record (none seen so far) is not read.
-    if ([self kindOfRendition: rendition] == CUIRenditionKindData && renditionData(valueSpan(rendition), &data) &&
-        le32(data.bytes + 4) != 0)
-        return nil;
+    // The flags of a data set's record are 1 when its contents are LZFSE compressed (a set whose compression type
+    // is "lossless"); other values are not read.
+    if ([self kindOfRendition: rendition] == CUIRenditionKindData && renditionData(valueSpan(rendition), &data)) {
+        uint32_t flags = le32(data.bytes + 4);
+        if (flags == 1)
+            return isLZFSEStream(payload) ? decodedLZFSEStream(payload) : nil;
+        if (flags != 0)
+            return nil;
+    }
     if (le32(rendition->valueBytes + 24) == PixelFormatSVG)
         return svgDocument(payload);
     return [NSData dataWithBytes: payload.bytes length: payload.length];

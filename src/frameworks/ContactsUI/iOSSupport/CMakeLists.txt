@@ -9,4 +9,5 @@ darling_iossupport_twin(ContactsUI
         objc
         Foundation
         AppKit
+        Contacts
 )

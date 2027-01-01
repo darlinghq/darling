@@ -19,6 +19,16 @@
 
 #include <Foundation/Foundation.h>
 
-@interface WKContentRuleListStore : NSObject
+@class WKContentRuleList;
 
+API_AVAILABLE(macos(10.13), ios(11.0))
+@interface WKContentRuleListStore : NSObject
++ (instancetype)defaultStore;
++ (instancetype)storeWithURL:(NSURL *)url;
+#if __BLOCKS__
+- (void)compileContentRuleListForIdentifier:(NSString *)identifier encodedContentRuleList:(NSString *)encodedContentRuleList completionHandler:(void (^)(WKContentRuleList *, NSError *))completionHandler;
+- (void)lookUpContentRuleListForIdentifier:(NSString *)identifier completionHandler:(void (^)(WKContentRuleList *, NSError *))completionHandler;
+- (void)removeContentRuleListForIdentifier:(NSString *)identifier completionHandler:(void (^)(NSError *))completionHandler;
+- (void)getAvailableContentRuleListIdentifiers:(void (^)(NSArray<NSString *> *))completionHandler;
+#endif
 @end

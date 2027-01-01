@@ -94,6 +94,14 @@ int16_t PostEvent(int16_t code, uint32_t message)
 	return ev.post_result;
 }
 
+int32_t _HIPostClassicApplicationEvent(int16_t code, uint32_t message)
+{
+	ev_log(EV_POSTEVENT);
+	ev.post_code = code;
+	ev.post_message = message;
+	return ev.post_result;
+}
+
 void FlushEvents(uint16_t which, uint16_t stop)
 {
 	ev_log(EV_FLUSH);

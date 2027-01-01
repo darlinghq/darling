@@ -33,6 +33,7 @@
         _permission = permission;
         _acceptanceStatus = status;
         _role = role;
+        _participantID = [[NSUUID UUID] UUIDString];
     }
     return self;
 }
@@ -43,10 +44,16 @@
     if (identity == nil) {
         return nil;
     }
-    return [self _initWithUserIdentity:identity
+    self = [self _initWithUserIdentity:identity
                             permission:(CKShareParticipantPermission)[coder decodeIntegerForKey:@"Permission"]
                       acceptanceStatus:(CKShareParticipantAcceptanceStatus)[coder decodeIntegerForKey:@"AcceptanceStatus"]
                                   role:(CKShareParticipantRole)[coder decodeIntegerForKey:@"Role"]];
+    // Archives from before participants had an ID get a new one.
+    NSString *participantID = [coder decodeObjectOfClass:[NSString class] forKey:@"ParticipantID"];
+    if (participantID != nil) {
+        _participantID = [participantID copy];
+    }
+    return self;
 }
 
 - (void)encodeWithCoder:(NSCoder *)coder
@@ -55,17 +62,25 @@
     [coder encodeInteger:_permission forKey:@"Permission"];
     [coder encodeInteger:_acceptanceStatus forKey:@"AcceptanceStatus"];
     [coder encodeInteger:_role forKey:@"Role"];
+    [coder encodeObject:_participantID forKey:@"ParticipantID"];
 }
 
 - (id)copyWithZone:(NSZone *)zone
 {
-    return [[[self class] allocWithZone:zone] _initWithUserIdentity:_userIdentity permission:_permission
-                                                   acceptanceStatus:_acceptanceStatus role:_role];
+    CKShareParticipant *copy = [[[self class] allocWithZone:zone] _initWithUserIdentity:_userIdentity permission:_permission
+                                                                       acceptanceStatus:_acceptanceStatus role:_role];
+    copy->_participantID = _participantID;
+    return copy;
 }
 
 - (CKUserIdentity *)userIdentity
 {
     return _userIdentity;
+}
+
+- (NSString *)participantID
+{
+    return _participantID;
 }
 
 - (CKShareParticipantPermission)permission

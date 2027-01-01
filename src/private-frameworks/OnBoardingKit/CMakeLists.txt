@@ -23,3 +23,5 @@ add_framework(OnBoardingKit
         Foundation
         AppKit
 )
+
+add_subdirectory(iOSSupport)

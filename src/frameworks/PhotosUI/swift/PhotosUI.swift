@@ -18,10 +18,11 @@
 */
 
 // The Swift API of the photo picker over the Objective-C classes, following Apple's public PhotosUI
-// documentation. Darling has no photo library browser: a presented picker finishes with no results, the
-// outcome of a cancelled one.
+// documentation, for both frameworks. Darling has no photo library: the picker of the UIKit framework finishes with no
+// results, the outcome of a cancelled one, and the one of the macOS framework lists files.
 
 @_exported import PhotosUI // Clang module
+import CoreGraphics
 import Foundation
 import Photos
 import ObjectiveC
@@ -61,7 +62,26 @@ public struct PHPickerConfiguration: Sendable {
         case continuousAndOrdered
     }
 
-    let object: __PHPickerConfiguration
+    /// The settings that can change while the picker is shown; nil leaves a setting as it is.
+    public struct Update: Equatable, Hashable, Sendable {
+        public var selectionLimit: Int?
+        public var edgesWithoutContentMargins: NSDirectionalRectEdge? {
+            get { edges.map { NSDirectionalRectEdge(rawValue: $0) } }
+            set { edges = newValue?.rawValue }
+        }
+        private var edges: UInt?
+
+        public init() {}
+    }
+
+    // Copied before each change, so that the structure is a value.
+    private(set) var object: __PHPickerConfiguration
+
+    private mutating func change(_ body: (__PHPickerConfiguration) -> Void) {
+        let copy = object.copy() as! __PHPickerConfiguration
+        body(copy)
+        object = copy
+    }
 
     public init() {
         object = __PHPickerConfiguration()
@@ -75,42 +95,42 @@ public struct PHPickerConfiguration: Sendable {
 
     public var preferredAssetRepresentationMode: AssetRepresentationMode {
         get { AssetRepresentationMode(rawValue: object.preferredAssetRepresentationMode.rawValue) ?? .automatic }
-        set { object.preferredAssetRepresentationMode = .init(rawValue: newValue.rawValue)! }
+        set { change { $0.preferredAssetRepresentationMode = .init(rawValue: newValue.rawValue)! } }
     }
 
     public var selection: Selection {
         get { Selection(rawValue: object.selection.rawValue) ?? .default }
-        set { object.selection = .init(rawValue: newValue.rawValue)! }
+        set { change { $0.selection = .init(rawValue: newValue.rawValue)! } }
     }
 
     public var selectionLimit: Int {
         get { object.selectionLimit }
-        set { object.selectionLimit = newValue }
+        set { change { $0.selectionLimit = newValue } }
     }
 
     public var filter: PHPickerFilter? {
         get { object.filter.map { PHPickerFilter($0) } }
-        set { object.filter = newValue?.object }
+        set { change { $0.filter = newValue?.object } }
     }
 
     public var preselectedAssetIdentifiers: [String] {
         get { object.preselectedAssetIdentifiers }
-        set { object.preselectedAssetIdentifiers = newValue }
+        set { change { $0.preselectedAssetIdentifiers = newValue } }
     }
 
     public var mode: PHPickerMode {
         get { PHPickerMode(rawValue: object.mode.rawValue) }
-        set { object.mode = .init(rawValue: newValue.rawValue)! }
+        set { change { $0.mode = .init(rawValue: newValue.rawValue)! } }
     }
 
     public var edgesWithoutContentMargins: NSDirectionalRectEdge {
         get { object.edgesWithoutContentMargins }
-        set { object.edgesWithoutContentMargins = newValue }
+        set { change { $0.edgesWithoutContentMargins = newValue } }
     }
 
     public var disabledCapabilities: PHPickerCapabilities {
         get { object.disabledCapabilities }
-        set { object.disabledCapabilities = newValue }
+        set { change { $0.disabledCapabilities = newValue } }
     }
 }
 
@@ -119,8 +139,30 @@ public struct PHPickerResult: Equatable, Hashable {
 
     init(_ object: __PHPickerResult) { self.object = object }
 
+    @_spi(DarlingTesting)
+    public static func _makeTestingResult(
+        itemProvider: NSItemProvider = NSItemProvider(),
+        assetIdentifier: String? = nil
+    ) -> PHPickerResult {
+        typealias AllocFn = @convention(c) (AnyClass, Selector) -> UnsafeMutableRawPointer?
+        typealias InitFn = @convention(c) (UnsafeMutableRawPointer, Selector, NSItemProvider, NSString?) -> UnsafeMutableRawPointer?
+        let allocSel = sel_registerName("alloc")
+        let initSel = sel_registerName("_initWithItemProvider:assetIdentifier:")
+        let allocIMP = unsafeBitCast(method_getImplementation(class_getClassMethod(__PHPickerResult.self, allocSel)!), to: AllocFn.self)
+        let initIMP = unsafeBitCast(method_getImplementation(class_getInstanceMethod(__PHPickerResult.self, initSel)!), to: InitFn.self)
+        let raw = allocIMP(__PHPickerResult.self, allocSel)!
+        let initialized = initIMP(raw, initSel, itemProvider, assetIdentifier as NSString?)!
+        let obj = Unmanaged<__PHPickerResult>.fromOpaque(initialized).takeRetainedValue()
+        return PHPickerResult(obj)
+    }
+
     public var itemProvider: NSItemProvider { object.itemProvider }
     public var assetIdentifier: String? { object.assetIdentifier }
+
+    // GUESS: normalized unit contents rect; Darling has no photo-library saliency/crop metadata.
+    public func _preferredContentsRect(targetSize: CGSize) -> CGRect {
+        CGRect(x: 0, y: 0, width: 1, height: 1)
+    }
 }
 
 public protocol PHPickerViewControllerDelegate: AnyObject {
@@ -154,5 +196,13 @@ extension PHPickerViewController {
             objc_setAssociatedObject(self, &delegateAdapterKey, adapter, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
             __delegate = newValue == nil ? nil : adapter
         }
+    }
+
+    public func updatePicker(using configuration: PHPickerConfiguration.Update) {
+        // An update object always has both values, and edges are not used here.
+        guard let selectionLimit = configuration.selectionLimit else { return }
+        let update = __PHPickerUpdateConfiguration()
+        update.selectionLimit = selectionLimit
+        __updatePicker(using: update)
     }
 }

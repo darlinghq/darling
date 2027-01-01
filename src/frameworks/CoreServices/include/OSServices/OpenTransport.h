@@ -71,6 +71,10 @@ typedef UInt32 OTInitializationFlags;
 typedef SInt32 OTDataSize;
 typedef UInt32 OTServiceType;
 typedef UInt16 OTDeviceType;
+typedef UInt8 OTBusType;
+typedef UInt16 OTSlotNumber;
+typedef UInt8* OTClientName;
+typedef UInt32 OTStructType;
 typedef long OTDeferredTaskRef;
 typedef long OTTimerTask;
 typedef UInt8 OTLock;
@@ -288,6 +292,45 @@ typedef struct TOptMgmt {
 	TNetbuf opt;
 	OTFlags flags;
 } TOptMgmt;
+
+typedef struct TRequest {
+	TNetbuf data;
+	TNetbuf opt;
+	OTSequence sequence;
+} TRequest;
+
+typedef struct TReply {
+	TNetbuf data;
+	TNetbuf opt;
+	OTSequence sequence;
+} TReply;
+
+typedef struct TUnitRequest {
+	TNetbuf addr;
+	TNetbuf opt;
+	TNetbuf udata;
+	OTSequence sequence;
+} TUnitRequest;
+
+typedef struct TUnitReply {
+	TNetbuf opt;
+	TNetbuf udata;
+	OTSequence sequence;
+} TUnitReply;
+
+enum {
+	T_BIND = 1,
+	T_OPTMGMT = 2,
+	T_CALL = 3,
+	T_DIS = 4,
+	T_UNITDATA = 5,
+	T_UDERROR = 6,
+	T_INFO = 7,
+	T_REPLYDATA = 8,
+	T_REQUESTDATA = 9,
+	T_UNITREQUEST = 10,
+	T_UNITREPLY = 11,
+};
 
 typedef struct OTAddress {
 	OTAddressType fAddressType;
@@ -598,6 +641,34 @@ enum {
 	kOTNoDeviceType = 0,
 	kOTEthernetDevice = 10
 };
+
+enum {
+	kOTUnknownBusPort = 0,
+	kOTMotherboardBus = 1,
+	kOTNuBus = 2,
+	kOTPCIBus = 3,
+	kOTGeoPort = 4,
+	kOTPCCardBus = 5,
+	kOTFireWireBus = 6,
+	kOTLastBusIndex = 15,
+	kOTPseudoDevice = 1023,
+	kOTLastDeviceIndex = 1022,
+	kOTLastSlotNumber = 255,
+	kOTLastOtherNumber = 255,
+};
+
+extern OTPortRef OTCreatePortRef(OTBusType busType, OTDeviceType devType, OTSlotNumber slot, UInt16 other);
+extern UInt16 OTGetBusTypeFromPortRef(OTPortRef ref);
+extern OTSlotNumber OTGetSlotFromPortRef(OTPortRef ref, UInt16* other);
+extern OTPortRef OTSetDeviceTypeInPortRef(OTPortRef ref, OTDeviceType devType);
+extern OTPortRef OTSetBusTypeInPortRef(OTPortRef ref, OTBusType busType);
+extern Boolean OTFindPort(OTPortRecord* portRecord, const char* portName);
+extern Boolean OTFindPortByRef(OTPortRecord* portRecord, OTPortRef ref);
+extern OSStatus OTRegisterAsClientInContext(OTClientName name, OTNotifyUPP proc, OTClientContextPtr clientContext);
+extern OSStatus OTUnregisterAsClientInContext(OTClientContextPtr clientContext);
+extern void* OTAllocInContext(EndpointRef ref, OTStructType structType, UInt32 fields, OSStatus* err,
+	OTClientContextPtr clientContext);
+extern OTResult OTFree(void* ptr, OTStructType structType);
 
 extern Boolean OTGetIndexedPort(OTPortRecord* record, OTItemCount index);
 extern OTDeviceType OTGetDeviceTypeFromPortRef(OTPortRef ref);

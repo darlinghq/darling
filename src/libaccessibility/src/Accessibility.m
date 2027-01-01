@@ -113,12 +113,6 @@ void* _AXSAccessibilityCopyiTunesPreference(void)
     return NULL;
 }
 
-void* _AXSAccessibilityEnabled(void)
-{
-    if (verbose) puts("STUB: _AXSAccessibilityEnabled called");
-    return NULL;
-}
-
 void* _AXSAccessibilityEnablers(void)
 {
     if (verbose) puts("STUB: _AXSAccessibilityEnablers called");
@@ -158,12 +152,6 @@ void* _AXSAllowOpaqueTouchGestures(void)
 void* _AXSAppleTVRemoteUsesSimpleGestures(void)
 {
     if (verbose) puts("STUB: _AXSAppleTVRemoteUsesSimpleGestures called");
-    return NULL;
-}
-
-void* _AXSApplicationAccessibilityEnabled(void)
-{
-    if (verbose) puts("STUB: _AXSApplicationAccessibilityEnabled called");
     return NULL;
 }
 
@@ -248,12 +236,6 @@ void* _AXSAuditInspectionModeEnabled(void)
 void* _AXSAutoBrightnessEnabled(void)
 {
     if (verbose) puts("STUB: _AXSAutoBrightnessEnabled called");
-    return NULL;
-}
-
-void* _AXSAutomationEnabled(void)
-{
-    if (verbose) puts("STUB: _AXSAutomationEnabled called");
     return NULL;
 }
 
@@ -404,12 +386,6 @@ void* _AXSColorTintFilterEnabled(void)
 void* _AXSColorTintSetEnabled(void)
 {
     if (verbose) puts("STUB: _AXSColorTintSetEnabled called");
-    return NULL;
-}
-
-void* _AXSCommandAndControlEnabled(void)
-{
-    if (verbose) puts("STUB: _AXSCommandAndControlEnabled called");
     return NULL;
 }
 
@@ -1124,12 +1100,6 @@ void* _AXSSetAttentionAwarenessFeaturesEnabled(void)
 void* _AXSSetAuditInspectionModeEnabled(void)
 {
     if (verbose) puts("STUB: _AXSSetAuditInspectionModeEnabled called");
-    return NULL;
-}
-
-void* _AXSSetAutomationEnabled(void)
-{
-    if (verbose) puts("STUB: _AXSSetAutomationEnabled called");
     return NULL;
 }
 
