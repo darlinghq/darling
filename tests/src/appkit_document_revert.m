@@ -51,10 +51,18 @@ static id standInAlloc(id self, SEL _cmd)
     NSInteger shownCode;
 }
 - (void)bringBack:(NSString *)earlier;
+- (void)revertFrom:(NSString *)path;
 @end
 
 @implementation RVDocument
 - (void)bringBack:(NSString *)earlier { text = [earlier copy]; }
+// An undo action that registers its inverse and then reverts.
+- (void)revertFrom:(NSString *)path
+{
+    [[self undoManager] registerUndoWithTarget: self selector: @selector(bringBack:) object: @"discarded"];
+    expect([self revertToContentsOfURL: [NSURL fileURLWithPath: path] ofType: @"public.plain-text" error: NULL],
+        @"in undo: reverted");
+}
 - (NSData *)dataOfType:(NSString *)type error:(NSError **)error
 {
     return [text dataUsingEncoding: NSUTF8StringEncoding];
@@ -188,6 +196,30 @@ static id standInAlloc(id self, SEL _cmd)
 - (BOOL)isRegularFile { return YES; }
 - (BOOL)isDirectory { return NO; }
 - (NSData *)regularFileContents { return nil; }
+@end
+
+// An observer of the application's that raises when a group closes.
+@interface RVRaiser : NSObject
+- (void)closing:(NSNotification *)note;
+@end
+
+@implementation RVRaiser
+- (void)closing:(NSNotification *)note { [NSException raise: @"RVException" format: @"the test's observer raises"]; }
+@end
+
+// A manager whose groups stay open. After 50 tries it closes them, so that a loop that does not give up still ends.
+@interface RVStuckManager : NSUndoManager {
+@public
+    int ends;
+}
+@end
+
+@implementation RVStuckManager
+- (void)endUndoGrouping
+{
+    if (++ends > 50)
+        [super endUndoGrouping];
+}
 @end
 
 static void revert(RVDocument *document, NSString *name)
@@ -364,6 +396,58 @@ int main(void)
     revert(document, @"package");
     expect(document->told == 0 && [document->text isEqualToString: @"saved"] && ![document isDocumentEdited],
         @"package: reverted");
+
+    printf("step: %s\n", "reverted from inside an undo action");
+    RVDocument *undoing = changed([RVDataReader class], path);
+    NSUndoManager *manager = [undoing undoManager];
+    // Darling's -removeAllActions keeps open groups, so they are closed first.
+    while ([manager groupingLevel] > 0)
+        [manager endUndoGrouping];
+    [manager removeAllActions];
+    [manager registerUndoWithTarget: undoing selector: @selector(revertFrom:) object: path];
+    @try {
+        [manager undo];
+    } @catch (NSException *exception) {
+        expect(NO, @"in undo: no exception");
+    }
+    expect(![manager isUndoing], @"in undo: the undo finished");
+    expectNothingToUndo(undoing, manager, @"in undo");
+    [manager registerUndoWithTarget: undoing selector: @selector(bringBack:) object: @"saved"];
+    while ([manager groupingLevel] > 0)
+        [manager endUndoGrouping];
+    expect([undoing isDocumentEdited], @"in undo: a later edit counts");
+
+    printf("step: %s\n", "an observer that raises");
+    RVDocument *observed = changed([RVDataReader class], path);
+    manager = [observed undoManager];
+    RVRaiser *raiser = [[[RVRaiser alloc] init] autorelease];
+    [[NSNotificationCenter defaultCenter] addObserver: raiser selector: @selector(closing:)
+        name: NSUndoManagerWillCloseUndoGroupNotification object: manager];
+    BOOL raised = NO;
+    @try {
+        [observed revertToContentsOfURL: [NSURL fileURLWithPath: path] ofType: @"public.plain-text" error: NULL];
+    } @catch (NSException *exception) {
+        raised = YES;
+    }
+    expect(raised, @"raising observer: the exception reaches the caller");
+    [[NSNotificationCenter defaultCenter] removeObserver: raiser];
+    while ([manager groupingLevel] > 0)
+        [manager endUndoGrouping];
+    [observed updateChangeCount: NSChangeCleared];
+    [manager registerUndoWithTarget: observed selector: @selector(bringBack:) object: @"saved"];
+    while ([manager groupingLevel] > 0)
+        [manager endUndoGrouping];
+    expect([observed isDocumentEdited], @"raising observer: a later edit counts");
+
+    printf("step: %s\n", "a group that stays open");
+    RVDocument *stuck = changed([RVDataReader class], path);
+    RVStuckManager *stays = [[[RVStuckManager alloc] init] autorelease];
+    [stuck setUndoManager: stays];
+    [stays beginUndoGrouping];
+    NSInteger level = [stays groupingLevel];
+    expect([stuck revertToContentsOfURL: [NSURL fileURLWithPath: path] ofType: @"public.plain-text" error: NULL],
+        @"open group: reverted");
+    expect(stays->ends <= level, @"open group: no more tries than groups");
 
     // A reader that takes data follows a link, as on macOS (hosted run 53105258827).
     struct { NSString *name; Class kind; } linked[] = {
