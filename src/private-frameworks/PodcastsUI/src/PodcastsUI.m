@@ -2,26 +2,29 @@
 // Copyright (C) 2026 Darling Developers
 
 #import "PodcastsUIShims.h"
+#import <darling-stub-class.h>
 #include <math.h>
 
-@implementation IMAVPlayer @end
-@implementation IMExpandingLabel @end
-@implementation IMImageStore @end
-@implementation IMMediaRemoteController @end
-@implementation IMPlayerItem @end
-@implementation IMPlayerManifest @end
-@implementation MTAlertController @end
-@implementation MTImageDownloader @end
-@implementation MTImageStore @end
-@implementation MTNowPlayingIndicatorView @end
-@implementation MTUIFocusedTouchGestureRecognizer @end
-@implementation MTURLSessionManager @end
-@implementation PUIApplicationStateMonitor @end
-@implementation PUIAssetDownloaders @end
-@implementation PUIFeedManagerArtworkBridge @end
-@implementation PUIModalSheet @end
-@implementation PUIObjCArtworkProvider @end
-@implementation PUIRestrictionsController @end
+// Stubs: every message that the superclass does not answer gives nil, NO or 0 and is logged.
+#define PUI_STUB_CLASS(name) @implementation name DARLING_STUB_FORWARDING_METHODS @end
+PUI_STUB_CLASS(IMAVPlayer)
+PUI_STUB_CLASS(IMExpandingLabel)
+PUI_STUB_CLASS(IMImageStore)
+PUI_STUB_CLASS(IMMediaRemoteController)
+PUI_STUB_CLASS(IMPlayerItem)
+PUI_STUB_CLASS(IMPlayerManifest)
+PUI_STUB_CLASS(MTAlertController)
+PUI_STUB_CLASS(MTImageDownloader)
+PUI_STUB_CLASS(MTImageStore)
+PUI_STUB_CLASS(MTNowPlayingIndicatorView)
+PUI_STUB_CLASS(MTUIFocusedTouchGestureRecognizer)
+PUI_STUB_CLASS(MTURLSessionManager)
+PUI_STUB_CLASS(PUIApplicationStateMonitor)
+PUI_STUB_CLASS(PUIAssetDownloaders)
+PUI_STUB_CLASS(PUIFeedManagerArtworkBridge)
+PUI_STUB_CLASS(PUIModalSheet)
+PUI_STUB_CLASS(PUIObjCArtworkProvider)
+PUI_STUB_CLASS(PUIRestrictionsController)
 
 // Our own values: each string is its symbol's name.
 #define PUI_DEFINE_STRING(name) NSString *const name = @#name;
