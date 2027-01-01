@@ -26,7 +26,7 @@ struct World
 {
 	std::unordered_map<AudioObjectID, std::unique_ptr<AudioHardwareImpl>> map;
 	Fake f;
-	World() { fake = &f; DHResetForTest(); DHGetTuning() = DHTuning(); DHGetHooks().endDelayMs = DHGetHooks().destroyGapMs = DHGetHooks().preCallMs = DHGetHooks().timeGapMs = 0; DHGetHooks().failThread = false; DHGetTuning().retryMs = 60; DHGetTuning().limitRetryMs = 300; DHInitObjects(map); }
+	World() { fake = &f; DHResetForTest(); DHGetTuning() = DHTuning(); DHGetHooks().endDelayMs = DHGetHooks().destroyGapMs = DHGetHooks().preCallMs = DHGetHooks().timeGapMs = DHGetHooks().wakeGapMs = 0; DHGetHooks().failThread = false; DHGetTuning().retryMs = 60; DHGetTuning().limitRetryMs = 300; DHInitObjects(map); }
 	~World() { DHDrain(); fake = nullptr; }
 	DHLink ensure(DHHandle *h = nullptr) { DHHandle x; return DHEnsure(h ? h : &x); }
 	AudioHardwareImplDH *dev() { return DHDevice(); }

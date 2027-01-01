@@ -81,7 +81,10 @@ OSStatus AudioHardwareImplDH::start(AudioDeviceIOProcID id, AudioTimeStamp*, UIn
 			return paramErr;
 		auto it = m_slots.find(id);
 		if (it != m_slots.end() && it->second.st == kStopping && !AudioHardwareStreamDH::inIOThread())
-			m_cv.wait(g, [&] { return !m_slots.count(id) || m_dying.count(id); }); // a stop that is being joined: then start
+		{
+			const uint64_t gen = it->second.gen; // wait for that stop, not for whoever starts the ID after it
+			m_cv.wait(g, [&] { auto i = m_slots.find(id); return i == m_slots.end() || i->second.gen != gen || m_dying.count(id); });
+		}
 		if (m_dying.count(id) || m_slots.count(id))
 			return paramErr;
 		{
@@ -93,7 +96,7 @@ OSStatus AudioHardwareImplDH::start(AudioDeviceIOProcID id, AudioTimeStamp*, UIn
 			proc = pr->second.first;
 			clientData = pr->second.second;
 		}
-		m_slots[id];
+		m_slots[id].gen = ++m_slotGen;
 	}
 	auto done = [&](OSStatus status) { finishSlot(id); return status; };
 
@@ -187,13 +190,27 @@ OSStatus AudioHardwareImplDH::stop(AudioDeviceIOProcID id)
 		{
 			it->second.cancel = true;
 			if (!io) // an IOProc does not wait for an open; the start sees the flag
-				m_cv.wait(g, [&] { auto i = m_slots.find(id); return i == m_slots.end() || i->second.st != kStarting; });
+			{
+				const uint64_t gen = it->second.gen;
+				m_cv.wait(g, [&] { auto i = m_slots.find(id); return i == m_slots.end() || i->second.gen != gen || i->second.st != kStarting; });
+			}
 			return kAudioHardwareNotRunningError;
 		}
 		if (it->second.st == kStopping)
 		{
 			if (!io)
-				m_cv.wait(g, [&] { return !m_slots.count(id); });
+			{
+				const uint64_t gen = it->second.gen; // this life of the ID, not the next one
+				for (;;)
+				{
+					auto i = m_slots.find(id);
+					if (i == m_slots.end() || i->second.gen != gen)
+						break;
+					m_cv.wait(g);
+					if (DHGetHooks().wakeGapMs) // a waiter that is slow to run after its wake, as on a loaded machine
+					{ g.unlock(); std::this_thread::sleep_for(std::chrono::milliseconds(DHGetHooks().wakeGapMs)); g.lock(); }
+				}
+			}
 			return kAudioHardwareNotRunningError;
 		}
 		s = it->second.s;

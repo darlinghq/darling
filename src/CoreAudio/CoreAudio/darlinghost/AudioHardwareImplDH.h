@@ -86,12 +86,13 @@ private:
 	// From inside an IOProc, stop and destroy do not wait for a call that runs on another thread: what is promised is that no call BEGINS
 	// after they return, and that a call of the same stream on its own thread is the last one.
 	enum SlotState { kStarting, kRunning, kStopping };
-	struct Slot { SlotState st = kStarting; bool cancel = false; std::shared_ptr<AudioHardwareStreamDH> s; };
+	struct Slot { SlotState st = kStarting; bool cancel = false; uint64_t gen = 0; std::shared_ptr<AudioHardwareStreamDH> s; }; // gen: one number for each life of an ID, so that a waiter waits for its slot and not for the ID
 	std::mutex m_mu;
 	std::condition_variable m_cv; // a slot changed
 	std::map<AudioDeviceIOProcID, Slot> m_slots;
 	std::set<AudioDeviceIOProcID> m_dying;
 	uint64_t m_seq = 0; // the order of starts, under m_mu
+	uint64_t m_slotGen = 0; // the next Slot::gen, under m_mu
 	void finishSlot(AudioDeviceIOProcID id); // the slot is over: remove it, wake the waiters, end the time line if nothing runs
 	mutable std::recursive_mutex m_bsMu; // m_bufferSize and m_asbd.mSampleRate: the base class has no lock for them; taken around its reads too
 	std::mutex m_timeMu; // the time line and its epoch; a leaf, nothing is called with it held

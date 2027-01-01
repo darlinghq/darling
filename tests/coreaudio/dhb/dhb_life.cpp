@@ -119,6 +119,39 @@ static void stopOther()
 	CHECK("stop of another stream from an IOProc: no call begins after it returned", bad, 0);
 }
 
+// Stops that wait for the join of the first must not wait for the stream that a start begins after it: several wait, and a start of
+// the same ID waits with them and gets the slot as soon as the join is over.
+static void secondStop()
+{
+	World w;
+	Io io;
+	io.onCall = [](int) { sleepMs(120); }; // the join of a stop takes a while
+	const AudioDeviceIOProcID id = mk(w, io);
+	CHECK("second stop: start", w.dev()->start(id, nullptr, 0), 0);
+	waitFor([&] { return io.entered >= 1; });
+	using Clock = std::chrono::steady_clock;
+	auto ms = [] { return long(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now().time_since_epoch()).count()); };
+	std::atomic<long> aReturned{0}, startReturned{0};
+	std::atomic<int> late{0}, bDone{0};
+	std::atomic<OSStatus> src{-1};
+	DHGetHooks().wakeGapMs = 150;
+	std::thread a([&] { w.dev()->stop(id); aReturned = ms(); });
+	sleepMs(30); // a is in the join
+	std::thread c([&] { src = w.dev()->start(id, nullptr, 0); startReturned = ms(); });
+	sleepMs(20); // c waits first, the stops after it
+	std::vector<std::thread> bs;
+	for (int i = 0; i < 6; i++)
+		bs.emplace_back([&] { w.dev()->stop(id); if (ms() - aReturned > 250 || !aReturned) late++; bDone++; });
+	a.join();
+	sleepMs(700); // the stream that c started lives on for this long
+	w.dev()->stop(id); // (a stop that waited for its life returns only now)
+	for (auto &t : bs) t.join();
+	c.join();
+	CHECK("second stop: the start that waited got the ID", src.load(), 0);
+	CHECK("second stop: each stop returned with the join it waited for, not with the life of the next stream", late.load(), 0);
+	w.dev()->destroyIOProcID(id);
+}
+
 // No thread to be had: the start fails, and the channel is closed once (a second close would close another stream's handle).
 static void noThread()
 {
@@ -144,4 +177,5 @@ void life()
 	startAgainstDestroy();
 	oldEndLate();
 	stopOther();
+	secondStop();
 }

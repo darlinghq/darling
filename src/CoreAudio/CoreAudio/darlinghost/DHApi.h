@@ -39,6 +39,7 @@ struct DHHooks {
 	std::atomic<uint32_t> endDelayMs{0};    // the job that ends a stream waits this long first
 	std::atomic<uint32_t> destroyGapMs{0};  // a destroy waits this long between the stop and the end of the ID
 	std::atomic<uint32_t> preCallMs{0};     // a stream thread waits this long before the gate of each IOProc call
+	std::atomic<uint32_t> wakeGapMs{0};     // a stop that waits for a join runs this long after its wake before it looks (a slow machine)
 	std::atomic<uint32_t> timeGapMs{0};     // getCurrentTime waits this long between reading the clock and answering
 	std::atomic<bool> failThread{false};    // the thread of a stream cannot be made
 };
