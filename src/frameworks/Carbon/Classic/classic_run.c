@@ -2796,7 +2796,7 @@ static int run_desk_host(struct run *r)
 
 	/* The accessory finds QuickDraw's globals as in any application: A5 points at the pointer to the port, which is the
 	   last of the globals, below A5 (Inside Macintosh volume I, QuickDraw, "InitGraf") */
-	classic_InitGraf((void *)(uintptr_t)(r->l->img.a5 - 4));
+	classic_InitGraf(cg_host(&r->l->env, r->l->img.a5 - 4));  /* a guest address, in a window too */
 	classic_InitFonts();
 	classic_InitWindows();
 	classic_InitMenus();
