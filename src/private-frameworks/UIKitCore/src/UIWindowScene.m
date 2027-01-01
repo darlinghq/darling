@@ -27,7 +27,8 @@
 static const CGSize defaultSceneSize = { 1024, 768 };
 
 /* Darling's own, not Apple's: says per touch whether a view follows it. Asked when a drag starts, before the touch's
- * phase and location are updated; the view may not have seen the touch yet and then decides from the touch itself. */
+ * phase and location are updated; the view may not have seen the touch yet and then decides from the touch itself.
+ * Only Mac Catalyst programs are asked: in an iOS program an override of touchesMoved:withEvent: always keeps the drag. */
 @interface UIView (DarlingWindowDrag)
 - (BOOL)_darlingFollowsTouch:(UITouch *)touch;
 @end
@@ -225,7 +226,7 @@ static BOOL followsMovingTouch(UIView *view)
 		BOOL moved = NO, answers = NO;
 		for (unsigned i = 0; i < count; i++) {
 			moved |= method_getName(methods[i]) == @selector(touchesMoved:withEvent:);
-			answers |= method_getName(methods[i]) == @selector(_darlingFollowsTouch:);
+			answers |= !_UIKitIsIOS() && method_getName(methods[i]) == @selector(_darlingFollowsTouch:);
 		}
 		free(methods);
 		if (answers) /* It is asked later, for its own override and those above it. */
@@ -258,6 +259,8 @@ static BOOL leavesDragToWindow(UIView *view)
 /* Whether a view that answers for itself wants this touch. */
 static BOOL claimsTouch(UITouch *touch)
 {
+	if (_UIKitIsIOS())
+		return NO;
 	for (UIView *view = [touch view]; view != nil; view = [view superview])
 		if ([view respondsToSelector:@selector(_darlingFollowsTouch:)] && [view _darlingFollowsTouch:touch])
 			return YES;

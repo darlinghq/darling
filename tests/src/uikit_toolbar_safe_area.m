@@ -8,6 +8,8 @@
 #import <AppKit/NSToolbarItem.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
+#include <dlfcn.h>
+#include <mach-o/loader.h>
 #include <math.h>
 #include <stdio.h>
 
@@ -15,6 +17,21 @@ static int failures, windowDrags, itemActions, contentActions, taps, moves, canc
 #define CHECK(c) do { if (!(c)) { printf("FAIL line %d: %s\n", __LINE__, #c); failures++; } } while (0)
 #define EQUAL(a, b) do { double x_ = (a), y_ = (b); \
 	if (fabs(x_ - y_) > 0.01) { printf("FAIL line %d: %s is %g, not %g\n", __LINE__, #a, x_, y_); failures++; } } while (0)
+
+/* UIKit asks dyld for the platform each time. While this is set it hears that the program is one for iOS. */
+static uint32_t pretendedPlatform;
+extern uint32_t dyld_get_active_platform(void);
+static uint32_t activePlatform(void) { return pretendedPlatform ? pretendedPlatform : dyld_get_active_platform(); }
+struct replacement { const void *replacement, *original; };
+extern void dyld_dynamic_interpose(const struct mach_header *image, const struct replacement *array, size_t count);
+
+static void answerForUIKit(void)
+{
+	static const struct replacement platform = { (const void *)activePlatform, (const void *)dyld_get_active_platform };
+	Dl_info info;
+	CHECK(dladdr((__bridge const void *)[UIView class], &info) != 0);
+	dyld_dynamic_interpose(info.dli_fbase, &platform, 1);
+}
 
 @interface TellingView : UIView
 @property (nonatomic) int changes;
@@ -260,6 +277,19 @@ static void noteDrag(id self, SEL _cmd, id event) { windowDrags++; }
 	EQUAL(moving.asked, 0);
 	CHECK(moves > 0);
 	[moving removeFromSuperview];
+	/* An iOS program's view is not asked: its override keeps the drag. */
+	answering.follows = NO;
+	answering.asked = moves = cancels = 0;
+	[_window addSubview:answering];
+	answerForUIKit();
+	pretendedPlatform = PLATFORM_IOS;
+	drag(empty, CGPointMake(40, 0));
+	pretendedPlatform = 0;
+	EQUAL(windowDrags, 2);
+	EQUAL(answering.asked, 0);
+	EQUAL(cancels, 0);
+	CHECK(moves > 0);
+	[answering removeFromSuperview];
 
 	/* Hiding and showing the toolbar. */
 	_navigation.additionalSafeAreaInsets = UIEdgeInsetsZero;
