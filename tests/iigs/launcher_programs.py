@@ -119,6 +119,9 @@ def write(out):
 	# TLTextMountVolume, whose dialog stays until it is answered. The texts are of odd and even lengths.
 	program(out, "Asks for a disk", [*MANAGERS, word(0), ("push", "line1"), ("push", "line2"), ("push", "yes"), ("push", "no"), tool(0x1201),
 		"68", *QUIT], [("line1", b"\x0cInsert disk:"), ("line2", b"\x05Data2"), ("yes", b"\x02OK"), ("no", b"\x06Cancel")])
+	# GetFileInfo of GS/OS for the boot file on the system disk, which "*" stands for. A software break if it is not there.
+	program(out, "Looks for the boot file", ["22 a8 00 e1 06 20", ("long", "info"), "90 02 00 00", *QUIT],
+		[("path", b"\x08\0*/PRODOS"), ("info", b"\2\0\0\0\0\0\0\0")], [("info", 2, "path")])
 	program(out, "Breaks", ["00 00"])
 	# Quit with the path of a program that is to be started next
 	program(out, "Starts another", ["22 a8 00 e1 29 20", ("long", "next"), "00 00"], [("path", b"\6\0Breaks"), ("next", b"\1\0\0\0\0\0")],
