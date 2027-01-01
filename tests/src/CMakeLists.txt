@@ -81,7 +81,15 @@ darling_guest_test(launchservices_open_relative_path LIBRARIES AppKit CoreServic
 # Which save operations leave an NSDocument edited and at its file.
 darling_guest_test(appkit_document_save_copy ARCHS x86_64 i386 arm64 LIBRARIES AppKit)
 # LaunchServices: items opened before launchservicesd has registered the applications, in a prefix of its own
-add_test(NAME launchservices_first_start COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/../launchservices-first-start.sh)
+set(first_lookups)
+foreach (arch x86_64 i386)
+	if (arch IN_LIST DARLING_ARCHS)
+		add_darling_executable(launchservices_first_lookups_${arch} ARCHS ${arch} SOURCES launchservices_first_lookups.c)
+		target_link_libraries(launchservices_first_lookups_${arch} CoreServices sqlite3)
+		list(APPEND first_lookups $<TARGET_FILE:launchservices_first_lookups_${arch}>)
+	endif()
+endforeach()
+add_test(NAME launchservices_first_start COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/../launchservices-first-start.sh darling ${first_lookups})
 set_tests_properties(launchservices_first_start PROPERTIES TIMEOUT 900 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
 # LaunchServices: the applications inside an application, and the types they declare
 darling_guest_test(launchservices_nested_applications LIBRARIES CoreServices)
