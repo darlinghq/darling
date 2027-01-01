@@ -20,5 +20,3 @@ binary was inspected.
 | Dylib versions `1.0.0`, 64-bit only | guess |
 
 Nothing is recorded or sent.
-
-The debug menu rows need `TeaUI`, so a build without it leaves them out.
