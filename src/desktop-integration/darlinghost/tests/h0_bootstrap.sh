@@ -86,6 +86,28 @@ bootstrap_cases()
 	check "bootstrap: dh-run and the reader of its stderr pipe killed, a guest connected: the provider still answers PING" "$(sed 's/ pv=.*//' "$RUN/pipe-out" 2> /dev/null)" "ping=0 connect=-11"
 	check "bootstrap: and ends within 2 s after the guest's end" "$([ -n "$pp" ] && gone $pp && echo gone)" gone
 	[ -z "$gp" ] || kill $gp 2> /dev/null; [ -z "$pp" ] || kill $pp 2> /dev/null
+	# dh-run loses its own SIGPIPE handler: its stderr is a pipe whose reader died, then the provider is killed, and the line "provider exited" would kill dh-run
+	# with SIGPIPE (141) before its cleanup; with the handler it returns 6 and the guest is gone
+	rm -f "$RUN/dr-ready" "$RUN/dr-go" "$RUN/dr-out" "$RUN/dr-reader"
+	perl -e 'pipe(R, W); $p = fork; if (!$p) { close W; open STDIN, "<&R"; exec "/bin/sleep", "60" } close R; open(F, ">", shift); print F "$p\n"; close F; open STDERR, ">&W"; close W; exec @ARGV' "$RUN/dr-reader" \
+		"$B/dh-run" --provider "$B/dh-provider" -- "$B/h0_boot_client" hold "$RUN/dr-ready" "$RUN/dr-go" "$RUN/dr-out" > /dev/null & rp=$!
+	for i in $(seq 100); do [ -e "$RUN/dr-ready" ] && [ -s "$RUN/dr-reader" ] && break; sleep 0.1; done
+	pp=$(kid $rp "$pd/dh-provider"); gp=$(kid $rp h0_boot_client)
+	kill -9 "$(cat "$RUN/dr-reader")" 2> /dev/null; sleep 0.3; [ -z "$pp" ] || kill -9 $pp; wait $rp; rc=$?
+	check "bootstrap: the reader of dh-run's stderr dead, then the provider killed: dh-run ends with 6 and the guest is gone, not 141" "$rc:$([ -n "$gp" ] && gone $gp && echo gone)" 6:gone
+	# a kernel object as the CONNECT's client port: a send to it kills the sender (EXC_GUARD), and the provider sends DISCONNECTED to that port. Refused with
+	# DH_E_INVAL (-1); a PING and a plain CONNECT of the same guest go on working, so the provider lives
+	local kk kname=(x "memory entry" semaphore "host port" clock)
+	for kk in 1 2 3 4; do
+		rm -f "$RUN/ko-out" "$RUN/ko-ready"
+		bound 60 /dev/null "$B/dh-run" --provider "$B/dh-provider" -- "$B/h0_boot_client" kobj $kk "$RUN/ko-out" "$RUN/ko-ready" 2> "$RUN/err-ko$kk"; rc=$?
+		check "bootstrap: a ${kname[$kk]} as the client port: CONNECT gets DH_E_INVAL, the provider answers a PING and a plain CONNECT" "$(cat "$RUN/ko-out" 2> /dev/null):dh-run=$rc" "kobj=-1 ping=0 again=0:dh-run=0"
+	done
+	# A send-once right that the kernel gave the guest (the reply port of its own exception message, it is its own exception handler) as the reply port of a
+	# PING: the kernel kills the SENDER at the send, the provider never sees the right. The guest is killed (137) and the same provider answers a second program.
+	rm -f "$RUN/ex-out" "$RUN/ex-ready" "$RUN/ko-out" "$RUN/ko-ready" "$RUN/ex-rc"
+	bound 60 /dev/null "$B/dh-run" --provider "$B/dh-provider" -- /bin/sh -c "\"$B/h0_boot_client\" exc \"$RUN/ex-out\" \"$RUN/ex-ready\"; echo \$? > \"$RUN/ex-rc\"; \"$B/h0_boot_client\" kobj 0 \"$RUN/ko-out\" \"$RUN/ko-ready\"" 2> "$RUN/err-ex"; rc=$?
+	check "bootstrap: the kernel's send-once right as reply port: the sender is killed, the provider still answers a second program" "$(cat "$RUN/ex-rc" 2> /dev/null):$(cat "$RUN/ko-out" 2> /dev/null):dh-run=$rc" "137:kobj=0 ping=0 again=0:dh-run=0"
 	# dh-run gone before the check-in: a registered port that is dead
 	"$P" --set-dead "$B/dh-provider" > /dev/null 2> "$RUN/err-kill3"; rc=$?
 	check "bootstrap: a launcher that is dead before the provider's check-in: the provider ends with 3 at once" "$rc" 3
@@ -96,6 +118,7 @@ bootstrap_cases()
 	sleep 0.1; pp=$(kid $rp "$pd/dh-provider"); gp=$(kid $rp h0_boot_client); kill -9 $rp; wait $rp 2> /dev/null
 	for i in $(seq 100); do [ -z "$gp" ] || kill -0 $gp 2> /dev/null || break; sleep 0.1; done
 	check "bootstrap: 200 connects while dh-run is killed: 200 answers, each OK (0) or PROVIDER_GONE (-11), none later than 1 s" "$(wc -l < "$RUN/loop-out" | tr -d ' '):$(grep -cvE '^(0|-11)$' "$RUN/loop-out")" 200:0
+	check "bootstrap: and both answers happened: at least one OK and at least one PROVIDER_GONE" "$(grep -c '^0$' "$RUN/loop-out" | awk '{ print ($1 > 0) }'):$(grep -c '^-11$' "$RUN/loop-out" | awk '{ print ($1 > 0) }')" 1:1
 	check "bootstrap: and after the first PROVIDER_GONE never OK again" "$(awk '$1 == -11 { g = 1 } g && $1 == 0 { b++ } END { print b + 0 }' "$RUN/loop-out")" 0
 	[ -z "$pp" ] || { gone $pp || kill $pp 2> /dev/null; }
 	# Two guests of one dh-run (the direct guest starts them one after the other): one provider, the same pidversion, each its own connection; the first

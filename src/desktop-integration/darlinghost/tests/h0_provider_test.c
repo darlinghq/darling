@@ -337,7 +337,7 @@ int main(int argc, char **argv)
 	{ const char *kn[] = { "memory entry", "semaphore", "host", "task name", "clock" }; rep_t kr; char n[96]; // a guest's client port that is a kernel object
 		for (int k = 0; k < DH_HOSTILE_KINDS; k++) {
 			mach_port_t p = dh_hostile_port(k); int c = connect_ex(svc, p, DH_API_VERSION, 0, &kr);
-			snprintf(n, sizeof n, "connect: a %s as the client port: the provider answers", kn[k]); expect(n, c, 0);
+			snprintf(n, sizeof n, "connect: a %s as the client port: the provider answers DH_E_INVAL", kn[k]); expect(n, c ? 1000 : kr.st, DH_E_INVAL);
 			if (!c && kr.st == DH_OK) { drop(kr.conn); pump(3); }
 			mach_port_deallocate(mach_task_self(), p);
 		}

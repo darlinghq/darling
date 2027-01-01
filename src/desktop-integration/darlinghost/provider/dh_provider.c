@@ -3,6 +3,7 @@
 // Host code: no arch assumptions, one serial queue, so no locks.
 #include "dh_bootstrap_raw.h"
 #include "dh_regport.h"
+#include "dh_pbell.h"
 #include <servers/bootstrap.h>
 #include "dh_channel_core.h"
 #include "dh_proto.h"
@@ -133,7 +134,7 @@ static void maybe_free(struct conn *c)
 	if (c->pending || c->o.n) return;
 	c->used = 0;
 	fprintf(stderr, "dh-provider: teardown conn=%u reason=%s conns=%d ports=%d\n", c->o.id, c->reason, nconns(), nports());
-	if (launcher_gone && !nconns()) { fprintf(stderr, "dh-provider: the launcher is gone and the last connection is closed: ending\n"); exit(0); }
+	if (launcher_gone && !nconns()) { fprintf(stderr, "dh-provider: the launcher is gone and the last connection is closed: ending\n"); _exit(0); } // _exit: nothing to flush (stderr is unbuffered), and no handler or atexit code runs while a source of ours may be in the middle of a callback
 }
 void dh_conn_idle(dh_chan_owner *o) { struct conn *c = (struct conn *)((char *)o - offsetof(struct conn, o)); if (c->dying) maybe_free(c); }
 
@@ -260,6 +261,9 @@ static void on_connect(mach_msg_header_t *h)
 	if (launcher_gone) { refuse(h, DH_E_PROVIDER_GONE); return; } // dh-run is gone: there is no new provider without a new dh-run; the client gets an answer, never a wait
 	if (!sender(h, &pid, &pv)) { refuse(h, DH_E_INVAL); return; }
 	if (!dh_foreign_right(client)) { refuse(h, DH_E_INVAL); return; } // a port of ours: it would never die before us, and the connection with it
+	// We send DH_MSG_DISCONNECTED to this port. A send to a kernel object (memory entry, semaphore, host, task name, clock) kills the sender with
+	// EXC_GUARD, so the provider would die for everybody; a dead name cannot be told from a port that died later. Same check as for doorbells.
+	if (!dh_bell_target_ok(client)) { refuse(h, DH_E_INVAL); return; }
 	if ((q->body.api_version >> 16) != (DH_API_VERSION >> 16)) { refuse(h, DH_E_VERSION); return; } // exact major match
 	if (q->body.flags & ~(DH_OFFSCREEN | DH_TEST)) { refuse(h, DH_E_INVAL); return; } // unknown flag bits
 	if (driver_pid >= 0 && pid == driver_pid && driver_pidversion < 0) driver_pidversion = pv; // the first CONNECT from the named pid binds its pidversion
@@ -314,7 +318,7 @@ static void on_launcher_gone(void)
 	if (launcher_gone) return;
 	launcher_gone = 1;
 	fprintf(stderr, "dh-provider: the launcher (our parent process) is gone: no new connections, %d open\n", nconns());
-	if (!nconns()) { fprintf(stderr, "dh-provider: no connection left: ending\n"); exit(0); }
+	if (!nconns()) { fprintf(stderr, "dh-provider: no connection left: ending\n"); _exit(0); } // _exit, as above
 }
 
 static void on_service_msg(void)

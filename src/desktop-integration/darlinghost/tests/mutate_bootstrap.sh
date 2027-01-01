@@ -60,4 +60,6 @@ mut launcher-gone-never-ends "$PV" 's/^\tif (launcher_gone \&\& !nconns()) {.*$/
 mut parent-1-not-gone "$PV" 's/^\tif (parent > 1) launcher_src = /\tlauncher_src = /' 'starter exited|ends by itself within 3 s' # a starter that is gone before main, so the parent is launchd
 mut provider-no-sigpipe-handler "$PV" 's/sigaction(SIGPIPE, \&pa, 0); } \/\/ before the first output/sigaction(SIGUSR2, \&pa, 0); } \/\/ before the first output/' 'still answers PING' # a dead stderr reader ends the provider
 mut run-ignores-sigpipe "$DR" 's/\.sa_handler = on_sigpipe, \.sa_flags = SA_RESTART/.sa_handler = (on_sigpipe(0), SIG_IGN), .sa_flags = SA_RESTART/' 'default SIGPIPE' # every program dh-run starts would inherit it
+mut provider-client-port-kobject "$PV" 's/if (!dh_bell_target_ok(client)) { refuse(h, DH_E_INVAL); return; }//' 'as the client port' # the provider would send DISCONNECTED to a kernel object and die
+mut run-no-sigpipe-handler "$DR" 's/sigaction(SIGPIPE, \&pa, 0); }$/sigaction(SIGUSR2, \&pa, 0); }/' 'reader of dh-run' # a dead reader of stderr would end dh-run before its teardown
 echo "== $bad not red"; [ $bad -eq 0 ]

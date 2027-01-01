@@ -34,7 +34,7 @@ One machsrv and one provider per launch, shared by everything inside that launch
 connection (64 in all, 8 per pid). Two launches do not see each other, also in the same prefix. The rule that the provider's end depends on: the
 process that hosts machsrv starts the provider itself, after its own last fork, so that it is the provider's direct parent, and neither execs nor
 forks away afterwards. The provider watches that parent process: when it is gone, no new connection is taken (DH_E_PROVIDER_GONE) and the provider
-ends when the last connection is closed. A parent that is gone before the provider's main shows as pid 1 and counts as gone.
+ends when the last connection is closed. A parent that is gone before the provider's main shows as pid 1 and counts as gone. The provider and dh-run install an empty SIGPIPE handler (never SIG_IGN, which programs started later would inherit); a handler goes back to the default on exec, but not in a fork: a later host that forks without exec must reset SIGPIPE to the default in the child before it runs anything of the guest.
 
 For a later launcher that becomes the program itself, with machsrv as its grandchild:
 - (a) the provider keeps no send right to machsrv's service port after the check-in, otherwise machsrv never ends (it ends on no-senders). The
