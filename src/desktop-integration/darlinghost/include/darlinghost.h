@@ -264,7 +264,11 @@ static inline void dh_set_u64(uint32_t *lo, uint32_t *hi, uint64_t v) { *lo = (u
 /* flags: DH_OFFSCREEN, DH_TEST or 0. The client refuses a provider mode it did not ask for with DH_E_PROVIDER: a --test provider unless it passes
    DH_TEST or was launched with DH_PROVIDER_MODE=test (as dh-run --test does), also if it passes DH_OFFSCREEN; an --offscreen provider if flags is 0.
    A connection is offscreen if the client asked for it OR the provider runs offscreen, so a program launched in test mode is, with flags 0 too.
-   A connection belongs to the process that made it and ends when that process exits or execs. */
+   A connection belongs to the process that made it and ends when that process exits or execs.
+   When the process that started the provider (dh-run) is gone, the provider takes no new connection and ends when the last one is closed: a
+   dh_connect then returns DH_E_PROVIDER_GONE at once, also while other connections are alive, and one that was queued when the provider ended
+   gets the same from the kernel's notice. It never waits for a provider that is ending, and there is no new provider without a new dh-run. What
+   counts is the last CONNECTION: a client that closes its last channel and opens another on the same connection is not affected. */
 int32_t dh_connect(uint32_t api_version, uint32_t flags, uint32_t *conn, uint32_t *provider_version, uint32_t *provider_mode);
 int32_t dh_disconnect(uint32_t conn);
 /* Native guests only; emulated ones get DH_E_UNSUPPORTED and poll. ch: a channel, or 0 for the connection queue. *port_name is a port to receive

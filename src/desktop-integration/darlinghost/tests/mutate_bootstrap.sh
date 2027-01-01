@@ -6,15 +6,16 @@ set -uo pipefail
 D="$(cd "$(dirname "$0")/.." && pwd)"; REPO="$(cd "$D/../../.." && pwd)"; ARCHARG=(); [ "${1:-}" = --host ] && { ARCHARG=(--host "$2"); shift 2; }
 bad=0
 T="${TMPDIR:-/tmp}"
-# mut NAME FILE-under-src SED-EXPR CASE-REGEX: the expression must change the file, and the case whose FAIL line matches CASE-REGEX must go red
+# mut NAME FILE-under-src SED-EXPR CASE-REGEX [FILE2 SED-EXPR2]: the expression must change the file, and the case whose FAIL line matches CASE-REGEX must go red
 mut() {
-	local name=$1 file=$2 expr=$3 want=$4 S
+	local name=$1 file=$2 expr=$3 want=$4 file2=${5:-} expr2=${6:-} S
 	[ -z "${ONLY:-}" ] || case " $ONLY " in *" $name "*) ;; *) return ;; esac
 	S=$(mktemp -d "$T/mutbs.XXXXXX") || exit 2
 	mkdir -p "$S/src/startup/mldr/macos" "$S/src/desktop-integration" "$S/build-macos"
 	cp -R "$REPO/src/startup/mldr/macos/machsrv" "$REPO/src/startup/mldr/macos/host" "$S/src/startup/mldr/macos/"
 	cp -R "$D" "$S/src/desktop-integration/darlinghost"
 	sed -i '' -e "$expr" "$S/src/$file"
+	[ -z "$file2" ] || sed -i '' -e "$expr2" "$S/src/$file2" # a second change in another file, where one defect is covered by another mechanism
 	if cmp -s "$S/src/$file" "$REPO/src/$file"; then echo "BROKEN $name: the expression changed nothing"; bad=$((bad + 1)); rm -rf "$S"; return; fi
 	local out; out=$("$S/src/desktop-integration/darlinghost/tests/h0_bootstrap.sh" ${ARCHARG[@]+"${ARCHARG[@]}"} 2>&1)
 	if grep -q '^FAIL build' <<<"$out"; then echo "BROKEN $name: the mutant does not build"; bad=$((bad + 1))
@@ -48,5 +49,12 @@ mut provider-stdin-inherited "$DR" 's/ || posix_spawn_file_actions_addopen(&fa, 
 mut provider-env-duplicates "$DR" 's/>= 0) k++;/>= 0) { k++; if (!strcmp(*n, "USER")) v[k++] = "USER=dup"; }/;s/sizeof provider_env_names \/ sizeof \*provider_env_names + 1/16/' 'every name once'
 mut run-closed-stdout "$DR" 's/^\tfor (int fd = 0; fd < 3; fd++) if (fcntl.*$//' 'closed'
 # Not reachable by a test: a failing mach_ports_register(NULL, 0). The mutant above (the clearing skipped) is what a failed clearing would look like.
-mut leftover-process-in-bin "desktop-integration/darlinghost/tests/h0_bootstrap.sh" 's|^\tlocal left="" pids="" t$|\tln -s /bin/sleep "$B/leftover"; "$B/leftover" 60 \& disown; local left="" pids="" t|' 'no provider of this run' # proves that the last case sees a program of the run's bin folder (and ends it)
+mut leftover-process-in-bin "desktop-integration/darlinghost/tests/h0_bootstrap.sh" 's|^\tlocal left="" pids="" t$|\tln -s /bin/sleep "$B/leftover"; "$(cd "$B" \&\& pwd -P)/leftover" 60 \& disown; local left="" pids="" t|' 'no provider of this run' # proves that the last case sees a program of the run's bin folder (and ends it)
+NOWATCH='s/ dispatch_resume(launcher_src); }$/ }/' # the launcher's death is not noticed: the provider's own end is then left to dh-run alone
+mut provider-never-ended "$DR" 's/^\tif (p <= 0) return;$/\treturn;/' 'no provider of this run' "$PV" "$NOWATCH" # dh-run never ends its provider
+mut provider-no-own-group "$DR" 's/posix_spawnattr_setflags(&at, POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT)/posix_spawnattr_setflags(\&at, POSIX_SPAWN_CLOEXEC_DEFAULT)/' 'no provider of this run' "$PV" "$NOWATCH" # the group kill finds nothing
+mut launcher-not-watched "$PV" 's/ dispatch_resume(launcher_src); }$/ }/' 'ends within 2 s' # nobody listens for the launcher's death
+mut launcher-gone-ends-at-once "$PV" 's/^\tif (!nconns()) { fprintf(stderr, "dh-provider: no connection left/\tif (1) { fprintf(stderr, "dh-provider: no connection left/' 'stays|answers the guest' # a connected guest loses its provider
+mut launcher-gone-takes-connects "$PV" 's/^\tif (launcher_gone) { refuse(h, DH_E_PROVIDER_GONE); return; }.*$//' 'PROVIDER_GONE' # a new connection after the launcher died
+mut launcher-gone-never-ends "$PV" 's/^\tif (launcher_gone \&\& !nconns()) {.*$//' 'after the guest' # the provider waits for ever after the last guest
 echo "== $bad not red"; [ $bad -eq 0 ]

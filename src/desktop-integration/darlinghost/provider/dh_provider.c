@@ -39,7 +39,9 @@ static uint32_t next_id = DH_FIRST_CONN_ID, provider_mode; // an id is never use
 static int test_mode, any_connect; // any_connect: a CONNECT has been seen, so the driver can no longer be named
 static int32_t driver_pid = -1, driver_pidversion = -1; // -1: not named / not yet bound. Naming happens once.
 static mach_port_t service;
-static dispatch_source_t service_src, signal_src; // kept reachable for the life of the process
+static pid_t parent; // the process that started us (dh-run, or the test that hosts machsrv)
+static int launcher_gone; // it is gone: no new connection, and we end when the last one is gone
+static dispatch_source_t service_src, signal_src, launcher_src; // kept reachable for the life of the process
 
 static int nconns(void) { int n = 0; for (int i = 0; i < SLOTS; i++) n += conns[i].used; return n; }
 
@@ -131,6 +133,7 @@ static void maybe_free(struct conn *c)
 	if (c->pending || c->o.n) return;
 	c->used = 0;
 	fprintf(stderr, "dh-provider: teardown conn=%u reason=%s conns=%d ports=%d\n", c->o.id, c->reason, nconns(), nports());
+	if (launcher_gone && !nconns()) { fprintf(stderr, "dh-provider: the launcher is gone and the last connection is closed: ending\n"); exit(0); }
 }
 void dh_conn_idle(dh_chan_owner *o) { struct conn *c = (struct conn *)((char *)o - offsetof(struct conn, o)); if (c->dying) maybe_free(c); }
 
@@ -254,6 +257,7 @@ static void on_connect(mach_msg_header_t *h)
 	// A non-zero status replies with no connection port; the client right is then released and no slot is used.
 	int32_t pid, pv;
 	any_connect = 1;
+	if (launcher_gone) { refuse(h, DH_E_PROVIDER_GONE); return; } // dh-run is gone: there is no new provider without a new dh-run; the client gets an answer, never a wait
 	if (!sender(h, &pid, &pv)) { refuse(h, DH_E_INVAL); return; }
 	if (!dh_foreign_right(client)) { refuse(h, DH_E_INVAL); return; } // a port of ours: it would never die before us, and the connection with it
 	if ((q->body.api_version >> 16) != (DH_API_VERSION >> 16)) { refuse(h, DH_E_VERSION); return; } // exact major match
@@ -303,6 +307,14 @@ static void on_connect(mach_msg_header_t *h)
 	r.conn = (mach_msg_port_descriptor_t){ .name = c->port, .disposition = MACH_MSG_TYPE_MAKE_SEND, .type = MACH_MSG_PORT_DESCRIPTOR };
 	r.body = (dh_connect_reply_body){ 0, DH_API_VERSION, provider_mode };
 	if (dh_reply_to(&r.h, h, DH_MSG_CONNECT_REPLY, sizeof r)) teardown(c, "reply failed");
+}
+
+static void on_launcher_gone(void)
+{
+	if (launcher_gone) return;
+	launcher_gone = 1;
+	fprintf(stderr, "dh-provider: the launcher (our parent process) is gone: no new connections, %d open\n", nconns());
+	if (!nconns()) { fprintf(stderr, "dh-provider: no connection left: ending\n"); exit(0); }
 }
 
 static void on_service_msg(void)
@@ -362,6 +374,7 @@ int main(int argc, char **argv)
 	test_mode = test;
 	// The client library must refuse any mode bit it did not ask for (task 3), so a production client never attaches to a test provider.
 	provider_mode = (test ? DH_MODE_TEST | DH_MODE_OFFSCREEN : 0) | (offscreen ? DH_MODE_OFFSCREEN : 0);
+	parent = getppid(); // taken before anything else can take long
 	if (dh_chan_init(provider_mode, mem_cap, conn_mem_cap)) return 3;
 	// The bootstrap port of this process is the Mac's own. The port to check in on (machsrv's) comes as the launcher's registered port; without
 	// it we end here and never check in at launchd in its place.
@@ -374,6 +387,12 @@ int main(int argc, char **argv)
 	// Nothing is registered there and the right we get is released at once.
 	int host = -1;
 	if (hostcheck) { mach_port_t hp = MACH_PORT_NULL; host = bootstrap_look_up(bootstrap_port, "com.apple.system.notification_center", &hp) == KERN_SUCCESS; if (host) mach_port_deallocate(mach_task_self(), hp); }
+	// Whoever started us (dh-run, or the test that hosts machsrv) may die without cleaning up (KILL, a crash). Its port is not the thing to watch:
+	// a guest can hold a send right to the same port, and one dead-name request on a name replaces the other (measured: a client that sent its own
+	// bootstrap port as its client port cancelled ours). The process is: we watch our parent. Gone already (reparented) counts as gone.
+	launcher_src = dispatch_source_create(DISPATCH_SOURCE_TYPE_PROC, (uintptr_t)parent, DISPATCH_PROC_EXIT, dispatch_get_main_queue());
+	if (launcher_src) { dispatch_source_set_event_handler(launcher_src, ^{ on_launcher_gone(); }); dispatch_resume(launcher_src); }
+	if (!launcher_src || getppid() != parent || (kill(parent, 0) && errno == ESRCH)) on_launcher_gone();
 	signal(SIGUSR1, SIG_IGN);
 	signal_src = dispatch_source_create(DISPATCH_SOURCE_TYPE_SIGNAL, SIGUSR1, 0, dispatch_get_main_queue());
 	dispatch_source_set_event_handler(signal_src, ^{

@@ -53,10 +53,43 @@ bootstrap_cases()
 	check "bootstrap: the guest keeps the caller's whole environment" "$(grep -c '^FOO=bar$' "$RUN/out-benv")" 1
 	check "bootstrap: the provider has no descriptor above 2 (the caller passed fd 7)" "$(grep -c '^FD ' "$RUN/out-benv")" 0
 	check "bootstrap: and its working directory is / (the caller was in /tmp) and its stdin is /dev/null" "$(grep '^\(CWD\|STDIN\) ' "$RUN/out-benv" | tr '\n' ' ')" "CWD / STDIN eof "
+	# dh-run ended with KILL (or a crash): its provider ends by itself. Without a connection at once; with one, when the guest has gone, and no
+	# new CONNECT is taken meanwhile. The provider of THIS dh-run is the child of its pid; gone = no such process.
+	local rp pp gp i st
+	gone() { for i in $(seq 40); do kill -0 "$1" 2> /dev/null || return 0; sleep 0.05; done; return 1; }
+	kid() { ps -axo pid=,ppid=,command= | awk -v pp="$1" -v w="$2" '$2 == pp && index($3, w) { print $1; exit }'; }
+	up() { for i in $(seq 100); do grep -q 'dh-provider: up' "$1" 2> /dev/null && return 0; sleep 0.1; done; return 1; }
+	local pd; pd=$(cd "$B" && pwd -P)
+	"$B/dh-run" --provider "$B/dh-provider" -- /bin/sleep 30 > /dev/null 2> "$RUN/err-kill1" & rp=$!
+	up "$RUN/err-kill1"; pp=$(kid $rp "$pd/dh-provider"); gp=$(kid $rp /bin/sleep); kill -9 $rp; wait $rp 2> /dev/null
+	check "bootstrap: dh-run killed, no guest connected: the provider ends within 2 s" "$([ -n "$pp" ] && gone $pp && echo gone)" gone
+	check "bootstrap: and says why" "$(grep -c 'dh-provider: the launcher (our parent process) is gone' "$RUN/err-kill1")" 1
+	[ -z "$gp" ] || kill $gp 2> /dev/null
+	rm -f "$RUN/kill-ready" "$RUN/kill-go" "$RUN/kill-out"
+	"$B/dh-run" --provider "$B/dh-provider" -- "$B/h0_boot_client" hold "$RUN/kill-ready" "$RUN/kill-go" "$RUN/kill-out" > /dev/null 2> "$RUN/err-kill2" & rp=$!
+	for i in $(seq 100); do [ -e "$RUN/kill-ready" ] && break; sleep 0.1; done
+	pp=$(kid $rp "$pd/dh-provider"); gp=$(kid $rp h0_boot_client); kill -9 $rp; wait $rp 2> /dev/null; sleep 0.5
+	check "bootstrap: dh-run killed while a guest is connected: the provider stays" "$(kill -0 "$pp" 2> /dev/null && echo alive)" alive
+	touch "$RUN/kill-go"; for i in $(seq 100); do [ -s "$RUN/kill-out" ] && break; sleep 0.1; done
+	check "bootstrap: and answers the guest's PING, but a new CONNECT gets DH_E_PROVIDER_GONE (-11)" "$(cat "$RUN/kill-out" 2> /dev/null)" "ping=0 connect=-11"
+	check "bootstrap: the provider ends within 2 s after the guest's end" "$([ -n "$pp" ] && gone $pp && echo gone)" gone
+	[ -z "$gp" ] || kill $gp 2> /dev/null; [ -z "$pp" ] || kill $pp 2> /dev/null
+	# dh-run gone before the check-in: a registered port that is dead
+	"$P" --set-dead "$B/dh-provider" > /dev/null 2> "$RUN/err-kill3"; rc=$?
+	check "bootstrap: a launcher that is dead before the provider's check-in: the provider ends with 3 at once" "$rc" 3
+	# connects in a loop while dh-run is killed: every answer is OK or PROVIDER_GONE, in time, and OK never follows GONE
+	rm -f "$RUN/kill-ready" "$RUN/loop-out"
+	"$B/dh-run" --provider "$B/dh-provider" -- "$B/h0_boot_client" loop 200 "$RUN/loop-out" "$RUN/kill-ready" > /dev/null 2> "$RUN/err-kill4" & rp=$!
+	for i in $(seq 100); do [ -e "$RUN/kill-ready" ] && break; sleep 0.1; done
+	sleep 0.1; pp=$(kid $rp "$pd/dh-provider"); gp=$(kid $rp h0_boot_client); kill -9 $rp; wait $rp 2> /dev/null
+	for i in $(seq 100); do [ -z "$gp" ] || kill -0 $gp 2> /dev/null || break; sleep 0.1; done
+	check "bootstrap: 200 connects while dh-run is killed: 200 answers, each OK (0) or PROVIDER_GONE (-11), none later than 1 s" "$(wc -l < "$RUN/loop-out" | tr -d ' '):$(grep -cvE '^(0|-11)$' "$RUN/loop-out")" 200:0
+	check "bootstrap: and after the first PROVIDER_GONE never OK again" "$(awk '$1 == -11 { g = 1 } g && $1 == 0 { b++ } END { print b + 0 }' "$RUN/loop-out")" 0
+	[ -z "$pp" ] || { gone $pp || kill $pp 2> /dev/null; }
 	# No program of this run's bin folder (provider, fake providers) is left: dh-run ends its provider on every path. Other runs' are not ours.
 	local left="" pids="" t
 	for t in 1 2 3 4 5 6; do
-		left=$(ps -axo pid=,command= | awk -v p="$B/" 'index($2, p) == 1 { print $1 " " $2 }'); [ -z "$left" ] && break; sleep 0.5
+		left=$(ps -axo pid=,command= | awk -v p="$(cd "$B" && pwd -P)/" 'index($2, p) == 1 { print $1 " " $2 }'); [ -z "$left" ] && break; sleep 0.5
 	done
 	check "bootstrap: no provider of this run is left running afterwards" "$(echo $left)" ""
 	pids=$(echo "$left" | awk '{ print $1 }'); [ -z "$left" ] || kill $pids 2> /dev/null
@@ -72,6 +105,7 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
 	"$D/tools/build_host.sh" "$ARCH" "$B" > "$RUN/build-host.log" 2>&1 || { echo "FAIL build host"; exit 1; }
 	clang -arch "$ARCH" -O1 -g -Wall -Wextra -Werror -Wno-unused-parameter -I"$D/provider" "$D/tests/h0_boot_probe.c" -o "$B/h0_boot_probe" > "$RUN/build-probe.log" 2>&1 || { echo "FAIL build probe"; exit 1; }
 	clang -arch "$ARCH" -O1 -g -Wall -Wextra -Werror "$D/tests/h0_env_provider.c" -o "$B/h0_env_provider" > "$RUN/build-env.log" 2>&1 || { echo "FAIL build env provider"; exit 1; }
+	clang -arch "$ARCH" -O1 -g -Wall -Wextra -Werror -I"$D/provider" -I"$D/include" "$D/tests/h0_boot_client.c" "$D/provider/dh_bootstrap_raw.c" -o "$B/h0_boot_client" > "$RUN/build-client.log" 2>&1 || { echo "FAIL build boot client"; exit 1; }
 	ln -s /bin/sleep "$RUN/sleeper"
 	bootstrap_cases
 	echo "== $n cases, $bad failed"; [ $bad -eq 0 ]

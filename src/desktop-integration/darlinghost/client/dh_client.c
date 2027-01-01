@@ -288,7 +288,7 @@ int32_t dh_connect(uint32_t api_version, uint32_t flags, uint32_t *conn, uint32_
 	q.client = (mach_msg_port_descriptor_t){ .name = client, .disposition = MACH_MSG_TYPE_MAKE_SEND, .type = MACH_MSG_PORT_DESCRIPTOR };
 	q.body = (dh_connect_body){ api_version, flags };
 	dh_reply_buf m;
-	if ((r = dh_call_port(svc, pv, &q.h, sizeof(dh_msg_connect_reply), 1, &m))) { if (r == DH_CALL_DEAD_PORT) r = DH_E_PROVIDER; goto out; }
+	if ((r = dh_call_port(svc, pv, &q.h, sizeof(dh_msg_connect_reply), 1, &m))) { if (r == DH_CALL_DEAD_PORT) r = DH_E_PROVIDER_GONE; goto out; }
 	const dh_msg_connect_reply *rep = (const dh_msg_connect_reply *)&m;
 	cport = rep->conn.name;
 	if (rep->body.status) {

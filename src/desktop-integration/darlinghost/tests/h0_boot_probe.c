@@ -5,6 +5,7 @@
 //                       port (0 with machsrv as the bootstrap port and nothing registered)
 //   --clean [NAME=VALUE | +NAME=VALUE]... CMD...   clears the registered ports, sets the variables (+ adds another entry of the name: duplicates) (a launcher written in sh or perl would lose every DYLD_ one), then
 //                       execs CMD (a clean start for dh-run or dh-provider)
+//   --set-dead CMD...   the launcher's triple of a port that is dead, as when dh-run died before the provider checked in; runs CMD as a child, returns its exit status
 //   --set CMD...        registers one fresh port of our own, then runs CMD as a child (it inherits the set; an exec would not) and waits
 //   --set-boot3 CMD...  the same with the Mac's own bootstrap port in all three slots (the provider must not take that for the launcher's triple)
 //   --set-boot CMD...   the same with the Mac's own bootstrap port in slot 0, as a shell has it: a look-up on it reaches launchd
@@ -20,7 +21,7 @@ extern char **environ;
 
 int main(int argc, char **argv)
 {
-	if (argc > 2 && (!strcmp(argv[1], "--clean") || !strcmp(argv[1], "--set") || !strcmp(argv[1], "--set-boot") || !strcmp(argv[1], "--set-boot3"))) {
+	if (argc > 2 && (!strcmp(argv[1], "--clean") || !strcmp(argv[1], "--set") || !strcmp(argv[1], "--set-boot") || !strcmp(argv[1], "--set-boot3") || !strcmp(argv[1], "--set-dead"))) {
 		mach_port_t own = MACH_PORT_NULL;
 		char *extra[100]; int nx = 0;
 		int a = 2;
@@ -31,6 +32,11 @@ int main(int argc, char **argv)
 		if (!strcmp(argv[1], "--set")) {
 			if (mach_port_allocate(mach_task_self(), MACH_PORT_RIGHT_RECEIVE, &own) || mach_port_insert_right(mach_task_self(), own, own, MACH_MSG_TYPE_MAKE_SEND)) return 2;
 			if (mach_ports_register(mach_task_self(), &own, 1)) return 2;
+		} else if (!strcmp(argv[1], "--set-dead")) {
+			mach_port_t t[3];
+			if (mach_port_allocate(mach_task_self(), MACH_PORT_RIGHT_RECEIVE, &own) || mach_port_insert_right(mach_task_self(), own, own, MACH_MSG_TYPE_MAKE_SEND)) return 2;
+			t[0] = t[1] = t[2] = own;
+			if (mach_ports_register(mach_task_self(), t, 3) || mach_port_mod_refs(mach_task_self(), own, MACH_PORT_RIGHT_RECEIVE, -1)) return 2; // the name stays as a dead name
 		} else if (!strcmp(argv[1], "--set-boot") || !strcmp(argv[1], "--set-boot3")) {
 			int three = !strcmp(argv[1], "--set-boot3");
 			mach_port_t t[3] = { bootstrap_port, three ? bootstrap_port : MACH_PORT_NULL, three ? bootstrap_port : MACH_PORT_NULL };

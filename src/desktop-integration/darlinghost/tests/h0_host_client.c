@@ -101,7 +101,7 @@ int main(int argc, char **argv) {
 	} else if (!strcmp(cs, "died")) {
 		check("resolve", dh_host_resolve(), DH_OK); check("connect", dh_connect(DH_API_VERSION, 0, &c, &v, &m), DH_OK); reap_provider();
 		check("channel call after the provider died", dh_window_create(c, 0, &w), DH_E_PROVIDER_GONE); check("disconnect", dh_disconnect(c), DH_E_PROVIDER_GONE);
-		check("connect after the provider died", dh_connect(DH_API_VERSION, 0, &c, &v, &m), DH_E_PROVIDER);
+		check("connect after the provider died", dh_connect(DH_API_VERSION, 0, &c, &v, &m), DH_E_PROVIDER_GONE);
 	} else if (!strcmp(cs, "rights")) { // 300 rounds through every refusal path: version, DH_TEST, a wrong pidversion
 		char *good = strdup(getenv("DH_PROVIDER_PIDVERSION")), bad[16]; int wrong = 0; snprintf(bad, sizeof bad, "%lu", strtoul(good, 0, 10) + 1);
 		check("resolve", dh_host_resolve(), DH_OK); if (!dh_connect(DH_API_VERSION, 0, &c, &v, &m)) dh_disconnect(c); int before = names(0), refs0 = names(2); // the warm-up connect above settles lazy state
