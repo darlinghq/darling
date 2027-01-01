@@ -1,8 +1,9 @@
-// CFLAGS: -fno-objc-arc -framework Foundation -framework AppKit -framework PDFKit -lobjc
+// CFLAGS: -fno-objc-arc -framework Foundation -framework AppKit -framework CoreGraphics -framework PDFKit -lobjc
 // Saving added text markups: the opened bytes stay a prefix, the marks are read back, and every other change is refused
 // with the file left as it was. The files are our own, built here.
 #import <AppKit/AppKit.h>
 #import <PDFKit/PDFKit.h>
+#include <math.h>
 #include <stdio.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -17,14 +18,20 @@ static void expect(const char *what, BOOL ok)
     }
 }
 
-// One page with a square annotation, and `catalog` in the catalog, where object 6 is `sixth`.
-static NSData *fixture(NSString *catalog, NSString *sixth)
+#define SQUARE @"<< /Type /Annot /Subtype /Square /Rect [150 10 190 40] /C [0 0 1] >>"
+#define LINK @"<< /Type /Annot /Subtype /Link /Rect [150 10 190 40] /A << /S /URI /URI (http://example.invalid/) >> >>"
+// a highlight with nothing but what a saved mark may have
+#define HIGHLIGHT @"<< /Subtype /Highlight /Rect [10 50 70 62] /QuadPoints [10 62 70 62 10 50 70 50] /C [1 1 0] >>"
+
+// One page with one annotation, `page` in its dictionary, `catalog` in the catalog, `trailer` in the trailer, and
+// `sixth` as object 6.
+static NSData *fixtureWith(NSString *annotation, NSString *page, NSString *catalog, NSString *trailer, NSString *sixth)
 {
     NSArray *bodies = [NSArray arrayWithObjects:
         [NSString stringWithFormat: @"<< /Type /Catalog /Pages 2 0 R %@ >>", catalog],
         @"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-        @"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Annots [4 0 R] >>",
-        @"<< /Type /Annot /Subtype /Square /Rect [150 10 190 40] /C [0 0 1] >>",
+        [NSString stringWithFormat: @"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Annots [4 0 R] %@ >>", page],
+        annotation,
         @"<< /Title (before) >>", sixth, nil];
     NSMutableData *data = [NSMutableData dataWithBytes: "%PDF-1.6\n" length: 9];
     size_t offsets[6];
@@ -38,9 +45,14 @@ static NSData *fixture(NSString *catalog, NSString *sixth)
     NSMutableString *table = [NSMutableString stringWithString: @"xref\n0 7\n0000000000 65535 f \n"];
     for (int i = 0; i < 6; i++)
         [table appendFormat: @"%010zu 00000 n \n", offsets[i]];
-    [table appendFormat: @"trailer\n<< /Size 7 /Root 1 0 R /Info 5 0 R >>\nstartxref\n%zu\n%%%%EOF\n", xref];
+    [table appendFormat: @"trailer\n<< /Size 7 /Root 1 0 R /Info 5 0 R %@ >>\nstartxref\n%zu\n%%%%EOF\n", trailer, xref];
     [data appendData: [table dataUsingEncoding: NSASCIIStringEncoding]];
     return data;
+}
+
+static NSData *fixture(NSString *catalog, NSString *sixth)
+{
+    return fixtureWith(SQUARE, @"", catalog, @"", sixth);
 }
 
 static PDFDocument *open_(NSData *data)
@@ -154,6 +166,121 @@ static void testRefusals(NSData *base)
     expect("a document made empty", [document dataRepresentation] == nil);
 }
 
+// What the file itself says about the opacity of the last annotation and of its appearance.
+static BOOL seeThrough(NSData *data, CGFloat alpha)
+{
+    CGDataProviderRef provider = CGDataProviderCreateWithCFData((CFDataRef) data);
+    CGPDFDocumentRef document = CGPDFDocumentCreateWithProvider(provider);
+    CGDataProviderRelease(provider);
+    CGPDFDictionaryRef page = CGPDFPageGetDictionary(CGPDFDocumentGetPage(document, 1)), annotation, states, state;
+    CGPDFDictionaryRef appearances, resources;
+    CGPDFArrayRef annotations;
+    CGPDFStreamRef form;
+    CGPDFReal of = 0, ofShape = 0;
+    BOOL ok = CGPDFDictionaryGetArray(page, "Annots", &annotations)
+        && CGPDFArrayGetDictionary(annotations, CGPDFArrayGetCount(annotations) - 1, &annotation)
+        && CGPDFDictionaryGetNumber(annotation, "CA", &of)
+        && CGPDFDictionaryGetDictionary(annotation, "AP", &appearances)
+        && CGPDFDictionaryGetStream(appearances, "N", &form)
+        && CGPDFDictionaryGetDictionary(CGPDFStreamGetDictionary(form), "Resources", &resources)
+        && CGPDFDictionaryGetDictionary(resources, "ExtGState", &states)
+        && CGPDFDictionaryGetDictionary(states, "G", &state) && CGPDFDictionaryGetNumber(state, "ca", &ofShape)
+        && fabs(of - alpha) < 0.001 && fabs(ofShape - alpha) < 0.001;
+    CGPDFDocumentRelease(document);
+    return ok;
+}
+
+// A mark reaching outside its bounds is written with a rectangle that holds all of it.
+static void testShapes(NSData *base)
+{
+    PDFDocument *document = open_(base);
+    PDFAnnotation *mark = addMark(document, @"Highlight", 10, 50);
+    [mark setQuadrilateralPoints: [NSArray arrayWithObjects:
+        [NSValue valueWithPoint: NSMakePoint(-5, 30)], [NSValue valueWithPoint: NSMakePoint(100, 30)],
+        [NSValue valueWithPoint: NSMakePoint(-5, 0)], [NSValue valueWithPoint: NSMakePoint(100, 0)], nil]];
+    [mark setBounds: NSMakeRect(20, 40, 8, 6)];
+    PDFAnnotation *read = [[[open_([document dataRepresentation]) pageAtIndex: 0] annotations] lastObject];
+    expect("the rectangle holds the shape and the bounds",
+        NSEqualRects([read bounds], NSMakeRect(15, 40, 105, 30)) && [[read quadrilateralPoints] count] == 4);
+
+    document = open_(base);
+    [addMark(document, @"Highlight", 10, 50) setColor: [NSColor colorWithDeviceRed: 1 green: 1 blue: 0 alpha: 0.5]];
+    NSData *data = [document dataRepresentation];
+    expect("a see-through color is written", data && seeThrough(data, 0.5));
+
+    for (NSString *key in [NSArray arrayWithObjects: @"/Contents", @"/T", @"/F", nil]) {
+        document = open_(base);
+        id wrong = [key isEqualToString: @"/F"] ? (id) @"x" : (id) [NSNumber numberWithInt: 5];
+        PDFAnnotation *odd = [[[PDFAnnotation alloc] initWithBounds: NSMakeRect(10, 50, 60, 12) forType: @"Highlight"
+            withProperties: [NSDictionary dictionaryWithObject: wrong forKey: key]] autorelease];
+        [[document pageAtIndex: 0] addAnnotation: odd];
+        expect("a value of a wrong type", [document dataRepresentation] == nil);
+    }
+
+    // a page that the file itself turns takes a mark
+    NSData *turned = fixtureWith(SQUARE, @"/Rotate 90", @"", @"", @"null");
+    document = open_(turned);
+    addMark(document, @"Highlight", 10, 50);
+    data = [document dataRepresentation];
+    expect("a page turned in the file", data && startsWith(data, turned) && count(data, @"Highlight") == 1);
+
+    NSData *dangling = fixtureWith(SQUARE, @"/Annots 9 0 R", @"", @"", @"null");
+    document = open_(dangling);
+    addMark(document, @"Highlight", 10, 50);
+    data = [document dataRepresentation];
+    expect("an /Annots that leads nowhere", data && count(data, @"Highlight") == 1);
+}
+
+// An action can be changed where it is.
+static void testActions(NSData *base)
+{
+    NSData *linked = fixtureWith(LINK, @"", @"", @"", @"null");
+    PDFDocument *document = open_(linked);
+    PDFAnnotation *link = [[[document pageAtIndex: 0] annotations] objectAtIndex: 0];
+    PDFAction *action = [link action];
+    PDFActionURL *copy = [[action copy] autorelease];
+    expect("a copy of an action leaves the file's alone", copy && [[document dataRepresentation] isEqualToData: linked]);
+    [(PDFActionURL *) action setURL: [NSURL URLWithString: @"http://other.invalid/"]];
+    expect("a changed link of the file", [document dataRepresentation] == nil);
+
+    document = open_(linked);
+    [[[[document pageAtIndex: 0] annotations] objectAtIndex: 0] setAction: nil];
+    expect("a removed link action of the file", [document dataRepresentation] == nil);
+
+    NSData *outlined = fixture(@"/Outlines 6 0 R", @"<< /Type /Outlines /First << /Title (one) "
+        "/A << /S /URI /URI (http://example.invalid/) >> >> >>");
+    document = open_(outlined);
+    PDFOutline *item = [[document outlineRoot] childAtIndex: 0];
+    [item setIsOpen: YES];
+    expect("an outline opened is no change", [[document dataRepresentation] isEqualToData: outlined]);
+    [(PDFActionURL *) [item action] setURL: [NSURL URLWithString: @"http://other.invalid/"]];
+    expect("a changed link of the table of contents", [document dataRepresentation] == nil);
+
+    NSData *marked = fixtureWith(HIGHLIGHT, @"", @"", @"", @"null");
+    document = open_(base);
+    PDFPage *other = [open_(marked) pageAtIndex: 0];
+    [[document pageAtIndex: 0] addAnnotation: [[other annotations] objectAtIndex: 0]];
+    expect("a mark taken from another document", [document dataRepresentation] == nil);
+}
+
+// A password that the empty one is not: nothing can be read, and nothing set on the document is saved.
+static void testLocked(void)
+{
+    NSString *filler = @"<0000000000000000000000000000000000000000000000000000000000000000>";
+    NSData *locked = fixtureWith(SQUARE, @"", @"", @"/Encrypt 6 0 R", [NSString stringWithFormat:
+        @"<< /Filter /Standard /V 1 /R 2 /P -4 /O %@ /U %@ >>", filler, filler]);
+    PDFDocument *document = open_(locked);
+    expect("a locked document, unchanged", [document isLocked] && [[document dataRepresentation] isEqualToData: locked]);
+    [document setDocumentAttributes: [NSDictionary dictionaryWithObject: @"after" forKey: PDFDocumentTitleAttribute]];
+    expect("a title set on a locked document", [document dataRepresentation] == nil);
+    document = open_(locked);
+    [document setOutlineRoot: [[[PDFOutline alloc] init] autorelease]];
+    expect("an outline set on a locked document", [document dataRepresentation] == nil);
+    document = open_(locked);
+    [[document pageAtIndex: 0] setRotation: 90];
+    expect("a turned page of a locked document", [document dataRepresentation] == nil);
+}
+
 static void testFiles(NSData *base)
 {
     NSString *folder = [NSTemporaryDirectory() stringByAppendingPathComponent:
@@ -170,10 +297,13 @@ static void testFiles(NSData *base)
     addMark(document, @"Highlight", 10, 50);
     expect("a new file", [document writeToFile: copy] && count([NSData dataWithContentsOfFile: copy], @"Highlight") == 1);
 
-    struct stat info;
+    struct stat info, was;
+    expect("the file is there", stat([path fileSystemRepresentation], &was) == 0);
     expect("over the file, through a link", [document writeToURL: [NSURL fileURLWithPath: link]]
         && count([NSData dataWithContentsOfFile: path], @"Highlight") == 1);
     expect("its mode is kept", stat([path fileSystemRepresentation], &info) == 0 && (info.st_mode & 0777) == 0640);
+    expect("the file is replaced, not rewritten",
+        stat([path fileSystemRepresentation], &info) == 0 && info.st_ino != was.st_ino);
     expect("the link is kept", lstat([link fileSystemRepresentation], &info) == 0 && S_ISLNK(info.st_mode));
 
     addMark(document, @"Underline", 10, 20);
@@ -201,6 +331,9 @@ int main(void)
     NSData *base = fixture(@"", @"null");
     testMarks(base);
     testRefusals(base);
+    testShapes(base);
+    testActions(base);
+    testLocked();
     testFiles(base);
     printf("%s (%d failed)\n", failures == 0 ? "PASSED" : "FAILED", failures);
     [pool drain];
