@@ -503,6 +503,33 @@ static int is_swift_name(const char *nm)
 	       strncmp(nm, "_OBJC_METACLASS_$__TtC6MailUI", 29) == 0;
 }
 
+// 1 when the image is a colored (not template) image whose most opaque pixel, drawn at the scale, has the color.
+static int is_flag_in_color(NSImage *image, NSColor *color, CGFloat scale)
+{
+	if (![image isKindOfClass:[NSImage class]] || [image isTemplate]) return 0;
+	NSSize size = NSMakeSize([image size].width * scale, [image size].height * scale);
+	NSBitmapImageRep *rep = [[[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:size.width
+		pixelsHigh:size.height bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO
+		colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:32] autorelease];
+	[NSGraphicsContext saveGraphicsState];
+	[NSGraphicsContext setCurrentContext:[NSGraphicsContext graphicsContextWithBitmapImageRep:rep]];
+	[image drawInRect:NSMakeRect(0, 0, size.width, size.height)];
+	[NSGraphicsContext restoreGraphicsState];
+	NSUInteger best[4] = {0, 0, 0, 0};
+	for (NSInteger y = 0; y < [rep pixelsHigh]; y++)
+		for (NSInteger x = 0; x < [rep pixelsWide]; x++) {
+			NSUInteger pixel[4] = {0, 0, 0, 0};
+			[rep getPixel:pixel atX:x y:y];
+			if (pixel[3] > best[3]) memcpy(best, pixel, sizeof(best));
+		}
+	NSColor *rgb = [color colorUsingColorSpaceName:NSDeviceRGBColorSpace];
+	CGFloat wanted[3] = {[rgb redComponent], [rgb greenComponent], [rgb blueComponent]};
+	if (best[3] < 128) return 0;
+	for (int i = 0; i < 3; i++)
+		if (fabs(best[i] / (double)best[3] - wanted[i]) > 0.1) return 0;
+	return 1;
+}
+
 static int check_macho(const uint8_t *base, size_t sz)
 {
 	const struct mach_header_64 *mh = (const struct mach_header_64 *)base;
@@ -774,6 +801,22 @@ int main(void)
 		[list release];
 		NSImage *flag = [NSClassFromString(@"MUIFlagIconFactory") iconForFlag:1];
 		if (![flag isKindOfClass:[NSImage class]] || ![flag isTemplate]) { fprintf(stderr, "FAIL icon of a flag\n"); ++f; }
+		id icons = [[[NSClassFromString(@"MUIFlagIconFactory") alloc] init] autorelease];
+		NSArray *keys = [NSArray arrayWithObjects:@"gray", @"purple", @"blue", @"green", @"yellow", @"orange", @"red", nil];
+		NSArray *colors = [NSArray arrayWithObjects:[NSColor systemGrayColor], [NSColor systemPurpleColor],
+			[NSColor systemBlueColor], [NSColor systemGreenColor], [NSColor systemYellowColor],
+			[NSColor systemOrangeColor], [NSColor systemRedColor], nil];
+		for (NSUInteger i = 0; i < [keys count]; i++) {
+			@try {
+				NSImage *icon = [icons valueForKey:[keys objectAtIndex:i]];
+				if (!is_flag_in_color(icon, [colors objectAtIndex:i], 1) || !is_flag_in_color(icon, [colors objectAtIndex:i], 2)
+						|| icon != [icons valueForKey:[keys objectAtIndex:i]]) {
+					fprintf(stderr, "FAIL flag icon %s\n", [[keys objectAtIndex:i] UTF8String]); ++f;
+				}
+			} @catch (NSException *exception) {
+				fprintf(stderr, "FAIL flag icon %s raised\n", [[keys objectAtIndex:i] UTF8String]); ++f;
+			}
+		}
 		// MailUI loads WebKit, so MailSupport finds the class of the web view configuration here.
 		Class factory = NSClassFromString(@"MSWebKitWebViewConfigurationFactory"), poolClass = NSClassFromString(@"WKProcessPool");
 		id first = [factory performSelector:NSSelectorFromString(@"commonWebViewConfiguration")];
