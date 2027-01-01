@@ -363,6 +363,7 @@ static MFSpecialMailbox *specialMailbox(Class cls, SEL selector, NSString *name)
 		MFSpecialMailbox *mailbox = DarlingStubSharedObjectForSelector(cls, selector);
 		objc_setAssociatedObject(mailbox, @selector(displayName), name, OBJC_ASSOCIATION_RETAIN);
 		objc_setAssociatedObject(mailbox, @selector(persistentUIIdentifier), NSStringFromSelector(selector), OBJC_ASSOCIATION_RETAIN);
+		objc_setAssociatedObject(mailbox, @selector(isSpecialMailbox), @YES, OBJC_ASSOCIATION_RETAIN);
 		return mailbox;
 	}
 }
@@ -381,7 +382,7 @@ static MFSpecialMailbox *specialMailbox(Class cls, SEL selector, NSString *name)
 - (NSString *)displayName { return objc_getAssociatedObject(self, @selector(displayName)); }
 - (NSString *)displayNameUsingAccountNameIfSpecial:(BOOL)useAccountName allowOrphanedAlertString:(BOOL)allowAlert { return self.displayName; }
 - (NSString *)persistentUIIdentifier { return objc_getAssociatedObject(self, @selector(persistentUIIdentifier)); }
-- (BOOL)isSpecialMailbox { return self.persistentUIIdentifier != nil; }
+- (BOOL)isSpecialMailbox { return objc_getAssociatedObject(self, @selector(isSpecialMailbox)) != nil; }
 - (BOOL)isDraftsMailbox { return [self.persistentUIIdentifier isEqual:@"draftsMailbox"]; }
 - (BOOL)isOutbox { return [self.persistentUIIdentifier isEqual:@"outboxMailbox"]; }
 - (BOOL)isSentMailbox { return [self.persistentUIIdentifier isEqual:@"sentMessagesMailbox"]; }

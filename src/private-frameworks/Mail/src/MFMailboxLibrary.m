@@ -81,10 +81,18 @@ static NSArray *smartMailboxes;
 {
 	self = [super init];
 	if (!self) return nil;
-	LOG_STUB_ONCE();
 	if (![dictionary isKindOfClass:[NSDictionary class]]) dictionary = nil;
 	id name = dictionary[MFMailboxKeyName];
-	if ([name isKindOfClass:[NSString class]]) objc_setAssociatedObject(self, @selector(displayName), name, OBJC_ASSOCIATION_COPY);
+	if ([name isKindOfClass:[NSString class]]) {
+		objc_setAssociatedObject(self, @selector(displayName), name, OBJC_ASSOCIATION_COPY);
+		LOG_STUB_ONCE();
+	} else {
+		// Keys only: the values are the user's data.
+		static dispatch_once_t once;
+		dispatch_once(&once, ^{
+			NSLog(@"Darling: %s is a stub; no name in the dictionary, its keys: %@", __func__, [[dictionary allKeys] componentsJoinedByString:@", "]);
+		});
+	}
 	id identifier = copyUUID ? dictionary[MFSmartMailboxKeyID] : nil;
 	if (![identifier isKindOfClass:[NSString class]]) identifier = NSUUID.UUID.UUIDString;
 	objc_setAssociatedObject(self, @selector(persistentUIIdentifier), identifier, OBJC_ASSOCIATION_COPY);
@@ -108,6 +116,40 @@ static NSArray *smartMailboxes;
 {
 	NSArray *children = objc_getAssociatedObject(self, @selector(children));
 	return children ? children : @[];
+}
+
+// What a mailbox answers with no mail store. MFSpecialMailbox overrides some of these.
+- (NSString *)displayNameUsingAccountNameIfSpecial:(BOOL)useAccountName allowOrphanedAlertString:(BOOL)allowAlert
+{
+	(void)useAccountName;
+	(void)allowAlert;
+	return self.displayName;
+}
+- (BOOL)isSpecialMailbox { return NO; }
+- (BOOL)isDraftsMailbox { return NO; }
+- (BOOL)isOutbox { return NO; }
+- (BOOL)isSentMailbox { return NO; }
+- (MFMailbox *)selfOrOnlyVisibleChildHidingGmail:(BOOL)hidingGmail { (void)hidingGmail; return self; }
+- (id)account { return [MFLocalAccount localAccount]; }
+- (NSMutableArray *)mutableCopyOfChildren { return [self.children mutableCopy]; }
+- (NSMutableArray *)mutableCopyOfChildrenIncludingHiddenChildren:(BOOL)includeHidden hidingGmail:(BOOL)hidingGmail
+{
+	(void)includeHidden;
+	(void)hidingGmail;
+	return [self.children mutableCopy];
+}
+- (NSUInteger)displayCount { return 0; }
+- (BOOL)hasMessages { return NO; }
+- (BOOL)isPlaceholder { return NO; }
+- (BOOL)isSpotlightMailbox { return NO; }
+- (MFMailbox *)parent { return nil; }
+- (NSString *)accountRelativePath { return @""; }
+- (NSURL *)URL { return nil; }
+- (id)userInfoObjectForKey:(id)key { (void)key; return nil; }
+- (void)enumerateVisibleChildrenHidingGmail:(BOOL)hidingGmail usingBlock:(void (^)(id child, NSUInteger idx, BOOL *stop))block
+{
+	(void)hidingGmail;
+	[self.children enumerateObjectsUsingBlock:block];
 }
 @end
 

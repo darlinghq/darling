@@ -54,6 +54,26 @@ static void check_mailboxes(void)
 	MFMailbox *fresh = [[[MFMailbox alloc] initWithDictionaryRepresentation:@{MFSmartMailboxKeyID: @"projects-id"} copyUUID:NO] autorelease];
 	expect([fresh persistentUIIdentifier].length && ![[fresh persistentUIIdentifier] isEqual:@"projects-id"]);
 	expect([fresh displayName] == nil && [fresh children].count == 0);
+	expect(has(mailbox, @selector(displayNameUsingAccountNameIfSpecial:allowOrphanedAlertString:)) && [[mailbox displayNameUsingAccountNameIfSpecial:YES allowOrphanedAlertString:NO] isEqual:@"Projects"]);
+	expect(has(mailbox, @selector(account)) && [mailbox account] == [MFLocalAccount localAccount]);
+	expect(has(mailbox, @selector(accountRelativePath)) && [[mailbox accountRelativePath] isEqual:@""]);
+	expect(has(mailbox, @selector(isSpecialMailbox)) && ![mailbox isSpecialMailbox]);
+	NSMutableArray *copied = [mailbox mutableCopyOfChildren];
+	expect([copied isEqual:[mailbox children]] && copied.count == 1);
+	[copied release];
+	__block NSUInteger visited = 0;
+	[mailbox enumerateVisibleChildrenHidingGmail:NO usingBlock:^(__unused id child, __unused NSUInteger idx, __unused BOOL *stop) { ++visited; }];
+	expect(visited == 1);
+
+	MFSpecialMailbox *made = [[[MFSpecialMailbox alloc] initWithDictionaryRepresentation:@{MFMailboxKeyName: @"Mine"} copyUUID:NO] autorelease];
+	expect([[made displayName] isEqual:@"Mine"] && ![made isSpecialMailbox]);
+	MFMailbox *empty = [[[MFMailbox alloc] initWithDictionaryRepresentation:nil copyUUID:YES] autorelease];
+	expect([empty displayName] == nil && [empty persistentUIIdentifier].length && [empty children].count == 0);
+	MFMailbox *notADictionary = [[[MFMailbox alloc] initWithDictionaryRepresentation:(NSDictionary *)@"text" copyUUID:YES] autorelease];
+	expect([notADictionary displayName] == nil && [notADictionary children].count == 0);
+	MFMailbox *wrongTypes = [[[MFMailbox alloc] initWithDictionaryRepresentation:@{MFMailboxKeyName: @1, MFSmartMailboxKeyID: @2, MFMailboxChildrenKey: @"none"} copyUUID:YES] autorelease];
+	expect([wrongTypes displayName] == nil && [[wrongTypes persistentUIIdentifier] isKindOfClass:[NSString class]] && [wrongTypes children].count == 0);
+
 	NSMutableArray *list = [NSMutableArray array];
 	if (mailbox) [list addObject:mailbox];
 	[MFMailbox setSmartMailboxes:list];

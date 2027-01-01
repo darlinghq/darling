@@ -439,6 +439,24 @@ MAIL_EXPORT @interface MFLibraryIMAPStore : MFRemoteStore @end
 - (NSString *)displayName;
 - (NSString *)persistentUIIdentifier;
 - (NSArray *)children;
+- (NSString *)displayNameUsingAccountNameIfSpecial:(BOOL)useAccountName allowOrphanedAlertString:(BOOL)allowAlert;
+- (BOOL)isSpecialMailbox;
+- (BOOL)isDraftsMailbox;
+- (BOOL)isOutbox;
+- (BOOL)isSentMailbox;
+- (MFMailbox *)selfOrOnlyVisibleChildHidingGmail:(BOOL)hidingGmail;
+- (id)account;
+- (NSMutableArray *)mutableCopyOfChildren;
+- (NSMutableArray *)mutableCopyOfChildrenIncludingHiddenChildren:(BOOL)includeHidden hidingGmail:(BOOL)hidingGmail;
+- (NSUInteger)displayCount;
+- (BOOL)hasMessages;
+- (BOOL)isPlaceholder;
+- (BOOL)isSpotlightMailbox;
+- (MFMailbox *)parent;
+- (NSString *)accountRelativePath;
+- (NSURL *)URL;
+- (id)userInfoObjectForKey:(id)key;
+- (void)enumerateVisibleChildrenHidingGmail:(BOOL)hidingGmail usingBlock:(void (^)(id child, NSUInteger idx, BOOL *stop))block;
 @end
 
 @interface MFSpecialMailbox (Library)
