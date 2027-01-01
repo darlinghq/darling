@@ -19,7 +19,7 @@ run() { # $1: configuration, $2...: compiler flags
 		"$D/provider/audio/dh_audio_device.c" -framework CoreAudio -framework AudioToolbox -o "$RUN/$cfg" > "$RUN/build-$cfg.log" 2>&1 || { echo "FAIL build $cfg (see $RUN/build-$cfg.log)"; bad=$((bad + 1)); return; }
 	relay "$cfg" "$out" check convert offscreen clock hostile wrap life devblock
 	want=$((want + DEVICE)); relay "$cfg" "$RUN/$cfg-device.out" device
-	if [ "$cfg" = arm64 ]; then red "$cfg"; redown "$cfg"; fi # not `[ ] && red`: the function would return 1 for every other configuration
+	case $cfg in arm64) red "$cfg" ;; esac # not `[ ] && red`: the function would return 1 for every other configuration
 }
 red() { # the growth check must turn red when a test round leaks one thread, one port or one block: the proof that it can see a leak
 	local cfg=$1 kind want_line
@@ -28,6 +28,29 @@ red() { # the growth check must turn red when a test round leaks one thread, one
 		DH_TEST_LEAK=$kind timeout 600 "$RUN/$cfg" life > "$RUN/$cfg-leak-$kind.out" 2>&1
 		if grep -q "^FAIL life: $want_line" "$RUN/$cfg-leak-$kind.out"; then n=$((n + 1)); echo "ok   $cfg: red: a leaked $kind per round is caught"; else echo "FAIL $cfg: a leaked $kind per round went unseen"; n=$((n + 1)); bad=$((bad + 1)); fi
 	done
+	redown "$cfg"; rawcheck
+}
+rawcalls() { # the files given: prints every raw allocation, release, semaphore, thread or AudioUnit call outside the counting wrappers (the wrappers are in dh_audio_engine_int.h; an AENG_COUNT within 3 lines counts the call)
+	local f
+	for f in "$@"; do
+		awk -v F="$f" '{ l[NR] = $0; c[NR] = $0; sub(/\/\/.*/, "", c[NR]) }
+			END { for (i = 1; i <= NR; i++) {
+				x = c[i]
+				if (x ~ /(^|[^_A-Za-z0-9])(malloc|calloc|realloc|strdup|free)\(/) { print F ":" i ": " l[i]; continue }
+				if (x ~ /(semaphore_create|semaphore_destroy|pthread_create|pthread_join|AudioComponentInstanceNew|AudioComponentInstanceDispose)\(/) {
+					ok = 0; for (j = i - 3; j <= i + 3; j++) if (j >= 1 && j <= NR && c[j] ~ /AENG_COUNT/) ok = 1
+					if (!ok) print F ":" i ": " l[i] }
+			} }' "$f"
+	done
+}
+rawcheck() { # one case: the engine and device files have no raw call; one case: a planted plain malloc and a plain semaphore_create in a scratch copy are found
+	local raw planted t=$RUN/rawplant
+	want=$((want + 2)); n=$((n + 2))
+	raw=$(rawcalls "$D/provider/audio/dh_audio_engine.c" "$D/provider/audio/dh_audio_device.c")
+	if [ -z "$raw" ]; then echo "ok   raw allocation, semaphore, thread and AudioUnit calls only through the counting wrappers"; else echo "FAIL raw calls outside the counting wrappers:"; echo "$raw"; bad=$((bad + 1)); fi
+	mkdir -p "$t" && cp "$D"/provider/audio/*.c "$t/" && printf 'void plant(void) { char *p = malloc(8); (void)p; }\n' >> "$t/dh_audio_engine.c" && printf 'void plant2(void) { semaphore_create(0, 0, 0, 0); }\n' >> "$t/dh_audio_device.c"
+	planted=$(rawcalls "$t/dh_audio_engine.c" "$t/dh_audio_device.c" | wc -l)
+	if [ "$planted" -eq 2 ]; then echo "ok   red: a plain malloc and a plain semaphore_create are found"; else echo "FAIL a planted plain malloc and semaphore_create went unseen ($planted found)"; bad=$((bad + 1)); fi
 }
 redown() { # the engine's own balance must turn red when destroy skips one release in every Nth close: a block per start, a block per ten starts, a semaphore, a thread, a unit
 	local cfg=$1 plant

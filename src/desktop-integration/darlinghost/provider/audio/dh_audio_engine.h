@@ -54,6 +54,7 @@ typedef struct dh_aeng dh_aeng;
 // Promise: once the ring has run empty, the clock that space reads (dh_aeng_clock_get) shows consumed equal to the frames written and never more,
 // within two periods of the last frame being played: the block after the last one that took frames is an underrun, and it wakes the worker
 // (one wake for the first block after one that took frames, and one per block while the underrun lasts).
+// It holds if the space callback returns promptly: the worker runs it, so a slow callback delays the next one and the clock it reads is later.
 typedef void (*dh_aeng_space_fn)(void *ctx);
 typedef void (*dh_aeng_done_fn)(void *ctx);  // once, on a thread of the engine's, after close
 

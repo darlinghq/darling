@@ -28,6 +28,7 @@ static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t);
 // A ring as the guest would map it: the words on their own lines, the data after them, unmapped pages around all of it.
 typedef struct { uint8_t *base; size_t bytes; uint32_t *head, *tail; uint8_t *data; dh_ring prod; } mem;
 static size_t page;
+#define DEV_RING (4096u * 4u) /* frames: holds a device period and a block on this host */
 static void mem_new(mem *m, uint32_t frames, uint32_t fb) {
 	size_t data = (size_t)frames * fb, n = (256 + data + page - 1) / page * page;
 	uint8_t *p = mmap(0, n + 2 * page, PROT_NONE, MAP_PRIVATE | MAP_ANON, -1, 0);
@@ -643,7 +644,7 @@ static int32_t open_dev(mem *m, dh_audio_desc *d, uint32_t flags, dh_aeng **e) {
 	uint32_t granted, fb = d->channels * (d->format == DH_AFMT_S16LE || d->format == DH_AFMT_S16BE ? 2 : 4);
 	dh_aeng_cfg cfg = { .sink = DH_AENG_DEVICE, .flags = flags, .space = on_space_kind, .block_frames = 64 };
 	int32_t r;
-	if (d->ring_frames < 16384) d->ring_frames = 16384; // the ring must hold a device period and a block, whatever this host's period is
+	if (d->ring_frames < DEV_RING) d->ring_frames = DEV_RING; // the ring must hold a device period and a block, whatever this host's period is
 	granted = dh_aeng_ring_frames(d->ring_frames);
 	cfg.data_bytes = (uint64_t)granted * fb;
 	mem_new(m, granted, fb); cfg.head = m->head; cfg.tail = m->tail; cfg.data = m->data;
@@ -686,7 +687,7 @@ static void promise_rounds(const char *what, int dev) {
 	uint32_t sizes[4] = { 1, period - 1, period + 1, 4 * period };
 	for (int i = 0; i < 4; i++) {
 		uint32_t N = sizes[i]; mem m; dh_aeng *e; int f = 0; dh_aeng_clock c; uint64_t mx = 0, last = 0; double t0, reached = -1;
-		dh_audio_desc d = desc(2, DH_AFMT_F32LE, 1u << 14);
+		dh_audio_desc d = desc(2, DH_AFMT_F32LE, DEV_RING);
 		if (dev) { space_kind = 4; __atomic_store_n(&cons_last, 0, __ATOMIC_SEQ_CST); __atomic_store_n(&cons_max, 0, __ATOMIC_SEQ_CST); }
 		if (dev ? open_dev(&m, &d, DH_AENG_MUTE, &e) : open_eng(&m, &d, DH_AENG_OFFSCREEN, 0, &e)) { check("promise: create", 1, 0); space_kind = 0; return; }
 		__atomic_store_n(&g_eng, e, __ATOMIC_SEQ_CST);
@@ -834,14 +835,14 @@ static void t_device(void) {
 	{
 		uint32_t R, P; int f = 0;
 		dh_aeng_device_info(&R, &P);
-		dh_aeng_cfg cfg = { .sink = DH_AENG_DEVICE, .flags = DH_AENG_MUTE, .space = on_space_kind, .block_frames = 16384 - P };
-		dh_audio_desc d4 = desc(1, DH_AFMT_S16LE, 16384); mem m4; dh_aeng *e4 = 0;
-		mem_new(&m4, 16384, 2); cfg.head = m4.head; cfg.tail = m4.tail; cfg.data = m4.data; cfg.data_bytes = 16384 * 2;
+		dh_aeng_cfg cfg = { .sink = DH_AENG_DEVICE, .flags = DH_AENG_MUTE, .space = on_space_kind, .block_frames = DEV_RING - P };
+		dh_audio_desc d4 = desc(1, DH_AFMT_S16LE, DEV_RING); mem m4; dh_aeng *e4 = 0;
+		mem_new(&m4, DEV_RING, 2); cfg.head = m4.head; cfg.tail = m4.tail; cfg.data = m4.data; cfg.data_bytes = DEV_RING * 2;
 		check("device: ring of exactly period plus block", dh_aeng_create(&d4, &cfg, &e4), 0);
 		if (e4) { dh_aeng_close(e4, on_flag, &f); wait_done(&f); }
-		cfg.block_frames = 16384 - P + 1; d4 = desc(1, DH_AFMT_S16LE, 16384);
+		cfg.block_frames = DEV_RING - P + 1; d4 = desc(1, DH_AFMT_S16LE, DEV_RING);
 		check("device: ring one frame short of period plus block", dh_aeng_create(&d4, &cfg, &e4), DH_E_INVAL);
-		cfg.block_frames = 0; d4 = desc(1, DH_AFMT_S16LE, 16384);
+		cfg.block_frames = 0; d4 = desc(1, DH_AFMT_S16LE, DEV_RING);
 		check("device: no block size", dh_aeng_create(&d4, &cfg, &e4), DH_E_INVAL);
 		mem_free(&m4);
 	}
