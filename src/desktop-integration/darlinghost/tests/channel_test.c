@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // channel_test: the channel layer of dh-provider, driven by a raw client against the test build with test_kind.c in it.
 // Usage: channel_test PROVIDER LOG MODE [ROUNDS]   MODE: core, caps (channel caps, looped), mem (byte caps), call (the client library's call helper),
-//        plain and offscreen (a provider without --test, and with --offscreen only), last (a provider built to start near the last handle and connection id), disc (policy disconnect)
+//        plain and offscreen (a provider without --test, and with --offscreen only), last (a provider built to start near the last handle and connection id), disc (policy disconnect), find (the test-mode lookup; the test process is the named driver)
 //        channel_test --die SERVICE STALL_MS | --pin SERVICE 0 | --proxy SERVICE hold|exec|late   (internal: the client processes, see die_main, pin_main, proxy_main)
 // One line per case: "ok NAME" or "FAIL NAME: got G, want W". The provider's stderr is LOG; its counters are read with SIGUSR1.
 #include "../client/dh_client_call.h"
@@ -271,6 +271,30 @@ static void t_disc(void)
 	}
 	expect("policy disconnect into a full client queue: the connection ends, nothing else is sent", bad, 0); expect("policy disconnect into a full client queue: back to the baseline", back(1), 0);
 	hangup(&keep);
+}
+
+static uint32_t my_pidversion(void) { audit_token_t t; mach_msg_type_number_t n = TASK_AUDIT_TOKEN_COUNT; return task_info(T, TASK_AUDIT_TOKEN, (task_info_t)&t, &n) ? 0 : t.val[7]; }
+// What dh_chan_find_test gives for (pv, target), asked through channel `via` of conn: the handle found, 0 for none, -1 if the request failed.
+static long find(conn_t *c, uint32_t via, uint32_t pv, uint32_t target) { return ctl(c->conn, via, TK_FIND, (uint64_t)pv | (uint64_t)target << 32) ? -1 : (long)B.crep.body.value; }
+static uint32_t open2(mach_port_t conn) { set_req(R1, R2); int st = rpc(conn, TK_BASE2 + TK_OPEN, OPEN_SIZE, 1); uint32_t h = st ? 0 : B.orep.body.handle; if (st < NONE) drop_rights(); return h; }
+
+// The test-mode lookup. With a driver (mode find, the test process is the named driver): only its own connection, flagged DH_TEST, may ask. Without (plain): nobody.
+static void t_find(int driver)
+{
+	uint32_t pv = my_pidversion(); if (driver) rebase();
+	conn_t n = dial(), d = driver ? dial_port(newport(), DH_TEST) : n;
+	expect("find: the test connection is granted", d.st, 0);
+	uint32_t hn = open1(n.conn, 0), hd = open1(d.conn, 0), ho = open2(n.conn), hx = open1(n.conn, TK_GATED); // hd: the channel the requests go through
+	expect("find: the driver finds a channel of another connection", find(&d, hd, pv, hn), driver ? (long)hn : 0);
+	expect("find: the driver finds its own channel", find(&d, hd, pv, hd), driver ? (long)hd : 0);
+	expect("find: a connection without DH_TEST finds nothing", driver ? find(&n, hn, pv, hn) : find(&n, hn, pv, hd), 0);
+	expect("find: another pidversion finds nothing", find(&d, hd, pv + 1, hn), 0);
+	expect("find: a channel of another kind is not found", find(&d, hd, pv, ho), 0);
+	expect("find: handle 0 and an unknown handle find nothing", find(&d, hd, pv, 0) + find(&d, hd, pv, hn + 100000), 0);
+	destroy(n.conn, hx); expect("find: a closing channel is not found", find(&d, hd, pv, hx), 0); open_gate();
+	destroy(n.conn, hn); expect("find: a closed channel is not found", find(&d, hd, pv, hn), 0);
+	destroy(n.conn, ho); destroy(d.conn, hd);
+	if (driver) hangup(&d); hangup(&n); expect("find: all closed", wait_stat("chans", 0), 0); if (driver) expect("find: back to the baseline", back(0), 0);
 }
 
 static void t_basic(void)
@@ -880,10 +904,11 @@ int main(int argc, char **argv)
 	svc = S.table[0].port; R1 = newport(); R2 = newport();
 	uint32_t pv = ppv = provider_pidversion(); expect("the test provider is up", pv != 0 && stats(), 1);
 	if (!pv) on_kill(0);
+	if (!strcmp(mode, "find")) { memset(&B, 0, sizeof B); *(uint32_t *)(B.b + 24) = (uint32_t)getpid(); post(svc, DH_MSG_TEST_DRIVER, sizeof(dh_msg_test_driver), 0, 0); } // named before the first connect
 	for (int i = 0; i < 20 && strcmp(mode, "last"); i++) { conn_t c = dial(); destroy(c.conn, open1(c.conn, 0)); hangup(&c); } // warm-up
 	if (!strcmp(mode, "core")) { t_flags("a --test", DH_MODE_TEST | DH_MODE_OFFSCREEN); t_basic(); t_late(); t_undelivered(); t_rights(); t_plain_reply(); t_odd(); t_pinned(); t_teardown(); }
-	else if (!strcmp(mode, "caps")) t_caps(); else if (!strcmp(mode, "mem")) t_mem(); else if (!strcmp(mode, "call")) t_call(pv); else if (!strcmp(mode, "last")) t_last(); else if (!strcmp(mode, "disc")) t_disc();
-	else if (!strcmp(mode, "plain")) t_flags("a plain", 0); else if (!strcmp(mode, "offscreen")) t_flags("an --offscreen", DH_MODE_OFFSCREEN); else return on_kill(0), 2;
+	else if (!strcmp(mode, "caps")) t_caps(); else if (!strcmp(mode, "mem")) t_mem(); else if (!strcmp(mode, "call")) t_call(pv); else if (!strcmp(mode, "last")) t_last(); else if (!strcmp(mode, "disc")) t_disc(); else if (!strcmp(mode, "find")) t_find(1);
+	else if (!strcmp(mode, "plain")) { t_flags("a plain", 0); t_find(0); } else if (!strcmp(mode, "offscreen")) t_flags("an --offscreen", DH_MODE_OFFSCREEN); else return on_kill(0), 2;
 	if (prov > 0) { int st = 0, alive = waitpid(prov, &st, WNOHANG) == 0; if (alive) { kill(prov, SIGKILL); waitpid(prov, &st, 0); } prov = 0; expect("the provider lived through everything", alive, 1); }
 	printf("CASES %d fails=%d\n", ncases, fails);
 	return fails != 0;

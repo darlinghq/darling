@@ -12,7 +12,7 @@ enum { TK_REASON_OPEN = 4101, TK_REASON_CLOSE = 4103 }; // the reasons those two
 enum { TK_F_TIMED_OUT = 1, TK_F_INTERRUPTED = 2 }; // fault: this request's reply is refused by the kernel (a full queue), rights handed back
 enum { TK_BAD = 1, TK_TAKE = 100 }; // bad: TK_BAD + i makes reply right i one that does not exist; TK_TAKE (control): call dh_take_reply first
 enum { TK_ECHO, TK_FAIL, TK_LATE, TK_LATE_BAD, TK_TAKE_TWICE, TK_RESERVE, TK_EARLY_CLOSED,
-       TK_DISC, TK_DISC_LATER, TK_LATE_MUTE }; // TK_DISC: a_lo = reason, a_hi = calls (0: one). TK_DISC_LATER: from a worker thread after a_hi us. TK_LATE_MUTE: TK_LATE, but close() drops the held reply unanswered // TK_CTL ops
+       TK_DISC, TK_DISC_LATER, TK_LATE_MUTE, TK_FIND }; // TK_DISC: a_lo = reason, a_hi = calls (0: one). TK_DISC_LATER: from a worker thread after a_hi us. TK_LATE_MUTE: TK_LATE, but close() drops the held reply unanswered. TK_FIND: dh_chan_find_test(pidversion a_lo, handle a_hi); the reply's value is the handle found, 0 for none // TK_CTL ops
 
 #pragma pack(push, 4)
 typedef struct { mach_msg_header_t h; mach_msg_body_t b; mach_msg_port_descriptor_t d[2]; struct { uint32_t flags; int32_t fail; uint32_t close_ms, reserve_lo, reserve_hi, stall_ms, fault, bad; } body; } tk_open;

@@ -9,7 +9,7 @@ enum { DH_REQUEST_MAX = 4096 }; // the receive buffer, without the trailer
 
 // The channel side of one connection. n and bytes include channels that are still closing.
 // flags: as granted at CONNECT.
-typedef struct { uint32_t id, flags, n; uint64_t bytes; } dh_chan_owner;
+typedef struct { uint32_t id, flags, n; uint64_t bytes; uint32_t pidversion; } dh_chan_owner; // pidversion: the audit pidversion of the CONNECT's sender
 
 // dh_channel.c. All on the control queue.
 int dh_chan_init(uint32_t provider_mode, uint64_t mem_cap, uint64_t conn_mem_cap); // 0, or -1 if a kind's rows are wrong (logged)

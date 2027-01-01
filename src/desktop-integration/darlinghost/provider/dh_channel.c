@@ -150,6 +150,17 @@ static struct dh_chan *find(const dh_chan_owner *o, const dh_channel_ops *k, uin
 	return NULL;
 }
 
+dh_chan *dh_chan_find_test(const dh_req *q, uint32_t pidversion, uint32_t handle)
+{
+	const dh_channel_ops *k = NULL;
+	for (int i = 0; kinds[i] && !k; i++) if (q->id >= kinds[i]->first_id && q->id <= kinds[i]->last_id) k = kinds[i];
+	if (!k || !handle || !(mode & DH_MODE_TEST) || !(q->conn_flags & DH_TEST)) return NULL;
+	for (int i = 0; i < DH_CHAN_MAX_TOTAL; i++)
+		if (chans[i].phase == CH_LIVE && chans[i].handle == handle && chans[i].ops == k && chans[i].o->pidversion == pidversion) return &chans[i];
+	return NULL;
+}
+void *dh_chan_state(const dh_chan *ch) { return ch->state; }
+
 static void open_chan(dh_chan_owner *o, const dh_channel_ops *k, const dh_req *q, mach_msg_header_t *h)
 {
 	// Nobody could learn the handle: not worth one, nor a call to open(). The caller destroys the request.

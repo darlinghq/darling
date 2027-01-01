@@ -271,7 +271,7 @@ static void on_connect(mach_msg_header_t *h)
 		n.psrc = dispatch_source_create(DISPATCH_SOURCE_TYPE_PROC, (uintptr_t)pid, DISPATCH_PROC_EXIT | DISPATCH_PROC_EXEC, dispatch_get_main_queue()); }
 	if (!ok || !n.src || !n.nsrc || !n.psrc) { drop_source(n.src); drop_source(n.nsrc); drop_source(n.psrc); drop_port(n.port); drop_port(n.notify); refuse(h, DH_E_LIMIT); return; }
 	*c = n;
-	c->used = 1; c->o.id = next_id++; c->o.flags = q->body.flags; c->pid = pid; c->who = trailer(h)->msgh_audit; c->client = client; h->msgh_bits &= ~MACH_MSGH_BITS_COMPLEX; // the right is ours now
+	c->used = 1; c->o.id = next_id++; c->o.flags = q->body.flags; c->o.pidversion = (uint32_t)pv; c->pid = pid; c->who = trailer(h)->msgh_audit; c->client = client; h->msgh_bits &= ~MACH_MSGH_BITS_COMPLEX; // the right is ours now
 	dispatch_source_set_event_handler(c->src, ^{ on_conn_msg(c); });
 	dispatch_source_set_event_handler(c->nsrc, ^{ on_notify_msg(c); });
 	dispatch_source_set_event_handler(c->psrc, ^{ if (dispatch_source_get_data(c->psrc) & DISPATCH_PROC_EXIT) on_client_exit(c); else on_watch(c); });

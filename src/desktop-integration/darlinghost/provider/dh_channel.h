@@ -104,6 +104,13 @@ mach_port_t dh_take_reply(dh_chan *ch);
 // of reply_id; a mismatch is a bug in the kind: it is logged and the right destroyed, so the client sees DH_E_PROVIDER_GONE.
 void dh_late_reply(mach_port_t reply, int32_t reply_id, int32_t status, const uint32_t *extra, uint32_t n_extra);
 
+// Control queue only, from control(), and only in a --test provider for a request from the attached test driver's connection (q->conn_flags has DH_TEST):
+// the live channel of q's own kind whose connection's client has this pidversion and which has this handle, else NULL. So a test driver can reach the channels
+// of another client, for window readback and injection. Outside test mode, for any other connection, for another kind, for a closing channel, for handle 0: NULL.
+// The channel and its state are valid until the control queue next returns; the kind's own rules for its threads apply.
+dh_chan *dh_chan_find_test(const dh_req *q, uint32_t client_pidversion, uint32_t handle);
+void *dh_chan_state(const dh_chan *ch); // control queue only: what open() stored in *state
+
 // Any thread, from open() until dh_chan_closed(): the handle the client gets in the reply to the open, known to open() already. Never 0.
 uint32_t dh_chan_handle(const dh_chan *ch);
 
