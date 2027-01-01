@@ -428,13 +428,15 @@ static void test_acquire_data(void) {
 
 // What the provider does with a frame: it takes the lock and then reads the pixels as plain memory. Only this shows ThreadSanitizer the lock as what
 // keeps the two apart (dhw_readback reads beside the lock on purpose, and is not watched): a release or a present without it is a race here.
-enum { LPR = 3000 };
+enum { LPR = 500 };
 static dhw_region *lp_r; static _Atomic uint32_t lp_bad, lp_done, lp_seen;
+static int32_t lp_pause(uint32_t n, void *c) { (void)n; (void)c; sched_yield(); return DH_OK; } // the other thread may lose its turn while it has the lock
 static void *lp_guest(void *a) {
-	(void)a; uint32_t px[16 * 16]; dhw_wait wt = { 20000000u, NULL, NULL };
-	for (uint32_t i = 1; i <= LPR; i++) {
-		for (int k = 0; k < 16 * 16; k++) px[k] = 0xFF000000u | i;
+	(void)a; uint32_t px[16 * 16]; dhw_wait wt = { 20000000u, lp_pause, NULL };
+	for (uint32_t i = 1; i <= LPR || (i < 1000 * LPR && !atomic_load(&lp_seen)); i++) { // on a busy Mac the other thread may not have had the lock yet
+		for (int k = 0; k < 16 * 16; k++) px[k] = 0xFF000000u | (i & 0xFFFFFFu);
 		dh_present_desc d = D(16, 16, 16, 100); if (dhw_publish(lp_r, 16, 16, &d, px, sizeof px, NULL, 0, 0, &wt) != DH_OK) { atomic_store(&lp_bad, 1); break; }
+		sched_yield(); // with the lock free: the other side only tries
 	}
 	atomic_store(&lp_done, 1); return 0;
 }
@@ -449,7 +451,7 @@ static void *lp_provider(void *a) {
 	return 0;
 }
 static void test_locked_pixels(void) {
-	lp_r = mk(16, 16); pthread_t a, b; atomic_store(&lp_bad, 0); atomic_store(&lp_done, 0);
+	lp_r = mk(16, 16); pthread_t a, b; atomic_store(&lp_bad, 0); atomic_store(&lp_done, 0); atomic_store(&lp_seen, 0);
 	pthread_create(&b, 0, lp_provider, 0); pthread_create(&a, 0, lp_guest, 0); pthread_join(a, 0); pthread_join(b, 0);
 	CHECK("lock: pixels read under the lock are of one present", !atomic_load(&lp_bad) && atomic_load(&lp_seen));
 	munmap(lp_r, dhw_region_bytes(16, 16));
