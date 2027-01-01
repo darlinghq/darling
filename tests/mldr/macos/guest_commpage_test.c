@@ -1,6 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* The constant fields of the guest commpage for fixed CPUID and host values, byte by byte, and the host counts. */
+#include <sys/mman.h>
 #include "guest_commpage.h"
+#include "host/ha_clock.h"
+#include "host/ha_page.h"
 
 #include <stdio.h>
 #include <unistd.h>
@@ -13,6 +16,78 @@ static uint64_t get(const uint8_t *page, unsigned off, unsigned n)
 	uint64_t v = 0;
 	memcpy(&v, page + off, n);
 	return v;
+}
+
+/* the guest's formula, as libsyscall's x86_64 _mach_absolute_time computes it from the page */
+static uint64_t guest_read(const uint8_t *p, uint64_t tsc)
+{
+	const uint64_t d = (tsc - get(p, 0x50, 8)) << (get(p, 0x5c, 4) & 0x1f);
+	return (uint64_t)((unsigned __int128)d * get(p, 0x58, 4) >> 32) + get(p, 0x60, 8);
+}
+
+static void clock_rows(void)
+{
+	static const struct { uint64_t freq; uint32_t tsc_scale; } hz[] = { { 24000000, 6 }, { 1000000000, 0 }, { 25000000, 0 } };
+	static uint8_t p[4096];
+	struct guest_commpage_clock c;
+	const uint64_t start = 123456789012ull, day = 86400;
+
+	for (size_t i = 0; i < sizeof hz / sizeof *hz; i++) {
+		guest_commpage_clock_init(&c, hz[i].freq, hz[i].tsc_scale, start);
+		guest_commpage_put_clock(p, &c);
+		const uint64_t t = start + day * hz[i].freq;
+		const uint64_t want = (uint64_t)((unsigned __int128)t * 1000000000u / hz[i].freq);
+		const uint64_t got = guest_read(p, t << hz[i].tsc_scale);
+		CHECK(got == guest_commpage_ns(&c, t));
+		CHECK(got <= want && want - got < 100000); /* under 100 us a day */
+		CHECK(get(p, 0x68, 4) != 0);
+	}
+
+	uint64_t last = 0, back = 0;
+	for (int i = 0; i < 1000000; i++) {
+		const uint64_t t = ha_clock_ticks();
+		back += t < last;
+		last = t;
+	}
+	CHECK(!back);
+	const uint64_t slack = ha_clock_frequency() / 10000; /* 100 us */
+	const uint64_t a = mach_absolute_time(), t = ha_clock_ticks(), b = mach_absolute_time();
+	CHECK(t + slack >= a && t <= b + slack);
+
+	guest_commpage_clock_init(&c, 24000000, 6, 0);
+	memset(p, 0, sizeof p);
+	guest_commpage_set_times(p, &c, 0);
+	CHECK(get(p, 0xc0, 8) == 0 && get(p, 0xc8, 8) > 1000000000ull * 1000000); /* the first write sets the boot time */
+	guest_commpage_set_times(p, &c, 24000);                                   /* 1 ms */
+	CHECK(get(p, 0xc0, 8) == 1000000);
+	guest_commpage_set_times(p, &c, 24000 + 23999);
+	CHECK(get(p, 0xc0, 8) == 1000000);
+	guest_commpage_set_times(p, &c, 0); /* never back */
+	CHECK(get(p, 0xc0, 8) == 1000000);
+	guest_commpage_clock_init(&c, ha_clock_frequency(), 6, 0); /* the real clock has the host's frequency */
+	guest_commpage_refresh(p, &c);
+	const uint64_t asleep = (mach_continuous_time() - mach_absolute_time()) * 1000 / (ha_clock_frequency() / 1000000);
+	CHECK(asleep < 1000000 || (get(p, 0xc0, 8) + 2000000 > asleep && get(p, 0xc0, 8) < asleep + 2000000));
+
+	const size_t len = HA_PAGE_SIZE;
+	uint8_t *ro = mmap(NULL, len, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+	CHECK(ro != MAP_FAILED);
+	ro[0x4d] = 12;
+	uint8_t *rw = guest_commpage_alias(ro, len);
+	CHECK(rw && rw != ro && mprotect(ro, len, PROT_READ) == 0);
+	mach_vm_address_t at = (mach_vm_address_t)rw;
+	mach_vm_size_t size = 0;
+	vm_region_basic_info_data_64_t info = { 0 };
+	mach_msg_type_number_t count = VM_REGION_BASIC_INFO_COUNT_64;
+	mach_port_t object;
+	const int writable = rw && mach_vm_region(mach_task_self(), &at, &size, VM_REGION_BASIC_INFO_64, (vm_region_info_t)&info,
+						  &count, &object) == KERN_SUCCESS && info.protection & VM_PROT_WRITE;
+	CHECK(writable); /* a store through it would otherwise end the test with a fault */
+	if (writable) {
+		CHECK(rw[0x4d] == 12);
+		rw[0xc0] = 7;
+		CHECK(ro[0xc0] == 7);
+	}
 }
 
 int main(void)
@@ -71,6 +146,8 @@ int main(void)
 	CHECK(h.ncpus == (uint32_t)sysconf(_SC_NPROCESSORS_CONF) && h.active >= 1 && h.active <= h.ncpus);
 	CHECK(h.physical >= 1 && h.physical <= h.ncpus);
 	CHECK(h.memsize == (uint64_t)sysconf(_SC_PHYS_PAGES) * (uint64_t)sysconf(_SC_PAGESIZE));
+
+	clock_rows();
 
 	if (g_fail) { printf("guest_commpage_test: %d failures\n", g_fail); return 1; }
 	printf("guest_commpage_test: ok\n");

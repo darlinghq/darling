@@ -8,6 +8,10 @@
 #include <stdint.h>
 #include <string.h>
 #include <sys/sysctl.h>
+#include <sys/time.h>
+#include <mach/mach.h>
+#include <mach/mach_time.h>
+#include <mach/mach_vm.h>
 #include "gmem.h"
 
 #define GUEST_COMMPAGE32      0xffff0000ull     /* i386: inside the window, at its own address */
@@ -72,6 +76,74 @@ static inline void guest_commpage_fill(uint8_t *page, bool is32, const struct gu
 	guest_commpage_put(page, 0x4d, 12, 1);            /* kernel page shift */
 	guest_commpage_put(page, 0x4e, 12, 1);            /* user page shift */
 	/* 0x88, approximate time supported: 0 */
+}
+
+/* The guest's absolute time is the host's in nanoseconds (timebase 1/1). The guest computes it from its time stamp
+ * counter (host ticks << tsc_scale) as (((tsc - tsc_base) << shift) * scale >> 32) + ns_base. */
+struct guest_commpage_clock { uint64_t freq, tsc_base, ns_base; uint32_t scale, shift, tsc_scale; };
+
+static inline void guest_commpage_clock_init(struct guest_commpage_clock *c, uint64_t freq, uint32_t tsc_scale, uint64_t ticks)
+{
+	c->freq = freq;
+	c->tsc_scale = tsc_scale;
+	c->shift = 0;
+	while ((freq << tsc_scale << c->shift) <= 1000000000ull) c->shift++; /* so that scale fits 32 bits */
+	c->scale = (uint32_t)((1000000000ull << 32) / (freq << tsc_scale << c->shift));
+	c->tsc_base = ticks << tsc_scale;
+	c->ns_base = (uint64_t)((unsigned __int128)ticks * 1000000000u / freq);
+}
+
+/* What the guest reads at host time `ticks`: for gettimeofday's third argument and for deadlines. */
+static inline uint64_t guest_commpage_ns(const struct guest_commpage_clock *c, uint64_t ticks)
+{
+	const uint64_t d = ((ticks << c->tsc_scale) - c->tsc_base) << c->shift;
+	return (uint64_t)((unsigned __int128)d * c->scale >> 32) + c->ns_base;
+}
+
+static inline void guest_commpage_put_clock(uint8_t *page, const struct guest_commpage_clock *c)
+{
+	guest_commpage_put(page, 0x50, c->tsc_base, 8);
+	guest_commpage_put(page, 0x58, c->scale, 4);
+	guest_commpage_put(page, 0x5c, c->shift, 4);
+	guest_commpage_put(page, 0x60, c->ns_base, 8);
+	guest_commpage_put(page, 0x68, 1, 4); /* generation: 0 makes the guest wait for ever */
+}
+
+/* Continuous time minus absolute time, and the boot time. Both change only when the host wakes (or its clock is set),
+ * so they are rewritten when the difference grew by 1 ms or more; it never shrinks. `page` is writable. */
+static inline void guest_commpage_set_times(uint8_t *page, const struct guest_commpage_clock *c, uint64_t asleep_ticks)
+{
+	uint64_t *cont = (uint64_t *)(page + 0xc0), *boot = (uint64_t *)(page + 0xc8);
+	const uint64_t ns = (uint64_t)((unsigned __int128)asleep_ticks * 1000000000u / c->freq);
+	uint64_t old = __atomic_load_n(cont, __ATOMIC_RELAXED);
+	const int first = !__atomic_load_n(boot, __ATOMIC_RELAXED);
+	do {
+		if (!first && ns < old + 1000000) return;
+	} while (!__atomic_compare_exchange_n(cont, &old, ns, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED));
+	struct timeval tv = { 0, 0 };
+	size_t n = sizeof tv;
+	int name[2] = { CTL_KERN, KERN_BOOTTIME };
+	if (sysctl(name, 2, &tv, &n, NULL, 0) == 0)
+		__atomic_store_n(boot, (uint64_t)tv.tv_sec * 1000000 + (uint64_t)tv.tv_usec, __ATOMIC_RELAXED);
+}
+
+static inline void guest_commpage_refresh(uint8_t *page, const struct guest_commpage_clock *c)
+{
+	const uint64_t absolute = mach_absolute_time();
+	guest_commpage_set_times(page, c, mach_continuous_time() - absolute);
+}
+
+/* A second, writable mapping of the host pages at `page`, which stays readable when `page` is made read-only.
+ * NULL on failure. */
+static inline uint8_t *guest_commpage_alias(void *page, size_t len)
+{
+	mach_vm_address_t at = 0;
+	vm_prot_t cur, max;
+	if (mach_vm_remap(mach_task_self(), &at, len, 0, VM_FLAGS_ANYWHERE, mach_task_self(), (mach_vm_address_t)page, FALSE,
+			  &cur, &max, VM_INHERIT_NONE) != KERN_SUCCESS)
+		return NULL;
+	if (mach_vm_protect(mach_task_self(), at, len, FALSE, VM_PROT_READ | VM_PROT_WRITE) != KERN_SUCCESS) return NULL;
+	return (uint8_t *)at;
 }
 
 #endif

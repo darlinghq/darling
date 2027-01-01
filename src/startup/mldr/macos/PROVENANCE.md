@@ -824,3 +824,7 @@ Field offsets, capability bits and the version number are those of darling-xnu `
 reports to the guest and the host's `hw.logicalcpu_max`, `hw.activecpu`, `hw.physicalcpu_max` and `hw.memsize`
 (public sysctls). An x86_64 guest reads it at `0x7fffffe00000`, which the FEX sandbox patch (MIT) redirects to a slot
 in the guest window; the slot is read-only and no guest call may change it. Not filled: cpufamily, approximate time.
+
+The host clock (`host/ha_clock.h`, `guest_commpage_clock*`): the nanotime formula and field layout are those of the same
+commit (`libsyscall/wrappers/mach_absolute_time.S`, APSL, read only); the host's timebase offset at `0xfffffc088` is
+`_COMM_PAGE_TIMEBASE_OFFSET` of its `osfmk/arm/cpu_capabilities.h`.
