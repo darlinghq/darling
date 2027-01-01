@@ -72,6 +72,10 @@ add_executable(test_iigs_stick ${IIGS_TESTS}/check_stick.c iigs_stick.c)
 target_link_libraries(test_iigs_stick PRIVATE iigs_hardware iigs_cpu)
 add_test(NAME iigs_stick COMMAND test_iigs_stick)
 
+add_executable(test_iigs_pad ${IIGS_TESTS}/check_pad.c iigs_pad.c)
+target_link_libraries(test_iigs_pad PRIVATE iigs_hardware iigs_cpu)
+add_test(NAME iigs_pad COMMAND test_iigs_pad)
+
 # The Memory Manager and the loader of OMF files
 add_library(iigs_loader STATIC iigs_guest.c iigs_memory_manager.c iigs_omf.c)
 target_include_directories(iigs_loader PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

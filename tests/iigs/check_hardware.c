@@ -155,6 +155,28 @@ static void joystick(void)
 		iigs_hardware_stick(&hardware, 1, 1, false);
 		CHECK(about(time_of(0), 255 * 11) && about(time_of(1), 255 * 11));
 	}
+	/* At the fast speed an access to the paddles takes more than its own cycle, for the slow side of the machine. The registers are
+	   read as the processor reads them, without the cycles of an instruction. */
+	for (unsigned fast = 0; fast < 2; ++fast) {
+		hardware.speed = fast ? 0x80 : 0;
+		static const unsigned registers[] = {0x64, 0x67, 0x70};
+		for (unsigned i = 0; i < 3; ++i) {
+			uint64_t before = cpu.cycles;
+			memory.io_read(memory.context, 0xe0c000 | registers[i]);
+			CHECK(cpu.cycles == before + (fast ? 3 : 0));
+		}
+	}
+	/* A loop that reads two paddles in turn, as programs have one, counts less than 256 to the end of the way. */
+	hardware.speed = 0x80;
+	iigs_hardware_stick(&hardware, 1, 1, false);
+	memory.io_read(memory.context, 0xe0c070);
+	unsigned turns = 0;
+	while (turns < 1000 && memory.io_read(memory.context, 0xe0c064) & 0x80) {
+		memory.io_read(memory.context, 0xe0c065);
+		cpu.cycles += 25; /* the instructions of one turn, without the waits */
+		++turns;
+	}
+	CHECK(turns > 200 && turns < 256);
 	/* One access starts all timers, and a write does it as well. */
 	cpu.cycles += IIGS_CYCLES_FAST;
 	CHECK(load(0xe0c064) == 0 && load(0xe0c065) == 0);

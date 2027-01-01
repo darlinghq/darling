@@ -42,6 +42,8 @@ CGL_EXPORT void CGLDestroyWindow(CGLWindowRef window);
 // that comes meanwhile waits for the second call, so nothing is waited for between the two.
 CGL_EXPORT int _CGLBeginWindowSurfaceChange(void *native_window, unsigned milliseconds);
 CGL_EXPORT void _CGLEndWindowSurfaceChange(void *native_window);
+// The size of the buffer that the last swap attached to a Wayland window's surface; 0 when CGL knows of none.
+CGL_EXPORT int _CGLGetWindowBufferSize(void *native_window, int *width, int *height);
 
 // Refresh rate of the output the context presents on, in millihertz (the unit
 // wl_output reports). A Wayland context keeps its swap interval in software
