@@ -1030,6 +1030,7 @@ darling_listed_test(cocotron_appkit_window_layout_if_needed src/external/cocotro
 darling_listed_test(cocotron_appkit_window_menu_strip_fullsize src/external/cocotron/tests/appkit-window-menu-strip-fullsize.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_window_menu_strip_redraw src/external/cocotron/tests/appkit-window-menu-strip-redraw.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_window_missing_api src/external/cocotron/tests/appkit-window-missing-api.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
+darling_listed_test(cocotron_appkit_window_mouse_where_drawn_x11 src/external/cocotron/tests/appkit-window-mouse-where-drawn-x11.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit QuartzCore SERIAL)
 darling_listed_test(cocotron_appkit_window_number src/external/cocotron/tests/appkit-window-number.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics)
 darling_listed_test(cocotron_appkit_window_opaque_default src/external/cocotron/tests/appkit-window-opaque-default.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_window_post_active_first_responder_changed src/external/cocotron/tests/appkit-window-post-active-first-responder-changed.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)

@@ -10,6 +10,8 @@ set(DARLING_LIB_64BIT_ONLY TRUE)
 add_framework(ContactsAutocompleteUI
 	CURRENT_VERSION
 	PRIVATE
+	# Find My is a Mac Catalyst application.
+	IOSSUPPORT_ALIAS
 	VERSION "A"
 
 	SOURCES

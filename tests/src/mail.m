@@ -613,6 +613,46 @@ static int check_user_agent(id framework)
 	return f;
 }
 
+static int check_mail_start(void)
+{
+	int f = 0;
+	Class special = NSClassFromString(@"MFSpecialMailbox"), mailbox = NSClassFromString(@"MFMailbox");
+	Class persistence = NSClassFromString(@"MFPersistenceManager"), index = NSClassFromString(@"MFSearchableIndexManager_macOS");
+	Class account = NSClassFromString(@"MFMailAccount"), vip = NSClassFromString(@"MFVIPSendersController");
+	if (![mailbox instancesRespondToSelector:@selector(extendedDisplayName)] ||
+	    ![mailbox instancesRespondToSelector:@selector(numberOfSortedChildrenHidingGmail:)] ||
+	    ![mailbox instancesRespondToSelector:@selector(copyWithZone:)] ||
+	    ![account respondsToSelector:@selector(accountsInitializingMailboxList)] ||
+	    ![persistence respondsToSelector:@selector(mailDataSupportDirectoryURL)] ||
+	    ![index respondsToSelector:@selector(searchableIndexBundleID)] || ![vip instancesRespondToSelector:@selector(vipManager)]) {
+		fprintf(stderr, "FAIL no start methods\n"); return 1;
+	}
+	MFSpecialMailbox *inbox = [special inboxMailbox];
+	MFMailbox *stored = [[mailbox alloc] initWithDictionaryRepresentation:@{MFMailboxKeyName: @"Smart", MFMailboxChildrenKey: @[@{}, @{}]} copyUUID:NO];
+	if (![[inbox extendedDisplayName] isEqual:[inbox displayName]] || ![[stored extendedDisplayName] isEqual:@"Smart"] ||
+	    [inbox numberOfSortedChildrenHidingGmail:YES] != 0 || [stored numberOfSortedChildrenHidingGmail:YES] != 2) {
+		fprintf(stderr, "FAIL mailbox answers at start\n"); ++f;
+	}
+	[stored release];
+	id key = [[inbox copy] autorelease];
+	if (![mailbox conformsToProtocol:@protocol(NSCopying)] || key != inbox ||
+	    ![[@{inbox: @"Inbox"} objectForKey:inbox] isEqual:@"Inbox"]) {
+		fprintf(stderr, "FAIL a mailbox as a dictionary key\n"); ++f;
+	}
+	id manager = [[vip sharedInstance] vipManager];
+	if (![[[persistence mailDataSupportDirectoryURL] path] hasSuffix:@"/Library/Mail/MailData"] ||
+	    ![[index searchableIndexBundleID] isEqual:@"com.apple.mail"] || [[account accountsInitializingMailboxList] count] != 0 ||
+	    ![manager isKindOfClass:NSClassFromString(@"EMVIPManager")] ||
+	    manager != [[[NSClassFromString(@"EMDaemonInterface") new] autorelease] vipManager]) {
+		fprintf(stderr, "FAIL answers at start\n"); ++f;
+	}
+	NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+	[defaults setBool:YES forKey:@"autosaveWindows"];
+	if (![defaults respondsToSelector:@selector(autosaveWindows)] || ![defaults autosaveWindows]) { fprintf(stderr, "FAIL autosaveWindows\n"); ++f; }
+	[defaults removeObjectForKey:@"autosaveWindows"];
+	return f;
+}
+
 int main(void)
 {
 	@autoreleasepool {
@@ -653,6 +693,7 @@ int main(void)
 		}
 		Class special = NSClassFromString(@"MFSpecialMailbox");
 		NSMutableSet *mailboxes = [NSMutableSet set];
+		NSMutableSet *types = [NSMutableSet setWithObject:@0];
 		for (NSString *name in @[@"inboxMailbox", @"outboxMailbox", @"draftsMailbox", @"sentMessagesMailbox", @"junkMailbox", @"trashMailbox", @"archiveMailbox", @"flagsMailbox", @"VIPSendersMailbox", @"readLaterMailbox", @"followUpMailbox", @"sendLaterMailbox"]) {
 			id mailbox = [special performSelector:NSSelectorFromString(name)]; NSValue *pointer = [NSValue valueWithNonretainedObject:mailbox];
 			if (![mailbox isKindOfClass:special] || [mailboxes containsObject:pointer] || mailbox != [special performSelector:NSSelectorFromString(name)]) { fprintf(stderr, "FAIL special mailbox %s\n", name.UTF8String); ++f; }
@@ -661,6 +702,9 @@ int main(void)
 			if (!title.length || [mailboxes containsObject:title] || !identifier.length || [mailboxes containsObject:identifier] || ![title isEqual:[mailbox displayNameUsingAccountNameIfSpecial:NO allowOrphanedAlertString:NO]]) { fprintf(stderr, "FAIL name of %s\n", name.UTF8String); ++f; }
 			if (title && identifier) [mailboxes addObjectsFromArray:@[title, identifier]];
 			if (![mailbox isSpecialMailbox] || [mailbox isDraftsMailbox] != [name isEqual:@"draftsMailbox"] || [mailbox isOutbox] != [name isEqual:@"outboxMailbox"] || [mailbox isSentMailbox] != [name isEqual:@"sentMessagesMailbox"] || [mailbox selfOrOnlyVisibleChildHidingGmail:YES] != mailbox) { fprintf(stderr, "FAIL kind of %s\n", name.UTF8String); ++f; }
+			NSNumber *type = @([mailbox mailboxType]);
+			if ([types containsObject:type] || [(MFSpecialMailbox *)mailbox type] != [mailbox mailboxType] || ![mailbox isAccountActive]) { fprintf(stderr, "FAIL type or account of %s\n", name.UTF8String); ++f; }
+			[types addObject:type];
 		}
 		NSArray *addrs = [MFMailAccount allEmailAddressesIncludingDisplayName:YES];
 		NSArray *allAccs = [MFMailAccount mailAccounts], *actAccs = [MFMailAccount activeAccounts];
@@ -727,7 +771,7 @@ int main(void)
 			root2 = [local rootMailbox];
 		}
 		if (![[local identifier] isEqualToString:@"LocalAccountId"] ||
-		    !root1 || root1 != root2 || ![root1 isKindOfClass:[MFMailbox class]]) {
+		    !root1 || root1 != root2 || ![root1 isKindOfClass:[MFMailbox class]] || ![local isAccountActive]) {
 			fprintf(stderr, "FAIL MFLocalAccount identifier/rootMailbox\n"); ++f;
 		}
 		MFSpecialMailbox *inbox = [MFSpecialMailbox inboxMailbox];
@@ -770,7 +814,7 @@ int main(void)
 		[mc1 release];
 		[mc2 release];
 		id plain = [special new];
-		if ([plain displayName] || [plain isSpecialMailbox] || [plain isDraftsMailbox]) { fprintf(stderr, "FAIL mailbox that is not shared\n"); ++f; }
+		if ([plain displayName] || [plain isSpecialMailbox] || [plain isDraftsMailbox] || [plain mailboxType] != 0) { fprintf(stderr, "FAIL mailbox that is not shared\n"); ++f; }
 		[plain release];
 		NSString *uuid = [[NSClassFromString(@"MFLibrary") defaultLibrary] databaseUUIDString];
 		if (!uuid || ![[[[NSUUID alloc] initWithUUIDString:uuid] autorelease].UUIDString isEqual:uuid] || ![uuid isEqual:[[[NSClassFromString(@"MFLibrary") new] autorelease] databaseUUIDString]]) { fprintf(stderr, "FAIL UUID of the database\n"); ++f; }
@@ -780,6 +824,7 @@ int main(void)
 			f += check_class(h, hdr, kExpectedSyms[i] + 14); ++classes;
 		}
 		if (classes != kClassCount) { fprintf(stderr, "FAIL class table\n"); ++f; }
+		f += check_mail_start();
 		dlclose(h);
 		if (f != 0) { fprintf(stderr, "FAIL mail_test: %d\n", f); return 1; }
 		printf("PASS: mail_test\n");

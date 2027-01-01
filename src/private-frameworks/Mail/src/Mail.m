@@ -388,6 +388,21 @@ static MFSpecialMailbox *specialMailbox(Class cls, SEL selector, NSString *name)
 - (BOOL)isSentMailbox { return [self.persistentUIIdentifier isEqual:@"sentMessagesMailbox"]; }
 - (MFMailbox *)selfOrOnlyVisibleChildHidingGmail:(BOOL)hidingGmail { (void)hidingGmail; return self; }
 - (id)account { return [MFLocalAccount localAccount]; }
+- (BOOL)isAccountActive { return [[MFLocalAccount localAccount] isAccountActive]; }
+- (NSInteger)mailboxType
+{
+	// GUESS: our own numbers, none checked against macOS. A mailbox that is not special answers 0.
+	static const struct { NSString *identifier; NSInteger type; } types[] = {
+		{@"inboxMailbox", 1}, {@"outboxMailbox", 2}, {@"draftsMailbox", 3}, {@"sentMessagesMailbox", 4},
+		{@"junkMailbox", 5}, {@"trashMailbox", 6}, {@"archiveMailbox", 7}, {@"flagsMailbox", 8},
+		{@"VIPSendersMailbox", 9}, {@"readLaterMailbox", 10}, {@"followUpMailbox", 11}, {@"sendLaterMailbox", 12},
+	};
+	for (size_t i = 0; i < sizeof(types) / sizeof(types[0]); ++i) {
+		if ([self.persistentUIIdentifier isEqual:types[i].identifier]) return types[i].type;
+	}
+	return 0;
+}
+- (NSInteger)type { return self.mailboxType; }
 - (NSUInteger)displayCount { return 0; }
 - (BOOL)hasMessages { return NO; }
 - (BOOL)isPlaceholder { return NO; }
@@ -467,6 +482,7 @@ static MFSpecialMailbox *specialMailbox(Class cls, SEL selector, NSString *name)
 @implementation MFLocalAccount (Shared)
 + (MFLocalAccount *)localAccount { return DarlingStubSharedObject(self); }
 - (NSString *)identifier { return @"LocalAccountId"; }
+- (BOOL)isAccountActive { return YES; }
 - (MFMailbox *)rootMailbox
 {
 	MFMailbox *root = nil;
@@ -510,4 +526,39 @@ static MFSpecialMailbox *specialMailbox(Class cls, SEL selector, NSString *name)
 
 @implementation MFVIPSendersController (Shared)
 + (MFVIPSendersController *)sharedInstance { return DarlingStubSharedObject(self); }
+@end
+
+// What Mail asks for at start. PROVENANCE.md says which answers are guesses.
+@implementation MFMailbox (Start)
+- (NSString *)extendedDisplayName { return self.displayName; }
+- (NSUInteger)numberOfSortedChildrenHidingGmail:(BOOL)hidingGmail { (void)hidingGmail; return self.children.count; }
+@end
+
+@implementation MFMailAccount (Start)
++ (NSArray *)accountsInitializingMailboxList { return @[]; }
+@end
+
+@implementation MFPersistenceManager (Start)
+// The directory is only named, not made.
++ (NSURL *)mailDataSupportDirectoryURL
+{
+	return [NSURL fileURLWithPath:[[EMPersistenceLayoutManager baseMailDirectoryPath] stringByAppendingPathComponent:@"MailData"] isDirectory:YES];
+}
+@end
+
+@implementation MFSearchableIndexManager_macOS (Start)
++ (NSString *)searchableIndexBundleID { return @"com.apple.mail"; }
+@end
+
+@implementation MFVIPSendersController (Start)
+// The manager that EMDaemonInterface answers too. It keeps nothing.
+- (id)vipManager
+{
+	DARLING_NOT_IMPLEMENTED();
+	return DarlingStubSharedObject([EMVIPManager class]);
+}
+@end
+
+@implementation NSUserDefaults (MailStart)
+- (BOOL)autosaveWindows { return [self boolForKey:@"autosaveWindows"]; }
 @end

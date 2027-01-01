@@ -1,3 +1,4 @@
+// CFLAGS: -framework Foundation -framework Accounts
 /*
  This file is part of Darling.
 
@@ -18,6 +19,7 @@
 */
 
 #import <Accounts/Accounts.h>
+#import <Accounts/Accounts_Private.h>
 #import <Foundation/Foundation.h>
 #import <objc/message.h>
 #include <stdio.h>
@@ -37,6 +39,33 @@ static void checkInitSelector(Class cls, const char *selName, const char *label)
     id res = ((id (*)(id, SEL, id))objc_msgSend)(allocated, sel, [NSArray array]);
     expect(res == allocated, label);
     [allocated release];
+}
+
+// Darling has no accounts: one answer, off the calling thread, with nothing in it.
+static void checkRegister(id types, const char *label)
+{
+    NSObject *delegate = [[NSObject alloc] init];
+    ACMonitoredAccountStore *store =
+        [[ACMonitoredAccountStore alloc] initWithAccountTypes:types delegate:delegate];
+    dispatch_semaphore_t answered = dispatch_semaphore_create(0);
+    __block BOOL empty = NO, onMain = YES;
+
+    printf("     %s\n", label);
+    expect(store != nil, "made with types and a delegate");
+    expect([[store monitoredAccounts] count] == 0, "no accounts before registering");
+    [store registerWithCompletion:nil];
+    [store registerWithCompletion:^(id first, id second) {
+        empty = first == nil && second == nil;
+        onMain = [NSThread isMainThread];
+        dispatch_semaphore_signal(answered);
+    }];
+    BOOL called = dispatch_semaphore_wait(answered, dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC)) == 0;
+    expect(called && empty && !onMain, "answered off the main thread with nil, nil");
+    expect(dispatch_semaphore_wait(answered, dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC)) != 0,
+           "answered once");
+    expect([[store monitoredAccounts] count] == 0, "no accounts after registering");
+    [store release];
+    [delegate release];
 }
 
 int main(void)
@@ -87,6 +116,9 @@ int main(void)
         expect(res == nil, "unimplemented non-init selector returns nil");
 
         [store release];
+
+        checkRegister([NSSet setWithObject:ACAccountTypeIdentifierIMAP], "set of types");
+        checkRegister([NSArray arrayWithObject:ACAccountTypeIdentifierIMAP], "array of types");
 
         checkInitSelector(cls, "initWithUnknownArg:", "initWithUnknownArg: returns self");
         checkInitSelector(cls, "init:", "init: returns self");

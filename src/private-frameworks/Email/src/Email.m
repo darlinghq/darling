@@ -751,7 +751,6 @@ static char kEMSchemeAllowProxyingKey;
 static char kEMScriptHandlerNameKey;
 static char kEMScriptHandlerBlockKey;
 static char kEMDaemonEndpointKey;
-static char kEMDaemonVIPManagerKey;
 static char kEMDaemonMailboxRepoKey;
 static char kEMDaemonMessageRepoKey;
 static char kEMDaemonSenderRepoKey;
@@ -819,7 +818,7 @@ static id em_lazy_assoc(id self, const void *key, Class cls)
 }
 - (EMVIPManager *)vipManager
 {
-	return em_lazy_assoc(self, &kEMDaemonVIPManagerKey, [EMVIPManager class]);
+	return DarlingStubSharedObject([EMVIPManager class]); // Mail.framework answers this one too
 }
 - (EMMailboxRepository *)mailboxRepository
 {

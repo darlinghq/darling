@@ -17,3 +17,4 @@ Minimal Darling implementation (`version A`, `compatibility_version 1.0.0`, `cur
 | Forwarding-stub behavior (`DarlingStubMethodSignature` / `DarlingStubForwardInvocation`, MRC) | Rung 6 | Darling contract (`src/include/darling-stub-forwarding.h`) |
 
 - `UNNotificationSettingsCenter` (`+currentNotificationSettingsCenter`: Rung 4 selector observed in Darling guest Mail startup; `DarlingStubSharedObject` singleton lifetime is `GUESS`). Zero new ivars are added; no other methods, properties, or protocols beyond forwarding are fabricated.
+- Left to the forwarder, which logs it and answers `nil`: `-[UNNotificationSettingsCenter sourceWithIdentifier:]`, which stock Mail sends at start.

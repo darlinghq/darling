@@ -20,6 +20,16 @@
 #import <AVRouting/AVOutputDevice.h>
 #import <darling-stub-forwarding.h>
 
+// Private names; each text is a guess (the symbol's own name).
+NSString *const AVOutputDeviceBatteryLevelCaseKey =
+    @"AVOutputDeviceBatteryLevelCaseKey";
+NSString *const AVOutputDeviceBatteryLevelLeftKey =
+    @"AVOutputDeviceBatteryLevelLeftKey";
+NSString *const AVOutputDeviceBatteryLevelRightKey =
+    @"AVOutputDeviceBatteryLevelRightKey";
+NSString *const AVOutputDeviceVolumeDidChangeNotification =
+    @"AVOutputDeviceVolumeDidChangeNotification";
+
 @implementation AVOutputDevice
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
