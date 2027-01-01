@@ -19,6 +19,7 @@
 
 #include <Foundation/Foundation.h>
 
+API_AVAILABLE(macos(10.13), ios(11.0))
 @interface WKContentRuleList : NSObject
-
+@property (nonatomic, readonly, copy) NSString *identifier;
 @end

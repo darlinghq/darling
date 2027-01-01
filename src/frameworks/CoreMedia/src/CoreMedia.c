@@ -961,11 +961,6 @@ void* CMSampleBufferCallBlockForEachSample(void) {
     return NULL;
 }
 
-void* CMSampleBufferCopySampleBufferForRange(void) {
-    if (verbose) puts("STUB: CMSampleBufferCopySampleBufferForRange called");
-    return NULL;
-}
-
 void* CMSampleBufferCreateCopy(void) {
     if (verbose) puts("STUB: CMSampleBufferCreateCopy called");
     return NULL;
@@ -996,18 +991,8 @@ void* CMSampleBufferGetOutputSampleTimingInfoArray(void) {
     return NULL;
 }
 
-void* CMSampleBufferGetSampleSize(void) {
-    if (verbose) puts("STUB: CMSampleBufferGetSampleSize called");
-    return NULL;
-}
-
 void* CMSampleBufferGetSampleSizeArray(void) {
     if (verbose) puts("STUB: CMSampleBufferGetSampleSizeArray called");
-    return NULL;
-}
-
-void* CMSampleBufferGetSampleTimingInfo(void) {
-    if (verbose) puts("STUB: CMSampleBufferGetSampleTimingInfo called");
     return NULL;
 }
 
@@ -7630,3 +7615,15 @@ void* fig_post_a_symptom_guts(void) {
     if (verbose) puts("STUB: fig_post_a_symptom_guts called");
     return NULL;
 }
+
+// Private byte stream names.
+// QUIRK: the notification name is "AvailableLengthChanged". Evidence: black-box comparison with our guess on
+// macOS 26.7.3 (tier 2). Test: tests/src/coremedia_byte_stream_names.c
+const CFStringRef kCMByteStreamNotification_AvailableLengthChanged = CFSTR("AvailableLengthChanged");
+// GUESS: the values of the keys are ours and may differ from macOS. Darling has no byte streams that answer to them.
+const CFStringRef kCMByteStreamProperty_AvailableLength = CFSTR("kCMByteStreamProperty_AvailableLength");
+const CFStringRef kCMByteStreamProperty_EntireLength = CFSTR("kCMByteStreamProperty_EntireLength");
+const CFStringRef kCMByteStreamProperty_EntireLengthAvailableOnDemand = CFSTR("kCMByteStreamProperty_EntireLengthAvailableOnDemand");
+const CFStringRef kCMByteStreamProperty_ThroughputStatistics = CFSTR("kCMByteStreamProperty_ThroughputStatistics");
+const CFStringRef kCMByteStreamProperty_URL = CFSTR("kCMByteStreamProperty_URL");
+const CFStringRef kCMByteStreamThroughputStatisticsKey_AverageReadBytesPerSecond = CFSTR("kCMByteStreamThroughputStatisticsKey_AverageReadBytesPerSecond");

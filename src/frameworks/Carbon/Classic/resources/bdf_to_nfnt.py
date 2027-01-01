@@ -195,6 +195,11 @@ def convert(args):
             if point in font:
                 glyphs[code] = font[point]
                 break
+    if 0x20 in glyphs:
+        # A font for text always has these codes (IM volume I, Font Manager, "Characters in a Font"): null and return with no
+        # width, the tab as a space
+        glyphs[0x00] = glyphs[0x0D] = (0, (0, 0, 0, 0), [])
+        glyphs[0x09] = glyphs[0x20]
     default = props.get("DEFAULT_CHAR")
     missing = sources[0][1].get(default) if default is not None else None
     if missing is None:

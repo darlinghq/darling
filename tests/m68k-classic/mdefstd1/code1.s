@@ -71,6 +71,61 @@ main:
 	bne done
 	move.w #1,G_RECORD + R_STACK(a5)
 
+	| the draw and the choose messages, in a window of our own
+	clr.l -(sp)
+	clr.l -(sp)			| wStorage
+	move.l #0x00640064,G_BOUNDS(a5)	| top 100, left 100
+	move.l #0x00DC012C,G_BOUNDS+4(a5)	| bottom 220, right 300
+	pea G_BOUNDS(a5)
+	pea edit(pc)
+	move.w #0x0100,-(sp)		| visible
+	move.w #2,-(sp)			| plainDBox
+	move.l #-1,-(sp)		| in front
+	clr.w -(sp)
+	clr.l -(sp)
+	.word _NewWindow
+	move.l (sp)+,G_WINDOW(a5)
+	beq 7f
+	move.l G_WINDOW(a5),-(sp)
+	.word _SetPort
+	clr.l G_RECT(a5)		| top 0, left 0
+	move.l #0x001000C8,G_RECT+4(a5)	| bottom 16, right 200: the one item
+	pea G_RECT(a5)
+	.word _EraseRect
+	move.w #0,d6			| mDrawMsg
+	moveq #0,d7
+	bsr call_mdef
+	moveq #0,d5			| v
+1:	moveq #14,d6			| h
+2:	clr.w -(sp)
+	move.w d6,-(sp)
+	move.w d5,-(sp)
+	.word _GetPixel
+	tst.b (sp)+
+	beq 3f
+	move.w #1,G_RECORD + R_DRAW(a5)
+3:	addq.w #1,d6
+	cmp.w #60,d6
+	blt 2b
+	addq.w #1,d5
+	cmp.w #16,d5
+	blt 1b
+	clr.w G_ITEM(a5)
+	move.w #1,d6			| mChooseMsg
+	move.l #0x00080014,d7		| v 8, h 20
+	bsr call_mdef
+	move.w G_ITEM(a5),G_RECORD + R_CHOOSE(a5)
+	move.l #0x00500014,d7		| v 80, below the menu
+	bsr call_mdef
+	move.w G_ITEM(a5),G_RECORD + R_OUTSIDE(a5)
+	move.l G_GET(a5),-(sp)
+	move.w #1,-(sp)
+	.word _DisableItem
+	clr.w G_ITEM(a5)
+	move.l #0x00080014,d7
+	bsr call_mdef
+	move.w G_ITEM(a5),G_RECORD + R_DISABLED(a5)
+
 7:	clr.w -(sp)
 	move.l G_GET(a5),-(sp)
 	.word _CountMItems
@@ -105,8 +160,103 @@ main:
 	dbra d0,6b
 	move.w #1,G_RECORD + R_BLOCK(a5)
 done:
+	| a menu whose definition is our own code, which disposes of another menu while it sizes this one
+	lea own_mdef(pc),a0
+	moveq #own_mdef_end - own_mdef,d0
+	.word 0xA9E3			| _PtrToHand
+	tst.w d0
+	bne 8f
+	move.l a0,G_OWN(a5)
+	move.l G_GET(a5),a1
+	move.l (a1),a1
+	move.l 6(a1),d4
+	move.l a0,6(a1)			| menuProc
+	move.l G_GET(a5),-(sp)
+	.word _CalcMenuSize
+	move.l G_GET(a5),a1
+	move.l (a1),a1
+	move.l d4,6(a1)
+	clr.w -(sp)
+	move.l G_GET(a5),-(sp)
+	.word _CountMItems
+	cmp.w #1,(sp)+
+	bne 8f
+	move.w #1,G_RECORD + R_GONE(a5)
+8:
+	| a definition of our own that passes every message on to the standard one (d4) and makes the menu 7 wider when it sizes it
+	move.l G_GET(a5),-(sp)
+	.word _CalcMenuSize
+	move.l G_GET(a5),a1
+	move.l (a1),a1
+	move.l 2(a1),G_SIZE(a5)		| menuWidth, menuHeight
+	lea pass_mdef(pc),a0
+	moveq #pass_mdef_end - pass_mdef,d0
+	.word 0xA9E3			| _PtrToHand
+	tst.w d0
+	bne 9f
+	move.l d4,G_STD(a5)
+	clr.w G_CALLS(a5)
+	move.l G_GET(a5),a1
+	move.l (a1),a1
+	move.l a0,6(a1)			| menuProc
+	move.l G_GET(a5),-(sp)
+	.word _CalcMenuSize
+	move.l G_GET(a5),a1
+	move.l (a1),a1
+	move.l d4,6(a1)
+	move.w G_CALLS(a5),G_RECORD + R_CALLS(a5)
+	move.l 2(a1),d0
+	sub.l #7 << 16,d0
+	cmp.l G_SIZE(a5),d0
+	bne 9f
+	tst.w G_SIZE(a5)
+	beq 9f
+	move.w #1,G_RECORD + R_PASS(a5)
+9:
 	bsr write_result
 	.word _ExitToShell
+
+| the definition: DisposeMenu(G_NEW), then pop the 18 bytes of parameters
+own_mdef:
+	move.l G_NEW(a5),-(sp)
+	.word 0xA932			| _DisposeMenu
+	move.l (sp)+,a0
+	lea 18(sp),sp
+	jmp (a0)
+own_mdef_end:
+
+| the definition that passes on: the standard one gets the same five parameters; menuWidth grows after mSizeMsg
+pass_mdef:
+	addq.w #1,G_CALLS(a5)
+	move.w 20(sp),-(sp)		| message
+	move.l 18(sp),-(sp)		| theMenu
+	move.l 18(sp),-(sp)		| menuRect
+	move.l 18(sp),-(sp)		| hitPt
+	move.l 18(sp),-(sp)		| whichItem
+	move.l G_STD(a5),a0
+	move.l (a0),a0
+	jsr (a0)
+	cmp.w #2,20(sp)			| mSizeMsg
+	bne 1f
+	move.l 16(sp),a0
+	move.l (a0),a0
+	addq.w #7,2(a0)
+1:	move.l (sp)+,a0
+	lea 18(sp),sp
+	jmp (a0)
+pass_mdef_end:
+
+| MyMenu(d6, the GetMenu menu, G_RECT, d7, G_ITEM) through menuProc (d4)
+call_mdef:
+	move.w d6,-(sp)
+	move.l G_GET(a5),-(sp)
+	pea G_RECT(a5)
+	move.l d7,-(sp)
+	pea G_ITEM(a5)
+	move.l d4,a0
+	move.l (a0),a0
+	jsr (a0)
+	rts
 
 write_result:
 	bsr clear_pb

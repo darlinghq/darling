@@ -124,9 +124,17 @@ SCStreamFrameInfo const SCStreamFrameInfoPresenterOverlayContentRect = @"Present
     NSMutableArray *_outputs;
     BOOL _capturing;
     CGDisplayStreamRef _displayStream;
+    CGDisplayStreamRef _startingStream; /* inside CGDisplayStreamStart(), whose caller ends it if it was stopped meanwhile */
     NSNumber *_streamedWindow;
+    /* Starts and updates run here, in the order of the calls. A start may wait for the user, so a stop does not run
+     * here: it takes effect in the call, and a start that was called before it sees that _stops has changed. */
+    dispatch_queue_t _startQueue;
+    unsigned _stops;
+    unsigned _pendingStarts; /* called and not finished, since the last stop */
+    dispatch_group_t _callbacks; /* the output callbacks that are running; the handler of a stop waits for them */
 }
-- (NSError *)startCaptureSynchronously;
+- (unsigned)announceStart;
+- (NSError *)startCaptureSynchronously:(unsigned)stops;
 - (void)stopCaptureSynchronously;
 - (BOOL)restartCaptureWithError:(NSError **)error;
 @end
@@ -144,6 +152,11 @@ static NSError *SCDeniedError(void)
 {
     return SCMakeError(SCStreamErrorUserDeclined,
         @"Screen recording was not permitted by the desktop portal.");
+}
+
+static NSError *SCStoppedError(void)
+{
+    return SCMakeError(SCStreamErrorUserStopped, @"The stream was stopped before it had started.");
 }
 
 static NSError *SCUnavailableError(void)
@@ -680,10 +693,9 @@ static BOOL SCPixelFormatIsSupported(OSType format)
     }
 }
 
-static CGRect SCSourceRect(SCStream *stream, CGRect *displayBounds, CGDirectDisplayID *displayID)
+static CGRect SCSourceRect(SCContentFilter *filter, SCStreamConfiguration *configuration, CGRect *displayBounds,
+                           CGDirectDisplayID *displayID)
 {
-    SCContentFilter *filter = stream->_filter;
-    SCStreamConfiguration *configuration = stream->_configuration;
     CGRect bounds = CGRectZero;
     CGRect source = [filter contentRect];
     CGDirectDisplayID display = CGMainDisplayID();
@@ -758,11 +770,10 @@ static void SCSetRectAttachment(CFMutableDictionaryRef attachment, SCStreamFrame
  * it in a sample buffer. The surface belongs to the display stream's pool and
  * is only reserved for the duration of the frame handler, so the copy is what
  * lets the client keep the sample. */
-static CMSampleBufferRef SCCreateScreenSampleBuffer(SCStream *stream, IOSurfaceRef surface,
+static CMSampleBufferRef SCCreateScreenSampleBuffer(SCStreamConfiguration *configuration, IOSurfaceRef surface,
                                                     uint64_t displayTime, CGDisplayStreamUpdateRef update,
                                                     CGRect source)
 {
-    SCStreamConfiguration *configuration = stream->_configuration;
     CGSize outputSize = SCOutputSize(configuration, source);
     CVPixelBufferRef pixelBuffer = NULL;
     CMVideoFormatDescriptionRef description = NULL;
@@ -879,7 +890,20 @@ static CMSampleBufferRef SCCreateScreenSampleBuffer(SCStream *stream, IOSurfaceR
     return sample;
 }
 
-static void SCDeliverScreenSample(SCStream *stream, CMSampleBufferRef sample)
+/* Calls the output, unless the display stream of the sample was stopped. */
+static void SCCallOutput(SCStream *stream, CGDisplayStreamRef displayStream, DarlingScreenCaptureOutput *entry,
+                         CMSampleBufferRef sample)
+{
+    @synchronized (stream) {
+        if (stream->_displayStream != displayStream)
+            return;
+        dispatch_group_enter(stream->_callbacks);
+    }
+    [entry.output stream: stream didOutputSampleBuffer: sample ofType: SCStreamOutputTypeScreen];
+    dispatch_group_leave(stream->_callbacks);
+}
+
+static void SCDeliverScreenSample(SCStream *stream, CGDisplayStreamRef displayStream, CMSampleBufferRef sample)
 {
     NSArray *outputs;
 
@@ -894,37 +918,38 @@ static void SCDeliverScreenSample(SCStream *stream, CMSampleBufferRef sample)
             continue;
         if (entry.queue != NULL) {
             CFRetain(sample);
+            CFRetain(displayStream);
             [entry retain];
             [stream retain];
             dispatch_async(entry.queue, ^{
-                [entry.output stream: stream didOutputSampleBuffer: sample
-                              ofType: SCStreamOutputTypeScreen];
+                SCCallOutput(stream, displayStream, entry, sample);
+                CFRelease(displayStream);
                 CFRelease(sample);
                 [entry release];
                 [stream release];
             });
         } else {
-            [entry.output stream: stream didOutputSampleBuffer: sample
-                          ofType: SCStreamOutputTypeScreen];
+            SCCallOutput(stream, displayStream, entry, sample);
         }
     }
     [outputs release];
 }
 
-static void SCDisplayStreamFrame(SCStream *stream, IOSurfaceRef surface, uint64_t displayTime,
+static void SCDisplayStreamFrame(SCStream *stream, CGDisplayStreamRef displayStream, SCContentFilter *filter,
+                                 SCStreamConfiguration *configuration, IOSurfaceRef surface, uint64_t displayTime,
                                  CGDisplayStreamUpdateRef update)
 {
     CGRect displayBounds = CGRectZero;
     CGRect source;
     CMSampleBufferRef sample;
 
-    if (!__atomic_load_n(&stream->_capturing, __ATOMIC_ACQUIRE))
+    if (__atomic_load_n(&stream->_displayStream, __ATOMIC_ACQUIRE) != displayStream)
         return;
-    source = SCSourceRect(stream, &displayBounds, NULL);
-    sample = SCCreateScreenSampleBuffer(stream, surface, displayTime, update, source);
+    source = SCSourceRect(filter, configuration, &displayBounds, NULL);
+    sample = SCCreateScreenSampleBuffer(configuration, surface, displayTime, update, source);
     if (sample == NULL)
         return;
-    SCDeliverScreenSample(stream, sample);
+    SCDeliverScreenSample(stream, displayStream, sample);
     CFRelease(sample);
 }
 
@@ -968,6 +993,8 @@ static void SCDisplayStreamStopped(SCStream *stream, CGDisplayStreamRef displayS
     _configuration = [streamConfig copy];
     _delegate = delegate;
     _outputs = [[NSMutableArray alloc] init];
+    _startQueue = dispatch_queue_create("com.apple.ScreenCaptureKit.stream", DISPATCH_QUEUE_SERIAL);
+    _callbacks = dispatch_group_create();
     return self;
 }
 
@@ -977,6 +1004,10 @@ static void SCDisplayStreamStopped(SCStream *stream, CGDisplayStreamRef displayS
     [_filter release];
     [_configuration release];
     [_outputs release];
+    if (_startQueue != NULL)
+        dispatch_release(_startQueue);
+    if (_callbacks != NULL)
+        dispatch_release(_callbacks);
     [super dealloc];
 }
 
@@ -1074,6 +1105,29 @@ static void SCDisplayStreamStopped(SCStream *stream, CGDisplayStreamRef displayS
     return NO;
 }
 
+/* Makes a change to the configuration or the filter. A running capture starts again with it. */
+- (void)updateWithBlock:(void (^)(void))change completionHandler:(void (^)(NSError *))completionHandler
+{
+    [self retain];
+    dispatch_async(_startQueue, ^{
+        NSError *error = nil;
+        unsigned stops = 0;
+        BOOL running;
+
+        @synchronized (self) {
+            running = _displayStream != NULL;
+            if (running)
+                stops = [self announceStart];
+        }
+        [self stopCaptureSynchronously];
+        change();
+        if (running)
+            error = [self startCaptureSynchronously: stops];
+        SCDispatchErrorCompletion(completionHandler, error);
+        [self release];
+    });
+}
+
 - (void)updateConfiguration:(SCStreamConfiguration *)streamConfig
           completionHandler:(void (^)(NSError *))completionHandler
 {
@@ -1083,19 +1137,11 @@ static void SCDisplayStreamStopped(SCStream *stream, CGDisplayStreamRef displayS
         return;
     }
 
-    [self retain];
-    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-        SCStreamConfiguration *copy = [streamConfig copy];
-        NSError *error = nil;
-
-        [self stopCaptureSynchronously];
+    SCStreamConfiguration *copy = [streamConfig copy];
+    [self updateWithBlock: ^{
         [_configuration release];
         _configuration = copy;
-        if ([_outputs count] > 0)
-            error = [self startCaptureSynchronously];
-        SCDispatchErrorCompletion(completionHandler, error);
-        [self release];
-    });
+    } completionHandler: completionHandler];
 }
 
 - (void)updateContentFilter:(SCContentFilter *)contentFilter
@@ -1107,26 +1153,20 @@ static void SCDisplayStreamStopped(SCStream *stream, CGDisplayStreamRef displayS
         return;
     }
 
-    [self retain];
-    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-        SCContentFilter *copy = [contentFilter copy];
-        NSError *error = nil;
-
-        [self stopCaptureSynchronously];
+    SCContentFilter *copy = [contentFilter copy];
+    [self updateWithBlock: ^{
         [_filter release];
         _filter = copy;
-        if ([_outputs count] > 0)
-            error = [self startCaptureSynchronously];
-        SCDispatchErrorCompletion(completionHandler, error);
-        [self release];
-    });
+    } completionHandler: completionHandler];
 }
 
 - (void)startCaptureWithCompletionHandler:(void (^)(NSError *))completionHandler
 {
+    unsigned stops = [self announceStart];
+
     [self retain];
-    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-        NSError *error = [self startCaptureSynchronously];
+    dispatch_async(_startQueue, ^{
+        NSError *error = [self startCaptureSynchronously: stops];
         SCDispatchErrorCompletion(completionHandler, error);
         [self release];
     });
@@ -1134,15 +1174,50 @@ static void SCDisplayStreamStopped(SCStream *stream, CGDisplayStreamRef displayS
 
 - (void)stopCaptureWithCompletionHandler:(void (^)(NSError *))completionHandler
 {
+    CGDisplayStreamRef displayStream;
+    BOOL running;
+
+    @synchronized (self) {
+        running = _pendingStarts > 0 || _displayStream != NULL;
+        _pendingStarts = 0;
+        _stops++;
+        displayStream = [self takeDisplayStream];
+    }
     [self retain];
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-        [self stopCaptureSynchronously];
-        SCDispatchErrorCompletion(completionHandler, nil);
-        [self release];
+        if (displayStream != NULL) {
+            CGDisplayStreamStop(displayStream);
+            CFRelease(displayStream);
+        }
+        dispatch_group_notify(_callbacks, dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+            SCDispatchErrorCompletion(completionHandler, running ? nil :
+                SCMakeError(SCStreamErrorAttemptToStopStreamState, @"The stream is not running."));
+            [self release];
+        });
     });
 }
 
-- (NSError *)startCaptureSynchronously
+- (unsigned)announceStart
+{
+    @synchronized (self) {
+        _pendingStarts++;
+        return _stops;
+    }
+}
+
+/* Starts the capture, unless a stop came since the start was announced. */
+- (NSError *)startCaptureSynchronously:(unsigned)stops
+{
+    NSError *error = [self startDisplayStream: stops];
+
+    @synchronized (self) {
+        if (_stops == stops)
+            _pendingStarts--;
+    }
+    return error;
+}
+
+- (NSError *)startDisplayStream:(unsigned)stops
 {
     CGRect bounds = CGRectZero;
     CGRect source;
@@ -1151,6 +1226,8 @@ static void SCDisplayStreamStopped(SCStream *stream, CGDisplayStreamRef displayS
     __block CGDisplayStreamRef displayStream;
     NSMutableDictionary *properties;
     dispatch_queue_t queue;
+    CGError status;
+    BOOL stopped;
 
     if (__atomic_load_n(&_capturing, __ATOMIC_ACQUIRE))
         return nil;
@@ -1161,7 +1238,7 @@ static void SCDisplayStreamStopped(SCStream *stream, CGDisplayStreamRef displayS
         return SCMakeError(SCStreamErrorFailedToStart,
             @"The requested pixel format is not supported by this backend.");
 
-    source = SCSourceRect(self, &bounds, &displayID);
+    source = SCSourceRect(_filter, _configuration, &bounds, &displayID);
     if (CGRectIsEmpty(CGDisplayBounds(displayID)))
         return SCMakeError(SCStreamErrorFailedToStart, @"The requested display is not available.");
     if (CGRectIsEmpty(bounds) || CGRectIsEmpty(source))
@@ -1194,7 +1271,10 @@ static void SCDisplayStreamStopped(SCStream *stream, CGDisplayStreamRef displayS
 
     queue = dispatch_queue_create("com.apple.ScreenCaptureKit.display-stream", DISPATCH_QUEUE_SERIAL);
     /* The handler holds the stream until the display stream reports Stopped,
-     * so a stream must be stopped before it is released. */
+     * so a stream must be stopped before it is released. It keeps the filter and the configuration of this
+     * start, because an update can replace them while it makes a frame. */
+    SCContentFilter *filter = _filter;
+    SCStreamConfiguration *configuration = _configuration;
     displayStream = CGDisplayStreamCreateWithDispatchQueue(displayID,
         (size_t) outputSize.width, (size_t) outputSize.height, _configuration.pixelFormat,
         (CFDictionaryRef) properties, queue,
@@ -1203,36 +1283,69 @@ static void SCDisplayStreamStopped(SCStream *stream, CGDisplayStreamRef displayS
             if (status == kCGDisplayStreamFrameStatusStopped)
                 SCDisplayStreamStopped(self, displayStream);
             else if (status == kCGDisplayStreamFrameStatusFrameComplete)
-                SCDisplayStreamFrame(self, surface, displayTime, update);
+                SCDisplayStreamFrame(self, displayStream, filter, configuration, surface, displayTime, update);
         });
     dispatch_release(queue);
     if (displayStream == NULL)
         return SCMakeError(SCStreamErrorFailedToStart, @"The display stream could not be created.");
 
-    __atomic_store_n(&_displayStream, displayStream, __ATOMIC_RELEASE);
-    __atomic_store_n(&_capturing, YES, __ATOMIC_RELEASE);
-    SCSetStreamedWindow(self, _filter->_targetWindow);
-    if (CGDisplayStreamStart(displayStream) != kCGErrorSuccess) {
-        SCSetStreamedWindow(self, nil);
-        __atomic_store_n(&_capturing, NO, __ATOMIC_RELEASE);
-        __atomic_store_n(&_displayStream, NULL, __ATOMIC_RELEASE);
+    /* The start may wait for the user. A stop meanwhile only takes _displayStream away. */
+    CFRetain(displayStream);
+    @synchronized (self) {
+        if (_stops != stops) {
+            CFRelease(displayStream);
+            CFRelease(displayStream);
+            return SCStoppedError();
+        }
+        _startingStream = displayStream;
+        __atomic_store_n(&_displayStream, displayStream, __ATOMIC_RELEASE);
+        __atomic_store_n(&_capturing, YES, __ATOMIC_RELEASE);
+        SCSetStreamedWindow(self, _filter->_targetWindow);
+    }
+    status = CGDisplayStreamStart(displayStream);
+    @synchronized (self) {
+        if (_startingStream == displayStream)
+            _startingStream = NULL;
+        stopped = __atomic_load_n(&_displayStream, __ATOMIC_ACQUIRE) != displayStream;
+        if (!stopped && status != kCGErrorSuccess)
+            [self stopCaptureSynchronously];
+    }
+    if (stopped)
         CGDisplayStreamStop(displayStream);
-        CFRelease(displayStream);
-        /* Without permission (or without any capture service) the client sees
+    CFRelease(displayStream);
+    if (stopped)
+        return SCStoppedError();
+    if (status != kCGErrorSuccess) {
+        /* When the user says no (or without any capture service) the client sees
          * the error for a denied screen recording request. */
-        return CGPreflightScreenCaptureAccess() ? SCMakeError(SCStreamErrorFailedToStart,
-            @"The display stream could not be started.") : SCDeniedError();
+        return status == kCGErrorCannotComplete ? SCDeniedError() : SCMakeError(SCStreamErrorFailedToStart,
+            @"The display stream could not be started.");
     }
     return nil;
 }
 
+/* Takes the display stream away from the stream, which gives no more pictures then. Returns it if the caller has to
+ * stop it: one that is still starting is ended by the start. */
+- (CGDisplayStreamRef)takeDisplayStream
+{
+    CGDisplayStreamRef displayStream;
+
+    @synchronized (self) {
+        displayStream = __atomic_exchange_n(&_displayStream, NULL, __ATOMIC_ACQ_REL);
+        __atomic_store_n(&_capturing, NO, __ATOMIC_RELEASE);
+        SCSetStreamedWindow(self, nil);
+        if (displayStream != NULL && displayStream == _startingStream) {
+            CFRelease(displayStream);
+            displayStream = NULL;
+        }
+    }
+    return displayStream;
+}
+
 - (void)stopCaptureSynchronously
 {
-    CGDisplayStreamRef displayStream =
-        __atomic_exchange_n(&_displayStream, NULL, __ATOMIC_ACQ_REL);
+    CGDisplayStreamRef displayStream = [self takeDisplayStream];
 
-    __atomic_store_n(&_capturing, NO, __ATOMIC_RELEASE);
-    SCSetStreamedWindow(self, nil);
     if (displayStream != NULL) {
         CGDisplayStreamStop(displayStream);
         CFRelease(displayStream);
@@ -1244,7 +1357,7 @@ static void SCDisplayStreamStopped(SCStream *stream, CGDisplayStreamRef displayS
     NSError *localError;
 
     [self stopCaptureSynchronously];
-    localError = [self startCaptureSynchronously];
+    localError = [self startCaptureSynchronously: [self announceStart]];
     if (error != NULL)
         *error = localError;
     return localError == nil;
@@ -1272,26 +1385,160 @@ static void SCDisplayStreamStopped(SCStream *stream, CGDisplayStreamRef displayS
 @synthesize sdrImage = _sdrImage, hdrImage = _hdrImage, fileURL = _fileURL;
 @end
 
+/* Keeps the first frame of a stream, or the error that ended the stream before it. */
+@interface DarlingScreenshotOutput : NSObject <SCStreamOutput, SCStreamDelegate> {
+@public
+    dispatch_semaphore_t _done;
+    CMSampleBufferRef _sample;
+    NSError *_error;
+}
+@end
+
+@implementation DarlingScreenshotOutput
+
+- (instancetype)init
+{
+    self = [super init];
+    if (self != nil)
+        _done = dispatch_semaphore_create(0);
+    return self;
+}
+
+- (void)dealloc
+{
+    dispatch_release(_done);
+    if (_sample != NULL)
+        CFRelease(_sample);
+    [_error release];
+    [super dealloc];
+}
+
+- (void)finishWithSample:(CMSampleBufferRef)sample error:(NSError *)error
+{
+    @synchronized (self) {
+        if (_sample != NULL || _error != nil)
+            return;
+        if (sample != NULL)
+            _sample = (CMSampleBufferRef) CFRetain(sample);
+        _error = [error retain];
+    }
+    dispatch_semaphore_signal(_done);
+}
+
+- (void)stream:(SCStream *)stream didOutputSampleBuffer:(CMSampleBufferRef)sampleBuffer ofType:(SCStreamOutputType)type
+{
+    [self finishWithSample: sampleBuffer error: nil];
+}
+
+- (void)stream:(SCStream *)stream didStopWithError:(NSError *)error
+{
+    [self finishWithSample: NULL error: error];
+}
+
+@end
+
+/* The first frame of a stream with the filter and the configuration. The caller releases it. */
+static CMSampleBufferRef SCCopyScreenshotSample(SCContentFilter *filter, SCStreamConfiguration *configuration,
+                                                NSError **error)
+{
+    DarlingScreenshotOutput *output = [[[DarlingScreenshotOutput alloc] init] autorelease];
+    SCStream *stream;
+
+    if (filter == nil || configuration == nil) {
+        *error = SCMakeError(SCStreamErrorInvalidParameter, @"A content filter and a configuration are required.");
+        return NULL;
+    }
+    stream = [[[SCStream alloc] initWithFilter: filter configuration: configuration delegate: output] autorelease];
+    [stream addStreamOutput: output type: SCStreamOutputTypeScreen sampleHandlerQueue: NULL error: NULL];
+    *error = [stream startCaptureSynchronously: [stream announceStart]];
+    if (*error != nil)
+        return NULL;
+    /* A source that is running delivers its first frame at once; one that never does must not leave the
+     * client waiting. */
+    dispatch_semaphore_wait(output->_done, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC));
+    [stream stopCaptureSynchronously];
+    [output finishWithSample: NULL error: SCMakeError(SCStreamErrorNoCaptureSource, @"The stream delivered no frame.")];
+    *error = [[output->_error retain] autorelease];
+    return output->_sample != NULL ? (CMSampleBufferRef) CFRetain(output->_sample) : NULL;
+}
+
+static void SCCaptureScreenshot(SCContentFilter *filter, SCStreamConfiguration *configuration,
+                                void (^handler)(CMSampleBufferRef, NSError *))
+{
+    filter = [[filter copy] autorelease];
+    configuration = [[configuration copy] autorelease];
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+        @autoreleasepool {
+            NSError *error = nil;
+            CMSampleBufferRef sample = SCCopyScreenshotSample(filter, configuration, &error);
+
+            handler(sample, error);
+            if (sample != NULL)
+                CFRelease(sample);
+        }
+    });
+}
+
+static void SCReleaseImagePixels(void *info, const void *data, size_t size)
+{
+    CVPixelBufferUnlockBaseAddress((CVPixelBufferRef) info, kCVPixelBufferLock_ReadOnly);
+    CVPixelBufferRelease((CVPixelBufferRef) info);
+}
+
+/* An image that keeps the pixel buffer and shows its pixels, which are in the color space of the display. */
+static CGImageRef SCCreateImage(CVPixelBufferRef pixels)
+{
+    size_t height = CVPixelBufferGetHeight(pixels), rowBytes = CVPixelBufferGetBytesPerRow(pixels);
+    OSType format = CVPixelBufferGetPixelFormatType(pixels);
+    CGBitmapInfo info = (CGBitmapInfo) (format == kCVPixelFormatType_32BGRA || format == kCVPixelFormatType_32ARGB
+        ? kCGImageAlphaPremultipliedFirst : kCGImageAlphaPremultipliedLast);
+    CGDataProviderRef provider;
+    CGColorSpaceRef space;
+    CGImageRef image;
+
+    info |= format == kCVPixelFormatType_32BGRA || format == kCVPixelFormatType_32ABGR
+        ? kCGBitmapByteOrder32Little : kCGBitmapByteOrder32Big;
+    if (CVPixelBufferLockBaseAddress(pixels, kCVPixelBufferLock_ReadOnly) != kCVReturnSuccess)
+        return NULL;
+    provider = CGDataProviderCreateWithData(CVPixelBufferRetain(pixels), CVPixelBufferGetBaseAddress(pixels),
+        rowBytes * height, SCReleaseImagePixels);
+    space = CGColorSpaceCreateDeviceRGB();
+    image = CGImageCreate(CVPixelBufferGetWidth(pixels), height, 8, 32, rowBytes, space, info, provider, NULL, false,
+        kCGRenderingIntentDefault);
+    CGColorSpaceRelease(space);
+    CGDataProviderRelease(provider);
+    return image;
+}
+
 @implementation SCScreenshotManager
 
 + (void)captureImageWithFilter:(SCContentFilter *)contentFilter
                  configuration:(SCStreamConfiguration *)config
              completionHandler:(void (^)(CGImageRef, NSError *))completionHandler
 {
-    (void) contentFilter;
-    (void) config;
-    SCDispatchScreenshotErrorCompletion((void (^)(id, NSError *)) completionHandler,
-        SCUnavailableError());
+    if (completionHandler == nil)
+        return;
+    /* CoreGraphics reads no image with 10 bits per component. The pixels of the screen have 8, so nothing is lost. */
+    if (config.pixelFormat == kCVPixelFormatType_ARGB2101010LEPacked) {
+        config = [[config copy] autorelease];
+        config.pixelFormat = kCVPixelFormatType_32BGRA;
+    }
+    SCCaptureScreenshot(contentFilter, config, ^(CMSampleBufferRef sample, NSError *error) {
+        CGImageRef image = sample != NULL ? SCCreateImage(CMSampleBufferGetImageBuffer(sample)) : NULL;
+
+        if (image == NULL && error == nil)
+            error = SCMakeError(SCStreamErrorInternalError, @"The image could not be created.");
+        completionHandler(image, error);
+        CGImageRelease(image);
+    });
 }
 
 + (void)captureSampleBufferWithFilter:(SCContentFilter *)contentFilter
                         configuration:(SCStreamConfiguration *)config
-                    completionHandler:(void (^)(void *, NSError *))completionHandler
+                    completionHandler:(void (^)(CMSampleBufferRef, NSError *))completionHandler
 {
-    (void) contentFilter;
-    (void) config;
-    SCDispatchScreenshotErrorCompletion((void (^)(id, NSError *)) completionHandler,
-        SCUnavailableError());
+    if (completionHandler != nil)
+        SCCaptureScreenshot(contentFilter, config, completionHandler);
 }
 
 + (void)captureImageInRect:(CGRect)rect completionHandler:(void (^)(CGImageRef, NSError *))completionHandler

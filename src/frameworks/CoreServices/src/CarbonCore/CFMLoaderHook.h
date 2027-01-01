@@ -36,6 +36,10 @@ struct cfm_fragment_loader {
 	   C string of at most 255 bytes. NULL in a loader that cannot list them */
 	int16_t (*count_symbols)(void *ctx, void *connection, uint32_t *count);
 	int16_t (*get_ind_symbol)(void *ctx, void *connection, uint32_t index, char name[256], void **address, uint8_t *symbol_class);
+	/* get_mem_fragment for GetDiskFragment: the container was read from offset of the data fork of the file of file_spec (an FSSpec),
+	   which the fragment's initialization routine is told. NULL in a loader that does not tell it */
+	int16_t (*get_disk_fragment)(void *ctx, const void *memory, uint32_t length, const void *file_spec, uint32_t offset,
+		const char *name, uint32_t options, void **connection, void **main_address);
 };
 
 /* Registers loader, which must stay valid until it is replaced; NULL removes it. Not thread safe against calls in
@@ -64,6 +68,10 @@ int16_t __cfm_find_symbol(void *connection, const uint8_t *sym_name, void **addr
 __attribute__((visibility("hidden")))
 int16_t __cfm_get_mem_fragment(const void *memory, uint32_t length, const uint8_t *frag_name, uint32_t options, void **connection,
 	void **main_address, uint8_t *err_message);
+/* GetDiskFragment through the loader, after the container has been read */
+__attribute__((visibility("hidden")))
+int16_t __cfm_get_disk_fragment(const void *memory, uint32_t length, const void *file_spec, uint32_t offset, const uint8_t *frag_name,
+	uint32_t options, void **connection, void **main_address, uint8_t *err_message);
 __attribute__((visibility("hidden")))
 int16_t __cfm_close_connection(void *connection);
 

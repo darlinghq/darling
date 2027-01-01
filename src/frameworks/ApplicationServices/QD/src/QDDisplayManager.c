@@ -20,7 +20,7 @@
 #include <CarbonCore/MacErrors.h>
 #include <CarbonCore/MacMemory.h>
 #include <CoreGraphics/CGDirectDisplay.h>
-#include <QD/QD.h>
+#include <QD/Displays.h>
 #include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -31,40 +31,10 @@ extern CGDirectDisplayID QDGetCGDirectDisplayID(GDHandle gdh);
 extern GDHandle DMGetFirstScreenDevice(Boolean activeOnly);
 extern GDHandle DMGetNextScreenDevice(GDHandle theDevice, Boolean activeOnly);
 
-#pragma pack(push, 2)
-// Video.h: the records a mode entry points at (mac68k alignment)
-typedef struct { SInt16 csMode; UInt32 csData; UInt16 csPage; void* csBaseAddr; UInt32 csReserved; } VDSwitchInfoRec;
-typedef struct { UInt32 csPreviousDisplayModeID, csDisplayModeID, csHorizontalPixels, csVerticalLines; Fixed csRefreshRate; UInt16 csMaxDepthMode;
-	UInt32 csResolutionFlags, csReserved[2]; } VDResolutionInfoRec;
-typedef struct { UInt32 csTimingMode, csTimingReserved, csTimingFormat, csTimingData, csTimingFlags; } VDTimingInfoRec;
-// Video.h: VPBlock, what a program reads of a mode at a depth: its bounds and its pixel format
-typedef struct { SInt32 vpBaseOffset; SInt16 vpRowBytes; Rect vpBounds; SInt16 vpVersion, vpPackType; SInt32 vpPackSize; Fixed vpHRes, vpVRes;
-	SInt16 vpPixelType, vpPixelSize, vpCmpCount, vpCmpSize; SInt32 vpPlaneBytes; } VPBlock;
-typedef struct { VDSwitchInfoRec* depthSwitchInfo; void* depthVPBlock; UInt32 depthFlags, depthReserved1, depthReserved2; } DMDepthInfoRec;
-typedef struct { UInt32 depthBlockCount; DMDepthInfoRec* depthVPBlock; UInt32 depthBlockFlags, depthBlockReserved1, depthBlockReserved2; } DMDepthInfoBlockRec;
-typedef struct { UInt32 timingInfoVersion, timingInfoAttributes; SInt32 timingInfoRelativeQuality, timingInfoRelativeDefault; UInt32 timingInfoReserved[16]; } DMDisplayTimingInfoRec;
-typedef struct {
-	UInt32 displayModeFlags;
-	VDSwitchInfoRec* displayModeSwitchInfo;
-	VDResolutionInfoRec* displayModeResolutionInfo;
-	VDTimingInfoRec* displayModeTimingInfo;
-	DMDepthInfoBlockRec* displayModeDepthBlockInfo;
-	UInt32 displayModeVersion;
-	unsigned char* displayModeName;
-	DMDisplayTimingInfoRec* displayModeDisplayInfo;
-} DMDisplayModeListEntryRec;
-#pragma pack(pop)
-
-typedef UInt32 DisplayIDType;
-typedef UInt32 DMListIndexType;
 typedef void* DMListType;
-typedef void (*DMDisplayModeListIteratorProcPtr)(void* userData, DMListIndexType itemIndex, DMDisplayModeListEntryRec* displaymodeInfo);
-typedef DMDisplayModeListIteratorProcPtr DMDisplayModeListIteratorUPP;
 
 enum {
 	kDepthMode1 = 128,            // Video.h: the depth modes, 1, 2, 4, 8, 16 and 32 bits a pixel
-	kDisplayModeEntryVersionOne = 1,
-	kDisplayTimingInfoVersionZero = 1,
 	kMaxModes = 16,
 	kModeIDBase = 0x80            // the display mode IDs of the list: kModeIDBase + the position in the list
 };
@@ -96,9 +66,6 @@ enum {
 	kMaxNotifyProcs = 16, kMaxConfigureStates = 8
 };
 
-typedef struct { UInt32 descriptorType; void* dataHandle; } DMEventDesc;   // an AEDesc
-typedef void (*DMNotificationProcPtr)(DMEventDesc* theEvent);
-typedef void (*DMExtendedNotificationProcPtr)(void* userData, short theMessage, void* notifyData);
 typedef struct { UInt32 notifyType, notifyClass, notifyPortID; void* notifyComponent; UInt32 notifyVersion, notifyFlags, notifyReserved,
 	notifyFuture; } DependentNotifyRec;
 
@@ -118,7 +85,7 @@ static void callExtended(void* proc, void* userData, short message, void* data)
 static void notify(short message, void* data)
 {
 	struct notifyProc procs[kMaxNotifyProcs];
-	DMEventDesc event = { 'null', NULL };
+	AppleEvent event = { 'null', NULL };
 
 	pthread_mutex_lock(&gConfigLock);
 	memcpy(procs, gProcs, sizeof(procs));
@@ -913,6 +880,71 @@ void SetDeviceAttribute(GDHandle gdh, short attribute, Boolean value)
 		(*gdh)->gdFlags |= (short) (1 << attribute);
 	else
 		(*gdh)->gdFlags &= (short) ~(1 << attribute);
+}
+
+DMNotificationUPP NewDMNotificationUPP(DMNotificationProcPtr userRoutine)
+{
+	return userRoutine;
+}
+
+DMExtendedNotificationUPP NewDMExtendedNotificationUPP(DMExtendedNotificationProcPtr userRoutine)
+{
+	return userRoutine;
+}
+
+DMComponentListIteratorUPP NewDMComponentListIteratorUPP(DMComponentListIteratorProcPtr userRoutine)
+{
+	return userRoutine;
+}
+
+DMProfileListIteratorUPP NewDMProfileListIteratorUPP(DMProfileListIteratorProcPtr userRoutine)
+{
+	return userRoutine;
+}
+
+DMDisplayListIteratorUPP NewDMDisplayListIteratorUPP(DMDisplayListIteratorProcPtr userRoutine)
+{
+	return userRoutine;
+}
+
+void DisposeDMNotificationUPP(DMNotificationUPP userUPP) { }
+
+void DisposeDMExtendedNotificationUPP(DMExtendedNotificationUPP userUPP) { }
+
+void DisposeDMComponentListIteratorUPP(DMComponentListIteratorUPP userUPP) { }
+
+void DisposeDMProfileListIteratorUPP(DMProfileListIteratorUPP userUPP) { }
+
+void DisposeDMDisplayListIteratorUPP(DMDisplayListIteratorUPP userUPP) { }
+
+void InvokeDMNotificationUPP(AppleEvent *theEvent, DMNotificationUPP userUPP)
+{
+	_MixedModeCallableProc(userUPP)(theEvent);
+}
+
+void InvokeDMExtendedNotificationUPP(void *userData, short theMessage, void *notifyData, DMExtendedNotificationUPP userUPP)
+{
+	_MixedModeCallableProc(userUPP)(userData, theMessage, notifyData);
+}
+
+void InvokeDMComponentListIteratorUPP(void *userData, DMListIndexType itemIndex, DMComponentListEntryPtr componentInfo, DMComponentListIteratorUPP userUPP)
+{
+	_MixedModeCallableProc(userUPP)(userData, itemIndex, componentInfo);
+}
+
+void InvokeDMDisplayModeListIteratorUPP(void *userData, DMListIndexType itemIndex, DMDisplayModeListEntryPtr displaymodeInfo, DMDisplayModeListIteratorUPP userUPP)
+{
+	_MixedModeCallableProc(userUPP)(userData, itemIndex, displaymodeInfo);
+}
+
+void InvokeDMProfileListIteratorUPP(void *userData, DMListIndexType itemIndex, DMProfileListEntryPtr profileInfo, DMProfileListIteratorUPP userUPP)
+{
+	_MixedModeCallableProc(userUPP)(userData, itemIndex, profileInfo);
+}
+
+void InvokeDMDisplayListIteratorUPP(void *userData, DMListIndexType itemIndex, DisplayListEntryPtr displaymodeInfo, DMDisplayListIteratorUPP userUPP)
+{
+	_MixedModeCallableProc(userUPP)(userData, itemIndex, displaymodeInfo);
 }
 
 #endif

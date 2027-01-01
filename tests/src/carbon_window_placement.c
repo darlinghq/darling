@@ -82,7 +82,7 @@ static void* dismiss(void* arg)
 {
 	usleep(9000000);
 	mouse(kCGEventLeftMouseDown, 900, 700);
-	usleep(100000);
+	usleep(120000);
 	mouse(kCGEventLeftMouseUp, 900, 700);
 	return NULL;
 }

@@ -20,6 +20,7 @@
  * Without an explicit collection the current one is used. */
 #import <UIKit/UIColorSystem.h>
 #import <UIKit/UIKitLegacyAdditions.h>
+#import "UIKitPrivate.h"
 
 @interface DarlingUIDynamicColor : UIColor {
 	UIColor *(^_provider)(UITraitCollection *);
@@ -33,6 +34,9 @@
 
 - (instancetype)_initWithProvider:(UIColor *(^)(UITraitCollection *))provider
 {
+	/* No provider, no color: as on macOS 26.7.3. */
+	if (provider == nil)
+		return nil;
 	if ((self = [super init]))
 		_provider = [provider copy];
 	return self;
@@ -40,8 +44,15 @@
 
 - (UIColor *)resolvedColorWithTraitCollection:(UITraitCollection *)traits
 {
-	return [_provider(traits) resolvedColorWithTraitCollection:traits];
+	UIColor *color = _provider(traits);
+	if (color == nil)
+		[NSException raise:NSInternalInconsistencyException format:@"The provider of the dynamic color %p gave no color", self];
+	return [color resolvedColorWithTraitCollection:traits];
 }
+
+/* The initializers and factory methods of UIColor sent to this class (that of a color an application has at hand)
+ * give a color with the components they are given, which follows no traits. */
+- (instancetype)init { return (id)[[UIColor alloc] init]; }
 
 - (Class)classForCoder { return [UIColor class]; }
 
@@ -187,6 +198,23 @@ static UIColor *rgba(const uint8_t *c)
 	return [UIColor colorWithRed:c[0] / 255.0 green:c[1] / 255.0 blue:c[2] / 255.0 alpha:c[3] / 255.0];
 }
 
+typedef const uint8_t (*StyleValues)[4];
+
+/* The values to use for a color: those of iOS in an iOS program, where they differ, else the ones given. */
+static StyleValues platformValues(const char *name, StyleValues values)
+{
+	static const struct { const char *name; uint8_t values[2][4]; } onIOS[] = {
+#define IOS_COLOR(color, ...) { #color, { __VA_ARGS__ } },
+#include "UIColorSystemValuesIOS.h"
+#undef IOS_COLOR
+	};
+	if (_UIKitIsIOS())
+		for (size_t i = 0; i < sizeof(onIOS) / sizeof(onIOS[0]); i++)
+			if (strcmp(onIOS[i].name, name) == 0)
+				return onIOS[i].values;
+	return values;
+}
+
 /* One object per color, so that the class property is stable. */
 #define SYSTEM_COLOR(name, ...) \
 	+ (UIColor *)name \
@@ -195,8 +223,9 @@ static UIColor *rgba(const uint8_t *c)
 		static DarlingUIDynamicColor *color; \
 		static dispatch_once_t once; \
 		dispatch_once(&once, ^{ \
+			StyleValues used = platformValues(#name, values); \
 			color = [[DarlingUIDynamicColor alloc] _initWithProvider:^UIColor *(UITraitCollection *traits) { \
-				return rgba(values[traits.userInterfaceStyle == UIUserInterfaceStyleDark]); \
+				return rgba(used[traits.userInterfaceStyle == UIUserInterfaceStyleDark]); \
 			}]; \
 			color->_systemName = @#name; \
 		}); \
@@ -206,8 +235,13 @@ static UIColor *rgba(const uint8_t *c)
 @implementation UIColor (UISystemColors)
 
 /* The light and dark values of each color, as a Mac Catalyst process reports
- * them through resolvedColorWithTraitCollection: (sRGB, 8 bits). */
+ * them through resolvedColorWithTraitCollection: (sRGB, 8 bits).  Those of iOS that differ are in
+ * UIColorSystemValuesIOS.h. */
 #include "UIColorSystemValues.h"
+
+/* Private system color.
+ * GUESS: opaque black in both light and dark styles (not yet measured on macOS). */
+SYSTEM_COLOR(systemBlackColor, { 0, 0, 0, 255 }, { 0, 0, 0, 255 })
 
 + (UIColor *)tintColor
 {
@@ -223,6 +257,7 @@ static UIColor *rgba(const uint8_t *c)
 	if ([name isEqualToString:@#color]) \
 		return [UIColor color];
 #include "UIColorSystemValues.h"
+	SYSTEM_COLOR(systemBlackColor)
 	SYSTEM_COLOR(tintColor)
 	SYSTEM_COLOR(blackColor)
 	SYSTEM_COLOR(whiteColor)

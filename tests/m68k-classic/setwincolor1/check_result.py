@@ -13,10 +13,12 @@ try:
     data = open(path, "rb").read()
 except OSError:
     data = b""
-if len(data) != 12:
-    bad.append("the result record is %d bytes, not 12 (the application did not reach its end)" % len(data))
+if len(data) != 16:
+    bad.append("the result record is %d bytes, not 16 (the application did not reach its end)" % len(data))
 else:
-    magic, window, refcon = struct.unpack(">4sLL", data)
+    magic, window, refcon, control_refcon = struct.unpack(">4sLLL", data)
+    if control_refcon != 0x0badcafe:
+        bad.append("GetCRefCon of the control after SetControlColor gave 0x%08x, not the refCon 0x0badcafe" % control_refcon)
     if magic != b"SWC1":
         bad.append("bad magic %r" % magic)
     if window == 0:

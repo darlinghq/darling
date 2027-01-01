@@ -61,12 +61,48 @@ private final class CornerState {
 
 // Private in UIKit. Its members are those that applications use.
 public struct _UICornerMaskingConfiguration {
+    public struct CornerStyle: Hashable, Sendable {
+        fileprivate let radius: CGFloat
+
+        public static func fixed(radius: CGFloat) -> CornerStyle {
+            CornerStyle(radius: radius)
+        }
+    }
+
+    fileprivate static let allCorners: CACornerMask = [
+        .layerMinXMinYCorner, .layerMaxXMinYCorner, .layerMinXMaxYCorner, .layerMaxXMaxYCorner,
+    ]
+
     fileprivate let corners: UICornerConfiguration
+    fileprivate let maskedCorners: CACornerMask
+    fileprivate let cornerCurve: CALayerCornerCurve
+
+    fileprivate init(corners: UICornerConfiguration,
+                     maskedCorners: CACornerMask = allCorners,
+                     cornerCurve: CALayerCornerCurve = .circular) {
+        self.corners = corners
+        self.maskedCorners = maskedCorners
+        self.cornerCurve = cornerCurve
+    }
 
     public static var capsule: _UICornerMaskingConfiguration { return .init(corners: .capsule()) }
 
     public static func fixed(_ radius: CGFloat) -> _UICornerMaskingConfiguration {
         return .init(corners: .corners(radius: .fixed(Double(radius))))
+    }
+
+    // GUESS: CALayer exposes one cornerRadius plus maskedCorners/cornerCurve; distinct non-zero per-corner radii use the maximum.
+    public init(topLeft: CornerStyle, topRight: CornerStyle, bottomLeft: CornerStyle,
+                bottomRight: CornerStyle, cornerCurve: CALayerCornerCurve) {
+        let radius = max(topLeft.radius, topRight.radius, bottomLeft.radius, bottomRight.radius)
+        var mask: CACornerMask = []
+        if topLeft.radius > 0 { mask.insert(.layerMinXMinYCorner) }
+        if topRight.radius > 0 { mask.insert(.layerMaxXMinYCorner) }
+        if bottomLeft.radius > 0 { mask.insert(.layerMinXMaxYCorner) }
+        if bottomRight.radius > 0 { mask.insert(.layerMaxXMaxYCorner) }
+        self.corners = .corners(radius: .fixed(Double(radius)))
+        self.maskedCorners = mask.isEmpty ? Self.allCorners : mask
+        self.cornerCurve = cornerCurve
     }
 }
 
@@ -100,6 +136,8 @@ extension UIView {
             guard newValue != nil || cornerMaskingConfiguration != nil else { return }
             _associate(&cornerMaskingKey, newValue)
             cornerConfiguration = newValue?.corners ?? .corners(radius: 0)
+            layer.maskedCorners = newValue?.maskedCorners ?? _UICornerMaskingConfiguration.allCorners
+            layer.cornerCurve = newValue?.cornerCurve ?? .circular
         }
     }
 

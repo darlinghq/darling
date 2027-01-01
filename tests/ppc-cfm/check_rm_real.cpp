@@ -29,7 +29,17 @@ extern "C" {
 #include "cfm_low_probe.h"
 #include "cfm_resfork.h"
 #include "cfm_tmp.h"
+
 }
+
+// Resources.cpp, which this test is without, has the list of open files: here no loader closes one
+bool _ResourceStillThere(const Resources::ResourceData *, uint64_t, ResType, Handle)
+{
+	return true;
+}
+
+// ResourcesImpl.cpp asks the File Manager where a file's content is; here it is the file itself
+const std::string& fsContentPath(const std::string& path) { return path; }
 
 static int checks, failures;
 #define CHECK(name, cond) do { checks++; if (!(cond)) { printf("FAIL: %s\n", name); failures++; } } while (0)
@@ -37,6 +47,7 @@ static int checks, failures;
 // ---- what ResourcesImpl.cpp calls of the rest of CarbonCore ----
 
 static int disposed_handles;
+extern "C" void _MemorySetResourceHandle(Handle, bool) {}  // the handle's resource bit: tests/src/resource_handle_state.c
 void DisposeHandle(Handle h) { if (h) { disposed_handles++; free(*h); free(h); } }
 long GetHandleSize(Handle h) { return h && *h ? 0 : 0; }
 OSErr PtrToHand(const void *src, Handle *dst, long size)
@@ -67,6 +78,12 @@ extern "C" ssize_t cfm_test_getxattr(const char *path, const char *name, void *v
 }
 
 extern "C" int cfm_test_setxattr(const char*, const char*, const void*, size_t, uint32_t, int)
+{
+	errno = ENOTSUP;
+	return -1;
+}
+
+extern "C" int cfm_test_removexattr(const char*, const char*, int)
 {
 	errno = ENOTSUP;
 	return -1;
@@ -268,7 +285,8 @@ int main()
 	// DisposeHandle (More Macintosh Toolbox, Resource Manager, "RemoveResource"), so removing it must not dispose of it
 	{
 		Resources::ResourceData *rd = current->data().at('TEST').idMap.at(128);
-		Handle h = rd->getHandle();
+		OSErr error;
+		Handle h = rd->getHandle(error);
 		int before = disposed_handles;
 		CHECK("RemoveResource: a resource of the file is removed", h != nullptr && current->remove(h));
 		CHECK("RemoveResource: its handle is not disposed of", disposed_handles == before);

@@ -1,5 +1,14 @@
 project(ExtensionKit)
 
+# Both frameworks have the same name and share one link in framework-include. The iOSSupport one, generated last, has
+# it; the macOS one names its headers itself.
+remove_sdk_framework(ExtensionKit)
+generate_sdk_framework(ExtensionKit
+    VERSION A
+    HEADER "macos/include/ExtensionKit"
+    MODULE_MAP "macos/module.modulemap"
+)
+
 remove_sdk_framework(ExtensionKit IOSSUPPORT)
 
 set(DYLIB_COMPAT_VERSION "1.0.0")
@@ -47,4 +56,10 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
         " -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${DARLING_SWIFT_SOURCE_DIR}\"")
     target_link_libraries(ExtensionKit PRIVATE "${DARLING_SWIFT_SOURCE_DIR}/libswiftCore.dylib" swiftFoundation swiftExtensionFoundation)
     add_dependencies(ExtensionKit swiftFoundation swiftExtensionFoundation)
+    if (TARGET swiftAppKit)
+        add_dependencies(ExtensionKit swiftAppKit)
+    endif()
 endif()
+
+# The macOS framework of the same name, in its own directory.
+add_subdirectory(macos)

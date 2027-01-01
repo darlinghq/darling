@@ -28,14 +28,17 @@
          completionWithError:(void (^)(MADownloadResult result, NSError *error))completion
 {
 	(void)assetType;
-	(void)options;
 	if (!completion) {
 		return;
 	}
 
-	// Darling has no mobileassetd daemon and performs no outbound catalog downloads.
+	// Darling has no mobileassetd daemon and performs no outbound catalog downloads. Fail only after the time
+	// the caller is prepared to wait: Xcode asks again as soon as it is answered.
+	const int64_t maxSeconds = INT64_MAX / (int64_t)NSEC_PER_SEC;
+	const int64_t timeout = [options timeoutIntervalForResource];
+	const int64_t delay = timeout > 0 ? MIN(timeout, maxSeconds) * (int64_t)NSEC_PER_SEC : 0;
 	void (^copied)(MADownloadResult, NSError *) = [completion copy];
-	dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+	dispatch_after(dispatch_time(DISPATCH_TIME_NOW, delay), dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
 		@autoreleasepool {
 			NSError *error = [NSError errorWithDomain:@"MAErrorDomain"
 			                                     code:MADownloadDaemonNotReady

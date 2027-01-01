@@ -119,6 +119,15 @@ int main(void)
 		if (ac)
 			(*ac)->acRefCon = 4711;
 		CHECK(GetAuxiliaryControlRecord(push, &again) == false && again == ac && (*again)->acRefCon == 4711);
+		// the record refers to the default control color table (Macintosh Toolbox Essentials, "The Control Color Table Record"):
+		// ctSize 3; the parts cFrameColor, cBodyColor and cTextColor
+		CHECK(ac && (*ac)->acCTable != NULL);
+		if (ac && (*ac)->acCTable) {
+			struct { SInt32 ccSeed; SInt16 ccRider, ctSize; ColorSpec ctTable[4]; } *t = (void*) *(Handle) (*ac)->acCTable;
+
+			CHECK(t->ctSize == 3 && t->ctTable[0].value == 0 && t->ctTable[1].value == 1 && t->ctTable[2].value == 2);
+			CHECK(t->ctTable[0].rgb.red == 0 && t->ctTable[1].rgb.red == 0xFFFF && t->ctTable[2].rgb.red == 0);
+		}
 		ac = (AuxCtlHandle) 1;
 		CHECK(GetAuxiliaryControlRecord(NULL, &ac) == false && ac == NULL);
 		CHECK(GetAuxiliaryControlRecord(push, NULL) == false);

@@ -352,6 +352,13 @@ void FindWord(Ptr textPtr, short textLength, short offset, Boolean leadingEdge, 
 }
 #endif
 
+#if !__LP64__
+extern "C" short MacReplaceText(Handle baseText, Handle substitutionText, Str15 key)
+{
+	return ReplaceText(baseText, substitutionText, key);
+}
+#endif
+
 // Every occurrence of key in baseText, from the start and without overlaps, becomes the text of substitutionText (Inside
 // Macintosh: Text, chapter 5, ReplaceText). The result is the number of replacements, or a negative error.
 short ReplaceText(Handle baseText, Handle substitutionText, Str15 key)

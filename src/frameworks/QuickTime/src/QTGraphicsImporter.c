@@ -66,7 +66,22 @@ static void releaseDataRef(struct Importer *importer);
 
 enum { kImporterMagic = 0x47524950 /* 'GRIP' */ };
 
-static const OSType kImporterTypes[] = { 'PICT', 'JPEG', 'PNGf', 'GIFf', 'TIFF', 'BMPf', '8BPS' };
+static const OSType kImporterTypes[] = { 'PICT', 'JPEG', 'PNGf', 'GIFf', 'TIFF', 'BMPf', '8BPS', 'TPIC' };
+
+// An importer is also registered under each file name extension it reads, in upper case and padded to four
+// characters, with a flag that marks the subtype as an extension. Which extensions there are, the flag (0x1000) and
+// that OpenADefaultComponent finds them is black-box observation of the component list of macOS 10.14.4.
+// Test: quicktime_graphics_importer_registry.
+enum { kSubTypeIsFileExtension = 0x1000 };
+
+static const struct {
+	OSType extension;
+	OSType type;
+} kImporterExtensions[] = {
+	{ 'BMP ', 'BMPf' }, { 'GIF ', 'GIFf' }, { 'JPE ', 'JPEG' }, { 'JPEG', 'JPEG' }, { 'JPG ', 'JPEG' },
+	{ 'PCT ', 'PICT' }, { 'PIC ', 'PICT' }, { 'PICT', 'PICT' }, { 'PNG ', 'PNGf' }, { 'PSD ', '8BPS' },
+	{ 'TGA ', 'TPIC' }, { 'TIF ', 'TIFF' }, { 'TIFF', 'TIFF' },
+};
 
 static struct Importer *importerOf(ComponentInstance ci)
 {
@@ -110,6 +125,18 @@ static void registerImporters(void)
 		ComponentDescription description = { GraphicsImporterComponentType, kImporterTypes[i], 'appl', 0, 0 };
 		RegisterComponent(&description, importerEntry, registerComponentGlobal, NULL, NULL, NULL);
 	}
+	for (size_t i = 0; i < sizeof(kImporterExtensions) / sizeof(kImporterExtensions[0]); i++) {
+		ComponentDescription description = { GraphicsImporterComponentType, kImporterExtensions[i].extension, 'appl',
+			kSubTypeIsFileExtension, 0 };
+		RegisterComponent(&description, importerEntry, registerComponentGlobal, NULL, NULL, NULL);
+	}
+}
+
+// A program may open an importer through the Component Manager without calling any QuickTime function first, so the
+// importers are there as soon as the framework is.
+__attribute__((constructor)) static void registerImportersAtLoad(void)
+{
+	pthread_once(&g_registered, registerImporters);
 }
 
 // ---- matrices -------------------------------------------------------------------------------------------------
@@ -257,7 +284,16 @@ static OSType typeOfFile(const struct Source *src, size_t *pictOffset)
 		return '8BPS';
 	if (looksLikePict(b, n, pictOffset))
 		return 'PICT';
-	return 0;
+	// A TGA file has no signature; ImageIO knows its header
+	CFDataRef head = CFDataCreate(NULL, b, (CFIndex) (n < sizeof(b) ? n : sizeof(b)));
+	CGImageSourceRef source = head ? CGImageSourceCreateWithData(head, NULL) : NULL;
+	CFStringRef uti = source ? CGImageSourceGetType(source) : NULL;
+	Boolean targa = uti && CFEqual(uti, CFSTR("com.truevision.tga-image"));
+	if (source)
+		CFRelease(source);
+	if (head)
+		CFRelease(head);
+	return targa ? 'TPIC' : 0;
 }
 
 static Boolean pathOfSpec(const FSSpec *spec, char *path, size_t size)
@@ -428,6 +464,7 @@ static Boolean imageDetails(const struct Source *src, OSType type, struct Detail
 		case 'GIFf': d->codec = 'gif '; d->name = "GIF"; break;
 		case 'TIFF': d->codec = 'tiff'; d->name = "TIFF"; break;
 		case '8BPS': d->codec = '8BPS'; d->name = "Planar RGB"; break;
+		case 'TPIC': d->codec = 'tga '; d->name = "TGA"; break;
 		default: d->codec = 'WRLE'; d->name = "BMP"; break;
 	}
 	CGImageRelease(image);

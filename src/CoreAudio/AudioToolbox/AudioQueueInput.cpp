@@ -742,6 +742,11 @@ OSStatus AudioQueueInput::dispose(Boolean inImmediate)
 		}
 		if (m_unit)
 			AudioOutputUnitStop(m_unit);
+		{
+			// Buffers that were filled before get no callback any more.
+			std::lock_guard<std::mutex> lock(m_cbMutex);
+			m_cbJobs.clear();
+		}
 		post([this] { m_selfDelete = true; });
 		return noErr;
 	}

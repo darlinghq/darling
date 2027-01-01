@@ -30,7 +30,11 @@ NS_ASSUME_NONNULL_BEGIN
 @private
     CLLocationCoordinate2D *_coordinates;
     NSUInteger _pointCount;
+    MKMapPoint *_points;
 }
+
+// The points on the map. They live as long as the object.
+- (MKMapPoint *)points NS_RETURNS_INNER_POINTER;
 
 @property (nonatomic, readonly) NSUInteger pointCount;
 

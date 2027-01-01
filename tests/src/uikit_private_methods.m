@@ -28,6 +28,9 @@
 - (UINavigationBar *)_hostingNavigationBar;
 - (void)_updateTabBarLayout;
 @end
+@interface NSObject (DarlingScrollPocketContainerInit)
+- (instancetype)initWithScrollView:(UIScrollView *)scrollView edge:(UIRectEdge)edge;
+@end
 @interface UIScrollView (Private)
 - (BOOL)_isAnimatingScroll;
 - (BOOL)_isAnimatingScrollTest;
@@ -129,6 +132,12 @@ static void checkViews(void)
 	CHECK(pocket != nil && [pocket view] == nil);
 	[view addInteraction:pocket];
 	CHECK([view.interactions containsObject:pocket] && [pocket view] == view);
+
+	id<UIInteraction> container = [[NSClassFromString(@"_UIScrollPocketContainerInteraction") alloc]
+	                               initWithScrollView:scroll edge:UIRectEdgeTop];
+	CHECK(container != nil && [container view] == nil);
+	[view addInteraction:container];
+	CHECK([view.interactions containsObject:container] && [container view] == view);
 }
 
 @interface MethodsDelegate : UIResponder <UIApplicationDelegate>

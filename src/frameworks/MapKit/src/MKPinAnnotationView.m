@@ -18,7 +18,9 @@
 */
 
 #import <MapKit/MKPinAnnotationView.h>
+#import "MKAnnotationDrawing.h"
 #import "MKAnnotationViewSize.h"
+#import "MKOverlayInternal.h"
 
 #if MAPKIT_UIKIT
 #define SRGB(r, g, b) [UIColor colorWithRed:(r) / 255.0 green:(g) / 255.0 blue:(b) / 255.0 alpha:1.0]
@@ -62,6 +64,16 @@
     return self;
 }
 
+// QUIRK: a pin keeps its size and its look with an image. Tier 2 (black-box), macOS 26.7.3,
+// tests/src/mapkit_annotation_drawing.m.
+- (void)setImage:(MKPlatformImage *)image
+{
+    CGSize size = self.bounds.size;
+    [super setImage:image];
+    MKSetAnnotationViewSize(self, size);
+    [self _darlingPlaceAgain];
+}
+
 - (MKPlatformColor *)pinTintColor
 {
     @synchronized (self) {
@@ -76,6 +88,21 @@
         [_pinTintColor release];
         _pinTintColor = pinTintColor;
     }
+    [self _darlingNeedsDisplay];
+}
+
+// A ball in the tint color on a grey needle. The needle ends at the place of the annotation.
+// Tier 2 (black-box), macOS 26.7.3, tests/src/mapkit_annotation_drawing.m: where it paints, and the tint. GUESS: the shape.
+- (void)drawRect:(CGRect)dirtyRect
+{
+    // Not super, which draws the image.
+    CGContextRef context = DarlingMKContext();
+    CGContextSaveGState(context);
+    CGContextSetFillColorWithColor(context, [MKPlatformColor colorWithRed:0.65 green:0.68 blue:0.69 alpha:1.0].CGColor);
+    CGContextFillRect(context, DarlingMKRect(self, 6.5, 12, 2, 24));
+    CGContextSetFillColorWithColor(context, self.pinTintColor.CGColor);
+    CGContextFillEllipseInRect(context, DarlingMKRect(self, 1, 1, 13, 13));
+    CGContextRestoreGState(context);
 }
 
 // A tint that is none of the three colors reads as red.

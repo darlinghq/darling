@@ -66,9 +66,6 @@ struct classic_glue_env {
 	   Manager's check-load vector makes of it (a program that keeps its resources packed): 1 with the bytes (in the program's zone, locked, valid
 	   while the program runs; *handle, if not NULL, is the program's handle of it), 0 when there is no such routine or the resource is not there, and the caller reads the resource itself. */
 	int (*checked_resource)(void *ctx, uint32_t type, int16_t id, const uint8_t **data, uint32_t *size, uint32_t *handle);
-	/* Optional: runs the 68k routine at proc with D0 = d0 and gives the D0 and A0 it returns (a register-based routine of the Gestalt Manager,
-	   whose answer is in A0); NULL on success, else why not. NULL where there is no 68k engine to call. */
-	const char *(*call68k_regs)(void *ctx, uint32_t proc, uint32_t d0, uint32_t *d0_out, uint32_t *a0_out);
 	/* Optional: call68k for an interrupt-level routine (a VBL task): from a thread that is not the engine's, it waits until no context that runs
 	   68k code has the interrupt mask of its SR set, then calls go(go_ctx) (NULL: always) and returns without running the routine when that
 	   says 0, else runs it with mask 1. */
@@ -123,6 +120,7 @@ static inline int classic_checked_code(const struct classic_glue_env *e, uint32_
 extern unsigned classic_alias_count;
 void *classic_alias_add(void *storage, void *window);  /* registers, copies the window record to the storage; returns the storage (the window if there is
                                                           no storage or no window), or NULL when the table cannot grow */
+void *classic_alias_add_dialog(void *storage, void *dialog);  /* the same for a dialog, whose record is the 170 bytes of a DialogRecord */
 void classic_alias_remove(void *window);
 void *classic_alias_window(const void *storage);   /* Darling's window of a storage, or NULL */
 void *classic_alias_pointer(const void *host);      /* what a data pointer into a storage names: the window for the storage, the window's
@@ -136,8 +134,9 @@ struct classic_alias_ops {
 	void (*set_ref_con)(void *window, int32_t ref_con);
 	/* the application stored a BitMap into the portBits of the storage (baseAddr, rowBytes, bounds as top, left, bottom, right) */
 	bool (*set_port_bits)(void *window, uint32_t base, uint16_t row_bytes, const int16_t *bounds);
-	/* the application stored a window definition function of its own in windowDefProc (own), or the one the window was made with again */
-	void (*set_own_definition)(void *window, bool own);
+	/* the application stored a window definition function of its own in windowDefProc (own), or the one the window was made with again; field is
+	   what it stored */
+	void (*set_own_definition)(void *window, bool own, uint32_t field);
 	/* the application wrote the port rectangle of the window's port into the storage, which is now in Darling's window record (was and now:
 	   top, left, bottom, right) */
 	void (*port_rect_changed)(void *window, const int16_t *was, const int16_t *now);
@@ -257,6 +256,8 @@ struct classic_glue {
 	/* 1 when the call does not draw and does not read or write the pixels of the screen or of a port (trap-status.tsv screen=none): the classic
 	   screen's block is not compared with the program's writes before it, nor accepted after it, which each cost a pass over the whole screen. */
 	uint8_t screen_free;
+	/* 1 when the call only asks or converts (trap-status.tsv idle=neutral): a program that waits for something calls it too */
+	uint8_t idle_neutral;
 };
 
 /* Generated: the entries, ended by an all-zero row, and their count. */

@@ -25,15 +25,21 @@ add_framework(HIServices
         src/AXTextMarker.c
         src/AXTextAttributes.c
         src/AXUIElement.c
+        src/AXCodec.c
+        src/AXRequests.c
+        src/AXNotifications.c
+        src/AXTransport.c
         src/AXValue.c
         src/Icons.c
         src/IconRefs.c
+        src/InternetConfig.c
 
     DEPENDENCIES
 	    CoreFoundation
         system
         cxx
         LaunchServices
+        AE
         CoreGraphics
         CarbonCore
         QD
@@ -43,7 +49,8 @@ add_framework(HIServices
 if (DARLING_PPC)
 	set(hiservices_ppc_sources "")
 	foreach (source IN ITEMS HIServices.c Pasteboard.c HIShape.c Processes.cpp UniversalAccess.c AXTextMarker.c Icons.c
-			IconRefs.c AXTextAttributes.c AXUIElement.c AXValue.c)
+			IconRefs.c AXTextAttributes.c AXUIElement.c AXValue.c
+			AXCodec.c AXRequests.c AXNotifications.c AXTransport.c InternetConfig.c)
 		list(APPEND hiservices_ppc_sources "${CMAKE_CURRENT_SOURCE_DIR}/src/${source}")
 	endforeach ()
 	set_source_files_properties(src/Processes.cpp PROPERTIES PPC_COMPILE_FLAGS "-std=gnu++17")
@@ -61,7 +68,7 @@ if (DARLING_PPC)
 		INSTALL_NAME /System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/HIServices.framework/Versions/A/HIServices
 		COMPATIBILITY_VERSION ${DYLIB_COMPAT_VERSION}
 		CURRENT_VERSION ${DYLIB_CURRENT_VERSION}
-		LIBRARIES system cxx CoreFoundation LaunchServices CoreGraphics CarbonCore QD ImageIO
+		LIBRARIES system cxx CoreFoundation LaunchServices AE CoreGraphics CarbonCore QD ImageIO
 		STATIC_LIBGCC)
 	add_dependencies(HIServices_ppc cf_ppc_mirror coregraphics_ppc_mirror_target onyx2d_ppc_mirror_target)
 	darling_ppc_merge(HIServices HIServices)

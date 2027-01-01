@@ -99,18 +99,30 @@ extension EntityProperty where Value.ValueType == IntentPerson {
 extension EntityProperty where Value.ValueType == Date {
     /// A property with a title.
     public convenience init(title: LocalizedStringResource) { self.init(named: title) }
+
+    /// A property without a title.
+    @available(macOS 15.0, iOS 18.0, watchOS 11.0, tvOS 18.0, *)
+    public convenience init() { self.init(named: nil) }
 }
 
 @available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
 extension EntityProperty where Value.ValueType == AttributedString {
     /// A property with a title.
     public convenience init(title: LocalizedStringResource) { self.init(named: title) }
+
+    /// A property without a title.
+    @available(macOS 15.0, iOS 18.0, watchOS 11.0, tvOS 18.0, *)
+    public convenience init() { self.init(named: nil) }
 }
 
 @available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
 extension EntityProperty where Value.ValueType == IntentFile {
     /// A property with a title.
     public convenience init(title: LocalizedStringResource) { self.init(named: title) }
+
+    /// A property without a title.
+    @available(macOS 15.0, iOS 18.0, watchOS 11.0, tvOS 18.0, *)
+    public convenience init() { self.init(named: nil) }
 }
 
 @available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)

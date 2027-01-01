@@ -143,6 +143,44 @@ def check_depfiles(source):
     return failures
 
 
+def check_partial(script, tmp):
+    """Stops mig-generate.sh at each file it puts in place: what another target can read by then is a whole file, and
+    the user source, which tells make that the rule is done, is new only when all the others are."""
+    names = ['xUser.c', 'x.h', 'xServer.c', 'xServer.h', 'xXtraceMig.c']
+    old, new = 'old\n' * 9, 'new\n' * 9
+    tools = os.path.join(tmp, 'tools')
+    count = os.path.join(tmp, 'count')
+    stop = '#!/bin/sh\necho >> "$COUNT"\n[ $(wc -l < "$COUNT") = "$STOP_AT" ] || exec %s "$@"\n%sexit 1\n'
+    half = 'for to; do from=${last-}; last=$to; done\nhead -c 10 "$from" > "$to"\n'
+    write(os.path.join(tools, 'cp'), stop % (shutil.which('cp'), half))
+    write(os.path.join(tools, 'mv'), stop % (shutil.which('mv'), ''))
+    write(os.path.join(tools, 'mig'), '#!/bin/sh\nwhile [ $# -gt 0 ]; do printf %%s "%s" > "$2"; shift 2; done\n' % new)
+    for tool in os.listdir(tools):
+        os.chmod(os.path.join(tools, tool), 0o755)
+    failures = []
+    for before in (None, old):
+        for stop_at in range(1, len(names) + 1):
+            out = os.path.join(tmp, 'out %s %d' % ('old' if before else 'none', stop_at))
+            os.makedirs(out)
+            for name in names if before else ():
+                write(os.path.join(out, name), before)
+            write(count, '')
+            env = dict(os.environ, PATH=tools + os.pathsep + os.environ['PATH'], COUNT=count, STOP_AT=str(stop_at))
+            code = subprocess.run(['sh', script, os.path.join(tmp, 'mig.tmp'), out] + names + [os.path.join(tools, 'mig')],
+                                  env=env).returncode
+            found = {}
+            for name in names:
+                path = os.path.join(out, name)
+                found[name] = open(path).read() if os.path.exists(path) else None
+            label = 'stopped at file %d, %s' % (stop_at, 'old files there' if before else 'no files there')
+            if code == 0:
+                failures.append(label + ': the script did not stop')
+            failures += ['%s: %s is half written' % (label, n) for n in names if found[n] not in (before, new)]
+            if found[names[0]] != before and any(found[n] != new for n in names[1:]):
+                failures.append(label + ': the user source is there before the other files')
+    return failures
+
+
 def check(calls, source):
     failures = []
     flags = ['-DPLAIN', '-DVALUE=1', '-DFROM_GENEX',
@@ -170,7 +208,8 @@ def check(calls, source):
 def main():
     root = os.path.abspath(sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(__file__), '..'))
     generators = ['Unix Makefiles'] + (['Ninja'] if shutil.which('ninja') else [])
-    failures = []
+    with tempfile.TemporaryDirectory(prefix='mig partial ') as tmp:
+        failures = check_partial(os.path.join(root, 'cmake', 'mig-generate.sh'), tmp)
     with tempfile.TemporaryDirectory(prefix='mig paths ') as tmp:
         for i, generator in enumerate(generators):
             source = os.path.join(os.path.realpath(tmp), 'dar ling %d' % i)

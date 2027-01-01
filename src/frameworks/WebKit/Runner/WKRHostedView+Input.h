@@ -28,7 +28,7 @@
 
 // Implemented with the instance variables, in WKRHostedView.m.
 @interface WKRHostedView (InputAccess)
-- (WebView *)inputWebView;
+- (NSView *)inputContentView;    // the WebView or WKWebView
 - (WKRChannel *)inputChannel;
 - (uint32_t)inputViewID;
 @end

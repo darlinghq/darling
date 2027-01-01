@@ -9,12 +9,15 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/time.h>
+#include <time.h>
 
 #include "classic_auxwin.h"
 #include "classic_be.h"
+#include "classic_events.h"
 #include "classic_glue.h"
 #include "classic_grafport.h"
 #include "classic_grafport_internal.h"
+#include "classic_idle_trace.h"
 #include "classic_internal.h"
 #include "classic_late.h"
 #include "classic_mem.h"
@@ -32,9 +35,19 @@ CLASSIC_LATE(void *, NewCWindow, (void *storage, void *bounds, void *title, uint
 	int32_t ref_con), (storage, bounds, title, visible, proc, behind, go_away, ref_con))
 CLASSIC_LATE(void *, GetNewCWindow, (int16_t id, void *storage, void *behind), (id, storage, behind))
 CLASSIC_LATE_VOID(DisposeWindow, (void *window), (window))
+CLASSIC_LATE(void *, NewDialog, (void *storage, void *bounds, void *title, uint8_t visible, int16_t proc, void *behind, uint8_t go_away,
+	int32_t ref_con, void *items), (storage, bounds, title, visible, proc, behind, go_away, ref_con, items))
+CLASSIC_LATE(void *, NewColorDialog, (void *storage, void *bounds, void *title, uint8_t visible, int16_t proc, void *behind, uint8_t go_away,
+	int32_t ref_con, void *items), (storage, bounds, title, visible, proc, behind, go_away, ref_con, items))
+CLASSIC_LATE(void *, NewFeaturesDialog, (void *storage, void *bounds, void *title, uint8_t visible, int16_t proc, void *behind, uint8_t go_away,
+	int32_t ref_con, void *items, uint32_t flags), (storage, bounds, title, visible, proc, behind, go_away, ref_con, items, flags))
+CLASSIC_LATE(void *, GetNewDialog, (int16_t id, void *storage, void *behind), (id, storage, behind))
+CLASSIC_LATE_VOID(DisposeDialog, (void *dialog), (dialog))
+CLASSIC_LATE_VOID(CloseDialog, (void *dialog), (dialog))
 CLASSIC_LATE_VOID(SetWindowKind, (void *window, int16_t kind), (window, kind))
 CLASSIC_LATE_VOID(SetWRefCon, (void *window, int32_t ref_con), (window, ref_con))
 CLASSIC_LATE(uint8_t, GetNextEvent, (int16_t mask, void *event), (mask, event))
+CLASSIC_LATE(uint8_t, EventAvail, (int16_t mask, void *event), (mask, event))
 CLASSIC_LATE(uint8_t, WaitNextEvent, (int16_t mask, void *event, int32_t sleep, void *mouse_rgn), (mask, event, sleep, mouse_rgn))
 CLASSIC_LATE(void *, FrontWindow, (void), ())
 CLASSIC_LATE_VOID(GetGWorld, (void *port, void *gdh), (port, gdh))
@@ -45,12 +58,18 @@ CLASSIC_LATE_VOID(HLock, (void *h), (h))
 CLASSIC_LATE_VOID(HNoPurge, (void *h), (h))
 CLASSIC_LATE_VOID(_HISetClassicWindowDefinitions, (void *resolver), (resolver))
 CLASSIC_LATE_VOID(_HISetWindowListObserver, (void *observer), (observer))
+CLASSIC_LATE_VOID(_HISetProgramWindowAddresses, (void *for_program, void *from_program), (for_program, from_program))
+CLASSIC_LATE_VOID(_HIWindowProgramAddressChanged, (void *window), (window))
 CLASSIC_LATE_VOID(_HIWindowGetWMgrPort, (void *port_out), (port_out))
 CLASSIC_LATE(void *, GetGrayRgn, (void), ())
+CLASSIC_LATE(void *, NewRgn, (void), ())
+CLASSIC_LATE_VOID(DisposeRgn, (void *rgn), (rgn))
+CLASSIC_LATE(void *, GetPortClipRegion, (void *port, void *rgn), (port, rgn))
+CLASSIC_LATE_VOID(SetPortClipRegion, (void *port, void *rgn), (port, rgn))
 /* QuickDraw (QDPorts.c): SetPortBits for a window port; the Rect is top, left, bottom, right */
 CLASSIC_LATE(uint8_t, _QDPortSetBitMap, (void *port, char *baseAddr, int16_t rowBytes, const int16_t *bounds), (port, baseAddr, rowBytes, bounds))
 /* HIToolbox (MacWindows.c): the program stored a window definition function of its own in windowDefProc */
-CLASSIC_LATE_VOID(_HIWindowSetProgramDefinition, (void *window, uint8_t own), (window, own))
+CLASSIC_LATE_VOID(_HIWindowSetProgramDefinition, (void *window, uint8_t own, void *proc, int16_t variation), (window, own, proc, variation))
 
 /* The classic screen (HIToolbox ClassicScreen.c) and the window ports' buffers (QDDrawing.c) */
 CLASSIC_LATE(uint8_t, _HIClassicScreenOn, (void), ())
@@ -59,6 +78,18 @@ CLASSIC_LATE(uint8_t, _HIClassicScreenRepaintChanged, (void), ())
 CLASSIC_LATE_VOID(_HIClassicScreenAcceptBlock, (void), ())
 CLASSIC_LATE(uint8_t, _QDFlushChangedPorts, (void), ())
 CLASSIC_LATE(uint8_t, _QDWindowPortsComposeOnScreen, (void), ())
+/* HIToolbox (ClassicEvents.c): WaitNextEvent with a time in seconds, and the clock that TickCount counts in microseconds */
+CLASSIC_LATE(uint8_t, _HIWaitNextEventFor, (int16_t mask, void *event, double seconds), (mask, event, seconds))
+CLASSIC_LATE_VOID(Microseconds, (uint64_t *microseconds), (microseconds))
+/* HIToolbox (CarbonEventLoop.c): lets at most that long pass, ending early for a new event, and takes none */
+CLASSIC_LATE_VOID(_HIWaitForNewEvent, (double seconds), (seconds))
+/* CoreGraphics: the main display's memory, which is qd.screenBits */
+CLASSIC_LATE(uint32_t, _CGSDisplayFramebufferGeneration, (void), ())
+CLASSIC_LATE(uint64_t, _CGSDisplayFramebufferWrites, (uint32_t display), (display))
+CLASSIC_LATE(uint32_t, CGMainDisplayID, (void), ())
+CLASSIC_LATE(void *, CGDisplayBaseAddress, (uint32_t display), (display))
+CLASSIC_LATE(size_t, CGDisplayBytesPerRow, (uint32_t display), (display))
+CLASSIC_LATE(size_t, CGDisplayPixelsHigh, (uint32_t display), (display))
 
 enum { UPDATE_EVT = 6, ACTIVATE_EVT = 8 };
 
@@ -72,6 +103,7 @@ enum { UPDATE_EVT = 6, ACTIVATE_EVT = 8 };
 static int screen_depth;
 /* Whether the screen changed since the last poll for events (classic_GetNextEvent), by what the program drew or by what it wrote into it */
 static int screen_changed;
+enum { SCREEN_CHECKED = 1, SCREEN_FLUSHED = 2 };
 
 static void check_definitions(void);
 static void unwatch_definition(void *window);
@@ -81,7 +113,7 @@ void classic_screen_before(void)
 	if (screen_depth == 0)
 		check_definitions();
 	if (screen_depth++ == 0 && _HIClassicScreenOn() && _HIClassicScreenCheck())
-		screen_changed = 1;
+		screen_changed |= SCREEN_CHECKED;
 }
 
 void classic_screen_after(void)
@@ -92,14 +124,14 @@ void classic_screen_after(void)
 		/* a call that changed the screen's depth (SetDepth) has the screen painted again now, not at the next call, where it would clear
 		   what the program wrote into the new screen in between */
 		if (_HIClassicScreenRepaintChanged())
-			screen_changed = 1;
+			screen_changed |= SCREEN_CHECKED;
 		if (_QDFlushChangedPorts())
-			screen_changed = 1;
+			screen_changed |= SCREEN_FLUSHED;
 		_HIClassicScreenAcceptBlock();
-	} else if (screen_depth == 0) {
+	} else if (screen_depth == 0 && _QDWindowPortsComposeOnScreen()) {
 		/* with windows of the window system the windows' pixels are buffers of their own: what QuickDraw drew in them during the call
 		   is composed into the screen's memory, which the program reads and writes through portBits and qd.screenBits */
-		_QDWindowPortsComposeOnScreen();
+		screen_changed |= SCREEN_FLUSHED;
 	}
 }
 
@@ -126,6 +158,11 @@ void *classic_window_guest(const void *window)
 
 static const struct classic_glue_env *wdef_env;
 
+const struct classic_glue_env *classic_windows_env(void)
+{
+	return wdef_env;
+}
+
 enum { WDEF_TYPE = 0x57444546 };
 
 static bool set_port_bits(void *window, uint32_t base, uint16_t row_bytes, const int16_t *bounds)
@@ -137,9 +174,19 @@ static bool set_port_bits(void *window, uint32_t base, uint16_t row_bytes, const
 		&& _QDPortSetBitMap(window, (char *)(uintptr_t)base, (int16_t)row_bytes, bounds);
 }
 
-static void set_own_definition(void *window, bool own)
+static void *stored_definition(uint32_t handle);
+
+/* field: windowDefProc, the handle of the definition function; with 24-bit addressing the variation code is in its high byte (Inside
+   Macintosh volume I, "The Window Record") */
+static void set_own_definition(void *window, bool own, uint32_t field)
 {
-	_HIWindowSetProgramDefinition(window, own ? 1 : 0);
+	int16_t variation = -1;
+
+	if (wdef_env && wdef_env->addr_mask) {
+		variation = (int16_t)((field >> 24) & 15);
+		field &= wdef_env->addr_mask;
+	}
+	_HIWindowSetProgramDefinition(window, own ? 1 : 0, own ? stored_definition(field) : NULL, variation);
 }
 
 /* The storage is the window record (Inside Macintosh: Macintosh Toolbox Essentials, "NewWindow"), and the Window Manager makes a window's
@@ -172,14 +219,23 @@ enum { RECORD_NEXT_WINDOW = 144 };
 static uint8_t *low_memory;
 static void *window_front;
 
+/* Without a low-memory block of this file's (a PowerPC program, whose low memory is classic_toolbox.c's) the global is written by an observer */
+static void (*front_observer)(uint32_t front);
+
 static void publish_window_list(void)
 {
 	uint8_t *window = window_front;
-	uint32_t at;
+	uint32_t at, front;
 
-	if (!wdef_env || !low_memory || classic_lowmem_address("WindowList", 4, &at, &(struct classic_error){ 0 }) != CLASSIC_OK)
+	if (!wdef_env)
 		return;
-	classic_put32(low_memory + at, window ? cg_guest(wdef_env, as_storage(window)) : 0);
+	front = window ? cg_guest(wdef_env, as_storage(window)) : 0;
+	if (low_memory && classic_lowmem_address("WindowList", 4, &at, &(struct classic_error){ 0 }) == CLASSIC_OK)
+		classic_put32(low_memory + at, front);
+	else if (!low_memory && front_observer)
+		front_observer(front);
+	else
+		return;
 	while (window) {
 		uint32_t next = classic_get32(window + RECORD_NEXT_WINDOW);
 		uint8_t *behind = next ? cg_ptr(wdef_env, next) : NULL;
@@ -195,12 +251,44 @@ static void window_list_changed(void *front)
 	publish_window_list();
 }
 
+void classic_windows_observe_front(void (*observer)(uint32_t front))
+{
+	front_observer = observer;
+	publish_window_list();
+}
+
+/* clipRgn of the port is a region from the start, the widest one (Inside Macintosh: Imaging With QuickDraw, "OpenPort"), for a program that
+   takes or changes it through the record. QuickDraw keeps NULL there until the first clip is set. */
+static void give_clip_region(void *window)
+{
+	enum { RECORD_CLIP_RGN = 28 };
+	void *wide;
+
+	if (!window || classic_get32((uint8_t *)window + RECORD_CLIP_RGN) != 0 || (wide = NewRgn()) == NULL)
+		return;
+	SetPortClipRegion(window, GetPortClipRegion(window, wide));
+	DisposeRgn(wide);
+}
+
+/* The records of controls, texts and lists that the program reads name the window by its storage (HIToolboxPrivate.h) */
+static void name_as_program(const void *storage, void *window)
+{
+	if (!storage || !window)
+		return;
+	_HISetProgramWindowAddresses((void *)classic_alias_storage, (void *)classic_alias_pointer);
+	_HIWindowProgramAddressChanged(window);
+	classic_alias_sync();
+}
+
 static void *register_window(void *storage, void *window)
 {
 	void *app;
 
+	give_clip_region(window);
+
 	classic_alias_set_ops(&ops);
 	app = classic_alias_add(storage, window);
+	name_as_program(storage, window);
 
 	if (window && !app) {
 		fprintf(stderr, "classic: no memory for the table of windows in the application's storage; the window is not made\n");
@@ -208,6 +296,33 @@ static void *register_window(void *storage, void *window)
 	}
 	publish_window_list();
 	return app;
+}
+
+/* The zone that is the program's heap: with 24-bit addressing, and of a 32-bit program that has one */
+static struct classic_mem *zone_heap(void)
+{
+	struct classic_mem *m = classic_mem_peek();
+
+	return m != NULL && m->zone != NULL ? m : NULL;
+}
+
+void (*classic_window_release_storage)(void *storage);
+
+/* DisposeWindow and DisposeDialog release the record as well (Inside Macintosh: Macintosh Toolbox Essentials, "DisposeWindow" and
+   "DisposeDialog"; CloseWindow and CloseDialog are the calls that leave it to the program). So a storage that is a nonrelocatable block of the
+   program's heap is disposed of; a variable, or a place inside a larger block, stays as it is. GUESS: WS2 */
+static void release_storage(void *storage)
+{
+	struct classic_mem *m = zone_heap();
+
+	if (!storage)
+		return;
+	if (m) {
+		if (classic_zone_ptr_size(m->zone, cg_guest(m->env, storage)) >= 0)
+			classic_DisposePtr(storage);
+	} else if (classic_window_release_storage) {
+		classic_window_release_storage(storage);
+	}
 }
 
 static void forget(void *window)
@@ -234,15 +349,8 @@ static void *making(void *storage)
    never calls through the field. */
 enum { RECORD_DEF_PROC = 126, WIND_TYPE = 0x57494E44, WIND_PROC_ID = 8 };
 
-/* The handle that GetResource gives the program: with a zone (24-bit addressing, or a 32-bit program that has one) it is a handle of the
-   zone that holds a copy (classic_reshandle.h), else Darling's own */
-static struct classic_mem *zone_heap(void)
-{
-	struct classic_mem *m = classic_mem_peek();
-
-	return m != NULL && m->zone != NULL ? m : NULL;
-}
-
+/* The handle that GetResource gives the program: with a zone it is a handle of the zone that holds a copy (classic_reshandle.h), else
+   Darling's own */
 static void *resource_handle(uint32_t type, int16_t id)
 {
 	return zone_heap() != NULL ? classic24_GetResource((int32_t)type, id) : GetResource(type, id);
@@ -303,24 +411,34 @@ static void unwatch_definition(void *window)
 	pthread_mutex_unlock(&definition_lock);
 }
 
-/* before a call: a definition of the application's own is not a document window of the system (MacWindows.c, classicOwnDefinition) */
+/* before a call: a definition of the application's own that was stored since the last one */
 static void check_definitions(void)
 {
 	unsigned i;
 
 	if (!definition_count)
 		return;
-	pthread_mutex_lock(&definition_lock);
-	for (i = 0; i < definition_count; i++) {
-		struct definition *d = &definitions[i];
-		uint32_t now = classic_get32((uint8_t *)d->window + RECORD_DEF_PROC);
+	for (;;) {
+		void *window = NULL;
+		uint32_t field = 0, made = 0;
 
-		if (now != d->seen) {
-			d->seen = now;
-			_HIWindowSetProgramDefinition(d->window, now != d->made);
+		/* one at a time, with the lock released: the definition that is called makes traps of its own */
+		pthread_mutex_lock(&definition_lock);
+		for (i = 0; i < definition_count && window == NULL; i++) {
+			struct definition *d = &definitions[i];
+			uint32_t now = classic_get32((uint8_t *)d->window + RECORD_DEF_PROC);
+
+			if (now != d->seen) {
+				d->seen = field = now;
+				made = d->made;
+				window = d->window;
+			}
 		}
+		pthread_mutex_unlock(&definition_lock);
+		if (window == NULL)
+			return;
+		set_own_definition(window, field != made, field);
 	}
-	pthread_mutex_unlock(&definition_lock);
 }
 
 /* the window definition ID of a window made from a 'WIND' resource */
@@ -348,7 +466,10 @@ static void *made(void *storage, void *window)
 
 void *classic_NewWindow(void *storage, void *bounds, void *title, uint8_t visible, int16_t proc, void *behind, uint8_t go_away, int32_t ref_con)
 {
-	void *w = NewWindow(making(storage), bounds, title, visible, proc, behind, go_away, ref_con);
+	void *w;
+
+	storage = as_storage(storage);
+	w = NewWindow(making(storage), bounds, title, visible, proc, behind, go_away, ref_con);
 
 	give_definition(w, proc);
 	return made(storage, w);
@@ -356,7 +477,10 @@ void *classic_NewWindow(void *storage, void *bounds, void *title, uint8_t visibl
 
 void *classic_GetNewWindow(int16_t id, void *storage, void *behind)
 {
-	void *w = GetNewWindow(id, making(storage), behind);
+	void *w;
+
+	storage = as_storage(storage);
+	w = GetNewWindow(id, making(storage), behind);
 
 	give_template_definition(w, id);
 	return made(storage, w);
@@ -364,7 +488,10 @@ void *classic_GetNewWindow(int16_t id, void *storage, void *behind)
 
 void *classic_NewCWindow(void *storage, void *bounds, void *title, uint8_t visible, int16_t proc, void *behind, uint8_t go_away, int32_t ref_con)
 {
-	void *w = NewCWindow(making(storage), bounds, title, visible, proc, behind, go_away, ref_con);
+	void *w;
+
+	storage = as_storage(storage);
+	w = NewCWindow(making(storage), bounds, title, visible, proc, behind, go_away, ref_con);
 
 	give_definition(w, proc);
 	return made(storage, w);
@@ -372,10 +499,90 @@ void *classic_NewCWindow(void *storage, void *bounds, void *title, uint8_t visib
 
 void *classic_GetNewCWindow(int16_t id, void *storage, void *behind)
 {
-	void *w = GetNewCWindow(id, making(storage), behind);
+	void *w;
+
+	storage = as_storage(storage);
+	w = GetNewCWindow(id, making(storage), behind);
 
 	give_template_definition(w, id);
 	return made(storage, w);
+}
+
+/* Dialogs in the program's own storage: NewDialog, NewColorDialog and GetNewDialog take dStorage as NewWindow takes wStorage, and the record in it
+   is a DialogRecord (Inside Macintosh: Macintosh Toolbox Essentials, Dialog Manager). */
+static void *made_dialog(void *storage, void *dialog)
+{
+	void *app;
+
+	storage_in_making = NULL;
+	give_clip_region(dialog);
+	classic_alias_set_ops(&ops);
+	app = classic_alias_add_dialog(storage, dialog);
+	name_as_program(storage, dialog);
+	if (dialog && !app) {
+		fprintf(stderr, "classic: no memory for the table of windows in the application's storage; the dialog is not made\n");
+		DisposeDialog(dialog);
+	}
+	publish_window_list();
+	return app;
+}
+
+void *classic_NewDialog(void *storage, void *bounds, void *title, uint8_t visible, int16_t proc, void *behind, uint8_t go_away, int32_t ref_con,
+	void *items)
+{
+	return made_dialog(as_storage(storage), NewDialog(making(as_storage(storage)), bounds, title, visible, proc, behind, go_away, ref_con, items));
+}
+
+void *classic_NewColorDialog(void *storage, void *bounds, void *title, uint8_t visible, int16_t proc, void *behind, uint8_t go_away, int32_t ref_con,
+	void *items)
+{
+	return made_dialog(as_storage(storage),
+		NewColorDialog(making(as_storage(storage)), bounds, title, visible, proc, behind, go_away, ref_con, items));
+}
+
+void *classic_NewFeaturesDialog(void *storage, void *bounds, void *title, uint8_t visible, int16_t proc, void *behind, uint8_t go_away,
+	int32_t ref_con, void *items, uint32_t flags)
+{
+	return made_dialog(as_storage(storage),
+		NewFeaturesDialog(making(as_storage(storage)), bounds, title, visible, proc, behind, go_away, ref_con, items, flags));
+}
+
+void *classic_GetNewDialog(int16_t id, void *storage, void *behind)
+{
+	return made_dialog(as_storage(storage), GetNewDialog(id, making(as_storage(storage)), behind));
+}
+
+void classic_DisposeDialog(void *dialog)
+{
+	void *storage = classic_alias_storage(dialog);
+
+	DisposeDialog(dialog);
+	forget(dialog);
+	release_storage(storage);
+}
+
+/* The item list and dStorage stay the program's (GUESS CD1) */
+void classic_CloseDialog(void *dialog)
+{
+	CloseDialog(dialog);
+	forget(dialog);
+}
+
+/* The routines above for the PowerPC code of a program, which gets them in the place of InterfaceLib's (LaunchCFMApp, cfm_records.c) */
+void (*classic_window_cfm_routine(const char *name))(void)
+{
+#define ROW(n) { #n, (void (*)(void))classic_##n },
+	static const struct { const char *name; void (*fn)(void); } rows[] = {
+		ROW(NewWindow) ROW(GetNewWindow) ROW(NewCWindow) ROW(GetNewCWindow) ROW(CloseWindow) ROW(DisposeWindow)
+		ROW(NewDialog) ROW(NewColorDialog) ROW(NewFeaturesDialog) ROW(GetNewDialog) ROW(CloseDialog) ROW(DisposeDialog)
+	};
+#undef ROW
+	unsigned i;
+
+	for (i = 0; i < sizeof rows / sizeof rows[0]; i++)
+		if (strcmp(rows[i].name, name) == 0)
+			return rows[i].fn;
+	return NULL;
 }
 
 /* The window's definition function gets its wDispose message inside Darling's DisposeWindow and knows the window by its storage, so the
@@ -395,7 +602,10 @@ void classic_CloseWindow(void *window)
 
 void classic_DisposeWindow(void *window)
 {
+	void *storage = classic_alias_storage(window);
+
 	dispose_and_forget(window);
+	release_storage(storage);
 }
 
 /* an event record: what (2 bytes), message (4 bytes), ...; an update or activate event's message is the window */
@@ -411,14 +621,64 @@ static void event_window(uint8_t *event)
 /* A program that waits for something to happen asks GetNextEvent again and again (Inside Macintosh volume I, Event Manager: "the program
    polls"), and on a Mac of the time that cost nothing but the processor's idle time. Here the polling is as much work as the program
    itself (the 68k code runs in an interpreter, each call crosses into the host), so a program that is only polling would use a whole
-   processor. A program is taken to be waiting when its last calls to GetNextEvent, one right after the other, found no event, and
-   between them it drew nothing, wrote nothing into the screen, and had little time (the time between the calls is short): then the
-   call waits for an event, as WaitNextEvent does with its sleep time, for two ticks at most, which ends at once when an event arrives. A
-   program that draws, or that works for longer between its polls, is not slowed. Only on the classic screen, where the changes of the
-   screen are known. */
-enum { IDLE_POLLS = 8, IDLE_POLL_BUSY_NS = 20000000, IDLE_WAIT_TICKS = 2 };
+   processor. A program is taken to be waiting when its last calls to GetNextEvent found no event and between them it drew nothing and
+   wrote nothing into the screen: 8 calls less than 20 ms apart on the classic screen, 100 ms of them with windows of the window system,
+   where a program may also write into the screen's memory with no trap. The call then waits for an event, but only up to the next tick,
+   which a program that paces by ticks sees. It does not wait when the program worked itself since the last call returned: 50,000 instructions
+   or more, or 1 ms of CPU time when it also ran a trap that is not just a question, which instructions do not measure; nor before
+   its thread, the calls included, has used a quarter as much processor time since the last wait as that wait lasted, so that a program
+   which computes between its polls keeps at least a fifth of its speed.
+   Button and its siblings wait in the same way, on either screen only after 100 ms in which also no trap ran that is not just a question
+   (a loop that measures a tick must not wait), and only if the answer is the one given last: they read first, so that a change is given at
+   once, wait, and read again. EventAvail, GetOSEvent, OSEventAvail and WaitNextEvent with no sleep wait only when they found nothing,
+   and then ask again. A loop that makes several of these calls waits once a round: a call waits only if it was already made since
+   the last wait. TickCount never waits, since programs time the machine with it. */
+enum { IDLE_POLLS = 8, IDLE_POLL_BUSY_NS = 20000000 };
+enum { IDLE_QUIET_NS = 100000000, IDLE_OWN_WORK_NS = 1000000, IDLE_OWN_WORK_INSNS = 50000, IDLE_RUN_SHARE = 4 };
 static unsigned idle_polls;
-static uint64_t last_poll_ns;
+static uint64_t last_poll_ns, quiet_since, last_look, last_worked;
+/* the polling calls, and those made since the last wait */
+enum { ASKS_GNE, ASKS_BUTTON, ASKS_STILL_DOWN, ASKS_WAIT_MOUSE_UP, ASKS_MOUSE, ASKS_KEYS, ASKS_EVENT_AVAIL, ASKS_GET_OS_EVENT, ASKS_OS_EVENT_AVAIL, ASKS_WNE };
+static unsigned asked;
+/* the thread's CPU time when the last poll returned and when the last wait ended, and how long that wait was */
+static uint64_t poll_returned_cpu, wait_ended_cpu, last_wait_ns;
+/* what the program ran since the last poll returned (classic_windows.h); an engine that does not count instructions reports none */
+static uint64_t program_insns;
+static int program_worked, engine_counts;
+
+void classic_program_ran(uint32_t instructions)
+{
+	program_insns += instructions;
+	engine_counts |= instructions != 0;
+}
+
+void classic_program_worked(void)
+{
+	program_worked = 1;
+}
+
+static unsigned program_depth;
+static pthread_t program_thread;
+static int program_thread_known;
+
+void classic_program_enter(void)
+{
+	if (program_depth++ == 0) {
+		program_thread = pthread_self();
+		program_thread_known = 1;
+	}
+}
+
+void classic_program_leave(void)
+{
+	program_depth--;
+}
+
+/* A routine called back in the middle of a call, or one that another thread runs: it is not the application's own loop */
+static int in_callback(void)
+{
+	return program_depth > 1 || (program_thread_known && !pthread_equal(pthread_self(), program_thread));
+}
 
 static uint64_t monotonic_ns(void)
 {
@@ -428,29 +688,352 @@ static uint64_t monotonic_ns(void)
 	return (uint64_t)tv.tv_sec * 1000000000u + (uint64_t)tv.tv_usec * 1000u;
 }
 
-static int program_is_waiting(void)
+/* CPU time of the calling thread: one system call. It stays 0 if that fails, and then only one wait is ever taken. */
+static uint64_t thread_cpu_ns(void)
 {
-	uint64_t now = monotonic_ns();
-	int waiting = _HIClassicScreenOn() && !screen_changed && now - last_poll_ns < IDLE_POLL_BUSY_NS;
+	struct timespec ts = { 0, 0 };
 
-	screen_changed = 0;
-	last_poll_ns = now;
-	idle_polls = waiting ? idle_polls + 1 : 0;
-	return waiting && idle_polls >= IDLE_POLLS;
+	clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts);
+	return (uint64_t)ts.tv_sec * 1000000000u + (uint64_t)ts.tv_nsec;
 }
 
-uint8_t classic_GetNextEvent(int16_t mask, void *event)
+/* Whether HIToolbox has _HIWaitNextEventFor: with an older one, which has not, no call waits */
+static int has_timed_wait(void)
+{
+	static int has = -1;
+
+	if (has < 0)
+		has = classic_glue_import_data("_HIWaitNextEventFor") != NULL;
+	return has;
+}
+
+/* Whether the screen's memory is as it was at the last look: CoreGraphics' count of the writes, or a copy where it cannot count. */
+static int screen_memory_unchanged(void)
+{
+	static uint32_t seen_generation;
+	static uint64_t seen_writes;
+	static uint8_t *copy;
+	static size_t copy_size;
+	static int known;
+	uint32_t display = CGMainDisplayID(), generation = _CGSDisplayFramebufferGeneration();
+	uint64_t writes = _CGSDisplayFramebufferWrites(display);
+	int unchanged = known && generation == seen_generation;
+
+	known = 0;
+	if (writes != 0) {
+		unchanged = unchanged && writes == seen_writes;
+		seen_writes = writes;
+		free(copy);
+		copy = NULL;
+	} else {
+		const uint8_t *base = CGDisplayBaseAddress(display);
+		size_t size = CGDisplayBytesPerRow(display) * CGDisplayPixelsHigh(display);
+
+		/* the size is the block's only if the display did not change while they were asked for */
+		if (base == NULL || size == 0 || _CGSDisplayFramebufferGeneration() != generation)
+			return 0;
+		unchanged = unchanged && copy != NULL && copy_size == size && memcmp(copy, base, size) == 0;
+		if (!unchanged) {
+			if (copy == NULL || copy_size != size) {
+				free(copy);
+				if ((copy = malloc(size)) == NULL)
+					return 0;
+				copy_size = size;
+			}
+			memcpy(copy, base, size);
+		}
+		seen_writes = 0;
+	}
+	seen_generation = generation;
+	known = 1;
+	return unchanged;
+}
+
+/* What every polling call notes first: whether something happened since the one before */
+static void note_asking(uint64_t now)
+{
+	if (screen_changed || now - last_poll_ns >= IDLE_POLL_BUSY_NS) {
+		idle_polls = 0;
+		quiet_since = now;
+	}
+	if (program_worked)
+		last_worked = now;
+	screen_changed = 0;
+	last_poll_ns = now;
+}
+
+/* Whether this call may be the one that waits in this round of the program's loop */
+static int asked_before(unsigned call)
+{
+	int before = (asked & 1u << call) != 0;
+
+	asked |= 1u << call;
+	return before;
+}
+
+/* Whether the program worked itself since its last polling call returned, or has not run long enough since its last wait */
+static int program_runs(uint64_t cpu)
+{
+	uint64_t own = cpu - poll_returned_cpu;
+
+	if (program_insns >= IDLE_OWN_WORK_INSNS || (own >= IDLE_OWN_WORK_NS && (program_worked || !engine_counts))) {
+		if (classic_idle_traced)
+			classic_idle_trace_count(CLASSIC_IDLE_OWN_WORK);
+		return 1;
+	}
+	if (cpu - wait_ended_cpu < last_wait_ns / IDLE_RUN_SHARE) {
+		if (classic_idle_traced)
+			classic_idle_trace_count(CLASSIC_IDLE_AFTER_WAIT);
+		return 1;
+	}
+	return 0;
+}
+
+/* With windows of the window system a program may write into the screen's memory with no trap: it is looked at 10 times a second at most */
+static int memory_written(uint64_t now)
+{
+	if (last_look > quiet_since && now - last_look < IDLE_QUIET_NS)
+		return 0;
+	last_look = now;
+	if (screen_memory_unchanged())
+		return 0;
+	quiet_since = now;
+	if (classic_idle_traced)
+		classic_idle_trace_count(CLASSIC_IDLE_DIRECT_WRITE);
+	return 1;
+}
+
+static int program_is_waiting(void)
+{
+	int on = _HIClassicScreenOn(), before;
+	uint64_t now = monotonic_ns(), cpu = thread_cpu_ns();
+
+	if (classic_idle_traced) {
+		classic_idle_trace_own(cpu - poll_returned_cpu);
+		if (screen_changed & SCREEN_CHECKED)
+			classic_idle_trace_count(CLASSIC_IDLE_SCREEN_CHECK);
+		if (screen_changed & SCREEN_FLUSHED)
+			classic_idle_trace_count(CLASSIC_IDLE_PORT_FLUSH);
+		if (now - last_poll_ns >= IDLE_POLL_BUSY_NS)
+			classic_idle_trace_count(CLASSIC_IDLE_BETWEEN_POLLS);
+	}
+
+	int busy = screen_changed || now - last_poll_ns >= IDLE_POLL_BUSY_NS;
+
+	note_asking(now);
+	before = asked_before(ASKS_GNE);
+	idle_polls = busy ? 0 : idle_polls + 1;
+	if (on ? idle_polls < IDLE_POLLS : now - quiet_since < IDLE_QUIET_NS) {
+		if (classic_idle_traced && !busy)
+			classic_idle_trace_count(CLASSIC_IDLE_STREAK);
+		return 0;
+	}
+	if (!has_timed_wait() || !before || program_runs(cpu))
+		return 0;
+	return on || !memory_written(now);
+}
+
+/* The same for Button and its siblings, whose glue does not look at the classic screen: it is looked at here before a wait */
+static int may_wait_asking(unsigned call)
+{
+	int on = _HIClassicScreenOn(), before;
+	uint64_t now = monotonic_ns(), cpu = thread_cpu_ns();
+
+	note_asking(now);
+	before = asked_before(call);
+	if (now - quiet_since < IDLE_QUIET_NS || now - last_worked < IDLE_QUIET_NS || !before
+		|| classic_glue_import_data("_HIWaitForNewEvent") == NULL || program_runs(cpu))
+		return 0;
+	if (on) {
+		classic_screen_before();
+		classic_screen_after();
+		return !screen_changed;
+	}
+	return !memory_written(now);
+}
+
+/* An event ends the quiet */
+static void event_came(void)
+{
+	idle_polls = 0;
+	quiet_since = monotonic_ns();
+}
+
+/* The time to the next change of TickCount (OSUtils.cpp counts it from Microseconds) */
+static double to_next_tick(void)
+{
+	uint64_t now, edge;
+
+	Microseconds(&now);
+	edge = ((now * 60 / 1000000 + 1) * 1000000 + 59) / 60;
+	return (double)(edge - now) / 1e6;
+}
+
+static void waited(unsigned call, uint64_t start)
+{
+	last_poll_ns = monotonic_ns();
+	last_wait_ns = last_poll_ns - start;
+	wait_ended_cpu = thread_cpu_ns();
+	asked = 1u << call;
+	if (classic_idle_traced)
+		classic_idle_trace_count(CLASSIC_IDLE_WAITED);
+}
+
+/* What the program does from here to its next polling call is its own */
+static void asking_done(void)
+{
+	poll_returned_cpu = thread_cpu_ns();
+	program_insns = 0;
+	program_worked = 0;
+}
+
+static void wait_asking(unsigned call)
+{
+	uint64_t start = monotonic_ns();
+
+	_HIWaitForNewEvent(to_next_tick());
+	waited(call, start);
+}
+
+/* A call that looks for an event, after it has looked once: with nothing there, whether it waited and is to look again */
+static int waited_for_event(unsigned call, uint8_t got)
+{
+	if (got || !may_wait_asking(call))
+		return 0;
+	wait_asking(call);
+	return 1;
+}
+
+static uint8_t event_asked(uint8_t got)
+{
+	asking_done();
+	if (got)
+		event_came();
+	return got;
+}
+
+static uint8_t ask_event(unsigned call, uint8_t (*look)(int16_t mask, void *event), int16_t mask, void *event)
+{
+	if (in_callback())
+		return look(mask, event);
+
+	uint8_t got = look(mask, event);
+
+	if (waited_for_event(call, got))
+		got = look(mask, event);
+	return event_asked(got);
+}
+
+uint8_t classic_EventAvail(int16_t mask, void *event)
+{
+	uint8_t got = ask_event(ASKS_EVENT_AVAIL, EventAvail, mask, event);
+
+	if (got && event)
+		event_window(event);
+	return got;
+}
+
+uint8_t classic_GetOSEvent(int16_t mask, void *event)
+{
+	return ask_event(ASKS_GET_OS_EVENT, ClassicGetOSEvent, mask, event);
+}
+
+uint8_t classic_OSEventAvail(int16_t mask, void *event)
+{
+	return ask_event(ASKS_OS_EVENT_AVAIL, ClassicOSEventAvail, mask, event);
+}
+
+/* Reads the state that a call asks for, into answer; an answer like the last one given waits, and is read again */
+static void ask_state(unsigned call, void (*read)(void *answer), void *out, void *last, size_t size)
+{
+	uint32_t answer[4];  /* room for the largest, a KeyMap */
+
+	if (in_callback()) {
+		read(out);
+		return;
+	}
+	read(answer);
+	if (may_wait_asking(call) && memcmp(answer, last, size) == 0) {
+		wait_asking(call);
+		read(answer);
+	}
+	if (memcmp(answer, last, size) != 0)
+		event_came();
+	memcpy(last, answer, size);
+	if (out != NULL)
+		memcpy(out, answer, size);
+	asking_done();
+}
+
+static void read_button(void *answer) { *(uint8_t *)answer = ClassicButton(); }
+static void read_still_down(void *answer) { *(uint8_t *)answer = ClassicStillDown(); }
+static void read_wait_mouse_up(void *answer) { *(uint8_t *)answer = ClassicWaitMouseUp(); }
+
+uint8_t classic_Button(void)
+{
+	static uint8_t last;
+	uint8_t down;
+
+	ask_state(ASKS_BUTTON, read_button, &down, &last, 1);
+	return down;
+}
+
+uint8_t classic_StillDown(void)
+{
+	static uint8_t last;
+	uint8_t down;
+
+	ask_state(ASKS_STILL_DOWN, read_still_down, &down, &last, 1);
+	return down;
+}
+
+uint8_t classic_WaitMouseUp(void)
+{
+	static uint8_t last;
+	uint8_t down;
+
+	ask_state(ASKS_WAIT_MOUSE_UP, read_wait_mouse_up, &down, &last, 1);
+	return down;
+}
+
+/* a Point and a KeyMap, as the calls write them */
+void classic_GetMouse(void *where)
+{
+	static uint8_t last[4];
+
+	ask_state(ASKS_MOUSE, ClassicGetMouse, where, last, sizeof last);
+}
+
+void classic_GetKeys(void *keys)
+{
+	static uint8_t last[16];
+
+	ask_state(ASKS_KEYS, ClassicGetKeys, keys, last, sizeof last);
+}
+
+static uint8_t polled_next_event(int16_t mask, void *event)
 {
 	uint8_t got;
 
 	if (program_is_waiting()) {
-		got = WaitNextEvent(mask, event, IDLE_WAIT_TICKS, NULL);
-		last_poll_ns = monotonic_ns();
+		uint64_t start = monotonic_ns();
+
+		got = _HIWaitNextEventFor(mask, event, to_next_tick());
+		waited(ASKS_GNE, start);
 	} else {
 		got = GetNextEvent(mask, event);
 	}
-	if (got)
-		idle_polls = 0;
+	event_asked(got);
+	return got;
+}
+
+uint8_t classic_GetNextEvent(int16_t mask, void *event)
+{
+	/* a callback's poll leaves what the waits go by alone */
+	uint8_t got = in_callback() ? GetNextEvent(mask, event) : polled_next_event(mask, event);
+
+	if (got && classic_idle_traced)
+		classic_idle_trace_count(CLASSIC_IDLE_EVENT);
 	if (got && event)
 		event_window(event);
 	if (got && event && classic_desk_event != NULL && classic_desk_event(event))
@@ -460,7 +1043,21 @@ uint8_t classic_GetNextEvent(int16_t mask, void *event)
 
 uint8_t classic_WaitNextEvent(int16_t mask, void *event, int32_t sleep, void *mouse_rgn)
 {
-	uint8_t got = classic_WaitNextEventRaw(mask, event, sleep, mouse_rgn);
+	uint8_t got;
+
+	if (classic_idle_traced)
+		classic_idle_trace_wne(sleep);
+	got = classic_WaitNextEventRaw(mask, event, sleep, mouse_rgn);
+	/* before the desk layer takes the event: one that it handles is no reason to wait */
+	if (in_callback()) {
+		/* a callback's call leaves what the waits go by alone */
+	} else if (sleep == 0) {
+		if (waited_for_event(ASKS_WNE, got))
+			got = classic_WaitNextEventRaw(mask, event, sleep, mouse_rgn);
+		event_asked(got);
+	} else if (got) {
+		event_came();
+	}
 
 	if (got && event && classic_desk_event != NULL && classic_desk_event(event))
 		return 0;
@@ -522,16 +1119,33 @@ enum { WDEF_POOL = 8, WDEF_PROC_INFO = 0x3BB0 };
    "Procedure Information": Pascal stack, a 4-byte result, then 2-, 4-, 2- and 4-byte parameters) */
 
 static uint32_t wdef_code[WDEF_POOL];  /* the 68k address of each pool entry's definition function, 0 for unused */
+/* or the handle of a definition that the program stored in windowDefProc, whose block may move between calls */
+static uint32_t wdef_handle[WDEF_POOL];
+
+/* the 68k address of the code that the handle holds, 0 for none */
+static uint32_t handle_code(uint32_t handle)
+{
+	uint32_t code = 0;
+
+	if (handle == 0 || !wdef_env || !wdef_env->read_guest || !wdef_env->read_guest((void *)wdef_env, handle, 4, &code))
+		return 0;
+	if (wdef_env->addr_mask)
+		code &= wdef_env->addr_mask;
+	return code;
+}
 
 static int32_t wdef_call(unsigned n, int16_t var_code, void *window, int16_t message, int32_t param)
 {
-	uint32_t args[4], result = 0, port_was = 0;
+	uint32_t args[4], result = 0, port_was = 0, code;
 	const char *why;
 	void *storage;
 	struct classic_grafport *gp;
 	uint8_t *slot;
 
 	if (!wdef_env || !wdef_env->call68k)
+		return 0;
+	code = wdef_handle[n] ? handle_code(wdef_handle[n]) : wdef_code[n];
+	if (code == 0)
 		return 0;
 	args[0] = (uint32_t)(uint16_t)var_code;
 	/* the application knows its window by its storage */
@@ -550,11 +1164,11 @@ static int32_t wdef_call(unsigned n, int16_t var_code, void *window, int16_t mes
 		port_was = classic_get32(slot);
 		classic_grafport_update_slot(gp);
 	}
-	why = wdef_env->call68k(wdef_env->call_ctx, wdef_code[n], WDEF_PROC_INFO, args, NULL, 0, &result);
+	why = wdef_env->call68k(wdef_env->call_ctx, code, WDEF_PROC_INFO, args, NULL, 0, &result);
 	if (slot)
 		classic_put32(slot, port_was);
 	if (why)
-		fprintf(stderr, "classic: the window definition function at 0x%08x did not run: %s\n", (unsigned)wdef_code[n], why);
+		fprintf(stderr, "classic: the window definition function at 0x%08x did not run: %s\n", (unsigned)code, why);
 	return (int32_t)result;
 }
 
@@ -566,6 +1180,24 @@ static int32_t wdef_call(unsigned n, int16_t var_code, void *window, int16_t mes
 WDEF_THUNK(0) WDEF_THUNK(1) WDEF_THUNK(2) WDEF_THUNK(3) WDEF_THUNK(4) WDEF_THUNK(5) WDEF_THUNK(6) WDEF_THUNK(7)
 static void *const wdef_thunks[WDEF_POOL] = { (void *)wdef_thunk_0, (void *)wdef_thunk_1, (void *)wdef_thunk_2, (void *)wdef_thunk_3,
 	(void *)wdef_thunk_4, (void *)wdef_thunk_5, (void *)wdef_thunk_6, (void *)wdef_thunk_7 };
+
+/* a native function that calls the definition function whose handle this is, NULL when there is none */
+static void *stored_definition(uint32_t handle)
+{
+	unsigned i;
+
+	if (handle_code(handle) == 0)
+		return NULL;
+	for (i = 0; i < WDEF_POOL; i++)
+		if (wdef_handle[i] == handle)
+			return wdef_thunks[i];
+	for (i = 0; i < WDEF_POOL; i++)
+		if (wdef_code[i] == 0 && wdef_handle[i] == 0) {
+			wdef_handle[i] = handle;
+			return wdef_thunks[i];
+		}
+	return NULL;
+}
 
 /* kDocumentWindowClass of Carbon's MacWindows.h */
 enum { DOCUMENT_WINDOW_CLASS = 6 };
@@ -607,7 +1239,7 @@ static uint8_t wdef_resolve(int16_t proc_id, void **proc, uint32_t *cls, uint32_
 	for (i = 0; i < WDEF_POOL && wdef_code[i] != code; i++)
 		;
 	if (i == WDEF_POOL)
-		for (i = 0; i < WDEF_POOL && wdef_code[i] != 0; i++)
+		for (i = 0; i < WDEF_POOL && (wdef_code[i] != 0 || wdef_handle[i] != 0); i++)
 			;
 	if (i == WDEF_POOL)  /* more different definition functions than the pool has thunks */
 		return 0;
@@ -675,13 +1307,21 @@ void classic_SetWinColor(void *window, void *color_table)
 	(void)color_table;
 }
 
+/* SetControlColor (Inside Macintosh: Macintosh Toolbox Essentials, Control Manager): the color table of a control. No control here keeps one and
+   the controls are drawn in the standard colors, so the table is accepted and has no effect, as SetWinColor's; GetAuxiliaryControlRecord keeps
+   answering FALSE. */
+void classic_SetControlColor(void *control, void *color_table)
+{
+	(void)control;
+	(void)color_table;
+}
+
 /* GetAuxWin(theWindow, VAR awHndl): Boolean (Imaging With QuickDraw, "Color Window Manager"). A window has an auxiliary window record only
    when a window color table was attached to it; for any other window the answer is FALSE and awHndl is the handle of the default auxiliary
    window record, the Window Manager's record for the windows with no color table of their own. SetWinColor here keeps no table (above), so
    every window is one without, and the record answered is the default one: a record of the 28 bytes of AuxWinRec, no owner, the next
-   record NIL, and the default window color table (wctb 0: five entries, content, frame, text, highlight and title bar part codes 0 to 4).
-   GUESS WC1: the colors of the default table (content and title bar white, frame, text and highlight black), which the book does not
-   give as numbers. The record and its table are made when first asked for and are the same handles from then on. */
+   record NIL, and the default window color table (the 13 parts of System 7, classic_auxwin.h).
+   GUESS WC1: the colors of the default table, which the book does not give as numbers. The record and its table are made when first asked for and are the same handles from then on. */
 static void *default_aux_win;
 
 static void *make_default_aux_win(void)

@@ -19,6 +19,44 @@ main:
 	move.l 0x0,G_RECORD + R_VEC0(a5)
 	move.l 0x4,G_RECORD + R_VEC1(a5)
 
+	| what a program finds through the long at address 0
+	move.l 0x0,a1
+	move.l (a1),G_RECORD + R_SPARE(a5)
+	move.l 0x14C,a0			| the empty event queue's head, read as an element: its link is its first long
+	moveq #0,d0
+1:	move.l (a0),a0
+	addq.l #1,d0
+	cmp.w #8,d0
+	beq 2f
+	move.l a0,d1
+	bne 1b
+2:	move.l d0,G_RECORD + R_WALK(a5)
+	bsr sum_vectors
+	move.l d0,G_VECTORS(a5)
+	move.l 0x0,a1			| 64 KiB of writes through NIL
+	move.w #NIL_BYTES / 4 - 1,d0
+3:	move.l #0x41414141,(a1)+
+	dbra d0,3b
+	move.l 0x0,a1
+	move.l #0x12345678,0x64(a1)
+	move.l 0x64(a1),G_RECORD + R_LONG(a5)
+	move.b #0x5A,0x64(a1)
+	move.b 0x64(a1),G_RECORD + R_BYTE + 3(a5)
+	bsr sum_vectors
+	sub.l G_VECTORS(a5),d0
+	move.l d0,G_RECORD + R_VECTORS(a5)
+	move.l 0x162,d0
+	sub.l G_RECORD + R_VBL_HEAD(a5),d0
+	or.l 0x14C,d0
+	move.l d0,G_RECORD + R_HEADS(a5)
+	move.l 0x0,d7
+	move.l #OWN_VALUE,0x0		| the program's own value stays
+	clr.l -(sp)
+	.word _TickCount
+	addq.l #4,sp
+	move.l 0x0,G_RECORD + R_OWN(a5)
+	move.l d7,0x0
+
 	| the result file
 	bsr clear_pb
 	bsr set_name
@@ -46,6 +84,15 @@ main:
 	.word _Close
 finish:
 	.word _ExitToShell
+
+| the sum of the vectors 2 to 63 in d0
+sum_vectors:
+	moveq #0,d0
+	move.w #0x8,a0
+	moveq #(0x100 - 0x8) / 4 - 1,d1
+1:	add.l (a0)+,d0
+	dbra d1,1b
+	rts
 
 clear_pb:
 	lea G_PB(a5),a0
