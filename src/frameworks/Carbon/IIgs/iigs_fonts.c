@@ -17,7 +17,7 @@ enum { IN_MEMORY = 0x0001, UNREAL = 0x0002, OF_PROGRAM_FAMILY = 0x0004, OF_PROGR
 	NOT_BASE = 0x0020, NOT_FOUND = 0x8000 };
 enum { MEMORY_ONLY = 0x0001, REAL_ONLY = 0x0002, ANY_FAMILY = 0x0004, ANY_STYLE = 0x0008, ANY_SIZE = 0x0010, BASE_ONLY = 0x0020 };
 enum { TWICE = 0x1b01, CANNOT_RESET = 0x1b02, NOT_ACTIVE = 0x1b03, NO_FAMILY = 0x1b04, NO_FONT = 0x1b05, NOT_IN_MEMORY = 0x1b06,
-	SYSTEM_PURGE = 0x1b07, BAD_FAMILY = 0x1b08, BAD_SIZE = 0x1b09, BAD_NAME = 0x1b0a };
+	SYSTEM_PURGE = 0x1b07, BAD_FAMILY = 0x1b08, BAD_SIZE = 0x1b09, BAD_NAME = 0x1b0a, NO_MENU = 0x1b0b };
 enum { LONGEST_NAME = 25 };
 
 struct iigs_font_family {
@@ -25,6 +25,8 @@ struct iigs_font_family {
 	uint16_t number;
 	bool program; /* of AddFamily */
 	bool scaled;  /* Darling has it, in every size. */
+	bool listed;  /* FixFontMenu has made the item for it. */
+	uint16_t item;
 	uint8_t name[LONGEST_NAME + 1];
 };
 
@@ -459,6 +461,48 @@ static uint16_t family_call(struct iigs_invocation *call)
 	}
 }
 
+static int by_name(const void *a, const void *b)
+{
+	return RelString((*(struct iigs_font_family *const *)a)->name, (*(struct iigs_font_family *const *)b)->name, false, true);
+}
+
+/* FixFontMenu, and the two calls that turn a number of its items into a family and back */
+static uint16_t font_menu(struct iigs_invocation *call)
+{
+	struct iigs_managers *managers = call->context;
+	struct iigs_font_family *families[256], *family;
+	const uint16_t number = (uint16_t)call->arguments[0];
+	unsigned count = 0;
+	uint16_t error = 0;
+	if (!managers->fonts.started)
+		return NOT_ACTIVE;
+	if (function(call) != 0x15) {
+		if (!managers->fonts.in_menu)
+			return NO_MENU;
+		const bool to_item = function(call) == 0x1b;
+		for (family = managers->fonts.families; family; family = family->next)
+			if (family->listed && number == (to_item ? family->number : family->item))
+				break;
+		call->value = !family ? 0 : to_item ? family->item : family->number;
+		return family ? 0 : NO_FAMILY;
+	}
+	for (family = managers->fonts.families; family && count < 256; family = family->next)
+		if (!(call->arguments[2] & BASE_ONLY && family->program))
+			families[count++] = family;
+	qsort(families, count, sizeof(*families), by_name);
+	for (family = managers->fonts.families; family; family = family->next)
+		family->listed = false;
+	managers->fonts.in_menu = true;
+	for (unsigned i = 0; i < count; ++i) {
+		const uint16_t item = (uint16_t)(call->arguments[1] + i);
+		if (!iigs_menu_append(managers, number, families[i]->name, item, &error))
+			break;
+		families[i]->item = item;
+		families[i]->listed = true;
+	}
+	return error;
+}
+
 static uint16_t put_stats(struct iigs_invocation *call, uint32_t address, uint32_t id, uint16_t stats)
 {
 	uint8_t bytes[6];
@@ -564,7 +608,7 @@ static uint16_t font_call(struct iigs_invocation *call)
 static const iigs_handler handlers[] = {
 	[0x01] = life, [0x02] = start_up, [0x03] = life, [0x05] = life, [0x06] = life, [0x09] = family_call, [0x0a] = family_call,
 	[0x0b] = family_call, [0x0c] = family_call, [0x0d] = family_call, [0x0e] = font_call, [0x0f] = font_call, [0x10] = font_call,
-	[0x11] = font_call, [0x12] = font_call, [0x13] = font_call, [0x14] = add_variation, [0x18] = font_call, [0x19] = font_call,
-	[0x1a] = font_call, [0x1c] = font_call,
+	[0x11] = font_call, [0x12] = font_call, [0x13] = font_call, [0x14] = add_variation, [0x15] = font_menu, [0x17] = font_menu, [0x18] = font_call, [0x19] = font_call,
+	[0x1a] = font_call, [0x1b] = font_menu, [0x1c] = font_call,
 };
 const struct iigs_handler_table iigs_font_handlers = IIGS_HANDLER_TABLE(handlers);

@@ -12,6 +12,8 @@
 enum { CTL_NEXT = 0, CTL_OWNER = 4, CTL_RECT = 8, CTL_FLAG = 0x10, CTL_HILITE = 0x11, CTL_VALUE = 0x12, CTL_PROC = 0x14, CTL_ACTION = 0x18,
 	CTL_DATA = 0x1c, CTL_REFCON = 0x20, CTL_COLOR = 0x24, CTL_SHORT_SIZE = 0x28, CTL_THUMB = 0x28, CTL_PAGE = 0x30, CTL_BAR_SIZE = 0x38,
 	CTL_KEYS = 0x28, CTL_JUST = 0x2e, CTL_ID = 0x38, CTL_MORE = 0x3c, CTL_VERSION = 0x3e, CTL_LONG_SIZE = 0x40 };
+/* That of a pop-up menu (figure 28-25) has these in place of the keys, and one field more. */
+enum { CTL_MENU = 0x28, CTL_BOX = 0x30, CTL_TITLE_WIDTH = 0x40, CTL_POP_UP_SIZE = 0x42 };
 enum { CTL_INVISIBLE = 0x80, CTL_HORIZONTAL = 0x10, CTL_CALLS_WINDOWS = 1 /* of a size box */ }; /* ctlFlag */
 enum { CTL_INACTIVE = 255 }; /* ctlHilite */
 /* ctlMoreFlags */
@@ -25,10 +27,11 @@ enum { MULTIPART_HIDE, MULTIPART_ERASE, MULTIPART_SHOW };
 enum { CTL_NO_WINDOWS = 0x1001, CTL_NOT_STARTED = 0x1002, CTL_NONE = 0x1004, CTL_NO_EXTENDED = 0x1005, CTL_NO_TARGET = 0x1006,
 	CTL_NOT_EXTENDED = 0x1007, CTL_NOT_FOR_TARGET = 0x1008, CTL_NO_ID = 0x1009, CTL_NOTHING_FOR_TARGET = 0x100b, CTL_NO_FRONT = 0x100c };
 enum { PART_BUTTON = 2, PART_CHECK, PART_RADIO, PART_UP, PART_DOWN, PART_PAGE_UP, PART_PAGE_DOWN, PART_TEXT, PART_GROW, PART_LINE,
+	PART_POP_UP, /* GUESS: the next number; the manual has none for it. */
 	PART_INDICATORS = 0x80, PART_THUMB = 0x81 };
 
 enum iigs_control_kind { IIGS_CONTROL_CUSTOM, IIGS_CONTROL_BUTTON, IIGS_CONTROL_CHECK, IIGS_CONTROL_RADIO, IIGS_CONTROL_BAR, IIGS_CONTROL_GROW,
-	IIGS_CONTROL_TEXT, IIGS_CONTROL_LINE, IIGS_CONTROL_UNKNOWN /* has only its record */ };
+	IIGS_CONTROL_TEXT, IIGS_CONTROL_LINE, IIGS_CONTROL_POP_UP, IIGS_CONTROL_UNKNOWN /* has only its record */ };
 
 struct iigs_control {
 	struct iigs_control *next;
@@ -63,6 +66,8 @@ unsigned iigs_controls_of(struct iigs_managers *managers, uint32_t window, uint3
  */
 bool iigs_control_ask(struct iigs_invocation *call, struct iigs_managers *managers, struct iigs_control *control, uint16_t message,
 	uint32_t param, uint32_t *result);
+/* How large a record is, but for that of a control with a definition procedure */
+uint32_t iigs_control_size(enum iigs_control_kind kind, bool extended);
 bool iigs_control_draw(struct iigs_invocation *call, struct iigs_managers *managers, struct iigs_control *control, uint16_t part);
 bool iigs_control_set_value(struct iigs_invocation *call, struct iigs_managers *managers, struct iigs_control *control, uint16_t value);
 bool iigs_control_move(struct iigs_invocation *call, struct iigs_managers *managers, struct iigs_control *control, short x, short y);
@@ -75,9 +80,20 @@ void iigs_control_clip(struct iigs_managers *managers, const struct iigs_control
 /* A rectangle of the window in the coordinates of Darling's window */
 Rect iigs_control_to_host(const struct iigs_window_place *place, Rect rect);
 
+/* Takes every other pixel of a text that is not active away, as the classic Mac OS does. Darling's QuickDraw has no grayishTextOr. */
+void iigs_control_dim(const Rect *rect);
+
 /* LineEdit's work for the control of a line, with the port as its text is drawn */
 void iigs_control_edit(struct iigs_managers *managers, const struct iigs_control *control, enum iigs_line_action action,
 	const struct iigs_event *event);
+/* The control of a pop-up menu. Its rectangle has the title, and the box with the chosen item, which goes to the record again. */
+uint16_t iigs_pop_up_make(struct iigs_invocation *call, struct iigs_managers *managers, struct iigs_control *control);
+Rect iigs_pop_up_place(struct iigs_managers *managers, const struct iigs_control *control);
+void iigs_pop_up_draw(struct iigs_managers *managers, const struct iigs_control *control, const struct iigs_window_place *place);
+uint16_t iigs_pop_up_track(struct iigs_invocation *call, struct iigs_managers *managers, struct iigs_control *control,
+	const struct iigs_window_place *place, Point click);
+/* Whether a key belongs to an item, which is the chosen one then */
+bool iigs_pop_up_key(struct iigs_invocation *call, struct iigs_managers *managers, struct iigs_control *control, const struct iigs_event *event);
 /* What the control covers has to be drawn again. */
 bool iigs_control_invalidate(struct iigs_managers *managers, const struct iigs_control *control);
 

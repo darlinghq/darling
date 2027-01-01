@@ -27,7 +27,8 @@ set(iigs_sources iigs_cpu.c iigs_machine.c iigs_hardware.c iigs_doc.c iigs_text_
 	iigs_end.c iigs_stick.c
 	iigs_math.c iigs_sane.c iigs_sane_packages.cpp iigs_arithmetic.c
 	iigs_grafport.c iigs_quickdraw.c iigs_screen.c iigs_text.c iigs_managers.c iigs_fonts.c iigs_auxiliary.c
-	iigs_events.c iigs_windows.c iigs_task_master.c iigs_lineedit.c iigs_controls.c iigs_control_tracking.c iigs_control_events.c)
+	iigs_events.c iigs_windows.c iigs_task_master.c iigs_lineedit.c iigs_controls.c iigs_control_tracking.c iigs_control_events.c
+	iigs_control_pop_up.c iigs_menus.c iigs_menu_bar.c)
 list(TRANSFORM iigs_sources PREPEND ${CMAKE_CURRENT_LIST_DIR}/)
 # SANE is that of the 68k emulation.
 set(iigs_sane_sources ${iigs_m68k}/emu_m68k_sane.cpp ${iigs_m68k}/emu_m68k_sane_dec.cpp ${iigs_m68k}/emu_m68k_sane_elems.cpp

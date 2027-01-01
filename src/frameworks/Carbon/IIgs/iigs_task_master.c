@@ -354,6 +354,65 @@ static bool control_event(struct iigs_invocation *call, struct iigs_managers *ma
 	return true;
 }
 
+/* What became of a choice from a menu (volume 3, pages 52-38 to 52-40 and 52-49 to 52-51). *done is false when there was none and the event is
+ * to be looked at further. Without the Desk Manager the items that are its own are the program's.
+ */
+static uint16_t menu_task(struct iigs_invocation *call, struct iigs_managers *managers, struct task *task, bool *done)
+{
+	enum { LAST_ACCESSORY = 249, FIRST_EDIT = 250, CLOSE_ITEM = 255 };
+	uint32_t choice = iigs_menu_task(managers, &task->event), value;
+	const uint16_t item = (uint16_t)choice, menu = (uint16_t)(choice >> 16);
+	const bool special = item > LAST_ACCESSORY && item <= CLOSE_ITEM, desk = iigs_tool_present(call->dispatch, 5);
+	uint16_t code = item > CLOSE_ITEM ? MENU_BAR : SPECIAL, did, error;
+	uint8_t bytes[4];
+	*done = item || (menu && task->mask & TM_INACTIVE);
+	if (!item) {
+		if (*done)
+			task->data = choice;
+		else if (task->event.what == mouseDown)
+			set_low(task, MENU_BAR);
+		return *done ? INACTIVE_ITEM : 0;
+	}
+	task->data = choice;
+	if (item <= LAST_ACCESSORY) {
+		const struct iigs_tool_argument number = {2, item};
+		if (!(task->mask & TM_DESK_ITEM) || !desk)
+			return DESK_ITEM;
+		if (!iigs_tool_run(call, 0x1505, &number, 1, 2, &value, &error)) /* OpenNDA */
+			return 0;
+		did = DESK_ITEM;
+	} else {
+		if (special && !(task->mask & TM_SPECIAL))
+			return SPECIAL;
+		const uint32_t front = iigs_front_window(managers);
+		const struct iigs_window *window = iigs_window_at(managers, front);
+		if (!special || !window || !window->system || !desk) {
+			/* The routines that are called may look at the record. */
+			iigs_write(bytes, 4, choice);
+			iigs_guest_write(managers->memory, task->record + IIGS_EVENT_SIZE, bytes, 4);
+			if (!(task->mask & TM_CONTROL_MENU) || !control_event(call, managers, task, true))
+				return code;
+			did = IN_CONTROL_MENU;
+		} else if (item == CLOSE_ITEM) {
+			const struct iigs_tool_argument accessory = {4, front};
+			if (!iigs_tool_run(call, 0x1c05, &accessory, 1, 0, &value, &error)) /* CloseNDAByWinPtr */
+				return 0;
+			did = CLOSED_ACCESSORY;
+		} else {
+			/* The pseudocode passes the ID of the item, but the edit types of SystemEdit are 1 to 5 in the order of the items. */
+			const struct iigs_tool_argument edit = {2, item - FIRST_EDIT + 1u};
+			if (!iigs_tool_run(call, 0x1805, &edit, 1, 2, &value, &error)) /* SystemEdit */
+				return 0;
+			if (error || !(uint16_t)value)
+				return SPECIAL;
+			did = EDIT_CALLED;
+		}
+	}
+	iigs_menu_unlight(managers, menu);
+	set_low(task, did);
+	return 0;
+}
+
 /* The pseudocode of volume 3, pages 52-37 to 52-44, for a press of the button */
 static uint16_t mouse_task(struct iigs_invocation *call, struct iigs_managers *managers, struct task *task)
 {
@@ -361,6 +420,9 @@ static uint16_t mouse_task(struct iigs_invocation *call, struct iigs_managers *m
 	Point where = task->event.where;
 	uint16_t code = find(managers, where, &window);
 	if (code == MENU_BAR) {
+		bool done;
+		if (task->mask & TM_MENU && managers->menus.started)
+			return menu_task(call, managers, task, &done);
 		set_low(task, 0);
 		return MENU_BAR;
 	}
@@ -446,8 +508,8 @@ static uint16_t mouse_task(struct iigs_invocation *call, struct iigs_managers *m
 	return 0;
 }
 
-/* What TaskMaster does with the event that is in the record. The bits of the mask for menus need their manager: without it the event
- * is the program's, as if the bit were clear.
+/* What TaskMaster does with the event that is in the record. The bits of the mask for menus need the Menu Manager: while it is not started
+ * the event is the program's, as if the bit were clear.
  */
 static uint16_t do_task(struct iigs_invocation *call)
 {
@@ -467,7 +529,7 @@ static uint16_t do_task(struct iigs_invocation *call)
 		return MASK_ERROR;
 	}
 	/* The longer record is there when the program asks for something that is in it. */
-	if (task.mask & (TM_CLICKS | TM_CONTROLS | TM_CONTROL_KEY | TM_IDLE) &&
+	if (task.mask & (TM_CLICKS | TM_CONTROLS | TM_CONTROL_KEY | TM_CONTROL_MENU | TM_IDLE) &&
 		!iigs_guest_range(managers->memory, task.record, task.mask & TM_CLICKS ? TASK_LONG : TASK_POINT, true))
 		return iigs_bad_pointer(call);
 	/* The routines that are called below may look at the record. */
@@ -500,6 +562,14 @@ static uint16_t do_task(struct iigs_invocation *call)
 	case keyDown:
 	case autoKey:
 		code = task.event.what;
+		if (task.mask & TM_MENU_KEY && managers->menus.started) {
+			bool done;
+			uint16_t chosen = menu_task(call, managers, &task, &done);
+			if (done) {
+				code = chosen;
+				break;
+			}
+		}
 		if (task.mask & TM_CONTROL_KEY && control_event(call, managers, &task, false))
 			code = IN_CONTROL;
 		break;
