@@ -2,7 +2,8 @@
 // An NSDocument whose save fails while it closes must say so and offer a way out, also when the application quits:
 // -terminate: closes the documents through -closeAllDocumentsWithDelegate:didCloseAllSelector:contextInfo:, which is
 // what this calls. The question (Save As, Cancel, Don't Save) and the one report of a failing autosave are our design.
-// No window is made: stand-ins answer for NSAlert and for the save panel.
+// No window is made: stand-ins answer for NSAlert, the save panel and, for the sheet, the window. Not covered: a real
+// sheet on a real window.
 #import <Cocoa/Cocoa.h>
 #include <objc/runtime.h>
 #include <stdio.h>
@@ -14,6 +15,20 @@ static int questions;
 static NSModalResponse answer;
 static NSString *asked;
 static NSString *explained;
+static BOOL askedOnMainThread;
+// An editor that appears while the question is up.
+static NSDocument *editing;
+static id lateEditor;
+// The sheet that was begun and not yet ended.
+static id sheetDelegate;
+static SEL sheetSelector;
+static void *sheetContext;
+static int sheets;
+// The save panel.
+static NSString *panelPath;
+static NSModalResponse panelAnswer;
+static int panelRuns;
+static char marker; // its address is the context every question must hand back
 
 static void expect(BOOL ok, NSString *what)
 {
@@ -23,11 +38,13 @@ static void expect(BOOL ok, NSString *what)
     }
 }
 
-static void waitFor(const BOOL *done)
+// Until something is counted, and a little longer so that a second answer shows.
+static void waitFor(const int *count)
 {
     NSDate *limit = [NSDate dateWithTimeIntervalSinceNow: 10];
-    while (!*(volatile const BOOL *) done && [limit timeIntervalSinceNow] > 0)
+    while (!*(volatile const int *) count && [limit timeIntervalSinceNow] > 0)
         [[NSRunLoop currentRunLoop] runUntilDate: [NSDate dateWithTimeIntervalSinceNow: 0.01]];
+    [[NSRunLoop currentRunLoop] runUntilDate: [NSDate dateWithTimeIntervalSinceNow: 0.2]];
 }
 
 // A real alert makes a panel, which needs a window server.
@@ -41,9 +58,52 @@ static void waitFor(const BOOL *done)
 - (NSModalResponse)runModal
 {
     questions++;
+    askedOnMainThread = [NSThread isMainThread];
+    [editing objectDidBeginEditing: lateEditor];
     return answer;
 }
+- (void)beginSheetModalForWindow:(id)window modalDelegate:(id)delegate didEndSelector:(SEL)selector
+    contextInfo:(void *)info
+{
+    sheets++;
+    sheetDelegate = delegate;
+    sheetSelector = selector;
+    sheetContext = info;
+}
 @end
+
+// A visible window, with or without a sheet of its own.
+@interface FSWindow : NSObject {
+@public
+    id sheet;
+}
+@end
+
+@implementation FSWindow
+- (BOOL)isVisible { return YES; }
+- (id)attachedSheet { return sheet; }
+@end
+
+@interface FSPanel : NSObject
+@end
+
+@implementation FSPanel
+- (void)setRequiredFileType:(NSString *)extension {}
+- (void)setDirectory:(NSString *)directory {}
+- (void)setNameFieldStringValue:(NSString *)name {}
+- (NSInteger)runModal
+{
+    panelRuns++;
+    return panelAnswer;
+}
+- (NSString *)filename { return panelPath; }
+- (NSURL *)URL { return [NSURL fileURLWithPath: panelPath]; }
+@end
+
+static id standInPanel(id self, SEL _cmd)
+{
+    return [[[FSPanel alloc] init] autorelease];
+}
 
 static id standInAlloc(id self, SEL _cmd)
 {
@@ -57,8 +117,13 @@ static NSString *const reason = @"the test's writer fails";
 @public
     BOOL fails;
     NSInteger failureCode;
-    BOOL decided;
+    int decided;
     BOOL mayClose;
+    void *context;
+    NSString *text;
+    BOOL realPanel;
+    BOOL refusesPanel;
+    id window;
     int told;
     NSString *toldReason;
     int panels;
@@ -71,7 +136,7 @@ static NSString *const reason = @"the test's writer fails";
 - (NSData *)dataOfType:(NSString *)typeName error:(NSError **)error
 {
     if (!fails)
-        return [@"new" dataUsingEncoding: NSUTF8StringEncoding];
+        return [(text != nil ? text : @"new") dataUsingEncoding: NSUTF8StringEncoding];
     if (error != NULL)
         *error = [NSError errorWithDomain: NSCocoaErrorDomain code: failureCode userInfo:
             [NSDictionary dictionaryWithObject: reason forKey: NSLocalizedDescriptionKey]];
@@ -89,15 +154,23 @@ static NSString *const reason = @"the test's writer fails";
 {
     panels++;
     panelOperation = operation;
+    if (realPanel) {
+        [super runModalSavePanelForSaveOperation: operation delegate: delegate didSaveSelector: selector
+            contextInfo: info];
+        return;
+    }
     fails = NO;
     [self saveToURL: [NSURL fileURLWithPath: [[[self fileURL] path] stringByAppendingString: @".as.txt"]] ofType: type
         forSaveOperation: operation delegate: delegate didSaveSelector: selector contextInfo: info];
 }
 - (void)document:(NSDocument *)document shouldClose:(BOOL)shouldClose contextInfo:(void *)info
 {
-    decided = YES;
+    decided++;
     mayClose = shouldClose;
+    context = info;
 }
+- (BOOL)prepareSavePanel:(NSSavePanel *)panel { return !refusesPanel; }
+- (NSWindow *)windowForSheet { return window; }
 @end
 
 @interface FSManualDocument : FSDocument
@@ -119,18 +192,68 @@ static NSString *const reason = @"the test's writer fails";
 }
 @end
 
+// An editor holding what was typed, as a bound text field does.
+@interface FSEditor : NSObject {
+@public
+    FSDocument *document;
+    BOOL refuses;
+    int commits;
+}
+@end
+
+@implementation FSEditor
+- (BOOL)commitEditing
+{
+    commits++;
+    if (refuses)
+        return NO;
+    document->text = @"typed";
+    [document updateChangeCount: NSChangeDone];
+    [document objectDidEndEditing: self];
+    return YES;
+}
+@end
+
+// A writer that takes over the whole safe write of a document that autosaves in place, and fails without saying why.
+@interface FSSilentInPlaceDocument : FSDocument
+@end
+
+@implementation FSSilentInPlaceDocument
+- (BOOL)writeSafelyToURL:(NSURL *)url ofType:(NSString *)typeName forSaveOperation:(NSSaveOperationType)operation
+    error:(NSError **)error
+{
+    return !fails && [super writeSafelyToURL: url ofType: typeName forSaveOperation: operation error: error];
+}
+@end
+
+// An autosave that calls its handler on another thread.
+@interface FSBackgroundDocument : FSDocument
+@end
+
+@implementation FSBackgroundDocument
+- (void)autosaveWithImplicitCancellability:(BOOL)cancellable completionHandler:(void (^)(NSError *))handler
+{
+    NSError *error = [NSError errorWithDomain: NSCocoaErrorDomain code: NSFileWriteUnknownError userInfo: nil];
+    dispatch_async(dispatch_get_global_queue(0, 0), ^{
+        handler(error);
+    });
+}
+@end
+
 @interface FSQuit : NSObject {
 @public
-    BOOL done;
+    int done;
     BOOL closedAll;
+    void *context;
 }
 @end
 
 @implementation FSQuit
 - (void)documentController:(NSDocumentController *)controller didCloseAll:(BOOL)didCloseAll contextInfo:(void *)info
 {
-    done = YES;
+    done++;
     closedAll = didCloseAll;
+    context = info;
 }
 @end
 
@@ -160,12 +283,124 @@ static void close_(FSDocument *document, NSModalResponse response)
 {
     answer = response;
     questions = 0;
-    document->decided = NO;
+    [asked release];
+    [explained release];
+    asked = explained = nil;
+    document->decided = 0;
+    document->context = NULL;
     [document canCloseDocumentWithDelegate: document
                        shouldCloseSelector: @selector(document:shouldClose:contextInfo:)
-                               contextInfo: NULL];
+                               contextInfo: &marker];
     waitFor(&document->decided);
     printf("close: %d questions, decided %d, may close %d\n", questions, document->decided, document->mayClose);
+}
+
+// The document's delegate was told once, with this answer and the context it gave.
+static BOOL decidedOnce(FSDocument *document, BOOL mayClose)
+{
+    return document->decided == 1 && document->mayClose == mayClose && document->context == &marker;
+}
+
+static FSEditor *editorOf(FSDocument *document, BOOL refuses)
+{
+    FSEditor *editor = [[[FSEditor alloc] init] autorelease];
+    editor->document = document;
+    editor->refuses = refuses;
+    return editor;
+}
+
+// Save As through the real method, with the stand-in panel.
+static void panelCases(void)
+{
+    NSString *path = [folder stringByAppendingPathComponent: @"panel.txt"];
+    struct { NSString *name; NSModalResponse panel; BOOL refuses; BOOL fails; int runs; int told; } cases[] = {
+        { @"cancelled", 0, NO, NO, 1, 0 },
+        { @"refused", 1, YES, NO, 0, 0 },
+        { @"failing", 1, NO, YES, 1, 1 },
+    };
+    for (int i = 0; i < 3; i++) {
+        printf("step: Save As %s\n", [cases[i].name UTF8String]);
+        FSDocument *document = editedDocument([FSDocument class], path, YES);
+        document->realPanel = YES;
+        document->refusesPanel = cases[i].refuses;
+        panelAnswer = cases[i].panel;
+        panelPath = cases[i].fails ? [folder stringByAppendingPathComponent: @"missing/as.txt"]
+            : [folder stringByAppendingPathComponent: @"never.txt"];
+        panelRuns = 0;
+        close_(document, NSAlertFirstButtonReturn);
+        expect(decidedOnce(document, NO),
+            [NSString stringWithFormat: @"Save As %@: answered once, stays open", cases[i].name]);
+        expect(panelRuns == cases[i].runs && document->told == cases[i].told && holds(path, @"old"),
+            [NSString stringWithFormat: @"Save As %@: nothing written", cases[i].name]);
+    }
+
+    // A new document, and a quitting application.
+    printf("step: %s\n", "a new document, panel refused");
+    FSDocument *untitled = [[[FSDocument alloc] init] autorelease];
+    untitled->realPanel = untitled->refusesPanel = YES;
+    [untitled updateChangeCount: NSChangeDone];
+    close_(untitled, NSAlertFirstButtonReturn);
+    expect(decidedOnce(untitled, NO), @"refused, new document: answered once");
+    NSDocumentController *controller = [NSDocumentController sharedDocumentController];
+    [controller addDocument: untitled];
+    FSQuit *quit = [[[FSQuit alloc] init] autorelease];
+    [controller closeAllDocumentsWithDelegate: quit
+                          didCloseAllSelector: @selector(documentController:didCloseAll:contextInfo:)
+                                  contextInfo: &marker];
+    waitFor(&quit->done);
+    expect(quit->done == 1 && !quit->closedAll && quit->context == &marker, @"refused, quit: answered once");
+    [controller removeDocument: untitled];
+}
+
+static void editorCases(void)
+{
+    printf("step: %s\n", "editors, saved in place on close");
+    NSString *path = [folder stringByAppendingPathComponent: @"editor.txt"];
+    FSDocument *document = editedDocument([FSDocument class], path, NO);
+    [document objectDidBeginEditing: editorOf(document, NO)];
+    close_(document, NSAlertThirdButtonReturn);
+    expect(decidedOnce(document, YES) && holds(path, @"typed"), @"editors: what was typed is saved on close");
+    document = editedDocument([FSDocument class], path, NO);
+    [document objectDidBeginEditing: editorOf(document, YES)];
+    close_(document, NSAlertThirdButtonReturn);
+    expect(questions == 0 && decidedOnce(document, NO) && holds(path, @"old"), @"editors: a refusal keeps it open");
+
+    printf("step: %s\n", "editors, Save As after a failed save");
+    for (int refuses = 0; refuses < 2; refuses++) {
+        document = editedDocument([FSDocument class], path, YES);
+        editing = document;
+        lateEditor = editorOf(document, refuses);
+        close_(document, NSAlertFirstButtonReturn);
+        editing = nil;
+        if (refuses)
+            expect(decidedOnce(document, NO) && document->panels == 0, @"editors: a refusal stops Save As");
+        else
+            expect(decidedOnce(document, YES) && holds([path stringByAppendingString: @".as.txt"], @"typed"),
+                @"editors: what was typed is saved as");
+    }
+}
+
+// The document window is a stand-in; the sheet is ended by hand.
+static void sheetCases(void)
+{
+    printf("step: %s\n", "sheet");
+    NSString *path = [folder stringByAppendingPathComponent: @"sheet.txt"];
+    FSWindow *window = [[[FSWindow alloc] init] autorelease];
+    FSDocument *document = editedDocument([FSDocument class], path, YES);
+    document->window = window;
+    sheets = 0;
+    close_(document, NSAlertSecondButtonReturn);
+    expect(sheets == 1 && questions == 0 && document->decided == 0, @"sheet: the question is a sheet");
+    if (sheets == 1) {
+        void (*end)(id, SEL, id, NSInteger, void *) =
+            (void (*)(id, SEL, id, NSInteger, void *)) [sheetDelegate methodForSelector: sheetSelector];
+        end(sheetDelegate, sheetSelector, nil, NSAlertThirdButtonReturn, sheetContext);
+        expect(decidedOnce(document, YES), @"sheet: Don't Save closes");
+    }
+    window->sheet = window;
+    sheets = 0;
+    close_(document, NSAlertSecondButtonReturn);
+    expect(sheets == 0 && questions == 1 && decidedOnce(document, NO), @"sheet: no second sheet on a window");
 }
 
 // Quits as far as -terminate: does before it ends the process.
@@ -178,10 +413,11 @@ static void closeAll(FSDocument *first, FSDocument *second, NSModalResponse resp
         [controller addDocument: second];
     answer = response;
     questions = 0;
-    quit->done = NO;
+    quit->done = 0;
+    quit->context = NULL;
     [controller closeAllDocumentsWithDelegate: quit
                           didCloseAllSelector: @selector(documentController:didCloseAll:contextInfo:)
-                                  contextInfo: NULL];
+                                  contextInfo: &marker];
     waitFor(&quit->done);
 }
 
@@ -193,6 +429,7 @@ int main(void)
         printf("FAIL: NSAlert has its own alloc, no stand-in\n");
         return 1;
     }
+    class_replaceMethod(object_getClass([NSSavePanel class]), @selector(savePanel), (IMP) standInPanel, "@@:");
 
     char name[1024];
     // NSTemporaryDirectory() ends in a slash.
@@ -208,35 +445,52 @@ int main(void)
     printf("step: %s\n", "a failed write, closed");
     FSDocument *document = editedDocument([FSDocument class], path, YES);
     close_(document, NSAlertSecondButtonReturn);
-    expect(questions == 1 && document->decided && !document->mayClose, @"failed save: Cancel keeps it open");
+    expect(questions == 1 && decidedOnce(document, NO), @"failed save: Cancel keeps it open");
     expect([asked rangeOfString: @"could not be saved"].length > 0, @"failed save: the question says so");
     expect([explained isEqualToString: reason], @"failed save: the error's text is shown");
     expect([document isDocumentEdited] && holds(path, @"old"), @"failed save: Cancel keeps both");
     close_(document, NSAlertThirdButtonReturn);
-    expect(questions == 1 && document->decided && document->mayClose, @"failed save: Don't Save closes");
+    expect(questions == 1 && decidedOnce(document, YES), @"failed save: Don't Save closes");
     expect(holds(path, @"old"), @"failed save: Don't Save leaves the file");
     close_(document, NSAlertFirstButtonReturn);
     expect(document->panels == 1 && document->panelOperation == NSSaveAsOperation, @"failed save: Save As asks where");
-    expect(document->decided && document->mayClose, @"failed save: Save As closes");
+    expect(decidedOnce(document, YES), @"failed save: Save As closes");
     expect(holds([path stringByAppendingString: @".as.txt"], @"new") && holds(path, @"old"), @"Save As: written");
 
     printf("step: %s\n", "a cancelled save, closed");
     document = editedDocument([FSDocument class], path, YES);
     document->failureCode = NSUserCancelledError;
     close_(document, NSAlertThirdButtonReturn);
-    expect(questions == 0 && document->decided && !document->mayClose, @"cancelled save: no question, stays open");
+    expect(questions == 0 && decidedOnce(document, NO), @"cancelled save: no question, stays open");
 
     printf("step: %s\n", "no autosaving in place");
     document = editedDocument([FSManualDocument class], path, YES);
     close_(document, NSAlertFirstButtonReturn);
     expect(questions == 1 && [asked rangeOfString: @"save the changes"].length > 0, @"manual: today's question");
-    expect(document->told == 1 && document->decided && !document->mayClose, @"manual: failed Save is reported");
+    expect(document->told == 1 && decidedOnce(document, NO), @"manual: failed Save is reported");
 
     printf("step: %s\n", "a save without an error");
     document = editedDocument([FSSilentDocument class], path, YES);
     close_(document, NSAlertFirstButtonReturn);
     expect(document->told == 1 && [document->toldReason length] > 0, @"a save without an error: presents one");
-    expect(document->decided && !document->mayClose && holds(path, @"old"), @"a save without an error: stays open");
+    expect(decidedOnce(document, NO) && holds(path, @"old"), @"a save without an error: stays open");
+
+    printf("step: %s\n", "a save without an error, in place");
+    document = editedDocument([FSSilentInPlaceDocument class], path, YES);
+    close_(document, NSAlertSecondButtonReturn);
+    expect(questions == 1 && [asked rangeOfString: @"could not be saved"].length > 0 && [explained length] > 0,
+        @"a save without an error, in place: asks");
+    expect(decidedOnce(document, NO) && holds(path, @"old"), @"a save without an error, in place: stays open");
+
+    printf("step: %s\n", "a handler on another thread");
+    document = editedDocument([FSBackgroundDocument class], path, NO);
+    askedOnMainThread = NO;
+    close_(document, NSAlertSecondButtonReturn);
+    expect(questions == 1 && askedOnMainThread && decidedOnce(document, NO), @"another thread: asked on the main one");
+
+    panelCases();
+    editorCases();
+    sheetCases();
 
     // A real failure that depends on no permission: the folder is gone.
     printf("step: %s\n", "the folder is gone");
@@ -247,7 +501,8 @@ int main(void)
     document = editedDocument([FSDocument class], path, NO);
     expect([[NSFileManager defaultManager] removeItemAtPath: gone error: NULL], @"folder gone: removed");
     close_(document, NSAlertThirdButtonReturn);
-    expect(questions == 1 && document->decided && document->mayClose, @"folder gone: asked, Don't Save closes");
+    expect(questions == 1 && [asked rangeOfString: @"could not be saved"].length > 0 && decidedOnce(document, YES),
+        @"folder gone: asked, Don't Save closes");
     expect([explained length] > 0 && ![[NSFileManager defaultManager] fileExistsAtPath: gone],
         @"folder gone: says why, nothing written");
 
@@ -277,12 +532,12 @@ int main(void)
     FSDocument *fine = editedDocument([FSDocument class], good, NO);
     document = editedDocument([FSDocument class], path, YES);
     closeAll(fine, document, NSAlertSecondButtonReturn, quit);
-    expect(questions == 1 && quit->done && !quit->closedAll, @"quit: Cancel stops it");
+    expect(questions == 1 && quit->done == 1 && !quit->closedAll && quit->context == &marker, @"quit: Cancel stops it");
     expect([[[NSDocumentController sharedDocumentController] documents] count] == 2, @"quit: both still open");
 
     printf("step: %s\n", "quit, Don't Save");
     closeAll(fine, document, NSAlertThirdButtonReturn, quit);
-    expect(questions == 1 && quit->done && quit->closedAll, @"quit: Don't Save lets it go on");
+    expect(questions == 1 && quit->done == 1 && quit->closedAll && quit->context == &marker, @"quit: Don't Save lets it go on");
     expect(holds(good, @"new") && holds(path, @"old"), @"quit: the other one saved, the failing one's file kept");
 
     // The failing document second in turn.
@@ -290,7 +545,7 @@ int main(void)
     fine = editedDocument([FSDocument class], good, NO);
     document = editedDocument([FSDocument class], path, YES);
     closeAll(document, fine, NSAlertSecondButtonReturn, quit);
-    expect(questions == 1 && quit->done && !quit->closedAll && holds(good, @"new"), @"quit: the good one closed first");
+    expect(questions == 1 && quit->done == 1 && !quit->closedAll && holds(good, @"new"), @"quit: the good one closed first");
     expect([[[NSDocumentController sharedDocumentController] documents] containsObject: document],
         @"quit: the failing one still open");
 
