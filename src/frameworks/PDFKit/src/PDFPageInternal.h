@@ -28,6 +28,8 @@
     NSCache *_pageTexts; // by page index; read again when evicted
     id _find;            // the search under way, see PDFDocumentFind.m
     BOOL _outlineChanged;
+    // Of the annotations of all pages, what has been read so far, see PDFPageAnnotations.m.
+    NSUInteger _annotationsRead, _annotationValuesRead, _annotationBytesRead;
 }
 - (instancetype)initWithDocumentRef:(nullable CGPDFDocumentRef)documentRef;
 @end

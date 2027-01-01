@@ -185,6 +185,17 @@ static void collectEntry(const char *key, CGPDFObjectRef value, void *info)
     }
 }
 
+// Collects the entries of a dictionary, counted against the budget; NO when there is not enough left.
+static BOOL collectEntries(CGPDFDictionaryRef dictionary, Entries *entries, DarlingPDFReadBudget *budget)
+{
+    size_t size = CGPDFDictionaryGetCount(dictionary);
+    if (size > budget->values)
+        return NO;
+    budget->values -= size;
+    CGPDFDictionaryApplyFunction(dictionary, collectEntry, entries);
+    return YES;
+}
+
 // GUESS: entries that lead to other objects of the document are left out at every depth: page,
 // parent, popup, replies, kids, appearances and actions.
 static BOOL isLeftOut(const char *key)
@@ -197,14 +208,22 @@ static BOOL isLeftOut(const char *key)
     return NO;
 }
 
+// Whether a name of the file can be taken; counted against the budget.
+static BOOL takeName(const char *name, DarlingPDFReadBudget *budget)
+{
+    size_t length = strnlen(name, DARLING_PDF_MAXIMUM_NAME_LENGTH + 1);
+    BOOL fits = length <= DARLING_PDF_MAXIMUM_NAME_LENGTH && length < budget->bytes;
+    budget->bytes -= MIN(length, budget->bytes);
+    return fits;
+}
+
 // Adds the value of a key, which is written with a slash as the annotation keys are.
 static void addValue(NSMutableDictionary *values, const char *key, CGPDFObjectRef object, NSUInteger depth,
     DarlingPDFReadBudget *budget)
 {
     // malformed input is bounded
-    if (isLeftOut(key) || strlen(key) >= budget->bytes)
+    if (!takeName(key, budget) || isLeftOut(key))
         return;
-    budget->bytes -= strlen(key);
     NSString *name = [NSString stringWithFormat: @"/%s", key];
     if (!name || [values objectForKey: name])
         return;
@@ -217,9 +236,11 @@ static void addValue(NSMutableDictionary *values, const char *key, CGPDFObjectRe
 // a stream, and once the budget is used up.
 static id objectFromPDF(CGPDFObjectRef object, NSUInteger depth, DarlingPDFReadBudget *budget)
 {
-    if (!object || budget->values == 0)
+    if (budget->values == 0)
         return nil;
     budget->values--;
+    if (!object)
+        return nil;
     switch (CGPDFObjectGetType(object)) {
     case kCGPDFObjectTypeBoolean: {
         CGPDFBoolean value;
@@ -236,9 +257,8 @@ static id objectFromPDF(CGPDFObjectRef object, NSUInteger depth, DarlingPDFReadB
     }
     case kCGPDFObjectTypeName: {
         const char *name;
-        if (!CGPDFObjectGetValue(object, kCGPDFObjectTypeName, &name) || strlen(name) >= budget->bytes)
+        if (!CGPDFObjectGetValue(object, kCGPDFObjectTypeName, &name) || !takeName(name, budget))
             return nil;
-        budget->bytes -= strlen(name);
         return [NSString stringWithFormat: @"/%s", name];
     }
     case kCGPDFObjectTypeString: {
@@ -268,7 +288,8 @@ static id objectFromPDF(CGPDFObjectRef object, NSUInteger depth, DarlingPDFReadB
         if (depth >= maximumNesting || !CGPDFObjectGetValue(object, kCGPDFObjectTypeDictionary, &dictionary))
             return nil;
         Entries entries = { .count = 0 };
-        CGPDFDictionaryApplyFunction(dictionary, collectEntry, &entries);
+        if (!collectEntries(dictionary, &entries, budget))
+            return nil;
         NSMutableDictionary *result = [NSMutableDictionary dictionary];
         for (NSUInteger i = 0; i < entries.count; i++)
             addValue(result, entries.keys[i], entries.values[i], depth + 1, budget);
@@ -308,7 +329,7 @@ static NSDictionary *annotationValues(CGPDFDictionaryRef dictionary, DarlingPDFR
     // this resolves every entry before the first is seen, so one of them may lose all the others
     @try {
         Entries entries = { .count = 0 };
-        CGPDFDictionaryApplyFunction(dictionary, collectEntry, &entries);
+        collectEntries(dictionary, &entries, budget);
         for (NSUInteger i = 0; i < entries.count; i++)
             addValue(values, entries.keys[i], entries.values[i], 0, budget);
     } @catch (NSException *exception) {
@@ -328,7 +349,8 @@ static CGPDFStreamRef normalAppearance(CGPDFDictionaryRef dictionary, CGPDFDicti
     if (CGPDFDictionaryGetStream(appearances, "N", &stream))
         return stream;
     return CGPDFDictionaryGetDictionary(appearances, "N", states)
-        && CGPDFDictionaryGetName(dictionary, "AS", &state) && CGPDFDictionaryGetStream(*states, state, &stream)
+        && CGPDFDictionaryGetName(dictionary, "AS", &state) && DarlingPDFIsShortName(state)
+        && CGPDFDictionaryGetStream(*states, state, &stream)
         ? stream : NULL;
 }
 
@@ -468,6 +490,9 @@ static BOOL accepts(NSString *key, id value)
         _darlingState->dictionary = dictionary;
         @try {
             _darlingState->appearance = normalAppearance(dictionary, &_darlingState->states);
+            CGPDFObjectRef destination;
+            _darlingState->hasDest = CGPDFDictionaryGetObject(dictionary, "Dest", &destination) && destination
+                && !CGPDFObjectGetValue(destination, kCGPDFObjectTypeNull, NULL);
         } @catch (NSException *exception) {
             NSLog(@"PDFKit: appearance of an annotation not read: %@", exception);
         }
@@ -718,7 +743,8 @@ static NSArray *dashPattern(id value)
     id value = [self _darlingValue: PDFAnnotationKeyDate];
     if ([value isKindOfClass: [NSDate class]])
         return value;
-    const char *text = [value isKindOfClass: [NSString class]] ? [value UTF8String] : NULL;
+    // a date is far shorter than this; malformed input is bounded
+    const char *text = [value isKindOfClass: [NSString class]] && [value length] <= 64 ? [value UTF8String] : NULL;
     if (!text)
         return nil;
     return [(NSDate *)CGPDFStringCopyDate((CGPDFStringRef)[O2PDFString pdfObjectWithCString: text]) autorelease];
@@ -842,6 +868,7 @@ static NSArray *dashPattern(id value)
                 _darlingState->action = nil;
                 _darlingState->dictionary = NULL;
                 _darlingState->touched = _darlingState->reader != nil;
+                _darlingState->hasDest = NO;
                 changed = YES;
             }
         }
@@ -851,20 +878,22 @@ static NSArray *dashPattern(id value)
             _darlingState->appearance = NULL;
             changed = YES;
         }
-        // the appearance follows the state; one it has nothing for keeps what is shown
+        // the appearance follows the state; one it has nothing for shows none, as in a file
         if (drops) {
             _darlingState->states = NULL;
         } else if (_darlingState->states && [changes objectForKey: PDFAnnotationKeyAppearanceState]) {
             id state = [values objectForKey: PDFAnnotationKeyAppearanceState];
             const char *name = [state isKindOfClass: [NSString class]] && [state hasPrefix: @"/"]
                 ? [[state substringFromIndex: 1] UTF8String] : NULL;
+            CGPDFStreamRef shown = NULL;
             @try {
                 CGPDFStreamRef stream;
                 if (name && CGPDFDictionaryGetStream(_darlingState->states, name, &stream))
-                    _darlingState->appearance = stream;
+                    shown = stream;
             } @catch (NSException *exception) {
                 NSLog(@"PDFKit: appearance of an annotation not read: %@", exception);
             }
+            _darlingState->appearance = shown;
         }
         old = _darlingState->values;
         _darlingState->values = [values copy];
@@ -1095,6 +1124,10 @@ static NSArray *dashPattern(id value)
         [self setPopup: nil];
         return;
     }
+    // /Dest wins over /A, so taking /A from an annotation that has only a destination takes nothing.
+    if ([name isEqualToString: PDFAnnotationKeyAction] && ![self _darlingValue: name]
+            && (_darlingState->hasDest || [self _darlingValue: PDFAnnotationKeyDestination]))
+        return;
     // A file's targets are not among the values: one that does not go to a destination has none to remove.
     if ([name isEqualToString: PDFAnnotationKeyDestination] && ![self _darlingValue: name]) {
         PDFAction *action = [self action];

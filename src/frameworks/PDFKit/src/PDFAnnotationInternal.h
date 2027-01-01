@@ -24,6 +24,7 @@ struct DarlingPDFAnnotationState {
     NSDictionary *read;
     BOOL touched;
     BOOL highlighted;
+    BOOL hasDest; // the file gives /Dest, which wins over /A, and neither was changed
 };
 
 // How much may still be copied out of a file.

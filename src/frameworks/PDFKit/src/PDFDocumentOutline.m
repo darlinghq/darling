@@ -81,6 +81,8 @@ static char outlineRootKey;
 {
     id label = (id)CFDictionaryGetValue(_labels, string);
     if (!label) {
+        if (![_targets takeTextOfString: string])
+            return nil;
         NSString *text = (NSString *)CGPDFStringCopyTextString(string);
         label = text ? (id)text : (id)[NSNull null];
         CFDictionaryAddValue(_labels, string, label);
