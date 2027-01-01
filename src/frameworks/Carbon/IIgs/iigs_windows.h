@@ -24,7 +24,8 @@ enum { NO_HIT = 0, DESK = 0x10, MENU_BAR = 0x11, CLICK_CALLED = 0x12, CONTENT = 
 	HIT_FRAME = 0x20, IN_CONTROL = 0x21, IN_CONTROL_MENU = 0x22, SYSTEM_WINDOW = 0x8000 };
 
 enum { LIST_ERROR = 0x0e01, NO_MEMORY = 0x0e02, MASK_ERROR = 0x0e03 };
-enum { BAR = 15, BAR_ROOM = BAR + 1 /* with the line that marks it off */, SCROLL_BAR = 16 /* scrollBarProc */ };
+/* A bar is beside the content: its border is the line there, and on the other side it lies under the frame of the window. */
+enum { BAR = 15, SCROLL_BAR = 16 /* scrollBarProc */ };
 /* wmTaskMask (Toolbox Reference 2, figure 25-7, and 3, chapter 52) */
 enum { TM_MENU_KEY = 1, TM_UPDATE = 2, TM_FIND = 4, TM_MENU = 8, TM_DESK_ITEM = 0x10, TM_SYSTEM = 0x20, TM_DRAG = 0x40, TM_CONTENT = 0x80,
 	TM_CLOSE = 0x100, TM_ZOOM = 0x200, TM_GROW = 0x400, TM_SCROLL = 0x800, TM_SPECIAL = 0x1000, TM_REDRAW = 0x2000, TM_INACTIVE = 0x4000, TM_INFO = 0x8000,
