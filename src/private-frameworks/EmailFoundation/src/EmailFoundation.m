@@ -799,6 +799,11 @@ __attribute__((visibility("hidden"))) @interface DarlingEFObservedEnd : NSObject
 	for (id object in self) if (test(object)) return YES;
 	return NO;
 }
+- (id)ef_firstObjectPassingTest:(BOOL (^)(id object))test
+{
+	for (id object in self) if (test(object)) return object;
+	return nil;
+}
 - (NSArray *)ef_filter:(BOOL (^)(id object))test
 {
 	NSMutableArray *result = [NSMutableArray array];
@@ -870,5 +875,51 @@ __attribute__((visibility("hidden"))) @interface DarlingEFObservedEnd : NSObject
 - (void)ef_removeObjectsInArray:(NSArray *)array
 {
 	for (id object in array) [self removeObject:object];
+}
+@end
+
+// GUESS: PROVENANCE.md says why. The block runs once, with the last result, when no newer one came for the interval.
+@implementation EFDebouncer (Debounce)
+static char debouncerInterval, debouncerScheduler, debouncerBlock, debouncerTurn;
+// GUESS: startAfter is a BOOL. In a cache-free run the argument was always 0 or 1 and the block a block; an integer
+// would look the same.
+- (instancetype)initWithTimeInterval:(NSTimeInterval)interval scheduler:(id)scheduler startAfter:(BOOL)startAfter block:(void (^)(id result))block
+{
+	(void)startAfter;
+	if ((self = [super init])) {
+		objc_setAssociatedObject(self, &debouncerInterval, [NSNumber numberWithDouble:interval], OBJC_ASSOCIATION_RETAIN);
+		objc_setAssociatedObject(self, &debouncerScheduler, scheduler, OBJC_ASSOCIATION_RETAIN);
+		objc_setAssociatedObject(self, &debouncerBlock, block, OBJC_ASSOCIATION_COPY);
+	}
+	return self;
+}
+- (void)debounceResult:(id)result
+{
+	NSUInteger turn;
+	@synchronized (self) {
+		turn = [objc_getAssociatedObject(self, &debouncerTurn) unsignedIntegerValue] + 1;
+		objc_setAssociatedObject(self, &debouncerTurn, [NSNumber numberWithUnsignedInteger:turn], OBJC_ASSOCIATION_RETAIN);
+	}
+	double seconds = [objc_getAssociatedObject(self, &debouncerInterval) doubleValue];
+	dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(MAX(seconds, 0.0) * NSEC_PER_SEC)), dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{
+		@synchronized (self) {
+			if (turn != [objc_getAssociatedObject(self, &debouncerTurn) unsignedIntegerValue]) return;
+		}
+		void (^block)(id) = objc_getAssociatedObject(self, &debouncerBlock);
+		if (!block) return;
+		id scheduler = objc_getAssociatedObject(self, &debouncerScheduler);
+		dispatch_block_t run = ^{ block(result); };
+		if ([scheduler respondsToSelector:@selector(performBlock:)]) [scheduler performBlock:run];
+		else dispatch_async(dispatch_get_main_queue(), run);
+	});
+}
+@end
+
+@implementation _EFManualObservable (Replay)
+- (id)replay:(NSUInteger)count
+{
+	(void)count;
+	DARLING_NOT_IMPLEMENTED();
+	return self; // nothing is replayed
 }
 @end

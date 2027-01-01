@@ -20,6 +20,10 @@
 #import <AVRouting/AVOutputDeviceDiscoverySession.h>
 #import <darling-stub-forwarding.h>
 
+// Private names; each text is a guess (the symbol's own name).
+NSString *const AVOutputDeviceDiscoverySessionAvailableOutputDevicesDidChangeNotification =
+    @"AVOutputDeviceDiscoverySessionAvailableOutputDevicesDidChangeNotification";
+
 @implementation AVOutputDeviceDiscoverySession
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
