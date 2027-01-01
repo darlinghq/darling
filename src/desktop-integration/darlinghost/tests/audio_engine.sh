@@ -19,6 +19,15 @@ run() { # $1: configuration, $2...: compiler flags
 		"$D/provider/audio/dh_audio_device.c" -framework CoreAudio -framework AudioToolbox -o "$RUN/$cfg" > "$RUN/build-$cfg.log" 2>&1 || { echo "FAIL build $cfg (see $RUN/build-$cfg.log)"; bad=$((bad + 1)); return; }
 	relay "$cfg" "$out" check convert offscreen clock hostile wrap life devblock
 	want=$((want + DEVICE)); relay "$cfg" "$RUN/$cfg-device.out" device
+	[ "$cfg" = arm64 ] && red "$cfg"
+}
+red() { # the growth check must turn red when a test round leaks one thread, one port or one block: the proof that it can see a leak
+	local cfg=$1 kind want_line
+	for kind in thread port heap; do
+		want=$((want + 1)); want_line=$([ $kind = thread ] && echo threads || { [ $kind = port ] && echo "live ports" || echo "heap blocks"; })
+		DH_TEST_LEAK=$kind timeout 600 "$RUN/$cfg" life > "$RUN/$cfg-leak-$kind.out" 2>&1
+		if grep -q "^FAIL life: $want_line grow" "$RUN/$cfg-leak-$kind.out"; then n=$((n + 1)); echo "ok   $cfg: red: a leaked $kind per round is caught"; else echo "FAIL $cfg: a leaked $kind per round went unseen"; n=$((n + 1)); bad=$((bad + 1)); fi
+	done
 }
 relay() { # $1: configuration, $2: output file, $3...: modes
 	local cfg=$1 out=$2 l rc seen=0 skips=0
