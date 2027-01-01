@@ -26,13 +26,16 @@ static const PDFAccessPermissions PDFAllPermissions = 0xFF;
 
 - (PDFAccessPermissions)accessPermissions
 {
-    CGPDFDocumentRef document = [self documentRef];
-    if (document == NULL)
-        return PDFAllPermissions; // a new document, as on macOS
-    // An /Encrypt that is not a dictionary is not "encrypted", and CoreGraphics allows nothing there.
-    if (![self isEncrypted])
-        return CGPDFDocumentAllowsPrinting(document) && CGPDFDocumentAllowsCopying(document) ? PDFAllPermissions : 0;
-    return (PDFAccessPermissions)CGPDFDocumentGetAccessPermissions(document);
+    // Under the reader's lock: unlockWithPassword: locks the document for a moment when it tries a wrong password.
+    @synchronized (_reader) {
+        CGPDFDocumentRef document = [self documentRef];
+        if (document == NULL)
+            return PDFAllPermissions; // a new document, as on macOS
+        // An /Encrypt that is not a dictionary is not "encrypted", and CoreGraphics allows nothing there.
+        if (![self isEncrypted])
+            return CGPDFDocumentAllowsPrinting(document) && CGPDFDocumentAllowsCopying(document) ? PDFAllPermissions : 0;
+        return (PDFAccessPermissions)CGPDFDocumentGetAccessPermissions(document);
+    }
 }
 
 - (BOOL)allowsDocumentChanges
