@@ -147,5 +147,6 @@ static void test_cycles(void) {
 int main(void) {
 	{ G g; gopen(&g, 1, FOFF, 0, wb(8, 8, 8, 8)); inject(&g, ev(DH_EV_KEY_DOWN, 0, 0, 0)); gclose(&g, 1); } // the first window makes libdispatch's own ports
 	test_stream(); test_seam(); test_gap(); test_close_with_retry(); test_close_in_flush(); test_cycles();
+	fails += win_proc_finish(); // the helper process of gopen must have ended with exit 0
 	return fails ? 1 : 0;
 }

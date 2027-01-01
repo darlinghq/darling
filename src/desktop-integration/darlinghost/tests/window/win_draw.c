@@ -154,5 +154,6 @@ int main(void) {
 		if (gclose(&w, 1)) ok = 0;
 	}
 	CHECK("draw: 200 windows opened, drawn to and closed, at any moment of the draw", ok && mc_closed() == cl0 + 200 && mc_violations() == 0 && stat_of("win_open") == 0 && stat_of("win_closing") == 0);
+	fails += win_proc_finish(); // the helper process of gopen must have ended with exit 0
 	return fails ? 1 : 0;
 }

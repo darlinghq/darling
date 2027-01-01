@@ -81,5 +81,6 @@ int main(void) {
 	signal(SIGBUS, on_signal); signal(SIGILL, on_signal); signal(SIGSEGV, on_signal);
 	dhw_set_seam(&dh_window_draw_seam); dh_window_draw_hook = hook; dh_window_draw_crc = 0;
 	for (int when = 0; when < 2; when++) for (int via = 0; via < 2; via++) { run(DH_HOSTILE_SIGBUS, via, when); run(DH_HOSTILE_SIGILL, via, when); }
+	fails += win_proc_finish();
 	printf("win_hostile: %s\n", fails ? "FAILED" : "ok"); return fails ? 1 : 0;
 }

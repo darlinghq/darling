@@ -7,6 +7,7 @@
 #ifndef WIN_PROC_H
 #define WIN_PROC_H
 #include <crt_externs.h>
+#include <errno.h>
 #include <mach-o/dyld.h>
 #include <signal.h>
 #include <spawn.h>
@@ -115,6 +116,19 @@ static uint32_t wp_call(int op, mach_port_t p0, mach_port_t p1, const uint32_t *
 	wp_in in; uint32_t r = 0xFFFFFFFFu;
 	if (!wp_wait(&in) && in.m.op == WP_DONE) r = in.m.a[0];
 	pthread_mutex_unlock(&WP.mu); return r;
+}
+// The helper must end by itself, with exit status 0, when it is told to quit: a crash, a sanitizer exit or a hang of the helper is a failure of the test.
+static int win_proc_finish(void) {
+	if (!WP.pid) return 0;
+	pthread_mutex_lock(&WP.mu);
+	wp_send_desc(WP.K, WP_QUIT, MACH_PORT_NULL, 0, MACH_PORT_NULL, 0, NULL);
+	int st = 0, done = 0; pid_t r;
+	for (int i = 0; i < 30000 && !done; i++) { r = waitpid(WP.pid, &st, WNOHANG); if (r == WP.pid) done = 1; else if (r < 0 && errno != EINTR) break; else usleep(1000); }
+	pthread_mutex_unlock(&WP.mu);
+	if (!done) { kill(WP.pid, SIGKILL); waitpid(WP.pid, &st, 0); printf("FAIL helper: did not end after WP_QUIT\n"); WP.pid = 0; return 1; }
+	WP.pid = 0;
+	if (!WIFEXITED(st) || WEXITSTATUS(st) != 0) { printf("FAIL helper: ended by %s %d, expected exit 0\n", WIFSIGNALED(st) ? "signal" : "exit", WIFSIGNALED(st) ? WTERMSIG(st) : WEXITSTATUS(st)); return 1; }
+	printf("ok   helper: ended with exit 0\n"); return 0;
 }
 // The helper changes the cache mode of the region's memory object (on the entry, or through its own mapping) and maps it. 0: it worked.
 static uint32_t win_proc_cache(mach_port_t entry, mach_port_t pbell, uint32_t bytes, uint32_t mode, int via_mapping) {

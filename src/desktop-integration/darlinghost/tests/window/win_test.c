@@ -248,5 +248,6 @@ static void test_bell_refusals(void) {
 int main(void) {
 	{ G g; gopen(&g, 1, FOFF, 0, wb(8, 8, 8, 8)); inject(&g, ev(DH_EV_KEY_DOWN, 0, 0, 0)); gclose(&g, 1); } // the first window makes libdispatch's own ports
 	test_open(); test_create_refusals(); test_queue(); test_control(); test_events(); test_frame_set(); test_bell_refusals(); test_present(); test_hostile_ring();
+	fails += win_proc_finish(); // the helper process of gopen must have ended with exit 0
 	return fails ? 1 : 0;
 }

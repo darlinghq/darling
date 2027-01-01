@@ -13,7 +13,7 @@ usage() { echo "usage: window.sh [--host arm64|x86_64] [--san address|thread|und
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--host) shift; ARCH=${1:-}; case "$ARCH" in arm64 | x86_64) ;; *) usage ;; esac ;;
-	--san) shift; case "${1:-}" in address | thread | undefined) SAN=(-fsanitize="$1" -g) ;; *) usage ;; esac ;;
+	--san) shift; case "${1:-}" in address | thread | undefined) SAN=(-fsanitize="$1" -g); [ "$1" != undefined ] || SAN+=(-fno-sanitize-recover=undefined) ;; *) usage ;; esac ;;
 	--no-mut) MUTS=0 ;;
 	--mut-from) shift; MUTFROM=${1:-}; case "$MUTFROM" in '' | *[!0-9]* | 0) usage ;; esac ;;
 	shm | evq | proto | win | draw | wdraw | hostile) SECTIONS+=("$1") ;;
@@ -50,12 +50,23 @@ section() { # name test expected_cases
 	build "$SRC" "$t" ${SAN[@]+"${SAN[@]}"} -lpthread || { echo "FAIL build $name: $(head -5 "$SRC/build.log")"; bad=$((bad + 1)); return; }
 	bounded 300 "$SRC/$t" > "$out" 2>&1; rc=$?
 	cat "$out" | grep -v '^ok ' | grep -v '_test: ok'
+	# a sanitizer report anywhere in the output (the test, or a helper process that writes into it) is a failure, whatever the exit status and the case lines say
+	if sanrep "$out"; then echo "FAIL $name: a sanitizer or runtime error report is in the output"; bad=$((bad + 1)); fi
 	local got; got=$(grep -c '^ok ' "$out"); n=$((n + got))
 	[ $rc -eq 0 ] && [ "$got" -eq "$want" ] || { echo "FAIL $name: exit $rc, $got ok cases, expected $want"; bad=$((bad + 1)); }
 	grep -q '^FAIL ' "$out" && bad=$((bad + 1))
 	echo "$name: $got cases ok"
 }
+sanrep() { grep -v '^ok ' "$1" | grep -q 'Sanitizer\|runtime error:'; }
 nm=0
+plant() { # kind test file label old new...: the section's own check on a planted fault: all case lines stay ok, and the report must be found
+	local kind=$1 t=$2 file=$3 label=$4; shift 4; local dir="$RUN/plant-$((++nm))" rc
+	python3 -I "$MUT" "$SRC" "$dir" "$file" "$@" || { echo "FAIL harness: plant $label does not apply"; bad=$((bad + 1)); return; }
+	build "$dir" "$t" -fsanitize="$kind" -g -lpthread || { echo "NOT CAUGHT (does not build): plant $label"; bad=$((bad + 1)); return; }
+	bounded 300 "$dir/$t" > "$dir/out" 2>&1; rc=$?
+	if sanrep "$dir/out" && ! grep -q '^FAIL ' "$dir/out"; then echo "caught (section check, exit $rc, no FAIL line): plant $label"
+	else echo "NOT CAUGHT: plant $label (rc $rc)"; bad=$((bad + 1)); fi
+}
 mut() { # test file expect old new [old new]: one mutation, built fresh
 	[ $MUTS = 1 ] || return 0
 	local t=$1 file=$2 expect=$3; shift 3; local dir="$RUN/mut-$((++nm))" rc; mn=$((mn + 1)); [ $mn -ge $MUTFROM ] || return 0
@@ -253,8 +264,8 @@ for s in "${SECTIONS[@]}"; do
 		;;
 	win)
 		XSRC=(dh_window.c dh_region.c region_wrap.c mock_core.c)
-		section win win_test 75
-		section life win_life 23
+		section win win_test 76
+		section life win_life 24
 		W=dh_window.c
 		mut win_test $W "bell: a port of our own as the doorbell is refused" '	if (!dh_bell_target_ok(q->ports[0])) return DH_E_INVAL;' '	(void)0;'
 		mut win_test $W "create: a window on a connection that is not offscreen" '.offscreen = !!(q->conn_flags & DH_OFFSCREEN)' '.offscreen = 1'
@@ -395,7 +406,7 @@ typedef struct { dh_win'
 		;;
 	wdraw)
 		XSRC=(dh_window.c dh_region.c region_wrap.c mock_core.c dh_window_draw.c dh_draw.c)
-		section wdraw win_draw 19
+		section wdraw win_draw 20
 		W=dh_window_draw.c
 		mut win_draw $W "draw: released with no doorbell, the retry draws the frame" '		*retry_ms = x->backoff_ms;
 		return DHW_DRAW_RETRY;' '		return DHW_DRAW_DONE;'
@@ -425,15 +436,22 @@ typedef struct { dh_win'
 		;;
 	hostile)
 		XSRC=(dh_window.c dh_region.c region_wrap.c mock_core.c dh_window_draw.c dh_draw.c)
-		section hostile win_hostile 40
+		section hostile win_hostile 41
 		mut win_hostile dh_window_shm.h "hostile: the provider was ended" 'static inline int dhw_lock_try(dhw_region *r, uint32_t who) {
 	uint32_t *own = dhw_own_word(r, who);' 'static inline int dhw_lock_try(dhw_region *r, uint32_t who) {
 	uint32_t *own = dhw_own_word(r, who);
 	if (who == DHW_LOCK_PROVIDER) { uint32_t e = 0; return __atomic_compare_exchange_n(own, &e, 1u, 0, __ATOMIC_ACQUIRE, __ATOMIC_RELAXED); }'
+		mut win_hostile win_proc.h "helper: ended by" 'case WP_QUIT: _exit(0);' 'case WP_QUIT: _exit(7);'
 		mut win_hostile dh_draw.c "hostile: the provider was ended" 'dh_shared_out(row, src + (size_t)j * ss + (size_t)b->x0 * 4, (size_t)(b->x1 - b->x0) * 4);' 'memcpy(row, src + (size_t)j * ss + (size_t)b->x0 * 4, (size_t)(b->x1 - b->x0) * 4);'
 		;;
 	esac
 done
+if [ ${#SAN[@]} -gt 0 ]; then case "${SAN[0]}" in # the plants run with every sanitizer run: a report must turn a section red even with all case lines ok
+	-fsanitize=undefined) plant undefined shm_test shm_test.c "undefined: a signed overflow in the parent" 'int main(void) {' 'int main(void) { volatile int ov = 2147483647; ov = ov + 1;' ;;
+	-fsanitize=thread) plant thread win_hostile win_proc.h "thread: a data race in the helper process only" '// ---- the helper process ----' 'static int wp_g; static void *wp_race(void *a) { (void)a; for (int i = 0; i < 200000; i++) wp_g++; return 0; }
+// ---- the helper process ----' '		case WP_DRAIN: // the guest reads' '		case WP_DRAIN: { pthread_t t; pthread_create(&t, 0, wp_race, 0); for (int i = 0; i < 200000; i++) wp_g++; pthread_join(t, 0); }
+			// the guest reads' ;;
+	esac; fi
 echo "== $n cases ok, $bad failed"
 [ "$MUTFROM" -le 1 ] || [ $MUTS = 0 ] || echo "PARTIAL from $MUTFROM: the mutations before number $MUTFROM of each section were not run; this is not a full run"
 [ $bad -eq 0 ]
