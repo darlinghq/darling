@@ -3809,6 +3809,48 @@ if (TARGET swiftTipsCore)
 	endforeach()
 endif()
 
+# The names of TipsUI that the Tips app imports, and its models without content. No window is made.
+if (TARGET TipsUI AND TARGET swiftDarwin AND DARLING_ARCHS_64BIT)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	get_directory_property(swiftui_flags DIRECTORY "${swift_dir}" DEFINITION osui_swiftui_test_flags)
+	set(modules Foundation Darwin AVFoundation AppIntents Combine SwiftUI)
+	add_darling_swift_object(tipsui_swift_test PROGRAM
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/tipsui_swift.swift"
+		MODULES ${modules} TipsCore
+		SUBDIR_MODULES PegasusAPI/PegasusAPI TipsUI/TipsUI
+		FLAGS -Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols
+			-Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap
+			-Xcc -fmodule-map-file=${CMAKE_SOURCE_DIR}/src/private-frameworks/TipsCore/include/module.modulemap
+			-Xcc -I${CMAKE_SOURCE_DIR}/src/private-frameworks/TipsCore/include
+			${swiftui_flags})
+	set(previous)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(target tipsui_swift_${arch})
+		add_darling_executable(${target} ARCHS ${arch} SOURCES ${tipsui_swift_test_OBJECT})
+		set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C)
+		if (previous)
+			add_dependencies(${target} ${previous}) # they share the Swift object
+		endif()
+		set(previous ${target})
+		set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+		add_dependencies(${target} TipsUI swiftTipsCore PegasusAPI swiftDarwin)
+		target_link_libraries(${target} TipsUI swiftTipsCore PegasusAPI Foundation AppKit AVFoundation CoreMedia objc
+			"${swift_dir}/libswiftCore.dylib" "${swift_dir}/libswift_Concurrency.dylib" "$<TARGET_FILE:swiftDarwin>")
+		foreach (module IN LISTS modules)
+			target_link_libraries(${target} "$<TARGET_FILE:swift${module}>")
+			add_dependencies(${target} swift${module})
+		endforeach()
+		if (TARGET OpenSwiftUILogging)
+			target_link_libraries(${target} "$<TARGET_FILE:OpenSwiftUILogging>")
+		endif()
+		target_link_options(${target} PRIVATE "$<TARGET_PROPERTY:swiftSwiftUI,INTERFACE_LINK_OPTIONS>")
+		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+		set_tests_properties(${target} PROPERTIES TIMEOUT 120)
+	endforeach()
+endif()
+
 # The classes and constants of small private frameworks
 if (TARGET FMCoreLite AND TARGET FMF AND TARGET FindMyDevice AND TARGET BluetoothManager AND TARGET BluetoothServices AND TARGET BackgroundTaskManagement AND TARGET CloudDocs AND TARGET CloudSharing AND TARGET FamilyCircleUI AND TARGET CoreBluetoothUI AND TARGET CoreMediaStream
 		AND DARLING_ARCHS_64BIT)
