@@ -29,7 +29,7 @@ static inline int DarlingPDFCompareNames(const void *a, const void *b)
     return order ? order : (x->length > y->length) - (x->length < y->length);
 }
 
-// Malformed input is bounded.
+// A name longer than the limit is left out.
 static inline void DarlingPDFAddName(DarlingPDFNameList *list, const void *bytes, size_t length, const void *value)
 {
     if (length > DARLING_PDF_MAXIMUM_NAME_LENGTH)

@@ -209,6 +209,17 @@ static void testReplies(void)
         CHECK([[square contents] isEqualToString:@"kept"]);
     }
 
+    // malformed input is bounded
+    NSString *longName = [@"" stringByPaddingToLength:600000 withString:@"k" startingAtIndex:0];
+    document = linkedDocument(@"", [NSArray arrayWithObject:@"/Annots [6 0 R]"], [NSArray arrayWithObject:
+        [NSString stringWithFormat:@"<< /Subtype /Square /Rect [0 0 9 9] /%@a 1 /%@b 2 >>", longName, longName]]);
+    all = [[document pageAtIndex:0] annotations];
+    CHECK([all count] == 1);
+    NSUInteger longNames = 0;
+    for (NSString *key in [[all lastObject] annotationKeyValues])
+        longNames += [key length] > [longName length];
+    CHECK(longNames == 1);
+
     // an empty dash array is a solid line (ISO 32000-1, 8.4.3.6), as is one of zeros; what is no
     // finite number of at least zero is left out
     document = linkedDocument(@"", [NSArray arrayWithObject:@"/Annots [6 0 R 7 0 R 8 0 R]"], [NSArray arrayWithObjects:
