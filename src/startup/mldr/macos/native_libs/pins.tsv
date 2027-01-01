@@ -1,0 +1,7 @@
+name	version	sha256	licence	url
+libpng	1.6.59	d80dd2a38a37f803cb9b6ac7b14bd6e74ddc3b654780a8380bdf93523fdb4389	libpng-2.0	https://download.sourceforge.net/libpng/libpng-1.6.59.tar.xz
+libjpeg-turbo	3.2.2	6d47c2b56790451c118a7a5d6a905c7a0f0ca51ba7adeaf5321f576d95ed385a	BSD-3-Clause-and-IJG-and-Zlib	https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/3.2.2/libjpeg-turbo-3.2.2.tar.gz
+tiff	4.7.2	4996f0c4f93094719b1ca5c6279b20e588773ba8a247533e486416fb662ddb88	libtiff	https://download.osgeo.org/libtiff/tiff-4.7.2.tar.xz
+giflib	6.1.3	b65b66b99f0424b93525f987386f22fc5efb9da2bfc92ad4a532249aaffbab0e	MIT	https://sourceforge.net/projects/giflib/files/giflib-6.x/giflib-6.1.3.tar.gz/download
+freetype	2.15.0	93cd47eb719c325107f2d3cf087d06299e944c3b48a40b55537302304dea1dd5	FTL-or-GPL-2.0	https://download.savannah.gnu.org/releases/freetype/freetype-2.15.0.tar.xz
+harfbuzz	15.2.0	b4612609934c57c8a0d26b96c0062475a14bab6985dd242785923e59ca6fcbed	Old-MIT	https://github.com/darlinghq/darling-harfbuzz/archive/bb9801b92b568ba84df446aadff3a1e18bcb6302.tar.gz
