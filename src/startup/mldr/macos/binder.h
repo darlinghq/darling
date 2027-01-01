@@ -11,4 +11,7 @@
  * linked if they have imports of their own. Any problem is fatal: exit(1) with a message. */
 void binder_link(const struct macho_image *img, const struct macho_image *const *libs, int nlibs);
 
+/* Guest address of the symbol `name` that `lib` exports, or 0. */
+uint64_t binder_export(const struct macho_image *lib, const char *name);
+
 #endif

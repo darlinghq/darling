@@ -1781,7 +1781,9 @@ void collect_mod_init_funcs64(const macho_image& img, std::vector<uint64_t>& out
   }
 }
 
-// Return address for main: exit(eax). x86_64: mov edi,eax; mov eax,0x2000001; syscall; ud2.
+// Return address for main: exit(eax). Where libSystem is loaded the glue calls its exit(3), as dyld does, so handlers
+// run and stdio is flushed. A libSystem under another guest name, or one without _exit, gets the raw exit.
+// Without libSystem, the raw call: x86_64 mov edi,eax; mov eax,0x2000001; syscall; ud2.
 // i386: push eax; push eax (the dummy return slot); mov eax,1; int 0x80; ud2 (public encodings).
 // When a Mach-O has __mod_init_func entries, offset 0x100 holds an init trampoline that calls each
 // constructor with (argc, argv, envp, apple) and then jumps to img_entry with g_start.sp restored.
@@ -1793,6 +1795,19 @@ void map_glue(uint64_t img_entry) {
   long r = gmem_map(reinterpret_cast<uint64_t>(g_win) + glue, GMEM_PAGE, GMEM_PROT_READ | GMEM_PROT_WRITE, GMEM_MAP_PRIVATE | GMEM_MAP_ANON, -1, 0);
   if (r < 0) die("map start glue failed (%ld)", r);
   memcpy(g_win + glue, g_is32 ? code32 : code64, sizeof code64);
+  uint64_t libc_exit = 0;
+  for (size_t i = 0; i < g_nloaded; ++i)
+    if (strcmp(g_loaded_guest[i], "/usr/lib/libSystem.B.dylib") == 0) libc_exit = binder_export(&g_loaded[i], "_exit");
+  if (libc_exit) { // call exit(eax) with the stack 16-byte aligned at the call
+    std::vector<uint8_t> call;
+    if (g_is32) // and esp,-16; sub esp,12; push eax; mov eax, exit
+      call = {0x83, 0xe4, 0xf0, 0x83, 0xec, 0x0c, 0x50, 0xb8};
+    else // and rsp,-16; mov edi,eax; movabs rax, exit
+      call = {0x48, 0x83, 0xe4, 0xf0, 0x89, 0xc7, 0x48, 0xb8};
+    for (int b = 0; b < (g_is32 ? 4 : 8); ++b) call.push_back(static_cast<uint8_t>(libc_exit >> (8 * b)));
+    call.insert(call.end(), {0xff, 0xd0, 0x0f, 0x0b}); // call rax; ud2
+    memcpy(g_win + glue, call.data(), call.size());
+  }
   if (g_is32 && !g_init_fns32.empty()) {
     constexpr uint64_t kTrampOff = 0x100;
     std::vector<uint8_t> tramp;

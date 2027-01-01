@@ -182,6 +182,8 @@ static uint64_t lookup(const struct macho_image *lib, const char *name)
 	return 0;
 }
 
+uint64_t binder_export(const struct macho_image *lib, const char *name) { return lookup(lib, name); }
+
 static void do_bind(const struct macho_image *img, const struct macho_image *const *libs, int nlibs,
 		int64_t ord, const char *sym, int type, int64_t addend, uint64_t seg, uint64_t off)
 {

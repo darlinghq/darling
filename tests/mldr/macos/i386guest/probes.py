@@ -137,7 +137,7 @@ M = _nums() + _st32() + [
  ("harness: select reads a 64-bit timeval", "host", "    if (g_is32) {\n      int32_t tvw[2];", "    if (false) {\n      int32_t tvw[2];"),
  ("harness: start frame carries the wrong argv", "host", "store(g_start.sp + 8, g_start.argv);", "store(g_start.sp + 8, g_start.envp);"),
  ("harness: start frame carries no apple vector", "host", "store(g_start.sp + 16, g_start.apple);", "store(g_start.sp + 16, 0);"),
- ("harness: glue does not pass main's status", "host", "{0x50, 0x50, 0xb8,", "{0x90, 0x50, 0xb8,"),
+ ("harness: glue does not pass main's status", "host", "0xec, 0x0c, 0x50, 0xb8}", "0xec, 0x0c, 0x90, 0xb8}"),
  ("harness: unmapped stack page not checked", "host", "if (gmem_check(reinterpret_cast<uint64_t>(p), 4, GMEM_PROT_READ) != 0) return false;", ""),
 ]
 

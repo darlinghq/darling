@@ -90,7 +90,7 @@ M = _nums() + [
  ("harness: --alarm accepts 0", "host", "|| v == 0 || v > 3600", "|| v > 3600"),
  ("harness: argc off by one", "host", "g_start.argc = av.size();", "g_start.argc = av.size() + 1;"),
  ("harness: no apple vector", "host", "  pv.push_back(put(ap.c_str()));\n", ""),
- ("harness: glue does not pass main's status", "host", "{0x89, 0xc7, 0xb8,", "{0x90, 0x90, 0xb8,"),
+ ("harness: glue does not pass main's status", "host", "0x89, 0xc7, 0x48, 0xb8}", "0x90, 0x90, 0x48, 0xb8}"),
  ("harness: call/return stack pointer unset", "host", "  g_thread->CurrentFrame->State.callret_sp = reinterpret_cast<uint64_t>(g_thread->CallRetStackBase) + kCallRet / 4;\n", ""),
  ("libsystem: open mode (rdx) dropped", "asm", "STUB open, 5\n", _stub("open", 5, "\txorl %edx, %edx\n")),
  ("libsystem: open mode read from rcx", "asm", "STUB open, 5\n", _stub("open", 5, "\tmovq %rcx, %rdx\n")),
