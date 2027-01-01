@@ -30,18 +30,19 @@ typedef struct dh_win {
 	mach_port_t guest_bell; // the guest's doorbell, a send right the channel owns
 	dh_pbell bell;
 	dispatch_queue_t q;
-	dispatch_source_t src;
+	dispatch_source_t src, timer;
 	const dhw_seam *seam;
 	void *draw;
-	os_unfair_lock lock; // closing, retry_armed, pending
-	int closing, retry_armed;
+	os_unfair_lock lock; // closing, pending
+	int closing;
 	uint32_t pending; // queued jobs; a flood of requests ends the connection, as a flood of events does
 	atomic_int dead;  // the connection was ended (or is being): no more work
 	// q only from here on
 	dh_ring ring;
 	uint32_t backoff_ms, last_count, bad_frames, last_resize; // last_resize: ring index of the newest RESIZE pushed, valid if have_resize
 	int have_resize;
-	int draw_pending, draw_due; // a draw asked to be retried; its timer has fired
+	int draw_due;               // a draw without a new frame is wanted: the seam asked for it and its time has come, or a wake
+	uint64_t look_ns, redraw_ns; // see arm()
 	uint64_t next_draw_ns;      // q only: no draw starts before this (the end of the last draw + max(4 ms, its duration))
 	dhq evq;
 } dh_win;
@@ -98,7 +99,7 @@ static void final_close(void *p) {
 	if (w->seam->close) w->seam->close(w->draw);
 	dh_region_destroy(&w->region);
 	mach_port_deallocate(mach_task_self(), w->guest_bell);
-	dispatch_release(w->src); dispatch_release(w->q); // the bell's rights went in the cancel handler, which has run: it held a reference
+	dispatch_release(w->src); dispatch_release(w->timer); dispatch_release(w->q); // the bell's rights went in the cancel handler, which has run: it held a reference
 	free(w);
 	atomic_fetch_sub(&n_closing, 1);
 	dh_chan_closed(ch);
@@ -122,23 +123,24 @@ static int push_one(void *ctx, const dh_event *ev) {
 	return r < 0 ? (int)r : (int)done;
 }
 
-static void on_retry(void *p);
-static void arm_retry(dh_win *w, uint32_t ms) { // q only
-	os_unfair_lock_lock(&w->lock);
-	int go = !w->closing && !w->retry_armed;
-	if (go) { w->retry_armed = 1; hold(w); }
-	os_unfair_lock_unlock(&w->lock);
-	if (go) dispatch_after_f(dispatch_time(DISPATCH_TIME_NOW, (int64_t)ms * NSEC_PER_MSEC), w->q, w, on_retry);
+// The window's one timer, for two things: look again at the region (look_ns) and call the seam again that asked for it (redraw_ns); 0 is not wanted.
+// It is set to the earlier one each time, so a present never waits for a later retry of the seam. Its clock is the real one, not the tests' now_ns.
+static uint64_t timer_ns(void) { return clock_gettime_nsec_np(CLOCK_UPTIME_RAW); }
+static void arm(dh_win *w) { // q only
+	uint64_t at = w->look_ns && (!w->redraw_ns || w->look_ns < w->redraw_ns) ? w->look_ns : w->redraw_ns, now = timer_ns();
+	dispatch_source_set_timer(w->timer, at ? dispatch_time(DISPATCH_TIME_NOW, at > now ? (int64_t)(at - now) : 0) : DISPATCH_TIME_FOREVER, DISPATCH_TIME_FOREVER, 0);
 }
+static void look_in(dh_win *w, uint32_t ms) { w->look_ns = timer_ns() + ms * NSEC_PER_MSEC; arm(w); } // q only
 
 static void draw_frame(dh_win *w, const dhw_frame *f) {
 	uint32_t ms = 0;
 	if (!w->seam->frame) return;
 	uint64_t t0 = now_ns();
-	w->draw_pending = w->seam->frame(w->draw, f, &ms) == DHW_DRAW_RETRY;
+	int again = w->seam->frame(w->draw, f, &ms) == DHW_DRAW_RETRY;
 	uint64_t t1 = now_ns(), dur = t1 - t0; // one window never uses more than about half a core: the next draw starts max(4 ms, this one's duration) after this one ended
 	w->next_draw_ns = t1 + (dur > DHW_MIN_DRAW_GAP_NS ? dur : DHW_MIN_DRAW_GAP_NS);
-	if (w->draw_pending) arm_retry(w, ms ? ms : 8);
+	w->redraw_ns = again ? timer_ns() + (ms ? ms : 8) * NSEC_PER_MSEC : 0;
+	arm(w);
 }
 
 static void take_frame(dh_win *w) {
@@ -147,7 +149,7 @@ static void take_frame(dh_win *w) {
 	case DHW_BUSY: // a guest or a driver holds the lock, and may let go without a doorbell
 		atomic_fetch_add(&n_busy, 1);
 		w->backoff_ms = w->backoff_ms ? (w->backoff_ms < 64 ? w->backoff_ms * 2 : 64) : 1;
-		arm_retry(w, w->backoff_ms);
+		look_in(w, w->backoff_ms);
 		return;
 	case DHW_BAD: // the box is consumed; the guest wrote a size or scale it may not
 		w->backoff_ms = 0;
@@ -174,7 +176,7 @@ static void pump(dh_win *w) {
 		uint64_t now = now_ns();
 		if (now < w->next_draw_ns) { // too soon after the last draw: what comes meanwhile stays in the region (it joins into one frame), the timer looks again
 			uint64_t left = w->next_draw_ns - now;
-			arm_retry(w, (uint32_t)((left + NSEC_PER_MSEC - 1) / NSEC_PER_MSEC));
+			look_in(w, (uint32_t)((left + NSEC_PER_MSEC - 1) / NSEC_PER_MSEC));
 		} else {
 			take_frame(w);
 			if (w->draw_due) { w->draw_due = 0; draw_frame(w, NULL); }
@@ -195,15 +197,14 @@ static void on_cancel(void *p) {
 	dh_pbell_close(&w->bell);
 	put(w); // the source's reference
 }
-static void on_retry(void *p) {
-	dh_win *w = p;
-	os_unfair_lock_lock(&w->lock);
-	w->retry_armed = 0;
-	os_unfair_lock_unlock(&w->lock);
-	w->draw_due |= w->draw_pending; // a wake that came while the timer was armed stays
+static void on_timer(void *p) {
+	dh_win *w = p; uint64_t now = timer_ns();
+	if (w->look_ns && now >= w->look_ns) w->look_ns = 0;
+	if (w->redraw_ns && now >= w->redraw_ns) { w->redraw_ns = 0; w->draw_due = 1; }
 	pump(w);
-	put(w);
+	arm(w);
 }
+static void on_timer_cancel(void *p) { put(p); } // the timer's reference
 
 // The window's wake for a seam (dhw_seam_cfg.wake). Any thread; never blocks. The window may be on its last reference, so the count is raised only
 // while it is not 0. The draw itself runs on the window's own queue q, never on the control queue or on main.
@@ -295,6 +296,7 @@ static int32_t win_open(dh_chan *ch, const dh_req *q, dh_rsp *r, void **state) {
 	w->q = dispatch_queue_create("dh-window", DISPATCH_QUEUE_SERIAL);
 	w->src = w->q ? dispatch_source_create(DISPATCH_SOURCE_TYPE_MACH_RECV, w->bell.rx, 0, w->q) : NULL;
 	if (!w->src) { st = DH_E_PROVIDER; goto fail; }
+	if (!(w->timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, w->q))) { dispatch_resume(w->src); dispatch_source_cancel(w->src); dispatch_release(w->src); st = DH_E_PROVIDER; goto fail; } // a source is released only after its first resume
 	w->guest_bell = q->ports[0]; // the channel owns it from here on
 	dispatch_set_context(w->src, w);
 	dispatch_source_set_event_handler_f(w->src, on_bell);
@@ -302,6 +304,11 @@ static int32_t win_open(dh_chan *ch, const dh_req *q, dh_rsp *r, void **state) {
 	atomic_fetch_add(&n_open, 1);
 	if (w->provider_mode & DH_MODE_TEST) dh_log("dh-window: open conn=%u win=%u\n", w->conn_id, w->handle);
 	*state = w;
+	hold(w); // the timer
+	dispatch_set_context(w->timer, w);
+	dispatch_source_set_event_handler_f(w->timer, on_timer);
+	dispatch_source_set_cancel_handler_f(w->timer, on_timer_cancel);
+	dispatch_resume(w->timer);
 	dispatch_resume(w->src);
 	return DH_OK;
 fail:
@@ -362,6 +369,7 @@ static void win_close(dh_chan *ch, void *state) {
 	os_unfair_lock_unlock(&w->lock);
 	if (w->is_queue) queue_release(w);
 	atomic_fetch_sub(&n_open, 1); atomic_fetch_add(&n_closing, 1);
+	dispatch_source_cancel(w->timer);
 	dispatch_source_cancel(w->src);
 	put(w); // the channel's reference
 }

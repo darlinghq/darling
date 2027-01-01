@@ -265,7 +265,7 @@ for s in "${SECTIONS[@]}"; do
 	win)
 		XSRC=(dh_window.c dh_region.c region_wrap.c mock_core.c dh_log.c)
 		section win win_test 76
-		section life win_life 24
+		section life win_life 25
 		W=dh_window.c
 		mut win_test $W "bell: a port of our own as the doorbell is refused" '	if (!dh_bell_target_ok(q->ports[0])) return DH_E_INVAL;' '	(void)0;'
 		mut win_test $W "create: a window on a connection that is not offscreen" '.offscreen = !!(q->conn_flags & DH_OFFSCREEN)' '.offscreen = 1'
@@ -279,7 +279,7 @@ for s in "${SECTIONS[@]}"; do
 		mut win_test $W "close: the region entry and the doorbell are gone" '	dh_pbell_close(&w->bell);
 	put(w); // the source' '	put(w); // the source'
 		mut win_test $W "present: the provider's bell is empty again after it ran" '	dh_bell_wait(w->bell.rx, 0); // take' '	(void)0; // take'
-		mut win_test $W "lock: released with no doorbell, present-done still arrives" 'int go = !w->closing && !w->retry_armed;' 'int go = 0;'
+		mut win_test $W "lock: released with no doorbell, present-done still arrives" '		look_in(w, w->backoff_ms);' ''
 		mut win_test $W "ring: a tail past the head ends the connection, once" 'if (n < 0) { win_disconnect(w, DHW_DISC_BAD_RING_TAIL, "bad ring tail"); return; }' 'if (n < 0) return;'
 		mut win_test $W "ring: the 4,097th waiting event" '} else if (dhq_push(&w->evq, &j->ev) == DHQ_OVERFLOW) win_disconnect(w, DHW_DISC_QUEUE_OVERFLOW, "event queue overflow");' '} else if (dhq_push(&w->evq, &j->ev) == DHQ_OVERFLOW) (void)0;'
 		mut win_test $W "inject: a target for another process" '	if (!dhw_target_zero(&b.target)) return DH_E_UNSUPPORTED; // another process'"'"'s window: W8
@@ -305,19 +305,13 @@ for s in "${SECTIONS[@]}"; do
 		mut win_life $W "seam: close() runs on the window's own queue" '	dispatch_async_f(w->q, w, final_close);' '	dispatch_async_f(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), w, final_close);'
 		mut win_life $W "gap: a present 0 ms after a draw is not drawn yet" 'if (now < w->next_draw_ns) {' 'if (0) {'
 		mut win_life $W "gap: after a draw that took 20 ms" 'w->next_draw_ns = t1 + (dur > DHW_MIN_DRAW_GAP_NS ? dur : DHW_MIN_DRAW_GAP_NS);' 'w->next_draw_ns = t1 + (dur > DHW_MIN_DRAW_GAP_NS ? 0 : DHW_MIN_DRAW_GAP_NS);'
-		mut win_life $W "seam: no draw starts after close" 'if (w->draw_due) {' 'if (w->draw_pending) {'
+		mut win_life $W "seam: no draw starts after close" 'if (w->draw_due) {' 'if (w->draw_due || w->redraw_ns) {'
+		mut win_life $W "seam: a present does not wait for a later retry of the seam" 'w->look_ns && (!w->redraw_ns || w->look_ns < w->redraw_ns) ?' 'w->look_ns && !w->redraw_ns ?'
 		mut win_life $W "seam: a failing open gives its status" 'if ((st = w->seam->open(&sc, &w->draw))) goto fail;' 'w->seam->open(&sc, &w->draw);'
 		mut win_life $W "cycles: every cycle released" '	dh_region_destroy(&w->region);
 	mach_port_deallocate' '	mach_port_deallocate'
 		mutasan win_test $W "dh_chan_closed in close() (use after free)" '	dispatch_source_cancel(w->src);' '	dh_chan_closed(ch); dispatch_source_cancel(w->src);'
-		mutasan win_life $W "a retry timer without a reference (use after free)" 'if (go) { w->retry_armed = 1; hold(w); }' 'if (go) { w->retry_armed = 1; }' '	pump(w);
-	put(w);
-}
-
-// The window'"'"'s wake for a seam' '	pump(w);
-}
-
-// The window'"'"'s wake for a seam'
+		mutasan win_life $W "the timer without a reference (use after free)" '	hold(w); // the timer' '	(void)0; // the timer'
 		;;
 	draw)
 		[ ${#SAN[@]} -eq 0 ] && export DH_BENCH=1 # timings are only taken without a sanitizer
@@ -424,14 +418,7 @@ for s in "${SECTIONS[@]}"; do
 		mut win_draw $W "seam: ERR with no retry time waits for the next present" '		if (r.retry_ms) { *retry_ms = r.retry_ms; return DHW_DRAW_RETRY; }' '		{ *retry_ms = r.retry_ms ? r.retry_ms : 1000; return DHW_DRAW_RETRY; }'
 		mut win_draw $W "draw: a window over its connection's limit draws when its connection's other window closes" '.lim_conn = x->cl, ' ''
 		mut win_draw $W "draw: a window at LIMIT draws when another window closes" '.lim_conn = x->cl, .lim_prov = &prov_lim,' '.lim_conn = x->cl,'
-		mutasan win_draw dh_window.c "a retry timer without a reference (use after free)" 'if (go) { w->retry_armed = 1; hold(w); }' 'if (go) { w->retry_armed = 1; }' '	pump(w);
-	put(w);
-}
-
-// The window'"'"'s wake for a seam' '	pump(w);
-}
-
-// The window'"'"'s wake for a seam'
+		mutasan win_draw dh_window.c "the timer without a reference (use after free)" '	hold(w); // the timer' '	(void)0; // the timer'
 		mutasan win_draw dh_window.c "the seam closed in close() under a draw (use after free)" '	dispatch_source_cancel(w->src);' '	if (w->seam->close) w->seam->close(w->draw); dispatch_source_cancel(w->src);'
 		;;
 	hostile)
