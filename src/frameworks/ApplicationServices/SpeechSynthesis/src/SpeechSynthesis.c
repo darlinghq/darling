@@ -179,6 +179,7 @@ struct utterance {
 	struct text text;
 	CFStringRef string;      /* the spoken string, made when a CF callback needs it */
 	long charsLeft;
+	SInt16 phonemeCode;
 	bool superseded;         /* replaced or disposed: no more callbacks */
 	bool stopped, stopAtWord, stopAtSentence;
 	bool paused, pauseAtWord, pauseAtSentence;
@@ -192,6 +193,7 @@ struct channel {
 	const struct voice *voice;
 	OSType recentSync;
 	SpeechErrorInfo errors;
+	CFDictionaryRef pronunciations;
 	struct utterance *current;   /* what SpeechBusy counts */
 	bool disposed;
 	int workers;
@@ -699,6 +701,9 @@ static void reportWord(struct utterance *u, long pos, long length)
 	pthread_mutex_lock(&lock);
 }
 
+static void reportPhonemes(struct utterance *u, long pos, long length);
+static CFStringRef copyPhonemes(const struct text *t, CFDictionaryRef dictionary);
+
 static void play(struct utterance *u)
 {
 	struct channel *ch = u->channel;
@@ -730,6 +735,7 @@ static void play(struct utterance *u)
 			case EVENT_WORD:
 				u->charsLeft = u->text.length - e->pos;
 				reportWord(u, e->pos, e->length);
+				reportPhonemes(u, e->pos, e->length);
 				/* one word takes 1/rate minutes, the rate being words per minute */
 				waitFor(u, (UInt64)(60e9 * 65536.0 / (ch->settings.rate > 0 ? ch->settings.rate : DEFAULT_RATE)));
 				if (u->stopAtWord || (u->stopAtSentence && e->sentenceEnd)) {
@@ -787,6 +793,13 @@ static void freeUtterance(struct utterance *u)
 	free(u);
 }
 
+static void freeChannel(struct channel *ch)
+{
+    if (ch->pronunciations != NULL)
+        CFRelease(ch->pronunciations);
+    free(ch);
+}
+
 static void *worker(void *context)
 {
 	struct utterance *u = context;
@@ -806,7 +819,7 @@ static void *worker(void *context)
 	}
 	freeUtterance(u);
 	if (--ch->workers == 0 && ch->disposed)
-		free(ch);
+		freeChannel(ch);
 	pthread_mutex_unlock(&lock);
 	return NULL;
 }
@@ -991,7 +1004,7 @@ OSErr DisposeSpeechChannel(SpeechChannel chan)
 	ch->current = NULL;
 	pthread_cond_broadcast(&changed);
 	if (ch->workers == 0)
-		free(ch);
+		freeChannel(ch);
 	pthread_mutex_unlock(&lock);
 	return noErr;
 }
@@ -1281,7 +1294,7 @@ static OSErr getInfo(struct channel *ch, OSType selector, void *info)
 		status->outputBusy = ch->current != NULL;
 		status->outputPaused = ch->current != NULL && ch->current->paused;
 		status->inputBytesLeft = ch->current != NULL ? ch->current->charsLeft : 0;
-		status->phonemeCode = 0;
+		status->phonemeCode = ch->current != NULL ? ch->current->phonemeCode : 0;
 		break;
 	}
 	case soErrors:
@@ -1352,40 +1365,171 @@ OSErr GetSpeechPitch(SpeechChannel chan, Fixed *pitch)
 /* ------------------------------------------------------------------ */
 /* Phonemes and dictionaries                                           */
 
-/* A spelling-based approximation, one or two letters to a phoneme symbol: there is no pronunciation lexicon. */
-static CFStringRef copyPhonemes(const struct text *t)
+/* The phonemes of US English as the Speech Synthesis Programming Guide lists them: the index is the opcode a program gets,
+   and the range is that of the letters to highlight in the example. Compared with macOS 10.14.4 and 26.7.3. */
+static const struct {
+    char symbol[3];
+    char example[9];
+    unsigned char start, end;
+} phonemeTable[] = {
+    { "%", "", 0, 0 }, { "@", "", 0, 0 }, { "AE", "bat", 1, 2 }, { "EY", "bait", 1, 3 }, { "AO", "caught", 1, 3 },
+    { "AX", "about", 0, 1 }, { "IY", "beet", 1, 3 }, { "EH", "bet", 1, 2 }, { "IH", "bit", 1, 2 }, { "AY", "bite", 1, 2 },
+    { "IX", "roses", 3, 4 }, { "AA", "hot", 1, 2 }, { "UW", "boot", 1, 3 }, { "UH", "book", 1, 3 }, { "UX", "bud", 1, 2 },
+    { "OW", "boat", 1, 3 }, { "AW", "bout", 1, 3 }, { "OY", "boy", 1, 3 }, { "b", "bin", 0, 1 }, { "C", "chin", 0, 2 },
+    { "d", "din", 0, 1 }, { "D", "them", 0, 2 }, { "f", "fin", 0, 1 }, { "g", "gain", 0, 1 }, { "h", "hat", 0, 1 },
+    { "J", "joy", 0, 1 }, { "k", "kin", 0, 1 }, { "l", "limb", 0, 1 }, { "m", "mat", 0, 1 }, { "n", "nat", 0, 1 },
+    { "N", "tang", 2, 4 }, { "p", "pin", 0, 1 }, { "r", "ran", 0, 1 }, { "s", "sin", 0, 1 }, { "S", "shin", 0, 2 },
+    { "t", "tin", 0, 1 }, { "T", "thin", 0, 2 }, { "v", "van", 0, 1 }, { "w", "wet", 0, 1 }, { "y", "yet", 0, 1 },
+    { "z", "zoo", 0, 1 }, { "Z", "pleasure", 4, 5 },
+};
+enum { PHONEME_COUNT = sizeof phonemeTable / sizeof phonemeTable[0] };
+
+/* The opcode of the longest symbol at this place, or -1. */
+static SInt16 phonemeWithSymbol(CFStringRef string, CFIndex at, CFIndex length, CFIndex *size)
 {
-	static const char *const letters[26] = { "AE", "b", "k", "d", "EH", "f", "g", "h", "IH", "J", "k", "l", "m",
-		"n", "AA", "p", "k", "r", "s", "t", "AX", "v", "w", "ks", "y", "z" };
-	static const struct { char spelling[3]; const char *phoneme; } pairs[] = { { "ch", "C" }, { "sh", "S" },
-		{ "th", "T" }, { "ng", "N" }, { "ph", "f" }, { "ee", "IY" }, { "oo", "UW" }, { "ai", "EY" },
-		{ "ay", "EY" }, { "oy", "OY" }, { "ou", "AW" }, { "ow", "OW" } };
-	CFMutableStringRef result = CFStringCreateMutable(NULL, 0);
-	long i;
-	bool gap = false;
+    SInt16 opcode = -1;
 
-	if (result == NULL)
-		return NULL;
-	for (i = 0; i < t->length; i++) {
-		UniChar c = t->chars[i] | 0x20, d = i + 1 < t->length ? t->chars[i + 1] | 0x20 : 0;
-		const char *phoneme = NULL;
-		size_t p;
+    *size = 0;
+    for (SInt16 i = 0; i < PHONEME_COUNT; i++) {
+        CFIndex n = strlen(phonemeTable[i].symbol);
 
-		if (c < 'a' || c > 'z') {
-			gap = gap || isSpace(t->chars[i]);
-			continue;
-		}
-		for (p = 0; p < sizeof pairs / sizeof pairs[0] && phoneme == NULL; p++)
-			if (c == pairs[p].spelling[0] && d == pairs[p].spelling[1]) {
-				phoneme = pairs[p].phoneme;
-				i++;
-			}
-		if (gap && CFStringGetLength(result) != 0)
-			CFStringAppendCString(result, " ", kCFStringEncodingASCII);
-		gap = false;
-		CFStringAppendCString(result, phoneme != NULL ? phoneme : letters[c - 'a'], kCFStringEncodingASCII);
-	}
-	return result;
+        if (n > *size && n <= length - at && CFStringGetCharacterAtIndex(string, at) == (UInt8)phonemeTable[i].symbol[0]
+                && (n == 1 || CFStringGetCharacterAtIndex(string, at + 1) == (UInt8)phonemeTable[i].symbol[1])) {
+            opcode = i;
+            *size = n;
+        }
+    }
+    return opcode;
+}
+
+/* A spelling-based approximation, one or two letters to one or two phonemes: there is no pronunciation lexicon. Gives the
+   symbols for the letters at the index, which is moved to the last of them, and NULL for anything else. */
+static const char *phonemesAt(const UniChar *chars, long length, long *index)
+{
+    static const char letters[26][4] = { "AE", "b", "k", "d", "EH", "f", "g", "h", "IH", "J", "k", "l", "m",
+        "n", "AA", "p", "k", "r", "s", "t", "AX", "v", "w", "ks", "y", "z" };
+    static const struct { char spelling[3], phonemes[3]; } pairs[] = { { "ch", "C" }, { "sh", "S" },
+        { "th", "T" }, { "ng", "N" }, { "ph", "f" }, { "ee", "IY" }, { "oo", "UW" }, { "ai", "EY" },
+        { "ay", "EY" }, { "oy", "OY" }, { "ou", "AW" }, { "ow", "OW" } };
+    UniChar c = chars[*index] | 0x20, d = *index + 1 < length ? chars[*index + 1] | 0x20 : 0;
+
+    if (c < 'a' || c > 'z')
+        return NULL;
+    for (size_t pair = 0; pair < sizeof pairs / sizeof pairs[0]; pair++)
+        if (c == pairs[pair].spelling[0] && d == pairs[pair].spelling[1]) {
+            (*index)++;
+            return pairs[pair].phonemes;
+        }
+    return letters[c - 'a'];
+}
+
+static CFStringRef dictionaryPhonemes(CFDictionaryRef dictionary, const UniChar *chars, long count)
+{
+    if (dictionary == NULL || count == 0)
+        return NULL;
+    CFStringRef spelling = CFStringCreateWithCharacters(NULL, chars, count);
+    CFMutableStringRef folded = spelling != NULL ? CFStringCreateMutableCopy(NULL, 0, spelling) : NULL;
+    if (spelling != NULL)
+        CFRelease(spelling);
+    if (folded == NULL)
+        return NULL;
+    CFStringLowercase(folded, NULL);
+    CFStringRef phonemes = CFDictionaryGetValue(dictionary, folded);
+    if (phonemes != NULL)
+        CFRetain(phonemes);
+    CFRelease(folded);
+    return phonemes;
+}
+
+static void reportPhoneme(struct utterance *u, SInt16 opcode)
+{
+    struct channel *ch = u->channel;
+    SpeechPhonemeProcPtr callback = ch->callbacks.phoneme;
+    SRefCon refCon = ch->refCon;
+
+    if (callback == NULL || finished(u))
+        return;
+    u->phonemeCode = opcode;
+    pthread_mutex_unlock(&lock);
+    callback(&ch->record, refCon, opcode);
+    pthread_mutex_lock(&lock);
+}
+
+/* Reports the phonemes of one word, all at its beginning. */
+static void reportPhonemes(struct utterance *u, long pos, long length)
+{
+    struct channel *ch = u->channel;
+
+    if (ch->callbacks.phoneme == NULL || finished(u))
+        return;
+    CFStringRef phonemes = dictionaryPhonemes(ch->pronunciations, u->text.chars + pos, length);
+    if (phonemes == NULL) {
+        struct text word = { .chars = u->text.chars + pos, .length = length };
+
+        phonemes = copyPhonemes(&word, NULL);
+    }
+    if (phonemes == NULL)
+        return;
+    CFIndex count = CFStringGetLength(phonemes), size;
+    for (CFIndex i = 0; i < count && !finished(u); i += size > 0 ? size : 1) {
+        SInt16 opcode = phonemeWithSymbol(phonemes, i, count, &size);
+
+        if (opcode >= 0)
+            reportPhoneme(u, opcode);
+    }
+    CFRelease(phonemes);
+    u->phonemeCode = 0;
+}
+
+static CFStringRef copyPhonemes(const struct text *t, CFDictionaryRef dictionary)
+{
+    CFMutableStringRef result = CFStringCreateMutable(NULL, 0);
+    bool gap = false;
+
+    if (result == NULL)
+        return NULL;
+    for (long i = 0; i < t->length; i++) {
+        if (dictionary != NULL && isWordChar(t->chars[i]) && (i == 0 || !isWordChar(t->chars[i - 1]))) {
+            long end = i + 1;
+            while (end < t->length && isWordChar(t->chars[end]))
+                end++;
+            CFStringRef replacement = dictionaryPhonemes(dictionary, t->chars + i, end - i);
+            if (replacement != NULL) {
+                if (gap && CFStringGetLength(result) != 0)
+                    CFStringAppendCString(result, " ", kCFStringEncodingASCII);
+                CFStringAppend(result, replacement);
+                CFRelease(replacement);
+                i = end - 1;
+                gap = false;
+                continue;
+            }
+        }
+        const char *phonemes = phonemesAt(t->chars, t->length, &i);
+        if (phonemes == NULL) {
+            gap = gap || isSpace(t->chars[i]);
+            continue;
+        }
+        if (gap && CFStringGetLength(result) != 0)
+            CFStringAppendCString(result, " ", kCFStringEncodingASCII);
+        gap = false;
+        CFStringAppendCString(result, phonemes, kCFStringEncodingASCII);
+    }
+    return result;
+}
+
+static OSErr copyChannelPhonemes(SpeechChannel chan, const struct text *text, CFStringRef *phonemes)
+{
+    struct channel *ch = lockChannel(chan);
+    if (ch == NULL)
+        return noSynthFound;
+    CFDictionaryRef dictionary = ch->pronunciations;
+    if (dictionary != NULL)
+        CFRetain(dictionary);
+    pthread_mutex_unlock(&lock);
+    *phonemes = copyPhonemes(text, dictionary);
+    if (dictionary != NULL)
+        CFRelease(dictionary);
+    return *phonemes != NULL ? noErr : memFullErr;
 }
 
 static bool validChannel(SpeechChannel chan)
@@ -1403,13 +1547,11 @@ OSErr CopyPhonemesFromText(SpeechChannel chan, CFStringRef text, CFStringRef *ph
 	if (text == NULL || phonemes == NULL)
 		return paramErr;
 	*phonemes = NULL;
-	if (!validChannel(chan))
-		return noSynthFound;
 	if (!loadString(&t, text))
 		return memFullErr;
-	*phonemes = copyPhonemes(&t);
+	OSErr result = copyChannelPhonemes(chan, &t, phonemes);
 	freeText(&t);
-	return *phonemes != NULL ? noErr : memFullErr;
+	return result;
 }
 
 OSErr TextToPhonemes(SpeechChannel chan, const void *textBuf, unsigned long textBytes, Handle phonemeBuf,
@@ -1424,14 +1566,12 @@ OSErr TextToPhonemes(SpeechChannel chan, const void *textBuf, unsigned long text
 	if (phonemeBuf == NULL)
 		return nilHandleErr;
 	*phonemeBytes = 0;
-	if (!validChannel(chan))
-		return noSynthFound;
 	if (!loadBytes(&t, textBuf, textBytes))
 		return memFullErr;
-	phonemes = copyPhonemes(&t);
+	OSErr result = copyChannelPhonemes(chan, &t, &phonemes);
 	freeText(&t);
-	if (phonemes == NULL)
-		return memFullErr;
+	if (result != noErr)
+		return result;
 	length = CFStringGetLength(phonemes);
 	SetHandleSize(phonemeBuf, length);
 	if (MemError() != noErr) {
@@ -1445,7 +1585,7 @@ OSErr TextToPhonemes(SpeechChannel chan, const void *textBuf, unsigned long text
 	return noErr;
 }
 
-/* Pronunciations change only what would be heard, so a dictionary is checked and then has no effect. */
+/* Classic dictionary handles are checked, but their binary entries are unavailable to the CF converter. */
 OSErr UseDictionary(SpeechChannel chan, Handle dictionary)
 {
 	if (dictionary == NULL)
@@ -1455,13 +1595,66 @@ OSErr UseDictionary(SpeechChannel chan, Handle dictionary)
 	return GetHandleSize(dictionary) > 0 ? noErr : badDictFormat;
 }
 
+static OSErr addDictionaryEntries(CFMutableDictionaryRef output, CFTypeRef entries)
+{
+    if (entries == NULL)
+        return noErr;
+    if (CFGetTypeID(entries) != CFArrayGetTypeID())
+        return badDictFormat;
+    for (CFIndex i = 0; i < CFArrayGetCount(entries); i++) {
+        CFDictionaryRef entry = CFArrayGetValueAtIndex(entries, i);
+        if (entry == NULL || CFGetTypeID(entry) != CFDictionaryGetTypeID())
+            return badDictFormat;
+        CFStringRef spelling = CFDictionaryGetValue(entry, kSpeechDictionaryEntrySpelling);
+        CFStringRef phonemes = CFDictionaryGetValue(entry, kSpeechDictionaryEntryPhonemes);
+        if (spelling == NULL || CFGetTypeID(spelling) != CFStringGetTypeID() || CFStringGetLength(spelling) == 0 ||
+            phonemes == NULL || CFGetTypeID(phonemes) != CFStringGetTypeID())
+            return badDictFormat;
+        CFMutableStringRef key = CFStringCreateMutableCopy(NULL, 0, spelling);
+        CFStringRef value = CFStringCreateCopy(NULL, phonemes);
+        if (key == NULL || value == NULL) {
+            if (key != NULL)
+                CFRelease(key);
+            if (value != NULL)
+                CFRelease(value);
+            return memFullErr;
+        }
+        CFStringLowercase(key, NULL);
+        CFDictionarySetValue(output, key, value);
+        CFRelease(key);
+        CFRelease(value);
+    }
+    return noErr;
+}
+
 OSErr UseSpeechDictionary(SpeechChannel chan, CFDictionaryRef speechDictionary)
 {
-	if (speechDictionary == NULL)
-		return paramErr;
-	if (!validChannel(chan))
-		return noSynthFound;
-	return CFGetTypeID(speechDictionary) == CFDictionaryGetTypeID() ? noErr : badDictFormat;
+    if (speechDictionary == NULL)
+        return paramErr;
+    if (CFGetTypeID(speechDictionary) != CFDictionaryGetTypeID())
+        return badDictFormat;
+
+    struct channel *ch = lockChannel(chan);
+    if (ch == NULL)
+        return noSynthFound;
+    CFMutableDictionaryRef updated = ch->pronunciations != NULL ?
+        CFDictionaryCreateMutableCopy(NULL, 0, ch->pronunciations) :
+        CFDictionaryCreateMutable(NULL, 0, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+    OSErr result = memFullErr;
+    if (updated != NULL) {
+        result = addDictionaryEntries(updated, CFDictionaryGetValue(speechDictionary, kSpeechDictionaryAbbreviations));
+        if (result == noErr)
+            result = addDictionaryEntries(updated, CFDictionaryGetValue(speechDictionary, kSpeechDictionaryPronunciations));
+        if (result == noErr) {
+            if (ch->pronunciations != NULL)
+                CFRelease(ch->pronunciations);
+            ch->pronunciations = updated;
+        } else {
+            CFRelease(updated);
+        }
+    }
+    pthread_mutex_unlock(&lock);
+    return result;
 }
 
 /* ------------------------------------------------------------------ */
@@ -1645,6 +1838,26 @@ static OSErr copyProperty(struct channel *ch, CFStringRef property, CFTypeRef *o
 		CFRelease(prefix);
 		CFRelease(suffix);
 		*object = d;
+	} else if (CFEqual(property, kSpeechPhonemeSymbolsProperty)) {
+        CFMutableArrayRef symbols = CFArrayCreateMutable(NULL, 0, &kCFTypeArrayCallBacks);
+        if (symbols == NULL)
+            return memFullErr;
+        for (long i = 0; i < PHONEME_COUNT; i++) {
+            CFMutableDictionaryRef entry = newDictionary();
+            CFStringRef symbol = CFStringCreateWithCString(NULL, phonemeTable[i].symbol, kCFStringEncodingASCII);
+            CFStringRef example = CFStringCreateWithCString(NULL, phonemeTable[i].example, kCFStringEncodingASCII);
+
+            setNumber(entry, kSpeechPhonemeInfoOpcode, i);
+            setNumber(entry, kSpeechPhonemeInfoHiliteStart, phonemeTable[i].start);
+            setNumber(entry, kSpeechPhonemeInfoHiliteEnd, phonemeTable[i].end);
+            CFDictionarySetValue(entry, kSpeechPhonemeInfoSymbol, symbol);
+            CFDictionarySetValue(entry, kSpeechPhonemeInfoExample, example);
+            CFArrayAppendValue(symbols, entry);
+            CFRelease(example);
+            CFRelease(symbol);
+            CFRelease(entry);
+        }
+        *object = symbols;
 	} else if (CFEqual(property, kSpeechRecentSyncProperty)) {
 		*object = number(ch->recentSync);
 	} else if (CFEqual(property, kSpeechRefConProperty)) {
