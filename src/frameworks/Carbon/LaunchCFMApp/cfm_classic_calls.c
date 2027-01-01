@@ -1066,14 +1066,36 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_vinstall)
 	return m;
 }
 
-/* GetVBLQHdr (Inside Macintosh: Processes, Vertical Retrace Manager): the header of the queue that VInstall and VRemove work on */
+/* GetVBLQHdr (Inside Macintosh: Processes, Vertical Retrace Manager): the header of the queue that VInstall and VRemove work on. Its links are
+   guest addresses already (the tasks are the program's own), so the header is all that has to be in guest memory: if it is not, it moves into a
+   record of the host's (cfm_tb_record), with what it holds, and stays there. Without a record that is in guest memory the call is refused. */
 CFM_TOOLBOX_ROUTINE(cfm_tb_get_vbl_q_hdr)
 {
+	uint8_t *header, *record = NULL;
+	uint32_t at, record_at = 0;
+	int records;
+
 	NEED_CLASSIC("GetVBLQHdr");
 
 	(void)args;
-	/* the header is in the launcher's own memory, which the program addresses as it is */
-	*result = (uint32_t)(uintptr_t)classic_tb_vbl_queue_header(tb);
+	header = classic_tb_vbl_queue_header(tb);
+	records = env->tb != NULL && env->tb->records != NULL;
+	if (env->guest_address == NULL && !records) {
+		/* the header is in the launcher's own memory, which the program addresses as it is */
+		*result = (uint32_t)(uintptr_t)header;
+		return NULL;
+	}
+	if (records && cfm_tb_record(env, "GetVBLQHdr", CFM_TB_VBL_QUEUE, &record, &record_at) == NULL && header == record)
+		at = record_at;  /* moved by an earlier call */
+	else if (env->guest_address != NULL && cfm_tb_guest_address(env, header, &at))
+		;  /* in guest memory as it is */
+	else {
+		if ((m = cfm_tb_record(env, "GetVBLQHdr", CFM_TB_VBL_QUEUE, &record, &record_at)) != NULL)
+			return m;
+		classic_tb_move_vbl_header(tb, record);
+		at = record_at;
+	}
+	*result = at;
 	return NULL;
 }
 
