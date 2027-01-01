@@ -1252,6 +1252,74 @@ static void forkhook_cases(void)
 	expect("  the parent ran none of them", atomic_load(&hook_a_runs), 0);
 }
 
+
+// ---- dh_fork_hook under threads and forks (mode forkreg: no provider, a fresh process) ----
+// Threads register the same and different functions in turns while the main thread forks. A kind calls dh_fork_hook every time before its own lock, so it has to be safe from many threads and
+// while a fork happens: atomic slots, no lock of its own. In every child a hook ran at most once (no double entry) and the child did not hang; at the end all 8 are in, each runs once.
+static _Atomic int reg_runs[8]; static _Atomic int reg_stop;
+#define REGH(i) static void reg_h##i(void) { atomic_fetch_add(&reg_runs[i], 1); }
+REGH(0) REGH(1) REGH(2) REGH(3) REGH(4) REGH(5) REGH(6) REGH(7)
+static void (*const reg_fn[8])(void) = { reg_h0, reg_h1, reg_h2, reg_h3, reg_h4, reg_h5, reg_h6, reg_h7 };
+static void reg_h8(void) { }
+static void *reg_thread(void *a)
+{
+	int t = (int)(uintptr_t)a, bad = 0;
+	for (int k = 0; !atomic_load(&reg_stop); k++) bad += dh_fork_hook(reg_fn[(t + k) % 8]) != DH_OK;
+	return (void *)(uintptr_t)bad;
+}
+// One fork: the child makes its first call of its own (resets, runs the hooks) and reports how often each hook ran: '0', '1', or 'x' for more.
+static int reg_fork(char *res)
+{
+	int fd[2]; if (pipe(fd)) return -1;
+	pid_t p = fork();
+	if (p < 0) return -1;
+	if (!p) { close(fd[0]); signal(SIGALRM, SIG_DFL); alarm(15); dh_conn_check(0x7fff00, 1); char r[8]; for (int i = 0; i < 8; i++) { int n = atomic_load(&reg_runs[i]); r[i] = n == 0 ? '0' : n == 1 ? '1' : 'x'; } (void)!write(fd[1], r, 8); _exit(0); }
+	close(fd[1]);
+	int st = 0, done = 0; for (long end = now_ms() + 20000; now_ms() < end && !(done = waitpid(p, &st, WNOHANG) == p); ) nap_ms(5);
+	if (!done) { kill(p, SIGKILL); waitpid(p, &st, 0); }
+	memset(res, '0', 8); ssize_t n = done ? read(fd[0], res, 8) : 0; close(fd[0]);
+	return done && WIFEXITED(st) && WEXITSTATUS(st) == 0 && n == 8 ? 0 : -1;
+}
+// The slots under a race: in a child, 6 threads start together on a spin barrier and each registers all 8 functions, in its own order. Afterwards every function is in exactly one slot.
+extern void (*dh_test_hook_slot(int))(void);
+static _Atomic int reg_go;
+static void *reg_race(void *a)
+{
+	int t = (int)(uintptr_t)a; while (!atomic_load(&reg_go)) ;
+	for (int k = 0; k < 8; k++) dh_fork_hook(reg_fn[(t * 3 + k) % 8]);
+	return 0;
+}
+static int reg_race_child(void) // 0: the table is right
+{
+	pid_t p = fork(); if (p < 0) return -1;
+	if (!p) {
+		signal(SIGALRM, SIG_DFL); alarm(15); dh_conn_check(0x7fff00, 1); // the child's reset first, the hooks are empty
+		pthread_t th[6]; for (int i = 0; i < 6; i++) pthread_create(&th[i], 0, reg_race, (void *)(uintptr_t)i);
+		atomic_store(&reg_go, 1); for (int i = 0; i < 6; i++) pthread_join(th[i], 0);
+		int ok = 1; for (int j = 0; j < 8; j++) { int n = 0; for (int i = 0; i < 8; i++) n += dh_test_hook_slot(i) == reg_fn[j]; ok &= n == 1; }
+		_exit(ok ? 0 : 1);
+	}
+	int st = 0, done = 0; for (long end = now_ms() + 20000; now_ms() < end && !(done = waitpid(p, &st, WNOHANG) == p); ) nap_ms(2);
+	if (!done) { kill(p, SIGKILL); waitpid(p, &st, 0); return -1; }
+	return WIFEXITED(st) && WEXITSTATUS(st) == 0 ? 0 : 1;
+}
+static void forkreg_cases(void)
+{
+	int racebad = 0; dh_conn_check(0x7fff00, 1);
+	for (int i = 0; i < 60; i++) racebad += reg_race_child() != 0;
+	expect("hooks race: in 60 children 6 threads register all 8 functions at once: each is in exactly one slot (no double entry, none lost)", racebad, 0);
+	pthread_t th[6]; char r[8]; int hung = 0, doubled = 0, regbad = 0;
+	for (int i = 0; i < 6; i++) pthread_create(&th[i], 0, reg_thread, (void *)(uintptr_t)i);
+	for (int i = 0; i < 40; i++) { if (reg_fork(r)) hung++; else for (int j = 0; j < 8; j++) doubled += r[j] == 'x'; nap_ms(1); }
+	atomic_store(&reg_stop, 1); for (int i = 0; i < 6; i++) { void *b; pthread_join(th[i], &b); regbad += (int)(uintptr_t)b; }
+	expect("hooks under threads: 40 forks while 6 threads register the same and different functions: no child hangs", hung, 0);
+	expect("  in no child did a hook run twice (no double entry), and every registration said DH_OK", doubled + regbad, 0);
+	int fin = reg_fork(r), ones = 0; for (int j = 0; j < 8; j++) ones += r[j] == '1';
+	expect("  at the end all 8 functions are in the table and each ran once in the child", fin == 0 && ones == 8, 1);
+	expect("  a ninth different function is refused, a registered one is still accepted", dh_fork_hook(reg_h8) == DH_E_LIMIT && dh_fork_hook(reg_h3) == DH_OK, 1);
+	int pr = 0; for (int j = 0; j < 8; j++) pr += atomic_load(&reg_runs[j]); expect("  the parent ran none of them", pr, 0);
+}
+
 int main(int argc, char **argv)
 {
 	const char *m = argc > 1 ? argv[1] : "";
@@ -1264,7 +1332,8 @@ int main(int argc, char **argv)
 		return fails != 0;
 	}
 	if (!strcmp(m, "killring")) { if (argc < 4) return 2; killring_cases(argv[2], argv[3], 200); printf("CASES %d\n", ncases); return fails != 0; }
-	if (!strcmp(m, "forkhook")) forkhook_cases();
+	if (!strcmp(m, "forkreg")) forkreg_cases();
+	else if (!strcmp(m, "forkhook")) forkhook_cases();
 	else if (!strcmp(m, "region")) region_cases();
 	else if (!strcmp(m, "cregion")) cregion_cases();
 	else if (!strcmp(m, "bell")) bell_cases();

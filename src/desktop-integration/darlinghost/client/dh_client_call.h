@@ -35,7 +35,9 @@ DH_HIDDEN int32_t dh_call(uint32_t conn, mach_msg_header_t *q, uint32_t size, ui
 // the parent's tables, which it shares); posix_spawn and exec start a new image.
 // dh_fork_hook(fn): fn runs in the child after the tables are reset, before any other thread of the child is let in, and only in a real forked child (registering claims the process
 // first, so a kind that registers before its first own lock is covered; do it before taking that lock). The same fn twice counts once. At most DH_FORK_HOOKS (8): a ninth
-// distinct one is DH_E_LIMIT, which the kind must check. fn may call the client (the tables are fresh, only this thread is let through) and must not wait for another thread.
+// distinct one is DH_E_LIMIT, which the kind must check. It is cheap and safe from many threads while a fork happens (atomic slots, no lock of its own, a slot is whole or empty
+// in the child): a kind calls it EVERY time right before it takes a lock of its own, or at least before the first one, and not with pthread_once (a fork in the middle leaves the
+// once unfinished in the child) and not after the first lock (a fork between would leave the child with a locked lock and no hook). fn may call the client (the tables are fresh, only this thread is let through) and must not wait for another thread.
 enum { DH_FORK_HOOKS = 8 };
 DH_HIDDEN void dh_fork_check(void);
 DH_HIDDEN int32_t dh_fork_hook(void (*fn)(void));

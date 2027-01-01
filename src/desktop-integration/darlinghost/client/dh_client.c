@@ -50,6 +50,9 @@ static mach_port_t self(void) { return mach_task_self(); }
 static pid_t fk_owner, fk_done, fk_in; // fk_in: the pid whose reset is at the hooks, run by fk_thr
 static pthread_t fk_thr;
 static void (*fk_hooks[DH_FORK_HOOKS])(void);
+#ifdef DH_TEST_COUNTERS
+void (*dh_test_hook_slot(int i))(void) { return i >= 0 && i < DH_FORK_HOOKS ? __atomic_load_n(&fk_hooks[i], __ATOMIC_ACQUIRE) : 0; } // test only: what slot i holds
+#endif
 int32_t dh_fork_hook(void (*fn)(void))
 {
 	dh_fork_check(); // the process is claimed first: a hook registered before the first client call is there when a fork comes, and is not run by that first call
