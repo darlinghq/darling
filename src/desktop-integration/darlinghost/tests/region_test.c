@@ -692,7 +692,7 @@ static void cross_cases(void)
 	expect("40 rounds: the provider's live channels are back", pstat_is(2, 0), 0);
 	expect("40 rounds: the provider's mapped memory is back (within 64 MiB)", pstat_le(3, pv1 + 64) <= pv1 + 64, 1);
 	// arm64: exact. x86_64: Rosetta frees the ports of finished threads late, on both sides; 35 rounds that leaked a right each would be 35 over, so up to 4 is none
-	expect("40 rounds: the provider's references are back", pstat_le(1, pg + REFS_SLACK) <= pg + REFS_SLACK, 1);
+	{ int pe = pstat_le(1, pg + REFS_SLACK); expect("40 rounds: the provider's references are back", pe > pg + REFS_SLACK ? pe - pg : 0, 0); } // the number over, when there is one
 	expect("40 rounds: the client's entries are back", entries(), ce0);
 	expect("40 rounds: the client's references are back, dead names included", refs_settle(cg + REFS_SLACK, 1), 0);
 	expect("40 rounds: the provider lived", kill(prov, 0), 0);
