@@ -61,6 +61,7 @@ mk entity "$(exe 'a&amp;b&#46;&#x41;')" 'a&b.A'; ok entity "$OUT/entity.app" 'a&
 mkdir -p "$OUT/noplist.app/Contents/MacOS"; no noplist "no Contents/Info.plist"
 # binary plists (bplist00)
 u16="$(printf 'caf\xc3\xa9-\xe2\x82\xac-\xf0\x9f\x98\x80')"
+mk ctrl "$(exe 'a&#27;[2Jb&#155;c')"; no ctrl 'Contents/MacOS/a?\[2Jb?c: No such file' # XML: ESC, and U+009B as C2 9B
 mkb bplain plain tool; ok "binary plist" "$OUT/bplain.app" tool
 mkb butf16 utf16 "$u16"; ok "binary plist, UTF-16BE name with a surrogate pair" "$OUT/butf16.app" "$u16"
 mkb blong longname "$(printf 't%.0s' {1..20})"; ok "binary plist, extended string count (20)" "$OUT/blong.app" "$(printf 't%.0s' {1..20})"
@@ -86,6 +87,9 @@ mkb blonehigh lonehigh; no blonehigh "lone high surrogate"
 mkb blonehigh2 lonehigh_end; no blonehigh2 "lone high surrogate"
 mkb blonelow lonelow; no blonelow "lone low surrogate"
 mkb btoolong toolong; no btoolong "CFBundleExecutable is too long"
+mkb bname255 name255 "$(printf 't%.0s' {1..255})"; ok "binary plist, name of 255 bytes (the longest)" "$OUT/bname255.app" "$(printf 't%.0s' {1..255})"
+mkb bname256 name256; no bname256 "CFBundleExecutable is too long"
+mkb bctrl ctrl; no bctrl "Contents/MacOS/a?\[2Jb?: No such file"
 mkb bversion version; no bversion "unsupported binary plist version"
 mkb bmagic magic; no bmagic "unsupported binary plist version"
 for c in short short2 osz0 osz9 rsz0 rsz9 tab_low tab_high tab_wrap nobj0 nobj_big nobj_wrap top_big ref_big off_low off_high dict_count dict_count2 ext_bad ext_cut ext_big str_cut str16_cut; do
@@ -96,6 +100,9 @@ for c in short short2 osz0 osz9 rsz0 rsz9 tab_low tab_high tab_wrap nobj0 nobj_b
 	ext_bad) m="bad extended count";; ext_cut|ext_big|str_cut|str16_cut) m="runs past the offset table";; esac
 	mkb "b$c" "$c" tool; no "b$c" "$m"
 done
+# every case again through dmac_bundle.c built with ASan and UBSan, each in an exact-size heap buffer (a mutant that reads
+# past the file but still refuses it is caught here; a missing sanitizer runtime fails)
+if OUT="$OUT" PYPL="$PYPL" "$HERE/bplist_unit.sh" > "$OUT/unit.out" 2>&1; then cat "$OUT/unit.out"; else cat "$OUT/unit.out"; bad=1; fi
 mk missing '<dict><key>CFBundleName</key><string>x</string></dict>' tool; no missing "CFBundleExecutable is missing"
 mk nestedonly '<dict><key>Sub</key><dict><key>CFBundleExecutable</key><string>tool</string></dict></dict>' tool; no nestedonly "CFBundleExecutable is missing"
 mk emptydict '<dict/>' tool; no emptydict "CFBundleExecutable is missing"

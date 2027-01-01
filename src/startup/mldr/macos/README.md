@@ -185,7 +185,8 @@ all run by `ci.sh`.
   the same for `--dylib` with the guests of `tests/mldr/macos/{x86_64,i386,ppc}_multidylib.sh` (one to three dylibs
   besides libSystem, one over the loader's slide step; the arm64 build of the same source or the harness text as
   reference) and for `--root --vchroot` with the arm64 guest of `mach_m6.sh` in a copy of its root. `bundle.sh` checks the
-  plist reading (XML and binary, the binary ones from `bplist_gen.py`) and each refusal without an engine, then runs a bundle around one of those guests per arch through
+  plist reading (XML and binary, the binary ones from `bplist_gen.py`) and runs every binary case again through `bplist_unit.sh`, which builds
+  `dmac_bundle.c` with ASan and UBSan and gives each input an exact-size heap buffer. It also checks each refusal without an engine, then runs a bundle around one of those guests per arch through
   dmac with the same status, stdout and banner (arm64: stderr) as its executable.
 - Differential harness `tests/mldr/macos/dmac/diff.sh`, sourced by case lists (`libsys.sh`, `multidylib.sh`, `corpora.sh`): a case
   runs a guest through `dmac run`, optionally straight through its engine, and a host build of the same source (or

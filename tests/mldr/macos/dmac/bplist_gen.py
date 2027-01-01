@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
-"""Writes one binary Info.plist for bundle.sh: bplist_gen.py CASE OUT (python3 -I). Good cases come from plistlib
+"""Writes one binary Info.plist for bundle.sh: bplist_gen.py CASE OUT, or every case and a MANIFEST: bplist_gen.py --all DIR (python3 -I). Good cases come from plistlib
 (FMT_BINARY); the refusals are laid out by hand (magic, objects, offset table, trailer) and then corrupted."""
-import plistlib, struct, sys
+import os, struct, sys
 
 K = "CFBundleExecutable"
 
@@ -33,7 +33,9 @@ def one(name):
     """Objects 0 dict {K: name}, 1 key string, 2 value string."""
     return build([dictobj([1], [2]), s(K), name if isinstance(name, bytes) else s(name)])
 
-def plist(d): return plistlib.dumps(d, fmt=plistlib.FMT_BINARY)
+def plist(d):
+    import plistlib # only the cases built with it need it
+    return plistlib.dumps(d, fmt=plistlib.FMT_BINARY)
 CASES = {
     "plain": lambda: plist({K: "tool"}),
     "utf16": lambda: plist({K: "caf\u00e9-\u20ac-\U0001f600"}),
@@ -60,6 +62,9 @@ CASES = {
     "lonehigh_end": lambda: one(raw16([0x61, 0xd800])),
     "lonelow": lambda: one(raw16([0x61, 0xdc00])),
     "toolong": lambda: one("t" * 300),
+    "name255": lambda: one("t" * 255),
+    "name256": lambda: one("t" * 256),
+    "ctrl": lambda: one(b"\x57a\x1b[2Jb\r"),
     "version": lambda: one("tool").replace(b"bplist00", b"bplist15", 1),
     "magic": lambda: one("tool").replace(b"bplist00", b"bplist0X", 1),
     "short": lambda: b"bplist00",
@@ -91,4 +96,32 @@ def off(where):
 CASES["off_low"] = lambda: off("lowroot")
 CASES["off_high"] = lambda: off("high")
 
-open(sys.argv[2], "wb").write(CASES[sys.argv[1]]())
+# what dmac_bplist_exec must answer (outsz 256) for each case: the name, or (for a refusal) part of its message
+EXPECT = {
+    "plain": "tool", "utf16": "caf\u00e9-\u20ac-\U0001f600", "longname": "t" * 20, "longname2": "u" * 200, "decoy": "tool",
+    "manykeys": "tool", "utf16key": "tool", "name255": "t" * 255, "ctrl": "a\x1b[2Jb\r", "empty": "", "dotdot": "..", "slash": "a/b",
+    "twice": None, "missing": None, "emptydict": None, "notstring": None, "notstring2": None, "rootlist": None, "rootstr": None,
+    "keyint": None, "nul": None, "nul16": None, "high": None, "lonehigh": None, "lonehigh_end": None, "lonelow": None,
+    "toolong": None, "name256": None, "version": None, "magic": None,
+}
+MSG = {
+    "twice": "appears twice", "missing": "is missing", "emptydict": "is missing", "notstring": "is not a string",
+    "notstring2": "is not a string", "rootlist": "not a dict", "rootstr": "not a dict", "keyint": "is not a string", "nul": "holds a NUL",
+    "nul16": "holds a NUL", "high": "byte above 0x7f", "lonehigh": "lone high surrogate", "lonehigh_end": "lone high surrogate",
+    "lonelow": "lone low surrogate", "toolong": "is too long", "name256": "is too long", "version": "not a bplist00", "magic": "not a bplist00",
+    "short": "not a bplist00", "short2": "not a bplist00", "osz0": "offset size", "osz9": "offset size", "rsz0": "reference size",
+    "rsz9": "reference size", "tab_low": "outside the file", "tab_high": "outside the file", "tab_wrap": "outside the file",
+    "nobj0": "does not fit", "nobj_big": "does not fit", "nobj_wrap": "does not fit", "top_big": "out of range", "ref_big": "out of range",
+    "off_low": "out of range", "off_high": "out of range", "dict_count": "runs past", "dict_count2": "runs past", "ext_bad": "bad extended",
+    "ext_cut": "runs past", "ext_big": "runs past", "str_cut": "runs past", "str16_cut": "runs past",
+}
+
+if sys.argv[1] == "--all": # DIR: every case as a file, and MANIFEST: one "CASE<TAB>ok|no<TAB>NAME or MESSAGE" line each, for bplist_unit.c
+    os.makedirs(sys.argv[2], exist_ok=True)
+    with open(os.path.join(sys.argv[2], "MANIFEST"), "wb") as m:
+        for c, mk in CASES.items():
+            open(os.path.join(sys.argv[2], c), "wb").write(mk())
+            ok = c in EXPECT and EXPECT[c] is not None
+            m.write(("%s\t%s\t%s\n" % (c, "ok" if ok else "no", EXPECT[c] if ok else MSG[c])).encode())
+else:
+    open(sys.argv[2], "wb").write(CASES[sys.argv[1]]())
