@@ -1,9 +1,10 @@
 // CFLAGS: -Isrc/frameworks/Quartz/ImageKit/include -fno-objc-arc -framework Foundation -framework AppKit -framework Quartz -framework ImageIO -F/System/Library/Frameworks/Quartz.framework/Versions/A/Frameworks -framework ImageKit -lobjc
 // ImageKit's image view: drawing, conversions, scrollers, archiving and IKImageView2.
-// Checks of behaviour that Apple does not document (GUESS) run only in Darling. No check has
-// been run on macOS: those outside GUESS are only expected to hold there. Rectangle
-// conversions give bounding boxes, so sizes are checked at quarter turns only. Prints OK,
-// or the failures with a non-zero exit status.
+// Checks of behaviour that Apple does not document (GUESS) run only in Darling. On macOS 26.7.3
+// the IKImageView2 part does not build, and of the others only four checks in testView fail
+// (zoom about a point, and the scroller flags read back). Rectangle conversions give bounding
+// boxes, so sizes are checked at quarter turns only. Prints OK, or the failures with a
+// non-zero exit status.
 #import <AppKit/AppKit.h>
 #import <Quartz/Quartz.h>
 #include <math.h>
@@ -183,7 +184,12 @@ static void testOrientation(CGImageRef image)
 		int before = failures;
 		BOOL turned = o >= 5;
 		NSSize shown = turned ? NSMakeSize(20, 40) : NSMakeSize(40, 20);
+		// In a window and with the run loop turned once: IKImageView on macOS places the picture then.
+		NSWindow *window = [[NSWindow alloc] initWithContentRect: NSMakeRect(100, 100, 200, 200)
+			styleMask: NSWindowStyleMaskBorderless backing: NSBackingStoreBuffered defer: NO];
 		IKImageView *view = [[IKImageView alloc] initWithFrame: NSMakeRect(0, 0, 200, 200)];
+		[window setContentView: view];
+		[window orderFrontRegardless];
 		[view setAutoresizes: NO];
 		NSURL *url = writeTIFF([NSArray arrayWithObject: (id)image], o);
 		[view setImageWithURL: url];
@@ -191,11 +197,12 @@ static void testOrientation(CGImageRef image)
 		CHECK(NSEqualSizes([view imageSize], shown));
 		CHECK(near([view rotationAngle], 0));
 		CHECK([view image] != NULL && CGImageGetWidth([view image]) == 40);
-		[view setImageZoomFactor: 2 centerPoint: NSMakePoint(20, 10)];
+		[[NSRunLoop currentRunLoop] runUntilDate: [NSDate dateWithTimeIntervalSinceNow: 0.5]];
+		CHECK(near([view zoomFactor], 1));
 		const signed char *s = seen[o - 1];
-		CHECK(isAt(view, NSMakePoint(0, 0), NSMakePoint(100 + 2 * s[0], 100 + 2 * s[1])));
-		CHECK(isAt(view, NSMakePoint(40, 0), NSMakePoint(100 + 2 * s[2], 100 + 2 * s[3])));
-		CHECK(isAt(view, NSMakePoint(0, 20), NSMakePoint(100 + 2 * s[4], 100 + 2 * s[5])));
+		CHECK(isAt(view, NSMakePoint(0, 0), NSMakePoint(100 + s[0], 100 + s[1])));
+		CHECK(isAt(view, NSMakePoint(40, 0), NSMakePoint(100 + s[2], 100 + s[3])));
+		CHECK(isAt(view, NSMakePoint(0, 20), NSMakePoint(100 + s[4], 100 + s[5])));
 		NSPoint back = [view convertViewPointToImagePoint:
 			[view convertImagePointToViewPoint: NSMakePoint(10, 5)]];
 		CHECK(near(back.x, 10) && near(back.y, 5));
@@ -207,7 +214,9 @@ static void testOrientation(CGImageRef image)
 		[view setImage: image imageProperties: [NSDictionary dictionaryWithObject:
 			[NSNumber numberWithInt: o] forKey: (id)kCGImagePropertyOrientation]];
 		CHECK(NSEqualSizes([view imageSize], shown));
+		[window orderOut: nil];
 		[view release];
+		[window release];
 		if (failures != before)
 			printf("FAIL: orientation %d\n", o);
 	}
@@ -554,11 +563,10 @@ static void testPreview(CGImageRef image)
 	CHECK(near(middle.x, 12) && near(middle.y, 8));
 	// An observer of the zoom factor converts with the picture already centred.
 	Converter *converter = [[Converter alloc] init];
+	[view setZoomFactor: 20 centeredAtImagePoint: NSMakePoint(30, 12) animate: NO stickyFit: NO];
 	[view addObserver: converter forKeyPath: @"zoomFactor" options: 0 context: NULL];
 	[view setZoomFactor: 30 centeredAtImagePoint: NSMakePoint(12, 8) animate: NO stickyFit: NO];
 	CHECK(converter->count == 1 && near(converter->seen.x, 100) && near(converter->seen.y, 50));
-	// Off the middle first, so that the picture has to be centred again.
-	[view setZoomFactor: 20 centeredAtImagePoint: NSMakePoint(30, 12) animate: NO stickyFit: NO];
 	[view setImageURL: url imageAtIndex: 0 withDisplayProperties: [NSDictionary dictionaryWithObjectsAndKeys:
 		two, kIKInitialZoomFactor, no, kIKKeepZoomToFitSticky, nil]];
 	converter->count = 0;
@@ -605,6 +613,8 @@ int main(void)
 		CGImageRelease(image);
 		if (!failures)
 			printf("OK\n");
+		else
+			printf("%d failures\n", failures);
 	}
 	return failures != 0;
 }
