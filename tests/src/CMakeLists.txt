@@ -1208,6 +1208,7 @@ foreach (entry IN ITEMS
 		"appkit_colorlist_insert_color|cocotron/tests/appkit-colorlist-insert-color.m|AppKit|"
 		"appkit_control_events|cocotron/tests/appkit-control-events.m|AppKit|DISPLAY"
 		"appkit_dash_from_context|cocotron/tests/appkit-dash-from-context.m|AppKit,QuartzCore,CoreGraphics|DISPLAY"
+		"appkit_glass_backing|cocotron/tests/appkit-glass-backing.m|AppKit|DISPLAY"
 		"appkit_glass_content_layout|cocotron/tests/appkit-glass-content-layout.m|AppKit|DISPLAY"
 		"appkit_glyph_arrays|cocotron/tests/appkit-glyph-arrays.m|AppKit|DISPLAY"
 		"appkit_graphics_state_without_context|cocotron/tests/appkit-graphics-state-without-context.m|AppKit|"
@@ -7501,6 +7502,17 @@ foreach (arch IN ITEMS x86_64 i386)
 			$<TARGET_FILE:${target}> ${DARLING_TEST_RUNNER})
 		set_tests_properties(${target} PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE
 			ENVIRONMENT "KWIN_FAKE_INPUT_XML=${KWIN_FAKE_INPUT_XML}")
+	endforeach()
+	# A layer's commit of the window's surface stays out of a frame that another thread presents.
+	set(target appkit_wayland_layer_commit_thread_${arch})
+	add_darling_executable(${target} ARCHS ${arch}
+		SOURCES "${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/appkit-wayland-layer-commit-thread.m")
+	target_link_libraries(${target} system objc Foundation AppKit CoreGraphics QuartzCore)
+	foreach (compositor IN ITEMS kwin sway)
+		set(test appkit_wayland_layer_commit_thread_${compositor}_${arch})
+		add_test(NAME ${test} COMMAND python3 ${CMAKE_SOURCE_DIR}/tests/window-pointer-compositor.py ${compositor}-trace
+			$<TARGET_FILE:${target}> ${DARLING_TEST_RUNNER})
+		set_tests_properties(${test} PROPERTIES TIMEOUT 120 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
 	endforeach()
 endforeach()
 

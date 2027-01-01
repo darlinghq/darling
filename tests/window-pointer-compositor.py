@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 # Copyright (C) 2027 Lubos Dolezel
-# Runs a test of cocotron whose windows are pressed with the pointer in a compositor of its own, which has one output of
-# 1920x1080 points: window-pointer-compositor.py kwin|sway PROGRAM COMMAND... (COMMAND runs the guest program).
+# Runs a test of cocotron in a compositor of its own, which has one output of 1920x1080 points:
+# window-pointer-compositor.py kwin|sway|kwin-trace|sway-trace PROGRAM COMMAND... (COMMAND runs the guest program).
+# The first two press the windows with the pointer:
 #   kwin  tests/appkit-window-transparent-part-mouse.sh, with KWin's fake input (KWIN_FAKE_INPUT_XML names its protocol)
 #   sway  tests/appkit-wayland-window-under-pointer.sh, with a virtual pointer (WLR_PROTOCOLS or pkg-config's wlr-protocols)
+#   *-trace  no input: tests/appkit-wayland-layer-commit-thread-check.py looks at the protocol trace of the program
 # Exits with 77 (skipped) when something that it needs is missing.
 import os
 import shutil
@@ -21,16 +23,19 @@ def skip(why):
 
 
 kind, program, command = sys.argv[1], sys.argv[2], sys.argv[3:]
-for tool in ("cc", "pkg-config", "wayland-scanner", "kwin_wayland" if kind == "kwin" else "sway"):
+kind, _, trace = kind.partition("-")
+for tool in (() if trace else ("cc", "pkg-config", "wayland-scanner")) + ("kwin_wayland" if kind == "kwin" else "sway",):
     if not shutil.which(tool):
         skip("no " + tool)
-if kind == "kwin":
+if trace:
+    xml = None
+elif kind == "kwin":
     xml = os.environ.get("KWIN_FAKE_INPUT_XML", "")
 else:
     top = os.environ.get("WLR_PROTOCOLS") or subprocess.run(
         ["pkg-config", "--variable=pkgdatadir", "wlr-protocols"], stdout=subprocess.PIPE, text=True).stdout.strip()
     xml = os.path.join(top, "unstable/wlr-virtual-pointer-unstable-v1.xml")
-if not os.path.isfile(xml):
+if xml is not None and not os.path.isfile(xml):
     skip("no description of the protocol for the input")
 
 desktop = Desktop()
@@ -44,8 +49,9 @@ try:
         env["KWIN_WAYLAND_NO_PERMISSION_CHECKS"] = "1"
         desktop.start(["kwin_wayland", "--virtual", "--no-lockscreen", "--width", "1920", "--height", "1080"])
         require_no_lockscreen(desktop.compositor)
-        env["FAKE_INPUT"] = build(desktop.work, "fake-input", os.path.join(TESTS, "kwin-fake-input.c"), xml,
-                                  "fake-input-client-protocol.h")
+        if xml is not None:
+            env["FAKE_INPUT"] = build(desktop.work, "fake-input", os.path.join(TESTS, "kwin-fake-input.c"), xml,
+                                      "fake-input-client-protocol.h")
     else:
         config = os.path.join(desktop.work, "sway-config")
         with open(config, "w") as file:
@@ -53,14 +59,23 @@ try:
                        'for_window [shell=".*"] floating enable\nxwayland disable\n')
         env.update(WLR_BACKENDS="headless", WLR_LIBINPUT_NO_DEVICES="1", SWAYSOCK=os.path.join(desktop.runtime, "s"))
         desktop.start(["sway", "--unsupported-gpu", "-c", config])
-        env["VIRTUAL_POINTER"] = build(desktop.work, "virtual-pointer", os.path.join(TESTS, "wayland-virtual-pointer.c"), xml,
-                                       "wlr-virtual-pointer-unstable-v1-client-protocol.h")
+        if xml is not None:
+            env["VIRTUAL_POINTER"] = build(desktop.work, "virtual-pointer", os.path.join(TESTS, "wayland-virtual-pointer.c"),
+                                           xml, "wlr-virtual-pointer-unstable-v1-client-protocol.h")
     env["WAYLAND_DISPLAY"] = os.path.join(desktop.runtime, env["WAYLAND_DISPLAY"])
-    if kind == "kwin":
+    if trace:
+        path = os.path.join(desktop.work, "trace")
+        with open(path, "w") as file:
+            status = subprocess.run(command + [program], env=dict(env, WAYLAND_DEBUG="1"), stdin=subprocess.DEVNULL,
+                                    stderr=file).returncode
+        checked = subprocess.run([sys.executable, os.path.join(TESTS, "appkit-wayland-layer-commit-thread-check.py"), path])
+        status = status or checked.returncode
+    elif kind == "kwin":
         arguments = ["appkit-window-transparent-part-mouse.sh"] + command + [program]
     else:
         arguments = ["appkit-wayland-window-under-pointer.sh", program, " ".join(command), os.path.join(desktop.work, "out")]
-    status = subprocess.run(["bash", os.path.join(TESTS, arguments[0])] + arguments[1:], env=env).returncode
+    if not trace:
+        status = subprocess.run(["bash", os.path.join(TESTS, arguments[0])] + arguments[1:], env=env).returncode
 finally:
     desktop.close()
 sys.exit(status)
