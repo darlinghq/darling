@@ -8568,23 +8568,21 @@ elseif (missing)
 elseif ("x86_64" IN_LIST DARLING_ARCHS)
 	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
 	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
-	set(modules Foundation CoreGraphics Combine AppIntents AppAnalytics TeaSettings TeaFoundation StocksCore
-		StocksPersonalization)
-	set(subdir_modules iOSSupport/StocksAnalytics iOSSupport/UIKit iOSSupport/_AppIntents_UIKit iOSSupport/NewsAds)
+	set(modules Foundation CoreGraphics ObjectiveC Dispatch Combine AppIntents AppAnalytics TeaSettings TeaFoundation
+		StocksCore StocksPersonalization)
+	set(subdir_modules iOSSupport/StocksAnalytics iOSSupport/UIKit iOSSupport/_AppIntents_UIKit iOSSupport/NewsAds
+		iOSSupport/TeaUI)
 	set(flags -D STOCKS_TEST -F "${DARLING_SWIFT_SDK}/System/iOSSupport/System/Library/Frameworks"
 		-Xcc -fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap -disable-cross-import-overlays
-		-Xcc -fmodule-map-file=${CMAKE_SOURCE_DIR}/src/private-frameworks/TeaFoundation/shim/module.modulemap)
-	set(libraries NewsAds swiftCoreGraphics)
-	if (TARGET TeaUI)
-		list(APPEND modules ObjectiveC Dispatch)
-		list(APPEND subdir_modules iOSSupport/TeaUI)
-		list(APPEND flags -D STOCKS_TEAUI)
-		list(APPEND libraries TeaUI)
-		if (TARGET swiftSwiftUI)
-			get_directory_property(swiftui_flags DIRECTORY "${swift_dir}" DEFINITION osui_swiftui_test_flags)
-			list(APPEND modules SwiftUI)
-			list(APPEND flags ${swiftui_flags})
-		endif()
+		-Xcc -fmodule-map-file=${CMAKE_SOURCE_DIR}/src/private-frameworks/TeaFoundation/shim/module.modulemap
+		-Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols)
+	set(libraries NewsAds TeaUI swiftCoreGraphics "${swift_dir}/libswift_Concurrency.dylib" swiftDispatch
+		swiftObjectiveC swiftDarwin)
+	if (TARGET swiftSwiftUI)
+		get_directory_property(swiftui_flags DIRECTORY "${swift_dir}" DEFINITION osui_swiftui_test_flags)
+		list(APPEND modules SwiftUI)
+		list(APPEND flags ${swiftui_flags})
+		list(APPEND libraries swiftSwiftUI)
 	endif()
 	add_darling_swift_object(stocks_swift_test PROGRAM
 		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/stocks_swift.swift"

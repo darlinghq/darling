@@ -16,9 +16,7 @@ import StocksAnalytics
 import StocksCore
 import StocksPersonalization
 import TeaSettings
-#if STOCKS_TEAUI
 import TeaUI
-#endif
 
 var failures = 0
 
@@ -116,10 +114,8 @@ func encoded(_ data: BannerAdData) -> String {
 expect(encoded(BannerAdData(traits: BannerAdTraits(rawValue: 3))) == #"{"traits":3}"#, "banner traits")
 expect(encoded(BannerAdData(traits: nil)) == "{}", "banner without traits")
 
-#if STOCKS_TEAUI
 expect("value".denylistDescriptorValueDebugItem.label == "Denylist Descriptor", "row of a denylisted value")
 expect(DenylistDescriptor(value: "value").debugItem.label == "Denylist Descriptor", "row of a descriptor")
-#endif
 
 if failures == 0 {
 	print("PASS stocks_swift")

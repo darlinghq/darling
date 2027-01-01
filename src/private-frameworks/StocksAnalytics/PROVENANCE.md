@@ -20,6 +20,4 @@ binary was inspected.
 
 Nothing is recorded or sent.
 
-The debug menu rows need `TeaUI`, so a build without it leaves them out.
-
 Missing: the conformance of `Assembly` to `TeaFoundation.BundleAssemblyType`.
