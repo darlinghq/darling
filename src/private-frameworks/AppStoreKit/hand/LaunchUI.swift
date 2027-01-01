@@ -281,3 +281,345 @@ return CGRect(
     height: p1.height
 )
 // end
+
+// body: _$sSo6CGRectV11AppStoreKitE5frame20pinnedAtBottomLeftOf2ofA2B_So6CGSizeVtFZ
+return CGRect(
+    x: p0.minX,
+    y: p0.maxY - p1.height,
+    width: p1.width,
+    height: p1.height
+)
+// end
+
+// body: _$sSo6CGRectV11AppStoreKitE5frame22pinnedAtBottomCenterOf2ofA2B_So6CGSizeVtFZ
+return CGRect(
+    x: p0.minX + (p0.width - p1.width) / 2,
+    y: p0.maxY - p1.height,
+    width: p1.width,
+    height: p1.height
+)
+// end
+
+// body: _$sSo6CGSizeV11AppStoreKitE12minDimension12CoreGraphics7CGFloatVvg
+return min(width, height)
+// end
+
+// body: _$sSo6CGSizeV11AppStoreKitE15sizeByModifying5width6heightAB12CoreGraphics7CGFloatV_AItF
+return CGSize(width: width + p0, height: height + p1)
+// end
+
+// body: _$sSo6CGSizeV11AppStoreKitE6scaledyAB12CoreGraphics7CGFloatVF
+return CGSize(width: width * p0, height: height * p0)
+// end
+
+// body: _$sSo33JUTraitEnvironmentLayoutDirectionV11AppStoreKitEyABSo015NSUserInterfacecD0VcfC
+self = (p0 == .rightToLeft) ? .rightToLeft : .leftToRight
+// end
+
+// body: _$sSo18NSAttributedStringC11AppStoreKitE5emptyABvgZ
+return NSAttributedString(string: "")
+// end
+
+// body: _$sSo18NSAttributedStringC11AppStoreKitE4text17hyphenationFactorABSS_SftcfC
+let style = NSMutableParagraphStyle()
+style.hyphenationFactor = p1
+self.init(string: p0, attributes: [.paragraphStyle: style])
+// end
+
+// body: _$sSo23NSDirectionalEdgeInsetsV11AppStoreKitE04edgeC0So06NSEdgeC0Vvg
+return NSEdgeInsets(top: top, left: leading, bottom: bottom, right: trailing)
+// end
+
+// body: _$sSo23NSDirectionalEdgeInsetsV11AppStoreKitE25insetsWithLayoutDirection2inSo06NSEdgeC0V5JetUI0M16TraitEnvironment_p_tF
+return NSEdgeInsets(top: top, left: leading, bottom: bottom, right: trailing)
+// end
+
+// body: _$sSo12NSEdgeInsetsV11AppStoreKitE10horizontal4left5rightAB12CoreGraphics7CGFloatV_AItFZ
+return NSEdgeInsets(top: 0, left: p0, bottom: 0, right: p1)
+// end
+
+// body: _$sSo12NSEdgeInsetsV11AppStoreKitE19withLayoutDirection2inAB5JetUI0J16TraitEnvironment_p_tF
+return self
+// end
+
+// body: _$sSo12NSEdgeInsetsV11AppStoreKitE19withLayoutDirectionyABSo018JUTraitEnvironmentgH0VF
+return self
+// end
+
+// body: _$sSo18NSNotificationNamea11AppStoreKitE23VideoDecoderUnavailableABvgZ
+return NSNotification.Name("ASKVideoDecoderUnavailableNotification")
+// end
+
+// body: _$sSo18NSNotificationNamea11AppStoreKitE30AutoPlayVideoSettingsDidChangeABvgZ
+return NSNotification.Name("ASKAutoPlayVideoSettingsDidChangeNotification")
+// end
+
+// body: _$sSo6NSViewC11AppStoreKitE11elementKindSSvgZ
+return String(describing: self)
+// end
+
+// body: _$sSo6NSViewC11AppStoreKitE18matchesElementKindySbSSFZ
+return p0 == String(describing: self)
+// end
+
+// body: _$sSo6NSViewC11AppStoreKitE22defaultReuseIdentifierSSvgZ
+return String(describing: self)
+// end
+
+// body: _$s12CoreGraphics7CGFloatV11AppStoreKitE10allColumnsACvgZ
+return CGFloat.greatestFiniteMagnitude
+// end
+
+// body: _$s12CoreGraphics7CGFloatV11AppStoreKitE11solvedValue7between3and8forInputA2C_A2CtFZ
+return p0 + (p1 - p0) * p2
+// end
+
+// --- Swift stdlib extensions ---
+
+// body: _$sSa11AppStoreKitE10isNotEmptySbvg
+return !isEmpty
+// end
+
+// body: _$sSl11AppStoreKitE4safe7ElementQzSg5IndexQz_tcig
+return indices.contains(p0) ? self[p0] : nil
+// end
+
+// body: _$sSS11AppStoreKitE25withAXAutoFocusIdentifierSSyF
+return self
+// end
+
+// --- Trackers, observers, and video/network delegates ---
+
+// members: InitialViewportDisplayTracker
+private let _isEnabled: Swift.Bool
+private var _isTracking: Swift.Bool
+private var _onInitialViewportDisplayed: (() -> ())? = nil
+// end
+
+// body: _$s11AppStoreKit29InitialViewportDisplayTrackerC9isEnabledACSb_tcfc
+self._isEnabled = p0
+self._isTracking = p0
+// end
+
+// body: _$s11AppStoreKit29InitialViewportDisplayTrackerC9isEnabledSbvg
+return _isEnabled
+// end
+
+// body: _$s11AppStoreKit29InitialViewportDisplayTrackerC10isTrackingSbvg
+return _isTracking
+// end
+
+// get: _$s11AppStoreKit29InitialViewportDisplayTrackerC02ondE9DisplayedyycSgvs
+return _onInitialViewportDisplayed
+// end
+
+// set: _$s11AppStoreKit29InitialViewportDisplayTrackerC02ondE9DisplayedyycSgvs
+_onInitialViewportDisplayed = newValue
+// end
+
+// body: _$s11AppStoreKit29InitialViewportDisplayTrackerC012pageDidApplyD8SnapshotyyF
+if _isTracking {
+    _isTracking = false
+    _onInitialViewportDisplayed?()
+}
+// end
+
+// body: _$s11AppStoreKit29InitialViewportDisplayTrackerC07cellDidF02aty10Foundation9IndexPathV_tF
+// No-op.
+// end
+
+// body: _$s11AppStoreKit29InitialViewportDisplayTrackerC13pageDidScrollyyF
+// No-op.
+// end
+
+// body: _$s11AppStoreKit29InitialViewportDisplayTrackerC19updateOnScreenCellsyyShy10Foundation9IndexPathVGF
+// No-op.
+// end
+
+// members: ImpressionsCalculator
+private var _viewBounds: CGRect = .zero
+private var _isVisible: Swift.Bool = false
+// end
+
+// body: _$s11AppStoreKit21ImpressionsCalculatorC23impressionableThreshold7trackerAC12CoreGraphics7CGFloatV_9JetEngine0D7Tracker_ptcfc
+// No-op offline impressions calculator.
+// end
+
+// get: _$s11AppStoreKit21ImpressionsCalculatorC10viewBoundsSo6CGRectVvs
+return _viewBounds
+// end
+
+// set: _$s11AppStoreKit21ImpressionsCalculatorC10viewBoundsSo6CGRectVvs
+_viewBounds = newValue
+// end
+
+// get: _$s11AppStoreKit21ImpressionsCalculatorC9isVisibleSbvs
+return _isVisible
+// end
+
+// set: _$s11AppStoreKit21ImpressionsCalculatorC9isVisibleSbvs
+_isVisible = newValue
+// end
+
+// body: _$s11AppStoreKit21ImpressionsCalculatorC05childE03for10viewBoundsACSg9JetEngine17ImpressionMetricsV2IDV_So6CGRectVSgtF
+return nil
+// end
+
+// body: _$s11AppStoreKit21ImpressionsCalculatorC10addElement_2aty9JetEngine17ImpressionMetricsV_So6CGRectVtF
+// No-op.
+// end
+
+// body: _$s11AppStoreKit21ImpressionsCalculatorC13removeElementyy9JetEngine17ImpressionMetricsVF
+// No-op.
+// end
+
+// body: _$s11AppStoreKit21ImpressionsCalculatorC17removeAllElementsyyF
+// No-op.
+// end
+
+// body: _$s11AppStoreKit21ImpressionsCalculatorC27increaseImpressionableFrame10forElement2by11isContainery9JetEngine17ImpressionMetricsV_So6CGRectVSbtF
+// No-op.
+// end
+
+// body: _$s11AppStoreKit37ImpressionsCollectionElementsObserverC28componentTypeMappingProvider21impressionsCalculatorAcA014ShelfComponentijK0_p_AA0dM0CSgtcfc
+// No-op.
+// end
+
+// body: _$s11AppStoreKit25ImpressionsScrollObserverCyAcA0D10CalculatorCSgcfc
+// No-op.
+// end
+
+// body: _$s11AppStoreKit24VideoPlaybackCoordinatorC23isGlobalAutoPlayEnabled15metricsPipelineACSb_9JetEngine07MetricsM0Vtcfc
+// No-op.
+// end
+
+// body: _$s11AppStoreKit24VideoPlaybackCoordinatorC013pauseAutoPlayD0yyFTj
+// No-op.
+// end
+
+// body: _$s11AppStoreKit24VideoPlaybackCoordinatorC014resumeAutoPlayD0yyFTj
+// No-op.
+// end
+
+// body: _$s11AppStoreKit24VideoPlaybackCoordinatorC05resete22OrderAndResumeAutoPlayD0yyFTj
+// No-op.
+// end
+
+// body: _$s11AppStoreKit24VideoPlaybackCoordinatorC23setParentViewControlleryySo06NSViewJ0CFTj
+// No-op.
+// end
+
+// body: _$s11AppStoreKit24VideoPlaybackCoordinatorC8register9videoView0H9ContaineryAA0dI8Protocol_pSg_AA0diJ0_pSgtFTj
+// No-op.
+// end
+
+// body: _$s11AppStoreKit24VideoPlaybackCoordinatorC10unregister9videoView0H9Container07pausingE0yAA0dI8Protocol_pSg_AA0diJ0_pSgSbtFTj
+// No-op.
+// end
+
+// body: _$s11AppStoreKit27VideoPlaybackScrollObserverCyAcA0dE11CoordinatorCSgcfc
+// No-op.
+// end
+
+// body: _$s11AppStoreKit43VideoRegistrationCollectionElementsObserverCACycfc
+// No-op.
+// end
+
+// body: _$s11AppStoreKit16VideoViewManagerC14networkInquiry15metricsPipelineAcA07NetworkH0_pSg_9JetEngine07MetricsJ0VSgtcfc
+// No-op.
+// end
+
+// body: _$s11AppStoreKit19URLProtocolDelegateC11dialogStyleA2C06DialogG0OSg_tcfc
+// No-op.
+// end
+
+// --- ASKBagContract offline defaults ---
+
+// body: _$s11AppStoreKit14ASKBagContractC034refreshArcadeEntitlementsOnLoadingG4ViewSbvg
+return false
+// end
+
+// body: _$s11AppStoreKit14ASKBagContractC10accountURL10Foundation0G0VSgvg
+return nil
+// end
+
+// body: _$s11AppStoreKit14ASKBagContractC10charityURL10Foundation0G0VSgvg
+return nil
+// end
+
+// body: _$s11AppStoreKit14ASKBagContractC12fetchTimeoutSdvg
+return 30.0
+// end
+
+// body: _$s11AppStoreKit14ASKBagContractC17isArcadeSupportedSbvg
+return false
+// end
+
+// body: _$s11AppStoreKit14ASKBagContractC19enabledAdPlacementsSayAC0G17PlacementBagValueOGvg
+return []
+// end
+
+// body: _$s11AppStoreKit14ASKBagContractC21arcadeProductFamilyIdSSSgvg
+return nil
+// end
+
+// body: _$s11AppStoreKit14ASKBagContractC22metricsPageRenderTopicSSvg
+// No topic: nothing is reported.
+return ""
+// end
+
+// body: _$s11AppStoreKit14ASKBagContractC23arePreordersCancellableSbvg
+return false
+// end
+
+// body: _$s11AppStoreKit14ASKBagContractC23impressionableThresholdSdvg
+return 1.0
+// end
+
+// body: _$s11AppStoreKit14ASKBagContractC27defaultAutoPlayVideoSettingSSSgvg
+return "off"
+// end
+
+// body: _$s11AppStoreKit14ASKBagContractC28allowArcadeLaunchAttributionSbvg
+return false
+// end
+
+// body: _$s11AppStoreKit14ASKBagContractC29resetableIdentifierNamespacesSaySSGvg
+return []
+// end
+
+// body: _$s11AppStoreKit14ASKBagContractC31arcadeSubscribePageDismissDelaySdvg
+return 0.0
+// end
+
+// body: _$s11AppStoreKit14ASKBagContractC31downloadProgressDisplayWaitTimeSivg
+return 0
+// end
+
+// body: _$s11AppStoreKit14ASKBagContractC31enableInitialViewportArtworkFixSbvg
+return false
+// end
+
+// body: _$s11AppStoreKit14ASKBagContractC32impressionableViewablePercentageSdvg
+return 0.5
+// end
+
+// body: _$s11AppStoreKit14ASKBagContractC36downloadProgressDisplayRemainingTimeSivg
+return 0
+// end
+
+// body: _$s11AppStoreKit14ASKBagContractC37productPageDownloadingOrderingTimeoutSdvg
+return 0.0
+// end
+
+// body: _$s11AppStoreKit14ASKBagContractC39isProductPageDownloadingOrderingEnabledSbvg
+return false
+// end
+
+// body: _$s11AppStoreKit14ASKBagContractC4tabsSayAA0B3TabVGvg
+return []
+// end
+
+// body: _$s11AppStoreKit14ASKBagContractC9redeemURL10Foundation0G0VSgvg
+return nil
+// end
