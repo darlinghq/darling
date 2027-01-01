@@ -5187,6 +5187,9 @@ void _HIWindowRenderNow(WindowRef window)
 	// The controls erase what they draw over with the window's background
 	CGColorRef color = _HIWindowCopyBackgroundColor(window);
 
+	// The change shows through the clip region of the port, as a control drawn by a call does (macOS 10.14.4: HideControl,
+	// ShowControl, HiliteControl, SetControlValue and MoveControl draw only inside it)
+	_HIControlsClipToPort(context, window);
 	for (int i = 0; i < count; i++)
 	{
 		CGContextSaveGState(context);
