@@ -3451,19 +3451,21 @@ void glGetBooleanv(GLenum a0, GLboolean *a1) {
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glGetDoublev(GLenum a0, GLdouble *a1);
 void glGetDoublev(GLenum a0, GLdouble *a1) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLdouble *)) GL_REAL(30))(a0, a1);
+    override_glGetDoublev(a0, a1);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glGetFloatv(GLenum a0, GLfloat *a1);
 void glGetFloatv(GLenum a0, GLfloat *a1) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLfloat *)) GL_REAL(31))(a0, a1);
+    override_glGetFloatv(a0, a1);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -3493,19 +3495,21 @@ void glPopAttrib(void) {
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glPushClientAttrib(GLbitfield a0);
 void glPushClientAttrib(GLbitfield a0) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLbitfield)) GL_REAL(35))(a0);
+    override_glPushClientAttrib(a0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glPopClientAttrib(void);
 void glPopClientAttrib(void) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(void)) GL_REAL(36))();
+    override_glPopClientAttrib();
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -5510,55 +5514,61 @@ void glGetTexEnviv(GLenum a0, GLenum a1, GLint *a2) {
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glTexParameterf(GLenum a0, GLenum a1, GLfloat a2);
 void glTexParameterf(GLenum a0, GLenum a1, GLfloat a2) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLenum, GLfloat)) GL_REAL(279))(a0, a1, a2);
+    override_glTexParameterf(a0, a1, a2);
     GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glTexParameteri(GLenum a0, GLenum a1, GLint a2);
 void glTexParameteri(GLenum a0, GLenum a1, GLint a2) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLenum, GLint)) GL_REAL(280))(a0, a1, a2);
+    override_glTexParameteri(a0, a1, a2);
     GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glTexParameterfv(GLenum a0, GLenum a1, const GLfloat *a2);
 void glTexParameterfv(GLenum a0, GLenum a1, const GLfloat *a2) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLenum, const GLfloat *)) GL_REAL(281))(a0, a1, a2);
+    override_glTexParameterfv(a0, a1, a2);
     GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glTexParameteriv(GLenum a0, GLenum a1, const GLint *a2);
 void glTexParameteriv(GLenum a0, GLenum a1, const GLint *a2) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLenum, const GLint *)) GL_REAL(282))(a0, a1, a2);
+    override_glTexParameteriv(a0, a1, a2);
     GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glGetTexParameterfv(GLenum a0, GLenum a1, GLfloat *a2);
 void glGetTexParameterfv(GLenum a0, GLenum a1, GLfloat *a2) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLenum, GLfloat *)) GL_REAL(283))(a0, a1, a2);
+    override_glGetTexParameterfv(a0, a1, a2);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glGetTexParameteriv(GLenum a0, GLenum a1, GLint *a2);
 void glGetTexParameteriv(GLenum a0, GLenum a1, GLint *a2) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLenum, GLint *)) GL_REAL(284))(a0, a1, a2);
+    override_glGetTexParameteriv(a0, a1, a2);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -9378,12 +9388,13 @@ void glWaitSync(GLsync a0, GLbitfield a1, GLuint64 a2) {
         gl_release_transient();
 }
 #endif
+extern void override_glGetInteger64v(GLenum a0, GLint64 *a1);
 #ifndef __ppc__
 void glGetInteger64v(GLenum a0, GLint64 *a1) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLint64 *)) GL_REAL(726))(a0, a1);
+    override_glGetInteger64v(a0, a1);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
@@ -18081,19 +18092,21 @@ void glGetObjectParameterivAPPLE(GLenum a0, GLuint a1, GLenum a2, GLint *a3) {
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glTextureRangeAPPLE(GLenum a0, GLsizei a1, const void *a2);
 void glTextureRangeAPPLE(GLenum a0, GLsizei a1, const void *a2) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLsizei, const void *)) GL_REAL(1621))(a0, a1, a2);
+    override_glTextureRangeAPPLE(a0, a1, a2);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glGetTexParameterPointervAPPLE(GLenum a0, GLenum a1, void **a2);
 void glGetTexParameterPointervAPPLE(GLenum a0, GLenum a1, void **a2) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLenum, void **)) GL_REAL(1622))(a0, a1, a2);
+    override_glGetTexParameterPointervAPPLE(a0, a1, a2);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }

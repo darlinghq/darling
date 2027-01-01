@@ -710,6 +710,14 @@ static pthread_cond_t g_bindingCond = PTHREAD_COND_INITIALIZER;
 
 struct cgl_profile_strings;
 
+// Pixel store state that hosts do not have (GL_APPLE_row_bytes, GL_APPLE_client_storage)
+struct apple_pixel_store {
+    GLint rowBytes[2];  // for unpacking and for packing
+    GLint clientStorage;
+};
+
+#define CGL_CLIENT_ATTRIB_STACK_DEPTH 16  // as on macOS, and the least that OpenGL requires
+
 struct _CGLContextObject {
     // The first four members are the public layout (see CGLContext.h): code
     // built with CGLMacro.h reads rend and calls through disp.
@@ -793,6 +801,13 @@ struct _CGLContextObject {
     uint64_t share_group;
     // What the drawable showed last, once a texture was made of it (see "Surface textures" below).
     struct surface_image *surface_image;
+    struct apple_pixel_store apple_pixel_store;
+    // What glPopClientAttrib brings back of it. saved tells for each level if it was pushed with pixel store state.
+    struct {
+        int saved;
+        struct apple_pixel_store store;
+    } client_attribs[CGL_CLIENT_ATTRIB_STACK_DEPTH];
+    int client_attrib_depth;
     // GL_MAX_COLOR_ATTACHMENTS, found out on first use (0 until then).
     GLint max_color_attachments;
     // The draw and read buffers of the default framebuffer (see
@@ -3305,6 +3320,8 @@ static CGLError createContext(CGLPixelFormatObj pixelFormat, CGLContextObj share
     context->share_group = share ? share->share_group : atomic_fetch_add(&lastShareGroup, 1) + 1;
     context->max_color_attachments = 0;
     context->surface_image = NULL;
+    context->apple_pixel_store = (struct apple_pixel_store) { { 0, 0 }, 0 };
+    context->client_attrib_depth = 0;
     context->surface_stale = 1;
     context->surface_copy = 0;  // not known yet
 
@@ -3670,6 +3687,16 @@ void glFinishRenderAPPLE(void) {
     X(glDrawBuffer) \
     X(glReadBuffer) \
     X(glGetBooleanv) \
+    X(glGetFloatv) \
+    X(glGetDoublev) \
+    X(glGetInteger64v) \
+    X(glPushClientAttrib) \
+    X(glPopClientAttrib) \
+    X(glTexParameterf) \
+    X(glTexParameteriv) \
+    X(glTexParameterfv) \
+    X(glGetTexParameteriv) \
+    X(glGetTexParameterfv) \
     X(glDeleteFramebuffers) \
     X(glDeleteFramebuffersEXT) \
     X(glGetFramebufferAttachmentParameteriv)
@@ -3802,6 +3829,16 @@ CGL_HOST_GL_CALL_VOID(glGetFramebufferAttachmentParameteriv,
 CGL_HOST_GL_CALL_VOID(glDrawBuffer, (GLenum mode), (mode))
 CGL_HOST_GL_CALL_VOID(glReadBuffer, (GLenum mode), (mode))
 CGL_HOST_GL_CALL_VOID(glGetBooleanv, (GLenum pname, GLboolean *params), (pname, params))
+CGL_HOST_GL_CALL_VOID(glGetFloatv, (GLenum pname, GLfloat *params), (pname, params))
+CGL_HOST_GL_CALL_VOID(glGetDoublev, (GLenum pname, GLdouble *params), (pname, params))
+CGL_HOST_GL_CALL_VOID(glGetInteger64v, (GLenum pname, GLint64 *params), (pname, params))
+CGL_HOST_GL_CALL_VOID(glPushClientAttrib, (GLbitfield mask), (mask))
+CGL_HOST_GL_CALL_VOID(glPopClientAttrib, (void), ())
+CGL_HOST_GL_CALL_VOID(glTexParameterf, (GLenum target, GLenum pname, GLfloat value), (target, pname, value))
+CGL_HOST_GL_CALL_VOID(glTexParameteriv, (GLenum target, GLenum pname, const GLint *params), (target, pname, params))
+CGL_HOST_GL_CALL_VOID(glTexParameterfv, (GLenum target, GLenum pname, const GLfloat *params), (target, pname, params))
+CGL_HOST_GL_CALL_VOID(glGetTexParameteriv, (GLenum target, GLenum pname, GLint *params), (target, pname, params))
+CGL_HOST_GL_CALL_VOID(glGetTexParameterfv, (GLenum target, GLenum pname, GLfloat *params), (target, pname, params))
 #undef CGL_HOST_GL_CALL
 #undef CGL_HOST_GL_CALL_VOID
 
@@ -4260,7 +4297,18 @@ static int needsPixelStage(GLenum format, GLenum type) {
 // sets for itself, restored afterwards so the application's state is kept.
 struct pixel_store {
     GLint buffer, rowLength, skipRows, skipPixels, alignment;
+    GLint rowBytes;  // GL_APPLE_row_bytes
 };
+
+// Set once a program uses GL_APPLE_row_bytes; until then transfers need not look at the context.
+static _Atomic int g_rowBytesUsed;
+
+static GLint *rowBytesOfContext(int pack) {
+    if (!atomic_load_explicit(&g_rowBytesUsed, memory_order_relaxed))
+        return NULL;
+    CGLContextObj context = CGLGetCurrentContext();
+    return context != NULL ? &context->apple_pixel_store.rowBytes[pack] : NULL;
+}
 
 static void savePixelStore(int pack, struct pixel_store *saved) {
     glGetIntegerv(pack ? GL_PIXEL_PACK_BUFFER_BINDING : GL_PIXEL_UNPACK_BUFFER_BINDING, &saved->buffer);
@@ -4268,6 +4316,8 @@ static void savePixelStore(int pack, struct pixel_store *saved) {
     glGetIntegerv(pack ? GL_PACK_SKIP_ROWS : GL_UNPACK_SKIP_ROWS, &saved->skipRows);
     glGetIntegerv(pack ? GL_PACK_SKIP_PIXELS : GL_UNPACK_SKIP_PIXELS, &saved->skipPixels);
     glGetIntegerv(pack ? GL_PACK_ALIGNMENT : GL_UNPACK_ALIGNMENT, &saved->alignment);
+    const GLint *rowBytes = rowBytesOfContext(pack);
+    saved->rowBytes = rowBytes != NULL ? *rowBytes : 0;
 }
 
 static void setPixelStore(int pack, const struct pixel_store *store) {
@@ -4276,6 +4326,9 @@ static void setPixelStore(int pack, const struct pixel_store *store) {
     glPixelStorei(pack ? GL_PACK_SKIP_ROWS : GL_UNPACK_SKIP_ROWS, store->skipRows);
     glPixelStorei(pack ? GL_PACK_SKIP_PIXELS : GL_UNPACK_SKIP_PIXELS, store->skipPixels);
     glPixelStorei(pack ? GL_PACK_ALIGNMENT : GL_UNPACK_ALIGNMENT, store->alignment);
+    GLint *rowBytes = rowBytesOfContext(pack);
+    if (rowBytes != NULL)
+        *rowBytes = store->rowBytes;
 }
 
 // Checks that width x height pixels of format and type fit in the plane, and
@@ -4564,7 +4617,8 @@ static const char *version_vendor_text(const char *version) {
 static int providedHere(const char *name) {
     return !strcmp(name, "GL_APPLE_client_storage") || !strcmp(name, "GL_APPLE_ycbcr_422")
         // OpenGL ES hosts lack some of the functions that take these
-        || (!cgl_gles_mode && !strcmp(name, "GL_APPLE_rgb_422"));
+        || (!cgl_gles_mode && (!strcmp(name, "GL_APPLE_rgb_422") || !strcmp(name, "GL_APPLE_row_bytes")
+                               || !strcmp(name, "GL_APPLE_texture_range")));
 }
 
 static int host_list_has(const char *list, const char *name) {
@@ -4742,7 +4796,44 @@ static CGLContextObj singleBufferedWindow(void);
 static void singleBufferedState(GLenum pname, GLint *params);
 static int doubleBufferedWindow(void);
 
+static const GLint *applePixelStoreValue(GLenum pname) {
+    if (pname != GL_UNPACK_ROW_BYTES_APPLE && pname != GL_PACK_ROW_BYTES_APPLE && pname != GL_UNPACK_CLIENT_STORAGE_APPLE)
+        return NULL;
+    CGLContextObj context = CGLGetCurrentContext();
+    return context == NULL ? NULL : pname == GL_UNPACK_CLIENT_STORAGE_APPLE ? &context->apple_pixel_store.clientStorage
+        : &context->apple_pixel_store.rowBytes[pname == GL_PACK_ROW_BYTES_APPLE];
+}
+
+void override_glGetFloatv(GLenum pname, GLfloat *params) {
+    const GLint *value = applePixelStoreValue(pname);
+    if (value != NULL)
+        *params = (GLfloat) *value;
+    else
+        host_glGetFloatv(pname, params);
+}
+
+void override_glGetDoublev(GLenum pname, GLdouble *params) {
+    const GLint *value = applePixelStoreValue(pname);
+    if (value != NULL)
+        *params = *value;
+    else
+        host_glGetDoublev(pname, params);
+}
+
+void override_glGetInteger64v(GLenum pname, GLint64 *params) {
+    const GLint *value = applePixelStoreValue(pname);
+    if (value != NULL)
+        *params = *value;
+    else
+        host_glGetInteger64v(pname, params);
+}
+
 void override_glGetIntegerv(GLenum pname, GLint *params) {
+    const GLint *value = applePixelStoreValue(pname);
+    if (value != NULL) {
+        *params = *value;
+        return;
+    }
     if (pname == GL_MAJOR_VERSION || pname == GL_MINOR_VERSION || pname == GL_NUM_EXTENSIONS) {
         struct cgl_profile_strings *strings = currentProfileStrings();
         if (strings && strings->core) {
@@ -6597,6 +6688,8 @@ static void forgetRespecifiedSurfaceTexture(GLenum target, GLint level) {
         forgetSurfaceTexture(context->share_group, (GLuint) texture, target);
 }
 
+static void forgetTextureRanges(CGLContextObj context, GLuint texture, int last);
+
 // A released context gives no more frames, and the textures of its share group go with the last context of it.
 static void forgetContextSurfaceTextures(CGLContextObj context) {
     int shared = 0;
@@ -6606,6 +6699,7 @@ static void forgetContextSurfaceTextures(CGLContextObj context) {
             shared = 1;
     }
     pthread_mutex_unlock(&g_activeContextsMutex);
+    forgetTextureRanges(context, 0, !shared);
     pthread_mutex_lock(&g_surfaceTexturesMutex);
     for (size_t i = atomic_load(&g_surfaceTextureCount); i-- > 0;) {
         if ((context->surface_image != NULL && g_surfaceTextures[i].image == context->surface_image)
@@ -7480,6 +7574,11 @@ static void singleBufferedState(GLenum pname, GLint *params) {
 }
 
 void override_glGetBooleanv(GLenum pname, GLboolean *params) {
+    const GLint *value = applePixelStoreValue(pname);
+    if (value != NULL) {
+        *params = *value != 0;
+        return;
+    }
     if ((pname == GL_DOUBLEBUFFER) && singleBufferedWindow()) {
         *params = GL_FALSE;
         return;
@@ -7753,8 +7852,10 @@ void override_glDeleteTextures(GLsizei n, const GLuint *textures) {
         forgetMipmapChains(n, textures);
         CGLContextObj current = CGLGetCurrentContext();
         for (GLsizei i = 0; current != NULL && i < n; i++) {
-            if (textures[i] != 0)
+            if (textures[i] != 0) {
                 forgetSurfaceTexture(current->share_group, textures[i], 0);
+                forgetTextureRanges(current, textures[i], 0);
+            }
         }
     }
     CGLContextObj context = contextWithCopies();
@@ -8104,6 +8205,8 @@ static void setTransferState(int pack, int dimensions, const struct transfer_sta
 struct pixel_stage {
     uint8_t *bytes;  // the image as the host reads or writes it, without gaps
     int pack, dimensions, lumaFirst, raw, failed;
+    size_t plainRow;  // bytes of a row that is only copied (GL_APPLE_row_bytes), 0 for the packed formats
+    int pitched;      // the host got the row bytes as a row length
     size_t width, height, depth;
     struct pixel_layout layout;
     struct transfer_state saved;
@@ -8125,10 +8228,13 @@ static int raiseGLError(GLenum error) {
 // Copies the image between bytes and memory, where its first row is
 static void copyStageRows(const struct pixel_stage *stage, uint8_t *memory) {
     uint8_t *bytes = stage->bytes;
+    size_t stride = stage->plainRow ? stage->plainRow : stage->width * 4;
     for (size_t z = 0; z < stage->depth; z++) {
-        for (size_t y = 0; y < stage->height; y++, bytes += stage->width * 4) {
+        for (size_t y = 0; y < stage->height; y++, bytes += stride) {
             uint8_t *row = memory + z * stage->layout.image + y * stage->layout.row;
-            if (stage->raw && stage->pack)
+            if (stage->plainRow)
+                memcpy(stage->pack ? row : bytes, stage->pack ? bytes : row, stride);
+            else if (stage->raw && stage->pack)
                 packRaw422Row(row, bytes, stage->width, stage->lumaFirst);
             else if (stage->raw)
                 unpackRaw422Row(bytes, row, stage->width, stage->lumaFirst);
@@ -8179,37 +8285,61 @@ static int pixelBufferHolds(const struct pixel_stage *stage, const void *pixels,
         && (size < 0 || size == INT_MAX || end <= (size_t) size);
 }
 
-// Prepares a transfer of an image of a format or type that needsPixelStage names: for an upload, converts it. Changes
-// format and type to what the host gets. Returns 0 if the call is an error, which has been raised; the host is not to be
-// called then. Images that need no buffer (there are no pixels, or a size that the host is to reject) leave bytes NULL.
+// Whether a transfer has to go through beginPixelStage. Programs that do not use what it is for pay only for this.
+static int usesPixelStage(int pack, GLenum format, GLenum type) {
+    if (needsPixelStage(format, type))
+        return 1;
+    const GLint *rowBytes = rowBytesOfContext(pack);
+    return rowBytes != NULL && *rowBytes != 0;
+}
+
+// Prepares a transfer of an image that usesPixelStage names: for an upload, converts it. Changes format and type to what
+// the host gets. Returns 0 if the call is an error, which has been raised; the host is not to be called then. Images that
+// need no buffer (there are no pixels, or a size that the host is to reject) leave bytes NULL.
 static int beginPixelStage(struct pixel_stage *stage, int pack, int dimensions, GLsizei width, GLsizei height,
                            GLsizei depth, GLenum *format, GLenum *type, const void *pixels) {
     CGLContextObj context = CGLGetCurrentContext();
     if (!context)
         return 0;
-    // The errors are those of macOS (black-box observation on 10.14.4, 26.7.3 and 27.3), where core contexts do not have
-    // GL_YCBCR_422_APPLE. An unknown type is GL_INVALID_ENUM and one that does not go with the format
-    // GL_INVALID_OPERATION.
-    if ((*format == GL_YCBCR_422_APPLE && context->profile != 0) || pixelDatumSize(*type) == 0)
-        return raiseGLError(GL_INVALID_ENUM);
-    if ((*format != GL_YCBCR_422_APPLE && *format != GL_RGB_422_APPLE) || !packed422Type(*type)
-        || (*format == GL_RGB_422_APPLE && width > 0 && width % 2 != 0))
-        return raiseGLError(GL_INVALID_OPERATION);
-
     stage->pack = pack;
     stage->dimensions = dimensions;
+    size_t datum = pixelDatumSize(*type), pixelBytes = pixelSize(*format, *type);
+    int packed = needsPixelStage(*format, *type);
+    if (packed) {
+        // The errors are those of macOS (black-box observation on 10.14.4, 26.7.3 and 27.3), where core contexts do not
+        // have GL_YCBCR_422_APPLE. An unknown type is GL_INVALID_ENUM and one that does not go with the format
+        // GL_INVALID_OPERATION.
+        if ((*format == GL_YCBCR_422_APPLE && context->profile != 0) || datum == 0)
+            return raiseGLError(GL_INVALID_ENUM);
+        if ((*format != GL_YCBCR_422_APPLE && *format != GL_RGB_422_APPLE) || !packed422Type(*type)
+            || (*format == GL_RGB_422_APPLE && width > 0 && width % 2 != 0))
+            return raiseGLError(GL_INVALID_OPERATION);
+    } else if (dimensions == 1 || pixelBytes == 0) {
+        return 1;  // one row has no pitch, and the host decides on a format unknown here
+    }
+
     saveTransferState(pack, dimensions, &stage->saved);
-#ifdef __BIG_ENDIAN__
-    stage->lumaFirst = *type == GL_UNSIGNED_SHORT_8_8_APPLE;
-#else
-    stage->lumaFirst = *type != GL_UNSIGNED_SHORT_8_8_APPLE;
-#endif
-    if (stage->saved.swapBytes)
-        stage->lumaFirst = !stage->lumaFirst;
-    stage->raw = *format == GL_RGB_422_APPLE;
-    *format = GL_BGRA;
-    *type = GL_UNSIGNED_BYTE;
     const struct pixel_store *store = &stage->saved.store;
+    struct transfer_state tight = { .store = { .alignment = 1 } };
+    if (packed) {
+#ifdef __BIG_ENDIAN__
+        stage->lumaFirst = *type == GL_UNSIGNED_SHORT_8_8_APPLE;
+#else
+        stage->lumaFirst = *type != GL_UNSIGNED_SHORT_8_8_APPLE;
+#endif
+        if (stage->saved.swapBytes)
+            stage->lumaFirst = !stage->lumaFirst;
+        stage->raw = *format == GL_RGB_422_APPLE;
+        *format = GL_BGRA;
+        *type = GL_UNSIGNED_BYTE;
+    } else if ((size_t) store->rowBytes % pixelBytes == 0) {
+        host_glPixelStorei(pack ? GL_PACK_ROW_LENGTH : GL_UNPACK_ROW_LENGTH, store->rowBytes / (GLint) pixelBytes);
+        host_glPixelStorei(pack ? GL_PACK_ALIGNMENT : GL_UNPACK_ALIGNMENT, 1);
+        stage->pitched = 1;
+        return 1;
+    } else {
+        tight.swapBytes = stage->saved.swapBytes;
+    }
     // (no alignment can be read between glBegin and glEnd, where the host's call is the error)
     if (width <= 0 || height <= 0 || depth <= 0 || store->alignment <= 0 || (!pixels && !store->buffer))
         return 1;
@@ -8218,25 +8348,30 @@ static int beginPixelStage(struct pixel_stage *stage, int pack, int dimensions, 
     stage->height = (size_t) height;
     stage->depth = (size_t) depth;
     struct pixel_layout bytes;
-    if (!pixelLayout(&stage->layout, stage->width, stage->height, stage->depth, 2, (size_t) store->rowLength,
-                     (size_t) stage->saved.imageHeight, (size_t) store->alignment, (size_t) store->skipPixels,
-                     dimensions > 1 ? (size_t) store->skipRows : 0, (size_t) stage->saved.skipImages)
-        || !pixelLayout(&bytes, stage->width, stage->height, stage->depth, 4, 0, 0, 1, 0, 0, 0)
-        || (store->buffer && !pixelBufferHolds(stage, pixels, 2))
+    if (!pixelLayout(&stage->layout, stage->width, stage->height, stage->depth, pixelBytes, (size_t) store->rowBytes,
+                     (size_t) store->rowLength, (size_t) stage->saved.imageHeight, (size_t) store->alignment,
+                     (size_t) store->skipPixels, dimensions > 1 ? (size_t) store->skipRows : 0,
+                     (size_t) stage->saved.skipImages)
+        || !pixelLayout(&bytes, stage->width, stage->height, stage->depth, packed ? 4 : pixelBytes, 0, 0, 0, 1, 0, 0, 0)
+        || (store->buffer && !pixelBufferHolds(stage, pixels, datum))
         || !(stage->bytes = malloc(bytes.end)))
         return raiseGLError(GL_INVALID_OPERATION);
+    stage->plainRow = packed ? 0 : bytes.row;
     if (!pack && !copyStage(stage, pixels)) {
         free(stage->bytes);
         return raiseGLError(GL_INVALID_OPERATION);
     }
     if (pack)
         saveGLErrors(&stage->errors);
-    static const struct transfer_state tight = { .store = { .alignment = 1 } };
     setTransferState(pack, dimensions, &tight);
     return 1;
 }
 
 static void endPixelStage(struct pixel_stage *stage) {
+    if (stage->pitched) {
+        host_glPixelStorei(stage->pack ? GL_PACK_ROW_LENGTH : GL_UNPACK_ROW_LENGTH, stage->saved.store.rowLength);
+        host_glPixelStorei(stage->pack ? GL_PACK_ALIGNMENT : GL_UNPACK_ALIGNMENT, stage->saved.store.alignment);
+    }
     if (!stage->bytes)
         return;
     setTransferState(stage->pack, stage->dimensions, &stage->saved);
@@ -8246,9 +8381,7 @@ static void endPixelStage(struct pixel_stage *stage) {
 // After the host was to read an image back: hands it to the program. Returns 1 if the same call is to be made again:
 // it failed, which has to be found out with glGetError, and raises its error once more for the program.
 static int finishRead(struct pixel_stage *stage, void *pixels) {
-    if (!stage->bytes)
-        return 0;
-    if (!stage->failed) {
+    if (stage->bytes && !stage->failed) {
         stage->failed = host_glGetError() != GL_NO_ERROR;
         restoreGLErrors(&stage->errors);
         if (stage->failed)
@@ -8279,7 +8412,8 @@ static GLint hostInternalFormat(GLint internalFormat) {
     do { \
         struct pixel_stage stage; \
         stage.bytes = NULL; \
-        if (needsPixelStage(format, type)) { \
+        stage.pitched = 0; \
+        if (usesPixelStage(0, format, type)) { \
             memset(&stage, 0, sizeof(stage)); \
             if (!beginPixelStage(&stage, 0, dimensions, width, height, depth, &format, &type, pixels)) \
                 return; \
@@ -8342,14 +8476,14 @@ void override_glDrawPixels(GLsizei width, GLsizei height, GLenum format, GLenum 
 
 void override_glReadPixels(GLint x, GLint y, GLsizei width, GLsizei height, GLenum format, GLenum type,
                            GLvoid *pixels) {
-    if (needsPixelStage(format, type))
+    if (usesPixelStage(1, format, type))
         STAGED_READ(2, width, height, 1, host_glReadPixels(x, y, width, height, format, type, pixels));
     else
         host_glReadPixels(x, y, width, height, format, type, pixels);
 }
 
 void override_glGetTexImage(GLenum target, GLint level, GLenum format, GLenum type, GLvoid *pixels) {
-    if (!needsPixelStage(format, type)) {
+    if (!usesPixelStage(1, format, type)) {
         host_glGetTexImage(target, level, format, type, pixels);
         return;
     }
@@ -8395,7 +8529,7 @@ void override_glConvolutionFilter2D(GLenum target, GLenum internalFormat, GLsize
 
 void override_glSeparableFilter2D(GLenum target, GLenum internalFormat, GLsizei width, GLsizei height, GLenum format,
                                   GLenum type, const GLvoid *row, const GLvoid *column) {
-    if (!needsPixelStage(format, type)) {
+    if (!usesPixelStage(0, format, type)) {
         host_glSeparableFilter2D(target, internalFormat, width, height, format, type, row, column);
         return;
     }
@@ -8425,7 +8559,7 @@ static void getSeparableFilterPart(GLenum target, GLenum format, GLenum type, GL
 
 void override_glGetSeparableFilter(GLenum target, GLenum format, GLenum type, GLvoid *row, GLvoid *column,
                                    GLvoid *span) {
-    if (!needsPixelStage(format, type)) {
+    if (!usesPixelStage(1, format, type)) {
         host_glGetSeparableFilter(target, format, type, row, column, span);
         return;
     }
@@ -8444,7 +8578,7 @@ void override_glGetSeparableFilter(GLenum target, GLenum format, GLenum type, GL
 }
 
 void override_glGetColorTable(GLenum target, GLenum format, GLenum type, GLvoid *pixels) {
-    if (!needsPixelStage(format, type)) {
+    if (!usesPixelStage(1, format, type)) {
         host_glGetColorTable(target, format, type, pixels);
         return;
     }
@@ -8454,7 +8588,7 @@ void override_glGetColorTable(GLenum target, GLenum format, GLenum type, GLvoid 
 }
 
 void override_glGetConvolutionFilter(GLenum target, GLenum format, GLenum type, GLvoid *pixels) {
-    if (!needsPixelStage(format, type)) {
+    if (!usesPixelStage(1, format, type)) {
         host_glGetConvolutionFilter(target, format, type, pixels);
         return;
     }
@@ -8466,7 +8600,7 @@ void override_glGetConvolutionFilter(GLenum target, GLenum format, GLenum type, 
 }
 
 void override_glGetHistogram(GLenum target, GLboolean reset, GLenum format, GLenum type, GLvoid *pixels) {
-    if (!needsPixelStage(format, type)) {
+    if (!usesPixelStage(1, format, type)) {
         host_glGetHistogram(target, reset, format, type, pixels);
         return;
     }
@@ -8476,22 +8610,216 @@ void override_glGetHistogram(GLenum target, GLboolean reset, GLenum format, GLen
 }
 
 void override_glGetMinmax(GLenum target, GLboolean reset, GLenum format, GLenum type, GLvoid *pixels) {
-    if (needsPixelStage(format, type))
+    if (usesPixelStage(1, format, type))
         STAGED_READ(1, 2, 1, 1, host_glGetMinmax(target, reset, format, type, pixels));
     else
         host_glGetMinmax(target, reset, format, type, pixels);
 }
 
 // GL_APPLE_client_storage lets the implementation keep using the application's memory for a texture instead of copying
-// it. Copying is allowed, and is what the host does, so the switch for it is accepted and has no effect.
+// it. Copying is allowed, and is what the host does, so the switch for it has no effect besides being kept.
+// https://registry.khronos.org/OpenGL/extensions/APPLE/APPLE_client_storage.txt
 void override_glPixelStorei(GLenum name, GLint value) {
-    if (name != GL_UNPACK_CLIENT_STORAGE_APPLE)
+    GLint *state = (GLint *) applePixelStoreValue(name);
+    if (state == NULL) {
         host_glPixelStorei(name, value);
+    } else if (name == GL_UNPACK_CLIENT_STORAGE_APPLE) {
+        *state = value != 0;
+    } else if (value < 0) {
+        raiseGLError(GL_INVALID_VALUE);
+    } else {
+        *state = value;
+        if (value != 0)
+            atomic_store_explicit(&g_rowBytesUsed, 1, memory_order_relaxed);
+    }
 }
 
+// GL_APPLE_row_bytes has its names for glPixelStorei only, so the host gets them here and raises GL_INVALID_ENUM.
 void override_glPixelStoref(GLenum name, GLfloat value) {
-    if (name != GL_UNPACK_CLIENT_STORAGE_APPLE)
+    if (name == GL_UNPACK_CLIENT_STORAGE_APPLE)
+        override_glPixelStorei(name, value != 0);
+    else
         host_glPixelStoref(name, value);
+}
+
+// Core contexts have no client attributes; their calls are errors of the host.
+void override_glPushClientAttrib(GLbitfield mask) {
+    CGLContextObj context = CGLGetCurrentContext();
+    if (context != NULL && context->profile == 0 && context->client_attrib_depth < CGL_CLIENT_ATTRIB_STACK_DEPTH) {
+        int level = context->client_attrib_depth++;
+        context->client_attribs[level].saved = (mask & GL_CLIENT_PIXEL_STORE_BIT) != 0;
+        context->client_attribs[level].store = context->apple_pixel_store;
+    }
+    host_glPushClientAttrib(mask);
+}
+
+void override_glPopClientAttrib(void) {
+    CGLContextObj context = CGLGetCurrentContext();
+    if (context != NULL && context->client_attrib_depth > 0) {
+        int level = --context->client_attrib_depth;
+        if (context->client_attribs[level].saved)
+            context->apple_pixel_store = context->client_attribs[level].store;
+    }
+    host_glPopClientAttrib();
+}
+
+// GL_APPLE_texture_range: a program names the memory that a texture comes from, and how it likes the texture to be
+// stored. The host copies textures, so these are only kept, for the texture that is bound to the target. Texture 0 is
+// one of each context's own. Textures without an entry have the initial values; that of the storage hint is not in the
+// extension's text, and is GL_STORAGE_PRIVATE_APPLE on macOS 10.14.4, 26.7.3 and 27.3 (black-box observation).
+// https://registry.khronos.org/OpenGL/extensions/APPLE/APPLE_texture_range.txt
+struct texture_range {
+    struct texture_range *next;
+    CGLContextObj context;  // for texture 0
+    uint64_t shareGroup;
+    GLuint texture;
+    GLenum target;
+    GLint hint;
+    GLsizei length;
+    const GLvoid *pointer;
+};
+
+static _Atomic(struct texture_range *) g_textureRanges;
+static pthread_mutex_t g_textureRangesMutex = PTHREAD_MUTEX_INITIALIZER;
+
+// Drops the entries of a deleted texture, or, with texture 0, those of a context that goes away: of its own textures,
+// and of its share group's if it is the last one.
+static void forgetTextureRanges(CGLContextObj context, GLuint texture, int last) {
+    if (atomic_load_explicit(&g_textureRanges, memory_order_relaxed) == NULL)
+        return;
+    pthread_mutex_lock(&g_textureRangesMutex);
+    struct texture_range *kept = NULL, *next;
+    for (struct texture_range *range = g_textureRanges; range != NULL; range = next) {
+        next = range->next;
+        if (range->shareGroup == context->share_group
+            && (texture != 0 ? range->texture == texture : last || range->context == context)) {
+            free(range);
+        } else {
+            range->next = kept;
+            kept = range;
+        }
+    }
+    g_textureRanges = kept;
+    pthread_mutex_unlock(&g_textureRangesMutex);
+}
+
+static GLenum rangeBindingQuery(GLenum target) {
+    switch (target) {
+    case GL_TEXTURE_1D: return GL_TEXTURE_BINDING_1D;
+    case GL_TEXTURE_2D: return GL_TEXTURE_BINDING_2D;
+    case GL_TEXTURE_3D: return GL_TEXTURE_BINDING_3D;
+    case GL_TEXTURE_RECTANGLE: return GL_TEXTURE_BINDING_RECTANGLE;
+    case GL_TEXTURE_CUBE_MAP: return GL_TEXTURE_BINDING_CUBE_MAP;
+    case GL_TEXTURE_1D_ARRAY: return GL_TEXTURE_BINDING_1D_ARRAY;
+    case GL_TEXTURE_2D_ARRAY: return GL_TEXTURE_BINDING_2D_ARRAY;
+    default: return 0;
+    }
+}
+
+// Reads the values of the texture bound to target into *values, or, with the parameter that changes, sets that one from
+// there. Returns 0 with an error raised if there is no such target.
+static int textureRange(GLenum target, GLenum changed, struct texture_range *values) {
+    CGLContextObj context = CGLGetCurrentContext();
+    GLenum query = rangeBindingQuery(target);
+    if (context == NULL)
+        return 0;
+    if (query == 0)
+        return raiseGLError(GL_INVALID_ENUM);
+    GLint texture = 0;
+    host_glGetIntegerv(query, &texture);
+    struct texture_range initial = { .context = texture == 0 ? context : NULL, .shareGroup = context->share_group,
+                                     .texture = (GLuint) texture, .target = target, .hint = GL_STORAGE_PRIVATE_APPLE };
+    int ok = 1;
+    pthread_mutex_lock(&g_textureRangesMutex);
+    struct texture_range *range = g_textureRanges;
+    while (range != NULL && (range->shareGroup != initial.shareGroup || range->texture != initial.texture
+                             || range->context != initial.context || range->target != target))
+        range = range->next;
+    if (range == NULL && changed != 0 && (range = malloc(sizeof(*range))) != NULL) {
+        *range = initial;
+        range->next = g_textureRanges;
+        g_textureRanges = range;
+    }
+    if (changed == 0) {
+        *values = range != NULL ? *range : initial;
+    } else if (range == NULL) {
+        ok = 0;
+    } else if (changed == GL_TEXTURE_STORAGE_HINT_APPLE) {
+        range->hint = values->hint;
+    } else {
+        range->length = values->length;
+        range->pointer = values->pointer;
+    }
+    pthread_mutex_unlock(&g_textureRangesMutex);
+    return ok || raiseGLError(GL_INVALID_OPERATION);
+}
+
+void override_glTextureRangeAPPLE(GLenum target, GLsizei length, const GLvoid *pointer) {
+    struct texture_range values = { .length = length, .pointer = pointer };
+    if (length < 0)
+        raiseGLError(GL_INVALID_VALUE);
+    else
+        textureRange(target, GL_TEXTURE_RANGE_LENGTH_APPLE, &values);
+}
+
+void override_glGetTexParameterPointervAPPLE(GLenum target, GLenum pname, GLvoid **params) {
+    struct texture_range values;
+    if (pname != GL_TEXTURE_RANGE_POINTER_APPLE)
+        raiseGLError(GL_INVALID_ENUM);
+    else if (textureRange(target, 0, &values))
+        *params = (GLvoid *) values.pointer;
+}
+
+static void setStorageHint(GLenum target, GLint hint) {
+    struct texture_range values = { .hint = hint };
+    if (hint != GL_STORAGE_PRIVATE_APPLE && hint != GL_STORAGE_CACHED_APPLE && hint != GL_STORAGE_SHARED_APPLE)
+        raiseGLError(GL_INVALID_ENUM);
+    else
+        textureRange(target, GL_TEXTURE_STORAGE_HINT_APPLE, &values);
+}
+
+void override_glTexParameteri(GLenum target, GLenum pname, GLint value) {
+    if (pname == GL_TEXTURE_STORAGE_HINT_APPLE)
+        setStorageHint(target, value);
+    else
+        host_glTexParameteri(target, pname, value);
+}
+
+void override_glTexParameterf(GLenum target, GLenum pname, GLfloat value) {
+    if (pname == GL_TEXTURE_STORAGE_HINT_APPLE)
+        setStorageHint(target, value > 0 && value < 0x10000 ? (GLint) value : 0);
+    else
+        host_glTexParameterf(target, pname, value);
+}
+
+void override_glTexParameteriv(GLenum target, GLenum pname, const GLint *params) {
+    if (pname == GL_TEXTURE_STORAGE_HINT_APPLE)
+        setStorageHint(target, *params);
+    else
+        host_glTexParameteriv(target, pname, params);
+}
+
+void override_glTexParameterfv(GLenum target, GLenum pname, const GLfloat *params) {
+    if (pname == GL_TEXTURE_STORAGE_HINT_APPLE)
+        override_glTexParameterf(target, pname, *params);
+    else
+        host_glTexParameterfv(target, pname, params);
+}
+
+void override_glGetTexParameteriv(GLenum target, GLenum pname, GLint *params) {
+    struct texture_range values;
+    if (pname != GL_TEXTURE_STORAGE_HINT_APPLE && pname != GL_TEXTURE_RANGE_LENGTH_APPLE)
+        host_glGetTexParameteriv(target, pname, params);
+    else if (textureRange(target, 0, &values))
+        *params = pname == GL_TEXTURE_STORAGE_HINT_APPLE ? values.hint : values.length;
+}
+
+void override_glGetTexParameterfv(GLenum target, GLenum pname, GLfloat *params) {
+    struct texture_range values;
+    if (pname != GL_TEXTURE_STORAGE_HINT_APPLE && pname != GL_TEXTURE_RANGE_LENGTH_APPLE)
+        host_glGetTexParameterfv(target, pname, params);
+    else if (textureRange(target, 0, &values))
+        *params = (GLfloat) (pname == GL_TEXTURE_STORAGE_HINT_APPLE ? values.hint : values.length);
 }
 
 // QUIRK: glTexImage2D on level 0 of a texture specified from a surface

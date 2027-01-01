@@ -662,7 +662,8 @@ static void gli_get_clip_plane(GLIContext rend, GLenum a0, GLdouble *a1) {
 }
 static void gli_get_doublev(GLIContext rend, GLenum a0, GLdouble *a1) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, GLdouble *)) gli_host(101))(a0, a1);
+    extern void override_glGetDoublev(GLenum, GLdouble *);
+    override_glGetDoublev(a0, a1);
     if (acquired == 2)
         gl_release_transient();
 }
@@ -675,7 +676,8 @@ static GLenum gli_get_error(GLIContext rend) {
 }
 static void gli_get_floatv(GLIContext rend, GLenum a0, GLfloat *a1) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, GLfloat *)) gli_host(103))(a0, a1);
+    extern void override_glGetFloatv(GLenum, GLfloat *);
+    override_glGetFloatv(a0, a1);
     if (acquired == 2)
         gl_release_transient();
 }
@@ -819,13 +821,15 @@ static void gli_get_tex_level_parameteriv(GLIContext rend, GLenum a0, GLint a1, 
 }
 static void gli_get_tex_parameterfv(GLIContext rend, GLenum a0, GLenum a1, GLfloat *a2) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, GLenum, GLfloat *)) gli_host(126))(a0, a1, a2);
+    extern void override_glGetTexParameterfv(GLenum, GLenum, GLfloat *);
+    override_glGetTexParameterfv(a0, a1, a2);
     if (acquired == 2)
         gl_release_transient();
 }
 static void gli_get_tex_parameteriv(GLIContext rend, GLenum a0, GLenum a1, GLint *a2) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, GLenum, GLint *)) gli_host(127))(a0, a1, a2);
+    extern void override_glGetTexParameteriv(GLenum, GLenum, GLint *);
+    override_glGetTexParameteriv(a0, a1, a2);
     if (acquired == 2)
         gl_release_transient();
 }
@@ -1299,7 +1303,8 @@ static void gli_pop_attrib(GLIContext rend) {
 }
 static void gli_pop_client_attrib(GLIContext rend) {
     int acquired = gli_enter(rend);
-    ((void (*)(void)) gli_host(204))();
+    extern void override_glPopClientAttrib(void);
+    override_glPopClientAttrib();
     if (acquired == 2)
         gl_release_transient();
 }
@@ -1329,7 +1334,8 @@ static void gli_push_attrib(GLIContext rend, GLbitfield a0) {
 }
 static void gli_push_client_attrib(GLIContext rend, GLbitfield a0) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLbitfield)) gli_host(209))(a0);
+    extern void override_glPushClientAttrib(GLbitfield);
+    override_glPushClientAttrib(a0);
     if (acquired == 2)
         gl_release_transient();
 }
@@ -1914,28 +1920,32 @@ static void gli_tex_image2D(GLIContext rend, GLenum a0, GLint a1, GLenum a2, GLs
 }
 static void gli_tex_parameterf(GLIContext rend, GLenum a0, GLenum a1, GLfloat a2) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, GLenum, GLfloat)) gli_host(302))(a0, a1, a2);
+    extern void override_glTexParameterf(GLenum, GLenum, GLfloat);
+    override_glTexParameterf(a0, a1, a2);
     GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (acquired == 2)
         gl_release_transient();
 }
 static void gli_tex_parameterfv(GLIContext rend, GLenum a0, GLenum a1, const GLfloat *a2) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, GLenum, const GLfloat *)) gli_host(303))(a0, a1, a2);
+    extern void override_glTexParameterfv(GLenum, GLenum, const GLfloat *);
+    override_glTexParameterfv(a0, a1, a2);
     GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (acquired == 2)
         gl_release_transient();
 }
 static void gli_tex_parameteri(GLIContext rend, GLenum a0, GLenum a1, GLint a2) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, GLenum, GLint)) gli_host(304))(a0, a1, a2);
+    extern void override_glTexParameteri(GLenum, GLenum, GLint);
+    override_glTexParameteri(a0, a1, a2);
     GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (acquired == 2)
         gl_release_transient();
 }
 static void gli_tex_parameteriv(GLIContext rend, GLenum a0, GLenum a1, const GLint *a2) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, GLenum, const GLint *)) gli_host(305))(a0, a1, a2);
+    extern void override_glTexParameteriv(GLenum, GLenum, const GLint *);
+    override_glTexParameteriv(a0, a1, a2);
     GL_CHANGED(GL_CHANGES_TEXTURES, 0);
     if (acquired == 2)
         gl_release_transient();
@@ -2870,13 +2880,15 @@ static void gli_get_combiner_stage_parameterfv_NV(GLIContext rend, GLenum a0, GL
 }
 static void gli_texture_range_APPLE(GLIContext rend, GLenum a0, GLsizei a1, const GLvoid *a2) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, GLsizei, const GLvoid *)) gli_host(456))(a0, a1, a2);
+    extern void override_glTextureRangeAPPLE(GLenum, GLsizei, const GLvoid *);
+    override_glTextureRangeAPPLE(a0, a1, a2);
     if (acquired == 2)
         gl_release_transient();
 }
 static void gli_get_tex_parameter_pointerv_APPLE(GLIContext rend, GLenum a0, GLenum a1, GLvoid **a2) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, GLenum, GLvoid **)) gli_host(457))(a0, a1, a2);
+    extern void override_glGetTexParameterPointervAPPLE(GLenum, GLenum, GLvoid **);
+    override_glGetTexParameterPointervAPPLE(a0, a1, a2);
     if (acquired == 2)
         gl_release_transient();
 }
@@ -4916,7 +4928,8 @@ static void gli_wait_sync(GLIContext rend, GLsync a0, GLbitfield a1, GLuint64 a2
 }
 static void gli_get_integer64v_sync(GLIContext rend, GLenum a0, GLint64 *a1) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, GLint64 *)) gli_host(784))(a0, a1);
+    extern void override_glGetInteger64v(GLenum, GLint64 *);
+    override_glGetInteger64v(a0, a1);
     if (acquired == 2)
         gl_release_transient();
 }

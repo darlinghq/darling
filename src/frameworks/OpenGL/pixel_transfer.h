@@ -24,15 +24,16 @@ struct pixel_layout {
     size_t row, image, offset, end;
 };
 
-// Works the layout out from pixel store values. Returns 0 if the image does not fit in the address space.
+// Works the layout out from pixel store values; rowBytes, if it is not 0, is used in place of rowLength and alignment
+// (GL_APPLE_row_bytes). Returns 0 if the image does not fit in the address space.
 static inline int pixelLayout(struct pixel_layout *layout, size_t width, size_t height, size_t depth,
-                              size_t pixelBytes, size_t rowLength, size_t imageHeight, size_t alignment,
+                              size_t pixelBytes, size_t rowBytes, size_t rowLength, size_t imageHeight, size_t alignment,
                               size_t skipPixels, size_t skipRows, size_t skipImages) {
     size_t row, image, skip, part, last;
     if (__builtin_mul_overflow(rowLength ? rowLength : width, pixelBytes, &row) ||
         __builtin_add_overflow(row, alignment - 1, &row))
         return 0;
-    row -= row % alignment;
+    row = rowBytes ? rowBytes : row - row % alignment;
     if (__builtin_mul_overflow(imageHeight ? imageHeight : height, row, &image) ||
         __builtin_mul_overflow(skipImages, image, &skip) ||
         __builtin_mul_overflow(skipRows, row, &part) || __builtin_add_overflow(skip, part, &skip) ||
