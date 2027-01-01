@@ -1,6 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-only
-# Window channel unit proofs: one section per piece (shm, evq, proto, win), each with its mutations.
+# Window channel unit proofs: one section per piece (shm, evq, proto, win, draw), each with its mutations.
 # Usage: window.sh [--host arm64|x86_64] [--san address|thread|undefined] [--no-mut] [section...]   default: every section
 # Prints one line per case (ok, or FAIL name), then one line per mutation (caught, or NOT CAUGHT). Exit 1 if any case failed, a case count
 # differs from the expected one, or a mutation was not caught. A mutation is caught only if the test exits 1 and prints "FAIL <case>": a signal
@@ -9,18 +9,18 @@ set -uo pipefail
 D="$(cd "$(dirname "$0")/../.." && pwd)"; REPO="$(cd "$D/../../.." && pwd)"
 . "$REPO/src/startup/mldr/macos/host/host_arch.sh"
 ARCH=$HOST_ARCH; SAN=(); MUTS=1; SECTIONS=()
-usage() { echo "usage: window.sh [--host arm64|x86_64] [--san address|thread|undefined] [--no-mut] [shm|evq|proto|win]..." >&2; exit 2; }
+usage() { echo "usage: window.sh [--host arm64|x86_64] [--san address|thread|undefined] [--no-mut] [shm|evq|proto|win|draw]..." >&2; exit 2; }
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--host) shift; ARCH=${1:-}; case "$ARCH" in arm64 | x86_64) ;; *) usage ;; esac ;;
 	--san) shift; case "${1:-}" in address | thread | undefined) SAN=(-fsanitize="$1" -g) ;; *) usage ;; esac ;;
 	--no-mut) MUTS=0 ;;
-	shm | evq | proto | win) SECTIONS+=("$1") ;;
+	shm | evq | proto | win | draw) SECTIONS+=("$1") ;;
 	*) usage ;;
 	esac
 	shift
 done
-[ ${#SECTIONS[@]} -gt 0 ] || SECTIONS=(shm evq proto win)
+[ ${#SECTIONS[@]} -gt 0 ] || SECTIONS=(shm evq proto win draw)
 RUN="$(mktemp -d "${TMPDIR:-/tmp}/dh-window-$ARCH.XXXXXX")" || exit 2
 trap 'rm -rf "$RUN"' EXIT
 SRC="$RUN/src"; mkdir "$SRC" && cp "$D"/include/*.h "$D"/provider/window/*.[hc] "$D"/provider/dh_channel.h "$D"/provider/dh_region.[ch] "$D"/provider/dh_pbell.h "$D"/tests/window/*.[ch] "$D"/tests/window/standin/*.[ch] "$SRC/" 2> /dev/null
@@ -33,7 +33,12 @@ CF=(-arch "$ARCH" -std=c11 -O2 -Wall -Wextra -Werror)
 bounded() { perl -e 'alarm shift; exec @ARGV' "$@"; }
 # case_expect: cases a section prints; a wrong count (a test that stopped early) fails the run
 XSRC=() # more files of the same directory for the test being built (the window kind and the stand-ins)
-build() { local dir=$1 test=$2 x=(); shift 2; [ ${#XSRC[@]} -eq 0 ] || x=(-std=gnu11 "${XSRC[@]/#/$dir/}"); clang "${CF[@]}" -I"$dir" "$@" "$dir/$test.c" ${x[@]+"${x[@]}"} -o "$dir/$test" 2> "$dir/build.log"; }
+build() { # draw_test also needs the engine and the host frameworks
+	local dir=$1 test=$2 x=(); shift 2
+	[ ${#XSRC[@]} -eq 0 ] || x=(-std=gnu11 "${XSRC[@]/#/$dir/}")
+	[ "$test" = draw_test ] && x=("$dir/dh_draw.c" -framework IOSurface -framework CoreFoundation)
+	clang "${CF[@]}" -I"$dir" "$@" "$dir/$test.c" ${x[@]+"${x[@]}"} -o "$dir/$test" 2> "$dir/build.log"
+}
 section() { # name test expected_cases
 	local name=$1 t=$2 want=$3 out="$RUN/out-$1" rc
 	echo "== $name ($ARCH${SAN[*]:+ ${SAN[*]}})"
@@ -241,6 +246,27 @@ typedef struct { dh_win' '	pump(w);
 }
 
 typedef struct { dh_win'
+		;;
+	draw)
+		section draw draw_test 41
+		d() { mut draw_test dh_draw.c "$@"; }
+		d "damage: a surface gets the damage drawn into the other one too" 'd->sf[k].dmg = (box){ 0, 0, 0, 0 };' 'd->sf[0].dmg = d->sf[1].dmg = (box){ 0, 0, 0, 0 };'
+		d "a size change drawn with a small box gives the whole frame" 'd->sf[i].dmg = full; }' 'd->sf[i].dmg = (box){ 0, 0, 0, 0 }; }' 'd->pend = full;' '(void)full;'
+		d "a handed-over surface that reports not in use is not drawn into" 'if (d->sf[i].state == S_RETIRED && !IOSurfaceIsInUse(d->sf[i].s))' 'if (!IOSurfaceIsInUse(d->sf[i].s))'
+		d "a surface still in use is not drawn into" 'if (d->sf[i].state == S_RETIRED && !IOSurfaceIsInUse(d->sf[i].s))' 'if (d->sf[i].state == S_RETIRED)'
+		d "new surfaces are written before the region lock is taken" 'dhw_unlock(r, DHW_LOCK_PROVIDER);
+			int st = resize(d, w, h);' 'int st = resize(d, w, h);
+			dhw_unlock(r, DHW_LOCK_PROVIDER);'
+		d "a size that changes twice: no more than one restart" 'attempt < 2' 'attempt < 3'
+		d "ARGB_BE words become BGRA" 'dhw_row_to_bgra(dst + j * ds + (size_t)b->x0 * 4, src + (size_t)j * ss + (size_t)b->x0 * 4, b->x1 - b->x0, d->c.order, d->c.alpha);' 'memcpy(dst + j * ds + (size_t)b->x0 * 4, src + (size_t)j * ss + (size_t)b->x0 * 4, (size_t)(b->x1 - b->x0) * 4);'
+		d "limit: free gives all the bytes back" 'unreserve(d->c.lim_conn, pair_bytes(d->sw, d->sh)); unreserve(d->c.lim_prov, pair_bytes(d->sw, d->sh));' ''
+		d "limit: a provider refusal gives back the connection's share" '{ unreserve(d->c.lim_conn, n); return DHD_LIMIT; }' 'return DHD_LIMIT;'
+		d "after a failure there is no spin" 'd->spin_ok = got;' 'd->spin_ok = 1;'
+		d "bad frame: w 0 is skipped and the lock released" 'dhw_unlock(r, DHW_LOCK_PROVIDER);
+			memset(&d->pend' 'memset(&d->pend'
+		d "hostile box" '	if (b->x1 > w) b->x1 = w;
+	if (b->y1 > h) b->y1 = h;' '	(void)w; (void)h;'
+		d "crc: the result is the CRC of the finished surface" 'c = crc_tab[(c ^ p[j * stride + i]) & 0xFF] ^ (c >> 8);' 'c = crc_tab[(c ^ p[j * stride + i]) & 0xFF] ^ (c >> 7);'
 		;;
 	esac
 done
