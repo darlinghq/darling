@@ -10,6 +10,7 @@
 // closing a channel or disconnecting while another thread is in a call is memory-safe. A mapping from dh_map is gone when the last call
 // leaves after a close: the caller must not use the memory after dh_unmap, a close or a disconnect.
 //
+// After a fork the child must not use the connections and channels of the parent: Mach rights are not inherited, so the records name nothing there.
 // dh_map of a region that is already mapped returns the SAME address and length (the flags must be the same, else DH_E_INVAL) and counts one
 // more map; each dh_map needs its own dh_unmap, and the last one unmaps. So two threads may map the same region.
 #ifndef DH_CLIENT_CHAN_H
@@ -55,12 +56,13 @@ DH_HIDDEN int32_t dh_cchan_region(const dh_cchan *c, uint32_t id, uint64_t *addr
 // Waits for doorbell `which` (0 or 1) like dh_bell_wait (ANY message ends it) and empties it, in slices of 100 ms. After each slice without a
 // doorbell it sends a DH_MSG_CONN_PING (timeout 0) to the connection port, so a dead provider ends the wait within one slice (also with
 // timeout_us 0 and DH_WAIT_FOREVER). DH_OK, DH_E_TIMEOUT, DH_E_HANDLE (the channel was closed by this process during or before the wait),
-// DH_E_PROVIDER_GONE (the provider is dead). Every "the connection is gone" result comes from dh_conn_check, the one function that later
-// says DH_E_DISCONNECTED for a connection the provider closed by policy. DH_E_UNSUPPORTED: no such bell. One waiter per bell: several are
+// DH_E_DISCONNECTED (the provider ended the connection by policy), DH_E_PROVIDER_GONE (the provider is dead). Every "the connection is gone" result
+// comes from dh_conn_check, the one function that says DH_E_DISCONNECTED for a connection the provider closed by policy. DH_E_UNSUPPORTED: no such bell. One waiter per bell: several are
 // memory-safe, but they take each other's wake-ups. Two threads may wait on the two bells; each is woken only by its own.
 DH_HIDDEN int32_t dh_cchan_wait(dh_cchan *c, uint32_t which, uint32_t timeout_us);
-// Rings the provider's doorbell `which` after a publish or release. Never blocks. DH_OK (a full queue counts), the conn_check result for a
-// dead port, DH_E_UNSUPPORTED (no such bell).
+// Rings the provider's doorbell `which` after a publish or release. Never blocks. DH_OK (a full queue counts). The reasons of a wait: DH_E_HANDLE
+// (closed by this process), DH_E_DISCONNECTED, DH_E_PROVIDER_GONE, all from dh_conn_check. With a live connection and a dead bell the provider closed
+// this channel alone: DH_E_HANDLE too, as the channel no longer exists. DH_E_UNSUPPORTED (no such bell).
 DH_HIDDEN int32_t dh_cchan_ring(dh_cchan *c, uint32_t which);
 
 // A guest doorbell: *rx a new receive right (default queue limit: the private libSystem must not grow), *tx a send right to it under the same
@@ -74,6 +76,6 @@ DH_HIDDEN void dh_cchan_bell_free(mach_port_t *rx, mach_port_t *tx);
 // Called by dh_disconnect, after the connection's handle is stale: closes every record of conn.
 DH_HIDDEN void dh_cchan_drop_conn(uint32_t conn);
 // 0: conn is a live connection of this process. DH_E_HANDLE: it is not. With ping also the liveness probe every call makes (DH_E_PROVIDER_GONE
-// for a dead provider). Defined in dh_client.c.
+// for a dead provider), after it has read the provider's notice, so DH_E_DISCONNECTED for a connection the provider closed by policy. Defined in dh_client.c.
 DH_HIDDEN int32_t dh_conn_check(uint32_t conn, int ping);
 #endif

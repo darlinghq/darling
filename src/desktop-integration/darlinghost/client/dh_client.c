@@ -327,6 +327,7 @@ int32_t dh_disconnect(uint32_t conn)
 	pthread_mutex_lock(&mu);
 	struct slot *s = find(conn);
 	if (!s) { pthread_mutex_unlock(&mu); return DH_E_HANDLE; }
+	poll_notice(s); // before the slot is freed: a connection the provider ended by policy is still told as that
 	mach_port_t port = s->port, client = s->client;
 	int dead = s->dead || s->notice, told = s->notice;
 	s->state = S_FREE; s->port = s->client = MACH_PORT_NULL; // the generation advances at the next connect, so this handle is stale at once
@@ -340,6 +341,10 @@ int32_t dh_disconnect(uint32_t conn)
 // See dh_client_chan.h. With ping, also the liveness probe that use() makes.
 int32_t dh_conn_check(uint32_t conn, int ping)
 {
+	pthread_mutex_lock(&mu);
+	struct slot *s = find(conn);
+	if (ping && s) poll_notice(s); // a provider that ended the connection by policy said so before it closed anything: the notice is read first
+	pthread_mutex_unlock(&mu);
 	if (ping) return use(conn);
 	pthread_mutex_lock(&mu);
 	int32_t r = find(conn) ? DH_OK : DH_E_HANDLE;

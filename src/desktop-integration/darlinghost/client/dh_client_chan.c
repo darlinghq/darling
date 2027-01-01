@@ -191,8 +191,9 @@ int32_t dh_cchan_wait(dh_cchan *c, uint32_t which, uint32_t timeout_us)
 int32_t dh_cchan_ring(dh_cchan *c, uint32_t which)
 {
 	if (which >= DH_CCHAN_BELLS || c->tx[which] == MACH_PORT_NULL) return DH_E_UNSUPPORTED;
+	if (dh_cchan_closing(c)) return DH_E_HANDLE; // closed by this process, as for a wait
 	int32_t r = dh_bell_ring(c->tx[which]);
-	if (r == DH_E_PROVIDER_GONE) { int32_t g = dh_conn_check(c->conn, 1); return g ? g : r; }
+	if (r == DH_E_PROVIDER_GONE) { int32_t g = dh_conn_check(c->conn, 1); return g ? g : DH_E_HANDLE; } // the connection is fine: the provider closed this channel alone
 	return r;
 }
 
