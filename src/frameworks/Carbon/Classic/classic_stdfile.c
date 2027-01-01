@@ -779,7 +779,7 @@ static void draw_item(void *dialog, int16_t item)
 	if (item == s->it_list)
 		draw_list(box, s);
 	else if (item == s->it_scroll)
-		draw_scroll(box, s);
+		draw_scroll(s);
 	else if (item == s->it_dir)
 		draw_directory(box, s);
 }
