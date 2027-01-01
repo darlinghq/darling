@@ -19,6 +19,7 @@
 
 #import <Foundation/Foundation.h>
 #import "SPArchitecture.h"
+#include <sys/types.h>
 
 extern NSString * const SPRelaunchArgument;
 
@@ -29,3 +30,7 @@ NSString *SPProcessorName(SPArchitecture architecture);
 
 // Returns a posix_spawn error number, or zero when the executable started.
 int SPRelaunchForPane(SPArchitecture architecture, NSString *path, NSString *anchor, NSPoint topLeft);
+
+SPArchitecture SPChooseExecutableArchitecture(NSArray *paneArchitectures, NSString *executable);
+int SPSpawnArchitecture(SPArchitecture architecture, const char *executable, char *const argv[],
+    int socket, pid_t *child);

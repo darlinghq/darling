@@ -19,7 +19,7 @@
 
 #import "SPPaneCatalog.h"
 
-@class SPGridView, SPNavigation, NSPreferencePane;
+@class SPGridView, SPNavigation, NSPreferencePane, SPRemotePane;
 @class SPWindowController;
 
 @protocol SPWindowControllerDelegate <NSObject>
@@ -52,7 +52,8 @@
     NSMutableArray *_history;          // pane identifiers, NSNull for the grid
     NSInteger _historyIndex;
     BOOL _navigating;
-    SPNavigation *_pendingNavigation;
+    SPNavigation *_pendingNavigation, *_remoteNavigation;
+    SPRemotePane *_remote;
     NSPreferencePane *_leaveController;
     SEL _leaveAction;
     id<SPWindowControllerDelegate> _delegate;
