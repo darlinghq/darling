@@ -175,4 +175,11 @@ echo "$O" | grep -q "twice" || fail "a repeated fn line was not named: $O"
 O=$(try3 "fn sy_set 2:count=3 4:in" "fn sy_set 2:count=3 4:in
 fn dh_host_resolve") && fail "a host-only name was accepted in the table"
 echo "$O" | grep -q "host-only" || fail "a host-only name was not named: $O"
+# A change of comments in the header changes nothing: the check reads tokens, not text.
+O=$(try3h "// a line comment" "// a line comment, changed
+/* and a new block comment, with a dh_fake(uint32_t x) prototype in it */") || fail "a comment-only change broke the check: $O"
+# A table that is missing, or no longer the header's, is refused (in --model too).
+rm -rf "$OUT/gc/s6"; mkdir -p "$OUT/gc/s6"; cp -R "$S"/synth.[ch] "$S/synth.hostlib" "$OUT/gc/s6/"
+O=$(python3 -I "$HERE/hostlib_gen_check.py" synth "$OUT/gc/s6" --model 2>&1) && fail "a missing table was accepted in --model"
+echo "$O" | grep -q "no gen/synth.c" || fail "a missing table was not named: $O"
 echo "ok: the generator check reads every field of a struct or refuses it by name"

@@ -82,6 +82,7 @@ leg() { # leg ARCH: build with -arch ARCH, run with `arch -ARCH` when ARCH is no
 	echo "== $a: winalloc_test"
 	"${run[@]+"${run[@]}"}" "$o/winalloc_test"
 }
+python3 -I "$T/hostlib/hostlib_gen_check.py" libdarlinghost --model
 for a in "${legs[@]}"; do leg "$a" 2>&1 | tee "$D/out_$a.txt"; [ "${PIPESTATUS[0]}" = 0 ] || exit 1; done
 if [ "${#legs[@]}" -gt 1 ]; then # the same checks on every host arch
 	for a in "${legs[@]}"; do sed "s/$a/ARCH/g" "$D/out_$a.txt" > "$D/norm_$a.txt"; done
@@ -100,6 +101,6 @@ fi
 echo "== gen check"
 python3 -I "$T/hostlib/hostlib_gen_check.py" trivial
 OUT="$D/gencheck" bash "$T/hostlib/gen_check_test.sh"
-echo "== libdarlinghost model"
-python3 -I "$T/hostlib/hostlib_gen_check.py" libdarlinghost --model
+echo "== libdarlinghost model and table"
+OUT="$D/dhdump" bash "$T/hostlib/dump_check.sh"
 echo "host_legs: ok (${legs[*]})"

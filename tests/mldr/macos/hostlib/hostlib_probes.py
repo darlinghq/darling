@@ -104,6 +104,13 @@ MUT = [
  ('dh_present counts its pixels by n_rects', "src/startup/mldr/emu/hostlib/libdarlinghost.hostlib", 'fn dh_present 4:count=5 6:count=7', 'fn dh_present 4:count=7 6:count=7', 'host_legs.sh', 'not the one after the pointer'),
  ('dh_present counts its rects by buf_bytes', "src/startup/mldr/emu/hostlib/libdarlinghost.hostlib", 'fn dh_present 4:count=5 6:count=7', 'fn dh_present 4:count=5 6:count=5', 'host_legs.sh', 'not the one after the pointer'),
  ('dh_vdec_submit counts its single record', "src/startup/mldr/emu/hostlib/libdarlinghost.hostlib", 'fn dh_vdec_submit 4:count=5', 'fn dh_vdec_submit 3:count=5 4:count=5', 'host_legs.sh', 'not the one after the pointer'),
+ ('a libdarlinghost struct has a wrong i386 alignment', "src/startup/mldr/emu/hostlib/gen/libdarlinghost.c", '{ 40, 40, 40 }, { 4, 4, 4 }, 2380 /* dh_window_desc */', '{ 40, 40, 40 }, { 1, 4, 4 }, 2380 /* dh_window_desc */', 'host_legs.sh', 'gen/libdarlinghost.c differs'),
+ ('a libdarlinghost function is dropped from the table (checker)', "src/startup/mldr/emu/hostlib/gen/libdarlinghost.c", '\t{ 3536 /* dh_window_set */, 65, 36, 1 },\n', '', 'host_legs.sh', 'gen/libdarlinghost.c differs'),
+ ('a libdarlinghost function is dropped from the table (dump)', "src/startup/mldr/emu/hostlib/gen/libdarlinghost.c", '\t{ 3536 /* dh_window_set */, 65, 36, 1 },\n', '', 'dump_check.sh', "the table's functions differ from the fn lines"),
+ ('the libdarlinghost table is out of order', "src/startup/mldr/emu/hostlib/gen/libdarlinghost.c", '\t{ 3144 /* dh_audio_clock */, 0, 0, 1 },\n\t{ 3159 /* dh_audio_close */, 5, 1, 0 },\n', '\t{ 3159 /* dh_audio_close */, 5, 1, 0 },\n\t{ 3144 /* dh_audio_clock */, 0, 0, 1 },\n', 'dump_check.sh', 'hl_dump refused the table'),
+ ('a host-only name takes the place of dh_audio_write in the table', "src/startup/mldr/emu/hostlib/gen/libdarlinghost.c", '"dh_audio_write\\0"', '"dh_bs_check_in\\0"', 'dump_check.sh', 'a host-only name is in the table'),
+ ('the ABI hash is zero', "src/startup/mldr/macos/hostlib/hl_abi_hash.h", 'uint64_t h = 0xcbf29ce484222325ull;', 'uint64_t h = 0xcbf29ce484222325ull; if (h) return 0;', 'dump_check.sh', 'no ABI hash'),
+ ('the ABI hash is the same for every library', "src/startup/mldr/macos/hostlib/hl_abi_hash.h", 'uint64_t h = 0xcbf29ce484222325ull;', 'uint64_t h = 0xcbf29ce484222325ull; if (h) return 1;', 'dump_check.sh', "the ABI hash is the test library's"),
 ]
 
 def sh(cmd, env, cwd):

@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Checks that gen/LIB.c is what hostlib-gen.py would write for LIB.hostlib and LIB.h.
 
-    hostlib_gen_check.py LIB [<dir>] [--write | --model]
+    hostlib_gen_check.py LIB [<dir>] [--model] [--write]
 
 hostlib-gen.py needs clang.cindex and Linux's nm -D, so on macOS gen/LIB.c is written by hand in the generator's
 format (--write rewrites it from the model below). This rebuilds the table from the header's prototypes and the
@@ -350,8 +350,8 @@ def check_rules(fname, ptypes, names, anns, structs):
 
 
 def main():
-    if not re.fullmatch(r"\w+", LIB) or len(POS) > 1 or len(ARGS) > 2 or any(a.startswith("-") for a in POS) or WRITE and MODEL:
-        die("usage: hostlib_gen_check.py LIB [<dir>] [--write | --model]")
+    if not re.fullmatch(r"\w+", LIB) or len(POS) > 1 or len(ARGS) > 3 or any(a.startswith("-") for a in POS):
+        die("usage: hostlib_gen_check.py LIB [<dir>] [--model] [--write]")
     if WRITE and os.environ.get("CI"):
         die("--write is refused when CI is set: CI only checks")
     for f in (LIB + ".hostlib",) + (() if MODEL else (LIB + ".c",)):
@@ -420,8 +420,8 @@ def main():
         print("skipped: exports_check (--model: there is no provider source for %s)" % LIB)
         print("ok: model of %s: %d functions with valid annotations, %d structs equal in the i386, x86_64 and ppc32 ABIs, "
               "and the header's own size asserts hold in all three" % (HDR, len(funcs), len(structs)))
-        return
-    exports_check(names)
+    else:
+        exports_check(names)
 
     types, fields, params, by = [], [], [], {}
 
@@ -545,6 +545,8 @@ def main():
         open(os.path.join(D, "gen/%s.c" % LIB), "w").write(want)
         print("wrote %s" % os.path.join(D, "gen/%s.c" % LIB))
         sys.exit(3)
+    if not os.path.isfile(os.path.join(D, "gen/%s.c" % LIB)):
+        die("no gen/%s.c under %s (--write writes it)" % (LIB, D))
     have = open(os.path.join(D, "gen/%s.c" % LIB)).read()
     if want == have:
         print("ok: gen/%s.c matches %s.hostlib and the compilers' layouts" % (LIB, LIB))
