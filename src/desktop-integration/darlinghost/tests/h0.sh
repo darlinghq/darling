@@ -8,7 +8,7 @@
 #   DH_TEST_LIBSYSTEM  the private libSystem.B.dylib (default build-macos/libsystem/libSystem.B.dylib)
 # Each run builds into a fresh build-macos/darlinghost/run-* directory; old ones are left alone.
 set -uo pipefail
-EXPECT_COMMON=219 # provider 97, dh-run 20, bootstrap 65, host-side 37; the native guest section adds 60 (bootstrap 59 + 3 + 3 of the log queue: set by reading, not run)
+EXPECT_COMMON=219 # provider 97, dh-run 20, bootstrap 65, host-side 37; the native guest section adds the rest: 279 cases run with the log queue, 273 without it
 D="$(cd "$(dirname "$0")/.." && pwd)"; REPO="$(cd "$D/../../.." && pwd)"; MLDR="$REPO/src/startup/mldr/macos"; LS="$MLDR/libsystem"; MS="$MLDR/machsrv"
 . "$MLDR/host/host_arch.sh"
 ARCH=$HOST_ARCH; BATCH=1000; SAN=()
@@ -122,6 +122,7 @@ for c in resolve resolve-nopv resolve-big resolve-x resolve-noname died rights p
 	H0_LOG="$RUN/host-$c.log" bound 150 "$RUN/out-host-$c" "$B/h0_host_client" "$B/dh-provider" $c 2> "$RUN/host-$c.log"; rc=$?; relay "host-client $c" $rc < "$RUN/out-host-$c"
 done
 echo "== native arm64 guest"
+mkdir -p "$RUN/guest-home" "$RUN/guest-tmp"; export HOME="$RUN/guest-home" CFFIXED_USER_HOME="$RUN/guest-home" TMPDIR="$RUN/guest-tmp" # a guest works in folders of the run, never in the real home
 case "$ARCH" in
 arm64)
 	DYLD="${DH_TEST_DYLD:-$REPO/build-macos/dyld/out/dyld}"; LSDYLIB="${DH_TEST_LIBSYSTEM:-$REPO/build-macos/libsystem/libSystem.B.dylib}"
