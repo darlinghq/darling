@@ -19,6 +19,7 @@
 #include <fcntl.h>
 #include <mach/mach_vm.h>
 #include <math.h>
+#include <dirent.h>
 #include <pthread.h>
 #include <signal.h>
 #include <stdatomic.h>
@@ -613,6 +614,17 @@ static void t_dead_stream(void)
 // and the stream plays on to its 96000 frames.
 static char cap_base[400];
 static uint64_t clk_consumed(const dh_audio_clock_t *c) { return ((uint64_t)c->consumed_hi << 32) | c->consumed_lo; }
+static volatile uint32_t *hostile_head; // the head word of a ring, set by a helper thread: the stream is then ended by its next pull
+static volatile long smash_at;
+static void *head_smasher(void *a) { (void)a; pause_ms(300); __atomic_store_n(&smash_at, now_ms(), __ATOMIC_SEQ_CST); __atomic_store_n(hostile_head, 0x7fffffffu, __ATOMIC_SEQ_CST); return 0; }
+static int cap_files(void)
+{
+	char dir[400], pre[100]; int n = 0; snprintf(dir, sizeof dir, "%s", cap_base); char *sl = strrchr(dir, '/'); if (!sl) return -1; *sl = 0;
+	snprintf(pre, sizeof pre, "%s.", strrchr(cap_base, '/') + 1);
+	DIR *d = opendir(dir); if (!d) return -1;
+	for (struct dirent *e; (e = readdir(d));) n += !strncmp(e->d_name, pre, strlen(pre));
+	closedir(d); return n;
+}
 static void t_clocked(void)
 {
 	uint32_t h, w = 0, hb; dh_audio_desc d; static uint8_t z[480 * 4]; static float o[64 * 2]; dh_audio_clock_t c; uint32_t got = 0;
@@ -639,8 +651,26 @@ static void t_clocked(void)
 	// a provider that wakes late: ticks beyond the catch-up are overruns
 	kill(prov, SIGSTOP); pause_ms(150); kill(prov, SIGCONT); pause_ms(100);
 	expect("  a provider stopped for 150 ms: at least 5 overruns counted (two ticks are caught up)", stat1("aoverruns") - over0 >= 5, 1);
-	dh_audio_close(CONN, hb); g_fast = DHA_X_FAST;
+	dh_audio_close(CONN, hb);
+	// a stream that ends (a broken head word) wakes a writer that waits: the tick rings when the status turns (else the writer learns it when its 3 s end)
+	{ uint32_t hd, ww = 0; uint64_t ha = 0; static uint8_t fz[512 * 2]; pthread_t th;
+	  expect("  a channel for the dead stream", open_a(1, DH_AFMT_S16LE, 256, &hd, &d), DH_OK);
+	  dh_cchan *cc = dh_cchan_enter(CONN, hd, DH_CK_AUDIO);
+	  if (cc && !dh_cchan_region(cc, 1, &ha)) { hostile_head = (volatile uint32_t *)(uintptr_t)ha; pthread_create(&th, 0, head_smasher, 0); }
+	  long tw = now_ms(); int32_t rw = DH_OK; while (rw == DH_OK && now_ms() - tw < 5000) rw = wr(hd, fz, 200, 2, 3000000, &ww);
+	  long tdone = now_ms();
+	  if (cc) { pthread_join(th, 0); dh_cchan_leave(cc); }
+	  long dw = smash_at ? tdone - smash_at : 99999;
+	  expect("  a writer that waits learns at once that the stream ended: DH_E_DISCONNECTED in under 1 s", rw == DH_E_DISCONNECTED && dw < 1000, 1);
+	  dh_audio_close(CONN, hd); }
+	g_fast = DHA_X_FAST;
 	expect("  back to the baseline", back(1), 0);
+	// the number of capture files of a provider is limited (64): 100 clocked opens make 64 files in all
+	g_fast = 0;
+	{ uint32_t hh; for (int i = 0; i < 100; i++) if (!open_a(1, DH_AFMT_S16LE, 256, &hh, &d)) dh_audio_close(CONN, hh);
+	  expect("  100 clocked opens: the capture files are 64, no more", cap_files(), 64); }
+	g_fast = DHA_X_FAST;
+	expect("  the 100 channels are closed again", wait_stat("chans", 0), 0); // after the baseline check: 100 timers leave worker threads and stack address space that no leak check should read
 }
 
 // A close while the provider hangs (SIGSTOP by its pid): the client marks the connection at the first request that runs into its limit, and every close after
@@ -1132,7 +1162,8 @@ int main(int argc, char **argv)
 	if (machsrv_init(&S) || machsrv_declare(&S, name) == MACH_PORT_NULL) return 2;
 	char *plain[] = { argv[1], "--test", NULL }, *mem[] = { argv[1], "--test", "--test-conn-mem-cap", "200000", NULL }, *offs[] = { argv[1], "--offscreen", NULL };
 	// As dh-run does (dh_test_spawn.h): the Mac's own bootstrap port, which CoreAudio needs, machsrv's port only as the registered triple.
-	if (!strcmp(mode, "clocked")) { snprintf(cap_base, sizeof cap_base, "%s/dhcap-%d", getenv("TMPDIR") ? getenv("TMPDIR") : "/tmp", (int)getpid()); setenv("DH_AUDIO_CAPTURE", cap_base, 1); setenv("DH_AUDIO_CAPTURE_FRAMES", "24000", 1); }
+	// DHA_CAP_DIR is the run folder of audio_channel.sh: the capture files stay there, nothing is left in TMPDIR
+	if (!strcmp(mode, "clocked")) { snprintf(cap_base, sizeof cap_base, "%s/dhcap-%d", getenv("DHA_CAP_DIR") ? getenv("DHA_CAP_DIR") : getenv("TMPDIR") ? getenv("TMPDIR") : "/tmp", (int)getpid()); setenv("DH_AUDIO_CAPTURE", cap_base, 1); setenv("DH_AUDIO_CAPTURE_FRAMES", "24000", 1); }
 	int sp = dh_test_spawn_provider(&S, !strcmp(mode, "mem") ? mem : off ? offs : plain, &prov);
 	if (sp || prov <= 0) { prov = 0; return 3; }
 	for (int i = 0; i < 1100 && S.table[0].kind != MS_CHECKED_IN; i++) machsrv_step(&S, 10);

@@ -5,7 +5,7 @@
 # One line per case; exits 1 if a case failed or, without --only, if the number of cases is not the expected one. The device case feeds the
 # output device digital silence (DH_AENG_MUTE, offered to a --test provider and a DH_TEST driver only); a host without a device prints SKIP.
 set -uo pipefail
-want_of() { case "$1" in main) echo 106 ;; mem) echo 7 ;; device) echo 28 ;; devkill) echo 6 ;; killmany) echo $((6 * ${AUDIO_KILLS:-20})) ;; seqlock) echo 17 ;; clocked) echo 16 ;; start) echo 27 ;; startdie) echo 5 ;; devquery) echo 21 ;; devthreads) echo 12 ;; ringhostile) echo 5 ;; offscreen) echo 8 ;; kill) echo 6 ;; *) echo 0 ;; esac; } # cases per mode; a host with no device runs 3 of the 12 device cases
+want_of() { case "$1" in main) echo 106 ;; mem) echo 7 ;; device) echo 28 ;; devkill) echo 6 ;; killmany) echo $((6 * ${AUDIO_KILLS:-20})) ;; seqlock) echo 16 ;; clocked) echo 20 ;; start) echo 27 ;; startdie) echo 5 ;; devquery) echo 21 ;; devthreads) echo 12 ;; ringhostile) echo 5 ;; offscreen) echo 8 ;; kill) echo 6 ;; *) echo 0 ;; esac; } # cases per mode; a host with no device runs 3 of the 12 device cases
 D="$(cd "$(dirname "$0")/.." && pwd)"; REPO="$(cd "$D/../../.." && pwd)"; MLDR="$REPO/src/startup/mldr/macos"; MS="$MLDR/machsrv"
 . "$MLDR/host/host_arch.sh"
 ARCH=$HOST_ARCH; SAN=(); PSAN=(); MODES="main mem device offscreen kill devkill clocked seqlock start startdie devquery devthreads ringhostile killmany"; ONLY=
@@ -22,7 +22,7 @@ while [ $# -gt 0 ]; do
 done
 RUN="$REPO/build-macos/darlinghost/audio-chan-$(date +%Y%m%d-%H%M%S)-$$-$ARCH"
 mkdir -p "$REPO/build-macos/darlinghost" && mkdir "$RUN" || { echo "FAIL cannot create $RUN" >&2; exit 2; }
-export ASAN_OPTIONS=detect_leaks=0:symbolize=0 TSAN_OPTIONS=symbolize=0; n=0; bad=0; want=0
+export DHA_CAP_DIR="$RUN"; export ASAN_OPTIONS=detect_leaks=0:symbolize=0 TSAN_OPTIONS=symbolize=0; n=0; bad=0; want=0
 # bound SECS OUT CMD...: CMD with stdout and stderr in OUT and a time limit (TERM, then KILL 20 s later). Exit status 142 on the limit.
 bound() {
 	perl -e 'use Errno; setpgrp(0, 0); my ($t, $o) = (shift, shift); my $late = 0; open STDOUT, ">", $o or exit 126; open STDERR, ">&STDOUT";
@@ -60,8 +60,9 @@ for m in $MODES; do
 	[ -n "$ONLY" ] || [ "$sk" -gt 0 ] || [ "$c" = "$w" ] || { echo "FAIL $m: ran $c cases, expected $w"; bad=$((bad + 1)); }
 done
 if [ ${#SAN[@]} -gt 0 ]; then
-	c=$(cat "$RUN"/out-* "$RUN"/[a-qs-z]*.log | grep -c 'Sanitizer: ') # not ringhostile.log: its report is the known exposure that mode waits on; n=$((n + 1)); want=$((want + 1))
+	c=$(cat "$RUN"/out-* "$RUN"/*.log | grep -c 'Sanitizer: '); n=$((n + 1)); want=$((want + 1))
 	if [ "$c" = 0 ]; then echo "ok   no sanitizer report"; else echo "FAIL sanitizer reports: $c"; bad=$((bad + 1)); fi
 fi
 nw=$(cat "$RUN"/out-* | grep -c '^WAIT '); echo "== $n cases, $bad failed, $nw waiting"
+[ "$nw" -eq 0 ] || { echo "NOT GREEN: $nw cases wait for a fix and did not run"; bad=$((bad + 1)); }
 [ "$bad" -eq 0 ]
