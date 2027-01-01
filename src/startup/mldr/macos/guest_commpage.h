@@ -13,6 +13,14 @@
 #include <mach/mach_time.h>
 #include <mach/mach_vm.h>
 #include "gmem.h"
+#include "host/ha_clock.h"
+
+/* The host clocks a refresh reads; guest_commpage_test replaces them. */
+#ifndef GUEST_COMMPAGE_ABSOLUTE
+#define GUEST_COMMPAGE_ABSOLUTE() mach_absolute_time()
+#define GUEST_COMMPAGE_CONTINUOUS() mach_continuous_time()
+#define GUEST_COMMPAGE_BOOTTIME() ha_clock_boottime_usec()
+#endif
 
 #define GUEST_COMMPAGE32      0xffff0000ull     /* i386: inside the window, at its own address */
 #define GUEST_COMMPAGE64      0x7fffffe00000ull /* x86_64: outside the window */
@@ -93,7 +101,8 @@ static inline void guest_commpage_clock_init(struct guest_commpage_clock *c, uin
 	c->ns_base = (uint64_t)((unsigned __int128)ticks * 1000000000u / freq);
 }
 
-/* What the guest reads at host time `ticks`: for gettimeofday's third argument and for deadlines. */
+/* What the guest reads at host time `ticks`, which must not be before the init: for gettimeofday's third argument.
+ * A deadline is converted by its difference from the present, not by this. */
 static inline uint64_t guest_commpage_ns(const struct guest_commpage_clock *c, uint64_t ticks)
 {
 	const uint64_t d = ((ticks << c->tsc_scale) - c->tsc_base) << c->shift;
@@ -109,28 +118,31 @@ static inline void guest_commpage_put_clock(uint8_t *page, const struct guest_co
 	guest_commpage_put(page, 0x68, 1, 4); /* generation: 0 makes the guest wait for ever */
 }
 
-/* Continuous time minus absolute time, and the boot time. Both change only when the host wakes (or its clock is set),
- * so they are rewritten when the difference grew by 1 ms or more; it never shrinks. `page` is writable. */
-static inline void guest_commpage_set_times(uint8_t *page, const struct guest_commpage_clock *c, uint64_t asleep_ticks)
+/* Continuous time minus absolute time grows when the host wakes: rewritten when it grew by 1 ms or more, and it never
+ * shrinks. The boot time also moves when the host's clock is set, so it is compared at every refresh. `page` is
+ * writable. */
+static inline void guest_commpage_set_times(uint8_t *page, const struct guest_commpage_clock *c, uint64_t asleep_ticks,
+					    uint64_t boottime_usec)
 {
 	uint64_t *cont = (uint64_t *)(page + 0xc0), *boot = (uint64_t *)(page + 0xc8);
 	const uint64_t ns = (uint64_t)((unsigned __int128)asleep_ticks * 1000000000u / c->freq);
 	uint64_t old = __atomic_load_n(cont, __ATOMIC_RELAXED);
-	const int first = !__atomic_load_n(boot, __ATOMIC_RELAXED);
-	do {
-		if (!first && ns < old + 1000000) return;
-	} while (!__atomic_compare_exchange_n(cont, &old, ns, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED));
-	struct timeval tv = { 0, 0 };
-	size_t n = sizeof tv;
-	int name[2] = { CTL_KERN, KERN_BOOTTIME };
-	if (sysctl(name, 2, &tv, &n, NULL, 0) == 0)
-		__atomic_store_n(boot, (uint64_t)tv.tv_sec * 1000000 + (uint64_t)tv.tv_usec, __ATOMIC_RELAXED);
+	while (ns >= old + 1000000 && !__atomic_compare_exchange_n(cont, &old, ns, 0, __ATOMIC_RELAXED, __ATOMIC_RELAXED)) {}
+	if (__atomic_load_n(boot, __ATOMIC_RELAXED) != boottime_usec) __atomic_store_n(boot, boottime_usec, __ATOMIC_RELAXED);
 }
 
+/* A preemption between the two clock reads would look like host sleep, and the value never goes back: the continuous
+ * reading counts only between two absolute readings at most 20 us apart. After 8 tries the old value stays until the
+ * next refresh. */
 static inline void guest_commpage_refresh(uint8_t *page, const struct guest_commpage_clock *c)
 {
-	const uint64_t absolute = mach_absolute_time();
-	guest_commpage_set_times(page, c, mach_continuous_time() - absolute);
+	for (int i = 0; i < 8; i++) {
+		const uint64_t a = GUEST_COMMPAGE_ABSOLUTE(), continuous = GUEST_COMMPAGE_CONTINUOUS(), b = GUEST_COMMPAGE_ABSOLUTE();
+		if (b - a <= c->freq / 50000) {
+			guest_commpage_set_times(page, c, continuous - a, GUEST_COMMPAGE_BOOTTIME());
+			return;
+		}
+	}
 }
 
 /* A second, writable mapping of the host pages at `page`, which stays readable when `page` is made read-only.
@@ -142,7 +154,10 @@ static inline uint8_t *guest_commpage_alias(void *page, size_t len)
 	if (mach_vm_remap(mach_task_self(), &at, len, 0, VM_FLAGS_ANYWHERE, mach_task_self(), (mach_vm_address_t)page, FALSE,
 			  &cur, &max, VM_INHERIT_NONE) != KERN_SUCCESS)
 		return NULL;
-	if (mach_vm_protect(mach_task_self(), at, len, FALSE, VM_PROT_READ | VM_PROT_WRITE) != KERN_SUCCESS) return NULL;
+	if (mach_vm_protect(mach_task_self(), at, len, FALSE, VM_PROT_READ | VM_PROT_WRITE) != KERN_SUCCESS) {
+		mach_vm_deallocate(mach_task_self(), at, len);
+		return NULL;
+	}
 	return (uint8_t *)at;
 }
 

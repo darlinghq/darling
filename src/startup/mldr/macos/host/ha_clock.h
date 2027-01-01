@@ -6,6 +6,8 @@
 
 #include <stdint.h>
 #include <mach/mach_time.h>
+#include <sys/sysctl.h>
+#include <sys/time.h>
 
 #if defined(__aarch64__)
 /* QUIRK: mach absolute time is CNTVCT_EL0 plus the 64-bit word at 0xfffffc088 of the host commpage, which the kernel
@@ -26,6 +28,14 @@ static inline uint64_t ha_clock_ticks(void)
 	return t + off;
 }
 
+/* QUIRK: kern.boottime in microseconds is also the 64-bit word at 0xfffffc0a0 of the host commpage
+ * (_COMM_PAGE_BOOTTIME_USEC of XNU's osfmk/arm/cpu_capabilities.h, tier 1); read without a system call. Affected
+ * versions: all arm64 ones assumed, only macOS 26 checked. Test: guest_commpage_test (clock rows). */
+static inline uint64_t ha_clock_boottime_usec(void)
+{
+	return *(const volatile uint64_t *)0x0000000FFFFFC0A0ull;
+}
+
 static inline uint64_t ha_clock_frequency(void)
 {
 	uint64_t f;
@@ -36,6 +46,14 @@ static inline uint64_t ha_clock_frequency(void)
 static inline uint64_t ha_clock_ticks(void)
 {
 	return mach_absolute_time();
+}
+
+static inline uint64_t ha_clock_boottime_usec(void)
+{
+	struct timeval tv = { 0, 0 };
+	size_t n = sizeof tv;
+	int name[2] = { CTL_KERN, KERN_BOOTTIME };
+	return sysctl(name, 2, &tv, &n, NULL, 0) ? 0 : (uint64_t)tv.tv_sec * 1000000 + (uint64_t)tv.tv_usec;
 }
 
 static inline uint64_t ha_clock_frequency(void)

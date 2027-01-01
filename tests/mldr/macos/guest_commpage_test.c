@@ -1,6 +1,22 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* The constant fields of the guest commpage for fixed CPUID and host values, byte by byte, and the host counts. */
 #include <sys/mman.h>
+#include <mach/mach_time.h>
+
+/* the refresh's clocks: the host's, or the injected ones */
+static uint64_t fake_abs, fake_asleep, fake_boot, fake_gap, fake_gaps;
+static int faked;
+static uint64_t t_absolute(void) { return faked ? fake_abs : mach_absolute_time(); }
+static uint64_t t_continuous(void)
+{
+	if (!faked) return mach_continuous_time();
+	const uint64_t now = fake_abs + fake_asleep;
+	if (fake_gaps) { fake_gaps--; fake_abs += fake_gap; return now + fake_gap; } /* preempted between the reads */
+	return now;
+}
+#define GUEST_COMMPAGE_ABSOLUTE() t_absolute()
+#define GUEST_COMMPAGE_CONTINUOUS() t_continuous()
+#define GUEST_COMMPAGE_BOOTTIME() (faked ? fake_boot : ha_clock_boottime_usec())
 #include "guest_commpage.h"
 #include "host/ha_clock.h"
 #include "host/ha_page.h"
@@ -28,7 +44,7 @@ static uint64_t guest_read(const uint8_t *p, uint64_t tsc)
 static void clock_rows(void)
 {
 	static const struct { uint64_t freq; uint32_t tsc_scale; } hz[] = { { 24000000, 6 }, { 1000000000, 0 }, { 25000000, 0 } };
-	static uint8_t p[4096];
+	_Alignas(16) static uint8_t p[4096];
 	struct guest_commpage_clock c;
 	const uint64_t start = 123456789012ull, day = 86400;
 
@@ -56,18 +72,44 @@ static void clock_rows(void)
 
 	guest_commpage_clock_init(&c, 24000000, 6, 0);
 	memset(p, 0, sizeof p);
-	guest_commpage_set_times(p, &c, 0);
-	CHECK(get(p, 0xc0, 8) == 0 && get(p, 0xc8, 8) > 1000000000ull * 1000000); /* the first write sets the boot time */
-	guest_commpage_set_times(p, &c, 24000);                                   /* 1 ms */
+	guest_commpage_set_times(p, &c, 0, 5);
+	CHECK(get(p, 0xc0, 8) == 0 && get(p, 0xc8, 8) == 5);
+	guest_commpage_set_times(p, &c, 24000, 5); /* 1 ms */
 	CHECK(get(p, 0xc0, 8) == 1000000);
-	guest_commpage_set_times(p, &c, 24000 + 23999);
+	guest_commpage_set_times(p, &c, 24000 + 23999, 5);
 	CHECK(get(p, 0xc0, 8) == 1000000);
-	guest_commpage_set_times(p, &c, 0); /* never back */
+	guest_commpage_set_times(p, &c, 0, 5); /* never back */
 	CHECK(get(p, 0xc0, 8) == 1000000);
-	guest_commpage_clock_init(&c, ha_clock_frequency(), 6, 0); /* the real clock has the host's frequency */
+
+	faked = 1;
+	fake_abs = 1000000, fake_asleep = 48000, fake_boot = 7;
+	guest_commpage_refresh(p, &c); /* a jump of continuous time is sleep */
+	CHECK(get(p, 0xc0, 8) == 2000000 && get(p, 0xc8, 8) == 7);
+	fake_boot = 6; /* the host's clock was set, without sleep */
 	guest_commpage_refresh(p, &c);
-	const uint64_t asleep = (mach_continuous_time() - mach_absolute_time()) * 1000 / (ha_clock_frequency() / 1000000);
-	CHECK(asleep < 1000000 || (get(p, 0xc0, 8) + 2000000 > asleep && get(p, 0xc0, 8) < asleep + 2000000));
+	CHECK(get(p, 0xc0, 8) == 2000000 && get(p, 0xc8, 8) == 6);
+	fake_gap = 2400000, fake_gaps = 1; /* 100 ms between the reads, once */
+	guest_commpage_refresh(p, &c);
+	CHECK(get(p, 0xc0, 8) == 2000000);
+	fake_gaps = 1000; /* at every try */
+	fake_boot = 9;
+	guest_commpage_refresh(p, &c);
+	CHECK(get(p, 0xc0, 8) == 2000000 && get(p, 0xc8, 8) == 6 && fake_gaps == 1000 - 8);
+	fake_gaps = 0;
+	faked = 0;
+
+	struct timeval boot = { 0, 0 };
+	size_t blen = sizeof boot;
+	int name[2] = { CTL_KERN, KERN_BOOTTIME };
+	CHECK(sysctl(name, 2, &boot, &blen, NULL, 0) == 0);
+	CHECK(ha_clock_boottime_usec() == (uint64_t)boot.tv_sec * 1000000 + (uint64_t)boot.tv_usec);
+	guest_commpage_clock_init(&c, ha_clock_frequency(), 6, 0); /* the real clock has the host's frequency */
+	memset(p, 0, sizeof p);
+	guest_commpage_refresh(p, &c);
+	uint64_t a0, cont, a1;
+	do { a0 = mach_absolute_time(); cont = mach_continuous_time(); a1 = mach_absolute_time(); } while (a1 - a0 > ha_clock_frequency() / 50000);
+	const uint64_t asleep = (cont - a0) * 1000 / (ha_clock_frequency() / 1000000);
+	CHECK(get(p, 0xc0, 8) + 2000000 > asleep && get(p, 0xc0, 8) < asleep + 2000000);
 
 	const size_t len = HA_PAGE_SIZE;
 	uint8_t *ro = mmap(NULL, len, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);

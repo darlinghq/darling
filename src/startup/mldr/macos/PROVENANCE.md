@@ -828,3 +828,4 @@ in the guest window; the slot is read-only and no guest call may change it. Not 
 The host clock (`host/ha_clock.h`, `guest_commpage_clock*`): the nanotime formula and field layout are those of the same
 commit (`libsyscall/wrappers/mach_absolute_time.S`, APSL, read only); the host's timebase offset at `0xfffffc088` is
 `_COMM_PAGE_TIMEBASE_OFFSET` of its `osfmk/arm/cpu_capabilities.h`.
+The host's boot time at `0xfffffc0a0` is `_COMM_PAGE_BOOTTIME_USEC` of the same header.
