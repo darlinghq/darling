@@ -230,6 +230,17 @@ darling_guest_test(accessibility_system_wide_position DISPLAY LIBRARIES AppKit A
 # Autosaving and closing keep a file that another program changed.
 darling_guest_test(appkit_document_external_change ARCHS x86_64 i386 arm64 LIBRARIES AppKit)
 darling_guest_test(appkit_document_failed_save ARCHS x86_64 i386 arm64 LIBRARIES AppKit)
+# NSDocument's safe write; the library makes access() refuse
+set(DYLIB_INSTALL_NAME "@executable_path/libappkit_document_safe_write_lib.dylib")
+add_darling_library(appkit_document_safe_write_lib ${CMAKE_CURRENT_LIST_DIR}/appkit_document_safe_write_lib.c)
+target_link_libraries(appkit_document_safe_write_lib system)
+unset(DYLIB_INSTALL_NAME)
+darling_guest_test(appkit_document_safe_write ARCHS x86_64 i386 arm64 LIBRARIES AppKit)
+foreach (arch IN ITEMS x86_64 i386 arm64)
+	if (TARGET appkit_document_safe_write_${arch})
+		add_dependencies(appkit_document_safe_write_${arch} appkit_document_safe_write_lib)
+	endif()
+endforeach()
 
 # LaunchServices: the accessibility ports that launchservicesd keeps
 darling_guest_test(launchservices_accessibility_ports LIBRARIES CoreServices CoreFoundation)
