@@ -1519,6 +1519,7 @@ foreach (entry IN ITEMS
 		"appkit_opengl_update_second_thread|cocotron/tests/appkit-opengl-update-second-thread.m|AppKit,OpenGL|DISPLAY"
 		"appkit_system_symbol_filter_bar|cocotron/tests/appkit-system-symbol-filter-bar.m|AppKit|DISPLAY"
 		"appkit_textfield_textview_command|cocotron/tests/appkit-textfield-textview-command.m|AppKit|DISPLAY"
+		"appkit_textfield_placeholder_font|cocotron/tests/appkit-textfield-placeholder-font.m|AppKit|DISPLAY"
 		"appkit_view_invalidate_tells_superview|cocotron/tests/appkit-view-invalidate-tells-superview.m|AppKit|DISPLAY"
 		"appkit_view_update_constraints_flag|cocotron/tests/appkit-view-update-constraints-flag.m|AppKit|DISPLAY"
 		"quartzcore_calayer_subclass_ivars|cocotron/tests/quartzcore-calayer-subclass-ivars.m|QuartzCore|"
