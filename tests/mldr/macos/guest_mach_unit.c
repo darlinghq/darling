@@ -7,7 +7,6 @@
 #include <string.h>
 #include <malloc/malloc.h>
 #include <sys/mman.h>
-#include <sys/resource.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -597,42 +596,66 @@ static void many_descriptors(void)
 }
 
 /* ---- P1: the names of all port arrays together count against the kernel's limit, not each array alone ---- */
-/* PPC message of k port-array descriptors on one guest range, each of n names; returns the result of prepare. */
-static kern_return_t ppc_arrays(uint32_t k, uint32_t n, uint8_t *g, uint8_t *h, uint32_t hcap, struct guest_mach_send *st, uint32_t *hs)
+static uint64_t malloc_in_use(void)
 {
+	malloc_statistics_t st;
+	malloc_zone_statistics(NULL, &st);
+	return st.size_in_use;
+}
+
+/* PPC message of descriptors (type, size, guest address): true when every port array went out from the guard exactly when
+ * all_guard says so and every memory descriptor never did; max_growth (if not 0) bounds what malloc holds after prepare. */
+static bool mixed_of(uint32_t k, const uint8_t *type, const uint32_t *size, const uint32_t *addr, bool all_guard, uint64_t max_growth)
+{
+	static uint8_t g[28 + 12 * 20000], h[28 + 16 * 20000];
 	struct guest_mach gm = mk(GM_ABI_PPC);
+	struct guest_mach_send st; uint32_t hs = 0;
 	reset_ctx();
 	memset(g, 0, 28 + 12 * (size_t)k);
 	put_n(g, MACH_MSGH_BITS_COMPLEX | 0x13, 4, true); put_n(g + 24, k, 4, true);
 	for (uint32_t i = 0; i < k; i++) {
 		uint8_t *d = g + 28 + 12 * i;
-		put_n(d, 0x2000, 4, true); put_n(d + 4, n, 4, true); d[9] = 1; d[11] = MACH_MSG_OOL_PORTS_DESCRIPTOR;
+		put_n(d, addr[i], 4, true); put_n(d + 4, size[i], 4, true); d[9] = 1; d[11] = type[i];
 	}
 	uint32_t gs = 28 + 12 * k;
 	put_n(g + 4, gs, 4, true);
-	return guest_mach_send_prepare(&gm, g, gs, h, hcap, hs, st);
-}
-
-static bool arrays_of(uint32_t k, uint32_t n, bool all_guard)
-{
-	static uint8_t g[28 + 12 * 20000], h[28 + 16 * 20000];
-	struct guest_mach_send st; uint32_t hs = 0;
-	if (ppc_arrays(k, n, g, h, sizeof h, &st, &hs) != MACH_MSG_SUCCESS) return false;
-	bool ok = true;
-	for (uint32_t i = 0; i < k; i++) ok = ok && ((get_n(h + 28 + 16 * i, 8, false) == (uintptr_t)guard) == all_guard);
-	struct guest_mach gm = mk(GM_ABI_PPC);
+	const uint64_t before = malloc_in_use();
+	if (guest_mach_send_prepare(&gm, g, gs, h, sizeof h, &hs, &st) != MACH_MSG_SUCCESS) return false;
+	const uint64_t grown = malloc_in_use() - before;
+	bool ok = max_growth == 0 || grown < max_growth;
+	for (uint32_t i = 0; i < k; i++) {
+		const bool from_guard = get_n(h + 28 + 16 * i, 8, false) == (uintptr_t)guard;
+		ok = ok && (type[i] == MACH_MSG_OOL_PORTS_DESCRIPTOR ? from_guard == all_guard : !from_guard);
+	}
 	guest_mach_send_finish(&gm, &st, all_guard ? MACH_SEND_TOO_LARGE : MACH_MSG_SUCCESS, NULL, NULL);
 	return ok && pins == 0 && nlive == 0;
 }
-static bool arrays_at_limit(void) { return arrays_of(2, 8192, true); }
-static bool arrays_below_limit(void) { return arrays_of(2, 8191, false) && arrays_of(1, 8191, false); }
-static bool arrays_one_above(void) { return arrays_of(2, 8193, true); }
-/* the reviewer's message: 240 KB, 20000 descriptors of one name fewer than the limit each would be 1251 MiB of copies; the child may use 200 MiB */
-static bool arrays_bounded(void)
+
+/* k port arrays of n names each on one guest range */
+static bool arrays_of(uint32_t k, uint32_t n, bool all_guard, uint64_t max_growth)
 {
-	struct rlimit rl = { 300u << 20, 300u << 20 };
-	setrlimit(RLIMIT_AS, &rl);
-	return arrays_of(20000, 0x10000 / 4 - 1, true);
+	static uint8_t type[20000]; static uint32_t size[20000], addr[20000];
+	for (uint32_t i = 0; i < k; i++) { type[i] = MACH_MSG_OOL_PORTS_DESCRIPTOR; size[i] = n; addr[i] = 0x2000; }
+	return mixed_of(k, type, size, addr, all_guard, max_growth);
+}
+static bool arrays_at_limit(void) { return arrays_of(2, 8192, true, 0); }
+static bool arrays_below_limit(void) { return arrays_of(2, 8191, false, 0) && arrays_of(1, 8191, false, 0); }
+static bool arrays_one_above(void) { return arrays_of(2, 8193, true, 0); }
+/* 1500 arrays of one name fewer than the limit would be 94 MiB of copies if counted per array; the list for them is under 0.1 MiB */
+static bool arrays_bounded(void) { return arrays_of(1500, 0x10000 / 4 - 1, true, 8u << 20); }
+/* 8192 + 8192 + 0xffffc000 names add up to 2^32: a 32-bit sum is 0 and lets the first two through */
+static bool arrays_wrapping(void)
+{
+	const uint8_t type[3] = { MACH_MSG_OOL_PORTS_DESCRIPTOR, MACH_MSG_OOL_PORTS_DESCRIPTOR, MACH_MSG_OOL_PORTS_DESCRIPTOR };
+	const uint32_t size[3] = { 8192, 8192, 0xffffc000u }, addr[3] = { 0x2000, 0x2000, 0x2000 };
+	return mixed_of(3, type, size, addr, true, 0);
+}
+/* 3 names and 20000 bytes of memory: the bytes are not names, so the array is copied, not refused */
+static bool arrays_and_memory(void)
+{
+	const uint8_t type[2] = { MACH_MSG_OOL_PORTS_DESCRIPTOR, MACH_MSG_OOL_DESCRIPTOR };
+	const uint32_t size[2] = { 3, 20000 }, addr[2] = { 0x3000, 0x10000 };
+	return mixed_of(2, type, size, addr, false, 0);
 }
 
 static void port_array_totals(void)
@@ -640,7 +663,9 @@ static void port_array_totals(void)
 	CHECK(child_ok(arrays_at_limit), "two arrays of 8192 names reach the limit together");
 	CHECK(child_ok(arrays_below_limit), "8191 + 8191 names stay under the limit and are copied");
 	CHECK(child_ok(arrays_one_above), "two arrays of 8193 names");
-	CHECK(child_ok(arrays_bounded), "20000 arrays just under the limit stay within 300 MiB");
+	CHECK(child_ok(arrays_bounded), "1500 arrays just under the limit: malloc grows by under 8 MiB and all go out from the guard");
+	CHECK(child_ok(arrays_wrapping), "8192 + 8192 + 0xffffc000 names: the sum does not wrap, all three from the guard");
+	CHECK(child_ok(arrays_and_memory), "3 names and 20000 bytes: the bytes are not counted as names");
 }
 
 /* ---- who owns a received message: real ports, real rights, real host memory ---- */

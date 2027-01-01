@@ -13,6 +13,9 @@ unit() { # SRC_DIR NAME ARCH: builds the test against that source dir and runs i
 	perl -e 'alarm 60; exec @ARGV' "$OUT/$2" > "$OUT/$2.out" 2>&1
 }
 ARCHS="$HOST_ARCH"; [ "$HOST_ARCH" = x86_64 ] || ARCHS="$HOST_ARCH x86_64"
+NOTRUN=""
+[ -z "${HOST_ONLY:-}" ] || { ARCHS="$HOST_ARCH"; NOTRUN="x86_64"; } # HOST_ONLY=1: no Rosetta run
+[ -z "$NOTRUN" ] || echo "== guest_mach unit ($NOTRUN): NOT RUN (HOST_ONLY=1)"
 for a in $ARCHS; do
 	echo "== guest_mach unit ($a, -O2)"
 	unit "$SRC" "unit_$a" "$a" || { echo "FAIL: $a"; cat "$OUT/unit_$a.out"; exit 4; }
@@ -45,6 +48,8 @@ probe taken_memory guest_mach.c 's/(code == MACH_SEND_INVALID_MEMORY \&\& i < st
 probe guarded_right guest_mach.c 's/type != MACH_MSG_OOL_DESCRIPTOR \&\& type != MACH_MSG_OOL_VOLATILE_DESCRIPTOR) {/type != MACH_MSG_OOL_DESCRIPTOR \&\& type != MACH_MSG_OOL_VOLATILE_DESCRIPTOR \&\& type != MACH_MSG_GUARDED_PORT_DESCRIPTOR) {/'
 probe no_can_unmap guest_mach.c 's/if (o->dealloc \&\& gm->ops.can_unmap) {/if (o->dealloc) {/'
 probe destroy_clamp guest_mach.c 's/^\tif (hsize > hlen) hsize = hlen;$/\t(void)0;/'
+probe names_32bit guest_mach.c 's/uint64_t total = 0;/uint32_t total = 0;/'
+probe names_memory guest_mach.c 's/if (type == MACH_MSG_OOL_PORTS_DESCRIPTOR) {$/if (is_ool(type)) {/'
 probe trailer_size guest_mach.c 's/gsz = hsz - 4;/gsz = hsz;/'
 probe guarded_order guest_mach.c 's/d->name = rd32(p + (wide ? 12 : 4), be);/d->name = rd32(p + (wide ? 12 : 8), be);/'
 probe flags_order guest_mach.c 's/d->gflags = rd16(p + 8, be);/d->gflags = rd16(p + 8, false);/'
@@ -107,4 +112,4 @@ probe destroylen guest_mach.c 's/? (uint64_t)d.size \* 4 : d.size);/? d.size : d
 probe recvlen guest_mach.c 's/const uint64_t len = ports ? (uint64_t)d->size \* 4 : d->size;/const uint64_t len = ports ? d->size : d->size;/'
 probe sendlen guest_mach.c 's/\.len = ports ? (uint64_t)d->size \* 4 : d->size }/.len = ports ? d->size : d->size }/'
 [ "$nfail" = 0 ] || { echo "FAIL: $nfail planted defects were not caught"; exit 6; }
-echo "guest_mach_unit OK"
+if [ -n "$NOTRUN" ]; then echo "NOT RUN: $NOTRUN (HOST_ONLY=1); guest_mach_unit OK for $HOST_ARCH only"; else echo "guest_mach_unit OK"; fi

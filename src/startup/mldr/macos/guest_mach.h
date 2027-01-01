@@ -59,8 +59,9 @@ struct guest_mach_send {
  * host descriptors point at them with deallocate cleared. A range the guest sent with deallocate goes out as a virtual copy
  * (the kernel refuses a physical copy from 8 MiB), so a receiver sees copy 1 where the guest wrote 0. Returns MACH_MSG_SUCCESS or a MACH_SEND_* code (nothing pinned, nothing to free).
  * After a success guest_mach_send_finish must be called exactly once. There is no limit on descriptors but the message size.
- * Most the host allocates for one sent message: the state list, at most 96 bytes per out-of-line descriptor (a descriptor is at
- * least 12 bytes of the message, so 8 times gsize), plus the byte-swapped copies of PPC port arrays. The names of all port
+ * Most the host allocates for one sent message: the state list, 96 bytes per out-of-line descriptor once it has grown (a
+ * descriptor is at least 12 bytes of the message, so 8 times gsize), up to 144 bytes (12 times gsize) while it grows, because the
+ * old and the new list exist together, and 384 bytes for a single descriptor, as the list starts at 8 entries; plus the byte-swapped copies of PPC port arrays. The names of all port
  * arrays of a message are counted together, in 64 bits, before anything is copied; a message whose arrays reach the kernel's limit of
  * 0x10000 / 4 names in all sends every port array from the guard (the kernel refuses such a message), so the copies never exceed 64 KiB in all.
  * Many descriptors on one range cost the list entry and a pin each, never a copy of the range. */
