@@ -262,6 +262,65 @@ static void test_instructions(m68k_ctx* ctx)
 static void* guard_page(uint32_t at);
 static void unguard_page(uint32_t at);
 
+#if defined(M68K_TEST_WINDOW) && defined(M68K_JIT)
+// Compiled code reads and writes guest memory at the bare guest address, which is the host's only at base 0: a context with a
+// window has no JIT object, and neither DARLING_M68K_JIT=1 nor eager gets it one. No object means no translated block (the
+// loop of test_instructions_jit is hot enough to be compiled at base 0, where it is, on Linux). This runs first and ends the
+// test at the first JIT that a window has, for it would run at the bare addresses and crash, and what fails must be this.
+static void test_window_has_no_jit(void)
+{
+	const char* env = getenv("DARLING_M68K_JIT");
+	char* was = env ? strdup(env) : NULL;
+	const char* modes[] = { "0", NULL, "1", "eager" };
+	// what the engine says on stderr meanwhile: a JIT that asks for executable memory says so where it gets none (arm64 macOS), so
+	// a window that never asks is also seen there, where the host would refuse the JIT it was wrongly given
+	fflush(stderr);
+	const int saved_stderr = dup(2);
+	FILE* said = tmpfile();
+	check(saved_stderr >= 0 && said && dup2(fileno(said), 2) >= 0, "capturing what the engine says on stderr");
+	for (int i = 0; i < 4; i++)
+	{
+		if (modes[i])
+			setenv("DARLING_M68K_JIT", modes[i], 1);
+		else
+			unsetenv("DARLING_M68K_JIT");
+		m68k_ctx* ctx = create(M68K_MODEL_68030);
+		if (!ctx)
+			continue;
+		uint64_t blocks = 1, compiled = 1;
+		const int has_jit = (int) m68k_jit_stats(ctx, &blocks, &compiled);
+		char what[160];
+		snprintf(what, sizeof(what), "a context with a window has no JIT and no translated block with DARLING_M68K_JIT=%s",
+			modes[i] ? modes[i] : "(unset)");
+		check(!has_jit && blocks == 1 && compiled == 1, what);
+		if (has_jit)
+		{
+			dup2(saved_stderr, 2);
+			printf("FAIL: the JIT of a window has compiled %llu blocks so far\n", (unsigned long long) blocks);
+			fflush(stdout);
+			_exit(1);
+		}
+		m68k_destroy(ctx);
+	}
+	fflush(stderr);
+	dup2(saved_stderr, 2);
+	close(saved_stderr);
+	char text[4096] = "";
+	if (said)
+	{
+		rewind(said);
+		text[fread(text, 1, sizeof(text) - 1, said)] = 0;
+		fclose(said);
+	}
+	check(!strstr(text, "no executable memory"), "a context with a window never asks for executable memory");
+	if (was)
+		setenv("DARLING_M68K_JIT", was, 1);
+	else
+		unsetenv("DARLING_M68K_JIT");
+	free(was);
+}
+#endif
+
 // compiled code counts like the interpreter, also up to a fault inside it
 static void test_instructions_jit(void)
 {
@@ -814,6 +873,9 @@ int main(void)
 	prev_action.sa_flags = SA_SIGINFO;
 	check(sigaction(SIGSEGV, &prev_action, NULL) == 0 && sigaction(SIGBUS, &prev_action, NULL) == 0, "installing the previous handlers");
 
+#if defined(M68K_TEST_WINDOW) && defined(M68K_JIT)
+	test_window_has_no_jit();
+#endif
 	// the engine's own memory is above 4 GiB, Moira's tables included
 	m68k_ctx* ctx = create(M68K_MODEL_68030);
 	if (!ctx)

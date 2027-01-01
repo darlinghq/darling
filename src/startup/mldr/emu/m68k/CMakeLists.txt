@@ -128,6 +128,22 @@ set_tests_properties(mldr_m68k_engine PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<
 	SKIP_RETURN_CODE 77)
 m68k_add_jit_variants(mldr_m68k_engine mldr_m68k_engine_test)
 
+# The window mode of the same test (a guest base other than 0, as on macOS arm64), which Linux can run too: a context with a window has no
+# JIT and no translated block, whatever DARLING_M68K_JIT says (test_window_has_no_jit), so that a change that gives it one is seen here.
+add_executable(mldr_m68k_engine_window_test ${M68K_ROOT}/tests/mldr/m68k_engine.c)
+target_include_directories(mldr_m68k_engine_window_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_options(mldr_m68k_engine_window_test PRIVATE -pthread)
+target_link_options(mldr_m68k_engine_window_test PRIVATE -pthread)
+target_link_libraries(mldr_m68k_engine_window_test PRIVATE darling-m68k-elf)
+target_compile_definitions(mldr_m68k_engine_window_test PRIVATE M68K_TEST_WINDOW=1)
+if (EXISTS ${SLJIT_DIR}/sljit_src/sljitLir.c)
+	target_compile_definitions(mldr_m68k_engine_window_test PRIVATE M68K_JIT=1)
+endif()
+add_test(NAME mldr_m68k_engine_window COMMAND mldr_m68k_engine_window_test)
+set_tests_properties(mldr_m68k_engine_window PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>"
+	SKIP_RETURN_CODE 77)
+m68k_add_jit_variants(mldr_m68k_engine_window mldr_m68k_engine_window_test)
+
 add_executable(mldr_m68k_sane_test ${M68K_ROOT}/tests/mldr/m68k_sane.c)
 target_include_directories(mldr_m68k_sane_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(mldr_m68k_sane_test PRIVATE darling-m68k-elf)
