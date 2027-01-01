@@ -88,11 +88,6 @@ void EndQDContextForApplicationDockTile(CGrafPtr inContext)
 	// No drawing port was opened by BeginQDContextForApplicationDockTile.
 }
 
-OSStatus HISearchWindowShow(CFStringRef inSearchString, OptionBits inFlags)
-{
-	// There is no system search window.
-	return unimpErr;
-}
 static bool pixMapBounds(PixMapHandle map, Rect* bounds)
 {
 	if (!map || !*map || !GetPixBaseAddr(map))
@@ -275,3 +270,12 @@ OSStatus HIAboutBox(CFDictionaryRef inOptions)
 	return status;
 }
 #endif
+
+#include <HIToolbox/MacApplication.h>
+#include <CarbonCore/MacErrors.h>
+
+OSStatus HISearchWindowShow(CFStringRef inSearchString, OptionBits inFlags)
+{
+	// There is no system search window.
+	return unimpErr;
+}

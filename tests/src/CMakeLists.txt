@@ -640,6 +640,11 @@ endforeach()
 # HIToolbox: NewControl with the classic definition IDs, and the auxiliary control record
 darling_guest_test(hitoolbox_classic_controls DISPLAY ARCHS i386 LIBRARIES Carbon)
 
+# File Manager, SystemConfiguration and HIToolbox calls that 64-bit applications import
+darling_guest_test(carboncore_flush_volume ARCHS x86_64 i386 LIBRARIES CoreServices CoreFoundation)
+darling_guest_test(systemconfiguration_console_user_key ARCHS x86_64 i386 LIBRARIES SystemConfiguration CoreFoundation)
+darling_guest_test(hitoolbox_search_window ARCHS x86_64 i386 LIBRARIES Carbon CoreFoundation)
+
 # UIFoundation: NSLayoutManager lays out bidirectional text in display order
 darling_guest_test(uifoundation_bidi_layout DISPLAY LIBRARIES AppKit)
 darling_guest_test(uifoundation_layoutmanager_glyph_location DISPLAY LIBRARIES AppKit)
