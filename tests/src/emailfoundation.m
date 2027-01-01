@@ -875,6 +875,40 @@ static int check_observable_observer(void)
 	return f;
 }
 
+static int check_mail_start(void)
+{
+	int f = 0;
+	NSArray *list = @[@"a", @"bb", @"cc"];
+	if (![list respondsToSelector:@selector(ef_firstObjectPassingTest:)] ||
+	    ![[list ef_firstObjectPassingTest:^BOOL(id object) { return [object length] == 2; }] isEqual:@"bb"] ||
+	    [list ef_firstObjectPassingTest:^BOOL(id object) { return [object length] == 3; }] != nil) {
+		fprintf(stderr, "FAIL ef_firstObjectPassingTest:\n"); return 1;
+	}
+	Class debouncerClass = NSClassFromString(@"EFDebouncer");
+	if (![debouncerClass instancesRespondToSelector:@selector(debounceResult:)]) {
+		fprintf(stderr, "FAIL EFDebouncer\n"); return 1;
+	}
+	dispatch_semaphore_t done = dispatch_semaphore_create(0);
+	__block int calls = 0;
+	__block id seen = nil;
+	EFDebouncer *debouncer = [[debouncerClass alloc] initWithTimeInterval:0.2 scheduler:[NSClassFromString(@"EFScheduler") globalAsyncScheduler] startAfter:NO block:^(id result) {
+		++calls; seen = [result retain]; dispatch_semaphore_signal(done);
+	}];
+	[debouncer debounceResult:@"first"];
+	[debouncer debounceResult:@"last"];
+	if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)) != 0 ||
+	    dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 2)) == 0 || calls != 1 || ![seen isEqual:@"last"]) {
+		fprintf(stderr, "FAIL debounceResult: %d\n", calls); ++f;
+	}
+	[seen release];
+	[debouncer release];
+	id observable = [[NSClassFromString(@"_EFManualObservable") new] autorelease];
+	if (![observable respondsToSelector:@selector(replay:)] || [observable replay:1] != observable) {
+		fprintf(stderr, "FAIL replay:\n"); ++f;
+	}
+	return f;
+}
+
 int main(void)
 {
 	@autoreleasepool {
@@ -969,6 +1003,7 @@ int main(void)
 			f += check_class(h, hdr, kExpectedSyms[i] + 14); ++classes;
 		}
 		if (classes != kClassCount) { fprintf(stderr, "FAIL class table\n"); ++f; }
+		f += check_mail_start();
 		dlclose(h);
 		if (f != 0) { fprintf(stderr, "FAIL emailfoundation_test: %d\n", f); return 1; }
 		printf("PASS: emailfoundation_test\n");

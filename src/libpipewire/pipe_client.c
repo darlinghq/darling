@@ -12,12 +12,15 @@
 #include "pipe_client.h"
 #include "pipe_audio_info.h"
 
+#include <dlfcn.h>
 #include <fcntl.h>
 #include <errno.h>
 #include <pthread.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/resource.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -92,6 +95,9 @@ struct darling_pw_stream
 	struct pw_core* core;
 	struct pw_stream* stream;
 	struct spa_hook listener;
+	/* The thread that asks for realtime scheduling of the loop thread, and whether the loop thread has it. */
+	pthread_t helper;
+	int has_helper, realtime;
 
 	struct darling_pw_stream_config config;
 	struct darling_pw_stream_events events;
@@ -1306,6 +1312,183 @@ static const struct pw_stream_events stream_events = {
 	.param_changed = on_param_changed,
 };
 
+/* Realtime scheduling for the loop thread of an audio stream, from rtkit. Only PipeWire's code and ours runs on that
+ * thread (a stream with callbacks of its caller does not get it). The loop lock must not inherit priorities: it is
+ * held while a program's IOProc runs, which would then be realtime and killed by RLIMIT_RTTIME if it hangs. */
+#define RT_PRIORITY 10 /* under PipeWire's own data loop */
+#define RT_TIME_USEC 200000 /* the most rtkit accepts */
+#define RT_BUS_MS 500 /* for the bus to accept us, and again for its answer */
+#define RT_TURN_MS 200 /* for another stream's request to end */
+/* rtkit allows a user 25 threads, and 25 requests in 20 s, which the desktop's audio needs too. */
+#define RT_THREADS 2 /* alive at once */
+#define RT_REQUESTS 4 /* in RT_WINDOW_SECONDS: every start of a device makes a new stream */
+#define RT_WINDOW_SECONDS 20
+
+static pthread_mutex_t rt_mutex = PTHREAD_MUTEX_INITIALIZER;
+static int rt_threads, rt_requests, rt_failed;
+static time_t rt_window;
+
+struct loop_thread
+{
+	struct pw_thread_loop* loop;
+	int pid, tid; /* as /proc names them */
+};
+
+static int read_loop_thread(struct spa_loop* loop, bool async, uint32_t seq, const void* data, size_t size,
+	void* user_data)
+{
+	struct loop_thread* thread = user_data;
+	char link[64] = "";
+
+	/* Until the loop thread has entered the loop, pw_loop_invoke() runs this on the caller. */
+	if (!pw_thread_loop_in_thread(thread->loop))
+		return -EAGAIN;
+	if (readlink("/proc/thread-self", link, sizeof(link) - 1) <= 0
+		|| sscanf(link, "%d/task/%d", &thread->pid, &thread->tid) != 2)
+		thread->tid = 0;
+	return 0;
+}
+
+/* rtkit knows threads by their ids outside every PID namespace. A guest is in one but sees the host's /proc; with a
+ * /proc of its own namespace the ids would name some other process. */
+static int host_ids(const struct loop_thread* thread)
+{
+	char ns[32] = "";
+
+	if (!thread->tid)
+		return 0;
+	/* "pid:[4026531836]" is the initial PID namespace (PROC_PID_INIT_INO in the kernel). */
+	return thread->pid != getpid() || (readlink("/proc/self/ns/pid", ns, sizeof(ns) - 1) > 0
+		&& strcmp(ns, "pid:[4026531836]") == 0);
+}
+
+/* Asks rtkit to schedule a thread of this process SCHED_RR; returns NULL or why not. sd-bus, because libdbus cannot
+ * authenticate from the user namespace of a guest. */
+static const char* request_realtime(int pid, int tid)
+{
+	void* systemd = dlopen("libsystemd.so.0", RTLD_NOW | RTLD_LOCAL);
+	int (*open_system)(void**);
+	int (*set_timeout)(void*, uint64_t);
+	int (*is_ready)(void*);
+	int (*process)(void*, void**);
+	int (*wait)(void*, uint64_t);
+	int (*call_method)(void*, const char*, const char*, const char*, const char*, void*, void*, const char*, ...);
+	void* (*unref)(void*);
+	struct rlimit limit;
+	struct timespec now;
+	int64_t end, left;
+	void* bus = NULL;
+	int result;
+
+	if (!systemd)
+		return "libsystemd is not there";
+	*(void**) &open_system = dlsym(systemd, "sd_bus_open_system");
+	*(void**) &set_timeout = dlsym(systemd, "sd_bus_set_method_call_timeout");
+	*(void**) &call_method = dlsym(systemd, "sd_bus_call_method");
+	*(void**) &is_ready = dlsym(systemd, "sd_bus_is_ready");
+	*(void**) &process = dlsym(systemd, "sd_bus_process");
+	*(void**) &wait = dlsym(systemd, "sd_bus_wait");
+	*(void**) &unref = dlsym(systemd, "sd_bus_unref");
+	if (!open_system || !set_timeout || !call_method || !is_ready || !process || !wait || !unref)
+		return "libsystemd is too old";
+
+	/* rtkit demands a limit on the time a realtime thread runs without blocking. Neither limit is raised. */
+	if (getrlimit(RLIMIT_RTTIME, &limit) != 0)
+		return strerror(errno);
+	if (limit.rlim_cur > RT_TIME_USEC)
+		limit.rlim_cur = RT_TIME_USEC;
+	if (limit.rlim_max > RT_TIME_USEC)
+		limit.rlim_max = RT_TIME_USEC;
+	if (setrlimit(RLIMIT_RTTIME, &limit) != 0)
+		return strerror(errno);
+
+	result = open_system(&bus);
+	/* The time limit of a call does not cover a bus that never answers the authentication. */
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	end = (int64_t) now.tv_sec * 1000 + now.tv_nsec / 1000000 + RT_BUS_MS;
+	while (result >= 0 && (result = is_ready(bus)) == 0)
+	{
+		result = process(bus, NULL);
+		if (result != 0)
+			continue;
+		clock_gettime(CLOCK_MONOTONIC, &now);
+		left = end - ((int64_t) now.tv_sec * 1000 + now.tv_nsec / 1000000);
+		result = left > 0 ? wait(bus, (uint64_t) left * 1000) : -ETIMEDOUT;
+	}
+	if (result >= 0)
+		result = set_timeout(bus, RT_BUS_MS * 1000);
+	if (result >= 0)
+		result = call_method(bus, "org.freedesktop.RealtimeKit1", "/org/freedesktop/RealtimeKit1",
+			"org.freedesktop.RealtimeKit1", "MakeThreadRealtimeWithPID", NULL, NULL, "ttu",
+			(uint64_t) pid, (uint64_t) tid, (uint32_t) RT_PRIORITY);
+	if (bus)
+		unref(bus);
+	return result < 0 ? strerror(-result) : NULL;
+}
+
+/* Runs on its own thread, so that neither the caller nor the loop waits for the bus. One request at a time: after a
+ * failure the process does not ask again. The wait for another stream's request is short, so that a stream's
+ * destruction stays bounded and a child forked during a request, which inherits the locked mutex, does not hang; a
+ * stream whose wait runs out stays at normal priority. */
+static void* make_loop_realtime(void* data)
+{
+	struct darling_pw_stream* stream = data;
+	struct loop_thread thread = { .loop = stream->loop };
+	struct timespec now;
+	const char* why;
+	int known, result, tries = 0;
+
+	while ((result = pw_loop_invoke(pw_thread_loop_get_loop(stream->loop), read_loop_thread, 0, NULL, 0, true,
+		&thread)) == -EAGAIN && ++tries < 100)
+		usleep(1000);
+	/* The loop thread is late: nothing was refused, so only this stream goes without. */
+	if (result == -EAGAIN)
+		return NULL;
+	known = result >= 0 && host_ids(&thread);
+
+	/* pthread_mutex_timedlock() measures on CLOCK_REALTIME. */
+	clock_gettime(CLOCK_REALTIME, &now);
+	now.tv_nsec += RT_TURN_MS * 1000000;
+	now.tv_sec += now.tv_nsec / 1000000000;
+	now.tv_nsec %= 1000000000;
+	if (pthread_mutex_timedlock(&rt_mutex, &now) != 0)
+		return NULL;
+	clock_gettime(CLOCK_MONOTONIC, &now);
+	if (now.tv_sec - rt_window > RT_WINDOW_SECONDS)
+	{
+		rt_window = now.tv_sec;
+		rt_requests = 0;
+	}
+	if (!rt_failed && __atomic_load_n(&rt_threads, __ATOMIC_RELAXED) < RT_THREADS && rt_requests < RT_REQUESTS)
+	{
+		rt_requests++;
+		why = known ? request_realtime(thread.pid, thread.tid) : "the host's id of the thread is not known";
+		if (!why)
+		{
+			stream->realtime = 1;
+			__atomic_add_fetch(&rt_threads, 1, __ATOMIC_RELAXED);
+		}
+		else
+		{
+			rt_failed = 1;
+			fprintf(stderr, "darling-pwclient: no realtime scheduling for audio: %s\n", why);
+		}
+	}
+	pthread_mutex_unlock(&rt_mutex);
+	return NULL;
+}
+
+static void start_realtime_helper(struct darling_pw_stream* stream)
+{
+	sigset_t all, old;
+
+	/* No signal of the program is for this thread, as for PipeWire's own. */
+	sigfillset(&all);
+	pthread_sigmask(SIG_SETMASK, &all, &old);
+	stream->has_helper = pthread_create(&stream->helper, NULL, make_loop_realtime, stream) == 0;
+	pthread_sigmask(SIG_SETMASK, &old, NULL);
+}
+
 int darling_pw_stream_create(const struct darling_pw_stream_config* config,
 	int remote_fd, const struct darling_pw_stream_events* events, void* user_data,
 	struct darling_pw_stream** out)
@@ -1451,6 +1634,9 @@ int darling_pw_stream_create(const struct darling_pw_stream_config* config,
 	if (pw_thread_loop_start(stream->loop) < 0)
 		goto fail;
 
+	if (config->media == DARLING_PW_MEDIA_AUDIO && !events)
+		start_realtime_helper(stream);
+
 	*out = stream;
 	return 0;
 
@@ -1478,6 +1664,10 @@ void darling_pw_stream_destroy(struct darling_pw_stream* stream)
 	if (!stream)
 		return;
 
+	/* The helper uses the loop. It waits for RT_TURN_MS and twice RT_BUS_MS at most. */
+	if (stream->has_helper)
+		pthread_join(stream->helper, NULL);
+
 	pw_thread_loop_lock(stream->loop);
 	pw_stream_destroy(stream->stream);
 	pw_core_disconnect(stream->core);
@@ -1486,6 +1676,8 @@ void darling_pw_stream_destroy(struct darling_pw_stream* stream)
 	pw_context_destroy(stream->context);
 	pw_thread_loop_stop(stream->loop);
 	pw_thread_loop_destroy(stream->loop);
+	if (stream->realtime)
+		__atomic_sub_fetch(&rt_threads, 1, __ATOMIC_RELAXED);
 	pthread_mutex_destroy(&stream->format_mutex);
 	free(stream);
 }

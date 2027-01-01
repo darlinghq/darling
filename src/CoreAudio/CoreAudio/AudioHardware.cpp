@@ -537,6 +537,16 @@ OSStatus AudioHardwareGetProperty(AudioHardwarePropertyID inPropId, UInt32* ioPr
 	return AudioDeviceGetProperty(kAudioObjectSystemObject, 0, false, inPropId, ioPropertyDataSize, outPropertyData);
 }
 
+// Deprecated: AudioObjectSetPropertyData on the system object.
+OSStatus AudioHardwareSetProperty(AudioHardwarePropertyID inPropertyID, UInt32 inPropertyDataSize, const void* inPropertyData)
+{
+	AudioObjectPropertyAddress address = {
+		inPropertyID, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMaster
+	};
+
+	return AudioObjectSetPropertyData(kAudioObjectSystemObject, &address, 0, nullptr, inPropertyDataSize, inPropertyData);
+}
+
 OSStatus AudioDeviceGetProperty(AudioDeviceID inDevice, UInt32 inChannel, Boolean isInput, AudioDevicePropertyID inPropertyID, UInt32* ioPropertyDataSize, void* outPropertyData)
 {
 	AudioObjectPropertyAddress aopa = {

@@ -136,6 +136,14 @@ static CGFloat _darlingClampUnit(CGFloat v)
 	return [NSString stringWithFormat:@"rgba(%d, %d, %d, 0.%s)", ri, gi, bi, frac];
 }
 
+- (NSString *)cssColorStringForAppearance:(NSAppearance *)appearance
+{
+	if (appearance == nil) return [self cssColorString];
+	__block NSString *string = nil;
+	[appearance performAsCurrentDrawingAppearance:^{ string = [[self cssColorString] retain]; }];
+	return [string autorelease];
+}
+
 @end
 
 @implementation NSImage (MailUIDarling)

@@ -30,6 +30,7 @@ ENDS = {
 	"Reads the disk": (1, "disk"),
 	"Reads the disk and looks for events": (0, None),
 	"Waits for a line of the screen": (0, None),
+	"Looks for the boot file": (0, None),
 	"Breaks": (1, "software break"),
 	"Asks for a disk": (None, None),
 	"Starts another": (1, "software break", "Breaks"),

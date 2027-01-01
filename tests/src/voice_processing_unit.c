@@ -3,13 +3,15 @@
 // The voice processing I/O unit (kAudioUnitSubType_VoiceProcessingIO): both directions are enabled from the start, its
 // settings have the documented values and can be changed, and one unit records and plays 16 kHz mono 16-bit samples on
 // two devices chosen by element. Muting gives the client silence. Default values as on macOS 27.3.
-// Without an input or an output device only the settings are tested. Prints PASS or FAIL lines.
+// Without an input or an output device only the settings are tested, and without a sound server of the run's own too (exit status
+// 77; --real-microphone uses the real one, private_sound_input.h). Prints PASS or FAIL lines.
 #include <AudioToolbox/AudioToolbox.h>
 #include <CoreAudio/CoreAudio.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include "private_sound_input.h"
 
 static int g_failures;
 #define CHECK(cond) do { if (!(cond)) { printf("FAIL line %d: %s\n", __LINE__, #cond); g_failures++; } } while (0)
@@ -111,11 +113,12 @@ static void run(State *state)
 	CHECK(state->errors == 0);
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
 	AudioComponentDescription description = { kAudioUnitType_Output, kAudioUnitSubType_VoiceProcessingIO, kAudioUnitManufacturer_Apple, 0, 0 };
 	AudioComponent component = AudioComponentFindNext(NULL, &description);
 	State state = { NULL };
+	int skipped = 0;
 	CHECK(component != NULL);
 	if (!component || AudioComponentInstanceNew(component, &state.unit) != noErr)
 	{
@@ -127,6 +130,8 @@ int main(void)
 	const AudioDeviceID input = default_device(kAudioHardwarePropertyDefaultInputDevice), output = default_device(kAudioHardwarePropertyDefaultOutputDevice);
 	if (input == kAudioObjectUnknown || output == kAudioObjectUnknown)
 		printf("no input or output device: settings only\n");
+	else if (!sound_input_allowed(argc, (const char *const *)argv))
+		skipped = 1;
 	else
 	{
 		AudioUnit unit = state.unit;
@@ -153,6 +158,6 @@ int main(void)
 	}
 	CHECK(AudioComponentInstanceDispose(state.unit) == noErr);
 	if (!g_failures)
-		printf("PASS\n");
-	return g_failures != 0;
+		printf(skipped ? "SKIPPED\n" : "PASS\n");
+	return g_failures ? 1 : skipped ? SOUND_INPUT_SKIP : 0;
 }
