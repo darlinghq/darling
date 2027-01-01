@@ -124,16 +124,18 @@ dhs_win *dhs_open(const dhw_seam_cfg *c, dhd *d) {
 	DHSWindow *o = [DHSWindow new];
 	if (!o) return NULL;
 	o->lock = OS_UNFAIR_LOCK_INIT; o->d = d; o->win = c->win; o->event = c->event; o->wake = c->wake;
-	uint32_t w = c->w, h = c->h, scale = c->scale_pct, st = c->style, mw = c->max_w, mh = c->max_h;
+	uint32_t w = c->w, h = c->h, scale = c->scale_pct, st = c->style, mw = c->max_w, mh = c->max_h; BOOL clear = (st & DH_STYLE_POPUP) && c->alpha == DH_ALPHA_PREMUL;
 	dispatch_async(dispatch_get_main_queue(), ^{
 		if (!o->win) return; // closed before main came here (a stale read only makes a window that the close block takes away)
 		NSWindowStyleMask m = NSWindowStyleMaskBorderless;
 		if (!(st & DH_STYLE_BORDERLESS)) m = (st & DH_STYLE_TITLED ? NSWindowStyleMaskTitled : 0) | (st & DH_STYLE_CLOSABLE ? NSWindowStyleMaskClosable : 0) | (st & DH_STYLE_MINIATURIZABLE ? NSWindowStyleMaskMiniaturizable : 0) | (st & DH_STYLE_RESIZABLE ? NSWindowStyleMaskResizable : 0);
 		NSRect r = NSMakeRect(0, 0, w * 100.0 / scale, h * 100.0 / scale);
 		o->nsw = [[NSWindow alloc] initWithContentRect:r styleMask:m backing:NSBackingStoreBuffered defer:NO];
+		if (st & DH_STYLE_POPUP) { o->nsw.level = NSPopUpMenuWindowLevel; o->nsw.hasShadow = YES; }
+		if (clear) { o->nsw.opaque = NO; o->nsw.backgroundColor = NSColor.clearColor; }
 		o->nsw.releasedWhenClosed = NO; o->nsw.delegate = o; o->nsw.acceptsMouseMovedEvents = YES;
 		DHSView *v = [[DHSView alloc] initWithFrame:r]; v->o = o;
-		CALayer *l = [CALayer layer]; l.contentsGravity = kCAGravityResize; l.backgroundColor = CGColorGetConstantColor(kCGColorWhite);
+		CALayer *l = [CALayer layer]; l.contentsGravity = kCAGravityResize; if (!clear) l.backgroundColor = CGColorGetConstantColor(kCGColorWhite);
 		v.layer = l; v.wantsLayer = YES; // a layer of our own: AppKit draws nothing into it
 		o->view = v; o->nsw.contentView = v; [o->nsw makeFirstResponder:v];
 		o->w = w; o->h = h; o->scale = scale;
@@ -166,7 +168,7 @@ void dhs_set(dhs_win *p, const dhw_set_body *b0) {
 		switch (b.what) {
 		case DH_WSET_TITLE: o->nsw.title = t ?: @""; break;
 		case DH_WSET_SHOW:
-			if (!activates) { [o->nsw orderFrontRegardless]; break; }
+			if (!activates || o->nsw.level != NSNormalWindowLevel) { [o->nsw orderFrontRegardless]; break; }
 			[o->nsw makeKeyAndOrderFront:nil]; [NSApp activateIgnoringOtherApps:YES]; break;
 		case DH_WSET_HIDE: [o->nsw orderOut:nil]; break;
 		case DH_WSET_FRAME: {

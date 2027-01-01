@@ -99,6 +99,7 @@ extern "C" {
 #define DH_STYLE_RESIZABLE 0x4u
 #define DH_STYLE_MINIATURIZABLE 0x8u
 #define DH_STYLE_BORDERLESS 0x10u
+#define DH_STYLE_POPUP 0x20u /* only with BORDERLESS: a menu, above the other windows, never with the keyboard focus */
 /* dh_window_set what */
 #define DH_WSET_TITLE 1u /* utf8 */
 #define DH_WSET_FRAME 2u /* d->x, y, w, h, scale_pct */

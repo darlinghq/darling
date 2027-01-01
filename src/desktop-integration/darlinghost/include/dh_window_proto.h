@@ -19,7 +19,7 @@
 #define DHW_KIND_WINDOW 0u
 #define DHW_KIND_QUEUE 1u
 #define DHW_TITLE_MAX 512u
-#define DHW_STYLE_ALL (DH_STYLE_TITLED | DH_STYLE_CLOSABLE | DH_STYLE_RESIZABLE | DH_STYLE_MINIATURIZABLE | DH_STYLE_BORDERLESS)
+#define DHW_STYLE_ALL (DH_STYLE_TITLED | DH_STYLE_CLOSABLE | DH_STYLE_RESIZABLE | DH_STYLE_MINIATURIZABLE | DH_STYLE_BORDERLESS | DH_STYLE_POPUP)
 #define DHW_COORD_MAX 1000000
 
 typedef struct { uint32_t kind; dh_window_desc desc; } dhw_create_body;
@@ -118,6 +118,7 @@ static inline int32_t dhw_check_create(const dhw_create_body *b, const dhw_ctx *
 	if (d->pixel_order != DH_PIX_BGRA_LE && d->pixel_order != DH_PIX_ARGB_BE) return DH_E_INVAL;
 	if (d->alpha != DH_ALPHA_PREMUL && d->alpha != DH_ALPHA_OPAQUE_X) return DH_E_INVAL;
 	if (d->style & ~DHW_STYLE_ALL) return DH_E_INVAL;
+	if ((d->style & DH_STYLE_POPUP) && d->style != (DH_STYLE_BORDERLESS | DH_STYLE_POPUP)) return DH_E_INVAL;
 	if (d->x != 0 || d->y != 0) return DH_E_INVAL;
 	return DH_OK;
 }

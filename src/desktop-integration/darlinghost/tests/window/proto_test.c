@@ -52,12 +52,12 @@ static void test_utf8(void) {
 typedef struct { const char *name; uint32_t idx, val; int32_t want; } row; // one word of a valid body changed to val
 static void test_create(void) {
 	dhw_ctx on = { .offscreen = 1 }, off = { 0 };
-	dhw_create_body g = { DHW_KIND_WINDOW, { 0, 0, 64, 48, 4096, 4096, DHW_STYLE_ALL, 100, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL } };
+	dhw_create_body g = { DHW_KIND_WINDOW, { 0, 0, 64, 48, 4096, 4096, DHW_STYLE_ALL & ~DH_STYLE_POPUP, 100, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL } };
 	CHECK("create: a valid window at the limits", dhw_check_create(&g, &on) == OK);
 	row t[] = { // idx into dh_window_desc: x y w h max_w max_h style scale pixel_order alpha
 		{ "x 1", 0, 1, INV }, { "y A", 1, A, INV }, { "w 0", 2, 0, INV }, { "w max", 2, 4096, OK }, { "w max+1", 2, 4097, INV }, { "h 0", 3, 0, INV }, { "h max+1", 3, 4097, INV },
 		{ "max_w 0", 4, 0, INV }, { "max_w 4097", 4, 4097, INV }, { "max_w 1 with w 64", 4, 1, INV }, { "max_h 0", 5, 0, INV }, { "max_h 4097", 5, 4097, INV },
-		{ "style unknown bit", 6, 0x20, INV }, { "style 0", 6, 0, OK }, { "style A", 6, A, INV }, { "scale 49", 7, 49, INV }, { "scale 50", 7, 50, OK }, { "scale 400", 7, 400, OK }, { "scale 401", 7, 401, INV },
+		{ "style unknown bit", 6, 0x40, INV }, { "style popup", 6, 0x30, OK }, { "style popup not borderless", 6, 0x20, INV }, { "style popup titled", 6, 0x31, INV }, { "style 0", 6, 0, OK }, { "style A", 6, A, INV }, { "scale 49", 7, 49, INV }, { "scale 50", 7, 50, OK }, { "scale 400", 7, 400, OK }, { "scale 401", 7, 401, INV },
 		{ "order 0", 8, 0, INV }, { "order ARGB_BE", 8, DH_PIX_ARGB_BE, OK }, { "order 3", 8, 3, INV }, { "alpha 0", 9, 0, INV }, { "alpha OPAQUE_X", 9, DH_ALPHA_OPAQUE_X, OK }, { "alpha 3", 9, 3, INV },
 	};
 	for (unsigned i = 0; i < sizeof t / sizeof t[0]; i++) {
