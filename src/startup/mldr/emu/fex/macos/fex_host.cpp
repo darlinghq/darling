@@ -421,8 +421,9 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
   case kSysUnlink: case kSysChdir: case kSysAccess: case kSysRmdir: {
     char path[1024];
     if ((err = guest_sys_path(&g_sys, a0, path, sizeof path))) break;
+    if (nr == kSysChdir) { err = guest_sys_chdir(path); break; }
     if (guest_sys_opens_dev_fd(path, AT_FDCWD, 0)) { err = EACCES; break; }
-    const int r = nr == kSysUnlink ? unlink(path) : nr == kSysChdir ? chdir(path) :
+    const int r = nr == kSysUnlink ? unlink(path) :
                   nr == kSysRmdir ? rmdir(path) : access(path, static_cast<int>(a1));
     if (r != 0) err = errno;
     break;

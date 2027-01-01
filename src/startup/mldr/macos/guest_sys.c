@@ -93,6 +93,16 @@ bool guest_sys_opens_dev_fd(const char *path, int dirfd, int depth)
 	return guest_sys_opens_dev_fd(tgt, dirfd, depth + 1);
 }
 
+int guest_sys_chdir(const char *path)
+{
+	struct stat devfd, st;
+	/* /dev/fd itself may be the working directory, where every relative name is refused. Nothing below it may: a
+	 * directory descriptor there belongs to the host process. macOS 26 answers ENOTDIR for it today. */
+	const bool itself = stat("/dev/fd", &devfd) == 0 && stat(path, &st) == 0 && st.st_dev == devfd.st_dev && st.st_ino == devfd.st_ino;
+	if (!itself && guest_sys_opens_dev_fd(path, AT_FDCWD, 0)) return EACCES;
+	return chdir(path) != 0 ? errno : 0;
+}
+
 int guest_sys_path(const struct guest_sys *gs, uint64_t g, char *out, size_t cap)
 {
 	if (!g) return EFAULT;

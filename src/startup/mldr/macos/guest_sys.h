@@ -40,6 +40,7 @@ int guest_sys_host_fd(const struct guest_sys *gs, uint64_t fd, unsigned stdio);
 bool guest_sys_shares_stdio(const struct guest_sys *gs, uint64_t fd);
 int guest_sys_own_fd(struct guest_sys *gs, int hfd, uint64_t *ret);
 bool guest_sys_opens_dev_fd(const char *path, int dirfd, int depth);
+int guest_sys_chdir(const char *path); /* 0 or an errno */
 int guest_sys_path(const struct guest_sys *gs, uint64_t g, char *out, size_t cap);
 
 int guest_sys_open(struct guest_sys *gs, const char *path, int flags, int mode, uint64_t *ret);
