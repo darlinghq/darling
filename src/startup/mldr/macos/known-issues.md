@@ -49,6 +49,10 @@
   Mach-O with the right arch but broken further in is still the engine's own error, and a file replaced after the read is not caught.
 - The engine check compares the cputype only: an arm64e-only or x86_64h-only host tool on a host that cannot run it passes
   and fails in the kernel's exec.
+- `dmac run --prefix` does not empty the registered Mach ports before the `execv` yet, and has no status 73 for a port that is left;
+  `handoff` in `dmac.c` is where that step goes. Until then a port registered in dmac's own process would reach the engine.
+- The home check of `--prefix` asks the account database in dmac's own process (`getpwuid_r`); that is safe there because the
+  `execv` gives the engine a new address space, and it is the only host account call dmac makes itself (`pfx_read_host_account` forks).
 - A guest can exit 64 to 69 like dmac does; only the `dmac:` stderr prefix tells them apart.
 - dmac and the engine each parse the fat header. A file dmac accepts and an engine rejects fails loud with the
   engine's own status (66 or 70 from the engine, not from dmac).

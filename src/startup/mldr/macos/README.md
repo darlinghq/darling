@@ -170,6 +170,9 @@ all run by `ci.sh`.
   refuses with 64, naming the resolved path: a folder that is missing or no folder, the home folder (from `HOME` and from
   the account database) and every folder that holds it, so `/Users` and `/` too (a folder inside it is fine), a second `--prefix`, a
   `--root` that resolves to another folder, and an emulated guest. The resolved path is what the engine gets as `--root`.
+  Order: the arguments, the guest and the engine files are checked first (64 to 68), so a refused start writes nothing; then
+  the launcher's `pfx_prepare` writes the account files and links that DIR lacks and scrubs the launchd variables from dmac's
+  environment; then dmac calls `execv`, whose environment is that one. dmac has one thread until then (the account lookup forks).
   Plain `--root` never writes into DIR.
 - `fex_host` and `ppcg_host` stop a guest after 10 s with status 70; `--alarm S` changes it and
   `--print-engine` shows the exact argv and the default: a line `arch A`, then one `arg X` line per engine argument
@@ -179,7 +182,7 @@ all run by `ci.sh`.
   `--vchroot` without `--root`, a PROG starting with `--`),
   65 unrunnable (68k, PEF, ppc64, ELF, scripts, unknown cputype, no runnable slice), 66 malformed (truncated header,
   defective fat row, slice header that is not the row's arch or has the wrong byte order or width),
-  67 engine not found, none for this guest on this host, an engine file without a slice of the arch it needs, a host tool that is neither Mach-O nor a `#!` script, or a dyld that cannot be read, 68 PROG unreadable, 69 `execv` failed, 71 bundle refused (70 is the engines' own fault status).
+  67 engine not found, none for this guest on this host, an engine file without a slice of the arch it needs, a host tool that is neither Mach-O nor a `#!` script, or a dyld that cannot be read, 68 PROG unreadable, 69 `execv` failed, 71 bundle refused, 72 prefix not prepared (`--prefix` only: `pfx_prepare` failed, for instance the host account could not be read for a prefix that lacks its files; a file that only cannot be written is reported on stderr and the guest still starts) (70 is the engines' own fault status).
 - A PROG that is a directory named `*.app` is a bundle: dmac reads `Contents/Info.plist` (XML, or binary `bplist00`),
   takes the top-level dict's `CFBundleExecutable` string and runs `<bundle as given>/Contents/MacOS/<name>` with the
   same arguments; that path is the guest's argv[0]. It exits 71 when the plist is missing, malformed or over 1 MiB,

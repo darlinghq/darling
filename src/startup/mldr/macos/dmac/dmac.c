@@ -6,6 +6,7 @@
 #include "fat_slice.h"
 #include "macos/host/ha_cpu.h"
 #include "macos/host/ha_emu.h"
+#include "macos/launcher/prefix_account.h"
 #include "macos/macho_map.h"
 #include <errno.h>
 #include <fcntl.h>
@@ -251,5 +252,9 @@ int main(int argc, char **argv)
 	if ((rc = engine_file("engine", path, DMAC_NATIVE, 0, e))) return rc;
 	if (native && (rc = engine_file("dyld", dyld, c.arch, 1, e))) return rc;
 	struct launch l = { path, av };
-	return handoff(&l);
+	if (!prefix) return handoff(&l);
+	// pfx_prepare writes the account files and links, scrubs `environ` (execv builds the engine's environment from it), then hands over
+	struct pfx_ops ops = { pfx_read_host_account, handoff, &l };
+	if ((rc = pfx_prepare(root, &ops)) == -1) return die(E_PREFIX, "the prefix %s cannot be prepared", root, "");
+	return rc;
 }

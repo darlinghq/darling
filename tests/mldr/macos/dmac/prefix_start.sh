@@ -44,11 +44,12 @@ go() {
 	env -i HOME="$H" PATH=/usr/bin:/bin STUB_DIR="$S" ${XENV[@]+"${XENV[@]}"} perl -e 'alarm 20; exec @ARGV' "$DMAC" run --engines "$E" "$@" > "$S/out" 2> "$GOERR"; rc=$?
 }
 # neg NAME CODE MSG ARGS...: a refusal: the status, and a message with the prefix dmac: that names MSG. ENGINES_DIR is the engine dir
-# (the default is one with no engine, so that a refusal that failed to happen stops at the engine check, status 67, before anything is written)
+# (PROCLIMIT caps the user's processes, so that a fork fails; the default is one with no engine, so that a refusal that failed to happen stops at the engine check, status 67, before anything is written)
 neg() {
 	local name="$1" code="$2" msg="$3"; shift 3
 	local eng="${ENGINES_DIR:-$S/noeng}"
-	env -i HOME="$H" PATH=/usr/bin:/bin perl -e 'alarm 20; exec @ARGV' "$DMAC" run --engines "$eng" "$@" > /dev/null 2> "$S/err"; rc=$?
+	rm -f "$S/argv"
+	( [ -z "${PROCLIMIT:-}" ] || ulimit -u "$PROCLIMIT"; exec env -i HOME="$H" PATH=/usr/bin:/bin STUB_DIR="$S" perl -e 'alarm 20; exec @ARGV' "$DMAC" run --engines "$eng" "$@" ) > /dev/null 2> "$S/err"; rc=$?
 	if [ "$rc" = 142 ]; then fail "$name hung: dmac gave no answer in 20 s"
 	elif [ "$rc" = "$code" ] && grep -q "^dmac: .*$msg" "$S/err"; then ok "$name (exit $code)"; else fail "$name rc=$rc want $code msg '$msg': $(cat "$S/err")"; fi
 }
@@ -94,5 +95,59 @@ go --prefix "$P/../plain" "$N"; started "the engine gets the folder without dot-
 go --prefix "$P" --root "$P/." "$N"; started "--prefix and --root of the same folder" "launch|--root|$P|$L|$N"
 go --vchroot --prefix "$P" "$N" x; started "--vchroot needs no --root next to --prefix" "launch|--root|$P|--vchroot|$L|$N|x"
 go --prefix "$P" "$N" --prefix; started "an option after PROG is the guest's own" "launch|--root|$P|$L|$N|--prefix"
+
+tree() { python3 -I -B "$HERE/difftree.py" "$1"; }
+ME="$(id -un)"
+# mkcomplete DIR: a prefix that has all three account files and the two links, made by hand, independent of dmac
+mkcomplete() {
+	mkdir -p "$1/private/etc" "$1/private/var/run"
+	for f in passwd master.passwd group; do echo "$ME:x" > "$1/private/etc/$f"; chmod 644 "$1/private/etc/$f"; done
+	ln -s ../var/run/resolv.conf "$1/private/etc/resolv.conf"; ln -s /Volumes/SystemRoot/private/var/run/resolv.conf "$1/private/var/run/resolv.conf"
+}
+# row 1: a first start in an empty prefix makes the account files and the links, then the engine starts
+P="$(fresh first)"; go --prefix "$P" "$N" a b
+started "first start in an empty prefix reaches the engine" "launch|--root|$P|$L|$N|a|b"
+got="$(cd "$P/private/etc" && stat -f '%Lp %N' group master.passwd passwd | paste -sd' ' -)"
+[ "$got" = "644 group 644 master.passwd 644 passwd" ] && ok "the three account files are there with mode 0644" || fail "account files and modes: $got"
+[ "$(readlink "$P/private/etc/resolv.conf")" = ../var/run/resolv.conf ] && [ "$(readlink "$P/private/var/run/resolv.conf")" = /Volumes/SystemRoot/private/var/run/resolv.conf ] &&
+	ok "the two resolv.conf links point where core's header says" || fail "resolv.conf links: $(readlink "$P/private/etc/resolv.conf") $(readlink "$P/private/var/run/resolv.conf")"
+grep -q "^$ME:" "$P/private/etc/passwd" && grep -q "^$ME:" "$P/private/etc/master.passwd" && grep -q "$ME" "$P/private/etc/group" &&
+	ok "the files hold the host's login name" || fail "the files lack the login name $ME"
+tree "$P" > "$S/tree-first"
+go --prefix "$P" "$N"; [ "$rc" = 0 ] && [ "$(tree "$P")" = "$(cat "$S/tree-first")" ] && ok "a second start changes nothing in the prefix" || fail "a second start changed the prefix (rc $rc)"
+P2="$(fresh handmade)"; mkcomplete "$P2"; tree "$P2" > "$S/tree-hand"; go --prefix "$P2" "$N"
+[ "$rc" = 0 ] && [ "$(tree "$P2")" = "$(cat "$S/tree-hand")" ] && ok "a prefix made by hand is left as it is" || fail "a prefix made by hand was changed (rc $rc)"
+
+# --print-engine shows the resolved root and prepares nothing
+P="$(fresh print)"; go --prefix "$P" --print-engine "$N"
+grep -qx "arg $P" "$S/out" && [ -z "$(ls -A "$P")" ] && [ ! -e "$S/argv" ] && ok "--print-engine with --prefix writes nothing and starts nothing" || fail "--print-engine wrote into the prefix or started an engine: $(ls -A "$P")"
+
+# row 5: plain --root never writes
+P="$(fresh rootonly)"; go --root "$P" "$N"; started "plain --root starts the engine" "launch|--root|$P|$L|$N"
+[ -z "$(ls -A "$P")" ] && ok "plain --root leaves an empty folder empty" || fail "plain --root wrote into an empty folder: $(ls -A "$P")"
+P2="$(fresh rootfull)"; mkcomplete "$P2"; tree "$P2" > "$S/tree-full"; go --root "$P2" "$N"
+[ "$(tree "$P2")" = "$(cat "$S/tree-full")" ] && ok "plain --root leaves a complete prefix as it was" || fail "plain --root changed a prefix"
+
+# rows 3 and 4 need a user that the file modes bind
+if [ "$(id -u)" = 0 ]; then echo "SKIP read-only prefix rows: root ignores file modes"
+else
+	# row 3: a complete prefix that is read-only starts, and nothing is written
+	P="$(fresh ro-full)"; mkcomplete "$P"
+	chmod 444 "$P/private/etc/passwd" "$P/private/etc/master.passwd" "$P/private/etc/group"
+	chmod 555 "$P/private/etc" "$P/private/var/run" "$P/private/var" "$P/private" "$P"
+	tree "$P" > "$S/tree-ro"; go --prefix "$P" "$N"
+	started "a complete read-only prefix starts" "launch|--root|$P|$L|$N"
+	[ "$(tree "$P")" = "$(cat "$S/tree-ro")" ] && [ ! -s "$GOERR" ] && ok "a complete read-only prefix is not written and nothing is reported" || fail "read-only complete prefix: changed or reported: $(cat "$GOERR")"
+	# row 4: a read-only prefix that lacks files is core's rule: reported, and the guest still starts
+	P="$(fresh ro-part)"; mkdir -p "$P/private/etc"; chmod 555 "$P/private/etc" "$P/private" "$P"
+	tree "$P" > "$S/tree-part"; go --prefix "$P" "$N"
+	started "a read-only prefix with missing files still starts" "launch|--root|$P|$L|$N"
+	grep -q '^launcher: account files not written' "$GOERR" && [ "$(tree "$P")" = "$(cat "$S/tree-part")" ] && ok "a read-only prefix with missing files: reported by the launcher, nothing written" || fail "read-only incomplete prefix: $(cat "$GOERR")"
+fi
+
+# exit 72: the prefix cannot be prepared (a fork that fails leaves the account unread), and no engine starts
+P="$(fresh unready)"
+ENGINES_DIR="$E" PROCLIMIT=1 neg "a prefix that cannot be prepared" 72 "the prefix $P cannot be prepared" --prefix "$P" "$N"
+[ ! -e "$S/argv" ] && ok "no engine starts after status 72" || fail "an engine started after status 72"
 
 exit $bad
