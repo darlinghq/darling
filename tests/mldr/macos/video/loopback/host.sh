@@ -38,13 +38,13 @@ for ARCH in "${ARCHES[@]}"; do
 			done
 		done
 	done
-	for suite in rules; do
+	for suite in rules faults threads; do
 		run "$B/t" $suite "$T/clips/a.mov" >/dev/null || { echo "FAIL $ARCH $suite"; bad=1; }
 		run "$B/t_asan" $suite "$T/clips/a.mov" >/dev/null 2>"$B/asan.log" || { cat "$B/asan.log"; echo "FAIL $ARCH $suite under ASan"; bad=1; }
 	done
 	if [ "$ARCH" = "$HOST_ARCH" ]; then
 		"$HERE/build.sh" "$ARCH" tsan "$B/t_tsan"
-		for suite in rules; do
+		for suite in rules faults threads; do
 			"$B/t_tsan" $suite "$T/clips/a.mov" >/dev/null 2>"$B/tsan.log" || { cat "$B/tsan.log"; echo "FAIL $suite under TSan"; bad=1; }
 		done
 	fi

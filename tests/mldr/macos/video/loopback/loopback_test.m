@@ -3,7 +3,8 @@
  *   loopback_test equiv 420v|420f|BGRA <clip> [tight]   frames in descriptor order, vref_nv12's line format; tight = 64 KiB ring, 2
  *                                                       slots, one thread: submit with timeout 0 and drain on DH_E_TIMEOUT
  *   loopback_test rules <clip>                          one descriptor per record, token echo, flush, limits and timeouts
- */
+ *   loopback_test faults <clip>                         injected faults, a poisoned stream, a gone provider
+ *   loopback_test threads <clip>                        the any-thread rule, destroy during a running call */
 #include "lb_test.h"
 
 static void equiv(const char *fmt, const char *clip, int tight)
@@ -147,6 +148,7 @@ static void rules(const char *clip)
 	printf("loopback rules OK\n");
 }
 
+#include "lb_faults.h"
 
 int main(int argc, char **argv)
 {
@@ -155,8 +157,12 @@ int main(int argc, char **argv)
 			equiv(argv[2], argv[3], argc > 4 && !strcmp(argv[4], "tight"));
 		else if (argc == 3 && !strcmp(argv[1], "rules"))
 			rules(argv[2]);
+		else if (argc == 3 && !strcmp(argv[1], "faults"))
+			lb_faults(argv[2]);
+		else if (argc == 3 && !strcmp(argv[1], "threads"))
+			lb_threads(argv[2]);
 		else
-			lbdie(@"usage: loopback_test equiv FMT CLIP [tight] | rules CLIP");
+			lbdie(@"usage: loopback_test equiv FMT CLIP [tight] | rules|faults|threads CLIP");
 	}
 	return 0;
 }
