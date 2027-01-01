@@ -721,6 +721,7 @@ darling_listed_test(nsdata_range_exceptions tests/src/nsdata_range_exceptions.m 
 darling_listed_test(nsdisplay-event-queue tests/src/nsdisplay-event-queue.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(nsfilemanager_directory_contents tests/src/nsfilemanager_directory_contents.m ARCHS x86_64 i386)
 darling_listed_test(nsfilemanager_legacy_methods tests/src/nsfilemanager_legacy_methods.m ARCHS x86_64 i386)
+darling_listed_test(nsfilemanager_replace_item tests/src/nsfilemanager_replace_item.m ARCHS arm64 x86_64 i386)
 darling_listed_test(nsfilemanager_replace_item_backup_name tests/src/nsfilemanager_replace_item_backup_name.m ARCHS arm64 x86_64 i386)
 darling_listed_test(nsscreen-refresh-rate tests/src/nsscreen-refresh-rate.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit CoreGraphics)
 darling_listed_test(nstext_mixed_font_baseline tests/src/nstext_mixed_font_baseline.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
