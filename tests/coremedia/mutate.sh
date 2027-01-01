@@ -57,8 +57,14 @@ vt-transfer-null-plane-allowed	tests	VideoToolbox/src/VTPixelTransferSession.c	s
 vt-transfer-short-stride-allowed	tests	VideoToolbox/src/VTPixelTransferSession.c	s/ \|\| offset \+ bytes > stride//	FAIL: @ARCH@ videotoolbox_pixel_transfer_planes: Darling rc=	no
 vt-transfer-plane-count-unchecked	tests	VideoToolbox/src/VTPixelTransferSession.c	s/if \(CVPixelBufferGetPlaneCount\(buffer\) != \(size_t\)\(count == 1 \? 0 : count\)\)\n\t\treturn false;\n//	FAIL: @ARCH@ videotoolbox_pixel_transfer_planes: Darling rc=	no
 vt-transfer-stride-over-int-allowed	tests	VideoToolbox/src/VTPixelTransferSession.c	s/ \|\| stride > INT_MAX//	FAIL: @ARCH@ videotoolbox_pixel_transfer_planes: Darling rc=	no
+vt-encode-null-plane-allowed	tests	VideoToolbox/src/VTCompressionSession.c	s/if \(!planes\[i\] \|\| strides\[i\] < bytes/if (strides[i] < bytes/	FAIL: @ARCH@ videotoolbox_encode_planes: Darling rc=	no
+vt-encode-short-stride-allowed	tests	VideoToolbox/src/VTCompressionSession.c	s/ \|\| strides\[i\] < bytes//	FAIL: @ARCH@ videotoolbox_encode_planes: Darling rc=	no
 vt-transfer-plane-rows-unchecked	tests	VideoToolbox/src/VTPixelTransferSession.c	s/end > CVPixelBufferGetHeightOfPlane\(buffer, i\) \|\|/0 ||/	FAIL: @ARCH@ videotoolbox_pixel_transfer_planes: Darling rc=	no
 vt-transfer-plane-width-unchecked	tests	VideoToolbox/src/VTPixelTransferSession.c	s/elements\(\(int\)CVPixelBufferGetWidth\(buffer\), p\.horizontal\) > CVPixelBufferGetWidthOfPlane\(buffer, i\)/0/	FAIL: @ARCH@ videotoolbox_pixel_transfer_planes: Darling rc=	no
+vt-encode-plane-rows-unchecked	tests	VideoToolbox/src/VTCompressionSession.c	s/ \|\| rows > CVPixelBufferGetHeightOfPlane\(pb, i\)//	FAIL: @ARCH@ videotoolbox_encode_planes: Darling rc=	no
+vt-encode-plane-width-unchecked	tests	VideoToolbox/src/VTCompressionSession.c	s/ \|\|\n\t\t\tCVPixelBufferGetWidthOfPlane\(pb, i\) < \(i == 0 \? \(size_t\)s->width : \(size_t\)width\)//	FAIL: @ARCH@ videotoolbox_encode_planes: Darling rc=	no
+vt-encode-plane-count-unchecked	tests	VideoToolbox/src/VTCompressionSession.c	s/if \(count != \(threePlanes \? 3 : 2\)\)\n\t\tgoto unsupported;\n//	FAIL: @ARCH@ videotoolbox_encode_planes: Darling rc=	no
+vt-encode-layout-by-plane-count	tests	VideoToolbox/src/VTCompressionSession.c	s/count != \(threePlanes \? 3 : 2\)/count != 2 \&\& count != 3/	FAIL: @ARCH@ videotoolbox_encode_planes: Darling rc=	no
 LIST
 }
 

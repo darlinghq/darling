@@ -13,7 +13,7 @@ tests="coremedia_attachments coremedia_block_buffer_ranges coremedia_block_buffe
 	coremedia_sample_buffer_data coremedia_simplequeue coremedia_time_dictionary coremedia_time
 	corevideo_attachment_value_release corevideo_has_attachment corevideo_image_buffer_color_space
 	corevideo_iosurface_pixel_buffer corevideo_pixel_buffer corevideo_pixel_buffer_guard corevideo_planar_bytes
-	coreimage_planar_buffer_guard videotoolbox_pixel_transfer_planes"
+	coreimage_planar_buffer_guard videotoolbox_pixel_transfer_planes videotoolbox_encode_planes"
 apple=1
 while [ $# -gt 0 ]; do
 	case $1 in

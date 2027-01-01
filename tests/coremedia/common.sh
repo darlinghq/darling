@@ -94,6 +94,7 @@ link_sources() {
 	case $1 in
 	coreimage_planar_buffer_guard) echo "$frameworks/CoreImage/src/CIPlanarBuffer.m" ;;
 	videotoolbox_pixel_transfer_planes) echo "$frameworks/VideoToolbox/src/VTPixelTransferSession.c $here/vt_host_stubs.c" ;;
+	videotoolbox_encode_planes) echo "$frameworks/VideoToolbox/src/VTCompressionSession.c $frameworks/VideoToolbox/src/VTPixelTransferSession.c $here/vt_host_stubs.c" ;;
 	esac
 }
 
@@ -101,9 +102,9 @@ link_sources() {
 # (COREMEDIA_FFMPEG, /opt/homebrew by default). They are left out, with a note, where there are none. There is no oracle
 # run for them: Apple's VideoToolbox does not say what it does with a buffer that is not valid.
 ffmpeg_prefix=${COREMEDIA_FFMPEG:-/opt/homebrew}
-needs_ffmpeg() { case $1 in videotoolbox_pixel_transfer_planes) return 0 ;; esac; return 1; }
+needs_ffmpeg() { case $1 in videotoolbox_pixel_transfer_planes | videotoolbox_encode_planes) return 0 ;; esac; return 1; }
 ffmpeg_for() { lipo -archs "$ffmpeg_prefix/lib/libswscale.dylib" 2>/dev/null | grep -qw "$1"; }
-ffmpeg_flags() { echo "-I$ffmpeg_prefix/include -L$ffmpeg_prefix/lib -lswscale -lavutil -Wl,-rpath,$ffmpeg_prefix/lib"; }
+ffmpeg_flags() { echo "-I$ffmpeg_prefix/include -L$ffmpeg_prefix/lib -lswscale -lavutil -lavcodec -Wl,-rpath,$ffmpeg_prefix/lib"; }
 
 # run_test <seconds> <program> [args]: a program that hangs is killed after the time.
 run_test() {
