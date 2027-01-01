@@ -42,7 +42,7 @@ int32_t dh_cchan_bell_new(mach_port_t *rx, mach_port_t *tx)
 }
 void dh_cchan_bell_free(mach_port_t *rx, mach_port_t *tx)
 {
-	if (*tx != MACH_PORT_NULL) mach_port_mod_refs(self(), *tx, MACH_PORT_RIGHT_SEND, -1); // before the receive right: after it, the name is dead
+	drop_send(*tx); // before the receive right: after it, the name is dead, and a deallocate takes a dead name too
 	if (*rx != MACH_PORT_NULL) mach_port_mod_refs(self(), *rx, MACH_PORT_RIGHT_RECEIVE, -1);
 	*rx = *tx = MACH_PORT_NULL;
 }
@@ -93,6 +93,7 @@ int32_t dh_cchan_add(uint32_t conn, uint32_t ch, const dh_cregion_desc *reg, uin
 	if (!c->reg) { c->n = 0; r = DH_E_PROVIDER; }
 	for (uint32_t i = 0; i < c->n; i++) c->reg[i] = (struct region){ .id = reg[i].id, .size = reg[i].size, .prot = reg[i].prot, .internal = reg[i].internal != 0, .entry = reg[i].entry };
 	for (int i = 0; i < DH_CCHAN_BELLS; i++) { c->rx[i] = bell_rx ? bell_rx[i] : MACH_PORT_NULL; c->tx[i] = bell_tx ? bell_tx[i] : MACH_PORT_NULL; }
+	for (int i = 1; i < DH_CCHAN_BELLS; i++) for (int j = 0; j < i; j++) if (c->rx[i] != MACH_PORT_NULL && c->rx[i] == c->rx[j]) c->rx[i] = MACH_PORT_NULL; // one receive right, released once (the add is refused)
 	if (!r) r = dh_conn_check(conn, 0);
 	for (int i = 0; !r && i < DH_CCHAN_BELLS; i++) {
 		if (c->rx[i] == MACH_PORT_NULL) continue;

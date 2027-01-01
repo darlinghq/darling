@@ -14,7 +14,7 @@ mode=${1:-}
 case "$mode" in
 guest)
 	[ $# -ge 2 ] || { echo "usage: build_client.sh guest OUTDIR [FILE.c...]" >&2; exit 2; }
-	OUT=$2; shift 2; mkdir -p "$OUT"; rm -f "$OUT"/dh_client*.o # no object of an earlier build in the library
+	OUT=$2; shift 2; mkdir -p "$OUT"; rm -f "$OUT"/*.o # the link takes every .o there: an old one would join it
 	RES="$(clang -print-resource-dir)/include"
 	GA=(-arch arm64 -mmacosx-version-min=11.0) # arch-lint: guest (the native arm64 guest library, not a host tool)
 	for f in "$HERE"/client/*.c "$@"; do # FILE.c: test sources that join the library (tests/region_kind_client.c)

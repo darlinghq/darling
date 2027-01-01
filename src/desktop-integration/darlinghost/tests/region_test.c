@@ -830,6 +830,13 @@ static void table_cases(void)
 	}
 	tq[1] = MACH_PORT_NULL; dh_cchan_bell_free(&rq[1], &tq[1]);
 	expect("bell_free: a request to a dead port used the right up: the rest is the receive right", rf + (refs() - r0) * 10, 1);
+	{ // bell_free with a tx that has gone dead, and a description that lists one receive right twice: nothing is left over
+		mach_port_t x = 0, nx = 0, a0 = 0, t0 = 0, dup[2]; int d0 = refs_n(1);
+		mach_port_allocate(T, MACH_PORT_RIGHT_RECEIVE, &x); mach_port_insert_right(T, x, x, MACH_MSG_TYPE_MAKE_SEND); mach_port_mod_refs(T, x, MACH_PORT_RIGHT_RECEIVE, -1); // x: a dead name
+		dh_cchan_bell_free(&nx, &x); expect("bell_free: a tx that is a dead name is released", refs_n(1) - d0, 0);
+		dh_cchan_bell_new(&a0, &t0); mach_port_deallocate(T, t0); dup[0] = dup[1] = a0;
+		expect("add: one receive right listed twice is refused and released once", dh_cchan_add(conn, 960, 0, 0, dup, 0, 0, 0) + 100 * (refs_n(1) - d0), DH_E_INVAL);
+	}
 	{ // two connections, and two channels on one connection, in the table at once
 		uint32_t c2, v, md; int m1 = 0, m2 = 0, m3 = 0, f0 = atomic_load(&freed); dh_connect(DH_API_VERSION, 0, &c2, &v, &md);
 		int32_t st = dh_cchan_add(conn, 950, 0, 0, 0, 0, &m1, count_free) | dh_cchan_add(c2, 950, 0, 0, 0, 0, &m2, count_free) | dh_cchan_add(c2, 951, 0, 0, 0, 0, &m3, count_free);

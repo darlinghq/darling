@@ -116,7 +116,7 @@ uint32_t dh_chan_handle(const dh_chan *ch);
 
 // Any thread, from open() until the kind calls dh_chan_closed(ch), close() included; not during or after dh_chan_closed(ch). Ends the whole
 // connection by policy: on the control queue the client gets a one-way notice (one try, it never waits) and the connection is torn down like
-// for any other reason, and the reason is logged. Never blocks and allocates nothing. Idempotent; no effect on a connection that is already
+// for any other reason, and the reason is logged. Never blocks and allocates nothing itself (it queues one job with dispatch_async_f). Idempotent; no effect on a connection that is already
 // ending, and none on one that has ended. From open() it takes effect after open() has returned. The client learns of it when a call fails:
 // DH_E_DISCONNECTED. If the notice was lost (the client's queue was full) it sees DH_E_PROVIDER_GONE.
 void dh_chan_disconnect(dh_chan *ch, int32_t reason);

@@ -73,5 +73,6 @@ mut ring-closing-unchecked client/dh_client_chan.c '/^int32_t dh_cchan_ring/,/^}
 mut wait-no-pass-on client/dh_client_chan.c 's/if (dh_cchan_closing(c)) { dh_bell_ring(c->rx\[which\]); return DH_E_HANDLE; }/if (dh_cchan_closing(c)) return DH_E_HANDLE;/' policy 'two waiters on one bell'
 mut wait-no-probe-at-zero client/dh_client_chan.c 's/if ((r = dh_conn_check(c->conn, 1))) return r;//' policy 'timeout 0'
 mut disconnect-no-notice-poll client/dh_client.c '/^int32_t dh_disconnect/,/^}/s/^\tpoll_notice(s);.*$//' policy 'dh_disconnect as the first call'
+mut bell-free-dead-tx client/dh_client_chan.c 's/^\tdrop_send(\*tx); \/\/ before the receive right.*$/\tif (*tx != MACH_PORT_NULL) mach_port_mod_refs(self(), *tx, MACH_PORT_RIGHT_SEND, -1);/' table 'dead name'
 echo "== $bad not red"
 [ "$bad" -eq 0 ]
