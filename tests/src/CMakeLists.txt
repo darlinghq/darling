@@ -66,6 +66,10 @@ darling_guest_test(contacts_change_history ARCHS x86_64 LIBRARIES Foundation Con
 if (COMPONENT_gui)
 	darling_guest_test(disk_image_type_tags LIBRARIES CoreServices CoreFoundation)
 endif()
+# LaunchServices: the keyboard setup application (KeyboardSetupAssistant.app must be installed)
+if (COMPONENT_gui)
+	darling_guest_test(launchservices_keyboard_setup_assistant LIBRARIES AppKit)
+endif()
 
 darling_guest_test(photos_authorization LIBRARIES Foundation Photos)
 # launchservicesd: requests with missing or wrong contents
