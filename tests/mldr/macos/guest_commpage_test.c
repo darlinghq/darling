@@ -17,9 +17,24 @@ static uint64_t t_continuous(void)
 #define GUEST_COMMPAGE_ABSOLUTE() t_absolute()
 #define GUEST_COMMPAGE_CONTINUOUS() t_continuous()
 #define GUEST_COMMPAGE_BOOTTIME() (faked ? fake_boot : ha_clock_boottime_usec())
+#include <sys/time.h>
+static uint64_t fake_skew, fake_tod_gaps; /* the counter against absolute time; preemptions inside gettimeofday */
+static uint64_t t_ticks(void);
+static int t_tod(struct timeval *tv);
+#define GUEST_COMMPAGE_TICKS() t_ticks()
+#define GUEST_COMMPAGE_TOD(tv) t_tod(tv)
 #include "guest_commpage.h"
 #include "host/ha_clock.h"
 #include "host/ha_page.h"
+#include "host/ha_cpu.h"
+#include <sys/wait.h>
+
+static uint64_t t_ticks(void) { return faked ? fake_abs + fake_skew : ha_clock_ticks(); }
+static int t_tod(struct timeval *tv)
+{
+	if (faked && fake_tod_gaps) { fake_tod_gaps--; fake_abs += 2400000; } /* 100 ms */
+	return guest_tod(tv);
+}
 
 #include <stdio.h>
 #include <unistd.h>
@@ -132,8 +147,103 @@ static void clock_rows(void)
 	}
 }
 
-int main(void)
+
+/* the start: no sample may be skipped over, and both commpage words are checked */
+static void start_rows(uint8_t *p)
 {
+	struct guest_commpage_clock c;
+	struct timeval boot = { 0, 0 };
+	size_t n = sizeof boot;
+	int name[2] = { CTL_KERN, KERN_BOOTTIME };
+	CHECK(sysctl(name, 2, &boot, &n, NULL, 0) == 0);
+	const uint64_t real_boot = (uint64_t)boot.tv_sec * 1000000 + (uint64_t)boot.tv_usec;
+
+	guest_commpage_clock_init(&c, 24000000, 6, 0);
+	memset(p, 0, 4096);
+	faked = 1;
+	fake_abs = 1000000, fake_asleep = 48000, fake_boot = 7, fake_gap = 2400000, fake_gaps = 8;
+	CHECK(guest_commpage_first_times(p, &c) && get(p, 0xc0, 8) == 2000000 && get(p, 0xc8, 8) == 7);
+	memset(p, 0, 4096);
+	fake_gaps = 1000000;
+	CHECK(!guest_commpage_first_times(p, &c) && get(p, 0xc8, 8) == 0);
+	fake_gaps = 0;
+
+	fake_boot = real_boot, fake_skew = 2400; /* 100 us: the limit */
+	CHECK(guest_commpage_check_host(24000000) == NULL);
+	fake_skew = 2401;
+	CHECK(guest_commpage_check_host(24000000) != NULL);
+	fake_skew = (uint64_t)-2401;
+	CHECK(guest_commpage_check_host(24000000) != NULL);
+	fake_skew = 0, fake_boot = real_boot + 1;
+	CHECK(guest_commpage_check_host(24000000) != NULL);
+
+	/* the pair is of one moment: a preempted try does not count */
+	struct timeval tv = { 0, 0 };
+	uint64_t ns = 0;
+	fake_tod_gaps = 3;
+	const uint64_t from = fake_abs;
+	CHECK(guest_commpage_gettimeofday(&c, &tv, &ns) == 0 && tv.tv_sec > 0);
+	CHECK(ns == guest_commpage_ns(&c, from + 3 * 2400000));
+	fake_tod_gaps = 100000;
+	CHECK(guest_commpage_gettimeofday(&c, &tv, &ns) == 0 && fake_tod_gaps == 100000 - 1000);
+	fake_tod_gaps = 0;
+	faked = 0;
+	CHECK(guest_commpage_check_host(ha_clock_frequency()) == NULL);
+}
+
+/* TSD slot 8 of a fresh thread, before and after what a guest thread runs for gettimeofday. Each case runs in a new
+ * process of this program, because only the first call of a process may write the slot. */
+static uint64_t slot8(void) { return ((const uint64_t *)ha_cpu_thread_id())[8]; }
+
+static void *slot8_thread(void *mode)
+{
+	struct timeval tv;
+	struct timezone tz = { 0, 0 };
+	struct guest_commpage_clock c;
+	uint64_t ns = 0;
+	guest_commpage_clock_init(&c, ha_clock_frequency(), 6, ha_clock_ticks());
+	if (slot8()) return (void *)2;
+	if (!strcmp(mode, "time")) {
+		if (guest_tod(&tv) || guest_commpage_gettimeofday(&c, &tv, &ns)) return (void *)3;
+	} else if (!strcmp(mode, "zone")) {
+		if (guest_zone_read(&tz) || guest_tod(&tv)) return (void *)3;
+	} else if (gettimeofday(&tv, &tz)) { /* control: the call a guest thread must not make */
+		return (void *)3;
+	}
+	return (void *)(uintptr_t)(slot8() != 0);
+}
+
+static int slot8_child(char *mode)
+{
+	pthread_t t;
+	void *r = (void *)4;
+	return pthread_create(&t, NULL, slot8_thread, mode) || pthread_join(t, &r) ? 4 : (int)(uintptr_t)r;
+}
+
+static void slot8_rows(const char *self)
+{
+	if (strcmp(HA_CPU_NAME, "arm64")) return; /* guests run on arm64 hosts only */
+	static const struct { const char *mode; int want; } row[] = { { "time", 0 }, { "zone", 0 }, { "control", 1 } };
+	for (size_t i = 0; i < sizeof row / sizeof *row; i++) {
+		int status = -1;
+		const pid_t pid = fork();
+		if (pid == 0) {
+			execl(self, self, row[i].mode, (char *)NULL);
+			_exit(5);
+		}
+		CHECK(pid > 0 && waitpid(pid, &status, 0) == pid && WIFEXITED(status));
+		const int got = WEXITSTATUS(status);
+		if (got != row[i].want) {
+			g_fail++;
+			printf("FAIL slot 8 case %s: %d (want %d; 1: written)\n", row[i].mode, got, row[i].want);
+		}
+		printf("slot 8 of a fresh thread, case %s: %s\n", row[i].mode, got == 0 ? "stays 0" : got == 1 ? "written" : "error");
+	}
+}
+
+int main(int argc, char **argv)
+{
+	if (argc == 2) return slot8_child(argv[1]);
 	/* one CPUID feature each, so that a swapped register or bit shows */
 	const struct { struct guest_commpage_cpu cpu; uint64_t cap; } feat[] = {
 		{ { 0, 0, 1u << 23, 0, 0 }, 0x1 },  { { 0, 0, 1u << 25, 0, 0 }, 0x2 },  { { 0, 0, 1u << 26, 0, 0 }, 0x4 },
@@ -190,6 +300,9 @@ int main(void)
 	CHECK(h.memsize == (uint64_t)sysconf(_SC_PHYS_PAGES) * (uint64_t)sysconf(_SC_PAGESIZE));
 
 	clock_rows();
+	static _Alignas(16) uint8_t start[4096];
+	start_rows(start);
+	slot8_rows(argv[0]);
 
 	if (g_fail) { printf("guest_commpage_test: %d failures\n", g_fail); return 1; }
 	printf("guest_commpage_test: ok\n");

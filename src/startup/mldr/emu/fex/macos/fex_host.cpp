@@ -53,6 +53,7 @@ extern "C" {
 #include "gmem.h"
 #include "guest_commpage.h"
 #include "host/ha_clock.h"
+#include "host/ha_cpu.h"
 #include "guest_sys.h"
 #include "macho_map.h"
 }
@@ -145,6 +146,7 @@ FEXCore::Core::InternalThreadState* g_thread;
 uint8_t* g_win;
 guest_commpage_clock g_clock; // of the commpage; g_comm_rw is null without one (a flat image)
 uint8_t* g_comm_rw;
+struct timezone g_zone; // the host's, read once at start (guest_zone.h)
 void refresh_times() {
   if (g_comm_rw) guest_commpage_refresh(g_comm_rw, &g_clock);
 }
@@ -569,19 +571,13 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
       err = EFAULT;
       break;
     }
-    struct timezone htz;
-    if (gettimeofday(&tv, &htz) != 0) {
-      err = errno;
-      break;
-    }
+    uint64_t now = 0;
+    if ((err = a2 ? guest_commpage_gettimeofday(&g_clock, &tv, &now) : guest_tod(&tv) ? errno : 0)) break;
     if (a0 && !put_timeval(a0, tv)) err = EFAULT;
-    if (a2) {
-      const uint64_t now = guest_commpage_ns(&g_clock, ha_clock_ticks());
-      if (!write_guest_mem(a2, &now, sizeof now)) err = EFAULT;
-    }
+    if (a2 && !write_guest_mem(a2, &now, sizeof now)) err = EFAULT;
     if (a1) {
-      tz[0] = htz.tz_minuteswest;
-      tz[1] = htz.tz_dsttime;
+      tz[0] = g_zone.tz_minuteswest;
+      tz[1] = g_zone.tz_dsttime;
       if (!write_guest_mem(a1, tz, sizeof tz)) err = EFAULT;
     }
     break;
@@ -1381,6 +1377,11 @@ public:
   }
 
   void HandleSyscall(FEXCore::Core::CpuStateFrame* Frame) override {
+#ifdef FEX_SANDBOX_CANARY_TEST
+    const uint64_t rax = Frame->State.gregs[FEXCore::X86State::REG_RAX];
+    if (!g_is32 && rax == (kBsdClass | kSysExit))
+      fprintf(stderr, "fex_host: guest thread slot 8 = 0x%llx\n", (unsigned long long)reinterpret_cast<const uint64_t*>(ha_cpu_thread_id())[8]);
+#endif
     // At entry and on return: the host may have slept since the guest last called, or inside the call.
     struct Times {
       Times() { refresh_times(); }
@@ -2105,14 +2106,14 @@ void publish_commpage() {
   guest_commpage_fill(g_win + g_sys.slot, g_is32, &cpu, &host);
   // The clock. CPUID 15h: ECX is the counter's frequency, EBX the factor FEX scales the guest's counter by.
   const auto tsc = g_ctx->RunCPUIDFunction(0x15, 0);
-  const uint64_t freq = ha_clock_frequency(), slack = freq / 10000;
+  const uint64_t freq = ha_clock_frequency();
   if (tsc.ecx != freq || __builtin_popcount(tsc.ebx) != 1) die("unexpected guest counter frequency");
-  const uint64_t before = mach_absolute_time(), now = ha_clock_ticks(), after = mach_absolute_time();
-  if (now + slack < before || now > after + slack) die("the commpage clock does not match mach_absolute_time");
+  if (const char* why = guest_commpage_check_host(freq)) die("%s", why);
+  const uint64_t now = ha_clock_ticks();
   guest_commpage_clock_init(&g_clock, freq, __builtin_ctz(tsc.ebx), now);
   guest_commpage_put_clock(g_win + g_sys.slot, &g_clock);
   if (!(g_comm_rw = guest_commpage_alias(g_win + g_sys.slot, g_sys.slot_len))) die("cannot alias the commpage");
-  refresh_times();
+  if (!guest_commpage_first_times(g_comm_rw, &g_clock)) die("cannot read the host clocks for the commpage");
   if (gmem_protect(reinterpret_cast<uint64_t>(g_win) + g_sys.slot, g_sys.slot_len, GMEM_PROT_READ) < 0) die("protect the commpage failed");
 }
 
@@ -2208,6 +2209,7 @@ int main(int argc, char** argv) {
   g_ctx->SetSyscallHandler(&syscalls);
   if (!g_ctx->InitCore()) die("FEXCore InitCore failed");
   if (macho) publish_commpage();
+  if (guest_zone_read(&g_zone)) die("cannot read the host's time zone");
 
   g_thread = g_ctx->CreateThread(nullptr);
   if (!g_thread) die("FEXCore CreateThread failed");

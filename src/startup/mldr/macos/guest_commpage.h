@@ -4,6 +4,7 @@
 #ifndef MACMLDR_GUEST_COMMPAGE_H
 #define MACMLDR_GUEST_COMMPAGE_H
 
+#include <errno.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
@@ -13,6 +14,7 @@
 #include <mach/mach_time.h>
 #include <mach/mach_vm.h>
 #include "gmem.h"
+#include "guest_zone.h"
 #include "host/ha_clock.h"
 
 /* The host clocks a refresh reads; guest_commpage_test replaces them. */
@@ -20,6 +22,8 @@
 #define GUEST_COMMPAGE_ABSOLUTE() mach_absolute_time()
 #define GUEST_COMMPAGE_CONTINUOUS() mach_continuous_time()
 #define GUEST_COMMPAGE_BOOTTIME() ha_clock_boottime_usec()
+#define GUEST_COMMPAGE_TICKS() ha_clock_ticks()
+#define GUEST_COMMPAGE_TOD(tv) guest_tod(tv)
 #endif
 
 #define GUEST_COMMPAGE32      0xffff0000ull     /* i386: inside the window, at its own address */
@@ -133,14 +137,53 @@ static inline void guest_commpage_set_times(uint8_t *page, const struct guest_co
 
 /* A preemption between the two clock reads would look like host sleep, and the value never goes back: the continuous
  * reading counts only between two absolute readings at most 20 us apart. After 8 tries the old value stays until the
- * next refresh. */
-static inline void guest_commpage_refresh(uint8_t *page, const struct guest_commpage_clock *c)
+ * next refresh. Whether it wrote. */
+static inline bool guest_commpage_refresh(uint8_t *page, const struct guest_commpage_clock *c)
 {
 	for (int i = 0; i < 8; i++) {
 		const uint64_t a = GUEST_COMMPAGE_ABSOLUTE(), continuous = GUEST_COMMPAGE_CONTINUOUS(), b = GUEST_COMMPAGE_ABSOLUTE();
 		if (b - a <= c->freq / 50000) {
 			guest_commpage_set_times(page, c, continuous - a, GUEST_COMMPAGE_BOOTTIME());
-			return;
+			return true;
+		}
+	}
+	return false;
+}
+
+/* At start there is no old value to keep: the guest must not begin with none. False after 10000 refreshes. */
+static inline bool guest_commpage_first_times(uint8_t *page, const struct guest_commpage_clock *c)
+{
+	for (int i = 0; i < 10000; i++)
+		if (guest_commpage_refresh(page, c)) return true;
+	return false;
+}
+
+/* The two words of the host commpage that this header relies on, against the documented calls. NULL, or why not. */
+static inline const char *guest_commpage_check_host(uint64_t freq)
+{
+	const uint64_t slack = freq / 10000;
+	const uint64_t a = GUEST_COMMPAGE_ABSOLUTE(), t = GUEST_COMMPAGE_TICKS(), b = GUEST_COMMPAGE_ABSOLUTE();
+	if (t + slack < a || t > b + slack) return "the commpage clock does not match mach_absolute_time";
+	for (int i = 0; i < 10; i++) { /* again: the host's clock may be set in between */
+		struct timeval tv = { 0, 0 };
+		size_t n = sizeof tv;
+		int name[2] = { CTL_KERN, KERN_BOOTTIME };
+		if (sysctl(name, 2, &tv, &n, NULL, 0) == 0 && GUEST_COMMPAGE_BOOTTIME() == (uint64_t)tv.tv_sec * 1000000 + (uint64_t)tv.tv_usec)
+			return NULL;
+	}
+	return "the commpage boot time does not match kern.boottime";
+}
+
+/* The time of day and the guest's absolute time of one moment: as in the refresh, tick readings on both sides at most
+ * 20 us apart. After 1000 tries the last pair stands. 0 or an errno. */
+static inline int guest_commpage_gettimeofday(const struct guest_commpage_clock *c, struct timeval *tv, uint64_t *ns)
+{
+	for (int i = 0;; i++) {
+		const uint64_t a = GUEST_COMMPAGE_TICKS();
+		if (GUEST_COMMPAGE_TOD(tv)) return errno;
+		if (GUEST_COMMPAGE_TICKS() - a <= c->freq / 50000 || i == 999) {
+			*ns = guest_commpage_ns(c, a);
+			return 0;
 		}
 	}
 }

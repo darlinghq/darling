@@ -27,6 +27,7 @@
 #include "emu_ppc_backend.h"
 #include "gmem.h"
 #include "guest_sys.h"
+#include "guest_zone.h"
 #include "macho_map.h"
 #include "ppc_mach.h"
 
@@ -136,6 +137,7 @@ static void gs_die(const char *fmt, ...)
 	va_end(ap);
 }
 
+static struct timezone g_zone; /* the host's, read once at start (guest_zone.h) */
 static struct guest_sys g_gs = {
 	.win_size = WINDOW_SIZE,
 	.use_gmem = true,
@@ -318,10 +320,9 @@ static enum emu_ppc_next on_syscall(struct emu_ppc_cpu *cpu, uint32_t inst)
 		if (a2) die("unsupported guest gettimeofday with a third argument at pc 0x%08x", cpu->pc - 4);
 		if ((a0 && !guest_ok(a0, 8, GMEM_PROT_WRITE)) || (a1 && !guest_ok(a1, 8, GMEM_PROT_WRITE))) return fail(cpu, EFAULT);
 		struct timeval tv;
-		struct timezone tz;
-		if (gettimeofday(&tv, &tz) != 0) return fail(cpu, errno);
+		if (guest_tod(&tv) != 0) return fail(cpu, errno);
 		if (a0) { put32(guest_ptr(a0, 8), (uint32_t)tv.tv_sec); put32((uint8_t *)guest_ptr(a0, 8) + 4, (uint32_t)tv.tv_usec); }
-		if (a1) { put32(guest_ptr(a1, 8), (uint32_t)tz.tz_minuteswest); put32((uint8_t *)guest_ptr(a1, 8) + 4, (uint32_t)tz.tz_dsttime); }
+		if (a1) { put32(guest_ptr(a1, 8), (uint32_t)g_zone.tz_minuteswest); put32((uint8_t *)guest_ptr(a1, 8) + 4, (uint32_t)g_zone.tz_dsttime); }
 		return succeed(cpu, 0);
 	}
 	case SYS_readv: case SYS_writev: {
@@ -646,6 +647,7 @@ static uint32_t load_macho(const char *path, uint32_t *sp)
 	void *raw = mmap(NULL, 3 * WINDOW_SIZE, PROT_NONE, MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, -1, 0);
 	if (raw == MAP_FAILED) die("reserve guest window: %s", strerror(errno));
 	if (guest_sys_win_init(&g_gs, MMAP_LO, MMAP_HI)) die("guest_sys_win_init failed");
+	if (guest_zone_read(&g_zone)) die("cannot read the host's time zone");
 	g_gs.win = (uint8_t *)(((uintptr_t)raw + (1u << 20) + WINDOW_SIZE - 1) & ~(WINDOW_SIZE - 1)); /* PROT_NONE space on both sides */
 	if (munmap(g_gs.win, WINDOW_SIZE) != 0) die("release guest window: %s", strerror(errno));
 	long r = gmem_init((uint64_t)g_gs.win, WINDOW_SIZE);

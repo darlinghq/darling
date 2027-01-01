@@ -106,4 +106,24 @@ cp "$FEX_OUT/fex-src-patched/$MEM" "$MSRC/$MEM"
 { [ "$rc" = 70 ] && grep -qF '(outside the guest window)' "$SB/m_redirect.err"; } || { echo "FAIL: the commpage is read without the redirect (rc=$rc): $(cat "$SB/m_redirect.err")"; exit 6; }
 echo "  ok: mutation 'redirect_removed' faulted at the commpage (rc=70)"
 
+
+# 5. The host's timebase offset left out of patch 0004: the guest's clock leaves the host's (a host that has slept).
+cp "$FEX_OUT/fex-src-patched/$MEM" "$MSRC/$MEM"
+ALU="FEXCore/Source/Interface/Core/JIT/ALUOps.cpp"
+sed -i '' -e 's|add(ARMEmitter::Size::i64Bit, GetReg(Node), GetReg(Node), TMP2);|// mutated|' "$MSRC/$ALU"
+cmp -s "$FEX_OUT/fex-src-patched/$ALU" "$MSRC/$ALU" && { echo "FAIL: mutation offset_left_out changed nothing"; exit 6; }
+ninja -C "$MB" -j"${JOBS:-4}" >"$SB/mut-offset.build" 2>&1 || { tail -30 "$SB/mut-offset.build"; exit 6; }
+link_canary "$MB" "$SB/fex_canary_offset"
+rc=0
+perl -e 'alarm 25; exec @ARGV' "$SB/fex_canary_offset" --libsystem "$X86/lib/libSystem.B.dylib" "$X86/g/commpage" clock >"$SB/m_offset.out" 2>"$SB/m_offset.err" || rc=$?
+cp "$FEX_OUT/fex-src-patched/$ALU" "$MSRC/$ALU"
+[ "$rc" = 52 ] || { echo "FAIL: the clock row passes without the offset (rc=$rc): $(cat "$SB/m_offset.err")"; exit 6; }
+echo "  ok: mutation 'offset_left_out' failed the guest's clock row (rc=52)"
+
+# 6. The production sources again: the guest reads and sets its clock, and its thread's TSD slot 8 stays 0.
+rc=0
+perl -e 'alarm 25; exec @ARGV' "$SB/fex_host_canary" --libsystem "$X86/lib/libSystem.B.dylib" "$X86/g/commpage" clock >"$SB/clock.out" 2>"$SB/clock.err" || rc=$?
+{ [ "$rc" = 12 ] && grep -qxF 'fex_host: guest thread slot 8 = 0x0' "$SB/clock.err"; } || { echo "FAIL: clock rows or slot 8 (rc=$rc): $(cat "$SB/clock.err")"; exit 4; }
+grep -F 'slot 8' "$SB/clock.err"
+
 echo "fex_sandbox OK"

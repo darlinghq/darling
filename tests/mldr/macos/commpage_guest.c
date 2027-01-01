@@ -45,17 +45,19 @@ typedef unsigned long long u64;
 #define WORD32(off) (*(volatile unsigned *)(COMM + (off)))
 #define WORD64(off) (*(volatile u64 *)(COMM + (off)))
 
-/* gettimeofday(0, 0, t): the third word is mach absolute time in nanoseconds. 0 or -errno. */
-static long tod_abs(u64 *t)
+/* gettimeofday(tv, tz, t): the third word is mach absolute time in nanoseconds. 0 or -errno. */
+static long tod(void *tv, int *tz, u64 *t)
 {
 #ifdef __i386__
 	long r = 116;
-	__asm__ volatile("pushl %1; pushl $0; pushl $0; pushl $0; int $0x80; leal 16(%%esp), %%esp; jnc 1f; negl %%eax; 1:"
-			 : "+a"(r) : "r"(t) : "ecx", "edx", "cc", "memory");
+	register int *second __asm__("ecx") = tz;
+	register void *first __asm__("edx") = tv;
+	__asm__ volatile("pushl %1; pushl %2; pushl %3; pushl $0; int $0x80; leal 16(%%esp), %%esp; jnc 1f; negl %%eax; 1:"
+			 : "+a"(r) : "r"(t), "r"(second), "r"(first) : "cc", "memory");
 #else
 	long r = 0x2000074;
 	register u64 *third __asm__("rdx") = t;
-	__asm__ volatile("syscall; jnc 1f; negq %%rax; 1:" : "+a"(r), "+r"(third) : "D"(0L), "S"(0L) : "rcx", "r11", "cc", "memory");
+	__asm__ volatile("syscall; jnc 1f; negq %%rax; 1:" : "+a"(r), "+r"(third) : "D"(tv), "S"(tz) : "rcx", "r11", "cc", "memory");
 #endif
 	return r;
 }
@@ -79,9 +81,9 @@ static void clock_rows(void)
 {
 	u64 before = 0, after = 0, last = 0;
 	for (int i = 0; i < 100; i++) { /* the guest's reading lies between two of the host's */
-		CHECK(50, tod_abs(&before) == 0);
+		CHECK(50, tod(0, 0, &before) == 0);
 		const u64 mine = absolute();
-		CHECK(51, tod_abs(&after) == 0);
+		CHECK(51, tod(0, 0, &after) == 0);
 		CHECK(52, before <= mine && mine <= after);
 	}
 	for (int i = 0; i < 1000000; i++) {
@@ -90,7 +92,11 @@ static void clock_rows(void)
 		last = t;
 	}
 	CHECK(54, WORD64(0xc8) > 1000000000ull * 1000000); /* boot time, in microseconds */
-	CHECK(55, tod_abs((u64 *)SLOT) == -14);            /* EFAULT: the slot is read-only */
+	unsigned tv[4] = { 7, 7, 7, 7 };
+	int tz[2] = { 7, 7 };
+	CHECK(55, tod(tv, 0, (u64 *)SLOT) == -14);         /* EFAULT: the slot is read-only */
+	CHECK(56, tv[0] == 7 && tv[1] == 7);               /* refused before anything is written */
+	CHECK(57, tod(tv, tz, &before) == 0 && tv[0] != 7 && tz[0] != 7 && before >= last);
 }
 
 static void slot(void)

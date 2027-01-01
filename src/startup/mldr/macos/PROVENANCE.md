@@ -829,3 +829,5 @@ The host clock (`host/ha_clock.h`, `guest_commpage_clock*`): the nanotime formul
 commit (`libsyscall/wrappers/mach_absolute_time.S`, APSL, read only); the host's timebase offset at `0xfffffc088` is
 `_COMM_PAGE_TIMEBASE_OFFSET` of its `osfmk/arm/cpu_capabilities.h`.
 The host's boot time at `0xfffffc0a0` is `_COMM_PAGE_BOOTTIME_USEC` of the same header.
+
+`guest_zone.h` is original; the TSD slot behaviour it avoids was read with a test program on macOS 26.

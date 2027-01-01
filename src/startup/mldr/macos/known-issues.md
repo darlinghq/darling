@@ -74,6 +74,10 @@
   displacement into it faults; a base inside with a displacement past it reads the slot's next page (zeros). Neither
   leaves the window or its guards. Each checked x86_64 access carries 7 more instructions; the growth of the translated
   code is not measured.
+- The time zone an emulated guest gets from `gettimeofday` is the host's at start: a change while the guest runs is not
+  seen.
+- The clock has no test yet for two guest threads, for a change of the host's timebase offset while a guest is blocked
+  in a call (so a refresh at syscall entry only goes unnoticed), or for a missing `isb`: they wait for guest threads.
 - PPC guests have no commpage slot yet.
 - i386 libplatform always takes the commpage code path for `OSAtomicFifoEnqueue`, and this commpage has no code.
 - The clock: a guest thread that computes without any syscall sees a continuous time and boot time from before a host
