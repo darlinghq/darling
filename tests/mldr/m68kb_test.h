@@ -217,6 +217,7 @@ static void* watchdog_thread(void* arg)
 }
 __attribute__((unused)) static void watchdog(unsigned seconds)
 {
+	setvbuf(stdout, NULL, _IOLBF, 0); // a FAIL line is out before a crash that the same defect may cause
 	pthread_t t;
 	pthread_create(&t, NULL, watchdog_thread, (void*) (uintptr_t) seconds);
 	pthread_detach(t);

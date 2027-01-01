@@ -17,6 +17,7 @@ You should have received a copy of the GNU General Public License
 along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
+#include <assert.h>
 #include <stdatomic.h>
 #include <unistd.h>
 #include "m68k_bridge.h"
@@ -51,27 +52,39 @@ static void unpin(uint32_t address, uint32_t length, uint32_t write)
 }
 
 // ---- the handle table ----------------------------------------------------------------------------------------------------
-// A slot is FREE, CREATING (one creator owns it), LIVE, or DESTROYING (one destroyer owns it). `busy` is 1 while a call or the destroy is in the slot.
-// A call takes `busy` with a compare-exchange and gives it back, and never waits. The generation changes only while the slot is not
-// LIVE and nobody is in it, so a handle of an earlier life never matches. A call is alone in the slot: another thread,
-// or a signal handler of the same thread, that calls on the handle gets BUSY (the engine is not reentrant, and there is no
-// callback from the engine that could make a nested run legitimate; a run that follows an event is a new call).
-enum { SLOT_FREE, SLOT_CREATING, SLOT_LIVE, SLOT_DESTROYING };
+// One atomic word per slot: the generation (28 bits, 1 to GENERATION_MASK, never 0 for a handle), and the state in the low bits:
+// FREE, CREATING (one creator owns it), IDLE (live, no call in it), BUSY (live, one call or the destroy in it). A call moves the
+// word with ONE compare-exchange from {its generation, IDLE} to {its generation, BUSY}, and gives it back with a store of
+// {generation, IDLE}; it never waits. A handle whose generation is not the word's, or whose slot is not live, is refused with HANDLE
+// without writing anything, so a stale call cannot disturb a live one (the word a correct call sees is never a stale call's).
+// A live handle whose slot is BUSY gets BUSY: a call is alone in the slot; another thread or a signal handler of the same thread
+// that calls on the handle is refused (the engine is not reentrant, and nothing calls back into it). Destroy is a call that
+// deletes the context while it holds BUSY, then stores FREE (the generation stays in the word, and create adds one).
+enum { SLOT_FREE, SLOT_CREATING, SLOT_IDLE, SLOT_BUSY };
+#define STATE_BITS 2U
+#define STATE_MASK ((1U << STATE_BITS) - 1)
 #define GENERATION_MASK (UINT32_MAX >> M68KB_HANDLE_INDEX_BITS)
+static_assert(M68KB_HANDLE_INDEX_BITS + 28 == 32, "28 bits of generation");
+static_assert(28 + STATE_BITS <= 32, "the generation and the state fit the word");
 
 struct slot {
-	_Atomic int state;
-	_Atomic int busy;
-	atomic_uint generation; // 1 to GENERATION_MASK, never 0
+	atomic_uint word; // generation << STATE_BITS | state
 	m68k_ctx* ctx;
 	uint32_t model, nstubs, lowmem;
 };
 static struct slot g_slots[M68KB_MAX_HANDLES];
 
+static uint32_t word_of(uint32_t generation, unsigned state) { return generation << STATE_BITS | state; }
 static uint32_t handle_of(unsigned index, uint32_t generation) { return (generation << M68KB_HANDLE_INDEX_BITS) | index; }
 
-// Takes the handle for a call: the slot if the handle is live and free of another thread's call (or in this thread's own, for a
-// nested one), or NULL with the code in *error.
+// the generation that follows `generation`: 28 bits, and never 0 (a handle of generation 0 is no handle)
+uint32_t m68kb_next_generation(uint32_t generation)
+{
+	generation = (generation + 1) & GENERATION_MASK;
+	return generation ? generation : 1;
+}
+
+// Takes the handle for a call: the slot with its word at {generation, BUSY}, or NULL with the code in *error.
 static struct slot* enter(uint32_t handle, int32_t* error)
 {
 	if (atomic_load_explicit(&g_window_state, memory_order_acquire) != WINDOW_OPEN)
@@ -81,26 +94,29 @@ static struct slot* enter(uint32_t handle, int32_t* error)
 	}
 	struct slot* s = &g_slots[handle & (M68KB_MAX_HANDLES - 1)];
 	const uint32_t generation = handle >> M68KB_HANDLE_INDEX_BITS;
-	int idle = 0;
-	if (!atomic_compare_exchange_strong(&s->busy, &idle, 1))
+	uint32_t seen = atomic_load(&s->word);
+	for (;;)
 	{
-		// a call or a destroy in progress. A handle that is no handle at all is not "busy": only a live one is, so that a
-		// stale handle gets the same answer whoever else is running.
-		*error = atomic_load(&s->state) == SLOT_LIVE && atomic_load(&s->generation) == generation ? M68KB_E_BUSY : M68KB_E_HANDLE;
-		return NULL;
+		const unsigned state = seen & STATE_MASK;
+		if (generation == 0 || seen >> STATE_BITS != generation || (state != SLOT_IDLE && state != SLOT_BUSY))
+		{
+			*error = M68KB_E_HANDLE;
+			return NULL;
+		}
+		if (state == SLOT_BUSY)
+		{
+			*error = M68KB_E_BUSY;
+			return NULL;
+		}
+		// `seen` is {generation, IDLE}; on a failure it holds the word as it is now, and the loop looks at that
+		if (atomic_compare_exchange_strong(&s->word, &seen, word_of(generation, SLOT_BUSY)))
+			return s;
 	}
-	if (generation == 0 || atomic_load(&s->state) != SLOT_LIVE || atomic_load(&s->generation) != generation)
-	{
-		atomic_store(&s->busy, 0);
-		*error = M68KB_E_HANDLE;
-		return NULL;
-	}
-	return s;
 }
 
 static void leave(struct slot* s)
 {
-	atomic_store(&s->busy, 0);
+	atomic_store(&s->word, word_of(atomic_load(&s->word) >> STATE_BITS, SLOT_IDLE));
 }
 
 // ---- open and close ------------------------------------------------------------------------------------------------------
@@ -127,7 +143,7 @@ int32_t m68kb_close(void)
 	if (atomic_load(&g_window_state) != WINDOW_OPEN)
 		return M68KB_E_WINDOW;
 	for (unsigned i = 0; i < M68KB_MAX_HANDLES; i++)
-		if (atomic_load(&g_slots[i].state) != SLOT_FREE)
+		if ((atomic_load(&g_slots[i].word) & STATE_MASK) != SLOT_FREE)
 			return M68KB_E_BUSY;
 	atomic_store(&g_window_state, WINDOW_CLOSED);
 	return M68KB_OK;
@@ -150,13 +166,15 @@ int32_t m68kb_create(uint32_t model, uint32_t lowmem, uint32_t stubs, uint32_t n
 	for (unsigned i = 0; i < M68KB_MAX_HANDLES; i++)
 	{
 		struct slot* s = &g_slots[i];
-		int free_state = SLOT_FREE;
-		if (!atomic_compare_exchange_strong(&s->state, &free_state, SLOT_CREATING))
+		uint32_t seen = atomic_load(&s->word);
+		if ((seen & STATE_MASK) != SLOT_FREE || !atomic_compare_exchange_strong(&s->word, &seen, word_of(seen >> STATE_BITS, SLOT_CREATING)))
 			continue;
-		// the engine stores the zone and its stamp in the block of low memory while it is created, outside any fault guard
+		const uint32_t old_generation = seen >> STATE_BITS;
+		// the engine stores the zone and its stamp in the block of low memory while it is created (under its own fault guard, but
+		// pinned all the same: what it cannot write is the host's to refuse)
 		if (pin(lowmem, M68K_LOWMEM_SIZE, 1) != M68KB_OK)
 		{
-			atomic_store(&s->state, SLOT_FREE);
+			atomic_store(&s->word, word_of(old_generation, SLOT_FREE));
 			return M68KB_E_INVAL;
 		}
 		m68k_ctx* ctx = m68k_create_window_zone(model, (uintptr_t) g_window.base, g_window.guest_size + g_window.guard_after, lowmem, stubs, nstubs,
@@ -164,18 +182,15 @@ int32_t m68kb_create(uint32_t model, uint32_t lowmem, uint32_t stubs, uint32_t n
 		unpin(lowmem, M68K_LOWMEM_SIZE, 1);
 		if (!ctx)
 		{
-			atomic_store(&s->state, SLOT_FREE);
+			atomic_store(&s->word, word_of(old_generation, SLOT_FREE));
 			return M68KB_E_INVAL;
 		}
-		uint32_t generation = (atomic_load(&s->generation) + 1) & GENERATION_MASK;
-		if (generation == 0)
-			generation = 1;
-		atomic_store(&s->generation, generation);
+		const uint32_t generation = m68kb_next_generation(old_generation);
 		s->ctx = ctx;
 		s->model = model;
 		s->nstubs = nstubs;
 		s->lowmem = lowmem;
-		atomic_store_explicit(&s->state, SLOT_LIVE, memory_order_release);
+		atomic_store_explicit(&s->word, word_of(generation, SLOT_IDLE), memory_order_release);
 		*handle = handle_of(i, generation);
 		return M68KB_OK;
 	}
@@ -206,29 +221,14 @@ int32_t m68kb_run(uint32_t handle, uint32_t regs, uint32_t budget, uint32_t* eve
 
 int32_t m68kb_destroy(uint32_t handle)
 {
-	if (atomic_load_explicit(&g_window_state, memory_order_acquire) != WINDOW_OPEN)
-		return M68KB_E_WINDOW;
-	struct slot* s = &g_slots[handle & (M68KB_MAX_HANDLES - 1)];
+	int32_t error;
+	struct slot* s = enter(handle, &error); // BUSY while a call is in the slot, HANDLE for anything that is not this life
+	if (!s)
+		return error;
 	const uint32_t generation = handle >> M68KB_HANDLE_INDEX_BITS;
-	int live = SLOT_LIVE;
-	if (generation == 0 || !atomic_compare_exchange_strong(&s->state, &live, SLOT_DESTROYING))
-		return M68KB_E_HANDLE;
-	// the generation does not change while the slot is DESTROYING: the handle is of this life or it is not
-	if (atomic_load(&s->generation) != generation)
-	{
-		atomic_store(&s->state, SLOT_LIVE);
-		return M68KB_E_HANDLE;
-	}
-	int idle = 0;
-	if (!atomic_compare_exchange_strong(&s->busy, &idle, 1))
-	{
-		atomic_store(&s->state, SLOT_LIVE);
-		return M68KB_E_BUSY;
-	}
 	m68k_destroy(s->ctx);
 	s->ctx = NULL;
-	atomic_store_explicit(&s->state, SLOT_FREE, memory_order_release);
-	atomic_store(&s->busy, 0);
+	atomic_store_explicit(&s->word, word_of(generation, SLOT_FREE), memory_order_release);
 	return M68KB_OK;
 }
 

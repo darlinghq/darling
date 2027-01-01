@@ -170,6 +170,60 @@ static void test_threads(void)
 	all_functions(ev[0], M68KB_E_HANDLE, "destroyed on another thread");
 }
 
+// A stale handle on one thread must not disturb correct calls of another on the live handle of the same slot (arch review M1): the stale
+// calls may only get HANDLE, and the correct ones must always get OK. Three stale calls, each of a kind that used to write to the slot.
+static atomic_int race_stop;
+static uint32_t race_live, race_stale;
+static void* stale_thread(void* arg)
+{
+	(void) arg;
+	uint32_t v;
+	while (!atomic_load(&race_stop))
+	{
+		int32_t r = m68kb_fault_address(race_stale, &v);
+		if (r != M68KB_E_HANDLE) { printf("FAIL: a stale fault_address gave %d\n", r); atomic_fetch_add(&failures, 1); break; }
+		r = m68kb_destroy(race_stale);
+		if (r != M68KB_E_HANDLE) { printf("FAIL: a stale destroy gave %d\n", r); atomic_fetch_add(&failures, 1); break; }
+	}
+	return NULL;
+}
+// the generation never becomes 0 (a handle of generation 0 is no handle), also at the wrap, which takes 2^28 creates to reach
+static void test_generations(void)
+{
+	const uint32_t max = UINT32_MAX >> M68KB_HANDLE_INDEX_BITS;
+	check(m68kb_next_generation(0) == 1, "the generation after 0 is 1");
+	check(m68kb_next_generation(1) == 2 && m68kb_next_generation(max - 1) == max, "the generation counts up");
+	check(m68kb_next_generation(max) == 1, "the generation after the last one is 1, not 0");
+}
+static void test_stale_race(void)
+{
+	uint32_t old = create(M68K_MODEL_68020);
+	CHECK_CODE(m68kb_destroy(old), M68KB_OK, "destroy the old one");
+	race_live = create(M68K_MODEL_68020);
+	race_stale = old;
+	check((race_live & (M68KB_MAX_HANDLES - 1)) == (old & (M68KB_MAX_HANDLES - 1)), "the live handle is in the slot of the stale one");
+	pthread_t t;
+	atomic_store(&race_stop, 0);
+	pthread_create(&t, NULL, stale_thread, NULL);
+	unsigned bad_busy = 0, bad_handle = 0, bad_other = 0;
+	for (unsigned i = 0; i < 300000; i++)
+	{
+		uint32_t v;
+		const int32_t r = m68kb_fault_address(race_live, &v);
+		if (r == M68KB_E_BUSY) bad_busy++;
+		else if (r == M68KB_E_HANDLE) bad_handle++;
+		else if (r != M68KB_OK) bad_other++;
+	}
+	atomic_store(&race_stop, 1);
+	pthread_join(t, NULL);
+	if (bad_busy || bad_handle || bad_other)
+	{
+		printf("FAIL: correct calls beside stale ones: %u BUSY, %u HANDLE, %u other out of 300000\n", bad_busy, bad_handle, bad_other);
+		atomic_fetch_add(&failures, 1);
+	}
+	CHECK_CODE(m68kb_destroy(race_live), M68KB_OK, "destroy the live one, after the race");
+}
+
 int main(void)
 {
 	watchdog(120);
@@ -180,6 +234,8 @@ int main(void)
 	test_busy();
 	test_reentry();
 	test_threads();
+	test_stale_race();
+	test_generations();
 	check(pins_balanced(), "every unpin matches a pin, and nothing is left pinned");
 	if (atomic_load(&failures))
 	{

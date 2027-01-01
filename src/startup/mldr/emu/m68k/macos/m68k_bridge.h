@@ -53,13 +53,10 @@ extern "C" {
 // refused here, and so is anything above this: at about 20 to 50 million instructions a second, a million is some 20 to 50 ms.
 #define M68KB_BUDGET_MAX 1000000U
 
-// Handle states differ from the first plan (one atomic word of generation and state): a slot has a state (FREE, CREATING, LIVE,
-// DESTROYING), a generation and a `busy` flag, each its own atomic. Every call, not only run and destroy, takes the handle with a
-// compare-exchange of `busy` from 0 to 1 and gives it back, so it never waits and never holds a lock, and destroy frees the
-// context only while it holds `busy` and no call is in the slot. The generation changes only while the slot is not LIVE, so
-// a stale handle is refused whatever the state of the slot is now, and a live handle that is in use is BUSY, not HANDLE. The
-// words are separate so that the answer for a stale handle does not depend on who else is running (HANDLE, never BUSY); the
-// price is a few more atomic operations per call, of no weight next to a run.
+// A slot is ONE atomic word: the generation and a state (FREE, CREATING, IDLE, BUSY). Every call, not only run and destroy, moves it
+// with one compare-exchange from {this handle's generation, IDLE} to {same, BUSY} and gives it back, so it never waits and holds no
+// lock, and a handle of another life, a freed slot or a generation 0 is refused without a write: a stale call cannot make a live
+// handle's calls fail. A live handle in use is BUSY, not HANDLE. m68kb_close is an addition of this header.
 #define M68KB_MAX_HANDLES 16U
 // A handle is never 0: the slot index in the low bits, the generation above.
 #define M68KB_HANDLE_INDEX_BITS 4U
@@ -104,6 +101,8 @@ struct m68kb_host {
 // open, for a host that shuts down and for tests: M68KB_E_BUSY while a handle is live.
 int32_t m68kb_open(const struct m68kb_host* host);
 int32_t m68kb_close(void);
+// The generation that follows `generation` in a slot: 28 bits, never 0. Public so that a test can reach the wrap, which takes 2^28 creates.
+uint32_t m68kb_next_generation(uint32_t generation);
 
 // model is M68K_MODEL_*; lowmem, stubs, nstubs as in m68k_create. The guest addresses are checked against the 4 GiB (and the 24
 // bits of a 68000 or 68010) before the engine sees them, and the block of low memory is pinned for the call. The time zone is

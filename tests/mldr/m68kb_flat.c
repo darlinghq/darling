@@ -28,7 +28,13 @@ static void test_open(void)
 	struct m68kb_host bad;
 	bad = ok; bad.base = (char*) bad.base + 1; CHECK_CODE(m68kb_open(&bad), M68KB_E_WINDOW, "open: base not page aligned");
 	bad = ok; bad.base = (char*) bad.base + page / 2; CHECK_CODE(m68kb_open(&bad), M68KB_E_WINDOW, "open: base half a page off");
-	bad = ok; bad.base = NULL; CHECK_CODE(m68kb_open(&bad), M68KB_E_WINDOW, "open: base 0");
+	bad = ok; bad.base = NULL;
+	{
+		const int32_t r = m68kb_open(&bad);
+		CHECK_CODE(r, M68KB_E_WINDOW, "open: base 0");
+		if (r == M68KB_OK)
+			m68kb_close(); // the defect is reported; the test goes on without a window of base 0, which would crash it
+	}
 	bad = ok; bad.guest_size = FOUR_GIB - page; CHECK_CODE(m68kb_open(&bad), M68KB_E_WINDOW, "open: under 4 GiB");
 	bad = ok; bad.guest_size = FOUR_GIB + page; CHECK_CODE(m68kb_open(&bad), M68KB_E_WINDOW, "open: over 4 GiB (guest addresses are bounded by exactly 4 GiB)");
 	bad = ok; bad.guest_size = FOUR_GIB + 1; CHECK_CODE(m68kb_open(&bad), M68KB_E_WINDOW, "open: size not whole pages");
