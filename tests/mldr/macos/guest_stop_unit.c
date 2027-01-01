@@ -974,6 +974,246 @@ static void x6(void)
 	stop_all(), join(a);
 }
 
+/* ---- U18: a thread that starts with the stop signal blocked ---- */
+
+static void b_masked(struct worker *w)
+{
+	sigset_t s;
+	sigemptyset(&s);
+	sigaddset(&s, SIGEMT);
+	CHECK(!pthread_sigmask(SIG_BLOCK, &s, 0));
+	b_translated(w);
+}
+static void u18(void)
+{
+	struct worker *a = spawn(b_masked);
+	advances(a);
+	g_window = window_quick;
+	guest_stop_code_change(CHANGE_AT, CHANGE_LEN);
+	CHECK(n_flush == 1 && n_park == 1);
+	advances(a);
+	stop_all(), join(a);
+}
+
+/* ---- U19: the whole process stopped for longer than the timeout, in the middle of a stop ---- */
+
+static void b_late(struct worker *w)
+{
+	guest_stop_start(w->t);
+	atomic_store(&w->ready, 1);
+	WAIT(atomic_load(&f_go));
+	guest_stop_enter_host();
+}
+static void h_u19(enum gs_point p, struct guest_thr *t)
+{
+	static int rounds; /* the stopper's thread only */
+	(void)t;
+	if (p != GS_ROUND) return;
+	if (++rounds == 1) raise(SIGSTOP);
+	if (rounds == 20) atomic_store(&f_go, 1); /* some passes after the process went on */
+}
+static void c_u19(void)
+{
+	struct worker *a = spawn(b_late);
+	WAIT(atomic_load(&a->ready));
+	g_hook = h_u19;
+	guest_stop_code_change(CHANGE_AT, CHANGE_LEN);
+	CHECK(n_flush == 1);
+	join(a);
+}
+static void u19(void)
+{
+	int st;
+	pid_t pid;
+	fflush(stdout);
+	pid = fork();
+	CHECK(pid >= 0);
+	if (!pid) {
+		alarm(60);
+		c_u19();
+		_exit(0);
+	}
+	CHECK(waitpid(pid, &st, WUNTRACED) == pid && WIFSTOPPED(st));
+	usleep((GS_TIMEOUT_MS + 500) * 1000); /* the time that must not count */
+	CHECK(!kill(pid, SIGCONT));
+	CHECK(waitpid(pid, &st, 0) == pid);
+	if (!WIFEXITED(st) || WEXITSTATUS(st)) fail("a stopped process counted against the timeout");
+}
+
+/* ---- U20, U21: the flags the handler is installed with ---- */
+
+static void b_blocked_in_run(struct worker *w)
+{
+	char c;
+	ssize_t r;
+	guest_stop_start(w->t);
+	atomic_store(&w->ready, 1);
+	r = read(g_pipe[0], &c, 1); /* host code still counted as RUN, as a fault handler's may be */
+	if (r < 0 && errno == EINTR) fail("EINTR in a blocked read");
+	CHECK(r == 1);
+}
+static void h_u20(enum gs_point p, struct guest_thr *t)
+{
+	(void)t;
+	if (p == GS_BEFORE_KILL && !n_req++) WAIT(blocked(g_w[0]->pthread));
+	if (p == GS_HANDLER_DONE && !n_done++) CHECK(write(g_pipe[1], "x", 1) == 1);
+}
+static void u20(void)
+{
+	struct worker *a = spawn(b_blocked_in_run);
+	WAIT(atomic_load(&a->ready));
+	g_hook = h_u20;
+	guest_stop_code_change(CHANGE_AT, CHANGE_LEN);
+	join(a);
+	CHECK(n_flush == 1 && n_done >= 1);
+}
+
+static char g_altstack[1 << 16];
+static void b_altstack(struct worker *w)
+{
+	stack_t ss = { .ss_sp = g_altstack, .ss_size = sizeof g_altstack };
+	CHECK(!sigaltstack(&ss, 0));
+	b_translated(w);
+}
+static void h_u21(enum gs_point p, struct guest_thr *t)
+{
+	char here;
+	(void)t;
+	if (p != GS_HANDLER_TESTED) return;
+	if ((uintptr_t)&here - (uintptr_t)g_altstack >= sizeof g_altstack) fail("handler not on the alternate stack");
+	atomic_store(&f_saw, 1);
+}
+static void u21(void)
+{
+	struct worker *a = spawn(b_altstack);
+	advances(a);
+	g_hook = h_u21;
+	guest_stop_code_change(CHANGE_AT, CHANGE_LEN);
+	CHECK(f_saw);
+	advances(a);
+	stop_all(), join(a);
+}
+
+/* ---- U22: a stop inside a stop ---- */
+
+static void b_nested(struct worker *w)
+{
+	guest_stop_start(w->t);
+	guest_stop_begin();
+	atomic_store(&f_about, 1);
+	guest_stop_begin();
+	fail("a stop inside a stop returned");
+}
+static void c_u22(void)
+{
+	struct worker *a = spawn(b_nested);
+	WAIT(atomic_load(&f_about));
+	for (int seen = 0; seen < 20; seen = blocked(a->pthread) ? seen + 1 : 0) usleep(5000);
+	fail("a nested stop was not refused");
+}
+static void u22(void)
+{
+	const int st = in_child(c_u22);
+	expect(WIFEXITED(st) && WEXITSTATUS(st) == 70 && strstr(g_out, "guest thread 1 started a stop inside a stop"));
+}
+
+/* ---- U23: the signal is taken between the RUN store and the gate of a new thread ---- */
+
+static _Atomic int f_named, f_gw;
+static void b_keeps_the_stop_waiting(struct worker *w)
+{
+	guest_stop_start(w->t);
+	atomic_store(&w->ready, 1);
+	WAIT(atomic_load(&f_gw)); /* host code in RUN */
+	guest_stop_enter_host();
+}
+static void b_masked_late(struct worker *w)
+{
+	sigset_t s;
+	sigemptyset(&s);
+	sigaddset(&s, SIGEMT);
+	CHECK(!pthread_sigmask(SIG_BLOCK, &s, 0));
+	atomic_store(&w->ready, 1);
+	WAIT(atomic_load(&f_go));
+	guest_stop_start(w->t);
+}
+static void h_u23(enum gs_point p, struct guest_thr *t)
+{
+	if (p == GS_ROUND) atomic_store(&f_go, 1);
+	if (p == GS_BACK_IN_RUN && atomic_load(&f_go) && t == g_w[1]->t) WAIT(atomic_load(&f_named));
+	if (p == GS_BEFORE_KILL && t == g_w[1]->t) atomic_store(&f_named, 1);
+	if (p == GS_GATE_WAIT && t == g_w[1]->t) atomic_store(&f_gw, 1);
+}
+static void u23(void)
+{
+	struct worker *b = spawn(b_keeps_the_stop_waiting), *a = spawn(b_masked_late);
+	WAIT(atomic_load(&b->ready) && atomic_load(&a->ready));
+	g_hook = h_u23;
+	guest_stop_code_change(CHANGE_AT, CHANGE_LEN);
+	join(a), join(b);
+	CHECK(f_named && f_gw);
+	CHECK(n_flush == 1);
+}
+
+/* ---- F1, F2: the fault handler's two calls, on made-up contexts ---- */
+
+static ucontext_t *forged(uint64_t pc, uint64_t a0, uint64_t a2)
+{
+	static ucontext_t uc;
+	static __typeof__(*uc.uc_mcontext) mc;
+	uc.uc_mcontext = &mc;
+	ha_stop_forge(&uc, pc, a0, a2);
+	return &uc;
+}
+static uint64_t stop_handler(void)
+{
+	struct sigaction sa;
+	CHECK(!sigaction(SIGEMT, 0, &sa));
+	return (uint64_t)(uintptr_t)sa.sa_sigaction;
+}
+static void f1(void)
+{
+	static struct worker self;
+	const uint64_t h = stop_handler(), tr = (uint64_t)(uintptr_t)tr_start, no = (uint64_t)(uintptr_t)tr_end + 64;
+	guest_thr_lock();
+	struct guest_thr *t = guest_thr_claim();
+	t->engine = &self;
+	guest_thr_unlock();
+	guest_thr_set_current(t);
+	CHECK(guest_stop_fault_entry(forged(no, h, SIGEMT)) == 1);
+	CHECK(guest_stop_fault_entry(forged(tr, h, SIGEMT)) == 0);
+	CHECK(guest_stop_fault_entry(forged(no, h, SIGBUS)) == 0);
+	CHECK(guest_stop_fault_entry(forged(no, h + 4, SIGEMT)) == 0);
+	CHECK(guest_stop_fault_entry(forged(h, 0, 0)) == 1);
+}
+
+static void b_fault_in_host_code(struct worker *w)
+{
+	guest_stop_start(w->t);
+	atomic_store(&w->ready, 1);
+	WAIT(atomic_load(&f_go));
+	guest_stop_fault_gate(forged((uint64_t)(uintptr_t)tr_end + 64, 0, 0));
+	atomic_store(&f_saw, 1);
+	guest_stop_enter_host();
+}
+static void w_f2(void *const *e, unsigned n)
+{
+	(void)e, (void)n;
+	WAIT(atomic_load(&f_saw) || state_of(g_w[0]) == GUEST_STOP_GATE);
+	if (!atomic_load(&f_saw)) fail("fault_gate gated outside translated code");
+	g_checks++;
+}
+static void f2(void)
+{
+	struct worker *a = spawn(b_fault_in_host_code);
+	WAIT(atomic_load(&a->ready));
+	g_hook = h_u5; /* the stop has begun once it is about to signal */
+	g_window = w_f2;
+	guest_stop_code_change(CHANGE_AT, CHANGE_LEN);
+	CHECK(n_flush == 1);
+	join(a);
+}
+
 /* ---- T2: the last slot ---- */
 
 static void w_t2(void *const *engines, unsigned n)
@@ -1014,10 +1254,11 @@ static void on_alarm(int sig)
 }
 
 static const struct { const char *name; void (*fn)(void); } rows[] = {
-	{ "U1", u1 }, { "U2", u2 }, { "U3", u3 }, { "U4", u4 }, { "U5", u5 }, { "U6", u6 }, { "U7", u7 },
-	{ "U8", u8 }, { "U9", u9 }, { "U10", u10 }, { "U11", u11 }, { "U12", u12 }, { "U13", u13 }, { "U14", u14 },
-	{ "U15", u15 }, { "U16", u16 }, { "U17", u17 }, { "X1", x1 }, { "X2", x2 }, { "X3", x3 }, { "X4", x4 },
-	{ "X5", x5 }, { "X6", x6 }, { "X7", x7 }, { "X8", x8 }, { "T2", t2 },
+	{ "U1", u1 }, { "U2", u2 }, { "U3", u3 }, { "U4", u4 }, { "U5", u5 }, { "U6", u6 }, { "U7", u7 }, { "U8", u8 },
+	{ "U9", u9 }, { "U10", u10 }, { "U11", u11 }, { "U12", u12 }, { "U13", u13 }, { "U14", u14 }, { "U15", u15 },
+	{ "U16", u16 }, { "U17", u17 }, { "X1", x1 }, { "X2", x2 }, { "X3", x3 }, { "X4", x4 }, { "X5", x5 }, { "X6", x6 },
+	{ "X7", x7 }, { "X8", x8 }, { "U18", u18 }, { "U19", u19 }, { "U20", u20 }, { "U21", u21 }, { "U22", u22 }, { "F1", f1 },
+	{ "F2", f2 }, { "T2", t2 }, { "U23", u23 },
 };
 
 int main(int argc, char **argv)
