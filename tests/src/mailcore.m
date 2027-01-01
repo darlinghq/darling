@@ -649,10 +649,72 @@ int main(void)
 			Class cls = NSClassFromString(shared[0]); id object = [cls performSelector:NSSelectorFromString(shared[1])];
 			if (![object isKindOfClass:cls] || object != [cls performSelector:NSSelectorFromString(shared[1])]) { fprintf(stderr, "FAIL shared %s\n", [shared[0] UTF8String]); ++f; }
 		}
+		if (![MailCoreFramework respondsToSelector:@selector(setUserAgent:)] ||
+		    ![MailCoreFramework respondsToSelector:@selector(userAgent)] ||
+		    ![MailCoreFramework respondsToSelector:@selector(bundle)]) {
+			fprintf(stderr, "FAIL MailCoreFramework selectors missing\n"); ++f;
+		} else {
+			if ([MailCoreFramework userAgent] != nil) { fprintf(stderr, "FAIL MailCoreFramework initial userAgent\n"); ++f; }
+			NSMutableString *ua = [NSMutableString stringWithString:@"Mail/1.0"];
+			[MailCoreFramework setUserAgent:ua];
+			[ua appendString:@"-mut"];
+			if (![[MailCoreFramework userAgent] isEqualToString:@"Mail/1.0"]) { fprintf(stderr, "FAIL MailCoreFramework userAgent copy\n"); ++f; }
+			[MailCoreFramework setUserAgent:nil];
+			if ([MailCoreFramework userAgent] != nil) { fprintf(stderr, "FAIL MailCoreFramework userAgent clear\n"); ++f; }
+			NSBundle *b = [MailCoreFramework bundle];
+			if (![b isKindOfClass:[NSBundle class]] || b != [NSBundle bundleForClass:[MailCoreFramework class]]) {
+				fprintf(stderr, "FAIL MailCoreFramework bundle\n"); ++f;
+			}
+		}
+		MCSharedPreferencesController *prefs = [MCSharedPreferencesController sharedInstance];
+		if (![prefs respondsToSelector:@selector(defaultFromAddress)] ||
+		    ![prefs respondsToSelector:@selector(disableRemoteContent)]) {
+			fprintf(stderr, "FAIL MCSharedPreferencesController selectors missing\n"); ++f;
+		} else {
+			if ([prefs defaultFromAddress] != nil || [prefs disableRemoteContent]) { fprintf(stderr, "FAIL prefs defaults\n"); ++f; }
+			NSMutableString *from = [NSMutableString stringWithString:@"user@example.com"];
+			[prefs setDefaultFromAddress:from];
+			[from appendString:@".mut"];
+			[prefs setDisableRemoteContent:YES];
+			if (![[prefs defaultFromAddress] isEqualToString:@"user@example.com"] || ![prefs disableRemoteContent]) {
+				fprintf(stderr, "FAIL prefs setters\n"); ++f;
+			}
+			[prefs setDefaultFromAddress:nil];
+			[prefs setDisableRemoteContent:NO];
+			if ([prefs defaultFromAddress] != nil || [prefs disableRemoteContent]) { fprintf(stderr, "FAIL prefs reset\n"); ++f; }
+		}
 		MCActivityMonitor *mon = [MCActivityMonitor currentMonitor];
 		if (![mon isKindOfClass:[MCActivityMonitor class]] || mon != [MCActivityMonitor currentMonitor] ||
 		    ![mon respondsToSelector:@selector(postActivityStarting)] ||
-		    ![mon respondsToSelector:@selector(postActivityFinished)]) { fprintf(stderr, "FAIL currentMonitor\n"); ++f; }
+		    ![mon respondsToSelector:@selector(postActivityFinished)] ||
+		    ![mon respondsToSelector:@selector(acquireExclusiveAccessKey)] ||
+		    ![mon respondsToSelector:@selector(setPercentDone:withKey:)] ||
+		    ![mon respondsToSelector:@selector(relinquishExclusiveAccessKey:)]) { fprintf(stderr, "FAIL currentMonitor\n"); ++f; }
+		if ([mon percentDone] != 0.0) { fprintf(stderr, "FAIL initial percentDone\n"); ++f; }
+		[mon setPercentDone:0.25];
+		if ([mon percentDone] != 0.25) { fprintf(stderr, "FAIL unkeyed setPercentDone:\n"); ++f; }
+		NSUInteger key1 = [mon acquireExclusiveAccessKey];
+		NSUInteger keyBlocked = [mon acquireExclusiveAccessKey];
+		[mon setPercentDone:0.99];
+		if ([mon percentDone] != 0.25) { fprintf(stderr, "FAIL unkeyed write while locked\n"); ++f; }
+		[mon setPercentDone:0.88 withKey:key1 + 1];
+		if ([mon percentDone] != 0.25) { fprintf(stderr, "FAIL wrong-key write while locked\n"); ++f; }
+		[mon setPercentDone:0.5 withKey:key1];
+		[mon relinquishExclusiveAccessKey:0];
+		[mon relinquishExclusiveAccessKey:key1 + 1];
+		if (key1 == 0 || keyBlocked != 0 || [mon percentDone] != 0.5 || [mon acquireExclusiveAccessKey] != 0) {
+			fprintf(stderr, "FAIL exclusiveAccessKey gating\n"); ++f;
+		}
+		[mon relinquishExclusiveAccessKey:key1];
+		[mon relinquishExclusiveAccessKey:key1]; // double relinquish is safe
+		[mon setPercentDone:0.77 withKey:key1]; // stale key rejected when unlocked
+		if ([mon percentDone] != 0.5) { fprintf(stderr, "FAIL stale-key write after relinquish\n"); ++f; }
+		NSUInteger key2 = [mon acquireExclusiveAccessKey];
+		[mon setPercentDone:1.0 withKey:key2];
+		[mon relinquishExclusiveAccessKey:key2];
+		if (key2 == 0 || key2 == key1 || [mon percentDone] != 1.0) {
+			fprintf(stderr, "FAIL exclusiveAccessKey reacquire\n"); ++f;
+		}
 		NSMutableString *taskName = [NSMutableString stringWithString:@"Compose"];
 		[mon setTaskName:taskName];
 		[taskName appendString:@"-mutated"];

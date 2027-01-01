@@ -252,7 +252,7 @@ void Palette2CTab(PaletteHandle srcPalette, CTabHandle dstCTab)
 
 void SetPalette(WindowRef dstWindow, PaletteHandle srcPalette, Boolean cUpdates)
 {
-	NSetPalette(dstWindow, srcPalette, cUpdates ? pmAllUpdates : pmNoUpdates);
+	NSetPalette(dstWindow, srcPalette, (short) (cUpdates ? pmAllUpdates : pmNoUpdates));
 }
 
 void NSetPalette(WindowRef dstWindow, PaletteHandle srcPalette, short nCUpdates)
@@ -305,7 +305,7 @@ static PaletteHandle defaultPalette(void)
 		p = GetNewPalette(0);
 	UseResFile(current);
 	if (p)
-		NSetPalette((WindowRef) -1, p, pmNoUpdates);
+		NSetPalette((WindowRef) -1, p, (short) pmNoUpdates);
 	return p;
 }
 
@@ -359,16 +359,31 @@ void ActivatePalette(WindowRef srcWindow)
 		return;
 	// a table that already has the colors is left alone: the screen's users are not told of a change
 	Boolean changed = false;
+	// The entries of animated colors are the palette's alone: other drawing does not get them as its nearest color (Advanced
+	// Color Imaging, "Palette Manager", animated colors). Those of the palette that was active before are given back.
+	Boolean held = false;
+	for (short i = 0; i <= (*table)->ctSize; i++) {
+		Boolean hold = i < (*p)->pmEntries && !reservedEntry(table, i) && installed((*p)->pmInfo[i].ciUsage, gd)
+				&& ((*p)->pmInfo[i].ciUsage & pmAnimated) && !_QDDeviceEntryMarked(gd, i, kQDEntryProtected);
+		if (_QDDeviceHoldAnimatedEntry(gd, i, hold))
+			held = true;
+	}
 	for (short i = 0; i < (*p)->pmEntries && i <= (*table)->ctSize; i++)
 		if (!reservedEntry(table, i) && installed((*p)->pmInfo[i].ciUsage, gd) && !_QDDeviceEntryMarked(gd, i, kQDEntryProtected)
 				&& memcmp(&(*table)->ctTable[i].rgb, &(*p)->pmInfo[i].ciRGB, sizeof(RGBColor)) != 0) {
 			(*table)->ctTable[i].rgb = (*p)->pmInfo[i].ciRGB;
 			changed = true;
 		}
-	if (changed) {
+	if (changed || held) {
 		CTabChanged(table);
 		QDDeviceTableChanged(gd);
 	}
+}
+
+static void releaseAnimatedEntries(GDHandle gd)
+{
+	for (short i = 0; i < 256; i++)
+		_QDDeviceHoldAnimatedEntry(gd, i, false);
 }
 
 // Changes the color of an animated entry of the window's palette, and that of the screen's color table, without telling the
@@ -425,6 +440,7 @@ void RestoreDeviceClut(GDHandle gd)
 		return;
 	memcpy(*table, *standard, (size_t) GetHandleSize((Handle) standard));
 	DisposeCTable(standard);
+	releaseAnimatedEntries(gd);
 	CTabChanged(table);
 	QDDeviceTableChanged(gd);
 }
@@ -481,6 +497,30 @@ static Boolean portColor(short entry, RGBColor *color, Boolean *ownIndex)
 	return true;
 }
 
+// What a pixel of a map whose color table names palette entries becomes in a port with a palette (copy_pixels, QDDrawing.c). True with
+// the entry's color when the port's palette has the entry; *index is the pixel value of the main screen's table that belongs to the entry
+// (an animated or an explicit one), or -1 when the color is matched as any other.
+Boolean QDPaletteLinkedEntry(GrafPtr port, unsigned entry, RGBColor *color, short *index)
+{
+	PaletteHandle palette = port ? GetPalette((WindowRef) port) : NULL;
+	GDHandle gd;
+	*index = -1;
+	if (!palette || !*palette || entry >= (unsigned) (*palette)->pmEntries)
+		return false;
+	short usage = (*palette)->pmInfo[entry].ciUsage;
+	*color = (*palette)->pmInfo[entry].ciRGB;
+	CTabHandle table = screenTable(&gd);
+	if (!table || entry > (unsigned) (*table)->ctSize)
+		return true;
+	if ((usage & pmAnimated) && installed(usage, gd) && !reservedEntry(table, (short) entry) && !_QDDeviceEntryMarked(gd, (short) entry, kQDEntryProtected))
+		*index = (short) entry;
+	else if ((usage & pmExplicit) && !(usage & pmAnimated)) {
+		*index = (short) entry;
+		*color = (*table)->ctTable[entry].rgb;
+	}
+	return true;
+}
+
 void PmForeColor(short dstEntry)
 {
 	RGBColor c;
@@ -511,10 +551,22 @@ void _QDPaletteWindowDisposed(WindowRef window)
 		if ((*w)->window == window) {
 			struct WindowPalette *gone = *w;
 			*w = gone->next;
+			// its animated colors are free again, until another window's palette is activated
+			releaseAnimatedEntries(GetMainDevice());
 			free(gone);
 			break;
 		}
 	pthread_mutex_unlock(&gLock);
+}
+
+void MacAnimatePalette(WindowRef dstWindow, CTabHandle srcCTab, short srcIndex, short dstEntry, short dstLength)
+{
+	AnimatePalette(dstWindow, srcCTab, srcIndex, dstEntry, dstLength);
+}
+
+void MacResizePalette(PaletteHandle p, short size)
+{
+	ResizePalette(p, size);
 }
 
 #endif /* !__LP64__ */

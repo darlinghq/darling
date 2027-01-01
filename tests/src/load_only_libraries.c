@@ -6,6 +6,7 @@
 #include <dlfcn.h>
 #include <stdio.h>
 
+#define FW(name) "/System/Library/Frameworks/" #name ".framework/Versions/A/" #name
 #define MAC(name) "/System/Library/PrivateFrameworks/" #name ".framework/Versions/A/" #name
 #define CATALYST(name) "/System/iOSSupport" MAC(name)
 
@@ -18,10 +19,16 @@ static const char* const paths[] = {
 	CATALYST(SocialLayer),
 	CATALYST(Weather),
 	MAC(AppStoreDaemon),
+	FW(SoundAnalysis),
+	MAC(ASEProcessing),
+	MAC(AppContainer),
+	MAC(GenerativeFunctionsFoundation),
 	MAC(NewsDaemon),
 	MAC(ProactiveEventTracker),
 	MAC(ShareKit),
 	MAC(TVAppServices),
+	MAC(TokenGeneration),
+	MAC(TokenGenerationCore),
 };
 
 int main(void)

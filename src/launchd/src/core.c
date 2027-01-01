@@ -10433,6 +10433,16 @@ job_mig_subset(job_t j, mach_port_t requestorport, mach_port_t *subsetportp)
 		return BOOTSTRAP_UNKNOWN_SERVICE;
 	}
 
+#if defined(DARLING) && !TARGET_OS_EMBEDDED
+	// A user's process that was not started by the per-user launchd holds the system bootstrap port, and its
+	// registrations and lookups are sent on to the per-user launchd. A subset has to be made there too, or it would
+	// not have the process's names among its ancestors'.
+	struct ldcred *ldc = runtime_get_caller_creds();
+	if (unlikely(pid1_magic && j->anonymous && j->mgr->parentmgr == NULL && ldc->uid != 0 && ldc->euid != 0)) {
+		return VPROC_ERR_TRY_PER_USER;
+	}
+#endif
+
 	jmr = j->mgr;
 
 	while ((jmr = jobmgr_parent(jmr)) != NULL) {

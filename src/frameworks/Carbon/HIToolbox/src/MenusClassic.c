@@ -151,6 +151,7 @@ struct ParsedItem
 	UInt16 mark;
 	UInt8 style;
 	UInt16 commandKey;
+	UInt8 icon;
 };
 
 static ItemCount parseItemStrings(ConstStr255Param data, struct ParsedItem* items, ItemCount capacity)
@@ -192,6 +193,7 @@ static ItemCount parseItemStrings(ConstStr255Param data, struct ParsedItem* item
 				switch (c)
 				{
 					case '!': item.mark = argument; break;
+					case '^': item.icon = (UInt8) (argument - '0'); break;
 					case '/': item.commandKey = argument; break;
 					case '<':
 						switch (argument)
@@ -204,7 +206,7 @@ static ItemCount parseItemStrings(ConstStr255Param data, struct ParsedItem* item
 							default: break;
 						}
 						break;
-					default: break;   // an icon is not shown
+					default: break;
 				}
 				position += 2;
 				continue;
@@ -239,6 +241,8 @@ static void insertParsed(MenuRef menu, const struct ParsedItem* parsed, ItemCoun
 		SetItemMark(menu, index, parsed->mark);
 	if (parsed->style)
 		SetItemStyle(menu, index, parsed->style);
+	if (parsed->icon)
+		SetItemIcon(menu, index, parsed->icon);
 	if (parsed->commandKey)
 		SetMenuItemCommandKey(menu, index, false, parsed->commandKey);
 }
@@ -316,7 +320,11 @@ void GetItemCmd(MenuRef theMenu, MenuItemIndex item, CharParameter* cmdChar)
 	UInt16 key = 0;
 
 	if (cmdChar && GetMenuItemCommandKey(theMenu, item, false, &key) == noErr)
-		*cmdChar = (CharParameter) (_HIMenuItemHasSubmenuByMark(theMenu, item) ? hMenuCmd : key);
+	{
+		UInt8 form = _HIMenuItemFormCode(theMenu, item);
+
+		*cmdChar = (CharParameter) (_HIMenuItemHasSubmenuByMark(theMenu, item) ? hMenuCmd : form ? form : key);
+	}
 }
 
 UInt32 MenuKey(CharParameter ch)
@@ -736,9 +744,10 @@ static MenuRef menuFromResourceData(const UInt8* data, size_t size)
 			break;
 
 		Str255 text;
-		UInt8 key, mark, style;
+		UInt8 icon, key, mark, style;
 
 		memcpy(text, data + position, length + 1);
+		icon = data[position + 1 + length];
 		key = data[position + 1 + length + 1];
 		mark = data[position + 1 + length + 2];
 		style = data[position + 1 + length + 3];
@@ -749,6 +758,8 @@ static MenuRef menuFromResourceData(const UInt8* data, size_t size)
 
 		AppendMenuItemTextWithCFString(menu, string, separator ? kMenuItemAttrSeparator : 0, 0, NULL);
 		CFRelease(string);
+		if (icon)
+			SetItemIcon(menu, item, icon);
 		if (key)
 			SetMenuItemCommandKey(menu, item, false, key);
 		if (mark)
@@ -781,6 +792,19 @@ MenuRef GetMenu(SInt16 resourceID)
 		pthread_mutex_unlock(&g_colorsLock);
 	}
 	return menu;
+}
+
+Boolean IsShowContextualMenuEvent(EventRef inEvent)
+{
+	if (!inEvent || GetEventClass(inEvent) != kEventClassMouse || GetEventKind(inEvent) != kEventMouseDown)
+		return false;
+
+	EventMouseButton button = kEventMouseButtonPrimary;
+	UInt32 modifiers = 0;
+
+	GetEventParameter(inEvent, kEventParamMouseButton, typeMouseButton, NULL, sizeof(button), NULL, &button);
+	GetEventParameter(inEvent, kEventParamKeyModifiers, typeUInt32, NULL, sizeof(modifiers), NULL, &modifiers);
+	return button == kEventMouseButtonSecondary || (button == kEventMouseButtonPrimary && (modifiers & controlKey));
 }
 
 Handle _HINewMenuListHandle(MenuRef* menus, ItemCount count)
@@ -839,9 +863,60 @@ Handle GetMenuBar(void)
 	ItemCount count = _HICopyMenuBarMenus(&menus);
 	Handle list = _HINewMenuListHandle(menus, count);
 
-	// The menus' references move to the list
+	// The menus' references move to the list.
+	if (!list)
+	{
+		for (ItemCount i = 0; i < count; i++)
+			ReleaseMenu(menus[i]);
+	}
 	free(menus);
 	return list;
+}
+
+static struct MenuList* menuListOf(MenuBarHandle list)
+{
+	if (!list || !*list)
+		return NULL;
+
+	Size length = GetHandleSize(list);
+	struct MenuList* contents = (struct MenuList*) *list;
+
+	if (length < (Size) offsetof(struct MenuList, menus) ||
+		contents->count > (length - offsetof(struct MenuList, menus)) / sizeof(MenuRef))
+		return NULL;
+	return contents;
+}
+
+OSStatus DuplicateMenuBar(MenuBarHandle inMbar, MenuBarHandle* outMbar)
+{
+	if (!outMbar)
+		return paramErr;
+	*outMbar = NULL;
+
+	struct MenuList* contents = menuListOf(inMbar);
+
+	if (!contents)
+		return paramErr;
+	MenuBarHandle copy = _HINewMenuListHandle(contents->menus, contents->count);
+
+	if (!copy)
+		return memFullErr;
+	for (UInt32 i = 0; i < contents->count; i++)
+		RetainMenu(contents->menus[i]);
+	*outMbar = copy;
+	return noErr;
+}
+
+OSStatus DisposeMenuBar(MenuBarHandle inMbar)
+{
+	struct MenuList* contents = menuListOf(inMbar);
+
+	if (!contents)
+		return paramErr;
+	for (UInt32 i = 0; i < contents->count; i++)
+		ReleaseMenu(contents->menus[i]);
+	DisposeHandle(inMbar);
+	return noErr;
 }
 
 void SetMenuBar(Handle menuList)

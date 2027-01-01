@@ -31,6 +31,9 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <cerrno>
 #include <limits>
 
+// MacMemory.cpp: the resource bit of a handle's state. Not part of the public interface.
+extern "C" void _MemorySetResourceHandle(Handle h, bool resource);
+
 // Resource fork format: a 16-byte big-endian file header, a data section,
 // and a resource map with type/reference/name lists. The type list starts
 // with a 16-bit count; reference offsets are relative to the type-list start.
@@ -254,6 +257,7 @@ const std::vector<uint8_t>* Resources::ResourceData::content(bool& gone)
 Handle Resources::ResourceData::getHandle(OSErr& error)
 {
 	bool gone = false;
+	const bool made = !data;
 	error = noErr;
 
 	if (!data && m_createHandles && g_loader)
@@ -317,6 +321,8 @@ Handle Resources::ResourceData::getHandle(OSErr& error)
 	}
 	if (!data)  // released while it was being loaded
 		error = resNotFound;
+	else if (made)
+		_MemorySetResourceHandle(data, true);  // HGetState() tells a resource's handle from another by this
 	return data;
 }
 
@@ -374,6 +380,8 @@ void Resources::ResourceData::releaseHandle(bool freeMemory)
 	{
 		if (freeMemory)
 			DisposeHandle(data);
+		else
+			_MemorySetResourceHandle(data, false);  // detached or removed: the program's own handle from here on
 		parent->m_handleMap.erase(data);
 		data = nullptr;
 	}
@@ -510,6 +518,7 @@ void Resources::add(ResType type, ResID id, const char* name, Handle data)
 	ResourceData* rdPtr = itType->second.resources.back().get();
 	itType->second.idMap.insert({ id, rdPtr });
 	m_handleMap.insert({ data, rdPtr });
+	_MemorySetResourceHandle(data, true);
 }
 
 // The handle stays: RemoveResource takes the resource out of the map, and its handle becomes the caller's, who disposes of

@@ -36,7 +36,7 @@ SInt16 LMGetSysFontFamNoInit(void);
 void LMSetSysFontFam(SInt16 value);
 void LMSetSysFontSize(SInt16 value);
 SInt16 LMGetBootDrive(void);
-// A pointer to the international resources in use (always a block of zero bytes here)
+// A pointer to the international resources in use.
 Ptr LMGetIntlSpec(void);
 
 UInt8 LMGetTmpResLoad(void);
@@ -44,6 +44,21 @@ void LMSetTmpResLoad(UInt8 value);
 SInt16 LMGetSysFontSize(void);
 
 #ifndef __LP64__
+void LMSetBootDrive(SInt16 value);
+SInt16 LMGetSysMap(void);
+void LMSetSysMap(SInt16 value);
+void LMSetIntlSpec(Ptr value);
+StringPtr LMGetCurApName(void);
+void LMSetCurApName(ConstStr31Param curApNameValue);
+StringPtr LMGetSysResName(void);
+void LMSetSysResName(ConstStr15Param sysResNameValue);
+StringPtr LMGetFinderName(void);
+void LMSetFinderName(ConstStr15Param finderNameValue);
+Ptr LMGetToolScratch(void);
+void LMSetToolScratch(const void *toolScratchValue);
+UniversalProcPtr LMGetLvl2DT(short vectorNumber);
+void LMSetLvl2DT(UniversalProcPtr Lvl2DTValue, short vectorNumber);
+
 // The rest of the accessors of LowMem.h; see LowMem.c
 Ptr LMGetMemTop(void);
 void LMSetMemTop(Ptr value);

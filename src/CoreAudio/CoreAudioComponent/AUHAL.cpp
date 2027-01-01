@@ -333,6 +333,15 @@ OSStatus AUHAL::Start()
 		followDefaultDevice(m_inputDevice, m_inputDeviceChosen, kAudioHardwarePropertyDefaultInputDevice);
 	watchDevices(true);
 
+	m_process = prepareProcessing(m_enableOutput ? &GetStreamFormat(kAudioUnitScope_Input, kOutputBus) : nullptr,
+		m_enableInput ? &GetStreamFormat(kAudioUnitScope_Output, kInputBus) : nullptr);
+	// Processing takes float32 only: other client formats are converted by the unit even if the device takes them.
+	auto setFormat = [this](AudioDeviceID device, bool isInput, const CAStreamBasicDescription& client) -> OSStatus {
+		if (m_process && !(client.mFormatFlags & kAudioFormatFlagIsFloat))
+			return kAudioDeviceUnsupportedFormatError;
+		return setDeviceFormat(device, isInput, client);
+	};
+
 	if (m_enableOutput)
 	{
 		// std::cout << "Output is enabled, starting playback\n";
@@ -344,7 +353,7 @@ OSStatus AUHAL::Start()
 
 		const CAStreamBasicDescription& client = GetStreamFormat(kAudioUnitScope_Input, kOutputBus);
 		m_convertPlayback = false;
-		status = setDeviceFormat(m_outputDevice, false, client);
+		status = setFormat(m_outputDevice, false, client);
 		if (status == kAudioDeviceUnsupportedFormatError)
 		{
 			// A device that takes one sample format only (interleaved float32 on PipeWire) leaves the conversion
@@ -377,7 +386,7 @@ OSStatus AUHAL::Start()
 		if (status == noErr)
 		{
 			m_convertRecord = false;
-			status = setDeviceFormat(m_inputDevice, true, desc);
+			status = setFormat(m_inputDevice, true, desc);
 			if (status == kAudioDeviceUnsupportedFormatError)
 			{
 				status = setDeviceFormat(m_inputDevice, true, floatFormat(desc));
@@ -807,6 +816,9 @@ OSStatus AUHAL::doPlayback(const AudioTimeStamp* inNow, AudioBufferList* outOutp
 	else
 		result = GetInput(kOutputBus)->PullInputWithBufferList(flags, *inNow, kOutputBus, nFrames, outOutputData);
 
+	if (m_process && result == noErr)
+		soundPlayed(static_cast<const Float32*>(outOutputData->mBuffers[0].mData), nFrames, *inOutputTime);
+
 	// std::cout << "Pull result: " << result << std::endl;
 	// std::cout << "Bytes: " << outOutputData->mBuffers[0].mDataByteSize << std::endl;
 	// m_auhalData.write((char*) outOutputData->mBuffers[0].mData, outOutputData->mBuffers[0].mDataByteSize);
@@ -831,7 +843,22 @@ OSStatus AUHAL::doRecord(const AudioTimeStamp* inNow, const AudioBufferList* inI
 	const UInt32 deviceFrameBytes = convert ? desc.mChannelsPerFrame * sizeof(Float32) : frameBytes;
 	const UInt32 totalFrames = inInputData->mBuffers[0].mDataByteSize / deviceFrameBytes;
 
-	if (convert)
+	// The sound the client gets was recorded this much before the time stamp of the device's buffer.
+	UInt32 delay = 0;
+	if (m_process)
+	{
+		const Float32* recorded = reinterpret_cast<const Float32*>(source);
+		m_recordProcessed.assign(recorded, recorded + size_t(totalFrames) * desc.mChannelsPerFrame);
+		delay = processRecording(m_recordProcessed.data(), totalFrames, *inInputTime);
+		source = reinterpret_cast<const uint8_t*>(m_recordProcessed.data());
+	}
+
+	if (recordingMuted())
+	{
+		m_recordConverted.assign(size_t(totalFrames) * frameBytes, 0);
+		source = m_recordConverted.data();
+	}
+	else if (convert)
 	{
 		const size_t samples = size_t(totalFrames) * desc.mChannelsPerFrame;
 		m_recordConverted.resize(size_t(totalFrames) * frameBytes);
@@ -873,8 +900,8 @@ OSStatus AUHAL::doRecord(const AudioTimeStamp* inNow, const AudioBufferList* inI
 		{
 			AudioTimeStamp time = *inInputTime;
 			time.mSampleTime += offset;
-			if (offset && desc.mSampleRate > 0 && timebase.numer)
-				time.mHostTime += uint64_t(double(offset) / desc.mSampleRate * 1e9 * timebase.denom / timebase.numer);
+			if (offset != delay && desc.mSampleRate > 0 && timebase.numer)
+				time.mHostTime += int64_t((double(offset) - delay) / desc.mSampleRate * 1e9 * timebase.denom / timebase.numer);
 
 			// The client pulls the slice with AudioUnitRender(bus 1, frames) from this callback.
 			AudioUnitRenderActionFlags flags = 0;

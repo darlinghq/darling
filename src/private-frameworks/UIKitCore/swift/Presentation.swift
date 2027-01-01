@@ -75,6 +75,6 @@ extension UIViewController.Transition {
 
     public static var coverVertical: UIViewController.Transition { return __coverVertical() }
     public static var flipHorizontal: UIViewController.Transition { return __flipHorizontal() }
-    public static var crossDissolve: UIViewController.Transition { return __crossDissolve() }
+    public static var crossDissolve: Self { return Self.__crossDissolve() }
     public static var partialCurl: UIViewController.Transition { return __partialCurl() }
 }

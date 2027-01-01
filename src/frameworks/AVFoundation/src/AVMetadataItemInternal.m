@@ -28,6 +28,8 @@
     [keySpace release];
     [key release];
     [dataValue release];
+    [value release];
+    [dataType release];
     [super dealloc];
 }
 

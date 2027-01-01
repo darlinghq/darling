@@ -25,6 +25,13 @@ int main(void)
 		CHECK([[UIFont preferredFontForTextStyle:UIFontTextStyleCaption2] pointSize] == 11);
 		CHECK([[UIFontDescriptor preferredFontDescriptorWithTextStyle:UIFontTextStyleHeadline] pointSize] == 17);
 
+		/* Mac Catalyst has one size for all content size categories, unlike iOS. */
+		UITraitCollection *large = [UITraitCollection traitCollectionWithPreferredContentSizeCategory:
+			UIContentSizeCategoryExtraExtraExtraLarge];
+		CHECK([[UIFont preferredFontForTextStyle:UIFontTextStyleBody compatibleWithTraitCollection:large] pointSize] == 17);
+		CHECK([[UIFontDescriptor preferredFontDescriptorWithTextStyle:UIFontTextStyleBody
+			compatibleWithTraitCollection:large] pointSize] == 17);
+
 		UIFontMetrics *metrics = [UIFontMetrics metricsForTextStyle:UIFontTextStyleBody];
 		CHECK([metrics scaledValueForValue:100] == 100);
 		CHECK([[UIFontMetrics defaultMetrics] scaledValueForValue:17] == 17);

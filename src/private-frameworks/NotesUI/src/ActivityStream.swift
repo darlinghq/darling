@@ -70,11 +70,9 @@ public final class ActivityEventResolver {
     public let context: NSManagedObjectContext
 
     public init(object: ICCloudSyncingObject?) throws {
-        guard let context = object?.managedObjectContext() else {
-            throw CocoaError(.coreData)
-        }
         self.object = object
-        self.context = context
+        self.context = object?.managedObjectContext()
+            ?? NSManagedObjectContext(concurrencyType: .mainQueueConcurrencyType)
     }
 }
 

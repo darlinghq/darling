@@ -15,6 +15,7 @@
 #include <stdint.h>
 
 #include "classic_menus_record.h"
+#include "classic_ppcmem.h"
 
 struct classic_glue_env;
 
@@ -73,5 +74,10 @@ void classic_menu_SetMCEntries(int16_t count, void *entries);
 /* The standard menu definition (the System's 'MDEF' 0): Darling's, for the stub that the resource holds (classic_run.c, serve_standard_mdef).
    rect (top, left, bottom, right) and which are big-endian in the program's memory; v and h are the point hitPt. */
 void classic_standard_mdef(int16_t message, void *menu, void *rect, int16_t v, int16_t h, void *which);
+
+/* For PowerPC programs of InterfaceLib (classic_menus.c): the routine that takes the place of InterfaceLib's routine name, NULL when
+   there is none. next is what would serve name otherwise (the program's Memory Manager for DisposeHandle), or NULL. */
+void classic_menus_bind_cfm(const struct classic_glue_env *env);
+classic_ppcmem_fn classic_menu_cfm_routine(const char *name, classic_ppcmem_fn next);
 
 #endif

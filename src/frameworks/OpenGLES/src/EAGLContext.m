@@ -89,6 +89,7 @@ static struct {
 	EGLSurface (*createPbufferSurface)(EGLDisplay, EGLConfig, const EGLint *);
 	EGLBoolean (*destroySurface)(EGLDisplay, EGLSurface);
 	EGLBoolean (*makeCurrent)(EGLDisplay, EGLSurface, EGLSurface, EGLContext);
+	EGLContext (*getCurrentContext)(void);
 	EGLint (*getError)(void);
 	EGLDisplay display;
 	BOOL ready;
@@ -135,6 +136,7 @@ static BOOL egl_load(void)
 		egl.createPbufferSurface = egl_symbol("eglCreatePbufferSurface");
 		egl.destroySurface = egl_symbol("eglDestroySurface");
 		egl.makeCurrent = egl_symbol("eglMakeCurrent");
+		egl.getCurrentContext = egl_symbol("eglGetCurrentContext");
 		egl.getError = egl_symbol("eglGetError");
 
 		/* Mesa: no window system is needed (or wanted: there may be no X
@@ -419,7 +421,14 @@ static pthread_key_t sCurrentContextKey;
 + (BOOL)setCurrentContext:(EAGLContext *)context
 {
 	void *previous = pthread_getspecific(sCurrentContextKey);
-	if (previous == (__bridge void *)context)
+	/*
+	 * Other users of EGL on the thread, such as the layer compositor, bind their own API and
+	 * context, so the context is made current again when EGL no longer has it.
+	 */
+	if (egl.ready)
+		egl.bindAPI(EGL_OPENGL_ES_API);
+	if (previous == (__bridge void *)context
+			&& (context == nil || egl.getCurrentContext() == context->_context))
 		return YES;
 	BOOL made;
 	if (context != nil)

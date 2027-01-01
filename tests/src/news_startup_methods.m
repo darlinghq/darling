@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Darling Developers
 //
-// Startup methods of NewsCore (FCTaskScheduler, NSArray+FCAdditions) and NewsFoundation (NFUnfairLock, NFLazy).
+// Startup methods of NewsCore (FCTaskScheduler, NSArray+FCAdditions, NSOperationQueue+FCAdditions)
+// and NewsFoundation (NFUnfairLock, NFLazy).
 
 #import <Foundation/Foundation.h>
 #include <dispatch/dispatch.h>
@@ -20,10 +21,16 @@
 
 @interface NSArray (FCAdditions)
 - (NSArray *)fc_subarrayUpToCountInclusive:(NSUInteger)count;
+- (BOOL)fc_containsObjectPassingTest:(BOOL (^)(id obj))test;
+@end
+
+@interface NSOperationQueue (FCAdditions)
++ (NSOperationQueue *)fc_sharedConcurrentQueue;
 @end
 
 @interface NFUnfairLock : NSObject <NSLocking>
 - (instancetype)initWithOptions:(NSInteger)options;
+- (void)performWithLockSync:(void (^)(void))block;
 @end
 
 @interface NFLazy : NSObject
@@ -202,6 +209,136 @@ static void testLazy(void)
 	[noCtor release];
 }
 
+static void testArrayContainsObjectPassingTest(void)
+{
+	NSArray *empty = @[];
+	expect([empty respondsToSelector:@selector(fc_containsObjectPassingTest:)],
+		"NSArray responds to fc_containsObjectPassingTest:");
+	if (![empty respondsToSelector:@selector(fc_containsObjectPassingTest:)]) return;
+
+	expect(![empty fc_containsObjectPassingTest:^BOOL(id obj) { (void)obj; return YES; }],
+		"empty array never contains matching object");
+	expect(![@[ @"a", @"b" ] fc_containsObjectPassingTest:nil],
+		"nil predicate returns NO");
+
+	NSArray *items = @[ @"alpha", @"beta", @"gamma" ];
+	__block int visited = 0;
+	BOOL found = [items fc_containsObjectPassingTest:^BOOL(id obj) {
+		visited++;
+		return [obj isEqualToString:@"beta"];
+	}];
+	expect(found && visited == 2, "predicate short-circuits on matching element");
+
+	visited = 0;
+	BOOL missing = [items fc_containsObjectPassingTest:^BOOL(id obj) {
+		visited++;
+		return [obj isEqualToString:@"delta"];
+	}];
+	expect(!missing && visited == 3, "non-matching predicate visits all elements and returns NO");
+
+	NSMutableArray *mut = [NSMutableArray arrayWithObjects:@1, @2, @3, nil];
+	expect([mut fc_containsObjectPassingTest:^BOOL(id obj) { return [obj intValue] == 3; }],
+		"mutable array finds last element");
+}
+
+static void testSharedConcurrentQueue(void)
+{
+	expect([NSOperationQueue respondsToSelector:@selector(fc_sharedConcurrentQueue)],
+		"NSOperationQueue responds to fc_sharedConcurrentQueue");
+	if (![NSOperationQueue respondsToSelector:@selector(fc_sharedConcurrentQueue)]) return;
+
+	NSOperationQueue *q1 = [NSOperationQueue fc_sharedConcurrentQueue];
+	NSOperationQueue *q2 = [NSOperationQueue fc_sharedConcurrentQueue];
+	expect(q1 != nil, "fc_sharedConcurrentQueue is non-nil");
+	expect(q1 == q2, "fc_sharedConcurrentQueue returns singleton");
+	expect(q1 != [NSOperationQueue mainQueue], "fc_sharedConcurrentQueue is not mainQueue");
+	expect([q1 maxConcurrentOperationCount] == NSOperationQueueDefaultMaxConcurrentOperationCount,
+		"fc_sharedConcurrentQueue uses default concurrent max count");
+
+	dispatch_semaphore_t semA = dispatch_semaphore_create(0);
+	dispatch_semaphore_t semB = dispatch_semaphore_create(0);
+	dispatch_group_t group = dispatch_group_create();
+	__block _Atomic(int) rendezvousOK = 0;
+
+	dispatch_group_enter(group);
+	[q1 addOperationWithBlock:^{
+		dispatch_semaphore_signal(semA);
+		if (dispatch_semaphore_wait(semB, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)) == 0)
+			atomic_fetch_add(&rendezvousOK, 1);
+		dispatch_group_leave(group);
+	}];
+
+	dispatch_group_enter(group);
+	[q1 addOperationWithBlock:^{
+		dispatch_semaphore_signal(semB);
+		if (dispatch_semaphore_wait(semA, dispatch_time(DISPATCH_TIME_NOW, 5 * NSEC_PER_SEC)) == 0)
+			atomic_fetch_add(&rendezvousOK, 1);
+		dispatch_group_leave(group);
+	}];
+
+	long groupWaited = dispatch_group_wait(group, dispatch_time(DISPATCH_TIME_NOW, 6 * NSEC_PER_SEC));
+	if (groupWaited == 0) {
+		dispatch_release(semA);
+		dispatch_release(semB);
+		dispatch_release(group);
+	}
+	expect(groupWaited == 0 && atomic_load(&rendezvousOK) == 2,
+		"fc_sharedConcurrentQueue executes two operations concurrently");
+}
+
+static void testUnfairLockPerformWithLockSync(void)
+{
+	Class cls = NSClassFromString(@"NFUnfairLock");
+	if (!cls) return;
+	expect([cls instancesRespondToSelector:@selector(performWithLockSync:)],
+		"NFUnfairLock responds to performWithLockSync:");
+	if (![cls instancesRespondToSelector:@selector(performWithLockSync:)]) return;
+
+	NFUnfairLock *plain = [[cls alloc] initWithOptions:0];
+	[plain performWithLockSync:nil];
+	__block long total = 0;
+	dispatch_apply(8, dispatch_get_global_queue(0, 0), ^(size_t idx) {
+		(void)idx;
+		for (int k = 0; k < 1000; k++) {
+			[plain performWithLockSync:^{ total++; }];
+		}
+	});
+	expect(total == 8000, "performWithLockSync: serializes 8 threads on options 0 lock");
+
+	BOOL caught = NO;
+	@try {
+		[plain performWithLockSync:^{
+			[NSException raise:@"NFTestException" format:@"unlock on throw"];
+		}];
+	} @catch (NSException *ex) {
+		caught = [[ex name] isEqualToString:@"NFTestException"];
+	}
+	__block BOOL ranAfterThrow = NO;
+	[plain performWithLockSync:^{ ranAfterThrow = YES; }];
+	expect(caught && ranAfterThrow, "performWithLockSync: unlocks when block throws");
+	[plain release];
+
+	NFUnfairLock *recursive = [[cls alloc] initWithOptions:1];
+	__block int depth = 0;
+	[recursive performWithLockSync:^{
+		depth++;
+		[recursive performWithLockSync:^{
+			depth++;
+		}];
+	}];
+	expect(depth == 2, "performWithLockSync: supports re-entrancy on options 1 lock");
+	[recursive release];
+
+	__block NFUnfairLock *ephemeral = [[cls alloc] initWithOptions:1];
+	__block BOOL droppedSelf = NO;
+	[ephemeral performWithLockSync:^{
+		[ephemeral release];
+		ephemeral = nil;
+		droppedSelf = YES;
+	}];
+	expect(droppedSelf && ephemeral == nil, "performWithLockSync: retains self across block release");
+}
+
 int main(void)
 {
 	@autoreleasepool {
@@ -212,7 +349,10 @@ int main(void)
 		if (nc && nf) {
 			testTaskScheduler();
 			testArraySubarray();
+			testArrayContainsObjectPassingTest();
+			testSharedConcurrentQueue();
 			testUnfairLockOptions();
+			testUnfairLockPerformWithLockSync();
 			testLazy();
 		}
 	}

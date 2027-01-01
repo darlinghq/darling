@@ -38,6 +38,7 @@ typedef struct AVAudioNodeImpl {
 	AVAudioEngine *engine; // unretained
 	id weakEngine; // the same engine, zeroing: for a call that can race the engine's dealloc
 	_Atomic float volume;
+	_Atomic float pan;
 	NSMutableDictionary<NSNumber *, AVAudioFormat *> *inputFormats;
 	NSMutableDictionary<NSNumber *, AVAudioFormat *> *outputFormats;
 	AudioUnit audioUnit;

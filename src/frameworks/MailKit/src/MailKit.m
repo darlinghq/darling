@@ -59,7 +59,6 @@ MAILKIT_FWD_CLASS(MEDecodeContext)
 MAILKIT_FWD_CLASS(MEDecodedMessage)
 MAILKIT_FWD_CLASS(MEDecodedMessageBanner)
 MAILKIT_FWD_CLASS(MEEncodedOutgoingMessage)
-MAILKIT_FWD_CLASS(MEExtensionManager)
 
 /* Darling has no Mail extensions, so neither request can be carried out. The handler is still answered,
    as its caller waits for it. The documentation names no error for these methods. */
@@ -75,8 +74,10 @@ static void MailKitReportUnsupported(void (^handler)(NSError *))
 	});
 }
 
-@implementation MEExtensionManager (CompletionHandlers)
+MAILKIT_EXPORT @implementation MEExtensionManager
+MAILKIT_FWD_METHODS
 + (void)reloadContentBlockerWithIdentifier:(NSString *)identifier completionHandler:(void (^)(NSError *))completionHandler {
+	(void)identifier;
 	MailKitReportUnsupported(completionHandler);
 }
 + (void)reloadVisibleMessagesWithCompletionHandler:(void (^)(NSError *))completionHandler {
@@ -389,6 +390,11 @@ MAILKIT_FWD_METHODS
 + (instancetype)sharedInstance
 {
 	return DarlingStubSharedObject(self);
+}
+
+- (BOOL)hasSecurityExtensionsEnabled
+{
+	return NO;
 }
 @end
 

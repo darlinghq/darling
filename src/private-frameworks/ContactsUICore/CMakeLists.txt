@@ -60,6 +60,9 @@ if (TARGET swiftSwiftUI AND TARGET swiftAppIntents AND TARGET swiftContacts)
 		target_link_libraries(ContactsUICore PRIVATE "$<TARGET_FILE:swift${module}>")
 		add_dependencies(ContactsUICore swift${module})
 	endforeach()
+	# The Contacts overlay is imported but not linked. Its module still has to be made first, which the Makefile
+	# generators see only from a dependency on its target.
+	add_dependencies(ContactsUICore swiftContacts)
 	# Linked by file, SwiftUI does not pass on where the libraries that it re-exports are in the build directory.
 	target_link_options(ContactsUICore PRIVATE "$<TARGET_PROPERTY:swiftSwiftUI,INTERFACE_LINK_OPTIONS>")
 endif()

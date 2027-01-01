@@ -125,6 +125,7 @@ __attribute__((visibility("default")))
 	BOOL _recursive;
 }
 - (instancetype)initWithOptions:(NSInteger)options;
+- (void)performWithLockSync:(void (^)(void))block;
 @end
 
 @implementation NFUnfairLock
@@ -169,6 +170,20 @@ __attribute__((visibility("default")))
 		pthread_mutex_unlock(&_recursiveLock);
 	else
 		os_unfair_lock_unlock(&_lock);
+}
+
+// GUESS from the name: runs block synchronously while holding the lock, unlocking even on exception.
+- (void)performWithLockSync:(void (^)(void))block
+{
+	if (!block) return;
+	[self retain];
+	[self lock];
+	@try {
+		block();
+	} @finally {
+		[self unlock];
+		[self release];
+	}
 }
 
 @end
