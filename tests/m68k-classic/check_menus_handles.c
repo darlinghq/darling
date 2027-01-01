@@ -76,6 +76,7 @@ static int32_t mock_SetMenuDefinition(void *m, const void *spec)
 	return 0;
 }
 static void mock_SetClassicAppleMenu(uint8_t on) { (void)on; }
+static void mock_SetClassicProgram(uint8_t on) { (void)on; }  /* classic_menus_bind tells the Dialog Manager */
 static int32_t mock_MenuChoice(void) { return 0; }
 static void mock_CFRelease(const void *o) { (void)o; }
 static unsigned long mock_CopyBarMenus(void ***menus)
@@ -130,7 +131,7 @@ void (*classic_glue_import(const char *name))(void)
 		E("DisposeMenu", mock_DisposeMenu), E("CountMenuItems", mock_CountMenuItems), E("GetMenuID", mock_GetMenuID),
 		E("GetMenuWidth", mock_GetMenuWidth), E("GetMenuHeight", mock_GetMenuHeight), E("IsMenuItemEnabled", mock_IsMenuItemEnabled),
 		E("GetMenuTitle", mock_GetMenuTitle), E("CalcMenuSize", mock_CalcMenuSize), E("SetMenuDefinition", mock_SetMenuDefinition),
-		E("_HIMenuSetClassicAppleMenu", mock_SetClassicAppleMenu), E("MenuChoice", mock_MenuChoice), E("CFRelease", mock_CFRelease),
+		E("_HIMenuSetClassicAppleMenu", mock_SetClassicAppleMenu), E("_HIDialogsSetClassicProgram", mock_SetClassicProgram), E("MenuChoice", mock_MenuChoice), E("CFRelease", mock_CFRelease),
 		E("_HICopyMenuBarMenus", mock_CopyBarMenus), E("_HICopyHierarchicalMenus", mock_CopyHierarchicalMenus),
 		E("_HINewMenuListHandle", mock_NewMenuListHandle), E("SetMenuBar", mock_SetMenuBar), E("DisposeHandle", mock_DisposeHandle),
 		E("_HIResetMenuColors", mock_ResetMenuColors), E("_HIMenuColorsSeed", mock_ColorsSeed), E("_HIMenuColorsCopy", mock_ColorsCopy),
