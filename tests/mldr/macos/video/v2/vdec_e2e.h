@@ -130,6 +130,13 @@ static mach_port_t e2e_port(void) /* a receive right, and a send right to it und
 	return p;
 }
 
+/* The includer may act as a hostile guest: after CREATE with the reply (before START), after START, and at the end. */
+#ifndef E2E_AFTER_CREATE
+#define E2E_AFTER_CREATE(r) ((void)0)
+#define E2E_AFTER_START(r) ((void)0)
+#define E2E_AT_END() ((void)0)
+#endif
+
 static void e2e_run(void)
 {
 	int bgra = !strcmp(g_argv[1], "BGRA");
@@ -174,9 +181,11 @@ static void e2e_run(void)
 	    !dh_ring_init(&g.desc, DH_RING_CONSUMER, (uint32_t *)(m + l.desc_head), (uint32_t *)(m + l.desc_tail), m + l.desc_off, l.desc_cap, 128) &&
 	    !dh_ring_init(&g.rel, DH_RING_PRODUCER, (uint32_t *)(m + l.rel_head), (uint32_t *)(m + l.rel_tail), m + l.rel_off, l.rel_cap, 8), @"rings");
 
+	E2E_AFTER_CREATE(&r);
 	e2e_submit(DH_VREC_FORMAT, 0, kCMTimeInvalid, kCMTimeInvalid, [avcc[0] bytes], (uint32_t)[avcc[0] length]); /* record 0, then START */
 	int32_t host = 0, st = e2e_start(handle, &host);
 	CHECK(st == DH_OK, @"START: status %d host %d", st, host);
+	E2E_AFTER_START(&r);
 
 	g.junk_right = e2e_port();
 	mach_port_urefs_t junk0 = 0, junk1 = 0;
@@ -241,6 +250,7 @@ static void e2e_run(void)
 	CHECK(dropped == 2, @"%u junk records dropped", dropped);
 	CHECK(atomic_load(&g.ring_full) && wraps && stalls, @"not shown: ring full %u, wraps %u, slots used up %u", atomic_load(&g.ring_full), wraps, stalls);
 
+	E2E_AT_END();
 	CHECK(e2e_destroy(handle) == DH_OK, @"DESTROY");
 	e2e_closed();
 	for (int i = 0; i < 200 && junk1 != junk0; i++) { /* the junk still queued is destroyed with the provider's doorbells */

@@ -94,8 +94,18 @@ static mach_port_t once_of(mach_port_t rx)
 }
 
 /* Runs on the control queue, as dh_provider.c does for a request it has received. */
+#ifdef VDEC_E2E
+static int g_is_child; /* the guest process of the two-process test (vdec_e2e_split.h) */
+static void core_request_child(mach_msg_header_t *h);
+#endif
 static void core_request(mach_msg_header_t *h)
 {
+#ifdef VDEC_E2E
+	if (g_is_child) {
+		core_request_child(h);
+		return;
+	}
+#endif
 	dispatch_sync(dispatch_get_main_queue(), ^{
 		dh_chan_request(&g_owner, h);
 		mach_msg_destroy(h); /* what the core did not use is the caller's, as in dh_provider.c */
@@ -158,8 +168,13 @@ static void e2e_load(const char *path, NSArray **smp, NSData **avcc, uint32_t *w
 	*w = (uint32_t)sz.width, *h = (uint32_t)sz.height;
 	*smp = clip_samples(a), *avcc = clip_avcc(a);
 }
+static void hostile_kobject_bells(const dh_vdec_desc *d);
+static int e2e_hostile_has(const char *w);
 static int32_t e2e_create(const dh_vdec_desc *d, mach_port_t sp, mach_port_t ds, dh_msg_vdec_create_reply *r)
 {
+	static int once;
+	if (!once++ && e2e_hostile_has("bells"))
+		hostile_kobject_bells(d);
 	g_rr = rx_new(0);
 	return create(g_rr, d, sp, ds, r);
 }
@@ -178,21 +193,25 @@ static int32_t e2e_destroy(uint32_t handle)
 	get_reply(g_rr, DH_MSG_VDEC_DESTROY_REPLY, sizeof(dh_msg_vdec_destroy_reply), &m);
 	return ((dh_msg_vdec_destroy_reply *)&m)->status;
 }
-static void e2e_closed(void) /* the channel and its bytes are given back at dh_chan_closed */
+static void e2e_closed(void) {} /* in the guest's process; the provider's parent checks that the channel is gone */
+#include "vdec_e2e_split.h"
+#include "vdec_e2e.h"
+static void *run(void *arg)
 {
+	(void)arg;
+	mach_port_t svc = rx_new(1);
+	spawn_guest(svc, g_argc, g_argv);
+	int rc = serve_guest(svc);
+	CHECK(!rc, @"the guest ended with status %d (a signal is 128 plus its number)", rc);
+	/* the channel and its bytes are given back at dh_chan_closed */
 	int chans = 1;
 	for (int i = 0; i < 6000 && chans; i++) {
 		stats(&chans);
 		usleep(10000);
 	}
 	CHECK(!chans && !g_n && !g_bytes, @"the channel did not close: chans %d n %u bytes %llu", chans, g_n, (unsigned long long)g_bytes);
-}
-#include "vdec_e2e.h"
-static void *run(void *arg)
-{
-	(void)arg;
-	e2e_run();
-	return NULL;
+	puts("vdec_e2e provider: guest process ended well, every channel and byte back");
+	exit(0);
 }
 #else
 static void *run(void *arg)
@@ -277,7 +296,18 @@ static void *run(void *arg)
 int main(int argc, char **argv)
 {
 	g_argc = argc, g_argv = argv;
-	vdec_test_bell_ok = bell_ok_in_process; /* until the guest runs in a second process */
+#ifdef VDEC_E2E
+	if (argc > 1 && !strcmp(argv[1], "--guest")) {
+		mach_port_array_t reg;
+		mach_msg_type_number_t n = 0;
+		CHECK(!mach_ports_lookup(mach_task_self(), &reg, &n) && n >= 1 && reg[0], @"the service port did not come with the process");
+		g_svc = reg[0], g_is_child = 1, g_argc = argc - 1, g_argv = argv + 1;
+		e2e_run();
+		return 0;
+	}
+#else
+	vdec_test_bell_ok = bell_ok_in_process; /* the guest of these tests shares the process */
+#endif
 	dispatch_async(dispatch_get_main_queue(), ^{
 		CHECK(!dh_chan_init(0, 1ull << 30, 1ull << 29), @"the core refused the vdec kind's schema");
 		pthread_t t;
