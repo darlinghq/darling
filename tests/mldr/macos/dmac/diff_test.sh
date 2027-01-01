@@ -8,7 +8,7 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 unset D_ONLY REQUIRE
 REPO="$(cd "$HERE/../../../.." && pwd)"
-T="${OUT:-$REPO/build-macos/dmac}/diff_test"
+T="${OUT:-$REPO/build-macos/dmac}/diff_test.$(date +%Y%m%d-%H%M%S).$$" # a folder of its own each run: an earlier run's is never wiped; this one is removed at the end when all is ok
 . "$HERE/wipe.sh"; wipe() { wipe_dir "$1"; } # also dirs without permissions and flagged files (uchg)
 wipe "$T" || exit 2; mkdir -p "$T/bin" && T="$(cd "$T" && pwd -P)" || exit 2
 
@@ -399,7 +399,7 @@ if [ -n "${DMAC_TEST_CASE:-}" ]; then # one case: its line of WANT, no mutations
 	want="$(echo "$WANT" | awk -v n="$DMAC_TEST_CASE:" 'index($0, n) == 1')"
 	[ -n "$want" ] || { echo "FAIL: no self-test case $DMAC_TEST_CASE"; exit 2; }
 	got="$(selftest "$HERE" "$T/run")"
-	[ "$got" = "$want" ] && { echo "ok: $got"; exit 0; }
+	[ "$got" = "$want" ] && { echo "ok: $got"; wipe "$T"; exit 0; }
 	echo "FAIL: want '$want', got '$got'"; exit 1
 fi
 got="$(selftest "$HERE" "$T/run")"
@@ -424,8 +424,9 @@ open(p, "w").write(s.replace(old, new))
 PY
 	local m; m="$(selftest "$d" "$d.run")"
 	if [ "$m" = "$WANT" ]; then echo "PROBE SURVIVED: $1"
-	elif [ "$(echo "$m" | wc -l)" != "$(echo "$WANT" | wc -l)" ]; then echo "FAIL: mutation $1: the self-test did not run every case"
+	elif [ "$(echo "$m" | wc -l)" != "$(echo "$WANT" | wc -l)" ]; then echo "FAIL: mutation $1: the self-test did not run every case"; echo "$m" | head -12 | cut -c1-200
 	else echo "probe killed: $1 ($(diff <(echo "$WANT") <(echo "$m") | grep '^>' | head -1))"; fi
+	wipe "$d"; wipe "$d.run"; wipe "$d.run.ft" # the verdict is in the log: the mutant's folders go at once (peak: two at a time)
 }
 mut "file contents not hashed" difftree.py 'h.hexdigest()' '"-"'
 mut "permission bits not listed" difftree.py 'perm = "%04o" % stat.S_IMODE(st.st_mode)' 'perm = "-"'
@@ -500,4 +501,5 @@ mut "block numbers not hashed" difftree.py 'h.update(struct.pack(">QI", blk, len
 wait
 bad=0
 for i in $(seq "$nmut"); do cat "$T/mut$i.log"; grep -q '^probe killed: ' "$T/mut$i.log" || { echo "FAIL: mutation $i was not killed"; bad=1; }; done
+[ $bad = 0 ] && wipe "$T" # all ok: nothing is kept; after a failure the folder stays, with the logs
 exit $bad
