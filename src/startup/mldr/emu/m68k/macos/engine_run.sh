@@ -3,12 +3,13 @@
 # Builds Moira (submodule src/external/moira) and the Classic 68k engine (src/startup/mldr/emu/m68k) as a dylib, builds
 # tests/mldr/m68k_engine.c in window mode against it (the guest's 4 GiB are a window of the host's address space, as nothing
 # can be mapped below 4 GiB on arm64 macOS), runs it, then mutation probes that must each fail it. Exit 0 only if the test
-# passes and every probe fails. Env: M68K_BUILD (default ./build next to this script, which git ignores), ARCH (arm64 or x86_64, default `uname -m`; x86_64 runs
+# passes and every probe fails. Env: M68K_BUILD (default ./build next to this script; git ignores it only where
+# the .gitignore of the former mldr-macos folder has moved here too, so set it to a folder outside the tree until then), ARCH (arm64 or x86_64, default `uname -m`; x86_64 runs
 # under Rosetta 2 on an arm64 Mac), M68K_REQUIRE_SLEEP=1 (fail instead of skipping the ticks clock probe on a machine that never slept).
 set -euo pipefail
 export LC_ALL=C
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ROOT="$(cd "$HERE/../../../../.." && pwd)"
+ROOT="$(cd "$HERE/../../../../../.." && pwd)"
 MOIRA="$ROOT/src/external/moira/Moira"
 ENGINE="$ROOT/src/startup/mldr/emu/m68k"
 TEST="$ROOT/tests/mldr/m68k_engine.c"
