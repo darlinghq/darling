@@ -22,6 +22,7 @@ find_package(FFmpeg REQUIRED)
 
 include_directories(
     ${FFMPEG_INCLUDE_DIR}
+    ${CMAKE_SOURCE_DIR}/src/frameworks/CoreVideo/private
 )
 
 add_framework(AVFoundation
