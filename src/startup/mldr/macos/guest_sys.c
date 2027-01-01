@@ -400,6 +400,16 @@ int guest_sys_fionbio(const struct guest_sys *gs, uint64_t fd_arg, int on)
 	return err;
 }
 
+int guest_sys_fioclex(const struct guest_sys *gs, uint64_t fd_arg, uint32_t cmd)
+{
+	/* it cannot block, so the fd lock is kept over the call: no mark, and a number in a close is no longer listed */
+	fd_lock();
+	const int fd = host_fd(gs, (uint32_t)fd_arg, 0);
+	const int err = fd < 0 ? EBADF : ioctl(fd, cmd, NULL) != 0 ? errno : 0;
+	fd_unlock();
+	return err;
+}
+
 int guest_sys_ftruncate(const struct guest_sys *gs, uint64_t fd_arg, off_t len)
 {
 	bool alias = false;

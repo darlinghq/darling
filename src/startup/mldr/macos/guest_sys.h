@@ -62,6 +62,9 @@ int guest_sys_ftruncate(const struct guest_sys *gs, uint64_t fd_arg, off_t len);
 int guest_sys_futimes(const struct guest_sys *gs, uint64_t fd_arg, const struct timeval *tv);
 ssize_t guest_sys_getdirentries(const struct guest_sys *gs, uint64_t fd_arg, void *buf, size_t len, int64_t *pos);
 int guest_sys_fionbio(const struct guest_sys *gs, uint64_t fd_arg, int on);
+/* FIOCLEX and FIONCLEX, after guest_sys_ioctl_check: look-up and call are one step, so no other file can take the
+ * number in between. */
+int guest_sys_fioclex(const struct guest_sys *gs, uint64_t fd_arg, uint32_t cmd);
 /* The window area the allocator hands out from: [lo, hi) of guest addresses, multiples of GMEM_PAGE. Forgets every range. */
 int guest_sys_win_init(struct guest_sys *gs, uint64_t lo, uint64_t hi);
 /* Marks a range that was mapped without the allocator (the main image) as taken, so no map is placed on it. The part

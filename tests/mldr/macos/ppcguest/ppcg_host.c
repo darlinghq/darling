@@ -411,6 +411,10 @@ static enum emu_ppc_next on_syscall(struct emu_ppc_cpu *cpu, uint32_t inst)
 		if (err) return fail(cpu, err);
 		const uint32_t len = (a1 >> 16) & 0x1fff;
 		uint8_t tmp[16] = { 0 };
+		if (a1 == GS_FIOCLEX || a1 == GS_FIONCLEX) {
+			err = guest_sys_fioclex(&g_gs, a0, a1);
+			return err ? fail(cpu, err) : succeed(cpu, 0);
+		}
 		if (a1 == GS_FIONBIO) {
 			if (!guest_ok(a2, 4, GMEM_PROT_READ)) return fail(cpu, EFAULT);
 			int v = (int)be32(guest_ptr(a2, 4));
@@ -418,7 +422,6 @@ static enum emu_ppc_next on_syscall(struct emu_ppc_cpu *cpu, uint32_t inst)
 			return err ? fail(cpu, err) : succeed(cpu, 0);
 		}
 		if (ioctl(fd, a1, tmp) != 0) return fail(cpu, errno);
-		if (a1 == GS_FIOCLEX || a1 == GS_FIONCLEX) return succeed(cpu, 0);
 		if (!guest_ok(a2, len, GMEM_PROT_WRITE)) return fail(cpu, EFAULT);
 		uint8_t *dst = guest_ptr(a2, len);
 		if (a1 == GS_FIONREAD) {

@@ -144,4 +144,6 @@ fn_mutant "a holder looks up before it waits" held "static int fd_hold(" 1 "a ho
 	$'\tfd_wait_free(fd);\n\tconst int r = host_fd(gs, fd, 0);\n' $'\tconst int r = host_fd(gs, fd, 0);\n\tfd_wait_free(fd);\n'
 hang_mutant "one waiter woken, not all" "held" 1 "a waiter slept through the release of its number" \
 	'pthread_cond_broadcast(&g_fd_free)' 'pthread_cond_signal(&g_fd_free)'
+fn_mutant "FIOCLEX checks and calls in two holds" held "int guest_sys_fioclex(" 1 "a FIOCLEX changed a descriptor of the host" \
+	$'host_fd(gs, (uint32_t)fd_arg, 0);\n' $'host_fd(gs, (uint32_t)fd_arg, 0);\n\tfd_unlock();\n\tfd_lock();\n'
 echo "guest_sys_mt: ok ($HOST_ARCH)"

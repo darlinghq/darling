@@ -616,6 +616,10 @@ SysResult bsd_call(uint64_t nr, const uint64_t* a, uint64_t pc) {
         break;
       }
     }
+    if (cmd == GS_FIOCLEX || cmd == GS_FIONCLEX) {
+      err = guest_sys_fioclex(&g_sys, a0, cmd);
+      break;
+    }
     if (cmd == GS_FIONBIO) {
       int on;
       memcpy(&on, tmp, sizeof on);

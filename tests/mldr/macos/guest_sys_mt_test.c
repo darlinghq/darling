@@ -100,6 +100,17 @@ static int t_cond_wait(pthread_cond_t *cond, pthread_mutex_t *lock)
 	return r;
 }
 
+/* For the FIOCLEX row: what another thread does right after this one next releases the fd lock. */
+static _Thread_local void (*t_gap)(void);
+static int t_unlock(pthread_mutex_t *lock)
+{
+	const int r = pthread_mutex_unlock(lock);
+	void (*const gap)(void) = t_gap;
+	t_gap = NULL;
+	if (gap) gap();
+	return r;
+}
+
 extern ssize_t __getdirentries64(int fd, void *buf, size_t nbytes, off_t *basep);
 static int t_openat(int dirfd, const char *path, int flags, mode_t mode)
 {
@@ -114,6 +125,7 @@ static int t_futimes(int fd, const struct timeval *tv) { seen(fd); return futime
 static int t_ioctl(int fd, unsigned long cmd, void *arg) { seen(fd); return ioctl(fd, cmd, arg); }
 static ssize_t t_getdirentries(int fd, void *buf, size_t n, off_t *pos) { seen(fd); return __getdirentries64(fd, buf, n, pos); }
 #define pthread_cond_wait t_cond_wait
+#define pthread_mutex_unlock t_unlock
 #define openat(dirfd, path, flags, mode) t_openat(dirfd, path, flags, mode)
 #define ftruncate t_ftruncate
 #define futimes t_futimes
@@ -121,6 +133,7 @@ static ssize_t t_getdirentries(int fd, void *buf, size_t n, off_t *pos) { seen(f
 #define __getdirentries64 t_getdirentries
 #include GUEST_SYS_SRC
 #undef pthread_cond_wait
+#undef pthread_mutex_unlock
 #undef openat
 #undef ftruncate
 #undef futimes
@@ -295,6 +308,7 @@ static int hang(const char *kind, const char *op)
 	settle(op_t, &g_op_done);
 	CHECK(!g_op_done, "the close or dup2 did not wait for the read: nothing was tested");
 	/* everything here must return with the read still in progress */
+	CHECK(guest_sys_fioclex(&gs, g_r, GS_FIOCLEX) == EBADF, "FIOCLEX on a number being closed or replaced");
 	CHECK(guest_sys_host_fd(&gs, g_w, 0) == (int)g_w, "look-up");
 	CHECK(!strcmp(op, "stdin") ? guest_sys_shares_stdio(&gs, g_r) : !guest_sys_shares_stdio(&gs, g_w),
 	      "an alias of stdio in flight passes as ordinary");
@@ -755,6 +769,34 @@ static void two_numbers(void)
 	}
 }
 
+static uint64_t g_cloexec;
+static int g_host, g_host_flags;
+static void close_and_reopen(void)
+{
+	CHECK(!guest_sys_close(&gs, g_cloexec), "close");
+	g_host = open(g_path, O_RDWR | g_host_flags);
+}
+
+/* A close and a host open of the number cannot come between the look-up and the call. */
+static void cloexec_rows(void)
+{
+	for (int clear = 0; clear < 2; clear++) {
+		const uint32_t cmd = clear ? GS_FIONCLEX : GS_FIOCLEX;
+		CHECK(!guest_sys_dup(&gs, g_plain, &g_cloexec), "dup");
+		CHECK(!fcntl((int)g_cloexec, F_SETFD, clear ? FD_CLOEXEC : 0), "F_SETFD");
+		CHECK(!guest_sys_fioclex(&gs, g_cloexec, cmd) && fcntl((int)g_cloexec, F_GETFD) == (clear ? 0 : FD_CLOEXEC), "FIOCLEX on a guest descriptor");
+		g_host_flags = clear ? O_CLOEXEC : 0;
+		t_gap = close_and_reopen;
+		CHECK(!guest_sys_fioclex(&gs, g_cloexec, cmd), "FIOCLEX failed");
+		CHECK(!t_gap && g_host == (int)g_cloexec, "the host did not get the closed number");
+		CHECK(fcntl(g_host, F_GETFD) == (clear ? FD_CLOEXEC : 0), "a FIOCLEX changed a descriptor of the host");
+		CHECK(guest_sys_fioclex(&gs, g_cloexec, cmd) == EBADF, "FIOCLEX on a number of the host");
+		CHECK(!close(g_host), "close");
+		for (uint64_t fd = 0; fd < 3; fd++) CHECK(guest_sys_fioclex(&gs, fd, cmd) == EBADF, "FIOCLEX on stdio");
+		CHECK(!marks(), "FIOCLEX left a mark");
+	}
+}
+
 static int held(void)
 {
 	uint64_t dir, c;
@@ -785,6 +827,7 @@ static int held(void)
 	two_holders();
 	two_numbers(); /* before the next row, which needs every waiter woken */
 	late_after_close();
+	cloexec_rows();
 	openat_rows();
 	unlink(g_in_path);
 	unlink(g_path);
