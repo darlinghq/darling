@@ -111,6 +111,10 @@ if (DARLING_PPC)
 		set_tests_properties(classic_floppy1_${flags}_run PROPERTIES TIMEOUT 400 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE
 			ENVIRONMENT "SIZE_FLAGS=${flags}")
 	endforeach()
+	# the Standard File eject button over an attached floppy image: alone, since it counts the drives
+	add_test(NAME classic_sfeject1_run COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/with-display.sh
+		sh ${CMAKE_SOURCE_DIR}/tests/m68k-classic/run-fixture.sh sfeject1 ${CMAKE_CURRENT_BINARY_DIR}/m68k/sfeject1)
+	set_tests_properties(classic_sfeject1_run PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
 	add_test(NAME classic_scrap2_run COMMAND sh ${CMAKE_SOURCE_DIR}/tests/m68k-classic/scrap2/run.sh
 		${CMAKE_CURRENT_BINARY_DIR}/m68k/scrap2)
 	set_tests_properties(classic_scrap2_run PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
@@ -412,6 +416,13 @@ darling_guest_test(qd_copybits_colors ARCHS i386 LIBRARIES Carbon)
 darling_guest_test(qd_monaco_advance ARCHS i386 LIBRARIES Carbon)
 # QuickDraw: null and return have no width and are not drawn
 darling_guest_test(qd_text_control_codes ARCHS i386 LIBRARIES ApplicationServices)
+# QuickDraw: dimmed text in the grayishTextOr mode
+darling_guest_test(qd_text_grayish ARCHS i386 ppc LIBRARIES ApplicationServices)
+foreach (arch IN ITEMS i386 ppc)
+	if (TARGET qd_text_grayish_${arch})
+		target_compile_options(qd_text_grayish_${arch} PRIVATE -fpascal-strings)
+	endif()
+endforeach()
 # QuickDraw: the colors of an indexed screen follow the palette of the front window, else the application's default one
 darling_guest_test(qd_window_palette DISPLAY ARCHS i386 LIBRARIES Carbon)
 if (TARGET qd_window_palette_i386)
@@ -532,6 +543,18 @@ endif()
 darling_guest_test(carbon_menu_item_icons DISPLAY ARCHS i386 LIBRARIES Carbon)
 if (TARGET carbon_menu_item_icons_i386)
 	target_link_options(carbon_menu_item_icons_i386 PRIVATE -Wl,-sdk_version,10.5)
+endif()
+# HIToolbox: the style of menu items
+darling_guest_test(carbon_menu_item_styles DISPLAY ARCHS i386 LIBRARIES Carbon)
+if (TARGET carbon_menu_item_styles_i386)
+	target_link_options(carbon_menu_item_styles_i386 PRIVATE -Wl,-sdk_version,10.5)
+	target_compile_options(carbon_menu_item_styles_i386 PRIVATE -fpascal-strings)
+endif()
+# HIToolbox: color icons, icon suites, IconRefs and images of menu items
+darling_guest_test(carbon_menu_item_color_icons DISPLAY ARCHS i386 LIBRARIES Carbon)
+if (TARGET carbon_menu_item_color_icons_i386)
+	target_link_options(carbon_menu_item_color_icons_i386 PRIVATE -Wl,-sdk_version,10.5)
+	target_compile_options(carbon_menu_item_color_icons_i386 PRIVATE -fpascal-strings)
 endif()
 # HIToolbox: a menu that a definition procedure of the application draws hides what is under it
 darling_guest_test(classic_screen_menu_definition_pixels DISPLAY ARCHS i386 LIBRARIES Carbon)
@@ -705,6 +728,13 @@ if ("x86_64" IN_LIST DARLING_ARCHS)
 	set_tests_properties(iigs_files_x86_64 PROPERTIES TIMEOUT 240)
 endif()
 
+# A ProDOS image and the copy of its files that ditto makes
+if (TARGET bash)
+	add_test(NAME iigs_disk_copy COMMAND python3 -I "${CMAKE_SOURCE_DIR}/tests/iigs/check_disk_copy.py" ${DARLING_TEST_RUNNER}
+		$<TARGET_FILE:bash>)
+	set_tests_properties(iigs_disk_copy PROPERTIES TIMEOUT 240)
+endif()
+
 # The tool sets of the Apple IIgs on Darling's own frameworks. The same tests run on the host, see src/frameworks/Carbon/IIgs.
 include("${CMAKE_SOURCE_DIR}/src/frameworks/Carbon/IIgs/guest.cmake")
 if (TARGET iigs_guest)
@@ -736,6 +766,11 @@ if (TARGET iigs_guest)
 	add_test(NAME iigs_launcher_i386 COMMAND python3 -I "${CMAKE_SOURCE_DIR}/tests/iigs/check_launcher.py"
 		${DARLING_TEST_RUNNER} $<TARGET_FILE:LaunchIIgsApp>)
 	set_tests_properties(iigs_launcher_i386 PROPERTIES TIMEOUT 600 SKIP_RETURN_CODE 77)
+	if (TARGET bash)
+		add_test(NAME iigs_documents_i386 COMMAND python3 -I "${CMAKE_SOURCE_DIR}/tests/iigs/check_documents.py"
+			$<TARGET_FILE:LaunchIIgsApp> ${DARLING_TEST_RUNNER} $<TARGET_FILE:bash>)
+		set_tests_properties(iigs_documents_i386 PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
+	endif()
 	# open and the applications of the Apple IIgs; needs a display
 	add_test(NAME iigs_open COMMAND python3 -I "${CMAKE_SOURCE_DIR}/tests/iigs/check_open.py" ${DARLING_TEST_RUNNER} $<TARGET_FILE:open>)
 	set_tests_properties(iigs_open PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77)

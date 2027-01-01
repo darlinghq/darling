@@ -1082,6 +1082,15 @@ short StdTxMeas(short byteCount, const void *textAddr, Point *numer, Point *deno
 	return width;
 }
 
+// Set while grayishTextOr draws in a 1-bit map: of the glyphs only every other pixel is drawn, in a checkerboard of the port's
+// coordinates.
+static __thread Boolean gDitherText;
+
+static Boolean dithered_away(int x, int y)
+{
+	return gDitherText && ((x + y) & 1) != 0;
+}
+
 // Text in a map of fewer than 16 bits per pixel, which no Quartz context draws into: the line is drawn into a 32-bit bitmap of its
 // own, and the pixels that the glyphs cover by half or more are the glyph (the look of a bitmap font: no intermediate colors in a map
 // with a color table); in the copy and pattern copy modes the box of the text is first erased with the background color (Imaging With
@@ -1138,6 +1147,11 @@ static void draw_text_indexed(struct QDPort *p, CTLineRef line, CGFloat ascent, 
 		free(bits);
 		return;
 	}
+	if (gDitherText)
+		for (int row = 0; row < h; row++)
+			for (int col = 0; col < w; col++)
+				if (dithered_away(left + col, top + row))
+					bits[((size_t) row * w + col) * 4 + 3] = 0;
 	if (p->txMode == kQDSrcCopy || p->txMode == kQDPatCopy)
 		QDPortPlotArea(p, penX, above, (int) ceil(background), below - above, NULL, 0, 0, p->bkColor);
 	if (p->txMode == srcXor) {
@@ -1173,7 +1187,7 @@ static void draw_bitmap_text(struct QDPort *p, const struct QDBitmapFont *f, con
 			for (int x = left; x < right; x++) {
 				Boolean inCell = x >= x0 && x < x0 + cell;
 				Boolean glyph = QDBitmapGlyphBit(f, &g, x - imageLeft, row + f->ascent);
-				if (!inCell && !glyph)
+				if ((!inCell && !glyph) || dithered_away(x, baseline + row))
 					continue;
 				Boolean ink = glyph != complement;
 				if (op == 0)
@@ -1275,10 +1289,37 @@ static void draw_text_pixels(struct QDPort *p, const void *text, short byteCount
 	QDEndCGContext((CGrafPtr) gCurrentPort, &ctx);
 }
 
+// grayishTextOr draws the glyphs as srcOr does, dimmed: in color with the color halfway between the foreground and the background
+// color, and in black and white with a dithered glyph (Inside Macintosh: Text, "The grayishTextOr Transfer Mode").
+// On Mac OS X 10.14.4 (i386) each component is the mean of the two, rounded down; there a 1-bit offscreen world shows the glyphs
+// solid, and the dithering that the book describes is followed here.
+// GUESS: the dither is a checkerboard of the port's coordinates. Test: tests/src/qd_text_grayish.c
+static void draw_text_grayish(struct QDPort *p, const void *text, short byteCount, short advance)
+{
+	RGBColor fg = p->fgColor;
+	short mode = p->txMode;
+
+	if (p->pixMap.pixelSize == 1)
+		gDitherText = true;
+	else {
+		p->fgColor.red = (unsigned short) (((unsigned) fg.red + p->bkColor.red) / 2);
+		p->fgColor.green = (unsigned short) (((unsigned) fg.green + p->bkColor.green) / 2);
+		p->fgColor.blue = (unsigned short) (((unsigned) fg.blue + p->bkColor.blue) / 2);
+	}
+	p->txMode = srcOr;
+	draw_text_pixels(p, text, byteCount, advance);
+	p->txMode = mode;
+	p->fgColor = fg;
+	gDitherText = false;
+}
+
 static void draw_text(struct QDPort *p, const void *text, short byteCount, short advance)
 {
 	QDScreenDrawingBegin();
-	draw_text_pixels(p, text, byteCount, advance);
+	if (p->txMode == grayishTextOr)
+		draw_text_grayish(p, text, byteCount, advance);
+	else
+		draw_text_pixels(p, text, byteCount, advance);
 	QDScreenDrawingEnd();
 }
 

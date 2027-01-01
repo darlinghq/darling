@@ -58,6 +58,9 @@ int main(int count, char **names)
 	Size size = sizeof(text);
 	CHECK(GetCurrentScrap(&scrap) == noErr && GetScrapFlavorData(scrap, kScrapFlavorTypeText, &size, text) == noErr && size == 7 &&
 		!memcmp(text, "one two", 7));
+	/* Other programs may ask for the text as Unicode. */
+	size = sizeof(text);
+	CHECK(GetScrapFlavorData(scrap, 'utf8', &size, text) == noErr && size == 7 && !memcmp(text, "one two", 7));
 	TOOL(0x0c16, 0, 2, 0);
 	CHECK(!tool_error);
 
@@ -79,6 +82,16 @@ int main(int count, char **names)
 	CHECK(TOOL(0x1216) == changes + 3 && TOOL(0x1216) == changes + 3 && scrap_is(0, "outside"));
 	CHECK(TOOL(0x0f16, 1) == 0 && tool_error == 0x1610);
 	CHECK(!put_text(0, " more") && !put_text(1, "picture") && scrap_is(0, "outside more") && scrap_is(1, "picture"));
+	size = sizeof(text);
+	CHECK(GetCurrentScrap(&scrap) == noErr && GetScrapFlavorData(scrap, 'utf8', &size, text) == noErr && size == 12 &&
+		!memcmp(text, "outside more", 12));
+	/* Text that is there as Unicode only */
+	CHECK(ClearCurrentScrap() == noErr && GetCurrentScrap(&scrap) == noErr &&
+		PutScrapFlavor(scrap, 'utf8', kScrapFlavorMaskNone, 7, "unicode") == noErr && scrap_is(0, "unicode"));
+	CHECK(!put_text(1, "picture") && scrap_is(0, "unicode") && !put_text(0, " more") && scrap_is(0, "unicode more") && scrap_is(1, "picture"));
+	size = sizeof(text);
+	CHECK(GetCurrentScrap(&scrap) == noErr && GetScrapFlavorData(scrap, 'utf8', &size, text) == noErr && size == 12 &&
+		!memcmp(text, "unicode more", 12));
 	put_from_outside("outside");
 
 	/* On the disk, as far as the program can tell, until it uses the scrap */
