@@ -1,24 +1,34 @@
 set(CarbonCore_SRCS
 	Aliases.cpp
+	AVLTree.cpp
 	CoreEndian.cpp
 	Multiprocessing.cpp
 	Threads.cpp
 	TextUtils.cpp
+	PLStringFuncs.c
 	StringCompare.cpp
 	MacMemory.cpp
 	MacRecordHeap.c
+	InterruptLevel.c
 	Collections.cpp
 	LegacyText.cpp
 	MixedModeCallable.c
 	MacLocales.cpp
 	UnicodeUtilities.cpp
 	Script.cpp
+	ScriptTokenize.cpp
 	UnicodeConverter.cpp
 	Gestalt.cpp
 	CodeFragments.cpp
 	FileManager.cpp
 	FileManagerHFS.cpp
+	FileManagerParameterBlocks.cpp
+	FileManagerSecurity.cpp
 	FileManagerVolumes.cpp
+	FileManagerVolumeOperations.cpp
+	FileManagerFileOperations.cpp
+	FileManagerWork.cpp
+	Folders.cpp
 	DateTimeUtils.cpp
 	DateTimeStrings.cpp
 	NumberFormat.cpp
@@ -33,6 +43,7 @@ set(CarbonCore_SRCS
 	Timer.cpp
 	TextCommon.cpp
 	TextEncodingConverter.cpp
+	TextEncodingSniffer.cpp
 	ComponentManager.cpp
 	Files.cpp
 	Resources.cpp
@@ -42,6 +53,7 @@ set(CarbonCore_SRCS
 	Debugging.cpp
 	CoreServicesPriv.cpp
 	BackupCore.c
+	Seed.c
 	MachineExceptions.c
 	LowMem.c
 )
@@ -76,6 +88,8 @@ add_framework(CarbonCore
 		icucore
 		iconv
 )
+# the attributes of a mounted floppy image (floppy_tracks.h)
+target_include_directories(CarbonCore PRIVATE ${CMAKE_SOURCE_DIR}/src/external/darling-dmg/include)
 
 if (ENABLE_TESTS AND "i386" IN_LIST DARLING_ARCHS)
 	add_darling_executable(carboncore_classic_alias_test ARCHS i386 SOURCES
@@ -103,7 +117,7 @@ if (ENABLE_TESTS)
 			set_tests_properties(${component_test} PROPERTIES TIMEOUT 90)
 		endforeach ()
 		# The Resource, File and Memory Managers, through CoreServices as programs use them
-		foreach (test IN ITEMS carboncore_named_resource_case.c carboncore_get_res_info.c carboncore_create_resource_file.c resource_manager_lookup_errors.c resource_manager_written_on_close.c script_manager_64bit.c file_manager_finder_info.c macmemory_operator_new.cpp)
+		foreach (test IN ITEMS carboncore_named_resource_case.c carboncore_get_res_info.c carboncore_create_resource_file.c resource_manager_lookup_errors.c resource_manager_written_on_close.c script_manager_64bit.c resource_manager_null_name.c file_manager_finder_info.c macmemory_operator_new.cpp)
 			get_filename_component(manager_test ${test} NAME_WE)
 			set(manager_test ${manager_test}_${arch})
 			add_darling_executable(${manager_test} ARCHS ${arch} SOURCES ${CMAKE_SOURCE_DIR}/tests/src/${test})
@@ -123,6 +137,7 @@ if (DARLING_PPC)
 		SOURCES ${CarbonCore_SRCS} CFMLoaderHook.c
 		COMPILE_DEPENDS "${cf_ppc_mirror_dir}/corefoundation.stamp"
 		INCLUDE_DIRECTORIES "${cf_ppc_mirror_dir}/corefoundation" "${cf_ppc_mirror_dir}/corefoundation/include"
+			${CMAKE_SOURCE_DIR}/src/external/darling-dmg/include
 		DEFINITIONS -DU_SHOW_CPLUSPLUS_API=1
 		# as the other slices: C++ exceptions (the resource file parser) and run-time type information
 		COMPILE_OPTIONS -std=gnu++17 -fexceptions -frtti

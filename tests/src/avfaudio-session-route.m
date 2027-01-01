@@ -56,6 +56,7 @@ int main(void)
 		AudioObjectID input = defaultDevice(kAudioHardwarePropertyDefaultInputDevice);
 		NSArray *available = session.availableInputs;
 		CHECK(available.count == route.inputs.count);
+		CHECK(session.isInputAvailable == (input != kAudioObjectUnknown));
 		if (input != kAudioObjectUnknown) {
 			CHECK(route.inputs.count == 1);
 			CHECK([available.firstObject isEqual: route.inputs.firstObject]);

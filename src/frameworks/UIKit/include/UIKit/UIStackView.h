@@ -46,6 +46,8 @@ typedef NS_ENUM(NSInteger, UIStackViewAlignment) {
 /* Lays out its arranged subviews in a row or column with Auto Layout
  * constraints of its own. */
 @interface UIStackView : UIView
+- (instancetype)initWithFrame:(CGRect)frame NS_DESIGNATED_INITIALIZER;
+- (instancetype)initWithCoder:(NSCoder *)coder NS_DESIGNATED_INITIALIZER;
 - (instancetype)initWithArrangedSubviews:(NSArray<__kindof UIView *> *)views;
 @property (nonatomic, readonly, copy) NSArray<__kindof UIView *> *arrangedSubviews;
 - (void)addArrangedSubview:(UIView *)view;

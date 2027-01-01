@@ -22,7 +22,7 @@
 #import <PDFKit/PDFPage.h>
 #import <AppKit/NSGraphicsContext.h>
 #import "PDFPageInternal.h"
-#import "PDFPageText.h"
+#import <CorePDF/PDFPageText.h>
 #import "PDFSelectionInternal.h"
 #import <darling-stub-forwarding.h>
 #import <objc/runtime.h>

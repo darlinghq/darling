@@ -503,6 +503,33 @@ static int is_swift_name(const char *nm)
 	       strncmp(nm, "_OBJC_METACLASS_$__TtC6MailUI", 29) == 0;
 }
 
+// 1 when the image is a colored (not template) image whose most opaque pixel, drawn at the scale, has the color.
+static int is_flag_in_color(NSImage *image, NSColor *color, CGFloat scale)
+{
+	if (![image isKindOfClass:[NSImage class]] || [image isTemplate]) return 0;
+	NSSize size = NSMakeSize([image size].width * scale, [image size].height * scale);
+	NSBitmapImageRep *rep = [[[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL pixelsWide:size.width
+		pixelsHigh:size.height bitsPerSample:8 samplesPerPixel:4 hasAlpha:YES isPlanar:NO
+		colorSpaceName:NSDeviceRGBColorSpace bytesPerRow:0 bitsPerPixel:32] autorelease];
+	[NSGraphicsContext saveGraphicsState];
+	[NSGraphicsContext setCurrentContext:[NSGraphicsContext graphicsContextWithBitmapImageRep:rep]];
+	[image drawInRect:NSMakeRect(0, 0, size.width, size.height)];
+	[NSGraphicsContext restoreGraphicsState];
+	NSUInteger best[4] = {0, 0, 0, 0};
+	for (NSInteger y = 0; y < [rep pixelsHigh]; y++)
+		for (NSInteger x = 0; x < [rep pixelsWide]; x++) {
+			NSUInteger pixel[4] = {0, 0, 0, 0};
+			[rep getPixel:pixel atX:x y:y];
+			if (pixel[3] > best[3]) memcpy(best, pixel, sizeof(best));
+		}
+	NSColor *rgb = [color colorUsingColorSpaceName:NSDeviceRGBColorSpace];
+	CGFloat wanted[3] = {[rgb redComponent], [rgb greenComponent], [rgb blueComponent]};
+	if (best[3] < 128) return 0;
+	for (int i = 0; i < 3; i++)
+		if (fabs(best[i] / (double)best[3] - wanted[i]) > 0.1) return 0;
+	return 1;
+}
+
 static int check_macho(const uint8_t *base, size_t sz)
 {
 	const struct mach_header_64 *mh = (const struct mach_header_64 *)base;
@@ -532,9 +559,10 @@ static int check_macho(const uint8_t *base, size_t sz)
 				if (ends_with(nm, "/libSystem.B.dylib") || strcmp(nm, "libSystem.B.dylib") == 0) ++has_sys;
 				else if (ends_with(nm, "/libobjc.A.dylib") || strcmp(nm, "libobjc.A.dylib") == 0) ++has_objc;
 				else if (strstr(nm, "/Foundation.framework/") && ends_with(nm, "/Foundation")) ++has_fnd;
-				else if (strstr(nm, "/AppKit.framework/") && ends_with(nm, "/AppKit")) ++has_ext;
-				else if (strstr(nm, "/MailSupport.framework/") && ends_with(nm, "/MailSupport")) ++has_ext;
-				else if (strstr(nm, "/OnBoardingKit.framework/") && ends_with(nm, "/OnBoardingKit")) ++has_ext;
+				else if (strstr(nm, "/AppKit.framework/") && ends_with(nm, "/AppKit")) has_ext |= 1u << 0;
+				else if (strstr(nm, "/MailSupport.framework/") && ends_with(nm, "/MailSupport")) has_ext |= 1u << 1;
+				else if (strstr(nm, "/OnBoardingKit.framework/") && ends_with(nm, "/OnBoardingKit")) has_ext |= 1u << 2;
+				else if (strstr(nm, "/WebKit.framework/") && ends_with(nm, "/WebKit")) has_ext |= 1u << 3;
 				else { fprintf(stderr, "FAIL macho: unexpected dep %s\n", nm); ++f; }
 			}
 		} else if (lc->cmd == LC_SYMTAB && lc->cmdsize >= sizeof(st)) { ++sym_n; memcpy(&st, lc, sizeof(st)); }
@@ -548,8 +576,8 @@ static int check_macho(const uint8_t *base, size_t sz)
 		}
 		off += lc->cmdsize;
 	}
-	if (off != mh->sizeofcmds || id_n != 1 || extra_n != 0 || load_n != 6 || has_sys != 1 || has_objc != 1 ||
-	    has_fnd != 1 || has_ext != 3 || sym_n != 1 || dysym_n != 1 || (swift_dep && !swift_n) || csig_n != 1 || csig_ok != 1) {
+	if (off != mh->sizeofcmds || id_n != 1 || extra_n != 0 || load_n != 7 || has_sys != 1 || has_objc != 1 ||
+	    has_fnd != 1 || has_ext != 0xFu || sym_n != 1 || dysym_n != 1 || (swift_dep && !swift_n) || csig_n != 1 || csig_ok != 1) {
 		fprintf(stderr, "FAIL macho: id=%u load=%u(%u,%u,%u,%u) extra=%u nextdef=%u csig=%u/%u\n",
 		        id_n, load_n, has_sys, has_objc, has_fnd, has_ext, extra_n, nextdef, csig_ok, csig_n);
 		return f + 1;
@@ -732,6 +760,37 @@ static int check_class(void *h, const void *fbase, const char *name)
 	return f;
 }
 
+static int check_mail_start(void)
+{
+	int f = 0;
+	Class results = NSClassFromString(@"MUISearchResultsSuggester"), recent = NSClassFromString(@"MUISearchRecentSuggester");
+	Class ranked = NSClassFromString(@"MUISearchRankedSuggester"), cell = NSClassFromString(@"RichMessageChildCellView");
+	if (![results respondsToSelector:@selector(linksSuggesterWithBundleID:messageRepository:senderQueryManager:)] ||
+	    ![results respondsToSelector:@selector(documentsSuggesterWithBundleID:messageRepository:senderQueryManager:)] ||
+	    ![recent respondsToSelector:@selector(suggesterWithPersistentDirectory:)] ||
+	    ![ranked respondsToSelector:@selector(suggesterWithBundleID:)] ||
+	    ![cell respondsToSelector:@selector(_calculateRowHeightUsingTextField:)] ||
+	    ![NSColor instancesRespondToSelector:@selector(cssColorStringForAppearance:)]) {
+		fprintf(stderr, "FAIL no start methods\n"); return 1;
+	}
+	if (![[results linksSuggesterWithBundleID:@"b" messageRepository:nil senderQueryManager:nil] isKindOfClass:results] ||
+	    ![[results documentsSuggesterWithBundleID:@"b" messageRepository:nil senderQueryManager:nil] isKindOfClass:results] ||
+	    ![[recent suggesterWithPersistentDirectory:nil] isKindOfClass:recent] ||
+	    ![[ranked suggesterWithBundleID:@"b"] isKindOfClass:ranked] || [cell _calculateRowHeightUsingTextField:nil] != 0 ||
+	    !([cell _calculateRowHeightUsingTextField:[NSTextField labelWithString:@"Row"]] > 0)) {
+		fprintf(stderr, "FAIL suggesters\n"); ++f;
+	}
+	NSColor *color = [NSColor colorWithName:@"darlingTestColor" dynamicProvider:^NSColor *(NSAppearance *appearance) {
+		BOOL dark = [[appearance name] isEqualToString:NSAppearanceNameDarkAqua];
+		return [NSColor colorWithSRGBRed:dark ? 1 : 0 green:0 blue:0 alpha:1];
+	}];
+	if (![[color cssColorStringForAppearance:[NSAppearance appearanceNamed:NSAppearanceNameDarkAqua]] isEqual:@"rgb(255, 0, 0)"] ||
+	    ![[color cssColorStringForAppearance:[NSAppearance appearanceNamed:NSAppearanceNameAqua]] isEqual:@"rgb(0, 0, 0)"]) {
+		fprintf(stderr, "FAIL cssColorStringForAppearance:\n"); ++f;
+	}
+	return f;
+}
+
 int main(void)
 {
 	@autoreleasepool {
@@ -768,12 +827,100 @@ int main(void)
 		NSCell *cell = [[NSClassFromString(@"MUIAddressTokenAttachmentCell") alloc] init];
 		if ([[cell methodSignatureForSelector:@selector(cellSize)] methodReturnLength] != sizeof(NSSize)) { fprintf(stderr, "FAIL inherited signature\n"); ++f; }
 		[cell release];
+		NSView *list = [[NSClassFromString(@"MUICollectionView") alloc] initWithFrame:NSZeroRect];
+		if (![(id)list _tryToEncapsulateSubtreeLayout]) { fprintf(stderr, "FAIL layout of MUICollectionView\n"); ++f; }
+		[list release];
+		NSImage *flag = [NSClassFromString(@"MUIFlagIconFactory") iconForFlag:1];
+		if (![flag isKindOfClass:[NSImage class]] || ![flag isTemplate]) { fprintf(stderr, "FAIL icon of a flag\n"); ++f; }
+		id icons = [[[NSClassFromString(@"MUIFlagIconFactory") alloc] init] autorelease];
+		NSArray *keys = [NSArray arrayWithObjects:@"gray", @"purple", @"blue", @"green", @"yellow", @"orange", @"red", nil];
+		NSArray *colors = [NSArray arrayWithObjects:[NSColor systemGrayColor], [NSColor systemPurpleColor],
+			[NSColor systemBlueColor], [NSColor systemGreenColor], [NSColor systemYellowColor],
+			[NSColor systemOrangeColor], [NSColor systemRedColor], nil];
+		for (NSUInteger i = 0; i < [keys count]; i++) {
+			@try {
+				NSImage *icon = [icons valueForKey:[keys objectAtIndex:i]];
+				if (!is_flag_in_color(icon, [colors objectAtIndex:i], 1) || !is_flag_in_color(icon, [colors objectAtIndex:i], 2)
+						|| icon != [icons valueForKey:[keys objectAtIndex:i]]) {
+					fprintf(stderr, "FAIL flag icon %s\n", [[keys objectAtIndex:i] UTF8String]); ++f;
+				}
+			} @catch (NSException *exception) {
+				fprintf(stderr, "FAIL flag icon %s raised\n", [[keys objectAtIndex:i] UTF8String]); ++f;
+			}
+		}
+		// MailUI loads WebKit, so MailSupport finds the class of the web view configuration here.
+		Class factory = NSClassFromString(@"MSWebKitWebViewConfigurationFactory"), poolClass = NSClassFromString(@"WKProcessPool");
+		id first = [factory performSelector:NSSelectorFromString(@"commonWebViewConfiguration")];
+		id second = [factory performSelector:NSSelectorFromString(@"commonWebViewConfiguration")];
+		if (![first isKindOfClass:NSClassFromString(@"WKWebViewConfiguration")] || !second || first == second) { fprintf(stderr, "FAIL web view configuration\n"); ++f; }
+		id pool = [poolClass performSelector:NSSelectorFromString(@"mui_processPool")];
+		if (![pool isKindOfClass:poolClass] || pool != [poolClass performSelector:NSSelectorFromString(@"mui_processPool")]) { fprintf(stderr, "FAIL process pool\n"); ++f; }
+		id prefix = [poolClass performSelector:NSSelectorFromString(@"mui_remoteContentProxySchemePrefix")];
+		if (![prefix isKindOfClass:[NSString class]] || [prefix length] == 0) { fprintf(stderr, "FAIL scheme prefix\n"); ++f; }
+		MUIWKWebViewConfigurationManager *cfg1 = nil, *cfg2 = nil;
+		@autoreleasepool {
+			cfg1 = [MUIWKWebViewConfigurationManager sharedInstance];
+			cfg2 = [MUIWKWebViewConfigurationManager sharedInstance];
+		}
+		if (![MUIWKWebViewConfigurationManager respondsToSelector:@selector(sharedInstance)] ||
+		    ![MUIWKWebViewConfigurationManager respondsToSelector:@selector(appendCommonStyles:)] ||
+		    !cfg1 || cfg1 != cfg2 || ![cfg1 isKindOfClass:[MUIWKWebViewConfigurationManager class]]) {
+			fprintf(stderr, "FAIL MUIWKWebViewConfigurationManager\n"); ++f;
+		}
+		[MUIWKWebViewConfigurationManager appendCommonStyles:nil];
+		[MUIWKWebViewConfigurationManager appendCommonStyles:[NSMutableString string]];
+		if (![MUIiCloudMailCleanupService respondsToSelector:@selector(isFeatureAvailable)] ||
+		    [MUIiCloudMailCleanupService isFeatureAvailable]) {
+			fprintf(stderr, "FAIL MUIiCloudMailCleanupService isFeatureAvailable\n"); ++f;
+		}
+		if (![[MUIRichTableRowView reusableIdentifier] isEqualToString:@"MUIRichTableRowView"] ||
+		    ![[RichMessageCellView reusableIdentifier] isEqualToString:@"RichMessageCellView"] ||
+		    ![[RichMessageChildCellView reusableIdentifier] isEqualToString:@"RichMessageChildCellView"]) {
+			fprintf(stderr, "FAIL reusableIdentifier\n"); ++f;
+		}
+		NSArray<NSColor *> *quotes = [NSColor quotingColorList];
+		if (![quotes isKindOfClass:[NSArray class]] || [quotes isKindOfClass:[NSMutableArray class]] || [quotes count] != 3) {
+			fprintf(stderr, "FAIL quotingColorList count/immutability\n"); ++f;
+		} else {
+			for (id qc in quotes) {
+				if (![qc isKindOfClass:[NSColor class]]) {
+					fprintf(stderr, "FAIL quotingColorList element class\n"); ++f; continue;
+				}
+				NSString *css = [(NSColor *)qc cssColorString];
+				if (![css isKindOfClass:[NSString class]] || ![css hasPrefix:@"rgb("] || ![css hasSuffix:@")"]) {
+					fprintf(stderr, "FAIL quotingColorList cssColorString: %s\n", [css UTF8String]); ++f;
+				}
+			}
+		}
+		NSString *opaqueCss = [[NSColor colorWithSRGBRed:1.0 green:0.0 blue:0.5 alpha:1.0] cssColorString];
+		NSString *alphaCss = [[NSColor colorWithSRGBRed:0.0 green:1.0 blue:0.0 alpha:0.5] cssColorString];
+		NSString *whiteCss = [[NSColor colorWithCalibratedWhite:1.0 alpha:1.0] cssColorString];
+		NSString *negZeroCss = [[NSColor colorWithSRGBRed:-0.5 green:1.5 blue:NAN alpha:-0.0] cssColorString];
+		NSString *tinyAlphaCss = [[NSColor colorWithSRGBRed:0.0 green:0.0 blue:0.0 alpha:1e-5] cssColorString];
+		NSString *milliAlphaCss = [[NSColor colorWithSRGBRed:0.0 green:0.0 blue:0.0 alpha:0.001] cssColorString];
+		NSString *nearOneCss = [[NSColor colorWithSRGBRed:0.0 green:0.0 blue:0.0 alpha:0.9999] cssColorString];
+		NSImage *patImg = [[[NSImage alloc] initWithSize:NSMakeSize(2, 2)] autorelease];
+		NSString *patCss = [[NSColor colorWithPatternImage:patImg] cssColorString];
+		if (![opaqueCss isEqualToString:@"rgb(255, 0, 128)"] ||
+		    ![alphaCss isEqualToString:@"rgba(0, 255, 0, 0.5)"] ||
+		    ![whiteCss isEqualToString:@"rgb(255, 255, 255)"] ||
+		    ![negZeroCss isEqualToString:@"rgba(0, 255, 0, 0)"] ||
+		    ![tinyAlphaCss isEqualToString:@"rgba(0, 0, 0, 0)"] ||
+		    ![milliAlphaCss isEqualToString:@"rgba(0, 0, 0, 0.001)"] ||
+		    ![nearOneCss isEqualToString:@"rgb(0, 0, 0)"] ||
+		    ![patCss isEqualToString:@"rgb(0, 0, 0)"]) {
+			fprintf(stderr, "FAIL cssColorString values: %s | %s | %s | %s | %s | %s | %s | %s\n",
+			        [opaqueCss UTF8String], [alphaCss UTF8String], [whiteCss UTF8String],
+			        [negZeroCss UTF8String], [tinyAlphaCss UTF8String], [milliAlphaCss UTF8String],
+			        [nearOneCss UTF8String], [patCss UTF8String]); ++f;
+		}
 		int classes = 0;
 		for (int i = 0; i < kExpectedCount; ++i) {
 			if (strncmp(kExpectedSyms[i], "_OBJC_CLASS_$_", 14) != 0) continue;
 			f += check_class(h, hdr, kExpectedSyms[i] + 14); ++classes;
 		}
 		if (classes != kClassCount) { fprintf(stderr, "FAIL class table\n"); ++f; }
+		f += check_mail_start();
 		dlclose(h);
 		if (f != 0) { fprintf(stderr, "FAIL mailui_test: %d\n", f); return 1; }
 		printf("PASS: mailui_test (%d classes without an instance)\n", skipped);

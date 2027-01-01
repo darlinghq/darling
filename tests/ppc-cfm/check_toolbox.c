@@ -1074,6 +1074,24 @@ static void test_close_dialog(void)
 	CHECK("a Carbon without CloseDialog is refused by name", m != NULL && strstr(m, "CloseDialog") != NULL && g.f.call_count == 0);
 }
 
+/* LowMem.h and Fonts.h also list these InterfaceLib calls in CarbonLib 1.0.
+   Use the same host state as test_memory_and_text (GUESS T9 and T10). */
+static void test_carbonlib_accessors(void)
+{
+	const struct cfm_bridge_routine *name = cfm_bridge_find("CarbonLib", "LMGetCurApName");
+	const struct cfm_bridge_routine *size = cfm_bridge_find("CarbonLib", "GetDefFontSize");
+	const uint32_t args[CFM_BRIDGE_ARGS] = { 0 };
+	struct rig g;
+	uint32_t result = 0;
+
+	rig_init(&g);
+	g.f.app_name = GUEST_BASE + 64;
+	CHECK("CarbonLib LMGetCurApName returns the guest address of the application name",
+		name && cfm_bridge_call(&g.env, name, args, &result) == NULL && result == g.f.app_name);
+	CHECK("CarbonLib GetDefFontSize returns the default size of 12",
+		size && cfm_bridge_call(&g.env, size, args, &result) == NULL && result == 12);
+}
+
 /* NewGWorld: empty or inverted bounds reach Carbon as one pixel in a copy; other bounds and the other arguments go as they are */
 static void test_new_gworld(void)
 {
@@ -1139,7 +1157,7 @@ static void test_table(void)
 {
 	static const char *const names[] = { "PBDTAddAPPLSync", "PBDTAddIconSync", "PBDTFlushSync", "PBDTCloseDown", "GetWTitle", "UpdateDialog", "SystemTask", "SystemClick", "SystemEdit", "CloseDeskAcc", "Delay", "GetScrap", "PutScrap", "ZeroScrap", "EnableItem", "DisableItem", "CheckItem", "CountMItems", "InvalRect", "ValidRect", "GetVRefNum",
 		"OpenDeskAcc", "StandardGetFile", "StandardPutFile", "GetMCInfo", "SetMCInfo", "DisposeMCInfo",
-		"ApplicationZone", "LMGetApplLimit", "LMGetCurApName", "LMGetFinderName", "GetDefFontSize", "MeasureText", "SndSoundManagerVersion", "SPBVersion" };
+		"ApplicationZone", "LMGetApplLimit", "LMGetFinderName", "MeasureText", "SndSoundManagerVersion", "SPBVersion" };
 	unsigned i;
 
 	for (i = 0; i < sizeof names / sizeof names[0]; i++)
@@ -1230,7 +1248,7 @@ static void test_carbon_names(void)
 	}
 	/* the names after these are the classic-only calls' (cfm_classic_calls.c, cfm_classic_files.c) and the default directory's (cfm_native.c); run_classic_tb.c checks
 	   that every Carbon name the first of these ask for is in the list */
-	CHECK("the list has no other name but the classic-only calls' and the default directory's and low-memory calls' (64)", CFM_TOOLBOX_CARBON_BASE_COUNT == sizeof known / sizeof known[0] + 64);
+	CHECK("the list has no other name but the classic-only calls' and the default directory's and low-memory calls' (65)", CFM_TOOLBOX_CARBON_BASE_COUNT == sizeof known / sizeof known[0] + 65);
 }
 
 int main(void)
@@ -1243,6 +1261,7 @@ int main(void)
 	test_windows();
 	test_files();
 	test_memory_and_text();
+	test_carbonlib_accessors();
 	test_measure_text_largest();
 	test_menus();
 	test_struct_results();

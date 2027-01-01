@@ -177,6 +177,17 @@ cc -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -Isrc/startup tests/launcher/locale.c 
 covers the mapping from `LANGUAGE`, `LC_ALL`, `LC_MESSAGES`, `LC_TIME` and `LANG` to the `AppleLocale` and `AppleLanguages` a new prefix gets in its
 `/Library/Preferences/.GlobalPreferences.plist`, and that existing values there are never changed.
 
+## Time zone
+
+```sh
+cc -std=gnu11 -Wall -Wextra -D_GNU_SOURCE -Isrc/startup tests/launcher/timezone.c src/startup/launcher-timezone.c -o /tmp/timezone-test
+/tmp/timezone-test
+```
+
+covers the zone name taken from the host's `/etc/localtime` and the link a prefix gets as its own
+(`/var/db/timezone/zoneinfo/<zone>`, as on macOS), also when the host's file names no zone, and that a time zone
+set in the prefix stays.
+
 ## Host paths in the guest
 
 ```sh
@@ -198,3 +209,12 @@ compiles `shellLoop()` with the launcher's signal handler and runs it between pi
 guest), with a socket in shellspawn's place. Nothing may be lost: output to a non-blocking stdout or across window size
 changes, input while the guest is busy or blocked on its own output, and output still queued in the pty when the exit
 status arrives. A process left running that keeps writing must not keep the launcher.
+
+## A launchd that exits during the start
+
+With Darling installed, check that `darling shell` names a launchd that exited
+instead of waiting for the shellspawn socket; the prefix must be a new one:
+
+```sh
+python3 tests/launcher/launchd-death.py /usr/local/bin/darling /tmp/launchd-death-prefix
+```

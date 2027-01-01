@@ -1233,11 +1233,20 @@ void UINibDecodeNavigationController(UINavigationController *controller, NSCoder
 		[controller setToolbarHidden:![coder decodeBoolForKey:@"UIToolbarShown"]];
 }
 
+@interface UITabBarController (UINibDecoding)
+- (void)_setTabControllers:(NSArray<UIViewController *> *)controllers;
+@end
+
 void UINibDecodeTabBarController(UITabBarController *controller, NSCoder *coder)
 {
+	/* The archived bar is the controller's bar: Interface Builder can give it
+	 * a class of the program's own. */
+	UITabBar *bar = [coder decodeObjectForKey:@"UITabBar"];
+	if ([bar isKindOfClass:[UITabBar class]])
+		[controller setValue:bar forKey:@"tabBar"];
 	NSArray *controllers = archivedControllers(coder, @"UIViewControllers");
 	if ([controllers count] > 0)
-		[controller setViewControllers:controllers];
+		[controller _setTabControllers:controllers];
 	if ([coder containsValueForKey:@"UISelectedIndex"])
 		[controller setSelectedIndex:[coder decodeIntegerForKey:@"UISelectedIndex"]];
 }

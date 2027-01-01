@@ -39,6 +39,7 @@
 #include <CarbonCore/MacMemory.h>
 #include <CarbonCore/MixedModeCallable.h>
 #include <CarbonCore/MacRecordHeap.h>
+#include "HIToolboxInternal.h"
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
@@ -48,7 +49,6 @@ void GetPort(GrafPtr* port);
 void SetPort(GrafPtr port);
 RgnHandle NewRgn(void);
 void DisposeRgn(RgnHandle region);
-void ClipRect(const Rect* rect);
 void GetClip(RgnHandle region);
 void SetClip(RgnHandle region);
 void EraseRect(const Rect* rect);
@@ -61,13 +61,24 @@ typedef struct Run
 	TextStyle style;
 } Run;
 
+typedef struct LineMetrics
+{
+	int top;	// from the top of the text
+	short height;
+	short ascent;
+} LineMetrics;
+
 enum { kHookSlots = 8 };
 
 typedef struct TEPrivate
 {
+	TEHandle handle;
+	unsigned short changeLength;
 	bool styled;
 	Run* runs;				// styled records: the runs, from offset 0
 	int nRuns;
+	LineMetrics* lineMetrics;	// styled records: those of each line, made with the line starts
+	int nLineMetrics;
 	TextStyle insertStyle;	// the style of what is typed after TESetStyle() with no selection
 	bool hasInsertStyle;
 	Handle styleHandle;		// styled records: what TEGetStyleHandle() hands out, made again at each call
@@ -78,6 +89,9 @@ typedef struct TEPrivate
 } TEPrivate;
 
 static Handle g_scrap;
+static TEFindWordUPP g_findWordHook;
+static TEDoTextUPP g_doTextHook;
+static TERecalcUPP g_recalcHook;
 
 #pragma mark Helpers
 
@@ -104,6 +118,13 @@ static void setTextLength(TEHandle h, int n)
 	(*h)->teLength = (short) n;
 }
 
+// The port that the record draws into. inPort is the program's field (Inside Macintosh: Text, TextEdit, "The Edit Record"), and names a
+// window by the address that the program knows it by.
+static GrafPtr portOf(TEHandle h)
+{
+	return _HIAddressFromProgram((*h)->inPort);
+}
+
 typedef struct PortState
 {
 	GrafPtr port;
@@ -116,7 +137,7 @@ typedef struct PortState
 // Makes the port of the record the current one for as long as the state is held
 static void enter(TEHandle h, PortState* state)
 {
-	GrafPtr port = (*h)->inPort;
+	GrafPtr port = portOf(h);
 
 	GetPort(&state->port);
 	SetPort(port);
@@ -137,6 +158,18 @@ static void leave(PortState* state)
 	SetClip(state->clip);
 	DisposeRgn(state->clip);
 	SetPort(state->port);
+}
+
+// The text is drawn inside the view rectangle and inside the clip region that the port had
+// Test: tests/src/hitoolbox_control_port_clip.c
+static void clipTo(const PortState* state, const Rect* rect)
+{
+	RgnHandle region = NewRgn();
+
+	RectRgn(region, rect);
+	SectRgn(region, state->clip, region);
+	SetClip(region);
+	DisposeRgn(region);
 }
 
 static TextStyle recordStyle(TEHandle h)
@@ -240,12 +273,15 @@ static void lineMetrics(TEHandle h, int from, int to, short* height, short* asce
 	*height = maxAscent + maxDescent;
 }
 
+// The line that has the offset, from 0. The end of a text that ends with a return is on a line of its own, number nLines.
 static int lineOfOffset(TEHandle h, int offset)
 {
 	TEPtr t = *h;
 	int line = 0;
 
 	while (line + 1 < t->nLines && offset >= t->lineStarts[line + 1])
+		line++;
+	if (line + 1 == t->nLines && lengthOf(h) > 0 && offset >= lengthOf(h) && textOf(h)[lengthOf(h) - 1] == '\r')
 		line++;
 	return line;
 }
@@ -254,6 +290,10 @@ static int lineOfOffset(TEHandle h, int offset)
 static int lineTextEnd(TEHandle h, int line)
 {
 	TEPtr t = *h;
+
+	if (line >= t->nLines)
+		return lengthOf(h);
+
 	int end = t->lineStarts[line + 1];
 
 	// (the line starts are those of the text that was laid out last: not past the end of the text the record has now)
@@ -282,21 +322,11 @@ static int lineLeft(TEHandle h, int line)
 	return t->destRect.left;
 }
 
-static void lineRect(TEHandle h, int line, Rect* r)
-{
-	TEPtr t = *h;
-
-	r->top = t->destRect.top + line * t->lineHeight;
-	r->bottom = r->top + t->lineHeight;
-	r->left = t->destRect.left;
-	r->right = t->destRect.right;
-}
-
 #pragma mark Layout
 
 // The table of line starts: lines end at a return, and where the text no longer fits the width of the destination
 // rectangle, after the last space (or at the character that does not fit when the line has none)
-static void layout(TEHandle h)
+static void layoutLines(TEHandle h)
 {
 	TEPtr t = *h;
 	int length = lengthOf(h), width = t->destRect.right - t->destRect.left;
@@ -350,13 +380,10 @@ static void layout(TEHandle h)
 		starts[count++] = end;
 		start = end;
 	}
-	// A text that ends with a return has an empty line after it
-	if (length > 0 && textOf(h)[length - 1] == '\r')
-	{
-		if (count + 1 >= capacity)
-			starts = realloc(starts, (capacity + 1) * sizeof(int));
-		starts[count++] = length;
-	}
+	// The empty line after a return that ends the text is not counted.
+	// QUIRK: not in the reference documentation. Evidence: black-box observation on macOS 10.14.4, i386 (tier 2), with and without
+	// styles: a letter and a return are one line, and TEGetPoint of the end is a line below it.
+	// Test: test_last_return in tests/src/carbon_te_line_heights.c
 	if (count == 1 && length > 0)
 		starts[count++] = length;
 
@@ -383,57 +410,144 @@ static void layout(TEHandle h)
 	leave(&state);
 }
 
-static short effectiveLineHeight(TEHandle h)
+// Each line of a record with styles is as high as its tallest text (Inside Macintosh: Text, TextEdit, "The Line Height Table"). The
+// port is the record's.
+static void measureLines(TEHandle h)
 {
-	TEPtr t = *h;
+	TEPrivate* p = privateOf(h);
+	int lines = (*h)->nLines;
 
-	if (t->lineHeight > 0)
-		return t->lineHeight;
+	free(p->lineMetrics);
+	p->lineMetrics = NULL;
+	p->nLineMetrics = 0;
+	if (!p->styled || lines <= 0)
+		return;
 
-	PortState state;
-	short height, ascent;
+	LineMetrics* all = calloc(lines, sizeof(LineMetrics));
+	int top = 0;
 
-	enter(h, &state);
-	lineMetrics(h, 0, lengthOf(h), &height, &ascent);
-	leave(&state);
-	return height;
+	if (!all)
+		return;
+	for (int i = 0; i < lines; i++)
+	{
+		all[i].top = top;
+		lineMetrics(h, (*h)->lineStarts[i], (*h)->lineStarts[i + 1], &all[i].height, &all[i].ascent);
+		top += all[i].height;
+	}
+	p->lineMetrics = all;
+	p->nLineMetrics = lines;
 }
 
-static short effectiveAscent(TEHandle h)
+// The height and the ascent of a line. The program may set one height or ascent for all lines in the record; -1 stands for those of each
+// line. A line past the last one is as high as the end of the text.
+static LineMetrics metricsOfLine(TEHandle h, int line)
 {
+	TEPrivate* p = privateOf(h);
 	TEPtr t = *h;
+	LineMetrics m = { 0, t->lineHeight, t->fontAscent };
 
-	if (t->fontAscent > 0)
-		return t->fontAscent;
+	if (t->lineHeight <= 0 || t->fontAscent <= 0)
+	{
+		LineMetrics own;
+
+		if (line >= 0 && line < p->nLineMetrics)
+			own = p->lineMetrics[line];
+		else
+		{
+			PortState state;
+
+			enter(h, &state);
+			lineMetrics(h, lengthOf(h), lengthOf(h), &own.height, &own.ascent);
+			leave(&state);
+			own.top = 0;
+			if (p->nLineMetrics > 0)
+			{
+				const LineMetrics* last = &p->lineMetrics[p->nLineMetrics - 1];
+
+				own.top = last->top + last->height;
+			}
+			own.top += (line - p->nLineMetrics) * own.height;
+		}
+		if (t->lineHeight <= 0)
+		{
+			m.top = own.top;
+			m.height = own.height;
+		}
+		if (t->fontAscent <= 0)
+			m.ascent = own.ascent;
+	}
+	if (t->lineHeight > 0)
+		m.top = line * t->lineHeight;
+	m.top += t->destRect.top;
+	return m;
+}
+
+static int lineTop(TEHandle h, int line)
+{
+	return metricsOfLine(h, line).top;
+}
+
+static void defaultRecalc(TEPtr text, unsigned short changeLength, unsigned short* lineStart,
+	unsigned short* firstChar, unsigned short* lastChar)
+{
+	TEHandle h = ((TEPrivate*) text->hDispatchRec)->handle;
+
+	layoutLines(h);
+	if (lineStart)
+		*lineStart = 0;
+	if (firstChar)
+		*firstChar = 0;
+	if (lastChar)
+		*lastChar = lengthOf(h);
+}
+
+TERecalcUPP TEGetRecalcHook(void)
+{
+	return g_recalcHook ? g_recalcHook : defaultRecalc;
+}
+
+void TESetRecalcHook(TERecalcUPP value)
+{
+	// Putting back the hook that was read before restores the ordinary path
+	g_recalcHook = value == defaultRecalc ? NULL : value;
+}
+
+static void layout(TEHandle h)
+{
+	TEPrivate* p = privateOf(h);
+	unsigned short lineStart = 0, first = 0, last = lengthOf(h);
+	unsigned short changeLength = p->changeLength;
+
+	p->changeLength = 0;
+	if (!g_recalcHook)
+		layoutLines(h);
+	else
+		InvokeTERecalcUPP(*h, changeLength, &lineStart, &first, &last, g_recalcHook);
 
 	PortState state;
-	short height, ascent;
 
 	enter(h, &state);
-	lineMetrics(h, 0, lengthOf(h), &height, &ascent);
+	measureLines(h);
 	leave(&state);
-	return ascent;
 }
 
 static Point pointOf(TEHandle h, int offset)
 {
 	TEPtr t = *h;
 	int line = lineOfOffset(h, offset);
-	short lineHeight = effectiveLineHeight(h);
 	PortState state;
 	Point p;
 
 	enter(h, &state);
 	p.h = (short) (lineLeft(h, line) + widthBetween(h, t->lineStarts[line], offset > lineTextEnd(h, line) ? lineTextEnd(h, line) : offset));
 	leave(&state);
-	p.v = (short) (t->destRect.top + (line + 1) * lineHeight);
+	p.v = (short) (lineTop(h, line + 1));
 	return p;
 }
 
 static void updateSelRect(TEHandle h)
 {
 	TEPtr t = *h;
-	short lineHeight = effectiveLineHeight(h);
 	int firstLine = lineOfOffset(h, t->selStart), lastLine = lineOfOffset(h, t->selEnd);
 	PortState state;
 
@@ -444,13 +558,13 @@ static void updateSelRect(TEHandle h)
 		int a = left + widthBetween(h, t->lineStarts[firstLine], t->selStart);
 		int b = left + widthBetween(h, t->lineStarts[firstLine], t->selEnd > lineTextEnd(h, firstLine) ? lineTextEnd(h, firstLine) : t->selEnd);
 
-		t->selRect = (Rect) { (short) (t->destRect.top + firstLine * lineHeight), (short) a, (short) (t->destRect.top + (firstLine + 1) * lineHeight), (short) (a == b ? a + 1 : b) };
+		t->selRect = (Rect) { (short) (lineTop(h, firstLine)), (short) a, (short) (lineTop(h, firstLine + 1)), (short) (a == b ? a + 1 : b) };
 		if (a == b && t->selStart == t->selEnd)
 			t->selRect.right = (short) (a + 1);
 	}
 	else
 	{
-		t->selRect = (Rect) { (short) (t->destRect.top + firstLine * lineHeight), t->destRect.left, (short) (t->destRect.top + (lastLine + 1) * lineHeight), t->destRect.right };
+		t->selRect = (Rect) { (short) (lineTop(h, firstLine)), t->destRect.left, (short) (lineTop(h, lastLine + 1)), t->destRect.right };
 	}
 	leave(&state);
 	t->selPoint = (Point) { 0, 0 };
@@ -459,7 +573,7 @@ static void updateSelRect(TEHandle h)
 #pragma mark Drawing
 
 // What highlights the part of [from, to] that is on a line; false when there is nothing. The record's port is current.
-static bool hiliteRect(TEHandle h, int line, int from, int to, short lineHeight, Rect* r)
+static bool hiliteRect(TEHandle h, int line, int from, int to, Rect* r)
 {
 	TEPtr t = *h;
 	int ls = t->lineStarts[line], le = lineTextEnd(h, line);
@@ -468,8 +582,8 @@ static bool hiliteRect(TEHandle h, int line, int from, int to, short lineHeight,
 
 	if (b < a)
 		return false;
-	r->top = (short) (t->destRect.top + line * lineHeight);
-	r->bottom = r->top + lineHeight;
+	r->top = (short) lineTop(h, line);
+	r->bottom = (short) lineTop(h, line + 1);
 	r->left = (short) (left + widthBetween(h, ls, a));
 	r->right = (short) (left + widthBetween(h, ls, b));
 	if (line != lineOfOffset(h, to) && to > le)
@@ -479,14 +593,13 @@ static bool hiliteRect(TEHandle h, int line, int from, int to, short lineHeight,
 
 static void invertRange(TEHandle h, int from, int to)
 {
-	short lineHeight = effectiveLineHeight(h);
 	int lastLine = lineOfOffset(h, to);
 
 	for (int line = lineOfOffset(h, from); line <= lastLine; line++)
 	{
 		Rect r;
 
-		if (hiliteRect(h, line, from, to, lineHeight, &r))
+		if (hiliteRect(h, line, from, to, &r))
 			InvertRect(&r);
 	}
 }
@@ -499,9 +612,13 @@ static void drawSelection(TEHandle h)
 	{
 		if (t->active)
 			invertRange(h, t->selStart, t->selEnd);
-		else
+		else if (privateOf(h)->featureBits & (1u << teFOutlineHilite))
 		{
-			// An inactive selection is outlined
+			// An inactive selection is outlined only for a program that asks for it (Inside Macintosh: Text, chapter 2, TEFeatureFlag)
+			// QUIRK: teFOutlineHilite is off in a new record, which the documentation does not say. Evidence: black-box observation on
+			// Mac OS X 10.14.4, i386 (tier 2). With the feature set the outline appears there only when the text is drawn again, and
+			// here with TEDeactivate already.
+			// Test: test_inactive_selection in tests/src/classic_text_edit.c
 			Rect r = t->selRect;
 
 			FrameRect(&r);
@@ -517,11 +634,10 @@ static void drawSelection(TEHandle h)
 }
 
 // Draws the lines that touch the rectangle: when it is the whole view, the text without erasing
-static void drawLines(TEHandle h, const Rect* area, bool erase)
+static void drawLines(TEHandle h, const PortState* state, const Rect* area, bool erase)
 {
 	TEPtr t = *h;
 	Rect clip;
-	short lineHeight = effectiveLineHeight(h), ascent = effectiveAscent(h);
 	RGBColor portColor;
 
 	// A record without styles draws in the foreground color of its port; one with styles, in the colors of its runs
@@ -529,14 +645,15 @@ static void drawLines(TEHandle h, const Rect* area, bool erase)
 	SectRect(area, &t->viewRect, &clip);
 	if (EmptyRect(&clip))
 		return;
-	ClipRect(&clip);
+	clipTo(state, &clip);
 	if (erase)
 		EraseRect(&clip);
 	for (int line = 0; line < t->nLines; line++)
 	{
-		int top = t->destRect.top + line * lineHeight;
+		LineMetrics metrics = metricsOfLine(h, line);
+		int top = metrics.top;
 
-		if (top + lineHeight <= clip.top || top >= clip.bottom)
+		if (top + metrics.height <= clip.top || top >= clip.bottom)
 			continue;
 
 		int ls = t->lineStarts[line], le = lineTextEnd(h, line), x = lineLeft(h, line);
@@ -554,7 +671,7 @@ static void drawLines(TEHandle h, const Rect* area, bool erase)
 			if (end > le)
 				end = le;
 			applyStyle(&style);
-			MoveTo((short) x, (short) (top + ascent));
+			MoveTo((short) x, (short) (top + metrics.ascent));
 			DrawText(textOf(h), (short) offset, (short) (end - offset));
 			x += TextWidth(textOf(h), (short) offset, (short) (end - offset));
 			offset = end;
@@ -563,37 +680,97 @@ static void drawLines(TEHandle h, const Rect* area, bool erase)
 	RGBForeColor(&portColor);
 }
 
-static void redraw(TEHandle h, const Rect* area, bool erase)
+static void redrawText(TEHandle h, const Rect* area, bool erase)
 {
 	TEPtr t = *h;
 	PortState state;
 
 	enter(h, &state);
-	drawLines(h, area, erase);
+	drawLines(h, &state, area, erase);
 	{
 		Rect clip;
 
 		SectRect(area, &t->viewRect, &clip);
 		if (!EmptyRect(&clip))
 		{
-			ClipRect(&clip);
+			clipTo(&state, &clip);
 			drawSelection(h);
 		}
 	}
-	QDFlushPortBuffer((CGrafPtr) t->inPort, NULL);
+	QDFlushPortBuffer((CGrafPtr) portOf(h), NULL);
 	leave(&state);
 }
 
-// Only the selection: it is inverted (or its outline drawn) over the text that is drawn already
+static SInt16 findOffset(Point pt, TEHandle hTE);
+
+static void defaultDoText(TEPtr text, unsigned short firstChar, unsigned short lastChar, short selector,
+	GrafPtr* port, short* charPosition)
+{
+	TEHandle h = ((TEPrivate*) text->hDispatchRec)->handle;
+	PortState state;
+
+	switch (selector)
+	{
+		case teFind:
+			if (charPosition)
+				*charPosition = findOffset(text->selPoint, h);
+			break;
+		case teDraw:
+			redrawText(h, &text->viewRect, true);
+			break;
+		case teHighlight:
+		case teCaret:
+			enter(h, &state);
+			clipTo(&state, &text->viewRect);
+			drawSelection(h);
+			leave(&state);
+			break;
+	}
+}
+
+TEDoTextUPP TEGetDoTextHook(void)
+{
+	return g_doTextHook ? g_doTextHook : defaultDoText;
+}
+
+void TESetDoTextHook(TEDoTextUPP value)
+{
+	g_doTextHook = value == defaultDoText ? NULL : value;
+}
+
+static void redraw(TEHandle h, const Rect* area, bool erase)
+{
+	if (!g_doTextHook)
+	{
+		redrawText(h, area, erase);
+		return;
+	}
+	GrafPtr port = (*h)->inPort;
+	short position = 0;
+
+	InvokeTEDoTextUPP(*h, 0, lengthOf(h), teDraw, &port, &position, g_doTextHook);
+}
+
+// Only the selection: it is inverted (or its outline drawn, see drawSelection) over the text that is drawn already
 static void redrawSelection(TEHandle h)
 {
 	TEPtr t = *h;
+
+	if (g_doTextHook)
+	{
+		GrafPtr port = t->inPort;
+		short position = t->selStart;
+
+		InvokeTEDoTextUPP(t, t->selStart, t->selEnd, t->selStart == t->selEnd ? teCaret : teHighlight,
+			&port, &position, g_doTextHook);
+		return;
+	}
 	PortState state;
 
 	enter(h, &state);
-	ClipRect(&t->viewRect);
+	clipTo(&state, &t->viewRect);
 	drawSelection(h);
-	QDFlushPortBuffer((CGrafPtr) t->inPort, NULL);
+	QDFlushPortBuffer((CGrafPtr) portOf(h), NULL);
 	leave(&state);
 }
 
@@ -629,8 +806,9 @@ static TEHandle newRecord(const Rect* destRect, const Rect* viewRect, bool style
 	GetPort(&port);
 	t->destRect = *destRect;
 	t->viewRect = *viewRect;
-	t->inPort = port;
+	t->inPort = _HIAddressForProgram(port);
 	t->hText = _RecordNewMMHandle(0);
+	p->handle = h;
 	t->hDispatchRec = (long) p;
 	t->clikStuff = 0;
 	t->crOnly = 0;
@@ -705,6 +883,7 @@ void TEDispose(TEHandle hTE)
 		if (p->styleHandle)
 			disposeStyleHandle(p);
 		free(p->runs);
+		free(p->lineMetrics);
 		free(p);
 	}
 	if ((*hTE)->hText)
@@ -798,6 +977,7 @@ static void replaceRange(TEHandle h, int from, int to, const char* text, int len
 	t = *h;
 	t->selStart = t->selEnd = (short) (from + length);
 	privateOf(h)->anchor = from + length;
+	privateOf(h)->changeLength = (unsigned short) (lengthOf(h) - oldLength);
 }
 
 void TESetText(const void* text, SInt32 length, TEHandle hTE)
@@ -910,7 +1090,7 @@ void TEKey(CharParameter key, TEHandle hTE)
 			{
 				Point where = pointOf(hTE, (unsigned char) key == 0x1E ? from : to);
 
-				where.v = (short) (t->destRect.top + target * effectiveLineHeight(hTE) + 1);
+				where.v = (short) (lineTop(hTE, target) + 1);
 				at = TEGetOffset(where, hTE);
 			}
 			t->selStart = t->selEnd = (short) at;
@@ -985,7 +1165,7 @@ void TEDeactivate(TEHandle hTE)
 	(*hTE)->active = 0;
 	(*hTE)->caretState = 0;
 	if ((*hTE)->selStart != (*hTE)->selEnd)
-		redrawSelection(hTE);		// its outline is drawn
+		redrawSelection(hTE);		// its outline is drawn if the program wants one
 }
 
 void TEIdle(TEHandle hTE)
@@ -1013,7 +1193,7 @@ void TEIdle(TEHandle hTE)
 
 #pragma mark Geometry and clicks
 
-SInt16 TEGetOffset(Point pt, TEHandle hTE)
+static SInt16 findOffset(Point pt, TEHandle hTE)
 {
 	if (!hTE)
 		return 0;
@@ -1025,7 +1205,9 @@ SInt16 TEGetOffset(Point pt, TEHandle hTE)
 		return 0;
 	if (pt.v < t->destRect.top)
 		return 0;
-	line = (pt.v - t->destRect.top) / effectiveLineHeight(hTE);
+	line = 0;
+	while (line < t->nLines && pt.v >= lineTop(hTE, line + 1))
+		line++;
 	if (line >= t->nLines)
 		return (SInt16) lengthOf(hTE);
 
@@ -1051,6 +1233,22 @@ SInt16 TEGetOffset(Point pt, TEHandle hTE)
 	return (SInt16) le;
 }
 
+SInt16 TEGetOffset(Point pt, TEHandle hTE)
+{
+	if (!hTE || !g_doTextHook)
+		return findOffset(pt, hTE);
+
+	TEPtr text = *hTE;
+	Point oldPoint = text->selPoint;
+	GrafPtr port = text->inPort;
+	short position = 0;
+
+	text->selPoint = pt;
+	InvokeTEDoTextUPP(text, 0, lengthOf(hTE), teFind, &port, &position, g_doTextHook);
+	(*hTE)->selPoint = oldPoint;
+	return position;
+}
+
 // QUIRK: the point of the start of a line is one point to the right of the left of the line. Not documented.
 // Evidence: black-box observation on Mojave 10.14.4 i386 (tier 2: offsets 0 and 12, the starts of two lines
 // of a text, gave 11 for the left 10). Test: test_geometry in tests/src/classic_text_edit.c
@@ -1065,16 +1263,27 @@ Point TEGetPoint(SInt16 offset, TEHandle hTE)
 	if (offset > lengthOf(hTE))
 		offset = (SInt16) lengthOf(hTE);
 	if ((*hTE)->nLines == 0)
-		return (Point) { (short) ((*hTE)->destRect.top + effectiveLineHeight(hTE)), (short) ((*hTE)->destRect.left + 1) };
+		return (Point) { (short) lineTop(hTE, 1), (short) ((*hTE)->destRect.left + 1) };
 	p = pointOf(hTE, offset);
 	if (offset == (*hTE)->lineStarts[lineOfOffset(hTE, offset)])
 		p.h++;
 	return p;
 }
 
+// The height of the lines from one line number to the other, both included, numbered from 1.
+// QUIRK: the two numbers may be given in either order, and each is brought into the lines the record has (0 counts as the
+// first line, a number past the end as the last; a record without text has one line). Not documented. Evidence: black-box
+// observation on macOS 10.14.4 i386 (tier 2). Test: tests/src/carbon_te_get_height.c
 SInt32 TEGetHeight(SInt32 endLine, SInt32 startLine, TEHandle hTE)
 {
-	return hTE ? (endLine - startLine) * effectiveLineHeight(hTE) : 0;
+	if (!hTE)
+		return 0;
+
+	SInt32 lines = MAX((*hTE)->nLines, 1);
+	SInt32 first = MIN(MAX(MIN(startLine, endLine), 1), lines);
+	SInt32 last = MIN(MAX(MAX(startLine, endLine), 1), lines);
+
+	return lineTop(hTE, last) - lineTop(hTE, first - 1);
 }
 
 // The area of the selection within the view rectangle, in the port's coordinates; empty for a caret. An inactive record
@@ -1093,7 +1302,6 @@ OSErr TEGetHiliteRgn(RgnHandle region, TEHandle hTE)
 	if (!piece)
 		return memFullErr;
 
-	short lineHeight = effectiveLineHeight(hTE);
 	PortState state;
 
 	enter(hTE, &state);
@@ -1101,7 +1309,7 @@ OSErr TEGetHiliteRgn(RgnHandle region, TEHandle hTE)
 	{
 		Rect r;
 
-		if (hiliteRect(hTE, line, from, to, lineHeight, &r) && SectRect(&r, &(*hTE)->viewRect, &r))
+		if (hiliteRect(hTE, line, from, to, &r) && SectRect(&r, &(*hTE)->viewRect, &r))
 		{
 			RectRgn(piece, &r);
 			UnionRgn(region, piece, region);
@@ -1115,6 +1323,30 @@ OSErr TEGetHiliteRgn(RgnHandle region, TEHandle hTE)
 static bool isWordChar(char c)
 {
 	return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (unsigned char) c >= 128 || c == '_';
+}
+
+static void defaultFindWord(unsigned short currentPos, short caller, TEPtr text, TEHandle handle,
+	unsigned short* wordStart, unsigned short* wordEnd)
+{
+	const char* bytes = textOf(handle);
+	unsigned short first = currentPos, last = currentPos;
+
+	while (first > 0 && isWordChar(bytes[first - 1]))
+		first--;
+	while (last < lengthOf(handle) && isWordChar(bytes[last]))
+		last++;
+	*wordStart = first;
+	*wordEnd = last;
+}
+
+TEFindWordUPP TEGetFindWordHook(void)
+{
+	return g_findWordHook ? g_findWordHook : defaultFindWord;
+}
+
+void TESetFindWordHook(TEFindWordUPP value)
+{
+	g_findWordHook = value == defaultFindWord ? NULL : value;
 }
 
 void TEClick(Point pt, Boolean fExtend, TEHandle hTE)
@@ -1156,12 +1388,15 @@ void TEClick(Point pt, Boolean fExtend, TEHandle hTE)
 		from = to = offset;
 		if (doubleClick)
 		{
-			const char* text = textOf(hTE);
+			unsigned short first = offset, last = offset;
 
-			while (from > 0 && isWordChar(text[from - 1]))
-				from--;
-			while (to < lengthOf(hTE) && isWordChar(text[to]))
-				to++;
+			InvokeTEFindWordUPP(offset, teWordSelect, t, hTE, &first, &last, TEGetFindWordHook());
+			t = *hTE;
+			if (first <= last && last <= lengthOf(hTE))
+			{
+				from = first;
+				to = last;
+			}
 		}
 	}
 	redrawSelection(hTE);
@@ -1180,7 +1415,7 @@ void TEClick(Point pt, Boolean fExtend, TEHandle hTE)
 		int at, newStart, newEnd;
 
 		// the program's routine: a CFM program's is a transition vector and a 68k program's a 68k address
-		if (t->clickLoop && !(*_MixedModeCallableProc(t->clickLoop))(t))
+		if (t->clickLoop && !InvokeTEClickLoopUPP(t, t->clickLoop))
 			break;
 		GetMouse(&mouse);
 		at = TEGetOffset(mouse, hTE);
@@ -1218,7 +1453,7 @@ void TEPinScroll(SInt16 dh, SInt16 dv, TEHandle hTE)
 		return;
 
 	TEPtr t = *hTE;
-	int textBottom = t->destRect.top + t->nLines * effectiveLineHeight(hTE);
+	int textBottom = lineTop(hTE, t->nLines);
 
 	// The text stays at least partly in the view
 	if (dv < 0 && textBottom + dv < t->viewRect.bottom)
@@ -1232,9 +1467,8 @@ void TEPinScroll(SInt16 dh, SInt16 dv, TEHandle hTE)
 static void selView(TEHandle h)
 {
 	TEPtr t = *h;
-	short lineHeight = effectiveLineHeight(h);
 	int line = lineOfOffset(h, t->selEnd);
-	int top = t->destRect.top + line * lineHeight, bottom = top + lineHeight;
+	int top = lineTop(h, line), bottom = lineTop(h, line + 1);
 	int dv = 0;
 
 	if (top < t->viewRect.top)
@@ -1355,6 +1589,16 @@ Handle TEScrapHandle(void)
 	return g_scrap;
 }
 
+Handle TEGetScrapHandle(void)
+{
+	return TEScrapHandle();
+}
+
+void TESetScrapHandle(Handle value)
+{
+	g_scrap = value;
+}
+
 SInt32 TEGetScrapLength(void)
 {
 	return g_scrap ? GetHandleSize(g_scrap) : 0;
@@ -1382,7 +1626,10 @@ OSErr TEFromScrap(void)
 
 	if (!data)
 		return memFullErr;
+	Size capacity = size;
 	status = GetScrapFlavorData(scrap, 'TEXT', &size, data);
+	if (status == noErr && size > capacity)
+		status = noTypeErr;
 	if (status == noErr)
 		putScrap(data, size);
 	free(data);
@@ -1870,7 +2117,11 @@ void TECustomHook(short which, void** addr, TEHandle hTE)
 
 #pragma mark Boxes of text
 
-// Draws the text in the box, justified, with the font of the port and no record
+// Draws the text in the box, justified, with the font of the port and no record.
+// QUIRK: the box is erased first, all of it, in the background color of the port. The Text volume of Inside Macintosh only says that the
+// text is drawn. Evidence: black-box observation on Mac OS X 10.14.4 i386 (tier 2): one character in a box that was painted before
+// leaves nothing of the paint in the box, and all of it outside, whatever the justification.
+// Test: tests/src/carbon_te_text_box_erases.c
 void TETextBox(const void* text, SInt32 length, const Rect* box, SInt16 just)
 {
 	if (!text || !box || length < 0)
@@ -1891,7 +2142,8 @@ void TETextBox(const void* text, SInt32 length, const Rect* box, SInt16 just)
 	PortState state;
 
 	enter(h, &state);
-	drawLines(h, &rect, false);
+	EraseRect(&rect);
+	drawLines(h, &state, &rect, false);
 	QDFlushPortBuffer((CGrafPtr) port, NULL);
 	leave(&state);
 	TEDispose(h);

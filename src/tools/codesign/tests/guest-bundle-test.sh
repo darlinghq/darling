@@ -319,5 +319,31 @@ codesign -d -v "$H" 2> "$WORK/out.txt"
 grep -q "flags=0x10002(" "$WORK/out.txt" && pass "the flag is displayed" || fail "the flag is not displayed: $(grep flags= "$WORK/out.txt")"
 expect_ok "the bundle signed with the flag verifies" codesign -v "$H"
 
+# Signing with a flag goes through Security, which seals nested code with its requirement and one CDHash only. With
+# universal nested code every slice still has to be one that the requirement names.
+U=$WORK/Universal.app
+mkdir -p "$U/Contents/MacOS"
+cp "$FIXTURES/unsigned" "$U/Contents/MacOS/host"
+cp "$FIXTURES/fat-adhoc" "$U/Contents/MacOS/helper"
+plist "$U/Contents" host org.test.universal
+expect_ok "universal nested code is signed with the flag" codesign -f -o runtime -s - "$U"
+expect_ok "a bundle with universal nested code verifies" codesign -v "$U"
+# the same program signed under another name: valid code, but not what was sealed
+cp "$FIXTURES/fat-adhoc" "$WORK/other"
+codesign -f -s - -i org.test.other "$WORK/other" > /dev/null 2>&1
+for arch in x86_64 arm64; do
+	lipo "$WORK/other" -thin $arch -output "$WORK/other.$arch"
+	lipo "$FIXTURES/fat-adhoc" -replace $arch "$WORK/other.$arch" -output "$U/Contents/MacOS/helper"
+	expect_fail "replaced $arch slice of nested code" "file modified: MacOS/helper" codesign -v "$U"
+done
+cp "$WORK/other" "$U/Contents/MacOS/helper"
+expect_fail "replaced universal nested code" "file modified: MacOS/helper" codesign -v "$U"
+for arch in x86_64 arm64; do
+	lipo "$FIXTURES/fat-adhoc" -thin $arch -output "$U/Contents/MacOS/helper"
+	expect_ok "nested code thinned to $arch" codesign -v "$U"
+done
+lipo "$WORK/other" -thin arm64 -output "$U/Contents/MacOS/helper"
+expect_fail "replaced thin nested code" "file modified: MacOS/helper" codesign -v "$U"
+
 echo "$failures failures"
 [ "$failures" -eq 0 ]

@@ -35,7 +35,7 @@ EXPORT const int32_t kCHCallTypeFaceTimeVideo = 8;
 EXPORT const int32_t kCHCallTypeFaceTimeAudio = 16;
 EXPORT const NSInteger CHCallScreenSharingTypeScreenShareOrRemoteControl = 3;
 
-// Stubs: the methods of these classes are not known. There is no history of calls.
+// Stubs: the methods of these classes are not known. GUESS: there is no history of calls.
 DARLING_STUB_CLASS(CHHandle)
 DARLING_STUB_CLASS(CHRecentCall)
 DARLING_STUB_CLASS(CHSynchronizedLoggable)

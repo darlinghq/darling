@@ -43,7 +43,7 @@ static const double kSampleRate = 44100;
 - (void)drawRect:(NSRect)dirty
 {
     NSRect bounds = [self bounds];
-    [[NSColor whiteColor] setFill];
+    [[NSColor controlBackgroundColor] setFill];
     NSRectFill(bounds);
     // a decibel scale from -60 dB to 0 dB
     double db = _doubleValue > 0 ? 20 * log10(_doubleValue) : -120;
@@ -371,7 +371,7 @@ static NSTextField *Label(NSString *text, NSRect frame, NSFont *font, NSColor *c
     NSString *prefix = input ? @"SoundInput" : @"Sound";
     DPSoundDirection *direction = [[DPSoundDirection alloc] init];
     [direction setInput:input];
-    [view addSubview:Label(NSLocalizedString(@"Volume:", nil), NSMakeRect(kMargin, y + 3, 60, 17), regular, [NSColor blackColor], NSTextAlignmentRight)];
+    [view addSubview:Label(NSLocalizedString(@"Volume:", nil), NSMakeRect(kMargin, y + 3, 60, 17), regular, [NSColor controlTextColor], NSTextAlignmentRight)];
     NSSlider *volume = [[NSSlider alloc] initWithFrame:NSMakeRect(kMargin + 68, y, 160, 22)];
     [volume setMinValue:0];
     [volume setMaxValue:1];
@@ -386,7 +386,7 @@ static NSTextField *Label(NSString *text, NSRect frame, NSFont *font, NSColor *c
     [mute setAction:@selector(muteChanged:)];
     [mute setToolTip:[prefix stringByAppendingString:@"Mute"]];
     [view addSubview:mute];
-    [view addSubview:Label(NSLocalizedString(@"Sample rate:", nil), NSMakeRect(kMargin + 316, y + 3, 84, 17), regular, [NSColor blackColor], NSTextAlignmentRight)];
+    [view addSubview:Label(NSLocalizedString(@"Sample rate:", nil), NSMakeRect(kMargin + 316, y + 3, 84, 17), regular, [NSColor controlTextColor], NSTextAlignmentRight)];
     NSPopUpButton *rate = [[NSPopUpButton alloc] initWithFrame:NSMakeRect(kMargin + 406, y - 2, 110, 26) pullsDown:NO];
     [rate setTarget:self];
     [rate setAction:@selector(rateChanged:)];
@@ -412,7 +412,7 @@ static NSTextField *Label(NSString *text, NSRect frame, NSFont *font, NSColor *c
     [view addSubview:note];
     y += 38;
 
-    [view addSubview:Label(NSLocalizedString(@"Output", nil), NSMakeRect(kMargin, y, 200, 18), bold, [NSColor blackColor], NSTextAlignmentLeft)];
+    [view addSubview:Label(NSLocalizedString(@"Output", nil), NSMakeRect(kMargin, y, 200, 18), bold, [NSColor controlTextColor], NSTextAlignmentLeft)];
     y += 22;
     _outputTable = [self addListWithKey:@"SoundOutputList" toView:view y:y width:listWidth];
     y += 126;
@@ -433,7 +433,7 @@ static NSTextField *Label(NSString *text, NSRect frame, NSFont *font, NSColor *c
     [view addSubview:_toneStatus];
     y += 36;
 
-    [view addSubview:Label(NSLocalizedString(@"Input", nil), NSMakeRect(kMargin, y, 200, 18), bold, [NSColor blackColor], NSTextAlignmentLeft)];
+    [view addSubview:Label(NSLocalizedString(@"Input", nil), NSMakeRect(kMargin, y, 200, 18), bold, [NSColor controlTextColor], NSTextAlignmentLeft)];
     y += 22;
     _inputTable = [self addListWithKey:@"SoundInputList" toView:view y:y width:listWidth];
     y += 126;

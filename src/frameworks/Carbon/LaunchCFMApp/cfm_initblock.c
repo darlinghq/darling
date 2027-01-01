@@ -27,3 +27,12 @@ void cfm_init_block_fill(uint8_t *b, uint32_t at, uint32_t container, uint32_t c
 	b[CFM_INIT_BLOCK_SIZE] = (uint8_t)n;
 	memcpy(b + CFM_INIT_BLOCK_SIZE + 1, name, n);
 }
+
+/* Inside Macintosh: PowerPC System Software, chapter 3, Disk Location Record. */
+void cfm_init_block_disk(uint8_t *b, uint32_t file_spec, uint32_t offset, uint32_t length)
+{
+	put32(b, offsetof(struct cfm_init_block, where), CFM_WHERE_ON_DISK_FLAT);
+	put32(b, offsetof(struct cfm_init_block, location.disk.file_spec), file_spec);
+	put32(b, offsetof(struct cfm_init_block, location.disk.offset), offset);
+	put32(b, offsetof(struct cfm_init_block, location.disk.length), length);
+}

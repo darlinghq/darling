@@ -44,6 +44,8 @@ int main(void)
         Spin(0.3);
 
         Probe *a = Make(@"a");
+        /* As under Mac Catalyst on macOS 27.3; an iOS program can have a page sheet. */
+        CHECK(a.modalPresentationStyle == UIModalPresentationFormSheet);
         a.modalPresentationStyle = UIModalPresentationFullScreen;
         __block int done = 0;
         [events removeAllObjects];

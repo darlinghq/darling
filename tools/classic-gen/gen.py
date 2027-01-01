@@ -326,18 +326,20 @@ def procinfo(f, ty):
 # fn24=<function>: the one that an application with 24-bit addressing's trap calls instead (the glue's second table)
 # procif=<argument>:<type argument>:<UPP>,...: the argument is a procedure pointer (of that type) when the integer argument before it says
 # userItem, a handle otherwise (SetDialogItem)
+# procraw=<argument>: a classic_* function (fn=) also gets the 68k value of that procif= argument, as a last uint32_t
 # procout=<argument>:<type argument>:<UPP>,...: the argument points at the handle that the function stores (GetDialogItem); when the item type
 # that it stored through the pointer <type argument> is userItem, the handle is a thunk and the 68k side gets the routine behind it
 # procref=<argument>: the argument points at a procedure pointer that the function stores; the thunk is turned back into the 68k routine
 # procret=ok: the result is a procedure pointer that the application may have given: a thunk is returned as the 68k routine it calls
 # screen=none: the call does not draw and does not read or write the pixels of the screen or of a port, so the classic screen is not synchronised
 # around it (comparing the whole screen before a call and copying it after costs far more than such a call does)
+# idle=neutral: the call only asks or converts, so a program that calls it between its polls for events is still waiting
 # raw=<function>: the glue only calls this function of the classic layer with the environment and the registers; it reads its own arguments
 # (their number varies from call to call) and returns from the trap itself
 # (a trap with a fixed frame uses the other hints instead, also for its procedure arguments: procs=)
 # retrec=4: Multiversal gives the 4-byte result as an integer (NumVersion) and Darling's function returns the record, which the ABI returns
 # through a hidden pointer on PowerPC: the glue calls it with a record type of that size
-HINTS = ("quirk", "fn", "fn24", "raw", "screen", "ptrs", "regs", "sign", "procs", "procrec", "procif", "procout", "procret", "procref", "retrec", "status")
+HINTS = ("quirk", "fn", "fn24", "raw", "screen", "idle", "ptrs", "regs", "sign", "procs", "procrec", "procif", "procraw", "procout", "procret", "procref", "retrec", "status")
 
 
 def read_mapping(path, traps):

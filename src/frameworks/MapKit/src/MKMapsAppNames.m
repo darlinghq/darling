@@ -23,7 +23,7 @@
 #include <math.h>
 
 // Private MapKit names that the Maps app links. Darling has no map, place or guides service behind the classes, so
-// unknown messages are logged and answered with nil. Values and behaviour as on macOS 26.7.3.
+// unknown messages are logged and answered with nil. Values and behaviour as on macOS 26.7.3, except the maneuver sizes.
 // Test: tests/src/mapkit_maps_app_names.m
 
 // Keys of GeoServices settings: a number, then a pointer to the setting's description there, which is missing here.
@@ -141,41 +141,16 @@ MKCartographicConfiguration _MKCartographicConfigurationDefault(void)
     return (MKCartographicConfiguration) { { 0, 1, 0, 0, 1, 0, 0 } };
 }
 
-// Sizes for drawing junctions and arrows. The names of the fields are not known.
+// Sizes for drawing junctions and arrows. The fields are not known, so all of them are zero.
 typedef struct {
-    BOOL compact;
-    double sizes[13];
-    int64_t count;
-    double arrow[27];
-    BOOL flags[4];
-    double rest[19];
+    uint64_t words[62]; // the size of the structure on macOS
 } MKManeuverMetrics;
-#if __LP64__
-_Static_assert(sizeof(MKManeuverMetrics) == 496, "size on macOS");
-#endif
 
-MKManeuverMetrics MKDefaultCompactManeuverMetrics(void)
-{
-    return (MKManeuverMetrics) {
-        YES, { 35, 30, 2.5, 6, 0, 12.880000114440918, 8, 2.5, 45, 8, 0, 12, 7 }, 3,
-        { 8.25, 5.75, 9, 19.5, 7, 30, 11.5, 5, 5, 6.000000089406967, 12.090909034013748, 9.5, 0,
-          5.454545617103577, 12.727273106575012, 12, 3.4963636100292206, 3.8945452868938446, 16.36363685131073, 2, 10, 5, 0, 3.4963636100292206, 3.8945452868938446, 12, 42.5 },
-        { YES, NO, YES, YES }, { 0 }
-    };
-}
+#define NO_METRICS(name) MKManeuverMetrics name(void) { NSLog(@"Stub called: " #name); return (MKManeuverMetrics) { { 0 } }; }
+NO_METRICS(MKDefaultCompactManeuverMetrics)
+NO_METRICS(MKDefaultJunctionManeuverMetrics)
 
-MKManeuverMetrics MKDefaultJunctionManeuverMetrics(void)
-{
-    return (MKManeuverMetrics) {
-        NO, { 56, 56, 7, 7, 0, 30, 18.639999389648438, 4, 45, 8, 12, 22, 11 }, 3,
-        { 18, 11, 35, 41, 0, 30, 16, 5, 5, 15.272727727890015, 30.54545545578003, 16, 16,
-          13.236363530158997, 30.54545545578003, 23, 10.18181848526001, 6.1090909242630005, 30.54545545578003, 2, 15, 10, 0, 10.18181848526001, 6.1090909242630005, 30, 42.5 },
-        { YES, NO, NO, YES }, { 0, 0, 0, 0, 0, 8 }
-    };
-}
-
-// Scales most of the sizes on macOS. What gives the scale is not known, nor whether that argument comes first, so the
-// sizes stay as they are.
+// What gives the scale is not known, nor whether that argument comes first, so the sizes stay as they are.
 MKManeuverMetrics MKGuidanceManeuverArrowMetricsApplyScaleForContent(MKManeuverMetrics metrics)
 {
     NSLog(@"Stub called: MKGuidanceManeuverArrowMetricsApplyScaleForContent");

@@ -33,6 +33,10 @@ CS_HIDDEN NSError *CSMakeSearchQueryError(CSSearchQueryErrorCode code, NSString 
 
 - (CSSearchQueryContext *)cs_queryContext;
 
+/* -start in two steps, for the Swift API: NO if the query was started before, then the run. */
+- (BOOL)cs_claimStart;
+- (void)cs_runClaimedStart;
+
 /* What -start delivers, in delivery order; nil with an error when the query cannot be run. */
 - (nullable NSArray<CSSearchableItem *> *)cs_resultsForQueryString:(NSString *)queryString
                                                            inItems:(NSArray<CSSearchableItem *> *)items

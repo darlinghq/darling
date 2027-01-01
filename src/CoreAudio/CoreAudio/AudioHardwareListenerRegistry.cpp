@@ -77,6 +77,15 @@ void AudioHardwareListenerRegistry::fire(uint32_t selector, uint32_t scope, uint
 	}
 }
 
+bool AudioHardwareListenerRegistry::legacyListenerWants(uint32_t channel, uint8_t isInput, uint32_t scope, uint32_t element)
+{
+	const uint32_t otherSide = isInput ? 'outp' : 'inpt';
+	if (isInput != 0xff && scope == otherSide)
+		return false;
+	// GUESS: a change of the device as a whole (global scope, element 0) is one of channel 0, in either section.
+	return channel == kElementWildcard || element == kElementWildcard || channel == element;
+}
+
 bool AudioHardwareListenerRegistry::empty() const
 {
 	std::lock_guard<std::mutex> lock(m_mutex);

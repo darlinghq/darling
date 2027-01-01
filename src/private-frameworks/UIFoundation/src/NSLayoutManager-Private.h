@@ -44,11 +44,21 @@ static inline CGFloat _UIFGlyphAdvance(NSFont *font, _UIFKerning kerning, NSGlyp
 @interface NSLayoutManager (UIFoundationLineHeight)
 - (CGFloat) _lineHeightForFont: (NSFont *) font;
 - (BOOL) _attachmentLinesHaveFontRoom;
+- (BOOL) _naturalAlignmentIsLeft;
+- (BOOL) _paragraphSpacingAfterLastLineFits;
+- (NSDictionary *) _lineMetricsAttributesAtIndex: (NSUInteger) index;
 @end
 
 @interface NSTypesetter (UIFoundationBaseline)
 // How far the baseline offset and the superscript level of the attributes raise the text.
 - (CGFloat) _raiseForAttributes: (NSDictionary *) attributes inLayoutManager: (NSLayoutManager *) layoutManager;
+@end
+
+@class _UIFGlyphSequence;
+
+@interface NSLayoutManager (UIFoundationGlyphSequences)
+// The sequence that holds the character, nil for a character that is laid out by itself. See NSGlyphSequence.h.
+- (_UIFGlyphSequence *) _glyphSequenceAtCharacterIndex: (NSUInteger) charIndex;
 @end
 
 @interface NSLayoutManager (UIFoundationScreenFonts)
@@ -71,6 +81,22 @@ static inline CGFloat _UIFGlyphAdvance(NSFont *font, _UIFKerning kerning, NSGlyp
                endingBeforeGlyphIndex: (NSUInteger) endGlyphIndex
              maxNumberOfLineFragments: (NSUInteger) maxNumLines
                        nextGlyphIndex: (NSUInteger *) nextGlyph;
-// Whether glyph indexes in the typesetter's own per glyph data (bidi levels) would be stale after an edit that moves text.
-- (BOOL) _hasPerGlyphData;
+// An edit moved the glyphs from glyphIndex on by delta: the typesetter's own per glyph data (bidi levels) moves with them.
+- (void) _movePerGlyphDataFromIndex: (NSUInteger) glyphIndex by: (NSInteger) delta;
+@end
+
+
+@interface NSLayoutManager (UIFoundationContainerLayout)
+- (NSTextContainer *) _laidTextContainerBeforeGlyphAtIndex: (NSUInteger) index
+                                                lineCount: (NSUInteger *) lineCount
+                                            endsContainer: (BOOL *) endsContainer;
+- (void) _setContainerLineCount: (NSUInteger) lineCount lastGlyph: (NSUInteger) glyphIndex;
+- (NSUInteger) _truncateLine: (NSRange) line availableRect: (NSRect) available mode: (NSLineBreakMode) mode
+                    alignment: (NSTextAlignment) alignment baseLevel: (uint8_t) baseLevel
+                     baseline: (CGFloat) baseline typesetter: (NSTypesetter *) typesetter;
+- (void) _setContainerEndAtGlyphIndex: (NSUInteger) glyphIndex closed: (BOOL) closed;
+// What truncatedGlyphRangeInLineFragmentForGlyphAtIndex: answers, and what the ellipsis replaces (length 0: nothing).
+- (NSRange) _truncatedRangeAtGlyphIndex: (NSUInteger) glyphIndex;
+- (NSRange) _hiddenRangeAtGlyphIndex: (NSUInteger) glyphIndex;
+- (void) _finishedLayoutWithFullContainers;
 @end

@@ -20,6 +20,24 @@
 #import <AVRouting/AVOutputContext.h>
 #import <darling-stub-forwarding.h>
 
+// Private notification names, with the texts of macOS 26.7.3.
+NSNotificationName const AVOutputContextCanSetVolumeDidChangeNotification =
+    @"AVOutputContextCanSetVolumeDidChangeNotification";
+NSNotificationName const AVOutputContextOutputDeviceDidChangeNotification =
+    @"AVOutputContextOutputDeviceDidChangeNotification";
+NSNotificationName const AVOutputContextVolumeDidChangeNotification =
+    @"AVOutputContextVolumeDidChangeNotification";
+
+// Private names; each text is a guess (the symbol's own name).
+NSString *const AVOutputContextDestinationChangeCancellationReasonAuthorizationSkipped =
+    @"AVOutputContextDestinationChangeCancellationReasonAuthorizationSkipped";
+NSString *const AVOutputContextDestinationChangeInitiatedNotification =
+    @"AVOutputContextDestinationChangeInitiatedNotification";
+NSString *const AVOutputContextOutputDevicesDidChangeNotification =
+    @"AVOutputContextOutputDevicesDidChangeNotification";
+NSString *const AVOutputContextProvidesControlForAllVolumeFeaturesDidChangeNotification =
+    @"AVOutputContextProvidesControlForAllVolumeFeaturesDidChangeNotification";
+
 @implementation AVOutputContext
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {

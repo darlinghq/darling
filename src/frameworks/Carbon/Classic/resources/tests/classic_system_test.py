@@ -663,6 +663,20 @@ def dlog_checks(res):
         check("DLOG %d: rect, dBoxProc, visible, no close box, refCon 0, DITL ID %d, empty title" % (rid, rid), d == want, d.hex())
 
 
+def ditl_checks(res):
+    # 'DITL' format: IM Macintosh Toolbox Essentials, Dialog Manager, "Dialog Resources": the number of items minus 1, then per
+    # item 4 bytes, the rectangle, the type, the length of the data and the data padded to an even length. The item numbers and
+    # kinds are those of IM volume I, "The Standard File Package" (button 4, static text 8, edit text 16, user item 0; 128 disables).
+    for rid, kinds in ((-3999, [4, 4, 8, 0, 132, 4, 16, 0, 0]), (-4000, [4, 128, 4, 0, 132, 4, 0, 0])):
+        d = res[("DITL", rid)][2]
+        at, got = 2, []
+        for _ in range(struct.unpack(">h", d[:2])[0] + 1):
+            got.append(d[at + 12])
+            at += 14 + d[at + 13] + (d[at + 13] & 1)
+        check("DITL %d: the kinds of the items" % rid, got == kinds, got)
+        check("DITL %d: nothing after the last item" % rid, at == len(d), (at, len(d)))
+
+
 def font_checks(res):
     # 'FOND' (IM Text, "The Font Family ('FOND') Resource": a 52-byte family record, then the association table: the number of
     # entries minus 1 and entries of size, style, resource ID) and 'NFNT' (IM Text, "The Bitmapped Font ('NFNT') Resource": 13
@@ -685,7 +699,10 @@ def font_checks(res):
     check("NFNT 12: the tables follow the strike and end the resource", ow_at == loc_at + 2 * count and ow_at + 2 * count == len(d),
           (loc_at, ow_at, len(d)))
     ow = struct.unpack(">%dH" % count, d[ow_at:])
-    check("NFNT 12: from kCommandCharCode ($11)", first == 0x11, first)
+    check("NFNT 12: from $00", first == 0, first)
+    # null and return take no room, the tab is a space (IM volume I, Font Manager, "Characters in a Font")
+    check("NFNT 12: null, tab and return", [ow[c - first] & 0xFF for c in (0x00, 0x0D)] == [0, 0] and ow[0x09 - first] == ow[0x20 - first]
+          and ow[0x09 - first] != 0xFFFF, (ow[0], ow[9], ow[13], ow[32]))
     check("NFNT 12: the command, check and diamond marks and the letters have glyphs",
           all(ow[c - first] != 0xFFFF for c in (0x11, 0x12, 0x13, 0x41, 0x61, 0x80)))
     # $14 (kAppleLogoCharCode, the Apple menu's title) and $F0 (the Apple logo's place in Mac OS Roman) draw Darling's own logo, not
@@ -738,6 +755,13 @@ def snd_checks(res):
           max(abs(b - 128) for b in data[-length // 4:]) < max(abs(b - 128) for b in data[:length // 4]))
 
 
+def cdef_checks(res):
+    # 'CDEF' 0: the stub of Controls.r (CDEF-1 in PROVENANCE.md): move.w #$7FFE,-(sp); _Pack0; move.l (sp)+,a0; lea 12(sp),sp; jmp (a0)
+    n, _, d = res[("CDEF", 0)]
+    check("CDEF 0: name", n == "standard button definition", n)
+    check("CDEF 0: the stub", d == bytes.fromhex("3F3C7FFEA9E7205F4FEF000C4ED0"), d.hex())
+
+
 def ldef_checks(res):
     # 'LDEF' 0: the stub of Lists.r (LDEF-1 in PROVENANCE.md): move.w #$7FFF,-(sp); _Pack0; move.l (sp)+,a0; lea 20(sp),sp; jmp (a0). The 20 bytes
     # are the parameters of a list definition procedure (IM Macintosh Toolbox Essentials, List Manager): 2 + 2 + 4 + 4 + 2 + 2 + 4.
@@ -746,12 +770,19 @@ def ldef_checks(res):
     check("LDEF 0: the stub", d == bytes.fromhex("3F3C7FFFA9E7205F4FEF00144ED0"), d.hex())
 
 
+def pack_checks(res):
+    # 'PACK' (Packages.r, PACK-1): the packages of the System that Inside Macintosh names, each a single RTS
+    for i in (0, 2, 3, 4, 5, 6, 7):
+        _, _, d = res[("PACK", i)]
+        check("PACK %d: the stub" % i, d == bytes.fromhex("4E75"), d.hex())
+
+
 def mdef_checks(res):
-    # 'MDEF' 0: the stub of Windows.r (MDEF-1 in PROVENANCE.md): move.l (sp)+,a0; lea 18(sp),sp; jmp (a0). The 18 bytes are the parameters of a
-    # menu definition procedure (Inside Macintosh volume I, Menu Manager, "Writing Your Own Menu Definition Procedure"): 2 + 4 + 4 + 4 + 4.
+    # 'MDEF' 0: the stub of Windows.r (MDEF-1 in PROVENANCE.md): move.w #$7FFD,-(sp); _Pack0; move.l (sp)+,a0; lea 18(sp),sp; jmp (a0). The 18
+    # bytes are the parameters of a menu definition procedure.
     n, _, d = res[("MDEF", 0)]
     check("MDEF 0: name", n == "standard menu definition", n)
-    check("MDEF 0: the stub", d == bytes.fromhex("205F4FEF00124ED0"), d.hex())
+    check("MDEF 0: the stub", d == bytes.fromhex("3F3C7FFDA9E7205F4FEF00124ED0"), d.hex())
 
 
 def wdef_checks(res):
@@ -773,8 +804,11 @@ EXPECTED = {
     "itl2": ([0], itl2_checks),
     "itl4": ([0], itl4_checks),
     "DLOG": ([-4000, -3999], dlog_checks),
+    "DITL": ([-4000, -3999], ditl_checks),
+    "CDEF": ([0], cdef_checks),
     "LDEF": ([0], ldef_checks),
     "MDEF": ([0], mdef_checks),
+    "PACK": ([0, 2, 3, 4, 5, 6, 7], pack_checks),
     "WDEF": ([0, 1], wdef_checks),
     "FOND": ([0], font_checks),
     "NFNT": ([12], lambda res: None),

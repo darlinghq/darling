@@ -58,7 +58,26 @@ check "neither translated again" [ "$(identity "$first")" = "$before" ]
 other=$(identity "$second")
 make "$work/cache" 1 0x180000000 1300 > /dev/null
 check "a record that grew by more than a fifth" run
-check "all files of the cache are translated again" eval '[ "$(identity "$first")" != "$before" ] && [ "$(identity "$second")" != "$other" ]'
+check "only its new blocks are translated" grep -q "/cache: 300 more blocks recorded, 300 translated" "$work/out"
+check "and only this file is written again" eval '[ "$(identity "$first")" != "$before" ] && [ "$(identity "$second")" = "$other" ]'
+blocks() { python3 -I -c 'import struct, sys; print(struct.unpack("<Q", open(sys.argv[1], "rb").read(4096 + 136)[4096 + 128:])[0])' "$dir/$build/$1.aot"; }
+check "the file has the old blocks and the new ones" [ "$(blocks "$first")" = 1300 ]
+make "$work/cache" 1 0x180000000 2000 > /dev/null
+check "a record that grew again" run
+check "the file has all blocks" [ "$(blocks "$first")" = 2000 ]
+before=$(identity "$first")
+check "nothing to add" run
+check "the file stays" [ "$(identity "$first")" = "$before" ]
+
+# Nothing to add to: a file that is damaged, or its place is not known. Then everything is translated.
+echo damaged > "$dir/$build/$first.aot"
+make "$work/cache" 1 0x180000000 3000 > /dev/null
+check "a damaged file" run
+check "all blocks of all files are translated again" eval '[ "$(blocks "$first")" = 3000 ] && [ "$(identity "$second")" != "$other" ]'
+other=$(identity "$second")
+echo "24000 $(cut -d " " -f 2 "$dir/$build/$first.size")" > "$dir/$build/$first.size"
+check "a file without a place" run
+check "all are translated again then too" eval '[ "$(blocks "$first")" = 3000 ] && [ "$(identity "$second")" != "$other" ]'
 
 # A cache file written again with the same UUID: the loader does not use the old translations.
 before=$(identity "$first")
@@ -74,22 +93,26 @@ check "another UUID at the same path" run
 check "the new cache has translations" made "$third"
 check "the old one's are left alone" [ "$(identity "$first")" = "$before" ]
 
-# Other builds' translations of the same cache files go, but not while a process has them mapped, and nothing else.
-old=$dir/0123456789abcdef unknown=$dir/fedcba9876543210
-mkdir "$old" "$unknown" "$dir/notes"
-echo x | tee "$old/$third.aot" "$old/$third.size" "$old/$second.aot" "$old/$second.aot.tmp.12" "$unknown/$third.aot" "$unknown/mine" "$dir/notes/$third.aot" > /dev/null
-python3 -I -c 'import mmap, sys, time
+# Other builds' translations go, also those of caches without a record, while a process has them mapped; nothing else
+# goes.
+old=$dir/0123456789abcdef older=$dir/00000000000000aa unknown=$dir/fedcba9876543210
+gone=ffffffffffffffffffffffffffffffff-100000c
+mkdir "$old" "$older" "$unknown" "$dir/notes"
+echo x | tee "$old/$third.aot" "$old/$third.size" "$old/$second.aot" "$old/$second.aot.tmp.12" "$older/$gone.aot" "$unknown/$third.aot" "$unknown/mine" "$dir/notes/$third.aot" > /dev/null
+python3 -I -c 'import mmap, os, sys, time
 f = open(sys.argv[1], "rb"); m = mmap.mmap(f.fileno(), 0, prot=mmap.PROT_READ); f.close()
-print("mapped", flush=True); time.sleep(600)' "$old/$second.aot" > "$work/mapped" &
+print("mapped", flush=True)
+while os.path.exists(sys.argv[1]): time.sleep(0.05)
+print(m[0:1].decode(), flush=True)' "$old/$second.aot" > "$work/mapped" &
 children+=($!)
 for _ in $(seq 100); do [ -s "$work/mapped" ] && break; sleep 0.1; done
 check "an update with files of other builds" run
-check "an old file that is mapped stays" [ -e "$old/$second.aot" ]
-check "the others go" eval '[ ! -e "$old/$third.aot" ] && [ ! -e "$old/$third.size" ] && [ ! -e "$unknown/$third.aot" ]'
+check "the other builds' files and directories go" eval '[ ! -e "$old" ] && [ ! -e "$older" ] && [ ! -e "$unknown/$third.aot" ]'
 check "files with other names stay" eval '[ -e "$unknown/mine" ] && [ -e "$dir/notes/$third.aot" ]'
-kill "${children[@]}"; wait "${children[@]}" 2>/dev/null; children=()
-check "an update after the process ended" run
-check "the old build's directory goes with its last file" [ ! -e "$old" ]
+check "this build's files stay" eval 'made "$second" && made "$third"'
+[ ! -e "$old/$second.aot" ] || kill "${children[@]}"
+wait "${children[@]}"; children=()
+check "a process keeps what it has mapped" [ "$(tail -n 1 "$work/mapped")" = x ]
 
 # Stopped at any point: no half file under a final name, and the next update does the rest.
 make "$work/cache" 3 0x180000000 60000 > /dev/null
@@ -130,6 +153,15 @@ wait $a; ra=$?
 wait $b; rb=$?
 check "two updates at once" [ $ra -eq 0 -a $rb -eq 0 ]
 check "each file is translated once" [ "$(cat "$work/one" "$work/two" | grep -c ' translated, ')" = 2 ]
+
+# The translations' directory cannot be made: an error that names it, before any translation.
+mv "$dir/$build" "$work/away"
+echo x > "$dir/$build"
+check "a file in the directory's place is an error" eval '! run'
+check "the error names it" grep -q "^darling-aot: cannot write to $dir/$build: " "$work/out"
+check "nothing is translated" eval '! grep -q "blocks recorded" "$work/out"'
+rm "$dir/$build"
+mv "$work/away" "$dir/$build"
 
 # Not a private directory
 chmod 755 "$dir"

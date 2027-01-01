@@ -29,7 +29,7 @@ EMAILFOUNDATION_EXPORT extern NSString * const kEFSQLQueryGeneratorAdditionalMap
 EMAILFOUNDATION_EXPORT void *EFARC4NormallyDistributedRandomDouble(void);
 EMAILFOUNDATION_EXPORT void *EFARC4NormallyDistributedRandomDoubleInRange(void);
 EMAILFOUNDATION_EXPORT void *EFARC4NormallyDistributedRandomDoubleWithMinimum(void);
-EMAILFOUNDATION_EXPORT void *EFArraysAreEqual(void);
+EMAILFOUNDATION_EXPORT BOOL EFArraysAreEqual(NSArray *a, NSArray *b);
 EMAILFOUNDATION_EXPORT void *EFAtomicObjectLoad(void);
 EMAILFOUNDATION_EXPORT void *EFAtomicObjectRelease(void);
 EMAILFOUNDATION_EXPORT void *EFAtomicObjectReleaseIfIdentical(void);
@@ -65,9 +65,9 @@ EMAILFOUNDATION_EXPORT void *EFMarkFileAsPurgeableFD(void);
 EMAILFOUNDATION_EXPORT void *EFMurmurHash3Data(void);
 EMAILFOUNDATION_EXPORT void *EFMurmurHash3Mix(void);
 EMAILFOUNDATION_EXPORT void *EFMurmurHash3String(void);
-EMAILFOUNDATION_EXPORT void *EFNonContainerizedHomeDirectory(void);
+EMAILFOUNDATION_EXPORT NSURL *EFNonContainerizedHomeDirectory(void);
 EMAILFOUNDATION_EXPORT void *EFNumbersAreEqual(void);
-EMAILFOUNDATION_EXPORT void *EFObjectsAreEqual(void);
+EMAILFOUNDATION_EXPORT BOOL EFObjectsAreEqual(id a, id b);
 EMAILFOUNDATION_EXPORT void *EFPostUTF8FormData(void);
 EMAILFOUNDATION_EXPORT void *EFProductName(void);
 EMAILFOUNDATION_EXPORT void *EFProtectedDataAvailable(void);
@@ -84,7 +84,7 @@ EMAILFOUNDATION_EXPORT void *EFStringWithInt(void);
 EMAILFOUNDATION_EXPORT void *EFStringWithInt64(void);
 EMAILFOUNDATION_EXPORT void *EFStringWithUInt64(void);
 EMAILFOUNDATION_EXPORT void *EFStringWithUnsignedInteger(void);
-EMAILFOUNDATION_EXPORT void *EFStringsAreEqual(void);
+EMAILFOUNDATION_EXPORT BOOL EFStringsAreEqual(NSString *a, NSString *b);
 EMAILFOUNDATION_EXPORT void *EFSystemBuildVersion(void);
 EMAILFOUNDATION_EXPORT void *EFSystemVersion(void);
 EMAILFOUNDATION_EXPORT void *EFUnregisterContentProtectionObserver(void);
@@ -92,8 +92,8 @@ EMAILFOUNDATION_EXPORT void *EFVerboseVersion(void);
 EMAILFOUNDATION_EXPORT void *EFVerifyFileProtectionType(void);
 EMAILFOUNDATION_EXPORT void *_DiagnosticStateDictionary(void);
 EMAILFOUNDATION_EXPORT void *_EFARC4NormallyDistributedRandomDouble(void);
-EMAILFOUNDATION_EXPORT void *_EFLocalizedString(void);
-EMAILFOUNDATION_EXPORT void *_EFLocalizedStringFromTable(void);
+EMAILFOUNDATION_EXPORT NSString *_EFLocalizedString(NSString *key);
+EMAILFOUNDATION_EXPORT NSString *_EFLocalizedStringFromTable(NSString *key);
 EMAILFOUNDATION_EXPORT void *_EFRepairString(void);
 EMAILFOUNDATION_EXPORT void *_ef_log_EFNetworkStatus(void);
 EMAILFOUNDATION_EXPORT void *_ef_log_EFObservable(void);
@@ -109,8 +109,8 @@ EMAILFOUNDATION_EXPORT void *test_setUse32BitMurmurHash3(void);
 EMAILFOUNDATION_EXPORT void *test_unsetUse32BitMurmurHash3(void);
 
 /* Rung 4: blocks, by a guest probe. GUESS: their signatures and results (see PROVENANCE.md). */
-EMAILFOUNDATION_EXPORT extern id (^const EFIsNotNull)(void);
-EMAILFOUNDATION_EXPORT extern id (^const EFIsNull)(void);
+EMAILFOUNDATION_EXPORT extern BOOL (^const EFIsNotNull)(id object);
+EMAILFOUNDATION_EXPORT extern BOOL (^const EFIsNull)(id object);
 
 EMAILFOUNDATION_EXPORT @interface EFAutoBugCaptureReporter : NSObject @end
 EMAILFOUNDATION_EXPORT @interface EFBloomFilter : NSObject @end
@@ -246,8 +246,96 @@ EMAILFOUNDATION_EXPORT @interface _EFSQLInt64Binding : EFSQLBinding @end
 EMAILFOUNDATION_EXPORT @interface _EFSQLStringBinding : EFSQLBinding @end
 EMAILFOUNDATION_EXPORT @interface _EFSamplingObservable : EFObservable @end
 
+@interface EFCancelationToken (Cancelables)
+- (void)addCancelable:(id)cancelable;
+- (void)cancel;
+@end
+
+@interface EFLocked (Object)
+- (instancetype)initWithObject:(id)object;
+- (id)getObject;
+- (void)performWhileLocked:(void (^)(id object))block;
+@end
+
+@interface EFScheduler (Queues)
++ (EFScheduler *)mainThreadScheduler;
++ (EFScheduler *)globalAsyncScheduler;
++ (EFScheduler *)dispatchQueueSchedulerWithQueue:(dispatch_queue_t)queue;
++ (EFScheduler *)serialDispatchQueueSchedulerWithName:(NSString *)name;
++ (EFScheduler *)serialDispatchQueueSchedulerWithName:(NSString *)name qualityOfService:(NSQualityOfService)qualityOfService;
+- (void)performBlock:(dispatch_block_t)block;
+- (void)performSyncBlock:(dispatch_block_t)block;
+@end
+
+@interface EFDevice (Current)
++ (EFDevice *)currentDevice;
+- (BOOL)isInternal;
+- (BOOL)isRunningNative;
+@end
+
+@interface EFObserver (Observers)
++ (id)observerWithResultBlock:(void (^)(id result))resultBlock;
++ (id)observerWithResultBlock:(void (^)(id result))resultBlock completionBlock:(void (^)(void))completionBlock failureBlock:(void (^)(NSError *error))failureBlock;
+- (void)observerDidReceiveResult:(id)result;
+- (void)observerDidComplete;
+- (void)observerDidFailWithError:(NSError *)error;
+@end
+
+@interface EFObservable (Observables)
++ (id)observableObserver;
+- (EFCancelationToken *)subscribe:(id)observer;
+@end
+
+@interface _EFManualObservable (Observers)
+- (void)observerDidReceiveResult:(id)result;
+- (void)observerDidComplete;
+- (void)observerDidFailWithError:(NSError *)error;
+@end
+
+@interface NSObject (EmailFoundationAdditions)
+- (EFCancelationToken *)ef_observeKeyPath:(NSString *)keyPath options:(NSKeyValueObservingOptions)options autoCancelToken:(BOOL)autoCancel usingBlock:(void (^)(NSDictionary *change))block;
+@end
+
+@interface NSError (EmailFoundationAdditions)
+@property (readonly) BOOL (^ef_match)(NSString *domain, NSInteger code);
+@end
+
+@interface NSArray (EmailFoundationAdditions)
+- (BOOL)ef_all:(BOOL (^)(id object))test;
+- (BOOL)ef_any:(BOOL (^)(id object))test;
+- (id)ef_firstObjectPassingTest:(BOOL (^)(id object))test;
+- (NSArray *)ef_filter:(BOOL (^)(id object))test;
+- (NSArray *)ef_map:(id (^)(id object))map;
+- (NSArray *)ef_compactMap:(id (^)(id object))map;
+- (NSArray *)ef_arrayByAddingAbsentObjectsFromArray:(NSArray *)otherArray;
+- (NSString *)ef_shortDescriptionStringWithLimit:(NSUInteger)limit;
+@end
+
 @interface NSMutableArray (EmailFoundationAdditions)
 - (BOOL)ef_addObjectIfAbsent:(id)object;
+- (void)ef_addOptionalObject:(id)object;
+@end
+
+@interface NSMutableDictionary (EmailFoundationAdditions)
+- (void)ef_setOptionalObject:(id)object forKey:(id<NSCopying>)key;
+@end
+
+@interface NSSet (EmailFoundationAdditions)
+- (NSSet *)ef_filter:(BOOL (^)(id object))test;
+@end
+
+@interface NSMutableSet (EmailFoundationAdditions)
+- (void)ef_removeObjectsInArray:(NSArray *)array;
+@end
+
+// GUESS: the types of both categories (see PROVENANCE.md).
+@interface EFDebouncer (Debounce)
+- (instancetype)initWithTimeInterval:(NSTimeInterval)interval scheduler:(id)scheduler startAfter:(BOOL)startAfter block:(void (^)(id result))block;
+- (void)debounceResult:(id)result;
+@end
+
+@interface _EFManualObservable (Replay)
+- (id)replay:(NSUInteger)count;
 @end
 
 #endif

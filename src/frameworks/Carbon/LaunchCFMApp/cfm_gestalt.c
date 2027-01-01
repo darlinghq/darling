@@ -16,8 +16,13 @@ enum { PROCESSOR_68020 = 3 };
    not answer this selector to a program of its own; the Appearance Manager is the one of HIToolbox, which a classic program uses. */
 enum { APPEARANCE_EXISTS = 1 };
 
+/* gestaltMachineType: gestaltPowerMacNewWorld (406). Apple's Gestalt Manager reference (Gestalt.h, "Machine Types") has all
+   "New World" PowerPC Macs, from the iMac on, answer it; a program that refuses a machine it cannot identify passes. */
+enum { MACHINE_POWER_MAC_NEW_WORLD = 406 };
+
 static const struct cfm_gestalt_answer answers[] = {
 	{ FOURCC('a', 'p', 'p', 'r'), APPEARANCE_EXISTS },
+	{ FOURCC('m', 'a', 'c', 'h'), MACHINE_POWER_MAC_NEW_WORLD },
 	{ FOURCC('p', 'r', 'o', 'c'), PROCESSOR_68020 },
 };
 

@@ -1,0 +1,4 @@
+module AccessibilityUtilitiesShims [system] {
+    header "../include/AccessibilityUtilities/AccessibilityUtilities.h"
+    export *
+}

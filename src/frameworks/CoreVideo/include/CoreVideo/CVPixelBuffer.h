@@ -4,6 +4,7 @@
 #include <sys/cdefs.h>
 #include <CoreVideo/CVImageBuffer.h>
 #include <CoreVideo/CVReturn.h>
+#include <IOSurface/IOSurface.h>
 
 __BEGIN_DECLS
 
@@ -108,6 +109,7 @@ CV_EXPORT Boolean CVIsCompressedPixelFormatAvailable(OSType pixelFormatType);
 
 extern const CFStringRef kCVPixelBufferIOSurfacePropertiesKey;
 extern const CFStringRef kCVPixelBufferOpenGLCompatibilityKey;
+extern const CFStringRef kCVPixelBufferOpenGLESCompatibilityKey;
 extern const CFStringRef kCVPixelBufferPixelFormatTypeKey;
 extern const CFStringRef kCVPixelBufferCGImageCompatibilityKey;
 extern const CFStringRef kCVPixelBufferCGBitmapContextCompatibilityKey;
@@ -166,6 +168,11 @@ CV_EXPORT size_t CVPixelBufferGetWidthOfPlane(CVPixelBufferRef pixelBuffer, size
 CV_EXPORT size_t CVPixelBufferGetHeightOfPlane(CVPixelBufferRef pixelBuffer, size_t planeIndex);
 CV_EXPORT CVReturn CVPixelBufferLockBaseAddress(CVPixelBufferRef pixelBuffer, CVPixelBufferLockFlags lockFlags);
 CV_EXPORT CVReturn CVPixelBufferUnlockBaseAddress(CVPixelBufferRef pixelBuffer, CVPixelBufferLockFlags unlockFlags);
+// The pixels around the image that the kCVPixelBufferExtendedPixels keys asked for. Any pointer may be NULL.
+CV_EXPORT void CVPixelBufferGetExtendedPixels(CVPixelBufferRef pixelBuffer,
+	size_t * CV_NULLABLE extraColumnsOnLeft, size_t * CV_NULLABLE extraColumnsOnRight,
+	size_t * CV_NULLABLE extraRowsOnTop, size_t * CV_NULLABLE extraRowsOnBottom);
+CV_EXPORT CVReturn CVPixelBufferFillExtendedPixels(CVPixelBufferRef pixelBuffer);
 
 extern const CFStringRef kCVPixelBufferExtendedPixelsLeftKey;
 extern const CFStringRef kCVPixelBufferExtendedPixelsTopKey;

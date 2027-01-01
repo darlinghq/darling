@@ -48,7 +48,7 @@ struct cfm_toolbox_source {
    start instead of at the first call that needs one. A routine that asks for a name that is not here fails check_toolbox.c. */
 /* The names of cfm_toolbox.c come first (BASE); each InterfaceLib package adds its own after them, in cfm_pkgN_carbon.inc. */
 enum {
-	CFM_TOOLBOX_CARBON_BASE_COUNT = 105,
+	CFM_TOOLBOX_CARBON_BASE_COUNT = 106,
 	CFM_TOOLBOX_CARBON_COUNT = CFM_TOOLBOX_CARBON_BASE_COUNT + sizeof (const char *const[]){
 #include "cfm_pkg1_carbon.inc"
 #include "cfm_pkg2_carbon.inc"
@@ -119,12 +119,15 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_measure_text);
 /* Desk Manager, Operating System Utilities */
 CFM_TOOLBOX_ROUTINE(cfm_tb_system_edit);
 CFM_TOOLBOX_ROUTINE(cfm_tb_delay);
+CFM_TOOLBOX_ROUTINE(cfm_tb_post_event);
 CFM_TOOLBOX_ROUTINE(cfm_tb_ppost_event);
 
 /* Scrap Manager */
 CFM_TOOLBOX_ROUTINE(cfm_tb_get_scrap);
 CFM_TOOLBOX_ROUTINE(cfm_tb_put_scrap);
 CFM_TOOLBOX_ROUTINE(cfm_tb_zero_scrap);
+CFM_TOOLBOX_ROUTINE(cfm_tb_info_scrap);
+CFM_TOOLBOX_ROUTINE(cfm_tb_system_task);
 
 /* The classic layer's environment for the calls of one bridge environment */
 struct classic_tb_env;
@@ -172,6 +175,8 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_adb_op);
 CFM_TOOLBOX_ROUTINE(cfm_tb_get_default_startup);
 CFM_TOOLBOX_ROUTINE(cfm_tb_get_os_default);
 CFM_TOOLBOX_ROUTINE(cfm_tb_count_app_files);
+CFM_TOOLBOX_ROUTINE(cfm_tb_get_app_files);
+CFM_TOOLBOX_ROUTINE(cfm_tb_clr_app_files);
 CFM_TOOLBOX_ROUTINE(cfm_tb_make_data_executable);
 CFM_TOOLBOX_ROUTINE(cfm_tb_environs);
 CFM_TOOLBOX_ROUTINE(cfm_tb_get_mmu_mode);
@@ -229,6 +234,11 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_purge_space);
 CFM_TOOLBOX_ROUTINE(cfm_tb_compact_mem);
 /* The preferred partition of the program's 'SIZE' resource and the Memory Manager's count of allocated bytes (cfm_classic_calls.c) */
 void cfm_tb_set_partition(uint32_t bytes, long (*in_use)(void));
+/* The program has quit, by ExitToShell or by returning from main, and not by a failure: recorded for the update of its resource
+   files (cfm_main.c) */
+void cfm_tb_program_quits(void);
+int cfm_tb_program_has_quit(void);
+CFM_TOOLBOX_ROUTINE(cfm_tb_exit_to_shell);
 CFM_TOOLBOX_ROUTINE(cfm_tb_fs_open);
 CFM_TOOLBOX_ROUTINE(cfm_tb_fs_delete);
 CFM_TOOLBOX_ROUTINE(cfm_tb_create);
@@ -240,6 +250,11 @@ CFM_TOOLBOX_ROUTINE(cfm_tb_c_get_finfo);
 CFM_TOOLBOX_ROUTINE(cfm_tb_c_set_finfo);
 CFM_TOOLBOX_ROUTINE(cfm_tb_c_set_flock);
 CFM_TOOLBOX_ROUTINE(cfm_tb_c_rst_flock);
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_set_wtitle);
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_get_wtitle);
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_new_window);
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_new_c_window);
+CFM_TOOLBOX_ROUTINE(cfm_tb_c_get_named_resource);
 CFM_TOOLBOX_ROUTINE(cfm_tb_pr_open);
 CFM_TOOLBOX_ROUTINE(cfm_tb_pr_nothing);
 CFM_TOOLBOX_ROUTINE(cfm_tb_pr_error);

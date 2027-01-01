@@ -37,3 +37,5 @@ add_framework(MediaPlaybackCore
 
 target_compile_options(MediaPlaybackCore PRIVATE -fvisibility=hidden -fno-objc-arc)
 target_include_directories(MediaPlaybackCore PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
+
+add_subdirectory(iOSSupport)

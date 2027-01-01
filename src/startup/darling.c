@@ -61,6 +61,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include "launcher-pulse.h"
 #include "launcher-server.h"
 #include "launcher-status.h"
+#include "launcher-timezone.h"
 #include "launcher-tmp.h"
 #include "launcher-workdir.h"
 #include "muvm-trampoline.h"
@@ -249,6 +250,24 @@ static int stopOrphans(pid_t pidInit)
 static int countOrphans(pid_t* server)
 {
 	return launcherFindOrphans("/proc", prefix, g_originalUid, g_mldrPath, NULL, NULL, 0, server);
+}
+
+// The read end of the startup pipe: darlingserver writes to it that the prefix is set up, and later, if launchd
+// exits, launchd's wait status.
+static int g_startupPipe = -1;
+
+// Prints how launchd ended, if darlingserver stopped because it did.
+static bool reportLaunchdExit(void)
+{
+	int status;
+
+	if (read(g_startupPipe, &status, sizeof(status)) != sizeof(status))
+		return false;
+	if (WIFSIGNALED(status))
+		fprintf(stderr, "launchd was killed by signal %d (%s) before shellspawn started in the container\n", WTERMSIG(status), strsignal(WTERMSIG(status)));
+	else
+		fprintf(stderr, "launchd exited with status %d before shellspawn started in the container\n", WEXITSTATUS(status));
+	return true;
 }
 
 // darlingserver has printed why it stopped, if it knew; this names the point the container got to.
@@ -466,6 +485,7 @@ int main(int argc, char ** argv)
 	ensureSystemAccounts();
 	ensureSystemDirLinks();
 	ensureZoneinfoLink();
+	ensureLocaltimeLink();
 	ensureGlobalPreferences();
 	ensureSharedTmpModes();
 
@@ -689,7 +709,11 @@ int main(int argc, char ** argv)
 		// when they are gone. A pid whose process has exited meanwhile is not signaled again.
 		kill(launchd_pid, SIGTERM);
 		if (!processExitsWithin(launchdFd, launchd_pid, SHUTDOWN_GRACE_MS))
+		{
+			// The server first: it logs a launchd that was killed as having died on its own.
+			kill(pidInit, SIGKILL);
 			kill(launchd_pid, SIGKILL);
+		}
 		for (int i = 0; i < descendantCount; i++)
 		{
 			bool hasHandle = descendantFds != NULL && descendantFds[i] >= 0;
@@ -836,6 +860,14 @@ int main(int argc, char ** argv)
 			int waitError = errno;
 			restoreRootIds();
 
+			bool launchdExited = waited == LAUNCHER_SOCKET_SERVER_EXITED && reportLaunchdExit();
+			close(g_startupPipe);
+
+			if (launchdExited)
+			{
+				fprintf(stderr, "%s/private/var/log/dserver.log may say more.\n", prefix);
+				return 1;
+			}
 			if (waited == LAUNCHER_SOCKET_SERVER_EXITED)
 			{
 				reportServerExit("before shellspawn started in the container", serverStatus);
@@ -1794,8 +1826,8 @@ void setupWorkingDir(int sockfd)
 void setupIDs(int sockfd)
 {
 	// The user's own ids, in every mode. Rootless used to send 0 (the user is 0 in darlingserver's user namespace),
-	// so the container's programs all ran as root (launchd's domain user/0); darlingserver now runs launchd in a user
-	// namespace of its own that maps the user's ids, as Root mode drops to them.
+	// so the container's programs all ran as root (launchd's domain user/0). In rootless mode launchd still runs as 0
+	// of the launcher's user namespace: the user's ids are the guest's only, and libsystem_kernel applies them to files.
 	int ids[2] = { g_originalUid, g_originalGid };
 
 	pushShellspawnCommandData(sockfd, SHELLSPAWN_SETUIDGID, ids, sizeof(ids));
@@ -2071,10 +2103,11 @@ pid_t spawnInitProcess(void)
 	// Wait for the child to drop UID/GIDs and unshare stuff
 	close(pipefd[1]);
 	ssize_t got = read(pipefd[0], buffer, 1);
-	close(pipefd[0]);
 
 	if (got != 1)
 	{
+		close(pipefd[0]);
+
 		// The server exits with EX_UNAVAILABLE if it cannot assemble the prefix in the selected filesystem mode
 		int status;
 		if (waitpid(pid, &status, 0) != pid)
@@ -2115,6 +2148,11 @@ pid_t spawnInitProcess(void)
 		fprintf(stderr, "Cannot set gid_map for the init process: %s\n", strerror(errno));
 	}
 	*/
+
+	// kept for launchd's status; the server has written it by the time the launcher sees the server gone
+	fcntl(pipefd[0], F_SETFD, FD_CLOEXEC);
+	fcntl(pipefd[0], F_SETFL, O_NONBLOCK);
+	g_startupPipe = pipefd[0];
 
 	// Here's where we resume the child
 	// if we enable user namespaces
@@ -3360,6 +3398,44 @@ void ensureZoneinfoLink()
 	restoreRootIds();
 }
 
+// On macOS /etc/localtime is a link to the zone's file in /var/db/timezone/zoneinfo, and programs take the
+// name of the time zone from that link (Mac OS X 10.14.4 and macOS 26 were looked at). The install
+// layout's link to the host's /etc/localtime gives the right time but no name: whoever does not follow
+// it to the end uses GMT. So the prefix gets a link that names the host's zone, and follows the host at
+// each start, until a time zone is set in the prefix: private/var/db/darling-localtime holds what was
+// written here last, and any other link stays. A host whose file names no zone keeps the layout's link. A
+// running container has the prefix mounted, so it is left for the next start.
+void ensureLocaltimeLink()
+{
+	const char* dirs[] = { "/private", "/private/etc", "/private/var", "/private/var/db" };
+	char path[4096], record[4096], zone[256];
+
+	if (getInitProcess() != 0)
+		return;
+
+	const bool named = launcherTimeZoneName("/etc/localtime", "/usr/share/zoneinfo", zone, sizeof(zone));
+
+	useInvokingIds();
+
+	for (size_t i = 0; i < sizeof(dirs)/sizeof(dirs[0]); i++)
+	{
+		snprintf(path, sizeof(path), "%s%s", prefix, dirs[i]);
+		if (mkdir(path, 0755) != 0 && errno != EEXIST)
+		{
+			fprintf(stderr, "Cannot create %s: %s\n", path, strerror(errno));
+			restoreRootIds();
+			return;
+		}
+	}
+
+	snprintf(path, sizeof(path), "%s/private/etc/localtime", prefix);
+	snprintf(record, sizeof(record), "%s/private/var/db/darling-localtime", prefix);
+	if (launcherSetLocaltimeLink(path, record, named ? zone : NULL) != 0)
+		fprintf(stderr, "Cannot link %s: %s\n", path, strerror(errno));
+
+	restoreRootIds();
+}
+
 // The system-wide preferences of a prefix (/Library/Preferences/.GlobalPreferences.plist) set the
 // current locale (AppleLocale) and the language list (AppleLanguages). A prefix that has neither gets
 // them from the host's locale (LANGUAGE and the messages locale for the languages; LC_ALL, LC_TIME and
@@ -3803,6 +3879,7 @@ static int prefixCreate(const char* path, bool json)
 	ensureSystemAccounts();
 	ensureSystemDirLinks();
 	ensureZoneinfoLink();
+	ensureLocaltimeLink();
 	ensureGlobalPreferences();
 	ensureSharedTmpModes();
 	prefixAdoptMarker(path);
@@ -3839,6 +3916,7 @@ static int prefixUpdate(const char* path, bool json)
 	ensureSystemAccounts();
 	ensureSystemDirLinks();
 	ensureZoneinfoLink();
+	ensureLocaltimeLink();
 	ensureGlobalPreferences();
 	ensureSharedTmpModes();
 

@@ -1,6 +1,6 @@
 # UserNotificationsSettings.framework Clean-Room Provenance
 
-Minimal Darling forwarding-stub implementation (`version A`, `compatibility_version 1.0.0`, `current_version 1.0.0`). Provides link/load compatibility and `<darling-stub-forwarding.h>` forwarding only, not macOS notification settings or XPC service semantics.
+Minimal Darling implementation (`version A`, `compatibility_version 1.0.0`, `current_version 1.0.0`). Provides link/load compatibility, `<darling-stub-forwarding.h>` forwarding, and `+[UNNotificationSettingsCenter currentNotificationSettingsCenter]`, not full macOS notification settings or XPC service semantics.
 
 | Fact | Rung | Source |
 |---|---|---|
@@ -16,4 +16,5 @@ Minimal Darling forwarding-stub implementation (`version A`, `compatibility_vers
 | `_UserNotificationsSettingsVersionNumber` (`const double`, `1.0`) and `_UserNotificationsSettingsVersionString` (`const unsigned char[]`, `"UserNotificationsSettings-1.0"`) | GUESS | Symbol names from Rung 5 only; exact macOS types and values unknown |
 | Forwarding-stub behavior (`DarlingStubMethodSignature` / `DarlingStubForwardInvocation`, MRC) | Rung 6 | Darling contract (`src/include/darling-stub-forwarding.h`) |
 
-Zero methods, properties, or protocols beyond forwarding are fabricated.
+- `UNNotificationSettingsCenter` (`+currentNotificationSettingsCenter`: Rung 4 selector observed in Darling guest Mail startup; `DarlingStubSharedObject` singleton lifetime is `GUESS`). Zero new ivars are added; no other methods, properties, or protocols beyond forwarding are fabricated.
+- Left to the forwarder, which logs it and answers `nil`: `-[UNNotificationSettingsCenter sourceWithIdentifier:]`, which stock Mail sends at start.

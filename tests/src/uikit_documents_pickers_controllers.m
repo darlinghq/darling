@@ -43,9 +43,14 @@ int main(void)
         expect(!search.obscuresBackgroundDuringPresentation && !search.hidesNavigationBarDuringPresentation,
                "the Catalyst search controller defaults");
         search.active = YES;
-        expect(search.searchBar.showsCancelButton && updater.updates == 1, "activating updates the results");
+        expect(!search.searchBar.showsCancelButton && updater.updates == 1, "activating updates the results");
         search.active = NO;
         expect(updater.updates == 2, "deactivating updates the results");
+        search.automaticallyShowsCancelButton = YES;
+        search.active = YES;
+        expect(search.searchBar.showsCancelButton, "the cancel button comes by itself when asked for");
+        search.active = NO;
+        expect(!search.searchBar.showsCancelButton, "the cancel button goes again");
         UINavigationItem *item = [[UINavigationItem alloc] initWithTitle:@"t"];
         item.searchController = search;
         expect(item.searchController == search && item.hidesSearchBarWhenScrolling, "navigation item search controller");

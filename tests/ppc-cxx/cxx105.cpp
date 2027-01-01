@@ -11,6 +11,8 @@
 #include <stdexcept>
 #include <string>
 
+bool longDouble64Streams();   // cxx105_ldbl64.cpp
+
 static int failures;
 #define CHECK(cond, ...) do { \
 		int passed_ = (cond); \
@@ -73,6 +75,8 @@ int main()
 		range = true;
 	}
 	CHECK(range, "std::out_of_range from libstdc++ (string::at)");
+
+	CHECK(longDouble64Streams(), "streams with a 64-bit long double, and a short");
 
 	if (failures == 0)
 		std::printf("PASS\n");

@@ -49,6 +49,10 @@ target_link_libraries(UIKitCore PRIVATE "${DARLING_SWIFT_RUNTIME_DIR}/libswiftCo
 foreach(module Foundation CoreGraphics CoreFoundation Dispatch ObjectiveC Darwin Symbols DeveloperToolsSupport)
 	add_dependencies(UIKitCore swift${module})
 endforeach()
+# The headers of UIKit bring in the overlays of these too, and the objects autolink them.
+foreach(module AppKit CoreText QuartzCore UniformTypeIdentifiers)
+	add_dependencies(UIKitCore swift${module})
+endforeach()
 # UIKit imports QuartzCore, whose CAMetalLayer.h imports Metal, so the objects autolink the Metal overlay when it is built.
 if (TARGET swiftMetal)
 	add_dependencies(UIKitCore swiftMetal)

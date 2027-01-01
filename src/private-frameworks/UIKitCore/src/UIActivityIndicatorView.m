@@ -64,8 +64,8 @@ static CGFloat sideOfStyle(UIActivityIndicatorViewStyle style)
 - (instancetype)initWithActivityIndicatorStyle:(UIActivityIndicatorViewStyle)style
 {
 	CGFloat side = sideOfStyle(style);
-	if ((self = [self initWithFrame:CGRectMake(0, 0, side, side)]))
-		_style = style;
+	if ((self = [super initWithFrame:CGRectMake(0, 0, side, side)]))
+		[self _indicatorInit:style];
 	return self;
 }
 

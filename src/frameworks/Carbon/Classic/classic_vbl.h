@@ -11,16 +11,17 @@
 #include <stdint.h>
 
 struct classic_glue_env;
+struct classic_regs;
 
 /* The environment that reaches guest memory and calls 68k routines (the launcher's, as for the other callbacks) */
 void classic_vbl_bind(const struct classic_glue_env *env);
 /* VInstall(vblTaskPtr) and VRemove(vblTaskPtr): the task is the address as the 68k gave it; the result is the OSErr */
-int16_t classic_VInstall(void *task);
-int16_t classic_VRemove(void *task);
-/* SlotVInstall(vblBlockPtr, theSlot) and SlotVRemove(vblBlockPtr, theSlot) (Inside Macintosh: Devices, Slot Vertical Retrace Manager): the same tasks
-   and the same queue, whatever the slot */
-int16_t classic_SlotVInstall(void *task, int16_t slot);
-int16_t classic_SlotVRemove(void *task, int16_t slot);
+int16_t classic_VInstall(uint32_t task);
+int16_t classic_VRemove(uint32_t task);
+/* The traps VInstall and SlotVInstall, and VRemove and SlotVRemove (Inside Macintosh: Processes, "Vertical Retrace Manager", and Devices, "Slot
+   Vertical Retrace Manager"): A0 = the task, D0 = the OSErr. All four work on the one queue, whatever the slot. */
+void classic_VInstallTrap(const struct classic_glue_env *env, struct classic_regs *r);
+void classic_VRemoveTrap(const struct classic_glue_env *env, struct classic_regs *r);
 /* SIntInstall(sIntQElemPtr, theSlot) and SIntRemove(sIntQElemPtr, theSlot) (Inside Macintosh: Devices, "Slot Manager"): the slot interrupt queue. A
    video card interrupts at every vertical retrace, and Darling's one display is no slot of its own, so the routines of the elements of every slot run
    at the tick of the VBL tasks (GUESS C108), with A1 = sqParm, highest sqPrio first; their D0 result (whether they serviced the interrupt) is not

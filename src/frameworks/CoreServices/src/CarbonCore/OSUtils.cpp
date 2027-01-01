@@ -29,6 +29,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <condition_variable>
 #include <deque>
 #include <mutex>
+#include <libkern/OSCacheControl.h>
 #include <pwd.h>
 #include <unistd.h>
 #include <string.h>
@@ -229,11 +230,46 @@ extern "C" OSErr Dequeue(QElemPtr qElement, QHdrPtr qHeader)
 	return qErr;
 }
 
-// The location is not known (latitude and longitude 0); the offset from GMT is the time zone's now
+#if !__LP64__
+static std::mutex locationLock;
+static MachineLocation storedLocation;
+static bool hasStoredLocation = false;
+
+void WriteLocation(const MachineLocation* loc)
+{
+	if (loc)
+	{
+		// There is no parameter RAM: the location is kept in the process.
+		std::lock_guard<std::mutex> guard(locationLock);
+		storedLocation = *loc;
+		hasStoredLocation = true;
+	}
+}
+
+// Mac OS X 10.14.4 returns NULL (measured, i386). This follows the documentation of the Mac OS X 10.4 era, where programs read
+// the system's copy of parameter RAM: there is none, so it is a record with the valid marker and empty settings.
+SysPPtr GetSysPPtr(void)
+{
+	static SysParmType parameters = {0xa8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
+	return &parameters;
+}
+#endif
+
+// Until the caller supplies a location, report only the offset of the current time zone.
 void ReadLocation(MachineLocation* loc)
 {
 	if (!loc)
 		return;
+#if !__LP64__
+	{
+		std::lock_guard<std::mutex> guard(locationLock);
+		if (hasStoredLocation)
+		{
+			*loc = storedLocation;
+			return;
+		}
+	}
+#endif
 	time_t now = time(nullptr);
 	struct tm local;
 	localtime_r(&now, &local);
@@ -246,6 +282,17 @@ void ReadLocation(MachineLocation* loc)
 }
 
 #if !__LP64__
+void MakeDataExecutable(void* baseAddress, unsigned long length)
+{
+	// Not __builtin___clear_cache: GCC emits nothing for it on PowerPC Darwin
+	if (baseAddress && length)
+		sys_icache_invalidate(baseAddress, length);
+}
+
+// Darling has no parameter RAM to write or initialize.
+OSErr WriteParam(void) { return prWrErr; }
+OSErr InitUtil(void) { return prInitErr; }
+
 // The Start Manager keeps the default video device in parameter RAM, which Darling does not have: the choice lives for the process,
 // and starts as "no default video device" (sdSlot 0, so that the first video device that is there is the one that is used).
 static DefVideoRec g_defaultVideo = { 0, 0 };

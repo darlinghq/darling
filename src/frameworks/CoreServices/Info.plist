@@ -5291,6 +5291,16 @@
 			</dict>
 		</dict>
 		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeDescription</key>
+			<string>Passes</string>
+			<key>UTTypeIdentifier</key>
+			<string>com.apple.pkpasses-data</string>
+		</dict>
+		<dict>
 			<key>UTTypeDescription</key>
 			<string>Device</string>
 			<key>UTTypeIconFile</key>

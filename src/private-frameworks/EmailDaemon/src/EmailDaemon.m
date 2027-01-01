@@ -267,7 +267,10 @@ static inline void EmailDaemonForwardInvocation(id receiver, NSInvocation *invoc
 		NSMethodSignature *sig = [super methodSignatureForSelector:s]; \
 		return sig ? sig : DarlingStubMethodSignature(s); \
 	} \
-	- (void)forwardInvocation:(NSInvocation *)inv { EmailDaemonForwardInvocation(self, inv); } \
+	- (void)forwardInvocation:(NSInvocation *)inv { \
+		EmailDaemonForwardInvocation(self, inv); \
+		if (DarlingStubIsInitializer(inv.selector)) { id made = [super init]; [inv setReturnValue:&made]; } \
+	} \
 	@end
 
 EMAILDAEMON_FWD_CLASS(DefaultEDRemindMeNotificationControllerAlarmDateProvider)
@@ -564,3 +567,68 @@ EMAILDAEMON_FWD_CLASS(EDPrecomputedThreadQueryHandler)
 EMAILDAEMON_FWD_CLASS(_EDLazyWrappedMessage)
 
 #undef EMAILDAEMON_FWD_CLASS
+
+static char kEDServerFactoryKey;
+static char kEDServerListenerKey;
+static char kEDServerStartedKey;
+static char kEDSyncProxyChangeHandlerKey;
+
+@implementation EDServer (Compose)
+- (instancetype)initWithDaemonInterfaceFactory:(id)daemonInterfaceFactory
+                                      listener:(NSXPCListener *)listener
+{
+	self = [super init];
+	if (self == nil) return nil;
+	@synchronized (self) {
+		objc_setAssociatedObject(self, &kEDServerFactoryKey, daemonInterfaceFactory, OBJC_ASSOCIATION_RETAIN);
+		NSXPCListener *validListener = [listener isKindOfClass:[NSXPCListener class]] ? listener : nil;
+		objc_setAssociatedObject(self, &kEDServerListenerKey, validListener, OBJC_ASSOCIATION_RETAIN);
+		objc_setAssociatedObject(self, &kEDServerStartedKey, nil, OBJC_ASSOCIATION_RETAIN);
+	}
+	return self;
+}
+
+- (id)daemonInterfaceFactory
+{
+	return objc_getAssociatedObject(self, &kEDServerFactoryKey);
+}
+
+- (NSXPCListener *)listener
+{
+	return objc_getAssociatedObject(self, &kEDServerListenerKey);
+}
+
+- (NSXPCListenerEndpoint *)serverXPCEndpoint
+{
+	return [[self listener] endpoint];
+}
+
+- (void)start
+{
+	@synchronized (self) {
+		if ([objc_getAssociatedObject(self, &kEDServerStartedKey) boolValue]) return;
+		objc_setAssociatedObject(self, &kEDServerStartedKey, [NSNumber numberWithBool:YES], OBJC_ASSOCIATION_RETAIN);
+		[[self listener] resume];
+	}
+}
+@end
+
+@implementation EDSyncableSettings (Compose)
+- (void)setProxyChangeHandler:(void (^)(NSDictionary *))proxyChangeHandler
+{
+	Class blockCls = objc_getClass("NSBlock");
+	id valid = (proxyChangeHandler && (!blockCls || [(id)proxyChangeHandler isKindOfClass:blockCls]))
+		? (id)proxyChangeHandler : nil;
+	objc_setAssociatedObject(self, &kEDSyncProxyChangeHandlerKey, valid, OBJC_ASSOCIATION_COPY);
+}
+
+- (void (^)(NSDictionary *))proxyChangeHandler
+{
+	return (void (^)(NSDictionary *))objc_getAssociatedObject(self, &kEDSyncProxyChangeHandlerKey);
+}
+
+- (void)beginSyncing
+{
+	(void)self;
+}
+@end

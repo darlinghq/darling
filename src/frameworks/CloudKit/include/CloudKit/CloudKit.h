@@ -33,6 +33,8 @@
 #import <CloudKit/CKPropertyCoding.h>
 #import <CloudKit/CKRecordKeyValueSetting.h>
 #import <CloudKit/CKRecordValue.h>
+#import <CloudKit/CKMergeableDelta.h>
+#import <CloudKit/CKMergeableRecordValue.h>
 #import <CloudKit/CKSQLiteDelegate.h>
 #import <CloudKit/CKSQLiteItem.h>
 #import <CloudKit/CKShortDescription.h>
@@ -226,6 +228,7 @@
 #import <CloudKit/CKDeserializeRecordModificationsOperation.h>
 #import <CloudKit/CKModifyRecordsOperationInfo.h>
 #import <CloudKit/CKAssetDownloadPreauthorization.h>
+#import <CloudKit/CKAssetDownloadStagingManager.h>
 #import <CloudKit/CKSignatureGenerator.h>
 #import <CloudKit/CKSQLiteStatement.h>
 #import <CloudKit/CKAssetRepairOperationUtilities.h>

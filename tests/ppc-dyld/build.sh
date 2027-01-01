@@ -33,6 +33,5 @@ link() {
 }
 "$T-gcc" "${CFLAGS[@]}" -mdynamic-no-pic -c "$HERE/textreloc.c" -o "$W/textreloc.o"
 link -dylib -read_only_relocs suppress -install_name @rpath/libtextreloc.dylib -o "$OUT/libtextreloc.dylib" "$W/textreloc.o"
-python3 -I "$HERE/add_relocations.py" "$W/textreloc.o" "$OUT/libtextreloc.dylib"
 "$T-gcc" "${CFLAGS[@]}" -c "$HERE/textreloc_main.c" -o "$W/main.o"
 link -o "$OUT/ppc_textreloc" "$B/src/external/csu/ppc/crt1.10.5.o" "$W/main.o"

@@ -254,7 +254,10 @@ static inline void MailForwardInvocation(id receiver, NSInvocation *invocation)
 		NSMethodSignature *sig = [super methodSignatureForSelector:s]; \
 		return sig ? sig : DarlingStubMethodSignature(s); \
 	} \
-	- (void)forwardInvocation:(NSInvocation *)inv { MailForwardInvocation(self, inv); } \
+	- (void)forwardInvocation:(NSInvocation *)inv { \
+		MailForwardInvocation(self, inv); \
+		if (DarlingStubIsInitializer(inv.selector)) { id made = [super init]; [inv setReturnValue:&made]; } \
+	} \
 	@end
 
 MAIL_FWD_CLASS(MCMessageToMEMessageTransformer)
@@ -340,3 +343,222 @@ MAIL_FWD_CLASS(MFIMAPAccount)
 MAIL_FWD_CLASS(MFLibraryIMAPStore)
 
 #undef MAIL_FWD_CLASS
+
+// GUESS: PROVENANCE.md says why.
+@implementation MFLibrary (Shared)
++ (MFLibrary *)defaultLibrary { return DarlingStubSharedObject(self); }
+- (NSString *)databaseUUIDString
+{
+	static NSString *uuid; // there is no database that could keep it
+	static dispatch_once_t once;
+	dispatch_once(&once, ^{ uuid = [NSUUID.UUID.UUIDString retain]; });
+	return uuid;
+}
+@end
+
+@implementation MFSpecialMailbox (Shared)
+static MFSpecialMailbox *specialMailbox(Class cls, SEL selector, NSString *name)
+{
+	@synchronized (cls) {
+		MFSpecialMailbox *mailbox = DarlingStubSharedObjectForSelector(cls, selector);
+		objc_setAssociatedObject(mailbox, @selector(displayName), name, OBJC_ASSOCIATION_RETAIN);
+		objc_setAssociatedObject(mailbox, @selector(persistentUIIdentifier), NSStringFromSelector(selector), OBJC_ASSOCIATION_RETAIN);
+		objc_setAssociatedObject(mailbox, @selector(isSpecialMailbox), @YES, OBJC_ASSOCIATION_RETAIN);
+		return mailbox;
+	}
+}
++ (MFSpecialMailbox *)inboxMailbox { return specialMailbox(self, _cmd, @"Inbox"); }
++ (MFSpecialMailbox *)outboxMailbox { return specialMailbox(self, _cmd, @"Outbox"); }
++ (MFSpecialMailbox *)draftsMailbox { return specialMailbox(self, _cmd, @"Drafts"); }
++ (MFSpecialMailbox *)sentMessagesMailbox { return specialMailbox(self, _cmd, @"Sent"); }
++ (MFSpecialMailbox *)junkMailbox { return specialMailbox(self, _cmd, @"Junk"); }
++ (MFSpecialMailbox *)trashMailbox { return specialMailbox(self, _cmd, @"Trash"); }
++ (MFSpecialMailbox *)archiveMailbox { return specialMailbox(self, _cmd, @"Archive"); }
++ (MFSpecialMailbox *)flagsMailbox { return specialMailbox(self, _cmd, @"Flagged"); }
++ (MFSpecialMailbox *)VIPSendersMailbox { return specialMailbox(self, _cmd, @"VIPs"); }
++ (MFSpecialMailbox *)readLaterMailbox { return specialMailbox(self, _cmd, @"Read Later"); }
++ (MFSpecialMailbox *)followUpMailbox { return specialMailbox(self, _cmd, @"Follow Up"); }
++ (MFSpecialMailbox *)sendLaterMailbox { return specialMailbox(self, _cmd, @"Send Later"); }
+- (NSString *)displayName { return objc_getAssociatedObject(self, @selector(displayName)); }
+- (NSString *)displayNameUsingAccountNameIfSpecial:(BOOL)useAccountName allowOrphanedAlertString:(BOOL)allowAlert { return self.displayName; }
+- (NSString *)persistentUIIdentifier { return objc_getAssociatedObject(self, @selector(persistentUIIdentifier)); }
+- (BOOL)isSpecialMailbox { return objc_getAssociatedObject(self, @selector(isSpecialMailbox)) != nil; }
+- (BOOL)isDraftsMailbox { return [self.persistentUIIdentifier isEqual:@"draftsMailbox"]; }
+- (BOOL)isOutbox { return [self.persistentUIIdentifier isEqual:@"outboxMailbox"]; }
+- (BOOL)isSentMailbox { return [self.persistentUIIdentifier isEqual:@"sentMessagesMailbox"]; }
+- (MFMailbox *)selfOrOnlyVisibleChildHidingGmail:(BOOL)hidingGmail { (void)hidingGmail; return self; }
+- (id)account { return [MFLocalAccount localAccount]; }
+- (BOOL)isAccountActive { return [[MFLocalAccount localAccount] isAccountActive]; }
+- (NSInteger)mailboxType
+{
+	// GUESS: our own numbers, none checked against macOS. A mailbox that is not special answers 0.
+	static const struct { NSString *identifier; NSInteger type; } types[] = {
+		{@"inboxMailbox", 1}, {@"outboxMailbox", 2}, {@"draftsMailbox", 3}, {@"sentMessagesMailbox", 4},
+		{@"junkMailbox", 5}, {@"trashMailbox", 6}, {@"archiveMailbox", 7}, {@"flagsMailbox", 8},
+		{@"VIPSendersMailbox", 9}, {@"readLaterMailbox", 10}, {@"followUpMailbox", 11}, {@"sendLaterMailbox", 12},
+	};
+	for (size_t i = 0; i < sizeof(types) / sizeof(types[0]); ++i) {
+		if ([self.persistentUIIdentifier isEqual:types[i].identifier]) return types[i].type;
+	}
+	return 0;
+}
+- (NSInteger)type { return self.mailboxType; }
+- (NSUInteger)displayCount { return 0; }
+- (BOOL)hasMessages { return NO; }
+- (BOOL)isPlaceholder { return NO; }
+- (BOOL)isSpotlightMailbox { return NO; }
+- (MFMailbox *)parent { return nil; }
+- (NSString *)accountRelativePath { return @""; }
+- (NSURL *)URL { return nil; }
+- (id)userInfoObjectForKey:(id)key { (void)key; return nil; }
+@end
+
+@implementation MailFramework (Framework)
+// Any object, kept and never copied: see PROVENANCE.md.
++ (void)setUserAgent:(id)userAgent
+{
+	Class cls = [MailFramework class];
+	@autoreleasepool {
+		@synchronized (cls) {
+			objc_setAssociatedObject(cls, @selector(userAgent), userAgent, OBJC_ASSOCIATION_RETAIN);
+		}
+	}
+}
++ (id)userAgent
+{
+	Class cls = [MailFramework class];
+	id agent = nil;
+	@autoreleasepool {
+		@synchronized (cls) {
+			agent = [objc_getAssociatedObject(cls, @selector(userAgent)) retain];
+		}
+	}
+	return [agent autorelease];
+}
++ (NSBundle *)bundle
+{
+	return [NSBundle bundleForClass:[MailFramework class]];
+}
+@end
+
+@implementation MFDefaults (Shared)
++ (MFDefaults *)sharedInstance { return DarlingStubSharedObject(self); }
+- (NSInteger)composeMode
+{
+	NSInteger mode = 1;
+	@autoreleasepool {
+		@synchronized (self) {
+			NSNumber *stored = objc_getAssociatedObject(self, @selector(composeMode));
+			if (stored != nil) mode = [stored integerValue];
+		}
+	}
+	return mode;
+}
+- (void)setComposeMode:(NSInteger)mode
+{
+	@autoreleasepool {
+		@synchronized (self) {
+			objc_setAssociatedObject(self, @selector(composeMode), [NSNumber numberWithInteger:mode], OBJC_ASSOCIATION_RETAIN);
+		}
+	}
+}
+@end
+
+@implementation MFSignatureManager (Shared)
++ (MFSignatureManager *)sharedInstance { return DarlingStubSharedObject(self); }
+- (NSUInteger)numberOfSignatures { return 0; }
+- (BOOL)showComposeAccessoryView { return NO; }
+- (id)defaultSignatureForAccount:(id)account { (void)account; return nil; }
+- (void)configurePopUpButton:(id)popUpButton forAccount:(id)account defaultSignature:(id)signature selectionMethod:(NSInteger)method showAccount:(BOOL)showAccount
+{
+	(void)popUpButton;
+	(void)account;
+	(void)signature;
+	(void)method;
+	(void)showAccount;
+}
+@end
+
+@implementation MFLocalAccount (Shared)
++ (MFLocalAccount *)localAccount { return DarlingStubSharedObject(self); }
+- (NSString *)identifier { return @"LocalAccountId"; }
+- (BOOL)isAccountActive { return YES; }
+- (MFMailbox *)rootMailbox
+{
+	MFMailbox *root = nil;
+	@autoreleasepool {
+		@synchronized (self) {
+			root = [objc_getAssociatedObject(self, @selector(rootMailbox)) retain];
+			if (!root) {
+				root = [MFMailbox new];
+				objc_setAssociatedObject(self, @selector(rootMailbox), root, OBJC_ASSOCIATION_RETAIN);
+			}
+		}
+	}
+	return [root autorelease];
+}
+@end
+
+@implementation MFMailAccount (Compose)
++ (NSArray *)mailAccounts { return @[]; }
++ (NSArray *)activeAccounts { return @[]; }
++ (NSArray *)trashMailboxes { return @[]; }
++ (NSArray *)junkMailboxes { return @[]; }
++ (BOOL)haveAccountsBeenConfigured { return NO; }
++ (void)completeDeferredAccountInitialization {}
++ (NSArray *)allEmailAddressesIncludingDisplayName:(BOOL)includeDisplayName { (void)includeDisplayName; return @[]; }
++ (MFMailAccount *)accountContainingEmailAddress:(NSString *)address { (void)address; return nil; }
++ (NSString *)preferredEmailAddressToReplyToMessage:(id)message { (void)message; return nil; }
++ (void)refreshAllEmailAliases {}
+@end
+
+@implementation MFMailbox (Compose)
++ (MFMailbox *)mailboxWithIdentifier:(NSString *)identifier { (void)identifier; return nil; }
+@end
+
+@implementation MFSnippetManager (Shared)
++ (MFSnippetManager *)sharedInstance { return DarlingStubSharedObject(self); }
+@end
+
+@implementation MFUserProfileProvider_macOS (Shared)
++ (MFUserProfileProvider_macOS *)defaultProvider { return DarlingStubSharedObject(self); }
+@end
+
+@implementation MFVIPSendersController (Shared)
++ (MFVIPSendersController *)sharedInstance { return DarlingStubSharedObject(self); }
+@end
+
+// What Mail asks for at start. PROVENANCE.md says which answers are guesses.
+@implementation MFMailbox (Start)
+- (NSString *)extendedDisplayName { return self.displayName; }
+- (NSUInteger)numberOfSortedChildrenHidingGmail:(BOOL)hidingGmail { (void)hidingGmail; return self.children.count; }
+@end
+
+@implementation MFMailAccount (Start)
++ (NSArray *)accountsInitializingMailboxList { return @[]; }
+@end
+
+@implementation MFPersistenceManager (Start)
+// The directory is only named, not made.
++ (NSURL *)mailDataSupportDirectoryURL
+{
+	return [NSURL fileURLWithPath:[[EMPersistenceLayoutManager baseMailDirectoryPath] stringByAppendingPathComponent:@"MailData"] isDirectory:YES];
+}
+@end
+
+@implementation MFSearchableIndexManager_macOS (Start)
++ (NSString *)searchableIndexBundleID { return @"com.apple.mail"; }
+@end
+
+@implementation MFVIPSendersController (Start)
+// The manager that EMDaemonInterface answers too. It keeps nothing.
+- (id)vipManager
+{
+	DARLING_NOT_IMPLEMENTED();
+	return DarlingStubSharedObject([EMVIPManager class]);
+}
+@end
+
+@implementation NSUserDefaults (MailStart)
+- (BOOL)autosaveWindows { return [self boolForKey:@"autosaveWindows"]; }
+@end

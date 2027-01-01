@@ -33,7 +33,7 @@ int main(void)
 	printf("SKIP\n");
 	return 0;
 #else
-	bool (*width_of)(CFStringRef, CGFloat*) = (bool (*)(CFStringRef, CGFloat*)) dlsym(RTLD_DEFAULT, "_HIClassicTextWidth");
+	bool (*width_of)(CFStringRef, UInt8, CGFloat*) = (bool (*)(CFStringRef, UInt8, CGFloat*)) dlsym(RTLD_DEFAULT, "_HIClassicTextWidth");
 	GWorldPtr world = NULL;
 	Rect bounds = {0, 0, 50, 50};
 	GDHandle main_device = GetMainDevice(), device = NULL;
@@ -46,7 +46,7 @@ int main(void)
 	}
 	SetGDevice(main_device);
 	SetPort((GrafPtr) world);
-	if (!width_of(CFSTR("File"), &width) || width <= 0) {
+	if (!width_of(CFSTR("File"), normal, &width) || width <= 0) {
 		printf("FAIL: the text is not measured\n");
 		return 1;
 	}

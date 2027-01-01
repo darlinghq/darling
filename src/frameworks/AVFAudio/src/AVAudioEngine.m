@@ -18,6 +18,7 @@
 */
 
 #import <AVFAudio/AVAudioEngine.h>
+#import <AVFAudio/AVAudioConnectionPoint.h>
 #import <AVFAudio/AVAudioInputNode.h>
 #import <AVFAudio/AVAudioOutputNode.h>
 #import <AVFAudio/AVAudioMixerNode.h>
@@ -705,6 +706,9 @@ static AESnapshot *AEBuildSnapshot(AVEngineImpl *impl, double renderRate, const 
 	if (!snap)
 		return NULL;
 	atomic_init(&snap->refcount, 1);
+	for (AVAudioNode *n in impl->nodes)
+		if ([n isKindOfClass:[AVAudioPlayerNode class]])
+			[(AVAudioPlayerNode *)n _setOffline:impl->manual];
 	if (!impl->outputNode || impl->connCount == 0)
 		return snap;
 
@@ -1166,6 +1170,61 @@ static void AEDropPlayersLocked(AVEngineImpl *impl)
 	AECapture *capture = AERefreshLocked(impl);
 	pthread_mutex_unlock(&impl->engineLock);
 	AECaptureRelease(capture, !AEOnOwnWorker(impl));
+}
+
+- (void)connect:(AVAudioNode *)sourceNode toConnectionPoints:(NSArray<AVAudioConnectionPoint *> *)destNodes fromBus:(AVAudioNodeBus)sourceBus format:(AVAudioFormat *)format
+{
+	AVEngineImpl *impl = (AVEngineImpl *)_impl;
+	if ([sourceNode isKindOfClass:[AVAudioSinkNode class]])
+		[NSException raise:@"com.apple.coreaudio.avfaudio" format:@"%@ has no output to connect", sourceNode];
+	pthread_mutex_lock(&impl->engineLock);
+	BOOL first = YES;
+	for (AVAudioConnectionPoint *pt in destNodes)
+	{
+		if (pt.node)
+		{
+			AEConnectLocked(impl, self, sourceNode, pt.node, sourceBus, pt.bus, format, first);
+			first = NO;
+		}
+	}
+	AECapture *capture = AERefreshLocked(impl);
+	pthread_mutex_unlock(&impl->engineLock);
+	AECaptureRelease(capture, !AEOnOwnWorker(impl));
+}
+
+- (NSArray<AVAudioConnectionPoint *> *)outputConnectionPointsForNode:(AVAudioNode *)node outputBus:(AVAudioNodeBus)bus
+{
+	AVEngineImpl *impl = (AVEngineImpl *)_impl;
+	NSMutableArray<AVAudioConnectionPoint *> *result = [NSMutableArray array];
+	pthread_mutex_lock(&impl->engineLock);
+	for (size_t i = 0; i < impl->connCount; i++)
+	{
+		if (impl->connections[i].src == node && impl->connections[i].srcBus == bus)
+		{
+			AVAudioConnectionPoint *pt = [[AVAudioConnectionPoint alloc] initWithNode:impl->connections[i].dst bus:impl->connections[i].dstBus];
+			[result addObject:pt];
+			[pt release];
+		}
+	}
+	pthread_mutex_unlock(&impl->engineLock);
+	return result;
+}
+
+- (AVAudioConnectionPoint *)inputConnectionPointForNode:(AVAudioNode *)node inputBus:(AVAudioNodeBus)bus
+{
+	AVEngineImpl *impl = (AVEngineImpl *)_impl;
+	AVAudioConnectionPoint *result = nil;
+	pthread_mutex_lock(&impl->engineLock);
+	for (size_t i = 0; i < impl->connCount; i++)
+	{
+		if (impl->connections[i].dst == node && impl->connections[i].dstBus == bus)
+		{
+			result = [[[AVAudioConnectionPoint alloc] initWithNode:impl->connections[i].src bus:impl->connections[i].srcBus] autorelease];
+			break;
+		}
+	}
+	pthread_mutex_unlock(&impl->engineLock);
+	return result;
 }
 
 - (AVAudioNodeBus)_freeInputBusOfNode:(AVAudioNode *)node

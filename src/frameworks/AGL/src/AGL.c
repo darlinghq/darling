@@ -132,7 +132,9 @@ struct __AGLContextRec {
 };
 
 struct __AGLRendererInfoRec {
-	int unused;
+	CGLRendererInfoObj cgl;
+	GLint index; // this renderer in CGL's list
+	GLint count;
 };
 
 static void sizeSurface(AGLContext ctx);
@@ -162,6 +164,9 @@ static int formatAttributeTakesValue(GLint attribute)
 			return 0;
 	}
 }
+
+// OpenGL: a single-buffered context is presented by glFlush(), which a hidden drawable must not be
+extern void _CGLSetDrawableHidden(CGLContextObj context, int hidden);
 
 static int formatAttributeIsBoolean(GLint attribute)
 {
@@ -407,8 +412,31 @@ AGL_EXPORT GLboolean aglGetCGLPixelFormat(AGLPixelFormat pix, void **cgl_pix)
 	return GL_TRUE;
 }
 
-// Renderer information: a single renderer describes this system's OpenGL implementation
-static struct __AGLRendererInfoRec gRenderer;
+// Renderer information is CGL's: a list of its renderers, which aglNextRendererInfo() walks
+static AGLRendererInfo queryRenderers(void)
+{
+	CGLRendererInfoObj cgl = NULL;
+	GLint count = 0;
+	CGLError error = CGLQueryRendererInfo(0xFFFFFFFFu, &cgl, &count);
+
+	if (error != kCGLNoError || count < 1) {
+		CGLDestroyRendererInfo(cgl);
+		failed(error == kCGLBadAlloc ? AGL_BAD_ALLOC : AGL_BAD_GDEV);
+		return NULL;
+	}
+	struct __AGLRendererInfoRec *list = calloc(count, sizeof(*list));
+	if (!list) {
+		CGLDestroyRendererInfo(cgl);
+		failed(AGL_BAD_ALLOC);
+		return NULL;
+	}
+	for (GLint i = 0; i < count; i++) {
+		list[i].cgl = cgl;
+		list[i].index = i;
+		list[i].count = count;
+	}
+	return list;
+}
 
 AGL_EXPORT AGLRendererInfo aglQueryRendererInfo(const AGLDevice *gdevs, GLint ndev)
 {
@@ -417,7 +445,7 @@ AGL_EXPORT AGLRendererInfo aglQueryRendererInfo(const AGLDevice *gdevs, GLint nd
 		failed(AGL_BAD_GDEV);
 		return NULL;
 	}
-	return &gRenderer;
+	return queryRenderers();
 }
 
 AGL_EXPORT AGLRendererInfo aglQueryRendererInfoForCGDirectDisplayIDs(const CGDirectDisplayID *dspIDs, GLint ndev)
@@ -440,25 +468,32 @@ AGL_EXPORT AGLRendererInfo aglQueryRendererInfoForCGDirectDisplayIDs(const CGDir
 			return NULL;
 		}
 	}
-	return &gRenderer;
+	return queryRenderers();
 }
 
 AGL_EXPORT void aglDestroyRendererInfo(AGLRendererInfo rend)
 {
-	if (rend != &gRenderer)
+	// the list is destroyed from its head, which aglQueryRendererInfo() returned
+	if (!rend || rend->index != 0) {
 		failed(AGL_BAD_RENDINFO);
+		return;
+	}
+	CGLDestroyRendererInfo(rend->cgl);
+	free(rend);
 }
 
 AGL_EXPORT AGLRendererInfo aglNextRendererInfo(AGLRendererInfo rend)
 {
-	if (rend != &gRenderer)
+	if (!rend) {
 		failed(AGL_BAD_RENDINFO);
-	return NULL;
+		return NULL;
+	}
+	return rend->index + 1 < rend->count ? rend + 1 : NULL;
 }
 
 AGL_EXPORT GLboolean aglDescribeRenderer(AGLRendererInfo rend, GLint prop, GLint *value)
 {
-	if (rend != &gRenderer) {
+	if (!rend) {
 		failed(AGL_BAD_RENDINFO);
 		return GL_FALSE;
 	}
@@ -467,10 +502,15 @@ AGL_EXPORT GLboolean aglDescribeRenderer(AGLRendererInfo rend, GLint prop, GLint
 		return GL_FALSE;
 	}
 	switch (prop) {
-		case AGL_RENDERER_ID: *value = 0; break;
-		case AGL_ACCELERATED: case AGL_WINDOW: case AGL_BACKING_STORE: case AGL_COMPLIANT: *value = 1; break;
-		case AGL_FULLSCREEN: case AGL_OFFSCREEN: *value = 1; break;
-		case AGL_ROBUST: case AGL_MP_SAFE: *value = 0; break;
+		// what CGL describes; the values of these AGL properties are CGL's
+		case AGL_RENDERER_ID: case AGL_ACCELERATED: case AGL_ROBUST: case AGL_MP_SAFE: case AGL_WINDOW:
+		case AGL_BACKING_STORE: case AGL_COMPLIANT: case AGL_FULLSCREEN: case AGL_OFFSCREEN:
+		case AGL_VIDEO_MEMORY: case AGL_TEXTURE_MEMORY: case AGL_RENDERER_COUNT:
+			if (CGLDescribeRenderer(rend->cgl, rend->index, (CGLRendererProperty) prop, value) != kCGLNoError) {
+				failed(AGL_BAD_PROPERTY);
+				return GL_FALSE;
+			}
+			break;
 		case AGL_BUFFER_MODES: *value = AGL_MONOSCOPIC_BIT | AGL_DOUBLEBUFFER_BIT | AGL_SINGLEBUFFER_BIT; break;
 		case AGL_MIN_LEVEL: case AGL_MAX_LEVEL: *value = 0; break;
 		case AGL_COLOR_MODES: *value = AGL_ARGB8888_BIT | AGL_RGB888_BIT; break;
@@ -478,8 +518,6 @@ AGL_EXPORT GLboolean aglDescribeRenderer(AGLRendererInfo rend, GLint prop, GLint
 		case AGL_DEPTH_MODES: *value = AGL_0_BIT | AGL_16_BIT | AGL_24_BIT; break;
 		case AGL_STENCIL_MODES: *value = AGL_0_BIT | AGL_8_BIT; break;
 		case AGL_MAX_AUX_BUFFERS: *value = 0; break;
-		case AGL_VIDEO_MEMORY: case AGL_TEXTURE_MEMORY: *value = 0; break;
-		case AGL_RENDERER_COUNT: *value = 1; break;
 		default:
 			failed(AGL_BAD_PROPERTY);
 			return GL_FALSE;
@@ -616,15 +654,16 @@ AGL_EXPORT GLboolean aglGetCGLContext(AGLContext ctx, void **cgl_ctx)
 // frame of the view for an HIView drawable, or the rectangle that AGL_BUFFER_RECT gives.
 //
 // The area of the surface in the coordinates of the window, whose origin is at the top left of its content.
-static CGRect surfaceArea(AGLContext ctx)
+// view is the HIView the surface covers, or NULL.
+static CGRect surfaceArea(AGLContext ctx, WindowRef window, HIViewRef view)
 {
 	Rect content;
-	if (GetWindowBounds(ctx->window, kWindowContentRgn, &content) != noErr)
+	if (GetWindowBounds(window, kWindowContentRgn, &content) != noErr)
 		return CGRectNull;
 	CGRect area = CGRectMake(0, 0, content.right - content.left, content.bottom - content.top);
-	if (ctx->view) {
+	if (view) {
 		Rect frame;
-		GetControlBounds(ctx->view, &frame);
+		GetControlBounds(view, &frame);
 		area = CGRectMake(frame.left, frame.top, frame.right - frame.left, frame.bottom - frame.top);
 	}
 	if (ctx->enabled[kEnableBufferRect]) {
@@ -634,7 +673,7 @@ static CGRect surfaceArea(AGLContext ctx)
 			ctx->bufferRect[2], ctx->bufferRect[3]);
 		area = CGRectIntersection(buffer, area);
 	}
-	CGPoint origin = _HIWindowGetSurfaceOrigin(ctx->window);
+	CGPoint origin = _HIWindowGetSurfaceOrigin(window);
 	return CGRectIsNull(area) ? area : CGRectOffset(area, origin.x, origin.y);
 }
 
@@ -644,7 +683,7 @@ static void sizeSurface(AGLContext ctx)
 {
 	if (!ctx->surface)
 		return;
-	CGRect area = surfaceArea(ctx);
+	CGRect area = surfaceArea(ctx, ctx->window, ctx->view);
 	int shown = !CGRectIsNull(area) && area.size.width >= 1 && area.size.height >= 1
 		&& (!ctx->view || HIViewIsVisible(ctx->view));
 	CGSConnectionID connection = CGSMainConnectionID();
@@ -655,6 +694,7 @@ static void sizeSurface(AGLContext ctx)
 	if (shown != ctx->surfaceShown) {
 		CGSOrderSurface(connection, ctx->surfaceWindow, ctx->surface, shown ? (ctx->surfaceOrder < 0 ? -1 : 1) : 0, 0);
 		ctx->surfaceShown = shown;
+		_CGLSetDrawableHidden(ctx->cgl, !shown);
 	}
 }
 
@@ -668,6 +708,7 @@ static void dropSurface(AGLContext ctx)
 	ctx->surface = 0;
 	ctx->surfaceWindow = 0;
 	ctx->surfaceShown = 0;
+	_CGLSetDrawableHidden(ctx->cgl, 1);
 	ctx->surfaceRect = CGRectNull;
 }
 
@@ -677,6 +718,7 @@ static OSStatus viewChanged(EventHandlerCallRef next, EventRef event, void *cont
 	(void) next;
 	(void) event;
 	sizeSurface((AGLContext) context);
+	CGLUpdateContext(((AGLContext) context)->cgl);
 	return eventNotHandledErr;
 }
 
@@ -739,6 +781,7 @@ static void leaveWindow(AGLContext ctx)
 	ctx->surface = 0;
 	ctx->surfaceWindow = 0;
 	ctx->surfaceShown = 0;
+	_CGLSetDrawableHidden(ctx->cgl, 1);
 	ctx->surfaceRect = CGRectNull;
 	ctx->window = NULL;
 	ctx->drawable = NULL;
@@ -768,6 +811,11 @@ static GLboolean attachWindow(AGLContext ctx, WindowRef window, HIViewRef view)
 		failed(AGL_BAD_WINDOW);
 		return GL_FALSE;
 	}
+	// The surface has the size of the drawable before the context takes it: not every OpenGL follows a later change
+	// of size before the next swap.
+	CGRect area = surfaceArea(ctx, window, view);
+	if (!CGRectIsNull(area) && area.size.width >= 1 && area.size.height >= 1)
+		CGSSetSurfaceBounds(CGSMainConnectionID(), wid, surface, area);
 	if (CGLSetSurface(ctx->cgl, CGSMainConnectionID(), wid, surface) != kCGLNoError) {
 		CGSRemoveSurface(CGSMainConnectionID(), wid, surface);
 		failed(AGL_BAD_WINDOW);
@@ -782,6 +830,7 @@ static GLboolean attachWindow(AGLContext ctx, WindowRef window, HIViewRef view)
 	ctx->surfaceWindow = wid;
 	ctx->surface = surface;
 	ctx->surfaceShown = 0;
+	_CGLSetDrawableHidden(ctx->cgl, 1);
 	ctx->surfaceRect = CGRectNull;
 	if (view)
 		watchViews(ctx, view);
@@ -789,7 +838,7 @@ static GLboolean attachWindow(AGLContext ctx, WindowRef window, HIViewRef view)
 	// the viewport is the whole drawable when the context is first attached to it, and is left alone when it is
 	// attached to the same one again
 	if (window != previousWindow || view != previousView) {
-		CGRect area = surfaceArea(ctx);
+		CGRect area = surfaceArea(ctx, ctx->window, ctx->view);
 		if (!CGRectIsNull(area) && area.size.width >= 1 && area.size.height >= 1)
 			_CGLSetViewport(ctx->cgl, (GLsizei) area.size.width, (GLsizei) area.size.height);
 	}
@@ -922,19 +971,33 @@ static CGDirectDisplayID fullScreenDisplayOf(AGLContext ctx, GLint device)
 	return kCGNullDirectDisplay;
 }
 
-// A display mode of the display with the size and, unless it is 0, the refresh rate, which the display can show
+// Whether a mode has the refresh rate that a program asks for. That is in whole hertz, of a rate that may well be 59.94:
+// programs round it, or cut it off as CFNumberGetValue does for an integer type.
+static int refreshRateMatches(CGDisplayModeRef mode, GLsizei freq)
+{
+	double rate = CGDisplayModeGetRefreshRate(mode);
+	return freq == 0 || rate == 0 || fabs(rate - freq) < 1;
+}
+
+// A display mode of the display with the size and, unless it is 0, the refresh rate, which the display can show. Of
+// several the one whose rate is the nearest.
 static CGDisplayModeRef copyFullScreenMode(CGDirectDisplayID display, GLsizei width, GLsizei height, GLsizei freq)
 {
 	CGDisplayModeRef found = NULL;
 	CFArrayRef modes = CGDisplayCopyAllDisplayModes(display, NULL);
-	for (CFIndex i = 0; modes && i < CFArrayGetCount(modes) && !found; i++) {
+	for (CFIndex i = 0; modes && i < CFArrayGetCount(modes) ; i++) {
 		CGDisplayModeRef mode = (CGDisplayModeRef) CFArrayGetValueAtIndex(modes, i);
 		if (CGDisplayModeGetWidth(mode) != (size_t) width || CGDisplayModeGetHeight(mode) != (size_t) height)
 			continue;
 		if (!CGDisplayModeIsUsableForDesktopGUI(mode))
 			continue;
-		if (freq != 0 && fabs(CGDisplayModeGetRefreshRate(mode) - freq) > 0.5 && CGDisplayModeGetRefreshRate(mode) != 0)
+		if (!refreshRateMatches(mode, freq))
 			continue;
+		if (found) {
+			if (freq == 0 || fabs(CGDisplayModeGetRefreshRate(mode) - freq) >= fabs(CGDisplayModeGetRefreshRate(found) - freq))
+				continue;
+			CGDisplayModeRelease(found);
+		}
 		found = CGDisplayModeRetain(mode);
 	}
 	if (modes)
@@ -969,7 +1032,7 @@ AGL_EXPORT GLboolean aglSetFullScreen(AGLContext ctx, GLsizei width, GLsizei hei
 		CGDisplayModeRef current = CGDisplayCopyDisplayMode(display);
 		int already = current && CGDisplayModeGetWidth(current) == (size_t) width
 			&& CGDisplayModeGetHeight(current) == (size_t) height
-			&& (freq == 0 || CGDisplayModeGetRefreshRate(current) == 0 || fabs(CGDisplayModeGetRefreshRate(current) - freq) <= 0.5);
+			&& refreshRateMatches(current, freq);
 		if (current)
 			CGDisplayModeRelease(current);
 		if (!already) {

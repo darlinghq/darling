@@ -196,7 +196,8 @@ enum {
 	kISpNeedFlag_NoAutoConfig = 0x10,
 	kISpNeedFlag_NoConfig = 0x20,
 	kISpNeedFlag_Invisible = 0x40,
-	kISpNeedFlag_Axis_Asymetric = 0x20000000
+	kISpNeedFlag_Axis_Asymetric = 0x20000000,
+	kISpNeedFlag_Axis_AlreadyDelta = 0x40000000   /* there is a delta version of this axis need */
 };
 
 #define kISpVersion130 0x01308000   /* 1.3 release */

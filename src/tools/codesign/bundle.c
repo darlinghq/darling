@@ -987,8 +987,28 @@ static CFTypeRef value_of(CFDictionaryRef dictionary, const char* key) {
 	return value;
 }
 
+/*
+ * Security seals nested code with its designated requirement and the CDHash of one slice only; which slices there may be
+ * is up to the requirement, so every one of them has to satisfy it, as SecStaticCodeCheckValidity checks it with
+ * kSecCSCheckAllArchitectures. false if @p stored has no requirement.
+ */
+static bool nested_satisfies_requirement(CFDictionaryRef stored, const char* contents, const char* relative) {
+	CFTypeRef text = value_of(stored, "requirement");
+	SecRequirementRef requirement = NULL;
+	char path[PATH_MAX];
+	bool satisfied;
+
+	if (!text || CFGetTypeID(text) != CFStringGetTypeID() || !join(path, contents, relative) ||
+	    SecRequirementCreateWithString(text, kSecCSDefaultFlags, &requirement) != errSecSuccess) {
+		return false;
+	}
+	satisfied = certificate_test_requirement(path, requirement) == 1;
+	CFRelease(requirement);
+	return satisfied;
+}
+
 /* one sealed entry against what the bundle holds now */
-static bool entry_matches(CFDictionaryRef stored, const struct seal_entry* now) {
+static bool entry_matches(CFDictionaryRef stored, const struct bundle* bundle, const struct seal_entry* now) {
 	switch (now->kind) {
 		case SEAL_FILE:
 			return data_equals(value_of(stored, "hash2"), now->sha256, sizeof(now->sha256));
@@ -1000,11 +1020,12 @@ static bool entry_matches(CFDictionaryRef stored, const struct seal_entry* now) 
 		case SEAL_NESTED: {
 			CFTypeRef all = value_of(stored, "cdhashes");
 
+			if (!all) {
+				return (now->code.count <= 1 && data_equals(value_of(stored, "cdhash"), now->code.cdhash[0], 20)) ||
+				       nested_satisfies_requirement(stored, bundle->contents, now->path);
+			}
 			if (!data_equals(value_of(stored, "cdhash"), now->code.cdhash[0], 20)) {
 				return false;
-			}
-			if (!all) {
-				return now->code.count <= 1;
 			}
 			if (CFGetTypeID(all) != CFArrayGetTypeID() || (size_t)CFArrayGetCount(all) != now->code.count) {
 				return false;
@@ -1123,7 +1144,7 @@ int bundle_verify(const struct bundle* bundle, const struct collect* outer, cons
 			fail(error, "file added: %s", seal.entries[i].path);
 			goto done;
 		}
-		if (!entry_matches(entry, &seal.entries[i])) {
+		if (!entry_matches(entry, bundle, &seal.entries[i])) {
 			fail(error, "file modified: %s", seal.entries[i].path);
 			goto done;
 		}

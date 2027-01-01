@@ -34,8 +34,8 @@ typedef NS_ENUM(NSInteger, MKMapFeatureType) {
 
 NS_ASSUME_NONNULL_BEGIN
 
-// Only MapKit creates these, for features selected on a map. MKMapView is a
-// stub, so it never does.
+// Only MapKit creates these, for features selected on a map. MKMapView has
+// no map data, so it never does.
 @interface MKMapFeatureAnnotation : NSObject <MKAnnotation>
 {
 @private

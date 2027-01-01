@@ -12,4 +12,7 @@ struct classic_glue_env;
 /* Gives HIToolbox the control definition functions of the application's resource chain, called through env (which must stay valid) */
 void classic_controls_bind(const struct classic_glue_env *env);
 
+/* The standard button definition (the System's 'CDEF' 0): Darling's, for the stub that the resource holds (classic_run.c, serve_standard_cdef) */
+int32_t classic_standard_cdef(int16_t var_code, void *control, int16_t message, void *param);
+
 #endif
