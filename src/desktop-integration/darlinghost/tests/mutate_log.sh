@@ -17,7 +17,7 @@ mut() { # NAME FILE SED-EXPRESSION [log.sh args...]
 }
 mut writes-directly provider/dh_log.c 's/if (!lg_started || enqueue(l, (size_t)n)) lg_lost++;/put_line(l, (size_t)n);/' --only unit
 mut queue-without-limit provider/dh_log.c 's/if (lg_n >= DH_LOG_QUEUE) return -1;//' --only unit
-mut flush-does-not-wait provider/dh_log.c 's/while ((lg_n || lg_busy || lg_lost) \&\& lg_started)/while (0)/' --only unit
+mut flush-does-not-wait provider/dh_log.c 's/while ((lg_n || lg_busy || (pending() \&\& !lg_err)) \&\& lg_started) {/while (0) {/' --only unit
 mut guest-lines-unlimited provider/dh_log.c 's/if ((ok = b->tokens >= 1)) b->tokens -= 1;/if ((ok = 1)) b->tokens -= 0;/' --only unit
 mut dropped-count-never-comes-alone provider/dh_log.c 's/if ((lg_guest_dropped || lg_policy_dropped) \&\& since >= DH_LOG_REPORT_SEC) report();//' --only unit
 mut nonblock-drops-lines provider/dh_log.c 's/if (w == 0 || errno != EAGAIN) return -1;/return -1;/' --only unit

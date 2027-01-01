@@ -75,7 +75,9 @@ int main(void)
 	usleep(2500000); wait_quiet();
 	expect("guest lines: the burst passes", count("guest line "), 5);
 	expect("guest lines: the dropped count is printed although the flood stopped", count("45 messages of guests not logged"), 1);
-	clear(); dh_log_set_burst(3); for (int i = 0; i < 10; i++) dh_log_guest("second flood %d\n", i);
+	clear(); dh_log_set_burst(3); pthread_mutex_lock(&lg_mu); clock_gettime(CLOCK_MONOTONIC, &lg_reported); pthread_mutex_unlock(&lg_mu); // a report was just made: only the flush writes the count at once, not the writer's own timer
+	for (int i = 0; i < 10; i++) dh_log_guest("second flood %d\n", i);
+	usleep(100000); // the three lines are written, the queue is empty, and the count of 7 waits: only the flush writes it now
 	dh_log_flush(500); usleep(100000);
 	expect("the flush before the end writes the count of dropped guest lines at once", count("7 messages of guests not logged"), 1);
 	// the queue is full when the flush wants to add the count of dropped guest lines: it adds it as soon as there is room, within its time
