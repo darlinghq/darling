@@ -203,7 +203,8 @@ Reproduce nothing from Apple text: structs and comments here are ours.
 
 ## Mach layer M0 (`libsystem/{mach_trap.h,libsystem_mach.c}`, `machsrv/`, checked 2026-12-14)
 
-Clean-room as above: public SDK headers and black-box observation only, no xnu, launchd or libxpc source read, the APSL
+Clean-room as above: public SDK headers and black-box observation only, no xnu or libxpc source read, and no launchd source
+except as recorded in "Mach layer M1b" below, the APSL
 `dyld-port/rt/rt_mach.c` is never included, linked or copied. `mach_trap.h` is written independently: the register
 convention (`svc #0x80`, trap number negated in x16, result in x0) is a fact, observed by every probe in
 `tests/mldr/macos/probes/mach/run.sh`.
@@ -663,7 +664,8 @@ observed rather than read.
 
 ## Mach layer M1 (`machsrv/`, `tests/mldr/macos/probes/mach/e4_regcap.c`, checked 2026-12-14)
 
-Clean-room as in M0: public SDK headers and black-box observation only; no xnu, launchd or libxpc source, no disassembly; the APSL
+Clean-room as in M0: public SDK headers and black-box observation only; no xnu or libxpc source, no disassembly, and no launchd
+source except as recorded in "Mach layer M1b" below; the APSL
 `dyld-port/rt/rt_mach.c` is never read, linked or copied. "bootstrapd" in FEASIBILITY is an alias of `machsrv` (one server, not two).
 
 | Item | Recalled or observed | Re-confirmed by |
@@ -703,6 +705,28 @@ variants (`e5_client.c`, run 2026-12-28) show that the port passed to `bootstrap
 destination: a client whose bootstrap port is launchd's and that names our port sends nothing to us and gets 112; a client whose
 bootstrap port is ours and that names launchd's sends to us, and gets 22 for the relayed answers. The relay itself works for a
 client that does not check: our raw guest gets launchd's port, and error 1102, through it.
+
+## Mach layer M1b (the job calls 402 to 404 in `machsrv/machsrv.c`, `src/launchd/liblaunch/libbootstrap.c`, checked 2027-01-01)
+
+An exception to the clean-room rule of M0 and M1, approved by the owner (2026-12-31, items 5 and 6; draft pull request only).
+Not legal review.
+
+| Source read | What it gave us | Licence as it stands in the file |
+|---|---|---|
+| `src/launchd/liblaunch/job.defs` | the MIG interface of launchd's job subsystem: ids 402 (`check_in2`), 403 (`register2`), 404 (`look_up2`), their arguments and types; with `mig` it gives the message layouts (sizes 168, 184, 188 for the requests; 64, 36, 40 for the replies), compiled and measured | Apache-2.0 header (Apple, 1999-2004), and the notice "Mike DeMoney, NeXT, Inc. Copyright, 1990. All rights reserved." |
+| `src/launchd/src/job_types.defs` | the types that `job.defs` imports (`name_t`, `uuid_t`, `pid_t`) | the same two notices |
+| `src/launchd/src/core.c` | the behaviour of the three calls on a name that is unknown, declared or active (`job_mig_check_in2` read in this commit series; the others as read by the planner, `plans/m1-daemon-ipc.md`) | Apache-2.0 header, no copyright line naming a holder |
+
+Not confirmed, flagged for the maintainers: (1) the NeXT 1990 line says "All rights reserved" and the Apache header above it
+grants the licence, but nothing in the tree says that the NeXT text is covered by that grant; (2) `core.c` names no copyright
+holder; (3) there is no licence file under `src/launchd`, the header is the only statement. `libbootstrap.c` carries the same
+Apache-2.0 header and is built unchanged but for the host arm below.
+
+What is ours: the table of answers (one job for all guests of a launch, so another job's name is 1100 where launchd may say 1103;
+`PER_PID_SERVICE` refused; a request without a send-once reply right changes nothing), the tests, and the host arm in
+`bootstrap_look_up3`, which under `DARLING_HOST_XNU` also takes a server of the caller's own uid as privileged because machsrv
+cannot be root. Error codes are the public values of `bootstrap.h`. Replies of machsrv are not observed on a real launchd: a test
+that passes proves self-consistency with the generated stubs, not a match with launchd.
 
 ## Mach layer M2 (`libsystem/`, `dyld-port/rt/rt_mach.c`, `tests/mldr/macos/libsystem_m2*`, checked 2026-12-16)
 
