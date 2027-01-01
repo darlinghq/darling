@@ -30,7 +30,11 @@
 (allow process-exec* (literal (param "DMAC")) (subpath (param "ENG")))
 (deny signal)
 (allow signal (target same-sandbox))
-(deny process-info* (target others))
+;; only about itself: "(deny process-info* (target others))" let proc_pidpath of any process through (macOS 26.1).
+;; NOT held: sysctl KERN_PROCARGS2 and KERN_PROC_PID, by which a guest reads the arguments of any process of the same user. The kernel asks
+;; no rule about them, not sysctl-read, not process-info and not syscall-unix; the guest's libSystem refuses, a direct system call does not.
+(deny process-info*)
+(allow process-info* (target self))
 ;; the window server, sound and the rest come through dh-run's own bootstrap, which launchd does not check; the Mac's are closed
 (deny mach-lookup)
 (deny mach-priv* job-creation appleevent-send iokit-open)

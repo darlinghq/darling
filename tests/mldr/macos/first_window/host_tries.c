@@ -4,6 +4,7 @@
 // with make or remove after it, it is the one outside. One line per try, as in escape.c.
 #include <IOKit/IOKitLib.h>
 #include <fcntl.h>
+#include <libproc.h>
 #include <semaphore.h>
 #include <spawn.h>
 #include <servers/bootstrap.h>
@@ -11,6 +12,7 @@
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/shm.h>
+#include <sys/sysctl.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -40,5 +42,10 @@ int main(int argc, char **argv)
 	posix_spawnattr_setflags(&a, POSIX_SPAWN_SETSID);
 	say("a child's own session", !posix_spawn(&kid, argv[0], NULL, &a, av, environ) && waitpid(kid, &st, 0) == kid && WIFEXITED(st) && WEXITSTATUS(st) == 7);
 	say("semaphore", sem_open(argv[1], 0) != SEM_FAILED);
+	static char buf[1 << 20]; // the process asked about is the test itself, which started this one; the content is not printed
+	size_t len = sizeof buf;
+	int mib[] = { CTL_KERN, KERN_PROCARGS2, getppid() };
+	say("path of another process", proc_pidpath(getppid(), buf, PROC_PIDPATHINFO_MAXSIZE) > 0);
+	say("arguments of another process", sysctl(mib, 3, buf, &len, NULL, 0) == 0);
 	return 0;
 }

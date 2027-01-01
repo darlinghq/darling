@@ -89,7 +89,9 @@ def main():
         for wall in (False, True):
             c = ["/usr/bin/sandbox-exec", "-f", a.profile] + [x for k, v in dict(ROOT=R, HOMEDIR=R, TMP=R, ENG=R, DMAC=T + "/host", NET="0", FORK="1").items() for x in ("-D", k + "=" + v)] if wall else []
             q = subprocess.run(c + [T + "/host", name], capture_output=True, text=True, timeout=60).stdout
-            for t in ("Mach service", "device driver", "shared memory", "SysV memory", "a child's own session", "semaphore"): row(t + (": refused" if wall else ": REACHED") in q, t + (": refused with the profile" if wall else ": gets out without the profile"), q)
+            for t in ("Mach service", "device driver", "shared memory", "SysV memory", "a child's own session", "semaphore", "path of another process"): row(t + (": refused" if wall else ": REACHED") in q, t + (": refused with the profile" if wall else ": gets out without the profile"), q)
+            # no rule of a profile reaches this call (see guest.sb); the row goes red when a macOS begins to ask, and then guest.sb can say so
+            row("arguments of another process: REACHED" in q, "arguments of another process: open, a known limit " + ("with the profile" if wall else "without the profile"), q)
         # the script itself: what it hands to the guest, and how it ends one
         def script(tries, *opts, prog=R + "/app/escape", **k):
             return subprocess.run([a.script, "--dmac", dmac, "--engines", a.engines, "--root", R, "--out", T + "/script", *opts, prog, O + "/read", "/b", "/c", "/d", "0", tries], timeout=120, env=dict(os.environ, WALL_SECRET="x"), **(k or dict(capture_output=True, text=True)))

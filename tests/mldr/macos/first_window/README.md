@@ -26,6 +26,9 @@ click, close it and check the guest's status. `make_root.sh` makes a fresh root 
   guest that leads out of the root over a link is refused. Two starts in one root at the same time are not tested.
 - With `--network` only IP is open, no unix socket; names of hosts are looked up through one, so a guest finds none. Apple events are
   refused by the profile but have no row in the test.
+- Known limit: a guest can read the arguments of any process of the same user, and the environment where macOS gives it, by a direct
+  `sysctl(KERN_PROCARGS2)`; macOS 26.1 asks no profile rule about that call. The guest's libSystem may refuse it, a direct call passes. So
+  do not start a guest while a secret stands in the arguments or environment of a running program.
 - `escape.c` tries all this by direct system calls. Without the profile the tries reach the outside, with it they are refused.
   It is a guard against mistakes of harmless programs, tested with these tries; do not run hostile programs in it.
 - `sandbox_test.py` is the test of this wall and of the memory limit (`--memory`), `sandbox_probes.py` plants defects in `guest.sb` and
