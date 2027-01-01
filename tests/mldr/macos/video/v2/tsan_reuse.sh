@@ -19,7 +19,7 @@ races() { # name: sed expressions for vdec_deliver.m after the first argument; p
 	rm -f "$T/$name/vdec_deliver.m.bak"
 	cmp -s "$VDEC_SRC/vdec_deliver.m" "$T/$name/vdec_deliver.m" && { echo "tsan_reuse: $name changed nothing" >&2; exit 1; }
 	clang -fobjc-arc -g -O1 -Wno-deprecated-declarations -fsanitize=thread -DDH_TEST_HOOKS -I"$HERE" -I"$T/$name" \
-	    "$HERE/vdec_engine_test.m" "$T/$name"/*.m "$T/$name/vdec_avcc.c" -o "$T/$name/e" "${FW[@]}" 2>"$T/$name/cc.log" ||
+	    "$HERE/vdec_engine_test.m" "$T/$name"/vdec_{engine,deliver,fmt}.m "$T/$name/vdec_avcc.c" -o "$T/$name/e" "${FW[@]}" 2>"$T/$name/cc.log" ||
 	    { tail -5 "$T/$name/cc.log" >&2; exit 1; }
 	"$T/$name/e" self "$CLIP" >/dev/null 2>"$T/$name/err" || true
 	grep -c 'WARNING: ThreadSanitizer: data race' "$T/$name/err" || true
