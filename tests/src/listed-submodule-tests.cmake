@@ -1042,6 +1042,7 @@ darling_listed_test(cocotron_appkit_window_resize_direction src/external/cocotro
 darling_listed_test(cocotron_appkit_window_resize_snapshot_hold src/external/cocotron/tests/appkit-window-resize-snapshot-hold.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_window_restoration src/external/cocotron/tests/appkit-window-restoration.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_window_select_key_view_initial src/external/cocotron/tests/appkit-window-select-key-view-initial.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
+darling_listed_test(cocotron_appkit_window_set_frame_lays_out src/external/cocotron/tests/appkit-window-set-frame-lays-out.m DISPLAY ARCHS x86_64 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_window_set_key_view_loop_needs_recalc src/external/cocotron/tests/appkit-window-set-key-view-loop-needs-recalc.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_window_sheets src/external/cocotron/tests/appkit-window-sheets.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_window_shows_sharing_titlebar_button src/external/cocotron/tests/appkit-window-shows-sharing-titlebar-button.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
