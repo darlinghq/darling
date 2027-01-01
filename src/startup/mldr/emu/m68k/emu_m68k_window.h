@@ -55,9 +55,9 @@ m68k_ctx* m68k_create_window(uint32_t model, uint64_t base, uint64_t size, uint3
 m68k_ctx* m68k_create_window_zone(uint32_t model, uint64_t base, uint64_t size, uint32_t lowmem, uint32_t stubs, uint32_t nstubs,
 	int32_t zone_seconds);
 
-// For a context made by m68k_create_window_zone: the zone is now `zone_seconds` east of UTC. It is stored in the block of low
-// memory at once (the caller keeps the block mapped and writable), and the stamp of the zone is renewed. A context made without a
-// zone is left alone.
+// For a context made by m68k_create_window_zone: the zone is now `zone_seconds` east of UTC. It touches no guest memory: the
+// context keeps it, and the block of low memory gets it (and a renewed stamp) at the start of the next m68k_run and in the next
+// clock sync, under the fault guard. A context made without a zone is left alone.
 void m68k_set_time_zone(m68k_ctx* ctx, int32_t zone_seconds);
 
 // The calls of emu_m68k.h that read or write guest memory outside a run, for a window, with the fault guard armed: they return 0, or

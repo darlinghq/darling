@@ -309,12 +309,14 @@ struct m68k_ctx final : moira::Moira
 			StoreZone();
 		});
 	}
+	// Keeps the zone in the context only, never touching guest memory: the block of low memory gets it at the start of the next run
+	// and in the next clock sync, both under the fault guard
 	void SetZone(int32_t zone)
 	{
 		if (!m_zone_fixed)
 			return;
 		m_zone = zone;
-		Guarded([this] { StoreZone(); });
+		m_zone_dirty = true;
 	}
 	// Runs f with the fault guard of this context's window armed, in a window; false if it took a fault. f does only plain loads and
 	// stores of the guest's memory (a fault skips the rest of it, without unwinding).
@@ -394,6 +396,7 @@ struct m68k_ctx final : moira::Moira
 		{
 			Store32(m_lowmem + M68K_LM_TIME_ZONE, static_cast<uint32_t>(m_zone));
 			Store32(m_lowmem + M68K_LM_TIME_ZONE_STAMP, MonotonicSeconds());
+			m_zone_dirty = false;
 			return;
 		}
 #ifdef M68K_BRIDGED_BUILD
@@ -702,6 +705,7 @@ private:
 	bool m_mask24 = false;
 	bool m_zone_fixed = false;
 	int32_t m_zone = 0;
+	mutable bool m_zone_dirty = false;
 	// the registers before the instruction that runs now, for a fault
 	moira::Registers m_saved {};
 	// and the FPU before it, if its opcode is of line F. No other one changes the FPU, except for an RTE on a 68030 that
@@ -894,6 +898,14 @@ uint32_t m68k_ctx::Run(uint32_t regs_addr, uint32_t budget)
 		try
 		{
 			Load(r);
+			// the zone that a m68k_set_time_zone left is stored before the run counts as loaded: a fault here (the block of low memory is
+			// read-only, say) is a write of 4 bytes and must leave the caller's block as it is, and with m_loaded set the fault path would
+			// restore m_saved of the run before and Store() would write that into it. Load() only reads the block.
+			if (m_zone_dirty)
+			{
+				m_access = 4 | M68K_FAULT_WRITE;
+				StoreZone();
+			}
 			m_loaded = true;
 		}
 		catch (const moira::BusError&)

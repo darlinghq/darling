@@ -33,6 +33,7 @@ static uint32_t base;
 #define FLAG (base + 0x30000u)
 #define STACK (base + 0x80000u)
 #define REGS (base + 0x60000u)
+#define COUNTER (base + 0x31000u)
 #define UNMAPPED 0x00F00000u
 static int failures;
 static long page;
@@ -50,10 +51,10 @@ static void wr32(uint32_t a, uint32_t v) { v = __builtin_bswap32(v); memcpy(G(a)
 static m68k_ctx* make(uint32_t lowmem) { return m68k_create_window(M68K_MODEL_68020, window, window_size, lowmem, STUBS, 16); }
 static void prepare(int loop)
 {
-	if (loop) // wait until the byte at FLAG is not 0
+	if (loop) // count in the guest's memory at COUNTER until the byte at FLAG is not 0: ADDQ.L #1,D0; MOVE.L D0,(A0); TST.B FLAG; BEQ
 	{
-		wr16(CODE, 0x4A39); wr32(CODE + 2, FLAG); wr16(CODE + 6, 0x67F8);
-		wr16(CODE + 8, 0x4EF9); wr32(CODE + 10, STUBS);
+		wr16(CODE, 0x5280); wr16(CODE + 2, 0x2080); wr16(CODE + 4, 0x4A39); wr32(CODE + 6, FLAG); wr16(CODE + 10, 0x67F4);
+		wr16(CODE + 12, 0x4EF9); wr32(CODE + 14, STUBS);
 	}
 	else
 	{
@@ -64,6 +65,9 @@ static void prepare(int loop)
 	wr32(REGS + offsetof(struct m68k_regs, a) + 28, STACK);
 	wr16(REGS + offsetof(struct m68k_regs, sr), 0x2700);
 	*(volatile uint8_t*) G(FLAG) = 0;
+	wr32(COUNTER, 0);
+	if (loop)
+		wr32(REGS + offsetof(struct m68k_regs, a), COUNTER);
 }
 
 static void regs_read_only(void)
@@ -82,7 +86,9 @@ static void regs_read_only(void)
 static void* take_away(void* arg)
 {
 	(void) arg;
-	usleep(3 * 1000);
+	// the guest program says that it runs: its counter changes. Only then is the block taken away, at any load
+	while (*(volatile uint32_t*) G(COUNTER) == 0)
+		;
 	mprotect(G(REGS), (size_t) page, PROT_NONE);
 	*(volatile uint8_t*) G(FLAG) = 1;
 	return NULL;
@@ -93,9 +99,8 @@ static void regs_taken_during_run(void)
 	prepare(1);
 	pthread_t t;
 	pthread_create(&t, NULL, take_away, NULL);
-	const uint32_t event = m68k_run(ctx, REGS, 1000000);
+	const uint32_t event = m68k_run(ctx, REGS, 0); // no budget: the run ends when the thread has taken the block away and set FLAG
 	pthread_join(t, NULL);
-	check(M68K_EVENT_KIND(event) != M68K_EVENT_POLL, "the run outlasted the thread (else this case proves nothing)");
 	check(M68K_EVENT_KIND(event) == M68K_EVENT_FAULT && (M68K_EVENT_ARG(event) & M68K_FAULT_WRITE), "a FAULT event for a write");
 }
 
@@ -117,7 +122,7 @@ static void clock_sync_unmapped(void)
 	mprotect(G(LOWMEM), M68K_LOWMEM_SIZE, PROT_NONE);
 	check(m68k_clock_sync_w(ctx) == 1, "clock_sync_w says 1 for an unmapped block");
 	m68k_clock_sync(ctx); // the void form is guarded too
-	m68k_set_time_zone(ctx, 3600);
+	m68k_set_time_zone(ctx, 3600); // touches no guest memory, so there is nothing to fault
 	mprotect(G(LOWMEM), M68K_LOWMEM_SIZE, PROT_READ | PROT_WRITE);
 	check(m68k_clock_sync_w(ctx) == 0, "and 0 when it is mapped again");
 }

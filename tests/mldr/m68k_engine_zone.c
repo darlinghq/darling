@@ -81,7 +81,9 @@ static void* life(void* arg)
 	expect_slot8_zero("m68k_clock_sync");
 	m68k_set_time_zone(ctx, -18000);
 	expect_slot8_zero("m68k_set_time_zone");
-	check(rd32(LOWMEM + M68K_LM_TIME_ZONE) == (uint32_t) -18000, "the zone that was set is in the block");
+	check(rd32(LOWMEM + M68K_LM_TIME_ZONE) == 3600, "a zone change touches no guest memory: the block still has the old zone");
+	m68k_clock_sync(ctx);
+	check(rd32(LOWMEM + M68K_LM_TIME_ZONE) == (uint32_t) -18000, "the next clock sync stores the zone that was set");
 	// a read of Time (0x20C) with a stamp that is old: the engine looks at the zone again inside the run
 	wr32(LOWMEM + M68K_LM_TIME_ZONE_STAMP, 0);
 	wr16(CODE, 0x2038); wr16(CODE + 2, 0x020C);  // MOVE.L $020C.W,D0
@@ -95,6 +97,44 @@ static void* life(void* arg)
 	check(M68K_EVENT_KIND(event) == M68K_EVENT_RETURN, "the run ends at the stub");
 	check(rd32(LOWMEM + M68K_LM_TIME_ZONE_STAMP) != 0, "the stamp was renewed (the zone was looked at again)");
 	check(rd32(LOWMEM + M68K_LM_TIME_ZONE) == (uint32_t) -18000, "the zone is still the one that was set");
+	// a change between runs reaches the block at the start of the next run
+	m68k_set_time_zone(ctx, 7200);
+	check(rd32(LOWMEM + M68K_LM_TIME_ZONE) == (uint32_t) -18000, "a zone change between runs touches nothing");
+	wr32(REGS + offsetof(struct m68k_regs, pc), CODE);
+	wr16(CODE, 0x4EF9); wr32(CODE + 2, STUBS); // JMP stub 0: the run reads no Time, so only its start can store the zone
+	m68k_run(ctx, REGS, 100);
+	expect_slot8_zero("a run after a zone change");
+	check(rd32(LOWMEM + M68K_LM_TIME_ZONE) == 7200, "the run stored the new zone at its start");
+	// a change, and then a run whose block of low memory cannot be written: the zone cannot be stored at the start, and that is a FAULT
+	// for a write of 4 bytes with the caller's register block exactly as it was (the registers of the run before must not be stored
+	// into it), and the change is not lost
+	m68k_set_time_zone(ctx, 3600);
+	wr32(REGS + offsetof(struct m68k_regs, pc), CODE);
+	wr32(REGS + offsetof(struct m68k_regs, d), 0x11223344u);
+	wr32(REGS + offsetof(struct m68k_regs, d) + 4, 0x55667788u);
+	wr32(REGS + offsetof(struct m68k_regs, a) + 28, STACK + 8);
+	uint8_t before[sizeof(struct m68k_regs)];
+	memcpy(before, G(REGS), sizeof before);
+	// the host page that holds the zone word (0xFF0C in the block of low memory, not at its start: on 16 KiB pages that is three pages further),
+	// rounded down to the host page size; the register block, the code and the stack must not be on it
+	const size_t host_page = (size_t) sysconf(_SC_PAGESIZE);
+	const uintptr_t zone_host = (uintptr_t) G(LOWMEM + M68K_LM_TIME_ZONE);
+	void* const ro_page = (void*) (zone_host & ~(uintptr_t) (host_page - 1));
+	char ro_text[160];
+	snprintf(ro_text, sizeof ro_text, "the host page %p that holds the zone word (guest address 0x%X) is made read-only", ro_page, (unsigned) (LOWMEM + M68K_LM_TIME_ZONE));
+	const uintptr_t ro_lo = (uintptr_t) ro_page, ro_hi = ro_lo + host_page;
+	check((uintptr_t) G(REGS) + sizeof(struct m68k_regs) <= ro_lo || (uintptr_t) G(REGS) >= ro_hi, "the register block is not on that page");
+	check((uintptr_t) G(CODE) + 16 <= ro_lo || (uintptr_t) G(CODE) >= ro_hi, "the code is not on that page");
+	check((uintptr_t) G(STACK) + 16 <= ro_lo || (uintptr_t) G(STACK) >= ro_hi, "the stack is not on that page");
+	check(mprotect(ro_page, host_page, PROT_READ) == 0, ro_text);
+	const uint32_t ro_event = m68k_run(ctx, REGS, 100);
+	check(mprotect(ro_page, host_page, PROT_READ | PROT_WRITE) == 0, "and writable again");
+	check(M68K_EVENT_KIND(ro_event) == M68K_EVENT_FAULT, "a run that cannot store the zone ends with a FAULT");
+	check((M68K_EVENT_ARG(ro_event) & 0xFFu) == 4 && (M68K_EVENT_ARG(ro_event) & M68K_FAULT_WRITE), "which is a write of 4 bytes");
+	check(memcmp(before, G(REGS), sizeof before) == 0, "and leaves every register of the caller's block as it was");
+	check(rd32(LOWMEM + M68K_LM_TIME_ZONE) == 7200, "and the block of low memory has the zone of before");
+	m68k_run(ctx, REGS, 100);
+	check(rd32(LOWMEM + M68K_LM_TIME_ZONE) == 3600, "the change is kept: the next run that can write stores it");
 	m68k_destroy(ctx);
 	expect_slot8_zero("destroy");
 	return NULL;
