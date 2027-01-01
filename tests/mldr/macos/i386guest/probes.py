@@ -158,6 +158,7 @@ M = _nums() + _st32() + [
  ("harness: validation failure does not drop the translation", "host", "override { fex_invalidate(Start, Length); }", "override {}"),
  # the commpage and its slot
  ('commpage: slot not protected', "host", '  g_sys.slot_len = GUEST_COMMPAGE_SLOT_LEN;\n', '  g_sys.slot_len = 0;\n'),
+ ('commpage: left writable', "host", 'g_sys.slot_len, GMEM_PROT_READ) < 0) die("protect the commpage failed");', 'g_sys.slot_len, GMEM_PROT_READ | GMEM_PROT_WRITE) < 0) die("protect the commpage failed");'),
  ('commpage: never filled', "host", '  guest_commpage_fill(g_win + g_sys.slot, g_is32, &cpu, &host);\n', ''),
  ('commpage: vm_allocate reports the slot as a failure', "host", 'e == EINVAL ? KERN_INVALID_ADDRESS : KERN_FAILURE;', 'KERN_FAILURE;'),
 ]

@@ -16,8 +16,9 @@ struct guest_sys {
 	bool use_gmem;
 	bool allow_shared_fixed;
 	/* A window range no guest call may change (the commpage): multiples of GMEM_PAGE, set before the guest runs, and
-	 * outside the area of guest_sys_win_init, whose "anywhere" allocations do not test it. slot_len 0: none. alias: a second, out-of-window guest address of the slot's first page, through which the host
-	 * only reads (the slot is read-only); 0: none. */
+	 * outside the area of guest_sys_win_init, whose "anywhere" allocations do not test it. slot_len 0: none.
+	 * alias: a second, out-of-window guest address of the slot's first page, through which the host only reads (the
+	 * slot is read-only); 0: none. */
 	uint64_t slot, slot_len, alias;
 	/* Called after guest-visible memory changed (guest addresses): the emulator drops translations of it. NULL: none. */
 	void (*invalidate)(uint64_t addr, uint64_t len);

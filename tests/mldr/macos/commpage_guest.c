@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* x86_64 and i386 guest for the commpage and its slot: commpage read NCPUS | above | store | slot. Exit 12 is success,
- * any other number is the first check that failed; above and store must end in the harness's fault (70). */
+/* x86_64 and i386 guest for the commpage and its slot: commpage read NCPUS | above | store | slot | near | past. Exit 12 is success,
+ * any other number is the first check that failed; above, store and near must end in the harness's fault (70). */
 extern void *mmap(void *addr, unsigned long len, int prot, int flags, int fd, long long off);
 extern int munmap(void *addr, unsigned long len);
 extern int mprotect(void *addr, unsigned long len, int prot);
@@ -77,6 +77,17 @@ int main(int argc, char **argv)
 		(void)COMM[PAGE];
 #endif
 		exit(3);
+#ifndef __i386__
+	/* The limit of the redirect (known-issues.md): it tests the base register, before the displacement is added. */
+	} else if (argv[1][0] == 'n') { /* base past the page, displacement into it: not redirected */
+		unsigned long base = 0x7fffffe01000ul, v;
+		__asm__ volatile("movq -0xfb0(%1), %0" : "=r"(v) : "r"(base));
+		exit(3);
+	} else if (argv[1][0] == 'p') { /* base in the page, displacement past it: the slot's second page, zeros */
+		unsigned long base = 0x7fffffe00000ul, v;
+		__asm__ volatile("movq 0x1000(%1), %0" : "=r"(v) : "r"(base));
+		CHECK(45, v == 0);
+#endif
 	} else if (argv[1][0] == 's' && argv[1][1] == 't') {
 		COMM[0] = 1;
 		exit(3);

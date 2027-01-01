@@ -70,5 +70,9 @@
   range, removes the part below the commpage and succeeds (not measured on macOS).
 - x86_64: host calls follow `0x7fffffe00000` only for a range inside the 4 KiB page (`write` from it works); a guest
   path or Mach message there is refused, and region walks do not show the page.
+- x86_64: the redirect tests the base register, before FEX adds an immediate displacement. A base outside the page with a
+  displacement into it faults; a base inside with a displacement past it reads the slot's next page (zeros). Neither
+  leaves the window or its guards. Each checked x86_64 access carries 7 more instructions; the growth of the translated
+  code is not measured.
 - PPC guests have no commpage slot yet.
 - i386 libplatform always takes the commpage code path for `OSAtomicFifoEnqueue`, and this commpage has no code.

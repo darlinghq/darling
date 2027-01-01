@@ -1,7 +1,8 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-only
 # x86_64 GuestBase sandbox test suite: 9 escape guests against a test-only canary build of fex_host,
-# plus 3 FEXCore mutation probes proving the JIT checks, disabled scaled reg, and bounded peeling all bite.
+# plus 4 FEXCore mutation probes: the JIT checks, disabled scaled reg, bounded peeling and the commpage redirect all bite.
+# The last one runs the commpage guest that x86guest/run.sh builds (X86_OUT).
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../.." && pwd)"
@@ -89,5 +90,20 @@ mut_probe() { # NAME REL_FILE SED_EXPR GUEST
 mut_probe no_guestptr_check "$MEM" 's/(void)cbnz(ARMEmitter::Size::i64Bit, S, &Oob);/\/\/ mutated/' escape_host_write
 mut_probe allow_scaled_reg "$ADDR" 's/} else if (false) {/} else if (!Is32Bit \&\& A.Base \&\& (A.Index || A.Segment) \&\& !A.Offset \&\& (A.IndexScale == 1 || A.IndexScale == AccessSizeAsImm)) {/' escape_sib_index
 mut_probe allow_large_disp "$ADDR" 's/if (Const_16K) {/if (!Is32Bit || Const_16K) {/' escape_neg_disp
+
+
+# 4. The commpage redirect of patch 0001 removed: the guest of x86guest/run.sh faults at its first commpage load.
+X86="${X86_OUT:-$REPO/build-macos/x86guest}"
+[ -x "$X86/g/commpage" ] && [ -f "$X86/lib/libSystem.B.dylib" ] || { echo "FAIL: no commpage guest under $X86 (run x86guest/run.sh first, or set X86_OUT)"; exit 2; }
+cp "$FEX_OUT/fex-src-patched/$MEM" "$MSRC/$MEM"
+sed -i '' -e 's/S, S, 0x7fffffe00ULL)/S, S, 0x7ffffff00ULL)/' "$MSRC/$MEM"
+cmp -s "$FEX_OUT/fex-src-patched/$MEM" "$MSRC/$MEM" && { echo "FAIL: mutation redirect_removed changed nothing"; exit 6; }
+ninja -C "$MB" -j"${JOBS:-4}" >"$SB/mut-redirect.build" 2>&1 || { tail -30 "$SB/mut-redirect.build"; exit 6; }
+link_canary "$MB" "$SB/fex_canary_redirect"
+rc=0
+perl -e 'alarm 25; exec @ARGV' "$SB/fex_canary_redirect" --libsystem "$X86/lib/libSystem.B.dylib" "$X86/g/commpage" read 1 >"$SB/m_redirect.out" 2>"$SB/m_redirect.err" || rc=$?
+cp "$FEX_OUT/fex-src-patched/$MEM" "$MSRC/$MEM"
+{ [ "$rc" = 70 ] && grep -qF '(outside the guest window)' "$SB/m_redirect.err"; } || { echo "FAIL: the commpage is read without the redirect (rc=$rc): $(cat "$SB/m_redirect.err")"; exit 6; }
+echo "  ok: mutation 'redirect_removed' faulted at the commpage (rc=70)"
 
 echo "fex_sandbox OK"

@@ -108,10 +108,14 @@ echo "  ok: stale A, B, E, G, H, I, N run the new code; C and F fault"
 echo "== commpage: contents, the page above it, its read-only slot and the calls the slot refuses"
 run "$G/commpage" read "$(sysctl -n hw.logicalcpu_max)"
 { [ "$rc" = 12 ] && [ "$(cat "$OUT/o.out")" = "commpage 64-bit" ]; } || fail "commpage read: rc=$rc stdout '$(cat "$OUT/o.out")': $(tail -2 "$OUT/o.err")"
-for v in above store; do
-	run "$G/commpage" $v
-	{ [ "$rc" = 70 ] && grep -q 'guest memory fault:\|outside the guest window\|inside the guest window' "$OUT/o.err"; } || fail "commpage $v: rc=$rc (want a fault): $(tail -2 "$OUT/o.err")"
+for v in above:outside store:inside; do
+	run "$G/commpage" "${v%:*}"
+	{ [ "$rc" = 70 ] && grep -q "(${v#*:} the guest window)" "$OUT/o.err"; } || fail "commpage ${v%:*}: rc=$rc (want a fault ${v#*:} the window): $(tail -2 "$OUT/o.err")"
 done
+run "$G/commpage" near
+{ [ "$rc" = 70 ] && grep -q "(outside the guest window)" "$OUT/o.err"; } || fail "commpage near: rc=$rc: $(tail -2 "$OUT/o.err")"
+run "$G/commpage" past
+[ "$rc" = 12 ] || fail "commpage past: rc=$rc: $(tail -2 "$OUT/o.err")"
 run "$G/commpage" slot
 [ "$rc" = 12 ] || fail "commpage slot: rc=$rc (the failed check's number): $(tail -2 "$OUT/o.err")"
 echo "  ok: the guest reads the commpage; above it and a store fault; mmap, mprotect, munmap and vm_(de)allocate refuse the slot"

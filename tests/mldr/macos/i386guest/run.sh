@@ -141,9 +141,9 @@ echo "  ok: stale A, B, E, G, H, I, N, V run the new code; C and D and F fault"
 echo "== commpage: contents, the page above it, its read-only slot and the calls the slot refuses"
 run "$G/commpage" read "$(sysctl -n hw.logicalcpu_max)"
 { [ "$rc" = 12 ] && [ "$(cat "$OUT/o.out")" = "commpage 32-bit" ]; } || fail "commpage read: rc=$rc stdout '$(cat "$OUT/o.out")': $(tail -2 "$OUT/o.err")"
-for v in above store; do
-	run "$G/commpage" $v
-	{ [ "$rc" = 70 ] && grep -q 'guest memory fault:\|outside the guest window\|inside the guest window' "$OUT/o.err"; } || fail "commpage $v: rc=$rc (want a fault): $(tail -2 "$OUT/o.err")"
+for v in above:inside store:inside; do
+	run "$G/commpage" "${v%:*}"
+	{ [ "$rc" = 70 ] && grep -q "(${v#*:} the guest window)" "$OUT/o.err"; } || fail "commpage ${v%:*}: rc=$rc (want a fault ${v#*:} the window): $(tail -2 "$OUT/o.err")"
 done
 run "$G/commpage" slot
 [ "$rc" = 12 ] || fail "commpage slot: rc=$rc (the failed check's number): $(tail -2 "$OUT/o.err")"
