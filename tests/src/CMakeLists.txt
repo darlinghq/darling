@@ -9682,3 +9682,12 @@ endif()
 if (TARGET qd_window_screen_rewrite_i386)
 	set_property(TARGET qd_window_screen_rewrite_i386 APPEND_STRING PROPERTY LINK_FLAGS " -Wl,-sdk_version,10.5")
 endif()
+
+# These tests empty and fill the general pasteboard, which all programs of a session share, so they run one at a time. This is last, after
+# all tests of this directory.
+get_property(clipboard_tests DIRECTORY PROPERTY TESTS)
+foreach (test IN LISTS clipboard_tests)
+	if (test MATCHES "^(iigs_scrap|iigs_documents|iigs_launcher|classic_scrap[0-9a-z_]*|classic_foreign_scrap|classic_text_edit|carbon_load_scrap|carbonlib_legacy_calls|pasteboard_interop|pasteboard_nspasteboard_interop|pboard_nodisplay|pdfkit_view_selection|finder_commands|finder_context_menu|uikit_input_text)(_.*)?$")
+		set_property(TEST ${test} APPEND PROPERTY RESOURCE_LOCK clipboard)
+	endif()
+endforeach()
