@@ -369,6 +369,7 @@ darling_guest_test(qd_gworld_row_bytes ARCHS i386 LIBRARIES Carbon)
 darling_guest_test(qd_text_synthetic_bold ARCHS i386 ppc LIBRARIES Carbon)
 darling_guest_test(qd_gworld_depth_zero_origin ARCHS i386 ppc LIBRARIES ApplicationServices)
 darling_guest_test(qd_default_palette_port ARCHS i386 ppc LIBRARIES Carbon)
+darling_guest_test(qd_pixpat_palette_entries DISPLAY ARCHS i386 ppc LIBRARIES Carbon)
 
 # QuickDraw: a pixel map stored in the portPixMap field of a port
 darling_guest_test(qd_port_pixmap_field DISPLAY ARCHS i386 LIBRARIES Carbon)
