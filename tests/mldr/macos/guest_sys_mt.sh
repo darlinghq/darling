@@ -18,7 +18,7 @@ plain() { # GUEST_SYS_SRC OUT: the hang rows; ThreadSanitizer would report the r
 build() { # GUEST_SYS_SRC OUT
 	clang -arch "$HOST_ARCH" -O2 -g -fsanitize=thread -Wall -Wextra -Werror -I"$MLDR" -o "$2" "$HERE/guest_sys_mt_test.c" "$1" "$MLDR/winalloc.c"
 }
-run() { TSAN_OPTIONS=abort_on_error=0:exitcode=66:halt_on_error=1:io_sync=0:symbolize=0 "$@" > "$D/out" 2>&1; }
+run() { TSAN_OPTIONS=abort_on_error=0:exitcode=66:halt_on_error=1:io_sync=0:symbolize=0 "$@" < /dev/null > "$D/out" 2>&1; } # the dup storms copy fd 0
 passes() { # BINARY [STORM]
 	local rc=0
 	run "$@" || rc=$?
@@ -27,13 +27,14 @@ passes() { # BINARY [STORM]
 }
 
 build "$MLDR/guest_sys.c" "$D/t"
-for s in "" dup2 close own_fd host_fd; do passes "$D/t" $s; done
+for s in "" dup2 close own_fd host_fd dup fcntl pipe shares_stdio; do passes "$D/t" $s; done
 plain "$MLDR/guest_sys.c" "$D/h"
 for c in "${HANG[@]}"; do passes "$D/h" hang $c; done
 [ "${MUT:-1}" = 1 ] || exit 0
 
 # name|function: every fd_lock and fd_unlock in it is removed, and the storm of that name must report the race
-for m in "dup2|int guest_sys_dup2(" "close|int guest_sys_close(" "own_fd|int guest_sys_own_fd(" "host_fd|int guest_sys_host_fd("; do
+for m in "dup2|int guest_sys_dup2(" "close|int guest_sys_close(" "own_fd|int guest_sys_own_fd(" "host_fd|int guest_sys_host_fd(" \
+	"dup|int guest_sys_dup(" "fcntl|int guest_sys_fcntl_check(" "pipe|int guest_sys_pipe(" "shares_stdio|bool guest_sys_shares_stdio("; do
 	name="${m%%|*}"
 	python3 -I - "$MLDR/guest_sys.c" "$D/m.c" "${m#*|}" <<'PY'
 import sys

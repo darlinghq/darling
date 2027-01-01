@@ -4,6 +4,8 @@
  * kernel has open. guest_sys_mt_test dup2|close|own_fd|host_fd: one writer of the table against a reader of it. After each
  * change the writer waits, through relaxed atomics, which order nothing, until the reader has looked; a lock missing from
  * that function is then a race in every run.
+ * guest_sys_mt_test dup|fcntl|pipe|shares_stdio: likewise for the writers that copy a stdio descriptor or make a pipe, and
+ * for the reader of the stdio mark.
  * guest_sys_mt_test hang fifo|pty close|dup2|stdin, built without ThreadSanitizer: a close or dup2 of a descriptor with a
  * read in progress, which macOS makes wait for the read, and what other threads must still be able to do meanwhile. */
 #include "guest_sys.h"
@@ -41,11 +43,14 @@ static _Atomic unsigned long g_reads;
 static const char *g_storm;
 static uint64_t g_a, g_read = TARGET; /* the writer's descriptor, and the one it changes */
 
+static int g_reads_stdio; /* set before the reader starts: it asks for the stdio mark, not for the descriptor */
+
 static void *reader(void *arg)
 {
 	(void)arg;
 	while (atomic_load_explicit(&g_writing, memory_order_relaxed)) {
-		(void)guest_sys_host_fd(&gs, g_read, 0);
+		if (g_reads_stdio) (void)guest_sys_shares_stdio(&gs, g_read);
+		else (void)guest_sys_host_fd(&gs, g_read, 0);
 		atomic_fetch_add_explicit(&g_reads, 1, memory_order_relaxed);
 		sched_yield();
 	}
@@ -63,7 +68,9 @@ static int storm(void)
 	pthread_t p;
 	uint64_t b, out;
 	if (guest_sys_open(&gs, "/dev/null", O_RDONLY, 0, &g_a)) die("open");
-	if (!strcmp(g_storm, "own_fd")) { /* every open below gets the lowest free descriptor, this one */
+	g_reads_stdio = !strcmp(g_storm, "dup") || !strcmp(g_storm, "fcntl") || !strcmp(g_storm, "shares_stdio");
+	/* every call below that makes a descriptor gets the lowest free one, this one */
+	if (!strcmp(g_storm, "own_fd") || !strcmp(g_storm, "dup") || !strcmp(g_storm, "fcntl") || !strcmp(g_storm, "pipe")) {
 		if (guest_sys_open(&gs, "/dev/null", O_RDONLY, 0, &g_read) || guest_sys_close(&gs, g_read)) die("open");
 	}
 	atomic_store(&g_writing, 1);
@@ -76,7 +83,22 @@ static int storm(void)
 			if (guest_sys_close(&gs, b)) die("close");
 			continue;
 		}
-		if (guest_sys_dup2(&gs, g_a, TARGET, &out)) die("dup2");
+		if (!strcmp(g_storm, "dup") || !strcmp(g_storm, "fcntl")) {
+			int hfd;
+			if (strcmp(g_storm, "dup") ? guest_sys_fcntl_check(&gs, 0, F_DUPFD, 3, "pc", 0, &hfd, &b) : guest_sys_dup(&gs, 0, &b))
+				die("dup");
+			wait_for_read();
+			if (guest_sys_close(&gs, b)) die("close");
+			continue;
+		}
+		if (!strcmp(g_storm, "pipe")) {
+			uint64_t r, w;
+			if (guest_sys_pipe(&gs, &r, &w)) die("pipe");
+			wait_for_read();
+			if (guest_sys_close(&gs, r) || guest_sys_close(&gs, w)) die("close");
+			continue;
+		}
+		if (guest_sys_dup2(&gs, !strcmp(g_storm, "shares_stdio") ? 0 : g_a, TARGET, &out)) die("dup2");
 		if (!strcmp(g_storm, "close") && guest_sys_close(&gs, TARGET)) die("close");
 	}
 	wait_for_read();
