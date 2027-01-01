@@ -18,7 +18,9 @@ enum cfm_m68k_status {
 	CFM_M68K_ERR_MODEL,   /* CFM-68K needs a 68020 or later (p. 3-10): the model is a 68000 or a 68010 */
 	CFM_M68K_ERR_MEMORY,  /* the host could not map the engine's region */
 	CFM_M68K_ERR_PROTECT, /* the host could not protect the guard page, the stubs or the vector table */
-	CFM_M68K_ERR_CREATE,  /* the engine would not be created; it says why on stderr */
+	CFM_M68K_ERR_CREATE,  /* the engine would not be created; the engine may say why on stderr. Also what a host with a guest base (guest_base != 0) gets when
+	                          its reserve is under 4 GiB or the caller's stubs end past 4 GiB: that check comes before the ones of CFM_M68K_ERR_ADDRESS, and
+	                          in that case nothing is printed, the status is all there is */
 	CFM_M68K_ERR_ARGS,    /* more than CFM_M68K_MAX_ARGS arguments */
 	CFM_M68K_ERR_FAULT,   /* the routine, or the read of its vector, accessed memory that is not mapped or accessible */
 	CFM_M68K_ERR_EXCEPTION,  /* the routine raised a 68k exception (a divide by zero, an A-line trap, ...): value is the vector */
@@ -29,6 +31,10 @@ enum cfm_m68k_status {
 	CFM_M68K_ERR_DISPATCH, /* an imported native stub failed to dispatch or returned an error (m68k-classic C4) */
 	CFM_M68K_ERR_DEPTH,   /* CFM_M68K_MAX_DEPTH runs are under way already */
 	CFM_M68K_ERR_CPU_HALTED, /* the routine halted the CPU with a double bus fault: nothing runs after that */
+	CFM_M68K_ERR_ADDRESS, /* an address the open cannot use (the caller's low memory or stubs, or the host's map): address and value are it, detail says why.
+	                          Every host gets it for low memory (range, below 0x10000, alignment), for stubs (below 0x10000, alignment) and for a map of the host's
+	                          that is not a page or ends at 4 GiB. Only two refusals differ: a host with a guest base gets CFM_M68K_ERR_CREATE for a reserve
+	                          under 4 GiB and for stubs that end past 4 GiB; a host with none (the bridged one) gets this code for stubs that end past 4 GiB too */
 };
 
 #define CFM_M68K_MAX_ARGS 16u

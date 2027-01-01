@@ -111,6 +111,12 @@ static enum cfm_m68k_status fail_dispatch(struct cfm_m68k_error *err, enum cfm_m
 	return st;
 }
 
+/* An address that the open cannot use, and why; the message names the address as an address (the older refusals gave it where a size goes) */
+static enum cfm_m68k_status fail_address(struct cfm_m68k_error *err, uint32_t address, const char *why)
+{
+	return fail_dispatch(err, CFM_M68K_ERR_ADDRESS, 0, address, address, NULL, NULL, why);
+}
+
 static uint32_t round_up(uint32_t n, uint32_t to)
 {
 	return (n + to - 1) / to * to;
@@ -142,15 +148,21 @@ enum cfm_m68k_status cfm_m68k_open_config(struct cfm_m68k *m, const struct cfm_h
 		|| (c->stubs != 0 && (c->nstubs <= CFM_M68K_FIRST_NATIVE || (c->stubs & 1u) != 0)))
 		return fail(err, CFM_M68K_ERR_MEMORY, 0, 0, c->stack_size);
 	/* a guest address is any 32-bit number, and the stubs are written below, before the engine can refuse its window */
+	/* a host with a guest base says CFM_M68K_ERR_CREATE for this (reserve, stubs past 4 GiB); every other refusal, and the same stubs on a host with no
+	   guest base, say CFM_M68K_ERR_ADDRESS below */
 	if (host->guest_base != 0 && (host->guest_reserved <= UINT32_MAX
 		|| (uint64_t)c->stubs + 2 * ((uint64_t)c->nstubs + 1) > (uint64_t)UINT32_MAX + 1))
 		return fail(err, CFM_M68K_ERR_CREATE, 0, 0, c->model);
 	/* the caller's own memory must end below 4 GiB: its low memory and its stubs, one word each and the word after the last; refused before
 	   anything is mapped or pinned. The vector table's 256 entries (stubs + 2 * n) are inside this range: nstubs is above 256 */
+	if (c->lowmem != 0 && c->lowmem < M68K_LOWMEM_SIZE)
+		return fail_address(err, c->lowmem, "the low memory lies below 0x10000, where the engine keeps its own");
+	if (c->stubs != 0 && c->stubs < M68K_LOWMEM_SIZE)
+		return fail_address(err, c->stubs, "the stubs lie below 0x10000, where the engine keeps its own");
 	if (c->lowmem != 0 && !range_ok(c->lowmem, M68K_LOWMEM_SIZE))
-		return fail(err, CFM_M68K_ERR_MEMORY, 0, 0, c->lowmem);
+		return fail_address(err, c->lowmem, "the low memory does not end below 4 GiB");
 	if (c->stubs != 0 && !range_ok(c->stubs, 2u * ((uint64_t)c->nstubs + 1u)))
-		return fail(err, CFM_M68K_ERR_MEMORY, 0, 0, c->stubs);
+		return fail_address(err, c->stubs, "the stubs, and the word after the last, do not end below 4 GiB");
 	stack_len = round_up(c->stack_size, PIECE);
 	lowmem_at = STACK_AT + stack_len;
 	stubs_at = lowmem_at + (c->lowmem != 0 ? 0 : PIECE);
@@ -169,21 +181,24 @@ enum cfm_m68k_status cfm_m68k_open_config(struct cfm_m68k *m, const struct cfm_h
 	/* The address and length are kept before the close, which clears m. */
 	if (CFM_M68K_REGION_ALIGN > 1 && map_address % CFM_PAGE_SIZE != 0) {  /* the host's contract: its own pages, at least 4 KiB (also where the alignment is 4 KiB, when the map needs no extra) */
 		cfm_m68k_close(m);
-		return fail(err, CFM_M68K_ERR_MEMORY, 0, 0, map_address);
+		return fail_address(err, map_address, "the host's map does not start on a 4 KiB page");
 	}
 	shift = CFM_M68K_REGION_ALIGN > 1 ? (CFM_M68K_REGION_ALIGN - map_address % CFM_M68K_REGION_ALIGN) % CFM_M68K_REGION_ALIGN : 0;
 	m->region = m->region_map + shift;
 	m->region_address = map_address + shift;
 	/* the caller's own low memory and stubs are pinned by pages too: they are a check, the caller maps them (CFM_M68K_REGION_ALIGN) */
 	if ((c->lowmem != 0 && c->lowmem % CFM_M68K_REGION_ALIGN != 0) || (c->stubs != 0 && c->stubs % CFM_M68K_REGION_ALIGN != 0)) {
-		uint32_t bad = c->lowmem % CFM_M68K_REGION_ALIGN != 0 ? c->lowmem : c->stubs;
+		const int low = c->lowmem % CFM_M68K_REGION_ALIGN != 0;
+		const uint32_t bad = low ? c->lowmem : c->stubs;
+		char why[sizeof err->detail];
 
+		snprintf(why, sizeof why, "the %s is not a multiple of %u, the host's page", low ? "low memory" : "stubs", (unsigned)CFM_M68K_REGION_ALIGN);
 		cfm_m68k_close(m);
-		return fail(err, CFM_M68K_ERR_MEMORY, 0, 0, bad);
+		return fail_address(err, bad, why);
 	}
 	if ((uint64_t)map_address + m->region_map_length > UINT32_MAX) {  /* stack_top would be 0 (the whole map, not only the region) */
 		cfm_m68k_close(m);
-		return fail(err, CFM_M68K_ERR_MEMORY, 0, 0, length);
+		return fail_address(err, map_address, "the host's map does not end below 4 GiB");
 	}
 	m->model = c->model;
 	m->stack_top = m->region_address + lowmem_at;
@@ -840,6 +855,8 @@ int cfm_m68k_error_message(const struct cfm_m68k_error *e, char *buf, size_t cap
 			"and CPU model %u is a 68000 or a 68010", (unsigned)e->value);
 	case CFM_M68K_ERR_MEMORY:
 		return snprintf(buf, cap, "cannot map %u bytes for the 68k engine", (unsigned)e->value);
+	case CFM_M68K_ERR_ADDRESS:
+		return snprintf(buf, cap, "cannot use the address 0x%08X for the 68k engine: %s", (unsigned)e->value, e->detail);
 	case CFM_M68K_ERR_PROTECT:
 		return snprintf(buf, cap, "cannot protect the guard page and the stubs of the %u bytes of the 68k engine",
 			(unsigned)e->value);
