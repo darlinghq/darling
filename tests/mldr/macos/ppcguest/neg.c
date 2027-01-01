@@ -198,6 +198,10 @@ int main(int argc, char **argv, char **envp)
 		if (fd < 3) exit(40);
 		fin("pread_hi: ok\n", raw5(153, fd, (long)b, 1, 1, 0) == 0 ? 0 : 41);
 	}
+	if (is(m, "gtodzone")) { /* the zone pointer must not reach the host: run.sh reads the host thread's slot 8 */
+		long tv[2], tz[2];
+		fin("gtodzone: ok\n", raw5(116, (long)tv, (long)tz, 0, 0, 0) == 0 ? 0 : 41);
+	}
 	if (is(m, "gtodhole")) { /* the timezone out-pointer is in an unmapped 4K page */
 		long tv[2];
 		char *p = mmap(0, 8192, 3, 0x1002, -1, 0);

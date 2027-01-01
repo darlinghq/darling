@@ -28,6 +28,7 @@
 #include "gmem.h"
 #include "guest_sys.h"
 #include "guest_zone.h"
+#include "host/ha_cpu.h"
 #include "macho_map.h"
 #include "ppc_mach.h"
 
@@ -227,6 +228,8 @@ static enum emu_ppc_next on_syscall(struct emu_ppc_cpu *cpu, uint32_t inst)
 	case SYS_exit:
 		if (a0 > 255 || a0 == 70) die("guest exit status %u is out of range or reserved", a0);
 		fprintf(stderr, "ppcg_host: translated_blocks=%zu guest_syscalls=%llu\n", darwin_ppc_block_count(), (unsigned long long)g_syscalls);
+		/* the test reads it: guest code keeps its own thread slot there (guest_zone.h) */
+		fprintf(stderr, "ppcg_host: guest thread slot 8 = 0x%llx\n", (unsigned long long)((const uint64_t *)ha_cpu_thread_id())[8]);
 		fflush(stdout);
 		_exit((int)a0);
 	case SYS_write:

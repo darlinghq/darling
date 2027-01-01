@@ -128,6 +128,7 @@ M = [
  ("harness: ioctl FIONREAD not byte-swapped", "host", "\t\t\tput32(dst, (uint32_t)v);", "\t\t\tmemcpy(dst, &v, 4);"),
  ("harness: gettimeofday third argument ignored", "host", "if (a2) die(\"unsupported guest gettimeofday", "if (0) die(\"unsupported guest gettimeofday"),
  ("harness: gettimeofday usec dropped", "host", "put32((uint8_t *)guest_ptr(a0, 8) + 4, (uint32_t)tv.tv_usec);", "put32((uint8_t *)guest_ptr(a0, 8) + 4, 0);"),
+ ("harness: gettimeofday with a zone on the guest thread", "host", "if (guest_tod(&tv) != 0)", "if (gettimeofday(&tv, &(struct timezone){ 0, 0 }) != 0)"),
  ("harness: gettimeofday tz range unchecked", "host", "(a1 && !guest_ok(a1, 8, GMEM_PROT_WRITE))", "0"),
  ("harness: stat range unchecked", "host", "\tif (!guest_ok(g, sizeof b, GMEM_PROT_WRITE)) return EFAULT;\n", ""),
  ("harness: stat inode overflow not refused", "host", "\tif (st->st_ino > UINT32_MAX) return EOVERFLOW;\n", ""),
