@@ -4774,6 +4774,7 @@ endif()
 # iTunesLibrary without a music library
 if (TARGET iTunesLibrary)
 	darling_guest_test(ituneslibrary_library ARCHS x86_64 i386 arm64 LIBRARIES iTunesLibrary)
+	darling_guest_test(ituneslibrary_property_names ARCHS x86_64 i386 arm64 LIBRARIES iTunesLibrary)
 	foreach (arch IN ITEMS x86_64 i386 arm64)
 		if (TARGET ituneslibrary_library_${arch})
 			target_compile_definitions(ituneslibrary_library_${arch} PRIVATE DARLING=1)
