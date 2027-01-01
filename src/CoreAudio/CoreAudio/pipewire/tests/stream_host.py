@@ -79,11 +79,12 @@ def build(out):
         f'#include "{lib}/pipe_client.c"\n'
         '''#undef darling_pw_stream_lend
 #undef darling_pw_stream_lent_queue
-int t_unlocked, t_queued;
+int t_unlocked, t_queued, t_watch;
 static void* take(void* s) { darling_pw_stream_lock(s); darling_pw_stream_unlock(s); return NULL; }
 static void locked(struct darling_pw_stream* s) {
 	static int watched; pthread_t t; struct timespec end;
-	if (__atomic_add_fetch(&watched, 1, __ATOMIC_RELAXED) > 8) return;
+	/* Only where asked: a call under the lock leaves its thread waiting, which must not outlive the stream. */
+	if (!t_watch || __atomic_add_fetch(&watched, 1, __ATOMIC_RELAXED) > 8) return;
 	pthread_create(&t, NULL, take, s); clock_gettime(CLOCK_REALTIME, &end); end.tv_nsec += 50000000;
 	end.tv_sec += end.tv_nsec / 1000000000; end.tv_nsec %= 1000000000;
 	if (pthread_timedjoin_np(t, NULL, &end)) pthread_detach(t); else t_unlocked++;
@@ -108,7 +109,11 @@ out = Path(sys.argv[1]).resolve()
 build(out)
 failed = 0
 # 'quick' goes first: rtkit counts a user's requests over 20 s, which the later scenarios use up.
-for scenario in ('quick', 'unlocked', 'stop', 'destroy', 'self-stop', 'resize', 'two', 'gone', 'short', 'locked'):
+for scenario in ('quick', 'unlocked', 'stop', 'destroy', 'self-stop', 'resize', 'two', 'gone', 'short', 'locked', 'two-stops', 'cross-stop'):
+    if scenario == 'quick' and subprocess.run(['busctl', '--system', 'get-property', 'org.freedesktop.RealtimeKit1',
+            '/org/freedesktop/RealtimeKit1', 'org.freedesktop.RealtimeKit1', 'MinNiceLevel'], capture_output=True).returncode:
+        print(f'{scenario:10} skipped (no rtkit)')
+        continue
     try:
         p = subprocess.run([out / 'stream_host', scenario], capture_output=True, text=True, timeout=20,
             env=dict(os.environ, ASAN_OPTIONS='detect_leaks=0'))

@@ -112,7 +112,7 @@ OSStatus AudioHardwareImpl::start(AudioDeviceIOProcID inProcID,
 	if (!stream)
 		return kAudioHardwareBadStreamError;
 	stream->m_clientDataOwner = it->second.owner;
-	m_streams.emplace(std::make_pair(inProcID, std::unique_ptr<AudioHardwareStream>(stream)));
+	m_streams.emplace(std::make_pair(inProcID, std::shared_ptr<AudioHardwareStream>(stream)));
 	
 	// TODO: time
 	
@@ -125,10 +125,7 @@ OSStatus AudioHardwareImpl::stop(AudioDeviceIOProcID inProcID)
 	if (it == m_streams.end())
 		return kAudioHardwareNotRunningError;
 	
-	AudioHardwareStream* stream = it->second.release();
-	stream->stop();
-
-	delete stream;
+	it->second->stop();
 	m_streams.erase(it);
 	return noErr;
 }

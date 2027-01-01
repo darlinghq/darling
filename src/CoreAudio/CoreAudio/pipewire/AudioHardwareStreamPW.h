@@ -15,6 +15,7 @@ the Free Software Foundation, either version 3 of the License, or
 #include "../AudioHardwareStream.h"
 #include <CoreAudio/AudioHardware.h>
 #include <atomic>
+#include <condition_variable>
 #include <cstdint>
 #include <mutex>
 #include <thread>
@@ -37,7 +38,17 @@ public:
 	// Starts the pump thread. Not done by the constructor: the thread calls
 	// processBuffer(), which only the finished object of the derived class has.
 	void start();
+	// Ends the callbacks. On a thread that serves no stream it waits until the callback has returned and none follows;
+	// on one that does (a call from an IOProc) it does not wait, which two IOProcs stopping each other could not. It
+	// does not wait for what the pump does after its last callback.
 	void stop() override;
+	// No further callback is started. Does not wait and takes no lock of PipeWire.
+	void quit() { m_running.store(false, std::memory_order_relaxed); }
+	bool running() const { return m_running.load(std::memory_order_relaxed); }
+	static bool onPumpThread();
+	bool onOwnThread() const;
+	// Only its own IOProc has stopped it, so a start in that callback makes a new stream. Under the device's lock.
+	bool m_selfStopped = false;
 	bool valid() const { return m_stream != nullptr; }
 
 protected:
@@ -59,7 +70,6 @@ protected:
 	uint32_t blockFrames() const;
 	uint32_t frameBytes() const { return m_frameBytes; }
 	uint32_t channels() const { return m_channels; }
-	bool running() const { return m_running.load(std::memory_order_relaxed); }
 	uint64_t frameCount() const { return m_frames.load(std::memory_order_relaxed); }
 	// Returns the frame number that the block starts at.
 	uint64_t advanceFrames(uint32_t frames)
@@ -98,6 +108,9 @@ protected:
 	std::vector<uint8_t> m_scratch;
 
 	std::thread m_thread;
+	std::mutex m_endMutex;
+	std::condition_variable m_end;
+	bool m_ended = false; // no callback follows
 };
 
 #endif /* AUDIOHARDWARESTREAMPW_H */

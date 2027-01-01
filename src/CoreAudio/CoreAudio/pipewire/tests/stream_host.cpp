@@ -16,7 +16,7 @@
 #include <unistd.h>
 
 extern "C" void t_disconnect(darling_pw_stream* stream);
-extern "C" int t_unlocked, t_queued;
+extern "C" int t_unlocked, t_queued, t_watch;
 
 namespace {
 struct Client
@@ -143,6 +143,42 @@ int main(int, char** argv)
 		delete s; // as the reaper thread of the device does
 		assert(c->calls == 5);
 	}
+	else if (scenario == "two-stops")
+	{
+		c->act = slow;
+		s = play(*c);
+		inCallback(*c);
+		std::thread other([&] { s->stop(); assert(!c->inside); });
+		s->stop();
+		assert(!c->inside);
+		other.join();
+		delete s;
+	}
+	else if (scenario == "cross-stop")
+	{
+		// Each IOProc stops the other stream while both are inside: neither may wait.
+		Client other;
+		Stream* second = nullptr;
+		std::atomic<int> ready{0}, done{0};
+		auto cross = [&](Stream*& target) {
+			static thread_local bool crossed;
+			if (crossed || !second)
+				return;
+			crossed = true;
+			for (++ready; ready < 2;)
+				usleep(100);
+			target->stop();
+			++done;
+		};
+		c->act = [&] { cross(second); };
+		other.act = [&] { cross(s); };
+		s = play(*c);
+		second = play(other);
+		while (done < 2)
+			usleep(1000);
+		delete s;
+		delete second;
+	}
 	else if (scenario == "resize")
 	{
 		c->act = [&] { if (c->calls % 7 == 0) c->hw.frames = c->hw.frames == 128 ? 1024 : 128; };
@@ -190,6 +226,7 @@ int main(int, char** argv)
 	}
 	else if (scenario == "locked")
 	{
+		t_watch = 1;
 		s = play(*c);
 		running(*c, 10);
 		delete s;

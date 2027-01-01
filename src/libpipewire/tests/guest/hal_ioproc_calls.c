@@ -1,10 +1,10 @@
 // Copyright (C) 2026 Darling developers
 //
 // HAL and AudioUnit calls from inside a running IOProc or render callback, and AudioDeviceStop from another thread
-// while the IOProc runs. Each step runs in a process of its own with a time limit. Step 3 hangs today, a known fault:
-// AudioDeviceStop holds the device's lock while it waits for the IOProc, which asks for a property that takes it.
+// while the IOProc runs, which meanwhile calls the HAL. Each step runs in a process of its own with a time limit.
 #include <AudioUnit/AudioUnit.h>
 #include <CoreAudio/CoreAudio.h>
+#include <pthread.h>
 #include <signal.h>
 #include <spawn.h>
 #include <stdlib.h>
@@ -16,7 +16,7 @@
 static AudioObjectID dev;
 static AudioDeviceIOProcID proc_id;
 static AudioUnit unit;
-static volatile int calls, mode, bad;
+static volatile int calls, mode, bad, inside, stopping;
 static const char *step;
 
 static AudioObjectPropertyAddress address(AudioObjectPropertySelector s)
@@ -45,9 +45,20 @@ static void act(void)
         if (AudioObjectAddPropertyListener(dev, &a, listener, NULL) || AudioObjectRemovePropertyListener(dev, &a, listener, NULL)) bad = 1;
     } else if (mode == 1 && calls == 5) {
         if (AudioDeviceStop(dev, proc_id)) bad = 1;
-    } else if (mode == 2) {
+    } else if (mode == 9 && calls == 5) {
+        if (AudioDeviceStop(dev, proc_id)) bad = 1;
+        inside = 1;
+        usleep(200000);
+        inside = 0;
+    } else if (mode >= 4 && mode < 9) {
+        // The other thread's stop comes while this sleeps; the call after it must go through.
+        inside = 1;
         usleep(20000);
-        property(kAudioDevicePropertyDeviceIsRunningSomewhere, &v, 0);
+        if (mode == 4 && property(kAudioDevicePropertyDeviceIsRunningSomewhere, &v, 0)) bad = 1;
+        if (mode == 5 && stopping && AudioDeviceStop(dev, proc_id)) bad = 1;
+        if (mode == 6 && stopping && AudioDeviceStart(dev, proc_id)) bad = 1;
+        if (mode == 7 && stopping && AudioDeviceDestroyIOProcID(dev, proc_id)) bad = 1;
+        inside = 0;
     } else if (mode == 3 && calls == 5) {
         if (AudioOutputUnitStop(unit)) bad = 1;
     }
@@ -88,6 +99,18 @@ static int quiet(void)
     return n == calls;
 }
 
+// Stops while the IOProc sleeps. After the return no call is running and none follows.
+static void *stop_busy(void *status)
+{
+    while (!inside)
+        usleep(1000);
+    stopping = 1;
+    *(OSStatus *) status = AudioDeviceStop(dev, proc_id);
+    if (inside)
+        bad = 1;
+    return NULL;
+}
+
 static int run(int n)
 {
     AudioObjectPropertyAddress a = address(kAudioHardwarePropertyDefaultOutputDevice);
@@ -105,10 +128,27 @@ static int run(int n)
         AudioDeviceStart(dev, proc_id); sleep(1);
         return end(quiet() && calls == 5);
     }
-    if (n == 3) {
-        begin("AudioDeviceStop while the IOProc asks for a property", 2);
-        AudioDeviceStart(dev, proc_id); usleep(500000); AudioDeviceStop(dev, proc_id);
-        return end(quiet() && calls > 2);
+    if (n == 9) {
+        OSStatus status = 0;
+        begin("AudioDeviceStop after the IOProc stopped itself and goes on", 9);
+        AudioDeviceStart(dev, proc_id);
+        stop_busy(&status);
+        return end(!status && quiet() && calls == 5);
+    }
+    if (n >= 4) {
+        static const char *const names[] = { "a property", "AudioDeviceStop", "AudioDeviceStart",
+            "AudioDeviceDestroyIOProcID" };
+        static char name[100];
+        int threads = n == 8 ? 2 : 1;
+        OSStatus status[2] = { 0, 0 };
+        pthread_t t[2];
+        snprintf(name, sizeof(name), "AudioDeviceStop %s %s", n == 8 ? "by two threads at once, the IOProc asking for" :
+            "while the IOProc calls", names[n == 8 ? 0 : n - 4]);
+        begin(name, n == 8 ? 4 : n);
+        AudioDeviceStart(dev, proc_id); usleep(500000);
+        for (int i = 0; i < threads; i++) pthread_create(&t[i], NULL, stop_busy, &status[i]);
+        for (int i = 0; i < threads; i++) pthread_join(t[i], NULL);
+        return end(!status[0] && !status[1] && quiet() && calls > 2);
     }
     AudioComponentDescription d = { kAudioUnitType_Output, kAudioUnitSubType_DefaultOutput, kAudioUnitManufacturer_Apple, 0, 0 };
     AURenderCallbackStruct cb = { render, NULL };
@@ -127,19 +167,12 @@ int main(int argc, char **argv)
     setvbuf(stdout, NULL, _IONBF, 0);
     if (argc > 1)
         return run(atoi(argv[1]));
-    for (int n = 1; n <= 4; n++) {
+    for (int n = 1; n <= 9; n++) {
         char number[] = { (char) ('0' + n), 0 }, *args[] = { argv[0], number, NULL };
         pid_t child;
         int status = 0;
-        if (posix_spawn(&child, argv[0], NULL, NULL, args, environ) || waitpid(child, &status, 0) != child) {
-            printf("FAIL step %d did not run\n", n);
-            failed = 1;
-            continue;
-        }
-        int hang = WIFEXITED(status) && WEXITSTATUS(status) == 2;
-        if (n == 3 && hang)
-            printf("step 3: hangs (known fault)\n");
-        else if (!WIFEXITED(status) || WEXITSTATUS(status)) {
+        if (posix_spawn(&child, argv[0], NULL, NULL, args, environ) || waitpid(child, &status, 0) != child
+            || !WIFEXITED(status) || WEXITSTATUS(status)) {
             printf("FAIL step %d (status 0x%x)\n", n, status);
             failed = 1;
         }
