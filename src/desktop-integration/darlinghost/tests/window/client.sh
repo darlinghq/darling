@@ -119,7 +119,7 @@ for s in "${SECTIONS[@]}"; do
 		mut present dh_window_shm.h "present: only the rect was copied" 'int full = n_rects == 0 ||' 'int full = 1 ||'
 		;;
 	events)
-		section events 25
+		section events 36
 		mut events $W "1000 events through the 256 of the ring" '			dh_cchan_ring(c, 0); // after every release of ring space, so a provider with events waiting learns of it' '			(void)0;'
 		mut events $W "next_event: nothing waiting, timeout 0" 'r = dh_cchan_wait(c, 0, !end' 'r = dh_cchan_wait(c, 1, !end'
 		mut events $W "hostile events: invalid characters count as 0" '		if (e->x && !dhw_scalar_ok((uint32_t)e->x)) e->x = 0;' ''
@@ -130,6 +130,13 @@ for s in "${SECTIONS[@]}"; do
 		mut events $W "hostile events: the unknown, misplaced and out of range ones are dropped" 'if (s->is_queue ? !dhw_type_for_queue(t) : !(dhw_type_for_window(t) || t == DH_EV_PRESENT_DONE)) return 0;' ''
 		mut events $W "hostile events: the unknown, misplaced and out of range ones are dropped" '|| !dhw_scale_valid(e->code))) return 0;' '|| 0)) return 0;'
 		mut events $W "hostile ring: a head that runs away" 'return r ? DH_E_PROVIDER : n ?' 'return r ? 0 : n ?'
+		mut events $W "mouse: a button above 31, a SCROLL of 0 and a FOCUS of 77 are dropped" 'else if (t == DH_EV_SCROLL ? e->code == 0 : e->code > 31) return 0;' 'else if (t == DH_EV_SCROLL ? e->code == 0 : 0) return 0;'
+		mut events $W "mouse: a button above 31, a SCROLL of 0 and a FOCUS of 77 are dropped" 'else if (t == DH_EV_SCROLL ? e->code == 0 : e->code > 31) return 0;' 'else if (t == DH_EV_SCROLL ? 0 : e->code > 31) return 0;'
+		mut events $W "mouse: a button above 31, a SCROLL of 0 and a FOCUS of 77 are dropped" '} else if (t == DH_EV_FOCUS && e->code > 1) return 0;' '} else if (0) return 0;'
+		mut events $W "mouse: x is clamped to the largest size of the window" 'e->x = e->x < 0 ? 0 : e->x > mx ? mx : e->x;' '(void)mx;'
+		mut events $W "mouse: y is clamped to the largest size of the window" 'e->y = e->y < 0 ? 0 : e->y > my ? my : e->y;' '(void)my;'
+		mut events $W "mouse: the button of MOUSE_MOVE is 0" 'if (t == DH_EV_MOUSE_MOVE) e->code = 0;' ''
+		mut events $W "mouse: a click in the area of a window that its program made larger arrives at its true position" 'int32_t mx = (int32_t)(s->max_w - 1), my = (int32_t)(s->max_h - 1);' 'int32_t mx = 31, my = 23;'
 		;;
 	thread)
 		section thread 4
@@ -145,18 +152,22 @@ int32_t dh_present('
 		mut thread $W "two threads first on a connection" '	pthread_mutex_lock(&qmu); // two threads that are first: one opens, the other finds it' '	'
 		;;
 	lock)
-		section lock 6
+		section lock 8
+		mut lock $W "a destroy ends a present that waits for the lock: DH_E_HANDLE" '	if (dh_cchan_closing(x->c)) return DH_E_HANDLE;
+' ''
 		mut lock $W "a lock that is never released: DH_E_TIMEOUT" 'if (t - x->start >= 2000000000ull) return DH_E_TIMEOUT;' 'if (t - x->start >= 200000000000ull) return DH_E_TIMEOUT;'
 		;;
 	overflow)
-		section overflow 6
+		section overflow 8
+		mut overflow $W "a flood of dropped events: the call ends with DH_E_PROVIDER" 'if (++dropped > 4 * DHW_RING_N)' 'if (++dropped > 0x7ffffff0u)'
 		mut overflow $W "a guest that never reads: the provider ends the connection, its injects end with DH_E_DISCONNECTED" 'return r == DH_E_DISCONNECTED && dh_cchan_closing(c) ? DH_E_HANDLE : r;' 'return r == DH_E_DISCONNECTED ? DH_E_HANDLE : r;'
 		;;
 	kill)
-		section kill 11
+		section kill 13
 		mut kill $W "next_event with a wait for ever after the provider died" '		if (r != DH_OK) break;
 	}' '		if (r != DH_OK) { r = DH_E_TIMEOUT; break; }
 	}'
+		mut kill $W "a broken ring and a dead provider: DH_E_PROVIDER_GONE" 'return g ? g : DH_E_PROVIDER; }' 'return DH_E_PROVIDER; }'
 		mut kill $W "screen_info after the provider died" '	int32_t r = dh_call(conn, q, rsize, 0, m);
 	return r == DH_E_DISCONNECTED' '	int32_t r = dh_call(conn, q, rsize, 0, m);
 	if (r == DH_E_PROVIDER_GONE) r = DH_E_PROVIDER;
@@ -183,12 +194,14 @@ int32_t dh_present('
 			size) old='r->body[2] = w->region.size;' new='r->body[2] = is_queue ? w->region.size : w->region.size + DHW_OFF_PIXELS;' ;;
 			small) old='r->body[2] = w->region.size;' new='r->body[2] = is_queue ? w->region.size : w->region.size - DHW_OFF_PIXELS;' ;;
 			entry) old='r->ports[0].name = w->region.entry;' new='r->ports[0].name = is_queue ? w->region.entry : w->bell.tx;' ;;
+			screen) old='100, 60000, 0, 0, 1440, 900 }' new='100, 60000, 0, 0, 99999, 900 }' ;;
 			bell) old='r->ports[1].name = w->bell.tx;' new='r->ports[1].name = is_queue ? w->bell.tx : MACH_PORT_NULL;' ;;
 			esac; }
-		for v in size small entry bell; do
+		for v in size small entry bell screen; do
+			cnt=7; [ $v = screen ] && cnt=4
 			fakeinfo $v; SD="$RUN/fake-$v"; VAR=$v
 			python3 -I "$MUT" "$SRC" "$SD" dh_window.c "$old" "$new" || { echo "FAIL harness: fake $v does not apply"; bad=$((bad + 1)); continue; }
-			section fake 7
+			section fake $cnt
 		done
 		SD=; VAR=
 		# mutations of the client, each run against the variants it must catch: MODE-VARIANT OLD NEW
@@ -199,8 +212,10 @@ int32_t dh_present('
 			python3 -I "$MUT" "$SRC" "$m" dh_client_window.c "$o" "$nw" && python3 -I "$MUT" "$m" "$m.v" dh_window.c "$old" "$new" || { echo "FAIL harness: mutation $nm does not apply"; bad=$((bad + 1)); return; }
 			build "$m.v" || { echo "NOT CAUGHT (does not build): $label: $(head -5 "$m.v/build.log")"; bad=$((bad + 1)); return; }
 			VAR=$v runmode "$m.v" fake "$m.out"; rc=$?
-			if [ $rc -eq 1 ] && grep -q "^FAIL fake $v: create fails" "$m.out"; then echo "caught: $label ($v)"; else echo "NOT CAUGHT: $label ($v, rc $rc)"; bad=$((bad + 1)); fi
+			if [ $rc -eq 1 ] && grep -q "^FAIL fake $v: " "$m.out"; then echo "caught: $label ($v)"; else echo "NOT CAUGHT: $label ($v, rc $rc)"; bad=$((bad + 1)); fi
 		}
+		fmut size "a failed create destroys the provider's window" 'if (handle && !dup) destroy_remote(conn, handle);' ''
+		fmut screen "a screen with a visible area outside it is refused" 'si.vis_w > si.w ||' '0 ||'
 		fmut size "the region size is checked against the promised one" 'handle && body[2] == want &&' 'handle &&'
 		fmut small "a smaller region is refused too" 'handle && body[2] == want &&' 'handle &&'
 		fmut entry "a refused add fails the create" 'if (r != DH_E_HANDLE) r = DH_E_PROVIDER;' 'if (r != DH_E_HANDLE) r = DH_OK;'

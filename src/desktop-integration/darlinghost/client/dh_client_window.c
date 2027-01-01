@@ -22,7 +22,10 @@ typedef struct wst {
 	dh_ring ring;
 } wst;
 static void wst_free(void *p) { wst *s = p; pthread_mutex_destroy(&s->rmu); free(s); }
-static pthread_mutex_t qmu = PTHREAD_MUTEX_INITIALIZER;
+// One lock per stripe of connections for the first open of the queue: that call can wait for the provider for up to 10 s, and a provider that stands
+// still on one connection must not hold up another. Two connections on one stripe still share a lock.
+#define QSTRIPES 64
+static pthread_mutex_t qmu[QSTRIPES] = { [0 ... QSTRIPES - 1] = PTHREAD_MUTEX_INITIALIZER };
 
 static int32_t destroy_remote(uint32_t conn, uint32_t handle)
 {
@@ -69,7 +72,11 @@ static int32_t open_chan(uint32_t conn, uint32_t kind, const dh_window_desc *d, 
 	mach_port_t entry = dh_reply_port(&m, 0), pbell = dh_reply_port(&m, 1);
 	wst *s = NULL;
 	r = DH_E_PROVIDER;
-	if (handle && body[2] == want && MACH_PORT_VALID(entry) && MACH_PORT_VALID(pbell) && (s = calloc(1, sizeof *s))) {
+	// A handle that is already ours is a lie: refuse it, and do not destroy the window that really has that handle.
+	dh_cchan *x = handle ? dh_cchan_enter(conn, ch) : NULL;
+	int dup = x != NULL;
+	if (x) dh_cchan_leave(x);
+	if (!dup && handle && body[2] == want && MACH_PORT_VALID(entry) && MACH_PORT_VALID(pbell) && (s = calloc(1, sizeof *s))) {
 		s->handle = handle; s->is_queue = kind == DHW_KIND_QUEUE; s->max_w = d->max_w; s->max_h = d->max_h;
 		pthread_mutex_init(&s->rmu, NULL);
 		dh_cregion_desc reg = { 1, entry, (uint32_t)want, DH_MAP_READ | DH_MAP_WRITE, 1 };
@@ -84,7 +91,7 @@ static int32_t open_chan(uint32_t conn, uint32_t kind, const dh_window_desc *d, 
 		if (MACH_PORT_VALID(pbell)) mach_port_deallocate(mach_task_self(), pbell);
 		dh_cchan_bell_free(&rx, &nul);
 	}
-	if (handle) destroy_remote(conn, handle);
+	if (handle && !dup) destroy_remote(conn, handle);
 	return r;
 }
 
@@ -95,12 +102,13 @@ static dh_cchan *enter_win(uint32_t conn, uint32_t win, int32_t *err)
 	dh_cchan *c = dh_cchan_enter(conn, win);
 	*err = c ? DH_OK : DH_E_HANDLE;
 	if (c || win) return c;
-	pthread_mutex_lock(&qmu); // two threads that are first: one opens, the other finds it
+	pthread_mutex_t *qm = &qmu[conn % QSTRIPES];
+	pthread_mutex_lock(qm); // two threads that are first: one opens, the other finds it
 	if (!(c = dh_cchan_enter(conn, 0))) {
 		*err = open_chan(conn, DHW_KIND_QUEUE, NULL, &h);
 		if (!*err && !(c = dh_cchan_enter(conn, 0))) *err = DH_E_HANDLE;
 	}
-	pthread_mutex_unlock(&qmu);
+	pthread_mutex_unlock(qm);
 	if (c) *err = DH_OK;
 	return c;
 }
@@ -166,7 +174,10 @@ int32_t dh_screen_info(uint32_t conn, uint32_t index, dh_screen_info_t *out)
 	if ((r = ctl(conn, c, &q.h, sizeof q, sizeof(dhw_msg_screen_reply), &m)) == DH_OK) {
 		dh_screen_info_t si;
 		memcpy(&si, (const char *)dh_reply_body(&m, 0) + 4, sizeof si); // after the status
-		*out = si;
+		// The screen and the area of it that a window can use: a size, a scale, and a visible area that lies in it.
+		if (!si.w || !si.h || !dhw_scale_valid(si.scale_pct) || si.vis_w > si.w || si.vis_h > si.h || (int64_t)si.vis_x < (int64_t)si.x || (int64_t)si.vis_y < (int64_t)si.y ||
+		    (int64_t)si.vis_x + si.vis_w > (int64_t)si.x + si.w || (int64_t)si.vis_y + si.vis_h > (int64_t)si.y + si.h) r = DH_E_PROVIDER;
+		else *out = si;
 	}
 	dh_cchan_leave(c);
 	return r;
@@ -227,7 +238,7 @@ int32_t dh_present(uint32_t conn, uint32_t win, const dh_present_desc *pd, const
 
 // What a window or the queue may deliver, and the values of the fields that a provider could get wrong; the text of key events is in darlinghost.h.
 // 0: drop the event.
-static int sane(const wst *s, dh_event *e)
+static int sane(wst *s, dh_event *e)
 {
 	uint32_t t = e->type;
 	if (s->is_queue ? !dhw_type_for_queue(t) : !(dhw_type_for_window(t) || t == DH_EV_PRESENT_DONE)) return 0;
@@ -239,7 +250,17 @@ static int sane(const wst *s, dh_event *e)
 		if (e->code >= 54 && e->code <= 63) { e->x = e->y = 0; e->flags &= ~DH_EVF_REPEAT; }
 	} else if (t == DH_EV_KEY_UP) e->x = e->y = 0;
 	else if (t == DH_EV_TEXT && !dhw_scalar_ok(e->code)) e->code = 0;
-	else if (t == DH_EV_RESIZE && (e->x < 1 || (uint32_t)e->x > s->max_w || e->y < 1 || (uint32_t)e->y > s->max_h || !dhw_scale_valid(e->code))) return 0;
+	else if (t == DH_EV_RESIZE) {
+		if (e->x < 1 || (uint32_t)e->x > s->max_w || e->y < 1 || (uint32_t)e->y > s->max_h || !dhw_scale_valid(e->code)) return 0;
+	} else if (t >= DH_EV_MOUSE_MOVE && t <= DH_EV_SCROLL) {
+		// The provider clamps to the current size, which DH_WSET_FRAME changes without a RESIZE: the client only keeps absurd positions out, within the
+		// largest size the window can have. A button is 0 to 31.
+		if (t == DH_EV_MOUSE_MOVE) e->code = 0;
+		else if (t == DH_EV_SCROLL ? e->code == 0 : e->code > 31) return 0;
+		int32_t mx = (int32_t)(s->max_w - 1), my = (int32_t)(s->max_h - 1);
+		e->x = e->x < 0 ? 0 : e->x > mx ? mx : e->x;
+		e->y = e->y < 0 ? 0 : e->y > my ? my : e->y;
+	} else if (t == DH_EV_FOCUS && e->code > 1) return 0;
 	return 1;
 }
 
@@ -249,9 +270,14 @@ static int32_t pop_event(wst *s, dh_event *e)
 	uint32_t n = 0;
 	pthread_mutex_lock(&s->rmu);
 	int32_t r = dh_ring_pop(&s->ring, e, 1, &n);
+	int32_t k = r ? DH_E_PROVIDER : n ? (sane(s, e) ? 1 : 2) : 0;
 	pthread_mutex_unlock(&s->rmu);
-	return r ? DH_E_PROVIDER : n ? (sane(s, e) ? 1 : 2) : 0;
+	return k;
 }
+
+// The ring is broken (the provider broke its rules) or too many events were dropped: DH_E_PROVIDER, unless the provider is gone or ended the connection, which a
+// program that reconnects on those statuses must still learn.
+static int32_t broken(uint32_t conn) { int32_t g = dh_conn_check(conn, 1); return g ? g : DH_E_PROVIDER; }
 
 int32_t dh_next_event(uint32_t conn, uint32_t win, dh_event *ev, uint32_t timeout_us)
 {
@@ -265,10 +291,10 @@ int32_t dh_next_event(uint32_t conn, uint32_t win, dh_event *ev, uint32_t timeou
 		dh_event e;
 		if ((r = pop_event(s, &e)) > 0) {
 			dh_cchan_ring(c, 0); // after every release of ring space, so a provider with events waiting learns of it
-			if (r == 2) { if (++dropped > 4 * DHW_RING_N) { r = DH_E_PROVIDER; break; } continue; }
+			if (r == 2) { if (++dropped > 4 * DHW_RING_N) { r = broken(conn); break; } continue; }
 			*ev = e; r = DH_OK; break;
 		}
-		if (r < 0) break;
+		if (r < 0) { r = broken(conn); break; }
 		if (dh_cchan_closing(c)) { r = DH_E_HANDLE; break; }
 		uint64_t t = end ? dh_bell_now_ns() : 0;
 		// ANY message ends the wait, so DH_OK only says: look again
@@ -277,7 +303,7 @@ int32_t dh_next_event(uint32_t conn, uint32_t win, dh_event *ev, uint32_t timeou
 		if (r == DH_E_TIMEOUT) { // the last look, after the last wait
 			int32_t k = pop_event(s, &e);
 			if (k == 1) { dh_cchan_ring(c, 0); *ev = e; r = DH_OK; }
-			else if (k < 0) r = k;
+			else if (k < 0) r = broken(conn);
 			break;
 		}
 		if (r != DH_OK) break;

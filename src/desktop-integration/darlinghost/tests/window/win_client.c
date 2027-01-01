@@ -334,6 +334,34 @@ static void events_cases(void)
 	__atomic_store_n(&r->head, 5000u, __ATOMIC_RELEASE);
 	expect("hostile ring: a head that runs away", dh_next_event(conn, hw, &e, 0), DH_E_PROVIDER);
 	expect("hostile ring: it stays broken", dh_next_event(conn, hw, &e, 0), DH_E_PROVIDER);
+	// mouse, scroll and focus events of a window the provider never writes to (64 x 48)
+	uint32_t mw = mkwin(64, 48); dhw_region *mr = regof(mw);
+	dh_event mb[] = {
+		{ .type = DH_EV_MOUSE_DOWN, .x = -2000000000, .y = 2000000000, .code = 3 }, { .type = DH_EV_MOUSE_UP, .code = 0xFFFFFFFFu },
+		{ .type = DH_EV_MOUSE_MOVE, .x = 10, .y = 11, .code = 5 }, { .type = DH_EV_SCROLL, .code = 0 },
+		{ .type = DH_EV_SCROLL, .x = 500, .y = -3, .code = DH_SCROLL_CODE(1, -1) }, { .type = DH_EV_FOCUS, .code = 77 }, { .type = DH_EV_FOCUS, .code = 1 },
+		{ .type = DH_EV_RESIZE, .x = 32, .y = 24, .code = 100 }, { .type = DH_EV_MOUSE_DRAG, .x = 63, .y = 47, .code = 1 },
+	};
+	for (unsigned i = 0; i < sizeof mb / sizeof *mb; i++) mr->events[i] = mb[i];
+	__atomic_store_n(&mr->head, (uint32_t)(sizeof mb / sizeof *mb), __ATOMIC_RELEASE);
+	dh_event mo[12]; int mn = 0;
+	while (mn < 12 && dh_next_event(conn, mw, &mo[mn], 0) == DH_OK) mn++;
+	expect("mouse: a button above 31, a SCROLL of 0 and a FOCUS of 77 are dropped", mn, 6);
+	expect("mouse: x is clamped to the largest size of the window", mo[0].type == DH_EV_MOUSE_DOWN && mo[0].x == 0 && mo[2].x == 63, 1);
+	expect("mouse: y is clamped to the largest size of the window", mo[0].y == 47 && mo[2].y == 0, 1);
+	expect("mouse: a button of 3 is kept", mo[0].code == 3, 1);
+	expect("mouse: the button of MOUSE_MOVE is 0", mo[1].type == DH_EV_MOUSE_MOVE && mo[1].code == 0 && mo[1].x == 10 && mo[1].y == 11, 1);
+	expect("mouse: a scroll is clamped too and keeps its code", mo[2].type == DH_EV_SCROLL && mo[2].x == 63 && mo[2].y == 0 && mo[2].code == DH_SCROLL_CODE(1, -1), 1);
+	expect("mouse: FOCUS 1 is delivered", mo[3].type == DH_EV_FOCUS && mo[3].code == 1, 1);
+	expect("mouse: a RESIZE does not change the clamp", mo[5].type == DH_EV_MOUSE_DRAG && mo[5].x == 63 && mo[5].y == 47 && mo[5].code == 1, 1);
+	// a program that makes its window larger with DH_WSET_FRAME gets no RESIZE: a click in the new area arrives at its true position
+	dh_window_desc sd = desc(32, 24), big = desc(64, 48); sd.max_w = 64; sd.max_h = 48; uint32_t sw = 0;
+	expect("frame: a small window with a larger maximum", dh_window_create(conn, &sd, &sw), DH_OK);
+	expect("frame: the program makes it larger", dh_window_set(conn, sw, DH_WSET_FRAME, &big, NULL, 0), DH_OK);
+	dhw_region *sr = regof(sw); sr->events[0] = (dh_event){ .type = DH_EV_MOUSE_DOWN, .x = 60, .y = 40 };
+	__atomic_store_n(&sr->head, 1u, __ATOMIC_RELEASE);
+	dh_event se = { 0 };
+	expect("mouse: a click in the area of a window that its program made larger arrives at its true position", dh_next_event(conn, sw, &se, 0) == DH_OK && se.x == 60 && se.y == 40, 1);
 	dh_disconnect(conn);
 }
 
@@ -399,6 +427,12 @@ static int provider_took(dhw_region *r)
 }
 static _Atomic int wd_off;
 static void *watchdog(void *x) { for (int i = 0; i < 800 && !wd_off; i++) nap_ms(10); if (!wd_off) { printf("FAIL %s\nCASES %d\n", (const char *)x, ncases); _exit(1); } return x; }
+struct presone { uint32_t win; _Atomic int32_t r; _Atomic int done; };
+static void *present_once(void *x)
+{
+	struct presone *p = x; static uint32_t px_[64 * 48]; dh_present_desc d = pd(64, 48, 64, 0);
+	p->r = dh_present(conn, p->win, &d, px_, sizeof px_, NULL, 0); p->done = 1; return x;
+}
 static void lock_cases(void)
 {
 	enum { W = 64, H = 48 };
@@ -415,9 +449,31 @@ static void lock_cases(void)
 	expect("nothing was presented", r->present_count, n0);
 	__atomic_store_n(&r->lock_p, DHW_LOCK_FREE, __ATOMIC_SEQ_CST);
 	expect("the lock is free again: the next present works", dh_present(conn, win, &p, a, sizeof a, NULL, 0), DH_OK);
+	// a present that waits for the lock ends with DH_E_HANDLE when its window is destroyed, it does not hold the window for the 2 s
+	uint32_t w2 = mkwin(W, H); dhw_region *r2 = regof(w2);
+	dh_present(conn, w2, &p, a, sizeof a, NULL, 0); provider_took(r2);
+	__atomic_store_n(&r2->lock_p, DHW_LOCK_PROVIDER, __ATOMIC_SEQ_CST);
+	struct presone po = { w2, 0, 0 }; pthread_t th;
+	pthread_create(&th, 0, present_once, &po); nap_ms(200);
+	t = now_ms(); dh_window_destroy(conn, w2);
+	while (!po.done && now_ms() - t < 1500) nap_ms(2);
+	expect("a destroy ends a present that waits for the lock: DH_E_HANDLE", po.done ? po.r : 1, DH_E_HANDLE);
+	expect("and at once, not after the 2 s", now_ms() - t < 1000, 1);
+	pthread_join(th, 0);
 	dh_disconnect(conn);
 }
 
+struct flood { dhw_region *r; _Atomic int stop; };
+static void *flooder(void *x) // keeps the ring full of events of an unknown type, as a hostile provider would
+{
+	struct flood *f = x; uint32_t head = 0;
+	while (!f->stop) {
+		if (head - __atomic_load_n(&f->r->tail, __ATOMIC_ACQUIRE) >= DHW_RING_N) { sched_yield(); continue; }
+		f->r->events[head % DHW_RING_N] = (dh_event){ .type = 99 };
+		__atomic_store_n(&f->r->head, ++head, __ATOMIC_RELEASE);
+	}
+	return x;
+}
 static void overflow_cases(void)
 {
 	uint32_t win = mkwin(64, 48), idle = mkwin(64, 48); int32_t r = 0; int n = 0;
@@ -435,13 +491,30 @@ static void overflow_cases(void)
 	expect("a present says so too", dh_present(conn, win, &p0, px0, sizeof px0, NULL, 0), DH_E_DISCONNECTED);
 	expect("disconnect", dh_disconnect(conn), DH_E_DISCONNECTED);
 }
+// A window whose ring never ends in events that are dropped: dh_next_event must stop, with DH_E_PROVIDER (separate connection: the one above is gone)
+static void flood_cases(void)
+{
+	uint32_t v, md; dh_event e;
+	expect("connect", dh_connect(DH_API_VERSION, 0, &conn, &v, &md), DH_OK);
+	uint32_t win = mkwin(64, 48); struct flood f = { regof(win), 0 }; pthread_t th, wd;
+	pthread_create(&th, 0, flooder, &f);
+	pthread_create(&wd, 0, watchdog, (void *)"a flood of dropped events: the call ends with DH_E_PROVIDER");
+	int32_t r = dh_next_event(conn, win, &e, 20000000); wd_off = 1; pthread_join(wd, 0); // a long timeout: the call polls every 100 ms while the ring is empty
+	expect("a flood of dropped events: the call ends with DH_E_PROVIDER", r, DH_E_PROVIDER);
+	f.stop = 1; pthread_join(th, 0);
+	dh_disconnect(conn);
+}
 
 static void kill_cases(void)
 {
 	dh_event e = key(1); dh_screen_info_t si; uint32_t win = mkwin(64, 48), w2 = 0; dh_window_desc d = desc(64, 48); static uint32_t a[64 * 48];
 	dh_present_desc p = pd(64, 48, 64, 0);
 	expect("the queue is open", dh_screen_info(conn, 0, &si), DH_OK);
+	uint32_t bw = mkwin(64, 48); dhw_region *br = regof(bw);
+	__atomic_store_n(&br->head, 5000u, __ATOMIC_RELEASE); // a broken ring
+	expect("a broken ring: DH_E_PROVIDER while the provider lives", dh_next_event(conn, bw, &e, 0), DH_E_PROVIDER);
 	kill_provider();
+	expect("a broken ring and a dead provider: DH_E_PROVIDER_GONE", dh_next_event(conn, bw, &e, 0), DH_E_PROVIDER_GONE);
 	expect("create after the provider died", dh_window_create(conn, &d, &w2), DH_E_PROVIDER_GONE);
 	expect("set after the provider died", dh_window_set(conn, win, DH_WSET_SHOW, NULL, NULL, 0), DH_E_PROVIDER_GONE);
 	expect("screen_info after the provider died", dh_screen_info(conn, 0, &si), DH_E_PROVIDER_GONE);
@@ -516,11 +589,19 @@ static void multi_cases(void)
 static void fake_cases(const char *v)
 {
 	char n[96]; dh_window_desc d = desc(64, 48); dh_screen_info_t si; uint32_t w = 0x5a5a; int bad = 0;
+	if (!strcmp(v, "screen")) { // the provider answers SCREEN with a visible area that does not fit in the screen
+		memset(&si, 0x5a, sizeof si);
+		expect("fake screen: a visible area outside the screen is DH_E_PROVIDER", dh_screen_info(conn, 0, &si), DH_E_PROVIDER);
+		expect("fake screen: the caller's struct is not written", si.w == 0x5a5a5a5au, 1);
+		expect("fake screen: the connection still works", dh_window_create(conn, &d, &w), DH_OK);
+		expect("fake screen: disconnect", dh_disconnect(conn), DH_OK);
+		return;
+	}
 	expect("the queue is open", dh_screen_info(conn, 0, &si), DH_OK);
 	nap_ms(300);
 	int e0 = entries(), r0 = refs();
-	for (int i = 0; i < 20; i++) bad += dh_window_create(conn, &d, &w) != DH_E_PROVIDER;
-	snprintf(n, sizeof n, "fake %s: create fails with DH_E_PROVIDER, 20 times", v); expect(n, bad, 0);
+	for (int i = 0; i < 40; i++) bad += dh_window_create(conn, &d, &w) != DH_E_PROVIDER; // more than the 32 channels of a connection: a window that is not destroyed shows as DH_E_LIMIT
+	snprintf(n, sizeof n, "fake %s: create fails with DH_E_PROVIDER, 40 times", v); expect(n, bad, 0);
 	snprintf(n, sizeof n, "fake %s: the window handle is not written", v); expect(n, w, 0x5a5a);
 	nap_ms(300);
 	snprintf(n, sizeof n, "fake %s: no references left", v); expect(n, refs() - r0 > SLACK, 0);
@@ -546,7 +627,7 @@ int main(int argc, char **argv)
 	else if (!strcmp(m, "events")) events_cases();
 	else if (!strcmp(m, "thread")) thread_cases();
 	else if (!strcmp(m, "lock")) lock_cases();
-	else if (!strcmp(m, "overflow")) overflow_cases();
+	else if (!strcmp(m, "overflow")) { overflow_cases(); flood_cases(); }
 	else if (!strcmp(m, "kill")) kill_cases();
 	else if (!strcmp(m, "killwait")) killwait_cases();
 	else if (!strcmp(m, "killlock")) killlock_cases();

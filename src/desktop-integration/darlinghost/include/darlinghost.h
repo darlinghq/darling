@@ -169,9 +169,11 @@ typedef struct dh_screen_info_s {
 	uint32_t vis_w, vis_h;
 } dh_screen_info_t;
 
-/* Mouse and scroll events: x, y are surface pixels at the size and scale the client was last told (by dh_window_create, then by each
-   DH_EV_RESIZE in queue order), clamped to that size. DH_EVF_INSIDE is decided before the clamping: the pointer was inside the window.
+/* Mouse and scroll events: x, y are surface pixels at the size and scale the provider has for the window now (as set by dh_window_create, by
+   DH_WSET_FRAME, which sends no DH_EV_RESIZE for a size it granted, and by each DH_EV_RESIZE), clamped to that size by the provider. DH_EVF_INSIDE is decided before the clamping: the pointer was inside the window.
    Mouse events: code is the button, 0 left, 1 right, 2 and up the others; 0 for MOUSE_MOVE. MOUSE_DRAG comes only while a button is down.
+   The client library drops a button above 31, a SCROLL with code 0 and a FOCUS with a code above 1, and clamps x and y of mouse and scroll events
+   to the window's largest size (max_w, max_h) only; the exact clamp to the current size is the provider's.
    DH_EV_SCROLL: signs as in NSEvent deltaX and deltaY: dy above 0 scrolls up, dx above 0 left. Both 0 is never sent.
    DH_EV_RESIZE: x, y the new size in pixels, code the new scale_pct.
    DH_EV_PRESENT_DONE comes only for a present with DH_PRESENT_NOTIFY, and to an attached test driver.
