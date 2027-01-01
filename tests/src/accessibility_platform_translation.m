@@ -34,12 +34,18 @@
 typedef id (^BridgeCallback)(id<Request>);
 
 @interface FixtureDelegate : NSObject
+{
+	id _translation;
+	NSUInteger _calls;
+	BOOL _requestMatches;
+}
 @property (strong) id translation;
 @property NSUInteger calls;
 @property BOOL requestMatches;
 @end
 
 @implementation FixtureDelegate
+@synthesize translation = _translation, calls = _calls, requestMatches = _requestMatches;
 - (BridgeCallback)accessibilityTranslationDelegateBridgeCallbackWithToken:(NSString *)token
 {
 	return ^id(id<Request> request) {

@@ -32,6 +32,14 @@ extern NSString* const OBPrivacyiTunesStoreIdentifier;
 
 @interface OBTemplateView : NSView
 @property (nonatomic) NSUInteger templateIdentifier;
+@property (nonatomic, copy) NSString* title;
+@property (nonatomic, copy) NSString* bodyText;
+@property (nonatomic, retain) id symbol;
+@property (nonatomic) NSInteger contentLayoutStyle;
+- (instancetype)initWithTitle:(NSString*)title
+                     bodyText:(NSString*)bodyText
+                       symbol:(id)symbol
+           contentLayoutStyle:(NSInteger)contentLayoutStyle;
 @end
 
 @interface OBTemplatePartBulletList : NSView
@@ -51,6 +59,9 @@ extern NSString* const OBPrivacyiTunesStoreIdentifier;
 @end
 
 @interface OBTemplateContainerViewController : NSViewController
+@property (nonatomic, retain) NSButton* firstButton;
+@property (nonatomic, retain) NSButton* secondButton;
+@property (nonatomic, retain) NSButton* linkButton;
 - (instancetype)initWithFirstButtonTitle:(NSString*)firstButtonTitle
                        secondButtonTitle:(NSString*)secondButtonTitle
                          linkButtonTitle:(NSString*)linkButtonTitle;

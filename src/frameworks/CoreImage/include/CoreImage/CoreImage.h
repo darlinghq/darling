@@ -438,6 +438,7 @@
 #import <CoreImage/CIAccordionFoldTransition.h>
 #import <CoreImage/CIMaskedVariableBlur.h>
 #import <CoreImage/LightingFacePoints.h>
+#import <CoreImage/CIFilterBuiltins.h>
 #import <CoreImage/CIBarcodeGenerator.h>
 #import <CoreImage/CICodeGenerator.h>
 #import <CoreImage/CIQRCodeGenerator.h>

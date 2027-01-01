@@ -1,5 +1,6 @@
 // CFLAGS: -fobjc-arc -framework AppKit -framework WebKit
 // Copyright (C) 2026 Lubos Dolezel
+// Copyright (C) 2026 Marco Rolappe
 //
 // WKWebView and its configuration classes, from the public WebKit API:
 //   - WKWebView is an NSView with the documented initial state (empty title, no URL, not
@@ -162,8 +163,8 @@ static void testInitialState(void) {
     CHECK([view.configuration applicationNameForUserAgent] == nil, "the view's copy was taken at creation");
 }
 
-// The schemes and keys as macOS 26.7.3 answers them.
-static void testSchemesAndFileAccessKeys(void) {
+// The schemes and keys as macOS 26.7.3 answers them (picture in picture: macOS 15.8.3).
+static void testSchemesAndPrivateKeys(void) {
     for (NSString *scheme in @[@"http", @"HTTPS", @"file", @"data", @"about", @"blob", @"JavaScript", @"ftp",
             @"ws", @"wss", @"applewebdata", @"webkit-fake-url", @"safari-extension"]) {
         CHECK([WKWebView handlesURLScheme:scheme], "WebKit handles %s itself", scheme.UTF8String);
@@ -176,6 +177,7 @@ static void testSchemesAndFileAccessKeys(void) {
 
     WKWebViewConfiguration *configuration = [[WKWebViewConfiguration alloc] init];
     NSDictionary *owners = @{@"allowFileAccessFromFileURLs": configuration.preferences,
+        @"allowsPictureInPictureMediaPlayback": configuration.preferences,
         @"allowUniversalAccessFromFileURLs": configuration};
     for (NSString *key in owners) {
         id owner = owners[key];
@@ -194,6 +196,64 @@ static void testSchemesAndFileAccessKeys(void) {
     } @catch (NSException *exception) {
     }
     CHECK(copied, "a copy of the configuration keeps it");
+}
+
+// Keys without public accessors, as macOS 15.8.3 answers them.
+static void testWebViewSettingKeys(void) {
+    WKWebViewConfiguration *configuration = [[WKWebViewConfiguration alloc] init];
+    WKPreferences *preferences = configuration.preferences;
+    @try {
+        for (NSString *key in @[@"developerExtrasEnabled", @"fullScreenEnabled", @"javaScriptCanAccessClipboard"]) {
+            CHECK(![[preferences valueForKey:key] boolValue], "%s is off at first", key.UTF8String);
+            [preferences setValue:@YES forKey:key];
+            CHECK([[preferences valueForKey:key] boolValue], "%s is kept", key.UTF8String);
+            [preferences setValue:@NO forKey:key];
+            CHECK(![[preferences valueForKey:key] boolValue], "%s can be turned off again", key.UTF8String);
+            CHECK(![preferences respondsToSelector:NSSelectorFromString(key)], "%s has no public getter", key.UTF8String);
+        }
+    } @catch (NSException *exception) {
+        CHECK(NO, "preference keys: %s", exception.reason.UTF8String);
+    }
+
+    // DOMPasteAllowed can only be set under this spelling; reading it raises.
+    @try {
+        CHECK(![[preferences valueForKey:@"domPasteAllowed"] boolValue], "DOM paste is not allowed at first");
+        [preferences setValue:@YES forKey:@"DOMPasteAllowed"];
+        CHECK([[preferences valueForKey:@"domPasteAllowed"] boolValue], "DOMPasteAllowed is kept");
+    } @catch (NSException *exception) {
+        CHECK(NO, "DOMPasteAllowed: %s", exception.reason.UTF8String);
+    }
+    BOOL raised = NO;
+    @try {
+        [preferences valueForKey:@"DOMPasteAllowed"];
+    } @catch (NSException *exception) {
+        raised = [exception.name isEqual:NSUndefinedKeyException];
+    }
+    CHECK(raised, "reading DOMPasteAllowed raises NSUnknownKeyException");
+
+    @try {
+        CHECK([[configuration valueForKey:@"drawsBackground"] boolValue], "drawsBackground is on at first");
+        [configuration setValue:@NO forKey:@"drawsBackground"];
+        CHECK(![[configuration valueForKey:@"drawsBackground"] boolValue], "drawsBackground is kept");
+        CHECK(![configuration respondsToSelector:NSSelectorFromString(@"drawsBackground")], "drawsBackground has no public getter");
+        CHECK(![[[configuration copy] valueForKey:@"drawsBackground"] boolValue], "a copy keeps drawsBackground");
+        NSData *data = [NSKeyedArchiver archivedDataWithRootObject:configuration requiringSecureCoding:NO error:NULL];
+        NSKeyedUnarchiver *unarchiver = [[NSKeyedUnarchiver alloc] initForReadingFromData:data error:NULL];
+        unarchiver.requiresSecureCoding = NO;
+        WKWebViewConfiguration *restored = [unarchiver decodeObjectForKey:NSKeyedArchiveRootObjectKey];
+        CHECK(restored != nil && ![[restored valueForKey:@"drawsBackground"] boolValue], "archiving keeps drawsBackground");
+
+        WKWebView *plain = [[WKWebView alloc] initWithFrame:NSMakeRect(0, 0, 10, 10)];
+        CHECK([[plain valueForKey:@"drawsBackground"] boolValue], "a view draws its background at first");
+        [plain setValue:@NO forKey:@"drawsBackground"];
+        CHECK(![[plain valueForKey:@"drawsBackground"] boolValue], "the view keeps drawsBackground");
+        CHECK([[plain.configuration valueForKey:@"drawsBackground"] boolValue], "the configuration is not changed by the view");
+        CHECK(![plain respondsToSelector:NSSelectorFromString(@"drawsBackground")], "the view has no public getter");
+        WKWebView *clear = [[WKWebView alloc] initWithFrame:NSMakeRect(0, 0, 10, 10) configuration:configuration];
+        CHECK(![[clear valueForKey:@"drawsBackground"] boolValue], "a view takes drawsBackground from its configuration");
+    } @catch (NSException *exception) {
+        CHECK(NO, "drawsBackground: %s", exception.reason.UTF8String);
+    }
 }
 
 static void testFailingLoad(void) {
@@ -583,7 +643,7 @@ static void testBackendSeam(void) {
 int main(void) {
     @autoreleasepool {
         testInitialState();
-        testSchemesAndFileAccessKeys();
+        testSchemesAndPrivateKeys();
         testFailingLoad();
         testLoadKinds();
         testOverlappingAndStop();
@@ -592,6 +652,7 @@ int main(void) {
         testUserScriptsAndController();
         testPreferencesAndConfiguration();
         testDataStore();
+        testWebViewSettingKeys();
         testBackendSeam();
     }
     if (failures) {

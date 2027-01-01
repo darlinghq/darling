@@ -344,6 +344,8 @@ add_framework(AVFoundation
         src/AVCaptureVideoDataOutputInternal.m
         src/AVCaptureVideoDataOutput.m
         src/camera/DarlingCameraBackend.m
+        src/audio/DarlingAudioCapture.m
+        src/audio/DarlingAudioSamples.c
         src/camera/DarlingCameraFrame.c
         src/screen/DarlingScreenCaptureBackend.m
         src/AVCaptureVideoPreviewLayerInternal.m
@@ -472,6 +474,7 @@ add_framework(AVFoundation
         src/AVSampleBufferDisplayLayerContentLayer.m
         src/AVSampleBufferDisplayLayerInternal.m
         src/AVSampleBufferDisplayLayer.m
+        src/DarlingVideoLayerImage.m
         src/AVSampleBufferVideoRenderer.m
         src/AVVideoPerformanceMetricsInternal.m
         src/AVVideoPerformanceMetrics.m
@@ -547,9 +550,11 @@ add_framework(AVFoundation
         swscale
 )
 
-# The camera and screen capture backends are internal to AVFoundation, so their C functions are not exported.
+# The capture backends are internal to AVFoundation, so their C functions are not exported.
 set_source_files_properties(
     src/camera/DarlingCameraBackend.m
+    src/audio/DarlingAudioCapture.m
+    src/audio/DarlingAudioSamples.c
     src/camera/DarlingCameraFrame.c
     src/screen/DarlingScreenCaptureBackend.m
     PROPERTIES COMPILE_OPTIONS "-fvisibility=hidden"

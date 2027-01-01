@@ -18,10 +18,28 @@
 */
 
 #include <Foundation/Foundation.h>
+#import <CoreGraphics/CGGeometry.h>
 #import <AVFoundation/AVCaptureConnection.h>
+#import <AVFoundation/AVMediaFormat.h>
+
+@class AVMetadataObject;
+
+typedef NS_ENUM(NSInteger, AVCaptureOutputDataDroppedReason) {
+	AVCaptureOutputDataDroppedReasonNone = 0,
+	AVCaptureOutputDataDroppedReasonLateData = 1,
+	AVCaptureOutputDataDroppedReasonOutOfBuffers = 2,
+	AVCaptureOutputDataDroppedReasonDiscontinuity = 3,
+};
 
 @interface AVCaptureOutput : NSObject
 
 @property(nonatomic, readonly) NSArray<AVCaptureConnection *> *connections;
+- (nullable AVCaptureConnection *)connectionWithMediaType:(AVMediaType _Nonnull)mediaType;
+
+- (nullable AVMetadataObject *)transformedMetadataObjectForMetadataObject:(AVMetadataObject *)metadataObject connection:(AVCaptureConnection *)connection API_AVAILABLE(macos(10.15), ios(6.0), macCatalyst(14.0), tvos(17.0)) API_UNAVAILABLE(visionos);
+- (CGRect)metadataOutputRectOfInterestForRect:(CGRect)rectInOutputCoordinates API_AVAILABLE(macos(10.15), ios(7.0), macCatalyst(14.0), tvos(17.0)) API_UNAVAILABLE(visionos);
+- (CGRect)rectForMetadataOutputRectOfInterest:(CGRect)rectInMetadataOutputCoordinates API_AVAILABLE(macos(10.15), ios(7.0), macCatalyst(14.0), tvos(17.0)) API_UNAVAILABLE(visionos);
+@property(nonatomic, readonly, getter=isDeferredStartSupported) BOOL deferredStartSupported API_AVAILABLE(macos(26.0), ios(26.0), macCatalyst(26.0), tvos(26.0)) API_UNAVAILABLE(visionos) API_UNAVAILABLE(watchos);
+@property(nonatomic, getter=isDeferredStartEnabled) BOOL deferredStartEnabled API_AVAILABLE(macos(26.0), ios(26.0), macCatalyst(26.0), tvos(26.0)) API_UNAVAILABLE(visionos) API_UNAVAILABLE(watchos);
 
 @end

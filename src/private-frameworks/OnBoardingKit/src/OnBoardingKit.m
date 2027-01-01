@@ -41,6 +41,33 @@ NSString* const OBPrivacyiTunesStoreIdentifier     = @"com.apple.iTunesStore";
 
 @implementation OBTemplateView
 @synthesize templateIdentifier;
+@synthesize title = _title;
+@synthesize bodyText = _bodyText;
+@synthesize symbol = _symbol;
+@synthesize contentLayoutStyle = _contentLayoutStyle;
+
+- (instancetype)initWithTitle:(NSString*)title
+                     bodyText:(NSString*)bodyText
+                       symbol:(id)symbol
+           contentLayoutStyle:(NSInteger)contentLayoutStyle
+{
+	if ((self = [super initWithFrame:NSZeroRect]))
+	{
+		_title = [title copy];
+		_bodyText = [bodyText copy];
+		_symbol = [symbol retain];
+		_contentLayoutStyle = contentLayoutStyle;
+	}
+	return self;
+}
+
+- (void)dealloc
+{
+	[_title release];
+	[_bodyText release];
+	[_symbol release];
+	[super dealloc];
+}
 @end
 
 @implementation OBTemplatePartBulletList
@@ -97,6 +124,12 @@ NSString* const OBPrivacyiTunesStoreIdentifier     = @"com.apple.iTunesStore";
 	NSString* _firstButtonTitle;
 	NSString* _secondButtonTitle;
 	NSString* _linkButtonTitle;
+	NSButton* _firstButton;
+	NSButton* _secondButton;
+	NSButton* _linkButton;
+	BOOL _firstButtonSet;
+	BOOL _secondButtonSet;
+	BOOL _linkButtonSet;
 }
 
 - (instancetype)initWithFirstButtonTitle:(NSString*)firstButtonTitle
@@ -112,8 +145,74 @@ NSString* const OBPrivacyiTunesStoreIdentifier     = @"com.apple.iTunesStore";
 	return self;
 }
 
+- (NSButton*)firstButton
+{
+	if (!_firstButton && !_firstButtonSet)
+	{
+		_firstButton = [[OBBoldTrayButton alloc] initWithFrame:NSZeroRect];
+		if (_firstButtonTitle)
+		{
+			[_firstButton setTitle:_firstButtonTitle];
+		}
+	}
+	return _firstButton;
+}
+
+- (void)setFirstButton:(NSButton*)firstButton
+{
+	NSButton* old = _firstButton;
+	_firstButton = [firstButton retain];
+	_firstButtonSet = YES;
+	[old release];
+}
+
+- (NSButton*)secondButton
+{
+	if (!_secondButton && !_secondButtonSet)
+	{
+		_secondButton = [[OBLinkTrayButton alloc] initWithFrame:NSZeroRect];
+		if (_secondButtonTitle)
+		{
+			[_secondButton setTitle:_secondButtonTitle];
+		}
+	}
+	return _secondButton;
+}
+
+- (void)setSecondButton:(NSButton*)secondButton
+{
+	NSButton* old = _secondButton;
+	_secondButton = [secondButton retain];
+	_secondButtonSet = YES;
+	[old release];
+}
+
+- (NSButton*)linkButton
+{
+	if (!_linkButton && !_linkButtonSet)
+	{
+		_linkButton = [[OBLinkTrayButton alloc] initWithFrame:NSZeroRect];
+		if (_linkButtonTitle)
+		{
+			[_linkButton setTitle:_linkButtonTitle];
+		}
+	}
+	return _linkButton;
+}
+
+- (void)setLinkButton:(NSButton*)linkButton
+{
+	NSButton* old = _linkButton;
+	_linkButton = [linkButton retain];
+	_linkButtonSet = YES;
+	[old release];
+}
+
 - (void)dealloc
 {
+	[_firstButton release];
+	[_secondButton release];
+	[_linkButton release];
 	[_firstButtonTitle release];
 	[_secondButtonTitle release];
 	[_linkButtonTitle release];

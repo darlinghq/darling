@@ -5,6 +5,9 @@
  * *len is the number of bytes sent, 0 as the length means up to the end of the file, and the offset selects
  * where in the file to start.
  */
+// sys/socket.h declares sendfile() only without _POSIX_C_SOURCE, which the CTest build defines. Undeclared, the
+// offset would be passed as an int.
+#undef _POSIX_C_SOURCE
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>

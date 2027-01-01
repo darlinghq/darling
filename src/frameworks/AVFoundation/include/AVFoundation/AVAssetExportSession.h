@@ -62,7 +62,7 @@ typedef NS_ENUM(NSInteger, AVAssetExportSessionStatus) {
 	AVAssetExportSessionStatusCompleted = 3,
 	AVAssetExportSessionStatusFailed = 4,
 	AVAssetExportSessionStatusCancelled = 5,
-};
+} NS_SWIFT_NAME(AVAssetExportSession.Status);
 
 @class AVAssetExportSessionInternal;
 

@@ -6,7 +6,13 @@
 // The DOM classes of the proxies: each method is carried out by the same method of the runner's
 // DOM object, whose handle the proxy holds (WKR_SCRIPT_DOM_INVOKE of WKRValue.h).
 
+#ifdef DARLING_WEBKIT_LEGACY_UIKIT
+#import <Foundation/Foundation.h>
+#import <WebKit/DOM.h>
+@class WebView;
+#else
 #import <AppKit/AppKit.h>
+#endif
 #import "WKRScript.h"
 
 // Performs the selector on the runner's object. Raises the DOM exception it raised, if any; nil if

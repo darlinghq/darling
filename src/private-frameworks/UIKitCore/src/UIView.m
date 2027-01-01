@@ -20,6 +20,7 @@
 #import "UIKitCoreAppearancePrivate.h"
 #import "UIViewExtrasPrivate.h"
 #import "UIKitLayoutPrivate.h"
+#import "DarlingLayoutEngine.h"
 #import <QuartzCore/QuartzCore.h>
 #import <objc/runtime.h>
 #import "UIKitNibCoding.h"
@@ -46,6 +47,8 @@ const CGSize UILayoutFittingExpandedSize = {10000, 10000};
 	BOOL _clearsContextBeforeDrawing;
 	BOOL _drawsContent;
 	BOOL _opaque;
+	/* When something the layout engine keeps of the view, or of a view inside of it, last changed (CoreAutoLayout/DarlingLayoutItem.h). */
+	uint64_t _layoutChangedAt, _layoutSubtreeChangedAt;
 }
 
 /* In UIView+AutoLayout.m. */
@@ -164,11 +167,13 @@ static BOOL overridesDrawRect(Class cls)
 		return;
 	_UIViewWillSetAnimatableProperty(self, @"bounds");
 	[_layer setBounds:bounds];
-	_UIViewLayoutInputsDidChange(self);
+	if (CGSizeEqualToSize(old.size, bounds.size) && [self _layoutIgnoresBoundsOrigin])
+		_UIViewDidScrollLayout(self);
+	else
+		_UIViewGeometryDidChange(self);
 	if (!CGSizeEqualToSize(old.size, bounds.size)) {
 		if (_autoresizesSubviews)
 			[self _resizeSubviewsFromSize:old.size];
-		[self setNeedsLayout];
 		if (_drawsContent && (_contentMode == UIViewContentModeRedraw))
 			[self setNeedsDisplay];
 	}
@@ -185,7 +190,7 @@ static BOOL overridesDrawRect(Class cls)
 		return;
 	_UIViewWillSetAnimatableProperty(self, @"position");
 	[_layer setPosition:center];
-	_UIViewLayoutInputsDidChange(self);
+	_UIViewGeometryDidChange(self);
 }
 
 - (CGAffineTransform)transform
@@ -268,15 +273,23 @@ static BOOL overridesDrawRect(Class cls)
 - (void)invalidateIntrinsicContentSize
 {
 	_UIViewIntrinsicSizeDidInvalidate(self);
-	[[[self superview] layer] setNeedsLayout];
+	[[self superview] _subviewIntrinsicContentSizeDidChange:self];
 }
+
+/* For a superview that places its subviews by their intrinsic sizes, as AppSupportUI's containers do: it is not laid
+ * out for this by itself. */
+- (void)_subviewIntrinsicContentSizeDidChange:(UIView *)subview {}
 
 - (UIEdgeInsets)layoutMargins { return _UIViewEffectiveLayoutMargins(self, _layoutMargins); }
 
 - (void)setLayoutMargins:(UIEdgeInsets)margins
 {
+	// QUIRK: margins that the view already has ask for no layout, also not inside its own layoutSubviews.
+	// Not documented. Evidence: observed on macOS 26.7.3 (Catalyst, tier 2). Test: uikit_cell_same_values.
+	if (UIEdgeInsetsEqualToEdgeInsets(_layoutMargins, margins))
+		return;
 	_layoutMargins = margins;
-	_UIViewLayoutInputsDidChange(self);
+	_UIViewLayoutInsetsDidChange(self);
 	[self setNeedsLayout];
 	[self layoutMarginsDidChange];
 }
@@ -308,6 +321,24 @@ static BOOL overridesDrawRect(Class cls)
 		return controller;
 	return _superview;
 }
+
+/* What the layout engine keeps of the view (its lists of subviews, constraints and guides, its flags and its intrinsic size) is
+ * to be read again. The constraints of a stack view are made from what its arranged views answer. */
+void _UIViewLayoutListsDidChange(UIView *view)
+{
+	uint64_t stamp = DarlingLayoutNextStamp();
+	BOOL read = YES;
+	while (view != nil) {
+		if (read)
+			view->_layoutChangedAt = stamp;
+		view->_layoutSubtreeChangedAt = stamp;
+		view = view->_superview;
+		read = read && [view isKindOfClass:[UIStackView class]];
+	}
+}
+
+- (uint64_t)_layoutChangedAt { return _layoutChangedAt; }
+- (uint64_t)_layoutSubtreeChangedAt { return _layoutSubtreeChangedAt; }
 
 - (UIViewController *)_viewController
 {
@@ -372,10 +403,15 @@ static BOOL isSubviewOf(UIView *view, UIView *superview)
 	UIWindow *oldWindow = [view window];
 	UIWindow *newWindow = [self window];
 	if (view->_superview == self) {
-		/* Reordering within the same superview: no move callbacks. */
+		/* Reordering within the same superview: no move callbacks, and nothing
+		 * at all for a view that is there already. */
+		NSUInteger last = [_subviews count] - 1;
+		if ([_subviews indexOfObjectIdenticalTo:view] == MIN((NSUInteger)MAX(index, 0), last) && [view->_layer superlayer] == _layer)
+			return;
 		[_subviews removeObjectIdenticalTo:view];
 		NSUInteger at = MIN((NSUInteger)MAX(index, 0), [_subviews count]);
 		[_subviews insertObject:view atIndex:at];
+		_UIViewLayoutListsDidChange(self);
 		[view->_layer removeFromSuperlayer];
 		[self _insertLayerOfSubviewAtIndex:at];
 		return;
@@ -388,20 +424,22 @@ static BOOL isSubviewOf(UIView *view, UIView *superview)
 		_UIViewWillLeaveSuperview(view, oldSuperview);
 		[oldSuperview willRemoveSubview:view];
 		[oldSuperview->_subviews removeObjectIdenticalTo:view];
-		[oldSuperview setNeedsLayout];
+		_UIViewLayoutListsDidChange(oldSuperview);
 	}
 	[view->_layer removeFromSuperlayer];
 	NSUInteger at = MIN((NSUInteger)MAX(index, 0), [_subviews count]);
 	[_subviews insertObject:view atIndex:at];
 	view->_superview = self;
+	_UIViewLayoutListsDidChange(view);
+	_UIViewLayoutListsDidChange(self);
 	[self _insertLayerOfSubviewAtIndex:at];
 	_UIViewNoteConstraintClass(view);
-	_UIViewLayoutInputsDidChange(self);
+	_UIViewLayoutSubviewAdded(self, view);
 	[view didMoveToSuperview];
 	if (oldWindow != newWindow)
 		[view _propagateDidMoveToWindow];
 	[self didAddSubview:view];
-	[self setNeedsLayout];
+	/* The change of the sublayers has asked for a layout of the receiver. */
 	[view setNeedsLayout];
 }
 
@@ -454,6 +492,7 @@ static BOOL isSubviewOf(UIView *view, UIView *superview)
 	if (index1 < 0 || index2 < 0 || index1 >= count || index2 >= count || index1 == index2)
 		return;
 	[_subviews exchangeObjectAtIndex:(NSUInteger)index1 withObjectAtIndex:(NSUInteger)index2];
+	_UIViewLayoutListsDidChange(self);
 	for (UIView *subview in _subviews)
 		[subview->_layer removeFromSuperlayer];
 	for (NSUInteger i = 0; i < [_subviews count]; i++)
@@ -478,7 +517,6 @@ static BOOL isSubviewOf(UIView *view, UIView *superview)
 	[self didMoveToSuperview];
 	if (oldWindow != nil)
 		[self _propagateDidMoveToWindow];
-	[superview setNeedsLayout];
 }
 
 - (void)didAddSubview:(UIView *)subview {}
@@ -534,8 +572,14 @@ static BOOL isSubviewOf(UIView *view, UIView *superview)
 	UIViewController *controller = _viewController;
 	[controller viewWillLayoutSubviews];
 	_UIViewApplyConstraintLayout(self);
-	[self layoutSubviews];
+	BOOL outer = _UIViewSetLayingOut(self, YES);
+	@try {
+		[self layoutSubviews];
+	} @finally {
+		_UIViewSetLayingOut(self, outer);
+	}
 	[controller viewDidLayoutSubviews];
+	[controller _presentationContextDidLayOut];
 }
 
 #pragma mark - Hit testing and coordinates
@@ -673,7 +717,9 @@ static CGRect convertRect(CGRect rect, CGPoint (^convert)(CGPoint))
 	if (hidden == [_layer isHidden])
 		return;
 	[_layer setHidden:hidden];
-	_UIViewLayoutInputsDidChange(self);
+	/* A stack view leaves it out of its arrangement; other layouts do not see this. */
+	if ([_superview isKindOfClass:[UIStackView class]])
+		_UIViewLayoutInputsDidChange(self);
 	[_superview setNeedsLayout];
 }
 - (BOOL)clearsContextBeforeDrawing { return _clearsContextBeforeDrawing; }

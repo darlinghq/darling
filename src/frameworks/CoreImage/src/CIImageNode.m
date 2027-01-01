@@ -41,12 +41,12 @@ static double smoothstep(double t)
     return t * t * (3 - 2 * t);
 }
 
-static double toLinear(double v)
+double CIToLinear(double v)
 {
     return v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4);
 }
 
-static double fromLinear(double v)
+double CIFromLinear(double v)
 {
     return v <= 0.0031308 ? v * 12.92 : 1.055 * pow(v, 1 / 2.4) - 0.055;
 }
@@ -55,15 +55,15 @@ static CIPixel pixelFromSRGB(double r, double g, double b, double a)
 {
     CIPixel p;
     a = clamp01(a);
-    p.r = toLinear(clamp01(r)) * a;
-    p.g = toLinear(clamp01(g)) * a;
-    p.b = toLinear(clamp01(b)) * a;
+    p.r = CIToLinear(clamp01(r)) * a;
+    p.g = CIToLinear(clamp01(g)) * a;
+    p.b = CIToLinear(clamp01(b)) * a;
     p.a = a;
     return p;
 }
 
 /* Device and sRGB components are taken as they are; other colours are matched to sRGB first. */
-static CIPixel pixelFromColor(CIColor *color)
+CIPixel CIPixelFromColor(CIColor *color)
 {
     size_t count = [color numberOfComponents];
     const CGFloat *components = [color components];
@@ -478,6 +478,7 @@ static CIPixel over(CIPixel top, CIPixel bottom)
     CIImageNode *_input;
     double _radius;
     long _reach;        // how far the blur goes beyond a pixel
+    BOOL _box;          // all pixels within the reach weigh the same
 }
 @end
 
@@ -521,7 +522,7 @@ static void convolve(const CIPixel *in, CIPixel *out, long length, long step, co
         // The part of the normal distribution over each pixel; what lies beyond the reach goes to all of them.
         double scale = 1 / (_radius * M_SQRT2), total = erf((_reach + 0.5) * scale);
         for (long k = 0; k < count; k++) {
-            weights[k] = (erf((k - _reach + 0.5) * scale) - erf((k - _reach - 0.5) * scale)) / 2 / total;
+            weights[k] = _box ? 1.0f / count : (erf((k - _reach + 0.5) * scale) - erf((k - _reach - 0.5) * scale)) / 2 / total;
         }
         // Along the rows, which stay clear where the input has none, then along the columns.
         for (long y = 0; y < sourceHeight; y++) {
@@ -558,6 +559,108 @@ static void convolve(const CIPixel *in, CIPixel *out, long length, long step, co
 }
 @end
 
+@interface CICombineNode : CIImageNode {
+@public
+    CIImageNode *_inputs[3];
+    void (*_function)(CIPixel *first, const CIPixel *second, const CIPixel *third, long count);
+}
+@end
+
+@implementation CICombineNode
+- (void) getPixels: (CIPixel *) dst count: (long) count x: (double) x y: (double) y dx: (double) dx dy: (double) dy {
+    // Not on the stack: a chain of images can be long.
+    CIPixel *other = calloc(2 * count, sizeof(CIPixel));
+    memset(dst, 0, count * sizeof(CIPixel));
+    if (other == NULL) {
+        return;
+    }
+    [_inputs[0] getPixels: dst count: count x: x y: y dx: dx dy: dy];
+    [_inputs[1] getPixels: other count: count x: x y: y dx: dx dy: dy];
+    [_inputs[2] getPixels: other + count count: count x: x y: y dx: dx dy: dy];
+    _function(dst, other, other + count, count);
+    free(other);
+}
+- (CIPixel) pixelAtX: (double) x y: (double) y {
+    CIPixel pixel;
+    [self getPixels: &pixel count: 1 x: x y: y dx: 1 dy: 0];
+    return pixel;
+}
+- (CIImageNode *) nodeForArea: (CGRect) area {
+    CIImageNode *inputs[3];
+    BOOL changed = NO;
+    for (int i = 0; i < 3; i++) {
+        inputs[i] = [_inputs[i] nodeForArea: area];
+        changed |= inputs[i] != _inputs[i];
+    }
+    return changed ? [CIImageNode nodeByCombining: inputs[0] with: inputs[1] and: inputs[2] function: _function
+        extent: _extent] : self;
+}
+- (void) dealloc {
+    for (int i = 0; i < 3; i++) {
+        [_inputs[i] release];
+    }
+    [super dealloc];
+}
+@end
+
+/* The pixels of the edges of a rect going on outwards. */
+@interface CIEdgeNode : CIImageNode {
+@public
+    CIImageNode *_input;
+    CGRect _rect;
+}
+@end
+
+@implementation CIEdgeNode
+static double held(double v, double low, double length)
+{
+    return length < 1 ? low + length / 2 : fmin(fmax(v, low + 0.5), low + length - 0.5);
+}
+- (CIPixel) pixelAtX: (double) x y: (double) y {
+    return [_input pixelAtX: held(x, _rect.origin.x, _rect.size.width)
+                          y: held(y, _rect.origin.y, _rect.size.height)];
+}
+- (CIImageNode *) nodeForArea: (CGRect) area {
+    CIImageNode *input = [_input nodeForArea: _rect];
+    return input == _input ? self : [input nodeByClampingToRect: _rect];
+}
+- (void) dealloc {
+    [_input release];
+    [super dealloc];
+}
+@end
+
+#pragma mark Colours
+
+@interface CIPixelMapNode : CIImageNode {
+@public
+    CIImageNode *_input;
+    void (*_function)(CIPixel *pixels, long count, const void *context);
+    NSData *_context;
+}
+@end
+
+@implementation CIPixelMapNode
+- (CIPixel) pixelAtX: (double) x y: (double) y {
+    CIPixel pixel = [_input pixelAtX: x y: y];
+    _function(&pixel, 1, [_context bytes]);
+    return pixel;
+}
+- (void) getPixels: (CIPixel *) dst count: (long) count x: (double) x y: (double) y dx: (double) dx dy: (double) dy {
+    [_input getPixels: dst count: count x: x y: y dx: dx dy: dy];
+    _function(dst, count, [_context bytes]);
+}
+- (CIImageNode *) nodeForArea: (CGRect) area {
+    CIImageNode *input = [_input nodeForArea: area];
+    return input == _input ? self : [input nodeByMappingPixels: _function context: _context];
+}
+- (void) dealloc {
+    [_input release];
+    [_context release];
+    [super dealloc];
+}
+@end
+
 @implementation CIImageNode
 - (void) getPixels: (CIPixel *) dst count: (long) count x: (double) x y: (double) y dx: (double) dx dy: (double) dy {
     for (long i = 0; i < count; i++) {
@@ -582,7 +685,7 @@ static void convolve(const CIPixel *in, CIPixel *out, long length, long step, co
 
 + (CIImageNode *) nodeWithColor: (CIColor *) color {
     CIColorNode *node = [[[CIColorNode alloc] init] autorelease];
-    node->_pixel = pixelFromColor(color);
+    node->_pixel = CIPixelFromColor(color);
     return node;
 }
 
@@ -618,7 +721,7 @@ static void convolve(const CIPixel *in, CIPixel *out, long length, long step, co
     node->_width = width;
     node->_height = height;
     for (int i = 0; i < 256; i++) {
-        node->_linear[i] = toLinear(i / 255.0);
+        node->_linear[i] = CIToLinear(i / 255.0);
     }
     node->_extent = CGRectMake(0, 0, width, height);
     return node;
@@ -630,8 +733,8 @@ static CIGradientNode *gradientNode(int kind, CGPoint point, CIColor *color0, CI
     node->_kind = kind;
     node->_x0 = point.x;
     node->_y0 = point.y;
-    node->_color0 = pixelFromColor(color0);
-    node->_color1 = pixelFromColor(color1);
+    node->_color0 = CIPixelFromColor(color0);
+    node->_color1 = CIPixelFromColor(color1);
     return node;
 }
 
@@ -695,8 +798,8 @@ static CGRect circleExtent(CGPoint center, double radius)
     node->_centerY = center.y;
     node->_width = width;
     node->_sharpness = sharpness;
-    node->_color0 = pixelFromColor(color0);
-    node->_color1 = pixelFromColor(color1);
+    node->_color0 = CIPixelFromColor(color0);
+    node->_color1 = CIPixelFromColor(color1);
     return node;
 }
 
@@ -725,6 +828,16 @@ static CGRect circleExtent(CGPoint center, double radius)
     return node;
 }
 
+- (CIImageNode *) nodeByMappingPixels: (void (*)(CIPixel *pixels, long count, const void *context)) function
+                              context: (NSData *) context {
+    CIPixelMapNode *node = [[[CIPixelMapNode alloc] init] autorelease];
+    node->_input = [self retain];
+    node->_function = function;
+    node->_context = [context retain];
+    node->_extent = _extent;
+    return node;
+}
+
 - (CIImageNode *) nodeByCompositingOverNode: (CIImageNode *) background {
     CIOverNode *node = [[[CIOverNode alloc] init] autorelease];
     node->_top = [self retain];
@@ -732,6 +845,54 @@ static CGRect circleExtent(CGPoint center, double radius)
     if (!CGRectIsInfinite(_extent) && !CGRectIsInfinite(background->_extent)) {
         node->_extent = CGRectUnion(_extent, background->_extent);
     }
+    return node;
+}
+
++ (CIImageNode *) nodeByCombining: (CIImageNode *) first with: (CIImageNode *) second and: (CIImageNode *) third
+                         function: (void (*)(CIPixel *first, const CIPixel *second, const CIPixel *third, long count)) function
+                           extent: (CGRect) extent {
+    CICombineNode *node = [[[CICombineNode alloc] init] autorelease];
+    node->_inputs[0] = [first retain];
+    node->_inputs[1] = [second retain];
+    node->_inputs[2] = [third retain];
+    node->_function = function;
+    node->_extent = extent;
+    return node;
+}
+
+- (BOOL) isColor: (CIPixel *) color {
+    if (![self isKindOfClass: [CIColorNode class]]) {
+        return NO;
+    }
+    *color = ((CIColorNode *) self)->_pixel;
+    return YES;
+}
+
++ (CIImageNode *) nodeWithPixel: (CIPixel) pixel {
+    CIColorNode *node = [[[CIColorNode alloc] init] autorelease];
+    node->_pixel = pixel;
+    return node;
+}
+
+- (CIImageNode *) nodeByBoxBlurringWithReach: (long) reach {
+    if (reach < 1) {
+        return self;
+    }
+    CIBlurNode *node = [[[CIBlurNode alloc] init] autorelease];
+    node->_input = [self retain];
+    node->_radius = reach;
+    node->_reach = reach;
+    node->_box = YES;
+    if (!CGRectIsInfinite(_extent)) {
+        node->_extent = CGRectInset(_extent, -reach, -reach);
+    }
+    return node;
+}
+
+- (CIImageNode *) nodeByClampingToRect: (CGRect) rect {
+    CIEdgeNode *node = [[[CIEdgeNode alloc] init] autorelease];
+    node->_input = [self retain];
+    node->_rect = rect;
     return node;
 }
 
@@ -774,7 +935,7 @@ static void makeCurve(void)
         union { float value; uint32_t bits; } low = {0}, high = {1}, middle;
         while (high.bits - low.bits > 1) {
             middle.bits = low.bits + (high.bits - low.bits) / 2;
-            if (byte(fromLinear(middle.value)) >= k) {
+            if (byte(CIFromLinear(middle.value)) >= k) {
                 high = middle;
             } else {
                 low = middle;
@@ -847,11 +1008,15 @@ BOOL CIImageNodeRender(CIImageNode *node, CGRect area, void *data, size_t rowByt
                 }
                 continue;
             }
-            double c[4] = {p.r, p.g, p.b, clamp01(p.a)};
+            double alpha = p.a > 0 ? p.a : 0;
+            double c[4] = {p.r, p.g, p.b, clamp01(alpha)};
             if (!linear) {
                 for (int i = 0; i < 3; i++) {
                     // The curve applies to the colour, not to the colour times alpha.
-                    c[i] = c[3] > 0 ? fromLinear(clamp01(c[i] / c[3])) * c[3] : 0;
+                    // QUIRK: an alpha above 1 (from a colour matrix bias or an addition) is not limited before this, only
+                    // the bytes that come out of it. Not documented. Evidence: black-box observation on macOS 26.7.3
+                    // (tier 2). Test: coreimage_color_filters (CIColorMatrix with a bias of the alpha).
+                    c[i] = alpha > 0 ? clamp01(CIFromLinear(clamp01(c[i] / alpha)) * alpha) : 0;
                 }
             }
             if (layout < 0) {

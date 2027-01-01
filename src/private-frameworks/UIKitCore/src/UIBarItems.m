@@ -198,18 +198,22 @@
 			width = [image size].width + 16;
 		} else {
 			[button setTitle:[self title] forState:UIControlStateNormal];
+			CGFloat size = _UIKitHasMacIdiom() ? 13 : 17;
 			if (_style == UIBarButtonItemStyleDone)
-				[[button titleLabel] setFont:[UIFont boldSystemFontOfSize:17]];
+				[[button titleLabel] setFont:[UIFont boldSystemFontOfSize:size]];
 			else
-				[[button titleLabel] setFont:[UIFont systemFontOfSize:17]];
+				[[button titleLabel] setFont:[UIFont systemFontOfSize:size]];
 			UILabel *measure = [[UILabel alloc] initWithFrame:CGRectZero];
 			[measure setFont:[[button titleLabel] font]];
 			[measure setText:[self title]];
 			width = ceil([measure sizeThatFits:CGSizeMake(CGFLOAT_MAX, CGFLOAT_MAX)].width) + 16;
 		}
-		if (_tintColor != nil) {
-			[button setTintColor:_tintColor];
-			[button setTitleColor:_tintColor forState:UIControlStateNormal];
+		/* On glass a button has the color of text, on its tint a prominent one is white. */
+		UIColor *color = !_UIKitBarsHaveGlass() ? _tintColor
+			: _style == UIBarButtonItemStyleDone ? [UIColor whiteColor] : _tintColor ?: [UIColor labelColor];
+		if (color != nil) {
+			[button setTintColor:color];
+			[button setTitleColor:color forState:UIControlStateNormal];
 		}
 		[button setEnabled:[self isEnabled]];
 		[button addTarget:self action:@selector(_fire) forControlEvents:UIControlEventTouchUpInside];

@@ -26,6 +26,7 @@
 
 #include <HIToolbox/HITheme.h>
 #include "HIToolboxPrivate.h"
+#include <CoreGraphics/CGStylePrivate.h>
 #include <CoreText/CoreText.h>
 #include <math.h>
 #include <string.h>
@@ -1044,16 +1045,43 @@ OSStatus HIThemeDrawFocusRect(const HIRect *inRect, Boolean inHasFocus, CGContex
 	return noErr;
 }
 
+// What is drawn between the two calls gets one focus ring as a group: a transparency layer, composited with a focus ring
+// style. With kHIThemeFocusRingOnly only the ring is painted, so a control can be drawn again just for its outline.
+//
+// QUIRK: the blue of the ring at half opacity, and its width of two pixels. Not documented. Evidence: black-box
+// observation on macOS 10.14.4 and 26.7.3 (tier 2, the same pixels on both) of the ring around filled rectangles, over
+// a transparent and a white background. Test: test_quirk_focus_ring_pixels in tests/src/hitheme_focus.c
 OSStatus HIThemeBeginFocus(CGContextRef inContext, HIThemeFocusRing inRing, void *inReserved)
 {
 	if (inContext == NULL)
 		return paramErr;
-	if (inRing > kHIThemeFocusRingBelow)
-		return paramErr;
+
+	CGFocusRingStyle ring;
+	memset(&ring, 0, sizeof(ring));
+	ring.alpha = 0.5;
+	ring.radius = 2;
+	switch (inRing)
+	{
+		case kHIThemeFocusRingOnly:
+			ring.ordering = kCGFocusRingOrderingNone;
+			break;
+		case kHIThemeFocusRingAbove:
+			ring.ordering = kCGFocusRingOrderingAbove;
+			break;
+		case kHIThemeFocusRingBelow:
+			ring.ordering = kCGFocusRingOrderingBelow;
+			break;
+		default:
+			return paramErr;
+	}
+
+	CGColorRef color = CGColorCreateGenericRGB(60 / 255.0, 154 / 255.0, 252 / 255.0, 1);
+	CGStyleRef style = CGStyleCreateFocusRingWithColor(&ring, color);
 	CGContextSaveGState(inContext);
-	CGColorRef ring = CGColorCreateGenericRGB(0.30, 0.60, 0.95, 0.75);
-	CGContextSetShadowWithColor(inContext, CGSizeZero, 3, ring);
-	CGColorRelease(ring);
+	CGContextSetStyle(inContext, style);
+	CGContextBeginTransparencyLayer(inContext, NULL);
+	CGStyleRelease(style);
+	CGColorRelease(color);
 	return noErr;
 }
 
@@ -1061,6 +1089,7 @@ OSStatus HIThemeEndFocus(CGContextRef inContext)
 {
 	if (inContext == NULL)
 		return paramErr;
+	CGContextEndTransparencyLayer(inContext);
 	CGContextRestoreGState(inContext);
 	return noErr;
 }
@@ -1912,20 +1941,22 @@ OSStatus _HIThemeDrawMonochromeButton(const HIRect *inBounds, const HIThemeButto
 		case kThemeCheckBoxSmall:
 		case kThemeCheckBoxMini:
 		{
-			// A square of 12 pixels at the left, with an X when it is on, a dash when mixed, a second outline when pressed
-			CGRect box = CGRectMake(x, y + floor((h - 12) / 2), 12, 12);
+			// A square of 12 pixels, or less in a lower control, at the left, with an X when it is on, a dash when mixed, a second
+			// outline when pressed
+			int size = (int) (h > 12 ? 12 : h);
+			CGRect box = CGRectMake(x, y + floor((h - size) / 2), size, size);
 
-			monoFill(inContext, box.origin.x, box.origin.y, 12, 12, false);
+			monoFill(inContext, box.origin.x, box.origin.y, size, size, false);
 			monoFrame(inContext, box);
 			if (pressed)
 				monoFrame(inContext, CGRectInset(box, 1, 1));
 			if (mixed)
-				monoFill(inContext, box.origin.x + 3, box.origin.y + 5, 6, 2, true);
+				monoFill(inContext, box.origin.x + 3, box.origin.y + size / 2 - 1, size - 6, 2, true);
 			else if (on)
-				for (int i = 1; i < 11; i++)
+				for (int i = 1; i < size - 1; i++)
 				{
 					monoFill(inContext, box.origin.x + i, box.origin.y + i, 1, 1, true);
-					monoFill(inContext, box.origin.x + 11 - i, box.origin.y + i, 1, 1, true);
+					monoFill(inContext, box.origin.x + size - 1 - i, box.origin.y + i, 1, 1, true);
 				}
 			label = CGRectMake(x + 17, y, w > 17 ? w - 17 : 0, h);
 			break;
@@ -1934,16 +1965,18 @@ OSStatus _HIThemeDrawMonochromeButton(const HIRect *inBounds, const HIThemeButto
 		case kThemeRadioButtonSmall:
 		case kThemeRadioButtonMini:
 		{
-			// A circle of 12 pixels at the left, with a black dot when it is on, a second outline when pressed
-			CGRect box = CGRectMake(x, y + floor((h - 12) / 2), 12, 12);
+			// A circle of 12 pixels, or less in a lower control, at the left, with a black dot when it is on, a second outline when
+			// pressed
+			int size = (int) (h > 12 ? 12 : h);
+			CGRect box = CGRectMake(x, y + floor((h - size) / 2), size, size);
 
-			monoRoundRect(inContext, box, 6, 0, true);
+			monoRoundRect(inContext, box, size / 2, 0, true);
 			if (pressed)
-				monoRoundRect(inContext, CGRectInset(box, 1, 1), 5, -1, true);
+				monoRoundRect(inContext, CGRectInset(box, 1, 1), size / 2 - 1, -1, true);
 			if (mixed)
-				monoFill(inContext, box.origin.x + 3, box.origin.y + 5, 6, 2, true);
+				monoFill(inContext, box.origin.x + 3, box.origin.y + size / 2 - 1, size - 6, 2, true);
 			else if (on)
-				monoRoundRect(inContext, CGRectInset(box, 3, 3), 3, 1, false);
+				monoRoundRect(inContext, CGRectInset(box, 3, 3), size / 2 - 3, 1, false);
 			label = CGRectMake(x + 17, y, w > 17 ? w - 17 : 0, h);
 			break;
 		}
@@ -2301,7 +2334,8 @@ OSStatus HIThemeDrawTrack(const HIThemeTrackDrawInfo *inDrawInfo, const HIRect *
 	else if (L.scrollBar)
 	{
 		CGRect whole = toLocal(L.body, frame, inOrientation);
-		fillGradientRect(inContext, whole, gray(0.97), gray(0.94));
+		Boolean flat = (inDrawInfo->attributes & kHIThemeTrackIndexedColors) != 0;
+		fillGradientRect(inContext, whole, gray(flat ? 238 / 255.0 : 0.97), gray(flat ? 238 / 255.0 : 0.94));
 		setStroke(inContext, gray(0.84));
 		CGContextSetLineWidth(inContext, 1);
 		CGContextStrokeRect(inContext, CGRectInset(whole, 0.5, 0.5));

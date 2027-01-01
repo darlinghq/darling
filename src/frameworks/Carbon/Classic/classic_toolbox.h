@@ -143,8 +143,14 @@ enum { CLASSIC_TB_STUB_BYTES = 2 * (1 + CLASSIC_TB_OS_SLOTS + CLASSIC_TB_TOOL_SL
 enum { CLASSIC_TB_STUB_AREA_BYTES = CLASSIC_TB_STUB_BYTES };
 void classic_tb_set_traps(struct classic_tb *tb, const struct classic_tb_trap *traps, size_t ntraps, uint32_t base);
 
-/* Standard File's globals start as the default directory: SFSaveDisk the negative of its volume's reference number, CurDirStore its
-   directory ID. They are set when the first accessor asks, if both are still 0 (Standard File itself sets them after each dialog). */
+/* The folder that the program was launched from, in which Standard File starts (Inside Macintosh: Files, Standard File Package, "Setting the
+   Current Directory"): a default directory that the program sets before its first dialog does not change that. The launcher tells it; until
+   then, and in a host that does not, it is 0, 0. */
+void classic_tb_set_launch_directory(int16_t vol, int32_t dir);
+int classic_tb_launch_directory(int16_t *vol, int32_t *dir);
+
+/* Standard File's globals start as the folder of the launch, else as the default directory: SFSaveDisk the negative of its volume's reference
+   number, CurDirStore its directory ID. They are set when the first accessor asks, if both are still 0 (Standard File itself sets them after each dialog). */
 const char *classic_tb_start_standard_file(struct classic_tb *tb, const struct classic_tb_env *env);
 
 /* The accessors of the low-memory globals (LMGetCurDirStore and its siblings read these). With no block bound they answer 0. */

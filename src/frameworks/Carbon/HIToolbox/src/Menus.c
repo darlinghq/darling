@@ -30,6 +30,7 @@
 // items out of range follows what the 10.14 Menu Manager does (black-box observation, tier 2;
 // the probe results are recorded with the tests in tests/src/carbon_menus.c).
 
+#include <CoreGraphics/CGSPresentation.h>
 #include <HIToolbox/Menus.h>
 #include <HIToolbox/CarbonEventsCore.h>
 #include <HIToolbox/CarbonEvents.h>
@@ -75,7 +76,7 @@ struct MenuItem
 	CFStringRef title;
 	UInt8 iconType;         // SetMenuItemIconHandle()
 	SInt16 iconID;          // SetItemIcon()
-	Handle icon;            // the program's; icons are not drawn
+	Handle icon;            // the program's
 	MenuCommand command;
 	MenuItemAttributes attributes;
 	UInt8 modifiers;
@@ -85,6 +86,7 @@ struct MenuItem
 	MenuRef submenu;        // retained
 	MenuID submenuID;       // the submenu named by ID (SetMenuItemHierarchicalID), 0 for none
 	bool submenuByMark;     // the command key hMenuCmd: the mark is the ID of the submenu
+	UInt8 formCode;         // a command key of $1C to $1F, which is no key: see isFormCode()
 	UInt32 refCon;
 	UInt32 indent;
 	SInt16 fontID;
@@ -123,6 +125,8 @@ struct OpaqueMenuRef
 	bool sizeInvalid;
 	// The menu definition function of the application that sizes, draws and tracks the menu (SetMenuDefinition), or NULL
 	void* defProc;
+	// The width of the title in the menu bar of the classic screen (_HIClassicScreenSetMenuTitleWidth), or 0 for the usual one
+	SInt16 classicTitleWidth;
 };
 
 static pthread_mutex_t g_menuLock;
@@ -161,7 +165,6 @@ static ItemCount g_insertedCount;
 static ItemCount g_insertedCapacity;
 
 static MenuRef g_rootMenu;           // the root menu object, made by the first AcquireRootMenu()
-static bool g_menuBarVisible = true;
 static MenuID g_hilitedMenuID;
 
 static CFTypeID g_menuTypeID;
@@ -730,35 +733,81 @@ OSStatus SetRootMenu(MenuRef inMenu)
 // Macintosh volume I, Menu Manager, "The Menu Bar"), whether the bar is shown or not
 SInt16 _HIMenuBarPreferredHeight(void)
 {
-	return _HIClassicScreenOn() ? 20 : 22;
+	return _HIClassicScreenOn() ? _HIClassicScreenMenuBarHeight() : 22;
 }
 
 SInt16 GetMBarHeight(void)
 {
-	if (!g_menuBarVisible)
+	if (!IsMenuBarVisible())
 		return 0;
 	return _HIMenuBarPreferredHeight();
 }
 
+// The mode and options of the menu bar and the Dock are CoreGraphics' presentation options of the process, which
+// AppKit's NSApplicationPresentationOptions and +[NSMenu setMenuBarVisible:] read and write as well. The bits below
+// are NSApplicationPresentationOptions; how they correspond was observed through the public calls of both frameworks
+// on macOS 10.14.4 (GUESS: kUIModeContentSuppressed with options, which was not observed, follows the other modes).
+enum
+{
+	kPresentationAutoHideDock = 1 << 0,
+	kPresentationHideDock = 1 << 1,
+	kPresentationAutoHideMenuBar = 1 << 2,
+	kPresentationHideMenuBar = 1 << 3,
+};
+
+// Each kUIOption beside the presentation option of the same meaning. The last one does not need a hidden Dock.
+static const struct
+{
+	SystemUIOptions option;
+	unsigned long presentation;
+	bool needsHiddenDock;
+} g_uiOptions[] = {
+	{kUIOptionDisableAppleMenu, 1 << 4, false},
+	{kUIOptionDisableProcessSwitch, 1 << 5, true},
+	{kUIOptionDisableForceQuit, 1 << 6, true},
+	{kUIOptionDisableSessionTerminate, 1 << 7, true},
+	{kUIOptionDisableHide, 1 << 8, false},
+};
+
+static SystemUIMode g_systemUIMode = kUIModeNormal;
+static SystemUIOptions g_systemUIOptions;
+
+static unsigned long presentationFor(SystemUIMode mode, SystemUIOptions options)
+{
+	static const unsigned long modes[] = {
+		[kUIModeNormal] = 0,
+		[kUIModeContentSuppressed] = kPresentationAutoHideDock,
+		[kUIModeContentHidden] = kPresentationHideDock,
+		[kUIModeAllHidden] = kPresentationHideDock | kPresentationHideMenuBar,
+		[kUIModeAllSuppressed] = kPresentationAutoHideDock | kPresentationAutoHideMenuBar,
+	};
+	unsigned long result = modes[mode];
+
+	if (options & kUIOptionAutoShowMenuBar)
+		result = (result & ~(unsigned long) kPresentationHideMenuBar) | kPresentationAutoHideMenuBar;
+
+	bool dockHidden = result & (kPresentationAutoHideDock | kPresentationHideDock);
+
+	for (size_t i = 0; i < sizeof(g_uiOptions) / sizeof(g_uiOptions[0]); i++)
+		if ((options & g_uiOptions[i].option) && (dockHidden || !g_uiOptions[i].needsHiddenDock))
+			result |= g_uiOptions[i].presentation;
+	return result;
+}
+
 void HideMenuBar(void)
 {
-	g_menuBarVisible = false;
-	_HIRedrawMenuBar();
+	SetSystemUIMode(kUIModeAllHidden, 0);
 }
 
 void ShowMenuBar(void)
 {
-	g_menuBarVisible = true;
-	_HIRedrawMenuBar();
+	SetSystemUIMode(kUIModeNormal, 0);
 }
 
 Boolean IsMenuBarVisible(void)
 {
-	return g_menuBarVisible;
+	return !(_CGSPresentationOptions() & (kPresentationAutoHideMenuBar | kPresentationHideMenuBar));
 }
-
-static SystemUIMode g_systemUIMode = kUIModeNormal;
-static SystemUIOptions g_systemUIOptions;
 
 OSStatus SetSystemUIMode(SystemUIMode inMode, SystemUIOptions inOptions)
 {
@@ -767,20 +816,43 @@ OSStatus SetSystemUIMode(SystemUIMode inMode, SystemUIOptions inOptions)
 
 	g_systemUIMode = inMode;
 	g_systemUIOptions = inOptions;
-	// The modes that hide or suppress the menu bar take it off the screen; the options that let
-	// the pointer bring it back are not acted on
-	if (inMode == kUIModeNormal || inMode == kUIModeContentSuppressed)
-		ShowMenuBar();
-	else
-		HideMenuBar();
+	// A hidden or suppressed menu bar is off the screen; nothing brings it back when the pointer is at the edge
+	_CGSSetPresentationOptions(presentationFor(inMode, inOptions));
+	_HIRedrawMenuBar();
 	return noErr;
 }
 
 SystemUIMode GetSystemUIMode(SystemUIOptions* outOptions)
 {
+	unsigned long current = _CGSPresentationOptions();
+	SystemUIMode mode = g_systemUIMode;
+	SystemUIOptions options = g_systemUIOptions;
+
+	// AppKit changed them since: the mode and options that stand for what it set
+	if (current != presentationFor(mode, options))
+	{
+		bool dockHidden = current & kPresentationHideDock;
+		bool dockSuppressed = current & kPresentationAutoHideDock;
+
+		options = 0;
+		if (current & kPresentationHideMenuBar)
+			mode = kUIModeAllHidden;
+		else if (current & kPresentationAutoHideMenuBar)
+		{
+			mode = dockHidden ? kUIModeAllHidden : dockSuppressed ? kUIModeAllSuppressed : kUIModeNormal;
+			if (!dockSuppressed)
+				options = kUIOptionAutoShowMenuBar;
+		}
+		else
+			mode = dockHidden ? kUIModeContentHidden : dockSuppressed ? kUIModeContentSuppressed : kUIModeNormal;
+
+		for (size_t i = 0; i < sizeof(g_uiOptions) / sizeof(g_uiOptions[0]); i++)
+			if (current & g_uiOptions[i].presentation)
+				options |= g_uiOptions[i].option;
+	}
 	if (outOptions)
-		*outOptions = g_systemUIOptions;
-	return g_systemUIMode;
+		*outOptions = options;
+	return mode;
 }
 
 void FlashMenuBar(MenuID menuID)
@@ -1055,6 +1127,20 @@ OSStatus GetMenuItemModifiers(MenuRef inMenu, MenuItemIndex inItem, UInt8* outMo
 	return noErr;
 }
 
+// The characters $1C to $1F in the place of the command key are no key: $1C says that the icon number is a script code, $1D that the
+// icon ('ICON') is reduced to 16 by 16 pixels, $1E that it is a small icon ('SICN'), $1F is reserved (Inside Macintosh: Macintosh
+// Toolbox Essentials, Menu Manager, "SetItemCmd"). On macOS 10.14.4 (i386) GetItemCmd gives them back and
+// GetMenuItemCommandKey says 0. Test: carbon_menu_item_icons.
+static bool isFormCode(UInt16 key)
+{
+	return key >= 0x1C && key <= 0x1F;
+}
+
+UInt8 _HIMenuItemFormCode(MenuRef inMenu, MenuItemIndex inItem)
+{
+	return isItem(inMenu, inItem) ? itemAt(inMenu, inItem)->formCode : 0;
+}
+
 OSStatus SetMenuItemCommandKey(MenuRef inMenu, MenuItemIndex inItem, Boolean inSetVirtualKey, UInt16 inKey)
 {
 	if (!isItem(inMenu, inItem))
@@ -1063,7 +1149,8 @@ OSStatus SetMenuItemCommandKey(MenuRef inMenu, MenuItemIndex inItem, Boolean inS
 
 	// hMenuCmd is no command key
 	item->submenuByMark = !inSetVirtualKey && inKey == hMenuCmd;
-	item->commandKey = item->submenuByMark ? 0 : inKey;
+	item->formCode = !inSetVirtualKey && isFormCode(inKey) ? (UInt8) inKey : 0;
+	item->commandKey = item->submenuByMark || item->formCode ? 0 : inKey;
 	if (inSetVirtualKey)
 		item->attributes |= kMenuItemAttrUseVirtualKey;
 	else
@@ -1155,7 +1242,7 @@ MenuRef GetApplicationDockTileMenu(void)
 	return g_dockTileMenu;
 }
 
-// The icon of an item: kept and given back, not drawn (as the title icon). The handle stays the program's. An item that
+// The icon of an item (drawn for the types itemIcon() of MenuTracking.m knows). The handle stays the program's. An item that
 // is not there is paramErr (observed on Mojave 10.14.4 i386).
 OSStatus SetMenuItemIconHandle(MenuRef inMenu, MenuItemIndex inItem, UInt8 inIconType, Handle inIconHandle)
 {
@@ -2597,6 +2684,50 @@ void _HIMenuGetItem(MenuRef menu, MenuItemIndex index, struct HIMenuItemInfo* in
 	info->submenu = submenuOf(item);
 	info->indent = item->indent;
 	info->style = item->style;
+	info->iconID = item->iconID;
+	info->iconType = item->iconType;
+	info->icon = item->icon;
+	info->formCode = item->formCode;
+}
+
+// For programs that lay out their menu bar themselves on the classic screen (_HIClassicScreenBegin): the title takes exactly this width in
+// the menu bar, with its text at the left end and no space added. 0 is the usual title, with space on both sides of its text.
+OSStatus _HIClassicScreenSetMenuTitleWidth(MenuRef menu, SInt16 width)
+{
+	if (!isMenu(menu) || width < 0)
+		return paramErr;
+
+	lockMenus();
+	bool changed = menu->classicTitleWidth != width;
+	menu->classicTitleWidth = width;
+	unlockMenus();
+	if (changed)
+		_HIMenuBarChanged();
+	return noErr;
+}
+
+SInt16 _HIMenuClassicTitleWidth(MenuRef menu)
+{
+	return menu->classicTitleWidth;
+}
+
+static SInt16 g_classicBarStart = 10;
+
+// Where the first title begins, in pixels from the left end of the menu bar of the classic screen
+OSStatus _HIClassicScreenSetMenuBarStart(SInt16 start)
+{
+	if (start < 0)
+		return paramErr;
+	bool changed = g_classicBarStart != start;
+	g_classicBarStart = start;
+	if (changed)
+		_HIMenuBarChanged();
+	return noErr;
+}
+
+SInt16 _HIClassicScreenMenuBarStart(void)
+{
+	return g_classicBarStart;
 }
 
 CFStringRef _HIMenuTitle(MenuRef menu)
@@ -3279,8 +3410,9 @@ OSStatus SetMenuItemData(MenuRef inMenu, MenuItemID inItem, Boolean inIsCommandI
 		SetMenuItemText(inMenu, index, inData->text);
 	if (flags & kMenuItemDataMark)
 		item->mark = inData->mark;
-	// An item whose submenu is named by its mark reads as having no command key: writing that back keeps the submenu
-	if (characterKey && !(item->submenuByMark && !inData->cmdKey))
+	// An item whose submenu is named by its mark reads as having no command key, and so does one with a form code: writing that
+	// back keeps them
+	if (characterKey && !((item->submenuByMark || item->formCode) && !inData->cmdKey))
 		SetMenuItemCommandKey(inMenu, index, false, inData->cmdKey);
 	if (virtualKey)
 		SetMenuItemCommandKey(inMenu, index, true, inData->cmdVirtualKey);

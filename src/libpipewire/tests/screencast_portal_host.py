@@ -33,7 +33,7 @@ PROBE = r"""
 #include <sys/wait.h>
 #include <unistd.h>
 
-enum { PORTAL_OK, PORTAL_DENY, PORTAL_CANCEL, PORTAL_NO_STREAMS, PORTAL_SLOW, PORTAL_VANISH };
+enum { PORTAL_OK, PORTAL_DENY, PORTAL_CANCEL, PORTAL_NO_STREAMS, PORTAL_SLOW, PORTAL_VANISH, PORTAL_CLOSES };
 
 #define SCREENCAST_IFACE "org.freedesktop.portal.ScreenCast"
 #define REQUEST_IFACE "org.freedesktop.portal.Request"
@@ -319,6 +319,15 @@ static void serve_portal(int mode, int ready_fd)
 					if (mode == PORTAL_NO_STREAMS) send_response(connection, 0, NULL);
 					else send_response(connection, 0, build_start_response);
 				}
+				else if (mode == PORTAL_CLOSES && dbus_message_is_method_call(message, SCREENCAST_IFACE, "OpenPipeWireRemote"))
+				{
+					DBusMessage *closed = dbus_message_new_signal(SESSION_PATH, "org.freedesktop.portal.Session", "Closed");
+
+					dbus_message_set_destination(closed, dbus_message_get_sender(message));
+					dbus_connection_send(connection, closed, NULL);
+					dbus_connection_flush(connection);
+					dbus_message_unref(closed);
+				}
 				dbus_message_unref(reply);
 			}
 			dbus_message_unref(message);
@@ -430,6 +439,7 @@ int main(int argc, char **argv)
 			CHECK(second >= 0 && second != first);
 			close(first);
 			close(second);
+			CHECK(!darling_screencast_session_ended(session));
 			streams = darling_screencast_session_streams(session, &stream_count);
 			CHECK(stream_count == 1);
 			if (stream_count == 1)
@@ -466,6 +476,23 @@ int main(int argc, char **argv)
 	CHECK(portal > 0);
 	CHECK(darling_screencast_session_create(&api, &config,
 		&(struct darling_screencast_session *) { NULL }) == DARLING_SCREENCAST_DENIED);
+	stop_portal(portal);
+
+	/* The user stops the sharing: the portal closes the session, which then needs no Close. */
+	reset();
+	portal = start_portal(PORTAL_CLOSES);
+	CHECK(portal > 0);
+	{
+		struct darling_screencast_session *session = NULL;
+		int wait;
+
+		CHECK(darling_screencast_session_create(&api, &config, &session) == DARLING_SCREENCAST_OK);
+		for (wait = 0; session && wait < 200 && !darling_screencast_session_ended(session); wait++)
+			usleep(10000);
+		CHECK(session && darling_screencast_session_ended(session));
+		if (session)
+			darling_screencast_session_destroy(session);
+	}
 	stop_portal(portal);
 
 	reset();
