@@ -18,9 +18,12 @@
 #include <stdlib.h>
 #include <unistd.h>
 #include <string.h>
+#include <fcntl.h>
+#include <mach/mach_time.h>
+#include "dh_log.h"
 
 enum { FL_OFF = 1 };
-static atomic_int n_open, n_close, n_done, n_starts, n_creates;
+static atomic_int n_open, n_close, n_done, n_starts, n_creates; static atomic_uint n_overruns; // overruns: ticks of an offscreen clock that the provider skipped because it woke too late
 enum { ST_NONE, ST_WAIT, ST_QUEUED, ST_DONE, START_CAP = 64 }; // a device channel waits for its start; at most START_CAP starts held at once
 static _Atomic uint32_t cached_period; // the last device period seen, so that an open sizes its ring without asking CoreAudio (which takes 1 to 140 ms)
 struct au {
@@ -41,6 +44,8 @@ struct au {
 	uint32_t ring, block, xflags;
 	uint32_t fill_delay_ms; // test only
 	int query, off;                    // a device query channel (no region, doorbell or engine); an offscreen connection
+	int clocked;                       // an offscreen channel that takes its frames by a clock (not DHA_X_FAST)
+	dispatch_source_t tmr, tmr_dead; uint64_t t0, period_ns, done_ticks; uint32_t tick_frames; float *tbuf; // the offscreen clock: tick k is due at t0 + k * period_ns
 };
 
 // Copies the engine's clock into the page. Like the engine's own seqlock: odd, release fence, fields, even.
@@ -63,6 +68,41 @@ static void publish(struct au *s)
 }
 
 static void space(void *ctx) { struct au *s = ctx; publish(s); dh_bell_ring(s->bell); }
+
+// The offscreen clock: what a device does, without one. 480 frames every 10 ms at 48000 Hz, tick k due at t0 + k * period against one fixed start, so a late tick does
+// not move the next one. A wake that finds ticks overdue takes at most PACE_CATCHUP of them at once (a device callback that is late does not play more than it has), and counts
+// the others as overruns. Frames the client has not written are silence and an underrun in the engine's clock, as on a device.
+enum { PACE_CATCHUP = 2 };
+static uint64_t now_ns(void)
+{
+	static mach_timebase_info_data_t tb;
+	if (!tb.denom) mach_timebase_info(&tb);
+	return mach_absolute_time() * tb.numer / tb.denom;
+}
+static void pace_tick(void *ctx)
+{
+	struct au *s = ctx; dh_aeng *e = atomic_load_explicit(&s->e, memory_order_acquire);
+	if (!e) return;
+	uint64_t due = (now_ns() - s->t0) / s->period_ns + 1, n = due > s->done_ticks ? due - s->done_ticks : 0; uint32_t took_all = 0;
+	if (n > PACE_CATCHUP) { atomic_fetch_add(&n_overruns, (unsigned)(n - PACE_CATCHUP)); s->done_ticks += n - PACE_CATCHUP; n = PACE_CATCHUP; }
+	for (uint64_t i = 0; i < n; i++) { uint32_t took = 0; dh_aeng_pull(e, s->tbuf, s->tick_frames, &took); took_all += took; s->done_ticks++; }
+	if (n) publish(s);
+	if (took_all) dh_bell_ring(s->bell);
+}
+static void pace_start(struct au *s)
+{
+	if (!s->clocked || s->tmr) return;
+	s->tick_frames = s->d.period_frames ? s->d.period_frames : DH_AENG_OFFSCREEN_PERIOD;
+	s->period_ns = (uint64_t)s->tick_frames * 1000000000ull / (s->d.rate_hz ? s->d.rate_hz : DH_AENG_OFFSCREEN_RATE);
+	s->tbuf = calloc((size_t)s->tick_frames * s->d.channels, sizeof(float));
+	if (!s->tbuf) return;
+	s->t0 = now_ns(); s->done_ticks = 0;
+	s->tmr = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0));
+	if (!s->tmr) return;
+	dispatch_set_context(s->tmr, s); dispatch_source_set_event_handler_f(s->tmr, pace_tick);
+	dispatch_source_set_timer(s->tmr, dispatch_time(DISPATCH_TIME_NOW, (int64_t)s->period_ns), s->period_ns, s->period_ns / 10);
+	dispatch_resume(s->tmr);
+}
 
 // The ring to ask the engine for: the guest's request is two blocks, and a device ring must hold max(2 * block, 2 * period + block).
 // period 0: no device sink, or none found.
@@ -97,7 +137,7 @@ static int32_t au_open(dh_chan *ch, const dh_req *q, dh_rsp *r, void **state)
 	memcpy(&d0, &b->d, sizeof d0); // read once
 	int32_t st;
 	if (x & DHA_X_QUERY) return au_open_query(ch, q, r, state, x);
-	if ((x & ~(uint32_t)(DHA_X_SILENT_DEVICE | DHA_X_SLOW_START | DHA_X_FAIL_START | DHA_X_SLOW_PUBLISH | DHA_X_BIG_PERIOD)) || ((silent || testonly) && (!(q->conn_flags & DH_TEST) || !(q->provider_mode & DH_MODE_TEST)))) return DH_E_INVAL;
+	if ((x & ~(uint32_t)(DHA_X_SILENT_DEVICE | DHA_X_SLOW_START | DHA_X_FAIL_START | DHA_X_SLOW_PUBLISH | DHA_X_BIG_PERIOD | DHA_X_FAST)) || ((x & DHA_X_FAST) && !(q->provider_mode & DH_MODE_TEST)) || ((silent || testonly) && (!(q->conn_flags & DH_TEST) || !(q->provider_mode & DH_MODE_TEST)))) return DH_E_INVAL;
 	if ((st = dh_aeng_check(&d0))) return st;
 	if (!dh_bell_target_ok(q->ports[0])) return DH_E_INVAL; // the core destroys the ports of a refused request: not released here
 	off = !silent && ((q->conn_flags & DH_OFFSCREEN) || (q->provider_mode & DH_MODE_OFFSCREEN) || (x & DHA_X_BIG_PERIOD)); // BIG_PERIOD (test only): an offscreen channel
@@ -118,12 +158,13 @@ static int32_t au_open(dh_chan *ch, const dh_req *q, dh_rsp *r, void **state)
 	if ((st = dh_region_sub_readonly(&s->reg2, 0, ro, &ent))) goto fail;
 	uint8_t *base = s->reg.addr, *base2 = s->reg2.addr;
 	s->bell = q->ports[0]; s->page = (dha_clock_page *)(base2 + DHA_CLOCK_OFF);
-	if (off) { s->scratch = (float *)(base2 + DHA_SCRATCH_OFF); s->scratch_frames = DHA_SCRATCH_BYTES / (d.channels * 4); }
+	s->clocked = off && !(x & DHA_X_FAST);
+	if (off && !s->clocked) { s->scratch = (float *)(base2 + DHA_SCRATCH_OFF); s->scratch_frames = DHA_SCRATCH_BYTES / (d.channels * 4); }
 	s->cfg = (dh_aeng_cfg){ .sink = off ? DH_AENG_OFFSCREEN : DH_AENG_DEVICE, .flags = silent ? DH_AENG_MUTE : 0, .head = (const uint32_t *)(base + DHA_HEAD_OFF),
 		.tail = (uint32_t *)(base2 + DHA_TAIL_OFF), .data = base + DHA_DATA_OFF, .data_bytes = (uint64_t)ring * fb, .space = off ? NULL : space, .ctx = s,
 		.block_frames = d0.ring_frames / 2 ? d0.ring_frames / 2 : 1 };
 	s->d = d; s->ring = ring; s->block = s->cfg.block_frames; s->xflags = x;
-	if (!pending) { atomic_fetch_add(&n_creates, 1); if ((st = dh_aeng_create(&s->d, &s->cfg, &e))) goto fail; atomic_store_explicit(&s->e, e, memory_order_release); publish(s); }
+	if (!pending) { atomic_fetch_add(&n_creates, 1); if ((st = dh_aeng_create(&s->d, &s->cfg, &e))) goto fail; atomic_store_explicit(&s->e, e, memory_order_release); publish(s); pace_start(s); }
 	s->st = pending ? ST_WAIT : ST_NONE;
 	d = s->d;
 	r->ports[0].name = s->reg.entry; r->ports[0].disposition = MACH_MSG_TYPE_COPY_SEND;
@@ -179,7 +220,7 @@ answer:
 	int closing = s->closing;
 	pthread_mutex_unlock(&s->lk);
 	if (s->xflags & DHA_X_SLOW_PUBLISH) usleep(400 * 1000); // test only: the window in which a close used to free s under this function
-	if (!st && e && !closing) { publish(s); extra[0] = s->d.rate_hz; extra[1] = s->d.period_frames; extra[2] = s->d.latency_us; }
+	if (!st && e && !closing) { pace_start(s); publish(s); extra[0] = s->d.rate_hz; extra[1] = s->d.period_frames; extra[2] = s->d.latency_us; }
 	dh_late_reply(reply, DHA_START + 100, closing ? DH_E_DISCONNECTED : st, extra, 3);
 	atomic_fetch_sub(&n_starts, 1);
 	pthread_mutex_lock(&s->lk); s->st = ST_DONE; closing = s->closing; pthread_mutex_unlock(&s->lk); // the last access to s
@@ -275,15 +316,21 @@ static void au_done(void *ctx)
 	dh_region_destroy(&s->reg);
 	dh_region_destroy(&s->reg2);
 	pthread_mutex_destroy(&s->pub); pthread_mutex_destroy(&s->lk);
-	free(s);
+	free(s->tbuf); free(s);
 	atomic_fetch_add(&n_done, 1);
 	dh_chan_closed(ch);
 }
 // Starts the engine's shutdown. If no thread can be made it is tried again, so that a flood cannot pin the channel for ever.
+static void start_close(void *ctx);
+static void pace_cancelled(void *ctx) { struct au *s = ctx; dispatch_release(s->tmr_dead); s->tmr_dead = NULL; start_close(s); }
 static void start_close(void *ctx)
 {
 	struct au *s = ctx;
 	dh_aeng *e = atomic_load_explicit(&s->e, memory_order_acquire);
+	if (s->tmr) { // the offscreen clock ends first: after its cancel handler no tick runs or will run, and the engine can close
+		dispatch_source_t t = s->tmr; s->tmr = NULL; s->tmr_dead = t;
+		dispatch_source_set_cancel_handler_f(t, pace_cancelled); dispatch_source_cancel(t); return;
+	}
 	if (!e) { au_done(s); return; } // the start never made an engine, or failed
 	if (dh_aeng_close(e, au_done, s))
 		dispatch_after_f(dispatch_time(DISPATCH_TIME_NOW, 100 * NSEC_PER_MSEC), dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), s, start_close);
@@ -314,8 +361,8 @@ static int au_stats(char *buf, size_t n)
 		for (unsigned i = 0; i < tc; i++) mach_port_deallocate(mach_task_self(), th[i]);
 		vm_deallocate(mach_task_self(), (vm_address_t)th, tc * sizeof *th);
 	}
-	return snprintf(buf, n, "aopens=%d acloses=%d adone=%d astarts=%d acreates=%d arefs=%d arecv=%d aentries=%d athreads=%d avirt=%d", atomic_load(&n_open), atomic_load(&n_close), atomic_load(&n_done), atomic_load(&n_starts), atomic_load(&n_creates), refs, recv, entries, threads,
-		task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&vi, &c) ? 0 : (int)(vi.virtual_size >> 20));
+	return snprintf(buf, n, "aopens=%d acloses=%d adone=%d astarts=%d acreates=%d arefs=%d arecv=%d aentries=%d athreads=%d avirt=%d aoverruns=%u", atomic_load(&n_open), atomic_load(&n_close), atomic_load(&n_done), atomic_load(&n_starts), atomic_load(&n_creates), refs, recv, entries, threads,
+		task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&vi, &c) ? 0 : (int)(vi.virtual_size >> 20), atomic_load(&n_overruns));
 }
 
 static const dh_msg_schema rows[] = DHA_ROWS;

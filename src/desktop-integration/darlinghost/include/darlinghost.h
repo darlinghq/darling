@@ -215,8 +215,8 @@ typedef struct dh_audio_desc {
 typedef struct dh_audio_clock_s {
 	uint32_t ticks_lo, ticks_hi;       /* time stamp of device frame frames_*, in timebase_numer/timebase_denom ns per tick, like an IOProc's
 	                                      output time, which already includes the device's buffer and safety offset: the frame is heard latency_frames later (device and stream latency only, no buffer). Real device: host
-	                                      mach_absolute_time. Offscreen connection: a virtual clock in ns (timebase 1/1) that moves only when
-	                                      dh_audio_read_offscreen takes frames; do not extrapolate it with the host clock */
+	                                      mach_absolute_time. Offscreen connection: a virtual clock in ns (timebase 1/1) that the provider moves
+	                                      by itself, 480 frames every 10 ms at 48000 Hz; do not extrapolate it with the host clock */
 	uint32_t frames_lo, frames_hi;     /* device frames counted from 0, silence on underrun included, never going back */
 	uint32_t consumed_lo, consumed_hi; /* the ring read count (frames taken out of the ring) when device frame frames_* plays; consumed <= frames,
 	                                      and frames - consumed is the silence played so far */
@@ -350,10 +350,11 @@ int32_t dh_audio_get_device(uint32_t conn, dh_audio_device_info *out);
    0 in every field but rate_hz, period_frames, latency_frames, timebase_numer and timebase_denom until the device has taken its first period. To wait for a drain: once the ring has run empty,
    consumed equals the number of frames written (never more, and never going back), on a device channel within two device periods; it means that the provider
    has handed the last of them to the device, and they are HEARD latency_frames after the time stamp of that frame. The provider refreshes the clock about once per
-   period while the ring is empty. On an offscreen channel the clock moves only with dh_audio_read_offscreen.
-   dh_audio_read_offscreen: only on an offscreen connection (else DH_E_UNSUPPORTED). Takes whole frames, as many as fit buf_bytes, out of the ring:
-   float32, interleaved, in the channel's channels, silence where the ring is empty. *frames is out only: the frames written to out. The virtual
-   clock advances by them. Several threads are memory-safe; each call is serialised.
+   period while the ring is empty. On an offscreen channel the clock moves by itself, 480 frames every 10 ms at 48000 Hz (a channel of a --test provider opened with the fast mode moves it with dh_audio_read_offscreen).
+   dh_audio_read_offscreen: only for a fast-mode channel of a --test provider (tests); every other channel, an offscreen one included, takes its frames by its own
+   clock and the call is DH_E_UNSUPPORTED. Takes whole frames, as many as fit buf_bytes, out of the ring:
+   float32, interleaved, in the channel's channels, silence where the ring is empty. *frames is out only: the frames written to out. The clock
+   advances by them. Several threads are memory-safe; each call is serialised.
    dh_audio_get_device: the default output device. flags DH_AUDIO_DEVICE_PRESENT and rate_hz, period_frames (the device buffer) and latency_frames
    (device plus stream latency, no target; what dh_audio_clock_t calls latency_frames) when there is one; no device: DH_OK with all fields 0.
    Offscreen: always present, 48000 Hz, period 480, latency 0. generation changes whenever the device, its rate or its presence changes (compare it

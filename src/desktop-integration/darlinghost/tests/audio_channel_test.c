@@ -56,9 +56,7 @@ static uint32_t CONN;
 
 static void on_kill(int sig) { if (prov > 0) kill(prov, SIGKILL); if (kid > 0) kill(kid, SIGKILL); _exit(128 + sig); }
 static void expect(const char *name, long got, long want) { ncases++; if (got == want) printf("ok   %s\n", name); else { printf("FAIL %s: got %ld, want %ld\n", name, got, want); fails++; } }
-static int nwait;
 // A case that waits for a fix that is not in this stack yet (named where it is used): green if it passes, else printed as WAIT, neither a pass nor a failure.
-static void expect_wait(const char *name, long got, long want) { ncases++; if (got == want) printf("ok   %s\n", name); else { printf("WAIT %s: got %ld, want %ld (waiting for the fix the case names)\n", name, got, want); nwait++; } }
 static long now_ms(void) { return (long)(clock_gettime_nsec_np(CLOCK_UPTIME_RAW) / 1000000); }
 static void pause_ms(int ms) { usleep(ms * 1000); }
 
@@ -140,7 +138,10 @@ static void resolve(const char *service, const char *mode)
 	setenv("DH_PROVIDER_SERVICE", service, 1);
 }
 extern mach_port_t bootstrap_port;
-static int32_t open_a(uint32_t ch, uint32_t fmt, uint32_t ring, uint32_t *h, dh_audio_desc *d) { *d = (dh_audio_desc){ .channels = ch, .format = fmt, .ring_frames = ring }; return dh_audio_open(CONN, d, h); }
+// An offscreen channel takes its frames by a clock (480 frames every 10 ms) unless it is opened with DHA_X_FAST: the tests below read by dha_read as fast as they ask, so they open
+// with it by name (g_fast); the clocked cases (t_clocked) clear it.
+static uint32_t g_fast = DHA_X_FAST;
+static int32_t open_a(uint32_t ch, uint32_t fmt, uint32_t ring, uint32_t *h, dh_audio_desc *d) { *d = (dh_audio_desc){ .channels = ch, .format = fmt, .ring_frames = ring }; return dh_audio_open_ex(CONN, d, g_fast, h); }
 static int32_t rd(uint32_t h, float *out, uint32_t n) { uint32_t got = 0; int32_t r = dh_audio_read_offscreen(CONN, h, out, n * 8, &got); return r ? r : got == n ? 0 : -99; } // stereo floats
 static int32_t wr(uint32_t h, const void *p, uint32_t frames, uint32_t fb, uint32_t us, uint32_t *w) { return dh_audio_write(CONN, h, p, frames * fb, us, w); }
 
@@ -211,8 +212,8 @@ static int kid_main(const char *what, const char *arg)
 		return dh_audio_open_ex(CONN, &d, DHA_X_SLOW_START, &h) ? 6 : 0; // the parent kills it inside the open
 	}
 	if (dh_host_resolve() || dh_connect(DH_API_VERSION, 0, &CONN, &v, &md)) return 5;
-	if (dh_audio_open(CONN, &d, &h)) return 6;
-	if (!strcmp(what, "ringodd")) { dh_audio_close(CONN, h); d = (dh_audio_desc){ 1, DH_AFMT_S16LE, 0, 0, 4096 }; if (dh_audio_open(CONN, &d, &h)) return 6; return hostile_ring_kid(h, (int)strtol(arg, 0, 10)); }
+	if (dh_audio_open_ex(CONN, &d, g_fast, &h)) return 6;
+	if (!strcmp(what, "ringodd")) { dh_audio_close(CONN, h); d = (dh_audio_desc){ 1, DH_AFMT_S16LE, 0, 0, 4096 }; if (dh_audio_open_ex(CONN, &d, g_fast, &h)) return 6; return hostile_ring_kid(h, (int)strtol(arg, 0, 10)); }
 	if (!strcmp(what, "cache")) return hostile_cache_kid(h, (int)strtol(arg, 0, 10), strchr(arg, 'r') != NULL);
 	if (!strcmp(what, "play")) { uint8_t buf[480 * 4]; memset(buf, 0, sizeof buf); for (;;) { uint32_t w; dh_audio_write(CONN, h, buf, sizeof buf, DH_WAIT_FOREVER, &w); } }
 	static float out[48000 * 2]; uint32_t got = 0; pthread_t th; long end = now_ms() + 30000;
@@ -432,7 +433,7 @@ static int32_t raw_open(mach_port_t conn, mach_port_t bell, dh_audio_desc d, uin
 {
 	memset(&B, 0, sizeof B); B.o.b.msgh_descriptor_count = 1;
 	B.o.bell = (mach_msg_port_descriptor_t){ .name = bell, .disposition = MACH_MSG_TYPE_COPY_SEND, .type = MACH_MSG_PORT_DESCRIPTOR };
-	B.o.body.d = d; B.o.body.xflags = x;
+	B.o.body.d = d; B.o.body.xflags = x == DHA_X_QUERY ? x : x | g_fast;
 	int32_t st = rpc(conn, DHA_OPEN, sizeof(dha_open), 1);
 	memset(c, 0, sizeof *c);
 	if (st == DH_OK) {
@@ -721,7 +722,7 @@ static void t_ring_hostile(void)
 		char n[200]; int rc = spawn_kid("ringodd", arg[i]) ? -9 : end_kid(30000, 0);
 		snprintf(n, sizeof n, "a guest changes the cache mode (mode %s) and the ring is then read and written at odd byte offsets: the provider lives and the guest ends well", arg[i]);
 		if (rc) printf("#   the guest ended with status %d (200 + signal: a fault of the guest itself)\n", rc);
-		expect_wait(n, rc == 0 && dh_conn_check(CONN, 1) == 0 && wait_stat("chans", 0) == 0, 1);
+		expect(n, rc == 0 && dh_conn_check(CONN, 1) == 0 && wait_stat("chans", 0) == 0, 1);
 	}
 }
 
@@ -1136,7 +1137,7 @@ int main(int argc, char **argv)
 	else if (!strcmp(mode, "startdie")) t_startdie();
 	else if (!strcmp(mode, "kill")) t_kill();
 	stop = 1; pthread_join(pt, 0);
-	if (strcmp(mode, "kill") && strcmp(mode, "devkill") && prov > 0) { int st = 0, alive = waitpid(prov, &st, WNOHANG) == 0; if (alive) { kill(prov, SIGKILL); waitpid(prov, &st, 0); } prov = 0; (strcmp(mode, "ringhostile") ? expect : expect_wait)("the provider lived through everything", alive, 1); }
+	if (strcmp(mode, "kill") && strcmp(mode, "devkill") && prov > 0) { int st = 0, alive = waitpid(prov, &st, WNOHANG) == 0; if (alive) { kill(prov, SIGKILL); waitpid(prov, &st, 0); } prov = 0; expect("the provider lived through everything", alive, 1); }
 	printf("CASES %d fails=%d\n", ncases, fails);
 	return fails != 0;
 }

@@ -17,8 +17,8 @@
 #include "dh_proto.h"
 
 enum { DHA_OPEN = 1400, DHA_READ = 1401, DHA_DESTROY = 1402, DHA_START = 1403, DHA_DEVICE = 1404 }; // requests; a reply is the request + 100
-enum { DHA_X_SILENT_DEVICE = 1, DHA_X_SLOW_START = 2, DHA_X_FAIL_START = 4, DHA_X_QUERY = 8, DHA_X_BIG_PERIOD = 16, DHA_X_SLOW_PUBLISH = 32 }; // open, xflags. SILENT_DEVICE: the device sink, muted. SLOW_START: the start (also of an
-// offscreen channel) waits 500 ms before it creates the engine. FAIL_START: the start fails with DH_E_PROVIDER. Only a --test provider and a connection with DH_TEST accept any
+enum { DHA_X_SILENT_DEVICE = 1, DHA_X_SLOW_START = 2, DHA_X_FAIL_START = 4, DHA_X_QUERY = 8, DHA_X_BIG_PERIOD = 16, DHA_X_SLOW_PUBLISH = 32, DHA_X_FAST = 64 }; // open, xflags. SILENT_DEVICE: the device sink, muted. SLOW_START: the start (also of an
+// offscreen channel) waits 500 ms before it creates the engine. FAST: (a --test provider only, any connection) an offscreen channel without a clock, pulled only by dha_read, as fast as the client asks (for tests; without it an offscreen channel takes 480 frames every 10 ms by its own clock and has no dha_read). FAIL_START: the start fails with DH_E_PROVIDER. Only a --test provider and a connection with DH_TEST accept any
 enum { DHA_UNIT = 16 << 10, DHA_HEAD_OFF = 0, DHA_DATA_OFF = 128, DHA_TAIL_OFF = 0, DHA_CLOCK_OFF = 128, DHA_SCRATCH_OFF = 16 << 10, DHA_SCRATCH_BYTES = 64 << 10 };
 
 #pragma pack(push, 4)
