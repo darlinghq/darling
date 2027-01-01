@@ -124,16 +124,18 @@ static int rebuild_env(char *const extra[])
 // What the provider gets of dh-run's environment: a fixed PATH and these names, nothing else (no DYLD_*, no DH_*, nothing a guest or a caller
 // controls). It has the Mac's bootstrap port now, so nothing may steer what it loads or which service name it uses.
 static const char *const provider_env_names[] = { "HOME", "USER", "LOGNAME", "TMPDIR", "LANG", "LC_ALL", "LC_CTYPE", "__CF_USER_TEXT_ENCODING", 0 };
-static char **provider_env(void)
+// home and tmp: the account's home and the user temporary folder (NULL: none), fetched by main before its first thread or fork and handed down, so
+// that the code that starts the provider calls neither getpwuid nor confstr (a later host is a fork without exec).
+static char **provider_env(const char *home, const char *tmp)
 {
 	size_t k = 0;
 	char **v = calloc(sizeof provider_env_names / sizeof *provider_env_names + 1, sizeof *v);
 	if (!v) return NULL;
 	v[k++] = "PATH=/usr/bin:/bin:/usr/sbin:/sbin";
 	for (const char *const *n = provider_env_names; *n; n++) {
-		char tmp[1024]; const char *val;
-		if (!strcmp(*n, "HOME")) { struct passwd *pw = getpwuid(getuid()); val = pw ? pw->pw_dir : NULL; } // not the caller's: it steers the preferences and plug-ins of Apple's frameworks
-		else if (!strcmp(*n, "TMPDIR")) { size_t l = confstr(_CS_DARWIN_USER_TEMP_DIR, tmp, sizeof tmp); val = l > 0 && l <= sizeof tmp ? tmp : NULL; }
+		const char *val;
+		if (!strcmp(*n, "HOME")) val = home; // not the caller's: it steers the preferences and plug-ins of Apple's frameworks
+		else if (!strcmp(*n, "TMPDIR")) val = tmp;
 		else val = getenv(*n); // the first entry of that name, when the caller passed several
 		if (val && *val && asprintf(&v[k], "%s=%s", *n, val) >= 0) k++;
 	}
@@ -146,14 +148,14 @@ static void provider_env_free(char **v) { for (size_t i = 1; v && v[i]; i++) fre
 // Own process group; suspended only when asked. The guest and the driver get machsrv as their bootstrap port. The provider (as_provider)
 // keeps the Mac's own bootstrap port, which VideoToolbox, AppKit and CoreAudio need, and gets machsrv's port as a registered triple instead,
 // for the spawn only: every child would inherit it. Returns 0, -1 (not spawned) or -2 (spawned, but the registered set could not be emptied).
-static int spawn_grp(char *const argv[], pid_t *pid, int suspended, int as_provider)
+static int spawn_grp(char *const argv[], pid_t *pid, int suspended, int as_provider, const char *home, const char *tmp)
 {
 	posix_spawnattr_t at;
 	if (posix_spawnattr_init(&at)) return -1;
 	int rc = 0;
 	if (!as_provider) rc = posix_spawnattr_setspecialport_np(&at, S.service, TASK_BOOTSTRAP_PORT);
 	if (!rc) rc = posix_spawnattr_setflags(&at, POSIX_SPAWN_SETPGROUP | (suspended ? POSIX_SPAWN_START_SUSPENDED : 0));
-	char **penv = as_provider ? provider_env() : environ;
+	char **penv = as_provider ? provider_env(home, tmp) : environ;
 	posix_spawn_file_actions_t fa, *fap = NULL;
 	if (!penv) rc = -1;
 	if (!rc && as_provider) { // only 0, 1 and 2 are inherited, stdin is /dev/null, and the working directory is /: no descriptor or relative path of the caller reaches it
@@ -187,6 +189,9 @@ static void reap(pid_t p, int grp)
 int main(int argc, char **argv)
 {
 	int test = 0, i = 1, ndrv = 0;
+	char tmpbuf[1024], homebuf[1024]; const char *home = NULL, *tmp = NULL; // once, before any thread or fork
+	{ struct passwd *pw = getpwuid(getuid()); if (pw && pw->pw_dir && strlen(pw->pw_dir) < sizeof homebuf) { strcpy(homebuf, pw->pw_dir); home = homebuf; } }
+	{ size_t l = confstr(_CS_DARWIN_USER_TEMP_DIR, tmpbuf, sizeof tmpbuf); if (l > 0 && l <= sizeof tmpbuf) tmp = tmpbuf; }
 	for (int fd = 0; fd < 3; fd++) if (fcntl(fd, F_GETFD) == -1 && open("/dev/null", fd ? O_WRONLY : O_RDONLY) != fd) return 3; // a closed 0, 1 or 2 would fail the spawn, and a later open would become one
 	char **drv = 0, *allow = 0, *prov = 0, *mem = 0, *conn = 0, *offscreen = 0;
 	for (; i < argc; i++) {
@@ -233,7 +238,7 @@ int main(int argc, char **argv)
 	int rc = 3, status = 0;
 	mach_port_t svc = MACH_PORT_NULL;
 	int32_t apid = 0; uint32_t pv = 0;
-	int sr = spawn_grp(pargv, &ppid_, 0, 1);
+	int sr = spawn_grp(pargv, &ppid_, 0, 1, home, tmp);
 	if (sr == -1) { fprintf(stderr, "dh-run: cannot start the provider %s\n", prov); stop_pump = 1; pthread_join(th, 0); return 3; }
 	if (sr) { fprintf(stderr, "dh-run: cannot empty the registered ports\n"); goto out; } // no driver and no guest
 	// S.table is read here without a lock: machsrv has none, the entry for name is created before the pump starts and never moved,
@@ -258,7 +263,7 @@ int main(int argc, char **argv)
 		char **dv = calloc((size_t)ndrv + 1, sizeof *dv);
 		if (!dv) { fprintf(stderr, "dh-run: out of memory\n"); goto out; }
 		memcpy(dv, drv, (size_t)ndrv * sizeof *dv);
-		if (spawn_grp(dv, &dpid, 1, 0)) { fprintf(stderr, "dh-run: cannot start the driver\n"); dpid = 0; goto out; }
+		if (spawn_grp(dv, &dpid, 1, 0, NULL, NULL)) { fprintf(stderr, "dh-run: cannot start the driver\n"); dpid = 0; goto out; }
 		int32_t p2; uint32_t v2;
 		if (send_driver(svc, dpid) || ping(svc, &p2, &v2)) { fprintf(stderr, "dh-run: naming the driver failed\n"); rc = 4; goto out; }
 		fprintf(stderr, "dh-run: driver pid=%d named, resuming\n", dpid);
