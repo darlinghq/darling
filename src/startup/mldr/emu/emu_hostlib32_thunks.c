@@ -193,6 +193,10 @@ static int thunk_tiff_get_field(struct emu_i386_state* st, void* host_fn)
 		kind[0] = kind[1] = TIFF_OUT_SCALAR;
 		size[0] = size[1] = 2;
 		break;
+	case 339: // SampleFormat: one uint16_t, although libtiff gives its count in the file as variable
+		kind[0] = TIFF_OUT_SCALAR;
+		size[0] = 2;
+		break;
 	default: {
 		const void* (*with_tag)(void*, uint32_t) = (const void* (*)(void*, uint32_t))sibling(host_fn, "TIFFFieldWithTag");
 		int (*pass_count)(const void*) = (int (*)(const void*))sibling(host_fn, "TIFFFieldPassCount");
@@ -392,6 +396,27 @@ static int thunk_jpeg_create_compress(struct emu_i386_state* st, void* host_fn)
 	return jpeg_create(st, host_fn, "jpeg_CreateCompress", "struct jpeg_compress_struct");
 }
 
+// jpeg_start_compress: until this call a program may change the parameters in the comp_info array, which the library
+// allocates (libjpeg.txt, "Compression parameter selection").
+static int thunk_jpeg_start_compress(struct emu_i386_state* st, void* host_fn)
+{
+	uint32_t cinfo;
+	if (guest_args(st, &cinfo, 1) != 0)
+		return -EFAULT;
+	const struct emu_hl_library* lib = NULL;
+	const struct emu_hl_func* fn = emu_hl_find_provider("jpeg_start_compress", host_fn, &lib);
+	if (fn == NULL)
+		return -ENOSYS;
+	const uint32_t at = guest_field_offset(lib, "struct jpeg_compress_struct", "comp_info");
+	uint32_t comp_info;
+	if (cinfo == 0 || at == UINT32_MAX || emu_hostlib32_read_u32(cinfo + at, &comp_info) != 0)
+		return -EFAULT;
+	const int err = comp_info != 0 ? emu_hostlib32_push_guest_copy(lib, comp_info) : 0;
+	if (err != 0)
+		return err;
+	return emu_hostlib32_call(lib, fn->type, &lib->anns[fn->ann_first], fn->ann_count, "jpeg_start_compress", host_fn, st);
+}
+
 static int thunk_jpeg_create_decompress(struct emu_i386_state* st, void* host_fn)
 {
 	return jpeg_create(st, host_fn, "jpeg_CreateDecompress", "struct jpeg_decompress_struct");
@@ -451,6 +476,7 @@ static const struct emu_dlsym32_thunk g_thunks[] = {
 	{ "TIFFGetField", thunk_tiff_get_field, true },
 	{ "jpeg_CreateCompress", thunk_jpeg_create_compress, true },
 	{ "jpeg_CreateDecompress", thunk_jpeg_create_decompress, true },
+	{ "jpeg_start_compress", thunk_jpeg_start_compress, true },
 	{ "TIFFGetFieldDefaulted", thunk_tiff_get_field, true },
 	{ "TIFFSetWarningHandler", thunk_tiff_set_warning_handler, true },
 	{ "png_get_rows", thunk_png_get_rows, true },

@@ -599,7 +599,7 @@ static void writeString(WKRWriter *w, NSString *string)
 
 #pragma mark - Input (WKRHostedView+Input.m)
 
-- (WebView *)inputWebView { return _webView; }
+- (NSView *)inputContentView { return _contentView; }
 - (WKRChannel *)inputChannel { return _channel; }
 - (uint32_t)inputViewID { return _viewID; }
 

@@ -573,21 +573,305 @@ static int check_schedulers(void)
 	dispatch_group_t group = dispatch_group_create();
 	NSMutableArray *order = [NSMutableArray array];
 	EFScheduler *serial = [cls serialDispatchQueueSchedulerWithName:@"serial" qualityOfService:NSQualityOfServiceUtility];
+	EFScheduler *namedSerial = [cls serialDispatchQueueSchedulerWithName:@"named-serial"];
 	EFScheduler *plain = [cls serialDispatchQueueSchedulerWithName:nil qualityOfService:NSQualityOfServiceDefault];
+	EFScheduler *unnamedSerial = [cls serialDispatchQueueSchedulerWithName:nil];
+	NSMutableArray *namedOrder = [NSMutableArray array];
+	__block BOOL namedLabelOK = NO;
 	for (int i = 0; i < 50; ++i) { dispatch_group_enter(group); [serial performBlock:^{ [order addObject:@(i)]; dispatch_group_leave(group); }]; }
-	for (EFScheduler *scheduler in @[plain ?: (id)@"", [cls globalAsyncScheduler] ?: (id)@""]) {
+	if (![namedSerial isKindOfClass:cls]) {
+		fprintf(stderr, "FAIL no named serial scheduler\n"); ++f;
+	} else {
+		for (int i = 0; i < 20; ++i) {
+			dispatch_group_enter(group);
+			[namedSerial performBlock:^{
+				if (i == 0) namedLabelOK = strcmp(dispatch_queue_get_label(DISPATCH_CURRENT_QUEUE_LABEL), "named-serial") == 0;
+				[namedOrder addObject:@(i)];
+				dispatch_group_leave(group);
+			}];
+		}
+	}
+	for (EFScheduler *scheduler in @[plain ?: (id)@"", unnamedSerial ?: (id)@"", [cls globalAsyncScheduler] ?: (id)@""]) {
 		if (![scheduler isKindOfClass:cls]) { fprintf(stderr, "FAIL no scheduler\n"); ++f; continue; }
 		dispatch_group_enter(group);
 		[scheduler performBlock:^{ if (NSThread.isMainThread) abort(); dispatch_group_leave(group); }];
 	}
 	if (dispatch_group_wait(group, dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC))) { fprintf(stderr, "FAIL blocks did not run\n"); ++f; }
 	for (int i = 0; i < 50; ++i) if ((int)order.count != 50 || [order[i] intValue] != i) { fprintf(stderr, "FAIL order of a serial scheduler\n"); ++f; break; }
+	if ([namedSerial isKindOfClass:cls]) {
+		if (!namedLabelOK) { fprintf(stderr, "FAIL label of named serial scheduler\n"); ++f; }
+		for (int i = 0; i < 20; ++i) if ((int)namedOrder.count != 20 || [namedOrder[i] intValue] != i) { fprintf(stderr, "FAIL order of named serial scheduler\n"); ++f; break; }
+	}
 	ran = NO;
 	[[cls mainThreadScheduler] performBlock:^{ ran = NSThread.isMainThread; }];
 	if (ran) { fprintf(stderr, "FAIL block on the main thread ran at once\n"); ++f; }
 	for (int i = 0; i < 100 && !ran; ++i) [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.05]];
 	if (!ran) { fprintf(stderr, "FAIL block on the main thread\n"); ++f; }
 	dispatch_release(group); dispatch_release(queue);
+	return f;
+}
+
+@interface DeallocCountingObserver : NSObject {
+	int *_deallocCount;
+	NSMutableArray *_results;
+	int _completions;
+	int _failures;
+	NSError *_lastError;
+	BOOL _sawNilError;
+}
+@end
+@implementation DeallocCountingObserver
+- (instancetype)initWithDeallocCount:(int *)count
+{
+	if ((self = [super init])) {
+		_deallocCount = count;
+		_results = [NSMutableArray new];
+	}
+	return self;
+}
+- (void)observerDidReceiveResult:(id)result { [_results addObject:result ?: [NSNull null]]; }
+- (void)observerDidComplete { ++_completions; }
+- (void)observerDidFailWithError:(NSError *)error
+{
+	++_failures;
+	[_lastError release];
+	_lastError = [error retain];
+	if (!error) _sawNilError = YES;
+}
+- (NSArray *)results { return _results; }
+- (int)completions { return _completions; }
+- (int)failures { return _failures; }
+- (NSError *)lastError { return _lastError; }
+- (BOOL)sawNilError { return _sawNilError; }
+- (void)dealloc
+{
+	if (_deallocCount) ++(*_deallocCount);
+	[_results release];
+	[_lastError release];
+	[super dealloc];
+}
+@end
+
+static id make_stack_block_observer(NSMutableArray *sink, int tag)
+{
+	return [EFObserver observerWithResultBlock:^(id result) {
+		[sink addObject:[NSString stringWithFormat:@"%d:%@", tag, result]];
+	}];
+}
+
+static void scrub_stack(void)
+{
+	volatile char buf[512];
+	for (size_t i = 0; i < sizeof(buf); ++i) buf[i] = (char)0xA5;
+}
+
+static int check_observable_observer(void)
+{
+	int f = 0;
+	NSMutableArray *stackSink = [NSMutableArray array];
+	id stackObs = make_stack_block_observer(stackSink, 7);
+	scrub_stack();
+	if (![stackObs isKindOfClass:[EFObserver class]] || ![stackObs isKindOfClass:[_EFBlockObserver class]]) {
+		fprintf(stderr, "FAIL EFObserver class\n"); ++f;
+	}
+	[stackObs observerDidReceiveResult:@"hi"];
+	[stackObs observerDidComplete];
+	[stackObs observerDidReceiveResult:@"ignored"];
+	if (![stackSink isEqual:(@[@"7:hi"])]) { fprintf(stderr, "FAIL stack block observer\n"); ++f; }
+
+	__block int compCount = 0, failCount = 0;
+	__block NSError *seenErr = nil;
+	NSMutableArray *vals = [NSMutableArray array];
+	id fullObs = [EFObserver observerWithResultBlock:^(id result) {
+		[vals addObject:result ?: [NSNull null]];
+	} completionBlock:^{
+		++compCount;
+	} failureBlock:^(NSError *error) {
+		++failCount;
+		seenErr = error;
+	}];
+	[fullObs observerDidReceiveResult:@1];
+	[fullObs observerDidReceiveResult:nil];
+	[fullObs observerDidComplete];
+	[fullObs observerDidComplete];
+	[fullObs observerDidFailWithError:[NSError errorWithDomain:@"d" code:1 userInfo:nil]];
+	[fullObs observerDidReceiveResult:@2];
+	if (![vals isEqual:(@[@1, [NSNull null]])] || compCount != 1 || failCount != 0 || seenErr != nil) {
+		fprintf(stderr, "FAIL EFObserver completion lifecycle\n"); ++f;
+	}
+
+	__block int fComp = 0, fFail = 0;
+	__block NSError *fErr = nil;
+	NSError *boom = [NSError errorWithDomain:@"EFTest" code:42 userInfo:nil];
+	id failObs = [EFObserver observerWithResultBlock:nil completionBlock:^{ ++fComp; } failureBlock:^(NSError *error) { ++fFail; fErr = error; }];
+	[failObs observerDidReceiveResult:@"noop"];
+	[failObs observerDidFailWithError:boom];
+	[failObs observerDidFailWithError:boom];
+	[failObs observerDidComplete];
+	if (fComp != 0 || fFail != 1 || fErr != boom) { fprintf(stderr, "FAIL EFObserver failure lifecycle\n"); ++f; }
+
+	__block id reentrantObs = nil;
+	__block int reentrantResults = 0, reentrantCompletions = 0;
+	reentrantObs = [EFObserver observerWithResultBlock:^(__unused id result) {
+		++reentrantResults;
+		[reentrantObs observerDidComplete];
+	} completionBlock:^{
+		++reentrantCompletions;
+	} failureBlock:nil];
+	[reentrantObs observerDidReceiveResult:@"a"];
+	[reentrantObs observerDidReceiveResult:@"b"];
+	if (reentrantResults != 1 || reentrantCompletions != 1) { fprintf(stderr, "FAIL EFObserver reentrant complete\n"); ++f; }
+
+	id rawBlockObs = [[_EFBlockObserver new] autorelease];
+	[rawBlockObs observerDidReceiveResult:@"x"];
+	[rawBlockObs observerDidComplete];
+	[rawBlockObs observerDidFailWithError:nil];
+
+	id subject = [EFObservable observableObserver];
+	if (![subject isKindOfClass:[EFObservable class]] || ![subject isKindOfClass:[_EFManualObservable class]]) {
+		fprintf(stderr, "FAIL observableObserver class\n"); ++f;
+	}
+	EFCancelationToken *nilTok = [subject subscribe:nil];
+	if (![nilTok isKindOfClass:[EFCancelationToken class]]) { fprintf(stderr, "FAIL subscribe:nil\n"); ++f; }
+	[nilTok cancel];
+
+	int deallocA = 0, deallocB = 0;
+	__block int activeCompletions = 0;
+	NSMutableArray *order = [NSMutableArray array];
+	EFCancelationToken *tok1 = nil, *tok2 = nil;
+	@autoreleasepool {
+		DeallocCountingObserver *obsA = [[[DeallocCountingObserver alloc] initWithDeallocCount:&deallocA] autorelease];
+		DeallocCountingObserver *obsB = [[[DeallocCountingObserver alloc] initWithDeallocCount:&deallocB] autorelease];
+		tok1 = [[subject subscribe:obsA] retain];
+		tok2 = [[subject subscribe:obsA] retain]; // same observer twice
+		(void)[subject subscribe:obsB]; // ignored token: subscription stays active
+		[subject subscribe:[EFObserver observerWithResultBlock:^(id result) { [order addObject:result]; } completionBlock:^{ ++activeCompletions; } failureBlock:nil]];
+		[subject observerDidReceiveResult:@"r1"];
+		[tok1 cancel]; // cancels only first subscription of obsA
+		[tok1 cancel]; // double cancel is safe
+		[subject observerDidReceiveResult:@"r2"];
+		[tok2 cancel];
+		[subject observerDidReceiveResult:@"r3"];
+		if (![[obsA results] isEqual:(@[@"r1", @"r1", @"r2"])] || ![[obsB results] isEqual:(@[@"r1", @"r2", @"r3"])] || ![order isEqual:(@[@"r1", @"r2", @"r3"])]) {
+			fprintf(stderr, "FAIL manual observable fanout/cancel\n"); ++f;
+		}
+	}
+	[tok1 release]; [tok2 release];
+	if (deallocA != 1 || deallocB != 0 || activeCompletions != 0) {
+		fprintf(stderr, "FAIL observer lifetime before complete: A=%d B=%d comp=%d\n", deallocA, deallocB, activeCompletions); ++f;
+	}
+	[subject observerDidComplete];
+	if (deallocB != 1 || activeCompletions != 1) {
+		fprintf(stderr, "FAIL active observer complete/release: B=%d comp=%d\n", deallocB, activeCompletions); ++f;
+	}
+
+	int lateCompDealloc = 0;
+	@autoreleasepool {
+		DeallocCountingObserver *late = [[[DeallocCountingObserver alloc] initWithDeallocCount:&lateCompDealloc] autorelease];
+		EFCancelationToken *lateTok = [subject subscribe:late];
+		if (![lateTok isKindOfClass:[EFCancelationToken class]] || [late completions] != 1 || [late failures] != 0) {
+			fprintf(stderr, "FAIL late subscriber after complete\n"); ++f;
+		}
+	}
+	if (lateCompDealloc != 1) { fprintf(stderr, "FAIL late subscriber retained after complete\n"); ++f; }
+
+	// Active and late failure delivery with both non-nil and nil errors
+	id failSubj = [EFObservable observableObserver];
+	int activeFailDealloc = 0;
+	__block int activeFailSeen = 0;
+	__block NSError *activeFailErr = nil;
+	@autoreleasepool {
+		DeallocCountingObserver *activeFail = [[[DeallocCountingObserver alloc] initWithDeallocCount:&activeFailDealloc] autorelease];
+		[failSubj subscribe:activeFail];
+		[failSubj subscribe:[EFObserver observerWithResultBlock:nil completionBlock:nil failureBlock:^(NSError *error) {
+			++activeFailSeen; activeFailErr = error;
+		}]];
+		[failSubj observerDidFailWithError:boom];
+		if ([activeFail failures] != 1 || [activeFail lastError] != boom || [activeFail completions] != 0) {
+			fprintf(stderr, "FAIL active subscriber fail\n"); ++f;
+		}
+	}
+	if (activeFailDealloc != 1 || activeFailSeen != 1 || activeFailErr != boom) {
+		fprintf(stderr, "FAIL active subscriber fail release/notify: d=%d s=%d\n", activeFailDealloc, activeFailSeen); ++f;
+	}
+	[failSubj observerDidComplete];
+	DeallocCountingObserver *lateFail = [[DeallocCountingObserver alloc] initWithDeallocCount:NULL];
+	[failSubj subscribe:lateFail];
+	if ([lateFail failures] != 1 || [lateFail lastError] != boom || [lateFail completions] != 0) {
+		fprintf(stderr, "FAIL late subscriber after fail\n"); ++f;
+	}
+	[lateFail release];
+
+	id nilFailSubj = [EFObservable observableObserver];
+	[nilFailSubj observerDidFailWithError:nil];
+	DeallocCountingObserver *lateNilFail = [[DeallocCountingObserver alloc] initWithDeallocCount:NULL];
+	[nilFailSubj subscribe:lateNilFail];
+	if ([lateNilFail failures] != 1 || ![lateNilFail sawNilError] || [lateNilFail completions] != 0) {
+		fprintf(stderr, "FAIL late subscriber after nil fail\n"); ++f;
+	}
+	[lateNilFail release];
+
+	// Reentrant cancel during result and terminal delivery + result released during fanout
+	id reSubj = [EFObservable observableObserver];
+	__block EFCancelationToken *secondTok = nil;
+	__block int firstSeen = 0, secondSeen = 0;
+	[reSubj subscribe:[EFObserver observerWithResultBlock:^(__unused id result) {
+		++firstSeen;
+		[secondTok cancel];
+	}]];
+	secondTok = [[reSubj subscribe:[EFObserver observerWithResultBlock:^(__unused id result) {
+		++secondSeen;
+	}]] retain];
+	[reSubj observerDidReceiveResult:@"go"];
+	[secondTok release];
+	if (firstSeen != 1 || secondSeen != 0) { fprintf(stderr, "FAIL reentrant cancel: first=%d second=%d\n", firstSeen, secondSeen); ++f; }
+
+	id reTerm = [EFObservable observableObserver];
+	__block EFCancelationToken *termTok2 = nil;
+	__block int term1 = 0, term2 = 0;
+	[reTerm subscribe:[EFObserver observerWithResultBlock:nil completionBlock:^{ ++term1; [termTok2 cancel]; } failureBlock:nil]];
+	termTok2 = [[reTerm subscribe:[EFObserver observerWithResultBlock:nil completionBlock:^{ ++term2; } failureBlock:nil]] retain];
+	[reTerm observerDidComplete];
+	[termTok2 release];
+	if (term1 != 1 || term2 != 0) { fprintf(stderr, "FAIL reentrant cancel on complete: %d/%d\n", term1, term2); ++f; }
+
+	id releaseSubj = [EFObservable observableObserver];
+	__block NSMutableString *ephemeralPayload = [[NSMutableString alloc] initWithString:@"payload-alive"];
+	__block BOOL secondReadOK = NO;
+	[releaseSubj subscribe:[EFObserver observerWithResultBlock:^(__unused id result) {
+		[ephemeralPayload release];
+		ephemeralPayload = nil;
+	}]];
+	[releaseSubj subscribe:[EFObserver observerWithResultBlock:^(id result) {
+		secondReadOK = [result isEqual:@"payload-alive"];
+	}]];
+	[releaseSubj observerDidReceiveResult:ephemeralPayload];
+	if (!secondReadOK) { fprintf(stderr, "FAIL payload UAF across observers\n"); ++f; }
+
+	// Concurrent subscribe/deliver/cancel/complete stress test
+	id concSubj = [EFObservable observableObserver];
+	dispatch_apply(32, dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^(size_t i) {
+		@autoreleasepool {
+			EFCancelationToken *t = [concSubj subscribe:[EFObserver observerWithResultBlock:^(__unused id r) {} completionBlock:^{} failureBlock:nil]];
+			[concSubj observerDidReceiveResult:@(i)];
+			if ((i & 1) == 0) [t cancel];
+			if (i == 16) [concSubj observerDidComplete];
+		}
+	});
+	[concSubj observerDidComplete];
+
+	// Dropping subject + uncancelled token without completion frees observer (no retain cycle)
+	int cycleDealloc = 0;
+	@autoreleasepool {
+		id ephemeral = [EFObservable observableObserver];
+		DeallocCountingObserver *obs = [[[DeallocCountingObserver alloc] initWithDeallocCount:&cycleDealloc] autorelease];
+		EFCancelationToken *keptTok = [[ephemeral subscribe:obs] retain];
+		[keptTok release];
+	}
+	if (cycleDealloc != 1) { fprintf(stderr, "FAIL retain cycle on uncancelled observable: %d\n", cycleDealloc); ++f; }
+
+	EFCancelationToken *baseTok = [[[EFObservable new] autorelease] subscribe:nil];
+	if (![baseTok isKindOfClass:[EFCancelationToken class]]) { fprintf(stderr, "FAIL base EFObservable subscribe\n"); ++f; }
 	return f;
 }
 
@@ -649,6 +933,18 @@ int main(void)
 		if ([array ef_all:isA] || ![@[@"a", @"a"] ef_all:isA] || ![@[] ef_all:isA] || ![array ef_any:isA] || [@[@"b"] ef_any:isA] || [@[] ef_any:isA]
 			|| ![[array ef_filter:isA] isEqual:@[@"a"]] || ![[set ef_filter:isA] isEqual:[NSSet setWithObject:@"a"]]
 			|| ![[array ef_compactMap:^id(id object) { return isA(object) ? @1 : nil; }] isEqual:@[@1]]) { fprintf(stderr, "FAIL tests of collections\n"); ++f; }
+		__block int emptyMapCalls = 0;
+		NSArray *emptyMapped = [@[] ef_map:^id(id object) { ++emptyMapCalls; return object; }];
+		NSArray *mapped = [array ef_map:^id(id object) { return isA(object) ? @"A" : nil; }];
+		if (emptyMapCalls != 0 || ![emptyMapped isEqual:@[]] || ![mapped isEqual:(@[@"A", [NSNull null]])]) { fprintf(stderr, "FAIL ef_map:\n"); ++f; }
+		NSArray *base = @[@"a", @"a"];
+		NSArray *added = [base ef_arrayByAddingAbsentObjectsFromArray:@[[NSMutableString stringWithString:@"a"], @"b", @"b", @"c"]];
+		NSArray *addedNil = [base ef_arrayByAddingAbsentObjectsFromArray:nil];
+		NSArray *addedEmpty = [base ef_arrayByAddingAbsentObjectsFromArray:@[]];
+		NSMutableArray *selfAliased = [NSMutableArray arrayWithObjects:@"x", @"y", nil];
+		NSArray *addedSelf = [selfAliased ef_arrayByAddingAbsentObjectsFromArray:selfAliased];
+		[selfAliased addObject:@"z"];
+		if (![added isEqual:(@[@"a", @"a", @"b", @"c"])] || ![addedNil isEqual:base] || ![addedEmpty isEqual:base] || ![addedSelf isEqual:(@[@"x", @"y"])]) { fprintf(stderr, "FAIL ef_arrayByAddingAbsentObjectsFromArray:\n"); ++f; }
 		[array ef_addOptionalObject:nil]; [array ef_addOptionalObject:@"b"]; [set ef_removeObjectsInArray:@[@"a", @"c"]];
 		if (![array isEqual:(@[@"a", @"b", @"b"])] || ![set isEqual:[NSSet setWithObject:@"b"]]) { fprintf(stderr, "FAIL changes of collections\n"); ++f; }
 		if (EFIsNotNull(nil) || EFIsNotNull(NSNull.null) || !EFIsNotNull(a) || !EFIsNull(nil) || !EFIsNull(NSNull.null) || EFIsNull(a)) { fprintf(stderr, "FAIL null blocks\n"); ++f; }
@@ -664,6 +960,7 @@ int main(void)
 		if (![optional isEqual:@{@"a": @1, @"b": @2}]) { fprintf(stderr, "FAIL optional object\n"); ++f; }
 		f += check_locked();
 		f += check_schedulers();
+		f += check_observable_observer();
 		EFDevice *device = [NSClassFromString(@"EFDevice") currentDevice];
 		if (!device || device != [NSClassFromString(@"EFDevice") currentDevice] || device.isInternal || !device.isRunningNative) { fprintf(stderr, "FAIL device\n"); ++f; }
 		int classes = 0;

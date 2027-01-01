@@ -6,6 +6,10 @@ set(DYLIB_CURRENT_VERSION "1.0.0")
 if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
 	set(DARLING_SWIFT_STDLIB_MODULES "${DARLING_TOP_DIRECTORY}/src/external/swift/stdlib-modules")
 	set(DARLING_SWIFT_RUNTIME_DIR "${DARLING_TOP_DIRECTORY}/src/external/swift")
+	set(appintents_modules UniformTypeIdentifiers CoreGraphics Foundation ObjectiveC Darwin)
+	if (TARGET swiftCoreLocation)
+		list(APPEND appintents_modules CoreLocation)
+	endif()
 
 	add_darling_swift_library(AppIntents
 		FRAMEWORK
@@ -17,9 +21,9 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
 			src/DisplayProtocols.swift
 			src/EntityIdentifierConvertible.swift
 			src/IntentValue.swift
+			src/ResolverSpecificationBuilder.swift
 			src/SystemIntentValue.swift
 			src/EntityIdentifier.swift
-			src/AppEntityVisualState.swift
 			src/AppEntity.swift
 			src/EntityQuery.swift
 			src/AppEnum.swift
@@ -37,6 +41,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
 			src/EntityQueryProperties.swift
 			src/EntityPropertyQuery.swift
 			src/IntentResults.swift
+			src/IntentDonation.swift
 			src/SystemIntents.swift
 			src/BehaviorIntents.swift
 			src/IndexedEntity.swift
@@ -46,6 +51,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
 			src/URLRepresentations.swift
 			src/FocusFilters.swift
 			src/AppEntityUIElement.swift
+			src/AppEntityVisualState.swift
 			src/UpdatingIntents.swift
 			src/SceneIntents.swift
 			src/WidgetConfigurationIntent.swift
@@ -53,18 +59,22 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
 			src/AssistantPhrases.swift
 			src/AssistantBuilders.swift
 			src/AppDependency.swift
+			src/MediaItemEntity.swift
+			src/IntentPrediction.swift
+			src/PlacemarkIntentValue.swift
+			src/IntentTargets.swift
+			src/PackageAndLifecycle.swift
+			src/UniqueEntity.swift
 		MODULES
-			UniformTypeIdentifiers
-			CoreGraphics
-			Foundation
-			ObjectiveC
-			Darwin
+			CoreSpotlight
+			${appintents_modules}
 		FLAGS
 			-Xcc -fmodule-map-file=${DARLING_TOP_DIRECTORY}/src/external/swift/overlays/shims/overlay-shims.modulemap
 		LINK_FLAGS
 			"\"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\""
 		LIBRARIES
 			Foundation
+			CoreLocation
 			UniformTypeIdentifiers
 			CoreSpotlight
 	)

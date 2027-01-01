@@ -20,6 +20,7 @@
 #include <CoreServices/CoreServices.h>
 #include <HIToolbox/CarbonEvents.h>
 #include <HIToolbox/TextServices.h>
+#include <QD/QD.h>
 #include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
@@ -41,6 +42,10 @@ struct OpaqueTSMDocumentID
 	struct OpaqueTSMDocumentID* next;
 	struct TSMProperty* properties;
 	Boolean useInputWindow;
+#if !__LP64__
+	WindowRef inlineWindow;
+	RgnHandle inlineRegion;
+#endif
 };
 
 static pthread_mutex_t g_tsmLock = PTHREAD_MUTEX_INITIALIZER;
@@ -121,6 +126,10 @@ OSErr DeleteTSMDocument(TSMDocumentID idocID)
 		idocID->properties = prop->next;
 		free(prop);
 	}
+#if !__LP64__
+	if (idocID->inlineRegion)
+		DisposeRgn(idocID->inlineRegion);
+#endif
 	free(idocID);
 
 	return noErr;
@@ -306,6 +315,77 @@ OSStatus TSMProcessRawKeyCode(EventRef event)
 {
 	return eventNotHandledErr;
 }
+
+#if !__LP64__
+OSErr SendAEFromTSMComponent(const AppleEvent* theAppleEvent, AppleEvent* reply, AESendMode sendMode,
+	AESendPriority sendPriority, long timeOutInTicks, AEIdleUPP idleProc, AEFilterUPP filterProc)
+{
+	return AESend(theAppleEvent, reply, sendMode, sendPriority, timeOutInTicks, idleProc, filterProc);
+}
+
+OSStatus TSMSetInlineInputRegion(TSMDocumentID inTSMDocument, WindowRef inWindow, RgnHandle inRegion)
+{
+	if (!inWindow || !IsValidWindowPtr(inWindow))
+		return paramErr;
+
+	pthread_mutex_lock(&g_tsmLock);
+	if (!isValidDocument(inTSMDocument))
+	{
+		pthread_mutex_unlock(&g_tsmLock);
+		return tsmInvalidDocIDErr;
+	}
+	RgnHandle copy = inRegion ? NewRgn() : NULL;
+	if (inRegion && !copy)
+	{
+		pthread_mutex_unlock(&g_tsmLock);
+		return memFullErr;
+	}
+	if (copy)
+		CopyRgn(inRegion, copy);
+	RgnHandle old = inTSMDocument->inlineRegion;
+	inTSMDocument->inlineRegion = copy;
+	inTSMDocument->inlineWindow = copy ? inWindow : NULL;
+	pthread_mutex_unlock(&g_tsmLock);
+	if (old)
+		DisposeRgn(old);
+	return noErr;
+}
+
+OSStatus SendTextInputEvent(EventRef inEvent)
+{
+	if (!inEvent)
+		return paramErr;
+	return SendEventToEventTarget(inEvent, GetUserFocusEventTarget());
+}
+
+// Darling has no input-method components or selectable component input modes.
+Boolean TSMCopyInputMethodEnabledInputModes(Component inComponent, CFArrayRef* outInputModeArray)
+{
+	if (outInputModeArray)
+		*outInputModeArray = NULL;
+	return false;
+}
+
+OSStatus TSMSelectInputMode(Component inComponent, CFStringRef inInputMode)
+{
+	return inComponent && inInputMode ? tsmInputMethodNotFoundErr : paramErr;
+}
+
+OSStatus SelectTextService(Component aComp)
+{
+	return aComp ? tsmTextServiceNotFoundErr : paramErr;
+}
+
+OSStatus DeselectTextService(Component aComp)
+{
+	return aComp ? tsmTextServiceNotFoundErr : paramErr;
+}
+
+Boolean IsTextServiceSelected(Component aComp)
+{
+	return false;
+}
+#endif
 
 // The encoding of the system script, whose number is the base of the Mac encoding of the same script.
 // Evidence: the symbol is in HIToolbox on Mac OS X 10.14.4 (tier 2, dladdr of a probe program), which gives MacRoman for a

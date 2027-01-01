@@ -44,6 +44,8 @@ typedef void (^UIActionHandler)(__kindof UIAction *action);
 @property (nonatomic) UIMenuElementState state;
 @property (nullable, nonatomic, readonly) id sender;
 - (void)performWithSender:(nullable id)sender target:(nullable id)target;
+@property (nonatomic) UIMenuElementRepeatBehavior repeatBehavior;
+
 @end
 
 @interface UIControl (UIControlActions)

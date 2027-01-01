@@ -1125,22 +1125,6 @@ NSString *const AVCaptureDeviceTypeExternal = @"AVCaptureDeviceTypeExternal";
 NSString *const AVCaptureDeviceTypeContinuityCamera = @"AVCaptureDeviceTypeContinuityCamera";
 NSString *const AVCaptureDeviceTypeDeskViewCamera = @"AVCaptureDeviceTypeDeskViewCamera";
 
-@interface AVCaptureDeviceDiscoverySession : NSObject
-@end
-@implementation AVCaptureDeviceDiscoverySession
-+ (id) discoverySessionWithDeviceTypes: (id) types mediaType: (id) mediaType position: (NSInteger) pos {
-    return [[[self alloc] init] autorelease];
-}
-- (NSArray *) devices {
-    return [NSArray array];
-}
-@end
-
-@interface AVCapturePhotoOutput : NSObject
-@end
-@implementation AVCapturePhotoOutput
-@end
-
 @interface AVCapturePhotoSettings : NSObject
 @end
 @implementation AVCapturePhotoSettings
@@ -1169,3 +1153,5 @@ NSString *const AVURLAssetAlternativeConfigurationServiceIdentifierKey = @"Servi
 NSString *const AVURLAssetCacheKey = @"AVURLAssetCacheKey";
 NSString *const AVURLAssetDownloadCompleteSuccessNotification = @"AVURLAssetDownloadCompleteSuccessNotification";
 NSString *const AVURLAssetDownloadDestinationURLKey = @"AVURLAssetDownloadDestinationURLKey";
+// Private MIME-type option key, with the text of macOS 26.7.3.
+NSString *const AVURLAssetOutOfBandMIMETypeKey = @"AVURLAssetOutOfBandMIMETypeKey";

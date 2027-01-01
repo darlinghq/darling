@@ -16,4 +16,9 @@ IMAP_EXPORT extern NSString * const IMAPIdName;
 IMAP_EXPORT @interface IMAPFramework : NSObject @end
 IMAP_EXPORT @interface IMAPConnection : MCConnection @end
 
+@interface IMAPFramework (UserAgent)
++ (void)setUserAgent:(NSString *)userAgent;
++ (NSString *)userAgent;
+@end
+
 #endif

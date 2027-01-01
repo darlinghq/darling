@@ -96,6 +96,8 @@
 #import <Vision/VNImageAestheticsScoresObservation.h>
 #import <Vision/VNGenerateForegroundInstanceMaskRequest.h>
 #import <Vision/VNGeneratePersonInstanceMaskRequest.h>
+#import <Vision/VNStatefulRequest.h>
+#import <Vision/VNGeneratePersonSegmentationRequest.h>
 #import <Vision/VNInstanceMaskObservation.h>
 #import <Vision/VNPhotosRequestHandler.h>
 #import <Vision/VNDetectFaceLandmarksRequestConfiguration.h>

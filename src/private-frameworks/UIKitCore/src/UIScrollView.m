@@ -49,12 +49,28 @@ static const NSTimeInterval staleVelocity = 0.15;
  * d * (1 - 1 / (x * c / d + 1)) of the scrolled distance x, d being the size of
  * the view.  Not documented.  Evidence: black-box measurement in a Mac Catalyst
  * app on macOS 26.7.3 (tier 2); the numbers are approximations.
+ * GUESS: iOS has the same times for the spring and the animated change.
  * Test: tests/src/uikit_input_scroll_physics.m */
-static const NSTimeInterval decelerationTime = 0.2;
+static const NSTimeInterval catalystDecelerationTime = 0.2;
 static const NSTimeInterval bounceTime = 0.08;
 static const NSTimeInterval animationDuration = 0.3;
-static const CGFloat rubberBandStiffness = 0.075;
+static const CGFloat catalystRubberBandStiffness = 0.075;
 static const CGFloat refreshHeight = 44;
+
+/* On iOS the constant c above is 0.55 (https://gist.github.com/originell/6961057). */
+static CGFloat rubberBandStiffness(void) { return _UIKitIsIOS() ? 0.55 : catalystRubberBandStiffness; }
+
+/* The time constant of a deceleration.  On iOS the rate is what is left of the speed after a millisecond, and a flick goes
+ * speed * rate / (1 - rate) further, with the speed in points per millisecond: the projection of the WWDC 2018 talk
+ * "Designing Fluid Interfaces", see https://teletype.in/@swift-discipline/uiscrollview-deceleration. */
+static NSTimeInterval timeForRate(CGFloat rate)
+{
+	CGFloat factor = rate / MAX(1 - rate, 0.0001);
+	if (_UIKitIsIOS())
+		return factor / 1000;
+	return catalystDecelerationTime * factor
+		/ (UIScrollViewDecelerationRateNormal / (1 - UIScrollViewDecelerationRateNormal));
+}
 
 @implementation UIScrollView {
 	UILayoutGuide *_contentGuide, *_frameGuide;
@@ -66,6 +82,7 @@ static const CGFloat refreshHeight = 44;
 	CALayer *_horizontalIndicator;
 	UIRefreshControl *_refreshControl;
 	UIEdgeInsets _safeArea;       /* what the safe area added last */
+	__weak UIWindowScene *_toolbarScene; /* whose toolbar has the content scrolled under it */
 	BOOL _scrollDisabled;
 	BOOL _pocketsDisabled;        /* only remembered, no pockets are drawn */
 	BOOL _dragging;
@@ -144,6 +161,7 @@ static const CGFloat refreshHeight = 44;
 - (BOOL)isTracking { return _dragging; }
 /* QUIRK: still dragging while a flick decelerates.  Not documented.  Evidence:
  * black-box observation on macOS 26.7.3 (tier 2).
+ * GUESS: on iOS the same; not measured.
  * Test: tests/src/uikit_input_scroll_physics.m */
 - (BOOL)isDragging { return _dragging || (_decelerating && _flicked); }
 - (BOOL)isDecelerating { return _decelerating; }
@@ -239,6 +257,7 @@ static const CGFloat refreshHeight = 44;
 	[super didMoveToWindow];
 	if ([self window] != nil)
 		[self _followSafeArea];
+	[self _updateToolbarBackground];
 }
 
 - (void)_followSafeArea
@@ -249,7 +268,7 @@ static const CGFloat refreshHeight = 44;
 	CGPoint old = CGPointMake(-_contentInset.left - _safeArea.left, -_contentInset.top - _safeArea.top);
 	_safeArea = safe;
 	/* What is left of the safe area for the subviews. */
-	_UIViewLayoutInputsDidChange(self);
+	_UIViewLayoutInsetsDidChange(self);
 	[self _adjustedInsetChangedFrom:old];
 }
 
@@ -309,6 +328,19 @@ static const CGFloat refreshHeight = 44;
 		[self _didScroll];
 		[self _updateBarEdges];
 	}
+}
+
+/* Moves the offset together with content that changed its place, so that nothing moves on the screen.  A drag or an
+ * animation goes on from there. */
+- (void)_shiftContentOffsetBy:(CGFloat)distance
+{
+	if (distance == 0)
+		return;
+	_animationFrom.y += distance;
+	_animationTo.y += distance;
+	CGRect bounds = [self bounds];
+	bounds.origin.y += distance;
+	[self setBounds:bounds];
 }
 
 - (void)_didScroll
@@ -593,8 +625,31 @@ static void setIndicatorOpacity(CALayer *layer, float opacity, NSTimeInterval du
 }
 
 /* The bars of the containing controllers look at where the content is. */
+/* The toolbar of the window gets a background while content that begins below it is scrolled under it.  A program that
+ * puts a bar of its own in that place has content that begins higher. */
+- (void)_updateToolbarBackground
+{
+	UIWindow *window = [self window];
+	UIWindowScene *scene = [window windowScene];
+	CGFloat covered = [window safeAreaInsets].top;
+	BOOL scrolled = NO;
+	if (covered > 0 && [self bounds].origin.y > [self _minimumOffset].y) {
+		CGFloat top = CGRectGetMinY([self convertRect:[self bounds] toView:window]);
+		scrolled = top < covered && top + _safeArea.top >= covered;
+		for (UIView *view = self; view != nil && scrolled; view = [view superview])
+			scrolled = ![view isHidden];
+	}
+	UIWindowScene *old = _toolbarScene;
+	if (old != nil && (!scrolled || old != scene))
+		[old _scrollView:self isScrolledUnderToolbar:NO];
+	if (scrolled && old != scene)
+		[scene _scrollView:self isScrolledUnderToolbar:YES];
+	_toolbarScene = scrolled ? scene : nil;
+}
+
 - (void)_updateBarEdges
 {
+	[self _updateToolbarBackground];
 	if ([self window] == nil)
 		return;
 	UIViewController *controller = nil;
@@ -762,10 +817,10 @@ static BOOL isEdgeAttribute(NSInteger attribute)
 			CGFloat edge = next < low[axis] ? low[axis] : high[axis];
 			CGFloat sign = next < low[axis] ? -1 : 1;
 			CGFloat past = MIN(MAX(sign * (*value[axis] - edge), 0), d * 0.99);
-			CGFloat distance = past * d / (rubberBandStiffness * (d - past));
+			CGFloat distance = past * d / (rubberBandStiffness() * (d - past));
 			distance += past > 0 ? sign * move[axis] : sign * (next - edge);
 			distance = MAX(distance, 0);
-			next = edge + sign * d * (1 - 1 / (distance * rubberBandStiffness / d + 1));
+			next = edge + sign * d * (1 - 1 / (distance * rubberBandStiffness() / d + 1));
 		} else
 			next = MIN(MAX(next, low[axis]), high[axis]);
 		*value[axis] = next;
@@ -819,8 +874,7 @@ static BOOL isEdgeAttribute(NSInteger attribute)
 	if (timestamp - _lastScrollTime > staleVelocity
 	    || (fabs(velocity.x) <= flickSpeed && fabs(velocity.y) <= flickSpeed))
 		velocity = CGPointZero;
-	NSTimeInterval time = decelerationTime * (_decelerationRate / MAX(1 - _decelerationRate, 0.0001))
-		/ (UIScrollViewDecelerationRateNormal / (1 - UIScrollViewDecelerationRateNormal));
+	NSTimeInterval time = timeForRate(_decelerationRate);
 	CGPoint offset = [self contentOffset];
 	CGPoint inside = [self _clampOffset:offset];
 	CGPoint target = [self _clampOffset:CGPointMake(offset.x + ([self _canScrollAlongX:YES] ? velocity.x * time : 0),

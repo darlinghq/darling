@@ -17,6 +17,16 @@ void cfm_thunk_words(uint32_t tvect, uint32_t words[CFM_THUNK_WORDS])
 	words[6] = INSN_BCTR;
 }
 
+void cfm_thunk_words_through(uint32_t tvect, uint32_t entry, uint32_t words[CFM_THUNK_WORDS])
+{
+	enum { INSN_LIS_R11 = 0x3D600000, INSN_ORI_R11_R11 = 0x616B0000, INSN_MTCTR_R11 = 0x7D6903A6 };
+
+	cfm_thunk_words(tvect, words);
+	words[3] = INSN_LIS_R11 | (entry >> 16);
+	words[4] = INSN_ORI_R11_R11 | (entry & 0xFFFFu);
+	words[5] = INSN_MTCTR_R11;
+}
+
 int cfm_upp_init(struct cfm_upp *u, const struct cfm_host *host)
 {
 	if (host->flush == NULL || pthread_mutex_init(&u->lock, NULL) != 0)
@@ -25,6 +35,7 @@ int cfm_upp_init(struct cfm_upp *u, const struct cfm_host *host)
 	cfm_codepool_init(&u->pool, host);
 	u->entries = NULL;
 	u->count = u->capacity = 0;
+	u->entry = 0;
 	return 1;
 }
 
@@ -69,7 +80,10 @@ int cfm_upp_thunk(struct cfm_upp *u, uint32_t tvect, uint32_t *thunk)
 		}
 	if (!grow_entries(u))
 		goto done;
-	cfm_thunk_words(tvect, words);
+	if (u->entry != 0)
+		cfm_thunk_words_through(tvect, u->entry, words);
+	else
+		cfm_thunk_words(tvect, words);
 	if (!cfm_codepool_put(&u->pool, words, CFM_THUNK_WORDS, &at))
 		goto done;
 	u->entries[u->count].tvect = tvect;

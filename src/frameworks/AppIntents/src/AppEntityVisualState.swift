@@ -16,18 +16,42 @@
 // You should have received a copy of the GNU General Public License
 // along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
-// How an entity looks at the moment: what an application says together with the entity that one of its views shows.
-// It is not public API. The initializer and the conformance to SetAlgebra are known from the symbols that applications
-// import. GUESS: the default values, the availability, that the type is Sendable and an OptionSet, and its raw values.
-@available(macOS 15.4, iOS 18.4, *)
-public struct AppEntityVisualState: OptionSet, Sendable {
-    public let rawValue: Int
+// Provenance: rung 5 (demand analysis of Shortcuts, Freeform, Books, and App Store imports).
+// The type and initializer signature are fixed by the imported mangled symbols; individual bit
+// assignments and OptionSet conformance are GUESSes because the API is private on macOS.
 
-    public init(rawValue: Int) { self.rawValue = rawValue }
+/// The visual state flags of an entity shown in a view.
+@available(macOS 15.4, iOS 18.4, watchOS 11.4, tvOS 18.4, *)
+public struct AppEntityVisualState: OptionSet, Hashable, Sendable {
+    public let rawValue: UInt
 
-    public init(isSelected: Bool = false, isHighlighted: Bool = false, isFocused: Bool = false, isDisabled: Bool = false,
-                isEditing: Bool = false, isPrimary: Bool = false) {
-        let states = [isSelected, isHighlighted, isFocused, isDisabled, isEditing, isPrimary]
-        rawValue = states.enumerated().reduce(0) { $1.element ? $0 | 1 << $1.offset : $0 }
+    public init(rawValue: UInt) {
+        self.rawValue = rawValue
+    }
+
+    public static let selected = AppEntityVisualState(rawValue: 1 << 0)
+    public static let highlighted = AppEntityVisualState(rawValue: 1 << 1)
+    public static let focused = AppEntityVisualState(rawValue: 1 << 2)
+    public static let disabled = AppEntityVisualState(rawValue: 1 << 3)
+    public static let editing = AppEntityVisualState(rawValue: 1 << 4)
+    public static let primary = AppEntityVisualState(rawValue: 1 << 5)
+
+    /// Creates a visual state from boolean flags for each state component.
+    public init(
+        isSelected: Bool = false,
+        isHighlighted: Bool = false,
+        isFocused: Bool = false,
+        isDisabled: Bool = false,
+        isEditing: Bool = false,
+        isPrimary: Bool = false
+    ) {
+        var raw: UInt = 0
+        if isSelected { raw |= Self.selected.rawValue }
+        if isHighlighted { raw |= Self.highlighted.rawValue }
+        if isFocused { raw |= Self.focused.rawValue }
+        if isDisabled { raw |= Self.disabled.rawValue }
+        if isEditing { raw |= Self.editing.rawValue }
+        if isPrimary { raw |= Self.primary.rawValue }
+        self.rawValue = raw
     }
 }

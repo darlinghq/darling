@@ -21,6 +21,7 @@
 #import <CoreImage/CIImage.h>
 #import <darling-stub-forwarding.h>
 #import "CIImageNode.h"
+#import "CIFilterSupport.h"
 
 @implementation CIGaussianBlur
 
@@ -31,11 +32,11 @@
 - (NSDictionary *) _classAttributes {
     return [NSDictionary dictionaryWithObjectsAndKeys:
         @"Gaussian Blur", kCIAttributeFilterDisplayName,
-        [NSArray arrayWithObjects: kCICategoryBlur, kCICategoryStillImage, kCICategoryVideo, kCICategoryBuiltIn, kCICategoryHighDynamicRange, nil], kCIAttributeFilterCategories,
+        [NSArray arrayWithObjects: kCICategoryBlur, kCICategoryBuiltIn, kCICategoryHighDynamicRange, kCICategoryStillImage, kCICategoryVideo, nil], kCIAttributeFilterCategories,
         @"10.4", kCIAttributeFilterAvailable_Mac,
         @"6", kCIAttributeFilterAvailable_iOS,
-        [NSDictionary dictionaryWithObjectsAndKeys: @"CIImage", kCIAttributeClass, @"Image", kCIAttributeDisplayName, kCIAttributeTypeImage, kCIAttributeType, nil], kCIInputImageKey,
-        [NSDictionary dictionaryWithObjectsAndKeys: @"NSNumber", kCIAttributeClass, @"Radius", kCIAttributeDisplayName, [NSNumber numberWithDouble: 10], kCIAttributeDefault, kCIAttributeTypeScalar, kCIAttributeType, [NSNumber numberWithDouble: 0], kCIAttributeMin, [NSNumber numberWithDouble: 0], kCIAttributeSliderMin, [NSNumber numberWithDouble: 100], kCIAttributeSliderMax, [NSNumber numberWithDouble: 0], kCIAttributeIdentity, nil], kCIInputRadiusKey,
+        [NSDictionary dictionaryWithObjectsAndKeys: @"CIImage", kCIAttributeClass, @"Image", kCIAttributeDisplayName, kCIAttributeTypeImage, kCIAttributeType, nil], @"inputImage",
+        [NSDictionary dictionaryWithObjectsAndKeys: @"NSNumber", kCIAttributeClass, [NSNumber numberWithDouble: 10], kCIAttributeDefault, @"Radius", kCIAttributeDisplayName, [NSNumber numberWithDouble: 0], kCIAttributeIdentity, [NSNumber numberWithDouble: 0], kCIAttributeMin, [NSNumber numberWithDouble: 100], kCIAttributeSliderMax, [NSNumber numberWithDouble: 0], kCIAttributeSliderMin, kCIAttributeTypeScalar, kCIAttributeType, nil], @"inputRadius",
         nil];
 }
 
@@ -43,6 +44,26 @@
     CIImageNode *input = [inputImage _node];
     CIImageNode *blurred = [input nodeByBlurringWithRadius: [inputRadius doubleValue]];
     return blurred == input ? inputImage : [[[CIImage alloc] _initWithNode: blurred] autorelease];
+}
+
+- (CIImage *) inputImage {
+    return (CIImage *) inputImage;
+}
+
+- (void) setInputImage: (CIImage *) value {
+    id new = [(id) value retain];
+    [(id) inputImage release];
+    inputImage = new;
+}
+
+- (float) radius {
+    return [inputRadius floatValue];
+}
+
+- (void) setRadius: (float) value {
+    id new = [[NSNumber numberWithFloat: value] retain];
+    [inputRadius release];
+    inputRadius = new;
 }
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {

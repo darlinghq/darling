@@ -77,6 +77,8 @@ void AudioHardwareStreamPAInput::paStreamReadCB(pa_stream* s, size_t length, voi
 			latencyNs = uint64_t(pa_bytes_to_usec(std::max(readable, nbytes), spec)) * 1000;
 		}
 		const uint64_t nowHost = mach_absolute_time();
+		const double recordedNs = This->m_clock.hostTime(double(AudioConvertHostTimeToNanos(nowHost)), -double(latencyNs),
+			double(This->m_frames + This->m_blocks.waiting() / frameBytes) * 1e9 / rate);
 
 		const bool hole = !data;
 		if (hole || This->m_convertSignedUnsigned)
@@ -92,25 +94,22 @@ void AudioHardwareStreamPAInput::paStreamReadCB(pa_stream* s, size_t length, voi
 			data = This->m_scratch.data();
 		}
 
-		// Like a real HAL, hand the IOProc at most one device buffer per call.
-		const size_t block = std::max(frameBytes, This->m_blockBytes);
-		for (size_t offset = 0; offset + frameBytes <= nbytes; )
+		// The IOProc gets exactly one device buffer (kAudioDevicePropertyBufferFrameSize) per call: a device whose
+		// buffers vary would have to say so with kAudioDevicePropertyUsesVariableBufferFrameSizes.
+		This->m_blocks.add(static_cast<const uint8_t*>(data), nbytes - nbytes % frameBytes, This->m_blockBytes,
+			[&](const uint8_t* source, size_t bytes, ptrdiff_t offset)
 		{
-			size_t piece = std::min(block, nbytes - offset);
-			piece -= piece % frameBytes;
-
 			abl->mNumberBuffers = 1;
 			abl->mBuffers[0].mNumberChannels = spec->channels;
-			abl->mBuffers[0].mData = const_cast<uint8_t*>(static_cast<const uint8_t*>(data) + offset);
-			abl->mBuffers[0].mDataByteSize = piece;
+			abl->mBuffers[0].mData = const_cast<uint8_t*>(source);
+			abl->mBuffers[0].mDataByteSize = bytes;
 
 			if (This->m_convertSignedUnsigned)
 				This->transformSignedUnsigned(abl);
 
-			const uint64_t offsetNs = uint64_t(double(offset / frameBytes) * 1e9 / rate);
-			const uint64_t agoNs = latencyNs > offsetNs ? latencyNs - offsetNs : 0;
-			uint64_t inputHost = nowHost - std::min(nowHost, AudioConvertNanosToHostTime(agoNs));
-			// Keep host time monotonic even when PA's latency estimate jumps.
+			const double blockNs = recordedNs + double(offset / ptrdiff_t(frameBytes)) * 1e9 / rate;
+			uint64_t inputHost = std::min(nowHost, AudioConvertNanosToHostTime(uint64_t(std::max(0.0, blockNs))));
+			// Keep host time monotonic even when the stream was moved to a device with another latency.
 			if (inputHost <= This->m_lastInputHost)
 				inputHost = This->m_lastInputHost + 1;
 			This->m_lastInputHost = inputHost;
@@ -131,10 +130,12 @@ void AudioHardwareStreamPAInput::paStreamReadCB(pa_stream* s, size_t length, voi
 			// silence the microphone for the rest of the session.
 			This->m_callback(This->m_hw->id(), &now, abl, &input, &This->m_noBuffers, &This->m_noTime, This->m_clientData);
 
-			if (!This->m_running) return;
-			This->m_frames += piece / frameBytes;
-			offset += piece;
-		}
+			if (This->m_running)
+				This->m_frames += bytes / frameBytes;
+			return bool(This->m_running);
+		});
+		if (!This->m_running)
+			return;
 
 		pa_stream_drop(This->m_stream);
 	}
@@ -152,6 +153,7 @@ void AudioHardwareStreamPAInput::start()
 	if (!block)
 		block = m_bufferSize;
 	m_blockBytes = block;
+	m_blocks.clear();
 
 	battr.fragsize = block;
 	battr.maxlength = block * 16;

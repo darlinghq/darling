@@ -23,9 +23,7 @@
 @interface UIMHDisplay ()
 @property (nonatomic, readwrite) uint32_t displayID;
 @property (nonatomic, readwrite) CGRect frame;
-@property (nonatomic, readwrite) CGRect visibleFrame;
 @property (nonatomic, readwrite) CGFloat scale;
-@property (nonatomic, readwrite) NSInteger maximumFramesPerSecond;
 @end
 
 /* AppKit screen rectangles grow upwards from the main screen's bottom-left
@@ -35,7 +33,10 @@ static CGRect topLeftRect(NSRect rect, CGFloat mainHeight)
 	return CGRectMake(rect.origin.x, mainHeight - NSMaxY(rect), rect.size.width, rect.size.height);
 }
 
-@implementation UIMHDisplay
+@implementation UIMHDisplay {
+	NSScreen *_screen;
+	CGFloat _mainHeight;
+}
 
 + (void)setConfigurationChangeHandler:(void (^)(void))handler
 {
@@ -52,13 +53,18 @@ static CGRect topLeftRect(NSRect rect, CGFloat mainHeight)
 		UIMHDisplay *display = [[UIMHDisplay alloc] init];
 		display.displayID = [screen cgDirectDisplayID];
 		display.frame = topLeftRect([screen frame], mainHeight);
-		display.visibleFrame = topLeftRect([screen visibleFrame], mainHeight);
+		display->_screen = screen;
+		display->_mainHeight = mainHeight;
 		CGFloat scale = [screen backingScaleFactor];
 		display.scale = scale > 0 ? scale : 1.0;
-		display.maximumFramesPerSecond = [screen maximumFramesPerSecond];
 		[result addObject:display];
 	}
 	return result;
 }
+
+/* These two ask the window system, and most users of a display want only its
+ * size or scale. */
+- (CGRect)visibleFrame { return topLeftRect([_screen visibleFrame], _mainHeight); }
+- (NSInteger)maximumFramesPerSecond { return [_screen maximumFramesPerSecond]; }
 
 @end

@@ -1,0 +1,4 @@
+module PhotosUIFoundationShims {
+    header "PhotosUIFoundationShims.h"
+    export *
+}

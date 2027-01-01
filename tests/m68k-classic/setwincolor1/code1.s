@@ -1,7 +1,7 @@
 | SPDX-License-Identifier: GPL-3.0-only
 | Copyright (C) 2026 Lubos Dolezel
-| 'CODE' 1 of the setwincolor1 fixture: SetWinColor on a color window is accepted (Inside Macintosh: Imaging With QuickDraw, Color Window Manager);
-| the window and its refCon are as they were. Writes the result record to the file "SETWINCOLOR1.result" and calls _ExitToShell.
+| 'CODE' 1 of the setwincolor1 fixture: SetWinColor on a color window is accepted (Inside Macintosh: Imaging With QuickDraw, Color Window Manager),
+| and SetControlColor on a control (Macintosh Toolbox Essentials, Control Manager); window, control and their refCons are as they were. Writes the result record to the file "SETWINCOLOR1.result" and calls _ExitToShell.
 	.include "setwincolor1.inc"
 	.text
 seg1_start:
@@ -36,6 +36,25 @@ main:
 	move.l a3,-(sp)				| SetWinColor(window, NIL): the default table
 	clr.l -(sp)
 	.word _SetWinColor
+	clr.l -(sp)				| the ControlHandle
+	move.l a3,-(sp)				| a push button of the window, invisible
+	pea G_RECT(a5)
+	pea title(pc)
+	clr.w -(sp)				| visible: false
+	clr.w -(sp)				| value
+	clr.w -(sp)				| min
+	move.w #1,-(sp)				| max
+	clr.w -(sp)				| procID: pushButProc
+	move.l #0x0badcafe,-(sp)		| refCon
+	.word _NewControl
+	move.l (sp)+,a4
+	move.l a4,-(sp)				| SetControlColor(control, NIL): the default table
+	clr.l -(sp)
+	.word _SetControlColor
+	clr.l -(sp)
+	move.l a4,-(sp)
+	.word _GetCRefCon
+	move.l (sp)+,G_RECORD + R_CREFCON(a5)
 	clr.l -(sp)
 	move.l a3,-(sp)
 	.word _GetWRefCon

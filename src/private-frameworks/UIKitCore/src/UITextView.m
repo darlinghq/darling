@@ -16,6 +16,7 @@
  You should have received a copy of the GNU General Public License
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
+#import "UIInputPrivate.h"
 #import "UITextEditor.h"
 #import "UITextSupport.h"
 #import <UIKit/UITextView.h>
@@ -40,6 +41,7 @@ NSNotificationName const UITextViewTextDidChangeNotification = @"UITextViewTextD
 	__weak id<UITextInputDelegate> _inputDelegate;
 	id<UITextInputTokenizer> _tokenizer;
 	UIStandardTextCursorView *_cursor;
+	UITextInputTraits *_inputTraits;
 	NSDictionary *_markedTextStyle;
 	UITextAutocapitalizationType _autocapitalizationType;
 	UITextAutocorrectionType _autocorrectionType;
@@ -53,6 +55,17 @@ NSNotificationName const UITextViewTextDidChangeNotification = @"UITextViewTextD
 	BOOL _enablesReturnKeyAutomatically;
 	BOOL _secureTextEntry;
 	UITextContentType _textContentType;
+	UITextInlinePredictionType _inlinePredictionType;
+	UITextMathExpressionCompletionType _mathExpressionCompletionType;
+	UITextInputPasswordRules *_passwordRules;
+	UIWritingToolsBehavior _writingToolsBehavior;
+	UIWritingToolsResultOptions _allowedWritingToolsResultOptions;
+	BOOL _allowsNumberPadPopover;
+	id _conversationContext;
+	__weak id<UITextDragDelegate> _textDragDelegate;
+	__weak id<UITextDropDelegate> _textDropDelegate;
+	__weak id<UITextPasteDelegate> _pasteDelegate;
+	UITextDragOptions _textDragOptions;
 	UIFont *_font;
 	UIColor *_textColor;
 	NSTextAlignment _textAlignment;
@@ -77,6 +90,7 @@ NSNotificationName const UITextViewTextDidChangeNotification = @"UITextViewTextD
 	_editor = [[_UITextEditor alloc] initWithHost:self textContainer:container];
 	_textAlignment = NSTextAlignmentNatural;
 	_autocapitalizationType = UITextAutocapitalizationTypeSentences;
+	_allowsNumberPadPopover = YES;
 	_textContainerInset = UIEdgeInsetsMake(8, 0, 8, 0);
 	_editable = YES;
 	_selectable = YES;
@@ -138,24 +152,101 @@ NSNotificationName const UITextViewTextDidChangeNotification = @"UITextViewTextD
 - (NSTextLayoutManager *)textLayoutManager { return nil; }
 - (NSString *)text { return [[_editor string] copy]; }
 
+/* What the text has at the caret, or at the start of the selection. */
+- (id)_textAttribute:(NSAttributedStringKey)key
+{
+	if (_typingAttributes != nil)
+		return _typingAttributes[key];
+	NSAttributedString *text = [_editor attributedText];
+	if ([text length] == 0)
+		return nil;
+	NSRange selected = [_editor selectedRange];
+	NSUInteger index = selected.length > 0 ? selected.location : selected.location > 0 ? selected.location - 1 : 0;
+	return [text attribute:key atIndex:MIN(index, [text length] - 1) effectiveRange:NULL];
+}
+
+/* New text: a caret in the same text stays, else it goes to the end. */
+- (void)_replaceText:(NSAttributedString *)text
+{
+	NSRange selected = [_editor selectedRange];
+	BOOL same = [[_editor string] isEqualToString:[text string]];
+	_typingAttributes = nil;
+	[_editor setAttributedText:text];
+	if (same)
+		[_editor setSelectedRange:selected];
+	[self _changed];
+}
+
+/* Plain text takes the font and the color at the caret of the text before it. */
 - (void)setText:(NSString *)text
 {
-	[_editor setAttributedText:[[NSAttributedString alloc] initWithString:text ?: @""]];
-	[self _changed];
+	_font = [self font];
+	_textColor = [self textColor];
+	[self _replaceText:[[NSAttributedString alloc] initWithString:text ?: @""]];
 }
 
-- (NSAttributedString *)attributedText { return [_editor attributedText]; }
+- (NSAttributedString *)attributedText
+{
+	NSMutableAttributedString *text = [[_editor attributedText] mutableCopy];
+	NSMutableDictionary *own = [NSMutableDictionary dictionary];
+	own[NSFontAttributeName] = _font;
+	own[NSForegroundColorAttributeName] = _textColor;
+	[own enumerateKeysAndObjectsUsingBlock:^(id key, id value, BOOL *stop) {
+		[text enumerateAttribute:key inRange:NSMakeRange(0, [text length]) options:0
+		              usingBlock:^(id present, NSRange range, BOOL *inner) {
+			if (present == nil)
+				[text addAttribute:key value:value range:range];
+		}];
+	}];
+	return [text copy];
+}
 
+/* Text with attributes brings its own font and color, or none. Empty text leaves those of the first character that was
+ * there (macOS 26.7.3, mac-probes/uikit-text-view-font.m and uikit-text-view-caret.m). */
 - (void)setAttributedText:(NSAttributedString *)text
 {
+	if ([text length] > 0) {
+		_font = nil;
+		_textColor = nil;
+	} else if ([[_editor string] length] > 0) {
+		NSDictionary *first = [[_editor attributedText] attributesAtIndex:0 effectiveRange:NULL];
+		_font = first[NSFontAttributeName] ?: _font;
+		_textColor = first[NSForegroundColorAttributeName] ?: _textColor;
+	}
+	[self _replaceText:text ?: [[NSAttributedString alloc] init]];
+}
+
+/* All of the text takes the value, which then is the view's own. */
+- (void)_removeTextAttribute:(NSAttributedStringKey)key
+{
+	NSMutableAttributedString *text = [[_editor attributedText] mutableCopy];
+	[text removeAttribute:key range:NSMakeRange(0, [text length])];
+	NSRange selected = [_editor selectedRange];
 	[_editor setAttributedText:text];
+	[_editor setSelectedRange:selected];
+	NSMutableDictionary *typing = [_typingAttributes mutableCopy];
+	[typing removeObjectForKey:key];
+	_typingAttributes = typing;
+}
+
+- (UIFont *)font { return [self _textAttribute:NSFontAttributeName] ?: _font; }
+
+- (void)setFont:(UIFont *)font
+{
+	[self _removeTextAttribute:NSFontAttributeName];
+	_font = font;
 	[self _changed];
 }
 
-- (UIFont *)font { return _font; }
-- (void)setFont:(UIFont *)font { _font = font; [self _changed]; }
-- (UIColor *)textColor { return _textColor; }
-- (void)setTextColor:(UIColor *)color { _textColor = color; [self _changed]; }
+- (UIColor *)textColor { return [self _textAttribute:NSForegroundColorAttributeName] ?: _textColor; }
+
+- (void)setTextColor:(UIColor *)color
+{
+	[self _removeTextAttribute:NSForegroundColorAttributeName];
+	_textColor = color;
+	[self _changed];
+}
+
 - (NSTextAlignment)textAlignment { return _textAlignment; }
 - (void)setTextAlignment:(NSTextAlignment)alignment { _textAlignment = alignment; [self _changed]; }
 - (NSRange)selectedRange { return [_editor selectedRange]; }

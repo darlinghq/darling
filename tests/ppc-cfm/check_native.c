@@ -396,6 +396,43 @@ static void test_application_name(void)
 	cfm_upp_destroy(&n.upp);
 }
 
+static uint8_t sharedName[32];
+
+static void fake_set_cur_ap_name(const uint8_t *name)
+{
+	memcpy(sharedName, name, 1 + name[0]);
+}
+
+static uint8_t *fake_get_cur_ap_name(void) { return sharedName; }
+
+static uint8_t sharedFinderName[16];
+
+static uint8_t *fake_get_finder_name(void) { return sharedFinderName; }
+
+static cfm_native_fn find_with_shared_name(void *ctx, const char *name)
+{
+	if (strcmp(name, "LMGetFinderName") == 0)
+		return FN(fake_get_finder_name);
+	if (strcmp(name, "LMSetCurApName") == 0)
+		return FN(fake_set_cur_ap_name);
+	if (strcmp(name, "LMGetCurApName") == 0)
+		return FN(fake_get_cur_ap_name);
+	return fake_find(ctx, name);
+}
+
+static void test_shared_application_name(void)
+{
+	static struct cfm_native n;
+	struct cfm_host h = fake_host();
+	CHECK("init with CarbonCore name accessors", init_native(&n, &h, find_with_shared_name, "/tmp/\141") == NULL);
+	CHECK("the CarbonCore setter receives the basename", sharedName[0] == 1 && sharedName[1] == 0x61);
+	CHECK("the classic bridge returns the CarbonCore address",
+		n.tb.application_name(n.tb.ctx) == (uint32_t)(uintptr_t)sharedName);
+	CHECK("and the CarbonCore Finder name",
+		n.tb.finder_name(n.tb.ctx) == (uint32_t)(uintptr_t)sharedFinderName);
+	cfm_upp_destroy(&n.upp);
+}
+
 static void test_guest(void)
 {
 	struct cfm_host h = fake_host();
@@ -503,6 +540,7 @@ int main(void)
 	test_missing();
 	test_toolbox_source();
 	test_application_name();
+	test_shared_application_name();
 	test_guest();
 	test_call();
 	test_find();

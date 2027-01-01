@@ -39,6 +39,7 @@
 #include <ctype.h>
 #include <unistd.h>
 #include "HIToolboxPrivate.h"
+#include "HIToolboxInternal.h"
 
 enum
 {
@@ -371,7 +372,7 @@ static void beginDrawing(ListHandle list, GrafPtr* savedPort, RgnHandle* savedCl
 	ListRec* l = rec(list);
 
 	GetPort(savedPort);
-	SetPort(l->port);
+	SetPort(_HIAddressFromProgram(l->port));
 	*savedClip = NewRgn();
 	GetClip(*savedClip);
 	ClipRect(&l->rView);
@@ -956,7 +957,7 @@ static ListHandle newList(const Rect* rView, const ListBounds* dataBounds, Point
 	GetFontInfo(&info);
 
 	l->rView = *rView;
-	l->port = GetWindowPort(window);
+	l->port = _HIAddressForProgram(GetWindowPort(window));  // the program's address of it: the record is the program's to read
 	l->dataBounds = *dataBounds;
 	l->maxIndex = (short) (count * 2);
 	l->cells = (DataHandle) NewHandleClear(1);
@@ -1022,15 +1023,60 @@ void _HISetClassicListDefinitions(HIClassicListDefLoader loader)
 	g_classicListLoader = loader;
 }
 
+struct RegisteredListDef
+{
+	struct RegisteredListDef* next;
+	SInt16 resourceID;
+	ListDefUPP proc;
+};
+
+static struct RegisteredListDef* g_listDefinitions;
+
+static struct RegisteredListDef* registeredListDef(SInt16 resourceID)
+{
+	for (struct RegisteredListDef* def = g_listDefinitions; def; def = def->next)
+	{
+		if (def->resourceID == resourceID)
+			return def;
+	}
+	return NULL;
+}
+
+OSStatus RegisterListDefinition(SInt16 inResID, ListDefSpecPtr inDefSpec)
+{
+	if (!inDefSpec)
+		return paramErr;
+	if (inDefSpec->defType == kListDefUserProcType && !inDefSpec->u.userProc)
+		return paramErr;
+	if (inDefSpec->defType != kListDefUserProcType && inDefSpec->defType != kListDefStandardTextType)
+		return unimpErr;
+
+	struct RegisteredListDef* def = registeredListDef(inResID);
+
+	if (!def)
+	{
+		def = malloc(sizeof(*def));
+		if (!def)
+			return memFullErr;
+		def->next = g_listDefinitions;
+		def->resourceID = inResID;
+		g_listDefinitions = def;
+	}
+	def->proc = inDefSpec->defType == kListDefUserProcType ? inDefSpec->u.userProc : NULL;
+	return noErr;
+}
+
 ListHandle LNew(const Rect* rView, const ListBounds* dataBounds, Point cSize, short theProc, WindowRef theWindow,
 	Boolean drawIt, Boolean hasGrow, Boolean scrollHoriz, Boolean scrollVert)
 {
 	ListDefUPP custom = NULL;
 
-	// The standard definition is resource 0. Any other ID names an 'LDEF' resource of the program, which is code
-	// only a classic environment can run (_HISetClassicListDefinitions); without one, or without the resource,
-	// there is no list. Native programs with their own definition make the list with CreateCustomList().
-	if (theProc != 0 && (!g_classicListLoader || !(custom = g_classicListLoader(theProc))))
+	// A registered definition takes the place of the resource with that ID.
+	struct RegisteredListDef* def = registeredListDef(theProc);
+
+	if (def)
+		custom = def->proc;
+	else if (theProc != 0 && (!g_classicListLoader || !(custom = g_classicListLoader(theProc))))
 		return NULL;
 	return newList(rView, dataBounds, cSize, custom, theWindow, drawIt, hasGrow, scrollHoriz, scrollVert);
 }
@@ -1185,14 +1231,14 @@ Boolean LClick(Point pt, EventModifiers modifiers, ListHandle lHandle)
 	GrafPtr savedPort;
 
 	GetPort(&savedPort);
-	SetPort(l->port);
+	SetPort(_HIAddressFromProgram(l->port));
 	l->mouseLoc = pt;
 
 	// A click in a scroll bar
 	if (!PtInRect(pt, &l->rView))
 	{
 		ControlRef control = NULL;
-		ControlPartCode part = FindControl(pt, GetWindowFromPort(l->port), &control);
+		ControlPartCode part = FindControl(pt, GetWindowFromPort(_HIAddressFromProgram(l->port)), &control);
 
 		if (part && (control == l->vScroll || control == l->hScroll))
 		{
