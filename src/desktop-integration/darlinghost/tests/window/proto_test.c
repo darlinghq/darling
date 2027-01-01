@@ -131,11 +131,11 @@ static void test_inject(void) {
 	dhw_ctx win = { .offscreen = 1, .max_w = 800, .max_h = 600 }, q = { .offscreen = 1, .is_queue = 1 }, drv = { .test = 1, .is_queue = 1, .max_w = 800, .max_h = 600 };
 	dhw_ctx off = { .max_w = 800, .max_h = 600 }, offq = { .is_queue = 1 }, tw = { .test = 1, .max_w = 800, .max_h = 600 };
 	for (uint32_t t = 0; t <= 15; t++) {
-		dhw_inject_body b = I(t, 0, 0, 5, 5, 100); int wok = t >= 1 && t <= 12 && t != 10, qok = t == 10 || t == 13;
+		int kx = (t == DH_EV_KEY_UP) ? 0 : 5; dhw_inject_body b = I(t, 0, 0, kx, kx, 100); int wok = t >= 1 && t <= 12 && t != 10, qok = t == 10 || t == 13;
 		char nm[80]; snprintf(nm, sizeof nm, "inject: own window, type %u", t); CHECK(nm, dhw_check_inject(&b, &win) == (wok ? OK : INV));
 		snprintf(nm, sizeof nm, "inject: own queue, type %u", t); CHECK(nm, dhw_check_inject(&b, &q) == (qok ? OK : INV));
-		b = I(t, 5, 9, 5, 5, 100); snprintf(nm, sizeof nm, "inject: test target window, type %u", t); CHECK(nm, dhw_check_inject(&b, &drv) == (wok ? OK : INV));
-		b = I(t, 5, 0, 5, 5, 100); snprintf(nm, sizeof nm, "inject: test target queue, type %u", t); CHECK(nm, dhw_check_inject(&b, &drv) == (qok ? OK : INV));
+		b = I(t, 5, 9, kx, kx, 100); snprintf(nm, sizeof nm, "inject: test target window, type %u", t); CHECK(nm, dhw_check_inject(&b, &drv) == (wok ? OK : INV));
+		b = I(t, 5, 0, kx, kx, 100); snprintf(nm, sizeof nm, "inject: test target queue, type %u", t); CHECK(nm, dhw_check_inject(&b, &drv) == (qok ? OK : INV));
 	}
 	dhw_inject_body b = I(DH_EV_MOUSE_MOVE, 0, 0, 1, 1, 0);
 	CHECK("inject: own window on a connection that is not offscreen", dhw_check_inject(&b, &off) == UNS && dhw_check_inject(&(dhw_inject_body){ .ev.type = DH_EV_APP_ACTIVATE }, &offq) == UNS);
@@ -157,8 +157,31 @@ static void test_inject(void) {
 	CHECK("inject: extreme positions pass, the provider clamps them", dhw_check_inject(&b, &win) == OK);
 }
 
+static void test_keys(void) {
+	dhw_ctx win = { .offscreen = 1, .max_w = 800, .max_h = 600 };
+	struct { const char *name; uint32_t type, flags; int32_t x, y; uint32_t code; int32_t want; } t[] = {
+		{ "key down: no characters", DH_EV_KEY_DOWN, 0, 0, 0, 0, OK }, { "key down: a and a", DH_EV_KEY_DOWN, 0, 97, 97, 0, OK },
+		{ "key down: U+10FFFF", DH_EV_KEY_DOWN, 0, 0x10FFFF, 0x10FFFF, 0, OK }, { "key down: x past U+10FFFF", DH_EV_KEY_DOWN, 0, 0x110000, 0, 0, INV },
+		{ "key down: x a surrogate", DH_EV_KEY_DOWN, 0, 0xD800, 0, 0, INV }, { "key down: x the last surrogate", DH_EV_KEY_DOWN, 0, 0xDFFF, 0, 0, INV },
+		{ "key down: x negative", DH_EV_KEY_DOWN, 0, -1, 0, 0, INV }, { "key down: y a surrogate", DH_EV_KEY_DOWN, 0, 0, 0xD800, 0, INV },
+		{ "key down: y past U+10FFFF", DH_EV_KEY_DOWN, 0, 0, 0x110000, 0, INV }, { "key down: a repeat with characters", DH_EV_KEY_DOWN, DH_EVF_REPEAT, 97, 97, 0, OK },
+		{ "key down: modifier key 54", DH_EV_KEY_DOWN, 0, 0, 0, 54, OK }, { "key down: modifier key 63", DH_EV_KEY_DOWN, 0, 0, 0, 63, OK },
+		{ "key down: modifier key 54 with x", DH_EV_KEY_DOWN, 0, 97, 0, 54, INV }, { "key down: modifier key 63 with y", DH_EV_KEY_DOWN, 0, 0, 97, 63, INV },
+		{ "key down: modifier key with REPEAT", DH_EV_KEY_DOWN, DH_EVF_REPEAT, 0, 0, 57, INV }, { "key down: code 64 is not a modifier key", DH_EV_KEY_DOWN, 0, 97, 97, 64, OK },
+		{ "key down: code 53 is not a modifier key", DH_EV_KEY_DOWN, DH_EVF_REPEAT, 97, 97, 53, OK },
+		{ "key up: no characters", DH_EV_KEY_UP, 0, 0, 0, 0, OK }, { "key up: x 5", DH_EV_KEY_UP, 0, 5, 0, 0, INV }, { "key up: y 5", DH_EV_KEY_UP, 0, 0, 5, 0, INV },
+		{ "key up: modifier key", DH_EV_KEY_UP, 0, 0, 0, 56, OK },
+		{ "text: a", DH_EV_TEXT, 0, 0, 0, 97, OK }, { "text: U+10FFFF", DH_EV_TEXT, 0, 0, 0, 0x10FFFF, OK }, { "text: code 0", DH_EV_TEXT, 0, 0, 0, 0, INV },
+		{ "text: past U+10FFFF", DH_EV_TEXT, 0, 0, 0, 0x110000, INV }, { "text: a surrogate", DH_EV_TEXT, 0, 0, 0, 0xD800, INV },
+	};
+	for (unsigned i = 0; i < sizeof t / sizeof *t; i++) {
+		dhw_inject_body b = I(t[i].type, 0, 0, t[i].x, t[i].y, t[i].code); b.ev.flags = t[i].flags;
+		CHECK(t[i].name, dhw_check_inject(&b, &win) == t[i].want);
+	}
+}
+
 int main(void) {
-	test_schema(); test_utf8(); test_create(); test_set(); test_screen_attach(); test_inject();
+	test_schema(); test_utf8(); test_create(); test_set(); test_screen_attach(); test_inject(); test_keys();
 	puts(fails ? "proto_test: FAILED" : "proto_test: ok");
 	return fails != 0;
 }

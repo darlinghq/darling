@@ -146,12 +146,15 @@ static inline int32_t dhw_check_screen(const dhw_screen_body *b, const dhw_ctx *
 }
 
 static inline int dhw_target_zero(const dh_test_target *t) { return !(t->pidversion_lo | t->pidversion_hi | t->win); }
+// One Unicode scalar: 1 to 0x10FFFF, no surrogate.
+static inline int dhw_scalar_ok(uint32_t v) { return v >= 1 && v <= 0x10FFFFu && !(v >= 0xD800u && v <= 0xDFFFu); }
 static inline int dhw_type_for_queue(uint32_t t) { return t == DH_EV_APP_ACTIVATE || t == DH_EV_SCREEN_CHANGED; }
 static inline int dhw_type_for_window(uint32_t t) { return t >= DH_EV_MOUSE_MOVE && t <= DH_EV_RESIZE && t != DH_EV_APP_ACTIVATE; }
 
 // INJECT. A zero target is the connection's own (c->offscreen needed): a window takes types 1-9, 11 and 12, the queue 10 and 13.
 // A target names another process's window or, with win 0, its queue; that needs a DH_TEST connection and the queue handle. PRESENT_DONE
-// and unknown types are never accepted. A RESIZE must fit the window's maximum, which the caller has resolved into c->max_w and c->max_h.
+// and unknown types are never accepted. Key events follow the text in darlinghost.h: KEY_DOWN x and y are 0 or a scalar, KEY_UP has none, modifier
+// keys (codes 54 to 63) have none and no REPEAT, TEXT's code is a scalar. A RESIZE must fit the window's maximum, which the caller has resolved into c->max_w and c->max_h.
 static inline int32_t dhw_check_inject(const dhw_inject_body *b, const dhw_ctx *c) {
 	const dh_event *e = &b->ev;
 	int target_queue;
@@ -164,6 +167,13 @@ static inline int32_t dhw_check_inject(const dhw_inject_body *b, const dhw_ctx *
 		target_queue = b->target.win == 0;
 	}
 	if (target_queue ? !dhw_type_for_queue(e->type) : !dhw_type_for_window(e->type)) return DH_E_INVAL;
+	if (e->type == DH_EV_KEY_DOWN) { // x and y are characters, not a position; codes 54 to 63 are modifier keys and carry none
+		int mod_key = e->code >= 54 && e->code <= 63;
+		if (mod_key && (e->x || e->y || (e->flags & DH_EVF_REPEAT))) return DH_E_INVAL;
+		if ((e->x && !dhw_scalar_ok((uint32_t)e->x)) || (e->y && !dhw_scalar_ok((uint32_t)e->y))) return DH_E_INVAL;
+	}
+	if (e->type == DH_EV_KEY_UP && (e->x || e->y)) return DH_E_INVAL;
+	if (e->type == DH_EV_TEXT && !dhw_scalar_ok(e->code)) return DH_E_INVAL;
 	if (e->type == DH_EV_RESIZE) {
 		if (e->x < 1 || (uint32_t)e->x > c->max_w) return DH_E_INVAL;
 		if (e->y < 1 || (uint32_t)e->y > c->max_h) return DH_E_INVAL;

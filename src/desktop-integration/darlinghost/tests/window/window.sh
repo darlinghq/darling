@@ -129,7 +129,7 @@ for s in "${SECTIONS[@]}"; do
 		mut evq_test dh_evq.h "a RESIZE above the maximum is clamped" 'dhq_geom g = { dhq_clampd(w, q->max_w), dhq_clampd(h, q->max_h), scale_pct };' 'dhq_geom g = { w, h, scale_pct };'
 		;;
 	proto)
-		section proto proto_test 194
+		section proto proto_test 220
 		if clang++ -arch "$ARCH" -std=c++17 -Wall -Wextra -Werror -fsyntax-only -I"$D/include" -I"$D/provider/window" -x c++ - 2> "$RUN/cxx.log" <<< '#include "dh_window_shm.h"
 #include "dh_window_proto.h"
 #include "dh_evq.h"'; then echo "ok   c++: the headers compile as C++"; n=$((n + 1)); else echo "FAIL c++: $(head -3 "$RUN/cxx.log")"; bad=$((bad + 1)); fi
@@ -170,6 +170,20 @@ for s in "${SECTIONS[@]}"; do
 ' ''
 		mut proto_test dh_window_proto.h "inject: own window, type 10" ' && t != DH_EV_APP_ACTIVATE;' ';'
 		mut proto_test dh_window_proto.h "set: bad UTF-8 after title_len is not looked at" 'dhw_utf8_ok(b->title, b->title_len)' 'dhw_utf8_ok(b->title, DHW_TITLE_MAX)'
+		mut proto_test dh_window_proto.h "key down: x past U+10FFFF" 'v <= 0x10FFFFu' 'v <= 0x110000u'
+		mut proto_test dh_window_proto.h "key down: x a surrogate" '&& !(v >= 0xD800u && v <= 0xDFFFu)' ''
+		mut proto_test dh_window_proto.h "key down: x past U+10FFFF" '(e->x && !dhw_scalar_ok((uint32_t)e->x)) || ' ''
+		mut proto_test dh_window_proto.h "key down: y a surrogate" ' || (e->y && !dhw_scalar_ok((uint32_t)e->y))' ''
+		mut proto_test dh_window_proto.h "key down: modifier key 54 with x" 'if (mod_key && (e->x || e->y ||' 'if (mod_key && (e->y ||'
+		mut proto_test dh_window_proto.h "key down: modifier key 63 with y" 'if (mod_key && (e->x || e->y ||' 'if (mod_key && (e->x ||'
+		mut proto_test dh_window_proto.h "key down: modifier key with REPEAT" ' || (e->flags & DH_EVF_REPEAT))) return' ')) return'
+		mut proto_test dh_window_proto.h "key down: modifier key 63" 'e->code <= 63;' 'e->code <= 62;'
+		mut proto_test dh_window_proto.h "key down: modifier key 54 with x" 'e->code >= 54 &&' 'e->code >= 55 &&'
+		mut proto_test dh_window_proto.h "key down: code 64 is not a modifier key" 'e->code <= 63;' 'e->code <= 64;'
+		mut proto_test dh_window_proto.h "key up: x 5" 'if (e->type == DH_EV_KEY_UP && (e->x || e->y))' 'if (e->type == DH_EV_KEY_UP && e->y)'
+		mut proto_test dh_window_proto.h "key up: y 5" 'if (e->type == DH_EV_KEY_UP && (e->x || e->y))' 'if (e->type == DH_EV_KEY_UP && e->x)'
+		mut proto_test dh_window_proto.h "text: code 0" 'return v >= 1 &&' 'return v >= 0 &&'
+		mut proto_test dh_window_proto.h "text: a surrogate" 'if (e->type == DH_EV_TEXT && !dhw_scalar_ok(e->code)) return DH_E_INVAL;' ''
 		;;
 	esac
 done
