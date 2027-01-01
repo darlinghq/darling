@@ -784,6 +784,7 @@ darling_listed_test(posix_spawn_fork_ptracer tests/src/posix_spawn_fork_ptracer.
 darling_listed_test(printcore_session tests/src/printcore_session.c ARCHS x86_64 i386 LIBRARIES ApplicationServices)
 darling_listed_test(private_constant_values tests/src/private_constant_values.m ARCHS x86_64 i386 LIBRARIES CoreGraphics)
 darling_listed_test(proc-listpids tests/src/proc-listpids.c ARCHS x86_64 i386)
+darling_listed_test(proc-audittoken tests/src/proc_audittoken.c ARCHS x86_64 i386)
 darling_listed_test(proc_name tests/src/proc_name.c ARCHS x86_64 i386)
 darling_listed_test(proc_pidinfo_fds tests/src/proc_pidinfo_fds.c ARCHS x86_64 i386)
 darling_listed_test(proc_pidinfo_uuid tests/src/proc_pidinfo_uuid.c ARCHS x86_64 i386)
