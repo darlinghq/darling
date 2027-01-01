@@ -38,6 +38,7 @@ typedef struct AVAudioNodeImpl {
 	AVAudioEngine *engine; // unretained
 	id weakEngine; // the same engine, zeroing: for a call that can race the engine's dealloc
 	_Atomic float volume;
+	_Atomic float pan;
 	NSMutableDictionary<NSNumber *, AVAudioFormat *> *inputFormats;
 	NSMutableDictionary<NSNumber *, AVAudioFormat *> *outputFormats;
 	AudioUnit audioUnit;
@@ -63,6 +64,8 @@ double AVAudioOutputNodeSampleRate(AVAudioOutputNode *node);
 @interface AVAudioPlayerNode (AVAudioPlayerNodeInternal)
 // Calls the handlers on the player's queue, so it is safe under the engine's lock.
 - (void)_dropScheduledBuffers;
+// Whether the render may wait until a file has been read.
+- (void)_setOffline:(BOOL)offline;
 @end
 
 #endif

@@ -58,6 +58,10 @@
 + (id) sharedApplication;
 + (id) savePanel;
 - (void) setNameFieldStringValue: (NSString*) name;
+- (void) setExtensionHidden: (BOOL) hidden;
+- (BOOL) isExtensionHidden;
+- (void) setCanSelectHiddenExtension: (BOOL) enabled;
+- (BOOL) canSelectHiddenExtension;
 - (void) setMessage: (NSString*) message;
 - (void) setPrompt: (NSString*) prompt;
 - (void) setCanCreateDirectories: (BOOL) flag;
@@ -144,6 +148,7 @@ struct __NavDialog
 	void* clientData;
 	NavUserAction userAction;
 	Boolean running;
+	Boolean saveFileExtensionHidden;
 	Boolean disposed;	// NavDialogDispose() was called while the dialog was in use: it is freed when that ends
 	Boolean onStack;	// a dialog of the first API: its structure belongs to the call that runs it
 	int useCount;
@@ -445,6 +450,7 @@ static BOOL makeSaveReply(NavDialogRef dialog, NSURL* url)
 	dialog->reply.version = kNavReplyRecordVersion;
 	dialog->reply.validRecord = true;
 	// the panel asked the user before it took a name that is in use, so a file of that name is replaced
+	dialog->reply.saveFileExtensionHidden = dialog->saveFileExtensionHidden;
 	dialog->reply.replacing = [[NSFileManager defaultManager] fileExistsAtPath: path];
 	dialog->reply.selection = list;
 	dialog->reply.saveFileName = (CFStringRef) [[[path lastPathComponent] stringByReplacingOccurrencesOfString: @":" withString: @"/"] retain];
@@ -1202,6 +1208,11 @@ static void performPanel(struct __NavDialog* dialog)
 		else if (dialog->kind == kNavNewFolderKind)
 			[panel setNameFieldStringValue: @"untitled folder"];
 		[panel setCanCreateDirectories: YES];
+		if (dialog->kind == kNavPutFileKind && [panel respondsToSelector: @selector(setExtensionHidden:)])
+		{
+			[panel setCanSelectHiddenExtension: YES];
+			[panel setExtensionHidden: dialog->saveFileExtensionHidden];
+		}
 		// a new folder cannot replace anything: making it fails with dupFNErr
 		if ([panel respondsToSelector: @selector(_setConfirmsReplacement:)])
 			[panel _setConfirmsReplacement: dialog->kind == kNavPutFileKind
@@ -1228,6 +1239,9 @@ static void performPanel(struct __NavDialog* dialog)
 	}
 
 	NSInteger chosen = [panel runModal];
+	if (dialog->kind == kNavPutFileKind && [panel respondsToSelector: @selector(canSelectHiddenExtension)] &&
+		[panel canSelectHiddenExtension])
+		dialog->saveFileExtensionHidden = [panel isExtensionHidden];
 
 	// the panel object is reused by the next dialog
 	if (dialog->customView)
@@ -1255,6 +1269,7 @@ static void performPanel(struct __NavDialog* dialog)
 		if (dialog->saveFileName)
 			CFRelease(dialog->saveFileName);
 		dialog->saveFileName = (CFStringRef) [name retain];
+		dialog->reply.saveFileExtensionHidden = dialog->saveFileExtensionHidden;
 		dialog->userAction = kNavUserActionSaveAs;
 	}
 	else
@@ -1492,6 +1507,29 @@ OSStatus NavDialogSetSaveFileName(NavDialogRef inPutFileDialog, CFStringRef inFi
 	inPutFileDialog->saveFileName = name;
 	if (inPutFileDialog->panel && inPutFileDialog->kind == kNavPutFileKind)
 		[inPutFileDialog->panel setNameFieldStringValue: (NSString*) name];
+	return noErr;
+}
+
+Boolean NavDialogGetSaveFileExtensionHidden(NavDialogRef inPutFileDialog)
+{
+	if (!inPutFileDialog || inPutFileDialog->kind != kNavPutFileKind)
+		return false;
+	if (inPutFileDialog->panel && [inPutFileDialog->panel respondsToSelector: @selector(canSelectHiddenExtension)] &&
+		[inPutFileDialog->panel canSelectHiddenExtension])
+		return [inPutFileDialog->panel isExtensionHidden];
+	// GUESS: Until a save panel applies a selection, the extension starts visible.
+	return inPutFileDialog->saveFileExtensionHidden;
+}
+
+OSStatus NavDialogSetSaveFileExtensionHidden(NavDialogRef inPutFileDialog, Boolean inHidden)
+{
+	if (!inPutFileDialog)
+		return paramErr;
+	if (inPutFileDialog->kind != kNavPutFileKind)
+		return kNavWrongDialogClassErr;
+	inPutFileDialog->saveFileExtensionHidden = inHidden != 0;
+	if (inPutFileDialog->panel && [inPutFileDialog->panel respondsToSelector: @selector(setExtensionHidden:)])
+		[inPutFileDialog->panel setExtensionHidden: inPutFileDialog->saveFileExtensionHidden];
 	return noErr;
 }
 

@@ -583,7 +583,10 @@ static inline void MediaPlaybackCoreForwardInvocation(id receiver, NSInvocation 
 		NSMethodSignature *sig = [super methodSignatureForSelector:s]; \
 		return sig ? sig : DarlingStubMethodSignature(s); \
 	} \
-	- (void)forwardInvocation:(NSInvocation *)inv { MediaPlaybackCoreForwardInvocation(self, inv); } \
+	- (void)forwardInvocation:(NSInvocation *)inv { \
+		MediaPlaybackCoreForwardInvocation(self, inv); \
+		if (DarlingStubIsInitializer(inv.selector)) { id made = [super init]; [inv setReturnValue:&made]; } \
+	} \
 	@end
 
 MEDIAPLAYBACKCORE_FWD_CLASS(AudioQualityPreferenceConfigurationObserver)

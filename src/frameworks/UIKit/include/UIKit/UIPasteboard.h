@@ -60,7 +60,7 @@ extern UIPasteboardDetectionPattern const UIPasteboardDetectionPatternMoneyAmoun
 
 @interface UIPasteboard : NSObject
 
-+ (UIPasteboard *)generalPasteboard;
+@property (class, nonatomic, readonly) UIPasteboard *generalPasteboard;
 + (nullable UIPasteboard *)pasteboardWithName:(NSString *)pasteboardName create:(BOOL)create;
 + (UIPasteboard *)pasteboardWithUniqueName;
 + (void)removePasteboardWithName:(NSString *)pasteboardName;

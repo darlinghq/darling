@@ -18,6 +18,26 @@
 */
 
 #import <WebKit/WKNavigationAction.h>
+#import <WebKit/WKFrameInfo.h>
+#if __has_feature(objc_arc)
+
+@implementation WKNavigationAction
+
+- (instancetype)_initWithRequest:(NSURLRequest *)request sourceFrame:(WKFrameInfo *)sourceFrame
+    targetFrame:(WKFrameInfo *)targetFrame navigationType:(WKNavigationType)navigationType {
+    if ((self = [super init])) {
+        _request = [request copy];
+        _sourceFrame = [sourceFrame copy];
+        _targetFrame = [targetFrame copy];
+        _navigationType = navigationType;
+    }
+    return self;
+}
+
+@end
+
+#else
+#pragma clang diagnostic ignored "-Wobjc-property-implementation"
 #import <darling-stub-forwarding.h>
 
 @implementation WKNavigationAction
@@ -39,3 +59,5 @@
 }
 
 @end
+
+#endif

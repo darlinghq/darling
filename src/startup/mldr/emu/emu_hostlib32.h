@@ -112,6 +112,10 @@ int emu_hostlib32_call(const struct emu_hl_library* lib, uint16_t fn_type, const
 // below 4 GiB or a stable opaque handle otherwise. 0 on failure.
 uint32_t emu_hostlib32_host_object(const struct emu_hl_library* lib, const char* type_name, void* host);
 
+// For thunks: carries what the guest changed in its copy of host data at `guest` over to the host. The conversion of a
+// call does not reach a copy behind a pointer in a struct the guest left as it was. Nothing when there is no such copy.
+int emu_hostlib32_push_guest_copy(const struct emu_hl_library* lib, uint32_t guest);
+
 // For thunks: a host function of the function pointer type `type_name` of lib (a typedef the description names) that
 // calls guest function `guest_fn`. NULL on failure.
 void* emu_hostlib32_host_callback(const struct emu_hl_library* lib, const char* type_name, uint32_t guest_fn);

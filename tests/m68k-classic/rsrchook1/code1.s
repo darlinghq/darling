@@ -80,6 +80,106 @@ main:
 	move.l d0,G_RECORD + R_SEG(a5)
 	move.l G_CALLS(a5),G_RECORD + R_CALLS(a5)
 
+	| the Toolbox's own loads run the routine too (not for a 24-bit application, whose handles are its zone's: build.sh)
+	pea G_THEPORT(a5)
+	.word _InitGraf
+	.word _InitFonts
+	.word _InitWindows
+	.word _InitMenus
+	clr.l -(sp)
+	.word _InitDialogs
+	move.l G_CALLS(a5),d6
+	clr.l -(sp)
+	move.w #202,-(sp)
+	.word _GetPicture
+	move.l (sp)+,a0
+	move.l (a0),a0
+	move.l 2(a0),G_RECORD + R_PICT(a5)
+	move.l 6(a0),G_RECORD + R_PICT + 4(a5)
+	clr.l -(sp)
+	move.w #201,-(sp)
+	.word _GetIcon
+	move.l (sp)+,a0
+	move.l (a0),a0
+	move.l (a0),G_RECORD + R_ICON(a5)
+	clr.l -(sp)
+	move.w #203,-(sp)
+	.word _GetCIcon
+	move.l (sp)+,a0
+	move.l (a0),a0
+	move.l 6(a0),G_RECORD + R_CICN(a5)
+	move.l 10(a0),G_RECORD + R_CICN + 4(a5)
+	clr.l -(sp)
+	move.w #201,-(sp)
+	.word _GetMenu
+	move.l (sp)+,a4
+	clr.w -(sp)
+	move.l a4,-(sp)
+	.word _CountMItems
+	move.w (sp)+,G_RECORD + R_MENU(a5)
+	clr.l -(sp)			| the result
+	move.w #204,-(sp)
+	clr.l -(sp)			| no storage
+	move.l #-1,-(sp)		| in front
+	.word _GetNewDialog
+	move.l (sp)+,d5
+	beq 4f
+	move.l d5,-(sp)
+	move.w #1,-(sp)
+	pea G_DTYPE(a5)
+	pea G_DITEM(a5)
+	pea G_DBOX(a5)
+	.word _GetDItem
+	move.l G_DBOX(a5),G_RECORD + R_DBOX(a5)
+	move.l G_DBOX + 4(a5),G_RECORD + R_DBOX + 4(a5)
+4:	move.l G_CALLS(a5),d0
+	sub.l d6,d0
+	move.w d0,G_RECORD + R_TOOL_CALLS(a5)
+
+	| Loads that run the routine while a VBL task runs on its own thread. The task changes CurMap (which the engine hands to the Resource
+	| Manager at its next trap) and makes a trap, so that both threads want the Resource Manager and the engine at once: neither may wait
+	| for the one while it holds the other. It ends after STRESS_TICKS ticks.
+	lea G_VBL(a5),a0
+	move.w #1,4(a0)			| qType vType
+	lea vbl_task(pc),a1
+	move.l a1,6(a0)
+	move.w #1,10(a0)		| vblCount: every tick
+	clr.w 12(a0)
+	.word _VInstall
+	clr.l -(sp)
+	.word _TickCount
+	move.l (sp)+,d6
+	add.l #STRESS_TICKS,d6
+5:	clr.l -(sp)
+	move.w #202,-(sp)
+	.word _GetPicture
+	move.l (sp)+,d0
+	beq 6f
+	move.l d0,-(sp)
+	.word _ReleaseResource
+6:	clr.l -(sp)
+	.word _TickCount
+	cmp.l (sp)+,d6
+	bhi 5b
+	lea G_VBL(a5),a0
+	.word _VRemove
+
+	| the resource is gone when the routine returns: no handle and resNotFound
+	clr.l -(sp)
+	move.w #205,-(sp)
+	.word _GetPicture
+	move.l (sp)+,G_RECORD + R_RELEASED(a5)
+	clr.w -(sp)
+	.word _ResError
+	move.w (sp)+,G_RECORD + R_RELEASED_ERR(a5)
+	clr.l -(sp)			| this one closes the application's resource file: nothing after it gets a resource
+	move.w #206,-(sp)
+	.word _GetPicture
+	move.l (sp)+,G_RECORD + R_CLOSED(a5)
+	clr.w -(sp)
+	.word _ResError
+	move.w (sp)+,G_RECORD + R_CLOSED_ERR(a5)
+
 	| the result file
 	bsr clear_pb
 	bsr set_name
@@ -108,6 +208,22 @@ main:
 finish:
 	.word _ExitToShell
 
+| The VBL task: A0 is its record. It may run with any A5, so it uses only the stack and low memory.
+vbl_task:
+	move.l a0,-(sp)
+	move.w CURMAP.w,-(sp)
+	clr.w CURMAP.w			| the System file
+	clr.l -(sp)
+	.word _TickCount
+	addq.l #4,sp
+	move.w (sp)+,CURMAP.w
+	clr.l -(sp)
+	.word _TickCount
+	addq.l #4,sp
+	move.l (sp)+,a0
+	move.w #1,10(a0)
+	rts
+
 | The routine in the $A0FC vector: A2 is the reference of the resource in the map (the ID at 0, the attribute byte at 4 and the 3-byte offset of
 | the data in the file after it, the handle at 8), A4 is the handle of the map (the offset of the data in its first long, the file reference
 | number at 20). It leaves the handle in 8(A2) and in A0.
@@ -116,6 +232,12 @@ hook:
 	move.w (a2),d0
 	cmp.w #2,d0
 	beq segment_hook
+	cmp.w #205,d0
+	beq release_hook
+	cmp.w #206,d0
+	beq close_hook
+	cmp.w #200,d0			| the Toolbox's resources are packed as the segment is
+	bge segment_hook
 	cmp.w #128,d0
 	beq hook128
 	cmp.w #129,d0
@@ -123,6 +245,18 @@ hook:
 chain:
 	move.l G_OLD(a5),a1
 	jmp (a1)
+
+release_hook:
+	move.l a0,-(sp)
+	.word _ReleaseResource
+	sub.l a0,a0
+	rts
+
+close_hook:
+	move.w CURAPREFNUM.w,-(sp)
+	.word _CloseResFile
+	sub.l a0,a0
+	rts
 
 hook128:
 	move.l G_OLD(a5),a1		| the default routine loads the resource and gives the handle in A0

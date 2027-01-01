@@ -24,6 +24,9 @@ struct classic_glue_env;
 /* The sound hardware: the sampling rate (the Sound Manager's 22254.5454 Hz) and the samples of a tick (the main buffer) */
 #define CLASSIC_SD_RATE 22254.5454
 #define CLASSIC_SD_TICK_SAMPLES 370
+/* the ticks whose samples go to the sink in one run, and the samples of the longest run */
+#define CLASSIC_SD_RUN_TICKS 4
+#define CLASSIC_SD_MAX_RUN (CLASSIC_SD_RUN_TICKS * CLASSIC_SD_TICK_SAMPLES)
 #define CLASSIC_SD_SILENCE 0x80
 
 /* Where a synthesizer record keeps its parts: the mode word of the first two bytes (swMode -1, ftMode 1, ffMode 0) */

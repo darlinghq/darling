@@ -46,6 +46,8 @@ OSErr _AEProcessQueuedEvent(AEEventClass eventClass, AEEventID eventID);
 // queued (_AESetEventQueueing), and otherwise its handler runs at once. Nobody waits for an answer.
 OSStatus _AEReceiveEvent(const AppleEvent* event);
 
+__attribute__((visibility("hidden"))) OSStatus _AEUnflattenDescWithSize(const void* buffer, size_t size, AEDesc* result);
+
 // Removes every attribute with the keyword from the event. Within AE only.
 __attribute__((visibility("hidden"))) void _AEDeleteAttribute(AppleEvent* event, AEKeyword keyword);
 

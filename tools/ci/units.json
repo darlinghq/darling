@@ -96,6 +96,7 @@
         "src/lib",
         "src/libcache",
         "src/libdarlingdbus",
+        "src/libdarlinginference",
         "src/libelfloader",
         "src/libgcc",
         "src/libm",
@@ -185,6 +186,7 @@
         "src/lib",
         "src/libcache",
         "src/libdarlingdbus",
+        "src/libdarlinginference",
         "src/libelfloader",
         "src/libgcc",
         "src/libm",
@@ -866,6 +868,18 @@
         "i386"
       ]
     },
+    "pfw-ToolKit": {
+      "dir": "src/private-frameworks/ToolKit",
+      "group": "fw",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ],
+      "build_paths": [
+        "swift-overlay-modules/ToolKit"
+      ]
+    },
     "rest": {
       "arches": [
         "x86_64",
@@ -900,7 +914,7 @@
       "ninja_all": true
     }
   },
-  "pack_version": "2",
+  "pack_version": "3",
   "base": ["foundation", "security"],
   "shards": {
     "fw": 4,

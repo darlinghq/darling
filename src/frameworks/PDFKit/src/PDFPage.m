@@ -21,7 +21,7 @@
 #import <PDFKit/PDFPage.h>
 #import <PDFKit/PDFDocument.h>
 #import "PDFPageInternal.h"
-#import "PDFPageText.h"
+#import <CorePDF/PDFPageText.h>
 #import "PDFSelectionInternal.h"
 #import <AppKit/NSImage.h>
 #import <darling-stub-forwarding.h>
@@ -474,6 +474,14 @@ static BOOL isWordUnit(NSString *string, NSUInteger index)
     NSImage *thumbnail = [[NSImage alloc] initWithCGImage:cgImage size:NSMakeSize(width, height)];
     CGImageRelease(cgImage);
     return [thumbnail autorelease];
+}
+
+// Private. Preview draws its sidebar thumbnails with it. INFERRED: the image is the one of thumbnailOfSize:forBox:.
+// Preview passes PDFPageImageProperty_DarkModeRendering NO, _DrawAnnotations YES and _WithRotation YES. The options
+// are not read: the image is always turned and never dark, and has the annotations once drawWithBox:toContext: draws them.
+- (NSImage *)imageOfSize:(NSSize)size forBox:(PDFDisplayBox)box withOptions:(NSDictionary *)options
+{
+    return [self thumbnailOfSize:size forBox:box];
 }
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector

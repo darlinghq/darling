@@ -20,6 +20,7 @@
 #import <AVFoundation/AVSampleBufferDisplayLayer.h>
 #import <CoreMedia/CoreMedia.h>
 #import <CoreVideo/CoreVideo.h>
+#import "DarlingVideoLayerImage.h"
 
 // The layer makes its video renderer, a class of macOS 14, whatever version this is compiled for.
 #pragma clang diagnostic ignored "-Wunguarded-availability-new"
@@ -31,43 +32,10 @@ NSString *const AVSampleBufferDisplayLayerFailedToDecodeNotificationErrorKey =
 NSNotificationName const AVSampleBufferDisplayLayerRequiresFlushToResumeDecodingDidChangeNotification =
     @"AVSampleBufferDisplayLayerRequiresFlushToResumeDecodingDidChangeNotification";
 
-/* The 32-bit RGB layouts Core Graphics draws; 0 for the others. */
-static CGBitmapInfo bitmapInfoForPixelFormat(OSType format)
-{
-    switch (format) {
-    case kCVPixelFormatType_32BGRA: return kCGBitmapByteOrder32Little | kCGImageAlphaNoneSkipFirst;
-    case kCVPixelFormatType_32ARGB: return kCGBitmapByteOrder32Big | kCGImageAlphaNoneSkipFirst;
-    case kCVPixelFormatType_32RGBA: return kCGBitmapByteOrder32Big | kCGImageAlphaNoneSkipLast;
-    case kCVPixelFormatType_32ABGR: return kCGBitmapByteOrder32Little | kCGImageAlphaNoneSkipLast;
-    default: return 0;
-    }
-}
-
-static CGImageRef createImageFromPixelBuffer(CVPixelBufferRef buffer)
-{
-    CGBitmapInfo info = bitmapInfoForPixelFormat(CVPixelBufferGetPixelFormatType(buffer));
-    if (info == 0 || CVPixelBufferLockBaseAddress(buffer, kCVPixelBufferLock_ReadOnly) != kCVReturnSuccess)
-        return NULL;
-    size_t width = CVPixelBufferGetWidth(buffer), height = CVPixelBufferGetHeight(buffer);
-    size_t rowBytes = CVPixelBufferGetBytesPerRow(buffer);
-    CFDataRef data = CFDataCreate(NULL, CVPixelBufferGetBaseAddress(buffer), rowBytes * height);
-    CVPixelBufferUnlockBaseAddress(buffer, kCVPixelBufferLock_ReadOnly);
-    if (data == NULL)
-        return NULL;
-    CGDataProviderRef provider = CGDataProviderCreateWithCFData(data);
-    CFRelease(data);
-    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
-    CGImageRef image = CGImageCreate(width, height, 8, 32, rowBytes, space, info, provider, NULL, false,
-                                     kCGRenderingIntentDefault);
-    CGColorSpaceRelease(space);
-    CGDataProviderRelease(provider);
-    return image;
-}
-
 /*
  * Shows each enqueued video frame as the layer's contents when it is enqueued: the frames of a
- * client that paces its own output (VLC does) appear on time. Frames whose pixels Core Graphics
- * cannot draw (biplanar YCbCr) fail the layer with an error, as an undecodable frame does.
+ * client that paces its own output (VLC does) appear on time. Frames in a pixel format that cannot
+ * be converted fail the layer with an error, as an undecodable frame does.
  */
 @interface _AVSampleBufferDisplayLayerState : NSObject {
 @public
@@ -203,7 +171,7 @@ static CGImageRef createImageFromPixelBuffer(CVPixelBufferRef buffer)
         return;
     }
     int removals = __atomic_load_n(&STATE(self)->_removals, __ATOMIC_SEQ_CST);
-    CGImageRef image = createImageFromPixelBuffer(imageBuffer);
+    CGImageRef image = DarlingCreateVideoLayerImage(imageBuffer);
     if (image == NULL) {
         [self failWithDescription:@"The image buffer's pixel format cannot be displayed"];
         return;

@@ -72,6 +72,11 @@ FOUNDATION_EXPORT UIKIT_HIDDEN UICollectionLayoutListConfiguration * _Nullable _
 FOUNDATION_EXPORT UIKIT_HIDDEN void _UIKitApplyListSeparators(UIView *cell, UICollectionLayoutListConfiguration * _Nullable list,
                                                              NSIndexPath *path, NSInteger itemsInSection);
 
+@interface UIListContentView (UIKitLists)
+/* The height of the content with its margins, for the given width. */
+- (CGFloat)_naturalHeightForWidth:(CGFloat)width;
+@end
+
 @interface UICollectionViewLayout (UIKitListConfiguration)
 /* The list configuration of a section built from one. */
 - (nullable UICollectionLayoutListConfiguration *)_listConfigurationForSection:(NSInteger)section;

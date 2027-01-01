@@ -33,10 +33,14 @@
 #include "CVInternal.h"
 #include <darling-ycbcr.h>
 #include <OpenGL/OpenGL.h>
+#if !defined(__ppc__)
 #include <OpenGL/CGLIOSurface.h>
+#endif
 #include <OpenGL/gl.h>
 #include <OpenGL/glext.h>
+#if !defined(__ppc__)
 #include <dispatch/dispatch.h>
+#endif
 #include <stdlib.h>
 #include <string.h>
 
@@ -131,14 +135,29 @@ static const CFRuntimeClass textureClass = {
 	.finalize = textureFinalize,
 };
 
+#if defined(__ppc__)
+static CFTypeID textureTypeID = _kCFRuntimeNotATypeID;
+static pthread_once_t textureTypeOnce = PTHREAD_ONCE_INIT;
+
+static void registerTextureType(void)
+{
+	textureTypeID = _CFRuntimeRegisterClass(&textureClass);
+}
+#endif
+
 CFTypeID CVOpenGLTextureGetTypeID(void)
 {
+#if defined(__ppc__)
+	pthread_once(&textureTypeOnce, registerTextureType);
+	return textureTypeID;
+#else
 	static CFTypeID typeID = _kCFRuntimeNotATypeID;
 	static dispatch_once_t once;
 	dispatch_once(&once, ^{
 		typeID = _CFRuntimeRegisterClass(&textureClass);
 	});
 	return typeID;
+#endif
 }
 
 CVOpenGLTextureRef CVOpenGLTextureRetain(CVOpenGLTextureRef texture)
@@ -190,14 +209,29 @@ static const CFRuntimeClass openGLBufferClass = {
 	.className = "CVOpenGLBuffer",
 };
 
+#if defined(__ppc__)
+static CFTypeID openGLBufferTypeID = _kCFRuntimeNotATypeID;
+static pthread_once_t openGLBufferTypeOnce = PTHREAD_ONCE_INIT;
+
+static void registerOpenGLBufferType(void)
+{
+	openGLBufferTypeID = _CFRuntimeRegisterClass(&openGLBufferClass);
+}
+#endif
+
 CFTypeID CVOpenGLBufferGetTypeID(void)
 {
+#if defined(__ppc__)
+	pthread_once(&openGLBufferTypeOnce, registerOpenGLBufferType);
+	return openGLBufferTypeID;
+#else
 	static CFTypeID typeID = _kCFRuntimeNotATypeID;
 	static dispatch_once_t once;
 	dispatch_once(&once, ^{
 		typeID = _CFRuntimeRegisterClass(&openGLBufferClass);
 	});
 	return typeID;
+#endif
 }
 
 CVOpenGLBufferRef CVOpenGLBufferRetain(CVOpenGLBufferRef buffer)
@@ -250,14 +284,29 @@ static const CFRuntimeClass textureCacheClass = {
 	.finalize = textureCacheFinalize,
 };
 
+#if defined(__ppc__)
+static CFTypeID textureCacheTypeID = _kCFRuntimeNotATypeID;
+static pthread_once_t textureCacheTypeOnce = PTHREAD_ONCE_INIT;
+
+static void registerTextureCacheType(void)
+{
+	textureCacheTypeID = _CFRuntimeRegisterClass(&textureCacheClass);
+}
+#endif
+
 CFTypeID CVOpenGLTextureCacheGetTypeID(void)
 {
+#if defined(__ppc__)
+	pthread_once(&textureCacheTypeOnce, registerTextureCacheType);
+	return textureCacheTypeID;
+#else
 	static CFTypeID typeID = _kCFRuntimeNotATypeID;
 	static dispatch_once_t once;
 	dispatch_once(&once, ^{
 		typeID = _CFRuntimeRegisterClass(&textureCacheClass);
 	});
 	return typeID;
+#endif
 }
 
 CVReturn CVOpenGLTextureCacheCreate(CFAllocatorRef allocator, CFDictionaryRef cacheAttributes, CGLContextObj cglContext,
@@ -446,6 +495,7 @@ CVReturn CVOpenGLTextureCacheCreateTextureFromImage(CFAllocatorRef allocator, CV
 		glTexParameteri(GL_TEXTURE_RECTANGLE, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
 		glTexParameteri(GL_TEXTURE_RECTANGLE, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 
+#if !defined(__ppc__)
 		IOSurfaceRef surface = CVPixelBufferGetIOSurface(sourceImage);
 		if (surface && !isPacked422(format->pixelFormat)) {
 			CGLError error = CGLTexImageIOSurface2D(textureCache->context, GL_TEXTURE_RECTANGLE, format->internalFormat,
@@ -453,7 +503,9 @@ CVReturn CVOpenGLTextureCacheCreateTextureFromImage(CFAllocatorRef allocator, CV
 				format->format, format->type, surface, 0);
 			if (error != kCGLNoError)
 				result = kCVReturnPixelBufferNotOpenGLCompatible;
-		} else {
+		} else
+#endif
+		{
 			result = uploadFromMemory(sourceImage, format);
 		}
 		glBindTexture(GL_TEXTURE_RECTANGLE, (GLuint) previousBinding);

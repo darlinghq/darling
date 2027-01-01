@@ -98,6 +98,8 @@ static int pre_init_aborts(int which)
 	return WIFSIGNALED(status) && WTERMSIG(status) == SIGABRT;
 }
 
+extern unsigned classic_test_asked;  /* asking_stubs.c */
+
 int main(void)
 {
 	struct thread t;
@@ -114,10 +116,11 @@ int main(void)
 	CHECK("OSEventAvail before classic_events_init aborts", pre_init_aborts(5));
 	classic_put16(lowmem(MBARHEIGHT_AT), 20);  /* as the launcher leaves it */
 	CHECK("init binds the globals", classic_events_init(arena + LOWMEM_AT, &err) == CLASSIC_OK);
-	set_mask(0x00AE);  /* what classic_lowmem_init stores: check_lowmem.c */
+	set_mask(0x00AE);
 
 	/* Button, StillDown, WaitMouseUp, GetMouse, TickCount: one run-loop pass, then Darling's answer */
 	reset();
+	classic_test_asked = 0;
 	ev.button = 1;
 	t = pascal0(0xA974, 2);
 	CHECK("Button: pass, then Darling's Button", ran(2, EV_POLL, EV_BUTTON));
@@ -171,6 +174,7 @@ int main(void)
 	thread_call(&t);
 	run_trap(&t, 0xA972);
 	CHECK("GetMouse into a low-memory global goes to the block", ev.mouse_dest == lowmem(MOUSELOC_AT));
+	CHECK("the calls a program polls with go through those that can wait", classic_test_asked == 8);
 
 	/* The pass is made at most once a tick (GUESS C159), whichever polling call asks: a second call at once asks Darling
 	   alone, and one after a tick has passed makes the pass again */
@@ -230,10 +234,12 @@ int main(void)
 	memset(gm(PB_AT), 0xEE, 16);
 	push32(&t, PB_AT);
 	thread_call(&t);
+	classic_test_asked = 0;
 	run_trap(&t, 0xA976);
 	CHECK("GetKeys: the bits of the keys that are down, at the pointer", !memcmp(gm(PB_AT), keymap_jshift_first_last, 16));
 	CHECK("GetKeys: the KeyMap global holds the same", !memcmp(lowmem(KEYMAP_AT), keymap_jshift_first_last, 16));
 	CHECK("GetKeys: pops the pointer", cg_a(&t.r, 7) == STACK_TOP && ran(1, EV_GETKEYS));
+	CHECK("GetKeys goes through the call that can wait", classic_test_asked == 1);
 	reset();
 	ev.keys_down[0x26] = 1;
 	thread_init(&t);
@@ -282,13 +288,19 @@ int main(void)
 	reg_trap(0xA02F, 0, 4);
 	CHECK("PostEvent: keyUp once the mask enables it", ran(1, EV_POSTEVENT) && ev.post_code == 4);
 	for (uint32_t code = 0; code < 0x20; code++) {
-		static const uint32_t posted = 0xBE;  /* kinds 1-5 and 7 */
+		static const uint32_t posted = 0x70BE;  /* kinds 1-5 and 7, and app1Evt to app3Evt */
 
 		reset();
 		t = reg_trap(0xA02F, 0, code);
 		CHECK("PostEvent: a kind outside the OS queue is evtNotEnb even with the mask open, and is not posted",
-			(ev.n == 1) == (code < 8 && (posted >> code & 1)) && (ev.n == 1 || cg_d(&t.r, 0) == 1));
+			(ev.n == 1) == (code < 16 && (posted >> code & 1)) && (ev.n == 1 || cg_d(&t.r, 0) == 1));
 	}
+	reset();
+	set_mask(0xFFEF);  /* what classic_lowmem_init stores: check_lowmem.c */
+	reg_trap(0xA02F, 0x00010006, 12);
+	CHECK("PostEvent: app1Evt is posted with its message under the initial system event mask",
+		ran(1, EV_POSTEVENT) && ev.post_code == 12 && ev.post_message == 0x00010006u);
+	set_mask(0xFFFF);
 	reset();
 	t = reg_trap(0xA02F, 0, 0xFFFF);  /* -1 */
 	CHECK("PostEvent: a negative code is evtNotEnb", ev.n == 0 && cg_d(&t.r, 0) == 1);
@@ -298,6 +310,7 @@ int main(void)
 	CHECK("PostEvent: an empty system event mask posts nothing", ev.n == 0 && cg_d(&t.r, 0) == 1);
 
 	/* GetOSEvent and OSEventAvail: D0 = mask, A0 = record, D0 = 0 for an event and -1 for the null event, A0 unchanged */
+	classic_test_asked = 0;
 	for (int avail = 0; avail < 2; avail++) {
 		uint16_t word = avail ? 0xA030 : 0xA031;
 		enum ev_call call = avail ? EV_EVENTAVAIL : EV_GETNEXT;
@@ -322,13 +335,14 @@ int main(void)
 		CHECK("key up is asked for once the system event mask enables it", *mask == 0x0010);
 		reset();
 		set_mask(0xFFFF);
-		reg_trap(word, 0x0040 | 0x0100 | 0x4000 | 0x8000, PB_AT);  /* update, activate, an OS event, a high-level event */
+		reg_trap(word, 0x0040 | 0x0100 | 0x0400 | 0x8000, PB_AT);  /* update, activate, a high-level event, an OS event */
 		CHECK("update, activate, operating-system and high-level events are not in the OS queue", *mask == 0);
 		reset();
 		set_mask(0x00AE);
 		reg_trap(word, 0x0002, PB_AT);  /* mUpMask */
 		CHECK("a mask of one kind asks for that kind", *mask == 0x0002);
 	}
+	CHECK("GetOSEvent and OSEventAvail go through the calls that can wait", classic_test_asked == 10);
 
 	/* FlushEvents: D0 = which mask (low word) and stop mask (high word); D0 out is 0 */
 	reset();

@@ -12,7 +12,8 @@
 //    kind of edit (a character, a line break added and removed, a paragraph that wraps further, attributes that change the
 //    line height, the end and the start of the text, an edit across paragraphs, text emptied and filled);
 //  - an edit that only touches paragraphs leaves the layout laid out where it was (firstUnlaidGlyphIndex does not move
-//    back to the paragraph), which is what lets typing in a large text cost the paragraph and not the text.
+//    back to the paragraph), which is what lets typing in a large text cost the paragraph and not the text; with
+//    right-to-left text too, whose direction levels move with the text.
 // Expected values are what a from-scratch layout of the same text gives, so no number here depends on a font.
 #import <AppKit/AppKit.h>
 #include <stdio.h>
@@ -117,6 +118,15 @@ static NSString *snapshot(NSLayoutManager *manager, NSTextContainer *container)
                               NSStringFromRect(rect), NSStringFromRect(used),
                               [manager locationForGlyphAtIndex: range.location].x];
     }];
+    // The levels of the direction of every glyph, which drawing orders them by.
+    NSUInteger glyphs = [manager numberOfGlyphs];
+    unsigned char *levels = calloc(glyphs + 1, 1);
+    [manager getGlyphsInRange: NSMakeRange(0, glyphs) glyphs: NULL properties: NULL characterIndexes: NULL bidiLevels: levels];
+    for (NSUInteger i = 0; i < glyphs; i++) {
+        if (levels[i] != 0)
+            [result appendFormat: @"level %u at %lu\n", levels[i], (unsigned long) i];
+    }
+    free(levels);
     [result appendFormat: @"extra %@ %@\n", NSStringFromRect([manager extraLineFragmentRect]),
                           NSStringFromRect([manager extraLineFragmentUsedRect])];
     return result;
@@ -348,7 +358,7 @@ int main(void)
             CGFloat width = variant == 3 ? 140 : 300;
             printf("-- variant %d: several fragments per line%s%s width %g\n", variant, gRightToLeft ? ", right to left text" : "",
                    gHeight < 1e6 ? ", limited container height" : "", width);
-            BOOL kept = variant == 0 || variant == 3;
+            BOOL kept = variant != 2;
             NSString *mixedText = documentText(300);
             NSUInteger at = offsetOfLine(mixedText, 100);
             NSUInteger tab = at + [@"bold100:" length];
@@ -373,6 +383,9 @@ int main(void)
             }, kept);
             editMatchesScratch("a character deleted in a paragraph with several fragments", 300, width, YES, ^(NSTextStorage *s) {
                 [s deleteCharactersInRange: NSMakeRange(at + 1, 1)];
+            }, kept);
+            editMatchesScratch("several lines deleted", 300, width, YES, ^(NSTextStorage *s) {
+                [s deleteCharactersInRange: NSMakeRange(at, offsetOfLine([s string], 104) - at)];
             }, kept);
             editMatchesScratch("a line break typed at the top of a limited container", 300, width, YES, ^(NSTextStorage *s) {
                 [s replaceCharactersInRange: NSMakeRange(0, 0) withString: @"top\ntop\ntop\n"];

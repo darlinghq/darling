@@ -129,6 +129,9 @@ int main(void)
 	app = classic_LMGetApplZone(&lm);
 	sys = classic_LMGetSysZone(&lm);
 	CHECK("ApplZone and SysZone are two distinct zone records", app && sys && app != sys && classic_LMGetTheZone(&lm) == app);
+	/* a program divides the master pointers it wants by moreMast to know how often to call MoreMasters */
+	CHECK("moreMast of both zone records is what MoreMasters adds", classic_get16(gm(app) + CLASSIC_ZONE_MOREMAST) == CLASSIC_ZONE_MASTERS
+		&& classic_get16(gm(sys) + CLASSIC_ZONE_MOREMAST) == CLASSIC_ZONE_MASTERS);
 	t = trap(0xA11A, 0, 0);
 	CHECK("GetZone returns TheZone, the application zone to begin with", cg_a(&t.r, 0) == app && ERR(t) == 0);
 	t = trap(0xA01B, 0, sys);

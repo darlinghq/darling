@@ -15,6 +15,9 @@ static struct classic_mirror mir;
 static uint8_t fake_data[16];
 static struct { uint8_t *data; } fake_h;
 static unsigned written;
+static int locked, locked_at_write;
+static void r_lock(void *ctx) { (void)ctx; locked++; }
+static void r_unlock(void *ctx) { (void)ctx; locked--; }
 
 static void *r_get(void *ctx, enum classic_res_get which, uint32_t type, int32_t arg, const uint8_t *name)
 {
@@ -25,12 +28,12 @@ static void *r_get(void *ctx, enum classic_res_get which, uint32_t type, int32_t
 	return NULL;
 }
 static void r_changed(void *ctx, void *h) { (void)ctx; (void)h; }
-static void r_write(void *ctx, void *h) { (void)ctx; (void)h; written++; }
+static void r_write(void *ctx, void *h) { (void)ctx; (void)h; written++; locked_at_write = locked; }
 static int16_t r_get_attrs(void *ctx, void *h) { (void)ctx; (void)h; return 0x20; }  /* resPurgeable */
 static int32_t r_size_on_disk(void *ctx, void *h) { (void)ctx; (void)h; return (int32_t)sizeof fake_data; }
 static int32_t r_map_entry(void *ctx, void *h) { (void)ctx; (void)h; return 0x2E; }
 static const struct classic_res_ops res_ops = { .get = r_get, .changed = r_changed, .write = r_write, .get_attrs = r_get_attrs,
-	.size_on_disk = r_size_on_disk, .map_entry = r_map_entry };
+	.size_on_disk = r_size_on_disk, .map_entry = r_map_entry, .lock = r_lock, .unlock = r_unlock };
 
 static void fixture24(void)
 {
@@ -115,7 +118,32 @@ static void test_res_purge(void)
 	classic_SetResPurge(1);
 	classic_PurgeMem((int32_t)PARTITION);
 	CHECK("purged", classic_get32(zh) == 0);
-	CHECK("the changed resource was written first", written == 1 && fake_data[0] == 'z');
+	CHECK("the warning is queued, not given inside the Memory Manager", written == 0);
+	classic24_LoadResource(zh);  /* a reload before anything gave the warning, as another thread's would be */
+	CHECK("the changed resource was written first", written == 1 && fake_data[0] == 'z' && locked_at_write == 1 && locked == 0);
+	CHECK("and is what is loaded again", classic_get32(zh) != 0 && gm(classic_get32(zh) & 0xFFFFFF)[0] == 'z');
+
+	fixture24();
+	zh = classic24_GetResource((int32_t)TYPE_TEST, 128);
+	classic24_ChangedResource(zh);
+	gm(classic_get32(zh) & 0xFFFFFF)[0] = 'y';
+	classic_SetResPurge(1);
+	classic_PurgeMem((int32_t)PARTITION);
+	{  /* any Toolbox trap, one that closes the file among them, finds the file written */
+		uint32_t arg = cg_guest(&env24, zh);
+
+		toolbox(0xA9C5, &arg, 1, NULL);
+	}
+	CHECK("the next trap writes what was purged", written == 1 && fake_data[0] == 'y');
+
+	fixture24();
+	zh = classic24_GetResource((int32_t)TYPE_TEST, 128);
+	classic24_ChangedResource(zh);
+	classic_SetResPurge(1);
+	classic_PurgeMem((int32_t)PARTITION);
+	classic_reshandles_forget(&mem.rh, cg_guest(&env24, zh));
+	classic_reshandles_run_warnings(&mem);
+	CHECK("a warning for a resource that is gone is dropped", written == 0 && !classic_zone_warnings_pending());
 
 	fixture24();
 	zh = classic24_GetResource((int32_t)TYPE_TEST, 128);

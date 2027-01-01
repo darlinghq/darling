@@ -1519,11 +1519,6 @@ void* QLThumbnailGetTypeID(void) {
     return NULL;
 }
 
-void* QLThumbnailImageCreate(void) {
-    if (verbose) puts("STUB: QLThumbnailImageCreate called");
-    return NULL;
-}
-
 void* QLThumbnailInvalidateCacheForURL(void) {
     if (verbose) puts("STUB: QLThumbnailInvalidateCacheForURL called");
     return NULL;

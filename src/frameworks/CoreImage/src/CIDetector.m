@@ -37,6 +37,8 @@ NSString *const CIDetectorTypeText = @"CIDetectorTypeText";
 // and 10.14.4 shows each is its own symbol name, like the other detector keys above. Test: tests/src/coreimage_detector_keys.m
 NSString *const CIDetectorAspectRatio = @"CIDetectorAspectRatio";
 NSString *const CIDetectorFocalLength = @"CIDetectorFocalLength";
+NSString *const CIDetectorEyeBlink = @"CIDetectorEyeBlink";
+NSString *const CIDetectorSmile = @"CIDetectorSmile";
 
 // No detector finds anything yet: each type answers with an empty feature list, so callers take
 // their nothing-detected path.

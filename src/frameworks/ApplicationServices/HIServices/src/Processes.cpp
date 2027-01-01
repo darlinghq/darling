@@ -111,6 +111,13 @@ void ExitToShell()
 	exit(0);
 }
 
+#if !__LP64__
+OSErr MacGetCurrentProcess(ProcessSerialNumber* PSN)
+{
+	return GetCurrentProcess(PSN);
+}
+#endif
+
 OSErr GetCurrentProcess(ProcessSerialNumber* psn)
 {
 	if (!psn)
@@ -601,6 +608,10 @@ OSStatus TransformProcessType(const ProcessSerialNumber* psn, UInt32 type)
 	CFTypeRef asn = _LSASNCreateWithPid(nullptr, pid);
 	OSStatus status = _LSSetApplicationInformationItem(kLSDefaultSessionID, asn, _kLSApplicationTypeKey, newType, nullptr);
 	CFRelease(asn);
+
+	// The window system is told when the program stops being a foreground one: it then asks for no keyboard focus
+	if (status == noErr && type != kProcessTransformToForegroundApplication && pid == getpid())
+		_CGSSetProcessActivationPolicy(type == kProcessTransformToUIElementApplication ? 1 /* accessory */ : 2 /* prohibited */);
 
 	// Becoming a foreground application concerns the window system too: it goes through
 	// CPSEnableForegroundOperation (as on macOS), which publishes the process as a regular

@@ -167,6 +167,19 @@ static void runWrapped(int number, NSWritingDirection direction, NSString *befor
         expect(fabs(NSMinX(a)) < 0.01, number, @"starts at the left margin");
 }
 
+// A TextKit 1 text view, which asking for its layout manager makes of any text view, lays an Arabic or Hebrew paragraph
+// of natural direction out at the left too (black-box, macOS 26.7.3, and 10.14.4 measured without a window). The
+// TextKit 2 view of macOS 26 aligns it right.
+static void runTextView(int number, NSString *string)
+{
+    NSTextView *view = [[[NSTextView alloc] initWithFrame: NSMakeRect(0, 0, 400, 200)] autorelease];
+    NSLayoutManager *manager = [view layoutManager];
+    [view setString: string];
+    [manager ensureLayoutForTextContainer: [view textContainer]];
+    NSRect used = [manager lineFragmentUsedRectForGlyphAtIndex: 0 effectiveRange: NULL];
+    expect(used.origin.x < 1, number, @"alignment in a text view");
+}
+
 int main(void)
 {
     @autoreleasepool {
@@ -196,6 +209,8 @@ int main(void)
         runWrapped(9, NSWritingDirectionRightToLeft, @"");
         // A later paragraph is split at its changes of direction like the first.
         runWrapped(10, NSWritingDirectionNatural, @"one \u05E9\u05DC four\n");
+        runTextView(11, @"\u0627\u0644\u0633\u0644\u0627\u0645");
+        runTextView(12, @"\u05E9\u05DC\u05D5\u05DD");
     }
     if (failures) {
         printf("FAILED %d\n", failures);

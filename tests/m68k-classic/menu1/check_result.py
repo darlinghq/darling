@@ -14,11 +14,12 @@ try:
     data = open(path, "rb").read()
 except OSError:
     data = b""
-if len(data) != 44:
-    bad.append("the result record is %d bytes, not 44 (the application did not reach its end)" % len(data))
+if len(data) != 48:
+    bad.append("the result record is %d bytes, not 48 (the application did not reach its end)" % len(data))
 else:
     magic, mid, count, f0, f_dis2, f_clr3, f_en2, mark, text_ok, icon, handle_eq, id2_eq, title_ok, flash, hstate, items_ok = struct.unpack(
         ">4sHHIIIIHHHHHHHHH", data[:42])
+    (style, cmd) = struct.unpack(">HH", data[42:46])
     if magic != b"MEN1":
         bad.append("bad magic %r" % magic)
     if mid != 128:
@@ -33,8 +34,11 @@ else:
         bad.append("after the program cleared bit 3 itself, enableFlags is 0x%08x, not 0xFFFFFFF3 (the record is pushed to the menu)" % f_clr3)
     if f_en2 != 0xFFFFFFF7:
         bad.append("after EnableItem(menu, 2) enableFlags is 0x%08x, not 0xFFFFFFF7 (bit 2 set, bit 3 still clear)" % f_en2)
-    if mark != 0x12:
-        bad.append("GetItemMark after CheckItem is 0x%04x, not 0x12 (the check mark)" % mark)
+    # the VAR results are words with the value in the low byte; each variable held 0x5555 before the call
+    for trap, got, want in (("GetItemMark after CheckItem", mark, 0x12), ("GetItemStyle of a plain item", style, 0),
+                            ("GetItemCmd of an item with the key K", cmd, ord("K"))):
+        if got != want:
+            bad.append("%s is 0x%04x, not 0x%04x" % (trap, got, want))
     if text_ok != 1:
         bad.append("GetItem after SetItem did not give the new text")
     if icon != 5:

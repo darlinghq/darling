@@ -18,6 +18,8 @@
 */
 #import "UIKitPrivate.h"
 #import <UIKit/UITextInputTraits.h>
+#import <objc/runtime.h>
+#import "UIInputPrivate.h"
 
 /* The autofill field names, read from a Mac Catalyst process on macOS 27.3. */
 UITextContentType const UITextContentTypeName = @"name";
@@ -66,3 +68,59 @@ UITextContentType const UITextContentTypeBirthdateYear = @"bday-year";
 
 UITextContentType const UITextContentTypeCellularEID = @"esim-eid";
 UITextContentType const UITextContentTypeCellularIMEI = @"esim-imei";
+
+/* QUIRK: a text view, text field and search bar have the key "textInputTraits".
+ * Its object has the colour of the caret, the system blue until it is set, and
+ * answers for the public traits of its owner.  Not documented.  Evidence:
+ * black-box observation on macOS 26.7.3 (tier 2).
+ * Test: tests/src/uikit_text_input_traits_object.m */
+@implementation UITextInputTraits {
+	__weak UIView<UITextInputTraits> *_owner;
+	__weak UIView *_caret;
+	UIColor *_insertionPointColor;
+	BOOL _colored;
+}
+
+- (instancetype)_initWithOwner:(UIView<UITextInputTraits> *)owner
+{
+	if ((self = [super init]) != nil) {
+		_owner = owner;
+		_insertionPointColor = [UIColor systemBlueColor];
+	}
+	return self;
+}
+
+- (UIColor *)insertionPointColor { return _insertionPointColor; }
+
+- (void)setInsertionPointColor:(UIColor *)color
+{
+	_insertionPointColor = color;
+	_colored = YES;
+	[_caret setTintColor:color];
+}
+
+/* Until a colour is set the caret has the tint colour of its view. */
+- (void)_colorCaret:(UIView *)caret
+{
+	_caret = caret;
+	if (_colored)
+		[caret setTintColor:_insertionPointColor];
+}
+
+/* The public traits are the owner's. */
+- (id)valueForUndefinedKey:(NSString *)key
+{
+	struct objc_method_description trait = protocol_getMethodDescription(@protocol(UITextInputTraits), NSSelectorFromString(key), NO, YES);
+	return trait.name != NULL && _owner != nil ? [_owner valueForKey:key] : [super valueForUndefinedKey:key];
+}
+
+- (void)setValue:(id)value forUndefinedKey:(NSString *)key
+{
+	struct objc_method_description trait = protocol_getMethodDescription(@protocol(UITextInputTraits), NSSelectorFromString(key), NO, YES);
+	if (trait.name != NULL && _owner != nil)
+		[_owner setValue:value forKey:key];
+	else
+		[super setValue:value forUndefinedKey:key];
+}
+
+@end

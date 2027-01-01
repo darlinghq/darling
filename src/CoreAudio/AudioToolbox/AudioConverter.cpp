@@ -23,6 +23,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include <CarbonCore/MacErrors.h>
 #include <stdexcept>
 #include <cstring>
+#include <initializer_list>
 
 OSStatus AudioConverterNew(const AudioStreamBasicDescription* inSourceFormat, const AudioStreamBasicDescription* inDestinationFormat, AudioConverterRef* outAudioConverter)
 {
@@ -93,6 +94,90 @@ OSStatus AudioConverterConvertBuffer(AudioConverterRef inAudioConverter, UInt32 
 	*ioOutputDataSize = out.mBuffers[0].mDataByteSize;
 
 	return stat;
+}
+
+namespace {
+
+struct ByteInput
+{
+	AudioConverterInputDataProc proc;
+	void* userData;
+	UInt32 bytesPerPacket, channels;
+};
+
+OSStatus byteInputProc(AudioConverterRef converter, UInt32* ioPackets, AudioBufferList* data, AudioStreamPacketDescription**, void* opaque)
+{
+	const ByteInput* input = static_cast<const ByteInput*>(opaque);
+	bool& split = reinterpret_cast<AudioConverter*>(converter)->m_splitInput;
+	const UInt32 wanted = *ioPackets * input->bytesPerPacket;
+	UInt32 size;
+	void* bytes;
+	OSStatus status;
+
+	// The whole packets are used. A read with none is not the end of the input, so the callback is asked again
+	do
+	{
+		size = wanted;
+		bytes = nullptr;
+		status = input->proc(converter, &size, &bytes, input->userData);
+		if (status == noErr)
+		{
+			if (split && size)
+				status = kAudioConverterErr_InvalidInputSize;
+			else
+				split = size % input->bytesPerPacket;
+		}
+	}
+	while (status == noErr && size && size < input->bytesPerPacket);
+
+	*ioPackets = size / input->bytesPerPacket;
+	data->mBuffers[0].mNumberChannels = input->channels;
+	data->mBuffers[0].mDataByteSize = *ioPackets * input->bytesPerPacket;
+	data->mBuffers[0].mData = bytes;
+	return status;
+}
+
+}
+
+OSStatus AudioConverterFillBuffer(AudioConverterRef inAudioConverter, AudioConverterInputDataProc inInputDataProc, void* inInputDataProcUserData, UInt32* ioOutputDataSize, void* outOutputData)
+{
+	if (!ioOutputDataSize)
+		return paramErr;
+
+	const UInt32 capacity = *ioOutputDataSize;
+	*ioOutputDataSize = 0;
+
+	if (!inAudioConverter || !inInputDataProc || !outOutputData)
+		return paramErr;
+
+	AudioStreamBasicDescription source, destination;
+	UInt32 size = sizeof(source);
+	OSStatus status = AudioConverterGetProperty(inAudioConverter, kAudioConverterCurrentInputStreamDescription, &size, &source);
+	if (status == noErr)
+		status = AudioConverterGetProperty(inAudioConverter, kAudioConverterCurrentOutputStreamDescription, &size, &destination);
+	if (status != noErr)
+		return status;
+
+	// This interface has no packet descriptions and only one buffer on each side
+	if (!source.mBytesPerPacket || !destination.mBytesPerPacket)
+		return kAudioConverterErr_RequiresPacketDescriptionsError;
+	for (const AudioStreamBasicDescription* format : { &source, &destination })
+	{
+		if (format->mFormatID == kAudioFormatLinearPCM && (format->mFormatFlags & kAudioFormatFlagIsNonInterleaved) && format->mChannelsPerFrame > 1)
+			return kAudioConverterErr_OperationNotSupported;
+	}
+
+	ByteInput input = { inInputDataProc, inInputDataProcUserData, source.mBytesPerPacket, source.mChannelsPerFrame };
+	UInt32 packets = capacity / destination.mBytesPerPacket;
+	const UInt32 requested = packets * destination.mBytesPerPacket;
+	AudioBufferList list = { 1, { { destination.mChannelsPerFrame, requested, outOutputData } } };
+
+	status = AudioConverterFillComplexBuffer(inAudioConverter, byteInputProc, &input, &packets, &list, nullptr);
+
+	// An error that leaves the size as requested means the call was refused before anything was written
+	if (status == noErr || list.mBuffers[0].mDataByteSize != requested)
+		*ioOutputDataSize = list.mBuffers[0].mDataByteSize;
+	return status;
 }
 
 OSStatus AudioConverterFillComplexBuffer(AudioConverterRef inAudioConverter, AudioConverterComplexInputDataProc inInputDataProc, void *inInputDataProcUserData, UInt32 *ioOutputDataPacketSize, AudioBufferList *outOutputData, AudioStreamPacketDescription* outPacketDescription)

@@ -330,7 +330,6 @@
 #else
 [130] = { "tkill", -1, ENOSYS, 0, { { 0 } } }, // not in the host's headers
 #endif
-[137] = { "rt_sigtimedwait", -1, ENOSYS, 0, { { 0 } } }, // ARM64 signal masks and pending signals are emulated, and waiting needs their queue
 #ifdef SYS_rt_sigqueueinfo
 [138] = { "rt_sigqueueinfo", SYS_rt_sigqueueinfo, 0, 3, { { SC_INT }, { SC_INT }, { SC_IN, SC_FIXED(128) } } },
 #else

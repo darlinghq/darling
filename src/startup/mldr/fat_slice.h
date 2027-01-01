@@ -81,4 +81,9 @@ enum mldr_fat_result mldr_fat_select_chain(const uint8_t* data, size_t len, uint
 		const uint32_t prefs[4], uint32_t forced, uint32_t native,
 		const uint32_t* fallbacks, size_t nfallbacks, uint32_t ppc_subtype, struct mldr_fat_slice* out);
 
+// The slice of the first of `fallbacks` that is in the file and that `runs` accepts
+enum mldr_fat_result mldr_fat_select_runnable(const uint8_t* data, size_t len, uint64_t file_size,
+		const uint32_t* fallbacks, size_t nfallbacks, uint32_t ppc_subtype,
+		int (*runs)(const struct mldr_fat_slice*, void*), void* context, struct mldr_fat_slice* out);
+
 #endif

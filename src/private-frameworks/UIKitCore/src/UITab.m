@@ -17,9 +17,8 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 /* The tab objects of the tab bar controller.  A controller given tabs builds
- * its view controllers and tab bar items from them.  The sidebar is kept as
- * configuration only. */
-#import "UIKitPrivate.h"
+ * its view controllers and tab bar items from them. */
+#import "UITabSidebarPrivate.h"
 #import <objc/runtime.h>
 
 @interface UITab ()
@@ -31,7 +30,15 @@
 - (UIViewController *)_shownViewController;
 @end
 
-static const void *tabKey = &tabKey;
+@interface UITabBarControllerSidebar (UIKitCoreSidebar)
+- (void)_setController:(UITabBarController *)controller;
+@end
+
+@interface UITabBarController (UIKitCoreSidebarMode)
+- (BOOL)_showsSidebarWhenVisible;
+@end
+
+static const void *tabKey = &tabKey, *sidebarViewKey = &sidebarViewKey, *notedTabKey = &notedTabKey;
 
 @implementation UITab {
 	NSString *_identifier;
@@ -85,7 +92,14 @@ static const void *tabKey = &tabKey;
 - (void)_setTabBarController:(UITabBarController *)controller { _controller = controller; }
 - (UITabGroup *)managingTabGroup { return [_parent managingNavigationController] != nil ? _parent : [_parent managingTabGroup]; }
 - (BOOL)isHidden { return _hidden; }
-- (void)setHidden:(BOOL)hidden { _hidden = hidden; [self _changed]; }
+- (void)setHidden:(BOOL)hidden
+{
+	if (_hidden == hidden)
+		return;
+	_hidden = hidden;
+	[self _changed];
+	[[[self tabBarController] _sidebarView] reloadTabs];
+}
 - (BOOL)isHiddenByDefault { return _hiddenByDefault; }
 - (void)setHiddenByDefault:(BOOL)hidden { _hiddenByDefault = hidden; }
 - (BOOL)allowsHiding { return _allowsHiding; }
@@ -121,6 +135,7 @@ static const void *tabKey = &tabKey;
 {
 	if (_item != nil)
 		[self _tabBarItem];
+	[[[self tabBarController] _sidebarView] reconfigureTab:self];
 }
 
 @end
@@ -154,6 +169,7 @@ static const void *tabKey = &tabKey;
 	_children = [children copy];
 	for (UITab *child in _children)
 		[child _setParent:self];
+	[[[self tabBarController] _sidebarView] reloadTabs];
 }
 
 - (UITab *)tabForIdentifier:(NSString *)identifier
@@ -177,6 +193,7 @@ static const void *tabKey = &tabKey;
 }
 
 - (void)setSelectedChild:(UITab *)child { _selectedChild = child; }
+- (UITab *)_explicitSelectedChild { return _selectedChild; }
 - (NSString *)defaultChildIdentifier { return _defaultChild; }
 - (void)setDefaultChildIdentifier:(NSString *)identifier { _defaultChild = [identifier copy]; }
 - (NSArray *)displayOrderIdentifiers { return _displayOrder ?: @[]; }
@@ -259,40 +276,63 @@ static const void *tabKey = &tabKey;
 }
 @end
 
-@implementation UITabSidebarScrollTarget
+@implementation UITabSidebarScrollTarget {
+	@public
+	UITab *_tab;
+}
 + (instancetype)targetForHeader { return [[self alloc] init]; }
 + (instancetype)targetForFooter { return [[self alloc] init]; }
-+ (instancetype)targetForTab:(UITab *)tab { return [[self alloc] init]; }
-@end
-
-/* Requests come from a sidebar's items, and there is no sidebar to make them. */
-@implementation UITabSidebarItemRequest
-- (UITab *)tab { return nil; }
-- (UIAction *)action { return nil; }
-@end
-
-@implementation UITabSidebarItem {
-	id _content;
-	id _background;
-	NSArray *_accessories;
++ (instancetype)targetForTab:(UITab *)tab
+{
+	UITabSidebarScrollTarget *target = [[self alloc] init];
+	target->_tab = tab;
+	return target;
 }
-+ (instancetype)itemFromRequest:(UITabSidebarItemRequest *)request { return nil; }
-- (id)defaultContentConfiguration { return nil; }
-- (id)defaultBackgroundConfiguration { return nil; }
-- (UITab *)tab { return nil; }
-- (UIAction *)action { return nil; }
-- (id)configurationState { return nil; }
-- (id)contentConfiguration { return _content; }
-- (void)setContentConfiguration:(id)configuration { _content = [configuration copy]; }
-- (id)backgroundConfiguration { return _background; }
-- (void)setBackgroundConfiguration:(id)configuration { _background = [configuration copy]; }
-- (NSArray *)accessories { return _accessories ?: @[]; }
-- (void)setAccessories:(NSArray *)accessories { _accessories = [accessories copy]; }
+@end
+
+/* The change of the sidebar isn't animated: what the delegate adds runs at once. */
+@interface UIKitTabSidebarAnimator : NSObject <UITabBarControllerSidebarAnimating>
+- (void)_run;
+@end
+
+@implementation UIKitTabSidebarAnimator {
+	NSMutableArray *_animations, *_completions;
+}
+- (instancetype)init
+{
+	if ((self = [super init])) {
+		_animations = [NSMutableArray array];
+		_completions = [NSMutableArray array];
+	}
+	return self;
+}
+- (void)addAnimations:(void (^)(void))animations
+{
+	if (animations != nil)
+		[_animations addObject:[animations copy]];
+}
+- (void)addCompletion:(void (^)(void))completion
+{
+	if (completion != nil)
+		[_completions addObject:[completion copy]];
+}
+- (void)_run
+{
+	for (void (^block)(void) in _animations)
+		block();
+	for (void (^block)(void) in _completions)
+		block();
+}
+@end
+
+@interface UITabGroup (UIKitCoreSidebar)
+- (UITab *)_explicitSelectedChild;
 @end
 
 @implementation UITabBarControllerSidebar {
 	__weak id<UITabBarControllerSidebarDelegate> _delegate;
-	BOOL _shown;
+	__weak UITabBarController *_controller;
+	BOOL _hidden;
 	UITabBarControllerSidebarLayout _layout;
 	UIMenu *_overflow;
 	id _header;
@@ -301,9 +341,24 @@ static const void *tabKey = &tabKey;
 }
 - (id<UITabBarControllerSidebarDelegate>)delegate { return _delegate; }
 - (void)setDelegate:(id<UITabBarControllerSidebarDelegate>)delegate { _delegate = delegate; }
-- (BOOL)isHidden { return !_shown; }
-- (void)setHidden:(BOOL)hidden { _shown = !hidden; }
-- (BOOL)_isVisible { return _shown; }
+- (void)_setController:(UITabBarController *)controller { _controller = controller; }
+/* Not hidden by default, also while the mode shows no sidebar (as on macOS 26.7.3). */
+- (BOOL)isHidden { return _hidden; }
+- (void)setHidden:(BOOL)hidden
+{
+	if (_hidden == hidden)
+		return;
+	_hidden = hidden;
+	UITabBarController *controller = _controller;
+	id<UITabBarControllerSidebarDelegate> delegate = _delegate;
+	UIKitTabSidebarAnimator *animator = [[UIKitTabSidebarAnimator alloc] init];
+	if ([controller _showsSidebarWhenVisible]
+	    && [delegate respondsToSelector:@selector(tabBarController:sidebarVisibilityWillChange:animator:)])
+		[delegate tabBarController:controller sidebarVisibilityWillChange:self animator:animator];
+	[controller _updateSidebar];
+	[animator _run];
+}
+- (BOOL)_isVisible { return !_hidden; }
 - (UITabBarControllerSidebarLayout)preferredLayout { return _layout; }
 - (void)setPreferredLayout:(UITabBarControllerSidebarLayout)layout { _layout = layout; }
 - (UIMenu *)navigationOverflowItems { return _overflow; }
@@ -313,9 +368,17 @@ static const void *tabKey = &tabKey;
 - (id)footerContentConfiguration { return _footer; }
 - (void)setFooterContentConfiguration:(id)configuration { _footer = [configuration copy]; }
 - (UIView *)bottomBarView { return _bottomBar; }
-- (void)setBottomBarView:(UIView *)view { _bottomBar = view; }
-- (void)scrollToTarget:(UITabSidebarScrollTarget *)target animated:(BOOL)animated {}
-- (void)reconfigureItemForTab:(UITab *)tab {}
+- (void)setBottomBarView:(UIView *)view
+{
+	_bottomBar = view;
+	[[_controller _sidebarView] setNeedsLayout];
+}
+- (void)scrollToTarget:(UITabSidebarScrollTarget *)target animated:(BOOL)animated
+{
+	if (target != nil && target->_tab != nil)
+		[[_controller _sidebarView] scrollToTab:target->_tab];
+}
+- (void)reconfigureItemForTab:(UITab *)tab { [[_controller _sidebarView] reconfigureTab:tab]; }
 @end
 
 #define VALUE(getter, setter, type, policy) \
@@ -356,9 +419,81 @@ static const void *tabKey = &tabKey;
 		[controllers addObject:controller];
 	}
 	[self setViewControllers:controllers animated:animated];
+	[self _updateSidebar];
+	[[self _sidebarView] reloadTabs];
 }
 
+/* The sidebar takes the place of the tab bar where the width is regular.  Measured with the Mac idiom; GUESS: on iOS there is
+ * none, although iPads have one. */
+- (BOOL)_showsSidebarWhenVisible
+{
+	return [self mode] == UITabBarControllerModeTabSidebar && [[self tabs] count] > 0 && _UIKitHasMacIdiom()
+	    && [[self traitCollection] horizontalSizeClass] != UIUserInterfaceSizeClassCompact;
+}
+
+- (UIKitTabSidebarView *)_sidebarView { return objc_getAssociatedObject(self, sidebarViewKey); }
+
+- (void)_updateSidebar
+{
+	UIKitTabSidebarView *view = [self _sidebarView];
+	BOOL shows = [self isViewLoaded] && [self _showsSidebarWhenVisible] && ![[self sidebar] isHidden];
+	if (shows == (view != nil))
+		return;
+	if (shows) {
+		view = [[UIKitTabSidebarView alloc] initWithController:self];
+		[view setFrame:[view frameInBounds:[[self view] bounds]]];
+		objc_setAssociatedObject(self, sidebarViewKey, view, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+		[[self tabBar] removeFromSuperview];
+		[[self view] addSubview:view];
+		[view reloadTabs];
+	} else {
+		[[self view] addSubview:[self tabBar]];
+		[view removeFromSuperview];
+		objc_setAssociatedObject(self, sidebarViewKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+	}
+	[[self view] setNeedsLayout];
+}
+
+// QUIRK: the delegate hears of every change of the selected tab, also of one the program
+// makes, and of the first tab when the tabs are set. Not documented. Evidence: observed on
+// macOS 26.7.3 (tier 2), probes mac-probes/uikit-tab-sidebar*.m. Test: uikit_tab_sidebar.
+- (void)_noteSelectedTab
+{
+	UITab *previous = objc_getAssociatedObject(self, notedTabKey), *tab = [self selectedTab];
+	if (previous == tab)
+		return;
+	objc_setAssociatedObject(self, notedTabKey, tab, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+	[[self _sidebarView] updateSelection];
+	id<UITabBarControllerDelegate> delegate = [self delegate];
+	if (tab != nil && [delegate respondsToSelector:@selector(tabBarController:didSelectTab:previousTab:)])
+		[delegate tabBarController:self didSelectTab:tab previousTab:previous];
+}
+
+- (void)_userSelectedTab:(UITab *)tab
+{
+	id<UITabBarControllerDelegate> delegate = [self delegate];
+	if ([delegate respondsToSelector:@selector(tabBarController:shouldSelectTab:)]
+	    && ![delegate tabBarController:self shouldSelectTab:tab])
+		return;
+	[self setSelectedTab:tab];
+}
+
+/* In the sidebar a group is a title: selecting it selects one of its children. */
 - (UITab *)selectedTab
+{
+	UITab *tab = [self _selectedRootTab];
+	while ([tab isKindOfClass:[UITabGroup class]]) {
+		UITab *child = [(UITabGroup *)tab _explicitSelectedChild];
+		if (child == nil && [self _sidebarView] != nil)
+			child = [(UITabGroup *)tab selectedChild];
+		if (child == nil)
+			break;
+		tab = child;
+	}
+	return tab;
+}
+
+- (UITab *)_selectedRootTab
 {
 	UIViewController *selected = [self selectedViewController];
 	for (UITab *tab in [self tabs])
@@ -371,6 +506,8 @@ static const void *tabKey = &tabKey;
 - (void)setSelectedTab:(UITab *)tab
 {
 	UITab *top = tab;
+	if ([tab isKindOfClass:[UITabGroup class]])
+		[(UITabGroup *)tab setSelectedChild:nil];
 	while ([top parent] != nil) {
 		[[top parent] setSelectedChild:top];
 		top = [top parent];
@@ -378,6 +515,7 @@ static const void *tabKey = &tabKey;
 	UIViewController *controller = [top _shownViewController];
 	if (controller != nil && [[self viewControllers] containsObject:controller])
 		[self setSelectedViewController:controller];
+	[self _noteSelectedTab];
 }
 
 - (UITab *)tabForIdentifier:(NSString *)identifier
@@ -394,7 +532,12 @@ static const void *tabKey = &tabKey;
 	return nil;
 }
 
-NUMBER(mode, setMode, UITabBarControllerMode)
+- (UITabBarControllerMode)mode { return [objc_getAssociatedObject(self, sel_getName(@selector(mode))) integerValue]; }
+- (void)setMode:(UITabBarControllerMode)mode
+{
+	objc_setAssociatedObject(self, sel_getName(@selector(mode)), @((NSInteger)mode), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+	[self _updateSidebar];
+}
 NUMBER(tabBarMinimizeBehavior, setTabBarMinimizeBehavior, UITabBarMinimizeBehavior)
 VALUE(customizationIdentifier, setCustomizationIdentifier, NSString *, OBJC_ASSOCIATION_COPY_NONATOMIC)
 
@@ -403,6 +546,7 @@ VALUE(customizationIdentifier, setCustomizationIdentifier, NSString *, OBJC_ASSO
 	UITabBarControllerSidebar *sidebar = objc_getAssociatedObject(self, sel_getName(@selector(sidebar)));
 	if (sidebar == nil) {
 		sidebar = [[UITabBarControllerSidebar alloc] init];
+		[sidebar _setController:self];
 		objc_setAssociatedObject(self, sel_getName(@selector(sidebar)), sidebar, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 	}
 	return sidebar;
@@ -436,7 +580,8 @@ VALUE(customizationIdentifier, setCustomizationIdentifier, NSString *, OBJC_ASSO
 - (void)setBottomAccessory:(UITabAccessory *)accessory animated:(BOOL)animated { [self setBottomAccessory:accessory]; }
 
 /* A Mac window has room for every tab, so nothing moves into "More".  Different from
- * macOS 26.7.3, where this limits the number of items (measured up to 600 points wide). */
+ * macOS 26.7.3, where this limits the number of items (measured up to 600 points wide).  On iOS the bar shows four items and
+ * "More" for six or more controllers (documentation of UITabBarController), which is not implemented. */
 - (void)_setMaximumNumberOfItems:(NSUInteger)count {}
 
 - (UINavigationController *)moreNavigationController

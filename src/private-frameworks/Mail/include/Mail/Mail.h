@@ -325,6 +325,85 @@ MAIL_EXPORT @interface MFLibraryIMAPStore : MFRemoteStore @end
 - (NSString *)databaseUUIDString;
 @end
 
+@interface MFSpecialMailbox (Shared)
++ (MFSpecialMailbox *)inboxMailbox;
++ (MFSpecialMailbox *)outboxMailbox;
++ (MFSpecialMailbox *)draftsMailbox;
++ (MFSpecialMailbox *)sentMessagesMailbox;
++ (MFSpecialMailbox *)junkMailbox;
++ (MFSpecialMailbox *)trashMailbox;
++ (MFSpecialMailbox *)archiveMailbox;
++ (MFSpecialMailbox *)flagsMailbox;
++ (MFSpecialMailbox *)VIPSendersMailbox;
++ (MFSpecialMailbox *)readLaterMailbox;
++ (MFSpecialMailbox *)followUpMailbox;
++ (MFSpecialMailbox *)sendLaterMailbox;
+- (NSString *)displayName;
+- (NSString *)displayNameUsingAccountNameIfSpecial:(BOOL)useAccountName allowOrphanedAlertString:(BOOL)allowAlert;
+- (NSString *)persistentUIIdentifier;
+- (BOOL)isSpecialMailbox;
+- (BOOL)isDraftsMailbox;
+- (BOOL)isOutbox;
+- (BOOL)isSentMailbox;
+- (MFMailbox *)selfOrOnlyVisibleChildHidingGmail:(BOOL)hidingGmail;
+- (id)account;
+- (NSArray *)children;
+- (NSMutableArray *)mutableCopyOfChildren;
+- (NSMutableArray *)mutableCopyOfChildrenIncludingHiddenChildren:(BOOL)includeHidden hidingGmail:(BOOL)hidingGmail;
+- (NSUInteger)displayCount;
+- (BOOL)hasMessages;
+- (BOOL)isPlaceholder;
+- (BOOL)isSpotlightMailbox;
+- (MFMailbox *)parent;
+- (NSString *)accountRelativePath;
+- (NSURL *)URL;
+- (id)userInfoObjectForKey:(id)key;
+- (void)enumerateVisibleChildrenHidingGmail:(BOOL)hidingGmail usingBlock:(void (^)(id child, NSUInteger idx, BOOL *stop))block;
+@end
+
+@interface MailFramework (Framework)
++ (void)setUserAgent:(NSString *)userAgent;
++ (NSString *)userAgent;
++ (NSBundle *)bundle;
+@end
+
+@interface MFDefaults (Shared)
++ (MFDefaults *)sharedInstance;
+- (NSInteger)composeMode;
+- (void)setComposeMode:(NSInteger)mode;
+@end
+
+@interface MFSignatureManager (Shared)
++ (MFSignatureManager *)sharedInstance;
+- (NSUInteger)numberOfSignatures;
+- (BOOL)showComposeAccessoryView;
+- (id)defaultSignatureForAccount:(id)account;
+- (void)configurePopUpButton:(id)popUpButton forAccount:(id)account defaultSignature:(id)signature selectionMethod:(NSInteger)method showAccount:(BOOL)showAccount;
+@end
+
+@interface MFLocalAccount (Shared)
++ (MFLocalAccount *)localAccount;
+- (NSString *)identifier;
+- (MFMailbox *)rootMailbox;
+@end
+
+@interface MFMailAccount (Compose)
++ (NSArray *)mailAccounts;
++ (NSArray *)activeAccounts;
++ (NSArray *)trashMailboxes;
++ (NSArray *)junkMailboxes;
++ (BOOL)haveAccountsBeenConfigured;
++ (void)completeDeferredAccountInitialization;
++ (NSArray *)allEmailAddressesIncludingDisplayName:(BOOL)includeDisplayName;
++ (MFMailAccount *)accountContainingEmailAddress:(NSString *)address;
++ (NSString *)preferredEmailAddressToReplyToMessage:(id)message;
++ (void)refreshAllEmailAliases;
+@end
+
+@interface MFMailbox (Compose)
++ (MFMailbox *)mailboxWithIdentifier:(NSString *)identifier;
+@end
+
 @interface MFSnippetManager (Shared)
 + (MFSnippetManager *)sharedInstance;
 @end

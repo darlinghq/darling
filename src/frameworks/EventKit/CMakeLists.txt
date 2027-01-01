@@ -10,10 +10,11 @@ set(FRAMEWORK_VERSION "A")
 generate_sdk_framework(EventKit
     VERSION ${FRAMEWORK_VERSION}
     HEADER "include/EventKit"
+    MODULE_MAP "module.modulemap"
 )
 
-add_framework(EventKit
-    FAT
+# Separate slices: the Swift object exists for the 64-bit ones only.
+add_separated_framework(EventKit
     CURRENT_VERSION
     VERSION ${FRAMEWORK_VERSION}
 
@@ -183,3 +184,25 @@ add_framework(EventKit
         objc
         Foundation
 )
+
+# The Swift API is part of the framework itself (as in Accessibility).
+if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT AND TARGET swiftFoundation)
+    set(DARLING_SWIFT_STDLIB_MODULES "${DARLING_SWIFT_SOURCE_DIR}/stdlib-modules")
+    add_darling_swift_object(EventKit
+        SOURCES src/EKSpan.swift
+        MODULES Foundation
+        FLAGS -enable-library-evolution -import-underlying-module
+            -Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols)
+    list(GET DARLING_ARCHS_64BIT 0 first_arch)
+    foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+        target_sources(EventKit_${arch} PRIVATE ${EventKit_OBJECT})
+        # The slices share the object, and with Makefiles both would compile it at the same time.
+        if (NOT arch STREQUAL first_arch)
+            add_dependencies(EventKit_${arch} EventKit_${first_arch})
+        endif()
+        set_property(TARGET EventKit_${arch} APPEND_STRING PROPERTY LINK_FLAGS
+            " -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${DARLING_SWIFT_SOURCE_DIR}\"")
+        target_link_libraries(EventKit_${arch} PRIVATE
+            "${DARLING_SWIFT_SOURCE_DIR}/libswiftCore.dylib" swiftFoundation)
+    endforeach()
+endif()

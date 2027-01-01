@@ -380,10 +380,17 @@ void spawnShell(int fd)
 	// account entry of the user we run as.
 	char login_argv0[PATH_MAX];
 	const char* login_shell = SHELLSPAWN_DEFAULT_SHELL;
-	if (alloc_exec == NULL)
+	// SHELL comes from the host session and may name a shell that only the host has
+	const bool have_shell_variable = shellspawn_is_shell(getenv("SHELL"));
+	if (alloc_exec == NULL || !have_shell_variable)
 	{
 		struct passwd* pw = getpwuid(getuid());
 		login_shell = shellspawn_choose_shell(pw != NULL ? pw->pw_shell : NULL);
+	}
+	if (!have_shell_variable)
+		setenv("SHELL", login_shell, 1);
+	if (alloc_exec == NULL)
+	{
 		if (argc > 0 && shellspawn_login_argv0(login_shell, login_argv0, sizeof(login_argv0)) == 0)
 			argv[0] = login_argv0;
 	}
