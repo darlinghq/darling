@@ -29,8 +29,6 @@ all	D	format 0x34323276.Planes[0].VerticalSubsampling: 1
 all	D	format 0x34323276.Planes[0]: dictionary of 6
 all	D	format 0x34323276.Planes[1].BitsPerComponent: 8
 all	D	format 0x34323276.Planes[1]: dictionary of 6
-all	D	format 0x34343476 description: 0
-all	D	format 0x34343476 in all formats: 0
 all	D	format 0x41424752 description: 1
 all	D	format 0x41424752 in all formats: 1
 all	D	format 0x41424752.BitsPerBlock: 32
@@ -53,14 +51,8 @@ all	D	format 0x52474241.ContainsYCbCr: false
 all	D	format 0x52474241.PixelFormat: 1380401729
 all	D	format 0x62363461 description: 0
 all	D	format 0x62363461 in all formats: 0
-all	D	format 0x66343230 description: 0
-all	D	format 0x66343230 in all formats: 0
 all	D	format 0x76323130 description: 0
 all	D	format 0x76323130 in all formats: 0
-all	D	format 0x76343038 description: 0
-all	D	format 0x76343038 in all formats: 0
-all	D	format 0x78343230 description: 0
-all	D	format 0x78343230 in all formats: 0
 all	D	format 0x79343230.Planes[0].BitsPerComponent: 8
 all	D	format 0x79343230.Planes[0].HorizontalSubsampling: 1
 all	D	format 0x79343230.Planes[0].VerticalSubsampling: 1

@@ -8,13 +8,9 @@ sbuf samples | CMSampleBufferGetTotalSampleSize of an image-buffer sample is 0 i
 bytes short stride | CVPixelBufferCreateWithBytes with a stride below the row length: Darling refuses (-6661), Apple accepts
 bytes planar format | CVPixelBufferCreateWithBytes with a planar format: Darling refuses (-6680), Apple accepts
 planar * | CVPixelBufferCreateWithPlanarBytes is a stub in Darling (-6680 for every call)
-format 0x34343476* | 444v: Darling has no description
 format 0x5231306b* | R10k: Darling has no description
 format 0x62363461* | b64a: Darling has no description
-format 0x66343230* | f420: Darling has no description
 format 0x76323130* | v210: Darling has no description
-format 0x76343038* | v408: Darling has no description
-format 0x78343230* | x420: Darling has no description
 format 0x41424752* | ABGR: Darling has a description, Apple has none
 format 0x52474241* | RGBA: Darling has a description, Apple has none
 format *.ComponentRange | key missing for RGB, grayscale and half-float formats
