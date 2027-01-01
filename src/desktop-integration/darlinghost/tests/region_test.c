@@ -676,7 +676,7 @@ static void cross_cases(void)
 	expect("close: references", pstat_le(1, pr0 + 2) <= pr0 + 2, 1);
 	expect("close: client entries and references", (entries() - ce0) + refs_settle(cr0, 0), 0);
 	// many rounds: open, map, use, unmap, close
-	uint32_t ch2 = 0; bad = 0; int pv1 = pstat(3), cg = 0;
+	uint32_t ch2 = 0; bad = 0; int pv1 = pstat(3), cg = 0, pg = 0;
 	for (int i = 0; i < 40; i++) {
 		if (dh_test_rk_open(conn, 0, 150 * MiB, 0, 0, &ch2)) { bad++; break; }
 		bad += mapped_len(ch2, 1, DH_MAP_READ | DH_MAP_WRITE, &p, &len) != DH_OK;
@@ -685,15 +685,16 @@ static void cross_cases(void)
 		if (i & 1) dh_unmap(conn, ch2, 1);
 		bad += dh_test_rk_close(conn, ch2) != DH_OK;
 		bad += mapped((uint64_t)(uintptr_t)p, 1);
-		if (i == 4) cg = refs_n(1); // dead names too: the growth over the other 35 rounds
+		if (i == 4) { cg = refs_n(1); pg = pstat(1); } // dead names too: the growth over the other 35 rounds, in the client and in the provider
 	}
 	expect("40 rounds of 150 MiB: every step worked", bad, 0);
 	expect("40 rounds: the provider's entries are back", pstat_is(0, pe0), pe0);
 	expect("40 rounds: the provider's live channels are back", pstat_is(2, 0), 0);
 	expect("40 rounds: the provider's mapped memory is back (within 64 MiB)", pstat_le(3, pv1 + 64) <= pv1 + 64, 1);
-	expect("40 rounds: the provider's references are back", pstat_le(1, pr0 + 2) <= pr0 + 2, 1);
+	// arm64: exact. x86_64: Rosetta frees the ports of finished threads late, on both sides; 35 rounds that leaked a right each would be 35 over, so up to 4 is none
+	expect("40 rounds: the provider's references are back", pstat_le(1, pg + REFS_SLACK) <= pg + REFS_SLACK, 1);
 	expect("40 rounds: the client's entries are back", entries(), ce0);
-	expect("40 rounds: the client's references are back, dead names included", refs_settle(cg, 1), 0);
+	expect("40 rounds: the client's references are back, dead names included", refs_settle(cg + REFS_SLACK, 1), 0);
 	expect("40 rounds: the provider lived", kill(prov, 0), 0);
 }
 
