@@ -25,25 +25,26 @@ func localized(_ value: Int) -> String {
 	formatter.locale = locale
 	return formatter.string(from: NSNumber(value: value))!
 }
-func check(_ temperature: Measurement<UnitTemperature>, _ degrees: Int, _ symbol: String) {
+func check(_ temperature: Measurement<UnitTemperature>, _ degrees: Int, _ suffixes: [String]) {
 	let digits = temperature.formattedDigitsOnlyString()
 	let text = temperature.formattedString()
 	expect(digits == localized(degrees), "digits of \(temperature): \(digits)")
-	expect(text.hasPrefix(localized(degrees)) && text.hasSuffix(symbol), "text of \(temperature): \(text)")
+	expect(text.hasPrefix(localized(degrees)) && suffixes.contains { text.hasSuffix($0) }, "text of \(temperature): \(text)")
 }
 
-for (setting, unit, symbol, boiling) in [("Celsius", UnitTemperature.celsius, "°C", 100), ("Fahrenheit", .fahrenheit, "°F", 212)] {
+// Some locales leave the F out; the measured ones keep the C (macOS 26.7.3, public Foundation formatter).
+for (setting, unit, suffixes, boiling) in [("Celsius", UnitTemperature.celsius, ["°C"], 100), ("Fahrenheit", .fahrenheit, ["°F", "°"], 212)] {
 	defaults.set(setting, forKey: "AppleTemperatureUnit")
-	check(Measurement(value: 72.4, unit: unit), 72, symbol)
-	check(Measurement(value: -12.6, unit: unit), -13, symbol)
-	check(Measurement(value: -0.4, unit: unit), 0, symbol)
-	check(Measurement(value: 373.15, unit: .kelvin), boiling, symbol)
+	check(Measurement(value: 72.4, unit: unit), 72, suffixes)
+	check(Measurement(value: -12.6, unit: unit), -13, suffixes)
+	check(Measurement(value: -0.4, unit: unit), 0, suffixes)
+	check(Measurement(value: 373.15, unit: .kelvin), boiling, suffixes)
 }
 defaults.removeObject(forKey: "AppleTemperatureUnit")
 
 // Without a setting of the user's the region decides.
 if defaults.string(forKey: "AppleTemperatureUnit") == nil {
-	let literal = ["de_DE": "22 °C", "en_GB": "22°C", "en_BS": "72°F"]
+	let literal = ["de_DE": "22 °C", "en_GB": "22°C", "en_BS": "72°"]
 	if let pinned, let text = literal[pinned] {
 		let temperature = Measurement(value: 22.2, unit: UnitTemperature.celsius)
 		expect(temperature.formattedString() == text, "text in \(pinned): \(temperature.formattedString())")
