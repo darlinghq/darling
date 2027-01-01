@@ -104,22 +104,54 @@ static NSString *uncommentedAndTrimmed(NSString *text)
 	return [stripRFC5322Comments(text) stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
 }
 
+// Full-width and small "," ";" ":", the ideographic comma, and characters of no width. In a name they are only text.
+static BOOL isHiddenOrLookalikeSeparator(unichar c)
+{
+	return c == 0xff0c || c == 0xff1b || c == 0xff1a || c == 0x3001 || (c >= 0xfe50 && c <= 0xfe55) ||
+		(c >= 0x200b && c <= 0x200d) || c == 0x2060 || c == 0xfeff;
+}
+
+// Where a comment may stand in an address without joining what is on its two sides.
+static BOOL isCommentBoundary(unichar c)
+{
+	return [[NSCharacterSet whitespaceAndNewlineCharacterSet] characterIsMember:c] || (c < 0x80 && strchr("@.<>,;:\"[]", c));
+}
+
+static NSString *lowercasedASCII(NSString *text)
+{
+	NSMutableString *lower = [NSMutableString stringWithString:text];
+	for (NSUInteger i = 0; i < lower.length; ++i) {
+		unichar c = [lower characterAtIndex:i];
+		if (c >= 'A' && c <= 'Z') [lower replaceCharactersInRange:NSMakeRange(i, 1) withString:[NSString stringWithFormat:@"%c", c - 'A' + 'a']];
+	}
+	return lower;
+}
+
 // Whether the text, with the address in the angle brackets at angle or without them (NSNotFound), can hold one address only.
 // Quoted text and comments are not looked into, and both must be closed. Elsewhere: no stray ")", no full-width angle
 // bracket, no ":" outside "[...]"; before "<" no comma, semicolon or angle bracket, and no "@" unless all of that text is the
-// address itself; after ">" only white space. One "," or ";" may end the text: its index is put in *separator.
+// address itself, in any ASCII case; after ">" only white space. From "<" on (everywhere without one): no character of
+// isHiddenOrLookalikeSeparator, and no comment that joins two parts. One "," or ";" may end the text: its index is put in *separator.
 static BOOL isAloneInText(NSString *full, NSRange angle, NSUInteger *separator)
 {
 	BOOL quoted = NO, escaped = NO, literal = NO, atBefore = NO;
-	NSUInteger depth = 0;
+	NSUInteger depth = 0, comment = 0;
 	*separator = NSNotFound;
 	for (NSUInteger i = 0; i < full.length; ++i) {
 		unichar c = [full characterAtIndex:i];
 		if (escaped) { escaped = NO; continue; }
 		if (c == '\\' && (quoted || depth)) { escaped = YES; continue; }
+		BOOL inAddress = angle.location == NSNotFound || i > angle.location;
+		if (!depth && inAddress && isHiddenOrLookalikeSeparator(c)) return NO;
 		if (quoted) { quoted = c != '"'; continue; }
-		if (depth) { if (c == '(') ++depth; else if (c == ')') --depth; continue; }
-		if (c == '(') { ++depth; continue; }
+		if (depth) {
+			if (c == '(') ++depth;
+			else if (c == ')' && --depth == 0 && comment > 0 && i + 1 < full.length &&
+				(angle.location == NSNotFound || comment > angle.location) &&
+				!isCommentBoundary([full characterAtIndex:comment - 1]) && !isCommentBoundary([full characterAtIndex:i + 1])) return NO;
+			continue;
+		}
+		if (c == '(') { depth = 1; comment = i; continue; }
 		BOOL space = [[NSCharacterSet whitespaceAndNewlineCharacterSet] characterIsMember:c];
 		if (*separator != NSNotFound && !space) return NO;
 		if (c == ')' || c == 0xff1c || c == 0xff1e || (c == ':' && !literal)) return NO;
@@ -142,8 +174,8 @@ static BOOL isAloneInText(NSString *full, NSRange angle, NSUInteger *separator)
 		}
 	}
 	if (quoted || escaped || depth || literal) return NO;
-	return !atBefore || [uncommentedAndTrimmed([full substringToIndex:angle.location])
-		isEqualToString:uncommentedAndTrimmed([full substringWithRange:NSMakeRange(angle.location + 1, angle.length - 2)])];
+	return !atBefore || [lowercasedASCII(uncommentedAndTrimmed([full substringToIndex:angle.location]))
+		isEqualToString:lowercasedASCII(uncommentedAndTrimmed([full substringWithRange:NSMakeRange(angle.location + 1, angle.length - 2)]))];
 }
 
 /* GUESS: RFC 5322 addr-spec and domain extraction; PROVENANCE.md says why. */
