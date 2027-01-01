@@ -678,7 +678,7 @@ static void t_device(void) {
 	if (r) return;
 	check("device: rate in range", d.rate_hz >= 8000 && d.rate_hz <= 384000, 1);
 	check("device: period", d.period_frames > 0, 1);
-	check("device: period before create", dh_aeng_device_period(d.rate_hz), d.period_frames);
+	{ uint32_t ir = 0, ip = 0; check("device: info before create", dh_aeng_device_info(&ir, &ip) == 0 && ir == d.rate_hz && ip == d.period_frames, 1); }
 	check("device: granted ring", d.ring_frames, 1u << 16);
 	dh_aeng_clock_get(e, &c1);
 	uint32_t ref = 0;
@@ -709,7 +709,8 @@ static void t_device(void) {
 	mem_free(&m);
 	// the ring must hold the period plus a block: the edge is exact
 	{
-		uint32_t P = dh_aeng_device_period(d.rate_hz); int f = 0;
+		uint32_t R, P; int f = 0;
+		dh_aeng_device_info(&R, &P);
 		dh_aeng_cfg cfg = { .sink = DH_AENG_DEVICE, .flags = DH_AENG_MUTE, .space = on_space_kind, .block_frames = 16384 - P };
 		dh_audio_desc d4 = desc(1, DH_AFMT_S16LE, 16384); mem m4; dh_aeng *e4 = 0;
 		mem_new(&m4, 16384, 2); cfg.head = m4.head; cfg.tail = m4.tail; cfg.data = m4.data; cfg.data_bytes = 16384 * 2;

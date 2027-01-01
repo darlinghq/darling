@@ -8,6 +8,18 @@
 
 enum { MAX_CHANNELS = 8 };
 
+// Test seams, compiled only into the test builds: a hook at the points where an ordering bug would need a delay to show, and a fake
+// device probe. The product has neither.
+#ifdef DH_AENG_TEST_HOOKS
+void (*dh_aeng_hook)(dh_aeng *e, int point);
+int32_t (*dh_aeng_probe_fake)(uint32_t *rate, uint32_t *period, uint32_t *latency);
+#define HOOK(e, p) do { if (dh_aeng_hook) dh_aeng_hook(e, p); } while (0)
+static int32_t probe(uint32_t *rate, uint32_t *period, uint32_t *latency) { return dh_aeng_probe_fake ? dh_aeng_probe_fake(rate, period, latency) : dh_aeng_dev_probe(rate, period, latency); }
+#else
+#define HOOK(e, p) ((void)0)
+#define probe dh_aeng_dev_probe
+#endif
+
 uint32_t dh_aeng_ring_frames(uint32_t n) {
 	uint32_t g = DH_AENG_MIN_RING;
 	if (n < DH_AENG_MIN_RING || n > DH_AENG_MAX_RING) return 0;
@@ -20,10 +32,14 @@ uint32_t dh_aeng_ring_for(uint32_t block, uint32_t period) {
 	return r > 0xffffffffull ? 0xffffffffu : (uint32_t)r;
 }
 
-uint32_t dh_aeng_device_period(uint32_t rate_hz) {
+int32_t dh_aeng_device_info(uint32_t *rate_hz, uint32_t *period_frames) {
 	uint32_t rate, period, latency;
-	if (!rate_hz || dh_aeng_dev_probe(&rate, &period, &latency)) return 0;
-	return (uint32_t)(((uint64_t)period * rate_hz + rate - 1) / rate);
+	int32_t r;
+	if (!rate_hz || !period_frames) return DH_E_INVAL;
+	*rate_hz = *period_frames = 0;
+	if ((r = probe(&rate, &period, &latency))) return r;
+	*rate_hz = rate; *period_frames = period;
+	return DH_OK;
 }
 
 int32_t dh_aeng_check(const dh_audio_desc *d) {
@@ -156,10 +172,15 @@ int32_t dh_aeng_pull(dh_aeng *e, float *out, uint32_t frames, uint32_t *took) {
 static void *worker_main(void *p) {
 	dh_aeng *e = p;
 	for (;;) {
-		kern_return_t kr = semaphore_wait(e->sem);
+		kern_return_t kr;
 		if (atomic_load_explicit(&e->stop, memory_order_acquire)) break;
+		kr = semaphore_wait(e->sem);
+		if (atomic_load_explicit(&e->stop, memory_order_acquire)) break;
+		HOOK(e, DH_AENG_HOOK_BEFORE_DRAIN);
 		// One call covers every signal so far. A signal that comes during the call is not drained: the next wait returns at once.
+		// The drain may eat the signal of close(), which sets stop first: so stop is read again before anything waits.
 		while (semaphore_timedwait(e->sem, (mach_timespec_t){ 0, 0 }) == KERN_SUCCESS) {}
+		if (atomic_load_explicit(&e->stop, memory_order_acquire)) break;
 		if (kr == KERN_SUCCESS && e->space) e->space(e->ctx);
 	}
 	return NULL;
@@ -173,8 +194,11 @@ static void destroy(dh_aeng *e) {
 		pthread_join(e->worker, NULL);
 		e->have_worker = 0;
 	}
+	HOOK(e, DH_AENG_HOOK_JOINED);
 	if (e->sem) semaphore_destroy(mach_task_self(), e->sem);
+	HOOK(e, DH_AENG_HOOK_SEM_DESTROYED);
 	free(e);
+	HOOK(NULL, DH_AENG_HOOK_FREED);
 }
 
 int32_t dh_aeng_create(dh_audio_desc *d, const dh_aeng_cfg *cfg, dh_aeng **out) {
@@ -193,7 +217,7 @@ int32_t dh_aeng_create(dh_audio_desc *d, const dh_aeng_cfg *cfg, dh_aeng **out) 
 	    cfg->data_bytes < (uint64_t)granted * fb || (cfg->sink == DH_AENG_DEVICE && !cfg->space) ||
 	    (cfg->sink == DH_AENG_OFFSCREEN && cfg->flags))
 		return DH_E_INVAL;
-	if (cfg->sink == DH_AENG_DEVICE && (r = dh_aeng_dev_probe(&rate, &period, &latency))) return r;
+	if (cfg->sink == DH_AENG_DEVICE && (r = probe(&rate, &period, &latency))) return r;
 	target = (uint64_t)in.latency_us * rate / 1000000u;
 	if (target > granted) return DH_E_INVAL;
 	// the device reads the ring a period at a time, and the writer adds a block at a time: less than both is an underrun in every cycle

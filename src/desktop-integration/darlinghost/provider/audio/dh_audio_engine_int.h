@@ -34,6 +34,14 @@ struct dh_aeng {
 uint32_t dh_aeng_run(dh_aeng *e, float *out, uint32_t frames, uint32_t out_ch, uint64_t ticks, uint64_t devframes, int at_start);
 uint32_t dh_aeng_dev_block(dh_aeng *e, float *out, uint32_t frames, uint32_t out_ch, uint64_t ticks, double st, int st_valid);
 
+// Test hook points (DH_AENG_TEST_HOOKS builds only): the worker before it drains the semaphore; destroy after the join, after the
+// semaphore is gone, after the free (e is NULL there). dh_aeng_probe_fake replaces the device probe.
+enum { DH_AENG_HOOK_BEFORE_DRAIN = 1, DH_AENG_HOOK_JOINED, DH_AENG_HOOK_SEM_DESTROYED, DH_AENG_HOOK_FREED };
+#ifdef DH_AENG_TEST_HOOKS
+extern void (*dh_aeng_hook)(dh_aeng *e, int point);
+extern int32_t (*dh_aeng_probe_fake)(uint32_t *rate, uint32_t *period, uint32_t *latency);
+#endif
+
 // dh_audio_device.c. probe: the device's rate, period and latency in frames. open starts the unit; stop ends the callbacks for good.
 int32_t dh_aeng_dev_probe(uint32_t *rate, uint32_t *period, uint32_t *latency);
 int32_t dh_aeng_dev_open(dh_aeng *e);

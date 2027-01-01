@@ -22,7 +22,7 @@
 // (8000 to 384000), or DH_AENG_OFFSCREEN_RATE; period_frames the device buffer size, or DH_AENG_OFFSCREEN_PERIOD; latency_us the
 // latency the chain has when the writer keeps the queue at the target: target PLUS the device latency (latency_frames below).
 // A DEVICE ring must hold the device period plus one writer block (cfg.block_frames, at least 1), else create is DH_E_INVAL; the
-// period is known before create from dh_aeng_device_period, and dh_aeng_ring_for gives a ring that is enough.
+// period is known before create from dh_aeng_device_info, and dh_aeng_ring_for gives a ring that is enough.
 //
 // Sample conversion is to 32-bit float, native order, in the provider. Non-finite samples play as 0 and the rest is clamped to
 // [-1, 1], because the content is the guest's. The device sink is always 2 channels (mono is played on both).
@@ -80,9 +80,9 @@ typedef struct dh_aeng_clock {
 // The smallest ring, in frames, that the writer's blocks of `block` frames need against a device period of `period`: the writer can
 // only add whole blocks, and the device takes a period at a time. Below it playback underruns all the time. Round up with
 // dh_aeng_ring_frames; above DH_AENG_MAX_RING create refuses it.
-// The default output device's period in frames at the client rate rate_hz (rounded up), or 0: no device, rate_hz 0. Offscreen has no
-// device and no such floor. Call before create to size the ring.
-uint32_t dh_aeng_device_period(uint32_t rate_hz);
+// The default output device's rate and its period in frames, as create will use them (the stream always runs at the device's rate, so
+// a ring holds frames of that rate). DH_OK, or the error of the probe (DH_E_PROVIDER: no device); both outputs are 0 then.
+int32_t dh_aeng_device_info(uint32_t *rate_hz, uint32_t *period_frames);
 uint32_t dh_aeng_ring_for(uint32_t block, uint32_t period);
 // The ring size create will grant for a request, or 0 if out of range.
 uint32_t dh_aeng_ring_frames(uint32_t requested);
