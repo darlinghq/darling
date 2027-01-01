@@ -2417,6 +2417,9 @@ endif()
 # No data section of a system image lies inside one word (conservative garbage collectors)
 darling_guest_test(image_data_sections_words ARCHS i386)
 
+# AGL: window, view, buffer and full-screen drawables
+darling_guest_test(agl_drawables DISPLAY LIBRARIES Carbon AGL OpenGL CoreGraphics)
+
 # AGL: textures from the windows of other contexts
 darling_guest_test(agl_surface_texture DISPLAY LIBRARIES Carbon AGL OpenGL)
 
