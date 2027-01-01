@@ -165,6 +165,8 @@ int __dserver_process_lifetime_pipe_fd = -1;
 static void load64(int fd, bool expect_dylinker, struct load_results* lr);
 #endif
 static void maybe_exec_external_emulator(uint32_t cputype, char** argv);
+static const char* x86_64_unavailable(void);
+static void require_x86_64_address_space(uint32_t cputype);
 static void load32(int fd, bool expect_dylinker, struct load_results* lr);
 #if defined(__x86_64__)
 static bool big_endian_guest_in_process(bool big_endian);
@@ -486,6 +488,11 @@ void load(const char* path, cpu_type_t forced_arch, bool expect_dylinker, char**
 	if (magic == MH_MAGIC_64 || magic == MH_CIGAM_64)
 	{
 #if defined(__x86_64__) || defined(__aarch64__)
+		uint32_t program_cputype;
+
+		if (!expect_dylinker && magic == MH_MAGIC_64 &&
+				pread(fd, &program_cputype, sizeof(program_cputype), 4) == sizeof(program_cputype))
+			require_x86_64_address_space(program_cputype);
 		if (forced_arch != 0)
 			lr->cputype = forced_arch;
 		lseek(fd, 0, SEEK_SET);
@@ -551,8 +558,39 @@ static const char* missing_fex_backend(void)
 }
 #endif
 
+// Why there is no room for an x86_64 program, or NULL. Only one emulated on a host whose kernel offers a small user
+// address space can lack it.
+static const char* x86_64_unavailable(void)
+{
+#if DARLING_EMU_GUEST_X86_64
+	if (mldr_emulated_cputype64(CPU_TYPE_X86_64))
+		return mldr_x86_64_no_address_space(commpage_address_arch(true, true));
+#endif
+	return NULL;
+}
+
+// Exits with a message for an x86_64 program that has no room here, before anything of it is loaded
+static void require_x86_64_address_space(uint32_t cputype)
+{
+	if (cputype != CPU_TYPE_X86_64 || x86_64_unavailable() == NULL)
+		return;
+	fprintf(stderr, "mldr: cannot run the Intel program %s: Darling needs a 47-bit address space for 64-bit Intel "
+		"programs, and this system's kernel offers less. Use a kernel built with CONFIG_ARM64_VA_BITS_48=y, or an ARM"
+#if DARLING_EMU_GUEST_I386
+		" or 32-bit Intel"
+#endif
+		" version of the program.\n", exec_path ? exec_path : "(unknown)");
+	exit(1);
+}
+
 static const char* missing_backend(uint32_t cputype)
 {
+	if (cputype == CPU_TYPE_X86_64)
+	{
+		const char* const why = x86_64_unavailable();
+		if (why != NULL)
+			return why;
+	}
 #if DARLING_EMU_GUEST_PPC
 	if (cputype == CPU_TYPE_POWERPC)
 		return emu_ppc_missing_backend();
@@ -701,7 +739,19 @@ static void load_fat(int fd, cpu_type_t forced_arch, bool expect_dylinker, char*
 	const uint32_t ppc_subtype = 0;
 #endif
 
-	switch (mldr_fat_select_chain(header, (size_t) got, (uint64_t) st.st_size, lr->bprefs, (uint32_t) forced_arch,
+	// a preference for x86_64 where it has no room is not followed when the caller accepts something else
+	uint32_t bprefs[4];
+	memcpy(bprefs, lr->bprefs, sizeof(bprefs));
+	for (int i = 0; !expect_dylinker && forced_arch == 0 && i < 4; i++)
+	{
+		if (bprefs[i] == CPU_TYPE_X86_64 && x86_64_unavailable() != NULL)
+		{
+			mldr_prefs_without_x86_64(header, (size_t) got, (uint64_t) st.st_size, lr->bprefs, bprefs);
+			break;
+		}
+	}
+
+	switch (mldr_fat_select_chain(header, (size_t) got, (uint64_t) st.st_size, bprefs, (uint32_t) forced_arch,
 			native, fallbacks, nfallbacks, ppc_subtype, &slice))
 	{
 		case MLDR_FAT_OK:
@@ -737,7 +787,7 @@ static void load_fat(int fd, cpu_type_t forced_arch, bool expect_dylinker, char*
 	// is taken as given: what it lacks is reported by the loading.
 	bool preferred = false;
 	for (int i = 0; i < 4; i++)
-		preferred = preferred || lr->bprefs[i] == slice.cputype;
+		preferred = preferred || bprefs[i] == slice.cputype;
 	if (!expect_dylinker && slice.cputype != native && external_guest_cputype == 0 && !preferred)
 		require_runnable_slice(fd, header, (size_t) got, (uint64_t) st.st_size, fallbacks, nfallbacks, ppc_subtype,
 			lr, &slice);
@@ -754,6 +804,8 @@ static void load_fat(int fd, cpu_type_t forced_arch, bool expect_dylinker, char*
 
 	if (slice.cputype & CPU_ARCH_ABI64) {
 #if defined(__x86_64__) || defined(__aarch64__)
+		if (!expect_dylinker)
+			require_x86_64_address_space(slice.cputype);
 		load64(fd, expect_dylinker, lr);
 #else
 		abort();

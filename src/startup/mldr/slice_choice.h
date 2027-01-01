@@ -54,6 +54,16 @@ enum mldr_slice_run mldr_slice_can_run(int fd, const struct mldr_fat_slice* slic
 // Whether the dynamic loader at `path` has architectures, but none of `cputype`; `why` then lists them
 bool mldr_loader_lacks_arch(const char* path, uint32_t cputype, char* why, size_t why_size);
 
+// NULL when an emulated x86_64 program has room in this process, or else why not. `commpage` is where its comm page
+// goes, near the top of a 47-bit address space.
+const char* mldr_x86_64_no_address_space(uintptr_t commpage);
+
+// For a host that cannot run x86_64: the caller's architecture preferences `prefs` without it, in `out`, when the
+// caller accepts something else (CPU_TYPE_ANY, or a listed architecture that the file has). Returns false and leaves
+// `out` alone when x86_64 is not listed or is all the caller accepts, so that the refusal names it.
+bool mldr_prefs_without_x86_64(const uint8_t* header, size_t length, uint64_t file_size, const uint32_t prefs[4],
+		uint32_t out[4]);
+
 // "ppc", "i386", "x86_64" or "arm64"
 const char* mldr_arch_name(uint32_t cputype);
 

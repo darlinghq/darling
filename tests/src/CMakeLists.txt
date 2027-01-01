@@ -249,6 +249,23 @@ foreach (arch IN ITEMS x86_64 i386 arm64)
 	endif()
 endforeach()
 darling_guest_test(appkit_document_revert ARCHS x86_64 i386 arm64 LIBRARIES AppKit)
+# CAMetalLayer: its frames show when OpenGL refuses a drawable's memory; the library makes the import fail. Metal is
+# 64-bit only.
+if ("x86_64" IN_LIST DARLING_ARCHS)
+	set(source "${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/quartzcore-metal-drawable-import-failure")
+	set(DYLIB_INSTALL_NAME "@executable_path/libquartzcore_metal_import_failure_lib.dylib")
+	set(DARLING_LIB_ARCHS x86_64)
+	add_darling_library(quartzcore_metal_import_failure_lib "${source}-lib.c")
+	target_link_libraries(quartzcore_metal_import_failure_lib system OpenGL)
+	unset(DARLING_LIB_ARCHS)
+	unset(DYLIB_INSTALL_NAME)
+	set(target quartzcore_metal_drawable_import_failure_x86_64)
+	add_darling_executable(${target} ARCHS x86_64 SOURCES "${source}.m")
+	target_link_libraries(${target} system objc Foundation AppKit CoreGraphics Metal QuartzCore OpenGL
+		quartzcore_metal_import_failure_lib)
+	add_test(NAME ${target} COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/with-display.sh ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
+	set_tests_properties(${target} PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
+endif()
 darling_guest_test(appkit_document_undo_manager_ownership ARCHS x86_64 i386 arm64 LIBRARIES AppKit)
 
 # LaunchServices: the accessibility ports that launchservicesd keeps
@@ -1831,6 +1848,13 @@ darling_guest_test(appkit_view_backing_flipped DISPLAY LIBRARIES AppKit Foundati
 darling_guest_test(coreaudiokit_appkit_protocols LIBRARIES AppKit Foundation)
 darling_guest_test(iobluetoothui_appkit_protocols LIBRARIES AppKit Foundation)
 darling_guest_test(appkit_text_content_type DISPLAY LIBRARIES AppKit Foundation)
+
+# Activating a color well sends no action
+darling_guest_test(appkit_color_well_activation DISPLAY ARCHS x86_64 i386 arm64 LIBRARIES AppKit Foundation)
+# A control and its cell bound to one key write the object once
+darling_guest_test(appkit_slider_bound_twice DISPLAY ARCHS x86_64 i386 arm64 LIBRARIES AppKit Foundation)
+# A color panel with no color leaves its picker as it was
+darling_guest_test(appkit_color_panel_nil_color DISPLAY ARCHS x86_64 i386 arm64 LIBRARIES AppKit Foundation)
 darling_guest_test(mapkit_pitch_button DISPLAY LIBRARIES MapKit AppKit Foundation)
 
 # AuthenticationServices
@@ -5427,6 +5451,14 @@ darling_guest_test(coremedia_byte_stream_names LIBRARIES CoreMedia CoreFoundatio
 darling_guest_test(coremedia_sample_buffer_data LIBRARIES CoreMedia CoreVideo CoreFoundation)
 darling_guest_test(audiotoolbox_spatialization_mode LIBRARIES AudioToolbox)
 darling_guest_test(avkit_timeline_classes LIBRARIES AppKit AVKit)
+# PrintCore: the printer list of the local server
+darling_guest_test(printcore_printer_list LIBRARIES ApplicationServices CoreFoundation)
+foreach (arch IN ITEMS x86_64 i386)
+	if (TARGET printcore_printer_list_${arch} AND TARGET PrintCore)
+		add_dependencies(printcore_printer_list_${arch} PrintCore)
+	endif()
+endforeach()
+
 darling_guest_test(printcore_printer_uuid LIBRARIES ApplicationServices CoreFoundation)
 foreach (arch IN ITEMS x86_64 i386)
 	if (TARGET printcore_printer_uuid_${arch} AND TARGET PrintCore)
@@ -5823,6 +5855,42 @@ foreach (arch IN ITEMS x86_64 i386)
 		bash "${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/appkit-wayland-reconfigure-during-resize.sh"
 		$<TARGET_FILE:${target}> "${runner}" ${CMAKE_CURRENT_BINARY_DIR}/${target}.out)
 	set_tests_properties(${target} PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
+endforeach()
+# AppKit: tests of the Wayland backend that run against a small compositor of their own, not against the session's
+foreach (arch IN ITEMS x86_64 i386)
+	if (NOT "${arch}" IN_LIST DARLING_ARCHS)
+		continue()
+	endif()
+	list(JOIN DARLING_TEST_RUNNER " " runner)
+	foreach (program IN ITEMS ping release-after-done stale-configure)
+		string(REPLACE "-" "_" name ${program})
+		set(target cocotron_appkit_wayland_${name}_${arch})
+		add_darling_executable(${target} ARCHS ${arch}
+			SOURCES "${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/appkit-wayland-${program}.m")
+		target_link_libraries(${target} system objc Foundation AppKit)
+		# the modes of the script; "-" is the one without an argument (ping's is "stall")
+		if (program STREQUAL ping)
+			set(modes - fork order)
+		elseif (program STREQUAL release-after-done)
+			set(modes - syncobj syncobj-sway syncobj-never reject-dmabuf covered)
+		else()
+			set(modes -)
+		endif()
+		foreach (mode IN LISTS modes)
+			if (mode STREQUAL "-")
+				set(test_name ${target})
+				set(argument "")
+			else()
+				string(REPLACE "-" "_" suffix ${mode})
+				set(test_name cocotron_appkit_wayland_${name}_${suffix}_${arch})
+				set(argument ${mode})
+			endif()
+			add_test(NAME ${test_name} COMMAND sh -c "command -v wayland-scanner >/dev/null && pkg-config wayland-server wayland-protocols || exit 77; exec \"$@\"" sh
+				bash "${CMAKE_SOURCE_DIR}/src/external/cocotron/tests/appkit-wayland-${program}.sh"
+				$<TARGET_FILE:${target}> "${runner}" ${CMAKE_CURRENT_BINARY_DIR}/${test_name}.out ${argument})
+			set_tests_properties(${test_name} PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
+		endforeach()
+	endforeach()
 endforeach()
 # CoreGraphics: posted keys pass the event taps of each process once
 foreach (arch IN ITEMS x86_64 i386)
@@ -7225,7 +7293,7 @@ if (DARLING_PPC)
 endif()
 
 # OpenGL: GL_APPLE_ycbcr_422 textures
-darling_guest_test(opengl_apple_ycbcr_422 DISPLAY LIBRARIES OpenGL)
+darling_guest_test(opengl_apple_ycbcr_422 DISPLAY ARCHS x86_64 i386 LIBRARIES CoreFoundation IOSurface OpenGL)
 if (DARLING_PPC AND TARGET OpenGL_ppc)
 	darling_ppc_executable(opengl_apple_ycbcr_422_ppc
 		SOURCES opengl_apple_ycbcr_422.c
@@ -7235,6 +7303,16 @@ if (DARLING_PPC AND TARGET OpenGL_ppc)
 	add_dependencies(opengl_apple_ycbcr_422_ppc_build opengl_apple_ycbcr_422_ppc_ppc)
 	add_test(NAME opengl_apple_ycbcr_422_ppc COMMAND ${DARLING_TEST_RUNNER}
 		"$<TARGET_PROPERTY:opengl_apple_ycbcr_422_ppc_ppc,PPC_FILE>")
+endif()
+if (DARLING_PPC AND TARGET OpenGL_ppc)
+	darling_ppc_executable(opengl_apple_rgb_422_ppc
+		SOURCES opengl_apple_rgb_422.c
+		START_FILE crt1.10.5
+		LIBRARIES OpenGL system)
+	add_custom_target(opengl_apple_rgb_422_ppc_build ALL)
+	add_dependencies(opengl_apple_rgb_422_ppc_build opengl_apple_rgb_422_ppc_ppc)
+	add_test(NAME opengl_apple_rgb_422_ppc COMMAND ${DARLING_TEST_RUNNER}
+		"$<TARGET_PROPERTY:opengl_apple_rgb_422_ppc_ppc,PPC_FILE>")
 endif()
 
 # QuickDraw cursors: the image made for the window system, in both byte orders (QuickDraw cursors are 32-bit only)
