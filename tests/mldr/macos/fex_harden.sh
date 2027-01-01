@@ -295,6 +295,8 @@ for p in /dev/fd /dev/fd/ /dev/./fd "$DEVFD_DIR"; do dir_case "$HOST" 0 chdir "$
 dir_case "$HOST" 0 cwd chdir .
 for p in /dev/fd/0 /dev/fd/0/ /dev/fd/0/. "$DEVFD_DIR/0" "$DEVFD_LINK"; do dir_case "$HOST" 13 chdir "$p"; done
 dir_case "$HOST" 13 cwd chdir 0
+dir_case "$HOST" 2 chdir "$SCR/missing" # the errno of macOS's own refusal arrives too: ENOENT, ENOTDIR
+dir_case "$HOST" 20 chdir "$TARGET"
 for op in open openat access unlink rmdir mkdir stat lstat readlink utimes; do dir_case "$HOST" 13 cwd "$op" 0; done
 dir_case "$HOST" 13 cwd rename 0 "$SCR/moved"
 dir_case "$HOST" 13 cwd rename "$TARGET" moved
@@ -368,6 +370,7 @@ chdir_mut() { # NAME OLD NEW EXPECT_RC ARGS...
 	echo "  ok: mutation '$name' caught ($* rc=$want)"
 }
 chdir_mut chdir_unguarded 'if (!itself && guest_sys_opens_dev_fd(path, AT_FDCWD, 0)) return EACCES;' '(void)itself;' 20 cwd chdir 0
+chdir_mut chdir_errno_lost 'return chdir(path) != 0 ? errno : 0;' '(void)!chdir(path); return 0;' 0 chdir "$SCR/missing"
 chdir_mut chdir_never_devfd 'if (!itself && guest_sys_opens_dev_fd' '(void)itself; if (guest_sys_opens_dev_fd' 13 chdir /dev/fd
 
 # Mutations C-H: remove guest_sys_opens_dev_fd checks in fex_host.cpp (reuse $HOST_OUT/*.o)
