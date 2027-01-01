@@ -32,10 +32,19 @@ mkdir -p "$BUILD"
 MOIRA_SRCS="Moira.cpp MoiraCore68000.cpp MoiraCore68010.cpp MoiraCore68020.cpp MoiraDebugger.cpp Cache/Cache.cpp \
 FPU/MFloat80.cpp FPU/FpuEnv.cpp FPU/FpuEnvMath.cpp FPU/FpuFormats.cpp FPU/FPU.cpp MMU/MMU030.cpp MMU/MMU040.cpp"
 ENGINE_SRCS="emu_m68k.cpp emu_m68k_alloc.cpp emu_m68k_trace.cpp emu_m68k_sane.cpp emu_m68k_sane_dec.cpp emu_m68k_sane_elems.cpp"
+# The JIT is built in, as it is in the library on master (CMakeLists.txt: SLJIT from the submodule src/external/sljit, configured by
+# sljitConfigPre.h): a context with a window must not get it, and only a build that has it can show that. It may be unable to get
+# executable memory at run time (arm64 macOS refuses it without MAP_JIT): the test then sees the engine's line that says so.
+SLJIT="$ROOT/src/external/sljit/sljit_src"
+[ -f "$SLJIT/sljitLir.c" ] || { echo "engine_run: git submodule update --init src/external/sljit" >&2; exit 2; }
+JIT_SRCS="emu_m68k_jit.cpp emu_m68k_jit_emit.cpp"
+for family in arith bitfield bits branch extended flow logic move muldiv multi shift sr; do JIT_SRCS="$JIT_SRCS emu_m68k_jit_$family.cpp"; done
+ENGINE_SRCS="$ENGINE_SRCS $JIT_SRCS"
 # The engine's CMakeLists.txt defines these for Moira and the engine alike (the guest's memory changes behind the CPU, so no
 # caches; nothing disassembles). Address errors stay at Moira's default. run.sh at the top level has other DEFS.
 DEFS="-DMOIRA_EMULATE_ICACHE=false -DMOIRA_EMULATE_DCACHE=false -DMOIRA_ENABLE_DASM=false"
-CXXFLAGS="-arch $ARCH -std=c++20 -O2 -fvisibility=hidden -fvisibility-inlines-hidden -Wno-unused-parameter $DEFS -I$MOIRA -I$ENGINE -I$CARBON"
+JITDEFS="-DM68K_JIT=1 -DSLJIT_HAVE_CONFIG_PRE=1"
+CXXFLAGS="-arch $ARCH -std=c++20 -O2 -fvisibility=hidden -fvisibility-inlines-hidden -Wno-unused-parameter $DEFS $JITDEFS -I$MOIRA -I$ENGINE -I$SLJIT -I$CARBON"
 
 # only the symbols of emu_m68k.map are exported, underscore-prefixed as Mach-O wants (operator new stays private)
 awk '/global:/ { on = 1; next } /local:/ { on = 0 } on && /;/ { gsub(/[ \t;]/, ""); print "_" $0 }' "$ENGINE/emu_m68k.map" >"$BUILD/exports.txt"
@@ -70,18 +79,21 @@ link_all() {
 	mkdir -p "$out"
 	clang++ -arch $ARCH -dynamiclib -install_name @rpath/libdarling-m68k.dylib -Wl,-exported_symbols_list,"$BUILD/exports.txt" \
 		"$@" -o "$out/libdarling-m68k.dylib"
-	clang -arch $ARCH -std=gnu11 -O2 -Wall -Wextra -pthread -DM68K_TEST_WINDOW -I"$ENGINE" "$TEST" \
+	clang -arch $ARCH -std=gnu11 -O2 -Wall -Wextra -pthread -DM68K_TEST_WINDOW $JITDEFS -I"$ENGINE" "$TEST" \
 		-L"$out" -ldarling-m68k -Wl,-rpath,@loader_path -o "$out/m68k_engine_window"
-	clang -arch $ARCH -std=gnu11 -O2 -Wall -Wextra -pthread -I"$ENGINE" "$SIGNALS" \
+	clang -arch $ARCH -std=gnu11 -O2 -Wall -Wextra -pthread $JITDEFS -I"$ENGINE" "$SIGNALS" \
 		-L"$out" -ldarling-m68k -Wl,-rpath,@loader_path -o "$out/m68k_engine_signals"
 }
 
 MOIRA_OBJS=()
 for f in $MOIRA_SRCS; do MOIRA_OBJS+=("$BUILD/moira/$(echo "$f" | tr / _).o"); done
-ENGINE_OBJS=()
+ENGINE_OBJS=("$BUILD/sljit/sljitLir.o")
 for f in $ENGINE_SRCS; do ENGINE_OBJS+=("$BUILD/engine/$f.o"); done
 build_objs "$BUILD/moira" "$MOIRA" $MOIRA_SRCS
 build_objs "$BUILD/engine" "$ENGINE" $ENGINE_SRCS
+# SLJIT's code generator is C, with hidden symbols (CMakeLists.txt)
+mkdir -p "$BUILD/sljit"
+clang -arch $ARCH -std=gnu11 -O2 -fvisibility=hidden $JITDEFS -I"$ENGINE" -I"$SLJIT" -c "$SLJIT/sljitLir.c" -o "$BUILD/sljit/sljitLir.o"
 link_all "$BUILD/bin" "${MOIRA_OBJS[@]}" "${ENGINE_OBJS[@]}"
 lipo -archs "$BUILD/bin/libdarling-m68k.dylib" | grep -qx "$ARCH" || { echo "FAIL the engine is not a $ARCH dylib" >&2; exit 1; }
 # the engine's operator new and delete must not leave the dylib
@@ -135,6 +147,7 @@ mutate() {
 	cp "$ENGINE/$file" "$mb/$file"
 	sed -i.orig "$expr" "$mb/$file"
 	if cmp -s "$mb/$file" "$mb/$file.orig"; then echo "FAIL mutation $name did not apply"; exit 1; fi
+	objs+=("$BUILD/sljit/sljitLir.o")
 	for f in $ENGINE_SRCS; do
 		if [ "$f" = "$file" ]; then
 			clang++ $CXXFLAGS -c "$mb/$file" -o "$mb/$f.o"
@@ -195,6 +208,10 @@ elif [ "${M68K_REQUIRE_SLEEP:-0}" = 1 ]; then
 else
 	echo "SKIP(named): ticks-clock-monotonic probe needs a machine that has slept since boot"
 fi
+# the mutant that lets a window have the JIT. Where the host gives the JIT executable memory (an Intel Mac, Rosetta 2, Linux) the test sees
+# the JIT object; where it does not (arm64 macOS) it sees the engine's line "no executable memory", which a window that is refused the JIT
+# before it asks never prints
+mutate window-has-jit emu_m68k.cpp 's/if (m_base)$/if (false)/'
 mutate window-alignment-unchecked emu_m68k.cpp 's/base \& (page - 1) || //'
 mutate window-wrap-unchecked emu_m68k.cpp 's/base > UINT64_MAX - size || //'
 mutate window-guard-page-unchecked emu_m68k.cpp 's/size < kFourGiB + page || //'
