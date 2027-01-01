@@ -122,6 +122,7 @@ for c in resolve resolve-nopv resolve-big resolve-x resolve-noname died rights p
 	H0_LOG="$RUN/host-$c.log" bound 150 "$RUN/out-host-$c" "$B/h0_host_client" "$B/dh-provider" $c 2> "$RUN/host-$c.log"; rc=$?; relay "host-client $c" $rc < "$RUN/out-host-$c"
 done
 echo "== native arm64 guest"
+# The guests need the dh-run and the provider of this run around them, so they cannot use a common start script that brings its own or none.
 mkdir -p "$RUN/guest-home" "$RUN/guest-tmp"; export HOME="$RUN/guest-home" CFFIXED_USER_HOME="$RUN/guest-home" TMPDIR="$RUN/guest-tmp" # a guest works in folders of the run, never in the real home
 case "$ARCH" in
 arm64)
