@@ -9647,3 +9647,41 @@ endif()
 if (TARGET qd_window_screen_rewrite_i386)
 	set_property(TARGET qd_window_screen_rewrite_i386 APPEND_STRING PROPERTY LINK_FLAGS " -Wl,-sdk_version,10.5")
 endif()
+
+# The names of MagnifierSupport, its delegate and its scene
+if (TARGET MagnifierSupport)
+	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
+	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
+	get_directory_property(swiftui_flags DIRECTORY "${swift_dir}" DEFINITION osui_swiftui_test_flags)
+	set(magnifiersupport_test_modules SwiftUI Combine AVFoundation AppKit Foundation CoreGraphics ObjectiveC Darwin)
+	add_darling_swift_object(magnifiersupport_test
+		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/magnifiersupport.swift"
+		MODULES ${magnifiersupport_test_modules}
+		SUBDIR_MODULES MagnifierSupport/MagnifierSupport
+		FLAGS ${swiftui_flags}
+			-Xcc "-fmodule-map-file=${swift_dir}/overlays/shims/overlay-shims.modulemap"
+			-Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols)
+	set(previous)
+	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
+		set(test magnifiersupport_${arch})
+		add_darling_executable(${test} ARCHS ${arch} SOURCES ${magnifiersupport_test_OBJECT})
+		set_target_properties(${test} PROPERTIES LINKER_LANGUAGE C)
+		if (previous)
+			add_dependencies(${test} ${previous}) # they share the Swift object
+		endif()
+		set(previous ${test})
+		set_property(TARGET ${test} APPEND_STRING PROPERTY LINK_FLAGS
+			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
+		add_dependencies(${test} MagnifierSupport)
+		target_link_libraries(${test} MagnifierSupport Foundation AppKit objc system
+			"${swift_dir}/libswiftCore.dylib"
+			"${swift_dir}/libswift_Concurrency.dylib")
+		foreach (module IN LISTS magnifiersupport_test_modules)
+			add_dependencies(${test} swift${module})
+			target_link_libraries(${test} "$<TARGET_FILE:swift${module}>")
+		endforeach()
+		target_link_options(${test} PRIVATE "$<TARGET_PROPERTY:swiftSwiftUI,INTERFACE_LINK_OPTIONS>")
+		add_test(NAME ${test} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${test}>)
+		set_tests_properties(${test} PROPERTIES TIMEOUT 120)
+	endforeach()
+endif()
