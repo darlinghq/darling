@@ -35,9 +35,14 @@
 #define WOBBLE 0
 #endif
 #if defined(__has_feature) && __has_feature(thread_sanitizer)
-#define VSLACK 16 // the provider runs under TSan in this build: its allocator and shadow bookkeeping move the virtual size by a few units; 300 rounds of a leak would be hundreds
+#define VSLACK 16 // the provider runs under TSan in this build: its allocator and shadow bookkeeping move the virtual size by a few units (MiB). A leaked ring object was 12 MiB in 300 rounds, under the slack, so TSan runs 4 times the rounds: the leak is 48 then, and red
 #else
 #define VSLACK 0
+#endif
+#if defined(__has_feature) && __has_feature(thread_sanitizer)
+#define ROUNDS 1200
+#else
+#define ROUNDS 300
 #endif
 typedef union { mach_msg_header_t h; dha_open o; dha_open_rep orep; dha_read rd; dha_read_rep rrep; dha_destroy ds; char b[1024]; } buf_t;
 static struct machsrv S;
@@ -514,7 +519,7 @@ static void t_rounds(int n)
 		uint32_t w; bad += wr(h, z, 480, dha_frame_bytes(2, i % 4 + 1), 0, &w) || rd(h, o, 200) != 0;
 		bad += dh_audio_close(CONN, h) != DH_OK;
 	}
-	expect("300 rounds of open, write, read, close: all fine (DH_E_LIMIT retried)", bad, 0);
+	expect("rounds of open, write, read, close (300, 1200 under TSan): all fine (DH_E_LIMIT retried)", bad, 0);
 	expect("  this process: the same ports", abs(my_refs() - r0) <= 2 + WOBBLE, 1);
 	expect("  this process: the same threads", abs(my_threads() - th0) <= 2, 1);
 	expect("  the provider: the same ports, threads, memory, nothing left", back(1), 0);
@@ -896,6 +901,33 @@ static void t_share_reuse(void)
 	expect("a sharer whose connection ended while it slept keeps its entry: it gets the shared answer (DH_OK), and no new connection takes the entry meanwhile", r == DH_OK && !sq_same, 1);
 }
 
+// A fork while a question is on its way: the child has the parent's query entry, which names rights that are not its own, and the entry lock may be held by a thread that is not there.
+// The hook the client registered (qreset) frees every entry in the child at its first call; the parent's entry is still there and its question is answered.
+static int qf_fd[2]; static int qf_pid;
+static void qf_mid_query(void)
+{
+	if (pipe(qf_fd)) return;
+	qf_pid = fork();
+	if (!qf_pid) {
+		signal(SIGALRM, SIG_DFL); alarm(10); close(qf_fd[0]);
+		dh_conn_check(CONN, 1); // the child's first call: the tables are reset and the hooks run
+		char r = dha_test_entry_of(CONN) == NULL ? '1' : '0'; (void)!write(qf_fd[1], &r, 1); _exit(0);
+	}
+	close(qf_fd[1]);
+}
+static void t_qfork(void)
+{
+	uint32_t v, md, c; dh_audio_device_info x; int32_t r = DH_E_INVAL; char res = '0';
+	if (!dh_connect(DH_API_VERSION, DH_TEST, &c, &v, &md)) {
+		qf_pid = 0; dha_test_mid_query = qf_mid_query; r = dh_audio_get_device(c, &x); dha_test_mid_query = 0;
+		if (qf_pid > 0) { int st = 0; (void)!read(qf_fd[0], &res, 1); close(qf_fd[0]); waitpid(qf_pid, &st, 0); }
+		int same = dha_test_entry_of(c) != NULL;
+		dh_disconnect(c);
+		expect("  the parent's entry is still there after the fork and its question was answered", r == DH_OK && same, 1);
+	}
+	expect("a fork while a question is on its way: in the child the parent's query entry is free (no hang, no shared rights)", res, '1');
+}
+
 // 36 threads ask at the same moment on a cold cache of a new connection: one channel, every one answered, the same answer.
 static _Atomic int thr_go; static dh_audio_device_info thr_res[36]; static int32_t thr_rc[36];
 static void *ask_thr(void *a) { int i = (int)(uintptr_t)a; while (!atomic_load(&thr_go)) usleep(100); thr_rc[i] = dh_audio_get_device(CONN, &thr_res[i]); return 0; }
@@ -1061,7 +1093,7 @@ int main(int argc, char **argv)
 	int r = dh_host_resolve() || dh_connect(DH_API_VERSION, off ? DH_OFFSCREEN : dev ? DH_TEST : 0, &CONN, &v, &md);
 	expect("resolve and connect", r, 0);
 	if (!strcmp(mode, "main")) {
-		warm(); rebase(); t_tone(); t_formats(); t_ring(); t_deadline(); t_clock(); t_offscreen_reads(); t_desc(); t_close_during_write(); t_kid_killed(); t_limits(); t_hostile(); t_bell_kobject(); t_cache_mode(); t_rounds(300); t_devquery_offscreen();
+		warm(); rebase(); t_tone(); t_formats(); t_ring(); t_deadline(); t_clock(); t_offscreen_reads(); t_desc(); t_close_during_write(); t_kid_killed(); t_limits(); t_hostile(); t_bell_kobject(); t_cache_mode(); t_rounds(ROUNDS); t_devquery_offscreen();
 	} else if (!strcmp(mode, "mem")) t_mem();
 	else if (!strcmp(mode, "device")) { t_first_small(); t_device(); t_small_rings(0); t_drain(); }
 	else if (!strcmp(mode, "offscreen")) {
@@ -1075,7 +1107,7 @@ int main(int argc, char **argv)
 	} else if (!strcmp(mode, "devkill")) t_devkill();
 	else if (!strcmp(mode, "seqlock")) { t_seqlock(); t_dead_stream(); }
 	else if (!strcmp(mode, "devquery")) t_devquery();
-	else if (!strcmp(mode, "devthreads")) { t_devthreads(); t_devquery_reconnects(); t_share_reuse(); }
+	else if (!strcmp(mode, "devthreads")) { t_devthreads(); t_devquery_reconnects(); t_share_reuse(); t_qfork(); }
 	else if (!strcmp(mode, "ringhostile")) t_ring_hostile();
 	else if (!strcmp(mode, "start")) { t_start(); t_small_rings(1); t_startcap(); }
 	else if (!strcmp(mode, "startdie")) t_startdie();

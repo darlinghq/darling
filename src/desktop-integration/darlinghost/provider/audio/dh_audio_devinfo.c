@@ -81,7 +81,9 @@ void dh_devinfo_fill(void) // start queue: the first question
 	}
 }
 
-// Test only (hook 3 of DHA_DEVICE, a --test provider and a DH_TEST connection): set the buffer size of the default output device in THIS process (the setting is the process's
+// Test only, and in the SHIPPED provider: the suite runs the shipped dh-provider, so the function is in the product build and is held back at run time only (hook 3 of DHA_DEVICE refuses
+// it unless the provider is a --test provider and the connection a DH_TEST one; a guest of a real provider gets DH_E_INVAL). It changes the buffer size of the process's own setting of the default device.
+// Hook 3 of DHA_DEVICE (a --test provider, a DH_TEST connection): set the buffer size of the default output device in THIS process (the setting is the process's
 // own, other programs keep theirs), so that the device listener has to fire. 0, or -1 if there is no device or CoreAudio refuses.
 int dh_devinfo_test_buffer(uint32_t frames)
 {
