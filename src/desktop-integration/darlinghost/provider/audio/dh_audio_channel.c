@@ -224,9 +224,10 @@ static int32_t au_device(dh_chan *ch, struct au *s, const dh_req *q, dh_rsp *r)
 	uint32_t w[7]; dh_devinfo di; mach_port_t rp;
 	if (!s->query) return DH_E_INVAL;
 	memcpy(w, q->body, sizeof w); // handle, hook, flags, rate, period, latency, device id: read once
-	if (w[1]) { // test only. 1: as if a CoreAudio listener had been called. 2: the next fill of this channel waits `flags` ms first, as if CoreAudio were slow
-		if ((w[1] != 1 && w[1] != 2) || !(q->conn_flags & DH_TEST) || !(q->provider_mode & DH_MODE_TEST)) return DH_E_INVAL;
+	if (w[1]) { // test only. 1: as if a CoreAudio listener had been called. 2: the next fill of this channel waits `flags` ms first, as if CoreAudio were slow. 3: set the device's buffer size to `flags` frames in this process, as another program of the process would
+		if ((w[1] < 1 || w[1] > 3) || !(q->conn_flags & DH_TEST) || !(q->provider_mode & DH_MODE_TEST)) return DH_E_INVAL;
 		if (w[1] == 1) dh_devinfo_set(w[6], w[2], w[3], w[4], w[5]);
+		else if (w[1] == 3) { if (dh_devinfo_test_buffer(w[2])) return DH_E_UNSUPPORTED; }
 		else { pthread_mutex_lock(&s->lk); s->fill_delay_ms = w[2] > 60000 ? 60000 : w[2]; pthread_mutex_unlock(&s->lk); }
 	}
 	if (s->off) { di = (dh_devinfo){ DH_AUDIO_DEVICE_PRESENT, 48000, 480, 0, 0 }; }

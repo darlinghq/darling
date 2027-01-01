@@ -80,3 +80,12 @@ void dh_devinfo_fill(void) // start queue: the first question
 		dispatch_sync_f(lq, NULL, refill); // the listeners exist before the first probe
 	}
 }
+
+// Test only (hook 3 of DHA_DEVICE, a --test provider and a DH_TEST connection): set the buffer size of the default output device in THIS process (the setting is the process's
+// own, other programs keep theirs), so that the device listener has to fire. 0, or -1 if there is no device or CoreAudio refuses.
+int dh_devinfo_test_buffer(uint32_t frames)
+{
+	AudioObjectID id = default_id(); AudioObjectPropertyAddress p = { kAudioDevicePropertyBufferFrameSize, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
+	UInt32 v = frames;
+	return id && frames && AudioObjectSetPropertyData(id, &p, 0, NULL, sizeof v, &v) == noErr ? 0 : -1;
+}
