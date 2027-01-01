@@ -21,7 +21,6 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include "AudioHardwareImpl.h"
 #include <condition_variable>
 #include <mutex>
-#include <iostream>
 
 AudioHardwareStream::AudioHardwareStream(AudioHardwareImpl* hw, bool needBuffer)
 : m_hw(hw)

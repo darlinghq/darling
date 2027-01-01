@@ -20,7 +20,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 #include "AudioHardwareImpl.h"
 #include <algorithm>
 #include <typeinfo>
-#include <iostream>
+#include <cstdio>
 #include <cstring>
 #include <cstddef>
 #include <CoreFoundation/CFRunLoop.h>
@@ -48,7 +48,7 @@ AudioHardwareImpl::~AudioHardwareImpl()
 	
 void AudioHardwareImpl::show()
 {
-	std::cout << typeid(*this).name() << std::endl;
+	printf("%s\n", typeid(*this).name());
 }
 
 OSStatus AudioHardwareImpl::createIOProcID(AudioDeviceIOProc inProc, void* inClientData,

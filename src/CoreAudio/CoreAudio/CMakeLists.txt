@@ -39,21 +39,37 @@ if (HAVE_PIPEWIRE_AUDIO)
     )
 endif ()
 
+# Third backend: the host's audio through libdarlinghost (darlinghost/). It replaces pulse/ and is off by default.
+# A plain option: a CMake mode that builds CoreAudio on its own sets it the same way (-DHAVE_DARLINGHOST_AUDIO=ON).
+option(HAVE_DARLINGHOST_AUDIO "Build CoreAudio over libdarlinghost instead of PulseAudio" OFF)
+
+set(coreaudio_fw_sources ${coreaudio_sources})
+set(coreaudio_fw_dependencies system cxx CoreFoundation Foundation pulse)
+if (HAVE_DARLINGHOST_AUDIO)
+    if (HAVE_PIPEWIRE_AUDIO)
+        message(FATAL_ERROR "HAVE_DARLINGHOST_AUDIO and HAVE_PIPEWIRE_AUDIO are exclusive")
+    endif ()
+    list(FILTER coreaudio_fw_sources EXCLUDE REGEX "^pulse/")
+    list(REMOVE_ITEM coreaudio_fw_dependencies pulse)
+    file(GLOB coreaudio_dh_sources CONFIGURE_DEPENDS RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} darlinghost/*.cpp)
+    list(APPEND coreaudio_fw_sources ${coreaudio_dh_sources})
+endif ()
+
 add_framework(CoreAudio
 	FAT
     CURRENT_VERSION
     VERSION "A"
 
     SOURCES
-        ${coreaudio_sources}
+        ${coreaudio_fw_sources}
 
     DEPENDENCIES
-        system
-        cxx
-        CoreFoundation
-        Foundation
-        pulse
+        ${coreaudio_fw_dependencies}
 )
+
+if (HAVE_DARLINGHOST_AUDIO)
+    target_compile_definitions(CoreAudio PRIVATE HAVE_DARLINGHOST_AUDIO=1)
+endif ()
 
 if (HAVE_PIPEWIRE_AUDIO)
     # The PipeWire backend is internal to CoreAudio, so its symbols are not exported.

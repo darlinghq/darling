@@ -19,9 +19,11 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 
 #include <CoreAudio/AudioHardware.h>
 #include "AudioHardwareImpl.h"
+#if !HAVE_DARLINGHOST_AUDIO
 #include "pulse/AudioHardwareImplPA.h"
 #include "pulse/AudioHardwareImplPAOutput.h"
 #include "pulse/AudioHardwareImplPAInput.h"
+#endif
 #ifdef DARLING_COREAUDIO_PPC_PIPEWIRE
 #define HAVE_PIPEWIRE 1
 #endif
@@ -42,6 +44,15 @@ extern "C" int darling_pwclient_available(void);
 #include <unordered_map>
 #include <vector>
 #include "stub.h"
+
+#if HAVE_DARLINGHOST_AUDIO
+// The libdarlinghost backend (darlinghost/) stands in for pulse/. The object map stays defined here.
+std::unordered_map<AudioObjectID, std::unique_ptr<AudioHardwareImpl>>& PAGetObjectMap();
+std::mutex& PAGetObjectMapMutex();
+// Defined by the backend: fills the map once; whether an ID is one of its stream objects.
+void DHInitObjects(std::unordered_map<AudioObjectID, std::unique_ptr<AudioHardwareImpl>>& objects);
+bool DHIsStreamObject(AudioObjectID objID);
+#endif
 
 // Exposed (declared in AudioHardwareImplPA.h) so AudioHardwareImplPA can add/remove
 // dynamically-discovered PulseAudio devices from the same map used by this file.
@@ -140,10 +151,14 @@ static void initObjects()
 			return;
 		}
 #endif
+#if HAVE_DARLINGHOST_AUDIO
+		DHInitObjects(g_objects);
+#else
 		g_objects.insert(std::make_pair(kAudioObjectSystemObject, std::make_unique<AudioHardwareImplPA>(kAudioObjectSystemObject)));
 		g_objects.insert(std::make_pair(kAudioObjectSystemObject + 1, std::make_unique<AudioHardwareImplPAOutput>(kAudioObjectSystemObject + 1)));
 		g_objects.insert(std::make_pair(kAudioObjectSystemObject + 2, std::make_unique<AudioHardwareImplPAInput>(kAudioObjectSystemObject + 2)));
 		g_objects.insert(std::make_pair(kAudioObjectSystemObject + 3, std::make_unique<AudioHardwareImplPAOutput>(kAudioObjectSystemObject + 3, "event")));
+#endif
 	});
 }
 
@@ -171,7 +186,11 @@ static bool IsStreamObject(AudioObjectID objID)
 	if (usePipeWire())
 		return PWIsStreamObject(objID, nullptr);
 #endif
+#if HAVE_DARLINGHOST_AUDIO
+	return DHIsStreamObject(objID);
+#else
 	return (objID & 0xffff0000u) == kPAStreamObjectBase;
+#endif
 }
 
 // Answers the properties of a device's stream object. The device owns the format and direction.
