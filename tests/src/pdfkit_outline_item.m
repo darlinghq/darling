@@ -105,8 +105,11 @@ static void testItems(void)
     [document setOutlineRoot:nil];
     CHECK([document outlineItemForSelection:word(document, @"body")] == nil);
 
-    // no vertical point is the top of the page, not above it
+    // the place on the page counts, not the order in the outline; macOS 26 differs and takes 270 here
     PDFPage *page = [document pageAtIndex:0];
+    [document setOutlineRoot:outlineOf(itemAt(@"Nearer", page, 260), itemAt(@"Higher", page, 270))];
+    CHECK([itemOf(document, @"Preface") isEqualToString:@"Nearer"]);
+    // no vertical point is the top of the page, not above it
     [document setOutlineRoot:outlineOf(itemAt(@"At the top", page, 300),
                                        itemAt(@"No point", page, kPDFDestinationUnspecifiedValue))];
     CHECK([itemOf(document, @"Preface") isEqualToString:@"No point"]);
