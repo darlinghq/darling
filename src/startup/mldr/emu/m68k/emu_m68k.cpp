@@ -844,6 +844,10 @@ uint32_t m68k_ctx::Run(uint32_t regs_addr, uint32_t budget)
 	{
 		if (!m_left)
 			m_event = M68K_EVENT(M68K_EVENT_POLL, 0);
+		// a halted CPU runs nothing, whatever the budget: without this a run with no budget never ends, and one with a budget
+		// idles through all of it (a halted CPU is never compiled: MayRunCompiled)
+		else if (isHalted())
+			m_event = M68K_EVENT(M68K_EVENT_POLL, 0);
 		// a trace exception that is due after the STOP ends the stopped state: execute() takes it
 		else if (isStopped() && !(flags & moira::State::TRACE_EXC))
 			m_event = M68K_EVENT(M68K_EVENT_HALT, 1);

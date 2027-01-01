@@ -137,9 +137,10 @@ struct m68k_regs {
 // the frame is a NULL one, and the 68040's frame of an unimplemented instruction.
 #define M68K_PENDING_FPU 0xff00U
 // A double bus fault halted the CPU (a guest can cause one with the MMU of a 68030, 68LC040 or 68040 only). Nothing runs until a
-// reset: each run of the block ends with POLL when its budget is used up, with the same registers and this bit, and a run
-// without a budget never ends. Clearing the bit is not a reset: the instruction at pc, the one that faulted, runs again. Other
-// blocks of the context run still, with the MMU as the halted program left it: its registers are the context's.
+// reset: each run of the block ends with POLL at once, whatever its budget, with the same registers and this bit. Clearing the bit is
+// not a reset: the instruction at pc, the one that faulted, runs again. Other blocks of the context run still, with the MMU as the
+// halted program left it: its registers are the context's. Known limit: a bus error while the stack frame of a trace exception is
+// written, or while the first instruction of a run is fetched, is not caught and is no halt.
 #define M68K_PENDING_HALTED 4U
 
 #ifdef __cplusplus
