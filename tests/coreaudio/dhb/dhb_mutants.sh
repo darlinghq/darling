@@ -60,5 +60,12 @@ mutant "the latency after a rate change is not asked again" AudioHardwareImplDHI
 mutant "a missing device has every property" AudioHardwareImplDHProps.cpp 's/return a->mSelector == kAudioDevicePropertyDeviceIsAlive;/return true;/' "no device: no latency property" devices
 mutant "no device from get_device is a device" AudioHardwareImplDH.cpp 's/if (!(i.flags \& DHA_DEVICE_PRESENT))/if (false)/' "get_device: no device (DH_OK, flags 0) is no device" devices
 mutant "get_device is not used" AudioHardwareImplDH.cpp 's/^\tif (api.get_device)$/\tif (false)/' "get_device: asked once, no channel opened" devices
+mutant "the rate of the second open is not compared" AudioHardwareImplDHIO.cpp 's/^\t\tif (d.rate_hz != rate)$/\t\tif (false)/' "new period and a new rate at the second open: the start fails" streams
+mutant "the time of the device may go back" AudioHardwareImplDHIO.cpp 's/s = dhclk_mono_s(\&m_lastSample, s + off);/s = s + off;/' "jittering snapshots: getCurrentTime never goes back" times
+mutant "inNow may go back" AudioHardwareStreamDH.cpp 's/nowSample = dhclk_mono_s(\&nowSampleLast, nowSample);/;/' "jittering snapshots: inNow never goes back" times
+mutant "the output host time may go back" AudioHardwareStreamDH.cpp 's/hostNext = dhclk_mono(\&hostLast, hostNext);/;/' "jittering snapshots: the output host time never goes back" times
+mutant "a restart keeps the old line" AudioHardwareImplDHIO.cpp 's/m_lastSample = INT64_MIN;/;/' "the restarted device has its own time, not the old line" times
+mutant "translate leaves out the offset (sample to host)" AudioHardwareImplDHIO.cpp 's/int64_t(in->mSampleTime) - off/int64_t(in->mSampleTime)/' "translate with an offset: the sample of now is about the host time of now" times
+mutant "translate leaves out the offset (host to sample)" AudioHardwareImplDHIO.cpp 's/out->mSampleTime = Float64(s + off);/out->mSampleTime = Float64(s);/' "translate with an offset: the host time of now is about the sample of now" times
 mutant "a huge sample time of the guest is converted" AudioHardwareImplDHIO.cpp 's/if (sv \&\& !(in->mSampleTime > -9e18 \&\& in->mSampleTime < 9e18))/if (false)/' "offscreen: NaN, infinity and huge sample times are refused" times
 mutant "a rate change of a running channel is not told" AudioHardwareImplDHIO.cpp 's/else if (end == kDHEndAbnormal)/else if (false)/' "rate of a running channel changes: the new rate is told at once" streams

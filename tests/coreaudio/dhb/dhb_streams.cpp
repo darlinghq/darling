@@ -129,6 +129,18 @@ static void ringSizes()
 		CHECK("new period: its ring fits", fake->ch[3].ring, 16384);
 		w.dev()->stop(id);
 	}
+	{	// and the device changed its rate between those two opens: the start fails, and both channels are closed
+		World w;
+		w.dev()->setBufferSize(8 * 128);
+		Io io;
+		const AudioDeviceIOProcID id = mk(w, io);
+		w.ensure();
+		fake->period = 4096;
+		fake->rateScript = { 48000, 44100 };
+		CHECK("new period and a new rate at the second open: the start fails", w.dev()->start(id, nullptr, 0), kAudioDeviceUnsupportedFormatError);
+		CHECK("new period and a new rate at the second open: opened twice", fake->opens, 3);
+		CHECK("new period and a new rate at the second open: nothing is live", liveNow() + w.dev()->running(), 0);
+	}
 }
 
 static void rateChange()

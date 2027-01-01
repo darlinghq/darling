@@ -192,6 +192,7 @@ static void line()
 		w.dev()->start(ia, nullptr, 0);
 		waitFor([&] { return hasTime(w); });
 		sleepMs(400);
+		cur(w); // the line is at 400 ms
 		DHGetHooks().timeGapMs = 150;
 		OSStatus rc = 99;
 		std::thread t([&] { AudioTimeStamp x; rc = w.dev()->getCurrentTime(&x); });
@@ -207,4 +208,59 @@ static void line()
 	}
 }
 
-void timesSection() { times(); line(); }
+// A provider whose snapshots jitter: what the backend answers never goes back, in the stamps and in getCurrentTime.
+static void jitter()
+{
+	{
+		World w;
+		w.dev()->setBufferSize(8 * 128);
+		fake->jitterTicks = 72000; // 3 ms on a 24 MHz clock: alternate snapshots say more than the last
+		Io a;
+		const AudioDeviceIOProcID ia = mk(w, a);
+		w.dev()->start(ia, nullptr, 0);
+		waitFor([&] { return hasTime(w); });
+		int back = 0;
+		double last = -1;
+		for (int i = 0; i < 400; i++)
+		{
+			AudioTimeStamp t; w.dev()->getCurrentTime(&t);
+			if (t.mSampleTime < last) back++;
+			last = t.mSampleTime;
+			sleepMs(1);
+		}
+		waitFor([&] { return a.calls > 150; });
+		w.dev()->stop(ia);
+		int sback = 0, hback = 0;
+		{
+			std::lock_guard<std::mutex> g(a.mu);
+			for (size_t i = 1; i < a.nowSample.size(); i++) sback += a.nowSample[i] < a.nowSample[i - 1];
+			for (size_t i = 1; i < a.outHost.size(); i++) hback += a.outHost[i] < a.outHost[i - 1];
+		}
+		CHECK("jittering snapshots: getCurrentTime never goes back", back, 0);
+		CHECK("jittering snapshots: inNow never goes back", sback, 0);
+		CHECK("jittering snapshots: the output host time never goes back", hback, 0);
+	}
+	{	// the older stream stops: the younger one is the device's clock, with its offset, and translating still lands on now
+		World w;
+		w.dev()->setBufferSize(8 * 128);
+		Io a, b;
+		const AudioDeviceIOProcID ia = mk(w, a), ib = mk(w, b);
+		w.dev()->start(ia, nullptr, 0);
+		waitFor([&] { return hasTime(w); });
+		sleepMs(300);
+		w.dev()->start(ib, nullptr, 0);
+		waitFor([&] { return b.calls > 3; });
+		w.dev()->stop(ia);
+		sleepMs(30);
+		AudioTimeStamp now = cur(w), in = {}, out = {}, in2 = {}, out2 = {};
+		in.mSampleTime = now.mSampleTime; in.mFlags = kAudioTimeStampSampleTimeValid;
+		CHECK("translate with an offset: sample to host", w.dev()->translateTime(&in, &out), 0);
+		CHECK("translate with an offset: the sample of now is about the host time of now", std::abs(hostToNs(out.mHostTime) - hostToNs(now.mHostTime)) < 15e6, 1);
+		in2.mHostTime = now.mHostTime; in2.mFlags = kAudioTimeStampHostTimeValid;
+		CHECK("translate with an offset: host to sample", w.dev()->translateTime(&in2, &out2), 0);
+		CHECK("translate with an offset: the host time of now is about the sample of now", std::abs(out2.mSampleTime - now.mSampleTime) < 48000 * 0.015, 1);
+		w.dev()->stop(ib);
+	}
+}
+
+void timesSection() { times(); line(); jitter(); }

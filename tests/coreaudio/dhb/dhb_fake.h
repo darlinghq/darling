@@ -25,6 +25,8 @@ struct Fake
 	// what a test changes while the backend's threads run
 	std::atomic<uint32_t> rate{48000}, period{480}, mode{0};
 	std::atomic<int32_t> connectRc{DH_OK}, stickyWrite{DH_OK}, stickyClock{DH_OK};
+	std::atomic<uint64_t> jitterTicks{0}; // every other answer of the clock call has its ticks this many host ticks early (a provider whose clock jitters)
+	std::deque<uint32_t> rateScript;      // the rate of the next opens, then the model's
 	std::atomic<int> openDelayMs{0}, clockDelayMs{0}; // a slow open, a slow clock call (no lock held while it sleeps)
 	std::atomic<bool> haveGetDevice{false}, noDevice{false}; // the provider has dh_audio_get_device; the default device is not there
 	std::atomic<uint32_t> deviceGen{1};
@@ -67,7 +69,8 @@ struct Fake
 		if (live() >= 32) return DH_E_LIMIT;
 		Chan n; n.channels = d->channels; n.ring = pow2(d->ring_frames); n.period = period; n.rate = rate;
 		n.data.reserve(1 << 16);
-		d->ring_frames = n.ring; d->rate_hz = rate; d->period_frames = period;
+		if (!rateScript.empty()) { n.rate = rateScript.front(); rateScript.pop_front(); }
+		d->ring_frames = n.ring; d->rate_hz = n.rate; d->period_frames = period;
 		d->latency_us += latencyUs; // the target plus the device and the stream
 		*c = nextCh++;
 		ch[*c] = std::move(n);
@@ -134,7 +137,7 @@ struct Fake
 		if (it->second.cut) return DH_E_DISCONNECTED;
 		const Chan &k = it->second;
 		*o = {};
-		dh_set_u64(&o->ticks_lo, &o->ticks_hi, k.ticks);
+		dh_set_u64(&o->ticks_lo, &o->ticks_hi, k.ticks && jitterTicks && (clocks & 1) ? k.ticks - jitterTicks : k.ticks); // every other answer is early
 		dh_set_u64(&o->frames_lo, &o->frames_hi, k.pubFrames);
 		dh_set_u64(&o->consumed_lo, &o->consumed_hi, k.pubConsumed);
 		o->rate_hz = k.rate; o->period_frames = k.period; o->latency_frames = uint32_t(uint64_t(latencyUs) * k.rate / 1000000u);
