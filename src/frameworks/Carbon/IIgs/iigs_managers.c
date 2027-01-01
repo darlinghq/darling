@@ -30,7 +30,8 @@ bool iigs_managers_register(struct iigs_managers *managers, struct iigs_dispatch
 		const struct iigs_handler_table *handlers;
 	} sets[] = {
 		{0x06, 0x0300, &iigs_event_handlers}, {0x0e, 0x0302, &iigs_window_handlers}, {0x0f, 0x0302, &iigs_menu_handlers},
-		{0x10, 0x0302, &iigs_control_handlers}, {0x12, 0x0303, &iigs_auxiliary_handlers}, {0x14, 0x0302, &iigs_line_handlers}, {0x1b, 0x0302, &iigs_font_handlers},
+		{0x10, 0x0302, &iigs_control_handlers}, {0x12, 0x0303, &iigs_auxiliary_handlers}, {0x14, 0x0302, &iigs_line_handlers},
+		{0x15, 0x0303, &iigs_dialog_handlers}, {0x1b, 0x0302, &iigs_font_handlers},
 	};
 	for (size_t i = 0; i < sizeof(sets) / sizeof(*sets); ++i)
 		if (!iigs_dispatch_register(dispatch, sets[i].number,
