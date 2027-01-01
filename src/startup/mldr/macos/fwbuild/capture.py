@@ -63,9 +63,9 @@ def allowed_command(entry):
 def allowed_lifts(sec):
     """`allow = target(NAME) : reason` (the real build has the target: a stub is created) and `allow = global_property(NAME) : reason`
     (the property decides no source) lift the refusals check_expanded gives; `off = NAME : reason` also lifts a TARGET test."""
-    out = {"target": set(), "global_property": set()}
+    out = {"target": set(), "global_property": set(), "exists": set()}
     for e in sec.get("allow", []):
-        m = re.fullmatch(r"(target|global_property)\((\S+)\)\s*:\s*(\S.*)", e.strip())
+        m = re.fullmatch(r"(target|global_property|exists)\((\S+)\)\s*:\s*(\S.*)", e.strip())
         if m:
             out[m.group(1)].add(m.group(2))
     return out
@@ -80,10 +80,10 @@ def write_config(path, sec, sub):
     for e in sec.get("allow", []):
         if allowed_command(e):
             continue
-        m = re.fullmatch(r"(find_package|pkg_check_modules|target|global_property)\((\S+)\)\s*:\s*(\S.*)", e.strip())
+        m = re.fullmatch(r"(find_package|pkg_check_modules|target|global_property|exists)\((\S+)\)\s*:\s*(\S.*)", e.strip())
         if not m:
             raise Fail("allow = %r: write 'find_package(NAME) : reason', 'pkg_check_modules(NAME) : reason', 'target(NAME) : reason', "
-                       "'global_property(NAME) : reason', 'execute_process : reason' or 'cmake_host_system_information : reason'" % e)
+                       "'global_property(NAME) : reason', 'exists(RELPATH) : reason', 'execute_process : reason' or 'cmake_host_system_information : reason'" % e)
         allowed.append("%s:%s" % (m.group(1), m.group(2)))
         if m.group(1) == "target":
             lines.append("add_library(%s INTERFACE IMPORTED GLOBAL)" % m.group(2))
@@ -105,7 +105,7 @@ def command_text(path, line):
     return "\n".join(out)
 
 
-def check_conditions(cmake, trace, skipped, known, name, allowed_commands=()):
+def check_conditions(cmake, trace, skipped, known, name, allowed_commands=(), lifted_exists=()):
     """A bare name in if/elseif/while that nothing set is silently false; macos.cfg must set it or list it as off.
     CMake's own commands (if(COMMAND cmake_policy)) are known. Every file the configure reads counts but Darling's cmake/, CMAKE_ROOT and
     the capture's own (`skipped`): a library's include() of a file outside its directory is as much the library as its CMakeLists.txt."""
@@ -138,7 +138,7 @@ def check_conditions(cmake, trace, skipped, known, name, allowed_commands=()):
                 if any(re.search(r"CMAKE_PROJECT_NAME", tok) for tok in a):
                     raise Fail("%s: %s:%d: %s(%s) tests CMAKE_PROJECT_NAME, which is the capture's project here, not Darling's"
                                % (name, os.path.basename(e["file"]), e["line"], c, " ".join(a)))
-                if any(re.search(r"CMAKE_(SOURCE|BINARY)_DIR", tok) for tok in a):
+                if any(re.search(r"CMAKE_(SOURCE|BINARY)_DIR", tok) for tok in a) and not any(tok.endswith("/" + x) for tok in a for x in lifted_exists):
                     raise Fail("%s: %s:%d: %s(%s) tests a path under CMAKE_SOURCE_DIR or CMAKE_BINARY_DIR, which here are the capture's throwaway "
                                "directories, so the answer is not the real build's" % (name, os.path.basename(e["file"]), e["line"], c, " ".join(a)))
                 prev, text = "", None
@@ -191,7 +191,7 @@ def root_names(libdir, mods):
     return {n for n in names if re.fullmatch(ident, n)}
 
 
-def check_expanded(trace, top, skipped, name, roots, known, off, lifted_props):
+def check_expanded(trace, top, skipped, name, roots, known, off, lifted_props, lifted_exists=()):
     """The same configure with --trace-expand: what a condition or a glob really looked at. The throwaway top directory is empty, so an
     EXISTS or a GLOB below it (through any variable) finds nothing the real tree has; a TARGET test names a target that only the real
     root CMakeLists.txt may have created; a GLOBAL property the library did not set comes from the real root; and any argument that is the
@@ -226,7 +226,7 @@ def check_expanded(trace, top, skipped, name, roots, known, off, lifted_props):
             under = lambda p: os.path.normpath(p).startswith(top + os.sep) or os.path.normpath(p) == top
             if c in ("if", "elseif", "while"):
                 for i, t in enumerate(a):
-                    if t in ("EXISTS", "IS_DIRECTORY", "IS_SYMLINK", "IS_NEWER_THAN") and i + 1 < len(a) and any(under(p) for p in a[i + 1:i + 3]):
+                    if t in ("EXISTS", "IS_DIRECTORY", "IS_SYMLINK", "IS_NEWER_THAN") and i + 1 < len(a) and any(under(p) for p in a[i + 1:i + 3]) and not any(p.endswith("/" + x) for p in a[i + 1:i + 3] for x in lifted_exists):
                         raise Fail("%s: %s(%s) looks below CMAKE_SOURCE_DIR, which here is the capture's empty throwaway directory" % (where, c, " ".join(a)))
                     if t == "TARGET" and (i == 0 or a[i - 1] in ("NOT", "AND", "OR", "(")) and i + 1 < len(a) and a[i + 1] not in made and a[i + 1] not in off:
                         raise Fail("%s: %s(%s) tests a target the library has not created; the real build's root may have" % (where, c, " ".join(a)))
@@ -318,12 +318,12 @@ def capture(libdir, sec, work, sub, name, mods):
     with open(os.path.join(out, "defined.txt")) as f:
         known |= set(f.read().split())
     check_expanded(os.path.join(outx, "trace.json"), os.path.join(outx, "top"), skipped, name, root_names(libdir, mods), known, off,
-                   allowed_lifts(sec)["global_property"])
+                   allowed_lifts(sec)["global_property"], allowed_lifts(sec)["exists"])
     with open(os.path.join(out, "truthy.txt")) as f:
         wrong = sorted(off & set(f.read().split()))
     if wrong:
         raise Fail("%s: off = %s, but that is defined and true in this configure; a library that tests it would not see it off" % (name, " ".join(wrong)))
-    check_conditions(cmake, os.path.join(out, "trace.json"), skipped, known, name, allowed_commands)
+    check_conditions(cmake, os.path.join(out, "trace.json"), skipped, known, name, allowed_commands, allowed_lifts(sec)["exists"])
     result = []
     with open(os.path.join(out, "sources.txt")) as f:
         for s in f.read().splitlines():
