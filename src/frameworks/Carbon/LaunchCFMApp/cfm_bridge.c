@@ -734,6 +734,8 @@ static const struct cfm_bridge_routine routines[] = {
 	{ "InterfaceLib", "LMGetVCBQHdr", cfm_tb_get_vcb_q_hdr },
 	{ "InterfaceLib", "GetVCBQHdr", cfm_tb_get_vcb_q_hdr },
 	{ "InterfaceLib", "GetDrvQHdr", cfm_tb_get_drv_q_hdr },
+	/* the same as the accessor of the low-memory global DrvQHdr */
+	{ "InterfaceLib", "LMGetDrvQHdr", cfm_tb_get_drv_q_hdr },
 	{ "InterfaceLib", "LMGetCurrentA5", cfm_tb_lm_get_current_a5 },
 	{ "InterfaceLib", "InitCM", cfm_tb_unimplemented },
 	{ "InterfaceLib", "InitCRM", cfm_tb_unimplemented },
@@ -928,6 +930,7 @@ static const struct cfm_bridge_routine routines[] = {
 #include "cfm_pkg6_rows.inc"
 #include "cfm_pkg7_rows.inc"
 #include "cfm_lm_rows.inc"
+#include "cfm_c_forms_rows.inc"
 	{ "MixedMode", CFM_BRIDGE_CALL_68K, call_68k_direct },
 	{ NEW_UPP_LIBRARY, "New<X>UPP", new_upp },
 	{ DISPOSE_UPP_LIBRARY, "Dispose<X>UPP", nothing_to_do },

@@ -154,6 +154,8 @@ No PEF binary and no Apple binary was read or disassembled. Choices the text lea
   Initialization, shutdown, Start Manager, ADB, Segment Loader and utility calls, DriverServicesLib, NameRegistryLib, PCILib): Inside
   Macintosh (Interapplication Communication, Devices, Files, Operating System Utilities), "Designing PCI Cards and Drivers for Power
   Macintosh Computers" and the result codes of `MacErrors.h`; GUESS PA1 to PA4. No binary was read or disassembled.
+- `cfm_c_forms.c` (the C forms of InterfaceLib's calls): the availability comments of the public 10.4 headers for the names; GUESS T30. No
+  binary was read or disassembled.
 - Exp1to3 and Exp1to6 of the Sound Manager (CarbonSound, `src/SoundCompression.cpp`), which an InterfaceLib import reaches through the
   CarbonSound image of the group (cfm_libmap.c, no bridge routine is needed: the arguments are words and pointers, and PowerPC code
   calls them as a PowerPC Mach-O function): Inside Macintosh: Sound, "Sound Manager Reference" (the routines, their parameters and
