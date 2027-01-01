@@ -433,6 +433,52 @@ static void *present_once(void *x)
 	struct presone *p = x; static uint32_t px_[64 * 48]; dh_present_desc d = pd(64, 48, 64, 0);
 	p->r = dh_present(conn, p->win, &d, px_, sizeof px_, NULL, 0); p->done = 1; return x;
 }
+// Two threads present full frames of two colours to one window. A sample is kept only if the guest word was 0 before and after the read and
+// present_count (raised under the word, at the end of a present) was the same both times: then no present began and ended in between, and a present
+// that began and was still inside at the second look would have shown the word. So an accepted sample can only be mixed if two writers were inside at
+// once, or one was inside with the word clear: the fault. The frame is large (4 MB) so that overlaps are common, and after both threads are joined the
+// last frame is compared as a whole.
+struct twop { uint32_t win; uint32_t colour; int rounds; _Atomic int done; };
+static _Atomic int two_at[2]; // round counters: a round starts when both threads have finished the one before
+static void *two_presenter(void *x)
+{
+	struct twop *t = x; enum { W = 1024, H = 1024 }; static uint32_t f[2][W * H]; uint32_t *px = f[t->colour & 1];
+	for (int i = 0; i < W * H; i++) px[i] = t->colour;
+	dh_present_desc d = pd(W, H, W, 0);
+	int me = t->colour & 1, other = !me;
+	for (int i = 0; i < t->rounds; i++) {
+		two_at[me] = i + 1; while (two_at[other] < i + 1) sched_yield();
+		dh_present(conn, t->win, &d, px, sizeof f[0], NULL, 0);
+	}
+	t->done = 1; return x;
+}
+static void two_cases(void)
+{
+	enum { W = 1024, H = 1024 };
+	dh_window_desc dd = desc(W, H); uint32_t win = 0;
+	expect("two presenters: create", dh_window_create(conn, &dd, &win), DH_OK);
+	dhw_region *r = regof(win); uint8_t *px = (uint8_t *)r + DHW_OFF_PIXELS; uint32_t ds = dhw_stride(W);
+	struct twop a = { win, 0x11111111u, 300, 0 }, b = { win, 0x22222222u, 300, 0 };
+	pthread_t ta, tb; pthread_create(&ta, 0, two_presenter, &a); pthread_create(&tb, 0, two_presenter, &b);
+	long t0 = now_ms(); int kept = 0, torn = 0;
+	while (now_ms() - t0 < 60000 && !(a.done && b.done)) {
+		if (__atomic_load_n(&r->lock_g, __ATOMIC_ACQUIRE)) continue;
+		uint32_t c0 = __atomic_load_n(&r->present_count, __ATOMIC_ACQUIRE);
+		uint32_t p0 = *(volatile uint32_t *)px, p1 = *(volatile uint32_t *)(px + (size_t)(H / 2) * ds + 4 * (W / 2)), p2 = *(volatile uint32_t *)(px + (size_t)(H - 1) * ds + 4 * (W - 1));
+		__atomic_thread_fence(__ATOMIC_ACQUIRE);
+		if (__atomic_load_n(&r->lock_g, __ATOMIC_ACQUIRE) || __atomic_load_n(&r->present_count, __ATOMIC_ACQUIRE) != c0 || !p0) continue;
+		kept++; if (p0 != p1 || p1 != p2) torn++;
+		if (kept > 200000) break;
+	}
+	pthread_join(ta, 0); pthread_join(tb, 0);
+	expect("two presenters: samples were taken", kept > 100, 1);
+	expect("two presenters: no frame seen was a mix of the two", torn, 0);
+	uint32_t last = *(uint32_t *)px; int mixed = last != 0x11111111u && last != 0x22222222u;
+	for (uint32_t y = 0; y < H && !mixed; y++)
+		for (uint32_t x = 0; x < W; x++) if (*(uint32_t *)(px + (size_t)y * ds + 4 * x) != last) { mixed = 1; break; }
+	expect("two presenters: the last frame is one whole frame", mixed, 0);
+	dh_disconnect(conn);
+}
 static void lock_cases(void)
 {
 	enum { W = 64, H = 48 };
@@ -687,6 +733,7 @@ int main(int argc, char **argv)
 	else if (!strcmp(m, "events")) events_cases();
 	else if (!strcmp(m, "thread")) thread_cases();
 	else if (!strcmp(m, "lock")) lock_cases();
+	else if (!strcmp(m, "two")) two_cases();
 	else if (!strcmp(m, "overflow")) { overflow_cases(); flood_cases(); }
 	else if (!strcmp(m, "kill")) kill_cases();
 	else if (!strcmp(m, "killwait")) killwait_cases();

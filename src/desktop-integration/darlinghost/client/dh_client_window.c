@@ -19,9 +19,10 @@
 typedef struct wst {
 	uint32_t handle, is_queue, max_w, max_h; // handle: the provider's
 	pthread_mutex_t rmu;                      // the ring object: one reader at a time is the contract, this makes a second one memory-safe
+	pthread_mutex_t pmu;                      // one present at a time per window: the region's two-word lock has one holder per word
 	dh_ring ring;
 } wst;
-static void wst_free(void *p) { wst *s = p; pthread_mutex_destroy(&s->rmu); free(s); }
+static void wst_free(void *p) { wst *s = p; pthread_mutex_destroy(&s->rmu); pthread_mutex_destroy(&s->pmu); free(s); }
 // One lock per stripe of connections for the first open of the queue: that call can wait for the provider for up to 10 s, and a provider that stands
 // still on one connection must not hold up another. Two connections on one stripe still share a lock.
 #define QSTRIPES 64
@@ -78,7 +79,7 @@ static int32_t open_chan(uint32_t conn, uint32_t kind, const dh_window_desc *d, 
 	if (x) dh_cchan_leave(x);
 	if (!dup && handle && body[2] == want && MACH_PORT_VALID(entry) && MACH_PORT_VALID(pbell) && (s = calloc(1, sizeof *s))) {
 		s->handle = handle; s->is_queue = kind == DHW_KIND_QUEUE; s->max_w = d->max_w; s->max_h = d->max_h;
-		pthread_mutex_init(&s->rmu, NULL);
+		pthread_mutex_init(&s->rmu, NULL); pthread_mutex_init(&s->pmu, NULL);
 		dh_cregion_desc reg = { 1, entry, (uint32_t)want, DH_MAP_READ | DH_MAP_WRITE, 1 };
 		mach_port_t brx[DH_CCHAN_BELLS] = { rx, MACH_PORT_NULL }, btx[DH_CCHAN_BELLS] = { pbell, MACH_PORT_NULL };
 		r = dh_cchan_add(conn, ch, &reg, 1, brx, btx, s, wst_free); // takes every right and s, also when it fails
@@ -214,6 +215,18 @@ static int32_t lock_pause(uint32_t n, void *p)
 	return DH_OK;
 }
 
+// The window's present mutex, taken by trying: a thread that waits ends with DH_E_HANDLE when the window closes, with DH_E_TIMEOUT after 2 s.
+static int32_t present_lock(wst *s, dh_cchan *c, uint32_t conn)
+{
+	lockwait x = { c, conn, dh_bell_now_ns(), 0 };
+	x.ping_at = x.start + 100000000ull;
+	for (uint32_t n = 0;; n++) {
+		if (!pthread_mutex_trylock(&s->pmu)) return DH_OK;
+		int32_t r = lock_pause(n, &x);
+		if (r) return r;
+	}
+}
+
 int32_t dh_present(uint32_t conn, uint32_t win, const dh_present_desc *pd, const void *pixels, uint32_t buf_bytes, const dh_rect *rects, uint32_t n_rects)
 {
 	if (!pd || !pixels || !win) return DH_E_INVAL;
@@ -221,15 +234,16 @@ int32_t dh_present(uint32_t conn, uint32_t win, const dh_present_desc *pd, const
 	if (n_rects > DH_MAX_RECTS) return DH_E_LIMIT;
 	dh_cchan *c = dh_cchan_enter(conn, win);
 	if (!c) return DH_E_HANDLE;
-	const wst *s = dh_cchan_kind(c);
+	wst *s = dh_cchan_kind(c);
 	dh_present_desc d = *pd; // one read: the flags here and the sizes in dhw_publish are the same values
 	uint64_t a;
 	int32_t r = d.flags & ~DH_PRESENT_NOTIFY ? DH_E_INVAL : dh_conn_check(conn, 1);
-	if (r == DH_OK && (r = dh_cchan_region(c, 1, &a)) == DH_OK) {
+	if (r == DH_OK && (r = dh_cchan_region(c, 1, &a)) == DH_OK && (r = present_lock(s, c, conn)) == DH_OK) {
 		lockwait x = { c, conn, dh_bell_now_ns(), 0 };
 		dhw_wait wt = { 0xFFFFFFFFu, lock_pause, &x };
 		x.ping_at = x.start + 100000000ull;
 		r = dhw_publish((dhw_region *)(uintptr_t)a, s->max_w, s->max_h, &d, pixels, buf_bytes, rects, n_rects, d.flags & DH_PRESENT_NOTIFY, &wt);
+		pthread_mutex_unlock(&s->pmu);
 		if (r == DH_OK) dh_cchan_ring(c, 0); // after the unlock; a dead provider shows at the next call
 	}
 	dh_cchan_leave(c);

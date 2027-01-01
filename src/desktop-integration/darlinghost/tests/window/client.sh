@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # The window calls of the client library (client/dh_client_window.c), host side: tests/window/win_client.c against a dh-provider process that
 # has the window kind, and the native guest library build. One section per mode of win_client, each with its mutations.
-# Usage: client.sh [--host arm64|x86_64] [--san address|thread|undefined] [--no-mut] [api|present|events|thread|lock|overflow|kill|killwait|killlock|multi|fake|reap|foreign|fork|guest]...
+# Usage: client.sh [--host arm64|x86_64] [--san address|thread|undefined] [--no-mut] [api|present|events|thread|lock|two|overflow|kill|killwait|killlock|multi|fake|reap|foreign|fork|guest]...
 # One line per case (ok, or FAIL name), then one line per mutation (caught, or NOT CAUGHT). Exit 1 if a case failed, a case count differs from the
 # expected one, or a mutation was not caught. A mutation is caught only if the test exits 1 and prints "FAIL <case>": a signal is a harness error.
 # The provider is built here from copies: the window kind is added to kinds[] (the shipped dh_channel.c is not changed).
@@ -10,18 +10,18 @@ set -uo pipefail
 D="$(cd "$(dirname "$0")/../.." && pwd)"; REPO="$(cd "$D/../../.." && pwd)"; MLDR="$REPO/src/startup/mldr/macos"; MS="$MLDR/machsrv"
 . "$MLDR/host/host_arch.sh"
 ARCH=$HOST_ARCH; SAN=(); MUTS=1; SECTIONS=()
-usage() { echo "usage: client.sh [--host arm64|x86_64] [--san address|thread|undefined] [--no-mut] [api|present|events|thread|lock|overflow|kill|killwait|killlock|multi|fake|reap|foreign|fork|guest]..." >&2; exit 2; }
+usage() { echo "usage: client.sh [--host arm64|x86_64] [--san address|thread|undefined] [--no-mut] [api|present|events|thread|lock|two|overflow|kill|killwait|killlock|multi|fake|reap|foreign|fork|guest]..." >&2; exit 2; }
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--host) shift; ARCH=${1:-}; case "$ARCH" in arm64 | x86_64) ;; *) usage ;; esac ;;
 	--san) shift; case "${1:-}" in address | thread | undefined) SAN=(-fsanitize="$1") ;; *) usage ;; esac ;;
 	--no-mut) MUTS=0 ;;
-	api | present | events | thread | lock | overflow | kill | killwait | killlock | multi | fake | reap | foreign | fork | guest) SECTIONS+=("$1") ;;
+	api | present | events | thread | lock | two | overflow | kill | killwait | killlock | multi | fake | reap | foreign | fork | guest) SECTIONS+=("$1") ;;
 	*) usage ;;
 	esac
 	shift
 done
-[ ${#SECTIONS[@]} -gt 0 ] || SECTIONS=(api present events thread lock overflow kill killwait killlock multi fake reap guest)
+[ ${#SECTIONS[@]} -gt 0 ] || SECTIONS=(api present events thread lock two overflow kill killwait killlock multi fake reap guest)
 RUN="$(mktemp -d "${TMPDIR:-/tmp}/dh-client-$ARCH.XXXXXX")" || exit 2
 trap '[ -n "${DH_KEEP:-}" ] || rm -rf "$RUN"' EXIT
 SRC="$RUN/src"; mkdir "$SRC" || exit 2
@@ -156,6 +156,10 @@ int32_t dh_present('
 		mut lock $W "a destroy ends a present that waits for the lock: DH_E_HANDLE" '	if (dh_cchan_closing(x->c)) return DH_E_HANDLE;
 ' ''
 		mut lock $W "a lock that is never released: DH_E_TIMEOUT" 'if (t - x->start >= 2000000000ull) return DH_E_TIMEOUT;' 'if (t - x->start >= 200000000000ull) return DH_E_TIMEOUT;'
+		;;
+	two)
+		section two 4
+		mut two $W "two presenters: " '		if (!pthread_mutex_trylock(&s->pmu)) return DH_OK;' '		pthread_mutex_trylock(&s->pmu); return DH_OK;'
 		;;
 	overflow)
 		section overflow 8
