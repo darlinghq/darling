@@ -385,6 +385,21 @@ if (TARGET qd_palette_recompose_i386)
 	target_link_options(qd_palette_recompose_i386 PRIVATE -Wl,-sdk_version,10.5)
 endif()
 
+# pow(), powf(), powl() and the vForce and vfp forms: the sign of a power of a negative number
+darling_guest_test(libm_pow_signs ARCHS x86_64 i386 arm64 LIBRARIES Accelerate)
+if (DARLING_PPC AND TARGET Accelerate_ppc)
+	darling_ppc_executable(libm_pow_signs_ppc
+		SOURCES libm_pow_signs.c
+		START_FILE crt1.10.5
+		# above the lowest address that Linux allows by default (vm.mmap_min_addr)
+		LINK_OPTIONS -pagezero_size 0x10000
+		LIBRARIES Accelerate system)
+	add_custom_target(libm_pow_signs_ppc_build ALL)
+	add_dependencies(libm_pow_signs_ppc_build libm_pow_signs_ppc_ppc)
+	add_test(NAME libm_pow_signs_ppc COMMAND ${DARLING_TEST_RUNNER} "$<TARGET_PROPERTY:libm_pow_signs_ppc_ppc,PPC_FILE>")
+	set_tests_properties(libm_pow_signs_ppc PROPERTIES TIMEOUT 240)
+endif()
+
 # QuickDraw: a row length the program stores in the pixel map of an offscreen world
 darling_guest_test(qd_gworld_row_bytes ARCHS i386 LIBRARIES Carbon)
 darling_guest_test(qd_text_synthetic_bold ARCHS i386 ppc LIBRARIES Carbon)
