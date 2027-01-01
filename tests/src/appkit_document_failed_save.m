@@ -214,6 +214,29 @@ static NSString *const reason = @"the test's writer fails";
 }
 @end
 
+// What Darling's binder of a bound text field needs of its control and of the window: taking the focus away ends the
+// editing, and the undo manager has no group open unless the test opens one.
+@interface FSBoundField : NSObject {
+@public
+    FSDocument *document;
+    id binder;
+    NSUndoManager *undo;
+}
+@end
+
+@implementation FSBoundField
+- (id)window { return self; }
+- (id)_replacementKeyPathForBinding:(id)binding { return nil; }
+- (NSUndoManager *)undoManager { return undo; }
+- (BOOL)makeFirstResponder:(id)responder
+{
+    document->text = @"typed";
+    [document updateChangeCount: NSChangeDone];
+    [document objectDidEndEditing: binder];
+    return YES;
+}
+@end
+
 // A writer that takes over the whole safe write of a document that autosaves in place, and fails without saying why.
 @interface FSSilentInPlaceDocument : FSDocument
 @end
@@ -362,8 +385,53 @@ static void editorCases(void)
     expect(decidedOnce(document, YES) && holds(path, @"typed"), @"editors: what was typed is saved on close");
     document = editedDocument([FSDocument class], path, NO);
     [document objectDidBeginEditing: editorOf(document, YES)];
-    close_(document, NSAlertThirdButtonReturn);
-    expect(questions == 0 && decidedOnce(document, NO) && holds(path, @"old"), @"editors: a refusal keeps it open");
+    close_(document, NSAlertFirstButtonReturn);
+    expect(questions == 1 && [explained rangeOfString: @"cannot be accepted"].length > 0,
+        @"editors: a refusal is asked about");
+    expect(decidedOnce(document, NO) && holds(path, @"old"), @"editors: Cancel keeps it open");
+    close_(document, NSAlertSecondButtonReturn);
+    expect(questions == 1 && decidedOnce(document, YES) && holds(path, @"old"), @"editors: can be closed without saving");
+
+    printf("step: %s\n", "editors, Save");
+    document = editedDocument([FSManualDocument class], path, NO);
+    [document objectDidBeginEditing: editorOf(document, YES)];
+    close_(document, NSAlertFirstButtonReturn);
+    expect(decidedOnce(document, NO) && holds(path, @"old") && [document isDocumentEdited],
+        @"editors: Save does not leave out what was typed");
+
+    SEL timer = NSSelectorFromString(@"_autosaveAfterDelay");
+    if ([FSDocument instancesRespondToSelector: timer]) {
+        printf("step: %s\n", "editors, timer");
+        document = editedDocument([FSDocument class], path, NO);
+        FSEditor *typing = editorOf(document, NO);
+        [document objectDidBeginEditing: typing];
+        [document performSelector: timer];
+        expect(typing->commits == 0 && document->text == nil, @"timer: the text stays in the field");
+    }
+
+    printf("step: %s\n", "a bound text field");
+    for (int open = 0; open < 2; open++) {
+        document = editedDocument([FSDocument class], path, NO);
+        FSBoundField *field = [[[FSBoundField alloc] init] autorelease];
+        field->document = document;
+        field->undo = [[[NSUndoManager alloc] init] autorelease];
+        [field->undo setGroupsByEvent: NO];
+        if (open)
+            [field->undo beginUndoGrouping];
+        field->binder = [[[NSClassFromString(@"_NSTextFieldBinder") alloc] init] autorelease];
+        [field->binder performSelector: @selector(setSource:) withObject: field];
+        [document objectDidBeginEditing: field->binder];
+        BOOL raised = NO;
+        @try {
+            close_(document, NSAlertThirdButtonReturn);
+        } @catch (NSException *exception) {
+            raised = YES;
+        }
+        expect(field->binder != nil && !raised && decidedOnce(document, YES) && holds(path, @"typed"),
+            open ? @"bound field, open undo group: saved on close" : @"bound field, no undo group: saved on close");
+        expect([field->undo groupingLevel] == open,
+            open ? @"bound field: the open group stays one" : @"bound field: no group is left open");
+    }
 
     printf("step: %s\n", "editors, Save As after a failed save");
     for (int refuses = 0; refuses < 2; refuses++) {
@@ -373,7 +441,8 @@ static void editorCases(void)
         close_(document, NSAlertFirstButtonReturn);
         editing = nil;
         if (refuses)
-            expect(decidedOnce(document, NO) && document->panels == 0, @"editors: a refusal stops Save As");
+            expect(questions == 2 && decidedOnce(document, NO) && document->panels == 0,
+                @"editors: a refusal stops Save As");
         else
             expect(decidedOnce(document, YES) && holds([path stringByAppendingString: @".as.txt"], @"typed"),
                 @"editors: what was typed is saved as");
