@@ -27,7 +27,10 @@ SRC="$RUN/src"; mkdir "$SRC" && cp "$D"/include/*.h "$D"/provider/window/*.[hc] 
 # the real region code, with its dh_region_create renamed in this copy only, so that standin/region_wrap.c can sit in front of it
 sed -i '' 's/dh_region_create(/dh_region_create_real(/' "$SRC/dh_region.c"
 MUT="$D/../macos-bridge/mutate.py"
-export ASAN_OPTIONS=detect_leaks=0
+# symbolize=0 by default (atos can hang on a live process); DH_SYMBOLIZE=1 or the variables themselves override it
+export ASAN_OPTIONS="detect_leaks=0:symbolize=${DH_SYMBOLIZE:-0}${ASAN_OPTIONS:+:$ASAN_OPTIONS}"
+export TSAN_OPTIONS="symbolize=${DH_SYMBOLIZE:-0}${TSAN_OPTIONS:+:$TSAN_OPTIONS}"
+export UBSAN_OPTIONS="symbolize=${DH_SYMBOLIZE:-0}${UBSAN_OPTIONS:+:$UBSAN_OPTIONS}"
 bad=0; n=0
 CF=(-arch "$ARCH" -std=c11 -O2 -Wall -Wextra -Werror)
 bounded() { perl -e 'alarm shift; exec @ARGV' "$@"; }
@@ -66,7 +69,10 @@ muttsan() { # test file label old new: built under ThreadSanitizer; caught only 
 	local t=$1 file=$2 label=$3; shift 3; local dir="$RUN/mut-$((++nm))" rc
 	python3 -I "$MUT" "$SRC" "$dir" "$file" "$@" || { echo "FAIL harness: mutation $nm does not apply"; bad=$((bad + 1)); return; }
 	build "$dir" "$t" -fsanitize=thread -g -lpthread || { echo "NOT CAUGHT (does not build): $label"; bad=$((bad + 1)); return; }
-	TSAN_OPTIONS=halt_on_error=1 bounded 300 "$dir/$t" > "$dir/out" 2>&1; rc=$?
+	for try in 1 2 3; do # a race shows only when the threads overlap: up to three runs
+		TSAN_OPTIONS="halt_on_error=1:$TSAN_OPTIONS" bounded 300 "$dir/$t" > "$dir/out" 2>&1; rc=$?
+		[ $rc -ne 137 ] && grep -q "WARNING: ThreadSanitizer: data race" "$dir/out" && break
+	done
 	if [ $rc -ne 137 ] && grep -q "WARNING: ThreadSanitizer: data race" "$dir/out"; then echo "caught (ThreadSanitizer): $label"
 	else echo "NOT CAUGHT: $label (rc $rc)"; bad=$((bad + 1)); fi
 }
@@ -297,14 +303,14 @@ typedef struct { dh_win'
 		;;
 	draw)
 		[ ${#SAN[@]} -eq 0 ] && export DH_BENCH=1 # timings are only taken without a sanitizer
-		section draw draw_test 95
+		section draw draw_test 114
 		unset DH_BENCH
 		d() { mut draw_test dh_draw.c "$@"; }
 		d "damage: a surface gets the damage drawn into the other one too" 'd->sf[k].dmg = (box){ 0, 0, 0, 0 };' 'd->sf[0].dmg = d->sf[1].dmg = (box){ 0, 0, 0, 0 };'
 		d "a size change drawn with a small box gives the whole frame" '(surf){ ns[i], S_FREE, 0, w, h, each, { 0, 0, w, h } }' '(surf){ ns[i], S_FREE, 0, w, h, each, { 0, 0, 0, 0 } }' 'd->pend = full;' '(void)full;'
 		d "a size that comes back draws the whole frame" 'd->pend = full;' '(void)full;'
 		d "a handed-over surface that reports not in use is not drawn into" 'if (s->state == S_RETIRED && !IOSurfaceIsInUse(s->s)) s->state = S_FREE;' 'if (s->s && !IOSurfaceIsInUse(s->s)) s->state = S_FREE;'
-		d "a surface still in use is not drawn into" 'if (s->state == S_RETIRED && !IOSurfaceIsInUse(s->s)) s->state = S_FREE;' 'if (s->state == S_RETIRED) s->state = S_FREE;'
+		d "a surface still in use is not drawn into" 'if (s->state == S_RETIRED && !IOSurfaceIsInUse(s->s)) s->state = S_FREE;' 'if (s->state == S_RETIRED) s->state = S_FREE;' '&& !IOSurfaceIsInUse(d->sf[i].s)) { d->sf[i].state = S_DRAWING;' ') { d->sf[i].state = S_DRAWING;'
 		d "new surfaces are written before the region lock is taken" 'dhw_unlock(r, DHW_LOCK_PROVIDER);
 			int st = resize(d, w, h, o);' 'int st = resize(d, w, h, o);
 			dhw_unlock(r, DHW_LOCK_PROVIDER);'
@@ -343,11 +349,27 @@ typedef struct { dh_win'
 		d "progress: a window holding nothing while others hold the limit gets LIMIT" 'int why = live > have ? DHD_LATER : DHD_LIMIT;' 'int why = DHD_LATER;'
 		d "limit: a larger pair waits while the surface on screen is still counted" 'int why = live > have ? DHD_LATER : DHD_LIMIT;' 'int why = DHD_LIMIT;'
 		d "limit: a pair that can never fit is refused" '&& !have && live && reserve2' '&& !have && reserve2'
-		d "progress: main running again, the window gets its second surface" 'if (d->sw) grow(d, d->sw, d->sh);' ''
+		d "progress: main running again, the window gets its second surface" 'if (d->sw && (f || d->tf < TF_MAX || (d->tf_tries <= TF_TRIES && now >= d->tf_at))) {' 'if (0) {'
 		d "progress: a pair that does not fit makes only the surface that fits" 'if (!reserve2(d, n * each)) {' '{ if (d->c.host.trace) d->c.host.trace(d->c.host.ctx, DHD_T_CREATE); } if (!reserve2(d, n * each)) {'
 		d "progress: a window on one surface with no room for a second answers LIMIT" 'if (d->topup_st == DHD_LIMIT) {' 'if (0) {'
+		d "progress: an idle window gives back the bytes of its retired surfaces" 'reclaim(d, d->sw, d->sh, rel);
+		for (int i = 0; i < NS; i++) left' 'for (int i = 0; i < NS; i++) left'
+		d "progress: the second surface failing 3 times in a row gives ERR" 'if (d->tf >= TF_MAX) { // the second surface keeps failing in IOSurface: the caller tries again after a while, a few times' 'if (0) { // x'
+		d "progress: a surface that came back into use after an idle call is not drawn into" '&& !IOSurfaceIsInUse(d->sf[i].s)) { d->sf[i].state = S_DRAWING;' ') { d->sf[i].state = S_DRAWING;'
+		d "progress: a surface freed by an idle call that is in use again is not let go by a resize" '&& !IOSurfaceIsInUse(s->s)) empty_slot' ') empty_slot'
+		d "progress: an idle call keeps a retired surface that is in use counted" 'if (s->state == S_RETIRED && !IOSurfaceIsInUse(s->s)) s->state = S_FREE;' 'if (s->state == S_RETIRED) s->state = S_FREE;' '&& !IOSurfaceIsInUse(s->s)) empty_slot' ') empty_slot'
+		d "progress: an idle call does not let the surface on screen be drawn into" 'if (s->state == S_RETIRED && !IOSurfaceIsInUse(s->s)) s->state = S_FREE;' 'if ((s->state == S_RETIRED || s->state == S_SCREEN) && !IOSurfaceIsInUse(s->s)) s->state = S_FREE;'
+		d "progress: an idle call keeps a retired surface that is in use counted, and says when to call again" 'left ? IDLE_RETRY_MS : 0' 'left * 0'
+		d "progress: and lets it go, with no retry time" 'left ? IDLE_RETRY_MS : 0' 'IDLE_RETRY_MS + left * 0'
+		d "progress: the failure count starts again with a size change" 'd->sw = d->sh = 0; d->tf = d->tf_tries = 0;' 'd->sw = d->sh = 0;'
+		d "progress: that ERR carries a retry time of 1000 ms" 'd->tf_tries <= TF_TRIES && now && now < d->tf_at ?' '0 ?'
+		d "progress: a retry that is not due creates nothing" '(d->tf_tries <= TF_TRIES && now >= d->tf_at)))' '(d->tf_tries <= TF_TRIES)))'
+		d "progress: six timed retries, each creates once and doubles the time" '((uint64_t)TF_FIRST_MS << d->tf_tries++)' '((uint64_t)TF_FIRST_MS + 0 * d->tf_tries++)'
+		d "progress: after the sixth only a present tries again" '(d->tf_tries <= TF_TRIES && now >= d->tf_at)))' '(now >= d->tf_at)))'
+		d "progress: IOSurface works again, no present: the pending frame appears" '|| (d->tf_tries <= TF_TRIES && now >= d->tf_at)))' '))'
+		d "progress: a present gives the whole set of six tries again" 'if (f) d->tf_tries = 0;' ''
 		d "progress: the retry time of a stalled window grows" 'return 8u << s; }' 'return 8u + 0 * s; }'
-		d "stall: main never runs, alternating sizes: at most 4 surfaces live" 'if (s->state == S_FREE && (s->w != w || s->h != h)) empty_slot(d, i, rel);' 'if (s->s && (s->w != w || s->h != h)) empty_slot(d, i, rel);'
+		d "stall: main never runs, alternating sizes: at most 4 surfaces live" 'if (s->state == S_FREE && (s->w != w || s->h != h) && !IOSurfaceIsInUse(s->s)) empty_slot(d, i, rel);' 'if (s->s && (s->w != w || s->h != h)) empty_slot(d, i, rel);'
 		d "leak: 1,000 windows" 'if (dict) { s = IOSurfaceCreate(dict); CFRelease(dict); }' 'if (dict) { s = IOSurfaceCreate(dict); }'
 		d "leak: 1,000 windows" 'for (int i = 0; i < n; i++) if (ns[i]) CFRelease(ns[i]);' ''
 		muttsan draw_test dh_draw.c "a draw copies without the region lock" '		if (!lock_region(d)) {' '		if (!lock_region(d) && 0) {'

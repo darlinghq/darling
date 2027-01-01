@@ -24,11 +24,19 @@ struct dhd {
 	uint64_t next_resize;         // not before this time (now_ns), once the streak is 2 or more
 	uint32_t later;               // LATER answers in a row, for the growing retry time
 	int (*fail)(void *ctx);       // tests only
+	int tf;                       // second-surface creations that failed in IOSurface in a row (not for memory); 3 or more: a retry creates only when due
+	uint32_t tf_tries;            // retries armed since the failures began (the budget of TF_TRIES), reset by a present
+	uint64_t tf_at;               // not before this time (now_ns) does a retry create once more
 	int topup_st;                 // LIMIT: the current size has one surface and no second one fits, nothing of this window can free memory
 	box pend;                     // damage taken from the region and not yet given to the surfaces
 	int spin_ok;
 };
 
+#define TF_MAX 3          // failed creations of the second surface in a row after which a retry creates nothing and a window that cannot draw answers ERR
+#define IDLE_RETRY_MS 16
+#define TF_TRIES 6        // timed retries after the third failure: 1 s, 2 s, 4 s, ... after that only a present tries again
+#define TF_FIRST_MS 1000
+static uint64_t clock_now(dhd *d) { return d->c.host.now_ns ? d->c.host.now_ns(d->c.host.ctx) : 0; }
 static int box_empty(const box *b) { return b->x0 >= b->x1 || b->y0 >= b->y1; }
 static void box_add(box *a, const box *b) {
 	if (box_empty(b)) return;
@@ -80,7 +88,7 @@ static void reclaim(dhd *d, uint32_t w, uint32_t h, IOSurfaceRef rel[NS]) {
 	for (int i = 0; i < NS; i++) {
 		surf *s = &d->sf[i];
 		if (s->state == S_RETIRED && !IOSurfaceIsInUse(s->s)) s->state = S_FREE;
-		if (s->state == S_FREE && (s->w != w || s->h != h)) empty_slot(d, i, rel);
+		if (s->state == S_FREE && (s->w != w || s->h != h) && !IOSurfaceIsInUse(s->s)) empty_slot(d, i, rel); // asked again: a surface freed earlier may be in use now
 	}
 }
 void dhd_free(dhd *d) {
@@ -162,7 +170,7 @@ static int resize(dhd *d, uint32_t w, uint32_t h, dhd_result *o) {
 	if (d->streak >= 2 && now && now < d->next_resize) { o->retry_ms = (uint32_t)ms_until(now, d->next_resize); return DHD_LATER; }
 	IOSurfaceRef rel[NS] = { 0 };
 	os_unfair_lock_lock(&d->mu);
-	d->sw = d->sh = 0;
+	d->sw = d->sh = 0; d->tf = d->tf_tries = 0;
 	reclaim(d, w, h, rel);
 	os_unfair_lock_unlock(&d->mu);
 	release_all(d, rel);
@@ -198,7 +206,7 @@ static int lock_region(dhd *d) {
 // mu held: a free surface of the current size, now being drawn into.
 static int pick_free(dhd *d) {
 	for (int i = 0; i < NS; i++)
-		if (d->sf[i].state == S_FREE && d->sf[i].w == d->sw && d->sf[i].h == d->sh) { d->sf[i].state = S_DRAWING; return i; }
+		if (d->sf[i].state == S_FREE && d->sf[i].w == d->sw && d->sf[i].h == d->sh && !IOSurfaceIsInUse(d->sf[i].s)) { d->sf[i].state = S_DRAWING; return i; } // asked at the moment of choice: an idle call may have freed it before
 	return -1;
 }
 
@@ -230,8 +238,22 @@ int dhd_draw(dhd *d, const dhw_frame *f, dhd_result *o) {
 		box_clip(&b, f->w, f->h);
 		box_add(&d->pend, &b);
 	}
-	if (box_empty(&d->pend)) { o->status = DHD_IDLE; return DHD_IDLE; }
-	if (d->sw) grow(d, d->sw, d->sh); // a window that started on one surface gets its second as soon as memory allows
+	if (box_empty(&d->pend)) { // nothing to draw: let go of retired surfaces that nobody uses any more, so an idle window holds no old bytes
+		IOSurfaceRef rel[NS] = { 0 }; int left = 0;
+		os_unfair_lock_lock(&d->mu);
+		reclaim(d, d->sw, d->sh, rel);
+		for (int i = 0; i < NS; i++) left += d->sf[i].state == S_RETIRED;
+		os_unfair_lock_unlock(&d->mu);
+		release_all(d, rel);
+		o->status = DHD_IDLE; o->retry_ms = left ? IDLE_RETRY_MS : 0; return DHD_IDLE;
+	}
+	uint64_t now = d->tf >= TF_MAX ? clock_now(d) : 0; // the clock is read only while failures are being waited out
+	if (d->sw && (f || d->tf < TF_MAX || (d->tf_tries <= TF_TRIES && now >= d->tf_at))) { // a window that started on one surface gets its second as soon as memory allows
+		if (f) d->tf_tries = 0; // a present gets the whole budget again
+		if (grow(d, d->sw, d->sh) == DHD_ERR) {
+			if (++d->tf >= TF_MAX) { now = clock_now(d); d->tf_at = now + ((uint64_t)TF_FIRST_MS << d->tf_tries++) * 1000000ull; }
+		} else d->tf = 0;
+	}
 	for (int attempt = 0; attempt < 2; attempt++) {
 		if (!lock_region(d)) { o->status = DHD_BUSY; o->retry_ms = 1; return o->status; }
 		uint32_t w = DHW_LOAD(&r->w), h = DHW_LOAD(&r->h), sc = DHW_LOAD(&r->scale_pct); // each once; everything below uses these
@@ -264,6 +286,9 @@ int dhd_draw(dhd *d, const dhw_frame *f, dhd_result *o) {
 		if (k < 0) {
 			dhw_unlock(r, DHW_LOCK_PROVIDER);
 			if (d->topup_st == DHD_LIMIT) { o->status = DHD_LIMIT; return o->status; } // one surface and no room for a second: it can never be redrawn
+			if (d->tf >= TF_MAX) { // the second surface keeps failing in IOSurface: the caller tries again after a while, a few times
+				o->status = DHD_ERR; o->retry_ms = d->tf_tries <= TF_TRIES && now && now < d->tf_at ? (uint32_t)ms_until(now, d->tf_at) : 0; return o->status;
+			} // the second surface keeps failing in IOSurface and nothing can be drawn: the next present tries again
 			o->status = DHD_LATER; o->retry_ms = later_ms(d); return o->status;
 		}
 		box_clip(&dmg, w, h);

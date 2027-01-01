@@ -15,7 +15,9 @@ typedef struct dhd_limit { uint64_t cap, used; } dhd_limit;
 enum { DHD_DREW = 0, DHD_IDLE, DHD_BUSY, DHD_LATER, DHD_BAD, DHD_LIMIT, DHD_ERR };
 // What the caller (the window's draw queue) does for each status:
 //   DREW   nothing; the surface was handed over. Clear any backoff.
-//   IDLE   nothing pending; do not retry.
+//   IDLE   nothing pending. The engine also let go of retired surfaces that IOSurface no longer uses, with no region lock. Call dhd_draw(d, NULL)
+//          once after each dhd_contents_set, on the draw queue (dispatch it there from main; never call dhd_draw on main). If retry_ms is not 0, retired surfaces are still in use: call again after retry_ms, at most 6 times,
+//          doubling retry_ms each time (16 to 512 ms). After that the next present lets them go, so an idle window may keep their bytes until then.
 //   BUSY   the region lock was not free. Retry with dhd_draw(d, NULL) after 1 ms, doubling to 64 ms on each further BUSY; a doorbell also tries at once.
 //   LATER  retry dhd_draw(d, NULL) after retry_ms. Causes: no surface of the current size is free (main has not taken the last hand-over), the size
 //          changed twice, a guest that keeps resizing must wait (8, 16, then 32 ms between new sizes), or a new size finds no memory while this
@@ -28,12 +30,16 @@ enum { DHD_DREW = 0, DHD_IDLE, DHD_BUSY, DHD_LATER, DHD_BAD, DHD_LIMIT, DHD_ERR 
 //          present and whenever the counted bytes of the shared limit went down, by a close or by another window's draw (another window that
 //          shrinks, or lets an old surface go, frees memory without closing). The caller owns dhd_limit: compare its used field before and
 //          after each dhd_draw and after each dhd_free, with an atomic load (the engine changes it with atomic operations), and retry the
-//          windows that got LIMIT when it went down. The bytes of a retired surface come back only at that window's next draw, so an idle
-//          window keeps the bytes of its old surface for ever; the consequence is that another window at LIMIT stays at LIMIT until that
-//          window draws or closes. A window that fits alone, or whose memory is freed, draws again at
+//          windows that got LIMIT when it went down. The bytes of a retired surface come back when the window answers IDLE or draws after
+//          IOSurface stopped using it (see IDLE), so after dhd_contents_set the caller calls dhd_draw(d, NULL) as described there. Without that an idle
+//          window keeps its old bytes, and another window at LIMIT stays there until it draws or closes. A window that fits alone, or whose memory is freed, draws again at
 //          once: resizing makes one surface first (when an older one is still on screen and keeps its bytes), main sets it, the older is let go
 //          and the second is made. That is at most 3 retries after main has run.
-//   ERR    IOSurface failed; log once, wait for the next present.
+//   ERR    IOSurface failed; log once per window, wait for the next present. Also when the second surface of a window failed to be made 3 times in a
+//          row and nothing can be drawn (never when a surface is free). Then retry_ms is 1000 while the frame is still pending: call
+//          dhd_draw(d, NULL) after it, doubling the time on each further ERR that carries one (at most 6 tries); such a retry creates once. A present gives the whole set of six tries again. Stop the
+//          retry timer before dhd_free and before the window is resized by the caller's own code; a retry after a size change works for the new size.
+//          When retry_ms is 0 only a present tries again. The count restarts on a success or a size change.
 // Lock time: the first whole-frame draw of a size was measured (4096x4096, in-process) no slower than later ones once load noise is taken out.
 // A first read of the guest's mapping in the provider's process may still fault under the lock; that cannot be measured in-process (W10).
 typedef struct dhd_result { int status; uint32_t retry_ms, w, h, scale_pct, crc; } dhd_result;

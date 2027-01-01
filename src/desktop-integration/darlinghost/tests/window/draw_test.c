@@ -551,6 +551,22 @@ static int wretry(win *x, int n, int *tries) { // the caller's retry: dhd_draw(N
 	return st;
 }
 static int count_size(win *x, uint32_t w, uint32_t h) { int n = 0; for (uint32_t i = 0; i < 4; i++) { IOSurfaceRef s = dhd_peek(x->d, i); n += s && IOSurfaceGetWidth(s) == w && IOSurfaceGetHeight(s) == h; } return n; }
+static uint64_t tclk = 1000000000000ull; // a clock the test sets
+static uint64_t ctl_clk(void *c) { (void)c; return __atomic_load_n(&tclk, __ATOMIC_RELAXED); }
+#define IDLE_RETRY 16
+// a window on one surface of 100x100 with memory for the second: the other window that held it is closed
+static win *single(dhd_limit *lp) {
+	uint64_t a = (uint64_t)dhw_stride(64) * 64, ex = (uint64_t)dhw_stride(100) * 100; *lp = (dhd_limit){ 4 * a + ex, 0 };
+	win *y = wnew(128, 0, lp, ctl_clk), *x = wnew(128, 0, lp, ctl_clk); y->keep = x->keep = 1;
+	wpresent(y, 64, 64); wset_all(y); wpresent(y, 64, 64); wset_all(y); wpresent(x, 64, 64); wset_all(x); wpresent(x, 64, 64); wset_all(x);
+	wpresent(x, 100, 100); wset_all(x); wfree(y); return x;
+}
+// the caller's six timed retries after an ERR that carries a retry time: each creates exactly once; fills the retry time of each answer
+static int retries6(win *x, uint32_t seq[6]) {
+	dhd_result o; int ok = 1;
+	for (int i = 0; i < 6; i++) { tclk += 100000000000ull; uint32_t c = nwcreate; int s = dhd_draw(x->d, NULL, &o); seq[i] = o.retry_ms; ok &= s == DHD_ERR && nwcreate == c + 1; }
+	return ok;
+}
 static void test_progress(void) {
 	cur = "progress"; clk_step = 1000000000ull; int tries;
 	uint64_t a = (uint64_t)dhw_stride(64) * 64; dhd_limit lc = { 1ull << 40, 0 };
@@ -605,6 +621,82 @@ static void test_progress(void) {
 		lp = (dhd_limit){ a, 0 }; x = wnew(128, 0, &lp, wo_clk); c0 = nwcreate;
 		int s1 = wpresent(x, 64, 64), s2 = wpresent(x, 64, 64);
 		CHECK("progress: a window that cannot fit answers LIMIT and creates and counts nothing", s1 == DHD_LIMIT && s2 == DHD_LIMIT && nwcreate == c0 && lp.used == 0);
+		wfree(x);
+	}
+	// an idle window gives its retired bytes back without a present; another window at LIMIT then draws
+	{
+		uint64_t ex = (uint64_t)dhw_stride(100) * 100; lp = (dhd_limit){ 4 * a + ex, 0 };
+		win *y = wnew(128, 0, &lp, wo_clk); y->keep = 1; x = wnew(128, 0, &lp, wo_clk); x->keep = 1;
+		wpresent(y, 64, 64); wset_all(y); wpresent(y, 64, 64); wset_all(y); wpresent(x, 64, 64); wset_all(x); wpresent(x, 64, 64); wset_all(x);
+		wpresent(x, 100, 100); wset_all(x); wpresent(x, 100, 100); wset_all(x);
+		uint64_t before = __atomic_load_n(&lp.used, __ATOMIC_RELAXED);
+		wpresent(y, 16, 16); wset_all(y); // y shrinks and then is idle: its old pair is retired
+		dhd_result o; int n = 0, idle_ok = 1;
+		do { int s = dhd_draw(y->d, NULL, &o); idle_ok &= s == DHD_IDLE; n++; } while (o.retry_ms && n < 6);
+		CHECK("progress: an idle window gives back the bytes of its retired surfaces without a present", idle_ok && n <= 6 && lp.used < before && dhd_live(y->d) <= 2);
+		CHECK("progress: another window at LIMIT then draws", wpresent(x, 100, 100) == DHD_DREW || wretry(x, 5, &tries) == DHD_DREW);
+		wfree(x); wfree(y);
+	}
+	// the second surface keeps failing in IOSurface: ERR after 3 in a row when nothing can be drawn, timed retries that create once each
+	{
+		dhd_result o; x = single(&lp); x->failn = 100000; uint64_t t0 = tclk;
+		int s[3]; for (int i = 0; i < 3; i++) { tclk += 1000000ull; s[i] = wpresent(x, 100, 100); }
+		CHECK("progress: the second surface failing 3 times in a row gives ERR when nothing can be drawn", s[0] == DHD_LATER && s[1] == DHD_LATER && s[2] == DHD_ERR);
+		st = dhd_draw(x->d, NULL, &o);
+		CHECK("progress: that ERR carries a retry time of 1000 ms", st == DHD_ERR && o.retry_ms >= 990 && o.retry_ms <= 1000);
+		c0 = nwcreate; tclk += 500000000ull; st = dhd_draw(x->d, NULL, &o);
+		CHECK("progress: a retry that is not due creates nothing", st == DHD_ERR && nwcreate == c0);
+		uint32_t seq[6] = { 0 }, want[6] = { 2000, 4000, 8000, 16000, 32000, 0 }; int made_ok = retries6(x, seq);
+		CHECK("progress: six timed retries, each creates once and doubles the time", made_ok && !memcmp(seq, want, sizeof seq));
+		c0 = nwcreate; tclk += 100000000000ull; st = dhd_draw(x->d, NULL, &o);
+		CHECK("progress: after the sixth only a present tries again", st == DHD_ERR && o.retry_ms == 0 && nwcreate == c0);
+		st = wpresent(x, 100, 100); dhd_draw(x->d, NULL, &o); // still failing: the present gives the whole set of tries again
+		uint32_t seq2[6] = { 0 }; int again = st == DHD_ERR && o.retry_ms >= 990 && retries6(x, seq2);
+		CHECK("progress: a present gives the whole set of six tries again", again && !memcmp(seq2, want, sizeof seq2));
+		x->failn = 0; st = wpresent(x, 100, 100); wset_all(x);
+		CHECK("progress: a present tries again, and the window draws on when it works", (st == DHD_DREW || wretry(x, 5, &tries) == DHD_DREW) && dhd_live(x->d) == 2);
+		wfree(x); (void)t0;
+		x = single(&lp); x->failn = 100000; for (int i = 0; i < 3; i++) { tclk += 1000000ull; wpresent(x, 100, 100); }
+		x->failn = 0; tclk += 1100000000ull; int nh = x->nq; st = wretry(x, 5, &tries);
+		CHECK("progress: IOSurface works again, no present: the pending frame appears", st == DHD_DREW && x->nq > nh);
+		wfree(x);
+		x = single(&lp); x->failn = 100000; for (int i = 0; i < 3; i++) { tclk += 1000000ull; wpresent(x, 100, 100); } // ERR, a retry is waiting
+		x->failn = 0; tclk += 100000000000ull; st = wpresent(x, 96, 96); wset_all(x); // resized between two tries
+		int old0 = count_size(x, 100, 100); c0 = nwcreate; tclk += 100000000000ull; st2 = dhd_draw(x->d, NULL, &o); wset_all(x);
+		CHECK("progress: a window resized between two tries creates nothing for the old size", (st == DHD_DREW || st == DHD_LATER) && st2 != DHD_ERR && count_size(x, 100, 100) <= old0 && nwcreate - c0 <= 1);
+		wfree(x);
+		x = single(&lp); x->failn = 100000; for (int i = 0; i < 3; i++) { tclk += 1000000ull; wpresent(x, 100, 100); }
+		wfree(x); // freed with a retry waiting: the caller stops its timer first, nothing is created or counted afterwards
+		CHECK("progress: a window freed with a retry waiting gives every byte back", lp.used == 0);
+		x = single(&lp); x->failn = 100000; for (int i = 0; i < 2; i++) { tclk += 1000000ull; wpresent(x, 100, 100); } // two failures
+		x->failn = 1; tclk += 100000000000ull; st = wpresent(x, 96, 96); wset_all(x); dhd_draw(x->d, NULL, &o); int one = count_size(x, 96, 96) == 1; // the idle call frees the old surface, so memory is there for the second // a size change: a single start again (a pair does not fit beside the old surface)
+		x->failn = 100000; int s2[2]; for (int i = 0; i < 2; i++) { tclk += 1000000ull; s2[i] = wpresent(x, 96, 96); }
+		CHECK("progress: the failure count starts again with a size change", st == DHD_DREW && one && s2[0] == DHD_LATER && s2[1] == DHD_LATER);
+		wfree(x);
+	}
+	// an idle call: retired surfaces in use stay counted, the surface on screen is not drawn into, a surface that came back into use is not drawn into
+	{
+		dhd_result o; dhd_limit lu = { 1ull << 40, 0 };
+		x = wnew(64, &lu, 0, wo_clk); x->keep = 1;
+		wpresent(x, 64, 64); wset(x, 0); wpresent(x, 64, 64); wset(x, 1); dhd_draw(x->d, NULL, &o); // idle: the first surface is free now
+		IOSurfaceIncrementUseCount(x->q[0]); int nq0 = x->nq; st = wpresent(x, 64, 64);
+		CHECK("progress: a surface that came back into use after an idle call is not drawn into", st == DHD_LATER && x->nq == nq0);
+		IOSurfaceDecrementUseCount(x->q[0]); st = wpresent(x, 64, 64);
+		CHECK("progress: and it is drawn into when it is not in use again", st == DHD_DREW && x->nq == nq0 + 1);
+		wfree(x);
+		x = wnew(64, &lu, 0, wo_clk); x->keep = 1; wpresent(x, 64, 64); wset(x, 0); wpresent(x, 64, 64); dhd_draw(x->d, NULL, &o); nq0 = x->nq; st = wpresent(x, 64, 64);
+		CHECK("progress: an idle call does not let the surface on screen be drawn into", st == DHD_LATER && x->nq == nq0);
+		wfree(x);
+		x = wnew(128, &lu, 0, wo_clk); x->keep = 1; wpresent(x, 64, 64); wset(x, 0); wpresent(x, 64, 64); wset(x, 1); dhd_draw(x->d, NULL, &o); // the first is free now
+		IOSurfaceIncrementUseCount(x->q[0]); wpresent(x, 32, 32);
+		CHECK("progress: a surface freed by an idle call that is in use again is not let go by a resize", dhd_live(x->d) == 4 && lu.used == live_bytes(x));
+		IOSurfaceDecrementUseCount(x->q[0]); wfree(x);
+		x = wnew(128, &lu, 0, wo_clk); x->keep = 1; wpresent(x, 64, 64); wset(x, 0); wpresent(x, 64, 64); wset(x, 1);
+		IOSurfaceIncrementUseCount(x->q[0]); wpresent(x, 32, 32); wset(x, 2); // the old pair is retired, one of them still in use
+		int n1 = 0, idle_ok = 1; do { st = dhd_draw(x->d, NULL, &o); idle_ok &= st == DHD_IDLE; n1++; } while (o.retry_ms == IDLE_RETRY && n1 < 3);
+		CHECK("progress: an idle call keeps a retired surface that is in use counted, and says when to call again", idle_ok && o.retry_ms == IDLE_RETRY && dhd_live(x->d) == 3 && lu.used == live_bytes(x));
+		IOSurfaceDecrementUseCount(x->q[0]); st = dhd_draw(x->d, NULL, &o);
+		CHECK("progress: and lets it go, with no retry time, when it is not in use", st == DHD_IDLE && o.retry_ms == 0 && dhd_live(x->d) == 2 && lu.used == live_bytes(x));
 		wfree(x);
 	}
 	// a creation that fails leaves no size without surfaces and no bytes counted
