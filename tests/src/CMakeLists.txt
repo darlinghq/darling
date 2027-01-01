@@ -5959,6 +5959,11 @@ if (TARGET Email AND DARLING_ARCHS_64BIT)
 	endforeach()
 endif()
 
+# IMCore names that Photos imports (LP64-only)
+if (TARGET IMCore AND DARLING_ARCHS_64BIT)
+	darling_guest_test(imcore_photos ARCHS ${DARLING_ARCHS_64BIT} LIBRARIES IMCore)
+endif()
+
 # IMAP minimal stub (LP64-only)
 if (TARGET IMAP AND DARLING_ARCHS_64BIT)
 	foreach (arch IN LISTS DARLING_ARCHS_64BIT)
