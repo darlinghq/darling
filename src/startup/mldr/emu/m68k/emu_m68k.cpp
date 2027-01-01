@@ -639,6 +639,18 @@ private:
 		return true;
 	}
 
+	// jump() with a note of where to: when Moira throws inside it (the MMU cannot translate the first fetch), reg.pc is left at the target,
+	// which getPC() reports two bytes short (Moira.cpp jump(): reg.pc = addr, then the prefetch throws before pc0 is set), so the halt
+	// path below puts the pc that was jumped to. An exception from anywhere else (Step(): the trace exception) keeps the pc it has.
+	void JumpTo(uint32_t pc)
+	{
+		// jump() clears bit 0 of its target for every core (no address error for an odd one), so the pc that a halt reports does too
+		m_jump_to = pc & ~1u;
+		m_jumping = true;
+		jump(pc);
+		m_jumping = false;
+	}
+
 	// The interpreter goes on at pc, after compiled code: the registers there are those a fault of the jump reports
 	void Resume(uint32_t pc)
 	{
@@ -646,7 +658,7 @@ private:
 		reg.pc0 = pc;
 		m_saved = reg;
 		m_fpu_saved = false;   // a fault in jump() runs nothing again, and must not bring back the FPU of an instruction before
-		jump(pc);
+		JumpTo(pc);
 	}
 
 	// One instruction on the interpreter
@@ -706,6 +718,8 @@ private:
 	bool m_zone_fixed = false;
 	int32_t m_zone = 0;
 	mutable bool m_zone_dirty = false;
+	bool m_jumping = false;
+	uint32_t m_jump_to = 0;
 	// the registers before the instruction that runs now, for a fault
 	moira::Registers m_saved {};
 	// and the FPU before it, if its opcode is of line F. No other one changes the FPU, except for an RTE on a 68030 that
@@ -779,7 +793,7 @@ void m68k_ctx::Load(const uint8_t* r)
 	const uint16_t vector = pending >> 8;
 	fpu.pendingTrap = HasFpu() && vector >= 49 && vector <= 54 ? vector : 0;
 	if (!(pending & (M68K_PENDING_STOP | M68K_PENDING_TRACE | M68K_PENDING_HALTED)))
-		return jump(Load32(r + 64));
+		return JumpTo(Load32(r + 64));
 	// but an earlier run left it in the block. The instruction at pc does not run next, so it is not fetched: a stopped 68000
 	// has not fetched it either, and it may be unmapped
 	setPC(Load32(r + 64) & ~1u);
@@ -867,6 +881,7 @@ uint32_t m68k_ctx::Run(uint32_t regs_addr, uint32_t budget)
 	m_loaded = false;
 	m_fpu_saved = false;
 	m_in_exception = false;
+	m_jumping = false;
 	if (m_trace)
 	{
 		m_trace->has_run = true;
@@ -888,6 +903,9 @@ uint32_t m68k_ctx::Run(uint32_t regs_addr, uint32_t budget)
 	// and M68K_PENDING_HALTED, the registers as they are. Only these two types are caught: any other exception (std::bad_alloc, say)
 	// leaves m68k_run as before and ends the process, and is not taken for a halted CPU.
 	const auto halt = [this] {
+		if (m_jumping)
+			setPC(m_jump_to);
+		m_jumping = false;
 		flags |= moira::State::HALTED;
 		m_loaded = true;
 		m_event = M68K_EVENT(M68K_EVENT_POLL, 0);

@@ -80,9 +80,11 @@ static void load_jump(void)
 	check(M68K_EVENT_KIND(m68k_run(ctx, REGS, 100)) == M68K_EVENT_RETURN, "the first run turns the MMU on and returns");
 	// the program of the user is not transparent (TT0 is the supervisor's, function code 6), and there is no table to translate it
 	wr16(REGS + offsetof(struct m68k_regs, sr), 0x0000);
+	const uint32_t target = rd32(REGS + offsetof(struct m68k_regs, pc));
 	const uint32_t event = m68k_run(ctx, REGS, 100);
 	check(M68K_EVENT_KIND(event) == M68K_EVENT_POLL, "the run whose jump fails ends with POLL");
 	check(pending() & M68K_PENDING_HALTED, "and the CPU is halted");
+	check(rd32(REGS + offsetof(struct m68k_regs, pc)) == target, "and the pc is the one that was jumped to, not two bytes short");
 	check(M68K_EVENT_KIND(m68k_run(ctx, REGS, 100)) == M68K_EVENT_POLL && (pending() & M68K_PENDING_HALTED), "and stays halted");
 }
 
