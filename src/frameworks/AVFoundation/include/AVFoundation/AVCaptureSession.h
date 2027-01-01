@@ -23,13 +23,12 @@
 #import <AVFoundation/AVCaptureInput.h>
 #import <AVFoundation/AVCaptureOutput.h>
 
-typedef NSString *AVCaptureSessionPreset;
-
 extern NSString *const AVCaptureDeviceWasConnectedNotification;
 extern NSString *const AVCaptureDeviceWasDisconnectedNotification;
 extern NSString *const AVCaptureSessionDidStartRunningNotification;
 extern NSString *const AVCaptureSessionDidStopRunningNotification;
 extern NSString *const AVCaptureSessionErrorKey;
+extern NSString *const AVCaptureSessionInterruptionReasonKey;
 extern NSString *const AVCaptureSessionRuntimeErrorNotification;
 
 extern const AVCaptureSessionPreset AVCaptureSessionPreset3840x2160;
@@ -49,18 +48,31 @@ extern const AVCaptureSessionPreset AVCaptureSessionPresetMedium;
 extern NSNotificationName const AVCaptureSessionInterruptionEndedNotification API_AVAILABLE(macos(10.14));
 extern NSNotificationName const AVCaptureSessionWasInterruptedNotification API_AVAILABLE(macos(10.14));
 
+extern NSString *const AVCaptureSessionInterruptionSystemPressureStateKey;
+
 @interface AVCaptureSession : NSObject
+
+@property(nonatomic, readonly) NSArray<AVCaptureConnection *> * _Nonnull connections API_AVAILABLE(macos(10.15));
 
 @property(nonatomic, readonly) NSArray<AVCaptureInput *> *inputs;
 @property(nonatomic, readonly) NSArray<AVCaptureOutput *> *outputs;
 @property(nonatomic, readonly, getter=isRunning) BOOL running;
 @property(nonatomic, copy) AVCaptureSessionPreset sessionPreset;
 
+@property(nonatomic) BOOL automaticallyConfiguresCaptureDeviceForWideColor API_AVAILABLE(macos(10.15), ios(10.0), macCatalyst(14.0), tvos(17.0)) API_UNAVAILABLE(visionos);
+@property(nonatomic) BOOL usesApplicationAudioSession API_AVAILABLE(ios(7.0), macCatalyst(14.0), tvos(17.0), visionos(2.1)) API_UNAVAILABLE(macos);
+@property(nonatomic) BOOL automaticallyConfiguresApplicationAudioSession API_AVAILABLE(ios(7.0), macCatalyst(14.0), tvos(17.0), visionos(2.1)) API_UNAVAILABLE(macos);
+
 - (BOOL)canSetSessionPreset:(AVCaptureSessionPreset)preset;
 - (BOOL)canAddInput:(AVCaptureInput *)input;
 - (BOOL)canAddOutput:(AVCaptureOutput *)output;
 - (void)addInput:(AVCaptureInput *)input;
 - (void)addOutput:(AVCaptureOutput *)output;
+- (void)addInputWithNoConnections:(AVCaptureInput *)input API_AVAILABLE(macos(10.15), ios(8.0), macCatalyst(14.0), tvos(17.0));
+- (void)addOutputWithNoConnections:(AVCaptureOutput *)output API_AVAILABLE(macos(10.15), ios(8.0), macCatalyst(14.0), tvos(17.0));
+- (BOOL)canAddConnection:(AVCaptureConnection *)connection API_AVAILABLE(macos(10.15), ios(8.0), macCatalyst(14.0), tvos(17.0));
+- (void)addConnection:(AVCaptureConnection *)connection API_AVAILABLE(macos(10.15), ios(8.0), macCatalyst(14.0), tvos(17.0));
+- (void)removeConnection:(AVCaptureConnection *)connection API_AVAILABLE(macos(10.15), ios(8.0), macCatalyst(14.0), tvos(17.0));
 - (void)removeInput:(AVCaptureInput *)input;
 - (void)removeOutput:(AVCaptureOutput *)output;
 

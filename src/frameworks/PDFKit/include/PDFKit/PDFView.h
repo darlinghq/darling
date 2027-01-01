@@ -139,6 +139,19 @@ typedef NS_ENUM(NSInteger, PDFDisplayDirection) {
 
 @end
 
+@interface PDFView (Selection)
+// Drawn like the current selection, each with its colour.
+@property (nonatomic, copy) NSArray<PDFSelection *> *highlightedSelections;
+
+// Nothing is animated.
+- (void)setCurrentSelection:(PDFSelection *)selection animate:(BOOL)animate;
+- (void)clearSelection;
+- (void)selectAll:(id)sender;
+- (void)copy:(id)sender;
+- (void)goToSelection:(PDFSelection *)selection;
+- (void)scrollSelectionToVisible:(id)sender;
+@end
+
 // Private, called by Preview. Test: tests/src/pdfkit_view_preview.m
 @interface PDFView (PreviewPrivate)
 - (void)setDocument:(PDFDocument *)document waitDuration:(NSTimeInterval)duration;

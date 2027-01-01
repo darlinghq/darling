@@ -17,7 +17,12 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#ifndef CONTACTS_CNINSTANTMESSAGEADDRESS_H
+#define CONTACTS_CNINSTANTMESSAGEADDRESS_H
+
+#import <Foundation/Foundation.h>
+
+NS_ASSUME_NONNULL_BEGIN
 
 extern NSString * const CNInstantMessageAddressServiceKey API_AVAILABLE(macos(10.11));
 extern NSString * const CNInstantMessageAddressUsernameKey API_AVAILABLE(macos(10.11));
@@ -32,6 +37,20 @@ extern NSString * const CNInstantMessageServiceQQ API_AVAILABLE(macos(10.11));
 extern NSString * const CNInstantMessageServiceSkype API_AVAILABLE(macos(10.11));
 extern NSString * const CNInstantMessageServiceYahoo API_AVAILABLE(macos(10.11));
 
-@interface CNInstantMessageAddress : NSObject
+// The address of a contact at an instant message service.
+API_AVAILABLE(macos(10.11))
+@interface CNInstantMessageAddress : NSObject <NSCopying, NSSecureCoding>
+
+@property (readonly, copy, NS_NONATOMIC_IOSONLY) NSString *username;
+@property (readonly, copy, NS_NONATOMIC_IOSONLY) NSString *service;
+
+- (instancetype)initWithUsername:(NSString *)username service:(NSString *)service;
+
++ (NSString *)localizedStringForKey:(NSString *)key;
++ (NSString *)localizedStringForService:(NSString *)service;
 
 @end
+
+NS_ASSUME_NONNULL_END
+
+#endif

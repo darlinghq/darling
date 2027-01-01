@@ -19,6 +19,11 @@ struct cfm_fragment {
 	uint32_t *section_address;
 	uint32_t *section_size;
 	uint32_t section_count;
+	/* The regions that the host mapped for the sections (NULL for a section that has none, or that lies in a place the caller gave), for
+	   cfm_fragment_free, which gives them back when the host can take them */
+	uint8_t **section_region;
+	uint32_t *region_length;
+	const struct cfm_host *host;
 };
 
 /* The guest address of the 8-byte transition vector that the fragment exports as name, found the way RT p. 8-23 describes.
@@ -53,6 +58,10 @@ enum cfm_status cfm_prepare(const uint8_t *file, size_t len, const struct cfm_ho
 
 /* The same for a fragment that is a library, which a program asks the Code Fragment Manager for (GetMemFragment): it has no main
    (Mac OS Runtime Architectures, chapter 1, "Fragment Initialization": only an application must define one). entries.main is then absent. */
+/* cfm_prepare_library that tells mapped, before the imports are bound, that the fragment's sections have their addresses:
+   its exports can be looked up from then on, which libraries that import each other need. */
+enum cfm_status cfm_prepare_mapped(const uint8_t *file, size_t len, const struct cfm_host *host,
+	struct cfm_fragment *out, void (*mapped)(void *ctx, const struct cfm_fragment *), void *ctx, struct cfm_error *err);
 enum cfm_status cfm_prepare_library(const uint8_t *file, size_t len, const struct cfm_host *host,
 	struct cfm_fragment *out, struct cfm_error *err);
 

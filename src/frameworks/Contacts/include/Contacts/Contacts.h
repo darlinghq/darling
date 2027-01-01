@@ -239,6 +239,8 @@
 #import <Contacts/CNContactChangesFetcher.h>
 #import <Contacts/CNContactChangesNotifier.h>
 #import <Contacts/CNContact.h>
+#import <Contacts/CNContact+Predicates.h>
+#import <Contacts/CNFetchRequest.h>
 #import <Contacts/CNPermissivePolicy.h>
 #import <Contacts/CNFromABCDConversions.h>
 #import <Contacts/CNCDCustomPropertyValueFetcher.h>

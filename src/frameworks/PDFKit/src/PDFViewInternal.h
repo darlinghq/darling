@@ -6,6 +6,14 @@
 #import <PDFKit/PDFView.h>
 #import <AppKit/NSScrollView.h>
 
+// The size a box is shown with on a page turned by rot, which is 0, 90, 180 or 270.
+static inline NSSize rotatedBoxSize(CGRect boxRect, NSInteger rot)
+{
+    return (rot == 90 || rot == 270)
+        ? NSMakeSize(boxRect.size.height, boxRect.size.width)
+        : NSMakeSize(boxRect.size.width, boxRect.size.height);
+}
+
 @interface PDFDocumentView (Darling)
 - (void)_darlingSetPDFView:(PDFView *)view;
 @end
@@ -23,6 +31,12 @@ typedef struct {
     NSRect row;
     NSSize size;
 } DarlingPDFPagePlace;
+
+// A place between characters: the page and the number of characters of it that come before.
+typedef struct {
+    NSUInteger page;
+    NSUInteger caret;
+} DarlingPDFPosition;
 
 struct DarlingPDFViewState {
     NSScrollView *scrollView;
@@ -42,6 +56,11 @@ struct DarlingPDFViewState {
     NSUInteger currentIndex; // of the current page, as of the last layout or scroll
     NSArray *notedPages;     // the visible pages last told of
     int holdingNotes;        // while an operation is under way, which tells of them at its end
+    NSArray *highlighted;    // highlightedSelections
+    // of the mouse: what stays selected while dragging, and what it last selected
+    DarlingPDFPosition anchorStart, anchorEnd, selectedStart, selectedEnd;
+    BOOL anchored; // by a click in the document shown
+    BOOL dragging;
 };
 
 // Raised when a page is turned or a document unlocked, which a view does not have to be told to redisplay.
@@ -75,6 +94,12 @@ extern unsigned DarlingPDFGeometryGeneration __attribute__((visibility("hidden")
 // PDFView.m: the user has scrolled, which is what turns the current page.
 @interface PDFView (DarlingScrolling)
 - (void)_darlingUserScrolled;
+@end
+
+// PDFView.m, for its categories.
+@interface PDFView (DarlingSelecting)
+- (void)_darlingPlaceIfStale;
+- (void)_postNotification:(NSNotificationName)name;
 @end
 
 // PDFViewScrollView.m

@@ -73,14 +73,14 @@ MOCK(PBHOpenRFDenySync) MOCK(PBAllocContigSync) MOCK(PBSetFPosSync)
 
 /* the catalog lookup that finds the directory ID of the user's classic System Folder (classic_files.c) answers mock_slot, as the file calls do */
 static int cat_answers;
-static int16_t vinfo_drive;         /* the drive number PBHGetVInfo answers in ioVDrvInfo (offset 72) */
+static int16_t vinfo_drive;         /* the drive number PBHGetVInfo answers in ioVDrvInfo (offset 66) */
 
 static int16_t mock_PBHGetVInfoSync(void *pb)
 {
 	int16_t r = record("PBHGetVInfoSync", pb);
 
 	memset((uint8_t *)pb + 64, 0x11, 58);  /* the H record is longer than the old one: its fields at 64 to 121 */
-	classic_put16((uint8_t *)pb + 72, (uint16_t)vinfo_drive);
+	classic_put16((uint8_t *)pb + 66, (uint16_t)vinfo_drive);
 	return r;
 }
 

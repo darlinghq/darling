@@ -29,8 +29,8 @@
 	id _trackOutputInternal;
 }
 
-+ (instancetype)assetReaderTrackOutputWithTrack:(AVAssetTrack *)track outputSettings:(NSDictionary<NSString *, id> *)outputSettings;
-- (instancetype)initWithTrack:(AVAssetTrack *)track outputSettings:(NSDictionary<NSString *, id> *)outputSettings;
++ (nonnull instancetype)assetReaderTrackOutputWithTrack:(nonnull AVAssetTrack *)track outputSettings:(nullable NSDictionary<NSString *, id> *)outputSettings;
+- (nonnull instancetype)initWithTrack:(nonnull AVAssetTrack *)track outputSettings:(nullable NSDictionary<NSString *, id> *)outputSettings;
 
 @property (nonatomic, readonly) AVAssetTrack *track;
 @property (nonatomic, readonly) NSDictionary<NSString *, id> *outputSettings;

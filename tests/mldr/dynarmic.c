@@ -1307,6 +1307,151 @@ static void test_full_cache(void)
 }
 
 /*
+ * CPUs that make one supervisor call after another, which stops and starts them each time, while another thread stops all
+ * of them as a fork does. None may run guest code until they are released, and all go on then.
+ */
+enum { STOP_CPUS = 6, STOP_ROUNDS = 3000 };
+
+struct stopped_cpu {
+	struct darling_emu_arm64* cpu;
+	_Alignas(64) _Atomic uint64_t count; // the guest writes it
+};
+
+static _Atomic bool stop_done;
+
+static void* count_calls(void* context)
+{
+	struct stopped_cpu* run = context;
+	struct darling_emu_arm64_state state = {.pc = shared_address(PATCH_FUNCTION), .x = {[2] = (uintptr_t)&run->count}};
+	while (!atomic_load(&stop_done)) {
+		const struct darling_emu_arm64_exit stop = darling_emu_arm64_run(run->cpu, &state);
+		CHECK(stop.reason == DARLING_EMU_ARM64_SVC || stop.reason == DARLING_EMU_ARM64_INTERRUPTED);
+		if (stop.reason == DARLING_EMU_ARM64_SVC)
+			state.pc = shared_address(PATCH_FUNCTION);
+	}
+	return NULL;
+}
+
+static void test_stop_between_calls(void)
+{
+	shared_code_init();
+	// add x1, x1, #1; str x1, [x2]; svc #0
+	static const uint32_t code[] = { 0x91000421, 0xf9000041, 0xd4000001 };
+	for (unsigned i = 0; i < 3; ++i)
+		atomic_store(&shared_code[PATCH_FUNCTION + i], code[i]);
+	struct darling_emu_arm64_process* process =
+		darling_emu_arm64_create_process(STOP_CPUS, DARLING_EMU_ARM64_DIRECT_MEMORY | code_flags, 0);
+	CHECK(process);
+	static struct stopped_cpu runs[STOP_CPUS];
+	pthread_t threads[STOP_CPUS];
+	atomic_store(&stop_done, false);
+	for (unsigned i = 0; i < STOP_CPUS; ++i) {
+		runs[i].cpu = darling_emu_arm64_create(process, &shared_callbacks);
+		atomic_store(&runs[i].count, 0);
+		CHECK(runs[i].cpu);
+		CHECK(pthread_create(&threads[i], NULL, count_calls, &runs[i]) == 0);
+	}
+	for (unsigned round = 0; round < STOP_ROUNDS; ++round) {
+		uint64_t before[STOP_CPUS];
+		darling_emu_arm64_fork_prepare(process);
+		darling_emu_arm64_fork_lock(process);
+		for (unsigned i = 0; i < STOP_CPUS; ++i)
+			before[i] = atomic_load(&runs[i].count);
+		for (unsigned i = 0; i < 200; ++i)
+			sched_yield();
+		for (unsigned i = 0; i < STOP_CPUS; ++i)
+			CHECK(atomic_load(&runs[i].count) == before[i]);
+		darling_emu_arm64_fork_finish(runs[0].cpu, false);
+		if (round % 100 == 0) {
+			// every CPU goes on
+			for (unsigned i = 0; i < STOP_CPUS; ++i) {
+				while (atomic_load(&runs[i].count) == before[i])
+					sched_yield();
+			}
+		}
+	}
+	atomic_store(&stop_done, true);
+	for (unsigned i = 0; i < STOP_CPUS; ++i) {
+		CHECK(pthread_join(threads[i], NULL) == 0);
+		darling_emu_arm64_destroy(runs[i].cpu);
+	}
+	darling_emu_arm64_destroy_process(process);
+}
+
+/*
+ * A CPU can be in the middle of an instruction when it is told to stop. Whoever stops the CPUs has to wait for it: here
+ * each store takes a millisecond, in a callback that is part of running the guest.
+ */
+enum { SLOW_ROUNDS = 100 };
+
+struct slow_cpu {
+	struct darling_emu_arm64* cpu;
+	struct darling_emu_arm64_memory memory;
+	_Atomic bool storing;
+	_Atomic uint64_t stores;
+};
+
+static bool slow_write(void* context, uint64_t address, const void* data, size_t size)
+{
+	(void)address; (void)data; (void)size;
+	struct slow_cpu* run = context;
+	atomic_store(&run->storing, true);
+	nanosleep(&(struct timespec){0, 1000000}, NULL);
+	atomic_fetch_add(&run->stores, 1);
+	atomic_store(&run->storing, false);
+	return true;
+}
+
+static void* store_slowly(void* context)
+{
+	struct slow_cpu* run = context;
+	struct darling_emu_arm64_state state = {.pc = shared_address(PATCH_FUNCTION), .x = {[2] = SHARED_BASE}};
+	while (!atomic_load(&stop_done)) {
+		const struct darling_emu_arm64_exit stop = darling_emu_arm64_run(run->cpu, &state);
+		CHECK(stop.reason == DARLING_EMU_ARM64_SVC || stop.reason == DARLING_EMU_ARM64_INTERRUPTED);
+		if (stop.reason == DARLING_EMU_ARM64_SVC)
+			state.pc = shared_address(PATCH_FUNCTION);
+	}
+	return NULL;
+}
+
+static void test_stop_waits_for_running(void)
+{
+	shared_code_init();
+	atomic_store(&shared_code[PATCH_FUNCTION], 0xf9000041);     // str x1, [x2]
+	atomic_store(&shared_code[PATCH_FUNCTION + 1], 0xd4000001); // svc #0
+	struct darling_emu_arm64_process* process = darling_emu_arm64_create_process(STOP_CPUS, code_flags, 0);
+	CHECK(process);
+	static struct slow_cpu runs[STOP_CPUS];
+	pthread_t threads[STOP_CPUS];
+	atomic_store(&stop_done, false);
+	for (unsigned i = 0; i < STOP_CPUS; ++i) {
+		runs[i].memory = shared_callbacks;
+		runs[i].memory.context = &runs[i];
+		runs[i].memory.write = slow_write;
+		runs[i].cpu = darling_emu_arm64_create(process, &runs[i].memory);
+		CHECK(runs[i].cpu);
+		CHECK(pthread_create(&threads[i], NULL, store_slowly, &runs[i]) == 0);
+	}
+	for (unsigned round = 0; round < SLOW_ROUNDS; ++round) {
+		const uint64_t stores = atomic_load(&runs[round % STOP_CPUS].stores);
+		while (atomic_load(&runs[round % STOP_CPUS].stores) == stores)
+			sched_yield();
+		darling_emu_arm64_fork_prepare(process);
+		darling_emu_arm64_fork_lock(process);
+		for (unsigned i = 0; i < STOP_CPUS; ++i)
+			CHECK(!atomic_load(&runs[i].storing));
+		darling_emu_arm64_fork_finish(runs[0].cpu, false);
+	}
+	atomic_store(&stop_done, true);
+	for (unsigned i = 0; i < STOP_CPUS; ++i) {
+		CHECK(pthread_join(threads[i], NULL) == 0);
+		darling_emu_arm64_destroy(runs[i].cpu);
+	}
+	darling_emu_arm64_destroy_process(process);
+}
+
+/*
  * The persistent translation cache: translations of code mapped from a file are saved, and a later process that maps
  * the same file at the same address uses them instead of translating the code again.
  */
@@ -1704,9 +1849,24 @@ static void test_aot_translations(void)
 	CHECK(aot_stats(&p).regions == 0 && aot_stats(&p).translated >= CACHE_BLOCKS);
 	aot_stop(&p);
 
-	// A damaged or truncated file, or one others can write, is not loaded.
+	// The file is removed while a process has it (darling-aot does that with another build's): the process goes on with
+	// it, also in code it runs for the first time. A process that starts later translates.
 	char saved[PATH_MAX + 8];
 	snprintf(saved, sizeof(saved), "%s.good", file);
+	copy_file(file, saved, -1, -1);
+	p = aot_start(directory, &image);
+	CHECK(aot_stats(&p).regions == 1);
+	CHECK(unlink(file) == 0);
+	CHECK(aot_run(&p) == CACHE_BLOCKS);
+	CHECK(aot_stats(&p).translated == 0);
+	aot_stop(&p);
+	p = aot_start(directory, &image);
+	CHECK(aot_stats(&p).regions == 0);
+	CHECK(aot_run(&p) == CACHE_BLOCKS);
+	aot_stop(&p);
+	CHECK(rename(saved, file) == 0);
+
+	// A damaged or truncated file, or one others can write, is not loaded.
 	CHECK(rename(file, saved) == 0);
 	for (int variant = 0; variant < 3; variant++) {
 		copy_file(saved, file, variant == 1 ? (long)(st.st_size / 2) : -1, variant == 0 ? 4096 + 8 : -1);
@@ -1763,6 +1923,221 @@ static void test_aot_translations(void)
 	CHECK(!temporary);
 	CHECK(rmdir(sub) == 0 && rmdir(directory) == 0);
 	CHECK(munmap(second_code, CACHE_CODE_SIZE) == 0);
+	CHECK(munmap(cache_code, CACHE_CODE_SIZE) == 0);
+}
+
+// Memory accesses that need the slow path work in ahead-of-time translations too: a load ignores the top byte of an
+// address, which the host's does not.
+static void test_aot_tagged_addresses(void)
+{
+	const char* tmp = getenv("TMPDIR");
+	char directory[PATH_MAX];
+	snprintf(directory, sizeof(directory), "%s/mldr-dynarmic-aot-XXXXXX", tmp && *tmp ? tmp : "/tmp");
+	CHECK(mkdtemp(directory));
+	cache_code = mmap(NULL, CACHE_CODE_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	CHECK(cache_code != MAP_FAILED);
+	cache_code[0] = 0xf9400002; // ldr x2, [x0]
+	cache_code[1] = 0xf9400403; // ldr x3, [x0, #8]
+	cache_code[2] = 0xd4000001; // svc #0
+	const struct darling_emu_arm64_image image = {
+		.address = (uintptr_t)cache_code, .size = CACHE_CODE_SIZE,
+		.uuid = {0xcd, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16},
+		.cputype = 0x0100000c, .file_offset = 0, .inode = 72, .file_size = CACHE_CODE_SIZE, .mtime_sec = 1000,
+	};
+	CHECK(aot_build(directory, &image, 0, 0) > 0);
+	struct aot_process p = aot_start(directory, &image);
+	CHECK(aot_stats(&p).regions == 1);
+	uint64_t* const data = (uint64_t*)cache_code + 256;
+	// Often enough for a site that keeps faulting to be translated again.
+	for (uint64_t i = 1; i <= 32; i++) {
+		data[0] = i;
+		data[1] = ~i;
+		struct darling_emu_arm64_state state = {.pc = image.address};
+		state.x[0] = (uintptr_t)data | (uint64_t)0xc0 << 56;
+		CHECK(darling_emu_arm64_run(p.cpu, &state).reason == DARLING_EMU_ARM64_SVC);
+		CHECK(state.x[2] == i && state.x[3] == ~i);
+		if (i == 1)
+			CHECK(aot_stats(&p).translated == 0);
+	}
+	aot_stop(&p);
+
+	char file[PATH_MAX], build[32], sub[PATH_MAX + 40];
+	aot_file(directory, &image, file, sizeof(file));
+	CHECK(unlink(file) == 0);
+	CHECK(darling_emu_arm64_aot_build_name(build, sizeof(build)) > 0);
+	snprintf(sub, sizeof(sub), "%s/%s", directory, build);
+	CHECK(rmdir(sub) == 0 && rmdir(directory) == 0);
+	CHECK(munmap(cache_code, CACHE_CODE_SIZE) == 0);
+}
+
+// A process that maps a shared cache, with the records and translations in directory.
+static struct aot_process shared_cache_start(const char* directory, const struct darling_emu_arm64_image* cache,
+	const struct darling_emu_arm64_image* program)
+{
+	static const struct darling_emu_arm64_memory callbacks = {NULL, cache_read, cache_write, cache_exchange, 0};
+	struct aot_process p = {0};
+	p.process = darling_emu_arm64_create_process(2, DARLING_EMU_ARM64_DIRECT_MEMORY | cache_extra_flags, 0);
+	CHECK(p.process);
+	CHECK(darling_emu_arm64_shared_cache_open(p.process, directory) == -1);
+	CHECK(darling_emu_arm64_aot_open(p.process, directory) == 0);
+	CHECK(darling_emu_arm64_shared_cache_open(p.process, directory) == 0);
+	CHECK(darling_emu_arm64_cache_open(p.process, directory, program) >= 0);
+	darling_emu_arm64_map_shared_cache(p.process, cache);
+	p.cpu = darling_emu_arm64_create(p.process, &callbacks);
+	CHECK(p.cpu);
+	return p;
+}
+
+// Shared caches: what a process translates of one is recorded, the recorded blocks are translated once, and every
+// process that maps the cache uses these translations.
+static void test_shared_cache_translations(void)
+{
+	const char* tmp = getenv("TMPDIR");
+	char directory[PATH_MAX];
+	snprintf(directory, sizeof(directory), "%s/mldr-dynarmic-shared-XXXXXX", tmp && *tmp ? tmp : "/tmp");
+	CHECK(mkdtemp(directory));
+	cache_code = mmap(NULL, CACHE_CODE_SIZE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+	CHECK(cache_code != MAP_FAILED);
+	cache_write_code(1);
+	const struct darling_emu_arm64_image cache = {
+		.address = (uintptr_t)cache_code, .size = CACHE_CODE_SIZE,
+		.uuid = {0xab, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16},
+		.cputype = 0x0100000c, .inode = 62, .file_size = 2 * CACHE_CODE_SIZE, .mtime_sec = 1000,
+	};
+	const struct darling_emu_arm64_image program = {
+		.address = 0x100000000, .size = 0x4000, .uuid = {1}, .cputype = 0x0100000c, .inode = 63, .file_size = 0x4000,
+	};
+	char record[PATH_MAX + 80], name[64];
+	CHECK(darling_emu_arm64_shared_cache_record_name(&cache, name, 20) == -1);
+	CHECK(darling_emu_arm64_shared_cache_record_name(&cache, name, sizeof(name)) > 0);
+	CHECK(strcmp(name, "ab02030405060708090a0b0c0d0e0f10-100000c.used") == 0);
+	snprintf(record, sizeof(record), "%s/%s", directory, name);
+
+	// Nothing recorded yet: the process translates what it runs and records it, each block once.
+	uint64_t blocks[4 * CACHE_BLOCKS];
+	size_t count = 0;
+	for (int round = 0; round < 2; round++) {
+		struct aot_process p = shared_cache_start(directory, &cache, &program);
+		CHECK(aot_stats(&p).regions == 0);
+		CHECK(aot_run(&p) == CACHE_BLOCKS);
+		CHECK(aot_run(&p) == CACHE_BLOCKS);
+		darling_emu_arm64_cache_save(p.process);
+		aot_stop(&p);
+		FILE* f = fopen(record, "rb");
+		CHECK(f);
+		const size_t n = fread(blocks, sizeof(blocks[0]), 4 * CACHE_BLOCKS, f);
+		fclose(f);
+		CHECK(n >= CACHE_BLOCKS && (round == 0 || n == count));
+		count = n;
+		for (size_t i = 0; i < n; i++)
+			CHECK(blocks[i] >= cache.address && blocks[i] < cache.address + cache.size);
+	}
+	struct stat st;
+	CHECK(stat(record, &st) == 0 && (st.st_mode & 077) == 0);
+
+	// They are also recorded while the process runs, a few seconds after it mapped a cache without translations.
+	CHECK(unlink(record) == 0);
+	struct aot_process running = shared_cache_start(directory, &cache, &program);
+	CHECK(aot_run(&running) == CACHE_BLOCKS);
+	CHECK(aot_run(&running) == CACHE_BLOCKS);
+	CHECK(stat(record, &st) == -1);
+	usleep(3200 * 1000);
+	CHECK(aot_run(&running) == CACHE_BLOCKS);
+	CHECK(stat(record, &st) == 0 && st.st_size == (off_t)(count * sizeof(blocks[0])));
+	aot_stop(&running);
+
+	// The recorded blocks are translated, and nothing else.
+	static const struct darling_emu_arm64_memory callbacks = {NULL, cache_read, cache_write, cache_exchange, 0};
+	struct darling_emu_arm64_process* process =
+		darling_emu_arm64_create_process(1, DARLING_EMU_ARM64_DIRECT_MEMORY | cache_extra_flags, 0);
+	CHECK(process);
+	uint64_t area, pool_begin, pool_end;
+	darling_emu_arm64_aot_layout(process, &area, &pool_begin, &pool_end);
+	struct darling_emu_arm64* cpu = darling_emu_arm64_create(process, &callbacks);
+	CHECK(cpu);
+	struct darling_emu_arm64_aot_region region = {
+		.region_offset = area - ((uint64_t)16 << 20), .region_size = (uint64_t)16 << 20,
+		.pool_offset = pool_end - 4096, .pool_size = 4096, .seeds_only = 1,
+	};
+	CHECK(darling_emu_arm64_aot_translate(cpu, &cache, cache.address, cache.address + cache.size, blocks, 1, &region,
+		directory) == 1);
+	CHECK(darling_emu_arm64_aot_translate(cpu, &cache, cache.address, cache.address + cache.size, blocks, count, &region,
+		directory) == (long)count);
+	darling_emu_arm64_destroy(cpu);
+	darling_emu_arm64_destroy_process(process);
+
+	// Every process that maps this cache runs them without translating; one that maps another cache there does not.
+	struct aot_process p = shared_cache_start(directory, &cache, &program);
+	CHECK(aot_stats(&p).regions == 1 && aot_stats(&p).activated == count);
+	CHECK(aot_run(&p) == CACHE_BLOCKS);
+	CHECK(aot_run(&p) == CACHE_BLOCKS);
+	CHECK(aot_stats(&p).translated == 0);
+	aot_stop(&p);
+	struct darling_emu_arm64_image other = cache;
+	other.uuid[1]++;
+	p = shared_cache_start(directory, &other, &program);
+	CHECK(aot_stats(&p).regions == 0);
+	CHECK(aot_run(&p) == CACHE_BLOCKS);
+	CHECK(aot_stats(&p).translated >= CACHE_BLOCKS);
+	aot_stop(&p);
+
+	// Where the cache file is, for darling-aot --update: a link next to the record, renewed when the file moves.
+	char link[PATH_MAX + 80], known[PATH_MAX];
+	snprintf(link, sizeof(link), "%s/%.*sfile", directory, (int)(strchr(name, '.') + 1 - name), name);
+	CHECK(symlink("/an/older/place", link) == 0);
+	p = shared_cache_start(directory, &cache, &program);
+	const int fd = open("/dev/zero", O_RDONLY);
+	CHECK(fd >= 0);
+	for (int i = 0; i < 2; i++) {
+		darling_emu_arm64_shared_cache_remember_file(p.process, &cache, fd);
+		const ssize_t length = readlink(link, known, sizeof(known));
+		CHECK(length == 9 && memcmp(known, "/dev/zero", 9) == 0);
+		CHECK(i || unlink(link) == 0);
+	}
+	darling_emu_arm64_shared_cache_remember_file(p.process, &cache, -1);
+	CHECK(readlink(link, known, sizeof(known)) == 9);
+	close(fd);
+	aot_stop(&p);
+	CHECK(unlink(link) == 0);
+
+	char file[PATH_MAX], build[32], sub[PATH_MAX + 40];
+	aot_file(directory, &cache, file, sizeof(file));
+	CHECK(unlink(file) == 0);
+	// A long record of other blocks, whose addresses end as ours do, and half of ours: only the other half is added.
+	enum { OTHERS = 20000 };
+	FILE* long_record = fopen(record, "wb");
+	CHECK(long_record);
+	for (size_t i = 0; i < OTHERS; i++) {
+		const uint64_t block = blocks[i % count] + ((uint64_t)(1 + i / count) << 20);
+		CHECK(fwrite(&block, sizeof(block), 1, long_record) == 1);
+	}
+	CHECK(fwrite(blocks, sizeof(blocks[0]), count / 2, long_record) == count / 2);
+	CHECK(fclose(long_record) == 0);
+	p = shared_cache_start(directory, &cache, &program);
+	CHECK(aot_run(&p) == CACHE_BLOCKS);
+	CHECK(aot_run(&p) == CACHE_BLOCKS);
+	darling_emu_arm64_cache_save(p.process);
+	aot_stop(&p);
+	uint64_t added[4 * CACHE_BLOCKS];
+	long_record = fopen(record, "rb");
+	CHECK(long_record && fseek(long_record, (OTHERS + count / 2) * sizeof(uint64_t), SEEK_SET) == 0);
+	CHECK(fread(added, sizeof(added[0]), 4 * CACHE_BLOCKS, long_record) == count - count / 2);
+	fclose(long_record);
+	for (size_t i = 0; i < count - count / 2; i++) {
+		size_t at = count / 2;
+		while (at < count && blocks[at] != added[i])
+			at++;
+		CHECK(at < count);
+	}
+
+	CHECK(unlink(record) == 0);
+	CHECK(darling_emu_arm64_aot_build_name(build, sizeof(build)) > 0);
+	snprintf(sub, sizeof(sub), "%s/%s", directory, build);
+	CHECK(rmdir(sub) == 0);
+	bool temporary;
+	while (cache_files(directory, file, sizeof(file), &temporary) > 0)
+		CHECK(unlink(file) == 0);
+	CHECK(rmdir(directory) == 0);
 	CHECK(munmap(cache_code, CACHE_CODE_SIZE) == 0);
 }
 
@@ -2629,6 +3004,8 @@ static void test_process(void)
 
 	test_cpu_churn();
 	test_concurrent_code_changes();
+	test_stop_waits_for_running();
+	test_stop_between_calls();
 	test_full_cache();
 	test_fast_svc();
 	test_counter();
@@ -2639,6 +3016,300 @@ static void test_process(void)
 	test_superblocks();
 	test_calls();
 	test_pointer_authentication();
+}
+
+// PSTATE.SS: one instruction, or none when it faults
+static void test_single_step(void)
+{
+	struct memory memory = {.code = {
+		0x91000400, // add x0, x0, #1
+		0x14000002, // b +8
+		0xd4200000, // brk #0
+		0xf9400021, // ldr x1, [x1]
+		0xd4000001, // svc #0
+		0xb4000040, // cbz x0, +8
+	}};
+	struct darling_emu_arm64_process* process = darling_emu_arm64_create_process(1, code_flags, 0);
+	CHECK(process);
+	const struct darling_emu_arm64_memory callbacks = {
+		.context = &memory, .read = read_memory, .write = write_memory, .compare_exchange = compare_exchange,
+	};
+	struct darling_emu_arm64* cpu = darling_emu_arm64_create(process, &callbacks);
+	CHECK(cpu);
+	const uint32_t flags = 0x60000000, step = flags | DARLING_EMU_ARM64_PSTATE_SS;
+	for (unsigned i = 0; i < 3; ++i) {
+		atomic_store(&memory.data, 5);
+		struct darling_emu_arm64_state state = {.pc = CODE, .x = {1, DATA}, .pstate = step};
+		struct darling_emu_arm64_exit stop = darling_emu_arm64_run(cpu, &state);
+		CHECK(stop.reason == DARLING_EMU_ARM64_STEPPED && stop.address == CODE + 4);
+		CHECK(state.pc == CODE + 4 && state.x[0] == 2 && state.pstate == flags);
+		state.pstate = step;
+		CHECK(darling_emu_arm64_run(cpu, &state).reason == DARLING_EMU_ARM64_STEPPED && state.pc == CODE + 12);
+		state.pstate = step;
+		CHECK(darling_emu_arm64_run(cpu, &state).reason == DARLING_EMU_ARM64_STEPPED && state.x[1] == 5);
+		state.pstate = step;
+		CHECK(darling_emu_arm64_run(cpu, &state).reason == DARLING_EMU_ARM64_SVC);
+		CHECK(state.pc == CODE + 20 && state.pstate == flags);
+		// instructions that do not complete leave the bit
+		state.pstate = step;
+		state.pc = CODE + 8;
+		stop = darling_emu_arm64_run(cpu, &state);
+		CHECK(stop.reason == DARLING_EMU_ARM64_BREAKPOINT && stop.address == CODE + 8 && state.pstate == step);
+		state.pc = CODE + 12;
+		state.x[1] = 0;
+		stop = darling_emu_arm64_run(cpu, &state);
+		CHECK(stop.reason == DARLING_EMU_ARM64_READ_FAULT && state.pc == CODE + 12 && state.pstate == step);
+		// so does an interruption that is there first
+		state.pc = CODE;
+		darling_emu_arm64_interrupt(cpu);
+		CHECK(darling_emu_arm64_run(cpu, &state).reason == DARLING_EMU_ARM64_INTERRUPTED);
+		CHECK(state.pc == CODE && state.x[0] == 2 && state.pstate == step);
+		// without the bit the same code runs to the supervisor call
+		state.x[1] = DATA;
+		state.pstate = flags;
+		CHECK(darling_emu_arm64_run(cpu, &state).reason == DARLING_EMU_ARM64_SVC && state.pc == CODE + 20);
+	}
+	darling_emu_arm64_destroy(cpu);
+	darling_emu_arm64_destroy_process(process);
+}
+
+// Breakpoint and watchpoint registers: what each kind of instruction accesses, one case per encoding.
+enum { LOAD = 1, STORE = 2 };
+#define WATCH_BASE 0x7000100000ull
+#define WATCH_STACK 0x7000200000ull
+static const struct {
+	uint32_t instruction;
+	uint64_t address;
+	uint32_t size;
+	int access;
+} debug_accesses[] = {
+#define BASE WATCH_BASE
+#define STACK WATCH_STACK
+	{0xf9400040, BASE, 8, LOAD}, // ldr x0, [x2]
+	{0xf9002040, BASE + 64, 8, STORE}, // str x0, [x2, #64]
+	{0x39400c40, BASE + 3, 1, LOAD}, // ldrb w0, [x2, #3]
+	{0x79000c40, BASE + 6, 2, STORE}, // strh w0, [x2, #6]
+	{0xb9800440, BASE + 4, 4, LOAD}, // ldrsw x0, [x2, #4]
+	{0x38dfb040, BASE - 5, 1, LOAD}, // ldrsb w0, [x2, #-5]
+	{0xb81f9040, BASE - 7, 4, STORE}, // stur w0, [x2, #-7]
+	{0xf8410440, BASE, 8, LOAD}, // ldr x0, [x2], #16
+	{0xf81f0c40, BASE - 16, 8, STORE}, // str x0, [x2, #-16]!
+	{0xf8408840, BASE + 8, 8, LOAD}, // ldtr x0, [x2, #8]
+	{0x38009840, BASE + 9, 1, STORE}, // sttrb w0, [x2, #9]
+	{0xf8636840, BASE - 24, 8, LOAD}, // ldr x0, [x2, x3]
+	{0xf8637840, BASE - 192, 8, LOAD}, // ldr x0, [x2, x3, lsl #3]
+	{0xb8245840, BASE + 48, 4, STORE}, // str w0, [x2, w4, uxtw #2]
+	{0x7865d840, BASE - 32, 2, LOAD}, // ldrh w0, [x2, w5, sxtw #1]
+	{0x3823e840, BASE - 24, 1, STORE}, // strb w0, [x2, x3, sxtx]
+	{0xf94013e0, STACK + 32, 8, LOAD}, // ldr x0, [sp, #32]
+	{0xa9bf07e0, STACK - 16, 16, STORE}, // stp x0, x1, [sp, #-16]!
+	{0xa8c107e0, STACK, 16, LOAD}, // ldp x0, x1, [sp], #16
+	{0x297f0440, BASE - 8, 8, LOAD}, // ldp w0, w1, [x2, #-8]
+	{0x69410440, BASE + 8, 8, LOAD}, // ldpsw x0, x1, [x2, #8]
+	{0xa8020440, BASE + 32, 16, STORE}, // stnp x0, x1, [x2, #32]
+	{0xac420440, BASE + 64, 32, LOAD}, // ldnp q0, q1, [x2, #64]
+	{0x6d008440, BASE + 8, 16, STORE}, // stp d0, d1, [x2, #8]
+	{0x2d408440, BASE + 4, 8, LOAD}, // ldp s0, s1, [x2, #4]
+	{0xadbf0440, BASE - 32, 32, STORE}, // stp q0, q1, [x2, #-32]!
+	{0x3dc00440, BASE + 16, 16, LOAD}, // ldr q0, [x2, #16]
+	{0x3c9ff040, BASE - 1, 16, STORE}, // stur q0, [x2, #-1]
+	{0xfd400440, BASE + 8, 8, LOAD}, // ldr d0, [x2, #8]
+	{0x3d000440, BASE + 1, 1, STORE}, // str b0, [x2, #1]
+	{0x7c236840, BASE - 24, 2, STORE}, // str h0, [x2, x3]
+	{0x3ce37840, BASE - 384, 16, LOAD}, // ldr q0, [x2, x3, lsl #4]
+	{0x58000080, CODE + 16, 8, LOAD}, // ldr x0, .+16
+	{0x18ffffc0, CODE - 8, 4, LOAD}, // ldr w0, .-8
+	{0x98000020, CODE + 4, 4, LOAD}, // ldrsw x0, .+4
+	{0x9c000100, CODE + 32, 16, LOAD}, // ldr q0, .+32
+	{0x5c000040, CODE + 8, 8, LOAD}, // ldr d0, .+8
+	{0x4c407040, BASE, 16, LOAD}, // ld1 {v0.16b}, [x2]
+	{0x0c9fa040, BASE, 16, STORE}, // st1 {v0.8b, v1.8b}, [x2], #16
+	{0x4c406c40, BASE, 48, LOAD}, // ld1 {v0.2d, v1.2d, v2.2d}, [x2]
+	{0x4c9f2840, BASE, 64, STORE}, // st1 {v0.4s, v1.4s, v2.4s, v3.4s}, [x2], #64
+	{0x4c408840, BASE, 32, LOAD}, // ld2 {v0.4s, v1.4s}, [x2]
+	{0x0c834040, BASE, 24, STORE}, // st3 {v0.8b, v1.8b, v2.8b}, [x2], x3
+	{0x4c400040, BASE, 64, LOAD}, // ld4 {v0.16b, v1.16b, v2.16b, v3.16b}, [x2]
+	{0x0d401440, BASE, 1, LOAD}, // ld1 {v0.b}[5], [x2]
+	{0x0d005840, BASE, 2, STORE}, // st1 {v0.h}[3], [x2]
+	{0x4ddf8040, BASE, 4, LOAD}, // ld1 {v0.s}[2], [x2], #4
+	{0x4d008440, BASE, 8, STORE}, // st1 {v0.d}[1], [x2]
+	{0x0d609040, BASE, 8, LOAD}, // ld2 {v0.s, v1.s}[1], [x2]
+	{0x0d006840, BASE, 6, STORE}, // st3 {v0.h, v1.h, v2.h}[1], [x2]
+	{0x4d60a440, BASE, 32, LOAD}, // ld4 {v0.d, v1.d, v2.d, v3.d}[1], [x2]
+	{0x4d40c840, BASE, 4, LOAD}, // ld1r {v0.4s}, [x2]
+	{0x4d60cc40, BASE, 16, LOAD}, // ld2r {v0.2d, v1.2d}, [x2]
+	{0x0d40e040, BASE, 3, LOAD}, // ld3r {v0.8b, v1.8b, v2.8b}, [x2]
+	{0x0d60e440, BASE, 8, LOAD}, // ld4r {v0.4h, v1.4h, v2.4h, v3.4h}, [x2]
+	{0xc85f7c40, BASE, 8, LOAD}, // ldxr x0, [x2]
+	{0x085ffc40, BASE, 1, LOAD}, // ldaxrb w0, [x2]
+	{0x88067c40, BASE, 4, STORE}, // stxr w6, w0, [x2]
+	{0x4806fc40, BASE, 2, STORE}, // stlxrh w6, w0, [x2]
+	{0xc87f0440, BASE, 16, LOAD}, // ldxp x0, x1, [x2]
+	{0x887f8440, BASE, 8, LOAD}, // ldaxp w0, w1, [x2]
+	{0xc8260440, BASE, 16, STORE}, // stxp w6, x0, x1, [x2]
+	{0x88268440, BASE, 8, STORE}, // stlxp w6, w0, w1, [x2]
+	{0xc8dffc40, BASE, 8, LOAD}, // ldar x0, [x2]
+	{0x089ffc40, BASE, 1, STORE}, // stlrb w0, [x2]
+	{0x88df7c40, BASE, 4, LOAD}, // ldlar w0, [x2]
+	{0xc89f7c40, BASE, 8, STORE}, // stllr x0, [x2]
+	{0xb8bfc040, BASE, 4, LOAD}, // ldapr w0, [x2]
+	{0xd95f7040, BASE - 9, 8, LOAD}, // ldapur x0, [x2, #-9]
+	{0x59005040, BASE + 5, 2, STORE}, // stlurh w0, [x2, #5]
+	{0x19801040, BASE + 1, 1, LOAD}, // ldapursb x0, [x2, #1]
+	{0xc8a07c41, BASE, 8, LOAD | STORE}, // cas x0, x1, [x2]
+	{0x08e0fc41, BASE, 1, LOAD | STORE}, // casalb w0, w1, [x2]
+	{0x48207c46, BASE, 16, LOAD | STORE}, // casp x0, x1, x6, x7, [x2]
+	{0x0860fc46, BASE, 8, LOAD | STORE}, // caspal w0, w1, w6, w7, [x2]
+	{0xf8208041, BASE, 8, LOAD | STORE}, // swp x0, x1, [x2]
+	{0x78e08041, BASE, 2, LOAD | STORE}, // swpalh w0, w1, [x2]
+	{0xb8200041, BASE, 4, LOAD | STORE}, // ldadd w0, w1, [x2]
+	{0xf820305f, BASE, 8, LOAD | STORE}, // stset x0, [x2]
+	{0x38e06041, BASE, 1, LOAD | STORE}, // ldumaxalb w0, w1, [x2]
+	{0xf87ff440, BASE - 8, 8, LOAD}, // ldraa x0, [x2, #-8]
+	{0xf8bffc40, BASE + 4088, 8, LOAD}, // ldrab x0, [x2, #4088]!
+	{0xd50b7428, BASE, 64, STORE}, // dc zva, x8
+	{0xf9800040, BASE, 0, 0}, // prfm pldl1keep, [x2]
+	{0xf89ff040, BASE, 0, 0}, // prfum pldl1keep, [x2, #-1]
+	{0xd8000040, BASE, 0, 0}, // prfm pldl1keep, .+8
+	{0xd50b7b22, BASE, 0, 0}, // dc cvau, x2
+	{0x91002040, BASE, 0, 0}, // add x0, x2, #8
+	{0x1e622820, BASE, 0, 0}, // fadd d0, d1, d2
+	{0xd61f0040, BASE, 0, 0}, // br x2
+	{0xd503201f, BASE, 0, 0}, // nop
+#undef BASE
+#undef STACK
+};
+
+static struct darling_emu_arm64_debug_registers watch_byte(uint64_t address, int access)
+{
+	struct darling_emu_arm64_debug_registers registers = {0};
+	registers.wvr[3] = address & ~7ull;
+	registers.wcr[3] = 1 | (2 << 1) | access << 3 | 1ull << (5 + (address & 7));
+	return registers;
+}
+
+static struct darling_emu_arm64_state debug_state(uint64_t tag)
+{
+	return (struct darling_emu_arm64_state){
+		.pc = CODE, .sp = WATCH_STACK, .pstate = DARLING_EMU_ARM64_PSTATE_DEBUG | DARLING_EMU_ARM64_PSTATE_SS,
+		.x = {[2] = WATCH_BASE | tag, [3] = (uint64_t)-24, [4] = 0xffffffff0000000cull, [5] = 0xfffffff0u,
+			[8] = WATCH_BASE + 35},
+	};
+}
+
+static void test_debug_registers(void)
+{
+	struct memory memory = {0};
+	const struct darling_emu_arm64_memory callbacks = {
+		.context = &memory, .read = read_memory, .write = write_memory, .compare_exchange = compare_exchange,
+	};
+	struct darling_emu_arm64_process* process = darling_emu_arm64_create_process(1, code_flags, 0);
+	CHECK(process);
+	struct darling_emu_arm64* cpu = darling_emu_arm64_create(process, &callbacks);
+	CHECK(cpu);
+	struct darling_emu_arm64_debug_registers registers;
+	struct darling_emu_arm64_state state;
+	struct darling_emu_arm64_exit stop;
+
+	for (size_t i = 0; i < sizeof(debug_accesses) / sizeof(debug_accesses[0]); ++i) {
+		const uint64_t first = debug_accesses[i].address, last = first + debug_accesses[i].size - 1;
+		const int access = debug_accesses[i].access;
+		memory.code[0] = debug_accesses[i].instruction;
+		darling_emu_arm64_invalidate(process, CODE, 4);
+		if (!access) {
+			// watched: the 2 GiB around the base
+			registers = (struct darling_emu_arm64_debug_registers){.wvr = {WATCH_BASE}, .wcr = {31ull << 24 | 0x1ffd}};
+			darling_emu_arm64_set_debug_registers(cpu, &registers);
+			state = debug_state(0);
+			CHECK(darling_emu_arm64_run(cpu, &state).reason != DARLING_EMU_ARM64_DEBUG_HIT);
+			continue;
+		}
+		const uint64_t bytes[] = {first - 1, first, last, last + 1};
+		for (int j = 0; j < 4; ++j) {
+			const bool inside = j == 1 || j == 2;
+			for (int kind = LOAD; kind <= (LOAD | STORE); ++kind) {
+				registers = watch_byte(bytes[j], kind);
+				darling_emu_arm64_set_debug_registers(cpu, &registers);
+				state = debug_state(j == 1 ? 0xab00000000000000ull : 0);
+				const struct darling_emu_arm64_state before = state;
+				stop = darling_emu_arm64_run(cpu, &state);
+				if (inside && (kind & access)) {
+					CHECK(stop.reason == DARLING_EMU_ARM64_DEBUG_HIT && stop.address == bytes[j]);
+					// nothing has happened yet, and the step is still to be done
+					CHECK(memcmp(&state, &before, sizeof(state)) == 0);
+				} else {
+					CHECK(stop.reason != DARLING_EMU_ARM64_DEBUG_HIT);
+				}
+			}
+		}
+	}
+
+	const uint32_t code[] = {
+		0x91000400, // add x0, x0, #1
+		0xf9400041, // ldr x1, [x2]
+		0xf9000043, // str x3, [x2]
+		0xd1000484, // sub x4, x4, #1
+		0xb5ffff84, // cbnz x4, -16
+		0xd4000001, // svc #0
+	};
+	memcpy(memory.code, code, sizeof(code));
+	darling_emu_arm64_invalidate(process, CODE, sizeof(code));
+	const struct darling_emu_arm64_state start = {
+		.pc = CODE, .x = {0, 0, DATA, 9, 3}, .pstate = DARLING_EMU_ARM64_PSTATE_DEBUG,
+	};
+	atomic_store(&memory.data, 5);
+
+	// the last breakpoint register, and a store watchpoint next to it
+	registers = (struct darling_emu_arm64_debug_registers){
+		.bvr = {[15] = CODE + 12}, .bcr = {[15] = 0x1e5},
+		.wvr = {[7] = DATA}, .wcr = {[7] = 1 | STORE << 3 | 0xff << 5},
+	};
+	darling_emu_arm64_set_debug_registers(cpu, &registers);
+	state = start;
+	stop = darling_emu_arm64_run(cpu, &state);
+	CHECK(stop.reason == DARLING_EMU_ARM64_DEBUG_HIT && stop.address == DATA && state.pc == CODE + 8);
+	CHECK(state.x[0] == 1 && state.x[1] == 5 && atomic_load(&memory.data) == 5);
+	CHECK(state.pstate & DARLING_EMU_ARM64_PSTATE_DEBUG);
+	// still armed: it hits again without having run the store
+	CHECK(darling_emu_arm64_run(cpu, &state).address == DATA && atomic_load(&memory.data) == 5);
+	registers.wcr[7] &= ~1ull;
+	darling_emu_arm64_set_debug_registers(cpu, &registers);
+	stop = darling_emu_arm64_run(cpu, &state);
+	CHECK(stop.reason == DARLING_EMU_ARM64_DEBUG_HIT && stop.address == CODE + 12 && state.pc == CODE + 12);
+	CHECK(atomic_load(&memory.data) == 9);
+
+	// nothing of the program is hit: it runs to its end, supervisor call included, and stays armed
+	registers = watch_byte(DATA + 8, LOAD | STORE);
+	darling_emu_arm64_set_debug_registers(cpu, &registers);
+	state = start;
+	stop = darling_emu_arm64_run(cpu, &state);
+	CHECK(stop.reason == DARLING_EMU_ARM64_SVC && state.x[0] == 3 && state.pc == CODE + 24);
+	CHECK(state.pstate & DARLING_EMU_ARM64_PSTATE_DEBUG);
+
+	// the registers do nothing in a state without the bit
+	registers = watch_byte(DATA, LOAD | STORE);
+	darling_emu_arm64_set_debug_registers(cpu, &registers);
+	state = start;
+	state.pstate = 0;
+	CHECK(darling_emu_arm64_run(cpu, &state).reason == DARLING_EMU_ARM64_SVC && state.x[0] == 3 && !state.pstate);
+	// and the bit does nothing without an enabled register
+	registers = (struct darling_emu_arm64_debug_registers){.bvr = {CODE}, .wvr = {DATA}, .wcr = {0xff << 5}};
+	darling_emu_arm64_set_debug_registers(cpu, &registers);
+	state = start;
+	CHECK(darling_emu_arm64_run(cpu, &state).reason == DARLING_EMU_ARM64_SVC && state.x[0] == 3);
+
+	// byte address select: from the word that wvr names, and with a gap
+	registers = (struct darling_emu_arm64_debug_registers){.wvr = {DATA + 4}, .wcr = {1 | LOAD << 3 | 0xf4 << 5}};
+	darling_emu_arm64_set_debug_registers(cpu, &registers);
+	state = start;
+	CHECK(darling_emu_arm64_run(cpu, &state).address == DATA + 6);
+	registers = (struct darling_emu_arm64_debug_registers){.wvr = {DATA}, .wcr = {1 | LOAD << 3 | 0x88 << 5}};
+	darling_emu_arm64_set_debug_registers(cpu, &registers);
+	state = start;
+	CHECK(darling_emu_arm64_run(cpu, &state).address == DATA + 3);
+
+	darling_emu_arm64_destroy(cpu);
+	darling_emu_arm64_destroy_process(process);
 }
 
 int main(void)
@@ -2657,11 +3328,17 @@ int main(void)
 
 	code_flags = 0;
 	test_process();
+	test_single_step();
+	test_debug_registers();
 	code_flags = DARLING_EMU_ARM64_PRIVATE_CODE;
 	test_process();
+	test_single_step();
+	test_debug_registers();
 	test_persistent_cache();
 	test_persistent_cache_partial_remap();
 	test_aot_translations();
+	test_aot_tagged_addresses();
+	test_shared_cache_translations();
 	test_interpreter();
 	return 0;
 }

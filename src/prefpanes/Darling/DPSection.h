@@ -43,4 +43,5 @@
 // The depth that the programs of a creator code switched to themselves, which their next launch starts at
 + (DPSetting *)classicRememberedDepthForCreator:(NSString *)creator;
 + (DPSetting *)classicSizeSettingForCreator:(NSString *)creator title:(NSString *)title;
++ (DPSetting *)classicControlLookSettingForCreator:(NSString *)creator title:(NSString *)title;
 @end

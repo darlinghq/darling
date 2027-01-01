@@ -2,6 +2,7 @@
  This file is part of Darling.
 
  Copyright (C) 2017 Lubos Dolezel
+ Copyright (C) 2026 Lubos Dolezel
 
  Darling is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by
@@ -19,8 +20,28 @@
 
 #import <CoreImage/CIAreaMinimum.h>
 #import <darling-stub-forwarding.h>
+#import "CIFilterSupport.h"
 
 @implementation CIAreaMinimum
+
+- (void) setDefaults {
+    [self setValue: [CIVector vectorWithX: 0 Y: 0 Z: 0 W: 0] forKey: @"inputExtent"];
+}
+
+- (NSDictionary *) _classAttributes {
+    return [NSDictionary dictionaryWithObjectsAndKeys:
+        @"Area Minimum", kCIAttributeFilterDisplayName,
+        [NSArray arrayWithObjects: kCICategoryBuiltIn, kCICategoryHighDynamicRange, kCICategoryReduction, kCICategoryStillImage, kCICategoryVideo, nil], kCIAttributeFilterCategories,
+        @"10.5", kCIAttributeFilterAvailable_Mac,
+        @"9", kCIAttributeFilterAvailable_iOS,
+        [NSDictionary dictionaryWithObjectsAndKeys: @"CIVector", kCIAttributeClass, [CIVector vectorWithX: 0 Y: 0 Z: 0 W: 0], kCIAttributeDefault, @"Extent", kCIAttributeDisplayName, kCIAttributeTypeRectangle, kCIAttributeType, nil], @"inputExtent",
+        [NSDictionary dictionaryWithObjectsAndKeys: @"CIImage", kCIAttributeClass, @"Image", kCIAttributeDisplayName, kCIAttributeTypeImage, kCIAttributeType, nil], @"inputImage",
+        nil];
+}
+
+- (CIImage *) outputImage {
+    return CIFilterArea(inputImage, inputExtent, kCIAreaMinimum);
+}
 
 - (NSMethodSignature *)methodSignatureForSelector:(SEL)aSelector {
     return [super methodSignatureForSelector: aSelector] ?: DarlingStubMethodSignature(aSelector);

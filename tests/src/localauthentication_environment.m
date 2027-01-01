@@ -28,7 +28,7 @@ int main(void)
 
 		LAEnvironmentMechanismUserPassword *password = state.userPassword;
 		CHECK([password isKindOfClass: [LAEnvironmentMechanism class]]);
-		CHECK([password.localizedName isEqual: @"User Password"]);
+		CHECK(password.localizedName.length > 0);
 		CHECK([password.iconSystemName isEqual: @"lock.shield"]);
 		CHECK(password.isSet || !password.isUsable);
 

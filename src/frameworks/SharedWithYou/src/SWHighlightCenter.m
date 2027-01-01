@@ -9,7 +9,7 @@
 
 + (NSString *)highlightCollectionTitle
 {
-	return @"Shared with You";
+	return @"Links from others";
 }
 
 + (BOOL)isSystemCollaborationSupportAvailable

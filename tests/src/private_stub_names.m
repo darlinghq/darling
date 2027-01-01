@@ -24,12 +24,51 @@ static const char *const classes[][3] = {
 	{ "FamilyCircle", "FAFamilySettings", "FAFamilyCircleRequest" },
 	{ "FamilyCircle", "FAFetchFamilyCircleRequest", "FAFamilyCircleRequest" },
 	{ "FamilyCircle", "FAFetchFamilyPhotoRequest", "FAFamilyCircleRequest" },
+	{ "ChronoServices", "CHSTimelineController", "NSObject" },
+	{ "ContactsAutocomplete", "CNAutocompleteFetchContext", "NSObject" },
+	{ "ContactsAutocomplete", "CNAutocompleteFetchRequest", "NSObject" },
+	{ "ContactsAutocomplete", "CNAutocompleteResult", "NSObject" },
+	{ "ContactsAutocomplete", "CNAutocompleteStore", "NSObject" },
+	{ "SocialAppsCore", "SOBlockListController", "NSObject" },
+	{ "SocialAppsCore", "SOBlockListItem", "NSObject" },
+	{ "SocialAppsCore", "SOIDSListener", "NSObject" },
+	{ "PhotosFormats", "PFAssetBundle", "NSObject" },
+	{ "PhotosFormats", "PFImageMetadata", "NSObject" },
+	{ "PhotosFormats", "PFImageMetadataBuilder", "PFMetadataBuilder" },
+	{ "PhotosFormats", "PFImageMetadataChangePolicyDefault", "PFImageMetadataChangePolicy" },
+	{ "PhotosFormats", "PFMediaUtilities", "NSObject" },
+	{ "PhotosFormats", "PFMetadata", "NSObject" },
+	{ "PhotosFormats", "PFMetadataIdentifier", "NSObject" },
+	{ "PhotosFormats", "PFMetadataUtilities", "NSObject" },
+	{ "PhotosFormats", "PFSharingUtilities", "NSObject" },
+	{ "PhotosFormats", "PFSlowMotionUtilities", "NSObject" },
+	{ "PhotosFormats", "PFUniformTypeUtilities", "NSObject" },
+	{ "PhotosFormats", "PFVideoAdjustments", "PFAssetAdjustments" },
+	{ "PhotosFormats", "PFVideoAVObjectBuilder", "NSObject" },
+	{ "PhotosFormats", "PFVideoComplement", "NSObject" },
+	{ "PhotosFormats", "PFVideoMetadata", "NSObject" },
+	{ "PhotosFormats", "PFVideoMetadataBuilder", "PFMetadataBuilder" },
+	{ "PhotosFormats", "PFXMPMetadataBuilder", "PFMetadataBuilder" },
+	{ "BiomeLibrary", "BMAppInFocus", "BMEventBase" },
+	{ "BiomeLibrary", "BMAppWebUsage", "BMEventBase" },
+	{ "BiomeLibrary", "BMDiscoverabilitySignals", "BMEventBase" },
+	{ "BiomeLibrary", "BMFindMyContactActivity", "BMEventBase" },
+	{ "BiomeLibrary", "BMSystemSettingsSearchTerms", "BMEventBase" },
+	{ "BiomeLibrary", "BMSystemSettingsSearchTermsSearchResultClickedOn", "BMEventBase" },
+	{ "IntlPreferences", "IntlUtility", "NSObject" },
+	{ "SystemDesktopAppearance", "SystemDesktopAppearance", "NSObject" },
 };
 
 static const char *const strings[][3] = {
 	{ "ApplePushService", "APSEnvironmentDevelopment", "development" },
 	{ "ApplePushService", "APSEnvironmentProduction", "production" },
 	{ "AskPermission", "kPRRequestQueueiTunesStoreIdentifier", "com.apple.askpermission.itunesstoreclient" },
+	{ "SocialAppsCore", "SOBlockListControllerListDidChangeNotification", "SOBlockListControllerListDidChangeNotification" },
+	{ "PhotosFormats", "PFApertureLibraryExtension", "aplibrary" },
+	{ "PhotosFormats", "PFApertureVaultExtension", "apvault" },
+	{ "PhotosFormats", "PFiPhotoLibraryExtension", "photolibrary" },
+	{ "PhotosFormats", "PFPhotoLibraryExtension", "photoslibrary" },
+	{ "IntlPreferences", "NSPersonNamePreferencesDidChangeNotification", "NSPersonNamePreferencesDidChangeNotification" },
 };
 
 static void *address(const char *framework, const char *prefix, const char *name)
@@ -69,6 +108,17 @@ int main(void)
 			printf("FAIL: %s is %s\n", strings[i][1], text);
 			failures++;
 		}
+	}
+
+	id (*library)(void) = (id (*)(void))address("BiomeLibrary", "", "BiomeLibrary");
+	if (!library || !library() || library() != library() || strcmp(class_getName([library() class]), "_BMRootLibraryNode")) {
+		puts("FAIL: BiomeLibrary() is not always the same _BMRootLibraryNode");
+		failures++;
+	}
+	int (*state)(CFStringRef) = (int (*)(CFStringRef))address("ApplicationFirewall", "", "AFGetAppStateByBundleID");
+	if (!state || state(CFSTR("org.example.missing"))) {
+		puts("FAIL: the firewall has a state for an unknown application");
+		failures++;
 	}
 	puts(failures ? "FAILED" : "PASS");
 	return failures != 0;

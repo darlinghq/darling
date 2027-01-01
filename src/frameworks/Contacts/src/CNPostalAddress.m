@@ -20,6 +20,7 @@
 #import <Contacts/CNPostalAddress.h>
 #import <Contacts/CNMutablePostalAddress.h>
 #import <darling-stub-forwarding.h>
+#import "CNContactInternal.h"
 #import "CNPostalAddressInternal.h"
 
 // The strings are the ones Apple's library holds, read with dlsym.
@@ -97,19 +98,12 @@ static void copyParts(CNPostalAddress *destination, CNPostalAddress *source)
 	[super dealloc];
 }
 
+// Darling's own names, and nil for a key that is not one of the eight parts, as on macOS 26.7.3 (observed).
+// Test: tests/src/contacts_postal_address.m
 + (NSString *)localizedStringForKey:(NSString *)key
 {
-	// The English names that macOS 26.7.3 gives (the locale is not consulted here: Darling has no catalogue of translated
-	// names), and nil for a key that is not one of the eight parts. Test: tests/src/contacts_postal_address.m.
-	static NSDictionary *names;
-	static dispatch_once_t once;
-	dispatch_once(&once, ^{
-		names = [@{
-			@"street": @"Street", @"subLocality": @"District", @"city": @"City", @"subAdministrativeArea": @"County",
-			@"state": @"State", @"postalCode": @"ZIP", @"country": @"Country", @"ISOCountryCode": @"Country code",
-		} retain];
-	});
-	return key ? names[key] : nil;
+	NSArray *keys = @[@"street", @"subLocality", @"city", @"subAdministrativeArea", @"state", @"postalCode", @"country", @"ISOCountryCode"];
+	return [keys containsObject:key] ? CNNameFromKey(key) : nil;
 }
 
 // A copy of a mutable address is an immutable one, as for the other Foundation classes that come in both
@@ -149,11 +143,9 @@ static void copyParts(CNPostalAddress *destination, CNPostalAddress *source)
 		[_ISOCountryCode isEqualToString:other->_ISOCountryCode];
 }
 
-// The text of macOS 10.14.4 and 26.7.3 (the ISO country code is printed as "countryCode").
 - (NSString *)description
 {
-	return [NSString stringWithFormat:@"<%@: %p: street=%@, subLocality=%@, city=%@, subAdministrativeArea=%@, state=%@, postalCode=%@, country=%@, countryCode=%@>",
-		[self class], self, _street, _subLocality, _city, _subAdministrativeArea, _state, _postalCode, _country, _ISOCountryCode];
+	return CNDescribe(self, self, @[@"street", @"subLocality", @"city", @"subAdministrativeArea", @"state", @"postalCode", @"country", @"ISOCountryCode"]);
 }
 
 - (NSUInteger)hash

@@ -16,8 +16,10 @@
 #include "classic_qdprocs.h"
 
 /* QuickDraw (QDPorts.c): a world whose pixels are the system's, not a block of the program's heap */
+CLASSIC_LATE_VOID(_QDPortUseColorNumbers, (void *port), (port))
 CLASSIC_LATE(int16_t, _QDNewSystemGWorld, (void **world, int16_t depth, const void *bounds), (world, depth, bounds))
 CLASSIC_LATE_VOID(DisposeGWorld, (void *world), (world))
+CLASSIC_LATE_VOID(_QDSetClassicAddressMask, (uint32_t mask, unsigned char (*owns)(const void *)), (mask, owns))
 CLASSIC_LATE_VOID(SetPort, (void *port), (port))
 CLASSIC_LATE_VOID(GetPort, (void **port), (port))
 CLASSIC_LATE(uint8_t, IsValidPort, (void *port), (port))
@@ -58,6 +60,8 @@ CLASSIC_LATE_VOID(PackBits, (void **src, void **dst, int16_t n), (src, dst, n))
 CLASSIC_LATE_VOID(UnpackBits, (void **src, void **dst, int16_t n), (src, dst, n))
 
 CLASSIC_LATE_VOID(SetPortGrafProcs, (void *port, const void *procs), (port, procs))
+CLASSIC_LATE_VOID(SetPortVisibleRegion, (void *port, void *region), (port, region))
+CLASSIC_LATE_VOID(SetPortClipRegion, (void *port, void *region), (port, region))
 
 static void q_set_port_procs(void *port, const void *procs)
 {
@@ -83,7 +87,11 @@ static void *q_new_port(void *ctx, struct classic_qd_rect *bounds, int is_color)
 	   of OpenPort and OpenCPort draws into the screen on a Mac, with no pixel image of its own in the program's heap (Imaging With QuickDraw,
 	   "Basic QuickDraw": its portBits is screenBits), so the pixels Darling gives it are the system's, not a block of the application zone, which
 	   a port the size of the screen would take a large part of. */
-	return _QDNewSystemGWorld(&world, is_color ? 0 : 1, bounds) == 0 ? world : NULL;
+	if (_QDNewSystemGWorld(&world, is_color ? 0 : 1, bounds) != 0)
+		return NULL;
+	if (!is_color)
+		_QDPortUseColorNumbers(world);
+	return world;
 }
 
 static void q_dispose_port(void *ctx, void *port)
@@ -153,6 +161,18 @@ static void q_set_port_bounds(void *ctx, void *port, const struct classic_qd_rec
 	classic_put16(p + 2, (uint16_t)r->left);
 	classic_put16(p + 4, (uint16_t)r->bottom);
 	classic_put16(p + 6, (uint16_t)r->right);
+}
+
+static void q_set_vis_region(void *ctx, void *port, void *region_handle)
+{
+	(void)ctx;
+	SetPortVisibleRegion(port, region_handle);
+}
+
+static void q_set_clip_region(void *ctx, void *port, void *region_handle)
+{
+	(void)ctx;
+	SetPortClipRegion(port, region_handle);
 }
 
 static void q_get_pen_location(void *ctx, void *port, struct classic_qd_point *out)
@@ -242,6 +262,18 @@ static void q_get_back_color(void *ctx, void *port, struct classic_qd_rgb *out)
 {
 	(void)ctx;
 	get_rgb(rec(port) + CLASSIC_CGP_RGBBKCOLOR, out);
+}
+
+static int32_t q_get_fg_color_index(void *ctx, void *port)
+{
+	(void)ctx;
+	return (int32_t)classic_get32(rec(port) + CLASSIC_GP_FGCOLOR);
+}
+
+static int32_t q_get_bk_color_index(void *ctx, void *port)
+{
+	(void)ctx;
+	return (int32_t)classic_get32(rec(port) + CLASSIC_GP_BKCOLOR);
 }
 
 static void q_set_back_color(void *ctx, void *port, const struct classic_qd_rgb *c)
@@ -361,6 +393,12 @@ static void q_set_port_pixmap(void *ctx, void *port, void *pm)
 	SetPort(cur);
 }
 
+static void q_set_address_mask(void *ctx, uint32_t mask, unsigned char (*owns)(const void *))
+{
+	(void)ctx;
+	_QDSetClassicAddressMask(mask, owns);
+}
+
 static void q_dispose_pixels(void *ctx, void *cookie)
 {
 	(void)ctx;
@@ -370,18 +408,19 @@ static void q_dispose_pixels(void *ctx, void *cookie)
 static const struct classic_qd_host carbon_qd = {
 	.new_port = q_new_port, .dispose_port = q_dispose_port, .set_port = q_set_port, .get_port = q_get_port,
 	.is_valid_port = q_is_valid_port, .set_program_address = q_set_program_address, .get_port_bounds = q_get_port_bounds, .set_port_bounds = q_set_port_bounds,
-	.get_pix_bounds = q_get_pix_bounds,
+	.get_pix_bounds = q_get_pix_bounds, .set_vis_region = q_set_vis_region, .set_clip_region = q_set_clip_region,
 	.get_pen_location = q_get_pen_location, .set_pen_location = q_set_pen_location, .get_pen_size = q_get_pen_size,
 	.set_pen_size = q_set_pen_size, .get_pen_mode = q_get_pen_mode, .set_pen_mode = q_set_pen_mode,
 	.get_pen_vis = q_get_pen_vis, .set_pen_vis = q_set_pen_vis, .get_text_font = q_get_text_font,
 	.set_text_font = q_set_text_font, .get_text_face = q_get_text_face, .set_text_face = q_set_text_face,
 	.get_text_mode = q_get_text_mode, .set_text_mode = q_set_text_mode, .get_text_size = q_get_text_size,
 	.set_text_size = q_set_text_size, .get_fore_color = q_get_fore_color, .set_fore_color = q_set_fore_color,
-	.get_back_color = q_get_back_color, .set_back_color = q_set_back_color, .get_rand_seed = q_get_rand_seed,
+	.get_back_color = q_get_back_color, .set_back_color = q_set_back_color, .get_fg_color_index = q_get_fg_color_index,
+	.get_bk_color_index = q_get_bk_color_index, .get_rand_seed = q_get_rand_seed,
 	.set_rand_seed = q_set_rand_seed, .is_record = q_is_record,
 	.set_port_pixels = q_set_port_pixels, .dispose_pixels = q_dispose_pixels, .set_record_bits = q_set_record_bits,
 	.screen_view = q_screen_view, .use_screen = q_use_screen,
-	.set_port_pixmap = q_set_port_pixmap, .device_pixmap = q_device_pixmap,
+	.set_port_pixmap = q_set_port_pixmap, .set_address_mask = q_set_address_mask, .device_pixmap = q_device_pixmap,
 };
 
 const struct classic_qd_host *classic_qd_carbon_host(void)

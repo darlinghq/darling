@@ -1,0 +1,109 @@
+#!/bin/sh
+# Runs a guest program under the host's Linux Valgrind.
+#
+# Valgrind instruments the mldr loader (a Linux ELF) and the Mach-O program and
+# its libraries that mldr loads into the same process. The guest keeps making
+# its Linux syscalls, which Valgrind understands.
+#
+# Usage: darling-valgrind [valgrind-options...] [--] <program> [arguments...]
+#
+# Options before the program are passed to Valgrind; everything from the first
+# non-option argument on (or after --) is the guest program and its arguments.
+# Use --tool=... to select a Valgrind tool; the default is Memcheck.
+# DARLING_LAUNCHER selects the darling launcher (default: darling from PATH).
+# VALGRIND selects the Valgrind executable (default: valgrind from PATH);
+# VALGRIND_LIB is passed on when set.
+
+set -eu
+
+usage() {
+	echo "usage: $0 [valgrind-options...] [--] <program> [arguments...]" >&2
+}
+
+die() {
+	echo "darling-valgrind: $*" >&2
+	exit 1
+}
+
+contains_blank() {
+	case $1 in
+	*[[:space:]]*) return 0 ;;
+	esac
+	return 1
+}
+
+[ $# -gt 0 ] || { usage; exit 2; }
+case $1 in
+-h|--help)
+	usage
+	exit 0
+	;;
+esac
+
+launcher=${DARLING_LAUNCHER:-darling}
+launcher_path=$(command -v "$launcher" 2>/dev/null) || die "cannot find the darling launcher '$launcher'"
+case $launcher_path in
+/*) ;;
+*) launcher_path=$(pwd)/$launcher_path ;;
+esac
+
+valgrind=${VALGRIND:-valgrind}
+valgrind_path=$(command -v "$valgrind" 2>/dev/null) || die "cannot find Valgrind '$valgrind'"
+case $valgrind_path in
+/*) ;;
+*) valgrind_path=$(pwd)/$valgrind_path ;;
+esac
+[ -x "$valgrind_path" ] || die "Valgrind '$valgrind_path' is not executable"
+contains_blank "$valgrind_path" && die "the path to Valgrind contains white space: $valgrind_path"
+
+env_path=$(command -v env 2>/dev/null) || die "cannot find env"
+case $env_path in
+/*) ;;
+*) env_path=$(pwd)/$env_path ;;
+esac
+contains_blank "$env_path" && die "the path to env contains white space: $env_path"
+
+case $(uname -m) in
+x86_64|amd64) arch=X86_64 ;;
+aarch64|arm64) arch=ARM64 ;;
+*) die "unsupported host architecture: $(uname -m)" ;;
+esac
+
+valgrind_options=
+while [ $# -gt 0 ]; do
+	case $1 in
+	--)
+		shift
+		break
+		;;
+	-*)
+		contains_blank "$1" && die "a Valgrind option contains white space: $1"
+		valgrind_options="${valgrind_options}${valgrind_options:+ }$1"
+		shift
+		;;
+	*)
+		break
+		;;
+	esac
+done
+[ $# -gt 0 ] || { usage; exit 2; }
+
+# The guest's TMPDIR (/private/tmp) does not exist on the host when Valgrind
+# starts, before mldr runs. /tmp exists on the host and is also a valid guest
+# path, so Valgrind and the guest program both get it.
+emulator="$env_path TMPDIR=/tmp"
+if [ -n "${VALGRIND_LIB:-}" ]; then
+	contains_blank "$VALGRIND_LIB" && die "VALGRIND_LIB contains white space: $VALGRIND_LIB"
+	emulator="$emulator VALGRIND_LIB=$VALGRIND_LIB"
+fi
+emulator="$emulator $valgrind_path"
+if [ -n "$valgrind_options" ]; then
+	emulator="$emulator $valgrind_options"
+fi
+
+# Set the emulator variables only for the command, through the guest's env(1),
+# so the container's own daemons are not started under Valgrind.
+exec "$launcher_path" shell "$env_path" \
+	"DARLING_EMULATOR_$arch=$emulator" \
+	"DARLING_EMULATOR_${arch}_REPLACE_NATIVE=1" \
+	"$@"

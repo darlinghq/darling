@@ -274,8 +274,12 @@ static _UIViewControllerExtras *extras(UIViewController *controller)
 - (void)setWantsFullScreenLayout:(BOOL)wants { extras(self)->_fullScreenLayout = wants; }
 - (BOOL)viewRespectsSystemMinimumLayoutMargins { return !extras(self)->_ignoresMinimumMargins; }
 - (void)setViewRespectsSystemMinimumLayoutMargins:(BOOL)respects { extras(self)->_ignoresMinimumMargins = !respects; }
-/* The horizontal margin of a regular width window. */
-- (NSDirectionalEdgeInsets)systemMinimumLayoutMargins { return (NSDirectionalEdgeInsets){0, 20, 0, 20}; }
+/* 16 in a narrow view and 20 in a wide one. GUESS: the limit; macOS 27.3 has 16 at a width of 380 and 20 at 500. */
+- (NSDirectionalEdgeInsets)systemMinimumLayoutMargins
+{
+	CGFloat margin = [self isViewLoaded] && [[self view] bounds].size.width < 414 ? 16 : 20;
+	return (NSDirectionalEdgeInsets){0, margin, 0, margin};
+}
 /* A form sheet keeps the keyboard up by default. */
 - (BOOL)disablesAutomaticKeyboardDismissal { return [self modalPresentationStyle] == UIModalPresentationFormSheet; }
 - (BOOL)performsActionsWhilePresentingModally { return !extras(self)->_noModalActions; }
@@ -299,14 +303,34 @@ static _UIViewControllerExtras *extras(UIViewController *controller)
 	_UIViewControllerExtras *info = extras(self);
 	if (info->_contentScrollViews == nil)
 		info->_contentScrollViews = [[NSMutableDictionary alloc] init];
-	/* Weak: the controller does not keep the scroll view alive. */
-	[info->_contentScrollViews setValue:scrollView != nil ? [NSValue valueWithNonretainedObject:scrollView] : nil
-	                             forKey:(id)@(edge)];
+	/* Weak: the controller does not keep the scroll view alive. One entry per edge, so that
+	 * setting several edges at once answers for each of them. */
+	for (NSUInteger bit = NSDirectionalRectEdgeTop; bit <= NSDirectionalRectEdgeTrailing; bit <<= 1)
+		if (edge & bit)
+			[info->_contentScrollViews setValue:scrollView != nil ? [NSValue valueWithNonretainedObject:scrollView] : nil
+			                             forKey:(id)@(bit)];
 }
 
 - (UIScrollView *)contentScrollViewForEdge:(NSDirectionalRectEdge)edge
 {
 	return [extras(self)->_contentScrollViews[@(edge)] nonretainedObjectValue];
+}
+
+/* GUESS: private precursor to setContentScrollView:forEdge:, observed at
+ * runtime; bitmask fan-out to setContentScrollView:forEdge: is unmeasured on
+ * macOS (test: tests/src/uikit_controllers_observable_scrollview.m). */
+- (void)_setObservableScrollView:(UIScrollView *)scrollView forEdges:(UIRectEdge)edges
+{
+	static const struct { UIRectEdge rect; NSDirectionalRectEdge dir; } map[] = {
+		{ UIRectEdgeTop, NSDirectionalRectEdgeTop },
+		{ UIRectEdgeLeft, NSDirectionalRectEdgeLeading },
+		{ UIRectEdgeBottom, NSDirectionalRectEdgeBottom },
+		{ UIRectEdgeRight, NSDirectionalRectEdgeTrailing },
+	};
+	for (size_t i = 0; i < sizeof(map) / sizeof(map[0]); i++) {
+		if (edges & map[i].rect)
+			[self setContentScrollView:scrollView forEdge:map[i].dir];
+	}
 }
 
 - (UIScrollView *)_barScrollViewForEdge:(NSDirectionalRectEdge)edge

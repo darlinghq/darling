@@ -124,6 +124,11 @@ int16_t classic_PBKillIOSync(void *pb);
 int16_t classic_OpenRFPerm(const void *name, int16_t vref, uint8_t permission);
 int16_t classic_OpenResFile(const void *name);
 void classic_CreateResFile(const void *name);
+/* HOpenResFile, FSpOpenResFile and CloseResFile, keeping the chain of resource maps that TopMapHndl heads */
+int16_t classic_HOpenResFile(int16_t volume, int32_t dir, const void *name, int8_t permission);
+int16_t classic_FSpOpenResFile(const void *spec, int8_t permission);
+void classic_CloseResFile(int16_t ref);
+void classic_update_resource_files(void);
 
 /* working directories */
 int16_t classic_PBOpenWDSync(void *pb);

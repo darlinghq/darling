@@ -17,8 +17,22 @@
  along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 */
 
-#include <Foundation/Foundation.h>
+#import <AppKit/NSView.h>
+#import <ContactsUI/CNContactPickerDelegate.h>
 
+NS_ASSUME_NONNULL_BEGIN
+
+// A popover to choose a contact, or one of its values.
+API_AVAILABLE(macos(10.11))
 @interface CNContactPicker : NSObject
 
+// The values to choose from. Without any, a contact is chosen.
+@property (copy) NSArray<NSString *> *displayedKeys;
+@property (weak, nullable) id<CNContactPickerDelegate> delegate;
+
+- (void)showRelativeToRect:(NSRect)positioningRect ofView:(NSView *)positioningView preferredEdge:(NSRectEdge)preferredEdge;
+- (void)close;
+
 @end
+
+NS_ASSUME_NONNULL_END

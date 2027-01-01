@@ -372,6 +372,9 @@
 #import <AVFoundation/AVCaptureSessionInternal.h>
 #import <AVFoundation/AVCaptureSessionInternalState.h>
 #import <AVFoundation/AVCaptureSession.h>
+#import <AVFoundation/AVCaptureMultiCamSession.h>
+#import <AVFoundation/AVCaptureSystemPressure.h>
+#import <AVFoundation/AVCapturePhotoOutput.h>
 #import <AVFoundation/AVCaptureVideoDataOutputCallbackData.h>
 #import <AVFoundation/AVCaptureVideoDataOutputInternal.h>
 #import <AVFoundation/AVCaptureVideoDataOutput.h>
@@ -501,6 +504,7 @@
 #import <AVFoundation/AVSampleBufferDisplayLayerContentLayer.h>
 #import <AVFoundation/AVSampleBufferDisplayLayerInternal.h>
 #import <AVFoundation/AVSampleBufferDisplayLayer.h>
+#import <AVFoundation/AVSampleBufferVideoRenderer.h>
 #import <AVFoundation/AVVideoPerformanceMetricsInternal.h>
 #import <AVFoundation/AVVideoPerformanceMetrics.h>
 #import <AVFoundation/AVAssetCollectionInspector.h>

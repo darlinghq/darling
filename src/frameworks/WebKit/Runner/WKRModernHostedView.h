@@ -23,5 +23,9 @@
 
 #import "WKRHostedView.h"
 
+@class WKWebsiteDataStore;
+
 @interface WKRModernHostedView : WKRHostedView
+// The configuration of the view made next.
++ (void)prepareWebsiteDataStore:(WKWebsiteDataStore *)store URLSchemes:(NSArray<NSString *> *)schemes;
 @end

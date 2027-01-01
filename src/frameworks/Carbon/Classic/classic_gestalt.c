@@ -64,6 +64,10 @@ static const struct {
 		ENV_MACH_UNKNOWN },
 };
 
+/* FUNCTION MySelectorFunction (selector: OSType; VAR response: LongInt): OSErr, as Mixed Mode procInfo: Pascal, a word result, two long
+   parameters */
+enum { SELECTOR_FUNCTION_PROC_INFO = 0x3E0 };
+
 static struct {
 	int ready;
 	int cfm68k;
@@ -74,7 +78,7 @@ static struct {
 enum { MAX_REGISTERED = 16 };
 static struct registered {
 	uint32_t selector, proc_info;
-	uint8_t reg;  /* a register-based 68k selector function (NewGestalt trap): D0 in, A0 and D0 out; else proc_info says (CFM-68K) */
+	uint8_t by_address;  /* registered by the 68k trap: proc is the function's address, which ReplaceGestalt gives back */
 	struct classic_cb_slot slot;
 } registry[MAX_REGISTERED];
 static unsigned registered_count;
@@ -122,6 +126,8 @@ static int serves(uint32_t sel, int32_t *v)
 	case SEL('m', 'a', 'c', 'h'): *v = MODELS[env.model].machine; return 1;
 	case SEL('c', 'p', 'u', 't'): *v = MODELS[env.model].cput; return 1;
 	case SEL('p', 'r', 'o', 'c'): *v = MODELS[env.model].proc; return 1;
+	/* gestaltAppleEventsPresent (bit 0): the Apple Event Manager's traps are served (GUESS C36) */
+	case SEL('e', 'v', 'n', 't'): *v = 1 << 0; return 1;
 	case SEL('f', 'p', 'u', ' '): *v = MODELS[env.model].fpu; return 1;
 	case SEL('m', 'm', 'u', ' '): *v = MODELS[env.model].mmu; return 1;
 	case SEL('a', 'd', 'd', 'r'): *v = MODELS[env.model].addr; return 1;
@@ -164,27 +170,16 @@ int16_t classic_gestalt_new(const struct classic_glue_env *genv, uint32_t select
 }
 
 /* NewGestalt as the trap $A3AD makes it (Inside Macintosh: Operating System Utilities, Gestalt Manager, "NewGestalt" and "MySelectorFunction"):
-   proc is the address of a selector function that takes the selector in D0 and gives the response in A0 and the OSErr in D0. The registry is
-   the one of classic_gestalt_new; the function runs on the engine through env->call68k_regs. Not enforced: the book wants the function in the
-   system heap (gestaltLocationErr otherwise), and a program that keeps it in its own heap is served too (GUESS C147). */
-int16_t classic_gestalt_new_reg(const struct classic_glue_env *genv, uint32_t selector, uint32_t proc)
+   proc is the address of the selector function, which is a Pascal function whatever registers passed it to the trap. The registry is the one of
+   classic_gestalt_new. Not enforced: the book wants the function in the system heap (gestaltLocationErr otherwise), and a program that keeps
+   it in its own heap is served too (GUESS C147). */
+int16_t classic_gestalt_new_68k(const struct classic_glue_env *genv, uint32_t selector, uint32_t proc)
 {
-	int32_t v;
+	int16_t err = classic_gestalt_new(genv, selector, proc, SELECTOR_FUNCTION_PROC_INFO);
 
-	if (!env.ready)
-		return gestaltUnknownErr;
-	if (proc == 0 || genv->call68k_regs == NULL)
-		return paramErr;
-	if (serves(selector, &v) || registered_for(selector))
-		return gestaltDupSelectorErr;
-	if (registered_count == MAX_REGISTERED)
-		return memFullErr;
-	registry[registered_count].selector = selector;
-	registry[registered_count].reg = 1;
-	registry[registered_count].slot.proc = proc;
-	registry[registered_count].slot.env = *genv;
-	registered_count++;
-	return noErr;
+	if (err == noErr)
+		registry[registered_count - 1].by_address = 1;
+	return err;
 }
 
 /* ReplaceGestalt ($A5AD): a registered selector function is replaced and the old one's address comes back. A selector that the table answers
@@ -199,7 +194,7 @@ int16_t classic_gestalt_replace(const struct classic_glue_env *genv, uint32_t se
 	*old = 0;
 	if (!env.ready)
 		return gestaltUnknownErr;
-	if (proc == 0 || genv->call68k_regs == NULL)
+	if (proc == 0 || genv->call68k == NULL)
 		return paramErr;
 	for (i = 0; i < registered_count; i++)
 		if (registry[i].selector == selector)
@@ -211,13 +206,13 @@ int16_t classic_gestalt_replace(const struct classic_glue_env *genv, uint32_t se
 			return memFullErr;
 		f = &registry[registered_count++];
 		f->selector = selector;
-	} else if (f->reg) {
+	} else if (f->by_address) {
 		*old = f->slot.proc;
 	} else {
 		return paramErr;  /* a CFM-68K descriptor: not replaced by an address */
 	}
-	f->reg = 1;
-	f->proc_info = 0;
+	f->by_address = 1;
+	f->proc_info = SELECTOR_FUNCTION_PROC_INFO;
 	f->slot.proc = proc;
 	f->slot.env = *genv;
 	return noErr;
@@ -227,21 +222,11 @@ int16_t classic_gestalt_replace(const struct classic_glue_env *genv, uint32_t se
 static int16_t run_selector_function(const struct registered *f, int32_t *response)
 {
 	uint8_t block[4] = { 0 };
-	uint32_t d0 = 0, a0 = 0;
 	const uint32_t args[2] = { f->selector, 0 };  /* argument 1 is the block's guest address, which the engine fills in */
 	const struct classic_cb_buf buf = { 1, block, sizeof block, 0 };
 	uint32_t result = 0;
 	int16_t err;
 
-	if (f->reg) {  /* the registers of the 68k interface: the selector in D0, the response in A0 and the result in D0 on return */
-		if (f->slot.env.call68k_regs(f->slot.env.call_ctx, f->slot.proc, f->selector, &d0, &a0) != NULL) {
-			*response = 0;
-			return gestaltUnknownErr;
-		}
-		err = (int16_t)d0;
-		*response = err == noErr ? (int32_t)a0 : 0;
-		return err;
-	}
 	/* not classic_cb_invoke, which answers 0 when the engine could not run the routine: that would read as noErr (IM: Could not obtain the response) */
 	if (f->slot.env.call68k(f->slot.env.call_ctx, f->slot.proc, f->proc_info, args, &buf, 1, &result) != NULL) {
 		*response = 0;

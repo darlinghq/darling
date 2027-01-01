@@ -307,7 +307,7 @@ static void unpatched_loadseg_refuses(const char *gen, const char *prebuilt)
 {
 	static struct sc s;
 	struct classic_host h;
-	struct classic_segio io = { &s, sl_at, sl_load, sl_release };
+	struct classic_segio io = { &s, sl_at, NULL, sl_load, sl_release };
 	uint8_t entry_before[8];
 
 	if (!setup(&s, gen, prebuilt))

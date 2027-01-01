@@ -20,6 +20,7 @@
 #ifndef _PHOTOSUI_MACOS_H_
 #define _PHOTOSUI_MACOS_H_
 
+#import <PhotosUI/PHPicker.h>
 #import <PhotosUI/PHProjectElement.h>
 #import <PhotosUI/PHProjectInfo.h>
 #import <PhotosUI/PHProjectTypeDescription.h>

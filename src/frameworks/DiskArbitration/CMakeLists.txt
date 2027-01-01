@@ -34,4 +34,10 @@ add_framework(DiskArbitration
 		CoreFoundation
 )
 
+if (DARLING_PPC)
+	darling_ppc_framework(DiskArbitration
+		SOURCES ${da_SRCS}
+		LIBRARIES CoreFoundation)
+endif ()
+
 add_subdirectory(diskarbitrationd)

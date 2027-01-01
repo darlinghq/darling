@@ -59,13 +59,13 @@
 
 - (NSURLRequest *)originalRequest
 {
-    [NSException raise:NSGenericException format:@"AVAssetDownloadTask does not support originalRequest property"];
+    [NSException raise:NSGenericException format:@"An asset download has no originalRequest"];
     return nil;
 }
 
 - (NSURLResponse *)response
 {
-    [NSException raise:NSGenericException format:@"AVAssetDownloadTask does not support response property"];
+    [NSException raise:NSGenericException format:@"An asset download has no response"];
     return nil;
 }
 
@@ -233,7 +233,7 @@
 
 static void refuse(NSString *kind)
 {
-    [NSException raise:NSGenericException format:@"AVAssetDownloadURLSession does not support %@", kind];
+    [NSException raise:NSGenericException format:@"This session only downloads assets, it makes no %@", kind];
 }
 
 @implementation AVAssetDownloadURLSession
@@ -243,7 +243,7 @@ static void refuse(NSString *kind)
 + (AVAssetDownloadURLSession *)sessionWithConfiguration:(NSURLSessionConfiguration *)configuration assetDownloadDelegate:(id <AVAssetDownloadDelegate>)delegate delegateQueue:(NSOperationQueue *)delegateQueue
 {
     if (![configuration identifier])
-        [NSException raise:NSInvalidArgumentException format:@"Can only create an AVAssetDownloadURLSession from a background configuration"];
+        [NSException raise:NSInvalidArgumentException format:@"Asset downloads need a background session configuration"];
     AVAssetDownloadURLSession *session = [[[self alloc] init] autorelease];
     session->_configuration = [configuration copy];
     session->_delegate = [delegate retain];
@@ -282,7 +282,7 @@ static void refuse(NSString *kind)
 {
     @synchronized (self) {
         if (_invalid)
-            [NSException raise:NSGenericException format:@"Task created in a session that has been invalidated"];
+            [NSException raise:NSGenericException format:@"The session is invalid, it makes no more downloads"];
         AVAssetDownloadTask *task = [[[AVAssetDownloadTask alloc] _initWithSession:self asset:asset options:options identifier:++_lastIdentifier] autorelease];
         [_tasks addObject:task];
         return task;

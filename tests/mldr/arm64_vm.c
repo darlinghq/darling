@@ -7,11 +7,13 @@
 
 #include <errno.h>
 #include <linux/futex.h>
+#include <pthread.h>
 #include <sched.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
+#include <sys/uio.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -377,6 +379,35 @@ static void test_fork_advice(size_t page)
 	emu_arm64_vm_destroy(&vm);
 }
 
+// Copies need the mappings only to stay as they are: they finish while another thread holds the lock shared.
+static void test_copies_share_the_lock(size_t page)
+{
+	struct emu_arm64_vm vm = EMU_ARM64_VM_INITIALIZER;
+	uint64_t owner;
+	char* initial = calloc(1, page);
+	CHECK(initial);
+	memcpy(initial, "abcd", 4);
+	const long start = emu_arm64_vm_map_owned(&vm, page, initial, PROT_READ | PROT_WRITE, &owner);
+	free(initial);
+	CHECK(start > 0);
+	const uintptr_t address = (uintptr_t)start;
+	char copy[5] = "";
+	const struct emu_arm64_vm_output outputs[] = { { address, "x", 1 }, { address + 1, "y", 1 } };
+	const struct iovec to = { (void*)(address + 8), 5 }, from = { (void*)address, 5 };
+
+	alarm(20); // an exclusive lock would wait forever
+	CHECK(pthread_rwlock_rdlock(&vm.lock) == 0);
+	CHECK(emu_arm64_vm_write_outputs(&vm, outputs, 2));
+	CHECK(emu_arm64_vm_write_owned(&vm, address + 2, "z", 1, owner));
+	CHECK(emu_arm64_vm_read_vectors(&vm, &to, 1, &from, 1, SIZE_MAX) == 5);
+	CHECK(pthread_rwlock_unlock(&vm.lock) == 0);
+	alarm(0);
+
+	CHECK(emu_arm64_vm_read(&vm, address + 8, copy, sizeof(copy), false) && strcmp(copy, "xyzd") == 0);
+	CHECK(emu_arm64_vm_unmap(&vm, address, page) == 0);
+	emu_arm64_vm_destroy(&vm);
+}
+
 static void test_owned_memory(size_t page)
 {
 	struct emu_arm64_vm vm = EMU_ARM64_VM_INITIALIZER;
@@ -455,6 +486,7 @@ int main(void)
 	test_futex_unmap(page);
 	test_syscall_buffers(page);
 	test_fork_advice(page);
+	test_copies_share_the_lock(page);
 	test_owned_memory(page);
 	return 0;
 }

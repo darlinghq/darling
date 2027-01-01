@@ -20,9 +20,11 @@
 
 #import <QTKit/QTMovieView.h>
 #import <QTKit/QTMovie.h>
+#if !defined(__ppc__)
 #import "QTMoviePrivate.h"
 #import <AVFoundation/AVFoundation.h>
 #import <QuartzCore/QuartzCore.h>
+#endif
 #import <AppKit/NSColor.h>
 #import <AppKit/NSGraphics.h>
 #import <objc/runtime.h>
@@ -37,7 +39,9 @@ static const CGFloat QTMovieViewControllerHeight = 16.0;
 @interface QTMovieViewState : NSObject {
 @public
     QTMovie *movie;
+#if !defined(__ppc__)
     AVPlayerLayer *playerLayer;
+#endif
     BOOL controllerVisible;
     BOOL preservesAspectRatio;
     BOOL editable;
@@ -58,9 +62,11 @@ static const CGFloat QTMovieViewControllerHeight = 16.0;
 
 - (void)dealloc
 {
+#if !defined(__ppc__)
     [playerLayer removeFromSuperlayer];
     playerLayer.player = nil;
     [playerLayer release];
+#endif
     [movie release];
     [fillColor release];
     [super dealloc];
@@ -84,6 +90,7 @@ static char QTMovieViewStateKey;
 
 - (void)_layoutPlayerLayer
 {
+#if !defined(__ppc__)
     CGRect frame = NSRectToCGRect([self movieBounds]);
     AVPlayerLayer *layer = [self _state]->playerLayer;
     if (layer && !CGRectEqualToRect(layer.frame, frame)) {
@@ -92,6 +99,7 @@ static char QTMovieViewStateKey;
         layer.frame = frame;
         [CATransaction commit];
     }
+#endif
 }
 
 - (QTMovie *)movie
@@ -105,13 +113,16 @@ static char QTMovieViewStateKey;
     if (state->movie == movie)
         return;
 
+#if !defined(__ppc__)
     [state->playerLayer removeFromSuperlayer];
     state->playerLayer.player = nil;
     [state->playerLayer release];
     state->playerLayer = nil;
+#endif
     [state->movie release];
     state->movie = [movie retain];
 
+#if !defined(__ppc__)
     if (movie) {
         [self setWantsLayer:YES];
         AVPlayerLayer *layer = [AVPlayerLayer playerLayerWithPlayer:[movie _player]];
@@ -120,6 +131,7 @@ static char QTMovieViewStateKey;
         [self.layer addSublayer:layer];
         [self _layoutPlayerLayer];
     }
+#endif
     [self setNeedsDisplay:YES];
 }
 
@@ -167,7 +179,9 @@ static char QTMovieViewStateKey;
 {
     QTMovieViewState *state = [self _state];
     state->preservesAspectRatio = preserves;
+#if !defined(__ppc__)
     state->playerLayer.videoGravity = preserves ? AVLayerVideoGravityResizeAspect : AVLayerVideoGravityResize;
+#endif
 }
 
 - (NSColor *)fillColor

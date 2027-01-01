@@ -8,6 +8,8 @@
 #include <dispatch/dispatch.h>
 #include <stdio.h>
 
+#pragma clang diagnostic ignored "-Wunguarded-availability-new"
+
 static int failures = 0;
 #define CHECK(cond) do { int ok_ = (cond) ? 1 : 0; printf("%s: %s\n", ok_ ? "PASS" : "FAIL", #cond); if (!ok_) failures++; } while (0)
 
@@ -97,6 +99,7 @@ int main(void)
 	CHECK(ASAuthorizationWebBrowserPublicKeyCredentialManagerAuthorizationStateAuthorized == 0);
 	CHECK(ASAuthorizationWebBrowserPublicKeyCredentialManagerAuthorizationStateDenied == 1);
 	CHECK(ASAuthorizationWebBrowserPublicKeyCredentialManagerAuthorizationStateNotDetermined == 2);
+	CHECK(ASAuthorizationWebBrowserPublicKeyCredentialManager.isDeviceConfiguredForPasskeys == NO);
 	ASAuthorizationWebBrowserPublicKeyCredentialManager *manager =
 		[[[ASAuthorizationWebBrowserPublicKeyCredentialManager alloc] init] autorelease];
 	CHECK(manager.authorizationStateForPlatformCredentials ==

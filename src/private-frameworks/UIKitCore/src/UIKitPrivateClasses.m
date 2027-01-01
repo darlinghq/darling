@@ -23,7 +23,7 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 // properties of a new instance) on macOS 26.7.3. The classes' other methods are not known: a call to one raises, naming
 // the method. Exceptions are the methods under Tabs, which News calls; they were measured by calling them. Test: tests/src/uikit_private_classes.m
 //
-// Only the name and superclass are known of _UICoreUIEffect, _UISheetPresentationController, _UIVisualEffectSubview,
+// Only the name and superclass are known of _UICoreUIEffect, _UIRemoteViewController, _UISheetPresentationController, _UIVisualEffectSubview,
 // UISOpenURLAction, UITextInteractionAssistant, UITextEffectsWindow and the two window classes above it; what
 // _UICellAccessoryConfiguration does was measured on its subclasses.
 //
@@ -141,6 +141,11 @@ DEFINE_CLASS(UITextEffectsWindow, UIAutoRotatingWindow)
 @end
 
 @interface _UIVisualEffectBackdropView : _UIVisualEffectSubview
+/* GUESS: NSInteger renderMode (defaults to 0) and strong nullable id captureGroup
+ * (defaults to nil); not yet measured on macOS. Darling stores both without
+ * altering backdrop rendering. */
+@property (nonatomic) NSInteger renderMode;
+@property (nonatomic, strong, nullable) id captureGroup;
 @end
 
 @implementation _UIVisualEffectBackdropView
@@ -183,6 +188,7 @@ DEFINE_CLASS(UITextEffectsWindow, UIAutoRotatingWindow)
 #pragma mark - Controllers, transitions and sheets
 
 DEFINE_CLASS(UIApplicationRotationFollowingController, UIViewController)
+DEFINE_CLASS(_UIRemoteViewController, UIViewController)
 DEFINE_CLASS(_UISheetPresentationController, UISheetPresentationController)
 DEFINE_CLASS(_UISheetAnimationController, NSObject)
 DEFINE_CLASS(_UISheetDetent, UISheetPresentationControllerDetent)
@@ -437,7 +443,9 @@ DEFINE_CLASS(UIWKTextInteractionAssistant, UITextInteractionAssistant)
 #define NO_INIT - (instancetype)init { RAISE_FOR_INIT(NSInternalInconsistencyException); return nil; }
 
 DEFINE_INTERACTION(_UIScrollPocketCollectorInteraction)
-DEFINE_INTERACTION(_UIScrollPocketContainerInteraction, NO_INIT)
+// Scroll pocket container interaction initialized for a scroll view edge. Test: tests/src/uikit_private_methods.m
+DEFINE_INTERACTION(_UIScrollPocketContainerInteraction, NO_INIT
+	- (instancetype)initWithScrollView:(UIScrollView *)scrollView edge:(UIRectEdge)edge { return [super init]; })
 // News makes one with this initializer. Test: tests/src/uikit_private_methods.m
 DEFINE_INTERACTION(_UIScrollPocketInteraction, NO_INIT
 	- (instancetype)initWithScrollView:(UIScrollView *)scrollView edge:(UIRectEdge)edge style:(NSInteger)style { return [super init]; })

@@ -13,6 +13,7 @@
 
 #include "classic_be.h"
 #include "classic_driver.h"
+#include "classic_floppy.h"
 #include "classic_glue.h"
 #include "classic_late.h"
 #include "classic_toolbox.h"
@@ -20,12 +21,14 @@
 #include "classic_video.h"
 #include "classic_zone.h"
 #include "classic_internal.h"
+#include "classic_reshandle.h"
 
 /* The File Manager host test links without the DRVR subsystem; a full classic launch supplies it. */
 extern int classic_driver_open_named(const uint8_t *, void *, int16_t *, int16_t *) __attribute__((weak));
 extern int classic_driver_has_ref(int16_t) __attribute__((weak));
 extern int16_t classic_driver_close(int16_t) __attribute__((weak));
 extern int16_t classic_driver_dispatch(void *, enum classic_driver_call) __attribute__((weak));
+extern int classic_floppy_empty_drive(int16_t) __attribute__((weak));
 
 enum {
 	PB_IORESULT = 16, PB_IONAMEPTR = 18, PB_IOVREFNUM = 22, PB_IOREFNUM = 24,
@@ -41,8 +44,8 @@ enum {
 	ROOT_DIR_ID = 2,                                        /* fsRtDirID */
 	STARTUP_VREF = -100,                                    /* kBootVolumeRefNum: the startup volume */
 	FSSPEC_SIZE = 70,
-	PB_IOVDRVINFO = 72,                                     /* ioVDrvInfo of VolumeParam: the drive number of the volume */
-	VOL_ONLIN_ERR = -55, NS_DRV_ERR = -56,
+	PB_IOVDRVINFO = 66,                                     /* ioVDrvInfo of VolumeParam: the drive number of the volume */
+	VOL_ONLIN_ERR = -55, NS_DRV_ERR = -56, OFF_LIN_ERR = -65,
 	READ_ERR = -19, NSV_ERR = -35, FNF_ERR = -43, PARAM_ERR = -50, TMWDO_ERR = -121, EOF_ERR = -39, FRAG_NO_MEMORY = -2809, FS_FROM_START = 1,
 };
 
@@ -82,6 +85,11 @@ CLASSIC_LATE(int16_t, PBAllocContigSync, (void *pb), (pb))
 CLASSIC_LATE(int16_t, PBFlushFileSync, (void *pb), (pb))
 CLASSIC_LATE(int16_t, PBCatSearchSync, (void *pb), (pb))
 CLASSIC_LATE(int16_t, HOpenResFile, (int16_t volume, int32_t dir, const void *name, int8_t permission), (volume, dir, name, permission))
+CLASSIC_LATE(int16_t, FSpOpenResFile, (const void *spec, int8_t permission), (spec, permission))
+CLASSIC_LATE_VOID(CloseResFile, (int16_t ref), (ref))
+CLASSIC_LATE_VOID(UpdateResFile, (int16_t ref), (ref))
+CLASSIC_LATE(int16_t, GetTopResourceFile, (int16_t *ref), (ref))
+CLASSIC_LATE(int16_t, GetNextResourceFile, (int16_t ref, int16_t *next), (ref, next))
 CLASSIC_LATE_VOID(HCreateResFile, (int16_t volume, int32_t dir, const void *name), (volume, dir, name))
 CLASSIC_LATE(int16_t, FSMakeFSSpec, (int16_t volume, int32_t dir, const void *name, void *spec), (volume, dir, name, spec))
 CLASSIC_LATE(int16_t, FSpOpenDF, (const void *spec, int8_t permission, int16_t *ref), (spec, permission, ref))
@@ -497,9 +505,9 @@ int16_t classic_PBEject(void *pb) { return volume_style(PBUnmountVol, pb, 0); }
    that is not there), the result codes the book lists for OffLine (GUESS.tsv F4). */
 int16_t classic_PBOffLine(void *pb) { return volume_style(PBUnmountVol, pb, 0); }
 
-/* MountVol mounts the volume in the drive that ioVRefNum numbers. Darling has no disk drives: the only drive number that exists is the one the
-   startup volume reports in ioVDrvInfo (when it is not 0), and that volume is on line already (volOnLinErr); any other number names no drive
-   (nsDrvErr), both result codes of the book's list for MountVol (GUESS.tsv F5). */
+/* MountVol mounts the volume in the drive that ioVRefNum numbers. A volume is on a drive (ioVDrvInfo) while it is mounted, so that a number
+   which names one gives volOnLinErr. A floppy drive without a disk gives offLinErr, and any other number names no drive (nsDrvErr): result
+   codes of the book's list for MountVol (GUESS.tsv F5). */
 int16_t classic_PBMountVol(void *block)
 {
 	uint8_t *pb = block, info[128];
@@ -509,10 +517,11 @@ int16_t classic_PBMountVol(void *block)
 		return PARAM_ERR;
 	drive = (int16_t)classic_get16(pb + PB_IOVREFNUM);
 	memset(info, 0, sizeof info);
+	classic_put16(info + PB_IOVREFNUM, (uint16_t)drive);
 	err = PBHGetVInfoSync(info);
 	if (err == 0 && drive != 0 && drive == (int16_t)classic_get16(info + PB_IOVDRVINFO))
 		return finish(pb, VOL_ONLIN_ERR);
-	return finish(pb, NS_DRV_ERR);
+	return finish(pb, classic_floppy_empty_drive != NULL && classic_floppy_empty_drive(drive) ? OFF_LIN_ERR : NS_DRV_ERR);
 }
 
 /* PBGetVol: the default volume's name (at ioNamePtr) and its reference number: the working directory reference number of the default directory
@@ -806,7 +815,7 @@ int16_t classic_OpenRFPerm(const void *name, int16_t vref, uint8_t permission)
 		LMSetResErr(err);
 		return -1;
 	}
-	return HOpenResFile(vol, dir, name, (int8_t)permission);
+	return classic_HOpenResFile(vol, dir, name, (int8_t)permission);
 }
 
 int16_t classic_OpenResFile(const void *name)
@@ -1017,20 +1026,52 @@ static int16_t read_at(int16_t ref, uint32_t offset, void *buf, int32_t count)
 }
 
 /* TopMapHndl, the handle to the resource map of the most recently opened resource file (Inside Macintosh volume I, "The Resource Manager", and More
-   Macintosh Toolbox, "Resource Manager", the resource map): at the start that is the application's own file. The map is the one the file has, after
-   the copy of the resource header the map begins with, and with the two fields that only the map in memory has filled in: the handle to the next
-   map (none) and the file's reference number. A program may read the map to find its resources in the file and then read them from the file
-   itself, with Read on the reference number. The block is a copy that Darling's Resource Manager does not use, and the global stays on the
-   application's map (GUESS RM5). Only for a heap that is the classic layer's zone, where the program reaches the handle. */
-void classic_files_publish_top_map(struct classic_zone *zone, const struct classic_glue_env *env, int16_t ref)
+   Macintosh Toolbox, "Resource Manager", the resource map). Each map in memory has the handle to the next one, so that the maps form a chain from the
+   newest file to the application's own, and each has its file's reference number: a program finds the map of a file it opened by walking the chain.
+   The map is the one the file has, after the copy of the resource header it begins with, with those two fields filled in. The blocks are copies that
+   Darling's Resource Manager does not use: changes to the resources do not show in them (GUESS RM5). Only for a heap that is the classic layer's
+   zone, where the program reaches the handles. */
+enum { MAP_NEXT = 16, MAP_REF = 20, MAP_FIXED = 22, MAX_MAPS = 64 };
+
+static struct {
+	struct classic_zone *zone;
+	const struct classic_glue_env *env;
+	struct { int16_t ref; uint32_t handle; int32_t length; } map[MAX_MAPS];
+	int n;
+} top_maps;
+
+/* The block of a map, or NULL: a program can write the chain's handles and dispose of the blocks, so a handle is followed only if it is one of
+   the zone's with room for the map's fixed fields */
+static uint8_t *map_block(uint32_t handle)
+{
+	if (classic_zone_handle_size(top_maps.zone, handle) < MAP_FIXED)
+		return NULL;
+	return cg_host(top_maps.env, classic_zone_deref(top_maps.zone, handle));
+}
+
+/* The low memory global, or NULL */
+static uint8_t *top_map_global(void)
 {
 	struct classic_error err = { 0 };
-	uint8_t header[16], *block, *low;
-	uint32_t map_at, map_len, h, at;
-	int32_t eof = 0;
+	uint8_t *low = cg_host(top_maps.env, top_maps.env->lowmem);
+	uint32_t at;
 
-	if (zone == NULL || env == NULL || ref <= 0 || (low = cg_host(env, env->lowmem)) == NULL)
+	return low != NULL && classic_lowmem_address("TopMapHndl", 4, &at, &err) == CLASSIC_OK ? low + at : NULL;
+}
+
+/* Puts the map of a newly opened file at the head of the chain; a file that is open already keeps its place */
+static void top_map_opened(int16_t ref)
+{
+	uint8_t header[16], *block, *top;
+	uint32_t map_at, map_len, h;
+	int32_t eof = 0;
+	int i;
+
+	if (top_maps.zone == NULL || ref <= 0 || top_maps.n == MAX_MAPS || (top = top_map_global()) == NULL)
 		return;
+	for (i = 0; i < top_maps.n; i++)
+		if (top_maps.map[i].ref == ref)
+			return;
 	if (read_at(ref, 0, header, sizeof header) != 0 || GetEOF(ref, &eof) != 0)
 		goto rewind;
 	map_at = classic_get32(header + 4);
@@ -1038,21 +1079,113 @@ void classic_files_publish_top_map(struct classic_zone *zone, const struct class
 	/* the map's fixed part is 28 bytes, then the type list; all of it inside the fork */
 	if (map_len < 28 || map_at > (uint32_t)eof || map_len > (uint32_t)eof - map_at)
 		goto rewind;
-	if ((h = classic_zone_new_handle(zone, (int32_t)map_len, 1)) == 0)
+	if ((h = classic_zone_new_handle(top_maps.zone, (int32_t)map_len, 1)) == 0)
 		goto rewind;
-	block = cg_host(env, classic_zone_deref(zone, h));
-	if (read_at(ref, map_at, block, (int32_t)map_len) != 0) {
-		classic_zone_dispose_handle(zone, h);
+	block = map_block(h);
+	if (block == NULL || read_at(ref, map_at, block, (int32_t)map_len) != 0) {
+		classic_zone_dispose_handle(top_maps.zone, h);
 		goto rewind;
 	}
 	memcpy(block, header, sizeof header);
-	classic_put32(block + 16, 0);
-	classic_put16(block + 20, (uint16_t)ref);
-	if (classic_lowmem_address("TopMapHndl", 4, &at, &err) == CLASSIC_OK)
-		classic_put32(low + at, h);
+	memcpy(block + MAP_NEXT, top, 4);
+	classic_put16(block + MAP_REF, (uint16_t)ref);
+	classic_put32(top, h);
+	top_maps.map[top_maps.n].ref = ref;
+	top_maps.map[top_maps.n].length = (int32_t)map_len;
+	top_maps.map[top_maps.n++].handle = h;
 rewind:
 	/* the program finds the mark where a newly opened path has it */
 	SetFPos(ref, FS_FROM_START, 0);
+}
+
+/* Takes the map of a file that is being closed out of the chain */
+static void top_map_closed(int16_t ref)
+{
+	uint8_t *top, *link, *block, *own;
+	uint32_t h, at;
+	int i, k;
+
+	if (top_maps.zone == NULL || (top = top_map_global()) == NULL)
+		return;
+	for (i = 0; i < top_maps.n && top_maps.map[i].ref != ref; i++)
+		;
+	if (i == top_maps.n)
+		return;
+	h = top_maps.map[i].handle;
+	/* still the block made here: the program may have disposed of it, and the handle may serve something else by now */
+	own = classic_zone_handle_size(top_maps.zone, h) == top_maps.map[i].length ? map_block(h) : NULL;
+	if (own != NULL && classic_get16(own + MAP_REF) != (uint16_t)ref)
+		own = NULL;
+	if (own != NULL) {
+		link = top;
+		for (k = 0; k < MAX_MAPS && link != NULL; k++) {
+			at = classic_get32(link);
+			if (at == h) {
+				memcpy(link, own + MAP_NEXT, 4);
+				break;
+			}
+			block = at != 0 ? map_block(at) : NULL;
+			link = block != NULL ? block + MAP_NEXT : NULL;
+		}
+		classic_zone_dispose_handle(top_maps.zone, h);
+	}
+	top_maps.map[i] = top_maps.map[--top_maps.n];
+}
+
+/* Starts the chain with the application's file */
+void classic_files_publish_top_map(struct classic_zone *zone, const struct classic_glue_env *env, int16_t ref)
+{
+	uint8_t *top;
+
+	top_maps.zone = env != NULL ? zone : NULL;
+	top_maps.env = env;
+	top_maps.n = 0;
+	if (top_maps.zone == NULL || (top = top_map_global()) == NULL)
+		return;
+	classic_put32(top, 0);
+	top_map_opened(ref);
+}
+
+int16_t classic_HOpenResFile(int16_t volume, int32_t dir, const void *name, int8_t permission)
+{
+	int16_t ref = HOpenResFile(volume, dir, name, permission);
+
+	top_map_opened(ref);
+	return ref;
+}
+
+int16_t classic_FSpOpenResFile(const void *spec, int8_t permission)
+{
+	int16_t ref = FSpOpenResFile(spec, permission);
+
+	top_map_opened(ref);
+	return ref;
+}
+
+void classic_CloseResFile(int16_t ref)
+{
+	classic_reshandles_write_back();
+	top_map_closed(ref);
+	CloseResFile(ref);
+}
+
+/* Writes what the program added or changed in every resource file of its chain and never wrote itself, as the quit of an application
+   does (Inside Macintosh volume I, "The Resource Manager": the files are closed, which updates them). The files are updated and left
+   open: the process ends next, and until then other parts of it may still read them. The bottom file of the chain is the System
+   file (SysMap), which is not the program's. */
+void classic_update_resource_files(void)
+{
+	int16_t ref = 0, next;
+
+	if (GetTopResourceFile(&ref) != 0)
+		return;
+	classic_reshandles_write_back();
+	for (; ref > 0; ref = next) {
+		next = 0;
+		if (GetNextResourceFile(ref, &next) != 0 || next <= 0)
+			break;
+		UpdateResFile(ref);
+	}
 }
 
 /* Reads length bytes of the data fork of the file a specification names, from offset (GUESS C153): length 0 is to the end of the fork. A range

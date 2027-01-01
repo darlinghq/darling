@@ -144,7 +144,7 @@ static void testCatalog(Class catalogClass, NSString *car, BOOL catalyst) {
     CHECK([appearances containsObject: darkName], "%s: appearanceNames %s", flavor, [[appearances description] UTF8String]);
     // Every asset, whatever its kind.
     NSArray *images = [catalog allImageNames];
-    NSArray *expectedNames = [NSArray arrayWithObjects: @"Blob", @"GrayColor", @"Mask", @"Mood", @"PairColor", @"PlainColor",
+    NSArray *expectedNames = [NSArray arrayWithObjects: @"Blob", @"GrayColor", @"Mask", @"Mood", @"Packed", @"PairColor", @"PlainColor",
                                                         @"Scales", @"Vector", nil];
     CHECK([images isEqualToArray: expectedNames], "%s: allImageNames %s", flavor, [[images description] UTF8String]);
 
@@ -224,6 +224,13 @@ static void testCatalog(Class catalogClass, NSString *car, BOOL catalyst) {
     NSData *expected = [@"{\"darling\": \"coreui\"}\n" dataUsingEncoding: NSUTF8StringEncoding];
     CHECK(data != nil && [[data data] isEqualToData: expected], "%s: Blob data", flavor);
     CHECK([[data utiType] isEqualToString: @"public.json"], "%s: Blob type %s", flavor, [[data utiType] UTF8String]);
+    // A data set that is stored compressed.
+    NSMutableString *lines = [NSMutableString string];
+    for (long i = 0; i < 6000; i++)
+        [lines appendFormat: @"line %ld of %ld\n", i, i * i % 9973];
+    id packed = [catalog dataWithName: @"Packed"];
+    CHECK([[packed data] isEqualToData: [lines dataUsingEncoding: NSUTF8StringEncoding]], "%s: Packed data, %lu bytes",
+          flavor, (unsigned long) [[packed data] length]);
     CHECK([catalog dataWithName: @"Scales"] == nil && [catalog dataWithName: @"Missing"] == nil,
           "%s: data of another kind or name", flavor);
 

@@ -3,6 +3,9 @@
 @interface CSKDevice : NSObject
 @property (readonly, copy) NSString *name;
 @property (readonly, strong) NSImage *icon;
+// GUESS: private property inferred from runtime lookup; type and default value
+// are unmeasured on macOS.
+@property NSInteger state;
 + (instancetype)hostDevice;
 - (BOOL)isEqualToDevice:(CSKDevice *)device;
 @end

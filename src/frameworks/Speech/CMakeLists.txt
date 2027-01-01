@@ -66,6 +66,7 @@ if (SWIFT_TOOLCHAIN_FOUND AND BUILD_TARGET_64BIT)
             MODULE "${module_dir}/Speech.swiftmodule"
             SOURCES "${swift_src}" "${CMAKE_CURRENT_SOURCE_DIR}/src/SpeechErrorCodes.swift"
                 "${CMAKE_CURRENT_SOURCE_DIR}/src/SpeechDonation.swift"
+                "${CMAKE_CURRENT_SOURCE_DIR}/src/Transcriber.swift"
             DEPENDS swiftFoundation "${module_dir}/Foundation.swiftmodule" "${module_dir}/CoreMedia.swiftmodule"
                 "${module_dir}/AVFoundation.swiftmodule"
             COMMON

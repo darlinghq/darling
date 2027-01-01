@@ -17,8 +17,11 @@
  */
 
 #include "quarantine.h"
+#include <darlingserver/spawn-responsibility.h>
 #include <errno.h>
 #include <limits.h>
+#include <spawn.h>
+#include <spawn_private.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -462,7 +465,10 @@ int responsibility_get_pid_responsible_for_pid(int pid)
 	return __darling_get_process_responsibility(pid, &responsible_pid) == 0 ? responsible_pid : pid;
 }
 
+// QUIRK: the program started with these attributes is its own responsible process, and that of what it starts. 0 undoes it.
+// posix_spawn() carries this to darlingserver, or fails. Not documented. Evidence (tier 2): black-box observation on macOS
+// 26.7.3, and the use in open-source programs. Test: tests/src/responsibility-disclaim.c.
 int responsibility_spawnattrs_setdisclaim(void* attrs, int disclaim)
 {
-	return 0;
+	return posix_spawnattr_setmacpolicyinfo_np(attrs, DSERVER_SPAWN_DISCLAIM_POLICY, NULL, disclaim != 0);
 }

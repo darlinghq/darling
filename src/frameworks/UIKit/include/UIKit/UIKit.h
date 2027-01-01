@@ -19,6 +19,7 @@
 
 #import <Foundation/Foundation.h>
 #import <CoreGraphics/CoreGraphics.h>
+#import <AppKit/NSShadow.h>
 
 #import <UIKit/UIKitDefines.h>
 #import <UIKit/UIResponder.h>
@@ -247,6 +248,7 @@
 #import <UIKit/UIAlertView.h>
 #import <UIKit/UIPresentationAdditions.h>
 #import <UIKit/UITextFormattingViewControllerConfiguration.h>
+#import <UIKit/UITextFormattingViewController.h>
 #import <UIKit/UIBarsAdditions.h>
 #import <UIKit/UITab.h>
 #import <UIKit/UIViewExtras.h>

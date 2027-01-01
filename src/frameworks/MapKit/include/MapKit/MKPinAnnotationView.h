@@ -21,8 +21,7 @@
 #define _MKPinAnnotationView_H_
 
 #import <Foundation/Foundation.h>
-// macOS only: these headers use AppKit types.
-#import <AppKit/NSColor.h>
+#import <MapKit/MKPlatformTypes.h>
 #import <MapKit/MKAnnotationView.h>
 
 NS_ASSUME_NONNULL_BEGIN
@@ -41,15 +40,15 @@ typedef NS_ENUM(NSUInteger, MKPinAnnotationColor) {
 @interface MKPinAnnotationView : MKAnnotationView
 {
 @private
-    NSColor *_pinTintColor;
+    MKPlatformColor *_pinTintColor;
     BOOL _animatesDrop;
 }
 
-+ (NSColor *)redPinColor;
-+ (NSColor *)greenPinColor;
-+ (NSColor *)purplePinColor;
++ (MKPlatformColor *)redPinColor;
++ (MKPlatformColor *)greenPinColor;
++ (MKPlatformColor *)purplePinColor;
 
-@property (atomic, strong, null_resettable) NSColor *pinTintColor;
+@property (atomic, strong, null_resettable) MKPlatformColor *pinTintColor;
 @property (nonatomic) BOOL animatesDrop;
 @property (nonatomic) MKPinAnnotationColor pinColor;
 

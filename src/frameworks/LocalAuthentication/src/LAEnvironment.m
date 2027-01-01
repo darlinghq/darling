@@ -57,10 +57,10 @@ static id sharedInstance(Class cls, id *slot)
 	return NO;
 }
 
-// The name and the icon are the ones macOS 26.7.3 answers.
+// The wording is ours.
 - (NSString *)localizedName
 {
-	return @"User Password";
+	return @"Account password";
 }
 
 - (NSString *)iconSystemName
