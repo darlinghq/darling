@@ -103,6 +103,7 @@ OSStatus AudioHardwareImplDH::setBufferSize(uint32_t bytes)
 	const uint32_t bpf = m_asbd.mBytesPerFrame;
 	if (!bpf || bytes % bpf || bytes / bpf < 128 || bytes / bpf > 2048)
 		return paramErr;
+	std::lock_guard<std::mutex> g(m_bsMu);
 	return AudioHardwareImpl::setBufferSize(bytes);
 }
 
@@ -162,6 +163,7 @@ OSStatus AudioHardwareImplDH::getPropertyData(const AudioObjectPropertyAddress *
 			return reply(ioDataSize, outData, &frames, sizeof(frames));
 		}
 		case kAudioDevicePropertyDeviceIsAlive: { const UInt32 v = 1; return reply(ioDataSize, outData, &v, sizeof(v)); }
+		case kAudioDevicePropertyDeviceIsRunning: { const UInt32 v = running() ? 1 : 0; return reply(ioDataSize, outData, &v, sizeof(v)); }
 		case kAudioDevicePropertyTransportType: { const UInt32 v = kAudioDeviceTransportTypeUnknown; return reply(ioDataSize, outData, &v, sizeof(v)); }
 		case kAudioDevicePropertyDeviceCanBeDefaultDevice:
 		case kAudioDevicePropertyDeviceCanBeDefaultSystemDevice:

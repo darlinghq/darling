@@ -6,6 +6,7 @@
 #include <CarbonCore/MacErrors.h>
 #include <algorithm>
 #include <cstring>
+#include <mach/mach_time.h>
 
 static uint32_t ringFor(uint32_t block, uint32_t period)
 {
@@ -75,7 +76,9 @@ OSStatus AudioHardwareImplDH::start(AudioDeviceIOProcID id, AudioTimeStamp*, UIn
 	const uint32_t bpf = m_asbd.mBytesPerFrame, channels = m_asbd.mChannelsPerFrame;
 	if (!bpf || (channels != 1 && channels != 2))
 		return done(kAudioDeviceUnsupportedFormatError);
-	const uint32_t rate = uint32_t(m_asbd.mSampleRate), block = std::min<uint32_t>(2048, std::max<uint32_t>(128, m_bufferSize / bpf));
+	uint32_t bytes;
+	{ std::lock_guard<std::mutex> g(m_bsMu); bytes = m_bufferSize; }
+	const uint32_t rate = uint32_t(m_asbd.mSampleRate), block = std::min<uint32_t>(2048, std::max<uint32_t>(128, bytes / bpf));
 
 	dh_audio_desc d = {};
 	d.channels = channels;
@@ -116,9 +119,13 @@ OSStatus AudioHardwareImplDH::start(AudioDeviceIOProcID id, AudioTimeStamp*, UIn
 			return fail(kAudioDeviceUnsupportedFormatError);
 	}
 
-	DHStreamParams p = { id, proc, clientData, h.conn, ch, rate, channels, block, d.ring_frames, d.latency_us, h.offscreen };
-	auto stream = std::make_shared<AudioHardwareStreamDH>(this, p);
+	DHStreamParams p = { id, proc, clientData, h.conn, ch, rate, channels, block, d.ring_frames, d.latency_us, h.offscreen, 0 };
 	std::lock_guard<std::mutex> g(m_mu);
+	p.seq = ++m_seq;
+	if (m_run.empty())
+	{ std::lock_guard<std::mutex> t(m_timeMu); m_lastSample = INT64_MIN; }
+	std::shared_ptr<AudioHardwareStreamDH> stream;
+	{ std::lock_guard<std::mutex> b(m_bsMu); stream = std::make_shared<AudioHardwareStreamDH>(this, p); } // its base class reads m_bufferSize
 	try { stream->begin(); }
 	catch (...) { DHGetApi().close(h.conn, ch); m_starting.erase(id); return kAudioHardwareUnspecifiedError; }
 	m_starting.erase(id);
@@ -205,4 +212,111 @@ void AudioHardwareImplDH::streamEnded(AudioHardwareStreamDH *who, int end)
 		if (dead)
 			announceDeath();
 	});
+}
+
+bool AudioHardwareImplDH::deviceClock(dhclk_t *c, int64_t *off, bool *offscreen, uint32_t *period)
+{
+	std::shared_ptr<AudioHardwareStreamDH> best;
+	{
+		std::lock_guard<std::mutex> g(m_mu);
+		for (auto &r : m_run)
+		{
+			dhclk_t t; int64_t o;
+			if (r.second->clock(&t, &o) && (!best || r.second->params().seq < best->params().seq))
+				best = r.second;
+		}
+	}
+	if (!best || !best->clock(c, off))
+		return false;
+	*offscreen = best->params().offscreen;
+	*period = best->params().block;
+	return true;
+}
+
+int64_t AudioHardwareImplDH::clockOffsetFor(const AudioHardwareStreamDH *who, uint64_t now, int64_t ownSample)
+{
+	std::lock_guard<std::mutex> g(m_mu);
+	const AudioHardwareStreamDH *oldest = nullptr;
+	dhclk_t oc = {}; int64_t oo = 0;
+	for (auto &r : m_run)
+	{
+		dhclk_t t; int64_t o;
+		if (r.second.get() != who && r.second->params().seq < who->params().seq && r.second->clock(&t, &o) && (!oldest || r.second->params().seq < oldest->params().seq))
+			{ oldest = r.second.get(); oc = t; oo = o; }
+	}
+	int64_t s;
+	if (!oldest || dhclk_sample_at(&oc, now, &s))
+		return 0;
+	return s + oo - ownSample;
+}
+
+// The time of the device is that of its oldest running stream, the provider's output time stamp with no latency in it. Offscreen
+// the provider's clock is virtual, so "now" is its own ticks and is never extrapolated.
+OSStatus AudioHardwareImplDH::getCurrentTime(AudioTimeStamp *out)
+{
+	dhclk_t c; int64_t off; bool offs; uint32_t period;
+	memset(out, 0, sizeof(*out));
+	if (!deviceClock(&c, &off, &offs, &period))
+		return kAudioHardwareNotRunningError;
+	const uint64_t now = offs ? c.ticks : mach_absolute_time();
+	int64_t s;
+	if (dhclk_sample_at(&c, now, &s))
+		return kAudioHardwareUnspecifiedError;
+	{ std::lock_guard<std::mutex> t(m_timeMu); s = dhclk_mono_s(&m_lastSample, s + off); } // a new snapshot must not move the time back
+	out->mSampleTime = Float64(s);
+	out->mHostTime = now;
+	out->mRateScalar = 1.0;
+	out->mFlags = kAudioTimeStampSampleTimeValid | kAudioTimeStampHostTimeValid | kAudioTimeStampRateScalarValid;
+	return noErr;
+}
+
+OSStatus AudioHardwareImplDH::translateTime(const AudioTimeStamp *in, AudioTimeStamp *out)
+{
+	dhclk_t c; int64_t off; bool offs; uint32_t period;
+	const bool sv = in->mFlags & kAudioTimeStampSampleTimeValid, hv = in->mFlags & kAudioTimeStampHostTimeValid;
+	if (!deviceClock(&c, &off, &offs, &period))
+		return kAudioHardwareNotRunningError;
+	if (!sv && !hv)
+		return kAudioHardwareIllegalOperationError;
+	// A double of the guest becomes an integer only inside the range of the integer: NaN, infinity and huge values are undefined behaviour in that conversion.
+	if (sv && !(in->mSampleTime > -9e18 && in->mSampleTime < 9e18))
+		return kAudioHardwareIllegalOperationError;
+	*out = *in;
+	if (sv && !hv)
+	{
+		uint64_t h;
+		if (dhclk_host_of(&c, int64_t(in->mSampleTime) - off, &h))
+			return kAudioHardwareUnspecifiedError;
+		out->mHostTime = h; out->mFlags |= kAudioTimeStampHostTimeValid;
+	}
+	else if (hv && !sv)
+	{
+		int64_t s;
+		if (dhclk_sample_at(&c, in->mHostTime, &s))
+			return kAudioHardwareUnspecifiedError;
+		out->mSampleTime = Float64(s + off); out->mFlags |= kAudioTimeStampSampleTimeValid;
+	}
+	return noErr;
+}
+
+static const UInt32 kDHStartTimeIsInput = 1; // kAudioDeviceStartTimeIsInputFlag
+
+// The first start the device can make at or after the request: a whole block on, in sample time. Output only.
+OSStatus AudioHardwareImplDH::getNearestStartTime(AudioTimeStamp *io, UInt32 flags)
+{
+	if (flags & kDHStartTimeIsInput)
+		return kAudioHardwareUnsupportedOperationError;
+	AudioTimeStamp t;
+	OSStatus rc = translateTime(io, &t);
+	if (rc)
+		return rc;
+	dhclk_t c; int64_t off; bool offs; uint32_t period = 1;
+	deviceClock(&c, &off, &offs, &period);
+	if (!(t.mFlags & kAudioTimeStampSampleTimeValid) || t.mSampleTime < 0)
+		return kAudioHardwareIllegalOperationError;
+	const uint64_t p = period ? period : 1, s = uint64_t(t.mSampleTime);
+	AudioTimeStamp o = {};
+	o.mSampleTime = Float64((s + p - 1) / p * p);
+	o.mFlags = kAudioTimeStampSampleTimeValid;
+	return translateTime(&o, io);
 }

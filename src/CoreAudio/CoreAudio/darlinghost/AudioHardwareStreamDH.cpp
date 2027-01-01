@@ -30,6 +30,24 @@ bool AudioHardwareStreamDH::closeChannel()
 	return true;
 }
 
+bool AudioHardwareStreamDH::clock(dhclk_t *c, int64_t *off) const
+{
+	std::lock_guard<std::mutex> g(m_tmu);
+	*c = m_clk; *off = m_off;
+	return m_clkOk;
+}
+
+// The first snapshot also fixes the offset: a stream that starts while another plays continues that one's time.
+void AudioHardwareStreamDH::publish(const dhclk_t &c, uint64_t now, int64_t ownSample)
+{
+	bool first;
+	{ std::lock_guard<std::mutex> g(m_tmu); first = !m_clkOk; }
+	const int64_t off = first ? m_dev->clockOffsetFor(this, now, ownSample) : 0;
+	std::lock_guard<std::mutex> g(m_tmu);
+	m_clk = c;
+	if (first) { m_off = off; m_clkOk = true; }
+}
+
 void AudioHardwareStreamDH::begin()
 {
 	m_thread = std::thread([this] { run(); });
@@ -102,8 +120,9 @@ void AudioHardwareStreamDH::run()
 		// An offscreen clock is virtual (nanoseconds, only moving with reads): "now" is its own, never extrapolated.
 		const uint64_t now = m_p.offscreen ? dh_u64(raw.ticks_lo, raw.ticks_hi) : mach_absolute_time();
 		dhclk_t c;
-		if (dhclk_read(&c, raw.ticks_lo, raw.ticks_hi, raw.frames_lo, raw.frames_hi, raw.consumed_lo, raw.consumed_hi, raw.rate_hz,
-				raw.timebase_numer, raw.timebase_denom, tb.numer, tb.denom, m_p.offscreen, now) < 0)
+		const int started = dhclk_read(&c, raw.ticks_lo, raw.ticks_hi, raw.frames_lo, raw.frames_hi, raw.consumed_lo, raw.consumed_hi, raw.rate_hz,
+				raw.timebase_numer, raw.timebase_denom, tb.numer, tb.denom, m_p.offscreen, now);
+		if (started < 0)
 		{ end = kDHEndDisconnected; break; }
 		int64_t next = 0, nowSample = 0;
 		if (dhclk_next_sample(&c, written, &next)) { end = kDHEndDisconnected; break; }
@@ -111,6 +130,7 @@ void AudioHardwareStreamDH::run()
 		uint64_t hostNext = 0;
 		if (dhclk_host_of(&c, next, &hostNext) == 0) hostNext = dhclk_mono(&hostLast, hostNext); else hostNext = hostLast;
 		if (dhclk_sample_at(&c, now, &nowSample) == 0) nowSample = dhclk_mono_s(&nowSampleLast, nowSample); else nowSample = nowSampleLast;
+		if (started == 0) publish(c, now, nowSample);
 		const AudioTimeStamp tNow = stamp(nowSample, dhclk_mono(&nowLast, now)), tOut = stamp(next, hostNext);
 
 		memset(buf.data(), 0, blockBytes);

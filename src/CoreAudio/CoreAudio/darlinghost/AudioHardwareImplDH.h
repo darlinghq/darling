@@ -9,6 +9,7 @@
 #include <mutex>
 #include <set>
 #include "DHBackend.h"
+#include "DHClock.h"
 
 static const AudioObjectID kDHSystemObject = kAudioObjectSystemObject, kDHOutputObject = kAudioObjectSystemObject + 1;
 static const AudioObjectID kDHStreamObjectBase = 0x44410000u;
@@ -61,6 +62,10 @@ public:
 	OSStatus stop(AudioDeviceIOProcID) override;
 	OSStatus destroyIOProcID(AudioDeviceIOProcID) override;
 	bool running();
+	OSStatus getCurrentTime(AudioTimeStamp*) override;
+	OSStatus translateTime(const AudioTimeStamp*, AudioTimeStamp*) override;
+	OSStatus getNearestStartTime(AudioTimeStamp*, UInt32) override;
+	int64_t clockOffsetFor(const AudioHardwareStreamDH *who, uint64_t now, int64_t ownSample); // sample offset that keeps the device time
 	void streamEnded(AudioHardwareStreamDH *who, int end); // from the thread of a stream that gave up; the end is a DHEnd
 protected:
 	AudioHardwareStream* createStream(AudioDeviceIOProc, void*) override { return nullptr; }
@@ -68,6 +73,11 @@ private:
 	std::mutex m_mu; // the two below; never held across a dh_ call, an IOProc, a join or a notification
 	std::map<AudioDeviceIOProcID, std::shared_ptr<AudioHardwareStreamDH>> m_run;
 	std::set<AudioDeviceIOProcID> m_starting;
+	uint64_t m_seq = 0; // the order of starts, under m_mu
+	std::mutex m_bsMu;  // m_bufferSize: the base class has no lock for it
+	std::mutex m_timeMu; // the last time answered; a leaf, nothing is called with it held
+	int64_t m_lastSample = INT64_MIN;
+	bool deviceClock(dhclk_t *c, int64_t *off, bool *offscreen, uint32_t *period); // the oldest running stream that has a clock
 };
 
 DH_HIDDEN AudioHardwareImplDH *DHDevice();
