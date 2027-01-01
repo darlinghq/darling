@@ -84,7 +84,7 @@ if (HAVE_DARLINGHOST_AUDIO)
         add_library(darlinghost SHARED IMPORTED GLOBAL)
         set_target_properties(darlinghost PROPERTIES IMPORTED_LOCATION "${DARLINGHOST_LIBRARY}"
             IMPORTED_SONAME "/usr/lib/libdarlinghost.dylib"
-            INTERFACE_INCLUDE_DIRECTORIES "${CMAKE_SOURCE_DIR}/src/desktop-integration/darlinghost/include")
+            INTERFACE_INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/../../desktop-integration/darlinghost/include")
     endif ()
     target_link_libraries(CoreAudio PRIVATE darlinghost)
 endif ()

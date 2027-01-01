@@ -76,8 +76,10 @@ static inline int dhclk_set(dhclk_t *c, uint32_t ticks_lo, uint32_t ticks_hi, ui
 }
 
 /* dhclk_set for a live read: 0 started, 1 not started, -1 bad. Not started: not offscreen and ticks 0, the provider has published
-   nothing yet (the engine's first device callback has not run). The clock then starts at `now` (guest ticks) with frame 0 and nothing
-   consumed, so stamps are near now and not near boot. Offscreen is never "not started" and takes no guest timebase. */
+   nothing yet (the engine's first device callback has not run). Nothing else of such a snapshot is checked or kept (its frames and
+   consumed are ignored, so a broken pair there is not an error) except the rate and timebase, and 1 is returned. The clock then
+   starts at `now` (guest ticks) with frame 0 and nothing consumed, so stamps are near now and not near boot. Offscreen is never
+   "not started" and takes no guest timebase. */
 static inline int dhclk_read(dhclk_t *c, uint32_t ticks_lo, uint32_t ticks_hi, uint32_t frames_lo, uint32_t frames_hi,
 	uint32_t consumed_lo, uint32_t consumed_hi, uint32_t rate, uint32_t numer, uint32_t denom, uint32_t gnumer, uint32_t gdenom,
 	int offscreen, uint64_t now)

@@ -2,7 +2,6 @@
 // What AudioHardware.cpp needs of the libdarlinghost backend when HAVE_DARLINGHOST_AUDIO is on. Hidden: the framework exports neither.
 #pragma once
 #include <memory>
-#include <mutex>
 #include <unordered_map>
 #include "../AudioHardwareImpl.h"
 

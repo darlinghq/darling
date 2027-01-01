@@ -167,6 +167,17 @@ static void known(void)
 	CHECK("refused: consumed above frames", set(&c, 99, 98, 99, 48000, 1, 1), -1);
 	CHECK("refused: T too large", setg(&c, UINT64_MAX, 98, 0, 48000, 0xffffffffu, 1, 1, 0xffffffffu), -1);
 	CHECK("refused: changed nothing", c.ticks == 11 && c.frames == 22 && c.consumed == 3 && c.rate == 48000, 1);
+	// a started snapshot with T = 2^32; a not started one ignores its frames and consumed, and keeps a wide now
+	rc = readg(&c, (uint64_t)1 << 32, 0, 0, 48000, 1, 1, 0, 0, 0, 5000); CHECK("T = 2^32 is a started clock", rc, 0);
+	CHECK("T = 2^32 is kept", c.ticks, (uint64_t)1 << 32);
+	rc = readg(&c, 0, 100, 50, 48000, 1, 1, 0, 0, 0, 5000); CHECK("not started: returns 1", rc, 1);
+	CHECK("not started: frames and consumed are 0", c.frames == 0 && c.consumed == 0, 1);
+	rc = readg(&c, 0, 5, 9, 48000, 1, 1, 0, 0, 0, 5000); CHECK("not started: consumed above frames is not looked at", rc, 1);
+	rc = readg(&c, 0, 0, 0, 48000, 1, 1, 0, 0, 0, ((uint64_t)1 << 33) + 5); CHECK("not started: now above 2^32", rc == 1 && c.ticks == ((uint64_t)1 << 33) + 5, 1);
+	{
+		int64_t last = 0;
+		CHECK("sample mono above 2^32", dhclk_mono_s(&last, (int64_t)1 << 33), (int64_t)1 << 33);
+	}
 	{	// host times above 2^63, and above 2^32
 		uint64_t last = 1;
 		CHECK("mono above 2^32", dhclk_mono(&last, (uint64_t)1 << 33) == ((uint64_t)1 << 33), 1);
