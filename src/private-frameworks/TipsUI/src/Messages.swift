@@ -17,6 +17,8 @@ func noteGuess(_ text: StaticString) {
 
 private let noContentTitle = "No tips"
 private let noContentMessage = "Darling has no tips content."
+private let errorTitle = "Tips unavailable"
+private let contextNote: Void = noteGuess("GUESS: the additional context of a content message is not shown")
 
 @objc(ContentMessageViewModel)
 public class ContentMessageViewModel: NSObject {
@@ -24,13 +26,27 @@ public class ContentMessageViewModel: NSObject {
 	let message: String
 
 	public init(type: ContentMessageType, additionalContext: String?, defaultMessage: String?) {
+		if additionalContext != nil {
+			_ = contextNote
+		}
 		title = noContentTitle
 		message = defaultMessage ?? noContentMessage
 		super.init()
 	}
 
 	public convenience init(error: NSError?, defaultMessage: String?) {
-		self.init(type: .unspecified, additionalContext: nil, defaultMessage: defaultMessage)
+		if let error {
+			os_log("content message for an error: %{public}@ %ld", log: OSLog(subsystem: "org.darlinghq.TipsUI", category: "content"),
+				type: .error, error.domain as NSString, error.code)
+		}
+		self.init(title: error == nil ? noContentTitle : errorTitle,
+			message: defaultMessage ?? error?.localizedDescription ?? noContentMessage)
+	}
+
+	private init(title: String, message: String) {
+		self.title = title
+		self.message = message
+		super.init()
 	}
 }
 

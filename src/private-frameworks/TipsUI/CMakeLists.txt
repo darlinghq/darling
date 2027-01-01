@@ -3,7 +3,7 @@
 
 project(TipsUI)
 
-set(tipsui_modules Foundation ObjectiveC CoreGraphics CoreMedia Dispatch os Observation Combine AppKit QuartzCore
+set(tipsui_modules Foundation ObjectiveC CoreGraphics Dispatch os Observation Combine
 	AVFoundation AppIntents SwiftUI)
 set(tipsui_targets swiftTipsCore PegasusAPI)
 foreach (module IN LISTS tipsui_modules)
@@ -53,9 +53,6 @@ add_framework(TipsUI
 		Foundation
 		CoreFoundation
 		CoreGraphics
-		CoreMedia
-		AppKit
-		QuartzCore
 		AVFoundation
 )
 target_compile_options(TipsUI PRIVATE -fno-objc-arc)

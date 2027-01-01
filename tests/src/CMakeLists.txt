@@ -3814,7 +3814,7 @@ if (TARGET TipsUI AND TARGET swiftDarwin AND DARLING_ARCHS_64BIT)
 	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
 	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
 	get_directory_property(swiftui_flags DIRECTORY "${swift_dir}" DEFINITION osui_swiftui_test_flags)
-	set(modules Foundation Darwin AVFoundation AppIntents Combine SwiftUI)
+	set(modules Foundation Darwin AppIntents Combine SwiftUI)
 	add_darling_swift_object(tipsui_swift_test PROGRAM
 		SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/tipsui_swift.swift"
 		MODULES ${modules} TipsCore
@@ -3835,9 +3835,9 @@ if (TARGET TipsUI AND TARGET swiftDarwin AND DARLING_ARCHS_64BIT)
 		set(previous ${target})
 		set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
 			" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
-		add_dependencies(${target} TipsUI swiftTipsCore PegasusAPI swiftDarwin)
-		target_link_libraries(${target} TipsUI swiftTipsCore PegasusAPI Foundation AppKit AVFoundation CoreMedia objc
-			"${swift_dir}/libswiftCore.dylib" "${swift_dir}/libswift_Concurrency.dylib" "$<TARGET_FILE:swiftDarwin>")
+		add_dependencies(${target} TipsUI swiftTipsCore PegasusAPI)
+		target_link_libraries(${target} TipsUI swiftTipsCore PegasusAPI Foundation objc
+			"${swift_dir}/libswiftCore.dylib" "${swift_dir}/libswift_Concurrency.dylib")
 		foreach (module IN LISTS modules)
 			target_link_libraries(${target} "$<TARGET_FILE:swift${module}>")
 			add_dependencies(${target} swift${module})

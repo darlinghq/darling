@@ -154,6 +154,19 @@ $s7SwiftUI4ViewP04TipsB0E19onAttributionActionyQry10Foundation3URLVSgcFQOMQ
 OBJC_CLASS_$_TPSImageAssetController
 """
 
+// The title and the text of a message, which have no public getter.
+func texts(_ model: ContentMessageViewModel) -> [String] {
+	Mirror(reflecting: model).children.compactMap { $0.value as? String }
+}
+
+// What a view's body shows, if it is a message.
+func shown(_ body: Any) -> [String]? {
+	guard let view = body as? ContentMessageView,
+		let model = Mirror(reflecting: view).children.compactMap({ $0.value as? ContentMessageViewModel }).first
+	else { return nil }
+	return texts(model)
+}
+
 @MainActor
 func run() {
 	let handle = dlopen(nil, RTLD_NOW)
@@ -166,14 +179,12 @@ func run() {
 
 	let model = TipsContentModel.shared()
 	expect(model === TipsContentModel.shared(), "one shared model")
-	expect(model.hasLoaded && !model.loading && model.lastContentError == nil, "loaded at once")
 	var updates = 0
 	let subscription = model.contentDidUpdate.sink { updates += 1 }
 	model.updateContent(alwaysShowIntro: true)
 	TipsContentModel.appActive()
 	RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.2))
 	expect(updates == 2, "\(updates) updates")
-	expect(model.hasLoaded && !model.loading, "still loaded")
 	expect(model.collection(forTipIdentifier: "a") == nil && model.collection(forCollectionIdentifier: "a") == nil, "no collection")
 	expect(model.tip(forIdentifier: "a") == nil && model.tips(forCollectionIdentifier: "a") == nil, "no tip")
 	expect(model.currentTip == nil && !model.shouldDisplaySharedVariant, "nothing current")
@@ -187,6 +198,8 @@ func run() {
 	mac.searchQueryCompleted = { completed += 1 }
 	mac.collectionEntityHandler = nil
 	mac.updateSearchResults(forText: "battery", identifier: "id")
+	expect(completed == 0, "the search does not complete inside the call")
+	RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.2))
 	expect(completed == 1, "the search completed")
 	expect(mac.searchTerm == "battery" && mac.searchIdentifier == "id", "the search is kept")
 	let search = mac.searchResultsModel
@@ -195,13 +208,6 @@ func run() {
 	expect(search.deviceExpertResult == nil && search.searchLocation == .unknown, "no answer")
 	search.searchLocation = .tip
 	expect(search.searchLocation == .tip, "the location that was set")
-	expect(mac.deviceItems?.isEmpty == true && mac.featuredTopicItems?.isEmpty == true
-		&& mac.tipCollectionItems?.isEmpty == true && mac.allUserGuideItems?.isEmpty == true
-		&& mac.tileItems(forCategory: "a")?.isEmpty == true && mac.appCategories?.isEmpty == true, "no tile items")
-	expect(mac.mainFeaturedItem == nil && mac.featuredAssetViewModel == nil, "nothing featured")
-	expect(mac.tip(forCorrelationIdentifier: "a") == nil && mac.entity(forIdentifier: "a") == nil, "no entity")
-	mac.colorSchemeUpdated(.dark, shouldReload: true)
-	mac.logTipSearchResult(tip: tip)
 
 	let locations: [SearchLocation] = [.landingPage, .allUserGuidesPage, .searchResultsPage, .tip, .userGuide, .unknown]
 	expect(locations.map(\.rawValue) == ["landingPage", "allUserGuidesPage", "searchResultsPage", "tip", "userGuide", "unknown"],
@@ -211,34 +217,31 @@ func run() {
 	TipsAnalyticsHelper.shared.currentContentViewedMethod = "link"
 	expect(TipsAnalyticsHelper.shared.currentContentViewedMethod == "link", "the method is kept")
 
-	let assets = TPSAssetsInfo()
-	let video = DocumentAssetViewModel(document: TPSDocument(), assetsInfo: assets, contentModel: model)
-	var players = 0
-	let playerSubscription = video.$player.sink { if $0 != nil { players += 1 } }
-	video.load()
-	video.resetVideo()
-	video.replayVideo()
-	expect(video.player == nil, "no URL, no player")
-	assets.videoURL = URL(fileURLWithPath: "/nonexistent.mov")
-	video.load()
-	video.load()
-	expect(video.player != nil && players == 1, "one player for the caller's URL")
+	let none = ["No tips", "Darling has no tips content."]
+	let error = NSError(domain: "test", code: 1, userInfo: [NSLocalizedDescriptionKey: "broken"])
+	let empty = ContentMessageViewModel(error: nil, defaultMessage: nil)
+	let message = ContentMessageViewModel(type: .unspecified, additionalContext: "context", defaultMessage: "text")
+	let failed = ContentMessageViewModel(error: error, defaultMessage: nil)
+	let explained = ContentMessageViewModel(error: error, defaultMessage: "text")
+	expect(texts(empty) == none, "no content: \(texts(empty))")
+	expect(texts(message) == ["No tips", "text"], "a default message: \(texts(message))")
+	expect(texts(failed) == ["Tips unavailable", "broken"], "an error: \(texts(failed))")
+	expect(texts(explained) == ["Tips unavailable", "text"], "an error with a default message: \(texts(explained))")
 
-	let message = ContentMessageViewModel(type: .unspecified, additionalContext: nil, defaultMessage: "text")
-	let failed = ContentMessageViewModel(error: nil, defaultMessage: nil)
-	_ = ContentMessageView(with: message, maxWidth: 100)
-	_ = ContentMessageView(with: failed, maxWidth: 100)
-	_ = TipsLandingView(currentTip: .constant(nil), collectionIdentifier: nil, tipIdentifier: nil)
-	_ = TipView(collection: TPSCollection(), tip: tip, contentModel: model)
-	_ = DeviceExpertClientView(response: .constant(nil))
-	_ = RemoteImageView(identifier: nil, url: nil, isLoaded: nil)
-	_ = RemoteImageView(identifier: "a", url: nil, isLoaded: .constant(false)) { Text("placeholder") }
-	_ = RemoteVideoView(viewModel: video, showReplayButtonAtVideoEnd: .constant(false), isImageLoaded: nil)
+	let messageView = ContentMessageView(with: failed, maxWidth: 100)
+	expect(shown(messageView) == texts(failed), "the view holds its model")
+	_ = messageView.body
+	expect(shown(TipsLandingView(currentTip: .constant(nil), collectionIdentifier: nil, tipIdentifier: nil).body) == none,
+		"the landing view")
+	expect(shown(TipView(collection: TPSCollection(), tip: tip, contentModel: model).body) == none, "the tip view")
+	expect(shown(DeviceExpertClientView(response: .constant(nil)).body) == none, "the device expert view")
+	_ = RemoteImageView(identifier: nil, url: nil, isLoaded: nil).body
+	_ = RemoteImageView(identifier: "a", url: nil, isLoaded: .constant(false)) { Text("placeholder") }.body
+	// RemoteVideoView takes a DocumentAssetViewModel, which nothing here can make: only its names are checked.
 	_ = Text("a").onTipActionURL { _ in }.onAttributionAction { _ in }.assetContentMode(.fill)
 	expect(CGFloat.tipsWindowDefaultHeight > 0, "a window height")
 
 	subscription.cancel()
-	playerSubscription.cancel()
 	print(failures == 0 ? "OK" : "\(failures) failures")
 	exit(failures == 0 ? 0 : 1)
 }

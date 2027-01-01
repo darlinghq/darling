@@ -79,7 +79,8 @@ public class MacHelpContentModel: NSObject {
 		searchTerm = text
 		searchIdentifier = identifier
 		searchResultsModel.searchTerm = text
-		searchQueryCompleted?()
+		// Later, as for contentDidUpdate.
+		DispatchQueue.main.async { self.searchQueryCompleted?() }
 	}
 
 	public final func tileItems(forCategory category: String) -> [LandingTileItem]? { [] }

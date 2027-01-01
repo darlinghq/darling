@@ -1,11 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2027 Darling Developers
 
-import AVFoundation
-import AppKit
 import Foundation
 import PegasusAPI
-import QuartzCore
 import SwiftUI
 import TipsCore
 
@@ -76,49 +73,27 @@ extension RemoteImageView where Placeholder == Color {
 	}
 }
 
-private final class PlayerLayerView: NSView {
-	let playerLayer = AVPlayerLayer()
-
-	init() {
-		super.init(frame: .zero)
-		layer = playerLayer
-		wantsLayer = true
-	}
-
-	required init?(coder: NSCoder) { nil }
-}
-
-private struct PlayerView: NSViewRepresentable {
-	let player: AVPlayer
-
-	func makeNSView(context: Context) -> PlayerLayerView { PlayerLayerView() }
-
-	func updateNSView(_ view: PlayerLayerView, context: Context) {
-		view.playerLayer.player = player
-	}
-}
-
+// There is no video to show: no content, so no view model with one.
 public struct RemoteVideoView: View {
-	@ObservedObject var viewModel: DocumentAssetViewModel
+	public init(viewModel: DocumentAssetViewModel, showReplayButtonAtVideoEnd: Binding<Bool>, isImageLoaded: Binding<Bool>?) {}
 
-	// GUESS: what the two bindings report is not known, so neither is written.
-	public init(viewModel: DocumentAssetViewModel, showReplayButtonAtVideoEnd: Binding<Bool>, isImageLoaded: Binding<Bool>?) {
-		self.viewModel = viewModel
-	}
-
-	public var body: some View {
-		if let player = viewModel.player {
-			PlayerView(player: player)
-		} else {
-			ContentMessageView.noContent
-		}
-	}
+	public var body: some View { ContentMessageView.noContent }
 }
+
+private let tipActionNote: Void = noteGuess("onTipActionURL: no tip is shown, so the handler is never called")
+private let attributionNote: Void = noteGuess("onAttributionAction: nothing is attributed, so the handler is never called")
 
 // Darling shows no tip, so neither handler has anything that would call it.
 extension View {
-	public func onTipActionURL(perform action: @escaping (URL) -> Void) -> some View { self }
-	public func onAttributionAction(_ action: @escaping (URL?) -> Void) -> some View { self }
+	public func onTipActionURL(perform action: @escaping (URL) -> Void) -> some View {
+		_ = tipActionNote
+		return self
+	}
+
+	public func onAttributionAction(_ action: @escaping (URL?) -> Void) -> some View {
+		_ = attributionNote
+		return self
+	}
 
 	public func assetContentMode(_ mode: ContentMode) -> some View {
 		environment(\.assetContentMode, mode)

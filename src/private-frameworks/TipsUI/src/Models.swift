@@ -56,30 +56,11 @@ public class TipsAnalyticsHelper {
 	public var currentContentViewedMethod = ""
 }
 
-private let videoGuess: Void = noteGuess("GUESS: load() plays nothing by itself; it only makes a player for the video URL")
-
+// No instance reaches a caller: MacHelpContentModel has no featured asset, as there is no content.
 public class DocumentAssetViewModel: ObservableObject {
 	@Published public var player: AVPlayer?
-	private let assetsInfo: TPSAssetsInfo
 
-	public init(document: TPSDocument, assetsInfo: TPSAssetsInfo, contentModel: TipsContentModel) {
-		self.assetsInfo = assetsInfo
-	}
-
-	public func load() {
-		_ = videoGuess
-		if player == nil, let url = assetsInfo.videoURL {
-			player = AVPlayer(url: url)
-		}
-	}
-
-	public func resetVideo() {
-		player?.pause()
-		player?.seek(to: .zero)
-	}
-
-	public func replayVideo() {
-		player?.seek(to: .zero)
-		player?.play()
-	}
+	public func load() {}
+	public func resetVideo() {}
+	public func replayVideo() {}
 }
