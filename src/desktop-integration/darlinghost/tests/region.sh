@@ -40,7 +40,7 @@ build() { local name=$1; shift; bound 300 "$RUN/build-$name.log" "$@" || { echo 
 build hostlib "$D/tools/build_client.sh" host "$ARCH" "$RUN/hostlib" -DDH_TEST_COUNTERS ${SAN[@]+"${SAN[@]}"}
 build provider clang "${CF[@]}" -DDH_TEST_KIND -Dmach_msg=dh_test_mach_msg -c "$D/provider/dh_provider.c" -o "$RUN/provider.o"
 build test-provider clang "${CF[@]}" "$RUN/provider.o" "$D/provider/dh_bootstrap_raw.c" "$D/tests/test_kind.c" "$D/tests/region_kind.c" "$D/provider/dh_region.c" -o "$RUN/dh-provider-test"
-build test clang "${CF[@]}" -DDH_TEST_COUNTERS "$D/tests/region_test.c" "$D/tests/region_kind_client.c" "$D/provider/dh_region.c" "$RUN/hostlib/libdarlinghost_host.a" "$MS"/{machsrv,xpc_lookup,xpc_dict,proxy}.c -o "$RUN/region_test"
+build test clang "${CF[@]}" -DDH_TEST_COUNTERS "$D/tests/region_test.c" "$D/tests/region_kind_client.c" "$D/provider/dh_region.c" "$D/provider/dh_log.c" "$RUN/hostlib/libdarlinghost_host.a" "$MS"/{machsrv,xpc_lookup,xpc_dict,proxy}.c -o "$RUN/region_test"
 # the guest form of the library against the private libSystem (every import in its tbd: getpid and sched_yield are there, pthread_atfork is not)
 if [ -z "$ONLY" ] || [[ " $MODES " == *" guest "* ]]; then
 	echo "== guest"; n=$((n + 1)); want=$((want + 1))

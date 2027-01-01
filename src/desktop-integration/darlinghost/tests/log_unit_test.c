@@ -28,14 +28,19 @@ int main(void)
 {
 	int fd[2]; pthread_t rt; signal(SIGPIPE, SIG_IGN);
 	if (pipe(fd)) return 2;
-	rd = fd[0]; wr = fd[1]; lg_fd = wr; fcntl(rd, F_SETFL, fcntl(rd, F_GETFL) | O_NONBLOCK);
+	rd = fd[0]; wr = fd[1]; __atomic_store_n(&lg_fd, wr, __ATOMIC_RELAXED); fcntl(rd, F_SETFL, fcntl(rd, F_GETFL) | O_NONBLOCK);
 	pthread_create(&rt, NULL, reader, NULL); atomic_store(&reading, 1);
 
 	dh_log("first %d\n", 1); dh_log("second"); dh_log("third\n"); wait_quiet();
 	expect("lines arrive in order, each with one newline", count("first 1\nsecond\nthird\n"), 1);
-	char big[400]; memset(big, 'y', sizeof big - 1); big[sizeof big - 1] = 0; clear(); dh_log("%s", big); wait_quiet();
+	char big[700]; memset(big, 'y', 399); big[399] = 0; clear(); dh_log("%s", big); wait_quiet();
 	pthread_mutex_lock(&gmu); size_t n = gotn; int nl = n && got[n - 1] == '\n'; pthread_mutex_unlock(&gmu);
-	expect("a long line is cut to the buffer and ends with a newline", n == DH_LOG_LINE - 1 && nl, 1);
+	expect("a line of 400 bytes is written whole", n == 400 && nl, 1);
+	memset(big, 'y', sizeof big - 1); big[sizeof big - 1] = 0; clear(); dh_log("%s", big); wait_quiet();
+	pthread_mutex_lock(&gmu); n = gotn; nl = n >= 6 && !memcmp(got + n - 6, "[cut]\n", 6); pthread_mutex_unlock(&gmu);
+	expect("a line longer than the buffer is cut, marked and ends with a newline", n < DH_LOG_LINE && nl, 1);
+	clear(); dh_log("a\nb\tc\x1b[31m\rd %s\n", "x\ny"); wait_quiet();
+	expect("control characters of a line become '?', so that no guest can forge a line", count("a?b?c?[31m?d x?y\n"), 1);
 
 	// a pipe that nobody reads: no caller waits, at most 256 lines wait, the rest is counted and reported
 	atomic_store(&reading, 0); usleep(20000); clear(); fill_pipe();
@@ -45,8 +50,21 @@ int main(void)
 	t0 = now(); int flushed = dh_log_flush(500); dt = now() - t0;
 	expect("the flush gives up", flushed, 0); expect("the flush waits about its time and not longer", dt > 0.4 && dt < 0.9, 1);
 	atomic_store(&reading, 1); wait_quiet(); usleep(1200000); wait_quiet();
-	int written = count("flood "); int lostn = 0; { pthread_mutex_lock(&gmu); got[gotn] = 0; char *p = strstr(got, " log lines lost"); if (p) { while (p > got && p[-1] != ' ') p--; lostn = atoi(p); } pthread_mutex_unlock(&gmu); }
+	// every gap in the numbers of the lines that came out has a "N log lines lost" between its two neighbours, with N the size of the gap, and a
+	// loss at the end stands at the end: the count is where the lines were lost, not before older lines that were still waiting
+	int written = 0, lostn = 0, prev = -1, pend = 0, wrong = 0, markers = 0;
+	pthread_mutex_lock(&gmu); got[gotn] = 0;
+	for (char *ln = got, *e; *ln; ln = e + 1) {
+		e = strchr(ln, '\n'); if (!e) break; *e = 0; int idx;
+		char *fp = strstr(ln, "flood "); // the first one may follow the filler of the pipe on its line
+		if (fp && sscanf(fp, "flood %d", &idx) == 1) { written++; if (idx - prev - 1 != pend) wrong++; prev = idx; pend = 0; }
+		else if (strstr(ln, " log lines lost")) { int v = 0; if (sscanf(strchr(ln, ':') + 1, "%d", &v) == 1) { lostn += v; pend += v; markers++; } }
+		else if (strstr(ln, "ggg")) { }
+	}
+	if (999 - prev != pend) wrong++;
+	pthread_mutex_unlock(&gmu);
 	expect("what was dropped is reported", lostn > 0, 1); expect("lines written and lines lost are the 1000", written + lostn, 1000);
+	expect("the count of lost lines stands where the lines were lost, each gap has its count", wrong + (markers == 0), 0);
 	expect("the flush works once the reader reads", dh_log_flush(500), 1);
 
 	// the bucket for guest lines: a burst, then drops, and the count comes out although no further line does
@@ -54,11 +72,24 @@ int main(void)
 	usleep(2500000); wait_quiet();
 	expect("guest lines: the burst passes", count("guest line "), 5);
 	expect("guest lines: the dropped count is printed although the flood stopped", count("45 messages of guests not logged"), 1);
+	clear(); dh_log_set_burst(3); for (int i = 0; i < 10; i++) dh_log_guest("second flood %d\n", i);
+	dh_log_flush(500); usleep(100000);
+	expect("the flush before the end writes the count of dropped guest lines at once", count("7 messages of guests not logged"), 1);
 	// a policy line has a bucket of its own
-	clear(); lg_policy.tokens = lg_policy.burst = DH_LOG_POLICY_BURST; for (int i = 0; i < 12; i++) dh_log_policy("policy line %d\n", i);
+	clear(); pthread_mutex_lock(&lg_mu); lg_policy.tokens = lg_policy.burst = DH_LOG_POLICY_BURST; pthread_mutex_unlock(&lg_mu); for (int i = 0; i < 12; i++) dh_log_policy("policy line %d\n", i);
 	usleep(2500000); wait_quiet();
 	expect("policy lines: their own burst passes while the guest bucket is empty", count("policy line "), 10);
 	expect("policy lines: the dropped ones are counted", count("2 policy disconnects not logged"), 1);
+
+	// a guest sets O_NONBLOCK on the shared description: the full pipe then answers EAGAIN, and the writer must wait, not drop
+	atomic_store(&reading, 0); usleep(20000); clear(); fill_pipe(); int fl0 = fcntl(wr, F_GETFL); fcntl(wr, F_SETFL, fl0 | O_NONBLOCK);
+	for (int i = 0; i < 200; i++) dh_log("nonblock %d\n", i);
+	usleep(300000); atomic_store(&reading, 1); wait_quiet(); wait_quiet(); usleep(200000);
+	expect("O_NONBLOCK on the shared stderr: all 200 lines come out once the pipe is read", count("nonblock "), 200);
+	fcntl(wr, F_SETFL, fl0);
+	// any other error loses the line, and the writer goes on
+	clear(); __atomic_store_n(&lg_fd, -1, __ATOMIC_RELAXED); for (int i = 0; i < 3; i++) dh_log("to a bad descriptor %d\n", i); usleep(300000); __atomic_store_n(&lg_fd, wr, __ATOMIC_RELAXED); dh_log("back again\n"); wait_quiet();
+	expect("a write error loses the lines and the writer goes on", count("back again\n"), 1);
 
 	// eight threads log while each holds a lock that the main thread wants, with a pipe nobody reads
 	atomic_store(&reading, 0); usleep(20000); clear(); fill_pipe();

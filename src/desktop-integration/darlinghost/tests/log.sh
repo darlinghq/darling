@@ -1,11 +1,11 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-only
 # The provider's log (provider/dh_log.c): the unit cases of tests/log_unit_test.c (a full pipe, the 256 lines, the two buckets, 8 threads that log under
-# their own locks) and a grep case: no fprintf(stderr / fputs(..., stderr) / write(2 in the provider or in a kind, except the lines before the service
+# their own locks) and a grep case: no fprintf(stderr, fputs/fwrite to stderr, dprintf, write(2, perror or NSLog in the provider folder (any .c .h .m), except the lines before the service
 # starts (marked "direct: before the service starts").
-# Usage: log.sh [--asan | --tsan] [--only "unit grep"]   One line per case; exits 1 if a case failed or the count is not 16.
+# Usage: log.sh [--asan | --tsan] [--only "unit grep"]   One line per case; exits 1 if a case failed or the count is not 22.
 set -uo pipefail
-D="$(cd "$(dirname "$0")/.." && pwd)"; EXPECT=16
+D="$(cd "$(dirname "$0")/.." && pwd)"; EXPECT=22
 . "$D/../../startup/mldr/macos/host/host_arch.sh"
 SAN=(); MODES="unit grep"
 while [ $# -gt 0 ]; do
@@ -27,7 +27,7 @@ for m in $MODES; do
 		while IFS= read -r l; do case "$l" in "ok "*) n=$((n + 1)); echo "ok   ${l#ok }" ;; "FAIL "*) n=$((n + 1)); bad=$((bad + 1)); echo "$l" ;; esac; done < "$RUN/unit.out"
 		[ $rc -eq 0 ] || { echo "FAIL unit: exit status $rc"; bad=$((bad + 1)); head -5 "$RUN/unit.err"; } ;;
 	grep)
-		hits=$(grep -nE 'fprintf *\( *stderr|fputs *\([^)]*stderr|\bwrite *\( *(2|STDERR_FILENO)|\bperror *\(|\bNSLog *\(' "$D"/provider/*.c "$D"/provider/*.h "$D"/provider/audio/*.[ch] 2> /dev/null |
+		hits=$(find "$D/provider" \( -name '*.c' -o -name '*.h' -o -name '*.m' -o -name '*.mm' -o -name '*.cpp' \) -print0 | xargs -0 grep -nE 'fprintf *\( *stderr|fputs *\([^)]*stderr|fwrite *\([^)]*stderr|\bdprintf *\(|\bwrite *\( *(2|STDERR_FILENO)|\bperror *\(|\bNSLog *\(|\bvfprintf *\( *stderr' 2> /dev/null |
 			grep -v 'provider/dh_run\.c\|provider/dh_log\.[ch]' | grep -v 'direct: before the service starts' | sed 's|.*/provider/||' | head -5)
 		n=$((n + 1)); if [ -z "$hits" ]; then echo "ok   grep: every log line of the provider and of the kinds goes through dh_log"; else echo "FAIL grep: a direct write to stderr: $hits"; bad=$((bad + 1)); fi
 		n=$((n + 1)); if grep -q 'dh_log_ok' "$D"/provider/*.[ch]; then echo "FAIL grep: dh_log_ok is gone, guests' lines go through dh_log_guest"; bad=$((bad + 1)); else echo "ok   grep: no dh_log_ok left"; fi ;;

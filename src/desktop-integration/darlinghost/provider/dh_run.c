@@ -281,7 +281,7 @@ int main(int argc, char **argv)
 	for (pid_t w = 0; w != gpid && !got_sig;) { // machsrv_serve, plus a check for a forwarded signal
 		machsrv_step(&S, 100);
 		if ((w = waitpid(gpid, &status, WNOHANG)) < 0 && errno != EINTR) { fprintf(stderr, "dh-run: wait failed\n"); goto out; }
-		if (w != gpid && waitpid(ppid_, NULL, WNOHANG) == ppid_) { fprintf(stderr, "dh-run: provider exited\n"); rc = 6; reap(gpid, 0); goto out; } // the guest's own exit wins
+		if (w != gpid && waitpid(ppid_, NULL, WNOHANG) == ppid_) { rc = 6; reap(gpid, 0); fprintf(stderr, "dh-run: provider exited\n"); goto out; } // end the guest first: a full stderr would hold dh-run here // the guest's own exit wins
 	}
 	if (got_sig) { reap(gpid, 0); goto out; } // guest first, then provider and driver below
 	rc = WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);

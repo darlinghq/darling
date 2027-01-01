@@ -9,14 +9,18 @@
 //     or sync to the main queue or any other queue.
 //   - They must NOT be called from a real-time audio callback (they format, and they take a lock), from a signal handler, or in a forked child
 //     before exec.
-//   - The line is formatted into a buffer of 192 bytes (longer text is cut, and a newline is put at the end). At most 256 lines wait for the writer;
-//     more are dropped and counted, and the writer prints the count ("N log lines lost").
-//   - No allocation after the first call (the queue is a static array); the first call starts the writer thread.
+//   - The line is formatted into a buffer of 512 bytes (longer text is cut and ends in "[cut]"). Every control character in it, a newline in the middle
+//     too, becomes '?', so that guest text in a %s cannot forge a line; only the newline at the end of the format is kept. At most 256 lines wait for
+//     the writer; more are dropped and counted, and the writer prints "N log lines lost" at the place where they were lost.
+//   - No allocation after the first call (the queue is a static array); the first call starts the writer thread. The writer sleeps while there is
+//     nothing to write and nothing counted.
+//   - A program that is not the provider but includes dh_pbell.h (or anything else that calls dh_log) links provider/dh_log.c; dh_provider.c already
+//     includes it, so a program that links the provider's object must not link it again. Tests of a kind: build with the provider object.
 #ifndef DH_LOG_H
 #define DH_LOG_H
 #include <stddef.h>
 
-#define DH_LOG_LINE 192 // bytes of a line, the newline included
+#define DH_LOG_LINE 512 // bytes of a line, the newline included
 #define DH_LOG_QUEUE 256 // lines waiting for the writer
 
 // A line of ours that no guest can cause at will (start, end, a fault of a kind, stats).

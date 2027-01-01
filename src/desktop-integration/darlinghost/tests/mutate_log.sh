@@ -15,11 +15,16 @@ mut() { # NAME FILE SED-EXPRESSION [log.sh args...]
 	if "$S/src/desktop-integration/darlinghost/tests/log.sh" "$@" > "$S/out" 2>&1; then echo "GREEN $name"; bad=$((bad + 1)); else echo "red   $name"; fi
 	rm -rf "$S"
 }
-mut writes-directly provider/dh_log.c 's/^	pthread_mutex_lock(&lg_mu);\n	start_writer();//; s/^	if (!lg_started || lg_n >= DH_LOG_QUEUE) lg_lost++;/	put_line(l, (size_t)n); if (0) lg_lost++;/' --only unit
-mut queue-without-limit provider/dh_log.c 's/if (!lg_started || lg_n >= DH_LOG_QUEUE) lg_lost++;/if (!lg_started) lg_lost++;/' --only unit
-mut flush-does-not-wait provider/dh_log.c 's/while ((lg_n || lg_busy) \&\& lg_started)/while (0)/' --only unit
+mut writes-directly provider/dh_log.c 's/if (!lg_started || enqueue(l, (size_t)n)) lg_lost++;/put_line(l, (size_t)n);/' --only unit
+mut queue-without-limit provider/dh_log.c 's/if (lg_n >= DH_LOG_QUEUE) return -1;//' --only unit
+mut flush-does-not-wait provider/dh_log.c 's/while ((lg_n || lg_busy || lg_lost) \&\& lg_started)/while (0)/' --only unit
 mut guest-lines-unlimited provider/dh_log.c 's/if ((ok = b->tokens >= 1)) b->tokens -= 1;/if ((ok = 1)) b->tokens -= 0;/' --only unit
-mut dropped-only-with-next-line provider/dh_log.c 's/if (lost) snprintf/if (0 \&\& lost) snprintf/; s/if (g) snprintf/if (g \&\& lg_n) snprintf/' --only unit
+mut dropped-count-never-comes-alone provider/dh_log.c 's/if ((lg_guest_dropped || lg_policy_dropped) \&\& since >= DH_LOG_REPORT_SEC) report();//' --only unit
+mut nonblock-drops-lines provider/dh_log.c 's/if (w == 0 || errno != EAGAIN) return -1;/return -1;/' --only unit
+mut control-chars-kept provider/dh_log.c "s/if ((unsigned char)l\\[i\\] < 0x20 || l\\[i\\] == 0x7f) l\\[i\\] = '?';/;/" --only unit
+mut lost-before-older-lines provider/dh_log.c 's/if (lg_n || lg_lost) break;/if (lg_n || lg_lost) { if (lg_lost \&\& lg_n) { lg_n = lg_n; } break; }/; s/if (lg_n) { len = lg_len\[lg_head\]; before = lg_before\[lg_head\];/if (lg_lost \&\& lg_n) { before = lg_lost; lg_lost = 0; } if (lg_n) { len = lg_len[lg_head]; if (!before) before = lg_before[lg_head];/' --only unit
+mut flush-without-report provider/dh_log.c 's/^	report(); \/\/ the counts/	\/\/ the counts/' --only unit
+mut direct-dprintf-in-kind provider/dh_channel.c 's/dh_log("dh-provider: dh_chan_closed on a channel/dprintf(2, "dh-provider: dh_chan_closed on a channel/' --only grep
 mut direct-fprintf-in-provider provider/dh_provider.c 's/dh_log("dh-provider: up mode/fprintf(stderr, "dh-provider: up mode/' --only grep
 mut direct-fprintf-in-kind provider/dh_channel.c 's/dh_log("dh-provider: dh_chan_closed on a channel/fprintf(stderr, "dh-provider: dh_chan_closed on a channel/' --only grep
 exit $((bad != 0))
