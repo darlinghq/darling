@@ -409,7 +409,7 @@ static void font_files(void)
 	font_file(folder, names[5], "", 0x4103, 12, font, size);
 	font_file(folder, names[6], "Aux", 0x4104, 12, font, size);
 	font_file(folder, names[7], "Text", 0x4105, 12, font, size);
-	TOOL(0x021b, 0x7777, 0x1000);
+	TOOL(0x021b, 0, 0x1000);
 	CHECK(tool_error == 0x0207 && TOOL(0x061b) == 0);
 	TOOL(0x021b, m.id, 0x1000);
 	CHECK(tool_error == 0 && TOOL(0x091b, 0) == count + 1 && TOOL(0x091b, 0x20) == count + 1);

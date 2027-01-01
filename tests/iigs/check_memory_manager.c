@@ -44,7 +44,7 @@ static void memory_contract(void)
 	CHECK(iigs_id_status(m.mm, (uint16_t)(other ^ 0x0b00)) == 0);
 	iigs_id_delete(m.mm, (uint16_t)(other ^ 0x0500));
 	CHECK(iigs_id_status(m.mm, other) == 0x030b);
-	CHECK(iigs_mm_allocate(m.mm, 1, other, 0, 0, &(uint32_t){0}) == IIGS_MM_ID);
+	CHECK(iigs_mm_allocate(m.mm, 1, 0, 0, 0, &(uint32_t){0}) == IIGS_MM_ID);
 	/* The memory of the video pages is given to a program that names the address, and to no other. */
 	static const struct { uint32_t address, size; } special[] = {{0x012000, 0x8000}, {0xe12000, 0x8000}};
 	for (unsigned i = 0; i < 2; ++i) {
@@ -88,6 +88,24 @@ static void memory_contract(void)
 }
 
 /* The out-of-memory queue (Toolbox Reference 3, chapter 36): routines with a header of a link, a version and a mark */
+/* QUIRK: only zero is an invalid user ID (see id_valid in iigs_memory_manager.c). */
+static void unissued_id(void)
+{
+	struct machine m = machine();
+	uint32_t handle;
+	CHECK(call(&m, 0x09, 0x100, 0, 0, 0, 0, &handle) == IIGS_MM_ID);
+	CHECK(call(&m, 0x11, 0, 0, 0, 0, 0, NULL) == IIGS_MM_ID);
+	/* A main ID of zero, which the User ID Manager never gives. */
+	CHECK(call(&m, 0x09, 0x100, 0x1200, 0, 0, 0, &handle) == 0 && handle);
+	CHECK(call(&m, 0x12, handle, 0, 0, 0, 0, NULL) == IIGS_MM_UNPURGEABLE);
+	CHECK(call(&m, 0x19, 0, handle, 0, 0, 0, NULL) == 0);
+	CHECK(call(&m, 0x0a, 0x80, 0, 0, 0, handle, NULL) == IIGS_MM_ID);
+	CHECK(call(&m, 0x0a, 0x80, 0x1300, 0, 0, handle, NULL) == 0);
+	CHECK(call(&m, 0x11, 0x1300, 0, 0, 0, 0, NULL) == 0);
+	CHECK(call(&m, 0x18, handle, 0, 0, 0, 0, NULL) == IIGS_MM_HANDLE);
+	destroy(&m);
+}
+
 static void queue_contract(void)
 {
 	struct machine m = machine();
@@ -286,6 +304,7 @@ int main(int argc, char **argv)
 	if (strcmp(argv[1], "contract") == 0) {
 		guest_contract();
 		memory_contract();
+		unissued_id();
 		queue_contract();
 	} else if (strcmp(argv[1], "model") == 0) {
 		model(5, 1000);
