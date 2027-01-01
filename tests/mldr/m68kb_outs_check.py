@@ -22,10 +22,14 @@ def strip_comments(text):
 
 
 def prototypes(text):
-    """name -> 1-based positions of the uint32_t* arguments, for every m68kb_ function declared with int32_t."""
+    """name -> (argument count, 1-based positions of the uint32_t* arguments), for every m68kb_ function declared. Every value
+    argument must be exactly uint32_t and every pointer a uint32_t* (a wider value does not fit the bridge's 32-bit registers on
+    i386 and ppc), and every function returns int32_t."""
     out = {}
-    for m in re.finditer(r"\bint32_t\s+(m68kb_\w+)\s*\(([^)]*)\)\s*;", strip_comments(text)):
-        name, args = m.group(1), [a.strip() for a in m.group(2).split(",")]
+    for m in re.finditer(r"^([\w\s\*]+?)\s*\b(m68kb_\w+)\s*\(([^)]*)\)\s*;", strip_comments(text), flags=re.M):
+        ret, name, args = m.group(1).strip(), m.group(2), [a.strip() for a in m.group(3).split(",")]
+        if ret != "int32_t":
+            sys.exit(f"FAIL: {name} returns {ret!r}, not int32_t")
         if args == ["void"]:
             args = []
         pos = []
@@ -34,6 +38,8 @@ def prototypes(text):
                 if not re.fullmatch(r"uint32_t\s*\*\s*\w*", a):
                     sys.exit(f"FAIL: {name} argument {i} is a pointer that is not a uint32_t out: {a!r}")
                 pos.append(i)
+            elif not re.fullmatch(r"uint32_t\s+\w+", a):
+                sys.exit(f"FAIL: {name} argument {i} is a value that is not a uint32_t: {a!r}")
         out[name] = (len(args), pos)
     return out
 
