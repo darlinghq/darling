@@ -132,6 +132,72 @@ enum { ValueInt32 = 2, ValueDouble = 7, ValueData = 8, ValueNil = 9, ValueObject
 }
 @end
 
+// -_isDecodingDestinationOfRootConnectorLabeled:, which AppKit uses to find a storyboard scene's controller.
+@interface NSCoder (RootConnector)
+- (BOOL)_isDecodingDestinationOfRootConnectorLabeled:(NSString *)label;
+@end
+
+static NSMutableString *answers;
+
+// Notes the answer for its name before and after decoding its child.
+@interface Probe : NSObject <NSCoding>
+@end
+@implementation Probe
+- (instancetype)initWithCoder:(NSCoder *)coder
+{
+    NSString *name = [coder decodeObjectForKey:@"name"];
+
+    [answers appendFormat:@"%@%d ", name, [coder _isDecodingDestinationOfRootConnectorLabeled:@"wanted"]];
+    [coder decodeObjectForKey:@"child"];
+    [answers appendFormat:@"%@%d ", name, [coder _isDecodingDestinationOfRootConnectorLabeled:@"wanted"]];
+    return self;
+}
+- (void)encodeWithCoder:(NSCoder *)coder
+{
+}
+@end
+
+static NSUInteger addString(Archive *archive, NSString *string)
+{
+    NSUInteger object = [archive addObjectOfClass:@"NSString"];
+    [archive addValueTo:object key:@"NS.bytes" type:ValueData payload:[string dataUsingEncoding:NSUTF8StringEncoding]];
+    return object;
+}
+
+static void testRootConnector(Class decoderClass)
+{
+    Archive *archive = [[[Archive alloc] init] autorelease];
+    NSUInteger top = [archive addObjectOfClass:@"NSObject"], data = [archive addObjectOfClass:@"NSObject"],
+               root = [archive addObjectOfClass:@"NSObject"];
+    NSUInteger probes[3];
+
+    for (int i = 0; i < 3; i++) {
+        probes[i] = [archive addObjectOfClass:@"Probe"];
+        [archive addValueTo:probes[i] key:@"name" type:ValueObject payload:@(addString(archive, @[ @"a", @"b", @"c" ][i]))];
+    }
+    [archive addValueTo:probes[1] key:@"child" type:ValueObject payload:@(probes[2])];
+    [archive addValueTo:top key:@"IB.objectdata" type:ValueObject payload:@(data)];
+    [archive addValueTo:data key:@"NSRoot" type:ValueObject payload:@(root)];
+    // Same label from another source, another label from the root, then the one that counts.
+    NSUInteger connectors[3][2] = { { probes[0], probes[0] }, { root, probes[2] }, { root, probes[1] } };
+    for (int i = 0; i < 3; i++) {
+        NSUInteger connector = [archive addObjectOfClass:@"NSObject"];
+        [archive addValueTo:connector key:@"NSSource" type:ValueObject payload:@(connectors[i][0])];
+        [archive addValueTo:connector key:@"NSDestination" type:ValueObject payload:@(connectors[i][1])];
+        [archive addValueTo:connector key:@"NSLabel" type:ValueObject
+                    payload:@(addString(archive, i == 1 ? @"unwanted" : @"wanted"))];
+    }
+    [archive addValueTo:top key:@"a" type:ValueObject payload:@(probes[0])];
+    [archive addValueTo:top key:@"b" type:ValueObject payload:@(probes[1])];
+
+    id decoder = [[[decoderClass alloc] performSelector:@selector(initForReadingWithData:) withObject:[archive data]] autorelease];
+    answers = [NSMutableString string];
+    CHECK(![decoder _isDecodingDestinationOfRootConnectorLabeled:@"wanted"], "nothing is being decoded");
+    [decoder decodeObjectForKey:@"a"];
+    [decoder decodeObjectForKey:@"b"];
+    CHECK([answers isEqualToString:@"a0 a0 b1 c0 c0 b1 "], "only the destination answers yes: %s", [answers UTF8String]);
+}
+
 int main(void)
 {
     @autoreleasepool {
@@ -174,6 +240,7 @@ int main(void)
 
         // an object with no sequential values still decodes
         CHECK([decoder decodeObjectForKey:@"absent"] == nil, "a missing key gives nil");
+        testRootConnector(decoderClass);
     }
     if (failures) {
         printf("FAIL (%d)\n", failures);
