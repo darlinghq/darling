@@ -90,7 +90,8 @@ mutate() {
 }
 unit() { # ARCH NAME DIR: the in-process test built against DIR's machsrv sources, run; its output is $OUT/ARCH/NAME.out
 	cc_ "$1" -I"$3" "$HERE/machsrv_job_unit.c" "$3/machsrv.c" "$3/xpc_lookup.c" "$3/xpc_dict.c" "$3/proxy.c" -o "$OUT/$1/$2" || return 99
-	bound arch -"$1" "$OUT/$1/$2" > "$OUT/$1/$2.out" 2>&1
+	local fx="$HERE/probes/mach/fixtures"
+	bound arch -"$1" "$OUT/$1/$2" "$fx/register.hex" "$fx/check_in.hex" "$fx/look_up.hex" > "$OUT/$1/$2.out" 2>&1
 }
 for A in "${ARCHS[@]}"; do
 	unit "$A" job_unit "$SRC" || { check "$A: the in-process rows"; head -20 "$OUT/$A/job_unit.out"; }
@@ -110,6 +111,9 @@ for A in "${ARCHS[@]}"; do
 	uprobe norightcheck machsrv.c 's/\tif \(!MACH_PORT_VALID\(m->msgh_remote_port\)[^\n]*\n//'
 	uprobe noright403 machsrv.c 's/\tif \((!MACH_PORT_VALID\(m->msgh_remote_port\)[^\n]*)\) return 0;/\tif (id != JOB_REGISTER2 && ($1)) return 0;/'
 	uprobe noright402 machsrv.c 's/\tif \((!MACH_PORT_VALID\(m->msgh_remote_port\)[^\n]*)\) return 0;/\tif (id != JOB_CHECK_IN2 && ($1)) return 0;/'
+	uprobe desctype machsrv.c 's/reg->port.type == MACH_MSG_PORT_DESCRIPTOR &&//'
+	uprobe xpclook machsrv.c 's/if \(!MACH_PORT_VALID\(rp\)\) return 0; \/\/ none/if (!rp) return 0; \/\/ none/'
+	uprobe xpcservice machsrv.c 's/if \(!MACH_PORT_VALID\(rp\)\) return 0;\n\tunsigned size/if (!rp) return 0;\n\tunsigned size/'
 	uprobe long402 machsrv.c 's/m->msgh_size == sizeof\(struct jq_name\)/m->msgh_size >= sizeof(struct jq_name)/'
 	uprobe long404 machsrv.c 's/m->msgh_size == sizeof\(struct jq_look\)/m->msgh_size >= sizeof(struct jq_look)/'
 	uprobe long403 machsrv.c 's/m->msgh_size == sizeof \*reg/m->msgh_size >= sizeof *reg/'
