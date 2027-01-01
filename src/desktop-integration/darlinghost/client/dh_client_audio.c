@@ -1,0 +1,213 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// dh_client_audio: dh_audio_open, write, clock, read_offscreen and close on a dh_cchan. The record's kind is `struct au`: the client's
+// private view of the channel (layout and wire: dh_audio_proto.h) and the owner of the ring's producer side. Everything the provider sends
+// is checked against what this side asked for; the region's read-only part is where the provider's words are, and none is used unread.
+#include "darlinghost.h"
+#include "dh_audio_proto.h"
+#include "dh_bell.h"
+#include "dh_client_audio.h"
+#include "dh_client_chan.h"
+#include "dh_ring.h"
+#include <pthread.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define MAGIC 0x41554431u
+#define SPIN_NS 20000000ull /* a clock page whose writer stays in the middle of a write this long is a fault of the provider */
+struct au {
+	uint32_t magic, channels, format, fb, ring_frames, rate, period, scratch_frames; // scratch_frames 0: not an offscreen channel
+	uint8_t *rw;
+	const uint8_t *ro;
+	dh_ring ring;       // the producer side; wmu guards it and is never held while waiting
+	pthread_mutex_t wmu, rmu; // rmu: one read_offscreen at a time, they share the scratch area
+};
+
+static void free_au(void *p) { struct au *s = p; if (!s) return; pthread_mutex_destroy(&s->wmu); pthread_mutex_destroy(&s->rmu); free(s); }
+
+// The record's state, or NULL if the channel is not an audio channel. Between enter and leave.
+static struct au *au_of(dh_cchan *c) { struct au *s = dh_cchan_kind(c); return s && s->magic == MAGIC ? s : NULL; }
+static const dha_clock_page *page_of(const struct au *s) { return (const dha_clock_page *)(s->ro + DHA_CLOCK_OFF); }
+
+static void destroy_at(uint32_t conn, uint32_t h)
+{
+	dha_destroy q; dh_reply_buf m;
+	memset(&q, 0, sizeof q);
+	q.h.msgh_size = sizeof q; q.h.msgh_id = DHA_DESTROY; q.handle = h;
+	dh_call(conn, &q.h, sizeof(dha_destroy_rep), 0, &m);
+}
+
+// The checks the provider makes, so that what it answers can be tested against what we know.
+static int32_t check_desc(const dh_audio_desc *d)
+{
+	if (d->flags || d->latency_us > 2000000u || d->ring_frames < 256 || d->ring_frames > (1u << 20)) return DH_E_INVAL;
+	if (!d->channels || d->channels > 8) return DH_E_INVAL;
+	if (d->channels > 2 || d->format < DH_AFMT_S16LE || d->format > DH_AFMT_F32BE) return DH_E_UNSUPPORTED;
+	return DH_OK;
+}
+
+int32_t dh_audio_open_ex(uint32_t conn, dh_audio_desc *d, uint32_t xflags, uint32_t *ch)
+{
+	dh_audio_desc in;
+	dha_open q; dh_reply_buf m;
+	mach_port_t rx, tx, none = MACH_PORT_NULL;
+	int32_t r;
+	if (!d || !ch) return DH_E_INVAL;
+	memcpy(&in, d, sizeof in); // the caller's struct is read once
+	if ((r = check_desc(&in)) || (r = dh_conn_check(conn, 1)) || (r = dh_cchan_bell_new(&rx, &tx))) return r;
+	memset(&q, 0, sizeof q);
+	q.h.msgh_bits = MACH_MSGH_BITS_COMPLEX; q.h.msgh_size = sizeof q; q.h.msgh_id = DHA_OPEN; q.b.msgh_descriptor_count = 1;
+	q.bell = (mach_msg_port_descriptor_t){ .name = tx, .disposition = MACH_MSG_TYPE_MOVE_SEND, .type = MACH_MSG_PORT_DESCRIPTOR };
+	q.body.d = in; q.body.xflags = xflags;
+	r = dh_call(conn, &q.h, sizeof(dha_open_rep), 2, &m); // the MOVE_SEND right is used up, whatever happens
+	if (r) { dh_cchan_bell_free(&rx, &none); return r; }
+	struct { int32_t status; uint32_t handle, ring_frames, rate_hz, period_frames, latency_us, rw_bytes, ro_bytes; } b;
+	memcpy(&b, dh_reply_body(&m, 2), sizeof b); // read once
+	uint32_t fb = dha_frame_bytes(in.channels, in.format), ring = b.ring_frames;
+	int off = b.ro_bytes == dha_ro_bytes(1);
+	if (!b.handle || ring < in.ring_frames || (ring & (ring - 1)) || (ring > 256 && ring / 2 >= in.ring_frames) || ring > (1u << 20) || b.rate_hz < 8000 || b.rate_hz > 384000 ||
+	    !b.period_frames || b.period_frames > (1u << 20) || b.latency_us > 10000000u || b.rw_bytes != dha_rw_bytes(ring, fb) || (!off && b.ro_bytes != dha_ro_bytes(0)) ||
+	    !MACH_PORT_VALID(dh_reply_port(&m, 0)) || !MACH_PORT_VALID(dh_reply_port(&m, 1))) {
+		mach_msg_destroy(&m.h);
+		if (b.handle) destroy_at(conn, b.handle);
+		dh_cchan_bell_free(&rx, &none);
+		return DH_E_PROVIDER;
+	}
+	struct au *s = calloc(1, sizeof *s);
+	dh_cregion_desc reg[2] = { { 1, dh_reply_port(&m, 0), b.rw_bytes, DH_MAP_READ | DH_MAP_WRITE, 1 }, { 2, dh_reply_port(&m, 1), b.ro_bytes, DH_MAP_READ, 1 } };
+	mach_port_t brx[DH_CCHAN_BELLS] = { rx, MACH_PORT_NULL }, btx[DH_CCHAN_BELLS] = { MACH_PORT_NULL, MACH_PORT_NULL };
+	if (s) {
+		s->magic = MAGIC; s->channels = in.channels; s->format = in.format; s->fb = fb; s->ring_frames = ring; s->rate = b.rate_hz; s->period = b.period_frames;
+		s->scratch_frames = off ? DHA_SCRATCH_BYTES / (in.channels * 4) : 0;
+		pthread_mutex_init(&s->wmu, 0); pthread_mutex_init(&s->rmu, 0);
+	}
+	r = dh_cchan_add(conn, b.handle, DH_CK_AUDIO, reg, 2, brx, btx, s, free_au); // takes every right and the state, also when it fails
+	if (!r) {
+		dh_cchan *c = dh_cchan_enter(conn, b.handle, DH_CK_AUDIO);
+		uint64_t a1 = 0, a2 = 0;
+		if (!c) r = DH_E_HANDLE;
+		else {
+			s = dh_cchan_kind(c);
+			if ((r = dh_cchan_region(c, 1, &a1)) || (r = dh_cchan_region(c, 2, &a2))) r = DH_E_PROVIDER;
+			else {
+				s->rw = (uint8_t *)(uintptr_t)a1; s->ro = (const uint8_t *)(uintptr_t)a2;
+				if (dh_ring_init(&s->ring, DH_RING_PRODUCER, (uint32_t *)(s->rw + DHA_HEAD_OFF), (uint32_t *)(uintptr_t)(s->ro + DHA_TAIL_OFF), s->rw + DHA_DATA_OFF, ring, fb)) r = DH_E_PROVIDER;
+			}
+			dh_cchan_leave(c);
+		}
+		if (r) dh_cchan_remove(conn, b.handle);
+	}
+	if (r) { destroy_at(conn, b.handle); return r == DH_E_HANDLE ? DH_E_PROVIDER : r; }
+	d->ring_frames = ring; d->rate_hz = b.rate_hz; d->period_frames = b.period_frames; d->latency_us = b.latency_us;
+	*ch = b.handle;
+	return DH_OK;
+}
+
+int32_t dh_audio_open(uint32_t conn, dh_audio_desc *d, uint32_t *ch) { return dh_audio_open_ex(conn, d, 0, ch); }
+
+int32_t dh_audio_write(uint32_t conn, uint32_t ch, const void *frames, uint32_t buf_bytes, uint32_t timeout_us, uint32_t *frames_written)
+{
+	uint64_t end = timeout_us == DH_WAIT_FOREVER ? 0 : dh_bell_now_ns() + (uint64_t)timeout_us * 1000; // the one deadline, taken first
+	uint32_t done = 0, total;
+	int32_t r, late = 0;
+	if (frames_written) *frames_written = 0;
+	if (!frames_written || (!frames && buf_bytes)) return DH_E_INVAL;
+	if ((r = dh_conn_check(conn, 1))) return r;
+	dh_cchan *c = dh_cchan_enter(conn, ch, DH_CK_AUDIO);
+	struct au *s = c ? au_of(c) : NULL;
+	if (!s) { if (c) dh_cchan_leave(c); return DH_E_HANDLE; }
+	if (buf_bytes % s->fb) r = DH_E_INVAL;
+	else for (total = buf_bytes / s->fb, r = DH_OK;;) {
+		uint32_t put = 0;
+		if (__atomic_load_n(&page_of(s)->status, __ATOMIC_RELAXED)) { r = DH_E_DISCONNECTED; break; } // the stream ended: nothing would be played
+		pthread_mutex_lock(&s->wmu);
+		r = dh_ring_push(&s->ring, (const uint8_t *)frames + (size_t)done * s->fb, total - done, &put);
+		pthread_mutex_unlock(&s->wmu);
+		done += put;
+		if (r || done == total) break; // r: the provider's tail word broke the rules, DH_E_DISCONNECTED
+		if (dh_cchan_closing(c)) { r = DH_E_HANDLE; break; }
+		uint64_t t = dh_bell_now_ns();
+		if (late || (timeout_us != DH_WAIT_FOREVER && t >= end)) { r = DH_E_TIMEOUT; break; }
+		r = dh_cchan_wait(c, 0, timeout_us == DH_WAIT_FOREVER ? DH_WAIT_FOREVER : (uint32_t)((end - t + 999) / 1000));
+		if (r == DH_E_TIMEOUT) { late = 1; r = DH_OK; } // one more look at the ring: space may have come at the last moment
+		else if (r) break;
+	}
+	*frames_written = done;
+	dh_cchan_leave(c);
+	return r;
+}
+
+int32_t dh_audio_clock(uint32_t conn, uint32_t ch, dh_audio_clock_t *out)
+{
+	uint32_t w[12] = { 0 };
+	int32_t r, st = 0, ok = 0;
+	if (!out) return DH_E_INVAL;
+	if ((r = dh_conn_check(conn, 1))) return r;
+	dh_cchan *c = dh_cchan_enter(conn, ch, DH_CK_AUDIO);
+	struct au *s = c ? au_of(c) : NULL;
+	if (!s) { if (c) dh_cchan_leave(c); return DH_E_HANDLE; }
+	const dha_clock_page *p = page_of(s);
+	uint64_t end = dh_bell_now_ns() + SPIN_NS;
+	do {
+		uint32_t s1 = __atomic_load_n(&p->seq, __ATOMIC_ACQUIRE);
+		if (s1 & 1) continue;
+		st = __atomic_load_n(&p->status, __ATOMIC_RELAXED);
+		for (int i = 0; i < 12; i++) w[i] = __atomic_load_n(&p->w[i], __ATOMIC_RELAXED);
+		__atomic_thread_fence(__ATOMIC_ACQUIRE);
+		ok = __atomic_load_n(&p->seq, __ATOMIC_RELAXED) == s1;
+	} while (!ok && dh_bell_now_ns() < end);
+	dh_cchan_leave(c);
+	uint64_t frames = dh_u64(w[2], w[3]), consumed = dh_u64(w[4], w[5]);
+	if (!ok || consumed > frames || w[6] != s->rate || w[7] != s->period || !w[10]) return DH_E_PROVIDER; // w: dh_audio_clock_t, rate at 6, period 7, timebase denominator 10
+	if (st) return DH_E_DISCONNECTED;
+	memcpy(out, w, sizeof w);
+	return DH_OK;
+}
+
+int32_t dh_audio_read_offscreen(uint32_t conn, uint32_t ch, void *out, uint32_t buf_bytes, uint32_t *frames)
+{
+	int32_t r;
+	if (frames) *frames = 0;
+	if (!frames || (!out && buf_bytes)) return DH_E_INVAL;
+	if ((r = dh_conn_check(conn, 1))) return r;
+	dh_cchan *c = dh_cchan_enter(conn, ch, DH_CK_AUDIO);
+	struct au *s = c ? au_of(c) : NULL;
+	if (!s) { if (c) dh_cchan_leave(c); return DH_E_HANDLE; }
+	uint32_t fb = s->channels * 4, n = buf_bytes / fb, done = 0;
+	if (!s->scratch_frames) r = DH_E_UNSUPPORTED;
+	else {
+		pthread_mutex_lock(&s->rmu);
+		for (r = DH_OK; !r && done < n; ) {
+			uint32_t chunk = n - done < s->scratch_frames ? n - done : s->scratch_frames;
+			dha_read q; dh_reply_buf m;
+			memset(&q, 0, sizeof q);
+			q.h.msgh_size = sizeof q; q.h.msgh_id = DHA_READ; q.body.handle = ch; q.body.frames = chunk;
+			r = dh_call(conn, &q.h, sizeof(dha_read_rep), 0, &m);
+			if (r == DH_E_DISCONNECTED && dh_cchan_closing(c)) r = DH_E_HANDLE; // closed by this process during the call
+			if (r) break;
+			uint32_t took;
+			memcpy(&took, (const uint32_t *)dh_reply_body(&m, 0) + 1, sizeof took);
+			if (took > chunk) { r = DH_E_PROVIDER; break; }
+			memcpy((uint8_t *)out + (size_t)done * fb, s->ro + DHA_SCRATCH_OFF, (size_t)chunk * fb);
+			done += chunk;
+		}
+		pthread_mutex_unlock(&s->rmu);
+	}
+	*frames = done;
+	dh_cchan_leave(c);
+	return r;
+}
+
+int32_t dh_audio_close(uint32_t conn, uint32_t ch)
+{
+	int32_t r = dh_conn_check(conn, 0);
+	dh_cchan *c = r ? NULL : dh_cchan_enter(conn, ch, DH_CK_AUDIO);
+	if (r) return r;
+	int ok = c && au_of(c);
+	if (c) dh_cchan_leave(c);
+	if (!ok) return DH_E_HANDLE;
+	dh_cchan_remove(conn, ch); // the waiters wake; the last call out unmaps
+	dha_destroy q; dh_reply_buf m;
+	memset(&q, 0, sizeof q);
+	q.h.msgh_size = sizeof q; q.h.msgh_id = DHA_DESTROY; q.handle = ch;
+	return dh_call(conn, &q.h, sizeof(dha_destroy_rep), 0, &m);
+}
