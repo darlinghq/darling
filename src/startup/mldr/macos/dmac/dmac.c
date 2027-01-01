@@ -110,15 +110,16 @@ static int engine_file(const char *what, const char *file, enum dmac_arch want, 
 }
 
 // 1 when the folder DIR is the one at PATH or one above it (by device and inode), taking the folders by cutting PATH at each
-// slash: a step up with ".." would lead from a firmlinked name straight to "/" and skip the folders between. A folder that
-// cannot be examined counts as a hit, so that an unreadable parent fails closed.
+// slash: a step up with ".." would lead from a firmlinked name straight to "/" and skip the folders between. -1 when a folder
+// cannot be examined, with errno set.
 static int is_or_holds(const struct stat *dir, const char *path)
 {
 	char p[PATH_MAX];
 	snprintf(p, sizeof p, "%s", path);
 	for (;;) {
 		struct stat st;
-		if (stat(p, &st) != 0 || (st.st_dev == dir->st_dev && st.st_ino == dir->st_ino)) return 1;
+		if (stat(p, &st) != 0) return -1;
+		if (st.st_dev == dir->st_dev && st.st_ino == dir->st_ino) return 1;
 		if (strcmp(p, "/") == 0) return 0;
 		char *slash = strrchr(p, '/');
 		if (slash == p) p[1] = '\0';
@@ -126,36 +127,75 @@ static int is_or_holds(const struct stat *dir, const char *path)
 	}
 }
 
-// 1 when DIR is the home folder HOME names or a folder that holds it. The folder is known by two names on macOS (/Users/x and
+// 1 when DIR is the home folder HOME names or a folder that holds it, 0 when it is not (or HOME names nothing that exists), -1 when
+// that could not be found out, with the reason in why. The folder is known by two names on macOS (/Users/x and
 // /System/Volumes/Data/Users/x, joined by a firmlink) and realpath keeps the one it was given, so both are walked.
-static int holds_home(const struct stat *dir, const char *home)
+static int holds_home(const struct stat *dir, const char *home, char *why, size_t sz)
 {
 	char real[PATH_MAX], bare[PATH_MAX];
-	if (!home || !*home || !realpath(home, real)) return 0;
-	if (is_or_holds(dir, real)) return 1;
+	int r;
+	if (!home || !*home) return 0;
+	if (!realpath(home, real)) {
+		if (errno == ENOENT || errno == ENOTDIR) return 0;
+		return snprintf(why, sz, "cannot resolve the home folder %s: %s", home, strerror(errno)), -1;
+	}
+	if ((r = is_or_holds(dir, real)) != 0) return r == 1 ? 1 : (snprintf(why, sz, "cannot examine a folder of %s: %s", real, strerror(errno)), -1);
 	int fd = open(real, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-	if (fd < 0) return 1;
+	if (fd < 0) return snprintf(why, sz, "cannot open the home folder %s: %s", real, strerror(errno)), -1;
 #ifdef F_GETPATH_NOFIRMLINK
 	int rc = fcntl(fd, F_GETPATH_NOFIRMLINK, bare), err = errno;
 #else
 	int rc = -1, err = EINVAL;
 #endif
 	close(fd);
-	if (rc != 0) return err != EINVAL && err != ENOTSUP && err != ENOTTY; // no second name to know: the first walk was the whole check
-	return strcmp(bare, real) != 0 && is_or_holds(dir, bare);
+	if (rc != 0) { // no second name to know: the first walk was the whole check
+		if (err == EINVAL || err == ENOTSUP || err == ENOTTY) return 0;
+		return snprintf(why, sz, "cannot ask for the name of %s without firmlinks: %s", real, strerror(err)), -1;
+	}
+	if (strcmp(bare, real) == 0) return 0;
+	if ((r = is_or_holds(dir, bare)) < 0) return snprintf(why, sz, "cannot examine a folder of %s: %s", bare, strerror(errno)), -1;
+	return r;
+}
+
+// The home folder of this user's account, into HOME. Returns 1 when it is known, 0 when the database has no entry, or the error
+// number of a lookup that failed (a buffer that is too small is retried with a larger one).
+static int account_home(char *home, size_t sz)
+{
+	for (size_t n = 4096; n <= (size_t)1 << 20; n *= 4) {
+		struct passwd pw, *res = NULL;
+		char *buf = malloc(n);
+		if (!buf) return ENOMEM;
+		int rc = getpwuid_r(getuid(), &pw, buf, n, &res);
+		if (rc == 0 && res) snprintf(home, sz, "%s", res->pw_dir ? res->pw_dir : "");
+		free(buf);
+		if (rc != ERANGE) return rc ? rc : res ? 1 : 0;
+	}
+	return ERANGE;
 }
 
 // Resolves the --prefix folder GIVEN into REAL, which is what pfx_prepare and the engine get, so a link changed after this
 // check cannot lead elsewhere. Returns 0, or 1 with the reason in msg.
 static int check_prefix(const char *given, const char *root, char *real, char *msg, size_t sz)
 {
-	char other[PATH_MAX], buf[4096];
-	struct passwd pw, *res = NULL;
+	char other[PATH_MAX], why[512], acct[PATH_MAX] = "";
 	struct stat st;
+	int known;
+	// under sudo the account's home is root's and the user's own home would be accepted, to get files of root
+	if (geteuid() == 0) return snprintf(msg, sz, "--prefix is not accepted with an effective uid of 0: the account's home folder could not protect the user's"), 1;
 	if (!realpath(given, real)) return snprintf(msg, sz, "--prefix %s: %s", given, strerror(errno)), 1;
 	if (stat(real, &st) != 0 || !S_ISDIR(st.st_mode)) return snprintf(msg, sz, "--prefix %s is not a folder", real), 1;
-	if (holds_home(&st, getenv("HOME")) || (getpwuid_r(getuid(), &pw, buf, sizeof buf, &res) == 0 && res && holds_home(&st, res->pw_dir)))
-		return snprintf(msg, sz, "--prefix %s is a home folder or holds one; use a folder inside it", real), 1;
+	known = account_home(acct, sizeof acct);
+	for (int k = 0; k < 2; k++) {
+		int r = holds_home(&st, k ? (known == 1 ? acct : NULL) : getenv("HOME"), why, sizeof why);
+		if (r == 1) return snprintf(msg, sz, "--prefix %s is a home folder or holds one; use a folder inside it", real), 1;
+		if (r < 0) return snprintf(msg, sz, "--prefix %s: cannot check it against the home folder: %s", real, why), 1;
+	}
+	// Without the account (below machsrv the host's database cannot be asked) only HOME protects the home folder. A prefix that has
+	// all its account files needs no account and was checked at its first start; one that lacks a file cannot be written without it.
+	if (known != 1) {
+		const char *missing = pfx_missing_account_file(real);
+		if (missing) return snprintf(msg, sz, "--prefix %s: the lookup of the account of uid %u %s and the prefix has no %s", real, (unsigned)getuid(), known ? strerror(known) : "found no entry", missing), 1;
+	}
 	if (root && (!realpath(root, other) || strcmp(other, real) != 0))
 		return snprintf(msg, sz, "--prefix %s and --root %s are different folders", real, root), 1;
 	return 0;
@@ -167,7 +207,7 @@ struct launch { const char *path; char **av; };
 static int handoff(void *ctx)
 {
 	const struct launch *l = ctx;
-	// the registered ports are emptied right before the execv
+	// the registered ports are not emptied yet: that step comes with core's helper and goes right before the execv
 	execv(l->path, l->av);
 	return die(E_EXEC, "exec %s: %s", l->path, strerror(errno));
 }

@@ -173,6 +173,12 @@ all run by `ci.sh`.
   Order: the arguments, the guest and the engine files are checked first (64 to 68), so a refused start writes nothing; then
   the launcher's `pfx_prepare` writes the account files and links that DIR lacks and scrubs the launchd variables from dmac's
   environment; then dmac calls `execv`, whose environment is that one. dmac has one thread until then (the account lookup forks).
+  A check that cannot be made refuses too, with a message that says which call failed and not that the folder is a home folder: a
+  `HOME` that cannot be resolved (other than because it does not exist), or a folder above home that cannot be examined. Where the
+  host account cannot be asked (below machsrv) only `HOME` protects the home folder, so then a prefix that has all three account
+  files starts (it was checked at its first start and nothing is written) and one that lacks a file is refused. `--prefix` is
+  refused with an effective uid of 0 (under sudo the account's home is root's, and the user's own home would be accepted).
+  The registered Mach ports are not emptied before the `execv` yet; that comes with core's helper.
   Plain `--root` never writes into DIR.
 - `fex_host` and `ppcg_host` stop a guest after 10 s with status 70; `--alarm S` changes it and
   `--print-engine` shows the exact argv and the default: a line `arch A`, then one `arg X` line per engine argument
