@@ -224,7 +224,7 @@ all run by `ci.sh`.
   `paths.sh`) its first 12 SHA-256 digits or "missing", so a run against outdated files can be told from the log; it unsets
   `D_ONLY`, `DMAC_TEST_CASE` and `PPC_CORES`, which would shrink a step, and a counted step (argv) that passes 0 rows fails.
   It fails before running anything when an engine was built from other sources: its recorded commit (`build-macos/engines-built.txt`, written by
-  `inputs.sh`) is in this checkout and `src/startup/mldr` (except `macos/dmac` and `*.md`) differs between it and HEAD; `ENGINES_STALE_OK=1` allows
+  `inputs.sh`) is in this checkout and the engine sources (`src/startup/mldr` except `macos/dmac` and `*.md`, and `ppcg_host.c` of the tests) differ between it and HEAD; `ENGINES_STALE_OK=1` allows
   that. An engine without a record only gets a warning. `engine_check_test.sh` tests this with stub engines and a scratch repository.
   `black` is the launch path as a user sees it: guest output, status and files through `dmac run` and
   dmac's documented exit codes and refusals (`run.sh`, `libsys.sh`, `multidylib.sh`, `bundle.sh`, `corpora.sh`), the acceptance set a
