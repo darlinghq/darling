@@ -1,6 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-only
-# Tests private libc++.1.dylib under the ported dyld: host differential, LC_REEXPORT_DYLIB, threaded runtime, and 4 mutation probes.
+# Tests private libc++.1.dylib under the ported dyld: host differential, LC_REEXPORT_DYLIB, threaded runtime, and 5 mutation probes.
 # Env: OUT (build-macos/dyld/out), EXT (build-macos/dyld/ext), MUSL. Prints "libcxx PASS".
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -87,8 +87,9 @@ mut_ls() {
 }
 mut_ls steady_clock_flat libc/glue/glue.c 's/tp->tv_sec = (time_t)(ticks \/ freq);/tp->tv_sec = 0; ticks = 0;/' 'thr [01] [01] [01] [01] [01] [01] 0 |rc=142'
 mut_ls strerror_r_broken libc/glue/strerror.c 's/memcpy(buf, s, len + 1);/if (r == 0) buf[0] = 0; else memcpy(buf, s, len + 1);/' 'err 1 1 0 '
+mut_ls no_unwind_tables libc/build_libc.sh 's/ -funwind-tables//' 'rc=134: .*terminating due to uncaught exception'
 
-# Mutation 4: barrier __arrive returns true immediately -> barrier phase invariant fails.
+# Mutation 5: barrier __arrive returns true immediately -> barrier phase invariant fails.
 M4="$D/mut/barrier_noop"
 mkdir -p "$M4/ext/libcxx/src" "$M4/out" "$M4/root/usr/lib" "$M4/root/app"
 ln -sfn "$EXT/libcxx/include" "$M4/ext/libcxx/include"

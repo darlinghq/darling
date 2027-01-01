@@ -9,6 +9,7 @@
 #include <condition_variable>
 #include <cstdio>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <exception>
 #include <future>
@@ -25,6 +26,32 @@
 #include <thread>
 #include <variant>
 #include <vector>
+
+// A comparator that throws on its 100th call: the caller catches it, the array keeps its elements and sorts afterwards.
+static int calls;
+static int cmp_throw(const void *a, const void *b) {
+	if (++calls == 100) throw 7;
+	return *static_cast<const int *>(a) - *static_cast<const int *>(b);
+}
+static int cmp_throw_r(void *, const void *a, const void *b) { return cmp_throw(a, b); }
+
+static int test_sort_throw() {
+	int r[2][2] = {};
+	for (int k = 0; k < 2; k++) {
+		int v[64], sum = 0, sorted = 1;
+		for (int i = 0; i < 64; i++) v[i] = (i * 37) % 64;
+		auto sort = [&]() { if (k) qsort_r(v, 64, sizeof *v, nullptr, cmp_throw_r); else std::qsort(v, 64, sizeof *v, cmp_throw); };
+		calls = 0;
+		try { sort(); } catch (int e) { r[k][0] = (e == 7); }
+		for (int i = 0; i < 64; i++) sum += v[i];
+		calls = 1000;
+		sort();
+		for (int i = 0; i < 64; i++) sorted &= (v[i] == i);
+		r[k][1] = (sum == 2016 && sorted);
+	}
+	std::printf("sort %d %d %d %d\n", r[0][0], r[0][1], r[1][0], r[1][1]);
+	return (r[0][0] && r[0][1] && r[1][0] && r[1][1]) ? 1 : 0;
+}
 
 static int test_strings_and_vectors() {
 	std::string s = "hi";
@@ -209,5 +236,6 @@ int main() {
 	int b = test_errors_and_charconv();
 	int c = test_vocab_and_pmr();
 	int d = test_threads();
-	return (a && b && c && d) ? 0 : 1;
+	int e = test_sort_throw();
+	return (a && b && c && d && e) ? 0 : 1;
 }
