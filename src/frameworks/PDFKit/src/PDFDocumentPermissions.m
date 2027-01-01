@@ -26,9 +26,13 @@ static const PDFAccessPermissions PDFAllPermissions = 0xFF;
 
 - (PDFAccessPermissions)accessPermissions
 {
+    CGPDFDocumentRef document = [self documentRef];
+    if (document == NULL)
+        return PDFAllPermissions; // a new document, as on macOS
+    // An /Encrypt that is not a dictionary is not "encrypted", and CoreGraphics allows nothing there.
     if (![self isEncrypted])
-        return PDFAllPermissions;
-    return (PDFAccessPermissions)CGPDFDocumentGetAccessPermissions([self documentRef]);
+        return CGPDFDocumentAllowsPrinting(document) && CGPDFDocumentAllowsCopying(document) ? PDFAllPermissions : 0;
+    return (PDFAccessPermissions)CGPDFDocumentGetAccessPermissions(document);
 }
 
 - (BOOL)allowsDocumentChanges
@@ -57,18 +61,19 @@ static const PDFAccessPermissions PDFAllPermissions = 0xFF;
 }
 
 // Private. Preview sends it before it changes a document (seen at run time: the selector only). The behaviour is ours.
-// GUESS: the number is PDFAccessPermissions bits; in an encrypted document any other bit is refused. There is no
-// password sheet yet, so the window is not used.
+// GUESS: the return type, the argument types, and that the number is PDFAccessPermissions bits. In an encrypted
+// document other bits are refused, and so is 0 unless everything is permitted. There is no password sheet yet, so
+// the window is not used.
 - (BOOL)checkForPermissions:(NSUInteger)permissions windowForSheet:(id)window
 {
-    if (![self isEncrypted])
-        return YES;
-    if (![self isLocked] && (permissions & ~[self accessPermissions]) == 0)
+    PDFAccessPermissions access = [self accessPermissions];
+    BOOL encrypted = [self isEncrypted];
+    if (encrypted && permissions != 0 ? (permissions & ~access) == 0 : access == PDFAllPermissions)
         return YES;
 
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        NSLog(@"PDFDocument: refused what the encrypted document does not permit (asked for %lu); no password sheet yet",
+        NSLog(@"PDFDocument: refused what the document does not permit (asked for %lu); no password sheet yet",
             (unsigned long)permissions);
     });
     return NO;

@@ -52,6 +52,7 @@ static void check_changes_forbidden(PDFDocument *document)
     CHECK(!may(document, PDFAllowsContentCopying | PDFAllowsCommenting));
     CHECK(may(document, PDFAllowsContentCopying));
     CHECK(!may(document, 1 << 20));
+    CHECK(!may(document, 0));
 }
 
 int main(void)
@@ -63,15 +64,33 @@ int main(void)
             // Not encrypted, whatever is asked.
             PDFDocument *plain = [[[classes[i] alloc] init] autorelease];
             check_all_permitted(plain);
-            CHECK(may(plain, 1 << 20));
+            CHECK(may(plain, 1 << 20) && may(plain, 0));
 
             check_all_permitted(open_document(classes[i], allFile));
+            CHECK(may(open_document(classes[i], allFile), 0));
             check_changes_forbidden(open_document(classes[i], fixedFile));
 
             PDFDocument *assembly = open_document(classes[i], assemblyFile);
-            CHECK([assembly accessPermissions] == 0x3B);
-            CHECK(may(assembly, PDFAllowsDocumentAssembly));
-            CHECK(!may(assembly, PDFAllowsDocumentChanges));
+            // macOS 26.7.3 (run 53087713482): assembly alone also counts as document changes.
+            CHECK([assembly accessPermissions] == 0x3F);
+            CHECK([assembly allowsDocumentChanges] && ![assembly allowsCommenting] && ![assembly allowsFormFieldEntry]);
+            CHECK(may(assembly, PDFAllowsDocumentAssembly | PDFAllowsDocumentChanges));
+            CHECK(!may(assembly, PDFAllowsCommenting));
+
+            // Bit 4 without bit 11 (strict reading, not measured): changes, but no assembly.
+            PDFDocument *modify = open_document(classes[i], bit4File);
+            CHECK([modify accessPermissions] == 0x37);
+            CHECK(!may(modify, PDFAllowsDocumentAssembly));
+
+            // Revision 2 has no bit of its own for accessibility; 3 and 6 answer like 4.
+            check_changes_forbidden(open_document(classes[i], r2File));
+            check_changes_forbidden(open_document(classes[i], r3File));
+            check_changes_forbidden(open_document(classes[i], r6File));
+
+            PDFDocument *broken = open_document(classes[i], badEncryptFile);
+            CHECK(broken != nil && ![broken isEncrypted]);
+            CHECK([broken accessPermissions] == 0);
+            CHECK(!may(broken, 0) && !may(broken, PDFAllowsDocumentAssembly));
 
             PDFDocument *locked = open_document(classes[i], lockedFile);
             CHECK([locked isLocked]);

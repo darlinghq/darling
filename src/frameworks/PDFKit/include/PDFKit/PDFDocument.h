@@ -59,7 +59,7 @@ PDFKIT_EXPORT PDFDocumentWriteOption const kPDFDocumentWriteOption_UseAppendMode
 
 NS_ASSUME_NONNULL_BEGIN
 
-// The values are those of CGPDFAccessPermissions, and as there a GUESS.
+// The values are those of CGPDFAccessPermissions, measured on macOS 26.7.3 (run 53087713482).
 typedef NS_OPTIONS(NSUInteger, PDFAccessPermissions) {
     PDFAllowsLowQualityPrinting = 1 << 0,
     PDFAllowsHighQualityPrinting = 1 << 1,
@@ -150,5 +150,6 @@ NS_ASSUME_NONNULL_END
 // Private, called by Preview. Test: tests/src/pdfkit_view_preview.m
 @interface PDFDocument (PreviewPrivate)
 - (NSIndexSet *)bookmarkedPages;
+// GUESS: the return type and both argument types; only the selector is known.
 - (BOOL)checkForPermissions:(NSUInteger)permissions windowForSheet:(nullable id)window;
 @end
