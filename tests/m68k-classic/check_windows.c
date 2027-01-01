@@ -272,7 +272,13 @@ static void *mock_GetResource(uint32_t type, int16_t id)
 static void mock_HLock(void *h) { (void)h; }
 static void mock_HNoPurge(void *h) { (void)h; }
 /* the program of this test has no zone of its own: resource handles are Darling's */
-struct classic_mem *classic_mem_peek(void) { return NULL; }
+static struct classic_mem fake_heap;
+static int fake_zone;  /* 1: the program has a zone (only the helper that picks the resource path looks at it) */
+struct classic_mem *classic_mem_peek(void)
+{
+	fake_heap.zone = fake_zone ? &fake_heap.zone_store : NULL;
+	return fake_zone ? &fake_heap : NULL;
+}
 uint32_t classic_zone_deref(const struct classic_zone *z, uint32_t h) { (void)z; (void)h; return 0; }
 int32_t classic_zone_ptr_size(struct classic_zone *z, uint32_t p) { (void)z; (void)p; return -1; }
 
@@ -2137,6 +2143,26 @@ int main(void)
 		classic_grafport_install(&port_manager);
 		classic_windows_bind(&wdef_env, low);
 		CHECK("the resolver is given to the window system", resolver != NULL);
+		{
+			/* which path the code of a definition procedure comes by (classic_code_from_zone): over a base with a zone, or 24-bit, the copy in the
+			   zone; a 32-bit program without a base keeps Darling's handle */
+			static uint8_t some_base;
+			uint8_t *const was_base = wdef_env.base;
+			const uint32_t was_mask = wdef_env.addr_mask;
+
+			wdef_env.addr_mask = 0;
+			wdef_env.base = NULL;
+			fake_zone = 1;
+			CHECK("resource code: no base, a zone: Darling's handle", !classic_code_from_zone(&wdef_env));
+			wdef_env.base = &some_base;
+			CHECK("resource code: a base and a zone: the zone's copy", classic_code_from_zone(&wdef_env));
+			fake_zone = 0;
+			CHECK("resource code: a base and no zone: Darling's handle", !classic_code_from_zone(&wdef_env));
+			wdef_env.addr_mask = 0x00FFFFFFu;
+			CHECK("resource code: 24-bit addressing: the zone's copy", classic_code_from_zone(&wdef_env));
+			wdef_env.base = was_base;
+			wdef_env.addr_mask = was_mask;
+		}
 		CHECK("a definition function of the application's resource chain resolves", resolver && resolver(2 << 4, &proc, &cls, &attributes) == 1 && proc != NULL);
 		wdef_proc = (wdef_fn)proc;
 		for (i = 0; i < 4; i++)

@@ -1218,9 +1218,9 @@ static uint8_t wdef_resolve(int16_t proc_id, void **proc, uint32_t *cls, uint32_
 		return 0;
 	/* a program that keeps its resources packed has the routine in the Resource Manager's check-load vector unpack the code (classic_glue.h) */
 	if (!classic_checked_code(wdef_env, WDEF_TYPE, id, &code, &checked_handle)) {
-		/* the code stays where it is while windows use it (a locked block is neither moved nor purged). With 24-bit addressing it is the
+		/* the code stays where it is while windows use it (a locked block is neither moved nor purged). With 24-bit addressing, or over a base, it is the
 		   copy in the application zone that the 68k code can reach (classic_reshandle.h). */
-		if (wdef_env->addr_mask) {
+		if (classic_code_from_zone(wdef_env)) {
 			if ((h = classic24_GetResource((int32_t)WDEF_TYPE, id)) == NULL)
 				return 0;
 			classic24_HLock(h);

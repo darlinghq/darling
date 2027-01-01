@@ -754,7 +754,7 @@ static void resource_definition(struct entry *e, int16_t res_id)
 	   handle is the record's menuProc */
 	if (classic_checked_code(menus_env, MDEF_TYPE, id, &checked_code, &proc))
 		goto have_proc;
-	/* with 24-bit addressing the copy in the application zone that the 68k code can reach (classic_reshandle.h) */
+	/* with 24-bit addressing, or over a base, the copy in the application zone that the 68k code can reach (classic_reshandle.h) */
 	if (menus_env->addr_mask) {
 		if ((h = classic24_GetResource((int32_t)MDEF_TYPE, id)) == NULL)
 			return;
