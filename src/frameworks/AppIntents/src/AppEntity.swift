@@ -33,4 +33,8 @@ public protocol AppEntity: AppValue, DisplayRepresentable, Identifiable
 extension AppEntity {
     /// No other type is converted to an entity.
     public static var defaultResolverSpecification: EmptyResolverSpecification<Self> { EmptyResolverSpecification() }
+
+    /// The entity's type and identifier.
+    // GUESS: not documented; the name and the type are those Tips imports.
+    public var fullyQualifiedIdentifier: EntityIdentifier { EntityIdentifier(for: self) }
 }

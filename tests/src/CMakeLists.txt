@@ -5637,11 +5637,12 @@ if (TARGET swiftAppIntents AND TARGET swiftFoundation AND "x86_64" IN_LIST DARLI
 	endforeach()
 endif()
 
-# AppIntents: confirmation requests, searching in an application, and the system intents known from imports
+# AppIntents: confirmation requests, searching in an application, the system intents known from imports, and the
+# default of an intent that opens an item
 if (TARGET swiftAppIntents AND TARGET swiftFoundation AND TARGET swiftDispatch)
 	set(swift_dir "${CMAKE_SOURCE_DIR}/src/external/swift")
 	set(DARLING_SWIFT_STDLIB_MODULES "${swift_dir}/stdlib-modules")
-	foreach (name IN ITEMS confirmation search system_intents_internal)
+	foreach (name IN ITEMS confirmation search system_intents_internal open_intent)
 		add_darling_swift_object(appintents_${name}_test PROGRAM
 			SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/appintents_${name}.swift"
 			MODULES AppIntents Foundation

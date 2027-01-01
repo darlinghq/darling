@@ -101,4 +101,11 @@ extension AppIntent {
                                             showPrompt: Bool = true) async throws where Result: IntentResult {
         throw AppIntentError(kind: .unsupportedOnDevice)
     }
+
+    /// Asks for confirmation of an output.
+    // Deprecated by Apple in favour of the form with a dialog.
+    public func requestConfirmation<Result>(output: Result, confirmationActionName: ConfirmationActionName = .`continue`,
+                                            showPrompt: Bool = true) async throws where Result: IntentResult {
+        throw AppIntentError(kind: .unsupportedOnDevice)
+    }
 }

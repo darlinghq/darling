@@ -32,6 +32,19 @@ public protocol OpenIntent: SystemIntent {
 extension OpenIntent {
     /// The application comes to the front to show the item.
     public static var openAppWhenRun: Bool { true }
+
+    /// Fails: nothing in Darling can show the item.
+    // The documentation does not say what this default does. It does not return a result, as that would say that the
+    // item was opened.
+    public func perform() async throws -> some IntentResult { try cannotOpenItem() }
+}
+
+// A global, so that it is logged only once.
+private let openIntentNotice: Void = NSLog("%@", "AppIntents: STUB: OpenIntent.perform() opens nothing")
+
+private func cannotOpenItem() throws -> IntentResultContainer<Never, Never, Never, Never> {
+    openIntentNotice
+    throw AppIntentError(kind: .unsupportedOnDevice)
 }
 
 /// An intent that deletes entities.
