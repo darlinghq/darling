@@ -61,7 +61,7 @@ static void *reap(void *x)
 // The provider runs under --test, so a client with flags 0 is offscreen (DH_PROVIDER_MODE=test says it may).
 static int start_provider(const char *bin, const char *log)
 {
-	int fd = open(log, O_WRONLY | O_CREAT | O_TRUNC | O_APPEND, 0644); char e[16]; pthread_t th; uint32_t v, md, pv;
+	int fd = open(log, O_WRONLY | O_CREAT | O_APPEND, 0644); char e[16]; pthread_t th; uint32_t v, md, pv;
 	int sigs[] = { SIGALRM, SIGTERM, SIGINT, SIGHUP, SIGABRT };
 	if (fd < 0) return -1;
 	dup2(fd, 2); close(fd);

@@ -66,8 +66,12 @@ build() { # dir: the provider and the test, from the sources in dir
 }
 # The test runs in its own process group with the slot's descriptor 9 closed, and a watcher (which has outlived nothing but the test) ends the whole group when the test
 # is gone, by the alarm, by KILL or by anything else: the provider it spawned is in the group, so no provider outlives its test.
+# Every start has a log of its own, a new file name each time (nrun), and win_client opens it for appending: the reports of every provider that a mode starts stay.
+# LASTLOG names it for the caller.
+nrun=0
 runmode() {
-	perl -e 'setpgrp(0, 0); alarm shift; exec @ARGV' "${4:-240}" "$1/win_client" "$2" "$1/dh-provider" "$1/$2${VAR:+-$VAR}.log" ${VAR:+"$VAR"} 9>&- > "$3" 2>&1 &
+	LASTLOG="$1/$2${VAR:+-$VAR}-$((++nrun)).log"
+	perl -e 'setpgrp(0, 0); alarm shift; exec @ARGV' "${4:-240}" "$1/win_client" "$2" "$1/dh-provider" "$LASTLOG" ${VAR:+"$VAR"} 9>&- > "$3" 2>&1 &
 	local pid=$!
 	[ "${NOWATCH:-}" = 1 ] || ( while kill -0 "$pid" 2>/dev/null; do sleep 1; done; kill -KILL -- "-$pid" 2>/dev/null ) 9>&- > /dev/null 2>&1 &
 	wait "$pid"
@@ -89,7 +93,7 @@ plant() {
 	build "$dir" || { echo "NOT CAUGHT (does not build): $label: $(head -5 "$dir/build.log")"; bad=$((bad + 1)); return; }
 	runmode "$dir" "$m" "$dir/out" 120
 	ok=$(grep -c '^ok ' "$dir/out")
-	hit=$(grep -h -m1 -E 'Sanitizer|runtime error:' "$dir/out" "$dir/$m.log" 2>/dev/null | cut -c1-100)
+	hit=$(grep -h -m1 -E 'Sanitizer|runtime error:' "$dir/out" "$LASTLOG" 2>/dev/null | cut -c1-100)
 	if [ -n "$hit" ]; then echo "caught: $label ($ok case lines ok, report: $hit)"; else echo "NOT CAUGHT: $label ($ok case lines ok)"; bad=$((bad + 1)); fi
 }
 section() { # mode expected_cases
@@ -97,7 +101,7 @@ section() { # mode expected_cases
 	echo "== $m${VAR:+ $VAR} ($ARCH${SAN[*]:+ ${SAN[*]}})"
 	if [ ! -x "$sd/win_client" ]; then build "$sd" || { echo "FAIL build: $(head -8 "$sd/build.log")"; bad=$((bad + 1)); return; }; fi
 	runmode "$sd" "$m" "$out"; rc=$?
-	local lg="$sd/$m${VAR:+-$VAR}.log"
+	local lg="$LASTLOG"
 	grep -v '^ok ' "$out" | grep -v '^CASES'
 	scan "$out" "$lg" "$m${VAR:+ $VAR}"
 	local got; got=$(grep -c '^ok ' "$out"); n=$((n + got))
@@ -115,7 +119,7 @@ mut() {
 	build "$dir" || { echo "NOT CAUGHT (does not build): $expect: $(head -5 "$dir/build.log")"; bad=$((bad + 1)); return; }
 	runmode "$dir" "$m" "$dir/out" 120; rc=$?
 	if [ "$expect" = ASAN ]; then
-		if [ $rc -ne 137 ] && grep -q "ERROR: AddressSanitizer" "$dir/out" "$dir/$m.log"; then echo "caught (AddressSanitizer): $file"; else echo "NOT CAUGHT: $file (rc $rc)"; bad=$((bad + 1)); fi
+		if [ $rc -ne 137 ] && grep -q "ERROR: AddressSanitizer" "$dir/out" "$LASTLOG"; then echo "caught (AddressSanitizer): $file"; else echo "NOT CAUGHT: $file (rc $rc)"; bad=$((bad + 1)); fi
 	elif [ $rc -eq 1 ] && grep -q "^FAIL $expect" "$dir/out"; then echo "caught: $expect"
 	else echo "NOT CAUGHT: $expect (rc $rc)"; bad=$((bad + 1)); fi
 }
