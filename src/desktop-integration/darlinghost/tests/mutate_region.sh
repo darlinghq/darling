@@ -106,7 +106,7 @@ mut fork-reset-twice client/dh_client.c 's/__atomic_compare_exchange_n(&fk_owner
 mut hook-ninth-dropped client/dh_client.c 's/return DH_E_LIMIT; \/\/ full: the kind sees it/return DH_OK;/' forkhook 'a ninth different one'
 mut hook-twice-twice client/dh_client.c '/^int32_t dh_fork_hook/,/^}/{/if (o == fn) return DH_OK;/d;}' forkhook 'each hook ran exactly once'
 mut hook-at-first-call client/dh_client.c 's/if (o) { \/\/ a process that used the client before/if (1) { \/\/ a process that used the client before/' forkhook 'runs no hook'
-mut hooks-not-run client/dh_client.c 's/if (f) f(); }/(void)f; }/' forkhook 'each hook ran exactly once|held at the fork'
+mut hooks-not-run client/dh_client.c 's/if (f) f(); if (getpid() != me)/(void)f; if (getpid() != me)/' forkhook 'each hook ran exactly once|held at the fork'
 mut hook-client-call-stuck client/dh_client.c 's/if (__atomic_load_n(&fk_in, __ATOMIC_ACQUIRE) == me \&\& pthread_equal(fk_thr, pthread_self())) return;//' forkhook 'not stuck'
 mut hook-slot-not-atomic client/dh_client.c 's/__atomic_compare_exchange_n(&fk_hooks\[i\], &o, fn, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)/(fk_hooks[i] = fn, 1)/' forkreg 'hooks race'
 mut hook-forks-unguarded client/dh_client.c 's/if (getpid() != me) { dh_fork_check(); return; }//' forkfork 'child of the hook'
