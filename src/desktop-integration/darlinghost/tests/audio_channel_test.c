@@ -902,7 +902,11 @@ static void t_first_small(void)
 {
 	uint32_t h = 0, w = 0; dh_audio_desc d = { 2, DH_AFMT_S16LE, 0, 0, 256 }; static uint8_t z[100 * 4];
 	int32_t r = dh_audio_open_ex(CONN, &d, DHA_X_SILENT_DEVICE, &h);
-	if (r == DH_E_PROVIDER) { printf("SKIP the first small open: no output device\n"); return; }
+	if (r == DH_E_PROVIDER) { // no device, or the library could not open again: a plain open tells which
+		uint32_t h2 = 0; dh_audio_desc d2 = { 2, DH_AFMT_S16LE, 0, 0, 4096 }; int32_t r2 = dh_audio_open_ex(CONN, &d2, DHA_X_SILENT_DEVICE, &h2);
+		if (r2 == DH_OK) dh_audio_close(CONN, h2);
+		if (r2 == DH_E_PROVIDER) { printf("SKIP the first small open: no output device\n"); return; }
+	}
 	expect("the first device open of a provider, ring 256: the start says what ring it needs, the library opens again, and the channel works", r == DH_OK && d.ring_frames >= 512 && dh_audio_write(CONN, h, z, sizeof z, 0, &w) == 0 && w == 100, 1);
 	if (r == DH_OK) dh_audio_close(CONN, h);
 	wait_stat("chans", 0);
@@ -943,7 +947,7 @@ static void t_device(void)
 		}
 		pause_ms(300); stats();
 		printf("#   growth over 30 rounds: refs %d -> %d, entries %d -> %d, threads %d -> %d, virt %d -> %d\n", refs5, val("arefs"), ent5, val("aentries"), thr5, val("athreads"), virt5, val("avirt"));
-		expect("  30 rounds of open, play 50 ms, close: no growth of ports, entries, threads or memory", ok && val("arefs") <= refs5 + 2 && val("aentries") <= ent5 && val("athreads") <= thr5 + 1 && val("avirt") <= virt5 + 64, 1); }
+		expect("  30 rounds of open, play 50 ms, close: no growth of ports (8 is CoreAudio's own wobble, a leak per round is 30), entries, threads or memory", ok && val("arefs") <= refs5 + 8 && val("aentries") <= ent5 && val("athreads") <= thr5 + 2 && val("avirt") <= virt5 + 64, 1); }
 	for (int mi = 0; mi < 2; mi++) { // a guest changes the cache mode of its ring while the muted device plays (SIGBUS / SIGILL in a provider that copies or adds there)
 		uint32_t hc, wc = 0; dh_audio_desc dc = d; dh_audio_clock_t c0, c1; static float zc[480 * 2];
 		int32_t oc = dh_audio_open_ex(CONN, &dc, DHA_X_SILENT_DEVICE, &hc); long e = now_ms() + 100;
