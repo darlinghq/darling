@@ -107,16 +107,43 @@ static BOOL isStrictlyBelow(NSString* path, NSString* directory)
 	return [path length] > [prefix length] && [path hasPrefix: prefix];
 }
 
+// A file system path or name as a string. One that is not UTF-8 cannot be kept as it is in a string; it is
+// read as MacRoman (a stray 0xA9 byte as U+FFFD), so that an event is still delivered.
+static NSString* stringFromPath(const char* path)
+{
+	CFStringRef string = CFStringCreateWithCString(NULL, path, kCFStringEncodingUTF8);
+	if (string == NULL)
+		string = CFStringCreateWithCString(NULL, path, kCFStringEncodingMacRoman);
+	return [(NSString*) string autorelease];
+}
+
+// Whether the string for a name or path gives its bytes back. If not, it may name another file, such as a
+// valid neighbour, and must not be used to watch, unwatch or read one.
+static BOOL roundTrips(const char* name)
+{
+	const unsigned char* byte = (const unsigned char*) name;
+	while (*byte != 0 && *byte < 0x80)
+		byte++;
+	if (*byte == 0)
+		return YES;
+
+	// As in _pathInDirectory:, the slash keeps a byte order mark.
+	char slashed[PATH_MAX + 1];
+	snprintf(slashed, sizeof(slashed), "/%s", name);
+	return strcmp([stringFromPath(slashed) UTF8String], slashed) == 0;
+}
+
 // An excluded path as it is compared with the paths of events: symbolic links resolved if it exists,
 // otherwise only made absolute.
 static NSString* exclusionPath(NSString* path)
 {
 	char resolved[PATH_MAX];
 
-	if (realpath([path fileSystemRepresentation], resolved) != NULL)
-		return [NSString stringWithUTF8String: resolved];
-	if (![path isAbsolutePath] && getcwd(resolved, sizeof(resolved)) != NULL)
-		path = [NSString stringWithFormat: @"%s/%@", resolved, path];
+	// Not fileSystemRepresentation, which decomposes accented characters.
+	if (realpath([path UTF8String], resolved) != NULL && roundTrips(resolved))
+		return stringFromPath(resolved);
+	if (![path isAbsolutePath] && getcwd(resolved, sizeof(resolved)) != NULL && roundTrips(resolved))
+		path = [NSString stringWithFormat: @"%@/%@", stringFromPath(resolved), path];
 	while ([path length] > 1 && [path hasSuffix: @"/"])
 		path = [path substringToIndex: [path length] - 1];
 	return path;
@@ -826,7 +853,7 @@ static NSString* exclusionPath(NSString* path)
 						flags: flags];
 	}
 
-	if (evt->len != 0 && (evt->mask & IN_ISDIR))
+	if (evt->len != 0 && (evt->mask & IN_ISDIR) && roundTrips(evt->name))
 	{
 		if (evt->mask & IN_CREATE)
 		{
@@ -1167,7 +1194,9 @@ static NSString* exclusionPath(NSString* path)
 
 				NSString* path = [self _pathInDirectory: dir name: ent->d_name];
 
-				if (type == DT_UNKNOWN && lstat([path UTF8String], &st) == 0)
+				const BOOL exact = roundTrips(ent->d_name);
+
+				if (type == DT_UNKNOWN && exact && lstat([path UTF8String], &st) == 0)
 					type = S_ISDIR(st.st_mode) ? DT_DIR : (S_ISLNK(st.st_mode) ? DT_LNK : DT_REG);
 
 				if (reportContents && ![self _isBelowExclusion: path])
@@ -1192,7 +1221,7 @@ static NSString* exclusionPath(NSString* path)
 					}
 				}
 
-				if (type == DT_DIR && lstat([path UTF8String], &st) == 0 && st.st_dev == dev)
+				if (type == DT_DIR && exact && lstat([path UTF8String], &st) == 0 && st.st_dev == dev)
 				{
 					if ([self _addSubdirectoryWatch: path])
 						[pending addObject: path];
@@ -1235,9 +1264,13 @@ static NSString* exclusionPath(NSString* path)
 -(NSString*)_pathInDirectory:(NSString*)dir
 						name:(const char*)name
 {
+	// The slash is decoded with the name, as a byte order mark at the start of a string would be dropped.
+	char component[PATH_MAX + 1];
+	snprintf(component, sizeof(component), "/%s", name);
 	if ([dir hasSuffix: @"/"])
-		return [NSString stringWithFormat: @"%@%s", dir, name];
-	return [NSString stringWithFormat: @"%@/%s", dir, name];
+		dir = [dir substringToIndex: [dir length] - 1];
+	// Not stringByAppendingString:, which makes UTF-16 even of ASCII; CFStringGetCStringPtr() then fails.
+	return [NSString stringWithFormat: @"%@%@", dir, stringFromPath(component)];
 }
 
 -(void)_dispatchEvents

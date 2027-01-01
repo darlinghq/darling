@@ -6080,7 +6080,7 @@ if (TARGET Mail AND DARLING_ARCHS_64BIT)
 			"${CMAKE_SOURCE_DIR}/src/private-frameworks/EmailFoundation/include"
 			"${CMAKE_SOURCE_DIR}/src/private-frameworks/AppleAccount/include")
 		target_compile_options(${target} PRIVATE -fno-objc-arc)
-		target_link_libraries(${target} system objc Foundation MailCore EmailDaemon Email Mail)
+		target_link_libraries(${target} system objc Foundation AppKit MailCore EmailDaemon Email Mail)
 		add_test(NAME ${target} COMMAND ${DARLING_TEST_RUNNER} $<TARGET_FILE:${target}>)
 		set_tests_properties(${target} PROPERTIES TIMEOUT 60)
 	endforeach()
