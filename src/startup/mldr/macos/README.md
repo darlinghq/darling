@@ -144,6 +144,13 @@ all run by `ci.sh`.
   | ppc | `ppc/build/ppcg_host` | `ppc/build/ppcg_host` (its build needs an arm64 host until Jit64 is wired) |
 
   A missing engine exits 67 and names the build command, if a script builds it on this host. dmac never builds, searches PATH or uses Rosetta.
+  Before `execv` dmac reads the first bytes of the engine files: a Mach-O (thin or fat) host tool (`launch`, `fex_host`,
+  `ppcg_host`) must hold a slice of the host's arch, and the guest `dyld` (always a Mach-O, which must be readable and a regular file) one of the guest's. Otherwise it exits 67 naming the file,
+  the arch found and the arch needed (`dyld X: contains arm64, needs x86_64`), or the defect of the wanted fat row. A host tool that starts with `#!` (a
+  wrapper script, which the kernel runs) is not judged, nor is one that dmac cannot read or that is not a regular file:
+  execv decides, as it needs only the execute permission. Any other file that is not Mach-O is refused. The tests' stub engines are scripts, with a real Mach-O header of the
+  host's arch as their `dyld`. A wrong-arch engine that the kernel would have run through Rosetta 2 is now refused (dmac never uses Rosetta). The check is a read before the `execv`, so a file replaced in between is the engine's
+  error to report, not prevented. `--print-engine` only shows the argv and does not look at the engine files.
 - A fat file is tried native arch first, then in the order arm64, x86_64, i386, ppc, whether or not this host has an
   engine for the slice; only the first row of a cputype counts and a defective
   row is an error, never a fallback. `--arch` forces one. arm64e is passed through to the launcher.
@@ -164,7 +171,7 @@ all run by `ci.sh`.
   `--vchroot` without `--root`, a PROG starting with `--`),
   65 unrunnable (68k, PEF, ppc64, ELF, scripts, unknown cputype, no runnable slice), 66 malformed (truncated header,
   defective fat row, slice header that is not the row's arch or has the wrong byte order or width),
-  67 engine not found or none for this guest on this host, 68 PROG unreadable, 69 `execv` failed, 71 bundle refused (70 is the engines' own fault status).
+  67 engine not found, none for this guest on this host, an engine file without a slice of the arch it needs, a host tool that is neither Mach-O nor a `#!` script, or a dyld that cannot be read, 68 PROG unreadable, 69 `execv` failed, 71 bundle refused (70 is the engines' own fault status).
 - A PROG that is a directory named `*.app` is a bundle: dmac reads `Contents/Info.plist` (XML, or binary `bplist00`),
   takes the top-level dict's `CFBundleExecutable` string and runs `<bundle as given>/Contents/MacOS/<name>` with the
   same arguments; that path is the guest's argv[0]. It exits 71 when the plist is missing, malformed or over 1 MiB,

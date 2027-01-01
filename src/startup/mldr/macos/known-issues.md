@@ -45,6 +45,10 @@
 
 # Known issues: dmac front end (`dmac/`)
 
+- dmac reads the slices of the engine files once before `execv`; it does not read past the header, so a file that is
+  Mach-O with the right arch but broken further in is still the engine's own error, and a file replaced after the read is not caught.
+- The engine check compares the cputype only: an arm64e-only or x86_64h-only host tool on a host that cannot run it passes
+  and fails in the kernel's exec.
 - A guest can exit 64 to 69 like dmac does; only the `dmac:` stderr prefix tells them apart.
 - dmac and the engine each parse the fat header. A file dmac accepts and an engine rejects fails loud with the
   engine's own status (66 or 70 from the engine, not from dmac).
@@ -80,8 +84,8 @@
 - `ci.sh` is a local runner, not a GitHub workflow: no hosted macOS runner has the engines, the ld64 toolchain and
   the guest builds it needs.
 - On an x86_64 host dmac refuses arm64 guests (they need a dynarmic host) and i386 guests with 67, and x86_64 guests
-  need an x86_64 build of the guest dyld, which `dyld-port/run.sh` does not make: if it
-  was tried there anyway it leaves an arm64 dyld, which dmac does not detect and the launcher refuses with status 1. There the engine rows SKIP with that
+  need an x86_64 build of the guest dyld, which `dyld-port/run.sh` does not make: if an arm64 one is left there dmac
+  refuses it with 67 (`dyld X: contains arm64, needs x86_64`). There the engine rows SKIP with that
   reason, except ppc, which runs if an x86_64 `ppcg_host` exists. The x86_64-host dmac was tested under Rosetta 2 with
   stub engines, not on an Intel Mac.
 - The black rows that name engines stay tied to them: `run.sh` and `bundle.sh` compare the `fex_host` / `ppcg_host`

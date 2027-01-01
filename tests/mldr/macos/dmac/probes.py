@@ -28,6 +28,10 @@ LIBSYS_ARM64 = ("arm64", "arm64.libc_misc:", LAUNCH + files("ARM64_LIBC", "dyld/
 MULTI_X86 = ("x86_64", "x86_64.three:", FEX + files("X86_MULTI", "x86_64_multidylib", "g/three64", "g/multidylib_ref", "lib/libSystem.B.dylib"))
 VCHROOT = ("arm64", "arm64.vchroot:", LAUNCH + files("M6", "tests/mach_m6", "t_on.out", "root/app/m6_guest"))
 
+def NAMED(row):
+    """A probe with no engine whose kill is the argv_test.sh row ROW; nothing to look for on disk."""
+    return ("ppc", row + " ", ())
+
 PROBES = [
     # name, what it needs (None: no engine), mutation (old, new), test script it must break[, source file, default dmac.c]
     ("ppc sent to fex_host", RUN_PPC, ("if (guest == DMAC_PPC) return native == DMAC_ARM64 ?", "if (guest == DMAC_PPC) return native ? &fex32 : native == DMAC_ARM64 ?"), "run.sh", "dmac_pick.c"),
@@ -48,6 +52,15 @@ PROBES = [
     ("real arm64 run without --vchroot", VCHROOT, ('if (vchroot) av[n++]', 'if (0) av[n++]'), "multidylib.sh"),
     ("any engine status mapped to 0", LIBSYS_EXIT,
      ("execv(path, av);", "if (fork() == 0) execv(path, av);\n\tint w; wait(&w); return 0;"), "libsys.sh"),
+    # no real engine: NAMED is the argv_test.sh row that must fail, so that a probe is not killed by an unrelated row (such as "engine not found")
+    ("host tool checked against the wrong arch", NAMED("launch of the other arch"), ('engine_file("engine", path, DMAC_NATIVE, 0, e)', 'engine_file("engine", path, DMAC_PPC, 0, e)'), "argv_test.sh"),
+    ("guest dyld checked against the wrong arch", NAMED("dyld of the other arch"), ('engine_file("dyld", dyld, c.arch, 1, e)', 'engine_file("dyld", dyld, DMAC_PPC, 1, e)'), "argv_test.sh"),
+    ("a dyld that is not Mach-O accepted", NAMED("dyld empty"), ('engine_file("dyld", dyld, c.arch, 1, e)', 'engine_file("dyld", dyld, c.arch, 0, e)'), "argv_test.sh"),
+    ("engine slices not looked at", NAMED("dyld of the other arch"), ("rows[i].arch, rows[i].arch, &t);", "rows[i].arch, rows[i].arch, &t); rc = rc && rows[i].arch != want ? rc : 0;"), "argv_test.sh", "dmac_pick.c"),
+    ("a defective row hides its reason", NAMED("dyld fat whose row for this host is defective keeps the reason"), ("else if (rc == E_MALFORMED && rows[i].arch == want)", "else if (0)"), "argv_test.sh", "dmac_pick.c"),
+    ("any non-Mach-O host tool accepted", NAMED("launch empty"), ('if (!macho_only && len >= 2 && memcmp(hdr, "#!", 2) == 0) return 0;', "if (!macho_only) return 0;"), "argv_test.sh", "dmac_pick.c"),
+    ("an unreadable host tool refused", NAMED("launch that may be executed but not read is left to execv"), ("return macho_only ? die(E_NO_ENGINE, \"%s: %s\", w, strerror(errno)) : 0;", "return die(E_NO_ENGINE, \"%s: %s\", w, strerror(errno));"), "argv_test.sh"),
+    ("engine files opened blocking", NAMED("dyld a FIFO does not hang dmac"), ("O_RDONLY | O_NONBLOCK", "O_RDONLY"), "argv_test.sh"),
     ("'..' accepted as the executable name", None, ('strcmp(name, "..") == 0', '0'), "bundle.sh", "dmac_bundle.c"),
     ("bundle containment not checked", None, ("return strncmp(p, dir, n) == 0 && p[n] == '/';", "return n || p;"), "bundle.sh", "dmac_bundle.c"),
     ("bundle prefix compared without the '/'", None, ("p[n] == '/'", "1"), "bundle.sh", "dmac_bundle.c"),
