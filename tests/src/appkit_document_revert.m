@@ -180,6 +180,8 @@ static id standInAlloc(id self, SEL _cmd)
 @end
 
 @implementation RVUnreadable
+// NSFileWrapper's own +alloc can hand out a shared instance of that class, as NSFileWrapperFile's does not.
++ (id)alloc { return NSAllocateObject(self, 0, NULL); }
 - (BOOL)isRegularFile { return YES; }
 - (BOOL)isDirectory { return NO; }
 - (NSData *)regularFileContents { return nil; }
@@ -263,6 +265,13 @@ int main(void)
     expect(document->told == 1 && [document isDocumentEdited] && [document->text isEqualToString: @"typed"],
         @"failing read: presented, document kept");
     expect([document->shown isEqualToString: @"The document could not be reverted."], @"failing read: the text");
+
+    printf("step: %s\n", "an empty file");
+    document = changed([RVDataReader class], path);
+    [[NSData data] writeToFile: path atomically: NO];
+    revert(document, @"empty file");
+    expect(document->told == 0 && [document->text isEqualToString: @""] && ![document isDocumentEdited],
+        @"empty file: reverted to empty text");
 
     printf("step: %s\n", "contents that cannot be read");
     document = changed([RVDataReader class], path);
