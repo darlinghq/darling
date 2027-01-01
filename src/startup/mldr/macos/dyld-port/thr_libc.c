@@ -89,14 +89,14 @@ static void *file_worker(void *a) /* every fopen and fclose edits the list of op
 	for (int i = 0; i < 300; i++) {
 		FILE *f[4];
 		for (int k = 0; k < 4; k++) {
-			snprintf(path, sizeof path, "/app/t%ld.%d", id, k);
+			snprintf(path, sizeof path, "t%ld.%d", id, k); /* in the work folder: --root moves only what dyld loads */
 			f[k] = fopen(path, "w");
 			if (!f[k] || fprintf(f[k], "%ld %d %d\n", id, i, k) < 0) bad++;
 		}
 		if (i % 16 == 0 && fflush(0)) bad++;
 		for (int k = 0; k < 4; k++) if (f[k] && fclose(f[k])) bad++;
 		for (int k = 0; k < 4; k++) {
-			snprintf(path, sizeof path, "/app/t%ld.%d", id, k);
+			snprintf(path, sizeof path, "t%ld.%d", id, k); /* in the work folder: --root moves only what dyld loads */
 			snprintf(want, sizeof want, "%ld %d %d\n", id, i, k);
 			FILE *r = fopen(path, "r");
 			if (!r || !fgets(line, sizeof line, r) || strcmp(line, want)) bad++;
