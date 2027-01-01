@@ -10,6 +10,12 @@
 // GUESS: far longer than a name in a real file.
 #define DARLING_PDF_MAXIMUM_NAME_LENGTH 1024
 
+// Whether a name of the file may be looked up; malformed input is bounded.
+static inline int DarlingPDFIsShortName(const char *name)
+{
+    return strnlen(name, DARLING_PDF_MAXIMUM_NAME_LENGTH + 1) <= DARLING_PDF_MAXIMUM_NAME_LENGTH;
+}
+
 typedef struct {
     const unsigned char *bytes;
     size_t length;

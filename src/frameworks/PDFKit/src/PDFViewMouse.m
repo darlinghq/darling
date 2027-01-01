@@ -148,8 +148,8 @@ static BOOL isLink(PDFAnnotation *annotation)
     return [[annotation type] isEqualToString:@"Link"];
 }
 
-// In one of the quadrilaterals of a link, each taken as the upright rectangle around it. Without any, or with
-// a corner outside the bounds (ISO 32000-1, 12.5.6.5), the bounds count.
+// In one of the quadrilaterals of a link, each taken as the upright rectangle around it. Without any, with one
+// that has no area, or with a corner outside the bounds (ISO 32000-1, 12.5.6.5), the bounds count.
 static BOOL linkContains(PDFAnnotation *link, CGPoint point)
 {
     NSRect bounds = [link bounds];
@@ -172,6 +172,8 @@ static BOOL linkContains(PDFAnnotation *link, CGPoint point)
             minX = MIN(minX, corner.x), maxX = MAX(maxX, corner.x);
             minY = MIN(minY, corner.y), maxY = MAX(maxY, corner.y);
         }
+        if (!(maxX > minX && maxY > minY))
+            return YES;
         hit = hit || (at.x >= minX && at.x <= maxX && at.y >= minY && at.y <= maxY);
     }
     return hit;

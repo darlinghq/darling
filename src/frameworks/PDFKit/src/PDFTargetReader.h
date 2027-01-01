@@ -45,6 +45,7 @@ static inline BOOL DarlingPDFVisit(CFMutableSetRef seen, const void *object)
     BOOL _namesRead;
     // Many entries may share one string object: its URL is made once and shared.
     CFMutableDictionaryRef _urls; // string -> NSURL, NSNull if it makes none
+    size_t _textBytes; // of the file's text, how much may still be converted
     NSMutableIndexSet *_unreadablePages;
     BOOL _raised;
 }
@@ -52,6 +53,8 @@ static inline BOOL DarlingPDFVisit(CFMutableSetRef seen, const void *object)
 // The action of a link annotation or an outline item: a GoTo one for /Dest, else what /A says.
 // Call without the lock of the document's reader: it asks the document for pages.
 - (nullable PDFAction *)actionOfDictionary:(CGPDFDictionaryRef)dictionary;
+// Inside that lock: NO once the document has no room left for the text of this string.
+- (BOOL)takeTextOfString:(CGPDFStringRef)string;
 @end
 
 @interface PDFDocument (PDFKitTargets)

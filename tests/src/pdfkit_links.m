@@ -171,6 +171,30 @@ static void testBroken(void)
     CHECK([[[[[PDFPage alloc] init] autorelease] annotations] count] == 0);
 }
 
+// A page with very many links is read whole.
+static void testMany(void)
+{
+    const int count = 10000;
+    NSMutableString *references = [NSMutableString string];
+    NSMutableArray *others = [NSMutableArray array];
+    NSString *note = repeated(@"n", 200);
+    // one page: the others start at object 6
+    for (int i = 0; i < count; i++) {
+        [references appendFormat:@"%d 0 R ", 6 + i];
+        [others addObject:[NSString stringWithFormat:@"<< /Type /Annot /Subtype /Link /Rect [10 10 30 20] "
+            @"/QuadPoints [10 20 30 20 10 10 30 10] /Border [0 0 1] /C [0 0 1] /F 4 /H /I /NM (l%d) "
+            @"/Contents (%@ %d) /A << /S /URI /URI (https://example.org/%d) >> >>", i, note, i, i]];
+    }
+    PDFDocument *document = linkedDocument(@"", [NSArray arrayWithObject:
+        [NSString stringWithFormat:@"/Annots [%@]", references]], others);
+    NSArray *all = [[document pageAtIndex:0] annotations];
+    CHECK([all count] == (NSUInteger)count);
+    PDFAnnotation *last = [all lastObject];
+    CHECK([[last contents] isEqualToString:[note stringByAppendingString:@" 9999"]]);
+    CHECK([[[last URL] absoluteString] isEqualToString:@"https://example.org/9999"]);
+    CHECK([[last valueForAnnotationKey:@"/NM"] isEqualToString:@"l9999"]);
+}
+
 // A stream whose length is wrong. A reader may repair it, leave it out or raise for it.
 static NSString *const g_broken = @"<< /Length 999999999 >>\nstream\n\nendstream";
 
@@ -458,11 +482,14 @@ static void testClicks(void)
     CHECK(shownAtTop(view, second, 30));
 
     // a link with quadrilaterals is hit in them only; ones that reach outside its bounds do not count
-    PDFDocument *quadded = linkedDocument(@"", [NSArray arrayWithObject:@"/Annots [6 0 R 7 0 R]"],
+    PDFDocument *quadded = linkedDocument(@"", [NSArray arrayWithObject:@"/Annots [6 0 R 7 0 R 8 0 R]"],
         [NSArray arrayWithObjects:
         @"<< /Subtype /Link /Rect [10 70 90 90] /QuadPoints [10 90 30 90 10 70 30 70 70 90 90 90 70 70 90 70] "
             @"/A << /S /URI /URI (https://example.org/) >> >>",
         @"<< /Subtype /Link /Rect [10 40 90 60] /QuadPoints [0 99 9 99 0 0 9 0] "
+            @"/A << /S /URI /URI (https://example.org/) >> >>",
+        // a quadrilateral without area is ignored like one outside the bounds
+        @"<< /Subtype /Link /Rect [10 10 90 30] /QuadPoints [20 20 20 20 20 20 20 20] "
             @"/A << /S /URI /URI (https://example.org/) >> >>", nil]);
     [view setDocument:quadded];
     NSUInteger opened = [delegate->_urls count];
@@ -473,6 +500,8 @@ static void testClicks(void)
     CHECK([delegate->_urls count] == opened + 2);
     click(view, 50, 50);
     CHECK([delegate->_urls count] == opened + 3);
+    click(view, 50, 20);
+    CHECK([delegate->_urls count] == opened + 4);
 }
 
 // Turned pages. /Rotate 90 turns a page clockwise when it is shown (ISO 32000-1, table 30), so on a
@@ -524,6 +553,7 @@ int main(void)
     @autoreleasepool {
         run("NSApplication", startApplication);
         run("values", testValues);
+        run("many links", testMany);
         run("broken files", testBroken);
         run("lifetime", testLifetime);
         run("replies, errors and dashes", testReplies);
