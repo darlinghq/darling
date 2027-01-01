@@ -348,7 +348,8 @@ static CGPDFStreamRef normalAppearance(CGPDFDictionaryRef dictionary)
     if (CGPDFDictionaryGetStream(appearances, "N", &stream))
         return stream;
     return CGPDFDictionaryGetDictionary(appearances, "N", &states)
-        && CGPDFDictionaryGetName(dictionary, "AS", &state) && CGPDFDictionaryGetStream(states, state, &stream)
+        && CGPDFDictionaryGetName(dictionary, "AS", &state) && DarlingPDFIsShortName(state)
+        && CGPDFDictionaryGetStream(states, state, &stream)
         ? stream : NULL;
 }
 
