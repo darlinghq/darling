@@ -1910,6 +1910,40 @@ foreach (arch IN ITEMS x86_64 i386 arm64)
 	endif()
 endforeach()
 
+# dyld: a library path spelt in another case than the file system has it
+set(DYLIB_INSTALL_NAME "@rpath/libdyld_name_lookup_lib.dylib")
+add_darling_library(dyld_name_lookup_lib ${CMAKE_CURRENT_LIST_DIR}/dyld_name_lookup_lib.c)
+target_link_libraries(dyld_name_lookup_lib system)
+unset(DYLIB_INSTALL_NAME)
+foreach (arch IN ITEMS x86_64 i386 arm64)
+	if ("${arch}" IN_LIST DARLING_ARCHS)
+		add_darling_executable(dyld_name_lookup_${arch} ARCHS ${arch} SOURCES ${CMAKE_CURRENT_LIST_DIR}/dyld_name_lookup.c)
+		target_link_libraries(dyld_name_lookup_${arch} system)
+		set_property(TARGET dyld_name_lookup_${arch} APPEND_STRING PROPERTY LINK_FLAGS
+			" -Wl,-rpath,@executable_path/../Plugins")
+		add_dependencies(dyld_name_lookup_${arch} dyld_name_lookup_lib)
+		add_test(NAME dyld_name_lookup_${arch} COMMAND ${DARLING_TEST_RUNNER}
+			$<TARGET_FILE:dyld_name_lookup_${arch}> $<TARGET_FILE:dyld_name_lookup_lib>)
+		set_tests_properties(dyld_name_lookup_${arch} PROPERTIES TIMEOUT 240)
+	endif()
+endforeach()
+if (DARLING_PPC)
+	darling_ppc_library(dyld_name_lookup_ppc_lib
+		SOURCES dyld_name_lookup_lib.c
+		INSTALL_NAME "@rpath/libdyld_name_lookup_lib.dylib"
+		LIBRARIES system)
+	darling_ppc_executable(dyld_name_lookup
+		SOURCES dyld_name_lookup.c
+		START_FILE crt1.10.5
+		LINK_OPTIONS -rpath @executable_path/../Plugins
+		LIBRARIES system)
+	add_custom_target(dyld_name_lookup_ppc_build ALL)
+	add_dependencies(dyld_name_lookup_ppc_build dyld_name_lookup_ppc dyld_name_lookup_ppc_lib_ppc)
+	add_test(NAME dyld_name_lookup_ppc COMMAND ${DARLING_TEST_RUNNER}
+		"$<TARGET_PROPERTY:dyld_name_lookup_ppc,PPC_FILE>" "$<TARGET_PROPERTY:dyld_name_lookup_ppc_lib_ppc,PPC_FILE>")
+	set_tests_properties(dyld_name_lookup_ppc PROPERTIES TIMEOUT 240)
+endif()
+
 # libsystem_kernel: joined threads leave no memory mapped behind
 darling_guest_test(thread_exit_memory ARCHS x86_64 i386 arm64)
 
