@@ -1359,6 +1359,7 @@ foreach (entry IN ITEMS
 		"corefoundation_preferences_two_writers|corefoundation/tests/preferences-two-writers.m|Foundation|ARC"
 		"xnu_posix_spawn_disclaim|xnu/darling/tests/posix-spawn-disclaim.c||"
 		"xnu_utimensat_times|xnu/darling/tests/utimensat-times.c||"
+		"xnu_mount_root_paths|xnu/darling/tests/mount-root-paths.c||"
 		"metalkit_view_layer|metal/test/guest/metalkit_view_layer.m|AppKit,MetalKit,QuartzCore|X86_64"
 		"metalkit_view_pause|metal/test/guest/metalkit_view_pause.m|AppKit,MetalKit|X86_64"
 		"appkit_characters_by_applying_modifiers|cocotron/tests/appkit-characters-by-applying-modifiers.m|Foundation,AppKit,Carbon|DISPLAY"
