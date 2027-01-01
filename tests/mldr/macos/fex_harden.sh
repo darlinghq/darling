@@ -307,22 +307,16 @@ mkdir -p "$MB_MLDR"
 cp "$MLDR"/*.c "$MLDR"/*.h "$MB_MLDR/"
 cp -R "$MLDR/host" "$MB_MLDR/host"
 mutate_file "$MLDR/guest_sys.c" "$MB_MLDR/guest_sys.c" \
-	'	if (full[0] != '\''/'\'' && realpath(".", res) && is_dev_fd_path(res)) return true;
-	/* Walk full and each parent prefix so /dev/fd, /dev/fd/N/, and /dev/./fd/N/sub all match. */
-	size_t plen = strlen(full);
-	while (plen > 0) {
-		snprintf(dir, sizeof dir, "%.*s", (int)plen, full);
-		if (realpath(dir, res) && is_dev_fd_path(res)) return true;
-		while (plen > 0 && full[plen - 1] == '\''/'\'') plen--;
-		while (plen > 0 && full[plen - 1] != '\''/'\'') plen--;
-	}
-	const char *slash = strrchr(full, '\''/'\'');
-	const int dlen = slash ? (int)(slash - full) + 1 : 0;' \
-	'	const char *slash = strrchr(full, '\''/'\'');
-	const int dlen = slash ? (int)(slash - full) + 1 : 0;
-	snprintf(dir, sizeof dir, "%.*s", dlen ? dlen : 1, dlen ? full : ".");
-	(void)is_dev_fd_path;
-	if (realpath(dir, res) && strcmp(res, "/dev/fd") == 0) return true;'
+	'	for (size_t plen = n; plen > 0;) {
+		snprintf(pre, sizeof pre, "%.*s", (int)plen, path);
+		if (fstatat(dirfd, pre, &st, 0) == 0 && st.st_dev == devfd.st_dev && st.st_ino == devfd.st_ino) return true;
+		while (plen > 0 && path[plen - 1] == '\''/'\'') plen--;
+		while (plen > 0 && path[plen - 1] != '\''/'\'') plen--;
+	}' \
+	'	char res[PATH_MAX];
+	const char *last = strrchr(path, '\''/'\'');
+	snprintf(pre, sizeof pre, "%.*s", last && last != path ? (int)(last - path) : 1, last ? path : ".");
+	if (realpath(pre, res) && strcmp(res, "/dev/fd") == 0) return true;'
 build_host "$MB_MLDR" "$FEX_DIR/fex_host.cpp" "$MB_OBJ" "$MUT_ROOT/fex_host_dir_prefix" || fail "mutation devfd_dir_prefix build failed"
 for p in /dev/fd /dev/fd/0/; do
 	rc=0

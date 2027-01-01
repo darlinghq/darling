@@ -67,38 +67,30 @@ int guest_sys_own_fd(struct guest_sys *gs, int hfd, uint64_t *ret)
 	return 0;
 }
 
-static bool is_dev_fd_path(const char *p)
-{
-	return strcmp(p, "/dev/fd") == 0 || strncmp(p, "/dev/fd/", 8) == 0;
-}
-
 bool guest_sys_opens_dev_fd(const char *path, int dirfd, int depth)
 {
-	char full[2048], dir[PATH_MAX], res[PATH_MAX], link[1024], tgt[2048];
-	if (path[0] != '/' && dirfd != AT_FDCWD) {
-		if (fcntl(dirfd, F_GETPATH, dir) != 0) return false;
-		snprintf(full, sizeof full, "%s/%s", dir, path);
-	} else {
-		snprintf(full, sizeof full, "%s", path);
+	char pre[PATH_MAX], link[PATH_MAX], tgt[PATH_MAX];
+	struct stat devfd, st;
+	size_t n = strlen(path);
+	/* without /dev/fd nothing can be compared: refuse */
+	if (depth >= 8 || n >= PATH_MAX || stat("/dev/fd", &devfd) != 0) return true;
+	/* Compare the directory itself: /.vol, /.resolve and deep trees give names that realpath() cannot resolve. */
+	if (path[0] != '/' && fstatat(dirfd, ".", &st, 0) == 0 && st.st_dev == devfd.st_dev && st.st_ino == devfd.st_ino) return true;
+	for (size_t plen = n; plen > 0;) {
+		snprintf(pre, sizeof pre, "%.*s", (int)plen, path);
+		if (fstatat(dirfd, pre, &st, 0) == 0 && st.st_dev == devfd.st_dev && st.st_ino == devfd.st_ino) return true;
+		while (plen > 0 && path[plen - 1] == '/') plen--;
+		while (plen > 0 && path[plen - 1] != '/') plen--;
 	}
-	if (full[0] != '/' && realpath(".", res) && is_dev_fd_path(res)) return true;
-	/* Walk full and each parent prefix so /dev/fd, /dev/fd/N/, and /dev/./fd/N/sub all match. */
-	size_t plen = strlen(full);
-	while (plen > 0) {
-		snprintf(dir, sizeof dir, "%.*s", (int)plen, full);
-		if (realpath(dir, res) && is_dev_fd_path(res)) return true;
-		while (plen > 0 && full[plen - 1] == '/') plen--;
-		while (plen > 0 && full[plen - 1] != '/') plen--;
-	}
-	const char *slash = strrchr(full, '/');
-	const int dlen = slash ? (int)(slash - full) + 1 : 0;
-	if (depth >= 8) return true;
-	const ssize_t n = readlink(full, link, sizeof link - 1);
-	if (n <= 0) return false;
-	link[n] = 0;
-	if (link[0] == '/') snprintf(tgt, sizeof tgt, "%s", link);
-	else snprintf(tgt, sizeof tgt, "%.*s%s", dlen, full, link);
-	return guest_sys_opens_dev_fd(tgt, AT_FDCWD, depth + 1);
+	while (n > 1 && path[n - 1] == '/') n--;
+	snprintf(pre, sizeof pre, "%.*s", (int)n, path);
+	const ssize_t l = readlinkat(dirfd, pre, link, sizeof link - 1);
+	if (l <= 0) return false;
+	link[l] = 0;
+	const char *slash = link[0] == '/' ? NULL : strrchr(pre, '/');
+	const int dlen = slash ? (int)(slash - pre) + 1 : 0;
+	if (snprintf(tgt, sizeof tgt, "%.*s%s", dlen, pre, link) >= (int)sizeof tgt) return true;
+	return guest_sys_opens_dev_fd(tgt, dirfd, depth + 1);
 }
 
 int guest_sys_path(const struct guest_sys *gs, uint64_t g, char *out, size_t cap)
