@@ -25,6 +25,7 @@ dh_window_draw_last dh_window_draw_get(void) {
 // Nothing here waits for main or for another window, so nothing on the control queue can wait for a draw.
 typedef struct wd {
 	dhd *d; void *win; void (*wake)(void *win);
+	uint32_t conn; int conn_slot; dhd_limit *cl; // the connection's byte count (conns[conn_slot].lim)
 	uint32_t backoff_ms;            // BUSY: the engine always says 1, this doubles it to 64
 	uint32_t idle_tries, idle_ms;   // IDLE with a retry: the engine always says 16, this doubles it to 512, at most 6 tries
 	int idle_due;                   // a surface was handed over: one idle call follows (q only)
@@ -32,15 +33,36 @@ typedef struct wd {
 	int in_limit;                   // registered in the list of windows that wait for memory (guarded by lim_mu)
 } wd;
 
-// The provider-wide limit of private display surface bytes. Its value is a policy (W6c and the core decide); the default is 1 GiB.
+// The limits of private display surface bytes: one for the provider and one for each connection (512 MiB, a policy that W6c and the core
+// decide; freed with the connection's last window). The engine counts every surface in both.
 static dhd_limit prov_lim = { .cap = 1ull << 30 };
-void dh_window_draw_set_cap(uint64_t cap) { prov_lim.cap = cap; } // before the first window opens
+static uint64_t conn_cap = 512ull << 20;
+void dh_window_draw_set_caps(uint64_t prov, uint64_t conn) { prov_lim.cap = prov; conn_cap = conn; } // before the first window opens
 static uint64_t lim_used(void) { return __atomic_load_n(&prov_lim.used, __ATOMIC_RELAXED); }
+static uint64_t conn_used(const wd *x) { return __atomic_load_n(&x->cl->used, __ATOMIC_RELAXED); }
+
+static os_unfair_lock lim_mu = OS_UNFAIR_LOCK_INIT;
+static struct { uint32_t conn; int refs; dhd_limit lim; } conns[DH_CHAN_MAX_TOTAL]; // guarded by lim_mu for conn and refs
+static int conn_get(uint32_t conn, dhd_limit **lim) { // -1: no slot
+	int at = -1;
+	os_unfair_lock_lock(&lim_mu);
+	for (int i = 0; i < DH_CHAN_MAX_TOTAL; i++) {
+		if (conns[i].refs && conns[i].conn == conn) { at = i; break; }
+		if (!conns[i].refs && at < 0) at = i;
+	}
+	if (at >= 0) { if (!conns[at].refs) { conns[at].conn = conn; conns[at].lim.cap = conn_cap; } conns[at].refs++; *lim = &conns[at].lim; }
+	os_unfair_lock_unlock(&lim_mu);
+	return at;
+}
+static void conn_put(int slot) {
+	os_unfair_lock_lock(&lim_mu);
+	if (--conns[slot].refs == 0) conns[slot].lim.used = 0; // the last window of the connection: its bytes are all given back by now
+	os_unfair_lock_unlock(&lim_mu);
+}
 
 // Windows that answered DHD_LIMIT and wait for memory. A window is registered until the used bytes go down (it is then woken, once), until it
 // draws with another status, or until it closes. wake() is called with lim_mu held: it only raises the window's count while it is not 0 and
 // dispatches a block to the window's own queue, it never blocks and takes no other lock, and the window cannot go away before it is unregistered.
-static os_unfair_lock lim_mu = OS_UNFAIR_LOCK_INIT;
 static wd *lim_wait[DH_CHAN_MAX_TOTAL];
 static void lim_register(wd *x) {
 	os_unfair_lock_lock(&lim_mu);
@@ -54,15 +76,21 @@ static void lim_unregister(wd *x) {
 	os_unfair_lock_unlock(&lim_mu);
 }
 static atomic_uint n_wakes;
-static void lim_wake_all(wd *self) { // the counted bytes went down: one wake for each window that waits
+// The counted bytes went down: one wake for each window that waits. A drop of the provider's bytes wakes all of them; a drop of only a
+// connection's bytes wakes the waiting windows of that connection (conn_only).
+static void lim_wake(wd *self, int conn_only, uint32_t conn) {
 	os_unfair_lock_lock(&lim_mu);
 	for (int i = 0; i < DH_CHAN_MAX_TOTAL; i++) {
 		wd *x = lim_wait[i];
-		if (!x || x == self) continue;
+		if (!x || x == self || (conn_only && x->conn != conn)) continue;
 		lim_wait[i] = NULL; x->in_limit = 0;
 		if (x->wake) { x->wake(x->win); atomic_fetch_add(&n_wakes, 1); }
 	}
 	os_unfair_lock_unlock(&lim_mu);
+}
+static void lim_after(wd *x, uint64_t before_p, uint64_t before_c) { // compare after a dhd_draw or a dhd_free
+	if (lim_used() < before_p) lim_wake(x, 0, 0);
+	else if (conn_used(x) < before_c) lim_wake(x, 1, x->conn);
 }
 
 // Offscreen the surface is never shown: it is on the layer as soon as it is handed over, so the idle call that must follow every
@@ -82,11 +110,13 @@ static void trace(void *ctx, int ev) { (void)ctx; if (dh_window_draw_hook) dh_wi
 static int32_t draw_open(const dhw_seam_cfg *c, void **ctx) {
 	wd *x = calloc(1, sizeof *x);
 	if (!x) return DH_E_PROVIDER;
-	x->win = c->win; x->wake = c->wake;
-	dhd_cfg dc = { .r = c->r, .max_w = c->max_w, .max_h = c->max_h, .order = c->order, .alpha = c->alpha, .lim_prov = &prov_lim,
+	x->win = c->win; x->wake = c->wake; x->conn = c->conn;
+	x->conn_slot = conn_get(c->conn, &x->cl);
+	if (x->conn_slot < 0) { free(x); return DH_E_LIMIT; }
+	dhd_cfg dc = { .r = c->r, .max_w = c->max_w, .max_h = c->max_h, .order = c->order, .alpha = c->alpha, .lim_conn = x->cl, .lim_prov = &prov_lim,
 	               .host = { .ctx = x, .handover = handover, .now_ns = now_ns, .trace = trace }, .want_crc = dh_window_draw_crc };
 	x->d = dhd_new(&dc);
-	if (!x->d) { free(x); return DH_E_PROVIDER; }
+	if (!x->d) { conn_put(x->conn_slot); free(x); return DH_E_PROVIDER; }
 #ifdef DHW_TEST_HOOKS
 	if (dh_window_draw_fail) dhd_test_fail(x->d, dh_window_draw_fail);
 #endif
@@ -97,9 +127,9 @@ static int32_t draw_open(const dhw_seam_cfg *c, void **ctx) {
 // One dhd_draw and what follows from its answer. The counted bytes are compared before and after: when they went down (this window let a
 // surface go) every window that waits for memory is woken, once.
 static int draw_once(wd *x, const dhw_frame *f, uint32_t *retry_ms) {
-	dhd_result r; uint64_t before = lim_used();
+	dhd_result r; uint64_t before = lim_used(), before_c = conn_used(x);
 	dhd_draw(x->d, f, &r);
-	if (lim_used() < before) lim_wake_all(x);
+	lim_after(x, before, before_c);
 	if (r.status != DHD_LIMIT) lim_unregister(x);
 	switch (r.status) {
 	case DHD_BUSY: // the lock is held. The engine says 1; doubled here: 1, 2, 4 ... 64 ms
@@ -125,7 +155,7 @@ static int draw_once(wd *x, const dhw_frame *f, uint32_t *retry_ms) {
 		atomic_fetch_add(&n_limit, 1);
 		if (!x->limit_logged) { x->limit_logged = 1; fprintf(stderr, "dh-window: the surfaces do not fit in the memory limit; the window is redrawn when memory is free\n"); }
 		lim_register(x); // and is retried by the next present, or when the counted bytes go down
-		if (lim_used() < before) { lim_unregister(x); *retry_ms = 8; return DHW_DRAW_RETRY; } // they went down while this call ran: the wake would have missed this window
+		if (lim_used() < before || conn_used(x) < before_c) { lim_unregister(x); *retry_ms = 8; return DHW_DRAW_RETRY; } // they went down while this call ran: the wake would have missed this window
 		break;
 	case DHD_ERR: // log once; with a retry time the engine doubles it itself (1000 ... 32000, at most 6 tries): taken as it is. Without one only a present tries again
 		if (!x->err_logged) { x->err_logged = 1; fprintf(stderr, "dh-window: IOSurface failed\n"); }
@@ -155,9 +185,10 @@ static int draw_frame(void *ctx, const dhw_frame *f, uint32_t *retry_ms) {
 // wake can no longer reach it, and dhd_free gives its bytes back: that is a drop too.
 static void draw_close(void *ctx) {
 	wd *x = ctx; lim_unregister(x);
-	uint64_t before = lim_used();
+	uint64_t before = lim_used(), before_c = conn_used(x);
 	dhd_free(x->d);
-	if (lim_used() < before) lim_wake_all(NULL);
+	lim_after(x, before, before_c);
+	conn_put(x->conn_slot);
 	free(x);
 }
 

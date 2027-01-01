@@ -12,10 +12,10 @@ extern const dh_channel_ops dh_window_ops;
 // The reasons the window kind gives to dh_chan_disconnect (the core logs the number; the kind logs the words too).
 enum { DHW_DISC_PRESENT_DONE_OVERFLOW = 1, DHW_DISC_BAD_RING_TAIL, DHW_DISC_QUEUE_OVERFLOW, DHW_DISC_TOO_MANY_REQUESTS };
 
-// win and wake: wake(win) asks the window to draw again (dhw_seam.frame with f NULL) on its own queue. It may be called from any thread, takes no lock
+// conn: the connection's id (the seam counts surface bytes for each connection). win and wake: wake(win) asks the window to draw again (dhw_seam.frame with f NULL) on its own queue. It may be called from any thread, takes no lock
 // that a caller could hold while it waits, never blocks, and does nothing once the window is closing. The seam may call it until its close() returns;
 // close() is called before the window object is freed, so win is valid for all of that time.
-typedef struct dhw_seam_cfg { dhw_region *r; uint32_t max_w, max_h, order, alpha; void *win; void (*wake)(void *win); } dhw_seam_cfg;
+typedef struct dhw_seam_cfg { dhw_region *r; uint32_t max_w, max_h, order, alpha, conn; void *win; void (*wake)(void *win); } dhw_seam_cfg;
 enum { DHW_DRAW_DONE = 0, DHW_DRAW_RETRY = 1 };
 // Called on the window's event queue, one call at a time per window, and never after close: the last release of the window calls close().
 // open: a status other than DH_OK fails the window's open with it. frame: f is a frame dhw_take accepted (NULL: the retry of the damage

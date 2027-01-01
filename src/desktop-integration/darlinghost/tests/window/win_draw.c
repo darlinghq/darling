@@ -45,7 +45,7 @@ static void test_seam_direct(void) {
 	const dhw_seam *sm = &dh_window_draw_seam; void *ctx = NULL; uint32_t ms = 0; int rc;
 	size_t bytes = dhw_region_bytes(64, 64);
 	dhw_region *r = mmap(NULL, bytes, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
-	dhw_seam_cfg c = { r, 64, 64, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL, NULL, NULL };
+	dhw_seam_cfg c = { r, 64, 64, DH_PIX_BGRA_LE, DH_ALPHA_PREMUL, 1, NULL, NULL };
 	dh_window_draw_handed = on_handed; dh_window_draw_fail = failing; atomic_store(&fail_on, 0);
 
 	// IDLE: the engine says 16 while a retired surface is still in use; the caller doubles it, 16 to 512, and stops after 6 tries.
@@ -125,22 +125,26 @@ int main(void) {
 	  dh_window_draw_last i1 = dh_window_draw_get();
 	  CHECK("draw: one idle call follows each hand-over", i1.count - i0.count >= 3 && i1.idle_first - i0.idle_first == i1.count - i0.count); }
 
-	// The shared limit: window A holds two surfaces of 256x256, window B gets one and then no second: LIMIT. It draws again, with no new
-	// present, when A closes, and when A shrinks and lets its big surfaces go. cap = three surfaces.
-	for (int how = 0; how < 2; how++) {
-		dh_window_draw_set_cap(3ull * 256 * 256 * 4);
+	// The limits: window A holds two surfaces of 256x256, window B gets one and then no second: LIMIT. It draws again, with no new present,
+	// when A closes (how 0, the provider's limit, two connections), when A shrinks and lets its big surfaces go (how 1), and when A closes on the
+	// same connection under the connection's limit (how 2). Each limit is three surfaces, the other one is large.
+	for (int how = 0; how < 3; how++) {
+		const uint64_t S3 = 3ull * 256 * 256 * 4;
+		dh_window_draw_set_caps(how == 2 ? 1ull << 30 : S3, how == 2 ? S3 : 1ull << 30);
 		G a, b; gopen(&a, 1, FOFF, 0, wb(256, 256, 256, 256));
 		for (uint32_t k = 1; k <= 2; k++) { fill(256, 256, 20 + k); n = dh_window_draw_get().count + 1; put(&a, 256, 256, NULL, 0); wait_until(drawn_ge, &n, 30000); }
-		gopen(&b, 2, FOFF, 0, wb(256, 256, 256, 256)); uint32_t l0 = dh_window_draw_get().limit + 1;
+		gopen(&b, how == 2 ? 1 : 2, FOFF, 0, wb(256, 256, 256, 256)); uint32_t l0 = dh_window_draw_get().limit + 1;
 		uint32_t bcrc = 0;
 		for (uint32_t k = 1; k <= 2; k++) { fill(256, 256, 30 + k); bcrc = want_crc(256, 256); put(&b, 256, 256, NULL, 0); if (k == 1) usleep(20000); }
 		int at_limit = wait_until(limit_ge, &l0, 30000); n = dh_window_draw_get().count + 1;
-		if (how == 0) { gclose(&a, 1); } else { fill(64, 64, 40); put(&a, 64, 64, NULL, 0); n++; } // the shrink is a draw of its own
+		if (how != 1) { gclose(&a, 1); } else { fill(64, 64, 40); put(&a, 64, 64, NULL, 0); n++; } // the shrink is a draw of its own
 		int woke = wait_until(drawn_ge, &n, 30000);
-		if (how == 0) CHECK("draw: a window at LIMIT draws when another window closes", at_limit && woke && dh_window_draw_get().crc == bcrc);
-		else CHECK("draw: a window at LIMIT draws when another window shrinks", at_limit && woke && dh_window_draw_get().crc == bcrc);
-		gclose(&b, 2); if (how) gclose(&a, 1);
-		dh_window_draw_set_cap(1ull << 30);
+		int good = at_limit && woke && dh_window_draw_get().crc == bcrc;
+		if (how == 0) CHECK("draw: a window at LIMIT draws when another window closes", good);
+		else if (how == 1) CHECK("draw: a window at LIMIT draws when another window shrinks", good);
+		else CHECK("draw: a window over its connection's limit draws when its connection's other window closes", good);
+		gclose(&b, 1); if (how == 1) gclose(&a, 1);
+		dh_window_draw_set_caps(1ull << 30, 512ull << 20);
 	}
 
 	int ok = 1; cl0 = mc_closed();

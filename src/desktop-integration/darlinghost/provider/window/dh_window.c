@@ -257,7 +257,7 @@ static int32_t win_open(dh_chan *ch, const dh_req *q, dh_rsp *r, void **state) {
 	if ((st = dh_ring_init(&w->ring, DH_RING_PRODUCER, &w->reg->head, &w->reg->tail, w->reg->events, DHW_RING_N, sizeof(dh_event)))) goto fail;
 	dhq_init(&w->evq, is_queue ? 1 : b.desc.w, is_queue ? 1 : b.desc.h, is_queue ? 100 : b.desc.scale_pct, w->max_w, w->max_h);
 	if (w->seam->open) {
-		dhw_seam_cfg sc = { w->reg, w->max_w, w->max_h, b.desc.pixel_order, b.desc.alpha, w, win_wake };
+		dhw_seam_cfg sc = { w->reg, w->max_w, w->max_h, b.desc.pixel_order, b.desc.alpha, w->conn_id, w, win_wake };
 		if ((st = w->seam->open(&sc, &w->draw))) goto fail;
 		seamed = 1;
 	}

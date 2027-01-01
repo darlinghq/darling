@@ -388,7 +388,7 @@ typedef struct { dh_win'
 		;;
 	wdraw)
 		XSRC=(dh_window.c dh_region.c region_wrap.c mock_core.c dh_window_draw.c dh_draw.c)
-		section wdraw win_draw 18
+		section wdraw win_draw 19
 		W=dh_window_draw.c
 		mut win_draw $W "draw: released with no doorbell, the retry draws the frame" '		*retry_ms = x->backoff_ms;
 		return DHW_DRAW_RETRY;' '		return DHW_DRAW_DONE;'
@@ -396,11 +396,16 @@ typedef struct { dh_win'
 		mut win_draw $W "draw: a frame is drawn at its size" 'atomic_store(&last_w, r.w); atomic_store(&last_h, r.h);' 'atomic_store(&last_w, r.h); atomic_store(&last_h, r.w);'
 		mut win_draw $W "draw: BUSY retries double" 'x->backoff_ms = x->backoff_ms ? (x->backoff_ms < 64 ? x->backoff_ms * 2 : 64) : 1;' 'x->backoff_ms = 1;'
 		mut win_draw $W "draw: one idle call follows each hand-over" '	x->idle_due = 1; x->idle_tries = 0; x->idle_ms = 0;' '	x->idle_tries = 0; x->idle_ms = 0;'
-		mut win_draw $W "draw: a window at LIMIT draws when another window closes" '	if (lim_used() < before) lim_wake_all(NULL);' '	(void)before;'
-		mut win_draw $W "draw: a window at LIMIT draws when another window shrinks" '	if (lim_used() < before) lim_wake_all(x);' '	(void)before;'
+		mut win_draw $W "draw: a window at LIMIT draws when another window closes" '	lim_after(x, before, before_c);
+	conn_put(x->conn_slot);' '	(void)before; (void)before_c;
+	conn_put(x->conn_slot);'
+		mut win_draw $W "draw: a window at LIMIT draws when another window shrinks" '	dhd_draw(x->d, f, &r);
+	lim_after(x, before, before_c);' '	dhd_draw(x->d, f, &r);'
 		mut win_draw $W "seam: IDLE retries double" 'x->idle_ms = x->idle_ms ? (x->idle_ms < 512 ? x->idle_ms * 2 : 512) : 16;' 'x->idle_ms = 16;'
 		mut win_draw $W "seam: IDLE stops after 6 tries" 'if (r.retry_ms && x->idle_tries < 6) {' 'if (r.retry_ms && x->idle_tries < 60) {'
 		mut win_draw $W "seam: ERR with no retry time waits for the next present" '		if (r.retry_ms) { *retry_ms = r.retry_ms; return DHW_DRAW_RETRY; }' '		{ *retry_ms = r.retry_ms ? r.retry_ms : 1000; return DHW_DRAW_RETRY; }'
+		mut win_draw $W "draw: a window over its connection's limit draws when its connection's other window closes" '.lim_conn = x->cl, ' ''
+		mut win_draw $W "draw: a window at LIMIT draws when another window closes" '.lim_conn = x->cl, .lim_prov = &prov_lim,' '.lim_conn = x->cl,'
 		mutasan win_draw dh_window.c "a retry timer without a reference (use after free)" 'if (go) { w->retry_armed = 1; hold(w); }' 'if (go) { w->retry_armed = 1; }' '	pump(w);
 	put(w);
 }

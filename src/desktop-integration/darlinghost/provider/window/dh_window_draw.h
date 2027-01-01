@@ -16,6 +16,6 @@ extern void (*dh_window_draw_handed)(IOSurfaceRef s); // sees each surface at it
 #endif
 typedef struct dh_window_draw_last { uint32_t count, w, h, crc, busy, limit, idle_first, busy_ms_max; } dh_window_draw_last;
 // limit: how many draws answered LIMIT; idle_first: the idle calls that followed a hand-over (one each); busy_ms_max: the longest BUSY retry.
-void dh_window_draw_set_cap(uint64_t bytes); // the provider-wide limit of surface bytes, a policy; before the first window opens
+void dh_window_draw_set_caps(uint64_t prov, uint64_t conn); // the limits of surface bytes, of the provider and of each connection (512 MiB): a policy; before the first window opens
 dh_window_draw_last dh_window_draw_get(void); // the newest drawn surface of any window, how many were drawn in all, and how many tries found the lock held
 #endif
