@@ -1,0 +1,5 @@
+# names listed for LaunchServices: symbol, first caller. Read by stubgen.py on every build; add with --record.
+__LSOpenFileOnHost MacWorkspace.m
+__LSOpenFromURLSpecWithParameters MacWorkspace.m
+__kLSOpenOptionBackgroundLaunchKey MacWorkspace.m
+_kUTTagClassFilenameExtension NSDocument.m

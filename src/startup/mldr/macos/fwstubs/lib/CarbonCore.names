@@ -1,0 +1,4 @@
+# names listed for CarbonCore: symbol, first caller. Read by stubgen.py on every build; add with --record.
+_DisposeHandle MacWorkspace.m
+_FSRefMakePath MacWorkspace.m
+_GetHandleSize MacWorkspace.m

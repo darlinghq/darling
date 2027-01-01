@@ -1,0 +1,4 @@
+# names listed for HIServices: symbol, first caller. Read by stubgen.py on every build; add with --record.
+_GetIconRefFromIconFamilyPtr MacWorkspace.m
+_IconRefToIconFamily MacWorkspace.m
+_ReleaseIconRef MacWorkspace.m
