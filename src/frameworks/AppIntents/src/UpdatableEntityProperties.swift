@@ -25,6 +25,7 @@ import Foundation
 // behavior, and default empty/fallback dialog construction.
 
 // A property holds its getter in the deferred value that is its value.
+@available(macOS 26.0, iOS 26.0, watchOS 26.0, tvOS 26.0, *)
 private func deferredValue<Value: _DeferredIntentValue>(
     _ get: @escaping (Value.Entity) async throws -> Value.Value
 ) -> Value {
@@ -38,7 +39,7 @@ private func deferredValue<Value: _DeferredIntentValue>(
 
 @available(macOS 26.0, iOS 26.0, watchOS 26.0, tvOS 26.0, *)
 extension EntityProperty where Value: _DeferredIntentValue {
-    /// A property with a title, whose value keeps the getter. Nothing in Darling calls it.
+    /// A property with a title. Reading it gives the deferred value, which has no way yet to run its getter.
     public convenience init(
         title: LocalizedStringResource,
         _get: @escaping (Value.Entity) async throws -> Value.Value
@@ -65,7 +66,8 @@ public protocol _EntityPropertyUpdatingIntent: AppIntent {
     static var binding: KeyPath<PropertyReference.Entity, PropertyReference> { get }
 }
 
-/// An entity property that can be read and updated asynchronously via an associated updating intent.
+/// An entity property with an updating intent. Its setter can be run; reading it gives the deferred value, which has
+/// no way yet to run its getter.
 @available(macOS 26.0, iOS 26.0, watchOS 26.0, tvOS 26.0, *)
 @propertyWrapper
 public final class _IntentUpdatableEntityProperty<
@@ -117,8 +119,7 @@ public final class _IntentUpdatableEntityProperty<
 
 @available(macOS 26.0, iOS 26.0, watchOS 26.0, tvOS 26.0, *)
 extension _IntentUpdatableEntityProperty where Value: _DeferredIntentValue, Value.ValueType: AppEnum {
-    /// A property whose value keeps the getter, which nothing in Darling calls. AppEntity._setValue(_:for:) calls
-    /// the setter.
+    /// AppEntity._setValue(_:for:) calls the setter. The value keeps the getter, which has no way yet to be run.
     public convenience init(
         title: LocalizedStringResource,
         get: @escaping (Value.Entity) async throws -> Value.Value,
@@ -132,8 +133,7 @@ extension _IntentUpdatableEntityProperty where Value: _DeferredIntentValue, Valu
 
 @available(macOS 26.0, iOS 26.0, watchOS 26.0, tvOS 26.0, *)
 extension _IntentUpdatableEntityProperty where Value: _DeferredIntentValue, Value.ValueType == Bool {
-    /// A property whose value keeps the getter, which nothing in Darling calls. AppEntity._setValue(_:for:) calls
-    /// the setter.
+    /// AppEntity._setValue(_:for:) calls the setter. The value keeps the getter, which has no way yet to be run.
     public convenience init(
         title: LocalizedStringResource,
         get: @escaping (Value.Entity) async throws -> Value.Value,
