@@ -146,8 +146,7 @@ static void trace_tables_unmapped(void)
 	check(m68k_trace_set_lowmem_map_w(ctx, table, M68K_LOWMEM_SIZE / 8) == 0, "a good bitmap: 0");
 }
 
-// A guest fault leaves the handler by a jump: that must not leave the thread "on its alternate signal stack" (sigsetjmp with a saved mask
-// restores it). With the flag stuck, every later handler of the thread with SA_ONSTACK runs on the normal stack, and the host can no
+// A guest fault leaves the handler by a jump: that must not leave the thread "on its alternate signal stack". With the flag stuck, every later handler of the thread with SA_ONSTACK runs on the normal stack, and the host can no
 // longer handle a stack overflow.
 static char alt_memory[64 * 1024];
 static volatile int handler_on_alt;
@@ -158,7 +157,7 @@ static void alt_handler(int sig)
 	handler_on_alt = &here >= alt_memory && &here < alt_memory + sizeof(alt_memory);
 }
 // fills the stack below the caller with ones, where the engine's frames of the next call will be: the guard's jump buffer is then not
-// zero by chance (on Darwin siglongjmp reads a word of it that sigsetjmp never writes)
+// zero by chance (on macOS the result depends on what the buffer held)
 __attribute__((noinline)) static void dirty_stack(void)
 {
 	volatile char junk[32 * 1024];

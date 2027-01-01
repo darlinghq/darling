@@ -45,7 +45,7 @@ static void* map_at(uint32_t at, size_t size, int prot)
 {
 	return mmap((void*) (uintptr_t) at, size, prot, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0);
 }
-// a stack full of ones under the run, as in m68k_engine_guard.c: the word after the saved mask in a jump buffer that nobody cleared is whatever the stack held
+// a stack full of ones under the run, as in m68k_engine_guard.c: a jump buffer that nobody cleared is then not zero by chance
 static __attribute__((noinline)) void dirty_stack(void)
 {
 	volatile char junk[16 * 1024];

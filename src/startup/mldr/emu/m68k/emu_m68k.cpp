@@ -119,14 +119,11 @@ bool Touches(uint32_t a, size_t n, uint32_t at)
 
 // The fault guard of a run: where the signal handler goes back to, and what it saw. One per m68k_run, on its stack.
 //
-// On Darwin (arm64) sigsetjmp does not record whether the thread is on its alternate signal stack. siglongjmp reads that from a word of
-// the buffer (offset 0xbc, after the saved second argument of sigsetjmp) that sigsetjmp never writes, and hands it to _sigunaltstack,
-// whose low bit picks "set" or "reset" of the on-alternate-stack flag (measured on macOS 26.1, build 25B78, arm64, from libsystem_platform:
-// a test that passed or failed with an unrelated fprintf before it showed it). A buffer that is not zeroed first therefore leaves the
-// thread "on" its alternate stack after a guest fault, or not, by what the stack held. So: zero the buffer (the jump then always says
-// "not on the alternate stack"), and save the mask (1). The state is NOT saved and restored: the jump always clears it. That is right
-// while the guarded code runs on the thread's normal stack, and it is the limit of this form: see m68k_bridge.h, the engine must not be
-// run from a signal handler that is on the alternate stack.
+// The handler leaves by siglongjmp while the thread is on its alternate signal stack, and afterwards the thread must not count as being on
+// it. Measured with m68k_engine_guard.c on macOS 26.1 (arm64): with the mask flag 0 the thread stays marked after a guest fault; with 1 it
+// does or does not, by what the buffer held before sigsetjmp; with 1 and a zeroed buffer it is never marked. So: zero the buffer, and save
+// the mask (1). This is for guarded code that runs on the thread's normal stack. The engine must not be run from a signal handler that is
+// on the alternate stack: see m68k_bridge.h.
 struct Guard
 {
 	sigjmp_buf jump;
@@ -352,8 +349,7 @@ struct m68k_ctx final : moira::Moira
 		guard.address = 0;
 		guard.signal = 0;
 		std::memset(&guard.jump, 0, sizeof(guard.jump));
-		// 1 and the zeroed buffer: the mask is restored and the jump clears the "on the alternate stack" flag that the handler set (with 0
-		// macOS keeps SS_ONSTACK set after the handler's jump out, and later handlers run on the normal stack); see Guard
+		// 1 and the zeroed buffer: after a fault the mask is as before, and the thread is not marked as on its alternate stack; see Guard
 		if (sigsetjmp(guard.jump, 1) == 0)
 		{
 			SetCurrentGuard(&guard);
