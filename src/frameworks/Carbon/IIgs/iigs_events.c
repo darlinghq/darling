@@ -210,6 +210,23 @@ bool iigs_event_next(struct iigs_managers *managers, uint16_t mask, bool remove,
 	return false;
 }
 
+bool iigs_event_key(struct iigs_managers *managers, uint8_t *key)
+{
+	struct iigs_event event;
+	EventRecord record;
+	if (managers->events.started) {
+		if (!iigs_event_next(managers, keyDownMask | autoKeyMask, true, false, &event))
+			return false;
+	} else {
+		pass(managers);
+		if (!GetNextEvent(keyDownMask | autoKeyMask, &record))
+			return false;
+		event = from_record(managers, &record);
+	}
+	*key = (uint8_t)event.message;
+	return true;
+}
+
 static uint16_t start_up(struct iigs_invocation *call)
 {
 	struct iigs_managers *managers = managers_of(call);
@@ -351,21 +368,31 @@ bool iigs_event_click_over(struct iigs_managers *managers, Point *where)
 	return true;
 }
 
-/* The managers of Darling follow the mouse until the release of its button comes out of Carbon's queue. When the click is over it is not
- * there any more, and is put back, or they would wait for the end of another click.
- */
-void iigs_event_before_tracking(struct iigs_managers *managers, Point where)
+static void post_mouse(UInt32 kind, Point where)
 {
-	EventRef release;
-	if (!iigs_event_click_over(managers, &where) ||
-		CreateEvent(NULL, kEventClassMouse, kEventMouseUp, GetCurrentEventTime(), kEventAttributeNone, &release) != noErr)
+	EventRef event;
+	if (CreateEvent(NULL, kEventClassMouse, kind, GetCurrentEventTime(), kEventAttributeNone, &event) != noErr)
 		return;
 	const HIPoint at = {where.h, where.v};
 	const EventMouseButton which = kEventMouseButtonPrimary;
-	SetEventParameter(release, kEventParamMouseLocation, typeHIPoint, sizeof(at), &at);
-	SetEventParameter(release, kEventParamMouseButton, typeMouseButton, sizeof(which), &which);
-	PostEventToQueue(GetMainEventQueue(), release, kEventPriorityHigh);
-	ReleaseEvent(release);
+	SetEventParameter(event, kEventParamMouseLocation, typeHIPoint, sizeof(at), &at);
+	SetEventParameter(event, kEventParamMouseButton, typeMouseButton, sizeof(which), &which);
+	PostEventToQueue(GetMainEventQueue(), event, kEventPriorityHigh);
+	ReleaseEvent(event);
+}
+
+/* The managers of Darling follow the mouse until the release of its button comes out of Carbon's queue. When the click is over it is not
+ * there any more, and is put back, or they would wait for the end of another click. The place of the press comes first when the release is
+ * elsewhere, because a menu stays open after a click that has not moved.
+ */
+void iigs_event_before_tracking(struct iigs_managers *managers, Point where)
+{
+	Point release = where;
+	if (!iigs_event_click_over(managers, &release))
+		return;
+	if (release.h != where.h || release.v != where.v)
+		post_mouse(kEventMouseDragged, where);
+	post_mouse(kEventMouseUp, release);
 }
 
 static uint16_t get_mouse(struct iigs_invocation *call)

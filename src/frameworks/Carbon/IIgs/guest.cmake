@@ -2,7 +2,10 @@
 # Copyright (C) 2026 Lubos Dolezel
 #
 # iigs_guest: the Apple IIgs support as code of the guest, with the tool sets that are built on Darling's Carbon. It is for i386 only, since
-# QuickDraw and the managers of HIToolbox are. Included where a program is made of it, after the frameworks.
+# QuickDraw and the managers of HIToolbox are. Included where a program is made of it; the first time makes it.
+if (TARGET iigs_guest)
+	return()
+endif()
 get_filename_component(iigs_moira ${CMAKE_CURRENT_LIST_DIR}/../../../external/moira/Moira ABSOLUTE)
 get_filename_component(iigs_m68k ${CMAKE_CURRENT_LIST_DIR}/../../../startup/mldr/emu/m68k ABSOLUTE)
 if (NOT "i386" IN_LIST DARLING_ARCHS)
@@ -22,12 +25,14 @@ add_custom_command(OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/iigs/iigs_calls.inc
 set(iigs_sources iigs_cpu.c iigs_machine.c iigs_hardware.c iigs_doc.c iigs_text_screen.c
 	iigs_guest.c iigs_memory_manager.c iigs_omf.c iigs_dispatch.c iigs_memory_tools.c iigs_file_type.c
 	iigs_misc_tools.c iigs_tool_locator.c iigs_text_tools.c iigs_loader_tools.c iigs_resource.c iigs_tool_start.c iigs_desk.c
-	iigs_firmware.c iigs_firmware_input.c iigs_firmware_screen.c iigs_audio.c iigs_sequencer.c iigs_midi.c iigs_sound.c iigs_notes.c iigs_speech.c iigs_speech_tools.c iigs_os.c iigs_os_control.c iigs_os_device.c iigs_os_files.c
+	iigs_firmware.c iigs_firmware_input.c iigs_firmware_screen.c iigs_audio.c iigs_sequencer.c iigs_midi.c iigs_sound.c iigs_notes.c iigs_sound_output.c iigs_midi_port.c iigs_speech.c iigs_speech_tools.c
+	iigs_os.c iigs_os_control.c iigs_os_device.c iigs_os_files.c
 	iigs_os_host.c iigs_os_metadata.c iigs_os_open.c iigs_os_path.c
 	iigs_end.c iigs_stick.c
 	iigs_math.c iigs_sane.c iigs_sane_packages.cpp iigs_arithmetic.c
 	iigs_grafport.c iigs_quickdraw.c iigs_screen.c iigs_text.c iigs_managers.c iigs_fonts.c iigs_auxiliary.c
-	iigs_events.c iigs_windows.c iigs_task_master.c)
+	iigs_events.c iigs_windows.c iigs_task_master.c iigs_lineedit.c iigs_controls.c iigs_control_tracking.c iigs_control_events.c
+	iigs_control_pop_up.c iigs_menus.c iigs_menu_bar.c)
 list(TRANSFORM iigs_sources PREPEND ${CMAKE_CURRENT_LIST_DIR}/)
 # SANE is that of the 68k emulation.
 set(iigs_sane_sources ${iigs_m68k}/emu_m68k_sane.cpp ${iigs_m68k}/emu_m68k_sane_dec.cpp ${iigs_m68k}/emu_m68k_sane_elems.cpp

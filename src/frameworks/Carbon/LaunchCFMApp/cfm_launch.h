@@ -19,6 +19,11 @@ struct cfm_fragment {
 	uint32_t *section_address;
 	uint32_t *section_size;
 	uint32_t section_count;
+	/* The regions that the host mapped for the sections (NULL for a section that has none, or that lies in a place the caller gave), for
+	   cfm_fragment_free, which gives them back when the host can take them */
+	uint8_t **section_region;
+	uint32_t *region_length;
+	const struct cfm_host *host;
 };
 
 /* The guest address of the 8-byte transition vector that the fragment exports as name, found the way RT p. 8-23 describes.

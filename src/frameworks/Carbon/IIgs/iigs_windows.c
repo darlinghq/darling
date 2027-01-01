@@ -5,7 +5,7 @@
 // window: it has the frame, the order and the update region. The record in guest memory has the fields of figure 25-8, and its port is a
 // port on the whole screen with the visible region of the window, because the program draws into the screen itself. The information bar and
 // the scroll bars of the frame are inside the content of Darling's window and outside the content that the program has.
-#include "iigs_windows.h"
+#include "iigs_controls.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -299,6 +299,43 @@ void iigs_window_bars(struct iigs_window *window)
 	}
 }
 
+bool iigs_window_place(struct iigs_managers *managers, uint32_t address, struct iigs_window_place *place)
+{
+	const struct iigs_window *window = iigs_window_at(managers, address);
+	uint8_t corner[4];
+	if (!window || !iigs_guest_read(managers->memory, address + PORT_BOUNDS, corner, 4))
+		return false;
+	place->window = window->window;
+	place->whole = iigs_window_whole(window);
+	place->content = iigs_window_content(window);
+	place->local = (Point){.v = (short)iigs_read(corner, 2), .h = (short)iigs_read(corner + 2, 2)};
+	place->shown = shown(window);
+	return true;
+}
+
+uint32_t iigs_front_window(struct iigs_managers *managers)
+{
+	return managers->windows.started ? iigs_window_address(managers, FrontWindow()) : 0;
+}
+
+void iigs_window_controls(struct iigs_managers *managers, uint32_t address, uint32_t handle)
+{
+	uint8_t bytes[4];
+	iigs_write(bytes, 4, handle);
+	if (iigs_window_at(managers, address))
+		iigs_guest_write(managers->memory, address - RECORD_PORT + RECORD_CONTROLS, bytes, 4);
+}
+
+void iigs_port_again(struct iigs_managers *managers, uint32_t port)
+{
+	const struct iigs_window *closed = managers->closed_windows;
+	while (closed && closed->address != port)
+		closed = closed->next;
+	if (closed && !iigs_window_at(managers, port))
+		port = managers->windows.started ? managers->windows.port : managers->qd->standard_port;
+	managers->qd->port = port;
+}
+
 /* The parts of the frame that are inside Darling's window: scroll bars, the size box and the information bar */
 bool iigs_window_frame(struct iigs_invocation *call, struct iigs_managers *managers, struct iigs_window *window)
 {
@@ -342,10 +379,12 @@ bool iigs_window_frame(struct iigs_invocation *call, struct iigs_managers *manag
 	iigs_write(stack + 8, 4, room);
 	managers->qd->port = manager;
 	bool go_on = iigs_guest_run(call, window->info_draw, stack, sizeof(stack));
-	managers->qd->port = port;
-	iigs_set_origin(call, managers->qd, manager, 0, 0);
-	SetRectRgn(region, 0, 0, managers->qd->master_scb & IIGS_SCB_640 ? 640 : 320, IIGS_SCREEN_ROWS);
-	iigs_put_region(managers->qd, iigs_read(handles, 4), region);
+	iigs_port_again(managers, port);
+	if (managers->windows.port == manager) {
+		iigs_set_origin(call, managers->qd, manager, 0, 0);
+		SetRectRgn(region, 0, 0, managers->qd->master_scb & IIGS_SCB_640 ? 640 : 320, IIGS_SCREEN_ROWS);
+		iigs_put_region(managers->qd, iigs_read(handles, 4), region);
+	}
 	DisposeRgn(region);
 	return go_on;
 }
@@ -365,11 +404,31 @@ static bool draw_frames(struct iigs_invocation *call, struct iigs_managers *mana
 	return true;
 }
 
+/* Controls that want to know it hear that their window has another size. */
+static void tell_sizes(struct iigs_invocation *call, struct iigs_managers *managers)
+{
+	struct iigs_window *window = managers->windows.list;
+	while (window) {
+		Rect place = iigs_window_content(window);
+		Point size = {.v = (short)(place.bottom - place.top), .h = (short)(place.right - place.left)};
+		if (size.h == window->size.h && size.v == window->size.v) {
+			window = window->next;
+			continue;
+		}
+		window->size = size;
+		if (!iigs_controls_sized(call, managers, window->address))
+			return;
+		/* The definition procedures can have closed any window. */
+		window = managers->windows.list;
+	}
+}
+
 void iigs_windows_settle(struct iigs_invocation *call, struct iigs_managers *managers)
 {
 	show_windows(managers);
 	iigs_windows_follow(managers);
-	draw_frames(call, managers);
+	if (draw_frames(call, managers) && call)
+		tell_sizes(call, managers);
 }
 
 static uint16_t settle(struct iigs_invocation *call)
@@ -402,6 +461,44 @@ static void set_title(struct iigs_managers *managers, struct iigs_window *window
 	pascal_string(managers, address, string);
 }
 
+static void release(struct iigs_window *window)
+{
+	if (window->window)
+		DisposeWindow(window->window);
+	if (window->back)
+		DisposePixPat(window->back);
+	if (window->erased)
+		DisposeRgn(window->erased);
+	if (window->update)
+		DisposeRgn(window->update);
+	free(window);
+}
+
+/* Whether a call is waiting for a routine of the program, and may still have a window */
+static bool in_routine(const struct iigs_managers *managers)
+{
+	return managers->dispatch && managers->dispatch->runs;
+}
+
+static void release_closed(struct iigs_managers *managers)
+{
+	/* Darling's window takes its controls with it. */
+	iigs_controls_release(managers);
+	while (managers->closed_windows) {
+		struct iigs_window *window = managers->closed_windows;
+		managers->closed_windows = window->next;
+		release(window);
+	}
+}
+
+struct iigs_managers *iigs_windows_enter(struct iigs_invocation *call)
+{
+	struct iigs_managers *managers = iigs_managers_enter(call);
+	if (!in_routine(managers))
+		release_closed(managers);
+	return managers;
+}
+
 static void drop(struct iigs_managers *managers, struct iigs_window *window)
 {
 	struct iigs_window **link = &managers->windows.list;
@@ -409,14 +506,9 @@ static void drop(struct iigs_managers *managers, struct iigs_window *window)
 		link = &(*link)->next;
 	if (*link)
 		*link = window->next;
-	if (window->window)
-		DisposeWindow(window->window);
-	if (window->back)
-		DisposePixPat(window->back);
-	if (window->erased)
-		DisposeRgn(window->erased);
 	if (window->address) {
 		uint8_t handles[8];
+		iigs_controls_kill(managers, window->address);
 		iigs_guest_read(managers->memory, window->address + PORT_CLIP, handles, 8);
 		iigs_mm_dispose(managers->mm, iigs_read(handles, 4));
 		iigs_mm_dispose(managers->mm, iigs_read(handles + 4, 4));
@@ -431,9 +523,17 @@ static void drop(struct iigs_managers *managers, struct iigs_window *window)
 		iigs_mm_dispose(managers->mm, window->title & 0x7fffffff);
 	if (window->handle)
 		iigs_mm_dispose(managers->mm, window->handle);
-	if (window->update)
-		DisposeRgn(window->update);
-	free(window);
+	if (!in_routine(managers)) {
+		iigs_controls_release(managers);
+		release(window);
+		return;
+	}
+	if (window->window)
+		HideWindow(window->window);
+	window->frame &= (uint16_t)~VISIBLE;
+	window->closed = true;
+	window->next = managers->closed_windows;
+	managers->closed_windows = window;
 }
 
 static short definition_of(const struct iigs_window *window)
@@ -520,6 +620,7 @@ static uint16_t make_window(struct iigs_invocation *call, struct iigs_managers *
 	if (window->frame & BOTTOM_BAR)
 		window->bars[1] = NewControl(window->window, &none, (ConstStr255Param)"\0", true, 0, 0, 0, SCROLL_BAR, 1);
 	iigs_window_bars(window);
+	window->size = (Point){.v = local.bottom, .h = local.right};
 	if (window->frame & VISIBLE)
 		ShowWindow(window->window);
 	call->value = window->address;
@@ -528,7 +629,7 @@ static uint16_t make_window(struct iigs_invocation *call, struct iigs_managers *
 
 static uint16_t new_window(struct iigs_invocation *call)
 {
-	struct iigs_managers *managers = iigs_managers_enter(call);
+	struct iigs_managers *managers = iigs_windows_enter(call);
 	uint8_t list[LIST_SIZE];
 	if (!managers->windows.started)
 		return NO_MEMORY;
@@ -539,11 +640,78 @@ static uint16_t new_window(struct iigs_invocation *call)
 	return make_window(call, managers, list, iigs_read(list + LIST_STORAGE, 4));
 }
 
+/* The window gets a copy of the title in a block of its own (volume 3, "rWindParam1"). *title is the reference of the kind before. */
+static uint16_t copy_title(struct iigs_invocation *call, struct iigs_managers *managers, unsigned kind, uint32_t *title)
+{
+	uint8_t string[256];
+	uint32_t address, size, handle;
+	uint16_t error = iigs_reference(call, managers, kind, 0x8006, *title, &address, &size); /* rPString */
+	if (error)
+		return error;
+	pascal_string(managers, address, string);
+	error = iigs_mm_allocate(managers->mm, string[0] + 1u, managers->windows.owner, 0, 0, &handle);
+	if (error)
+		return error;
+	if (iigs_guest_block(managers->qd, handle, &address, &size))
+		memcpy(managers->memory->ram + address, string, string[0] + 1u);
+	*title = handle | 0x80000000;
+	return 0;
+}
+
+/* Parameters: title, refCon, content routine, definition, the kind of reference, the reference, the type of the template */
+static uint16_t new_window2(struct iigs_invocation *call)
+{
+	enum { WINDOW_TEMPLATE = 0x800e, COLOR_TABLE = 0x8010 }; /* types of resources */
+	struct iigs_managers *managers = iigs_windows_enter(call);
+	uint8_t list[TEMPLATE_SIZE];
+	uint32_t address, size, title, color, ignored;
+	if (!managers->windows.started)
+		return NO_MEMORY;
+	/* The short template of a window with a definition of its own is not served, as such windows are not. */
+	if ((uint16_t)call->arguments[6] != WINDOW_TEMPLATE)
+		return LIST_ERROR;
+	uint16_t error = iigs_reference(call, managers, (uint16_t)call->arguments[4], WINDOW_TEMPLATE, call->arguments[5], &address, &size);
+	if (error)
+		return error;
+	if (size < TEMPLATE_SIZE || !iigs_guest_read(managers->memory, address, list, sizeof(list)) || iigs_read(list, 2) != TEMPLATE_SIZE)
+		return LIST_ERROR;
+	unsigned kinds = (unsigned)iigs_read(list + LIST_KINDS, 2);
+	uint32_t controls = (uint32_t)iigs_read(list + LIST_CONTROLS, 4);
+	/* The refCon is always replaced, the others when they are not NIL. */
+	iigs_write(list + LIST_REFCON, 4, call->arguments[1]);
+	if (call->arguments[2])
+		iigs_write(list + LIST_CONTENT_DRAW, 4, call->arguments[2]);
+	if (call->arguments[3])
+		iigs_write(list + LIST_DEFINITION, 4, call->arguments[3]);
+	color = (uint32_t)iigs_read(list + LIST_COLOR, 4);
+	if (color && (kinds >> 10 & 3) != IIGS_BY_POINTER) {
+		error = iigs_reference(call, managers, kinds >> 10 & 3, COLOR_TABLE, color, &color, &size);
+		if (error)
+			return error;
+		iigs_write(list + LIST_COLOR, 4, color);
+	}
+	title = call->arguments[0] ? call->arguments[0] : (uint32_t)iigs_read(list + LIST_TITLE, 4);
+	if (title) {
+		error = copy_title(call, managers, call->arguments[0] ? IIGS_BY_POINTER : kinds >> 8 & 3, &title);
+		if (error)
+			return error;
+	} else {
+		iigs_write(list + LIST_FRAME, 2, iigs_read(list + LIST_FRAME, 2) & ~(unsigned)TITLE);
+	}
+	iigs_write(list + LIST_TITLE, 4, title);
+	error = make_window(call, managers, list, 0);
+	if (!error && controls && iigs_window_at(managers, (uint32_t)call->value))
+		error = iigs_controls_new(call, managers, (uint32_t)call->value, kinds & 0xff, controls, &ignored);
+	return error;
+}
+
 static uint16_t close_window(struct iigs_invocation *call)
 {
-	struct iigs_managers *managers = iigs_managers_enter(call);
+	struct iigs_managers *managers = iigs_windows_enter(call);
 	struct iigs_window *window = iigs_window_at(managers, call->arguments[0]);
-	if (!window)
+	/* The definition procedures of controls hear of it, and could close the window themselves. */
+	if (!window || !iigs_controls_dispose(call, managers, call->arguments[0]) ||
+		!(window = iigs_window_at(managers, call->arguments[0])))
 		return 0;
 	drop(managers, window);
 	return settle(call);
@@ -567,18 +735,20 @@ static uint16_t give_back(struct iigs_managers *managers, uint16_t error)
 
 void iigs_windows_close(struct iigs_managers *managers)
 {
-	if (!managers->windows.started)
-		return;
-	while (managers->windows.list)
-		drop(managers, managers->windows.list);
-	if (managers->qd->port == managers->windows.port)
-		managers->qd->port = managers->qd->standard_port;
-	(void)give_back(managers, 0);
+	if (managers->windows.started) {
+		while (managers->windows.list)
+			drop(managers, managers->windows.list);
+		if (managers->qd->port == managers->windows.port)
+			managers->qd->port = managers->qd->standard_port;
+		(void)give_back(managers, 0);
+	}
+	if (!in_routine(managers))
+		release_closed(managers);
 }
 
 static uint16_t start_up(struct iigs_invocation *call)
 {
-	struct iigs_managers *managers = iigs_managers_enter(call);
+	struct iigs_managers *managers = iigs_windows_enter(call);
 	uint32_t address[2] = {0, 0}, size;
 	if (managers->windows.started)
 		return 0;
@@ -590,7 +760,7 @@ static uint16_t start_up(struct iigs_invocation *call)
 	 * the Window Manager is not started.
 	 */
 	for (unsigned i = 0; i < 2; ++i) {
-		uint16_t error = iigs_mm_allocate(managers->mm, i ? 8 : PORT_SIZE, managers->windows.owner,
+		uint16_t error = iigs_mm_allocate(managers->mm, i ? IIGS_ROOM_SIZE : PORT_SIZE, managers->windows.owner,
 			IIGS_MM_LOCKED | IIGS_MM_FIXED | IIGS_MM_NO_CROSS, 0, &managers->windows.handles[i]);
 		if (!error && !iigs_guest_block(managers->qd, managers->windows.handles[i], &address[i], &size))
 			error = NO_MEMORY;
@@ -616,7 +786,7 @@ static uint16_t start_up(struct iigs_invocation *call)
 
 static uint16_t shut_down(struct iigs_invocation *call)
 {
-	iigs_windows_close(iigs_managers_enter(call));
+	iigs_windows_close(iigs_windows_enter(call));
 	return 0;
 }
 
@@ -794,29 +964,28 @@ static void end_update(struct iigs_managers *managers, struct iigs_window *windo
 static bool draw_content(struct iigs_invocation *call, struct iigs_managers *managers, struct iigs_window *window)
 {
 	uint32_t old = managers->qd->port, address = window->address;
+	if (window->closed)
+		return true;
 	managers->qd->port = address;
 	iigs_set_origin(call, managers->qd, address, (short)window->pair[ORIGIN][1], (short)window->pair[ORIGIN][0]);
 	bool go_on = iigs_guest_run(call, window->content_draw & 0xffffff, NULL, 0);
-	if (go_on && iigs_window_at(managers, address))
+	if (go_on && !window->closed)
 		iigs_set_origin(call, managers->qd, address, 0, 0);
-	managers->qd->port = old;
+	iigs_port_again(managers, old);
 	return go_on;
 }
 
 bool iigs_window_update(struct iigs_invocation *call, struct iigs_managers *managers, struct iigs_window *window)
 {
-	uint32_t address = window->address;
 	begin_update(managers, window);
 	bool go_on = iigs_window_frame(call, managers, window) && draw_content(call, managers, window);
-	window = iigs_window_at(managers, address);
-	if (window)
-		end_update(managers, window);
+	end_update(managers, window);
 	return go_on;
 }
 
 static uint16_t updates(struct iigs_invocation *call)
 {
-	struct iigs_managers *managers = iigs_managers_enter(call);
+	struct iigs_managers *managers = iigs_windows_enter(call);
 	unsigned number = function(call);
 	struct iigs_window *window = iigs_window_at(managers, call->arguments[number == 0x6c]);
 	if (!window)
@@ -834,6 +1003,21 @@ static uint16_t updates(struct iigs_invocation *call)
 			iigs_window_update(call, managers, window);
 	}
 	return 0;
+}
+
+void iigs_window_invalid(struct iigs_managers *managers, uint32_t address, const Rect *rect)
+{
+	struct iigs_window_place place;
+	Rect global = *rect;
+	if (!iigs_window_place(managers, address, &place))
+		return;
+	OffsetRect(&global, (short)-place.local.h, (short)-place.local.v);
+	if (!SectRect(&global, &place.content, &global))
+		return;
+	OffsetRect(&global, (short)-place.whole.left, (short)-place.whole.top);
+	InvalWindowRect(place.window, &global);
+	new_background(iigs_window_at(managers, address), false);
+	iigs_windows_follow(managers);
 }
 
 /* Regions and rectangles are in the local coordinates of the current port, which is a window's. */
@@ -955,6 +1139,12 @@ static uint16_t get_value(struct iigs_invocation *call)
 		return 0;
 	switch (number) {
 	case 0x0e: call->value = window->title; break;
+	case 0x33: {
+		uint8_t bytes[4];
+		if (iigs_guest_read(managers->memory, window->address - RECORD_PORT + RECORD_CONTROLS, bytes, 4))
+			call->value = iigs_read(bytes, 4);
+		break;
+	}
 	case 0x37: {
 		/* The rectangle is in the end of the record, whose layout the manual leaves to the manager. */
 		uint8_t bytes[8];
@@ -1087,6 +1277,23 @@ static uint16_t draw_calls(struct iigs_invocation *call)
 
 #pragma mark The desk
 
+void iigs_windows_menu_bar(struct iigs_managers *managers, bool shown)
+{
+	if (!managers->windows.started)
+		return;
+	RgnHandle desk = NewRgn(), bar = NewRgn();
+	SetRectRgn(bar, 0, 0, managers->qd->master_scb & IIGS_SCB_640 ? 640 : 320, GetMBarHeight());
+	desk_region(managers, desk);
+	if (shown)
+		DiffRgn(desk, bar, desk);
+	else
+		UnionRgn(desk, bar, desk);
+	iigs_put_region(managers->qd, managers->windows.desk, desk);
+	DisposeRgn(desk);
+	DisposeRgn(bar);
+	iigs_windows_follow(managers);
+}
+
 static uint16_t desktop(struct iigs_invocation *call)
 {
 	struct iigs_managers *managers = iigs_managers_enter(call);
@@ -1166,6 +1373,16 @@ static uint16_t pin(struct iigs_invocation *call)
 	return 0;
 }
 
+/* HandleDiskInsert. GUESS: it is in none of the manuals. It was seen in one third-party program, at one place, which leaves room for four
+ * bytes of result and pushes two words. What these mean is not known, and they are not looked at. The answer is that no disk was inserted,
+ * which is so here: a program's disks do not change while it runs.
+ */
+static uint16_t disk_insert(struct iigs_invocation *call)
+{
+	call->value = 0;
+	return 0;
+}
+
 static uint16_t housekeeping(struct iigs_invocation *call)
 {
 	/* WindReset is for the system's reset. GUESS: the windows go with it. */
@@ -1191,12 +1408,12 @@ static const iigs_handler handlers[] = {
 	[0x1c] = place, [0x1d] = iigs_task_master, [0x1e] = updates, [0x1f] = updates, [0x20] = get_value, [0x21] = pin, [0x22] = arrange,
 	[0x23] = arrange, [0x24] = arrange, [0x25] = refresh, [0x26] = iigs_track_window, [0x27] = place, [0x28] = set_value,
 	[0x29] = get_value, [0x2a] = get_value, [0x2b] = get_value, [0x2c] = get_value, [0x2d] = set_value, [0x2e] = get_value,
-	[0x2f] = get_value, [0x30] = get_value, [0x31] = get_value, [0x32] = set_value, [0x34] = set_value, [0x35] = get_value,
+	[0x2f] = get_value, [0x30] = get_value, [0x31] = get_value, [0x32] = set_value, [0x33] = get_value, [0x34] = set_value, [0x35] = get_value,
 	[0x36] = set_value, [0x37] = get_value, [0x38] = set_value, [0x39] = refresh, [0x3a] = invalid, [0x3b] = invalid, [0x3c] = invalid,
 	[0x3d] = invalid, [0x3e] = get_value, [0x3f] = set_pair, [0x40] = get_value, [0x41] = set_pair, [0x42] = get_value,
 	[0x43] = set_pair, [0x44] = get_value, [0x45] = set_pair, [0x46] = get_value, [0x47] = set_pair, [0x48] = get_value,
 	[0x49] = set_value, [0x4a] = get_value, [0x4b] = set_value, [0x4c] = get_value, [0x4d] = draw_calls, [0x4f] = draw_calls,
-	[0x50] = draw_calls, [0x51] = draw_calls, [0x52] = get_value, [0x55] = draw_calls, [0x56] = get_value, [0x57] = set_pair,
-	[0x5c] = place, [0x5f] = iigs_task_master, [0x6c] = updates,
+	[0x50] = draw_calls, [0x51] = draw_calls, [0x52] = get_value, [0x53] = iigs_drag_rect_call, [0x55] = draw_calls, [0x56] = get_value,
+	[0x57] = set_pair, [0x5c] = place, [0x5f] = iigs_task_master, [0x61] = new_window2, [0x6b] = disk_insert, [0x6c] = updates,
 };
 const struct iigs_handler_table iigs_window_handlers = IIGS_HANDLER_TABLE(handlers);

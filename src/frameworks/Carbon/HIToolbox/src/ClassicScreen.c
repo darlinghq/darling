@@ -940,11 +940,26 @@ static uint32_t imagePixel(int depth, const uint8_t* bgra)
 	}
 }
 
-// Puts the picture whose top left pixel is at (left, top) on the screen, where it is in clip
+// The same in the nearest colour of the screen's colour table (the caller made the screen's device the current one)
+static uint32_t imageColorPixel(int depth, const uint8_t* bgra)
+{
+	if (depth == 2 || depth == 4 || depth == 8)
+	{
+		RGBColor color = { bgra[2] * 0x101, bgra[1] * 0x101, bgra[0] * 0x101 };
+
+		return (uint32_t) Color2Index(&color);
+	}
+	return imagePixel(depth, bgra);
+}
+
+// Puts the picture whose top left pixel is at (left, top) on the screen, where it is in clip: in colour, or at 8 bits and less
+// in black and white
 static void putImage(const struct ScreenPixels* s, short left, short top, size_t width, size_t height, const uint8_t* pixels,
-	size_t rowBytes, const Rect* clip)
+	size_t rowBytes, const Rect* clip, bool color)
 {
 	Rect r = { top, left, (short) (top + (short) height), (short) (left + (short) width) }, area;
+	const uint8_t* last = NULL;   // the pixel before and what it is on the screen: neighbours are often the same
+	uint32_t value = 0;
 
 	if (!intersect(&r, clip, &area) || !clipToScreen(s, &area))
 		return;
@@ -955,8 +970,12 @@ static void putImage(const struct ScreenPixels* s, short left, short top, size_t
 			const uint8_t* pixel = pixels + (size_t) (y - top) * rowBytes + (size_t) (x - left) * 4;
 
 			// a transparent pixel leaves the screen as it is (the corners that a menu's shadow leaves out)
-			if (pixel[3] != 0)
-				putPixel(s, x, y, imagePixel(s->depth, pixel));
+			if (pixel[3] == 0)
+				continue;
+			if (!last || memcmp(last, pixel, 3) != 0)
+				value = color ? imageColorPixel(s->depth, pixel) : imagePixel(s->depth, pixel);
+			last = pixel;
+			putPixel(s, x, y, value);
 		}
 	}
 }
@@ -971,7 +990,7 @@ static void drawMenuBarPlace(const struct ScreenPixels* s, const Rect* clip)
 		return;
 	if (g_screen.bar)
 	{
-		putImage(s, 0, 0, g_screen.barWidth, g_screen.barHeight, g_screen.bar, g_screen.barWidth * 4, clip);
+		putImage(s, 0, 0, g_screen.barWidth, g_screen.barHeight, g_screen.bar, g_screen.barWidth * 4, clip, false);
 		return;
 	}
 
@@ -1680,14 +1699,17 @@ void _HIClassicScreenSetMenuBar(const void* pixels, size_t width, size_t height,
 	}
 }
 
-void _HIClassicScreenPutImage(const Rect* r, const void* pixels, size_t rowBytes)
+void _HIClassicScreenPutImage(const Rect* r, const void* pixels, size_t rowBytes, bool color)
 {
 	struct ScreenPixels s;
+	GDHandle device = GetGDevice();
 
 	if (!g_screen.on || !r || !pixels || !screenPixels(&s))
 		return;
 	syncDirect();
-	putImage(&s, r->left, r->top, (size_t) (r->right - r->left), (size_t) (r->bottom - r->top), pixels, rowBytes, r);
+	SetGDevice(GetMainDevice());
+	putImage(&s, r->left, r->top, (size_t) (r->right - r->left), (size_t) (r->bottom - r->top), pixels, rowBytes, r, color);
+	SetGDevice(device);
 	acceptScreen(&s, r);
 }
 
@@ -2234,7 +2256,7 @@ void _HIClassicScreenSetMenuBar(const void* pixels, size_t width, size_t height,
 {
 }
 
-void _HIClassicScreenPutImage(const Rect* r, const void* pixels, size_t rowBytes)
+void _HIClassicScreenPutImage(const Rect* r, const void* pixels, size_t rowBytes, bool color)
 {
 }
 

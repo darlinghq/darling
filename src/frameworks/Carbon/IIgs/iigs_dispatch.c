@@ -395,16 +395,27 @@ void iigs_tool_invoke(struct iigs_invocation *call, uint16_t number, const struc
 	request->registers.p &= (uint8_t)~(IIGS_P_M | IIGS_P_X);
 }
 
-bool iigs_guest_run(struct iigs_invocation *call, uint32_t target, const void *arguments, unsigned size)
+bool iigs_dispatch_waits(enum iigs_dispatch_stop stop)
+{
+	return stop == IIGS_DISPATCH_TEXT_INPUT || stop == IIGS_DISPATCH_MIDI_OUTPUT || stop == IIGS_DISPATCH_SPEECH;
+}
+
+/* What a routine that iigs_guest_run or iigs_tool_run enters has done */
+struct run_result {
+	uint16_t a;
+	bool carry;
+	uint8_t bytes[4];
+};
+
+/* size bytes go on the stack; the routine takes them off but for the last result_size ones, which it changes. */
+static bool run(struct iigs_invocation *call, uint32_t target, uint16_t x, const void *arguments, unsigned size, unsigned result_size,
+	struct run_result *result)
 {
 	enum { MOST_RUNS = 8, SLICE = 10000000 }; /* Each run takes native stack. */
 	struct iigs_dispatch *dispatch = call->dispatch;
 	struct iigs_cpu *cpu = call->cpu;
 	uint8_t frame[3 + IIGS_GUEST_STACK_BYTES];
-	if (dispatch->result.stop != IIGS_DISPATCH_NONE)
-		return false;
-	target &= 0xffffff;
-	if (size > IIGS_GUEST_STACK_BYTES || dispatch->runs == MOST_RUNS || !iigs_tool_target(cpu->memory, target))
+	if (size > IIGS_GUEST_STACK_BYTES || dispatch->runs == MOST_RUNS)
 		return bad_guest(dispatch);
 	const struct iigs_cpu saved = *cpu;
 	const struct iigs_dispatch_result report = dispatch->result;
@@ -418,6 +429,7 @@ bool iigs_guest_run(struct iigs_invocation *call, uint32_t target, const void *a
 	struct iigs_cpu entry = *cpu;
 	entry.e = false;
 	entry.p &= (uint8_t)~(IIGS_P_M | IIGS_P_X | IIGS_P_D);
+	entry.x = x;
 	entry.s = (uint16_t)(cpu->s - size - 3);
 	entry.pc = (uint16_t)target;
 	entry.pbr = (uint8_t)(target >> 16);
@@ -433,16 +445,51 @@ bool iigs_guest_run(struct iigs_invocation *call, uint32_t target, const void *a
 	--dispatch->runs;
 	dispatch->run_depth = outer;
 	/* What waits for the embedder can't be gone on with from here. */
-	if (stopped != IIGS_STOP_TRAP || dispatch->result.stop == IIGS_DISPATCH_TEXT_INPUT || dispatch->result.stop == IIGS_DISPATCH_MIDI_OUTPUT)
+	if (stopped != IIGS_STOP_TRAP || iigs_dispatch_waits(dispatch->result.stop))
 		return bad_guest(dispatch);
 	if (dispatch->result.stop != IIGS_DISPATCH_RETURNED)
 		return false;
+	if (result) {
+		result->a = cpu->a;
+		result->carry = (cpu->p & IIGS_P_C) != 0;
+		if (cpu->s != (uint16_t)(saved.s - result_size) || !stack_read(cpu, 1, result->bytes, result_size))
+			return bad_guest(dispatch);
+	}
 	struct iigs_cpu restored = saved;
 	restored.cycles = cpu->cycles;
 	restored.irq = cpu->irq;
 	restored.nmi = cpu->nmi;
 	*cpu = restored;
 	dispatch->result = report;
+	return true;
+}
+
+bool iigs_guest_run(struct iigs_invocation *call, uint32_t target, const void *arguments, unsigned size)
+{
+	if (call->dispatch->result.stop != IIGS_DISPATCH_NONE)
+		return false;
+	target &= 0xffffff;
+	if (!iigs_tool_target(call->cpu->memory, target))
+		return bad_guest(call->dispatch);
+	return run(call, target, call->cpu->x, arguments, size, 0, NULL);
+}
+
+bool iigs_tool_run(struct iigs_invocation *call, uint16_t number, const struct iigs_tool_argument *arguments, unsigned count,
+	unsigned result_size, uint32_t *value, uint16_t *error)
+{
+	uint8_t bytes[IIGS_GUEST_STACK_BYTES] = {0};
+	struct run_result result;
+	unsigned size = 0;
+	*value = 0;
+	if (call->dispatch->result.stop != IIGS_DISPATCH_NONE)
+		return false;
+	for (unsigned i = count; i-- > 0; size += arguments[i].size)
+		iigs_write(bytes + size, arguments[i].size, arguments[i].value);
+	if (!run(call, TOOL_VECTOR, number, bytes, size + result_size, result_size, &result))
+		return false;
+	if (result_size)
+		*value = iigs_read(result.bytes, result_size);
+	*error = result.carry ? result.a : 0;
 	return true;
 }
 
