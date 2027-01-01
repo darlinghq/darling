@@ -328,7 +328,7 @@ static uint16_t content_task(struct iigs_invocation *call, struct iigs_managers 
 	bool bar = control->kind == IIGS_CONTROL_BAR;
 	uint32_t id = iigs_control_id(managers, handle);
 	put_control(managers, task, handle, part, id);
-	uint16_t released = iigs_control_track(call, managers, handle, task->event.where, 0xffffffff);
+	uint16_t released = iigs_control_track(call, managers, handle, task->event.where, 0xffffffff, task->event.modifiers);
 	if (released || bar) {
 		put_control(managers, task, handle, (uint32_t)released << 16 | part, id);
 		iigs_control_toggle(call, managers, handle);

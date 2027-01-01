@@ -238,8 +238,14 @@ static OSStatus findRegisteredApplication(
 		// Bundle identifiers are compared without regard to case
 		if (inBundleID != NULL)
 			query = [query stringByAppendingFormat:@" and bundle_id = '%@' COLLATE NOCASE", escape((NSString*) inBundleID)];
+		// The name is the end of the path as it is: "%" and "_" in it are not LIKE wildcards
 		if (inName != NULL)
-			query = [query stringByAppendingFormat:@" and path like '%%%@'", escape((NSString*) inName)];
+		{
+			NSString* name = [(NSString*) inName stringByReplacingOccurrencesOfString:@"\\" withString:@"\\\\"];
+			name = [name stringByReplacingOccurrencesOfString:@"%" withString:@"\\%"];
+			name = [name stringByReplacingOccurrencesOfString:@"_" withString:@"\\_"];
+			query = [query stringByAppendingFormat:@" and path like '%%%@' escape '\\'", escape(name)];
+		}
 		
 		FMResultSet* rs = [db executeQuery:query];
 		retval = kLSApplicationNotFoundErr;

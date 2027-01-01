@@ -25,6 +25,8 @@
 #include <unistd.h>
 #include <stdlib.h>
 #include <stdio.h>
+#include <errno.h>
+#include <sys/mman.h>
 #include "loader.h"
 #include <darling-config.h>
 #include "elfcalls/elfcalls.h"
@@ -126,6 +128,12 @@ bool __darling_arm64_rseq_cpu_offset(intptr_t* offset);
 // process spawned with _POSIX_SPAWN_NANO_ALLOCATOR; the environment variable MallocNanoZone still overrides it). 64-bit
 // macOS enables the nano zone for apps, and arm64 macOS for command-line programs too, so every 64-bit process gets it.
 // 32-bit libmalloc has no nano zone.
+// The zone has a fixed place, which libmalloc's NANOZONE_BASE_REGION_ADDRESS gives. An arm64 kernel with a 39-bit user
+// address space (the Raspberry Pi 3 and many phones) has no such address. The string is left out there, or libmalloc
+// would try, fail and say so at the start of every program.
+#ifndef MLDR_NANO_BASE
+#define MLDR_NANO_BASE 0x600000000000UL
+#endif
 #define MLDR_NANO_KEY "MallocNanoZone=1"
 #define MLDR_NANO_SIZE sizeof(MLDR_NANO_KEY)
 #define MLDR_NANO_COUNT 1
@@ -169,6 +177,19 @@ static size_t strings_size(char* const* vec, size_t count)
 }
 
 #endif // MLDR_STACK_STRING_HELPERS
+
+#if defined(GEN_64BIT)
+// Whether the host kernel's user address space reaches as far as this page. A page that is taken counts as there.
+static bool host_has_address(uintptr_t address)
+{
+	const size_t size = (size_t)sysconf(_SC_PAGESIZE);
+	void* page = mmap((void*)address, size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED_NOREPLACE, -1, 0);
+	if (page == MAP_FAILED)
+		return errno == EEXIST;
+	munmap(page, size);
+	return page == (void*)address;
+}
+#endif
 
 void FUNCTION_NAME(const char* filepath, struct load_results* lr)
 {
@@ -384,9 +405,11 @@ void FUNCTION_NAME(const char* filepath, struct load_results* lr)
 #endif
 #if defined(GEN_64BIT)
 	// below the other optional strings
-	char __user* nano_user = elfcalls_user - optional_string_size;
-	memcpy(nano_user, MLDR_NANO_KEY, MLDR_NANO_SIZE);
-	applep_contents[applep_index++] = nano_user;
+	if (host_has_address(MLDR_NANO_BASE)) {
+		char __user* nano_user = elfcalls_user - optional_string_size;
+		memcpy(nano_user, MLDR_NANO_KEY, MLDR_NANO_SIZE);
+		applep_contents[applep_index++] = nano_user;
+	}
 #endif
 	if (executable_hashes) {
 		char* cdhash_user = elfcalls_user - optional_string_size - cdhash_size;
@@ -492,3 +515,4 @@ void FUNCTION_NAME(const char* filepath, struct load_results* lr)
 #undef MLDR_NANO_KEY
 #undef MLDR_NANO_SIZE
 #undef MLDR_NANO_COUNT
+#undef MLDR_NANO_BASE

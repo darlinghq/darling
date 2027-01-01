@@ -306,7 +306,7 @@ static void errors(void)
 static void others(void)
 {
 	check_rows(0x13, 8);
-	check_rows(0x1c, 6);
+	check_rows(0x1c, 20);
 	/* Every call of TextEdit has a handler but TEGetInternalProc, which the manual reserves. */
 	unsigned edit_rows = 0;
 	for (unsigned function = 1; function < 256; ++function) {

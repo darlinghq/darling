@@ -148,6 +148,10 @@ void iigs_screen_picture(const struct iigs_memory *memory, uint32_t *pixels, siz
 
 /* Four bits for each pixel in 320 mode and two in 640 mode, from a word of the image, which is in memory with its low byte first */
 void iigs_word_pattern(uint8_t *bytes, uint16_t color);
+void iigs_draw_word_pattern(struct iigs_draw *draw, uint16_t pattern);
+void iigs_port_word(struct iigs_qd *qd, unsigned offset, uint16_t value);
+uint16_t iigs_icon_size(struct iigs_memory *, uint32_t, uint32_t, unsigned *, unsigned *);
+uint16_t iigs_draw_icon(struct iigs_invocation *, uint32_t, uint32_t, unsigned, Point);
 /* SpecialRect of QuickDraw II Auxiliary */
 uint16_t iigs_filled_frame(struct iigs_invocation *call, struct iigs_qd *qd);
 
@@ -156,6 +160,7 @@ enum { IIGS_SYSTEM_FAMILY = 0xfffe, IIGS_SYSTEM_SIZE = 8 };
 
 /* Text (iigs_text.c) */
 uint16_t iigs_text_draw(struct iigs_qd *qd, const uint8_t *text, uint32_t length);
+uint16_t iigs_text_draw_shaded(struct iigs_qd *qd, const uint8_t *text, uint32_t length, const Rect *clip, bool dim);
 uint16_t iigs_text_draw_clipped(struct iigs_qd *qd, const uint8_t *text, uint32_t length, const Rect *clip);
 bool iigs_text_metrics(struct iigs_qd *qd, uint16_t widths[256], uint16_t *ascent, uint16_t *descent);
 uint16_t iigs_text_width(struct iigs_qd *qd, const uint8_t *text, uint32_t length, int16_t *width);

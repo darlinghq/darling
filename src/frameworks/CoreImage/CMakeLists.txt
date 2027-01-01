@@ -12,7 +12,7 @@ generate_sdk_framework(CoreImage
     HEADER "include/CoreImage"
 )
 
-include_directories(third_party/qrcodegen)
+include_directories(third_party/qrcodegen ${CMAKE_SOURCE_DIR}/src/frameworks/CoreVideo/private)
 
 set(CoreImage_sources
         src/CoreImage.m

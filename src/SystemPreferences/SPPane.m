@@ -25,7 +25,21 @@ static NSString * const kSearchKey = @"NSPrefPaneSearchParameters";
 
 @implementation SPPane
 
-@synthesize icon = _icon;
+@synthesize path = _path, identifier = _identifier, label = _label, title = _title;
+@synthesize bundle = _bundle, searchKeywords = _searchKeywords, groupIdentifier = _groupIdentifier;
+
+- (void)dealloc
+{
+    [_path release];
+    [_identifier release];
+    [_label release];
+    [_title release];
+    [_searchKeywords release];
+    [_groupIdentifier release];
+    [_bundle release];
+    [_icon release];
+    [super dealloc];
+}
 
 - (instancetype)initWithPath:(NSString *)path
 {
@@ -33,10 +47,12 @@ static NSString * const kSearchKey = @"NSPrefPaneSearchParameters";
     if (self == nil)
         return nil;
 
-    _bundle = [NSBundle bundleWithPath:path];
+    _bundle = [[NSBundle bundleWithPath:path] retain];
     NSString *identifier = [_bundle bundleIdentifier];
-    if (_bundle == nil || [identifier length] == 0)
+    if (_bundle == nil || [identifier length] == 0) {
+        [self release];
         return nil;
+    }
 
     _path = [path copy];
     _identifier = [identifier copy];
@@ -50,7 +66,7 @@ static NSString * const kSearchKey = @"NSPrefPaneSearchParameters";
 
     // the window title is the bundle's name; the label is for the grid (and may have line breaks)
     id title = [_bundle objectForInfoDictionaryKey:@"CFBundleName"];
-    _title = [title isKindOfClass:[NSString class]] && [title length] != 0 ? [title copy] : _label;
+    _title = [title isKindOfClass:[NSString class]] && [title length] != 0 ? [title copy] : [_label retain];
 
     id keywords = [_bundle objectForInfoDictionaryKey:kSearchKey];
     _searchKeywords = [keywords isKindOfClass:[NSString class]] ? [keywords copy] : @"";
@@ -79,6 +95,11 @@ static NSString * const kSearchKey = @"NSPrefPaneSearchParameters";
     }
     _icon = image;
     return _icon;
+}
+
+- (NSComparisonResult)compareLabel:(SPPane *)other
+{
+    return [_label localizedCaseInsensitiveCompare:other.label];
 }
 
 - (BOOL)matchesSearch:(NSString *)text

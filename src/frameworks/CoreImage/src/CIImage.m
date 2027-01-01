@@ -26,6 +26,9 @@
 #import "CIImageNode.h"
 #import "CIFilterSupport.h"
 #import "CIPlanarBuffer.h"
+#ifndef __ppc__
+#include "CVPixelBufferGuard.h"
+#endif
 #include <math.h>
 
 // The most pixels a side of a computed image may have to be kept as a CGImage.
@@ -80,9 +83,14 @@ NSString *const kCIImageColorSpace = @"CIImageColorSpace";
     CGImageRef image = NULL;
     CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
     CVPixelBufferLockBaseAddress(pixelBuffer, kCVPixelBufferLock_ReadOnly);
-    CGContextRef context = CGBitmapContextCreate(CVPixelBufferGetBaseAddress(pixelBuffer), CVPixelBufferGetWidth(pixelBuffer),
-        CVPixelBufferGetHeight(pixelBuffer), 8, CVPixelBufferGetBytesPerRow(pixelBuffer), space,
-        kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
+    uint8_t *base;
+    size_t rowBytes;
+    // A buffer around the caller's memory may have no address, which the context would replace with memory of its own.
+    CGContextRef context = NULL;
+    if (CVPixelBufferGuardPlane(pixelBuffer, 0, 4, CVPixelBufferGetWidth(pixelBuffer), CVPixelBufferGetHeight(pixelBuffer), &base, &rowBytes)) {
+        context = CGBitmapContextCreate(base, CVPixelBufferGetWidth(pixelBuffer), CVPixelBufferGetHeight(pixelBuffer), 8, rowBytes,
+            space, kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little);
+    }
     if (context != NULL) {
         image = CGBitmapContextCreateImage(context);
         CGContextRelease(context);
