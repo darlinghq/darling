@@ -15,7 +15,7 @@
 #include <mach/memory_object_types.h>
 #include "dh_client_chan.h"
 #include <spawn.h>
-#include "dh_regport.h"
+#include "dh_test_spawn.h"
 #include <fcntl.h>
 #include <mach/mach_vm.h>
 #include <math.h>
@@ -982,11 +982,8 @@ int main(int argc, char **argv)
 	const char *name = off ? "org.darlinghq.host" : "org.darlinghq.host.test";
 	if (machsrv_init(&S) || machsrv_declare(&S, name) == MACH_PORT_NULL) return 2;
 	char *plain[] = { argv[1], "--test", NULL }, *mem[] = { argv[1], "--test", "--test-conn-mem-cap", "200000", NULL }, *offs[] = { argv[1], "--offscreen", NULL };
-	if (dh_regport_triple(S.service)) return 3; // the provider checks in on the registered port (dh_regport.h)
-	// As dh-run does: the provider keeps this process's own (the Mac's) bootstrap port, which CoreAudio needs, and a clean environment.
-	char *penv[] = { "PATH=/usr/bin:/bin", NULL };
-	int sp = posix_spawn(&prov, argv[1], NULL, NULL, !strcmp(mode, "mem") ? mem : off ? offs : plain, penv);
-	dh_regport_clear();
+	// As dh-run does (dh_test_spawn.h): the Mac's own bootstrap port, which CoreAudio needs, machsrv's port only as the registered triple.
+	int sp = dh_test_spawn_provider(&S, !strcmp(mode, "mem") ? mem : off ? offs : plain, &prov);
 	if (sp || prov <= 0) { prov = 0; return 3; }
 	for (int i = 0; i < 1100 && S.table[0].kind != MS_CHECKED_IN; i++) machsrv_step(&S, 10);
 	svc = S.table[0].port;
