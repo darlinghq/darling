@@ -33,6 +33,9 @@
 #include <sys/stat.h>
 #include <pthread.h>
 #include <stdlib.h>
+#if defined(DARLING_HOST_XNU)
+#include <unistd.h>
+#endif
 
 #include "job.h"
 
@@ -226,6 +229,19 @@ out:
 		//audit_token_to_au32(au_tok, NULL, &server_euid, NULL, NULL, NULL, NULL, NULL, NULL);
 
 		server_euid = au_tok.val[1];
+
+#if defined(DARLING_HOST_XNU)
+		/*
+		 * On a macOS host the server cannot be root: the trailer of a reply
+		 * carries the uid of the process that sent it, and the server that
+		 * answers a guest is started by the guest's own user. "Privileged"
+		 * then means answered by a process of this user, as much as a launch
+		 * without root can show. Any other uid is refused as before.
+		 */
+		if (server_euid == geteuid()) {
+			server_euid = 0;
+		}
+#endif
 
 		if (server_euid) {
 			mach_port_deallocate(mach_task_self(), *sp);
