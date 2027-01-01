@@ -35,7 +35,9 @@ int pfx_write_resolv_links(const char *prefix);
 /* Removes the variables that would lead liblaunch to the host's launchd (launchd_env.h: LAUNCHD_SOCKET, __LAUNCHD_FD,
  * __USE_SYSTEM_LAUNCHD, SUDO_COMMAND) from this process's environment, also those with one or more GUEST_ in front, because
  * the launcher passes GUEST_X=v to the guest as X=v. It cannot fail: no allocation, the hits are cut out of the vector of
- * the environment in place, keeping the order. Call it while the process has one thread. */
+ * the environment in place, keeping the order. Call it while the process has one thread. Afterwards the apple strings can no
+ * longer be found by walking past the end of envp: the NULL has moved down and old entries stay behind it. Code that needs
+ * apple takes main's fourth argument, or finds it before this call. */
 void pfx_scrub_env(void);
 
 /* The launcher's whole preparation, in the one order that works: read the host account (only when a file is missing), write

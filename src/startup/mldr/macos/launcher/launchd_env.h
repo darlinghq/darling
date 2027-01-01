@@ -18,11 +18,11 @@ static inline int launchd_env_name_is(const char *e, const char *name)
 	return *e == '=';
 }
 
-/* Takes one entry of an environment as it reaches a guest launcher. Removes EVERY leading "GUEST_" from *ENTRY (the launcher
- * passes GUEST_X=v on to the guest as X=v, and GUEST_GUEST_X=v as GUEST_X=v; after this call *ENTRY is the entry the guest
- * would see once the prefix is dealt with, or the name to look at for the scrub), and returns 1 when the name before the '='
- * is one of the four names above, else 0. Look-alikes return 0: LAUNCHD_SOCKET_X, GUEST_LAUNCHD, XGUEST_LAUNCHD_SOCKET,
- * "GUEST_" alone, an entry without '=' and an empty one. The caller drops the entry on 1. */
+/* Takes one entry of an environment as it reaches a guest launcher. Skips EVERY leading "GUEST_" and returns 1 when the name
+ * before the '=' is one of the four names above, else 0; the caller drops the entry on 1. Look-alikes return 0:
+ * LAUNCHD_SOCKET_X, GUEST_LAUNCHD, XGUEST_LAUNCHD_SOCKET, "GUEST_" alone, an entry without '=' and an empty one.
+ * It moves *ENTRY past the prefixes, so pass a COPY of the pointer and use only the answer: *ENTRY is NOT what the guest gets,
+ * because a launcher takes off one "GUEST_" only (GUEST_GUEST_X=v reaches the guest as GUEST_X=v). */
 static inline int launchd_env_entry_is_scrubbed(const char **entry)
 {
 	const char *e = *entry;
