@@ -308,12 +308,38 @@ MAILUI_FWD_CLASS(RichMessageChildCellView)
 - (BOOL)_tryToEncapsulateSubtreeLayout { return YES; }
 @end
 
+// The flag symbol, as a template image without a color and filled with the color with one.
+static NSImage *MailUIFlagImage(NSColor *color)
+{
+	NSImage *symbol = [NSImage imageWithSystemSymbolName:MFImageGlyphFilteringFlagged accessibilityDescription:nil];
+	if (symbol == nil || color == nil)
+		return symbol;
+	// AppKit here stores the colors of a symbol configuration and does not draw them, so the symbol is painted over.
+	NSRect bounds = {NSZeroPoint, [symbol size]};
+	NSImage *tinted = [[[NSImage alloc] initWithSize:bounds.size] autorelease];
+	[tinted lockFocus];
+	[symbol drawInRect:bounds];
+	[color set];
+	NSRectFillUsingOperation(bounds, NSCompositeSourceAtop);
+	[tinted unlockFocus];
+	return tinted;
+}
+
 @implementation MUIFlagIconFactory (Icon)
 // GUESS: what the number means is not known, so every flag has the same icon. See PROVENANCE.md.
 + (NSImage *)iconForFlag:(NSInteger)flag {
 	(void)flag;
-	return [NSImage imageWithSystemSymbolName:MFImageGlyphFilteringFlagged accessibilityDescription:nil];
+	return MailUIFlagImage(nil);
 }
+
+// The main window binds these keys of an instance. GUESS: each is the flag in the system color of that name.
+- (NSImage *)gray { return MailUIFlagImage([NSColor systemGrayColor]); }
+- (NSImage *)purple { return MailUIFlagImage([NSColor systemPurpleColor]); }
+- (NSImage *)blue { return MailUIFlagImage([NSColor systemBlueColor]); }
+- (NSImage *)green { return MailUIFlagImage([NSColor systemGreenColor]); }
+- (NSImage *)yellow { return MailUIFlagImage([NSColor systemYellowColor]); }
+- (NSImage *)orange { return MailUIFlagImage([NSColor systemOrangeColor]); }
+- (NSImage *)red { return MailUIFlagImage([NSColor systemRedColor]); }
 @end
 
 @implementation MUIWKWebViewConfigurationManager (Compose)
