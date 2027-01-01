@@ -24,6 +24,15 @@
 		} \
 	} while (0)
 
+static uint64_t now_ms(void) { return dh_bell_now_ns() / 1000000u; }
+
+static unsigned send_refs(mach_port_t p)
+{
+	mach_port_urefs_t u = 0;
+	mach_port_get_refs(mach_task_self(), p, MACH_PORT_RIGHT_SEND, &u);
+	return u;
+}
+
 static atomic_uint g_pokes;
 void vdec_engine_poke(vdec_engine *e) /* the engine itself is not part of this test */
 {
@@ -255,12 +264,220 @@ static void t_record0(void)
 	fx_close(&f);
 }
 
-int main(void)
+
+/* Both sides wait on doorbells and neither may lose a wake-up: a guest that fills the ring and a provider that pops slowly, 2000 records of
+ * 30000 bytes in a ring that holds two. Every wake-up is a bell, so no wait slice may run out (count the slices of both sides). */
+typedef struct {
+	Fx *f;
+	unsigned n;
+	atomic_uint g_expired;
+} Wk;
+
+static void *guest_main(void *p)
 {
-	t_roundtrip();
-	t_latest_peek();
-	t_poison();
-	t_record0();
+	Wk *w = p;
+	uint8_t *pay = malloc(30000);
+	for (unsigned i = 0; i < w->n; i++) {
+		fill(pay, 30000, i);
+		while (!gsubmit(w->f, 0, i, i, i, 1, pay, 30000))
+			if (dh_bell_wait(w->f->space, 100000) == DH_E_TIMEOUT)
+				atomic_fetch_add(&w->g_expired, 1);
+		if (i % 64 == 0)
+			usleep(2000); /* now and then the provider waits for the guest */
+	}
+	free(pay);
+	return NULL;
+}
+
+static void t_wake(void)
+{
+	Fx f;
+	Wk w = { .f = &f, .n = 2000 };
+	fx_open(&f, 64 << 10, 4);
+	pthread_t g;
+	pthread_create(&g, NULL, guest_main, &w);
+	uint8_t *want = malloc(30000);
+	for (unsigned i = 0; i < w.n; i++) {
+		vdec_rec r;
+		if (i % 5 == 0)
+			usleep(1000); /* a slow consumer: the ring is full when the guest looks */
+		CHECK(f.io.pop(f.io.ctx, &r, 20000) == 1, "record %u did not come: the wake-up was lost", i);
+		fill(want, 30000, i);
+		CHECK(r.len == 30000 && !memcmp(r.data, want, 30000) && r.token == i, "record %u is wrong", i);
+	}
+	pthread_join(g, NULL);
+	CHECK(!atomic_load(&w.g_expired) && !vdec_rings_test_expired(f.r), "wait slices ran out: guest %u, provider %u", atomic_load(&w.g_expired),
+	    vdec_rings_test_expired(f.r));
+	free(want);
+	fx_close(&f);
+}
+
+/* A wait of 350 ms with nothing to read ends after 350 ms, in slices of 100 ms: three of them run out, the last one is the rest. */
+static void t_slices(void)
+{
+	Fx f;
+	fx_open(&f, 64 << 10, 4);
+	vdec_rec r;
+	uint64_t t0 = now_ms();
+	CHECK(f.io.pop(f.io.ctx, &r, 350) == 0, "pop");
+	uint64_t dt = now_ms() - t0;
+	CHECK(dt >= 340 && dt < 1500 && vdec_rings_test_expired(f.r) == 3, "%llu ms, %u slices", dt, vdec_rings_test_expired(f.r));
+	t0 = now_ms();
+	CHECK(f.io.pop(f.io.ctx, &r, 0) == 0 && now_ms() - t0 < 50, "a poll waited");
+	fx_close(&f);
+}
+
+static void *pop_main(void *p)
+{
+	Fx *f = p;
+	vdec_rec r;
+	return (void *)(intptr_t)f->io.pop(f->io.ctx, &r, 60000);
+}
+
+/* A pop that waits for a minute is ended by wake() at once (by the message, not by the end of its slice), and the rings go away
+ * in the control path's order with every name back. The bell thread pokes the engine for a release and ends at once on unbind. */
+static void t_teardown(void)
+{
+	Fx f;
+	fx_open(&f, 64 << 10, 4);
+	pthread_t t;
+	pthread_create(&t, NULL, pop_main, &f);
+	usleep(130000); /* one slice has run out */
+	CHECK(vdec_rings_test_expired(f.r) == 1, "the waiter did not wait: %u", vdec_rings_test_expired(f.r));
+	uint64_t t0 = now_ms();
+	f.io.wake(f.io.ctx);
+	void *rv;
+	pthread_join(t, &rv);
+	CHECK(!rv && vdec_rings_test_expired(f.r) == 1, "the wake-up came by the slice (%u slices)", vdec_rings_test_expired(f.r));
+	CHECK(now_ms() - t0 < 80, "%llu ms to end a pop", now_ms() - t0);
+	vdec_rec r;
+	CHECK(f.io.pop(f.io.ctx, &r, 5000) == 0, "after the wake a pop still waits");
+	fx_close(&f);
+
+	fx_open(&f, 64 << 10, 4);
+	CHECK(vdec_rings_bind(f.r, (vdec_engine *)&f) == DH_OK, "bind");
+	f.bound = 1;
+	unsigned p0 = atomic_load(&g_pokes);
+	dh_bell_ring(f.c.release.tx); /* a release or a consumed descriptor */
+	for (int i = 0; i < 200 && atomic_load(&g_pokes) == p0; i++)
+		usleep(5000);
+	CHECK(atomic_load(&g_pokes) > p0, "the engine was not poked");
+	usleep(120000);
+	t0 = now_ms();
+	vdec_rings_unbind(f.r);
+	CHECK(now_ms() - t0 < 40, "%llu ms to unbind: the bell thread was not woken", now_ms() - t0);
+	unsigned p1 = atomic_load(&g_pokes);
+	usleep(250000);
+	CHECK(atomic_load(&g_pokes) == p1, "poked after the unbind");
+	fx_close(&f);
+}
+
+/* Anything in a doorbell ends a wait and is destroyed unread, its rights too: the guest floods it with messages that carry a right and a
+ * body too large for the receive buffer. */
+static void t_flood(void)
+{
+	Fx f;
+	fx_open(&f, 64 << 10, 4);
+	mach_port_t x = gport();
+	unsigned base = send_refs(x);
+	for (int i = 0; i < 60; i++) {
+		struct { mach_msg_header_t h; mach_msg_body_t b; mach_msg_port_descriptor_t d; char pad[1000]; } m;
+		memset(&m, 0, sizeof m);
+		m.h.msgh_bits = MACH_MSGH_BITS_COMPLEX | MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, 0);
+		m.h.msgh_size = sizeof m;
+		m.h.msgh_remote_port = f.c.bitstream.tx;
+		m.h.msgh_id = 77;
+		m.b.msgh_descriptor_count = 1;
+		m.d = (mach_msg_port_descriptor_t){ x, 0, 0, MACH_MSG_TYPE_COPY_SEND, MACH_MSG_PORT_DESCRIPTOR };
+		kern_return_t kr = mach_msg(&m.h, MACH_SEND_MSG | MACH_SEND_TIMEOUT, sizeof m, 0, MACH_PORT_NULL, 0, MACH_PORT_NULL);
+		if (kr)
+			mach_msg_destroy(&m.h); /* the queue holds one: the rest come back */
+	}
+	vdec_rec r;
+	uint8_t b = 0;
+	CHECK(gsubmit(&f, 0, 5, 0, 0, 1, &b, 1), "submit");
+	uint64_t t0 = now_ms();
+	CHECK(f.io.pop(f.io.ctx, &r, 5000) == 1 && now_ms() - t0 < 1000, "a record behind the junk");
+	CHECK(f.io.pop(f.io.ctx, &r, 150) == 0, "pop");
+	CHECK(send_refs(x) == base, "the rights in the junk were not released: %u, was %u", send_refs(x), base);
+	mach_port_destruct(mach_task_self(), x, 0, 0);
+	fx_close(&f);
+}
+
+static void pub(Fx *f, uint32_t i, int valid_pts)
+{
+	vdec_desc d = { .kind = VDEC_FRAME_FRAME, .flags = VDEC_FF_KEYFRAME, .slot = i % 2, .gen = i + 1, .status = 0, .host_status = -7, .token = 0x500000000ull + i,
+	    .pts = valid_pts ? CMTimeMake(1000 + i, 600) : kCMTimeInvalid, .w = 64, .h = 48, .pixel_format = DH_VPIX_420V, .cicp = { 1, 2, 3 },
+	    .full_range = 1, .n_planes = 2, .plane_offset = { 0, 4096, 0 }, .plane_bpr = { 64, 64, 0 }, .plane_height = { 48, 24, 0 } };
+	CHECK(f->io.publish(f->io.ctx, &d) == 1, "publish %u", i);
+	CHECK(poll_bell(f->desc), "publish %u: no descriptor doorbell", i);
+}
+
+/* Descriptors: 32 fit (slots 2), the 33rd waits; what the guest reads is what was published, in 128 bytes with a zero tail; the
+ * guest's consumption comes back as credits, once; a tail that passes the head poisons the ring. */
+static void t_desc(void)
+{
+	Fx f;
+	fx_open(&f, 64 << 10, 2);
+	CHECK(f.l.desc_cap == 32 && f.io.tail_advanced(f.io.ctx) == 0, "cap %u", f.l.desc_cap);
+	for (uint32_t i = 0; i < 32; i++)
+		pub(&f, i, i % 3 != 0);
+	vdec_desc d = { .kind = VDEC_FRAME_DROPPED, .pts = kCMTimeInvalid };
+	CHECK(f.io.publish(f.io.ctx, &d) == 0, "a full ring took a descriptor");
+	uint8_t rec[128 * 5];
+	uint32_t done = 0;
+	CHECK(!dh_ring_pop(&f.gdesc, rec, 5, &done) && done == 5, "guest pop");
+	for (uint32_t i = 0; i < 5; i++) {
+		dh_vdec_frame fr;
+		memcpy(&fr, rec + 128 * i, sizeof fr);
+		CHECK(fr.kind == DH_VFRAME_FRAME && fr.slot == i % 2 && fr.host_status == -7 && fr.flags == DH_VFF_KEYFRAME &&
+		    dh_u64(fr.token_lo, fr.token_hi) == 0x500000000ull + i && fr.w == 64 && fr.h == 48 && fr.pixel_format == DH_VPIX_420V &&
+		    fr.cicp_primaries == 1 && fr.cicp_transfer == 2 && fr.cicp_matrix == 3 && fr.full_range == 1 && fr.n_planes == 2 &&
+		    fr.plane_offset[1] == 4096 && fr.plane_bytes_per_row[0] == 64 && fr.plane_height[1] == 24 &&
+		    (i % 3 != 0 ? dh_u64(fr.pts_lo, fr.pts_hi) == 1000 + i && fr.timescale == 600 : !fr.timescale), "descriptor %u", i);
+		for (uint32_t k = sizeof fr; k < 128; k++)
+			CHECK(!rec[128 * i + k], "descriptor %u: byte %u of the padding", i, k);
+	}
+	CHECK(f.io.tail_advanced(f.io.ctx) == 5 && f.io.tail_advanced(f.io.ctx) == 0, "credits");
+	for (uint32_t i = 40; i < 45; i++)
+		pub(&f, i, 1);
+	CHECK(f.io.publish(f.io.ctx, &d) == 0, "a ring with the credits used took one more");
+	dh_ring_store((uint32_t *)(f.mem + f.l.desc_tail), f.gdesc.own + 50); /* the guest consumed what was never published */
+	CHECK(f.io.tail_advanced(f.io.ctx) == 0 && (vdec_rings_test_poisoned(f.r) & 2) && f.io.publish(f.io.ctx, &d) == 0, "a tail past the head");
+	fx_close(&f);
+}
+
+/* Releases come out in order as {slot, generation}, a slot out of range is handed on for the engine to count, and an index that runs
+ * away poisons the release ring only. */
+static void t_release(void)
+{
+	Fx f;
+	fx_open(&f, 64 << 10, 4);
+	uint32_t slot = 0, gen = 0;
+	CHECK(!f.io.pop_release(f.io.ctx, &slot, &gen), "a release from nowhere");
+	uint32_t v[2][2] = { { 3, 9 }, { 99, 7 } }, done = 0;
+	CHECK(!dh_ring_push(&f.grel, v, 2, &done) && done == 2, "guest push");
+	dh_bell_ring(f.c.release.tx);
+	CHECK(f.io.pop_release(f.io.ctx, &slot, &gen) && slot == 3 && gen == 9, "first release");
+	CHECK(f.io.pop_release(f.io.ctx, &slot, &gen) && slot == 99 && gen == 7, "second release");
+	CHECK(!f.io.pop_release(f.io.ctx, &slot, &gen), "a third");
+	dh_ring_store((uint32_t *)(f.mem + f.l.rel_head), f.grel.own + f.l.rel_cap + 1);
+	CHECK(!f.io.pop_release(f.io.ctx, &slot, &gen) && vdec_rings_test_poisoned(f.r) == 4, "a head a ring ahead");
+	vdec_rec r;
+	CHECK(f.io.pop(f.io.ctx, &r, 0) == 0, "the bitstream is not affected");
+	fx_close(&f);
+}
+
+int main(int argc, char **argv)
+{
+	static const struct { const char *name; void (*fn)(void); } cases[] = {
+		{ "roundtrip", t_roundtrip }, { "peek", t_latest_peek }, { "poison", t_poison }, { "record0", t_record0 }, { "desc", t_desc },
+		{ "release", t_release }, { "slices", t_slices }, { "flood", t_flood }, { "wake", t_wake }, { "teardown", t_teardown },
+	};
+	/* With a case's name as the argument, only that case runs: a mutant is proven by the case that is meant to see it. */
+	for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++)
+		if (argc < 2 || !strcmp(argv[1], cases[i].name))
+			cases[i].fn();
 	puts("vdec_rings_test OK");
 	return 0;
 }
