@@ -436,6 +436,106 @@ static void overflow_cases(void)
 	expect("disconnect", dh_disconnect(conn), DH_E_DISCONNECTED);
 }
 
+static void kill_cases(void)
+{
+	dh_event e = key(1); dh_screen_info_t si; uint32_t win = mkwin(64, 48), w2 = 0; dh_window_desc d = desc(64, 48); static uint32_t a[64 * 48];
+	dh_present_desc p = pd(64, 48, 64, 0);
+	expect("the queue is open", dh_screen_info(conn, 0, &si), DH_OK);
+	kill_provider();
+	expect("create after the provider died", dh_window_create(conn, &d, &w2), DH_E_PROVIDER_GONE);
+	expect("set after the provider died", dh_window_set(conn, win, DH_WSET_SHOW, NULL, NULL, 0), DH_E_PROVIDER_GONE);
+	expect("screen_info after the provider died", dh_screen_info(conn, 0, &si), DH_E_PROVIDER_GONE);
+	expect("inject after the provider died", dh_inject_event(conn, win, &e), DH_E_PROVIDER_GONE);
+	expect("present after the provider died", dh_present(conn, win, &p, a, sizeof a, NULL, 0), DH_E_PROVIDER_GONE);
+	expect("next_event with a timeout of 0 after the provider died", dh_next_event(conn, win, &e, 0), DH_E_PROVIDER_GONE);
+	expect("next_event with a wait for ever after the provider died", dh_next_event(conn, win, &e, DH_WAIT_FOREVER), DH_E_PROVIDER_GONE);
+	expect("the queue's next_event after the provider died", dh_next_event(conn, 0, &e, 100000), DH_E_PROVIDER_GONE);
+	expect("destroy after the provider died", dh_window_destroy(conn, win), DH_E_PROVIDER_GONE);
+	expect("disconnect", dh_disconnect(conn), DH_E_PROVIDER_GONE);
+}
+static void killwait_cases(void)
+{
+	uint32_t win = mkwin(64, 48); struct wait1 w = { win, 0, 0 }; pthread_t th; long t;
+	pthread_create(&th, 0, waiter, &w); nap_ms(200);
+	t = now_ms(); kill_provider();
+	while (!w.done && now_ms() - t < 5000) nap_ms(5);
+	expect("a wait for ever when the provider is killed: DH_E_PROVIDER_GONE", w.done ? w.r : 1, DH_E_PROVIDER_GONE);
+	expect("within 1 s of the kill", now_ms() - t < 1000, 1);
+	pthread_join(th, 0);
+}
+static void *killer(void *x) { (void)x; nap_ms(500); kill_provider(); return x; }
+static void killlock_cases(void)
+{
+	static uint32_t a[64 * 48];
+	uint32_t win = mkwin(64, 48); dhw_region *r = regof(win); dh_present_desc p = pd(64, 48, 64, 0); pthread_t th;
+	dh_present(conn, win, &p, a, sizeof a, NULL, 0);
+	expect("the provider took the first frame", provider_took(r), 1); // only then is the provider's word held for ever
+	__atomic_store_n(&r->lock_p, DHW_LOCK_PROVIDER, __ATOMIC_SEQ_CST);
+	pthread_create(&th, 0, killer, 0); long t = now_ms();
+	expect("a present waiting for the lock when the provider is killed: DH_E_PROVIDER_GONE", dh_present(conn, win, &p, a, sizeof a, NULL, 0), DH_E_PROVIDER_GONE);
+	expect("it did not wait the 2 s out", now_ms() - t < 1800, 1);
+	pthread_join(th, 0);
+}
+
+struct two { uint32_t c, win; _Atomic int32_t r; _Atomic int done; };
+static void *reader2(void *x) { struct two *t = x; dh_event e; t->r = dh_next_event(t->c, t->win, &e, DH_WAIT_FOREVER); t->done = 1; return x; }
+static void multi_cases(void)
+{
+	dh_event e; uint32_t a = mkwin(64, 48), b = mkwin(64, 48); dh_event k1 = key(11);
+	dh_inject_event(conn, a, &k1);
+	expect("two windows: an event of A is not seen by B", dh_next_event(conn, b, &e, 0), DH_E_TIMEOUT);
+	expect("two windows: A gets it", dh_next_event(conn, a, &e, 0) + (e.code != 11), DH_OK);
+	static uint32_t px[64 * 48]; dh_present_desc pa = pd(64, 48, 64, 0); px[0] = 0xff00ff00u;
+	expect("two windows: present to A", dh_present(conn, a, &pa, px, sizeof px, NULL, 0), DH_OK);
+	expect("two windows: B's pixels are untouched", ((uint32_t *)((char *)regof(b) + DHW_OFF_PIXELS))[0] != 0xff00ff00u, 1);
+	expect("two windows: destroy A", dh_window_destroy(conn, a), DH_OK);
+	expect("two windows: B still works", dh_inject_event(conn, b, &k1) + dh_next_event(conn, b, &e, 0), DH_OK);
+	expect("two windows: A is gone", dh_next_event(conn, a, &e, 0), DH_E_HANDLE);
+	uint32_t c2, v, md; dh_window_desc d = desc(64, 48); uint32_t w2 = 0;
+	expect("two connections: connect", dh_connect(DH_API_VERSION, 0, &c2, &v, &md), DH_OK);
+	expect("two connections: create on the second", dh_window_create(c2, &d, &w2), DH_OK);
+	expect("two connections: the first one's window on the second is DH_E_HANDLE", dh_next_event(c2, b, &e, 0) == DH_E_HANDLE || b == w2, 1);
+	dh_inject_event(c2, w2, &k1);
+	expect("two connections: the first sees nothing of it", dh_next_event(conn, b, &e, 0), DH_E_TIMEOUT);
+	expect("two connections: disconnect the second", dh_disconnect(c2), DH_OK);
+	expect("two connections: the first still works", dh_inject_event(conn, b, &k1) + dh_next_event(conn, b, &e, 0), DH_OK);
+	// a second reader on one window is against the contract: it must be memory-safe and must not hold up destroy or disconnect
+	uint32_t w = mkwin(64, 48); struct two r1 = { conn, w, 0, 0 }, r2 = { conn, w, 0, 0 }; pthread_t t1, t2; long t = now_ms();
+	pthread_create(&t1, 0, reader2, &r1); pthread_create(&t2, 0, reader2, &r2); nap_ms(100);
+	for (int i = 0; i < 20; i++) { dh_event q = key(100 + i); dh_inject_event(conn, w, &q); }
+	nap_ms(50);
+	dh_window_destroy(conn, w);
+	while ((!r1.done || !r2.done) && now_ms() - t < 3000) nap_ms(5);
+	expect("a second reader: destroy ends both waits", r1.done && r2.done, 1);
+	if (r1.done && r2.done) { pthread_join(t1, 0); pthread_join(t2, 0); }
+	expect("two readers: disconnect returns", dh_disconnect(conn), DH_OK);
+}
+
+// Against a provider that lies in its reply to CREATE (client.sh builds it from a patched copy of dh_window.c; the variant is argv[4]): a window
+// is never made, nothing is left behind and the connection still works.
+static void fake_cases(const char *v)
+{
+	char n[96]; dh_window_desc d = desc(64, 48); dh_screen_info_t si; uint32_t w = 0x5a5a; int bad = 0;
+	expect("the queue is open", dh_screen_info(conn, 0, &si), DH_OK);
+	nap_ms(300);
+	int e0 = entries(), r0 = refs();
+	for (int i = 0; i < 20; i++) bad += dh_window_create(conn, &d, &w) != DH_E_PROVIDER;
+	snprintf(n, sizeof n, "fake %s: create fails with DH_E_PROVIDER, 20 times", v); expect(n, bad, 0);
+	snprintf(n, sizeof n, "fake %s: the window handle is not written", v); expect(n, w, 0x5a5a);
+	nap_ms(300);
+	snprintf(n, sizeof n, "fake %s: no references left", v); expect(n, refs() - r0 > SLACK, 0);
+	snprintf(n, sizeof n, "fake %s: no memory entry left", v); expect(n, entries() - e0 > SLACK, 0);
+	snprintf(n, sizeof n, "fake %s: the connection still works", v); expect(n, dh_screen_info(conn, 0, &si), DH_OK);
+	snprintf(n, sizeof n, "fake %s: disconnect", v); expect(n, dh_disconnect(conn), DH_OK);
+}
+
+// For client.sh's reap section: a child that ignores everything but KILL stands in for a process that does not notice the end of its test, then this process waits to be killed.
+static void reap_cases(void)
+{
+	if (!fork()) { signal(SIGHUP, SIG_IGN); signal(SIGTERM, SIG_IGN); signal(SIGINT, SIG_IGN); for (;;) sleep(1000); }
+	for (;;) pause();
+}
+
 int main(int argc, char **argv)
 {
 	const char *m = argc > 1 ? argv[1] : "";
@@ -447,6 +547,12 @@ int main(int argc, char **argv)
 	else if (!strcmp(m, "thread")) thread_cases();
 	else if (!strcmp(m, "lock")) lock_cases();
 	else if (!strcmp(m, "overflow")) overflow_cases();
+	else if (!strcmp(m, "kill")) kill_cases();
+	else if (!strcmp(m, "killwait")) killwait_cases();
+	else if (!strcmp(m, "killlock")) killlock_cases();
+	else if (!strcmp(m, "multi")) multi_cases();
+	else if (!strcmp(m, "reap")) reap_cases();
+	else if (!strcmp(m, "fake")) fake_cases(argc > 4 ? argv[4] : "?");
 	else { fprintf(stderr, "usage: win_client MODE PROVIDER LOG\n"); kill(prov, SIGKILL); return 2; }
 	if (prov > 0) kill_provider();
 	printf("CASES %d\n", ncases);

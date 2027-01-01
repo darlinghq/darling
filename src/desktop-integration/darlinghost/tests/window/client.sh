@@ -152,6 +152,77 @@ int32_t dh_present('
 		section overflow 6
 		mut overflow $W "a guest that never reads: the provider ends the connection, its injects end with DH_E_DISCONNECTED" 'return r == DH_E_DISCONNECTED && dh_cchan_closing(c) ? DH_E_HANDLE : r;' 'return r == DH_E_DISCONNECTED ? DH_E_HANDLE : r;'
 		;;
+	kill)
+		section kill 11
+		mut kill $W "next_event with a wait for ever after the provider died" '		if (r != DH_OK) break;
+	}' '		if (r != DH_OK) { r = DH_E_TIMEOUT; break; }
+	}'
+		mut kill $W "screen_info after the provider died" '	int32_t r = dh_call(conn, q, rsize, 0, m);
+	return r == DH_E_DISCONNECTED' '	int32_t r = dh_call(conn, q, rsize, 0, m);
+	if (r == DH_E_PROVIDER_GONE) r = DH_E_PROVIDER;
+	return r == DH_E_DISCONNECTED'
+		mut kill $W "present after the provider died" 'int32_t r = d.flags & ~DH_PRESENT_NOTIFY ? DH_E_INVAL : dh_conn_check(conn, 1);' 'int32_t r = d.flags & ~DH_PRESENT_NOTIFY ? DH_E_INVAL : DH_OK;'
+		;;
+	killwait)
+		section killwait 2
+		mut killwait $W "a wait for ever when the provider is killed" '		if (r != DH_OK) break;
+	}' '		if (r != DH_OK) { r = DH_E_TIMEOUT; break; }
+	}'
+		;;
+	killlock)
+		section killlock 3
+		mut killlock $W "a present waiting for the lock when the provider is killed" '	if (t >= x->ping_at) { x->ping_at = t + 100000000ull; int32_t r = dh_conn_check(x->conn, 1); if (r) return r; }' ''
+		;;
+	multi)
+		section multi 15
+		mut multi $W "two windows: B still works" 'DH_MSG_WIN_INJECT; q.body.handle = s->handle;' 'DH_MSG_WIN_INJECT; q.body.handle = 0;'
+		;;
+	fake)
+		# a provider that lies in its reply to CREATE: the window kind's open with one field of the reply changed (windows only, not the queue)
+		fakeinfo() { case $1 in
+			size) old='r->body[2] = w->region.size;' new='r->body[2] = is_queue ? w->region.size : w->region.size + DHW_OFF_PIXELS;' ;;
+			small) old='r->body[2] = w->region.size;' new='r->body[2] = is_queue ? w->region.size : w->region.size - DHW_OFF_PIXELS;' ;;
+			entry) old='r->ports[0].name = w->region.entry;' new='r->ports[0].name = is_queue ? w->region.entry : w->bell.tx;' ;;
+			bell) old='r->ports[1].name = w->bell.tx;' new='r->ports[1].name = is_queue ? w->bell.tx : MACH_PORT_NULL;' ;;
+			esac; }
+		for v in size small entry bell; do
+			fakeinfo $v; SD="$RUN/fake-$v"; VAR=$v
+			python3 -I "$MUT" "$SRC" "$SD" dh_window.c "$old" "$new" || { echo "FAIL harness: fake $v does not apply"; bad=$((bad + 1)); continue; }
+			section fake 7
+		done
+		SD=; VAR=
+		# mutations of the client, each run against the variants it must catch: MODE-VARIANT OLD NEW
+		fmut() {
+			[ $MUTS = 1 ] || return 0
+			local v=$1 label=$2 o=$3 nw=$4 m="$RUN/fm-$((++nm))" rc
+			fakeinfo $v
+			python3 -I "$MUT" "$SRC" "$m" dh_client_window.c "$o" "$nw" && python3 -I "$MUT" "$m" "$m.v" dh_window.c "$old" "$new" || { echo "FAIL harness: mutation $nm does not apply"; bad=$((bad + 1)); return; }
+			build "$m.v" || { echo "NOT CAUGHT (does not build): $label: $(head -5 "$m.v/build.log")"; bad=$((bad + 1)); return; }
+			VAR=$v runmode "$m.v" fake "$m.out"; rc=$?
+			if [ $rc -eq 1 ] && grep -q "^FAIL fake $v: create fails" "$m.out"; then echo "caught: $label ($v)"; else echo "NOT CAUGHT: $label ($v, rc $rc)"; bad=$((bad + 1)); fi
+		}
+		fmut size "the region size is checked against the promised one" 'handle && body[2] == want &&' 'handle &&'
+		fmut small "a smaller region is refused too" 'handle && body[2] == want &&' 'handle &&'
+		fmut entry "a refused add fails the create" 'if (r != DH_E_HANDLE) r = DH_E_PROVIDER;' 'if (r != DH_E_HANDLE) r = DH_OK;'
+		fmut bell "a reply without a doorbell is refused" 'MACH_PORT_VALID(pbell) && (s = calloc' '(s = calloc'
+		;;
+	reap)
+		# the test is killed with KILL in the middle of a run: the provider it spawned, and a child that ignores every signal but KILL, must be gone a few seconds later
+		echo "== reap ($ARCH)"
+		build "$SRC" || { echo "FAIL build: $(head -8 "$SRC/build.log")"; bad=$((bad + 1)); continue; }
+		for w in 0 1; do
+			[ $w = 1 ] && { [ $MUTS = 1 ] || continue; }
+			if [ $w = 1 ]; then NOWATCH=1 runmode "$SRC" reap "$RUN/reap$w.out" 120 & else runmode "$SRC" reap "$RUN/reap$w.out" 120 & fi
+			rp=$!; sleep 3; kill -KILL "$(pgrep -f "$SRC/win_client reap" | sort -n | head -1)" 2>/dev/null; wait $rp 2>/dev/null; sleep 3
+			left=$(pgrep -f "$SRC/(win_client reap|dh-provider)" | wc -l)
+			if [ $w = 0 ]; then
+				if [ "$left" -eq 0 ]; then echo "ok   reap: no provider and no signal-proof child outlives a test that is killed with KILL"; n=$((n + 1)); else echo "FAIL reap: $left processes outlived the test"; bad=$((bad + 1)); fi
+			else
+				if [ "$left" -gt 0 ]; then echo "caught: without the watcher the processes stay (reap)"; else echo "NOT CAUGHT: without the watcher the processes also go (reap)"; bad=$((bad + 1)); fi
+			fi
+			pkill -KILL -f "$SRC/(win_client reap|dh-provider)" 2>/dev/null
+		done
+		;;
 	guest)
 		LS="$MLDR/libsystem"
 		echo "== guest (native arm64 library)"
