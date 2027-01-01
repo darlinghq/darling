@@ -63,7 +63,7 @@ static void check_packed(cmph_t *hash, const cmph_uint32 *ids, const char *name)
 	free(packed);
 }
 
-static void verify_brz(cmph_io_adapter_t *source)
+static void verify_brz(cmph_io_adapter_t *source, double c, const char *name)
 {
 	cmph_uint32 ids[NKEYS];
 	char seen[NKEYS] = {0};
@@ -75,28 +75,29 @@ static void verify_brz(cmph_io_adapter_t *source)
 	cmph_config_t *config;
 	cmph_t *hash;
 
-	expect(f != NULL && mkdtemp(dir) != NULL, "brz", "no temporary files");
+	expect(f != NULL && mkdtemp(dir) != NULL, name, "no temporary files");
 	if (failures)
 		return;
 	config = cmph_config_new(source);
 	cmph_config_set_algo(config, CMPH_BRZ);
+	cmph_config_set_graphsize(config, c);
 	cmph_config_set_tmp_dir(config, (cmph_uint8 *)dir);
 	cmph_config_set_mphf_fd(config, f);
 	hash = cmph_new(config);
 	cmph_config_destroy(config);
 	snprintf(part, sizeof(part), "%s/0.cmph", dir);
-	expect(unlink(part) == 0 && rmdir(dir) == 0, "brz", "work file not where expected");
-	expect(hash != NULL, "brz", "construction failed");
+	expect(unlink(part) == 0 && rmdir(dir) == 0, name, "work file not where expected");
+	expect(hash != NULL, name, "construction failed");
 	if (!hash) {
 		fclose(f);
 		return;
 	}
-	expect(cmph_dump(hash, f) != 0, "brz", "dump failed");
+	expect(cmph_dump(hash, f) != 0, name, "dump failed");
 	cmph_destroy(hash);
 	rewind(f);
 	hash = cmph_load(f);
 	fclose(f);
-	expect(hash != NULL, "brz", "load failed");
+	expect(hash != NULL, name, "load failed");
 	if (!hash)
 		return;
 	for (i = 0; i < NKEYS; i++) {
@@ -104,8 +105,8 @@ static void verify_brz(cmph_io_adapter_t *source)
 		if (ids[i] >= NKEYS || seen[ids[i]]++)
 			valid = 0;
 	}
-	expect(valid, "brz", "results out of range or not distinct");
-	check_packed(hash, ids, "brz");
+	expect(valid, name, "results out of range or not distinct");
+	check_packed(hash, ids, name);
 	cmph_destroy(hash);
 }
 
@@ -176,7 +177,10 @@ int main(void)
 
 	source = cmph_io_vector_adapter(keys, NKEYS);
 	verify(source, CMPH_CHM, "chm", 1);
-	verify_brz(source);
+	/* BRZ.t2t allows a c of 0.93 to 1.15; the packed form has to keep its fraction. */
+	verify_brz(source, 1.0, "brz");
+	verify_brz(source, 0.95, "brz, c 0.95");
+	verify_brz(source, 1.15, "brz, c 1.15");
 	cmph_io_vector_adapter_destroy(source);
 
 	keyfile = tmpfile();

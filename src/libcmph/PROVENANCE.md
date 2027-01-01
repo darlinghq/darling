@@ -2,13 +2,12 @@
 
 - Upstream: <https://github.com/bonitao/cmph>, the authors' own repository (Davi de Castro Reis,
   Djamel Belazzougui, Fabiano Cupertino Botelho, Nivio Ziviani).
-- Version: tag v2.0.2, commit e5f83da75bfa5cf32c65615875c327de483fe64d, plus one patch, as the
+- Version: tag v2.0.2, commit e5f83da75bfa5cf32c65615875c327de483fe64d, plus two fixes, as the
   submodule `src/external/cmph` (fork <https://github.com/cristim/darling-cmph>, branch
-  `fix/brz-pack-lp64`). The patch makes `src/brz.c` store 64-bit pointers in a packed BRZ function on
+  `fix/brz-pack-lp64`). The first fix makes `src/brz.c` store 64-bit pointers in a packed BRZ function on
   every LP64 target, not only on x86_64 and ia64; without it `cmph_search_packed` crashes on arm64.
-- Known upstream limit: `brz_pack` keeps only the whole part of BRZ's `c` value, so a packed BRZ
-  function built with a fractional `c` (for example the FCH variant with its default `c` of 2.6)
-  gives wrong results. The default BRZ (`c` = 1) is not affected.
+  The second fix keeps the fraction of BRZ's `c` in the packed form: upstream stored only the whole
+  part, which gave wrong results, and a crash with a `c` below 1.
 - Licence: LGPL (`LGPL-2` in the submodule, which holds the text of version 2.1). `COPYING`:
   "The code of the cmph library is dual licensed under the LGPL version 2 and MPL 1.1 licenses."
   There is no permissive option, and MPL 1.1 is not compatible with the GPL. The LGPL fits: the code
