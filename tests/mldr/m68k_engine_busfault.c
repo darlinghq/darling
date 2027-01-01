@@ -5,7 +5,8 @@
 // aborts: the trace exception (execException(TRACE) in Moira.cpp, outside every try block), and the jump to pc in Load, when a run
 // starts. A guest can get there: it turns the MMU on with a transparent translation of the supervisor's instruction fetches only, so that
 // every data access fails, and a program that then runs in user mode has no translation for its first fetch. Each case runs in a child process; a case that kills it is a FAIL
-// with the signal. The run must end with POLL and the CPU must be reported halted (M68K_PENDING_HALTED). macOS only.
+// with the signal. The run must end with POLL and the CPU must be reported halted (M68K_PENDING_HALTED). On macOS the guest memory is a window; on Linux it is at its
+// own addresses, where the same catch in m68k_run applies (before it, such a guest ended the process there as well).
 #include <pthread.h>
 #include <signal.h>
 #include <stdio.h>
@@ -14,16 +15,8 @@
 #include <sys/wait.h>
 #include <unistd.h>
 #include "emu_m68k.h"
-#include "emu_m68k_window.h"
 #include "m68k_test_window.h"
 
-#ifndef __APPLE__
-int main(void)
-{
-	printf("SKIP: the window tests are macOS's\n");
-	return 77;
-}
-#else
 #define GUEST_SIZE 0x200000u
 static const uint32_t bases[] = { 0x00C00000u };
 static uint32_t base;
@@ -75,7 +68,7 @@ static uint16_t pending(void) { return rd16(REGS + offsetof(struct m68k_regs, pe
 // the first run turns the MMU on and returns; the next starts with the jump to a pc that the MMU cannot translate
 static void load_jump(void)
 {
-	m68k_ctx* ctx = m68k_create_window(M68K_MODEL_68030, window, window_size, base, STUBS, 16);
+	m68k_ctx* ctx = CREATE(M68K_MODEL_68030, base, STUBS, 16);
 	setup(0x2700, 0, CODE);
 	check(M68K_EVENT_KIND(m68k_run(ctx, REGS, 100)) == M68K_EVENT_RETURN, "the first run turns the MMU on and returns");
 	// the program of the user is not transparent (TT0 is the supervisor's, function code 6), and there is no table to translate it
@@ -91,7 +84,7 @@ static void load_jump(void)
 // T1 set: the trace exception after the instruction that turns the MMU on stacks a frame through it
 static void trace_exception(void)
 {
-	m68k_ctx* ctx = m68k_create_window(M68K_MODEL_68030, window, window_size, base, STUBS, 16);
+	m68k_ctx* ctx = CREATE(M68K_MODEL_68030, base, STUBS, 16);
 	setup(0xA700, VBR_TABLE, CODE);
 	const uint32_t event = m68k_run(ctx, REGS, 100);
 	check(M68K_EVENT_KIND(event) == M68K_EVENT_POLL, "the run with T1 ends with POLL");
@@ -138,4 +131,3 @@ int main(void)
 	printf(bad ? "%d case(s) failed\n" : "PASS m68k_engine_busfault\n", bad);
 	return bad ? 1 : 0;
 }
-#endif
