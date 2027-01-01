@@ -13,12 +13,14 @@
 
 #include <stdint.h>
 
+#include "classic_glue.h"
 #include "classic_grafport.h"
 
-/* Binds the calls to the launch: the port manager whose thePort slot and randSeed slot InitGraf points at the application's
-   globals, and the guest address A5 holds, the host address of the low-memory block (the screen's globals are stored there), and
-   the depth of the main screen that the launcher chose (classic_screen_choose; 1 when it is not above 0). */
-void classic_init_bind(struct classic_grafport *gp, uint32_t a5, uint8_t *lowmem, int depth);
+/* Binds the calls to the launch: where guest memory is (env), the port manager whose thePort
+   slot and randSeed slot InitGraf points at the application's globals, and the guest address A5 holds, the host address of the low-memory
+   block (the screen's globals are stored there), and the depth of the main screen that the launcher chose (classic_screen_choose; 1 when it
+   is not above 0). */
+void classic_init_bind(const struct classic_glue_env *env, struct classic_grafport *gp, uint32_t a5, uint8_t *lowmem, int depth);
 
 /* Sets the main screen to the bound depth (GUESS S1 in GUESS.tsv) and the screen's low-memory globals for it. The launch calls it before
    the application runs: a program finds the screen at the depth that the user chose, before InitGraf too. */

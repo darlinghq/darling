@@ -90,7 +90,7 @@ static int case_init_graf(void)
 {
 	uint8_t *a5_variable = tb_scratch(4), *qd = tb_scratch(CFM_QD_SPAN + 16), *the_port = qd + CFM_QD_BELOW_THEPORT;
 
-	classic_init_bind(&gp, tb_guest(a5_variable), low, 1);
+	classic_init_bind(&tb.env, &gp, tb_guest(a5_variable), low, 1);
 	classic_InitGraf(the_port);  /* the glue has made the guest address of the parameter a host pointer */
 	return !(classic_get32(a5_variable) == tb_guest(the_port)             /* A5 points at thePort */
 		&& classic_get32(qd + CFM_QD_AT_RANDSEED) == 1 && classic_get32(qd + CFM_QD_AT_SCREENBITS) == 0x40000000u  /* the globals below it */
@@ -102,7 +102,7 @@ static int case_width_table(void)
 	uint8_t *request = tb_scratch(16), *handle, *block;
 	uint32_t h_at = lowmem_at("WidthTabHandle", 4), p_at = lowmem_at("WidthPtr", 4);
 
-	classic_init_bind(&gp, 0, low, 1);
+	classic_init_bind(&tb.env, &gp, 0, low, 1);
 	classic_put16(request, 3);  /* family 3 */
 	classic_FMSwapFont(request);
 	if (h_at == 0 || p_at == 0 || classic_get32(low + h_at) == 0)
@@ -122,7 +122,7 @@ static int case_param_text(void)
 		return 1;
 	memcpy(a, "\5Hello", 6);
 	memcpy(b, "\2Hi", 3);
-	classic_init_bind(&gp, 0, low, 1);
+	classic_init_bind(&tb.env, &gp, 0, low, 1);
 	classic_ParamText(a, NULL, b, a);
 	for (i = 0; i < 4; i++) {
 		const uint8_t *want = i == 0 || i == 3 ? a : i == 2 ? b : (const uint8_t *)"\0";

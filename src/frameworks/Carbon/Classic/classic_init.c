@@ -66,18 +66,36 @@ int16_t CharWidth(int16_t ch);
 int16_t SetDepth(void *device, int16_t depth, int16_t which_flags, int16_t flags);
 #endif
 
+static const struct classic_glue_env *bound_env;  /* where guest memory is (the launch's environment, never NULL once bound) */
 static struct classic_grafport *bound_gp;
 static uint32_t bound_a5;
 static uint8_t *bound_lowmem;
 static uint8_t *bound_qd;   /* the application's QuickDraw globals that InitGraf filled (cfm_qd_init's block), NULL before InitGraf */
 static int bound_depth = 1; /* the depth the main screen has when the application starts */
 
-void classic_init_bind(struct classic_grafport *gp, uint32_t a5, uint8_t *lowmem, int depth)
+void classic_init_bind(const struct classic_glue_env *env, struct classic_grafport *gp, uint32_t a5, uint8_t *lowmem, int depth)
 {
+	bound_env = env;
 	bound_gp = gp;
 	bound_a5 = a5;
 	bound_lowmem = lowmem;
 	bound_depth = depth > 0 ? depth : 1;
+}
+
+/* A guest address and a host pointer, and the block that a handle of the program names (its master pointer is a guest address) */
+static uint8_t *host_of(uint32_t guest)
+{
+	return guest == 0 ? NULL : cg_host(bound_env, guest);
+}
+
+static uint32_t guest_of(const void *host)
+{
+	return cg_guest(bound_env, host);
+}
+
+static uint8_t *data_of(const void *handle)
+{
+	return cg_handle_data(bound_env, handle);
 }
 
 static uint32_t src_the_port(void *ctx)
@@ -182,19 +200,19 @@ int16_t classic_SetDepth(void *device, int16_t depth, int16_t which_flags, int16
 void classic_InitGraf(void *the_port_address)
 {
 	const struct cfm_qd_source src = { NULL, src_the_port, src_pattern, src_arrow, src_screen_bits };
-	uint32_t at = (uint32_t)(uintptr_t)the_port_address;
+	uint8_t *const the_port = the_port_address;  /* the glue has made the guest address a host pointer */
+	const uint32_t at = guest_of(the_port);
 
 	if (bound_gp == NULL || at < CFM_QD_BELOW_THEPORT) {
 		fputs("classic: InitGraf ran with no launch bound, or its pointer is not above the QuickDraw globals\n", stderr);
 		return;
 	}
 	describe_screen();
-	/* a guest address is a host address, below 4 GiB */
-	bound_qd = (uint8_t *)(uintptr_t)(at - CFM_QD_BELOW_THEPORT);
+	bound_qd = the_port - CFM_QD_BELOW_THEPORT;
 	cfm_qd_init(bound_qd, &src);
-	classic_put32((uint8_t *)(uintptr_t)bound_a5, at);
-	classic_grafport_set_the_port_slot(bound_gp, (uint8_t *)(uintptr_t)at);
-	classic_grafport_set_rand_seed_slot(bound_gp, (uint8_t *)(uintptr_t)(at - CFM_QD_BELOW_THEPORT));
+	classic_put32(host_of(bound_a5), at);
+	classic_grafport_set_the_port_slot(bound_gp, the_port);
+	classic_grafport_set_rand_seed_slot(bound_gp, bound_qd);
 }
 
 void classic_InitFonts(void)
@@ -397,12 +415,12 @@ static void make_width_table(const uint8_t *in)
 		if (tables[i].handle == NULL && (tables[i].handle = classic_NewHandleSysClear(WT_SIZE)) == NULL)
 			return;
 		fill_width_table(t, in, port);
-		memcpy(*(void **)tables[i].handle, t, WT_SIZE);
+		memcpy(data_of(tables[i].handle), t, WT_SIZE);
 		memcpy(tables[i].made_for, in, FM_INPUT_SIZE);
 	}
 	tables[i].used = ++clock;
-	set_low_memory_pointer("WidthTabHandle", (uint32_t)(uintptr_t)tables[i].handle);
-	set_low_memory_pointer("WidthPtr", (uint32_t)(uintptr_t)*(uint8_t **)tables[i].handle);
+	set_low_memory_pointer("WidthTabHandle", guest_of(tables[i].handle));
+	set_low_memory_pointer("WidthPtr", guest_of(data_of(tables[i].handle)));
 }
 
 void *classic_FMSwapFont(const void *in_rec)
@@ -457,7 +475,7 @@ void classic_ParamText(const uint8_t *p0, const uint8_t *p1, const uint8_t *p2, 
 		return;
 	for (i = 0; i < 4; i++) {
 		uint8_t *slot = bound_lowmem + at + 4 * i;
-		void *h = (void *)(uintptr_t)classic_get32(slot);
+		void *h = host_of(classic_get32(slot));
 		int32_t size = params[i] ? params[i][0] + 1 : 1;
 
 		/* a StringHandle, as NewString makes and SetString changes it: as long as the string (a program may take the length from the
@@ -466,15 +484,15 @@ void classic_ParamText(const uint8_t *p0, const uint8_t *p1, const uint8_t *p2, 
 			h = classic_NewHandle(size);
 			if (!h)
 				continue;
-			classic_put32(slot, (uint32_t)(uintptr_t)h);
+			classic_put32(slot, guest_of(h));
 		} else {
 			classic_SetHandleSize(h, size);
 			if (MemError() != 0)
 				continue;
 		}
 		if (params[i])
-			memcpy(*(void **)h, params[i], (size_t)size);
+			memcpy(data_of(h), params[i], (size_t)size);
 		else
-			**(uint8_t **)h = 0;
+			*data_of(h) = 0;
 	}
 }

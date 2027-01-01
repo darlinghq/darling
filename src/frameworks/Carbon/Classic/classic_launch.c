@@ -875,7 +875,7 @@ int classic_launch_prepare(struct classic_launch *l, const char *path, const str
 			set_suspend_resume(!l->img.size_found || (l->img.size_flags & CLASSIC_SIZE_ACCEPT_SUSPEND_RESUME) != 0);
 	}
 	classic_print_bind(l->img.lowmem.host);
-	classic_init_bind(&l->qd, l->img.a5, l->img.lowmem.host, depth);
+	classic_init_bind(&l->env, &l->qd, l->img.a5, l->img.lowmem.host, depth);
 	classic_init_screen();
 	classic_windows_bind(&l->env, l->img.lowmem.host);
 	classic_controls_bind(&l->env);
