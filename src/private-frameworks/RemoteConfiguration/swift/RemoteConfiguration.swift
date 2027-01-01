@@ -29,10 +29,10 @@ public extension RCConfigurationManager {
 		var segmentSetIDs: [Int32] = []
 		if let overrides = settings.debugOverrides {
 			if let overrideIDs = overrides.overrideSegmentSetIDs {
-				segmentSetIDs.append(contentsOf: overrideIDs.map { $0.intValue })
+				segmentSetIDs.append(contentsOf: overrideIDs.map { $0.int32Value })
 			}
 			if let additionalIDs = overrides.additionalSegmentSetIDs {
-				segmentSetIDs.append(contentsOf: additionalIDs.map { $0.intValue })
+				segmentSetIDs.append(contentsOf: additionalIDs.map { $0.int32Value })
 			}
 		}
 		succeeded = true
