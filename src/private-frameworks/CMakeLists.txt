@@ -490,6 +490,7 @@ if (COMPONENT_gui_stubs)
 	darling_add_unit(pfw-ReminderKit ReminderKit)
 	darling_add_unit(pfw-ReminderKitInternal ReminderKitInternal)
 	darling_add_unit(pfw-RemindersAppIntents RemindersAppIntents)
+	darling_add_unit(pfw-RemoteConfiguration RemoteConfiguration)
 	darling_add_unit(pfw-RemoteUI RemoteUI)
 	darling_add_unit(pfw-RTTUtilities RTTUtilities)
 
