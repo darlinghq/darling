@@ -82,10 +82,11 @@ public struct ConfirmationConditions: OptionSet, Sendable {
     public static let lowConfidenceSource = ConfirmationConditions(rawValue: 1)
 }
 
-// A request returns when the person confirms and throws when they do not. Nobody can be asked, so these throw the
-// error for something that the device cannot do, as the requests of a parameter do. That also holds with conditions,
-// as nothing is known about the source of a run.
-// GUESS: the documentation does not say what happens then.
+// A request returns when the person confirms and throws when they do not. Nobody can be asked, and no intent in Darling
+// is run by the system, so these throw what macOS 26.7.3 throws outside such a run, also with conditions:
+// https://github.com/cristim/darling/actions/runs/53095046068
+private func noRunningIntent() -> NSError { NSError(domain: "LNContextErrorDomain", code: 2004) }
+
 @available(macOS 13.0, iOS 16.0, watchOS 9.0, tvOS 16.0, *)
 extension AppIntent {
     /// Asks for confirmation with a text.
@@ -93,20 +94,19 @@ extension AppIntent {
     public func requestConfirmation(conditions: ConfirmationConditions = [],
                                     actionName: ConfirmationActionName = .`continue`, dialog: IntentDialog)
         async throws {
-        throw AppIntentError(kind: .unsupportedOnDevice)
+        throw noRunningIntent()
     }
 
     /// Asks for confirmation of a result.
     public func requestConfirmation<Result>(result: Result, confirmationActionName: ConfirmationActionName = .`continue`,
                                             showPrompt: Bool = true) async throws where Result: IntentResult {
-        throw AppIntentError(kind: .unsupportedOnDevice)
+        throw noRunningIntent()
     }
 
     /// Asks for confirmation of an output.
-    // Deprecated by Apple in favour of the form with a dialog. The error is the one of macOS 26 for a request outside an
-    // intent that the system runs, as no intent in Darling is: https://github.com/cristim/darling/actions/runs/53094177693
+    // Deprecated by Apple in favour of the form with a dialog.
     public func requestConfirmation<Result>(output: Result, confirmationActionName: ConfirmationActionName = .`continue`,
                                             showPrompt: Bool = true) async throws where Result: IntentResult {
-        throw NSError(domain: "LNContextErrorDomain", code: 2004)
+        throw noRunningIntent()
     }
 }
