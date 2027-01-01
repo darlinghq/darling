@@ -376,6 +376,22 @@ static const char *default_volume(const struct classic_tb_env *env, const char *
 	return NULL;
 }
 
+static int16_t launch_vol;
+static int32_t launch_dir;
+
+void classic_tb_set_launch_directory(int16_t vol, int32_t dir)
+{
+	launch_vol = vol;
+	launch_dir = dir;
+}
+
+int classic_tb_launch_directory(int16_t *vol, int32_t *dir)
+{
+	*vol = launch_vol;
+	*dir = launch_dir;
+	return launch_vol != 0 && launch_dir != 0;
+}
+
 const char *classic_tb_start_standard_file(struct classic_tb *tb, const struct classic_tb_env *env)
 {
 	int16_t vol;
@@ -384,7 +400,8 @@ const char *classic_tb_start_standard_file(struct classic_tb *tb, const struct c
 
 	if (tb->lowmem == NULL || classic_tb_cur_dir_store(tb) != 0 || classic_tb_sf_save_disk(tb) != 0)
 		return NULL;
-	if ((m = default_volume(env, "LMGetCurDirStore", 0, &vol, &dir, &err)) != NULL || err != CLASSIC_TB_NOERR)
+	if (!classic_tb_launch_directory(&vol, &dir)
+		&& ((m = default_volume(env, "LMGetCurDirStore", 0, &vol, &dir, &err)) != NULL || err != CLASSIC_TB_NOERR))
 		return m;
 	classic_put16(lm(tb, tb->at_sf_save_disk), (uint16_t)-vol);
 	classic_put32(lm(tb, tb->at_cur_dir_store), (uint32_t)dir);

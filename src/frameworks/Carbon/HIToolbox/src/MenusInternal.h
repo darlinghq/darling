@@ -43,8 +43,13 @@ struct HIMenuItemInfo
 	MenuRef submenu;
 	UInt32 indent;
 	UInt8 style;
+	SInt16 iconID;          // SetItemIcon()
+	UInt8 iconType;         // SetMenuItemIconHandle()
+	Handle icon;
+	UInt8 formCode;         // $1C to $1F in the place of the command key (SetItemCmd), or 0
 };
 
+UInt8 _HIMenuItemFormCode(MenuRef menu, MenuItemIndex index);
 CFTypeID _HIMenuGetTypeID(void);
 // Pascal text of items in the item's text encoding (the 32-bit calls SetMenuItemText and GetMenuItemText)
 void _HIMenuItemSetPascalText(MenuRef menu, MenuItemIndex index, ConstStr255Param text);

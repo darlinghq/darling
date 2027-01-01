@@ -350,6 +350,34 @@ static void clicks(uint32_t window)
 	TOOL(0x0a14, line);
 }
 
+/* A password field gives nothing to the scrap and does not show where its words end. */
+static void secrets(uint32_t window)
+{
+	int x = 10 - get_word(window + PORT_BOUNDS + 2), y = 35 - get_word(window + PORT_BOUNDS);
+	uint32_t open = line_in(50, 10, 66, 200, 60), secret = line_in(30, 10, 46, 200, 0x8000 | 60);
+	iigs_guest_write(m.memory, TEXT, "One two", 7);
+	TOOL(0x0b14, TEXT, 7, open);
+	TOOL(0x0b14, TEXT, 7, secret);
+	TOOL(0x0e14, 0, 3, open);
+	CHECK(!TOOL(0x1314, open) && TOOL(0x1c14) == 3);
+	TOOL(0x0e14, 0, 7, secret);
+	CHECK(!TOOL(0x1314, secret) && !tool_error && TOOL(0x1c14) == 3);
+	CHECK(!TOOL(0x1214, secret) && !tool_error && TOOL(0x1c14) == 3 && TOOL(0x2314, secret) == 7 && selected(secret, 0, 7));
+	TOOL(0x0e14, 7, 7, secret);
+	TOOL(0x1114, 8, 0x800, secret);
+	CHECK(selected(secret, 0, 0));
+	TOOL(0x1114, 21, 0x800, secret);
+	CHECK(selected(secret, 7, 7));
+	click(secret, x + 2, y, 70000, 0, 0);
+	click(secret, x + 2, y, 70005, 0, 0);
+	CHECK(selected(secret, 0, 7));
+	/* The scrap can be put into it. */
+	TOOL(0x1414, secret);
+	CHECK(TOOL(0x2314, secret) == 3 && !memcmp(m.memory->ram + get_long(get_long(get_long(secret))), "One", 3));
+	TOOL(0x0a14, open);
+	TOOL(0x0a14, secret);
+}
+
 static void classify(void)
 {
 	static const struct {
@@ -438,6 +466,7 @@ int main(int count, char **names)
 	boxes(window);
 	more_boxes(window);
 	clicks(window);
+	secrets(window);
 	classify();
 	/* the desk scrap */
 	iigs_guest_write(m.memory, TEXT, "over", 4);
