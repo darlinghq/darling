@@ -701,7 +701,7 @@ static void t_drain(void)
 		}
 		printf("#   drain of %u frames: consumed %llu of %u after %ld ms (period %u)\n", n[i], (unsigned long long)last, w, now_ms() - t0, c.period_frames);
 		snprintf(nm, sizeof nm, "after %u frames written and played, the clock's consumed reaches them (and never passes them or goes back)", n[i]);
-		if (over || w != n[i]) expect(nm, 0, 1); else expect_wait(nm, reached, 1); // passing or going back is a failure; not reaching it waits for the engine's wake-up during an underrun (00bf4fc5b0)
+		if (over || w != n[i]) expect(nm, 0, 1); else expect(nm, reached, 1); // the engine promises it (f43f8a78a9): within two periods after the ring ran empty
 		dh_audio_close(CONN, h);
 	}
 }

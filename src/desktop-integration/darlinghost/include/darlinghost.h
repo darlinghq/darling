@@ -347,11 +347,10 @@ int32_t dh_audio_get_device(uint32_t conn, dh_audio_device_info *out);
    write still means that the channel was closed by this process, and is never a sign that the provider lives.
    One writer thread at a time; a second one is memory-safe but its frames may interleave with the first's.
    dh_audio_clock: a consistent snapshot, with no message to the provider; see dh_audio_clock_t for the meaning of the fields. On a device channel the clock is
-   0 in every field but rate_hz, period_frames and latency_frames until the device has taken its first period; it then moves once per device period (the
-   provider refreshes it about once per period, also while the ring is empty), so frames and consumed are whole periods behind the device's own count by up to one
-   period. To wait for a drain: consumed == the number of frames you wrote means the provider has handed the last of them to the device; they are HEARD
-   latency_frames after the time stamp of that frame. consumed never passes what was written, and never goes back. On an offscreen channel the clock moves only
-   with dh_audio_read_offscreen.
+   0 in every field but rate_hz, period_frames and latency_frames until the device has taken its first period. To wait for a drain: once the ring has run empty,
+   consumed equals the number of frames written (never more, and never going back), on a device channel within two device periods; it means that the provider
+   has handed the last of them to the device, and they are HEARD latency_frames after the time stamp of that frame. The provider refreshes the clock about once per
+   period while the ring is empty. On an offscreen channel the clock moves only with dh_audio_read_offscreen.
    dh_audio_read_offscreen: only on an offscreen connection (else DH_E_UNSUPPORTED). Takes whole frames, as many as fit buf_bytes, out of the ring:
    float32, interleaved, in the channel's channels, silence where the ring is empty. *frames is out only: the frames written to out. The virtual
    clock advances by them. Several threads are memory-safe; each call is serialised.
