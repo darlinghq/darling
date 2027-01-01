@@ -905,6 +905,7 @@ darling_listed_test(cocotron_appkit_tracking_rect_tags src/external/cocotron/tes
 darling_listed_test(cocotron_appkit_translucent_text_after_opaque_fill src/external/cocotron/tests/appkit-translucent-text-after-opaque-fill.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_tree_controller_table_style src/external/cocotron/tests/appkit-tree-controller-table-style.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_tree_node_mutable_children src/external/cocotron/tests/appkit-tree-node-mutable-children.m ARCHS x86_64 i386 LIBRARIES AppKit)
+darling_listed_test(cocotron_appkit_translucent_view_drawn_once src/external/cocotron/tests/appkit-translucent-view-drawn-once.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit QuartzCore CoreGraphics SERIAL)
 darling_listed_test(cocotron_appkit_treecontroller_kvo src/external/cocotron/tests/appkit-treecontroller-kvo.m ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_typedstream_controls src/external/cocotron/tests/appkit-typedstream-controls.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
 darling_listed_test(cocotron_appkit_typedstream_legacy_nib_objects src/external/cocotron/tests/appkit-typedstream-legacy-nib-objects.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
