@@ -9,7 +9,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 unset D_ONLY REQUIRE
 REPO="$(cd "$HERE/../../../.." && pwd)"
 T="${OUT:-$REPO/build-macos/dmac}/diff_test"
-wipe() { [ ! -e "$1" ] || { python3 -I -B "$HERE/difftree.py" --clean "$1" 2> /dev/null; chmod -R u+rwx "$1"; }; rm -rf "$1"; } # also flagged files (uchg)
+. "$HERE/wipe.sh"; wipe() { wipe_dir "$1"; } # also dirs without permissions and flagged files (uchg)
 wipe "$T"; mkdir -p "$T/bin" && T="$(cd "$T" && pwd -P)" || exit 2
 
 # dmac run --engines E PROG ARG... goes to a stand-in engine that prints a banner and runs the guest
@@ -64,6 +64,7 @@ prog rrest 'echo hello; printf new > "$1/f"; touch -t 200101010101 "$1/f"'
 prog rlost 'echo hello; printf new > "$1/f"'
 prog rdir 'echo hello; : > "$1/d/x"'
 mkdir -p "$T/fx/d"; printf old > "$T/fx/f"; TZ=UTC touch -t 200101010101 "$T/fx/f" # a fixture file dated 2001 (in UTC, the guests' zone), and a directory
+prog hlo444 "$B; ln \"\$1/../out444\" \"\$1/h\"; exit 0"
 prog mt1 "$B; touch -t 200101010101 \"\$1/out.txt\"; exit 0"
 prog mt2 "$B; touch -t 200202020202 \"\$1/out.txt\"; exit 0"
 # 64 MiB: APFS keeps a hole in a file only from about that size on (a smaller truncated file reads as all data)
@@ -84,18 +85,60 @@ f = lambda m, b=None: "yes" if d.set_explicitly(m, b, S, E) else "no"
 print("start-3s", f(S - 3 * s), "start-9s", f(S - 9 * s), "end+3s", f(E + 3 * s), "end+9s", f(E + 9 * s), "inside", f(S + s), "unchanged", f(S - 9 * s, S - 9 * s))
 PY
 cat > "$T/clean.py" <<'PY'
-import os, sys; sys.path.insert(0, sys.argv[1]); import difftree as d
-r = sys.argv[2]; os.makedirs(r + "/out"); os.makedirs(r + "/tree/d")
-flag = lambda p: os.lstat(p).st_flags
-for n in ("out/x", "out/z", "tree/f", "tree/d/h"): open(r + "/" + n, "w").close()
-os.link(r + "/out/x", r + "/tree/y"); os.symlink("../out/z", r + "/tree/s")
-for n in ("out/x", "out/z", "tree/f", "tree/d/h"): os.chflags(r + "/" + n, 2)  # uchg; tree/y is another name of out/x
-os.chflags(r + "/tree/s", 2, follow_symlinks=False)  # the link itself is flagged, its target out/z must stay so
-os.chflags(r + "/tree/d", 4)  # uappnd
-d.clean(r + "/tree")
-res = ["hardlinked_kept" if flag(r + "/out/x") else "hardlinked_cleared", "symlink_target_kept" if flag(r + "/out/z") else "symlink_target_cleared",
-       "tree_cleared" if not (flag(r + "/tree/f") or flag(r + "/tree/d") or flag(r + "/tree/d/h") or flag(r + "/tree/s")) else "tree_flagged"]
-for n in ("out/x", "out/z"): os.chflags(r + "/" + n, 0)
+import os, shutil, subprocess, sys; sys.path.insert(0, sys.argv[1]); import difftree as d
+r = sys.argv[2]; P = lambda *a: r.rstrip("/") + "/" + "/".join(a)
+def mk(n, body=b"", mode=0o644, flags=0):
+    with open(P(n), "wb") as fh: fh.write(body)
+    os.chmod(P(n), mode)
+    if flags: os.chflags(P(n), flags)
+def state(*names):  # mode, flags, times, size of what must not change
+    return [(lambda s: (s.st_mode, s.st_flags, s.st_mtime_ns, s.st_size))(os.lstat(P(n))) for n in names]
+res = []
+for n in ("out", "tree", "tree/d", "tree2", "o5", "o6", "tree5", "tree6", "decoy"): os.makedirs(P(n))
+# 1 a hard link to a file outside keeps the flags of the outside name; a flagged link is left and said so; the rest is cleared
+for n in ("out/x", "out/z", "tree/f", "tree/d/h"): mk(n)
+os.link(P("out/x"), P("tree/y")); os.symlink("../out/z", P("tree/s"))
+for n in ("out/x", "out/z", "tree/f", "tree/d/h"): os.chflags(P(n), 2)  # uchg; tree/y is another name of out/x
+os.chflags(P("tree/s"), 2, follow_symlinks=False)  # the link itself is flagged, its target out/z must stay so
+os.chflags(P("tree/d"), 4)  # uappnd
+os.makedirs(P("tree/d2")); mk("tree/d2/q"); os.chmod(P("tree/d2"), 0); mk("tree/n", b"", 0o644, 0x8001 | 2)  # nodump, hidden and uchg
+nbad = d.clean(P("tree"))
+flag = lambda n: os.lstat(P(n)).st_flags
+res.append("hardlinked_kept" if flag("out/x") else "hardlinked_cleared")
+res.append("symlink_target_kept" if flag("out/z") else "symlink_target_cleared")
+res.append("tree_cleared" if os.lstat(P("tree/d2")).st_mode & 0o700 == 0o700 and not (flag("tree/f") or flag("tree/d") or flag("tree/d/h") or flag("tree/s")) else "tree_flagged")
+res.append("outside_link_reported" if nbad == 1 else "reported_%d" % nbad)
+res.append("other_flags_kept" if flag("tree/n") == 0x8001 else "other_flags_%x" % flag("tree/n"))
+for n in ("out/x", "out/z"): os.chflags(P(n), 0)
+# 2 a file outside, mode 444, hard linked into the tree: its mode, flags and content stay, and the link can be removed
+mk("out/w", b"keep", 0o444); os.makedirs(P("tree2/sub")); os.link(P("out/w"), P("tree2/sub/w2")); os.chmod(P("tree2/sub"), 0)
+before = state("out/w"); d.clean(P("tree2")); shutil.rmtree(P("tree2"))
+res.append("outside_file_kept" if state("out/w") == before and open(P("out/w"), "rb").read() == b"keep" else "outside_file_changed")
+# 3 a symlink as the root, in every spelling: refused (status 2) and nothing outside changes
+os.chmod(P("out"), 0o500); os.symlink("out", P("lnk")); before = state("out", "out/w")
+rcs = [subprocess.run([sys.executable, "-I", "-B", sys.argv[1] + "/difftree.py", "--clean", P(x)], capture_output=True).returncode
+       for x in ("lnk", "lnk/", "lnk//", "lnk/.", "tree/..")]
+res.append("root_refused" if rcs == [2] * 5 and state("out", "out/w") == before else "root_%s" % rcs)
+os.chmod(P("out"), 0o700)
+# 4 a directory swapped for a link, or for another directory, after the scan and before the open: not entered, nothing outside changes
+def swap(n, o, tree, with_link):
+    os.makedirs(P(tree, "sub")); mk(tree + "/sub/a"); mk(o + "/keep", b"k", 0o600, 4); os.chmod(P(o), 0o500 if with_link else 0o700)  # a directory with 500 cannot be moved
+    if not with_link: os.makedirs(P(o, "inner")); os.chmod(P(o, "inner"), 0)  # cleaned (mode 700) only if the decoy is entered
+    def hook(fd, name):
+        if name != "sub": return
+        os.rename(name, "old", src_dir_fd=fd, dst_dir_fd=fd)
+        if with_link: os.symlink(P(o), name, dir_fd=fd)
+        else: os.rename(P(o), P(tree, "sub"))
+    d.HOOK = hook; bad = d.clean(P(tree)); d.HOOK = None
+    k = os.lstat(P(o) if with_link else P(tree, "sub"))  # the outside directory, or the decoy now named sub
+    return bad, k
+before = None
+bad, k = swap("s5", "o5", "tree5", True)
+res.append("swap_link_kept" if bad >= 1 and k.st_mode & 0o777 == 0o500 and flag("o5/keep") == 4 else "swap_link_followed")
+bad, k = swap("s6", "o6", "tree6", False)
+res.append("swap_dir_not_entered" if bad >= 1 and os.lstat(P("tree6/sub/keep")).st_flags == 4 and os.lstat(P("tree6/sub/inner")).st_mode & 0o777 == 0 else "swap_dir_entered")
+os.chmod(P("o5"), 0o700); os.chmod(P("tree6/sub/inner"), 0o700)
+for n in ("o5/keep", "tree6/sub/keep"): os.chflags(P(n), 0)
 print(*res)
 PY
 cat > "$T/seek.py" <<'PY'
@@ -149,6 +192,9 @@ selftest() (
 	c xattr_same 0 xa xa; c xattr_value 0 xa xaval; c xattr_name 0 xa xaname; c xattr_missing 0 xa same
 	c xattr_dir 0 xdir nodir; c xattr_link 0 xlink same
 	c flags_same 0 fhid fhid; c flags_hidden 0 fhid same; c flags_nodump 0 fdump same
+	printf x > "$D_OUT/out444"; chmod 444 "$D_OUT/out444" # a file outside the work dir that a guest links into it
+	c wipe_outside 0 hlo444 hlo444
+	sel outside_444 && echo "outside_444: $(stat -f %Lp "$D_OUT/out444") $(cat "$D_OUT/out444")"
 	c flags_uchg_same 0 fuchg fuchg; c flags_uchg_missing 0 fuchg same; c flags_after_uchg 0 ref same
 	c flags_uappnd_same 0 fappnd fappnd; c flags_uappnd_missing 0 fappnd same
 	c flags_opaque_same 0 fopq fopq; c flags_opaque_missing 0 fopq nodir
@@ -164,7 +210,11 @@ selftest() (
 	sel system_xattrs && echo "system_xattrs: $(python3 -I "$1/difftree.py" "$f" | grep -c 'xattr')"
 	sel fixture_times && echo "fixture_times: $(python3 -I "$1/difftree.py" "$f" "$f.snap" | awk -F'\t' '$2 == "mtime" { print $1 }' | tr '\n' ' ' | sed 's/ $//')"
 	# the 5 s window, on both ends, from fixed start and end values (nothing depends on the load); SEEK_DATA and the dense fallback
-	wipe "$f/clean"; sel clean && echo "clean: $(python3 -I -B "$T/clean.py" "$1" "$f/clean")"
+	sel recursive_chmod && echo "recursive_chmod: $(grep -rlE 'chmod -R|chflags -R|chown -R' "$HERE" | grep -vc '/diff_test.sh$')"
+	local w="$f/wipe"; wipe "$w"; mkdir -p "$w/o" "$w/d/sub"; printf keep > "$w/o/w"; chmod 444 "$w/o/w"; ln "$w/o/w" "$w/d/sub/w2"; chmod 000 "$w/d/sub"; ln -s o "$w/lnk"
+	wipe_dir "$w/lnk/" 2> /dev/null; local r1=$?; wipe_dir "$w/d" 2> /dev/null; local r2=$?
+	sel wipe && echo "wipe: $([ $r1 = 1 ] && [ -L "$w/lnk" ] && echo link_refused || echo link_removed) $([ $r2 = 0 ] && [ ! -e "$w/d" ] && echo dir_removed || echo dir_left) $([ "$(stat -f %Lp "$w/o/w")" = 444 ] && [ "$(cat "$w/o/w")" = keep ] && echo outside_kept || echo outside_changed)"
+	wipe "$f/clean"; sel clean && echo "clean: $(python3 -I -B "$T/clean.py" "$1" "$f/clean" 2> /dev/null)"
 	sel window && echo "window: $(python3 -I -B "$T/window.py" "$1")"
 	sel seek_data && echo "seek_data: $(python3 -I -B "$T/seek.py" "$1" "$f")"
 	only() { # NAME: cases a and b with D_ONLY=NAME, then the totals
@@ -212,6 +262,8 @@ xattr_link: FAIL files left by
 flags_same: ok
 flags_hidden: FAIL files left by
 flags_nodump: FAIL files left by
+wipe_outside: ok
+outside_444: 444 x
 flags_uchg_same: ok
 flags_uchg_missing: FAIL files left by
 flags_after_uchg: ok
@@ -234,7 +286,9 @@ sparse_block: FAIL files left by
 sparse_size: FAIL files left by
 system_xattrs: 0
 fixture_times: changed
-clean: hardlinked_kept symlink_target_kept tree_cleared
+recursive_chmod: 0
+wipe: link_refused dir_removed outside_kept
+clean: hardlinked_kept symlink_target_kept tree_cleared outside_link_reported other_flags_kept outside_file_kept root_refused swap_link_kept swap_dir_not_entered
 window: start-3s no start-9s yes end+3s no end+9s yes inside no unchanged no
 seek_data: holes_skipped dense_same dense_reads_all
 only b: ok: b;diff: 1 ok, 0 fail (0 engine fault), 0 skip (only b);rc=0;
@@ -258,7 +312,7 @@ mut() { # NAME FILE OLD NEW
 	[ $((nmut % JOBS)) != 0 ] || wait
 }
 mut1() { # DIR NAME FILE OLD NEW
-	local d="$1"; shift; wipe "$d"; mkdir -p "$d"; cp "$HERE/diff.sh" "$HERE/difftree.py" "$d/"
+	local d="$1"; shift; wipe "$d"; mkdir -p "$d"; cp "$HERE/diff.sh" "$HERE/difftree.py" "$HERE/wipe.sh" "$d/"
 	python3 -I - "$d/$2" "$3" "$4" <<'PY' || { echo "FAIL: mutation $1 does not apply"; return; }
 import sys
 p, old, new = sys.argv[1:]
@@ -308,11 +362,19 @@ mut "unreadable xattrs fail" difftree.py 'if e.errno == errno.EACCES:' 'if False
 mut "flags not listed" difftree.py 'FLAGS_MASK = 0x800F' 'FLAGS_MASK = 0'
 mut "nodump flag not listed" difftree.py 'FLAGS_MASK = 0x800F' 'FLAGS_MASK = 0x800E'
 mut "hidden flag not listed" difftree.py 'FLAGS_MASK = 0x800F' 'FLAGS_MASK = 0x000F'
-mut "flags of the last run not cleared" diff.sh 'python3 -I -B "$D_HERE/difftree.py" --clean "$w" 2> /dev/null; ' ''
+mut "flags of the last run not cleared" wipe.sh 'python3 -I -B "$WIPE_HERE/difftree.py" --clean "$d"; rc=$?' 'rc=0'
 mut "uchg and uappnd not listed" difftree.py 'FLAGS_MASK = 0x800F' 'FLAGS_MASK = 0x8009'
 mut "opaque flag not listed" difftree.py 'FLAGS_MASK = 0x800F' 'FLAGS_MASK = 0x8007'
-mut "clean flags a file with names outside" difftree.py 'if flags and nlink == len(names):' 'if flags:'
-mut "clean follows symlinks" difftree.py 'os.chflags(p, 0, follow_symlinks=False)' 'os.chflags(p, 0)'
+mut "clean flags a file with names outside" difftree.py 'if st.st_nlink != self.seen.get((st.st_dev, st.st_ino), [0])[0]:' 'if False:'
+mut "clean opens links as files" difftree.py '(os.O_SYMLINK if stat.S_ISLNK(st.st_mode) else os.O_NOFOLLOW)' 'os.O_NOFOLLOW'
+mut "clean enters a link as root" difftree.py 'if not stat.S_ISDIR(st.st_mode):  # a link is refused' 'if False:  # a link is refused'
+mut "clean takes a swapped directory" difftree.py 'if (now.st_dev, now.st_ino) != (st.st_dev, st.st_ino):
+                self.err(path, "is not the directory the scan saw' 'if False:
+                self.err(path, "is not the directory the scan saw'
+mut "clean pass 2 enters new directories" difftree.py 'elif self.dirs.get(path) != (st.st_dev, st.st_ino):' 'elif False:'
+mut "clean clears every flag" difftree.py 'BLOCKING = 0x6 ' 'BLOCKING = 0xFFFF '
+mut "wipe changes modes of files" wipe.sh 'rm -rf "${d%' 'chmod -R u+rwx "$d" 2> /dev/null; rm -rf "${d%'
+mut "wipe removes a refused root" wipe.sh '[ "$rc" != 2 ] ||' 'true ||'
 mut "changed times not listed" difftree.py 'elif snap and not stat.S_ISDIR(st.st_mode) and rel in before and' 'elif False and'
 mut "mtimes not listed" difftree.py 'rows.append("%s\tmtime\t%d" % (rel, st.st_mtime_ns))' 'pass'
 mut "every mtime listed" difftree.py ' and not (start - SLACK_NS <= mtime_ns <= end + SLACK_NS)' ''

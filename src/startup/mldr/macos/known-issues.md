@@ -92,9 +92,14 @@
   and a guest that does not remove it first fails there with "File exists", on both sides.
 - A file the tool cannot read (mode 000) is listed with its size and mode, and its content and attributes as
   "unreadable": two trees that differ only in those compare equal.
-- The harness removes what a run left, including `uchg` and `uappnd` files, but not a file of that kind that also has
-  a name outside the work dir (that would change the flags of the outside name too): the next run then fails with
-  "cannot remove the last run's work dir".
+- The harness removes what a run left with `difftree.py --clean` before `rm -rf` (`wipe.sh`; no `chmod -R` anywhere, as it
+  changes the mode of a hard-linked file outside too). It works on directory descriptors, follows no link, refuses a root
+  that is a symlink (with or without a trailing slash) or ends in `.`, stays on one device, gives u+rwx to directories only
+  and clears only `uchg` and `uappnd`, on files whose every name is inside the work dir. It reports on stderr, and leaves
+  alone, a file with those flags that also has a name outside, a mode-000 file with `uchg` (it cannot be opened) and a
+  directory whose ACL denies its owner (`chmod -N` would be needed on a path, which a descriptor walk does not use); the
+  next run then fails with "cannot remove the last run's work dir", and those few entries need `chflags nouchg` or
+  `chmod -N` by hand.
 - `libsys.sh` runs `libc_misc`, `wcsort` and `printf_conf` of `dyld-port/libc.sh`'s six arm64 programs. It leaves out
   `tty_probe` (needs a pty), `strerr_probe` (checks our own table, not a host diff) and `malloc_stress` (libc.sh's own
   row covers it).
