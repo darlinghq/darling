@@ -2,16 +2,18 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Checks that gen/LIB.c is what hostlib-gen.py would write for LIB.hostlib and LIB.h.
 
-    hostlib_gen_check.py LIB [<dir> | --write]
+    hostlib_gen_check.py LIB [<dir>] [--write]
 
 hostlib-gen.py needs clang.cindex and Linux's nm -D, so on macOS gen/LIB.c is written by hand in the generator's
 format (--write rewrites it from the model below). This rebuilds the table from the header's prototypes and the
 .hostlib file's annotations in the generator's order, takes the structs' layouts from the compilers (i386 and x86_64
 with Apple clang, ppc32 with the Darwin powerpc-apple-darwin8-gcc under $PPC_PREFIX, found as ppcguest/run.sh finds it,
 its sizes read back from a const table in the assembly), builds LIB.c and requires its exports to be exactly the
-functions, and fails on any difference, also when a toolchain is missing. It models only this library's vocabulary
-(int32/uint32/uint8 scalars, pointers, flat structs with scalars and arrays of them) and, like the generator, dies on anything outside it: a header
-line it does not know, an annotation of an unknown function or argument. Exit 0 equal, 1 different, 2 unusable.
+functions, and fails on any difference, also when a toolchain is missing. It reads the header through the compiler's preprocessor (macros, comments and conditionals are the compiler's) and models
+only this library's vocabulary: int32/uint32/uint8/int16/char scalars, pointers to them and to void, flat structs (plain
+or typedef, also when the typedef name differs from the tag) with scalars and arrays of them, whose lengths and layouts
+the compilers measure. Like the generator it dies on anything outside it, by name: a declaration it does not know, an
+annotation of an unknown function or argument. Exit 0 equal, 1 different, 2 unusable.
 
 The generated file includes emu_hostlib.h by a path from tests/mldr/macos/hostlib/gen, which is where it lives."""
 import os
@@ -23,8 +25,9 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 LIB = sys.argv[1] if len(sys.argv) > 1 else ""
 ARGS = sys.argv[2:]
-WRITE = ARGS == ["--write"]
-D = ARGS[0] if len(ARGS) == 1 and not WRITE else HERE
+WRITE = "--write" in ARGS
+POS = [a for a in ARGS if a != "--write"]
+D = POS[0] if len(POS) == 1 else HERE
 PPC_PREFIX = os.environ.get("PPC_PREFIX", os.path.expanduser("~/src/darling/build-macos/toolchain/prefix"))
 CANON = {"int32_t": "int", "uint32_t": "unsigned int", "uint8_t": "unsigned char", "int16_t": "short", "char": "char"}
 SCALAR = {"int": (4, 4, "SINT"), "unsigned int": (4, 4, "UINT"), "short": (2, 2, "SINT"), "unsigned char": (1, 1, "UINT"),
@@ -79,7 +82,14 @@ def ppc_layout(struct, members, name):
     return nums[0], nums[1], [o * 8 for o in nums[2:]]
 
 
-HEADER_OK = [r"#include <stdint\.h>", r"#(ifndef|define) %s_H" % LIB.upper(), r"#endif"]
+# Stand-ins for the two system headers, in plain C types so that every compiler reads the same tokens.
+STUBS = {"stdint.h": "typedef int int32_t; typedef unsigned int uint32_t; typedef short int16_t; typedef unsigned char uint8_t;\n"
+                     "typedef long long int64_t; typedef unsigned long long uint64_t;\n",
+         "stddef.h": "typedef unsigned long size_t;\n#define offsetof(t, m) __builtin_offsetof(t, m)\n"}
+BUILTIN_TYPEDEFS = set(CANON) | {"int64_t", "uint64_t", "size_t"}
+TOKEN = re.compile(r"[A-Za-z_]\w*|\d\w*|\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'|==|!=|<=|>=|&&|\|\||<<|>>|->|\S")
+OPEN, CLOSE = ("(", "[", "{"), (")", "]", "}")
+IDENT = re.compile(r"[A-Za-z_]\w*")
 HOSTLIB_WORDS = {"library", "soname", "cflags", "include", "fn"}
 
 
@@ -98,29 +108,182 @@ def exports_check(names):
         die("the provider exports %s, %s.h declares %s" % (got, LIB, sorted(names)))
 
 
-def parse_members(lib, sname, line):
-    """(type, name, array count or '') per field. "int32_t x, y;" is two fields; any text that is not a
-    declaration of the CANON types is refused, since a dropped field would give wrong offsets."""
-    body = line[line.index("{") + 1:line.rindex("}")]
+def ppc_gcc():
+    gcc = os.path.join(PPC_PREFIX, "bin/powerpc-apple-darwin8-gcc")
+    if not os.access(gcc, os.X_OK):
+        die("no %s (tests/mldr/macos/probes/toolchain/run.sh with BUILD_GCC=1, or set PPC_PREFIX)" % gcc)
+    return gcc
+
+
+# Only compared by the preprocessing check: the provider is built for the host (the default target), so a field under a
+# condition that holds only there would exist in it alone.
+HOST = [("the host", ["clang", "-ffreestanding"])]
+
+
+def abi_compilers(*extra):
+    """The compilers of the three ABIs, in the order of ABIS; extra: flags for the ppc gcc."""
+    return [("i386", ["clang", "-target", "i386-apple-macos10.6", "-ffreestanding"]),
+            ("x86_64", ["clang", "-target", "x86_64-apple-macos10.6", "-ffreestanding"]), ("ppc32", [ppc_gcc(), "-ffreestanding"] + list(extra))]
+
+
+def preprocess(header, incdir):
+    """The header's tokens after the preprocessor of each ABI's compiler: comments gone, macros expanded, conditionals
+    decided. They must be the same tokens (a field under #ifdef __LP64__ is a different struct on each), else the table
+    would describe the host's. <stdint.h> and <stddef.h> are small stand-ins, nothing else is searched. The ppc gcc
+    lacks _Static_assert and is told it has it, so that the header's own choice of assert is the same."""
     out = []
-    for decl in body.split(";"):
-        decl = decl.strip()
+    with tempfile.TemporaryDirectory() as t:
+        for n, body in STUBS.items():
+            open(os.path.join(t, n), "w").write(body)
+        for name, cc in abi_compilers("-D__STDC_VERSION__=201112L") + HOST:
+            r = subprocess.run(cc + ["-E", "-P", "-nostdinc", "-x", "c", "-I", t, "-I", incdir, header], capture_output=True, text=True)
+            if r.returncode:
+                die("%s: the preprocessor failed for %s: %s" % (os.path.basename(header), name, r.stderr.strip()[:300]))
+            out.append((name, TOKEN.findall(r.stdout)))
+    for name, toks in out[1:]:
+        if toks != out[0][1]:
+            k = next((i for i, (a, b) in enumerate(zip(toks, out[0][1])) if a != b), min(len(toks), len(out[0][1])))
+            die("%s reads differently for %s and %s (a conditional on the architecture), near %r" %
+                (os.path.basename(header), out[0][0], name, " ".join(out[0][1][max(0, k - 3):k + 3])))
+    return out[0][1]
+
+
+def split0(toks, sep):
+    out, cur, depth = [], [], 0
+    for t in toks:
+        depth += (t in OPEN) - (t in CLOSE)
+        if t == sep and depth == 0:
+            out.append(cur)
+            cur = []
+        else:
+            cur.append(t)
+    return out + [cur]
+
+
+def nest(toks):
+    """The lowest bracket depth of toks: below 0, a ] closes more than the tokens open (int b[2][2] is not one array)."""
+    depth = low = 0
+    for t in toks:
+        depth += (t in OPEN) - (t in CLOSE)
+        low = min(low, depth)
+    return low
+
+
+def read_members(lib, sname, body):
+    """(type, name, array length expression or None) per field of a struct body (tokens). "int32_t x, y;" is two
+    fields; anything that is not a plain field of a CANON type is refused: a dropped field would shift every offset."""
+    out = []
+    for decl in split0(body, ";"):
         if not decl:
             continue
-        m = re.fullmatch(r"(\w+) (\w+(?:\[[1-9]\d*\])?(?:\s*,\s*\w+(?:\[[1-9]\d*\])?)*)", decl)
-        if not m or m.group(1) not in CANON:
-            die("%s.h: struct %s: %r is outside this model (plain fields of %s)" % (lib, sname, decl, "/".join(sorted(CANON))))
-        for d in m.group(2).split(","):
-            n = re.fullmatch(r"\s*(\w+)(?:\[([1-9]\d*)\])?\s*", d)
-            out.append((m.group(1), n.group(1), n.group(2)))
+        ok = decl[0] in CANON and len(decl) > 1
+        for dd in split0(decl[1:], ",") if ok else []:
+            arr = len(dd) > 3 and dd[1] == "[" and dd[-1] == "]" and nest(dd[2:-1]) >= 0
+            ok = ok and IDENT.fullmatch(dd[0]) and (len(dd) == 1 or arr)
+            if ok:
+                out.append((decl[0], dd[0], " ".join(dd[2:-1]) if arr else None))
+        if not ok:
+            die("%s: struct %s: %r is outside this model (plain fields of %s)" % (lib, sname, " ".join(decl), "/".join(sorted(CANON))))
     if not out:
-        die("%s.h: struct %s has no fields" % (lib, sname))
+        die("%s: struct %s has no fields" % (lib, sname))
     return out
 
 
+def array_counts(lib, sname, src, members):
+    """The compilers' own length of each array field, whatever macros and constant expressions wrote it: {name: the
+    length for each ABI}."""
+    arrs = [m[1] for m in members if m[2]]
+    if not arrs:
+        return {}
+    vals = ["sizeof(((struct %s *)0)->%s) / sizeof(((struct %s *)0)->%s[0])" % (sname, a, sname, a) for a in arrs]
+    per = []
+    for name, cc in abi_compilers():
+        r = subprocess.run(cc + ["-S", "-O0", "-x", "c", "-", "-o", "-"], input=PRE + src + ";\nconst unsigned tbl[] = { %s };\n" % ", ".join(vals),
+                           capture_output=True, text=True)
+        nums = [int(x) for x in re.findall(r"^\s*\.long\s+(\d+)\b", r.stdout, re.M)]  # clang adds a "## 0x.." comment
+        if r.returncode or len(nums) != len(arrs) or 0 in nums:
+            die("%s: struct %s: an array length is outside this model (not a constant, or less than 1) for %s: %s" % (lib, sname, name, r.stderr.strip()[:200]))
+        per.append(nums)
+    return {a: [p[k] for p in per] for k, a in enumerate(arrs)}
+
+
+def read_header(lib, path, incdir):
+    """-> structs {canonical name: {sname, src, members}}, aliases {spelling: canonical name}, funcs [(name, [param tokens])].
+    A struct is known by its typedef name when it has one, else by "struct tag"; every other spelling is an alias. Each
+    top-level declaration is a struct, a typedef of one, a function returning int32_t, or a skipped static inline function,
+    _Static_assert or stand-in typedef; anything else is refused."""
+    toks = preprocess(path, incdir)
+    structs, aliases, funcs, i = {}, {}, [], 0
+
+    def bad(d, why=""):
+        die("%s: %r is outside this model%s" % (lib, " ".join(d)[:90], why))
+
+    def define(d, tag, tdef, body):
+        name = tdef or "struct " + tag
+        sname = tag or tdef
+        if name in structs:
+            bad(d, " (defined twice)")
+        members = read_members(lib, sname, body)
+        src = "struct %s { %s }" % (sname, " ".join(body))
+        counts = array_counts(lib, sname, src, members)
+        structs[name] = dict(sname=sname, src=src, members=[(t, n, counts.get(n) if a else None) for t, n, a in members])
+        for a in ([tdef] if tdef else []) + (["struct " + tag] if tag else []):
+            aliases[a] = name
+
+    while i < len(toks):
+        start, depth = i, 0
+        while i < len(toks):
+            t = toks[i]
+            i += 1
+            depth += (t in OPEN) - (t in CLOSE)
+            if t == "}" and depth == 0 and toks[start] == "static" or t == ";" and depth == 0:
+                break
+        else:
+            bad(toks[start:], " (no end)")
+        d = toks[start:i]
+        if d[-1] == ";":
+            d = d[:-1]
+        if not d or d[0] == "_Static_assert" or d[:2] == ["static", "inline"]:
+            continue
+        if d[0] == "typedef" and d[-1] in BUILTIN_TYPEDEFS and "{" not in d:
+            continue
+        r = d[1:] if d[0] == "typedef" else d
+        if r[:1] == ["struct"] and "{" in r and r.index("{") in (1, 2) and (d[0] == "typedef" or r[-1] == "}"):
+            j, close = r.index("{"), len(r) - 1 - r[::-1].index("}")
+            if d[0] == "typedef" and (len(r) != close + 2 or not IDENT.fullmatch(r[-1])):
+                bad(d)
+            define(d, r[1] if j == 2 else None, r[-1] if d[0] == "typedef" else None, r[j + 1:close])
+        elif d[0] != "typedef" and "(" in d and d[-1] == ")" and d.index("(") >= 2 and IDENT.fullmatch(d[d.index("(") - 1]):
+            p = d.index("(")
+            if d[:p - 1] != ["int32_t"]:
+                bad(d, " (the result must be int32_t)")
+            params = split0(d[p + 1:-1], ",")
+            if params in ([[]], [["void"]]):
+                bad(d, " (no arguments)")
+            funcs.append((d[p - 1], params))
+        else:
+            bad(d)
+    return structs, aliases, funcs, bad
+
+
+def param_type(toks, structs, aliases, bad):
+    """Tokens of one parameter -> the canonical type name: "unsigned int", "const unsigned char *", "void *", "dh_rect *"."""
+    t = list(toks)
+    if len(t) > 1 and IDENT.fullmatch(t[-1]) and t[-2] != "struct" and t[-1] not in CANON and t[-1] != "void" and t[-1] not in aliases:
+        t = t[:-1]  # the parameter's name
+    const = t[:1] == ["const"]
+    t = t[const:]
+    ptr = t[-1:] == ["*"]
+    t = t[:len(t) - ptr]
+    base = aliases.get(" ".join(t)) if t[:1] == ["struct"] or len(t) == 1 and t[0] in aliases else (t[0] if len(t) == 1 and (t[0] in CANON or t[0] == "void") else None)
+    if base is None or base in structs and not ptr or base == "void" and not ptr:
+        bad(toks, " (a parameter is a scalar or a pointer to a scalar, void or flat struct)")
+    return "const " * const + CANON.get(base, base) + " *" * ptr
+
+
 def main():
-    if not re.fullmatch(r"\w+", LIB) or len(ARGS) > 1 or (ARGS and ARGS[0].startswith("-") and not WRITE):
-        die("usage: hostlib_gen_check.py LIB [<dir> | --write]")
+    if not re.fullmatch(r"\w+", LIB) or len(POS) > 1 or len(ARGS) > 2 or any(a.startswith("-") for a in POS):
+        die("usage: hostlib_gen_check.py LIB [<dir>] [--write]")
     if WRITE and os.environ.get("CI"):
         die("--write is refused when CI is set: CI only checks")
     for f in (LIB + ".hostlib", LIB + ".h", LIB + ".c"):
@@ -132,28 +295,25 @@ def main():
             die(LIB + ".hostlib: directive %r is outside this model" % l)
     if "include <%s.h>" % LIB not in lines:
         die("%s.hostlib must include <%s.h>" % (LIB, LIB))
-    structs, funcs = {}, []
-    text = re.sub(r"/\*.*?\*/", "", open(os.path.join(D, LIB + ".h")).read(), flags=re.S)
-    for raw in text.splitlines():
-        l = re.sub(r"//.*", "", raw).strip()
-        m = re.fullmatch(r"int32_t (\w+)\((.*)\);", l)
-        st = re.fullmatch(r"struct (\w+) \{(.*)\};", l)
-        if not l or any(re.fullmatch(p, l) for p in HEADER_OK):
-            continue
-        if st and st.group(1) not in structs:
-            structs[st.group(1)] = l.rstrip(";")
-        elif m and m.group(2).strip():
-            funcs.append((m.group(1), [canon(re.sub(r"\s*\b\w+$", "", p.strip())) for p in m.group(2).split(",")]))
-        else:
-            die("%s.h: line %r is outside this model (only structs and int32_t functions)" % (LIB, l))
+    structs, aliases, raw, bad = read_header(LIB + ".h", os.path.join(D, LIB + ".h"), D)
+    funcs = [(n, [param_type(q, structs, aliases, bad) for q in ps]) for n, ps in raw]
     if not funcs:
         die("%s.h: no functions" % LIB)
-    members = {n: parse_members(LIB, n, t) for n, t in structs.items()}
-    abis = {n: [measure(structs[n], members[n], n) for _, _, measure in ABIS] for n in structs}
+    members = {n: s["members"] for n, s in structs.items()}
+    abis = {n: [measure(s["src"], s["members"], s["sname"]) for _, _, measure in ABIS] for n, s in structs.items()}
     for n in structs:
         for ab in abis[n]:
             if len(ab[2]) != len(members[n]):
                 die("struct %s: %d fields parsed but %d offsets measured" % (n, len(members[n]), len(ab[2])))
+    # One layout and one length for every ABI: the model has no way to say otherwise (sizeof(void *) in a length is the case).
+    for sn, ab in abis.items():
+        if any(a[:2] != ab[0][:2] or a[2] != ab[0][2] for a in ab):
+            die("struct %s differs between the ABIs (size, alignment, offsets): %s (outside this model)" % (sn, [a[:2] for a in ab]))
+    for sn, ms in members.items():
+        for t, nm, c in ms:
+            if c and len(set(c)) != 1:
+                die("struct %s: array %s has length %s in the i386, x86_64 and ppc32 ABIs (outside this model)" % (sn, nm, c))
+    members = {n: [(t, nm, c[0] if c else None) for t, nm, c in ms] for n, ms in members.items()}
     funcs.sort()
     names = [n for n, _ in funcs]
     anns = {}
@@ -185,14 +345,14 @@ def main():
             idx = by[n] = add(name=n, kind="POINTER", size=[p for _, p, _ in ABIS], align=[p for _, p, _ in ABIS],
                               flags=["EMU_HL_F_CONST"] if n.startswith("const ") else [])
             types[idx]["ref"] = intern(n[:-1].strip())
-        elif n.startswith("struct ") and n[7:] in structs:
-            sn = n[7:]
+        elif n in structs:
+            sn = n
             idx = by[n] = add(name=n, kind="STRUCT", size=[a[0] for a in abis[sn]], align=[a[1] for a in abis[sn]])
             types[idx].update(first=len(fields), count=len(members[sn]))
             for k, (t, nm, arr) in enumerate(members[sn]):
                 t = CANON[t]
-                fields.append((intern(t + "[%s]" % arr if arr else t), nm, [a[2][k] for a in abis[sn]]))
-        elif n.startswith("const struct ") and n[13:] in structs:
+                fields.append((intern(t + "[%d]" % arr if arr else t), nm, [a[2][k] for a in abis[sn]]))
+        elif n.startswith("const ") and n[6:] in structs:
             b = intern(n[6:])  # the pointee's qualified copy: the same fields, its own name
             idx = by[n] = add(name=n, kind="STRUCT", size=types[b]["size"], align=types[b]["align"],
                               first=types[b]["first"], count=types[b]["count"])
@@ -201,6 +361,8 @@ def main():
             idx = by[n] = add(name=n, kind="ARRAY", count=count)
             e = types[idx]["ref"] = intern(n.split("[")[0])
             types[idx].update(size=[sz * count for sz in types[e]["size"]], align=types[e]["align"])
+        elif n in ("void", "const void"):
+            idx = by[n] = add(name=n, kind="VOID")
         else:
             if n.startswith("const "):
                 s, a, k = SCALAR[n[6:]]
