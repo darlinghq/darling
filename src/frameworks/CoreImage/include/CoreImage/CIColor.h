@@ -20,7 +20,7 @@
 #include <Foundation/Foundation.h>
 #include <CoreGraphics/CoreGraphics.h>
 
-@interface CIColor : NSObject {
+@interface CIColor : NSObject <NSCopying, NSSecureCoding> {
     /* Named as <QuartzCore/CIColor.h> names it, so a subclass built against either
        header finds the ivar. See the commit body. */
     CGColorRef _cgColor;
@@ -47,5 +47,28 @@
 - (CGFloat) green;
 - (CGFloat) blue;
 - (CGFloat) alpha;
+
++ (CIColor *) blackColor API_AVAILABLE(macos(10.12));
++ (CIColor *) blueColor API_AVAILABLE(macos(10.12));
++ (CIColor *) clearColor API_AVAILABLE(macos(10.12));
++ (CIColor *) cyanColor API_AVAILABLE(macos(10.12));
++ (CIColor *) grayColor API_AVAILABLE(macos(10.12));
++ (CIColor *) greenColor API_AVAILABLE(macos(10.12));
++ (CIColor *) magentaColor API_AVAILABLE(macos(10.12));
++ (CIColor *) redColor API_AVAILABLE(macos(10.12));
++ (CIColor *) whiteColor API_AVAILABLE(macos(10.12));
++ (CIColor *) yellowColor API_AVAILABLE(macos(10.12));
++ (CIColor *) colorWithString: (NSString *) representation;
++ (nullable CIColor *) colorWithRed: (CGFloat) red green: (CGFloat) green blue: (CGFloat) blue
+                          colorSpace: (CGColorSpaceRef) colorSpace API_AVAILABLE(macos(10.10));
++ (nullable CIColor *) colorWithRed: (CGFloat) red green: (CGFloat) green blue: (CGFloat) blue
+                              alpha: (CGFloat) alpha colorSpace: (CGColorSpaceRef) colorSpace API_AVAILABLE(macos(10.10));
+- (instancetype) initWithRed: (CGFloat) red green: (CGFloat) green blue: (CGFloat) blue;
+- (instancetype) initWithRed: (CGFloat) red green: (CGFloat) green blue: (CGFloat) blue alpha: (CGFloat) alpha;
+- (nullable instancetype) initWithRed: (CGFloat) red green: (CGFloat) green blue: (CGFloat) blue
+                           colorSpace: (CGColorSpaceRef) colorSpace API_AVAILABLE(macos(10.10));
+- (nullable instancetype) initWithRed: (CGFloat) red green: (CGFloat) green blue: (CGFloat) blue
+                               alpha: (CGFloat) alpha colorSpace: (CGColorSpaceRef) colorSpace API_AVAILABLE(macos(10.10));
+- (NSString *) stringRepresentation;
 
 @end
