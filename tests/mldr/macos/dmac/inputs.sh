@@ -8,13 +8,13 @@
 # harness is.
 # Env: JOBS (default 4), MUSL (default build-macos/musl, which is fetched if absent), LD64 (i386) and PPC_PREFIX (ppc):
 # the toolchain of BUILD_GCC=1 tests/mldr/macos/probes/toolchain/run.sh, default build-macos/toolchain/prefix,
-# DOLPHIN_PPC_SRC (a local clone, see emu/ppc/macos), MIN_FREE_GIB (default 20; no step starts below it).
+# DOLPHIN_PPC_SRC (a local clone, see emu/ppc/macos), MIN_FREE_GIB (default 10; no step starts below it).
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../../.." && pwd)"
 . "$REPO/src/startup/mldr/macos/host/host_arch.sh"
 B="$REPO/build-macos"; T="$REPO/tests/mldr/macos"; S="$REPO/src/startup/mldr"; L="$B/inputs-logs"
-MIN="${MIN_FREE_GIB:-20}"; case "$MIN" in ''|*[!0-9]*) echo "inputs: MIN_FREE_GIB must be a number of GiB"; exit 64 ;; esac
+MIN="${MIN_FREE_GIB:-10}"; case "$MIN" in ''|*[!0-9]*) echo "inputs: MIN_FREE_GIB must be a number of GiB"; exit 64 ;; esac
 [ $# != 0 ] || set -- arm64 x86_64 i386 ppc
 WANT=" $* "; ok=0; bad=0; skipped=0
 for a in "$@"; do

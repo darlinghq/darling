@@ -214,7 +214,7 @@ all run by `ci.sh`.
   above read, by running each part's harness in turn, on an arm64 host with the `BUILD_GCC=1 tests/mldr/macos/probes/toolchain/run.sh` toolchain
   (`LD64` for i386, `PPC_PREFIX` for ppc). Logs are in `build-macos/inputs-logs/`. After it, `REQUIRE=arm64,x86_64,i386,ppc tests/mldr/macos/dmac/ci.sh` needs no other input.
 - `tests/mldr/macos/dmac/ci.sh [--set black|white|all] [--out DIR]` builds dmac, refuses to start below
-  `MIN_FREE_GIB` (20) free where `DIR` is, runs every test above under a time bound in its own process group (killed
+  `MIN_FREE_GIB` (10) free where `DIR` is, runs every test above under a time bound in its own process group (killed
   whole on timeout), copies a failing test's log and output to `DIR/fail/`, and exits 0 only if all passed (with
   `REQUIRE`, a skipped arch or a skipped probe for it fails). It only wipes a `DIR` that is new, empty or an earlier
   ci.sh output. `black` is the launch path as a user sees it: guest output, status and files through `dmac run` and
