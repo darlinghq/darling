@@ -74,6 +74,18 @@ bootstrap_cases()
 	check "bootstrap: and answers the guest's PING, but a new CONNECT gets DH_E_PROVIDER_GONE (-11)" "$(sed 's/ pv=.*//' "$RUN/kill-out" 2> /dev/null)" "ping=0 connect=-11"
 	check "bootstrap: the provider ends within 2 s after the guest's end" "$([ -n "$pp" ] && gone $pp && echo gone)" gone
 	[ -z "$gp" ] || kill $gp 2> /dev/null; [ -z "$pp" ] || kill $pp 2> /dev/null
+	check "bootstrap: a guest of dh-run starts with the default SIGPIPE (dh-run and the provider use a handler, never SIG_IGN)" "$(grep -c 'sigpipe=default' "$RUN/kill-out")" 1
+	# stderr is a pipe whose reader dies together with dh-run: the provider's "launcher is gone" line must not end it while a guest is connected
+	local rdp; rm -f "$RUN/pipe-ready" "$RUN/pipe-go" "$RUN/pipe-out" "$RUN/pipe-reader"
+	perl -e 'pipe(R, W); $p = fork; if (!$p) { close W; open STDIN, "<&R"; exec "/bin/sleep", "60" } close R; open(F, ">", shift); print F "$p\n"; close F; open STDERR, ">&W"; close W; exec @ARGV' "$RUN/pipe-reader" \
+		"$B/dh-run" --provider "$B/dh-provider" -- "$B/h0_boot_client" hold "$RUN/pipe-ready" "$RUN/pipe-go" "$RUN/pipe-out" > /dev/null & rp=$!
+	for i in $(seq 100); do [ -e "$RUN/pipe-ready" ] && break; sleep 0.1; done
+	rdp=$(cat "$RUN/pipe-reader" 2> /dev/null); pp=$(kid $rp "$pd/dh-provider"); gp=$(kid $rp h0_boot_client)
+	[ -z "$rdp" ] || kill -9 $rdp; kill -9 $rp; wait $rp 2> /dev/null; sleep 0.5
+	touch "$RUN/pipe-go"; for i in $(seq 100); do [ -s "$RUN/pipe-out" ] && break; sleep 0.1; done
+	check "bootstrap: dh-run and the reader of its stderr pipe killed, a guest connected: the provider still answers PING" "$(sed 's/ pv=.*//' "$RUN/pipe-out" 2> /dev/null)" "ping=0 connect=-11"
+	check "bootstrap: and ends within 2 s after the guest's end" "$([ -n "$pp" ] && gone $pp && echo gone)" gone
+	[ -z "$gp" ] || kill $gp 2> /dev/null; [ -z "$pp" ] || kill $pp 2> /dev/null
 	# dh-run gone before the check-in: a registered port that is dead
 	"$P" --set-dead "$B/dh-provider" > /dev/null 2> "$RUN/err-kill3"; rc=$?
 	check "bootstrap: a launcher that is dead before the provider's check-in: the provider ends with 3 at once" "$rc" 3

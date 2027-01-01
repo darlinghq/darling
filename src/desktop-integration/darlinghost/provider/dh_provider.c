@@ -350,8 +350,13 @@ static int parse_cap(const char *s, uint64_t *out)
 	*out = v; return 1;
 }
 
+// SIGPIPE must not end the provider: a log line to a pipe whose reader died would. An EMPTY HANDLER, not SIG_IGN: an ignored signal is inherited by
+// every program started later, a handler goes back to the default on exec (and write fails with EPIPE, which the log ignores).
+static void on_sigpipe(int s) { (void)s; }
+
 int main(int argc, char **argv)
 {
+	{ struct sigaction pa = { .sa_handler = on_sigpipe, .sa_flags = SA_RESTART }; sigemptyset(&pa.sa_mask); sigaction(SIGPIPE, &pa, 0); } // before the first output
 	int test = 0, offscreen = 0, bad = 0, hostcheck = 0;
 	uint64_t memsize = 0, want_mem = 0, want_conn = 0, mem_cap, conn_mem_cap; size_t sz = sizeof memsize;
 	if (sysctlbyname("hw.memsize", &memsize, &sz, NULL, 0) || sz != sizeof memsize) return 3;

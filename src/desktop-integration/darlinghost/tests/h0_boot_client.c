@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // h0_boot_client, a guest of dh-run for h0_bootstrap.sh: raw CONNECT, PING and DISCONNECT on the service that machsrv gives it, no client library.
 //   hold READY GO OUT   connects, creates READY, waits for the file GO (20 s at most), then asks the service PING and CONNECT again and writes
-//                       "ping=ST connect=ST pv=DH_PROVIDER_PIDVERSION" to OUT, disconnects and ends. ST: 0 ok, -11 the provider is gone, -99 nothing came within 1 s.
+//                       "ping=ST connect=ST pv=DH_PROVIDER_PIDVERSION sigpipe=default|ignored|handler" to OUT, disconnects and ends. ST: 0 ok, -11 the provider is gone, -99 nothing came within 1 s.
 //   loop N OUT READY    creates READY, then N times (5 ms apart): connect, disconnect; writes one status per line to OUT.
 #include "dh_bootstrap_raw.h"
 #include "dh_proto.h"
 #include "darlinghost.h"
 #include <fcntl.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -72,7 +73,7 @@ int main(int argc, char **argv)
 		for (int i = 0; i < 400 && access(argv[3], F_OK); i++) usleep(50000);
 		int ping = call(svc, DH_MSG_PING, sizeof(dh_msg_ping), 0);
 		mach_port_t c2 = MACH_PORT_NULL; int again = connect_to(svc, &c2);
-		FILE *f = fopen(argv[4], "w"); if (f) { const char *pv = getenv("DH_PROVIDER_PIDVERSION"); fprintf(f, "ping=%d connect=%d pv=%s\n", ping, again, pv ? pv : "-"); fclose(f); }
+		FILE *f = fopen(argv[4], "w"); if (f) { struct sigaction pa; sigaction(SIGPIPE, 0, &pa); const char *pv = getenv("DH_PROVIDER_PIDVERSION"); fprintf(f, "ping=%d connect=%d pv=%s sigpipe=%s\n", ping, again, pv ? pv : "-", pa.sa_handler == SIG_DFL ? "default" : pa.sa_handler == SIG_IGN ? "ignored" : "handler"); fclose(f); }
 		disconnect(conn);
 		return 0;
 	}

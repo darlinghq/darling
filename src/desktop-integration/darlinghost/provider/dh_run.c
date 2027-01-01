@@ -186,8 +186,13 @@ static void reap(pid_t p, int grp)
 	kill(t, SIGKILL); waitpid(p, NULL, 0);
 }
 
+// As in the provider: an empty handler, never SIG_IGN, so the guest and the provider start with the default SIGPIPE (a handler resets on exec).
+// Without it a dead reader of our stderr would end us before the teardown.
+static void on_sigpipe(int s) { (void)s; }
+
 int main(int argc, char **argv)
 {
+	{ struct sigaction pa = { .sa_handler = on_sigpipe, .sa_flags = SA_RESTART }; sigemptyset(&pa.sa_mask); sigaction(SIGPIPE, &pa, 0); }
 	int test = 0, i = 1, ndrv = 0;
 	char tmpbuf[1024], homebuf[1024]; const char *home = NULL, *tmp = NULL; // once, before any thread or fork
 	{ struct passwd *pw = getpwuid(getuid()); if (pw && pw->pw_dir && strlen(pw->pw_dir) < sizeof homebuf) { strcpy(homebuf, pw->pw_dir); home = homebuf; } }
