@@ -487,6 +487,7 @@ static void t_kill(void)
 	open_a(2, DH_AFMT_S16LE, 256, &h, &d); t.h = h; wr(h, z, 256, 4, 0, &w);
 	pthread_create(&th, 0, writer, &t); pause_ms(200);
 	long t0 = now_ms(); kill(prov, SIGKILL); int st; waitpid(prov, &st, 0); prov = 0; pthread_join(th, 0);
+	printf("#   dead provider noticed after %ld ms (offscreen)\n", now_ms() - t0);
 	expect("the provider killed during a blocked write: DH_E_PROVIDER_GONE within 400 ms", t.r == DH_E_PROVIDER_GONE && now_ms() - t0 < 400, 1);
 	expect("  the frames written so far are reported", t.w, 0);
 	int32_t k1 = wr(h, z, 1, 4, 0, &w), k2 = dh_audio_clock(CONN, h, &(dh_audio_clock_t){ 0 }), k3 = open_a(2, 1, 256, &h, &d);
@@ -496,9 +497,32 @@ static void t_kill(void)
 	(void)v; (void)md;
 }
 
+// A writer that plays on a muted device sink until a write fails: r is that error, ms the time it ended at.
+struct dw { uint32_t h; volatile int r; volatile long end, frames; };
+static int32_t dw_last;
+static void *devwriter2(void *a) { struct dw *t = a; static float z[1024 * 2]; uint32_t w; int32_t r; while ((r = dh_audio_write(CONN, t->h, z, sizeof z, 2000000, &w)) == DH_OK) t->frames += w; dw_last = r; t->r = 1; t->end = now_ms(); return 0; }
+static void t_devkill(void)
+{
+	uint32_t h; dh_audio_desc d = { 2, DH_AFMT_F32LE, 0, 50000, 4096 }; struct dw t = { 0 }; pthread_t th;
+	int32_t r = dh_audio_open_ex(CONN, &d, DHA_X_SILENT_DEVICE, &h);
+	if (r == DH_E_PROVIDER) { printf("SKIP the device kill: no output device\n"); return; }
+	expect("  the muted device sink opens", r, DH_OK);
+	t.h = h; pthread_create(&th, 0, devwriter2, &t); pause_ms(400);
+	expect("  the device plays before the kill", t.frames > 4000 && !t.r, 1);
+	long t0 = now_ms(); kill(prov, SIGKILL); int st; waitpid(prov, &st, 0); prov = 0; pthread_join(th, 0);
+	printf("#   dead provider noticed after %ld ms (device)\n", t.end - t0);
+	expect("  the provider killed while a device plays: the writer gets DH_E_PROVIDER_GONE within 400 ms", dw_last == DH_E_PROVIDER_GONE && t.end - t0 < 400, 1);
+	int32_t cr = dh_audio_close(CONN, h);
+	expect("  close of a device channel of a dead provider frees it", cr == DH_OK || cr == DH_E_PROVIDER_GONE, 1);
+}
+
 static void t_device(void)
 {
-	uint32_t h; dh_audio_desc d = { 2, DH_AFMT_F32LE, 0, 100000, 4096 }; static float z[480 * 2];
+	uint32_t h; dh_audio_desc d = { 2, DH_AFMT_F32LE, 0, 50000, 4096 }; static float z[480 * 2];
+	{ uint32_t hw; dh_audio_desc dw = d; long t0 = now_ms(); int32_t wr_ = dh_audio_open_ex(CONN, &dw, DHA_X_SILENT_DEVICE, &hw); printf("#   first open on the device: %ld ms\n", now_ms() - t0);
+		if (wr_ == DH_OK) { pause_ms(300); dh_audio_close(CONN, hw); }
+		for (int i = 0; i < 5 && wr_ == DH_OK; i++) { dw = d; t0 = now_ms(); { int32_t o_ = dh_audio_open_ex(CONN, &dw, DHA_X_SILENT_DEVICE, &hw); if (o_) { printf("#   open %d failed: %d\n", i, o_); break; } } printf("#   open on the device: %ld ms\n", now_ms() - t0); t0 = now_ms(); dh_audio_close(CONN, hw); printf("#   close: %ld ms\n", now_ms() - t0); pause_ms(200); } }
+	wait_stat("chans", 0); pause_ms(500); rebase(); // CoreAudio makes its own ports and threads at the first open, and keeps them
 	int32_t r = dh_audio_open_ex(CONN, &d, DHA_X_SILENT_DEVICE, &h);
 	if (r == DH_E_PROVIDER) { printf("SKIP the device run: no output device (status %d)\n", r); return; }
 	expect("the muted device sink opens", r, DH_OK);
@@ -512,6 +536,9 @@ static void t_device(void)
 	expect("  clock: ticks are host time", c1.timebase_denom != 0 && dh_u64(c1.ticks_lo, c1.ticks_hi) > 0, 1);
 	expect("  read_offscreen on a device channel is DH_E_UNSUPPORTED", dh_audio_read_offscreen(CONN, h, z, 64, &w), DH_E_UNSUPPORTED);
 	expect("  closes", dh_audio_close(CONN, h), DH_OK);
+	{ uint32_t hc; dh_audio_desc dc = d; struct dw t = { 0 }; pthread_t th; dh_audio_open_ex(CONN, &dc, DHA_X_SILENT_DEVICE, &hc); t.h = hc; pthread_create(&th, 0, devwriter2, &t); pause_ms(300);
+		long t0 = now_ms(); int32_t cr = dh_audio_close(CONN, hc); pthread_join(th, 0);
+		expect("  close while the device plays: DH_OK, the writer gets DH_E_HANDLE at once", cr == DH_OK && dw_last == DH_E_HANDLE && t.end - t0 < 500 && t.frames > 2000, 1); }
 	// a doorbell that is never drained: its queue is full, the provider's worker must not stall
 	mach_port_t bell = newport(), cp, conn = raw_conn(DH_TEST, &cp); struct rawch c; dh_audio_desc rd_ = { 2, DH_AFMT_S16LE, 0, 0, 4096 };
 	for (int i = 0; i < 20; i++) dh_bell_ring(bell);
@@ -552,7 +579,7 @@ int main(int argc, char **argv)
 	if (!pv) on_kill(0);
 	char e[16]; snprintf(e, sizeof e, "%u", pv); setenv("DH_PROVIDER_PIDVERSION", e, 1);
 	resolve(name, off ? NULL : "test");
-	int dev = !strcmp(mode, "device");
+	int dev = !strcmp(mode, "device") || !strcmp(mode, "devkill");
 	if (dev) { memset(&B, 0, sizeof B); *(uint32_t *)(B.b + 24) = (uint32_t)getpid(); raw(svc, DH_MSG_TEST_DRIVER, sizeof(dh_msg_test_driver), 0, 0); pause_ms(200); } // the launcher names this process the driver
 	pthread_t pt; pthread_create(&pt, 0, pump, 0);
 	uint32_t v, md;
@@ -567,9 +594,10 @@ int main(int argc, char **argv)
 		expect("an --offscreen provider: a channel opens, offscreen", dh_audio_open(CONN, &d, &h) | (d.rate_hz != 48000), 0);
 		expect("  the silent device is refused (not a --test provider)", dh_audio_open_ex(CONN, &d, DHA_X_SILENT_DEVICE, &(uint32_t){ 0 }), DH_E_INVAL);
 		dh_audio_close(CONN, h);
-	} else if (!strcmp(mode, "kill")) t_kill();
+	} else if (!strcmp(mode, "devkill")) t_devkill();
+	else if (!strcmp(mode, "kill")) t_kill();
 	stop = 1; pthread_join(pt, 0);
-	if (strcmp(mode, "kill") && prov > 0) { int st = 0, alive = waitpid(prov, &st, WNOHANG) == 0; if (alive) { kill(prov, SIGKILL); waitpid(prov, &st, 0); } prov = 0; expect("the provider lived through everything", alive, 1); }
+	if (strcmp(mode, "kill") && strcmp(mode, "devkill") && prov > 0) { int st = 0, alive = waitpid(prov, &st, WNOHANG) == 0; if (alive) { kill(prov, SIGKILL); waitpid(prov, &st, 0); } prov = 0; expect("the provider lived through everything", alive, 1); }
 	printf("CASES %d fails=%d\n", ncases, fails);
 	return fails != 0;
 }
