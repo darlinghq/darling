@@ -76,7 +76,10 @@ struct AudioHardwareImplDH::StartJob
 	std::condition_variable cv;
 	bool done = false;
 	OSStatus rc = kAudioHardwareUnspecifiedError;
-	std::atomic<bool> abandoned{false};   // the caller gave up: the job closes what it opened and leaves nothing running
+	// who wins between "start returns an error" and "the stream plays", decided once by compare-and-swap: 0 undecided, 2 the caller gave up
+	// (the job then publishes nothing), 3 the job committed to publish (the caller then waits for its answer and returns that).
+	std::atomic<int> state{0};
+	std::chrono::steady_clock::time_point deadline; // the one budget of the start, over all its requests
 	std::atomic<bool> inserted{false};
 	std::atomic<uint64_t> gen{0};         // the life of the slot, once it is made (both under m_mu)
 	std::atomic<uint32_t> conn{0}, ch{0}; // an opened channel that no stream owns yet
@@ -90,6 +93,7 @@ OSStatus AudioHardwareImplDH::start(AudioDeviceIOProcID id, AudioTimeStamp*, UIn
 	DHRunDeferred();
 	if (DHForked()) return kAudioHardwareBadDeviceError; // fork guard start: the pid first, before any lock; a child starts nothing
 	auto job = std::make_shared<StartJob>();
+	job->deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(DHGetTuning().startBudgetMs);
 	bool made = false;
 	try
 	{
@@ -123,21 +127,18 @@ OSStatus AudioHardwareImplDH::start(AudioDeviceIOProcID id, AudioTimeStamp*, UIn
 	g.unlock();
 	{
 		std::lock_guard<std::mutex> m(m_mu);
-		job->abandoned = true;
-		auto it = m_slots.find(id);
-		if (job->inserted && it != m_slots.end() && it->second.gen == job->gen && it->second.st == kStarting)
-			it->second.cancel = true; // the open that hangs finishes, sees this, closes its channel and goes
+		int undecided = 0;
+		if (job->state.compare_exchange_strong(undecided, 2))
+		{	// the error wins: the job will publish nothing
+			auto it = m_slots.find(id);
+			if (job->inserted && it != m_slots.end() && it->second.gen == job->gen && it->second.st == kStarting)
+				it->second.cancel = true; // the open that hangs finishes, sees this, closes its channel and goes
+			return kAudioHardwareNotRunningError;
+		}
 	}
-	g.lock();
-	if (job->done) // it made it at the last moment: a stream that nobody asked for any more
-	{
-		const OSStatus rc = job->rc;
-		g.unlock();
-		if (rc == noErr)
-			stop(id);
-		return kAudioHardwareNotRunningError;
-	}
-	return kAudioHardwareNotRunningError;
+	g.lock(); // the job had committed: it plays, and that is the answer
+	job->cv.wait(g, [&] { return job->done; });
+	return job->rc;
 }
 
 OSStatus AudioHardwareImplDH::startBody(AudioDeviceIOProcID id, StartJob *job)
@@ -173,7 +174,7 @@ OSStatus AudioHardwareImplDH::startBody(AudioDeviceIOProcID id, StartJob *job)
 		Slot &ns = m_slots[id];
 		ns.gen = ++m_slotGen;
 		job->gen = ns.gen; job->inserted = true;
-		if (job->abandoned) ns.cancel = true; // nobody waits for this start any more
+		if (job->state == 2) ns.cancel = true; // nobody waits for this start any more
 		if (DHGetHooks().throwInStart) throw std::bad_alloc();
 	}
 	auto done = [&](OSStatus status) { finishSlot(id); return status; };
@@ -185,6 +186,8 @@ OSStatus AudioHardwareImplDH::startBody(AudioDeviceIOProcID id, StartJob *job)
 		return done(kAudioDeviceUnsupportedFormatError);
 	const uint32_t block = std::min<uint32_t>(2048, std::max<uint32_t>(128, bytes / bpf));
 
+	if (job->state == 2 || std::chrono::steady_clock::now() >= job->deadline)
+		return done(kAudioHardwareNotRunningError); // the budget is spent (or the caller left) before the open: no channel is opened for nobody
 	dh_audio_desc d = {};
 	d.channels = channels;
 	d.format = kDHFormat;
@@ -216,6 +219,8 @@ OSStatus AudioHardwareImplDH::startBody(AudioDeviceIOProcID id, StartJob *job)
 		// This open's period is bigger than the probe's: the ring is too small now. Open again, once.
 		DHGetApi().close(h.conn, ch);
 		job->ch = 0;
+		if (job->state == 2 || std::chrono::steady_clock::now() >= job->deadline)
+			return done(kAudioHardwareNotRunningError);
 		dh_audio_desc again = d;
 		again.ring_frames = ringFor(block, d.period_frames);
 		rc = DHOpen(h.conn, &again, &ch);
@@ -230,9 +235,10 @@ OSStatus AudioHardwareImplDH::startBody(AudioDeviceIOProcID id, StartJob *job)
 	DHStreamParams p = { id, proc, clientData, h.conn, ch, rate, channels, block, d.ring_frames, d.latency_us, h.offscreen, 0 };
 	std::unique_lock<std::mutex> g(m_mu);
 	Slot &slot = m_slots[id];
-	if (slot.cancel)
+	int undecided = 0;
+	if (slot.cancel || !job->state.compare_exchange_strong(undecided, 3))
 	{
-		// A stop or destroy came while the open ran: no stream. They wait for this slot to go.
+		// A stop or destroy came while the open ran, or the caller gave up: no stream. They wait for this slot to go.
 		g.unlock();
 		return fail(kAudioHardwareNotRunningError);
 	}

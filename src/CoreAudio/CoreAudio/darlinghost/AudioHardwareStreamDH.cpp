@@ -27,7 +27,7 @@ bool AudioHardwareStreamDH::closeChannel()
 {
 	if (m_closed.exchange(true))
 		return false;
-	DHGetApi().close(m_p.conn, m_p.ch);
+	DHCloseBounded(m_p.conn, m_p.ch);
 	return true;
 }
 

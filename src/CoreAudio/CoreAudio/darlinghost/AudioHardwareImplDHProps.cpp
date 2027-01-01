@@ -159,7 +159,7 @@ OSStatus AudioHardwareImplDH::setPropertyData(const AudioObjectPropertyAddress *
 OSStatus AudioHardwareImplDH::getPropertyData(const AudioObjectPropertyAddress *a, UInt32 qs, const void *q, UInt32 *ioDataSize, void *outData)
 {
 	DHHandle h;
-	if (DHEnsure(&h) != kDHReady)
+	if (DHEnsure(&h) != kDHReady && !DHLastKnown(&h))
 	{
 		if (a->mSelector != kAudioDevicePropertyDeviceIsAlive)
 			return kAudioHardwareBadObjectError;

@@ -232,6 +232,110 @@ static void startBudget()
 	w.dev()->destroyIOProcID(id);
 }
 
+// A provider that does not answer (pass 2 recheck, part B). Each row is one of arch's conditions.
+static long msSince(std::chrono::steady_clock::time_point t) { return long(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t).count()); }
+
+static void hang()
+{
+	using Clock = std::chrono::steady_clock;
+	{	// 1: a stop takes effect here, whatever the provider does with the close
+		World w;
+		w.ensure();
+		Io io;
+		const AudioDeviceIOProcID id = mk(w, io);
+		w.dev()->start(id, nullptr, 0);
+		waitFor([&] { return io.calls > 2; });
+		fake->closeDelayMs = 1500;
+		auto t0 = Clock::now();
+		w.dev()->stop(id);
+		const long took = msSince(t0);
+		const int at = io.entered;
+		sleepMs(60);
+		CHECK("hang 1: stop returns while the provider holds the close", took < 400, 1);
+		CHECK("hang 1: no IOProc call after the stop", io.entered.load() - at, 0);
+		CHECK("hang 1: the device does not run", w.dev()->running(), 0);
+		fake->closeDelayMs = 0;
+		t0 = Clock::now();
+		w.dev()->destroyIOProcID(id);
+		CHECK("hang 1: destroy returns at once too", msSince(t0) < 400, 1);
+		sleepMs(1600); // the provider answers late: the channel is closed
+		CHECK("hang 1: the channel is closed when it answers", liveNow(), 0);
+	}
+	{	// 2: a start that gives up and a stream that plays are never both (open time near the budget, 400 starts)
+		World w;
+		w.ensure();
+		DHGetTuning().startBudgetMs = 20;
+		int both = 0;
+		for (int i = 0; i < 400; i++)
+		{
+			Io io;
+			const AudioDeviceIOProcID id = mk(w, io);
+			fake->openDelayMs = 12 + i % 16;
+			OSStatus rc = w.dev()->start(id, nullptr, 0);
+			fake->openDelayMs = 0;
+			if (rc != 0) { sleepMs(45); both += io.entered.load() != 0 || w.dev()->running(); }
+			else w.dev()->stop(id);
+			w.dev()->destroyIOProcID(id);
+			beat();
+		}
+		sleepMs(100);
+		CHECK("hang 2: a start that failed never plays", both, 0);
+		CHECK("hang 2: no channel stays open", liveNow(), 0);
+	}
+	{	// 3 and 4: not answering: the first call runs into its limit, every later one comes at once; a read has its last value; recovery
+		World w;
+		w.ensure();
+		DHGetTuning().startBudgetMs = 3000;
+		Io io;
+		const AudioDeviceIOProcID id = mk(w, io);
+		const UInt32 lat = getU32(w.dev(), kAudioDevicePropertyLatency);
+		fake->silent = true; fake->silentFirstMs = 300;
+		DHStale(); // the next read asks the provider again
+		auto t0 = Clock::now();
+		const UInt32 lat2 = getU32(w.dev(), kAudioDevicePropertyLatency);
+		const long first = msSince(t0);
+		CHECK("hang 3: a read of a device that does not answer gives the last value", lat2, lat);
+		CHECK("hang 3: the first call took its limit, not more", first >= 250 && first < 1500, 1);
+		t0 = Clock::now();
+		CHECK("hang 3: a start is an error", w.dev()->start(id, nullptr, 0) != 0, 1);
+		long slowest = msSince(t0);
+		t0 = Clock::now();
+		for (int i = 0; i < 10; i++) { getU32(w.dev(), kAudioDevicePropertyLatency); Float64 r = 48000; AudioObjectPropertyAddress ra = { kAudioDevicePropertyNominalSampleRate, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMaster }; w.dev()->setPropertyData(&ra, 0, nullptr, sizeof r, &r); }
+		slowest = std::max(slowest, msSince(t0));
+		CHECK("hang 4: the calls after the first come at once (11 starts and reads)", slowest < 600, 1);
+		fake->silent = false; fake->silentFirstDone = false;
+		sleepMs(200); // past the retry time
+		CHECK("hang 4: when the provider answers again the start works", w.dev()->start(id, nullptr, 0), 0);
+		waitFor([&] { return io.calls > 2; });
+		w.dev()->stop(id);
+		w.dev()->destroyIOProcID(id);
+	}
+	{	// 6: while an open is held, the calls that an audio thread or the program makes are not held
+		World w;
+		w.ensure();
+		Io a, b;
+		const AudioDeviceIOProcID ia = mk(w, a), ib = mk(w, b);
+		w.dev()->start(ia, nullptr, 0);
+		waitFor([&] { return a.calls > 2; });
+		fake->openDelayMs = 700;
+		std::thread t([&] { w.dev()->start(ib, nullptr, 0); });
+		sleepMs(100);
+		const auto t0 = Clock::now();
+		AudioTimeStamp ts; w.dev()->getCurrentTime(&ts);
+		w.dev()->running();
+		getU32(w.dev(), kAudioDevicePropertyLatency);
+		const int before = a.calls;
+		sleepMs(60);
+		const long took = msSince(t0);
+		CHECK("hang 6: while an open is held, time, state and properties are not (and the IOProc goes on)", took < 400 && a.calls > before, 1);
+		w.dev()->stop(ia);
+		fake->openDelayMs = 0;
+		t.join();
+		w.dev()->stop(ib);
+		w.dev()->destroyIOProcID(ia); w.dev()->destroyIOProcID(ib);
+	}
+}
+
 // No thread to be had: the start fails, and the channel is closed once (a second close would close another stream's handle).
 static void noThread()
 {
@@ -260,4 +364,5 @@ void life()
 	secondStop();
 	noException();
 	startBudget();
+	hang();
 }

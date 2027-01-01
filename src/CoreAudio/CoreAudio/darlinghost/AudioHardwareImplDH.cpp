@@ -240,6 +240,35 @@ void DHDetach(std::function<void()> job)
 	}
 }
 
+// Closes a channel so that the caller does not wait for a provider that does not answer: the close runs on a thread of its own, and the
+// caller waits for it a moment (it is normally quick, and a stop that has returned has then closed its channel). A stop takes effect
+// here, at once, whatever the provider does; the late answer of the close is nobody's business.
+void DHCloseBounded(uint32_t conn, uint32_t ch)
+{
+	struct St { std::mutex mu; std::condition_variable cv; bool done = false; };
+	auto st = std::make_shared<St>();
+	DHDetach([st, conn, ch] {
+		DHGetApi().close(conn, ch);
+		std::lock_guard<std::mutex> g(st->mu);
+		st->done = true; st->cv.notify_all();
+	});
+	std::unique_lock<std::mutex> g(st->mu);
+	st->cv.wait_for(g, std::chrono::milliseconds(50), [&] { return st->done; });
+}
+
+// A read may be answered with what was known last when the provider does not answer (DH_E_TIMEOUT); a set, a start or a create may not.
+bool DHLastKnown(DHHandle *h)
+{
+	if (DHForked())
+		return false;
+	Link &l = link();
+	std::lock_guard<std::mutex> g(l.mu);
+	if (!l.connected || !l.everFmt || l.dead || l.gone)
+		return false;
+	h->conn = l.conn; h->offscreen = l.offscreen; h->fmt = l.fmt;
+	return true;
+}
+
 void DHResetForTest()
 {
 	Link &l = link();

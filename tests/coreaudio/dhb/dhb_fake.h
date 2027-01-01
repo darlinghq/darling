@@ -27,7 +27,18 @@ struct Fake
 	std::atomic<int32_t> connectRc{DH_OK}, stickyWrite{DH_OK}, stickyClock{DH_OK};
 	std::atomic<uint64_t> jitterTicks{0}; // every other answer of the clock call has its ticks this many host ticks early (a provider whose clock jitters)
 	std::deque<uint32_t> rateScript;      // the rate of the next opens, then the model's
-	std::atomic<int> openDelayMs{0}, clockDelayMs{0}; // a slow open, a slow clock call (no lock held while it sleeps)
+	std::atomic<int> openDelayMs{0}, clockDelayMs{0}, closeDelayMs{0};
+	// "Not answering", as the client library reports it: the first request that runs into its limit takes silentFirstMs and is DH_E_TIMEOUT, every
+	// later one is DH_E_TIMEOUT at once, until `silent` is set false again (the provider answers a ping).
+	std::atomic<bool> silent{false}, silentFirstDone{false};
+	std::atomic<int> silentFirstMs{300};
+	bool stalled(int32_t *rc)
+	{
+		if (!silent) return false;
+		if (!silentFirstDone.exchange(true)) std::this_thread::sleep_for(std::chrono::milliseconds(silentFirstMs));
+		*rc = DH_E_TIMEOUT;
+		return true;
+	} // a slow open, a slow clock call (no lock held while it sleeps)
 	std::atomic<bool> haveGetDevice{false}, noDevice{false}; // the provider has dh_audio_get_device; the default device is not there
 	std::atomic<uint32_t> deviceGen{1};
 	std::atomic<bool> gone{false}, partialOk{false}, autoPlay{true}, record{false}, overCount{false}, starve{false};
@@ -52,6 +63,7 @@ struct Fake
 	void own() { if (getpid() != owner) _exit(99); }
 	int32_t connect(uint32_t *conn, uint32_t *m)
 	{
+		{ int32_t srx; if (stalled(&srx)) return srx; }
 		own();
 		connects++;
 		std::lock_guard<std::mutex> g(mu);
@@ -61,6 +73,7 @@ struct Fake
 	}
 	int32_t open(uint32_t conn, dh_audio_desc *d, uint32_t *c)
 	{
+		{ int32_t srx; if (stalled(&srx)) return srx; }
 		own();
 		opens++;
 		if (throwAtOpen && opens == throwAtOpen)
@@ -89,6 +102,7 @@ struct Fake
 	{
 		own();
 		getDevices++;
+		{ int32_t srx; if (stalled(&srx)) return srx; }
 		std::lock_guard<std::mutex> g(mu);
 		if (gone) return DH_E_PROVIDER_GONE;
 		if (conn != 7) return DH_E_HANDLE;
@@ -156,6 +170,8 @@ struct Fake
 	int32_t close(uint32_t, uint32_t c)
 	{
 		own();
+		{ int32_t srx; if (stalled(&srx)) return srx; }
+		if (closeDelayMs) std::this_thread::sleep_for(std::chrono::milliseconds(closeDelayMs));
 		closes++;
 		std::lock_guard<std::mutex> g(mu);
 		auto it = ch.find(c);

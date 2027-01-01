@@ -37,6 +37,8 @@ DH_HIDDEN bool DHMarkDead();                                  // no device any m
 DH_HIDDEN void DHStale();                                     // the format may have changed: the next DHEnsure asks the device again
 DH_HIDDEN bool DHTakeReturn();                                // the device came back after it was dead: true once
 DH_HIDDEN int32_t DHOpen(uint32_t conn, dh_audio_desc *d, uint32_t *ch); // DH_E_LIMIT is retried for a short time
+DH_HIDDEN void DHCloseBounded(uint32_t conn, uint32_t ch);      // close with no wait for the provider (a moment only)
+DH_HIDDEN bool DHLastKnown(DHHandle *h);                      // the last answer of the device, for a read that the provider does not answer
 DH_HIDDEN void DHRunDeferred();                               // jobs that found no thread and could not run on an IOProc thread: run them now (not from an IOProc)
 DH_HIDDEN void DHDetach(std::function<void()> job);           // a thread for a job that must not run on the caller's
 DH_HIDDEN void DHResetForTest();                              // tests: forget the connection (the provider of the test is another)
