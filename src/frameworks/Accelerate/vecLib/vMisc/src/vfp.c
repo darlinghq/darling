@@ -69,7 +69,15 @@ VFP_UNARY(vrecf, 1.0f / x)
 VFP_UNARY(vrsqrtf, 1.0 / sqrt(x))
 VFP_UNARY(vsinf, sin(x))
 VFP_UNARY(vsinhf, sinh(x))
-VFP_UNARY(vsinpif, __sincospi_stret(x).__sinval)
+// QUIRK: the sine of pi times an integer is +0, whatever the sign of the argument (__sinpif keeps it).
+// Evidence: black-box observation of vsinpif and vvsinpif on macOS 26.7.3, x86_64. Test: vmisc_vfp_model.
+static inline float vsinpif_one(float x)
+{
+	const float s = __sincospi_stret(x).__sinval;
+	return s == 0 ? 0.0f : s;
+}
+
+VFP_UNARY(vsinpif, vsinpif_one(x))
 VFP_UNARY(vsqrtf, sqrtf(x))
 VFP_UNARY(vtanf, tan(x))
 VFP_UNARY(vtanhf, tanh(x))

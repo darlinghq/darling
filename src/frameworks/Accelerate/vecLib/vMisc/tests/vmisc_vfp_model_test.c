@@ -87,6 +87,13 @@ static long double sinpi_model(long double x)
 	return (half_turns % 2 ? -1 : 1) * sinl(pi * f);
 }
 
+// macOS 26.7.3 gives +0 at every integer
+static long double vsinpif_model(long double x)
+{
+	const long double r = sinpi_model(x);
+	return r == 0 ? 0 : r;
+}
+
 static long double cospi_model(long double x)
 {
 	if (!isfinite(x)) return NAN;
@@ -118,7 +125,7 @@ static struct Unary unary[] = {
 	UNARY(vlog1pf, log1pl), UNARY(vlog2f, log2l), UNARY(vlogbf, logbl),
 	UNARY(vlogf, logl), UNARY(vnintf, nearest_model), UNARY(vrecf, reciprocal),
 	UNARY(vrsqrtf, rsqrtl_model), UNARY(vsinf, sinl), UNARY(vsinhf, sinhl),
-	UNARY(vsinpif, sinpi_model), UNARY(vsqrtf, sqrtl),
+	UNARY(vsinpif, vsinpif_model), UNARY(vsqrtf, sqrtl),
 	UNARY(vtanf, tanl), UNARY(vtanhf, tanhl), UNARY(vtanpif, tanpi_model),
 	UNARY(vtruncf, truncl),
 };
