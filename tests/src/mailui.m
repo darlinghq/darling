@@ -749,7 +749,8 @@ static int check_mail_start(void)
 	if (![[results linksSuggesterWithBundleID:@"b" messageRepository:nil senderQueryManager:nil] isKindOfClass:results] ||
 	    ![[results documentsSuggesterWithBundleID:@"b" messageRepository:nil senderQueryManager:nil] isKindOfClass:results] ||
 	    ![[recent suggesterWithPersistentDirectory:nil] isKindOfClass:recent] ||
-	    ![[ranked suggesterWithBundleID:@"b"] isKindOfClass:ranked] || [cell _calculateRowHeightUsingTextField:nil] != 0) {
+	    ![[ranked suggesterWithBundleID:@"b"] isKindOfClass:ranked] || [cell _calculateRowHeightUsingTextField:nil] != 0 ||
+	    !([cell _calculateRowHeightUsingTextField:[NSTextField labelWithString:@"Row"]] > 0)) {
 		fprintf(stderr, "FAIL suggesters\n"); ++f;
 	}
 	NSColor *color = [NSColor colorWithName:@"darlingTestColor" dynamicProvider:^NSColor *(NSAppearance *appearance) {
