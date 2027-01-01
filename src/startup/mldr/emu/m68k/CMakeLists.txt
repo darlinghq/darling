@@ -266,6 +266,11 @@ if (APPLE)
 		add_test(NAME mldr_m68kb_${check} COMMAND mldr_m68kb_${check}_test)
 		set_tests_properties(mldr_m68kb_${check} PROPERTIES TIMEOUT 180)
 	endforeach()
+	# the speed of the engine through the shim: run by hand, it prints (tests/mldr/m68kb_bench.c)
+	add_executable(mldr_m68kb_bench ${M68K_ROOT}/tests/mldr/m68kb_bench.c)
+	target_include_directories(mldr_m68kb_bench PRIVATE ${M68K_ROOT}/tests/mldr)
+	target_compile_options(mldr_m68kb_bench PRIVATE -std=gnu11 -Wall -Wextra)
+	target_link_libraries(mldr_m68kb_bench PRIVATE m68k_bridge_shim)
 endif()
 
 # The 68000 instruction tests of SingleStepTests, whose files tests/mldr/m68k_conform.sh fetches: ctest runs only the
