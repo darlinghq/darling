@@ -44,6 +44,7 @@ struct au {
 	uint32_t ring, block, xflags;
 	uint32_t fill_delay_ms; // test only
 	int query, off;                    // a device query channel (no region, doorbell or engine); an offscreen connection
+	int capfd; uint64_t cap_frames, cap_max, cap_bytes_max, cap_bytes; // the capture of a clocked channel (DH_AUDIO_CAPTURE), its limit in frames and in bytes
 	int clocked;                       // an offscreen channel that takes its frames by a clock (not DHA_X_FAST)
 	dispatch_source_t tmr, tmr_dead; uint64_t t0, period_ns, done_ticks; uint32_t tick_frames; float *tbuf; // the offscreen clock: tick k is due at t0 + k * period_ns
 };
@@ -72,7 +73,30 @@ static void space(void *ctx) { struct au *s = ctx; publish(s); dh_bell_ring(s->b
 // The offscreen clock: what a device does, without one. 480 frames every 10 ms at 48000 Hz, tick k due at t0 + k * period against one fixed start, so a late tick does
 // not move the next one. A wake that finds ticks overdue takes at most PACE_CATCHUP of them at once (a device callback that is late does not play more than it has), and counts
 // the others as overruns. Frames the client has not written are silence and an underrun in the engine's clock, as on a device.
-enum { PACE_CATCHUP = 2 };
+enum { PACE_CATCHUP = 2, CAPTURE_SECONDS = 10, CAPTURE_BYTES_MAX = 64 << 20 };
+static atomic_uint n_captures, n_capstops;
+// The capture: DH_AUDIO_CAPTURE=PATH in the provider's environment writes what the clocked channel plays to PATH.N (N counts the channels), raw little-endian float32, interleaved,
+// as the guest's channels are, for at most 10 s of frames (DH_AUDIO_CAPTURE_FRAMES lowers or raises it, for tests) and at most 64 MiB. At the limit the file is closed, one line is
+// logged, and the stream plays on.
+static void capture_open(struct au *s)
+{
+	const char *base = getenv("DH_AUDIO_CAPTURE"); char path[1100];
+	s->capfd = -1;
+	if (!base || !*base || snprintf(path, sizeof path, "%s.%u", base, atomic_fetch_add(&n_captures, 1)) >= (int)sizeof path) return;
+	const char *fr = getenv("DH_AUDIO_CAPTURE_FRAMES");
+	s->cap_max = fr && *fr ? strtoull(fr, NULL, 10) : (uint64_t)CAPTURE_SECONDS * (s->d.rate_hz ? s->d.rate_hz : DH_AENG_OFFSCREEN_RATE);
+	s->cap_bytes_max = CAPTURE_BYTES_MAX;
+	s->capfd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+	if (s->capfd < 0) dh_log("dh-provider: audio capture: cannot create %s\n", path);
+}
+static void capture_write(struct au *s, const float *f, uint32_t frames)
+{
+	uint32_t fb = s->d.channels * 4; uint64_t room = s->cap_max > s->cap_frames ? s->cap_max - s->cap_frames : 0, bytes_room = s->cap_bytes_max > s->cap_bytes ? (s->cap_bytes_max - s->cap_bytes) / fb : 0;
+	uint64_t n = frames; if (n > room) n = room; if (n > bytes_room) n = bytes_room;
+	if (n && write(s->capfd, f, (size_t)(n * fb)) != (ssize_t)(n * fb)) n = 0, room = 0; // a failed write ends the capture like its limit
+	s->cap_frames += n; s->cap_bytes += n * fb;
+	if (n < frames || s->cap_frames >= s->cap_max || s->cap_bytes + fb > s->cap_bytes_max) { close(s->capfd); s->capfd = -1; atomic_fetch_add(&n_capstops, 1); dh_log("dh-provider: audio capture stopped at its limit (%llu frames, %llu bytes); the stream plays on\n", (unsigned long long)s->cap_frames, (unsigned long long)s->cap_bytes); }
+}
 static uint64_t now_ns(void)
 {
 	static mach_timebase_info_data_t tb;
@@ -85,7 +109,7 @@ static void pace_tick(void *ctx)
 	if (!e) return;
 	uint64_t due = (now_ns() - s->t0) / s->period_ns + 1, n = due > s->done_ticks ? due - s->done_ticks : 0; uint32_t took_all = 0;
 	if (n > PACE_CATCHUP) { atomic_fetch_add(&n_overruns, (unsigned)(n - PACE_CATCHUP)); s->done_ticks += n - PACE_CATCHUP; n = PACE_CATCHUP; }
-	for (uint64_t i = 0; i < n; i++) { uint32_t took = 0; dh_aeng_pull(e, s->tbuf, s->tick_frames, &took); took_all += took; s->done_ticks++; }
+	for (uint64_t i = 0; i < n; i++) { uint32_t took = 0; dh_aeng_pull(e, s->tbuf, s->tick_frames, &took); took_all += took; if (s->capfd >= 0) capture_write(s, s->tbuf, s->tick_frames); s->done_ticks++; }
 	if (n) publish(s);
 	if (took_all) dh_bell_ring(s->bell);
 }
@@ -96,6 +120,7 @@ static void pace_start(struct au *s)
 	s->period_ns = (uint64_t)s->tick_frames * 1000000000ull / (s->d.rate_hz ? s->d.rate_hz : DH_AENG_OFFSCREEN_RATE);
 	s->tbuf = calloc((size_t)s->tick_frames * s->d.channels, sizeof(float));
 	if (!s->tbuf) return;
+	capture_open(s);
 	s->t0 = now_ns(); s->done_ticks = 0;
 	s->tmr = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0));
 	if (!s->tmr) return;
@@ -316,6 +341,7 @@ static void au_done(void *ctx)
 	dh_region_destroy(&s->reg);
 	dh_region_destroy(&s->reg2);
 	pthread_mutex_destroy(&s->pub); pthread_mutex_destroy(&s->lk);
+	if (s->capfd > 0) close(s->capfd);
 	free(s->tbuf); free(s);
 	atomic_fetch_add(&n_done, 1);
 	dh_chan_closed(ch);
@@ -361,8 +387,8 @@ static int au_stats(char *buf, size_t n)
 		for (unsigned i = 0; i < tc; i++) mach_port_deallocate(mach_task_self(), th[i]);
 		vm_deallocate(mach_task_self(), (vm_address_t)th, tc * sizeof *th);
 	}
-	return snprintf(buf, n, "aopens=%d acloses=%d adone=%d astarts=%d acreates=%d arefs=%d arecv=%d aentries=%d athreads=%d avirt=%d aoverruns=%u", atomic_load(&n_open), atomic_load(&n_close), atomic_load(&n_done), atomic_load(&n_starts), atomic_load(&n_creates), refs, recv, entries, threads,
-		task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&vi, &c) ? 0 : (int)(vi.virtual_size >> 20), atomic_load(&n_overruns));
+	return snprintf(buf, n, "aopens=%d acloses=%d adone=%d astarts=%d acreates=%d arefs=%d arecv=%d aentries=%d athreads=%d avirt=%d aoverruns=%u acapstops=%u", atomic_load(&n_open), atomic_load(&n_close), atomic_load(&n_done), atomic_load(&n_starts), atomic_load(&n_creates), refs, recv, entries, threads,
+		task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&vi, &c) ? 0 : (int)(vi.virtual_size >> 20), atomic_load(&n_overruns), atomic_load(&n_capstops));
 }
 
 static const dh_msg_schema rows[] = DHA_ROWS;
