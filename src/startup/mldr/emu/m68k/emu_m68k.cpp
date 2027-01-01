@@ -892,11 +892,11 @@ uint32_t m68k_ctx::Run(uint32_t regs_addr, uint32_t budget)
 		m_loaded = true;
 		m_event = M68K_EVENT(M68K_EVENT_POLL, 0);
 	};
-	if (sigsetjmp(guard.jump, 0) == 0)
+	try
 	{
-		SetCurrentGuard(&guard);
-		try
+		if (sigsetjmp(guard.jump, 0) == 0)
 		{
+			SetCurrentGuard(&guard);
 			Load(r);
 			// the zone that a m68k_set_time_zone left is stored before the run counts as loaded: a fault here (the block of low memory is
 			// read-only, say) is a write of 4 bytes and must leave the caller's block as it is, and with m_loaded set the fault path would
@@ -908,46 +908,35 @@ uint32_t m68k_ctx::Run(uint32_t regs_addr, uint32_t budget)
 			}
 			m_loaded = true;
 		}
-		catch (const moira::BusError&)
+		else if (m_jit && m_jit->DroppedBlock(m_left, pc, chained))
 		{
-			halt();
+			// the loop goes on as if there had been no block, behind the blocks that ran before it
+			if (chained)
+				Resume(pc);
 		}
-		catch (const moira::AddressError&)
+		else if (m_jit && m_jit->Faulted(m_left, pc))
 		{
-			halt();
-		}
-	}
-	else if (m_jit && m_jit->DroppedBlock(m_left, pc, chained))
-	{
-		// the loop goes on as if there had been no block, behind the blocks that ran before it
-		if (chained)
+			// the interpreter runs the instruction again, and reports its fault; a compiled block would only fault again
 			Resume(pc);
-	}
-	else if (m_jit && m_jit->Faulted(m_left, pc))
-	{
-		// the interpreter runs the instruction again, and reports its fault; a compiled block would only fault again
-		Resume(pc);
-		Step();
-	}
-	else
-	{
-		m_in_exception = false;
-		if (m_loaded)
-		{
-			reg = m_saved;
-			if (m_fpu_saved)
-				fpu = m_saved_fpu;
+			Step();
 		}
-		m_fault_address = static_cast<uint32_t>(guard.address);
+		else
+		{
+			m_in_exception = false;
+			if (m_loaded)
+			{
+				reg = m_saved;
+				if (m_fpu_saved)
+					fpu = m_saved_fpu;
+			}
+			m_fault_address = static_cast<uint32_t>(guard.address);
 #ifdef __APPLE__
-		// never marked as a bus error: Darwin raises SIGBUS for an inaccessible page and for one past the end of a file alike
-		m_event = M68K_EVENT(M68K_EVENT_FAULT, m_access);
+			// never marked as a bus error: Darwin raises SIGBUS for an inaccessible page and for one past the end of a file alike
+			m_event = M68K_EVENT(M68K_EVENT_FAULT, m_access);
 #else
-		m_event = M68K_EVENT(M68K_EVENT_FAULT, m_access | (guard.signal == SIGBUS ? M68K_FAULT_BUS : 0));
+			m_event = M68K_EVENT(M68K_EVENT_FAULT, m_access | (guard.signal == SIGBUS ? M68K_FAULT_BUS : 0));
 #endif
-	}
-	try
-	{
+		}
 		while (!m_event)
 		{
 			if (!m_left)

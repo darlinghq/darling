@@ -154,6 +154,19 @@ set_tests_properties(mldr_m68k_engine_window PROPERTIES ENVIRONMENT "LD_LIBRARY_
 	SKIP_RETURN_CODE 77 TIMEOUT 120)
 m68k_add_jit_variants(mldr_m68k_engine_window mldr_m68k_engine_window_test)
 
+# The paths back from compiled code (a fault in a compiled block, then the jump to pc on the interpreter) are outside every window test: a
+# window has no JIT, and nothing can be mapped at low addresses on macOS arm64. So this runs where a guest can be mapped at its own addresses.
+if (NOT APPLE AND EXISTS ${SLJIT_DIR}/sljit_src/sljitLir.c)
+	add_executable(mldr_m68k_engine_busfault_jit_test ${M68K_ROOT}/tests/mldr/m68k_engine_busfault_jit.c)
+	target_include_directories(mldr_m68k_engine_busfault_jit_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${M68K_ROOT}/tests/mldr)
+	target_compile_definitions(mldr_m68k_engine_busfault_jit_test PRIVATE M68K_JIT=1)
+	target_link_libraries(mldr_m68k_engine_busfault_jit_test PRIVATE darling-m68k-elf)
+	add_test(NAME mldr_m68k_engine_busfault_jit COMMAND mldr_m68k_engine_busfault_jit_test)
+	set_tests_properties(mldr_m68k_engine_busfault_jit PROPERTIES ENVIRONMENT "LD_LIBRARY_PATH=$<TARGET_FILE_DIR:darling-m68k-elf>"
+		SKIP_RETURN_CODE 77 TIMEOUT 180)
+	m68k_add_jit_variants(mldr_m68k_engine_busfault_jit mldr_m68k_engine_busfault_jit_test)
+endif()
+
 add_executable(mldr_m68k_sane_test ${M68K_ROOT}/tests/mldr/m68k_sane.c)
 target_include_directories(mldr_m68k_sane_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(mldr_m68k_sane_test PRIVATE darling-m68k-elf)
