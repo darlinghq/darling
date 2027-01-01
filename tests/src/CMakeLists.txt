@@ -7199,7 +7199,7 @@ if (DARLING_PPC)
 endif()
 
 # OpenGL: GL_APPLE_ycbcr_422 textures
-darling_guest_test(opengl_apple_ycbcr_422 DISPLAY LIBRARIES OpenGL)
+darling_guest_test(opengl_apple_ycbcr_422 DISPLAY ARCHS x86_64 i386 LIBRARIES CoreFoundation IOSurface OpenGL)
 if (DARLING_PPC AND TARGET OpenGL_ppc)
 	darling_ppc_executable(opengl_apple_ycbcr_422_ppc
 		SOURCES opengl_apple_ycbcr_422.c
@@ -7209,6 +7209,16 @@ if (DARLING_PPC AND TARGET OpenGL_ppc)
 	add_dependencies(opengl_apple_ycbcr_422_ppc_build opengl_apple_ycbcr_422_ppc_ppc)
 	add_test(NAME opengl_apple_ycbcr_422_ppc COMMAND ${DARLING_TEST_RUNNER}
 		"$<TARGET_PROPERTY:opengl_apple_ycbcr_422_ppc_ppc,PPC_FILE>")
+endif()
+if (DARLING_PPC AND TARGET OpenGL_ppc)
+	darling_ppc_executable(opengl_apple_rgb_422_ppc
+		SOURCES opengl_apple_rgb_422.c
+		START_FILE crt1.10.5
+		LIBRARIES OpenGL system)
+	add_custom_target(opengl_apple_rgb_422_ppc_build ALL)
+	add_dependencies(opengl_apple_rgb_422_ppc_build opengl_apple_rgb_422_ppc_ppc)
+	add_test(NAME opengl_apple_rgb_422_ppc COMMAND ${DARLING_TEST_RUNNER}
+		"$<TARGET_PROPERTY:opengl_apple_rgb_422_ppc_ppc,PPC_FILE>")
 endif()
 
 # QuickDraw cursors: the image made for the window system, in both byte orders (QuickDraw cursors are 32-bit only)
