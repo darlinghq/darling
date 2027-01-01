@@ -12,6 +12,7 @@
 #import <Onyx2D/O2PDFPage.h>
 #import <Onyx2D/O2PDFStream.h>
 #import "PDFAnnotationInternal.h"
+#import "PDFMarkShape.h"
 #import "PDFPageInternal.h"
 #import <AppKit/NSColor.h>
 #import <AppKit/NSGraphics.h>
@@ -83,10 +84,7 @@ static void setPaintState(CGContextRef context, CGBlendMode blend)
     CGContextSetLineJoin(context, kCGLineJoinMiter);
 }
 
-// The points of a quadrilateral are in the order top left, top right, bottom left, bottom right of its
-// text, as files write them, or around the outline from the bottom left, the order of ISO 32000-1 (GUESS).
-// A highlight is the upright box around them; a line lies along the bottom or through the middle, a fourteenth of the height thick and
-// at least 1 point (GUESS).
+// Each quadrilateral as PDFMarkShape.h says.
 - (void)_drawMarkup:(NSString *)type inContext:(CGContextRef)context
 {
     BOOL highlight = [type isEqualToString: @"Highlight"];
@@ -107,40 +105,20 @@ static void setPaintState(CGContextRef context, CGBlendMode blend)
     CGRect clip = CGContextGetClipBoundingBox(context);
     CGContextBeginPath(context);
     for (NSUInteger i = 0; i + 4 <= [points count]; i += 4) {
-        CGPoint p[4];
-        BOOL finite = YES;
+        CGPoint quad[4], p[4];
         for (NSUInteger j = 0; j < 4; j++) {
             NSPoint point = [points[i + j] pointValue];
-            p[j] = CGPointMake(origin.x + point.x, origin.y + point.y);
-            finite = finite && isfinite(p[j].x) && isfinite(p[j].y);
+            quad[j] = CGPointMake(origin.x + point.x, origin.y + point.y);
         }
-        if (!finite)
+        if (!DarlingPDFMarkShape(highlight, [type isEqualToString: @"StrikeOut"], quad, p))
             continue;
-        if (!highlight) {
-            // around the outline, the two sides point opposite ways
-            if ((p[1].x - p[0].x) * (p[3].x - p[2].x) + (p[1].y - p[0].y) * (p[3].y - p[2].y) < 0) {
-                CGPoint left = p[0], right = p[1];
-                p[0] = p[3], p[1] = p[2], p[2] = left, p[3] = right;
-            }
-            CGFloat dx = p[0].x - p[2].x, dy = p[0].y - p[2].y, height = hypot(dx, dy);
-            if (!(height > 0 && isfinite(height)))
-                continue;
-            CGFloat thickness = MAX(1, height / 14);
-            CGFloat lift = [type isEqualToString: @"StrikeOut"] ? (height - thickness) / 2 : 0;
-            dx /= height, dy /= height;
-            CGPoint left = p[2], right = p[3];
-            p[0] = CGPointMake(left.x + dx * (lift + thickness), left.y + dy * (lift + thickness));
-            p[1] = CGPointMake(right.x + dx * (lift + thickness), right.y + dy * (lift + thickness));
-            p[2] = CGPointMake(left.x + dx * lift, left.y + dy * lift);
-            p[3] = CGPointMake(right.x + dx * lift, right.y + dy * lift);
-        }
         CGFloat minX = p[0].x, minY = p[0].y, maxX = p[0].x, maxY = p[0].y;
         for (NSUInteger j = 1; j < 4; j++) {
             minX = MIN(minX, p[j].x), maxX = MAX(maxX, p[j].x);
             minY = MIN(minY, p[j].y), maxY = MAX(maxY, p[j].y);
         }
         CGRect box = CGRectMake(minX, minY, maxX - minX, maxY - minY);
-        if (!isFiniteRect(box) || isOutsideClip(clip, box))
+        if (isOutsideClip(clip, box))
             continue;
         if (highlight) {
             // all in one path, filled once: where two overlap, the colour is not multiplied twice
