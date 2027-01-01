@@ -1,9 +1,11 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Host-only test of guest_mach.{h,c}: fixed byte images for x86_64, i386 and PPC in both directions, then random messages. */
 #include "guest_mach.h"
+#include <mach/mach_vm.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 
 static int fails, checks;
 #define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -54,14 +56,46 @@ static const struct abi_case cases[] = {
 	{ "ppc", GM_ABI_PPC, ppcmsg, host32, host32, trl_ppc, sizeof ppcmsg, sizeof host32, sizeof trl_ppc, true },
 };
 
+/* ---- a fake host context: a window of guest memory with a hole, a map that hands out regions, a log of unmaps ---- */
+enum { WIN = 0x100000, HOLE_LO = 0x40000, HOLE_HI = 0x48000, MAP_LO = 0x10000, MAP_HI = 0x30000 };
+static uint8_t *win;
+static void *guard;
+static int pins;
+static uint64_t map_next = MAP_LO, map_limit = MAP_HI;
+static struct { uint64_t a, l; } unmapped[64];
+static int nunmapped;
+
+static void *f_pin(void *arg, uint64_t g, uint64_t len, bool w)
+{
+	(void)arg; (void)w;
+	if (g < 0x1000 || g > WIN || len > WIN - g || (g < HOLE_HI && g + len > HOLE_LO)) return NULL;
+	pins++;
+	return win + g;
+}
+static void f_unpin(void *arg, uint64_t g, uint64_t len) { (void)arg; (void)g; (void)len; pins--; }
+static int f_map(void *arg, uint64_t len, uint64_t *g)
+{
+	(void)arg;
+	len = (len + 0xfff) & ~0xfffull;
+	if (map_next + len > map_limit) return 12;
+	*g = map_next;
+	map_next += len;
+	memset(win + *g, 0, len);
+	return 0;
+}
+static int f_unmap(void *arg, uint64_t g, uint64_t len) { (void)arg; unmapped[nunmapped].a = g; unmapped[nunmapped++].l = len; return 0; }
+
 static struct guest_mach mk(enum guest_mach_abi abi)
 {
-	struct guest_mach gm = { .abi = abi };
+	struct guest_mach gm = { .abi = abi, .ops = { NULL, f_pin, f_unpin, f_map, f_unmap, guard } };
 	return gm;
 }
 
+static void reset_ctx(void) { memset(win, 0, WIN); pins = nunmapped = 0; map_next = MAP_LO; map_limit = MAP_HI; }
+
 static void put32(uint8_t *p, uint32_t v, bool be) { for (int i = 0; i < 4; i++) p[be ? 3 - i : i] = (uint8_t)(v >> (8 * i)); }
-static uint32_t get32(const uint8_t *p, bool be) { uint32_t v = 0; for (int i = 0; i < 4; i++) v |= (uint32_t)p[be ? 3 - i : i] << (8 * i); return v; }
+
+static void put_n(uint8_t *p, uint64_t v, int width, bool be) { for (int i = 0; i < width; i++) p[be ? width - 1 - i : i] = (uint8_t)(v >> (8 * i)); }
 
 static void fixed_inline(void)
 {
@@ -110,72 +144,162 @@ static void sizes_and_errors(void)
 	CHECK(guest_mach_recv_convert(&gm, h, sizeof host32 + 68, g, sizeof g, &gt) == MACH_RCV_INVALID_DATA, "trailer size the kernel never sends");
 }
 
+/* ---- out-of-line memory and port arrays ---- */
+#define HDR_C(sz) LE32(0x80001113), LE32(sz), LE32(0xa03), LE32(0xb03), LE32(0), LE32(0x01020304), LE32(2)
+/* an OOL memory descriptor (0x30 bytes at 0x2000, deallocate, virtual copy) and a port array (3 names at 0x3000, MOVE_SEND) */
+static const uint8_t ool_x86[] = { HDR_C(60), 0, 0x20, 0, 0, 0, 0, 0, 0, 1, 1, 0, 1, LE32(0x30), 0, 0x30, 0, 0, 0, 0, 0, 0, 0, 1, 0x11, 2, LE32(3) };
+static const uint8_t ool_i386[] = { HDR_C(52), LE32(0x2000), LE32(0x30), 1, 1, 0, 1, LE32(0x3000), LE32(3), 0, 1, 0x11, 2 };
+static const uint8_t ool_ppc[] = { BE32(0x80001113), BE32(52), BE32(0xa03), BE32(0xb03), BE32(0), BE32(0x01020304), BE32(2),
+	BE32(0x2000), BE32(0x30), 1, 1, 0, 1, BE32(0x3000), BE32(3), 0, 1, 0x11, 2 };
+/* the host's view of it: deallocate cleared, 16-byte descriptors, addresses filled in by the test */
+static const uint8_t ool_host[] = { HDR_C(60), 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, LE32(0x30), 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0x11, 2, LE32(3) };
+static const struct { const uint8_t *img; uint32_t size; uint32_t at2; } ool_cases[] = { { ool_x86, sizeof ool_x86, 44 }, { ool_i386, sizeof ool_i386, 40 }, { ool_ppc, sizeof ool_ppc, 40 } };
+static const uint32_t names[3] = { 0x1103, 0x2203, 0x3303 };
+
+static uint64_t get_n(const uint8_t *p, int width, bool be) { uint64_t v = 0; for (int i = 0; i < width; i++) v |= (uint64_t)p[be ? width - 1 - i : i] << (8 * i); return v; }
+static void fixed_ool(void)
+{
+	for (unsigned c = 0; c < 3; c++) {
+		const struct abi_case *k = &cases[c];
+		struct guest_mach gm = mk(k->abi);
+		const uint32_t size = ool_cases[c].size;
+		reset_ctx();
+		for (int i = 0; i < 0x30; i++) win[0x2000 + i] = (uint8_t)(i * 7 + 1);
+		for (int i = 0; i < 3; i++) put_n(win + 0x3000 + 4 * i, names[i], 4, k->be);
+		uint8_t h[256], want[256]; uint32_t hs = 0; struct guest_mach_send st;
+		kern_return_t kr = guest_mach_send_prepare(&gm, ool_cases[c].img, size, h, sizeof h, &hs, &st);
+		uint64_t a1 = get_n(h + 28, 8, false), a2 = get_n(h + 44, 8, false);
+		memcpy(want, ool_host, sizeof ool_host); put_n(want + 28, a1, 8, false); put_n(want + 44, a2, 8, false);
+		CHECK(kr == MACH_MSG_SUCCESS && hs == sizeof ool_host && !memcmp(h, want, hs), "%s ool to host kr=%#x", k->name, kr);
+		CHECK(a1 == (uint64_t)(uintptr_t)win + 0x2000 && pins == (k->be ? 1 : 2), "%s ool address and pins %d", k->name, pins);
+		CHECK(k->be || a2 == (uint64_t)(uintptr_t)win + 0x3000, "%s ports array is sent from the window", k->name);
+		for (int i = 0; i < 3; i++) CHECK(get_n((uint8_t *)(uintptr_t)a2 + 4 * i, 4, false) == names[i], "%s name %d reaches the kernel little endian", k->name, i);
+		kr = guest_mach_send_finish(&gm, &st, MACH_MSG_SUCCESS);
+		CHECK(kr == MACH_MSG_SUCCESS && pins == 0 && nunmapped == 1 && unmapped[0].a == 0x2000 && unmapped[0].l == 0x1000, "%s finish: pins %d unmaps %d", k->name, pins, nunmapped);
+	}
+}
+
+static void ool_edges(void)
+{
+	uint8_t h[256], m[64]; uint32_t hs; struct guest_mach_send st;
+	struct guest_mach gm = mk(GM_ABI_I386);
+	/* empty range: any address, nothing pinned, the kernel sees address 0 */
+	reset_ctx();
+	memcpy(m, ool_i386, sizeof ool_i386); put_n(m + 28, 0xdead0000u, 4, false); put_n(m + 32, 0, 4, false);
+	CHECK(guest_mach_send_prepare(&gm, m, sizeof ool_i386, h, sizeof h, &hs, &st) == MACH_MSG_SUCCESS && get_n(h + 28, 8, false) == 0 && pins == 1, "empty range");
+	guest_mach_send_finish(&gm, &st, MACH_MSG_SUCCESS);
+	/* a range in the hole: sent from the guard so the kernel fails the send and consumes the rights */
+	reset_ctx();
+	memcpy(m, ool_i386, sizeof ool_i386); put_n(m + 28, HOLE_LO + 8, 4, false);
+	CHECK(guest_mach_send_prepare(&gm, m, sizeof ool_i386, h, sizeof h, &hs, &st) == MACH_MSG_SUCCESS && get_n(h + 28, 8, false) == (uintptr_t)guard && pins == 1, "unreadable range goes to the guard");
+	guest_mach_send_finish(&gm, &st, MACH_SEND_INVALID_MEMORY);
+	CHECK(pins == 0 && nunmapped == 0, "nothing unmapped after a refused send");
+	/* PPC: a port array too long for the kernel is not copied; it reaches the kernel as it is and is refused there */
+	gm = mk(GM_ABI_PPC);
+	memcpy(m, ool_ppc, sizeof ool_ppc); put_n(m + 44, 0x10000 / 4, 4, true); /* names */
+	CHECK(guest_mach_send_prepare(&gm, m, sizeof ool_ppc, h, sizeof h, &hs, &st) == MACH_MSG_SUCCESS && get_n(h + 44, 8, false) == (uintptr_t)guard, "long port array");
+	guest_mach_send_finish(&gm, &st, MACH_SEND_TOO_LARGE);
+	/* an OOL descriptor cut off */
+	CHECK(guest_mach_send_prepare(&gm, ool_ppc, 44, h, sizeof h, &hs, &st) == MACH_SEND_MSG_TOO_SMALL && pins == 0, "cut-off OOL descriptor");
+}
+
 /* ---- random messages: a model, written out independently as a guest image and as a host image ---- */
 static uint64_t rng = 0x9e3779b97f4a7c15ull;
 static uint32_t rnd(void) { rng ^= rng << 13; rng ^= rng >> 7; rng ^= rng << 17; return (uint32_t)(rng >> 16); }
 
-struct model { uint32_t bits, rp, lp, vp, id; int nd, blen; struct { int guarded; uint32_t name, disp, flags; uint64_t ctx; } d[8]; uint8_t body[64]; };
+struct model {
+	uint32_t bits, rp, lp, vp, id, nd, blen;
+	struct { int kind; /* 0 port, 1 guarded port, 2 OOL memory, 3 OOL ports */ uint32_t name, disp, flags, size; uint64_t ctx, addr; uint8_t dealloc, copy; } d[8];
+	uint8_t body[64];
+};
 
-static void put_n(uint8_t *p, uint64_t v, int width, bool be) { for (int i = 0; i < width; i++) p[be ? width - 1 - i : i] = (uint8_t)(v >> (8 * i)); }
-
-/* size of the image; wide = 64-bit descriptors */
-static uint32_t render(const struct model *m, uint8_t *o, bool wide, bool be)
+/* Writes the model; ha (host modes) replaces the OOL addresses, clear drops deallocate; off gets each descriptor's offset. */
+static uint32_t render(const struct model *m, uint8_t *o, bool wide, bool be, const uint64_t *ha, bool clear, uint32_t *off)
 {
-	uint32_t hdr[6] = { m->bits, 0, m->rp, m->lp, m->vp, m->id };
+	uint32_t hdr[6] = { m->bits, 0, m->rp, m->lp, m->vp, m->id }, at = 24;
 	for (int i = 0; i < 6; i++) put_n(o + 4 * i, hdr[i], 4, be);
-	uint32_t at = 24;
 	if (m->bits & MACH_MSGH_BITS_COMPLEX) {
-		put_n(o + at, (uint64_t)m->nd, 4, be); at += 4;
-		for (int i = 0; i < m->nd; i++) {
-			uint8_t *p = o + at; memset(p, 0, 16);
-			if (!m->d[i].guarded) { put_n(p, m->d[i].name, 4, be); p[10] = (uint8_t)m->d[i].disp; p[11] = 0; at += 12; continue; }
-			if (wide) { put_n(p, m->d[i].ctx, 8, be); put_n(p + 8, m->d[i].flags, 2, be); p[10] = (uint8_t)m->d[i].disp; p[11] = 4; put_n(p + 12, m->d[i].name, 4, be); at += 16; }
-			else { put_n(p, m->d[i].ctx, 4, be); put_n(p + 4, m->d[i].name, 4, be); put_n(p + 8, m->d[i].flags, 2, be); p[10] = (uint8_t)m->d[i].disp; p[11] = 4; at += 12; }
+		put_n(o + at, m->nd, 4, be); at += 4;
+		for (uint32_t i = 0; i < m->nd; i++) {
+			uint8_t *p = o + at; memset(p, 0, 16); off[i] = at;
+			typeof(m->d[0]) d = m->d[i];
+			if (d.kind == 0) { put_n(p, d.name, 4, be); p[10] = (uint8_t)d.disp; p[11] = 0; at += 12; }
+			else if (d.kind == 1 && wide) { put_n(p, d.ctx, 8, be); put_n(p + 8, d.flags, 2, be); p[10] = (uint8_t)d.disp; p[11] = 4; put_n(p + 12, d.name, 4, be); at += 16; }
+			else if (d.kind == 1) { put_n(p, d.ctx, 4, be); put_n(p + 4, d.name, 4, be); put_n(p + 8, d.flags, 2, be); p[10] = (uint8_t)d.disp; p[11] = 4; at += 12; }
+			else {
+				put_n(p, ha ? ha[i] : d.addr, wide ? 8 : 4, be); put_n(p + (wide ? 12 : 4), d.size, 4, be);
+				p[8] = clear ? 0 : d.dealloc; p[9] = d.copy; p[10] = d.kind == 3 ? (uint8_t)d.disp : 0; p[11] = d.kind == 3 ? 2 : 1;
+				at += wide ? 16 : 12;
+			}
 		}
 	}
-	memcpy(o + at, m->body, (size_t)m->blen);
-	at += (uint32_t)m->blen;
+	memcpy(o + at, m->body, m->blen);
+	at += m->blen;
 	put_n(o + 4, at, 4, be);
 	return at;
 }
 
-static void random_inline(void)
+static void random_msgs(void)
 {
-	static const uint32_t tsz[] = { 8, 12, 20, 52, 60, 68 };
 	for (int iter = 0; iter < 3000; iter++) {
 		const struct abi_case *k = &cases[iter % 3];
 		struct guest_mach gm = mk(k->abi);
-		bool wide = k->abi == GM_ABI_X86_64;
-		struct model m = { .bits = (rnd() & 0x1f1f) | ((rnd() & 1) ? MACH_MSGH_BITS_COMPLEX : 0), .rp = rnd(), .lp = rnd(), .vp = rnd(), .id = rnd(), .blen = (int)(rnd() % 16) * 4 };
-		m.nd = m.bits & MACH_MSGH_BITS_COMPLEX ? (int)(rnd() % 9) : 0;
-		for (int i = 0; i < m.nd; i++) m.d[i] = (typeof(m.d[0])){ rnd() & 1, rnd(), rnd() & 0xff, rnd() & 0xffff, wide ? ((uint64_t)rnd() << 32 | rnd()) : rnd() };
-		for (int i = 0; i < m.blen; i++) m.body[i] = (uint8_t)rnd();
-		uint8_t g[1024], want[1024], h[1024], back[1024];
-		uint32_t gs = render(&m, g, wide, k->be), hs = 0, ws = render(&m, want, true, false);
+		const bool wide = k->abi == GM_ABI_X86_64, bad = rnd() % 16 == 0;
+		reset_ctx();
+		struct model m = { .bits = (rnd() & 0x1f1f) | ((rnd() & 1) ? MACH_MSGH_BITS_COMPLEX : 0), .rp = rnd(), .lp = rnd(), .vp = rnd(), .id = rnd(), .blen = (rnd() % 16) * 4 };
+		m.nd = m.bits & MACH_MSGH_BITS_COMPLEX ? rnd() % 9 : 0;
+		for (uint32_t i = 0; i < m.nd; i++) {
+			int kind = rnd() % 4;
+			m.d[i] = (typeof(m.d[0])){ kind, rnd(), rnd() & 0xff, rnd() & 0xffff, kind == 2 ? rnd() % 200 : rnd() % 6, wide ? ((uint64_t)rnd() << 32 | rnd()) : rnd(), 0, (uint8_t)(rnd() & 1), (uint8_t)(rnd() % 3) };
+			if (kind >= 2) {
+				m.d[i].addr = bad ? HOLE_LO : 0x1000 + rnd() % 0xd000;
+				for (int j = 0; j < 220; j++) win[m.d[i].addr % WIN + j] = (uint8_t)rnd(); /* fills the hole's edge too: the fake ignores it */
+				if (m.d[i].size == 0) m.d[i].addr = rnd() & 0xfffff000u;
+			}
+		}
+		for (uint32_t i = 0; i < m.blen; i++) m.body[i] = (uint8_t)rnd();
+		uint8_t g[1024], want[1024], h[1024];
+		uint32_t goff[8], hoff[8], gs = render(&m, g, wide, k->be, NULL, false, goff), hs = 0;
 		struct guest_mach_send st;
 		kern_return_t kr = guest_mach_send_prepare(&gm, g, gs, h, sizeof h, &hs, &st);
-		CHECK(kr == MACH_MSG_SUCCESS && hs == ws && !memcmp(h, want, ws), "random %d %s to host", iter, k->name);
-		uint32_t tz = tsz[rnd() % 6], wt = wide || tz < 60 ? tz : tz - 4, gt = 0;
-		memcpy(h + hs, trl_host, tz); put32(h + hs + 4, tz, false);
-		for (uint32_t i = 8; i < tz; i++) h[hs + i] = (uint8_t)rnd();
-		uint8_t hcopy[1200]; memcpy(hcopy, h, hs + tz);
-		kr = guest_mach_recv_convert(&gm, h, hs + tz, back, sizeof back, &gt);
-		CHECK(kr == MACH_MSG_SUCCESS && gt == gs + wt && !memcmp(back, g, gs), "random %d %s from host message", iter, k->name);
-		/* trailer word by word: words up to the audit token are byte-swapped, the context keeps its low 32 bits */
-		const uint8_t *ht = hcopy + hs, *gtp = back + gs;
-		bool ok = get32(gtp + 4, k->be) == wt && get32(gtp, k->be) == get32(ht, false);
-		for (uint32_t o = 8; o < (tz < 52 ? tz : 52); o += 4) ok &= get32(gtp + o, k->be) == get32(ht + o, false);
-		if (tz >= 60) ok &= wide ? !memcmp(gtp + 52, ht + 52, tz - 52) : get32(gtp + 52, k->be) == get32(ht + 52, false);
-		if (tz == 68 && !wide) ok &= get32(gtp + 56, k->be) == get32(ht + 60, false) && get32(gtp + 60, k->be) == get32(ht + 64, false);
-		CHECK(ok, "random %d %s trailer %u", iter, k->name, tz);
+		/* what the kernel should be given: the window address, 0 for an empty range, the guard for an unreadable one */
+		uint64_t ha[8] = { 0 }, len[8] = { 0 };
+		render(&m, want, true, false, ha, true, hoff);
+		bool ok = kr == MACH_MSG_SUCCESS;
+		for (uint32_t i = 0; ok && i < m.nd; i++) {
+			if (m.d[i].kind < 2) continue;
+			len[i] = (uint64_t)m.d[i].size * (m.d[i].kind == 3 ? 4 : 1);
+			uint64_t a = ha[i] = get_n(h + hoff[i], 8, false), swapped = k->be && m.d[i].kind == 3;
+			ok &= a == (len[i] == 0 ? 0 : bad ? (uintptr_t)guard : swapped ? a : (uintptr_t)win + m.d[i].addr);
+			for (uint32_t w = 0; ok && !bad && len[i] && swapped && w < m.d[i].size; w++)
+				ok &= get_n((uint8_t *)(uintptr_t)a + 4 * w, 4, false) == get_n(win + m.d[i].addr + 4 * w, 4, true);
+		}
+		uint32_t hs2 = render(&m, want, true, false, ha, true, hoff);
+		CHECK(ok && hs == hs2 && !memcmp(h, want, hs), "random %d %s to host kr=%#x", iter, k->name, kr);
+		if (kr != MACH_MSG_SUCCESS) continue;
+		kr = guest_mach_send_finish(&gm, &st, bad ? MACH_SEND_INVALID_MEMORY : MACH_MSG_SUCCESS);
+		uint32_t nu = 0; bool uok = true;
+		for (uint32_t i = 0; i < m.nd; i++) {
+			if (m.d[i].kind < 2 || bad || !len[i] || !m.d[i].dealloc) continue;
+			uint64_t lo = m.d[i].addr & ~0xfffull, hi = (m.d[i].addr + len[i] + 0xfff) & ~0xfffull;
+			uok &= nu < (uint32_t)nunmapped && unmapped[nu].a == lo && unmapped[nu].l == hi - lo;
+			nu++;
+		}
+		CHECK(uok && nu == (uint32_t)nunmapped && pins == 0, "random %d %s finish: %d unmaps for %u, pins %d", iter, k->name, nunmapped, nu, pins);
+		if (bad) continue;
 	}
 }
 
 int main(void)
 {
+	win = mmap(NULL, WIN, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
+	guard = mmap(NULL, WIN, PROT_NONE, MAP_ANON | MAP_PRIVATE, -1, 0);
+	if (win == MAP_FAILED || guard == MAP_FAILED) { puts("FAIL: mmap"); return 2; }
 	fixed_inline();
 	sizes_and_errors();
-	random_inline();
+	fixed_ool();
+	ool_edges();
+	random_msgs();
 	printf("%s: %d checks, %d failed\n", fails ? "FAIL" : "ok", checks, fails);
 	return fails ? 1 : 0;
 }

@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Mach message conversion between guest ABIs and the host's. See guest_mach.h. */
 #include "guest_mach.h"
+#include <stdlib.h>
 #include <string.h>
 
 enum {
@@ -10,6 +11,9 @@ enum {
 	TRL_AUDIT = 52,    /* end of the audit token: what both sides lay out alike */
 	TRL_CTX_HOST = 60, /* context trailer: adds an 8-byte context on the host, 4 bytes for a 32-bit guest */
 	TRL_AV_HOST = 68,  /* AV trailer: adds two words */
+	GUEST_PAGE = 4096, /* the guests' page size */
+	/* the most port names the kernel takes in one array (it answers MACH_SEND_MSG_TOO_LARGE above); a count, not a size */
+	OOL_PORTS_MAX = 16384, /* arch-lint: not-page */
 };
 
 static bool be_of(const struct guest_mach *gm) { return gm->abi == GM_ABI_PPC; }
@@ -55,6 +59,11 @@ struct gm_desc {
 	uint64_t ctx, addr;
 };
 
+static bool is_ool(uint8_t type)
+{
+	return type == MACH_MSG_OOL_DESCRIPTOR || type == MACH_MSG_OOL_PORTS_DESCRIPTOR || type == MACH_MSG_OOL_VOLATILE_DESCRIPTOR;
+}
+
 static unsigned desc_size(uint8_t type, bool wide) { return type == MACH_MSG_PORT_DESCRIPTOR || !wide ? 12 : 16; }
 
 static void desc_get(const uint8_t *p, bool wide, bool be, struct gm_desc *d)
@@ -62,7 +71,12 @@ static void desc_get(const uint8_t *p, bool wide, bool be, struct gm_desc *d)
 	memset(d, 0, sizeof *d);
 	d->type = p[DESC_TYPE_AT];
 	d->disp = p[10];
-	if (d->type == MACH_MSG_PORT_DESCRIPTOR) {
+	if (is_ool(d->type)) {
+		d->dealloc = p[8];
+		d->copy = p[9];
+		d->addr = wide ? rd64(p, be) : rd32(p, be);
+		d->size = rd32(p + (wide ? 12 : 4), be);
+	} else if (d->type == MACH_MSG_PORT_DESCRIPTOR) {
 		d->name = rd32(p, be);
 	} else if (d->type == MACH_MSG_GUARDED_PORT_DESCRIPTOR) {
 		d->gflags = rd16(p + 8, be);
@@ -76,7 +90,12 @@ static void desc_put(uint8_t *p, bool wide, bool be, const struct gm_desc *d)
 	memset(p, 0, desc_size(d->type, wide));
 	p[DESC_TYPE_AT] = d->type;
 	p[10] = d->disp;
-	if (d->type == MACH_MSG_PORT_DESCRIPTOR) {
+	if (is_ool(d->type)) {
+		p[8] = d->dealloc;
+		p[9] = d->copy;
+		if (wide) wr64(p, d->addr, be); else wr32(p, (uint32_t)d->addr, be);
+		wr32(p + (wide ? 12 : 4), d->size, be);
+	} else if (d->type == MACH_MSG_PORT_DESCRIPTOR) {
 		wr32(p, d->name, be);
 	} else if (d->type == MACH_MSG_GUARDED_PORT_DESCRIPTOR) {
 		wr16(p + 8, d->gflags, be);
@@ -90,7 +109,51 @@ static void hdr_copy(uint8_t *dst, bool dbe, const uint8_t *src, bool sbe)
 	for (int i = 0; i < HDR; i += 4) wr32(dst + i, rd32(src + i, sbe), dbe);
 }
 
-kern_return_t guest_mach_send_prepare(const struct guest_mach *gm, const uint8_t *gmsg, uint32_t gsize,
+static void release(const struct guest_mach *gm, struct guest_mach_send *st)
+{
+	for (uint32_t i = 0; i < st->ndesc; i++) {
+		struct gm_ool *o = &st->ool[i];
+		if (o->pinned) gm->ops.unpin(gm->ops.arg, o->gaddr, o->len);
+		free(o->copy_buf);
+		o->pinned = false;
+		o->copy_buf = NULL;
+	}
+}
+
+/* Pin what an out-of-line descriptor points at and aim the host descriptor at it, with deallocate cleared: the kernel must
+ * not unmap our window; we do that after the send, through the guest's own map. A range we cannot pin is sent from the guard. */
+static kern_return_t ool_to_host(const struct guest_mach *gm, struct guest_mach_send *st, uint32_t i, struct gm_desc *d)
+{
+	const bool ports = d->type == MACH_MSG_OOL_PORTS_DESCRIPTOR;
+	struct gm_ool *o = &st->ool[i];
+	*o = (struct gm_ool){ .active = true, .dealloc = d->dealloc, .type = d->type, .copy = d->copy, .gaddr = d->addr,
+		.len = ports ? (uint64_t)d->size * 4 : d->size };
+	d->dealloc = 0;
+	if (o->len == 0) { /* the kernel ignores the address of an empty range */
+		d->addr = 0;
+		return MACH_MSG_SUCCESS;
+	}
+	const void *p = NULL;
+	if (!(ports && be_of(gm) && d->size >= OOL_PORTS_MAX)) p = gm->ops.pin(gm->ops.arg, o->gaddr, o->len, false);
+	if (p && ports && be_of(gm)) { /* the kernel reads names as little endian: send a swapped copy */
+		uint8_t *buf = malloc(o->len);
+		if (!buf) {
+			gm->ops.unpin(gm->ops.arg, o->gaddr, o->len);
+			return MACH_SEND_NO_BUFFER;
+		}
+		for (uint32_t w = 0; w < d->size; w++) wr32(buf + 4 * w, rd32((const uint8_t *)p + 4 * w, true), false);
+		gm->ops.unpin(gm->ops.arg, o->gaddr, o->len);
+		o->copy_buf = buf;
+		p = buf;
+	} else if (p) {
+		o->pinned = true;
+	}
+	if (!p) p = gm->ops.guard;
+	d->addr = (uintptr_t)p;
+	return MACH_MSG_SUCCESS;
+}
+
+static kern_return_t prepare(const struct guest_mach *gm, const uint8_t *gmsg, uint32_t gsize,
     uint8_t *hmsg, uint32_t hcap, uint32_t *hsize, struct guest_mach_send *st)
 {
 	const bool be = be_of(gm), wide = wide_of(gm);
@@ -109,11 +172,15 @@ kern_return_t guest_mach_send_prepare(const struct guest_mach *gm, const uint8_t
 		for (uint32_t i = 0; i < n; i++) {
 			if (gi + 12 > gsize) return MACH_SEND_MSG_TOO_SMALL;
 			uint8_t type = gmsg[gi + DESC_TYPE_AT];
-			if (type != MACH_MSG_PORT_DESCRIPTOR && type != MACH_MSG_GUARDED_PORT_DESCRIPTOR) return MACH_SEND_INVALID_TYPE;
+			if (type > MACH_MSG_DESCRIPTOR_MAX) return MACH_SEND_INVALID_TYPE;
 			if (gi + desc_size(type, wide) > gsize) return MACH_SEND_MSG_TOO_SMALL;
 			if (hi + desc_size(type, true) > hcap) return MACH_SEND_TOO_LARGE;
 			struct gm_desc d;
 			desc_get(gmsg + gi, wide, be, &d);
+			if (is_ool(type)) {
+				kern_return_t kr = ool_to_host(gm, st, i, &d);
+				if (kr) return kr;
+			}
 			desc_put(hmsg + hi, true, false, &d);
 			gi += desc_size(type, wide);
 			hi += desc_size(type, true);
@@ -126,6 +193,26 @@ kern_return_t guest_mach_send_prepare(const struct guest_mach *gm, const uint8_t
 	st->gsize = gsize;
 	*hsize = st->hsize = hi;
 	return MACH_MSG_SUCCESS;
+}
+
+kern_return_t guest_mach_send_prepare(const struct guest_mach *gm, const uint8_t *gmsg, uint32_t gsize,
+    uint8_t *hmsg, uint32_t hcap, uint32_t *hsize, struct guest_mach_send *st)
+{
+	kern_return_t kr = prepare(gm, gmsg, gsize, hmsg, hcap, hsize, st);
+	if (kr) release(gm, st);
+	return kr;
+}
+
+kern_return_t guest_mach_send_finish(const struct guest_mach *gm, struct guest_mach_send *st, kern_return_t kr)
+{
+	release(gm, st);
+	for (uint32_t i = 0; kr == MACH_MSG_SUCCESS && i < st->ndesc; i++) {
+		const struct gm_ool *o = &st->ool[i];
+		if (!o->active || !o->dealloc || o->len == 0) continue;
+		uint64_t lo = o->gaddr & ~(uint64_t)(GUEST_PAGE - 1), hi = (o->gaddr + o->len + GUEST_PAGE - 1) & ~(uint64_t)(GUEST_PAGE - 1);
+		gm->ops.unmap(gm->ops.arg, lo, hi - lo);
+	}
+	return kr;
 }
 
 /* Host trailer to guest trailer; returns the guest trailer size or 0 for a size the kernel never produces. */

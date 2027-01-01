@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* Mach messages between a guest's ABI (x86_64, i386, PPC) and the host's. Host-only: no FEX, no traps, no kernel MIG.
+ * The host context (window, pin, map) comes in as callbacks so the module does not depend on gmem or the allocator.
  * Public Mach ABI structs only; layouts are those of the SDK's mach_msg_*32_t and *64_t types. */
 #ifndef MACMLDR_GUEST_MACH_H
 #define MACMLDR_GUEST_MACH_H
@@ -16,22 +17,47 @@ enum guest_mach_abi {
 
 enum { GM_MAX_DESC = 64 };
 
+struct guest_mach_ops {
+	void *arg;
+	/* Host pointer for a guest range, or NULL when it is not mapped for that access. Stays valid until unpin. */
+	void *(*pin)(void *arg, uint64_t gaddr, uint64_t len, bool write);
+	void (*unpin)(void *arg, uint64_t gaddr, uint64_t len);
+	/* Give the guest a fresh zeroed region of len bytes (rounded to its pages) in its window; 0 or an errno. */
+	int (*map)(void *arg, uint64_t len, uint64_t *gaddr);
+	int (*unmap)(void *arg, uint64_t gaddr, uint64_t len);
+	/* A host address that is never readable (the PROT_NONE guard). A range we could not pin is sent from there, so the
+	 * kernel fails the send and consumes the rights as it does natively for a bad address. */
+	const void *guard;
+};
+
 struct guest_mach {
 	enum guest_mach_abi abi;
+	struct guest_mach_ops ops;
 };
 
-/* What a send remembers about its message. */
+/* What a send remembers about its message and its out-of-line ranges, until guest_mach_send_finish. */
 struct guest_mach_send {
 	uint32_t ndesc, gsize, hsize;
+	struct gm_ool {
+		bool active, pinned, dealloc;
+		uint8_t type, copy;
+		uint64_t gaddr, len;
+		void *copy_buf; /* PPC port arrays: the byte-swapped host copy */
+	} ool[GM_MAX_DESC];
 };
 
-/* Guest message (gsize bytes, a private copy) to host layout in hmsg (hcap bytes). Returns MACH_MSG_SUCCESS or a MACH_SEND_* code. */
+/* Guest message (gsize bytes, a private copy) to host layout in hmsg (hcap bytes). Out-of-line ranges are pinned and the
+ * host descriptors point at them with deallocate cleared. Returns MACH_MSG_SUCCESS or a MACH_SEND_* code (nothing pinned). */
 kern_return_t guest_mach_send_prepare(const struct guest_mach *gm, const uint8_t *gmsg, uint32_t gsize,
     uint8_t *hmsg, uint32_t hcap, uint32_t *hsize, struct guest_mach_send *st);
 
+/* After the host send returned kr: unpin, and after a success unmap the ranges the guest sent with deallocate. */
+kern_return_t guest_mach_send_finish(const struct guest_mach *gm, struct guest_mach_send *st, kern_return_t kr);
+
 /* Host message received into hmsg (hlen bytes: message plus trailer) to guest layout in gmsg (gcap bytes), trailer included.
  * A 32-bit guest's context and AV trailers are 4 bytes shorter than the host's (56 and 64, not 60 and 68). *gtotal is the guest size.
- * MACH_RCV_TOO_LARGE leaves hmsg untouched and says in *gtotal how much room the guest needs. */
+ * MACH_RCV_TOO_LARGE leaves hmsg untouched and says in *gtotal how much room the guest needs. Messages
+ * with out-of-line descriptors are refused with MACH_RCV_INVALID_TYPE. */
 kern_return_t guest_mach_recv_convert(const struct guest_mach *gm, uint8_t *hmsg, uint32_t hlen, uint8_t *gmsg,
     uint32_t gcap, uint32_t *gtotal);
 

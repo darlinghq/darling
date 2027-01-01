@@ -34,4 +34,7 @@ probe flags_order guest_mach.c 's/d->gflags = rd16(p + 8, be);/d->gflags = rd16(
 probe audit_swap guest_mach.c 's/for (uint32_t i = 0; i < n; i += 4) wr32(g + i, rd32(h + i, false), be);/memcpy(g, h, n);/'
 probe ctx_zero guest_mach.c 's/else wr32(p, (uint32_t)d->ctx, be);/else wr32(p, 0, be);/'
 probe ctx_zero2 guest_mach.c 's/d->ctx = wide ? rd64(p, be) : rd32(p, be);/d->ctx = wide ? rd64(p, be) : rd32(p, be) \& 0xffff;/'
+probe ool12 guest_mach.c 's/return type == MACH_MSG_PORT_DESCRIPTOR || !wide ? 12 : 16;/return type == MACH_MSG_PORT_DESCRIPTOR || !wide || is_ool(type) ? 12 : 16;/'
+probe dealloc guest_mach.c 's/^\td->dealloc = 0;$/\t(void)0;/'
+probe noguard guest_mach.c 's/if (!p) p = gm->ops.guard;/if (!p) p = (void *)0x10;/'
 echo "guest_mach_unit OK"
