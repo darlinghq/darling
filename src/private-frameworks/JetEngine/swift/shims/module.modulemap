@@ -1,0 +1,4 @@
+module JetEngineShims {
+	header "JetEngineShims.h"
+	export *
+}
