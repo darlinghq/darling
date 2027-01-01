@@ -25,6 +25,13 @@ along with Darling.  If not, see <http://www.gnu.org/licenses/>.
 // flat form of it: every function returns an int32 (0 or one of the M68KB_E_ codes) and passes values back through pointers to
 // one uint32; a context is a uint32 handle, and the window base is the host's, never the guest's.
 //
+// Do not call it from a signal handler; from any thread is fine. The engine takes a mutex and allocates in create and destroy, and a run can throw a
+// C++ exception, which allocates too: in a handler that interrupted malloc or create on the same thread the call can wait for ever.
+// On the alternate signal stack there is one more reason: on macOS a guest fault inside the run leaves the guard by a jump
+// that clears the thread's "on the alternate stack" flag, although the thread is still on that stack, and the next handler that uses
+// that stack then starts at its top and overwrites the live frames (reproduced with the real engine on arm64). No caller runs the
+// engine in a handler today.
+//
 // m68k_bridge_flat.h holds the names and codes of the flat functions, this one the rest. The functions are not tied to a table: they work as a table of their
 // own, as rows of another table, or called directly. The shim holds no lock, installs no signal handler (the engine does, and
 // chains: emu_m68k.h) and does not allocate per call.

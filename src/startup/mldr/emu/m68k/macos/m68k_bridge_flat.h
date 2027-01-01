@@ -60,7 +60,7 @@ extern "C" {
 // A slot is ONE atomic word: the generation and a state (FREE, CREATING, IDLE, BUSY). Every call, not only run and destroy, moves it
 // with one compare-exchange from {this handle's generation, IDLE} to {same, BUSY} and gives it back, so it never waits and holds no
 // lock, and a handle of another life, a freed slot or a generation 0 is refused without a write: a stale call cannot make a live
-// handle's calls fail. A live handle in use is BUSY, not HANDLE. m68kb_close is an addition of this header.
+// handle's calls fail. A live handle in use is BUSY, not HANDLE. m68kb_close is declared in m68k_bridge.h, not here.
 #define M68KB_MAX_HANDLES 16U
 // A handle is never 0: the slot index in the low bits, the generation above.
 #define M68KB_HANDLE_INDEX_BITS 4U

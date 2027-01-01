@@ -119,11 +119,14 @@ bool Touches(uint32_t a, size_t n, uint32_t at)
 
 // The fault guard of a run: where the signal handler goes back to, and what it saw. One per m68k_run, on its stack.
 //
-// On Darwin (arm64) sigsetjmp does not record whether the thread is on its alternate signal stack: siglongjmp reads that flag from the
-// word after the mask in the buffer, which sigsetjmp never writes, and calls sigaltstack's reset or set by its low bit. A buffer
-// that is not zeroed first therefore leaves the thread "on" its alternate stack after a guest fault, or not, by what the stack held
-// (measured on macOS 26.1, build 25B78, arm64: siglongjmp is libsystem_platform's, it passes that word to _sigunaltstack whose low bit picks
-// the set or the reset; a test that passed or failed with an unrelated fprintf before it showed it). So: zero the buffer, and save the mask (1).
+// On Darwin (arm64) sigsetjmp does not record whether the thread is on its alternate signal stack. siglongjmp reads that from a word of
+// the buffer (offset 0xbc, after the saved second argument of sigsetjmp) that sigsetjmp never writes, and hands it to _sigunaltstack,
+// whose low bit picks "set" or "reset" of the on-alternate-stack flag (measured on macOS 26.1, build 25B78, arm64, from libsystem_platform:
+// a test that passed or failed with an unrelated fprintf before it showed it). A buffer that is not zeroed first therefore leaves the
+// thread "on" its alternate stack after a guest fault, or not, by what the stack held. So: zero the buffer (the jump then always says
+// "not on the alternate stack"), and save the mask (1). The state is NOT saved and restored: the jump always clears it. That is right
+// while the guarded code runs on the thread's normal stack, and it is the limit of this form: see m68k_bridge.h, the engine must not be
+// run from a signal handler that is on the alternate stack.
 struct Guard
 {
 	sigjmp_buf jump;
@@ -349,8 +352,8 @@ struct m68k_ctx final : moira::Moira
 		guard.address = 0;
 		guard.signal = 0;
 		std::memset(&guard.jump, 0, sizeof(guard.jump));
-		// 1: the signal mask AND the alternate-stack state are saved and restored, so that a guest fault does not leave the thread "on" its
-		// alternate stack (with 0 macOS keeps SS_ONSTACK set after the handler's jump out, and later handlers run on the normal stack)
+		// 1 and the zeroed buffer: the mask is restored and the jump clears the "on the alternate stack" flag that the handler set (with 0
+		// macOS keeps SS_ONSTACK set after the handler's jump out, and later handlers run on the normal stack); see Guard
 		if (sigsetjmp(guard.jump, 1) == 0)
 		{
 			SetCurrentGuard(&guard);
