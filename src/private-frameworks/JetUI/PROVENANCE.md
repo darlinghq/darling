@@ -1,6 +1,8 @@
 # Where JetUI's names and behaviour come from
 
-Apple publishes nothing about this private framework. No Apple binary was disassembled, dumped or listed.
+Apple publishes nothing about this private framework. What was read: the names that the App Store's executable
+imports, the answers of the hosted Mac runs cited below to questions about those names, and the guest logs cited
+below of what the App Store sent to Darling's JetUI.
 
 ## Names
 From the import table of the macOS App Store application: mangled Swift names and C symbol names. Types,
@@ -55,8 +57,8 @@ signatures and argument labels are read from those names.
   view, else its own; a window that of its content view; a controller that of its view, and without a loaded view it
   is regular and left to right. The layout direction is the view's.
 - `measurementsWithFitting:in:` on a view and `traitCollection` on an `NSView` subclass are selectors that the App
-  Store sent to Darling's JetUI and that it did not answer (guest log). `traitCollection` on a window and a view
-  controller is a GUESS by analogy.
+  Store sent to Darling's JetUI and that it did not answer: guest runs of 2026-12-29 (b138 for the measuring
+  selector, b137 for `traitCollection`). `traitCollection` on a window and a view controller is a GUESS by analogy.
 - `measurements(fitting:in:)` on a view and `JetTraitsViewController.traitCollection` are `@objc`, so that
   subclasses in other modules can override them.
 - Raw values of the option sets.
