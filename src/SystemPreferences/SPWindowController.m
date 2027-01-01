@@ -20,6 +20,7 @@
 #import "SPWindowController.h"
 #import "SPGridView.h"
 #import "SPRelaunch.h"
+#import "SPRemotePane.h"
 #include <darling-ustring.h>
 #include <string.h>
 #import <PreferencePanes/PreferencePanes.h>
@@ -49,7 +50,7 @@ typedef enum {
     SPPane *pane;
     NSString *anchor, *searchText;
     NSInteger historyIndex;  // -1 records a new entry
-    SPArchitecture restart;
+    SPArchitecture restart, helper;
 }
 @end
 
@@ -63,7 +64,7 @@ typedef enum {
 }
 @end
 
-@interface SPWindowController ()
+@interface SPWindowController () <SPRemotePaneDelegate>
 - (NSButton *)barButton:(NSString *)title frame:(NSRect)frame action:(SEL)action;
 - (void)updateNavigationButtons;
 - (void)goToHistoryIndex:(NSInteger)index;
@@ -72,10 +73,12 @@ typedef enum {
 - (void)completeNavigation:(SPNavigation *)navigation;
 - (NSApplicationTerminateReply)requestLeavingCurrentPane:(SEL)action;
 - (void)stopFollowingMainView;
+- (void)cancelOpeningRemotePane;
 - (NSScreen *)screen;
 - (void)showMainView:(NSView *)view ofPane:(NSPreferencePane *)controller;
 - (void)enterGrid;
 - (BOOL)enterPane:(SPPane *)pane;
+- (BOOL)showLoadedPane:(SPPane *)pane controller:(NSPreferencePane *)controller view:(NSView *)view;
 - (void)publishStaticHelpItems:(SPPane *)pane;
 @end
 
@@ -116,6 +119,9 @@ static const CGFloat kBorderAllowance = 8;
     [_search release];
     [_currentPane release];
     [_currentController release];
+    [_remote stop];
+    [_remote release];
+    [_remoteNavigation release];
     [_observedView release];
     [_paneScroll release];
     [_controllers release];
@@ -318,8 +324,14 @@ static const CGFloat kBorderAllowance = 8;
 - (void)navigateToPane:(SPPane *)pane anchor:(NSString *)anchor historyIndex:(NSInteger)index
            searchText:(NSString *)text mode:(SPOpenMode)mode
 {
+    [self cancelOpeningRemotePane];
     if (_navigating || _leaveController != nil)
         return;
+    // The sheet belongs to the pane: the user finishes with it before the pane is left.
+    if ([_window attachedSheet] != nil) {
+        NSBeep();
+        return;
+    }
 
     SPNavigation *navigation = [[SPNavigation alloc] init];
     navigation->pane = [pane retain];
@@ -331,27 +343,33 @@ static const CGFloat kBorderAllowance = 8;
     if (pane != nil || mode == SPOpenRelaunchedPane) {
         NSArray *architectures = [pane.bundle executableArchitectures];
         SPArchitecture running = SPRunningArchitecture();
-        SPArchitecture chosen = SPChooseBundleArchitecture(architectures, [NSBundle mainBundle]);
-        if (chosen != running) {
-            if (mode == SPRestorePane)
-                goto done;
-            if ([architectures count] == 0) {
-                [self showLoadError:pane];
-                goto done;
+        SPArchitecture helper = SPChooseExecutableArchitecture(architectures, [SPRemotePane helperPath]);
+        if ((running == SPArchX86_64 || running == SPArchARM64) &&
+            (helper == SPArchI386 || helper == SPArchPowerPC)) {
+            navigation->helper = helper;
+        } else {
+            SPArchitecture chosen = SPChooseBundleArchitecture(architectures, [NSBundle mainBundle]);
+            if (chosen != running) {
+                if (mode == SPRestorePane)
+                    goto done;
+                if ([architectures count] == 0) {
+                    [self showLoadError:pane];
+                    goto done;
+                }
+                if (chosen == SPArchNone) {
+                    [self showPaneError:pane detail:[NSString stringWithFormat:
+                        NSLocalizedString(@"This preference pane requires %@. This installation cannot run it.", nil),
+                        SPProcessorNames(architectures)]];
+                    goto done;
+                }
+                if (mode == SPOpenRelaunchedPane) {
+                    [self showPaneError:pane detail:NSLocalizedString(@"The preference pane could not be loaded after reopening System Preferences.", nil)];
+                    goto done;
+                }
+                if (![self confirmRelaunchForPane:pane architecture:chosen])
+                    goto done;
+                navigation->restart = chosen;
             }
-            if (chosen == SPArchNone) {
-                [self showPaneError:pane detail:[NSString stringWithFormat:
-                    NSLocalizedString(@"This preference pane requires %@. This installation cannot run it.", nil),
-                    SPProcessorNames(architectures)]];
-                goto done;
-            }
-            if (mode == SPOpenRelaunchedPane) {
-                [self showPaneError:pane detail:NSLocalizedString(@"The preference pane could not be loaded after reopening System Preferences.", nil)];
-                goto done;
-            }
-            if (![self confirmRelaunchForPane:pane architecture:chosen])
-                goto done;
-            navigation->restart = chosen;
         }
     }
 
@@ -408,9 +426,42 @@ done:
         [self showPaneError:navigation->pane detail:[NSString stringWithFormat:
             NSLocalizedString(@"System Preferences could not reopen (%s).", nil), strerror(error)]];
     } else if ([answer boolValue]) {
+        BOOL fromPane = _currentController != nil;
         [self leaveCurrentPane];
         BOOL shown;
-        if (navigation->pane != nil) {
+        if (navigation->helper != SPArchNone) {
+            // The grid is shown until the helper has loaded the pane.
+            if (fromPane)
+                [self enterGrid];
+            int error;
+            _remote = [[SPRemotePane alloc] initWithBundle:navigation->pane.bundle
+                architecture:navigation->helper delegate:self error:&error];
+            if (_remote != nil) {
+                _remoteNavigation = navigation;
+                [self showWindow];
+                return;
+            }
+            // The restart path remains available if the helper cannot start.
+            SPArchitecture fallback = SPChooseBundleArchitecture([navigation->pane.bundle executableArchitectures],
+                [NSBundle mainBundle]);
+            if (fallback == navigation->helper &&
+                [self confirmRelaunchForPane:navigation->pane architecture:fallback]) {
+                NSRect frame = [_window frame];
+                error = SPRelaunchForPane(fallback, navigation->pane.path, navigation->anchor,
+                    NSMakePoint(NSMinX(frame), NSMaxY(frame)));
+                if (error == 0) {
+                    _navigating = NO;
+                    [navigation release];
+                    [NSApp terminate:nil];
+                    return;
+                }
+            }
+            [self enterGrid];
+            [self showPaneError:navigation->pane detail:[NSString stringWithFormat:
+                NSLocalizedString(@"The preference pane helper could not start (%s).", nil), strerror(error)]];
+            shown = NO;
+            _navigating = NO;
+        } else if (navigation->pane != nil) {
             shown = [self enterPane:navigation->pane];
         } else {
             [self enterGrid];
@@ -495,8 +546,22 @@ done:
         [NSNumber numberWithBool:[[notification name] isEqualToString:NSPreferencePaneDoUnselectNotification]]];
 }
 
+// Nothing of a pane is on screen while its helper starts: the user may go elsewhere or quit.
+- (void)cancelOpeningRemotePane
+{
+    if (_remoteNavigation == nil)
+        return;
+    [_remoteNavigation release];
+    _remoteNavigation = nil;
+    [_remote stop];
+    [_remote release];
+    _remote = nil;
+    _navigating = NO;
+}
+
 - (NSApplicationTerminateReply)requestApplicationTermination
 {
+    [self cancelOpeningRemotePane];
     if (_navigating || _leaveController != nil)
         return NSTerminateCancel;
     _navigating = YES;
@@ -530,6 +595,9 @@ done:
     }
     [_currentController release];
     _currentController = nil;
+    [_remote stop];
+    [_remote release];
+    _remote = nil;
     [_currentPane release];
     _currentPane = nil;
     [_delegate preferencesWindow:self helpItemsChanged:nil];
@@ -700,6 +768,11 @@ done:
         return NO;
     }
 
+    return [self showLoadedPane:pane controller:controller view:view];
+}
+
+- (BOOL)showLoadedPane:(SPPane *)pane controller:(NSPreferencePane *)controller view:(NSView *)view
+{
     if ([_catalog addPane:pane])
         [_delegate preferencesWindowDidAddPane:self];
     [controller willSelect];
@@ -727,6 +800,58 @@ done:
     [[NSUserDefaults standardUserDefaults] setObject:pane.identifier forKey:@"LastSelectedPane"];
     [self publishStaticHelpItems:pane];
     return YES;
+}
+
+- (void)remotePaneDidLoad:(SPRemotePane *)controller
+{
+    if (controller != _remote || _remoteNavigation == nil)
+        return;
+
+    SPNavigation *navigation = _remoteNavigation;
+    _remoteNavigation = nil;
+    if ([self showLoadedPane:navigation->pane controller:controller view:[controller mainView]]) {
+        if (navigation->historyIndex < 0)
+            [self recordHistory:navigation->pane];
+        [self completeNavigation:navigation];
+    }
+    [navigation release];
+}
+
+- (void)remotePane:(SPRemotePane *)controller failed:(NSString *)message
+{
+    if (controller != _remote)
+        return;
+    SPPane *pane = [_currentPane retain];
+    if (pane == nil && _remoteNavigation != nil)
+        pane = [_remoteNavigation->pane retain];
+    if (_leaveController == controller)
+        [controller replyToShouldUnselect:NO];
+    [_remoteNavigation release];
+    _remoteNavigation = nil;
+    [_pendingNavigation release];
+    _pendingNavigation = nil;
+    _navigating = YES;
+    [self leaveCurrentPane];
+    [self enterGrid];
+    [self updateNavigationButtons];
+    [self showPaneError:pane detail:message];
+    _navigating = NO;
+    [pane release];
+}
+
+- (BOOL)remotePaneShouldForceQuit:(SPRemotePane *)controller whileOpening:(BOOL)opening
+{
+    if (controller != _remote)
+        return NO;
+    NSAlert *alert = [[NSAlert alloc] init];
+    [alert setMessageText:opening ?
+        NSLocalizedString(@"The preference pane is taking a long time to open.", nil) :
+        NSLocalizedString(@"The preference pane is taking a long time to close.", nil)];
+    [alert addButtonWithTitle:NSLocalizedString(@"Wait", nil)];
+    [alert addButtonWithTitle:NSLocalizedString(@"Force Quit Pane", nil)];
+    NSInteger answer = [alert runModal];
+    [alert release];
+    return answer == NSAlertSecondButtonReturn;
 }
 
 #pragma mark Search
