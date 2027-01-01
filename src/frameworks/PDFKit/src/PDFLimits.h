@@ -11,13 +11,14 @@ typedef enum {
     DarlingPDFLimitDocumentAnnotations,
     DarlingPDFLimitValues,
     DarlingPDFLimitBytes,
+    DarlingPDFLimitKeywords,
 } DarlingPDFLimit;
 
 // `logged` is the document's own, zero at first.
 static inline void DarlingPDFNoteLimit(unsigned *logged, DarlingPDFLimit limit)
 {
     static const char *const what[] = {"text", "outline items", "annotations on a page",
-        "annotations", "annotation values", "annotation bytes"};
+        "annotations", "annotation values", "annotation bytes", "keywords"};
     if (*logged & (1u << limit))
         return;
     *logged |= 1u << limit;

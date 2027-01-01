@@ -22,6 +22,7 @@
 #import <PDFKit/PDFPage.h>
 #import "PDFPageInternal.h"
 #import "PDFSelectionInternal.h"
+#import "PDFLimits.h"
 #import <darling-stub-forwarding.h>
 #import <objc/runtime.h>
 #include <limits.h>
@@ -97,7 +98,11 @@ static void loadInfoDate(CGPDFDictionaryRef info, const char *pdfKey,
     }
 }
 
-static void loadInfoKeywords(CGPDFDictionaryRef info, NSMutableDictionary *dest)
+// Keywords are a few words each document lists. Every part of the text between separators is made a string of its
+// own, so no more parts than this are read.
+static const NSUInteger maximumKeywordParts = 10000;
+
+static void loadInfoKeywords(CGPDFDictionaryRef info, NSMutableDictionary *dest, unsigned *limitsLogged)
 {
     CGPDFStringRef pdfStr = NULL;
     if (!CGPDFDictionaryGetString(info, "Keywords", &pdfStr) || pdfStr == NULL)
@@ -107,9 +112,18 @@ static void loadInfoKeywords(CGPDFDictionaryRef info, NSMutableDictionary *dest)
         return;
     NSCharacterSet *seps = [NSCharacterSet characterSetWithCharactersInString:@",;"];
     NSCharacterSet *ws = [NSCharacterSet whitespaceAndNewlineCharacterSet];
-    NSArray *parts = [(NSString *)raw componentsSeparatedByCharactersInSet:seps];
-    NSMutableArray *keywords = [[NSMutableArray alloc] initWithCapacity:[parts count]];
-    for (NSString *part in parts) {
+    NSString *text = (NSString *)raw;
+    NSUInteger length = [text length], start = 0;
+    NSMutableArray *keywords = [[NSMutableArray alloc] init];
+    for (NSUInteger parts = 0; start < length; parts++) {
+        if (parts == maximumKeywordParts) {
+            DarlingPDFNoteLimit(limitsLogged, DarlingPDFLimitKeywords);
+            break;
+        }
+        NSRange separator = [text rangeOfCharacterFromSet:seps options:0 range:NSMakeRange(start, length - start)];
+        NSUInteger end = separator.location == NSNotFound ? length : separator.location;
+        NSString *part = [text substringWithRange:NSMakeRange(start, end - start)];
+        start = end + 1;
         NSString *trimmed = [part stringByTrimmingCharactersInSet:ws];
         if ([trimmed length] > 0)
             [keywords addObject:trimmed];
@@ -280,7 +294,7 @@ static void loadInfoKeywords(CGPDFDictionaryRef info, NSMutableDictionary *dest)
         loadInfoString(info, "Subject", PDFDocumentSubjectAttribute, dict);
         loadInfoString(info, "Creator", PDFDocumentCreatorAttribute, dict);
         loadInfoString(info, "Producer", PDFDocumentProducerAttribute, dict);
-        loadInfoKeywords(info, dict);
+        loadInfoKeywords(info, dict, &_reader->_limitsLogged);
         loadInfoDate(info, "CreationDate", PDFDocumentCreationDateAttribute, dict);
         loadInfoDate(info, "ModDate", PDFDocumentModificationDateAttribute, dict);
     }
