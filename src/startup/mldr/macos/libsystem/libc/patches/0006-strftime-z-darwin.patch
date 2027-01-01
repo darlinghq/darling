@@ -1,16 +1,28 @@
 --- a/src/time/strftime.c
 +++ b/src/time/strftime.c
-@@ -9,6 +9,9 @@
+@@ -8,6 +8,11 @@
+ #include <limits.h>
  #include "locale_impl.h"
  #include "time_impl.h"
- 
++
 +/* localtime.c: minus the DST offset from UTC */
 +extern long __darwin_altzone;
-+
++/* localtime.c's mktime */
++extern time_t __ls_tz_mktime(struct tm *);
+ 
  static int is_leap(int y)
  {
- 	/* Avoid overflow */
-@@ -172,19 +175,23 @@
+@@ -124,7 +129,8 @@
+ 		fmt = "%H:%M";
+ 		goto recu_strftime;
+ 	case 's':
+-		val = __tm_to_secs(tm) - tm->__tm_gmtoff;
++		/* as Darwin: mktime of a copy, in the zone TZ names; tm_gmtoff is not read */
++		{ struct tm copy = *tm; val = __ls_tz_mktime(&copy); }
+ 		width = 1;
+ 		goto number;
+ 	case 'S':
+@@ -172,19 +178,23 @@
  		width = 4;
  		goto number;
  	case 'z':
@@ -39,7 +51,7 @@
  		goto string;
  	case '%':
  		*l = 1;
-@@ -221,6 +228,7 @@
+@@ -221,6 +231,7 @@
  	const char *t;
  	int pad, plus;
  	unsigned long width;

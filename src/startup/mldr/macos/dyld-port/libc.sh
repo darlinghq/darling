@@ -90,6 +90,7 @@ check_all() { # root: the positive suite against one libSystem root; nonzero on 
 	for f in hugecount trunc60 badidx nofooter ver0 ruleonly int64min; do
 		same "$root" "tz probe crafted file $f" tz_probe "$W/tzf/$f" || return 1; nonempty "tz probe $f" || return 1
 	done
+	same "$root" "tz probe seconds of a hand-filled tm" tz_probe -seconds || return 1; nonempty "tz probe seconds" || return 1
 	same "$root" "tz probe before any tzset" tz_probe -initial || return 1; nonempty "tz probe initial" || return 1
 	for _ in 1 2 3; do # a race: one run without the locks passes now and then
 		same "$root" "tz probe threads" tz_probe -threads || return 1
@@ -230,6 +231,7 @@ mutate tz_strftime_z_gmtoff ours libc/patches/0006-strftime-z-darwin.patch 's/lo
 mutate tz_strftime_z_standard_only ours libc/patches/0006-strftime-z-darwin.patch 's/long off = tm->tm_isdst ? -__darwin_altzone : -timezone,/long off = -timezone,/' 'FAIL: tz probe TZ='
 mutate tz_strftime_Z_dst_name ours libc/patches/0006-strftime-z-darwin.patch 's/tzname\[tm->tm_isdst > 0\]/tzname[0]/' 'FAIL: tz probe TZ='
 mutate tz_strftime_no_tzset ours libc/patches/0006-strftime-z-darwin.patch 's|^+\ttzset(); /\*.*$|+\t(void)0;|' 'FAIL: tz probe before any tzset differs'
+mutate tz_strftime_s_uses_gmtoff ours libc/patches/0006-strftime-z-darwin.patch 's/val = __ls_tz_mktime(&copy);/val = __tm_to_secs(tm) - tm->__tm_gmtoff;/' 'FAIL: tz probe seconds of a hand-filled tm differs'
 mutate tz_env_read_unlocked ours libc/glue/tz.c 's/^\tlibsystem_[unlock]*(&__env_lock_word);$/\t(void)0;/' 'FAIL: tz probe setenv races differs'
 mutate tz_env_writes_unlocked ours libc/patches/0004-env-one-rm-add.patch 's/^+\(\t\)libsystem_[unlock]*(&__env_lock_word);/+\1(void)0;/' 'FAIL: tz probe setenv races differs'
 mutate tz_unsetenv_unlocked ours libc/patches/0004-env-one-rm-add.patch '/^+++ b\/src\/env\/unsetenv.c/,$s/^+\(\t\)libsystem_[unlock]*(&__env_lock_word);/+\1(void)0;/' 'FAIL: tz probe setenv races differs'

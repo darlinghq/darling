@@ -42,6 +42,20 @@ static void at(long long stamp)
 	printf(" [%04d-%02d-%02d %02d:%02d %s | %s | %s]", tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday, tm.tm_hour, tm.tm_min, f, d0, d1);
 }
 
+/* %s of a tm filled by hand, and of one moved across a DST change: the zone decides, not tm_gmtoff */
+static void seconds(void)
+{
+	static const char *z[] = { "Europe/Berlin", "America/New_York" };
+	for (int i = 0; i < 2; i++) {
+		struct tm tm, l; char f[32]; time_t t = 1700000000; /* November 2023, standard time */
+		setenv("TZ", z[i], 1); tzset();
+		memset(&tm, 0, sizeof tm); tm.tm_year = 126; tm.tm_mon = 6; tm.tm_mday = 3; tm.tm_hour = 12; tm.tm_isdst = -1;
+		strftime(f, sizeof f, "%s", &tm); printf("%s: by hand %s", z[i], f);
+		localtime_r(&t, &l); l.tm_mday += 250; l.tm_isdst = -1; /* into the next summer */
+		strftime(f, sizeof f, "%s", &l); printf(", moved %s, gmtoff still %ld\n", f, l.tm_gmtoff);
+	}
+}
+
 /* every zone name in the file argv[2], one per line: tzname, timezone and instants before, inside and after the transitions */
 static void sweep(const char *list)
 {
@@ -206,6 +220,7 @@ int main(int argc, char **argv)
 {
 	const char *tz = argc > 1 ? argv[1] : "-unset";
 	if (!strcmp(tz, "-initial")) { initial(); return 0; }
+	if (!strcmp(tz, "-seconds")) { seconds(); return 0; }
 	if (!strcmp(tz, "-threads")) { threads(); return 0; }
 	if (!strcmp(tz, "-setenv")) { env_races(); return 0; }
 	if (!strcmp(tz, "-longname")) { long_name(argc > 2 ? atoi(argv[2]) : 511, argc > 3 ? argv[3] : 0); return 0; }
