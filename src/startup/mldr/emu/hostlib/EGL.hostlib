@@ -38,3 +38,8 @@ fn eglSwapBuffersWithDamageEXT 3:in 3:n=4
 # what a device handle points to, for the thunk that returns one as an EGLAttrib
 source typedef struct darling_egl_device DarlingEGLDevice;
 type DarlingEGLDevice
+# the GL function that reads an EGLImage: its argument is a handle the guest got from eglCreateImageKHR
+include <GLES2/gl2.h>
+include <GLES2/gl2ext.h>
+cflags -DGL_GLEXT_PROTOTYPES
+proc glEGLImageTargetTexture2DOES

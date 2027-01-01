@@ -63,6 +63,7 @@ static const char strings[] =
 	"unsigned int (void *)\0"
 	"unsigned int (int)\0"
 	"int (void *, void *, int)\0"
+	"void (unsigned int, void *)\0"
 	"struct darling_egl_device\0"
 	"DarlingEGLDevice\0"
 	"eglBindAPI\0"
@@ -123,6 +124,7 @@ static const char strings[] =
 	"eglWaitNative\0"
 	"eglWaitSync\0"
 	"eglWaitSyncKHR\0"
+	"glEGLImageTargetTexture2DOES\0"
 	;
 
 static const struct emu_hl_type types[] = {
@@ -185,7 +187,8 @@ static const struct emu_hl_type types[] = {
 	/* 56 */ { EMU_HL_FUNCTION, 0, 1, 108, 1, { 0, 0, 0 }, { 0, 0, 0 }, 1568 /* unsigned int (void *) */ },
 	/* 57 */ { EMU_HL_FUNCTION, 0, 1, 109, 1, { 0, 0, 0 }, { 0, 0, 0 }, 1590 /* unsigned int (int) */ },
 	/* 58 */ { EMU_HL_FUNCTION, 0, 5, 110, 3, { 0, 0, 0 }, { 0, 0, 0 }, 1609 /* int (void *, void *, int) */ },
-	/* 59 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 1635 /* struct darling_egl_device */ },
+	/* 59 */ { EMU_HL_FUNCTION, 0, 4, 113, 2, { 0, 0, 0 }, { 0, 0, 0 }, 1635 /* void (unsigned int, void *) */ },
+	/* 60 */ { EMU_HL_OPAQUE, 0, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 1663 /* struct darling_egl_device */ },
 };
 
 static const struct emu_hl_field fields[] = {
@@ -200,7 +203,7 @@ static const uint16_t params[] = {
 	5, 3, 1, 3, 17, 1, 3, 7, 39, 3, 3, 5, 42, 3, 10, 10,
 	3, 3, 3, 3, 3, 5, 5, 9, 10, 3, 5, 42, 3, 5, 5, 51,
 	52, 10, 3, 3, 5, 5, 3, 3, 7, 5, 3, 5, 3, 5, 3, 3,
-	5,
+	5, 1, 3,
 };
 
 static const struct emu_hl_ann anns[] = {
@@ -236,68 +239,69 @@ static const struct emu_hl_ann anns[] = {
 };
 
 static const struct emu_hl_named named[] = {
-	{ 1661 /* DarlingEGLDevice */, 59 },
+	{ 1689 /* DarlingEGLDevice */, 60 },
 };
 
 static const struct emu_hl_func funcs[] = {
-	{ 1678 /* eglBindAPI */, 0, 0, 0 },
-	{ 1689 /* eglBindTexImage */, 2, 0, 0 },
-	{ 1705 /* eglChooseConfig */, 6, 0, 4 },
-	{ 1721 /* eglClientWaitSync */, 11, 4, 0 },
-	{ 1739 /* eglClientWaitSyncKHR */, 11, 4, 0 },
-	{ 1760 /* eglCopyBuffers */, 13, 4, 0 },
-	{ 1775 /* eglCreateContext */, 15, 4, 1 },
-	{ 1792 /* eglCreateImage */, 16, 5, 1 },
-	{ 1807 /* eglCreateImageKHR */, 19, 6, 1 },
-	{ 1825 /* eglCreatePbufferFromClientBuffer */, 20, 7, 1 },
-	{ 1858 /* eglCreatePbufferSurface */, 21, 8, 1 },
-	{ 1882 /* eglCreatePixmapSurface */, 22, 9, 1 },
-	{ 1905 /* eglCreatePlatformPixmapSurface */, 23, 10, 1 },
-	{ 1936 /* eglCreatePlatformWindowSurface */, 23, 11, 1 },
-	{ 1967 /* eglCreateSync */, 24, 12, 1 },
-	{ 1981 /* eglCreateSyncKHR */, 25, 13, 1 },
-	{ 1998 /* eglCreateWindowSurface */, 22, 14, 1 },
-	{ 2021 /* eglDestroyContext */, 26, 15, 0 },
-	{ 2039 /* eglDestroyImage */, 26, 15, 0 },
-	{ 2055 /* eglDestroyImageKHR */, 26, 15, 0 },
-	{ 2074 /* eglDestroySurface */, 26, 15, 0 },
-	{ 2092 /* eglDestroySync */, 26, 15, 0 },
-	{ 2107 /* eglDestroySyncKHR */, 26, 15, 0 },
-	{ 2125 /* eglDupNativeFenceFDANDROID */, 27, 15, 0 },
-	{ 2152 /* eglGetConfigAttrib */, 28, 15, 0 },
-	{ 2171 /* eglGetConfigs */, 29, 15, 3 },
-	{ 2185 /* eglGetCurrentContext */, 30, 18, 0 },
-	{ 2206 /* eglGetCurrentDisplay */, 30, 18, 0 },
-	{ 2227 /* eglGetCurrentSurface */, 31, 18, 0 },
-	{ 2248 /* eglGetDisplay */, 32, 18, 0 },
-	{ 2262 /* eglGetError */, 33, 18, 0 },
-	{ 2274 /* eglGetPlatformDisplay */, 34, 18, 1 },
-	{ 2296 /* eglGetPlatformDisplayEXT */, 35, 19, 1 },
-	{ 2321 /* eglGetProcAddress */, 36, 20, 0 },
-	{ 2339 /* eglGetSyncAttrib */, 41, 20, 0 },
-	{ 2356 /* eglInitialize */, 44, 20, 0 },
-	{ 2370 /* eglMakeCurrent */, 45, 20, 0 },
-	{ 2385 /* eglQueryAPI */, 46, 20, 0 },
-	{ 2397 /* eglQueryContext */, 28, 20, 0 },
-	{ 2413 /* eglQueryDeviceStringEXT */, 47, 20, 0 },
-	{ 2437 /* eglQueryDevicesEXT */, 48, 20, 0 },
-	{ 2456 /* eglQueryDisplayAttribEXT */, 49, 20, 0 },
-	{ 2481 /* eglQueryDmaBufModifiersEXT */, 50, 20, 5 },
-	{ 2508 /* eglQueryString */, 47, 25, 0 },
-	{ 2523 /* eglQuerySurface */, 28, 25, 0 },
-	{ 2539 /* eglReleaseTexImage */, 2, 25, 0 },
-	{ 2558 /* eglReleaseThread */, 46, 25, 0 },
-	{ 2575 /* eglSurfaceAttrib */, 53, 25, 0 },
-	{ 2592 /* eglSwapBuffers */, 26, 25, 0 },
-	{ 2607 /* eglSwapBuffersWithDamageEXT */, 54, 25, 2 },
-	{ 2635 /* eglSwapBuffersWithDamageKHR */, 54, 27, 2 },
-	{ 2663 /* eglSwapInterval */, 55, 29, 0 },
-	{ 2679 /* eglTerminate */, 56, 29, 0 },
-	{ 2692 /* eglWaitClient */, 46, 29, 0 },
-	{ 2706 /* eglWaitGL */, 46, 29, 0 },
-	{ 2716 /* eglWaitNative */, 57, 29, 0 },
-	{ 2730 /* eglWaitSync */, 2, 29, 0 },
-	{ 2742 /* eglWaitSyncKHR */, 58, 29, 0 },
+	{ 1706 /* eglBindAPI */, 0, 0, 0 },
+	{ 1717 /* eglBindTexImage */, 2, 0, 0 },
+	{ 1733 /* eglChooseConfig */, 6, 0, 4 },
+	{ 1749 /* eglClientWaitSync */, 11, 4, 0 },
+	{ 1767 /* eglClientWaitSyncKHR */, 11, 4, 0 },
+	{ 1788 /* eglCopyBuffers */, 13, 4, 0 },
+	{ 1803 /* eglCreateContext */, 15, 4, 1 },
+	{ 1820 /* eglCreateImage */, 16, 5, 1 },
+	{ 1835 /* eglCreateImageKHR */, 19, 6, 1 },
+	{ 1853 /* eglCreatePbufferFromClientBuffer */, 20, 7, 1 },
+	{ 1886 /* eglCreatePbufferSurface */, 21, 8, 1 },
+	{ 1910 /* eglCreatePixmapSurface */, 22, 9, 1 },
+	{ 1933 /* eglCreatePlatformPixmapSurface */, 23, 10, 1 },
+	{ 1964 /* eglCreatePlatformWindowSurface */, 23, 11, 1 },
+	{ 1995 /* eglCreateSync */, 24, 12, 1 },
+	{ 2009 /* eglCreateSyncKHR */, 25, 13, 1 },
+	{ 2026 /* eglCreateWindowSurface */, 22, 14, 1 },
+	{ 2049 /* eglDestroyContext */, 26, 15, 0 },
+	{ 2067 /* eglDestroyImage */, 26, 15, 0 },
+	{ 2083 /* eglDestroyImageKHR */, 26, 15, 0 },
+	{ 2102 /* eglDestroySurface */, 26, 15, 0 },
+	{ 2120 /* eglDestroySync */, 26, 15, 0 },
+	{ 2135 /* eglDestroySyncKHR */, 26, 15, 0 },
+	{ 2153 /* eglDupNativeFenceFDANDROID */, 27, 15, 0 },
+	{ 2180 /* eglGetConfigAttrib */, 28, 15, 0 },
+	{ 2199 /* eglGetConfigs */, 29, 15, 3 },
+	{ 2213 /* eglGetCurrentContext */, 30, 18, 0 },
+	{ 2234 /* eglGetCurrentDisplay */, 30, 18, 0 },
+	{ 2255 /* eglGetCurrentSurface */, 31, 18, 0 },
+	{ 2276 /* eglGetDisplay */, 32, 18, 0 },
+	{ 2290 /* eglGetError */, 33, 18, 0 },
+	{ 2302 /* eglGetPlatformDisplay */, 34, 18, 1 },
+	{ 2324 /* eglGetPlatformDisplayEXT */, 35, 19, 1 },
+	{ 2349 /* eglGetProcAddress */, 36, 20, 0 },
+	{ 2367 /* eglGetSyncAttrib */, 41, 20, 0 },
+	{ 2384 /* eglInitialize */, 44, 20, 0 },
+	{ 2398 /* eglMakeCurrent */, 45, 20, 0 },
+	{ 2413 /* eglQueryAPI */, 46, 20, 0 },
+	{ 2425 /* eglQueryContext */, 28, 20, 0 },
+	{ 2441 /* eglQueryDeviceStringEXT */, 47, 20, 0 },
+	{ 2465 /* eglQueryDevicesEXT */, 48, 20, 0 },
+	{ 2484 /* eglQueryDisplayAttribEXT */, 49, 20, 0 },
+	{ 2509 /* eglQueryDmaBufModifiersEXT */, 50, 20, 5 },
+	{ 2536 /* eglQueryString */, 47, 25, 0 },
+	{ 2551 /* eglQuerySurface */, 28, 25, 0 },
+	{ 2567 /* eglReleaseTexImage */, 2, 25, 0 },
+	{ 2586 /* eglReleaseThread */, 46, 25, 0 },
+	{ 2603 /* eglSurfaceAttrib */, 53, 25, 0 },
+	{ 2620 /* eglSwapBuffers */, 26, 25, 0 },
+	{ 2635 /* eglSwapBuffersWithDamageEXT */, 54, 25, 2 },
+	{ 2663 /* eglSwapBuffersWithDamageKHR */, 54, 27, 2 },
+	{ 2691 /* eglSwapInterval */, 55, 29, 0 },
+	{ 2707 /* eglTerminate */, 56, 29, 0 },
+	{ 2720 /* eglWaitClient */, 46, 29, 0 },
+	{ 2734 /* eglWaitGL */, 46, 29, 0 },
+	{ 2744 /* eglWaitNative */, 57, 29, 0 },
+	{ 2758 /* eglWaitSync */, 2, 29, 0 },
+	{ 2770 /* eglWaitSyncKHR */, 58, 29, 0 },
+	{ 2785 /* glEGLImageTargetTexture2DOES */, 59, 29, 0 },
 };
 
 static const struct emu_hl_type_layout arm64_types[] = {
@@ -311,6 +315,7 @@ static const struct emu_hl_type_layout arm64_types[] = {
 	{ 8, 8 }, { 8, 8 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
 	{ 0, 0 }, { 0, 0 }, { 0, 0 }, { 8, 8 }, { 8, 8 }, { 0, 0 },
 	{ 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 }, { 0, 0 },
+	{ 0, 0 },
 };
 static const uint32_t arm64_field_offsets[] = {
 	0,
