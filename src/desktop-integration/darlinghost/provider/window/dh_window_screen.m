@@ -11,8 +11,9 @@
 @public
 	os_unfair_lock lock;
 	dhd *d; void *win; void (*event)(void *, const dh_event *); void (*wake)(void *);
+	dhw_set_body todo[DH_WSET_HIDE + 1]; uint32_t asked; // the newest request of each kind that main has not done yet (bits 1 << what), so a guest cannot pile up work
 	NSWindow *nsw; NSView *view; // main only from here on
-	uint32_t w, h, scale, buttons;
+	uint32_t w, h, scale, max_w, max_h, buttons;
 	uint64_t down[4]; // the keys whose KEY_DOWN was sent
 }
 @end
@@ -62,12 +63,16 @@ static int32_t scalar_of(NSString *s) { // the first scalar; 0 for none and for 
 }
 - (void)windowDidResize:(NSNotification *)n { // by the user; size: has stored the size it sets, so its own change is not sent
 	(void)n; NSSize c = view.bounds.size;
-	uint32_t nw = (uint32_t)fmax(lround(c.width * scale / 100.0), 1), nh = (uint32_t)fmax(lround(c.height * scale / 100.0), 1);
+	uint32_t nw = (uint32_t)fmin(fmax(lround(c.width * scale / 100.0), 1), max_w), nh = (uint32_t)fmin(fmax(lround(c.height * scale / 100.0), 1), max_h);
 	if (!scale || (nw == w && nh == h)) return;
 	w = nw; h = nh;
 	[self send:(dh_event){ .type = DH_EV_RESIZE, .x = (int32_t)w, .y = (int32_t)h, .code = scale } at:NSProcessInfo.processInfo.systemUptime];
 }
-- (void)size:(uint32_t)nw h:(uint32_t)nh scale:(uint32_t)s { w = nw; h = nh; scale = s; [nsw setContentSize:NSMakeSize(nw * 100.0 / s, nh * 100.0 / s)]; }
+- (void)size:(uint32_t)nw h:(uint32_t)nh scale:(uint32_t)s {
+	w = nw; h = nh; scale = s;
+	nsw.contentMaxSize = NSMakeSize(floor(max_w * 100.0 / s), floor(max_h * 100.0 / s)); // the shared pixels end there
+	[nsw setContentSize:NSMakeSize(nw * 100.0 / s, nh * 100.0 / s)];
+}
 @end
 
 @implementation DHSView
@@ -138,7 +143,8 @@ dhs_win *dhs_open(const dhw_seam_cfg *c, dhd *d) {
 		CALayer *l = [CALayer layer]; l.contentsGravity = kCAGravityResize; if (!clear) l.backgroundColor = CGColorGetConstantColor(kCGColorWhite);
 		v.layer = l; v.wantsLayer = YES; // a layer of our own: AppKit draws nothing into it
 		o->view = v; o->nsw.contentView = v; [o->nsw makeFirstResponder:v];
-		o->w = w; o->h = h; o->scale = scale;
+		o->w = w; o->h = h; o->scale = scale; o->max_w = mw; o->max_h = mh;
+		o->nsw.collectionBehavior = NSWindowCollectionBehaviorFullScreenNone; // full screen would not keep to the maximum
 		o->nsw.contentMaxSize = NSMakeSize(floor(mw * 100.0 / scale), floor(mh * 100.0 / scale)); // the shared pixels end there
 		[o->nsw center];
 	});
@@ -160,24 +166,37 @@ void dhs_surface(dhs_win *p, IOSurfaceRef s) {
 	});
 }
 
-void dhs_set(dhs_win *p, const dhw_set_body *b0) {
-	DHSWindow *o = (__bridge DHSWindow *)(void *)p; dhw_set_body b = *b0;
-	NSString *t = b.what == DH_WSET_TITLE ? [[NSString alloc] initWithBytes:b0->title length:b0->title_len encoding:NSUTF8StringEncoding] : nil;
+static void apply(DHSWindow *o, const dhw_set_body *b) {
+	switch (b->what) {
+	case DH_WSET_TITLE: o->nsw.title = [[NSString alloc] initWithBytes:b->title length:b->title_len encoding:NSUTF8StringEncoding] ?: @""; break;
+	case DH_WSET_SHOW:
+		if (!activates || o->nsw.level != NSNormalWindowLevel) { [o->nsw orderFrontRegardless]; break; }
+		[o->nsw makeKeyAndOrderFront:nil]; [NSApp activateIgnoringOtherApps:YES]; break;
+	case DH_WSET_HIDE: [o->nsw orderOut:nil]; break;
+	case DH_WSET_FRAME: {
+		[o size:b->w h:b->h scale:b->scale_pct];
+		NSRect c = [o->nsw contentRectForFrameRect:o->nsw.frame];
+		c.origin = NSMakePoint(b->x, NSMaxY(NSScreen.screens.firstObject.frame) - b->y - c.size.height); // x, y: the top-left corner of the content
+		[o->nsw setFrameOrigin:[o->nsw frameRectForContentRect:c].origin];
+	}
+	}
+}
+
+// Title and frame are done before show or hide, of which only the later one counts.
+void dhs_set(dhs_win *p, const dhw_set_body *b) {
+	DHSWindow *o = (__bridge DHSWindow *)(void *)p;
+	os_unfair_lock_lock(&o->lock);
+	int waiting = o->asked != 0;
+	if (b->what == DH_WSET_SHOW || b->what == DH_WSET_HIDE) o->asked &= ~(1u << DH_WSET_SHOW | 1u << DH_WSET_HIDE);
+	o->todo[b->what] = *b; o->asked |= 1u << b->what;
+	os_unfair_lock_unlock(&o->lock);
+	if (waiting) return;
 	dispatch_async(dispatch_get_main_queue(), ^{
-		if (!o->nsw) return;
-		switch (b.what) {
-		case DH_WSET_TITLE: o->nsw.title = t ?: @""; break;
-		case DH_WSET_SHOW:
-			if (!activates || o->nsw.level != NSNormalWindowLevel) { [o->nsw orderFrontRegardless]; break; }
-			[o->nsw makeKeyAndOrderFront:nil]; [NSApp activateIgnoringOtherApps:YES]; break;
-		case DH_WSET_HIDE: [o->nsw orderOut:nil]; break;
-		case DH_WSET_FRAME: {
-			[o size:b.w h:b.h scale:b.scale_pct];
-			NSRect c = [o->nsw contentRectForFrameRect:o->nsw.frame];
-			c.origin = NSMakePoint(b.x, NSMaxY(NSScreen.screens.firstObject.frame) - b.y - c.size.height); // x, y: the top-left corner of the content
-			[o->nsw setFrameOrigin:[o->nsw frameRectForContentRect:c].origin];
-		}
-		}
+		dhw_set_body t[DH_WSET_HIDE + 1];
+		os_unfair_lock_lock(&o->lock);
+		uint32_t go = o->asked; memcpy(t, o->todo, sizeof t); o->asked = 0;
+		os_unfair_lock_unlock(&o->lock);
+		for (uint32_t k = DH_WSET_TITLE; k <= DH_WSET_HIDE; k++) if (o->nsw && (go & 1u << k)) apply(o, &t[k]);
 	});
 }
 
