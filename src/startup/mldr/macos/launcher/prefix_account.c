@@ -1,0 +1,138 @@
+/* SPDX-License-Identifier: GPL-3.0-only */
+/* Account files for a new prefix. The text is the one the Linux launcher writes (src/startup/darling.c, formatPasswd). */
+#include "prefix_account.h"
+#include <errno.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#define GUEST_LOGIN_SHELL "/bin/zsh"
+
+static int name_ok(const char *s)
+{
+	return s && *s && !strpbrk(s, ":\n\r/");
+}
+
+static void real_name(const struct pfx_account *a, char *out, size_t len)
+{
+	const char *name = a->gecos ? a->gecos : "";
+	size_t n = strcspn(name, ",");
+
+	if (n == 0) {
+		name = a->name;
+		n = strlen(name);
+	}
+	if (n >= len) n = len - 1;
+	for (size_t i = 0; i < n; i++)
+		out[i] = (name[i] == ':' || name[i] == '\n' || name[i] == '\r') ? ' ' : name[i];
+	out[n] = '\0';
+}
+
+static int format_passwd(char *buf, size_t len, const struct pfx_account *a, int master)
+{
+	char rn[256];
+	real_name(a, rn, sizeof rn);
+	if (master)
+		return snprintf(buf, len,
+			"root:*:0:0::0:0:System Administrator:/var/root:/bin/sh\n"
+			"%s:*:%u:%u::0:0:%s:/Users/%s:" GUEST_LOGIN_SHELL "\n", a->name, (unsigned) a->uid, (unsigned) a->gid, rn, a->name);
+	return snprintf(buf, len,
+		"root:*:0:0:System Administrator:/var/root:/bin/sh\n"
+		"%s:*:%u:%u:%s:/Users/%s:" GUEST_LOGIN_SHELL "\n", a->name, (unsigned) a->uid, (unsigned) a->gid, rn, a->name);
+}
+
+/* The groups macOS 15 lists; `user` marks those the first administrator account is a member of. */
+static const struct { const char *name; int gid; const char *members; int user; } groups[] = {
+	{ "nobody", -2, "", 0 }, { "nogroup", -1, "", 0 }, { "wheel", 0, "root", 0 }, { "daemon", 1, "root", 0 },
+	{ "kmem", 2, "root", 0 }, { "sys", 3, "root", 0 }, { "tty", 4, "root", 0 }, { "operator", 5, "root", 0 },
+	{ "mail", 6, "", 0 }, { "bin", 7, "", 0 }, { "procview", 8, "root", 0 }, { "procmod", 9, "root", 0 },
+	{ "owner", 10, "", 0 }, { "everyone", 12, "", 1 }, { "group", 16, "", 0 }, { "staff", 20, "root", 1 },
+	{ "_appstore", 33, "", 1 }, { "localaccounts", 61, "", 1 }, { "_appserverusr", 79, "", 1 }, { "admin", 80, "root", 1 },
+	{ "_appserveradm", 81, "", 1 }, { "_lpadmin", 98, "", 1 }, { "_lpoperator", 100, "", 1 }, { "_developer", 204, "", 1 },
+	{ "_analyticsusers", 250, "", 1 },
+};
+
+/* A primary gid that macOS has no group for gets one named after the user, so that it still resolves. */
+static int format_group(char *buf, size_t len, const struct pfx_account *a)
+{
+	size_t used = 0;
+	int listed = 0;
+	for (size_t i = 0; i < sizeof groups / sizeof groups[0]; i++) {
+		const char *user = groups[i].user ? a->name : "";
+		int n = snprintf(buf + used, used < len ? len - used : 0, "%s:*:%d:%s%s%s\n", groups[i].name, groups[i].gid,
+			groups[i].members, (*groups[i].members && *user) ? "," : "", user);
+		if (n < 0) return n;
+		used += n;
+		listed |= groups[i].gid == (int) a->gid;
+	}
+	if (!listed) {
+		int n = snprintf(buf + used, used < len ? len - used : 0, "%s:*:%u:%s\n", a->name, (unsigned) a->gid, a->name);
+		if (n < 0) return n;
+		used += n;
+	}
+	return (int) used;
+}
+
+/* Opens the directory REL below ROOT one component at a time. A link in the way is an error, so nothing is reached outside
+ * the prefix; a missing directory is made. */
+static int open_dir(int root, const char *rel)
+{
+	char copy[256];
+	int fd = dup(root);
+
+	if (strlen(rel) >= sizeof copy) { close(fd); errno = ENAMETOOLONG; return -1; }
+	strcpy(copy, rel);
+	for (char *save, *c = strtok_r(copy, "/", &save); c && fd >= 0; c = strtok_r(NULL, "/", &save)) {
+		int next = openat(fd, c, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+		if (next < 0 && errno == ENOENT && mkdirat(fd, c, 0755) == 0)
+			next = openat(fd, c, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);
+		close(fd);
+		fd = next;
+	}
+	return fd;
+}
+
+/* Creates NAME in DIR with CONTENT and mode 0644, complete or not at all; an existing NAME of any kind is success and stays.
+ * The content goes to a temporary name first and is linked in, so two first launches at once never see half a file. */
+static int create_file(int dir, const char *name, const char *content)
+{
+	char tmp[128];
+	size_t len = strlen(content);
+	int rc = -1, fd;
+
+	snprintf(tmp, sizeof tmp, ".%s.%d.tmp", name, (int) getpid());
+	fd = openat(dir, tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+	if (fd < 0) return -1;
+	if (write(fd, content, len) == (ssize_t) len && fchmod(fd, 0644) == 0 &&
+	    (linkat(dir, tmp, dir, name, 0) == 0 || errno == EEXIST))
+		rc = 0;
+	close(fd);
+	unlinkat(dir, tmp, 0);
+	return rc;
+}
+
+static int open_prefix(const char *prefix)
+{
+	return open(prefix, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+}
+
+int pfx_write_account_files(const char *prefix, const struct pfx_account *acct)
+{
+	char content[8192];
+	int rc = 0, root, etc;
+
+	if (!acct || !name_ok(acct->name)) return -1;
+	if ((root = open_prefix(prefix)) < 0) return -1;
+	if ((etc = open_dir(root, "private/etc")) < 0) { close(root); return -1; }
+	for (int i = 0; i < 3; i++) {
+		static const char *const names[] = { "passwd", "master.passwd", "group" };
+		int n = i == 2 ? format_group(content, sizeof content, acct) : format_passwd(content, sizeof content, acct, i);
+		if (n < 0 || (size_t) n >= sizeof content || create_file(etc, names[i], content) != 0)
+			rc = -1;
+	}
+	close(etc);
+	close(root);
+	return rc;
+}

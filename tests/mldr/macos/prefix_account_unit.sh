@@ -1,0 +1,39 @@
+#!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-only
+# Host unit test of the launcher's prefix preparation, at -O2, for the arch of the machine running it (run it also as `arch -x86_64 $0` under Rosetta).
+# Planted defects are applied to a scratch copy of the source; each must turn the test red. Scratch prefixes are temporary.
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+. "$HERE/../../../src/startup/mldr/macos/host/host_arch.sh"
+REPO="$(cd "$HERE/../../.." && pwd)"
+OUT="${OUT:-$REPO/build-macos/tests}/prefix_account"; SRC="$REPO/src/startup/mldr/macos/launcher"
+rm -rf "$OUT"; mkdir -p "$OUT"
+run() { # SRC_DIR NAME ARCH: builds and runs; output in $OUT/NAME.ARCH.out. 99: did not build
+	local scratch; scratch="$(mktemp -d "$OUT/scratch.XXXXXX")"
+	clang -arch "$3" -O2 -Wall -Werror -I"$1" "$HERE/prefix_account_unit.c" "$1"/prefix_account.c -o "$OUT/$2.$3" || return 99
+	local rc=0
+	perl -e 'alarm 60; exec @ARGV' "$OUT/$2.$3" "$scratch" > "$OUT/$2.$3.out" 2>&1 || rc=$?
+	rm -rf "$scratch"; return $rc
+}
+for a in "$HOST_ARCH"; do
+	echo "== prefix_account $a -O2"
+	run "$SRC" good "$a" || { echo "FAIL: unit test ($a)"; cat "$OUT/good.$a.out"; exit 4; }
+	echo "  ok: $(grep -c '^ok' "$OUT/good.$a.out") checks"
+done
+probe() { # NAME FILE SED_EXPR: the test must fail against the source with this planted defect
+	local d="$OUT/mut_$1"; rm -rf "$d"; mkdir -p "$d"; cp "$SRC"/* "$d/"
+	sed -i '' -e "$3" "$d/$2"
+	cmp -s "$SRC/$2" "$d/$2" && { echo "FAIL: probe $1 changed nothing"; exit 6; }
+	local rc=0; run "$d" "m_$1" "$HOST_ARCH" || rc=$?
+	[ "$rc" != 99 ] || { echo "FAIL: probe $1 did not build"; exit 6; }
+	[ "$rc" != 0 ] || { echo "FAIL: probe $1 was not caught"; exit 6; }
+	echo "  ok: probe $1 caught ($(grep -m1 -E 'FAIL|Assertion' "$OUT/m_$1.$HOST_ARCH.out" || echo crash))"
+}
+echo "== planted defects (each must be caught)"
+probe follow prefix_account.c 's/O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600/O_EXCL | O_CLOEXEC, 0600/;s/linkat(dir, tmp, dir, name, 0) == 0 || errno == EEXIST/rename(tmp, name) == 0/'
+probe dirfollow prefix_account.c 's/O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC);$/O_DIRECTORY | O_CLOEXEC);/'
+probe colon prefix_account.c 's|":\\n\\r/"|"\\n\\r/"|'
+probe gecos prefix_account.c "s/name\[i\] == ':' || //"
+probe mode prefix_account.c 's/fchmod(fd, 0644)/fchmod(fd, 0600)/'
+probe noexcl prefix_account.c 's/ || errno == EEXIST//'
+echo "prefix_account_unit OK"
