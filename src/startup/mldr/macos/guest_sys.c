@@ -25,8 +25,15 @@ bool guest_sys_hits_slot(const struct guest_sys *gs, uint64_t addr, uint64_t len
 	return gs->slot_len && len && addr < gs->slot + gs->slot_len && (addr >= gs->slot || len > gs->slot - addr);
 }
 
+uint64_t guest_sys_xlate(const struct guest_sys *gs, uint64_t g, uint64_t len)
+{
+	const uint64_t off = g - gs->alias;
+	return gs->alias && off < GMEM_PAGE && len <= GMEM_PAGE - off ? gs->slot + off : g;
+}
+
 void *guest_sys_ptr(const struct guest_sys *gs, uint64_t g, uint64_t len)
 {
+	g = guest_sys_xlate(gs, g, len);
 	if (!guest_sys_in_window(gs, g, len)) {
 		gs->die_fn("guest address range 0x%llx+0x%llx is outside the guest window", (unsigned long long)g, (unsigned long long)len);
 		abort();

@@ -85,4 +85,8 @@ mutate "mprotect: length not rounded" 'const uint64_t plen = (len + GMEM_PAGE - 
 mutate "mprotect: no win_lock" $'\twin_lock(); /* so that the hole inside another thread\'s MAP_FIXED is never seen */\n\tlong r = gmem_protect((uint64_t)gs->win + addr, plen, (unsigned)(prot & 3) | (prot & 4 ? GMEM_PROT_READ : 0));\n\twin_unlock();\n' $'\tlong r = gmem_protect((uint64_t)gs->win + addr, plen, (unsigned)(prot & 3) | (prot & 4 ? GMEM_PROT_READ : 0));\n'
 mutate "mprotect: hook with win_lock held" $'\twin_unlock();\n\tif (r >= 0 || r == GMEM_EIO) guest_sys_invalidate(gs, addr, plen); /* any change, also a half-done one: FEX runs non-executable pages too */\n' $'\tif (r >= 0 || r == GMEM_EIO) guest_sys_invalidate(gs, addr, plen);\n\twin_unlock();\n'
 mutate "mprotect: no hook after a half-done change" 'if (r >= 0 || r == GMEM_EIO) guest_sys_invalidate(gs, addr, plen);' 'if (r >= 0) guest_sys_invalidate(gs, addr, plen);'
+mutate "alias: a range past its page is translated" 'off < GMEM_PAGE && len <= GMEM_PAGE - off' '((void)len, off < GMEM_PAGE)'
+mutate "alias: none still translates" 'gs->alias && off < GMEM_PAGE' 'off < GMEM_PAGE'
+mutate "alias: the offset is lost" '? gs->slot + off : g;' '? gs->slot : g;'
+mutate "alias: guest_sys_ptr does not translate" $'\tg = guest_sys_xlate(gs, g, len);\n' ''
 echo "guest_sys_win: ok"

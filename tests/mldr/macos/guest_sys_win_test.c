@@ -148,7 +148,7 @@ static void late_fixed_alloc(uint64_t addr, uint64_t len) /* a fixed vm_allocate
 
 static void *thread_a(void *arg);
 static void *thread_b(void *arg);
-static void die_test(const char *fmt, ...) { (void)fmt; abort(); }
+static void die_test(const char *fmt, ...) { printf("FAIL: die: %s\n", fmt); fflush(stdout); abort(); }
 
 static uint32_t owner(uint64_t a) { win_lock(); uint32_t o = win_owner_at(a); win_unlock(); return o; }
 static size_t nranges(void) { win_lock(); size_t n = win_nranges(); win_unlock(); return n; }
@@ -316,6 +316,23 @@ static void mprotect_rows(void)
 	CHECK(guest_sys_mprotect(&flat, 0, hp, PROT_READ) == 0 && gmem_calls == calls);
 	CHECK(guest_sys_mprotect(&flat, 8, 8, PROT_READ) == EINVAL);
 	CHECK(munmap(page, hp) == 0);
+}
+
+/* a second address of the slot's first page, outside the window: only whole ranges inside it are the slot */
+static void alias_rows(void)
+{
+	const uint64_t a = 0x7fffffe00000ULL;
+	gs.slot = LO + 64 * P;
+	gs.slot_len = SL;
+	gs.alias = a;
+	CHECK(guest_sys_xlate(&gs, a, P) == gs.slot && guest_sys_xlate(&gs, a + P - 1, 1) == gs.slot + P - 1);
+	CHECK(guest_sys_xlate(&gs, a + P - 1, 2) == a + P - 1 && guest_sys_xlate(&gs, a + P, 1) == a + P);
+	CHECK(guest_sys_xlate(&gs, a - 1, 1) == a - 1 && guest_sys_xlate(&gs, a, UINT64_MAX) == a);
+	CHECK(guest_sys_ptr(&gs, a + 8, 8) == (void *)(uintptr_t)(gs.slot + 8)); /* win is 0 here */
+	CHECK(!guest_sys_in_window(&gs, a, 1)); /* so mmap, mprotect and munmap refuse it as before */
+	gs.alias = 0;
+	CHECK(guest_sys_xlate(&gs, 8, 8) == 8);
+	gs.slot_len = 0;
 }
 
 int main(void)
@@ -514,6 +531,7 @@ int main(void)
 	for (uint64_t i = 0; i < 2 * TPAGES; i++) CHECK(!mapped[LO / GMEM_PAGE + i] || owner(LO + i * GMEM_PAGE) == WIN_OWNER_GUEST);
 
 	mprotect_rows();
+	alias_rows();
 	slot_rows(LO + 64 * P);
 	gs.win_size = 1ull << 32; /* the i386 window and slot: 48 KiB of window follow it */
 	slot_rows(0xffff0000ULL);

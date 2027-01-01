@@ -16,6 +16,7 @@ sources at run time (pinned by commit, see `PROVENANCE.md`); the Darling build i
 | Here (relative to this directory; `tests/` from the repo root) | Counterpart for the Linux host |
 |---|---|
 | `macho_map.c/.h` (Mach-O mapper), `binder.c/.h` (rebase and bind), `gmem.c/.h` (guest memory, see `GMEM.md`), `sys*.h` (raw syscalls) | `src/startup/mldr/{loader,commpage,stack}.c`; the universal-file walk is shared (`macho_map.c` includes `fat_slice.c`), as are the constants in `loader.h` |
+| `guest_commpage.h` (the commpage of an emulated x86_64 or i386 guest) | `src/startup/mldr/commpage.c` |
 | `libsystem/` (stand-in private `libSystem.B.dylib`) | none: on Linux the guest runs the real guest libSystem with `mldr/elfcalls` |
 | `../emu/ppc/macos/` (PowerPC harness) | `src/startup/mldr/emu/ppc/` |
 | `../emu/m68k/macos/` (68k harness) | `src/startup/mldr/emu/m68k/` |

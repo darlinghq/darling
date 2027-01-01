@@ -16,8 +16,9 @@ struct guest_sys {
 	bool use_gmem;
 	bool allow_shared_fixed;
 	/* A window range no guest call may change (the commpage): multiples of GMEM_PAGE, set before the guest runs.
-	 * slot_len 0: none. */
-	uint64_t slot, slot_len;
+	 * slot_len 0: none. alias: a second, out-of-window guest address of the slot's first page, through which the host
+	 * only reads (the slot is read-only); 0: none. */
+	uint64_t slot, slot_len, alias;
 	/* Called after guest-visible memory changed (guest addresses): the emulator drops translations of it. NULL: none. */
 	void (*invalidate)(uint64_t addr, uint64_t len);
 	bool fds[256];
@@ -44,6 +45,8 @@ bool guest_sys_in_window(const struct guest_sys *gs, uint64_t g, uint64_t len);
  * guest_sys_mmap (MAP_FIXED) and guest_sys_mprotect then return ENOMEM, guest_sys_munmap and a fixed guest_sys_vm_alloc
  * EINVAL, with nothing changed. */
 bool guest_sys_hits_slot(const struct guest_sys *gs, uint64_t addr, uint64_t len);
+/* Where the host finds [g, g+len): the slot for a range inside the alias page, else g. */
+uint64_t guest_sys_xlate(const struct guest_sys *gs, uint64_t g, uint64_t len);
 void *guest_sys_ptr(const struct guest_sys *gs, uint64_t g, uint64_t len);
 bool guest_sys_ok(const struct guest_sys *gs, uint64_t g, uint64_t len, unsigned access);
 int guest_sys_host_fd(const struct guest_sys *gs, uint64_t fd, unsigned stdio);
