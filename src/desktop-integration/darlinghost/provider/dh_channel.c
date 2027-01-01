@@ -70,7 +70,7 @@ int dh_chan_init(uint32_t provider_mode, uint64_t mem, uint64_t conn_mem, uint64
 		for (int j = 0; j < k; j++) bad |= o->first_id <= kinds[j]->last_id && kinds[j]->first_id <= o->last_id;
 		int found = 0;
 		for (uint32_t i = 0; i < o->n_schema; i++) { bad |= !row_ok(o, &o->schema[i]); found += o->schema[i].id == o->open_id || o->schema[i].id == o->destroy_id; }
-		if (bad || found != 2) { fprintf(stderr, "dh-provider: channel kind %s has a bad id block or schema\n", o->name); return -1; }
+		if (bad || found != 2) { fprintf(stderr, "dh-provider: channel kind %s has a bad id block or schema\n", o->name); return -1; } // direct: before the service starts
 	}
 	return 0;
 }
@@ -94,7 +94,7 @@ static int answer(mach_msg_header_t *h, dh_rsp *r)
 	union { mach_msg_header_t h; char b[DH_REPLY_MAX]; } m = { 0 };
 	int bad = !ports_ok(r, s->n_desc);
 	if (bad) {
-		if (dh_log_ok()) fprintf(stderr, "dh-provider: bad right in reply %d\n", s->id);
+		dh_log_guest("dh-provider: bad right in reply %d\n", s->id);
 		for (int i = 0; i < DH_CHAN_MAX_DESC; i++)
 			if (r->ports[i].disposition == MACH_MSG_TYPE_MOVE_SEND && MACH_PORT_VALID(r->ports[i].name)) mach_port_deallocate(mach_task_self(), r->ports[i].name);
 		*r = (dh_rsp){ .body = { (uint32_t)DH_E_PROVIDER } };
@@ -140,7 +140,7 @@ static void start_close(struct dh_chan *ch)
 static void closed_on_queue(void *p)
 {
 	struct dh_chan *ch = p; dh_chan_owner *o = ch->o;
-	if (ch->phase != CH_CLOSING) { fprintf(stderr, "dh-provider: dh_chan_closed on a channel that is not closing\n"); return; }
+	if (ch->phase != CH_CLOSING) { dh_log("dh-provider: dh_chan_closed on a channel that is not closing\n"); return; }
 	release(ch);
 	if (!o->n) dh_conn_idle(o);
 }
@@ -261,7 +261,7 @@ void dh_late_reply(mach_port_t reply, int32_t reply_id, int32_t status, const ui
 	struct { mach_msg_header_t h; uint32_t body[DH_CHAN_MAX_BODY / 4]; } m = { 0 };
 	const dh_msg_schema *s = dh_chan_schema(reply_id);
 	if (!s || s->port_class != DH_PORT_REPLY || s->complex || n_extra >= DH_CHAN_MAX_BODY / 4 || s->size != sizeof m.h + 4 + 4 * n_extra) {
-		if (dh_log_ok()) fprintf(stderr, "dh-provider: late reply %d with %u extra words does not match its schema row\n", reply_id, n_extra);
+		dh_log_guest("dh-provider: late reply %d with %u extra words does not match its schema row\n", reply_id, n_extra);
 		mach_port_deallocate(mach_task_self(), reply); // the client gets the kernel's send-once notice
 		return;
 	}

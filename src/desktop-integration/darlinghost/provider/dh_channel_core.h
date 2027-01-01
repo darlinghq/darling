@@ -4,6 +4,7 @@
 #define DH_CHANNEL_CORE_H
 #include <mach/mach.h>
 #include "dh_channel.h"
+#include "dh_log.h"
 
 enum { DH_REQUEST_MAX = 4096 }; // the receive buffer, without the trailer
 
@@ -29,7 +30,6 @@ int dh_right_alive(mach_port_t p);   // a right whose port has not died. Any thr
 int dh_foreign_right(mach_port_t p); // a received right to a port that is not one of the provider's own, or already dead
 // Sends r to a send-once right. 0, or -1 if it was not delivered. Either way r's MOVE_SEND rights and the right are gone,
 // unless the kernel found a bad right in r: then some leak rather than being released twice. Any thread.
-int dh_log_ok(void); // a token bucket for the lines a guest can cause at will: wrap their fprintf in it
 int dh_send_reply(mach_msg_header_t *r, mach_port_t to, int32_t id, uint32_t size);
 // The same to req's reply right, which is cleared in req. -1 if req has no send-once reply right.
 int dh_reply_to(mach_msg_header_t *r, mach_msg_header_t *req, int32_t id, uint32_t size);

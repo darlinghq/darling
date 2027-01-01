@@ -13,6 +13,7 @@
 #ifndef DH_PBELL_H
 #define DH_PBELL_H
 #include "dh_bell.h"
+#include "dh_log.h"
 #include <stdio.h>
 
 typedef struct dh_pbell {
@@ -49,7 +50,7 @@ static inline int dh_bell_target_ok(mach_port_t p)
 	if (kr) {
 		if (mach_port_type(mach_task_self(), p, &ty) || (ty & MACH_PORT_TYPE_DEAD_NAME)) return 0; // it died just now: not a failure of the call
 		// the call itself failed (an older macOS, an Intel Mac?): every honest bell is refused, so say so, once per provider process
-		if (!__atomic_exchange_n(&dh_bell_kobject_said, 1, __ATOMIC_RELAXED)) fprintf(stderr, "dh-provider: mach_port_kobject failed (kr=%#x): doorbell ports are refused\n", kr);
+		if (!__atomic_exchange_n(&dh_bell_kobject_said, 1, __ATOMIC_RELAXED)) dh_log("dh-provider: mach_port_kobject failed (kr=%#x): doorbell ports are refused\n", kr);
 		return 0;
 	}
 	// Measured on this macOS (arm64): EVERY plain port gives -1 (IPC_OTYPE_UNKNOWN), our own, launchd's and the window server's alike, and
