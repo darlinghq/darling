@@ -13,7 +13,7 @@
 #include <time.h>
 extern int dprintf(int, const char *, ...);
 extern void _exit(int) __attribute__((noreturn));
-enum { NCALL = 22, NH1 = 4 }; // the channel prototypes that are still stubs, and dh_doorbell_port, dh_map, dh_sync and dh_unmap, which work on channels (case 1 tests them apart); h0.sh passes the header's count as H0_NCALLS
+enum { NCALL = 23, NH1 = 4 }; // the channel prototypes that are still stubs, and dh_doorbell_port, dh_map, dh_sync and dh_unmap, which work on channels (case 1 tests them apart); h0.sh passes the header's count as H0_NCALLS
 extern int32_t dh_test_rk_open(uint32_t conn, uint32_t flags, uint32_t size, uint32_t ring_off, uint32_t cap, uint32_t *ch);
 extern int32_t dh_test_rk_ctl(uint32_t conn, uint32_t ch, uint32_t op, uint32_t a, uint32_t b, uint32_t *w);
 extern int32_t dh_test_rk_close(uint32_t conn, uint32_t ch);
@@ -24,7 +24,7 @@ static void nap_ms(long ms) { struct timespec ts = { ms / 1000, ms % 1000 * 1000
 static int env_int(const char *n, int dflt) { const char *v = getenv(n); return v ? atoi(v) : dflt; }
 
 // Every channel call once with buf and n for the buffer arguments; isbuf marks the 9 calls that take one.
-static const char isbuf[NCALL] = { 0, 1, 0, 0, 1, 0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 1, 1, 0, 1, 0, 0, 0 };
+static const char isbuf[NCALL] = { 0, 1, 0, 0, 1, 0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 1, 1, 0, 1, 0, 0, 0, 0 };
 static void calls(uint32_t c, const void *buf, uint32_t n, int32_t *r)
 {
 	int i = 0;
@@ -39,15 +39,19 @@ static void calls(uint32_t c, const void *buf, uint32_t n, int32_t *r)
 	r[i++] = dh_vdec_create(c, 0, buf, n, 0);         r[i++] = dh_vdec_submit(c, 0, 0, buf, n, 0);
 	r[i++] = dh_vdec_next(c, 0, 0, 0);                r[i++] = dh_vdec_copy_frame(c, 0, 0, (void *)buf, n, 0);
 	r[i++] = dh_vdec_release(c, 0, 0);                r[i++] = dh_vdec_flush(c, 0, 0, 0, 0);
-	r[i++] = dh_vdec_destroy(c, 0);
+	r[i++] = dh_vdec_destroy(c, 0);                   r[i++] = dh_audio_get_device(c, 0);
 }
 // Calls that did not give plain (withbuf for the buffer calls); the first miss is printed.
 static long wrong(uint32_t c, const void *buf, uint32_t n, int32_t plain, int32_t withbuf)
 {
 	int32_t r[NCALL]; long bad = 0;
 	calls(c, buf, n, r);
-	for (int i = 0; i < NCALL; i++)
-		if (r[i] != (isbuf[i] ? withbuf : plain) && !bad++) dprintf(1, "  call %d gave %d, want %d\n", i, r[i], isbuf[i] ? withbuf : plain);
+	for (int i = 0; i < NCALL; i++) {
+		// The audio calls (10 to 14, and dh_audio_get_device, 22) are real: with the zero arguments of this sweep the arguments fail first (DH_E_INVAL), and dh_audio_close, which has none, finds no
+		// channel 0 (DH_E_HANDLE, on a stale connection too). The provider here has no audio kind; what the audio kind does is proven by tests/audio_channel.sh.
+		int32_t want = (i >= 10 && i <= 13) || i == 22 ? DH_E_INVAL : i == 14 ? DH_E_HANDLE : isbuf[i] ? withbuf : plain;
+		if (r[i] != want && !bad++) dprintf(1, "  call %d gave %d, want %d\n", i, r[i], want);
+	}
 	return bad;
 }
 static void *worker(void *a)
@@ -106,7 +110,7 @@ int main(void)
 	int r = DH_E_UNSUPPORTED;
 	for (int i = 0; i < 2000 && r == DH_E_UNSUPPORTED; i++) { nap_ms(2); r = dh_window_create(c, 0, &u); }
 	check("call after the provider's death", r, DH_E_PROVIDER_GONE);
-	check("the next call", dh_audio_close(c, 0), DH_E_PROVIDER_GONE); check("disconnect", dh_disconnect(c), DH_E_PROVIDER_GONE);
+	{ dh_audio_clock_t ck; check("the next call", dh_audio_clock(c, 0, &ck), DH_E_PROVIDER_GONE); } check("disconnect", dh_disconnect(c), DH_E_PROVIDER_GONE);
 	check("then the handle is stale", dh_disconnect(c), DH_E_HANDLE); check("a new connect", dh_connect(DH_API_VERSION, 0, &c, &v, &m), DH_E_PROVIDER);
 #elif CASE == 7
 	uint32_t ch = 0, lo = 0, hi = 0, len = 0, port = 0, w[4] = { 0 };
