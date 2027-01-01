@@ -265,7 +265,7 @@ NSString *const UITextFieldDidEndEditingReasonKey = @"UITextFieldEndEditingReaso
 }
 
 /* The insets of the four border styles were observed in a Mac Catalyst
- * process on macOS 27.3. */
+ * process on macOS 27.3.  GUESS: on iOS the same; not measured. */
 - (CGRect)textRectForBounds:(CGRect)bounds
 {
 	CGRect rect = bounds;
@@ -426,6 +426,7 @@ NSString *const UITextFieldDidEndEditingReasonKey = @"UITextFieldEndEditingReaso
 		[self setText:@""];
 	/* QUIRK: focus from the program selects all of a field's text.  Not
 	 * documented.  Evidence: black-box observation on macOS 26.7.3 (tier 2).
+	 * GUESS: on iOS the same; public reports about it disagree.
 	 * Test: tests/src/uikit_input_text.m */
 	[_editor setSelectedRange:NSMakeRange(0, [[_editor string] length])];
 	[self setNeedsDisplay];
