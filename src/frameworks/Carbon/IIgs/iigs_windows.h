@@ -14,12 +14,14 @@ enum { RECORD_PORT = 4, RECORD_STRUCTURE = 0xbe, RECORD_CONTENT = 0xc2, RECORD_U
 enum { LIST_FRAME = 2, LIST_TITLE = 4, LIST_REFCON = 8, LIST_ZOOM = 12, LIST_COLOR = 20, LIST_ORIGIN = 24, LIST_DATA = 28, LIST_MAX = 32,
 	LIST_SCROLL = 36, LIST_PAGE = 40, LIST_INFO_REFCON = 44, LIST_INFO_HEIGHT = 48, LIST_DEFINITION = 50, LIST_INFO_DRAW = 54,
 	LIST_CONTENT_DRAW = 58, LIST_POSITION = 62, LIST_PLANE = 70, LIST_STORAGE = 74, LIST_SIZE = 78 };
+/* The template of NewWindow2 (figure E-38) is that list with the controls in place of the storage, and the kinds of its references. */
+enum { LIST_CONTROLS = 74, LIST_KINDS = 78, TEMPLATE_SIZE = 80 };
 enum { HILITED = 1, ZOOMED = 2, ALLOCATED = 4, CONTROL_TIE = 8, INFO = 0x10, VISIBLE = 0x20, QUICK_CONTENT = 0x40, MOVABLE = 0x80,
 	ZOOM_BOX = 0x100, FLEXIBLE = 0x200, GROW_BOX = 0x400, BOTTOM_BAR = 0x800, RIGHT_BAR = 0x1000, ALERT = 0x2000, CLOSE_BOX = 0x4000,
 	TITLE = 0x8000 };
 enum { NO_HIT = 0, DESK = 0x10, MENU_BAR = 0x11, CLICK_CALLED = 0x12, CONTENT = 0x13, DRAG = 0x14, GROW = 0x15, GO_AWAY = 0x16,
 	ZOOM = 0x17, INFO_BAR = 0x18, SPECIAL = 0x19, DESK_ITEM = 0x1a, FRAME = 0x1b, INACTIVE_ITEM = 0x1c, TRACK_ZOOM = 0x1f,
-	HIT_FRAME = 0x20, SYSTEM_WINDOW = 0x8000 };
+	HIT_FRAME = 0x20, IN_CONTROL = 0x21, SYSTEM_WINDOW = 0x8000 };
 
 enum { LIST_ERROR = 0x0e01, NO_MEMORY = 0x0e02, MASK_ERROR = 0x0e03 };
 enum { BAR = 15, BAR_ROOM = BAR + 1 /* with the line that marks it off */, SCROLL_BAR = 16 /* scrollBarProc */ };
@@ -29,7 +31,7 @@ enum { TM_MENU_KEY = 1, TM_UPDATE = 2, TM_FIND = 4, TM_MENU = 8, TM_DESK_ITEM = 
 	TM_CONTROLS = 0x10000, TM_CONTROL_KEY = 0x20000, TM_CONTROL_MENU = 0x40000, TM_CLICKS = 0x80000, TM_IDLE = 0x100000 };
 #define RESERVED_BITS 0xffe00000u /* of wmTaskMask */
 /* What volume 3 adds to the task record */
-enum { TASK_LAST_CLICK = 0x18, TASK_CLICKS = 0x1c, TASK_POINT = 0x2a, TASK_LONG = 0x2e };
+enum { TASK_LAST_CLICK = 0x18, TASK_CLICKS = 0x1c, TASK_CONTROL = 0x1e, TASK_PARTS = 0x22, TASK_CONTROL_ID = 0x26, TASK_POINT = 0x2a, TASK_LONG = 0x2e };
 /* What a window keeps in pairs, the vertical value first */
 enum { ORIGIN, DATA_SIZE, MAX_GROW, SCROLL, PAGE, PAIRS };
 
@@ -43,6 +45,7 @@ struct iigs_window {
 	uint32_t title, refcon, color, info_refcon, definition, info_draw, content_draw;
 	Rect other_place;          /* the content when zoomed, or before it was */
 	bool system, updating;
+	Point size;                /* of the content when the controls last heard of it */
 	bool closed;               /* It is only here for the callers that still have it: see iigs_windows_enter. */
 	RgnHandle update;          /* what BeginUpdate took, in screen coordinates */
 	ControlRef bars[2];        /* the right one and the bottom one */
@@ -81,6 +84,27 @@ void iigs_windows_follow(struct iigs_managers *managers);
 /* False when the program cannot go on */
 bool iigs_window_frame(struct iigs_invocation *call, struct iigs_managers *managers, struct iigs_window *window);
 bool iigs_window_update(struct iigs_invocation *call, struct iigs_managers *managers, struct iigs_window *window);
+
+/* Where a control of the window is, and Darling's window with it */
+struct iigs_window_place {
+	WindowRef window;
+	Rect whole, content;  /* as above */
+	Point local;          /* the program's coordinates of the corner of the screen */
+	bool shown;
+};
+bool iigs_window_place(struct iigs_managers *managers, uint32_t address, struct iigs_window_place *place);
+/* A rectangle in the program's coordinates of the window has to be drawn again. */
+void iigs_window_invalid(struct iigs_managers *managers, uint32_t address, const Rect *rect);
+/* The record of the window gets its first control. */
+void iigs_window_controls(struct iigs_managers *managers, uint32_t address, uint32_t handle);
+uint32_t iigs_front_window(struct iigs_managers *managers);
+/* The port that was current before a routine of the program ran, which may have closed the window that it belongs to */
+void iigs_port_again(struct iigs_managers *managers, uint32_t port);
+/* The size box follows the mouse: the new width in the high word and the height in the low one, 0 when nothing changed. */
+uint32_t iigs_window_grow(struct iigs_managers *managers, struct iigs_window *window, Point where, int min_width, int min_height);
+enum { IIGS_LEAST_WIDTH = 40, IIGS_LEAST_HEIGHT = 20 }; /* GUESS: of a window when TaskMaster or a control follows its size box */
+/* The parts of windows.room, the memory for what definition procedures get */
+enum { IIGS_ROOM_RECT = 0, IIGS_ROOM_LIMITS = 8, IIGS_ROOM_SIZE = 32 };
 
 uint16_t iigs_find_window(struct iigs_invocation *call);
 uint16_t iigs_track_window(struct iigs_invocation *call);
