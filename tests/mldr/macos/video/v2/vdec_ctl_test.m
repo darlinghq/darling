@@ -7,6 +7,7 @@
 #include "vdec_ctl_fake.h"
 #include "vdec_rings_fake.h"
 #include "vdec_ctl_harness.h"
+#include "vdec_ctl_start.h"
 
 int main(int argc, char **argv)
 {
@@ -17,10 +18,14 @@ int main(int argc, char **argv)
 		}
 		g_ctlq = dispatch_queue_create("dh.control", DISPATCH_QUEUE_SERIAL);
 		AVURLAsset *a = [AVURLAsset URLAssetWithURL:[NSURL fileURLWithPath:@(argv[1])] options:nil];
-		dh_vdec_desc d = desc_of(a);
-		Sess s = { 0 };
-		CHECK(!sess_open(&s, &d), @"open"); /* a session opens, and closes with nothing of its own left */
-		sess_end(&s);
+		NSArray<ClipSample *> *smp = clip_samples(a);
+		g_avcc = clip_avcc(a);
+		t_start(a);
+		t_engine_fail(a);
+		t_answer_once(a);
+		t_close_stuck(a, smp);
+		t_pool_close(a);
+		t_guest_dies(a, smp);
 		CHECK(!g_reserved && !atomic_load(&g_rings_live), @"left behind");
 		puts("vdec_ctl_test OK");
 	}

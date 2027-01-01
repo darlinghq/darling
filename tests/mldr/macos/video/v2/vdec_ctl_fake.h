@@ -29,8 +29,12 @@
 typedef struct dh_chan {
 	uint32_t conn;
 	uint64_t reserved;
+	mach_port_t reply; /* the send-once right of the control request in progress */
+	int took;
 	void *state;
 	vdec_rings *rings;
+	const uint8_t *canary[2]; /* where the 16-byte tag is in the ring and slot memory: readable only while it is mapped */
+	uint8_t tag[16];          /* 0xA5 and this channel's address: no other mapping at a reused address has it */
 	atomic_int entered, closed; /* dh_chan_closed called; and finished, the reserved bytes returned */
 	struct dh_chan *next;
 } dh_chan;
@@ -80,6 +84,7 @@ static int wait_for(int (^cond)(void), int ms)
 
 int32_t dh_chan_reserve(dh_chan *ch, uint64_t bytes)
 {
+	CHECK(!strcmp(dispatch_queue_get_label(DISPATCH_CURRENT_QUEUE_LABEL), "dh.control"), @"dh_chan_reserve off the control queue");
 	CHECK(!vdec_ctl_test_steps(), @"something was allocated before the bytes were charged");
 	uint64_t n = (bytes + (VDEC_REGION_GRANULE - 1)) & ~(uint64_t)(VDEC_REGION_GRANULE - 1);
 	int over = 0;
@@ -90,18 +95,59 @@ int32_t dh_chan_reserve(dh_chan *ch, uint64_t bytes)
 
 mach_port_t dh_take_reply(dh_chan *ch)
 {
-	(void)ch;
-	return MACH_PORT_NULL; /* nothing is started */
+	CHECK(!ch->took, @"dh_take_reply twice");
+	ch->took = 1;
+	return ch->reply;
+}
+
+/* A timeout-0 send of {status, words} to a send-once right; a failed send destroys what the message carries. */
+static kern_return_t send_once(mach_port_t so, int32_t id, int32_t status, const uint32_t *extra, uint32_t n)
+{
+	struct { mach_msg_header_t h; int32_t body[8]; } m = { .h = { MACH_MSGH_BITS(MACH_MSG_TYPE_MOVE_SEND_ONCE, 0), 0, so, 0, 0, id } };
+	m.h.msgh_size = (mach_msg_size_t)(sizeof m.h + 4 * (1 + n));
+	m.body[0] = status;
+	memcpy(m.body + 1, extra, 4 * n);
+	kern_return_t kr = mach_msg(&m.h, MACH_SEND_MSG | MACH_SEND_TIMEOUT, m.h.msgh_size, 0, MACH_PORT_NULL, 0, MACH_PORT_NULL);
+	if (kr)
+		mach_msg_destroy(&m.h);
+	return kr;
+}
+
+static const dh_msg_schema *row_of(int32_t id)
+{
+	for (size_t i = 0; i < sizeof vdec_schema / sizeof vdec_schema[0]; i++)
+		if (vdec_schema[i].id == id)
+			return &vdec_schema[i];
+	return NULL;
 }
 
 void dh_late_reply(mach_port_t reply, int32_t reply_id, int32_t status, const uint32_t *extra, uint32_t n_extra)
 {
-	(void)reply, (void)reply_id, (void)status, (void)extra, (void)n_extra; /* nothing answers late before START */
+	const dh_msg_schema *row = row_of(reply_id);
+	CHECK(row && n_extra < 8 && row->size == sizeof(mach_msg_header_t) + 4 * (1 + n_extra),
+	    @"late reply %d does not fit its schema row", reply_id);
+	send_once(reply, reply_id, status, extra, n_extra);
+	atomic_fetch_add(&g_late, 1);
+	wake();
+}
+
+static int mapped(const uint8_t *canary, const uint8_t *tag)
+{
+	uint8_t b[16];
+	mach_vm_size_t n = 0;
+	return !mach_vm_read_overwrite(mach_task_self(), (mach_vm_address_t)(uintptr_t)canary, sizeof b,
+	    (mach_vm_address_t)(uintptr_t)b, &n) &&
+	    n == sizeof b && !memcmp(b, tag, sizeof b);
 }
 
 void dh_chan_closed(dh_chan *ch)
 {
+	CHECK(atomic_load(&g_pool_ok) || strcmp(dispatch_queue_get_label(DISPATCH_CURRENT_QUEUE_LABEL), "dh.vdec.close"),
+	    @"the shutdown ran on a pool thread, not on a thread of its own");
 	CHECK(!atomic_exchange(&ch->entered, 1), @"dh_chan_closed called twice");
+	CHECK(!ch->rings, @"dh_chan_closed with the rings still alive");
+	CHECK(!mapped(ch->canary[0], ch->tag) && !mapped(ch->canary[1], ch->tag),
+	    @"dh_chan_closed with the ring or slot memory still mapped");
 	LOCKED g_reserved -= ch->reserved;
 	atomic_store(&ch->closed, 1);
 	wake();
@@ -173,6 +219,35 @@ static int32_t core_create(Sess *s, const dh_vdec_desc *d, const mach_port_t por
 	else if (kr)
 		core_close(s), st = DH_E_PROVIDER_GONE;
 	return st;
+}
+
+/* A control request as the core runs it. The kind answers with its return value, unless dh_take_reply() gave it the right: then the core
+ * sends nothing, ignores the return value, and the channel owns the rights in ports. With a status other than DH_OK the core destroys
+ * ports, and it drops the reply body: only the status is sent, the other words are 0. */
+static int32_t core_control_ports(Sess *s, int32_t id, mach_port_t so, const mach_port_t *ports, uint32_t n_ports)
+{
+	dh_chan *ch = s->ch;
+	uint32_t handle = 1;
+	dh_req q = { .id = id, .conn_id = ch->conn, .body = &handle, .body_size = 4, .n_ports = n_ports, .ports = ports };
+	dh_rsp rsp = { .body = { 0 } }, *r = &rsp;
+	__block int32_t st;
+	ch->reply = so;
+	ch->took = 0;
+	dispatch_sync(g_ctlq, ^{ st = vdec_channel_ops.control(ch, ch->state, &q, r); });
+	if (ch->took && so)
+		return st; /* the channel answers, and owns ports */
+	uint32_t extra = st ? 0 : r->body[1];
+	if (st)
+		for (uint32_t i = 0; i < n_ports; i++)
+			mach_port_deallocate(mach_task_self(), ports[i]);
+	if (so)
+		send_once(so, id + 100, st, &extra, 1);
+	return st;
+}
+
+static int32_t core_control(Sess *s, int32_t id, mach_port_t so)
+{
+	return core_control_ports(s, id, so, NULL, 0);
 }
 
 #endif

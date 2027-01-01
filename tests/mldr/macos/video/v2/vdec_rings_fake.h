@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* The rings of vdec_rings.h in process. Included after vdec_ctl_fake.h, which has the lock they share. */
+/* The rings of vdec_rings.h in process, fed by the test through rings_push() and read through rings_consume(). Included after
+ * vdec_ctl_fake.h, which has the lock they share. */
 #ifndef VDEC_RINGS_FAKE_H
 #define VDEC_RINGS_FAKE_H
 
@@ -22,8 +23,15 @@ uint64_t vdec_rings_total_bytes(uint32_t ring_bytes, uint32_t slots)
 int32_t vdec_rings_create(const vdec_rings_cfg *cfg, vdec_rings **out)
 {
 	vdec_rings *r = calloc(1, sizeof *r);
+	uint8_t *slots_end = cfg->slots_base + (uint64_t)cfg->slots * cfg->slot_bytes;
 	r->cfg = *cfg;
 	r->owner = atomic_load(&g_open_ch);
+	r->owner->tag[0] = 0xA5;
+	memcpy(r->owner->tag + 1, &r->owner, sizeof r->owner);
+	memcpy(cfg->ring_base, r->owner->tag, 16);
+	memcpy(slots_end - 16, r->owner->tag, 16);
+	r->owner->canary[0] = cfg->ring_base;
+	r->owner->canary[1] = slots_end - 16;
 	LOCKED r->owner->rings = r;
 	atomic_fetch_add(&g_rings_live, 1);
 	*out = r;
@@ -32,6 +40,7 @@ int32_t vdec_rings_create(const vdec_rings_cfg *cfg, vdec_rings **out)
 
 void vdec_rings_destroy(vdec_rings *r)
 {
+	CHECK(!memcmp(r->cfg.ring_base, r->owner->tag, 16), @"the rings are destroyed after their memory is freed"); /* reads it */
 	LOCKED r->owner->rings = NULL;
 	atomic_fetch_sub(&g_rings_live, 1);
 	free(r);
@@ -39,14 +48,81 @@ void vdec_rings_destroy(vdec_rings *r)
 
 int vdec_rings_has_record0(vdec_rings *r) /* stays true once popped: only the session state refuses a second START */
 {
-	(void)r;
-	return 0;
+	int ok = 0;
+	LOCKED ok = r->nrecs && (r->recs[0].flags & VDEC_REC_FORMAT);
+	return ok;
+}
+
+static void rings_push(vdec_rings *r, uint32_t flags, uint64_t token, CMTime pts, CMTime dts, const void *data, size_t len)
+{
+	LOCKED {
+		CHECK(r->nrecs < 128, @"the fake ring is full");
+		r->recs[r->nrecs++] = (vdec_rec){ flags, token, pts, dts, data, len };
+		pthread_cond_broadcast(&g_cv);
+	}
+}
+
+static int io_pop(void *ctx, vdec_rec *rec, int ms)
+{
+	vdec_rings *r = ctx;
+	int ok = 0;
+	LOCKED {
+		if (r->head == r->nrecs && ms)
+			pthread_cond_timedwait_relative_np(&g_cv, &g_m,
+			    &(struct timespec){ ms / 1000, ms % 1000 * 1000000L }); /* wake() ends it */
+		if ((ok = r->head < r->nrecs)) {
+			*rec = r->recs[r->head++];
+			atomic_fetch_add(&r->popped, 1);
+			pthread_cond_broadcast(&g_cv);
+		}
+	}
+	return ok;
+}
+
+static void io_wake(void *ctx)
+{
+	(void)ctx;
+	wake();
+}
+
+static int io_publish(void *ctx, const vdec_desc *d)
+{
+	vdec_rings *r = ctx;
+	LOCKED r->ring[atomic_load(&r->published) % 128] = *d;
+	atomic_fetch_add(&r->published, 1);
+	wake();
+	return 1;
+}
+
+static uint32_t io_tail(void *ctx) /* descriptors the guest consumed since the last call */
+{
+	vdec_rings *r = ctx;
+	uint32_t t = atomic_load(&r->consumed) - r->tail_seen;
+	r->tail_seen += t;
+	return t;
+}
+
+static int io_pop_release(void *ctx, uint32_t *slot, uint32_t *gen)
+{
+	vdec_rings *r = ctx;
+	int ok = 0;
+	LOCKED if ((ok = r->rel_pending)) {
+		*slot = r->rel[0];
+		*gen = r->rel[1];
+		r->rel_pending = 0;
+	}
+	return ok;
+}
+
+static uint8_t *io_slot(void *ctx, uint32_t slot)
+{
+	vdec_rings *r = ctx;
+	return r->cfg.slots_base + (uint64_t)slot * r->cfg.slot_bytes;
 }
 
 void vdec_rings_io(vdec_rings *r, vdec_io *io)
 {
-	(void)r;
-	memset(io, 0, sizeof *io); /* no engine runs before START */
+	*io = (vdec_io){ r, io_pop, io_wake, io_publish, io_tail, io_pop_release, io_slot };
 }
 
 #endif

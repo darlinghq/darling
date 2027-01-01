@@ -1,7 +1,7 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-only
 # V2 control-path leg: builds vdec_ctl_test (vdec_ctl.m, the engine, a fake core and fake rings) per architecture and runs it
-# plain and under ASan.
+# plain and under ASan, and on the native arch under TSan and `leaks`.
 # Usage: ctl.sh CLIP [ARCH...] (default: this host's). VDEC_SRC points the build at a scratch copy for the mutation probes.
 set -euo pipefail
 
@@ -30,5 +30,10 @@ for ARCH in "${ARCHES[@]}"; do
 	cc -Wall -Wextra -Werror -o "$T/ctl" && cc -fsanitize=address -o "$T/ctl_asan"
 	run "$T/ctl" "$CLIP" || fail "$ARCH: ctl test failed"
 	run "$T/ctl_asan" "$CLIP" >/dev/null 2>"$T/asan.log" || { cat "$T/asan.log"; fail "$ARCH: ctl test failed under ASan"; }
+	if [ "$ARCH" = "$HOST_ARCH" ]; then
+		cc -fsanitize=thread -o "$T/ctl_tsan"
+		"$T/ctl_tsan" "$CLIP" >/dev/null 2>"$T/tsan.log" || { cat "$T/tsan.log"; fail "ctl test failed under TSan"; }
+		leaks --atExit -- "$T/ctl" "$CLIP" 2>&1 | grep -q " 0 leaks for 0 total leaked bytes" || fail "ctl test leaks"
+	fi
 	echo "v2 ctl $ARCH OK"
 done
