@@ -34,6 +34,7 @@ int main(int argc, char **argv)
 		t_start_ports(a);
 		t_engine_fail(a);
 		t_answer_once(a);
+		t_start_dead_reply(a);
 		t_close_stuck(a, smp);
 		t_pool_close(a);
 		t_guest_dies(a, smp);

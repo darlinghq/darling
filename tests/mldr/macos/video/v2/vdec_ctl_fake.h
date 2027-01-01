@@ -93,9 +93,13 @@ int32_t dh_chan_reserve(dh_chan *ch, uint64_t bytes)
 	return over ? DH_E_LIMIT : DH_OK;
 }
 
+static atomic_int g_reply_dead; /* the guest's reply right was already dead when the request came: the core gives the kind no right */
+
 mach_port_t dh_take_reply(dh_chan *ch)
 {
 	CHECK(!ch->took, @"dh_take_reply twice");
+	if (atomic_load(&g_reply_dead))
+		return MACH_PORT_NULL; /* nothing taken: the core answers with the status */
 	ch->took = 1;
 	return ch->reply;
 }
