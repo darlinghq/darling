@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* genv: changes the environment as the options say, in order, and can print it sorted. Corpus program. Usage:
- * genv [-s NAME:VALUE] [-k NAME:VALUE] [-u NAME] [-g NAME] [-d NAME] [-b N] [-B N] [-p]  (-k keeps an existing value) */
+ * genv [-s NAME:VALUE] [-k NAME:VALUE] [-u NAME] [-g NAME] [-d NAME] [-b N] [-B N] [-S] [-p]  (-k keeps an existing value) */
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -49,16 +49,33 @@ static void assign(const char *arg, int overwrite)
 	free(name);
 }
 
+/* the program points environ elsewhere, calls setenv and puts the old array back: its entries must still be there */
+static void swap_back(void)
+{
+	static char *other[] = { NULL };
+	char **saved, *volatile junk;
+	size_t n = 0;
+	setenv("G_OURS", "1", 1); /* from here environ is an array setenv made */
+	saved = environ;
+	while (saved[n]) n++;
+	environ = other;
+	setenv("G_ELSE", "1", 1);
+	environ = saved;
+	for (int i = 0; i < 4; i++) junk = calloc(n + 1, sizeof *saved); /* reuses the array if it was freed */
+	(void)junk;
+}
+
 int main(int argc, char **argv)
 {
 	int c;
 	char name[32], value[32];
-	while ((c = getopt(argc, argv, "s:k:u:g:d:b:B:pN")) != -1) {
+	while ((c = getopt(argc, argv, "s:k:u:g:d:b:B:pNS")) != -1) {
 		switch (c) {
 		case 's': assign(optarg, 1); break;
 		case 'k': assign(optarg, 0); break;
 		case 'u': errno = 0; printf("unsetenv(\"%s\") = %d, errno %d\n", optarg, unsetenv(optarg), errno); break;
 		case 'g': { const char *v = getenv(optarg); printf("%s=%s\n", optarg, v ? v : "(unset)"); break; }
+		case 'S': swap_back(); break;
 		case 'd': duplicate(optarg); break;
 		case 'b': for (int i = 0; i < atoi(optarg); i++) { snprintf(name, sizeof name, "G_B%d", i); snprintf(value, sizeof value, "value %d", i * 7); setenv(name, value, 1); } break;
 		case 'B': for (int i = 0; i < atoi(optarg); i += 2) { snprintf(name, sizeof name, "G_B%d", i); unsetenv(name); } break;

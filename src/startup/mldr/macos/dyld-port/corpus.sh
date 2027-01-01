@@ -139,6 +139,7 @@ corpus_rows() {
 	crow genv "genv EINVAL for an empty name, a name with =, and NULL" genv -s :x -s a=b:x -k a=b:x -u a=b -u '' -N || return 1
 	crow genv "genv an empty value" genv -s G_E: -g G_E -p || return 1
 	crow genv "genv set of a prefix of another name" genv -s G_AB:1 -s G_A:2 -g G_AB -p || return 1
+	crow genv "genv environ put back after a setenv elsewhere" genv -S -p || return 1
 	crow genv "genv 200 sets and 100 unsets" genv -b 200 -B 200 -p || return 1
 	crow genv "genv growth, unset and growth again" genv -b 40 -B 40 -b 120 -u G_B3 -s G_B7:short -p || return 1
 	crow genv "genv unset of a name that is there twice" genv -s G_D:1 -d G_D -s G_E:2 -d G_D -u G_D -g G_D -p || return 1
@@ -255,5 +256,6 @@ mutate scan_bad_letter_counted ours libc/patches/0007-scanf-format-end-and-L.pat
 mutate timegm_keeps_isdst musl src/time/timegm.c 's/\*tm = new;/new.tm_isdst = tm->tm_isdst; *tm = new;/;s/tm->tm_isdst = 0;/;/' 'FAIL: gdate timegm resets isdst and gmtoff differs'
 mutate timegm_keeps_gmtoff musl src/time/timegm.c 's/\*tm = new;/new.__tm_gmtoff = tm->__tm_gmtoff; *tm = new;/;s/tm->__tm_gmtoff = 0;/;/' 'FAIL: gdate timegm resets isdst and gmtoff differs'
 mutate qsort_wide_truncated musl src/stdlib/qsort.c 's/width -= l;/width = 0;/' 'FAIL: gsortcfg records of 700 bytes differs'
+mutate putenv_frees_old_array ours libc/patches/0004-env-one-rm-add.patch 's|^+\t\t/\* no free(oldenv).*$|+\t\tfree(oldenv);|' 'FAIL: genv environ put back after a setenv elsewhere differs'
 mutate lctrans_null ours libc/glue/glue.c 's/__lctrans_cur(const char \*msg) { return msg; }/__lctrans_cur(const char *msg) { return 0; }/' 'FAIL: gwc unknown option differs'
 echo "corpus PASS"
