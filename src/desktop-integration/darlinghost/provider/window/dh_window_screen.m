@@ -23,6 +23,7 @@
 @end
 
 static int activates = 1; // set once, before the loop runs
+static __weak DHSWindow *typed_to; // without activation: the ordinary window that was shown or clicked last gets the keys sent to this process
 static NSMutableArray<DHSWindow *> *all; // main only: every window that has its NSWindow
 
 // A menu window may be seen only while its connection also shows an ordinary window and has the keyboard, and only on a screen that it is not
@@ -109,7 +110,7 @@ static int32_t scalar_of(NSString *s) { // the first scalar; 0 for none and for 
 @implementation DHSView
 - (BOOL)acceptsFirstResponder { return YES; }
 - (BOOL)acceptsFirstMouse:(NSEvent *)e { (void)e; return YES; }
-- (void)press:(NSEvent *)e code:(uint32_t)c { DHSWindow *s = o; if (!s || c > 31) return; s->buttons |= 1u << c; [s mouse:e type:DH_EV_MOUSE_DOWN code:c]; }
+- (void)press:(NSEvent *)e code:(uint32_t)c { DHSWindow *s = o; if (!s || c > 31) return; s->buttons |= 1u << c; if (!s->popup) typed_to = s; [s mouse:e type:DH_EV_MOUSE_DOWN code:c]; }
 - (void)lift:(NSEvent *)e code:(uint32_t)c { DHSWindow *s = o; if (!s || c > 31 || !(s->buttons & 1u << c)) return; s->buttons &= ~(1u << c); [s mouse:e type:DH_EV_MOUSE_UP code:c]; }
 - (void)drag:(NSEvent *)e code:(uint32_t)c { DHSWindow *s = o; if (s && c <= 31 && (s->buttons & 1u << c)) [s mouse:e type:DH_EV_MOUSE_DRAG code:c]; }
 - (void)mouseDown:(NSEvent *)e { [self press:e code:0]; }
@@ -138,6 +139,28 @@ static int32_t scalar_of(NSString *s) { // the first scalar; 0 for none and for 
 }
 @end
 
+// Without activation (test runs on a Mac in use) a window must leave the keyboard where it is, when it is clicked too: an ordinary window activates
+// the program on a mouse press, and a panel that does not could still become the key window.
+@interface DHSQuietPanel : NSPanel
+@end
+@implementation DHSQuietPanel
+- (BOOL)canBecomeKeyWindow { return NO; }
+- (BOOL)canBecomeMainWindow { return NO; }
+@end
+// What a person at the Mac types or clicks is not for a test: a press without the mark that the test's tools put on their events ends the provider at
+// once, before any program sees it, and the log does not say what it was.
+enum { DHS_TEST_MARK = 0x44485431 }; // kCGEventSourceUserData of the events of tests
+static void quiet_input(void) { // and no window is ever key then, so AppKit would drop the keys a test sends to this process alone
+	NSEventMask keys = NSEventMaskKeyDown | NSEventMaskKeyUp | NSEventMaskFlagsChanged, presses = NSEventMaskLeftMouseDown | NSEventMaskRightMouseDown | NSEventMaskOtherMouseDown;
+	(void)[NSEvent addLocalMonitorForEventsMatchingMask:keys | presses | NSEventMaskScrollWheel handler:^NSEvent *(NSEvent *e) {
+		if (!e.CGEvent || CGEventGetIntegerValueField(e.CGEvent, kCGEventSourceUserData) != DHS_TEST_MARK) { fprintf(stderr, "dh-provider: input that the test did not send, ended\n"); _exit(4); }
+		if (!(keys & NSEventMaskFromType(e.type))) return e;
+		DHSWindow *o = typed_to; NSView *v = o ? o->view : nil;
+		if (e.type == NSEventTypeKeyDown) [v keyDown:e]; else if (e.type == NSEventTypeKeyUp) [v keyUp:e]; else [v flagsChanged:e];
+		return nil;
+	}];
+}
+
 int dhs_available(void) { CFDictionaryRef s = CGSessionCopyCurrentDictionary(); if (s) CFRelease(s); return s != NULL; }
 
 void dhs_main(int activate) {
@@ -152,6 +175,7 @@ void dhs_main(int activate) {
 		}];
 #endif
 		(void)[NSNotificationCenter.defaultCenter addObserverForName:NSApplicationDidResignActiveNotification object:nil queue:nil usingBlock:^(NSNotification *n) { (void)n; popups_check(); }];
+		if (!activate) quiet_input();
 		[NSApp run];
 	}
 	exit(0);
@@ -167,7 +191,8 @@ dhs_win *dhs_open(const dhw_seam_cfg *c, dhd *d) {
 		NSWindowStyleMask m = NSWindowStyleMaskBorderless;
 		if (!(st & DH_STYLE_BORDERLESS)) m = (st & DH_STYLE_TITLED ? NSWindowStyleMaskTitled : 0) | (st & DH_STYLE_CLOSABLE ? NSWindowStyleMaskClosable : 0) | (st & DH_STYLE_MINIATURIZABLE ? NSWindowStyleMaskMiniaturizable : 0) | (st & DH_STYLE_RESIZABLE ? NSWindowStyleMaskResizable : 0);
 		NSRect r = NSMakeRect(0, 0, w * 100.0 / scale, h * 100.0 / scale);
-		o->nsw = [[NSWindow alloc] initWithContentRect:r styleMask:m backing:NSBackingStoreBuffered defer:NO];
+		o->nsw = [(activates ? [NSWindow alloc] : [DHSQuietPanel alloc]) initWithContentRect:r styleMask:activates ? m : m | NSWindowStyleMaskNonactivatingPanel backing:NSBackingStoreBuffered defer:NO];
+		if (!activates) o->nsw.hidesOnDeactivate = NO;
 		o->conn = conn; o->popup = !!(st & DH_STYLE_POPUP);
 		if (!all) all = [NSMutableArray new];
 		[all addObject:o];
@@ -206,7 +231,7 @@ static void apply(DHSWindow *o, const dhw_set_body *b) {
 	case DH_WSET_TITLE: o->nsw.title = [[NSString alloc] initWithBytes:b->title length:b->title_len encoding:NSUTF8StringEncoding] ?: @""; break;
 	case DH_WSET_SHOW:
 		if (o->popup) { if (popup_ok(o)) [o->nsw orderFrontRegardless]; else [o windowShouldClose:o->nsw]; break; }
-		if (!activates) { [o->nsw orderFrontRegardless]; break; }
+		if (!activates) { typed_to = o; [o->nsw orderFrontRegardless]; break; }
 		[o->nsw makeKeyAndOrderFront:nil]; [NSApp activateIgnoringOtherApps:YES]; break;
 	case DH_WSET_HIDE: [o->nsw orderOut:nil]; popups_check(); break;
 	case DH_WSET_FRAME: {
