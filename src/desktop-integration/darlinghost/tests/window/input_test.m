@@ -1,0 +1,208 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Host test of dh_host_input.h with synthetic NSEvents: no window, no screen, nothing is posted. Expected values are literals, not macros.
+// Prints "ok   case" or "FAIL case", exits 1 on any FAIL.
+#import <AppKit/AppKit.h>
+#include "dh_host_input.h"
+
+static int fails;
+#define CHECK(name, cond) do { if (cond) printf("ok   %s\n", name); else { printf("FAIL %s\n", name); fails++; } } while (0)
+
+static NSEvent *mouse(NSEventType t, double x, double y, NSEventModifierFlags m) {
+	return [NSEvent mouseEventWithType:t location:NSMakePoint(x, y) modifierFlags:m timestamp:0 windowNumber:0 context:nil eventNumber:0 clickCount:1 pressure:0];
+}
+static NSEvent *key(NSEventType t, NSString *chars, uint16_t code, BOOL rep, NSEventModifierFlags m) {
+	return [NSEvent keyEventWithType:t location:NSZeroPoint modifierFlags:m timestamp:0 windowNumber:0 context:nil characters:chars charactersIgnoringModifiers:chars isARepeat:rep keyCode:code];
+}
+static NSEvent *scroll(int unit, int32_t dy, int32_t dx, NSEventModifierFlags m) {
+	CGEventRef c = CGEventCreateScrollWheelEvent(NULL, unit, 2, dy, dx);
+	CGEventSetFlags(c, (CGEventFlags)m);
+	NSEvent *e = [NSEvent eventWithCGEvent:c]; CFRelease(c); return e;
+}
+#define LEFT_SHIFT 0x20102u  // NSEventModifierFlagShift with the left device bit
+#define LEFT_CMD 0x100108u
+#define RIGHT_CMD 0x100110u
+#define BOTH_CMD 0x100118u
+#define CAPS 0x10000u
+
+static const CGSize V = { 256, 192 };
+static dhi_state st; static dh_event out[DHI_OUT_MAX];
+static int conv(NSEvent *e, double x, double y) { return dhi_event(&st, e, NSMakePoint(x, y), V, 100, 0, out); }
+// What the guest would read: through the queue of a window told 256 x 192, as the provider does.
+static dh_event last_q(void) {
+	dhq *q = malloc(sizeof *q); dhq_init(q, 256, 192, 100, 1024, 768); dh_event e = out[0]; dhq_push(q, &e); dh_event r = q->ev[q->head]; free(q); return r;
+}
+
+typedef struct { const char *name; NSEvent *e; double x, y; uint32_t type, flags; int32_t ex, ey; uint32_t code, mods; } row;
+static void mouse_rows(void) {
+	row rows[] = {
+		{"top edge is outside", mouse(NSEventTypeMouseMoved, 0, 192, 0), 0, 192, 1, 0, 0, 0, 0, 0},
+		{"bottom left pixel", mouse(NSEventTypeMouseMoved, 0, 0, 0), 0, 0, 1, 2, 0, 191, 0, 0},
+		{"move centre", mouse(NSEventTypeMouseMoved, 128, 96, 0), 128, 96, 1, 2, 128, 96, 0, 0},
+		{"y is flipped", mouse(NSEventTypeMouseMoved, 10, 20, 0), 10, 20, 1, 2, 10, 172, 0, 0},
+		{"left down shift", mouse(NSEventTypeLeftMouseDown, 5, 190, NSEventModifierFlagShift), 5, 190, 2, 2, 5, 2, 0, 1},
+		{"right down ctrl alt", mouse(NSEventTypeRightMouseDown, 5, 190, NSEventModifierFlagControl | NSEventModifierFlagOption), 5, 190, 2, 2, 5, 2, 1, 2 | 4},
+		{"left up cmd caps", mouse(NSEventTypeLeftMouseUp, 7, 8, NSEventModifierFlagCommand | NSEventModifierFlagCapsLock), 7, 8, 3, 2, 7, 184, 0, 8 | 16},
+		{"right up", mouse(NSEventTypeRightMouseUp, 7, 8, 0), 7, 8, 3, 2, 7, 184, 1, 0},
+		{"left drag", mouse(NSEventTypeLeftMouseDragged, 100, 50, 0), 100, 50, 4, 2, 100, 142, 0, 0},
+		{"right drag", mouse(NSEventTypeRightMouseDragged, 100, 50, 0), 100, 50, 4, 2, 100, 142, 1, 0},
+		{"clamp low", mouse(NSEventTypeMouseMoved, -30, 500, 0), -30, 500, 1, 0, 0, 0, 0, 0},
+		{"clamp high", mouse(NSEventTypeMouseMoved, 999, -40, 0), 999, -40, 1, 0, 255, 191, 0, 0},
+		{"right edge outside", mouse(NSEventTypeMouseMoved, 256, 0, 0), 256, 0, 1, 0, 255, 191, 0, 0},
+	};
+	for (size_t i = 0; i < sizeof rows / sizeof *rows; i++) {
+		row *r = &rows[i]; int n = conv(r->e, r->x, r->y); dh_event o = out[0], q = last_q();
+		char name[80]; snprintf(name, sizeof name, "mouse: %s", r->name);
+		CHECK(name, n == 1 && o.type == r->type && o.flags == r->flags && q.x == r->ex && q.y == r->ey && o.code == r->code && o.mods == r->mods && o.time_lo == 0 && o.time_hi == 0);
+	}
+	CHECK("mouse: INSIDE is decided before clamping (a point outside clamped to an edge is not inside)", conv(mouse(NSEventTypeMouseMoved, 300, 10, 0), 300, 10) == 1 && !(out[0].flags & 2) && last_q().x == 255);
+	CHECK("mouse: the unclamped position reaches the queue, which clamps it", out[0].x == 300);
+	CHECK("mouse: a zero-size view gives no event", dhi_event(&st, mouse(NSEventTypeMouseMoved, 5, 5, 0), NSMakePoint(5, 5), CGSizeMake(0, 0), 100, 0, out) == 0);
+	CHECK("mouse: a NaN position gives no event", dhi_event(&st, mouse(NSEventTypeMouseMoved, 5, 5, 0), NSMakePoint(NAN, 5), V, 100, 0, out) == 0);
+	CHECK("mouse: a huge position saturates", dhi_event(&st, mouse(NSEventTypeMouseMoved, 5, 5, 0), NSMakePoint(1e300, -1e300), V, 100, 0, out) == 1 && out[0].x == 1000000000 && out[0].y == 1000000000);
+	dhi_event(&st, mouse(NSEventTypeMouseMoved, 100, 100, 0), NSMakePoint(100, 100), CGSizeMake(128, 96), 200, 0, out);
+	CHECK("mouse: points times the told scale, y flipped, a point above the view is outside (128 x 96 view at 200 per cent)", out[0].x == 200 && out[0].y == -8 && out[0].flags == 0);
+	dhi_event(&st, mouse(NSEventTypeMouseMoved, 100, 20, 0), NSMakePoint(100, 20), CGSizeMake(128, 96), 200, 0, out);
+	CHECK("mouse: 200 per cent inside point", out[0].x == 200 && out[0].y == 152 && out[0].flags == 2);
+	CHECK("mouse: the time stamp is split into two words", dhi_event(&st, mouse(NSEventTypeMouseMoved, 5, 5, 0), NSMakePoint(5, 5), V, 100, 0x123456789abcdef0ull, out) == 1 && out[0].time_lo == 0x9abcdef0u && out[0].time_hi == 0x12345678u);
+	uint64_t a = clock_gettime_nsec_np(CLOCK_UPTIME_RAW), n = dhi_now_ns(), b = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+	CHECK("time: dhi_now_ns is CLOCK_UPTIME_RAW", n >= a && n <= b);
+}
+
+static NSEvent *key2(NSEventType t, NSString *chars, NSString *ign, uint16_t code, BOOL rep, NSEventModifierFlags m) {
+	return [NSEvent keyEventWithType:t location:NSZeroPoint modifierFlags:m timestamp:0 windowNumber:0 context:nil characters:chars charactersIgnoringModifiers:ign isARepeat:rep keyCode:code];
+}
+static void key_rows(void) {
+	int n = conv(key(NSEventTypeKeyDown, @"a", 0, NO, 0), 0, 0);
+	CHECK("key: down carries the character in x and y, no TEXT", n == 1 && out[0].type == 6 && out[0].code == 0 && out[0].flags == 0 && out[0].mods == 0 && out[0].x == 'a' && out[0].y == 'a');
+	n = conv(key2(NSEventTypeKeyDown, @"A", @"a", 0, YES, NSEventModifierFlagShift), 0, 0);
+	CHECK("key: shift and repeat: x the produced character, y the one without modifiers", n == 1 && out[0].flags == 1 && out[0].mods == 1 && out[0].x == 'A' && out[0].y == 'a');
+	n = conv(key(NSEventTypeKeyUp, @"b", 11, NO, 0), 0, 0);
+	CHECK("key: up has x and y 0", n == 1 && out[0].type == 7 && out[0].code == 11 && out[0].x == 0 && out[0].y == 0);
+	CHECK("key: up while Command is held", conv(key(NSEventTypeKeyUp, @"b", 11, NO, NSEventModifierFlagCommand), 0, 0) == 1 && out[0].type == 7 && out[0].code == 11 && out[0].mods == 8);
+	conv(key2(NSEventTypeKeyDown, @"\x01", @"a", 0, NO, NSEventModifierFlagControl), 0, 0);
+	CHECK("key: Control and A gives x 1, y a", out[0].x == 1 && out[0].y == 'a' && out[0].mods == 2);
+	n = conv(key2(NSEventTypeKeyDown, @"a", @"a", 0, NO, NSEventModifierFlagCommand), 0, 0);
+	CHECK("key: with Command x is still the character, no TEXT", n == 1 && out[0].x == 'a' && out[0].mods == 8);
+	conv(key(NSEventTypeKeyDown, @"\r", 36, NO, 0), 0, 0); int ok = out[0].x == 13 && out[0].y == 13;
+	conv(key(NSEventTypeKeyDown, @"\t", 48, NO, 0), 0, 0); ok &= out[0].x == 9;
+	conv(key(NSEventTypeKeyDown, @"\x1b", 53, NO, 0), 0, 0); ok &= out[0].x == 27;
+	conv(key(NSEventTypeKeyDown, @"\x7f", 51, NO, 0), 0, 0); ok &= out[0].x == 127 && out[0].y == 127;
+	CHECK("key: Return, Tab, Escape and Backspace give 13, 9, 27 and 127", ok);
+	conv(key(NSEventTypeKeyDown, @"\r", 76, NO, 0), 0, 0); ok = out[0].x == 3 && out[0].y == 3;
+	conv(key(NSEventTypeKeyDown, @"\x03", 76, NO, 0), 0, 0); ok &= out[0].x == 3;
+	CHECK("key: Enter on the keypad (76) gives 3, not 13", ok);
+	ok = 1; const uint16_t nav[] = { 126, 117, 122, 115, 114, 119, 116, 121 }; NSString *pu[] = { @"\uF700", @"\uF728", @"\uF704", @"\x01", @"\x05", @"\x04", @"\x0b", @"\x0c" };
+	for (int i = 0; i < 8; i++) { n = conv(key(NSEventTypeKeyDown, pu[i], nav[i], NO, 0), 0, 0); ok &= n == 1 && out[0].x == 0 && out[0].y == 0 && out[0].code == nav[i]; }
+	CHECK("key: arrows, function keys, Help, Home, End, Page Up and Down, Forward Delete give 0 and 0", ok);
+	conv(key(NSEventTypeKeyDown, @"\uF8FF", 0, NO, 0), 0, 0);
+	CHECK("key: a private-use character gives 0", out[0].x == 0 && out[0].y == 0);
+	n = conv(key(NSEventTypeKeyDown, @"\U0001F600", 0, NO, 0), 0, 0);
+	CHECK("key: one scalar above the BMP is in x", n == 1 && out[0].x == 0x1F600);
+	n = conv(key(NSEventTypeKeyDown, @"", 0, NO, 0), 0, 0);
+	CHECK("key: a dead key (no characters) gives x 0 and no TEXT", n == 1 && out[0].x == 0 && out[0].y == 0);
+	n = conv(key2(NSEventTypeKeyDown, @"Ab\U0001F600", @"ab\U0001F600", 0, NO, NSEventModifierFlagShift), 0, 0);
+	CHECK("text: several characters are TEXT events, one scalar each, and the KEY_DOWN has x 0", n == 4 && out[0].x == 0 && out[1].type == 8 && out[1].code == 'A' && out[2].code == 'b' && out[3].code == 0x1F600 && out[1].mods == 1);
+	n = conv(key(NSEventTypeKeyDown, @"ab", 0, YES, 0), 0, 0);
+	CHECK("text: the TEXT carries the repeat flag of its key", n == 3 && out[0].flags == 1 && out[1].type == 8 && out[1].flags == 1);
+	CHECK("text: none with command, x is 0", conv(key(NSEventTypeKeyDown, @"ab", 0, NO, NSEventModifierFlagCommand), 0, 0) == 1 && out[0].x == 0);
+	CHECK("text: none with control", conv(key(NSEventTypeKeyDown, @"ab", 0, NO, NSEventModifierFlagControl), 0, 0) == 1);
+	CHECK("text: control characters and the private range are not text", conv(key(NSEventTypeKeyDown, @"a\r\x7f\uF700b", 0, NO, 0), 0, 0) == 3 && out[1].code == 'a' && out[2].code == 'b');
+	CHECK("text: at most 8 scalars", conv(key(NSEventTypeKeyDown, @"abcdefghijkl", 0, NO, 0), 0, 0) == 9);
+	unichar lone[] = {'a', 0xD83D}, mixed[] = {0xD83D, 'x', 0xDE00, 'b'};
+	n = conv(key(NSEventTypeKeyDown, [NSString stringWithCharacters:lone length:2], 0, NO, 0), 0, 0);
+	CHECK("text: a lone high surrogate is skipped, what is left is one character", n == 1 && out[0].x == 'a');
+	n = conv(key(NSEventTypeKeyDown, [NSString stringWithCharacters:mixed length:4], 0, NO, 0), 0, 0);
+	CHECK("text: unpaired surrogates are skipped", n == 3 && out[0].x == 0 && out[1].code == 'x' && out[2].code == 'b');
+}
+
+static void scroll_rows(void) {
+	memset(&st, 0, sizeof st);
+	int n = conv(scroll(kCGScrollEventUnitLine, -7, 3, 0), 5, 5);
+	CHECK("scroll: lines, dx high and dy low, signs of deltaX and deltaY", n == 1 && out[0].type == 5 && out[0].code == 0x0003fff9u && out[0].x == 5 && out[0].y == 187);
+	n = conv(scroll(kCGScrollEventUnitLine, 2, 0, NSEventModifierFlagOption), 5, 5); // Shift would turn it sideways
+	CHECK("scroll: mods are kept", n == 1 && out[0].code == 2 && out[0].mods == 4);
+	memset(&st, 0, sizeof st);
+	CHECK("scroll: a fraction of a line sends nothing yet", conv(scroll(kCGScrollEventUnitPixel, -3, 0, 0), 5, 5) == 0 && conv(scroll(kCGScrollEventUnitPixel, -3, 0, 0), 5, 5) == 0);
+	n = conv(scroll(kCGScrollEventUnitPixel, -5, 0, 0), 5, 5);
+	CHECK("scroll: slow scrolling adds up to a line (0.3 + 0.3 + 0.5 lines)", n == 1 && out[0].code == 0xffffu);
+	CHECK("scroll: and the rest stays (0.1 line and 1.1 lines make one)", conv(scroll(kCGScrollEventUnitPixel, -11, 0, 0), 5, 5) == 1 && out[0].code == 0xffffu);
+	memset(&st, 0, sizeof st); conv(scroll(kCGScrollEventUnitPixel, -5, 0, 0), 5, 5);
+	CHECK("scroll: a reversal drops the remainder (no line from -0.5 then +0.6)", conv(scroll(kCGScrollEventUnitPixel, 6, 0, 0), 5, 5) == 0);
+	memset(&st, 0, sizeof st); conv(scroll(kCGScrollEventUnitPixel, -7, 0, 0), 5, 5);
+	CHECK("scroll: a reversal drops the remainder (-0.7 then +1.1 lines gives one line, not none)", conv(scroll(kCGScrollEventUnitPixel, 11, 0, 0), 5, 5) == 1 && out[0].code == 1);
+	{ double acc = 0;
+	CHECK("scroll: the int16 limit, direct: above", dhi_lines(&acc, 1e9) == 32767 && acc == 0);
+	CHECK("scroll: the int16 limit, direct: below", dhi_lines(&acc, -1e9) == -32768 && acc == 0);
+	acc = 30000.5;
+	CHECK("scroll: the int16 limit, direct: the sum with the remainder", dhi_lines(&acc, 30000) == 32767 && acc == 0); }
+	memset(&st, 0, sizeof st);
+	CHECK("scroll: an amount of 0 sends nothing", conv(scroll(kCGScrollEventUnitLine, 0, 0, 0), 5, 5) == 0);
+	memset(&st, 0, sizeof st); st.acc_y = 0.6; dh_event o[DHI_OUT_MAX];
+	dhi_focus_lost(&st, 0, o);
+	CHECK("scroll: losing the key drops the remainder", st.acc_y == 0 && st.acc_x == 0);
+}
+
+static void modifier_rows(void) {
+	memset(&st, 0, sizeof st);
+	NSEvent *sd = key(NSEventTypeFlagsChanged, @"", 56, NO, LEFT_SHIFT);
+	CHECK("modifier: left shift down, x and y 0, no repeat", conv(sd, 0, 0) == 1 && out[0].type == 6 && out[0].code == 56 && out[0].mods == 1 && out[0].x == 0 && out[0].y == 0 && out[0].flags == 0);
+	CHECK("modifier: the same again is no event", conv(sd, 0, 0) == 0);
+	CHECK("modifier: left shift up", conv(key(NSEventTypeFlagsChanged, @"", 56, NO, 0), 0, 0) == 1 && out[0].type == 7 && out[0].code == 56 && out[0].mods == 0);
+	CHECK("modifier: right command down", conv(key(NSEventTypeFlagsChanged, @"", 54, NO, RIGHT_CMD), 0, 0) == 1 && out[0].type == 6 && out[0].code == 54 && out[0].mods == 8);
+	CHECK("modifier: left command down while right is held", conv(key(NSEventTypeFlagsChanged, @"", 55, NO, BOTH_CMD), 0, 0) == 1 && out[0].type == 6 && out[0].code == 55);
+	CHECK("modifier: left command up, right still held (the level stays)", conv(key(NSEventTypeFlagsChanged, @"", 55, NO, RIGHT_CMD), 0, 0) == 1 && out[0].type == 7 && out[0].code == 55 && out[0].mods == 8);
+	CHECK("modifier: right command up", conv(key(NSEventTypeFlagsChanged, @"", 54, NO, 0), 0, 0) == 1 && out[0].type == 7 && out[0].code == 54 && out[0].mods == 0);
+	CHECK("modifier: without device bits the class flag toggles", conv(key(NSEventTypeFlagsChanged, @"", 58, NO, NSEventModifierFlagOption), 0, 0) == 1 && out[0].type == 6 && conv(key(NSEventTypeFlagsChanged, @"", 58, NO, 0), 0, 0) == 1 && out[0].type == 7);
+	CHECK("modifier: control and function keys", conv(key(NSEventTypeFlagsChanged, @"", 59, NO, 0x40001u), 0, 0) == 1 && out[0].code == 59 && out[0].mods == 2 && conv(key(NSEventTypeFlagsChanged, @"", 63, NO, NSEventModifierFlagFunction), 0, 0) == 1 && out[0].code == 63 && out[0].mods == 0);
+	CHECK("modifier: Caps Lock is a state: on is a down", conv(key(NSEventTypeFlagsChanged, @"", 57, NO, CAPS), 0, 0) == 1 && out[0].type == 6 && out[0].code == 57 && out[0].mods == 16);
+	CHECK("modifier: Caps Lock off is an up", conv(key(NSEventTypeFlagsChanged, @"", 57, NO, 0), 0, 0) == 1 && out[0].type == 7 && out[0].code == 57 && out[0].mods == 0);
+	CHECK("modifier: an unknown key code gives nothing", conv(key(NSEventTypeFlagsChanged, @"", 99, NO, 0x20102u), 0, 0) == 0);
+}
+
+static void focus_rows(void) {
+	memset(&st, 0, sizeof st);
+	conv(key(NSEventTypeFlagsChanged, @"", 55, NO, LEFT_CMD), 0, 0);
+	conv(key(NSEventTypeKeyDown, @"q", 12, NO, LEFT_CMD), 0, 0);
+	conv(mouse(NSEventTypeLeftMouseDown, 40, 150, LEFT_CMD), 40, 150);
+	conv(key(NSEventTypeFlagsChanged, @"", 57, NO, LEFT_CMD | CAPS), 0, 0);
+	conv(mouse(NSEventTypeMouseMoved, 40, 150, LEFT_CMD), 40, 150);
+	dh_event o[DHI_OUT_MAX]; int n = dhi_focus_lost(&st, 7, o);
+	CHECK("focus lost: the letter, the button and Command are released, then FOCUS 0", n == 4 && o[0].type == 7 && o[0].code == 12 && o[0].mods == 24 && o[1].type == 3 && o[1].code == 0 && o[1].x == 40 && o[1].y == 42 && o[2].type == 7 && o[2].code == 55 && o[2].mods == 16 && o[3].type == 9 && o[3].code == 0);
+	CHECK("focus lost: the events carry the time", o[0].time_lo == 7 && o[3].time_lo == 7);
+	CHECK("focus lost: nothing is held afterwards but Caps Lock", !dhi_key_held(&st, 12) && !dhi_key_held(&st, 55) && st.buttons == 0 && dhi_key_held(&st, 57));
+	n = dhi_focus_lost(&st, 8, o);
+	CHECK("focus lost again: only FOCUS 0", n == 1 && o[0].type == 9);
+	n = dhi_focus_gained(&st, LEFT_SHIFT | CAPS, 9, o);
+	CHECK("focus gained with Shift down: FOCUS 1, then the KEY_DOWN of Shift, Caps Lock is already known", n == 2 && o[0].type == 9 && o[0].code == 1 && o[1].type == 6 && o[1].code == 56 && o[1].mods == 17);
+	n = dhi_focus_gained(&st, 0x100010u | 0x10000u, 9, o);
+	CHECK("focus gained: a device bit picks the right key, and Shift released while away is released", n == 3 && o[1].type == 7 && o[1].code == 56 && o[2].type == 6 && o[2].code == 54);
+	n = dhi_focus_gained(&st, NSEventModifierFlagCommand, 9, o); // right command held, caps is off now
+	CHECK("focus gained: without device bits the left key, and a Caps Lock that went off is released", n >= 3 && o[n - 1].type == 7 && o[n - 1].code == 57);
+	memset(&st, 0, sizeof st); n = dhi_focus_gained(&st, 0, 1, o);
+	CHECK("focus gained with nothing down: FOCUS 1 only", n == 1 && o[0].code == 1);
+	memset(&st, 0, sizeof st); n = dhi_focus_gained(&st, CAPS, 1, o);
+	CHECK("focus gained with Caps Lock on: its state is sent", n == 2 && o[1].type == 6 && o[1].code == 57);
+}
+
+static void misc_rows(void) {
+	dh_event o; dhi_close(5, &o);
+	CHECK("close request is type 11", o.type == 11 && o.code == 0 && o.time_lo == 5);
+	CHECK("resize 1x", dhi_resize(CGSizeMake(256, 192), 1.0, 512, 384, 3, &o) == 1 && o.type == 12 && o.x == 256 && o.y == 192 && o.code == 100 && o.time_lo == 3);
+	CHECK("resize 1.5x", dhi_resize(CGSizeMake(240, 180), 1.5, 512, 384, 0, &o) == 1 && o.x == 240 && o.y == 180 && o.code == 150);
+	CHECK("resize clamps to the maximum", dhi_resize(CGSizeMake(800, 600), 2.0, 320, 240, 0, &o) == 1 && o.x == 320 && o.y == 240 && o.code == 200);
+	CHECK("resize clamps the scale to 50 and 400", dhi_resize(CGSizeMake(100, 80), 0.25, 320, 240, 0, &o) == 1 && o.code == 50 && dhi_resize(CGSizeMake(100, 80), 6.0, 320, 240, 0, &o) == 1 && o.code == 400);
+	CHECK("resize refuses zero width, negative height, zero scale, zero maximum", !dhi_resize(CGSizeMake(0, 100), 1, 320, 240, 0, &o) && !dhi_resize(CGSizeMake(100, -5), 1, 320, 240, 0, &o) && !dhi_resize(CGSizeMake(100, 100), 0, 320, 240, 0, &o) && !dhi_resize(CGSizeMake(100, 100), 1, 0, 240, 0, &o));
+	// position before and after a RESIZE, through the queue
+	dhq *q = malloc(sizeof *q); dhq_init(q, 256, 192, 100, 1024, 768); dhi_state s2 = {0}; dh_event a[DHI_OUT_MAX];
+	dhi_event(&s2, mouse(NSEventTypeMouseMoved, 200, 100, 0), NSMakePoint(200, 100), V, 100, 0, a); dhq_push(q, &a[0]);
+	dhq_resize(q, 100, 100, 100, 0);
+	dhi_event(&s2, mouse(NSEventTypeMouseMoved, 200, 100, 0), NSMakePoint(200, 100), V, 100, 0, a); dhq_push(q, &a[0]);
+	CHECK("position is clamped to the size told at its place in the queue (before and after a RESIZE)", q->count == 3 && q->ev[q->head].x == 200 && q->ev[q->head].y == 92 && q->ev[(q->head + 2) % DHQ_MAX].x == 99 && q->ev[(q->head + 2) % DHQ_MAX].y == 92);
+	free(q);
+}
+
+int main(void) {
+	@autoreleasepool { mouse_rows(); key_rows(); scroll_rows(); modifier_rows(); focus_rows(); misc_rows(); }
+	puts(fails ? "input_test: FAILED" : "input_test: ok");
+	return fails != 0;
+}
