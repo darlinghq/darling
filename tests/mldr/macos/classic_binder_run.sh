@@ -386,6 +386,10 @@ for f in "$OUT/lib/libSystem_ppc.dylib" "$OUT/g/hello_ppc" "$OUT/g/io_ppc" "$OUT
 	otool -l "$f" | grep -q LC_DYSYMTAB || fail "$f missing LC_DYSYMTAB"
 done
 
+# Not through first_window.sh: small programs of our own, no window, on hosts built here with a libSystem of this test. So the guest's home and
+# temporary folders are set here: a guest without them uses the real home of the user.
+mkdir -p "$OUT/guest-home"
+export HOME="$OUT/guest-home" CFFIXED_USER_HOME="$OUT/guest-home" TMPDIR="$OUT/guest-home/"
 printf 'file content\n' >"$OUT/in.txt"
 for core in $CORES; do
 	export DARLING_PPC_CORE="$core" DARWIN_PPC_INTERPRETED_HITS=0

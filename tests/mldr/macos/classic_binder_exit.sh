@@ -66,6 +66,10 @@ clang -target i386-apple-macos10.4 -c "$OUT/g/exit_i386.s" -o "$OUT/g/exit_i386.
 ! otool -l "$OUT/g/exit_i386" | grep -q LC_DYLD_INFO || fail "the guest must omit LC_DYLD_INFO"
 
 # 4. run: the handler's line must come out, and the exit status is 0
+# Not through first_window.sh: small programs of our own, no window, on hosts built here with a libSystem of this test. So the guest's home and
+# temporary folders are set here: a guest without them uses the real home of the user.
+mkdir -p "$OUT/guest-home"
+export HOME="$OUT/guest-home" CFFIXED_USER_HOME="$OUT/guest-home" TMPDIR="$OUT/guest-home/"
 rc=0; out="$("$FEX_HOST" --mode i386 --libsystem "$OUT/g/libSystem_classic.dylib" "$OUT/g/exit_i386" 2>"$OUT/e")" || rc=$?
 [ "$rc" = 0 ] || fail "exit status $rc: $(tail -2 "$OUT/e")"
 [ "$out" = "ATEXIT_RAN" ] || fail "atexit handler did not run: got '$out'"
