@@ -24,7 +24,7 @@ while [ $# -gt 0 ]; do
 done
 RUN="$REPO/build-macos/darlinghost/run-$(date +%Y%m%d-%H%M%S)-$$-$ARCH"
 mkdir -p "$REPO/build-macos/darlinghost" && mkdir "$RUN" && mkdir "$RUN/bin" || { echo "FAIL cannot create $RUN" >&2; exit 2; }
-export ASAN_OPTIONS=detect_leaks=0; n=0; bad=0
+export ASAN_OPTIONS=detect_leaks=0:symbolize=0 TSAN_OPTIONS=symbolize=0; n=0; bad=0
 check() { n=$((n + 1)); if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1: got $2, want $3"; bad=$((bad + 1)); fi; }
 fail() { echo "FAIL $1"; bad=$((bad + 1)); }
 # startb SECS OUT CMD...: CMD in its own process group with stdout in OUT (never a pipe, so no orphan can hold anything open). On the timeout, or on
