@@ -49,7 +49,8 @@ struct guest_mach_send {
 };
 
 /* Guest message (gsize bytes, a private copy) to host layout in hmsg (hcap bytes). Out-of-line ranges are pinned and the
- * host descriptors point at them with deallocate cleared. Returns MACH_MSG_SUCCESS or a MACH_SEND_* code (nothing pinned). */
+ * host descriptors point at them with deallocate cleared. A range the guest sent with deallocate goes out as a virtual copy
+ * (the kernel refuses a physical copy from 8 MiB), so a receiver sees copy 1 where the guest wrote 0. Returns MACH_MSG_SUCCESS or a MACH_SEND_* code (nothing pinned). */
 kern_return_t guest_mach_send_prepare(const struct guest_mach *gm, const uint8_t *gmsg, uint32_t gsize,
     uint8_t *hmsg, uint32_t hcap, uint32_t *hsize, struct guest_mach_send *st);
 

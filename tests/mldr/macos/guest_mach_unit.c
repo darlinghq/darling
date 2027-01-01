@@ -61,6 +61,7 @@ static const struct abi_case cases[] = {
 /* ---- a fake host context: a window of guest memory with a hole, a map that hands out regions, a log of unmaps ---- */
 enum { WIN = 0x100000, HOLE_LO = 0x40000, HOLE_HI = 0x48000, MAP_LO = 0x10000, MAP_HI = 0x30000 };
 static uint8_t *win;
+static uint64_t win_size = WIN;
 static void *guard;
 static int pins;
 static uint64_t map_next = MAP_LO, map_limit = MAP_HI;
@@ -70,7 +71,7 @@ static int nunmapped;
 static void *f_pin(void *arg, uint64_t g, uint64_t len, bool w)
 {
 	(void)arg; (void)w;
-	if (g < 0x1000 || g > WIN || len > WIN - g || (g < HOLE_HI && g + len > HOLE_LO)) return NULL;
+	if (g < 0x1000 || g > win_size || len > win_size - g || (g < HOLE_HI && g + len > HOLE_LO)) return NULL;
 	pins++;
 	return win + g;
 }
@@ -288,7 +289,7 @@ static uint32_t render(const struct model *m, uint8_t *o, bool wide, bool be, co
 			else if (d.kind == 1) { put_n(p, d.ctx, 4, be); put_n(p + 4, d.name, 4, be); put_n(p + 8, d.flags, 2, be); p[10] = (uint8_t)d.disp; p[11] = 4; at += 12; }
 			else {
 				put_n(p, ha ? ha[i] : d.addr, wide ? 8 : 4, be); put_n(p + (wide ? 12 : 4), d.size, 4, be);
-				p[8] = clear ? 0 : d.dealloc; p[9] = d.copy; p[10] = d.kind == 3 ? (uint8_t)d.disp : 0; p[11] = d.kind == 3 ? 2 : 1;
+				p[8] = clear ? 0 : d.dealloc; p[9] = clear && d.kind == 2 && d.dealloc ? 1 : d.copy; p[10] = d.kind == 3 ? (uint8_t)d.disp : 0; p[11] = d.kind == 3 ? 2 : 1;
 				at += wide ? 16 : 12;
 			}
 		}
@@ -408,7 +409,7 @@ static void failed_sends(void)
 		struct model m = { .bits = MACH_MSGH_BITS_COMPLEX | MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, 0), .rp = q, .id = 7, .nd = 3 };
 		m.d[0] = (typeof(m.d[0])){ 3, 0, MACH_MSG_TYPE_MOVE_RECEIVE, 0, 3, 0, 0x3000, 0, 1 };
 		m.d[1] = (typeof(m.d[1])){ 0, x, MACH_MSG_TYPE_MOVE_RECEIVE, 0, 0, 0, 0, 0, 0 };
-		m.d[2] = (typeof(m.d[2])){ 2, 0, 0, 0, 0x30, 0, 0x2000, 1, 1 };
+		m.d[2] = (typeof(m.d[2])){ 2, 0, 0, 0, 0x30, 0, 0x2000, 1, 0 };
 		for (int i = 0; i < 0x30; i++) win[0x2000 + i] = (uint8_t)(i + 3);
 		for (int i = 0; i < 3; i++) put_n(win + 0x3000 + 4 * i, a[i], 4, k->be);
 		uint8_t g[256], h[256], back[256], want[256]; uint32_t goff[3], hoff[3], gs = render(&m, g, wide, k->be, NULL, false, goff), hs = 0;
@@ -434,7 +435,7 @@ static void failed_sends(void)
 		uint64_t ga = get_n(back + goff[0], wide ? 8 : 4, k->be), gb = get_n(back + goff[2], wide ? 8 : 4, k->be);
 		uint32_t gx = (uint32_t)get_n(back + goff[1], 4, k->be);
 		CHECK(bad == 0, "%s port array holds %u names that are not receive rights (old names restored?)", k->name, bad);
-		CHECK(ga == 0x3000 && gb == 0x2000 && gx == newx && has_receive(gx) && back[goff[2] + 8] == 1 && back[goff[0] + 8] == 0, "%s returned message: %#llx %#llx inline %#x", k->name, ga, gb, gx);
+		CHECK(ga == 0x3000 && gb == 0x2000 && gx == newx && has_receive(gx) && back[goff[2] + 8] == 1 && back[goff[2] + 9] == 0 && back[goff[0] + 8] == 0, "%s returned message: %#llx %#llx inline %#x", k->name, ga, gb, gx);
 		CHECK(gone(hcopy[0]) && gone(hcopy[2]), "%s host copies are freed", k->name);
 		uint32_t same = 0;
 		for (int i = 0; i < 0x30; i++) same += win[0x2000 + i] == (uint8_t)(i + 3);
@@ -457,6 +458,37 @@ static void failed_sends(void)
 	}
 }
 
+/* 8 MiB and more with deallocate: the kernel refuses a physical copy of this size, so the module sends a virtual one */
+static void big_dealloc(void)
+{
+	enum { BIG = 64 << 20 };
+	uint8_t *small = win;
+	for (unsigned c = 0; c < 3; c++) {
+		const struct abi_case *k = &cases[c];
+		struct guest_mach gm = mk(k->abi);
+		win = mmap(NULL, BIG, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
+		win_size = BIG;
+		for (uint32_t len = 8u << 20; len <= 32u << 20; len <<= 2) {
+			reset_ctx();
+			mach_port_t q;
+			mach_port_allocate(mach_task_self(), MACH_PORT_RIGHT_RECEIVE, &q);
+			mach_port_insert_right(mach_task_self(), q, q, MACH_MSG_TYPE_MAKE_SEND);
+			struct model m = { .bits = MACH_MSGH_BITS_COMPLEX | MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, 0), .rp = q, .nd = 1 };
+			m.d[0] = (typeof(m.d[0])){ 2, 0, 0, 0, len, 0, 0x100000, 1, 0 }; /* deallocate, physical copy */
+			uint8_t g[64], h[64]; uint32_t goff[1], gs = render(&m, g, k->abi == GM_ABI_X86_64, k->be, NULL, false, goff), hs = 0;
+			struct guest_mach_send st;
+			kern_return_t kr = guest_mach_send_prepare(&gm, g, gs, h, sizeof h, &hs, &st);
+			kr = kr ? kr : mach_msg((mach_msg_header_t *)h, MACH_SEND_MSG | MACH_SEND_TIMEOUT, hs, 0, MACH_PORT_NULL, 100, MACH_PORT_NULL);
+			guest_mach_send_finish(&gm, &st, kr, h, g);
+			CHECK(kr == MACH_MSG_SUCCESS && nunmapped == 1 && unmapped[0].l == len, "%s %u MiB with deallocate: kr=%#x unmaps %d", k->name, len >> 20, kr, nunmapped);
+			mach_port_mod_refs(mach_task_self(), q, MACH_PORT_RIGHT_RECEIVE, -1);
+		}
+		munmap(win, BIG);
+		win = small;
+		win_size = WIN;
+	}
+}
+
 int main(void)
 {
 	win = mmap(NULL, WIN, PROT_READ | PROT_WRITE, MAP_ANON | MAP_PRIVATE, -1, 0);
@@ -468,6 +500,7 @@ int main(void)
 	ool_edges();
 	random_msgs();
 	failed_sends();
+	big_dealloc();
 	printf("%s: %d checks, %d failed\n", fails ? "FAIL" : "ok", checks, fails);
 	return fails ? 1 : 0;
 }

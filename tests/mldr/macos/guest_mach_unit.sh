@@ -47,4 +47,6 @@ probe hostcopy guest_mach.c 's/if ((const void \*)names != o->sent) mach_vm_deal
 probe earlier guest_mach.c 's/(int)i < st->first_bad/(int)i <= st->first_bad/'
 probe restoreaddr guest_mach.c 's/^\t\t\t\td.addr = o->gaddr;$/\t\t\t\t(void)o->gaddr;/'
 probe wrap guest_mach.c 's/if (gsize - gi > hcap - hi) return MACH_SEND_TOO_LARGE;/if (hi + (gsize - gi) > hcap) return MACH_SEND_TOO_LARGE;/'
+probe virtcopy guest_mach.c 's/if (!ports \&\& o->dealloc) d->copy = MACH_MSG_VIRTUAL_COPY;/(void)0;/'
+probe restorecopy guest_mach.c 's/^\t\t\t\td.copy = o->copy;$/\t\t\t\t(void)0;/'
 echo "guest_mach_unit OK"

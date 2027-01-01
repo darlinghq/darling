@@ -130,6 +130,9 @@ static kern_return_t ool_to_host(const struct guest_mach *gm, struct guest_mach_
 	*o = (struct gm_ool){ .active = true, .dealloc = d->dealloc, .type = d->type, .copy = d->copy, .gaddr = d->addr,
 		.len = ports ? (uint64_t)d->size * 4 : d->size };
 	d->dealloc = 0;
+	/* A physical copy is charged to the kernel's per-message copy limit (fails from 8 MiB), a deallocating send never is:
+	 * send a virtual copy when the guest asked to deallocate, and give its own copy value back on a failed send. */
+	if (!ports && o->dealloc) d->copy = MACH_MSG_VIRTUAL_COPY;
 	if (o->len == 0) { /* the kernel ignores the address of an empty range */
 		d->addr = 0;
 		return MACH_MSG_SUCCESS;
@@ -234,6 +237,7 @@ static void restore(const struct guest_mach *gm, const struct guest_mach_send *s
 				const bool ports = o->type == MACH_MSG_OOL_PORTS_DESCRIPTOR;
 				d.addr = o->gaddr;
 				d.dealloc = o->dealloc;
+				d.copy = o->copy;
 				if (ports) { /* the rights came back under new names: the guest's array must say so */
 					uint8_t *p = gm->ops.pin(gm->ops.arg, o->gaddr, o->len, true);
 					uint64_t ga = o->gaddr, len = o->len;
