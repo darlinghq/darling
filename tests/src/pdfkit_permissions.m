@@ -64,6 +64,7 @@ int main(void)
             // Not encrypted, whatever is asked.
             PDFDocument *plain = [[[classes[i] alloc] init] autorelease];
             check_all_permitted(plain);
+            CHECK([plain allowsPrinting] && [plain allowsCopying]);
             CHECK(may(plain, 1 << 20) && may(plain, 0));
 
             check_all_permitted(open_document(classes[i], allFile));

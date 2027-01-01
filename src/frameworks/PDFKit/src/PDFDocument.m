@@ -381,14 +381,16 @@ static char PDFUnlockedByPasswordKey;
 - (BOOL)allowsPrinting
 {
     @synchronized (_reader) {
-        return (_documentRef != NULL) && CGPDFDocumentAllowsPrinting(_documentRef);
+        // A new document allows it (macOS 26.7.3, run 53087713482).
+        return (_documentRef == NULL) || CGPDFDocumentAllowsPrinting(_documentRef);
     }
 }
 
 - (BOOL)allowsCopying
 {
     @synchronized (_reader) {
-        return (_documentRef != NULL) && CGPDFDocumentAllowsCopying(_documentRef);
+        // A new document allows it (macOS 26.7.3, run 53087713482).
+        return (_documentRef == NULL) || CGPDFDocumentAllowsCopying(_documentRef);
     }
 }
 
