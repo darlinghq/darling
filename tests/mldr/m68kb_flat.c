@@ -71,7 +71,14 @@ static void test_create(void)
 	CHECK_CODE(m68kb_create(M68K_MODEL_68020, LOWMEM, 0xFFFE, NSTUBS, ZONE, &h), M68KB_E_INVAL, "create: stubs under the block");
 	CHECK_CODE(m68kb_create(M68K_MODEL_68020, LOWMEM, STUBS + 1, NSTUBS, ZONE, &h), M68KB_E_INVAL, "create: stubs odd");
 	CHECK_CODE(m68kb_create(M68K_MODEL_68020, LOWMEM, STUBS, 0, ZONE, &h), M68KB_E_INVAL, "create: no stubs");
-	CHECK_CODE(m68kb_create(M68K_MODEL_68020, LOWMEM, 0xFFFFFFFEu, 2, ZONE, &h), M68KB_E_INVAL, "create: stubs one past 4 GiB");
+	// the stubs are never pinned and the engine refuses them too, so the shim's own check shows only in that it refuses before it pins the block of
+	// low memory for the engine's create
+	{
+		const int before = atomic_load(&pin_calls);
+		CHECK_CODE(m68kb_create(M68K_MODEL_68020, LOWMEM, 0xFFFFFFFEu, 2, ZONE, &h), M68KB_E_INVAL, "create: stubs one past 4 GiB");
+		CHECK_CODE(m68kb_create(M68K_MODEL_68020, LOWMEM, 0xFFFFFFFCu, 4, ZONE, &h), M68KB_E_INVAL, "create: stubs that end past 4 GiB");
+		check(atomic_load(&pin_calls) == before, "create: stubs past 4 GiB are refused before anything is pinned");
+	}
 	CHECK_CODE(m68kb_create(M68K_MODEL_68020, LOWMEM, 0xFFFFFFFEu, 1, ZONE, &h), M68KB_OK, "create: the last stub is the last word");
 	CHECK_CODE(m68kb_destroy(h), M68KB_OK, "destroy the edge one");
 	h = 0;
