@@ -34,8 +34,18 @@ static int wide(void)
 	return 0;
 }
 
+/* --letter: an unknown letter after a size modifier. Ours only: the host returns 0. */
+static int letter(void)
+{
+	int d = 5;
+	const char *volatile f = "%lk"; /* not a literal: the compiler would refuse it */
+	printf("sscanf %%lk -> %d\n", sscanf("3", f, &d));
+	return 0;
+}
+
 int main(int argc, char **argv)
 {
+	if (argc > 1 && !strcmp(argv[1], "--letter")) return letter();
 	if (argc > 1 && !strcmp(argv[1], "--wide")) return wide();
 	for (unsigned r = 0; r < sizeof rows / sizeof *rows; r++) {
 		union { int i; unsigned u; long l; long long q; short h; signed char H; float f; double d; char s[32]; } v[4];
@@ -53,7 +63,7 @@ int main(int argc, char **argv)
 			case 'l': printf(" %ld", v[k].l); break;
 			case 'q': printf(" %lld", v[k].q); break;
 			case 'h': printf(" %d", v[k].h); break;
-			case 'H': printf(" %d", v[k].H); break;
+			case 'H': printf(" %d %d", v[k].H, (unsigned char)v[k].s[1]); break; /* and the byte after it */
 			case 'f': printf(" %.6g", v[k].f); break;
 			case 'd': printf(" %.10g", v[k].d); break;
 			case 's': printf(" [%.31s]", v[k].s); break;

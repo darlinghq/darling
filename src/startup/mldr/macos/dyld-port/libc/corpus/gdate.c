@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
-/* gdate: clock, sleep and calendar checks. Corpus program. Usage: gdate [-n SIZE] EPOCH FORMAT | --zones | --now | --sleep S | --usleep US | --diff A B | --norm YEAR MON MDAY HOUR | --cpu N | --spin US | --layout */
+/* gdate: clock, sleep and calendar checks. Corpus program. Usage: gdate [-n SIZE] EPOCH FORMAT | --zones | --now | --sleep S | --usleep US | --diff A B | --norm[-set] YEAR MON MDAY HOUR | --cpu N | --spin US | --layout */
 #include <errno.h>
 #include <stddef.h>
 #include <stdio.h>
@@ -15,9 +15,10 @@ static int same_tm(const struct tm *a, const struct tm *b)
 }
 
 /* timegm over fields outside their ranges: the result and what timegm wrote back */
-static int normalise(char **a)
+static int normalise(char **a, int set) /* set: fields that timegm has to reset are nonzero */
 {
 	struct tm t = { 0 };
+	if (set) { t.tm_isdst = 1; t.tm_gmtoff = 7200; }
 	t.tm_year = atoi(a[0]); t.tm_mon = atoi(a[1]); t.tm_mday = atoi(a[2]); t.tm_hour = atoi(a[3]);
 	t.tm_wday = t.tm_yday = -1;
 	time_t r = timegm(&t);
@@ -108,8 +109,8 @@ int main(int argc, char **argv)
 		z.tm_zone = NULL;
 		strftime(buf, sizeof buf, "%Z|%z", &z);
 		printf("negdst-null [%s]\n", buf);
-	} else if (!strcmp(m, "--norm") && argc == 6) {
-		return normalise(argv + 2);
+	} else if ((!strcmp(m, "--norm") || !strcmp(m, "--norm-set")) && argc == 6) {
+		return normalise(argv + 2, !strcmp(m, "--norm-set"));
 	} else if (argc == 3 && strncmp(m, "--", 2)) {
 		return calendar(argv[1], argv[2], 128);
 	} else if (argc == 5 && !strcmp(m, "-n")) {

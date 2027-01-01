@@ -72,6 +72,8 @@ corpus_rows() {
 	crow optprobe "getopt: an unlisted lone - after an option" optprobe a: -a - -b || return 1
 	crow optprobe "getopt: optarg cleared on a non-argument option" optprobe a:b -a val -b || return 1
 	crow optprobe "getopt: an optional argument" optprobe ab:: -b -bfoo -b foo || return 1
+	crow optprobe "getopt: optreset leaves optind where it is" optprobe --reset-at-2 ab -a -b || return 1
+	crow optprobe "getopt: -: is not an option" optprobe a:b -: x || return 1
 	own "getopt: a non-ASCII option character" $'c 63 optind 2 optopt 233 optarg (null)\nend optind 2' optprobe a -é || return 1
 	IN="$W/mixed.txt"; crow gwc "gwc stdin" gwc -lwc || return 1
 	IN="$W/empty.txt"; crow gwc "gwc empty stdin" gwc || return 1
@@ -88,6 +90,7 @@ corpus_rows() {
 	crow gsortcfg "gsortcfg one line" gsortcfg nonl.txt || return 1
 	crow gsortcfg "gsortcfg two lines" gsortcfg -r mixed.txt || return 1
 	QUIET=1 crow gsortcfg "gsortcfg no lines" gsortcfg empty.txt || return 1
+	crow gsortcfg "gsortcfg records of 700 bytes" gsortcfg -w || return 1
 	crow gsortcfg "gsortcfg missing argument" gsortcfg -s || return 1
 	for seed in 1 7 0 2147483647 4294967295; do crow gsortcfg "gsortcfg -s $seed" gsortcfg -s $seed sortmix.txt || return 1; done
 	crow gsortcfg "gsortcfg -s 5 over 100000 lines" gsortcfg -s 5 sortbig.txt || return 1
@@ -115,6 +118,7 @@ corpus_rows() {
 	crow gdate "gdate timegm of month 25" gdate --norm 123 25 15 12 || return 1
 	crow gdate "gdate timegm of day 0" gdate --norm 124 2 0 12 || return 1
 	crow gdate "gdate timegm of hour -100" gdate --norm 124 0 1 -100 || return 1
+	crow gdate "gdate timegm resets isdst and gmtoff" gdate --norm-set 126 0 1 0 || return 1
 	crow gdate "gdate a buffer exactly full" gdate -n 11 1234567890 "%Y-%m-%d" || return 1
 	crow gdate "gdate a buffer one byte short" gdate -n 10 1234567890 "%Y-%m-%d" || return 1
 	crow gdate "gdate a one byte buffer" gdate -n 1 1234567890 "%Y" || return 1
@@ -122,6 +126,7 @@ corpus_rows() {
 	crow gdate "gdate an empty format" gdate 1234567890 "" || return 1
 	crow gdate "gdate zeroed tm, tm_gmtoff and explicit tm_zone" gdate --zones || return 1
 	crow scanprobe "sscanf over 57 format and input pairs" scanprobe || return 1
+	own "sscanf of an unknown letter after a size modifier" 'sscanf %lk -> -1' scanprobe --letter || return 1
 	own "sscanf %lc, %ls and printf %ls of a non-ASCII character" $'sscanf %lc -> -1 0\nsscanf %ls -> 1 233\nprintf %ls [é]\nlength 16\n' scanprobe --wide || return 1
 	crow gcalc "gcalc precedence" gcalc "1 + 2 * 3" "(1+2)*3" "10 - 4 - 3" "2*3*4" "100 / 8 / 5" || return 1
 	crow gcalc "gcalc unary minus and spaces" gcalc "-4/ 2" " - ( 3 + 4 ) * 2 " "1 - -1" "  7  " || return 1
@@ -133,6 +138,7 @@ corpus_rows() {
 	crow genv "genv unset of an absent name and of a launch variable" genv -u G_NONE -u LIBC_T -g LIBC_T -g LIBC_E -p || return 1
 	crow genv "genv EINVAL for an empty name, a name with =, and NULL" genv -s :x -s a=b:x -k a=b:x -u a=b -u '' -N || return 1
 	crow genv "genv an empty value" genv -s G_E: -g G_E -p || return 1
+	crow genv "genv set of a prefix of another name" genv -s G_AB:1 -s G_A:2 -g G_AB -p || return 1
 	crow genv "genv 200 sets and 100 unsets" genv -b 200 -B 200 -p || return 1
 	crow genv "genv growth, unset and growth again" genv -b 40 -B 40 -b 120 -u G_B3 -s G_B7:short -p || return 1
 	crow genv "genv unset of a name that is there twice" genv -s G_D:1 -d G_D -s G_E:2 -d G_D -u G_D -g G_D -p || return 1
@@ -241,5 +247,13 @@ mutate scan_2c_as_c musl src/stdio/vfscanf.c 's/if (width < 1) width = 1;/width 
 mutate scan_bare_size_modifier ours libc/patches/0007-scanf-format-end-and-L.patch 's/if (!t) { matches = -1; goto match_fail; }/;/' 'FAIL: sscanf over 57 format and input pairs differs'
 mutate scan_Ld_not_stored ours libc/patches/0007-scanf-format-end-and-L.patch 's/case SIZE_L:/case 99:/' 'FAIL: sscanf over 57 format and input pairs differs'
 mutate unsetenv_first_duplicate_only musl src/env/unsetenv.c "s/if (!strncmp(name, \*e, l) \&\& l\[\*e\] == '=')/if (eo == e \&\& !strncmp(name, *e, l) \&\& l[*e] == '=')/" 'FAIL: genv unset of a name that is there twice differs'
+mutate setenv_prefix_replaces musl src/env/putenv.c 's/!strncmp(s, \*e, l+1)/!strncmp(s, *e, l)/' 'FAIL: genv set of a prefix of another name differs'
+mutate optreset_moves_optind ours libc/patches/0003-getopt-darwin.patch 's/^+\tif (__optreset) {$/+\tif (__optreset \&\& (optind = 1)) {/' 'FAIL: getopt: optreset leaves optind where it is differs'
+mutate getopt_colon_accepted musl src/misc/getopt.c "s/if (d != c || c == ':') {/if (d != c) {/" 'FAIL: getopt: -: is not an option differs'
+mutate scan_hhd_writes_two musl src/stdio/vfscanf.c 's/\*(char \*)dest = i;/*(short *)dest = i;/' 'FAIL: sscanf over 57 format and input pairs differs'
+mutate scan_bad_letter_counted ours libc/patches/0007-scanf-format-end-and-L.patch 's/if (!strchr(.*goto fmt_fail;/;/' 'FAIL: sscanf of an unknown letter after a size modifier'
+mutate timegm_keeps_isdst musl src/time/timegm.c 's/\*tm = new;/new.tm_isdst = tm->tm_isdst; *tm = new;/;s/tm->tm_isdst = 0;/;/' 'FAIL: gdate timegm resets isdst and gmtoff differs'
+mutate timegm_keeps_gmtoff musl src/time/timegm.c 's/\*tm = new;/new.__tm_gmtoff = tm->__tm_gmtoff; *tm = new;/;s/tm->__tm_gmtoff = 0;/;/' 'FAIL: gdate timegm resets isdst and gmtoff differs'
+mutate qsort_wide_truncated musl src/stdlib/qsort.c 's/width -= l;/width = 0;/' 'FAIL: gsortcfg records of 700 bytes differs'
 mutate lctrans_null ours libc/glue/glue.c 's/__lctrans_cur(const char \*msg) { return msg; }/__lctrans_cur(const char *msg) { return 0; }/' 'FAIL: gwc unknown option differs'
 echo "corpus PASS"

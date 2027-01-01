@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* gsortcfg: sorts the lines of files or stdin; -r reverses, -n compares leading integers, -s SEED shuffles with rand instead.
- * Corpus program. Usage: gsortcfg [-r] [-n] [-s SEED] [file ...] */
+ * Corpus program. Usage: gsortcfg [-r] [-n] [-s SEED] [file ...] | -w */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -20,8 +20,23 @@ static int cmp(void *thunk, const void *pa, const void *pb)
 	return k->reverse ? -r : r;
 }
 
+/* -w: records wider than the sort's 256 byte buffer */
+static int wide_cmp(void *thunk, const void *a, const void *b) { (void)thunk; return memcmp(a, b, 4); }
+static int wide(void)
+{
+	static unsigned char rec[20][700];
+	int ok = 1;
+	for (int i = 0; i < 20; i++) memset(rec[i], (i * 7) % 20, sizeof rec[i]);
+	qsort_r(rec, 20, sizeof rec[0], NULL, wide_cmp);
+	for (int i = 0; i < 20; i++)
+		for (int k = 0; k < 700; k++) ok &= rec[i][k] == i;
+	printf("wide records %s\n", ok ? "sorted" : "damaged");
+	return 0;
+}
+
 int main(int argc, char **argv)
 {
+	if (argc == 2 && !strcmp(argv[1], "-w")) return wide();
 	int c, shuffle = 0;
 	unsigned seed = 0;
 	char **line = NULL, *buf = NULL;
