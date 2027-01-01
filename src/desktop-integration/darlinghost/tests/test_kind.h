@@ -7,7 +7,7 @@
 
 enum { TK_BASE = 9800, TK_BASE2 = 9600, TK_OPEN = 0, TK_CTL = 1, TK_DESTROY = 2, TK_PORTS = 3 }; // request id = base + TK_*
 enum { TK_OPEN_REP_DESC = 19, TK_PORTS_REP_DESC = DH_REPLY_MAX_DESC }; // vdec's 280-byte create reply, and the largest reply there is
-enum { TK_INLINE = 1, TK_GATED = 2, TK_DISC_OPEN = 4, TK_DISC_CLOSE = 8 }; // open flags: close at once inside close(); or stay closing until the provider gets SIGUSR2; disconnect by policy inside open(), inside close()
+enum { TK_INLINE = 1, TK_GATED = 2, TK_DISC_OPEN = 4, TK_DISC_CLOSE = 8, TK_TWICE = 16 }; // open flags (TK_TWICE: open() reserves its bytes twice): close at once inside close(); or stay closing until the provider gets SIGUSR2; disconnect by policy inside open(), inside close()
 enum { TK_REASON_OPEN = 4101, TK_REASON_CLOSE = 4103 }; // the reasons those two give
 enum { TK_F_TIMED_OUT = 1, TK_F_INTERRUPTED = 2 }; // fault: this request's reply is refused by the kernel (a full queue), rights handed back
 enum { TK_BAD = 1, TK_TAKE = 100 }; // bad: TK_BAD + i makes reply right i one that does not exist; TK_TAKE (control): call dh_take_reply first

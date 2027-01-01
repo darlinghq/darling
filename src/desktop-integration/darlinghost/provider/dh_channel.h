@@ -61,7 +61,9 @@ typedef struct {
 	// The most channels of this kind that one client process may hold, 0 for none beyond the general limits. The general limits per process
 	// are DH_CHAN_MAX_PER_PROC channels and a quarter of the provider's memory cap (at most 1 GiB), over all its connections. A process is
 	// its pid and pidversion, as the audit trailer of its CONNECT gives them. Channels that are still closing count, also those of
-	// connections that have ended. Over a limit the core answers DH_E_LIMIT before it calls open(), and no handle is used up.
+	// connections that have ended. Over the channel count of the process or the maximum of the kind the core answers DH_E_LIMIT before it calls
+	// open(), and no handle is used up. The memory of the process is checked in dh_chan_reserve, so inside open() or control(): a refused
+	// reserve in open() fails the open, and that open has used its handle.
 	uint32_t max_per_process;
 
 	// Creates a channel. DH_OK: *state is set and the channel owns every right in q->ports. Any other status: the channel

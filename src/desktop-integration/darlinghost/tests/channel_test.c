@@ -672,8 +672,8 @@ static void t_caps(void)
 }
 
 // Limits per client process, over all its connections: 64 channels, 3 of the second kind, --test-proc-mem-cap 131072 (8 units). A relabelled connection counts
-// as another process (TK_RELABEL): a second real process cannot take part, so the key is tested through it.
-static int32_t open2_st(mach_port_t conn, uint32_t *h) { set_req(R1, R2); int32_t st = rpc(conn, TK_BASE2 + TK_OPEN, OPEN_SIZE, 1); if (h) *h = st ? 0 : B.orep.body.handle; if (st < NONE) drop_rights(); return st; }
+// as another process (TK_RELABEL), which tests the key, pid and pidversion, with no second process; a real second process at the end shows it with one.
+static int32_t open2_st(mach_port_t conn, uint32_t flags, uint32_t *h) { set_req(R1, R2); B.open.body.flags = flags; int32_t st = rpc(conn, TK_BASE2 + TK_OPEN, OPEN_SIZE, 1); if (h) *h = st ? 0 : B.orep.body.handle; if (st < NONE) drop_rights(); return st; }
 static int fill(conn_t *c, uint32_t flags, uint32_t *h, int n) { int bad = 0; for (int i = 0; i < n; i++) bad += !(h[i] = open1(c->conn, flags)); return bad; }
 static void call_req(void); static int32_t call_ctl(uint32_t c, uint32_t h, uint32_t op, uint32_t a, uint32_t size, dh_reply_buf *m);
 // A real second process: this binary again, started by machsrv_spawn as "PROV OUT child". It connects three times, opens channels until the provider refuses,
@@ -694,6 +694,7 @@ static int child_main(const char *out)
 	FILE *f = fopen(out, "w"); if (!f) return 5; fprintf(f, "%d %d %d %d\n", n, refused, mem, memref); fclose(f);
 	for (;;) pause();
 }
+static int32_t destroy2(mach_port_t conn, uint32_t h) { memset(&B, 0, sizeof B); B.dst.handle = h; return rpc(conn, TK_BASE2 + TK_DESTROY, sizeof(tk_destroy), 0); }
 static void t_proc(void)
 {
 	enum { UNIT = 16 << 10 };
@@ -723,11 +724,17 @@ static void t_proc(void)
 		hangup(&b); hangup(&k); expect("ended connection: back to the baseline", back(0), 0);
 	}
 	a = dial(); b = dial(); uint32_t g[4]; int st[5];
-	for (int i = 0; i < 5; i++) st[i] = open2_st(i < 2 ? a.conn : b.conn, i < 4 ? &g[i] : 0);
+	for (int i = 0; i < 5; i++) st[i] = open2_st(i < 2 ? a.conn : b.conn, 0, i < 4 ? &g[i] : 0);
 	expect("kind maximum: 3 channels of the second kind over two connections, the 4th is refused", st[0] + st[1] + st[2] + 1000 * (st[3] == DH_E_LIMIT) + 1 * (st[4] == DH_E_LIMIT), 1001);
 	expect("kind maximum: the first kind is not affected", open1(a.conn, 0) != 0, 1);
-	expect("kind maximum: a channel closed gives its place back", (memset(&B, 0, sizeof B), B.dst.handle = g[0], rpc(a.conn, TK_BASE2 + TK_DESTROY, sizeof(tk_destroy), 0)) + (wait_stat("chans", 3), open2_st(b.conn, 0)), DH_OK);
+	expect("kind maximum: a channel closed gives its place back", (memset(&B, 0, sizeof B), B.dst.handle = g[0], rpc(a.conn, TK_BASE2 + TK_DESTROY, sizeof(tk_destroy), 0)) + (wait_stat("chans", 3), open2_st(b.conn, 0, 0)), DH_OK);
 	hangup(&a); hangup(&b); expect("kind maximum: back to the baseline", back(0), 0);
+	a = dial(); k = dial(); uint32_t q[3]; for (int i = 0; i < 3; i++) open2_st(a.conn, TK_GATED, &q[i]);
+	destroy2(a.conn, q[0]); expect("kind maximum: a channel that is closing still counts", open2_st(k.conn, 0, 0), DH_E_LIMIT);
+	open_gate(); wait_stat("chans", 2); expect("kind maximum: after dh_chan_closed its place is free", open2_st(k.conn, TK_GATED, &x), DH_OK);
+	hangup(&a); expect("kind maximum: the channels of an ended connection still count", open2_st(k.conn, 0, 0), DH_E_LIMIT);
+	open_gate(); wait_stat("chans", 1); expect("kind maximum: after they are closed the place is free", open2_st(k.conn, 0, 0), DH_OK);
+	hangup(&k); open_gate(); expect("kind maximum: back to the baseline after the closing ones", back(0), 0);
 	a = dial(); b = dial(); c = dial(); k = dial(); hc = open1(c.conn, 0); ctl(c.conn, hc, TK_RELABEL, pv + 1000);
 	uint32_t m1 = open1(a.conn, TK_GATED), m2 = open1(b.conn, 0);
 	expect("memory per process: 5 + 3 units over two connections", ctl(a.conn, m1, TK_RESERVE, 5 * UNIT) + ctl(b.conn, m2, TK_RESERVE, 3 * UNIT), DH_OK);
@@ -735,7 +742,12 @@ static void t_proc(void)
 	expect("memory per process: a third connection has nothing left", ctl(k.conn, open1(k.conn, 0), TK_RESERVE, 1), DH_E_LIMIT);
 	expect("memory per process: another process still gets its units", ctl(c.conn, hc, TK_RESERVE, 8 * UNIT), DH_OK);
 	destroy(a.conn, m1); expect("memory per process: a closing channel keeps its bytes", ctl(b.conn, m2, TK_RESERVE, 1), DH_E_LIMIT);
-	open_gate(); wait_stat("chans", 3); expect("memory per process: after dh_chan_closed they are free", ctl(b.conn, m2, TK_RESERVE, 5 * UNIT), DH_OK);
+	open_gate(); wait_stat("chans", 3); uint32_t hk;
+	expect("memory per process: an open() that reserves within the rest succeeds", open_b(k.conn, 0, 0, 5 * UNIT, &hk), DH_OK);
+	expect("memory per process: an open() that reserves over the rest is refused", open_b(k.conn, 0, 0, 1, 0), DH_E_LIMIT);
+	destroy(k.conn, hk); wait_stat("chans", 3);
+	expect("memory per process: an open() that reserves twice counts what it reserved first", open_b(k.conn, TK_TWICE, 0, 3 * UNIT, 0), DH_E_LIMIT);
+	expect("memory per process: after dh_chan_closed they are free", ctl(b.conn, m2, TK_RESERVE, 5 * UNIT), DH_OK);
 	hangup(&a); hangup(&b); hangup(&c); hangup(&k); open_gate(); expect("memory per process: back to the baseline", back(0), 0);
 	// a real second process: this one holds 64 channels and 8 units over two connections; the child must still get its own 64 and 8, and this one is still refused
 	a = dial(); b = dial(); k = dial(); bad = fill(&a, 0, ha, 32) + fill(&b, 0, hb, 32); 
@@ -752,6 +764,27 @@ static void t_proc(void)
 	hangup(&a); hangup(&b); hangup(&k); expect("real process: back to the baseline after its death", back(0), 0); unlink(out);
 }
 
+// A provider with --test-mem-cap 524288 and no --test-proc-mem-cap: a process gets a quarter of the total, 8 units.
+static void t_procq(void)
+{
+	enum { UNIT = 16 << 10 };
+	uint32_t pv = my_pidversion();
+	rebase(); conn_t a = dial(), c = dial(); uint32_t h = open1(a.conn, 0), hc = open1(c.conn, 0);
+	ctl(c.conn, hc, TK_RELABEL, pv + 1000);
+	expect("default memory per process: 8 units, a quarter of the provider's cap", ctl(a.conn, h, TK_RESERVE, 8 * UNIT), DH_OK);
+	expect("default memory per process: one byte more", ctl(a.conn, h, TK_RESERVE, 1), DH_E_LIMIT);
+	expect("default memory per process: another process gets its own 8 units", ctl(c.conn, hc, TK_RESERVE, 8 * UNIT), DH_OK);
+	hangup(&a); hangup(&c); expect("default memory per process: back to the baseline", back(0), 0);
+}
+// In a provider without --test the relabel does nothing: the connections of this process stay one process.
+static void t_plain_proc(void)
+{
+	uint32_t pv = my_pidversion(), ha[32], hb[32], hb0; int bad;
+	conn_t a = dial(), b = dial(), k = dial();
+	bad = fill(&a, 0, ha, 32); hb0 = open1(b.conn, 0); ctl(b.conn, hb0, TK_RELABEL, pv + 1000); hb[0] = hb0; for (int i = 1; i < 32; i++) bad += !(hb[i] = open1(b.conn, 0));
+	expect("plain: a connection relabelled to another process still counts with this one", bad + (open_b(k.conn, 0, 0, 0, 0) != DH_E_LIMIT), 0);
+	hangup(&a); hangup(&b); hangup(&k); expect("plain: all closed", wait_stat("chans", 0), 0);
+}
 static void t_mem(void) // --test-conn-mem-cap 100000: 6 units of 16 KiB fit. --test-mem-cap 163840: 10 units.
 {
 	enum { UNIT = 16 << 10 };
@@ -1026,8 +1059,8 @@ int main(int argc, char **argv)
 	int fd = open(logpath, O_WRONLY | O_CREAT | O_TRUNC | O_APPEND, 0644); dup2(fd, 2); close(fd); setvbuf(stdout, 0, _IONBF, 0);
 	int prod = !strcmp(mode, "plain") || !strcmp(mode, "offscreen");
 	if (machsrv_init(&S) || machsrv_declare(&S, prod ? "org.darlinghq.host" : "org.darlinghq.host.test") == MACH_PORT_NULL) return 2;
-	char *plain[] = { argv[1], "--test", "--test-proc-chans", "256", NULL }, *proc[] = { argv[1], "--test", "--test-proc-mem-cap", "131072", NULL }, *mem[] = { argv[1], "--test", "--test-mem-cap", "163840", "--test-conn-mem-cap", "100000", NULL }, *off[] = { argv[1], "--offscreen", NULL }, *bare[] = { argv[1], NULL };
-	int sp = dh_test_spawn_provider(&S, !strcmp(mode, "mem") ? mem : !strcmp(mode, "proc") ? proc : !strcmp(mode, "plain") ? bare : prod ? off : plain, &prov); // it checks in on the registered port (dh_regport.h)
+	char *plain[] = { argv[1], "--test", "--test-proc-chans", "256", NULL }, *proc[] = { argv[1], "--test", "--test-proc-mem-cap", "131072", NULL }, *procq[] = { argv[1], "--test", "--test-mem-cap", "524288", NULL }, *mem[] = { argv[1], "--test", "--test-mem-cap", "163840", "--test-conn-mem-cap", "100000", "--test-proc-mem-cap", "163840", NULL }, *off[] = { argv[1], "--offscreen", NULL }, *bare[] = { argv[1], NULL };
+	int sp = dh_test_spawn_provider(&S, !strcmp(mode, "mem") ? mem : !strcmp(mode, "proc") ? proc : !strcmp(mode, "procq") ? procq : !strcmp(mode, "plain") ? bare : prod ? off : plain, &prov); // it checks in on the registered port (dh_regport.h)
 	if (sp || prov <= 0) { prov = 0; return 3; }
 	for (int i = 0; i < 1100 && S.table[0].kind != MS_CHECKED_IN; i++) machsrv_step(&S, 10);
 	svc = S.table[0].port; R1 = newport(); R2 = newport();
@@ -1036,8 +1069,8 @@ int main(int argc, char **argv)
 	if (!strcmp(mode, "find")) { memset(&B, 0, sizeof B); *(uint32_t *)(B.b + 24) = (uint32_t)getpid(); post(svc, DH_MSG_TEST_DRIVER, sizeof(dh_msg_test_driver), 0, 0); } // named before the first connect
 	for (int i = 0; i < 20 && strcmp(mode, "last"); i++) { conn_t c = dial(); destroy(c.conn, open1(c.conn, 0)); hangup(&c); } // warm-up
 	if (!strcmp(mode, "core")) { t_flags("a --test", DH_MODE_TEST | DH_MODE_OFFSCREEN); t_basic(); t_late(); t_undelivered(); t_rights(); t_plain_reply(); t_odd(); t_pinned(); t_teardown(); }
-	else if (!strcmp(mode, "caps")) t_caps(); else if (!strcmp(mode, "mem")) t_mem(); else if (!strcmp(mode, "call")) t_call(pv); else if (!strcmp(mode, "last")) t_last(); else if (!strcmp(mode, "disc")) t_disc(); else if (!strcmp(mode, "find")) t_find(1); else if (!strcmp(mode, "proc")) t_proc();
-	else if (!strcmp(mode, "plain")) { t_flags("a plain", 0); t_find(0); } else if (!strcmp(mode, "offscreen")) t_flags("an --offscreen", DH_MODE_OFFSCREEN); else return on_kill(0), 2;
+	else if (!strcmp(mode, "caps")) t_caps(); else if (!strcmp(mode, "mem")) t_mem(); else if (!strcmp(mode, "call")) t_call(pv); else if (!strcmp(mode, "last")) t_last(); else if (!strcmp(mode, "disc")) t_disc(); else if (!strcmp(mode, "find")) t_find(1); else if (!strcmp(mode, "proc")) t_proc(); else if (!strcmp(mode, "procq")) t_procq();
+	else if (!strcmp(mode, "plain")) { t_flags("a plain", 0); t_find(0); t_plain_proc(); } else if (!strcmp(mode, "offscreen")) t_flags("an --offscreen", DH_MODE_OFFSCREEN); else return on_kill(0), 2;
 	if (prov > 0) { int st = 0, alive = waitpid(prov, &st, WNOHANG) == 0; if (alive) { kill(prov, SIGKILL); waitpid(prov, &st, 0); } prov = 0; expect("the provider lived through everything", alive, 1); }
 	printf("CASES %d fails=%d\n", ncases, fails);
 	return fails != 0;

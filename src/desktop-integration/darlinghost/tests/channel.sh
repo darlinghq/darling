@@ -1,13 +1,13 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-only
 # Channel layer proof: channel_test.c against a provider with the test-only channel kinds, and a check that the shipped provider has none.
-# Usage: channel.sh [--host arm64|x86_64] [--asan | --tsan] [--quick] [--only "MODE..."]   modes: core caps mem call plain offscreen last disc find proc; --quick: 10 repetitions, not 20
+# Usage: channel.sh [--host arm64|x86_64] [--asan | --tsan] [--quick] [--only "MODE..."]   modes: core caps mem call plain offscreen last disc find proc procq; --quick: 10 repetitions, not 20
 # One line per case; exits 1 if a case failed or, without --only, if the number of cases is not the expected one.
 set -uo pipefail
-EXPECT=333 # 324 + 9 of the limit per process (their 329 - 320): set by reading, not run
+EXPECT=356 # 333 + 23 of the limit per process (their 352 - 329): set by reading, not run
 D="$(cd "$(dirname "$0")/.." && pwd)"; REPO="$(cd "$D/../../.." && pwd)"; MLDR="$REPO/src/startup/mldr/macos"; MS="$MLDR/machsrv"
 . "$MLDR/host/host_arch.sh"
-ARCH=$HOST_ARCH; SAN=(); ROUNDS=20; MODES="core caps mem call plain offscreen last disc find proc"; ONLY=; ORPHAN=
+ARCH=$HOST_ARCH; SAN=(); ROUNDS=20; MODES="core caps mem call plain offscreen last disc find proc procq"; ONLY=; ORPHAN=
 usage() { echo 'usage: channel.sh [--host arm64|x86_64] [--asan | --tsan] [--quick] [--only "MODE..."]' >&2; exit 2; }
 while [ $# -gt 0 ]; do
 	case "$1" in
@@ -62,6 +62,10 @@ build channel-test clang "${W[@]}" -O1 ${SAN[@]+"${SAN[@]}"} "$D/tests/channel_t
 kindsyms() { nm "$1" > "$RUN/nm.txt" 2>&1 || { echo "nm failed"; return; }; grep -q ' T _dh_send_reply$' "$RUN/nm.txt" || { echo "no symbols"; return; }; grep -c '_dh_test_\|_tk_' "$RUN/nm.txt"; }
 check "the test build has the test kinds" "$([ "$(kindsyms "$RUN/dh-provider-test")" -gt 0 ] 2> /dev/null && echo yes)" yes
 check "the shipped dh-provider has no symbol of them" "$(kindsyms "$RUN/ship/dh-provider")" 0
+# the options of the limits per process: test only, and never above the total (the channels per process up to 256, the memory up to the provider's total)
+for spec in "--test-proc-chans 8" "--test-proc-mem-cap 1024"; do bound 20 /dev/null "$RUN/dh-provider-test" $spec; check "option: $spec without --test is refused" $? 2; done
+bound 20 /dev/null "$RUN/ship/dh-provider" --test-proc-chans 8; check "option: the shipped provider refuses --test-proc-chans" $? 2
+for spec in "--test-proc-chans 257" "--test-proc-chans 0" "--test-proc-mem-cap 1099511627776" "--test-mem-cap 524288 --test-proc-mem-cap 524289"; do bound 20 /dev/null "$RUN/dh-provider-test" --test $spec; check "option: --test $spec is refused" $? 2; done
 for m in $MODES; do
 	prov=$RUN/dh-provider-test; [ "$m" = last ] && prov=$RUN/dh-provider-last
 	bound 900 "$RUN/out-$m" "$RUN/channel_test" "$prov" "$RUN/$m.log" "$m" $ROUNDS; rc=$?

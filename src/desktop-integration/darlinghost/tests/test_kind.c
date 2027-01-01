@@ -88,6 +88,7 @@ static int32_t tk_do_open(dh_chan *ch, const dh_req *q, dh_rsp *r, void **state)
 	opens++;
 	*s = (struct st){ .ch = ch, .handle = dh_chan_handle(ch), .flags = b->flags, .close_ms = b->close_ms, .req = { q->ports[0], q->ports[1] }, .mv = newport(0), .cp = newport(1), .mk = newport(0) };
 	int32_t st = dh_chan_reserve(ch, dh_u64(b->reserve_lo, b->reserve_hi));
+	if (!st && (b->flags & TK_TWICE)) st = dh_chan_reserve(ch, dh_u64(b->reserve_lo, b->reserve_hi));
 	if (b->stall_ms) usleep(b->stall_ms * 1000);
 	if (!st) st = b->fail;
 	if (st) { destroy(s); r->ports[0].name = self(); r->ports[0].disposition = MACH_MSG_TYPE_COPY_SEND; r->body[1] = r->body[5] = 77; return st; } // junk the core must not send
