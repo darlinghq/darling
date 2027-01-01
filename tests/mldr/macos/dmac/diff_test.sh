@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Self-test of diff.sh without an engine: a stub dmac execs the guest, and shell scripts stand in for guest and host
 # build. Each case must end ok, or FAIL with its reason; then mutated copies of diff.sh and difftree.py must each make
-# a case end differently. Env: OUT; DMAC_TEST_JOBS caps the mutations run at once (default: the CPU count, at most 8).
+# a case end differently. Env: OUT; DMAC_TEST_JOBS caps the mutations run at once (default: the CPU count, at most 8);
+# DMAC_TEST_CASE=NAME runs that one self-test case (a name from the list below, "only b" included) and nothing else.
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 unset D_ONLY REQUIRE
@@ -45,7 +46,7 @@ printf 'stdin-text\n' > "$T/stdin.txt"
 B='echo hello; printf abc > "$1/out.txt"; ln -s out.txt "$1/l"'
 prog hl "$B; ln \"\$1/out.txt\" \"\$1/h\"; exit 0"
 prog hlcopy "$B; cp \"\$1/out.txt\" \"\$1/h\"; exit 0"
-prog hlout "$B; ln -f \"\$1/out.txt\" \"$T/outlink\"; exit 0"
+prog hlout "$B; ln -f \"\$1/out.txt\" \"\$1/../outlink\"; exit 0"
 prog xa "$B; xattr -w user.k v \"\$1/out.txt\"; exit 0"
 prog xaval "$B; xattr -w user.k w \"\$1/out.txt\"; exit 0"
 prog xaname "$B; xattr -w user.j v \"\$1/out.txt\"; exit 0"
@@ -65,11 +66,43 @@ prog spsize "$(printf "$SP" 33554432); truncate -s 67108865 \"\$1/a\""
 prog spdense 'echo hello; { head -c 33554432 /dev/zero; printf Z; head -c 33554431 /dev/zero; } > "$1/a"'
 
 # selftest DIR RUN: runs every case with DIR's diff.sh in the work dir RUN; prints one line per case, "name: ok" or "name: FAIL <reason prefix>"
+sel() { [ -z "${DMAC_TEST_CASE:-}" ] || [ "$DMAC_TEST_CASE" = "$1" ]; } # is self-test case NAME to run?
+# direct checks of difftree.py functions (a heredoc inside $( ) is not portable to the bash 3.2 of macOS): they print one line
+cat > "$T/window.py" <<'PY'
+import sys; sys.path.insert(0, sys.argv[1]); import difftree as d
+S, E, s = 10**18, 10**18 + 10**10, 10**9  # start and end of a run, and a second, in ns: no clock is read
+f = lambda m, b=None: "yes" if d.set_explicitly(m, b, S, E) else "no"
+print("start-3s", f(S - 3 * s), "start-9s", f(S - 9 * s), "end+3s", f(E + 3 * s), "end+9s", f(E + 9 * s), "inside", f(S + s), "unchanged", f(S - 9 * s, S - 9 * s))
+PY
+cat > "$T/seek.py" <<'PY'
+import errno, os, sys; sys.path.insert(0, sys.argv[1]); import difftree as d
+GiB = 2**30
+calls = []; real_pread, real_lseek = os.pread, os.lseek
+os.pread = lambda *a: (calls.append(1), real_pread(*a))[1]
+def digest(p, size):
+    del calls[:]; fd = os.open(p, os.O_RDONLY)
+    try: return d.content_digest(fd, size), len(calls)
+    finally: os.close(fd)
+def sparse(p, size, at):
+    with open(p, "wb") as fh: fh.truncate(size); fh.seek(at); fh.write(b"x")
+out = []
+big = sys.argv[2] + "/big"; sparse(big, 4 * GiB + 10, 4 * GiB + 5)  # a hole of 4 GiB, read as one block of data
+out.append("holes_skipped" if digest(big, 4 * GiB + 10)[1] <= 4 else "holes_read")
+os.unlink(big)
+mid = sys.argv[2] + "/mid"; sparse(mid, 72 << 20, 40000000)
+want, n = digest(mid, 72 << 20)
+def no_holes(*a): raise OSError(errno.EINVAL, "no SEEK_DATA")
+os.lseek = no_holes
+got, m = digest(mid, 72 << 20)
+out.append("dense_same" if got == want else "dense_differs"); out.append("dense_reads_all" if m >= 72 else "dense_skips")
+print(*out)
+PY
 selftest() (
 	D_OUT="$2"; [ ! -e "$D_OUT" ] || chmod -R u+rwx "$D_OUT"; rm -rf "$D_OUT"; mkdir -p "$D_OUT"; D_OUT="$(cd "$D_OUT" && pwd -P)"
 	DMAC="$T/bin/dmac"; ENGINES=/unused
 	. "$1/diff.sh"
 	c() { # NAME STATUS REF GUEST
+		sel "$1" || { dreset; return; }
 		local out; D_STATUS="$2"; [ "$3" = - ] || D_REF="$T/bin/$3"; out="$(dcase "$1" "$T/bin/$4" @W@ 2>&1 | head -1)"; dreset # dcase ran in the subshell
 		case "$out" in "ok: $1 "*) echo "$1: ok";; "FAIL: $1: "*) echo "$1: FAIL $(echo "${out#FAIL: $1: }" | cut -d' ' -f1-3)";; *) echo "$1: ? $out";; esac
 	}
@@ -88,7 +121,7 @@ selftest() (
 	D_DIRECT=("$T/bin/engfail"); c direct_status 0 ref same
 	D_DIRECT=("$T/bin/engfault"); c direct_fault 0 ref same
 	D_STDERR=all; c stderr_all 0 errx erry
-	c hl_same 0 hl hl; c hl_copy 0 hl hlcopy; c hl_outside 0 ref hlout
+	c hl_same 0 hl hl; c hl_copy 0 hl hlcopy; c hl_outside 0 ref hlout; c hl_outside_same 0 hlout hlout
 	c xattr_same 0 xa xa; c xattr_value 0 xa xaval; c xattr_name 0 xa xaname; c xattr_missing 0 xa same
 	c xattr_dir 0 xdir nodir; c xattr_link 0 xlink same
 	c flags_same 0 fhid fhid; c flags_hidden 0 fhid same; c flags_nodump 0 fdump same
@@ -99,10 +132,13 @@ selftest() (
 	python3 -I "$1/difftree.py" --snapshot "$f" > "$f.snap"; touch -t 200001010000 "$f/changed"
 	# the attribute macOS adds to every file is not listed, whatever its value
 	: > "$f/prov"; xattr -w com.apple.provenance x "$f/prov" 2> /dev/null
-	echo "system_xattrs: $(python3 -I "$1/difftree.py" "$f" | grep -c 'xattr')"
-	echo "fixture_times: $(python3 -I "$1/difftree.py" "$f" "$f.snap" | awk -F'\t' '$2 == "mtime" { print $1 }' | tr '\n' ' ')"
+	sel system_xattrs && echo "system_xattrs: $(python3 -I "$1/difftree.py" "$f" | grep -c 'xattr')"
+	sel fixture_times && echo "fixture_times: $(python3 -I "$1/difftree.py" "$f" "$f.snap" | awk -F'\t' '$2 == "mtime" { print $1 }' | tr '\n' ' ')"
+	# the 5 s window, on both ends, from fixed start and end values (nothing depends on the load); SEEK_DATA and the dense fallback
+	sel window && echo "window: $(python3 -I "$T/window.py" "$1")"
+	sel seek_data && echo "seek_data: $(python3 -I "$T/seek.py" "$1" "$f")"
 	only() { # NAME: cases a and b with D_ONLY=NAME, then the totals
-		local n; D_ONLY="$1"; echo "only $1: $({ for n in a b; do D_STATUS=0; dliteral hello; dcase "$n" "$T/bin/same" @W@; done; dsummary; echo "rc=$?"; } 2>&1 | sed 's/ (m + .*//' | tr '\n' ';')"
+		sel "only $1" || return; local n; D_ONLY="$1"; echo "only $1: $({ for n in a b; do D_STATUS=0; dliteral hello; dcase "$n" "$T/bin/same" @W@; done; dsummary; echo "rc=$?"; } 2>&1 | sed 's/ (m + .*//' | tr '\n' ';')"
 	}
 	only b; only c
 )
@@ -135,7 +171,8 @@ direct_fault: FAIL engine fault: d
 stderr_all: FAIL stderr of r
 hl_same: ok
 hl_copy: FAIL files left by
-hl_outside: ok
+hl_outside: FAIL files left by
+hl_outside_same: ok
 xattr_same: ok
 xattr_value: FAIL files left by
 xattr_name: FAIL files left by
@@ -155,8 +192,17 @@ sparse_block: FAIL files left by
 sparse_size: FAIL files left by
 system_xattrs: 0
 fixture_times: changed 
+window: start-3s no start-9s yes end+3s no end+9s yes inside no unchanged no
+seek_data: holes_skipped dense_same dense_reads_all
 only b: ok: b;diff: 1 ok, 0 fail (0 engine fault), 0 skip (only b);rc=0;
 only c: FAIL: no case c was run;diff: 0 ok, 0 fail (0 engine fault), 0 skip (only c);rc=1;'
+if [ -n "${DMAC_TEST_CASE:-}" ]; then # one case: its line of WANT, no mutations
+	want="$(echo "$WANT" | awk -v n="$DMAC_TEST_CASE:" 'index($0, n) == 1')"
+	[ -n "$want" ] || { echo "FAIL: no self-test case $DMAC_TEST_CASE"; exit 2; }
+	got="$(selftest "$HERE" "$T/run")"
+	[ "$got" = "$want" ] && { echo "ok: $got"; exit 0; }
+	echo "FAIL: want '$want', got '$got'"; exit 1
+fi
 got="$(selftest "$HERE" "$T/run")"
 if [ "$got" = "$WANT" ]; then echo "ok: diff.sh self-test ($(echo "$WANT" | wc -l | tr -d ' ') cases)"
 else echo "FAIL: diff.sh self-test"; diff <(echo "$WANT") <(echo "$got"); exit 1; fi
@@ -206,7 +252,10 @@ mut "D_ONLY ignored" diff.sh '[ "${D_ONLY:-$name}" = "$name" ] ||' 'true ||'
 mut "D_ONLY without its case accepted" diff.sh '[ -z "${D_ONLY:-}" ] || [ $((D_OK + D_BAD)) -gt 0 ] ||' 'true ||'
 mut "fixture failure ignored" diff.sh '|| { echo "cannot set up $w from' '|| true || { echo "cannot set up $w from'
 mut "hardlinks not listed" difftree.py 'if len(names) > 1:' 'if False:'
-mut "link counts outside the tree count" difftree.py 'if len(names) > 1:' 'if len(names) > 1 or os.lstat(os.path.join(root, names[0])).st_nlink > 1:'
+mut "links out of the tree not listed" difftree.py 'if nlink > len(names):' 'if False:'
+mut "no slack around the run" difftree.py 'SLACK_NS = 5 * 10**9' 'SLACK_NS = 0'
+mut "SEEK_DATA walk reads every block" difftree.py 'blk = max(blk, os.lseek(fd, pos, os.SEEK_DATA) // BLOCK)' 'blk = pos // BLOCK'
+mut "dense fallback drops the data" difftree.py 'dense = True' 'break'
 mut "xattrs not listed" difftree.py 'for x in xs]' 'for x in []]'
 mut "xattr values not hashed" difftree.py 'hashlib.sha256(val).hexdigest()' '"-"'
 mut "xattr names not listed" difftree.py 'out.append((name.decode("utf-8", "backslashreplace"), len(val)' 'out.append(("-", len(val)'
@@ -217,8 +266,8 @@ mut "flags not listed" difftree.py 'FLAGS_MASK = 0x800F' 'FLAGS_MASK = 0'
 mut "nodump flag not listed" difftree.py 'FLAGS_MASK = 0x800F' 'FLAGS_MASK = 0x800E'
 mut "hidden flag not listed" difftree.py 'FLAGS_MASK = 0x800F' 'FLAGS_MASK = 0x000F'
 mut "mtimes not listed" difftree.py 'rows.append("%s\tmtime\t%d" % (rel, st.st_mtime_ns))' 'pass'
-mut "every mtime listed" difftree.py ' and not (start - SLACK_NS <= st.st_mtime_ns <= end + SLACK_NS)' ''
-mut "fixture times not kept apart" difftree.py 'before.get(rel) != st.st_mtime_ns and ' ''
+mut "every mtime listed" difftree.py ' and not (start - SLACK_NS <= mtime_ns <= end + SLACK_NS)' ''
+mut "fixture times not kept apart" difftree.py 'before_ns != mtime_ns and ' ''
 mut "snapshot not passed" diff.sh '"$w" "$D_OUT/$tag.snap" >' '"$w" >'
 mut "zero blocks hashed" difftree.py 'if buf != ZERO[:len(buf)]:' 'if True:'
 mut "block numbers not hashed" difftree.py 'h.update(struct.pack(">QI", blk, len(buf))); h.update(buf)' 'h.update(buf)'

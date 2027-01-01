@@ -74,11 +74,15 @@
   system sets `compressed`, `tracked`, `datavault` and every `SF_*` flag on its own. A file's content digest covers its
   non-zero 1 MiB blocks, so a hole and written zeros compare equal, as they read equal.
 - Modification times are compared only where a program set them explicitly, which `difftree.py` decides by a
-  snapshot taken after the fixture copy: an entry the run changed whose time lies outside the run's span (5 s slack
-  on each side) is listed with its time in nanoseconds. A guest that sets a time inside that span (for example
-  `touch` with no argument, or a `utimes` call naming the current time) is not seen; a file's time that the run
-  changed is not seen if the run ends within the same span. Hardlinks are compared per group inside the tree; a link
-  count that reaches outside the tree is not a difference.
+  snapshot taken after the fixture copy: an entry the run changed whose time lies more than 5 s outside the run's span
+  (start of the run to its end) is listed with its time in nanoseconds. A guest that sets a time within 5 s of that
+  span, at either end (for example `touch` with no argument, or a `utimes` call naming the current time), is not
+  seen. Access times, including one a guest sets with `utimes`, are never compared.
+- Hardlinks are compared per group inside the tree, and the number of names a file has outside the tree (its link
+  count minus the names inside) is listed when above 0, so a guest that links a file out of the tree, or fails to,
+  is a difference; where the outside name points is not compared. A fixture copy has one name per file.
+- A file the tool cannot read (mode 000) is listed with its size and mode, and its content and attributes as
+  "unreadable": two trees that differ only in those compare equal.
 - `libsys.sh` runs `libc_misc`, `wcsort` and `printf_conf` of `dyld-port/libc.sh`'s six arm64 programs. It leaves out
   `tty_probe` (needs a pty), `strerr_probe` (checks our own table, not a host diff) and `malloc_stress` (libc.sh's own
   row covers it).
