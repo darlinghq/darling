@@ -280,11 +280,13 @@ bool _HIClassicTextWidth(CFStringRef text, CGFloat* width);
 
 // Restores what GetGWorld gave before the Toolbox drew somewhere else. Not SetGWorld, which sets the device of the port over the
 // one given for an offscreen world: the program may have had another device current with that port (SetPort leaves the device).
+#ifndef __LP64__ // QuickDraw ports are 32-bit only (QD.h): SetPort and SetGDevice do not exist for arm64
 static inline void _HIRestorePortAndDevice(CGrafPtr port, GDHandle device)
 {
 	SetPort((GrafPtr) port);
 	SetGDevice(device);
 }
+#endif
 bool _HIClassicTextDraw(CGContextRef ctx, CFStringRef text, CGFloat x, CGFloat midY, CGColorRef color, bool rightAligned);
 
 // A window of the screen as the painter sees it, from the back to the front (MacWindows.c)
