@@ -53,10 +53,18 @@ static id standInAlloc(id self, SEL _cmd)
 - (void)bringBack:(NSString *)earlier;
 - (void)revertFrom:(NSString *)path;
 - (void)planRevert:(NSString *)path;
+- (void)failUndo:(id)ignored;
+- (void)swapText:(NSString *)earlier;
 @end
 
 @implementation RVDocument
 - (void)bringBack:(NSString *)earlier { text = [earlier copy]; }
+- (void)failUndo:(id)ignored { [NSException raise: @"RVException" format: @"the test's action raises"]; }
+- (void)swapText:(NSString *)earlier
+{
+    [[self undoManager] registerUndoWithTarget: self selector: @selector(swapText:) object: text];
+    text = [earlier copy];
+}
 // An undo action that registers its inverse and then reverts.
 - (void)planRevert:(NSString *)path
 {
@@ -475,6 +483,38 @@ int main(void)
     }
     expect(![manager isRedoing], @"in redo: the redo finished");
     expectNothingToUndo(redoing, manager, @"in redo");
+
+    printf("step: %s\n", "reverted after an undo that raised");
+    RVDocument *unfinished = changed([RVDataReader class], path);
+    manager = [unfinished undoManager];
+    while ([manager groupingLevel] > 0)
+        [manager endUndoGrouping];
+    [manager removeAllActions];
+    [manager registerUndoWithTarget: unfinished selector: @selector(failUndo:) object: nil];
+    while ([manager groupingLevel] > 0)
+        [manager endUndoGrouping];
+    BOOL undoRaised = NO;
+    @try {
+        [manager undo];
+    } @catch (NSException *exception) {
+        undoRaised = YES;
+    }
+    expect(undoRaised, @"unfinished undo: the exception reaches the caller");
+    expect([unfinished revertToContentsOfURL: [NSURL fileURLWithPath: path] ofType: @"public.plain-text" error: NULL],
+        @"unfinished undo: reverted");
+    // -removeAllActions ends the unfinished undo on macOS and with darling-foundation#617. Without that change the
+    // manager stays undoing after it, and there is no next undo to check.
+    if ([manager isUndoing]) {
+        printf("skipped: the manager is still undoing\n");
+    } else {
+        [unfinished updateChangeCount: NSChangeCleared];
+        [manager registerUndoWithTarget: unfinished selector: @selector(swapText:) object: @"earlier"];
+        while ([manager groupingLevel] > 0)
+            [manager endUndoGrouping];
+        expect([unfinished isDocumentEdited], @"unfinished undo: a later edit counts");
+        [manager undo];
+        expect(![unfinished isDocumentEdited] && [manager canRedo], @"unfinished undo: a later undo counts");
+    }
 
     printf("step: %s\n", "an overridden -undoManager, reverted in two managers");
     RVOverrider *overrider = [[[RVOverrider alloc] init] autorelease];
