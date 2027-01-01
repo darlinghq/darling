@@ -11,6 +11,7 @@
 #include <sched.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 #ifdef DH_HOST_SIDE
 #include "darlinghost_host.h"
@@ -24,12 +25,12 @@ extern mach_port_t bootstrap_port;
 #define CALL_MS 10000
 #define SLOT_BITS 8
 // Closes that could not be sent (the provider's queue was full): at most KEPT_MAX of at most KEPT_BYTES, no descriptors. The provider's queue for a connection holds 5 messages (the
-// kernel's default limit of a port), so a close is kept only when the provider is behind by that much. LATE_MAX: the reply ports of timed-out requests that create something.
+// kernel's default limit of a port), so a close is kept only when the provider is behind by that much.
 #define KEPT_MAX 32
 #define KEPT_BYTES 64
-#define LATE_MAX 8
+_Static_assert(KEPT_MAX >= 32, "a connection has at most DH_CHAN_MAX_PER_CONN (32) channels and each needs one close: the kept closes must cover them");
 enum { S_FREE, S_RESERVED, S_LIVE };
-static struct slot { uint32_t gen, state, pidversion; int dead, notice; mach_port_t port, client; int stalled; mach_port_t probe; uint32_t nkept, nlate; uint8_t kept_len[KEPT_MAX]; uint8_t kept[KEPT_MAX][KEPT_BYTES]; struct { mach_port_t rp; int32_t open_id, destroy_id; uint32_t n_desc, destroy_size; } late[LATE_MAX]; } tab[SLOTS]; // notice: the provider said it ended the connection; stalled: see dh_call_ms, probe: the reply port of the PING that is waiting for its answer
+static struct slot { uint32_t gen, state, pidversion; int dead, notice; mach_port_t port, client; int stalled; mach_port_t probe; uint32_t nkept; uint8_t kept_len[KEPT_MAX]; uint8_t kept[KEPT_MAX][KEPT_BYTES]; } tab[SLOTS]; // notice: the provider said it ended the connection; stalled: see dh_call_ms, probe: the reply port of the PING that is waiting for its answer
 // Mirror of the slot for dh_conn_recoveries, which takes no lock while the connection is not marked: g_handle the live handle (0: none), g_stalled the mark, g_recov the count of recoveries.
 static uint32_t g_handle[SLOTS], g_stalled[SLOTS], g_recov[SLOTS];
 #define PING_MS 100 // how long a request that timed out waits for the answer to the PING
@@ -173,8 +174,8 @@ mach_port_t dh_test_client_port(uint32_t conn)
 #endif
 
 #ifdef DH_TEST_COUNTERS
-// test only: how many closes of a connection are kept (the provider's queue was full), and how many late reply ports
-uint32_t dh_test_kept(uint32_t conn, uint32_t which) { uint32_t n = 0; dh_fork_check(); pthread_mutex_lock(&mu); struct slot *s = find(conn); if (s) n = which ? s->nlate : s->nkept; pthread_mutex_unlock(&mu); return n; }
+// test only: how many closes of a connection are kept (the provider's queue was full)
+uint32_t dh_test_kept(uint32_t conn) { uint32_t n = 0; dh_fork_check(); pthread_mutex_lock(&mu); struct slot *s = find(conn); if (s) n = s->nkept; pthread_mutex_unlock(&mu); return n; }
 #endif
 
 // A message with only a header to the connection port, no reply, never blocks.
@@ -209,6 +210,7 @@ static void poll_notice(struct slot *s)
 // Under mu: why a call on a connection whose port is dead fails.
 static int32_t lost(struct slot *s) { poll_notice(s); return s->notice ? DH_E_DISCONNECTED : DH_E_PROVIDER_GONE; }
 
+static void service(struct slot *s);
 // Handle validation plus the liveness probe: a dead connection port stays dead (DH_E_PROVIDER_GONE) for every later call.
 static int32_t use(uint32_t conn)
 {
@@ -219,6 +221,7 @@ static int32_t use(uint32_t conn)
 	int32_t r = !s ? DH_E_HANDLE : DH_OK;
 	if (s && !s->dead && !s->notice && send_simple(s->port, DH_MSG_CONN_PING) == MACH_SEND_INVALID_DEST) s->dead = 1;
 	if (s && (s->dead || s->notice)) r = lost(s);
+	else if (s && (s->nkept || s->stalled)) service(s); // a program that makes no request still gets its closes out
 	pthread_mutex_unlock(&mu);
 	return r;
 }
@@ -248,8 +251,8 @@ static int reply_ok(dh_reply_buf *m, uint32_t pidversion, int32_t id, uint32_t s
 static uint64_t now_ns(void) { mach_timebase_info_data_t tb; mach_timebase_info(&tb); return mach_absolute_time() * tb.numer / tb.denom; }
 static mach_msg_timeout_t left_ms(uint64_t end) { uint64_t t = now_ns(); return t >= end ? 0 : (mach_msg_timeout_t)((end - t + 999999) / 1000000); }
 
-// keep: NULL, or where the reply port goes when the request was SENT and only its answer did not come in time (dh_call_open keeps it for a late channel).
-static int32_t call_port_ms(mach_port_t port, uint32_t pidversion, mach_msg_header_t *q, uint32_t size, uint32_t n_desc, dh_reply_buf *m, uint32_t ms, mach_port_t *keep)
+// sent: NULL, or set to 1 when the request was delivered to the port (a timeout after that may still have run; before that it did not).
+static int32_t call_port_ms(mach_port_t port, uint32_t pidversion, mach_msg_header_t *q, uint32_t size, uint32_t n_desc, dh_reply_buf *m, uint32_t ms, int *sent)
 {
 	mach_port_t rp = MACH_PORT_NULL;
 	int32_t r = DH_E_PROVIDER;
@@ -274,9 +277,9 @@ static int32_t call_port_ms(mach_port_t port, uint32_t pidversion, mach_msg_head
 			for (uint32_t i = 0; i < n; i++) if (d[i].disposition == MACH_MSG_TYPE_MOVE_SEND && MACH_PORT_VALID(d[i].name)) drop_send(d[i].name);
 		if (kr == MACH_SEND_INVALID_DEST) r = DH_CALL_DEAD_PORT;
 	} else {
+		if (sent) *sent = 1;
 		while ((kr = mach_msg(&m->h, MACH_RCV_MSG | MACH_RCV_TIMEOUT | MACH_RCV_INTERRUPT | MACH_RCV_TRAILER_TYPE(MACH_MSG_TRAILER_FORMAT_0) | MACH_RCV_TRAILER_ELEMENTS(MACH_RCV_TRAILER_AUDIT),
 		                      0, sizeof *m, rp, left_ms(end), MACH_PORT_NULL)) == MACH_RCV_INTERRUPTED) ;
-		if (kr == MACH_RCV_TIMED_OUT && keep) { *keep = rp; rp = MACH_PORT_NULL; }
 		if (kr) r = kr == MACH_RCV_TIMED_OUT ? DH_E_TIMEOUT : DH_E_PROVIDER;
 		// Send-once and dead-name notifications on the reply right are unauthenticated: a squatter holding the service receive right can turn
 		// DH_E_PROVIDER into DH_E_PROVIDER_GONE. No connection results, so trust holds.
@@ -305,8 +308,8 @@ static int32_t ended(uint32_t conn, int32_t r, int dead)
 	return s ? r : DH_E_HANDLE;
 }
 
-// Under mu: g_stalled says "this connection has something that dh_conn_recoveries and the calls must look at": a mark, a close that is kept, a late reply port that is kept.
-static void refresh(struct slot *s) { __atomic_store_n(&g_stalled[s - tab], s->stalled || s->nkept || s->nlate, __ATOMIC_RELEASE); }
+// Under mu: g_stalled says "this connection has something that dh_conn_recoveries and the calls must look at": a mark, a close that is kept.
+static void refresh(struct slot *s) { __atomic_store_n(&g_stalled[s - tab], s->stalled || s->nkept, __ATOMIC_RELEASE); }
 
 // Under mu: a message without descriptors and without a reply right to the connection, never waiting. 0, MACH_SEND_TIMED_OUT (the queue is full), or another error.
 static kern_return_t send_bytes(struct slot *s, const void *bytes, uint32_t n)
@@ -328,33 +331,7 @@ static void kept_flush(struct slot *s)
 	memmove(s->kept, s->kept + k, (s->nkept - k) * sizeof s->kept[0]); memmove(s->kept_len, s->kept_len + k, s->nkept - k);
 	s->nkept -= k; refresh(s);
 }
-// Under mu: the replies of requests that timed out and create something (dh_call_open): a channel that arrives now is nobody's, it is destroyed (a message without a reply right,
-// as dh_call_close sends it), and the rights that came with it are released. A reply that is a refusal, or the notice of a dead provider, ends the entry.
-static void late_poll(struct slot *s)
-{
-	for (uint32_t k = 0; k < LATE_MAX && s->nlate; k++) {
-		if (s->late[k].rp == MACH_PORT_NULL) continue;
-		dh_reply_buf m;
-		kern_return_t kr = mach_msg(&m.h, MACH_RCV_MSG | MACH_RCV_TIMEOUT | MACH_RCV_TRAILER_TYPE(MACH_MSG_TRAILER_FORMAT_0) | MACH_RCV_TRAILER_ELEMENTS(MACH_RCV_TRAILER_AUDIT), 0, sizeof m, s->late[k].rp, 0, MACH_PORT_NULL);
-		if (kr == MACH_RCV_TOO_LARGE) kr = 0, m.h.msgh_id = 0; // destroyed by the kernel
-		else if (kr) continue;
-		else {
-			const mach_msg_audit_trailer_t *t = (const mach_msg_audit_trailer_t *)(m.b + ((m.h.msgh_size + 3) & ~3u));
-			uint32_t n_desc = s->late[k].n_desc; const void *body = dh_reply_body(&m, n_desc); int32_t st = 0; uint32_t handle = 0;
-			int ok = m.h.msgh_id == s->late[k].open_id + 100 && (m.h.msgh_bits & MACH_MSGH_BITS_COMPLEX) != 0 && t->msgh_trailer_type == MACH_MSG_TRAILER_FORMAT_0 && t->msgh_trailer_size >= sizeof *t &&
-			         t->msgh_audit.val[7] == s->pidversion && m.h.msgh_size >= (uint32_t)((const char *)body - m.b) + 8;
-			if (ok) { memcpy(&st, body, 4); memcpy(&handle, (const uint8_t *)body + 4, 4); }
-			if (ok && !st && handle) { // header, the handle, zeros up to the size of the kind's DESTROY
-				uint8_t d[KEPT_BYTES] = { 0 }; uint32_t n = s->late[k].destroy_size; mach_msg_header_t dh = { .msgh_id = s->late[k].destroy_id, .msgh_size = n };
-				memcpy(d, &dh, sizeof dh); memcpy(d + sizeof dh, &handle, 4); kern_return_t sk = send_bytes(s, d, n);
-				if (sk == MACH_SEND_TIMED_OUT && s->nkept < KEPT_MAX) { memcpy(s->kept[s->nkept], d, n); s->kept_len[s->nkept++] = (uint8_t)n; } }
-			mach_msg_destroy(&m.h);
-		}
-		drop_recv(s->late[k].rp); s->late[k].rp = MACH_PORT_NULL; s->nlate--;
-	}
-	refresh(s);
-}
-// Under mu: everything a call or dh_conn_recoveries looks at before it goes on: the answer to the PING, late replies, and (unless the connection is marked) the kept closes.
+// Under mu: everything a call or dh_conn_recoveries looks at before it goes on: the answer to the PING, and (unless the connection is marked) the kept closes.
 static void service(struct slot *s);
 
 // Under mu: the answer to the PING of a marked connection, looked for without waiting. A valid one (id, size, sender) ends the mark and counts a recovery; the notification
@@ -398,7 +375,6 @@ static void probe_send(struct slot *s)
 static void service(struct slot *s)
 {
 	if (s->stalled && !s->dead && !s->notice) { probe_poll(s); if (s->stalled) probe_send(s); }
-	if (s->nlate && !s->dead) late_poll(s);
 	if (s->nkept && !s->stalled && !s->dead) kept_flush(s);
 }
 
@@ -406,6 +382,7 @@ static void service(struct slot *s)
 // connection is marked now (and keeps the PING's reply port for the later calls). -1: the port is dead.
 static int ask_provider(uint32_t conn, mach_port_t port)
 {
+	uint32_t slot = conn & ((1u << SLOT_BITS) - 1), rec = __atomic_load_n(&g_recov[slot], __ATOMIC_ACQUIRE); // conn was found before, so the slot is in range
 	mach_port_t rp; dh_reply_buf m;
 	if (mach_port_allocate(self(), MACH_PORT_RIGHT_RECEIVE, &rp)) rp = MACH_PORT_NULL;
 	kern_return_t kr = KERN_FAILURE; int answered = 0;
@@ -413,11 +390,11 @@ static int ask_provider(uint32_t conn, mach_port_t port)
 		mach_msg_header_t h = { 0 };
 		h.msgh_bits = MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, MACH_MSG_TYPE_MAKE_SEND_ONCE);
 		h.msgh_size = sizeof h; h.msgh_remote_port = port; h.msgh_local_port = rp; h.msgh_id = DH_MSG_CONN_PING;
-		kr = mach_msg(&h, MACH_SEND_MSG | MACH_SEND_TIMEOUT, sizeof h, 0, MACH_PORT_NULL, 0, MACH_PORT_NULL);
+		uint64_t end = now_ns() + (uint64_t)PING_MS * 1000000ull;
+		kr = mach_msg(&h, MACH_SEND_MSG | MACH_SEND_TIMEOUT, sizeof h, 0, MACH_PORT_NULL, PING_MS, MACH_PORT_NULL); // a full queue is not a hang: wait for room
 		if (kr == MACH_SEND_TIMED_OUT) { drop_send(h.msgh_remote_port); if (MACH_MSGH_BITS_LOCAL(h.msgh_bits) == MACH_MSG_TYPE_MOVE_SEND_ONCE) drop_send(h.msgh_local_port); }
 		if (kr == MACH_SEND_INVALID_DEST) { drop_recv(rp); return -1; }
 		if (!kr) {
-			uint64_t end = now_ns() + (uint64_t)PING_MS * 1000000ull;
 			kern_return_t rk;
 			while ((rk = mach_msg(&m.h, MACH_RCV_MSG | MACH_RCV_TIMEOUT | MACH_RCV_INTERRUPT | MACH_RCV_TRAILER_TYPE(MACH_MSG_TRAILER_FORMAT_0) | MACH_RCV_TRAILER_ELEMENTS(MACH_RCV_TRAILER_AUDIT),
 			                      0, sizeof m, rp, left_ms(end), MACH_PORT_NULL)) == MACH_RCV_INTERRUPTED) ;
@@ -432,6 +409,7 @@ static int ask_provider(uint32_t conn, mach_port_t port)
 	}
 	pthread_mutex_lock(&mu);
 	struct slot *s = find(conn);
+	if (s && __atomic_load_n(&g_recov[slot], __ATOMIC_RELAXED) != rec) answered = 1; // the provider has answered another thread's PING since we began
 	if (s && answered) { pthread_mutex_unlock(&mu); drop_recv(rp); return 0; }
 	if (s && !s->stalled) {
 		s->stalled = 1; refresh(s);
@@ -442,29 +420,16 @@ static int ask_provider(uint32_t conn, mach_port_t port)
 	return answered ? 0 : 1;
 }
 
-typedef struct { int32_t destroy_id; uint32_t destroy_size; } open_info;
-// Keeps the reply port of a request that was sent and not answered in time; the ninth one gives up the oldest (it ends with the connection, as before).
-static void keep_late(uint32_t conn, mach_port_t rp, int32_t open_id, uint32_t n_desc, const open_info *oi)
+static int32_t call_conn(uint32_t conn, mach_msg_header_t *q, uint32_t size, uint32_t n_desc, dh_reply_buf *m, uint32_t ms, int *sent)
 {
-	pthread_mutex_lock(&mu);
-	struct slot *s = find(conn); mach_port_t old = MACH_PORT_NULL;
-	if (s) {
-		uint32_t k = 0; while (k < LATE_MAX && s->late[k].rp != MACH_PORT_NULL) k++;
-		if (k == LATE_MAX) { old = s->late[0].rp; memmove(s->late, s->late + 1, (LATE_MAX - 1) * sizeof s->late[0]); k = LATE_MAX - 1; s->nlate--; }
-		s->late[k].rp = rp; s->late[k].open_id = open_id; s->late[k].destroy_id = oi->destroy_id; s->late[k].destroy_size = oi->destroy_size; s->late[k].n_desc = n_desc; s->nlate++; refresh(s); rp = MACH_PORT_NULL;
-	}
-	pthread_mutex_unlock(&mu);
-	drop_recv(old); drop_recv(rp);
-}
-static int32_t call_conn(uint32_t conn, mach_msg_header_t *q, uint32_t size, uint32_t n_desc, dh_reply_buf *m, uint32_t ms, const open_info *oi)
-{
+	uint64_t until = now_ns() + ms * 1000000ull;
 	dh_fork_check();
 	mach_port_t port = MACH_PORT_NULL;
 	uint32_t pv = 0;
 	pthread_mutex_lock(&mu);
 	struct slot *s = find(conn);
-	if (s) service(s); // a marked connection: has the answer come? late replies, kept closes first
-	int32_t r = !s ? DH_E_HANDLE : s->notice ? DH_E_DISCONNECTED : s->dead ? DH_E_PROVIDER_GONE : s->stalled ? DH_E_TIMEOUT : DH_OK;
+	while (s && (service(s), s->nkept) && !s->stalled && !s->dead && !s->notice && now_ns() < until) { pthread_mutex_unlock(&mu); nanosleep(&(struct timespec){ 0, 1000000 }, NULL); pthread_mutex_lock(&mu); s = find(conn); } // the kept closes go before any request: wait until the queue took them
+	int32_t r = !s ? DH_E_HANDLE : s->notice ? DH_E_DISCONNECTED : s->dead ? lost(s) : s->stalled ? DH_E_TIMEOUT : DH_OK;
 	if (!r) { // a reference of our own, so a dh_disconnect on another thread cannot free the name under us
 		if (mach_port_mod_refs(self(), s->port, MACH_PORT_RIGHT_SEND, 1)) { s->dead = 1; r = lost(s); } // the port has died
 		else { port = s->port; pv = s->pidversion; }
@@ -476,9 +441,7 @@ static int32_t call_conn(uint32_t conn, mach_msg_header_t *q, uint32_t size, uin
 		for (uint32_t i = 0; i < n; i++) if (d[i].disposition == MACH_MSG_TYPE_MOVE_SEND && MACH_PORT_VALID(d[i].name)) drop_send(d[i].name);
 		return r;
 	}
-	mach_port_t keep = MACH_PORT_NULL; int32_t open_id = q->msgh_id;
-	r = call_port_ms(port, pv, q, size, n_desc, m, ms, oi ? &keep : NULL);
-	if (keep != MACH_PORT_NULL) keep_late(conn, keep, open_id, n_desc, oi);
+	r = call_port_ms(port, pv, q, size, n_desc, m, ms, sent);
 	if (r == DH_E_TIMEOUT) { int a = ask_provider(conn, port); if (a < 0) r = DH_CALL_DEAD_PORT; } // the PING first: slow is not hanging
 	drop_send(port);
 	if (r == DH_CALL_DEAD_PORT || r == DH_E_PROVIDER_GONE) return ended(conn, DH_E_PROVIDER_GONE, r == DH_CALL_DEAD_PORT);
@@ -491,32 +454,35 @@ static int32_t call_conn(uint32_t conn, mach_msg_header_t *q, uint32_t size, uin
 	return st < 0 && st >= DH_E_PROVIDER_GONE ? st : DH_E_PROVIDER;
 }
 int32_t dh_call_ms(uint32_t conn, mach_msg_header_t *q, uint32_t size, uint32_t n_desc, dh_reply_buf *m, uint32_t ms) { return call_conn(conn, q, size, n_desc, m, ms, NULL); }
-int32_t dh_call_open(uint32_t conn, mach_msg_header_t *q, uint32_t size, uint32_t n_desc, dh_reply_buf *m, uint32_t ms, int32_t destroy_id, uint32_t destroy_size)
-{
-	open_info oi = { destroy_id, destroy_size };
-	if (destroy_size < 28 || destroy_size > KEPT_BYTES || destroy_size % 4) return DH_E_INVAL;
-	return call_conn(conn, q, size, n_desc, m, ms, &oi);
-}
-
 // A close: a request that needs no answer in the marked state. Not marked: the normal call (its result, but DH_E_TIMEOUT counts as done: the request was sent). Marked, or
 // the provider dead: see dh_client_call.h.
-int32_t dh_call_close(uint32_t conn, mach_msg_header_t *q, uint32_t size, uint32_t n_desc, dh_reply_buf *m, uint32_t ms)
+// Under mu: the close goes out without a reply right, or is kept if the queue is full.
+static int32_t close_now(struct slot *s, const void *q, uint32_t size)
+{
+	kern_return_t kr = send_bytes(s, q, size);
+	if (kr == MACH_SEND_INVALID_DEST) return lost(s);
+	if (kr != MACH_SEND_TIMED_OUT) return kr ? DH_E_PROVIDER : DH_OK;
+	if (s->nkept == KEPT_MAX) return DH_E_LIMIT;
+	memcpy(s->kept[s->nkept], q, size); s->kept_len[s->nkept++] = (uint8_t)size; refresh(s);
+	return DH_OK;
+}
+int32_t dh_call_close(uint32_t conn, mach_msg_header_t *q, uint32_t size, uint32_t n_desc, dh_reply_buf *m, uint32_t ms) // size: of the reply, as for dh_call; the request's is q->msgh_size
 {
 	dh_fork_check();
-	if (size > KEPT_BYTES || n_desc) return DH_E_INVAL;
+	uint32_t qs = q->msgh_size; uint8_t copy[KEPT_BYTES]; int sent = 0;
+	if (qs < 28 || qs > KEPT_BYTES || n_desc) return DH_E_INVAL;
+	memcpy(copy, q, qs);
 	pthread_mutex_lock(&mu);
 	struct slot *s = find(conn);
 	if (s) service(s);
-	if (s && s->stalled && !s->dead && !s->notice) { // marked: sent at once, no reply right; only a full queue keeps it, and it goes out first after the recovery
-		q->msgh_size = size; kern_return_t kr = send_bytes(s, q, size); int32_t r = DH_OK;
-		if (kr == MACH_SEND_TIMED_OUT) { if (s->nkept < KEPT_MAX) { memcpy(s->kept[s->nkept], q, size); s->kept_len[s->nkept++] = (uint8_t)size; refresh(s); } else r = DH_E_LIMIT; }
-		else if (kr == MACH_SEND_INVALID_DEST) r = lost(s);
-		pthread_mutex_unlock(&mu);
-		return r;
-	}
+	if (s && s->stalled && !s->dead && !s->notice) { int32_t r = close_now(s, copy, qs); pthread_mutex_unlock(&mu); return r; }
 	pthread_mutex_unlock(&mu);
-	int32_t r = call_conn(conn, q, size, 0, m, ms, NULL);
-	return r == DH_E_TIMEOUT ? DH_OK : r;
+	int32_t r = call_conn(conn, q, size, 0, m, ms, &sent);
+	if (r != DH_E_TIMEOUT || sent) return r == DH_E_TIMEOUT ? DH_OK : r;
+	pthread_mutex_lock(&mu); // never sent: the queue was full, or another thread marked the connection meanwhile
+	s = find(conn); r = s ? close_now(s, copy, qs) : DH_E_HANDLE;
+	pthread_mutex_unlock(&mu);
+	return r;
 }
 int32_t dh_call(uint32_t conn, mach_msg_header_t *q, uint32_t size, uint32_t n_desc, dh_reply_buf *m) { return dh_call_ms(conn, q, size, n_desc, m, CALL_MS); }
 
@@ -524,7 +490,7 @@ uint32_t dh_conn_recoveries(uint32_t conn)
 {
 	uint32_t i = conn & ((1u << SLOT_BITS) - 1), n;
 	dh_fork_check();
-	if (i >= SLOTS || __atomic_load_n(&g_handle[i], __ATOMIC_ACQUIRE) != conn) return 0;
+	if (!conn || i >= SLOTS || __atomic_load_n(&g_handle[i], __ATOMIC_ACQUIRE) != conn) return 0;
 	if (__atomic_load_n(&g_stalled[i], __ATOMIC_ACQUIRE)) {
 		pthread_mutex_lock(&mu);
 		struct slot *s = find(conn);
@@ -608,12 +574,11 @@ int32_t dh_disconnect(uint32_t conn)
 	mach_port_t port = s->port, client = s->client;
 	int dead = s->dead || s->notice, told = s->notice;
 	mach_port_t probe = s->probe;
-	mach_port_t late[LATE_MAX]; for (uint32_t k = 0; k < LATE_MAX; k++) { late[k] = s->late[k].rp; s->late[k].rp = MACH_PORT_NULL; } s->nlate = s->nkept = 0; // kept closes are dropped: the channels end with the connection
+	s->nkept = 0; // kept closes are dropped: the channels end with the connection
 	__atomic_store_n(&g_handle[s - tab], 0, __ATOMIC_RELEASE);
 	s->state = S_FREE; s->port = s->client = s->probe = MACH_PORT_NULL; s->stalled = 0; // the generation advances at the next connect, so this handle is stale at once
 	pthread_mutex_unlock(&mu);
 	drop_recv(probe);
-	for (uint32_t k = 0; k < LATE_MAX; k++) drop_recv(late[k]);
 	dh_cchan_drop_conn(conn);
 	kern_return_t kr = dead ? MACH_SEND_INVALID_DEST : send_simple(port, DH_MSG_DISCONNECT);
 	drop_send(port); drop_recv(client);

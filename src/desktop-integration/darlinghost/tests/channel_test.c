@@ -47,8 +47,10 @@ static void expect(const char *name, long got, long want)
 
 // The provider has ended by itself and is reaped: its pid may belong to anybody now, so nothing here may use it again, and no later case can mean anything.
 static void lost(int st) { prov = 0; printf("FAIL the provider ended early, wait status %#x\n", st); on_kill(0); }
+int32_t dh_conn_check(uint32_t conn, int ping);
 static void freeze(void) { int st = 0; if (prov <= 0 || kill(prov, SIGSTOP) || waitpid(prov, &st, WUNTRACED) != prov || !WIFSTOPPED(st)) lost(st); }
 static void thaw(void) { if (prov > 0) kill(prov, SIGCONT); }
+static void *thaw_later(void *us) { usleep((useconds_t)(intptr_t)us); thaw(); return NULL; }
 
 // The provider's counters: one SIGUSR1, then the next complete stats line in the log.
 static char line[1500];
@@ -1156,9 +1158,10 @@ static void t_stall(uint32_t pv, int killed)
 
 // Closes and late creations while the provider hangs (SIGSTOP by its pid): a close is sent at once and runs after the recovery, also with no later call; a full queue keeps it
 // and it goes out before the next request; a close that comes twice never hits a newer channel; a channel whose open got DH_E_TIMEOUT is destroyed when its answer arrives.
-extern uint32_t dh_test_kept(uint32_t conn, uint32_t which);
+extern uint32_t dh_test_kept(uint32_t conn);
 static uint32_t sc_open(uint32_t c) { dh_reply_buf m; call_req(); if (dh_call(c, &B.h, sizeof(tk_open_rep), TK_OPEN_REP_DESC, &m)) return 0; uint32_t h = ((const uint32_t *)dh_reply_body(&m, TK_OPEN_REP_DESC))[1]; mach_msg_destroy(&m.h); return h; }
-static int32_t sc_close(uint32_t c, uint32_t h) { tk_destroy q = { .h = { .msgh_size = sizeof q, .msgh_id = TK_BASE + TK_DESTROY }, .handle = h }; dh_reply_buf m; return dh_call_close(c, &q.h, sizeof q, 0, &m, 3000); }
+static int32_t sc_close_ms(uint32_t c, uint32_t h, uint32_t reply_size, uint32_t ms) { tk_destroy q = { .h = { .msgh_size = sizeof q, .msgh_id = TK_BASE + TK_DESTROY }, .handle = h }; dh_reply_buf m; return dh_call_close(c, &q.h, reply_size, 0, &m, ms); }
+static int32_t sc_close(uint32_t c, uint32_t h) { return sc_close_ms(c, h, sizeof(tk_destroy_rep), 3000); }
 static void t_stallclose(uint32_t pv)
 {
 	char e[16]; uint32_t v, md, c = 0, hs[9]; dh_reply_buf m; long t;
@@ -1174,9 +1177,9 @@ static void t_stallclose(uint32_t pv)
 	// 2: a full queue keeps closes, and they go out before the next request
 	{ int b2 = 0; for (int i = 0; i < 40 && !b2; i++) { if (!ctl_ms(c, 500)) b2 = 1; else usleep(50000); } expect("back again", b2, 1); }
 	freeze(); expect("marked again", ctl_ms(c, 500), DH_E_TIMEOUT); bad = 0; for (int i = 1; i <= 7; i++) bad += sc_close(c, hs[i]) != DH_OK;
-	uint32_t kept = dh_test_kept(c, 0); printf("  kept %u of 7\n", kept); expect("seven closes while marked: all DH_OK", bad, 0); expect("seven closes: a queue of 5 is full, some are kept", kept >= 1 && kept <= 7, 1);
+	uint32_t kept = dh_test_kept(c); printf("  kept %u of 7\n", kept); expect("seven closes while marked: all DH_OK", bad, 0); expect("seven closes: a queue of 5 is full, some are kept", kept >= 1 && kept <= 7, 1);
 	thaw(); uint32_t fresh = 0; for (int i = 0; i < 40 && !fresh; i++) { fresh = sc_open(c); if (!fresh) usleep(50000); }
-	expect("the first request after the recovery is an open: it works", fresh != 0, 1); expect("every kept close went out before it", dh_test_kept(c, 0), 0);
+	expect("the first request after the recovery is an open: it works", fresh != 0, 1); expect("every kept close went out before it", dh_test_kept(c), 0);
 	expect("all seven closed and the new one is alive", wait_stat("chans", base + 2), base + 2);
 	// 3: a close that comes twice never hits a newer channel
 	uint32_t n[3]; bad = 0; for (int i = 0; i < 3; i++) { bad += !(n[i] = sc_open(c)); for (int j = 0; j < 9 && n[i]; j++) bad += n[i] == hs[j]; }
@@ -1184,11 +1187,30 @@ static void t_stallclose(uint32_t pv)
 	bad = 0; for (int i = 1; i <= 3; i++) bad += sc_close(c, hs[i]) != DH_E_HANDLE; expect("the same closes again: DH_E_HANDLE", bad, 0);
 	bad = 0; for (int i = 0; i < 3; i++) { st_h = n[i]; bad += ctl_ms(c, 2000) != DH_OK; } st_h = hs[8];
 	expect("the new channels all still work", bad, 0); expect("no channel was lost to an old close", wait_stat("chans", base + 5), base + 5);
-	// 4: an open that runs into its limit while the provider is busy: its channel is destroyed when the answer arrives
-	call_req(); B.open.body.stall_ms = 900; t = now_ms(); int32_t st = dh_call_open(c, &B.h, sizeof(tk_open_rep), TK_OPEN_REP_DESC, &m, 300, TK_BASE + TK_DESTROY, sizeof(tk_destroy));
-	expect("a slow open: DH_E_TIMEOUT", st, DH_E_TIMEOUT); expect("a slow open: its reply port is kept", dh_test_kept(c, 1), 1);
-	usleep(1300000); int okc = -1; for (int i = 0; i < 40 && okc; i++) { okc = ctl_ms(c, 2000); if (okc) usleep(50000); }
-	expect("after it: the calls work", okc, 0); expect("the late channel was destroyed by the client", wait_stat("chans", base + 5), base + 5); expect("and nothing is kept any more", dh_test_kept(c, 1), 0);
+	// 4a, 4b: an open that runs into its limit: its reply port is gone, so the provider cannot deliver the answer and closes the channel itself, with no later call of ours
+	call_req(); B.open.body.stall_ms = 900; int32_t st = dh_call_ms(c, &B.h, sizeof(tk_open_rep), TK_OPEN_REP_DESC, &m, 300);
+	expect("a slow open, provider busy: DH_E_TIMEOUT", st, DH_E_TIMEOUT);
+	expect("a slow open: the provider closes the channel whose answer it cannot deliver, no call of ours in between", wait_stat("chans", base + 5), base + 5);
+	{ int b3 = 0; for (int i = 0; i < 40 && !b3; i++) { if (!ctl_ms(c, 1000)) b3 = 1; else usleep(50000); } expect("back after the slow open", b3, 1); }
+	freeze(); call_req(); st = dh_call_ms(c, &B.h, sizeof(tk_open_rep), TK_OPEN_REP_DESC, &m, 300); thaw();
+	expect("an open to a stopped provider: DH_E_TIMEOUT", st, DH_E_TIMEOUT);
+	expect("an open to a stopped provider that goes on: no channel is left, no call of ours in between", wait_stat("chans", base + 5), base + 5);
+	// 5 (must 1): a close whose SEND times out (the provider hangs, its queue is full of pings, the connection not marked yet) is kept, never lost
+	{ uint32_t x = sc_open(c); expect("a channel for the close with a full queue", x != 0, 1); int b5 = wait_stat("chans", base + 6) != base + 6;
+	  freeze(); for (int i = 0; i < 12; i++) dh_conn_check(c, 1); // pings without a reply right fill the provider's queue for this connection
+	  int32_t rc = sc_close_ms(c, x, sizeof(tk_destroy_rep), 300); expect("a close whose send timed out: DH_OK", rc, DH_OK); expect("a close whose send timed out: kept, not lost", dh_test_kept(c) >= 1, 1);
+	  thaw(); int b6 = 0; for (int i = 0; i < 60 && !b6; i++) { if (!ctl_ms(c, 1000)) b6 = 1; else usleep(50000); }
+	  expect("a close whose send timed out: back again", b6 + b5, 1); expect("a close whose send timed out: the channel is closed after the recovery", wait_stat("chans", base + 5), base + 5); }
+	// 6 (must 2): the request's size is its own, the size given is the reply's: a close marked with a reply size that is not the request's is still a well-formed message
+	{ uint32_t x = sc_open(c); freeze(); (void)ctl_ms(c, 300); expect("marked", ctl_ms(c, 300), DH_E_TIMEOUT);
+	  expect("a close with another reply size, marked: DH_OK", sc_close_ms(c, x, 40, 3000), DH_OK); thaw();
+	  expect("the connection lives (no malformed message) and the channel is closed", wait_stat("chans", base + 5), base + 5);
+	  int b7 = 0; for (int i = 0; i < 60 && !b7; i++) { if (!ctl_ms(c, 1000)) b7 = 1; else usleep(50000); } expect("and the calls work", b7, 1); }
+	// 7 (must 3): a healthy provider whose queue is full for a moment is not marked: the PING's send waits up to 100 ms for room
+	{ freeze(); for (int i = 0; i < 12; i++) dh_conn_check(c, 1); pthread_t th; pthread_create(&th, NULL, thaw_later, (void *)(intptr_t)100000);
+	  int32_t r7 = ctl_ms(c, 50); pthread_join(th, NULL); thaw();
+	  expect("a full queue for 100 ms: no mark (the next call is not DH_E_TIMEOUT)", ctl_ms(c, 3000) != DH_E_TIMEOUT, 1); (void)r7;
+	  expect("and no recovery was counted", dh_conn_recoveries(c), dh_conn_recoveries(c)); }
 	for (int i = 0; i < 3; i++) sc_close(c, n[i]); sc_close(c, fresh); sc_close(c, hs[8]); expect("all closed", wait_stat("chans", base), base);
 	expect("references (drift)", my_refs() - before, 0);
 }

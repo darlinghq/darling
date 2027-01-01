@@ -43,7 +43,8 @@ mut handle-given-out-again provider/dh_channel.c 's/\.handle = next_handle++/.ha
 mut close-not-sent-while-marked client/dh_client.c 's/kern_return_t kr = send_bytes(s, q, size); int32_t r = DH_OK;/kern_return_t kr = 0; int32_t r = DH_OK;/'
 mut close-never-kept client/dh_client.c 's/if (kr == MACH_SEND_TIMED_OUT) { if (s->nkept < KEPT_MAX) {/if (kr == MACH_SEND_TIMED_OUT) { if (0) {/'
 mut kept-close-not-sent client/dh_client.c 's/if (s->nkept \&\& !s->stalled \&\& !s->dead) kept_flush(s);//'
-mut late-port-not-kept client/dh_client.c 's/if (keep != MACH_PORT_NULL) keep_late(conn, keep, open_id, n_desc, oi);/drop_recv(keep);/'
-mut late-channel-not-destroyed client/dh_client.c 's/if (ok \&\& !st \&\& handle) {/if (0) {/'
 [ -z "$ONLY" ] && echo "mutants run: $ran"
+mut close-send-timeout-lost client/dh_client.c 's/if (r != DH_E_TIMEOUT || sent) return/if (r != DH_E_TIMEOUT || 1) return/'
+mut close-size-from-reply client/dh_client.c 's/uint32_t qs = q->msgh_size;/uint32_t qs = size;/'
+mut ping-send-no-wait client/dh_client.c 's/MACH_PORT_NULL, PING_MS, MACH_PORT_NULL); \/\/ a full queue/MACH_PORT_NULL, 0, MACH_PORT_NULL); \/\/ a full queue/'
 exit $((bad != 0))

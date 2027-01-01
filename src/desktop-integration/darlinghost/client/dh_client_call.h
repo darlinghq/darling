@@ -32,7 +32,7 @@ DH_HIDDEN int32_t dh_call(uint32_t conn, mach_msg_header_t *q, uint32_t size, ui
 // core answers it itself, never behind a kind). Answered: the provider lives and only this request was slow: the caller gets DH_E_TIMEOUT for it alone, the connection is not marked.
 // Not answered: the connection is marked as NOT ANSWERING, and from then on every request with a reply, of every thread, returns DH_E_TIMEOUT at once, without a wait. The reply port
 // of the PING is kept; every later call first looks there without waiting. The answer has come: the mark is off, the call goes its normal way, and dh_conn_recoveries goes up by one.
-// A request that got DH_E_TIMEOUT may still have run (and what it created ends with the connection, or is destroyed when its late answer is seen). Only a request with a reply marks:
+// A request that got DH_E_TIMEOUT may still have run (what it created is closed by the provider itself when it finds that the reply cannot be delivered: the client keeps no reply port, so an open that timed out leaves no channel behind). Only a request with a reply marks:
 // the timeout of a lock in shared memory, of a ring or of a wait with the caller's own time never does, and those calls go on while the connection is marked. A provider that is dead
 // gives DH_E_PROVIDER_GONE within milliseconds, also out of the marked state. No lock is held while waiting.
 DH_HIDDEN int32_t dh_call_ms(uint32_t conn, mach_msg_header_t *q, uint32_t size, uint32_t n_desc, dh_reply_buf *m, uint32_t ms);
@@ -42,19 +42,15 @@ DH_HIDDEN int32_t dh_call_ms(uint32_t conn, mach_msg_header_t *q, uint32_t size,
 // says that the provider answers again.
 DH_HIDDEN uint32_t dh_conn_recoveries(uint32_t conn);
 
-// A request that CREATES something (an open): like dh_call_ms, and when it runs into its limit after it was sent, the reply port is KEPT (at most 8 per connection; a ninth gives up the
-// oldest, which ends with the connection as before). Every later call on the connection, and dh_conn_recoveries, first looks there without waiting: a reply that arrives with a channel
-// is answered by the client itself with a DESTROY (no reply right), and its rights are released, so the channel of a request that got DH_E_TIMEOUT is never left to nobody. The open's
-// reply must carry, after its n_desc descriptors, the status and the handle (every kind's does: the core writes them); the kind's DESTROY must be the header, the handle and zeros,
-// destroy_size bytes in all (28 to 64, a multiple of 4), with id destroy_id. A request is never sent twice: a program that wants a channel after a timeout opens a new one.
-DH_HIDDEN int32_t dh_call_open(uint32_t conn, mach_msg_header_t *q, uint32_t size, uint32_t n_desc, dh_reply_buf *m, uint32_t ms, int32_t destroy_id, uint32_t destroy_size);
 // A CLOSE (the kind's DESTROY, at most 64 bytes, no descriptors; the kind fills the header's id and size, and the handle). Not marked: the normal call with ms, its result, except that
 // DH_E_TIMEOUT is DH_OK (it was sent and nothing more is needed). Marked: sent AT ONCE with no reply right and no waiting; it lies in the provider's queue (which holds 5 messages
 // per connection, the kernel's default) and runs after the recovery, in order, also if the program never makes another call; DH_OK. Only when that queue is full is it kept in the
 // connection (at most 32), and goes out first at the next call on the connection or dh_conn_recoveries that finds the queue with room; DH_E_LIMIT if even that is full. So the caller
 // drops its own record of the channel before or after the call and need not wait for anything. The provider never gives a handle out twice, so a close that comes twice (kept and sent,
 // or sent and kept) meets DH_E_HANDLE (which nobody sees: there is no reply) and never a newer channel. The order to later opens holds: kept closes are sent before any new request.
-// The provider dead: DH_E_PROVIDER_GONE, as for a call.
+// The provider dead: DH_E_PROVIDER_GONE, as for a call. A close whose send timed out is sent without a reply right or kept, as in the marked state, never lost. The request's size is q->msgh_size
+// (size is the reply's, as for dh_call). In the marked state DH_OK is also given for a handle that never existed. After DH_E_TIMEOUT a caller should wait between tries: a spinning one costs a
+// PING each. dh_connect does not know the mark. dh_conn_recoveries(0) is 0.
 DH_HIDDEN int32_t dh_call_close(uint32_t conn, mach_msg_header_t *q, uint32_t size, uint32_t n_desc, dh_reply_buf *m, uint32_t ms);
 
 // fork. A child has its parent's tables but none of its rights or mappings. Every entry point of the client files calls dh_fork_check BEFORE it takes any lock
