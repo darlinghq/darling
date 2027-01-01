@@ -1,20 +1,21 @@
 #!/bin/bash
 # SPDX-License-Identifier: GPL-3.0-only
 # Window channel unit proofs: one section per piece (shm, evq, proto, win, draw, wdraw), each with its mutations.
-# Usage: window.sh [--host arm64|x86_64] [--san address|thread|undefined] [--no-mut] [section...]   default: every section
+# Usage: window.sh [--host arm64|x86_64] [--san address|thread|undefined] [--no-mut] [--mut-from N] [section...]   default: every section
 # Prints one line per case (ok, or FAIL name), then one line per mutation (caught, or NOT CAUGHT). Exit 1 if any case failed, a case count
 # differs from the expected one, or a mutation was not caught. A mutation is caught only if the test exits 1 and prints "FAIL <case>": a signal
 # (rc 128 and up, rc 137 included) is a harness error. Each mutation is built in a fresh directory, never over a built file.
 set -uo pipefail
 D="$(cd "$(dirname "$0")/../.." && pwd)"; REPO="$(cd "$D/../../.." && pwd)"
 . "$REPO/src/startup/mldr/macos/host/host_arch.sh"
-ARCH=$HOST_ARCH; SAN=(); MUTS=1; SECTIONS=()
-usage() { echo "usage: window.sh [--host arm64|x86_64] [--san address|thread|undefined] [--no-mut] [shm|evq|proto|win|draw|wdraw|hostile]..." >&2; exit 2; }
+ARCH=$HOST_ARCH; SAN=(); MUTS=1; SECTIONS=(); MUTFROM=1; mn=0
+usage() { echo "usage: window.sh [--host arm64|x86_64] [--san address|thread|undefined] [--no-mut] [--mut-from N] [shm|evq|proto|win|draw|wdraw|hostile]..." >&2; exit 2; }
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--host) shift; ARCH=${1:-}; case "$ARCH" in arm64 | x86_64) ;; *) usage ;; esac ;;
 	--san) shift; case "${1:-}" in address | thread | undefined) SAN=(-fsanitize="$1" -g) ;; *) usage ;; esac ;;
 	--no-mut) MUTS=0 ;;
+	--mut-from) shift; MUTFROM=${1:-}; case "$MUTFROM" in '' | *[!0-9]* | 0) usage ;; esac ;;
 	shm | evq | proto | win | draw | wdraw | hostile) SECTIONS+=("$1") ;;
 	*) usage ;;
 	esac
@@ -57,36 +58,36 @@ section() { # name test expected_cases
 nm=0
 mut() { # test file expect old new [old new]: one mutation, built fresh
 	[ $MUTS = 1 ] || return 0
-	local t=$1 file=$2 expect=$3; shift 3; local dir="$RUN/mut-$((++nm))" rc
+	local t=$1 file=$2 expect=$3; shift 3; local dir="$RUN/mut-$((++nm))" rc; mn=$((mn + 1)); [ $mn -ge $MUTFROM ] || return 0
 	python3 -I "$MUT" "$SRC" "$dir" "$file" "$@" || { echo "FAIL harness: mutation $nm does not apply"; bad=$((bad + 1)); return; }
-	build "$dir" "$t" -lpthread || { echo "NOT CAUGHT (does not build): $expect"; bad=$((bad + 1)); return; }
+	build "$dir" "$t" -lpthread || { echo "NOT CAUGHT[$mn] (does not build): $expect"; bad=$((bad + 1)); return; }
 	bounded 300 "$dir/$t" > "$dir/out" 2>&1; rc=$?
-	if [ $rc -eq 1 ] && grep -q "^FAIL $expect" "$dir/out"; then echo "caught: $expect"
-	else echo "NOT CAUGHT: $expect (rc $rc)"; bad=$((bad + 1)); fi
+	if [ $rc -eq 1 ] && grep -q "^FAIL $expect" "$dir/out"; then echo "caught[$mn]: $expect"
+	else echo "NOT CAUGHT[$mn]: $expect (rc $rc)"; bad=$((bad + 1)); fi
 }
 muttsan() { # test file label old new: built under ThreadSanitizer; caught only by a data race report (rc 137 is a harness error, the abort after a report is expected)
 	[ $MUTS = 1 ] || return 0
-	local t=$1 file=$2 label=$3; shift 3; local dir="$RUN/mut-$((++nm))" rc
+	local t=$1 file=$2 label=$3; shift 3; local dir="$RUN/mut-$((++nm))" rc; mn=$((mn + 1)); [ $mn -ge $MUTFROM ] || return 0
 	python3 -I "$MUT" "$SRC" "$dir" "$file" "$@" || { echo "FAIL harness: mutation $nm does not apply"; bad=$((bad + 1)); return; }
-	build "$dir" "$t" -fsanitize=thread -g -lpthread || { echo "NOT CAUGHT (does not build): $label"; bad=$((bad + 1)); return; }
+	build "$dir" "$t" -fsanitize=thread -g -lpthread || { echo "NOT CAUGHT[$mn] (does not build): $label"; bad=$((bad + 1)); return; }
 	for try in 1 2 3; do # a race shows only when the threads overlap: up to three runs
 		TSAN_OPTIONS="halt_on_error=1:$TSAN_OPTIONS" bounded 300 "$dir/$t" > "$dir/out" 2>&1; rc=$?
 		[ $rc -ne 137 ] && grep -q "WARNING: ThreadSanitizer: data race" "$dir/out" && break
 	done
-	if [ $rc -ne 137 ] && grep -q "WARNING: ThreadSanitizer: data race" "$dir/out"; then echo "caught (ThreadSanitizer): $label"
-	else echo "NOT CAUGHT: $label (rc $rc)"; bad=$((bad + 1)); fi
+	if [ $rc -ne 137 ] && grep -q "WARNING: ThreadSanitizer: data race" "$dir/out"; then echo "caught[$mn] (ThreadSanitizer): $label"
+	else echo "NOT CAUGHT[$mn]: $label (rc $rc)"; bad=$((bad + 1)); fi
 }
 mutasan() { # test file label old new [old new]: built under AddressSanitizer; caught only by a memory error report in the output
 	[ $MUTS = 1 ] || return 0
-	local t=$1 file=$2 label=$3; shift 3; local dir="$RUN/mut-$((++nm))" rc
+	local t=$1 file=$2 label=$3; shift 3; local dir="$RUN/mut-$((++nm))" rc; mn=$((mn + 1)); [ $mn -ge $MUTFROM ] || return 0
 	python3 -I "$MUT" "$SRC" "$dir" "$file" "$@" || { echo "FAIL harness: mutation $nm does not apply"; bad=$((bad + 1)); return; }
-	build "$dir" "$t" -fsanitize=address -g -lpthread || { echo "NOT CAUGHT (does not build): $label"; bad=$((bad + 1)); return; }
+	build "$dir" "$t" -fsanitize=address -g -lpthread || { echo "NOT CAUGHT[$mn] (does not build): $label"; bad=$((bad + 1)); return; }
 	bounded 300 "$dir/$t" > "$dir/out" 2>&1; rc=$?
-	if [ $rc -ne 137 ] && grep -q "ERROR: AddressSanitizer" "$dir/out"; then echo "caught (AddressSanitizer): $label"
-	else echo "NOT CAUGHT: $label (rc $rc)"; bad=$((bad + 1)); fi
+	if [ $rc -ne 137 ] && grep -q "ERROR: AddressSanitizer" "$dir/out"; then echo "caught[$mn] (AddressSanitizer): $label"
+	else echo "NOT CAUGHT[$mn]: $label (rc $rc)"; bad=$((bad + 1)); fi
 }
 for s in "${SECTIONS[@]}"; do
-	XSRC=()
+	XSRC=(); mn=0 # mn: the number of the mutation inside its section, printed with each result; --mut-from N skips the ones before N
 	case $s in
 	shm)
 		section shm shm_test 96
@@ -434,4 +435,5 @@ typedef struct { dh_win'
 	esac
 done
 echo "== $n cases ok, $bad failed"
+[ "$MUTFROM" -le 1 ] || [ $MUTS = 0 ] || echo "PARTIAL from $MUTFROM: the mutations before number $MUTFROM of each section were not run; this is not a full run"
 [ $bad -eq 0 ]
