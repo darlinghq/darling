@@ -32,8 +32,9 @@ int pfx_write_account_files(const char *prefix, const struct pfx_account *acct);
  * entry that exists is left as it is, and no link in the path is followed. Returns 0 or -1. */
 int pfx_write_resolv_links(const char *prefix);
 
-/* Removes the variables that would lead liblaunch to the host's launchd: LAUNCHD_SOCKET, __LAUNCHD_FD,
- * __USE_SYSTEM_LAUNCHD and SUDO_COMMAND. */
+/* Removes the variables that would lead liblaunch to the host's launchd (launchd_env.h: LAUNCHD_SOCKET, __LAUNCHD_FD,
+ * __USE_SYSTEM_LAUNCHD, SUDO_COMMAND) from this process's environment, also those with one or more GUEST_ in front, because
+ * the launcher passes GUEST_X=v to the guest as X=v. */
 void pfx_scrub_env(void);
 
 /* The launcher's whole preparation, in the one order that works: read the host account (only when a file is missing), write

@@ -514,6 +514,17 @@ int main(int argc, char **argv)
 		for (int j = 0; j < 4; j++) setenv(v[j], "x", 1);
 		pfx_scrub_env();
 		CHECK(!getenv(v[0]) && !getenv(v[1]) && !getenv(v[2]) && !getenv(v[3]));
+
+		/* GUEST_ in front, once or twice, counts as the name; look-alikes stay */
+		setenv("GUEST_LAUNCHD_SOCKET", "x", 1);
+		setenv("GUEST_GUEST_SUDO_COMMAND", "x", 1);
+		setenv("GUEST_GUEST___LAUNCHD_FD", "x", 1);
+		setenv("LAUNCHD_SOCKET_X", "keep", 1);
+		setenv("XGUEST_LAUNCHD_SOCKET", "keep", 1);
+		setenv("GUEST_LAUNCHD", "keep", 1);
+		pfx_scrub_env();
+		CHECK(!getenv("GUEST_LAUNCHD_SOCKET") && !getenv("GUEST_GUEST_SUDO_COMMAND") && !getenv("GUEST_GUEST___LAUNCHD_FD"));
+		CHECK(getenv("LAUNCHD_SOCKET_X") && getenv("XGUEST_LAUNCHD_SOCKET") && getenv("GUEST_LAUNCHD") && getenv("KEEP_ME"));
 	}
 
 	/* the order: the account is read before the handoff, and at the handoff the files and links are there and the
