@@ -387,6 +387,21 @@ static MFSpecialMailbox *specialMailbox(Class cls, SEL selector, NSString *name)
 - (BOOL)isSentMailbox { return [self.persistentUIIdentifier isEqual:@"sentMessagesMailbox"]; }
 - (MFMailbox *)selfOrOnlyVisibleChildHidingGmail:(BOOL)hidingGmail { (void)hidingGmail; return self; }
 - (id)account { return [MFLocalAccount localAccount]; }
+- (BOOL)isAccountActive { return [[MFLocalAccount localAccount] isAccountActive]; }
+- (NSInteger)mailboxType
+{
+	// GUESS: our own numbers, none checked against macOS. A mailbox that is not special answers 0.
+	static const struct { NSString *identifier; NSInteger type; } types[] = {
+		{@"inboxMailbox", 1}, {@"outboxMailbox", 2}, {@"draftsMailbox", 3}, {@"sentMessagesMailbox", 4},
+		{@"junkMailbox", 5}, {@"trashMailbox", 6}, {@"archiveMailbox", 7}, {@"flagsMailbox", 8},
+		{@"VIPSendersMailbox", 9}, {@"readLaterMailbox", 10}, {@"followUpMailbox", 11}, {@"sendLaterMailbox", 12},
+	};
+	for (size_t i = 0; i < sizeof(types) / sizeof(types[0]); ++i) {
+		if ([self.persistentUIIdentifier isEqual:types[i].identifier]) return types[i].type;
+	}
+	return 0;
+}
+- (NSInteger)type { return self.mailboxType; }
 - (NSArray *)children { return @[]; }
 - (NSMutableArray *)mutableCopyOfChildren { return [NSMutableArray new]; }
 - (NSMutableArray *)mutableCopyOfChildrenIncludingHiddenChildren:(BOOL)includeHidden hidingGmail:(BOOL)hidingGmail { (void)includeHidden; (void)hidingGmail; return [NSMutableArray new]; }
@@ -469,6 +484,7 @@ static MFSpecialMailbox *specialMailbox(Class cls, SEL selector, NSString *name)
 @implementation MFLocalAccount (Shared)
 + (MFLocalAccount *)localAccount { return DarlingStubSharedObject(self); }
 - (NSString *)identifier { return @"LocalAccountId"; }
+- (BOOL)isAccountActive { return YES; }
 - (MFMailbox *)rootMailbox
 {
 	MFMailbox *root = nil;
