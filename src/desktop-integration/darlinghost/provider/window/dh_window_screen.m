@@ -252,7 +252,9 @@ static void apply(DHSWindow *o, const dhw_set_body *b) {
 		NSRect c = [o->nsw contentRectForFrameRect:o->nsw.frame];
 		c.origin = NSMakePoint(b->x, NSMaxY(NSScreen.screens.firstObject.frame) - b->y - c.size.height); // x, y: the top-left corner of the content
 		[o->nsw setFrameOrigin:[o->nsw frameRectForContentRect:c].origin];
-		o->setting = 0; o->placed = 1; o->px = b->x; o->py = b->y;
+		NSRect real = [o->nsw contentRectForFrameRect:o->nsw.frame]; // the Mac may not put it where the program asked: then it is told the real corner
+		o->setting = 0; o->placed = 1; o->px = (int32_t)lround(real.origin.x); o->py = (int32_t)lround(NSMaxY(NSScreen.screens.firstObject.frame) - NSMaxY(real));
+		if (o->px != b->x || o->py != b->y) o->moved = 1;
 		if (o->popup) popups_check();
 		// The user may have resized or moved it since the program asked. Not while a newer frame waits: that one tells. The size is told after every
 		// frame from the first resize on, and the queue drops it if the program knows it, so a RESIZE that crossed two frames cannot stay the last word.
