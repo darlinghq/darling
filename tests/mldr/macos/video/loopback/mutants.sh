@@ -6,6 +6,7 @@ set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 . "$HERE/../../../../../src/startup/mldr/macos/host/host_arch.sh"
 ARCH=${1:-$HOST_ARCH}
+export UBSAN_OPTIONS=print_stacktrace=1
 ONLY=${2:-} # a substring of a mutant name: run just those
 T=$(mktemp -d "${TMPDIR:-/tmp}/lbmut.XXXXXX")
 trap 'rm -rf "$T"' EXIT
@@ -31,6 +32,10 @@ MUTANTS=(
 'gone does not wake waiters|lb_session.c|	for (session *s = lb_sessions; s; s = s->next) {\n		s->gone = 1;\n		pthread_cond_broadcast(&s->cv);\n	}|	for (session *s = lb_sessions; s; s = s->next)\n		s->gone = 1;|faults|plain|a blocked next did not return'
 'a destroyed session is not reported|lb_io.c|s->gone ? DH_E_PROVIDER_GONE : s->dead ? DH_E_HANDLE : 0;|s->gone ? DH_E_PROVIDER_GONE : 0;|threads|plain|destroy did not wake next'
 'no reference taken by a call|lb_io.c|				s->refs++;\n				*out = s;|				*out = s;|threads|asan|heap-use-after-free'
+'the reference of create is not dropped|lb_session.c|		lb_unref(s); /* the reference of create */\n||rules|plain| sessions created, '
+'poke without the lock|lb_io.c|	pthread_mutex_lock(&lb_G);\n	if (s->eng)\n		vdec_engine_poke(s->eng);\n	pthread_mutex_unlock(&lb_G);|	vdec_engine *e = s->eng;\n	nanosleep(\&(struct timespec){ 0, 20000000 }, NULL);\n	if (e)\n		vdec_engine_poke(e);|threads|asan|in vdec_engine_poke'
+'a flags value breaks the ring|lb_io.c|if (x->poison)|if (x->poison + (x->flags == 0xFFFFFFFFu))|rules|plain|all flag bits: kind'
+'a gone provider does not end a submit|dh_vdec_loopback.c|while (!(e = lb_state(s)) && s->used|while (!(e = s->dead ? DH_E_HANDLE : 0) \&\& s->used|faults|plain|a blocked submit did not return'
 )
 
 for m in "${MUTANTS[@]}"; do

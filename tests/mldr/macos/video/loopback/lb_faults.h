@@ -125,8 +125,17 @@ static void lb_faults(const char *clip)
 	CHECK(terminal == 1 && frames == 12, @"%d frames, %d terminal", frames, terminal);
 	CHECK(!dh_vdec_destroy(t.conn, t.s), @"destroy");
 
-	/* The provider is gone: a blocked next returns, and every call after it. */
-	CHECK(!lt_create(&t, &t.s), @"create");
+	/* The provider is gone: a blocked next and, on a second session with a full ring, a blocked submit return, and every call after. */
+	LT full = t;
+	full.ring = 65536;
+	full.slots = 2;
+	CHECK(!lt_create(&full, &full.s) && !lt_create(&t, &t.s), @"create");
+	lt_fill_ring(&full);
+	static uint8_t pad[20000];
+	dh_vdec_record rp = { sizeof pad, 0x8000 };
+	__block int32_t blocked_submit = 1;
+	dispatch_semaphore_t sdone = dispatch_semaphore_create(0);
+	uint32_t fses = full.s;
 	__block int32_t blocked = 1;
 	dispatch_semaphore_t done = dispatch_semaphore_create(0);
 	uint32_t conn = t.conn, ses = t.s;
@@ -135,18 +144,25 @@ static void lb_faults(const char *clip)
 		blocked = dh_vdec_next(conn, ses, &g, DH_WAIT_FOREVER);
 		dispatch_semaphore_signal(done);
 	});
+	dispatch_async(dispatch_get_global_queue(0, 0), ^{
+		blocked_submit = dh_vdec_submit(conn, fses, &rp, pad, sizeof pad, DH_WAIT_FOREVER);
+		dispatch_semaphore_signal(sdone);
+	});
 	usleep(100000);
+	CHECK(blocked == 1 && blocked_submit == 1, @"not blocked: next %d submit %d", blocked, blocked_submit);
 	dh_lb_provider_gone();
 	CHECK(!dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC)), @"a blocked next did not return");
 	CHECK(blocked == DH_E_PROVIDER_GONE, @"blocked next returned %d", blocked);
+	CHECK(!dispatch_semaphore_wait(sdone, dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC)), @"a blocked submit did not return");
+	CHECK(blocked_submit == DH_E_PROVIDER_GONE, @"blocked submit returned %d", blocked_submit);
 	CHECK(lt_submit(&t, 0, 0, 0) == DH_E_PROVIDER_GONE && dh_vdec_flush(conn, ses, 1, 0, 0) == DH_E_PROVIDER_GONE &&
 	    dh_vdec_next(conn, ses, &f, 0) == DH_E_PROVIDER_GONE && lt_create(&t, &s2) == DH_E_PROVIDER_GONE &&
 	    dh_vdec_release(conn, ses, 0) == DH_E_PROVIDER_GONE && dh_connect(DH_API_VERSION, 0, &s2, &pv, &pm) == DH_E_PROVIDER_GONE,
 	    @"calls on a gone provider");
 	dh_lb_reset();
 	CHECK(dh_vdec_next(conn, ses, &f, 0) == DH_E_PROVIDER_GONE, @"the old session stays gone after a restart");
-	CHECK(!dh_vdec_destroy(conn, ses) && !dh_disconnect(conn) && !dh_lb_live_sessions() && !vdec_engine_live_threads(), @"cleanup");
-	printf("loopback faults OK\n");
+	CHECK(!dh_vdec_destroy(conn, ses) && !dh_vdec_destroy(conn, fses) && !dh_disconnect(conn) && !dh_lb_live_sessions() && !vdec_engine_live_threads(), @"cleanup");
+	printf("loopback faults OK: %u sessions created and freed\n", lt_all_freed());
 }
 
 typedef struct {
@@ -259,7 +275,8 @@ static void lb_threads(const char *clip)
 	CHECK(!dispatch_semaphore_wait(dn2, dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC)), @"destroy did not wake submit");
 	CHECK(r == DH_E_HANDLE, @"submit returned %d", r);
 
-	/* Destroy at random moments under load: no crash, and the calls end in success, timeout or DH_E_HANDLE. */
+	/* Destroy, or disconnect with the session open, at random moments under load: no crash, and the calls end in success, timeout or
+	 * DH_E_HANDLE. */
 	for (int round = 0; round < 12; round++) {
 		lt_open(&t, a, smp, DH_VPIX_420V, 65536, 2 + round % 3);
 		sj = (job){ &t, 0, smp.count, 0, 0, 200000 };
@@ -267,13 +284,13 @@ static void lb_threads(const char *clip)
 		pthread_create(&tc, NULL, consumer, &cj);
 		pthread_create(&ts, NULL, submitter, &sj);
 		usleep((useconds_t)(round * 7000));
-		CHECK(!dh_vdec_destroy(t.conn, t.s), @"destroy under load");
+		CHECK(!(round % 2 ? dh_vdec_destroy(t.conn, t.s) : dh_disconnect(t.conn)), @"destroy under load");
 		pthread_join(ts, NULL);
 		pthread_join(tc, NULL);
 		CHECK((!sj.result || sj.result == DH_E_HANDLE) && cj.result == DH_E_HANDLE, @"results %d %d", sj.result, cj.result);
 	}
 	CHECK(!dh_disconnect(t.conn) && !dh_lb_live_sessions() && !vdec_engine_live_threads(), @"cleanup");
-	printf("loopback threads OK\n");
+	printf("loopback threads OK: %u sessions created and freed\n", lt_all_freed());
 }
 
 #endif

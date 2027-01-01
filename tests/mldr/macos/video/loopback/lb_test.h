@@ -145,6 +145,15 @@ static inline NSArray<NSString *> *lt_sort(NSArray<NSString *> *in)
 	}];
 }
 
+/* At the end of a suite: every session ever allocated is freed again, the failed creates too. Returns how many there were. */
+static inline unsigned lt_all_freed(void)
+{
+	unsigned created, freed;
+	dh_lb_session_counts(&created, &freed);
+	CHECK(created && created == freed, @"%u sessions created, %u freed", created, freed);
+	return freed;
+}
+
 /* Fills the bitstream ring with records the engine rejects until it is stably full: the engine keeps consuming for a moment after
  * the first DH_E_TIMEOUT, so a second one 300 ms later is the one that counts. Nobody drains, so the credit then stalls the engine. */
 static inline void lt_fill_ring(LT *t)

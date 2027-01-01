@@ -28,6 +28,7 @@ static void equiv(const char *fmt, const char *clip, int tight)
 	for (NSString *l in out)
 		printf("%s\n", l.UTF8String);
 	CHECK(!dh_vdec_destroy(t.conn, t.s) && !dh_disconnect(t.conn) && !dh_lb_live_sessions(), @"destroy");
+	lt_all_freed();
 }
 
 static uint64_t tok(const dh_vdec_frame *f)
@@ -93,6 +94,17 @@ static void rules(const char *clip)
 	    dropped, barrier, after_barrier);
 	CHECK(![toks containsObject:@0xAAAA], @"an accepted FORMAT produced a descriptor");
 
+	/* All flag bits set is a bad record like any other: one DROPPED with its token, not TERMINAL, and the session goes on. */
+	dh_vdec_record all = { 5, 0xFFFFFFFFu };
+	all.token_lo = 0xCCCC;
+	dh_vdec_frame af;
+	CHECK(!dh_vdec_submit(t.conn, t.s, &all, "junk", 5, DH_WAIT_FOREVER) && !dh_vdec_flush(t.conn, t.s, 0xDDDD, 0, DH_WAIT_FOREVER),
+	    @"submit with all flag bits");
+	CHECK(!dh_vdec_next(t.conn, t.s, &af, 10000000) && af.kind == DH_VFRAME_DROPPED && tok(&af) == 0xCCCC && af.status == DH_E_INVAL &&
+	    !(af.flags & DH_VFF_TERMINAL), @"all flag bits: kind %u flags %x token %llx", af.kind, af.flags, (unsigned long long)tok(&af));
+	CHECK(!dh_vdec_next(t.conn, t.s, &af, 10000000) && af.kind == DH_VFRAME_BARRIER && tok(&af) == 0xDDDD,
+	    @"all flag bits ended the session: kind %u", af.kind);
+
 	/* Limits. */
 	uint8_t big[40000] = { 0 };
 	dh_vdec_record rz = { 5, 0 };
@@ -145,7 +157,7 @@ static void rules(const char *clip)
 	double ms = (t1.tv_sec - t0.tv_sec) * 1e3 + (t1.tv_nsec - t0.tv_nsec) / 1e6;
 	CHECK(e == DH_E_TIMEOUT && ms >= 190 && ms < 1500, @"full ring: %d after %.0f ms for 200", e, ms);
 	CHECK(!dh_vdec_destroy(t.conn, t.s) && !dh_disconnect(t.conn) && !dh_lb_live_sessions(), @"destroy");
-	printf("loopback rules OK\n");
+	printf("loopback rules OK: %u sessions created and freed\n", lt_all_freed());
 }
 
 #include "lb_faults.h"
