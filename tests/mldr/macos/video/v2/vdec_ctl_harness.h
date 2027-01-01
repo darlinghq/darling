@@ -106,7 +106,7 @@ static int32_t sess_open(Sess *s, const dh_vdec_desc *d)
 		return st;
 	}
 	vdec_rings_cfg c = s->rings->cfg;
-	CHECK(s->p[VDEC_RP_BITSTREAM] == c.bitstream_rx && s->p[VDEC_RP_RELEASE] == c.release_rx, @"doorbells swapped in the reply");
+	CHECK(s->p[VDEC_RP_BITSTREAM] == c.bitstream.tx && s->p[VDEC_RP_RELEASE] == c.release.tx, @"doorbells swapped in the reply");
 	CHECK(c.space_tx == ports[0] && c.desc_tx == ports[1], @"the guest's doorbells are wired the wrong way round");
 	for (int i = 0; i < 2; i++) {
 		mach_port_limits_t lim;
@@ -116,7 +116,7 @@ static int32_t sess_open(Sess *s, const dh_vdec_desc *d)
 		    @"doorbell %d: queue limit %u", i, lim.mpl_qlimit);
 	}
 	CHECK(s->b.ring_total_bytes == vdec_rings_total_bytes(s->b.ring_bytes, s->b.slots) && s->b.slot_bytes == c.slot_bytes &&
-	    s->ch->reserved == s->b.ring_total_bytes + (uint64_t)s->b.slots * s->b.slot_bytes, @"reply fields or reserved bytes");
+	    s->ch->reserved == s->b.ring_total_bytes + (uint64_t)s->b.slots * s->b.slot_bytes + vdec_rings_private_bytes(s->b.ring_bytes), @"reply fields or reserved bytes");
 	return st;
 }
 

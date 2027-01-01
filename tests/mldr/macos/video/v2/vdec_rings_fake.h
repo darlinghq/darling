@@ -20,6 +20,22 @@ uint64_t vdec_rings_total_bytes(uint32_t ring_bytes, uint32_t slots)
 	return (n + (VDEC_REGION_GRANULE - 1)) & ~(uint64_t)(VDEC_REGION_GRANULE - 1);
 }
 
+uint64_t vdec_rings_private_bytes(uint32_t ring_bytes)
+{
+	return ring_bytes / 2;
+}
+
+int32_t vdec_rings_bind(vdec_rings *r, vdec_engine *e)
+{
+	(void)r, (void)e; /* the fake's engine is poked by the test */
+	return DH_OK;
+}
+
+void vdec_rings_unbind(vdec_rings *r)
+{
+	(void)r;
+}
+
 int32_t vdec_rings_create(const vdec_rings_cfg *cfg, vdec_rings **out)
 {
 	vdec_rings *r = calloc(1, sizeof *r);

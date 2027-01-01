@@ -192,7 +192,7 @@ static void t_leaks(AVURLAsset *a)
 			CHECK(!st || (st == DH_E_PROVIDER && !g_reserved && !atomic_load(&g_rings_live)), @"step %d: status %d", n, st);
 			sess_end(&s);
 		}
-		CHECK(n == 19, @"%d allocation steps, expected 17 (2 regions of 2 steps, 4 doorbell, rings, 8 slot entries)", n - 2);
+		CHECK(n == 17, @"%d allocation steps, expected 15 (2 regions of 2 steps, 2 doorbells, rings, 8 slot entries)", n - 2);
 		for (int i = 0; i < 20; i++) { /* the success path too */
 			Sess s = { 0 };
 			CHECK(!sess_open(&s, &d), @"open");

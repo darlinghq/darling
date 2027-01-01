@@ -24,7 +24,8 @@ struct vsess {
 	uint64_t ring_total, slots_total;
 	uint32_t conn, ring_bytes, slots, slot_bytes, low_latency;
 	vdec_out_fmt fmt;
-	mach_port_t rx[2], guest[2]; /* doorbell receive rights; the guest's space and descriptor send rights */
+	dh_pbell bell[2];      /* the bitstream and release doorbells the guest rings */
+	mach_port_t guest[2]; /* the guest's space and descriptor send rights, one dealloc each even when they are the same name */
 	vdec_rings *rings;
 	vdec_engine *engine;
 	int started;
@@ -131,12 +132,6 @@ static void place_give(uint32_t conn)
 	pthread_mutex_unlock(&g_places_lock);
 }
 
-static void drop_rx(mach_port_t p)
-{
-	if (p)
-		mach_port_mod_refs(mach_task_self(), p, MACH_PORT_RIGHT_RECEIVE, -1);
-}
-
 static void drop_send(mach_port_t p)
 {
 	if (p)
@@ -153,8 +148,8 @@ static void sess_free(vsess *s)
 {
 	vm_free(s->ring_mem, s->ring_total);
 	vm_free(s->slot_mem, s->slots_total);
-	drop_rx(s->rx[0]);
-	drop_rx(s->rx[1]);
+	dh_pbell_close(&s->bell[0]);
+	dh_pbell_close(&s->bell[1]);
 	drop_send(s->guest[0]);
 	drop_send(s->guest[1]);
 	free(s);
@@ -177,21 +172,6 @@ static kern_return_t region_new(uint64_t n, uint8_t **map, mach_port_t *ent)
 	}
 	*map = (uint8_t *)(uintptr_t)a;
 	*ent = e;
-	return KERN_SUCCESS;
-}
-
-static kern_return_t doorbell_new(mach_port_t *out)
-{
-	mach_port_t p = MACH_PORT_NULL;
-	if (step_fails() || mach_port_allocate(mach_task_self(), MACH_PORT_RIGHT_RECEIVE, &p))
-		return KERN_FAILURE;
-	mach_port_limits_t lim = { 1 };
-	if (step_fails() || mach_port_set_attributes(mach_task_self(), p, MACH_PORT_LIMITS_INFO, (mach_port_info_t)&lim,
-	    MACH_PORT_LIMITS_INFO_COUNT)) {
-		drop_rx(p);
-		return KERN_FAILURE;
-	}
-	*out = p;
 	return KERN_SUCCESS;
 }
 
@@ -232,7 +212,7 @@ static int32_t vdec_open(dh_chan *ch, const dh_req *q, dh_rsp *r, void **state)
 		return DH_E_LIMIT;
 	if (!place_take(q->conn_id))
 		return DH_E_LIMIT;
-	int32_t st = dh_chan_reserve(ch, ring_total + slot_bytes * slots); /* before anything is allocated */
+	int32_t st = dh_chan_reserve(ch, ring_total + slot_bytes * slots + vdec_rings_private_bytes(ring)); /* before anything is allocated */
 	if (st) {
 		place_give(q->conn_id);
 		return st;
@@ -255,9 +235,10 @@ static int32_t vdec_open(dh_chan *ch, const dh_req *q, dh_rsp *r, void **state)
 	s->fmt = fmt;
 	if (region_new(ring_total, &s->ring_mem, &ent[VDEC_RP_RING]) || region_new(s->slots_total, &s->slot_mem, &parent))
 		goto fail;
-	if (doorbell_new(&s->rx[0]) || doorbell_new(&s->rx[1]))
+	if (step_fails() || dh_pbell_open(&s->bell[0]) || step_fails() || dh_pbell_open(&s->bell[1]))
 		goto fail;
-	vdec_rings_cfg rc = { s->ring_mem, ring_total, s->slot_mem, ring, slots, s->slot_bytes, s->rx[0], s->rx[1], q->ports[0], q->ports[1] };
+	vdec_rings_cfg rc = { .ring_base = s->ring_mem, .ring_total = ring_total, .slots_base = s->slot_mem, .ring_bytes = ring, .slots = slots,
+	    .slot_bytes = s->slot_bytes, .bitstream = s->bell[0], .release = s->bell[1], .space_tx = q->ports[0], .desc_tx = q->ports[1] };
 	if (step_fails() || vdec_rings_create(&rc, &s->rings))
 		goto fail;
 	for (uint32_t i = 0; i < slots; i++)
@@ -270,10 +251,10 @@ static int32_t vdec_open(dh_chan *ch, const dh_req *q, dh_rsp *r, void **state)
 		r->ports[i].name = ent[i];
 		r->ports[i].disposition = MACH_MSG_TYPE_MOVE_SEND;
 	}
-	r->ports[VDEC_RP_BITSTREAM].name = s->rx[0];
-	r->ports[VDEC_RP_BITSTREAM].disposition = MACH_MSG_TYPE_MAKE_SEND;
-	r->ports[VDEC_RP_RELEASE].name = s->rx[1];
-	r->ports[VDEC_RP_RELEASE].disposition = MACH_MSG_TYPE_MAKE_SEND;
+	r->ports[VDEC_RP_BITSTREAM].name = s->bell[0].tx;
+	r->ports[VDEC_RP_BITSTREAM].disposition = MACH_MSG_TYPE_COPY_SEND; /* the provider keeps its own send right */
+	r->ports[VDEC_RP_RELEASE].name = s->bell[1].tx;
+	r->ports[VDEC_RP_RELEASE].disposition = MACH_MSG_TYPE_COPY_SEND;
 	r->body[2] = ring;
 	r->body[3] = slots;
 	r->body[4] = s->slot_bytes;
@@ -337,6 +318,8 @@ static int32_t vdec_control(dh_chan *ch, void *state, const dh_req *q, dh_rsp *r
 		return DH_E_PROVIDER;
 	}
 	s->engine = e;
+	/* Without the bell thread a release or a consumed descriptor is noticed at the engine's next 100 ms slice: slower, not wrong. */
+	(void)vdec_rings_bind(s->rings, e);
 	return DH_OK; /* ignored: the reply is the engine's */
 }
 
@@ -351,6 +334,8 @@ static dispatch_queue_t close_queue(void)
 static void teardown(vsess *s)
 {
 	dh_chan *ch = s->ch;
+	if (s->rings)
+		vdec_rings_unbind(s->rings); /* before the engine is freed: the bell thread pokes it */
 	if (s->engine) {
 		vdec_engine_stats st;
 		vdec_engine_close_stats(s->engine, &st); /* a release counted while the engine drains is counted too */
