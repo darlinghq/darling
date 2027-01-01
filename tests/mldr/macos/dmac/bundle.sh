@@ -9,7 +9,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../../.." && pwd)"
 ENG="${ENGINES:-$REPO/build-macos}"
 OUT="${OUT:-$REPO/build-macos/dmac}/bundle"
-X86="${X86:-$ENG/x86guest}"; I386="${I386:-$ENG/i386guest}"; PPCG="${PPC:-$ENG/ppcguest}"; ALIBC="${ARM64_LIBC:-$ENG/dyld/out/libc}"
+ENGINES="$ENG"; . "$HERE/paths.sh"
 DMAC="${DMAC:-$(env -u OUT "$REPO/src/startup/mldr/macos/dmac/build.sh" | tail -1)}"
 rm -rf "$OUT"; mkdir -p "$OUT" && OUT="$(cd "$OUT" && pwd -P)" || exit 2
 bad=0; skipped=()

@@ -11,8 +11,7 @@ OUT="${OUT:-$REPO/build-macos/dmac}/e2e"
 EMU="$REPO/src/startup/mldr/emu"
 DMAC="${DMAC:-$("$REPO/src/startup/mldr/macos/dmac/build.sh" | tail -1)}"
 mkdir -p "$OUT"
-LAUNCH="$ENG/dyld/out/test/launch"; DYLD="$ENG/dyld/out/test/dyld"; AHELLO="$ENG/dyld/out/test/hello"
-FEX="$ENG/fex/fex_host"; PPC="$ENG/ppc/build/ppcg_host"
+ENGINES="$ENG"; . "$HERE/paths.sh"; AHELLO="$ENG/dyld/out/test/hello"
 bad=0; skipped=()
 lim() { perl -e 'alarm 30; exec @ARGV' -- "$@"; }
 banner() { grep -E '(fex_host|ppcg_host): host arch=' "$1" | head -1; }

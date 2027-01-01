@@ -11,8 +11,9 @@
 # Usage: ci.sh [--set black|white|all] [--out DIR]. Env: ENGINES, REQUIRE (passed on: a skipped required arch fails),
 # MIN_FREE_GIB (default 10), DMAC_TEST_JOBS (caps the parallel mutant runs of probes.py, default 4, and of diff_test.sh,
 # default the CPU count up to 8), and the input dirs libsys.sh, multidylib.sh and corpora.sh name. inputs.sh builds every
-# input. DMAC_TEST_CASE and D_ONLY are unset: they would shrink a step to one case. The first line names the commit
-# tested, and says so when tracked files under src/startup/mldr or tests/mldr differ from it.
+# input. DMAC_TEST_CASE, D_ONLY and PPC_CORES are unset: they would shrink a step to fewer cases. The first line names the
+# commit tested, and says so when tracked files under src/startup/mldr or tests/mldr differ from it; then one line per engine
+# and private libSystem the steps hand to a guest (path, first 12 digits of its SHA-256, or "missing": information only).
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../../../.." && pwd)"
@@ -43,10 +44,12 @@ fi
 : > "$CI_OUT/.dmac-ci"; echo "$COMMIT" > "$CI_OUT/commit.txt"
 free="$(df -k "$CI_OUT" | awk 'NR == 2 { print int($4 / 1048576) }')"
 [ "$free" -ge "$MIN" ] || { echo "ci: only $free GiB free where $CI_OUT is, below MIN_FREE_GIB=$MIN"; exit 2; }
+ENGINES="${ENGINES:-$REPO/build-macos}"; . "$HERE/paths.sh"
+[ "$SET" = white ] || print_inputs
 DMAC="$(OUT="$CI_OUT/dmac" "$REPO/src/startup/mldr/macos/dmac/build.sh" 2> "$CI_OUT/build.log" | tail -1)"
 [ -x "$DMAC" ] || { cat "$CI_OUT/build.log"; echo "ci: dmac build failed"; exit 1; }
 export DMAC
-unset D_ONLY DMAC_TEST_CASE # diff.sh and diff_test.sh would run a single case and the step would still pass
+unset D_ONLY DMAC_TEST_CASE PPC_CORES # each would shrink a step (one case, one ppc core) and the step would still pass
 
 ok=0; bad=0
 # step SET NAME SECONDS CMD...: runs one test with OUT=$CI_OUT/NAME, bounded; its log is $CI_OUT/NAME.log
@@ -72,7 +75,7 @@ step() {
 	fi
 }
 # COUNTED LABEL CMD...: runs CMD, shows its output, and ends with the rows that passed and failed, so the step line of ci.sh carries them
-COUNTED='out="$(mktemp)"; "$@" > "$out" 2>&1; rc=$?; cat "$out"; echo "$0: $(grep -c "^ok:" "$out") rows ok, $(grep -c "^FAIL" "$out") FAIL"; rm -f "$out"; exit $rc'
+COUNTED='out="$(mktemp)"; "$@" > "$out" 2>&1; rc=$?; cat "$out"; n=$(grep -c "^ok:" "$out"); echo "$0: $n rows ok, $(grep -c "^FAIL" "$out") FAIL"; rm -f "$out"; [ "$n" -gt 0 ] || { echo "$0: no row passed"; rc=1; }; exit $rc'
 step white pick 120 bash "$HERE/pick.sh"
 step white argv 120 bash -c "$COUNTED" argv bash "$HERE/argv_test.sh"
 if [ "$HOST_ARCH" != x86_64 ]; then

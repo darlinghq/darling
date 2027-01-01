@@ -107,7 +107,7 @@ REQ = set(a for a in os.environ.get("REQUIRE", "").split(",") if a)
 HOST = subprocess.run(["/bin/bash", "-c", '. "$1"; echo "$HOST_ARCH"', "-", os.path.join(REPO, "src/startup/mldr/macos/host/host_arch.sh")],
                       capture_output=True, text=True, check=True).stdout.strip()
 # the test scripts must not fail on a skip of their own, nor run another selection of rows
-ENV = {k: v for k, v in os.environ.items() if k not in ("REQUIRE", "D_ONLY", "DMAC_TEST_CASE")}
+ENV = {k: v for k, v in os.environ.items() if k not in ("REQUIRE", "D_ONLY", "DMAC_TEST_CASE", "PPC_CORES")}
 
 # a run hit the test's own alarm (142) or the engine's: a slow machine, not the mutation
 TIMEOUT = re.compile(r"(status |exited |rc=)142|ran too long")

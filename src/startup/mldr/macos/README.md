@@ -220,7 +220,9 @@ all run by `ci.sh`.
   `MIN_FREE_GIB` (10) free where `DIR` is, runs every test above under a time bound in its own process group (killed
   whole on timeout), copies a failing test's log and output to `DIR/fail/`, and exits 0 only if all passed (with
   `REQUIRE`, a skipped arch or a skipped probe for it fails). It only wipes a `DIR` that is new, empty or an earlier
-  ci.sh output. `black` is the launch path as a user sees it: guest output, status and files through `dmac run` and
+  ci.sh output. It prints the commit it tests, and for each engine and private libSystem the steps use (paths as in
+  `paths.sh`) its first 12 SHA-256 digits or "missing", so a run against outdated files can be told from the log; it unsets
+  `D_ONLY`, `DMAC_TEST_CASE` and `PPC_CORES`, which would shrink a step, and a counted step (argv) that passes 0 rows fails. `black` is the launch path as a user sees it: guest output, status and files through `dmac run` and
   dmac's documented exit codes and refusals (`run.sh`, `libsys.sh`, `multidylib.sh`, `bundle.sh`, `corpora.sh`), the acceptance set a
   replacement implementation must pass. `white` checks dmac's own implementation (`pick.sh`, `argv_test.sh`,
   `docs_check.sh`, `diff_test.sh`, `probes.py`); on an arm64 host with Rosetta 2 it also builds dmac for x86_64 and
