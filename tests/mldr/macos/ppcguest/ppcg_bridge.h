@@ -6,7 +6,9 @@
  *                                    with the table's install name and no hash, or with the table's hash under another name.
  *   PPCG_BRIDGE_VERIFY_MAIN(path, img)  the same for the main program, which is never a stub: any stub datum in it is refused.
  * The table's numbers are the bridge's only after a library of the table (its install name, its hash) was verified;
- * before that a trap with one of them is the unsupported-syscall death, loud, not a call that nobody checked. What is
+ * before that a trap with one of them is the unsupported-syscall death, loud, not a call that nobody checked. As long as no
+ * table is verified that holds for the whole range of 16 libraries; after the first one, a number of a library that no table
+ * is for is HL_E_FAULT and nothing runs. What is
  * not covered: once a library is verified, a trap with one of the numbers from any code of the process is a bridge call:
  * from another library without a hash, from a stub that was changed at run time, from a stub in the main program whose hash
  * symbol is not exported (VERIFY_MAIN refuses any exported stub datum, not any stub). Such code can reach every function of
@@ -100,12 +102,14 @@ static const char *ppcg_bridge_open(uint8_t *base, uint64_t size)
 }
 
 /* Bit k is set when a library with the install name of the table of library index k carried that table's hash: only then are the
- * table's numbers the bridge's. A number of a library no table is for is nobody's: hl_trap answers HL_E_FAULT and nothing runs. */
+ * table's numbers the bridge's. With no bit set no number of the range is (the unsupported-syscall death, for all of them); after
+ * that a number of a library no table is for is nobody's: hl_trap answers HL_E_FAULT and nothing runs. */
 static unsigned g_bridge_verified;
 
 static int ppcg_bridge_accepts(uint32_t no)
 {
 	const unsigned k = (no - HL_NR_BASE) / HL_LIB_SLOTS;
+	if (!g_bridge_verified) return 0;
 	for (size_t i = 0; i < PPCG_NTABLES; i++)
 		if (g_tables[i].index == k) return g_bridge_verified >> k & 1;
 	return 1;

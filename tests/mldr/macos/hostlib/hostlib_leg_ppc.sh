@@ -118,6 +118,15 @@ leg_ppc_m68k() {
 		done
 	fi
 
+	# only the m68k_bridge stub verified: the trivial table's numbers are not the bridge's, and the library is no excuse for them
+	printf 'extern int m68kb_clock_sync(unsigned); static int (*volatile f)(unsigned) = m68kb_clock_sync; int main(void) { f(0); register long r0 __asm__("r0") = 0x4442e000; __asm__ volatile("sc\\n\\tnop" : : "r"(r0) : "memory"); return 0; }\n' > "$o/tail68.c"
+	"$T-gcc" -O2 -fPIC -ffreestanding -fno-builtin -nostdinc -c -o "$o/tail68.o" "$o/tail68.c"
+	"$T-ld" -arch ppc -macosx_version_min 10.6 -e start -pagezero_size "$PZ" -o "$o/tail68" "$D/ppc/crt.o" "$o/tail68.o" "$stub"
+	local st=0
+	M68K_FAKE_LOG="$o/calls.tail" bound "$H" --dylib /usr/lib/libm68k_bridge.dylib="$stub" "$o/tail68" > /dev/null 2> "$o/err.tail68" || st=$?
+	[ "$st" = 70 ] && grep -q "unsupported guest syscall 1145233408 " "$o/err.tail68" && ok "m68k_bridge: with only its stub verified, the trivial table's number exits 70" \
+		|| bad "m68k_bridge: number of the unverified trivial table: status $st, $(errwhy "$o/err.tail68")"
+
 	# a stub that carries another table's hash is refused, also when its functions are right
 	python3 -I - "$stub" "$o/libm68k_other.dylib" "$(bash -c "head -1 '$DUMP' | cut -d' ' -f2")" "$(head -1 "$o/stub/m68k_bridge.dump" | cut -d' ' -f2)" <<'PY'
 import sys
@@ -126,7 +135,7 @@ mine, other = bytes.fromhex(sys.argv[4]), bytes.fromhex(sys.argv[3])
 assert d.count(mine) == 1
 open(sys.argv[2], "wb").write(d.replace(mine, other))
 PY
-	local st=0
+	st=0
 	bound "$H" --dylib /usr/lib/libm68k_bridge.dylib="$o/libm68k_other.dylib" "$o/guest" > /dev/null 2> "$o/err.other" || st=$?
 	[ "$st" = 70 ] && grep -q "does not match" "$o/err.other" && ok "m68k_bridge: a stub with the other table's hash exits 70" || bad "m68k_bridge: other hash: status $st, $(head -c 200 "$o/err.other")"
 }
@@ -200,6 +209,13 @@ PY
 	bound "$H" "$o/rawtrap" > /dev/null 2> "$o/err.raw" || st=$?
 	[ "$st" = 70 ] && grep -q "unsupported guest syscall 1145233408 " "$o/err.raw" && ok "ppc: a raw bridge number before any stub was verified dies as an unsupported number" \
 		|| bad "ppc: raw bridge number: status $st, $(head -c 200 "$o/err.raw")"
+	printf 'int main(void) { register long r0 __asm__("r0") = 0x44423000; __asm__ volatile("sc\\n\\tnop" : : "r"(r0) : "memory"); return 0; }\n' > "$o/rawtrap3.c"
+	"$T-gcc" -O2 -ffreestanding -fno-builtin -nostdinc -c -o "$o/rawtrap3.o" "$o/rawtrap3.c"
+	"$T-ld" -arch ppc -macosx_version_min 10.6 -e start -pagezero_size "$PZ" -o "$o/rawtrap3" "$o/crt.o" "$o/rawtrap3.o"
+	st=0
+	bound "$H" "$o/rawtrap3" > /dev/null 2> "$o/err.raw3" || st=$?
+	[ "$st" = 70 ] && grep -q "unsupported guest syscall 1145188352 " "$o/err.raw3" && ok "ppc: a raw number of a library no table is for, with nothing verified, dies too" \
+		|| bad "ppc: raw number of no table before any stub was verified: status $st, $(errwhy "$o/err.raw3")"
 	sed '/^\t\.data/,$d' "$o/stub.s" > "$o/stub_nohash.s"
 	"$T-as" -arch ppc -o "$o/stub_nohash.o" "$o/stub_nohash.s"
 	"$T-ld" -arch ppc -dylib -macosx_version_min 10.6 -install_name /usr/lib/libtrivial.dylib -o "$o/libtrivial_nohash.dylib" "$o/stub_nohash.o"
@@ -226,13 +242,15 @@ PY
 	"$T-ld" -arch ppc -macosx_version_min 10.6 -e start -pagezero_size "$PZ" -o "$o/guest_otherhash" "$o/crt.o" "$o/guest.o" "$o/main_other.o" "$o/libtrivial.dylib"
 	# with the library verified and a call made, the number 64 KiB above the range is still an unsupported syscall and not a
 	# bridge number, and so is the one below it: the hook ends where the range ends
-	for nr in 0x44430000 0x4441ffff; do
+	# The same with the numbers of the other table, which this guest did not verify (the m68k_bridge table has its own bit), and
+	# with the raw trap of a library no table is for while nothing is verified: all of them end the run.
+	for nr in 0x44430000 0x4441ffff 0x44421000; do
 		printf 'extern int th_add(int, int, int *); static int (*volatile f)(int, int, int *) = th_add; int main(void) { int o; f(1, 2, &o); register long r0 __asm__("r0") = %s; __asm__ volatile("sc\\n\\tnop" : : "r"(r0) : "memory"); return 0; }\n' "$nr" > "$o/tail.c"
 		"$T-gcc" -O2 -fPIC -ffreestanding -fno-builtin -nostdinc -c -o "$o/tail.o" "$o/tail.c"
 		"$T-ld" -arch ppc -macosx_version_min 10.6 -e start -pagezero_size "$PZ" -o "$o/tail" "$o/crt.o" "$o/tail.o" "$o/libtrivial.dylib"
 		st=0
 		bound "$H" $dl "$o/tail" > /dev/null 2> "$o/err.tail" || st=$?
-		[ "$st" = 70 ] && grep -q "unsupported guest syscall $((nr)) " "$o/err.tail" && ok "ppc: $nr, past the range, is no bridge number (exit 70)" \
+		[ "$st" = 70 ] && grep -q "unsupported guest syscall $((nr)) " "$o/err.tail" && ok "ppc: $nr is no bridge number of this guest (exit 70)" \
 			|| bad "ppc: $nr after a verified library: status $st, $(errwhy "$o/err.tail")"
 	done
 	st=0
