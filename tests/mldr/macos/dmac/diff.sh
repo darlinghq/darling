@@ -17,6 +17,7 @@
 # Needs DMAC, ENGINES (`dmac run --engines`) and D_OUT set by the caller. `dsummary` prints the totals and returns 1 on
 # any failure or on a skipped arch named in REQUIRE.
 D_HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$D_HERE/wipe.sh"
 shopt -u patsub_replacement 2> /dev/null || true # bash >= 5.2 would expand & in the @W@ replacement (applies to the sourcing shell)
 # engine lines on stderr; fex_host and ppcg_host refuse a guest exit status of 70 and keep it for their own faults, so
 # status 70 with any engine line besides the banner is a fault (a guest without an engine may exit 70 itself)
@@ -36,8 +37,8 @@ d_run() {
 	local tag="$1"; shift
 	local w="$D_OUT/work" a=() x
 	# a guest may leave dirs without permissions, or files that are immutable or append-only (uchg, uappnd, which difftree.py
-	# compares): give them back so nothing of the last run stays. --clean stays inside $w, see difftree.py
-	[ ! -e "$w" ] || { python3 -I -B "$D_HERE/difftree.py" --clean "$w" 2> /dev/null; chmod -R u+rwx "$w" 2> /dev/null; }; rm -rf "$w"
+	# compares); wipe_dir gives them back, inside $w only, so nothing of the last run stays
+	wipe_dir "$w"
 	[ ! -e "$w" ] || { echo "cannot remove the last run's $w" > "$D_OUT/$tag.setup"; return 1; }
 	if [ -n "$D_FIXTURE" ]; then [ -d "$D_FIXTURE" ] && cp -pR "$D_FIXTURE" "$w"; else mkdir -p "$w"; fi || { echo "cannot set up $w from '${D_FIXTURE}'" > "$D_OUT/$tag.setup"; return 1; }
 	w="$(cd "$w" && pwd -P)" && [ -n "$w" ] || { echo "cannot enter the work dir" > "$D_OUT/$tag.setup"; return 1; }
