@@ -892,6 +892,18 @@
         "swift-overlay-modules/JetEngine"
       ]
     },
+    "pfw-JetUI": {
+      "dir": "src/private-frameworks/JetUI",
+      "group": "fw",
+      "arches": [
+        "x86_64",
+        "arm64",
+        "i386"
+      ],
+      "build_paths": [
+        "swift-overlay-modules/JetUI"
+      ]
+    },
     "rest": {
       "arches": [
         "x86_64",
