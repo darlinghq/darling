@@ -13,6 +13,7 @@
 #include <fcntl.h>
 #include <mach/mach_vm.h>
 #include <pthread.h>
+#include <servers/bootstrap.h>
 #include <signal.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -441,6 +442,11 @@ static void *present_once(void *x)
 // last frame is compared as a whole.
 struct twop { uint32_t win; uint32_t colour; int rounds; _Atomic int done; };
 static _Atomic int two_at[2]; // round counters: a round starts when both threads have finished the one before
+// The pixels are written by a present, by design, and a sample that a present touched is thrown away by the counts around it: only this read is not watched by TSan.
+static __attribute__((no_sanitize("thread"), noinline)) void sample3(const uint8_t *px, uint32_t ds, uint32_t w, uint32_t h, uint32_t v[3])
+{
+	v[0] = *(const volatile uint32_t *)px; v[1] = *(const volatile uint32_t *)(px + (size_t)(h / 2) * ds + 4 * (w / 2)); v[2] = *(const volatile uint32_t *)(px + (size_t)(h - 1) * ds + 4 * (w - 1));
+}
 static void *two_presenter(void *x)
 {
 	struct twop *t = x; enum { W = 1024, H = 1024 }; static uint32_t f[2][W * H]; uint32_t *px = f[t->colour & 1];
@@ -465,7 +471,7 @@ static void two_cases(void)
 	while (now_ms() - t0 < 60000 && !(a.done && b.done)) {
 		if (__atomic_load_n(&r->lock_g, __ATOMIC_ACQUIRE)) continue;
 		uint32_t c0 = __atomic_load_n(&r->present_count, __ATOMIC_ACQUIRE);
-		uint32_t p0 = *(volatile uint32_t *)px, p1 = *(volatile uint32_t *)(px + (size_t)(H / 2) * ds + 4 * (W / 2)), p2 = *(volatile uint32_t *)(px + (size_t)(H - 1) * ds + 4 * (W - 1));
+		uint32_t sv[3]; sample3(px, ds, W, H, sv); uint32_t p0 = sv[0], p1 = sv[1], p2 = sv[2];
 		__atomic_thread_fence(__ATOMIC_ACQUIRE);
 		if (__atomic_load_n(&r->lock_g, __ATOMIC_ACQUIRE) || __atomic_load_n(&r->present_count, __ATOMIC_ACQUIRE) != c0 || !p0) continue;
 		kept++; if (p0 != p1 || p1 != p2) torn++;
@@ -608,12 +614,12 @@ static void multi_cases(void)
 	dh_event e; uint32_t a = mkwin(64, 48), b = mkwin(64, 48); dh_event k1 = key(11);
 	dh_inject_event(conn, a, &k1);
 	expect("two windows: an event of A is not seen by B", dh_next_event(conn, b, &e, 0), DH_E_TIMEOUT);
-	expect("two windows: A gets it", dh_next_event(conn, a, &e, 0) + (e.code != 11), DH_OK);
+	expect("two windows: A gets it", dh_next_event(conn, a, &e, 2000000) + (e.code != 11), DH_OK);
 	static uint32_t px[64 * 48]; dh_present_desc pa = pd(64, 48, 64, 0); px[0] = 0xff00ff00u;
 	expect("two windows: present to A", dh_present(conn, a, &pa, px, sizeof px, NULL, 0), DH_OK);
 	expect("two windows: B's pixels are untouched", ((uint32_t *)((char *)regof(b) + DHW_OFF_PIXELS))[0] != 0xff00ff00u, 1);
 	expect("two windows: destroy A", dh_window_destroy(conn, a), DH_OK);
-	expect("two windows: B still works", dh_inject_event(conn, b, &k1) + dh_next_event(conn, b, &e, 0), DH_OK);
+	expect("two windows: B still works", dh_inject_event(conn, b, &k1) + dh_next_event(conn, b, &e, 2000000), DH_OK); // inject does not promise that the event is in the ring when it returns
 	expect("two windows: A is gone", dh_next_event(conn, a, &e, 0), DH_E_HANDLE);
 	uint32_t c2, v, md; dh_window_desc d = desc(64, 48); uint32_t w2 = 0;
 	expect("two connections: connect", dh_connect(DH_API_VERSION, 0, &c2, &v, &md), DH_OK);
@@ -622,7 +628,7 @@ static void multi_cases(void)
 	dh_inject_event(c2, w2, &k1);
 	expect("two connections: the first sees nothing of it", dh_next_event(conn, b, &e, 0), DH_E_TIMEOUT);
 	expect("two connections: disconnect the second", dh_disconnect(c2), DH_OK);
-	expect("two connections: the first still works", dh_inject_event(conn, b, &k1) + dh_next_event(conn, b, &e, 0), DH_OK);
+	expect("two connections: the first still works", dh_inject_event(conn, b, &k1) + dh_next_event(conn, b, &e, 2000000), DH_OK);
 	// a second reader on one window is against the contract: it must be memory-safe and must not hold up destroy or disconnect
 	uint32_t w = mkwin(64, 48); struct two r1 = { conn, w, 0, 0 }, r2 = { conn, w, 0, 0 }; pthread_t t1, t2; long t = now_ms();
 	pthread_create(&t1, 0, reader2, &r1); pthread_create(&t2, 0, reader2, &r2); nap_ms(100);
@@ -709,6 +715,18 @@ static int run_child(uint32_t win, int how)
 	if (k < 0 || waitpid(k, &st, 0) != k) return -1;
 	return WIFEXITED(st) ? WEXITSTATUS(st) : 100 + WTERMSIG(st);
 }
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+static char fk_name[96];
+// A fork does not pass on S.service (a port of the parent): the parent registers it under a name with its pid, and serves it meanwhile (pump); the child looks it up.
+static int child_resolve(void)
+{
+	mach_port_t real = MACH_PORT_NULL, sp = MACH_PORT_NULL;
+	if (task_get_special_port(T, TASK_BOOTSTRAP_PORT, &real) || bootstrap_look_up(real, fk_name, &sp)) return -1;
+	bootstrap_port = sp;
+	return dh_host_resolve();
+}
+static pthread_t fk_pump;
+static void fk_serve(int on) { if (on) { atomic_store(&pstop, 0); pthread_create(&fk_pump, 0, pump, 0); } else { atomic_store(&pstop, 1); pthread_join(fk_pump, 0); } }
 void dh_test_qlock(int hold); // in the test build of dh_client_window.c
 static _Atomic int qh_state; // 0 start, 1 the stripe locks are held, 2 let go
 static void *qholder(void *x) { dh_test_qlock(1); qh_state = 1; while (qh_state != 2) nap_ms(1); dh_test_qlock(0); return x; }
@@ -721,28 +739,33 @@ static void fork_cases(void)
 	expect("fork: the same with _exit()", run_child(win, 1), 0);
 	expect("fork: the parent still presents on the same window", dh_present(conn, win, &p, a, sizeof a, NULL, 0), DH_OK);
 	expect("fork: the parent still gets its events on the same window", dh_inject_event(conn, win, &k) + dh_next_event(conn, win, &e, 2000000) + (e.code != 9), DH_OK);
+	{ mach_port_t real = MACH_PORT_NULL; snprintf(fk_name, sizeof fk_name, "org.darlinghq.host.test.wfork.%d", (int)getpid());
+	  expect("fork: the test's machsrv is registered for the child", task_get_special_port(T, TASK_BOOTSTRAP_PORT, &real) | bootstrap_register(real, fk_name, S.service), KERN_SUCCESS); }
+	fk_serve(1);
 	pid_t c = fork(); int st = 0;
 	if (c == 0) { // the child connects anew and opens its own window
 		uint32_t cc, v, md, w2 = 0; dh_window_desc d = desc(64, 48); int bad = 0;
-		int32_t r1 = dh_host_resolve(), r2 = dh_connect(DH_API_VERSION, 0, &cc, &v, &md); bad += r1 != DH_OK; bad += r2 != DH_OK;
+		int32_t r1 = child_resolve(), r2 = dh_connect(DH_API_VERSION, 0, &cc, &v, &md); bad += r1 != DH_OK; bad += r2 != DH_OK;
 		printf("# child: resolve %d connect %d\n", r1, r2); fflush(stdout);
 		bad += dh_window_create(cc, &d, &w2) != DH_OK; bad += dh_present(cc, w2, &p, a, sizeof a, NULL, 0) != DH_OK; bad += dh_disconnect(cc) != DH_OK;
 		_exit(bad);
 	}
 	expect("fork: a child connects anew, opens its own window and presents", c > 0 && waitpid(c, &st, 0) == c && WIFEXITED(st) ? WEXITSTATUS(st) : 99, 0);
+	fk_serve(0);
 	expect("fork: the parent's window still works after the children", dh_present(conn, win, &p, a, sizeof a, NULL, 0), DH_OK);
 	// another thread of the parent holds the locks of the queue's open while it forks: the child must not inherit them locked
 	dh_screen_info_t si; expect("fork: the queue is open in the parent", dh_screen_info(conn, 0, &si), DH_OK);
 	pthread_t th; qh_state = 0; pthread_create(&th, 0, qholder, 0); while (qh_state != 1) nap_ms(1);
+	fk_serve(1);
 	c = fork(); st = 0;
 	if (c == 0) {
 		uint32_t cc, v, md; int bad = 0; alarm(20); // a hang ends the child, and the case is red
-		bad += dh_host_resolve() != DH_OK; bad += dh_connect(DH_API_VERSION, 0, &cc, &v, &md) != DH_OK;
+		bad += child_resolve() != DH_OK; bad += dh_connect(DH_API_VERSION, 0, &cc, &v, &md) != DH_OK;
 		bad += dh_screen_info(cc, 0, &si) != DH_OK; bad += dh_disconnect(cc) != DH_OK;
 		_exit(bad);
 	}
 	int cr = c > 0 && waitpid(c, &st, 0) == c && WIFEXITED(st) ? WEXITSTATUS(st) : 99;
-	qh_state = 2; pthread_join(th, 0);
+	fk_serve(0); qh_state = 2; pthread_join(th, 0);
 	expect("fork: a child opens its queue although another thread held a stripe lock at the fork", cr, 0);
 	dh_disconnect(conn);
 }
