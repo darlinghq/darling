@@ -6,6 +6,7 @@
 #include "dh_window.h"
 
 extern const dhw_seam dh_window_draw_seam;
+extern const dhw_seam dh_window_screen_seam; // the same, with a real window for each one that is not offscreen
 // Tests only: a hook that sees the dh_draw trace points (DHD_T_*) on the window's event queue, and a switch for the CRC of each drawn surface.
 extern void (*dh_window_draw_hook)(int trace_point);
 extern int dh_window_draw_crc;

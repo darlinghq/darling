@@ -8,6 +8,7 @@
 #include <os/lock.h>
 #include "dh_draw.h"
 #include "dh_log.h"
+#include "dh_window_screen.h"
 #include "dh_channel.h"
 
 void (*dh_window_draw_hook)(int trace_point);
@@ -25,6 +26,7 @@ dh_window_draw_last dh_window_draw_get(void) {
 // queue q, one call at a time, and is the only caller of dhd_draw (the offscreen hand-over sets the contents at once, inside dhd_draw, on q).
 // Nothing here waits for main or for another window, so nothing on the control queue can wait for a draw.
 typedef struct wd {
+	dhs_win *scr;                   // the real window; NULL offscreen
 	dhd *d; void *win; void (*wake)(void *win);
 	uint32_t conn; int conn_slot; dhd_limit *cl; // the connection's byte count (conns[conn_slot].lim)
 	uint32_t backoff_ms;            // BUSY: the engine always says 1, this doubles it to 64
@@ -98,6 +100,9 @@ static void lim_after(wd *x, uint64_t before_p, uint64_t before_c) { // compare 
 // dhd_contents_set is due now (it is made by draw_frame, on this queue, after dhd_draw returns: never inside the hand-over).
 static void handover(void *ctx, IOSurfaceRef s, uint32_t w, uint32_t h, uint32_t scale_pct) {
 	wd *x = ctx; (void)w; (void)h; (void)scale_pct;
+#ifdef DH_ONSCREEN
+	if (x->scr) { x->idle_tries = 0; x->idle_ms = 0; dhs_surface(x->scr, s); return; } // main sets it and wakes the window for the idle call
+#endif
 	dhd_contents_set(x->d, s);
 #ifdef DHW_TEST_HOOKS
 	if (dh_window_draw_handed) dh_window_draw_handed(s);
@@ -120,6 +125,9 @@ static int32_t draw_open(const dhw_seam_cfg *c, void **ctx) {
 	if (!x->d) { conn_put(x->conn_slot); free(x); return DH_E_PROVIDER; }
 #ifdef DHW_TEST_HOOKS
 	if (dh_window_draw_fail) dhd_test_fail(x->d, dh_window_draw_fail);
+#endif
+#ifdef DH_ONSCREEN
+	if (!c->offscreen && !(x->scr = dhs_open(c, x->d))) { dhd_free(x->d); conn_put(x->conn_slot); free(x); return DH_E_PROVIDER; }
 #endif
 	*ctx = x;
 	return DH_OK;
@@ -186,6 +194,9 @@ static int draw_frame(void *ctx, const dhw_frame *f, uint32_t *retry_ms) {
 // wake can no longer reach it, and dhd_free gives its bytes back: that is a drop too.
 static void draw_close(void *ctx) {
 	wd *x = ctx; lim_unregister(x);
+#ifdef DH_ONSCREEN
+	if (x->scr) dhs_close(x->scr); // first: no wake, event or dhd_contents_set after this
+#endif
 	uint64_t before = lim_used(), before_c = conn_used(x);
 	dhd_free(x->d);
 	lim_after(x, before, before_c);
@@ -193,4 +204,8 @@ static void draw_close(void *ctx) {
 	free(x);
 }
 
-const dhw_seam dh_window_draw_seam = { draw_open, draw_frame, draw_close };
+const dhw_seam dh_window_draw_seam = { .open = draw_open, .frame = draw_frame, .close = draw_close };
+#ifdef DH_ONSCREEN
+static void draw_set(void *ctx, const dhw_set_body *b) { dhs_set(((wd *)ctx)->scr, b); }
+const dhw_seam dh_window_screen_seam = { draw_open, draw_frame, draw_close, draw_set, dhs_screens };
+#endif

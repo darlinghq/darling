@@ -82,6 +82,7 @@ static void queue_release(dh_win *w) {
 #ifdef DHW_TEST_HOOKS
 uint64_t (*dh_window_now)(void);
 #endif
+static int can_show(void) { const dhw_seam *s = atomic_load(&cur_seam); return s && s->set; }
 static uint64_t now_ns(void) {
 #ifdef DHW_TEST_HOOKS
 	uint64_t (*f)(void) = __atomic_load_n(&dh_window_now, __ATOMIC_ACQUIRE);
@@ -260,12 +261,24 @@ static int32_t submit(dh_win *w, const job *src) {
 	return DH_OK;
 }
 
+// An event of the real window (dhw_seam_cfg.event). Any thread; the same rule for the last reference as win_wake.
+static void win_event(void *p, const dh_event *ev) {
+	dh_win *w = p; unsigned n = atomic_load(&w->refs);
+	while (n && !atomic_compare_exchange_weak(&w->refs, &n, n + 1)) ;
+	if (!n) return;
+	os_unfair_lock_lock(&w->lock);
+	int stop = w->closing;
+	os_unfair_lock_unlock(&w->lock);
+	if (!stop && !atomic_load(&w->dead)) submit(w, &(job){ .ev = *ev });
+	put(w);
+}
+
 static int32_t win_open(dh_chan *ch, const dh_req *q, dh_rsp *r, void **state) {
 	dhw_create_body b; int32_t st; uint64_t bytes;
 	if (q->body_size < sizeof b) return DH_E_INVAL;
 	memcpy(&b, q->body, sizeof b);
 	if (!dh_bell_target_ok(q->ports[0])) return DH_E_INVAL; // a send to a kernel object, or to a port of ours, must never be rung; the core destroys q->ports
-	dhw_ctx c = { .offscreen = !!(q->conn_flags & DH_OFFSCREEN), .test = !!(q->conn_flags & DH_TEST), .has_queue = queue_exists(q->conn_id) };
+	dhw_ctx c = { .offscreen = !!(q->conn_flags & DH_OFFSCREEN), .test = !!(q->conn_flags & DH_TEST), .has_queue = queue_exists(q->conn_id), .can_show = can_show() };
 	if ((st = dhw_check_create(&b, &c))) return st;
 	int is_queue = b.kind == DHW_KIND_QUEUE;
 	bytes = is_queue ? DHW_OFF_PIXELS : dhw_region_bytes(b.desc.max_w, b.desc.max_h);
@@ -286,7 +299,8 @@ static int32_t win_open(dh_chan *ch, const dh_req *q, dh_rsp *r, void **state) {
 	if ((st = dh_ring_init(&w->ring, DH_RING_PRODUCER, &w->reg->head, &w->reg->tail, w->reg->events, DHW_RING_N, sizeof(dh_event)))) goto fail;
 	dhq_init(&w->evq, is_queue ? 1 : b.desc.w, is_queue ? 1 : b.desc.h, is_queue ? 100 : b.desc.scale_pct, w->max_w, w->max_h);
 	if (w->seam->open) {
-		dhw_seam_cfg sc = { w->reg, w->max_w, w->max_h, b.desc.pixel_order, b.desc.alpha, w->conn_id, w, win_wake };
+		dhw_seam_cfg sc = { w->reg, w->max_w, w->max_h, b.desc.pixel_order, b.desc.alpha, w->conn_id, w, win_wake,
+		                    w->offscreen, b.desc.w, b.desc.h, b.desc.scale_pct, b.desc.style, win_event };
 		if ((st = w->seam->open(&sc, &w->draw))) goto fail;
 		seamed = 1;
 	}
@@ -323,7 +337,7 @@ fail:
 
 static int32_t win_control(dh_chan *ch, void *state, const dh_req *q, dh_rsp *r) {
 	dh_win *w = state; (void)ch;
-	dhw_ctx c = { .offscreen = w->offscreen, .test = w->test, .is_queue = w->is_queue, .has_queue = 1, .n_screens = 1, .max_w = w->max_w, .max_h = w->max_h };
+	dhw_ctx c = { .offscreen = w->offscreen, .test = w->test, .is_queue = w->is_queue, .has_queue = 1, .n_screens = 1, .can_show = can_show(), .max_w = w->max_w, .max_h = w->max_h };
 	int32_t st;
 	switch (q->id) {
 	case DH_MSG_WIN_SET: {
@@ -331,6 +345,7 @@ static int32_t win_control(dh_chan *ch, void *state, const dh_req *q, dh_rsp *r)
 		if (q->body_size < sizeof b) return DH_E_INVAL;
 		memcpy(&b, q->body, sizeof b);
 		if ((st = dhw_check_set(&b, &c))) return st;
+		if (!w->offscreen) w->seam->set(w->draw, &b);
 		if (b.what != DH_WSET_FRAME) return DH_OK; // title, show and hide have nothing to show offscreen
 		return submit(w, &(job){ .frame = 1, .fw = b.w, .fh = b.h, .scale = b.scale_pct });
 	}
@@ -338,7 +353,10 @@ static int32_t win_control(dh_chan *ch, void *state, const dh_req *q, dh_rsp *r)
 		dhw_screen_body b;
 		if (q->body_size < sizeof b) return DH_E_INVAL;
 		memcpy(&b, q->body, sizeof b);
+		dh_screen_info_t si;
+		if (!w->offscreen && c.can_show) c.n_screens = atomic_load(&cur_seam)->screens(b.index, &si);
 		if ((st = dhw_check_screen(&b, &c))) return st;
+		if (!w->offscreen) { memcpy(r->body + 1, &si, sizeof si); return DH_OK; }
 		const dh_screen_info_t info = { 0, 0, 1440, 900, 100, 60000, 0, 0, 1440, 900 }; // one fixed screen offscreen
 		memcpy(r->body + 1, &info, sizeof info);
 		return DH_OK;

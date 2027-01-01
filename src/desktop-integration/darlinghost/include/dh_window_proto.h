@@ -72,7 +72,7 @@ static const dh_msg_schema dh_window_schema[] = {
 #define DH_WINDOW_N_SCHEMA ((uint32_t)(sizeof(dh_window_schema) / sizeof(dh_window_schema[0])))
 
 // What the provider knows about the connection and the handle a request names; each validator takes only what it needs.
-typedef struct { uint32_t offscreen, test, is_queue, has_queue, n_screens, max_w, max_h; } dhw_ctx;
+typedef struct { uint32_t offscreen, test, is_queue, has_queue, n_screens, max_w, max_h, can_show; } dhw_ctx;
 
 // Strict UTF-8 over exactly n bytes: no overlong forms, no surrogates, nothing above U+10FFFF, no sequence cut off by n.
 static inline int dhw_utf8_ok(const uint8_t *s, uint32_t n) {
@@ -109,7 +109,7 @@ static inline int32_t dhw_check_create(const dhw_create_body *b, const dhw_ctx *
 		return DH_OK;
 	}
 	if (b->kind != DHW_KIND_WINDOW) return DH_E_INVAL;
-	if (!c->offscreen) return DH_E_UNSUPPORTED;
+	if (!c->offscreen && !c->can_show) return DH_E_UNSUPPORTED;
 	if (d->max_w < 1 || d->max_w > DHW_MAX_DIM) return DH_E_INVAL;
 	if (d->max_h < 1 || d->max_h > DHW_MAX_DIM) return DH_E_INVAL;
 	if (d->w < 1 || d->w > d->max_w) return DH_E_INVAL;
@@ -139,7 +139,7 @@ static inline int32_t dhw_check_set(const dhw_set_body *b, const dhw_ctx *c) {
 
 // SCREEN: the handle must be the connection's queue; an index past the last screen (c->n_screens) is DH_E_INVAL.
 static inline int32_t dhw_check_screen(const dhw_screen_body *b, const dhw_ctx *c) {
-	if (!c->offscreen) return DH_E_UNSUPPORTED;
+	if (!c->offscreen && !c->can_show) return DH_E_UNSUPPORTED;
 	if (!c->is_queue) return DH_E_INVAL;
 	if (b->index >= c->n_screens) return DH_E_INVAL;
 	return DH_OK;

@@ -9,6 +9,7 @@
 #include "dh_log.h"
 #ifdef DH_ONSCREEN // the provider with the window kind (tools/build_host.sh); the tests add the kind themselves
 #include "window/dh_window_draw.h"
+#include "window/dh_window_screen.h"
 #endif
 #include "dh_proto.h"
 #include <dispatch/dispatch.h>
@@ -439,7 +440,9 @@ int main(int argc, char **argv)
 	dispatch_resume(service_src);
 	dh_log("dh-provider: up mode=%u ports=%d registered=%d host=%d mem_cap=%llu conn_mem_cap=%llu\n", provider_mode, nports(), dh_regport_count(), host, mem_cap, conn_mem_cap);
 #ifdef DH_ONSCREEN
-	dhw_set_seam(&dh_window_draw_seam); // the first message is handled only after this, by the loop below
+	int screen = !(provider_mode & DH_MODE_OFFSCREEN) && dhs_available();
+	dhw_set_seam(screen ? &dh_window_screen_seam : &dh_window_draw_seam); // the first message is handled only after this, by the loop below
+	if (screen) dhs_main();
 #endif
 	dispatch_main();
 }

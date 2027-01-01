@@ -1,0 +1,186 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// dh_window_screen: see dh_window_screen.h. ARC. One DHSWindow per window; lock guards what belongs to the dh_window (win, d), which dhs_close
+// clears: a block that main runs later finds them gone. Not done yet: input methods (DH_EV_TEXT), resizing by the user, a move to another screen.
+#import <AppKit/AppKit.h>
+#import <QuartzCore/QuartzCore.h>
+#include <math.h>
+#include <os/lock.h>
+#include "dh_window_screen.h"
+
+@interface DHSWindow : NSObject <NSWindowDelegate> {
+@public
+	os_unfair_lock lock;
+	dhd *d; void *win; void (*event)(void *, const dh_event *); void (*wake)(void *);
+	NSWindow *nsw; NSView *view; // main only from here on
+	uint32_t w, h, scale, buttons;
+	uint64_t down[4]; // the keys whose KEY_DOWN was sent
+}
+@end
+@interface DHSView : NSView { @public __weak DHSWindow *o; }
+@end
+
+static uint32_t mods_of(NSEventModifierFlags f) {
+	return (f & NSEventModifierFlagShift ? DH_MOD_SHIFT : 0) | (f & NSEventModifierFlagControl ? DH_MOD_CTRL : 0) | (f & NSEventModifierFlagOption ? DH_MOD_ALT : 0)
+	     | (f & NSEventModifierFlagCommand ? DH_MOD_CMD : 0) | (f & NSEventModifierFlagCapsLock ? DH_MOD_CAPS : 0);
+}
+static int32_t scalar_of(NSString *s) { // the first scalar; 0 for none and for AppKit's function key range
+	if (!s.length) return 0;
+	uint32_t c = [s characterAtIndex:0];
+	if (c >= 0xD800 && c < 0xDC00 && s.length > 1) c = 0x10000 + ((c - 0xD800) << 10) + ([s characterAtIndex:1] - 0xDC00u);
+	return c > 0x10FFFF || (c >= 0xD800 && c < 0xE000) || (c >= 0xF700 && c <= 0xF8FF) ? 0 : (int32_t)c;
+}
+
+@implementation DHSWindow
+- (void)send:(dh_event)e at:(NSTimeInterval)t {
+	uint64_t ns = (uint64_t)(t * 1e9); e.time_lo = (uint32_t)ns; e.time_hi = (uint32_t)(ns >> 32);
+	os_unfair_lock_lock(&lock);
+	if (win) event(win, &e);
+	os_unfair_lock_unlock(&lock);
+}
+- (void)mouse:(NSEvent *)ev type:(uint32_t)type code:(uint32_t)code {
+	NSPoint p = [view convertPoint:ev.locationInWindow fromView:nil]; NSSize sz = view.bounds.size;
+	if (sz.width <= 0 || sz.height <= 0) return;
+	double x = floor(p.x * w / sz.width), y = floor((sz.height - p.y) * h / sz.height);
+	int inside = x >= 0 && y >= 0 && x < w && y < h;
+	dh_event e = { .type = type, .flags = inside ? DH_EVF_INSIDE : 0, .x = (int32_t)fmin(fmax(x, 0), w - 1.0), .y = (int32_t)fmin(fmax(y, 0), h - 1.0), .code = code, .mods = mods_of(ev.modifierFlags) };
+	[self send:e at:ev.timestamp];
+}
+- (void)key:(uint32_t)code down:(int)dn x:(int32_t)x y:(int32_t)y flags:(uint32_t)fl event:(NSEventModifierFlags)m at:(NSTimeInterval)t {
+	if (code > 255) return;
+	uint64_t bit = 1ull << (code & 63); int had = !!(down[code >> 6] & bit);
+	if (!dn && !had) return;
+	if (dn) down[code >> 6] |= bit; else down[code >> 6] &= ~bit;
+	[self send:(dh_event){ .type = dn ? DH_EV_KEY_DOWN : DH_EV_KEY_UP, .flags = fl, .x = x, .y = y, .code = code, .mods = mods_of(m) } at:t];
+}
+- (BOOL)windowShouldClose:(NSWindow *)s { (void)s; [self send:(dh_event){ .type = DH_EV_CLOSE_REQUEST } at:NSProcessInfo.processInfo.systemUptime]; return NO; } // the program decides
+- (void)windowDidBecomeKey:(NSNotification *)n { (void)n; [self send:(dh_event){ .type = DH_EV_FOCUS, .code = 1, .mods = mods_of(NSEvent.modifierFlags) } at:NSProcessInfo.processInfo.systemUptime]; }
+- (void)windowDidResignKey:(NSNotification *)n {
+	(void)n; NSTimeInterval t = NSProcessInfo.processInfo.systemUptime;
+	for (uint32_t k = 0; k < 256; k++) [self key:k down:0 x:0 y:0 flags:0 event:0 at:t];
+	[self send:(dh_event){ .type = DH_EV_FOCUS } at:t];
+}
+- (void)size:(uint32_t)nw h:(uint32_t)nh scale:(uint32_t)s { w = nw; h = nh; scale = s; [nsw setContentSize:NSMakeSize(nw * 100.0 / s, nh * 100.0 / s)]; }
+@end
+
+@implementation DHSView
+- (BOOL)acceptsFirstResponder { return YES; }
+- (BOOL)acceptsFirstMouse:(NSEvent *)e { (void)e; return YES; }
+- (void)press:(NSEvent *)e code:(uint32_t)c { DHSWindow *s = o; if (!s || c > 31) return; s->buttons |= 1u << c; [s mouse:e type:DH_EV_MOUSE_DOWN code:c]; }
+- (void)lift:(NSEvent *)e code:(uint32_t)c { DHSWindow *s = o; if (!s || c > 31 || !(s->buttons & 1u << c)) return; s->buttons &= ~(1u << c); [s mouse:e type:DH_EV_MOUSE_UP code:c]; }
+- (void)drag:(NSEvent *)e code:(uint32_t)c { DHSWindow *s = o; if (s && c <= 31 && (s->buttons & 1u << c)) [s mouse:e type:DH_EV_MOUSE_DRAG code:c]; }
+- (void)mouseDown:(NSEvent *)e { [self press:e code:0]; }
+- (void)mouseUp:(NSEvent *)e { [self lift:e code:0]; }
+- (void)mouseDragged:(NSEvent *)e { [self drag:e code:0]; }
+- (void)rightMouseDown:(NSEvent *)e { [self press:e code:1]; }
+- (void)rightMouseUp:(NSEvent *)e { [self lift:e code:1]; }
+- (void)rightMouseDragged:(NSEvent *)e { [self drag:e code:1]; }
+- (void)otherMouseDown:(NSEvent *)e { [self press:e code:(uint32_t)e.buttonNumber]; }
+- (void)otherMouseUp:(NSEvent *)e { [self lift:e code:(uint32_t)e.buttonNumber]; }
+- (void)otherMouseDragged:(NSEvent *)e { [self drag:e code:(uint32_t)e.buttonNumber]; }
+- (void)mouseMoved:(NSEvent *)e { [o mouse:e type:DH_EV_MOUSE_MOVE code:0]; }
+- (void)scrollWheel:(NSEvent *)e {
+	int dx = (int)fmin(fmax(rint(e.deltaX), -32767), 32767), dy = (int)fmin(fmax(rint(e.deltaY), -32767), 32767);
+	if (dx || dy) [o mouse:e type:DH_EV_SCROLL code:DH_SCROLL_CODE(dx, dy)];
+}
+- (void)keyDown:(NSEvent *)e {
+	[o key:e.keyCode down:1 x:scalar_of(e.characters) y:scalar_of(e.charactersIgnoringModifiers) flags:e.isARepeat ? DH_EVF_REPEAT : 0 event:e.modifierFlags at:e.timestamp];
+}
+- (void)keyUp:(NSEvent *)e { [o key:e.keyCode down:0 x:0 y:0 flags:0 event:e.modifierFlags at:e.timestamp]; }
+- (void)flagsChanged:(NSEvent *)e {
+	DHSWindow *s = o; uint32_t c = e.keyCode;
+	if (!s || c < 54 || c > 63) return;
+	int dn = c == 57 ? !!(e.modifierFlags & NSEventModifierFlagCapsLock) : !(s->down[c >> 6] & 1ull << (c & 63));
+	[s key:c down:dn x:0 y:0 flags:0 event:e.modifierFlags at:e.timestamp];
+}
+@end
+
+int dhs_available(void) { CFDictionaryRef s = CGSessionCopyCurrentDictionary(); if (s) CFRelease(s); return s != NULL; }
+
+void dhs_main(void) {
+	@autoreleasepool {
+		[NSApplication sharedApplication];
+		[NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
+#ifdef DHS_TRACE // by hand only: every mouse button event this process gets, before AppKit gives it to a window
+		(void)[NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskLeftMouseDown | NSEventMaskLeftMouseUp handler:^(NSEvent *e) {
+			NSPoint p = e.locationInWindow; fprintf(stderr, "dh-trace: type %lu window %ld at %.1f,%.1f active %d key %ld\n", (unsigned long)e.type, (long)e.windowNumber, p.x, p.y, NSApp.active, (long)NSApp.keyWindow.windowNumber);
+			return e;
+		}];
+#endif
+		[NSApp run];
+	}
+	exit(0);
+}
+
+dhs_win *dhs_open(const dhw_seam_cfg *c, dhd *d) {
+	DHSWindow *o = [DHSWindow new];
+	if (!o) return NULL;
+	o->lock = OS_UNFAIR_LOCK_INIT; o->d = d; o->win = c->win; o->event = c->event; o->wake = c->wake;
+	uint32_t w = c->w, h = c->h, scale = c->scale_pct, st = c->style;
+	dispatch_async(dispatch_get_main_queue(), ^{
+		if (!o->win) return; // closed before main came here (a stale read only makes a window that the close block takes away)
+		NSWindowStyleMask m = NSWindowStyleMaskBorderless;
+		if (!(st & DH_STYLE_BORDERLESS)) m = (st & DH_STYLE_TITLED ? NSWindowStyleMaskTitled : 0) | (st & DH_STYLE_CLOSABLE ? NSWindowStyleMaskClosable : 0) | (st & DH_STYLE_MINIATURIZABLE ? NSWindowStyleMaskMiniaturizable : 0);
+		NSRect r = NSMakeRect(0, 0, w * 100.0 / scale, h * 100.0 / scale);
+		o->nsw = [[NSWindow alloc] initWithContentRect:r styleMask:m backing:NSBackingStoreBuffered defer:NO];
+		o->nsw.releasedWhenClosed = NO; o->nsw.delegate = o; o->nsw.acceptsMouseMovedEvents = YES;
+		DHSView *v = [[DHSView alloc] initWithFrame:r]; v->o = o;
+		CALayer *l = [CALayer layer]; l.contentsGravity = kCAGravityResize; l.backgroundColor = CGColorGetConstantColor(kCGColorWhite);
+		v.layer = l; v.wantsLayer = YES; // a layer of our own: AppKit draws nothing into it
+		o->view = v; o->nsw.contentView = v; [o->nsw makeFirstResponder:v];
+		o->w = w; o->h = h; o->scale = scale;
+		[o->nsw center];
+	});
+	return (dhs_win *)CFBridgingRetain(o);
+}
+
+void dhs_surface(dhs_win *p, IOSurfaceRef s) {
+	DHSWindow *o = (__bridge DHSWindow *)(void *)p;
+	dispatch_async(dispatch_get_main_queue(), ^{
+		if (o->view) {
+			[CATransaction begin]; [CATransaction setDisableActions:YES];
+			o->view.layer.contents = (__bridge id)s;
+			[CATransaction commit];
+		}
+		os_unfair_lock_lock(&o->lock);
+		if (o->win) { dhd_contents_set(o->d, s); o->wake(o->win); } // the wake makes the idle call that must follow every dhd_contents_set
+		os_unfair_lock_unlock(&o->lock);
+		CFRelease(s);
+	});
+}
+
+void dhs_set(dhs_win *p, const dhw_set_body *b0) {
+	DHSWindow *o = (__bridge DHSWindow *)(void *)p; dhw_set_body b = *b0;
+	NSString *t = b.what == DH_WSET_TITLE ? [[NSString alloc] initWithBytes:b0->title length:b0->title_len encoding:NSUTF8StringEncoding] : nil;
+	dispatch_async(dispatch_get_main_queue(), ^{
+		if (!o->nsw) return;
+		switch (b.what) {
+		case DH_WSET_TITLE: o->nsw.title = t ?: @""; break;
+		case DH_WSET_SHOW: [o->nsw makeKeyAndOrderFront:nil]; [NSApp activateIgnoringOtherApps:YES]; break;
+		case DH_WSET_HIDE: [o->nsw orderOut:nil]; break;
+		case DH_WSET_FRAME: {
+			[o size:b.w h:b.h scale:b.scale_pct];
+			NSRect c = [o->nsw contentRectForFrameRect:o->nsw.frame];
+			c.origin = NSMakePoint(b.x, NSMaxY(NSScreen.screens.firstObject.frame) - b.y - c.size.height); // x, y: the top-left corner of the content
+			[o->nsw setFrameOrigin:[o->nsw frameRectForContentRect:c].origin];
+		}
+		}
+	});
+}
+
+void dhs_close(dhs_win *p) {
+	DHSWindow *o = CFBridgingRelease(p);
+	os_unfair_lock_lock(&o->lock);
+	o->win = NULL; o->d = NULL;
+	os_unfair_lock_unlock(&o->lock);
+	dispatch_async(dispatch_get_main_queue(), ^{ o->nsw.delegate = nil; [o->nsw close]; o->nsw = nil; o->view = nil; });
+}
+
+uint32_t dhs_screens(uint32_t i, dh_screen_info_t *out) {
+	NSArray<NSScreen *> *a = NSScreen.screens;
+	if (i < a.count) {
+		NSScreen *s = a[i]; NSRect f = s.frame, v = s.visibleFrame; double top = NSMaxY(a[0].frame);
+		*out = (dh_screen_info_t){ (int32_t)f.origin.x, (int32_t)(top - NSMaxY(f)), (uint32_t)f.size.width, (uint32_t)f.size.height, (uint32_t)(s.backingScaleFactor * 100),
+			(uint32_t)s.maximumFramesPerSecond * 1000, (int32_t)v.origin.x, (int32_t)(top - NSMaxY(v)), (uint32_t)v.size.width, (uint32_t)v.size.height };
+	}
+	return (uint32_t)a.count;
+}
