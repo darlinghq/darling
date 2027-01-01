@@ -9,6 +9,7 @@
 #include "dh_client_call.h"
 #include "dh_client_chan.h"
 #include "dh_ring.h"
+#include "dh_menu_proto.h"
 #include "dh_window_proto.h"
 #include <pthread.h>
 #include <sched.h>
@@ -186,6 +187,44 @@ int32_t dh_screen_info(uint32_t conn, uint32_t index, dh_screen_info_t *out)
 		    (int64_t)si.vis_x + si.vis_w > (int64_t)si.x + si.w || (int64_t)si.vis_y + si.vis_h > (int64_t)si.y + si.h) r = DH_E_PROVIDER;
 		else *out = si;
 	}
+	dh_cchan_leave(c);
+	return r;
+}
+
+int32_t dh_menu_set(uint32_t conn, const dh_menu_item *items, uint32_t count, const void *text, uint32_t text_len, uint32_t *serial)
+{
+	dh_reply_buf m; int32_t r;
+	if (!serial || (count && !items) || (text_len && !text)) return DH_E_INVAL;
+	if (count > DHW_MENU_ITEMS || text_len > DHW_MENU_TEXT) return DH_E_INVAL;
+	uint32_t body = dhw_menu_size(count, text_len), size = (uint32_t)sizeof(mach_msg_header_t) + body;
+	if (size > DHW_MENU_MSG) return DH_E_INVAL;
+	dh_cchan *c = enter_win(conn, 0, &r);
+	if (!c) return r;
+	mach_msg_header_t *h = calloc(1, size);
+	if (!h) { dh_cchan_leave(c); return DH_E_PROVIDER; }
+	dhw_menu_body *b = (dhw_menu_body *)(h + 1);
+	h->msgh_id = DH_MSG_WIN_MENU; b->handle = ((const wst *)dh_cchan_kind(c))->handle; b->count = count; b->text_len = text_len;
+	if (count) memcpy(b + 1, items, count * sizeof *items);
+	if (text_len) memcpy((char *)(b + 1) + count * sizeof *items, text, text_len);
+	dhw_ctx cx = { .is_queue = 1, .can_show = 1 }; // whether the provider can show it is its answer
+	if ((r = dhw_check_menu(b, body, &cx)) == DH_OK && (r = ctl(conn, c, h, size, sizeof(dhw_msg_menu_reply), &m)) == DH_OK) {
+		uint32_t s; memcpy(&s, (const char *)dh_reply_body(&m, 0) + 4, sizeof s);
+		if (s) *serial = s; else r = DH_E_PROVIDER;
+	}
+	free(h);
+	dh_cchan_leave(c);
+	return r;
+}
+
+int32_t dh_quit_answer(uint32_t conn, uint32_t asking)
+{
+	dhw_msg_quit q; dh_reply_buf m; int32_t r;
+	if (asking > 1) return DH_E_INVAL;
+	dh_cchan *c = enter_win(conn, 0, &r);
+	if (!c) return r;
+	memset(&q, 0, sizeof q);
+	q.h.msgh_id = DH_MSG_WIN_QUIT; q.body.handle = ((const wst *)dh_cchan_kind(c))->handle; q.body.asking = asking;
+	r = ctl(conn, c, &q.h, sizeof q, sizeof(dhw_msg_status_reply), &m);
 	dh_cchan_leave(c);
 	return r;
 }

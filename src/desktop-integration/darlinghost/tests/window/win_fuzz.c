@@ -3,6 +3,7 @@
 // with one bad value, wrong sizes, attachments nobody asked for, scribbling over the shared region, floods without reading replies. Ends 0 if an
 // honest client is still served afterwards. It never shows a titled window, and the others only far outside every screen: a person works there.
 #include "dh_bootstrap_raw.h"
+#include "dh_menu_proto.h"
 #include "dh_proto.h"
 #include "dh_window_shm.h"
 #include "dh_window_proto.h"
@@ -19,7 +20,7 @@ static uint32_t nasty(void) {
 	static const uint32_t v[] = { 0, 1, 2, 3, 7, 49, 50, 100, 200, 400, 401, 4095, 4096, 4097, 16384, 65535, 65536, 0x7FFFFFFF, 0x80000000, 0x80000001, 0xFFFFFFFF, 0xFFFFFFFE, 1000000, 1000001 };
 	return R() % 4 ? v[R() % (sizeof v / 4)] : R();
 }
-static mach_port_t conn, mine, reply; static long sent, answered, reconnects, regions, shows;
+static mach_port_t conn, mine, reply; static long sent, answered, reconnects, regions, shows, menus; static uint32_t queue; // queue: the handle of the connection queue, 0: none yet
 typedef union { mach_msg_header_t h; uint8_t b[70000]; uint32_t w[17500]; } big;
 static big in, out;
 typedef struct { uint32_t handle; int shown_ok; uint32_t bytes; vm_address_t at; mach_port_t bell; } win;
@@ -52,7 +53,7 @@ static int connect_once(void) {
 	int r = call(svc, &q.h, 3000); mach_port_deallocate(mach_task_self(), svc);
 	dh_msg_connect_reply *a = (void *)&in;
 	if (r || in.h.msgh_id != DH_MSG_CONNECT_REPLY || a->body.status) return 0;
-	conn = a->conn.name; return 1;
+	conn = a->conn.name; queue = 0; return 1;
 }
 static int connect_again(void) { for (int i = 0; i < 20; i++) { if (connect_once()) return 1; usleep(100000); } return 0; }
 
@@ -77,6 +78,44 @@ static void create(int honest) {
 		mach_port_deallocate(mach_task_self(), a->region.name);
 	} else if (!r) mach_msg_destroy(&in.h);
 	if (R() % 2) mach_port_mod_refs(mach_task_self(), rx, MACH_PORT_RIGHT_RECEIVE, -1); // half the doorbells are dead; the others stay, unread
+}
+// The connection's queue, which a menu needs.
+static void open_queue(void) {
+	dhw_msg_create q; memset(&q, 0, sizeof q); mach_port_t rx;
+	if (queue || mach_port_allocate(mach_task_self(), MACH_PORT_RIGHT_RECEIVE, &rx)) return;
+	q.h.msgh_bits = MACH_MSGH_BITS_COMPLEX; q.h.msgh_size = sizeof q; q.h.msgh_id = DH_MSG_WIN_CREATE; q.b.msgh_descriptor_count = 1; q.body.kind = DHW_KIND_QUEUE;
+	q.doorbell = (mach_msg_port_descriptor_t){ .name = rx, .disposition = MACH_MSG_TYPE_MAKE_SEND, .type = MACH_MSG_PORT_DESCRIPTOR };
+	if (call(conn, &q.h, 1000)) return;
+	if (in.h.msgh_id == DH_MSG_WIN_REPLY(DH_MSG_WIN_CREATE) && !((dhw_msg_create_reply *)&in)->body.status) queue = ((dhw_msg_create_reply *)&in)->body.handle;
+	mach_msg_destroy(&in.h);
+}
+// A menu that fits; then, unless honest, one or two words of it or its size are spoiled. 1: taken.
+static int menu(int honest, uint32_t n, unsigned wait) {
+	open_queue();
+	dhw_menu_body *b = (void *)(&out.h + 1); dhw_menu_item *it = (void *)(b + 1); uint32_t tl = 0, bar = 0; uint8_t *t = (uint8_t *)(it + n); static uint8_t depth[DHW_MENU_ITEMS];
+	memset(&out, 0, sizeof out);
+	for (uint32_t i = 0; i < n; i++) {
+		uint32_t p = i ? 1 + R() % i : 0, len = R() % 24; if (bar < DHW_MENU_BAR && R() % 8 == 0) p = 0;
+		if (p && (it[p - 1].kind != DHW_MK_SUBMENU || depth[p - 1] >= DHW_MENU_DEPTH)) p = 1;
+		bar += !p; depth[i] = p ? depth[p - 1] + 1 : 1;
+		it[i] = (dhw_menu_item){ i + 1, p, p ? 1 + R() % 3 : DHW_MK_SUBMENU, R() % 4, 0, 0, tl, len };
+		if (it[i].kind == DHW_MK_ITEM && R() % 4 == 0) { it[i].key = 'a' + R() % 26; it[i].mods = DH_MOD_CMD; }
+		for (uint32_t k = 0; k < len; k++) t[tl + k] = (uint8_t)(' ' + R() % 90);
+		tl += len;
+	}
+	b->handle = queue; b->count = n; b->text_len = tl;
+	uint32_t size = (uint32_t)sizeof(mach_msg_header_t) + dhw_menu_size(n, tl), words = size / 4;
+	if (!honest) for (uint32_t k = R() % 3; k--;) out.w[6 + R() % (R() % 2 && n ? 8 * n + 3 : words - 6)] = nasty();
+	if (!honest && R() % 16 == 0) size = R() % 2 ? DHW_MENU_MSG : DHW_MENU_MSG + 4;
+	out.h.msgh_id = DH_MSG_WIN_MENU; out.h.msgh_size = size;
+	if (call(conn, &out.h, wait)) return 0;
+	int ok = in.h.msgh_id == DH_MSG_WIN_REPLY(DH_MSG_WIN_MENU) && !((dhw_msg_menu_reply *)&in)->status && ((dhw_msg_menu_reply *)&in)->serial;
+	if (in.h.msgh_bits & MACH_MSGH_BITS_COMPLEX) mach_msg_destroy(&in.h);
+	menus += ok; return ok;
+}
+static void quit_answer(void) {
+	dhw_msg_quit q; memset(&q, 0, sizeof q); q.h.msgh_size = sizeof q; q.h.msgh_id = DH_MSG_WIN_QUIT; q.body.handle = R() % 4 ? queue : nasty(); q.body.asking = R() % 2 ? R() % 2 : nasty();
+	if (!call(conn, &q.h, 100)) mach_msg_destroy(&in.h);
 }
 static int32_t far(void) { int32_t v = 100000 + (int32_t)(R() % 1000000); return R() % 2 ? v : -v; } // now and then past the allowed 1000000
 static void set(unsigned wait) {
@@ -137,7 +176,9 @@ int main(int argc, char **argv) {
 	if (!connect_again()) { printf("FAIL no connection at the start\n"); return 1; }
 	for (long i = 0; i < rounds; i++) {
 		mach_port_type_t ty; if (mach_port_type(mach_task_self(), conn, &ty) || (ty & MACH_PORT_TYPE_DEAD_NAME)) { reconnects++; if (!connect_again()) { printf("FAIL round %ld: no new connection, is the provider gone?\n", i); return 1; } }
-		switch (R() % 16) {
+		switch (R() % 19) {
+		case 16: case 17: menu(0, R() % 8 ? R() % 40 : R() % DHW_MENU_ITEMS, 500); break;
+		case 18: if (R() % 64 == 0) for (int k = 0; k < 300; k++) menu(1, 200, 0); else quit_answer(); break; // a flood of whole menus
 		case 0: case 1: create(0); break;
 		case 2: case 3: case 4: case 5: set(500); break;
 		case 6: case 7: other(); break;
@@ -147,7 +188,7 @@ int main(int argc, char **argv) {
 		default: scribble();
 		}
 	}
-	int ok = connect_again(); if (ok) { create(1); ok = nw == 1; }
-	printf("%s seed %u: %ld sent, %ld answered, %ld new connections, %ld regions, %ld windows shown; an honest window afterwards: %s\n", ok && regions > 20 && shows > 0 ? "ok  " : "FAIL", seed, sent, answered, reconnects, regions, shows, ok ? "served" : "refused");
-	return ok && regions > 20 && shows > 0 ? 0 : 1;
+	int ok = connect_again(); if (ok) { create(1); ok = nw == 1 && menu(1, DHW_MENU_ITEMS, 3000); }
+	printf("%s seed %u: %ld sent, %ld answered, %ld new connections, %ld regions, %ld windows shown; %ld menus taken; an honest window and the largest menu afterwards: %s\n", ok && regions > 20 && shows > 0 && menus > 10 ? "ok  " : "FAIL", seed, sent, answered, reconnects, regions, shows, menus, ok ? "served" : "refused");
+	return ok && regions > 20 && shows > 0 && menus > 10 ? 0 : 1;
 }

@@ -8,6 +8,7 @@
 #include <os/lock.h>
 #include "dh_draw.h"
 #include "dh_log.h"
+#include "dh_window_menu.h"
 #include "dh_window_screen.h"
 #include "dh_channel.h"
 
@@ -207,5 +208,5 @@ static void draw_close(void *ctx) {
 const dhw_seam dh_window_draw_seam = { .open = draw_open, .frame = draw_frame, .close = draw_close };
 #ifdef DH_ONSCREEN
 static void draw_set(void *ctx, const dhw_set_body *b) { dhs_set(((wd *)ctx)->scr, b); }
-const dhw_seam dh_window_screen_seam = { draw_open, draw_frame, draw_close, draw_set, dhs_screens };
+const dhw_seam dh_window_screen_seam = { draw_open, draw_frame, draw_close, draw_set, dhs_screens, dhs_menu, dhs_menu_answer, dhs_menu_gone, dhs_menu_full };
 #endif

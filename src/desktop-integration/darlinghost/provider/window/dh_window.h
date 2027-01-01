@@ -32,6 +32,11 @@ typedef struct dhw_seam {
 	// screens: fills *out if the screen exists, returns how many there are; on the control queue.
 	void (*set)(void *ctx, const dhw_set_body *b);
 	uint32_t (*screens)(uint32_t index, dh_screen_info_t *out);
+	// The menu bar (dh_window_menu.h); set together with the two above. who is a connection's queue, event as in dhw_seam_cfg.
+	int32_t (*menu)(void *who, void (*event)(void *, const dh_event *), const void *body, uint32_t size, uint32_t *serial);
+	int32_t (*quit_answer)(void *who, uint32_t asking);
+	void (*menu_gone)(void *who);
+	void (*menu_full)(void *who);
 } dhw_seam;
 // Before the first open; NULL restores the default. Windows already open keep the seam they were opened with.
 void dhw_set_seam(const dhw_seam *s);

@@ -56,7 +56,7 @@ static void *pump(void *a) { while (!stop_pump) machsrv_step(&S, 20); return a; 
 
 static int usage(const char *why)
 {
-	fprintf(stderr, "dh-run: %s\nusage: dh-run [--test [--driver CMD [ARG...] --]] [--test-mem-cap N] [--test-conn-mem-cap N] [--offscreen] [--no-activate] --provider PATH -- LAUNCH_ARGV...\n", why);
+	fprintf(stderr, "dh-run: %s\nusage: dh-run [--test [--driver CMD [ARG...] --]] [--test-mem-cap N] [--test-conn-mem-cap N] [--offscreen] [--no-activate] [--app-name NAME] --provider PATH -- LAUNCH_ARGV...\n", why);
 	return 2;
 }
 
@@ -207,12 +207,13 @@ int main(int argc, char **argv)
 	{ struct passwd *pw = getpwuid(getuid()); if (pw && pw->pw_dir && strlen(pw->pw_dir) < sizeof homebuf) { strcpy(homebuf, pw->pw_dir); home = homebuf; } }
 	{ size_t l = confstr(_CS_DARWIN_USER_TEMP_DIR, tmpbuf, sizeof tmpbuf); if (l > 0 && l <= sizeof tmpbuf) tmp = tmpbuf; }
 	for (int fd = 0; fd < 3; fd++) if (fcntl(fd, F_GETFD) == -1 && open("/dev/null", fd ? O_WRONLY : O_RDONLY) != fd) return 3; // a closed 0, 1 or 2 would fail the spawn, and a later open would become one
-	char **drv = 0, *allow = 0, *prov = 0, *mem = 0, *conn = 0, *offscreen = 0, *noact = 0;
+	char **drv = 0, *allow = 0, *prov = 0, *mem = 0, *conn = 0, *offscreen = 0, *noact = 0, *aname = 0;
 	for (; i < argc; i++) {
 		if (!strcmp(argv[i], "--test")) test = 1;
 		else if (!strcmp(argv[i], "--allowlist") && i + 1 < argc && !allow) allow = argv[++i];
 		else if (!strcmp(argv[i], "--offscreen")) offscreen = argv[i];
 		else if (!strcmp(argv[i], "--no-activate")) noact = argv[i];
+		else if (!strcmp(argv[i], "--app-name") && i + 1 < argc && !aname) aname = argv[++i]; // for the menu bar: from who starts the guest, never from the guest
 		else if (!strcmp(argv[i], "--test-mem-cap") && i + 1 < argc) mem = argv[++i];
 		else if (!strcmp(argv[i], "--test-conn-mem-cap") && i + 1 < argc) conn = argv[++i];
 		else if (!strcmp(argv[i], "--provider") && i + 1 < argc && !prov) prov = argv[++i];
@@ -230,13 +231,14 @@ int main(int argc, char **argv)
 	char pbuf[PATH_MAX]; // the provider is started in /, so its path must not be relative
 	if (!prov || !realpath(prov, pbuf)) { fprintf(stderr, "dh-run: cannot resolve the provider path\n"); return 3; }
 	prov = pbuf;
-	char *pargv[11]; int pn = 0; // provider + --test + 2 caps (4 words) + --offscreen + --no-activate + --host-check + NULL
+	char *pargv[13]; int pn = 0; // provider + --test + 2 caps (4 words) + --offscreen + --no-activate + --app-name (2) + --host-check + NULL
 	pargv[pn++] = prov;
 	if (test) pargv[pn++] = "--test";
 	if (mem) { pargv[pn++] = "--test-mem-cap"; pargv[pn++] = mem; }
 	if (conn) { pargv[pn++] = "--test-conn-mem-cap"; pargv[pn++] = conn; }
 	if (offscreen) pargv[pn++] = offscreen;
 	if (noact) pargv[pn++] = noact;
+	if (aname) { pargv[pn++] = "--app-name"; pargv[pn++] = aname; }
 	if (test) pargv[pn++] = "--host-check"; // the look-up leaves 3 ports of libxpc in the provider, so only the test run has it
 	pargv[pn] = 0;
 

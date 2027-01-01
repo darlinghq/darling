@@ -16,6 +16,7 @@
 #include "dh_pbell.h"
 #include "dh_region.h"
 #include "dh_ring.h"
+#include "dh_menu_proto.h"
 #include "dh_window_proto.h"
 
 // Not in dh_channel.h yet (chan-more, and N5 of the audio lane): the handle, known from open() on, and the end of the connection.
@@ -235,6 +236,12 @@ static int resize_unread(dh_win *w) {
 	if ((int32_t)(w->ring.seen - w->last_resize) > 0) { w->have_resize = 0; return 0; } // read: nothing is pending any more
 	return 1;
 }
+// What the connection's queue holds and the guest has not taken; a ring that breaks its rules counts as full.
+enum { DHW_CHOICES_MAX = 16 };
+static uint32_t choices_waiting(dh_win *w) {
+	uint32_t room;
+	return dh_ring_avail(&w->ring, &room) != DH_OK ? DHW_RING_N : w->evq.count + DHW_RING_N - room;
+}
 static void job_run(void *p) {
 	job *j = p; dh_win *w = j->w; int closing;
 	os_unfair_lock_lock(&w->lock);
@@ -243,6 +250,9 @@ static void job_run(void *p) {
 	if (!closing && !atomic_load(&w->dead)) {
 		if (j->frame) { // offscreen the applied size and scale are the ones asked for
 			if (dhq_frame_set(&w->evq, j->fw, j->fh, j->scale, j->fw, j->fh, resize_unread(w), now_ns()) == DHQ_OVERFLOW) win_disconnect(w, DHW_DISC_QUEUE_OVERFLOW, "event queue overflow");
+		} else if (j->ev.type == DH_EV_MENU && choices_waiting(w) >= DHW_CHOICES_MAX) {
+			const dhw_seam *s = atomic_load(&cur_seam);
+			if (s && s->menu_full) s->menu_full(w);
 		} else if (dhq_push(&w->evq, &j->ev) == DHQ_OVERFLOW) win_disconnect(w, DHW_DISC_QUEUE_OVERFLOW, "event queue overflow");
 		pump(w);
 	}
@@ -376,6 +386,18 @@ static int32_t win_control(dh_chan *ch, void *state, const dh_req *q, dh_rsp *r)
 		if ((st = dhw_check_attach(&b, &c))) return st;
 		return DH_E_UNSUPPORTED; // W8
 	}
+	case DH_MSG_WIN_MENU: { // q->body is this request's own copy, no other process can change it
+		const dhw_seam *s = atomic_load(&cur_seam);
+		if ((st = dhw_check_menu(q->body, q->body_size, &c))) return st;
+		return s->menu(w, win_event, q->body, q->body_size, &r->body[1]);
+	}
+	case DH_MSG_WIN_QUIT: {
+		dhw_quit_body b; const dhw_seam *s = atomic_load(&cur_seam);
+		if (q->body_size < sizeof b) return DH_E_INVAL;
+		memcpy(&b, q->body, sizeof b);
+		if (!w->is_queue || b.asking > 1) return DH_E_INVAL;
+		return w->offscreen || !c.can_show ? DH_E_UNSUPPORTED : s->quit_answer(w, b.asking);
+	}
 	default: return DH_E_INVAL;
 	}
 }
@@ -386,6 +408,8 @@ static void win_close(dh_chan *ch, void *state) {
 	w->closing = 1;
 	os_unfair_lock_unlock(&w->lock);
 	if (w->is_queue) queue_release(w);
+	const dhw_seam *s = atomic_load(&cur_seam);
+	if (w->is_queue && s && s->menu_gone) s->menu_gone(w); // while w is still held: no event of the menu after this
 	atomic_fetch_sub(&n_open, 1); atomic_fetch_add(&n_closing, 1);
 	dispatch_source_cancel(w->timer);
 	dispatch_source_cancel(w->src);
@@ -395,6 +419,6 @@ static void win_close(dh_chan *ch, void *state) {
 static int win_stats(char *buf, size_t n) { return snprintf(buf, n, "win_open=%d win_closing=%d win_busy=%d", atomic_load(&n_open), atomic_load(&n_closing), atomic_load(&n_busy)); }
 
 const dh_channel_ops dh_window_ops = {
-	.name = "window", .first_id = DH_ID_WINDOW_FIRST, .last_id = DH_ID_WINDOW_LAST, .open_id = DH_MSG_WIN_CREATE, .destroy_id = DH_MSG_WIN_DESTROY,
+	.name = "window", .first_id = DH_ID_WINDOW_FIRST, .last_id = DH_ID_WINDOW_LAST, .open_id = DH_MSG_WIN_CREATE, .destroy_id = DH_MSG_WIN_DESTROY, .big_id = DH_MSG_WIN_MENU, .big_max = DHW_MENU_MSG,
 	.schema = dh_window_schema, .n_schema = DH_WINDOW_N_SCHEMA, .open = win_open, .control = win_control, .close = win_close, .stats = win_stats,
 };

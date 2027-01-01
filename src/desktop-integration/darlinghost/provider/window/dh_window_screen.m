@@ -5,6 +5,7 @@
 #import <QuartzCore/QuartzCore.h>
 #include <math.h>
 #include <os/lock.h>
+#include "dh_window_menu.h"
 #include "dh_window_screen.h"
 
 @interface DHSWindow : NSObject <NSWindowDelegate> {
@@ -176,6 +177,7 @@ void dhs_main(int activate) {
 #endif
 		(void)[NSNotificationCenter.defaultCenter addObserverForName:NSApplicationDidResignActiveNotification object:nil queue:nil usingBlock:^(NSNotification *n) { (void)n; popups_check(); }];
 		if (!activate) quiet_input();
+		dhs_menu_start();
 		[NSApp run];
 	}
 	exit(0);
