@@ -113,5 +113,6 @@ enum { IIGS_ROOM_RECT = 0, IIGS_ROOM_LIMITS = 8, IIGS_ROOM_SIZE = 32 };
 uint16_t iigs_find_window(struct iigs_invocation *call);
 uint16_t iigs_track_window(struct iigs_invocation *call);
 uint16_t iigs_task_master(struct iigs_invocation *call);
+uint16_t iigs_alert_window(struct iigs_invocation *call); /* and CompileText and ErrorWindow */
 
 #endif

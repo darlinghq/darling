@@ -7,6 +7,7 @@
 #define IIGS_OS_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 /* What GetVersion returns. GUESS: a version of GS/OS with the calls that the manuals of System 6 describe. */
@@ -25,6 +26,21 @@ uint16_t iigs_os_set_prefix(struct iigs_os *os, unsigned number, const char *pat
 uint16_t iigs_os_set_program(struct iigs_os *os, const char *path);
 /* The file or folder of the host that a path names, opened for reading, or -1. The descriptor is the caller's. */
 int iigs_os_open_path(const struct iigs_os *os, const char *path);
+
+/* A file or a folder of the host as the guest sees it, in the values of GetDirEntry */
+struct iigs_os_entry {
+	char path[1024]; /* as the guest writes it, with the volume */
+	size_t name;     /* where its name begins in it; 0 for a volume */
+	bool exists, folder, resource;
+	uint8_t storage, created_long[8], modified_long[8];
+	uint16_t type, access;
+	uint32_t aux, eof, blocks, resource_eof, resource_blocks;
+	uint32_t created, modified; /* as ProDOS keeps them: the word of the date, and above it that of the time */
+};
+/* From a path of the host without links, where a file need not exist yet; volume not found ($45) when it is outside of the volumes */
+uint16_t iigs_os_find(const struct iigs_os *os, const char *host, struct iigs_os_entry *entry);
+/* The same for any file or folder that there is, without looking for its volume: path is only the name. */
+uint16_t iigs_os_describe(const char *host, struct iigs_os_entry *entry);
 
 /* After IIGS_DISPATCH_QUIT: what is to run next. It is good until the next program ends. */
 struct iigs_os_quit {

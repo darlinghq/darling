@@ -6,6 +6,7 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
@@ -88,31 +89,40 @@ static bool change_date(const struct os_call *call, unsigned field, time_t base,
 	return decode_clock(&record, when);
 }
 
-void os_dates(struct os_call *call, unsigned field, time_t value, bool packed)
+/* ProDOS has the date in one word and the time in another, for the years 1900 to 2027; GS/OS has a byte for each part. */
+static uint32_t packed_date(time_t value)
 {
 	struct tm record;
-	bool valid = localtime_r(&value, &record) && record.tm_year >= 0 &&
-		record.tm_year <= (packed ? 127 : 255);
+	if (!localtime_r(&value, &record) || record.tm_year < 0 || record.tm_year > 127)
+		return 0;
+	uint32_t date = ((unsigned)record.tm_year << 9) | ((unsigned)(record.tm_mon + 1) << 5) | (unsigned)record.tm_mday;
+	return ((unsigned)record.tm_hour << 8 | (unsigned)record.tm_min) << 16 | date;
+}
+
+static void long_date(time_t value, uint8_t date[8])
+{
+	struct tm record;
+	memset(date, 0, 8);
+	if (!localtime_r(&value, &record) || record.tm_year < 0 || record.tm_year > 255)
+		return;
+	date[0] = (uint8_t)record.tm_sec;
+	date[1] = (uint8_t)record.tm_min;
+	date[2] = (uint8_t)record.tm_hour;
+	date[3] = (uint8_t)record.tm_year;
+	date[4] = (uint8_t)(record.tm_mday - 1);
+	date[5] = (uint8_t)record.tm_mon;
+	date[7] = (uint8_t)(record.tm_wday + 1);
+}
+
+void os_dates(struct os_call *call, unsigned field, time_t value, bool packed)
+{
 	if (packed) {
-		uint32_t date = 0, clock = 0;
-		if (valid) {
-			date = ((unsigned)record.tm_year << 9) | ((unsigned)(record.tm_mon + 1) << 5) |
-				(unsigned)record.tm_mday;
-			clock = ((unsigned)record.tm_hour << 8) | (unsigned)record.tm_min;
-		}
-		os_put(call, field, date);
-		os_put(call, field + 1, clock);
+		const uint32_t date = packed_date(value);
+		os_put(call, field, date & 0xffff);
+		os_put(call, field + 1, date >> 16);
 	} else {
-		uint8_t date[8] = {0};
-		if (valid) {
-			date[0] = (uint8_t)record.tm_sec;
-			date[1] = (uint8_t)record.tm_min;
-			date[2] = (uint8_t)record.tm_hour;
-			date[3] = (uint8_t)record.tm_year;
-			date[4] = (uint8_t)(record.tm_mday - 1);
-			date[5] = (uint8_t)record.tm_mon;
-			date[7] = (uint8_t)(record.tm_wday + 1);
-		}
+		uint8_t date[8];
+		long_date(value, date);
 		os_put_bytes(call, field, date);
 	}
 }
@@ -438,5 +448,115 @@ uint16_t os_named_file(struct os_call *call)
 		os_stamp_parents(call->os, path);
 		call->changed_volume = (uint16_t)location.volume;
 	}
+	return error;
+}
+
+/* Where the folder of a volume is in a path of the host: the length of the path to the nearest one, or 0. It is known by its identity,
+ * since a path can go through links.
+ */
+static size_t find_folder(const struct iigs_os *os, const char *host, unsigned *volume)
+{
+	char folder[PATH_MAX];
+	struct stat here, there;
+	size_t length = strnlen(host, sizeof(folder));
+	if (host[0] != '/' || length == sizeof(folder))
+		return 0;
+	memcpy(folder, host, length + 1);
+	while (length) {
+		if (!stat(folder, &here)) {
+			for (*volume = 0; *volume < os->volume_count; ++*volume)
+				if (!fstat(os->volumes[*volume].fd, &there) && here.st_dev == there.st_dev && here.st_ino == there.st_ino)
+					return length;
+		}
+		while (length && folder[length - 1] != '/')
+			--length;
+		while (length && folder[length - 1] == '/')
+			--length;
+		folder[length] = 0;
+	}
+	return 0;
+}
+
+/* The values of a file that there is */
+static uint16_t describe(const struct os_location *location, struct iigs_os_entry *entry)
+{
+	struct os_metadata metadata;
+	uint16_t error = os_metadata_read(location, &metadata, NULL);
+	if (error)
+		return error;
+	entry->exists = true;
+	entry->folder = S_ISDIR(location->stat.st_mode);
+	entry->storage = (uint8_t)os_storage(&location->stat, &metadata);
+	entry->type = metadata.type.type;
+	entry->access = metadata.access;
+	entry->aux = metadata.type.aux;
+	entry->eof = os_size(location->stat.st_size);
+	entry->blocks = os_size(location->stat.st_blocks);
+	entry->resource = metadata.resource;
+	entry->resource_eof = metadata.resource_eof;
+	entry->resource_blocks = os_blocks(metadata.resource_eof);
+	entry->created = packed_date(metadata.created);
+	entry->modified = packed_date(metadata.modified);
+	long_date(metadata.created, entry->created_long);
+	long_date(metadata.modified, entry->modified_long);
+	return 0;
+}
+
+uint16_t iigs_os_describe(const char *host, struct iigs_os_entry *entry)
+{
+	const char *name = strrchr(host, '/');
+	char folder[PATH_MAX], visible[OS_NAME + 1];
+	struct os_location location = {.exists = true};
+	memset(entry, 0, sizeof(*entry));
+	if (!name || (size_t)(name - host) >= sizeof(folder) || !os_visible(++name, visible))
+		return OS_SYNTAX;
+	memcpy(folder, host, (size_t)(name - host));
+	folder[name - host] = 0;
+	location.parent = open(folder, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+	if (location.parent < 0)
+		return os_errno(errno);
+	strcpy(location.leaf, name);
+	uint16_t error = fstatat(location.parent, name, &location.stat, AT_SYMLINK_NOFOLLOW) < 0 ? os_errno(errno) :
+		S_ISREG(location.stat.st_mode) || S_ISDIR(location.stat.st_mode) ? describe(&location, entry) : OS_ACCESS;
+	close(location.parent);
+	strcpy(entry->path, visible);
+	return error;
+}
+
+uint16_t iigs_os_find(const struct iigs_os *os, const char *host, struct iigs_os_entry *entry)
+{
+	unsigned volume;
+	struct os_location location;
+	struct stat identity;
+	const bool exists = !lstat(host, &identity);
+	size_t length = find_folder(os, host, &volume);
+	memset(entry, 0, sizeof(*entry));
+	if (!length)
+		return OS_VOLUME;
+	size_t at = (size_t)snprintf(entry->path, sizeof(entry->path), ":%s", os->volumes[volume].name);
+	for (const char *from = host + length; *(from += strspn(from, "/"));) {
+		char name[OS_NAME + 1], visible[OS_NAME + 1];
+		const size_t size = strcspn(from, "/");
+		if (size > OS_NAME)
+			return OS_SYNTAX;
+		memcpy(name, from, size);
+		name[size] = 0;
+		from += size;
+		if (!os_visible(name, visible))
+			return OS_SYNTAX;
+		entry->name = at + 1;
+		/* The end of a name that says the type is taken off only when there is a file. */
+		at += (size_t)snprintf(entry->path + at, sizeof(entry->path) - at, ":%s", exists || *from ? visible : name);
+		if (at >= sizeof(entry->path))
+			return OS_SYNTAX;
+	}
+	if (!exists)
+		return entry->name ? 0 : OS_VOLUME;
+	uint16_t error = os_resolve(os, entry->path, &location);
+	if (error)
+		return error;
+	/* Another file can have the same name for the guest, which then does not reach this one. */
+	error = location.root || os_same_object(&location.stat, &identity) ? describe(&location, entry) : OS_FILE;
+	close(location.parent);
 	return error;
 }
