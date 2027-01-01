@@ -5,7 +5,7 @@
 # Prints one line per case, keeps going after a failure, and exits 1 if a case failed or the number of cases is not the expected one.
 # Builds into a fresh build-macos/darlinghost/audio-* directory. Never plays a sound: the device cases feed digital silence.
 set -uo pipefail
-OFFSCREEN=202 DEVICE=21 # cases per configuration: the offscreen modes, and the device mode (a host without an output device prints one SKIP for it)
+OFFSCREEN=220 DEVICE=36 # cases per configuration: the offscreen modes, and the device mode (a host without an output device prints one SKIP for it)
 D="$(cd "$(dirname "$0")/.." && pwd)"; REPO="$(cd "$D/../../.." && pwd)"; . "$REPO/src/startup/mldr/macos/host/host_arch.sh"
 ONLY=
 case "${1:-}" in "") ;; --only) ONLY=${2:-}; case "$ONLY" in arm64 | x86_64 | asan | tsan) ;; *) ONLY=bad ;; esac ;; *) ONLY=bad ;; esac

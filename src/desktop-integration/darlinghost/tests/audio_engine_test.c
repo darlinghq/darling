@@ -401,7 +401,7 @@ static void leak_one(void) {
 	pthread_t t;
 	if (!leak_mode) return;
 	if (!strcmp(leak_mode, "port")) mach_port_allocate(mach_task_self(), MACH_PORT_RIGHT_RECEIVE, &p);
-	else if (!strcmp(leak_mode, "heap")) (void)!malloc(24);
+	else if (!strcmp(leak_mode, "heap")) { void *volatile keep = malloc(24); (void)keep; }
 	else if (!strcmp(leak_mode, "thread") && !pthread_create(&t, 0, sleeper, 0)) pthread_detach(t);
 }
 static void growth(const char *what, snap a, snap b, int heap) {
