@@ -2204,3 +2204,9 @@ darling_listed_test(cfnetwork_nsurlrequest_wrapped_url src/external/cfnetwork/te
 darling_listed_test(cfnetwork_cfnetservicebrowser_results src/external/cfnetwork/tests/cfnetservicebrowser-results.c ARCHS x86_64 i386 LIBRARIES CoreFoundation CFNetwork CoreServices OPTIONS -DDARLING=1)
 darling_listed_test(cfnetwork_cfhost_reachability src/external/cfnetwork/tests/cfhost-reachability.c ARCHS x86_64 i386 LIBRARIES CoreFoundation CFNetwork SystemConfiguration)
 darling_listed_test(cfnetwork_cfhost_names_of_name src/external/cfnetwork/tests/cfhost-names-of-name.c ARCHS x86_64 i386 LIBRARIES CoreFoundation CFNetwork)
+
+set(cocotron_tests src/external/cocotron/tests)
+darling_listed_test(cocotron_appkit_menu_application_title ${cocotron_tests}/appkit-menu-application-title.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit ARGUMENTS ${CMAKE_SOURCE_DIR}/${cocotron_tests})
+darling_listed_test(cocotron_appkit_nib_main_menu_title ${cocotron_tests}/appkit-nib-main-menu-title.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit ARGUMENTS ${CMAKE_SOURCE_DIR}/${cocotron_tests})
+darling_listed_test(cocotron_appkit_titlebar_accessory_view ${cocotron_tests}/appkit-titlebar-accessory-view.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit)
+darling_listed_test(cocotron_appkit_nsimage_symbol_name_bundle ${cocotron_tests}/appkit-nsimage-symbol-name-bundle.m DISPLAY ARCHS x86_64 i386 LIBRARIES AppKit ARGUMENTS /Volumes/SystemRoot${CMAKE_SOURCE_DIR}/${cocotron_tests}/fixtures/assetcatalog/Assets-symbolnames.car)

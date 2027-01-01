@@ -4,7 +4,7 @@
 # A test is left out when its source or a framework that it
 # links is not part of the build.
 function(darling_listed_test name source)
-	cmake_parse_arguments(T "DISPLAY;ARC;SERIAL" "" "ARCHS;LIBRARIES;OPTIONS" ${ARGN})
+	cmake_parse_arguments(T "DISPLAY;ARC;SERIAL" "" "ARCHS;LIBRARIES;OPTIONS;ARGUMENTS" ${ARGN})
 	if (NOT EXISTS ${CMAKE_SOURCE_DIR}/${source})
 		return()
 	endif()
@@ -30,7 +30,7 @@ function(darling_listed_test name source)
 		if (T_OPTIONS)
 			target_compile_options(${target} PRIVATE ${T_OPTIONS})
 		endif()
-		add_test(NAME ${target} COMMAND ${runner} $<TARGET_FILE:${target}>)
+		add_test(NAME ${target} COMMAND ${runner} $<TARGET_FILE:${target}> ${T_ARGUMENTS})
 		set_tests_properties(${target} PROPERTIES TIMEOUT 240 SKIP_RETURN_CODE 77)
 		# a test that changes a setting that every program reads
 		if (T_SERIAL)
