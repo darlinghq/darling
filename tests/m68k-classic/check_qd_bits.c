@@ -23,8 +23,19 @@ static void copy_bytes(void **src, void **dst, int16_t n)
 	*src = (uint8_t *)*src + n;
 	*dst = (uint8_t *)*dst + n;
 }
-static void mock_PackBits(void **src, void **dst, int16_t n) { copy_bytes(src, dst, n); }
-static void mock_UnpackBits(void **src, void **dst, int16_t n) { copy_bytes(src, dst, n); }
+static int routine_ran, copy_on = 1;  /* a mock that is called sets routine_ran; the cases at the top of the window have it copy nothing */
+static void mock_PackBits(void **src, void **dst, int16_t n)
+{
+	routine_ran = 1;
+	if (copy_on)
+		copy_bytes(src, dst, n);
+}
+static void mock_UnpackBits(void **src, void **dst, int16_t n)
+{
+	routine_ran = 1;
+	if (copy_on)
+		copy_bytes(src, dst, n);
+}
 
 void (*classic_glue_import(const char *name))(void)
 {
@@ -57,9 +68,31 @@ static int run_case(void (*call)(void *, void *, int16_t))
 static int case_pack(void) { return run_case(classic24_PackBits); }
 static int case_unpack(void) { return run_case(classic24_UnpackBits); }
 
+/* A block whose end is past the 4 GiB of the guest: the routine writes up to twice count bytes (PackBits; UnpackBits reads that many) and a guest
+   must not have it run over the end of the window, where a guard page is the only thing before the host's own memory. The routine is not called and
+   the variables keep their values. A block that just fits is packed as before. */
+static int run_top(void (*call)(void *, void *, int16_t), uint32_t dst_at, int expect_ran)
+{
+	uint8_t *sv = tb_scratch(4), *dv = tb_scratch(4), *src = tb_scratch(16);
+	uint32_t srcv = tb_guest(src);
+
+	classic_put32(sv, srcv);
+	classic_put32(dv, dst_at);
+	copy_on = 0;
+	routine_ran = 0;
+	call(sv, dv, 0x4000);
+	return !(routine_ran == expect_ran && (expect_ran || (classic_get32(sv) == srcv && classic_get32(dv) == dst_at)));
+}
+static int case_pack_top(void) { return tb.addr24 ? 0 : run_top(classic24_PackBits, 0xFFFFFFF0u, 0); }
+static int case_unpack_top(void) { return tb.addr24 ? 0 : run_top(classic24_UnpackBits, 0xFFFFFFF0u, 0); }
+static int case_pack_fits(void) { return tb.addr24 ? 0 : run_top(classic24_PackBits, 0xFFFF0000u - 0x8000u, 1); }
+
 static const struct { const char *name; int (*run)(void); } cases[] = {
 	{ "PackBits: the pointer variables hold guest addresses, the routine gets host pointers", case_pack },
 	{ "UnpackBits: the pointer variables hold guest addresses, the routine gets host pointers", case_unpack },
+	{ "PackBits: a destination whose block would pass the end of the window is not written", case_pack_top },
+	{ "UnpackBits: a destination whose block would pass the end of the window is not written", case_unpack_top },
+	{ "PackBits: a destination that ends below the end of the window is packed", case_pack_fits },
 };
 
 int main(void)

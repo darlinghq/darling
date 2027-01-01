@@ -466,7 +466,7 @@ const struct classic_qd_host *classic_qd_carbon_host(void)
    "Master Pointers"). The routine works on copies without the flag bytes and stores the advanced addresses back with the flag bytes the
    variables had. With 32-bit addressing every bit is address (the zone is below 2 GiB, the windows' pixels may be anywhere), and the
    pointers are used as they are. */
-static void bits24(void (*run)(void **, void **, int16_t), void *srcp, void *dstp, int16_t count)
+static void bits24(void (*run)(void **, void **, int16_t), void *srcp, void *dstp, int16_t count, unsigned src_factor, unsigned dst_factor)
 {
 	uint8_t *sv = srcp, *dv = dstp;
 	const struct classic_glue_env *env = classic_mem_env();
@@ -480,6 +480,12 @@ static void bits24(void (*run)(void **, void **, int16_t), void *srcp, void *dst
 	if (mask == 0)
 		mask = 0xFFFFFFFFu;
 	/* the variables hold guest addresses: Darling's routine takes host pointers, which are the guest address past the base of a window */
+	/* The routine reads src_factor * count bytes at most from the source and writes dst_factor * count at most (PackBits: one and two, a literal of
+	   one byte takes two; UnpackBits: two and one). A block that would pass the 4 GiB of the guest is not run: past them lie the guard page of the window
+	   and then the host's own memory, and the routine is not under the engine's fault guard. The variables keep their values, as for a NULL pointer. */
+	if (count > 0 && env != NULL && ((uint64_t)(src & mask) + (uint64_t)src_factor * (uint32_t)count > 0x100000000ull
+		|| (uint64_t)(dst & mask) + (uint64_t)dst_factor * (uint32_t)count > 0x100000000ull))
+		return;
 	s = (src & mask) == 0 ? NULL : env != NULL ? (void *)cg_host(env, src & mask) : (void *)(uintptr_t)(src & mask);
 	d = (dst & mask) == 0 ? NULL : env != NULL ? (void *)cg_host(env, dst & mask) : (void *)(uintptr_t)(dst & mask);
 	run(&s, &d, count);
@@ -489,10 +495,10 @@ static void bits24(void (*run)(void **, void **, int16_t), void *srcp, void *dst
 
 void classic24_PackBits(void *srcp, void *dstp, int16_t count)
 {
-	bits24(PackBits, srcp, dstp, count);
+	bits24(PackBits, srcp, dstp, count, 1, 2);
 }
 
 void classic24_UnpackBits(void *srcp, void *dstp, int16_t count)
 {
-	bits24(UnpackBits, srcp, dstp, count);
+	bits24(UnpackBits, srcp, dstp, count, 2, 1);
 }
