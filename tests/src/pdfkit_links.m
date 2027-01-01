@@ -209,7 +209,7 @@ static void testReplies(void)
         CHECK([[square contents] isEqualToString:@"kept"]);
     }
 
-    // malformed input is bounded
+    // the names of entries count against what an annotation may copy: of two very long ones, one is kept
     NSString *longName = [@"" stringByPaddingToLength:600000 withString:@"k" startingAtIndex:0];
     document = linkedDocument(@"", [NSArray arrayWithObject:@"/Annots [6 0 R]"], [NSArray arrayWithObject:
         [NSString stringWithFormat:@"<< /Subtype /Square /Rect [0 0 9 9] /%@a 1 /%@b 2 >>", longName, longName]]);

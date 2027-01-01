@@ -319,7 +319,8 @@ static void testHostile(void)
     CHECK(g_pageLoads == 1);
 }
 
-// Named destinations resolve, the first of a repeated name counts, and malformed input is bounded.
+// Names resolve whatever their order and common beginnings, the first of a repeated one counts, and one
+// longer than the reader takes is not looked up.
 static void testNames(void)
 {
     NSString *longName = [@"" stringByPaddingToLength:2000 withString:@"n" startingAtIndex:0];

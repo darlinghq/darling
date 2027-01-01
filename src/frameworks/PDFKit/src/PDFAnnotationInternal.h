@@ -16,6 +16,7 @@ struct DarlingPDFAnnotationState {
     PDFDocumentReader *reader;
     CGPDFDictionaryRef dictionary; // until the action has been read from it
     CGPDFStreamRef appearance;     // the normal one, NULL without
+    CGPDFDictionaryRef states;     // of the normal one, NULL when it is not one of several
     BOOL highlighted;
 };
 
