@@ -12,9 +12,16 @@
 typedef struct dhd_limit { uint64_t cap, used; } dhd_limit;
 
 enum { DHD_DREW = 0, DHD_IDLE, DHD_BUSY, DHD_LATER, DHD_BAD, DHD_LIMIT, DHD_ERR };
-// DHD_DREW: a surface was handed over. IDLE: nothing pending. BUSY: the region lock was not free, try again (the caller backs off from 1 ms).
-// LATER: no surface is free, or the size changed twice: retry after retry_ms (8), the damage stays pending. BAD: the frame was invalid and is skipped.
-// LIMIT: the surfaces do not fit in the memory limit, the window is not redrawn (the caller logs one line). ERR: IOSurface failed.
+// What the caller (the window's draw queue) does for each status:
+//   DREW   nothing; the surface was handed over. Clear any backoff.
+//   IDLE   nothing pending; do not retry.
+//   BUSY   the region lock was not free. Retry with dhd_draw(d, NULL) after 1 ms, doubling to 64 ms on each further BUSY; a doorbell also tries at once.
+//   LATER  no surface was free, or the size changed twice: call dhd_draw(d, NULL) again after retry_ms (8). The damage stays pending.
+//   BAD    the frame was invalid and is skipped; wait for the next present.
+//   LIMIT  the surfaces do not fit in the memory limit: the window is not redrawn; log one line (once per window) and wait for the next present.
+//   ERR    IOSurface failed; log once, wait for the next present.
+// Lock time: the first whole-frame draw of a size was measured (4096x4096, in-process) no slower than later ones once load noise is taken out.
+// A first read of the guest's mapping in the provider's process may still fault under the lock; that cannot be measured in-process (W10).
 typedef struct dhd_result { int status; uint32_t retry_ms, w, h, scale_pct, crc; } dhd_result;
 
 enum { DHD_T_TOUCH = 1, DHD_T_LOCKED = 2, DHD_T_READ = 3 }; // trace points for tests: new surfaces' pages written; region lock taken; size and scale read
