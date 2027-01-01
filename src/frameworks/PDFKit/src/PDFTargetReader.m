@@ -31,6 +31,7 @@
 #import <objc/runtime.h>
 #import "PDFTargetReader.h"
 #import "PDFPageInternal.h"
+#import "PDFLimits.h"
 
 // GUESS: far above what a real file has.
 static const NSUInteger maximumEntries = 100000;
@@ -276,8 +277,10 @@ static CGPoint pointOfDestination(CGPDFArrayRef array)
 - (BOOL)takeTextOfString:(CGPDFStringRef)string
 {
     size_t length = CGPDFStringGetLength(string);
-    if (length > _textBytes)
+    if (length > _textBytes) {
+        DarlingPDFNoteLimit(&_lock->_limitsLogged, DarlingPDFLimitText);
         return NO;
+    }
     _textBytes -= length;
     return YES;
 }

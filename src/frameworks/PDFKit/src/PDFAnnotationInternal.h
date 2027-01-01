@@ -21,6 +21,7 @@ struct DarlingPDFAnnotationState {
 // How much may still be copied out of a file.
 typedef struct {
     NSUInteger values, bytes;
+    unsigned reached; // 1 << DarlingPDFLimit, for each that left something out
 } DarlingPDFReadBudget;
 
 @interface PDFAnnotation (PDFKitInternal)
