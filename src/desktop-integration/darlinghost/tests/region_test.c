@@ -10,6 +10,7 @@
 #include "dh_bootstrap_raw.h"
 #include "dh_ring.h"
 #include "machsrv.h"
+#include "dh_test_spawn.h"
 #include "region_kind.h"
 #include "../client/dh_client_chan.h"
 #include "dh_hostile.h"
@@ -450,7 +451,7 @@ static int start_provider(const char *bin, const char *log)
 	for (unsigned i = 0; i < sizeof sigs / sizeof *sigs; i++) signal(sigs[i], on_kill);
 	if (machsrv_init(&S) || machsrv_declare(&S, "org.darlinghq.host.test") == MACH_PORT_NULL) return -1;
 	char *av[] = { (char *)bin, "--test", NULL };
-	if (machsrv_spawn(&S, av, &prov) || prov <= 0) { prov = 0; return -1; }
+	if (dh_test_spawn_provider(&S, av, &prov) || prov <= 0) { if (prov > 0) { kill(prov, SIGKILL); waitpid(prov, 0, 0); } prov = 0; return -1; } // it checks in on the registered port (dh_regport.h)
 	for (int i = 0; i < 1100 && S.table[0].kind != MS_CHECKED_IN; i++) machsrv_step(&S, 10);
 	if (!(pidv = provider_pidversion(S.table[0].port))) return -1;
 	bootstrap_port = S.service; snprintf(e, sizeof e, "%u", pidv);

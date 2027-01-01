@@ -18,6 +18,13 @@
 #include "dh_proto.h"
 #include <mach/mach.h>
 #include <mach/mach_time.h>
+// The guest's libSystem headers do not have these two; the values are those of mach/message.h in the macOS SDK.
+#ifndef MACH_MSG_MASK
+#define MACH_MSG_MASK 0x00003e00
+#endif
+#ifndef MACH_RCV_HEADER_ERROR
+#define MACH_RCV_HEADER_ERROR 0x1000400b
+#endif
 
 enum { DH_BELL_DRAIN = 64 }; // most messages one wait empties; a peer that floods the port cannot hold a waiter for ever
 
