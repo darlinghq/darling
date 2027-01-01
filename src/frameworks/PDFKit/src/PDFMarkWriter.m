@@ -229,10 +229,18 @@ static void copyEntry(const char *key, O2PDFObject *value, void *info)
     [(O2PDFDictionary *) info setObjectForKey: key value: value];
 }
 
-// The page's /Annots as the file writes it, direct or not; empty without one, nil for what is no array.
+// The page's /Annots as the file writes it, direct or not; empty without one, nil for what is no array and for a page
+// that lists it twice: a save would put one of the two in place of both.
+// hasDoubledKey: comes with darling-cocotron's Onyx2D. Against one without it the build is to fail here, not to leave
+// the question out.
+#pragma clang diagnostic push
+#pragma clang diagnostic error "-Wobjc-method-access"
 static O2PDFArray *annotationsOfPage(O2PDFDictionary *page)
 {
     O2PDFArray *annotations;
+    // asked of the dictionary as read: a copy of it holds each key once
+    if ([page hasDoubledKey: "Annots"])
+        return nil;
     O2PDFObject *raw = [page rawObjectForKey: "Annots"];
     // A reference that our parser cannot resolve is not taken for null: with a wrong offset in the table other readers
     // find the array, and the annotations in it would be gone after a save.
@@ -240,6 +248,7 @@ static O2PDFArray *annotationsOfPage(O2PDFDictionary *page)
         return [O2PDFArray pdfArray];
     return [page getArrayForKey: "Annots" value: &annotations] ? annotations : nil;
 }
+#pragma clang diagnostic pop
 
 // Adds the marks of one page to the update. Returns how many entries /Annots had before, or -1 with the reason.
 static long addToPage(O2PDFDocument *document, O2PDFUpdate *update, O2PDFObject_R *pageReference, NSArray *marks,

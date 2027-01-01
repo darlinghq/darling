@@ -242,6 +242,23 @@ static void testShapes(NSData *base)
     document = open_(broken);
     addMark(document, @"Highlight", 10, 50);
     expect("an /Annots behind a wrong offset", document && [document dataRepresentation] == nil);
+
+    document = open_(fixtureWith(SQUARE, @"/Annots [4 0 R] /Annots [4 0 R]", @"", @"", @"null"));
+    addMark(document, @"Highlight", 10, 50);
+    char path[] = "/tmp/pdfkit_save.XXXXXX", said[4096] = {0};
+    int file = mkstemp(path), saved = dup(STDERR_FILENO);
+    unlink(path);
+    dup2(file, STDERR_FILENO);
+    data = [document dataRepresentation];
+    dup2(saved, STDERR_FILENO);
+    close(saved);
+    pread(file, said, sizeof said - 1, 0);
+    close(file);
+    expect("two /Annots in a page", data == nil && strstr(said, "the document was not saved") != NULL);
+
+    document = open_(fixtureWith(SQUARE, @"/Rotate 0 /Rotate 0", @"", @"", @"null"));
+    addMark(document, @"Highlight", 10, 50);
+    expect("another key twice", [document dataRepresentation] != nil);
 }
 
 // An action can be changed where it is.
