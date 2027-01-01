@@ -79,7 +79,7 @@ fi
 python3 -B -I "$HERE/gen_container.py" "$OUT"
 
 source "$COMMON/rez.sh"
-ensure_rez "$TOP" "$OUT" || die "no Rez"
+ensure_rez "$TOP" "$OUT" || { rc=$?; [[ $rc != 77 ]] || { echo "SKIP: cfm68k: no Rez" >&2; exit 77; }; die "no Rez"; }
 
 # Rez writes a Basilisk II style pair: an empty data fork rez-out/cfm68k and the resource fork rez-out/.rsrc/cfm68k.
 rm -rf "$OUT/rez-out"
