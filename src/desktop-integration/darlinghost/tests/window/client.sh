@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # The window calls of the client library (client/dh_client_window.c), host side: tests/window/win_client.c against a dh-provider process that
 # has the window kind, and the native guest library build. One section per mode of win_client, each with its mutations.
-# Usage: client.sh [--host arm64|x86_64] [--san address|thread|undefined] [--no-mut] [api|present|events|thread|lock|two|overflow|kill|killwait|killlock|multi|fake|reap|foreign|fork|guest]...
+# Usage: client.sh [--host arm64|x86_64] [--san address|thread|undefined] [--no-mut] [api|present|events|thread|lock|two|overflow|kill|killwait|killlock|multi|fake|reap|foreign|fork|guest|plant]...
 # One line per case (ok, or FAIL name), then one line per mutation (caught, or NOT CAUGHT). Exit 1 if a case failed, a case count differs from the
 # expected one, or a mutation was not caught. A mutation is caught only if the test exits 1 and prints "FAIL <case>": a signal is a harness error.
 # The provider is built here from copies: the window kind is added to kinds[] (the shipped dh_channel.c is not changed).
@@ -10,18 +10,18 @@ set -uo pipefail
 D="$(cd "$(dirname "$0")/../.." && pwd)"; REPO="$(cd "$D/../../.." && pwd)"; MLDR="$REPO/src/startup/mldr/macos"; MS="$MLDR/machsrv"
 . "$MLDR/host/host_arch.sh"
 ARCH=$HOST_ARCH; SAN=(); MUTS=1; SECTIONS=()
-usage() { echo "usage: client.sh [--host arm64|x86_64] [--san address|thread|undefined] [--no-mut] [api|present|events|thread|lock|two|overflow|kill|killwait|killlock|multi|fake|reap|foreign|fork|guest]..." >&2; exit 2; }
+usage() { echo "usage: client.sh [--host arm64|x86_64] [--san address|thread|undefined] [--no-mut] [api|present|events|thread|lock|two|overflow|kill|killwait|killlock|multi|fake|reap|foreign|fork|guest|plant]..." >&2; exit 2; }
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--host) shift; ARCH=${1:-}; case "$ARCH" in arm64 | x86_64) ;; *) usage ;; esac ;;
 	--san) shift; case "${1:-}" in address | thread | undefined) SAN=(-fsanitize="$1") ;; *) usage ;; esac ;;
 	--no-mut) MUTS=0 ;;
-	api | present | events | thread | lock | two | overflow | kill | killwait | killlock | multi | fake | reap | foreign | fork | guest) SECTIONS+=("$1") ;;
+	api | present | events | thread | lock | two | overflow | kill | killwait | killlock | multi | fake | reap | foreign | fork | guest | plant) SECTIONS+=("$1") ;;
 	*) usage ;;
 	esac
 	shift
 done
-[ ${#SECTIONS[@]} -gt 0 ] || SECTIONS=(api present events thread lock two overflow kill killwait killlock multi fake reap guest)
+[ ${#SECTIONS[@]} -gt 0 ] || { SECTIONS=(api present events thread lock two overflow kill killwait killlock multi fake reap guest); [ ${#SAN[@]} -eq 0 ] || SECTIONS+=(plant); }
 RUN="$(mktemp -d "${TMPDIR:-/tmp}/dh-client-$ARCH.XXXXXX")" || exit 2
 trap '[ -n "${DH_KEEP:-}" ] || rm -rf "$RUN"' EXIT
 SRC="$RUN/src"; mkdir "$SRC" || exit 2
@@ -36,6 +36,8 @@ bad=0; n=0; nm=0
 # client is built with TSan; the provider's own threads are covered by window.sh under TSan.
 PSAN=(); [ "${SAN[*]:-}" = "-fsanitize=thread" ] || PSAN=(${SAN[@]+"${SAN[@]}"})
 CF=(-arch "$ARCH" -g -O2 -Wall -Wextra -Werror -Wno-unused-parameter -Wno-gnu-statement-expression)
+# UBSan must end the program at its first report: it does not by itself, and a report in a log nobody reads is no report
+[ "${SAN[*]:-}" != "-fsanitize=undefined" ] || CF+=(-fno-sanitize-recover=undefined)
 core() { # the provider's core, in dir $1: the window kind in kinds[]; and, while the window provider (W6b) still has its own copies of audio's calls, a copy of dh_window.c that uses the real ones
 	python3 -I - "$1" << 'PYEND'
 import sys
@@ -65,19 +67,41 @@ build() { # dir: the provider and the test, from the sources in dir
 # The test runs in its own process group with the slot's descriptor 9 closed, and a watcher (which has outlived nothing but the test) ends the whole group when the test
 # is gone, by the alarm, by KILL or by anything else: the provider it spawned is in the group, so no provider outlives its test.
 runmode() {
-	perl -e 'setpgrp(0, 0); alarm shift; exec @ARGV' "${4:-240}" "$1/win_client" "$2" "$1/dh-provider" "$1/$2.log" ${VAR:+"$VAR"} 9>&- > "$3" 2>&1 &
+	perl -e 'setpgrp(0, 0); alarm shift; exec @ARGV' "${4:-240}" "$1/win_client" "$2" "$1/dh-provider" "$1/$2${VAR:+-$VAR}.log" ${VAR:+"$VAR"} 9>&- > "$3" 2>&1 &
 	local pid=$!
 	[ "${NOWATCH:-}" = 1 ] || ( while kill -0 "$pid" 2>/dev/null; do sleep 1; done; kill -KILL -- "-$pid" 2>/dev/null ) 9>&- > /dev/null 2>&1 &
 	wait "$pid"
+}
+# A sanitizer report or a provider that ended by itself is a failure whatever the case lines say: the test program's stderr goes to the provider's log, and UBSan does not end
+# a program. Both files are searched after every mode, green or red. PROVIDER DIED is only printed for an end that the test did not cause (kill_provider says so).
+scan() { # OUT LOG MODE
+	local hit; hit=$(grep -h -m3 -E 'Sanitizer|runtime error:' "$1" "$2" 2>/dev/null | cut -c1-160)
+	[ -z "$hit" ] || { echo "FAIL $3: a sanitizer report: $hit"; bad=$((bad + 1)); }
+	hit=$(grep -m1 '^PROVIDER DIED' "$1" 2>/dev/null)
+	[ -z "$hit" ] || { echo "FAIL $3: $hit"; bad=$((bad + 1)); }
+}
+# plant MODE FILE LABEL OLD NEW: a defect that only a sanitizer sees, in a build whose provider has the sanitizer too (also TSan): caught when the scan finds its report, whatever
+# the case lines say. It proves that the scan can turn a run red in which every case is ok.
+plant() {
+	local m=$1 file=$2 label=$3 dir="$RUN/plant-$((++nm))" ok hit
+	local -a PSAN=(${SAN[@]+"${SAN[@]}"})
+	python3 -I "$MUT" "$SRC" "$dir" "$file" "$4" "$5" || { echo "FAIL harness: plant $nm does not apply"; bad=$((bad + 1)); return; }
+	build "$dir" || { echo "NOT CAUGHT (does not build): $label: $(head -5 "$dir/build.log")"; bad=$((bad + 1)); return; }
+	runmode "$dir" "$m" "$dir/out" 120
+	ok=$(grep -c '^ok ' "$dir/out")
+	hit=$(grep -h -m1 -E 'Sanitizer|runtime error:' "$dir/out" "$dir/$m.log" 2>/dev/null | cut -c1-100)
+	if [ -n "$hit" ]; then echo "caught: $label ($ok case lines ok, report: $hit)"; else echo "NOT CAUGHT: $label ($ok case lines ok)"; bad=$((bad + 1)); fi
 }
 section() { # mode expected_cases
 	local m=$1 want=$2 out="$RUN/out-$1${VAR:+-$VAR}" rc sd=${SD:-$SRC}
 	echo "== $m${VAR:+ $VAR} ($ARCH${SAN[*]:+ ${SAN[*]}})"
 	if [ ! -x "$sd/win_client" ]; then build "$sd" || { echo "FAIL build: $(head -8 "$sd/build.log")"; bad=$((bad + 1)); return; }; fi
 	runmode "$sd" "$m" "$out"; rc=$?
+	local lg="$sd/$m${VAR:+-$VAR}.log"
 	grep -v '^ok ' "$out" | grep -v '^CASES'
+	scan "$out" "$lg" "$m${VAR:+ $VAR}"
 	local got; got=$(grep -c '^ok ' "$out"); n=$((n + got))
-	[ $rc -eq 0 ] && [ "$got" -eq "$want" ] || { echo "FAIL $m: exit $rc, $got ok cases, expected $want"; grep -m3 -E 'Sanitizer|SUMMARY|FATAL' "$out" "$sd/$m.log"; bad=$((bad + 1)); }
+	[ $rc -eq 0 ] && [ "$got" -eq "$want" ] || { echo "FAIL $m: exit $rc, $got ok cases, expected $want"; grep -m3 -E 'Sanitizer|SUMMARY|FATAL' "$out" "$lg"; bad=$((bad + 1)); }
 	grep -q '^CASES' "$out" || { echo "FAIL $m: ended early"; bad=$((bad + 1)); }
 	echo "$m: $got cases ok"
 }
@@ -248,6 +272,20 @@ int32_t dh_present('
 	fork)
 		# red until the channel table has an owner pid (audio's M2)
 		section fork 7
+		;;
+	plant)
+		echo "== plant (${SAN[*]:-no sanitizer})"
+		case "${SAN[*]:-}" in
+		-fsanitize=thread)
+			plant api dh_provider.c "a data race in the provider only" '	int test = 0, offscreen = 0, bad = 0, hostcheck = 0;' '	int test = 0, offscreen = 0, bad = 0, hostcheck = 0;
+	{ static int racy; dispatch_group_t g = dispatch_group_create(); for (int i = 0; i < 2; i++) dispatch_group_async(g, dispatch_get_global_queue(0, 0), ^{ for (int j = 0; j < 100000; j++) racy++; }); dispatch_group_wait(g, DISPATCH_TIME_FOREVER); }' ;;
+		-fsanitize=undefined)
+			plant api dh_provider.c "a signed overflow in the provider only" '	int test = 0, offscreen = 0, bad = 0, hostcheck = 0;' '	int test = 0, offscreen = 0, bad = 0, hostcheck = 0;
+	{ volatile int big = 0x7fffffff; big = big + argc; }'
+			plant api win_client.c "a signed overflow in the client only" '	setvbuf(stdout, 0, _IOLBF, 0);' '	setvbuf(stdout, 0, _IOLBF, 0);
+	{ volatile int big = 0x7fffffff; big = big + argc; }' ;;
+		*) echo "ok   nothing planted for this sanitizer" ;;
+		esac
 		;;
 	guest)
 		LS="$MLDR/libsystem"
