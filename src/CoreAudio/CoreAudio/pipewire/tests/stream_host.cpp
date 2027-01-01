@@ -16,7 +16,7 @@
 #include <unistd.h>
 
 extern "C" void t_disconnect(darling_pw_stream* stream);
-extern "C" int t_unlocked, t_queued;
+extern "C" int t_unlocked, t_queued, t_watch;
 
 namespace {
 struct Client
@@ -226,6 +226,7 @@ int main(int, char** argv)
 	}
 	else if (scenario == "locked")
 	{
+		t_watch = 1;
 		s = play(*c);
 		running(*c, 10);
 		delete s;

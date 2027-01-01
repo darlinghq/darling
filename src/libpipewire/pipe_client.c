@@ -1319,8 +1319,9 @@ static const struct pw_stream_events stream_events = {
 };
 
 /* Realtime scheduling for the loop thread of an audio stream, from rtkit. Only PipeWire's code and ours runs on that
- * thread (a stream with callbacks of its caller does not get it). The loop lock must not inherit priorities: a caller
- * may hold it while it runs the program's code, which would then be realtime and killed by RLIMIT_RTTIME if it hangs. */
+ * thread (a stream with callbacks of its caller does not get it). The loop lock must not inherit priorities: a
+ * caller may hold it while it runs the program's code, which would then be realtime and killed by RLIMIT_RTTIME if
+ * it hangs. */
 #define RT_PRIORITY 10 /* under PipeWire's own data loop */
 #define RT_TIME_USEC 200000 /* the most rtkit accepts */
 #define RT_BUS_MS 500 /* for the bus to accept us, and again for its answer */
@@ -1460,8 +1461,8 @@ static const char* request_rtkit(int pid, int tid, int realtime)
 }
 
 /* One request at a time: after a failure the process does not ask for that kind again. The wait for another request
- * is short, so that a stream's destruction stays bounded and a child forked during a request, which inherits the locked mutex,
- * does not hang; a thread whose wait runs out stays at normal priority. Returns 1 when rtkit did it. */
+ * is short, so that a stream's destruction stays bounded and a child forked during a request, which inherits the locked
+ * mutex, does not hang; a thread whose wait runs out stays at normal priority. Returns 1 when rtkit did it. */
 static int ask_rtkit(struct rt_budget* budget, int pid, int tid, int realtime)
 {
 	struct timespec now;
