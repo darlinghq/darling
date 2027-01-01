@@ -3,6 +3,7 @@
 // One line per check: "ok   name" or "FAIL name: got X, want Y". Host program; dhb.sh builds and runs it.
 #pragma once
 #include <stdio.h>
+#include <string>
 #include <CarbonCore/MacErrors.h>
 #include <memory>
 #include <unordered_map>
@@ -10,8 +11,8 @@
 
 extern Fake *fake;
 extern int failed, ran;
-#define CHECK(name, got, want) do { long long g_ = (long long)(got), w_ = (long long)(want); ran++; \
-	if (g_ == w_) printf("ok   %s\n", name); else { failed++; printf("FAIL %s: got %lld, want %lld\n", name, g_, w_); } } while (0)
+#define CHECK(name, got, want) do { long long g_ = (long long)(got), w_ = (long long)(want); const std::string n_ = (name); ran++; \
+	if (g_ == w_) printf("ok   %s\n", n_.c_str()); else { failed++; printf("FAIL %s: got %lld, want %lld\n", n_.c_str(), g_, w_); } } while (0)
 
 // A new provider, short retry times.
 struct World
@@ -44,3 +45,4 @@ static inline UInt32 getSize(AudioHardwareImpl *o, AudioObjectPropertySelector s
 
 void link();
 void props();
+void streams();

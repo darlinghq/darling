@@ -168,10 +168,12 @@ void props()
 
 int main(int argc, char **argv)
 {
+	setvbuf(stdout, nullptr, _IOLBF, 0); // a crash must not eat the lines before it
 	const char *only = argc > 1 ? argv[1] : "";
 	auto on = [&](const char *n) { return !*only || !strcmp(only, n); };
 	if (on("link")) link();
 	if (on("props")) props();
+	if (on("streams")) streams();
 	printf("%d checks, %d failed\n", ran, failed);
 	return failed ? 1 : 0;
 }

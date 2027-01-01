@@ -22,7 +22,7 @@ struct Fake
 	std::map<uint32_t, Chan> ch;
 	uint32_t nextCh = 1, rate = 48000, period = 480, latencyUs = 20000, mode = 0;
 	int32_t connectRc = DH_OK, stickyWrite = DH_OK, stickyClock = DH_OK;
-	bool gone = false, partialOk = false, autoPlay = true, record = false;
+	bool gone = false, partialOk = false, autoPlay = true, record = false, overCount = false;
 	std::deque<int32_t> openScript, writeScript, clockScript; // the next results, then the model
 	std::atomic<int> connects{0}, opens{0}, closes{0}, writes{0}, clocks{0};
 	std::atomic<bool> quit{false};
@@ -83,6 +83,7 @@ struct Fake
 				if (record) { const float *f = static_cast<const float*>(buf) + size_t(*done) * k.channels; k.data.insert(k.data.end(), f, f + size_t(take) * k.channels); }
 				k.written += take; *done += take;
 			}
+			if (overCount) { *done += 5; return DH_OK; }
 			if (*done == frames) return DH_OK;
 			if (partialOk && *done) return DH_OK;
 			if (cv.wait_until(g, until) == std::cv_status::timeout) return DH_E_TIMEOUT;

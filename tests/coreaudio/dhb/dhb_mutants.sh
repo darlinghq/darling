@@ -1,18 +1,28 @@
 # SPDX-License-Identifier: GPL-3.0-only
-# Sourced by dhb.sh --mutants. mutant NAME FILE SED-EXPRESSION CHECK-THAT-MUST-FAIL
-mutant "rate of the provider unchecked" AudioHardwareImplDH.cpp 's/d.rate_hz < 8000 || d.rate_hz > 384000/false/' "rate 0: none"
-mutant "retry time ignored" AudioHardwareImplDH.cpp 's/if (Clock::now() < l.nextTry)/if (false)/' "asked once"
-mutant "provider gone is not final" AudioHardwareImplDH.cpp 's/if (rc == DH_E_PROVIDER_GONE)/if (false)/' "gone: not asked again"
-mutant "LIMIT is not retried" AudioHardwareImplDH.cpp 's/if (rc != DH_E_LIMIT || Clock::now() >= end)/if (true)/' "LIMIT then ok"
-mutant "the probe channel stays open" AudioHardwareImplDH.cpp 's/	DHGetApi().close(conn, ch);//' "and its close"
-mutant "dead is told twice" AudioHardwareImplDH.cpp 's/bool first = !l.dead \&\& !l.gone;/bool first = true;/' "dead: the second is not"
-mutant "a new format is dropped" AudioHardwareImplDH.cpp '/^void DHSetFormat/,/^}/ s/l.fmt = fmt;//' "a new format is kept"
-mutant "offscreen mode not read" AudioHardwareImplDH.cpp 's/l.offscreen = (mode \& DH_MODE_OFFSCREEN) != 0;/l.offscreen = false;/' "offscreen"
-mutant "no retry after no device" AudioHardwareImplDH.cpp 's/l.nextTry = Clock::now() + std::chrono::milliseconds(DHGetTuning().retryMs);/l.nextTry = Clock::time_point::max();/' "after the retry time the device is there"
-mutant "buffer size unchecked" AudioHardwareImplDHProps.cpp 's/if (!bpf || bytes % bpf || bytes \/ bpf < 128 || bytes \/ bpf > 2048)/if (false)/' "buffer size 0"
-mutant "foreign rate accepted" AudioHardwareImplDHProps.cpp 's/\&\& f->mSampleRate == m_asbd.mSampleRate/\&\& true/' "a foreign rate is refused"
-mutant "an input device is offered" AudioHardwareImplDHProps.cpp 's/return reply(ioDataSize, outData, \&none, sizeof(none));/return reply(ioDataSize, outData, \&dev, sizeof(dev));/' "default input: none"
-mutant "no device answers properties" AudioHardwareImplDHProps.cpp 's/if (a->mSelector != kAudioDevicePropertyDeviceIsAlive)/if (false)/' "no device: a property is a bad object"
-mutant "latency ignored" AudioHardwareImplDHProps.cpp 's/const UInt32 frames = UInt32(uint64_t(h.fmt.latencyUs) \* h.fmt.rate \/ 1000000u);/const UInt32 frames = 0;/' "latency in frames"
-mutant "a stream on the input scope" AudioHardwareImplDHProps.cpp 's/replyArray(ioDataSize, outData, \&stream, out ? 1 : 0, sizeof(stream))/replyArray(ioDataSize, outData, \&stream, 1, sizeof(stream))/' "none on the input scope"
-mutant "mono is refused" AudioHardwareImplDHProps.cpp 's/(f->mChannelsPerFrame == 1 || f->mChannelsPerFrame == 2)/f->mChannelsPerFrame == 2/' "mono accepted"
+# Sourced by dhb.sh --mutants. mutant NAME FILE SED-EXPRESSION CHECK-THAT-MUST-FAIL SECTION-TO-RUN
+mutant "rate of the provider unchecked" AudioHardwareImplDH.cpp 's/d.rate_hz < 8000 || d.rate_hz > 384000/false/' "rate 0: none" link
+mutant "retry time ignored" AudioHardwareImplDH.cpp 's/if (Clock::now() < l.nextTry)/if (false)/' "asked once" link
+mutant "provider gone is not final" AudioHardwareImplDH.cpp 's/if (rc == DH_E_PROVIDER_GONE)/if (false)/' "gone: not asked again" link
+mutant "LIMIT is not retried" AudioHardwareImplDH.cpp 's/if (rc != DH_E_LIMIT || Clock::now() >= end)/if (true)/' "LIMIT then ok" link
+mutant "the probe channel stays open" AudioHardwareImplDH.cpp 's/	DHGetApi().close(conn, ch);//' "and its close" link
+mutant "dead is told twice" AudioHardwareImplDH.cpp 's/bool first = !l.dead \&\& !l.gone;/bool first = true;/' "dead: the second is not" link
+mutant "a new format is dropped" AudioHardwareImplDH.cpp '/^void DHSetFormat/,/^}/ s/l.fmt = fmt;//' "a new format is kept" link
+mutant "offscreen mode not read" AudioHardwareImplDH.cpp 's/l.offscreen = (mode \& DH_MODE_OFFSCREEN) != 0;/l.offscreen = false;/' "offscreen" link
+mutant "no retry after no device" AudioHardwareImplDH.cpp 's/l.nextTry = Clock::now() + std::chrono::milliseconds(DHGetTuning().retryMs);/l.nextTry = Clock::time_point::max();/' "after the retry time the device is there" link
+mutant "buffer size unchecked" AudioHardwareImplDHProps.cpp 's/if (!bpf || bytes % bpf || bytes \/ bpf < 128 || bytes \/ bpf > 2048)/if (false)/' "buffer size 0" props
+mutant "foreign rate accepted" AudioHardwareImplDHProps.cpp 's/\&\& f->mSampleRate == m_asbd.mSampleRate/\&\& true/' "a foreign rate is refused" props
+mutant "an input device is offered" AudioHardwareImplDHProps.cpp 's/return reply(ioDataSize, outData, \&none, sizeof(none));/return reply(ioDataSize, outData, \&dev, sizeof(dev));/' "default input: none" props
+mutant "no device answers properties" AudioHardwareImplDHProps.cpp 's/if (a->mSelector != kAudioDevicePropertyDeviceIsAlive)/if (false)/' "no device: a property is a bad object" props
+mutant "latency ignored" AudioHardwareImplDHProps.cpp 's/const UInt32 frames = UInt32(uint64_t(h.fmt.latencyUs) \* h.fmt.rate \/ 1000000u);/const UInt32 frames = 0;/' "latency in frames" props
+mutant "a stream on the input scope" AudioHardwareImplDHProps.cpp 's/replyArray(ioDataSize, outData, \&stream, out ? 1 : 0, sizeof(stream))/replyArray(ioDataSize, outData, \&stream, 1, sizeof(stream))/' "none on the input scope" props
+mutant "mono is refused" AudioHardwareImplDHProps.cpp 's/(f->mChannelsPerFrame == 1 || f->mChannelsPerFrame == 2)/f->mChannelsPerFrame == 2/' "mono accepted" props
+mutant "a timeout forgets the frames taken" AudioHardwareStreamDH.cpp 's/written += n; p += n \* bpf; left -= n;/written += n; left -= n;/' "play: every frame in order" streams
+mutant "the time stamps leave out the silence" AudioHardwareStreamDH.cpp 's/dhclk_next_sample(&c, written, &next)/(next = int64_t(written), 0)/' "offscreen: after silence" streams
+mutant "a not started clock starts at boot" DHClock.h 's/c->ticks = now;/c->ticks = 0;/' "play: the clock is not started" streams
+mutant "the ring ignores the period" AudioHardwareImplDHIO.cpp 's/std::max(2 \* block, 2 \* period + block)/2 * block/' "ring for block 128, period 4096: granted" streams
+mutant "the rate of an open is not compared" AudioHardwareImplDHIO.cpp 's/if (d.rate_hz != rate)/if (false)/' "rate change: this start fails" streams
+mutant "no second open for a bigger period" AudioHardwareImplDHIO.cpp 's/if (d.period_frames != h.fmt.period \&\& d.ring_frames < ringFor(block, d.period_frames))/if (false)/' "new period: opened twice" streams
+mutant "a provider that over-counts is believed" AudioHardwareStreamDH.cpp 's/if (n > left) {/if (false) {/' "write reports more than it was given: the client is told" streams
+mutant "a failed stream is not announced" AudioHardwareImplDHIO.cpp 's/notifyPropertyChanged(kAudioDevicePropertyIOStoppedAbnormally);//' "write INVAL: the client is told" streams
+mutant "the channel of a bad open stays open" AudioHardwareImplDHIO.cpp 's/auto fail = \[\&\](OSStatus status) { DHGetApi().close(h.conn, ch); return done(status); };/auto fail = [\&](OSStatus status) { return done(status); };/' "rate 1e6 at start: its channel is closed" streams
+mutant "the rate of a running channel is not watched" AudioHardwareStreamDH.cpp 's/if (raw.rate_hz != m_p.rate) {/if (false) {/' "rate of a running channel changes: it ends" streams
