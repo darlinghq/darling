@@ -40,6 +40,7 @@ struct Fake
 	std::atomic<bool> quit{false};
 	std::thread player;
 	mach_timebase_info_data_t tb{};
+	std::atomic<uint64_t> lateNs{0}; // how late the block being made is (play)
 
 	Fake() { mach_timebase_info(&tb); player = std::thread([this] { play(); }); }
 	~Fake() { quit = true; cv.notify_all(); player.join(); }
@@ -167,19 +168,24 @@ struct Fake
 	// One device block: publish (T, F, K) of its START, then take what the ring has; silence pads the rest.
 	void block(Chan &k)
 	{
-		k.ticks = mach_absolute_time(); k.pubFrames = k.devFrames; k.pubConsumed = k.consumed;
+		k.ticks = mach_absolute_time() - uint64_t(lateNs) * tb.denom / tb.numer; k.pubFrames = k.devFrames; k.pubConsumed = k.consumed;
 		k.consumed += std::min<uint32_t>(uint32_t(k.written - k.consumed), k.period);
 		k.devFrames += k.period;
 	}
 	void play()
 	{
+		// Paced by an absolute schedule, not by a sleep after each block: on a loaded machine the device keeps its true rate (a sleep of one
+		// period after each block made it up to 30 % slow), and a late block is followed by the next one at once.
+		auto next = std::chrono::steady_clock::now();
 		while (!quit)
 		{
 			uint32_t p, r;
 			{ std::lock_guard<std::mutex> g(mu); p = period; r = rate; } // a test changes them under mu
-			if (!p || !r) { std::this_thread::sleep_for(std::chrono::milliseconds(1)); continue; }
-			std::this_thread::sleep_for(std::chrono::microseconds(uint64_t(p) * 1000000u / r));
+			if (!p || !r) { std::this_thread::sleep_for(std::chrono::milliseconds(1)); next = std::chrono::steady_clock::now(); continue; }
+			next += std::chrono::microseconds(uint64_t(p) * 1000000u / r);
+			std::this_thread::sleep_until(next);
 			std::lock_guard<std::mutex> g(mu);
+			lateNs = uint64_t(std::max<int64_t>(0, std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - next).count())); // the block is stamped when it was due
 			if (!autoPlay || (mode & DH_MODE_OFFSCREEN)) continue;
 			for (auto &c : ch) if (c.second.open) block(c.second);
 			cv.notify_all();

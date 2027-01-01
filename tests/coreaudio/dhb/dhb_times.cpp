@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // The time of the device: what getCurrentTime, translateTime and getNearestStartTime say, before, while and offscreen.
 #include "dhb_io.h"
+#include <functional>
 #include <cmath>
 #include <mach/mach_time.h>
 
@@ -301,6 +302,7 @@ static void skew(uint32_t period)
 static void lateClock(int ms)
 {
 	World w;
+	fake->period = 4096;
 	w.dev()->setBufferSize(8 * 128);
 	Io a, b;
 	const AudioDeviceIOProcID ia = mk(w, a), ib = mk(w, b);
@@ -308,7 +310,7 @@ static void lateClock(int ms)
 	w.dev()->start(ia, nullptr, 0);
 	sleepMs(20);
 	fake->clockDelayMs = 0;
-	w.dev()->start(ib, nullptr, 0);
+	w.dev()->start(ib, nullptr, 0); // the device's first block is 85 ms away (period 4096): until then the second stream has only the line
 	waitFor([&] { return hasTime(w); }, ms + 5000);
 	double last = -1, still = 0; long stillMax = 0; int back = 0;
 	auto lastMove = std::chrono::steady_clock::now();
@@ -326,13 +328,108 @@ static void lateClock(int ms)
 		beat();
 	}
 	(void)still;
-	int sback = 0;
-	{ std::lock_guard<std::mutex> g(b.mu); for (size_t i = 1; i < b.nowSample.size(); i++) sback += b.nowSample[i] < b.nowSample[i - 1]; }
+	int sback = 0; double stuckMax = 0;
+	{
+		std::lock_guard<std::mutex> g(b.mu);
+		uint64_t lastMoved = b.nowHost.empty() ? 0 : b.nowHost[0];
+		for (size_t i = 1; i < b.nowSample.size(); i++)
+		{
+			sback += b.nowSample[i] < b.nowSample[i - 1];
+			if (b.nowSample[i] > b.nowSample[i - 1]) lastMoved = b.nowHost[i];
+			stuckMax = std::max(stuckMax, hostToNs(b.nowHost[i] - lastMoved) / 1e6); // ms without progress
+		}
+	}
 	w.dev()->stop(ia); w.dev()->stop(ib);
 	const std::string n = "the older clock is " + std::to_string(ms) + " ms late: ";
 	CHECK(n + "the device time never goes back", back, 0);
 	CHECK(n + "it stands still for no longer than 40 ms", stillMax <= 40, 1);
 	CHECK(n + "the second stream's inNow never goes back", sback, 0);
+	CHECK(n + "the second stream's inNow moves on meanwhile (no 60 ms without progress)", stuckMax < 60, 1); // the clock of a late first stream puts the device's zero some 40 ms after the line that was extrapolated from the start: a short hold, then it goes on
 }
 
-void timesSection() { times(); line(); jitter(); skew(480); skew(4096); lateClock(100); lateClock(500); lateClock(2000); }
+
+// What a call of `io` finds: the device's time now, taken back to the host time of the call, minus the call's inNow.
+struct Err
+{
+	std::atomic<double> worst{0}, last{0};
+	std::atomic<int> seen{0};
+	void attach(World &w, Io &io, int from, std::function<void(int)> first = nullptr)
+	{
+		io.onCall = [this, &w, &io, from, first](int call) {
+			if (call == 1 && first) first(call);
+			AudioTimeStamp t;
+			if (call < from || w.dev()->getCurrentTime(&t) != 0) return;
+			double inNow; uint64_t h;
+			{ std::lock_guard<std::mutex> g(io.mu); inNow = io.nowSample.back(); h = io.nowHost.back(); }
+			const double d = std::abs(t.mSampleTime - inNow - hostToNs(t.mHostTime - h) * 48000 / 1e9);
+			last = d;
+			double w0 = worst; while (d > w0 && !worst.compare_exchange_weak(w0, d)) {}
+			seen++;
+		};
+	}
+};
+
+// The rules of the line, in the orders that matter. One period is 480 frames here; the slack is for a loaded machine.
+static void rules()
+{
+	{	// change of track: A plays a while, B starts, A stops before B has its first clock (held 120 ms)
+		World w;
+		w.dev()->setBufferSize(8 * 128);
+		Io a, b; Err eb;
+		const AudioDeviceIOProcID ia = mk(w, a), ib = mk(w, b);
+		w.dev()->start(ia, nullptr, 0);
+		waitFor([&] { return hasTime(w); });
+		sleepMs(1500); // the line is far from 0
+		fake->clockDelayMs = 120;
+		eb.attach(w, b, 1);
+		w.dev()->start(ib, nullptr, 0);
+		sleepMs(20);
+		fake->clockDelayMs = 0;
+		w.dev()->stop(ia);
+		waitFor([&] { return eb.seen >= 60; }, 20000);
+		const double t1 = cur(w).mSampleTime;
+		sleepMs(300);
+		const double moved = cur(w).mSampleTime - t1;
+		w.dev()->stop(ib);
+		CHECK("change of track: B's inNow is on the line (within a period)", eb.seen >= 60 && eb.worst <= 480 + 256, 1);
+		CHECK("change of track: the line is not 0 and runs at the nominal rate after A's stop", t1 > 48000 * 0.8 && moved > 0.85 * 0.3 * 48000, 1);
+	}
+	{	// A's first call takes 900 ms: B, started at 300 ms, gets its clock first; later A's clock comes
+		World w;
+		w.dev()->setBufferSize(8 * 128);
+		Io a, b; Err ea, eb;
+		const AudioDeviceIOProcID ia = mk(w, a), ib = mk(w, b);
+		ea.attach(w, a, 5, [](int) { sleepMs(900); });
+		eb.attach(w, b, 5);
+		w.dev()->start(ia, nullptr, 0);
+		sleepMs(300);
+		w.dev()->start(ib, nullptr, 0);
+		waitFor([&] { return ea.seen >= 60 && eb.seen >= 60; }, 30000);
+		sleepMs(500);
+		CHECK("A's first call is 900 ms: A is within a period of the line", ea.seen >= 60 && ea.worst <= 480 + 256, 1);
+		CHECK("A's first call is 900 ms: B is within a period of the line", eb.seen >= 60 && eb.worst <= 480 + 256, 1);
+		CHECK("A's first call is 900 ms: and still, after 500 ms more (B does not stay off the line)", ea.last <= 480 + 256 && eb.last <= 480 + 256, 1);
+		w.dev()->stop(ia); w.dev()->stop(ib);
+	}
+	{	// A stops while B runs (B started later): B does not move on the line
+		World w;
+		w.dev()->setBufferSize(8 * 128);
+		Io a, b; Err eb;
+		const AudioDeviceIOProcID ia = mk(w, a), ib = mk(w, b);
+		w.dev()->start(ia, nullptr, 0);
+		waitFor([&] { return hasTime(w); });
+		eb.attach(w, b, 5);
+		w.dev()->start(ib, nullptr, 0);
+		waitFor([&] { return eb.seen >= 30; }, 20000);
+		const double before = cur(w).mSampleTime;
+		w.dev()->stop(ia);
+		eb.worst = 0; eb.seen = 0;
+		waitFor([&] { return eb.seen >= 60; }, 20000);
+		const double after = cur(w).mSampleTime;
+		w.dev()->stop(ib);
+		CHECK("A stops: B stays within a period of the line", eb.worst <= 480 + 256, 1);
+		CHECK("A stops: the time does not go back", after > before, 1);
+	}
+}
+
+void timesSection() { times(); line(); jitter(); skew(480); skew(4096); lateClock(100); lateClock(500); lateClock(2000); rules(); }

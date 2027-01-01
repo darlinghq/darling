@@ -152,16 +152,14 @@ void AudioHardwareStreamDH::run()
 		if (dhclk_sample_at(&c, now, &nowSample) != 0) nowSample = 0;
 		// One time line for the device (deviceTimeAt). This stream's own offset to it is fixed with its FIRST PUBLISHED clock, not at its start:
 		// before that its clock says nothing about when its frames will play, and it gets the device's time as it is.
+		// The offset is fixed at this stream's own first clock, and only then is the clock published (the line follows published clocks).
+		if (started == 0 && !m_offSet)
+			fixOffset(m_dev->offsetAtFirstClock(now, c, nowSample, m_p.offscreen));
 		if (started == 0) publish(c);
 		double devNow = 0;
-		const bool oldest = m_dev->isReference(this); // nothing older runs: this stream is the line, with no offset
-		const bool haveDev = !oldest && m_dev->deviceTimeAt(now, &devNow, nullptr, false) && devNow > -9e18 && devNow < 9e18;
-		if (started == 0 && !m_offSet)
-		{
-			if (oldest) m_dev->deviceTimeAt(now, &devNow, nullptr, false); // makes the line follow this clock
-			if (oldest) fixOffset(0);
-			else if (haveDev) fixOffset(int64_t(devNow) - nowSample);
-		}
+		const bool real = m_dev->lineIsReal();
+		const bool first = m_dev->isReference(this) && !real; // nothing older and no line yet: this stream's own samples are the time
+		const bool haveDev = !first && m_dev->deviceTimeAt(now, &devNow, nullptr, false) && devNow > -9e18 && devNow < 9e18;
 		const bool own = offsetSet();
 		int64_t tNowS = nowSample, tOutS = next;
 		if (own) { const int64_t off = offset(); tNowS = nowSample + off; tOutS = next + off; }

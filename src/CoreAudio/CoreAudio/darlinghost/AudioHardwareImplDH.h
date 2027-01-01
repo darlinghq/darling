@@ -76,7 +76,9 @@ public:
 	// stream that has one; while that clock is late (or its stream has ended) the line goes on at the nominal rate, and a clock that comes
 	// back moves it by at most a tenth of the time since the last call, so the line never stands still and never goes back.
 	bool deviceTimeAt(uint64_t now, double *sample, uint64_t *nowUsed, bool needClock);
-	bool isReference(const AudioHardwareStreamDH *who); // no older stream runs: the line is this stream's own
+	bool isReference(const AudioHardwareStreamDH *who); // no older stream runs
+	bool lineIsReal();                                  // a clock has been seen since the device began to run
+	int64_t offsetAtFirstClock(uint64_t now, const dhclk_t &c, int64_t ownNowSample, bool offscreen); // the offset of a stream, at its own first clock
 	void seedLine(uint32_t rate); // the first stream of a run starts the line, so that a later stream has a time before any clock is there
 	void streamEnded(uint64_t seq, int end); // from the thread of a stream that gave up: its seq, and a DHEnd
 protected:
@@ -107,7 +109,8 @@ private:
 	mutable std::recursive_mutex m_bsMu; // m_bufferSize and m_asbd.mSampleRate: the base class has no lock for them; taken around its reads too
 	std::mutex m_timeMu; // the time line and its epoch; a leaf, nothing is called with it held
 	int64_t m_lastSample = INT64_MIN;
-	bool m_lineSet = false, m_lineReal = false; double m_line = 0, m_lineRate = 0; uint64_t m_lineHost = 0; // the device time line (deviceTimeAt), under m_timeMu
+	bool m_lineSet = false, m_lineReal = false, m_lineUsed = false; // used: a stream took a time from the seeded line before any clock
+	 double m_line = 0, m_lineRate = 0; uint64_t m_lineHost = 0; // the device time line (deviceTimeAt), under m_timeMu
 	uint64_t m_epoch = 0; // counts the restarts of the line: an answer that was read before one is not committed after it
 	void resetLine();
 	bool deviceClock(dhclk_t *c, int64_t *off, bool *offscreen, uint32_t *period, bool *anyRunning = nullptr); // the oldest running stream that has a clock

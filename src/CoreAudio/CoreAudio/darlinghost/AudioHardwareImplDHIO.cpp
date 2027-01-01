@@ -66,7 +66,7 @@ void AudioHardwareImplDH::resetLine()
 {
 	std::lock_guard<std::mutex> t(m_timeMu);
 	m_lastSample = INT64_MIN;
-	m_lineSet = m_lineReal = false;
+	m_lineSet = m_lineReal = m_lineUsed = false;
 	m_epoch++;
 }
 
@@ -441,6 +441,40 @@ bool AudioHardwareImplDH::isReference(const AudioHardwareStreamDH *who)
 	return true;
 }
 
+bool AudioHardwareImplDH::lineIsReal()
+{
+	std::lock_guard<std::mutex> t(m_timeMu);
+	return m_lineReal;
+}
+
+// The offset that puts a stream's sample time on the device's line, fixed once, at the stream's OWN first clock, whatever its place in the
+// order of starts. The first clock of all (a line that was never real) is the line: offset 0. A stream that is not first gets the line's
+// time now minus its own: also when it is the only one left after another ended (a change of track), and whichever clock came first.
+int64_t AudioHardwareImplDH::offsetAtFirstClock(uint64_t now, const dhclk_t &c, int64_t ownNowSample, bool offscreen)
+{
+	if (offscreen)
+	{	// a virtual clock: the line is that of the oldest stream that has a clock, if any
+		dhclk_t oc; int64_t oo, s; bool offs; uint32_t p;
+		if (!deviceClock(&oc, &oo, &offs, &p) || dhclk_sample_at(&oc, now, &s))
+			return 0;
+		return s + oo - ownNowSample;
+	}
+	const double rate = double(c.numer) * c.rate / (double(c.denom) * 1e9);
+	std::lock_guard<std::mutex> t(m_timeMu);
+	if (!m_lineReal && !m_lineUsed)
+	{ m_line = double(ownNowSample); m_lineHost = now; m_lineRate = rate; m_lineSet = m_lineReal = true; return 0; }
+	if (!m_lineReal)
+	{ m_lineRate = rate; m_lineReal = true; } // the seeded line is what the others have been given: it goes on, and this clock is aligned to it
+	const double cur = m_line + (now > m_lineHost ? double(now - m_lineHost) * m_lineRate : 0);
+	return int64_t(std::llround(cur)) - ownNowSample;
+}
+
+// THE TIME OF THE DEVICE, five rules. The line belongs to the device and to no stream.
+//  1. It never goes back.              2. It never stands still while a stream plays (a late clock: it goes on at the nominal rate).
+//  3. Two IOProcs are within one period of it once their clocks are in (each stream's offset is fixed at its own first clock).
+//  4. A stream that stops changes nothing for the others (no reference, no hand-over; it is reset when nothing runs).
+//  5. Drift is followed: every call corrects the line by the clock of the oldest stream that has one, by at most a tenth of the time since
+//     the last call.
 bool AudioHardwareImplDH::deviceTimeAt(uint64_t now, double *sample, uint64_t *nowUsed, bool needClock)
 {
 	dhclk_t c; int64_t off = 0; bool offs = false, running = false; uint32_t period = 0;
@@ -471,10 +505,11 @@ bool AudioHardwareImplDH::deviceTimeAt(uint64_t now, double *sample, uint64_t *n
 		if (!m_lineSet || !running || (needClock && !m_lineReal))
 			return false;   // nothing has a clock yet (for a caller that needs one), or nothing runs: no time
 		*sample = m_line + (n > m_lineHost ? double(n - m_lineHost) * m_lineRate : 0);
+		if (!m_lineReal) m_lineUsed = true;
 		return true;        // the clock is late: the line goes on at the nominal rate
 	}
 	if (!m_lineSet || !m_lineReal)
-	{ m_line = raw; m_lineHost = n; m_lineRate = rate; m_lineSet = m_lineReal = true; *sample = raw; return true; } // the first clock is the line
+	{ m_line = raw; m_lineHost = n; m_lineRate = rate; m_lineSet = m_lineReal = true; *sample = raw; return true; } // the first clock is the line (seldom: a stream's offset does it)
 	if (n > m_lineHost)
 	{
 		const double elapsed = double(n - m_lineHost) * m_lineRate, cur = m_line + elapsed;

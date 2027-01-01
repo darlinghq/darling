@@ -6,7 +6,7 @@ mutant "provider gone is not final" AudioHardwareImplDH.cpp 's/if (rc == DH_E_PR
 mutant "LIMIT is not retried" AudioHardwareImplDH.cpp 's/if (rc != DH_E_LIMIT || Clock::now() >= end)/if (true)/' "LIMIT then ok" link
 mutant "the probe channel stays open" AudioHardwareImplDH.cpp 's/^\t\tapi.close(conn, ch);//' "and its close" link
 mutant "dead is told twice" AudioHardwareImplDH.cpp 's/bool first = !l.dead \&\& !l.gone;/bool first = true;/' "dead: the second is not" link
-mutant "a new format is dropped" AudioHardwareImplDH.cpp '/^void DHSetFormat/,/^}/ s/l.fmt = fmt;//' "a new format is kept" link
+mutant "a new format is dropped" AudioHardwareImplDH.cpp 's/l.fmt = fmt; l.haveFmt = true;/l.haveFmt = true;/' "nominal rate of the provider" props
 mutant "offscreen mode not read" AudioHardwareImplDH.cpp 's/l.offscreen = (mode \& DH_MODE_OFFSCREEN) != 0;/l.offscreen = false;/' "offscreen" link
 mutant "no retry after no device" AudioHardwareImplDH.cpp 's/l.nextTry = Clock::now() + std::chrono::milliseconds(DHGetTuning().retryMs);/l.nextTry = Clock::time_point::max();/' "after the retry time the device is there" link
 mutant "buffer size unchecked" AudioHardwareImplDHProps.cpp 's/if (!bpf || bytes % bpf || bytes \/ bpf < 128 || bytes \/ bpf > 2048)/if (false)/' "buffer size 0" props
@@ -35,7 +35,7 @@ mutant "a forked child calls the provider" AudioHardwareImplDHIO.cpp 's/if (DHFo
 mutant "a stopped device has a time" AudioHardwareImplDHIO.cpp 's/return kAudioHardwareNotRunningError;/return noErr;/' "not running: no current time" times
 mutant "the time is known before the first callback" AudioHardwareStreamDH.cpp 's/if (started == 0) publish/if (started >= 0) publish/' "before the first device callback: no current time" times
 mutant "an offscreen time is extrapolated" AudioHardwareImplDHIO.cpp 's/const uint64_t now = offs ? c.ticks : mach_absolute_time();/const uint64_t now = mach_absolute_time();/' "offscreen: real time passes, the time does not" times
-mutant "a later stream has its own time" AudioHardwareImplDHIO.cpp 's/return s + oo - ownSample;/return (s + oo - ownSample) * 0;/' "two streams: the second stream's inNow is on the device's line" times
+mutant "a later stream has no offset to the line" AudioHardwareImplDHIO.cpp 's/return int64_t(std::llround(cur)) - ownNowSample;/return 0;/' "change of track: B's inNow is on the line (within a period)" times
 mutant "a start time is not rounded" AudioHardwareImplDHIO.cpp 's/(s + p - 1) \/ p \* p/s/' "nearest: ahead: the next block at or after it" times
 mutant "an input start is accepted" AudioHardwareImplDHIO.cpp 's/if (flags \& kDHStartTimeIsInput)/if (false)/' "nearest: an input start is refused" times
 mutant "the device always runs" AudioHardwareImplDHProps.cpp 's/running() ? 1 : 0/1/' "not running: DeviceIsRunning 0" times
@@ -49,7 +49,6 @@ mutant "an end takes any running stream" AudioHardwareImplDHIO.cpp 's/r.second.s
 mutant "no call gate" AudioHardwareStreamDH.cpp 's/if (m_stop) break; \/\/ the flag, under the gate/;/' "stop of another stream from an IOProc: no call begins after it returned" life
 mutant "a failed thread closes the channel twice" AudioHardwareImplDHIO.cpp 's/stream->requestStop(); \/\/ closes the channel, once: the destructor finds it closed/DHGetApi().close(h.conn, ch);/' "no thread for the stream: its channel is closed once" life
 mutant "the stamps of a later stream have no offset" AudioHardwareStreamDH.cpp 's/const int64_t off = offset();/const int64_t off = 0;/' "two streams: the second stream's inNow is on the device's line" times
-mutant "a younger stream does not wait for the older clock" AudioHardwareStreamDH.cpp 's/i < 200 \&\& !m_stop/i < 0 \&\& !m_stop/' "two streams, the older one's clock is late: the second stream's inNow is on the device's line" times
 mutant "a reading across a restart is kept" AudioHardwareImplDHIO.cpp 's/if (epoch != m_epoch)/if (epoch != m_epoch \&\& false)/' "a reading across a stop and a start is not kept" times
 mutant "a start time is the request only" AudioHardwareImplDHIO.cpp 's/std::max(uint64_t(t.mSampleTime), uint64_t(std::max(0.0, now.mSampleTime)))/uint64_t(t.mSampleTime) + uint64_t(now.mSampleTime - now.mSampleTime)/' "nearest: a request in the past gives the next block from now, not the request" times
 mutant "the generation is not counted" AudioHardwareImplDH.cpp 's/l.gen++;/;/' "a new rate is a new generation" link
@@ -61,8 +60,7 @@ mutant "a missing device has every property" AudioHardwareImplDHProps.cpp 's/ret
 mutant "no device from get_device is a device" AudioHardwareImplDH.cpp 's/if (!(i.flags \& DHA_DEVICE_PRESENT))/if (false)/' "get_device: no device (DH_OK, flags 0) is no device" devices
 mutant "get_device is not used" AudioHardwareImplDH.cpp 's/^\tif (api.get_device)$/\tif (false)/' "get_device: asked once, no channel opened" devices
 mutant "the rate of the second open is not compared" AudioHardwareImplDHIO.cpp 's/^\t\tif (d.rate_hz != rate)$/\t\tif (false)/' "new period and a new rate at the second open: the start fails" streams
-mutant "the time of the device may go back" AudioHardwareImplDHIO.cpp 's/s = dhclk_mono_s(\&m_lastSample, s + off);/s = s + off;/' "jittering snapshots: getCurrentTime never goes back" times
-mutant "inNow may go back" AudioHardwareStreamDH.cpp 's/nowSample = dhclk_mono_s(\&nowSampleLast, nowSample);/;/' "jittering snapshots: inNow never goes back" times
+mutant "inNow may go back" AudioHardwareStreamDH.cpp 's/tNowS = dhclk_mono_s(\&nowSampleLast, tNowS);/;/' "jittering snapshots: inNow never goes back" times
 mutant "the output host time may go back" AudioHardwareStreamDH.cpp 's/hostNext = dhclk_mono(\&hostLast, hostNext);/;/' "jittering snapshots: the output host time never goes back" times
 mutant "a restart keeps the old line" AudioHardwareImplDHIO.cpp 's/m_lastSample = INT64_MIN;/;/' "the restarted device has its own time, not the old line" times
 mutant "translate leaves out the offset (sample to host)" AudioHardwareImplDHIO.cpp 's/int64_t(in->mSampleTime) - off/int64_t(in->mSampleTime)/' "translate with an offset: the sample of now is about the host time of now" times
