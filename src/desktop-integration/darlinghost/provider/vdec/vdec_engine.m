@@ -515,7 +515,7 @@ static void destroy(vdec_engine *e)
 	free(e);
 }
 
-void vdec_engine_close(vdec_engine *e)
+void vdec_engine_close_stats(vdec_engine *e, vdec_engine_stats *out)
 {
 	atomic_store(&e->stop, 1);
 	e->io.wake(e->io.ctx);
@@ -526,6 +526,8 @@ void vdec_engine_close(vdec_engine *e)
 	/* After a completed drain every decode call has had its callback; a mismatch means the drain was skipped. */
 	if (!atomic_load(&e->drain_timeouts) && atomic_load(&e->cb_calls) != atomic_load(&e->decode_calls))
 		fatal("close with callbacks outstanding");
+	if (out)
+		vdec_engine_stats_get(e, out); /* both threads are gone: nothing counts after this */
 	vdec_vt *h = e->vt;
 	pthread_mutex_lock(&h->lock);
 	h->closed = 1;
@@ -533,6 +535,11 @@ void vdec_engine_close(vdec_engine *e)
 	pthread_mutex_unlock(&h->lock);
 	destroy(e);
 	vt_release(h);
+}
+
+void vdec_engine_close(vdec_engine *e)
+{
+	vdec_engine_close_stats(e, NULL);
 }
 
 static int spawn(pthread_t *t, void *(*fn)(void *), void *arg)

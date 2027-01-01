@@ -90,6 +90,8 @@ void vdec_engine_stats_get(vdec_engine *e, vdec_engine_stats *s);
  * flight come back DROPPED) and Invalidate is left to a background block, so the close-time drain adds no second 2 s. close()
  * therefore returns within 2 s plus at most one VideoToolbox call that was already in flight. */
 void vdec_engine_close(vdec_engine *e);
+/* The same, and *out (may be NULL) gets the final counts, read after both threads have ended. */
+void vdec_engine_close_stats(vdec_engine *e, vdec_engine_stats *out);
 #ifdef DH_TEST_HOOKS
 /* Waits up to secs for such background blocks to end; 1 when none is left. For tests and leak checks. */
 int vdec_engine_wait_background(int secs);
