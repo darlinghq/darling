@@ -59,7 +59,6 @@ static void destroy(struct dh_cchan *c)
 static int32_t check_desc(const dh_cregion_desc *reg, uint32_t n, const mach_port_t *rx, const mach_port_t *tx)
 {
 	mach_port_t all[2 * DH_CCHAN_BELLS];
-	if (n > DH_CCHAN_MAX_REGIONS || (n && !reg)) return DH_E_INVAL;
 	for (uint32_t i = 0; i < n; i++) {
 		if (!reg[i].id || !reg[i].size || reg[i].size % UNIT || !(reg[i].prot & DH_MAP_READ) || (reg[i].prot & ~(DH_MAP_READ | DH_MAP_WRITE)) || !MACH_PORT_VALID(reg[i].entry)) return DH_E_INVAL;
 		for (uint32_t j = 0; j < i; j++) if (reg[j].id == reg[i].id) return DH_E_INVAL;
@@ -72,16 +71,17 @@ static int32_t check_desc(const dh_cregion_desc *reg, uint32_t n, const mach_por
 
 int32_t dh_cchan_add(uint32_t conn, uint32_t ch, const dh_cregion_desc *reg, uint32_t n, const mach_port_t *bell_rx, const mach_port_t *bell_tx, void *kind, void (*free_kind)(void *))
 {
+	if (n > DH_CCHAN_MAX_REGIONS || (n && !reg)) return DH_E_INVAL; // nothing is taken over: the list cannot be read
 	struct dh_cchan *c = calloc(1, sizeof *c);
 	int32_t r = c ? check_desc(reg, n, bell_rx, bell_tx) : DH_E_PROVIDER;
 	if (!c) { // nothing to hang the rights on: release them here
-		for (uint32_t i = 0; reg && i < n && i < DH_CCHAN_MAX_REGIONS; i++) dh_cregion_release(reg[i].entry);
+		for (uint32_t i = 0; i < n; i++) dh_cregion_release(reg[i].entry);
 		for (int i = 0; i < DH_CCHAN_BELLS; i++) { mach_port_t a = bell_rx ? bell_rx[i] : MACH_PORT_NULL, b = bell_tx ? bell_tx[i] : MACH_PORT_NULL; dh_cchan_bell_free(&a, &b); }
 		if (free_kind) free_kind(kind);
 		return r;
 	}
 	// The record owns what the description lists, also when it is bad: destroy() releases it all, once per listing.
-	c->conn = conn; c->ch = ch; c->n = n <= DH_CCHAN_MAX_REGIONS && reg ? n : 0; c->kind = kind; c->free_kind = free_kind;
+	c->conn = conn; c->ch = ch; c->n = n; c->kind = kind; c->free_kind = free_kind;
 	c->reg = calloc(c->n ? c->n : 1, sizeof *c->reg);
 	if (!c->reg) { c->n = 0; r = DH_E_PROVIDER; }
 	for (uint32_t i = 0; i < c->n; i++) c->reg[i] = (struct region){ .id = reg[i].id, .size = reg[i].size, .prot = reg[i].prot, .internal = reg[i].internal != 0, .entry = reg[i].entry };

@@ -23,7 +23,9 @@ typedef struct dh_cchan dh_cchan;
 typedef struct { uint32_t id; mach_port_t entry; uint32_t size, prot, internal; } dh_cregion_desc; // prot: the largest protection dh_map may ask for
 
 // Registers channel ch (0: the connection queue; the provider's handle for that queue is the kind's business) of connection conn. n may be 0
-// (the kind maps what it needs itself with dh_cregion_map and keeps it in its own state). The record takes over, in EVERY case, also when add fails:
+// (the kind maps what it needs itself with dh_cregion_map and keeps it in its own state). The record takes over, in EVERY case, also when add fails, except one:
+// more than DH_CCHAN_MAX_REGIONS regions, or reg NULL with n above 0, is a programming error: add returns DH_E_INVAL at once and takes over NOTHING (the
+// caller keeps every entry, bell and the kind's state, and free_kind does not run). Otherwise add takes over:
 //   reg[i].entry, a send right to the memory entry;
 //   bell_rx[i], a receive right, the channel's doorbell i (dh_cchan_bell_new makes them), or MACH_PORT_NULL; bell_tx[i], a send right to the
 //   provider's doorbell i, or MACH_PORT_NULL. The arrays have DH_CCHAN_BELLS entries, or are NULL. Every name that is not NULL must be distinct;
