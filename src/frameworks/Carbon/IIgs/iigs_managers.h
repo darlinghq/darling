@@ -79,6 +79,14 @@ struct iigs_managers {
 		struct iigs_menu_bar *bars, *system, *current;
 	} menus;
 
+	struct {
+		bool started, any_alert;
+		uint16_t stage, alert;    /* of the last alert: its stage from 0 to 3, and its ID */
+		uint32_t font, sound;     /* of SetDAFont and ErrorSound, or 0 */
+		uint8_t texts[4][256];    /* of ParamText */
+		struct iigs_dialog *list;
+	} dialogs;
+
 	bool auxiliary; /* QuickDraw II Auxiliary is started. */
 };
 
@@ -88,7 +96,7 @@ void iigs_managers_destroy(struct iigs_managers *managers);
 bool iigs_managers_register(struct iigs_managers *managers, struct iigs_dispatch *dispatch);
 
 extern const struct iigs_handler_table iigs_event_handlers, iigs_window_handlers, iigs_auxiliary_handlers, iigs_font_handlers,
-	iigs_line_handlers, iigs_control_handlers, iigs_menu_handlers;
+	iigs_line_handlers, iigs_control_handlers, iigs_menu_handlers, iigs_dialog_handlers;
 
 /* Every call of a tool set on top of the windows begins with it: what the program has drawn into the screen since the last call is no
  * damage to repair, and the background of new parts of windows is the program's.
@@ -148,6 +156,9 @@ uint16_t iigs_line_do(struct iigs_managers *managers, uint32_t handle, enum iigs
 void iigs_line_set_text(struct iigs_managers *managers, uint32_t handle, const uint8_t *text, uint32_t length);
 /* The rectangles of the record move by h and v. */
 void iigs_line_move(struct iigs_managers *managers, uint32_t handle, short h, short v);
+void iigs_line_place(struct iigs_managers *managers, uint32_t handle, const Rect *rect);
+/* The text as a Pascal string */
+void iigs_line_text(struct iigs_managers *managers, uint32_t handle, uint8_t string[256]);
 void iigs_line_select(struct iigs_managers *managers, uint32_t handle, uint16_t from, uint16_t to);
 void iigs_lines_close(struct iigs_managers *managers);
 /* Draws text in a rectangle of the current port, with wrap as LETextBox2 does. */
@@ -166,5 +177,8 @@ void iigs_controls_close(struct iigs_managers *managers);
 /* The content of a window has another size, or the window has been activated or deactivated (tmCRedraw). */
 bool iigs_controls_sized(struct iigs_invocation *call, struct iigs_managers *managers, uint32_t window);
 bool iigs_controls_activated(struct iigs_invocation *call, struct iigs_managers *managers, uint32_t window, bool active);
+
+/* A window goes, and with it the dialog that it may be. */
+void iigs_dialog_gone(struct iigs_managers *managers, uint32_t window);
 
 #endif
