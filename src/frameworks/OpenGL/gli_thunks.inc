@@ -2940,52 +2940,60 @@ static void gli_pn_trianglesf_ATI(GLIContext rend, GLenum a0, GLfloat a1) {
 }
 static void gli_gen_fences_APPLE(GLIContext rend, GLsizei a0, GLuint *a1) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLsizei, GLuint *)) gli_host(463))(a0, a1);
+    extern void override_glGenFencesAPPLE(GLsizei, GLuint *);
+    override_glGenFencesAPPLE(a0, a1);
     if (acquired == 2)
         gl_release_transient();
 }
 static void gli_delete_fences_APPLE(GLIContext rend, GLsizei a0, const GLuint *a1) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLsizei, const GLuint *)) gli_host(464))(a0, a1);
+    extern void override_glDeleteFencesAPPLE(GLsizei, const GLuint *);
+    override_glDeleteFencesAPPLE(a0, a1);
     if (acquired == 2)
         gl_release_transient();
 }
 static void gli_set_fence_APPLE(GLIContext rend, GLuint a0) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLuint)) gli_host(465))(a0);
+    extern void override_glSetFenceAPPLE(GLuint);
+    override_glSetFenceAPPLE(a0);
     if (acquired == 2)
         gl_release_transient();
 }
 static GLboolean gli_is_fence_APPLE(GLIContext rend, GLuint a0) {
     int acquired = gli_enter(rend);
-    GLboolean result = ((GLboolean (*)(GLuint)) gli_host(466))(a0);
+    extern GLboolean override_glIsFenceAPPLE(GLuint);
+    GLboolean result = override_glIsFenceAPPLE(a0);
     if (acquired == 2)
         gl_release_transient();
     return result;
 }
 static GLboolean gli_test_fence_APPLE(GLIContext rend, GLuint a0) {
     int acquired = gli_enter(rend);
-    GLboolean result = ((GLboolean (*)(GLuint)) gli_host(467))(a0);
+    extern GLboolean override_glTestFenceAPPLE(GLuint);
+    GLboolean result = override_glTestFenceAPPLE(a0);
     if (acquired == 2)
         gl_release_transient();
     return result;
 }
 static void gli_finish_fence_APPLE(GLIContext rend, GLuint a0) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLuint)) gli_host(468))(a0);
+    extern void override_glFinishFenceAPPLE(GLuint);
+    override_glFinishFenceAPPLE(a0);
     if (acquired == 2)
         gl_release_transient();
 }
 static GLboolean gli_test_object_APPLE(GLIContext rend, GLenum a0, GLuint a1) {
     int acquired = gli_enter(rend);
-    GLboolean result = ((GLboolean (*)(GLenum, GLuint)) gli_host(469))(a0, a1);
+    extern GLboolean override_glTestObjectAPPLE(GLenum, GLuint);
+    GLboolean result = override_glTestObjectAPPLE(a0, a1);
     if (acquired == 2)
         gl_release_transient();
     return result;
 }
 static void gli_finish_object_APPLE(GLIContext rend, GLenum a0, GLuint a1) {
     int acquired = gli_enter(rend);
-    ((void (*)(GLenum, GLuint)) gli_host(470))(a0, a1);
+    extern void override_glFinishObjectAPPLE(GLenum, GLint);
+    override_glFinishObjectAPPLE(a0, a1);
     if (acquired == 2)
         gl_release_transient();
 }

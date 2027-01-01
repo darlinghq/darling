@@ -804,6 +804,9 @@ struct _CGLContextObject {
     struct vertex_state *vertex_state;
     struct vertex_element default_element;
     int in_begin;
+    struct apple_fence *apple_fences;
+    GLuint next_fence;
+    int fence_backend;
     // What the drawable showed last, once a texture was made of it (see "Surface textures" below).
     struct surface_image *surface_image;
     struct apple_pixel_store apple_pixel_store;
@@ -3269,6 +3272,9 @@ static CGLError createContext(CGLPixelFormatObj pixelFormat, CGLContextObj share
     context->vertex_state = NULL;
     context->default_element = (struct vertex_element) { NULL, GL_UNSIGNED_INT, GL_FALSE };
     context->in_begin = 0;
+    context->apple_fences = NULL;
+    context->next_fence = 1;
+    context->fence_backend = 0;
     ensure_host_gl();
     context->rend = (GLIContext) context;
     memcpy(&context->disp, gli_template, sizeof(context->disp));
@@ -3384,6 +3390,7 @@ static void forgetSurfaceBindings(CGLContextObj context);
 static void finishUnflushedBindings(CGLContextObj context, GLuint texture);
 static void freeProfileStrings(struct cgl_profile_strings *strings);
 static void deleteKept(CGLContextObj context);
+static void deleteAppleFences(CGLContextObj context);
 
 
 
@@ -3392,8 +3399,10 @@ static CGLError release_context(CGLContextObj context) {
         return kCGLBadContext;
     }
 
-    if (__atomic_load_n(&context->retain_count, __ATOMIC_ACQUIRE) == 1)
+    if (__atomic_load_n(&context->retain_count, __ATOMIC_ACQUIRE) == 1) {
+        deleteAppleFences(context);
         deleteKept(context);
+    }
 
     // Do not free a context while EGL/TLS still identify it as current.
     // A failed unbind leaves ownership with the caller for a later retry.
@@ -3679,6 +3688,17 @@ void glFinishRenderAPPLE(void) {
     X(glFinish) \
     X(glHint) \
     X(glFenceSync) \
+    X(glDeleteSync) \
+    X(glClientWaitSync) \
+    X(glGenFencesNV) \
+    X(glDeleteFencesNV) \
+    X(glSetFenceNV) \
+    X(glFinishFenceNV) \
+    X(glTestFenceNV) \
+    X(glIsTexture) \
+    X(glIsVertexArray) \
+    X(glIsBuffer) \
+    X(glIsRenderbuffer) \
     X(glStencilFuncSeparate) \
     X(glStencilOpSeparate) \
     X(glVertexPointer) \
@@ -3837,6 +3857,17 @@ CGL_HOST_GL_CALL_VOID(glStencilOpSeparate, (GLenum face, GLenum sfail, GLenum dp
                      (face, sfail, dpfail, dppass))
 CGL_HOST_GL_CALL_VOID(glStencilFuncSeparate, (GLenum face, GLenum func, GLint ref, GLuint mask),
                      (face, func, ref, mask))
+CGL_HOST_GL_CALL_VOID(glDeleteSync, (GLsync sync), (sync))
+CGL_HOST_GL_CALL(GLenum, glClientWaitSync, (GLsync sync, GLbitfield flags, GLuint64 timeout), (sync, flags, timeout))
+CGL_HOST_GL_CALL_VOID(glGenFencesNV, (GLsizei n, GLuint *names), (n, names))
+CGL_HOST_GL_CALL_VOID(glDeleteFencesNV, (GLsizei n, const GLuint *names), (n, names))
+CGL_HOST_GL_CALL_VOID(glSetFenceNV, (GLuint name, GLenum condition), (name, condition))
+CGL_HOST_GL_CALL_VOID(glFinishFenceNV, (GLuint name), (name))
+CGL_HOST_GL_CALL(GLboolean, glTestFenceNV, (GLuint name), (name))
+CGL_HOST_GL_CALL(GLboolean, glIsTexture, (GLuint name), (name))
+CGL_HOST_GL_CALL(GLboolean, glIsVertexArray, (GLuint name), (name))
+CGL_HOST_GL_CALL(GLboolean, glIsBuffer, (GLuint name), (name))
+CGL_HOST_GL_CALL(GLboolean, glIsRenderbuffer, (GLuint name), (name))
 CGL_HOST_GL_CALL(GLsync, glFenceSync, (GLenum condition, GLbitfield flags), (condition, flags))
 CGL_HOST_GL_CALL_VOID(glDeleteTextures, (GLsizei n, const GLuint *textures), (n, textures))
 CGL_HOST_GL_CALL_VOID(glBindTexture, (GLenum target, GLuint texture), (target, texture))
@@ -4714,7 +4745,7 @@ static int providedHere(const char *name) {
         || (!cgl_gles_mode && (!strcmp(name, "GL_APPLE_rgb_422") || !strcmp(name, "GL_APPLE_row_bytes")
                                || !strcmp(name, "GL_APPLE_texture_range")
                                || !strcmp(name, "GL_APPLE_vertex_array_object")
-                               || !strcmp(name, "GL_APPLE_element_array")));
+                               || !strcmp(name, "GL_APPLE_element_array") || !strcmp(name, "GL_APPLE_fence")));
 }
 
 static int host_list_has(const char *list, const char *name) {
@@ -7841,6 +7872,279 @@ void override_glFinish(void) {
 GLsync override_glFenceSync(GLenum condition, GLbitfield flags) {
     writeBackCurrentContext();
     return host_glFenceSync(condition, flags);
+}
+
+enum apple_fence_backend {
+    APPLE_FENCE_UNKNOWN, APPLE_FENCE_SYNC, APPLE_FENCE_NV, APPLE_FENCE_FINISH,
+};
+
+struct apple_fence {
+    struct apple_fence *next;
+    GLuint name;
+    GLboolean set, pending;
+    GLsync sync;
+    GLuint nv;
+};
+
+static enum apple_fence_backend fenceBackend(CGLContextObj context) {
+    if (context->fence_backend == APPLE_FENCE_UNKNOWN) {
+        const char *version = (const char *) host_glGetString(GL_VERSION);
+        int major = 0, minor = 0;
+        if (version)
+            sscanf(version, "%d.%d", &major, &minor);
+        pthread_once(&image_functions_once, load_image_functions);
+        if (major > 3 || (major == 3 && minor >= 2) || has_gl_extension(major, "GL_ARB_sync"))
+            context->fence_backend = APPLE_FENCE_SYNC;
+        else if (has_gl_extension(major, "GL_NV_fence"))
+            context->fence_backend = APPLE_FENCE_NV;
+        else
+            context->fence_backend = APPLE_FENCE_FINISH;
+    }
+    return context->fence_backend;
+}
+
+static void clearFence(struct apple_fence *fence) {
+    if (fence->sync)
+        host_glDeleteSync(fence->sync);
+    if (fence->nv)
+        host_glDeleteFencesNV(1, &fence->nv);
+    fence->sync = NULL;
+    fence->nv = 0;
+    fence->pending = GL_FALSE;
+}
+
+static int startFence(enum apple_fence_backend backend, struct apple_fence *fence) {
+    switch (backend) {
+    case APPLE_FENCE_SYNC:
+        fence->sync = host_glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+        if (!fence->sync)
+            return 0;
+        break;
+    case APPLE_FENCE_NV:
+        host_glGenFencesNV(1, &fence->nv);
+        if (!fence->nv)
+            return 0;
+        host_glSetFenceNV(fence->nv, GL_ALL_COMPLETED_NV);
+        break;
+    default:
+        host_glFlush();
+        break;
+    }
+    fence->set = fence->pending = GL_TRUE;
+    return 1;
+}
+
+static GLboolean waitFence(struct apple_fence *fence, GLboolean finish) {
+    if (!fence->pending)
+        return GL_TRUE;
+    if (fence->sync) {
+        GLenum status;
+        do {
+            status = host_glClientWaitSync(fence->sync, GL_SYNC_FLUSH_COMMANDS_BIT, finish ? 1000000000 : 0);
+        } while (finish && status == GL_TIMEOUT_EXPIRED);
+        if (status == GL_TIMEOUT_EXPIRED)
+            return GL_FALSE;
+        // a sync that cannot be waited for would stay unfinished forever
+        if (status == GL_WAIT_FAILED)
+            host_glFinish();
+    } else if (fence->nv) {
+        if (finish)
+            host_glFinishFenceNV(fence->nv);
+        else {
+            host_glFlush();
+            if (!host_glTestFenceNV(fence->nv))
+                return GL_FALSE;
+        }
+    } else {
+        host_glFinish();
+    }
+    clearFence(fence);
+    return GL_TRUE;
+}
+
+static void deleteAppleFences(CGLContextObj context) {
+    if (!context->apple_fences)
+        return;
+    struct context_scope scope;
+    int entered = enterContext(context, &scope, 1) == kCGLNoError;
+    if (!entered) {
+        // A window drawable may already be gone. A viewless context can still delete shareable syncs.
+        CGLClearDrawable(context);
+        entered = enterContext(context, &scope, 1) == kCGLNoError;
+    }
+    while (context->apple_fences) {
+        struct apple_fence *fence = context->apple_fences;
+        context->apple_fences = fence->next;
+        // If EGL cannot make the context current, the driver releases its remaining resources
+        // when the relevant context or share group is destroyed.
+        if (entered)
+            clearFence(fence);
+        free(fence);
+    }
+    if (entered)
+        leaveContext(context, &scope);
+}
+
+static struct apple_fence **fenceLink(CGLContextObj context, GLuint name) {
+    struct apple_fence **link = &context->apple_fences;
+    while (*link && (*link)->name != name)
+        link = &(*link)->next;
+    return link;
+}
+
+static CGLContextObj fenceContext(void) {
+    CGLContextObj context = gl_tls_bound;
+    if (context && context->in_begin) {
+        raiseGLError(GL_INVALID_OPERATION);
+        return NULL;
+    }
+    return context;
+}
+
+void override_glGenFencesAPPLE(GLsizei n, GLuint *names) {
+    CGLContextObj context = fenceContext();
+    if (!context || n == 0)
+        return;
+    if (n < 0) {
+        raiseGLError(GL_INVALID_VALUE);
+        return;
+    }
+    struct apple_fence *old_head = context->apple_fences;
+    GLuint next = context->next_fence;
+    for (GLsizei i = 0; i < n; i++) {
+        while (!next || *fenceLink(context, next))
+            next++;
+        struct apple_fence *fence = calloc(1, sizeof(*fence));
+        if (!fence) {
+            while (context->apple_fences != old_head) {
+                fence = context->apple_fences;
+                context->apple_fences = fence->next;
+                free(fence);
+            }
+            raiseGLError(GL_OUT_OF_MEMORY);
+            return;
+        }
+        fence->name = next++;
+        fence->next = context->apple_fences;
+        context->apple_fences = fence;
+    }
+    context->next_fence = next;
+    struct apple_fence *fence = context->apple_fences;
+    for (GLsizei i = n; i > 0; i--, fence = fence->next)
+        names[i - 1] = fence->name;
+}
+
+void override_glDeleteFencesAPPLE(GLsizei n, const GLuint *names) {
+    CGLContextObj context = fenceContext();
+    if (!context)
+        return;
+    if (n < 0) {
+        raiseGLError(GL_INVALID_VALUE);
+        return;
+    }
+    for (GLsizei i = 0; i < n; i++) {
+        if (!names[i])
+            continue;
+        struct apple_fence **link = fenceLink(context, names[i]);
+        if (*link) {
+            struct apple_fence *fence = *link;
+            *link = fence->next;
+            clearFence(fence);
+            free(fence);
+        }
+    }
+}
+
+// A limit: macOS compiles the set and finish calls into a display list, here they are executed at once.
+void override_glSetFenceAPPLE(GLuint name) {
+    CGLContextObj context = fenceContext();
+    if (!context)
+        return;
+    struct apple_fence **link = fenceLink(context, name);
+    struct apple_fence *fence = *link;
+    if (!fence && !(fence = calloc(1, sizeof(*fence)))) {
+        raiseGLError(GL_OUT_OF_MEMORY);
+        return;
+    }
+    struct apple_fence replacement = { .next = fence->next, .name = name };
+    writeBackCurrentContext();
+    if (!startFence(fenceBackend(context), &replacement)) {
+        if (!*link)
+            free(fence);
+        return;
+    }
+    clearFence(fence);
+    *fence = replacement;
+    *link = fence;
+}
+
+GLboolean override_glIsFenceAPPLE(GLuint name) {
+    CGLContextObj context = fenceContext();
+    struct apple_fence *fence = context ? *fenceLink(context, name) : NULL;
+    return fence && fence->set;
+}
+
+static GLboolean checkFence(CGLContextObj context, GLuint name, GLboolean finish) {
+    struct apple_fence *fence = *fenceLink(context, name);
+    if (!fence || !fence->set) {
+        raiseGLError(GL_INVALID_OPERATION);
+        return GL_TRUE;
+    }
+    return waitFence(fence, finish);
+}
+
+GLboolean override_glTestFenceAPPLE(GLuint name) {
+    CGLContextObj context = fenceContext();
+    return context ? checkFence(context, name, GL_FALSE) : GL_TRUE;
+}
+
+void override_glFinishFenceAPPLE(GLuint name) {
+    CGLContextObj context = fenceContext();
+    if (context)
+        checkFence(context, name, GL_TRUE);
+}
+
+static GLboolean validFenceObject(CGLContextObj context, GLenum object, GLuint name) {
+    switch (object) {
+    case GL_TEXTURE: return name == 0 || host_glIsTexture(name);
+    case GL_VERTEX_ARRAY: return name == 0 || (context->profile != 0
+        ? host_glIsVertexArray(name) : vertex_exists(context->vertex_group, name));
+    case GL_DRAW_PIXELS_APPLE: return GL_TRUE;
+    // QUIRK: buffer objects and renderbuffers are accepted, although the extension does not list them. Not documented.
+    // Evidence: black-box observation on macOS 10.14.4, 26.7.3 and 27.3 (tier 2). Test: opengl_apple_fence.
+    case GL_BUFFER_OBJECT_APPLE: return host_glIsBuffer(name);
+    case GL_RENDERBUFFER: return host_glIsRenderbuffer(name);
+    default: return GL_FALSE;
+    }
+}
+
+static GLboolean checkFenceObject(GLenum object, GLuint name, GLboolean finish) {
+    CGLContextObj context = fenceContext();
+    if (!context)
+        return GL_TRUE;
+    if (object == GL_FENCE_APPLE)
+        return checkFence(context, name, finish);
+    if (!validFenceObject(context, object, name)) {
+        raiseGLError(GL_INVALID_OPERATION);
+        return GL_TRUE;
+    }
+    // Which draws use the object is not recorded, so both calls wait for everything that was issued: the test never says
+    // that the object is free while it is not, and a program that polls never does so forever.
+    struct apple_fence fence = {0};
+    writeBackCurrentContext();
+    if (startFence(fenceBackend(context), &fence))
+        waitFence(&fence, GL_TRUE);
+    else
+        host_glFinish();
+    return GL_TRUE;
+}
+
+GLboolean override_glTestObjectAPPLE(GLenum object, GLuint name) {
+    return checkFenceObject(object, name, GL_FALSE);
+}
+
+void override_glFinishObjectAPPLE(GLenum object, GLint name) {
+    checkFenceObject(object, (GLuint) name, GL_TRUE);
 }
 
 static void noteCurrentDrawFramebuffer(GLenum target) {

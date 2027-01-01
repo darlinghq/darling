@@ -18019,70 +18019,78 @@ void glMultiDrawRangeElementArrayAPPLE(GLenum a0, GLuint a1, GLuint a2, const GL
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glGenFencesAPPLE(GLsizei a0, GLuint *a1);
 void glGenFencesAPPLE(GLsizei a0, GLuint *a1) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLsizei, GLuint *)) GL_REAL(1608))(a0, a1);
+    override_glGenFencesAPPLE(a0, a1);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glDeleteFencesAPPLE(GLsizei a0, const GLuint *a1);
 void glDeleteFencesAPPLE(GLsizei a0, const GLuint *a1) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLsizei, const GLuint *)) GL_REAL(1609))(a0, a1);
+    override_glDeleteFencesAPPLE(a0, a1);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern void override_glSetFenceAPPLE(GLuint a0);
 void glSetFenceAPPLE(GLuint a0) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLuint)) GL_REAL(1610))(a0);
+    override_glSetFenceAPPLE(a0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern GLboolean override_glIsFenceAPPLE(GLuint a0);
 GLboolean glIsFenceAPPLE(GLuint a0) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return (GLboolean) 0;
-    GLboolean result = ((GLboolean (*)(GLuint)) GL_REAL(1611))(a0);
+    GLboolean result = override_glIsFenceAPPLE(a0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
     return result;
 }
+extern GLboolean override_glTestFenceAPPLE(GLuint a0);
 GLboolean glTestFenceAPPLE(GLuint a0) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return (GLboolean) 0;
-    GLboolean result = ((GLboolean (*)(GLuint)) GL_REAL(1612))(a0);
+    GLboolean result = override_glTestFenceAPPLE(a0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
     return result;
 }
+extern void override_glFinishFenceAPPLE(GLuint a0);
 void glFinishFenceAPPLE(GLuint a0) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLuint)) GL_REAL(1613))(a0);
+    override_glFinishFenceAPPLE(a0);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
+extern GLboolean override_glTestObjectAPPLE(GLenum a0, GLuint a1);
 GLboolean glTestObjectAPPLE(GLenum a0, GLuint a1) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return (GLboolean) 0;
-    GLboolean result = ((GLboolean (*)(GLenum, GLuint)) GL_REAL(1614))(a0, a1);
+    GLboolean result = override_glTestObjectAPPLE(a0, a1);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
     return result;
 }
+extern void override_glFinishObjectAPPLE(GLenum a0, GLint a1);
 void glFinishObjectAPPLE(GLenum a0, GLint a1) {
     int acquired = 1;
     if (__builtin_expect(!GL_BOUND_HERE(), 0) && !(acquired = gl_acquire_binding()))
         return;
-    ((void (*)(GLenum, GLint)) GL_REAL(1615))(a0, a1);
+    override_glFinishObjectAPPLE(a0, a1);
     if (__builtin_expect(acquired == 2, 0))
         gl_release_transient();
 }
