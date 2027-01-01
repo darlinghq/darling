@@ -1,0 +1,4 @@
+module PodcastsUIShims {
+	header "PodcastsUIShims.h"
+	export *
+}
