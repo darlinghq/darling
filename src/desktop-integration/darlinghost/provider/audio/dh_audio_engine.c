@@ -13,8 +13,8 @@ enum { MAX_CHANNELS = 8 };
 #ifdef DH_AENG_TEST_HOOKS
 void (*dh_aeng_hook)(dh_aeng *e, int point);
 int32_t (*dh_aeng_probe_fake)(uint32_t *rate, uint32_t *period, uint32_t *latency);
-#define HOOK(e, p) do { if (dh_aeng_hook) dh_aeng_hook(e, p); } while (0)
-static int32_t probe(uint32_t *rate, uint32_t *period, uint32_t *latency) { return dh_aeng_probe_fake ? dh_aeng_probe_fake(rate, period, latency) : dh_aeng_dev_probe(rate, period, latency); }
+#define HOOK(e, p) do { void (*h_)(dh_aeng *, int) = __atomic_load_n(&dh_aeng_hook, __ATOMIC_SEQ_CST); if (h_) h_(e, p); } while (0)
+static int32_t probe(uint32_t *rate, uint32_t *period, uint32_t *latency) { int32_t (*f)(uint32_t *, uint32_t *, uint32_t *) = __atomic_load_n(&dh_aeng_probe_fake, __ATOMIC_SEQ_CST); return f ? f(rate, period, latency) : dh_aeng_dev_probe(rate, period, latency); }
 #else
 #define HOOK(e, p) ((void)0)
 #define probe dh_aeng_dev_probe

@@ -788,7 +788,7 @@ static void t_device(void) {
 	// the drain must not eat close()'s signal: the worker is held before its drain until close has set stop
 	{
 		dh_audio_desc d7 = desc(2, DH_AFMT_F32LE, 1u << 16); mem m7; dh_aeng *e7; int f = 0;
-		dh_aeng_hook = test_hook;
+		__atomic_store_n(&dh_aeng_hook, test_hook, __ATOMIC_SEQ_CST);
 		if (!open_dev(&m7, &d7, DH_AENG_MUTE, &e7)) {
 			__atomic_store_n(&hook_in, 0, __ATOMIC_SEQ_CST); __atomic_store_n(&hook_armed, 1, __ATOMIC_SEQ_CST);
 			top_up(&m7, 1u << 20);
@@ -804,17 +804,17 @@ static void t_device(void) {
 		if (!open_dev(&m8, &d8, DH_AENG_MUTE, &e8)) {
 			top_up(&m8, 1u << 20); usleep(50000);
 			__atomic_store_n(&order_delay, 1, __ATOMIC_SEQ_CST);
-			dh_aeng_close(e8, on_flag, &f); for (int k = 0; k < 2000 && !f; k++) usleep(5000);
+			dh_aeng_close(e8, on_flag, &f); for (int k = 0; k < 2000 && !__atomic_load_n(&f, __ATOMIC_SEQ_CST); k++) usleep(5000);
 			__atomic_store_n(&order_delay, 0, __ATOMIC_SEQ_CST);
-			check("device: close with delays after every step completes", f, 1);
+			check("device: close with delays after every step completes", __atomic_load_n(&f, __ATOMIC_SEQ_CST), 1);
 			mem_free(&m8);
 		} else check("device: order case opens", 1, 0);
-		dh_aeng_hook = 0;
+		__atomic_store_n(&dh_aeng_hook, 0, __ATOMIC_SEQ_CST); // after the done of the last engine that could read it
 	}
 	// the device's rate and period come together, unscaled, and the ring is compared with that period: 96 kHz/512 and 44.1 kHz/512
 	{
 		static const uint32_t rates[2] = { 96000, 44100 };
-		dh_aeng_probe_fake = fake_probe;
+		__atomic_store_n(&dh_aeng_probe_fake, fake_probe, __ATOMIC_SEQ_CST);
 		for (int i = 0; i < 2; i++) {
 			uint32_t r = 0, p = 0; char n[96]; int f = 0;
 			fake_rate = rates[i]; fake_period = 512;
@@ -831,7 +831,7 @@ static void t_device(void) {
 				mem_free(&m9);
 			}
 		}
-		dh_aeng_probe_fake = 0;
+		__atomic_store_n(&dh_aeng_probe_fake, 0, __ATOMIC_SEQ_CST);
 	}
 	// repeated create and close: what a leak would grow, over two equal batches
 	dev_rounds(5);

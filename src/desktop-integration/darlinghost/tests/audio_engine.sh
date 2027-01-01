@@ -19,7 +19,7 @@ run() { # $1: configuration, $2...: compiler flags
 		"$D/provider/audio/dh_audio_device.c" -framework CoreAudio -framework AudioToolbox -o "$RUN/$cfg" > "$RUN/build-$cfg.log" 2>&1 || { echo "FAIL build $cfg (see $RUN/build-$cfg.log)"; bad=$((bad + 1)); return; }
 	relay "$cfg" "$out" check convert offscreen clock hostile wrap life devblock
 	want=$((want + DEVICE)); relay "$cfg" "$RUN/$cfg-device.out" device
-	[ "$cfg" = arm64 ] && red "$cfg"
+	if [ "$cfg" = arm64 ]; then red "$cfg"; fi # not `[ ] && red`: the function would return 1 for every other configuration
 }
 red() { # the growth check must turn red when a test round leaks one thread, one port or one block: the proof that it can see a leak
 	local cfg=$1 kind want_line
@@ -40,7 +40,7 @@ relay() { # $1: configuration, $2: output file, $3...: modes
 }
 echo "== audio_engine.sh host=$HOST_ARCH run=$RUN"
 if arch -arm64 /usr/bin/true 2> /dev/null; then on arm64 && run arm64 -arch arm64 -O2; fi # arch-lint: guest
-on x86_64 && { arch -x86_64 /usr/bin/true 2> /dev/null && run x86_64 -arch x86_64 -O2 || echo "n/a: this host cannot run x86_64 programs"; }
+if on x86_64; then if arch -x86_64 /usr/bin/true 2> /dev/null; then run x86_64 -arch x86_64 -O2; else echo "n/a: this host cannot run x86_64 programs"; fi; fi
 on asan && run asan -O1 -fsanitize=address,undefined -fno-sanitize-recover=undefined
 on tsan && run tsan -O1 -fsanitize=thread
 echo "== $n cases, $bad failed, $want expected"
