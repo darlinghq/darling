@@ -399,11 +399,13 @@ static void test_readback_seq(void) {
 #else
 #define AQR 3000000
 #endif
-static dhw_region *aq_r; static _Atomic uint32_t aq_bad, aq_done;
+// On a busy Mac the thread that holds the lock can lose its turn for longer than many looks take: after a while the other one gives up its own.
+static int32_t yielding(uint32_t n, void *c) { (void)c; if (n > 1000) sched_yield(); return DH_OK; }
+static dhw_region *aq_r; static _Atomic uint32_t aq_bad, aq_late, aq_done;
 static void *aq_guest(void *a) {
-	(void)a; dhw_wait wt = { 20000000u, NULL, NULL };
+	(void)a; dhw_wait wt = { 20000000u, yielding, NULL };
 	for (uint32_t i = 1; i <= AQR; i++) {
-		if (dhw_lock_wait(aq_r, DHW_LOCK_GUEST, &wt) != DH_OK) { atomic_store(&aq_bad, 1); break; } // a lock that is never free ends the case, it does not hang it
+		if (dhw_lock_wait(aq_r, DHW_LOCK_GUEST, &wt) != DH_OK) { atomic_store(&aq_late, 1); break; } // a lock that is never free ends the case, it does not hang it
 		__atomic_store_n(&aq_r->x0, i, __ATOMIC_RELAXED); __atomic_store_n(&aq_r->x1, i, __ATOMIC_RELAXED);
 		dhw_unlock(aq_r, DHW_LOCK_GUEST);
 	}
@@ -420,22 +422,22 @@ static void *aq_provider(void *a) {
 	return 0;
 }
 static void test_acquire_data(void) {
-	aq_r = mk(16, 16); pthread_t a, b; atomic_store(&aq_bad, 0); atomic_store(&aq_done, 0);
+	aq_r = mk(16, 16); pthread_t a, b; atomic_store(&aq_bad, 0); atomic_store(&aq_late, 0); atomic_store(&aq_done, 0);
 	pthread_create(&a, 0, aq_guest, 0); pthread_create(&b, 0, aq_provider, 0); pthread_join(a, 0); pthread_join(b, 0);
 	CHECK("lock: the data read first after the lock is never half from before and half from after", !atomic_load(&aq_bad));
+	CHECK("lock: a lock that the other side gives back again and again is got", !atomic_load(&aq_late));
 	munmap(aq_r, dhw_region_bytes(16, 16));
 }
 
 // What the provider does with a frame: it takes the lock and then reads the pixels as plain memory. Only this shows ThreadSanitizer the lock as what
 // keeps the two apart (dhw_readback reads beside the lock on purpose, and is not watched): a release or a present without it is a race here.
 enum { LPR = 500 };
-static dhw_region *lp_r; static _Atomic uint32_t lp_bad, lp_done, lp_seen;
-static int32_t lp_pause(uint32_t n, void *c) { (void)n; (void)c; sched_yield(); return DH_OK; } // the other thread may lose its turn while it has the lock
+static dhw_region *lp_r; static _Atomic uint32_t lp_bad, lp_late, lp_done, lp_seen;
 static void *lp_guest(void *a) {
-	(void)a; uint32_t px[16 * 16]; dhw_wait wt = { 20000000u, lp_pause, NULL };
+	(void)a; uint32_t px[16 * 16]; dhw_wait wt = { 20000000u, yielding, NULL };
 	for (uint32_t i = 1; i <= LPR || (i < 1000 * LPR && !atomic_load(&lp_seen)); i++) { // on a busy Mac the other thread may not have had the lock yet
 		for (int k = 0; k < 16 * 16; k++) px[k] = 0xFF000000u | (i & 0xFFFFFFu);
-		dh_present_desc d = D(16, 16, 16, 100); if (dhw_publish(lp_r, 16, 16, &d, px, sizeof px, NULL, 0, 0, &wt) != DH_OK) { atomic_store(&lp_bad, 1); break; }
+		dh_present_desc d = D(16, 16, 16, 100); if (dhw_publish(lp_r, 16, 16, &d, px, sizeof px, NULL, 0, 0, &wt) != DH_OK) { atomic_store(&lp_late, 1); break; }
 		sched_yield(); // with the lock free: the other side only tries
 	}
 	atomic_store(&lp_done, 1); return 0;
@@ -451,9 +453,9 @@ static void *lp_provider(void *a) {
 	return 0;
 }
 static void test_locked_pixels(void) {
-	lp_r = mk(16, 16); pthread_t a, b; atomic_store(&lp_bad, 0); atomic_store(&lp_done, 0); atomic_store(&lp_seen, 0);
+	lp_r = mk(16, 16); pthread_t a, b; atomic_store(&lp_bad, 0); atomic_store(&lp_late, 0); atomic_store(&lp_done, 0); atomic_store(&lp_seen, 0);
 	pthread_create(&b, 0, lp_provider, 0); pthread_create(&a, 0, lp_guest, 0); pthread_join(a, 0); pthread_join(b, 0);
-	CHECK("lock: pixels read under the lock are of one present", !atomic_load(&lp_bad) && atomic_load(&lp_seen));
+	CHECK("lock: pixels read under the lock are of one present", !atomic_load(&lp_bad)); CHECK("lock: both sides get it", !atomic_load(&lp_late) && atomic_load(&lp_seen));
 	munmap(lp_r, dhw_region_bytes(16, 16));
 }
 

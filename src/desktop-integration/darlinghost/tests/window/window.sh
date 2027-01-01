@@ -101,7 +101,7 @@ for s in "${SECTIONS[@]}"; do
 	XSRC=(); mn=0 # mn: the number of the mutation inside its section, printed with each result; --mut-from N skips the ones before N
 	case $s in
 	shm)
-		section shm shm_test 97
+		section shm shm_test 99
 		mut shm_test dh_window_shm.h "16 rects: those pixels" 'int full = n_rects == 0 ||' 'int full = 1 ||'
 		mut shm_test dh_window_shm.h "a new width alone" '|| cw != w || ch != h ||' '|| ch != h ||'
 		mut shm_test dh_window_shm.h "a new height alone" '|| cw != w || ch != h ||' '|| cw != w || ch == 12345u ||'
