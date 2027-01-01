@@ -9,22 +9,22 @@ set -uo pipefail
 D="$(cd "$(dirname "$0")/../.." && pwd)"; REPO="$(cd "$D/../../.." && pwd)"
 . "$REPO/src/startup/mldr/macos/host/host_arch.sh"
 ARCH=$HOST_ARCH; SAN=(); MUTS=1; SECTIONS=(); MUTFROM=1; mn=0
-usage() { echo "usage: window.sh [--host arm64|x86_64] [--san address|thread|undefined] [--no-mut] [--mut-from N] [shm|evq|proto|win|draw|wdraw|hostile]..." >&2; exit 2; }
+usage() { echo "usage: window.sh [--host arm64|x86_64] [--san address|thread|undefined] [--no-mut] [--mut-from N] [shm|evq|proto|win|draw|wdraw|hostile|menu]..." >&2; exit 2; }
 while [ $# -gt 0 ]; do
 	case "$1" in
 	--host) shift; ARCH=${1:-}; case "$ARCH" in arm64 | x86_64) ;; *) usage ;; esac ;;
 	--san) shift; case "${1:-}" in address | thread | undefined) SAN=(-fsanitize="$1" -g); [ "$1" != undefined ] || SAN+=(-fno-sanitize-recover=undefined) ;; *) usage ;; esac ;;
 	--no-mut) MUTS=0 ;;
 	--mut-from) shift; MUTFROM=${1:-}; case "$MUTFROM" in '' | *[!0-9]* | 0) usage ;; esac ;;
-	shm | evq | proto | win | draw | wdraw | hostile) SECTIONS+=("$1") ;;
+	shm | evq | proto | win | draw | wdraw | hostile | menu) SECTIONS+=("$1") ;;
 	*) usage ;;
 	esac
 	shift
 done
-[ ${#SECTIONS[@]} -gt 0 ] || SECTIONS=(shm evq proto win draw wdraw hostile)
+[ ${#SECTIONS[@]} -gt 0 ] || SECTIONS=(shm evq proto win draw wdraw hostile menu)
 RUN="$(mktemp -d "${TMPDIR:-/tmp}/dh-window-$ARCH.XXXXXX")" || exit 2
 trap 'rm -rf "$RUN"' EXIT
-SRC="$RUN/src"; mkdir "$SRC" && cp "$D"/include/*.h "$D"/provider/window/*.[hc] "$D"/provider/dh_channel.h "$D"/provider/dh_region.[ch] "$D"/provider/dh_pbell.h "$D"/provider/dh_log.[ch] "$D"/tests/dh_hostile.h "$D"/tests/window/*.[ch] "$D"/tests/window/standin/*.[ch] "$SRC/" 2> /dev/null
+SRC="$RUN/src"; mkdir "$SRC" && cp "$D"/include/*.h "$D"/provider/window/*.[hcm] "$D"/provider/dh_channel.h "$D"/provider/dh_region.[ch] "$D"/provider/dh_pbell.h "$D"/provider/dh_log.[ch] "$D"/tests/dh_hostile.h "$D"/tests/window/*.[chm] "$D"/tests/window/standin/*.[ch] "$SRC/" 2> /dev/null
 # the real region code, with its dh_region_create renamed in this copy only, so that standin/region_wrap.c can sit in front of it
 sed -i '' 's/dh_region_create(/dh_region_create_real(/' "$SRC/dh_region.c"
 MUT="$D/../macos-bridge/mutate.py"
@@ -42,7 +42,8 @@ build() { # draw_test also needs the engine and the host frameworks
 	[ ${#XSRC[@]} -eq 0 ] || x=(-std=gnu11 "${XSRC[@]/#/$dir/}")
 	[ "$test" = draw_test ] && x=("$dir/dh_draw.c" -framework IOSurface -framework CoreFoundation)
 	{ [ "$test" = win_draw ] || [ "$test" = win_hostile ]; } && x+=(-framework IOSurface -framework CoreFoundation)
-	clang "${CF[@]}" -I"$dir" "$@" "$dir/$test.c" ${x[@]+"${x[@]}"} -o "$dir/$test" 2> "$dir/build.log"
+	local src="$dir/$test.c"; [ "$test" = menu_app_test ] && { src="$dir/$test.m"; x=(-std=gnu11 -fobjc-arc "$dir/dh_log.c" -framework AppKit); }
+	clang "${CF[@]}" -I"$dir" "$@" "$src" ${x[@]+"${x[@]}"} -o "$dir/$test" 2> "$dir/build.log"
 }
 section() { # name test expected_cases
 	local name=$1 t=$2 want=$3 out="$RUN/out-$1" rc
@@ -421,6 +422,24 @@ for s in "${SECTIONS[@]}"; do
 		mut win_draw $W "draw: a window at LIMIT draws when another window closes" '.lim_conn = x->cl, .lim_prov = &prov_lim,' '.lim_conn = x->cl,'
 		mutasan win_draw dh_window.c "the timer without a reference (use after free)" '	hold(w); // the timer' '	(void)0; // the timer'
 		mutasan win_draw dh_window.c "the seam closed in close() under a draw (use after free)" '	dispatch_source_cancel(w->src);' '	if (w->seam->close) w->seam->close(w->draw); dispatch_source_cancel(w->src);'
+		;;
+	menu) # the format and the rules of a guest's menu, then a real NSMenu; nothing is shown, no question and no sound
+		section menu menu_test 81
+		mut menu_test dh_menu_state.h "5 seconds without an answer bring the provider's question" 'now >= s->deadline ? DHM_ASK_USER : DHM_NOTHING; }' 'now > s->deadline + 1 ? DHM_ASK_USER : DHM_NOTHING; }'
+		mut menu_test dh_menu_state.h "Quit without a program to tell asks the user" 'if (!s->owner) return DHM_ASK_USER;' 'if (!s->owner) return DHM_NOTHING;'
+		mut menu_test dh_menu_state.h "no choice from the old menu while a new one waits" 's->owner && s->shown == s->newest;' 's->owner && s->shown;'
+		mut menu_test dh_menu_state.h "another connection is refused" 'if (s->owner && s->owner != who) return 0;' ''
+		mut menu_test dh_menu_state.h "has all the time" 's->asked && !s->asking && now' 's->asked && now'
+		section menuapp menu_app_test 30
+		W=dh_window_menu.m
+		mut menu_app_test $W "a choice from the old menu while the new one waits does nothing but beep" '	if (!ok) DHS_BEEP();' ''
+		mut menu_app_test $W "before the program's menu stand the provider's own Hide and Quit" '	NSApp.mainMenu = plain_menu();
+	NSNotificationCenter' '	NSNotificationCenter'
+		mut menu_app_test $W "its menu goes, Hide and Quit stay" 'if (gone) { free(b); NSApp.mainMenu = plain_menu(); return; }' 'if (gone) { free(b); NSApp.mainMenu = nil; return; }'
+		mut menu_app_test $W "then the user is asked and the program goes on" 'if (t == DHM_ASK_USER) [self ask:@"It does not answer. Unsaved work is lost."];' '(void)t;'
+		mut menu_app_test $W "an item of the menu before does nothing" 'dhm_choice_ok(&st) && [i.representedObject unsignedIntValue] == st.shown;' 'dhm_choice_ok(&st);'
+		mut menu_app_test $W "an open menu is not changed" '	if (open_menus) return; // the end' '	// the end'
+		mut menu_app_test $W "an item with Cmd-Q of the guest has no shortcut" 'if (!key || dhw_menu_key_reserved(key, mods)) continue;' 'if (!key) continue;'
 		;;
 	hostile)
 		XSRC=(dh_window.c dh_region.c region_wrap.c mock_core.c dh_log.c dh_window_draw.c dh_draw.c)

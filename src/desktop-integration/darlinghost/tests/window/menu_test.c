@@ -65,11 +65,11 @@ int main(void) {
 	CHECK("another connection is refused", dhm_accept(&s, &b) == 0 && dhm_choice_ok(&s)); two = dhm_accept(&s, &a); CHECK("no choice from the old menu while a new one waits", two != one && !dhm_choice_ok(&s));
 	CHECK("the end of another connection changes nothing", !dhm_gone(&s, &b) && s.owner == &a); CHECK("the owner's end takes the menu", dhm_gone(&s, &a) && !dhm_choice_ok(&s)); CHECK("then another may have it", dhm_accept(&s, &b) != 0);
 	s.newest = 0xFFFFFFFF; CHECK("serials wrap past 0", dhm_accept(&s, &b) == 1);
-	CHECK("Quit asks the guest first", dhm_quit(&s, 100) == DHM_TELL_GUEST); CHECK("and waits", dhm_tick(&s, 100 + DHM_QUIT_WAIT_NS - 1) == DHM_NOTHING); CHECK("5 seconds without an answer end it", dhm_tick(&s, 100 + DHM_QUIT_WAIT_NS) == DHM_END);
+	CHECK("Quit asks the guest first", dhm_quit(&s, 100) == DHM_TELL_GUEST); CHECK("and waits", dhm_tick(&s, 100 + DHM_QUIT_WAIT_NS - 1) == DHM_NOTHING); CHECK("5 seconds without an answer bring the provider's question", dhm_tick(&s, 100 + DHM_QUIT_WAIT_NS) == DHM_ASK_USER);
 	CHECK("another connection cannot answer", !dhm_answer(&s, &a, 1)); CHECK("a guest that asks the user", dhm_answer(&s, &b, 1)); CHECK("has all the time", dhm_tick(&s, 1ull << 62) == DHM_NOTHING);
 	CHECK("a second Quit brings the provider's own question", dhm_quit(&s, 200) == DHM_ASK_USER); CHECK("the user said no", dhm_answer(&s, &b, 0) && dhm_tick(&s, 1ull << 62) == DHM_NOTHING);
 	CHECK("an answer that nobody asked for", !dhm_answer(&s, &b, 1)); CHECK("the next Quit starts again", dhm_quit(&s, 300) == DHM_TELL_GUEST); CHECK("a second one at once asks the user", dhm_quit(&s, 301) == DHM_ASK_USER);
-	dhm_gone(&s, &b); CHECK("a guest that is gone is not waited for", dhm_tick(&s, 1ull << 62) == DHM_NOTHING); CHECK("Quit without a guest ends at once", dhm_quit(&s, 1) == DHM_END);
+	dhm_gone(&s, &b); CHECK("a guest that is gone is not waited for", dhm_tick(&s, 1ull << 62) == DHM_NOTHING); CHECK("Quit without a program to tell asks the user", dhm_quit(&s, 1) == DHM_ASK_USER);
 	dhm_accept(&s, &a); dhm_quit(&s, 1); dhm_gone(&s, &a); dhm_accept(&s, &b); CHECK("a new owner does not inherit the Quit of the last one", dhm_quit(&s, 2) == DHM_TELL_GUEST);
 	return fails != 0;
 }

@@ -22,7 +22,10 @@ static int queued;              // under lock: main will come
 static NSString *name = @"Darling program"; // main, and before the loop
 static int open_menus;          // main: the user has a menu open, so it stays as it is
 static double last;             // main: when the last menu was built
-static NSAlert *question;       // main
+static NSAlert *question __attribute__((unused)); // main
+#ifndef DHS_BEEP // a test counts instead
+#define DHS_BEEP() NSBeep()
+#endif
 
 static void apply(void);
 static uint64_t now_ns(void) { return clock_gettime_nsec_np(CLOCK_UPTIME_RAW); }
@@ -46,8 +49,10 @@ static DHSMenuTarget *target;
 @implementation DHSMenuTarget
 - (void)chosen:(NSMenuItem *)i { // its number is the tag, the serial of its menu the represented object
 	os_unfair_lock_lock(&lock);
-	if (dhm_choice_ok(&st) && [i.representedObject unsignedIntValue] == st.shown) send_event(DH_EV_MENU, (uint32_t)i.tag, (int32_t)st.shown);
+	int ok = dhm_choice_ok(&st) && [i.representedObject unsignedIntValue] == st.shown;
+	if (ok) send_event(DH_EV_MENU, (uint32_t)i.tag, (int32_t)st.shown);
 	os_unfair_lock_unlock(&lock);
+	if (!ok) DHS_BEEP(); // the program has sent a newer menu since: the choice is not for it, and the user hears that
 }
 - (void)quit:(id)s {
 	(void)s;
@@ -55,21 +60,27 @@ static DHSMenuTarget *target;
 	dhm_action a = dhm_quit(&st, now_ns());
 	if (a == DHM_TELL_GUEST) send_event(DH_EV_QUIT, 0, 0);
 	os_unfair_lock_unlock(&lock);
-	if (a == DHM_END) end_guest("Quit was chosen");
 	if (a == DHM_TELL_GUEST) dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)DHM_QUIT_WAIT_NS), dispatch_get_main_queue(), ^{
 		os_unfair_lock_lock(&lock);
 		dhm_action t = dhm_tick(&st, now_ns());
 		os_unfair_lock_unlock(&lock);
-		if (t == DHM_END) end_guest("no answer to Quit within 5 seconds");
+		if (t == DHM_ASK_USER) [self ask:@"It does not answer. Unsaved work is lost."];
 	});
-	if (a == DHM_ASK_USER && !question) {
+	if (a == DHM_ASK_USER) [self ask:@"Unsaved work is lost."];
+}
+- (void)ask:(NSString *)why {
+#ifdef DHS_ASK // a test answers by itself
+	if (DHS_ASK(why)) end_guest("the user chose End Now");
+#else
+	if (!question) {
 		question = [NSAlert new];
-		question.messageText = [NSString stringWithFormat:@"End %@ now?", name]; question.informativeText = @"Unsaved work is lost.";
+		question.messageText = [NSString stringWithFormat:@"End %@ now?", name]; question.informativeText = why;
 		[question addButtonWithTitle:@"Cancel"]; [question addButtonWithTitle:@"End Now"];
 		NSModalResponse r = [question runModal];
 		question = nil;
 		if (r == NSAlertSecondButtonReturn) end_guest("the user chose End Now");
 	}
+#endif
 }
 - (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)a { (void)a; [self quit:nil]; return NSTerminateCancel; }
 @end
@@ -93,6 +104,13 @@ static void own_items(NSMenu *m) { // what the guest cannot change
 		NSMenuItem *n = [m addItemWithTitle:t[i].title action:t[i].act keyEquivalent:t[i].key];
 		n.keyEquivalentModifierMask = t[i].mods; n.target = t[i].to;
 	}
+}
+
+static NSMenu *plain_menu(void) { // while the program has given no menu: Hide and Quit must always be there
+	NSMenu *bar = new_menu(@""), *first = new_menu(name);
+	[bar addItemWithTitle:name action:NULL keyEquivalent:@""].submenu = first;
+	own_items(first);
+	return bar;
 }
 
 NSMenu *dhs_menu_build(const void *body, uint32_t serial) {
@@ -131,7 +149,7 @@ static void apply(void) { // main; queued stays set until the newest menu stands
 	void *b = waiting; uint32_t s = waiting_serial; int gone = !st.owner;
 	waiting = NULL; queued = 0;
 	os_unfair_lock_unlock(&lock);
-	if (gone) { free(b); NSApp.mainMenu = nil; return; }
+	if (gone) { free(b); NSApp.mainMenu = plain_menu(); return; }
 	if (!b) return;
 	NSMenu *m = dhs_menu_build(b, s);
 	free(b);
@@ -171,7 +189,7 @@ void dhs_menu_gone(void *who) {
 	os_unfair_lock_unlock(&lock);
 	free(b);
 }
-void dhs_menu_full(void *who) { (void)who; dispatch_async(dispatch_get_main_queue(), ^{ NSBeep(); }); }
+void dhs_menu_full(void *who) { (void)who; dispatch_async(dispatch_get_main_queue(), ^{ DHS_BEEP(); }); }
 
 void dhs_menu_name(const char *utf8) {
 	uint8_t c[NAME_MAX_BYTES]; uint32_t n = utf8 ? (uint32_t)strnlen(utf8, 4096) : 0;
@@ -185,6 +203,7 @@ void dhs_menu_start(void) {
 	NSProcessInfo.processInfo.processName = name;
 	NSMutableDictionary *info = (NSMutableDictionary *)NSBundle.mainBundle.infoDictionary;
 	if ([info isKindOfClass:NSMutableDictionary.class]) info[@"CFBundleName"] = name;
+	NSApp.mainMenu = plain_menu();
 	NSNotificationCenter *c = NSNotificationCenter.defaultCenter;
 	(void)[c addObserverForName:NSMenuDidBeginTrackingNotification object:nil queue:nil usingBlock:^(NSNotification *n) { if (n.object == NSApp.mainMenu) open_menus = 1; }];
 	(void)[c addObserverForName:NSMenuDidEndTrackingNotification object:nil queue:nil usingBlock:^(NSNotification *n) {

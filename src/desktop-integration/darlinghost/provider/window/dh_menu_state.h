@@ -13,7 +13,7 @@ typedef struct {
 	int asked, asking;        // the guest was told to quit; it answered that it asks the user
 	uint64_t deadline;
 } dhm_state;
-typedef enum { DHM_NOTHING, DHM_TELL_GUEST, DHM_ASK_USER, DHM_END } dhm_action;
+typedef enum { DHM_NOTHING, DHM_TELL_GUEST, DHM_ASK_USER } dhm_action; // nothing here ends a program by itself: only the user's word does
 
 // An accepted menu of who. 0: another connection owns the menu. Otherwise its serial, never 0 and not the one before.
 static inline uint32_t dhm_accept(dhm_state *s, const void *who) {
@@ -31,7 +31,7 @@ static inline int dhm_gone(dhm_state *s, const void *who) { // 1: the menu goes 
 static inline int dhm_choice_ok(const dhm_state *s) { return s->owner && s->shown == s->newest; }
 
 static inline dhm_action dhm_quit(dhm_state *s, uint64_t now) { // Quit was chosen
-	if (!s->owner) return DHM_END; // nobody to ask
+	if (!s->owner) return DHM_ASK_USER; // the program cannot be told
 	if (s->asked) return DHM_ASK_USER;
 	s->asked = 1; s->asking = 0; s->deadline = now + DHM_QUIT_WAIT_NS;
 	return DHM_TELL_GUEST;
@@ -42,5 +42,5 @@ static inline int dhm_answer(dhm_state *s, const void *who, int still_asking) {
 	s->asking = still_asking; s->asked = still_asking;
 	return 1;
 }
-static inline dhm_action dhm_tick(const dhm_state *s, uint64_t now) { return s->owner && s->asked && !s->asking && now >= s->deadline ? DHM_END : DHM_NOTHING; }
+static inline dhm_action dhm_tick(const dhm_state *s, uint64_t now) { return s->owner && s->asked && !s->asking && now >= s->deadline ? DHM_ASK_USER : DHM_NOTHING; }
 #endif
