@@ -1,10 +1,9 @@
 // Copyright (C) 2026 Darling developers
 // HAL output while playing with an IO size of 1024 frames, then after the device is set to mono, then with 256 and
-// 1024 frames again, and a click a second in the sound. hal_latency.sh runs it and checks the server's quantum and
-// when the clicks arrive.
+// 1024 frames again, and a click a second on a faint constant level. hal_latency.sh runs it and checks the server's
+// quantum, when the clicks arrive and that the sound goes on when the size grows again.
 #include <CoreAudio/CoreAudio.h>
 #include <stdio.h>
-#include <string.h>
 #include <sys/time.h>
 #include <unistd.h>
 static double rate;
@@ -16,7 +15,9 @@ static OSStatus proc(AudioObjectID dev, const AudioTimeStamp *now, const AudioBu
 {
     AudioBuffer *b = &out->mBuffers[0];
     UInt32 n = b->mDataByteSize / (sizeof(float) * b->mNumberChannels);
-    memset(b->mData, 0, b->mDataByteSize);
+    // Not silence, so that a hole in the recording shows; far below the level that counts as a click.
+    float *level = b->mData;
+    for (UInt32 i = 0; i < n * b->mNumberChannels; i++) level[i] = 0.02f;
     if (frames >= next_click && nclicks < 48) {
         float *d = b->mData;
         for (UInt32 i = 0; i < (n < 48 ? n : 48) * b->mNumberChannels; i++) d[i] = 0.5f;

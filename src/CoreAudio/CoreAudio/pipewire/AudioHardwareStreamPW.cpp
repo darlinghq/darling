@@ -125,8 +125,18 @@ void AudioHardwareStreamPW::followBufferSize()
 	if (!m_latencySent && size >= kPWStockFrames)
 		return;
 	const uint32_t frames = latencyFrames(size);
+	m_latencyRaise = 0;
 	if (frames == m_latencySent)
 		return;
+	// The first longer cycle would find only a buffer of the old size and play silence instead.
+	if (!m_capture && m_latencySent && frames > m_latencySent)
+		m_latencyRaise = frames;
+	else
+		sendLatency(frames);
+}
+
+void AudioHardwareStreamPW::sendLatency(uint32_t frames)
+{
 	const int status = darling_pw_stream_set_latency(m_stream, frames);
 	if (status == 0)
 		m_latencySent = frames;
@@ -229,6 +239,11 @@ void AudioHardwareStreamPW::pump()
 						break;
 					processBuffer(buffer, cookie);
 #endif
+					if (m_latencyRaise)
+					{
+						sendLatency(m_latencyRaise);
+						m_latencyRaise = 0;
+					}
 				}
 			}
 			darling_pw_stream_unlock(m_stream);

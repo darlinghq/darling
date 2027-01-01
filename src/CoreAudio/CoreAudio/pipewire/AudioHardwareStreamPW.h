@@ -71,6 +71,7 @@ protected:
 	void pump();
 	// Asks the graph for a quantum that follows the device's IO size. Called with the stream lock held.
 	void followBufferSize();
+	void sendLatency(uint32_t frames);
 	// What to ask for, in frames at the stream's rate, for an IO size.
 	uint32_t latencyFrames(uint32_t size) const;
 
@@ -86,6 +87,8 @@ protected:
 	// The node.latency last given to the server in frames, 0 if none; the pump's once it runs.
 	uint32_t m_latencySent = 0;
 	bool m_latencyFailed = false;
+	// A larger latency that is sent once a buffer of that many frames is queued, 0 if none; the pump's.
+	uint32_t m_latencyRaise = 0;
 	std::atomic<bool> m_running{false};
 	std::atomic<uint64_t> m_frames{0};
 	uint64_t m_lastInputHost = 0;
