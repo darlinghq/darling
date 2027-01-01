@@ -56,7 +56,8 @@ void vdec_rings_destroy(vdec_rings *r);
 #ifdef DH_TEST_HOOKS
 /* Runs fn(arg) inside pop, between the peek of a record and the read of its payload: the moment a guest can change the ring. */
 void vdec_rings_test_after_peek(void (*fn)(void *), void *arg);
-/* Wait slices that ended by timeout, and records popped. For the wake-up and validator tests. */
+/* Wait slices of pop that ended by timeout while time was left (a slice that ends a wait is not one). The rings the guest broke, as
+ * bits 1 (bitstream), 2 (descriptors) and 4 (release). For the wake-up and validator tests. */
 unsigned vdec_rings_test_expired(vdec_rings *r);
 int vdec_rings_test_poisoned(vdec_rings *r);
 #endif
