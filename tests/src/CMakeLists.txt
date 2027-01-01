@@ -5646,6 +5646,7 @@ if (TARGET swiftAppIntents AND TARGET swiftFoundation AND TARGET swiftDispatch)
 			SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/appintents_${name}.swift"
 			MODULES AppIntents Foundation
 			FLAGS -Xfrontend -disable-all-autolinking -Xfrontend -disable-force-load-symbols)
+		set(previous)
 		foreach (arch IN ITEMS x86_64 arm64)
 			if (NOT "${arch}" IN_LIST DARLING_ARCHS)
 				continue()
@@ -5656,6 +5657,10 @@ if (TARGET swiftAppIntents AND TARGET swiftFoundation AND TARGET swiftDispatch)
 			set_property(TARGET ${target} APPEND_STRING PROPERTY LINK_FLAGS
 				" -mmacosx-version-min=${DARLING_SWIFT_DEPLOYMENT_TARGET} \"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\" \"-Wl,-L,${swift_dir}\"")
 			add_dependencies(${target} swiftAppIntents swiftFoundation swiftDispatch)
+			if (previous)
+				add_dependencies(${target} ${previous}) # they share the Swift object
+			endif()
+			set(previous ${target})
 			target_link_libraries(${target} swiftAppIntents Foundation objc
 				"${swift_dir}/libswiftCore.dylib" "${swift_dir}/libswift_Concurrency.dylib" swiftFoundation
 				swiftDispatch)
