@@ -492,6 +492,22 @@ void iigs_word_pattern(uint8_t *bytes, uint16_t color)
 		iigs_write(bytes + i, 2, color);
 }
 
+void iigs_draw_word_pattern(struct iigs_draw *draw, uint16_t pattern)
+{
+	uint8_t bytes[IIGS_PATTERN_BYTES];
+	iigs_word_pattern(bytes, pattern);
+	iigs_set_pattern(draw->world->fill, bytes, draw->world->bits, false);
+	PenPixPat(draw->world->fill);
+	PenMode(patCopy);
+}
+
+void iigs_port_word(struct iigs_qd *qd, unsigned offset, uint16_t value)
+{
+	uint8_t bytes[2];
+	iigs_write(bytes, 2, value);
+	iigs_guest_write(qd->memory, qd->port + offset, bytes, 2);
+}
+
 #pragma mark Life
 
 bool iigs_qd_create(struct iigs_qd *qd, struct iigs_memory *memory, struct iigs_mm *mm)

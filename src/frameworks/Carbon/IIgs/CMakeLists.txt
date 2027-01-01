@@ -90,6 +90,14 @@ foreach(check contract model fuzz)
 	add_test(NAME iigs_edit_${check} COMMAND test_iigs_edit_text ${check})
 endforeach()
 
+# List Manager selection, checked member storage and resource layouts
+add_executable(test_iigs_list_core ${IIGS_TESTS}/check_list_core.c iigs_list_core.c iigs_control_data.c)
+target_link_libraries(test_iigs_list_core PRIVATE iigs_loader iigs_cpu)
+foreach(check contract model fuzz)
+	add_test(NAME iigs_list_${check} COMMAND test_iigs_list_core ${check})
+	set_tests_properties(iigs_list_${check} PROPERTIES TIMEOUT 60)
+endforeach()
+
 # The ProDOS types of host files
 add_executable(test_iigs_file_type ${IIGS_TESTS}/check_file_type.c iigs_file_type.c)
 target_include_directories(test_iigs_file_type PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

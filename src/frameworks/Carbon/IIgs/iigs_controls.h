@@ -33,7 +33,7 @@ enum { PART_BUTTON = 2, PART_CHECK, PART_RADIO, PART_UP, PART_DOWN, PART_PAGE_UP
 enum iigs_control_kind { IIGS_CONTROL_CUSTOM, IIGS_CONTROL_BUTTON, IIGS_CONTROL_CHECK, IIGS_CONTROL_RADIO, IIGS_CONTROL_BAR, IIGS_CONTROL_GROW,
 	IIGS_CONTROL_TEXT, IIGS_CONTROL_LINE, IIGS_CONTROL_POP_UP, IIGS_CONTROL_ITEM /* see struct iigs_control_hooks */,
 	IIGS_CONTROL_UNKNOWN, /* has only its record */
-	IIGS_CONTROL_EDIT };
+	IIGS_CONTROL_EDIT, IIGS_CONTROL_LIST, IIGS_CONTROL_ICON };
 
 /* What the Dialog Manager adds to a control that is an item of a dialog. Its functions are false when the program cannot go on. */
 struct iigs_control_hooks {
@@ -48,6 +48,9 @@ struct iigs_control_hooks {
 struct iigs_control {
 	struct iigs_control *next;
 	uint32_t handle, window;
+	uint64_t generation;
+	struct iigs_list_control *list;
+	uint32_t list_owner;
 	enum iigs_control_kind kind;
 	ControlRef host; /* Darling's, invisible but while it draws or follows the mouse */
 	uint32_t line;   /* LineEdit's record */
@@ -64,6 +67,9 @@ enum { IIGS_CONTROLS_MOST = 512 }; /* in a window, for the calls that go through
 /* What NewControl gets as parameters and NewControl2 in a template */
 struct iigs_control_spec {
 	uint32_t window, title, proc, refcon, color, id;
+	uint32_t icon;
+	uint16_t icon_mode;
+	const struct iigs_list_spec *list;
 	uint32_t template; /* its address, or 0 */
 	Rect rect;
 	uint16_t flag, value, view, data, more, just, title_width;
@@ -94,6 +100,7 @@ unsigned iigs_controls_of(struct iigs_managers *managers, uint32_t window, uint3
  */
 bool iigs_control_ask(struct iigs_invocation *call, struct iigs_managers *managers, struct iigs_control *control, uint16_t message,
 	uint32_t param, uint32_t *result);
+uint16_t iigs_control_definition(struct iigs_invocation *, uint32_t *definition, uint64_t *generation, uint32_t *address);
 /* How large a record is, but for that of a control with a definition procedure */
 uint32_t iigs_control_size(enum iigs_control_kind kind, bool extended);
 bool iigs_control_draw(struct iigs_invocation *call, struct iigs_managers *managers, struct iigs_control *control, uint16_t part);
@@ -147,7 +154,7 @@ bool iigs_control_invalidate(struct iigs_managers *managers, const struct iigs_c
 bool iigs_control_test(struct iigs_invocation *call, struct iigs_managers *managers, struct iigs_control *control, Point where, uint16_t *part);
 uint16_t iigs_control_find(struct iigs_invocation *call, struct iigs_managers *managers, uint32_t window, Point where, uint32_t *found);
 /* From a click at a place of the screen; action is the parameter of TrackControl. */
-uint16_t iigs_control_track(struct iigs_invocation *call, struct iigs_managers *managers, uint32_t handle, Point where, uint32_t action);
+uint16_t iigs_control_track(struct iigs_invocation *call, struct iigs_managers *managers, uint32_t handle, Point where, uint32_t action, uint16_t modifiers);
 
 /* The control gets the keys from now on; 0 takes them from the one that had them. */
 bool iigs_control_edit_menu(struct iigs_invocation *, struct iigs_managers *, uint32_t window, uint16_t item, uint32_t *target);

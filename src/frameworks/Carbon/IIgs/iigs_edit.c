@@ -1876,42 +1876,13 @@ static uint16_t edit_handler(struct iigs_invocation *call)
 	return error;
 }
 
-/* Toolbox Reference 3, chapters 28 and 49: adapt the CDEF stack to CallCtlDefProc's Pascal order. */
 static uint16_t get_definition(struct iigs_invocation *call)
 {
-	static const uint8_t routine[] = {
-		0xf4, 0, 0, 0xf4, 0, 0,                  /* PEA twice: result space */
-		0xa3, 10, 0x48, 0xa3, 10, 0x48,        /* Handle, high word then low */
-		0xa3, 20, 0x48,                        /* Message */
-		0xa3, 20, 0x48, 0xa3, 20, 0x48,        /* Parameter, high word then low */
-		0xa2, 0x10, 0x2c, 0x22, 0, 0, 0xe1,    /* LDX #$2C10; JSL $E10000 */
-		0x68, 0x83, 16, 0x68, 0x83, 16,        /* Place the result in the caller's space */
-		0xa3, 2, 0x83, 12, 0xa3, 1, 0x83, 11,  /* Move the return address up past the arguments */
-		0x3b, 0x18, 0x69, 10, 0, 0x1b, 0x6b   /* TSC; CLC; ADC #10; TCS; RTL */
-	};
 	struct iigs_managers *managers = call->context;
-	struct iigs_mm_block block;
-	uint32_t handle = managers->edits.definition;
-	if (!iigs_mm_info(managers->mm, handle, &block) || block.generation != managers->edits.definition_generation ||
-		block.size < sizeof(routine)) {
-		struct iigs_tools *tools = call->dispatch->tools;
-		if (iigs_mm_info(managers->mm, handle, &block) && block.generation == managers->edits.definition_generation)
-			iigs_mm_dispose(managers->mm, handle);
-		managers->edits.definition = 0;
-		if (!iigs_tools_own_id(tools, managers->mm))
-			return IIGS_MM_MEMORY;
-		uint16_t error = iigs_mm_allocate(managers->mm, sizeof(routine), tools->owner,
-			IIGS_MM_FIXED | IIGS_MM_LOCKED | IIGS_MM_NO_CROSS | IIGS_MM_NO_SPECIAL, 0, &handle);
-		if (error)
-			return error;
-		iigs_mm_info(managers->mm, handle, &block);
-		managers->edits.definition = handle;
-		managers->edits.definition_generation = block.generation;
-	}
-	if (!iigs_guest_write(managers->memory, block.address, routine, sizeof(routine)))
-		return IIGS_MM_HANDLE;
-	call->value = block.address;
-	return 0;
+	uint32_t address;
+	uint16_t error = iigs_control_definition(call, &managers->edits.definition, &managers->edits.definition_generation, &address);
+	call->value = address;
+	return error;
 }
 
 static const iigs_handler calls[] = {
