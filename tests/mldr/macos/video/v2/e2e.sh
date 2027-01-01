@@ -41,6 +41,9 @@ done
 # empty allowlist, and so has the provider, so a host service that VideoToolbox looks up shows up here as a failure. The guest reads
 # clips that were dumped outside dh-run, since AVFoundation would need those services too.
 "$DH/tools/build_host.sh" "$ARCH" "$T/ship" >"$T/ship.log" 2>&1 || { cat "$T/ship.log"; fail "$ARCH: the shipped provider does not build"; }
+# The test's stand-in for the core's doorbell check must never be part of the shipped provider.
+nm "$T/ship/dh-provider" >"$T/ship.nm" && grep -q vdec_open "$T/ship.nm" || fail "$ARCH: the shipped provider has no symbols to check"
+! grep -q vdec_test_bell_ok "$T/ship.nm" || fail "$ARCH: the shipped provider contains vdec_test_bell_ok"
 "$DH/tools/build_client.sh" host "$ARCH" "$T/hostlib" >"$T/lib.log" 2>&1 || { cat "$T/lib.log"; fail "$ARCH: the host client library does not build"; }
 clang "${f[@]%-DVDEC_E2E}" -DDH_HOST_SIDE -I"$DH/include" "$HERE/vdec_shipped_test.m" "$T/hostlib/libdarlinghost_host.a" "$VDEC_SRC"/vdec_{engine,deliver,fmt}.m \
     "$VDEC_SRC"/vdec_{rings,avcc}.c -framework AVFoundation -framework CoreMedia -framework CoreVideo -framework VideoToolbox -framework Foundation -o "$T/shipped"

@@ -24,6 +24,16 @@ M = [
      ("	dh_bell_ring(r->cfg.space_tx); /* after EVERY release */\n",
       "	{ uint64_t t_; static volatile uint64_t sink_ __attribute__((used)); memcpy(&t_, r->bs.data + ((r->bs.own + 1) & (r->bs.cap - 1)), 8); sink_ = t_; (void)sink_; }\n"
       "	dh_bell_ring(r->cfg.space_tx); /* after EVERY release */\n")),
+    # The three rows below depend on the cache mode alone, and on x86_64 an unaligned access does not fault, so they run on arm64 only
+    # (mutate_e2e.py x86_64 skips them); the kernel object row runs on both.
+    ("a plain memcpy that writes to unused ring space", "vdec_rings.c", r"Bus error",
+     ("	dh_bell_ring(r->cfg.desc_tx); /* after EVERY publish */\n",
+      "	{ uint64_t z_ = 0; memcpy(r->desc.data + ((r->desc.own & (r->desc.cap - 1)) * LINE) + 1, &z_, 8); }\n"
+      "	dh_bell_ring(r->cfg.desc_tx); /* after EVERY publish */\n")),
+    ("an atomic add on the ring memory", "vdec_rings.c", r"Bus error|Illegal instruction",
+     ("	dh_bell_ring(r->cfg.space_tx); /* after EVERY release */\n",
+      "	__atomic_fetch_add((uint32_t *)(r->bs.data + 64), 0, __ATOMIC_RELAXED);\n"
+      "	dh_bell_ring(r->cfg.space_tx); /* after EVERY release */\n")),
     ("an unknown flag ends the stream", "vdec_rings.c", r"a dropped descriptor that is not one of the junk records",
      ("	if (len > r->buf_bytes || dh_ring_read(", "	if ((h.flags & ~0x1fu) || len > r->buf_bytes || dh_ring_read(")),
     ("a release that returns the wrong slot", "vdec_rings.c", r"handed out again while this guest still holds it",
@@ -31,11 +41,12 @@ M = [
     ("no space doorbell", "vdec_rings.c", r"no space doorbell in 30 s", ("	dh_bell_ring(r->cfg.space_tx); /* after EVERY release */\n", "\n")),
 ]
 
+ARM_ONLY = ("plain memcpy", "an atomic add")
 bad = 0
 T = tempfile.mkdtemp(prefix="mutate_e2e.")
 try:
     for name, f, why, (old, new) in M:
-        if ONLY not in name:
+        if ONLY not in name or (ARCH != "arm64" and any(a in name for a in ARM_ONLY)):
             continue
         d = os.path.join(T, "src")
         shutil.rmtree(d, ignore_errors=True)

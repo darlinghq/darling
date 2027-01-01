@@ -159,7 +159,7 @@ static void hostile_end(void)
 	atomic_store(&g_hostile_stop, 1);
 	if (e2e_hostile_has("modes")) {
 		pthread_join(g_ht, NULL);
-		CHECK(atomic_load(&g_hostile_kicks) > 0, @"the mode was never changed while decoding");
+		CHECK(atomic_load(&g_hostile_kicks) >= 5 * (int)(sizeof g_modes / sizeof *g_modes), @"only %d mode changes while decoding, want at least five full cycles", atomic_load(&g_hostile_kicks));
 	}
 	if (e2e_hostile_has("latency")) {
 		pthread_join(g_lt, NULL);
