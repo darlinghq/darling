@@ -621,6 +621,7 @@ static int check_mail_start(void)
 	Class account = NSClassFromString(@"MFMailAccount"), vip = NSClassFromString(@"MFVIPSendersController");
 	if (![mailbox instancesRespondToSelector:@selector(extendedDisplayName)] ||
 	    ![mailbox instancesRespondToSelector:@selector(numberOfSortedChildrenHidingGmail:)] ||
+	    ![mailbox instancesRespondToSelector:@selector(copyWithZone:)] ||
 	    ![account respondsToSelector:@selector(accountsInitializingMailboxList)] ||
 	    ![persistence respondsToSelector:@selector(mailDataSupportDirectoryURL)] ||
 	    ![index respondsToSelector:@selector(searchableIndexBundleID)] || ![vip instancesRespondToSelector:@selector(vipManager)]) {
@@ -633,6 +634,11 @@ static int check_mail_start(void)
 		fprintf(stderr, "FAIL mailbox answers at start\n"); ++f;
 	}
 	[stored release];
+	id key = [[inbox copy] autorelease];
+	if (![mailbox conformsToProtocol:@protocol(NSCopying)] || key != inbox ||
+	    ![[@{inbox: @"Inbox"} objectForKey:inbox] isEqual:@"Inbox"]) {
+		fprintf(stderr, "FAIL a mailbox as a dictionary key\n"); ++f;
+	}
 	id manager = [[vip sharedInstance] vipManager];
 	if (![[[persistence mailDataSupportDirectoryURL] path] hasSuffix:@"/Library/Mail/MailData"] ||
 	    ![[index searchableIndexBundleID] isEqual:@"com.apple.mail"] || [[account accountsInitializingMailboxList] count] != 0 ||

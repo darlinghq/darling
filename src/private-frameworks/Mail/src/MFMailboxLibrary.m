@@ -48,6 +48,9 @@ static _Atomic _Bool libraryInitialized;
 static NSArray *smartMailboxes;
 
 @implementation MFMailbox (Library)
+// A mailbox is its own copy: Mail uses mailboxes as dictionary keys.
+- (id)copyWithZone:(NSZone *)zone { (void)zone; return [self retain]; }
+
 + (NSArray *)smartMailboxes
 {
 	@synchronized ([MFMailbox class]) {
