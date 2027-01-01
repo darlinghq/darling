@@ -7276,12 +7276,12 @@ if (SWIFT_TOOLCHAIN_FOUND AND TARGET swiftSettings)
 	endforeach()
 endif()
 
-darling_guest_test(coreutils_strnlen ARCHS ${DARLING_ARCHS})
-foreach (arch IN LISTS DARLING_ARCHS)
-	if (TARGET coreutils_strnlen_${arch} AND TARGET CoreUtils)
+if (TARGET CoreUtils)
+	darling_guest_test(coreutils_strnlen ARCHS ${DARLING_ARCHS})
+	foreach (arch IN LISTS DARLING_ARCHS)
 		add_dependencies(coreutils_strnlen_${arch} CoreUtils)
-	endif()
-endforeach()
+	endforeach()
+endif()
 
 if (TARGET WebKit_iOSSupport AND TARGET AuthenticationServices AND TARGET PDFKit
 	AND TARGET SceneKit AND TARGET AuthKitUI AND TARGET RecapPerformanceTesting)
