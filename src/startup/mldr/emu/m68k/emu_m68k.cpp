@@ -291,7 +291,39 @@ struct m68k_ctx final : moira::Moira
 		  m_trace_flags(trace_flags),
 		  m_trace(trace_flags & M68K_TRACE_TRAPS ? std::make_unique<m68k_trace_state>(base) : nullptr)
 	{
-		StoreZone();
+	}
+
+	// The context's first stores to the block of low memory (the time zone and its stamp). `zone` is the zone that the caller gave,
+	// or null for the host's.
+	bool Init(const int32_t* zone)
+	{
+		if (zone)
+		{
+			m_zone_fixed = true;
+			m_zone = *zone;
+		}
+		return Guarded([this] { StoreZone(); });
+	}
+	void SetZone(int32_t zone)
+	{
+		if (!m_zone_fixed)
+			return;
+		m_zone = zone;
+		Guarded([this] { StoreZone(); });
+	}
+	// (the stores of a window's caller are under the fault guard from the next commit on)
+	template <class F> bool Guarded(F f, uint32_t* = nullptr) const
+	{
+		f();
+		return true;
+	}
+	void ClockSync() const
+	{
+		Guarded([this] {
+			StoreZone();
+			StoreTicks();
+			StoreTime();
+		});
 	}
 
 	uint32_t Run(uint32_t regs_addr, uint32_t budget);
@@ -331,10 +363,24 @@ struct m68k_ctx final : moira::Moira
 	void StoreTime() const { Store32(m_lowmem + M68K_LM_TIME, LocalSeconds() + Load32(m_lowmem + M68K_LM_TIME_OFFSET)); }
 	void StoreZone() const
 	{
+		// a window's caller that gave the zone (m68k_create_window_zone) is never asked the C library: localtime_r binds a special
+		// reply port of the thread on macOS
+		if (m_zone_fixed)
+		{
+			Store32(m_lowmem + M68K_LM_TIME_ZONE, static_cast<uint32_t>(m_zone));
+			Store32(m_lowmem + M68K_LM_TIME_ZONE_STAMP, MonotonicSeconds());
+			return;
+		}
+#ifdef M68K_BRIDGED_BUILD
+		// the build that a host executable links (M68K_BRIDGED_DEFS in CMakeLists.txt) has no such fallback at all: no context is
+		// made without a zone, and the C library is never asked on a guest's thread
+		return;
+#else
 		const time_t now = time(nullptr);
 		tm local;
 		Store32(m_lowmem + M68K_LM_TIME_ZONE, static_cast<uint32_t>(localtime_r(&now, &local) ? local.tm_gmtoff : 0));
 		Store32(m_lowmem + M68K_LM_TIME_ZONE_STAMP, MonotonicSeconds());
+#endif
 	}
 	// the host's seconds since 1904 in the local time zone, which is read again when it is old
 	uint32_t LocalSeconds() const
@@ -629,6 +675,8 @@ private:
 	bool m_loaded = false;
 	// 24-bit addressing on a model that has 32 address bits (m68k_set_address_bits)
 	bool m_mask24 = false;
+	bool m_zone_fixed = false;
+	int32_t m_zone = 0;
 	// the registers before the instruction that runs now, for a fault
 	moira::Registers m_saved {};
 	// and the FPU before it, if its opcode is of line F. No other one changes the FPU, except for an RTE on a 68030 that
@@ -867,12 +915,17 @@ extern "C"
 {
 __attribute__((visibility("default"))) m68k_ctx* m68k_create(uint32_t model, uint32_t lowmem, uint32_t stubs, uint32_t nstubs)
 {
+#ifdef M68K_BRIDGED_BUILD
+	(void) model, (void) lowmem, (void) stubs, (void) nstubs;
+	std::fprintf(stderr, "libdarling-m68k: this build makes no context without a time zone (m68k_create_window_zone)\n");
+	return nullptr;
+#endif
 	// the host's low 4 GiB and the page after it, which nothing maps
 	return m68k_create_window(model, 0, kFourGiB + static_cast<uint64_t>(sysconf(_SC_PAGESIZE)), lowmem, stubs, nstubs);
 }
 
-__attribute__((visibility("default"))) m68k_ctx* m68k_create_window(uint32_t model, uint64_t base, uint64_t size, uint32_t lowmem,
-	uint32_t stubs, uint32_t nstubs)
+static m68k_ctx* CreateWindow(uint32_t model, uint64_t base, uint64_t size, uint32_t lowmem, uint32_t stubs, uint32_t nstubs,
+	const int32_t* zone)
 {
 	moira::CPUModel cpu;
 	moira::CPModel fpu = moira::CPModel::NONE;
@@ -919,7 +972,33 @@ __attribute__((visibility("default"))) m68k_ctx* m68k_create_window(uint32_t mod
 	}
 	if (model >= M68K_MODEL_68020)
 		ctx->CreateJit();
+	ctx->Init(zone);
 	return ctx;
+}
+
+__attribute__((visibility("default"))) m68k_ctx* m68k_create_window(uint32_t model, uint64_t base, uint64_t size, uint32_t lowmem,
+	uint32_t stubs, uint32_t nstubs)
+{
+#ifdef M68K_BRIDGED_BUILD
+	// a zone is the caller's to give here (m68k_create_window_zone): the time zone is not looked up by the engine
+	(void) model, (void) base, (void) size, (void) lowmem, (void) stubs, (void) nstubs;
+	std::fprintf(stderr, "libdarling-m68k: this build makes no context without a time zone (m68k_create_window_zone)\n");
+	return nullptr;
+#else
+	return CreateWindow(model, base, size, lowmem, stubs, nstubs, nullptr);
+#endif
+}
+
+__attribute__((visibility("default"))) m68k_ctx* m68k_create_window_zone(uint32_t model, uint64_t base, uint64_t size, uint32_t lowmem,
+	uint32_t stubs, uint32_t nstubs, int32_t zone_seconds)
+{
+	return CreateWindow(model, base, size, lowmem, stubs, nstubs, &zone_seconds);
+}
+
+__attribute__((visibility("default"))) void m68k_set_time_zone(m68k_ctx* ctx, int32_t zone_seconds)
+{
+	if (ctx)
+		ctx->SetZone(zone_seconds);
 }
 
 __attribute__((visibility("default"))) uint32_t m68k_run(m68k_ctx* ctx, uint32_t regs, uint32_t budget)
@@ -962,9 +1041,7 @@ __attribute__((visibility("default"))) uint32_t m68k_fault_address(const m68k_ct
 
 __attribute__((visibility("default"))) void m68k_clock_sync(const m68k_ctx* ctx)
 {
-	ctx->StoreZone();
-	ctx->StoreTicks();
-	ctx->StoreTime();
+	ctx->ClockSync();
 }
 
 __attribute__((visibility("default"))) uint32_t m68k_trace_enabled(const m68k_ctx* ctx)

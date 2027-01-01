@@ -48,6 +48,18 @@ extern "C" {
 // Returns NULL, after a message on stderr, for an unknown model, a window or an address that is not valid.
 m68k_ctx* m68k_create_window(uint32_t model, uint64_t base, uint64_t size, uint32_t lowmem, uint32_t stubs, uint32_t nstubs);
 
+// Like m68k_create_window, for a host that must not call the C library's time zone code (localtime_r binds a special reply
+// port of the calling thread on macOS, which a guest's next synchronous Mach call then trips over): the engine never calls
+// localtime_r for this context, in create, on a read of Time with an old stamp, or in m68k_clock_sync. The zone is
+// `zone_seconds` east of UTC (tm_gmtoff) until m68k_set_time_zone says another. Everything else is as for m68k_create_window.
+m68k_ctx* m68k_create_window_zone(uint32_t model, uint64_t base, uint64_t size, uint32_t lowmem, uint32_t stubs, uint32_t nstubs,
+	int32_t zone_seconds);
+
+// For a context made by m68k_create_window_zone: the zone is now `zone_seconds` east of UTC. It is stored in the block of low
+// memory at once (the caller keeps the block mapped and writable), and the stamp of the zone is renewed. A context made without a
+// zone is left alone.
+void m68k_set_time_zone(m68k_ctx* ctx, int32_t zone_seconds);
+
 #ifdef __cplusplus
 }
 #endif

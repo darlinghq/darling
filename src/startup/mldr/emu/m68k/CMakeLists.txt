@@ -212,6 +212,16 @@ foreach(check engine sane sane_pack)
 	endif()
 endforeach()
 
+# The engine in a window, on macOS: the time zone comes from the caller (tests/mldr/m68k_engine_zone.c)
+if (APPLE)
+	add_executable(mldr_m68k_engine_zone_test ${M68K_ROOT}/tests/mldr/m68k_engine_zone.c)
+	target_include_directories(mldr_m68k_engine_zone_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${M68K_ROOT}/tests/mldr)
+	target_compile_definitions(mldr_m68k_engine_zone_test PRIVATE M68K_TEST_WINDOW)
+	target_link_libraries(mldr_m68k_engine_zone_test PRIVATE darling-m68k-elf)
+	add_test(NAME mldr_m68k_engine_zone COMMAND mldr_m68k_engine_zone_test)
+	set_tests_properties(mldr_m68k_engine_zone PROPERTIES TIMEOUT 180)
+endif()
+
 # The 68000 instruction tests of SingleStepTests, whose files tests/mldr/m68k_conform.sh fetches: ctest runs only the
 # runner's check of itself, as they are not in this repository
 add_executable(mldr_m68k_conform ${M68K_ROOT}/tests/mldr/m68k_conform.c)
