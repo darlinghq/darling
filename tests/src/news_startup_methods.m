@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright (C) 2026 Darling Developers
 //
-// Startup methods of NewsCore (FCTaskScheduler, NSArray+FCAdditions, NSOperationQueue+FCAdditions)
-// and NewsFoundation (NFUnfairLock, NFLazy).
+// Startup methods of NewsCore (FCTaskScheduler, NSArray+FCAdditions, NSOperationQueue+FCAdditions,
+// FCAppleAccount, FCAccountActionQueue, NSDate+FCAdditions, NSProcessInfo+FCAdditions, NSURLRequest+FCAdditions),
+// NewsFoundation (NFUnfairLock, NFLazy) and NewsServicesInternal (NSSUserDefaultsDataDestructionItem, UIApplication -key_window).
 
 #import <Foundation/Foundation.h>
 #include <dispatch/dispatch.h>
@@ -26,6 +27,30 @@
 
 @interface NSOperationQueue (FCAdditions)
 + (NSOperationQueue *)fc_sharedConcurrentQueue;
+@end
+
+@interface FCAppleAccount : NSObject
++ (instancetype)sharedAccount;
+@end
+
+@interface FCAccountActionQueue : NSObject
+- (instancetype)initWithFileURL:(NSURL *)fileURL;
+@end
+
+@interface NSSUserDefaultsDataDestructionItem : NSObject
+- (instancetype)initWithUserDefaults:(NSUserDefaults *)userDefaults domainName:(NSString *)domainName stickyKeys:(id)stickyKeys;
+@end
+
+@interface NSDate (FCAdditions)
+- (BOOL)fc_isEarlierThan:(NSDate *)date;
+@end
+
+@interface NSProcessInfo (FCAdditions)
+- (NSDate *)fc_processLaunchDate;
+@end
+
+@interface NSURLRequest (FCAdditions)
++ (void)setupFeldsparUserAgent;
 @end
 
 @interface NFUnfairLock : NSObject <NSLocking>
@@ -339,12 +364,137 @@ static void testUnfairLockPerformWithLockSync(void)
 	expect(droppedSelf && ephemeral == nil, "performWithLockSync: retains self across block release");
 }
 
+static int trackersDeallocated;
+
+// Stands for any argument, to see that an initializer keeps it and lets it go with its object.
+@interface Tracker : NSObject <NSCopying>
+@end
+
+@implementation Tracker
+- (id)copyWithZone:(NSZone *)zone
+{
+	return [self retain];
+}
+- (void)dealloc
+{
+	trackersDeallocated++;
+	[super dealloc];
+}
+@end
+
+static void testStartupItems(void)
+{
+	Class account = NSClassFromString(@"FCAppleAccount");
+	Class queue = NSClassFromString(@"FCAccountActionQueue");
+	Class item = NSClassFromString(@"NSSUserDefaultsDataDestructionItem");
+	expect(account && queue && item, "startup item classes present");
+	if (!account || !queue || !item) return;
+
+	id shared = [account sharedAccount];
+	expect([shared isKindOfClass:account] && shared == [account sharedAccount], "sharedAccount returns one account");
+	expect([shared performSelector:@selector(darlingUnknownAccountSelector)] == nil,
+		"FCAppleAccount keeps stub forwarding for unknown selectors");
+
+	id actions = [[queue alloc] initWithFileURL:[NSURL fileURLWithPath:@"/nonexistent/actionQueue"]];
+	id destruction = [[item alloc] initWithUserDefaults:[NSUserDefaults standardUserDefaults]
+		domainName:@"org.darlinghq.test" stickyKeys:@[ @"key" ]];
+	NSMutableArray *items = [NSMutableArray array];
+	@try {
+		[items addObject:shared];
+		[items addObject:actions];
+		[items addObject:destruction];
+	} @catch (NSException *exception) {
+		printf("FAIL: %s\n", [[exception reason] UTF8String]);
+		failures++;
+	}
+	expect([items count] == 3 && actions && destruction, "an array takes the account, the action queue and the destruction item");
+	[actions release];
+	[destruction release];
+
+	id emptyQueue = [[queue alloc] initWithFileURL:nil];
+	expect(emptyQueue != nil, "initWithFileURL:nil returns an object");
+	[emptyQueue release];
+	id emptyItem = [[item alloc] initWithUserDefaults:nil domainName:nil stickyKeys:nil];
+	expect(emptyItem != nil, "destruction item with nil arguments returns an object");
+	[emptyItem release];
+
+	trackersDeallocated = 0;
+	Tracker *url = [[Tracker alloc] init];
+	id keeper = [[queue alloc] initWithFileURL:(NSURL *)url];
+	[url release];
+	expect(keeper && trackersDeallocated == 0, "initWithFileURL: keeps the URL");
+	[keeper release];
+	expect(trackersDeallocated == 1, "the action queue releases the URL");
+
+	trackersDeallocated = 0;
+	Tracker *defaults = [[Tracker alloc] init], *domain = [[Tracker alloc] init], *keys = [[Tracker alloc] init];
+	keeper = [[item alloc] initWithUserDefaults:(NSUserDefaults *)defaults domainName:(NSString *)domain stickyKeys:keys];
+	[defaults release];
+	[domain release];
+	[keys release];
+	expect(keeper && trackersDeallocated == 0, "the destruction item keeps its three arguments");
+	[keeper release];
+	expect(trackersDeallocated == 3, "the destruction item releases its three arguments");
+}
+
+static void testDates(void)
+{
+	NSDate *earlier = [NSDate dateWithTimeIntervalSinceReferenceDate:100];
+	NSDate *later = [NSDate dateWithTimeIntervalSinceReferenceDate:200];
+	expect([NSDate instancesRespondToSelector:@selector(fc_isEarlierThan:)], "NSDate responds to fc_isEarlierThan:");
+	if ([NSDate instancesRespondToSelector:@selector(fc_isEarlierThan:)]) {
+		expect([earlier fc_isEarlierThan:later], "earlier date is earlier");
+		expect(![later fc_isEarlierThan:earlier], "later date is not earlier");
+		expect(![earlier fc_isEarlierThan:[NSDate dateWithTimeIntervalSinceReferenceDate:100]], "equal date is not earlier");
+		expect(![earlier fc_isEarlierThan:nil], "no date is earlier than nil");
+	}
+
+	NSProcessInfo *process = [NSProcessInfo processInfo];
+	expect([process respondsToSelector:@selector(fc_processLaunchDate)], "NSProcessInfo responds to fc_processLaunchDate");
+	if ([process respondsToSelector:@selector(fc_processLaunchDate)]) {
+		// nil on purpose: News compares file dates with it, so no date may count as earlier than the launch.
+		NSDate *launch = [process fc_processLaunchDate];
+		expect(launch == nil && [process fc_processLaunchDate] == nil, "fc_processLaunchDate is nil");
+		expect(![[NSDate distantPast] fc_isEarlierThan:launch], "no date is earlier than the launch date");
+	}
+
+	expect([NSURLRequest respondsToSelector:@selector(setupFeldsparUserAgent)], "NSURLRequest responds to setupFeldsparUserAgent");
+	if ([NSURLRequest respondsToSelector:@selector(setupFeldsparUserAgent)])
+		[NSURLRequest setupFeldsparUserAgent];
+}
+
+// Stands for the application object: only -keyWindow is asked of it.
+@interface KeyWindowOwner : NSObject
+@property (nonatomic, assign) id keyWindow;
+@end
+
+@implementation KeyWindowOwner
+@synthesize keyWindow = _keyWindow;
+@end
+
+static void testKeyWindow(void)
+{
+	Class application = NSClassFromString(@"UIApplication");
+	SEL selector = NSSelectorFromString(@"key_window");
+	expect([application instancesRespondToSelector:selector], "UIApplication responds to key_window");
+	if (![application instancesRespondToSelector:selector]) return;
+
+	id (*keyWindow)(id, SEL) = (id (*)(id, SEL))class_getMethodImplementation(application, selector);
+	KeyWindowOwner *owner = [[KeyWindowOwner alloc] init];
+	expect(keyWindow(owner, selector) == nil, "key_window is nil without a key window");
+	owner.keyWindow = @"window";
+	expect(keyWindow(owner, selector) == owner.keyWindow, "key_window is the key window");
+	[owner release];
+}
+
 int main(void)
 {
 	@autoreleasepool {
 		void *nc = dlopen("/System/Library/PrivateFrameworks/NewsCore.framework/NewsCore", RTLD_NOW);
 		void *nf = dlopen("/System/Library/PrivateFrameworks/NewsFoundation.framework/NewsFoundation", RTLD_NOW);
+		void *ns = dlopen("/System/iOSSupport/System/Library/PrivateFrameworks/NewsServicesInternal.framework/NewsServicesInternal", RTLD_NOW);
 		expect(nc != NULL, "dlopen NewsCore");
+		expect(ns != NULL, "dlopen NewsServicesInternal");
 		expect(nf != NULL, "dlopen NewsFoundation");
 		if (nc && nf) {
 			testTaskScheduler();
@@ -354,7 +504,10 @@ int main(void)
 			testUnfairLockOptions();
 			testUnfairLockPerformWithLockSync();
 			testLazy();
+			testDates();
 		}
+		if (nc && ns) testStartupItems();
+		if (ns) testKeyWindow();
 	}
 	puts(failures ? "FAIL news startup methods" : "PASS news startup methods");
 	return failures != 0;

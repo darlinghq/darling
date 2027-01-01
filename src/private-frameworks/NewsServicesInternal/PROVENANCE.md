@@ -10,7 +10,9 @@ runner):
 | Fact | Status |
 |---|---|
 | Names and superclasses of the classes | from the imported names, measured |
-| Methods of the classes | unknown, they are stubs that log every message that their superclass does not have |
+| Methods of the classes | unknown, they are stubs that log every message that their superclass does not have, except for the next row |
+| `NSSUserDefaultsDataDestructionItem` `-initWithUserDefaults:domainName:stickyKeys:` | selector name observed at runtime; it keeps its arguments, guessed from the name |
+| `UIApplication` `-key_window` | selector name observed at runtime; its framework on macOS is unknown, and that it is the key window is a guess |
 | Texts of `NSSHTTPSURLScheme`, `NSSHTTPURLScheme`, `NSSNewsForYouPathComponent`, `NSSNewsHistoryComponent`, `NSSNewsNotificationsPathComponent`, `NSSNewsSavedComponent`, `NSSNewsTagWidgetBundleID`, `NSSNewsTagWidgetKind`, `NSSNewsTodayWidgetBundleID`, `NSSNewsTodayWidgetKind`, `NSSOpenedFromPathComponent`, `NSSSectionPathComponent`, `NSSSecurityApplicationGroupIdentifier`, `NSSSpotlightFeedDomainIdentifier` | guessed; macOS only told that the guesses are equal, [run 52069863918](https://github.com/cristim/darling/actions/runs/52069863918) |
 | Texts of `NSSNewsFavoritePickerComponent`, `NSSNewsWidgetNewsModeCampaignID`, `NSSNotificationAttachmentPublisherLogoCompactKey`, `NSSNotificationAttachmentPublisherLogoKey`, `NSSNotificationAttachmentThumbnailKey`, `NSSSafariSearchCampaignID`, `NSSSpotlightArticleDomainIdentifier` | unknown, 15 and 4 and 31 and 24 and 20 and 4 and 30 characters. They are not equal to our guesses, so here they are the names of the constants |
 | `NSSDestroyUserDefaultsDataWithItems` | not called on macOS, as it deletes data. That it does, its argument and that it has no result are guesses from the name |

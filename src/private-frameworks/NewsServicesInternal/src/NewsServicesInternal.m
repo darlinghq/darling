@@ -13,6 +13,42 @@ DARLING_STUB_CLASS(NSSArticleInternal)
 DARLING_STUB_CLASS_OF(NSSArticleViewControllerInternal, UIViewController)
 DARLING_STUB_CLASS(NSSUserDefaultsDataDestructionItem)
 
+@interface NSSUserDefaultsDataDestructionItem (Methods)
+- (instancetype)initWithUserDefaults:(NSUserDefaults *)userDefaults domainName:(NSString *)domainName stickyKeys:(id)stickyKeys;
+@end
+
+@implementation NSSUserDefaultsDataDestructionItem (Methods)
+
+// The arguments are only kept: nothing is deleted.
+- (instancetype)initWithUserDefaults:(NSUserDefaults *)userDefaults domainName:(NSString *)domainName stickyKeys:(id)stickyKeys
+{
+	if ((self = [super init])) {
+		static char userDefaultsKey, domainNameKey, stickyKeysKey;
+		objc_setAssociatedObject(self, &userDefaultsKey, userDefaults, OBJC_ASSOCIATION_RETAIN);
+		objc_setAssociatedObject(self, &domainNameKey, domainName, OBJC_ASSOCIATION_COPY);
+		objc_setAssociatedObject(self, &stickyKeysKey, stickyKeys, OBJC_ASSOCIATION_COPY);
+	}
+	return self;
+}
+
+@end
+
+// News sends this to its application object. Which framework has it on macOS is not known; it is here so that only an
+// application that loads this one answers it.
+@interface UIApplication (NewsServicesInternal)
+- (UIWindow *)key_window;
+@end
+
+@implementation UIApplication (NewsServicesInternal)
+
+// GUESS from the name: the key window.
+- (UIWindow *)key_window
+{
+	return [self keyWindow];
+}
+
+@end
+
 EXPORT NSString *const NSSHTTPSURLScheme = @"https";
 EXPORT NSString *const NSSHTTPURLScheme = @"http";
 EXPORT NSString *const NSSNewsForYouPathComponent = @"foryou";
