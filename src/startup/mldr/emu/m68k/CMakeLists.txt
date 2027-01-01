@@ -250,6 +250,15 @@ if (APPLE)
 	set_tests_properties(mldr_m68k_engine_zone PROPERTIES TIMEOUT 180)
 endif()
 
+# The provider shim of the host-library bridge (macos/m68k_bridge.h) and its host-side tests. The shim is a plain C object that
+# the macOS host executables link; without the bridge it is called directly.
+if (APPLE)
+	add_library(m68k_bridge_shim STATIC macos/m68k_bridge.c)
+	target_include_directories(m68k_bridge_shim PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/macos)
+	target_compile_options(m68k_bridge_shim PRIVATE -std=gnu11 -Wall -Wextra -Wpedantic)
+	target_link_libraries(m68k_bridge_shim PUBLIC darling-m68k-elf)
+endif()
+
 # The 68000 instruction tests of SingleStepTests, whose files tests/mldr/m68k_conform.sh fetches: ctest runs only the
 # runner's check of itself, as they are not in this repository
 add_executable(mldr_m68k_conform ${M68K_ROOT}/tests/mldr/m68k_conform.c)
