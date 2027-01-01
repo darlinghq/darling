@@ -188,6 +188,16 @@ int main(int argc, char **argv)
 	CHECK(guest_sys_close(&gs, in) == 0 && guest_sys_host_fd(&gs, in, 7) == -1);
 	CHECK(guest_sys_open(&gs, "file", O_RDWR, 0, &plain) == 0 && plain == in && guest_sys_host_fd(&gs, plain, 6) == (int)plain);
 	CHECK(guest_sys_dup2(&gs, plain, in4, &in4) == 0 && guest_sys_host_fd(&gs, in4, 6) == (int)in4);
+	/* each way of duplicating records which of 0, 1 and 2 it came from */
+	for (int src = 0; src < 3; src++) {
+		uint64_t d[3];
+		CHECK(guest_sys_dup(&gs, (uint64_t)src, &d[0]) == 0 && guest_sys_dup2(&gs, (uint64_t)src, 130 + (uint64_t)src, &d[1]) == 0);
+		CHECK(guest_sys_fcntl_check(&gs, (uint64_t)src, F_DUPFD, 140, "pc", 0, &fd, &d[2]) == 0);
+		for (int i = 0; i < 3; i++) {
+			CHECK(guest_sys_host_fd(&gs, d[i], src ? 6 : 1) == (int)d[i]);
+			CHECK(guest_sys_host_fd(&gs, d[i], src ? 1 : 6) == -1);
+		}
+	}
 	return 0;
 }
 EOF
@@ -236,4 +246,6 @@ mut inode_not_compared '&st, 0) == 0 && st.st_dev == devfd.st_dev && st.st_ino =
 	for' 'pre, &st, 0) == 0 && st.st_dev == devfd.st_dev && st.st_ino == devfd.st_ino)' 'pre, &st, 0) == 0 && st.st_dev == devfd.st_dev)'
 mut link_read_from_cwd 'readlinkat(dirfd, pre,' 'readlinkat(AT_FDCWD, pre,'
 mut link_followed_from_cwd 'guest_sys_opens_dev_fd(tgt, dirfd, depth + 1)' 'guest_sys_opens_dev_fd(tgt, AT_FDCWD, depth + 1)'
+mut dup2_records_stdin 'gs->stdio_dup[to] = alias;' 'gs->stdio_dup[to] = alias ? 1 : 0;'
+mut dupfd_records_stdin 'gs->stdio_dup[r] = alias;' 'gs->stdio_dup[r] = alias ? 1 : 0;'
 echo "guest_sys_fd OK"

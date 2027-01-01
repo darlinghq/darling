@@ -298,6 +298,7 @@ echo "== 3. Cross-harness single-mutation proof (one edit in guest_sys.c breaks 
 MUT_MLDR="$OUT/mut_mldr"
 rm -rf "$MUT_MLDR"; mkdir -p "$MUT_MLDR"
 cp "$MLDR"/*.c "$MLDR"/*.h "$MUT_MLDR/"
+cp -R "$MLDR/host" "$MUT_MLDR/"
 python3 -I - "$MUT_MLDR/guest_sys.c" <<'PY'
 import sys
 p = sys.argv[1]

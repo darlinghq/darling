@@ -60,6 +60,18 @@ exit7 = mov_eax(0x2000001) + ns["mov_edi"](7) + b"\x0F\x05"
 for pn, p in {**prefixes, **rex}.items():
     for fn, f in {"syscall": b"\x0F\x05", **forms}.items():
         (out / f"x_{fn}_{pn}.bin").write_bytes(flat(write + p + f + exit7))
+# The same prefixes on a SYSCALL that fails, write to fd 99: exit 4 unless errno is EBADF where execution resumes
+# (the nops are eaten by a resume inside the instruction), 3 unless carry was set, else the write and exit 7.
+def exit_with(n):
+    return mov_eax(0x2000001) + ns["mov_edi"](n) + b"\x0F\x05"
+bad = mov_eax(0x2000004) + ns["mov_edi"](99) + ns["mov_esi"](0x10100) + ns["mov_edx"](len(msg))
+good = write + b"\x0F\x05" + exit7
+for pn, p in {**prefixes, **rex}.items():
+    if pn != "lock":
+        check = b"\x90" * 4 + b"\x0F\x92\xC3" + b"\x83\xF8\x09"  # setc bl; cmp eax, 9
+        check += b"\x75" + bytes([4 + len(good) + len(exit_with(3))])  # jne to exit 4
+        check += b"\x84\xDB\x74" + bytes([len(good)])  # test bl, bl; je to exit 3
+        (out / f"x_fail_{pn}.bin").write_bytes(flat(bad + p + b"\x0F\x05" + check + good + exit_with(3) + exit_with(4)))
 # UD2, UD1, UD0 and a locked register operand, in both modes
 for name, code in (("ud2", b"\x0F\x0B"), ("ud1", b"\x0F\xB9\xC0"), ("ud0", b"\x0F\xFF\xC0"), ("lockreg", b"\xF0\x01\xC0")):
     (out / f"x_ill_{name}.bin").write_bytes(flat(code + write + b"\x0F\x05" + exit7))
@@ -83,7 +95,7 @@ for g in "$SB"/guests/*.bin; do
 	rc="$(run_guest "$HOST" "$mode" "$g")"
 	case "$name" in
 		i_int80_none | i_sysenter_none | x_syscall_lock) want=refused; [ "$name" = x_syscall_lock ] || want=runs ;;
-		x_syscall_*) want=runs ;;
+		x_syscall_* | x_fail_*) want=runs ;;
 		i_int81_none) want=trap ;;
 		*) want=refused ;;
 	esac
@@ -94,7 +106,7 @@ for g in "$SB"/guests/*.bin; do
 	esac
 	n=$((n + 1))
 done
-echo "  ok: $n guests: prefixed SYSCALL runs as the plain one, every other prefixed or illegal form is refused"
+echo "  ok: $n guests: prefixed SYSCALL runs and fails as the plain one, every other prefixed or illegal form is refused"
 
 mut_host() { # NAME OLD NEW
 	local src="$SB/fex_host_$1.cpp" bin="$SB/fex_host_$1"
@@ -120,4 +132,13 @@ mut_host syscall_steps_two 's.rip = s.gregs[FEXCore::X86State::REG_RCX];' 's.rip
 rc="$(run_guest "$SB/fex_host_syscall_steps_two" x86_64 "$SB/guests/x_syscall_rexw.bin")"
 [ "$rc" != 7 ] || fail "mutation syscall_steps_two not caught: 48 0F 05 still exits 7"
 echo "  ok: mutation 'syscall_steps_two' caught (48 0F 05 resumed inside the instruction, rc=$rc)"
+fails_as() { # NAME RC: the defect must turn the failing 48 0F 05 into this exit status
+	rc="$(run_guest "$SB/fex_host_$1" x86_64 "$SB/guests/x_fail_rexw.bin")"
+	[ "$rc" = "$2" ] || fail "mutation $1 not caught: x_fail_rexw rc=$rc, want $2: $(tail -3 "$SB/run.err")"
+	echo "  ok: mutation '$1' caught (failing 48 0F 05 exits $rc)"
+}
+mut_host error_steps_two 's.rip = s.gregs[FEXCore::X86State::REG_RCX];' 's.rip = r.err ? s.rip + 2 : s.gregs[FEXCore::X86State::REG_RCX];'
+fails_as error_steps_two 4
+mut_host error_carry_clear 'set_carry(r.err != 0);' 'set_carry(false);'
+fails_as error_carry_clear 3
 echo "fex_prefix OK"
