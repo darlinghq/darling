@@ -114,6 +114,44 @@ static void getDevice()
 }
 
 // Property reads on another thread while the rate changes and streams start: the rate and the buffer size are read under the same lock.
+// The rate changed and the device is gone when the start asks again: the loss is announced like any other, and so is the return.
+static void lostAfterRateChange()
+{
+	World w;
+	fake->haveGetDevice = true;
+	Listener d;
+	d.listen(w.dev(), kAudioDevicePropertyDeviceIsAlive);
+	Io a;
+	const AudioDeviceIOProcID ia = mk(w, a);
+	w.ensure();
+	fake->rate = 44100;     // the open of the start shows it
+	fake->noDevice = true; fake->deviceGen++; // and the question after it finds no device
+	CHECK("lost in the question after a rate change: the start fails", w.dev()->start(ia, nullptr, 0) != 0, 1);
+	DHDrain();
+	CHECK("lost in the question after a rate change: the device is not alive", getU32(w.dev(), kAudioDevicePropertyDeviceIsAlive), 0);
+	CHECK("lost in the question after a rate change: the loss was announced, once", d.alive.load(), 1);
+	fake->noDevice = false; fake->deviceGen++;
+	sleepMs(100);
+	CHECK("lost in the question after a rate change: the device is back", getU32(w.dev(), kAudioDevicePropertyDeviceIsAlive), 1);
+	CHECK("lost in the question after a rate change: the return was announced", d.alive.load(), 2);
+	w.dev()->destroyIOProcID(ia);
+}
+
+// A device that was never there is not lost: its first appearance is no return.
+static void neverThere()
+{
+	World w;
+	Listener d;
+	d.listen(w.dev(), kAudioDevicePropertyDeviceIsAlive);
+	fake->haveGetDevice = true;
+	fake->noDevice = true;
+	CHECK("never there: not alive", getU32(w.dev(), kAudioDevicePropertyDeviceIsAlive), 0);
+	fake->noDevice = false;
+	sleepMs(100);
+	CHECK("never there: alive when it comes", getU32(w.dev(), kAudioDevicePropertyDeviceIsAlive), 1);
+	CHECK("never there: nothing was announced", d.alive.load(), 0);
+}
+
 static void readsAgainstRate()
 {
 	World w;
@@ -177,5 +215,7 @@ void devices()
 	latencyAfterRateChange();
 	absentDevice();
 	getDevice();
+	lostAfterRateChange();
+	neverThere();
 	readsAgainstRate();
 }

@@ -30,6 +30,7 @@ enum DHLink { kDHNone, kDHReady, kDHGone, kDHChild };
 struct DHHandle { uint32_t conn = 0; bool offscreen = false; DHFormat fmt; };
 
 DH_HIDDEN DHLink DHEnsure(DHHandle *h);                       // may probe: one dh_connect and one open and close
+DH_HIDDEN bool DHMarkLost(int32_t rc, bool needSeen);          // the one decision that the provider (DH_E_PROVIDER_GONE) or the device (DH_E_PROVIDER) is lost; true once
 DH_HIDDEN bool DHMarkGone();                                  // the provider is gone, for good; true for the first caller only
 DH_HIDDEN bool DHForked();                                    // this is a child of the process that connected
 DH_HIDDEN bool DHMarkDead();                                  // no device any more (this process asks again later); first caller only

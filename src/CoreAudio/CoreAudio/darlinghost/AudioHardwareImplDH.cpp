@@ -112,11 +112,17 @@ DHLink DHEnsure(DHHandle *h)
 
 	const DHApi &api = DHGetApi();
 	auto fail = [&](int32_t rc) {
+		// The one place that decides that the device or the provider is lost (DHMarkLost): a probe that fails says so like an open does.
+		// Before the device was ever there nothing is announced; after, the loss is, once.
+		bool announce = false;
+		if (rc == DH_E_PROVIDER_GONE || rc == DH_E_PROVIDER)
+			announce = DHMarkLost(rc, true);
 		std::lock_guard<std::mutex> g(l.mu);
-		if (rc == DH_E_PROVIDER_GONE)
-			l.gone = true;
 		l.nextTry = Clock::now() + std::chrono::milliseconds(DHGetTuning().retryMs);
-		return l.gone ? kDHGone : kDHNone;
+		const DHLink result = l.gone ? kDHGone : kDHNone;
+		if (announce)
+			DHDetach(DHAnnounceChange);
+		return result;
 	};
 	if (!l.connected)
 	{
@@ -145,14 +151,7 @@ DHLink DHEnsure(DHHandle *h)
 	return kDHReady;
 }
 
-bool DHMarkGone()
-{
-	Link &l = link();
-	std::lock_guard<std::mutex> g(l.mu);
-	bool first = !l.gone;
-	l.gone = true;
-	return first;
-}
+bool DHMarkGone() { return DHMarkLost(DH_E_PROVIDER_GONE, false); }
 
 bool DHForked()
 {
@@ -160,16 +159,29 @@ bool DHForked()
 	return p && getpid() != p;
 }
 
-bool DHMarkDead()
+// The provider is gone for good (DH_E_PROVIDER_GONE), or has no device any more (DH_E_PROVIDER). True for the first caller only, which
+// announces it. A device that was never there is not announced when the caller says so (everFmt is false until it was seen once).
+bool DHMarkLost(int32_t rc, bool needSeen)
 {
 	Link &l = link();
 	std::lock_guard<std::mutex> g(l.mu);
-	bool first = !l.dead && !l.gone;
+	const bool tell = !needSeen || l.everFmt;
+	if (rc == DH_E_PROVIDER_GONE)
+	{
+		const bool first = !l.gone;
+		l.gone = true;
+		return first && tell;
+	}
+	if (!tell)
+		return false; // a device that was never there is not lost, so its coming is not a return
+	const bool first = !l.dead && !l.gone;
 	l.dead = true;
 	l.haveFmt = false;
 	l.nextTry = Clock::now() + std::chrono::milliseconds(DHGetTuning().retryMs);
 	return first;
 }
+
+bool DHMarkDead() { return DHMarkLost(DH_E_PROVIDER, false); }
 
 void DHStale()
 {
