@@ -4,7 +4,7 @@
 project(StocksCore)
 
 set(missing)
-foreach(target swiftTeaSettings swiftAppIntents swiftCombine swiftos)
+foreach(target swiftTeaSettings swiftTeaFoundation swiftAppIntents swiftCombine swiftos)
 	if (NOT TARGET ${target})
 		list(APPEND missing ${target})
 	endif()
@@ -27,8 +27,10 @@ elseif (BUILD_TARGET_64BIT)
 			src/Watchlists.swift
 			src/Intents.swift
 			src/Settings.swift
-		MODULES Foundation os Combine AppIntents TeaSettings
+			src/Services.swift
+		MODULES Foundation os Combine AppIntents TeaSettings TeaFoundation
 		FLAGS -Xcc -fmodule-map-file=${DARLING_TOP_DIRECTORY}/src/external/swift/overlays/shims/overlay-shims.modulemap
+			-Xcc -fmodule-map-file=${CMAKE_CURRENT_SOURCE_DIR}/../TeaFoundation/shim/module.modulemap
 		LINK_FLAGS "\"-Wl,-L,${CMAKE_BINARY_DIR}/src/external/swift\""
 		LIBRARIES Foundation
 	)

@@ -41,13 +41,15 @@ public struct WatchlistDiff {}
 
 public struct StockPriceData {}
 
-// GUESS: not class-bound. If wrong, a client that stores such a value uses the layout from our descriptor
-// (2 words against 5) and would corrupt memory or crash.
-public protocol StockMetadataManagerType {}
+// GUESS: the three manager protocols are Sendable, so that they can be dependencies of intents.
 
 // GUESS: not class-bound. If wrong, a client that stores such a value uses the layout from our descriptor
 // (2 words against 5) and would corrupt memory or crash.
-public protocol WatchlistManagerType {
+public protocol StockMetadataManagerType: Sendable {}
+
+// GUESS: not class-bound. If wrong, a client that stores such a value uses the layout from our descriptor
+// (2 words against 5) and would corrupt memory or crash.
+public protocol WatchlistManagerType: Sendable {
 	func addObserver(_ observer: any WatchlistManagerObserver)
 }
 
@@ -71,7 +73,7 @@ extension WatchlistManagerObserver {
 
 // GUESS: not class-bound. If wrong, a client that stores such a value uses the layout from our descriptor
 // (2 words against 5) and would corrupt memory or crash.
-public protocol StockPriceDataManagerType {
+public protocol StockPriceDataManagerType: Sendable {
 	func addWidgetObserver(_ observer: any StockPriceDataManagerObserver)
 }
 

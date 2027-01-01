@@ -69,7 +69,7 @@ public protocol AppConfigurationManagerType {
 public protocol PrivateDataPollingServiceType {}
 
 // The imports point to construction by the client, which allocates with the size it knows, so add no stored
-// property without care. Its conformance to TeaFoundation.BundleAssemblyType is missing with that protocol.
+// property without care. Its conformance to TeaFoundation.BundleAssemblyType is not here yet.
 public final class Assembly {
 	public init() {}
 }
