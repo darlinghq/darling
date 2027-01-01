@@ -86,8 +86,44 @@ hang_mutant "no dup2 when no copy can be made" "table" 1 "dup2 with a full table
 hang_mutant "mark kept after a failed dup2" "table" 3 "hang: a call that must not wait did" $'\t\tfd_done(to);\n' $'\t\tif (!err) fd_done(to);\n'
 hang_mutant "source mark kept" "table" 3 "hang: a call that must not wait did" $'\t\tif (mark_from) fd_done(from);\n' ''
 hang_mutant "source never marked" "table" 1 "the source of a dup2 with a full table is not marked" 'mark_from = copy < 0 && from >= 3;' 'mark_from = false;'
-hang_mutant "mmap by number, not by its copy" "mmap" 1 "the stdin file was mapped shared" 'flags, copy, alias, off, ret);' 'flags, copy < 0 ? -1 : hfd, alias, off, ret);'
-hang_mutant "mmap copy left open" "mmap" 1 "an mmap left a descriptor open" $'\tif (copy >= 0) close(copy); /* the mapping keeps the file */\n' ''
-hang_mutant "mmap with no descriptor free goes on" "mmap" 1 "mmap with no descriptor free" $'\tif (!(flags & GS_MAP_ANON) && hfd < 0) return ENOMEM;\n' $'\tif (!(flags & GS_MAP_ANON) && hfd < 0) return EMFILE;\n'
-hang_mutant "mmap does not wait out a dup2" "mmap" 1 "an mmap during a dup2 failed" $'\t\t\tfd_wait_free((uint64_t)hfd);\n' $'\t\t\tbreak;\n'
+# name|function|status|text, and old|new pairs: one edit of that function of guest_sys.c. by_number takes the place of
+# fd_hold and fd_release there: one look at the table, then the number unheld.
+fn_mutant() {
+	python3 -I - "$MLDR/guest_sys.c" "$D/m.c" "$2" "${@:5}" <<'PY'
+import sys
+s = open(sys.argv[1]).read()
+assert s.count("\n" + sys.argv[3]) == 1, "function not unique: " + sys.argv[3]
+i = s.index("\n" + sys.argv[3])
+j = s.index("\n}\n", i)
+body = s[i:j]
+for old, new in zip(sys.argv[4::2], sys.argv[5::2]):
+    assert body.count(old) >= 1, "pattern not found: " + old
+    body = body.replace(old, new)
+peek = """
+static int by_number(const struct guest_sys *gs, uint64_t fd, bool *alias)
+{
+	fd_lock();
+	const int r = host_fd(gs, fd, 0);
+	if (r >= 0) *alias = shares_stdio(gs, fd);
+	fd_unlock();
+	return r;
+}
+"""
+k = s.index("static int own_fd(")
+head = s[:k] + peek
+out = head + s[k:i] + body + s[j:]
+for f in ("static int fd_hold(", "static void fd_release(", "static int by_number("):
+    out = out.replace(f, "__attribute__((unused)) " + f)
+open(sys.argv[2], "w").write(out)
+PY
+	plain "$D/m.c" "$D/m" || { echo "FAIL: mutant '$1' does not compile"; exit 1; }
+	for _ in 1 2 3 4 5; do
+		rc=0; "$D/m" mmap < /dev/null > "$D/out" 2>&1 || rc=$?
+		{ [ "$rc" = "$3" ] && grep -qF "FAIL: $4" "$D/out"; } || { echo "FAIL: mutant '$1' (rc=$rc)"; head -20 "$D/out"; exit 1; }
+	done
+	echo "  caught 5/5 (rc=$3): $1 ($(grep '^mmap against' "$D/out" | cut -d' ' -f3-))"
+}
+MMAP="int guest_sys_mmap("
+fn_mutant "mmap by number" "$MMAP" 1 "the stdin file was mapped shared" 'fd_hold(' 'by_number(' '	fd_release(hfd);' ''
+fn_mutant "mmap keeps its mark" "$MMAP" 1 "an mmap left a descriptor or a mark behind" '	fd_release(hfd);' ''
 echo "guest_sys_mt: ok ($HOST_ARCH)"

@@ -18,7 +18,7 @@
 /* The fd table: one lock for every read and write of fds and stdio_dup, held over no host call that can block. open can
  * (a FIFO), and so can close and a dup2 onto an open descriptor: macOS makes them wait for a read in progress on a
  * terminal or FIFO, which another guest thread may have to end through this table. Those two mark the number busy instead,
- * and only a close or dup2 of the same number waits for it. */
+ * and only a call that holds the same number (close, dup2 onto it, fd_hold) waits for it. */
 static pthread_mutex_t g_fd_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t g_fd_free = PTHREAD_COND_INITIALIZER;
 static bool g_fd_busy[256];
@@ -74,6 +74,30 @@ bool guest_sys_shares_stdio(const struct guest_sys *gs, uint64_t fd)
 	const bool r = shares_stdio(gs, fd);
 	fd_unlock();
 	return r;
+}
+
+/* For a call that checks a number and then uses it. In one hold: the guest owns fd (never 0 to 2), its stdio mark, and
+ * the number marked busy, so that no close or dup2 puts another file on it until fd_release. A second holder of the number
+ * waits for the first. -1, and nothing marked, if the guest does not own it. Not for a call that can block for long. */
+static int fd_hold(const struct guest_sys *gs, uint64_t fd, bool *alias)
+{
+	fd_lock();
+	fd_wait_free(fd);
+	const int r = host_fd(gs, fd, 0);
+	if (r >= 0) {
+		g_fd_busy[r] = true;
+		*alias = shares_stdio(gs, fd);
+	}
+	fd_unlock();
+	return r;
+}
+
+static void fd_release(int fd)
+{
+	if (fd < 0) return;
+	fd_lock();
+	fd_done((uint64_t)fd);
+	fd_unlock();
 }
 
 static int own_fd(struct guest_sys *gs, int hfd, uint64_t *ret)
@@ -340,12 +364,10 @@ void guest_sys_invalidate(const struct guest_sys *gs, uint64_t addr, uint64_t le
 	if (gs->invalidate && len) gs->invalidate(addr, len);
 }
 
-/* The part of guest_sys_mmap after the descriptor is chosen: hfd is the copy it took, or -1. */
+/* The part of guest_sys_mmap after the descriptor is chosen: hfd is the number it holds, or -1 for anonymous memory. */
 static int map_fd(struct guest_sys *gs, uint64_t addr, uint64_t rlen, uint64_t unit, bool shared, uint64_t prot, uint64_t flags, int hfd, bool alias, int64_t off, uint64_t *ret)
 {
 	if (!(flags & GS_MAP_ANON) && (off < 0 || (off & (int64_t)(unit - 1)))) return EINVAL;
-	/* no number was free for the copy: ENOMEM, as macOS mmap has no EMFILE */
-	if (!(flags & GS_MAP_ANON) && hfd < 0) return ENOMEM;
 	if (hfd >= 0) {
 		struct stat st;
 		int fl = fcntl(hfd, F_GETFL);
@@ -404,23 +426,12 @@ int guest_sys_mmap(struct guest_sys *gs, uint64_t addr, uint64_t len, uint64_t p
 	uint64_t rlen = (len + unit - 1) & ~(unit - 1);
 	if (rlen < len) return ENOMEM;
 	if ((prot & 2) && (prot & 4)) return EACCES;
-	/* Another thread may put another file on the number at any time. One hold: the guest owns it, what it is marked as,
-	 * and a copy that stays this file through the checks and the map. */
-	int hfd = -1, copy = -1;
+	/* held, so that the file checked is the file mapped */
+	int hfd = -1;
 	bool alias = false;
-	if (!(flags & GS_MAP_ANON)) {
-		fd_lock();
-		while ((hfd = host_fd(gs, (uint64_t)(uint32_t)fd, 0)) >= 0) {
-			alias = shares_stdio(gs, (uint64_t)(uint32_t)fd);
-			/* While the kernel replaces a number in a dup2, a copy of it fails with EBADF: the mark says to wait. */
-			if ((copy = private_copy(hfd)) >= 0 || !g_fd_busy[hfd]) break;
-			fd_wait_free((uint64_t)hfd);
-		}
-		fd_unlock();
-		if (hfd < 0) return EBADF;
-	}
-	const int err = map_fd(gs, addr, rlen, unit, shared, prot, flags, copy, alias, off, ret);
-	if (copy >= 0) close(copy); /* the mapping keeps the file */
+	if (!(flags & GS_MAP_ANON) && (hfd = fd_hold(gs, (uint64_t)(uint32_t)fd, &alias)) < 0) return EBADF;
+	const int err = map_fd(gs, addr, rlen, unit, shared, prot, flags, hfd, alias, off, ret);
+	fd_release(hfd);
 	return err;
 }
 
