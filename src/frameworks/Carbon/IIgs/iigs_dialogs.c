@@ -547,7 +547,15 @@ static void draw_icon(struct iigs_managers *managers, const struct iigs_dialog *
 
 static bool draw(struct iigs_invocation *call, struct iigs_managers *managers, const struct iigs_dialog *dialog)
 {
+	const Point place = {8, managers->qd->master_scb & IIGS_SCB_640 ? 16 : 8};
 	draw_icon(managers, dialog);
+	if (dialog->picture.image) {
+		const uint32_t port = managers->qd->port;
+		managers->qd->port = dialog->window;
+		iigs_pixels_to_port(call, managers->qd, &dialog->picture, &dialog->picture.bounds, place, 0 /* modeCopy */, 0);
+		iigs_port_again(managers, port);
+		iigs_managers_enter(call);
+	}
 	return iigs_controls_draw(call, managers, dialog->window);
 }
 
@@ -810,8 +818,10 @@ uint16_t iigs_dialog_ask(struct iigs_invocation *call, struct iigs_managers *man
 		IIGS_MM_LOCKED | IIGS_MM_FIXED | IIGS_MM_NO_CROSS, 0, &handle);
 	if (error)
 		return error;
-	if (!iigs_guest_block(managers->qd, handle, &room, &size))
+	if (!iigs_guest_block(managers->qd, handle, &room, &size)) {
+		iigs_mm_dispose(managers->mm, handle);
 		return IIGS_MM_MEMORY;
+	}
 	const struct iigs_tool_argument arguments[] = {{2, 0xffff}, {4, room}};
 	while (can_go_on(call) && iigs_dialog_at(managers, window)) {
 		if (iigs_tool_present(call->dispatch, 5) && !iigs_tool_run(call, 0x1905, NULL, 0, 0, &ignored, &error)) /* SystemTask */

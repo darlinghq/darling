@@ -12,6 +12,7 @@
 /* Technical Note 100 */
 #define IIGS_TOOL_LOCATOR_VERSION 0x0300u
 #define IIGS_MISC_TOOLS_VERSION 0x0301u
+#define IIGS_SCHEDULER_VERSION 0x0300u
 #define IIGS_TEXT_TOOLS_VERSION 0x0300u
 #define IIGS_RESOURCE_VERSION 0x0101u
 #define IIGS_DESK_VERSION 0x0303u
@@ -57,6 +58,12 @@ struct iigs_tool_start {
 	bool running, stopping, disposes; /* disposes: of the record, at the end */
 };
 
+struct iigs_scheduler {
+	bool stopped;
+	unsigned count;
+	uint32_t tasks[4]; /* the oldest first */
+};
+
 struct iigs_tools {
 	struct iigs_tools_host host;
 	struct iigs_tool_slot slots[2][256], defaults[256]; /* the system's tool sets, then the user's; what TLShutDown goes back to */
@@ -73,6 +80,7 @@ struct iigs_tools {
 	struct iigs_tool_start starts[IIGS_GUEST_DEPTH + 1];
 	struct iigs_resources *resources;
 	struct iigs_desk *desk;
+	struct iigs_scheduler scheduler;
 
 	uint8_t battery[256];
 	bool misc_active, misc_data; /* the data that GetAddr points to is in memory */
@@ -86,7 +94,7 @@ struct iigs_tools {
 };
 
 extern const struct iigs_handler_table iigs_locator_handlers, iigs_misc_handlers, iigs_text_handlers, iigs_loader_handlers;
-extern const struct iigs_handler_table iigs_resource_handlers, iigs_desk_handlers;
+extern const struct iigs_handler_table iigs_resource_handlers, iigs_desk_handlers, iigs_scheduler_handlers;
 
 uint16_t iigs_start_up_tools(struct iigs_invocation *call);
 uint16_t iigs_shut_down_tools(struct iigs_invocation *call);

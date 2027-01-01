@@ -336,11 +336,10 @@ static enum iigs_firmware_done unhandled(struct iigs_dispatch *dispatch, struct 
 	return FW_DONE;
 }
 
-/* The flag is there for the Scheduler, which is not served, and nothing else looks at it. */
 static enum iigs_firmware_done busy_flag(struct iigs_dispatch *dispatch, struct iigs_cpu *cpu, uint16_t address, bool resumed)
 {
-	(void)dispatch, (void)cpu, (void)address, (void)resumed;
-	return FW_DONE;
+	(void)resumed;
+	return iigs_scheduler_flag(dispatch, cpu, address == 0x64);
 }
 
 /* Above the return address are the address of the message and the number of the error. The carry flag means the usual message. */

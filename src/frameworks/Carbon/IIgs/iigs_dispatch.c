@@ -56,6 +56,7 @@ static const struct iigs_handler_table *const own_toolsets[256] = {
 	[2] = &iigs_memory_handlers,
 	[3] = &iigs_misc_handlers,
 	[5] = &iigs_desk_handlers,
+	[7] = &iigs_scheduler_handlers,
 	[12] = &iigs_text_handlers,
 	[17] = &iigs_loader_handlers,
 	[30] = &iigs_resource_handlers,
@@ -111,7 +112,7 @@ uint16_t iigs_tool_version(const struct iigs_dispatch *dispatch, uint8_t set)
 {
 	static const uint16_t versions[256] = {
 		[1] = IIGS_TOOL_LOCATOR_VERSION, [2] = IIGS_MM_VERSION, [3] = IIGS_MISC_TOOLS_VERSION, [5] = IIGS_DESK_VERSION,
-		[12] = IIGS_TEXT_TOOLS_VERSION, [17] = IIGS_LOADER_VERSION, [30] = IIGS_RESOURCE_VERSION,
+		[7] = IIGS_SCHEDULER_VERSION, [12] = IIGS_TEXT_TOOLS_VERSION, [17] = IIGS_LOADER_VERSION, [30] = IIGS_RESOURCE_VERSION,
 	};
 	if (dispatch->toolsets[set].handlers)
 		return dispatch->toolsets[set].version;
