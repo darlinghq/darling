@@ -129,7 +129,7 @@ grep -qx 'link_abs=0' "$M6/m_nosym.out" && grep -qx 'link_esc_clamped=0' "$M6/m_
 	{ echo "FAIL: no_symlink_follow did not trip expected checks"; cat "$M6/m_nosym.out"; exit 6; }
 echo "  ok: mutation 'no_symlink_follow' caught (link_abs=0, link_esc_clamped=0, stat_follows=0)"
 
-mut_ls no_unexpand libsystem_vchroot.c 's/if (!g_active || !host || !out || cap < 2 || !v_starts(host, g_root)) return -1;/return -1;/'
+mut_ls no_unexpand vchroot_rule.h 's/if (!g_active || !host || !out || cap < 2 || !v_starts(host, g_root)) return -1;/return -1;/'
 if run_vchroot "$MDYLIB" "$M6/m_nounexp"; then echo "FAIL: no_unexpand survived"; exit 6; fi
 grep -qx 'getcwd_sub=0' "$M6/m_nounexp.out" && grep -qx 'execpath_unexpanded=0' "$M6/m_nounexp.out" ||
 	{ echo "FAIL: no_unexpand did not trip expected checks"; cat "$M6/m_nounexp.out"; exit 6; }
