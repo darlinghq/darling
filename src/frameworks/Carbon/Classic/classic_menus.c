@@ -178,7 +178,7 @@ void classic_menus_bind(const struct classic_glue_env *env, uint8_t *low)
 
 static uint8_t *record_of(const struct entry *e)
 {
-	return (uint8_t *)(uintptr_t)classic_get32(e->handle);
+	return cg_handle_data(menus_env, e->handle);
 }
 
 static void read_menu(void *menu, struct classic_menu_state *s)
@@ -319,7 +319,7 @@ static void *handle_of(void *menu)
 	e->handle = (uint8_t *)h;
 	e->size = CLASSIC_MENUINFO_SIZE;
 	read_menu(menu, &e->last);
-	classic_menu_record_write(*h, &e->last);
+	classic_menu_record_write(cg_handle_data(menus_env, h), &e->last);
 	write_items(e);
 	e->proc = standard_definition();
 	classic_put32(record_of(e) + CLASSIC_MENUINFO_PROC, e->proc);
@@ -421,7 +421,7 @@ static void mc_push(void)
 	uint16_t *words;
 	size_t size;
 
-	if (mc_handle == NULL || (data = (const uint8_t *)(uintptr_t)classic_get32(mc_handle)) == NULL)
+	if (mc_handle == NULL || (data = cg_handle_data(menus_env, mc_handle)) == NULL)
 		return;
 	size = mc_bytes(data);
 	if (size == mc_size && memcmp(data, mc_agreed, size) == 0)
@@ -459,7 +459,7 @@ static void mc_pull(void)
 		mc_handle = menu_new_handle_clear((int32_t)size);
 	else if (size != mc_size)
 		menu_set_handle_size(mc_handle, (int32_t)size);
-	data = mc_handle ? (uint8_t *)(uintptr_t)classic_get32(mc_handle) : NULL;
+	data = mc_handle ? cg_handle_data(menus_env, mc_handle) : NULL;
 	if (data != NULL) {
 		uint32_t at;
 		struct classic_error err;
@@ -474,8 +474,7 @@ static void mc_pull(void)
 		memcpy(mc_agreed, data, size);
 		mc_size = size;
 		mc_seed = seed;
-		if (menus_env != NULL)
-			mc_store_global("MenuCInfo", cg_guest(menus_env, mc_handle));
+		mc_store_global("MenuCInfo", cg_guest(menus_env, mc_handle));
 	}
 	free(words);
 }
@@ -487,7 +486,7 @@ void *classic_menu_GetMCInfo(void)
 	mc_pull();
 	if (mc_handle == NULL || (copy = menu_new_handle((int32_t)mc_size)) == NULL)
 		return NULL;
-	memcpy((uint8_t *)(uintptr_t)classic_get32(copy), mc_agreed, mc_size);
+	memcpy(cg_handle_data(menus_env, copy), mc_agreed, mc_size);
 	return copy;
 }
 
@@ -497,7 +496,7 @@ void classic_menu_SetMCInfo(void *table)
 	uint16_t *words;
 	size_t size;
 
-	if (table == NULL || (data = (const uint8_t *)(uintptr_t)classic_get32(table)) == NULL)
+	if (table == NULL || (data = cg_handle_data(menus_env, table)) == NULL)
 		return;
 	size = mc_bytes(data);
 	if ((words = mc_to_host(data, size)) != NULL) {
@@ -527,7 +526,7 @@ void *classic_menu_GetMCEntry(int16_t id, int16_t item)
 	size_t at;
 
 	mc_pull();
-	if (mc_handle == NULL || (data = (uint8_t *)(uintptr_t)classic_get32(mc_handle)) == NULL)
+	if (mc_handle == NULL || (data = cg_handle_data(menus_env, mc_handle)) == NULL)
 		return NULL;
 	for (at = 0; at + MC_ENTRY < mc_size; at += MC_ENTRY)
 		if ((int16_t)classic_get16(data + at) == id && (int16_t)classic_get16(data + at + 2) == item)
@@ -587,7 +586,7 @@ static void write_menu_list(void)
 			menu_list_size = size;
 		}
 		if (classic_get32(menu_list) != 0) {
-			memcpy((void *)(uintptr_t)classic_get32(menu_list), image, size);
+			memcpy(cg_handle_data(menus_env, menu_list), image, size);
 			/* a CFM program has no low memory of this layer: it has the list from GetMenuBar */
 			if (lowmem != NULL)
 				classic_put32(lowmem + at, cg_guest(menus_env, menu_list));
@@ -745,7 +744,7 @@ static void resource_definition(struct entry *e, int16_t res_id)
 	int16_t id;
 	uint32_t proc, checked_code;
 
-	if (menus_env == NULL || menu_res == NULL || (data = (const uint8_t *)(uintptr_t)classic_get32(menu_res)) == NULL)
+	if (menus_env == NULL || menu_res == NULL || (data = *(const uint8_t *const *)menu_res) == NULL)
 		return;
 	id = (int16_t)classic_get16(data + MENU_PROC_ID);
 	if (id == 0)
@@ -755,7 +754,7 @@ static void resource_definition(struct entry *e, int16_t res_id)
 	if (classic_checked_code(menus_env, MDEF_TYPE, id, &checked_code, &proc))
 		goto have_proc;
 	/* with 24-bit addressing, or over a base, the copy in the application zone that the 68k code can reach (classic_reshandle.h) */
-	if (menus_env->addr_mask) {
+	if (classic_code_from_zone(menus_env)) {
 		if ((h = classic24_GetResource((int32_t)MDEF_TYPE, id)) == NULL)
 			return;
 		classic24_HLock(h);
@@ -833,7 +832,7 @@ static void *new_menu_list(const uint32_t *bar, const uint8_t *titles, unsigned 
 	uint8_t **h = menu_new_handle_clear((int32_t)size);
 
 	if (h != NULL)
-		classic_menu_list_write(*h, bar, titles, nbar, hier, nhier);
+		classic_menu_list_write(cg_handle_data(menus_env, h), bar, titles, nbar, hier, nhier);
 	return h;
 }
 
@@ -882,7 +881,7 @@ void *classic_menu_GetMenuBar(void)
 	write_menu_list();
 	if (menu_list == NULL || classic_get32(menu_list) == 0 || (list = menu_new_handle_clear((int32_t)menu_list_size)) == NULL)
 		return NULL;
-	memcpy(*(uint8_t **)list, (const void *)(uintptr_t)classic_get32(menu_list), menu_list_size);
+	memcpy(cg_handle_data(menus_env, list), cg_handle_data(menus_env, menu_list), menu_list_size);
 	return list;
 }
 
@@ -935,7 +934,7 @@ void classic_menu_SetMenuBar(void *list)
 	/* the program's handle: of the classic layer's zone when the heap is one (classic_mem.h), else of Carbon's Memory Manager */
 	heap = classic_mem_peek();
 	size = heap != NULL && heap->zone != NULL ? classic24_GetHandleSize(list) : GetHandleSize(list);
-	menus = menus_of_list((const uint8_t *)(uintptr_t)classic_get32(list), size, &nbar, &total);
+	menus = menus_of_list(cg_handle_data(menus_env, list), size, &nbar, &total);
 	if (menus == NULL)
 		return;
 	/* Darling's list does not own the menus (their references would move to it): the records keep theirs, so it is disposed of without a release */

@@ -110,6 +110,17 @@ static inline int cg_reaches(const struct classic_glue_env *e, const void *host,
 	return (uintptr_t)host >= (uintptr_t)e->base && (uintptr_t)host - (uintptr_t)e->base <= (uintptr_t)UINT32_MAX - size + 1u;
 }
 
+/* The block of a handle of the program, a host pointer to its 4-byte master pointer: the master pointer is a guest address (its flag bits, with
+   24-bit addressing, are not part of it), NULL for an empty handle. The host's own pointer is not there: it is twice the size. */
+static inline uint8_t *cg_handle_data(const struct classic_glue_env *e, const void *handle)
+{
+	uint32_t at = classic_get32((const uint8_t *)handle);
+
+	if (e->addr_mask)
+		at &= e->addr_mask;
+	return at != 0 ? cg_host(e, at) : NULL;
+}
+
 /* The code of a definition procedure of the program (a 'WDEF', 'CDEF', 'MDEF' or 'LDEF' resource) as the program's check-load vector (Resource Manager,
    trap $A0FC) makes it, for the program that keeps its resources packed: every load of a resource that 68k code is run from goes through the same path as
    GetResource, so the loader of a definition procedure asks here first. 1 with the 68k address of the code and the program's handle of the resource; 0
