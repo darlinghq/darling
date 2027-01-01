@@ -35,6 +35,7 @@ extension OpenIntent {
 
     /// Returns an empty result. Showing the item is left to the system, which Darling does not do.
     // Measured on macOS 26: https://github.com/cristim/darling/actions/runs/53094177693
+    @_disfavoredOverload
     public func perform() async throws -> some IntentResult { .result() }
 }
 
