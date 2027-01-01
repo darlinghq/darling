@@ -26,7 +26,7 @@ static NSEvent *scroll(int unit, int32_t dy, int32_t dx, NSEventModifierFlags m)
 
 static const CGSize V = { 256, 192 };
 static dhi_state st; static dh_event out[DHI_OUT_MAX];
-static int conv(NSEvent *e, double x, double y) { return dhi_event(&st, e, NSMakePoint(x, y), V, 100, 0, out); }
+static int conv(NSEvent *e, double x, double y) { return dhi_event(&st, e, NSMakePoint(x, y), V, 100, 0, 0, out); }
 // What the guest would read: through the queue of a window told 256 x 192, as the provider does.
 static dh_event last_q(void) {
 	dhq *q = malloc(sizeof *q); dhq_init(q, 256, 192, 100, 1024, 768); dh_event e = out[0]; dhq_push(q, &e); dh_event r = q->ev[q->head]; free(q); return r;
@@ -35,8 +35,9 @@ static dh_event last_q(void) {
 typedef struct { const char *name; NSEvent *e; double x, y; uint32_t type, flags; int32_t ex, ey; uint32_t code, mods; } row;
 static void mouse_rows(void) {
 	row rows[] = {
-		{"top edge is outside", mouse(NSEventTypeMouseMoved, 0, 192, 0), 0, 192, 1, 0, 0, 0, 0, 0},
-		{"bottom left pixel", mouse(NSEventTypeMouseMoved, 0, 0, 0), 0, 0, 1, 2, 0, 191, 0, 0},
+		{"top edge is the first row", mouse(NSEventTypeMouseMoved, 0, 192, 0), 0, 192, 1, 2, 0, 0, 0, 0},
+		{"bottom left pixel", mouse(NSEventTypeMouseMoved, 0, 0.5, 0), 0, 0.5, 1, 2, 0, 191, 0, 0},
+		{"bottom edge is outside", mouse(NSEventTypeMouseMoved, 0, 0, 0), 0, 0, 1, 0, 0, 191, 0, 0},
 		{"move centre", mouse(NSEventTypeMouseMoved, 128, 96, 0), 128, 96, 1, 2, 128, 96, 0, 0},
 		{"y is flipped", mouse(NSEventTypeMouseMoved, 10, 20, 0), 10, 20, 1, 2, 10, 172, 0, 0},
 		{"left down shift", mouse(NSEventTypeLeftMouseDown, 5, 190, NSEventModifierFlagShift), 5, 190, 2, 2, 5, 2, 0, 1},
@@ -50,20 +51,20 @@ static void mouse_rows(void) {
 		{"right edge outside", mouse(NSEventTypeMouseMoved, 256, 0, 0), 256, 0, 1, 0, 255, 191, 0, 0},
 	};
 	for (size_t i = 0; i < sizeof rows / sizeof *rows; i++) {
-		row *r = &rows[i]; int n = conv(r->e, r->x, r->y); dh_event o = out[0], q = last_q();
+		row *r = &rows[i]; if (r->type == 3 || r->type == 4) st.buttons |= 1u << r->code; int n = conv(r->e, r->x, r->y); dh_event o = out[0], q = last_q();
 		char name[80]; snprintf(name, sizeof name, "mouse: %s", r->name);
 		CHECK(name, n == 1 && o.type == r->type && o.flags == r->flags && q.x == r->ex && q.y == r->ey && o.code == r->code && o.mods == r->mods && o.time_lo == 0 && o.time_hi == 0);
 	}
 	CHECK("mouse: INSIDE is decided before clamping (a point outside clamped to an edge is not inside)", conv(mouse(NSEventTypeMouseMoved, 300, 10, 0), 300, 10) == 1 && !(out[0].flags & 2) && last_q().x == 255);
 	CHECK("mouse: the unclamped position reaches the queue, which clamps it", out[0].x == 300);
-	CHECK("mouse: a zero-size view gives no event", dhi_event(&st, mouse(NSEventTypeMouseMoved, 5, 5, 0), NSMakePoint(5, 5), CGSizeMake(0, 0), 100, 0, out) == 0);
-	CHECK("mouse: a NaN position gives no event", dhi_event(&st, mouse(NSEventTypeMouseMoved, 5, 5, 0), NSMakePoint(NAN, 5), V, 100, 0, out) == 0);
-	CHECK("mouse: a huge position saturates", dhi_event(&st, mouse(NSEventTypeMouseMoved, 5, 5, 0), NSMakePoint(1e300, -1e300), V, 100, 0, out) == 1 && out[0].x == 1000000000 && out[0].y == 1000000000);
-	dhi_event(&st, mouse(NSEventTypeMouseMoved, 100, 100, 0), NSMakePoint(100, 100), CGSizeMake(128, 96), 200, 0, out);
+	CHECK("mouse: a zero-size view gives no event", dhi_event(&st, mouse(NSEventTypeMouseMoved, 5, 5, 0), NSMakePoint(5, 5), CGSizeMake(0, 0), 100, 0, 0, out) == 0);
+	CHECK("mouse: a NaN position gives no event", dhi_event(&st, mouse(NSEventTypeMouseMoved, 5, 5, 0), NSMakePoint(NAN, 5), V, 100, 0, 0, out) == 0);
+	CHECK("mouse: a huge position saturates", dhi_event(&st, mouse(NSEventTypeMouseMoved, 5, 5, 0), NSMakePoint(1e300, -1e300), V, 100, 0, 0, out) == 1 && out[0].x == 1000000000 && out[0].y == 1000000000);
+	dhi_event(&st, mouse(NSEventTypeMouseMoved, 100, 100, 0), NSMakePoint(100, 100), CGSizeMake(128, 96), 200, 0, 0, out);
 	CHECK("mouse: points times the told scale, y flipped, a point above the view is outside (128 x 96 view at 200 per cent)", out[0].x == 200 && out[0].y == -8 && out[0].flags == 0);
-	dhi_event(&st, mouse(NSEventTypeMouseMoved, 100, 20, 0), NSMakePoint(100, 20), CGSizeMake(128, 96), 200, 0, out);
+	dhi_event(&st, mouse(NSEventTypeMouseMoved, 100, 20, 0), NSMakePoint(100, 20), CGSizeMake(128, 96), 200, 0, 0, out);
 	CHECK("mouse: 200 per cent inside point", out[0].x == 200 && out[0].y == 152 && out[0].flags == 2);
-	CHECK("mouse: the time stamp is split into two words", dhi_event(&st, mouse(NSEventTypeMouseMoved, 5, 5, 0), NSMakePoint(5, 5), V, 100, 0x123456789abcdef0ull, out) == 1 && out[0].time_lo == 0x9abcdef0u && out[0].time_hi == 0x12345678u);
+	CHECK("mouse: the time stamp is split into two words", dhi_event(&st, mouse(NSEventTypeMouseMoved, 5, 5, 0), NSMakePoint(5, 5), V, 100, 0x123456789abcdef0ull, 0, out) == 1 && out[0].time_lo == 0x9abcdef0u && out[0].time_hi == 0x12345678u);
 	uint64_t a = clock_gettime_nsec_np(CLOCK_UPTIME_RAW), n = dhi_now_ns(), b = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
 	CHECK("time: dhi_now_ns is CLOCK_UPTIME_RAW", n >= a && n <= b);
 }
@@ -76,8 +77,9 @@ static void key_rows(void) {
 	CHECK("key: down carries the character in x and y, no TEXT", n == 1 && out[0].type == 6 && out[0].code == 0 && out[0].flags == 0 && out[0].mods == 0 && out[0].x == 'a' && out[0].y == 'a');
 	n = conv(key2(NSEventTypeKeyDown, @"A", @"a", 0, YES, NSEventModifierFlagShift), 0, 0);
 	CHECK("key: shift and repeat: x the produced character, y the one without modifiers", n == 1 && out[0].flags == 1 && out[0].mods == 1 && out[0].x == 'A' && out[0].y == 'a');
-	n = conv(key(NSEventTypeKeyUp, @"b", 11, NO, 0), 0, 0);
+	dhi_key_set(&st, 11, 1); n = conv(key(NSEventTypeKeyUp, @"b", 11, NO, 0), 0, 0);
 	CHECK("key: up has x and y 0", n == 1 && out[0].type == 7 && out[0].code == 11 && out[0].x == 0 && out[0].y == 0);
+	dhi_key_set(&st, 11, 1);
 	CHECK("key: up while Command is held", conv(key(NSEventTypeKeyUp, @"b", 11, NO, NSEventModifierFlagCommand), 0, 0) == 1 && out[0].type == 7 && out[0].code == 11 && out[0].mods == 8);
 	conv(key2(NSEventTypeKeyDown, @"\x01", @"a", 0, NO, NSEventModifierFlagControl), 0, 0);
 	CHECK("key: Control and A gives x 1, y a", out[0].x == 1 && out[0].y == 'a' && out[0].mods == 2);
@@ -94,8 +96,10 @@ static void key_rows(void) {
 	ok = 1; const uint16_t nav[] = { 126, 117, 122, 115, 114, 119, 116, 121 }; NSString *pu[] = { @"\uF700", @"\uF728", @"\uF704", @"\x01", @"\x05", @"\x04", @"\x0b", @"\x0c" };
 	for (int i = 0; i < 8; i++) { n = conv(key(NSEventTypeKeyDown, pu[i], nav[i], NO, 0), 0, 0); ok &= n == 1 && out[0].x == 0 && out[0].y == 0 && out[0].code == nav[i]; }
 	CHECK("key: arrows, function keys, Help, Home, End, Page Up and Down, Forward Delete give 0 and 0", ok);
-	conv(key(NSEventTypeKeyDown, @"\uF8FF", 0, NO, 0), 0, 0);
-	CHECK("key: a private-use character gives 0", out[0].x == 0 && out[0].y == 0);
+	conv(key(NSEventTypeKeyDown, @"\uF700", 0, NO, 0), 0, 0);
+	CHECK("key: a function-key value (U+F700) gives 0", out[0].x == 0 && out[0].y == 0);
+	conv(key2(NSEventTypeKeyDown, @"\uF8FF", @"k", 40, NO, NSEventModifierFlagOption | NSEventModifierFlagShift), 0, 0);
+	CHECK("key: U+F8FF of Option Shift K is kept in x", out[0].x == 0xF8FF && out[0].y == 'k');
 	n = conv(key(NSEventTypeKeyDown, @"\U0001F600", 0, NO, 0), 0, 0);
 	CHECK("key: one scalar above the BMP is in x", n == 1 && out[0].x == 0x1F600);
 	n = conv(key(NSEventTypeKeyDown, @"", 0, NO, 0), 0, 0);
@@ -107,7 +111,7 @@ static void key_rows(void) {
 	CHECK("text: none with command, x is 0", conv(key(NSEventTypeKeyDown, @"ab", 0, NO, NSEventModifierFlagCommand), 0, 0) == 1 && out[0].x == 0);
 	CHECK("text: none with control", conv(key(NSEventTypeKeyDown, @"ab", 0, NO, NSEventModifierFlagControl), 0, 0) == 1);
 	CHECK("text: control characters and the private range are not text", conv(key(NSEventTypeKeyDown, @"a\r\x7f\uF700b", 0, NO, 0), 0, 0) == 3 && out[1].code == 'a' && out[2].code == 'b');
-	CHECK("text: at most 8 scalars", conv(key(NSEventTypeKeyDown, @"abcdefghijkl", 0, NO, 0), 0, 0) == 9);
+	CHECK("text: 12 scalars are 12 events", conv(key(NSEventTypeKeyDown, @"abcdefghijkl", 0, NO, 0), 0, 0) == 13);
 	unichar lone[] = {'a', 0xD83D}, mixed[] = {0xD83D, 'x', 0xDE00, 'b'};
 	n = conv(key(NSEventTypeKeyDown, [NSString stringWithCharacters:lone length:2], 0, NO, 0), 0, 0);
 	CHECK("text: a lone high surrogate is skipped, what is left is one character", n == 1 && out[0].x == 'a');
@@ -194,15 +198,176 @@ static void misc_rows(void) {
 	CHECK("resize refuses zero width, negative height, zero scale, zero maximum", !dhi_resize(CGSizeMake(0, 100), 1, 320, 240, 0, &o) && !dhi_resize(CGSizeMake(100, -5), 1, 320, 240, 0, &o) && !dhi_resize(CGSizeMake(100, 100), 0, 320, 240, 0, &o) && !dhi_resize(CGSizeMake(100, 100), 1, 0, 240, 0, &o));
 	// position before and after a RESIZE, through the queue
 	dhq *q = malloc(sizeof *q); dhq_init(q, 256, 192, 100, 1024, 768); dhi_state s2 = {0}; dh_event a[DHI_OUT_MAX];
-	dhi_event(&s2, mouse(NSEventTypeMouseMoved, 200, 100, 0), NSMakePoint(200, 100), V, 100, 0, a); dhq_push(q, &a[0]);
+	dhi_event(&s2, mouse(NSEventTypeMouseMoved, 200, 100, 0), NSMakePoint(200, 100), V, 100, 0, 0, a); dhq_push(q, &a[0]);
 	dhq_resize(q, 100, 100, 100, 0);
-	dhi_event(&s2, mouse(NSEventTypeMouseMoved, 200, 100, 0), NSMakePoint(200, 100), V, 100, 0, a); dhq_push(q, &a[0]);
+	dhi_event(&s2, mouse(NSEventTypeMouseMoved, 200, 100, 0), NSMakePoint(200, 100), V, 100, 0, 0, a); dhq_push(q, &a[0]);
 	CHECK("position is clamped to the size told at its place in the queue (before and after a RESIZE)", q->count == 3 && q->ev[q->head].x == 200 && q->ev[q->head].y == 92 && q->ev[(q->head + 2) % DHQ_MAX].x == 99 && q->ev[(q->head + 2) % DHQ_MAX].y == 92);
 	free(q);
 }
 
+static NSEvent *omouse(CGEventType t, long btn, double x, double y) {
+	CGEventRef c = CGEventCreateMouseEvent(NULL, t, CGPointMake(x, y), (CGMouseButton)2);
+	CGEventSetIntegerValueField(c, kCGMouseEventButtonNumber, btn);
+	NSEvent *e = [NSEvent eventWithCGEvent:c]; CFRelease(c); return e;
+}
+static NSEvent *pscroll(int unit, int32_t dy, int32_t dx, int phase) {
+	CGEventRef c = CGEventCreateScrollWheelEvent(NULL, unit, 2, dy, dx);
+	CGEventSetIntegerValueField(c, kCGScrollWheelEventScrollPhase, phase);
+	NSEvent *e = [NSEvent eventWithCGEvent:c]; CFRelease(c); return e;
+}
+static int held_only_caps(const dhi_state *s) {
+	for (uint32_t c = 0; c < 128; c++) if (dhi_key_held(s, c) && c != 57) return 0;
+	return s->buttons == 0;
+}
+
+static void held_rows(void) {
+	dh_event o[DHI_OUT_MAX]; int n;
+	memset(&st, 0, sizeof st);
+	CHECK("held: a left up without a down is dropped", conv(mouse(NSEventTypeLeftMouseUp, 5, 5, 0), 5, 5) == 0);
+	CHECK("held: a drag without a down is dropped", conv(mouse(NSEventTypeLeftMouseDragged, 5, 5, 0), 5, 5) == 0);
+	conv(mouse(NSEventTypeLeftMouseDown, 5, 5, 0), 5, 5);
+	CHECK("held: a drag of another button than the held one is dropped", conv(mouse(NSEventTypeRightMouseDragged, 5, 5, 0), 5, 5) == 0 && conv(mouse(NSEventTypeLeftMouseDragged, 5, 5, 0), 5, 5) == 1);
+	conv(mouse(NSEventTypeLeftMouseUp, 5, 5, 0), 5, 5);
+	CHECK("held: after the up, a second up and a drag are dropped", conv(mouse(NSEventTypeLeftMouseUp, 5, 5, 0), 5, 5) == 0 && conv(mouse(NSEventTypeLeftMouseDragged, 5, 5, 0), 5, 5) == 0);
+	n = dhi_focus_lost(&st, 0, o);
+	CHECK("held: a button that was released is not released again at focus loss", n == 1 && o[0].type == 9);
+	memset(&st, 0, sizeof st);
+	n = conv(omouse(kCGEventOtherMouseDown, 2, 5, 5), 5, 5);
+	CHECK("button 2: down, code 2", n == 1 && out[0].type == 2 && out[0].code == 2);
+	CHECK("button 2: drag, code 2", conv(omouse(kCGEventOtherMouseDragged, 2, 5, 5), 5, 5) == 1 && out[0].type == 4 && out[0].code == 2);
+	conv(mouse(NSEventTypeRightMouseDown, 5, 5, 0), 5, 5);
+	n = dhi_focus_lost(&st, 0, o);
+	CHECK("focus lost: buttons above 0 are released too, in order, then FOCUS 0", n == 3 && o[0].type == 3 && o[0].code == 1 && o[1].type == 3 && o[1].code == 2 && o[2].type == 9);
+	CHECK("button 2: up", (conv(omouse(kCGEventOtherMouseDown, 2, 5, 5), 5, 5), conv(omouse(kCGEventOtherMouseUp, 2, 5, 5), 5, 5) == 1) && out[0].type == 3 && out[0].code == 2 && st.buttons == 0);
+	CHECK("button 40 is not input", conv(omouse(kCGEventOtherMouseDown, 40, 5, 5), 5, 5) == 0 && st.buttons == 0);
+	memset(&st, 0, sizeof st);
+	conv(mouse(NSEventTypeLeftMouseDown, 40, 150, 0), 40, 150); conv(mouse(NSEventTypeLeftMouseDragged, 60, 100, 0), 60, 100);
+	n = dhi_focus_lost(&st, 0, o);
+	CHECK("focus lost: the release is at the last pointer position, inside", n == 2 && o[0].x == 60 && o[0].y == 92 && o[0].flags == 2);
+	memset(&st, 0, sizeof st);
+	conv(mouse(NSEventTypeLeftMouseDown, 40, 150, 0), 40, 150); conv(mouse(NSEventTypeLeftMouseDragged, 400, 100, 0), 400, 100);
+	n = dhi_focus_lost(&st, 0, o);
+	CHECK("focus lost: the release is not inside when the pointer was not", n == 2 && o[0].flags == 0 && o[0].x == 400);
+	memset(&st, 0, sizeof st);
+	conv(mouse(NSEventTypeLeftMouseDown, 40, 150, 0), 40, 150);
+	n = dhi_event(&st, mouse(NSEventTypeLeftMouseUp, 40, 150, 0), NSMakePoint(40, 150), CGSizeMake(0, 0), 100, 0, 0, out);
+	CHECK("held: an up with an unusable view still releases, where the pointer was", n == 1 && out[0].type == 3 && out[0].x == 40 && out[0].y == 42 && st.buttons == 0);
+	CHECK("held: a down with an unusable view is not held", dhi_event(&st, mouse(NSEventTypeLeftMouseDown, 4, 4, 0), NSMakePoint(4, 4), CGSizeMake(0, 0), 100, 0, 0, out) == 0 && st.buttons == 0);
+	// keys
+	memset(&st, 0, sizeof st);
+	CHECK("held: a key up without a down is dropped", conv(key(NSEventTypeKeyUp, @"a", 0, NO, 0), 0, 0) == 0);
+	conv(key(NSEventTypeKeyDown, @"a", 0, NO, 0), 0, 0); conv(key(NSEventTypeKeyUp, @"a", 0, NO, 0), 0, 0);
+	CHECK("held: a second key up is dropped and a released key is not released again", conv(key(NSEventTypeKeyUp, @"a", 0, NO, 0), 0, 0) == 0 && dhi_focus_lost(&st, 0, o) == 1);
+	memset(&st, 0, sizeof st);
+	n = conv(key(NSEventTypeKeyDown, @"a", 0, YES, 0), 0, 0);
+	CHECK("held: a repeat of a key the guest does not have is a first press", n == 1 && out[0].flags == 0 && dhi_key_held(&st, 0));
+	n = conv(key(NSEventTypeKeyDown, @"a", 0, YES, 0), 0, 0);
+	CHECK("held: a repeat of a held key keeps REPEAT", n == 1 && out[0].flags == 1);
+	CHECK("held: a key code from 128 is not input", conv(key(NSEventTypeKeyDown, @"a", 200, NO, 0), 0, 0) == 0 && conv(key(NSEventTypeKeyUp, @"a", 200, NO, 0), 0, 0) == 0);
+	// input method: consumed
+	memset(&st, 0, sizeof st);
+	CHECK("im: a consumed key-down is not sent", dhi_event(&st, key(NSEventTypeKeyDown, @"a", 0, NO, 0), NSZeroPoint, V, 100, 0, 1, out) == 0 && !dhi_key_held(&st, 0));
+	CHECK("im: and its key-up is not sent either, also after the composition ended", conv(key(NSEventTypeKeyUp, @"a", 0, NO, 0), 0, 0) == 0);
+	conv(key(NSEventTypeKeyDown, @"a", 0, NO, 0), 0, 0);
+	CHECK("im: a repeat that is consumed is not sent", dhi_event(&st, key(NSEventTypeKeyDown, @"a", 0, YES, 0), NSZeroPoint, V, 100, 0, 1, out) == 0);
+	CHECK("im: a key whose down was sent still gets its up, also while an input method is active", dhi_event(&st, key(NSEventTypeKeyUp, @"a", 0, NO, 0), NSZeroPoint, V, 100, 0, 1, out) == 1 && out[0].type == 7);
+	CHECK("im: modifier keys are reported during a composition", dhi_event(&st, key(NSEventTypeFlagsChanged, @"", 56, NO, LEFT_SHIFT), NSZeroPoint, V, 100, 0, 1, out) == 1 && out[0].type == 6 && out[0].code == 56);
+	n = dhi_text_insert(@"\u00e9\U0001F600", 0, NSEventModifierFlagShift, 9, o);
+	CHECK("im: dhi_text_insert gives one TEXT per scalar, with the mods and the time", n == 2 && o[0].type == 8 && o[0].code == 0xe9 && o[1].code == 0x1F600 && o[0].mods == 1 && o[0].time_lo == 9 && o[0].flags == 0 && o[0].x == 0);
+	CHECK("im: dhi_text_insert carries the repeat flag", dhi_text_insert(@"a", 1, 0, 0, o) == 1 && o[0].flags == 1);
+	unichar big[300]; for (int i = 0; i < 300; i++) big[i] = 'a';
+	CHECK("im: dhi_text_insert is cut at 200 scalars", dhi_text_insert([NSString stringWithCharacters:big length:300], 0, 0, 0, o) == 200);
+	CHECK("text: a key-down of 201 characters gives the key and 200 TEXT events", conv(key(NSEventTypeKeyDown, [NSString stringWithCharacters:big length:201], 0, NO, 0), 0, 0) == 201);
+	// contract rows of v2
+	conv(key2(NSEventTypeKeyDown, @"\0", @" ", 49, NO, NSEventModifierFlagControl), 0, 0);
+	CHECK("key: Control and Space gives x 0 and y 32", out[0].x == 0 && out[0].y == 32 && out[0].mods == 2);
+	conv(key2(NSEventTypeKeyDown, @"\0", @"@", 19, NO, NSEventModifierFlagControl), 0, 0);
+	CHECK("key: Control and @ gives x 0 and y 64", out[0].x == 0 && out[0].y == 64);
+	conv(key(NSEventTypeKeyDown, @"\uF739", 71, NO, 0), 0, 0); int ok = out[0].x == 0 && out[0].y == 0;
+	conv(key(NSEventTypeKeyDown, @"\x1b", 71, NO, 0), 0, 0); ok &= out[0].x == 0 && out[0].y == 0;
+	CHECK("key: keypad Clear (71) gives 0 and 0", ok);
+	conv(key2(NSEventTypeKeyDown, @"\x19", @"\x19", 48, NO, NSEventModifierFlagShift), 0, 0);
+	CHECK("key: Shift and Tab gives 25 and 25", out[0].x == 25 && out[0].y == 25 && out[0].mods == 1);
+	CHECK("text: with Option the text is sent", conv(key(NSEventTypeKeyDown, @"ab", 0, NO, NSEventModifierFlagOption), 0, 0) == 3 && out[1].mods == 4);
+	// fn, right keys
+	memset(&st, 0, sizeof st);
+	n = dhi_focus_gained(&st, NSEventModifierFlagFunction, 1, o);
+	CHECK("focus gained with fn down: FOCUS 1, then KEY_DOWN 63", n == 2 && o[1].type == 6 && o[1].code == 63 && o[1].mods == 0);
+	n = dhi_focus_lost(&st, 0, o);
+	CHECK("focus lost releases fn", n == 2 && o[0].type == 7 && o[0].code == 63 && o[1].type == 9);
+	n = dhi_focus_gained(&st, NSEventModifierFlagShift, 1, o);
+	CHECK("focus gained: FOCUS 1 carries the mods", o[0].type == 9 && o[0].code == 1 && o[0].mods == 1);
+	static const struct { uint16_t code; uint32_t flags, mods; } rk[] = {
+		{ 56, 0x20002, 1 }, { 60, 0x20004, 1 }, { 59, 0x40001, 2 }, { 62, 0x42000, 2 }, { 58, 0x80020, 4 }, { 61, 0x80040, 4 }, { 55, 0x100008, 8 }, { 54, 0x100010, 8 } };
+	ok = 1; for (unsigned i = 0; i < 8; i++) {
+		memset(&st, 0, sizeof st);
+		int a = conv(key(NSEventTypeFlagsChanged, @"", rk[i].code, NO, rk[i].flags), 0, 0); ok &= a == 1 && out[0].type == 6 && out[0].code == rk[i].code && out[0].mods == rk[i].mods;
+		uint16_t other = rk[i ^ 1].code; uint32_t both = rk[i].flags | rk[i ^ 1].flags;
+		a = conv(key(NSEventTypeFlagsChanged, @"", other, NO, both), 0, 0); ok &= a == 1 && out[0].type == 6 && out[0].code == other;
+		a = conv(key(NSEventTypeFlagsChanged, @"", other, NO, rk[i].flags), 0, 0); ok &= a == 1 && out[0].type == 7 && out[0].code == other && out[0].mods == rk[i].mods;
+	}
+	CHECK("modifier: each of the 8 left and right keys, down, the other of its class down, the other up", ok);
+	// gesture start and separate axes
+	memset(&st, 0, sizeof st); conv(pscroll(kCGScrollEventUnitPixel, -7, 0, 0), 5, 5);
+	CHECK("scroll: a gesture start drops the remainder (0.7 then 0.4 gives a line only after a start)", conv(pscroll(kCGScrollEventUnitPixel, -4, 0, 1), 5, 5) == 0);
+	memset(&st, 0, sizeof st); conv(pscroll(kCGScrollEventUnitPixel, -7, 0, 0), 5, 5);
+	CHECK("scroll: without a start the remainder stays (0.7 and 0.4 make a line)", conv(pscroll(kCGScrollEventUnitPixel, -4, 0, 0), 5, 5) == 1);
+	memset(&st, 0, sizeof st); conv(pscroll(kCGScrollEventUnitPixel, -7, 0, 0), 5, 5);
+	CHECK("scroll: a gesture that may begin drops it too", conv(pscroll(kCGScrollEventUnitPixel, -4, 0, 128), 5, 5) == 0);
+	memset(&st, 0, sizeof st);
+	CHECK("scroll: dx and dy keep their own remainders (0.6 across, then 0.6 down, is nothing)", conv(pscroll(kCGScrollEventUnitPixel, 0, 6, 0), 5, 5) == 0 && conv(pscroll(kCGScrollEventUnitPixel, 6, 0, 0), 5, 5) == 0);
+	// rounding
+	dhi_event(&st, mouse(NSEventTypeMouseMoved, 2.6, 100.4, 0), NSMakePoint(2.6, 100.4), V, 100, 0, 0, out);
+	CHECK("mouse: pixels round down (2.6 across is 2, 91.6 down is 91)", out[0].x == 2 && out[0].y == 91);
+	dhi_event(&st, mouse(NSEventTypeMouseMoved, 1.5, 100, 0), NSMakePoint(1.5, 100), V, 150, 0, 0, out);
+	CHECK("mouse: the scale of the window is used at 150 per cent (1.5 is 2, 92 is 138)", out[0].x == 2 && out[0].y == 138);
+}
+
+// A random run against a model of what the guest believes: no UP or DRAG without its DOWN, no REPEAT on a first press, and after focus
+// loss nothing held but Caps Lock.
+static uint32_t rnd_state;
+static uint32_t rnd(uint32_t n) { rnd_state = rnd_state * 1664525u + 1013904223u; return (rnd_state >> 8) % n; }
+static void random_run(void) {
+	int ok = 1, steps = 0; char why[64] = "";
+	for (uint32_t seed = 1; seed <= 8 && ok; seed++) {
+		rnd_state = seed * 7919u; memset(&st, 0, sizeof st);
+		uint8_t kh[128] = {0}; uint32_t bh = 0; NSEventModifierFlags fl = 0;
+		for (int i = 0; i < 4000 && ok; i++, steps++) {
+			dh_event o[DHI_OUT_MAX]; int n = 0, lost = 0; double x = (double)rnd(300) - 20, y = (double)rnd(230) - 20;
+			static const uint16_t codes[] = { 0, 1, 12, 36, 48, 49, 51, 76, 126, 122, 71, 200 };
+			uint32_t kcode = codes[rnd(12)], mb = rnd(4); if (mb == 3) mb = 5;
+			switch (rnd(16)) {
+			case 0: case 1: n = dhi_event(&st, mb < 2 ? mouse(mb ? NSEventTypeRightMouseDown : NSEventTypeLeftMouseDown, x, y, fl) : omouse(kCGEventOtherMouseDown, mb, x, y), NSMakePoint(x, y), V, 100, 5, 0, o); break;
+			case 2: case 3: n = dhi_event(&st, mb < 2 ? mouse(mb ? NSEventTypeRightMouseUp : NSEventTypeLeftMouseUp, x, y, fl) : omouse(kCGEventOtherMouseUp, mb, x, y), NSMakePoint(x, y), rnd(8) ? V : CGSizeMake(0, 0), 100, 5, 0, o); break;
+			case 4: case 5: n = dhi_event(&st, mb < 2 ? mouse(mb ? NSEventTypeRightMouseDragged : NSEventTypeLeftMouseDragged, x, y, fl) : omouse(kCGEventOtherMouseDragged, mb, x, y), NSMakePoint(x, y), V, 100, 5, 0, o); break;
+			case 6: n = dhi_event(&st, key(NSEventTypeKeyDown, @"a", kcode, rnd(2), fl), NSZeroPoint, V, 100, 5, (int)rnd(3) == 0, o); break;
+			case 7: case 8: n = dhi_event(&st, key(NSEventTypeKeyUp, @"a", kcode, NO, fl), NSZeroPoint, V, 100, 5, 0, o); break;
+			case 9: { static const uint16_t mk[] = { 54, 55, 56, 57, 58, 59, 60, 61, 62, 63 }; static const uint32_t fv[] = { 0x100010, 0x100008, 0x20002, 0x10000, 0x80020, 0x40001, 0x20004, 0x80040, 0x42000, 0x800000 };
+				uint32_t a = rnd(10), b = rnd(10); fl = fv[a] | (rnd(2) ? fv[b] : 0); n = dhi_event(&st, key(NSEventTypeFlagsChanged, @"", mk[a], NO, fl), NSZeroPoint, V, 100, 5, (int)rnd(2), o); break; }
+			case 10: n = dhi_focus_lost(&st, 5, o); lost = 1; break;
+			case 11: n = dhi_focus_gained(&st, fl & 0xffff0000u, 5, o); break;
+			case 12: n = dhi_event(&st, pscroll(rnd(2) ? kCGScrollEventUnitPixel : kCGScrollEventUnitLine, (int)rnd(21) - 10, (int)rnd(21) - 10, (int)rnd(2)), NSMakePoint(x, y), V, 100, 5, 0, o); break;
+			default: n = dhi_event(&st, mouse(NSEventTypeMouseMoved, x, y, fl), NSMakePoint(x, y), V, 100, 5, 0, o); break;
+			}
+			for (int j = 0; j < n && ok; j++) {
+				const dh_event *e = &o[j];
+				if (e->type == DH_EV_KEY_DOWN) { if ((e->flags & DH_EVF_REPEAT) && !kh[e->code & 127]) { ok = 0; snprintf(why, sizeof why, "repeat of a key not down"); } kh[e->code & 127] = 1; }
+				else if (e->type == DH_EV_KEY_UP) { if (!kh[e->code & 127]) { ok = 0; snprintf(why, sizeof why, "key up without down"); } kh[e->code & 127] = 0; }
+				else if (e->type == DH_EV_MOUSE_DOWN) bh |= 1u << e->code;
+				else if (e->type == DH_EV_MOUSE_UP) { if (!(bh >> e->code & 1)) { ok = 0; snprintf(why, sizeof why, "button up without down"); } bh &= ~(1u << e->code); }
+				else if (e->type == DH_EV_MOUSE_DRAG && !(bh >> e->code & 1)) { ok = 0; snprintf(why, sizeof why, "drag without down"); }
+			}
+			if (lost) { for (int c = 0; c < 128; c++) if (kh[c] && c != 57) { ok = 0; snprintf(why, sizeof why, "key held after focus loss"); } if (bh) { ok = 0; snprintf(why, sizeof why, "button held after focus loss"); } if (!held_only_caps(&st)) ok = 0; }
+			for (int c = 0; c < 128; c++) if (kh[c] != (uint8_t)dhi_key_held(&st, c)) { ok = 0; snprintf(why, sizeof why, "state and guest differ"); }
+			if (bh != st.buttons) { ok = 0; snprintf(why, sizeof why, "buttons and guest differ"); }
+		}
+	}
+	if (!ok) fprintf(stderr, "random: %s after %d steps\n", why, steps);
+	CHECK("random: 32000 steps: no UP or DRAG without its DOWN, no REPEAT on a first press, the state is what the guest has, nothing held after focus loss but Caps Lock", ok);
+}
+
 int main(void) {
-	@autoreleasepool { mouse_rows(); key_rows(); scroll_rows(); modifier_rows(); focus_rows(); misc_rows(); }
+	@autoreleasepool { mouse_rows(); key_rows(); scroll_rows(); modifier_rows(); focus_rows(); misc_rows(); held_rows(); random_run(); }
 	puts(fails ? "input_test: FAILED" : "input_test: ok");
 	return fails != 0;
 }
