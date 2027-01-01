@@ -8,7 +8,7 @@ from pathlib import Path
 
 args = sys.argv[1:]
 if not args: sys.exit(__doc__)
-D = Path(args.pop(0)).resolve(); arch = ""  # empty: the host of shared.sh
+D = Path(args.pop(0)).resolve(); arch = subprocess.run(["bash", "-c", '. "$1/src/startup/mldr/macos/host/host_arch.sh" && echo $HOST_ARCH', "sh", str(D.parents[2])], capture_output=True, text=True).stdout.strip()  # the native host, never a translated one
 if args[:1] == ["--host"]: arch = args[1]; args = args[2:]
 H = (D / "include/dh_shared.h").read_text()
 IN, ZERO = H.index("static inline void dh_shared_in("), H.index("static inline void dh_shared_zero(")
@@ -52,7 +52,7 @@ def fails(header):  # the FAIL lines of shared.sh with this header
         for n in ("include", "tests"): shutil.copytree(D / n, d / n)
         (Path(t) / "src/startup").symlink_to(D.parents[1] / "startup"); (d / "include/dh_shared.h").write_text(header)
         (Path(t) / "run").mkdir()
-        p = subprocess.run(["bash", str(d / "tests/shared.sh"), *(["--host", arch] if arch else [])], capture_output=True, text=True, env={"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "TMPDIR": t, "SHARED_RUN": t + "/run"})
+        p = subprocess.run(["bash", str(d / "tests/shared.sh"), "--host", arch], capture_output=True, text=True, env={"PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "TMPDIR": t, "SHARED_RUN": t + "/run"})
         if " cases, " not in p.stdout or p.stdout.startswith("n/a"): sys.exit("shared.sh did not run: " + p.stdout + p.stderr)
         return [l for l in p.stdout.splitlines() if l.startswith("FAIL")]
 
