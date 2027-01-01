@@ -1277,6 +1277,23 @@ static uint16_t draw_calls(struct iigs_invocation *call)
 
 #pragma mark The desk
 
+void iigs_windows_menu_bar(struct iigs_managers *managers, bool shown)
+{
+	if (!managers->windows.started)
+		return;
+	RgnHandle desk = NewRgn(), bar = NewRgn();
+	SetRectRgn(bar, 0, 0, managers->qd->master_scb & IIGS_SCB_640 ? 640 : 320, GetMBarHeight());
+	desk_region(managers, desk);
+	if (shown)
+		DiffRgn(desk, bar, desk);
+	else
+		UnionRgn(desk, bar, desk);
+	iigs_put_region(managers->qd, managers->windows.desk, desk);
+	DisposeRgn(desk);
+	DisposeRgn(bar);
+	iigs_windows_follow(managers);
+}
+
 static uint16_t desktop(struct iigs_invocation *call)
 {
 	struct iigs_managers *managers = iigs_managers_enter(call);
