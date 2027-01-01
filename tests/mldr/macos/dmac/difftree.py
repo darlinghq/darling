@@ -9,6 +9,8 @@ its size and content digest, for a symlink its target. Extra lines follow an ent
   PATH xattr NAME SIZE SHA256   extended attribute of a file, directory or symlink (never followed)
   PATH flags HEX        st_flags & FLAGS_MASK when nonzero
   PATH mtime NS         with a snapshot: modification time in nanoseconds, only where the run set it explicitly
+  PATH mtime changed    with a snapshot: a file or symlink that was in it and now has another time, not one a run
+                        would set explicitly (it was written; a guest that should restore the old time did not)
 Directory sizes and atimes/ctimes are left out: they differ between two runs that did the same thing (an access time
 a guest sets is therefore not checked).
 Usage: difftree.py DIR [SNAPSHOT]   or   difftree.py --snapshot DIR   (prints the snapshot)
@@ -151,6 +153,8 @@ def main(root, snap):
             rows.append("%s\tflags\t%x" % (rel, st.st_flags & FLAGS_MASK))
         if snap and set_explicitly(st.st_mtime_ns, before.get(rel), start, end):
             rows.append("%s\tmtime\t%d" % (rel, st.st_mtime_ns))
+        elif snap and not stat.S_ISDIR(st.st_mode) and rel in before and before[rel] != st.st_mtime_ns:
+            rows.append("%s\tmtime\tchanged" % rel)  # the value is the time of the write: it differs between runs
     for nlink, names in inodes.values():
         names.sort()
         if len(names) > 1:
