@@ -214,9 +214,21 @@ static void testStubMethods(void)
 		{ "HFUserNotificationCenter", "sharedInstance" },
 		{ "HFWallpaperManager", "sharedInstance" },
 	};
+	// Forwarding would answer the calls below with 0 as well, so look for the methods themselves.
+	static const char *const methods[][2] = {
+		{ "HFAccessoryTypeGroup", "warmUp" },
+		{ "HFStoreLocaleAvailability", "getAvailabilityDictionary" },
+		{ "HFUtilities", "isInternalInstall" },
+		{ "HFUtilities", "warmUpStaticPreferences" },
+	};
+	for (size_t i = 0; i < sizeof(methods) / sizeof(*methods); i++)
+		expect(class_getClassMethod(objc_getClass(methods[i][0]), sel_registerName(methods[i][1])) != NULL, methods[i][1]);
+	expect(class_getInstanceMethod(objc_getClass("HFWiFiExecutionEnvironmentObserver"),
+		sel_registerName("initWithExecutionEnvironment:dispatcher:")) != NULL, "initWithExecutionEnvironment:dispatcher:");
 	for (size_t i = 0; i < sizeof(shared) / sizeof(*shared); i++) {
 		Class class = objc_getClass(shared[i][0]);
 		SEL selector = sel_registerName(shared[i][1]);
+		expect(class_getClassMethod(class, selector) != NULL, shared[i][0]);
 		id object = [class performSelector:selector];
 		expect([object isMemberOfClass:class] && [class performSelector:selector] == object, shared[i][0]);
 		// A message that nobody implements gives nil and does not raise.
