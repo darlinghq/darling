@@ -330,6 +330,11 @@ IC_SHARED(sharedWidget)
 @end
 
 @implementation ICMutableBool
+- (BOOL)value
+{
+	return _boolValue;
+}
+
 - (void)setValue:(BOOL)value
 {
 	_boolValue = value;
